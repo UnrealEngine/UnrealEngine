@@ -1,13 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Materials/MIR/MIRModuleBuilder.h"
+#include "Materials/MIR/MIRModuleGeneration.h"
 
 #if WITH_EDITOR
 
-#include "Materials/MIR/MIRValueAnalyzer.h"
 #include "Materials/MIR/MIRMetadataBuilder.h"
 #include "Materials/MIR/MIRModule.h"
-#include "Materials/MIR/MIRDebug.h"
 #include "Materials/MIR/MIRValues.h"
 #include "Materials/MIR/MIRTypes.h"
 #include "Materials/MIR/MIREmitter.h"
@@ -36,7 +34,6 @@
 #include "Math/Color.h"
 #include "Engine/Texture.h"
 #include "Misc/FileHelper.h"
-#include "Misc/ScopeExit.h"
 #include "PostProcess/PostProcessMaterialInputs.h"
 #include "RenderUtils.h"
 #include "Materials/SubstrateTranslatorCommon.h"
@@ -44,54 +41,28 @@
 
 namespace MIR {
 
-static TAutoConsoleVariable<int32> CVarMaterialIRDebugDumpLevel(
-	TEXT("r.Material.Translator.DebugDump"),
-	0,
-	TEXT("Whether the material translator should dump debug information about the translated module IR.\n")
-	TEXT("0 (Default): No debug dump generated.\n")
-	TEXT("1: Dump the material IR instructions to a human-readable textual representation (to '{SavedDir}/Materials/IRDump.txt').\n"),
-	ECVF_RenderThreadSafe);
-
-static TAutoConsoleVariable<bool> CVarMaterialIREnableDumpIRGraph(
-	TEXT("r.Material.Translator.EnableDumpIRGraph"),
-	false,
-	TEXT("If true, the material IR translator emits a self-contained interactive HTML use-graph ")
-	TEXT("visualization to '{SavedDir}/Materials/IRDumpUseGraph.html' every time a material is built."),
-	ECVF_RenderThreadSafe);
-
-// Returns whether given property is a customized UV.
-static inline bool IsMaterialPropertyCustomizedUV(EMaterialProperty Property)
-{
-	return Property >= MP_CustomizedUVs0 && Property <= MP_LastCustomizedUVs;
-}
-
 // Declare some property names referenced in multiple places below.
 constexpr FStringView SubstrateFrontMaterialName = TEXTVIEW("SubstrateFrontMaterial");
 constexpr FStringView SubstrateFrontMaterialFullySimplifiedName = TEXTVIEW("SubstrateFrontMaterialFullySimplified");
 
-// Main implementation struct for the MIR module builder.
-struct MIR::Internal::FModuleBuilderImpl
+// Main implementation struct for the MIR graph builder.
+struct MIR::Internal::FModuleBuilder
 {
 	// Public builder interface that owns this implementation.
-	MIR::FModuleBuildParams Params;
+	MIR::FBuildModuleParams Params;
 
 	// Target module being constructed.
 	MIR::FModule* Module;
 
+	FModuleBuilder(const FBuildModuleParams& InParams, FModule& InModule)
+		: Params(InParams)
+		, Module(&InModule)
+		, ContextAllocator(InParams.UserData->Allocator)
+	{
+	}
+
 	// IR value emitter used by expression Build() methods.
 	MIR::FEmitter Emitter;
-
-	// Build-scoped sidecar data exposed via FModuleBuilder::UserData().
-	FUserData UserData;
-
-	// Receives translation events and populates the target FMaterialInsights.
-	MIR::FMetadataBuilder MetadataBuilder;
-
-	// Preshader manager for CPU-side uniform expressions.
-	FPreshaderEmitter Preshader;
-
-	// Semantic analyzer for the IR value graph.
-	FValueAnalyzer ValueAnalyzer;
 
 	// Default zero-valued material attributes aggregate.
 	MIR::FValue* DefaultMaterialAggregate;
@@ -99,8 +70,9 @@ struct MIR::Internal::FModuleBuilderImpl
 	// Preview expression input for the material editor preview.
 	FColorMaterialInput PreviewInput;
 
-	// Bump allocator for FSubgraphContext instances (stable pointers, bulk deallocation).
-	FMemStackBase ContextAllocator;
+	// Caller-owned allocator for FSubgraphContext instances. It remains alive through analysis,
+	// where deferred errors and value-source metadata read the context chains created here.
+	FMemStackBase& ContextAllocator;
 
 	// Root context (no subgraph, no parent), used for top-level expressions.
 	FSubgraphContext* RootContext{};
@@ -146,27 +118,31 @@ struct MIR::Internal::FModuleBuilderImpl
 	// output pin is connected, so the edge feeding it is emitted from a usage instead and deduped across usages here.
 	TSet<const UMaterialExpressionNamedRerouteDeclaration*> RerouteDeclarationInsightsRecorded;
 
-	// Substrate material system translator data.
-	Substrate::FSubstrateTranslatorData SubstrateTranslatorData;
-
-	// Wires UserData to the builder's allocator; other members default-initialize.
-	FModuleBuilderImpl(FMemStackBase& Allocator)
-	: UserData { Allocator }
+	// Runs the build steps in order. Returns whether the module is still valid.
+	bool Run()
 	{
+		Step_Initialize();
+
+		if (!Step_BuildMaterialExpressionsToIRGraph())
+		{
+			return false;
+		}
+
+		if (!Step_BuildSubstrateFrontMaterialOutput())
+		{
+			return false;
+		}
+
+		return Step_EmitSetMaterialPropertyInstructions();
 	}
 
+	// Initialize the module to a blank slate, initialize the builder auxiliary data
+	// and the emitter for IR values emission.
+	//
 	// Sets up everything needed before expression graph traversal can begin.
-	void Step_Initialize(MIR::FModule* InModule)
+	void Step_Initialize()
 	{
-		this->Module = InModule;
-
-		// Setup the Builder implementation
-		ValueAnalyzer.MaterialInterface = Params.MaterialInterface;
-		ValueAnalyzer.Module = Module;
-		ValueAnalyzer.MetadataBuilder = &MetadataBuilder;
-		ValueAnalyzer.Insights = Params.TargetInsights;
-		ValueAnalyzer.Preshader = &Preshader;
-		ValueAnalyzer.bDefaultParametersHalf = Params.bDefaultParametersHalf;
+		Substrate::FSubstrateTranslatorData& SubstrateTranslatorData = *Params.SubstrateTranslatorData;
 
 		// Empty the module and set it up
 		Module->Empty();
@@ -185,23 +161,23 @@ struct MIR::Internal::FModuleBuilderImpl
 		Module->AddEntryPoint(TEXTVIEW("ComputeStage"), MIR::Stage_Compute, Num);
 
 		// Setup the emitter and initialize it
-		Emitter.BuilderImpl = this;
+		Emitter.ModuleBuilder = this;
 		Emitter.bIsPreviewMaterial = Params.bIsPreviewMaterial;
 		Emitter.Profile = Params.Profile;
 		Emitter.MaterialInterface = Params.MaterialInterface;
 		Emitter.BaseMaterial = Params.MaterialInterface->GetBaseMaterial();
 		Emitter.Module = Module;
-		Emitter.BuildUserDataPtr = &UserData;
+		Emitter.BuildUserDataPtr = Params.UserData;
 		Emitter.StaticParameterSet = Params.StaticParameters;
-		Emitter.SubstrateTranslatorData = &SubstrateTranslatorData;
-		Emitter.MetadataBuilder = &MetadataBuilder;
-		MetadataBuilder.Setup(Params.TargetInsights);
+		Emitter.SubstrateTranslatorData = Params.SubstrateTranslatorData;
+		Emitter.MetadataBuilder = Params.MetadataBuilder;
+		Params.MetadataBuilder->Setup(Params.TargetInsights);
 
 		// Root scope for values emitted at the material level.
 		RootContext = FSubgraphContext::Create(ContextAllocator, nullptr, NAME_None, nullptr, 0, {});
 		CurrentContext = RootContext;
-		MetadataBuilder.OnSubgraphContextCreated(RootContext, nullptr, nullptr);
-		MetadataBuilder.OnEnteredExpression(nullptr, RootContext);
+		Params.MetadataBuilder->OnSubgraphContextCreated(RootContext, nullptr, nullptr);
+		Params.MetadataBuilder->OnEnteredExpression(nullptr, RootContext);
 
 		Emitter.Initialize();
 
@@ -246,6 +222,11 @@ struct MIR::Internal::FModuleBuilderImpl
 		SubstrateTranslatorData.ProcessSubstrateTreeAndTopology(MaterialShadingModels, MaterialGraphNodePreviewExpression, bDoClearFunctionStack);
 	}
 
+	// Main step. It crawls the expression graph and calls the Build() function on each
+	// visited expression in order to emit the IR values that implement that expression
+	// semantics. At the end of this step the IR values graph has been built, but is still
+	// missing the root SetMaterialProperty instructions.
+	//
 	// Main build loop, converts the material expression graph into IR values.
 	bool Step_BuildMaterialExpressionsToIRGraph()
 	{
@@ -314,13 +295,19 @@ struct MIR::Internal::FModuleBuilderImpl
 		}
 	}
 
+	// New that we have generated the IR for the front material output, we store it on a custom output used explicitely later in materials.
+	// We also generate the IR for the fully simplified version of the front material output (reprocess all the substrate nodes with the FullySimplified context).
+	// Then a material shader can decide to use the normal of fully simplified materials based on SUBSTRATE_USE_FULLYSIMPLIFIED_MATERIAL from this single translated shader file.
+	//
 	// Produces the Substrate front material custom output, then re-processes BSDFs for the fully-simplified pass.
 	bool Step_BuildSubstrateFrontMaterialOutput()
 	{
+		Substrate::FSubstrateTranslatorData& SubstrateTranslatorData = *Params.SubstrateTranslatorData;
+
 		// Emissions in this step are synthesized by the translator; attribute them at root.
 		Emitter.Expression = nullptr;
 		CurrentContext = RootContext;
-		MetadataBuilder.OnEnteredExpression(/*OriginExpression*/ nullptr, RootContext);
+		Params.MetadataBuilder->OnEnteredExpression(/*OriginExpression*/ nullptr, RootContext);
 		
 		// Helper to retrieve the resolved FrontMaterial IR value via RequestInputValue, which can resolve through subgraph expressions.
 		auto GetFrontMaterialValue = [this]() -> MIR::FValue*
@@ -426,10 +413,12 @@ struct MIR::Internal::FModuleBuilderImpl
 	// Builds one expression from the top of the stack, or defers if its dependencies aren't ready.
 	void BuildTopMaterialExpression()
 	{
+		Substrate::FSubstrateTranslatorData& SubstrateTranslatorData = *Params.SubstrateTranslatorData;
+
 		const auto& Top = ExpressionStack.Last();
 		Emitter.Expression = Top.Key;
 		CurrentContext = Top.Value;
-		MetadataBuilder.OnEnteredExpression(Top.Key, Top.Value);
+		Params.MetadataBuilder->OnEnteredExpression(Top.Key, Top.Value);
 
 		// Built means this is a stale duplicate, pop and bail. Otherwise transition Queued to
 		// Building on first visit, marking the expression as a real ancestor for cycle detection.
@@ -511,6 +500,8 @@ struct MIR::Internal::FModuleBuilderImpl
 	// Maintains the Substrate node identity chain needed for unique BSDF GUIDs.
 	void UpdateSubstrateNodeIdentifierStack()
 	{
+		Substrate::FSubstrateTranslatorData& SubstrateTranslatorData = *Params.SubstrateTranslatorData;
+
 		// Build the Substrate expressions unique GUID as if we had a SubstrateTreeStack.
 		// It needs to be done each time because expression are appended breath first while we need position Top-1 to be the parent
 		if (UMaterialExpressionSubstrateBSDF* NewSubstrateExpr = Cast<UMaterialExpressionSubstrateBSDF>(Emitter.Expression))
@@ -778,7 +769,7 @@ struct MIR::Internal::FModuleBuilderImpl
 	{
 		FSubgraphContext* Ctx = FSubgraphContext::Create(ContextAllocator, Emitter.Expression, Name, CurrentContext, NumInputs, Outputs, ParameterOwner);
 		SubgraphContexts.Add({Emitter.Expression, CurrentContext}, Ctx);
-		MetadataBuilder.OnSubgraphContextCreated(Ctx, CurrentContext, Emitter.Expression);
+		Params.MetadataBuilder->OnSubgraphContextCreated(Ctx, CurrentContext, Emitter.Expression);
 	}
 
 	// Returns the parameter owner of the nearest ancestor subgraph context with a non-global association,
@@ -826,7 +817,7 @@ struct MIR::Internal::FModuleBuilderImpl
 			if ((BitFieldPage & (1ull << BitFieldPageOffset)) == 0)
 			{
 				BitFieldPage |= (1ull << BitFieldPageOffset);
-				MetadataBuilder.OnConnection(SubgraphCtx->SubgraphExpression, InputIndex, SubgraphInput->Expression, SubgraphInput->OutputIndex, Result.GetValue());
+				Params.MetadataBuilder->OnConnection(SubgraphCtx->SubgraphExpression, InputIndex, SubgraphInput->Expression, SubgraphInput->OutputIndex, Result.GetValue());
 			}
 		}
 
@@ -939,13 +930,19 @@ struct MIR::Internal::FModuleBuilderImpl
 		return EPushResult::Pushed;
 	}
 
+	// Materials dont have a final "output expression", so this step grabs the values flowing
+	// into the material property output pins (if any) and generates SetMaterialProperty instructions
+	// handling details such as default values, preview material expression, etc.
+	//
 	// Bridges the expression graph to the shader, assigns built values to material output properties.
 	bool Step_EmitSetMaterialPropertyInstructions()
 	{
+		Substrate::FSubstrateTranslatorData& SubstrateTranslatorData = *Params.SubstrateTranslatorData;
+
 		// Emissions in this step are synthesized by the translator; attribute them at root.
 		Emitter.Expression = nullptr;
 		CurrentContext = RootContext;
-		MetadataBuilder.OnEnteredExpression(nullptr, RootContext);
+		Params.MetadataBuilder->OnEnteredExpression(nullptr, RootContext);
 
 		// First, if the material is flagged to use the material attributes aggregate, read its value now
 		// so that we can extract its individual attributes later.
@@ -971,7 +968,7 @@ struct MIR::Internal::FModuleBuilderImpl
 			}
 
 			// Push insight for the MaterialAttributes connection itself so the edge colorizes.
-			MetadataBuilder.OnConnection(Params.MaterialInterface->GetMaterial(), (int32)MP_MaterialAttributes, InputDesc.Input->Expression, InputDesc.Input->OutputIndex, MaterialAttributesValue);
+			Params.MetadataBuilder->OnConnection(Params.MaterialInterface->GetMaterial(), (int32)MP_MaterialAttributes, InputDesc.Input->Expression, InputDesc.Input->OutputIndex, MaterialAttributesValue);
 		}
 
 		// The declared models narrowed to what this platform actually compiles.
@@ -1142,7 +1139,7 @@ struct MIR::Internal::FModuleBuilderImpl
 			// output after StageSwitch peeling was applied (pixel or vertex specific output).  This is the value
 			// that entry point precision analysis actually occurs on, while the original StageSwitch never gets
 			// precision markup set on it.
-			MetadataBuilder.OnConnection(Params.MaterialInterface->GetMaterial(), (int32)Property, InputDesc.Input->Expression, InputDesc.Input->OutputIndex, OutputArg);
+			Params.MetadataBuilder->OnConnection(Params.MaterialInterface->GetMaterial(), (int32)Property, InputDesc.Input->Expression, InputDesc.Input->OutputIndex, OutputArg);
 		}
 
 		if (MaterialAttributesValue)
@@ -1259,6 +1256,8 @@ struct MIR::Internal::FModuleBuilderImpl
 	// bUseMaterialAttributes set, taking precedence over the root property pins in that case.
 	MIR::FValue* BuildSubstrateFrontMaterialIRFromRootNodeHiddenConversion(MIR::FValue* MaterialAttributesValue)
 	{
+		Substrate::FSubstrateTranslatorData& SubstrateTranslatorData = *Params.SubstrateTranslatorData;
+
 		MIR::FValue* FrontMaterialPropertyValue = Emitter.SubstrateDefaultSlab();
 
 		{
@@ -1403,55 +1402,6 @@ struct MIR::Internal::FModuleBuilderImpl
 		return FrontMaterialPropertyValue;
 	}
 
-	// Records Substrate tree metadata so the shader compiler knows what BSDFs and features are in play.
-	void GenerateSubstrateMaterialCompilationOutputAndDefines()
-	{
-		// Write substrate tree specific code.
-		if (SubstrateTranslatorData.bSubstrateEnabled)
-		{
-			const bool bSubstrateFrontMaterialProvided = Module->IsMaterialPropertyUsed(MP_FrontMaterial);
-			const bool bValid = SubstrateTranslatorData.GenerateSubstrateTreeHLSLCode(bSubstrateFrontMaterialProvided);
-			Module->SubstrateData.TreeHLSL = SubstrateTranslatorData.SubstrateTreeHLSL;
-
-			// TODO add that back
-			// if (!bValid)
-			// {
-			// 	TranslationResult = EHLSLMaterialTranslatorResult::Failure;
-			// 	return;
-			// }
-		}
-
-		// SUBSTRATE_TODO export context
-		ESubstrateMaterialExport SubstrateMaterialExportType = ESubstrateMaterialExport::SME_None;
-		ESubstrateMaterialExportContext SubstrateMaterialExportContext = ESubstrateMaterialExportContext::SMEC_Opaque;
-		uint8 SubstrateMaterialExportLegacyBlendMode = BLEND_Opaque;
-
-		const bool bOpacityPropertyIsUsed = Module->IsMaterialPropertyUsed(MP_Opacity);
-		FString DescriptionStringCommentForDebug;
-		Substrate::FSubstrateDefines OutSubstrateDefines;
-		SubstrateTranslatorData.GenerateMaterialCompilationOutputAndDefines(
-			bOpacityPropertyIsUsed,
-			(int32)SubstrateMaterialExportType, (int32)SubstrateMaterialExportContext, (int32)SubstrateMaterialExportLegacyBlendMode,
-			DescriptionStringCommentForDebug,
-			&OutSubstrateDefines);
-
-
-		if (SubstrateTranslatorData.bSubstrateEnabled)
-		{
-			FString HLSLSubstrateTypeString = TEXT("FSubstrateData");	// TODO we would need to abstract that away only when lowering the IR
-			SubstrateTranslatorData.GeneratePixelMemberDeclarationHLSLCode(Module->SubstrateData.PixelMembersDeclarationHLSL, HLSLSubstrateTypeString);
-			SubstrateTranslatorData.GeneratePixelInputInitializerHLSLCode(Module->SubstrateData.PixelInputInitializerValuesHLSL);
-			SubstrateTranslatorData.GeneratePixelNormalInitializerHLSLCode(Module->SubstrateData.PixelInputInitializerValuesHLSL);
-		}
-
-		// Copie Substrate defines
-		// SUBSTRATE_TODO: have SubstrateTranslatorData and both translator use the same define format to just add to the existing array one
-		for (auto& Define : OutSubstrateDefines)
-		{
-			Module->AddIntegerEnvironmentDefine(*Define.Key, Define.Value);
-		}
-	}
-
 	// Maps a material property to its source expression input, honoring preview expression overrides.
 	bool GetExpressionInputDescription(EMaterialProperty Property, FMaterialInputDescription& Input)
 	{
@@ -1479,590 +1429,6 @@ struct MIR::Internal::FModuleBuilderImpl
 			}
 
 			return bResult;
-		}
-	}
-	
-	// Semantic analysis pass over the live IR graph.
-	//
-	// Per entry point, walks back from the entry-point outputs through use edges at component-mask granularity:
-	// mask-aware kinds (aggregate Composite, Subscript, Branch) drag in only the components their consumers
-	// actually read, so dead lanes never reach the analyzer or the codegen.
-	//
-	// Entry points are processed in reverse execution order (vertex last) because some vertex-stage values
-	// depend on what pixel/compute analysis decided (e.g. a CustomizedUV becomes dead in vertex if it's not
-	// interpolated to any pixel-stage consumer).
-	//
-	// Per (instruction, entry point) it records:
-	//   - LiveComponentMask  : the union of bits any consumer demanded.
-	//   - NumUsers           : edge count the link step will tick down via NumProcessedUsers.
-	//   - GraphProperties    : OR-merge of dependency-side graph properties (PixelStageOnly, ReadsPixelNormal, ...).
-	//
-	// It also runs the per-kind analyzer hooks: Analyze() once per value (across all entry points) and
-	// AnalyzeInStage() once per (value, stage). Hooks are responsible for any sidecar state needed by later
-	// phases: uniform parameter registration, preshader emission, virtual-texture stack setup, etc.
-	//
-	// Returns whether the module is still valid (no fatal errors were raised by the analysis).
-	bool Step_AnalyzeIRGraph()
-	{
-		// Several vertex-stage values (interpolators, customized UVs) depend on the analysis results of pixel/compute
-		// stages, so process stages in reverse execution order (vertex last).
-		MIR::TTemporaryArray<int32> SortedEntryPointIndices { Module->GetNumEntryPoints() };
-		for (int32 i = 0; i < Module->GetNumEntryPoints(); ++i)
-		{
-			SortedEntryPointIndices[i] = i;
-		}
-		SortedEntryPointIndices.StableSort([this](int32 A, int32 B)
-		{
-			return Module->GetEntryPoint(A).Stage > Module->GetEntryPoint(B).Stage;
-		});
-
-		TArray<TPair<MIR::FValue*, MIR::FComponentMask>> DependencyStack{};
-
-		for (int32 EntryPointIndex : SortedEntryPointIndices)
-		{
-			// Stop crawling further entry points once analysis has failed.
-			if (!Module->IsValid())
-			{
-				break;
-			}
-
-			MIR::FModule::FEntryPoint& EntryPoint = Module->GetEntryPoint(EntryPointIndex);
-
-			FMemMark MemMark { FMemStack::Get() };
-			DependencyStack.Reset();
-			
-			// Remove instructions from the given entry point outputs that, due to semantic analysis of previous other, are found not to contribute to the end result.
-			// @massimo.tristano hoist this logic out of the analyzer into the translator driver or generalize the condition that decides which outputs are removed
-			if (EntryPoint.Stage == MIR::Stage_Vertex)
-			{
-				EntryPoint.Outputs.RemoveAllSwap([this](const MIR::FInstruction* Instr)
-				 {
-					 const MIR::FSetMaterialOutput* SetMaterialOutput = MIR::As<MIR::FSetMaterialOutput>(Instr);
-					 return SetMaterialOutput
-						 && IsMaterialPropertyCustomizedUV(SetMaterialOutput->Property)
-						 && (Module->GetStatistics().InterpolatedTexCoordsMask & (1 << (SetMaterialOutput->Property - MP_CustomizedUVs0))) == 0;
-				 });
-			}
-
-			// Some final-stage outputs must be ordered (e.g. Normal before properties that may read it back); a stable
-			// sort by output priority then name preserves authored order otherwise.
-			Algo::StableSort(EntryPoint.Outputs, [](const MIR::FInstruction* A, const MIR::FInstruction* B)
-			{
-				int32 PriorityA = A->GetOutputPriority();
-				int32 PriorityB = B->GetOutputPriority();
-				return PriorityA != PriorityB ? PriorityA < PriorityB : A->GetName() < B->GetName();
-			});
-
-			// Push the entry point outputs as the roots from which to start the IR graph crawling.
-			for (MIR::FInstruction* Output : EntryPoint.Outputs)
-			{
-				Output->AllocatePerEntryPointStorage(Module->GetNumEntryPoints(), Module->GetAllocator());
-				DependencyStack.Push({ Output, MIR::AllComponentsMask });
-			}
-
-			// Crawl and analyze each live value in the IR graph by draining the dependency stack. When a value is considered
-			// for analysis, first all its uses must have been processed. If not, they're pushed onto the dependency stack
-			// and the cycle repets.
-			while (!DependencyStack.IsEmpty())
-			{
-				AnalyzeTopDependency(DependencyStack, EntryPointIndex);
-			}
-		}
-
-		return Module->IsValid();
-	}
-
-	// Single iteration of the analysis pass driven by Step_AnalyzeIRGraph: process the (value, requested-component-mask)
-	// pair currently on top of DependencyStack and either defer it (if it has uncovered deps) or finalize it.
-	//
-	// Defer path: any use whose requested components aren't yet live in this entry point gets pushed onto the stack
-	// with the missing component mask, and we leave the original entry on the stack to be re-processed later.
-	// Per-entry-point storage is allocated lazily for those uses.
-	//
-	// Commit path (all deps resolved): pops the entry, then for the components newly added in this iteration:
-	//   - propagates dependency graph properties into the consumer's Linkage[EntryPoint].GraphProperties.
-	//   - bumps each dependency's Linkage[EntryPoint].NumUsers by one per emitted use edge.
-	//   - runs Analyze() once per value and AnalyzeInStage() once per (value, stage).
-	//   - folds the visited components into this value's live mask in this entry point.
-	//
-	// Per-iteration accounting: aggregate Composite (and other HasPerComponentUses kinds) re-contributes uses on
-	// every iteration that adds new components, while fixed-arity kinds contribute exactly once on their first
-	// iteration, so the sum across iterations equals one full walk over the consumer's final LiveComponentMask,
-	// which is what the link step replays.
-	void AnalyzeTopDependency(TArray<TPair<MIR::FValue*, MIR::FComponentMask>>& DependencyStack, int32 EntryPointIndex)
-	{
-		// Returns the components of Value that the analysis pass has already covered, accounting for non-instructions
-		// that don't have per-entry-point linkage. Instructions report their accumulated LiveComponentMask; non-instructions are
-		// atomic and use IsAnalyzed(Stage) as the marker (per-stage so a value reached from multiple entry points is
-		// popped in each one).
-		auto GetVisitedComponents = +[](const MIR::FValue* Value, int32 EntryPointIndex, MIR::EStage Stage) -> MIR::FComponentMask
-		{
-			return MIR::AsInstruction(Value)
-				? Value->GetLiveComponents(EntryPointIndex)
-				: Value->IsAnalyzed(Stage) ? MIR::AllComponentsMask : 0;
-		};
-
-		MIR::FModule::FEntryPoint& EntryPoint = Module->GetEntryPoint(EntryPointIndex);
-		const MIR::EStage Stage = EntryPoint.Stage;
-		const MIR::EValueFlags StageFlag = MIR::EValueFlags(1 << (int32)Stage);
-
-		// Refer to the stack top value/component mask.
-		MIR::FValue* TopValue = DependencyStack.Last().Key;
-		MIR::FComponentMask TopMask = DependencyStack.Last().Value;
-
-		if (TopValue->IsPoison())
-		{
-			Module->AddError(nullptr, TEXT("Internal translator error: a poison value reached IR-graph analysis. The material could not be translated."));
-			DependencyStack.Reset();
-			return;
-		}
-
-		// Retrieve the mask of components currently visited for current value in this stage.
-		// Note: these were made live in previous iterations on this value.
-		const MIR::FComponentMask AllComponentsVisited = GetVisitedComponents(TopValue, EntryPointIndex, Stage);
-
-		// Compute the mask of components to analyze in this iteration.
-		const MIR::FComponentMask NewComponentsToVisit = TopMask & ~AllComponentsVisited;
-
-		// If mask is empty, components have already been processed due to this value having multiple users.
-		if (NewComponentsToVisit == 0)
-		{
-			DependencyStack.Pop();
-			return;
-		}
-
-		// Virtual texture reads repoint their page table operand onto the owning VT stack's canonical read
-		// before the operand is pushed and counted, so duplicate page table loads for the same stack are
-		// never traversed, linked, or lowered.
-		if (MIR::FTextureRead* TextureRead = MIR::As<MIR::FTextureRead>(TopValue))
-		{
-			ValueAnalyzer.TryMergeVTPageTableRead(TextureRead, Stage);
-		}
-
-		// For each use this value has in current stage, make sure the use components we're interested in
-		// have been analyzed, otherwise push the dependency on the stack and bail out.
-		TConstArrayView<MIR::FValue*> Uses = TopValue->GetUsesInStage(Stage);
-		for (int32 UseIndex = 0; UseIndex < Uses.Num(); ++UseIndex)
-		{
-			// Some uses may be null. Ignore them.
-			MIR::FValue* UseValue = Uses[UseIndex];
-			if (!UseValue)
-			{
-				continue;
-			}
-
-			// Get the mask of the new components we need from this use, early out if no components are needed.
-			const MIR::FComponentMask UseComponentsNeeded = TopValue->GetMaskReadFromUse(UseIndex, NewComponentsToVisit);
-			if (UseComponentsNeeded == 0)
-			{
-				continue;
-			}
-
-			// Make sure the use, if it's an instruction, has a chance to allocate its per-entry-point linkage data.
-			if (MIR::FInstruction* UseInstr = MIR::AsInstruction(UseValue))
-			{
-				UseInstr->AllocatePerEntryPointStorage(Module->GetNumEntryPoints(), Module->GetAllocator());
-			}
-
-			// Compute the components that we need from this use but haven't been analyzed yet.
-			const MIR::FComponentMask UseComponentsNeededAndMissing = UseComponentsNeeded & ~GetVisitedComponents(UseValue, EntryPointIndex, Stage);
-			if (UseComponentsNeededAndMissing != 0)
-			{
-				// Some component needs analysis. Push the dependency.
-				DependencyStack.Push({ UseValue, UseComponentsNeededAndMissing });
-			}
-		}
-
-		// If some new dependency were pushed, defer this entry until they all return.
-		if (DependencyStack.Last().Key != TopValue)
-		{
-			return;
-		}
-
-		// All dependencies are resolved; we're ready to process the requested components for this value.
-		DependencyStack.Pop();
-
-		MIR::FInstruction* TopInstr = MIR::AsInstruction(TopValue);
-
-		// In some cases (e.g. Aggregate composites) the set of uses the value has depends on its component mask, which
-		// in turn depends on its uses. This is so that we can accurately identify what components of the composites are
-		// truly needed and dead code the rest. For example, an aggregate branch will tell its true/false values to not
-		// compile the attributes that aren't really requested downstream. This is done for performance, but more importantly
-		// to accurately propagate the graph properties through the graph and avoid cases where the translator rejects
-		// a graph that would have otherwise been valid with more granular analysis.
-		if (AllComponentsVisited == 0 || TopValue->HasPerComponentUses())
-		{
-			// Propagate the graph properties from the use components we haven't seen yet and
-			// increment each use users counter (necessary for accurate instruction linking).
-			MIR::EGraphProperties Properties = MIR::EGraphProperties::None;
-			for (int32 UseIndex = 0; UseIndex < Uses.Num(); ++UseIndex)
-			{
-				// Some uses may be null. Ignore them.
-				MIR::FValue* UseValue = Uses[UseIndex];
-				if (!UseValue)
-				{
-					continue;
-				}
-
-				// Get the mask of the new components we need from this use, early out if no components are needed.
-				const MIR::FComponentMask UseComponentsNeeded = TopValue->GetMaskReadFromUse(UseIndex, NewComponentsToVisit);
-				if (UseComponentsNeeded == 0)
-				{
-					continue;
-				}
-
-				// Propagate the graph properties from the use.
-				Properties |= UseValue->GetGraphProperties(EntryPointIndex);
-
-				// Update the number of users the use has, if it's an instruction.
-				if (MIR::FInstruction* UseInstr = MIR::AsInstruction(UseValue))
-				{
-					UseInstr->Linkage[EntryPointIndex].NumUsers += 1;
-				}
-			}
-			if (TopInstr)
-			{
-				TopInstr->Linkage[EntryPointIndex].GraphProperties |= Properties;
-			}
-		}
-
-		// Some instructions (e.g. SetMaterialOutput) need to have this information.
-		ValueAnalyzer.CurrentEntryPointIndex = EntryPointIndex;
-
-		// If value hasn't been analyzed in any stage yet, do so.
-		if ((TopValue->Flags & MIR::EValueFlags::AnalyzedInAllStagesMask) == MIR::EValueFlags::None)
-		{
-			ValueAnalyzer.Analyze(TopValue);
-		}
-		else if (TopValue->HasPerComponentUses())
-		{
-			// Need to re-run preshader fringe analysis logic when an aggregate (or any value with HasPerComponentUses) accrues new
-			// live operands, as the Analyze call above only runs the first time the aggregate is encountered, and PreshaderOut
-			// markup will have been skipped for values that appeared to have been pruned at the time of the initial Analyze call.
-			ValueAnalyzer.MarkLivePreshaderFringe(TopValue);
-		}
-
-		// If value hasn't been analyzed in this stage yet, do so.
-		if (!TopValue->HasFlags(StageFlag))
-		{
-			ValueAnalyzer.AnalyzeInStage(TopValue, Stage);
-		}
-
-		// Mark the value as being analyzed in this stage.
-		TopValue->SetFlags(StageFlag);
-
-		// New components visited. Update the live component mask on this value (if an instruction).
-		if (TopInstr)
-		{
-			TopInstr->Linkage[EntryPointIndex].LiveComponentMask |= NewComponentsToVisit;
-		}
-	}
-
-	// Post-analysis fixups that require the full IR graph to be finalized (buffer layout, preshader codegen).
-	bool Step_PerformModuleWideAnalysis()
-	{
-		TArray<MIR::FValue*> OrderedValues;
-		ValueAnalyzer.CollectForwardDependencies(OrderedValues);
-
-		// Pass-2 backward precision propagation, gated by r.Material.Translator.PrecisionBackwardProp.
-		// Runs before PreshaderFixup so any Analysis_Half changes are visible to the half/full preshader
-		// buffer split. The pass is currently a no-op on preshader values themselves (backward propagation
-		// doesn't run on uniforms), but this might change in the future.
-		ValueAnalyzer.PerformBackwardPrecisionPropagation(OrderedValues);
-
-		// Initialize precision flag on values that were never analyzed, such as folded operations that never ended
-		// up in the output graph.  Needed before FinalizeConnectionInsightPrecision.
-		for (auto OutputValueIt = OutputValues.CreateIterator(); OutputValueIt; ++OutputValueIt)
-		{
-			if (!(OutputValueIt.Value()->Flags & MIR::EValueFlags::AnalyzedInAllStagesMask))
-			{
-				MIR::ResolveAnalysisPrecision(OutputValueIt.Value(), ValueAnalyzer.bDefaultParametersHalf);
-			}
-		}
-
-		// Reconcile each LDR texture binding's declared element-type precision with the resolved precision of its sample sites, so the emitted _Prec/non-_Prec call always agrees with the Texture2D<...> element type
-		ValueAnalyzer.ReconcileTextureReadPrecision(OrderedValues);
-
-		// With precision analysis done, update bIsHalf from each producing value's Analysis_Half flag,
-		// so the graph editor can color half-precision wires.
-		MetadataBuilder.FinalizeConnectionInsightPrecision();
-
-		// After the entire tree has been analyzed, we can run fixup, which allocates output buffer offsets and fixes up
-		// parameter evaluations and preshader bytecode with those.
-		UE::Shader::FPreshaderData& PreshaderData = Module->GetCompilationOutput().UniformExpressionSet.GetPreshaderData();
-		Preshader.PreshaderFixup(PreshaderData, Module, ValueAnalyzer.Insights);
-
-		// If the material doesn't use expression shading models, or they aren't valid, initialize the shading models to the ones from the material.
-		if (!Params.MaterialInterface->IsShadingModelFromMaterialExpression() || !Module->ShadingModelsFromCompilation.IsValid())
-		{
-			Module->ShadingModelsFromCompilation = Params.MaterialInterface->GetShadingModels();
-			UMaterialInterface::FilterOutPlatformShadingModels(Module->GetShaderPlatform(), Module->ShadingModelsFromCompilation);
-		}
-
-		// Check the number of post process input is not too large
-		int32 NumPostProcessInputs = Module->CompilationOutput.GetNumPostProcessInputsUsed();
-		if (NumPostProcessInputs > kPostProcessMaterialInputCountMax)
-		{
-			Module->AddError(nullptr, FString::Printf(TEXT("Maximum Scene Texture post process inputs exceeded (%d > %d), between SceneTexture nodes with PostProcessInputs or UserSceneTexture nodes."), NumPostProcessInputs, kPostProcessMaterialInputCountMax));
-		}
-
-		// Generate specific code and define.
-		GenerateSubstrateMaterialCompilationOutputAndDefines();
-
-		// Validate environment defines
-		ValidateEnvironmentDefines();
-
-		// If the layers expression resolved an instance override during Build, feed it back to the material
-		// resource so the editor topology widget can display the instanced layer stack.
-		if (FMaterialLayersFunctions* InstancedLayers = UserData.Get<FMaterialLayersFunctions>())
-		{
-			if (FMaterialResource* Resource = Params.MaterialInterface->GetMaterialResource(Module->ShaderPlatform))
-			{
-				Resource->FeedbackMaterialLayersInstancedGraphFromCompilation(InstancedLayers);
-			}
-		}
-
-		// Complete the setup of the MaterialCompilationOutput instance
-		FinishSetupMaterialCompilationOutput();
-
-		return Module->IsValid();
-	}
-
-	// Catches environment defines that conflict with the material's blend mode or feature set.
-	void ValidateEnvironmentDefines()
-	{
-		// Match various defines against the material configuration
-		if (Module->EnvironmentDefines.Contains(TEXT("MIR.SceneDepth")))
-		{
-			Module->SetUsesSceneDepth();
-
-			// @todo-jason.hoerner - Support for material instance blend mode overrides needed.
-			if (Params.MaterialInterface->GetMaterial()->MaterialDomain != MD_PostProcess && !IsTranslucentBlendMode(Params.MaterialInterface->GetMaterial()->BlendMode))
-			{
-				Module->AddError(nullptr, TEXT("Only transparent or postprocess materials can read from scene depth."));
-			}
-		}
-
-		// Remove all environment defines that have the "MIR." prefix as they are not meant to propagate into the set of compiler environment defines.
-		TCHAR DefineMIRPrefix[5] = {};
-		for (auto Iter = Module->EnvironmentDefines.CreateIterator(); Iter; ++Iter)
-		{
-			Iter->ToStringTruncate(DefineMIRPrefix, UE_ARRAY_COUNT(DefineMIRPrefix));
-			if (FCString::Strncmp(DefineMIRPrefix, TEXT("MIR."), UE_ARRAY_COUNT(DefineMIRPrefix)) == 0)
-			{
-				Iter.RemoveCurrent();
-			}
-		}
-	}
-	
-	// Fills in the compilation output that downstream systems (shader compiler, renderer) depend on.
-	void FinishSetupMaterialCompilationOutput()
-	{
-		FMaterialCompilationOutput& CompilationOutput = Module->CompilationOutput;
-
-		// UniformExpressionSet
-		CompilationOutput.UniformExpressionSet.SetParameterCollections(Module->ParameterCollections);
-
-		// Create CompactUniformsVS so the MaterialVS uniform buffer struct gets declared in the shader.
-		// VS-frequency preshader outputs were allocated first in PreshaderFixup, so the compact VS buffer
-		// can reference the contiguous prefix of the PreshaderBuffer.
-		if (UseMaterialVSUniformBuffer())
-		{
-			FCompactUniformExpressionSet* CompactUniformsVS = CompilationOutput.UniformExpressionSet.CreateCompactUniformsVS();
-			check(CompactUniformsVS);
-			CompactUniformsVS->UniformPreshaderBufferSize = Preshader.VSPreshaderFloat4s;
-		}
-		else
-		{
-			CompilationOutput.UniformExpressionSet.EmptyCompactUniformsVS();
-		}
-
-		// Number of preshader outputs, counted by PreshaderFixup while allocating output buffer locations.  Unlike the
-		// op count, this can't be recomputed later, so it has to be carried in the compilation output.
-		check(Preshader.OutputCount <= (int32)MAX_uint16);
-		CompilationOutput.NumPreshaderOutputs = (uint16)Preshader.OutputCount;
-
-		// NumUsedUVScalars
-		CompilationOutput.NumUsedUVScalars = Module->Statistics.NumInterpolatedTexCoords * 2;
-
-		CompilationOutput.NumUsedCustomInterpolatorScalars = Module->Statistics.NumUsedVertexInterpolatorFloatRegisters;
-
-		// Combined TexCoord array budget. CustomizedUVs/native interpolated TexCoords plus user vertex
-		// interpolators (packed two scalars per float2 entry) must fit in 16 float2 TexCoord entries.
-		// Mirrors the MaxNumScalars check in FHLSLMaterialTranslator::TranslateMaterial.
-		{
-			const int32 NumUserInterpEntries = FMath::DivideAndRoundUp(Module->Statistics.NumUsedVertexInterpolatorFloatRegisters, 2);
-			const int32 TotalEntries = Module->Statistics.NumInterpolatedTexCoords + NumUserInterpEntries;
-			const int32 MaxEntries = 8 * 2;
-			if (TotalEntries > MaxEntries)
-			{
-				Module->AddError(nullptr, FString::Printf(TEXT("Maximum number of vertex interpolators exceeded. (%d / %d float2 entries) (TexCoord: %d scalars, Custom: %d scalars)"),
-					TotalEntries, MaxEntries,
-					Module->Statistics.NumInterpolatedTexCoords * 2,
-					Module->Statistics.NumUsedVertexInterpolatorFloatRegisters));
-			}
-		}
-
-		// NumVirtualTextureFeedbackRequests / EstimatedNumVirtualTextureLookups
-		int32 NumVirtualTextureFeedbackRequests = 0;
-		for (const FValueAnalyzer::FVTStackEntry& VTStack : ValueAnalyzer.VTStacks)
-		{
-			NumVirtualTextureFeedbackRequests += VTStack.bGenerateFeedback ? 1 : 0;
-		}
-		CompilationOutput.NumVirtualTextureFeedbackRequests = NumVirtualTextureFeedbackRequests;
-		CompilationOutput.EstimatedNumVirtualTextureLookups = ValueAnalyzer.VTStacks.Num();
-
-		// Simple on/off flags depending on whether a non-default value is set to some material property
-		CompilationOutput.bUsesWorldPositionOffset  = MaterialPropertyHasNonZeroValue(MP_WorldPositionOffset);
-		CompilationOutput.bUsesAnisotropy           = MaterialPropertyHasNonZeroValue(MP_Anisotropy);
-		CompilationOutput.bUsesOpacityMask          = Module->IsMaterialPropertyUsed(MP_OpacityMask);
-		CompilationOutput.bUsesOpacity              = Module->IsMaterialPropertyUsed(MP_Opacity);
-
-		// Pixel depth offset is additionally disabled per platform (usually mobile) and per material resource (for material baking export proxies).
-		const bool bPixelDepthOffsetAllowed = AllowPixelDepthOffset(Module->GetShaderPlatform()) && Params.bAllowPixelDepthOffset;
-		CompilationOutput.bUsesPixelDepthOffset = bPixelDepthOffsetAllowed && MaterialPropertyHasNonZeroValue(MP_PixelDepthOffset);
-
-		SubstrateTranslatorData.EnableAnisotropy(CompilationOutput.bUsesAnisotropy);
-
-		// Check if displacement is actually used (disable if it was left at the default, out-of-range negative sentinel).
-		// An unconnected pin resolves to the negative sentinel emitted by EmitMaterialAttributeDefaultValue, while any
-		// authored value is non-negative (in [0,1]) or a dynamic expression.
-		const MIR::FValue* DisplacementValue = Module->GetPropertyValue(MP_Displacement);
-		const bool bDisplacementConnected = DisplacementValue && !DisplacementValue->AreAllNegative();
-		CompilationOutput.bUsesDisplacement 	 |= DoesPlatformSupportNanite(Module->GetShaderPlatform()) && Params.MaterialInterface->IsTessellationEnabled() && bDisplacementConnected;
-		CompilationOutput.bModifiesMeshPosition  |= CompilationOutput.bUsesPixelDepthOffset || CompilationOutput.bUsesWorldPositionOffset || CompilationOutput.bUsesDisplacement;
-
-		// A material is atlas-compatible if it doesn't sample vertex position, scene depth, scene textures, or manipulate UVs, OR if the artist forced compatibility.
-		UMaterial const* const BaseMaterial = Params.MaterialInterface->GetMaterial();
-		const bool bForceAtlasCompatible = BaseMaterial && BaseMaterial->bForceCompatibleWithLightFunctionAtlas;
-		CompilationOutput.bIsLightFunctionAtlasCompatible = (!Module->UsesVertexPosition() && !Module->UsesSceneDepth() && !CompilationOutput.bNeedsSceneTextures && !Module->PotentiallyManipulateTexCoords()) || bForceAtlasCompatible;
-
-		// Run a final material compilation output validation and report any error reported.
-		TArray<FString> ValidationErrors;
-		UE::MaterialTranslatorUtils::FinalCompileValidation(
-			Emitter.BaseMaterial,
-			CompilationOutput,
-			Module->GetCompiledShadingModels(),
-			Module->GetBlendMode(),
-			Module->IsMaterialPropertyUsed(MP_FrontMaterial),
-			Module->GetShaderPlatform(),
-			ValidationErrors);
-
-		for (const FString& ValidationError : ValidationErrors)
-		{
-			Module->AddError(nullptr, *ValidationError);
-		}
-	}
-
-	// Linearizes the IR graph into ordered instruction lists, one per entry point.
-	void Step_LinkInstructions()
-	{
-		TArray<MIR::FInstruction*> InstructionStack{};
-
-		for (int32 EntryPointIndex = 0; EntryPointIndex < Module->GetNumEntryPoints(); ++EntryPointIndex)
-		{
-			FMemMark MemMark { FMemStack::Get() };
-
-			// This function walks the instruction graph and puts each instruction into the inner most possible block.
-			InstructionStack.Reset();
-
-			MIR::FModule::FEntryPoint& EntryPoint = Module->GetEntryPoint(EntryPointIndex);
-
-			// Push all entry point final outputs onto the instruction stack to begin.
-			// Note: the first output on the stack will be the first to be evaluated in the entry point root block.
-			for (MIR::FValue* Output : EntryPoint.Outputs)
-			{
-				if (Output->Kind != MIR::EValueKind::VK_Nop)
-				{
-					if (MIR::FInstruction* Instr = MIR::AsInstruction(Output))
-					{
-						Instr->Linkage[EntryPointIndex].Block = &EntryPoint.RootBlock;
-						InstructionStack.Push(Instr);
-					}
-				}
-			}
-
-			while (!InstructionStack.IsEmpty())
-			{
-				MIR::FInstruction* Instr = InstructionStack.Pop();
-				MIR::FBlock* InstrBlock = Instr->Linkage[EntryPointIndex].Block;
-
-				// Push the instruction to its block in reverse order (push front)
-				Instr->Linkage[EntryPointIndex].Next = InstrBlock->Instructions;
-				InstrBlock->Instructions = Instr;
-
-				// NOP instructions uses are only analyzed but not evaluated. Ignore them.
-				if (Instr->As<MIR::FNop>())
-				{
-					continue;
-				}
-
-				// Walk the actual uses for this instruction's live components. The analyzer bumped NumUsers across
-				// iterations using the same component-mask filter, so the totals match and NumProcessedUsers reaches
-				// NumUsers exactly when the dep is fully consumed.
-				const MIR::FComponentMask LiveMask = Instr->Linkage[EntryPointIndex].LiveComponentMask;
-				TConstArrayView<MIR::FValue*> Uses = Instr->GetUsesInStage(EntryPoint.Stage);
-				for (int32 UseIndex = 0; UseIndex < Uses.Num(); ++UseIndex)
-				{
-					MIR::FInstruction* UseInstr = MIR::AsInstruction(Uses[UseIndex]);
-					if (!UseInstr || Instr->GetMaskReadFromUse(UseIndex, LiveMask) == 0)
-					{
-						continue;
-					}
-
-					MIR::FBlock* TargetBlock = Instr->GetTargetBlockForUse(EntryPointIndex, UseIndex);
-
-					// Update dependency's block to be a child of current instruction's block.
-					if (TargetBlock != InstrBlock)
-					{
-						TargetBlock->Parent = InstrBlock;
-						TargetBlock->Level = InstrBlock->Level + 1;
-					}
-
-					// Set the dependency's block to the common block between its current block and this one.
-					MIR::FInstructionLinkage& UseLinkage = UseInstr->Linkage[EntryPointIndex];
-
-					UseLinkage.Block = UseLinkage.Block
-						? UseLinkage.Block->FindCommonParentWith(TargetBlock)
-						: TargetBlock;
-
-					// Increase the number of times this dependency instruction has been considered.
-					++UseLinkage.NumProcessedUsers;
-					check(UseLinkage.NumProcessedUsers <= UseLinkage.NumUsers);
-
-					// If all dependants have been processed, we can carry the processing from this dependency.
-					if (UseLinkage.NumProcessedUsers == UseLinkage.NumUsers)
-					{
-						InstructionStack.Push(UseInstr);
-					}
-				}
-			}
-		}
-	}
-
-	// Last step, produces debug/editor artifacts from the completed module.
-	void Step_FinalizeArtifacts()
-	{
-		// Finalize the material insights debug information
-		GenerateDebugInsights();
-	}
-
-	// Produces the debug insight payload consumed by the material editor for diagnostics display.
-	void GenerateDebugInsights()
-	{
-		if (!Params.TargetInsights)
-		{
-			return;
-		}
-
-		// Dump the module IR to string and store it inside the material insights.
-		Params.TargetInsights->IRString = MIR::DebugDumpIR(Params.MaterialInterface->GetFullName(), *Module, Params.TargetInsights);
-		
-		// Dump the requested debugging information
-		if (CVarMaterialIRDebugDumpLevel.GetValueOnGameThread() >= 1)
-		{
-			FString FilePath = FPaths::Combine(FPaths::ProjectSavedDir(), "Materials", TEXT("IRDump.txt"));
-			FFileHelper::SaveStringToFile(Params.TargetInsights->IRString, *FilePath);
 		}
 	}
 	
@@ -2109,7 +1475,7 @@ struct MIR::Internal::FModuleBuilderImpl
 		MIR::FValue** ValuePtr = OutputValues.Find({ Output, Context });
 		if (ValuePtr)
 		{
-			MetadataBuilder.OnConnection(InputObject, InputIndex, Input->Expression, OutputIndex, *ValuePtr);
+			Params.MetadataBuilder->OnConnection(InputObject, InputIndex, Input->Expression, OutputIndex, *ValuePtr);
 		}
 	}
 
@@ -2149,62 +1515,56 @@ struct MIR::Internal::FModuleBuilderImpl
 		}
 	}
 
-	// Returns whether a material property (e.g. MP_BaseColor) has a value assigned that isn't a constant zero.
-	// Used to determine if a property is being used.
-	bool MaterialPropertyHasNonZeroValue(EMaterialProperty InProperty)
-	{
-		return Module->GetPropertyValue(InProperty) && !Module->GetPropertyValue(InProperty)->AreAllExactlyZero();
-	}
 };
 
 namespace Internal {
 
-	TOptional<FValue*> RequestInputValue(FModuleBuilderImpl* Builder, const FExpressionInput* Input)
+	TOptional<FValue*> RequestInputValue(FModuleBuilder* Builder, const FExpressionInput* Input)
 	{
 		return Builder->RequestInputValue(Input);
 	}
 	
-	void BindValueToExpressionOutput(FModuleBuilderImpl* Builder, const FExpressionOutput* Output, FValue* Value)
+	void BindValueToExpressionOutput(FModuleBuilder* Builder, const FExpressionOutput* Output, FValue* Value)
 	{
 		Builder->OutputValues.Add({Output, Builder->CurrentContext}, Value);
 	}
 
-	void BindPreMaskValueToExpressionOutput(FModuleBuilderImpl* Builder, const FExpressionOutput* Output, FValue* Value)
+	void BindPreMaskValueToExpressionOutput(FModuleBuilder* Builder, const FExpressionOutput* Output, FValue* Value)
 	{
 		Builder->PreMaskOutputValues.Add({Output, Builder->CurrentContext}, Value);
 	}
 
-	void DeclareSubgraph(FModuleBuilderImpl* Builder, FName Name, int32 NumInputs, TConstArrayView<FSubgraphOutputMapping> Outputs)
+	void DeclareSubgraph(FModuleBuilder* Builder, FName Name, int32 NumInputs, TConstArrayView<FSubgraphOutputMapping> Outputs)
 	{
 		Builder->DeclareSubgraph(Name, NumInputs, Outputs);
 	}
 
-	void DeclareSubgraph(FModuleBuilderImpl* Builder, FName Name, int32 NumInputs, TConstArrayView<FSubgraphOutputMapping> Outputs, FMaterialParameterInfo const& ParameterOwner)
+	void DeclareSubgraph(FModuleBuilder* Builder, FName Name, int32 NumInputs, TConstArrayView<FSubgraphOutputMapping> Outputs, FMaterialParameterInfo const& ParameterOwner)
 	{
 		Builder->DeclareSubgraph(Name, NumInputs, Outputs, ParameterOwner);
 	}
 
-	FMaterialParameterInfo GetCurrentParameterOwner(FModuleBuilderImpl* Builder)
+	FMaterialParameterInfo GetCurrentParameterOwner(FModuleBuilder* Builder)
 	{
 		return Builder->GetCurrentParameterOwner();
 	}
 
-	TOptional<FValue*> RequestSubgraphInputValue(FModuleBuilderImpl* Builder, int32 InputIndex)
+	TOptional<FValue*> RequestSubgraphInputValue(FModuleBuilder* Builder, int32 InputIndex)
 	{
 		return Builder->RequestSubgraphInputValue(InputIndex);
 	}
 
-	UMaterialExpression* GetSubgraphExpression(FModuleBuilderImpl* Builder)
+	UMaterialExpression* GetSubgraphExpression(FModuleBuilder* Builder)
 	{
 		return Builder->CurrentContext->SubgraphExpression;
 	}
 
-	const FSubgraphContext* GetCurrentSubgraph(const FModuleBuilderImpl* Builder)
+	const FSubgraphContext* GetCurrentSubgraph(const FModuleBuilder* Builder)
 	{
 		return Builder->CurrentContext;
 	}
 
-	void ApplySubgraphParameterOverride(FModuleBuilderImpl* Builder, FName ParameterName, FMaterialParameterMetadata& InOutMeta)
+	void ApplySubgraphParameterOverride(FModuleBuilder* Builder, FName ParameterName, FMaterialParameterMetadata& InOutMeta)
 	{
 		// Collect the subgraph expressions along the active chain.
 		// Then iterate in reverse so outer scopes win on first hit.
@@ -2232,97 +1592,10 @@ namespace Internal {
 
 } // namespace Internal
 
-FModuleBuilder::FModuleBuilder(const MIR::FModuleBuildParams& Params)
-{
-	Impl = MIR::MemStackAlloc<MIR::Internal::FModuleBuilderImpl>(Allocator, Allocator);
-	Impl->Params = Params;
-}
-
-FModuleBuilder::~FModuleBuilder()
-{
-	Impl->~FModuleBuilderImpl();
-}
-	
-FUserData& FModuleBuilder::UserData()
-{
-	return Impl->UserData;
-}
-
-bool FModuleBuilder::Build(MIR::FModule* TargetModule)
+bool BuildModuleGraph(const FBuildModuleParams& Params, FModule& Module)
 {
 	FMemMark MemMark { FMemStack::Get() };
-
-	// Initialize the module to a blank slate, initialize the builder auxiliary data
-	// and the emitter for IR values emission.
-	Impl->Step_Initialize(TargetModule);
-	
-	// Main step. It crawls the expression graph and calls the Build() function on each
-	// visited expression in order to emit the IR values that implement that expression
-	// semantics. At the end of this step the IR values graph has been built, but is still
-	// missing the root SetMaterialProperty instructions.
-	if (!Impl->Step_BuildMaterialExpressionsToIRGraph())
-	{
-		return false;
-	}
-
-	// New that we have generated the IR for the front material output, we store it on a custom output used explicitely later in materials.
-	// We also generate the IR for the fully simplified version of the front material output (reprocess all the substrate nodes with the FullySimplified context).
-	// Then a material shader can decide to use the normal of fully simplified materials based on SUBSTRATE_USE_FULLYSIMPLIFIED_MATERIAL from this single translated shader file.
-	if (!Impl->Step_BuildSubstrateFrontMaterialOutput())
-	{
-		return false;
-	}
-
-	// Materials dont have a final "output expression", so this step grabs the values flowing
-	// into the material property output pins (if any) and generates SetMaterialProperty instructions
-    // handling details such as default values, preview material expression, etc.
-	if (!Impl->Step_EmitSetMaterialPropertyInstructions())
-	{
-		return false;
-	}
-
-	// Once Step_EmitSetMaterialPropertyInstructions has succeeded the IR graph is complete enough
-	// to visualize. Dump it on scope exit so we always get the visualization regardless of whether
-	// later steps succeed or fail.
-	ON_SCOPE_EXIT
-	{
-		if (CVarMaterialIREnableDumpIRGraph.GetValueOnAnyThread())
-		{
-			MIR::DebugDumpIRUseGraph(Impl->Params.MaterialInterface->GetFullName(), *TargetModule);
-		}
-	};
-
-	// Now that the full IR graph has been produced, starting from the output instructions of each
-	// entry point, crawl the IR graph backwards in order to let each value analyze itself. A value
-	// is analyzed only after all its dependencies (its uses) have been analyzed first, so that when
-	// a value is analyzed it is guaranteed to have all the information to properly analyze itself.
-	// In this step is performed semantic analysis, where a value can potentially throw new errors depending
-	// on the semantic context it is placed in (for instance, an instruction can be executed only in
-	// specific stages will throw an error if it finds itself being executed in an incorrect stage.
-	if (!Impl->Step_AnalyzeIRGraph())
-	{
-		return false;
-	}
-	
-	// Once the module individual IR values have been fully analyzed succesfully, we can do module-wide
-	// analysis and validation, for instance checking that max limits haven't exceeded, or that an
-	// incompatible set of material features are turned on all at once.
-	if (!Impl->Step_PerformModuleWideAnalysis())
-	{
-		return false;
-	}
-	
-	// The IR graph has now been been fully produced and is valid. Proceed to link instructions together,
-	// placing each instruction into its own parent block. This is done in a way to put instructions in the
-	// narrowest possible scope that still puts them in an execution order that will occur after its dependencies
-	// have occurred.
-	Impl->Step_LinkInstructions();
-	
-	// Populate all other non IR-graph artifacts such as the CompilationOutput and the EnvironmentDefines
-	// data structures.
-	Impl->Step_FinalizeArtifacts();
-
-	return true;
+	return Internal::FModuleBuilder{ Params, Module }.Run();
 }
 
 } // namespace MIR

@@ -1,0 +1,101 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+#pragma once
+
+#include "Engine/EngineTypes.h"
+#include "MaterialQualityLevel.h"
+#include "RHIFeatureLevel.h"
+#include "SceneTypes.h"
+#include "Materials/MIR/MIRCommon.h"
+#include "Materials/MIR/MIRUserData.h"
+#include "Materials/MaterialTranslatorProfile.h"
+
+#if WITH_EDITOR
+
+// Generating a module happens in two independent halves, in this order:
+//
+//   BuildModuleGraph() turns the material expression graph into the module's IR graph, and stops there.
+//   AnalyzeModule()    analyzes that IR graph and completes the module with everything derived from it.
+//
+// Neither half knows about the other. Whatever the analysis needs from the build is state the caller
+// owns and passes to both: see FBuildModuleParams::MetadataBuilder, SubstrateTranslatorData and UserData.
+
+namespace MIR {
+
+// Inputs to a single BuildModuleGraph() run.
+struct FBuildModuleParams
+{
+	UMaterialInterface* MaterialInterface{};
+	EShaderPlatform ShaderPlatform = EShaderPlatform::SP_NumPlatforms;
+	const ITargetPlatform* TargetPlatform{};
+	ERHIFeatureLevel::Type FeatureLevel = ERHIFeatureLevel::Num;
+	EMaterialQualityLevel::Type QualityLevel = EMaterialQualityLevel::Num;
+	EBlendMode BlendMode = EBlendMode::BLEND_MAX;
+	const FStaticParameterSet* StaticParameters{};
+	FMaterialInsights* TargetInsights{};
+	UMaterialExpression* PreviewExpression{};
+	int32 PreviewOutputIndex = 0;
+	EMaterialTranslatorProfile Profile = EMaterialTranslatorProfile::Compatibility;
+	bool bIsPreviewMaterial = false;
+	bool bDefaultParametersHalf = false;
+
+	// Custom output expressions to build into the module.
+	TArray<UMaterialExpressionCustomOutput*> CustomOutputExpressions;
+
+	// Records editor-facing metadata as the graph is built. Owned by the caller and handed to
+	// AnalyzeModule() afterwards, which reads back what was recorded here.
+	FMetadataBuilder* MetadataBuilder{};
+
+	// Substrate material system translator state. Owned by the caller and handed to AnalyzeModule() afterwards.
+	Substrate::FSubstrateTranslatorData* SubstrateTranslatorData{};
+
+	// Cross-phase sidecar data written by expression Build() implementations. Its allocator also owns
+	// subgraph contexts referenced by deferred errors and metadata, so both must remain alive through
+	// AnalyzeModule(). Owned by the caller and handed to AnalyzeModule() afterwards.
+	FUserData* UserData{};
+};
+
+// Inputs to a single AnalyzeModule() run.
+struct FAnalyzeModuleParams
+{
+	// The material being analyzed.
+	UMaterialInterface* MaterialInterface{};
+
+	// Owns the value-to-source-expression map used by analyze-time error reporting.
+	FMetadataBuilder* MetadataBuilder{};
+
+	// Substrate material system translator data, populated while the graph was built.
+	Substrate::FSubstrateTranslatorData* SubstrateTranslatorData{};
+
+	// Sidecar data produced while the graph was built (same container as FEmitter::UserData()).
+	FUserData* BuildUserData{};
+
+	// Optional. Specifies the target MaterialInsights to populate, if provided.
+	FMaterialInsights* TargetInsights{};
+
+	// True when the material's EMaterialFloatPrecisionMode is MFPM_Half_WithShaderParameters, which makes leaf
+	// parameter values default to half precision unless overridden by explicit user markup.
+	bool bDefaultParametersHalf = false;
+
+	// Mirrors FMaterial::AllowPixelDepthOffset. Combined with the platform gate to decide whether the
+	// module reports using pixel depth offset.
+	bool bAllowPixelDepthOffset = true;
+};
+
+// Builds the IR graph implementing the material into Module. On return the graph is complete but
+// unanalyzed; pass Module to AnalyzeModule() to finish generating it. Returns whether the module is
+// still valid, that is, whether no errors were raised.
+//
+// @massimo.tristano Decompose this function and expose each individual stage
+// so that we can move more some material specific logic still living in the
+// builder outside of MIR to the frontend (the translator driver, currently FMaterial::Translate_New).
+bool BuildModuleGraph(const FBuildModuleParams& Params, FModule& Module);
+
+// Analyzes the IR graph previously built into Module, crawling it backwards from the output instructions
+// of each entry point so that every live value can analyze itself, then completing the module with what
+// the analysis feeds: the compilation output, the environment defines and the per entry point ordered
+// instruction lists a backend can lower. Returns whether the module is still valid.
+bool AnalyzeModule(const FAnalyzeModuleParams& Params, FModule& Module);
+
+} // namespace MIR
+
+#endif

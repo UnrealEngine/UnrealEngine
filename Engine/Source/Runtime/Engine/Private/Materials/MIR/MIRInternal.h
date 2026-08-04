@@ -9,6 +9,12 @@
 
 namespace MIR {
 
+// Returns whether given property is a customized UV. Shared by BuildModuleGraph() and AnalyzeModule().
+inline bool IsMaterialPropertyCustomizedUV(EMaterialProperty Property)
+{
+	return Property >= MP_CustomizedUVs0 && Property <= MP_LastCustomizedUVs;
+}
+
 // Tracks a subgraph scope opened by a UMaterialExpression. Chains form via Parent up to the root
 // (which carries a null SubgraphExpression). The (SubgraphExpression, Parent) pair uniquely
 // identifies every instantiation, including nested and duplicate subgraphs. The Outputs[] flexible
@@ -51,41 +57,41 @@ namespace MIR::Internal {
 // Resolves the value for a given expression input, following through call scope boundaries.
 // Returns an empty TOptional if a dependency was pushed (caller should defer).
 // Returns TOptional with the value (possibly nullptr for disconnected inputs) when available.
-TOptional<FValue*> RequestInputValue(FModuleBuilderImpl* Builder, const FExpressionInput* Input);
+TOptional<FValue*> RequestInputValue(FModuleBuilder* Builder, const FExpressionInput* Input);
 
 // Flows a value into a given expression output.
-void BindValueToExpressionOutput(FModuleBuilderImpl* Builder, const FExpressionOutput* Output, FValue* Value);
+void BindValueToExpressionOutput(FModuleBuilder* Builder, const FExpressionOutput* Output, FValue* Value);
 
 // Registers the source value that a given expression output was pre-masked from.
-void BindPreMaskValueToExpressionOutput(FModuleBuilderImpl* Builder, const FExpressionOutput* Output, FValue* Value);
+void BindPreMaskValueToExpressionOutput(FModuleBuilder* Builder, const FExpressionOutput* Output, FValue* Value);
 
 // Registers the current expression as a subgraph with its own scope.
 // Name is the user-friendly label for the scope (e.g. the called function name) printed in error callstacks.
 // NumInputs is the number of input expressions in this subgraph.
 // Outputs[i] is the inner expression that produces output i.
-void DeclareSubgraph(FModuleBuilderImpl* Builder, FName Name, int32 NumInputs, TConstArrayView<FSubgraphOutputMapping> Outputs);
+void DeclareSubgraph(FModuleBuilder* Builder, FName Name, int32 NumInputs, TConstArrayView<FSubgraphOutputMapping> Outputs);
 
 // DeclareSubgraph overload that also sets the layer/blend parameter owner scope for parameter disambiguation.
-void DeclareSubgraph(FModuleBuilderImpl* Builder, FName Name, int32 NumInputs, TConstArrayView<FSubgraphOutputMapping> Outputs, FMaterialParameterInfo const& ParameterOwner);
+void DeclareSubgraph(FModuleBuilder* Builder, FName Name, int32 NumInputs, TConstArrayView<FSubgraphOutputMapping> Outputs, FMaterialParameterInfo const& ParameterOwner);
 
 // Returns the parameter owner of the nearest enclosing subgraph with a non-global association,
 // or a default GlobalParameter FMaterialParameterInfo if no layer/blend scope is active.
-FMaterialParameterInfo GetCurrentParameterOwner(FModuleBuilderImpl* Builder);
+FMaterialParameterInfo GetCurrentParameterOwner(FModuleBuilder* Builder);
 
 // Fetches the value from the subgraph expression's input pin at the given index, resolving in the parent scope.
 // Returns an empty TOptional if a dependency was pushed (caller should defer).
 // Returns nullptr if not inside a subgraph scope or if the index is invalid.
-TOptional<FValue*> RequestSubgraphInputValue(FModuleBuilderImpl* Builder, int32 InputIndex);
+TOptional<FValue*> RequestSubgraphInputValue(FModuleBuilder* Builder, int32 InputIndex);
 
 // Returns the expression that declared the current subgraph scope, or null if at root level.
-UMaterialExpression* GetSubgraphExpression(FModuleBuilderImpl* Builder);
+UMaterialExpression* GetSubgraphExpression(FModuleBuilder* Builder);
 
 // Returns the subgraph scope the builder is currently emitting into.
-const FSubgraphContext* GetCurrentSubgraph(const FModuleBuilderImpl* Builder);
+const FSubgraphContext* GetCurrentSubgraph(const FModuleBuilder* Builder);
 
 // Applies a parameter override from the active subgraph chain to InOutMeta, if any enclosing
 // UMaterialExpressionMaterialFunctionCall's MaterialFunction overrides the given parameter.
-void ApplySubgraphParameterOverride(FModuleBuilderImpl* Builder, FName ParameterName, FMaterialParameterMetadata& InOutMeta);
+void ApplySubgraphParameterOverride(FModuleBuilder* Builder, FName ParameterName, FMaterialParameterMetadata& InOutMeta);
 
 // Unified error reporter helper. Pushes the formatted error to the given Module.
 void ReportError(FModule* Module, UMaterialExpression* Expression, const FSubgraphContext* Subgraph, FString Message);

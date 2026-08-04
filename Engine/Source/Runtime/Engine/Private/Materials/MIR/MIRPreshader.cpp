@@ -321,7 +321,7 @@ MIR::FValue* FPreshaderEmitter::EmitDummyConstant(const MIR::FValue* SourceConst
 
 void FPreshaderEmitter::EmitValue(MIR::FValue* Value)
 {
-	// FUniformParameter and FPreshaderParameter will already have their preshader code emitted in FValueAnalyzer::Analyze,
+	// FUniformParameter and FPreshaderParameter will already have their preshader code emitted during module analysis,
 	// and will already have Analysis_PreshaderOffset set, so we can ignore those here.
 	if (Value->Analysis_PreshaderOffset)
 	{

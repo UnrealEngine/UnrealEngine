@@ -87,7 +87,7 @@
 #include "Materials/MaterialExpressionConstant.h"
 #include "Materials/MaterialExpressionConstant3Vector.h"
 #include "Materials/MaterialExpressionBreakMaterialAttributes.h"
-#include "Materials/MIR/MIRModuleBuilder.h"
+#include "Materials/MIR/MIRModuleGeneration.h"
 #include "MaterialCachedData.h"
 #include "Misc/OutputDeviceArchiveWrapper.h"
 #include "HAL/FileManager.h"
@@ -5895,11 +5895,6 @@ void UMaterial::RebuildShadingModelField()
 				}
 			}
 			else if (SubstrateMaterialInfo.HasOnlyShadingModel(SSM_Toon))
-			{
-				MaterialDomain = EMaterialDomain::MD_Surface;
-				ShadingModel = MSM_DefaultLit;
-			}
-			else if (SubstrateMaterialInfo.HasOnlyShadingModel(SSM_Volumetric6Axis))
 			{
 				MaterialDomain = EMaterialDomain::MD_Surface;
 				ShadingModel = MSM_DefaultLit;

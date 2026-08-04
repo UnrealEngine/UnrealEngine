@@ -13,7 +13,7 @@
 #include "Materials/MIR/MIRInternal.h"
 #include "Materials/MIR/MIRMetadataBuilder.h"
 #include "Materials/MIR/MIRModule.h"
-#include "Materials/MIR/MIRModuleBuilder.h"
+#include "Materials/MIR/MIRModuleGeneration.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialAggregate.h"
 #include "Materials/MaterialExpressionTextureBase.h"
@@ -436,7 +436,7 @@ void FEmitter::Error(FStringView Message)
 {
 	// Route through the shared reporter so the "(Node ...)" prefix and the subgraph callstack
 	// are formatted identically for emitter, analyzer, and extern-time errors.
-	Internal::ReportError(Module, Expression, Internal::GetCurrentSubgraph(BuilderImpl), FString(Message));
+	Internal::ReportError(Module, Expression, Internal::GetCurrentSubgraph(ModuleBuilder), FString(Message));
 
 	State = EState::Error;
 }
@@ -605,7 +605,7 @@ FType FEmitter::GetMaterialAggregateAttributeType(const UMaterialAggregate* Aggr
 
 FValueRef FEmitter::TryInput(const FExpressionInput* InInput)
 {
-	TOptional<FValue*> Result = Internal::RequestInputValue(BuilderImpl, InInput);
+	TOptional<FValue*> Result = Internal::RequestInputValue(ModuleBuilder, InInput);
 	if (!Result.IsSet())
 	{
 		check(bExpressionRequestsInputsOnDemand);
@@ -993,7 +993,7 @@ FEmitter& FEmitter::Output(const FExpressionOutput* ExpressionOutput, FValueRef 
 {
 	if (Value.IsValid())
 	{
-		Internal::BindValueToExpressionOutput(BuilderImpl, ExpressionOutput, Value);
+		Internal::BindValueToExpressionOutput(ModuleBuilder, ExpressionOutput, Value);
 	}
 	return *this;
 }
@@ -1024,7 +1024,7 @@ FEmitter& FEmitter::SetPreMaskOutputValue(FValueRef Value)
 	{
 		for (FExpressionOutput const& ExpressionOutput : Expression->GetOutputs())
 		{
-			Internal::BindPreMaskValueToExpressionOutput(BuilderImpl, &ExpressionOutput, Value);
+			Internal::BindPreMaskValueToExpressionOutput(ModuleBuilder, &ExpressionOutput, Value);
 		}
 	}
 	return *this;
@@ -1034,17 +1034,17 @@ FEmitter& FEmitter::SetPreMaskOutputValue(FValueRef Value)
 
 void FEmitter::Subgraph(FName Name, int32 NumInputs, TArrayView<FSubgraphOutputMapping> Outputs)
 {
-	Internal::DeclareSubgraph(BuilderImpl, Name, NumInputs, Outputs);
+	Internal::DeclareSubgraph(ModuleBuilder, Name, NumInputs, Outputs);
 }
 
 void FEmitter::Subgraph(FName Name, int32 NumInputs, TArrayView<FSubgraphOutputMapping> Outputs, FMaterialParameterInfo const& ParameterOwner)
 {
-	Internal::DeclareSubgraph(BuilderImpl, Name, NumInputs, Outputs, ParameterOwner);
+	Internal::DeclareSubgraph(ModuleBuilder, Name, NumInputs, Outputs, ParameterOwner);
 }
 
 FValueRef FEmitter::TrySubgraphInput(int32 InputIndex)
 {
-	TOptional<FValue*> Result = Internal::RequestSubgraphInputValue(BuilderImpl, InputIndex);
+	TOptional<FValue*> Result = Internal::RequestSubgraphInputValue(ModuleBuilder, InputIndex);
 	if (!Result.IsSet())
 	{
 		check(bExpressionRequestsInputsOnDemand);
@@ -1073,17 +1073,17 @@ FValueRef FEmitter::SubgraphInput(int32 InputIndex)
 
 UMaterialExpression* FEmitter::GetSubgraphExpression()
 {
-	return Internal::GetSubgraphExpression(BuilderImpl);
+	return Internal::GetSubgraphExpression(ModuleBuilder);
 }
 
 void FEmitter::ApplySubgraphParameterOverride(FName ParameterName, FMaterialParameterMetadata& InOutMeta) const
 {
-	Internal::ApplySubgraphParameterOverride(BuilderImpl, ParameterName, InOutMeta);
+	Internal::ApplySubgraphParameterOverride(ModuleBuilder, ParameterName, InOutMeta);
 }
 
 FMaterialParameterInfo FEmitter::MakeParameterInfo(FName ParameterName)
 {
-	FMaterialParameterInfo  Info = Internal::GetCurrentParameterOwner(BuilderImpl);
+	FMaterialParameterInfo  Info = Internal::GetCurrentParameterOwner(ModuleBuilder);
 	Info.Name = ParameterName;
 	return Info;
 }
@@ -1363,7 +1363,7 @@ FValueRef FEmitter::AnalysisError(FType Type, FStringView Message)
 {
 	FAnalysisError* Error = EmitNew<FAnalysisError>(*this, Type);
 	Error->Expression = Expression;
-	Error->Subgraph = Internal::GetCurrentSubgraph(BuilderImpl);
+	Error->Subgraph = Internal::GetCurrentSubgraph(ModuleBuilder);
 	Error->Message = Module->InternString(Message);
 	return Error;
 }

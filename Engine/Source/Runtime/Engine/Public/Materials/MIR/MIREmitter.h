@@ -299,7 +299,7 @@ struct FSubstrateToonDesc
 // During the emission process, the emitter automatically performs various
 // simplifications and constant folding optimizations where possible.
 //
-// An instance of the emitter is created and managed by the MIR::FModuleBuilder.
+// An instance of the emitter is created and managed by MIR::BuildModuleGraph().
 // This instance is then passed to the UMaterialExpression::Build() functions
 // so that they can emit their corresponding IR values.
 //
@@ -1067,8 +1067,8 @@ private:
 	// Non-owning pointer to the module's user data, wired up during emitter initialization.
 	FUserData* BuildUserDataPtr{};
 
-	// Pointer to the builder internal implementation.
-	MIR::Internal::FModuleBuilderImpl* BuilderImpl{};
+	// The module builder driving this emitter.
+	MIR::Internal::FModuleBuilder* ModuleBuilder{};
 
 	// Whether the FMaterial being translated is a preview material
 	bool bIsPreviewMaterial = false;
@@ -1138,7 +1138,7 @@ private:
 	// Bit set per MaterialAttributes aggregate slot that received a non-null custom-output assignment in any Aggregate() call.
 	uint64 CustomAttributesBitmask = 0;
 
-	friend MIR::Internal::FModuleBuilderImpl;
+	friend MIR::Internal::FModuleBuilder;
 };
 
 //------------------------------------------------------------------------

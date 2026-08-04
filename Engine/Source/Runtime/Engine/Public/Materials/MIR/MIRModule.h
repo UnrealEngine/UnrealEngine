@@ -356,7 +356,8 @@ private:
 	// @massimo.tristano remove these friends and instead add the necessary public facing
 	// non-const accessors
 	friend FEmitter;
-	friend Internal::FModuleBuilderImpl;
+	friend Internal::FModuleBuilder;
+	friend Internal::FModuleAnalyzer;
 };
 
 } // namespace MIR

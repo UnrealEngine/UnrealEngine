@@ -6,7 +6,11 @@
 #if WITH_EDITOR
 
 #include "Materials/MIR/MIRModule.h"
-#include "Materials/MIR/MIRModuleBuilder.h"
+#include "Materials/MIR/MIRModuleGeneration.h"
+#include "Materials/MIR/MIRMetadataBuilder.h"
+#include "Materials/MIR/MIRUserData.h"
+#include "Materials/MIR/MIRDebug.h"
+#include "Materials/SubstrateTranslatorCommon.h"
 #include "Materials/MIRToHLSLTranslator.h"
 #include "MaterialSourceTemplate.h"
 #include "Materials/MaterialInsights.h"
@@ -20,6 +24,7 @@
 #include "Serialization/BufferArchive.h"
 #include "Serialization/MemoryReader.h"
 #include "Serialization/ShaderKeyGenerator.h"
+#include "Misc/ScopeExit.h"
 
 #endif
 
@@ -80,6 +85,13 @@ static FAutoConsoleVariableSink CNewMaterialTranslatorSink(FConsoleCommandDelega
 // When MIR is no longer experimental, promote this to FDevSystemGuids::MaterialIRTranslationDDCVersion for branch-overridable versioning.
 static FGuid const GMaterialIRTranslationDDCVersion(0x7C41E9A2, 0x35B60D8F, 0xE1274A56, 0x9F03B8DC);
 
+static TAutoConsoleVariable<bool> CVarMaterialIREnableDumpIRGraph(
+	TEXT("r.Material.Translator.EnableDumpIRGraph"),
+	false,
+	TEXT("If true, the material IR translator emits a self-contained interactive HTML use-graph ")
+	TEXT("visualization to '{SavedDir}/Materials/IRDumpUseGraph.html' every time a material is built."),
+	ECVF_RenderThreadSafe);
+
 static UE::DerivedData::FCacheBucket const GMaterialIRTranslationDDCBucket = UE::DerivedData::FCacheBucket(TEXT("MaterialIRTranslation"));
 static UE::DerivedData::FValueId const GMaterialIRCompilationOutputId      = UE::DerivedData::FValueId::FromName("FMaterialIR_CompilationOutput");
 static UE::DerivedData::FValueId const GMaterialIRShaderParamsId           = UE::DerivedData::FValueId::FromName("FMaterialIR_ShaderParams");
@@ -139,7 +151,14 @@ bool TranslateMaterialToMIR(const FTranslateMaterialParams& Params, MIR::FModule
 	TArray<UMaterialExpressionCustomOutput*> CustomOutputExpressions;
 	Params.Material->GatherCustomOutputExpressions(CustomOutputExpressions);
 
-	MIR::FModuleBuildParams BuildParams = {
+	// State shared by both halves of module generation: BuildModuleGraph populates it while building the
+	// graph, AnalyzeModule reads it back while analyzing it.
+	FMemStackBase SharedAllocator;
+	MIR::FUserData UserData { SharedAllocator };
+	MIR::FMetadataBuilder MetadataBuilder;
+	Substrate::FSubstrateTranslatorData SubstrateTranslatorData;
+
+	MIR::FBuildModuleParams BuildParams = {
 		.MaterialInterface = MaterialInterface,
 		.ShaderPlatform = Params.Material->GetShaderPlatform(),
 		.TargetPlatform = Params.TargetPlatform,
@@ -151,15 +170,16 @@ bool TranslateMaterialToMIR(const FTranslateMaterialParams& Params, MIR::FModule
 		.Profile = MaterialInterface->GetTranslatorProfile(),
 		.bIsPreviewMaterial = Params.Material->IsPreview(),
 		.bDefaultParametersHalf = MaterialInterface->GetMaterial() != nullptr && MaterialInterface->GetMaterial()->FloatPrecisionMode == EMaterialFloatPrecisionMode::MFPM_Half_WithShaderParameters,
-		.bAllowPixelDepthOffset = Params.bAllowPixelDepthOffset,
-		.CustomOutputExpressions = MoveTemp(CustomOutputExpressions)
+		.CustomOutputExpressions = MoveTemp(CustomOutputExpressions),
+		.MetadataBuilder = &MetadataBuilder,
+		.SubstrateTranslatorData = &SubstrateTranslatorData,
+		.UserData = &UserData,
 	};
 
 	BuildParams.TargetInsights = Params.TargetInsights;
 
-	// Errors produced here end up in OutModule and are forwarded to the Out* arrays above; the caller sees false and inspects them.
-	MIR::FModuleBuilder Builder { BuildParams };
-	if (!Builder.Build(&OutModule))
+	// Errors produced by either half end up in OutModule and are forwarded to the Out* arrays above; the caller sees false and inspects them.
+	auto ForwardModuleErrors = [&Params, &OutModule]
 	{
 		for (const MIR::FModule::FError& Error : OutModule.GetErrors())
 		{
@@ -172,6 +192,42 @@ bool TranslateMaterialToMIR(const FTranslateMaterialParams& Params, MIR::FModule
 				Params.OutCompileErrors->Push(Error.Message);
 			}
 		}
+	};
+
+	// Build the IR graph implementing the material.
+	if (!MIR::BuildModuleGraph(BuildParams, OutModule))
+	{
+		ForwardModuleErrors();
+		return false;
+	}
+
+	// The graph is now complete enough to visualize. Dump it on scope exit so we always get the
+	// visualization regardless of whether the analysis below succeeds or fails.
+	ON_SCOPE_EXIT
+	{
+		if (CVarMaterialIREnableDumpIRGraph.GetValueOnAnyThread())
+		{
+			MIR::DebugDumpIRUseGraph(MaterialInterface->GetFullName(), OutModule);
+		}
+	};
+
+	MIR::FAnalyzeModuleParams AnalyzeParams = {
+		.MaterialInterface = MaterialInterface,
+		.MetadataBuilder = &MetadataBuilder,
+		.SubstrateTranslatorData = &SubstrateTranslatorData,
+		.BuildUserData = &UserData,
+		.TargetInsights = Params.TargetInsights,
+		.bDefaultParametersHalf = BuildParams.bDefaultParametersHalf,
+		.bAllowPixelDepthOffset = Params.bAllowPixelDepthOffset,
+	};
+
+	// Analyze the graph: it is crawled backwards from the output instructions of each entry point to let
+	// each live value analyze itself, then the module is completed with everything the analysis result
+	// feeds: the compilation output, the environment defines and the ordered instruction lists a backend
+	// can lower.
+	if (!MIR::AnalyzeModule(AnalyzeParams, OutModule))
+	{
+		ForwardModuleErrors();
 		return false;
 	}
 

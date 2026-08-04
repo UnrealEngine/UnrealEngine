@@ -189,7 +189,7 @@ struct FValueAnalysisData
 // values is built by the `MaterialIRModuleBuilder` as the result of crawling through and
 // analyizing the MaterialExpression graph contained in the translated Material. During
 // this processing, IR values are emitted, and linked together. After the graph is
-// constructed, it is itself analyzed: the builder will call `FValueAnalyzer::Analyze()`
+// constructed, it is itself analyzed: AnalyzeModule() will analyze it
 // in each active* (i.e. truly used) value in the graph, making sure a value is analyzed only
 // after its dependencies have been analyzed.
 // A few notes:

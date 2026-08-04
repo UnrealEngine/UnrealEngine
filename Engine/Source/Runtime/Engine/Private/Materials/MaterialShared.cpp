@@ -72,7 +72,6 @@
 
 #include "MaterialTranslator.h"
 #include "Materials/MIR/MIRModule.h"
-#include "Materials/MIR/MIRModuleBuilder.h"
 #include "Materials/MaterialInsights.h"
 #include "Materials/MaterialExpressionCustom.h"
 
@@ -7567,35 +7566,17 @@ public:
 		// TODO: Handle DDC Key creation once new translator supports it
 		if (ShaderMapId.bUsingNewHLSLGenerator && !bEnableRestrictiveMaterialMode)
 		{
+			// Everything else this material needs is derived from the resource itself, so the remaining
+			// fields stay null: no target platform, no preview expression, no insights and no error output.
+			FTranslateMaterialParams TranslateParams;
+			TranslateParams.Material = this;
+			TranslateParams.FeatureLevel = ShaderMapId.FeatureLevel;
+			TranslateParams.QualityLevel = GetQualityLevel();
+			TranslateParams.StaticParameters = &UsedStaticParams;
+			TranslateParams.bAllowPixelDepthOffset = AllowPixelDepthOffset();
+
 			MIR::FModule Module;
-
-			TArray<UMaterialExpressionCustomOutput*> CustomOutputExpressions;
-			GatherCustomOutputExpressions(CustomOutputExpressions);
-
-			MIR::FModuleBuildParams BuildParams = {
-				.MaterialInterface = GetMaterialInterface(),
-				.ShaderPlatform = GetShaderPlatform(),
-				.TargetPlatform = nullptr,
-				.FeatureLevel = ShaderMapId.FeatureLevel,
-				.QualityLevel = GetQualityLevel(),
-				.BlendMode = GetBlendMode(),
-				.StaticParameters = &UsedStaticParams,
-				.Profile = GetMaterialInterface()->GetTranslatorProfile(),
-				.bDefaultParametersHalf = GetMaterialInterface()->GetMaterial() && GetMaterialInterface()->GetMaterial()->FloatPrecisionMode == EMaterialFloatPrecisionMode::MFPM_Half_WithShaderParameters,
-				.bAllowPixelDepthOffset = AllowPixelDepthOffset(),
-				.CustomOutputExpressions = MoveTemp(CustomOutputExpressions)
-			};
-
-			MIR::FModuleBuilder Builder { BuildParams };
-
-			if (!Builder.Build(&Module))
-			{
-				return false;
-			}
-
-			OutCompilationOutput = Module.GetCompilationOutput();
-
-			return true;
+			return TranslateMaterialToMIR(TranslateParams, Module, OutCompilationOutput);
 		}
 		else
 		{

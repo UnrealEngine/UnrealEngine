@@ -60,13 +60,13 @@ namespace MIR
 	struct FSubgraphContext;
 	struct FType;
 	struct FValue;
-	struct FModuleBuilder;
 	struct FUserData;
 	struct FPreshaderEmitter;
 
 	namespace Internal
 	{
-		struct FModuleBuilderImpl;
+		struct FModuleBuilder;
+		struct FModuleAnalyzer;
 	}
 }
 
