@@ -63,6 +63,10 @@ namespace Chaos
 		bool bChaos_Collision_EnableSoftCollisions = true;
 		FAutoConsoleVariableRef CVarChaosCollisionEnableSoftCollisions(TEXT("p.Chaos.PBDCollisionSolver.EnableSoftCollisions"), bChaos_Collision_EnableSoftCollisions, TEXT(""));
 
+		// When true, each body uses its own shape contact point for its solver lever arm 
+		bool bChaos_PBDCollisionSolver_PerBodyContactPoints = false;
+		FAutoConsoleVariableRef CVarChaosPBDCollisionSolverPerBodyContactPoints(TEXT("p.Chaos.PBDCollisionSolver.PerBodyContactPoints"), bChaos_PBDCollisionSolver_PerBodyContactPoints, TEXT("Use each body's own shape contact point for solver lever arms instead of a shared mass-weighted average point."));
+
 		// When true, the restitution target is computed against the contact velocity with this
 		// frame's Acceleration*Dt subtracted — i.e. against the body's pre-integrate velocity.
 		// Default false preserves existing behavior.
@@ -102,16 +106,32 @@ namespace Chaos
 		const FRigidTransform3& ShapeWorldTransform1 = Constraint->GetShapeWorldTransform1();
 
 		// World-space contact points on each shape
-		const FReal ContactWeight0 = Body0.InvM();
-		const FReal ContactWeight1 = Body1.InvM();
 		const FVec3 WorldContact0 = ShapeWorldTransform0.TransformPositionNoScale(FVec3(ManifoldPoint.ContactPoint.ShapeContactPoints[0]));
 		const FVec3 WorldContact1 = ShapeWorldTransform1.TransformPositionNoScale(FVec3(ManifoldPoint.ContactPoint.ShapeContactPoints[1]));
-		const FVec3 WorldContact = (ContactWeight0 * WorldContact0 + ContactWeight1 * WorldContact1) / (ContactWeight0 + ContactWeight1);
-		const FVec3f WorldRelativeContact0 = FVec3f(WorldContact - Body0.P());
-		const FVec3f WorldRelativeContact1 = FVec3f(WorldContact - Body1.P());
 
 		// World-space normal
 		const FVec3f WorldContactNormal = FVec3f(ShapeWorldTransform1.TransformVectorNoScale(FVec3(ManifoldPoint.ContactPoint.ShapeContactNormal)));
+
+		FVec3f WorldRelativeContact0, WorldRelativeContact1;
+		if (CVars::bChaos_PBDCollisionSolver_PerBodyContactPoints)
+		{
+			// Per-body contact points: keep the shape-1 point and project the shape-0 point onto the
+			// contact-normal line through it. The two application points then differ only along the
+			// normal, so any lateral offset between the narrowphase shape points (possible for swept
+			// or margin-aware contacts on fast-moving bodies) cannot make the equal-and-opposite
+			// impulse pair introduce spurious torque.
+			const FVec3 WorldContact0OnNormalLine = WorldContact1 + FVec3(WorldContactNormal) * FVec3::DotProduct(WorldContact0 - WorldContact1, FVec3(WorldContactNormal));
+			WorldRelativeContact0 = FVec3f(WorldContact0OnNormalLine - Body0.P());
+			WorldRelativeContact1 = FVec3f(WorldContact1 - Body1.P());
+		}
+		else
+		{
+			const FReal ContactWeight0 = Body0.InvM();
+			const FReal ContactWeight1 = Body1.InvM();
+			const FVec3 WorldContact = (ContactWeight0 * WorldContact0 + ContactWeight1 * WorldContact1) / (ContactWeight0 + ContactWeight1);
+			WorldRelativeContact0 = FVec3f(WorldContact - Body0.P());
+			WorldRelativeContact1 = FVec3f(WorldContact - Body1.P());
+		}
 
 		// World-space tangent U
 		FVec3f WorldContactTangentU = FVec3f::CrossProduct(FVec3f(0, 1, 0), WorldContactNormal);
