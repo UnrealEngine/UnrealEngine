@@ -109,7 +109,19 @@ namespace Jupiter.Implementation
 
 		public async Task<ulong> CopyBlobAsync(NamespaceId ns, NamespaceId targetNamespace, BlobId blobId, CancellationToken cancellationToken = default)
 		{
-			return await GetBackend(targetNamespace).CopyBlobAsync(GetBackend(ns), blobId.AsS3Key(), blobId.AsS3Key(), cancellationToken);
+			try
+			{
+				return await GetBackend(targetNamespace).CopyBlobAsync(GetBackend(ns), blobId.AsS3Key(), blobId.AsS3Key(), cancellationToken);
+			}
+			catch (AmazonS3Exception e)
+			{
+				if (e is { StatusCode: HttpStatusCode.NotFound, ErrorCode: "NoSuchKey" or "NotFound" })
+				{
+					throw new BlobNotFoundException(ns, blobId);
+				}
+
+				throw;
+			}
 		}
 
 		public async Task<Uri?> PutObjectWithRedirectAsync(NamespaceId ns, BlobId identifier, CancellationToken cancellationToken = default)

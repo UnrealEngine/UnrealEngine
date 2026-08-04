@@ -5,7 +5,6 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
-using EpicGames.Core;
 using Jupiter.Common;
 using Jupiter.Implementation;
 using Microsoft.Extensions.DependencyInjection;
