@@ -127,7 +127,7 @@ void FLinkerPropertyBatch::Load(FObjectHandle& Out, FStructLoadView In)
 
 FSoleMemberSpec FLinkerPropertyBatch::Spec(FWeakObjectPtr*, FDeclId Id)
 {
-	return {Id, GUE.Members.Id, Specify<int32>()};
+	return Spec((FObjectHandle*)nullptr, Id);
 }
 
 void FLinkerPropertyBatch::Save(FMemberBuilder& Out, const FWeakObjectPtr& In, const FSaveContext& Ctx)
