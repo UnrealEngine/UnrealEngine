@@ -48,10 +48,14 @@ struct FConstraintDependencyScope
 {
 	UE_API FConstraintDependencyScope(UTickableTransformConstraint* InConstraint, UWorld* InWorld = nullptr);
 	UE_API ~FConstraintDependencyScope();
+
+	UE_API void Cancel();
+
 private:
 	TWeakObjectPtr<UTickableTransformConstraint> WeakConstraint = nullptr;
 	TWeakObjectPtr<UWorld> WeakWorld = nullptr;
 	bool bPreviousValidity = false;
+	bool bCancelled = false;
 };
 
 /**
