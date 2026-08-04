@@ -30,6 +30,11 @@ namespace UnrealBuildTool.Rules
 					"UnrealEd",
 				]);
 			}
+
+			// Sacrificial module used by module-unloading tests. Declared as dynamically loaded so it gets
+			// built alongside the test suite while never being linked against nor loaded by default; tests
+			// load it on demand via FModuleManager.
+			DynamicallyLoadedModuleNames.Add("MassUnloadingTestModule");
 		}
 	}
 }
