@@ -3,7 +3,6 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using EpicGames.Core;
 
 namespace EpicGames.BuildGraph;
 
@@ -132,11 +131,6 @@ public class BgNodeDef
 	public List<BgNodeDef> OrderDependencies { get; } = [];
 
 	/// <summary>
-	/// Tokens which must be acquired for this node to run
-	/// </summary>
-	public List<FileReference> RequiredTokens { get; } = [];
-
-	/// <summary>
 	/// Whether to start this node as soon as its dependencies are satisfied, rather than waiting for all of its agent's dependencies to be met.
 	/// </summary>
 	public bool RunEarly { get; set; } = false;
@@ -192,9 +186,8 @@ public class BgNodeDef
 	/// <param name="inputDependencies">Nodes which this node is dependent on for its inputs</param>
 	/// <param name="optionalInputDependencies">Nodes which this node is optionally dependent on for its inputs</param>
 	/// <param name="orderDependencies">Nodes which this node needs to run after. Should include all input dependencies.</param>
-	/// <param name="requiredTokens">Optional tokens which must be required for this node to run</param>
 	/// <param name="ignoreModified">File patterns to ignore when checking for modified timestamps</param>
-	public BgNodeDef(string name, IReadOnlyList<BgNodeOutput> inputs, IReadOnlyList<BgNodeOutput> optionalInputs, IReadOnlyList<string> outputNames, IReadOnlyList<BgNodeDef> inputDependencies, IReadOnlyList<BgNodeDef> optionalInputDependencies, IReadOnlyList<BgNodeDef> orderDependencies, IReadOnlyList<FileReference> requiredTokens, IReadOnlyList<string> ignoreModified)
+	public BgNodeDef(string name, IReadOnlyList<BgNodeOutput> inputs, IReadOnlyList<BgNodeOutput> optionalInputs, IReadOnlyList<string> outputNames, IReadOnlyList<BgNodeDef> inputDependencies, IReadOnlyList<BgNodeDef> optionalInputDependencies, IReadOnlyList<BgNodeDef> orderDependencies, IReadOnlyList<string> ignoreModified)
 		: this(name, null, outputNames)
 	{
 		Name = name;
@@ -203,7 +196,6 @@ public class BgNodeDef
 		InputDependencies.AddRange(inputDependencies);
 		OptionalInputDependencies.AddRange(optionalInputDependencies);
 		OrderDependencies.AddRange(orderDependencies);
-		RequiredTokens.AddRange(requiredTokens);
 		IgnoreModified.AddRange(ignoreModified);
 	}
 

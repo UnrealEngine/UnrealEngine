@@ -1052,7 +1052,6 @@ namespace JobDriver.Execution
 				}
 			}
 
-			//Arguments.AppendArgument("-TokenSignature=", JobId.ToString());
 			foreach (string additionalArgument in AdditionalArguments)
 			{
 				arguments.AppendArgument(additionalArgument);
@@ -1405,7 +1404,6 @@ namespace JobDriver.Execution
 			}
 
 			arguments.AppendArgument("-SingleNode=", step.Name);
-			//			Arguments.AppendArgument("-TokenSignature=", JobId.ToString());
 
 			foreach (string additionalArgument in AdditionalArguments)
 			{

@@ -293,8 +293,8 @@ namespace AutomationTool
 		/// <summary>
 		/// Constructor
 		/// </summary>
-		public BgScriptNode(string name, IReadOnlyList<BgNodeOutput> inputs, IReadOnlyList<BgNodeOutput> optionalInputs, IReadOnlyList<string> outputNames, IReadOnlyList<BgNodeDef> inputDependencies, IReadOnlyList<BgNodeDef> optionalInputDependencies, IReadOnlyList<BgNodeDef> orderDependencies, IReadOnlyList<FileReference> requiredTokens, IReadOnlyList<string> ignoreModified)
-			: base(name, inputs, optionalInputs, outputNames, inputDependencies, optionalInputDependencies, orderDependencies, requiredTokens, ignoreModified)
+		public BgScriptNode(string name, IReadOnlyList<BgNodeOutput> inputs, IReadOnlyList<BgNodeOutput> optionalInputs, IReadOnlyList<string> outputNames, IReadOnlyList<BgNodeDef> inputDependencies, IReadOnlyList<BgNodeDef> optionalInputDependencies, IReadOnlyList<BgNodeDef> orderDependencies, IReadOnlyList<string> ignoreModified)
+			: base(name, inputs, optionalInputs, outputNames, inputDependencies, optionalInputDependencies, orderDependencies, ignoreModified)
 		{
 		}
 	}
@@ -1433,7 +1433,6 @@ namespace AutomationTool
 				string[] optionalRequiresNames = ReadListAttribute(element, "OptionalRequires");
 				string[] producesNames = ReadListAttribute(element, "Produces");
 				string[] afterNames = ReadListAttribute(element, "After");
-				string[] tokenFileNames = ReadListAttribute(element, "Token");
 				bool runEarly = ReadBooleanAttribute(element, "RunEarly", false);
 				bool allowRetry = ReadBooleanAttribute(element, "AllowRetry", true);
 				bool notifyOnWarnings = ReadBooleanAttribute(element, "NotifyOnWarnings", true);
@@ -1469,9 +1468,6 @@ namespace AutomationTool
 					optionalInputDependencies.Add(optionalInputDependency);
 				}
 
-				// Remove all the lock names from the list of required names
-				HashSet<FileReference> requiredTokens = new HashSet<FileReference>(tokenFileNames.Select(x => new FileReference(x)));
-
 				// Recursively include all their dependencies too
 				// Intentionally only traverses InputDependencies (required), not OptionalInputDependencies.
 				// A required dependency's own optional deps don't need to succeed for it to succeed, so they
@@ -1479,15 +1475,12 @@ namespace AutomationTool
 				// separately via OrderDependencies below.
 				foreach (BgNodeDef inputDependency in inputDependencies.ToArray())
 				{
-					requiredTokens.UnionWith(inputDependency.RequiredTokens);
 					inputDependencies.UnionWith(inputDependency.InputDependencies);
 				}
 
 				// Recursively include all their optional dependencies too
 				foreach (BgNodeDef optionalInputDependency in optionalInputDependencies.ToArray())
 				{
-					// A node that optionally depends on another must still respect its resource locks
-					requiredTokens.UnionWith(optionalInputDependency.RequiredTokens);
 					optionalInputDependencies.UnionWith(optionalInputDependency.InputDependencies);
 					optionalInputDependencies.UnionWith(optionalInputDependency.OptionalInputDependencies);
 				}
@@ -1536,7 +1529,7 @@ namespace AutomationTool
 				if (CheckNameIsUnique(element, name))
 				{
 					// Add it to the node lookup
-					BgScriptNode newNode = new(name, inputs.ToArray(), optionalInputs.ToArray(), validOutputNames.ToArray(), inputDependencies.ToArray(), optionalInputDependencies.ToArray(), orderDependencies.ToArray(), requiredTokens.ToArray(), ignoreModified.ToArray())
+					BgScriptNode newNode = new(name, inputs.ToArray(), optionalInputs.ToArray(), validOutputNames.ToArray(), inputDependencies.ToArray(), optionalInputDependencies.ToArray(), orderDependencies.ToArray(), ignoreModified.ToArray())
 					{
 						RunEarly = runEarly,
 						AllowRetry = allowRetry,
