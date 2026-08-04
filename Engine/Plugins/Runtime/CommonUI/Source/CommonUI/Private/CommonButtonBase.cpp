@@ -2381,6 +2381,16 @@ void UCommonButtonBase::SetRequiresHold(bool bInRequiresHold)
 	}
 }
 
+void UCommonButtonBase::SetHoldData(TSubclassOf<UCommonUIHoldData> InHoldData)
+{
+	HoldData = InHoldData ? InHoldData : ICommonInputModule::GetSettings().GetDefaultHoldData();
+
+	if (const UCommonInputSubsystem* CommonInputSubsystem = GetInputSubsystem())
+	{
+		UpdateHoldData(CommonInputSubsystem->GetCurrentInputType());
+	}
+}
+
 COMMONUI_API void UCommonButtonBase::SetAllowDragDrop(bool bInAllowDragDrop)
 {
 	if (RootButton.IsValid())

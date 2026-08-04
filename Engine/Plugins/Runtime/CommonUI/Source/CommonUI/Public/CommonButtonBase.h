@@ -495,6 +495,10 @@ public:
 	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "Common Button|Getters")
 	float GetRequiredHoldTime() const { return HoldTime; };
 
+	/** Update the referenced hold data class. If empty, this will revert back to using default data. */
+	UFUNCTION(BlueprintCallable, Category = "Common Button|Setters")
+	COMMONUI_API void SetHoldData(TSubclassOf<UCommonUIHoldData> InHoldData);
+
 	/** Updates the bAllowDragDrop flag  on the RootButton */
 	UFUNCTION(BlueprintCallable, Category = "Common Button|Setters")
 	COMMONUI_API void SetAllowDragDrop(bool bInAllowDragDrop);
