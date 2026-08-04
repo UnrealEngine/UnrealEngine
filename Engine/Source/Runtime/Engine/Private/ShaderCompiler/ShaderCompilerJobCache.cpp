@@ -332,7 +332,6 @@ public:
 		Reserve(FShaderJobDataBlock::BlockSize);
 	}
 
-	FShaderJobData* Find(const FShaderCompilerInputHash& Key);
 	FShaderJobCacheRef FindOrAdd(const FShaderCompilerInputHash& Key);
 
 	FORCEINLINE int32 Num() const
@@ -702,9 +701,6 @@ private:
 	/** Miss-processing path for the per-shader DDC Get callback. Async path links the job back into the pending compile queue. */
 	void ProcessDDCMiss(FShaderJobData* JobDataPtr, bool bIsAsync);
 
-	/** Find an existing item in the cache. */
-	FShaderJobData* Find(const FShaderCompilerInputHash& Hash);
-
 	/** Add a reference to a duplicate job (to the DuplicateJobs array) */
 	void AddDuplicateJob(FShaderCommonCompileJob* DuplicateJob);
 
@@ -919,24 +915,10 @@ static FShaderJobData& GetShaderJobData(const FShaderJobCacheRef& CacheRef)
 	return CacheRef.Block->Data[CacheRef.IndexInBlock];
 }
 
-FShaderJobData* FShaderJobDataMap::Find(const FShaderCompilerInputHash& Key)
-{
-	// Search for key with linear probing
-	for (uint32 TableIndex = GetTypeHash(Key) & HashTableMask; HashTable[TableIndex] != INDEX_NONE; TableIndex = (TableIndex + 1) & HashTableMask)
-	{
-		if ((*this)[TableIndex].InputHash == Key)
-		{
-			return &(*this)[TableIndex];
-		}
-	}
-	return nullptr;
-}
-
 FShaderJobCacheRef FShaderJobDataMap::FindOrAdd(const FShaderCompilerInputHash& Key)
 {
 	// Search for key with linear probing
-	uint32 TableIndex;
-	for (TableIndex = GetTypeHash(Key) & HashTableMask; HashTable[TableIndex] != INDEX_NONE; TableIndex = (TableIndex + 1) & HashTableMask)
+	for (uint32 TableIndex = GetTypeHash(Key) & HashTableMask; HashTable[TableIndex] != INDEX_NONE; TableIndex = (TableIndex + 1) & HashTableMask)
 	{
 		int32 ItemIndex = HashTable[TableIndex];
 		if ((*this)[ItemIndex].InputHash == Key)
@@ -953,7 +935,12 @@ FShaderJobCacheRef FShaderJobDataMap::FindOrAdd(const FShaderCompilerInputHash& 
 	FShaderJobCacheRef AllocatedItem({ &DataBlocks[AllocatedIndex / FShaderJobDataBlock::BlockSize], AllocatedIndex & (FShaderJobDataBlock::BlockSize - 1), INDEX_NONE });
 	GetShaderJobData(AllocatedItem).InputHash = Key;
 
-	// Add to empty spot in hash table
+	// Add to empty spot in hash table. The slot must be probed for here rather than reusing the one from the search
+	// above: Reserve can rehash, which reallocates the table and changes HashTableMask, leaving that slot off this
+	// key's probe path. The key is known to be absent, so this stops at the first free slot.
+	uint32 TableIndex = GetTypeHash(Key) & HashTableMask;
+	while (HashTable[TableIndex] != INDEX_NONE) TableIndex = (TableIndex + 1) & HashTableMask;
+
 	HashTable[TableIndex] = AllocatedIndex;
 
 	return AllocatedItem;
@@ -1945,11 +1932,6 @@ FShaderCacheLoadContext FShaderJobCache::FindOrAdd(const FShaderCompilerInputHas
 	}
 #endif
 	return FShaderCacheLoadContext(Job->GetShaderFormat());
-}
-
-FShaderJobData* FShaderJobCache::Find(const FShaderCompilerInputHash& Hash)
-{
-	return InputHashToJobData.Find(Hash);
 }
 
 void FShaderJobCache::ProcessDDCHit(FShaderCacheLoadContext&& LoadContext, FShaderJobData* JobDataPtr, FStoredOutput** StoredOutputPtr, bool bIsAsync)
