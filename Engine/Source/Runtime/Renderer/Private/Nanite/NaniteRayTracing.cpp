@@ -3046,11 +3046,13 @@ namespace Nanite
 				{
 					const FPageInfo PageInfo = *It;
 
+					FInstalledPage& InstalledPage = InstalledPages.FindChecked(PageInfo.GPUPageIndex);
+
 					// CLAS builds are only dispatched when we are able to reserve enough blocks in the CLAS pool to reduce the likelihood of building CLAS and then failing to allocate space for them.
 					// Pages whose block count doesn't fit are deferred for retry next frame when space frees up.
 					// We reserve enough space for the estimated number of blocks based on the results of previous CLAS builds.
 
-					const uint32 EstimatedNumBlocks = GetEstimatedNumBlocksForClusters(PageInfo.NumClusters);
+					const uint32 EstimatedNumBlocks = InstalledPage.NumRequiredBlocks > 0 ? InstalledPage.NumRequiredBlocks : GetEstimatedNumBlocksForClusters(PageInfo.NumClusters);
 
 					if (EstimatedNumBlocks > CLASPoolNumBlocks)
 					{
@@ -3070,11 +3072,15 @@ namespace Nanite
 						// Not enough estimated room this update. The page stays in PendingCLASBuildPages.
 						++NumPagesDeferredForCLASBudget;
 						MaxDeferredPageBlocks = FMath::Max(MaxDeferredPageBlocks, EstimatedNumBlocks);
-						CLASNumDeferredClusters += PageInfo.NumClusters;
+
+						if (InstalledPage.NumRequiredBlocks == 0)
+						{
+							// only add to CLASNumDeferredClusters if not already included in CLASNumRequiredBlocks
+							CLASNumDeferredClusters += PageInfo.NumClusters;
+						}
 						continue;
 					}
 
-					FInstalledPage& InstalledPage = InstalledPages.FindChecked(PageInfo.GPUPageIndex);
 					check(InstalledPage.NumReservedBlocks == 0);
 					InstalledPage.NumReservedBlocks = EstimatedNumBlocks;
 					CLASNumReservedBlocksInFlight += EstimatedNumBlocks;
@@ -3227,6 +3233,8 @@ namespace Nanite
 						{
 							++NumClasBuildFailuresThisUpdate;
 							PagesFailedAllocation.Add(GPUPageIndex);
+
+							PendingCLASBuildPages.Add(FPageInfo{ .GPUPageIndex = GPUPageIndex, .NumClusters = InstalledPage->NumClusters, .RuntimeResourceID = InstalledPage->RuntimeResourceID });
 						}
 					}
 
