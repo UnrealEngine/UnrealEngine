@@ -208,11 +208,19 @@ TAutoConsoleVariable<float> CVarDynamicWindOverrideAmplitude(
 	ECVF_RenderThreadSafe | ECVF_Default
 );
 
-TAutoConsoleVariable<float> CVarDynamicWindOverrideRateOfChange(
-	TEXT("DynamicWind.OverrideRateOfChange"),
+TAutoConsoleVariable<float> CVarDynamicWindSpeedRateOfChange(
+	TEXT("DynamicWind.SpeedRateOfChange"),
+	10.0f,
+	TEXT("Slew rate (m/s per second) on wind speed changes. Applies to DynamicWind.OverrideSpeed and to speed ")
+	TEXT("fed through FDynamicWindParameters."),
+	ECVF_RenderThreadSafe | ECVF_Default
+);
+
+TAutoConsoleVariable<float> CVarDynamicWindAmplitudeRateOfChange(
+	TEXT("DynamicWind.AmplitudeRateOfChange"),
 	0.5f,
-	TEXT("Rate of change per second used to smooth the wind speed and amplitude overrides over time to prevent animation popping. ")
-	TEXT("Applies both while ramping between override values and when DynamicWind.OverrideSpeed/OverrideAmplitude are enabled/disabled, so entering and leaving the override also blends instead of snapping."),
+	TEXT("Slew rate (per second) on wind amplitude changes. Same coverage as DynamicWind.SpeedRateOfChange; ")
+	TEXT("amplitude spans roughly 0-1."),
 	ECVF_RenderThreadSafe | ECVF_Default
 );
 
@@ -627,8 +635,8 @@ void FDynamicWindTransformProvider::FWindParameterResolver::Resolve(
 	const float WindAmplitudeOverride = CVarDynamicWindOverrideAmplitude.GetValueOnAnyThread();
 	const float TargetAmplitude = (WindAmplitudeOverride < 0.0f) ? Parameters.WindAmplitude : WindAmplitudeOverride;
 
-	const float RateOfChange = CVarDynamicWindOverrideRateOfChange.GetValueOnAnyThread();
-	const float MaxDelta = RateOfChange * DeltaSeconds;
+	const float MaxSpeedDelta     = CVarDynamicWindSpeedRateOfChange.GetValueOnAnyThread() * DeltaSeconds;
+	const float MaxAmplitudeDelta = CVarDynamicWindAmplitudeRateOfChange.GetValueOnAnyThread() * DeltaSeconds;
 
 	if (BlendedSpeed < 0.0f)
 	{
@@ -637,7 +645,7 @@ void FDynamicWindTransformProvider::FWindParameterResolver::Resolve(
 	}
 	else
 	{
-		BlendedSpeed += FMath::Clamp(TargetSpeed - BlendedSpeed, -MaxDelta, MaxDelta);
+		BlendedSpeed += FMath::Clamp(TargetSpeed - BlendedSpeed, -MaxSpeedDelta, MaxSpeedDelta);
 	}
 
 	if (BlendedAmplitude < 0.0f)
@@ -646,7 +654,7 @@ void FDynamicWindTransformProvider::FWindParameterResolver::Resolve(
 	}
 	else
 	{
-		BlendedAmplitude += FMath::Clamp(TargetAmplitude - BlendedAmplitude, -MaxDelta, MaxDelta);
+		BlendedAmplitude += FMath::Clamp(TargetAmplitude - BlendedAmplitude, -MaxAmplitudeDelta, MaxAmplitudeDelta);
 	}
 
 	OutWindSpeed     = BlendedSpeed;
