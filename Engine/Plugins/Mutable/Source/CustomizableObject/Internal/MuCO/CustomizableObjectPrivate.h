@@ -7,6 +7,7 @@
 #include "MuCO/StateMachine.h"
 #include "MuCO/CustomizableObjectUIData.h"
 #include "MuCO/CustomizableObjectIdentifier.h"
+#include "MuR/ModelStreamableData.h"
 #include "MuR/ResourceID.h"
 #include "Serialization/BulkData.h"
 #include "Templates/SharedPointer.h"
@@ -786,7 +787,8 @@ namespace UE::Mutable::Private
 #endif
 }
 
-struct FModelStreamableBulkData
+/** Data required to stream the external files of a compiled model. */
+struct FModelStreamableBulkData : public UE::Mutable::Private::FModelStreamableDataBase
 {
 	/** Map of Hash to Streaming blocks, used to stream a block of data representing a resource from the BulkData */
 	TMap<uint32, FMutableStreamableBlock> ModelStreamables;
@@ -806,6 +808,8 @@ struct FModelStreamableBulkData
 
 	// File path to stream resources from when not using FByteBulkData or DDC.
 	FString FullFilePath;
+
+	CUSTOMIZABLEOBJECT_API virtual bool DoesBlockExist(uint32 BlockKey) override;
 
 	CUSTOMIZABLEOBJECT_API void Serialize(FArchive& Ar, UObject* Owner, bool bCooked);
 

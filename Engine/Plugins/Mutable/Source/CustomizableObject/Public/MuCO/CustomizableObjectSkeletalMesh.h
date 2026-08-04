@@ -19,7 +19,6 @@ class UCustomizableObject;
 class UCustomizableInstancePrivate;
 class FUpdateContextPrivate;
 class FCustomizableObjectMeshStreamIn;
-struct FModelStreamableBulkData;
 class FUnrealMutableResourceProvider;
 
 /**
@@ -32,8 +31,6 @@ struct FMutableMeshContext
 
 	TSharedPtr<UE::Mutable::Private::FSystem> System;
 	TSharedRef<UE::Mutable::Private::FLiveInstance> LiveInstance;
-
-	TSharedPtr<FModelStreamableBulkData> ModelStreamableBulkData;
 
 	UE::Mutable::Private::FSkeletalMeshId SkeletalMeshId;
 

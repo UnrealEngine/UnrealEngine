@@ -88,8 +88,6 @@ bool FUnrealMutableModelBulkReader::PrepareStreamingForObject(UCustomizableObjec
 		return true;
 	}
 
-	ModelStreamableBulkData->BulkDataFlags.SetNumZeroed(ModelStreamableBulkData->StreamableBulkData.Num());
-
 	const TSharedPtr<const UE::Mutable::Private::FModel>& Model = CustomizableObject->GetPrivate()->GetModel();
 
 	// Is the object already prepared for streaming?
@@ -103,7 +101,6 @@ bool FUnrealMutableModelBulkReader::PrepareStreamingForObject(UCustomizableObjec
 	{
 		FObjectData NewData;
 		NewData.Model = TWeakPtr<const UE::Mutable::Private::FModel>(Model);
-		NewData.ModelStreamableBulkData = TWeakPtr<FModelStreamableBulkData>(ModelStreamableBulkData);
 
 #if WITH_EDITOR
 		FString FullFileName = CustomizableObject->GetPrivate()->GetCompiledDataFileName(nullptr, true);
@@ -198,71 +195,17 @@ FAutoConsoleVariableRef CVarStreamPriority(
 	StreamPriority,
 	TEXT(""));
 
-bool FUnrealMutableModelBulkReader::DoesBlockExist(const UE::Mutable::Private::FModel* Model, uint32 Key)
+
+TSharedPtr<FModelStreamableBulkData> FUnrealMutableModelBulkReader::FObjectData::PinModelStreamableBulkData() const
 {
-	MUTABLE_CPUPROFILER_SCOPE(FUnrealMutableModelBulkReader::DoesBlockExist)
-
-	FScopeLock Lock(&CriticalSection);
-	
-	FObjectData* ObjectData = Objects.FindByPredicate(
-			[Model](const FObjectData& ObjectData) { return ObjectData.Model.Pin().Get() == Model; });
-
-	if (!ObjectData)
+	const TSharedPtr<const UE::Mutable::Private::FModel> PinnedModel = Model.Pin();
+	if (!PinnedModel)
 	{
-		return false;
+		return nullptr;
 	}
 
-	const TSharedPtr<FModelStreamableBulkData> PinnedModelStreamableBulkData = ObjectData->ModelStreamableBulkData.Pin();
-
-	if (!PinnedModelStreamableBulkData)
-	{
-		return false;
-	}
-
-	const FMutableStreamableBlock* Block = PinnedModelStreamableBulkData->ModelStreamables.Find(Key);
-
-	if (!Block)
-	{
-		return false;
-	}
-
-	if (PinnedModelStreamableBulkData->bIsCooked)
-	{
-		if (!ensure(PinnedModelStreamableBulkData->BulkDataFlags.IsValidIndex(Block->FileId)))
-		{
-			return false;
-		}
-
-		MUTABLE_CPUPROFILER_SCOPE(FUnrealMutableModelBulkReader::DoesBlockExist_Bulk);
-
-		EMutableFileFlags BulkDataFlags = PinnedModelStreamableBulkData->BulkDataFlags[Block->FileId];
-		if (EnumHasAnyFlags(BulkDataFlags, EMutableFileFlags::DoesExistCached))
-		{
-			return EnumHasAnyFlags(BulkDataFlags, EMutableFileFlags::DoesExist);
-		}
-		else
-		{
-			const bool bDoesExist = PinnedModelStreamableBulkData->StreamableBulkData[Block->FileId].DoesExist();
-			EnumAddFlags(BulkDataFlags, bDoesExist ? EMutableFileFlags::DoesExist : EMutableFileFlags::None);
-			EnumAddFlags(BulkDataFlags, EMutableFileFlags::DoesExistCached);
-			PinnedModelStreamableBulkData->BulkDataFlags[Block->FileId] = BulkDataFlags;
-			return bDoesExist;
-		}
-	}
-#if WITH_EDITOR
-	else if (PinnedModelStreamableBulkData->bIsStoredInDDC)
-	{
-		MUTABLE_CPUPROFILER_SCOPE(FUnrealMutableModelBulkReader::DoesBlockExist_DDC)
-		return true;
-	}
-	else
-	{
-		MUTABLE_CPUPROFILER_SCOPE(FUnrealMutableModelBulkReader::DoesBlockExist_File)
-		return FPlatformFileManager::Get().GetPlatformFile().FileExists(*ObjectData->BulkFilePrefix);
-	}
-#else
-	return false;
-#endif
+	// The model only ever holds data set by UCustomizableObjectPrivate::SetModel, so the type is known.
+	return StaticCastSharedPtr<FModelStreamableBulkData>(PinnedModel->StreamableData);
 }
 
 
@@ -290,7 +233,7 @@ UE::Mutable::Private::FModelReader::FOperationID FUnrealMutableModelBulkReader::
 		return -1;
 	}
 
-	const TSharedPtr<FModelStreamableBulkData> PinnedModelStreamableBulkData = ObjectData->ModelStreamableBulkData.Pin();	
+	const TSharedPtr<FModelStreamableBulkData> PinnedModelStreamableBulkData = ObjectData->PinModelStreamableBulkData();
 	if (!PinnedModelStreamableBulkData)
 	{
 		UE_LOGF(LogMutable, Error, "Streamable Bulk Data not available!");

@@ -8592,7 +8592,7 @@ namespace UE::Mutable::Private
 					else
 					{
 						uint32 RomId = CurrentIndex.Index;
-						bIsLODAvailable = System.StreamInterface->DoesBlockExist(&Model, RomId);
+						bIsLODAvailable = Model.StreamableData && Model.StreamableData->DoesBlockExist(RomId);
 					}
 
 					if (bIsLODAvailable)

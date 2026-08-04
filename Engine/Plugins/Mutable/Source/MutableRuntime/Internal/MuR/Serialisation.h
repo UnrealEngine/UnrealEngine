@@ -69,8 +69,6 @@ namespace UE::Mutable::Private
 		//! Negative values indicate an error.
         typedef int32 FOperationID;
 
-		virtual bool DoesBlockExist(const FModel*, uint32 BlockKey) = 0;
-
 		//! \brief Start a data request operation.
 		//! \param Model.
         //! \param BlockKey key identifying the model data fragment that is requested.

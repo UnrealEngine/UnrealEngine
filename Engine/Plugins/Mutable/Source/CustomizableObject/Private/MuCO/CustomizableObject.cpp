@@ -1990,6 +1990,55 @@ FArchive& operator<<(FArchive& Ar, FMutableStateData& Struct)
 }
 
 
+bool FModelStreamableBulkData::DoesBlockExist(uint32 BlockKey)
+{
+	const FMutableStreamableBlock* Block = ModelStreamables.Find(BlockKey);
+
+	if (!Block)
+	{
+		return false;
+	}
+
+	if (bIsCooked)
+	{
+		if (!ensure(BulkDataFlags.IsValidIndex(Block->FileId)))
+		{
+			return false;
+		}
+
+		MUTABLE_CPUPROFILER_SCOPE(FUnrealMutableModelBulkReader::DoesBlockExist_Bulk);
+
+		EMutableFileFlags Flags = BulkDataFlags[Block->FileId];
+		if (EnumHasAnyFlags(Flags, EMutableFileFlags::DoesExistCached))
+		{
+			return EnumHasAnyFlags(Flags, EMutableFileFlags::DoesExist);
+		}
+		else
+		{
+			const bool bDoesExist = StreamableBulkData[Block->FileId].DoesExist();
+			EnumAddFlags(Flags, bDoesExist ? EMutableFileFlags::DoesExist : EMutableFileFlags::None);
+			EnumAddFlags(Flags, EMutableFileFlags::DoesExistCached);
+			BulkDataFlags[Block->FileId] = Flags;
+			return bDoesExist;
+		}
+	}
+#if WITH_EDITOR
+	else if (bIsStoredInDDC)
+	{
+		MUTABLE_CPUPROFILER_SCOPE(FUnrealMutableModelBulkReader::DoesBlockExist_DDC)
+		return true;
+	}
+	else
+	{
+		MUTABLE_CPUPROFILER_SCOPE(FUnrealMutableModelBulkReader::DoesBlockExist_File)
+		return FPlatformFileManager::Get().GetPlatformFile().FileExists(*(FullFilePath + GetDataTypeExtension(UE::Mutable::Private::EStreamableDataType::Model)));
+	}
+#else
+	return false;
+#endif
+}
+
+
 void FModelStreamableBulkData::Serialize(FArchive& Ar, UObject* Owner, bool bCooked)
 {
 	MUTABLE_CPUPROFILER_SCOPE(FModelStreamableBulkData::Serialize);
@@ -2003,6 +2052,7 @@ void FModelStreamableBulkData::Serialize(FArchive& Ar, UObject* Owner, bool bCoo
 		int32 NumBulkDatas = StreamableBulkData.Num();
 		Ar << NumBulkDatas;
 
+		BulkDataFlags.SetNumZeroed(NumBulkDatas);
 		StreamableBulkData.SetNum(NumBulkDatas);
 
 		for (FByteBulkData& BulkData : StreamableBulkData)
@@ -2101,7 +2151,11 @@ void UCustomizableObjectPrivate::SetModel(const TSharedPtr<UE::Mutable::Private:
 		LocalModelResources = GetModelResources();
 #endif
 		check(LocalModelResources);
-		
+
+		// Anchor the streamable data on the model so that it outlives this object if it gets destroyed or
+		// unloaded while streaming operations are still in flight.
+		MutableModel->StreamableData = GetModelStreamableBulkData(bIsCooking);
+
 		UE::Mutable::Private::FProgram& Program = MutableModel->GetProgram();
 		Program.ExternalOperationProvider = MakeShared<UE::Mutable::Private::FExternalOperationProvider>(*LocalModelResources);
 

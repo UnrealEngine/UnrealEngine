@@ -29,7 +29,6 @@ void UCustomizableObjectSkeletalMesh::InitMutableStreamingData(const TSharedRef<
 	// This must run in the mutable thread.
 	check(UCustomizableObjectSystem::IsCreated());
 	MeshContext->System = UCustomizableObjectSystem::GetInstance()->GetPrivate()->MutableSystem;
-	MeshContext->ModelStreamableBulkData = CustomizableObject.GetPrivate()->GetModelStreamableBulkData();
 
 	const TSharedRef<FInstanceUpdateData::FComponent>& Component = InOperationData->InstanceUpdateData.Components[ComponentIndex];
 	

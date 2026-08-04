@@ -17,6 +17,7 @@
 #include "Logging/LogMacros.h"
 #include "Templates/SharedPointer.h"
 #include "ExternalOperationProvider.h"
+#include "ModelStreamableData.h"
 #include "RomManager.h"
 
 class UMaterialInterface;
@@ -921,6 +922,10 @@ namespace UE::Mutable::Private
     	
     public:
     	FRomManager RomManager;
+
+		/** Host-owned data backing the external files of this model. Set by the host when the model is
+		  * assigned, never serialised. The runtime only keeps it alive; see FModelStreamableDataBase. */
+		TSharedPtr<FModelStreamableDataBase> StreamableData;
 	};
 
 }
