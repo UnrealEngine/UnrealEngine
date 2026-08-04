@@ -326,6 +326,7 @@ int32 EditorInit( IEngineLoop& EngineLoop )
 				{
 					// Real editor UI (UnrealEditor / UEFN) is coming up: let top-level docking areas get a status bar.
 					// Gated here so that a standalone program reusing the docking system doesn't opt in by default.
+					FModuleManager::Get().LoadModuleChecked(TEXT("StatusBar"));
 					if (UStatusBarSubsystem* StatusBarSubsystem = GEditor ? GEditor->GetEditorSubsystem<UStatusBarSubsystem>() : nullptr)
 					{
 						StatusBarSubsystem->ConnectToGlobalTabManager();
