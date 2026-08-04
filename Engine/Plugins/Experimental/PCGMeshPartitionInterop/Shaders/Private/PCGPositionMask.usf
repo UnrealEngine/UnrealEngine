@@ -1,0 +1,52 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "/Engine/Public/Platform.ush"
+
+Texture2D PositionTexture;
+RWTexture2D<float> OutputMask;
+
+float4x4 LocalToWorld;
+float2 BoundsMin;
+float2 BoundsMax;
+float TexelSize;
+int2 Resolution;
+int2 PositionResolution;
+
+#ifndef THREADGROUP_SIZE
+#define THREADGROUP_SIZE 8
+#endif
+
+[numthreads(THREADGROUP_SIZE, THREADGROUP_SIZE, 1)]
+void MainCS(uint3 DispatchThreadId : SV_DispatchThreadID)
+{
+	const int2 PixelPos = DispatchThreadId.xy;
+
+	if (any(PixelPos >= Resolution))
+	{
+		return;
+	}
+
+	// Mask resolution can be padded relative to the position texture, so map between them by UV.
+	const float2 UV = (PixelPos + 0.5f) / (float2)Resolution;
+	const int2 SrcPos = min(int2(UV * PositionResolution), PositionResolution - 1);
+	const float4 LocalPosAndCoverage = PositionTexture.Load(int3(SrcPos, 0));
+
+	// The unwrap bake writes alpha=1 at covered texels (cleared background is 0), so alpha is the validity signal; position (0,0,0) is a legal surface point.
+	if (LocalPosAndCoverage.w == 0.0f)
+	{
+		OutputMask[PixelPos] = 0.0f;
+		return;
+	}
+
+	const float3 LocalPos = LocalPosAndCoverage.xyz;
+
+	const float2 Pos2D = mul(float4(LocalPos, 1.0f), LocalToWorld).xy;
+
+	// Inside bounds with a texel of tolerance; min-inclusive max-exclusive to match the PCG helper bounds tests.
+	const bool bInsideBounds = (Pos2D.x >= BoundsMin.x - TexelSize)
+							 && (Pos2D.x < BoundsMax.x + TexelSize)
+							 && (Pos2D.y >= BoundsMin.y - TexelSize)
+							 && (Pos2D.y < BoundsMax.y + TexelSize);
+
+	OutputMask[PixelPos] = bInsideBounds ? 1.0f : 0.0f;
+}

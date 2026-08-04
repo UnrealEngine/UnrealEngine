@@ -1,0 +1,96 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "/Engine/Public/Platform.ush"
+
+Texture2DArray MaskTexture;
+ByteAddressBuffer LayerInfo;
+ByteAddressBuffer TileCoords;
+RWByteAddressBuffer OutSeeds;
+RWByteAddressBuffer OutNumThreads;
+
+int NumSlices;
+int2 UnpaddedResolution;
+int MaxSeeds;
+
+#ifndef THREADGROUP_SIZE
+#define THREADGROUP_SIZE 64
+#endif
+
+// 8x8 mask texels per tile: matches the 8x8 thread group dimension of the tile-sparse kernels and the mip level PCGCollectMaskTiles collects at (TILE_LOD = log2(TILE_SIZE)).
+#define TILE_SIZE 8
+#define TILE_LOD 3
+
+// Instancing thread group layout, must match the downstream instancing kernel.
+#define SUB_CELLS 4
+#define DISPATCH_GROUP_SIZE 64
+
+// Check all cells in selected LODs to find ones that are populated, emit info for each one that will seed an instancing thread group.
+[numthreads(THREADGROUP_SIZE, 1, 1)]
+void MainCS(uint3 DispatchThreadId : SV_DispatchThreadID)
+{
+	// Thread index spans all possible cells across all non-empty layers. Find layer index and layer-local cell index.
+	int CellIndex = (int)DispatchThreadId.x;
+	int LayerIndex;
+	for (LayerIndex = 0; LayerIndex < NumSlices; ++LayerIndex)
+	{
+		const int LayerMaxNumCells = asint(LayerInfo.Load(LayerIndex * 8u + 4u));
+		if (LayerMaxNumCells > CellIndex)
+		{
+			break;
+		}
+		CellIndex -= LayerMaxNumCells;
+	}
+
+	// Also culls the round-up threads of the last dispatch group.
+	if (LayerIndex == NumSlices)
+	{
+		return;
+	}
+
+	const int TargetLod = asint(LayerInfo.Load(LayerIndex * 8u));
+	if (TargetLod == -1)
+	{
+		return;
+	}
+
+	// NOTE: Use original data resolution, not the mask resolution which can be padded. Round up so partial edge cells are included.
+	const int CellSizeTexels = 1 << TargetLod;
+	const int2 Res = max((int2)1, (UnpaddedResolution + CellSizeTexels - 1) / CellSizeTexels);
+
+	// Tile-sparse decode for cells within a tile; dense over the coarse grid above (matches the layer info cell counts).
+	int2 Coord;
+	if (TargetLod <= TILE_LOD)
+	{
+		const int CellsPerAxis = TILE_SIZE >> TargetLod;
+		const int CellsPerTile = CellsPerAxis * CellsPerAxis;
+		const int TileIndex = CellIndex / CellsPerTile;
+		const int LocalCell = CellIndex % CellsPerTile;
+		const int2 TileCoord = int2(TileCoords.Load2(TileIndex * 8u));
+		Coord = TileCoord * CellsPerAxis + int2(LocalCell % CellsPerAxis, LocalCell / CellsPerAxis);
+	}
+	else
+	{
+		Coord = int2(CellIndex % Res.x, CellIndex / Res.x);
+	}
+
+	if (MaskTexture.Load(int4(Coord, LayerIndex, TargetLod)).x < 0.01f)
+	{
+		return;
+	}
+
+	// Add threads for scattering into this cell.
+	const int ThreadsForScattering = DISPATCH_GROUP_SIZE / SUB_CELLS;
+	uint PrevThreadCount;
+	OutNumThreads.InterlockedAdd(0u, (uint)ThreadsForScattering, PrevThreadCount);
+	const uint GroupIndex = PrevThreadCount / (uint)ThreadsForScattering;
+
+	if (GroupIndex >= (uint)MaxSeeds)
+	{
+		return;
+	}
+
+	// Seed: UV region start + extent (assumes square texels) + layer index. Texel-based so cells align with the mask mip grid even when the resolution is not a multiple of the cell size.
+	const float UVExtent = (float)CellSizeTexels / (float)UnpaddedResolution.x;
+	const float2 UVStart = float2(Coord * CellSizeTexels) / float2(UnpaddedResolution);
+	OutSeeds.Store4(GroupIndex * 16u, uint4(asuint(UVStart.x), asuint(UVStart.y), asuint(UVExtent), (uint)LayerIndex));
+}

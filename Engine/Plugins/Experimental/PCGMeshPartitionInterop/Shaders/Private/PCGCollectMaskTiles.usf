@@ -1,0 +1,33 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "/Engine/Public/Platform.ush"
+
+Texture2D MaskTexture;
+RWByteAddressBuffer OutTileCoords;
+RWBuffer<uint> OutTileCount;
+
+uint MipLevel;
+int2 MipResolution;
+
+#ifndef THREADGROUP_SIZE
+#define THREADGROUP_SIZE 8
+#endif
+
+[numthreads(THREADGROUP_SIZE, THREADGROUP_SIZE, 1)]
+void MainCS(uint3 DispatchThreadId : SV_DispatchThreadID)
+{
+	const int2 TexelPos = (int2)DispatchThreadId.xy;
+
+	if (any(TexelPos >= MipResolution))
+	{
+		return;
+	}
+
+	if (MaskTexture.Load(int3(TexelPos, MipLevel)).x > 0.0f)
+	{
+		// OutTileCount is laid out as indirect dispatch args; element 0 is the tile/group count.
+		uint WriteIndex;
+		InterlockedAdd(OutTileCount[0], 1u, WriteIndex);
+		OutTileCoords.Store2(WriteIndex * 8u, uint2(TexelPos));
+	}
+}

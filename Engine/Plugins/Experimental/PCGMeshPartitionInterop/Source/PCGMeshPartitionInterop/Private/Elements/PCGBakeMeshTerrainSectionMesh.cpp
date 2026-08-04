@@ -7,8 +7,9 @@
 #include "PCGModule.h"
 #include "PCGUnwrapMesh.h"
 #include "Compute/PCGComputeCommon.h"
+#include "Compute/PCGGPUTimingStat.h"
 #include "Data/PCGMeshTerrainSectionData.h"
-#include "Data/PCGRenderTargetData.h"
+#include "Data/PCGTextureData.h"
 #include "Utils/PCGLogErrors.h"
 
 #include "MeshPartitionCompiledSection.h"
@@ -26,7 +27,6 @@
 #include "RenderGraphUtils.h"
 #include "RenderingThread.h"
 #include "StaticMeshResources.h"
-#include "TextureResource.h"
 
 #define LOCTEXT_NAMESPACE "PCGBakeMeshTerrainSectionMeshElement"
 
@@ -66,7 +66,7 @@ TArray<FPCGPinProperties> UPCGBakeMeshTerrainSectionMeshSettings::InputPinProper
 TArray<FPCGPinProperties> UPCGBakeMeshTerrainSectionMeshSettings::OutputPinProperties() const
 {
 	TArray<FPCGPinProperties> PinProperties;
-	FPCGPinProperties& Pin = PinProperties.Emplace_GetRef(PCGPinConstants::DefaultOutputLabel, EPCGDataType::RenderTarget);
+	FPCGPinProperties& Pin = PinProperties.Emplace_GetRef(PCGPinConstants::DefaultOutputLabel, EPCGDataType::Texture);
 	Pin.bAllowMultipleData = false;
 	return PinProperties;
 }
@@ -76,29 +76,404 @@ FPCGElementPtr UPCGBakeMeshTerrainSectionMeshSettings::CreateElement() const
 	return MakeShared<FPCGBakeMeshTerrainSectionMeshElement>();
 }
 
-FPCGBakeMeshTerrainSectionMeshContext::~FPCGBakeMeshTerrainSectionMeshContext()
+namespace PCGBakeMeshTerrainSectionMesh
 {
-	if (bPinnedLOD0)
+	void CleanupPinnedLOD(FBakeContext& SharedContext)
 	{
-		if (UStaticMesh* Mesh = StaticMesh.Get())
+		if (SharedContext.bPinnedLOD0)
 		{
-			// Only restore if the flag is still set. If something else explicitly unpinned the mesh while we were using it, preserve that intent rather than re-pinning.
-			if (Mesh->bForceMiplevelsToBeResident)
+			if (UStaticMesh* Mesh = SharedContext.StaticMesh.Get())
 			{
-				Mesh->bForceMiplevelsToBeResident = bPrevForceMipsResident;
+				// Only restore if the flag is still set. If something else explicitly unpinned the mesh while we were using it, preserve that intent rather than re-pinning.
+				if (Mesh->bForceMiplevelsToBeResident)
+				{
+					Mesh->bForceMiplevelsToBeResident = SharedContext.bPrevForceMipsResident;
+				}
 			}
 		}
 	}
+
+	void AddReferencedObjects(FBakeContext& SharedContext, FReferenceCollector& Collector)
+	{
+		Collector.AddReferencedObject(SharedContext.StaticMesh);
+#if WITH_EDITOR
+		Collector.AddReferencedObject(SharedContext.PreviewComponent);
+#endif
+		Collector.AddReferencedObject(SharedContext.OutputTextureData);
+	}
+}
+
+FPCGBakeMeshTerrainSectionMeshContext::~FPCGBakeMeshTerrainSectionMeshContext()
+{
+	PCGBakeMeshTerrainSectionMesh::CleanupPinnedLOD(BakeContext);
 }
 
 void FPCGBakeMeshTerrainSectionMeshContext::AddExtraStructReferencedObjects(FReferenceCollector& Collector)
 {
-	Collector.AddReferencedObject(StaticMesh);
+	PCGBakeMeshTerrainSectionMesh::AddReferencedObjects(BakeContext, Collector);
+}
+
+namespace PCGBakeMeshTerrainSectionMesh
+{
+	FBakeResult BakeMeshTerrainSection(FPCGContext* Context, FBakeContext& SharedContext, const UPCGMeshTerrainSectionData* SectionData, const FPCGBakeMeshAttributesParams& BakeParams)
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(PCGBakeMeshTerrainSectionMesh::BakeMeshTerrainSection);
+		check(Context);
+		check(SectionData);
+
+		AActor* Actor = SectionData->GetSectionActor();
+		if (!Actor)
+		{
+			PCGLog::LogWarningOnGraph(LOCTEXT("InvalidActor", "Input section actor is no longer valid."), Context);
+			return { .bComplete = true };
+		}
+
+		// Resolve the source mesh. Can be a static mesh or a preview mesh component.
+		if (!SharedContext.bSourceMeshSelected)
+		{
+			auto PickFirstNonNullMesh = [&SharedContext, Actor, Context](TConstArrayView<TObjectPtr<UStaticMesh>> Meshes)
+			{
+				bool bMultiple = false;
+				for (const TObjectPtr<UStaticMesh>& Mesh : Meshes)
+				{
+					if (!Mesh)
+					{
+						continue;
+					}
+
+					if (!SharedContext.StaticMesh)
+					{
+						SharedContext.StaticMesh = Mesh;
+					}
+					else
+					{
+						bMultiple = true;
+						break;
+					}
+				}
+
+				if (bMultiple)
+				{
+					PCGLog::LogWarningOnGraph(FText::Format(LOCTEXT("MultipleMeshes", "Section '{0}' contains more than one mesh; only the first will be used (multiple meshes per section is not supported at this time)."), FText::FromString(Actor->GetName())), Context);
+				}
+			};
+
+			if (ACompiledSection* Compiled = Cast<ACompiledSection>(Actor))
+			{
 #if WITH_EDITOR
-	Collector.AddReferencedObject(PreviewComponent);
+				if (Compiled->IsPlaceholder())
+				{
+					UE_LOGF(LogPCGMegaMeshInterop, Verbose, "Compiled section '%ls' is still a placeholder; deferring until built.", *Actor->GetName());
+					Context->PauseUntilNextFrame();
+					return { .bComplete = false };
+				}
+#endif // WITH_EDITOR
+
+				PickFirstNonNullMesh(Compiled->GetStaticMeshes());
+			}
+#if WITH_EDITOR
+			else if (APreviewSection* Preview = Cast<APreviewSection>(Actor))
+			{
+				PickFirstNonNullMesh(Preview->GetMeshes());
+
+				if (!SharedContext.StaticMesh)
+				{
+					UPreviewMeshComponent* PreviewComponent = Preview->GetPreviewMeshComponent();
+					TSharedPtr<const FMeshData> PreviewMeshData = PreviewComponent ? PreviewComponent->GetMeshData() : nullptr;
+
+					if (PreviewMeshData.IsValid() && PreviewMeshData->VertexCount() > 0)
+					{
+						SharedContext.PreviewComponent = PreviewComponent;
+					}
+				}
+			}
 #endif
-	Collector.AddReferencedObject(RenderTarget);
-	Collector.AddReferencedObject(OutputRenderTargetData);
+
+			bool bHasAnySource = SharedContext.StaticMesh != nullptr;
+#if WITH_EDITOR
+			bHasAnySource |= SharedContext.PreviewComponent != nullptr;
+#endif
+
+			if (!bHasAnySource)
+			{
+				UE_LOGF(LogPCGMegaMeshInterop, Verbose, "Section '%ls' has no mesh source available; nothing to bake.", *Actor->GetName());
+				return { .bComplete = true };
+			}
+
+			SharedContext.bSourceMeshSelected = true;
+		}
+
+		// UStaticMesh path: defer until compile + RHI streaming are complete.
+		if (UStaticMesh* Mesh = SharedContext.StaticMesh.Get())
+		{
+#if WITH_EDITOR
+			if (Mesh->IsCompiling())
+			{
+				UE_LOGF(LogPCGMegaMeshInterop, Verbose, "Section '%ls' static mesh '%ls' is still compiling; deferring.", *Actor->GetName(), *Mesh->GetName());
+				Context->PauseUntilNextFrame();
+				return { .bComplete = false };
+			}
+#endif
+
+			// Pin LOD0 resident on the streamer. The saved value is restored by CleanupPinnedLOD when the context is destroyed (success, error and cancel paths alike).
+			if (!SharedContext.bPinnedLOD0)
+			{
+				SharedContext.bPrevForceMipsResident = Mesh->bForceMiplevelsToBeResident;
+				Mesh->bForceMiplevelsToBeResident = true;
+				SharedContext.bPinnedLOD0 = true;
+			}
+
+			if (Mesh->HasPendingInitOrStreaming())
+			{
+				UE_LOGF(LogPCGMegaMeshInterop, Verbose, "Section '%ls' static mesh '%ls' has GPU resources still initializing or streaming; deferring.", *Actor->GetName(), *Mesh->GetName());
+				Context->PauseUntilNextFrame();
+				return { .bComplete = false };
+			}
+
+			if (const FStaticMeshRenderData* RenderData = Mesh->GetRenderData())
+			{
+				const int32 CurrentFirstLOD = RenderData->GetCurrentFirstLODIdx(/*MinLODIdx=*/0);
+				if (CurrentFirstLOD != 0)
+				{
+					UE_LOGF(LogPCGMegaMeshInterop, Verbose, "Section '%ls' static mesh '%ls': LOD0 not resident yet (current first LOD=%d); deferring.", *Actor->GetName(), *Mesh->GetName(), CurrentFirstLOD);
+					Context->PauseUntilNextFrame();
+					return { .bComplete = false };
+				}
+			}
+		}
+
+		if (!SharedContext.bEnqueuedRenderCommand)
+		{
+			PCGUnwrapMesh::FUnwrapParams UnwrapParams;
+			bool bPreviewPath = false;
+			// Holds the static mesh LOD by ref-count across the GT->RT hop.
+			TRefCountPtr<const FStaticMeshLODResources> LODRef;
+#if WITH_EDITOR
+			bPreviewPath = SharedContext.PreviewComponent != nullptr;
+			FMegaMeshCustomPreviewSceneProxy* PreviewSceneProxy = nullptr;
+#endif
+
+			UnwrapParams.UVChannelIndex = BakeParams.UVChannelIndex;
+			UnwrapParams.Attribute = static_cast<PCGUnwrapMesh::EMeshAttribute>(BakeParams.Attribute);
+			UnwrapParams.Resolution = BakeParams.Resolution;
+
+#if WITH_EDITOR
+			if (bPreviewPath)
+			{
+				TSharedPtr<const FMeshData> PreviewMeshData = SharedContext.PreviewComponent->GetMeshData();
+				if (!PreviewMeshData.IsValid())
+				{
+					return { .bComplete = true };
+				}
+
+				const uint32 NumTris = static_cast<uint32>(PreviewMeshData->TriangleCount());
+				const uint32 NumTexCoords = static_cast<uint32>(PreviewMeshData->GetNumUVChannels());
+
+				if (NumTris == 0)
+				{
+					PCGLog::LogErrorOnGraph(FText::Format(LOCTEXT("PreviewZeroTris", "Section '{0}' preview mesh has zero triangles."), FText::FromString(Actor->GetName())), Context);
+					return { .bComplete = true };
+				}
+				else if (NumTexCoords == 0)
+				{
+					PCGLog::LogErrorOnGraph(FText::Format(LOCTEXT("PreviewNoUVs", "Section '{0}' preview mesh has no UV channels."), FText::FromString(Actor->GetName())), Context);
+					return { .bComplete = true };
+				}
+				else if (static_cast<uint32>(BakeParams.UVChannelIndex) >= NumTexCoords)
+				{
+					PCGLog::LogErrorOnGraph(FText::Format(LOCTEXT("PreviewUVChannelOutOfRange", "Section '{0}' preview mesh has {1} UV channel(s); requested UVChannelIndex {2} is out of range."), FText::FromString(Actor->GetName()), NumTexCoords, BakeParams.UVChannelIndex), Context);
+					return { .bComplete = true };
+				}
+
+				PreviewSceneProxy = SharedContext.PreviewComponent->GetCustomSceneProxy();
+				if (!PreviewSceneProxy)
+				{
+					UE_LOGF(LogPCGMegaMeshInterop, Verbose, "Section '%ls' preview mesh component has no scene proxy yet; deferring.", *Actor->GetName());
+					Context->PauseUntilNextFrame();
+					return { .bComplete = false };
+				}
+			}
+			else
+#endif
+			{
+				UStaticMesh* Mesh = SharedContext.StaticMesh.Get();
+				check(Mesh);
+
+				const FStaticMeshRenderData* RenderData = Mesh->GetRenderData();
+				if (!RenderData || RenderData->LODResources.IsEmpty())
+				{
+					PCGLog::LogErrorOnGraph(FText::Format(LOCTEXT("NoRenderData", "Static mesh '{0}' has no render data."), FText::FromName(Mesh->GetFName())), Context);
+					return { .bComplete = true };
+				}
+
+				const FStaticMeshLODResources& LOD = RenderData->LODResources[0];
+				const uint32 NumTris = LOD.GetNumTriangles();
+				const uint32 NumTexCoords = LOD.VertexBuffers.StaticMeshVertexBuffer.GetNumTexCoords();
+
+				if (NumTris == 0)
+				{
+					PCGLog::LogErrorOnGraph(FText::Format(LOCTEXT("ZeroTris", "Static mesh '{0}' LOD0 has zero triangles (Nanite coarse fallback may be missing)."), FText::FromName(Mesh->GetFName())), Context);
+					return { .bComplete = true };
+				}
+				else if (NumTexCoords == 0)
+				{
+					PCGLog::LogErrorOnGraph(FText::Format(LOCTEXT("NoUVs", "Static mesh '{0}' has no UV channels."), FText::FromName(Mesh->GetFName())), Context);
+					return { .bComplete = true };
+				}
+				else if (static_cast<uint32>(BakeParams.UVChannelIndex) >= NumTexCoords)
+				{
+					PCGLog::LogErrorOnGraph(FText::Format(LOCTEXT("UVChannelOutOfRange", "Static mesh '{0}' has {1} UV channel(s); requested UVChannelIndex {2} is out of range."), FText::FromName(Mesh->GetFName()), NumTexCoords, BakeParams.UVChannelIndex), Context);
+					return { .bComplete = true };
+				}
+				// Defensive check: a non-resident or stripped LOD can have NumTriangles > 0 in metadata while VertexBuffer GPU storage is 0 bytes.
+				else if (LOD.GetNumVertices() == 0 || LOD.BuffersSize == 0)
+				{
+					PCGLog::LogErrorOnGraph(FText::Format(LOCTEXT("LODNotResident", "Static mesh '{0}' LOD0 buffers are not resident (NumVerts={1}, BuffersSize={2}). Likely streamed-out or stripped."), FText::FromName(Mesh->GetFName()), LOD.GetNumVertices(), LOD.BuffersSize), Context);
+					return { .bComplete = true };
+				}
+
+				// Capture the LOD by ref-count; RHI buffer refs are pulled on the render thread (see lambda below).
+				LODRef = TRefCountPtr<const FStaticMeshLODResources>(&LOD);
+			}
+
+			const int32 PaddingIterations = (BakeParams.Attribute == EPCGMeshAttribute::Mask) ? 0 : BakeParams.Padding;
+			const EPixelFormat PixelFormat = GetPixelFormatFromRenderTargetFormat(PCGComputeHelpers::GetCompatibleRenderTargetFormat(BakeParams.Format.GetValue()));
+
+			Context->bIsPaused = true;
+
+#if HAS_GPU_STATS && PCG_PROFILING_ENABLED
+			TUniquePtr<TPromise<FPCGGPUTimingData>> TimingPromise = Context->CreateGPUTimingPromise();
+#endif // HAS_GPU_STATS && PCG_PROFILING_ENABLED
+
+			ENQUEUE_RENDER_COMMAND(PCGBakeMeshTerrainSectionMesh)(
+				[ContextHandle = Context->GetOrCreateHandle()
+				, UnwrapParams
+				, LODRef = MoveTemp(LODRef)
+				, PaddingIterations
+				, PixelFormat
+#if WITH_EDITOR
+				, PreviewSceneProxy
+#endif
+#if HAS_GPU_STATS && PCG_PROFILING_ENABLED
+				, TimingPromise = MoveTemp(TimingPromise)
+#endif
+				](FRHICommandListImmediate& RHICmdList) mutable
+				{
+#if HAS_GPU_STATS && PCG_PROFILING_ENABLED
+					// TPromise asserts in its destructor if never set. Fulfil empty on any early-out; the GPU stat below takes ownership otherwise.
+					ON_SCOPE_EXIT
+					{
+						if (TimingPromise)
+						{
+							TimingPromise->SetValue(FPCGGPUTimingData{});
+						}
+					};
+#endif // HAS_GPU_STATS && PCG_PROFILING_ENABLED
+
+					FPCGContext::FSharedContext<FPCGBakeMeshTerrainSectionMeshContext> SharedCTX(ContextHandle);
+					FPCGBakeMeshTerrainSectionMeshContext* LocalContext = SharedCTX.Get();
+					if (!LocalContext)
+					{
+						return;
+					}
+
+					ON_SCOPE_EXIT
+					{
+						LocalContext->bIsPaused = false;
+					};
+
+#if WITH_EDITOR
+					if (PreviewSceneProxy)
+					{
+						UnwrapParams.PositionBufferRHI = PreviewSceneProxy->GetPositionVertexBufferRHI();
+						UnwrapParams.TexCoordBufferRHI = PreviewSceneProxy->GetTexCoordVertexBufferRHI();
+						UnwrapParams.IndexBufferRHI = PreviewSceneProxy->GetIndexBufferRHI();
+						UnwrapParams.bFullPrecisionUVs = PreviewSceneProxy->GetUseFullPrecisionUVs();
+						UnwrapParams.NumVerts = PreviewSceneProxy->GetNumVertices();
+						UnwrapParams.NumTris = PreviewSceneProxy->GetNumTriangles();
+						UnwrapParams.NumTexCoords = PreviewSceneProxy->GetNumTexCoords();
+					}
+					else
+#endif
+					{
+						check(LODRef);
+						UnwrapParams.InitFromLOD(*LODRef);
+					}
+
+					if (!PCGUnwrapMesh::ValidateParams(UnwrapParams))
+					{
+						return;
+					}
+
+					FRDGBuilder GraphBuilder(RHICmdList);
+
+					{
+#if HAS_GPU_STATS && PCG_PROFILING_ENABLED
+						UE::RHI::GPUProfiler::FGPUStat* GPUStat = nullptr;
+						if (TimingPromise)
+						{
+							GPUStat = new FPCGGPUTimingStat(TEXT("PCGBakeMeshTerrainSectionMesh"), TEXT("PCG Bake Mesh Terrain Section Mesh"), MoveTemp(*TimingPromise));
+							TimingPromise.Reset();
+						}
+						const ERDGScopeFlags ScopeFlags = GPUStat ? ERDGScopeFlags::Stat : ERDGScopeFlags::None;
+						RDG_EVENT_SCOPE_IMPL(GraphBuilder, true, ScopeFlags, GPUStat, TEXT("PCGBakeMeshTerrainSectionMesh"), nullptr);
+#else
+						RDG_EVENT_SCOPE(GraphBuilder, "PCGBakeMeshTerrainSectionMesh");
+#endif // HAS_GPU_STATS && PCG_PROFILING_ENABLED
+
+						// Pooled output; the unwrap pass binds with a clear load action, so empty texels end up (0,0,0,0).
+						const FRDGTextureDesc OutputDesc = FRDGTextureDesc::Create2D(UnwrapParams.Resolution, PixelFormat, FClearValueBinding(FLinearColor::Transparent), TexCreate_ShaderResource | TexCreate_RenderTargetable);
+						FRDGTextureRef RDGOutput = GraphBuilder.CreateTexture(OutputDesc, TEXT("PCGBakeMeshTerrainSectionMesh.Output"));
+
+						bool bUnwrapAdded = false;
+						{
+							RDG_EVENT_SCOPE(GraphBuilder, "UnwrapMesh");
+							bUnwrapAdded = PCGUnwrapMesh::AddUnwrapMeshPass(GraphBuilder, RDGOutput, UnwrapParams);
+						}
+
+						if (bUnwrapAdded)
+						{
+							RDG_EVENT_SCOPE(GraphBuilder, "Dilate");
+							PCGDilate::AddDilatePass(GraphBuilder, RDGOutput, PaddingIterations);
+
+							LocalContext->BakeContext.OutputTextureHandle = GraphBuilder.ConvertToExternalTexture(RDGOutput);
+							GraphBuilder.SetTextureAccessFinal(RDGOutput, ERHIAccess::SRVMask);
+						}
+						else
+						{
+							PCGLog::LogErrorOnGraph(LOCTEXT("UnwrapPassFailed", "Failed to add unwrap mesh pass."), LocalContext);
+						}
+					}
+
+					GraphBuilder.Execute();
+				});
+
+			SharedContext.bEnqueuedRenderCommand = true;
+			return { .bComplete = false };
+		}
+
+		// Render command finished. No handle means the unwrap failed (already logged).
+		if (!SharedContext.OutputTextureHandle)
+		{
+			return { .bComplete = true };
+		}
+
+		if (!SharedContext.OutputTextureData)
+		{
+			SharedContext.OutputTextureData = FPCGContext::NewObject_AnyThread<UPCGTextureData>(Context);
+			// Local surface [-1,1] spans 2 units; use max resolution to avoid dropping texels on non-square output.
+			SharedContext.OutputTextureData->TexelSize = 2.0f / FMath::Max3(1, BakeParams.Resolution.X, BakeParams.Resolution.Y);
+		}
+
+		const bool bInitialized = SharedContext.OutputTextureData->Initialize(SharedContext.OutputTextureHandle, /*InTextureIndex=*/0, FTransform::Identity);
+		if (!bInitialized)
+		{
+			Context->PauseUntilNextFrame();
+			return { .bComplete = false };
+		}
+
+		return { .bComplete = true, .OutputData = SharedContext.OutputTextureData.Get() };
+	}
 }
 
 bool FPCGBakeMeshTerrainSectionMeshElement::ExecuteInternal(FPCGContext* InContext) const
@@ -127,329 +502,16 @@ bool FPCGBakeMeshTerrainSectionMeshElement::ExecuteInternal(FPCGContext* InConte
 		return true;
 	}
 
-	AActor* Actor = SectionData->GetSectionActor();
-	if (!Actor)
+	const PCGBakeMeshTerrainSectionMesh::FBakeResult Result = PCGBakeMeshTerrainSectionMesh::BakeMeshTerrainSection(Context, Context->BakeContext, SectionData, Settings->BakeParams);
+
+	if (Result.OutputData)
 	{
-		PCGLog::LogWarningOnGraph(LOCTEXT("InvalidActor", "Input section actor is no longer valid."), Context);
-		return true;
+		FPCGTaggedData& Output = Context->OutputData.TaggedData.Emplace_GetRef();
+		Output.Data = Result.OutputData;
+		Output.Pin = PCGPinConstants::DefaultOutputLabel;
 	}
 
-	// Resolve the source mesh. Can be a static mesh or a preview mesh component.
-	if (!Context->bSourceMeshSelected)
-	{
-		auto PickFirstNonNullMesh = [Context, Actor](TConstArrayView<TObjectPtr<UStaticMesh>> Meshes)
-		{
-			bool bMultiple = false;
-			for (const TObjectPtr<UStaticMesh>& Mesh : Meshes)
-			{
-				if (!Mesh)
-				{
-					continue;
-				}
-
-				if (!Context->StaticMesh)
-				{
-					Context->StaticMesh = Mesh;
-				}
-				else
-				{
-					bMultiple = true;
-					break;
-				}
-			}
-
-			if (bMultiple)
-			{
-				PCGLog::LogWarningOnGraph(FText::Format(LOCTEXT("MultipleMeshes", "Section '{0}' contains more than one mesh; only the first will be used (multiple meshes per section is not supported at this time)."), FText::FromString(Actor->GetName())), Context);
-			}
-		};
-
-		if (ACompiledSection* Compiled = Cast<ACompiledSection>(Actor))
-		{
-#if WITH_EDITOR
-			if (Compiled->IsPlaceholder())
-			{
-				UE_LOGF(LogPCGMegaMeshInterop, Verbose, "Compiled section '%ls' is still a placeholder; deferring until built.", *Actor->GetName());
-				Context->PauseUntilNextFrame();
-				return false;
-			}
-#endif // WITH_EDITOR
-
-			PickFirstNonNullMesh(Compiled->GetStaticMeshes());
-		}
-#if WITH_EDITOR
-		else if (APreviewSection* Preview = Cast<APreviewSection>(Actor))
-		{
-			PickFirstNonNullMesh(Preview->GetMeshes());
-
-			if (!Context->StaticMesh)
-			{
-				UPreviewMeshComponent* PreviewComponent = Preview->GetPreviewMeshComponent();
-				TSharedPtr<const FMeshData> PreviewMeshData = PreviewComponent ? PreviewComponent->GetMeshData() : nullptr;
-
-				if (PreviewMeshData.IsValid() && PreviewMeshData->VertexCount() > 0)
-				{
-					Context->PreviewComponent = PreviewComponent;
-				}
-			}
-		}
-#endif
-
-		bool bHasAnySource = Context->StaticMesh != nullptr;
-#if WITH_EDITOR
-		bHasAnySource |= Context->PreviewComponent != nullptr;
-#endif
-
-		if (!bHasAnySource)
-		{
-			UE_LOGF(LogPCGMegaMeshInterop, Verbose, "Section '%ls' has no mesh source available; nothing to bake.", *Actor->GetName());
-			return true;
-		}
-
-		Context->bSourceMeshSelected = true;
-	}
-
-	// UStaticMesh path: defer until compile + RHI streaming are complete.
-	if (UStaticMesh* Mesh = Context->StaticMesh.Get())
-	{
-#if WITH_EDITOR
-		if (Mesh->IsCompiling())
-		{
-			UE_LOGF(LogPCGMegaMeshInterop, Verbose, "Section '%ls' static mesh '%ls' is still compiling; deferring.", *Actor->GetName(), *Mesh->GetName());
-			Context->PauseUntilNextFrame();
-			return false;
-		}
-#endif
-
-		// Pin LOD0 resident on the streamer. Saved value is restored on the success/output-emit path below.
-		if (!Context->bPinnedLOD0)
-		{
-			Context->bPrevForceMipsResident = Mesh->bForceMiplevelsToBeResident;
-			Mesh->bForceMiplevelsToBeResident = true;
-			Context->bPinnedLOD0 = true;
-		}
-
-		if (Mesh->HasPendingInitOrStreaming())
-		{
-			UE_LOGF(LogPCGMegaMeshInterop, Verbose, "Section '%ls' static mesh '%ls' has GPU resources still initializing or streaming; deferring.", *Actor->GetName(), *Mesh->GetName());
-			Context->PauseUntilNextFrame();
-			return false;
-		}
-
-		if (const FStaticMeshRenderData* RenderData = Mesh->GetRenderData())
-		{
-			const int32 CurrentFirstLOD = RenderData->GetCurrentFirstLODIdx(/*MinLODIdx=*/0);
-			if (CurrentFirstLOD != 0)
-			{
-				UE_LOGF(LogPCGMegaMeshInterop, Verbose, "Section '%ls' static mesh '%ls': LOD0 not resident yet (current first LOD=%d); deferring.", *Actor->GetName(), *Mesh->GetName(), CurrentFirstLOD);
-				Context->PauseUntilNextFrame();
-				return false;
-			}
-		}
-	}
-
-	if (!Context->RenderTarget)
-	{
-		UTextureRenderTarget2D* RenderTarget = FPCGContext::NewObject_AnyThread<UTextureRenderTarget2D>(Context);
-		RenderTarget->RenderTargetFormat = PCGComputeHelpers::GetCompatibleRenderTargetFormat(Settings->BakeParams.Format.GetValue());
-		RenderTarget->ClearColor = FLinearColor(0.0f, 0.0f, 0.0f, 0.0f);
-		RenderTarget->bAutoGenerateMips = false;
-		RenderTarget->bCanCreateUAV = false;
-		RenderTarget->TargetGamma = 1.0f;
-		RenderTarget->InitAutoFormat(Settings->BakeParams.Resolution.X, Settings->BakeParams.Resolution.Y);
-		RenderTarget->UpdateResourceImmediate(false);
-
-		Context->RenderTarget = RenderTarget;
-
-		Context->OutputRenderTargetData = FPCGContext::NewObject_AnyThread<UPCGRenderTargetData>(Context);
-		const FTransform OutputTransform = FTransform::Identity;
-		Context->OutputRenderTargetData->Initialize(RenderTarget, OutputTransform, /*bInTakeOwnershipOfRenderTarget=*/true);
-
-		// Size one texel to the data's world footprint (local surface [-1,1] -> 2 * Scale) so ToPointData yields one point per texel.
-		// TexelSize is a single scalar applied to both axes; derive it from the higher resolution so a non-square output oversamples the short axis rather than dropping real texels.
-		const int32 Resolution = FMath::Max3(1, Settings->BakeParams.Resolution.X, Settings->BakeParams.Resolution.Y);
-		Context->OutputRenderTargetData->TexelSize = (2.0f * OutputTransform.GetScale3D().X) / Resolution;
-	}
-
-	if (!Context->RenderTarget || !Context->OutputRenderTargetData)
-	{
-		return true;
-	}
-
-	if (!Context->bEnqueuedRenderCommand)
-	{
-		PCGUnwrapMesh::FUnwrapParams UnwrapParams;
-		bool bPreviewPath = false;
-		// Holds the static mesh LOD by ref-count across the GT->RT hop.
-		TRefCountPtr<const FStaticMeshLODResources> LODRef;
-#if WITH_EDITOR
-		bPreviewPath = Context->PreviewComponent != nullptr;
-		FMegaMeshCustomPreviewSceneProxy* PreviewSceneProxy = nullptr;
-#endif
-
-		UnwrapParams.UVChannelIndex = Settings->BakeParams.UVChannelIndex;
-		UnwrapParams.Attribute = static_cast<PCGUnwrapMesh::EMeshAttribute>(Settings->BakeParams.Attribute);
-		UnwrapParams.Resolution = Settings->BakeParams.Resolution;
-
-#if WITH_EDITOR
-		if (bPreviewPath)
-		{
-			TSharedPtr<const FMeshData> PreviewMeshData = Context->PreviewComponent->GetMeshData();
-			if (!PreviewMeshData.IsValid())
-			{
-				return true;
-			}
-
-			const uint32 NumTris = static_cast<uint32>(PreviewMeshData->TriangleCount());
-			const uint32 NumTexCoords = static_cast<uint32>(PreviewMeshData->GetNumUVChannels());
-
-			if (NumTris == 0)
-			{
-				PCGLog::LogErrorOnGraph(FText::Format(LOCTEXT("PreviewZeroTris", "Section '{0}' preview mesh has zero triangles."), FText::FromString(Actor->GetName())), Context);
-				return true;
-			}
-			else if (NumTexCoords == 0)
-			{
-				PCGLog::LogErrorOnGraph(FText::Format(LOCTEXT("PreviewNoUVs", "Section '{0}' preview mesh has no UV channels."), FText::FromString(Actor->GetName())), Context);
-				return true;
-			}
-			else if (static_cast<uint32>(Settings->BakeParams.UVChannelIndex) >= NumTexCoords)
-			{
-				PCGLog::LogErrorOnGraph(FText::Format(LOCTEXT("PreviewUVChannelOutOfRange", "Section '{0}' preview mesh has {1} UV channel(s); requested UVChannelIndex {2} is out of range."), FText::FromString(Actor->GetName()), NumTexCoords, Settings->BakeParams.UVChannelIndex), Context);
-				return true;
-			}
-
-			PreviewSceneProxy = Context->PreviewComponent->GetCustomSceneProxy();
-			if (!PreviewSceneProxy)
-			{
-				UE_LOGF(LogPCGMegaMeshInterop, Verbose, "Section '%ls' preview mesh component has no scene proxy yet; deferring.", *Actor->GetName());
-				Context->PauseUntilNextFrame();
-				return false;
-			}
-		}
-		else
-#endif
-		{
-			UStaticMesh* Mesh = Context->StaticMesh.Get();
-			check(Mesh);
-
-			const FStaticMeshRenderData* RenderData = Mesh->GetRenderData();
-			if (!RenderData || RenderData->LODResources.IsEmpty())
-			{
-				PCGLog::LogErrorOnGraph(FText::Format(LOCTEXT("NoRenderData", "Static mesh '{0}' has no render data."), FText::FromName(Mesh->GetFName())), Context);
-				return true;
-			}
-
-			const FStaticMeshLODResources& LOD = RenderData->LODResources[0];
-			const uint32 NumTris = LOD.GetNumTriangles();
-			const uint32 NumTexCoords = LOD.VertexBuffers.StaticMeshVertexBuffer.GetNumTexCoords();
-
-			if (NumTris == 0)
-			{
-				PCGLog::LogErrorOnGraph(FText::Format(LOCTEXT("ZeroTris", "Static mesh '{0}' LOD0 has zero triangles (Nanite coarse fallback may be missing)."), FText::FromName(Mesh->GetFName())), Context);
-				return true;
-			}
-			else if (NumTexCoords == 0)
-			{
-				PCGLog::LogErrorOnGraph(FText::Format(LOCTEXT("NoUVs", "Static mesh '{0}' has no UV channels."), FText::FromName(Mesh->GetFName())), Context);
-				return true;
-			}
-			else if (static_cast<uint32>(Settings->BakeParams.UVChannelIndex) >= NumTexCoords)
-			{
-				PCGLog::LogErrorOnGraph(FText::Format(LOCTEXT("UVChannelOutOfRange", "Static mesh '{0}' has {1} UV channel(s); requested UVChannelIndex {2} is out of range."), FText::FromName(Mesh->GetFName()), NumTexCoords, Settings->BakeParams.UVChannelIndex), Context);
-				return true;
-			}
-			// Defensive check: a non-resident or stripped LOD can have NumTriangles > 0 in metadata while VertexBuffer GPU storage is 0 bytes.
-			else if (LOD.GetNumVertices() == 0 || LOD.BuffersSize == 0)
-			{
-				PCGLog::LogErrorOnGraph(FText::Format(LOCTEXT("LODNotResident", "Static mesh '{0}' LOD0 buffers are not resident (NumVerts={1}, BuffersSize={2}). Likely streamed-out or stripped."), FText::FromName(Mesh->GetFName()), LOD.GetNumVertices(), LOD.BuffersSize), Context);
-				return true;
-			}
-
-			// Capture the LOD by ref-count; RHI buffer refs are pulled on the render thread (see lambda below).
-			LODRef = TRefCountPtr<const FStaticMeshLODResources>(&LOD);
-		}
-
-		const int32 PaddingIterations = (Settings->BakeParams.Attribute == EPCGMeshAttribute::Mask) ? 0 : Settings->BakeParams.Padding;
-
-		Context->bIsPaused = true;
-
-		ENQUEUE_RENDER_COMMAND(PCGBakeMeshTerrainSectionMesh)(
-			[ContextHandle = Context->GetOrCreateHandle()
-			, UnwrapParams
-			, LODRef = MoveTemp(LODRef)
-			, PaddingIterations
-#if WITH_EDITOR
-			, PreviewSceneProxy
-#endif
-			](FRHICommandListImmediate& RHICmdList) mutable
-			{
-				FPCGContext::FSharedContext<FPCGBakeMeshTerrainSectionMeshContext> SharedContext(ContextHandle);
-				FPCGBakeMeshTerrainSectionMeshContext* LocalContext = SharedContext.Get();
-				if (!LocalContext)
-				{
-					return;
-				}
-
-				ON_SCOPE_EXIT
-				{
-					LocalContext->bIsPaused = false;
-				};
-
-#if WITH_EDITOR
-				if (PreviewSceneProxy)
-				{
-					UnwrapParams.PositionBufferRHI = PreviewSceneProxy->GetPositionVertexBufferRHI();
-					UnwrapParams.TexCoordBufferRHI = PreviewSceneProxy->GetTexCoordVertexBufferRHI();
-					UnwrapParams.IndexBufferRHI = PreviewSceneProxy->GetIndexBufferRHI();
-					UnwrapParams.bFullPrecisionUVs = PreviewSceneProxy->GetUseFullPrecisionUVs();
-					UnwrapParams.NumVerts = PreviewSceneProxy->GetNumVertices();
-					UnwrapParams.NumTris = PreviewSceneProxy->GetNumTriangles();
-					UnwrapParams.NumTexCoords = PreviewSceneProxy->GetNumTexCoords();
-				}
-				else
-#endif
-				{
-					check(LODRef);
-					UnwrapParams.InitFromLOD(*LODRef);
-				}
-
-				if (!PCGUnwrapMesh::ValidateParams(UnwrapParams))
-				{
-					return;
-				}
-
-				UTextureRenderTarget2D* RenderTarget = LocalContext->RenderTarget;
-				FTextureRenderTargetResource* RTResource = RenderTarget ? RenderTarget->GetRenderTargetResource() : nullptr;
-				FTextureRHIRef TargetRHI = RTResource ? RTResource->GetRenderTargetTexture() : FTextureRHIRef();
-				if (!TargetRHI)
-				{
-					UE_LOG(LogPCGMegaMeshInterop, Verbose, TEXT("Bake mesh terrain section: render target RHI not resolved; output mask will be empty."));
-					return;
-				}
-
-				FRDGBuilder GraphBuilder(RHICmdList);
-				FRDGTextureRef RDGOutput = GraphBuilder.RegisterExternalTexture(CreateRenderTarget(TargetRHI, TEXT("PCGBakeMeshTerrainSectionMesh.Output")));
-				if (PCGUnwrapMesh::AddUnwrapMeshPass(GraphBuilder, RDGOutput, UnwrapParams))
-				{
-					PCGDilate::AddDilatePass(GraphBuilder, RDGOutput, PaddingIterations);
-				}
-				else
-				{
-					PCGLog::LogErrorOnGraph(LOCTEXT("UnwrapPassFailed", "Failed to add unwrap mesh pass."), LocalContext);
-				}
-				GraphBuilder.Execute();
-			});
-
-		Context->bEnqueuedRenderCommand = true;
-		return false;
-	}
-
-	FPCGTaggedData& Output = Context->OutputData.TaggedData.Emplace_GetRef();
-	Output.Data = Context->OutputRenderTargetData;
-	Output.Pin = PCGPinConstants::DefaultOutputLabel;
-
-	return true;
+	return Result.bComplete;
 }
 
 } // namespace UE::MeshPartition

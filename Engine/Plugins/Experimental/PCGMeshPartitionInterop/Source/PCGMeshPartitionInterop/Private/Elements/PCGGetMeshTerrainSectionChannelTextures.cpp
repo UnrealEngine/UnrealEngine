@@ -428,8 +428,10 @@ bool FPCGGetMeshTerrainSectionChannelTexturesElement::ExecuteInternal(FPCGContex
 					// (e.g. BC4 weight textures) cannot be the dest of an RT clear or be written as typed UAV, so we route
 					// them through PCG's canonical render-target format and back. AddDrawTexturePass still takes the
 					// hardware-copy fast path when source and dest formats match (i.e. non-BC sources pass through unchanged).
+					// GetCompatibleRenderTargetFormat promotes R8/RG8 where drawing to them is broken (OpenGL); costs the copy fast path there, but the draw into RGBA8 works.
 					const EPCGRenderTargetFormat ComputeFormat = PCGComputeHelpers::GetPCGRenderTargetFormatFromPixelFormat(SourceDesc.Format);
-					const EPixelFormat DstFormat = PCGComputeHelpers::GetPixelFormatFromPCGRenderTargetFormat(ComputeFormat);
+					const EPCGRenderTargetFormat DrawableFormat = static_cast<EPCGRenderTargetFormat>(PCGComputeHelpers::GetCompatibleRenderTargetFormat(static_cast<ETextureRenderTargetFormat>(ComputeFormat)));
+					const EPixelFormat DstFormat = PCGComputeHelpers::GetPixelFormatFromPCGRenderTargetFormat(DrawableFormat);
 
 					// TargetArraySlicesIndependently is required so we can bind individual non-zero slices as RT / per-slice
 					// clear; otherwise the RHI rejects FirstSliceIndex > 0 unless GRHIGlobals.SupportsBindingTexArrayPerSlice.

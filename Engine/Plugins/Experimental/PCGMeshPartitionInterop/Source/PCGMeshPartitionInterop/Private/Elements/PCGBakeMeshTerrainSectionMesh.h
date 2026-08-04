@@ -7,17 +7,52 @@
 #include "PCGSettings.h"
 #include "Elements/PCGMeshAttribute.h"
 
-#include "Engine/TextureRenderTarget2D.h"
+#include "RendererInterface.h"
 
 #include "PCGBakeMeshTerrainSectionMesh.generated.h"
 
-class UPCGRenderTargetData;
+class UPCGTextureData;
 class UStaticMesh;
-class UTextureRenderTarget2D;
 
 namespace UE::MeshPartition
 {
+class UPCGMeshTerrainSectionData;
 class UPreviewMeshComponent;
+
+namespace PCGBakeMeshTerrainSectionMesh
+{
+	/** Shared context for baking operations. */
+	struct FBakeContext
+	{
+		TObjectPtr<UStaticMesh> StaticMesh;
+#if WITH_EDITOR
+		TObjectPtr<UPreviewMeshComponent> PreviewComponent;
+#endif
+		/** Pooled texture produced by the unwrap render command; wrapped as the output texture data on the game thread. */
+		TRefCountPtr<IPooledRenderTarget> OutputTextureHandle;
+		TObjectPtr<UPCGTextureData> OutputTextureData;
+		bool bSourceMeshSelected = false;
+		bool bEnqueuedRenderCommand = false;
+		bool bPinnedLOD0 = false;
+		bool bPrevForceMipsResident = false;
+	};
+
+	/** Result of BakeMeshTerrainSection. bComplete matches the element return convention: true = finished (OutputData null on failure), false = deferred, call again. */
+	struct FBakeResult
+	{
+		bool bComplete = false;
+		UPCGTextureData* OutputData = nullptr;
+	};
+
+	/** Bakes a mesh terrain section into a render target using UV unwrap. */
+	FBakeResult BakeMeshTerrainSection(FPCGContext* Context, FBakeContext& BakeContext, const UPCGMeshTerrainSectionData* SectionData, const FPCGBakeMeshAttributesParams& BakeParams);
+
+	/** Cleanup helper for pinned LOD state. */
+	void CleanupPinnedLOD(FBakeContext& BakeContext);
+
+	/** Add referenced objects for GC. */
+	void AddReferencedObjects(FBakeContext& BakeContext, FReferenceCollector& Collector);
+}
 
 /** Renders a mesh terrain section into a texture by UV unwrap. */
 UCLASS(BlueprintType, ClassGroup = (Procedural))
@@ -55,28 +90,7 @@ protected:
 	virtual void AddExtraStructReferencedObjects(FReferenceCollector& Collector) override;
 
 public:
-	/** Static mesh of the section actor that we are rendering. */
-	TObjectPtr<UStaticMesh> StaticMesh;
-
-#if WITH_EDITOR
-	/** Set instead of StaticMesh when we fall back to the preview proxy path. */
-	TObjectPtr<UPreviewMeshComponent> PreviewComponent;
-#endif
-
-	/** Render target the pass writes into. */
-	TObjectPtr<UTextureRenderTarget2D> RenderTarget;
-
-	/** PCG-typed view of the render target produced as the node's output. */
-	TObjectPtr<UPCGRenderTargetData> OutputRenderTargetData;
-
-	bool bSourceMeshSelected = false;
-	bool bEnqueuedRenderCommand = false;
-
-	/** True once we have asked the streamer to force LOD0 resident for this static mesh. */
-	bool bPinnedLOD0 = false;
-
-	// Snapshot of bForceMiplevelsToBeResident captured before we set it. Restored when execution exits.
-	bool bPrevForceMipsResident = false;
+	PCGBakeMeshTerrainSectionMesh::FBakeContext BakeContext;
 };
 
 class FPCGBakeMeshTerrainSectionMeshElement : public IPCGElementWithCustomContext<FPCGBakeMeshTerrainSectionMeshContext>

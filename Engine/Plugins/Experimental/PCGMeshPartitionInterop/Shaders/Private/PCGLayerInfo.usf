@@ -1,0 +1,95 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "/Engine/Public/Platform.ush"
+
+Texture2DArray MaskTexture;
+ByteAddressBuffer LayerData;
+ByteAddressBuffer TexelSizeBuffer;
+ByteAddressBuffer NumTilesBuffer;
+RWByteAddressBuffer OutLayerInfo;
+RWByteAddressBuffer OutTotalMaxNumCells;
+
+int NumSlices;
+uint NumLayerDataValues;
+int NumMaskMips;
+int2 UnpaddedResolution;
+int DebugLayerIndex;
+
+#ifndef THREADGROUP_SIZE
+#define THREADGROUP_SIZE 64
+#endif
+
+// 8x8 mask texels per tile: matches the 8x8 thread group dimension of the tile-sparse kernels and the mip level PCGCollectMaskTiles collects at (TILE_LOD = log2(TILE_SIZE)).
+#define TILE_SIZE 8
+#define TILE_LOD 3
+
+void StoreLayerInfo(const int LayerIndex, const int TargetLod, const int MaxCellCount)
+{
+	OutLayerInfo.Store2(LayerIndex * 8u, uint2(asuint(TargetLod), asuint(MaxCellCount)));
+}
+
+// Using maximum asset density in each layer, can work out what area each instancing thread group should target.
+[numthreads(THREADGROUP_SIZE, 1, 1)]
+void MainCS(uint3 DispatchThreadId : SV_DispatchThreadID)
+{
+	const int LayerIndex = (int)DispatchThreadId.x;
+
+	if (LayerIndex >= NumSlices)
+	{
+		return;
+	}
+
+	// Debug: restrict output to a single layer; all others report empty and contribute no cells to the total.
+	if (DebugLayerIndex >= 0 && LayerIndex != DebugLayerIndex)
+	{
+		StoreLayerInfo(LayerIndex, -1, 0);
+		return;
+	}
+
+	// One SumDensities float per layer; layers beyond the provided data read zero density and take the empty path (no reliance on OOB load behavior).
+	const float DensityM = (uint)LayerIndex < NumLayerDataValues ? asfloat(LayerData.Load(LayerIndex * 4u)) : 0.0f;
+	if (DensityM < 0.001f)
+	{
+		StoreLayerInfo(LayerIndex, -1, 0);
+		return;
+	}
+
+	// Top mip is 1x1; with Max-filtered mips it reads as "any grass anywhere in this layer".
+	if (MaskTexture.Load(int4(0, 0, LayerIndex, NumMaskMips - 1)).x < 0.001f)
+	{
+		StoreLayerInfo(LayerIndex, -1, 0);
+		return;
+	}
+
+	// Texel size arrives in cm (single scalar for both axes); density is per square meter.
+	const float2 TexelSizeM = (0.01f * asfloat(TexelSizeBuffer.Load(0u))).xx;
+	const float TexelAreaM = TexelSizeM.x * TexelSizeM.y;
+	const float AssetCountLOD0 = DensityM * TexelAreaM;
+
+	const int ThreadGroupSize = 64;
+	const int SubCells = 4;
+	const int ScatteringGroupSize = ThreadGroupSize / SubCells;
+	int TargetLod = floor(0.5f * log2(ScatteringGroupSize / AssetCountLOD0)); // log4
+	TargetLod = clamp(TargetLod, 0, NumMaskMips - 1);
+
+	// Cells within a tile: count per populated tile. Coarser lods: the dense grid is already tiny, and per-tile threads would duplicate cells.
+	int MaxCellCount;
+	if (TargetLod <= TILE_LOD)
+	{
+		const int CellsPerAxis = TILE_SIZE >> TargetLod;
+		MaxCellCount = (int)NumTilesBuffer.Load(0u) * CellsPerAxis * CellsPerAxis;
+	}
+	else
+	{
+		// NOTE: Use original data resolution, not the mask resolution which can be padded. Round up so partial edge cells are budgeted, matching the scattering pass.
+		const int CellSizeTexels = 1 << TargetLod;
+		const int2 ResLODN = max((int2)1, (UnpaddedResolution + CellSizeTexels - 1) / CellSizeTexels);
+		MaxCellCount = ResLODN.x * ResLODN.y;
+	}
+
+	StoreLayerInfo(LayerIndex, TargetLod, MaxCellCount);
+
+	// Atomic add but over layers, not groups.
+	uint Unused;
+	OutTotalMaxNumCells.InterlockedAdd(0u, (uint)MaxCellCount, Unused);
+}

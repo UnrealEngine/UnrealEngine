@@ -22,6 +22,11 @@
 			"LoadingPhase": "Default"
 		},
 		{
+			"Name": "PCGMeshPartitionInteropCompute",
+			"Type": "Runtime",
+			"LoadingPhase": "PostConfigInit"
+		},
+		{
 			"Name": "PCGMeshPartitionInteropEditor",
 			"Type": "Editor",
 			"LoadingPhase": "Default"
