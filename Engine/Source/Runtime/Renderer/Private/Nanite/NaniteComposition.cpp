@@ -700,6 +700,7 @@ void EmitCustomDepthStencilTargets(
 
 		// If we aren't emitting stencil, clear it so it's not garbage
 		ERenderTargetLoadAction StencilLoadAction = OutCustomStencil ? ERenderTargetLoadAction::ENoAction : ERenderTargetLoadAction::EClear;
+		FExclusiveDepthStencil DepthStencilAccess = OutCustomStencil ? FExclusiveDepthStencil::DepthWrite_StencilNop : FExclusiveDepthStencil::DepthWrite_StencilWrite;
 
 		PassParameters->View						= View.ViewUniformBuffer;
 		PassParameters->Scene						= View.GetSceneUniforms().GetBuffer(GraphBuilder);
@@ -713,7 +714,7 @@ void EmitCustomDepthStencilTargets(
 		PassParameters->CustomDepth					= CustomDepth;
 		PassParameters->CustomStencil				= CustomStencilSRV;
 		PassParameters->RenderTargets[0]			= OutCustomStencil ? FRenderTargetBinding(OutCustomStencil, ERenderTargetLoadAction::ENoAction) : FRenderTargetBinding();
-		PassParameters->RenderTargets.DepthStencil	= FDepthStencilBinding(OutCustomDepth, ERenderTargetLoadAction::ENoAction, StencilLoadAction, FExclusiveDepthStencil::DepthWrite_StencilNop);
+		PassParameters->RenderTargets.DepthStencil	= FDepthStencilBinding(OutCustomDepth, ERenderTargetLoadAction::ENoAction, StencilLoadAction, DepthStencilAccess);
 
 		FPixelShaderUtils::AddFullscreenPass(
 			GraphBuilder,
