@@ -8,12 +8,16 @@
 #if UE_DEBUG_RENDERING_ENABLED
 
 #include "DebugDraw.h"
+#include "DebugDrawInternal.h"
 #include "DebugDrawLabelPool.h"
 #include "Delegates/IDelegateInstance.h"
 #include "Engine/EngineTypes.h"
 #include "Features/IModularFeatures.h"
+#include "Logging/LogMacros.h"
 #include "Misc/CoreDelegates.h"
 #include "Misc/DelayedAutoRegister.h"
+#include "RHIFeatureLevel.h"
+#include "RHIStrings.h"
 
 namespace UE::DebugDraw::Private
 {
@@ -154,6 +158,17 @@ namespace UE::DebugDraw::Private
 		EDelayedRegisterRunPhase::EndOfEngineInit,
 		[]
 		{
+			// Staying unregistered is what keeps DrawDebug* working below MinSupportedFeatureLevel: it only takes the shader path
+			// when TryGetShapeSink returns non-null, so no sink means every call falls through to the ULineBatchComponent path.
+			if (!AreShadersSupported(GMaxRHIFeatureLevel))
+			{
+				FString FeatureLevelName;
+				GetFeatureLevelName(GMaxRHIFeatureLevel, FeatureLevelName);
+				UE_LOGF(LogDebugDraw, Log, "%hs: feature level %ls cannot run the DebugDraw shaders; leaving IDebugDrawShapeSink unregistered so DrawDebug* keeps using the LineBatcher.",
+					__FUNCTION__, *FeatureLevelName);
+				return;
+			}
+
 			IModularFeatures::Get().RegisterModularFeature(IDebugDrawShapeSink::GetModularFeatureName(), &GShapeSink);
 			// One-shot fire-and-forget: OnEnginePreExit broadcasts exactly once at shutdown so we do not need to track the handle for Remove().
 			FCoreDelegates::OnEnginePreExit.AddLambda([]

@@ -21,6 +21,7 @@
 #include "RenderGraphBuilder.h"
 #include "RenderGraphUtils.h"
 #include "RHIStaticStates.h"
+#include "RHIStrings.h"
 #include "SceneInterface.h"
 #include "SceneRenderTargetParameters.h"
 #include "SceneTexturesConfig.h"
@@ -374,7 +375,9 @@ FDebugDrawViewExtension::FDebugDrawViewExtension(const FAutoRegister& AutoReg)
 
 bool FDebugDrawViewExtension::IsActiveThisFrame_Internal(const FSceneViewExtensionContext& Context) const
 {
-	return true;
+	// A null Scene carries no feature level to test; PostRenderViewFamily_RenderThread re-checks, and a family with no Scene
+	// reports GMaxRHIFeatureLevel rather than letting an unsupported level through.
+	return Context.Scene == nullptr || AreShadersSupported(Context.Scene->GetFeatureLevel());
 }
 
 void FDebugDrawViewExtension::PostRenderViewFamily_RenderThread(FRDGBuilder& GraphBuilder, FSceneViewFamily& InViewFamily)
@@ -395,6 +398,23 @@ void FDebugDrawViewExtension::PostRenderViewFamily_RenderThread(FRDGBuilder& Gra
 	FrameGraphBuilder_RT = nullptr;
 	FrameAtlasPageTextures_RT.Reset();
 	bAnyAtlasPageValid_RT = false;
+
+	// Must bail after the reset above, not before: the Frame*_RT references belong to the previous builder and must not survive into this family.
+	// Leaving FrameTargetTexture_RT null also returns PostRenderView_RenderThread through its own check, covering the line / triangle / text passes.
+	const ERHIFeatureLevel::Type FeatureLevel = InViewFamily.GetFeatureLevel();
+	if (!AreShadersSupported(FeatureLevel))
+	{
+		static bool bWarnedUnsupportedFeatureLevel = false;
+		if (!bWarnedUnsupportedFeatureLevel)
+		{
+			bWarnedUnsupportedFeatureLevel = true;
+			FString FeatureLevelName;
+			GetFeatureLevelName(FeatureLevel, FeatureLevelName);
+			UE_LOGF(LogDebugDraw, Log, "%hs: feature level %ls cannot run the DebugDraw shaders; shapes submitted to this view family are dropped.",
+				__FUNCTION__, *FeatureLevelName);
+		}
+		return;
+	}
 
 	const FFrameData_RT& FrameData = GetFrameData_RT();
 	// FrameData persists across multiple PostRenderViewFamily calls within one frame so multi-window / multi-view-family rendering all sees the same data.
@@ -708,7 +728,6 @@ void FDebugDrawViewExtension::PostRenderViewFamily_RenderThread(FRDGBuilder& Gra
 		const FSceneView* PrimaryView = InViewFamily.Views.Num() > 0 ? InViewFamily.Views[0] : nullptr;
 		if (PrimaryView)
 		{
-			const ERHIFeatureLevel::Type FeatureLevel = InViewFamily.GetFeatureLevel();
 			AddCopySceneDepthPass(GraphBuilder, FrameDepthTexture_RT, *PrimaryView, FeatureLevel);
 		}
 	}

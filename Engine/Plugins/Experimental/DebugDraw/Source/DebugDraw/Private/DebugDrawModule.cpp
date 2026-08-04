@@ -30,6 +30,7 @@
 #include "Misc/ScopeRWLock.h"
 #include "Modules/ModuleManager.h"
 #include "RenderingThread.h"
+#include "RHIFeatureLevel.h"
 #include "SceneViewExtension.h"
 #include "ShaderCore.h"
 #include "Templates/UniquePtr.h"
@@ -248,7 +249,9 @@ namespace UE::DebugDraw::Private
 
 	bool IsEnabled()
 	{
-		return GEnabled != 0;
+		// GMaxRHIFeatureLevel because submission has no view context; an editor mobile preview leaves it at the desktop max, so
+		// previews are dropped by the render-side gate in FDebugDrawViewExtension::PostRenderViewFamily_RenderThread instead.
+		return GEnabled != 0 && AreShadersSupported(GMaxRHIFeatureLevel);
 	}
 
 	//------------------------------------------------------------------------------------------
