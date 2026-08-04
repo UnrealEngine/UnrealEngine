@@ -135,16 +135,21 @@ namespace UE::CoreUObject::Private
 		ECVF_Default
 	);
 
-	static bool GLeakDetectorRunGCTwice = true;
-	static FAutoConsoleVariableRef CVarLeakDetectorRunGCTwice(TEXT("PluginManager.RunGarbageCollectTwice"),
-		GLeakDetectorRunGCTwice,
+	static bool GPluginManagerRunGCTwice = true;
+	static FAutoConsoleVariableRef CVarPluginManagerRunGCTwice(TEXT("PluginManager.RunGarbageCollectTwice"),
+		GPluginManagerRunGCTwice,
 		TEXT("Runs GC twice so the first one clears objects from unmounted plugins ")
 		TEXT("and second one clears any residue from running clear inside BeginDestroy."),
 		ECVF_Default);
 
-	static bool GLeakDetectorRunFlushAsyncBeforeGC = true;
-	static FAutoConsoleVariableRef CVarLeakDetectorRunFlushAsyncBeforeGC(TEXT("PluginManager.LeakDetectorRunFlushAsyncBeforeGC"),
-		GLeakDetectorRunFlushAsyncBeforeGC,
+	static bool GPluginManagerRunFlushAsyncBeforeGC = true;
+	static FAutoConsoleVariableRef CVarPluginManagerRunFlushAsyncBeforeGC(
+#if UE_BUILD_SHIPPING
+		TEXT("PluginManager.RunFlushAsyncBeforeGC.Shipping"),
+#else
+		TEXT("PluginManager.RunFlushAsyncBeforeGC"),
+#endif
+		GPluginManagerRunFlushAsyncBeforeGC,
 		TEXT("Runs FlushsyncLoading to clear out any temp created objects flagged as LoaderImport."),
 		ECVF_Default);
 
@@ -364,14 +369,14 @@ namespace UE::CoreUObject::Private
 			DeferredGCDelegate = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([this](float)
 			{
 				const bool bPerformFullPurge = true;
-				if (GLeakDetectorRunFlushAsyncBeforeGC)
+				if (GPluginManagerRunFlushAsyncBeforeGC)
 				{
 					// Leak detector can pick up LoaderImport marked packages.
 					// Flushing the queue clears these transient references.
 					// It's not a leak because these transient packages will be cleared by next loader tick anyway.
 					FlushAsyncLoading();
 				}
-				if (GLeakDetectorRunGCTwice)
+				if (GPluginManagerRunGCTwice)
 				{
 					// Run GC twice, first time to destroy objects holding StreambleHandles
 					// and second time to clear stale objects inside StreamableManager.
