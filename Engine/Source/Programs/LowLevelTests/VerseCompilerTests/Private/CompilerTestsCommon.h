@@ -28,6 +28,12 @@ inline std::ostream& operator<<(std::ostream& OutputStream, const STextRange& Lo
 	OutputStream << "Locus(From " << Locus.GetBegin() << " , To " <<  Locus.GetEnd() << ")";
 	return OutputStream;
 }
+inline std::ostream& operator<<(std::ostream& OutputStream, const SIdxRange& Range)
+{
+	OutputStream << "IdxRange(From " << Range._Begin << " , To " <<  Range._End << ")";
+	return OutputStream;
+}
+
 
 }
 
@@ -78,7 +84,8 @@ public:
 	uLang::SBuildResults ParseVerseFilesHelper(const uLang::TArray<uLang::CUTF8String>& VerseFilePaths, uLang::TSRef<uLang::CSemanticProgram>& OutProgram);
 
 protected:
-	uLang::TSPtr<uLang::CProgramBuildManager> BuildManager;
+	uLang::CUTF8String PackageVersePath;
+	uLang::TSPtrArray<uLang::CProgramBuildManager> BuildManagers;
 };
 
 

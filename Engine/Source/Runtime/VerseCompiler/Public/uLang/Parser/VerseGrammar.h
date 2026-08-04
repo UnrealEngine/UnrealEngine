@@ -3228,7 +3228,9 @@ private:
 	ResultOf<SNothing> Attribute(SText What, EPrec Prec, SExpr& Target)
 	{
 		// Expr := .. | '@' Space Call Scan &('@'|QualIdent) Expr
+		SCursor PrevCursor = Cursor;
 		EatToken();
+		SSnippet StartAttributeSnippet = Snip(PrevCursor, Cursor);
 		TResult<SyntaxType, SNothing> AttrSyntax;
 
 		// Set up for parsing RightExpr later. It may receive QualIdent early, e.g.
@@ -3239,6 +3241,7 @@ private:
 					return UpdateFrom(Target, RightExpr.Trailing,
 						Gen.PrefixAttribute(
 							SnipFinished(Target.Start, RightExpr),
+							StartAttributeSnippet,
 							*AttrSyntax, *RightExpr));
 				});
 

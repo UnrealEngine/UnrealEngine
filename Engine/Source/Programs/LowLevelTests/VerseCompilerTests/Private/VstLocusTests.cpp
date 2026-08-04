@@ -45,6 +45,6 @@ TEST_CASE_METHOD(CMatcherBaseTest, "VstLocusTest", "")
 	First2(*Program->_AstProject);
 	REQUIRE(SecondDerivedClassDefinition);
 	REQUIRE(SecondDerivedClassDeclaration);
-	CHECK(SecondDerivedClassDefinition->GetMappedVstNode()->Whence() ==  Verse::SLocus{16, 4, 20, 0});
+	CHECK(SecondDerivedClassDefinition->GetMappedVstNode()->Whence() ==  Verse::SLocus{15, 4, 20, 0});
 	CHECK(SecondDerivedClassDeclaration->GetMappedVstNode()->Whence() ==  Verse::SLocus{16, 23, 20, 0});
 }

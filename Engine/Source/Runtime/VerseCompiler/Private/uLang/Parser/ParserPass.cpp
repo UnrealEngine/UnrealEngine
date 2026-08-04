@@ -944,10 +944,11 @@ struct SGenerateVst : public Verse::Grammar::TGenerate<SGenerateCommon>
 
 	//-------------------------------------------------------------------------------------------------
 	ResultType PrefixAttribute(const SSnippet& Snippet,
+		const SSnippet& StartAttributeSnippet,
 		const SyntaxType& Attribute,
 		const SyntaxType& Base) const
 	{
-		PrependAttributeNode(Snippet, Attribute, Base);
+		PrependAttributeNode(Snippet, StartAttributeSnippet, Attribute, Base);
 		return Base;
 	}
 
@@ -2410,6 +2411,7 @@ protected:
 
 	//-------------------------------------------------------------------------------------------------
 	static void PrependAttributeNode(const SSnippet& Snippet,
+		const SSnippet& StartAttributeSnippet,
 		const SyntaxType& Attribute,
 		const SyntaxType& Base)
 	{
@@ -2420,11 +2422,12 @@ protected:
 
 		// attribute nodes need to be wrapped in a Clause to hold the attribute
 		// comments
-		const TNodeRef<Clause> CommentClause = TNodeRef<Clause>::New(
-			Attribute->Whence(), Clause::EForm::IsPrependAttributeHolder);
+		const TNodeRef<Clause> AttributesHolderClause = TNodeRef<Clause>::New(
+			Attribute->Whence() | AsLocus(StartAttributeSnippet), Clause::EForm::IsPrependAttributeHolder);
 
-		CommentClause->AppendChild(Attribute);
-		Base->PrependAux(CommentClause);
+		AttributesHolderClause->AppendChild(Attribute);
+		Base->CombineWhenceWith(AttributesHolderClause->Whence());
+		Base->PrependAux(AttributesHolderClause);
 	}
 
 	//-------------------------------------------------------------------------------------------------

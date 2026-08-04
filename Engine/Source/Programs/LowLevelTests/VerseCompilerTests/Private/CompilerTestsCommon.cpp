@@ -94,15 +94,15 @@ namespace Private
 
 CMatcherBaseTest::CMatcherBaseTest()
 {
+	PackageVersePath = "/UnrealEngine.com/TestCode";
 	uLang::SSystemParams SystemParams = { ULANG_API_VERSION, &malloc, &realloc, &free, &Private::HandleAssert, &Private::LogMessage };
 	uLang::EResult InitResult = uLang::Initialize(SystemParams);
 	REQUIRE(InitResult == uLang::EResult::OK);
-	BuildManager = CreateBuildManager();
 }
 
 CMatcherBaseTest::~CMatcherBaseTest()
 {
-	BuildManager.Reset();
+	BuildManagers.Empty();
 	uLang::DeInitialize();
 }
 
@@ -117,18 +117,20 @@ uLang::TSPtr<uLang::CProgramBuildManager> CMatcherBaseTest::CreateBuildManager()
 	};
 
 
-	return uLang::TSPtr<uLang::CProgramBuildManager>::New(BuildManagerParams);
+	auto NewBuildManager = uLang::TSPtr<uLang::CProgramBuildManager>::New(BuildManagerParams);
+	BuildManagers.Add(NewBuildManager);
+	return NewBuildManager;
 }
 
 uLang::SBuildResults CMatcherBaseTest::ParseSnippetMapHelper(const uLang::TArray<TPair<uLang::CUTF8String, uLang::CUTF8String>>& SnippetMapping,
 	uLang::TSRef<uLang::CSemanticProgram>& OutProgram)
 {
+	auto BuildManager = CreateBuildManager();
 	uLang::TSRef<uLang::CDiagnostics> Diagnostics = uLang::TSRef<uLang::CDiagnostics>::New();
 	uLang::SBuildParams BuildParams;
 	BuildParams._bSemanticAnalysisOnly = true;
 
 	const char* PackageName = "TempPackage";
-	const char* PackageVersePath = "/UnrealEngine.com";
 	const uLang::CSourceProject::SPackage& Package = BuildManager->FindOrAddSourcePackage(PackageName, PackageVersePath);
 	Package._Package->SetVerseScope(uLang::EVerseScope::InternalUser);
 	
