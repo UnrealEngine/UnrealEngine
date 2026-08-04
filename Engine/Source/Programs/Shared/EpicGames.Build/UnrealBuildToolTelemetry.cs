@@ -1,14 +1,15 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-global using static UnrealBuildTool.OpenTelemetrySupport;
 using OpenTelemetry.Trace;
 
-namespace UnrealBuildTool;
+namespace UnrealBuildBase;
 
 /// <summary>
-/// Helpers for using OpenTelemetry.
+/// Helpers for using UnrealBuildTool's OpenTelemetry support.
+/// 
+/// Exposed here for libraries like EpicGames.UHT to use.
 /// </summary>
-public static class OpenTelemetrySupport
+public static class UnrealBuildToolTelemetry
 {
 	/// <summary>
 	/// The OpenTelemetry tracer for UnrealBuildTool.
