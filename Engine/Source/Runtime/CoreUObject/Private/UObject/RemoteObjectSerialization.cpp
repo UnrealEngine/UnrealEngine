@@ -579,14 +579,30 @@ public:
 	}
 };
 
-class FArchiveRemoteObjectWriter : public TArchiveRemoteObjectBase<FMemoryWriter>
+/**
+ * Context used by FArchiveRemoteObjectWriter that encapsulates the name table generator and referenced objects set.
+ * Also used to create serialized object headers as these also utilize the name table generator.
+ */
+struct FRemoteObjectWriterContext
 {
-protected:
-
+	/** The single generator producing the payload's unique name / id / pathname tables */
 	FRemoteObjectTableGenerator TableGenerator;
-	TSet<UObject*>* ReferencedObjectsSet = nullptr;
-	ERemoteObjectSerializationFlags RemoteSerializationFlags = ERemoteObjectSerializationFlags::None;
-public:
+	TSet<UObject*>& ReferencedObjectsSet;
+
+	explicit FRemoteObjectWriterContext(FRemoteObjectTables& InTables, TSet<UObject*>& ReferencedObjects)
+		: TableGenerator(InTables)
+		, ReferencedObjectsSet(ReferencedObjects)
+	{
+	}
+
+	/** Records an object that the caller must tag with RemoteReference once the migration commits.*/
+	void AddReferencedObject(UObject* Object)
+	{
+		UE_AUTORTFM_OPEN
+		{
+			ReferencedObjectsSet.Add(Object);
+		};
+	}
 
 	void PopulateObjectHeader(UObject* Object, FRemoteObjectHeader& OutHeader)
 	{
@@ -607,19 +623,26 @@ public:
 		OutHeader.InternalFlags = (int32)(Object->GetInternalFlags() & EInternalObjectFlags::Garbage);
 	}
 
-	void CreatePackedObjectHeaders(const TArray<FRemoteObjectHeader>& InHeaders)
+	void CreatePackedObjectHeaders(FRemoteObjectData& OutObjectData, const TArray<FRemoteObjectHeader>& InHeaders)
 	{
-		checkf(ObjectData.SerializedObjectHeaders.Num() == 0, TEXT("Packed object headers already created"));
+		checkf(OutObjectData.SerializedObjectHeaders.Num() == 0, TEXT("Packed object headers already created"));
 
 		for (const FRemoteObjectHeader& Header : InHeaders)
 		{
-			FPackedRemoteObjectHeader& PackedHeader = ObjectData.SerializedObjectHeaders.Emplace_GetRef();
+			FPackedRemoteObjectHeader& PackedHeader = OutObjectData.SerializedObjectHeaders.Emplace_GetRef();
 			PackedHeader.NameIndex = Header.Name;
 			PackedHeader.IdIndex = Header.RemoteId;
 			PackedHeader.OuterIdIndex = TableGenerator.AddRemoteIdToIdMap(Header.Outer.GetRemoteId());
 			PackedHeader.ClassIndex = TableGenerator.AddPathNameToNameMap(Header.Class);
 		}
 	}
+};
+
+class FArchiveRemoteObjectWriter : public TArchiveRemoteObjectBase<FMemoryWriter>
+{
+protected:
+
+	FRemoteObjectWriterContext& WriterContext;
 protected:
 
 	void WriteObjectReference(const FObjectPtr& ObjPtr)
@@ -627,14 +650,14 @@ protected:
 		using namespace UE::CoreUObject::Private;
 
 		const FRemoteObjectId RemoteId = ObjPtr.GetRemoteId();
-		FNameIndexType IdIndex = TableGenerator.AddRemoteIdToIdMap(RemoteId);
+		FNameIndexType IdIndex = WriterContext.TableGenerator.AddRemoteIdToIdMap(RemoteId);
 		*this << IdIndex;
 		// Some objects (like Assets) are not migrated: serialize their path name so the receiver resolves its local copy by path instead of migrating.
 		if (!RemoteId.CanBeMigrated())
 		{
 			checkf(ObjPtr.GetResidence() == EResidence::Local, TEXT("%s %s %s"), EnumToString(ObjPtr.GetResidence()), *RemoteId.GetServerId().ToString(), *RemoteId.ToString(ERemoteIdToStringVerbosity::PathName));
 
-			FNameIndexType PathNameIndex = TableGenerator.AddPathNameToNameMap(ObjPtr.Get());
+			FNameIndexType PathNameIndex = WriterContext.TableGenerator.AddPathNameToNameMap(ObjPtr.Get());
 			*this << PathNameIndex;
 		}
 	}
@@ -655,13 +678,7 @@ protected:
 			// StoreObjectToDatabase for any remotely referenced asset (and only for remotely referenced assets) that's about to be GC'd
 			if (!IsRemoteReference(Object))
 			{
-				if (ReferencedObjectsSet)
-				{
-					UE_AUTORTFM_OPEN
-					{
-						ReferencedObjectsSet->Add(Object);
-					};
-				}
+				WriterContext.AddReferencedObject(Object);
 			}
 		}
 	}
@@ -669,17 +686,15 @@ protected:
 public:
 
 	FArchiveRemoteObjectWriter(
-		UObject* InRootObject, 
-		FRemoteObjectData& OutObjectData, 
-		const FUObjectMigrationContext* InMigrationContext, 
-		const TCHAR* ArchiveName = nullptr, TSet<UObject*>* OutReferencedObjectsSet = nullptr,
-		ERemoteObjectSerializationFlags Flags = ERemoteObjectSerializationFlags::None)
-		: TArchiveRemoteObjectBase<FMemoryWriter>(OutObjectData, InMigrationContext, ArchiveName ? ArchiveName : TEXT("RemoteObjectWriter"))		
-		, TableGenerator(OutObjectData.Tables)
-		, RemoteSerializationFlags(Flags)
+		UObject* InRootObject,
+		FRemoteObjectData& OutObjectData,
+		FRemoteObjectWriterContext& InWriterContext,
+		const FUObjectMigrationContext* InMigrationContext,
+		const TCHAR* ArchiveName = nullptr)
+		: TArchiveRemoteObjectBase<FMemoryWriter>(OutObjectData, InMigrationContext, ArchiveName ? ArchiveName : TEXT("RemoteObjectWriter"))
+		, WriterContext(InWriterContext)
 	{
 		SetRootObject(InRootObject);
-		ReferencedObjectsSet = OutReferencedObjectsSet;
 	}
 
 	virtual UObject* GetArchetypeFromLoader(const UObject* Obj) override
@@ -695,7 +710,7 @@ public:
 
 	virtual FArchive& operator<<(FName& Name) override
 	{
-		FNameIndexType NameIndex = TableGenerator.AddNameToNameMap(Name);
+		FNameIndexType NameIndex = WriterContext.TableGenerator.AddNameToNameMap(Name);
 		*this << NameIndex;
 		return *this;
 	}
@@ -733,19 +748,12 @@ public:
 	{
 		constexpr int32 AvgBytesPerObject = 256;
 
-		TableGenerator.Reserve(NumObjects);
-		ObjectData.SerializedObjectHeaders.Reserve(NumObjects);
 		SerializedBytes.Reserve(AvgBytesPerObject * NumObjects);
 	}
 
 	void SerializeRemoteObject(UObject* Object)
 	{		
 		Object->Serialize(*this);
-	}
-
-	UE_REWRITE FRemoteObjectId GetRemoteObjectId(FNameIndexType IdIndex) const
-	{
-		return ObjectData.GetRemoteObjectId(IdIndex);
 	}
 };
 
@@ -1182,68 +1190,65 @@ FORCENOINLINE void SortObjectsToSerializeByOuter(TArray<UObject*>& ObjectsToSeri
 #endif // UE_WITH_REMOTEOBJECT_SERIALIZATION_VERIFICATION
 }
 
-namespace
+/**
+ * Helper struct that in its constructor writes a temp value representing the size of data to be serialized
+ * and in its destructor updates the temp value with the real size of data that was serialized between the constructor and the destructor invocation.
+ */
+struct FRemoteObjectDataSizeScope
 {
-	/**
-	 * Helper struct that in its constructor writes a temp value representing the size of data to be serialized
-	 * and in its destructor updates the temp value with the real size of data that was serialized between the constructor and the destructor invocation.
-	 */
-	struct FRemoteObjectDataSizeScope
+	FArchive& Ar;
+	const int32 DataSizeOffset;
+	int32 DataStartOffset = 0;
+	int32 DataSize = 0;
+
+	FRemoteObjectDataSizeScope(FArchive& Ar)
+		: Ar(Ar)
+		, DataSizeOffset(IntCastChecked<int32>(Ar.Tell()))
 	{
-		FArchive& Ar;
-		const int32 DataSizeOffset;
-		int32 DataStartOffset = 0;
-		int32 DataSize = 0;
-
-		FRemoteObjectDataSizeScope(FArchive& Ar)
-			: Ar(Ar)
-			, DataSizeOffset(IntCastChecked<int32>(Ar.Tell()))
-		{
-			Ar << DataSize;
-			DataStartOffset = IntCastChecked<int32>(Ar.Tell());
-		}
-		~FRemoteObjectDataSizeScope()
-		{
-			const int32 EndOffset = IntCastChecked<int32>(Ar.Tell());
-			DataSize = EndOffset - DataStartOffset;
-			Ar.Seek(DataSizeOffset);
-			Ar << DataSize;
-			Ar.Seek(EndOffset);
-		}
-	};
-
-	/**
-	 * Copies bytes serialized by FArchiveRemoteObjectWriter to FRemoteObjectData container.
-	 * If the entire serialized data size is less than 64K, the copy becomes a move operation.
-	 */
-	FORCENOINLINE void CopySerializedBytesToObjectData(FRemoteObjectData& OutObjectData, TArray<uint8>& SerializedBytes)
+		Ar << DataSize;
+		DataStartOffset = IntCastChecked<int32>(Ar.Tell());
+	}
+	~FRemoteObjectDataSizeScope()
 	{
-		OutObjectData.Bytes.Empty();
+		const int32 EndOffset = IntCastChecked<int32>(Ar.Tell());
+		DataSize = EndOffset - DataStartOffset;
+		Ar.Seek(DataSizeOffset);
+		Ar << DataSize;
+		Ar.Seek(EndOffset);
+	}
+};
 
-		constexpr int32 MaxChunkSize = int32(TNumericLimits<uint16>::Max()) - 1;
-		if (SerializedBytes.Num() <= MaxChunkSize)
-		{
-			// Common case: the whole buffer fits in a single chunk, transfer ownership instead of copying
-			FRemoteObjectBytes& Chunk = OutObjectData.Bytes.AddDefaulted_GetRef();
-			Chunk.Bytes = MoveTemp(SerializedBytes);
-		}
-		else
-		{
-			const uint8* RawBytes = SerializedBytes.GetData();
-			int32 NumBytes = SerializedBytes.Num();
-			int32 NumChunks = (NumBytes + MaxChunkSize - 1) / MaxChunkSize;
-			OutObjectData.Bytes.AddDefaulted(NumChunks);
+/**
+	* Copies bytes serialized by FArchiveRemoteObjectWriter to FRemoteObjectData container.
+	* If the entire serialized data size is less than 64K, the copy becomes a move operation.
+	*/
+FORCENOINLINE void CopySerializedBytesToObjectData(FRemoteObjectData& OutObjectData, TArray<uint8>& SerializedBytes)
+{
+	OutObjectData.Bytes.Empty();
 
-			for (FRemoteObjectBytes& Chunk : OutObjectData.Bytes)
+	constexpr int32 MaxChunkSize = int32(TNumericLimits<uint16>::Max()) - 1;
+	if (SerializedBytes.Num() <= MaxChunkSize)
+	{
+		// Common case: the whole buffer fits in a single chunk, transfer ownership instead of copying
+		FRemoteObjectBytes& Chunk = OutObjectData.Bytes.AddDefaulted_GetRef();
+		Chunk.Bytes = MoveTemp(SerializedBytes);
+	}
+	else
+	{
+		const uint8* RawBytes = SerializedBytes.GetData();
+		int32 NumBytes = SerializedBytes.Num();
+		int32 NumChunks = (NumBytes + MaxChunkSize - 1) / MaxChunkSize;
+		OutObjectData.Bytes.AddDefaulted(NumChunks);
+
+		for (FRemoteObjectBytes& Chunk : OutObjectData.Bytes)
+		{
+			int32 ChunkSize = FMath::Min(NumBytes, MaxChunkSize);
+			if (ChunkSize > 0)
 			{
-				int32 ChunkSize = FMath::Min(NumBytes, MaxChunkSize);
-				if (ChunkSize > 0)
-				{
-					Chunk.Bytes.AddUninitialized(ChunkSize);
-					FMemory::Memcpy(Chunk.Bytes.GetData(), RawBytes, ChunkSize);
-					RawBytes += ChunkSize;
-					NumBytes -= ChunkSize;
-				}
+				Chunk.Bytes.AddUninitialized(ChunkSize);
+				FMemory::Memcpy(Chunk.Bytes.GetData(), RawBytes, ChunkSize);
+				RawBytes += ChunkSize;
+				NumBytes -= ChunkSize;
 			}
 		}
 	}
@@ -1255,7 +1260,11 @@ void SerializeObjectDataInternal(FRemoteObjectData& OutObjectData, TSet<UObject*
 
 	using namespace UE::RemoteObject::Handle;
 
-	FArchiveRemoteObjectWriter Ar(ObjectsToSerialize[0], OutObjectData, MigrationContext, nullptr, &OutReferencedObjects);
+	FRemoteObjectWriterContext WriterContext(OutObjectData.Tables, OutReferencedObjects);
+	WriterContext.TableGenerator.Reserve(ObjectsToSerialize.Num());
+	OutObjectData.SerializedObjectHeaders.Reserve(ObjectsToSerialize.Num());
+
+	FArchiveRemoteObjectWriter Ar(ObjectsToSerialize[0], OutObjectData, WriterContext, MigrationContext);
 	Ar.SetMigratingRemoteObjects(true);
 	Ar.Reserve(ObjectsToSerialize.Num());
 
@@ -1271,9 +1280,9 @@ void SerializeObjectDataInternal(FRemoteObjectData& OutObjectData, TSet<UObject*
 	ObjectHeaders.Reserve(ObjectsToSerialize.Num());
 	for (UObject* ObjectToSerialize : ObjectsToSerialize)
 	{
-		Ar.PopulateObjectHeader(ObjectToSerialize, ObjectHeaders.Emplace_GetRef());
+		WriterContext.PopulateObjectHeader(ObjectToSerialize, ObjectHeaders.Emplace_GetRef());
 	}
-	Ar.CreatePackedObjectHeaders(ObjectHeaders);
+	WriterContext.CreatePackedObjectHeaders(OutObjectData, ObjectHeaders);
 
 	{
 		FRemoteObjectWriterScope Scope(Ar, TEXT("ObjectHeaders"));
