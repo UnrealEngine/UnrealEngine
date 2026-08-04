@@ -64,11 +64,6 @@ namespace UE::MVVM::Private
 				break;
 			}
 
-			if (ParentBlueprint->WidgetTree && ParentBlueprint->WidgetTree->RootWidget)
-			{
-				break;
-			}
-
 			if (UMVVMWidgetBlueprintExtension_View* ParentExtension = UWidgetBlueprintExtension::GetExtension<UMVVMWidgetBlueprintExtension_View>(ParentBlueprint))
 			{
 				if (UMVVMBlueprintView* ParentView = ParentExtension->GetBlueprintView())
@@ -145,6 +140,19 @@ TArray<FMVVMBlueprintViewModelContext> UMVVMBlueprintView::GetInheritedViewModel
 		});
 
 	return InheritedViewModels;
+}
+
+TArray<FMVVMBlueprintViewBinding> UMVVMBlueprintView::GetInheritedBindings() const
+{
+	TArray<FMVVMBlueprintViewBinding> InheritedBindings;
+
+	UE::MVVM::Private::WalkParentBlueprintViews(this, [&InheritedBindings](UMVVMBlueprintView* ParentView) -> bool
+		{
+			InheritedBindings.Append(ParentView->GetBindings());
+			return true;
+		});
+
+	return InheritedBindings;
 }
 
 UMVVMBlueprintView* UMVVMBlueprintView::GetOwnerViewInHierarchy(FGuid ViewModelId)

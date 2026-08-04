@@ -7,6 +7,7 @@
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Framework/Views/TableViewMetadata.h"
 #include "Kismet2/BlueprintEditorUtils.h"
+#include "Misc/ConfigCacheIni.h"
 #include "Misc/MessageDialog.h"
 #include "ScopedTransaction.h"
 
@@ -289,6 +290,8 @@ void SBindingsList::Construct(const FArguments& InArgs, TSharedPtr<SBindingsPane
 	WeakBlueprintEditor = InBlueprintEditor;
 	check(InMVVMExtension);
 	check(InMVVMExtension->GetBlueprintView());
+
+	GConfig->GetBool(TEXT("MVVM.ViewBindingPanel"), TEXT("ShowInheritedBindings"), bShowInheritedBindings, GEditorPerProjectIni);
 
 	MVVMExtension->OnBlueprintViewChangedDelegate().AddSP(this, &SBindingsList::Refresh);
 	MVVMExtension->GetBlueprintView()->OnBindingsUpdated.AddSP(this, &SBindingsList::Refresh);
@@ -603,6 +606,45 @@ void SBindingsList::Refresh()
 			}
 		}
 
+		if (bShowInheritedBindings)
+		{
+			TArray<FMVVMBlueprintViewBinding> InheritedBindings = BlueprintView->GetInheritedBindings();
+			for (const FMVVMBlueprintViewBinding& InheritedBinding : InheritedBindings)
+			{
+				FName GroupName;
+				FGuid GroupViewModelId;
+				switch (InheritedBinding.DestinationPath.GetSource(WidgetBlueprint))
+				{
+				case EMVVMBlueprintFieldPathSource::SelfContext:
+					GroupName = WidgetBlueprint->GetFName();
+					break;
+				case EMVVMBlueprintFieldPathSource::Widget:
+					GroupName = InheritedBinding.DestinationPath.GetWidgetName();
+					break;
+				case EMVVMBlueprintFieldPathSource::ViewModel:
+					if (const FMVVMBlueprintViewModelContext* ViewModelContext = BlueprintView->FindViewModelInHierarchy(InheritedBinding.DestinationPath.GetViewModelId()))
+					{
+						GroupName = ViewModelContext->GetViewModelName();
+						GroupViewModelId = ViewModelContext->GetViewModelId();
+					}
+					break;
+				default:
+					break;
+				}
+
+				FPreviousGroup* PreviousGroupEntry = FindPreviousGroupEntry(GroupName);
+				TSharedPtr<FBindingEntry> GroupEntry = FindGroupEntry(PreviousGroupEntry, GroupName, GroupViewModelId);
+
+				TSharedPtr<FBindingEntry> InheritedBindingEntry = MakeShared<FBindingEntry>();
+				InheritedBindingEntry->SetBindingId(InheritedBinding.BindingId);
+				InheritedBindingEntry->SetIsInherited(true);
+				InheritedBindingEntry->SetInheritedDisplayString(InheritedBinding.GetDisplayNameString(WidgetBlueprint));
+				UpdateEntryPathsInfo(InheritedBindingEntry, InheritedBinding.DestinationPath, InheritedBinding.SourcePath);
+				GroupEntry->AddChild(InheritedBindingEntry);
+				NewEntries.Add(InheritedBindingEntry);
+			}
+		}
+
 		for (UMVVMBlueprintViewEvent* Event : BlueprintView->GetEvents())
 		{
 			if (Event == nullptr)
@@ -823,6 +865,21 @@ void SBindingsList::ForceRefresh()
 	Refresh();
 }
 
+bool SBindingsList::IsShowingInheritedBindings() const
+{
+	return bShowInheritedBindings;
+}
+
+void SBindingsList::SetShowInheritedBindings(bool bInShow)
+{
+	if (bShowInheritedBindings != bInShow)
+	{
+		bShowInheritedBindings = bInShow;
+		GConfig->SetBool(TEXT("MVVM.ViewBindingPanel"), TEXT("ShowInheritedBindings"), bShowInheritedBindings, GEditorPerProjectIni);
+		ForceRefresh();
+	}
+}
+
 void SBindingsList::HandleRefreshChildren(FObjectKey ObjectHolder)
 {
 	TPair<TWeakPtr<FBindingEntry>, FDelegateHandle>* Found = WrapperGraphModifiedDelegates.Find(ObjectHolder);
@@ -918,7 +975,10 @@ TSharedPtr<SWidget> SBindingsList::OnSourceConstructContextMenu()
 	UMVVMBlueprintView* View = MVVMExtensionPtr ? MVVMExtensionPtr->GetBlueprintView() : nullptr;
 	BindingEntry::FOnContextMenuEntryCallback SelectionCallback = BindingEntry::FOnContextMenuEntryCallback::CreateSP(this, &SBindingsList::SetSelection);
 
-	return BindingEntry::FRowHelper::CreateContextMenu(WidgetBlueprint, View, TreeView->GetSelectedItems(), SelectionCallback).MakeWidget();
+	TArray<TSharedPtr<FBindingEntry>> SelectedItems = TreeView->GetSelectedItems();
+	SelectedItems.RemoveAll([](const TSharedPtr<FBindingEntry>& Entry) { return Entry.IsValid() && Entry->IsInherited(); });
+
+	return BindingEntry::FRowHelper::CreateContextMenu(WidgetBlueprint, View, SelectedItems, SelectionCallback).MakeWidget();
 }
 
 void SBindingsList::RequestNavigateToBinding(FGuid BindingId)
@@ -1067,6 +1127,7 @@ FReply SBindingsList::OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& In
 			UMVVMBlueprintView* BlueprintView = MVVMExtensionPtr->GetBlueprintView();
 			const UWidgetBlueprint* WidgetBlueprint = MVVMExtensionPtr->GetWidgetBlueprint();
 			TArray<TSharedPtr<FBindingEntry>> Selection = TreeView->GetSelectedItems();
+			Selection.RemoveAll([](const TSharedPtr<FBindingEntry>& Entry) { return Entry.IsValid() && Entry->IsInherited(); });
 
 			BindingEntry::FRowHelper::DeleteEntries(WidgetBlueprint, BlueprintView, Selection);
 		}
@@ -1080,16 +1141,22 @@ FReply SBindingsList::OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& In
 			UMVVMBlueprintView* BlueprintView = MVVMExtensionPtr->GetBlueprintView();
 			UWidgetBlueprint* WidgetBlueprint = MVVMExtensionPtr->GetWidgetBlueprint();
 			TArray<TSharedPtr<FBindingEntry>> Selection = TreeView->GetSelectedItems();
+			const bool bRemovedInheritedEntries = Selection.RemoveAll([](const TSharedPtr<FBindingEntry>& Entry) { return Entry.IsValid() && Entry->IsInherited(); }) > 0;
 
 			if (InKeyEvent.GetKey() == EKeys::C)
 			{
 				BindingEntry::FRowHelper::CopyEntries(WidgetBlueprint, BlueprintView, Selection);
-				return FReply::Handled();		
+				return FReply::Handled();
 			}
 			else if (InKeyEvent.GetKey() == EKeys::V)
 			{
-				BindingEntry::FRowHelper::PasteEntries(WidgetBlueprint, BlueprintView, Selection);
-				return FReply::Handled();		
+				const bool bSelectionBecameEmpty = bRemovedInheritedEntries && Selection.IsEmpty();
+				const bool bCanResolveAllBindings = !Selection.ContainsByPredicate([BlueprintView](const TSharedPtr<FBindingEntry>& Entry) { return Entry->GetRowType() == FBindingEntry::ERowType::Binding && Entry->GetBinding(BlueprintView) == nullptr; });
+				if (!bSelectionBecameEmpty && bCanResolveAllBindings)
+				{
+					BindingEntry::FRowHelper::PasteEntries(WidgetBlueprint, BlueprintView, Selection);
+				}
+				return FReply::Handled();
 			}
 			else if (InKeyEvent.GetKey() == EKeys::D)
 			{

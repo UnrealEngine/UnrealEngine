@@ -75,6 +75,12 @@ struct FBindingEntry
 	bool GetHasPathToVerseVariable() const { return bHasPathToVerseVariable; }
 	bool GetHasPathToViewModel() const { return bHasPathToViewModel; }
 
+	void SetIsInherited(bool bInIsInherited) { bIsInherited = bInIsInherited; }
+	bool IsInherited() const { return bIsInherited; }
+
+	void SetInheritedDisplayString(const FString& InDisplayString) { InheritedDisplayString = InDisplayString; }
+	const FString& GetInheritedDisplayString() const { return InheritedDisplayString; }
+
 	//~ binding parameter
 	const FMVVMBlueprintPinId& GetBindingParameterId() const
 	{
@@ -163,6 +169,8 @@ private:
 	bool bUseFilteredChildren = false;
 	bool bHasPathToVerseVariable = false;
 	bool bHasPathToViewModel = false;
+	bool bIsInherited = false;
+	FString InheritedDisplayString;
 };
 
 } // namespace

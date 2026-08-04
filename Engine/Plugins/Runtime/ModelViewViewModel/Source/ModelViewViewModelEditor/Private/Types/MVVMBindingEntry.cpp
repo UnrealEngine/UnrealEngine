@@ -160,6 +160,11 @@ FString FBindingEntry::GetSearchNameString(UMVVMBlueprintView* View, UWidgetBlue
 		RowToString = PinId.ToString();
 		break;
 	case UE::MVVM::FBindingEntry::ERowType::Binding:
+		if (bIsInherited)
+		{
+			RowToString.Append(InheritedDisplayString);
+		}
+		else
 		{
 			FMVVMBlueprintViewBinding* BindingInRow = GetBinding(View);
 			check(BindingInRow);

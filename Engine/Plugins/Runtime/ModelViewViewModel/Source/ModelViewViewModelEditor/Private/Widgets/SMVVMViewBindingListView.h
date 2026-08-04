@@ -50,6 +50,9 @@ public:
 	void SetRootGroupsExpansion(bool InIsExpanded);
 	void SetBindingsExpansion(bool InIsExpanded);
 
+	bool IsShowingInheritedBindings() const;
+	void SetShowInheritedBindings(bool bInShow);
+
 	void SetSelection(TConstArrayView<const TSharedPtr<FBindingEntry>> InEntries);
 
 	void SelectBinding(FGuid BindingId, bool bShouldScrollIntoView);
@@ -90,6 +93,7 @@ private:
 	mutable bool bSelectionChangedGuard = false;
 	FText FilterText;
 	EFilterMode FilterMode = EFilterMode::All;
+	bool bShowInheritedBindings = true;
 };
 
 } // namespace UE::MVVM

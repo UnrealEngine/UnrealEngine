@@ -99,6 +99,7 @@ public:
 	UE_API const FMVVMBlueprintViewModelContext* FindViewModelInHierarchy(FGuid ViewModelId) const;
 	UE_API const FMVVMBlueprintViewModelContext* FindViewModelInHierarchy(FName ViewModelName) const;
 	UE_API TArray<FMVVMBlueprintViewModelContext> GetInheritedViewModels() const;
+	UE_API TArray<FMVVMBlueprintViewBinding> GetInheritedBindings() const;
 	UE_API UMVVMBlueprintView* GetOwnerViewInHierarchy(FGuid ViewModelId);
 
 	UE_API void AddViewModel(const FMVVMBlueprintViewModelContext& NewContext);
