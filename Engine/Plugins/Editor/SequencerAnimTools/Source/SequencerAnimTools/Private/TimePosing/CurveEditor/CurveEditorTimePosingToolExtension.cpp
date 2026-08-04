@@ -82,59 +82,65 @@ namespace UE::AIE::TimePosing
 			return Registry;
 		}
 
-		/**
-		 * Walk the curve editor's selection and return the min/max key time as ticks. Returns
-		 * unset when no keys are selected or every selected curve has been pruned (e.g. read-only).
-		 * Times come from FKeyPosition::InputValue which is seconds - we convert with the curve
-		 * editor's tick resolution so the result is comparable with anchor frames.
-		 */
-		static TOptional<TPair<FFrameNumber, FFrameNumber>> GetSelectedKeyFrameRange(const FCurveEditor& InCurveEditor)
+	}
+
+	/** Input value marking a FKeyPosition slot the curve model left unwritten (handle no longer resolves). */
+	static constexpr double UnresolvedKeyInputSentinel = TNumericLimits<double>::Lowest();
+
+	TOptional<TPair<FFrameNumber, FFrameNumber>> FCurveEditorTimePosingToolExtension::GetSelectedKeyFrameRange(const FCurveEditor& InCurveEditor)
+	{
+		const FCurveEditorSelection& Selection = InCurveEditor.GetSelection();
+		if (Selection.IsEmpty())
 		{
-			const FCurveEditorSelection& Selection = InCurveEditor.GetSelection();
-			if (Selection.IsEmpty())
-			{
-				return TOptional<TPair<FFrameNumber, FFrameNumber>>();
-			}
-
-			TOptional<double> MinSeconds;
-			TOptional<double> MaxSeconds;
-			TArray<FKeyPosition> ScratchPositions;
-
-			for (const TPair<FCurveModelID, FKeyHandleSet>& Pair : Selection.GetAll())
-			{
-				FCurveModel* Curve = InCurveEditor.FindCurve(Pair.Key);
-				if (!Curve)
-				{
-					continue;
-				}
-
-				const TArrayView<const FKeyHandle> Keys = Pair.Value.AsArray();
-				if (Keys.Num() == 0)
-				{
-					continue;
-				}
-
-				ScratchPositions.Reset(Keys.Num());
-				ScratchPositions.SetNum(Keys.Num());
-				Curve->GetKeyPositions(Keys, ScratchPositions);
-
-				for (const FKeyPosition& Position : ScratchPositions)
-				{
-					MinSeconds = MinSeconds.IsSet() ? FMath::Min(*MinSeconds, Position.InputValue) : Position.InputValue;
-					MaxSeconds = MaxSeconds.IsSet() ? FMath::Max(*MaxSeconds, Position.InputValue) : Position.InputValue;
-				}
-			}
-
-			if (!MinSeconds.IsSet() || !MaxSeconds.IsSet())
-			{
-				return TOptional<TPair<FFrameNumber, FFrameNumber>>();
-			}
-
-			const FFrameRate TickResolution = GetTickResolution(InCurveEditor);
-			return TPair<FFrameNumber, FFrameNumber>(
-				TickResolution.AsFrameNumber(*MinSeconds),
-				TickResolution.AsFrameNumber(*MaxSeconds));
+			return TOptional<TPair<FFrameNumber, FFrameNumber>>();
 		}
+
+		TOptional<double> MinSeconds;
+		TOptional<double> MaxSeconds;
+		TArray<FKeyPosition> ScratchPositions;
+
+		for (const TPair<FCurveModelID, FKeyHandleSet>& Pair : Selection.GetAll())
+		{
+			FCurveModel* Curve = InCurveEditor.FindCurve(Pair.Key);
+			if (!Curve)
+			{
+				continue;
+			}
+
+			const TArrayView<const FKeyHandle> Keys = Pair.Value.AsArray();
+			if (Keys.Num() == 0)
+			{
+				continue;
+			}
+
+			// Pre-seed a sentinel: curve models only write entries whose handle still resolves, and
+			// FCurveEditorSelection is not pruned when keys are deleted from the Sequencer track area,
+			// so a stale handle would otherwise contribute a default-constructed key at 0 seconds and
+			// drag the band to the start of the sequence.
+			ScratchPositions.Init(FKeyPosition(UnresolvedKeyInputSentinel, 0.0), Keys.Num());
+			Curve->GetKeyPositions(Keys, ScratchPositions);
+
+			for (const FKeyPosition& Position : ScratchPositions)
+			{
+				if (Position.InputValue == UnresolvedKeyInputSentinel)
+				{
+					continue;
+				}
+
+				MinSeconds = MinSeconds.IsSet() ? FMath::Min(*MinSeconds, Position.InputValue) : Position.InputValue;
+				MaxSeconds = MaxSeconds.IsSet() ? FMath::Max(*MaxSeconds, Position.InputValue) : Position.InputValue;
+			}
+		}
+
+		if (!MinSeconds.IsSet() || !MaxSeconds.IsSet())
+		{
+			return TOptional<TPair<FFrameNumber, FFrameNumber>>();
+		}
+
+		const FFrameRate TickResolution = Private::GetTickResolution(InCurveEditor);
+		return TPair<FFrameNumber, FFrameNumber>(
+			TickResolution.AsFrameNumber(*MinSeconds),
+			TickResolution.AsFrameNumber(*MaxSeconds));
 	}
 
 	FCurveEditorTimePosingToolExtension* FCurveEditorTimePosingToolExtension::FindForCurveEditor(const FCurveEditor& InCurveEditor)
@@ -299,18 +305,9 @@ namespace UE::AIE::TimePosing
 			return;
 		}
 
-		// Curve-editor-driven activation: if any keys are selected, anchor the middle band to the
-		// selection's frame range and preserve the existing FarLeft<->MiddleLeft / MiddleRight<->
-		// FarRight offsets. Must run BEFORE SetActive: SeedFromKeyRange sets bHasBeenSeeded so
-		// SetActive's SeedIfNeeded becomes a no-op and the settings-derived seed doesn't overwrite
-		// the selection-derived one.
-		if (const TSharedPtr<FCurveEditor> CurveEditor = WeakCurveEditor.Pin())
-		{
-			if (TOptional<TPair<FFrameNumber, FFrameNumber>> Range = Private::GetSelectedKeyFrameRange(*CurveEditor))
-			{
-				Ext->SeedFromKeyRange(Range->Key, Range->Value);
-			}
-		}
+		// No seeding here: SetActive resolves the whole seed itself, including asking us back for the
+		// key selection via GetSelectedKeyFrameRange. Doing it in both places raced, because this
+		// runs after the SetActive that dispatched to us.
 
 		// Keep the per-Sequencer extension in sync. SetActive() is idempotent (if the canonical
 		// Toggle drove us here, SetActive(true) was already what made the curve editor activate
