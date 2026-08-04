@@ -511,7 +511,7 @@ namespace UnrealBuildTool
 		/// <returns>True if the given compiler is installed</returns>
 		public static bool HasCompiler(WindowsCompiler Compiler, UnrealArch Architecture, ILogger Logger)
 		{
-			return FindToolChainInstallations(Compiler, Logger).Where(x => (x.Architecture == Architecture)).Any();
+			return FindToolChainInstallations(Compiler, Logger).Any(x => (x.Architecture == Architecture));
 		}
 
 		/// <summary>
@@ -525,7 +525,7 @@ namespace UnrealBuildTool
 		{
 			// since this is static, we get the instance for it
 			MicrosoftPlatformSDK SDK = (MicrosoftPlatformSDK)GetSDKForPlatform("Win64")!;
-			return FindToolChainInstallations(Compiler, Logger).Where(x => (x.Error == null && x.Architecture == Architecture)).Any();
+			return FindToolChainInstallations(Compiler, Logger).Any(x => (x.Error == null && x.Architecture == Architecture));
 		}
 
 		/// <summary>
@@ -1126,11 +1126,11 @@ namespace UnrealBuildTool
 			VersionNumberRange? Banned = BannedVisualCppVersions.FirstOrDefault(x => x.Contains(Version));
 			if (Banned != null)
 			{
-				Error = $"UnrealBuildTool has banned the MSVC {Banned} toolchains due to compiler issues. Please install a different toolchain such as {PreferredVisualCppVersions.Select(x => x.Min).Max()} by opening the generated solution and installing recommended components or from the Visual Studio installer.";
+				Error = $"UnrealBuildTool has banned the MSVC {Banned} toolchains due to compiler issues. Please install a different toolchain such as {PreferredVisualCppVersions.Max(x => x.Min)} by opening the generated solution and installing recommended components or from the Visual Studio installer.";
 			}
 			else if (Version < MinimumVisualCppVersion)
 			{
-				Error = $"UnrealBuildTool requires at minimum the MSVC {MinimumVisualCppVersion} toolchain. Please install a later toolchain such as {PreferredVisualCppVersions.Select(x => x.Min).Max()} from the Visual Studio installer.";
+				Error = $"UnrealBuildTool requires at minimum the MSVC {MinimumVisualCppVersion} toolchain. Please install a later toolchain such as {PreferredVisualCppVersions.Max(x => x.Min)} from the Visual Studio installer.";
 			}
 
 			if (HasX64ToolChain(ToolChainDir, HostArchitecture))
@@ -1171,11 +1171,11 @@ namespace UnrealBuildTool
 				VersionNumberRange? Banned = BannedClangVersions.FirstOrDefault(x => x.Contains(Version));
 				if (Banned != null)
 				{
-					Error = $"UnrealBuildTool has banned the Clang {Banned} toolchains due to compiler issues. Please install a different toolchain such as {PreferredClangVersions.Select(x => x.Min).Max()} from LLVM.";
+					Error = $"UnrealBuildTool has banned the Clang {Banned} toolchains due to compiler issues. Please install a different toolchain such as {PreferredClangVersions.Max(x => x.Min)} from LLVM.";
 				}
 				else if (Version < MinimumClangVersion)
 				{
-					Error = $"UnrealBuildTool requires at minimum the Clang {MinimumClangVersion} toolchain. Please install a later toolchain such as {PreferredClangVersions.Select(x => x.Min).Max()} from LLVM.";
+					Error = $"UnrealBuildTool requires at minimum the Clang {MinimumClangVersion} toolchain. Please install a later toolchain such as {PreferredClangVersions.Max(x => x.Min)} from LLVM.";
 				}
 
 				UnrealArch HostArchitecture;
@@ -1237,7 +1237,7 @@ namespace UnrealBuildTool
 			if (FileReference.Exists(CompilerFile))
 			{
 				FileVersionInfo VersionInfo = FileVersionInfo.GetVersionInfo(CompilerFile.FullName);
-				VersionNumber Version = new VersionNumber(VersionInfo.FileMajorPart, VersionInfo.FileMinorPart, VersionInfo.FileBuildPart);
+				VersionNumber Version = new VersionNumber(VersionInfo.FileMajorPart, VersionInfo.FileMinorPart, VersionInfo.FileBuildPart, VersionInfo.FilePrivatePart);
 				VersionNumber Family = new VersionNumber(VersionInfo.FileMajorPart);
 
 				// The icx.exe version may be lower than the toolchain folder version, so use that instead if available
@@ -1252,7 +1252,7 @@ namespace UnrealBuildTool
 				string? Error = null;
 				if (Version < MinimumIntelOneApiVersion)
 				{
-					Error = $"UnrealBuildTool requires at minimum the Intel OneAPI {MinimumIntelOneApiVersion} toolchain. Please install a later toolchain such as {PreferredIntelOneApiVersions.Select(x => x.Min).Max()} from Intel.";
+					Error = $"UnrealBuildTool requires at minimum the Intel OneAPI {MinimumIntelOneApiVersion} toolchain. Please install a later toolchain such as {PreferredIntelOneApiVersions.Max(x => x.Min)} from Intel.";
 				}
 
 				UnrealArch HostArchitecture;
@@ -1586,15 +1586,15 @@ namespace UnrealBuildTool
 		{
 			if (toolchain.IsMSVC())
 			{
-				return PreferredVisualCppVersions.Select(x => x.Min).Max()!;
+				return PreferredVisualCppVersions.Max(x => x.Min)!;
 			}
 			else if (toolchain.IsIntel())
 			{
-				return PreferredIntelOneApiVersions.Select(x => x.Min).Max()!;
+				return PreferredIntelOneApiVersions.Max(x => x.Min)!;
 			}
 			else if (toolchain.IsClang())
 			{
-				return PreferredClangVersions.Select(x => x.Min).Max()!;
+				return PreferredClangVersions.Max(x => x.Min)!;
 			}
 			return new VersionNumber(0);
 		}
