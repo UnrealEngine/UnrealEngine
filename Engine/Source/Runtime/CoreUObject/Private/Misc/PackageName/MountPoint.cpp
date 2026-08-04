@@ -17,6 +17,10 @@ FMountPoint::FMountPoint(FString&& InLongPackageName, FString&& InLocalPathStand
 	, bReadOnly(!!(Flags & EMountFlags::ReadOnly))
 	, bAlias(!!(Flags & EMountFlags::Alias))
 {
+	// Hold an internal self-reference. It is dropped in TryUnregisterAndDelete after the last external reference
+	// has been released, so that removal from FLongPackagePathsSingleton's containers and deletion can be
+	// re-checked and executed inside FLongPackagePathsSingleton.MountLock.
+	FQueryableRefCountedObject::AddRef();
 }
 
 bool FMountPoint::IsMounted() const
@@ -33,9 +37,10 @@ void FMountPoint::SetMounted(bool bInMounted, UE::TWriteScopeLock<FTransactional
 	bool bWasMounted = bMounted.load(std::memory_order_relaxed);
 
 	// Our caller holds a refcount, to prevent the possiblility of refcount going to zero when we update mounted
-	// status; refcount should only go to zero once we leave the WriteLock. If we are already mounted, we should
-	// additionally hold a refcount for being mounted.
-	check(RefCount.load(std::memory_order_relaxed) >= (bWasMounted ? 2U : 1U));
+	// status; refcount should only go to zero once we leave the WriteLock. We also always hold the internal
+	// self-reference taken in the constructor. If we are already mounted, we should additionally hold a refcount
+	// for being mounted.
+	check(FQueryableRefCountedObject::GetRefCount() >= (bWasMounted ? 3U : 2U));
 	if (bWasMounted == bInMounted)
 	{
 		return;
@@ -46,34 +51,39 @@ void FMountPoint::SetMounted(bool bInMounted, UE::TWriteScopeLock<FTransactional
 	// While mounted, we hold an internal refcount on the MountPoint.
 	if (bInMounted)
 	{
-		AddRef();
+		FQueryableRefCountedObject::AddRef();
 	}
 	else
 	{
-		Release();
+		uint32 NewRefCount = FQueryableRefCountedObject::Release();
 
-		// If there is no further external refcount, as an optimization, allow our caller to remove
-		// us from the FLongPackagePathsSingleton.MountPoints container, possibly more efficiently
-		// than we will be able to do it in the upcoming TryUnregisterAndDelete.
-		bOutRemoveFromContainer = RefCount.load(std::memory_order_relaxed) == 1;
+		// If there is no further external refcount (the only remaining refcounts are our caller's and the
+		// internal self-reference), as an optimization, allow our caller to remove us from the
+		// FLongPackagePathsSingleton.MountPoints container, possibly more efficiently than we will be able
+		// to do it in the upcoming TryUnregisterAndDelete.
+		bOutRemoveFromContainer = NewRefCount == 2;
 		bAlreadyRemovedFromContainer = bOutRemoveFromContainer;
 	}
 }
 
 void FMountPoint::AddRef() const
 {
-	RefCount.fetch_add(1, std::memory_order_relaxed);
+	FQueryableRefCountedObject::AddRef();
 }
 
 FReturnedRefCountValue FMountPoint::Release() const
 {
-	uint32 OldValue = RefCount.fetch_add(-1, std::memory_order_relaxed);
-	check(OldValue > 0);
-	if (OldValue == 1)
+	// FQueryableRefCountedObject::Release returns the refcount after the decrement. That count includes the
+	// internal self-reference taken in the constructor, so a value of 1 means the last external reference has
+	// been released and we should try to unregister and delete.
+	uint32 NewRefCount = FQueryableRefCountedObject::Release();
+	if (NewRefCount == 1)
 	{
 		const_cast<FMountPoint*>(this)->TryUnregisterAndDelete();
+		// *this may have been deleted inside TryUnregisterAndDelete; do not access members beyond this point.
 	}
-	return FReturnedRefCountValue{ OldValue - 1 };
+	// Report the externally visible refcount, which does not include the internal self-reference.
+	return FReturnedRefCountValue{ NewRefCount - 1 };
 }
 
 void FMountPoint::TryUnregisterAndDelete()
@@ -81,11 +91,11 @@ void FMountPoint::TryUnregisterAndDelete()
 	// Another thread may be in the process of finding the pointer to this from
 	// FLongPackagePathsSingleton.RootPathTree, and it might AddRef after the decrement in our caller function.
 	// It does that Find and AddRef inside a WriteLock on FLongPackagePathsSingleton.MountLock.
-	// Enter the WriteLock ourselves and check that the RefCount is still 0 within the writelock
-	// before unregister and delete.
+	// Enter the WriteLock ourselves and check that no external refcount was taken (only the internal
+	// self-reference remains) within the writelock before unregister and delete.
 	FLongPackagePathsSingleton& Paths = FLongPackagePathsSingleton::Get();
 	UE::TWriteScopeLock<FTransactionallySafeRWLock> ScopeLock(Paths.MountLock);
-	if (RefCount.load(std::memory_order_relaxed) != 0)
+	if (FQueryableRefCountedObject::GetRefCount() != 1)
 	{
 		return;
 	}
@@ -108,12 +118,14 @@ void FMountPoint::TryUnregisterAndDelete()
 		Paths.MountPoints.Remove(FMountPointKeyByPtr(*this));
 	}
 
-	delete this;
+	// Drop the internal self-reference taken in the constructor; doing so deletes `*this`.
+	FQueryableRefCountedObject::Release();
 }
 
 FReturnedRefCountValue FMountPoint::GetRefCount() const
 {
-	return FReturnedRefCountValue{ RefCount.load(std::memory_order_relaxed) };
+	// Report the externally visible refcount, which does not include the internal self-reference.
+	return FReturnedRefCountValue{ FQueryableRefCountedObject::GetRefCount() - 1 };
 }
 
 } // namespace UE::PackageName

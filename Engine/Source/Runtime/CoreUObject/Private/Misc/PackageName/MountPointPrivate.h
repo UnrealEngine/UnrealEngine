@@ -8,6 +8,7 @@
 #include "Misc/MountPoint.h"
 #include "Misc/ScopeRWLock.h"
 #include "Misc/TransactionallySafeRWLock.h"
+#include "Templates/RefCounting.h"
 
 #include <atomic>
 
@@ -37,7 +38,7 @@ extern uint32 GetTypeHash(const FMountPointKeyByStrings& Key);
  * The internal implementation of IMountPoint. FMountPoints are present in FLongPackagePathsSingleton.MountPoints
  * while allocated; they are removed from that set, inside a critical section, when their refcount goes to zero.
  */
-class FMountPoint final : public IMountPoint
+class FMountPoint final : public IMountPoint, private UE::Private::FQueryableRefCountedObject
 {
 public:
 	FMountPoint(FString&& InLongPackageName, FString&& InLocalPathStandard,
@@ -101,8 +102,9 @@ public:
 
 private:
 	/**
-	 * Called when refcount goes to zero. Enters the critical section and if still zero in critical section,
-	 * removes this from FMountPoint's registration maps and deletes this.
+	 * Called when the last external refcount is released and only the internal self-reference remains. Enters the
+	 * critical section and if still externally unreferenced in the critical section, removes this from FMountPoint's
+	 * registration maps and drops the internal self-reference, which deletes this.
 	 */
 	void TryUnregisterAndDelete();
 
@@ -122,8 +124,6 @@ private:
 	bool bAlreadyRemovedFromContainer : 1 = false;
 	/** Read/Write only under FLongPackagePathsSingleton.MountLock */
 	uint32 MountOrder = 0;
-	/** Atomic field read/write from all threads */
-	mutable std::atomic<uint32> RefCount{ 0 };
 	/** Atomic field readable from all threads, writable only under FLongPackagePathsSingleton.MountLock */
 	std::atomic<bool> bMounted{ false };
 };
