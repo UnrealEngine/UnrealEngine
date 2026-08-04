@@ -88,6 +88,7 @@ namespace UE::Private
 		}
 
 		// The world's own level, not GMaxRHIFeatureLevel: an editor mobile preview leaves the global at the desktop max.
+		// Do not "optimize" this to IsFeatureLevelSupported(GetShaderPlatform()): should ShaderPlatform ever be left unresolved, that reads Infos[SP_NumPlatforms] out of bounds.
 		if (InWorld != nullptr && InWorld->GetFeatureLevel() < UE::DebugDraw::MinSupportedFeatureLevel)
 		{
 			return nullptr;
