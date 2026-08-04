@@ -709,7 +709,9 @@ public:
 
 	bool bProcessed = false;
 
-	void ProcessBatched(const TArray<FBuildInstanceIdBufferAndCommandsFromPrimitiveIdsCs::FParameters*, SceneRenderingAllocator>& PassParameters);
+	TArray<FBuildInstanceIdBufferAndCommandsFromPrimitiveIdsCs::FParameters*, SceneRenderingAllocator> PassParameters;
+
+	void ProcessBatched();
 
 #if MESH_DRAW_COMMAND_STATS
 	FRHIGPUBufferReadback* MeshDrawCommandStatsIndirectArgsReadbackBuffer = nullptr;
@@ -1081,7 +1083,7 @@ void FInstanceCullingContext::BuildRenderingCommandsInternal(
 #endif
 }
 
-void FInstanceCullingDeferredContext::ProcessBatched(const TArray<FBuildInstanceIdBufferAndCommandsFromPrimitiveIdsCs::FParameters*, SceneRenderingAllocator>& PassParameters)
+void FInstanceCullingDeferredContext::ProcessBatched()
 {
 	if (bProcessed)
 	{
@@ -1140,16 +1142,16 @@ FInstanceCullingDeferredContext *FInstanceCullingContext::CreateDeferredContext(
 	uint32 NumBins = FMath::Max(2, InstanceCullingManager.ViewPrevHZBs.Num() + 1);
 
 #define INST_CULL_CALLBACK_BIN_INDEX(CustomCode) \
-	[PassParameters, DeferredContext, BinIndex]() \
+	[DeferredContext, BinIndex]() \
 	{ \
-		DeferredContext->ProcessBatched(PassParameters); \
+		DeferredContext->ProcessBatched(); \
 		return CustomCode; \
 	}
 
 #define INST_CULL_CALLBACK(CustomCode) \
-	[PassParameters, DeferredContext]() \
+	[DeferredContext]() \
 	{ \
-		DeferredContext->ProcessBatched(PassParameters); \
+		DeferredContext->ProcessBatched(); \
 		return CustomCode; \
 	}
 
@@ -1179,7 +1181,7 @@ FInstanceCullingDeferredContext *FInstanceCullingContext::CreateDeferredContext(
 
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, BuildRenderingCommandsDeferred, "BuildRenderingCommandsDeferred(Culling=%s)", bCullInstances ? TEXT("On") : TEXT("Off"));
 
-	TArray<FBuildInstanceIdBufferAndCommandsFromPrimitiveIdsCs::FParameters*, SceneRenderingAllocator> PassParameters;
+	TArray<FBuildInstanceIdBufferAndCommandsFromPrimitiveIdsCs::FParameters*, SceneRenderingAllocator>& PassParameters = DeferredContext->PassParameters;
 	PassParameters.SetNum(NumBins);
 	for (uint32 BinIndex = 0U; BinIndex < NumBins; ++BinIndex)
 	{
@@ -1331,9 +1333,9 @@ FInstanceCullingDeferredContext *FInstanceCullingContext::CreateDeferredContext(
 			RDG_EVENT_NAME("BuildBatchedPrimitiveData"),
 			PrimShader,
 			PrimParams,
-			[PassParameters, PrimParams, DeferredContext]()
+			[PrimParams, DeferredContext]()
 			{
-				DeferredContext->ProcessBatched(PassParameters);
+				DeferredContext->ProcessBatched();
 				PrimParams->NumUniquePrimitives = DeferredContext->UniquePrimitives.Num();
 				return FComputeShaderUtils::GetGroupCountWrapped(DeferredContext->UniquePrimitives.Num(), FBuildBatchedPrimitiveDataCS::NumThreadsPerGroup);
 			});
