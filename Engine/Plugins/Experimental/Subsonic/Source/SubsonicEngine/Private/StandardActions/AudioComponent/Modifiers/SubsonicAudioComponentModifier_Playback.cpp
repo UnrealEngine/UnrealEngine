@@ -10,13 +10,9 @@ namespace UE::Subsonic
 	{
 		static const FName StartTimePropName = GET_MEMBER_NAME_CHECKED(FSubsonicEventAction_AudioComponentModifier_Play, StartTime);
 
-		const float* ResolvedStartTime = GetParameter<float>(InContext, StartTimePropName, StaticStruct());
-		if (!ResolvedStartTime)
-		{
-			return;
-		}
+		const float ResolvedStartTime = ResolveParameter<float>(InContext, StartTimePropName, StaticStruct());
 
-		AudioComponent.Play(*ResolvedStartTime);
+		AudioComponent.Play(ResolvedStartTime);
 	}
 
 	void FSubsonicEventAction_AudioComponentModifier_Stop::Execute(const Core::FSubsonicExecutor& InExecutor, UAudioComponent& AudioComponent, const FAudioComponentModifierContext& InContext) const
@@ -30,15 +26,11 @@ namespace UE::Subsonic
 		static const FName StartTimePropName = GET_MEMBER_NAME_CHECKED(FSubsonicEventAction_AudioComponentModifier_FadeIn, StartTime);
 		static const FName VolumeLevelPropName = GET_MEMBER_NAME_CHECKED(FSubsonicEventAction_AudioComponentModifier_FadeIn, VolumeLevel);
 
-		const float* ResolvedDuration = GetParameter<float>(InContext, DurationPropName, StaticStruct());
-		const float* ResolvedStartTime = GetParameter<float>(InContext, StartTimePropName, StaticStruct());
-		const float* ResolvedVolumeLevel = GetParameter<float>(InContext, VolumeLevelPropName, StaticStruct());
-		if (!ResolvedDuration || !ResolvedStartTime || !ResolvedVolumeLevel)
-		{
-			return;
-		}
+		const float ResolvedDuration = ResolveParameter<float>(InContext, DurationPropName, StaticStruct());
+		const float ResolvedStartTime = ResolveParameter<float>(InContext, StartTimePropName, StaticStruct());
+		const float ResolvedVolumeLevel = ResolveParameter<float>(InContext, VolumeLevelPropName, StaticStruct());
 
-		AudioComponent.FadeIn(*ResolvedDuration, *ResolvedVolumeLevel, *ResolvedStartTime, Curve);
+		AudioComponent.FadeIn(ResolvedDuration, ResolvedVolumeLevel, ResolvedStartTime, Curve);
 	}
 
 	void FSubsonicEventAction_AudioComponentModifier_FadeOut::Execute(const Core::FSubsonicExecutor& InExecutor, UAudioComponent& AudioComponent, const FAudioComponentModifierContext& InContext) const
@@ -46,14 +38,10 @@ namespace UE::Subsonic
 		static const FName DurationPropName = GET_MEMBER_NAME_CHECKED(FSubsonicEventAction_AudioComponentModifier_FadeOut, Duration);
 		static const FName VolumeLevelPropName = GET_MEMBER_NAME_CHECKED(FSubsonicEventAction_AudioComponentModifier_FadeOut, VolumeLevel);
 
-		const float* ResolvedDuration = GetParameter<float>(InContext, DurationPropName, StaticStruct());
-		const float* ResolvedVolumeLevel = GetParameter<float>(InContext, VolumeLevelPropName, StaticStruct());
-		if (!ResolvedDuration || !ResolvedVolumeLevel)
-		{
-			return;
-		}
+		const float ResolvedDuration = ResolveParameter<float>(InContext, DurationPropName, StaticStruct());
+		const float ResolvedVolumeLevel = ResolveParameter<float>(InContext, VolumeLevelPropName, StaticStruct());
 
-		AudioComponent.FadeOut(*ResolvedDuration, *ResolvedVolumeLevel, Curve);
+		AudioComponent.FadeOut(ResolvedDuration, ResolvedVolumeLevel, Curve);
 	}
 
 	void FSubsonicEventAction_AudioComponentModifier_AdjustVolume::Execute(const Core::FSubsonicExecutor& InExecutor, UAudioComponent& AudioComponent, const FAudioComponentModifierContext& InContext) const
@@ -61,14 +49,10 @@ namespace UE::Subsonic
 		static const FName DurationPropName = GET_MEMBER_NAME_CHECKED(FSubsonicEventAction_AudioComponentModifier_AdjustVolume, Duration);
 		static const FName VolumeLevelPropName = GET_MEMBER_NAME_CHECKED(FSubsonicEventAction_AudioComponentModifier_AdjustVolume, VolumeLevel);
 
-		const float* ResolvedDuration = GetParameter<float>(InContext, DurationPropName, StaticStruct());
-		const float* ResolvedVolumeLevel = GetParameter<float>(InContext, VolumeLevelPropName, StaticStruct());
-		if (!ResolvedDuration || !ResolvedVolumeLevel)
-		{
-			return;
-		}
+		const float ResolvedDuration = ResolveParameter<float>(InContext, DurationPropName, StaticStruct());
+		const float ResolvedVolumeLevel = ResolveParameter<float>(InContext, VolumeLevelPropName, StaticStruct());
 
-		AudioComponent.AdjustVolume(*ResolvedDuration, *ResolvedVolumeLevel, Curve);
+		AudioComponent.AdjustVolume(ResolvedDuration, ResolvedVolumeLevel, Curve);
 	}
 
 	void FSubsonicEventAction_AudioComponentModifier_SetPaused::Execute(const Core::FSubsonicExecutor& InExecutor, UAudioComponent& AudioComponent, const FAudioComponentModifierContext& InContext) const

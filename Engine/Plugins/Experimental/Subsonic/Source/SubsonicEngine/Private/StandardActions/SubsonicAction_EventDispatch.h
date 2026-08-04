@@ -14,15 +14,6 @@ namespace UE::Subsonic
 		struct FSubsonicExecutor;
 	} // namespace Core
 
-	UENUM()
-	enum class EEventResolutionRule : uint8
-	{
-		First,
-		Last,
-		Random,
-		Index
-	};
-
 	USTRUCT(MinimalAPI, DisplayName = "Delay Event")
 	struct FSubsonicEventAction_DelayEvent : public Core::FSubsonicEventActionBase
 	{

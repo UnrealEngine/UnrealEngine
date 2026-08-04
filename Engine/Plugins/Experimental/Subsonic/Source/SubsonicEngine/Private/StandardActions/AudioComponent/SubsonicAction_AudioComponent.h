@@ -32,17 +32,17 @@ namespace UE::Subsonic
 #endif // WITH_EDITOR
 
 		// Addressable name of audio component instance.
-		UPROPERTY(EditAnywhere, Category = "Subsonic")
+		UPROPERTY(EditAnywhere, Category = "Subsonic", meta = (NoBinding))
 		FName Name;
 
 		// Scope of component accessor.  If set to executor, named AudioComponent is
 		// accessible only by pool of sibling event actions for a given
 		// executor instance. If set to global, accesses any named AudioComponent
 		// in the global pool.
-		UPROPERTY(EditAnywhere, Category = "Subsonic")
+		UPROPERTY(EditAnywhere, Category = "Subsonic", meta = (NoBinding))
 		ESubsonicExecutionScope Scope = ESubsonicExecutionScope::Executor;
 
-		UPROPERTY(EditAnywhere, Category = "Subsonic")
+		UPROPERTY(EditAnywhere, Category = "Subsonic", meta = (NoBinding))
 		ESubsonicAudioComponentAccess Access = ESubsonicAudioComponentAccess::FindOrAdd;
 
 		UPROPERTY(EditAnywhere, Category = "Subsonic")
@@ -104,14 +104,14 @@ namespace UE::Subsonic
 #endif // WITH_EDITOR
 
 		// Addressable name of component/sound instance.
-		UPROPERTY(EditAnywhere, Category = "Subsonic")
+		UPROPERTY(EditAnywhere, Category = "Subsonic", meta = (NoBinding))
 		FName Name;
 
 		// Scope of component accessor.  If set to executor, named AudioComponent is
 		// accessible only by pool of sibling event actions for a given
 		// executor instance. If set to global, accesses any named AudioComponent
 		// in the global pool.
-		UPROPERTY(EditAnywhere, Category = "Subsonic")
+		UPROPERTY(EditAnywhere, Category = "Subsonic", meta = (NoBinding))
 		ESubsonicExecutionScope Scope = ESubsonicExecutionScope::Executor;
 	};
 } // namespace UE::Subsonic

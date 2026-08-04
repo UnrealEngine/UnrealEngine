@@ -26,18 +26,14 @@ namespace UE::Subsonic
 			return;
 		}
 
-		const float* ResolvedDelay = GetParameter<float>(InContext, DelayPropName);
-		if (!ResolvedDelay)
-		{
-			return;
-		}
+		const float ResolvedDelay = ResolveParameter<float>(InContext, DelayPropName);
 
 		const FExecutorScopeKey ScopeKey(InExecutor);
 		if (USubsonicEventDispatchSubscriber* DispatchSubscriber = FindDeviceSubsystem<USubsonicEventDispatchSubscriber>(ScopeKey))
 		{
-			if (*ResolvedDelay > 0.0f)
+			if (ResolvedDelay > 0.0f)
 			{
-				DispatchSubscriber->ScheduleDelayedEventByName(ScopeKey, DelayName, *ResolvedEventName, *ResolvedDelay, InExecutor.AsWeak());
+				DispatchSubscriber->ScheduleDelayedEventByName(ScopeKey, DelayName, *ResolvedEventName, ResolvedDelay, InExecutor.AsWeak());
 			}
 			else if (!DispatchSubscriber->ExecuteWithCycleGuard(InExecutor, *ResolvedEventName))
 			{

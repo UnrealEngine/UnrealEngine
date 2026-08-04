@@ -54,12 +54,12 @@ namespace UE::Subsonic
 
 		UE_API const FInstancedPropertyBag& GetConstParameters() const;
 
+#if WITH_EDITORONLY_DATA
 		UE_API FInstancedPropertyBag& GetParameters();
 
 		UE_API static FName GetParameterAccessPropertyName();
 		UE_API static FName GetParametersPropertyName();
 
-#if WITH_EDITORONLY_DATA
 		// Returns the access level for the entry stored under the bag's sanitized
 		// property name (FPropertyBagPropertyDesc::Name). Parameters not explicitly
 		// tracked default to `Private`. Callers holding a user-authored parameter
