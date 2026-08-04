@@ -8,6 +8,8 @@
 #include "AI/Navigation/NavigationDataResolution.h"
 #include "AI/Navigation/NavigationTypes.h" //FNavDataPerInstanceTransformDelegate
 
+#include "NavigationModifier.generated.h"
+
 class UBrushComponent;
 class UPrimitiveComponent;
 class UNavAreaBase;
@@ -24,9 +26,10 @@ protected:
 	int32 bHasMetaAreas : 1;
 };
 
+UENUM()
 namespace ENavigationShapeType
 {
-	enum Type
+	enum Type : int
 	{
 		Unknown,
 		Cylinder,
@@ -38,9 +41,10 @@ namespace ENavigationShapeType
 
 ENGINE_API FString LexToString(ENavigationShapeType::Type Type);
 
+UENUM()
 namespace ENavigationAreaMode
 {
-	enum Type
+	enum Type : int
 	{
 		// apply area modifier on all voxels in bounds 
 		Apply,

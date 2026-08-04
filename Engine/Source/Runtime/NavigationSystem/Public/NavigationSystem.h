@@ -99,9 +99,10 @@ protected:
 	//~ End FExec Interface
 };
 
+UENUM()
 namespace ENavigationBuildLock
 {
-	enum Type
+	enum Type : int
 	{
 		NoUpdateInEditor = 1 << 1,		// editor doesn't allow automatic updates
 		NoUpdateInPIE = 1 << 2,			// PIE doesn't allow automatic updates
