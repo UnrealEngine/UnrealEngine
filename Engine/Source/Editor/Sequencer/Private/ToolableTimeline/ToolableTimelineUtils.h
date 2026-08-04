@@ -3,24 +3,12 @@
 #pragma once
 
 #include "MVVM/Views/KeyRenderer.h"
-#include "MVVM/ViewModelPtr.h"
 
 class FCurveEditor;
 class FReply;
 class ISequencer;
-class FSequencer;
 class SWidget;
 struct FSequencerSelectedKey;
-
-namespace UE::Sequencer
-{
-	class FChannelModel;
-
-	namespace ToolableTimeline
-	{
-		class FToolableTimeline;
-	}
-}
 
 namespace UE::Sequencer::ToolableTimeline::Utils
 {
@@ -46,6 +34,17 @@ TSharedPtr<FCurveEditor> GetSequencerCurveEditor(const ISequencer& InSequencer);
 
 /** Makes sure exclusive and inclusive frames are adjusted accordingly */
 TRange<FFrameNumber> NormalizeRange(const TRange<FFrameNumber>& InRange);
+
+/**
+ * Adapts a range to the inclusive key query FMovieSceneChannelData::GetKeys() expects, which clamps
+ * by bound value alone and would leak a key sitting exactly on an exclusive bound.
+ *
+ * @param InRange The frame range to adapt. Open bounds pass through unchanged.
+ *
+ * @return The range with exclusive bounds converted to their inclusive equivalents. Empty if the
+ *         input is empty or spans no whole frame.
+ */
+TRange<FFrameNumber> MakeChannelKeyQueryRange(const TRange<FFrameNumber>& InRange);
 
 /**
  * Converts a sequencer tick frame number to its string representation based on the provided formatting options.
@@ -109,4 +108,4 @@ bool ShouldUseControlModifierToMoveKeys();
  */
 FReply MakeDragCaptureReply(const TSharedRef<SWidget>& InOwnerWidget);
 
-} // namespace UE::Sequencer::ToolableTimeline
+} // namespace UE::Sequencer::ToolableTimeline::Utils

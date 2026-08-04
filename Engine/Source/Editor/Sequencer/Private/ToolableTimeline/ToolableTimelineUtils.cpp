@@ -8,19 +8,16 @@
 #include "ISequencer.h"
 #include "MovieSceneSection.h"
 #include "MVVM/CurveEditorExtension.h"
-#include "MVVM/Selection/Selection.h"
 #include "MVVM/ViewModels/ChannelModel.h"
 #include "MVVM/ViewModels/SequencerEditorViewModel.h"
-#include "Sequencer.h"
 #include "SequencerSelectedKey.h"
+#include "SequencerSettings.h"
 #include "ToolableTimeline/ToolableTimeline.h"
 
 #define LOCTEXT_NAMESPACE "ToolableTimelineUtils"
 
 namespace UE::Sequencer::ToolableTimeline::Utils
 {
-
-using namespace UE::Sequencer;
 
 TSet<FSequencerSelectedKey> KeyRendererResultToSelectedKeys(const TArrayView<const FKeyRenderer::FKeysForModel>& InKeys)
 {
@@ -162,6 +159,33 @@ TRange<FFrameNumber> NormalizeRange(const TRange<FFrameNumber>& InRange)
 	}
 
 	return TRange<FFrameNumber>(StartInclusive, EndExclusive);
+}
+
+TRange<FFrameNumber> MakeChannelKeyQueryRange(const TRange<FFrameNumber>& InRange)
+{
+	if (InRange.IsEmpty())
+	{
+		return TRange<FFrameNumber>::Empty();
+	}
+
+	TRangeBound<FFrameNumber> LowerBound = InRange.GetLowerBound();
+	if (!LowerBound.IsOpen() && LowerBound.IsExclusive())
+	{
+		LowerBound = TRangeBound<FFrameNumber>::Inclusive(LowerBound.GetValue() + 1);
+	}
+
+	TRangeBound<FFrameNumber> UpperBound = InRange.GetUpperBound();
+	if (!UpperBound.IsOpen() && UpperBound.IsExclusive())
+	{
+		UpperBound = TRangeBound<FFrameNumber>::Inclusive(UpperBound.GetValue() - 1);
+	}
+
+	if (!LowerBound.IsOpen() && !UpperBound.IsOpen() && UpperBound.GetValue() < LowerBound.GetValue())
+	{
+		return TRange<FFrameNumber>::Empty();
+	}
+
+	return TRange<FFrameNumber>(LowerBound, UpperBound);
 }
 
 FString TickFrameToString(const ISequencer& InSequencer
@@ -330,6 +354,6 @@ FReply MakeDragCaptureReply(const TSharedRef<SWidget>& InOwnerWidget)
 		.PreventThrottling();
 }
 
-} // namespace UE::Sequencer::ToolableTimeline
+} // namespace UE::Sequencer::ToolableTimeline::Utils
 
 #undef LOCTEXT_NAMESPACE
