@@ -293,17 +293,17 @@ namespace VulkanRHI
 
 		uint32 GetEvictedMemoryProperties();
 
-		inline bool HasUnifiedMemory() const
+		bool HasUnifiedMemory() const
 		{
 			return bHasUnifiedMemory;
 		}
 
-		inline bool SupportsMemoryless() const
+		bool SupportsMemoryless() const
 		{
 			return bSupportsMemoryless;
 		}
 
-		inline uint32 GetNumMemoryTypes() const
+		uint32 GetNumMemoryTypes() const
 		{
 			return MemoryProperties.memoryTypeCount;
 		}
@@ -341,7 +341,6 @@ namespace VulkanRHI
 		double MemoryUpdateTime;
 		VkPhysicalDeviceMemoryBudgetPropertiesEXT MemoryBudget;
 		VkPhysicalDeviceMemoryProperties MemoryProperties;
-		VkDevice DeviceHandle;
 		FVulkanDevice* Device;
 		uint32 NumAllocations;
 		uint32 PeakNumAllocations;

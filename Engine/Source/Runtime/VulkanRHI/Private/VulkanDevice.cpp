@@ -1432,13 +1432,15 @@ void FVulkanDevice::InitGPU()
 	UE_LOGF(LogVulkanRHI, Display, "Device properties: Geometry %d BufferAtomic64 %lld ImageAtomic64 %lld", 
 		PhysicalDeviceFeatures.Core_1_0.geometryShader, OptionalDeviceExtensions.HasKHRShaderAtomicInt64, OptionalDeviceExtensions.HasImageAtomicInt64);
 
+	DeviceMemoryManager.Init(this);
+
+	BindlessDescriptorManager = new FVulkanBindlessDescriptorManager(*this);
+
 	CreateDevice(DeviceLayers, UEExtensions);
 
 	FVulkanPlatform::InitDevice(this);
 
 	SetupFormats();
-
-	DeviceMemoryManager.Init(this);
 
 	MemoryManager.Init();
 
@@ -1471,7 +1473,6 @@ void FVulkanDevice::InitGPU()
 	DescriptorPoolsManager = new FVulkanDescriptorPoolsManager();
 	DescriptorPoolsManager->Init(this);
 
-	BindlessDescriptorManager = new FVulkanBindlessDescriptorManager(*this);
 	BindlessDescriptorManager->Init();
 
 	ShaderObjectManager = new FVulkanShaderObjectManager(*this);

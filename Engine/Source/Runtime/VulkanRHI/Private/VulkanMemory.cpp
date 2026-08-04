@@ -558,7 +558,6 @@ namespace VulkanRHI
 
 	FDeviceMemoryManager::FDeviceMemoryManager() :
 		MemoryUpdateTime(0.0),
-		DeviceHandle(VK_NULL_HANDLE),
 		Device(nullptr),
 		NumAllocations(0),
 		PeakNumAllocations(0),
@@ -673,7 +672,6 @@ namespace VulkanRHI
 
 		bHasUnifiedMemory = FVulkanPlatform::HasUnifiedMemory();
 
-		DeviceHandle = Device->GetHandle();
 		UpdateMemoryProperties();
 
 		PrimaryHeapIndex = -1;
@@ -860,6 +858,8 @@ namespace VulkanRHI
 
 	FDeviceMemoryAllocation* FDeviceMemoryManager::Alloc(bool bCanFail, VkDeviceSize AllocationSize, uint32 MemoryTypeIndex, void* DedicatedAllocateInfo, float Priority, bool bExternal, const char* File, uint32 Line)
 	{
+		const VkDevice DeviceHandle = Device->GetHandle();
+
 		SCOPED_NAMED_EVENT(FDeviceMemoryManager_Alloc, FColor::Cyan);
 		FScopeLock Lock(&DeviceMemLock);
 
@@ -1116,7 +1116,7 @@ namespace VulkanRHI
 	void FDeviceMemoryManager::FreeInternal(FDeviceMemoryAllocation* Allocation)
 	{
 		DEC_DWORD_STAT_BY(STAT_VulkanMemoryTotal, Allocation->Size);
-		VulkanRHI::vkFreeMemory(DeviceHandle, Allocation->Handle, VULKAN_CPU_ALLOCATOR);
+		VulkanRHI::vkFreeMemory(Device->GetHandle(), Allocation->Handle, VULKAN_CPU_ALLOCATOR);
 
 #if VULKAN_USE_LLM
 		LLM_IF_ENABLED(FLowLevelMemTracker::Get().OnLowLevelFree(ELLMTracker::Platform, (void*)Allocation->Handle, ELLMAllocType::System));

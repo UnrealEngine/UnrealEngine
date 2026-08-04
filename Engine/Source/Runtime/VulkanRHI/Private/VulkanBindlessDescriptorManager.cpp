@@ -321,6 +321,16 @@ FVulkanBindlessDescriptorManager::FVulkanBindlessDescriptorManager(FVulkanDevice
 	{
 		BufferIndices[Index] = Index;
 	}
+
+	Configuration = UE::RHICore::GetBindlessConfigurationOnStartup(GMaxRHIShaderPlatform);
+
+	BindlessType = VerifySupport(Device, Configuration);
+
+	if (BindlessType == EBindlessType::Disabled)
+	{
+		UE_LOGF(LogVulkanRHI, Display, "Configuration requested bindless, but it is not supported.");
+		Configuration = ERHIBindlessConfiguration::Disabled;
+	}
 }
 
 FVulkanBindlessDescriptorManager::~FVulkanBindlessDescriptorManager()
@@ -392,10 +402,6 @@ bool FVulkanBindlessDescriptorManager::SupportsBindlessAccelerationStructures() 
 
 void FVulkanBindlessDescriptorManager::Init()
 {
-	Configuration = UE::RHICore::GetBindlessConfigurationOnStartup(GMaxRHIShaderPlatform);
-
-	BindlessType = VerifySupport(Device, Configuration);
-
 	switch (BindlessType)
 	{
 	case FVulkanBindlessDescriptorManager::EBindlessType::DescriptorHeap:
@@ -405,7 +411,7 @@ void FVulkanBindlessDescriptorManager::Init()
 		InitDescriptorBuffers();
 		break;
 	case FVulkanBindlessDescriptorManager::EBindlessType::Disabled:
-		Configuration = ERHIBindlessConfiguration::Disabled;
+		// Do nothing;
 		break;
 	}
 }
