@@ -194,11 +194,19 @@ bool UTextureRenderTarget::UpdateTexture(UTexture* InTexture, EConstructTextureF
 	}
 
 	TextureCompressionSettings CompressionSettingsForTexture = IsHDR(PixelFormat) ? TC_HDR : TC_Default;
-	if ( PixelFormat == PF_R16F || PixelFormat == PF_R32_FLOAT )
+	if ( OutTextureSourceFormat == TSF_R16F )
 	{
-		// single 16F instead of TC_HDR which is RGBA16F
 		CompressionSettingsForTexture = TC_HalfFloat;
 	}
+	else if ( OutTextureSourceFormat == TSF_R32F )
+	{
+		CompressionSettingsForTexture = TC_SingleFloat;
+	}
+	else if ( OutTextureSourceFormat == TSF_RGBA32F )
+	{
+		CompressionSettingsForTexture = TC_HDR_F32;
+	}
+
 	#if 0
 	// @todo Oodle : this seems to work fine but not sure it's desirable because of the way format affects usage in Unreal
 	else if ( PixelFormat == PF_G8 || PixelFormat == PF_G16 )
@@ -262,7 +270,7 @@ bool UTextureRenderTarget::UpdateTexture(UTexture* InTexture, EConstructTextureF
 	// Read the data surface by surface (i.e. for a 2D array or a volume: slice by slice, for a cubemap: face by face and for a cubemap array: face by face, slice by slice
 	for (int32 SurfaceIndex = 0; SurfaceIndex < NumSurfaces; ++SurfaceIndex)
 	{
-		FReadSurfaceDataFlags ReadSurfaceDataFlags(RCM_UNorm, bIsCube ? static_cast<ECubeFace>(SurfaceIndex % 6) : CubeFace_MAX);
+		FReadSurfaceDataFlags ReadSurfaceDataFlags(RCM_MinMax, bIsCube ? static_cast<ECubeFace>(SurfaceIndex % 6) : CubeFace_MAX);
 		ReadSurfaceDataFlags.SetArrayIndex(bIsCube ? SurfaceIndex / 6 : SurfaceIndex);
 
 		void * ReadIntoSlice = ReadImage.GetPixelPointer(0,0,SurfaceIndex);
