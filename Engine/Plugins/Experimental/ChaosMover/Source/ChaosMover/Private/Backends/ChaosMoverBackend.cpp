@@ -1130,6 +1130,12 @@ void UChaosMoverBackendComponent::OnSimulationRollback(const FMoverSyncState& Ne
 		*Simulation->DebugOwnerName, *Simulation->DebugOwnerRole, NewBaseTimeStep.ServerFrame, (int32)NewBaseTimeStep.bIsResimulating, (int32)true, NewBaseTimeStep.ServerFrame);
 }
 
+FMoverTickFunctionRef UChaosMoverBackendComponent::FindTickFunction(EMoverTickPhase MoverTickPhase)
+{
+	// TODO: Implement this when we are able to associate movement phases with Chaos simulation advancement
+	return FMoverTickFunctionRef();
+}
+
 void UChaosMoverBackendComponent::FinalizeFrame(double ResultsTimeInMs)
 {
 	Chaos::EnsureIsInGameThreadContext();

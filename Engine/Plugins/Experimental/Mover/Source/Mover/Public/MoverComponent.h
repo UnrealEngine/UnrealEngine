@@ -678,6 +678,9 @@ public:	// Queries
 	UFUNCTION(BlueprintPure, Category = Mover)
 	bool IsBackendAsync() const { return BackendLiaisonComp && BackendLiaisonComp->IsAsync(); }
 
+	// Find a ticking function by Mover tick phase, queried from the backend liaison.
+	MOVER_API FMoverTickFunctionRef FindTickFunction(EMoverTickPhase MoverTickPhase) const;
+
 	// Get the gameplay tags currently active, combining simulation-reported tags and externally-added tags.
 	// In the async backend (ChaosMover), or when mover.UseSnapshotGameplayTagsForSyncBackend is set,
 	// returns the cached AllGameplayTags snapshot. Otherwise performs a live walk of the current sync state.

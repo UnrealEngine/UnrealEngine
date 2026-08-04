@@ -10,6 +10,60 @@ class FDataValidationContext;
 class UMoverComponent;
 
 /**
+ * A backend tick function paired with the UObject that contains it.
+ * Transient: only valid for as long as the backend keeps the tick function alive. Do not cache.
+ */
+struct FMoverTickFunctionRef
+{
+	FTickFunction* TickFunction = nullptr;
+
+	// Must be the UObject that actually contains TickFunction. Which object it is differs per backend, so prefer the
+	// helpers below over wiring prerequisites up by hand.
+	TObjectPtr<UObject> Owner = nullptr;
+
+	bool IsValid() const
+	{
+		return TickFunction != nullptr && Owner != nullptr;
+	}
+
+	/** Makes LaterTickFunction run AFTER our tick function. Does nothing if this ref is invalid. */
+	void AddLaterTickFunction(FTickFunction& LaterTickFunction) const
+	{
+		if (IsValid())
+		{
+			LaterTickFunction.AddPrerequisite(Owner, *TickFunction);
+		}
+	}
+
+	/** Undoes AddLaterTickFunction. Does nothing if this ref is invalid. */
+	void RemoveLaterTickFunction(FTickFunction& LaterTickFunction) const
+	{
+		if (IsValid())
+		{
+			LaterTickFunction.RemovePrerequisite(Owner, *TickFunction);
+		}
+	}
+
+	/** Makes our tick function run AFTER EarlierTickFunction. Does nothing if this ref is invalid. */
+	void AddEarlierTickFunction(UObject* EarlierTickFunctionOwner, FTickFunction& EarlierTickFunction) const
+	{
+		if (IsValid() && EarlierTickFunctionOwner)
+		{
+			TickFunction->AddPrerequisite(EarlierTickFunctionOwner, EarlierTickFunction);
+		}
+	}
+
+	/** Undoes AddEarlierTickFunction. Does nothing if this ref is invalid. */
+	void RemoveEarlierTickFunction(UObject* EarlierTickFunctionOwner, FTickFunction& EarlierTickFunction) const
+	{
+		if (IsValid() && EarlierTickFunctionOwner)
+		{
+			TickFunction->RemovePrerequisite(EarlierTickFunctionOwner, EarlierTickFunction);
+		}
+	}
+};
+
+/**
  * MoverBackendLiaisonInterface: any object or system wanting to be the driver of Mover actors must implement this. The intent is to act as a
  * middleman between the Mover actor and the system that drives it, such as the Network Prediction plugin.
  * In practice, objects implementing this interface should be some kind of UActorComponent. The Mover actor instantiates its backend liaison
@@ -71,4 +125,6 @@ public:
 	virtual EDataValidationResult ValidateData(FDataValidationContext& Context, const UMoverComponent& ValidationMoverComp) const { return EDataValidationResult::Valid; }
 #endif // WITH_EDITOR
 
+	// Find a ticking function by tick phase. Each backend implements this to expose its tick functions for dependency setup.
+	virtual FMoverTickFunctionRef FindTickFunction(EMoverTickPhase MoverTickPhase) { return FMoverTickFunctionRef(); }
 };

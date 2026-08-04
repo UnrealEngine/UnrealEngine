@@ -51,6 +51,7 @@ public:
 	CHAOSMOVER_API virtual void FinalizeFrame(double ResultsTimeInMs);
 	CHAOSMOVER_API virtual void OnSimulationRollback(const FMoverSyncState& NewSyncState, const FMoverTimeStep& NewBaseTimeStep, const FMoverTimeStep& InPreRollbackTimeStep) override;
 	CHAOSMOVER_API virtual void ResetSimulation() override;
+	CHAOSMOVER_API virtual FMoverTickFunctionRef FindTickFunction(EMoverTickPhase MoverTickPhase) override;
 
 	/** Call to directly establish what the simulation controls (in cases where it's not the MoverComponent's UpdatedComponent) */
 	CHAOSMOVER_API void SetUpdatedObjectOverride(const TScriptInterface<IPhysicsBodyInstanceOwnerResolver>& InUpdatedObjectOverride);

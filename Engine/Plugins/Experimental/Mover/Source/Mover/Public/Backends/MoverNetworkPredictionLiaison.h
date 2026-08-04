@@ -67,6 +67,7 @@ public:
 	UE_API virtual bool ReadPrevPresentationSyncState(FMoverSyncState& OutSyncState) override;
 	UE_API virtual bool WritePrevPresentationSyncState(const FMoverSyncState& SyncStateToWrite) override;
 	UE_API virtual void ResetSimulation() override;
+	UE_API virtual FMoverTickFunctionRef FindTickFunction(EMoverTickPhase MoverTickPhase) override;
 #if WITH_EDITOR
 	UE_API virtual EDataValidationResult ValidateData(FDataValidationContext& Context, const UMoverComponent& ValidationMoverComp) const override;
 #endif

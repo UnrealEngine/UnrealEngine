@@ -211,46 +211,52 @@ void UMoverStandaloneLiaisonComponent::EndPlay(const EEndPlayReason::Type Reason
 }
 
 
-FTickFunction* UMoverStandaloneLiaisonComponent::FindTickFunction(EMoverTickPhase MoverTickPhase)
+FMoverTickFunctionRef UMoverStandaloneLiaisonComponent::FindTickFunction(EMoverTickPhase MoverTickPhase)
 {
-	FTickFunction* FoundFunction = nullptr;
+	FMoverTickFunctionRef FoundRef;
 
 	switch (MoverTickPhase)
 	{
 		case EMoverTickPhase::ProduceInput:
-			FoundFunction = &ProduceInputTickFunction;
+			FoundRef.TickFunction = &ProduceInputTickFunction;
 			break;
 
 		case EMoverTickPhase::SimulateMovement:
-			FoundFunction = &SimulateMovementTickFunction;
+			FoundRef.TickFunction = &SimulateMovementTickFunction;
 			break;
 
 		case EMoverTickPhase::ApplyState:
-			FoundFunction = &ApplyStateTickFunction;
+			FoundRef.TickFunction = &ApplyStateTickFunction;
 			break;
 			
 		default:
 			break;
 	}
 
-	return FoundFunction;
+	if (FoundRef.TickFunction)
+	{
+		// This component owns its phase tick functions directly.
+		FoundRef.Owner = this;
+	}
+
+	return FoundRef;
 }
 
 void UMoverStandaloneLiaisonComponent::AddTickDependency(UActorComponent* OtherComponent, EMoverTickDependencyOrder TickOrder, EMoverTickPhase TickPhase)
 {
 	ensure(OtherComponent);
-	FTickFunction* TickFunction = FindTickFunction(TickPhase);
-	if (OtherComponent && TickFunction)
+	const FMoverTickFunctionRef PhaseRef = FindTickFunction(TickPhase);
+	if (OtherComponent && PhaseRef.IsValid())
 	{
 		switch (TickOrder)
 		{
 			case EMoverTickDependencyOrder::After:
-				TickFunction->RemovePrerequisite(OtherComponent, OtherComponent->PrimaryComponentTick);
-				OtherComponent->PrimaryComponentTick.AddPrerequisite(this, *TickFunction);
+				PhaseRef.RemoveEarlierTickFunction(OtherComponent, OtherComponent->PrimaryComponentTick);
+				PhaseRef.AddLaterTickFunction(OtherComponent->PrimaryComponentTick);
 				break;
 			case EMoverTickDependencyOrder::Before:
-				OtherComponent->PrimaryComponentTick.RemovePrerequisite(this, *TickFunction);
-				TickFunction->AddPrerequisite(OtherComponent, OtherComponent->PrimaryComponentTick);
+				PhaseRef.RemoveLaterTickFunction(OtherComponent->PrimaryComponentTick);
+				PhaseRef.AddEarlierTickFunction(OtherComponent, OtherComponent->PrimaryComponentTick);
 				break;
 			
 			default:

@@ -120,7 +120,7 @@ public:
 	UE_API virtual void EndPlay(const EEndPlayReason::Type Reason) override;
 	// End UActorComponent interface
 
-	UE_API FTickFunction* FindTickFunction(EMoverTickPhase MoverTickPhase);
+	UE_API virtual FMoverTickFunctionRef FindTickFunction(EMoverTickPhase MoverTickPhase) override;
 
 	/**
 	 * Adds a tick dependency between another component and one of mover's tick functions.

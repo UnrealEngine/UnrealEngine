@@ -1097,6 +1097,9 @@ void UMoverComponent::UpdateBasedMovementScheduling(const FMoverTickEndData& Sim
 			UBasedMovementUtils::AddTickDependency(BasedMovementTickFunction, SyncStateDynamicBase);
 			MovementBaseDependency = SyncStateDynamicBase;
 		}
+
+		// Make sure we run a based movement check after movement has occurred and applied
+		FindTickFunction(EMoverTickPhase::ApplyState).AddLaterTickFunction(BasedMovementTickFunction);
 	}
 	else
 	{
@@ -3047,6 +3050,11 @@ void UMoverComponent::ProcessSimulationEvent(const FMoverSimulationEventData& Ev
 			}
 		}
 	}
+}
+
+FMoverTickFunctionRef UMoverComponent::FindTickFunction(EMoverTickPhase MoverTickPhase) const
+{ 
+	return BackendLiaisonComp ? BackendLiaisonComp->FindTickFunction(MoverTickPhase) : FMoverTickFunctionRef(); 
 }
 
 FGameplayTagContainer UMoverComponent::GetGameplayTags() const

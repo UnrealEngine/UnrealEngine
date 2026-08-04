@@ -4,6 +4,7 @@
 #include "NetworkPredictionModelDefRegistry.h"
 #include "NetworkPredictionProxyInit.h"
 #include "NetworkPredictionProxyWrite.h"
+#include "Engine/World.h"
 #include "GameFramework/Actor.h"
 #include "InputContainerStruct.h"
 #include "KinematicActorSimulation.h"
@@ -87,15 +88,18 @@ void UMoverNetworkPredictionLiaisonComponent::RestoreFrame(const FMoverSyncState
 	check(MoverComp);
 	check(Simulation);
 
+	const UNetworkPredictionWorldManager* NetworkPredictionManager = GetWorld()->GetSubsystem<UNetworkPredictionWorldManager>();
+	check(NetworkPredictionManager);
+
 	int32 NewBaseSimTimeMs = 0;
 	int32 NextFrameNum = 0;
 
-	switch (UNetworkPredictionWorldManager::ActiveInstance->PreferredDefaultTickingPolicy())
+	switch (NetworkPredictionManager->PreferredDefaultTickingPolicy())
 	{
 		default:	// fall through
 		case ENetworkPredictionTickingPolicy::Fixed:
 		{
-			const FFixedTickState& FixedTickState = UNetworkPredictionWorldManager::ActiveInstance->GetFixedTickState();
+			const FFixedTickState& FixedTickState = NetworkPredictionManager->GetFixedTickState();
 			FNetSimTimeStep TimeStep = FixedTickState.GetNextTimeStep();
 			NewBaseSimTimeMs = TimeStep.TotalSimulationTime;
 			NextFrameNum = TimeStep.Frame;
@@ -104,7 +108,7 @@ void UMoverNetworkPredictionLiaisonComponent::RestoreFrame(const FMoverSyncState
 
 		case ENetworkPredictionTickingPolicy::Independent:
 		{
-			const FVariableTickState& VariableTickState = UNetworkPredictionWorldManager::ActiveInstance->GetVariableTickState();
+			const FVariableTickState& VariableTickState = NetworkPredictionManager->GetVariableTickState();
 			const FNetSimTimeStep NextVariableTimeStep = VariableTickState.GetNextTimeStep(VariableTickState.Frames[VariableTickState.ConfirmedFrame]);
 			NewBaseSimTimeMs = NextVariableTimeStep.TotalSimulationTime;
 			NextFrameNum = NextVariableTimeStep.Frame;
@@ -131,7 +135,10 @@ void UMoverNetworkPredictionLiaisonComponent::FinalizeFrame(const FMoverSyncStat
 
 	check(MoverComp);
 
-	const FNetworkPredictionSettings NetworkPredictionSettings = UNetworkPredictionWorldManager::ActiveInstance->GetSettings();
+	const UNetworkPredictionWorldManager* NetworkPredictionManager = GetWorld()->GetSubsystem<UNetworkPredictionWorldManager>();
+	check(NetworkPredictionManager);
+
+	const FNetworkPredictionSettings NetworkPredictionSettings = NetworkPredictionManager->GetSettings();
 	if (MoverComp->GetOwnerRole() == ROLE_SimulatedProxy && NetworkPredictionSettings.SimulatedProxyNetworkLOD == ENetworkLOD::Interpolated)
 	{
 		FMoverInputCmdContext InputCmd;
@@ -427,6 +434,45 @@ void UMoverNetworkPredictionLiaisonComponent::SetupSimulation()
 		Simulation->Init(SimInitParams);
 	}
 
+}
+
+FMoverTickFunctionRef UMoverNetworkPredictionLiaisonComponent::FindTickFunction(EMoverTickPhase MoverTickPhase)
+{
+	FMoverTickFunctionRef FoundRef;
+
+	const UWorld* World = GetWorld();
+	UNetworkPredictionWorldManager* NetworkPredictionManager = World ? World->GetSubsystem<UNetworkPredictionWorldManager>() : nullptr;
+
+	// No tick phase mode check needed: the getters already return null unless the phase is registered with the tick
+	// graph, so this stays correct without duplicating that rule here.
+	if (NetworkPredictionManager)
+	{
+		switch (MoverTickPhase)
+		{
+			case EMoverTickPhase::ProduceInput:
+				FoundRef.TickFunction = NetworkPredictionManager->GetProduceInputTickFunction();
+				break;
+
+			case EMoverTickPhase::SimulateMovement:
+				FoundRef.TickFunction = NetworkPredictionManager->GetSimulationTickFunction();
+				break;
+
+			case EMoverTickPhase::ApplyState:
+				FoundRef.TickFunction = NetworkPredictionManager->GetFinalizeFrameTickFunction();
+				break;
+
+			default:
+				break;
+		}
+
+		if (FoundRef.TickFunction)
+		{
+			// The world manager owns the phase tick functions, so its lifetime is what gates them.
+			FoundRef.Owner = NetworkPredictionManager;
+		}
+	}
+
+	return FoundRef;
 }
 
 #undef LOCTEXT_NAMESPACE
