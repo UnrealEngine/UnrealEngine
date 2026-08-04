@@ -36,7 +36,7 @@ namespace UE::Chaos::ClothAsset
 		constexpr float MaxDeltaTimeTeleportMultiplierDefault = 1.5f;
 		const float MaxDeltaTimeTeleportMultiplier = CVarMaxDeltaTimeTeleportMultiplier ? CVarMaxDeltaTimeTeleportMultiplier->GetFloat() : MaxDeltaTimeTeleportMultiplierDefault;
 
-		const EClothingTeleportMode ComponentTeleportMode = ClothComponentAdapter.GetClothTeleportMode();
+		const EClothingTeleportMode ComponentTeleportMode = ClothComponentAdapter.GetTeleportMode();
 
 		bTeleport = (InDeltaTime > MaxDeltaTime * MaxDeltaTimeTeleportMultiplier) ? true : 
 			(ComponentTeleportMode >= EClothingTeleportMode::Teleport);
@@ -56,7 +56,7 @@ namespace UE::Chaos::ClothAsset
 		ComponentTransform = ClothComponentAdapter.GetOwnerComponent().GetComponentTransform();
 
 		// Copy solver geometry scale
-		SolverGeometryScale = ClothComponentAdapter.GetClothGeometryScale();
+		SolverGeometryScale = ClothComponentAdapter.GetGeometryScale();
 
 		// Update bone transforms
 		const FReferenceSkeleton* const ReferenceSkeleton = ClothComponentAdapter.GetReferenceSkeleton();
@@ -132,7 +132,7 @@ namespace UE::Chaos::ClothAsset
 						const TSharedPtr<const FChaosClothSimulationModel> ClothModel = ClothComponentAdapter.GetActiveClothSimulationModel(Asset, ModelIndex);
 						if (ClothModel && ClothModel->IsValidLodIndex(LodIndex))
 						{
-							RequiredExtraBones.Append(ClothModel->ClothSimulationLodModels[LodIndex].RequiredExtraBoneIndices);
+							RequiredExtraBones.Append(ClothModel->DeformableSimulationLodModels[LodIndex].RequiredExtraBoneIndices);
 						}
 					}
 					bSetRefToLocalMatricesToIdentity = false;

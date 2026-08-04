@@ -502,7 +502,7 @@ void UChaosClothAsset::FBuilder::BuildLod(FSkeletalMeshLODModel& LODModel, const
 	{
 		if (ensure(ClothSimulationModel->IsValidLodIndex(LodIndex)))
 		{
-			ActiveBoneIndicesArray[0].Append(ClothSimulationModel->ClothSimulationLodModels[LodIndex].RequiredExtraBoneIndices);
+			ActiveBoneIndicesArray[0].Append(ClothSimulationModel->DeformableSimulationLodModels[LodIndex].RequiredExtraBoneIndices);
 
 			LODModel.RequiredBones = ActiveBoneIndicesArray[0].Array();
 

@@ -5,9 +5,9 @@
 #include "ChaosClothAsset/ClothAssetInteractor.h"
 #include "ChaosClothAsset/ClothAssetPrivate.h"
 #include "ChaosClothAsset/ClothComponentInstanceData.h"
-#include "ChaosClothAsset/CollisionSources.h"
 #include "ChaosClothAsset/ClothSimulationModel.h"
 #include "ChaosClothAsset/ClothSimulationProxy.h"
+#include "ChaosDeformableBase/CollisionSources.h"
 #include "Chaos/CollectionPropertyFacade.h"
 #include "ClothingSimulationTeleportHelpers.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -26,17 +26,7 @@ CSV_DECLARE_CATEGORY_MODULE_EXTERN(ENGINE_API, Animation);
 
 void FChaosClothSimulationProperties::Initialize(const TArray<TSharedRef<const FManagedArrayCollection>>& AssetCollections)
 {
-	using namespace ::Chaos::Softs;
-	PropertyCollections.Reset(AssetCollections.Num());
-	CollectionPropertyFacades.Reset(AssetCollections.Num());
-	for (const TSharedRef<const FManagedArrayCollection>& AssetCollection : AssetCollections)
-	{
-		TSharedPtr<FManagedArrayCollection> PropertyCollection = MakeShared<FManagedArrayCollection>();
-		TSharedRef<FCollectionPropertyMutableFacade> CollectionPropertyMutableFacade = MakeShared<FCollectionPropertyMutableFacade>(PropertyCollection);
-		CollectionPropertyMutableFacade->Copy(*AssetCollection);  // This only copy properties from the asset's collection (in case it also contains other groups)
-		CollectionPropertyFacades.Emplace(StaticCastSharedRef<FCollectionPropertyFacade>(CollectionPropertyMutableFacade));  // Mutable facades conveniently inherits from non mutable ones
-		PropertyCollections.Emplace(MoveTemp(PropertyCollection));
-	}
+	FChaosDeformableSimulationPropertiesBase::Initialize(AssetCollections);
 	if (!ClothOutfitInteractor)  // No need to recreate the interactor, it only needs new property facades, and it is also required for config updates on the SKM implementation to keep the same pointer
 	{
 		ClothOutfitInteractor = NewObject<UChaosClothAssetInteractor>();
@@ -62,7 +52,7 @@ UChaosClothComponent::UChaosClothComponent(const FObjectInitializer& ObjectIniti
 	, ClothTeleportDistThresholdSquared(UE::ClothingSimulation::TeleportHelpers::ComputeTeleportDistanceThresholdSquared(TeleportDistanceThreshold))
 	, ClothTeleportCosineThresholdInRad(UE::ClothingSimulation::TeleportHelpers::ComputeTeleportCosineRotationThreshold(TeleportRotationThreshold))
 	, ClothTeleportMode(EClothingTeleportMode::None)
-	, CollisionSources(MakeUnique<UE::Chaos::ClothAsset::FCollisionSources>(this, (bool)bCollideWithEnvironment))
+	, CollisionSources(MakeUnique<UE::Chaos::Deformable::FCollisionSources>(this, (bool)bCollideWithEnvironment))
 {
 	PrimaryComponentTick.EndTickGroup = TG_PostPhysics;
 
@@ -982,13 +972,14 @@ const FReferenceSkeleton* UChaosClothComponent::GetReferenceSkeleton() const
 	return GetAsset() ? &GetAsset()->GetRefSkeleton() : nullptr;
 }
 
-int32 UChaosClothComponent::GetSimulationGroupId(const UChaosClothAssetBase* InAsset, int32 ModelIndex) const
+int32 UChaosClothComponent::GetSimulationGroupId(const UChaosDeformableAssetBase* InAsset, int32 ModelIndex) const
 {
+	const UChaosClothAssetBase* const ClothAsset = GetAsset();
 	return
-		InAsset == GetAsset() &&
+		ClothAsset && InAsset == ClothAsset &&
 		ModelIndex >= 0 &&
-		ModelIndex < InAsset->GetNumClothSimulationModels() &&
-		InAsset->GetClothSimulationModel(ModelIndex).IsValid() ? ModelIndex : INDEX_NONE;
+		ModelIndex < ClothAsset->GetNumClothSimulationModels() &&
+		ClothAsset->GetClothSimulationModel(ModelIndex).IsValid() ? ModelIndex : INDEX_NONE;
 }
 
 FDataflowSimulationProxy* UChaosClothComponent::GetSimulationProxy()

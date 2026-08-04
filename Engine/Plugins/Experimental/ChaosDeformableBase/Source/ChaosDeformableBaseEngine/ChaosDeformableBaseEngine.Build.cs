@@ -13,13 +13,19 @@ public class ChaosDeformableBaseEngine : ModuleRules
 			{
 				"CoreUObject",
 				"Engine",
-				"DataflowEngine"
+				"DataflowEngine",
+				"DataflowSimulation",
+				"ClothingSystemRuntimeCommon",
+				"ClothingSystemRuntimeInterface"
 			}
 		);
 
+		// Cycle guard: never add ChaosClothAsset* or ChaosOutfitAsset* modules here - they depend on this base plugin
 		PrivateDependencyModuleNames.AddRange(
 			new string[]
 			{
+				"Chaos",
+				"ChaosCloth",  // Only for FClothingSimulationCollider::ExtractPhysicsAssetCollision (CollisionSources.cpp)
 				"Core",
 				"RenderCore",
 				"RHI"
@@ -33,5 +39,16 @@ public class ChaosDeformableBaseEngine : ModuleRules
 				"MeshBuilder"
 			}
 		);
+
+		if (Target.bBuildEditor)
+		{
+			PrivateDependencyModuleNames.AddRange(
+				new string[]
+				{
+					"Slate",
+					"SlateCore"
+				}
+			);
+		}
 	}
 }

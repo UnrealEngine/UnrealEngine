@@ -107,7 +107,7 @@ namespace UE::Chaos::ClothAsset::Private
 					for (int32 LodIndex = 0; LodIndex < ClothSimulationModel->GetNumLods(); ++LodIndex)
 					{
 						FResourceSizeEx ClothSimulationLodModelResourceSize;
-						ClothSimulationModel->ClothSimulationLodModels[LodIndex].GetResourceSizeEx(ClothSimulationLodModelResourceSize);
+						ClothSimulationModel->DeformableSimulationLodModels[LodIndex].GetResourceSizeEx(ClothSimulationLodModelResourceSize);
 						MemoryReport.Appendf(TEXT("\n ClothSimulationModel%d LOD%d size: %zu bytes"), ModelIndex, LodIndex, ClothSimulationLodModelResourceSize.GetTotalMemoryBytes());
 					}
 

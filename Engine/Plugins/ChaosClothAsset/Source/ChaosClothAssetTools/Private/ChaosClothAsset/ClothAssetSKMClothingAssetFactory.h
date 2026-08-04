@@ -2,11 +2,11 @@
 
 #pragma once
 
-#include "ClothingAssetFactoryInterface.h"
+#include "ChaosDeformableBaseTools/DeformableSKMClothingAssetFactoryBase.h"
 #include "ClothAssetSKMClothingAssetFactory.generated.h"
 
 UCLASS(MinimalAPI)
-class UChaosClothAssetSKMClothingAssetFactory : public UClothingAssetFactoryBase
+class UChaosClothAssetSKMClothingAssetFactory : public UDeformableSKMClothingAssetFactoryBase
 {
 	GENERATED_BODY()
 public:
@@ -14,23 +14,10 @@ public:
 
 	//~ Begin UClothingAssetFactoryBase Interface
 	virtual const UClass* GetSupportedSourceAssetType() const override;
-
-	virtual TArray<UClothingAssetBase*> CreateFromSourceAsset(USkeletalMesh* TargetMesh, const UObject* SourceAsset) const override;
-
-	virtual UClothingAssetBase* CreateFromSkeletalMesh(USkeletalMesh* TargetMesh, FSkeletalMeshClothBuildParams& Params) override
-	{
-		return nullptr;  // TODO: Implement create from skeletal mesh
-	}
-
-	UE_DEPRECATED_OVERRIDE(5.7, "Use UClothingAssetFactory::CreateFromSourceAsset() instead.")
-	virtual UClothingAssetBase* CreateFromExistingCloth(USkeletalMesh* /*TargetMesh*/, USkeletalMesh* /*SourceMesh*/, UClothingAssetBase* /*SourceAsset*/) override
-	{
-		return nullptr;  // TODO: Implement create from another clothing data
-	}
-
-	virtual UClothingAssetBase* ImportLodToClothing(USkeletalMesh* TargetMesh, FSkeletalMeshClothBuildParams& Params) override
-	{
-		return nullptr;
-	}
 	//~ End UClothingAssetFactoryBase Interface
+
+private:
+	//~ Begin UDeformableSKMClothingAssetFactoryBase Interface
+	virtual UDeformableSKMClothingAssetBase* CreateClothingAssetForSource(USkeletalMesh* TargetMesh, FName AssetName, const UObject* SourceAsset) const override;
+	//~ End UDeformableSKMClothingAssetFactoryBase Interface
 };

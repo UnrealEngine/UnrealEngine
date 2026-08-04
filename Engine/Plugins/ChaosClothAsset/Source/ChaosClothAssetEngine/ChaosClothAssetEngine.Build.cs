@@ -51,7 +51,5 @@ public class ChaosClothAssetEngine : ModuleRules
 			"DerivedDataCache",
 			"MeshBuilder",
 		]);
-
-		PrivateIncludePaths.Add(System.IO.Path.Combine(ModuleDirectory, "Internal"));
 	}
 }

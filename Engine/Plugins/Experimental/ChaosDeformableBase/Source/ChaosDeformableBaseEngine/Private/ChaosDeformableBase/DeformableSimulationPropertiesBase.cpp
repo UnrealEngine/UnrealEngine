@@ -1,0 +1,22 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "ChaosDeformableBase/DeformableSimulationPropertiesBase.h"
+#include "Chaos/CollectionPropertyFacade.h"
+#include "GeometryCollection/ManagedArrayCollection.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DeformableSimulationPropertiesBase)
+
+void FChaosDeformableSimulationPropertiesBase::Initialize(const TArray<TSharedRef<const FManagedArrayCollection>>& AssetPropertyCollections)
+{
+	using namespace ::Chaos::Softs;
+	PropertyCollections.Reset(AssetPropertyCollections.Num());
+	CollectionPropertyFacades.Reset(AssetPropertyCollections.Num());
+	for (const TSharedRef<const FManagedArrayCollection>& AssetPropertyCollection : AssetPropertyCollections)
+	{
+		TSharedPtr<FManagedArrayCollection> PropertyCollection = MakeShared<FManagedArrayCollection>();
+		TSharedRef<FCollectionPropertyMutableFacade> CollectionPropertyMutableFacade = MakeShared<FCollectionPropertyMutableFacade>(PropertyCollection);
+		CollectionPropertyMutableFacade->Copy(*AssetPropertyCollection);  // This only copies properties from the asset's collection (in case it also contains other groups)
+		CollectionPropertyFacades.Emplace(StaticCastSharedRef<FCollectionPropertyFacade>(CollectionPropertyMutableFacade));  // Mutable facades conveniently inherit from non mutable ones
+		PropertyCollections.Emplace(MoveTemp(PropertyCollection));
+	}
+}

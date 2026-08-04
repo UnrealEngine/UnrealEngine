@@ -16,32 +16,13 @@
 
 namespace UE::Chaos::ClothAsset::Private
 {
-	// Memory counter archive for GetResourceSizeEx
-	class FMemoryCounterArchive final : public FArchive
-	{
-	public:
-		FMemoryCounterArchive()
-			: Size(0)
-		{
-			SetIsSaving(true);
-			SetIsPersistent(true);
-			ArIsCountingMemory = true;
-		}
-
-		virtual void Serialize(void*, int64 Length) override { Size += Length; }
-		virtual int64 TotalSize() override { return Size; }
-
-	private:
-		int64 Size;
-	};
-
 	// Find the root bone for this cloth asset (common bone for all used bones)
-	static int32 CalculateReferenceBoneIndex(const TArray<FChaosClothSimulationLodModel> ClothSimulationLodModels, const FReferenceSkeleton& ReferenceSkeleton, const TArray<int32>& UsedBoneIndices)
+	static int32 CalculateReferenceBoneIndex(const TArray<FChaosClothSimulationLodModel> DeformableSimulationLodModels, const FReferenceSkeleton& ReferenceSkeleton, const TArray<int32>& UsedBoneIndices)
 	{
 		// First build a list per used bone for it's path to root
 		TArray<int32> WeightedBones;  // List of actually weighted (not just used) bones
 
-		for (const FChaosClothSimulationLodModel& ClothSimulationLodModel : ClothSimulationLodModels)
+		for (const FChaosClothSimulationLodModel& ClothSimulationLodModel : DeformableSimulationLodModels)
 		{
 			for (const FClothVertBoneData& VertBoneData : ClothSimulationLodModel.BoneData)
 			{
@@ -86,113 +67,6 @@ namespace UE::Chaos::ClothAsset::Private
 	}
 }  // End namespace UE::Chaos::ClothAsset
 
-bool FChaosClothSimulationLodModel::Serialize(FArchive& Ar)
-{
-	using namespace UE::Chaos::ClothAsset;
-
-	// Serialize normal tagged property data
-	if (Ar.IsLoading() || Ar.IsSaving() || Ar.IsCountingMemory())
-	{
-		UScriptStruct* const Struct = FChaosClothSimulationLodModel::StaticStruct();
-		Struct->SerializeTaggedProperties(Ar, (uint8*)this, Struct, nullptr);
-	}
-
-	bool bCooked = Ar.IsCooking();
-	Ar << bCooked;
-
-#if WITH_EDITORONLY_DATA
-	if (bCooked && Ar.IsSaving())
-	{
-		const FString AssetPath = FClothEngineTools::GetCookedAssetPath(Ar);
-
-		TArray<FName> WeightMapsToRemove;
-		for (TPair<FName, TArray<float>>& WeightMap : WeightMaps)
-		{
-			if (WeightMap.Key.ToString().StartsWith(TEXT("_")))
-			{
-				WeightMapsToRemove.Add(WeightMap.Key);
-			}
-		}
-		for (const FName Key : WeightMapsToRemove)
-		{
-			TArray<float>& Value = WeightMaps.FindChecked(Key);
-			Value.Shrink();
-			const uint64 Size = (uint64)Value.GetAllocatedSize();
-			WeightMaps.Remove(Key);
-			UE_LOGF(LogChaosClothAsset, Display, "TrimOnCook %ls WeightMap[%ls] [%llu -> 0, saved %llu bytes]",
-				*AssetPath, *Key.ToString(), Size, Size);
-		}
-
-		TArray<FName> VertexSetsToRemove;
-		for (TPair<FName, TSet<int32>>& VertexSet : VertexSets)
-		{
-			if (VertexSet.Key.ToString().StartsWith(TEXT("_")))
-			{
-				VertexSetsToRemove.Add(VertexSet.Key);
-			}
-		}
-		for (const FName Key : VertexSetsToRemove)
-		{
-			TSet<int32>& Value = VertexSets.FindChecked(Key);
-			Value.Shrink();
-			const uint64 Size = (uint64)Value.GetAllocatedSize();
-			VertexSets.Remove(Key);
-			UE_LOGF(LogChaosClothAsset, Display, "TrimOnCook %ls VertexSet[%ls] [%llu -> 0, saved %llu bytes]",
-				*AssetPath, *Key.ToString(), Size, Size);
-		}
-
-		TArray<FName> FaceSetsToRemove;
-		for (TPair<FName, TSet<int32>>& FaceSet : FaceSets)
-		{
-			if (FaceSet.Key.ToString().StartsWith(TEXT("_")))
-			{
-				FaceSetsToRemove.Add(FaceSet.Key);
-			}
-		}
-		for (const FName Key : FaceSetsToRemove)
-		{
-			TSet<int32>& Value = FaceSets.FindChecked(Key);
-			Value.Shrink();
-			const uint64 Size = (uint64)Value.GetAllocatedSize();
-			FaceSets.Remove(Key);
-			UE_LOGF(LogChaosClothAsset, Display, "TrimOnCook %ls FaceSet[%ls] [%llu -> 0, saved %llu bytes]",
-				*AssetPath, *Key.ToString(), Size, Size);
-		}
-	}
-#endif
-
-	// Serialize weight maps (not a tagged property)
-	Ar << WeightMaps;
-
-	Ar << LODTransitionUpData;
-	Ar << LODTransitionDownData;
-
-	Ar << VertexSets;
-	Ar << FaceIntMaps;
-	Ar << FaceSets;
-
-
-	// Return true to confirm that serialization has already been taken care of
-	return true;
-}
-
-void FChaosClothSimulationLodModel::GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize)
-{
-	UE::Chaos::ClothAsset::Private::FMemoryCounterArchive Ar;
-	Serialize(Ar);
-	CumulativeResourceSize.AddDedicatedSystemMemoryBytes(Ar.TotalSize());
-}
-
-int32 FChaosClothSimulationLodModel::CalcMaxBoneInfluences() const
-{
-	int32 MaxBoneInfluences = 0;
-	for (const FClothVertBoneData& ClothVertBoneData : BoneData)
-	{
-		MaxBoneInfluences = FMath::Max(MaxBoneInfluences, ClothVertBoneData.NumInfluences);
-	}
-	return MaxBoneInfluences;
-}
-
 FChaosClothSimulationModel::FChaosClothSimulationModel(const TArray<TSharedRef<const FManagedArrayCollection>>& ClothCollections, 
 	const FReferenceSkeleton& ReferenceSkeleton,
 	TArray<FChaosClothAssetLodTransitionDataCache>* InOutTransitionCache)
@@ -201,7 +75,7 @@ FChaosClothSimulationModel::FChaosClothSimulationModel(const TArray<TSharedRef<c
 
 	// Initialize LOD models
 	const int32 NumLods = ClothCollections.Num();
-	ClothSimulationLodModels.SetNum(NumLods);
+	DeformableSimulationLodModels.SetNum(NumLods);
 
 	ReferenceBoneIndex = INDEX_NONE;
 	for (int32 LodIndex = 0; LodIndex < NumLods; ++LodIndex)
@@ -219,7 +93,7 @@ FChaosClothSimulationModel::FChaosClothSimulationModel(const TArray<TSharedRef<c
 		// Retrieve weigh map names
 		const TArray<FName> WeightMapNames = Cloth.GetWeightMapNames();
 
-		FChaosClothSimulationLodModel& LodModel = ClothSimulationLodModels[LodIndex];
+		FChaosClothSimulationLodModel& LodModel = DeformableSimulationLodModels[LodIndex];
 
 		TArray<TArray<int32>> WeldedToPatternIndices;
 		Cloth.BuildSimulationMesh(LodModel.Positions, LodModel.Normals, LodModel.Indices, LodModel.PatternPositions, LodModel.PatternIndices, LodModel.PatternToWeldedIndices, &WeldedToPatternIndices);
@@ -365,27 +239,10 @@ FChaosClothSimulationModel::FChaosClothSimulationModel(const TArray<TSharedRef<c
 	// Initialize Reference bone index if not set in the cloth collection
 	if (ReferenceBoneIndex == INDEX_NONE)
 	{
-		ReferenceBoneIndex = Private::CalculateReferenceBoneIndex(ClothSimulationLodModels, ReferenceSkeleton, UsedBoneIndices);
+		ReferenceBoneIndex = Private::CalculateReferenceBoneIndex(DeformableSimulationLodModels, ReferenceSkeleton, UsedBoneIndices);
 	}
 
 	CalculateLODTransitionUpDownData(InOutTransitionCache);
-}
-
-TArray<TConstArrayView<TTuple<int32, int32, float>>> FChaosClothSimulationModel::GetTethers(int32 LODIndex) const
-{
-	TArray<TConstArrayView<TTuple<int32, int32, float>>> Tethers;
-	if (IsValidLodIndex(LODIndex))
-	{
-		const FClothTetherData& ClothTetherData = ClothSimulationLodModels[LODIndex].TetherData;
-
-		const int32 NumTetherBatches = ClothTetherData.Tethers.Num();
-		Tethers.Reserve(NumTetherBatches);
-		for (int32 Index = 0; Index < NumTetherBatches; ++Index)
-		{
-			Tethers.Emplace(TConstArrayView<TTuple<int32, int32, float>>(ClothTetherData.Tethers[Index]));
-		}
-	}
-	return Tethers;
 }
 
 void FChaosClothSimulationModel::CalculateLODTransitionUpDownData(TArray<FChaosClothAssetLodTransitionDataCache>* InOutTransitionCache)
@@ -398,28 +255,28 @@ void FChaosClothSimulationModel::CalculateLODTransitionUpDownData(TArray<FChaosC
 
 	// Update cache hashes.
 	TArray<bool> TransitionCacheHashValid;
-	TransitionCacheHashValid.SetNumZeroed(ClothSimulationLodModels.Num());
+	TransitionCacheHashValid.SetNumZeroed(DeformableSimulationLodModels.Num());
 	if (InOutTransitionCache)
 	{
-		InOutTransitionCache->SetNum(ClothSimulationLodModels.Num());
+		InOutTransitionCache->SetNum(DeformableSimulationLodModels.Num());
 
-		for (int32 LODIndex = 0; LODIndex < ClothSimulationLodModels.Num(); ++LODIndex)
+		for (int32 LODIndex = 0; LODIndex < DeformableSimulationLodModels.Num(); ++LODIndex)
 		{
-			const FMD5Hash CurrCacheHash = UE::Chaos::ClothAsset::Private::CalculateTransitionDataHash(ClothSimulationLodModels[LODIndex]);
+			const FMD5Hash CurrCacheHash = UE::Chaos::ClothAsset::Private::CalculateTransitionDataHash(DeformableSimulationLodModels[LODIndex]);
 			TransitionCacheHashValid[LODIndex] = (CurrCacheHash == (*InOutTransitionCache)[LODIndex].ModelHash);
 			(*InOutTransitionCache)[LODIndex].ModelHash = CurrCacheHash;
 		}
 	}
 
-	for (int32 LODIndex = 0; LODIndex < ClothSimulationLodModels.Num(); ++LODIndex)
+	for (int32 LODIndex = 0; LODIndex < DeformableSimulationLodModels.Num(); ++LODIndex)
 	{
 		const int32 PrevLODIndex = LODIndex - 1;
 		const int32 NextLODIndex = LODIndex + 1;
 				
-		FChaosClothSimulationLodModel& CurrModel = ClothSimulationLodModels[LODIndex];
+		FChaosClothSimulationLodModel& CurrModel = DeformableSimulationLodModels[LODIndex];
 		const ClothingMeshUtils::ClothMeshDesc CurrentMeshDesc(CurrModel.Positions, CurrModel.Indices);
 
-		if (ClothSimulationLodModels.IsValidIndex(PrevLODIndex))
+		if (DeformableSimulationLodModels.IsValidIndex(PrevLODIndex))
 		{
 			if (TransitionCacheHashValid[LODIndex] && TransitionCacheHashValid[PrevLODIndex])
 			{
@@ -427,7 +284,7 @@ void FChaosClothSimulationModel::CalculateLODTransitionUpDownData(TArray<FChaosC
 			}
 			else
 			{
-				const FChaosClothSimulationLodModel& PrevModel = ClothSimulationLodModels[PrevLODIndex];
+				const FChaosClothSimulationLodModel& PrevModel = DeformableSimulationLodModels[PrevLODIndex];
 				const ClothingMeshUtils::ClothMeshDesc PrevMeshDesc(PrevModel.Positions, PrevModel.Indices);
 
 				ClothingMeshUtils::GenerateMeshToMeshVertData(CurrModel.LODTransitionUpData, CurrentMeshDesc, PrevMeshDesc,
@@ -440,7 +297,7 @@ void FChaosClothSimulationModel::CalculateLODTransitionUpDownData(TArray<FChaosC
 			}
 		}
 
-		if (ClothSimulationLodModels.IsValidIndex(NextLODIndex))
+		if (DeformableSimulationLodModels.IsValidIndex(NextLODIndex))
 		{
 			if (TransitionCacheHashValid[LODIndex] && TransitionCacheHashValid[NextLODIndex])
 			{
@@ -448,7 +305,7 @@ void FChaosClothSimulationModel::CalculateLODTransitionUpDownData(TArray<FChaosC
 			}
 			else
 			{
-				const FChaosClothSimulationLodModel& NextModel = ClothSimulationLodModels[NextLODIndex];
+				const FChaosClothSimulationLodModel& NextModel = DeformableSimulationLodModels[NextLODIndex];
 				const ClothingMeshUtils::ClothMeshDesc NextMeshDesc(NextModel.Positions, NextModel.Indices);
 
 				ClothingMeshUtils::GenerateMeshToMeshVertData(CurrModel.LODTransitionDownData, CurrentMeshDesc, NextMeshDesc,
@@ -463,27 +320,3 @@ void FChaosClothSimulationModel::CalculateLODTransitionUpDownData(TArray<FChaosC
 	}
 }
 
-void FChaosClothSimulationModel::GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize)
-{
-	UE::Chaos::ClothAsset::Private::FMemoryCounterArchive Ar;
-
-	UScriptStruct* const Struct = FChaosClothSimulationModel::StaticStruct();
-	Struct->SerializeTaggedProperties(Ar, (uint8*)this, Struct, nullptr);
-
-	CumulativeResourceSize.AddDedicatedSystemMemoryBytes(Ar.TotalSize());
-}
-
-CHAOSCLOTHASSETENGINE_API void FChaosClothSimulationModel::RemapBoneIndices(const TArray<int32>& BoneMap)
-{
-	// Default to the root bone index whenever an invalid index is provided to avoid any issues further on
-	constexpr int32 RootBoneIndex = 0;
-
-	// Remap the reference bone if needed
-	ReferenceBoneIndex = BoneMap.IsValidIndex(ReferenceBoneIndex) ? BoneMap[ReferenceBoneIndex] : RootBoneIndex;
-
-	// UsedBoneIndices is used to reindex from the subset index to the actual skeleton bone index, so needs updating
-	for (int32& UsedBoneIndex : UsedBoneIndices)
-	{
-		UsedBoneIndex = BoneMap.IsValidIndex(UsedBoneIndex) ? BoneMap[UsedBoneIndex] : RootBoneIndex;
-	}
-}

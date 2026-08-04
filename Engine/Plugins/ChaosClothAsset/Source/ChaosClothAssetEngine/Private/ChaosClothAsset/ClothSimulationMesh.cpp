@@ -106,9 +106,9 @@ namespace UE::Chaos::ClothAsset
 	TArray<FName> FClothSimulationMesh::GetWeightMapNames(int32 LODIndex) const
 	{
 		TArray<FName> WeightMapNames;
-		if (ClothSimulationModel.ClothSimulationLodModels.IsValidIndex(LODIndex))
+		if (ClothSimulationModel.DeformableSimulationLodModels.IsValidIndex(LODIndex))
 		{
-			ClothSimulationModel.ClothSimulationLodModels[LODIndex].WeightMaps.GetKeys(WeightMapNames);
+			ClothSimulationModel.DeformableSimulationLodModels[LODIndex].WeightMaps.GetKeys(WeightMapNames);
 		}
 		return WeightMapNames;
 	}
@@ -141,7 +141,7 @@ namespace UE::Chaos::ClothAsset
 		{
 			const FName& WeightMapName = WeightMapNames[WeightMapIndex];
 
-			const TArray<float>& WeightMap = ClothSimulationModel.ClothSimulationLodModels[LODIndex].WeightMaps.FindChecked(WeightMapName);
+			const TArray<float>& WeightMap = ClothSimulationModel.DeformableSimulationLodModels[LODIndex].WeightMaps.FindChecked(WeightMapName);
 			static_assert(std::is_same_v<::Chaos::FRealSingle, float>, "FRealSingle must be same as float for the Array View to match.");
 
 			WeightMaps.Emplace(TConstArrayView<::Chaos::FRealSingle>(WeightMap));
@@ -152,10 +152,10 @@ namespace UE::Chaos::ClothAsset
 	TMap<FString, const TSet<int32>*> FClothSimulationMesh::GetVertexSets(int32 LODIndex) const
 	{
 		TMap<FString, const TSet<int32>*> VertexSets;
-		if (ClothSimulationModel.ClothSimulationLodModels.IsValidIndex(LODIndex))
+		if (ClothSimulationModel.DeformableSimulationLodModels.IsValidIndex(LODIndex))
 		{
-			VertexSets.Reserve(ClothSimulationModel.ClothSimulationLodModels[LODIndex].VertexSets.Num());
-			for (TMap<FName, TSet<int32>>::TConstIterator Iter = ClothSimulationModel.ClothSimulationLodModels[LODIndex].VertexSets.CreateConstIterator(); Iter; ++Iter)
+			VertexSets.Reserve(ClothSimulationModel.DeformableSimulationLodModels[LODIndex].VertexSets.Num());
+			for (TMap<FName, TSet<int32>>::TConstIterator Iter = ClothSimulationModel.DeformableSimulationLodModels[LODIndex].VertexSets.CreateConstIterator(); Iter; ++Iter)
 			{
 				VertexSets.Emplace(Iter.Key().ToString(), &Iter.Value());
 			}
@@ -166,10 +166,10 @@ namespace UE::Chaos::ClothAsset
 	TMap<FString, const TSet<int32>*> FClothSimulationMesh::GetFaceSets(int32 LODIndex) const
 	{
 		TMap<FString, const TSet<int32>*> FaceSets;
-		if (ClothSimulationModel.ClothSimulationLodModels.IsValidIndex(LODIndex))
+		if (ClothSimulationModel.DeformableSimulationLodModels.IsValidIndex(LODIndex))
 		{
-			FaceSets.Reserve(ClothSimulationModel.ClothSimulationLodModels[LODIndex].FaceSets.Num());
-			for (TMap<FName, TSet<int32>>::TConstIterator Iter = ClothSimulationModel.ClothSimulationLodModels[LODIndex].FaceSets.CreateConstIterator(); Iter; ++Iter)
+			FaceSets.Reserve(ClothSimulationModel.DeformableSimulationLodModels[LODIndex].FaceSets.Num());
+			for (TMap<FName, TSet<int32>>::TConstIterator Iter = ClothSimulationModel.DeformableSimulationLodModels[LODIndex].FaceSets.CreateConstIterator(); Iter; ++Iter)
 			{
 				FaceSets.Emplace(Iter.Key().ToString(), &Iter.Value());
 			}
@@ -180,10 +180,10 @@ namespace UE::Chaos::ClothAsset
 	TMap<FString, TConstArrayView<int32>> FClothSimulationMesh::GetFaceIntMaps(int32 LODIndex) const
 	{
 		TMap<FString, TConstArrayView<int32>> FaceIntMaps;
-		if (ClothSimulationModel.ClothSimulationLodModels.IsValidIndex(LODIndex))
+		if (ClothSimulationModel.DeformableSimulationLodModels.IsValidIndex(LODIndex))
 		{
-			FaceIntMaps.Reserve(ClothSimulationModel.ClothSimulationLodModels[LODIndex].FaceIntMaps.Num());
-			for (TMap<FName, TArray<int32>>::TConstIterator Iter = ClothSimulationModel.ClothSimulationLodModels[LODIndex].FaceIntMaps.CreateConstIterator(); Iter; ++Iter)
+			FaceIntMaps.Reserve(ClothSimulationModel.DeformableSimulationLodModels[LODIndex].FaceIntMaps.Num());
+			for (TMap<FName, TArray<int32>>::TConstIterator Iter = ClothSimulationModel.DeformableSimulationLodModels[LODIndex].FaceIntMaps.CreateConstIterator(); Iter; ++Iter)
 			{
 				FaceIntMaps.Emplace(Iter.Key().ToString(), TConstArrayView<int32>(Iter.Value()));
 			}
@@ -241,12 +241,12 @@ namespace UE::Chaos::ClothAsset
 
 	TConstArrayView<FMeshToMeshVertData> FClothSimulationMesh::GetTransitionUpSkinData(int32 LODIndex) const
 	{
-		return ClothSimulationModel.ClothSimulationLodModels[LODIndex].LODTransitionUpData;
+		return ClothSimulationModel.DeformableSimulationLodModels[LODIndex].LODTransitionUpData;
 	}
 
 	TConstArrayView<FMeshToMeshVertData> FClothSimulationMesh::GetTransitionDownSkinData(int32 LODIndex) const
 	{
-		return ClothSimulationModel.ClothSimulationLodModels[LODIndex].LODTransitionDownData;
+		return ClothSimulationModel.DeformableSimulationLodModels[LODIndex].LODTransitionDownData;
 	}
 
 	TSharedPtr<const FManagedArrayCollection> FClothSimulationMesh::GetManagedArrayCollection(int32 LODIndex) const

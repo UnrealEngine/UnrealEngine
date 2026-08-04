@@ -2,8 +2,8 @@
 
 #include "ChaosClothAsset/ClothAssetSKMClothingAssetFactory.h"
 #include "ChaosClothAsset/ClothAssetBase.h"
-#include "Engine/SkeletalMesh.h"
 #include "ChaosClothAsset/ClothAssetSKMClothingAsset.h"
+#include "Engine/SkeletalMesh.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ClothAssetSKMClothingAssetFactory)
 
@@ -17,17 +17,9 @@ const UClass* UChaosClothAssetSKMClothingAssetFactory::GetSupportedSourceAssetTy
 	return UChaosClothAssetBase::StaticClass();
 }
 
-TArray<UClothingAssetBase*> UChaosClothAssetSKMClothingAssetFactory::CreateFromSourceAsset(USkeletalMesh* TargetMesh, const UObject* SourceAsset) const
+UDeformableSKMClothingAssetBase* UChaosClothAssetSKMClothingAssetFactory::CreateClothingAssetForSource(USkeletalMesh* TargetMesh, FName AssetName, const UObject* SourceAsset) const
 {
-	TArray<UClothingAssetBase*> ClothingAssets;
-	if (const UChaosClothAssetBase* const ClothAsset = Cast<UChaosClothAssetBase>(SourceAsset))
-	{
-		const FName AssetName = StaticFindObject(UClothingAssetBase::StaticClass(), TargetMesh, *ClothAsset->GetName()) ?
-			MakeUniqueObjectName(TargetMesh, UClothingAssetBase::StaticClass(), ClothAsset->GetFName()) :
-			ClothAsset->GetFName();
-		UChaosClothAssetSKMClothingAsset* const ClothAssetSKMClothingAsset = NewObject<UChaosClothAssetSKMClothingAsset>(TargetMesh, AssetName);
-		ClothAssetSKMClothingAsset->SetAsset(Cast<UChaosClothAssetBase>(SourceAsset));
-		ClothingAssets.Emplace(ClothAssetSKMClothingAsset);
-	}
-	return ClothingAssets;
+	UChaosClothAssetSKMClothingAsset* const ClothAssetSKMClothingAsset = NewObject<UChaosClothAssetSKMClothingAsset>(TargetMesh, AssetName);
+	ClothAssetSKMClothingAsset->SetAsset(CastChecked<UChaosClothAssetBase>(SourceAsset));
+	return ClothAssetSKMClothingAsset;
 }

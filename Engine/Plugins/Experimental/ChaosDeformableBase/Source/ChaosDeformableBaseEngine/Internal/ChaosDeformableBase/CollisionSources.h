@@ -3,15 +3,14 @@
 #pragma once
 
 #include "ClothCollisionData.h"
-#include "Delegates/Delegate.h"
 
-#define UE_API CHAOSCLOTHASSETENGINE_API
+#define UE_API CHAOSDEFORMABLEBASEENGINE_API
 
 class USkinnedMeshComponent;
 class USkinnedAsset;
 class UPhysicsAsset;
 
-namespace UE::Chaos::ClothAsset
+namespace UE::Chaos::Deformable
 {
 	/**
 	 * Cloth collision source container.
@@ -28,13 +27,13 @@ namespace UE::Chaos::ClothAsset
 
 		UE_API void Remove(const USkinnedMeshComponent* SourceComponent, const UPhysicsAsset* SourcePhysicsAsset);
 
-		void AddExternalCollisions(const FClothCollisionData& InExternalCollisions);
+		UE_API void AddExternalCollisions(const FClothCollisionData& InExternalCollisions);
 
-		void ClearExternalCollisions();
+		UE_API void ClearExternalCollisions();
 
 		UE_API void Reset();
 
-		void SetOwnerComponent(USkinnedMeshComponent* InOwnerComponent);
+		UE_API void SetOwnerComponent(USkinnedMeshComponent* InOwnerComponent);
 
 		USkinnedMeshComponent* GetOwnerComponent() const
 		{
@@ -58,7 +57,6 @@ namespace UE::Chaos::ClothAsset
 			TWeakObjectPtr<const USkinnedAsset> CachedSkinnedAsset;
 			FClothCollisionData CachedCollisionData;
 			TArray<int32> CachedUsedBoneIndices;
-			uint32 BoneTransformRevisionNumber = 0;
 			bool bUseSphylsOnly = false;
 
 			FCollisionSource(
@@ -72,8 +70,6 @@ namespace UE::Chaos::ClothAsset
 		void ExtractSkinnedMeshCollisionData(FClothCollisionData& CollisionData);
 		void ExtractEnvironmentalCollisionData(FClothCollisionData& CollisionData);
 		void ExtractExternalCollisionData(FClothCollisionData& CollisionData);
-		bool IsCollisionDataUpToDate(int32 InVersion) const;
-		void MarkCollisionDataUpToDate(int32 InVersion);
 		void ResolveWeakComponentPtrs();
 
 		TWeakObjectPtr<USkinnedMeshComponent> OwnerComponent;
@@ -98,13 +94,19 @@ namespace UE::Chaos::ClothAsset
 		UE_API void ExtractCollisionData();
 
 	protected:
+		bool IsCollisionDataUpToDate() const;
+		void MarkCollisionDataUpToDate();
+
 		FCollisionSources& CollisionSources;
 		FClothCollisionData SkinnedMeshCollisionData;
 		FClothCollisionData EnvironmentalCollisionData;
 		FClothCollisionData ExternalCollisionData;
 
 		FClothCollisionData CollisionData;
+		// Last observed source version, per proxy so that proxies sharing one FCollisionSources refresh independently.
 		int32 Version = INDEX_NONE;
+		// Per-source bone transform revision numbers observed at the last extraction, parallel to FCollisionSources::CollisionSources.
+		TArray<uint32> ObservedBoneRevisions;
 	};
 }
 

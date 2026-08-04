@@ -4,8 +4,8 @@
 
 #include "ChaosClothAsset/ClothComponentAdapter.h"
 #include "ChaosClothAsset/ClothSimulationProxy.h"
+#include "ChaosDeformableBase/DeformableSKMClothingSimulationFactoryBase.h"
 #include "ClothingSimulationInterface.h"
-#include "ClothingSimulationFactory.h"
 #include "UObject/GCObject.h"
 #include "ClothAssetSKMClothingSimulation.generated.h"
 
@@ -117,10 +117,10 @@ namespace UE::Chaos::ClothAsset
 		}
 		virtual TArray<const UChaosClothAssetBase*> GetAssets() const override;
 		virtual TSharedPtr<const FChaosClothSimulationModel> GetActiveClothSimulationModel(const UChaosClothAssetBase* Asset, int32 ModelIndex) const override;
-		virtual int32 GetSimulationGroupId(const UChaosClothAssetBase* Asset, int32 ModelIndex) const override;
+		virtual int32 GetSimulationGroupId(const UChaosDeformableAssetBase* Asset, int32 ModelIndex) const override;
 		virtual int32 GetNextLinkedSimulationGroupId(int32 PrevSimulationGroupId) const override;
 		virtual const FReferenceSkeleton* GetReferenceSkeleton() const override;
-		virtual EClothingTeleportMode GetClothTeleportMode() const override;
+		virtual EClothingTeleportMode GetTeleportMode() const override;
 		virtual bool IsSimulationEnabled() const override;
 		virtual bool IsSimulationSuspended() const override;
 
@@ -132,8 +132,8 @@ namespace UE::Chaos::ClothAsset
 		{
 			return RestLengthsMorphTargetName;
 		}
-		virtual float GetClothGeometryScale() const override;
-		virtual const TArray<TSharedPtr<const FManagedArrayCollection>>& GetPropertyCollections(const UChaosClothAssetBase* Asset, int32 ModelIndex) const override;
+		virtual float GetGeometryScale() const override;
+		virtual const TArray<TSharedPtr<const FManagedArrayCollection>>& GetPropertyCollections(const UChaosDeformableAssetBase* Asset, int32 ModelIndex) const override;
 		virtual const TArray<TSharedPtr<const FManagedArrayCollection>>& GetSolverPropertyCollections() const override;
 		virtual void ClearPropertyCollectionsDirtyFlags(int32 LodIndex) const override;
 		virtual bool HasAnySimulationMeshData(int32 LodIndex) const override;
@@ -164,7 +164,7 @@ namespace UE::Chaos::ClothAsset
 }  // namespace UE::Chaos::ClothAsset
 
 UCLASS(MinimalAPI)
-class UChaosClothAssetSKMClothingSimulationFactory final : public UClothingSimulationFactory
+class UChaosClothAssetSKMClothingSimulationFactory final : public UDeformableSKMClothingSimulationFactoryBase
 {
 	GENERATED_BODY()
 
@@ -179,11 +179,6 @@ private:
 		return static_cast<IClothingSimulationInterface*>(new UE::Chaos::ClothAsset::FSKMClothingSimulation());
 	}
 
-	virtual void DestroySimulation(IClothingSimulationInterface* Simulation) const override
-	{
-		delete Simulation;
-	}
-
 	virtual bool SupportsAsset(const UClothingAssetBase* Asset) const override;
 
 	virtual bool SupportsRuntimeInteraction() const override
@@ -192,15 +187,5 @@ private:
 	}
 
 	virtual UClothingSimulationInteractor* CreateInteractor() override;
-
-	virtual TArrayView<const TSubclassOf<UClothConfigBase>> GetClothConfigClasses() const override
-	{
-		return TArrayView<const TSubclassOf<UClothConfigBase>>();
-	}
-
-	const UEnum* GetWeightMapTargetEnum() const override
-	{
-		return nullptr;
-	}
 	//~ End UClothingSimulationFactory Interface
 };

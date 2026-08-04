@@ -26,6 +26,8 @@ public class ChaosClothAssetTools : ModuleRules
 				"ChaosClothEditor",  // For Chaos::FSimulationEditorExtender
 				"ChaosClothAsset",
 				"ChaosClothAssetEngine",
+				"ChaosDeformableBaseEngine",
+				"ChaosDeformableBaseTools",
 				"DataflowEditor",
 				"DataflowEngine",
 				"SlateCore",

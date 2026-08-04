@@ -3,6 +3,7 @@
 #pragma once
 
 #include "ChaosClothAsset/ClothComponentAdapter.h"
+#include "ChaosDeformableBase/DeformableSimulationPropertiesBase.h"
 #include "Containers/Array.h"
 #include "Components/SkinnedMeshComponent.h"
 #include "Dataflow/Interfaces/DataflowPhysicsSolver.h"
@@ -28,7 +29,6 @@ namespace UE::Chaos::ClothAsset
 {
 	class FClothSimulationProxy;
 	class FClothComponentCacheAdapter;
-	class FCollisionSources;
 }
 
 /**
@@ -36,14 +36,12 @@ namespace UE::Chaos::ClothAsset
  * These get created per cloth asset/outfit piece when the component is registered.
  */
 USTRUCT()
-struct FChaosClothSimulationProperties final
+struct FChaosClothSimulationProperties final : public FChaosDeformableSimulationPropertiesBase
 {
 	GENERATED_BODY()
 
 	UPROPERTY(Transient)
 	TObjectPtr<UChaosClothAssetInteractor> ClothOutfitInteractor;
-	TArray<TSharedPtr<const FManagedArrayCollection>> PropertyCollections;
-	TArray<TSharedPtr<::Chaos::Softs::FCollectionPropertyFacade>> CollectionPropertyFacades;
 
 	FChaosClothSimulationProperties() = default;
 	explicit FChaosClothSimulationProperties(const TArray<TSharedRef<const FManagedArrayCollection>>& AssetPropertyCollections)
@@ -128,21 +126,22 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "ClothComponent", Meta = (Keywords = "Chaos Cloth Reset Rest Length Morph Target"))
 	void ResetRestLengthsWithMorphTarget(const FString& MorphTargetName) { bResetRestLengthsFromMorphTarget = true; ResetRestLengthsMorphTargetName = MorphTargetName; }
 
-	/** Return whether teleport is currently requested. Use GetClothTeleportMode to get teleport mode including any auto-teleport based on teleport thresholds. */
+	/** Return whether teleport is currently requested. Use GetTeleportMode to get teleport mode including any auto-teleport based on teleport thresholds. */
 	bool NeedsTeleport() const { return bTeleport || bTeleportOnce; }
 
-	/** Return whether reseting the pose is currently requested. Use GetClothTeleportMode to get teleport mode including any auto-teleport based on teleport thresholds*/
+	/** Return whether reseting the pose is currently requested. Use GetTeleportMode to get teleport mode including any auto-teleport based on teleport thresholds*/
 	bool NeedsReset() const { return bReset || bResetOnce; }
 
 	/** Part of the IClothComponentAdapter implementation. */
 	virtual bool NeedsResetRestLengths() const override { return bResetRestLengthsFromMorphTarget; }
 	virtual const FString& GetRestLengthsMorphTargetName() const override { return ResetRestLengthsMorphTargetName; }
 
-	/**
-	 * Get currently calculated teleport mode.
-	 * Part of the IClothComponentAdapter implementation.
-	 */
-	virtual EClothingTeleportMode GetClothTeleportMode() const override { return ClothTeleportMode; }
+	/** Get currently calculated teleport mode. */
+	UE_DEPRECATED(6.0, "Use GetTeleportMode() instead.")
+	virtual EClothingTeleportMode GetClothTeleportMode() const { return ClothTeleportMode; }
+
+	/** Part of the IClothComponentAdapter implementation. */
+	virtual EClothingTeleportMode GetTeleportMode() const override { return ClothTeleportMode; }
 
 	/** Stop the simulation, and keep the cloth in its last pose. */
 	UFUNCTION(CallInEditor, BlueprintCallable, Category = "ClothComponent", Meta = (UnsafeDuringActorConstruction, Keywords = "Chaos Cloth Simulation Suspend"))
@@ -215,7 +214,7 @@ public:
 	 * Return all collision sources currently assigned to this component.
 	 * Part of the IClothComponentAdapter implementation.
 	 */
-	virtual UE::Chaos::ClothAsset::FCollisionSources& GetCollisionSources() const override { return *CollisionSources; }
+	virtual UE::Chaos::Deformable::FCollisionSources& GetCollisionSources() const override { return *CollisionSources; }
 
 	/** Set whether or not to collide with the environment. */
 	UFUNCTION(BlueprintCallable, Category = "ClothComponent", Meta = (Keywords = "Chaos Cloth Collide Environment"))
@@ -266,10 +265,13 @@ public:
 	 * This scale is applied to all cloth geometry (e.g., cloth meshes and collisions) in order to simulate in a different scale space than world.
 	 * This scale is not applied to distance-based simulation parameters such as MaxDistance.
 	 * This property is currently only read by the cloth solver when creating cloth actors, but may become animatable in the future.
-	 * Part of the IClothComponentAdapter implementation.
 	 */
-	virtual float GetClothGeometryScale() const override { return ClothGeometryScale; }
+	UE_DEPRECATED(6.0, "Use GetGeometryScale() instead.")
+	virtual float GetClothGeometryScale() const { return ClothGeometryScale; }
 	void SetClothGeometryScale(float Scale) { ClothGeometryScale = Scale; }
+
+	/** Part of the IClothComponentAdapter implementation. */
+	virtual float GetGeometryScale() const override { return ClothGeometryScale; }
 
 	/**
 	* Gets the teleportation distance threshold.
@@ -400,8 +402,8 @@ protected:
 	{
 		return GetAsset() ? TArray<const UChaosClothAssetBase*>{ GetAsset() } : TArray<const UChaosClothAssetBase*>{};
 	}
-	UE_API virtual int32 GetSimulationGroupId(const UChaosClothAssetBase* InAsset, int32 ModelIndex) const override;
-	virtual const TArray<TSharedPtr<const FManagedArrayCollection>>& GetPropertyCollections(const UChaosClothAssetBase* InAsset, int32 ModelIndex) const override
+	UE_API virtual int32 GetSimulationGroupId(const UChaosDeformableAssetBase* InAsset, int32 ModelIndex) const override;
+	virtual const TArray<TSharedPtr<const FManagedArrayCollection>>& GetPropertyCollections(const UChaosDeformableAssetBase* InAsset, int32 ModelIndex) const override
 	{
 		checkf(GetSimulationGroupId(InAsset, ModelIndex) != INDEX_NONE, TEXT("Invalid arguments"));
 		return GetPropertyCollections(ModelIndex);  // There's only this one asset for now, therefore this is the same as calling GetPropertyCollections(ModelIndex)
@@ -556,7 +558,7 @@ private:
 	FOnBoneTransformsFinalizedMultiCast OnBoneTransformsFinalizedMC;
 
 	// External sources for collision
-	TUniquePtr<UE::Chaos::ClothAsset::FCollisionSources> CollisionSources;
+	TUniquePtr<UE::Chaos::Deformable::FCollisionSources> CollisionSources;
 
 #if WITH_EDITOR
 	bool bTickOnceInEditor = false;

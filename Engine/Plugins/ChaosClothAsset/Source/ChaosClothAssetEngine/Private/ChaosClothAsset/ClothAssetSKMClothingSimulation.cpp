@@ -9,7 +9,7 @@
 #include "ChaosClothAsset/ClothComponent.h"  // For FChaosClothSimulationProperties  TODO: Move FChaosClothSimulationProperties to its own header file?
 #include "ChaosClothAsset/ClothSimulationModel.h"
 #include "ChaosClothAsset/ClothSimulationProxy.h"
-#include "ChaosClothAsset/CollisionSources.h"
+#include "ChaosDeformableBase/CollisionSources.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
 #include "HAL/IConsoleManager.h"
@@ -332,7 +332,7 @@ namespace UE::Chaos::ClothAsset
 		return IClothComponentAdapter::GetActiveClothSimulationModel(Asset, ModelIndex);
 	}
 
-	int32 FSKMClothingSimulation::GetSimulationGroupId(const UChaosClothAssetBase* Asset, int32 ModelIndex) const
+	int32 FSKMClothingSimulation::GetSimulationGroupId(const UChaosDeformableAssetBase* Asset, int32 ModelIndex) const
 	{
 		for (int32 Index = 0; Index < AssetClothSimulationProperties.Num(); ++Index)
 		{
@@ -381,7 +381,7 @@ namespace UE::Chaos::ClothAsset
 		return OwnerComponent->GetSkinnedAsset() ? &OwnerComponent->GetSkinnedAsset()->GetRefSkeleton() : nullptr;
 	}
 
-	EClothingTeleportMode FSKMClothingSimulation::GetClothTeleportMode() const
+	EClothingTeleportMode FSKMClothingSimulation::GetTeleportMode() const
 	{
 		checkf(OwnerComponent, TEXT("No actors, owner component not set. Call CreateActor first."));
 		return OwnerComponent->ClothTeleportMode;
@@ -399,13 +399,13 @@ namespace UE::Chaos::ClothAsset
 		return OwnerComponent->IsClothingSimulationSuspended();
 	}
 
-	float FSKMClothingSimulation::GetClothGeometryScale() const
+	float FSKMClothingSimulation::GetGeometryScale() const
 	{
 		checkf(OwnerComponent, TEXT("No actors, owner component not set. Call CreateActor first."));
 		return OwnerComponent->ClothGeometryScale;
 	}
 
-	const TArray<TSharedPtr<const FManagedArrayCollection>>& FSKMClothingSimulation::GetPropertyCollections(const UChaosClothAssetBase* Asset, int32 ModelIndex) const
+	const TArray<TSharedPtr<const FManagedArrayCollection>>& FSKMClothingSimulation::GetPropertyCollections(const UChaosDeformableAssetBase* Asset, int32 ModelIndex) const
 	{
 		const int32 SimulationGroupId = GetSimulationGroupId(Asset, ModelIndex);
 		checkf(SimulationGroupId != INDEX_NONE, TEXT("Invalid arguments"));

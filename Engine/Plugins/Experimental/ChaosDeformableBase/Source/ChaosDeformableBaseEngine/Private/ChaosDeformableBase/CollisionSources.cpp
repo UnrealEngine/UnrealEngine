@@ -1,13 +1,14 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
-#include "ChaosClothAsset/CollisionSources.h"
+#include "ChaosDeformableBase/CollisionSources.h"
 
+// ChaosCloth is required only for FClothingSimulationCollider::ExtractPhysicsAssetCollision, shared here to avoid duplicating the physics asset extraction code.
 #include "ChaosCloth/ChaosClothingSimulationCollider.h"
 #include "Components/SkinnedMeshComponent.h"
 #include "Engine/SkinnedAsset.h"
 #include "PhysicsEngine/EnvironmentalCollisions.h"
 #include "PhysicsEngine/PhysicsAsset.h"
 
-namespace UE::Chaos::ClothAsset
+namespace UE::Chaos::Deformable
 {
 	FCollisionSources::FCollisionSources(USkinnedMeshComponent* InOwnerComponent, bool bInCollideWithEnvironment)
 		: OwnerComponent(InOwnerComponent)
@@ -18,8 +19,6 @@ namespace UE::Chaos::ClothAsset
 
 	void FCollisionSources::Add(USkinnedMeshComponent* SourceComponent, const UPhysicsAsset* SourcePhysicsAsset, bool bUseSphylsOnly)
 	{
-		using namespace UE::Chaos::ClothAsset;
-
 		if (OwnerComponent.IsValid() && SourceComponent && SourcePhysicsAsset)
 		{
 			FCollisionSource* const FoundCollisionSource = CollisionSources.FindByPredicate(
@@ -45,8 +44,6 @@ namespace UE::Chaos::ClothAsset
 
 	void FCollisionSources::Remove(const USkinnedMeshComponent* SourceComponent)
 	{
-		using namespace UE::Chaos::ClothAsset;
-
 		if (SourceComponent)
 		{
 			// Note: Stale prerequises are removed when in the QueueTickFunction once the source object has been destroyed.
@@ -65,8 +62,6 @@ namespace UE::Chaos::ClothAsset
 
 	void FCollisionSources::Remove(const USkinnedMeshComponent* SourceComponent, const UPhysicsAsset* SourcePhysicsAsset)
 	{
-		using namespace UE::Chaos::ClothAsset;
-
 		if (SourceComponent)
 		{
 			// Note: Stale prerequises are removed when in the QueueTickFunction once the source object has been destroyed.
@@ -118,40 +113,6 @@ namespace UE::Chaos::ClothAsset
 		}
 	}
 
-	bool FCollisionSources::IsCollisionDataUpToDate(int32 InVersion) const
-	{
-		if (InVersion != Version)
-		{
-			return false;
-		}
-
-		for (const FCollisionSource& CollisionSource : CollisionSources)
-		{
-			if (CollisionSource.ResolvedSourceComponent)
-			{
-				if (CollisionSource.BoneTransformRevisionNumber != CollisionSource.ResolvedSourceComponent->GetBoneTransformRevisionNumber())
-				{
-					return false;
-				}
-			}
-		}
-
-		return true;
-	}
-
-	void FCollisionSources::MarkCollisionDataUpToDate(int32 InVersion)
-	{
-		Version = InVersion;
-
-		for (FCollisionSource& CollisionSource : CollisionSources)
-		{
-			if (CollisionSource.ResolvedSourceComponent)
-			{
-				CollisionSource.BoneTransformRevisionNumber = CollisionSource.ResolvedSourceComponent->GetBoneTransformRevisionNumber();
-			}
-		}
-	}
-
 	void FCollisionSources::ResolveWeakComponentPtrs()
 	{
 		for (FCollisionSource& CollisionSource : CollisionSources)
@@ -177,16 +138,49 @@ namespace UE::Chaos::ClothAsset
 		CollisionData = ExternalCollisions;
 	}
 
+	bool FCollisionSourcesProxy::IsCollisionDataUpToDate() const
+	{
+		if (Version != CollisionSources.Version || ObservedBoneRevisions.Num() != CollisionSources.CollisionSources.Num())
+		{
+			return false;
+		}
+
+		for (int32 SourceIndex = 0; SourceIndex < ObservedBoneRevisions.Num(); ++SourceIndex)
+		{
+			const FCollisionSources::FCollisionSource& CollisionSource = CollisionSources.CollisionSources[SourceIndex];
+			// An expired source resolves to revision 0 so that its removal from the aggregate registers as stale.
+			const uint32 BoneTransformRevisionNumber = CollisionSource.ResolvedSourceComponent ? CollisionSource.ResolvedSourceComponent->GetBoneTransformRevisionNumber() : 0;
+			if (ObservedBoneRevisions[SourceIndex] != BoneTransformRevisionNumber)
+			{
+				return false;
+			}
+		}
+
+		return true;
+	}
+
+	void FCollisionSourcesProxy::MarkCollisionDataUpToDate()
+	{
+		Version = CollisionSources.Version;
+
+		ObservedBoneRevisions.SetNum(CollisionSources.CollisionSources.Num());
+		for (int32 SourceIndex = 0; SourceIndex < ObservedBoneRevisions.Num(); ++SourceIndex)
+		{
+			const FCollisionSources::FCollisionSource& CollisionSource = CollisionSources.CollisionSources[SourceIndex];
+			ObservedBoneRevisions[SourceIndex] = CollisionSource.ResolvedSourceComponent ? CollisionSource.ResolvedSourceComponent->GetBoneTransformRevisionNumber() : 0;
+		}
+	}
+
 	void FCollisionSourcesProxy::ExtractCollisionData()
 	{
 		bool bCollisionDataChanged = false;
 
 		CollisionSources.ResolveWeakComponentPtrs();
 
-		if (!CollisionSources.IsCollisionDataUpToDate(Version))
+		if (!IsCollisionDataUpToDate())
 		{
 			CollisionSources.ExtractSkinnedMeshCollisionData(SkinnedMeshCollisionData);
-			CollisionSources.MarkCollisionDataUpToDate(Version);
+			MarkCollisionDataUpToDate();
 			bCollisionDataChanged = true;
 		}
 
@@ -217,12 +211,7 @@ namespace UE::Chaos::ClothAsset
 		: SourceComponent(InSourceComponent)
 		, SourcePhysicsAsset(InSourcePhysicsAsset)
 		, bUseSphylsOnly(bInUseSphylsOnly)
-	{
-		if (InSourceComponent)
-		{
-			BoneTransformRevisionNumber = InSourceComponent->GetBoneTransformRevisionNumber();
-		}
-	}
+	{}
 
 	void FCollisionSources::FCollisionSource::ExtractCollisionData(const USkinnedMeshComponent& InOwnerComponent, FClothCollisionData& CollisionData)
 	{
@@ -246,6 +235,7 @@ namespace UE::Chaos::ClothAsset
 					::Chaos::FClothCollisionDataExtended ExtendedData;
 					TArray<int32> UsedSubBoneIndices;
 
+					// Extract collisions
 					constexpr bool bSkipMissingBones = true;
 					::Chaos::FClothingSimulationCollider::ExtractPhysicsAssetCollision(
 						PhysicsAsset,
@@ -284,4 +274,4 @@ namespace UE::Chaos::ClothAsset
 			}
 		}
 	}
-}  // End namespace UE::Chaos::ClothAsset
+}  // End namespace UE::Chaos::Deformable

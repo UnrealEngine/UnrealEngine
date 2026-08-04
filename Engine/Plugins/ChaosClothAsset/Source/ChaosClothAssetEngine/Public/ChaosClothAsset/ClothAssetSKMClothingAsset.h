@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "ClothingAssetBase.h"
+#include "ChaosDeformableBase/DeformableSKMClothingAssetBase.h"
 #include "ClothAssetSKMClothingAsset.generated.h"
 
 #define UE_API CHAOSCLOTHASSETENGINE_API
@@ -15,7 +15,7 @@ class UChaosClothAssetBase;
  * Clothing Data implementation for the Cloth/Outfit Asset.
  */
 UCLASS(BlueprintType, MinimalAPI)
-class UChaosClothAssetSKMClothingAsset final : public UClothingAssetBase
+class UChaosClothAssetSKMClothingAsset final : public UDeformableSKMClothingAssetBase
 {
 	GENERATED_BODY()
 public:
@@ -28,14 +28,8 @@ public:
 	 * @param InAsset The new asset to set.
 	 */
 	UE_API void SetAsset(const UChaosClothAssetBase* InAsset);
-
-	/**
-	 * Call this function whenever the Cloth or Outfit Asset has changed (e.g. once rebuilt in Dataflow).
-	 * @param bReregisterComponents Whether to reregister the dependent components. When set to false, the registration must be carried outside of this function call.
-	 */
-	UE_API void OnAssetChanged(const bool bReregisterComponents = true);
 #endif
-	
+
 	/** Return the underlaying Cloth or Outfit Asset used in this clothing data. */
 	const UChaosClothAssetBase* GetAsset() const
 	{
@@ -45,63 +39,48 @@ public:
 	/** Return the index of the simulation model used from the Cloth or Outfit Asset. */
 	int32 GetClothSimulationModelIndex() const
 	{
-		return ClothSimulationModelIndex;
+		return GetSimulationModelIndex();
 	}
 
-	const TSharedPtr<const FChaosClothSimulationModel>& GetTransientSimulationModel() const;
-
-	bool HasAnySimulationMeshData(const int32 LODIndex) const;
+	UE_API const TSharedPtr<const FChaosClothSimulationModel>& GetTransientSimulationModel() const;
 
 private:
-	//~ Begin UObject Interface
+	//~ Begin UDeformableSKMClothingAssetBase Interface
+	virtual const UChaosDeformableAssetBase* GetAssetBase() const override;
+	virtual int32 GetNumSimulationModels() const override;
+	virtual FName GetSimulationModelNameForIndex(int32 ModelIndex) const override;
+	virtual FGuid GetSimulationModelGuidForIndex(int32 ModelIndex) const override;
+	virtual bool ModelHasBindableData(int32 ModelIndex, int32 LODIndex) const override;
+	virtual TArray<FName> GetModelUsedBoneNames(int32 ModelIndex) const override;
 #if WITH_EDITOR
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
-	//~ End UObject Interface
+	virtual bool GenerateDeformerMappings(USkeletalMesh& SkeletalMesh, FSkeletalMeshLODModel& SkeletalMeshLODModel, FSkelMeshSection& SkelMeshSection, int32 AssetLodIndex) override;
+#endif
+	virtual void ResetTransientSimulationModel() override
+	{
+		TransientSimulationModel.Reset();
+	}
+	virtual void RebuildTransientSimulationModel(const USkeletalMesh& SkeletalMesh) override;
+	//~ End UDeformableSKMClothingAssetBase Interface
 
 	//~ Begin UClothingAssetBase Interface
-	virtual bool BindToSkeletalMesh(USkeletalMesh* SkeletalMesh, const int32 MeshLodIndex, const int32 SectionIndex, const int32 AssetLodIndex) override;
-	virtual void UnbindFromSkeletalMesh(USkeletalMesh* SkeletalMesh, const int32 MeshLodIndexx, const int32 SectionIndex) override;
-	virtual void UpdateAllLODBiasMappings(USkeletalMesh* SkeletalMesh) override;
+#if WITH_EDITOR
 	virtual void GetSimulationMesh(const int32 InMeshLodIndex, TArray<FVector3f>& OutPositions, TArray<uint32>& OutIndices, TArray<float>& OutMaxDistances) const override;
 	virtual TArray<TPair<FText, FText>> GetStats() const override;
 	virtual USkinnedAsset* GetSkinnedAssetDependency() const override;
 #endif  // #if WITH_EDITOR
-	virtual void RefreshBoneMapping(USkeletalMesh* SkeletalMesh) override;
-	virtual bool IsValid() const override
-	{
-		return GetClothSimulationModelIndex() != INDEX_NONE;
-	}
-	virtual void PostUpdateAllAssets() override {}
 	//~ End UClothingAssetBase Interface
 
+	//~ Begin UObject Interface
 #if WITH_EDITOR
-	void OnModelChanged();
-
-	FName GetClothSimulationModelName() const;
-	FGuid GetClothSimulationModelGuid() const;
-#endif  // #if WITH_EDITOR
-
-	UFUNCTION(CallInEditor)
-	TArray<FString> GetClothSimulationModelIds() const;
+	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+#endif
+	//~ End UObject Interface
 
 	/** Cloth or Outfit Asset to use with this Skeletal Mesh. */
 	UPROPERTY(EditAnywhere, Category = "Chaos Cloth Asset")
 	TObjectPtr<const UChaosClothAssetBase> Asset;
 
-#if WITH_EDITORONLY_DATA
-	/**
-	 * The Simulation Model to use for this Clothing Data. Useful for Outfit Assets that may contain multiple models.
-	 * The name is followed by the model GUID, since it is technically possible to have two pieces of clothing with the same name in an Outfit Asset.
-	 */
-	UPROPERTY(EditAnywhere, Category = "Chaos Cloth Asset", Meta = (DisplayName = "Cloth Simulation Model", GetOptions = "GetClothSimulationModelIds"))
-	FString ClothSimulationModelId;
-#endif  // #if WITH_EDITORONLY_DATA
-
-	UPROPERTY()
-	int32 ClothSimulationModelIndex = INDEX_NONE;
-
 	TSharedPtr<const FChaosClothSimulationModel> TransientSimulationModel;
-
 };
 
 #undef UE_API

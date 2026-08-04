@@ -9,7 +9,7 @@
 #include "ChaosClothAsset/ClothSimulationContext.h"
 #include "ChaosClothAsset/ClothSimulationMesh.h"
 #include "ChaosClothAsset/ClothSimulationModel.h"
-#include "ChaosClothAsset/CollisionSources.h"
+#include "ChaosDeformableBase/CollisionSources.h"
 #include "ChaosCloth/ChaosClothingSimulationCloth.h"
 #include "ChaosCloth/ChaosClothingSimulationCollider.h"
 #include "ChaosCloth/ChaosClothingSimulationConfig.h"
@@ -17,7 +17,6 @@
 #include "ChaosCloth/ChaosClothVisualization.h"
 #include "Engine/SkinnedAssetCommon.h"
 #include "Misc/ScopeExit.h"
-#include "PhysicsEngine/PhysicsSettings.h"
 #include "PhysicsField/PhysicsFieldComponent.h"
 #include "Rendering/SkeletalMeshRenderData.h"
 #include "ClothingSimulation.h"
@@ -128,7 +127,6 @@ namespace UE::Chaos::ClothAsset
 		, CollisionSourcesProxy(MakeUnique<FCollisionSourcesProxy>(ClothComponentAdapter.GetCollisionSources()))
 		, Solver(nullptr)
 		, Visualization(nullptr)
-		, MaxDeltaTime(UPhysicsSettings::Get()->MaxPhysicsDeltaTime)
 	{
 	}
 
@@ -276,22 +274,6 @@ namespace UE::Chaos::ClothAsset
 		NumCloths = LocalNumCloths;
 		NumKinematicParticles = LocalNumKinematicParticles;
 		NumDynamicParticles = LocalNumDynamicParticles;
-	}
-
-	void FClothSimulationProxy::WaitForParallelInitialization_GameThread()
-	{
-		check(IsInGameThread());
-		using namespace ::Chaos;
-		if (IsValidRef(ParallelInitializationTask))
-		{
-			TRACE_CPUPROFILER_EVENT_SCOPE(ClothSimulationProxy_CompleteInitialization);
-			CSV_SCOPED_SET_WAIT_STAT(Cloth);
-
-			FTaskGraphInterface::Get().WaitUntilTaskCompletes(ParallelInitializationTask, ENamedThreads::GameThread);
-
-			// No longer need this task, it has completed
-			ParallelInitializationTask.SafeRelease();
-		}
 	}
 
 	void FClothSimulationProxy::CompleteInitialization_GameThread()

@@ -19,11 +19,20 @@
 			"Name": "ChaosDeformableBaseEngine",
 			"Type": "Runtime",
 			"LoadingPhase": "Default"
+		},
+		{
+			"Name": "ChaosDeformableBaseTools",
+			"Type": "Editor",
+			"LoadingPhase": "Default"
 		}
 	],
 	"Plugins": [
 		{
 			"Name": "Dataflow",
+			"Enabled": true
+		},
+		{
+			"Name": "ChaosCloth",
 			"Enabled": true
 		}
 	]
