@@ -97,6 +97,10 @@ class USpecPipelineFixture : public UModularSpec
 
 public:
 	virtual void Define() override;
+
+	// Its share this spec object, so the leak check needs to know the It that requests the skip already ran.
+	UPROPERTY(Transient)
+	bool bSkipRequestItDispatched = false;
 };
 
 UCLASS()

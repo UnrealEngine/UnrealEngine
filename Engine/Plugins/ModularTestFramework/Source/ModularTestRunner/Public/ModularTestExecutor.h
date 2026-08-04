@@ -48,6 +48,9 @@ public:
 	/** Records a failed prerequisite suite: companion always (the "Then" gate is always live), plugin only under -TestDependencies. */
 	static MODULARTESTRUNNER_API void RecordPrereqSuiteFailure(const FString& Companion, const FString& PluginName, bool bTestDependenciesEnabled, TSet<FString>& OutFailedCompanions, TSet<FString>& OutFailedPlugins);
 
+	/** True when a test's MarkSkipped request should report Skipped. Errors outrank the request so a skip cannot mask a failure. */
+	static MODULARTESTRUNNER_API bool ShouldReportMidRunSkip(bool bSkipRequested, bool bHasUnexpectedErrors, bool bMetExpectedErrors);
+
 	/** Cancels any active test flow and tears down the current hot bucket. */
 	void CancelCurrentRun();
 

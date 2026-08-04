@@ -206,6 +206,24 @@ void USpecPipelineFixture::Define()
 		{
 			TEST_ASSERT_TRUE(TEXT("It body executed via executor RunTest phase"), true);
 		});
+
+		// Its dispatch in path-sorted order, so this name must sort before the leak check below.
+		It(TEXT("MarkSkippedRequestsSkipOnThisDispatch"), [this]()
+		{
+			bSkipRequestItDispatched = true;
+			MarkSkipped(TEXT("mid-run skip request from a spec It"));
+
+			TEST_ASSERT_TRUE(TEXT("MarkSkipped recorded the request on this dispatch"), IsSkipRequested());
+			TEST_ASSERT_EQUAL_STRING(TEXT("Skip reason recorded"), GetSkipReason(), TEXT("mid-run skip request from a spec It"));
+		});
+
+		It(TEXT("NextItDoesNotInheritTheSkipRequest"), [this]()
+		{
+			TEST_REQUIRE_TRUE(TEXT("The It that requests a skip dispatched before this one"), bSkipRequestItDispatched);
+
+			TEST_ASSERT_FALSE(TEXT("Skip request did not leak from the previous It"), IsSkipRequested());
+			TEST_ASSERT_TRUE(TEXT("Skip reason did not leak from the previous It"), GetSkipReason().IsEmpty());
+		});
 	});
 }
 

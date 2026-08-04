@@ -516,6 +516,35 @@ void USelfTest_SkipAndXfail::RunTest_Implementation(UModularTestSuite* Suite)
 		Inner->MarkExpectedFailure(TEXT("reason"));
 		AssertFalse(TEXT("Xfail instance has no errors before failure"), Inner->HasErrors());
 	}
+
+	{
+		UModularTest* Inner = NewObject<USelfTest_SkipAndXfail>(GetTransientPackage());
+		AssertFalse(TEXT("Fresh instance has no skip request"), Inner->IsSkipRequested());
+		AssertTrue(TEXT("Fresh instance has no skip reason"), Inner->GetSkipReason().IsEmpty());
+
+		Inner->MarkSkipped(TEXT("backend cannot host this op"));
+		AssertTrue(TEXT("MarkSkipped sets flag"), Inner->IsSkipRequested());
+		AssertEqual_String(TEXT("Skip reason recorded"), Inner->GetSkipReason(), TEXT("backend cannot host this op"));
+		AssertFalse(TEXT("MarkSkipped records no errors"), Inner->HasErrors());
+	}
+
+	{
+		UModularTest* Inner = NewObject<USelfTest_SkipAndXfail>(GetTransientPackage());
+		Inner->MarkSkipped(TEXT("reason"));
+		Inner->ClearDiagnostics();
+
+		AssertFalse(TEXT("ClearDiagnostics drops the skip request"), Inner->IsSkipRequested());
+		AssertTrue(TEXT("ClearDiagnostics drops the skip reason"), Inner->GetSkipReason().IsEmpty());
+	}
+
+	{
+		UModularTest* Inner = NewObject<USelfTest_SkipAndXfail>(GetTransientPackage());
+		Inner->AddError(TEXT("intentional error recorded before the skip request"));
+		Inner->MarkSkipped(TEXT("skip requested after an error"));
+
+		AssertTrue(TEXT("MarkSkipped does not drop a recorded error"), Inner->HasErrors());
+		AssertTrue(TEXT("MarkSkipped still records the request alongside the error"), Inner->IsSkipRequested());
+	}
 }
 
 void USelfTest_DiagnosticMessages::RunTest_Implementation(UModularTestSuite* Suite)
@@ -2620,6 +2649,31 @@ void USelfTest_TestConfig_Spec::Define()
 			TEST_ASSERT_TRUE(TEXT("C skips because B did not run"), bSkipC);
 			TEST_ASSERT_FALSE(TEXT("C's skip is reported as not-failed"), bPrereqFailed);
 			TEST_ASSERT_EQUAL_STRING(TEXT("C names B"), Prereq, TEXT("B"));
+		});
+	});
+
+	Describe(TEXT("Mid-run skip"), [this]()
+	{
+		It(TEXT("ShouldReportMidRunSkip reports a skip for a clean test that asked for one"), [this]()
+		{
+			TEST_ASSERT_TRUE(TEXT("Clean test with a skip request reports skipped"), FModularTestExecutor::ShouldReportMidRunSkip(true, false, true));
+		});
+
+		It(TEXT("ShouldReportMidRunSkip reports nothing when no skip was asked for"), [this]()
+		{
+			TEST_ASSERT_FALSE(TEXT("Clean test without a request is not a skip"), FModularTestExecutor::ShouldReportMidRunSkip(false, false, true));
+			TEST_ASSERT_FALSE(TEXT("Failing test without a request is not a skip"), FModularTestExecutor::ShouldReportMidRunSkip(false, true, true));
+		});
+
+		It(TEXT("ShouldReportMidRunSkip lets an unexpected error outrank the skip request"), [this]()
+		{
+			TEST_ASSERT_FALSE(TEXT("Unexpected error beats the skip request"), FModularTestExecutor::ShouldReportMidRunSkip(true, true, true));
+		});
+
+		It(TEXT("ShouldReportMidRunSkip lets an unmet expected error outrank the skip request"), [this]()
+		{
+			TEST_ASSERT_FALSE(TEXT("Unmet expected error beats the skip request"), FModularTestExecutor::ShouldReportMidRunSkip(true, false, false));
+			TEST_ASSERT_FALSE(TEXT("Both error kinds beat the skip request"), FModularTestExecutor::ShouldReportMidRunSkip(true, true, false));
 		});
 	});
 

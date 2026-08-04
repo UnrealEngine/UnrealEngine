@@ -495,6 +495,11 @@ void FModularTestExecutor::RecordPrereqSuiteFailure(const FString& Companion, co
 	}
 }
 
+bool FModularTestExecutor::ShouldReportMidRunSkip(bool bSkipRequested, bool bHasUnexpectedErrors, bool bMetExpectedErrors)
+{
+	return bSkipRequested && !bHasUnexpectedErrors && bMetExpectedErrors;
+}
+
 bool FModularTestExecutor::ShouldSkipEntireBucket(const FModularTestBucket& Bucket, bool& bOutSkipFromFailure) const
 {
 	bOutSkipFromFailure = false;
@@ -1610,6 +1615,17 @@ void FModularTestExecutor::FinishAndReport()
 		{
 			Info.AddEvent(Entry.Event, 0, false);
 		}
+	}
+
+	if (ShouldReportMidRunSkip(Test->IsSkipRequested(), bHasUnexpected, bMetExpected))
+	{
+		++NumSkipped;
+		Info.bSuccessful = true;
+		const FString SkipMessage = Test->GetSkipReason().IsEmpty() ? FString(TEXT("Skipped")) : FString::Printf(TEXT("Skipped: %ls"), *Test->GetSkipReason());
+		Info.AddEvent(FAutomationEvent(EAutomationEventType::Info, SkipMessage), 0, false);
+		LogModularTestResult(TestName, TEXT("skip"), Info.Duration);
+		EmitEndAndReport(MoveTemp(Info));
+		return;
 	}
 
 	if (bIsXFail)

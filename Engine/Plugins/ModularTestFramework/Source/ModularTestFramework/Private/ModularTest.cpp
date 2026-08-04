@@ -291,6 +291,16 @@ const FString& UModularTest::GetExpectedFailureReason() const
 	return ExpectedFailureReason;
 }
 
+bool UModularTest::IsSkipRequested() const
+{
+	return bSkipRequested;
+}
+
+const FString& UModularTest::GetSkipReason() const
+{
+	return SkipReason;
+}
+
 void UModularTest::SetPluginName(const FString& InPluginName)
 {
 	PluginName = InPluginName;
@@ -549,6 +559,8 @@ void UModularTest::ClearDiagnostics()
 	bFatalFailure = false;
 	bExpectedFailure = false;
 	ExpectedFailureReason.Empty();
+	bSkipRequested = false;
+	SkipReason.Empty();
 }
 
 void UModularTest::MarkExpectedFailure(const FString& Reason)
@@ -556,6 +568,13 @@ void UModularTest::MarkExpectedFailure(const FString& Reason)
 	bExpectedFailure = true;
 	ExpectedFailureReason = Reason;
 	UE_LOGF(LogModularTest, Display, "[%ls] XFAIL: %ls", *GetDisplayName().ToString(), *Reason);
+}
+
+void UModularTest::MarkSkipped(const FString& Reason)
+{
+	bSkipRequested = true;
+	SkipReason = Reason;
+	UE_LOGF(LogModularTest, Display, "[%ls] SKIP requested: %ls", *GetDisplayName().ToString(), *Reason);
 }
 
 void UModularTest::AddTelemetryData(const FString& DataPoint, double Measurement, const FString& Context)

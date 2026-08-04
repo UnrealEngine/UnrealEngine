@@ -108,6 +108,11 @@ public:
 
 	MODULARTESTFRAMEWORK_API const FString& GetExpectedFailureReason() const;
 
+	UFUNCTION(BlueprintCallable, Category = "Modular Test")
+	MODULARTESTFRAMEWORK_API bool IsSkipRequested() const;
+
+	MODULARTESTFRAMEWORK_API const FString& GetSkipReason() const;
+
 	/** Records an error. Test fails on any unexpected error. AddExpectedError patterns
 	 *  drop matching errors at add-time and tally for HasMetExpectedErrors. */
 	UFUNCTION(BlueprintCallable, Category = "Modular Test|Assertions")
@@ -127,6 +132,12 @@ public:
 	/** Mark this test as expected to fail. If it fails, reports as [XFAIL] (not a suite failure). */
 	UFUNCTION(BlueprintCallable, Category = "Modular Test")
 	MODULARTESTFRAMEWORK_API void MarkExpectedFailure(const FString& Reason);
+
+	/** Ask for this run of the test to report Skipped instead of a result. Errors recorded before or
+	 *  after still fail the test - a skip must not mask failures. Ignored from the suite lifecycle
+	 *  phases; the suite's SetShouldSkipTests owns skipping a whole bucket. */
+	UFUNCTION(BlueprintCallable, Category = "Modular Test")
+	MODULARTESTFRAMEWORK_API void MarkSkipped(const FString& Reason);
 
 	/** Register an expected error pattern. Errors matching are dropped at AddError time
 	 *  (not recorded, not counted as failures). Occurrence tallies feed HasMetExpectedErrors.
@@ -232,6 +243,8 @@ private:
 	bool bFatalFailure = false;
 	bool bExpectedFailure = false;
 	FString ExpectedFailureReason;
+	bool bSkipRequested = false;
+	FString SkipReason;
 };
 
 // Embeds __FILE__:__LINE__ into the What string for assertion diagnostics.
