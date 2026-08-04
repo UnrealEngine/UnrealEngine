@@ -36,11 +36,17 @@ struct FForeignControlPointData
 	TObjectPtr<UControlPointMeshComponent> MeshComponent = nullptr;
 
 	UPROPERTY()
-	TLazyObjectPtr<ULandscapeSplineControlPoint> Identifier;
+	TSoftObjectPtr<ULandscapeSplineControlPoint> IdentifierRef;
+
+	/** Deprecated - use IdentifierRef. Migrated in ULandscapeSplinesComponent::PostLoad. */
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	UPROPERTY()
+	TLazyObjectPtr<ULandscapeSplineControlPoint> Identifier_DEPRECATED;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	friend bool operator==(const FForeignControlPointData& LHS, const FForeignControlPointData& RHS)
 	{
-		return LHS.Identifier == RHS.Identifier;
+		return LHS.IdentifierRef == RHS.IdentifierRef;
 	}
 #endif
 };
@@ -58,11 +64,17 @@ struct FForeignSplineSegmentData
 	TArray<TObjectPtr<USplineMeshComponent>> MeshComponents;
 
 	UPROPERTY()
-	TLazyObjectPtr<ULandscapeSplineSegment> Identifier;
+	TSoftObjectPtr<ULandscapeSplineSegment> IdentifierRef;
+
+	/** Deprecated - use IdentifierRef. Migrated in ULandscapeSplinesComponent::PostLoad. */
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	UPROPERTY()
+	TLazyObjectPtr<ULandscapeSplineSegment> Identifier_DEPRECATED;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	friend bool operator==(const FForeignSplineSegmentData& LHS, const FForeignSplineSegmentData& RHS)
 	{
-		return LHS.Identifier == RHS.Identifier;
+		return LHS.IdentifierRef == RHS.IdentifierRef;
 	}
 #endif
 };
@@ -143,7 +155,7 @@ protected:
 
 	// Transient - rebuilt on load
 	TMap<UMeshComponent*, UObject*> MeshComponentLocalOwnersMap;
-	TMap<UMeshComponent*, TLazyObjectPtr<UObject>> MeshComponentForeignOwnersMap;
+	TMap<UMeshComponent*, TSoftObjectPtr<UObject>> MeshComponentForeignOwnersMap;
 #endif
 
 	// References to components owned by landscape splines in other levels
