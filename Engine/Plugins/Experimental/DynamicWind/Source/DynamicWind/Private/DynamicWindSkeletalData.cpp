@@ -13,6 +13,8 @@
 #include "Interfaces/ITargetPlatform.h"
 #include "Interfaces/ITargetPlatformManagerModule.h"
 #include "Misc/App.h"
+
+DEFINE_LOG_CATEGORY_STATIC(LogDynamicWindSkeletalData, Log, All);
 #endif
 
 // === Default authoring CVars ===
@@ -36,45 +38,47 @@ static TAutoConsoleVariable<float> CVarDefaultBranchBaseFrequency(
 	GDefaultPhysicsCVarChanged, ECVF_Default);
 
 static TAutoConsoleVariable<float> CVarDefaultBranchTipFrequency(
-	TEXT("DynamicWind.Default.Branch.TipFrequency"), 2.0f,
+	TEXT("DynamicWind.Default.Branch.TipFrequency"), 3.0f,
 	TEXT("Default branch flutter frequency at the chain tip (Hz). Set higher than BaseFrequency for whippier tips."),
 	GDefaultPhysicsCVarChanged, ECVF_Default);
 
 static TAutoConsoleVariable<float> CVarDefaultBranchTipFalloffPower(
-	TEXT("DynamicWind.Default.Branch.TipFalloffPower"), 0.2f,
+	TEXT("DynamicWind.Default.Branch.TipFalloffPower"), 1.0f,
 	TEXT("Default power curve on every Base to Tip lerp (Frequency, SettlingTime, MaxBend) for branch groups. ")
-	TEXT(">1 keeps base values longer along the chain; <1 transitions to tip values early. Default <1 because ")
-	TEXT("branches don't have a rigid 'rooted base' the way trunks do -- they're attached to a moving trunk ")
-	TEXT("and behave more uniformly tip-like along their length."),
+	TEXT("1 = linear base->tip. >1 keeps base values longer along the chain; <1 transitions to tip early."),
 	GDefaultPhysicsCVarChanged, ECVF_Default);
 
 static TAutoConsoleVariable<float> CVarDefaultBranchBaseSettlingTime(
-	TEXT("DynamicWind.Default.Branch.BaseSettlingTime"), 0.8f,
+	TEXT("DynamicWind.Default.Branch.BaseSettlingTime"), 1.0f,
 	TEXT("Default seconds for branch chain anchor motion to decay to ~5% after impulse."),
 	GDefaultPhysicsCVarChanged, ECVF_Default);
 
 static TAutoConsoleVariable<float> CVarDefaultBranchTipSettlingTime(
-	TEXT("DynamicWind.Default.Branch.TipSettlingTime"), 0.8f,
+	TEXT("DynamicWind.Default.Branch.TipSettlingTime"), 1.4f,
 	TEXT("Default seconds for branch chain tip motion to decay to ~5% after impulse."),
 	GDefaultPhysicsCVarChanged, ECVF_Default);
 
 static TAutoConsoleVariable<float> CVarDefaultBranchBaseMaxBend(
-	TEXT("DynamicWind.Default.Branch.BaseMaxBend"), 0.0f,
-	TEXT("Default branch max bend angle at the chain anchor (radians)."),
+	TEXT("DynamicWind.Default.Branch.BaseMaxBend"), 2.0f,
+	TEXT("Total bend budget for a whole branch at the chain base, in radians end to end (1.57 = 90 deg). ")
+	TEXT("Divided per bone by the chain's arc length when runtime bone data is written, producing the ")
+	TEXT("curvature the solver clamps, so it is independent of chain length and bone count. 0 = rigid."),
 	GDefaultPhysicsCVarChanged, ECVF_Default);
 
 static TAutoConsoleVariable<float> CVarDefaultBranchTipMaxBend(
-	TEXT("DynamicWind.Default.Branch.TipMaxBend"), 0.40f,
-	TEXT("Default branch max bend angle at the chain tip (radians)."),
+	TEXT("DynamicWind.Default.Branch.TipMaxBend"), 2.0f,
+	TEXT("Same budget at the chain tip, in radians end to end."),
 	GDefaultPhysicsCVarChanged, ECVF_Default);
 
 static TAutoConsoleVariable<float> CVarDefaultBranchLengthFrequencyVariation(
 	TEXT("DynamicWind.Default.Branch.LengthFrequencyVariation"), 0.5f,
-	TEXT("Default branch length-driven frequency variation. 0=uniform, 1=high contrast."),
+	TEXT("Exponent on f = authored * (1 m / branch path length) ^ this, so shorter branches sway faster. ")
+	TEXT("0 disables it; 1.0 is near-physical but drives the shortest branches into the frequency clamp. ")
+	TEXT("Path length is group-scoped, so it is independent of boning density."),
 	GDefaultPhysicsCVarChanged, ECVF_Default);
 
 static TAutoConsoleVariable<float> CVarDefaultBranchInertiaScale(
-	TEXT("DynamicWind.Default.Branch.InertiaScale"), 3.0f,
+	TEXT("DynamicWind.Default.Branch.InertiaScale"), 1.0f,
 	TEXT("Default branch modal inertia scale."),
 	GDefaultPhysicsCVarChanged, ECVF_Default);
 
@@ -84,13 +88,13 @@ static TAutoConsoleVariable<float> CVarDefaultTrunkBaseFrequency(
 	GDefaultPhysicsCVarChanged, ECVF_Default);
 
 static TAutoConsoleVariable<float> CVarDefaultTrunkTipFrequency(
-	TEXT("DynamicWind.Default.Trunk.TipFrequency"), 1.5f,
+	TEXT("DynamicWind.Default.Trunk.TipFrequency"), 1.0f,
 	TEXT("Default sway frequency at trunk tip in Hz."),
 	GDefaultPhysicsCVarChanged, ECVF_Default);
 
 static TAutoConsoleVariable<float> CVarDefaultTrunkTipFalloffPower(
-	TEXT("DynamicWind.Default.Trunk.TipFalloffPower"), 2.0f,
-	TEXT("Default power curve on trunk taper from base to tip."),
+	TEXT("DynamicWind.Default.Trunk.TipFalloffPower"), 1.0f,
+	TEXT("Default power curve on trunk taper from base to tip. 1 = linear."),
 	GDefaultPhysicsCVarChanged, ECVF_Default);
 
 static TAutoConsoleVariable<float> CVarDefaultTrunkBaseSettlingTime(
@@ -105,12 +109,12 @@ static TAutoConsoleVariable<float> CVarDefaultTrunkTipSettlingTime(
 
 static TAutoConsoleVariable<float> CVarDefaultTrunkBaseMaxBend(
 	TEXT("DynamicWind.Default.Trunk.BaseMaxBend"), 0.0f,
-	TEXT("Default trunk base max bend angle in radians."),
+	TEXT("Total bend budget for the trunk at its base, in radians end to end. 0 = rigid root (base cannot bend)."),
 	GDefaultPhysicsCVarChanged, ECVF_Default);
 
 static TAutoConsoleVariable<float> CVarDefaultTrunkTipMaxBend(
-	TEXT("DynamicWind.Default.Trunk.TipMaxBend"), 0.20f,
-	TEXT("Default trunk tip max bend angle in radians."),
+	TEXT("DynamicWind.Default.Trunk.TipMaxBend"), 1.5f,
+	TEXT("Same budget at the trunk top, in radians end to end."),
 	GDefaultPhysicsCVarChanged, ECVF_Default);
 
 static TAutoConsoleVariable<float> CVarDefaultTrunkInertiaScale(
@@ -309,14 +313,51 @@ void UDynamicWindSkeletalData::Serialize(FArchive& Ar)
 	Super::Serialize(Ar);
 }
 
-void UDynamicWindSkeletalData::RecalculateSkeletalDataHash()
+uint64 UDynamicWindSkeletalData::ComputeStateHash(const bool bIncludeBakedData)
 {
+	// Excluding the baked array by moving it aside -- rather than enumerating the authoring fields --
+	// keeps authoring properties added later covered automatically. A field omitted from a hand-written
+	// list would silently produce stale bakes, which is the worst failure mode for a DDC key.
+	TArray<FDynamicWindMeshBoneData> BakedData;
+	if (!bIncludeBakedData)
+	{
+		BakedData = MoveTemp(MeshBoneData);
+	}
+
 	TMemoryHasher<FXxHash64Builder, FXxHash64> Ar;
 	Ar.SetIsPersistent(true);
-	
+
 	Serialize(Ar);
-		
-	SkeletalDataHash = Ar.Finalize().Hash;
+
+	const uint64 Hash = Ar.Finalize().Hash;
+
+	if (!bIncludeBakedData)
+	{
+		MeshBoneData = MoveTemp(BakedData);
+	}
+
+	return Hash;
+}
+
+void UDynamicWindSkeletalData::RecalculateSkeletalDataHash()
+{
+#if WITH_EDITOR
+	// ComputeStateHash(false) temporarily moves MeshBoneData aside. Do not perform that swap while a
+	// preview worker may still be serializing into the same array. Cook tasks write their own
+	// per-platform arrays and must not be canceled by an editor-property hash refresh.
+	for (auto It = CacheTasksByKeyHash.CreateIterator(); It; ++It)
+	{
+		if (!It->Value->IsForCook())
+		{
+			It->Value->Cancel();
+			It->Value->Wait();
+			It.RemoveCurrent();
+		}
+	}
+#endif
+
+	SkeletalDataHash  = ComputeStateHash(/*bIncludeBakedData*/ true);
+	AuthoringDataHash = ComputeStateHash(/*bIncludeBakedData*/ false);
 }
 
 void UDynamicWindSkeletalData::PostLoad()
@@ -342,6 +383,16 @@ void UDynamicWindSkeletalData::BeginDestroy()
 void UDynamicWindSkeletalData::PostEditChangeProperty(FPropertyChangedEvent& Event)
 {
 	Super::PostEditChangeProperty(Event);
+
+	// Interactive changes fire continuously -- one per mouse move while a slider is dragged. Baking on
+	// each would queue a full AnalyzeSkeletalMesh per event, and every one of those re-enters
+	// BeginCacheDerivedData while the previous bake is still in flight. Wait for the committing
+	// ValueSet so a drag costs exactly one bake.
+	if ((Event.ChangeType & EPropertyChangeType::Interactive) != 0)
+	{
+		return;
+	}
+
 	RecalculateSkeletalDataHash();
 	RegenerateMeshBoneDataIfNeeded();
 }
@@ -362,6 +413,8 @@ void UDynamicWindSkeletalData::RegenerateMeshBoneDataIfNeeded()
 		MeshBoneData.Reset();
 		MeshBoneDataKeyHash = FIoHash();
 		MeshBoneDataByPlatformKeyHash.Empty();
+		AssemblyGatherAttemptsByKey.Empty();
+		bMeshBoneDataAssemblyIncomplete = false;
 		return;
 	}
 
@@ -398,8 +451,8 @@ bool UDynamicWindSkeletalData::IsCachedCookedPlatformDataLoaded(const ITargetPla
 
 	// If neither a finished bake nor an in-flight task exists for this platform, (re)start it. The initial
 	// BeginCacheForCookedPlatformData may have bailed because the outer mesh's build wasn't ready yet (cook
-	// requests register no listener). The cooker polls this function until it returns true, so we re-attempt
-	// the bake here. Reporting false until the bake actually lands also closes the previous premature-"loaded"
+	// requests get no compiling-manager deferral). The cooker polls this function until it returns true, so
+	// we re-attempt the bake here. Reporting false until the bake actually lands also closes the previous premature-"loaded"
 	// hole (no task => PollCacheDerivedData returns true) that let the save serialize empty MeshBoneData.
 	if (!MeshBoneDataByPlatformKeyHash.Contains(KeyHash) && !CacheTasksByKeyHash.Contains(KeyHash))
 	{
@@ -417,6 +470,26 @@ bool UDynamicWindSkeletalData::IsCachedCookedPlatformDataLoaded(const ITargetPla
 			MeshBoneDataByPlatformKeyHash.Remove(KeyHash);
 			EndCacheDerivedData(KeyHash);
 			return false;
+		}
+
+		// Same treatment for a base-mesh-only result: the platform entry was created before gathering, so
+		// leaving it would let the cook serialize incomplete data -- suppressing the DDC store alone does
+		// not prevent that. Drop it and report not-loaded so the cooker re-drives the bake. Bounded, because
+		// a deterministically bad assembly would otherwise never converge and would hang the cook; on
+		// exhaustion fall through and accept the degraded bake, but say so at Error.
+		if ((*Task)->Poll() && (*Task)->HasBaseMeshOnlyResult())
+		{
+			if (AssemblyGatherAttemptsByKey.FindRef(KeyHash).For(/*bForCook*/ true) < MaxAssemblyGatherAttempts)
+			{
+				MeshBoneDataByPlatformKeyHash.Remove(KeyHash);
+				EndCacheDerivedData(KeyHash);
+				return false;
+			}
+
+			UE_LOG(LogDynamicWindSkeletalData, Error,
+				TEXT("Cooking %s with base-mesh-only wind data: Nanite assembly geometry could not be gathered ")
+				TEXT("after %d attempts. Foliage driven by assembly geometry will under-respond to wind."),
+				*GetName(), MaxAssemblyGatherAttempts);
 		}
 	}
 
@@ -442,7 +515,20 @@ void UDynamicWindSkeletalData::ClearAllCachedCookedPlatformData()
 	check(CacheTasksByKeyHash.IsEmpty());
 
 	MeshBoneDataByPlatformKeyHash.Empty();
+	AssemblyGatherAttemptsByKey.Empty();
 	Super::ClearAllCachedCookedPlatformData();
+}
+
+static TAutoConsoleVariable<int32> CVarBakeIncludeAssemblyGeometry(
+	TEXT("DynamicWind.Bake.IncludeAssemblyGeometry"), -1,
+	TEXT("Global bake override for assembly-geometry inclusion: -1 = use each asset's ")
+	TEXT("bIncludeAssemblyGeometry property; 0 = force exclude; 1 = force include. Mixed into the DDC key."),
+	ECVF_Default);
+
+bool UDynamicWindSkeletalData::ResolveIncludeAssemblyGeometry() const
+{
+	const int32 Override = CVarBakeIncludeAssemblyGeometry.GetValueOnAnyThread();
+	return (Override < 0) ? bIncludeAssemblyGeometry : (Override != 0);
 }
 
 FIoHash UDynamicWindSkeletalData::CreateDerivedDataKeyHash(const ITargetPlatform* TargetPlatform) const
@@ -456,7 +542,7 @@ FIoHash UDynamicWindSkeletalData::CreateDerivedDataKeyHash(const ITargetPlatform
 	FMemoryHasherBlake3 Writer;
 
 	// Bump this GUID whenever the analyzer's logic or the FDynamicWindMeshBoneData layout changes.
-	FGuid AnalyzerVersion(0x9B2E4471, 0x6D5A12C0, 0x3F88E9A7, 0xC014B6D3);
+	FGuid AnalyzerVersion(0x8C31F4A2, 0x6D9B2E75, 0xA10106F3, 0x4E7A96B5);
 	Writer << AnalyzerVersion;
 
 	FString AssetHash = const_cast<USkeletalMesh*>(OuterMesh)->BuildDerivedDataKey(TargetPlatform);
@@ -468,16 +554,22 @@ FIoHash UDynamicWindSkeletalData::CreateDerivedDataKeyHash(const ITargetPlatform
 	float MinDominantWeight = DefaultSettings.MinDominantWeight;
 	float LeafThicknessFallback = DefaultSettings.LeafThicknessFallback;
 	float SurfaceToProjectedAreaScale = DefaultSettings.SurfaceToProjectedAreaScale;
+	bool  bResolvedIncludeAssembly = ResolveIncludeAssemblyGeometry();
+	float LeafArealDensity = DefaultSettings.LeafArealDensity;
+	float MinBoneCrossSectionRadius = DefaultSettings.MinBoneCrossSectionRadius;
 	Writer << Density;
 	Writer << MinDominantWeight;
 	Writer << LeafThicknessFallback;
 	Writer << SurfaceToProjectedAreaScale;
+	Writer << bResolvedIncludeAssembly;
+	Writer << LeafArealDensity;
+	Writer << MinBoneCrossSectionRadius;
 	bool   GroundCover     = bIsGroundCover;
 	float  GustAttenCopy   = GustAttenuation;
-	uint64 SkelDataHashCopy = SkeletalDataHash;
+	uint64 AuthoringHashCopy = AuthoringDataHash;
 	Writer << GroundCover;
 	Writer << GustAttenCopy;
-	Writer << SkelDataHashCopy;
+	Writer << AuthoringHashCopy;
 
 	return Writer.Finalize();
 }
@@ -491,9 +583,8 @@ FIoHash UDynamicWindSkeletalData::BeginCacheDerivedData(const ITargetPlatform* T
 	}
 
 	// BuildDerivedDataKey requires the mesh's build to be complete (Nanite refs cached).
-	// If not ready, register a one-shot listener for OnPostMeshCached and bail — the
-	// listener will re-call us once the mesh build finishes.
-	if (!OuterMesh->HasCachedNaniteAssemblyReferences() || OuterMesh->IsCompiling())
+	// If not ready, bail with a zero hash; retry is driven by polling, not by any callback.
+	if (!OuterMesh->HasCachedNaniteAssemblyReferences() || OuterMesh->IsCompiling() || OuterMesh->HasAnyDependenciesCompiling())
 	{
 		// Preview requests register with the compiling manager, which retries the
 		// bake on every tick via TryFinishOrRetry until the mesh is done building.
@@ -522,7 +613,29 @@ FIoHash UDynamicWindSkeletalData::BeginCacheDerivedData(const ITargetPlatform* T
 	// during a cook save (that aliasing is what let reference-harvesting and save observe different data).
 	// Serialize() installs the correct per-platform array from the map at cook time.
 	const bool bUsePreviewField = TargetPlatform->IsRunningPlatform() && !bForCook;
-	if (bUsePreviewField && MeshBoneDataKeyHash == KeyHash && MeshBoneData.Num() > 0)
+
+	// Exactly one task may ever target the live MeshBoneData field. Any earlier preview task was keyed
+	// against a now-stale hash yet still holds &MeshBoneData as its write target, so leaving it running
+	// would race this bake for the same TArray -- and if it finished last it would repopulate the field
+	// with data that no longer matches MeshBoneDataKeyHash. Cook tasks own their own per-platform
+	// arrays and are left alone.
+	if (bUsePreviewField)
+	{
+		for (auto It = CacheTasksByKeyHash.CreateIterator(); It; ++It)
+		{
+			if (It->Key != KeyHash && !It->Value->IsForCook())
+			{
+				It->Value->Cancel();
+				It->Value->Wait();
+				It.RemoveCurrent();
+			}
+		}
+	}
+
+	// bMeshBoneDataAssemblyIncomplete blocks the early-out for a base-mesh-only result, so the next request
+	// re-gathers instead of latching it for the session. Bounded by MaxAssemblyGatherAttempts.
+	if (bUsePreviewField && MeshBoneDataKeyHash == KeyHash && MeshBoneData.Num() > 0
+		&& !(bMeshBoneDataAssemblyIncomplete && AssemblyGatherAttemptsByKey.FindRef(KeyHash).For(/*bForCook*/ false) < MaxAssemblyGatherAttempts))
 	{
 		return KeyHash;
 	}
@@ -532,9 +645,32 @@ FIoHash UDynamicWindSkeletalData::BeginCacheDerivedData(const ITargetPlatform* T
 		return KeyHash;
 	}
 
-	if (CacheTasksByKeyHash.Contains(KeyHash))
+	// Preview and cook share a key on the running platform, but write DIFFERENT targets and the map holds
+	// one task per key -- so a task from the other pipeline can neither satisfy this request nor coexist
+	// with it. Handle the mismatch instead of early-outing, which previously skipped the bake silently.
+	if (const TPimplPtr<FDynamicWindMeshBoneDataAsyncCacheTask>* Existing = CacheTasksByKeyHash.Find(KeyHash))
 	{
-		return KeyHash;
+		const bool bExistingIsForCook = (*Existing)->IsForCook();
+		if (bExistingIsForCook == bForCook)
+		{
+			// Same pipeline already in flight -- nothing to do.
+			return KeyHash;
+		}
+
+		if (bForCook)
+		{
+			// Drain the preview task so this cook can own the key. Wait (not Cancel) so it still finishes
+			// writing MeshBoneData -- the same thing BeginCacheForCookedPlatformData does on its entry path.
+			EndCacheDerivedData(KeyHash);
+		}
+		else
+		{
+			// A cook owns the key. Defer rather than skip: TryFinishOrRetry re-drives the preview once the
+			// cook task drains. Without this the preview silently never baked and the editor kept bind pose.
+			bPreviewBakePending = true;
+			FDynamicWindMeshBoneDataCompilingManager::Get().AddSkeletalData(this);
+			return KeyHash;
+		}
 	}
 
 	TArray<FDynamicWindMeshBoneData>* TargetData = nullptr;
@@ -543,15 +679,54 @@ FIoHash UDynamicWindSkeletalData::BeginCacheDerivedData(const ITargetPlatform* T
 		MeshBoneDataKeyHash = KeyHash;
 		MeshBoneData.Reset();
 		TargetData = &MeshBoneData;
+		bMeshBoneDataAssemblyIncomplete = false;
 	}
 	else
 	{
 		TargetData = MeshBoneDataByPlatformKeyHash.Emplace(KeyHash, MakeUnique<TArray<FDynamicWindMeshBoneData>>()).Get();
 	}
 
+	// Gather Nanite assembly geometry on the game thread (the worker bake must not touch UObjects).
+	// The mesh-ready gate above guarantees the assembly reference meshes are cached and their async
+	// build is complete. A gather failure leaves the snapshot empty and the base-mesh bake still proceeds,
+	// but is flagged so it is never cached -- the key cannot distinguish it from a complete bake.
+	TUniquePtr<UE::DynamicWind::FMeshAssemblySnapshot> AssemblySnapshot = MakeUnique<UE::DynamicWind::FMeshAssemblySnapshot>();
+	bool bAssemblyGatherFailed = false;
+	// Same flag the analyzer gates integration on, so we don't gather geometry the bake would discard.
+	if (ResolveIncludeAssemblyGeometry())
+	{
+		FString GatherError;
+		if (!UE::DynamicWind::GatherAssemblyGeometry(OuterMesh, *AssemblySnapshot, &GatherError))
+		{
+			const int32 Attempts = ++AssemblyGatherAttemptsByKey.FindOrAdd(KeyHash).For(bForCook);
+			const bool bRetriesRemain = Attempts < MaxAssemblyGatherAttempts;
+			UE_LOG(LogDynamicWindSkeletalData, Warning,
+				TEXT("Failed to gather Nanite assembly geometry for %s (attempt %d/%d): %s. Baking base mesh only; ")
+				TEXT("result will not be cached%s."),
+				*OuterMesh->GetName(), Attempts, MaxAssemblyGatherAttempts, *GatherError,
+				bRetriesRemain ? TEXT(" and will be retried") : TEXT("; retries exhausted"));
+			*AssemblySnapshot = {};
+			bAssemblyGatherFailed = true;
+		}
+		else
+		{
+			// Success clears this pipeline's history so a later unrelated transient failure gets the full
+			// budget. Only our own slot -- the other pipeline's count is not ours to discard.
+			if (FAssemblyGatherAttempts* Entry = AssemblyGatherAttemptsByKey.Find(KeyHash))
+			{
+				Entry->For(bForCook) = 0;
+			}
+		}
+	}
+
+	if (bUsePreviewField)
+	{
+		bMeshBoneDataAssemblyIncomplete = bAssemblyGatherFailed;
+	}
+
 	CacheTasksByKeyHash.Emplace(
 		KeyHash,
-		MakePimpl<FDynamicWindMeshBoneDataAsyncCacheTask>(KeyHash, TargetData, *this, TargetPlatform, bForCook));
+		MakePimpl<FDynamicWindMeshBoneDataAsyncCacheTask>(KeyHash, TargetData, *this, TargetPlatform, bForCook, MoveTemp(AssemblySnapshot), bAssemblyGatherFailed));
 
 	FDynamicWindMeshBoneDataCompilingManager::Get().AddSkeletalData(this);
 
@@ -605,6 +780,8 @@ void UDynamicWindSkeletalData::DropTargetEntry(const FIoHash& KeyHash)
 	{
 		MeshBoneData.Reset();
 		MeshBoneDataKeyHash = FIoHash();
+		// The flag described the array we just dropped.
+		bMeshBoneDataAssemblyIncomplete = false;
 	}
 	MeshBoneDataByPlatformKeyHash.Remove(KeyHash);
 }
@@ -630,6 +807,17 @@ bool UDynamicWindSkeletalData::TryFinishOrRetry()
 		{
 			Retries.Add({ Task.GetTargetPlatform(), Task.IsForCook() });
 			DropTargetEntry(Task.GetKeyHash());
+		}
+		else if (!Task.IsForCook() && Task.HasBaseMeshOnlyResult()
+		         && AssemblyGatherAttemptsByKey.FindRef(Task.GetKeyHash()).For(/*bForCook*/ false) < MaxAssemblyGatherAttempts)
+		{
+			// Preview only -- the cook path re-drives through IsCachedCookedPlatformDataLoaded.
+			// DropTargetEntry is skipped only to avoid clearing MeshBoneDataKeyHash; the retry's
+			// BeginCacheDerivedData still calls MeshBoneData.Reset(), so the asset does fall back to bind pose
+			// until the replacement task lands. That is accepted: the alternative is keeping a silently
+			// incomplete bake installed for the whole session.
+			// bMeshBoneDataAssemblyIncomplete is what lets BeginCacheDerivedData past its early-out.
+			Retries.Add({ Task.GetTargetPlatform(), Task.IsForCook() });
 		}
 		Task.Wait();
 		It.RemoveCurrent();

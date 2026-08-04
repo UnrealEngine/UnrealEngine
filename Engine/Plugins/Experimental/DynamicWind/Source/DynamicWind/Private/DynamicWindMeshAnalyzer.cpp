@@ -6,12 +6,15 @@
 #include "DynamicWindSkeletalData.h"
 
 #include "BoneWeights.h"
+#include "Engine/NaniteAssemblyData.h"
 #include "Engine/SkeletalMesh.h"
 #include "MeshDescription.h"
 #include "ReferenceSkeleton.h"
 #include "SkeletalMeshAttributes.h"
 #include "SkinWeightsAttributesRef.h"
 #include "StaticMeshAttributes.h"
+
+DEFINE_LOG_CATEGORY_STATIC(LogDynamicWindMeshAnalyzer, Log, All);
 
 namespace UE::DynamicWind
 {
@@ -31,12 +34,31 @@ namespace
 		}
 		return Result;
 	}
+
+	void IntegrateClusterTriangle(
+		const int32 OwnerBone,
+		const FVector3f& P0, const FVector3f& P1, const FVector3f& P2,
+		TArray<float>& SignedVolumeCm3,
+		TArray<float>& SurfaceAreaCm2,
+		TArray<FVector3f>& MassWeightedSumCm,
+		TArray<FVector3f>& AreaWeightedSumCm)
+	{
+		const float TriAreaCm2 = FVector3f::CrossProduct(P1 - P0, P2 - P0).Size() * 0.5f;
+		const FVector3f TriCentroid = (P0 + P1 + P2) / 3.0f;
+		SurfaceAreaCm2[OwnerBone]    += TriAreaCm2;
+		AreaWeightedSumCm[OwnerBone] += TriCentroid * TriAreaCm2;
+
+		const float TetVolumeCm3 = FVector3f::DotProduct(P0, FVector3f::CrossProduct(P1, P2)) / 6.0f;
+		SignedVolumeCm3[OwnerBone]   += TetVolumeCm3;
+		MassWeightedSumCm[OwnerBone] += (P0 + P1 + P2) * (TetVolumeCm3 / 4.0f);
+	}
 }
 
 bool AnalyzeSkeletalMesh(
 	const USkeletalMesh* Mesh,
 	const FMeshAnalyzerSettings& Settings,
 	TArray<FDynamicWindMeshBoneData>& OutBoneData,
+	const FMeshAssemblySnapshot* AssemblySnapshot,
 	FString* OutError)
 {
 	OutBoneData.Reset();
@@ -116,16 +138,20 @@ bool AnalyzeSkeletalMesh(
 	// weighted to that bone.
 	//
 	// Volume comes from Mirtich-style tetrahedral integration against the bone's bind pose origin.
-	// For closed clusters this gives true volume; for open clusters (leaf cards) it gives a
-	// signed sweep volume that can be near-zero, handled by leaf-thickness fallback below.
+	// For closed clusters this gives true volume; for thin/open clusters it can give a near-zero
+	// signed sweep volume, handled by the mass floor in Pass 3.
 	TArray<float>     SignedVolumeCm3;
 	TArray<float>     SurfaceAreaCm2;
 	TArray<FVector3f> MassWeightedSumCm;
 	TArray<FVector3f> AreaWeightedSumCm;
+	TArray<float>     LeafAreaCm2;
+	TArray<FVector3f> LeafAreaWeightedSumCm;
 	SignedVolumeCm3.Init(0.0f, NumBones);
 	SurfaceAreaCm2.Init(0.0f, NumBones);
 	MassWeightedSumCm.Init(FVector3f::ZeroVector, NumBones);
 	AreaWeightedSumCm.Init(FVector3f::ZeroVector, NumBones);
+	LeafAreaCm2.Init(0.0f, NumBones);
+	LeafAreaWeightedSumCm.Init(FVector3f::ZeroVector, NumBones);
 
 	for (FTriangleID TriID : MeshDescription->Triangles().GetElementIDs())
 	{
@@ -151,16 +177,88 @@ bool AnalyzeSkeletalMesh(
 		const FVector3f P1 = VertexPositions[V1] - BoneBind;
 		const FVector3f P2 = VertexPositions[V2] - BoneBind;
 
-		const float TetVolumeCm3 = FVector3f::DotProduct(P0, FVector3f::CrossProduct(P1, P2)) / 6.0f;
-		SignedVolumeCm3[OwnerBone] += TetVolumeCm3;
-		MassWeightedSumCm[OwnerBone] += (P0 + P1 + P2) * (TetVolumeCm3 / 4.0f);
+		IntegrateClusterTriangle(OwnerBone, P0, P1, P2, SignedVolumeCm3, SurfaceAreaCm2, MassWeightedSumCm, AreaWeightedSumCm);
+	}
 
-		const float TriAreaCm2 = FVector3f::CrossProduct(P1 - P0, P2 - P0).Size() * 0.5f;
-		SurfaceAreaCm2[OwnerBone] += TriAreaCm2;
-		AreaWeightedSumCm[OwnerBone] += ((P0 + P1 + P2) / 3.0f) * TriAreaCm2;
+	// === Pass 2b: fold in Nanite assembly geometry (deduplicated per unique part). ===
+	if (Settings.bIncludeAssemblyGeometry && AssemblySnapshot)
+	{
+		struct FPartAggregate
+		{
+			double    AreaCm2           = 0.0;
+			FVector3d AreaFirstMomentCm = FVector3d::ZeroVector;
+		};
+
+		// Precompute each unique part's aggregate a single time.
+		TArray<FPartAggregate> PartAggregates;
+		PartAggregates.SetNum(AssemblySnapshot->Parts.Num());
+
+		for (int32 PartIdx = 0; PartIdx < AssemblySnapshot->Parts.Num(); ++PartIdx)
+		{
+			const FMeshAssemblyPartGeometry& Part = AssemblySnapshot->Parts[PartIdx];
+			const FMeshDescription& PartMeshDescription = Part.MeshDescription;
+
+			const FStaticMeshConstAttributes PartAttributes(PartMeshDescription);
+			const TVertexAttributesConstRef<FVector3f> PartPositions = PartAttributes.GetVertexPositions();
+			if (!PartPositions.IsValid())
+			{
+				continue;
+			}
+
+			FPartAggregate& Agg = PartAggregates[PartIdx];
+			for (FTriangleID TriID : PartMeshDescription.Triangles().GetElementIDs())
+			{
+				TArrayView<const FVertexInstanceID> VertInstances = PartMeshDescription.GetTriangleVertexInstances(TriID);
+				const FVector3f P0 = PartPositions[PartMeshDescription.GetVertexInstanceVertex(VertInstances[0])];
+				const FVector3f P1 = PartPositions[PartMeshDescription.GetVertexInstanceVertex(VertInstances[1])];
+				const FVector3f P2 = PartPositions[PartMeshDescription.GetVertexInstanceVertex(VertInstances[2])];
+
+				const double TriAreaCm2 = FVector3f::CrossProduct(P1 - P0, P2 - P0).Size() * 0.5;
+				Agg.AreaCm2           += TriAreaCm2;
+				Agg.AreaFirstMomentCm += FVector3d((P0 + P1 + P2) / 3.0f) * TriAreaCm2;
+			}
+		}
+
+		// Fold each node instance into its owner bone by transforming the cached part aggregate.
+		for (const FMeshAssemblyNodeInstance& Node : AssemblySnapshot->Nodes)
+		{
+			if (!PartAggregates.IsValidIndex(Node.PartIndex))
+			{
+				continue;
+			}
+			if (Node.OwnerBoneIndex < 0 || Node.OwnerBoneIndex >= NumBones)
+			{
+				continue;
+			}
+
+			const int32 OwnerBone = Node.OwnerBoneIndex;
+			const FVector3f BoneBind = BindPosCS[OwnerBone];
+			const FMatrix44f& PartToComponent = Node.PartToComponent;
+
+			// Uniform scale s gives det = s^3, so area (s^2) scales by det^(2/3); |det| covers mirroring.
+			// Exact only for similarity transforms: under shear or non-uniform scale the area change depends
+			// on each face's orientation, so no scalar is correct. Assembly placements are rigid or uniform.
+			const float DetL      = PartToComponent.Determinant();
+			const float AreaScale = FMath::Pow(FMath::Abs(DetL), 2.0f / 3.0f);
+
+			const FPartAggregate& Agg = PartAggregates[Node.PartIndex];
+			if (Agg.AreaCm2 > UE_KINDA_SMALL_NUMBER)
+			{
+				const FVector3f AreaCentroidLocal = FVector3f(Agg.AreaFirstMomentCm / Agg.AreaCm2);
+				const FVector3f AreaCentroidRel   = PartToComponent.TransformPosition(AreaCentroidLocal) - BoneBind;
+				const float     InstanceAreaCm2   = static_cast<float>(Agg.AreaCm2) * AreaScale;
+
+				SurfaceAreaCm2[OwnerBone]        += InstanceAreaCm2;
+				AreaWeightedSumCm[OwnerBone]    += AreaCentroidRel * InstanceAreaCm2;
+				LeafAreaCm2[OwnerBone]           += InstanceAreaCm2;
+				LeafAreaWeightedSumCm[OwnerBone] += AreaCentroidRel * InstanceAreaCm2;
+			}
+		}
 	}
 
 	// === Pass 3: convert to physical units, derive offsets and second moment. ===
+	int32 GeometrylessBoneCount = 0;
+
 	for (int32 BoneIdx = 0; BoneIdx < NumBones; ++BoneIdx)
 	{
 		FDynamicWindMeshBoneData& Bone = OutBoneData[BoneIdx];
@@ -168,44 +266,81 @@ bool AnalyzeSkeletalMesh(
 		const int32 ParentIdx = RefSkeleton.GetParentIndex(BoneIdx);
 		const FVector3f BindPos = BindPosCS[BoneIdx];
 		const FVector3f ParentBindPos = (ParentIdx != INDEX_NONE) ? BindPosCS[ParentIdx] : FVector3f::ZeroVector;
-		Bone.LengthInMeters = FMath::Max((BindPos - ParentBindPos).Size() * 0.01f, 0.01f);
+		const float RawSegmentLengthM = (BindPos - ParentBindPos).Size() * 0.01f;
+		Bone.LengthInMeters = FMath::Max(RawSegmentLengthM, 0.01f);
 
-		const float VolumeCm3   = FMath::Abs(SignedVolumeCm3[BoneIdx]);
-		const float VolumeM3    = VolumeCm3 * 1.0e-6f;
-		const float AreaM2      = SurfaceAreaCm2[BoneIdx] * 1.0e-4f;
+		const float WoodVolumeM3 = FMath::Abs(SignedVolumeCm3[BoneIdx]) * 1.0e-6f;
+		const float TotalAreaM2  = SurfaceAreaCm2[BoneIdx] * 1.0e-4f;
+		const float LeafAreaM2   = LeafAreaCm2[BoneIdx] * 1.0e-4f;
 
-		Bone.DragArea = AreaM2 * Settings.SurfaceToProjectedAreaScale;
+		Bone.DragArea = TotalAreaM2 * Settings.SurfaceToProjectedAreaScale;
 
-		// Volume -> Mass. Open clusters with near-zero signed volume fall back to area x thickness.
-		float EffectiveVolumeM3 = VolumeM3;
-		if (EffectiveVolumeM3 < 1.0e-9f && AreaM2 > UE_KINDA_SMALL_NUMBER)
-		{
-			EffectiveVolumeM3 = AreaM2 * Settings.LeafThicknessFallback;
-		}
-		Bone.Mass = Settings.Density * EffectiveVolumeM3;
+		const float WoodMass = Settings.Density * WoodVolumeM3;
+		const float LeafMass = (Settings.LeafArealDensity > 0.0f)
+			? (Settings.LeafArealDensity * LeafAreaM2)
+			: (Settings.Density * LeafAreaM2 * Settings.LeafThicknessFallback);
 
-		// Center of mass and center of pressure (cluster-relative).
-		// For closed clusters with consistent triangle winding, signed-volume integration gives
-		// a true mass centroid. Foliage tends to have open meshes and inconsistent winding,
-		// where signed volume can cancel; fall back to area-weighted centroid in that case.
-		constexpr float VolumeCOMReliabilityThresholdCm3 = 1.0f;
-		const bool bVolumeCOMReliable =
-			FMath::Abs(SignedVolumeCm3[BoneIdx]) > VolumeCOMReliabilityThresholdCm3 &&
-			VolumeCm3 > UE_KINDA_SMALL_NUMBER;
+		const float GeometryMassKg = WoodMass + LeafMass;
 
+		// Center of pressure: area-weighted centroid over all (wood + leaf) surface area.
 		const FVector3f AreaWeightedCentroid = (SurfaceAreaCm2[BoneIdx] > UE_KINDA_SMALL_NUMBER)
 			? AreaWeightedSumCm[BoneIdx] / SurfaceAreaCm2[BoneIdx]
 			: FVector3f::ZeroVector;
 
-		Bone.CenterOfMassOffset = bVolumeCOMReliable
-			? (MassWeightedSumCm[BoneIdx] / SignedVolumeCm3[BoneIdx])
+		Bone.CenterOfPressureOffset = AreaWeightedCentroid;
+
+		const FVector3f LeafCentroid = (LeafAreaCm2[BoneIdx] > UE_KINDA_SMALL_NUMBER)
+			? LeafAreaWeightedSumCm[BoneIdx] / LeafAreaCm2[BoneIdx]
+			: AreaWeightedCentroid;
+		const float MinRadiusCm            = Settings.MinBoneCrossSectionRadius * 100.0f;
+		const float PlausibleVolumeCm3     = 0.5f * SurfaceAreaCm2[BoneIdx] * MinRadiusCm;
+		const float VolumeReliableThreshold = FMath::Max(0.1f * PlausibleVolumeCm3, UE_KINDA_SMALL_NUMBER);
+
+		const FVector3f WoodCentroid = (FMath::Abs(SignedVolumeCm3[BoneIdx]) > VolumeReliableThreshold)
+			? MassWeightedSumCm[BoneIdx] / SignedVolumeCm3[BoneIdx]
 			: AreaWeightedCentroid;
 
-		Bone.CenterOfPressureOffset = AreaWeightedCentroid;
+		Bone.CenterOfMassOffset = (GeometryMassKg > UE_KINDA_SMALL_NUMBER)
+			? (WoodCentroid * WoodMass + LeafCentroid * LeafMass) / GeometryMassKg
+			: AreaWeightedCentroid;
+
+		if (GeometryMassKg <= UE_KINDA_SMALL_NUMBER && SurfaceAreaCm2[BoneIdx] <= UE_KINDA_SMALL_NUMBER)
+		{
+			++GeometrylessBoneCount;
+		}
+
+		const float MinMassKg = Settings.Density * UE_PI * Settings.MinBoneCrossSectionRadius
+			* Settings.MinBoneCrossSectionRadius * Bone.LengthInMeters;
+		Bone.Mass = FMath::Max(GeometryMassKg, MinMassKg);
 
 		// Inertia about own COM, uniform-rod approximation: (1/12) M L^2.
 		Bone.InertiaAboutCenterOfMass = (1.0f / 12.0f) * Bone.Mass * Bone.LengthInMeters * Bone.LengthInMeters;
+
 	}
+
+	if (GeometrylessBoneCount > 0)
+	{
+		UE_LOG(LogDynamicWindMeshAnalyzer, Log,
+			TEXT("DynamicWind: %d of %d bones own no skinned geometry; their mass was floored to a thin rod ")
+			TEXT("(MinBoneCrossSectionRadius=%.3g m) so they do not act as free hinges."),
+			GeometrylessBoneCount, NumBones, Settings.MinBoneCrossSectionRadius);
+	}
+
+	const UDynamicWindSkeletalData* SkeletalData = nullptr;
+	if (Mesh)
+	{
+		SkeletalData = const_cast<USkeletalMesh*>(Mesh)->GetAssetUserData<UDynamicWindSkeletalData>();
+	}
+
+	auto IsTrunkBoneIdx = [SkeletalData](int32 BoneIdx) -> bool
+	{
+		return SkeletalData ? SkeletalData->IsTrunkBone(BoneIdx) : false;
+	};
+
+	auto GetGroupIdx = [SkeletalData](int32 BoneIdx) -> int32
+	{
+		return SkeletalData ? SkeletalData->GetBoneSimulationGroupIndex(BoneIdx) : 0;
+	};
 
 	// === Pass 4: bottom-up subtree compounding. ===
 	// Walk bones in reverse so children are fully resolved before their parent. Each bone
@@ -260,6 +395,30 @@ bool AnalyzeSkeletalMesh(
 
 		ParentBone.SubtreeDragArea               += ChildBone.SubtreeDragArea;
 		ParentBone.SubtreeCenterOfPressureOffset += ChildBone.SubtreeCenterOfPressureOffset;
+
+		// Cuts the path length at simulation group boundaries.
+		if (GetGroupIdx(BoneIdx) == GetGroupIdx(ParentIdx))
+		{
+			ParentBone.LongestPathArcLength = FMath::Max(
+				ParentBone.LongestPathArcLength,
+				ChildBone.LengthInMeters + ChildBone.LongestPathArcLength);
+		}
+	}
+
+	// === Pass 4b: convert per-bone leaf reach into longest-path-through-bone arc length. ===
+	{
+		TArray<float> DistFromRoot;
+		DistFromRoot.Init(0.0f, NumBones);
+		for (int32 BoneIdx = 0; BoneIdx < NumBones; ++BoneIdx)
+		{
+			FDynamicWindMeshBoneData& Bone = OutBoneData[BoneIdx];
+			const int32 ParentIdx = RefSkeleton.GetParentIndex(BoneIdx);
+			const bool bParentInSameGroup = (ParentIdx != INDEX_NONE) && (GetGroupIdx(ParentIdx) == GetGroupIdx(BoneIdx));
+			DistFromRoot[BoneIdx] = (bParentInSameGroup ? DistFromRoot[ParentIdx] : 0.0f) + Bone.LengthInMeters;
+
+			// LongestPathArcLength currently holds the leaf reach from this bone's tip (Pass 4).
+			Bone.LongestPathArcLength += DistFromRoot[BoneIdx];
+		}
 	}
 
 	// Convert mass- and area-weighted absolute sums to bone-relative offsets.
@@ -283,19 +442,6 @@ bool AnalyzeSkeletalMesh(
 	// Non-trunk bones use their own local self values (not subtree aggregates).
 	TArray<int32> NextTrunkChild;
 	NextTrunkChild.Init(INDEX_NONE, NumBones);
-	// Look up trunk-child via the SkeletalData asset on this mesh, if any. The skeletal
-	// data tells us which bones are trunk; without it, the analyzer treats every bone
-	// as non-trunk and Incremental == Subtree.
-	const UDynamicWindSkeletalData* SkeletalData = nullptr;
-	if (Mesh)
-	{
-		SkeletalData = const_cast<USkeletalMesh*>(Mesh)->GetAssetUserData<UDynamicWindSkeletalData>();
-	}
-
-	auto IsTrunkBoneIdx = [SkeletalData](int32 BoneIdx) -> bool
-	{
-		return SkeletalData ? SkeletalData->IsTrunkBone(BoneIdx) : false;
-	};
 
 	if (SkeletalData)
 	{
@@ -414,6 +560,140 @@ bool AnalyzeSkeletalMesh(
 				? 1.2f   // leafy cluster (high A/L^2): bluff body with sharp edges, sheds hard
 				: 0.5f;  // twig: cylindrical, moderate sharp-edge effects
 		}
+	}
+
+	return true;
+}
+
+bool GatherAssemblyGeometry(
+	const USkeletalMesh* Mesh,
+	FMeshAssemblySnapshot& OutSnapshot,
+	FString* OutError)
+{
+	OutSnapshot.Parts.Reset();
+	OutSnapshot.Nodes.Reset();
+
+	if (!Mesh)
+	{
+		if (OutError) { *OutError = TEXT("Mesh is null"); }
+		return false;
+	}
+
+	// No assembly data is the common case (a plain foliage skeletal mesh); succeed with an empty snapshot.
+	const FNaniteAssemblyData& AssemblyData = Mesh->GetNaniteSettings().NaniteAssemblyData;
+	if (!AssemblyData.IsValid())
+	{
+		return true;
+	}
+
+	const FReferenceSkeleton& RefSkeleton = Mesh->GetRefSkeleton();
+	const int32 NumBones = RefSkeleton.GetNum();
+	if (NumBones == 0)
+	{
+		if (OutError) { *OutError = TEXT("Mesh has no bones"); }
+		return false;
+	}
+
+	// Component-space bind pose per bone, matching the space the base-mesh analysis integrates in.
+	// Reused to place BoneRelative nodes (see the weighted-bind-pose composition below).
+	TArray<FMatrix44f> ComponentSpaceRefPose;
+	ComponentSpaceRefPose.SetNum(NumBones);
+	for (int32 BoneIdx = 0; BoneIdx < NumBones; ++BoneIdx)
+	{
+		ComponentSpaceRefPose[BoneIdx] = FMatrix44f(ComputeComponentSpaceTransform(RefSkeleton, BoneIdx).ToMatrixWithScale());
+	}
+
+	// Copy each part's source geometry. AssemblyData.Parts and the cached reference meshes are 1:1
+	// by construction (RecacheNaniteAssemblyReferences fills the cache per part, in order).
+	const TArray<TObjectPtr<USkeletalMesh>>& ReferenceMeshes = Mesh->GetCachedNaniteAssemblyReferences();
+	const int32 NumParts = AssemblyData.Parts.Num();
+	OutSnapshot.Parts.SetNum(NumParts);
+
+	for (int32 PartIdx = 0; PartIdx < NumParts; ++PartIdx)
+	{
+		USkeletalMesh* PartMesh = ReferenceMeshes.IsValidIndex(PartIdx) ? ReferenceMeshes[PartIdx].Get() : nullptr;
+		if (!PartMesh)
+		{
+			if (OutError)
+			{
+				*OutError = FString::Printf(TEXT("Nanite assembly part %d (%s) failed to resolve"),
+					PartIdx, *AssemblyData.Parts[PartIdx].MeshObjectPath.ToString());
+			}
+			return false;
+		}
+
+		const FMeshDescription* PartMeshDescription = PartMesh->GetMeshDescription(0);
+		if (!PartMeshDescription)
+		{
+			if (OutError)
+			{
+				*OutError = FString::Printf(TEXT("Nanite assembly part %s has no source data (Mesh Description)"),
+					*PartMesh->GetName());
+			}
+			return false;
+		}
+
+		FMeshAssemblyPartGeometry& OutPart = OutSnapshot.Parts[PartIdx];
+		OutPart.MeshDescription = *PartMeshDescription;
+	}
+
+	// Resolve each node into an owner bone and a part-local -> component-space transform.
+	OutSnapshot.Nodes.Reserve(AssemblyData.Nodes.Num());
+	for (const FNaniteAssemblyNode& Node : AssemblyData.Nodes)
+	{
+		if (!AssemblyData.Parts.IsValidIndex(Node.PartIndex))
+		{
+			continue;
+		}
+
+		// Owner bone = the node's dominant (max-weight) bone influence. Nodes with no valid influence
+		// can't be attributed to a bone, so they're skipped for physics purposes.
+		int32 OwnerBone = INDEX_NONE;
+		float BestWeight = 0.0f;
+		for (const FNaniteAssemblyBoneInfluence& Influence : Node.BoneInfluences)
+		{
+			if (Influence.BoneIndex >= 0 && Influence.BoneIndex < NumBones && Influence.BoneWeight > BestWeight)
+			{
+				BestWeight = Influence.BoneWeight;
+				OwnerBone = Influence.BoneIndex;
+			}
+		}
+		if (OwnerBone == INDEX_NONE)
+		{
+			continue;
+		}
+
+		FMatrix44f PartToComponent = Node.Transform.ToMatrixWithScale();
+		if (Node.TransformSpace == ENaniteAssemblyNodeTransformSpace::BoneRelative)
+		{
+			float TotalWeight = 0.0f;
+			for (const FNaniteAssemblyBoneInfluence& Influence : Node.BoneInfluences)
+			{
+				if (!FMath::IsNearlyZero(Influence.BoneWeight) && ComponentSpaceRefPose.IsValidIndex(Influence.BoneIndex))
+				{
+					TotalWeight += Influence.BoneWeight;
+				}
+			}
+
+			if (TotalWeight > UE_KINDA_SMALL_NUMBER)
+			{
+				const float InvTotalWeight = 1.0f / TotalWeight;
+				FMatrix44f WeightedBindPose(ForceInitToZero);
+				for (const FNaniteAssemblyBoneInfluence& Influence : Node.BoneInfluences)
+				{
+					if (!FMath::IsNearlyZero(Influence.BoneWeight) && ComponentSpaceRefPose.IsValidIndex(Influence.BoneIndex))
+					{
+						WeightedBindPose += ComponentSpaceRefPose[Influence.BoneIndex] * (Influence.BoneWeight * InvTotalWeight);
+					}
+				}
+				PartToComponent = PartToComponent * WeightedBindPose;
+			}
+		}
+
+		FMeshAssemblyNodeInstance& OutNode = OutSnapshot.Nodes.AddDefaulted_GetRef();
+		OutNode.PartIndex = Node.PartIndex;
+		OutNode.OwnerBoneIndex = OwnerBone;
+		OutNode.PartToComponent = PartToComponent;
 	}
 
 	return true;

@@ -15,6 +15,8 @@ class UDynamicWindSkeletalData;
 class FQueuedThreadPool;
 enum class EQueuedWorkPriority : uint8;
 
+namespace UE::DynamicWind { struct FMeshAssemblySnapshot; }
+
 class FDynamicWindMeshBoneDataCompilingManager : public IAssetCompilingManager
 {
 public:
@@ -64,7 +66,9 @@ public:
 		TArray<FDynamicWindMeshBoneData>* InTargetData,
 		UDynamicWindSkeletalData& InSkeletalData,
 		const class ITargetPlatform* InTargetPlatform,
-		bool bForCook);
+		bool bForCook,
+		TUniquePtr<UE::DynamicWind::FMeshAssemblySnapshot> InAssemblySnapshot,
+		bool bInAssemblyGatherFailed);
 
 	~FDynamicWindMeshBoneDataAsyncCacheTask();
 
@@ -74,6 +78,7 @@ public:
 	void Cancel();
 
 	bool                   WasAbortedWhileCompiling() const;
+	bool                   HasBaseMeshOnlyResult()    const;
 	const ITargetPlatform* GetTargetPlatform()         const;
 	bool                   IsForCook()                 const;
 	FIoHash                GetKeyHash()                const;

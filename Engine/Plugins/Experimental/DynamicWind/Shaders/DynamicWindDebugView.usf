@@ -1,0 +1,485 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+// Debug visualization for DynamicWind, driven directly by the transform provider.
+//   Arrow pass - one procedural line-list arrow per world-grid node that falls inside a force volume,
+//                oriented along (and heat-ramped by) the summed radial force field from the active
+//                FDynamicWindForce set. Nodes are snapped to whole cells so arrows stay pinned in world.
+//   Ring pass  - one procedural ring per live per-instance track slot, drawn at the instance base
+//                (recovered from GPUScene via the slot's instance key), coloured by lifecycle:
+//                driven (steady), coasting (grace window), or fading back to the cardinal.
+//   Bone pass  - per-bone oscillator state for the first N active instances (sampled stably across the
+//                slot pool, spanning all assets): a sway vector along the bone's lean plus a flutter-
+//                amplitude disc at its tip; bones pinned at their hard-clamp limit are recoloured.
+
+// USE_GLOBAL_GPU_SCENE_DATA / VF_SUPPORTS_PRIMITIVE_SCENE_DATA are set from C++
+// (ModifyCompilationEnvironment) so GetInstanceSceneData resolves for every entry point in this file.
+
+#include "/Engine/Public/Platform.ush"
+#include "/Engine/Private/Common.ush"
+#include "/Engine/Private/SceneData.ush"
+#include "/Engine/Private/Visualization.ush"
+
+#include "/Plugin/DynamicWind/Shared/DynamicWindCommon.h"
+
+// ---------------------------------------------------------------------------
+// Shared pixel shader — passthrough vertex colour.
+// ---------------------------------------------------------------------------
+
+void DebugColorPS(
+	float4 Position : SV_POSITION,
+	float4 Color : TEXCOORD0,
+	out float4 OutColor : SV_Target0)
+{
+	OutColor = Color;
+}
+
+// ---------------------------------------------------------------------------
+// Arrow pass — summed force field
+// ---------------------------------------------------------------------------
+
+StructuredBuffer<FDynamicWindForce> Forces;
+uint   NumForces;
+StructuredBuffer<float4> ArrowPositions;  // xyz = absolute-world grid-node position (snapped) for one arrow
+uint   NumArrows;
+float  ArrowScale;             // world length (cm) of a full-magnitude arrow
+float  ArrowMaxForce;          // field magnitude mapped to full length and the top of the colour ramp
+
+float3 EvaluateForceField(float3 WorldPosition)
+{
+	float3 Accumulated = 0.0f;
+	for (uint ForceIndex = 0u; ForceIndex < NumForces; ++ForceIndex)
+	{
+		const FDynamicWindForce Force = Forces[ForceIndex];
+		const float3 Delta = WorldPosition - Force.Origin;
+		const float Distance = length(Delta);
+		if (Distance > 1e-3f && Distance < Force.Radius)
+		{
+			const float Normalized = saturate(1.0f - Distance / max(Force.Radius, 1e-3f));
+			const float Magnitude = Force.Strength * pow(Normalized, max(Force.FalloffPower, 0.0f));
+			Accumulated += (Delta / Distance) * Magnitude;
+		}
+	}
+	return Accumulated;
+}
+
+void DebugArrowVS(
+	uint VertexId : SV_VertexID,
+	out float4 OutPosition : SV_POSITION,
+	out float4 OutColor : TEXCOORD0)
+{
+	ResolvedView = ResolveView();
+
+	const uint ArrowIndex = VertexId / 6u;
+	const uint LocalVertex = VertexId % 6u;
+
+	if (ArrowIndex >= NumArrows)
+	{
+		OutPosition = float4(2.0f, 2.0f, 2.0f, 1.0f);
+		OutColor = float4(0.0f, 0.0f, 0.0f, 0.0f);
+		return;
+	}
+
+	// Absolute-world node position, generated on the CPU inside the force volumes and snapped to the grid.
+	const float3 WorldPosition = ArrowPositions[ArrowIndex].xyz;
+
+	const float3 Force = EvaluateForceField(WorldPosition);
+	const float Magnitude = length(Force);
+	const float3 Direction = Magnitude > 1e-4f ? Force / Magnitude : float3(0.0f, 0.0f, 1.0f);
+	const float NormalizedMagnitude = saturate(Magnitude / max(ArrowMaxForce, 1e-3f));
+	const float ArrowLength = NormalizedMagnitude * ArrowScale;
+
+	// Fold the large absolute-world offset out before clip via double-float.
+	const float3 Base = DFFastToTranslatedWorld(DFPromote(WorldPosition), ResolvedView.PreViewTranslation);
+	const float3 Tip = Base + Direction * ArrowLength;
+
+	const float3 ReferenceAxis = abs(Direction.z) < 0.99f ? float3(0.0f, 0.0f, 1.0f) : float3(1.0f, 0.0f, 0.0f);
+	const float3 Perpendicular = normalize(cross(Direction, ReferenceAxis));
+	const float HeadLength = ArrowLength * 0.25f;
+
+	float3 Position;
+	if (LocalVertex == 0u)
+	{
+		Position = Base;
+	}
+	else if (LocalVertex == 1u)
+	{
+		Position = Tip;
+	}
+	else if (LocalVertex == 2u)
+	{
+		Position = Tip;
+	}
+	else if (LocalVertex == 3u)
+	{
+		Position = Tip - Direction * HeadLength + Perpendicular * HeadLength;
+	}
+	else if (LocalVertex == 4u)
+	{
+		Position = Tip;
+	}
+	else
+	{
+		Position = Tip - Direction * HeadLength - Perpendicular * HeadLength;
+	}
+
+	OutPosition = mul(float4(Position, 1.0f), ResolvedView.TranslatedWorldToClip);
+	OutColor = float4(ColorMapTurbo(NormalizedMagnitude), 1.0f);
+}
+
+// ---------------------------------------------------------------------------
+// Ring pass — per-instance lifecycle
+// ---------------------------------------------------------------------------
+
+StructuredBuffer<FDynamicWindTrackSlot> TrackSlots;
+uint   NumTrackSlots;
+uint   RingSegments;
+float  RingRadius;
+float  ActiveSeconds;       // seen within this many seconds => driven (green); otherwise coasting (yellow)
+float3 InstanceColor;       // steady simulated instance
+float3 DecayColor;          // fading out (instance -> cardinal)
+float3 TransitioningColor;  // coasting through grace, no longer force-driven
+
+void DebugRingVS(
+	uint VertexId : SV_VertexID,
+	out float4 OutPosition : SV_POSITION,
+	out float4 OutColor : TEXCOORD0)
+{
+	ResolvedView = ResolveView();
+
+	const uint VerticesPerRing = RingSegments * 2u;
+	const uint SlotIndex = VertexId / VerticesPerRing;
+	const uint LocalVertex = VertexId % VerticesPerRing;
+
+	if (SlotIndex >= NumTrackSlots)
+	{
+		OutPosition = float4(2.0f, 2.0f, 2.0f, 1.0f);
+		OutColor = float4(0.0f, 0.0f, 0.0f, 0.0f);
+		return;
+	}
+
+	const FDynamicWindTrackSlot Slot = TrackSlots[SlotIndex];
+
+	// Cardinals never hold a track slot, so iterating live slots naturally excludes them; skip any
+	// slot that is not alive (empty pool entries and released slots).
+	if ((Slot.Flags & DYNAMIC_WIND_SLOT_FLAG_ALIVE) == 0u || Slot.InstanceKey == 0u)
+	{
+		OutPosition = float4(2.0f, 2.0f, 2.0f, 1.0f);
+		OutColor = float4(0.0f, 0.0f, 0.0f, 0.0f);
+		return;
+	}
+
+	// InstanceKey is the GPUScene instance id + 1 (see DynamicWindReconcile.usf); recover the base of
+	// the tree straight from GPUScene rather than storing a transform on the slot.
+	const uint InstanceId = Slot.InstanceKey - 1u;
+	const FInstanceSceneData InstanceData = GetInstanceSceneData(InstanceId);
+	const float3 Base = DFTransformLocalToTranslatedWorld(float3(0.0f, 0.0f, 0.0f), InstanceData.LocalToWorld, ResolvedView.PreViewTranslation).xyz;
+
+	const uint Segment = LocalVertex / 2u;
+	const uint Endpoint = LocalVertex % 2u;
+	const float Angle = (2.0f * PI) * float(Segment + Endpoint) / float(RingSegments);
+	const float3 Position = Base + float3(cos(Angle), sin(Angle), 0.0f) * RingRadius;
+
+	// Colours track the fade-OUT lifecycle (see DynamicWindSweep.usf: Grace -> Fading -> Demote).
+	// Reconcile resets SecondsSinceLastSeen to 0 the frame an instance is force-driven; it then climbs
+	// while the instance coasts through the grace window, and FADING is set once it starts blending back
+	// to the cardinal. Promotion (cardinal->instance) is instantaneous, so there is no fade-in colour.
+	float3 Color;
+	if ((Slot.Flags & DYNAMIC_WIND_SLOT_FLAG_FADING) != 0u)
+	{
+		Color = DecayColor;          // fading back to the cardinal
+	}
+	else if (Slot.SecondsSinceLastSeen > ActiveSeconds)
+	{
+		Color = TransitioningColor;  // coasting through grace, no longer force-driven
+	}
+	else
+	{
+		Color = InstanceColor;       // actively driven this frame
+	}
+
+	OutPosition = mul(float4(Position, 1.0f), ResolvedView.TranslatedWorldToClip);
+	OutColor = float4(Color, 1.0f);
+}
+
+// ---------------------------------------------------------------------------
+// Bone oscillator pass — first N active instances
+//   Visualizes the per-bone two-mode oscillator state for the first N alive slots in the pool. Slots are
+//   NOT filtered by asset -- a draw can mix assets; each slot's own AssetId resolves its bone data.
+//     - Sway (Mode L, PackedBendDir): a bright vector from each bone along its lean direction,
+//       length proportional to the applied segment bend angle (curvature × segment length).
+//     - Flutter (Mode H, PackedBendDirH): an amplitude disc at the sway-vector tip, radius
+//       proportional to the flutter angle (its instantaneous direction is deliberately not drawn
+//       as a needle — flutter is high-frequency and reads as noise).
+//   Vectors are placed/oriented in true world space: bone component transform (WorldStateBuffer) is
+//   concatenated with the instance's LocalToWorld (GPUScene); bend axes use the parent bone's rotation.
+//   Sway curvature is converted to an applied angle with the bind-pose segment length, matching the simulation.
+// ---------------------------------------------------------------------------
+
+ByteAddressBuffer                        BoneDataBuffer;
+StructuredBuffer<FDynamicWindBendState>  BendStateBuffer;
+StructuredBuffer<FDynamicWindWorldState> WorldStateBuffer;
+StructuredBuffer<uint2>                   AssetBoneInfo;   // per AssetId: (NumBones, BoneDataOffset)
+
+// Collected list of the first N alive slots, any asset (0xFFFFFFFF = empty), built by FocusCollectCS.
+RWStructuredBuffer<uint> RWFocusSlotList;
+StructuredBuffer<uint>   FocusSlotList;
+
+uint   NumAssetInfoEntries;  // size of AssetBoneInfo (bounds Slot.AssetId)
+uint   FocusInstanceCount;   // N — maximum number of slots to collect and draw
+uint   FocusMaxNumBones;     // max NumBones across all assets — the per-instance draw stride
+float  SwayScale;            // world length (cm) per radian of applied segment bend
+float  FlutterScale;         // disc radius (cm) per radian of applied flutter bend angle
+float  OscillatorThreshold;  // hide bones whose curvature (radians per metre) is below this
+float  ClampThreshold;       // bend / MaxBendAngle at or above which a mode is treated as clamped
+float3 SwayColor;
+float3 FlutterColor;
+float3 ClampColor;
+
+uint DebugGetBoneDataAddress(uint BoneDataOffset, uint BoneIndex)
+{
+	return (BoneDataOffset + BoneIndex) * uint(sizeof(FDynamicWindBoneData));
+}
+
+float3 DebugRotateVectorByQuat(float4 Q, float3 V)
+{
+	return V + 2.0f * cross(Q.xyz, cross(Q.xyz, V) + Q.w * V);
+}
+
+// Single thread, deterministic ascending scan: collects the first FocusInstanceCount alive slots in pool
+// index order. This is EXACT — nothing is ever dropped while the alive count is <= N, unlike any hash- or
+// atomic-bucket scheme, which can lose an instance to a birthday-paradox collision even well below
+// capacity (5 alive items into 16 buckets already collide ~46% of the time). It is also inherently
+// deterministic (a pure function of which slots are alive; no multi-thread race), so it cannot flicker
+// frame to frame either. If there are MORE than N alive slots the survivors are always the lowest N
+// indices — a single thread looping the whole pool is microseconds even for thousands of slots, so this
+// is not worth parallelizing for a debug view.
+[numthreads(1, 1, 1)]
+void FocusCollectCS(uint3 DispatchThreadId : SV_DispatchThreadID)
+{
+	uint Count = 0u;
+	for (uint SlotIndex = 0u; SlotIndex < NumTrackSlots && Count < FocusInstanceCount; ++SlotIndex)
+	{
+		const FDynamicWindTrackSlot Slot = TrackSlots[SlotIndex];
+		if ((Slot.Flags & DYNAMIC_WIND_SLOT_FLAG_ALIVE) != 0u && Slot.InstanceKey != 0u)
+		{
+			RWFocusSlotList[Count] = SlotIndex;
+			++Count;
+		}
+	}
+}
+
+// Resolves a collected slot (by list index) and the per-bone bend state shared by both draw passes.
+// OutParentRot is the PARENT bone's global (component-space) rotation: the bend rotation-vectors compose
+// as BendRot * LocalRot, so their axis lives in the parent's frame (identity for the root bone).
+bool ResolveFocusBone(uint SlotListIdx, uint BoneIndex,
+	out FInstanceSceneData OutInstance,
+	out float3 OutCompPos, out float3 OutParentCompPos, out float4 OutParentRot,
+	out float3 OutSwayVec, out float3 OutFlutterVec,
+	out float OutMaxBendAngle, out float OutSegmentLengthMeters, out bool OutbHardClamp)
+{
+	OutInstance = (FInstanceSceneData)0;
+	OutCompPos = float3(0, 0, 0);
+	OutParentCompPos = float3(0, 0, 0);
+	OutParentRot = float4(0, 0, 0, 1);
+	OutSwayVec = float3(0, 0, 0);
+	OutFlutterVec = float3(0, 0, 0);
+	OutMaxBendAngle = 0.0f;
+	OutSegmentLengthMeters = 0.0f;
+	OutbHardClamp = false;
+
+	if (SlotListIdx >= FocusInstanceCount)
+	{
+		return false;
+	}
+
+	const uint SlotIndex = FocusSlotList[SlotListIdx];
+	if (SlotIndex == 0xFFFFFFFFu || SlotIndex >= NumTrackSlots)
+	{
+		return false;
+	}
+
+	const FDynamicWindTrackSlot Slot = TrackSlots[SlotIndex];
+	if ((Slot.Flags & DYNAMIC_WIND_SLOT_FLAG_ALIVE) == 0u || Slot.InstanceKey == 0u || Slot.AssetId >= NumAssetInfoEntries)
+	{
+		return false;
+	}
+
+	// The collected slot can belong to any asset; look up that asset's bone layout.
+	const uint2 AssetInfo = AssetBoneInfo[Slot.AssetId];
+	const uint NumBones = AssetInfo.x;
+	const uint BoneDataOffset = AssetInfo.y;
+	if (BoneIndex >= NumBones)
+	{
+		return false;
+	}
+
+	const uint StateIdx = Slot.BoneStateOffset + BoneIndex;
+	const FDynamicWindBendState Bend = BendStateBuffer[StateIdx];
+	const FDynamicWindWorldState World = WorldStateBuffer[StateIdx];
+
+	OutSwayVec = DYNAMIC_WIND_UNPACK_BEND3(Bend.PackedBendDir);
+	OutFlutterVec = DYNAMIC_WIND_UNPACK_BEND3(Bend.PackedBendDirH);
+
+	const FDynamicWindBoneData BoneData = BoneDataBuffer.Load<FDynamicWindBoneData>(
+		DebugGetBoneDataAddress(BoneDataOffset, BoneIndex));
+
+	OutCompPos = BoneData.BindPosePosition + World.PrevGlobalDelta;
+	OutMaxBendAngle = GetBoneMaxBendAngle(BoneData);
+	// Matches the sim: sway hard-clamps only for flagged / rigid bones; MaxBend<=0.01 => rigid.
+	OutbHardClamp = (GetBoneUseHardBendClamp(BoneData) != 0u) || (OutMaxBendAngle <= 0.01f);
+	OutParentCompPos = OutCompPos; // default (root): zero lever, so no lean arrow is drawn
+
+	// Parent bone: its global rotation is the frame the bend vectors live in, and its position gives the
+	// parent->bone lever used to draw the bone's lean (swing) rather than the bend's rotation axis.
+	const uint ParentIndex = GetBoneParentIndex(BoneData);
+	if (ParentIndex != DYNAMIC_WIND_INVALID_BONE_INDEX && ParentIndex < NumBones)
+	{
+		const FDynamicWindWorldState ParentWorld = WorldStateBuffer[Slot.BoneStateOffset + ParentIndex];
+		const FDynamicWindBoneData ParentData = BoneDataBuffer.Load<FDynamicWindBoneData>(
+			DebugGetBoneDataAddress(BoneDataOffset, ParentIndex));
+		OutParentRot = UnpackUnitQuat(ParentWorld.PackedPrevGlobalRot);
+		OutParentCompPos = ParentData.BindPosePosition + ParentWorld.PrevGlobalDelta;
+		// Bind-pose positions are in centimetres; curvature is radians per metre.
+		OutSegmentLengthMeters = distance(BoneData.BindPosePosition, ParentData.BindPosePosition) * 0.01f;
+	}
+
+	OutInstance = GetInstanceSceneData(Slot.InstanceKey - 1u);
+	return true;
+}
+
+// Component-space tip of the bone's LEAN: the bend rotation applied to the parent->bone lever, i.e. the
+// direction the bone actually swings (~ along the wind) rather than the bend's rotation axis (which is
+// perpendicular to the motion). Length is proportional to the applied segment angle
+// (curvature × segment length). Shared by the sway arrow and the flutter disc anchor.
+float3 DebugBendLeanComp(float3 CompPos, float3 ParentCompPos, float4 ParentRot, float3 BendVec, float SegmentLengthMeters, float Scale)
+{
+	// BendVec is curvature (rad/m); convert it to the applied segment angle.
+	const float CurvatureMagnitude = length(BendVec);
+	const float Angle = CurvatureMagnitude * SegmentLengthMeters;
+	const float3 Lever = CompPos - ParentCompPos;
+	const float LeverLen = length(Lever);
+	// Root bones have zero segment length, so the simulation suppresses their bend output too.
+	if (Angle < 1e-5f || LeverLen < 1e-4f)
+	{
+		return CompPos;
+	}
+
+	// Bend axis in component space (bend vectors are parent-relative), then a rotation quaternion.
+	const float3 AxisComp = DebugRotateVectorByQuat(ParentRot, BendVec / max(CurvatureMagnitude, 1e-5f));
+	const float HalfAngle = Angle * 0.5f;
+	const float4 BendQuat = float4(AxisComp * sin(HalfAngle), cos(HalfAngle));
+
+	const float3 LeverDir = Lever / LeverLen;
+	const float3 LeanDir = DebugRotateVectorByQuat(BendQuat, LeverDir) - LeverDir;
+	const float LeanLen = length(LeanDir);
+	if (LeanLen < 1e-5f)
+	{
+		return CompPos;
+	}
+	return CompPos + (LeanDir / LeanLen) * (Angle * Scale);
+}
+
+void FocusSwayVS(
+	uint VertexId : SV_VertexID,
+	out float4 OutPosition : SV_POSITION,
+	out float4 OutColor : TEXCOORD0)
+{
+	ResolvedView = ResolveView();
+
+	const uint ArrowIndex = VertexId / 6u;
+	const uint LocalVertex = VertexId % 6u;
+	const uint SlotListIdx = FocusMaxNumBones > 0u ? ArrowIndex / FocusMaxNumBones : 0u;
+	const uint BoneIndex   = FocusMaxNumBones > 0u ? ArrowIndex % FocusMaxNumBones : 0u;
+
+	FInstanceSceneData Instance;
+	float3 CompPos, ParentCompPos, SwayVec, FlutterVec;
+	float4 ParentRot;
+	float MaxBendAngle;
+	float SegmentLengthMeters;
+	bool bHardClamp;
+	const bool bValid = ResolveFocusBone(SlotListIdx, BoneIndex, Instance, CompPos, ParentCompPos, ParentRot, SwayVec, FlutterVec, MaxBendAngle, SegmentLengthMeters, bHardClamp);
+
+	const float SwayAngle = length(SwayVec);
+	if (!bValid || SwayAngle < OscillatorThreshold)
+	{
+		OutPosition = float4(2.0f, 2.0f, 2.0f, 1.0f);
+		OutColor = float4(0.0f, 0.0f, 0.0f, 0.0f);
+		return;
+	}
+
+	const float3 TipComp = DebugBendLeanComp(CompPos, ParentCompPos, ParentRot, SwayVec, SegmentLengthMeters, SwayScale);
+	const float3 Base = DFTransformLocalToTranslatedWorld(CompPos, Instance.LocalToWorld, ResolvedView.PreViewTranslation).xyz;
+	const float3 Tip = DFTransformLocalToTranslatedWorld(TipComp, Instance.LocalToWorld, ResolvedView.PreViewTranslation).xyz;
+
+	const float3 Delta = Tip - Base;
+	const float Length = length(Delta);
+	const float3 Direction = Length > 1e-4f ? Delta / Length : float3(0.0f, 0.0f, 1.0f);
+	const float3 ReferenceAxis = abs(Direction.z) < 0.99f ? float3(0.0f, 0.0f, 1.0f) : float3(1.0f, 0.0f, 0.0f);
+	const float3 Perpendicular = normalize(cross(Direction, ReferenceAxis));
+	const float HeadLength = Length * 0.25f;
+
+	float3 Position;
+	if (LocalVertex == 0u)      { Position = Base; }
+	else if (LocalVertex == 1u) { Position = Tip; }
+	else if (LocalVertex == 2u) { Position = Tip; }
+	else if (LocalVertex == 3u) { Position = Tip - Direction * HeadLength + Perpendicular * HeadLength; }
+	else if (LocalVertex == 4u) { Position = Tip; }
+	else                        { Position = Tip - Direction * HeadLength - Perpendicular * HeadLength; }
+
+	// Sway only hard-clamps for rigid / hard-clamp bones; recolour when it is pinned at the limit.
+	const bool bClamped = bHardClamp && SwayAngle >= MaxBendAngle * ClampThreshold;
+
+	OutPosition = mul(float4(Position, 1.0f), ResolvedView.TranslatedWorldToClip);
+	OutColor = float4(bClamped ? ClampColor : SwayColor, 1.0f);
+}
+
+void FocusFlutterVS(
+	uint VertexId : SV_VertexID,
+	out float4 OutPosition : SV_POSITION,
+	out float4 OutColor : TEXCOORD0)
+{
+	ResolvedView = ResolveView();
+
+	const uint VerticesPerRing = RingSegments * 2u;
+	const uint RingIndex = VertexId / VerticesPerRing;
+	const uint LocalVertex = VertexId % VerticesPerRing;
+	const uint SlotListIdx = FocusMaxNumBones > 0u ? RingIndex / FocusMaxNumBones : 0u;
+	const uint BoneIndex   = FocusMaxNumBones > 0u ? RingIndex % FocusMaxNumBones : 0u;
+
+	FInstanceSceneData Instance;
+	float3 CompPos, ParentCompPos, SwayVec, FlutterVec;
+	float4 ParentRot;
+	float MaxBendAngle;
+	float SegmentLengthMeters;
+	bool bHardClamp;
+	const bool bValid = ResolveFocusBone(SlotListIdx, BoneIndex, Instance, CompPos, ParentCompPos, ParentRot, SwayVec, FlutterVec, MaxBendAngle, SegmentLengthMeters, bHardClamp);
+
+	const float FlutterAngle = length(FlutterVec);
+	if (!bValid || FlutterAngle < OscillatorThreshold)
+	{
+		OutPosition = float4(2.0f, 2.0f, 2.0f, 1.0f);
+		OutColor = float4(0.0f, 0.0f, 0.0f, 0.0f);
+		return;
+	}
+
+	// Anchor the disc at the sway-vector tip so flutter reads as a halo around the current sway pose.
+	const float3 TipComp = DebugBendLeanComp(CompPos, ParentCompPos, ParentRot, SwayVec, SegmentLengthMeters, SwayScale);
+	const float3 Center = DFTransformLocalToTranslatedWorld(TipComp, Instance.LocalToWorld, ResolvedView.PreViewTranslation).xyz;
+
+	// Camera-facing billboard so the amplitude reads from any angle.
+	const float3 Right = normalize(mul(float4(1.0f, 0.0f, 0.0f, 0.0f), ResolvedView.ViewToTranslatedWorld).xyz);
+	const float3 Up = normalize(mul(float4(0.0f, 1.0f, 0.0f, 0.0f), ResolvedView.ViewToTranslatedWorld).xyz);
+	// The active simulation path applies flutter over the real segment length, just like sway.
+	const float Radius = FlutterAngle * SegmentLengthMeters * FlutterScale;
+
+	const uint Segment = LocalVertex / 2u;
+	const uint Endpoint = LocalVertex % 2u;
+	const float Angle = (2.0f * PI) * float(Segment + Endpoint) / float(RingSegments);
+	const float3 Position = Center + (cos(Angle) * Right + sin(Angle) * Up) * Radius;
+
+	// Flutter hard-clamps every frame at the same multiplier used by the critical integrator; recolour when pinned.
+	const bool bClamped = FlutterAngle >= MaxBendAngle * DYNAMIC_WIND_FLUTTER_MAX_BEND_MULTIPLIER * ClampThreshold;
+
+	OutPosition = mul(float4(Position, 1.0f), ResolvedView.TranslatedWorldToClip);
+	OutColor = float4(bClamped ? ClampColor : FlutterColor, 1.0f);
+}

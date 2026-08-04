@@ -4,6 +4,7 @@
 #include <Interfaces/IPluginManager.h>
 #include "Misc/Paths.h"
 #include "ShaderCore.h"
+#include "DynamicWindDebugView.h"
 
 #if WITH_EDITOR
 #include "AssetCompilingManager.h"
@@ -37,12 +38,18 @@ private:
 #if WITH_EDITOR
 		FAssetCompilingManager::Get().RegisterManager(&FDynamicWindMeshBoneDataCompilingManager::Get());
 #endif
+#if UE_ENABLE_DEBUG_DRAWING
+		FDynamicWindDebugViewExtension::Init();
+#endif
 	}
 
 	void OnEnginePreExit()
 	{
 #if WITH_EDITOR
 		FAssetCompilingManager::Get().UnregisterManager(&FDynamicWindMeshBoneDataCompilingManager::Get());
+#endif
+#if UE_ENABLE_DEBUG_DRAWING
+		FDynamicWindDebugViewExtension::Shutdown();
 #endif
 	}
 };

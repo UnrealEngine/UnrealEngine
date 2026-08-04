@@ -317,6 +317,7 @@ void FDynamicWindMeshBoneDataCompilingManager::PostCompilation(UDynamicWindSkele
 		TRACE_CPUPROFILER_EVENT_SCOPE(PostCompilation);
 
 		SkeletalData->FinishCacheDerivedData();
+		SkeletalData->RecalculateSkeletalDataHash();
 
 		// Drive any ISKM that references the outer skeletal mesh through a render-state recreate so it
 		// picks up the freshly-baked Compiled data. Mirrors AnimSequenceTransformProvider's pattern.
@@ -429,13 +430,16 @@ struct FDynamicWindMeshBoneDataAsyncCacheTask::FImpl
 {
 	FImpl(const FIoHash& InKeyHash, TArray<FDynamicWindMeshBoneData>* InTargetData,
 	      UDynamicWindSkeletalData& InSkeletalData, const ITargetPlatform* InTargetPlatform,
-	      bool bForCook)
+	      bool bForCook, TUniquePtr<UE::DynamicWind::FMeshAssemblySnapshot> InAssemblySnapshot,
+	      bool bInAssemblyGatherFailed)
 		: TargetData(InTargetData)
 		, WeakSkeletalData(&InSkeletalData)
 		, TargetPlatform(InTargetPlatform)
 		, Owner(UE::DerivedData::EPriority::High)
 		, KeyHash(InKeyHash)
+		, AssemblySnapshot(MoveTemp(InAssemblySnapshot))
 		, bForCook(bForCook)
+		, bAssemblyGatherFailed(bInAssemblyGatherFailed)
 	{
 	}
 
@@ -446,13 +450,21 @@ struct FDynamicWindMeshBoneDataAsyncCacheTask::FImpl
 	UE::DerivedData::FRequestOwner Owner;
 	TRefCountPtr<IExecutionResource> ExecutionResource;
 	FIoHash KeyHash;
+	TUniquePtr<UE::DynamicWind::FMeshAssemblySnapshot> AssemblySnapshot;
 	std::atomic<bool> bAbortedWhileCompiling { false };
 	bool bForCook = false;
+	bool bAssemblyGatherFailed = false;
+	std::atomic<bool> bResultIsBaseMeshOnly { false };
 };
 
 bool FDynamicWindMeshBoneDataAsyncCacheTask::WasAbortedWhileCompiling() const
 {
 	return Impl->bAbortedWhileCompiling.load();
+}
+
+bool FDynamicWindMeshBoneDataAsyncCacheTask::HasBaseMeshOnlyResult() const
+{
+	return Impl->bResultIsBaseMeshOnly.load();
 }
 
 const ITargetPlatform* FDynamicWindMeshBoneDataAsyncCacheTask::GetTargetPlatform() const
@@ -475,8 +487,10 @@ FDynamicWindMeshBoneDataAsyncCacheTask::FDynamicWindMeshBoneDataAsyncCacheTask(
 	TArray<FDynamicWindMeshBoneData>* InTargetData,
 	UDynamicWindSkeletalData& InSkeletalData,
 	const ITargetPlatform* InTargetPlatform,
-	bool bForCook)
-	: Impl(MakeUnique<FImpl>(InKeyHash, InTargetData, InSkeletalData, InTargetPlatform, bForCook))
+	bool bForCook,
+	TUniquePtr<UE::DynamicWind::FMeshAssemblySnapshot> InAssemblySnapshot,
+	bool bInAssemblyGatherFailed)
+	: Impl(MakeUnique<FImpl>(InKeyHash, InTargetData, InSkeletalData, InTargetPlatform, bForCook, MoveTemp(InAssemblySnapshot), bInAssemblyGatherFailed))
 {
 	BeginCache(InKeyHash);
 }
@@ -595,7 +609,18 @@ void FDynamicWindMeshBoneDataAsyncCacheTask::EndCache(UE::DerivedData::FCacheGet
 					return;
 				}
 
-				if (Impl->WeakSkeletalData.Get() && Impl->TargetData)
+				// Only this path builds locally, so only this path can produce a degraded result. The
+				// EStatus::Ok path above deserializes a complete cached record and must never be flagged.
+				Impl->bResultIsBaseMeshOnly = Impl->bAssemblyGatherFailed;
+
+				// Not cached: the key hashes only whether assembly was requested, not its content, so a
+				// base-mesh-only result would be indistinguishable and never invalidated. Next run retries.
+				if (Impl->bResultIsBaseMeshOnly.load())
+				{
+					UE_LOG(LogDynamicWindMeshBoneDataCompiler, Verbose,
+						TEXT("Skipping DDC store: assembly gather failed, result is base-mesh only."));
+				}
+				else if (Impl->WeakSkeletalData.Get() && Impl->TargetData)
 				{
 					TArray64<uint8> RecordData;
 					FMemoryWriter64 Ar(RecordData, /*bIsPersistent=*/ true);
@@ -657,8 +682,9 @@ bool FDynamicWindMeshBoneDataAsyncCacheTask::BuildData(const UE::FSharedString& 
 	TRACE_CPUPROFILER_EVENT_SCOPE(FDynamicWindMeshBoneDataAsyncCacheTask::BuildData);
 
 	UE::DynamicWind::FMeshAnalyzerSettings Settings;
+	Settings.bIncludeAssemblyGeometry = SkeletalData->ResolveIncludeAssemblyGeometry();
 	FString Error;
-	if (!UE::DynamicWind::AnalyzeSkeletalMesh(OuterMesh, Settings, *Impl->TargetData, &Error))
+	if (!UE::DynamicWind::AnalyzeSkeletalMesh(OuterMesh, Settings, *Impl->TargetData, Impl->AssemblySnapshot.Get(), &Error))
 	{
 		UE_LOG(LogDynamicWindMeshBoneDataCompiler, Warning,
 		       TEXT("Failed to analyze %s: %s"), *OuterMesh->GetName(), *Error);

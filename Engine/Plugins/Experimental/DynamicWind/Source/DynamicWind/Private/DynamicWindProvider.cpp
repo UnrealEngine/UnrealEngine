@@ -66,11 +66,13 @@ namespace
 			float InertiaKgM2 = 0.0f;
 			float DragArea = 0.0f;
 			float DragCoeff = 0.0f;
-			float Stiffness = 0.0f;
+			float RotationalStiffness = 0.0f;
+			float InverseEquilibriumRigidity = 0.0f;
 			float Damping = 0.0f;
 			float FrequencyHz = 0.0f;
 			float DampingRatio = 0.0f;
 			float MaxBendRad = 0.0f;
+			float AuthoredMaxBend = 0.0f;
 			float SheddingCoefficient = 0.0f;
 			float FlutterFrequency = 0.0f;
 			const FDynamicWindMeshBoneData* MeshBone = nullptr;
@@ -96,17 +98,20 @@ namespace
 			BoneObj->SetNumberField(TEXT("inertia_kgm2"),             R.InertiaKgM2);
 			BoneObj->SetNumberField(TEXT("drag_area_m2"),             R.DragArea);
 			BoneObj->SetNumberField(TEXT("drag_coeff"),               R.DragCoeff);
-			BoneObj->SetNumberField(TEXT("stiffness"),                R.Stiffness);
+			BoneObj->SetNumberField(TEXT("rotational_stiffness"), R.RotationalStiffness);
+			BoneObj->SetNumberField(TEXT("inverse_equilibrium_rigidity"), R.InverseEquilibriumRigidity);
 			BoneObj->SetNumberField(TEXT("damping"),                  R.Damping);
 			BoneObj->SetNumberField(TEXT("frequency_hz"),             R.FrequencyHz);
 			BoneObj->SetNumberField(TEXT("damping_ratio"),            R.DampingRatio);
 			BoneObj->SetNumberField(TEXT("max_bend_rad"),             R.MaxBendRad);
+			BoneObj->SetNumberField(TEXT("authored_max_bend"),        R.AuthoredMaxBend);
 			BoneObj->SetNumberField(TEXT("shedding_coefficient"),     R.SheddingCoefficient);
 			BoneObj->SetNumberField(TEXT("flutter_frequency_mult"),   R.FlutterFrequency);
 
 			if (R.MeshBone != nullptr)
 			{
 				const FDynamicWindMeshBoneData& M = *R.MeshBone;
+				BoneObj->SetNumberField(TEXT("longest_path_arc_length_m"), M.LongestPathArcLength);
 
 				TSharedRef<FJsonObject> SubtreeObj = MakeShared<FJsonObject>();
 				SubtreeObj->SetNumberField(TEXT("mass_kg"),                M.SubtreeMass);
@@ -206,7 +211,8 @@ TAutoConsoleVariable<float> CVarDynamicWindOverrideAmplitude(
 TAutoConsoleVariable<float> CVarDynamicWindOverrideRateOfChange(
 	TEXT("DynamicWind.OverrideRateOfChange"),
 	0.5f,
-	TEXT("Overrides the rate of change per second of the wind amplitude. It is used to smooth the wind amplitude over time to prevent animation popping."),
+	TEXT("Rate of change per second used to smooth the wind speed and amplitude overrides over time to prevent animation popping. ")
+	TEXT("Applies both while ramping between override values and when DynamicWind.OverrideSpeed/OverrideAmplitude are enabled/disabled, so entering and leaving the override also blends instead of snapping."),
 	ECVF_RenderThreadSafe | ECVF_Default
 );
 
@@ -240,6 +246,23 @@ static const FConsoleVariableDelegate GDynamicWindPhysicsCVarChanged =
 	{
 		FGlobalComponentRecreateRenderStateContext Context;
 	});
+
+// Lower bound (m) on the curvature reference length. Caps how much more compliant than the legacy
+// 1 m reference any single bone may become.
+constexpr float GDynamicWindMinReferenceLength = 0.15f;
+
+// Dimensionless coefficient converting rotational stiffness into flexural rigidity for the curvature
+// state. 0.243 is the uniform-cantilever first-mode estimate -- a property of the mode shape itself,
+// not something a project retunes.
+constexpr float GDynamicWindModeShapeCoefficient = 0.243f;
+
+// Floor on the damping ratio. Settling time yields zeta = 3/(2*pi*f*T), which collapses as frequency
+// rises -- at 10 Hz with T=1.4s zeta is only 0.034, i.e. near-undamped ringing.
+constexpr float GDynamicWindMinDampingRatio = 0.05f;
+
+// Chain length (m) at which a branch keeps its authored frequency; shorter chains scale up, longer
+// scale down. Fixed at 1 m so the length term is a plain reciprocal of arc length in metres.
+constexpr float GDynamicWindBranchLengthFrequencyReference = 1.0f;
 
 TAutoConsoleVariable<float> CVarDynamicWindTrunkDragCoefficient(
 	TEXT("DynamicWind.Trunk.DragCoefficient"),
@@ -591,7 +614,7 @@ void FDynamicWindTransformProvider::FWindParameterResolver::Resolve(
 {
 	if (LastResolvedFrame == CurrentFrame)
 	{
-		// Already computed (and amplitude smoothed) this frame; subsequent callers
+		// Already computed (and speed/amplitude smoothed) this frame; subsequent callers
 		// receive the cached values so smoothing isn't applied multiple times.
 		OutWindSpeed     = CachedSpeed;
 		OutWindAmplitude = CachedAmplitude;
@@ -599,32 +622,35 @@ void FDynamicWindTransformProvider::FWindParameterResolver::Resolve(
 	}
 
 	const float WindSpeedOverride = CVarDynamicWindOverrideSpeed.GetValueOnAnyThread();
-	OutWindSpeed = WindSpeedOverride < 0.0f ? Parameters.WindSpeed : WindSpeedOverride;
+	const float TargetSpeed = (WindSpeedOverride < 0.0f) ? Parameters.WindSpeed : WindSpeedOverride;
 
 	const float WindAmplitudeOverride = CVarDynamicWindOverrideAmplitude.GetValueOnAnyThread();
-	if (WindAmplitudeOverride < 0.0f)
+	const float TargetAmplitude = (WindAmplitudeOverride < 0.0f) ? Parameters.WindAmplitude : WindAmplitudeOverride;
+
+	const float RateOfChange = CVarDynamicWindOverrideRateOfChange.GetValueOnAnyThread();
+	const float MaxDelta = RateOfChange * DeltaSeconds;
+
+	if (BlendedSpeed < 0.0f)
 	{
-		// Override is the "use default" sentinel; leave BlendedAmplitude where it is
-		// so the downstream selector picks Parameters.WindAmplitude. Don't engage the
-		// rate-of-change smoothing path — there's no target to ramp toward.
-	}
-	else if (BlendedAmplitude < 0.0f)
-	{
-		// First dispatch after a valid override appears: snap to target so we don't ramp
-		// up from the sentinel value.
-		BlendedAmplitude = WindAmplitudeOverride;
-	}
-	else if (!FMath::IsNearlyEqual(WindAmplitudeOverride, BlendedAmplitude, 1.e-2f))
-	{
-		const float RateOfChange = CVarDynamicWindOverrideRateOfChange.GetValueOnAnyThread();
-		BlendedAmplitude += FMath::Sign(WindAmplitudeOverride - BlendedAmplitude) * RateOfChange * DeltaSeconds;
+		// First dispatch ever: snap to target so we don't ramp up from the sentinel value.
+		BlendedSpeed = TargetSpeed;
 	}
 	else
 	{
-		BlendedAmplitude = WindAmplitudeOverride;
+		BlendedSpeed += FMath::Clamp(TargetSpeed - BlendedSpeed, -MaxDelta, MaxDelta);
 	}
 
-	OutWindAmplitude = (WindAmplitudeOverride < 0.0f) ? Parameters.WindAmplitude : BlendedAmplitude;
+	if (BlendedAmplitude < 0.0f)
+	{
+		BlendedAmplitude = TargetAmplitude;
+	}
+	else
+	{
+		BlendedAmplitude += FMath::Clamp(TargetAmplitude - BlendedAmplitude, -MaxDelta, MaxDelta);
+	}
+
+	OutWindSpeed     = BlendedSpeed;
+	OutWindAmplitude = BlendedAmplitude;
 
 	LastResolvedFrame = CurrentFrame;
 	CachedSpeed       = OutWindSpeed;
@@ -1213,13 +1239,9 @@ void FDynamicWindTransformProvider::WriteBoneDataForSkeleton(
 
 		const bool bIsTrunkBone = Data->IsTrunkBone(int32(BoneIndex));
 
-		// Bone length in meters (clamped to 1cm minimum).
 		const FVector3f ParentBindPos = (ParentBoneIndex != INDEX_NONE)
 			? FVector3f(RefSkeleton.GetBoneAbsoluteTransform(ParentBoneIndex).GetLocation())
 			: FVector3f::ZeroVector;
-		const FVector3f Offset       = BindPosePosition - ParentBindPos;
-		const float BoneLengthCm     = static_cast<float>(Offset.Size());
-		const float L_m              = FMath::Max(BoneLengthCm * 0.01f, 0.01f);
 
 		// Trunk uses tree height ratio (Z / SkeletonHeight); branches use chain ratio
 		// (IndexInBoneChain / NumBones-1) so the Base/Tip taper goes from chain anchor to tip.
@@ -1229,24 +1251,11 @@ void FDynamicWindTransformProvider::WriteBoneDataForSkeleton(
 
 		const FDynamicWindBonePhysicsParameters Params = Data->ResolveBonePhysicsParameters(int32(BoneIndex), TaperRatio);
 
-		// Frequency scales with sqrt(reference / asset_height) so larger trees oscillate slower
-		// at the same authored value. Branches don't scale globally, but a length-driven variation
-		// per branch lets shorter twigs flutter faster.
-		float TargetFreqHz = Params.Frequency;
-		if (!bIsTrunkBone && Params.LengthFrequencyVariation > 0.0f && L_m > 0.0f)
-		{
-			constexpr float ReferenceBranchLength_m = 0.3f;
-			TargetFreqHz *= FMath::Pow(ReferenceBranchLength_m / L_m, Params.LengthFrequencyVariation);
-		}
-
-		float Damping = (Params.SettlingTime > 1e-3f && TargetFreqHz > 1e-3f)
-			? (3.0f / (2.0f * UE_PI * TargetFreqHz * Params.SettlingTime))
-			: 0.5f;
 		const float MaxBend   = Params.MaxBend;
 		const float DragCoeff = bIsTrunkBone ? TrunkDragCoefficient : BranchDragCoefficient;
 
 		// Baked mesh data is required. If missing, the asset's bake hasn't completed yet —
-		// emit zero-stiffness, zero-drag values so the bone holds its bind pose without forces.
+		// emit zero rotational-stiffness, zero-drag values so the bone holds its bind pose without forces.
 		if (Data->MeshBoneData.Num() != int32(NumBonesInSkeleton))
 		{
 			FDynamicWindBoneData& Out = BoneData[BoneIndex];
@@ -1264,63 +1273,65 @@ void FDynamicWindTransformProvider::WriteBoneDataForSkeleton(
 
 		const FDynamicWindMeshBoneData& MeshBone = Data->MeshBoneData[BoneIndex];
 
-		float DragArea;
-		FVector3f CenterOfPressureOffset;
-		float LocalInertia;
-
-		if (bIsTrunkBone)
+		float TargetFreqHz = Params.Frequency;
+		if (!bIsTrunkBone && Params.LengthFrequencyVariation > 0.0f)
 		{
-			DragArea               = MeshBone.IncrementalDragArea;
-			CenterOfPressureOffset = MeshBone.IncrementalCenterOfPressureOffset;
-			LocalInertia           = MeshBone.IncrementalInertiaAboutJoint;
-		}
-		else
-		{
-			// Branch: self-only, parallel-axis-shifted to the parent joint.
-			const FVector3f ParentBindPos_cm = (ParentBoneIndex != INDEX_NONE)
-				? FVector3f(RefSkeleton.GetBoneAbsoluteTransform(ParentBoneIndex).GetLocation())
-				: FVector3f::ZeroVector;
-			const FVector3f LocalCOM_cm = BindPosePosition + MeshBone.CenterOfMassOffset;
-			const float LocalDistSqJoint_m = FVector3f::DistSquared(LocalCOM_cm, ParentBindPos_cm) * 0.0001f;
-			LocalInertia = MeshBone.InertiaAboutCenterOfMass + MeshBone.Mass * LocalDistSqJoint_m;
+			const float ChainLength = FMath::Max(MeshBone.LongestPathArcLength, 0.01f);
+			TargetFreqHz *= FMath::Pow(GDynamicWindBranchLengthFrequencyReference / ChainLength, Params.LengthFrequencyVariation);
 
-			DragArea               = MeshBone.DragArea;
-			CenterOfPressureOffset = MeshBone.CenterOfPressureOffset;
+			const float MinFreqHz = FMath::Max(WindParameters.MinFlutterFrequency, 0.01f);
+			const float MaxFreqHz = FMath::Max(WindParameters.MaxFlutterFrequency, MinFreqHz);
+			TargetFreqHz = FMath::Clamp(TargetFreqHz, MinFreqHz, MaxFreqHz);
 		}
 
-		// Single-DOF rigid-body inertia underestimates the effective inertia for a continuous
-		// beam's bending mode (see DynamicWind.{Trunk,Branch}.InertiaScale). Apply that modal
-		// correction here so it flows through stiffness, damping, and impulse response consistently.
-		const float ModalScale = Params.InertiaScale;
-		const float Inertia    = ModalScale * LocalInertia;
-		const float InvInertia = 1.0f / FMath::Max(Inertia, 1.0e-8f);
+		float Damping = (Params.SettlingTime > 1e-3f && TargetFreqHz > 1e-3f)
+			? (3.0f / (2.0f * UE_PI * TargetFreqHz * Params.SettlingTime))
+			: 0.5f;
+		Damping = FMath::Max(Damping, GDynamicWindMinDampingRatio);
 
-		// Stiffness derived from target frequency: k = (2πf)² · I.
-		// Lets designers author trunk and branch frequencies directly; system computes
-		// matching stiffness from each bone's actual inertia.
-		const float Omega    = 2.0f * UE_PI * TargetFreqHz;
-		const float Stiffness = Omega * Omega * Inertia;
+		// Drag, CoP and inertia are the whole outboard subtree, so each bone bends under everything above it.
+		// The result is a per-length curvature; the shader applies it over the segment length.
+		const FVector3f SubtreeCOM_cm    = BindPosePosition + MeshBone.SubtreeCenterOfMassOffset;
+		const float SubtreeDistSqJoint_m = FVector3f::DistSquared(SubtreeCOM_cm, ParentBindPos) * 0.0001f;
+
+		float     DragArea               = MeshBone.SubtreeDragArea;
+		FVector3f CenterOfPressureOffset = MeshBone.SubtreeCenterOfPressureOffset;
+		float     LocalInertia           = MeshBone.SubtreeInertiaAboutCOM + MeshBone.SubtreeMass * SubtreeDistSqJoint_m;
+
+		const float ModalScale = FMath::Max(Params.InertiaScale, 1.0e-8f);
+		const float Inertia    = ModalScale * FMath::Max(LocalInertia, 1.0e-8f);
+		const float InvInertia = 1.0f / Inertia;
+		const float Omega      = 2.0f * UE_PI * TargetFreqHz;
+		const float RotationalStiffness = Omega * Omega * Inertia;
+
+		const float RefLength = FMath::Max3(
+			GDynamicWindModeShapeCoefficient * MeshBone.LongestPathArcLength,
+			MeshBone.LengthInMeters,
+			GDynamicWindMinReferenceLength);
+		const float EquilibriumRigidity = RotationalStiffness * RefLength;
 
 		// Damping CVar is authored as damping ratio (ζ, dimensionless).
 		// Convert to coefficient c = 2·ζ·√(k·I).
-		Damping = 2.0f * Damping * FMath::Sqrt(FMath::Max(Stiffness * Inertia, 1.0e-8f));
+		Damping = 2.0f * Damping * FMath::Sqrt(FMath::Max(RotationalStiffness * Inertia, 1.0e-8f));
 
-		// Per-group overall wind-response multiplier. Scales DragArea, which feeds both the
-		// drag (sway) and shedding-lift (flutter) forces, so sway and flutter scale together.
+		// Per-group overall wind-response multiplier is artistic and applies after the physical drag resolve.
 		DragArea *= Params.WindResponseScale;
+
+		const float InverseEquilibriumRigidity = 1.0f / FMath::Max(EquilibriumRigidity, 1.0e-8f);
+		const float EffectiveMaxBend = MaxBend / FMath::Max(MeshBone.LongestPathArcLength, 1.0e-3f);
 
 		FDynamicWindBoneData& Out = BoneData[BoneIndex];
 		Out = FDynamicWindBoneData{};
 		Out.BindPosePosition = BindPosePosition;
-		Out.Stiffness  = Stiffness;
+		Out.InverseEquilibriumRigidity = InverseEquilibriumRigidity;
 		Out.Damping    = Damping;
 		Out.InvInertia = InvInertia;
 		Out.DragArea   = DragArea;
-		Out.NaturalFreqHz = FMath::Sqrt(FMath::Max(Stiffness * InvInertia, 1.0e-8f)) / (2.0f * UE_PI);
+		Out.NaturalFreqHz = FMath::Sqrt(FMath::Max(RotationalStiffness * InvInertia, 1.0e-8f)) / (2.0f * UE_PI);
 		SetBoneBindPoseRotation(Out, BindPoseRotation);
 		SetBoneInfluence(Out, Data->GetBoneInfluence(int32(BoneIndex)));
 		SetBoneDragCoeff(Out, DragCoeff);
-		SetBoneMaxBendAngle(Out, MaxBend);
+		SetBoneMaxBendAngle(Out, EffectiveMaxBend);
 		SetBoneSheddingCoefficient(Out, MeshBone.SheddingCoefficient);
 		SetBoneChainLength(Out, Data->GetBoneChainLength(int32(BoneIndex)));
 		SetBoneFlutterFrequency(Out, Params.FlutterFrequency);
@@ -1345,14 +1356,16 @@ void FDynamicWindTransformProvider::WriteBoneDataForSkeleton(
 			Record.InertiaKgM2            = (InvInertia > 0.0f) ? (1.0f / InvInertia) : 0.0f;
 			Record.DragArea               = DragArea;
 			Record.DragCoeff              = DragCoeff;
-			Record.Stiffness              = Stiffness;
+			Record.RotationalStiffness    = RotationalStiffness;
+			Record.InverseEquilibriumRigidity = InverseEquilibriumRigidity;
 			Record.Damping                = Damping;
 			Record.FrequencyHz            = (Record.InertiaKgM2 > 0.0f)
-				? (FMath::Sqrt(Stiffness / Record.InertiaKgM2) / (2.0f * UE_PI)) : 0.0f;
-			Record.DampingRatio           = (Record.InertiaKgM2 > 0.0f && Stiffness > 0.0f)
-				? (Damping / (2.0f * FMath::Sqrt(FMath::Max(Stiffness * Record.InertiaKgM2, 1.0e-8f))))
+				? (FMath::Sqrt(RotationalStiffness / Record.InertiaKgM2) / (2.0f * UE_PI)) : 0.0f;
+			Record.DampingRatio           = (Record.InertiaKgM2 > 0.0f && RotationalStiffness > 0.0f)
+				? (Damping / (2.0f * FMath::Sqrt(FMath::Max(RotationalStiffness * Record.InertiaKgM2, 1.0e-8f))))
 				: 0.0f;
-			Record.MaxBendRad             = MaxBend;
+			Record.MaxBendRad             = EffectiveMaxBend;
+			Record.AuthoredMaxBend        = MaxBend;
 			Record.SheddingCoefficient    = MeshBone.SheddingCoefficient;
 			Record.FlutterFrequency = Params.FlutterFrequency;
 			Record.MeshBone               = &MeshBone;
@@ -1502,6 +1515,26 @@ void FDynamicWindTransformProvider::SetPushCapsules(TArray<FDynamicWindPushCapsu
 float FDynamicWindTransformProvider::GetBlendedWindAmplitude() const
 {
 	return WindResolver.GetBlendedAmplitude();
+}
+
+void FDynamicWindTransformProvider::GetDebugAssets(TArray<FDebugAssetDesc>& OutAssets) const
+{
+	OutAssets.Reset();
+	for (auto It = State.AssetStateEntries.CreateConstIterator(); It; ++It)
+	{
+		const FState::FAssetStateEntry& Entry = *It;
+		const FAssetEntry* AssetEntry = AssetLookup.Find(Entry.AssetKey);
+		if (AssetEntry == nullptr || AssetEntry->Data.NumBones == 0)
+		{
+			continue;
+		}
+
+		FDebugAssetDesc Desc;
+		Desc.AssetInfoIndex = uint32(It.GetIndex());
+		Desc.NumBones = AssetEntry->Data.NumBones;
+		Desc.BoneDataOffset = AssetEntry->Data.BoneDataOffset;
+		OutAssets.Add(Desc);
+	}
 }
 
 void FDynamicWindTransformProvider::FlushPendingUploads(
@@ -2341,7 +2374,13 @@ void FDynamicWindTransformProvider::ProvideTransforms(FSkinningTransformProvider
 
 					// Patch descriptor with SkeletonDataIndex (only field unknown at CPU build time).
 					HeaderEmitDescs[GroupIndex].SkeletonDataIndex = SkeletonDataIndex;
-					Entry->bCardinalStateFresh = false;
+
+					// Consume the one-shot only when this group advertised FIRST_FRAME. The emit shader
+					// uses that flag to force all cardinal slices past culling for their seed frame.
+					if (Group.bFirstFrameAfterClear)
+					{
+						Entry->bCardinalStateFresh = false;
+					}
 				}
 			},
 			UE::Tasks::ETaskPriority::High

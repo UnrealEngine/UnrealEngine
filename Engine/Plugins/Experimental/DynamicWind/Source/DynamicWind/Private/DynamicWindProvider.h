@@ -50,6 +50,45 @@ public:
 
 	float GetBlendedWindAmplitude() const;
 
+	const TArray<FDynamicWindForce>& GetForces() const
+	{
+		return Forces;
+	}
+
+	uint32 GetNumTrackSlots() const
+	{
+		return uint32(State.SlotPoolAllocator.GetMaxSize());
+	}
+
+	TRefCountPtr<FRDGPooledBuffer> GetTrackSlotsPooledBuffer() const
+	{
+		return State.TrackSlotsBuffer;
+	}
+
+	TRefCountPtr<FRDGPooledBuffer> GetBendStatePooledBuffer() const
+	{
+		return BendStateBuffer;
+	}
+
+	TRefCountPtr<FRDGPooledBuffer> GetWorldStatePooledBuffer() const
+	{
+		return WorldStateBuffer;
+	}
+
+	FRDGBufferRef RegisterBoneDataBuffer(FRDGBuilder& GraphBuilder)
+	{
+		return BoneDataBuffer.Register(GraphBuilder);
+	}
+
+	struct FDebugAssetDesc
+	{
+		uint32 AssetInfoIndex = 0;
+		uint32 NumBones = 0;
+		uint32 BoneDataOffset = 0;
+	};
+
+	void GetDebugAssets(TArray<FDebugAssetDesc>& OutAssets) const;
+
 private:
 	using FBoneDataBuffer = TPersistentByteAddressBuffer<FDynamicWindBoneData>;
 	using FBoneDataUploader = TByteAddressBufferScatterUploader<FDynamicWindBoneData>;
@@ -242,6 +281,7 @@ private:
 		float GetBlendedAmplitude() const { return BlendedAmplitude; }
 
 	private:
+		float BlendedSpeed = -1.0f;
 		float BlendedAmplitude = -1.0f;
 		uint64 LastResolvedFrame = 0u;
 		float CachedSpeed = 0.0f;
