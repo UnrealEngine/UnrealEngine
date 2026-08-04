@@ -906,9 +906,6 @@ public:
 		FPathRecord& GlobalRootRecord = FindOrAddRecord(InvalidVersePathHandle, InvalidVersePathHandle, u8"");
 		check(GlobalRootRecord.Handle == GlobalVersePathRootHandle);
 		++GlobalRootRecord.RefCount;
-
-		// Register natvis data accessor
-		EVisualizerDebuggingStateResult Result = FVisualizerDebuggingState::Assign(FGuid(0xF6AEC67C, 0xE07D4C54, 0xB2632F20, 0x67A97EAF), this);
 	}
 
 	[[nodiscard]]
