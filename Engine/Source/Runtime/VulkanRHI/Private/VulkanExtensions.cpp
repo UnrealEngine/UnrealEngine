@@ -1742,6 +1742,13 @@ public:
 
 	virtual void PostPhysicalDeviceFeatures(FOptionalVulkanDeviceExtensions& ExtensionFlags) override final
 	{
+		// Prefer the KHR version of the extension (only load one of the two)
+		if (ExtensionFlags.HasKHRCalibratedTimestamps)
+		{
+			bSupported = false;
+			return;
+		}
+
 		uint32 TimeDomainCount = 0;
 		VulkanRHI::vkGetPhysicalDeviceCalibrateableTimeDomainsEXT(Device->GetPhysicalHandle(), &TimeDomainCount, nullptr);
 
@@ -1760,6 +1767,34 @@ public:
 	}
 };
 
+// ***** VK_KHR_calibrated_timestamps
+class FVulkanKHRCalibratedTimestampsExtension : public FVulkanDeviceExtension
+{
+public:
+	FVulkanKHRCalibratedTimestampsExtension(FVulkanDevice* InDevice)
+		: FVulkanDeviceExtension(InDevice, VK_KHR_CALIBRATED_TIMESTAMPS_EXTENSION_NAME, VULKAN_EXTENSION_ENABLED, VULKAN_EXTENSION_NOT_PROMOTED)
+	{
+	}
+
+	virtual void PostPhysicalDeviceFeatures(FOptionalVulkanDeviceExtensions& ExtensionFlags) override final
+	{
+		uint32 TimeDomainCount = 0;
+		VulkanRHI::vkGetPhysicalDeviceCalibrateableTimeDomainsKHR(Device->GetPhysicalHandle(), &TimeDomainCount, nullptr);
+
+		TArray<VkTimeDomainKHR, TInlineAllocator<4>> TimeDomains;
+		TimeDomains.SetNumZeroed(TimeDomainCount);
+		VulkanRHI::vkGetPhysicalDeviceCalibrateableTimeDomainsKHR(Device->GetPhysicalHandle(), &TimeDomainCount, &TimeDomains[0]);
+
+		for (VkTimeDomainKHR TimeDomain : TimeDomains)
+		{
+			if (TimeDomain == VK_TIME_DOMAIN_DEVICE_KHR)
+			{
+				ExtensionFlags.HasKHRCalibratedTimestamps = 1;
+				break;
+			}
+		}
+	}
+};
 
 // ***** VK_EXT_descriptor_buffer
 class FVulkanEXTDescriptorBuffer : public FVulkanDeviceExtension
@@ -2836,26 +2871,26 @@ private:
 };
 
 
-// ***** VK_KHR_present_id (dependency of VK_EXT_present_timing)
-class FVulkanKHRPresentIdExtension : public FVulkanDeviceExtension
+// ***** VK_KHR_present_id2 (dependency of VK_EXT_present_timing)
+class FVulkanKHRPresentId2Extension : public FVulkanDeviceExtension
 {
 public:
 
-	FVulkanKHRPresentIdExtension(FVulkanDevice* InDevice)
-		: FVulkanDeviceExtension(InDevice, VK_KHR_PRESENT_ID_EXTENSION_NAME, UE_INPUT_LATENCY_TRACKING)
+	FVulkanKHRPresentId2Extension(FVulkanDevice* InDevice)
+		: FVulkanDeviceExtension(InDevice, VK_KHR_PRESENT_ID_2_EXTENSION_NAME, UE_INPUT_LATENCY_TRACKING)
 	{
 	}
 
 	virtual void PrePhysicalDeviceFeatures(VkPhysicalDeviceFeatures2KHR& PhysicalDeviceFeatures2) override final
 	{
-		ZeroVulkanStruct(PresentIdFeatures, VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PRESENT_ID_FEATURES_KHR);
+		ZeroVulkanStruct(PresentIdFeatures, VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PRESENT_ID_2_FEATURES_KHR);
 		AddToPNext(PhysicalDeviceFeatures2, PresentIdFeatures);
 	}
 
 	virtual void PostPhysicalDeviceFeatures(FOptionalVulkanDeviceExtensions& ExtensionFlags) override final
 	{
-		bRequirementsPassed = (PresentIdFeatures.presentId == VK_TRUE);
-		ExtensionFlags.HasKHRPresentId = bRequirementsPassed;
+		bRequirementsPassed = (PresentIdFeatures.presentId2 == VK_TRUE);
+		ExtensionFlags.HasKHRPresentId2 = bRequirementsPassed;
 	}
 
 	virtual void PreCreateDevice(VkDeviceCreateInfo& DeviceCreateInfo) override final
@@ -2867,7 +2902,7 @@ public:
 	}
 
 private:
-	VkPhysicalDevicePresentIdFeaturesKHR PresentIdFeatures;
+	VkPhysicalDevicePresentId2FeaturesKHR PresentIdFeatures;
 };
 
 
@@ -2889,8 +2924,9 @@ public:
 
 	virtual void PostPhysicalDeviceFeatures(FOptionalVulkanDeviceExtensions& ExtensionFlags) override final
 	{
-		// VK_EXT_present_timing depends on VK_KHR_present_id
-		bRequirementsPassed = (PresentTimingFeatures.presentTiming == VK_TRUE) && ExtensionFlags.HasKHRPresentId;
+		// VK_EXT_present_timing depends on VK_KHR_present_id2 and VK_KHR_calibrated_timestamps
+		bRequirementsPassed = (PresentTimingFeatures.presentTiming == VK_TRUE) && 
+			ExtensionFlags.HasKHRPresentId2 && ExtensionFlags.HasKHRCalibratedTimestamps;
 		ExtensionFlags.HasEXTPresentTiming = bRequirementsPassed;
 	}
 
@@ -2964,9 +3000,10 @@ FVulkanDeviceExtensionArray FVulkanDeviceExtension::GetUESupportedDeviceExtensio
 	ADD_CUSTOM_EXTENSION(FVulkanEXTDescriptorIndexingExtension);
 	ADD_CUSTOM_EXTENSION(FVulkanEXTHostQueryResetExtension);
 	ADD_CUSTOM_EXTENSION(FVulkanEXTSubgroupSizeControlExtension);
-	ADD_CUSTOM_EXTENSION(FVulkanEXTCalibratedTimestampsExtension);
-	ADD_CUSTOM_EXTENSION(FVulkanKHRPresentIdExtension);          // must be kept BEFORE EXTPresentTiming (dependency)!
-	ADD_CUSTOM_EXTENSION(FVulkanEXTPresentTimingExtension);      // must be kept AFTER KHRPresentId!
+	ADD_CUSTOM_EXTENSION(FVulkanKHRCalibratedTimestampsExtension); // must be kept BEFORE EXTPresentTiming (dependency)!
+	ADD_CUSTOM_EXTENSION(FVulkanEXTCalibratedTimestampsExtension); // must be kept AFTER KHRCalibratedTimestampsExtension!
+	ADD_CUSTOM_EXTENSION(FVulkanKHRPresentId2Extension);          // must be kept BEFORE EXTPresentTiming (dependency)!
+	ADD_CUSTOM_EXTENSION(FVulkanEXTPresentTimingExtension);      // must be kept AFTER KHRPresentId2 and KHRCalibratedTimestampsExtension!
 	ADD_CUSTOM_EXTENSION(FVulkanEXTDescriptorBuffer);
 	ADD_CUSTOM_EXTENSION(FVulkanEXTDeviceFaultExtension);
 	ADD_CUSTOM_EXTENSION(FVulkanEXTDeviceAddressBindingReportExtension);
@@ -3152,6 +3189,7 @@ FVulkanInstanceExtensionArray FVulkanInstanceExtension::GetUESupportedInstanceEx
 	// Generic simple extensions :
 	OutUEInstanceExtensions.Add(MakeUnique<FVulkanInstanceExtension>(VK_KHR_SURFACE_EXTENSION_NAME, VULKAN_EXTENSION_ENABLED, VULKAN_EXTENSION_NOT_PROMOTED));
 	OutUEInstanceExtensions.Add(MakeUnique<FVulkanInstanceExtension>(VK_EXT_SWAPCHAIN_COLOR_SPACE_EXTENSION_NAME, VULKAN_EXTENSION_ENABLED, VULKAN_EXTENSION_NOT_PROMOTED));
+	OutUEInstanceExtensions.Add(MakeUnique<FVulkanInstanceExtension>(VK_KHR_GET_SURFACE_CAPABILITIES_2_EXTENSION_NAME, VULKAN_EXTENSION_ENABLED, VULKAN_EXTENSION_NOT_PROMOTED, INSTANCE_EXT_FLAG_SETTER(HasKHRGetSurfaceCapabilities2)));
 
 	// Debug extensions :
 	OutUEInstanceExtensions.Add(MakeUnique<FVulkanInstanceExtension>(VK_EXT_DEBUG_UTILS_EXTENSION_NAME, VULKAN_HAS_DEBUGGING_ENABLED, VULKAN_EXTENSION_NOT_PROMOTED, nullptr, FVulkanExtensionBase::ManuallyActivate));

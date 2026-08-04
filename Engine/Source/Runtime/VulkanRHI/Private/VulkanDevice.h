@@ -58,6 +58,7 @@ struct FOptionalVulkanDeviceExtensions
 			uint64 HasKHRPipelineLibrary : 1;
 			uint64 HasDeferredHostOperations : 1;
 			uint64 HasEXTCalibratedTimestamps : 1;
+			uint64 HasKHRCalibratedTimestamps : 1;
 			uint64 HasEXTDescriptorBuffer : 1;
 			uint64 HasEXTDescriptorHeap : 1;
 			uint64 HasEXTDeviceFault : 1;
@@ -72,7 +73,7 @@ struct FOptionalVulkanDeviceExtensions
 			uint64 HasEXTDeviceGeneratedCommands : 1;
 			uint64 HasEXTDeviceAddressBindingReport : 1;
 			uint64 HasKHRPipelineBinary : 1;
-			uint64 HasKHRPresentId : 1;
+			uint64 HasKHRPresentId2 : 1;
 			uint64 HasEXTPresentTiming : 1;
 
 			// Vendor specific

@@ -4439,6 +4439,26 @@ void FWrapLayer::GetCalibratedTimestampsEXT(VkResult Result, VkDevice Device, ui
 	}
 }
 
+void FWrapLayer::GetPhysicalDeviceCalibrateableTimeDomainsKHR(VkResult Result, VkPhysicalDevice PhysicalDevice, uint32_t* TimeDomainCount, VkTimeDomainKHR* TimeDomains)
+{
+	if (Result == VK_RESULT_MAX_ENUM)
+	{
+#if VULKAN_ENABLE_DUMP_LAYER
+		PrintfBeginResult(FString::Printf(TEXT("PhysicalDeviceCalibrateableTimeDomainsKHR(PhysicalDevice=0x%p, TimeDomains=0x%p)"), PhysicalDevice, TimeDomains));
+#endif
+	}
+}
+
+void FWrapLayer::GetCalibratedTimestampsKHR(VkResult Result, VkDevice Device, uint32_t TimestampCount, const VkCalibratedTimestampInfoKHR* TimestampInfos, uint64_t* Timestamps, uint64_t* MaxDeviation)
+{
+	if (Result == VK_RESULT_MAX_ENUM)
+	{
+#if VULKAN_ENABLE_DUMP_LAYER
+		PrintfBeginResult(FString::Printf(TEXT("GetCalibratedTimestampsKHR(Device=0x%p, TimestampCount=%u)"), Device, TimestampCount));
+#endif
+	}
+}
+
 void FWrapLayer::BindBufferMemory2(VkResult Result, VkDevice Device, uint32_t BindInfoCount, const VkBindBufferMemoryInfo* BindInfos)
 {
 	if (Result == VK_RESULT_MAX_ENUM)

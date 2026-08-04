@@ -241,6 +241,8 @@ struct FWrapLayer
 	static void ResetQueryPoolEXT(VkResult Result, VkDevice Device, VkQueryPool QueryPool, uint32_t FirstQuery, uint32_t QueryCount) VULKAN_LAYER_BODY
 	static void GetPhysicalDeviceCalibrateableTimeDomainsEXT(VkResult Result, VkPhysicalDevice PhysicalDevice, uint32_t* TimeDomainCount, VkTimeDomainEXT* TimeDomains) VULKAN_LAYER_BODY
 	static void GetCalibratedTimestampsEXT(VkResult Result, VkDevice Device, uint32_t TimestampCount, const VkCalibratedTimestampInfoEXT* TimestampInfos, uint64_t* Timestamps, uint64_t* MaxDeviation) VULKAN_LAYER_BODY
+	static void GetPhysicalDeviceCalibrateableTimeDomainsKHR(VkResult Result, VkPhysicalDevice PhysicalDevice, uint32_t* TimeDomainCount, VkTimeDomainKHR* TimeDomains) VULKAN_LAYER_BODY
+	static void GetCalibratedTimestampsKHR(VkResult Result, VkDevice Device, uint32_t TimestampCount, const VkCalibratedTimestampInfoKHR* TimestampInfos, uint64_t* Timestamps, uint64_t* MaxDeviation) VULKAN_LAYER_BODY
 	static void BindBufferMemory2(VkResult Result, VkDevice Device, uint32_t BindInfoCount, const VkBindBufferMemoryInfo* BindInfos) VULKAN_LAYER_BODY
 	static void BindImageMemory2(VkResult Result, VkDevice Device, uint32_t BindInfoCount, const VkBindImageMemoryInfo* BindInfos) VULKAN_LAYER_BODY
 	static void CmdPipelineBarrier2KHR(VkResult Result, VkCommandBuffer CommandBuffer, const VkDependencyInfo* DependencyInfo) VULKAN_LAYER_BODY
@@ -1749,6 +1751,22 @@ namespace VulkanRHI
 		FWrapLayer::GetCalibratedTimestampsEXT(VK_RESULT_MAX_ENUM, Device, TimestampCount, TimestampInfos, Timestamps, MaxDeviation);
 		const VkResult Result = VULKANAPINAMESPACE::vkGetCalibratedTimestampsEXT(Device, TimestampCount, TimestampInfos, Timestamps, MaxDeviation);
 		FWrapLayer::GetCalibratedTimestampsEXT(Result, Device, TimestampCount, TimestampInfos, Timestamps, MaxDeviation);
+		return Result;
+	}
+
+	static FORCEINLINE_DEBUGGABLE VkResult vkGetPhysicalDeviceCalibrateableTimeDomainsKHR(VkPhysicalDevice PhysicalDevice, uint32_t* TimeDomainCount, VkTimeDomainKHR* TimeDomains)
+	{
+		FWrapLayer::GetPhysicalDeviceCalibrateableTimeDomainsKHR(VK_RESULT_MAX_ENUM, PhysicalDevice, TimeDomainCount, TimeDomains);
+		const VkResult Result = VULKANAPINAMESPACE::vkGetPhysicalDeviceCalibrateableTimeDomainsKHR(PhysicalDevice, TimeDomainCount, TimeDomains);
+		FWrapLayer::GetPhysicalDeviceCalibrateableTimeDomainsKHR(Result, PhysicalDevice, TimeDomainCount, TimeDomains);
+		return Result;
+	}
+
+	static FORCEINLINE_DEBUGGABLE VkResult vkGetCalibratedTimestampsKHR(VkDevice Device, uint32_t TimestampCount, const VkCalibratedTimestampInfoKHR* TimestampInfos, uint64_t* Timestamps, uint64_t* MaxDeviation)
+	{
+		FWrapLayer::GetCalibratedTimestampsKHR(VK_RESULT_MAX_ENUM, Device, TimestampCount, TimestampInfos, Timestamps, MaxDeviation);
+		const VkResult Result = VULKANAPINAMESPACE::vkGetCalibratedTimestampsKHR(Device, TimestampCount, TimestampInfos, Timestamps, MaxDeviation);
+		FWrapLayer::GetCalibratedTimestampsKHR(Result, Device, TimestampCount, TimestampInfos, Timestamps, MaxDeviation);
 		return Result;
 	}
 

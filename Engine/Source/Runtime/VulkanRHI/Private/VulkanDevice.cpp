@@ -1687,7 +1687,7 @@ void FVulkanDevice::GetCalibrationTimestamp(FVulkanTiming& InOutTiming)
 	InOutTiming.GPUFrequency = (uint64)((1000.0 * 1000.0 * 1000.0) / (double)GetDeviceProperties().limits.timestampPeriod);
 	InOutTiming.CPUFrequency = uint64(1.0 / FPlatformTime::GetSecondsPerCycle64());
 
-	if (GetOptionalExtensions().HasEXTCalibratedTimestamps)
+	if (GetOptionalExtensions().HasEXTCalibratedTimestamps || GetOptionalExtensions().HasKHRCalibratedTimestamps)
 	{
 		uint64_t Timestamps[2] = { 0, 0 };
 		uint64_t MaxDeviations[2] = { 0, 0 };
@@ -1700,7 +1700,14 @@ void FVulkanDevice::GetCalibrationTimestamp(FVulkanTiming& InOutTiming)
 		const bool bHasHostTimeDomain = (CalibratedTimestampInfo[1].timeDomain != VK_TIME_DOMAIN_DEVICE_KHR);
 		const uint32 TimestampCount = bHasHostTimeDomain ? 2 : 1;
 
-		VERIFYVULKANRESULT(VulkanDynamicAPI::vkGetCalibratedTimestampsEXT(GetHandle(), TimestampCount, CalibratedTimestampInfo, Timestamps, MaxDeviations));
+		if (GetOptionalExtensions().HasKHRCalibratedTimestamps)
+		{
+			VERIFYVULKANRESULT(VulkanDynamicAPI::vkGetCalibratedTimestampsKHR(GetHandle(), TimestampCount, CalibratedTimestampInfo, Timestamps, MaxDeviations));
+		}
+		else
+		{
+			VERIFYVULKANRESULT(VulkanDynamicAPI::vkGetCalibratedTimestampsEXT(GetHandle(), TimestampCount, CalibratedTimestampInfo, Timestamps, MaxDeviations));
+		}
 
 		InOutTiming.GPUTimestamp = Timestamps[0];
 		switch (CalibratedTimestampInfo[1].timeDomain)

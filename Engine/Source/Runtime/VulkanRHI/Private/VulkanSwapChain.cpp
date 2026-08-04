@@ -566,7 +566,37 @@ FVulkanSwapChain* FVulkanSwapChain::Create(
 	bool bEnablePresentTiming = (GVulkanAllowPresentTiming != 0) && !GVulkanPresentTimingUnsupported && Device.GetOptionalExtensions().HasEXTPresentTiming;
 	if (bEnablePresentTiming)
 	{
-		SwapChainInfo.flags |= VK_SWAPCHAIN_CREATE_PRESENT_TIMING_BIT_EXT;
+		// VkPresentId2KHR stamps used for timing correlation are only valid on swapchains created with
+		// VK_SWAPCHAIN_CREATE_PRESENT_ID_2_BIT_KHR, which requires presentId2Supported on the surface.
+		bool bPresentId2Supported = false;
+		if (GVulkanRHI->GetOptionalExtensions().HasKHRGetSurfaceCapabilities2)
+		{
+			VkSurfaceCapabilitiesPresentId2KHR PresentId2Caps;
+			ZeroVulkanStruct(PresentId2Caps, VK_STRUCTURE_TYPE_SURFACE_CAPABILITIES_PRESENT_ID_2_KHR);
+
+			VkSurfaceCapabilities2KHR SurfaceCaps2;
+			ZeroVulkanStruct(SurfaceCaps2, VK_STRUCTURE_TYPE_SURFACE_CAPABILITIES_2_KHR);
+			SurfaceCaps2.pNext = &PresentId2Caps;
+
+			VkPhysicalDeviceSurfaceInfo2KHR SurfaceInfo2;
+			ZeroVulkanStruct(SurfaceInfo2, VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SURFACE_INFO_2_KHR);
+			SurfaceInfo2.surface = Surface;
+
+			bPresentId2Supported =
+				(VulkanDynamicAPI::vkGetPhysicalDeviceSurfaceCapabilities2KHR(Device.GetPhysicalHandle(), &SurfaceInfo2, &SurfaceCaps2) == VK_SUCCESS) &&
+				(PresentId2Caps.presentId2Supported == VK_TRUE);
+		}
+
+		if (bPresentId2Supported)
+		{
+			SwapChainInfo.flags |= (VK_SWAPCHAIN_CREATE_PRESENT_TIMING_BIT_EXT | VK_SWAPCHAIN_CREATE_PRESENT_ID_2_BIT_KHR);
+		}
+		else
+		{
+			// Timing results can't be correlated to presents without presentId2 stamping.
+			UE_LOGF(LogVulkanRHI, Display, "Present timing requested but presentId2 is not supported on this surface; disabling.");
+			bEnablePresentTiming = false;
+		}
 	}
 #endif
 
@@ -636,8 +666,8 @@ FVulkanSwapChain* FVulkanSwapChain::Create(
 	if (bEnablePresentTiming && Result != VK_SUCCESS)
 	{
 		// The device extension does not guarantee surface support; retry without the flag and keep it off.
-		UE_LOGF(LogVulkanRHI, Warning, "Create swapchain failed (%ls) with present timing requested; retrying without VK_SWAPCHAIN_CREATE_PRESENT_TIMING_BIT_EXT.", VK_TYPE_TO_STRING(VkResult, Result));
-		SwapChainInfo.flags &= ~VK_SWAPCHAIN_CREATE_PRESENT_TIMING_BIT_EXT;
+		UE_LOGF(LogVulkanRHI, Warning, "Create swapchain failed (%ls) with present timing requested; retrying without (PRESENT_TIMING_BIT | PRESENT_ID_2_BIT).", VK_TYPE_TO_STRING(VkResult, Result));
+		SwapChainInfo.flags &= ~(VK_SWAPCHAIN_CREATE_PRESENT_TIMING_BIT_EXT | VK_SWAPCHAIN_CREATE_PRESENT_ID_2_BIT_KHR);
 		bEnablePresentTiming = false;
 		GVulkanPresentTimingUnsupported = true;
 		Result = FVulkanPlatform::CreateSwapchainKHR(WindowContext, Device.GetPhysicalHandle(), Device.GetHandle(), &SwapChainInfo, VULKAN_CPU_ALLOCATOR, &SwapChain);
@@ -878,15 +908,17 @@ FVulkanSwapChain::EStatus FVulkanSwapChain::Present(FVulkanQueue* PresentQueue, 
 #if UE_INPUT_LATENCY_TRACKING
 	// Stamp this present with the global PresentCounter so we can correlate the actual present time.
 	const uint64_t StampedPresentId = static_cast<uint64_t>(GRHIPresentCounter);
-	VkPresentIdKHR PresentIdInfo;
+	VkPresentId2KHR PresentIdInfo;
 	VkPresentTimingInfoEXT PerSwapchainTimingInfo;
 	VkPresentTimingsInfoEXT PresentTimingsInfo;
 	if (bPresentTimingEnabled)
 	{
-		ZeroVulkanStruct(PresentIdInfo, VK_STRUCTURE_TYPE_PRESENT_ID_KHR);
-		PresentIdInfo.swapchainCount = 1;
-		PresentIdInfo.pPresentIds = &StampedPresentId;
-		PresentIdInfo.pNext = Info.pNext;
+		PresentIdInfo = {
+			.sType = VK_STRUCTURE_TYPE_PRESENT_ID_2_KHR,
+			.pNext = Info.pNext,
+			.swapchainCount = 1,
+			.pPresentIds = &StampedPresentId
+		};
 		Info.pNext = &PresentIdInfo;
 
 		ZeroVulkanStruct(PerSwapchainTimingInfo, VK_STRUCTURE_TYPE_PRESENT_TIMING_INFO_EXT);
