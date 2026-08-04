@@ -13,6 +13,7 @@ enum class EInputActionValueType : uint8;
 struct FEnhancedActionKeyMapping;
 struct FInputActionValue;
 class IEnhancedInputSubsystemInterface;
+class UEnhancedPlayerInput;
 class UInputAction;
 class UInputMappingContext;
 class UPlayerMappableKeySettings;
@@ -27,6 +28,12 @@ public:
 	 * Call SubsystemPredicate on each registered player and standalone enhanced input subsystem.
 	 */
 	static UE_API void ForEachSubsystem(TFunctionRef<void(IEnhancedInputSubsystemInterface*)> SubsystemPredicate);
+
+	/**
+	 * Call Visitor for every mapping context currently applied to the given player input, with the
+	 * priority it was applied at. 
+	 */
+	static UE_API void ForEachAppliedInputContext(const UEnhancedPlayerInput* PlayerInput, TFunctionRef<void(const UInputMappingContext* Context, int32 Priority)> Visitor);
 
 	/**
 	 * Flag all enhanced input subsystems making use of the mapping context for reapplication of all control mappings at the end of this frame.

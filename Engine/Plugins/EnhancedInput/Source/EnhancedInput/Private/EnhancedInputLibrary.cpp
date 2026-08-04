@@ -8,6 +8,7 @@
 #include "EnhancedInputDeveloperSettings.h"
 #include "EnhancedInputModule.h"
 #include "EnhancedInputSubsystems.h"
+#include "EnhancedPlayerInput.h"
 #include "GameFramework/Actor.h"
 #include "GameFramework/PlayerController.h"
 #include "HAL/IConsoleManager.h"
@@ -49,6 +50,22 @@ void UEnhancedInputLibrary::ForEachSubsystem(TFunctionRef<void(IEnhancedInputSub
 	for (TObjectIterator<UEnhancedInputLocalPlayerSubsystem> It; It; ++It)
 	{
 		SubsystemPredicate(Cast<IEnhancedInputSubsystemInterface>(*It));
+	}
+}
+
+void UEnhancedInputLibrary::ForEachAppliedInputContext(const UEnhancedPlayerInput* PlayerInput, TFunctionRef<void(const UInputMappingContext* Context, int32 Priority)> Visitor)
+{
+	if (PlayerInput == nullptr)
+	{
+		return;
+	}
+
+	for (const TPair<TObjectPtr<const UInputMappingContext>, FAppliedInputContextData>& AppliedPair : PlayerInput->GetAppliedInputContextData())
+	{
+		if (AppliedPair.Key)
+		{
+			Visitor(AppliedPair.Key, AppliedPair.Value.Priority);
+		}
 	}
 }
 
