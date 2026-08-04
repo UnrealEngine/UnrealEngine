@@ -472,7 +472,7 @@ public:
 
     TCachedIntrinsicDefinition<CClass> _leaderboardClassDefinition{ *this, "/Verse.org/Leaderboards/player_leaderboard" };
 
-    TCachedIntrinsicDefinition<CClass> _entitlementClassDefinition{ *this, "/Fortnite.com/Marketplace/entitlement" };
+    TCachedIntrinsicDefinition<CClass> _entitlementClassDefinition{ *this, "/UnrealEngine.com/Marketplace/entitlement" };
 
     TCachedIntrinsicDefinition<CClass> _agent_class{ *this, "/Verse.org/Simulation/agent" };
 
