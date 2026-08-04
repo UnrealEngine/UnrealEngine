@@ -20,11 +20,15 @@
 
 #include "Component.h"
 #include "Entity.h"
+#include "EntityMassHelper.h"
 #include "HasCollisionInterface.h"
 #include "HasDynamicsInterface.h"
 #include "HasUEPhysicsProperties.h"
+#include "MassEntityView.h"
 #include "MeshEntityComponent.h"
 #include "MeshPart.h"
+#include "Physics/MassEnginePhysicsFragments.h"
+#include "Physics/VerseRigidBody.h"
 #include "ReplicationEntityComponent.h"
 #include "TransformEntityComponent.h"
 
@@ -292,6 +296,47 @@ namespace FEntityTest
 			}
 		}
 		return bExpression;
+	}
+
+	// Spawns a sphere with a mesh_component through the Verse test hook. Returns null and logs if Init_Sphere
+	// reports a runtime error. Must be called inside a SERVER_SCOPE(), and assumes BeforeEach succeeded.
+	verse::test_physics_sphere_mesh_component* SpawnServerSphere()
+	{
+		auto SphereContent = ServerTestPhysicsComponent->Init_Sphere(
+			verse::FExecutionContext::GetActiveContext(), ServerSimulationEntity, FVVector3{ 0.0, 0.0, 0.0 }, TOptional<FVVector3>());
+
+		if (!TestAndLog(TEXT("Init_Sphere reported a runtime error"), SphereContent.IsSet()))
+		{
+			return nullptr;
+		}
+
+		return SphereContent->Get();
+	}
+
+	// Reads bCanAffectNavigation off the entity's Mass collision settings fragment, which is what navigation
+	// relevance is evaluated against. Unset when the entity has no such fragment.
+	TOptional<bool> GetFragmentCanAffectNavigation(const verse::mesh_component* MeshComponent)
+	{
+		const verse::entity* Entity = MeshComponent ? MeshComponent->GetEntity() : nullptr;
+		if (!Entity)
+		{
+			return TOptional<bool>();
+		}
+
+		// Re-authoring the fragment changes the archetype, which invalidates any earlier view, so the view is
+		// always fetched fresh here rather than cached by the caller.
+		const FMassEntityView EntityView = UE::SceneGraphAPI::Mass::GetEntityView(Entity);
+		if (!EntityView.IsValid())
+		{
+			return TOptional<bool>();
+		}
+
+		if (const FMassPhysicsCollisionSettingsFragment* Fragment = EntityView.GetConstSharedFragmentDataPtr<FMassPhysicsCollisionSettingsFragment>())
+		{
+			return Fragment->bCanAffectNavigation;
+		}
+
+		return TOptional<bool>();
 	}
 	END_DEFINE_SPEC(FSceneGraphPhysics);
 
@@ -727,6 +772,62 @@ namespace FEntityTest
 
 						FVerseTask Task = ServerTestPhysicsComponent->Test_UE_Collision_Material_PublicAPI_Interaction(verse::FExecutionContext::GetActiveContext());
 						TEST_PHYS_TASK(Task, 5.0f);
+					});
+			});
+
+		// The Verse tests drive the public accessor the way a creator would; the native one asserts the value
+		// reaches the rigid body and the collision settings fragment that navigation relevance is gated on.
+		Describe("CanAffectNavigation", [this]()
+			{
+				It("SettableFromVerseAtRuntime", [this]()
+					{
+						SERVER_SCOPE();
+
+						FVerseTask Task = ServerTestPhysicsComponent->Test_CanAffectNavigation(verse::FExecutionContext::GetActiveContext());
+						TEST_PHYS_TASK(Task, 3.0f);
+					});
+
+				It("IsIndependentOfCollidableFromVerse", [this]()
+					{
+						SERVER_SCOPE();
+
+						FVerseTask Task = ServerTestPhysicsComponent->Test_CanAffectNavigationIsIndependentOfCollidable(verse::FExecutionContext::GetActiveContext());
+						TEST_PHYS_TASK(Task, 3.0f);
+					});
+
+				// The point of the flag: a toggle after the mesh is in the scene has to land on the rigid body and
+				// be re-authored into the collision settings fragment, otherwise navigation never sees the change.
+				It("ToggleReachesRigidBodyAndCollisionSettingsFragment", [this]()
+					{
+						SERVER_SCOPE();
+
+						verse::test_physics_sphere_mesh_component* SphereMesh = SpawnServerSphere();
+						if (!TestNotNull(TEXT("Unable to create sphere mesh on server"), SphereMesh))
+						{
+							return;
+						}
+
+						verse::FVerseRigidBody* RigidBody = SphereMesh->GetVerseRigidBody();
+						if (!TestNotNull(TEXT("Sphere mesh has no rigid body"), RigidBody))
+						{
+							return;
+						}
+
+						ENTITY_TEST_TRUE(TEXT("CanAffectNavigation should default to true"), SphereMesh->CanAffectNavigation());
+						ENTITY_TEST_TRUE(TEXT("Rigid body should default to affecting navigation"), RigidBody->GetCanAffectNavigation());
+						ENTITY_TEST_EQUAL(TEXT("Collision settings fragment should default to affecting navigation"), GetFragmentCanAffectNavigation(SphereMesh), TOptional<bool>{true});
+
+						SphereMesh->SetCanAffectNavigation(Eaccessor{}, false);
+
+						ENTITY_TEST_FALSE(TEXT("CanAffectNavigation should be false"), SphereMesh->CanAffectNavigation());
+						ENTITY_TEST_FALSE(TEXT("Rigid body should no longer affect navigation"), RigidBody->GetCanAffectNavigation());
+						ENTITY_TEST_EQUAL(TEXT("Collision settings fragment should have been re-authored to false"), GetFragmentCanAffectNavigation(SphereMesh), TOptional<bool>{false});
+
+						SphereMesh->SetCanAffectNavigation(Eaccessor{}, true);
+
+						ENTITY_TEST_TRUE(TEXT("CanAffectNavigation should be true again"), SphereMesh->CanAffectNavigation());
+						ENTITY_TEST_TRUE(TEXT("Rigid body should affect navigation again"), RigidBody->GetCanAffectNavigation());
+						ENTITY_TEST_EQUAL(TEXT("Collision settings fragment should have been re-authored back to true"), GetFragmentCanAffectNavigation(SphereMesh), TOptional<bool>{true});
 					});
 			});
 

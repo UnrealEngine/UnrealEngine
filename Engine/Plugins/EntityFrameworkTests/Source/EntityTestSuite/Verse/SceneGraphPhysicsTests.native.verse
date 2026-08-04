@@ -43,6 +43,8 @@ TestPhysicsHook<epic_internal> := module:
         Test_TargetMeshPart_UnsetForOverlapQuery
         Test_TargetMeshParts_MultipleHits
         Test_TargetMeshPart_CollisionExitIsPerPart
+        Test_CanAffectNavigation
+        Test_CanAffectNavigationIsIndependentOfCollidable
 
     # Intentionally no @hide_in_editor
     # For running tests locally in real time in UEFN
@@ -342,6 +344,10 @@ TestPhysicsHook<epic_internal> := module:
                     set Result = Test_TargetMeshParts_MultipleHits()
                 physics_test.Test_TargetMeshPart_CollisionExitIsPerPart =>
                     set Result = Test_TargetMeshPart_CollisionExitIsPerPart()
+                physics_test.Test_CanAffectNavigation =>
+                    set Result = Test_CanAffectNavigation()
+                physics_test.Test_CanAffectNavigationIsIndependentOfCollidable =>
+                    set Result = Test_CanAffectNavigationIsIndependentOfCollidable()
                 _ =>
                     Print("physics_test wasn't added to RunTest. Cannot be tested in real time.")
 
@@ -1524,6 +1530,60 @@ TestPhysicsHook<epic_internal> := module:
                 if(Sphere1MaxHeight <= Sphere2MaxHeight) then return Fail("Restitution combine mode didn't work. Sphere1MaxHeight: {Sphere1MaxHeight}, Sphere2MaxHeight: {Sphere2MaxHeight}")
                 return Succeed()
             return Fail("Failed to SpawnRestitutionTest")
+
+        # ----------------------------------------------------------------------
+        # mesh_component.CanAffectNavigation
+        #
+        # Lives with the physics tests because navigation contribution is driven by the mesh's collision, so
+        # these reuse Init_Sphere above. The native half of the behaviour (the value reaching the rigid body
+        # and the Mass collision settings fragment) is asserted in SceneGraphPhysicsTests.cpp.
+        # ----------------------------------------------------------------------
+
+        # The field is settable at runtime, i.e. after the mesh is already in the scene, not just at
+        # construction. Reads go through the public getter so this exercises the API a creator would write.
+        @experimental
+        Test_CanAffectNavigation<epic_internal><native_callable>()<suspends>:test_physics_result =
+            if:
+                Sim := Entity.GetSimulationEntity[]
+            then:
+                SphereMesh := Init_Sphere(Sim, vector3{Left:=0.0,Up:=150.0,Forward:=0.0} + LocationOffset)
+
+                if (SphereMesh.CanAffectNavigation = false) then return Fail("CanAffectNavigation should default to true")
+
+                set SphereMesh.CanAffectNavigation = false
+                if (SphereMesh.CanAffectNavigation = true) then return Fail("Setting CanAffectNavigation to false while in the scene didn't take")
+
+                set SphereMesh.CanAffectNavigation = true
+                if (SphereMesh.CanAffectNavigation = false) then return Fail("Setting CanAffectNavigation back to true while in the scene didn't take")
+
+                # Writing the value it already holds must be accepted and leave it unchanged. Whether the native
+                # setter early-outs and skips re-dirtying navigation is not observable from Verse.
+                set SphereMesh.CanAffectNavigation = true
+                if (SphereMesh.CanAffectNavigation = false) then return Fail("Redundant write of the same value cleared CanAffectNavigation")
+
+                return Succeed()
+            return Fail("Failed to find simulation entity")
+
+        # CanAffectNavigation and Collidable are separate switches: a mesh can block movement without cutting
+        # the navmesh, and vice versa. Neither setter may disturb the other.
+        @experimental
+        Test_CanAffectNavigationIsIndependentOfCollidable<epic_internal><native_callable>()<suspends>:test_physics_result =
+            if:
+                Sim := Entity.GetSimulationEntity[]
+            then:
+                SphereMesh := Init_Sphere(Sim, vector3{Left:=0.0,Up:=150.0,Forward:=0.0} + LocationOffset)
+
+                set SphereMesh.CanAffectNavigation = false
+                if (SphereMesh.Collidable = false) then return Fail("Clearing CanAffectNavigation also cleared Collidable")
+
+                set SphereMesh.Collidable = false
+                if (SphereMesh.CanAffectNavigation = true) then return Fail("Clearing Collidable restored CanAffectNavigation")
+
+                set SphereMesh.CanAffectNavigation = true
+                if (SphereMesh.Collidable = true) then return Fail("Restoring CanAffectNavigation also restored Collidable")
+
+                return Succeed()
+            return Fail("Failed to find simulation entity")
 
     @hide_in_editor
     test_physics_predicts_component<native><epic_internal> := class<final_super><epic_internal>(component):

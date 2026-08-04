@@ -160,6 +160,11 @@ namespace verse {
 
 		UE_API void SetIsVisible(Eaccessor, bool bInVisible);
 
+		inline bool CanAffectNavigation() const
+		{
+			return CanAffectNavigationInternal.Get();
+		}
+
 		UE_API void SetCanAffectNavigation(Eaccessor, bool bInCanAffectNavigation);
 
 		UE_API FTransform GetTransform() const;
