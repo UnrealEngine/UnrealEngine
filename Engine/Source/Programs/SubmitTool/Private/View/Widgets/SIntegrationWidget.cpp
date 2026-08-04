@@ -118,7 +118,7 @@ void SIntegrationWidget::Construct(const FArguments& InArgs)
 				.ButtonStyle(FAppStyle::Get(), "PrimaryButton")
 				.ToolTipText_Lambda([this]
 					{
-						return bAreFieldsValid ? FText::GetEmpty() : FText::FromString(TEXT("Not all tags/fields required for integration are valid. See log for details."));
+						return bAreFieldsValid ? FText::GetEmpty() : FText::FromString(TEXT("Invalid tag or field. See log for details."));
 					})
 				.IsEnabled_Lambda([this]
 					{
