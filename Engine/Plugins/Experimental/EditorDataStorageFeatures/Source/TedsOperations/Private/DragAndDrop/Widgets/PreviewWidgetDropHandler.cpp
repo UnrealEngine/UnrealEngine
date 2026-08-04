@@ -281,7 +281,7 @@ void FPreviewWidgetDropHandler::GetPreviewRows(DataStorage::FRowHandleArray& Out
 int32 FPreviewWidgetDropHandler::ExecutePreviewDrop(DataStorage::ICoreProvider& Storage, UDropOperationSystem& DropSystem,
 	DataStorage::FRowHandleArrayView Input)
 {
-	return DropSystem.Apply(Input);
+	return DropSystem.Apply(Input, PreviewWidgetDropHandler_Private::ShouldRunOperationInPreview);
 }
 
 }
