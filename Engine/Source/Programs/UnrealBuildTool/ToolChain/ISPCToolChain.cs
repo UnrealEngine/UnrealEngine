@@ -78,7 +78,22 @@ namespace UnrealBuildTool
 			{
 				if (Arch.bIsX64 || Arch == UnrealArch.Arm64ec)
 				{
-					ISPCTargets.AddRange(["avx512skx-i32x8", "avx2", "avx", "sse4"]);
+					ISPCTargets.Add("avx512skx-i32x8");
+
+					MinimumCpuArchitectureX64 MinCpuArch = Arch.bIsX64 ? (TargetRules?.MinCpuArchX64 ?? MinimumCpuArchitectureX64.Default) : MinimumCpuArchitectureX64.Default;
+
+					if (MinCpuArch < MinimumCpuArchitectureX64.AVX512)
+					{
+						ISPCTargets.Add("avx2");
+					}
+					if (MinCpuArch < MinimumCpuArchitectureX64.AVX2)
+					{
+						ISPCTargets.Add("avx");
+					}
+					if (MinCpuArch < MinimumCpuArchitectureX64.AVX)
+					{
+						ISPCTargets.Add("sse4");
+					}
 				}
 				else
 				{
