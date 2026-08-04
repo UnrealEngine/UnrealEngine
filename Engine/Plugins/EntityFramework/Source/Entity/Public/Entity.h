@@ -533,6 +533,14 @@ public:
 	 */
 	ENTITY_API bool IsInValidState() const;
 
+	/**
+	 * Returns the current lifetime notification state. Either NotificationStateForReentrance or NotificationState
+	 */
+	inline EEntityNotificationState GetLifetimeState() const
+	{
+		return (NotificationStateForReentrance != EEntityNotificationState::Unset) ? NotificationStateForReentrance : NotificationState;
+	}
+
 
 	/** If this is called during a notification, the lambda will run after the notification is done, otherwise the lambda will run immediately*/
 	ENTITY_API void RunOrPendOperation(TFunction<void(TNotNull<entity*> Entity, const bool bRanImmediately)>&& Lambda);
@@ -759,12 +767,6 @@ private:
 
 	EEntityNotificationState NotificationState = EEntityNotificationState::Created;
 	EEntityNotificationState NotificationStateForReentrance = EEntityNotificationState::Unset;
-
-	// Gets the current lifetime notification state, either NotificationStateForReentrance or NotificationState
-	inline EEntityNotificationState GetLifetimeState() const
-	{
-		return (NotificationStateForReentrance != EEntityNotificationState::Unset) ? NotificationStateForReentrance : NotificationState;
-	}
 
 	TWeakObjectPtr<UWorld> World;
 

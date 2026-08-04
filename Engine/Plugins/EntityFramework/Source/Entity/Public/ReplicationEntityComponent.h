@@ -232,6 +232,7 @@ private:
 	/** Called on the client when a dynamic component owned by the entity is instantiated and has had all it's initial replicated properties applied. Can happen before or after the entity's PostNetInit */
 	void OnDynamicComponentNetInit(verse::component* Component);
 
+	/** Keep a reference to this entity in the parent's replication_component. Then flag that it is stored there */
 	void StoreEntityInParent();
 
 private:
@@ -288,7 +289,10 @@ private:
 	void StoreStableChildEntity(verse::entity* ChildEntity);
 	/** Remove a stored stable child entity from the cache */
 	void RemoveStoredStableChildEntity(verse::entity* ChildEntity);
-	
+
+	/** Add a component in the entity (client only) */
+	bool RegisterComponentToEntity(verse::component* Component);
+
 	void RegisterTransformConnector();
 	void UnregisterTransformConnector();
 
@@ -338,7 +342,7 @@ private:
 	 */
 	bool bAreAllParentsReplicating:1 = true;
 
-	/** *Client only* Set to true if this stable entity was detached when it was no longer relevant and stored in the SimEntity */
+	/** *Client only* Set to true if this stable entity was detached when it was no longer relevant and is stored in it's parent replication_component */
 	bool bIsDetachedStableEntity:1 = false;
 
 	/** *Server only* Becomes true when a stable entity gets added to a different parent and becomes dynamic. */

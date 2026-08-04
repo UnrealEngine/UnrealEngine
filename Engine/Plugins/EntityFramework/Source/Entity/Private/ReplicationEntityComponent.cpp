@@ -332,7 +332,7 @@ void replication_component::StoreEntityInParent()
 	ensureMsgf(IsReplicationEnabled(), TEXT("%hs for %s should only be called for replicatable entities"), __FUNCTION__, *GetNameSafe(Entity));
 
 	ensureMsgf(Entity->IsNameStableForNetworking(), TEXT("%hs for %s should only be called on stable entities"), __FUNCTION__, *GetNameSafe(Entity));
-			   
+
 	if (!Entity->IsRootEntity())
 	{
 		if (verse::entity* Parent = Entity->GetParentNative())
@@ -487,10 +487,10 @@ bool replication_component::PreloadAllAssets()
 
 void replication_component::OnDynamicComponentNetInit(verse::component* Component)
 {
-	// Wait for the entire entity to be initialized and do a single streaming request then
 	if (!bIsEntityNetInit)
 	{
-		Entity->AddComponentsNative({ Component });
+		// Wait for the entire entity to be initialized and do a single streaming request with this new component already added
+		RegisterComponentToEntity(Component);
 		return;
 	}
 
@@ -499,8 +499,29 @@ void replication_component::OnDynamicComponentNetInit(verse::component* Componen
 	// If no preloading needed, add the component to the entity immediately
 	if (!bPreloading)
 	{
-		Entity->AddComponentsNative({ Component });
+		UE_LOGF(LogNetEntity, Verbose, "%s : %ls (0x%p) is now net-initialized", __FUNCTION__, *GetNameSafe(Component), Component);
+		RegisterComponentToEntity(Component);
 	}
+	else
+	{
+		UE_LOGF(LogNetEntity, Verbose, "%s : %ls (0x%p) is preloading and queued before added to it's entity: %ls.", __FUNCTION__, *GetNameSafe(Component), Component, *GetNameSafe(Entity));
+	}
+}
+
+bool replication_component::RegisterComponentToEntity(verse::component* Component)
+{
+	const bool bWasAdded = Entity->AddComponentsNative({ Component });
+
+	// The component MUST be added or it will receive replicated data while eternally inactive.
+	if (UNLIKELY(!bWasAdded))
+	{
+		//TODO: Upgrade this to an error+ensure when current code hitting this is fixed
+		UE_LOGF(LogNetEntity, Warning, "%s failed to add component: %ls '(0x%p)' to entity: %ls '(0x%p)' in state: %ls", __FUNCTION__, *GetNameSafe(Component), Component, *GetNameSafe(Entity), Entity.Get().Get(), *UEnum::GetValueAsString(Entity->GetLifetimeState()));
+
+		//ensureMsgf(false, TEXT("Could not add component: %s to entity: %s. Replicated component will be stuck in limbo"), *GetNameSafe(Component), *GetNameSafe(Entity));
+	}
+
+	return bWasAdded;
 }
 
  bool replication_component::PreloadComponentAssets(verse::component* Component)
@@ -521,7 +542,10 @@ void replication_component::OnDynamicComponentNetInit(verse::component* Componen
 				UE_LOGF(LogNetEntity, Warning, "replication_component::OnDynamicComponentNetInit failed preloading assets for component: %ls in entity: %ls.", *WeakComponent->GetName(), *WeakEntity->GetName());
 			}
 
-			WeakEntity->AddComponentsNative({ WeakComponent.Get() });
+			if (replication_component* RepComp = WeakEntity->GetComponentByType<replication_component>())
+			{
+				RepComp->RegisterComponentToEntity(WeakComponent.Get());
+			}
 		}
 	});
 
