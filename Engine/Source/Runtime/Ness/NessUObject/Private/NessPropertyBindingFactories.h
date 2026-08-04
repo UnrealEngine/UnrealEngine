@@ -166,10 +166,21 @@ class FArrayPropertyBindings
 	const TLeafArrayBinding<ELeafType::IntU, ELeafWidth::B64>	IntU64;
 	const FRangeBinding											Integers[2][4];
 
-	TMap<FArrayPropertyInfo, IItemRangeBinding*>				Others;
+	// Cached trivial ranges
+	TMap<FArrayPropertyInfo, IItemRangeBinding*>				Trivials;
+	// Uncached non trivial ranges referencing an FProperty
+	TSet<IItemRangeBinding*>									NonTrivials;
 	TMap<FParameterBinding, FBindId>							OverridableBindings;
 
 	inline const ILeafRangeBinding& DownCast(const ILeafRangeBinding& In) { return In; }
+
+	template<typename ScriptArray>
+	IItemRangeBinding* 				CreateTrivial(FArrayPropertyInfo Info);
+	template<typename ScriptArray>
+	IItemRangeBinding* 				CreateNonTrivial(FArrayPropertyInfo Info, FProperty* Inner);
+
+	FRangeBinding					RangeBindTrivial(FArrayPropertyInfo Info, uint64 InnerCastFlags);
+	FRangeBinding					RangeBindNonTrivial(FArrayPropertyInfo Info, FProperty* Inner);
 
 public:
 	FArrayPropertyBindings()
@@ -179,18 +190,18 @@ public:
 
 	~FArrayPropertyBindings()
 	{
-		for (TPair<FArrayPropertyInfo, IItemRangeBinding*>& Cached : Others)
+		for (TPair<FArrayPropertyInfo, IItemRangeBinding*>& Cached : Trivials)
 		{
 			FMemory::Free(Cached.Value);
 		}
+		for (IItemRangeBinding* NonTrivial : NonTrivials)
+		{
+			FMemory::Free(NonTrivial);
+		}
 	}
 
-	FRangeBinding RangeBind(FArrayPropertyInfo Info, uint64 InnerCastFlags);
-
-	FBindId BindOverridableArray(FArrayProperty* Property, FMemberBinding InnerBinding);
-
-	template<typename ScriptArray>
-	IItemRangeBinding* CreateAndCache(FArrayPropertyInfo Info);
+	FRangeBinding 					RangeBind(FArrayProperty* Property);
+	FBindId 						BindOverridableArray(FArrayProperty* Property, FMemberBinding InnerBinding);
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////

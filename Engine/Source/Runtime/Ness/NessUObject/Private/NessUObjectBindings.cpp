@@ -1441,7 +1441,7 @@ struct TTrivialArrayBinding : IItemRangeBinding
 };
 
 // Currently can't extract constructor/destructor function pointers from FProperty, which
-// requires keeping FProperty* and prevents range binding reuse, @see AllocateArrayBinding()
+// requires keeping FProperty* and prevents range binding reuse, @see FArrayPropertyBindings::RangeBindNonTrivial()
 template<class ScriptArray>
 struct TNonTrivialArrayBinding : TTrivialArrayBinding<ScriptArray>
 {
@@ -1517,13 +1517,22 @@ struct FOverridableArrayPropertyBinding;
 inline FOverridableArrayPropertyBinding* CreateAndLeakOverridableArrayBinding(FArrayProperty* ArrayProperty, FMemberBinding InnerBinding, FBindId BindId, FDeclId DeclId);
 
 template<typename ScriptArray>
-IItemRangeBinding* FArrayPropertyBindings::CreateAndCache(FArrayPropertyInfo Info)
+IItemRangeBinding* FArrayPropertyBindings::CreateTrivial(FArrayPropertyInfo Info)
 {
 	static_assert(std::is_trivially_destructible_v<TTrivialArrayBinding<ScriptArray>>);
-	return Others.Emplace(Info, new TTrivialArrayBinding<ScriptArray>(Info));
+	return Trivials.Emplace(Info, new TTrivialArrayBinding<ScriptArray>(Info));
 }
 
-FRangeBinding FArrayPropertyBindings::RangeBind(FArrayPropertyInfo Info, uint64 InnerCastFlags)
+template<typename ScriptArray>
+IItemRangeBinding* FArrayPropertyBindings::CreateNonTrivial(FArrayPropertyInfo Info, FProperty* Inner)
+{
+	static_assert(std::is_trivially_destructible_v<TNonTrivialArrayBinding<ScriptArray>>);
+	IItemRangeBinding* Out = new TNonTrivialArrayBinding<ScriptArray>(Info, Inner);
+	NonTrivials.Add(Out);
+	return Out;
+}
+
+FRangeBinding FArrayPropertyBindings::RangeBindTrivial(FArrayPropertyInfo Info, uint64 InnerCastFlags)
 {
 	if (HasAny<LeafMask>(InnerCastFlags) && !Info.bFreezable)
 	{
@@ -1541,14 +1550,23 @@ FRangeBinding FArrayPropertyBindings::RangeBind(FArrayPropertyInfo Info, uint64 
 			? DownCast(Bool) : (HasAny<CASTCLASS_FFloatProperty>(InnerCastFlags) ? DownCast(Float) : Double);
 		return FRangeBinding(Binding, SizeType);
 	}
-	else if (IItemRangeBinding** Cached = Others.Find(Info))
+	else if (IItemRangeBinding** Cached = Trivials.Find(Info))
 	{
 		return FRangeBinding(**Cached, SizeType);
 	}
 
-	IItemRangeBinding* New = Info.bFreezable	? CreateAndCache<FFreezableScriptArray>(Info)
-												: CreateAndCache<FScriptArray>(Info);
+	IItemRangeBinding* New = Info.bFreezable	? CreateTrivial<FFreezableScriptArray>(Info)
+												: CreateTrivial<FScriptArray>(Info);
 	return FRangeBinding(*New, SizeType);
+}
+
+FRangeBinding FArrayPropertyBindings::RangeBindNonTrivial(FArrayPropertyInfo Info, FProperty* Inner)
+{
+	// Todo: Ownership, try make the non-trivial case cacheable by making FProperty ctor/dtor extractable
+	IItemRangeBinding* Out = Info.bFreezable
+		? CreateNonTrivial<FFreezableScriptArray>(Info, Inner)
+		: CreateNonTrivial<FScriptArray>(Info, Inner);
+	return FRangeBinding(*Out, ESizeType::S32);
 }
 
 FBindId FArrayPropertyBindings::BindOverridableArray(FArrayProperty* Property, FMemberBinding InnerBinding)
@@ -1576,25 +1594,15 @@ FBindId FArrayPropertyBindings::BindOverridableArray(FArrayProperty* Property, F
 	return OverridableBindings.Emplace(InnerBinding, BindId);
 }
 
-template<typename ScriptArray>
-IItemRangeBinding* CreateAndLeak(FArrayPropertyInfo Info, FProperty* Inner)
-{
-	return new TNonTrivialArrayBinding<ScriptArray>(Info, Inner);
-}
-
-static FRangeBinding AllocateArrayBinding(FArrayProperty* Property)
+FRangeBinding FArrayPropertyBindings::RangeBind(FArrayProperty* Property)
 {
 	FProperty* Inner = Property->Inner;
 	FArrayPropertyInfo Info(Property);
 	if (Info.IsTrivial())
 	{
-		return GUE.Factories->Arrays.RangeBind(Info, Inner->GetCastFlags());
+		return RangeBindTrivial(Info, Inner->GetCastFlags());
 	}
-
-	// Todo: Ownership / memory leak, try make non-trivial case cacheable by making FProperty ctor/dtor extractable
-	IItemRangeBinding* Out = Info.bFreezable	? CreateAndLeak<FFreezableScriptArray>(Info, Inner)
-												: CreateAndLeak<FScriptArray>(Info, Inner);
-	return FRangeBinding(*Out, ESizeType::S32);
+	return RangeBindNonTrivial(Info, Inner);
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
@@ -3202,6 +3210,7 @@ IItemRangeBinding* FMapBindings::New3(FMapProperty* Property, FMapMemberBindings
 {
 	if (OutCustomId == nullptr) // Freezable maps aren't delta serialized
 	{
+		// Todo: Ownership / memory leak
 		return new TMapPropertyItemBinding<FFreezableScriptMap, KeyKind, ValueKind>(Property);
 	}
 
@@ -4285,7 +4294,7 @@ private:
 		}
 		else
 		{
-			return BindAsRange(Property, AllocateArrayBinding(Property), Inner);
+			return BindAsRange(Property, GUE.Factories->Arrays.RangeBind(Property), Inner);
 		}
 	}
 	inline FMemberBinding BindMap(FMapProperty* Property)
