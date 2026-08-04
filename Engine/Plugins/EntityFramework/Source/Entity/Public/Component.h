@@ -105,6 +105,9 @@ public:
 	TVal<TNonNullPtr<entity>> Entity{ EDefaultConstructNonNullPtr::UnsafeDoNotUse };
 
 protected:
+
+	// Public-customizable lifetime callbacks. Called only on the Server (authority)
+
 	/** The component is being initialized, called when it is added to an entity */
 	ENTITY_API virtual void OnInitialized();
 	/** The component is being uninitialized, called when it is about to be removed from an entity */
@@ -120,11 +123,17 @@ protected:
 	/** Notification called when the game simulation has ended */
 	ENTITY_API virtual void OnEndSimulation();
 
-	// Internal lifetime methods allowed to run on client
+	// Epic-internal customizable lifetime callbacks. Called on both Server and Client
+
+	/** The component is being initialized and added to an entity. On a client the entity won't have received all replicated data yet. */
 	ENTITY_API virtual void OnInitializedInternal();
 	ENTITY_API virtual void OnUninitializingInternal();
+
+	/** The component's owner entity is added to a world */
 	ENTITY_API virtual void OnAddedToSceneInternal();
 	ENTITY_API virtual void OnRemovingFromSceneInternal();
+
+	/** The component is simulating gameplay. On clients this means the entity is replicated (except for loaded entities) */
 	ENTITY_API virtual void OnBeginSimulationInternal();
 	ENTITY_API virtual void OnEndSimulationInternal();
 

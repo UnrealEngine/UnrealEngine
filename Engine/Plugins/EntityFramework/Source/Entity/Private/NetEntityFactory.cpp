@@ -59,6 +59,13 @@ namespace UE::Net::Private
 		TEXT("When true, spatial entities are routed to the ParentRelevancyGrid filter so any ancestor entity stays net-relevant on a connection while one of its descendants is in scope. When false, falls back to the bridge's default spatial filter. Only affects entities registered after this changes."),
 		ECVF_Default);
 
+	static bool bRemoveReplicatedChildEntityOnAttach = true;
+	static FAutoConsoleVariableRef CVarRemoveReplicatedChildEntityOnAttach(
+		TEXT("Entity.Net.RemoveReplicatedChildEntityOnAttach"),
+		bRemoveReplicatedChildEntityOnAttach,
+		TEXT("When a client starts replicating an entity, we remove any replicated children that came with the entity (ex: prefabs). Those children will only be added later when they themselves start replicating"),
+		ECVF_Default);
+
 	static FName EntityFactoryName(TEXT("NetEntityFactory"));
 
 } // end namespace UE::Net::Private
@@ -143,6 +150,7 @@ UNetEntityFactory::FInstantiateResult UNetEntityFactory::InstantiateReplicatedOb
 		verse::replication_component* RepComponent = UE::SceneGraphAPI::GetOrCreateTransientComponentByType<verse::replication_component>(EntityPtr);
 		RepComponent->StableComponentClassesRemoved.Reset(EntityHeader->ComponentClassesRemoved.Num());
 
+		// Remove stable components that also have been removed on the server.
 		for (const FNetObjectReference& ClassRef : EntityHeader->ComponentClassesRemoved)
 		{
 			UClass* ClassToRemove = Cast<UClass>(Bridge->ResolveObjectReference(ClassRef, Context.ResolveContext));
@@ -154,6 +162,57 @@ UNetEntityFactory::FInstantiateResult UNetEntityFactory::InstantiateReplicatedOb
 			{
 				UE_LOGF(LogNetEntity, Error, "%s Could not resolve Component class %ls for entity %ls with Handle: %ls. Component will not be removed from the entity", __FUNCTION__, *Bridge->DescribeObjectReference(ClassRef, Context.ResolveContext), *GetNameSafe(EntityPtr), *Context.Handle.ToString());
 				ensureMsgf(false, TEXT("Could not find UClass from net reference"));
+			}
+		}
+
+		// Detach all children that were allocated along with this entity.
+		// They will be re-added only when they themselves become relevant
+		if (Private::bRemoveReplicatedChildEntityOnAttach)
+		{
+			const bool bIsFullyStableEntity = EntityPtr->IsFullNameStableForNetworking();
+
+			//TODO: This behavior will be extended to fully stable (loaded) and root entities later
+			if (!bIsFullyStableEntity && !EntityPtr->IsRootEntity())
+			{
+				TRACE_CPUPROFILER_EVENT_SCOPE(UNetEntityFactory::RemoveReplicatedChildEntityOnAttach);
+
+				TArray<TNotNull<verse::entity*>> ReplicatedChildEntities;
+
+				// Build the list of replicated child entities
+				{
+					const TArray<TNonNullPtr<verse::entity>> ChildEntities = EntityPtr->GetEntities();				
+					ReplicatedChildEntities.Reserve(ChildEntities.Num());
+	
+					// Look if any children entities have a replication_component and disabled replication with it.
+					for (verse::entity* ChildEntity : ChildEntities)
+					{
+						verse::replication_component* ChildRepComp = ChildEntity->GetComponentByType<verse::replication_component>();
+					
+						// If they don't have a component we can assume the entity is replicated.
+						if (ChildRepComp == nullptr || ChildRepComp->IsReplicationEnabled() == false)
+						{
+							ReplicatedChildEntities.Emplace(ChildEntity);
+						}
+					}
+				}
+
+				// Store the removed entities so they don't get GC
+				for (verse::entity* ChildEntity : ReplicatedChildEntities)
+				{
+					if (ChildEntity->IsNameStableForNetworking())
+					{
+						verse::replication_component* ChildRepComp = UE::SceneGraphAPI::GetOrCreateTransientComponentByType<verse::replication_component>(ChildEntity);
+						ChildRepComp->StoreEntityInParent();
+					}
+					else
+					{
+						UE_LOGF(LogNetEntity, Error, "%s New replicated entity: %ls (0x%p) has a dynamic child entity: %ls 0x%p attached to it. That is not expected", __FUNCTION__, *GetNameSafe(EntityPtr), EntityPtr, *GetNameSafe(ChildEntity), ChildEntity);
+					}
+				}
+
+				// Now remove the child entities
+				const bool bSuccess = EntityPtr->RemoveEntitiesNative(MakeArrayView(ReplicatedChildEntities));
+				ensure(bSuccess);
 			}
 		}
 	};
@@ -286,12 +345,13 @@ UNetEntityFactory::FInstantiateResult UNetEntityFactory::InstantiateReplicatedOb
 
 void UNetEntityFactory::PostInstantiation(const FPostInstantiationContext& Context)
 {
-	UE_LOGF(LogNetEntity, Verbose, "UNetEntityFactory::PostInstantiation for %ls", *GetNameSafe(Context.Instance));
+	UE_LOGF(LogNetEntity, VeryVerbose, "UNetEntityFactory::PostInstantiation for %ls (0x%p)", *GetNameSafe(Context.Instance), Context.Instance);
 }
 
 void UNetEntityFactory::PostInit(const FPostInitContext& Context)
 {
-	UE_LOGF(LogNetEntity, Verbose, "UNetEntityFactory::PostInit for %ls", *Bridge->PrintObjectFromNetRefHandle(Context.Handle));
+	UE_LOGF(LogNetEntity, VeryVerbose, "UNetEntityFactory::PostInit for %ls (0x%p) | %ls", *GetNameSafe(Context.Instance), Context.Instance,
+		*Bridge->PrintObjectFromNetRefHandle(Context.Handle));
 
 	verse::entity* Entity = CastChecked<verse::entity>(Context.Instance);
 	verse::replication_component* RepComponent = UE::SceneGraphAPI::GetOrCreateTransientComponentByType<verse::replication_component>(Entity);
@@ -366,7 +426,7 @@ void UNetEntityFactory::SubObjectCreatedFromReplication(UE::Net::FNetRefHandle R
 				verse::replication_component* RepComponent = UE::SceneGraphAPI::GetOrCreateTransientComponentByType<verse::replication_component>(Entity);
 				checkf(RepComponent, TEXT("Expecting the replication component to either exist or be created"));
 
-				// Note this can now be called on stable entities in very rare cases. 
+				// Note this can now be called on stable entities in very rare cases.
 				RepComponent->OnDynamicComponentNetInit(Component);
 			}
 		}
