@@ -47,13 +47,7 @@ namespace UE::Subsonic::Editor
 	void CopyActionsToClipboard(const FSubsonicEventCollectionClipboardData& Data);
 	void CopyEventsToClipboard(const FSubsonicEventCollectionClipboardData& Data);
 
-	// Reads a payload of the matching kind from the OS clipboard into OutData. Returns false with
-	// OutData empty when the clipboard holds no such payload, when the text does not parse, when the
-	// payload is empty, or when it carries an action whose concrete struct is set to something other
-	// than an action type. An action whose struct is unset is accepted, matching a tree row whose
-	// action type has not been chosen yet. A parse or validation failure raises an editor
-	// notification; a marker mismatch is silent, since the command is already gated on
-	// PeekClipboardContent.
+	// Reads a payload of the matching kind from the OS clipboard into OutData.
 	bool PasteActionsFromClipboard(FSubsonicEventCollectionClipboardData& OutData);
 	bool PasteEventsFromClipboard(FSubsonicEventCollectionClipboardData& OutData);
 } // namespace UE::Subsonic::Editor
