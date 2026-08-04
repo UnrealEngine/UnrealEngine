@@ -34,7 +34,7 @@ protected:
 private:
 	TOptional<FVector2d> LastPosition;
 	TOptional<bool> LastResult;
-	HHitProxy* LastProxy = nullptr;
+	TRefCountPtr<HHitProxy> LastProxy;
 };
 
 /**
