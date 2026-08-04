@@ -115,7 +115,7 @@ namespace Jupiter.Implementation
 			}
 			catch (AmazonS3Exception e)
 			{
-				if (e is { StatusCode: HttpStatusCode.NotFound, ErrorCode: "NoSuchKey" or "NotFound" })
+				if (e.StatusCode == HttpStatusCode.NotFound && (e.ErrorCode == "NoSuchKey" || e.ErrorCode == "NotFound"))
 				{
 					throw new BlobNotFoundException(ns, blobId);
 				}
