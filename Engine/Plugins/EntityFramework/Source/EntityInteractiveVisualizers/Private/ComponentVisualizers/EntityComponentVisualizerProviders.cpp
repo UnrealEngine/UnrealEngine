@@ -4,8 +4,10 @@
 
 #include "CapsuleLightEntityComponent.h"
 #include "ComponentVisualizerProviderRegistry.h"
+#include "ComponentVisualizers/DecalComponentVisualizer.h"
 #include "ComponentVisualizers/LightComponentVisualizer.h"
 #include "ComponentVisualizers/VerseComponentVisualizerProvider.h"
+#include "DecalEntityComponent.h"
 #include "DirectionalLightEntityComponent.h"
 #include "LightEntityComponent.h"
 #include "RectLightEntityComponent.h"
@@ -45,6 +47,21 @@ namespace UE::InteractiveVisualizers::Entity
 		}
 	};
 
+	// Provider for the dedicated decal-component visualizer
+	class FDecalVisualizerProvider final : public TVerseComponentVisualizerProvider<verse::decal_component>
+	{
+	public:
+		virtual TSharedPtr<UE::InteractiveVisualizers::IVisualizer> MakeVisualizer(
+			UE::Editor::DataStorage::RowHandle Row, verse::component& Component) const override
+		{
+			if (Cast<verse::decal_component>(&Component) != nullptr)
+			{
+				return MakeShared<FDecalComponentVisualizer>(Row);
+			}
+			return nullptr;
+		}
+	};
+
 	// Handles for every provider registered below; released on shutdown.
 	static TArray<FComponentVisualizerProviderHandle> GProviderHandles;
 
@@ -57,6 +74,7 @@ namespace UE::InteractiveVisualizers::Entity
 
 		FComponentVisualizerProviderRegistry& Registry = FComponentVisualizerProviderRegistry::Get();
 		GProviderHandles.Add(Registry.Register(MakeShared<FLightVisualizerProvider>()));
+		GProviderHandles.Add(Registry.Register(MakeShared<FDecalVisualizerProvider>()));
 		// Register additional entity component visualizer providers here.
 	}
 

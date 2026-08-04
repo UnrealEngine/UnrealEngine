@@ -55,9 +55,9 @@ void RegisterDefaultEntityBridgeVisualizers()
 		RegisterEntityComponentBridgeVisualizer(verse::spot_light_component::StaticClass()->GetFName(), LightVisualizer, LightComponentGetter);
 		RegisterEntityComponentBridgeVisualizer(verse::rect_light_component::StaticClass()->GetFName(), LightVisualizer, LightComponentGetter);
 		RegisterEntityComponentBridgeVisualizer(verse::directional_light_component::StaticClass()->GetFName(), LightVisualizer, LightComponentGetter);
+		RegisterEntityComponentBridgeVisualizer(verse::decal_component::StaticClass()->GetFName(), MakeShared<FDecalEntityComponentVisualizer>(),
+			[](verse::component* Component) { return FDecalEntityComponentVisualizer::GetActorComponentForVisualizer(Cast<verse::decal_component>(Component)); });
 	}
-	RegisterEntityComponentBridgeVisualizer(verse::decal_component::StaticClass()->GetFName(), MakeShared<FDecalEntityComponentVisualizer>(),
-		[](verse::component* Component) { return FDecalEntityComponentVisualizer::GetActorComponentForVisualizer(Cast<verse::decal_component>(Component)); });
 }
 
 void RegisterEntityComponentBridgeVisualizer(FName EntityComponentClassName, TSharedPtr<FComponentVisualizer> BridgeVisualizer,
