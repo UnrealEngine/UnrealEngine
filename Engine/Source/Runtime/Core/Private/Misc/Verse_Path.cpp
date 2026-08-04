@@ -9,10 +9,12 @@
 #include "Containers/PagedArray.h"
 #include "Hash/Fnv.h"
 #include "Logging/StructuredLog.h"
+#include "Misc/Guid.h"
 #include "Misc/ScopeRWLock.h"
 #include "Misc/StringBuilder.h"
 #include "Misc/TransactionallySafeRWLock.h"
 #include "Misc/TVariant.h"
+#include "Modules/VisualizerDebuggingState.h"
 #include "Serialization/Archive.h"
 #include "Templates/IsConstructible.h"
 #include "Templates/RemoveReference.h"
@@ -891,7 +893,11 @@ private:
 	};
 	TMap<FUtf8String, uint32, FDefaultSetAllocator, FKeyFuncs> Map;
 };
+} // anonymous namespace
 
+// The FVersePathTable needs to be in a namespace so it may be resolvable from natvis
+namespace UE::Core::Private
+{
 class FVersePathTable
 {
 public:
@@ -900,6 +906,9 @@ public:
 		FPathRecord& GlobalRootRecord = FindOrAddRecord(InvalidVersePathHandle, InvalidVersePathHandle, u8"");
 		check(GlobalRootRecord.Handle == GlobalVersePathRootHandle);
 		++GlobalRootRecord.RefCount;
+
+		// Register natvis data accessor
+		EVisualizerDebuggingStateResult Result = FVisualizerDebuggingState::Assign(FGuid(0xF6AEC67C, 0xE07D4C54, 0xB2632F20, 0x67A97EAF), this);
 	}
 
 	[[nodiscard]]
@@ -1490,12 +1499,26 @@ private:
 	TPagedArray<FWeakVersePath> FreeList;
 	TMultiMap<uint32, FWeakVersePath> PathMap;
 
+	// If these fail, please update the constants in Engine/Extras/VisualStudioDebugging/Unreal.natvis
+	static_assert(decltype(PathTable)::MaxPerPage() == 16384 / sizeof(FPathRecord), "Natvis constants out of sync with TPagedArray's page size");
+	static_assert(sizeof(TArray<FPathRecord>) == sizeof(void*) + 2 * sizeof(int32), "Natvis constants out of sync with TArray's layout");
+
 	mutable FRWLock Lock;
 };
+} // namespace UE::Core::Private
 
-static FVersePathTable& GetGlobalVersePathTable()
+namespace
 {
-	static FVersePathTable PathTable;
+static UE::Core::Private::FVersePathTable& GetGlobalVersePathTable()
+{
+	static struct FNatVisiblePathTable : UE::Core::Private::FVersePathTable
+	{
+		FNatVisiblePathTable()
+		{
+			EVisualizerDebuggingStateResult Result = FVisualizerDebuggingState::Assign(FGuid(0xF6AEC67C, 0xE07D4C54, 0xB2632F20, 0x67A97EAF),
+				static_cast<UE::Core::Private::FVersePathTable*>(this));
+		}
+	} PathTable;
 	return PathTable;
 }
 
