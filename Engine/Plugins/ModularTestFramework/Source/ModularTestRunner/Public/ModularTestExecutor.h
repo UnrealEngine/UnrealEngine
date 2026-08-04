@@ -208,6 +208,15 @@ private:
 	int32 NumXFail = 0;
 	int32 NumXPass = 0;
 	int32 NumSuiteTeardownFailed = 0;
+
+	// Lifecycle entries land in the Num* buckets above; the test-count surfaces subtract these to count tests only.
+	int32 NumLifecycleOutcomes = 0;
+	int32 NumLifecyclePassed = 0;
+	int32 NumLifecycleFailed = 0;
+	int32 NumLifecycleSkipped = 0;
+
+	/** Attributes a suite-phase report to the lifecycle counters by diffing the shared outcome buckets it just moved. */
+	void AccumulateLifecycleOutcome(int32 PriorPassed, int32 PriorFailed, int32 PriorSkipped);
 	TArray<FString> SuiteTeardownFailureSummary;
 	double RunStartTime = 0.0;
 	bool bRunStartTimeSet = false;
@@ -216,6 +225,14 @@ private:
 
 	// Applicable (post-context-filter) test count, fixed once at run start so the toast totals match what dispatches.
 	int32 RunApplicableTestCount = 0;
+
+	// Progress counts dispatch, not reported outcomes: a test that never reports would strand the count short of the total.
+	// Reset at each pass boundary so it measures the pass in flight against the per-pass total.
+	TSet<FString> DispatchedPathsThisRun;
+	int32 CompletedPassCount = 0;
+
+	// The final teardown runs after the summary prints, so its failures are reported as a correction rather than lost.
+	int32 SuitePhaseFailedAtSummary = 0;
 
 	void RecordLivePhase(const FString& DisplayName, UModularTestSuite* Suite, double BudgetSeconds);
 	void SetLivePhaseBudget(double BudgetSeconds);
@@ -254,6 +271,8 @@ private:
 
 	// Run progress surface: an editor toast, or LogModularTest lines when headless.
 	TUniquePtr<FAsyncTaskNotification> RunNotification;
+	FString LastToastProgressText;
+	double LastToastPushSeconds = 0.0;
 
 	FDelegateHandle OnTestsCompleteHandle;
 	FDelegateHandle OnTestsAvailableHandle;

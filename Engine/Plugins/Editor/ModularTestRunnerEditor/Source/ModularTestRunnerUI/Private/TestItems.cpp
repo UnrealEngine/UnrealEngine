@@ -155,6 +155,7 @@ namespace ModularTestItems::Private
 		switch (MountState)
 		{
 		case EPluginMountState::Unmounted: return TEXT("Unmounted");
+		case EPluginMountState::MountQueued: return TEXT("MountQueued");
 		case EPluginMountState::Mounting: return TEXT("Mounting");
 		case EPluginMountState::Mounted: return TEXT("Mounted");
 		case EPluginMountState::MountFailed: return TEXT("MountFailed");
@@ -179,7 +180,8 @@ FPluginItem::FPluginItem(const FString& InPluginName, EPluginMountState InMountS
 
 void FPluginItem::SetMountState(EPluginMountState NewMountState)
 {
-	if (NewMountState == EPluginMountState::Mounting)
+	// A queued mount promotes to Mounting at the run boundary, which must not recapture the queued state as the target.
+	if (NewMountState == EPluginMountState::MountQueued || (NewMountState == EPluginMountState::Mounting && MountState != EPluginMountState::MountQueued))
 	{
 		PriorMountState = MountState;
 	}

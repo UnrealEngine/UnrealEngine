@@ -1338,15 +1338,6 @@ void UModularTestRunnerUICheckSpec::Define()
 			TEST_ASSERT_EQUAL_INT(TEXT("Nothing mountable counts zero"), Mode.SelectedMountableCount, 0);
 		});
 
-		It(TEXT("RunButtonMode_RunOutranksMountableSelectionWhileRunning"), [this]()
-		{
-			ModularTestRunnerUICore::FRunButtonMode MountableMode;
-			MountableMode.bMountMode = true;
-			MountableMode.SelectedMountableCount = 1;
-
-			TEST_ASSERT_FALSE(TEXT("A live run suppresses mount mode so Stop is never hidden"), ModularTestRunnerUICore::IsEffectiveMountMode(MountableMode, true));
-			TEST_ASSERT_TRUE(TEXT("Mount mode holds when no run is in flight"), ModularTestRunnerUICore::IsEffectiveMountMode(MountableMode, false));
-		});
 	});
 
 	Describe(TEXT("BuildCheckedRunPaths"), [this]()
@@ -1851,7 +1842,7 @@ void UModularTestRunnerUIRunSpec::Define()
 			TEST_ASSERT_TRUE(TEXT("Every selected plugin reports CanMount"), Mountable[0]->CanMount() && Mountable[1]->CanMount());
 
 			TArray<FModularTestUnresolvedPluginRef> MountedRefs;
-			const bool bFirstAllLocal = ModularTestRunnerUICore::MarkMountingAndAccumulate(Mountable, MountedRefs);
+			const bool bFirstAllLocal = ModularTestRunnerUICore::MarkMountingAndAccumulate(Mountable, MountedRefs, EPluginMountState::Mounting);
 
 			TEST_ASSERT_FALSE(TEXT("A batch with a non-local ref reports not-all-local"), bFirstAllLocal);
 			TEST_ASSERT_EQUAL_INT(TEXT("The first mount accumulates both refs"), MountedRefs.Num(), 2);
@@ -1861,10 +1852,15 @@ void UModularTestRunnerUIRunSpec::Define()
 			const TArray<TSharedPtr<FTestItemBase>> SecondItems = { AnotherLocal };
 			const TArray<FPluginItem*> SecondMountable = ModularTestRunnerUICore::SelectMountablePlugins(SecondItems);
 
-			const bool bSecondAllLocal = ModularTestRunnerUICore::MarkMountingAndAccumulate(SecondMountable, MountedRefs);
+			const bool bSecondAllLocal = ModularTestRunnerUICore::MarkMountingAndAccumulate(SecondMountable, MountedRefs, EPluginMountState::MountQueued);
 
 			TEST_ASSERT_TRUE(TEXT("A second all-local batch reports all-local"), bSecondAllLocal);
 			TEST_ASSERT_EQUAL_INT(TEXT("The second mount accumulates onto the prior refs"), MountedRefs.Num(), 3);
+			TEST_ASSERT_TRUE(TEXT("The requested pending state is what the row lands in"), static_cast<FPluginItem&>(*AnotherLocal).GetMountState() == EPluginMountState::MountQueued);
+
+			ModularTestRunnerUICore::PromoteQueuedMountsToMounting(SecondItems);
+
+			TEST_ASSERT_TRUE(TEXT("The boundary promotes a queued row to Mounting"), static_cast<FPluginItem&>(*AnotherLocal).GetMountState() == EPluginMountState::Mounting);
 		});
 	});
 
@@ -1964,6 +1960,33 @@ void UModularTestRunnerUIRunSpec::Define()
 			TEST_ASSERT_EQUAL_STRING(TEXT("An unmounted plugin shows the not-mounted suffix"), ModularTestRunnerUICore::GetPluginStatusSuffix(Unmounted).ToString(), TEXT("(not mounted)"));
 			TEST_ASSERT_TRUE(TEXT("A non-plugin row shows no suffix"), ModularTestRunnerUICore::GetPluginStatusSuffix(NonPlugin).IsEmpty());
 		});
+
+		It(TEXT("Window_QueuedMountSuffixDoesNotClaimInFlightWork"), [this]()
+		{
+			TSharedPtr<FTestItemBase> QueuedRemote = MakePlugin(TEXT("QueuedRemote"), EPluginMountState::MountQueued, false);
+			TSharedPtr<FTestItemBase> QueuedLocal = MakePlugin(TEXT("QueuedLocal"), EPluginMountState::MountQueued, true);
+			TSharedPtr<FTestItemBase> ResolvingRemote = MakePlugin(TEXT("ResolvingRemote"), EPluginMountState::Mounting, false);
+
+			// A parked request has started no download, so the remote and local rows read the same waiting text.
+			TEST_ASSERT_EQUAL_STRING(TEXT("A queued remote mount reads as waiting, not resolving"), ModularTestRunnerUICore::GetPluginStatusSuffix(QueuedRemote).ToString(), TEXT("(mount queued)"));
+			TEST_ASSERT_EQUAL_STRING(TEXT("A queued local mount reads the same waiting text"), ModularTestRunnerUICore::GetPluginStatusSuffix(QueuedLocal).ToString(), TEXT("(mount queued)"));
+			TEST_ASSERT_EQUAL_STRING(TEXT("An in-flight remote mount still claims the download"), ModularTestRunnerUICore::GetPluginStatusSuffix(ResolvingRemote).ToString(), TEXT("Resolving (may download)..."));
+		});
+
+		It(TEXT("MountState_QueuedRollsBackToPriorAndBlocksRemount"), [this]()
+		{
+			const FModularTestUnresolvedPluginRef Ref(TEXT("Plugin"));
+			FPluginItem Plugin(TEXT("Plugin"), EPluginMountState::MountFailed, Ref, true);
+
+			Plugin.SetMountState(EPluginMountState::MountQueued);
+			TEST_ASSERT_FALSE(TEXT("A queued mount cannot be requested again"), Plugin.CanMount());
+
+			// The queued row promotes to Mounting at the boundary, which must not overwrite the rollback target.
+			Plugin.SetMountState(EPluginMountState::Mounting);
+			Plugin.ResetMountStateToPrior();
+
+			TEST_ASSERT_TRUE(TEXT("Reset restores the state captured when the mount was queued"), Plugin.GetMountState() == EPluginMountState::MountFailed);
+		});
 	});
 #endif // WITH_MODULAR_TEST_RUNNER
 }
@@ -2060,7 +2083,7 @@ public:
 		ViewModel.TestItems = MoveTemp(ItemsByBroadcastKey);
 	}
 
-	static void HandlePhaseEvent(const FModularTestViewModel& ViewModel, const FModularTestPhaseEvent& Event)
+	static void HandlePhaseEvent(FModularTestViewModel& ViewModel, const FModularTestPhaseEvent& Event)
 	{
 		ViewModel.HandlePhaseEvent(Event);
 	}

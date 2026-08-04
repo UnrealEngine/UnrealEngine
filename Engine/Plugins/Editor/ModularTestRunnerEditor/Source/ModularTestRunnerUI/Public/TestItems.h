@@ -18,6 +18,7 @@ struct ITestItemVisitor;
 enum class EPluginMountState : uint8
 {
 	Unmounted,
+	MountQueued,
 	Mounting,
 	Mounted,
 	MountFailed,

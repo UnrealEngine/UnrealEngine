@@ -3303,6 +3303,21 @@ void USelfTest_TestConfig_Spec::Define()
 			const double ExpectedBudget = UMTFTimeoutSettings::Get()->TestTotalSeconds * UE::MTF::GetEffectiveTimeoutScale();
 			TEST_ASSERT_TRUE(TEXT("Displayed budget equals the enforced body deadline"), FMath::IsNearlyEqual(Status.PhaseBudgetSeconds, ExpectedBudget, 0.1));
 		});
+
+		It(TEXT("LiveStatus_ProgressCountsDispatchedNotReportedOutcomes"), [this]()
+		{
+			const FModularTestLiveStatus Status = FModularTestRunner::GetLiveRunStatus();
+
+			// This body is dispatched and has not reported, so a completion-driven figure would sit strictly below
+			// dispatch. Anchored on this test's own path rather than a pass-derived subtraction, which a skip-heavy
+			// earlier pass can drive negative and make any greater-than comparison pass for the wrong reason.
+			TEST_ASSERT_GT_INT(TEXT("Dispatch progress counts the test now running"), Status.CompletedTests, 0);
+			TEST_ASSERT_TRUE(TEXT("The running test is this one, so it is inside that progress figure"), Status.CurrentTestPath.Contains(TEXT("LiveStatus_ProgressCounts")));
+
+			// No lifecycle assertion here: a live snapshot cannot distinguish an inflated total from a correct one,
+			// so that exclusion is asserted against a fixture manifest where a wrong count actually fails.
+			TEST_ASSERT_TRUE(TEXT("The live total is a real per-pass test count"), Status.TotalTests > 0);
+		});
 	});
 
 	Describe(TEXT("LiveWaitHeartbeat"), [this]()

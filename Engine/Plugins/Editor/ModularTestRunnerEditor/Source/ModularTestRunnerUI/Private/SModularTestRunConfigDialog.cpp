@@ -80,7 +80,7 @@ void SModularTestRunConfigDialog::Construct(const FArguments& InArgs)
 			.Padding(0.f, 0.f, 4.f, 0.f)
 			[
 				SAssignNew(RunButton, SButton)
-				.Text(LOCTEXT("RunButton", "Run"))
+				.Text(this, &SModularTestRunConfigDialog::GetRunButtonText)
 				.ToolTipText(this, &SModularTestRunConfigDialog::GetRunButtonToolTip)
 				.IsEnabled(this, &SModularTestRunConfigDialog::IsRunEnabled)
 				.OnClicked(this, &SModularTestRunConfigDialog::OnClickRun)
@@ -213,20 +213,37 @@ bool SModularTestRunConfigDialog::IsConfigEditable() const
 
 bool SModularTestRunConfigDialog::IsRunEnabled() const
 {
+	// A live run routes the accept to the queue gate instead of the dispatch gate.
+	if (ViewModel->IsRunning())
+	{
+		return ViewModel->CanQueueRun();
+	}
+
 	// IsMountInFlight is discovery, which IsDispatchBusy already covers, so testing it again would only restate the guard.
 	return ViewModel->CanRun() && !ViewModel->IsDispatchBusy();
+}
+
+FText SModularTestRunConfigDialog::GetRunButtonText() const
+{
+	return ViewModel->IsRunning() ? LOCTEXT("QueueButton", "Queue") : LOCTEXT("RunButton", "Run");
 }
 
 FText SModularTestRunConfigDialog::GetRunButtonToolTip() const
 {
 	if (IsRunEnabled())
 	{
+		if (ViewModel->IsRunning())
+		{
+			return LOCTEXT("QueueButtonToolTip", "Queue the checked tests to run after the current run finishes");
+		}
+
 		return LOCTEXT("RunButtonToolTip", "Start the checked tests with this configuration");
 	}
 
-	if (ViewModel->IsRunning())
+	// A live run only disables the queue gate when nothing is checked, so that reason must win while running.
+	if (ViewModel->IsRunning() && ViewModel->GetCheckedTestItemsCount() == 0)
 	{
-		return LOCTEXT("RunButtonRunningToolTip", "These tests are already running. Stop them from the runner window first.");
+		return LOCTEXT("RunButtonNothingCheckedToolTip", "Check at least one test in the runner window first.");
 	}
 
 	if (ViewModel->IsMountInFlight())

@@ -51,7 +51,6 @@ namespace ModularTestRunnerUICore
 
 	MODULARTESTRUNNERUI_API FRunButtonMode ComputeRunButtonMode(const TArray<TSharedPtr<FTestItemBase>>& SelectedItems);
 
-	MODULARTESTRUNNERUI_API bool IsEffectiveMountMode(const FRunButtonMode& Mode, bool bIsRunning);
 
 	struct FPreservedTestState
 	{
@@ -100,6 +99,9 @@ namespace ModularTestRunnerUICore
 	{
 		TArray<FRunManifestRow> Rows;
 		int32 RunCount = 1;
+
+		// Links a parked run's later dispatch back to its queued tab; INDEX_NONE for runs that never queued.
+		int32 QueueId = INDEX_NONE;
 	};
 
 	struct FRunTestState
@@ -155,8 +157,8 @@ namespace ModularTestRunnerUICore
 	// Empty when no Error entry exists; multi-line errors flatten so the excerpt stays a single row.
 	MODULARTESTRUNNERUI_API FString MakeFirstErrorExcerpt(const TArray<FTestLogMessage>& Entries, int32 MaxChars);
 
-	// Empty when no total exists yet; completed counts accumulate across passes while the total stays per-pass.
-	MODULARTESTRUNNERUI_API FString FormatRunTabProgress(int32 CompletedTests, int32 TotalTests, int32 RunCount);
+	// Empty when no total exists yet; both counts describe the pass in flight, which CompletedPasses names.
+	MODULARTESTRUNNERUI_API FString FormatRunTabProgress(int32 CompletedTests, int32 TotalTests, int32 RunCount, int32 CompletedPasses);
 
 	// Empty when nothing dispatched, so the caller can fall back to an ordinal label.
 	MODULARTESTRUNNERUI_API FString ComputeRunScopeLabel(const FRunManifest& Manifest);
@@ -171,7 +173,8 @@ namespace ModularTestRunnerUICore
 
 	MODULARTESTRUNNERUI_API TArray<FPluginItem*> SelectUnmountablePlugins(const TArray<TSharedPtr<FTestItemBase>>& PluginItems);
 
-	MODULARTESTRUNNERUI_API bool MarkMountingAndAccumulate(const TArray<FPluginItem*>& MountablePlugins, TArray<FModularTestUnresolvedPluginRef>& MountedRefs);
+	MODULARTESTRUNNERUI_API bool MarkMountingAndAccumulate(const TArray<FPluginItem*>& MountablePlugins, TArray<FModularTestUnresolvedPluginRef>& MountedRefs, EPluginMountState PendingState);
+	MODULARTESTRUNNERUI_API void PromoteQueuedMountsToMounting(const TArray<TSharedPtr<FTestItemBase>>& RootItems);
 
 	MODULARTESTRUNNERUI_API FPreservedTreeState CapturePreservedState(const TArray<TSharedPtr<FTestItemBase>>& RootItems);
 

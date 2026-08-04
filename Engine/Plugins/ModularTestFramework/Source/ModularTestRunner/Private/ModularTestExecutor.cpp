@@ -1,4 +1,4 @@
-// Copyright Epic Games, Inc. All Rights Reserved.
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ModularTestExecutor.h"
 
@@ -56,6 +56,10 @@ namespace
 
 	constexpr int32 ToastActivityMaxChars = 96;
 
+	// Each SetProgressText queues its own game-thread ticker carrying a text snapshot, so pushing one per tick
+	// builds a backlog that keeps replaying stale lines long after the run ends. Cap the refresh instead.
+	constexpr double ToastRefreshSeconds = 0.25;
+
 	bool CanRenderRunNotification()
 	{
 		// Without a Slate app FAsyncTaskNotification falls back to the logging impl, which prints every progress update; headless belongs to the log heartbeat.
@@ -67,6 +71,17 @@ namespace
 		UE_LOGFMT(LogModularTest, Display, "MTF test result: {Test} {Outcome} in {DurationSeconds}s",
 			("SchemaVersion", MTFResultsSchemaVersion),
 			("Test", TestName),
+			("Outcome", Outcome),
+			("DurationSeconds", DurationSeconds));
+	}
+
+	// Distinct event from a test result: a scraper counting test results must not see suite phases as tests.
+	void LogModularSuitePhaseResult(const FString& SuiteName, const TCHAR* Phase, const TCHAR* Outcome, double DurationSeconds)
+	{
+		UE_LOGFMT(LogModularTest, Display, "MTF suite phase result: {Suite} {Phase} {Outcome} in {DurationSeconds}s",
+			("SchemaVersion", MTFResultsSchemaVersion),
+			("Suite", SuiteName),
+			("Phase", Phase),
 			("Outcome", Outcome),
 			("DurationSeconds", DurationSeconds));
 	}
@@ -172,8 +187,17 @@ FModularTestLiveStatus FModularTestExecutor::GetLiveStatus() const
 
 	// The final-teardown window still has a live phase after bRunStarted drops, and it is the wait most in need of a surface.
 	Status.bRunning = bRunStarted || !LivePhaseDisplayName.IsEmpty();
-	Status.CompletedTests = NumPassed + NumWarn + NumFailed + NumSkipped + NumXFail + NumXPass;
+	// Lifecycle entries share the Num* buckets, so they come back out to leave the run's test outcomes.
+	Status.ReportedOutcomes = NumPassed + NumWarn + NumFailed + NumSkipped + NumXFail + NumXPass - NumLifecycleOutcomes;
+
+	// Outcomes accumulate across passes while the total is per-pass, so the reported figure is folded into the
+	// pass in flight before it can stand in for dispatch progress.
+	const int32 ReportedThisPass = Status.ReportedOutcomes - CompletedPassCount * RunApplicableTestCount;
+
+	// Skips and cascades never report an outcome, so counting dispatch is what lets progress reach the total.
+	Status.CompletedTests = FMath::Clamp(FMath::Max(DispatchedPathsThisRun.Num(), ReportedThisPass), 0, RunApplicableTestCount);
 	Status.TotalTests = RunApplicableTestCount;
+	Status.CompletedPasses = CompletedPassCount;
 	Status.CurrentTestPath = LiveCurrentTestPath;
 	Status.PhaseDisplayName = LivePhaseDisplayName;
 	Status.PhaseStartSeconds = LivePhaseStartSeconds;
@@ -235,9 +259,17 @@ void FModularTestExecutor::TickLiveFeedback()
 		// Spec inner paths are sentence-length; the tail segments are the identifying ones.
 		const FString ActivityText = Activity.Len() > ToastActivityMaxChars ? FString(TEXT("...")) + Activity.Right(ToastActivityMaxChars - 3) : Activity;
 
-		const FString ProgressText = FString::Printf(TEXT("(%d/%d) %ls%ls"), FMath::Min(Status.CompletedTests + 1, Status.TotalTests), Status.TotalTests, *ActivityText, *TimeText);
+		const FString ProgressText = FString::Printf(TEXT("(%d/%d) %ls%ls"), FMath::Min(Status.CompletedTests, Status.TotalTests), Status.TotalTests, *ActivityText, *TimeText);
 
-		RunNotification->SetProgressText(FText::FromString(ProgressText));
+		const bool bTextChanged = ProgressText != LastToastProgressText;
+		const bool bRefreshWindowElapsed = NowSeconds - LastToastPushSeconds >= ToastRefreshSeconds;
+
+		if (bTextChanged && bRefreshWindowElapsed)
+		{
+			LastToastProgressText = ProgressText;
+			LastToastPushSeconds = NowSeconds;
+			RunNotification->SetProgressText(FText::FromString(ProgressText));
+		}
 	}
 
 	// The heartbeat reports a wait; a skip cascade has none.
@@ -564,6 +596,12 @@ int32 FModularTestExecutor::CountApplicableTests() const
 			continue;
 		}
 
+		// Suite lifecycle entries are phases of a suite, not tests; every count surface reports the run's test count.
+		if (TestPathToLifecycle.Contains(Pair.Key))
+		{
+			continue;
+		}
+
 		const FString* BucketKeyPtr = TestPathToBucketKey.Find(Pair.Key);
 		const TSharedRef<FModularTestBucket>* BucketPtr = BucketKeyPtr ? Buckets.Find(*BucketKeyPtr) : nullptr;
 		UModularTestSuite* Suite = BucketPtr ? (*BucketPtr)->Suite.Get() : nullptr;
@@ -682,8 +720,18 @@ void FModularTestExecutor::ExecuteTest(const FString& FullTestPath, FOnExecutorT
 		SkippedCompanions.Reset();
 		SetupFailedBucketsThisRun.Reset();
 		DispatchedPathsThisPass.Reset();
+
+		// Progress is per-pass against a per-pass total, so a new pass restarts it rather than climbing past the total.
+		DispatchedPathsThisRun.Reset();
+		CompletedPassCount += 1;
 	}
 	DispatchedPathsThisPass.Add(FullTestPath);
+
+	// Progress counts the same population the total does, so a suite's phases never advance the test count.
+	if (!TestPathToLifecycle.Contains(FullTestPath))
+	{
+		DispatchedPathsThisRun.Add(FullTestPath);
+	}
 
 	PendingOnComplete = MoveTemp(OnComplete);
 	PendingTestPath = FullTestPath;
@@ -1471,6 +1519,8 @@ void FModularTestExecutor::ReportSuiteTeardownErrors(UModularTestSuite* Suite, c
 			SuiteTeardownFailureSummary.Add(FString::Printf(TEXT("%ls: %ls"), *SuiteName, *Entry.Event.Message));
 		}
 	}
+	// Counted here only when no dispatched SuiteTeardown row owns the failure; that row reports it as a suite phase
+	// instead. Both routes fail the run, and the summary keeps them in separate fields so neither is double-counted.
 	if (bCountAsUnreportedTeardownFailure)
 	{
 		++NumSuiteTeardownFailed;
@@ -1789,8 +1839,22 @@ static void AppendDeferredRecordsToInfo(FAutomationTestExecutionInfo& Info, cons
 	}
 }
 
+void FModularTestExecutor::AccumulateLifecycleOutcome(int32 PriorPassed, int32 PriorFailed, int32 PriorSkipped)
+{
+	++NumLifecycleOutcomes;
+	NumLifecyclePassed += NumPassed - PriorPassed;
+	NumLifecycleFailed += NumFailed - PriorFailed;
+	NumLifecycleSkipped += NumSkipped - PriorSkipped;
+}
+
 void FModularTestExecutor::FinishAndReportSuiteLifecycle()
 {
+	// Every branch below moves one of the shared outcome buckets; diffing them attributes the phase without
+	// duplicating the branch logic, so a new branch cannot silently escape the lifecycle tally.
+	const int32 PriorPassed = NumPassed;
+	const int32 PriorFailed = NumFailed;
+	const int32 PriorSkipped = NumSkipped;
+
 	FAutomationTestExecutionInfo Info;
 	Info.Duration = FPlatformTime::Seconds() - TestStartTime;
 
@@ -1806,6 +1870,7 @@ void FModularTestExecutor::FinishAndReportSuiteLifecycle()
 		Info.AddError(TEXT("Suite lifecycle dispatch lost its test or suite object"));
 		Info.bSuccessful = false;
 		++NumFailed;
+		AccumulateLifecycleOutcome(PriorPassed, PriorFailed, PriorSkipped);
 		EmitEndAndReport(MoveTemp(Info));
 		return;
 	}
@@ -1922,6 +1987,22 @@ void FModularTestExecutor::FinishAndReportSuiteLifecycle()
 		bLifecycleTeardownWasHot = false;
 	}
 
+	AccumulateLifecycleOutcome(PriorPassed, PriorFailed, PriorSkipped);
+
+	// A skipped phase reports bSuccessful, so the outcome reads the bucket that moved rather than the success flag.
+	const TCHAR* PhaseOutcome = TEXT("pass");
+	if (NumFailed > PriorFailed)
+	{
+		PhaseOutcome = TEXT("fail");
+	}
+	else if (NumSkipped > PriorSkipped)
+	{
+		PhaseOutcome = TEXT("skip");
+	}
+
+	const TCHAR* PhaseName = LifecycleTest->GetLifecyclePhase() == EModularSuiteLifecyclePhase::SuiteSetup ? TEXT("SuiteSetup") : TEXT("SuiteTeardown");
+	LogModularSuitePhaseResult(SuiteName, PhaseName, PhaseOutcome, Info.Duration);
+
 	EmitEndAndReport(MoveTemp(Info));
 }
 
@@ -1938,25 +2019,36 @@ void FModularTestExecutor::HandleOnTestsComplete()
 
 	// Emit summary inline so external shutdown (e.g. -ExecCmds Quit) cannot preempt OnEndFrame and lose it. Inline [MTF-SuiteLifecycle-FAIL] log already surfaces each teardown failure.
 	const double SummaryElapsedSeconds = FPlatformTime::Seconds() - RunStartTime;
-	const int32 SummaryNumTotal = NumPassed + NumWarn + NumFailed + NumSkipped + NumXFail + NumXPass;
+	// Suite phases report through the shared outcome buckets, so every test figure takes its phase share back out.
+	const int32 SummaryNumPassed = NumPassed - NumLifecyclePassed;
+	const int32 SummaryNumFailed = NumFailed - NumLifecycleFailed;
+	const int32 SummaryNumSkipped = NumSkipped - NumLifecycleSkipped;
+	const int32 SummaryNumTotal = SummaryNumPassed + NumWarn + SummaryNumFailed + SummaryNumSkipped + NumXFail + NumXPass;
+
+	// A teardown failure routes to the dispatched phase row when one owns it and to the fallback counter otherwise,
+	// so the phase figure sums both routes to stay the same number however the run happened to dispatch.
+	const int32 SummaryNumSuitePhaseFailed = NumLifecycleFailed + NumSuiteTeardownFailed;
+	SuitePhaseFailedAtSummary = SummaryNumSuitePhaseFailed;
 
 	// Field order is a scraped contract; append only.
 	UE_LOGF(LogModularTest, Display,
-		"[ModularTestSummary] %d total, %d passed, %d failed, %d skipped, %d xfail, %d xpass, %d suite-teardown-failed, %d warn (%.1fs)",
-		SummaryNumTotal, NumPassed, NumFailed, NumSkipped, NumXFail, NumXPass, NumSuiteTeardownFailed, NumWarn, SummaryElapsedSeconds);
+		"[ModularTestSummary] %d total, %d passed, %d failed, %d skipped, %d xfail, %d xpass, %d suite-teardown-failed, %d warn (%.1fs), %d suite-phases, %d suite-phase-failed",
+		SummaryNumTotal, SummaryNumPassed, SummaryNumFailed, SummaryNumSkipped, NumXFail, NumXPass, NumSuiteTeardownFailed, NumWarn, SummaryElapsedSeconds, NumLifecycleOutcomes, SummaryNumSuitePhaseFailed);
 
 	// Structured mirror of the aggregate summary for machine consumers.
 	UE_LOGFMT(LogModularTest, Display,
-		"MTF run summary (schema {SchemaVersion}): {Total} total, {Passed} passed, {Failed} failed, {Skipped} skipped, {XFail} xfail, {XPass} xpass, {SuiteTeardownFailed} suite-teardown-failed, {Warn} warn in {ElapsedSeconds}s",
+		"MTF run summary (schema {SchemaVersion}): {Total} total, {Passed} passed, {Failed} failed, {Skipped} skipped, {XFail} xfail, {XPass} xpass, {SuiteTeardownFailed} suite-teardown-failed, {Warn} warn, {SuitePhases} suite-phases, {SuitePhaseFailed} suite-phase-failed in {ElapsedSeconds}s",
 		("SchemaVersion", MTFResultsSchemaVersion),
 		("Total", SummaryNumTotal),
-		("Passed", NumPassed),
-		("Failed", NumFailed),
-		("Skipped", NumSkipped),
+		("Passed", SummaryNumPassed),
+		("Failed", SummaryNumFailed),
+		("Skipped", SummaryNumSkipped),
 		("XFail", NumXFail),
 		("XPass", NumXPass),
 		("SuiteTeardownFailed", NumSuiteTeardownFailed),
 		("Warn", NumWarn),
+		("SuitePhases", NumLifecycleOutcomes),
+		("SuitePhaseFailed", SummaryNumSuitePhaseFailed),
 		("ElapsedSeconds", SummaryElapsedSeconds));
 
 	for (const TPair<FString, int32>& PrereqSkip : PrereqSkipCounts)
@@ -1970,11 +2062,14 @@ void FModularTestExecutor::HandleOnTestsComplete()
 
 	if (RunNotification.IsValid())
 	{
+		// A phase failure fails the run, so it earns its own clause rather than hiding inside the test counts.
 		const bool bRunSucceeded = NumFailed == 0 && NumSuiteTeardownFailed == 0;
-		RunNotification->SetComplete(
-			LOCTEXT("RunTitle", "Modular tests"),
-			FText::Format(LOCTEXT("RunCompleteWithWarn", "{0} passed, {1} warn, {2} failed, {3} skipped ({4}s)"), NumPassed, NumWarn, NumFailed, NumSkipped, FText::FromString(FString::Printf(TEXT("%.1f"), SummaryElapsedSeconds))),
-			bRunSucceeded);
+		const FText ElapsedText = FText::FromString(FString::Printf(TEXT("%.1f"), SummaryElapsedSeconds));
+		const FText CompletionText = SummaryNumSuitePhaseFailed > 0
+			? FText::Format(LOCTEXT("RunCompleteWithSuitePhaseFailures", "{0} passed, {1} warn, {2} failed, {3} skipped, {4} suite phases failed ({5}s)"), SummaryNumPassed, NumWarn, SummaryNumFailed, SummaryNumSkipped, SummaryNumSuitePhaseFailed, ElapsedText)
+			: FText::Format(LOCTEXT("RunCompleteWithWarn", "{0} passed, {1} warn, {2} failed, {3} skipped ({4}s)"), SummaryNumPassed, NumWarn, SummaryNumFailed, SummaryNumSkipped, ElapsedText);
+
+		RunNotification->SetComplete(LOCTEXT("RunTitle", "Modular tests"), CompletionText, bRunSucceeded);
 		RunNotification.Reset();
 	}
 
@@ -2060,6 +2155,17 @@ void FModularTestExecutor::EmitFinalReportAndExit()
 		{
 			UE_LOGF(LogModularTest, Error, "[MTF-SuiteLifecycle-FAIL-SUMMARY]   %ls", *Line);
 		}
+	}
+
+	// This teardown runs after the aggregate summary printed, so a failure discovered here would otherwise be absent
+	// from the scraped line entirely. The run outcome below already accounts for it.
+	const int32 LateSuitePhaseFailed = (NumLifecycleFailed + NumSuiteTeardownFailed) - SuitePhaseFailedAtSummary;
+	if (LateSuitePhaseFailed > 0)
+	{
+		UE_LOGF(LogModularTest, Error, "[ModularTestSummary] %d additional suite-phase-failed discovered during final teardown", LateSuitePhaseFailed);
+		UE_LOGFMT(LogModularTest, Error, "MTF run summary correction: {LateSuitePhaseFailed} additional suite-phase failures discovered during final teardown",
+			("SchemaVersion", MTFResultsSchemaVersion),
+			("LateSuitePhaseFailed", LateSuitePhaseFailed));
 	}
 
 	const bool bHasFailures = (NumFailed > 0 || NumXPass > 0 || NumSuiteTeardownFailed > 0);

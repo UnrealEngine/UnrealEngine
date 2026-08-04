@@ -1,4 +1,4 @@
-// Copyright Epic Games, Inc. All Rights Reserved.
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -75,6 +75,9 @@ struct FModularTestRunTabTally
 	int32 Skipped = 0;
 	int32 NotRun = 0;
 	int32 Excluded = 0;
+
+	// A key collision is not a context exclusion, and the two are reported by different surfaces.
+	int32 CollisionExcluded = 0;
 };
 
 // Per-suite-group counts; CompletedInPass restarts each pass so a multi-pass group never saturates at its total.
@@ -91,17 +94,21 @@ class SModularTestRunTabs : public SCompoundWidget
 public:
 	DECLARE_DELEGATE(FOnStopRunRequested);
 	DECLARE_DELEGATE_TwoParams(FOnRerunRequested, const ModularTestRunnerUICore::FRunManifest&, const FModularTestRunTabConfig&);
+	DECLARE_DELEGATE_OneParam(FOnDequeueRequested, int32);
 
 	SLATE_BEGIN_ARGS(SModularTestRunTabs) {}
 		SLATE_NAMED_SLOT(FArguments, TestsContent)
 		SLATE_EVENT(FOnStopRunRequested, OnStopRunRequested)
 		SLATE_EVENT(FOnRerunRequested, OnRerunRequested)
+		SLATE_EVENT(FOnDequeueRequested, OnDequeueRequested)
 		SLATE_ATTRIBUTE(bool, IsRerunEnabled)
 	SLATE_END_ARGS()
 
 	MODULARTESTRUNNERUI_API void Construct(const FArguments& InArgs);
 
 	MODULARTESTRUNNERUI_API void AddRunTab(const FModularTestRunTabConfig& Config, const ModularTestRunnerUICore::FRunManifest& Manifest = ModularTestRunnerUICore::FRunManifest());
+	MODULARTESTRUNNERUI_API void AddQueuedTab(const FModularTestRunTabConfig& Config, const ModularTestRunnerUICore::FRunManifest& Manifest);
+	MODULARTESTRUNNERUI_API void FreezeQueuedTabNeverStarted(int32 QueueId);
 	MODULARTESTRUNNERUI_API void RouteTestState(const ModularTestRunnerUICore::FRunTestState& State);
 	MODULARTESTRUNNERUI_API void RoutePhaseEvent(const FModularTestPhaseEvent& Event);
 	MODULARTESTRUNNERUI_API void UpdateLiveProgress(const FModularTestLiveStatus& Snapshot);
@@ -194,14 +201,21 @@ private:
 
 		TWeakPtr<STreeView<TSharedPtr<FModularTestRunLogNode>>> LogTreeView;
 
+		// Parked behind the live run; neither live nor frozen until its dispatch upgrades it.
+		bool bQueued = false;
+
 		FString Label;
 		FText HeaderText;
 		TMap<FString, FModularTestRunRowState> RowStates;
 		int32 CompletedTests = 0;
 		int32 TotalTests = 0;
+		int32 CompletedPasses = 0;
 		FString PhaseDisplayName;
 		double LiveStartSeconds = 0.0;
 		double FrozenElapsedSeconds = 0.0;
+
+		// Bounds how long a frozen tab still accepts its own deferred reports; unset until the tab freezes.
+		double FrozenAtSeconds = 0.0;
 		bool bAdoptedRunStart = false;
 		bool bIsLive = true;
 		bool bHasSeenRunningSnapshot = false;
@@ -209,6 +223,8 @@ private:
 
 	using FRunTabEntryRef = TSharedRef<FRunTabEntry>;
 
+	void UpgradeQueuedTab(const FRunTabEntryRef& Entry, int32 EntryIndex, const FModularTestRunTabConfig& Config, const ModularTestRunnerUICore::FRunManifest& Manifest);
+	void RenumberQueuedTabHeaders();
 	TSharedRef<SWidget> BuildRunTabPanel(const FRunTabEntryRef& Entry);
 	TSharedRef<SWidget> BuildManifestTree(const FRunTabEntryRef& Entry);
 	TSharedRef<ITableRow> OnGenerateManifestRow(TSharedPtr<FManifestTreeItem> Item, const TSharedRef<STableViewBase>& OwnerTable, FRunTabEntryRef Entry);
@@ -264,7 +280,7 @@ private:
 	MODULARTESTRUNNERUI_API EVisibility GetTabStripVisibility() const;
 	ECheckBoxState GetTestsTabCheckState() const;
 	MODULARTESTRUNNERUI_API void OnTestsTabSelected(ECheckBoxState NewState);
-	ECheckBoxState GetRunTabCheckState(FRunTabEntryRef Entry) const;
+	MODULARTESTRUNNERUI_API ECheckBoxState GetRunTabCheckState(FRunTabEntryRef Entry) const;
 	MODULARTESTRUNNERUI_API void OnRunTabSelected(ECheckBoxState NewState, FRunTabEntryRef Entry);
 	MODULARTESTRUNNERUI_API FReply OnCloseTabClicked(FRunTabEntryRef Entry);
 	MODULARTESTRUNNERUI_API FText GetRunTabProgressText(FRunTabEntryRef Entry) const;
@@ -274,6 +290,8 @@ private:
 	FSlateColor GetRunTabOutcomeColor(FRunTabEntryRef Entry) const;
 	MODULARTESTRUNNERUI_API EVisibility GetRunTabOutcomeVisibility(FRunTabEntryRef Entry) const;
 	MODULARTESTRUNNERUI_API const FSlateBrush* GetRunTabOutcomeBrush(FRunTabEntryRef Entry) const;
+	MODULARTESTRUNNERUI_API EVisibility GetRunTabOutcomeIconVisibility(FRunTabEntryRef Entry) const;
+	MODULARTESTRUNNERUI_API EVisibility GetRunTabLiveIndicatorVisibility(FRunTabEntryRef Entry) const;
 	MODULARTESTRUNNERUI_API EVisibility GetStopButtonVisibility(FRunTabEntryRef Entry) const;
 	MODULARTESTRUNNERUI_API FReply OnStopClicked();
 
@@ -283,6 +301,7 @@ private:
 	TArray<FRunTabEntryRef> RunTabEntries;
 	int32 NextRunOrdinal = 1;
 	FOnStopRunRequested OnStopRunRequested;
+	FOnDequeueRequested OnDequeueRequested;
 	FOnRerunRequested OnRerunRequested;
 	TAttribute<bool> IsRerunEnabledAttribute;
 };

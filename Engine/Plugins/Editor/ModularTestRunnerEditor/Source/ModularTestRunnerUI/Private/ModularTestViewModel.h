@@ -43,6 +43,9 @@ public:
 	MODULARTESTRUNNERUI_API bool IsRunning() const;
 	void CancelTests();
 	MODULARTESTRUNNERUI_API bool CanRun() const;
+	MODULARTESTRUNNERUI_API bool CanQueueRun() const;
+	MODULARTESTRUNNERUI_API int32 GetQueuedRunCount() const;
+	void DequeueRun(int32 QueueId);
 	void ClearResults();
 
 	EMTFBackend GetBackend() const { return SelectedBackend; }
@@ -56,7 +59,7 @@ public:
 	MODULARTESTRUNNERUI_API void SetPendingCheckedTestKeys(TSet<FName> CheckedKeys);
 
 	void MountPlugin(const TSharedPtr<FTestItemBase>& PluginItem);
-	void MountPlugins(const TArray<TSharedPtr<FTestItemBase>>& PluginItems);
+	MODULARTESTRUNNERUI_API void MountPlugins(const TArray<TSharedPtr<FTestItemBase>>& PluginItems);
 	void MountAll();
 	void UnmountPlugin(const TSharedPtr<FTestItemBase>& PluginItem);
 	void UnmountPlugins(const TArray<TSharedPtr<FTestItemBase>>& PluginItems);
@@ -72,6 +75,12 @@ public:
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnRunDispatched, const ModularTestRunnerUICore::FRunManifest&);
 	FOnRunDispatched OnRunDispatched;
 
+	DECLARE_MULTICAST_DELEGATE_OneParam(FOnRunQueued, const ModularTestRunnerUICore::FRunManifest&);
+	FOnRunQueued OnRunQueued;
+
+	DECLARE_MULTICAST_DELEGATE_OneParam(FOnQueuedRunRefused, int32);
+	FOnQueuedRunRefused OnQueuedRunRefused;
+
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnRunTestStateChanged, const ModularTestRunnerUICore::FRunTestState&);
 	FOnRunTestStateChanged OnRunTestStateChanged;
 
@@ -85,18 +94,49 @@ private:
 	// The window spec stages the run flag here; no other path sets it without dispatching a real run.
 	friend class FModularTestRunnerWindowTestAccessor;
 
-	void OnBeforeAllTests();
-	void OnAfterAllTests();
+	MODULARTESTRUNNERUI_API void OnBeforeAllTests();
+	MODULARTESTRUNNERUI_API void OnAfterAllTests();
 	void DispatchRun(struct FModularTestRunParams&& Params, ModularTestRunnerUICore::FRunManifest&& Manifest);
 	MODULARTESTRUNNERUI_API void OnTestStart(FAutomationTestBase* StartedTest) const;
 	MODULARTESTRUNNERUI_API void OnTestEnd(FAutomationTestBase* CompletedTest) const;
-	MODULARTESTRUNNERUI_API void HandlePhaseEvent(const FModularTestPhaseEvent& Event) const;
+	MODULARTESTRUNNERUI_API void HandlePhaseEvent(const FModularTestPhaseEvent& Event);
+	void ScheduleQueueAdvance();
+	MODULARTESTRUNNERUI_API bool AdvanceQueueTick(float DeltaSeconds);
 	TSharedPtr<FTestItemBase> GetTestByFullName(const FString& TestFullName) const;
 
 	void RegisterMountedUnion(const FText& SlowTaskLabel);
 	void RebuildTree(const TArray<FString>& RegisteredParents, const TMap<FString, FString>& CompanionSkipReasons);
 	void ResetMountingItems();
 	void ApplyUnmountFailures(const TMap<FString, FModularTestUnmountParentResult>& FailuresByRefString);
+
+	// A run accepted while another is live parks here with its manifest frozen at accept time.
+	struct FQueuedRun
+	{
+		ModularTestRunnerUICore::FRunManifest Manifest;
+	};
+
+	// Snapshots the checked tree with no reset side effects.
+	struct FCheckedRunCapture
+	{
+		ModularTestRunnerUICore::FRunManifest Manifest;
+		TSet<FString> CheckedRunPaths;
+		TSet<FString> CheckedPluginNames;
+		TArray<TSharedPtr<FTestItemBase>> VisibleCheckedTests;
+		int32 ContextExcludedCount = 0;
+	};
+
+	bool CaptureCheckedRun(FCheckedRunCapture& OutCapture) const;
+	void EnqueueCheckedRun();
+	void TryDispatchQueuedRun();
+
+	TArray<FQueuedRun> PendingRuns;
+	int32 NextQueueId = 0;
+
+	// The finishing run's executor still owes its deferred teardown report when the run gate releases,
+	// so the queue advances only after that run's completion boundary has been broadcast.
+	bool bQueueAdvanceArmed = false;
+	bool bRunBoundarySeen = false;
+	bool bQueueAdvanceScheduled = false;
 
 	bool IsBeforeAllTestsCalled = false;
 	bool Running = false;
@@ -113,6 +153,10 @@ private:
 
 	TArray<FModularTestUnresolvedPluginRef> MountedRefs;
 	TMap<FString, FModularTestConfig> ConfigsByParent;
+
+	// Mid-run registration discards the live run's intent, so mount requests park until the boundary tick.
+	bool bMountRegistrationDeferred = false;
+	FText DeferredMountLabel;
 
 	TFunction<bool(const TSharedPtr<FTestItemBase>&)> VisibilityFilter;
 };

@@ -552,24 +552,23 @@ namespace ModularTestRunnerUICore
 		return Manifest;
 	}
 
-	FString FormatRunTabProgress(int32 CompletedTests, int32 TotalTests, int32 RunCount)
+	FString FormatRunTabProgress(int32 CompletedTests, int32 TotalTests, int32 RunCount, int32 CompletedPasses)
 	{
 		if (TotalTests <= 0)
 		{
 			return FString();
 		}
 
-		// The snapshot counts suite lifecycle work alongside tests, so this total is never the test count the chips report.
 		if (RunCount <= 1)
 		{
-			return FString::Printf(TEXT("%d / %d checks"), CompletedTests, TotalTests);
+			return FString::Printf(TEXT("%d / %d tests"), CompletedTests, TotalTests);
 		}
 
-		// The snapshot accumulates completions across passes while its total names one pass; divide to recover the boundary.
-		const int32 PassIndex = CompletedTests >= TotalTests * RunCount ? RunCount : CompletedTests / TotalTests + 1;
-		const int32 CompletedInPass = CompletedTests - (PassIndex - 1) * TotalTests;
+		// A pass whose tests mostly skip reports fewer outcomes than its total, so inferring the pass by division
+		// names the wrong one; the run reports the boundary it actually crossed.
+		const int32 PassIndex = FMath::Clamp(CompletedPasses + 1, 1, RunCount);
 
-		return FString::Printf(TEXT("pass %d/%d - %d / %d checks"), PassIndex, RunCount, CompletedInPass, TotalTests);
+		return FString::Printf(TEXT("pass %d/%d - %d / %d tests"), PassIndex, RunCount, CompletedTests, TotalTests);
 	}
 
 	FString ComputeRunScopeLabel(const FRunManifest& Manifest)
@@ -802,11 +801,6 @@ namespace ModularTestRunnerUICore
 		return Mode;
 	}
 
-	bool IsEffectiveMountMode(const FRunButtonMode& Mode, bool bIsRunning)
-	{
-		return Mode.bMountMode && !bIsRunning;
-	}
-
 	TArray<FPluginItem*> SelectUnmountablePlugins(const TArray<TSharedPtr<FTestItemBase>>& PluginItems)
 	{
 		TArray<FPluginItem*> UnmountablePlugins;
@@ -827,17 +821,34 @@ namespace ModularTestRunnerUICore
 		return UnmountablePlugins;
 	}
 
-	bool MarkMountingAndAccumulate(const TArray<FPluginItem*>& MountablePlugins, TArray<FModularTestUnresolvedPluginRef>& MountedRefs)
+	bool MarkMountingAndAccumulate(const TArray<FPluginItem*>& MountablePlugins, TArray<FModularTestUnresolvedPluginRef>& MountedRefs, EPluginMountState PendingState)
 	{
 		bool bAllEntryRefsLocal = true;
 		for (FPluginItem* Plugin : MountablePlugins)
 		{
-			Plugin->SetMountState(EPluginMountState::Mounting);
+			Plugin->SetMountState(PendingState);
 			MountedRefs.AddUnique(Plugin->GetRef());
 			bAllEntryRefsLocal &= Plugin->AreAllEntryRefsLocal();
 		}
 
 		return bAllEntryRefsLocal;
+	}
+
+	void PromoteQueuedMountsToMounting(const TArray<TSharedPtr<FTestItemBase>>& RootItems)
+	{
+		for (const TSharedPtr<FTestItemBase>& Root : RootItems)
+		{
+			if (!Root.IsValid() || Root->GetType() != FTestItemBase::Plugin)
+			{
+				continue;
+			}
+
+			FPluginItem& Plugin = static_cast<FPluginItem&>(*Root);
+			if (Plugin.GetMountState() == EPluginMountState::MountQueued)
+			{
+				Plugin.SetMountState(EPluginMountState::Mounting);
+			}
+		}
 	}
 
 	FPreservedTreeState CapturePreservedState(const TArray<TSharedPtr<FTestItemBase>>& RootItems)
@@ -1164,6 +1175,8 @@ namespace ModularTestRunnerUICore
 		{
 		case EPluginMountState::Unmounted:
 			return LOCTEXT("PluginNotMounted", "(not mounted)");
+		case EPluginMountState::MountQueued:
+			return LOCTEXT("PluginMountQueued", "(mount queued)");
 		case EPluginMountState::Mounting:
 			return Plugin.AreAllEntryRefsLocal() ? LOCTEXT("PluginMounting", "Mounting...") : LOCTEXT("PluginResolving", "Resolving (may download)...");
 		case EPluginMountState::MountFailed:

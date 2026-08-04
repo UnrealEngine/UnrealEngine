@@ -34,6 +34,7 @@ public:
 	static FText GetRunButtonLabel(const SModularTestRunnerWindow& Window);
 	static bool IsRunButtonEnabled(const SModularTestRunnerWindow& Window);
 	static FSlateColor GetRunAutomationIconColor(const SModularTestRunnerWindow& Window);
+	static const FSlateBrush* GetRunAutomationIcon(const SModularTestRunnerWindow& Window);
 	static ECheckBoxState GetCheckState(const SModularTestRunnerWindow& Window, const FTestItemPtr& Item);
 	static ECheckBoxState GetAllItemsCheckState(const SModularTestRunnerWindow& Window);
 	static FTestItemPtr GetSelectedItem(const SModularTestRunnerWindow& Window);
@@ -84,11 +85,18 @@ public:
 
 	// Nothing else reaches the viewmodel's run flag without dispatching a real run, and the Stop path only exists while it is set.
 	static void SetViewModelRunning(SModularTestRunnerWindow& Window, bool bRunning);
+	static void SetViewModelRunning(FModularTestViewModel& ViewModel, bool bRunning);
 
 	// The live framework hooks fire only for real dispatches, so tests feed the viewmodel's handlers directly.
 	static void DriveViewModelPhaseEvent(FModularTestViewModel& ViewModel, const FModularTestPhaseEvent& Event);
 	static void DriveViewModelTestStart(FModularTestViewModel& ViewModel, FAutomationTestBase* StartedTest);
 	static void DriveViewModelTestEnd(FModularTestViewModel& ViewModel, FAutomationTestBase* CompletedTest);
+	static void DriveViewModelBeforeAllTests(FModularTestViewModel& ViewModel);
+	static void DriveViewModelAfterAllTests(FModularTestViewModel& ViewModel);
+
+	// Parks a hand-built manifest so advance tests can name a plugin whose dispatch is guaranteed to refuse.
+	static void QueueRunForTest(FModularTestViewModel& ViewModel, const ModularTestRunnerUICore::FRunManifest& Manifest);
+	static void DriveViewModelQueueAdvanceTick(FModularTestViewModel& ViewModel);
 
 	// The window destructor cancels the runner via its viewmodel; detach it at teardown so tests do not cancel their own live run.
 	static void ReleaseViewModel(SModularTestRunnerWindow& Window);
@@ -111,6 +119,9 @@ public:
 	static void ClickCloseRunTab(SModularTestRunTabs& Tabs, int32 EntryIndex);
 	static void SelectRunTab(SModularTestRunTabs& Tabs, int32 EntryIndex);
 	static void SelectTestsTab(SModularTestRunTabs& Tabs);
+	static EVisibility GetRunTabOutcomeIconVisibility(const SModularTestRunTabs& Tabs, int32 EntryIndex);
+	static EVisibility GetRunTabLiveIndicatorVisibility(const SModularTestRunTabs& Tabs, int32 EntryIndex);
+	static ECheckBoxState GetRunTabCheckState(const SModularTestRunTabs& Tabs, int32 EntryIndex);
 	static EVisibility GetStopButtonVisibility(const SModularTestRunTabs& Tabs, int32 EntryIndex);
 	static FReply ClickStop(SModularTestRunTabs& Tabs);
 	static bool IsStopRunRequestedBound(const SModularTestRunTabs& Tabs);
@@ -152,6 +163,7 @@ public:
 	static const FSlateBrush* GetRunTabOutcomeBrush(const SModularTestRunTabs& Tabs, int32 EntryIndex);
 	static FModularTestRunTabTally GetRunTabTally(const SModularTestRunTabs& Tabs, int32 EntryIndex);
 	static FText GetTriageBannerText(const SModularTestRunTabs& Tabs, int32 EntryIndex);
+	static bool IsRunTabQueued(const SModularTestRunTabs& Tabs, int32 EntryIndex);
 
 private:
 	static TSharedPtr<SModularTestRunTabs::FManifestTreeItem> FindManifestRowItem(const SModularTestRunTabs& Tabs, int32 EntryIndex, const FString& BroadcastKey);
@@ -166,6 +178,7 @@ public:
 	static void OnRunCountChanged(SModularTestRunConfigDialog& Dialog, int32 NewRunCount);
 	static void OnRunCountCommitted(SModularTestRunConfigDialog& Dialog, int32 NewRunCount);
 	static bool IsRunEnabled(const SModularTestRunConfigDialog& Dialog);
+	static FText GetRunButtonText(const SModularTestRunConfigDialog& Dialog);
 	static FText GetRunButtonToolTip(const SModularTestRunConfigDialog& Dialog);
 	static FReply OnKeyDown(SModularTestRunConfigDialog& Dialog, const FKeyEvent& KeyEvent);
 	static FReply OnClickRun(SModularTestRunConfigDialog& Dialog);

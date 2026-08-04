@@ -561,6 +561,7 @@ static void FinalizeDiscovery(TSharedRef<FDiscoveryState> State, TArray<FString>
 	UE::MTF::Private::GRegisteredExecutor = MakeShared<FModularTestExecutor>();
 	UE::MTF::Private::GRegisteredExecutor->SetTestDependenciesEnabled(State->Params.bTestDependencies);
 	int32 TotalTests = 0;
+	int32 TotalSuitePhases = 0;
 
 	// Mirror GetTags() into FAutomation for every candidate FullPath BEFORE filtering.
 	// GetTestFullNamesMatchingTagPattern below queries FAutomation's tag map; entries must be present.
@@ -675,7 +676,7 @@ static void FinalizeDiscovery(TSharedRef<FDiscoveryState> State, TArray<FString>
 			Framework.RegisterAutomationTestTags(SetupPath, FirstAcceptedTags, /*bImmutable=*/true);
 			Framework.UnregisterAutomationTestTags(TeardownPath);
 			Framework.RegisterAutomationTestTags(TeardownPath, FirstAcceptedTags, /*bImmutable=*/true);
-			TotalTests += 2;
+			TotalSuitePhases += 2;
 		}
 	}
 
@@ -721,7 +722,7 @@ static void FinalizeDiscovery(TSharedRef<FDiscoveryState> State, TArray<FString>
 		UE::MTF::Private::GRegisteredExecutor->SeedRunStartTime(FPlatformTime::Seconds());
 	}
 
-	UE_LOGF(LogModularTest, Display, "[Executor] Registered %d tests with FAutomationTestFramework", TotalTests);
+	UE_LOGF(LogModularTest, Display, "[Executor] Registered %d tests with FAutomationTestFramework (+%d suite phases)", TotalTests, TotalSuitePhases);
 
 	UE::MTF::Private::GRegisteredParentRecords = FModularTestRunner::BuildRegisteredParentRecords(PluginNames, State->Params.PluginNames,
 		[](const FString& PluginName)

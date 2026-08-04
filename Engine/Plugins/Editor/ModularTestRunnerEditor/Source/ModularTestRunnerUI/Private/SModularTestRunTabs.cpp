@@ -1,4 +1,4 @@
-// Copyright Epic Games, Inc. All Rights Reserved.
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SModularTestRunTabs.h"
 
@@ -42,6 +42,15 @@ namespace ModularTestRunTabs::Private
 	constexpr int32 RunTreeDetailTextMaxChars = 160;
 
 	constexpr int32 RowErrorExcerptMaxChars = 120;
+
+	// The executor's deferred teardown report follows its run boundary within a tick or two.
+	constexpr double DeferredReportGraceSeconds = 5.0;
+
+	// Lifecycle cadence varies across passes, so one completion proves the suite work ran; tests owe every pass.
+	int32 RequiredCompletionsForRow(const ModularTestRunnerUICore::FRunManifestRow& Row, int32 RunCount)
+	{
+		return Row.Kind == ModularTestRunnerUICore::ERunManifestRowKind::Test ? FMath::Max(1, RunCount) : 1;
+	}
 
 	EModularTestRunLogKind ClassifyCompletion(EAutomationState Status, bool bHasWarnings)
 	{
@@ -140,6 +149,7 @@ namespace ModularTestRunTabs::Private
 void SModularTestRunTabs::Construct(const FArguments& InArgs)
 {
 	OnStopRunRequested = InArgs._OnStopRunRequested;
+	OnDequeueRequested = InArgs._OnDequeueRequested;
 	OnRerunRequested = InArgs._OnRerunRequested;
 	IsRerunEnabledAttribute = InArgs._IsRerunEnabled;
 
@@ -183,6 +193,19 @@ void SModularTestRunTabs::AddRunTab(const FModularTestRunTabConfig& Config, cons
 	// A predecessor whose run never reported cannot freeze itself, so the arrival of a new run is what retires it.
 	FreezeLiveTab();
 
+	if (Manifest.QueueId != INDEX_NONE)
+	{
+		for (int32 EntryIndex = 0; EntryIndex < RunTabEntries.Num(); ++EntryIndex)
+		{
+			if (RunTabEntries[EntryIndex]->bQueued && RunTabEntries[EntryIndex]->Manifest.QueueId == Manifest.QueueId)
+			{
+				UpgradeQueuedTab(RunTabEntries[EntryIndex], EntryIndex, Config, Manifest);
+
+				return;
+			}
+		}
+	}
+
 	const FRunTabEntryRef Entry = MakeShared<FRunTabEntry>();
 	Entry->Config = Config;
 	Entry->Manifest = Manifest;
@@ -218,6 +241,115 @@ void SModularTestRunTabs::AddRunTab(const FModularTestRunTabConfig& Config, cons
 	RebuildTabStrip();
 
 	// A tab born past the window edge selects itself off-screen otherwise.
+	if (TabStripScrollBox.IsValid())
+	{
+		TabStripScrollBox->ScrollToEnd();
+	}
+}
+
+void SModularTestRunTabs::RenumberQueuedTabHeaders()
+{
+	int32 QueuedPosition = 1;
+	for (const FRunTabEntryRef& Entry : RunTabEntries)
+	{
+		if (Entry->bQueued)
+		{
+			Entry->HeaderText = FText::Format(LOCTEXT("QueuedTabHeader", "Queued #{0}"), QueuedPosition++);
+		}
+	}
+}
+
+void SModularTestRunTabs::FreezeQueuedTabNeverStarted(int32 QueueId)
+{
+	if (QueueId == INDEX_NONE)
+	{
+		return;
+	}
+
+	for (const FRunTabEntryRef& Entry : RunTabEntries)
+	{
+		if (!Entry->bQueued || Entry->Manifest.QueueId != QueueId)
+		{
+			continue;
+		}
+
+		Entry->bQueued = false;
+		Entry->bIsLive = false;
+		Entry->HeaderText = LOCTEXT("QueuedTabNeverStarted", "Did not start");
+
+		RenumberQueuedTabHeaders();
+
+		RebuildTabStrip();
+
+		return;
+	}
+}
+
+void SModularTestRunTabs::UpgradeQueuedTab(const FRunTabEntryRef& Entry, int32 EntryIndex, const FModularTestRunTabConfig& Config, const ModularTestRunnerUICore::FRunManifest& Manifest)
+{
+	Entry->bQueued = false;
+	Entry->bIsLive = true;
+	Entry->Config = Config;
+	Entry->Manifest = Manifest;
+
+	// The queue identity served its purpose; a later re-run of this manifest must not re-enter the upgrade search.
+	Entry->Manifest.QueueId = INDEX_NONE;
+
+	Entry->HeaderText = ModularTestRunTabs::Private::BuildRunTabHeaderText(Config);
+	Entry->LiveStartSeconds = FPlatformTime::Seconds();
+
+	for (const ModularTestRunnerUICore::FRunManifestRow& Row : Entry->Manifest.Rows)
+	{
+		if (Row.Dispatch == ModularTestRunnerUICore::ERunManifestDispatch::Dispatched)
+		{
+			Entry->DispatchedKeys.Add(Row.BroadcastKey);
+			Entry->ManifestPlugins.Add(Row.PluginName);
+		}
+	}
+
+	RenumberQueuedTabHeaders();
+
+	ContentSwitcher->SetActiveWidgetIndex(EntryIndex + 1);
+
+	RebuildTabStrip();
+}
+
+void SModularTestRunTabs::AddQueuedTab(const FModularTestRunTabConfig& Config, const ModularTestRunnerUICore::FRunManifest& Manifest)
+{
+	// The parked run owns no live channel: no dispatched keys, so another run's events cannot mutate it.
+	const FRunTabEntryRef Entry = MakeShared<FRunTabEntry>();
+	Entry->Config = Config;
+	Entry->Manifest = Manifest;
+	Entry->bQueued = true;
+	Entry->bIsLive = false;
+
+	const FString ScopeLabel = ModularTestRunnerUICore::ComputeRunScopeLabel(Entry->Manifest);
+	const int32 RunOrdinal = NextRunOrdinal++;
+	Entry->Label = ScopeLabel.IsEmpty() ? FString::Printf(TEXT("Run %d"), RunOrdinal) : ScopeLabel;
+
+	int32 QueuedPosition = 1;
+	for (const FRunTabEntryRef& ExistingEntry : RunTabEntries)
+	{
+		if (ExistingEntry->bQueued)
+		{
+			++QueuedPosition;
+		}
+	}
+
+	Entry->HeaderText = FText::Format(LOCTEXT("QueuedTabHeader", "Queued #{0}"), QueuedPosition);
+
+	BuildManifestTreeItems(Entry);
+	RefreshManifestTreeFilter(Entry);
+
+	RunTabEntries.Add(Entry);
+	ContentSwitcher->AddSlot()
+	[
+		BuildRunTabPanel(Entry)
+	];
+
+	RebuildTabStrip();
+
+	// The live run keeps the screen; the strip only scrolls to show the parked arrival.
 	if (TabStripScrollBox.IsValid())
 	{
 		TabStripScrollBox->ScrollToEnd();
@@ -357,13 +489,13 @@ FReply SModularTestRunTabs::OnRerunFailedClicked(FRunTabEntryRef Entry)
 
 EVisibility SModularTestRunTabs::GetRerunVisibility(FRunTabEntryRef Entry) const
 {
-	// A live run already owns the dispatcher; re-running is a frozen tab's action.
-	return !Entry->bIsLive ? EVisibility::Visible : EVisibility::Collapsed;
+	// A live run already owns the dispatcher, and a parked run has not earned a re-run yet; frozen tabs only.
+	return !Entry->bIsLive && !Entry->bQueued ? EVisibility::Visible : EVisibility::Collapsed;
 }
 
 EVisibility SModularTestRunTabs::GetRerunFailedVisibility(FRunTabEntryRef Entry) const
 {
-	return !Entry->bIsLive && ResolveRunTabTally(Entry).Failed > 0 ? EVisibility::Visible : EVisibility::Collapsed;
+	return !Entry->bIsLive && !Entry->bQueued && ResolveRunTabTally(Entry).Failed > 0 ? EVisibility::Visible : EVisibility::Collapsed;
 }
 
 TOptional<EModularTestPhaseOutcome> SModularTestRunTabs::ComputeLandedOutcome(const FRunTabEntryRef& Entry)
@@ -381,9 +513,8 @@ TOptional<EModularTestPhaseOutcome> SModularTestRunTabs::ComputeLandedOutcome(co
 
 		bAnyDispatched = true;
 
-		// Lifecycle cadence varies across passes, so one completion proves the suite work ran; tests owe every pass.
 		// A multi-pass cancel landing during a later pass's suite work can therefore still read as landed.
-		const int32 RequiredCompletions = Row.Kind == ModularTestRunnerUICore::ERunManifestRowKind::Test ? FMath::Max(1, Entry->Config.RunCount) : 1;
+		const int32 RequiredCompletions = ModularTestRunTabs::Private::RequiredCompletionsForRow(Row, Entry->Config.RunCount);
 
 		const FModularTestRunRowState* RowState = Entry->RowStates.Find(Row.BroadcastKey);
 		if (!RowState || RowState->CompletionCount < RequiredCompletions)
@@ -1337,6 +1468,12 @@ FModularTestRunTabTally SModularTestRunTabs::ComputeRunTabTally(const FRunTabEnt
 			continue;
 		}
 
+		if (Row.Dispatch == ModularTestRunnerUICore::ERunManifestDispatch::CollisionExcluded)
+		{
+			++Tally.CollisionExcluded;
+			continue;
+		}
+
 		if (Row.Dispatch != ModularTestRunnerUICore::ERunManifestDispatch::Dispatched)
 		{
 			++Tally.Excluded;
@@ -1544,16 +1681,58 @@ void SModularTestRunTabs::OnManifestSelectionChanged(TSharedPtr<FManifestTreeIte
 
 void SModularTestRunTabs::RouteTestState(const ModularTestRunnerUICore::FRunTestState& State)
 {
-	// Foreign automation runs fire the same hooks; only the live tab's own dispatched keys may land.
-	const TSharedPtr<FRunTabEntry> LiveEntry = FindLiveEntry();
-	if (!LiveEntry.IsValid())
+	// Foreign automation runs fire the same hooks; only a tab's own dispatched keys may land.
+	TSharedPtr<FRunTabEntry> LiveEntry = FindLiveEntry();
+
+	// A live tab that dispatched this key owns its completions; the frozen fallback exists only for the window where
+	// no live tab claims the key, which is where the deferred teardown report of a just-frozen run lands.
+	if (!LiveEntry.IsValid() || !LiveEntry->DispatchedKeys.Contains(State.BroadcastKey))
 	{
-		// A frozen tab is immutable, so a completion that arrives after its freeze has nowhere to render and only the log can report it.
-		if (RunTabEntries.ContainsByPredicate([&State](const FRunTabEntryRef& Entry) { return Entry->DispatchedKeys.Contains(State.BroadcastKey); }))
+		// A row that already reported stays immutable; only a missing one is filled. Searched newest-first because
+		// repeated runs of one test leave several tabs awaiting it, and the report belongs to the most recent.
+		const double NowSeconds = FPlatformTime::Seconds();
+
+		int32 OwningIndex = INDEX_NONE;
+		for (int32 EntryIndex = RunTabEntries.Num() - 1; EntryIndex >= 0; --EntryIndex)
 		{
-			UE_LOGF(LogModularTest, Log, "Run tab dropped a completion for %ls: the tab that dispatched it had already frozen.", *State.BroadcastKey);
+			const FRunTabEntryRef& Entry = RunTabEntries[EntryIndex];
+			if (Entry->bIsLive || !Entry->DispatchedKeys.Contains(State.BroadcastKey))
+			{
+				continue;
+			}
+
+			// Time-bounded: an unrelated later run reuses the same keys, and only this freeze's own deferred reports
+			// arrive this close behind it, so a foreign run minutes later cannot rewrite run history. A newer run
+			// dispatching inside that window is the ambiguous case, so the search stops at the newest awaiting tab.
+			if (Entry->FrozenAtSeconds <= 0.0 || NowSeconds - Entry->FrozenAtSeconds > ModularTestRunTabs::Private::DeferredReportGraceSeconds)
+			{
+				continue;
+			}
+
+			// A row still owed a completion may receive this report; one that has them all stays immutable, which is
+			// what keeps a frozen run's history intact.
+			const ModularTestRunnerUICore::FRunManifestRow* ManifestRow = Entry->Manifest.Rows.FindByPredicate([&State](const ModularTestRunnerUICore::FRunManifestRow& Row) { return Row.BroadcastKey == State.BroadcastKey; });
+			if (!ManifestRow)
+			{
+				continue;
+			}
+
+			const FModularTestRunRowState* RowState = Entry->RowStates.Find(State.BroadcastKey);
+			if (!RowState || RowState->CompletionCount < ModularTestRunTabs::Private::RequiredCompletionsForRow(*ManifestRow, Entry->Config.RunCount))
+			{
+				OwningIndex = EntryIndex;
+				break;
+			}
 		}
 
+		if (OwningIndex != INDEX_NONE)
+		{
+			LiveEntry = RunTabEntries[OwningIndex];
+		}
+	}
+
+	if (!LiveEntry.IsValid())
+	{
 		return;
 	}
 
@@ -1682,6 +1861,7 @@ void SModularTestRunTabs::UpdateLiveProgress(const FModularTestLiveStatus& Snaps
 
 	LiveEntry->CompletedTests = Snapshot.CompletedTests;
 	LiveEntry->TotalTests = Snapshot.TotalTests;
+	LiveEntry->CompletedPasses = Snapshot.CompletedPasses;
 	LiveEntry->PhaseDisplayName = Snapshot.PhaseDisplayName;
 	LiveEntry->bHasSeenRunningSnapshot = true;
 
@@ -1763,6 +1943,7 @@ void SModularTestRunTabs::FreezeLiveTab()
 	}
 
 	LiveEntry->FrozenElapsedSeconds = FPlatformTime::Seconds() - LiveEntry->LiveStartSeconds;
+	LiveEntry->FrozenAtSeconds = FPlatformTime::Seconds();
 	LiveEntry->bIsLive = false;
 }
 
@@ -1814,6 +1995,11 @@ void SModularTestRunTabs::CloseRunTab(FRunTabEntryRef Entry)
 		return;
 	}
 
+	if (Entry->bQueued && Entry->Manifest.QueueId != INDEX_NONE)
+	{
+		OnDequeueRequested.ExecuteIfBound(Entry->Manifest.QueueId);
+	}
+
 	const int32 ActiveIndex = ContentSwitcher->GetActiveWidgetIndex();
 	const int32 ClosedSwitcherIndex = EntryIndex + 1;
 
@@ -1834,6 +2020,8 @@ void SModularTestRunTabs::CloseRunTab(FRunTabEntryRef Entry)
 	{
 		ContentSwitcher->SetActiveWidgetIndex(ActiveIndex - 1);
 	}
+
+	RenumberQueuedTabHeaders();
 
 	RebuildTabStrip();
 }
@@ -1920,7 +2108,7 @@ TSharedRef<SWidget> SModularTestRunTabs::BuildRunTabPanel(const FRunTabEntryRef&
 			.VAlign(VAlign_Center)
 			[
 				SNew(STextBlock)
-				.Text(Entry->HeaderText)
+				.Text_Lambda([Entry]() { return Entry->HeaderText; })
 			]
 
 			+ SHorizontalBox::Slot()
@@ -2033,6 +2221,14 @@ TSharedRef<SWidget> SModularTestRunTabs::BuildRunTabPanel(const FRunTabEntryRef&
 				.Padding(8.f, 0.f, 0.f, 0.f)
 				[
 					MakeTallyChip(LOCTEXT("RunTabChipExcluded", "excluded"), FSlateColor::UseSubduedForeground(), [](const FModularTestRunTabTally& Tally) { return Tally.Excluded; }, /*bHideWhenZero*/ true)
+				]
+
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.VAlign(VAlign_Center)
+				.Padding(8.f, 0.f, 0.f, 0.f)
+				[
+					MakeTallyChip(LOCTEXT("RunTabChipNameCollision", "name collision"), FStyleColors::Warning, [](const FModularTestRunTabTally& Tally) { return Tally.CollisionExcluded; }, /*bHideWhenZero*/ true)
 				]
 			]
 
@@ -2236,8 +2432,19 @@ void SModularTestRunTabs::RebuildTabStrip()
 				.Padding(0.f, 0.f, 4.f, 0.f)
 				[
 					SNew(SImage)
-					.Visibility_Lambda([Entry]() { return Entry->bIsLive ? EVisibility::Collapsed : EVisibility::Visible; })
+					.Visibility(this, &SModularTestRunTabs::GetRunTabOutcomeIconVisibility, Entry)
 					.Image(this, &SModularTestRunTabs::GetRunTabOutcomeBrush, Entry)
+				]
+
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.VAlign(VAlign_Center)
+				.Padding(0.f, 0.f, 4.f, 0.f)
+				[
+					SNew(SThrobber)
+					.Visibility(this, &SModularTestRunTabs::GetRunTabLiveIndicatorVisibility, Entry)
+					.NumPieces(3)
+					.Animate(SThrobber::Horizontal)
 				]
 
 				+ SHorizontalBox::Slot()
@@ -2316,7 +2523,7 @@ FText SModularTestRunTabs::GetRunTabProgressText(FRunTabEntryRef Entry) const
 		return LOCTEXT("RunTabWaiting", "Waiting for the run to start...");
 	}
 
-	const FText CountsText = FText::FromString(ModularTestRunnerUICore::FormatRunTabProgress(Entry->CompletedTests, Entry->TotalTests, Entry->Config.RunCount));
+	const FText CountsText = FText::FromString(ModularTestRunnerUICore::FormatRunTabProgress(Entry->CompletedTests, Entry->TotalTests, Entry->Config.RunCount, Entry->CompletedPasses));
 
 	if (Entry->PhaseDisplayName.IsEmpty())
 	{
@@ -2333,6 +2540,12 @@ EVisibility SModularTestRunTabs::GetRunTabProgressVisibility(FRunTabEntryRef Ent
 
 FText SModularTestRunTabs::GetRunTabElapsedText(FRunTabEntryRef Entry) const
 {
+	// A run that has not started owns no clock; its stamp lands at dispatch.
+	if (Entry->bQueued)
+	{
+		return FText::GetEmpty();
+	}
+
 	if (!Entry->bIsLive)
 	{
 		// The executor times the run itself; the tab's own clock only stands in for a run that never reported a completion.
@@ -2379,12 +2592,28 @@ const FSlateBrush* SModularTestRunTabs::GetRunTabOutcomeBrush(FRunTabEntryRef En
 	{
 		Outcome = EAutomationState::Fail;
 	}
+	else if (Entry->bIsLive)
+	{
+		// Passes accumulate from the first result, so a live tab would claim success with tests still queued.
+		Outcome = EAutomationState::InProcess;
+	}
 	else if (Tally.Passed + Tally.Warned + Tally.Skipped > 0)
 	{
 		Outcome = EAutomationState::Success;
 	}
 
 	return ModularTestRunnerUICore::GetTestStatusBrush(Outcome);
+}
+
+EVisibility SModularTestRunTabs::GetRunTabOutcomeIconVisibility(FRunTabEntryRef Entry) const
+{
+	// The throbber rides beside the glyph rather than replacing it, so a live tab is never left unlabelled.
+	return EVisibility::Visible;
+}
+
+EVisibility SModularTestRunTabs::GetRunTabLiveIndicatorVisibility(FRunTabEntryRef Entry) const
+{
+	return Entry->bIsLive ? EVisibility::Visible : EVisibility::Collapsed;
 }
 
 EVisibility SModularTestRunTabs::GetStopButtonVisibility(FRunTabEntryRef Entry) const

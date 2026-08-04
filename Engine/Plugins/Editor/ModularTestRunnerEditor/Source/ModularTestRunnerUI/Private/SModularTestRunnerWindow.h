@@ -60,7 +60,11 @@ private:
 	MODULARTESTRUNNERUI_API void OpenRunConfigDialog();
 	void CloseRunConfigDialog();
 	MODULARTESTRUNNERUI_API void HandleRunConfigAccepted();
+	FModularTestRunTabConfig BuildTabConfigForManifest(const ModularTestRunnerUICore::FRunManifest& Manifest) const;
 	void HandleRunDispatched(const ModularTestRunnerUICore::FRunManifest& Manifest);
+	void HandleRunQueued(const ModularTestRunnerUICore::FRunManifest& Manifest);
+	void HandleDequeueRequested(int32 QueueId);
+	void HandleQueuedRunRefused(int32 QueueId);
 	MODULARTESTRUNNERUI_API void HandleRerunRequested(const ModularTestRunnerUICore::FRunManifest& Manifest, const FModularTestRunTabConfig& Config);
 	bool CanRerunNow() const;
 	void HandleRunTestStateChanged(const ModularTestRunnerUICore::FRunTestState& State);
@@ -94,7 +98,7 @@ private:
 	ECheckBoxState GetDetailsToggleCheckState() const;
 	void OnDetailsToggleCheckStateChanged(ECheckBoxState NewState);
 	MODULARTESTRUNNERUI_API void ToggleDetailsPanel();
-	const FSlateBrush* GetRunAutomationIcon() const;
+	MODULARTESTRUNNERUI_API const FSlateBrush* GetRunAutomationIcon() const;
 	MODULARTESTRUNNERUI_API FSlateColor GetRunAutomationIconColor() const;
 	TSharedRef<SWidget> BuildRunButton();
 	TSharedRef<SWidget> BuildRefreshButton() const;

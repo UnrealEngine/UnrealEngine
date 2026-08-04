@@ -2,6 +2,8 @@
 
 #include "ModularTestViewModel.h"
 
+#include "Containers/Ticker.h"
+
 #if WITH_MODULAR_TEST_RUNNER
 #include "ModularTestRunner.h"
 #include "ModularTestScheduler.h"
@@ -212,6 +214,38 @@ void FModularTestViewModel::OnAfterAllTests()
 	{
 		OnDataChanged.Broadcast();
 	}
+
+	// Dispatching or registering here would destroy the finishing run's executor before its deferred teardown report lands.
+	if (PendingRuns.Num() > 0 || bMountRegistrationDeferred)
+	{
+		if (bRunBoundarySeen)
+		{
+			ScheduleQueueAdvance();
+		}
+		else
+		{
+			bQueueAdvanceArmed = true;
+		}
+	}
+}
+
+void FModularTestViewModel::TryDispatchQueuedRun()
+{
+	// A refused dispatch releases the gate synchronously, so the loop walks on to the next parked run.
+	while (PendingRuns.Num() > 0 && !IsRunning() && !FModularTestRunner::IsDiscovering())
+	{
+		FQueuedRun NextRun = MoveTemp(PendingRuns[0]);
+		PendingRuns.RemoveAt(0);
+
+		RerunManifest(NextRun.Manifest, NextRun.Manifest.RunCount);
+
+		if (IsRunning())
+		{
+			return;
+		}
+
+		OnQueuedRunRefused.Broadcast(NextRun.Manifest.QueueId);
+	}
 }
 
 void FModularTestViewModel::OnTestStart(FAutomationTestBase* StartedTest) const
@@ -272,9 +306,53 @@ void FModularTestViewModel::OnTestEnd(FAutomationTestBase* CompletedTest) const
 	}
 }
 
-void FModularTestViewModel::HandlePhaseEvent(const FModularTestPhaseEvent& Event) const
+void FModularTestViewModel::HandlePhaseEvent(const FModularTestPhaseEvent& Event)
 {
+	if (Event.Type == EModularTestPhaseEventType::RunCompleted)
+	{
+		bRunBoundarySeen = true;
+
+		if (bQueueAdvanceArmed)
+		{
+			bQueueAdvanceArmed = false;
+			ScheduleQueueAdvance();
+		}
+	}
+
 	OnRunPhaseEvent.Broadcast(Event);
+}
+
+void FModularTestViewModel::ScheduleQueueAdvance()
+{
+	if (bQueueAdvanceScheduled)
+	{
+		return;
+	}
+
+	bQueueAdvanceScheduled = true;
+
+	// The boundary is broadcast from inside the finishing executor; the dispatch must wait for it to leave the stack.
+	FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateSP(this, &FModularTestViewModel::AdvanceQueueTick));
+}
+
+bool FModularTestViewModel::AdvanceQueueTick(float DeltaSeconds)
+{
+	bQueueAdvanceScheduled = false;
+
+	// The flush runs before the dispatch so a queued run of a freshly mounted plugin finds its suites registered.
+	if (bMountRegistrationDeferred && !IsRunning())
+	{
+		bMountRegistrationDeferred = false;
+
+		ModularTestRunnerUICore::PromoteQueuedMountsToMounting(RootItems);
+		OnDataChanged.Broadcast();
+
+		RegisterMountedUnion(DeferredMountLabel);
+	}
+
+	TryDispatchQueuedRun();
+
+	return false;
 }
 
 void FModularTestViewModel::Refresh()
@@ -307,7 +385,7 @@ void FModularTestViewModel::MountPlugin(const TSharedPtr<FTestItemBase>& PluginI
 
 void FModularTestViewModel::MountPlugins(const TArray<TSharedPtr<FTestItemBase>>& PluginItems)
 {
-	if (IsDispatchBusy())
+	if (!Running && ModularTestRunnerUICore::IsAutomationDispatchBusyForUI())
 	{
 		return;
 	}
@@ -320,9 +398,14 @@ void FModularTestViewModel::MountPlugins(const TArray<TSharedPtr<FTestItemBase>>
 	}
 
 	// Cancelled discoveries never fire OnComplete, so clear any Mounting row a superseding registration wedged.
-	ResetMountingItems();
+	// While a run is live no discovery is in flight, and earlier deferred rows must keep their Mounting state.
+	if (!Running)
+	{
+		ResetMountingItems();
+	}
 
-	const bool bAllEntryRefsLocal = ModularTestRunnerUICore::MarkMountingAndAccumulate(MountablePlugins, MountedRefs);
+	const EPluginMountState PendingState = Running ? EPluginMountState::MountQueued : EPluginMountState::Mounting;
+	const bool bAllEntryRefsLocal = ModularTestRunnerUICore::MarkMountingAndAccumulate(MountablePlugins, MountedRefs, PendingState);
 
 	OnDataChanged.Broadcast();
 
@@ -340,6 +423,13 @@ void FModularTestViewModel::MountPlugins(const TArray<TSharedPtr<FTestItemBase>>
 		MountLabel = bAllEntryRefsLocal
 			? FText::Format(NSLOCTEXT("ModularTestRunnerWindow", "MountingPluginsTask", "Mounting test plugins for {0} plugins..."), CountLabel)
 			: FText::Format(NSLOCTEXT("ModularTestRunnerWindow", "ResolvingPluginsTask", "Resolving test plugins for {0} plugins (may download)..."), CountLabel);
+	}
+
+	if (Running)
+	{
+		bMountRegistrationDeferred = true;
+		DeferredMountLabel = MountLabel;
+		return;
 	}
 
 	RegisterMountedUnion(MountLabel);
@@ -482,6 +572,12 @@ void FModularTestViewModel::RegisterMountedUnion(const FText& SlowTaskLabel)
 
 			const TMap<FString, FString> CompanionSkipReasons = UE::MTF::GetCompanionSkipReasons();
 			Self->RebuildTree(RegisteredParents, CompanionSkipReasons);
+
+			// The advance loop refuses to dispatch past an in-flight discovery, so parked runs re-arm here.
+			if (Self->PendingRuns.Num() > 0)
+			{
+				Self->ScheduleQueueAdvance();
+			}
 		});
 }
 
@@ -495,7 +591,7 @@ void FModularTestViewModel::ResetMountingItems()
 		}
 
 		FPluginItem& Plugin = static_cast<FPluginItem&>(*Root);
-		if (Plugin.GetMountState() == EPluginMountState::Mounting || Plugin.GetMountState() == EPluginMountState::Unmounting)
+		if (Plugin.GetMountState() == EPluginMountState::MountQueued || Plugin.GetMountState() == EPluginMountState::Mounting || Plugin.GetMountState() == EPluginMountState::Unmounting)
 		{
 			Plugin.ResetMountStateToPrior();
 		}
@@ -759,6 +855,21 @@ bool FModularTestViewModel::CanRun() const
 	return GetCheckedTestItemsCount() > 0;
 }
 
+bool FModularTestViewModel::CanQueueRun() const
+{
+	return IsRunning() && !FModularTestRunner::IsDiscovering() && GetCheckedTestItemsCount() > 0;
+}
+
+int32 FModularTestViewModel::GetQueuedRunCount() const
+{
+	return PendingRuns.Num();
+}
+
+void FModularTestViewModel::DequeueRun(int32 QueueId)
+{
+	PendingRuns.RemoveAll([QueueId](const FQueuedRun& QueuedRun) { return QueuedRun.Manifest.QueueId == QueueId; });
+}
+
 void FModularTestViewModel::ClearResults()
 {
 	for (const TSharedPtr<FTestItemBase>& Item : RootItems)
@@ -814,39 +925,24 @@ UObject* FModularTestViewModel::GetDetailsObject(const TSharedPtr<FTestItemBase>
 	return nullptr;
 }
 
-void FModularTestViewModel::RunCheckedTests()
+bool FModularTestViewModel::CaptureCheckedRun(FCheckedRunCapture& OutCapture) const
 {
-	if (!CanRun())
-	{
-		return;
-	}
-
-	ResetMountingItems();
-
 	ModularTestViewModel::Private::FCheckedTestsCollector Visitor;
 	Visitor.VisitRecursive(RootItems);
 
-	TArray<FModularTestUnresolvedPluginRef> CheckedPlugins;
-	Algo::Transform(Visitor.CheckedPluginNames, CheckedPlugins, [](const FString& PluginName) { return FModularTestUnresolvedPluginRef(PluginName); });
-
-	if (CheckedPlugins.Num() == 0)
+	if (Visitor.CheckedPluginNames.Num() == 0)
 	{
-		return;
+		return false;
 	}
 
 	// A filter-hidden checked test never dispatches, so ResetForRun must not wipe its prior status or log.
-	TArray<TSharedPtr<FTestItemBase>> VisibleCheckedTests;
 	for (const TSharedPtr<FTestItemBase>& CheckedTest : Visitor.CheckedTests)
 	{
 		if (!VisibilityFilter || VisibilityFilter(CheckedTest))
 		{
-			VisibleCheckedTests.Add(CheckedTest);
+			OutCapture.VisibleCheckedTests.Add(CheckedTest);
 		}
 	}
-
-	ModularTestRunnerUICore::ResetForRun(RunTally, RootItems, VisibleCheckedTests, Visitor.CheckedPluginNames);
-
-	OnRunStateChanged.Broadcast();
 
 	const TFunction<bool(const FTestCaseItem&)> IsApplicable = [](const FTestCaseItem& Leaf)
 	{
@@ -854,7 +950,6 @@ void FModularTestViewModel::RunCheckedTests()
 	};
 
 	// Checked-but-context-excluded leaves never dispatch; carry their count so the summary reconciles what was armed.
-	int32 ContextExcludedCount = 0;
 	for (const TSharedPtr<FTestItemBase>& CheckedTest : Visitor.CheckedTests)
 	{
 		// A filter-hidden leaf is not dispatched, so it must not count toward the run's excluded total either.
@@ -865,28 +960,82 @@ void FModularTestViewModel::RunCheckedTests()
 
 		if (CheckedTest.IsValid() && !IsApplicable(static_cast<const FTestCaseItem&>(*CheckedTest)))
 		{
-			++ContextExcludedCount;
+			++OutCapture.ContextExcludedCount;
 		}
 	}
-	RunTally.Excluded = ContextExcludedCount;
 
 	// Filtering by the items' exact registered paths keeps the dispatch identical to the Run button's count.
-	TSet<FString> CheckedRunPaths = ModularTestRunnerUICore::BuildCheckedRunPaths(TestItems, IsApplicable, VisibilityFilter);
+	OutCapture.CheckedRunPaths = ModularTestRunnerUICore::BuildCheckedRunPaths(TestItems, IsApplicable, VisibilityFilter);
 
 	// Captured from the same set the dispatch filter consumes, so the manifest mirrors exactly what dispatches.
-	ModularTestRunnerUICore::FRunManifest Manifest = ModularTestRunnerUICore::BuildRunManifest(TestItems, CheckedRunPaths, VisibleCheckedTests, IsApplicable);
-	Manifest.RunCount = RunCount;
+	OutCapture.Manifest = ModularTestRunnerUICore::BuildRunManifest(TestItems, OutCapture.CheckedRunPaths, OutCapture.VisibleCheckedTests, IsApplicable);
+	OutCapture.Manifest.RunCount = RunCount;
+
+	OutCapture.CheckedPluginNames = MoveTemp(Visitor.CheckedPluginNames);
+
+	return true;
+}
+
+void FModularTestViewModel::RunCheckedTests()
+{
+	if (!CanRun())
+	{
+		// An accept during a live run parks the captured set; the run-gate release dispatches it later.
+		if (IsRunning() && !FModularTestRunner::IsDiscovering())
+		{
+			EnqueueCheckedRun();
+		}
+
+		return;
+	}
+
+	ResetMountingItems();
+
+	FCheckedRunCapture Capture;
+	if (!CaptureCheckedRun(Capture))
+	{
+		return;
+	}
+
+	ModularTestRunnerUICore::ResetForRun(RunTally, RootItems, Capture.VisibleCheckedTests, Capture.CheckedPluginNames);
+
+	OnRunStateChanged.Broadcast();
+
+	RunTally.Excluded = Capture.ContextExcludedCount;
+
+	TArray<FModularTestUnresolvedPluginRef> CheckedPlugins;
+	Algo::Transform(Capture.CheckedPluginNames, CheckedPlugins, [](const FString& PluginName) { return FModularTestUnresolvedPluginRef(PluginName); });
 
 	FModularTestRunParams Params;
 	Params.PluginNames = CheckedPlugins;
 	Params.RunCount = RunCount;
-	Params.TestFilter  = MakeUnique<FModularTestFilter>(FModularTestFilter::FPredicate::CreateLambda(
-	[CheckedRunPaths = MoveTemp(CheckedRunPaths)](const FModularTestFilterCandidate& Candidate)
+	Params.TestFilter = MakeUnique<FModularTestFilter>(FModularTestFilter::FPredicate::CreateLambda(
+	[CheckedRunPaths = MoveTemp(Capture.CheckedRunPaths)](const FModularTestFilterCandidate& Candidate)
 	{
 		return CheckedRunPaths.Contains(ModularTestRunnerUICore::MakeBroadcastKey(FString(Candidate.FullPath)));
 	}));
 
-	DispatchRun(MoveTemp(Params), MoveTemp(Manifest));
+	DispatchRun(MoveTemp(Params), MoveTemp(Capture.Manifest));
+}
+
+void FModularTestViewModel::EnqueueCheckedRun()
+{
+	FCheckedRunCapture Capture;
+	if (!CaptureCheckedRun(Capture))
+	{
+		return;
+	}
+
+	// A park whose rows all turn out undispatchable is not eaten here; its dispatch refusal freezes the tab visibly instead.
+	Capture.Manifest.QueueId = NextQueueId++;
+
+	FQueuedRun QueuedRun;
+	QueuedRun.Manifest = MoveTemp(Capture.Manifest);
+
+	// Broadcast from the local: a handler growing PendingRuns must not invalidate the payload under itself.
+	OnRunQueued.Broadcast(QueuedRun.Manifest);
+
+	PendingRuns.Add(MoveTemp(QueuedRun));
 }
 
 void FModularTestViewModel::RerunManifest(const ModularTestRunnerUICore::FRunManifest& Manifest, int32 InRunCount)
@@ -954,13 +1103,16 @@ void FModularTestViewModel::DispatchRun(FModularTestRunParams&& Params, ModularT
 
 	// Surviving registration records are the one synchronous mark RunTests leaves; every refusal resets them.
 	// A refusal after deferred discovery is not detectable here: that tab stays closable by hand,
-	// and the run gate stays shut until some other automation run drives OnAfterAllTests.
+	// and the run gate stays shut until some other automation run drives OnAfterAllTests,
+	// with every parked run stranded behind it until then.
 	if (FModularTestRunner::GetRegisteredParentRecords().IsEmpty() && !FModularTestRunner::IsDiscovering())
 	{
 		// Nothing fires OnAfterAllTests for a run that never started, so the run gate must reopen here.
 		Running = false;
 		return;
 	}
+
+	bRunBoundarySeen = false;
 
 	OnRunDispatched.Broadcast(Manifest);
 }

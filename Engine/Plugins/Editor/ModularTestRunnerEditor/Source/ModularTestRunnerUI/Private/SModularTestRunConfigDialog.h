@@ -44,6 +44,7 @@ private:
 	MODULARTESTRUNNERUI_API void OnRunCountCommitted(int32 NewRunCount, ETextCommit::Type CommitType);
 	bool IsConfigEditable() const;
 	MODULARTESTRUNNERUI_API bool IsRunEnabled() const;
+	MODULARTESTRUNNERUI_API FText GetRunButtonText() const;
 	MODULARTESTRUNNERUI_API FText GetRunButtonToolTip() const;
 	MODULARTESTRUNNERUI_API FReply OnClickRun();
 	MODULARTESTRUNNERUI_API FReply OnClickCancel();

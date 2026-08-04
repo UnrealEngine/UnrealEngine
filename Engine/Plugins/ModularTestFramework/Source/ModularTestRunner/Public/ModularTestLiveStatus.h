@@ -8,8 +8,14 @@
 struct FModularTestLiveStatus
 {
 	bool bRunning = false;
+
+	// Dispatched, not reported: tests that never report an outcome would otherwise strand progress short of the total.
 	int32 CompletedTests = 0;
+	int32 ReportedOutcomes = 0;
 	int32 TotalTests = 0;
+
+	// Passes already finished. CompletedTests/TotalTests describe the pass in flight, not the whole run.
+	int32 CompletedPasses = 0;
 	FString CurrentTestPath;
 	FString PhaseDisplayName;
 	FString SuiteDisplayName;

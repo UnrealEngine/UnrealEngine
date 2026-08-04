@@ -62,6 +62,11 @@ FSlateColor FModularTestRunnerWindowTestAccessor::GetRunAutomationIconColor(cons
 	return Window.GetRunAutomationIconColor();
 }
 
+const FSlateBrush* FModularTestRunnerWindowTestAccessor::GetRunAutomationIcon(const SModularTestRunnerWindow& Window)
+{
+	return Window.GetRunAutomationIcon();
+}
+
 ECheckBoxState FModularTestRunnerWindowTestAccessor::GetCheckState(const SModularTestRunnerWindow& Window, const FTestItemPtr& Item)
 {
 	return Window.GetCheckState(Item);
@@ -292,6 +297,11 @@ void FModularTestRunnerWindowTestAccessor::SetViewModelRunning(SModularTestRunne
 	Window.ViewModel->Running = bRunning;
 }
 
+void FModularTestRunnerWindowTestAccessor::SetViewModelRunning(FModularTestViewModel& ViewModel, bool bRunning)
+{
+	ViewModel.Running = bRunning;
+}
+
 void FModularTestRunnerWindowTestAccessor::ReleaseViewModel(SModularTestRunnerWindow& Window)
 {
 	Window.ViewModel.Reset();
@@ -310,6 +320,29 @@ void FModularTestRunnerWindowTestAccessor::DriveViewModelTestStart(FModularTestV
 void FModularTestRunnerWindowTestAccessor::DriveViewModelTestEnd(FModularTestViewModel& ViewModel, FAutomationTestBase* CompletedTest)
 {
 	ViewModel.OnTestEnd(CompletedTest);
+}
+
+void FModularTestRunnerWindowTestAccessor::DriveViewModelBeforeAllTests(FModularTestViewModel& ViewModel)
+{
+	ViewModel.OnBeforeAllTests();
+}
+
+void FModularTestRunnerWindowTestAccessor::DriveViewModelAfterAllTests(FModularTestViewModel& ViewModel)
+{
+	ViewModel.OnAfterAllTests();
+}
+
+void FModularTestRunnerWindowTestAccessor::QueueRunForTest(FModularTestViewModel& ViewModel, const ModularTestRunnerUICore::FRunManifest& Manifest)
+{
+	FModularTestViewModel::FQueuedRun QueuedRun;
+	QueuedRun.Manifest = Manifest;
+
+	ViewModel.PendingRuns.Add(MoveTemp(QueuedRun));
+}
+
+void FModularTestRunnerWindowTestAccessor::DriveViewModelQueueAdvanceTick(FModularTestViewModel& ViewModel)
+{
+	ViewModel.AdvanceQueueTick(0.f);
 }
 
 int32 FModularTestRunTabsTestAccessor::GetRunTabCount(const SModularTestRunTabs& Tabs)
@@ -375,6 +408,21 @@ void FModularTestRunTabsTestAccessor::SelectRunTab(SModularTestRunTabs& Tabs, in
 void FModularTestRunTabsTestAccessor::SelectTestsTab(SModularTestRunTabs& Tabs)
 {
 	Tabs.OnTestsTabSelected(ECheckBoxState::Checked);
+}
+
+EVisibility FModularTestRunTabsTestAccessor::GetRunTabOutcomeIconVisibility(const SModularTestRunTabs& Tabs, int32 EntryIndex)
+{
+	return Tabs.GetRunTabOutcomeIconVisibility(Tabs.RunTabEntries[EntryIndex]);
+}
+
+EVisibility FModularTestRunTabsTestAccessor::GetRunTabLiveIndicatorVisibility(const SModularTestRunTabs& Tabs, int32 EntryIndex)
+{
+	return Tabs.GetRunTabLiveIndicatorVisibility(Tabs.RunTabEntries[EntryIndex]);
+}
+
+ECheckBoxState FModularTestRunTabsTestAccessor::GetRunTabCheckState(const SModularTestRunTabs& Tabs, int32 EntryIndex)
+{
+	return Tabs.GetRunTabCheckState(Tabs.RunTabEntries[EntryIndex]);
 }
 
 EVisibility FModularTestRunTabsTestAccessor::GetStopButtonVisibility(const SModularTestRunTabs& Tabs, int32 EntryIndex)
@@ -629,6 +677,11 @@ FText FModularTestRunTabsTestAccessor::GetTriageBannerText(const SModularTestRun
 	return SModularTestRunTabs::ComputeTriageBannerText(Tabs.RunTabEntries[EntryIndex]);
 }
 
+bool FModularTestRunTabsTestAccessor::IsRunTabQueued(const SModularTestRunTabs& Tabs, int32 EntryIndex)
+{
+	return Tabs.RunTabEntries[EntryIndex]->bQueued;
+}
+
 int32 FModularTestRunTabsTestAccessor::GetManifestGroupCount(const SModularTestRunTabs& Tabs, int32 EntryIndex)
 {
 	return Tabs.RunTabEntries[EntryIndex]->ManifestTreeRoots.Num();
@@ -678,6 +731,11 @@ void FModularTestRunConfigDialogTestAccessor::OnRunCountCommitted(SModularTestRu
 bool FModularTestRunConfigDialogTestAccessor::IsRunEnabled(const SModularTestRunConfigDialog& Dialog)
 {
 	return Dialog.IsRunEnabled();
+}
+
+FText FModularTestRunConfigDialogTestAccessor::GetRunButtonText(const SModularTestRunConfigDialog& Dialog)
+{
+	return Dialog.GetRunButtonText();
 }
 
 FText FModularTestRunConfigDialogTestAccessor::GetRunButtonToolTip(const SModularTestRunConfigDialog& Dialog)
@@ -940,6 +998,64 @@ namespace
 		return Config;
 	}
 
+	struct FWidgetHost
+	{
+		explicit FWidgetHost(const TSharedRef<SWidget>& Widget)
+			: HostWindow(SNew(SWindow).ClientSize(FVector2D(800.0, 600.0)) [ Widget ])
+		{
+			FSlateApplication::Get().AddWindow(HostWindow, false);
+		}
+
+		// A runner window needs FRunnerWindowHost's viewmodel release; refuse it here at compile time.
+		explicit FWidgetHost(const TSharedRef<SModularTestRunnerWindow>&) = delete;
+
+		FWidgetHost(const FWidgetHost&) = delete;
+		FWidgetHost& operator=(const FWidgetHost&) = delete;
+
+		~FWidgetHost()
+		{
+			FSlateApplication::Get().DestroyWindowImmediately(HostWindow);
+		}
+
+		TSharedRef<SWindow> HostWindow;
+	};
+
+	// The runner window's teardown also detaches its viewmodel so the window destructor cannot cancel the live spec run.
+	struct FRunnerWindowHost
+	{
+		explicit FRunnerWindowHost(const TSharedRef<SModularTestRunnerWindow>& InRunner)
+			: Runner(InRunner)
+			, HostWindow(SNew(SWindow).ClientSize(FVector2D(800.0, 600.0)) [ InRunner ])
+		{
+			FSlateApplication::Get().AddWindow(HostWindow, false);
+		}
+
+		FRunnerWindowHost(const FRunnerWindowHost&) = delete;
+		FRunnerWindowHost& operator=(const FRunnerWindowHost&) = delete;
+
+		~FRunnerWindowHost()
+		{
+			FSlateApplication::Get().DestroyWindowImmediately(HostWindow);
+			FModularTestRunnerWindowTestAccessor::ReleaseViewModel(*Runner);
+		}
+
+		TSharedRef<SModularTestRunnerWindow> Runner;
+		TSharedRef<SWindow> HostWindow;
+	};
+
+	ModularTestRunnerUICore::FRunManifestRow MakeManifestRow(const FString& PluginName, const FString& SuiteName, const FString& TestName, ModularTestRunnerUICore::ERunManifestRowKind Kind = ModularTestRunnerUICore::ERunManifestRowKind::Test)
+	{
+		ModularTestRunnerUICore::FRunManifestRow Row;
+		Row.BroadcastKey = FString::Printf(TEXT("ModularTest.%s.%s.%s"), *PluginName, *SuiteName, *TestName);
+		Row.RegisteredPath = Row.BroadcastKey;
+		Row.DisplayName = TestName;
+		Row.SuiteDisplayName = SuiteName;
+		Row.PluginName = PluginName;
+		Row.Kind = Kind;
+
+		return Row;
+	}
+
 	constexpr FStringView DetailsPanelConfigSection = TEXTVIEW("ModularTestRunnerWindow");
 	constexpr FStringView DetailsPanelConfigKey = TEXTVIEW("DetailsPanelVisible");
 
@@ -1152,19 +1268,7 @@ void UModularTestRunnerUIWidgetSpec::Define()
 			Suite->AddChild(Leaf);
 
 			const TSharedRef<SModularTestRunnerWindow> Runner = SNew(SModularTestRunnerWindow).InjectedViewModel(ViewModel);
-
-			const TSharedRef<SWindow> HostWindow = SNew(SWindow)
-				.ClientSize(FVector2D(800.0, 600.0))
-				[
-					Runner
-				];
-
-			FSlateApplication::Get().AddWindow(HostWindow, false);
-			ON_SCOPE_EXIT
-			{
-				FSlateApplication::Get().DestroyWindowImmediately(HostWindow);
-				FModularTestRunnerWindowTestAccessor::ReleaseViewModel(*Runner);
-			};
+			FRunnerWindowHost Host(Runner);
 
 			const FText CheckedCount = FModularTestRunnerWindowTestAccessor::OnGetCheckedTestsCount(*Runner);
 			TEST_ASSERT_EQUAL_STRING(TEXT("The hosted run-count handler reads zero when no test is checked"), CheckedCount.ToString(), TEXT("0"));
@@ -1196,13 +1300,7 @@ void UModularTestRunnerUIWidgetSpec::Define()
 			Suite->AddChild(HiddenLeaf);
 
 			const TSharedRef<SModularTestRunnerWindow> Runner = SNew(SModularTestRunnerWindow).InjectedViewModel(ViewModel);
-			const TSharedRef<SWindow> HostWindow = SNew(SWindow).ClientSize(FVector2D(800.0, 600.0)) [ Runner ];
-			FSlateApplication::Get().AddWindow(HostWindow, false);
-			ON_SCOPE_EXIT
-			{
-				FSlateApplication::Get().DestroyWindowImmediately(HostWindow);
-				FModularTestRunnerWindowTestAccessor::ReleaseViewModel(*Runner);
-			};
+			FRunnerWindowHost Host(Runner);
 
 			TEST_ASSERT_TRUE(TEXT("Both run-by-default leaves start checked"), VisibleLeaf->IsChecked() && HiddenLeaf->IsChecked());
 
@@ -1230,13 +1328,7 @@ void UModularTestRunnerUIWidgetSpec::Define()
 			Suite->AddChild(HiddenLeaf);
 
 			const TSharedRef<SModularTestRunnerWindow> Runner = SNew(SModularTestRunnerWindow).InjectedViewModel(ViewModel);
-			const TSharedRef<SWindow> HostWindow = SNew(SWindow).ClientSize(FVector2D(800.0, 600.0)) [ Runner ];
-			FSlateApplication::Get().AddWindow(HostWindow, false);
-			ON_SCOPE_EXIT
-			{
-				FSlateApplication::Get().DestroyWindowImmediately(HostWindow);
-				FModularTestRunnerWindowTestAccessor::ReleaseViewModel(*Runner);
-			};
+			FRunnerWindowHost Host(Runner);
 
 			FModularTestRunnerWindowTestAccessor::SetCheckStateForAllItems(*Runner, false);
 			TEST_ASSERT_TRUE(TEXT("Both leaves start unchecked before the filtered check-all"), !VisibleLeaf->IsChecked() && !HiddenLeaf->IsChecked());
@@ -1268,13 +1360,7 @@ void UModularTestRunnerUIWidgetSpec::Define()
 			Suite->AddChild(HiddenLeaf);
 
 			const TSharedRef<SModularTestRunnerWindow> Runner = SNew(SModularTestRunnerWindow).InjectedViewModel(ViewModel);
-			const TSharedRef<SWindow> HostWindow = SNew(SWindow).ClientSize(FVector2D(800.0, 600.0)) [ Runner ];
-			FSlateApplication::Get().AddWindow(HostWindow, false);
-			ON_SCOPE_EXIT
-			{
-				FSlateApplication::Get().DestroyWindowImmediately(HostWindow);
-				FModularTestRunnerWindowTestAccessor::ReleaseViewModel(*Runner);
-			};
+			FRunnerWindowHost Host(Runner);
 
 			TEST_ASSERT_TRUE(TEXT("Both run-by-default leaves start checked"), VisibleLeaf->IsChecked() && HiddenLeaf->IsChecked());
 
@@ -1306,13 +1392,7 @@ void UModularTestRunnerUIWidgetSpec::Define()
 			Suite->AddChild(HiddenLeaf);
 
 			const TSharedRef<SModularTestRunnerWindow> Runner = SNew(SModularTestRunnerWindow).InjectedViewModel(ViewModel);
-			const TSharedRef<SWindow> HostWindow = SNew(SWindow).ClientSize(FVector2D(800.0, 600.0)) [ Runner ];
-			FSlateApplication::Get().AddWindow(HostWindow, false);
-			ON_SCOPE_EXIT
-			{
-				FSlateApplication::Get().DestroyWindowImmediately(HostWindow);
-				FModularTestRunnerWindowTestAccessor::ReleaseViewModel(*Runner);
-			};
+			FRunnerWindowHost Host(Runner);
 
 			FModularTestRunnerWindowTestAccessor::SetCheckStateForAllItems(*Runner, false);
 			TEST_ASSERT_TRUE(TEXT("Both leaves start unchecked before the all-items check"), !VisibleLeaf->IsChecked() && !HiddenLeaf->IsChecked());
@@ -1340,13 +1420,7 @@ void UModularTestRunnerUIWidgetSpec::Define()
 			Suite->AddChild(HiddenLeaf);
 
 			const TSharedRef<SModularTestRunnerWindow> Runner = SNew(SModularTestRunnerWindow).InjectedViewModel(ViewModel);
-			const TSharedRef<SWindow> HostWindow = SNew(SWindow).ClientSize(FVector2D(800.0, 600.0)) [ Runner ];
-			FSlateApplication::Get().AddWindow(HostWindow, false);
-			ON_SCOPE_EXIT
-			{
-				FSlateApplication::Get().DestroyWindowImmediately(HostWindow);
-				FModularTestRunnerWindowTestAccessor::ReleaseViewModel(*Runner);
-			};
+			FRunnerWindowHost Host(Runner);
 
 			TEST_ASSERT_TRUE(TEXT("Both run-by-default leaves start checked"), VisibleLeaf->IsChecked() && HiddenLeaf->IsChecked());
 
@@ -1377,13 +1451,7 @@ void UModularTestRunnerUIWidgetSpec::Define()
 			Suite->AddChild(UncheckedLeaf);
 
 			const TSharedRef<SModularTestRunnerWindow> Runner = SNew(SModularTestRunnerWindow).InjectedViewModel(ViewModel);
-			const TSharedRef<SWindow> HostWindow = SNew(SWindow).ClientSize(FVector2D(800.0, 600.0)) [ Runner ];
-			FSlateApplication::Get().AddWindow(HostWindow, false);
-			ON_SCOPE_EXIT
-			{
-				FSlateApplication::Get().DestroyWindowImmediately(HostWindow);
-				FModularTestRunnerWindowTestAccessor::ReleaseViewModel(*Runner);
-			};
+			FRunnerWindowHost Host(Runner);
 
 			// An empty filter still has to be applied: the check dispatch reads the visibility map, which starts unbuilt.
 			FModularTestRunnerWindowTestAccessor::OnFilterTextChanged(*Runner, FText::GetEmpty());
@@ -1415,13 +1483,7 @@ void UModularTestRunnerUIWidgetSpec::Define()
 			Suite->AddChild(HiddenLeaf);
 
 			const TSharedRef<SModularTestRunnerWindow> Runner = SNew(SModularTestRunnerWindow).InjectedViewModel(ViewModel);
-			const TSharedRef<SWindow> HostWindow = SNew(SWindow).ClientSize(FVector2D(800.0, 600.0)) [ Runner ];
-			FSlateApplication::Get().AddWindow(HostWindow, false);
-			ON_SCOPE_EXIT
-			{
-				FSlateApplication::Get().DestroyWindowImmediately(HostWindow);
-				FModularTestRunnerWindowTestAccessor::ReleaseViewModel(*Runner);
-			};
+			FRunnerWindowHost Host(Runner);
 
 			FModularTestRunnerWindowTestAccessor::OnFilterTextChanged(*Runner, FText::FromString(TEXT("FilterLeaf")));
 			const TOptional<bool> EnabledWithMatch = GetHeaderCheckboxEnabled(*Runner);
@@ -1457,13 +1519,7 @@ void UModularTestRunnerUIWidgetSpec::Define()
 			TEST_REQUIRE_TRUE(TEXT("The context-excluded leaf is still born checked, so only its validity can keep it out of the fold"), ExcludedLeaf->IsChecked());
 
 			const TSharedRef<SModularTestRunnerWindow> Runner = SNew(SModularTestRunnerWindow).InjectedViewModel(ViewModel);
-			const TSharedRef<SWindow> HostWindow = SNew(SWindow).ClientSize(FVector2D(800.0, 600.0)) [ Runner ];
-			FSlateApplication::Get().AddWindow(HostWindow, false);
-			ON_SCOPE_EXIT
-			{
-				FSlateApplication::Get().DestroyWindowImmediately(HostWindow);
-				FModularTestRunnerWindowTestAccessor::ReleaseViewModel(*Runner);
-			};
+			FRunnerWindowHost Host(Runner);
 
 			TEST_REQUIRE_TRUE(TEXT("No filter has been built, so the excluded leaf sits inside the fold's visibility scope and only its validity can keep it out"), FModularTestRunnerWindowTestAccessor::GetFilteredRootItems(*Runner).IsEmpty());
 
@@ -1494,13 +1550,7 @@ void UModularTestRunnerUIWidgetSpec::Define()
 			MountedPlugin->AddChild(MakeSuiteItem());
 
 			const TSharedRef<SModularTestRunnerWindow> Runner = SNew(SModularTestRunnerWindow).InjectedViewModel(ViewModel);
-			const TSharedRef<SWindow> HostWindow = SNew(SWindow).ClientSize(FVector2D(800.0, 600.0)) [ Runner ];
-			FSlateApplication::Get().AddWindow(HostWindow, false);
-			ON_SCOPE_EXIT
-			{
-				FSlateApplication::Get().DestroyWindowImmediately(HostWindow);
-				FModularTestRunnerWindowTestAccessor::ReleaseViewModel(*Runner);
-			};
+			FRunnerWindowHost Host(Runner);
 
 			const TOptional<bool> UnmountedEnabled = GetRowCheckboxEnabled(*Runner, UnmountedPlugin);
 			TEST_REQUIRE_TRUE(TEXT("The unmounted plugin row has a checkbox"), UnmountedEnabled.IsSet());
@@ -1541,13 +1591,7 @@ void UModularTestRunnerUIWidgetSpec::Define()
 			TEST_ASSERT_TRUE(TEXT("The context-excluded leaf still arms by default, so its row is checked-but-excluded"), ExcludedLeaf->IsChecked());
 
 			const TSharedRef<SModularTestRunnerWindow> Runner = SNew(SModularTestRunnerWindow).InjectedViewModel(ViewModel);
-			const TSharedRef<SWindow> HostWindow = SNew(SWindow).ClientSize(FVector2D(800.0, 600.0)) [ Runner ];
-			FSlateApplication::Get().AddWindow(HostWindow, false);
-			ON_SCOPE_EXIT
-			{
-				FSlateApplication::Get().DestroyWindowImmediately(HostWindow);
-				FModularTestRunnerWindowTestAccessor::ReleaseViewModel(*Runner);
-			};
+			FRunnerWindowHost Host(Runner);
 
 			TEST_ASSERT_FALSE(TEXT("A context-excluded checked leaf renders a disabled row"), GetRowEnabled(*Runner, ExcludedLeaf));
 			TEST_ASSERT_TRUE(TEXT("A context-applicable checked leaf renders an enabled row"), GetRowEnabled(*Runner, ApplicableLeaf));
@@ -1578,13 +1622,7 @@ void UModularTestRunnerUIWidgetSpec::Define()
 			Suite->AddChild(Leaf);
 
 			const TSharedRef<SModularTestRunnerWindow> Runner = SNew(SModularTestRunnerWindow).InjectedViewModel(ViewModel);
-			const TSharedRef<SWindow> HostWindow = SNew(SWindow).ClientSize(FVector2D(800.0, 600.0)) [ Runner ];
-			FSlateApplication::Get().AddWindow(HostWindow, false);
-			ON_SCOPE_EXIT
-			{
-				FSlateApplication::Get().DestroyWindowImmediately(HostWindow);
-				FModularTestRunnerWindowTestAccessor::ReleaseViewModel(*Runner);
-			};
+			FRunnerWindowHost Host(Runner);
 
 			TEST_ASSERT_EQUAL_STRING(TEXT("The count label counts the checked test only"), FModularTestRunnerWindowTestAccessor::OnGetCheckedTestsCount(*Runner).ToString(), TEXT("1"));
 
@@ -1607,13 +1645,7 @@ void UModularTestRunnerUIWidgetSpec::Define()
 			Leaf->AddMessageLog(FTestLogMessage{ TEXT("selection log entry"), EAutomationEventType::Info });
 
 			const TSharedRef<SModularTestRunnerWindow> Runner = SNew(SModularTestRunnerWindow).InjectedViewModel(ViewModel);
-			const TSharedRef<SWindow> HostWindow = SNew(SWindow).ClientSize(FVector2D(800.0, 600.0)) [ Runner ];
-			FSlateApplication::Get().AddWindow(HostWindow, false);
-			ON_SCOPE_EXIT
-			{
-				FSlateApplication::Get().DestroyWindowImmediately(HostWindow);
-				FModularTestRunnerWindowTestAccessor::ReleaseViewModel(*Runner);
-			};
+			FRunnerWindowHost Host(Runner);
 
 			FModularTestRunnerWindowTestAccessor::OnSelectionChanged(*Runner, Leaf);
 
@@ -1645,13 +1677,7 @@ void UModularTestRunnerUIWidgetSpec::Define()
 			// The window has to be built after the clear so Construct reads the cleared config rather than a state this It never set.
 			const TSharedRef<FModularTestViewModel> ViewModel = MakeShared<FModularTestViewModel>();
 			const TSharedRef<SModularTestRunnerWindow> Runner = SNew(SModularTestRunnerWindow).InjectedViewModel(ViewModel);
-			const TSharedRef<SWindow> HostWindow = SNew(SWindow).ClientSize(FVector2D(800.0, 600.0)) [ Runner ];
-			FSlateApplication::Get().AddWindow(HostWindow, false);
-			ON_SCOPE_EXIT
-			{
-				FSlateApplication::Get().DestroyWindowImmediately(HostWindow);
-				FModularTestRunnerWindowTestAccessor::ReleaseViewModel(*Runner);
-			};
+			FRunnerWindowHost Host(Runner);
 
 			TEST_ASSERT_FALSE(TEXT("The details panel starts hidden"), FModularTestRunnerWindowTestAccessor::IsDetailsPanelVisible(*Runner));
 
@@ -1685,13 +1711,7 @@ void UModularTestRunnerUIWidgetSpec::Define()
 			const TSharedPtr<FTestCaseItem> Leaf = MakeTestLeaf(GetDefault<UModularTestRunnerUISmokeTest>());
 
 			const TSharedRef<SModularTestRunnerWindow> Runner = SNew(SModularTestRunnerWindow).InjectedViewModel(ViewModel);
-			const TSharedRef<SWindow> HostWindow = SNew(SWindow).ClientSize(FVector2D(800.0, 600.0)) [ Runner ];
-			FSlateApplication::Get().AddWindow(HostWindow, false);
-			ON_SCOPE_EXIT
-			{
-				FSlateApplication::Get().DestroyWindowImmediately(HostWindow);
-				FModularTestRunnerWindowTestAccessor::ReleaseViewModel(*Runner);
-			};
+			FRunnerWindowHost Host(Runner);
 
 			TEST_REQUIRE_FALSE(TEXT("The details panel is hidden before the selection"), FModularTestRunnerWindowTestAccessor::IsDetailsPanelVisible(*Runner));
 
@@ -1717,13 +1737,7 @@ void UModularTestRunnerUIWidgetSpec::Define()
 
 			const TSharedRef<FModularTestViewModel> ViewModel = MakeShared<FModularTestViewModel>();
 			const TSharedRef<SModularTestRunnerWindow> Runner = SNew(SModularTestRunnerWindow).InjectedViewModel(ViewModel);
-			const TSharedRef<SWindow> HostWindow = SNew(SWindow).ClientSize(FVector2D(800.0, 600.0)) [ Runner ];
-			FSlateApplication::Get().AddWindow(HostWindow, false);
-			ON_SCOPE_EXIT
-			{
-				FSlateApplication::Get().DestroyWindowImmediately(HostWindow);
-				FModularTestRunnerWindowTestAccessor::ReleaseViewModel(*Runner);
-			};
+			FRunnerWindowHost Host(Runner);
 
 			TEST_REQUIRE_TRUE(TEXT("A persisted shown state loads the panel visible"), FModularTestRunnerWindowTestAccessor::IsDetailsPanelVisible(*Runner));
 			TEST_ASSERT_TRUE(TEXT("The loaded state maps the details slot to visible"), FModularTestRunnerWindowTestAccessor::GetDetailsPanelVisibility(*Runner) == EVisibility::Visible);
@@ -1757,13 +1771,7 @@ void UModularTestRunnerUIWidgetSpec::Define()
 			const TSharedPtr<FTestCaseItem> Test = MakeTestLeaf(GetDefault<UModularTestRunnerUISmokeTest>());
 
 			const TSharedRef<SModularTestRunnerWindow> Runner = SNew(SModularTestRunnerWindow).InjectedViewModel(ViewModel);
-			const TSharedRef<SWindow> HostWindow = SNew(SWindow).ClientSize(FVector2D(800.0, 600.0)) [ Runner ];
-			FSlateApplication::Get().AddWindow(HostWindow, false);
-			ON_SCOPE_EXIT
-			{
-				FSlateApplication::Get().DestroyWindowImmediately(HostWindow);
-				FModularTestRunnerWindowTestAccessor::ReleaseViewModel(*Runner);
-			};
+			FRunnerWindowHost Host(Runner);
 
 			const TArray<FString> MountedLabels = CollectContextMenuEntryLabels(*Runner, MountedPlugin);
 			TEST_ASSERT_TRUE(TEXT("A mounted plugin offers Unmount and Copy Name, not Mount"), MountedLabels.Contains(TEXT("Unmount")) && MountedLabels.Contains(TEXT("Copy Name")) && !MountedLabels.Contains(TEXT("Mount")));
@@ -1797,13 +1805,7 @@ void UModularTestRunnerUIWidgetSpec::Define()
 			Leaf->AddMessageLog(FTestLogMessage{ TEXT("second result line"), EAutomationEventType::Info });
 
 			const TSharedRef<SModularTestRunnerWindow> Runner = SNew(SModularTestRunnerWindow).InjectedViewModel(ViewModel);
-			const TSharedRef<SWindow> HostWindow = SNew(SWindow).ClientSize(FVector2D(800.0, 600.0)) [ Runner ];
-			FSlateApplication::Get().AddWindow(HostWindow, false);
-			ON_SCOPE_EXIT
-			{
-				FSlateApplication::Get().DestroyWindowImmediately(HostWindow);
-				FModularTestRunnerWindowTestAccessor::ReleaseViewModel(*Runner);
-			};
+			FRunnerWindowHost Host(Runner);
 
 			FModularTestRunnerWindowTestAccessor::OnSelectionChanged(*Runner, Leaf);
 
@@ -1837,13 +1839,7 @@ void UModularTestRunnerUIWidgetSpec::Define()
 			Leaf->AddMessageLog(FTestLogMessage{ TEXT("fourth result line"), EAutomationEventType::Info });
 
 			const TSharedRef<SModularTestRunnerWindow> Runner = SNew(SModularTestRunnerWindow).InjectedViewModel(ViewModel);
-			const TSharedRef<SWindow> HostWindow = SNew(SWindow).ClientSize(FVector2D(800.0, 600.0)) [ Runner ];
-			FSlateApplication::Get().AddWindow(HostWindow, false);
-			ON_SCOPE_EXIT
-			{
-				FSlateApplication::Get().DestroyWindowImmediately(HostWindow);
-				FModularTestRunnerWindowTestAccessor::ReleaseViewModel(*Runner);
-			};
+			FRunnerWindowHost Host(Runner);
 
 			FModularTestRunnerWindowTestAccessor::OnSelectionChanged(*Runner, Leaf);
 
@@ -1893,13 +1889,7 @@ void UModularTestRunnerUIWidgetSpec::Define()
 			Leaf->AddMessageLog(FTestLogMessage{ TEXT("ctrl-c result line"), EAutomationEventType::Info });
 
 			const TSharedRef<SModularTestRunnerWindow> Runner = SNew(SModularTestRunnerWindow).InjectedViewModel(ViewModel);
-			const TSharedRef<SWindow> HostWindow = SNew(SWindow).ClientSize(FVector2D(800.0, 600.0)) [ Runner ];
-			FSlateApplication::Get().AddWindow(HostWindow, false);
-			ON_SCOPE_EXIT
-			{
-				FSlateApplication::Get().DestroyWindowImmediately(HostWindow);
-				FModularTestRunnerWindowTestAccessor::ReleaseViewModel(*Runner);
-			};
+			FRunnerWindowHost Host(Runner);
 
 			FModularTestRunnerWindowTestAccessor::OnSelectionChanged(*Runner, Leaf);
 
@@ -1960,13 +1950,7 @@ void UModularTestRunnerUIWidgetSpec::Define()
 			Suite->AddChild(Leaf);
 
 			const TSharedRef<SModularTestRunnerWindow> Runner = SNew(SModularTestRunnerWindow).InjectedViewModel(ViewModel);
-			const TSharedRef<SWindow> HostWindow = SNew(SWindow).ClientSize(FVector2D(800.0, 600.0)) [ Runner ];
-			FSlateApplication::Get().AddWindow(HostWindow, false);
-			ON_SCOPE_EXIT
-			{
-				FSlateApplication::Get().DestroyWindowImmediately(HostWindow);
-				FModularTestRunnerWindowTestAccessor::ReleaseViewModel(*Runner);
-			};
+			FRunnerWindowHost Host(Runner);
 
 			FModularTestRunnerWindowTestAccessor::OnSelectionChanged(*Runner, Leaf);
 			const int32 LogCountBefore = FModularTestRunnerWindowTestAccessor::GetMessageLogs(*Runner).Num();
@@ -1990,13 +1974,7 @@ void UModularTestRunnerUIWidgetSpec::Define()
 			const TSharedPtr<FPluginItem> UnmountedPlugin = MakePlugin(TEXT("UnmountedPlugin"), EPluginMountState::Unmounted);
 
 			const TSharedRef<SModularTestRunnerWindow> Runner = SNew(SModularTestRunnerWindow).InjectedViewModel(ViewModel);
-			const TSharedRef<SWindow> HostWindow = SNew(SWindow).ClientSize(FVector2D(800.0, 600.0)) [ Runner ];
-			FSlateApplication::Get().AddWindow(HostWindow, false);
-			ON_SCOPE_EXIT
-			{
-				FSlateApplication::Get().DestroyWindowImmediately(HostWindow);
-				FModularTestRunnerWindowTestAccessor::ReleaseViewModel(*Runner);
-			};
+			FRunnerWindowHost Host(Runner);
 
 			FModularTestRunnerWindowTestAccessor::SetTreeSelection(*Runner, UnmountedPlugin);
 
@@ -2015,13 +1993,7 @@ void UModularTestRunnerUIWidgetSpec::Define()
 			Suite->AddChild(Leaf);
 
 			const TSharedRef<SModularTestRunnerWindow> Runner = SNew(SModularTestRunnerWindow).InjectedViewModel(ViewModel);
-			const TSharedRef<SWindow> HostWindow = SNew(SWindow).ClientSize(FVector2D(800.0, 600.0)) [ Runner ];
-			FSlateApplication::Get().AddWindow(HostWindow, false);
-			ON_SCOPE_EXIT
-			{
-				FSlateApplication::Get().DestroyWindowImmediately(HostWindow);
-				FModularTestRunnerWindowTestAccessor::ReleaseViewModel(*Runner);
-			};
+			FRunnerWindowHost Host(Runner);
 
 			TEST_ASSERT_EQUAL_STRING(TEXT("No mountable selection keeps the bare run count"), FModularTestRunnerWindowTestAccessor::GetRunButtonLabel(*Runner).ToString(), TEXT("1"));
 		});
@@ -2034,18 +2006,15 @@ void UModularTestRunnerUIWidgetSpec::Define()
 			const TSharedPtr<FPluginItem> UnmountedPlugin = MakePlugin(TEXT("UnmountedPlugin"), EPluginMountState::Unmounted);
 
 			const TSharedRef<SModularTestRunnerWindow> Runner = SNew(SModularTestRunnerWindow).InjectedViewModel(ViewModel);
-			const TSharedRef<SWindow> HostWindow = SNew(SWindow).ClientSize(FVector2D(800.0, 600.0)) [ Runner ];
-			FSlateApplication::Get().AddWindow(HostWindow, false);
-			ON_SCOPE_EXIT
-			{
-				FSlateApplication::Get().DestroyWindowImmediately(HostWindow);
-				FModularTestRunnerWindowTestAccessor::ReleaseViewModel(*Runner);
-			};
+			FRunnerWindowHost Host(Runner);
 
 			TEST_ASSERT_TRUE(TEXT("An idle run-mode button tints its play icon green"), FModularTestRunnerWindowTestAccessor::GetRunAutomationIconColor(*Runner) == FStyleColors::AccentGreen);
 
+			const FSlateBrush* IdlePlayBrush = FModularTestRunnerWindowTestAccessor::GetRunAutomationIcon(*Runner);
+
 			FModularTestRunnerWindowTestAccessor::SetViewModelRunning(*Runner, true);
-			TEST_ASSERT_TRUE(TEXT("A live run tints the stop icon red"), FModularTestRunnerWindowTestAccessor::GetRunAutomationIconColor(*Runner) == FStyleColors::AccentRed);
+			TEST_ASSERT_TRUE(TEXT("The button only ever plays, so a live run keeps the green play tint"), FModularTestRunnerWindowTestAccessor::GetRunAutomationIconColor(*Runner) == FStyleColors::AccentGreen);
+			TEST_ASSERT_TRUE(TEXT("A live run keeps the play glyph rather than swapping to a stop square"), FModularTestRunnerWindowTestAccessor::GetRunAutomationIcon(*Runner) == IdlePlayBrush);
 
 			FModularTestRunnerWindowTestAccessor::SetViewModelRunning(*Runner, false);
 			FModularTestRunnerWindowTestAccessor::SetTreeSelection(*Runner, UnmountedPlugin);
@@ -2063,18 +2032,27 @@ void UModularTestRunnerUIWidgetSpec::Define()
 			const TSharedPtr<FPluginItem> UnmountedPlugin = MakePlugin(TEXT("UnmountedPlugin"), EPluginMountState::Unmounted);
 
 			const TSharedRef<SModularTestRunnerWindow> Runner = SNew(SModularTestRunnerWindow).InjectedViewModel(ViewModel);
-			const TSharedRef<SWindow> HostWindow = SNew(SWindow).ClientSize(FVector2D(800.0, 600.0)) [ Runner ];
-			FSlateApplication::Get().AddWindow(HostWindow, false);
-			ON_SCOPE_EXIT
-			{
-				FSlateApplication::Get().DestroyWindowImmediately(HostWindow);
-				FModularTestRunnerWindowTestAccessor::ReleaseViewModel(*Runner);
-			};
+			FRunnerWindowHost Host(Runner);
 
 			FModularTestRunnerWindowTestAccessor::SetTreeSelection(*Runner, UnmountedPlugin);
 
 			// The wall lives in MountPlugins' dispatch-busy guard, not the enable; parity with the Mount all button.
 			TEST_ASSERT_TRUE(TEXT("Mount mode enables the button in-host"), FModularTestRunnerWindowTestAccessor::IsRunButtonEnabled(*Runner));
+
+			FModularTestRunnerWindowTestAccessor::SetViewModelRunning(*Runner, true);
+			TEST_ASSERT_TRUE(TEXT("A live run keeps mounting available; the registration parks until the run boundary"), FModularTestRunnerWindowTestAccessor::IsRunButtonEnabled(*Runner));
+		});
+
+		It(TEXT("Widget_Mount_RequestDuringARunParksAsMountQueued"), [this]()
+		{
+			const TSharedRef<FModularTestViewModel> ViewModel = MakeShared<FModularTestViewModel>();
+			const TSharedPtr<FPluginItem> UnmountedPlugin = MakePlugin(TEXT("UnmountedPlugin"), EPluginMountState::Unmounted);
+
+			FModularTestRunnerWindowTestAccessor::SetViewModelRunning(*ViewModel, true);
+			ViewModel->MountPlugins({ UnmountedPlugin });
+
+			// The row must not silently swallow the request, nor claim a download the parked request never started.
+			TEST_ASSERT_TRUE(TEXT("A mount request during a run parks the row as MountQueued"), UnmountedPlugin->GetMountState() == EPluginMountState::MountQueued);
 		});
 	});
 
@@ -2403,14 +2381,17 @@ void UModularTestRunnerUIWidgetSpec::Define()
 			TEST_ASSERT_TRUE(TEXT("Not-dispatched rows carry no scope"), ModularTestRunnerUICore::ComputeRunScopeLabel(ExcludedOnlyManifest).IsEmpty());
 		});
 
-		It(TEXT("Progress_PassMathDividesAccumulatedCounts"), [this]()
+		It(TEXT("Progress_PassCountComesFromTheRunNotDivision"), [this]()
 		{
-			TEST_ASSERT_TRUE(TEXT("No total yields no progress text"), ModularTestRunnerUICore::FormatRunTabProgress(0, 0, 3).IsEmpty());
+			TEST_ASSERT_TRUE(TEXT("No total yields no progress text"), ModularTestRunnerUICore::FormatRunTabProgress(0, 0, 3, 0).IsEmpty());
 
-			// The snapshot counts suite lifecycle work alongside tests, so the unit word cannot claim to be the chips' test count.
-			TEST_ASSERT_EQUAL_STRING(TEXT("A single pass keeps the plain count"), ModularTestRunnerUICore::FormatRunTabProgress(8, 12, 1), TEXT("8 / 12 checks"));
-			TEST_ASSERT_EQUAL_STRING(TEXT("Accumulated counts divide into the current pass"), ModularTestRunnerUICore::FormatRunTabProgress(14, 12, 3), TEXT("pass 2/3 - 2 / 12 checks"));
-			TEST_ASSERT_EQUAL_STRING(TEXT("A finished multi-pass run reads as its final pass, full"), ModularTestRunnerUICore::FormatRunTabProgress(36, 12, 3), TEXT("pass 3/3 - 12 / 12 checks"));
+			// The snapshot now reports tests only, and its counts are per-pass, so the pass is read rather than inferred.
+			TEST_ASSERT_EQUAL_STRING(TEXT("A single pass keeps the plain count"), ModularTestRunnerUICore::FormatRunTabProgress(8, 12, 1, 0), TEXT("8 / 12 tests"));
+			TEST_ASSERT_EQUAL_STRING(TEXT("Per-pass counts read against the reported pass"), ModularTestRunnerUICore::FormatRunTabProgress(2, 12, 3, 1), TEXT("pass 2/3 - 2 / 12 tests"));
+			TEST_ASSERT_EQUAL_STRING(TEXT("A finished multi-pass run reads as its final pass, full"), ModularTestRunnerUICore::FormatRunTabProgress(12, 12, 3, 2), TEXT("pass 3/3 - 12 / 12 tests"));
+
+			// A skip-heavy pass reports fewer outcomes than the total, which is exactly where division named the wrong pass.
+			TEST_ASSERT_EQUAL_STRING(TEXT("A partial pass still names its own pass"), ModularTestRunnerUICore::FormatRunTabProgress(3, 12, 3, 2), TEXT("pass 3/3 - 3 / 12 tests"));
 		});
 
 		It(TEXT("Manifest_RowsCarryTheRawRegisteredPath"), [this]()
@@ -2472,12 +2453,7 @@ void UModularTestRunnerUIWidgetSpec::Define()
 					SNew(STextBlock).Text(FText::FromString(TEXT("Tests content")))
 				];
 
-			const TSharedRef<SWindow> HostWindow = SNew(SWindow).ClientSize(FVector2D(800.0, 600.0)) [ Tabs ];
-			FSlateApplication::Get().AddWindow(HostWindow, false);
-			ON_SCOPE_EXIT
-			{
-				FSlateApplication::Get().DestroyWindowImmediately(HostWindow);
-			};
+			FWidgetHost Host(Tabs);
 
 			FModularTestRunTabConfig PassesConfig = MakeRunTabConfig();
 			PassesConfig.RunCount = 3;
@@ -2485,14 +2461,15 @@ void UModularTestRunnerUIWidgetSpec::Define()
 			TEST_REQUIRE_EQUAL_INT(TEXT("The run created its tab"), FModularTestRunTabsTestAccessor::GetRunTabCount(*Tabs), 1);
 
 			FModularTestLiveStatus Snapshot = MakeRunningStatus(TEXT("RunTest"), 5.0, 0.0);
-			Snapshot.CompletedTests = 14;
+			Snapshot.CompletedTests = 2;
+			Snapshot.CompletedPasses = 1;
 			Snapshot.CurrentTestPath = TEXT("ModularTest.Plugin.Suite.My Test");
 			Snapshot.DetailText = TEXT("waiting on the backend");
 			Tabs->UpdateLiveProgress(Snapshot);
 
 			TEST_ASSERT_EQUAL_STRING(TEXT("The live entry keeps the snapshot's current test path"), FModularTestRunTabsTestAccessor::GetEntryLiveSnapshot(*Tabs, 0).CurrentTestPath, TEXT("ModularTest.Plugin.Suite.My Test"));
 			TEST_ASSERT_EQUAL_STRING(TEXT("The live entry keeps the snapshot's detail text"), FModularTestRunTabsTestAccessor::GetEntryLiveSnapshot(*Tabs, 0).DetailText, TEXT("waiting on the backend"));
-			TEST_ASSERT_EQUAL_STRING(TEXT("A multi-pass tab renders the pass math"), FModularTestRunTabsTestAccessor::GetRunTabProgressText(*Tabs, 0).ToString(), TEXT("pass 2/3 - 2 / 12 checks - RunTest"));
+			TEST_ASSERT_EQUAL_STRING(TEXT("A multi-pass tab renders the pass the run reported"), FModularTestRunTabsTestAccessor::GetRunTabProgressText(*Tabs, 0).ToString(), TEXT("pass 2/3 - 2 / 12 tests - RunTest"));
 
 			Tabs->FreezeLiveTab();
 
@@ -2515,12 +2492,7 @@ void UModularTestRunnerUIWidgetSpec::Define()
 					SNew(STextBlock).Text(FText::FromString(TEXT("Tests content")))
 				];
 
-			const TSharedRef<SWindow> HostWindow = SNew(SWindow).ClientSize(FVector2D(800.0, 600.0)) [ Tabs ];
-			FSlateApplication::Get().AddWindow(HostWindow, false);
-			ON_SCOPE_EXIT
-			{
-				FSlateApplication::Get().DestroyWindowImmediately(HostWindow);
-			};
+			FWidgetHost Host(Tabs);
 
 			const auto MakeRow = [](const TCHAR* Name, const TCHAR* Suite, ModularTestRunnerUICore::ERunManifestRowKind Kind, ModularTestRunnerUICore::ERunManifestDispatch Dispatch) -> ModularTestRunnerUICore::FRunManifestRow
 			{
@@ -3012,11 +2984,16 @@ void UModularTestRunnerUIWidgetSpec::Define()
 			TEST_ASSERT_FALSE(TEXT("Escape takes the cancel path, so it dispatches nothing"), ViewModel->IsRunning());
 		});
 
-		It(TEXT("Widget_RunConfig_RunningRunKeepsStopBehavior"), [this]()
+		It(TEXT("Widget_RunConfig_PlayButtonOnlyEverPlays"), [this]()
 		{
 			TEST_REQUIRE_TRUE(TEXT("FSlateApplication is initialized before hosting the runner window"), FSlateApplication::IsInitialized());
 
 			const TSharedRef<FModularTestViewModel> ViewModel = MakeShared<FModularTestViewModel>();
+			const TSharedPtr<FSuiteItem> Suite = AttachFixtureSuite(ViewModel);
+			TEST_REQUIRE_TRUE(TEXT("The fixture viewmodel exposes a registry root to host the tree under"), Suite.IsValid());
+
+			const TSharedPtr<FTestCaseItem> Leaf = MakeTestLeaf(GetDefault<UModularTestRunnerUISmokeTest>());
+			Suite->AddChild(Leaf);
 
 			const TSharedRef<SModularTestRunnerWindow> Runner = SNew(SModularTestRunnerWindow).InjectedViewModel(ViewModel);
 			const TSharedRef<SWindow> HostWindow = SNew(SWindow).ClientSize(FVector2D(800.0, 600.0)) [ Runner ];
@@ -3028,17 +3005,21 @@ void UModularTestRunnerUIWidgetSpec::Define()
 				FModularTestRunnerWindowTestAccessor::ReleaseViewModel(*Runner);
 			};
 
+			FModularTestRunnerWindowTestAccessor::PauseLiveStatusPolling(*Runner);
+			FModularTestRunnerWindowTestAccessor::SetLiveStatusSnapshot(*Runner, MakeRunningStatus(TEXT("RunTest"), 5.0, 0.0));
 			FModularTestRunnerWindowTestAccessor::SetViewModelRunning(*Runner, true);
 
-			TEST_ASSERT_TRUE(TEXT("A live run keeps the button clickable so it can stop the run"), FModularTestRunnerWindowTestAccessor::IsRunButtonEnabled(*Runner));
+			// REQUIRE, not ASSERT: under a stop-morphing button the click below would cancel this very suite.
+			Leaf->SetChecked(false);
+			TEST_REQUIRE_FALSE(TEXT("Nothing to queue disables the play button; stopping lives in the run tab"), FModularTestRunnerWindowTestAccessor::IsRunButtonEnabled(*Runner));
 
-			FModularTestRunnerWindowTestAccessor::OpenRunConfigDialog(*Runner);
-			TEST_ASSERT_FALSE(TEXT("The popup never opens while a run is live"), FModularTestRunnerWindowTestAccessor::GetRunConfigWindow(*Runner).IsValid());
+			Leaf->SetChecked(true);
+			TEST_REQUIRE_TRUE(TEXT("A checked set keeps the play button ready to queue"), FModularTestRunnerWindowTestAccessor::IsRunButtonEnabled(*Runner));
 
-			FModularTestRunnerWindowTestAccessor::SetViewModelRunning(*Runner, false);
+			FModularTestRunnerWindowTestAccessor::OnClickRunButton(*Runner);
 
-			FModularTestRunnerWindowTestAccessor::OpenRunConfigDialog(*Runner);
-			TEST_ASSERT_TRUE(TEXT("Clearing the run flag is what lets the popup open, so the block above is not vacuous"), FModularTestRunnerWindowTestAccessor::GetRunConfigWindow(*Runner).IsValid());
+			TEST_ASSERT_TRUE(TEXT("The play button pops the config menu while a run is live"), FModularTestRunnerWindowTestAccessor::GetRunConfigWindow(*Runner).IsValid());
+			TEST_ASSERT_TRUE(TEXT("The click queues, never stops; the live run keeps its headline"), FModularTestRunnerWindowTestAccessor::GetLiveStatusHeadline(*Runner).ToString().Contains(TEXT("RunTest")));
 		});
 	});
 
@@ -3050,13 +3031,7 @@ void UModularTestRunnerUIWidgetSpec::Define()
 
 			const TSharedRef<FModularTestViewModel> ViewModel = MakeShared<FModularTestViewModel>();
 			const TSharedRef<SModularTestRunnerWindow> Runner = SNew(SModularTestRunnerWindow).InjectedViewModel(ViewModel);
-			const TSharedRef<SWindow> HostWindow = SNew(SWindow).ClientSize(FVector2D(800.0, 600.0)) [ Runner ];
-			FSlateApplication::Get().AddWindow(HostWindow, false);
-			ON_SCOPE_EXIT
-			{
-				FSlateApplication::Get().DestroyWindowImmediately(HostWindow);
-				FModularTestRunnerWindowTestAccessor::ReleaseViewModel(*Runner);
-			};
+			FRunnerWindowHost Host(Runner);
 
 			const TSharedPtr<SModularTestRunTabs> Tabs = FModularTestRunnerWindowTestAccessor::GetRunTabs(*Runner);
 			TEST_REQUIRE_TRUE(TEXT("The window hosts the run tabs shell"), Tabs.IsValid());
@@ -3072,13 +3047,7 @@ void UModularTestRunnerUIWidgetSpec::Define()
 
 			const TSharedRef<FModularTestViewModel> ViewModel = MakeShared<FModularTestViewModel>();
 			const TSharedRef<SModularTestRunnerWindow> Runner = SNew(SModularTestRunnerWindow).InjectedViewModel(ViewModel);
-			const TSharedRef<SWindow> HostWindow = SNew(SWindow).ClientSize(FVector2D(800.0, 600.0)) [ Runner ];
-			FSlateApplication::Get().AddWindow(HostWindow, false);
-			ON_SCOPE_EXIT
-			{
-				FSlateApplication::Get().DestroyWindowImmediately(HostWindow);
-				FModularTestRunnerWindowTestAccessor::ReleaseViewModel(*Runner);
-			};
+			FRunnerWindowHost Host(Runner);
 
 			ModularTestRunnerUICore::FRunManifest Manifest;
 			ModularTestRunnerUICore::FRunManifestRow TestRow;
@@ -3107,13 +3076,7 @@ void UModularTestRunnerUIWidgetSpec::Define()
 
 			const TSharedRef<FModularTestViewModel> ViewModel = MakeShared<FModularTestViewModel>();
 			const TSharedRef<SModularTestRunnerWindow> Runner = SNew(SModularTestRunnerWindow).InjectedViewModel(ViewModel);
-			const TSharedRef<SWindow> HostWindow = SNew(SWindow).ClientSize(FVector2D(800.0, 600.0)) [ Runner ];
-			FSlateApplication::Get().AddWindow(HostWindow, false);
-			ON_SCOPE_EXIT
-			{
-				FSlateApplication::Get().DestroyWindowImmediately(HostWindow);
-				FModularTestRunnerWindowTestAccessor::ReleaseViewModel(*Runner);
-			};
+			FRunnerWindowHost Host(Runner);
 
 			const FString ManifestKey = TEXT("ModularTest.Plugin.Suite.SoleTest");
 
@@ -3181,13 +3144,7 @@ void UModularTestRunnerUIWidgetSpec::Define()
 
 			const TSharedRef<FModularTestViewModel> ViewModel = MakeShared<FModularTestViewModel>();
 			const TSharedRef<SModularTestRunnerWindow> Runner = SNew(SModularTestRunnerWindow).InjectedViewModel(ViewModel);
-			const TSharedRef<SWindow> HostWindow = SNew(SWindow).ClientSize(FVector2D(800.0, 600.0)) [ Runner ];
-			FSlateApplication::Get().AddWindow(HostWindow, false);
-			ON_SCOPE_EXIT
-			{
-				FSlateApplication::Get().DestroyWindowImmediately(HostWindow);
-				FModularTestRunnerWindowTestAccessor::ReleaseViewModel(*Runner);
-			};
+			FRunnerWindowHost Host(Runner);
 
 			const FString ManifestKey = TEXT("ModularTest.Plugin.Suite.RepeatedTest");
 
@@ -3247,12 +3204,7 @@ void UModularTestRunnerUIWidgetSpec::Define()
 					SNew(STextBlock).Text(FText::FromString(TEXT("Tests content")))
 				];
 
-			const TSharedRef<SWindow> HostWindow = SNew(SWindow).ClientSize(FVector2D(800.0, 600.0)) [ Tabs ];
-			FSlateApplication::Get().AddWindow(HostWindow, false);
-			ON_SCOPE_EXIT
-			{
-				FSlateApplication::Get().DestroyWindowImmediately(HostWindow);
-			};
+			FWidgetHost Host(Tabs);
 
 			Tabs->AddRunTab(MakeRunTabConfig());
 			TEST_REQUIRE_EQUAL_INT(TEXT("The run created its tab"), FModularTestRunTabsTestAccessor::GetRunTabCount(*Tabs), 1);
@@ -3285,13 +3237,7 @@ void UModularTestRunnerUIWidgetSpec::Define()
 
 			const TSharedRef<FModularTestViewModel> ViewModel = MakeShared<FModularTestViewModel>();
 			const TSharedRef<SModularTestRunnerWindow> Runner = SNew(SModularTestRunnerWindow).InjectedViewModel(ViewModel);
-			const TSharedRef<SWindow> HostWindow = SNew(SWindow).ClientSize(FVector2D(800.0, 600.0)) [ Runner ];
-			FSlateApplication::Get().AddWindow(HostWindow, false);
-			ON_SCOPE_EXIT
-			{
-				FSlateApplication::Get().DestroyWindowImmediately(HostWindow);
-				FModularTestRunnerWindowTestAccessor::ReleaseViewModel(*Runner);
-			};
+			FRunnerWindowHost Host(Runner);
 
 			ModularTestRunnerUICore::FRunManifest Manifest;
 			ModularTestRunnerUICore::FRunManifestRow TestRow;
@@ -3349,13 +3295,7 @@ void UModularTestRunnerUIWidgetSpec::Define()
 
 			const TSharedRef<FModularTestViewModel> ViewModel = MakeShared<FModularTestViewModel>();
 			const TSharedRef<SModularTestRunnerWindow> Runner = SNew(SModularTestRunnerWindow).InjectedViewModel(ViewModel);
-			const TSharedRef<SWindow> HostWindow = SNew(SWindow).ClientSize(FVector2D(800.0, 600.0)) [ Runner ];
-			FSlateApplication::Get().AddWindow(HostWindow, false);
-			ON_SCOPE_EXIT
-			{
-				FSlateApplication::Get().DestroyWindowImmediately(HostWindow);
-				FModularTestRunnerWindowTestAccessor::ReleaseViewModel(*Runner);
-			};
+			FRunnerWindowHost Host(Runner);
 
 			ModularTestRunnerUICore::FRunManifest Manifest;
 			ModularTestRunnerUICore::FRunManifestRow FailingRow;
@@ -3409,13 +3349,7 @@ void UModularTestRunnerUIWidgetSpec::Define()
 
 			const TSharedRef<FModularTestViewModel> ViewModel = MakeShared<FModularTestViewModel>();
 			const TSharedRef<SModularTestRunnerWindow> Runner = SNew(SModularTestRunnerWindow).InjectedViewModel(ViewModel);
-			const TSharedRef<SWindow> HostWindow = SNew(SWindow).ClientSize(FVector2D(800.0, 600.0)) [ Runner ];
-			FSlateApplication::Get().AddWindow(HostWindow, false);
-			ON_SCOPE_EXIT
-			{
-				FSlateApplication::Get().DestroyWindowImmediately(HostWindow);
-				FModularTestRunnerWindowTestAccessor::ReleaseViewModel(*Runner);
-			};
+			FRunnerWindowHost Host(Runner);
 
 			ModularTestRunnerUICore::FRunManifest Manifest;
 			ModularTestRunnerUICore::FRunManifestRow PassingRow;
@@ -3508,12 +3442,7 @@ void UModularTestRunnerUIWidgetSpec::Define()
 					SNew(STextBlock).Text(FText::FromString(TEXT("Tests content")))
 				];
 
-			const TSharedRef<SWindow> HostWindow = SNew(SWindow).ClientSize(FVector2D(800.0, 600.0)) [ Tabs ];
-			FSlateApplication::Get().AddWindow(HostWindow, false);
-			ON_SCOPE_EXIT
-			{
-				FSlateApplication::Get().DestroyWindowImmediately(HostWindow);
-			};
+			FWidgetHost Host(Tabs);
 
 			Tabs->AddRunTab(MakeRunTabConfig());
 			TEST_REQUIRE_EQUAL_INT(TEXT("The run created its tab"), FModularTestRunTabsTestAccessor::GetRunTabCount(*Tabs), 1);
@@ -3545,13 +3474,7 @@ void UModularTestRunnerUIWidgetSpec::Define()
 
 			const TSharedRef<FModularTestViewModel> ViewModel = MakeShared<FModularTestViewModel>();
 			const TSharedRef<SModularTestRunnerWindow> Runner = SNew(SModularTestRunnerWindow).InjectedViewModel(ViewModel);
-			const TSharedRef<SWindow> HostWindow = SNew(SWindow).ClientSize(FVector2D(800.0, 600.0)) [ Runner ];
-			FSlateApplication::Get().AddWindow(HostWindow, false);
-			ON_SCOPE_EXIT
-			{
-				FSlateApplication::Get().DestroyWindowImmediately(HostWindow);
-				FModularTestRunnerWindowTestAccessor::ReleaseViewModel(*Runner);
-			};
+			FRunnerWindowHost Host(Runner);
 
 			ModularTestRunnerUICore::FRunManifest Manifest;
 			ModularTestRunnerUICore::FRunManifestRow TestRow;
@@ -3584,12 +3507,7 @@ void UModularTestRunnerUIWidgetSpec::Define()
 					SNew(STextBlock).Text(FText::FromString(TEXT("Tests content")))
 				];
 
-			const TSharedRef<SWindow> HostWindow = SNew(SWindow).ClientSize(FVector2D(800.0, 600.0)) [ Tabs ];
-			FSlateApplication::Get().AddWindow(HostWindow, false);
-			ON_SCOPE_EXIT
-			{
-				FSlateApplication::Get().DestroyWindowImmediately(HostWindow);
-			};
+			FWidgetHost Host(Tabs);
 
 			Tabs->AddRunTab(MakeRunTabConfig());
 			TEST_REQUIRE_EQUAL_INT(TEXT("The run created its tab"), FModularTestRunTabsTestAccessor::GetRunTabCount(*Tabs), 1);
@@ -3626,12 +3544,7 @@ void UModularTestRunnerUIWidgetSpec::Define()
 					SNew(STextBlock).Text(FText::FromString(TEXT("Tests content")))
 				];
 
-			const TSharedRef<SWindow> HostWindow = SNew(SWindow).ClientSize(FVector2D(800.0, 600.0)) [ Tabs ];
-			FSlateApplication::Get().AddWindow(HostWindow, false);
-			ON_SCOPE_EXIT
-			{
-				FSlateApplication::Get().DestroyWindowImmediately(HostWindow);
-			};
+			FWidgetHost Host(Tabs);
 
 			Tabs->AddRunTab(MakeRunTabConfig());
 			Tabs->FreezeLiveTab();
@@ -3648,13 +3561,7 @@ void UModularTestRunnerUIWidgetSpec::Define()
 
 			const TSharedRef<FModularTestViewModel> ViewModel = MakeShared<FModularTestViewModel>();
 			const TSharedRef<SModularTestRunnerWindow> Runner = SNew(SModularTestRunnerWindow).InjectedViewModel(ViewModel);
-			const TSharedRef<SWindow> HostWindow = SNew(SWindow).ClientSize(FVector2D(800.0, 600.0)) [ Runner ];
-			FSlateApplication::Get().AddWindow(HostWindow, false);
-			ON_SCOPE_EXIT
-			{
-				FSlateApplication::Get().DestroyWindowImmediately(HostWindow);
-				FModularTestRunnerWindowTestAccessor::ReleaseViewModel(*Runner);
-			};
+			FRunnerWindowHost Host(Runner);
 
 			const auto MakeRow = [](const TCHAR* Name, ModularTestRunnerUICore::ERunManifestDispatch Dispatch) -> ModularTestRunnerUICore::FRunManifestRow
 			{
@@ -3716,7 +3623,69 @@ void UModularTestRunnerUIWidgetSpec::Define()
 			LateState.Status = EAutomationState::Success;
 			ViewModel->OnRunTestStateChanged.Broadcast(LateState);
 
-			TEST_ASSERT_EQUAL_INT(TEXT("The frozen tally never moves"), FModularTestRunTabsTestAccessor::GetRunTabTally(*Tabs, 0).NotRun, 1);
+			// This run dispatched AbsentTest, so its late completion fills the row the freeze left empty.
+			TEST_ASSERT_EQUAL_INT(TEXT("A dispatched row's late completion clears its not-run state"), FModularTestRunTabsTestAccessor::GetRunTabTally(*Tabs, 0).NotRun, 0);
+
+			// A second run dispatching the same key is the ambiguous case: a frozen tab still awaiting the row and a
+			// live tab that dispatched it both have a claim. The live run wins, because a frozen run that had actually
+			// reached that test would already hold its report; an unreported row means that run never ran it.
+			ViewModel->OnRunDispatched.Broadcast(Manifest);
+			TEST_REQUIRE_EQUAL_INT(TEXT("The second run opened its own tab"), FModularTestRunTabsTestAccessor::GetRunTabCount(*Tabs), 2);
+
+			ModularTestRunnerUICore::FRunTestState SharedKeyState;
+			SharedKeyState.BroadcastKey = TEXT("ModularTest.Plugin.Suite.AbsentTest");
+			SharedKeyState.Status = EAutomationState::Fail;
+			ViewModel->OnRunTestStateChanged.Broadcast(SharedKeyState);
+
+			TEST_ASSERT_EQUAL_INT(TEXT("The live run owns a completion for a key it dispatched"), FModularTestRunTabsTestAccessor::GetRunTabTally(*Tabs, 1).Failed, 1);
+
+			// The frozen tab already failed FailingTest during its own run; the newer run's AbsentTest result must not
+			// add a second failure to that history.
+			TEST_ASSERT_EQUAL_INT(TEXT("The frozen run's history is not rewritten by the newer run's completion"), FModularTestRunTabsTestAccessor::GetRunTabTally(*Tabs, 0).Failed, 1);
+
+			// The excluded chip reads "excluded" beside a context-only count elsewhere, so a collision keeps its own figure.
+			TEST_ASSERT_EQUAL_INT(TEXT("A context exclusion counts as excluded"), FModularTestRunTabsTestAccessor::GetRunTabTally(*Tabs, 0).Excluded, 1);
+			TEST_ASSERT_EQUAL_INT(TEXT("No collision row means no collision count"), FModularTestRunTabsTestAccessor::GetRunTabTally(*Tabs, 0).CollisionExcluded, 0);
+		});
+
+		It(TEXT("Widget_RunTabs_LateCompletionOfADispatchedKeyStillLands"), [this]()
+		{
+			TEST_REQUIRE_TRUE(TEXT("FSlateApplication is initialized before hosting the runner window"), FSlateApplication::IsInitialized());
+
+			const TSharedRef<FModularTestViewModel> ViewModel = MakeShared<FModularTestViewModel>();
+			const TSharedRef<SModularTestRunnerWindow> Runner = SNew(SModularTestRunnerWindow).InjectedViewModel(ViewModel);
+			FRunnerWindowHost Host(Runner);
+
+			ModularTestRunnerUICore::FRunManifest Manifest;
+			ModularTestRunnerUICore::FRunManifestRow TestRow;
+			TestRow.BroadcastKey = TEXT("ModularTest.Plugin.Suite.SlowTest");
+			TestRow.RegisteredPath = TEXT("ModularTest.Plugin.Suite.SlowTest");
+			TestRow.DisplayName = TEXT("SlowTest");
+			TestRow.SuiteDisplayName = TEXT("Suite");
+			TestRow.PluginName = TEXT("Plugin");
+			Manifest.Rows.Add(TestRow);
+			ViewModel->OnRunDispatched.Broadcast(Manifest);
+
+			const TSharedPtr<SModularTestRunTabs> Tabs = FModularTestRunnerWindowTestAccessor::GetRunTabs(*Runner);
+			TEST_REQUIRE_TRUE(TEXT("The window hosts the run tabs shell"), Tabs.IsValid());
+
+			// The executor's deferred teardown report lands after RunCompleted, so the boundary can outrun a completion.
+			FModularTestPhaseEvent RunCompleted;
+			RunCompleted.Type = EModularTestPhaseEventType::RunCompleted;
+			RunCompleted.Outcome = EModularTestPhaseOutcome::Completed;
+			ViewModel->OnRunPhaseEvent.Broadcast(RunCompleted);
+
+			TEST_REQUIRE_FALSE(TEXT("RunCompleted froze the tab"), FModularTestRunTabsTestAccessor::IsRunTabLive(*Tabs, 0));
+
+			ModularTestRunnerUICore::FRunTestState LateState;
+			LateState.BroadcastKey = TestRow.BroadcastKey;
+			LateState.Status = EAutomationState::Success;
+			ViewModel->OnRunTestStateChanged.Broadcast(LateState);
+
+			const FModularTestRunTabTally Tally = FModularTestRunTabsTestAccessor::GetRunTabTally(*Tabs, 0);
+
+			TEST_ASSERT_EQUAL_INT(TEXT("A test that ran is not left labelled not-run by its own freeze"), Tally.NotRun, 0);
+			TEST_ASSERT_EQUAL_INT(TEXT("The late completion counts where it belongs"), Tally.Passed, 1);
 		});
 
 		It(TEXT("Widget_RunTabs_OutcomeBadgeReadsTheExecutorNotTheTally"), [this]()
@@ -3725,13 +3694,7 @@ void UModularTestRunnerUIWidgetSpec::Define()
 
 			const TSharedRef<FModularTestViewModel> ViewModel = MakeShared<FModularTestViewModel>();
 			const TSharedRef<SModularTestRunnerWindow> Runner = SNew(SModularTestRunnerWindow).InjectedViewModel(ViewModel);
-			const TSharedRef<SWindow> HostWindow = SNew(SWindow).ClientSize(FVector2D(800.0, 600.0)) [ Runner ];
-			FSlateApplication::Get().AddWindow(HostWindow, false);
-			ON_SCOPE_EXIT
-			{
-				FSlateApplication::Get().DestroyWindowImmediately(HostWindow);
-				FModularTestRunnerWindowTestAccessor::ReleaseViewModel(*Runner);
-			};
+			FRunnerWindowHost Host(Runner);
 
 			ModularTestRunnerUICore::FRunManifest Manifest;
 			ModularTestRunnerUICore::FRunManifestRow TestRow;
@@ -3771,12 +3734,7 @@ void UModularTestRunnerUIWidgetSpec::Define()
 					SNew(STextBlock).Text(FText::FromString(TEXT("Tests content")))
 				];
 
-			const TSharedRef<SWindow> HostWindow = SNew(SWindow).ClientSize(FVector2D(800.0, 600.0)) [ Tabs ];
-			FSlateApplication::Get().AddWindow(HostWindow, false);
-			ON_SCOPE_EXIT
-			{
-				FSlateApplication::Get().DestroyWindowImmediately(HostWindow);
-			};
+			FWidgetHost Host(Tabs);
 
 			const FString SetupKey = TEXT("ModularTest.Plugin.Suite.SuiteSetup");
 
@@ -3837,12 +3795,7 @@ void UModularTestRunnerUIWidgetSpec::Define()
 					SNew(STextBlock).Text(FText::FromString(TEXT("Tests content")))
 				];
 
-			const TSharedRef<SWindow> HostWindow = SNew(SWindow).ClientSize(FVector2D(800.0, 600.0)) [ Tabs ];
-			FSlateApplication::Get().AddWindow(HostWindow, false);
-			ON_SCOPE_EXIT
-			{
-				FSlateApplication::Get().DestroyWindowImmediately(HostWindow);
-			};
+			FWidgetHost Host(Tabs);
 
 			const FString TestKey = TEXT("ModularTest.Plugin.Suite.ChattyTest");
 
@@ -3896,21 +3849,10 @@ void UModularTestRunnerUIWidgetSpec::Define()
 					SNew(STextBlock).Text(FText::FromString(TEXT("Tests content")))
 				];
 
-			const TSharedRef<SWindow> HostWindow = SNew(SWindow).ClientSize(FVector2D(800.0, 600.0)) [ Tabs ];
-			FSlateApplication::Get().AddWindow(HostWindow, false);
-			ON_SCOPE_EXIT
-			{
-				FSlateApplication::Get().DestroyWindowImmediately(HostWindow);
-			};
+			FWidgetHost Host(Tabs);
 
 			ModularTestRunnerUICore::FRunManifest Manifest;
-			ModularTestRunnerUICore::FRunManifestRow TestRow;
-			TestRow.BroadcastKey = TEXT("ModularTest.Plugin.Suite.SoleTest");
-			TestRow.RegisteredPath = TestRow.BroadcastKey;
-			TestRow.DisplayName = TEXT("SoleTest");
-			TestRow.SuiteDisplayName = TEXT("Suite");
-			TestRow.PluginName = TEXT("Plugin");
-			Manifest.Rows.Add(TestRow);
+			Manifest.Rows.Add(MakeManifestRow(TEXT("Plugin"), TEXT("Suite"), TEXT("SoleTest")));
 			Tabs->AddRunTab(MakeRunTabConfig(), Manifest);
 
 			FModularTestLiveStatus OwnRun;
@@ -3942,25 +3884,13 @@ void UModularTestRunnerUIWidgetSpec::Define()
 
 			const TSharedRef<FModularTestViewModel> ViewModel = MakeShared<FModularTestViewModel>();
 			const TSharedRef<SModularTestRunnerWindow> Runner = SNew(SModularTestRunnerWindow).InjectedViewModel(ViewModel);
-			const TSharedRef<SWindow> HostWindow = SNew(SWindow).ClientSize(FVector2D(800.0, 600.0)) [ Runner ];
-			FSlateApplication::Get().AddWindow(HostWindow, false);
-			ON_SCOPE_EXIT
-			{
-				FSlateApplication::Get().DestroyWindowImmediately(HostWindow);
-				FModularTestRunnerWindowTestAccessor::ReleaseViewModel(*Runner);
-			};
+			FRunnerWindowHost Host(Runner);
 
 			const TSharedPtr<SModularTestRunTabs> Tabs = FModularTestRunnerWindowTestAccessor::GetRunTabs(*Runner);
 			TEST_REQUIRE_TRUE(TEXT("The window hosts the run tabs shell"), Tabs.IsValid());
 
 			ModularTestRunnerUICore::FRunManifest Manifest;
-			ModularTestRunnerUICore::FRunManifestRow TestRow;
-			TestRow.BroadcastKey = TEXT("ModularTest.Plugin.Suite.SoleTest");
-			TestRow.RegisteredPath = TestRow.BroadcastKey;
-			TestRow.DisplayName = TEXT("SoleTest");
-			TestRow.SuiteDisplayName = TEXT("Suite");
-			TestRow.PluginName = TEXT("Plugin");
-			Manifest.Rows.Add(TestRow);
+			Manifest.Rows.Add(MakeManifestRow(TEXT("Plugin"), TEXT("Suite"), TEXT("SoleTest")));
 			Tabs->AddRunTab(FModularTestRunTabConfig(), Manifest);
 
 			FModularTestLiveStatus OwnRun;
@@ -3992,12 +3922,7 @@ void UModularTestRunnerUIWidgetSpec::Define()
 					SNew(STextBlock).Text(FText::FromString(TEXT("Tests content")))
 				];
 
-			const TSharedRef<SWindow> HostWindow = SNew(SWindow).ClientSize(FVector2D(800.0, 600.0)) [ Tabs ];
-			FSlateApplication::Get().AddWindow(HostWindow, false);
-			ON_SCOPE_EXIT
-			{
-				FSlateApplication::Get().DestroyWindowImmediately(HostWindow);
-			};
+			FWidgetHost Host(Tabs);
 
 			const FString SetupKey = TEXT("ModularTest.Plugin.Suite.SuiteSetup");
 			const FString TeardownKey = TEXT("ModularTest.Plugin.Suite.SuiteTeardown");
@@ -4063,12 +3988,7 @@ void UModularTestRunnerUIWidgetSpec::Define()
 					SNew(STextBlock).Text(FText::FromString(TEXT("Tests content")))
 				];
 
-			const TSharedRef<SWindow> HostWindow = SNew(SWindow).ClientSize(FVector2D(800.0, 600.0)) [ Tabs ];
-			FSlateApplication::Get().AddWindow(HostWindow, false);
-			ON_SCOPE_EXIT
-			{
-				FSlateApplication::Get().DestroyWindowImmediately(HostWindow);
-			};
+			FWidgetHost Host(Tabs);
 
 			// The collision manifest carries the shared key on the TEST row; the lazy lifecycle still emits phase events.
 			const FString SharedKey = TEXT("ModularTest.Plugin.Suite.SuiteSetup");
@@ -4115,12 +4035,7 @@ void UModularTestRunnerUIWidgetSpec::Define()
 					SNew(STextBlock).Text(FText::FromString(TEXT("Tests content")))
 				];
 
-			const TSharedRef<SWindow> HostWindow = SNew(SWindow).ClientSize(FVector2D(800.0, 600.0)) [ Tabs ];
-			FSlateApplication::Get().AddWindow(HostWindow, false);
-			ON_SCOPE_EXIT
-			{
-				FSlateApplication::Get().DestroyWindowImmediately(HostWindow);
-			};
+			FWidgetHost Host(Tabs);
 
 			const FString SetupKey = TEXT("ModularTest.Plugin.Suite.SuiteSetup");
 
@@ -4159,12 +4074,7 @@ void UModularTestRunnerUIWidgetSpec::Define()
 					SNew(STextBlock).Text(FText::FromString(TEXT("Tests content")))
 				];
 
-			const TSharedRef<SWindow> HostWindow = SNew(SWindow).ClientSize(FVector2D(800.0, 600.0)) [ Tabs ];
-			FSlateApplication::Get().AddWindow(HostWindow, false);
-			ON_SCOPE_EXIT
-			{
-				FSlateApplication::Get().DestroyWindowImmediately(HostWindow);
-			};
+			FWidgetHost Host(Tabs);
 
 			const FString FailingKey = TEXT("ModularTest.Plugin.Suite.FailingTest");
 			const FString PassingKey = TEXT("ModularTest.Plugin.Suite.PassingTest");
@@ -4219,12 +4129,7 @@ void UModularTestRunnerUIWidgetSpec::Define()
 					SNew(STextBlock).Text(FText::FromString(TEXT("Tests content")))
 				];
 
-			const TSharedRef<SWindow> HostWindow = SNew(SWindow).ClientSize(FVector2D(800.0, 600.0)) [ Tabs ];
-			FSlateApplication::Get().AddWindow(HostWindow, false);
-			ON_SCOPE_EXIT
-			{
-				FSlateApplication::Get().DestroyWindowImmediately(HostWindow);
-			};
+			FWidgetHost Host(Tabs);
 
 			const FString SetupKey = TEXT("ModularTest.Plugin.Suite.SuiteSetup");
 
@@ -4284,12 +4189,7 @@ void UModularTestRunnerUIWidgetSpec::Define()
 					SNew(STextBlock).Text(FText::FromString(TEXT("Tests content")))
 				];
 
-			const TSharedRef<SWindow> HostWindow = SNew(SWindow).ClientSize(FVector2D(800.0, 600.0)) [ Tabs ];
-			FSlateApplication::Get().AddWindow(HostWindow, false);
-			ON_SCOPE_EXIT
-			{
-				FSlateApplication::Get().DestroyWindowImmediately(HostWindow);
-			};
+			FWidgetHost Host(Tabs);
 
 			ModularTestRunnerUICore::FRunManifest Manifest;
 			for (int32 TestIndex = 0; TestIndex < 3; ++TestIndex)
@@ -4348,12 +4248,7 @@ void UModularTestRunnerUIWidgetSpec::Define()
 					SNew(STextBlock).Text(FText::FromString(TEXT("Tests content")))
 				];
 
-			const TSharedRef<SWindow> HostWindow = SNew(SWindow).ClientSize(FVector2D(800.0, 600.0)) [ Tabs ];
-			FSlateApplication::Get().AddWindow(HostWindow, false);
-			ON_SCOPE_EXIT
-			{
-				FSlateApplication::Get().DestroyWindowImmediately(HostWindow);
-			};
+			FWidgetHost Host(Tabs);
 
 			ModularTestRunnerUICore::FRunManifest Manifest;
 			ModularTestRunnerUICore::FRunManifestRow ExcludedRow;
@@ -4364,29 +4259,9 @@ void UModularTestRunnerUIWidgetSpec::Define()
 			ExcludedRow.Dispatch = ModularTestRunnerUICore::ERunManifestDispatch::ContextExcluded;
 			Manifest.Rows.Add(ExcludedRow);
 
-			ModularTestRunnerUICore::FRunManifestRow TeardownRow;
-			TeardownRow.BroadcastKey = TEXT("ModularTest.Plugin.Suite.SuiteTeardown");
-			TeardownRow.RegisteredPath = TeardownRow.BroadcastKey;
-			TeardownRow.DisplayName = TEXT("SuiteTeardown");
-			TeardownRow.SuiteDisplayName = TEXT("Suite");
-			TeardownRow.PluginName = TEXT("Plugin");
-			TeardownRow.Kind = ModularTestRunnerUICore::ERunManifestRowKind::SuiteTeardown;
-			Manifest.Rows.Add(TeardownRow);
-
-			ModularTestRunnerUICore::FRunManifestRow TestRow;
-			TestRow.BroadcastKey = TEXT("ModularTest.Plugin.Suite.SoleTest");
-			TestRow.RegisteredPath = TestRow.BroadcastKey;
-			TestRow.DisplayName = TEXT("SoleTest");
-			TestRow.SuiteDisplayName = TEXT("Suite");
-			TestRow.PluginName = TEXT("Plugin");
-			Manifest.Rows.Add(TestRow);
-
-			ModularTestRunnerUICore::FRunManifestRow SetupRow = TeardownRow;
-			SetupRow.BroadcastKey = TEXT("ModularTest.Plugin.Suite.SuiteSetup");
-			SetupRow.RegisteredPath = SetupRow.BroadcastKey;
-			SetupRow.DisplayName = TEXT("SuiteSetup");
-			SetupRow.Kind = ModularTestRunnerUICore::ERunManifestRowKind::SuiteSetup;
-			Manifest.Rows.Add(SetupRow);
+			Manifest.Rows.Add(MakeManifestRow(TEXT("Plugin"), TEXT("Suite"), TEXT("SuiteTeardown"), ModularTestRunnerUICore::ERunManifestRowKind::SuiteTeardown));
+			Manifest.Rows.Add(MakeManifestRow(TEXT("Plugin"), TEXT("Suite"), TEXT("SoleTest")));
+			Manifest.Rows.Add(MakeManifestRow(TEXT("Plugin"), TEXT("Suite"), TEXT("SuiteSetup"), ModularTestRunnerUICore::ERunManifestRowKind::SuiteSetup));
 			Tabs->AddRunTab(MakeRunTabConfig(), Manifest);
 
 			const TArray<FString> RowNames = FModularTestRunTabsTestAccessor::GetManifestGroupRowNames(*Tabs, 0, 0);
@@ -4407,21 +4282,10 @@ void UModularTestRunnerUIWidgetSpec::Define()
 					SNew(STextBlock).Text(FText::FromString(TEXT("Tests content")))
 				];
 
-			const TSharedRef<SWindow> HostWindow = SNew(SWindow).ClientSize(FVector2D(800.0, 600.0)) [ Tabs ];
-			FSlateApplication::Get().AddWindow(HostWindow, false);
-			ON_SCOPE_EXIT
-			{
-				FSlateApplication::Get().DestroyWindowImmediately(HostWindow);
-			};
+			FWidgetHost Host(Tabs);
 
 			ModularTestRunnerUICore::FRunManifest SmallManifest;
-			ModularTestRunnerUICore::FRunManifestRow SmallRow;
-			SmallRow.BroadcastKey = TEXT("ModularTest.Plugin.SmallSuite.SoleTest");
-			SmallRow.RegisteredPath = SmallRow.BroadcastKey;
-			SmallRow.DisplayName = TEXT("SoleTest");
-			SmallRow.SuiteDisplayName = TEXT("SmallSuite");
-			SmallRow.PluginName = TEXT("Plugin");
-			SmallManifest.Rows.Add(SmallRow);
+			SmallManifest.Rows.Add(MakeManifestRow(TEXT("Plugin"), TEXT("SmallSuite"), TEXT("SoleTest")));
 			Tabs->AddRunTab(MakeRunTabConfig(), SmallManifest);
 
 			TEST_ASSERT_TRUE(TEXT("A small manifest opens with its groups readable"), FModularTestRunTabsTestAccessor::IsManifestGroupExpanded(*Tabs, 0, 0));
@@ -4462,12 +4326,7 @@ void UModularTestRunnerUIWidgetSpec::Define()
 					SNew(STextBlock).Text(FText::FromString(TEXT("Tests content")))
 				];
 
-			const TSharedRef<SWindow> HostWindow = SNew(SWindow).ClientSize(FVector2D(800.0, 600.0)) [ Tabs ];
-			FSlateApplication::Get().AddWindow(HostWindow, false);
-			ON_SCOPE_EXIT
-			{
-				FSlateApplication::Get().DestroyWindowImmediately(HostWindow);
-			};
+			FWidgetHost Host(Tabs);
 
 			ModularTestRunnerUICore::FRunManifest Manifest;
 			const TCHAR* TestNames[] = { TEXT("FailingTest"), TEXT("WarningTest"), TEXT("PassingTest") };
@@ -4523,22 +4382,10 @@ void UModularTestRunnerUIWidgetSpec::Define()
 					SNew(STextBlock).Text(FText::FromString(TEXT("Tests content")))
 				];
 
-			const TSharedRef<SWindow> HostWindow = SNew(SWindow).ClientSize(FVector2D(800.0, 600.0)) [ Tabs ];
-			FSlateApplication::Get().AddWindow(HostWindow, false);
-			ON_SCOPE_EXIT
-			{
-				FSlateApplication::Get().DestroyWindowImmediately(HostWindow);
-			};
-
-			ModularTestRunnerUICore::FRunManifestRow TestRow;
-			TestRow.BroadcastKey = TEXT("ModularTest.Plugin.Suite.SoleTest");
-			TestRow.RegisteredPath = TestRow.BroadcastKey;
-			TestRow.DisplayName = TEXT("SoleTest");
-			TestRow.SuiteDisplayName = TEXT("Suite");
-			TestRow.PluginName = TEXT("Plugin");
+			FWidgetHost Host(Tabs);
 
 			ModularTestRunnerUICore::FRunManifest Manifest;
-			Manifest.Rows.Add(TestRow);
+			Manifest.Rows.Add(MakeManifestRow(TEXT("Plugin"), TEXT("Suite"), TEXT("SoleTest")));
 			Tabs->AddRunTab(MakeRunTabConfig(), Manifest);
 
 			TEST_REQUIRE_TRUE(TEXT("The run tab hosts the timeline drawer"), FModularTestRunTabsTestAccessor::HasTimelineDrawer(*Tabs, 0));
@@ -4562,12 +4409,7 @@ void UModularTestRunnerUIWidgetSpec::Define()
 					CapturedConfig = Config;
 				}));
 
-			const TSharedRef<SWindow> HostWindow = SNew(SWindow).ClientSize(FVector2D(800.0, 600.0)) [ Tabs ];
-			FSlateApplication::Get().AddWindow(HostWindow, false);
-			ON_SCOPE_EXIT
-			{
-				FSlateApplication::Get().DestroyWindowImmediately(HostWindow);
-			};
+			FWidgetHost Host(Tabs);
 
 			ModularTestRunnerUICore::FRunManifest Manifest;
 			for (int32 TestIndex = 0; TestIndex < 2; ++TestIndex)
@@ -4612,22 +4454,10 @@ void UModularTestRunnerUIWidgetSpec::Define()
 					CapturedManifest = Manifest;
 				}));
 
-			const TSharedRef<SWindow> HostWindow = SNew(SWindow).ClientSize(FVector2D(800.0, 600.0)) [ Tabs ];
-			FSlateApplication::Get().AddWindow(HostWindow, false);
-			ON_SCOPE_EXIT
-			{
-				FSlateApplication::Get().DestroyWindowImmediately(HostWindow);
-			};
+			FWidgetHost Host(Tabs);
 
 			ModularTestRunnerUICore::FRunManifest Manifest;
-			ModularTestRunnerUICore::FRunManifestRow SetupRow;
-			SetupRow.BroadcastKey = TEXT("ModularTest.Plugin.Suite.SuiteSetup");
-			SetupRow.RegisteredPath = SetupRow.BroadcastKey;
-			SetupRow.DisplayName = TEXT("SuiteSetup");
-			SetupRow.SuiteDisplayName = TEXT("Suite");
-			SetupRow.PluginName = TEXT("Plugin");
-			SetupRow.Kind = ModularTestRunnerUICore::ERunManifestRowKind::SuiteSetup;
-			Manifest.Rows.Add(SetupRow);
+			Manifest.Rows.Add(MakeManifestRow(TEXT("Plugin"), TEXT("Suite"), TEXT("SuiteSetup"), ModularTestRunnerUICore::ERunManifestRowKind::SuiteSetup));
 
 			for (int32 TestIndex = 0; TestIndex < 3; ++TestIndex)
 			{
@@ -4640,12 +4470,7 @@ void UModularTestRunnerUIWidgetSpec::Define()
 				Manifest.Rows.Add(TestRow);
 			}
 
-			ModularTestRunnerUICore::FRunManifestRow TeardownRow = SetupRow;
-			TeardownRow.BroadcastKey = TEXT("ModularTest.Plugin.Suite.SuiteTeardown");
-			TeardownRow.RegisteredPath = TeardownRow.BroadcastKey;
-			TeardownRow.DisplayName = TEXT("SuiteTeardown");
-			TeardownRow.Kind = ModularTestRunnerUICore::ERunManifestRowKind::SuiteTeardown;
-			Manifest.Rows.Add(TeardownRow);
+			Manifest.Rows.Add(MakeManifestRow(TEXT("Plugin"), TEXT("Suite"), TEXT("SuiteTeardown"), ModularTestRunnerUICore::ERunManifestRowKind::SuiteTeardown));
 			Tabs->AddRunTab(MakeRunTabConfig(), Manifest);
 
 			ModularTestRunnerUICore::FRunTestState FailState;
@@ -4675,12 +4500,7 @@ void UModularTestRunnerUIWidgetSpec::Define()
 					SNew(STextBlock).Text(FText::FromString(TEXT("Tests content")))
 				];
 
-			const TSharedRef<SWindow> HostWindow = SNew(SWindow).ClientSize(FVector2D(800.0, 600.0)) [ Tabs ];
-			FSlateApplication::Get().AddWindow(HostWindow, false);
-			ON_SCOPE_EXIT
-			{
-				FSlateApplication::Get().DestroyWindowImmediately(HostWindow);
-			};
+			FWidgetHost Host(Tabs);
 
 			ModularTestRunnerUICore::FRunManifest Manifest;
 			const TCHAR* TestNames[] = { TEXT("FailingTest"), TEXT("WarningTest"), TEXT("PassingTest") };
@@ -4716,22 +4536,10 @@ void UModularTestRunnerUIWidgetSpec::Define()
 					SNew(STextBlock).Text(FText::FromString(TEXT("Tests content")))
 				];
 
-			const TSharedRef<SWindow> HostWindow = SNew(SWindow).ClientSize(FVector2D(800.0, 600.0)) [ Tabs ];
-			FSlateApplication::Get().AddWindow(HostWindow, false);
-			ON_SCOPE_EXIT
-			{
-				FSlateApplication::Get().DestroyWindowImmediately(HostWindow);
-			};
+			FWidgetHost Host(Tabs);
 
 			ModularTestRunnerUICore::FRunManifest Manifest;
-			ModularTestRunnerUICore::FRunManifestRow SetupRow;
-			SetupRow.BroadcastKey = TEXT("ModularTest.Plugin.Suite.SuiteSetup");
-			SetupRow.RegisteredPath = SetupRow.BroadcastKey;
-			SetupRow.DisplayName = TEXT("SuiteSetup");
-			SetupRow.SuiteDisplayName = TEXT("Suite");
-			SetupRow.PluginName = TEXT("Plugin");
-			SetupRow.Kind = ModularTestRunnerUICore::ERunManifestRowKind::SuiteSetup;
-			Manifest.Rows.Add(SetupRow);
+			Manifest.Rows.Add(MakeManifestRow(TEXT("Plugin"), TEXT("Suite"), TEXT("SuiteSetup"), ModularTestRunnerUICore::ERunManifestRowKind::SuiteSetup));
 
 			const double Durations[] = { 1.0, 5.0, 3.0 };
 			for (int32 TestIndex = 0; TestIndex < 3; ++TestIndex)
@@ -4778,12 +4586,7 @@ void UModularTestRunnerUIWidgetSpec::Define()
 					SNew(STextBlock).Text(FText::FromString(TEXT("Tests content")))
 				];
 
-			const TSharedRef<SWindow> HostWindow = SNew(SWindow).ClientSize(FVector2D(800.0, 600.0)) [ Tabs ];
-			FSlateApplication::Get().AddWindow(HostWindow, false);
-			ON_SCOPE_EXIT
-			{
-				FSlateApplication::Get().DestroyWindowImmediately(HostWindow);
-			};
+			FWidgetHost Host(Tabs);
 
 			ModularTestRunnerUICore::FRunManifest Manifest;
 			const TCHAR* SuiteNames[] = { TEXT("SuiteA"), TEXT("SuiteB") };
@@ -4834,40 +4637,14 @@ void UModularTestRunnerUIWidgetSpec::Define()
 					SNew(STextBlock).Text(FText::FromString(TEXT("Tests content")))
 				];
 
-			const TSharedRef<SWindow> HostWindow = SNew(SWindow).ClientSize(FVector2D(800.0, 600.0)) [ Tabs ];
-			FSlateApplication::Get().AddWindow(HostWindow, false);
-			ON_SCOPE_EXIT
-			{
-				FSlateApplication::Get().DestroyWindowImmediately(HostWindow);
-			};
+			FWidgetHost Host(Tabs);
 
 			const auto MakeLifecycleManifest = []() -> ModularTestRunnerUICore::FRunManifest
 			{
 				ModularTestRunnerUICore::FRunManifest Manifest;
-
-				ModularTestRunnerUICore::FRunManifestRow SetupRow;
-				SetupRow.BroadcastKey = TEXT("ModularTest.Plugin.Suite.SuiteSetup");
-				SetupRow.RegisteredPath = SetupRow.BroadcastKey;
-				SetupRow.DisplayName = TEXT("SuiteSetup");
-				SetupRow.SuiteDisplayName = TEXT("Suite");
-				SetupRow.PluginName = TEXT("Plugin");
-				SetupRow.Kind = ModularTestRunnerUICore::ERunManifestRowKind::SuiteSetup;
-				Manifest.Rows.Add(SetupRow);
-
-				ModularTestRunnerUICore::FRunManifestRow TestRow;
-				TestRow.BroadcastKey = TEXT("ModularTest.Plugin.Suite.SoleTest");
-				TestRow.RegisteredPath = TestRow.BroadcastKey;
-				TestRow.DisplayName = TEXT("SoleTest");
-				TestRow.SuiteDisplayName = TEXT("Suite");
-				TestRow.PluginName = TEXT("Plugin");
-				Manifest.Rows.Add(TestRow);
-
-				ModularTestRunnerUICore::FRunManifestRow TeardownRow = SetupRow;
-				TeardownRow.BroadcastKey = TEXT("ModularTest.Plugin.Suite.SuiteTeardown");
-				TeardownRow.RegisteredPath = TeardownRow.BroadcastKey;
-				TeardownRow.DisplayName = TEXT("SuiteTeardown");
-				TeardownRow.Kind = ModularTestRunnerUICore::ERunManifestRowKind::SuiteTeardown;
-				Manifest.Rows.Add(TeardownRow);
+				Manifest.Rows.Add(MakeManifestRow(TEXT("Plugin"), TEXT("Suite"), TEXT("SuiteSetup"), ModularTestRunnerUICore::ERunManifestRowKind::SuiteSetup));
+				Manifest.Rows.Add(MakeManifestRow(TEXT("Plugin"), TEXT("Suite"), TEXT("SoleTest")));
+				Manifest.Rows.Add(MakeManifestRow(TEXT("Plugin"), TEXT("Suite"), TEXT("SuiteTeardown"), ModularTestRunnerUICore::ERunManifestRowKind::SuiteTeardown));
 
 				return Manifest;
 			};
@@ -4913,32 +4690,11 @@ void UModularTestRunnerUIWidgetSpec::Define()
 					SNew(STextBlock).Text(FText::FromString(TEXT("Tests content")))
 				];
 
-			const TSharedRef<SWindow> HostWindow = SNew(SWindow).ClientSize(FVector2D(800.0, 600.0)) [ Tabs ];
-			FSlateApplication::Get().AddWindow(HostWindow, false);
-			ON_SCOPE_EXIT
-			{
-				FSlateApplication::Get().DestroyWindowImmediately(HostWindow);
-			};
+			FWidgetHost Host(Tabs);
 
 			ModularTestRunnerUICore::FRunManifest Manifest;
-
-			ModularTestRunnerUICore::FRunManifestRow SetupRow;
-			SetupRow.BroadcastKey = TEXT("ModularTest.Plugin.Suite.SuiteSetup");
-			SetupRow.RegisteredPath = SetupRow.BroadcastKey;
-			SetupRow.DisplayName = TEXT("SuiteSetup");
-			SetupRow.SuiteDisplayName = TEXT("Suite");
-			SetupRow.PluginName = TEXT("Plugin");
-			SetupRow.Kind = ModularTestRunnerUICore::ERunManifestRowKind::SuiteSetup;
-			Manifest.Rows.Add(SetupRow);
-
-			ModularTestRunnerUICore::FRunManifestRow TestRow;
-			TestRow.BroadcastKey = TEXT("ModularTest.Plugin.Suite.SoleTest");
-			TestRow.RegisteredPath = TestRow.BroadcastKey;
-			TestRow.DisplayName = TEXT("SoleTest");
-			TestRow.SuiteDisplayName = TEXT("Suite");
-			TestRow.PluginName = TEXT("Plugin");
-			Manifest.Rows.Add(TestRow);
-
+			Manifest.Rows.Add(MakeManifestRow(TEXT("Plugin"), TEXT("Suite"), TEXT("SuiteSetup"), ModularTestRunnerUICore::ERunManifestRowKind::SuiteSetup));
+			Manifest.Rows.Add(MakeManifestRow(TEXT("Plugin"), TEXT("Suite"), TEXT("SoleTest")));
 			Tabs->AddRunTab(MakeRunTabConfig(), Manifest);
 
 			ModularTestRunnerUICore::FRunTestState SetupFailure;
@@ -4965,21 +4721,10 @@ void UModularTestRunnerUIWidgetSpec::Define()
 					SNew(STextBlock).Text(FText::FromString(TEXT("Tests content")))
 				];
 
-			const TSharedRef<SWindow> HostWindow = SNew(SWindow).ClientSize(FVector2D(800.0, 600.0)) [ Tabs ];
-			FSlateApplication::Get().AddWindow(HostWindow, false);
-			ON_SCOPE_EXIT
-			{
-				FSlateApplication::Get().DestroyWindowImmediately(HostWindow);
-			};
+			FWidgetHost Host(Tabs);
 
 			ModularTestRunnerUICore::FRunManifest Manifest;
-			ModularTestRunnerUICore::FRunManifestRow TestRow;
-			TestRow.BroadcastKey = TEXT("ModularTest.Plugin.Suite.SoleTest");
-			TestRow.RegisteredPath = TestRow.BroadcastKey;
-			TestRow.DisplayName = TEXT("SoleTest");
-			TestRow.SuiteDisplayName = TEXT("Suite");
-			TestRow.PluginName = TEXT("Plugin");
-			Manifest.Rows.Add(TestRow);
+			Manifest.Rows.Add(MakeManifestRow(TEXT("Plugin"), TEXT("Suite"), TEXT("SoleTest")));
 			Tabs->AddRunTab(MakeRunTabConfig(), Manifest);
 
 			// No live snapshot on purpose: the poll can be a whole period stale when the boundary lands.
@@ -5008,12 +4753,7 @@ void UModularTestRunnerUIWidgetSpec::Define()
 					SNew(STextBlock).Text(FText::FromString(TEXT("Tests content")))
 				];
 
-			const TSharedRef<SWindow> HostWindow = SNew(SWindow).ClientSize(FVector2D(800.0, 600.0)) [ Tabs ];
-			FSlateApplication::Get().AddWindow(HostWindow, false);
-			ON_SCOPE_EXIT
-			{
-				FSlateApplication::Get().DestroyWindowImmediately(HostWindow);
-			};
+			FWidgetHost Host(Tabs);
 
 			ModularTestRunnerUICore::FRunManifest Manifest;
 			for (int32 TestIndex = 0; TestIndex < 3; ++TestIndex)
@@ -5056,7 +4796,65 @@ void UModularTestRunnerUIWidgetSpec::Define()
 			TEST_ASSERT_EQUAL_INT(TEXT("Later failures respect the opt-out"), FModularTestRunTabsTestAccessor::GetFilteredManifestRowNames(*Tabs, 0).Num(), 3);
 		});
 
-		It(TEXT("Widget_RunTabs_StuckRunningFlagMintsNoTab"), [this]()
+		It(TEXT("Widget_RunTabs_AcceptWhileLiveQueuesInsteadOfRefusing"), [this]()
+		{
+			TEST_REQUIRE_TRUE(TEXT("FSlateApplication is initialized before hosting the runner window"), FSlateApplication::IsInitialized());
+
+			const TSharedRef<FModularTestViewModel> ViewModel = MakeShared<FModularTestViewModel>();
+			const TSharedPtr<FSuiteItem> Suite = AttachFixtureSuite(ViewModel);
+			TEST_REQUIRE_TRUE(TEXT("The fixture viewmodel exposes a registry root to host the tree under"), Suite.IsValid());
+
+			const TSharedPtr<FTestCaseItem> Leaf = MakeTestLeaf(GetDefault<UModularTestRunnerUISmokeTest>());
+			Suite->AddChild(Leaf);
+
+			const TSharedRef<SModularTestRunnerWindow> Runner = SNew(SModularTestRunnerWindow).InjectedViewModel(ViewModel);
+			FRunnerWindowHost Host(Runner);
+
+			int32 DispatchCount = 0;
+			ViewModel->OnRunDispatched.AddLambda([&DispatchCount](const ModularTestRunnerUICore::FRunManifest&) { ++DispatchCount; });
+
+			int32 QueuedId = INDEX_NONE;
+			ViewModel->OnRunQueued.AddLambda([&QueuedId](const ModularTestRunnerUICore::FRunManifest& Queued) { QueuedId = Queued.QueueId; });
+
+			// The live run's tree state must survive the enqueue; only the later dispatch resets it.
+			Leaf->SetStatus(EAutomationState::Success);
+
+			FModularTestRunnerWindowTestAccessor::SetViewModelRunning(*Runner, true);
+			FModularTestRunnerWindowTestAccessor::HandleRunConfigAccepted(*Runner);
+
+			TEST_ASSERT_EQUAL_INT(TEXT("An accept during a live run parks in the queue"), ViewModel->GetQueuedRunCount(), 1);
+			TEST_ASSERT_EQUAL_INT(TEXT("Nothing dispatches until the live run releases the gate"), DispatchCount, 0);
+			TEST_ASSERT_TRUE(TEXT("The enqueue leaves the live run's results alone"), Leaf->GetStatus() == EAutomationState::Success);
+			TEST_ASSERT_TRUE(TEXT("The parked manifest carries the identity its dispatch answers to"), QueuedId != INDEX_NONE);
+		});
+
+		It(TEXT("Widget_RunTabs_DispatchUpgradesItsQueuedTab"), [this]()
+		{
+			TEST_REQUIRE_TRUE(TEXT("FSlateApplication is initialized before hosting the run tabs"), FSlateApplication::IsInitialized());
+
+			const TSharedRef<SModularTestRunTabs> Tabs = SNew(SModularTestRunTabs)
+				.TestsContent()
+				[
+					SNew(STextBlock).Text(FText::FromString(TEXT("Tests content")))
+				];
+			FWidgetHost Host(Tabs);
+
+			ModularTestRunnerUICore::FRunManifest Manifest;
+			Manifest.Rows.Add(MakeManifestRow(TEXT("Plugin"), TEXT("Suite"), TEXT("SoleTest")));
+			Manifest.QueueId = 7;
+
+			Tabs->AddQueuedTab(MakeRunTabConfig(), Manifest);
+			TEST_REQUIRE_TRUE(TEXT("The parked tab starts queued"), FModularTestRunTabsTestAccessor::IsRunTabQueued(*Tabs, 0));
+
+			Tabs->AddRunTab(MakeRunTabConfig(), Manifest);
+
+			TEST_ASSERT_EQUAL_INT(TEXT("The dispatch upgrades its queued tab instead of minting a twin"), FModularTestRunTabsTestAccessor::GetRunTabCount(*Tabs), 1);
+			TEST_ASSERT_FALSE(TEXT("The upgraded tab is no longer queued"), FModularTestRunTabsTestAccessor::IsRunTabQueued(*Tabs, 0));
+			TEST_ASSERT_TRUE(TEXT("The upgraded tab owns the live run"), FModularTestRunTabsTestAccessor::IsRunTabLive(*Tabs, 0));
+			TEST_ASSERT_FALSE(TEXT("The queued header gives way to the run header"), FModularTestRunTabsTestAccessor::GetRunTabHeaderText(*Tabs, 0).ToString().Contains(TEXT("Queued")));
+		});
+
+		It(TEXT("Widget_RunTabs_AcceptWhileLiveMintsAQueuedTab"), [this]()
 		{
 			TEST_REQUIRE_TRUE(TEXT("FSlateApplication is initialized before hosting the runner window"), FSlateApplication::IsInitialized());
 
@@ -5067,22 +4865,225 @@ void UModularTestRunnerUIWidgetSpec::Define()
 			Suite->AddChild(MakeTestLeaf(GetDefault<UModularTestRunnerUISmokeTest>()));
 
 			const TSharedRef<SModularTestRunnerWindow> Runner = SNew(SModularTestRunnerWindow).InjectedViewModel(ViewModel);
-			const TSharedRef<SWindow> HostWindow = SNew(SWindow).ClientSize(FVector2D(800.0, 600.0)) [ Runner ];
-			FSlateApplication::Get().AddWindow(HostWindow, false);
-			ON_SCOPE_EXIT
-			{
-				FSlateApplication::Get().DestroyWindowImmediately(HostWindow);
-				FModularTestRunnerWindowTestAccessor::ReleaseViewModel(*Runner);
-			};
+			FRunnerWindowHost Host(Runner);
 
-			// A wedged run flag refuses the dispatch, so no manifest broadcast fires and no tab may appear.
 			FModularTestRunnerWindowTestAccessor::SetViewModelRunning(*Runner, true);
 			FModularTestRunnerWindowTestAccessor::HandleRunConfigAccepted(*Runner);
 
 			const TSharedPtr<SModularTestRunTabs> Tabs = FModularTestRunnerWindowTestAccessor::GetRunTabs(*Runner);
 			TEST_REQUIRE_TRUE(TEXT("The window hosts the run tabs shell"), Tabs.IsValid());
 
-			TEST_ASSERT_EQUAL_INT(TEXT("A stuck running flag can no longer mint a tab"), FModularTestRunTabsTestAccessor::GetRunTabCount(*Tabs), 0);
+			TEST_REQUIRE_EQUAL_INT(TEXT("The parked run surfaces as a tab"), FModularTestRunTabsTestAccessor::GetRunTabCount(*Tabs), 1);
+			TEST_ASSERT_TRUE(TEXT("The new tab is queued, not live"), FModularTestRunTabsTestAccessor::IsRunTabQueued(*Tabs, 0));
+			TEST_ASSERT_TRUE(TEXT("A queued tab shows its place in line"), FModularTestRunTabsTestAccessor::GetRunTabHeaderText(*Tabs, 0).ToString().Contains(TEXT("Queued")));
+		});
+
+		It(TEXT("Widget_RunTabs_ClosingAQueuedTabDequeuesIt"), [this]()
+		{
+			TEST_REQUIRE_TRUE(TEXT("FSlateApplication is initialized before hosting the runner window"), FSlateApplication::IsInitialized());
+
+			const TSharedRef<FModularTestViewModel> ViewModel = MakeShared<FModularTestViewModel>();
+			const TSharedPtr<FSuiteItem> Suite = AttachFixtureSuite(ViewModel);
+			TEST_REQUIRE_TRUE(TEXT("The fixture viewmodel exposes a registry root to host the tree under"), Suite.IsValid());
+
+			Suite->AddChild(MakeTestLeaf(GetDefault<UModularTestRunnerUISmokeTest>()));
+
+			const TSharedRef<SModularTestRunnerWindow> Runner = SNew(SModularTestRunnerWindow).InjectedViewModel(ViewModel);
+			FRunnerWindowHost Host(Runner);
+
+			FModularTestRunnerWindowTestAccessor::SetViewModelRunning(*Runner, true);
+			FModularTestRunnerWindowTestAccessor::HandleRunConfigAccepted(*Runner);
+
+			const TSharedPtr<SModularTestRunTabs> Tabs = FModularTestRunnerWindowTestAccessor::GetRunTabs(*Runner);
+			TEST_REQUIRE_TRUE(TEXT("The window hosts the run tabs shell"), Tabs.IsValid());
+			TEST_REQUIRE_EQUAL_INT(TEXT("The accept parked one run"), ViewModel->GetQueuedRunCount(), 1);
+			TEST_REQUIRE_EQUAL_INT(TEXT("The parked run surfaces as a tab"), FModularTestRunTabsTestAccessor::GetRunTabCount(*Tabs), 1);
+
+			FModularTestRunTabsTestAccessor::ClickCloseRunTab(*Tabs, 0);
+
+			TEST_ASSERT_EQUAL_INT(TEXT("Closing the queued tab removes it from the strip"), FModularTestRunTabsTestAccessor::GetRunTabCount(*Tabs), 0);
+			TEST_ASSERT_EQUAL_INT(TEXT("Closing the queued tab pulls its run out of the line"), ViewModel->GetQueuedRunCount(), 0);
+		});
+
+		It(TEXT("Widget_RunConfig_PopupQueuesWhileARunIsLive"), [this]()
+		{
+			TEST_REQUIRE_TRUE(TEXT("FSlateApplication is initialized before hosting the runner window"), FSlateApplication::IsInitialized());
+
+			const TSharedRef<FModularTestViewModel> ViewModel = MakeShared<FModularTestViewModel>();
+			const TSharedPtr<FSuiteItem> Suite = AttachFixtureSuite(ViewModel);
+			TEST_REQUIRE_TRUE(TEXT("The fixture viewmodel exposes a registry root to host the tree under"), Suite.IsValid());
+
+			Suite->AddChild(MakeTestLeaf(GetDefault<UModularTestRunnerUISmokeTest>()));
+
+			const TSharedRef<SModularTestRunnerWindow> Runner = SNew(SModularTestRunnerWindow).InjectedViewModel(ViewModel);
+			FRunnerWindowHost Host(Runner);
+			ON_SCOPE_EXIT
+			{
+				DestroyRunConfigDialog(*Runner);
+			};
+
+			FModularTestRunnerWindowTestAccessor::PauseLiveStatusPolling(*Runner);
+
+			FModularTestRunnerWindowTestAccessor::SetViewModelRunning(*Runner, true);
+			FModularTestRunnerWindowTestAccessor::OpenRunConfigDialog(*Runner);
+
+			const TSharedPtr<SModularTestRunConfigDialog> Dialog = FindRunConfigDialog(*Runner);
+			TEST_REQUIRE_TRUE(TEXT("The run config popup opens while a run is live"), Dialog.IsValid());
+
+			TEST_ASSERT_EQUAL_STRING(TEXT("The accept button offers to queue behind the live run"), FModularTestRunConfigDialogTestAccessor::GetRunButtonText(*Dialog).ToString(), TEXT("Queue"));
+			TEST_ASSERT_TRUE(TEXT("Queueing stays enabled while a run is live"), FModularTestRunConfigDialogTestAccessor::IsRunEnabled(*Dialog));
+
+			// A stop is in flight; queueing another run must not repaint the cancel away.
+			FModularTestRunnerWindowTestAccessor::SetLiveStatusSnapshot(*Runner, MakeRunningStatus(TEXT("RunTest"), 5.0, 0.0));
+			FModularTestRunnerWindowTestAccessor::SetCancelRequested(*Runner, true);
+
+			FModularTestRunConfigDialogTestAccessor::OnClickRun(*Dialog);
+
+			TEST_ASSERT_EQUAL_INT(TEXT("The accept parked the run behind the live one"), ViewModel->GetQueuedRunCount(), 1);
+			TEST_ASSERT_EQUAL_STRING(TEXT("The live run's cancel stays painted through the enqueue"), FModularTestRunnerWindowTestAccessor::GetLiveStatusHeadline(*Runner).ToString(), TEXT("Cancelling..."));
+		});
+
+		It(TEXT("Widget_RunTabs_AdvanceWaitsForTheRunBoundary"), [this]()
+		{
+			// The queued plugin name resolves to nothing, so the advance exercises the real dispatch path and refuses harmlessly.
+			AddExpectedError(TEXT("No TestConfig found for 'NoSuchQueuePlugin'"), -1);
+
+			const TSharedRef<FModularTestViewModel> ViewModel = MakeShared<FModularTestViewModel>();
+
+			ModularTestRunnerUICore::FRunManifest QueuedManifest;
+			QueuedManifest.Rows.Add(MakeManifestRow(TEXT("NoSuchQueuePlugin"), TEXT("Suite"), TEXT("SoleTest")));
+			QueuedManifest.RunCount = 1;
+			FModularTestRunnerWindowTestAccessor::QueueRunForTest(*ViewModel, QueuedManifest);
+
+			FModularTestRunnerWindowTestAccessor::DriveViewModelBeforeAllTests(*ViewModel);
+			FModularTestRunnerWindowTestAccessor::DriveViewModelAfterAllTests(*ViewModel);
+
+			// The finishing run still owes its deferred teardown report at the gate release; only its boundary frees the queue.
+			TEST_ASSERT_EQUAL_INT(TEXT("The gate release alone leaves the queue parked"), ViewModel->GetQueuedRunCount(), 1);
+
+			FModularTestPhaseEvent RunCompleted;
+			RunCompleted.Type = EModularTestPhaseEventType::RunCompleted;
+			RunCompleted.Outcome = EModularTestPhaseOutcome::Completed;
+			FModularTestRunnerWindowTestAccessor::DriveViewModelPhaseEvent(*ViewModel, RunCompleted);
+
+			TEST_ASSERT_EQUAL_INT(TEXT("The boundary schedules the advance instead of dispatching inside its own broadcast"), ViewModel->GetQueuedRunCount(), 1);
+
+			FModularTestRunnerWindowTestAccessor::DriveViewModelQueueAdvanceTick(*ViewModel);
+
+			TEST_ASSERT_EQUAL_INT(TEXT("The deferred advance drains the queue"), ViewModel->GetQueuedRunCount(), 0);
+		});
+
+		It(TEXT("Widget_RunTabs_ClosingAQueuedTabRenumbersTheLine"), [this]()
+		{
+			TEST_REQUIRE_TRUE(TEXT("FSlateApplication is initialized before hosting the run tabs"), FSlateApplication::IsInitialized());
+
+			const TSharedRef<SModularTestRunTabs> Tabs = SNew(SModularTestRunTabs)
+				.TestsContent()
+				[
+					SNew(STextBlock).Text(FText::FromString(TEXT("Tests content")))
+				];
+			FWidgetHost Host(Tabs);
+
+			ModularTestRunnerUICore::FRunManifest FirstManifest;
+			FirstManifest.Rows.Add(MakeManifestRow(TEXT("Plugin"), TEXT("SuiteA"), TEXT("SoleTest")));
+			FirstManifest.QueueId = 11;
+			Tabs->AddQueuedTab(MakeRunTabConfig(), FirstManifest);
+
+			ModularTestRunnerUICore::FRunManifest SecondManifest;
+			SecondManifest.Rows.Add(MakeManifestRow(TEXT("Plugin"), TEXT("SuiteB"), TEXT("SoleTest")));
+			SecondManifest.QueueId = 12;
+			Tabs->AddQueuedTab(MakeRunTabConfig(), SecondManifest);
+			TEST_REQUIRE_TRUE(TEXT("The second arrival takes the second place in line"), FModularTestRunTabsTestAccessor::GetRunTabHeaderText(*Tabs, 1).ToString().Contains(TEXT("#2")));
+
+			FModularTestRunTabsTestAccessor::ClickCloseRunTab(*Tabs, 0);
+
+			TEST_ASSERT_TRUE(TEXT("The survivor moves up when the head of the line closes"), FModularTestRunTabsTestAccessor::GetRunTabHeaderText(*Tabs, 0).ToString().Contains(TEXT("#1")));
+		});
+
+		It(TEXT("Widget_RunTabs_QueuedTabShowsNoClock"), [this]()
+		{
+			TEST_REQUIRE_TRUE(TEXT("FSlateApplication is initialized before hosting the run tabs"), FSlateApplication::IsInitialized());
+
+			const TSharedRef<SModularTestRunTabs> Tabs = SNew(SModularTestRunTabs)
+				.TestsContent()
+				[
+					SNew(STextBlock).Text(FText::FromString(TEXT("Tests content")))
+				];
+			FWidgetHost Host(Tabs);
+
+			ModularTestRunnerUICore::FRunManifest Manifest;
+			Manifest.Rows.Add(MakeManifestRow(TEXT("Plugin"), TEXT("Suite"), TEXT("SoleTest")));
+			Manifest.QueueId = 3;
+			Tabs->AddQueuedTab(MakeRunTabConfig(), Manifest);
+
+			TEST_ASSERT_TRUE(TEXT("A run that has not started owns no clock"), FModularTestRunTabsTestAccessor::GetRunTabElapsedText(*Tabs, 0).IsEmpty());
+		});
+
+		It(TEXT("Widget_RunTabs_RefusedQueuedDispatchFreezesItsTab"), [this]()
+		{
+			TEST_REQUIRE_TRUE(TEXT("FSlateApplication is initialized before hosting the runner window"), FSlateApplication::IsInitialized());
+
+			// The queued plugin name resolves to nothing, so the advance exercises the real dispatch path and refuses harmlessly.
+			AddExpectedError(TEXT("No TestConfig found for 'NoSuchQueuePlugin'"), -1);
+
+			const TSharedRef<FModularTestViewModel> ViewModel = MakeShared<FModularTestViewModel>();
+			const TSharedRef<SModularTestRunnerWindow> Runner = SNew(SModularTestRunnerWindow).InjectedViewModel(ViewModel);
+			FRunnerWindowHost Host(Runner);
+
+			ModularTestRunnerUICore::FRunManifest QueuedManifest;
+			QueuedManifest.Rows.Add(MakeManifestRow(TEXT("NoSuchQueuePlugin"), TEXT("Suite"), TEXT("SoleTest")));
+			QueuedManifest.RunCount = 1;
+			QueuedManifest.QueueId = 9;
+
+			const TSharedPtr<SModularTestRunTabs> Tabs = FModularTestRunnerWindowTestAccessor::GetRunTabs(*Runner);
+			TEST_REQUIRE_TRUE(TEXT("The window hosts the run tabs shell"), Tabs.IsValid());
+
+			Tabs->AddQueuedTab(MakeRunTabConfig(), QueuedManifest);
+			FModularTestRunnerWindowTestAccessor::QueueRunForTest(*ViewModel, QueuedManifest);
+
+			FModularTestRunnerWindowTestAccessor::DriveViewModelBeforeAllTests(*ViewModel);
+			FModularTestRunnerWindowTestAccessor::DriveViewModelAfterAllTests(*ViewModel);
+
+			FModularTestPhaseEvent RunCompleted;
+			RunCompleted.Type = EModularTestPhaseEventType::RunCompleted;
+			RunCompleted.Outcome = EModularTestPhaseOutcome::Completed;
+			FModularTestRunnerWindowTestAccessor::DriveViewModelPhaseEvent(*ViewModel, RunCompleted);
+			FModularTestRunnerWindowTestAccessor::DriveViewModelQueueAdvanceTick(*ViewModel);
+
+			TEST_ASSERT_EQUAL_INT(TEXT("The refused run leaves the queue"), ViewModel->GetQueuedRunCount(), 0);
+			TEST_ASSERT_FALSE(TEXT("The refused tab is no longer waiting in line"), FModularTestRunTabsTestAccessor::IsRunTabQueued(*Tabs, 0));
+			TEST_ASSERT_FALSE(TEXT("The refused tab never went live"), FModularTestRunTabsTestAccessor::IsRunTabLive(*Tabs, 0));
+			TEST_ASSERT_TRUE(TEXT("The refused tab says it never started"), FModularTestRunTabsTestAccessor::GetRunTabHeaderText(*Tabs, 0).ToString().Contains(TEXT("Did not start")));
+		});
+
+		It(TEXT("Widget_RunTabs_RunGateReleaseDispatchesTheNextQueuedRun"), [this]()
+		{
+			// The queued plugin name resolves to nothing, so the advance exercises the real dispatch path and refuses harmlessly.
+			AddExpectedError(TEXT("No TestConfig found for 'NoSuchQueuePlugin'"), -1);
+
+			const TSharedRef<FModularTestViewModel> ViewModel = MakeShared<FModularTestViewModel>();
+
+			ModularTestRunnerUICore::FRunManifest QueuedManifest;
+			QueuedManifest.Rows.Add(MakeManifestRow(TEXT("NoSuchQueuePlugin"), TEXT("Suite"), TEXT("SoleTest")));
+			QueuedManifest.RunCount = 1;
+			FModularTestRunnerWindowTestAccessor::QueueRunForTest(*ViewModel, QueuedManifest);
+			TEST_REQUIRE_EQUAL_INT(TEXT("The synthetic run is parked"), ViewModel->GetQueuedRunCount(), 1);
+
+			int32 RunStateChanges = 0;
+			ViewModel->OnRunStateChanged.AddLambda([&RunStateChanges]() { ++RunStateChanges; });
+
+			FModularTestRunnerWindowTestAccessor::DriveViewModelBeforeAllTests(*ViewModel);
+			FModularTestRunnerWindowTestAccessor::DriveViewModelAfterAllTests(*ViewModel);
+
+			FModularTestPhaseEvent RunCompleted;
+			RunCompleted.Type = EModularTestPhaseEventType::RunCompleted;
+			RunCompleted.Outcome = EModularTestPhaseOutcome::Completed;
+			FModularTestRunnerWindowTestAccessor::DriveViewModelPhaseEvent(*ViewModel, RunCompleted);
+			FModularTestRunnerWindowTestAccessor::DriveViewModelQueueAdvanceTick(*ViewModel);
+
+			TEST_ASSERT_EQUAL_INT(TEXT("The run-gate release drains the queue"), ViewModel->GetQueuedRunCount(), 0);
+			TEST_ASSERT_TRUE(TEXT("The queued manifest reached the dispatch path"), RunStateChanges >= 1);
+			TEST_ASSERT_FALSE(TEXT("A refused queued dispatch releases the run gate"), ViewModel->IsRunning());
 		});
 
 		It(TEXT("Widget_RunTabs_RefusedDispatchLeavesNoTab"), [this]()
@@ -5091,13 +5092,7 @@ void UModularTestRunnerUIWidgetSpec::Define()
 
 			const TSharedRef<FModularTestViewModel> ViewModel = MakeShared<FModularTestViewModel>();
 			const TSharedRef<SModularTestRunnerWindow> Runner = SNew(SModularTestRunnerWindow).InjectedViewModel(ViewModel);
-			const TSharedRef<SWindow> HostWindow = SNew(SWindow).ClientSize(FVector2D(800.0, 600.0)) [ Runner ];
-			FSlateApplication::Get().AddWindow(HostWindow, false);
-			ON_SCOPE_EXIT
-			{
-				FSlateApplication::Get().DestroyWindowImmediately(HostWindow);
-				FModularTestRunnerWindowTestAccessor::ReleaseViewModel(*Runner);
-			};
+			FRunnerWindowHost Host(Runner);
 
 			TEST_REQUIRE_FALSE(TEXT("Nothing is checked, so the accept's dispatch will refuse"), ViewModel->CanRun());
 
@@ -5116,13 +5111,7 @@ void UModularTestRunnerUIWidgetSpec::Define()
 
 			const TSharedRef<FModularTestViewModel> ViewModel = MakeShared<FModularTestViewModel>();
 			const TSharedRef<SModularTestRunnerWindow> Runner = SNew(SModularTestRunnerWindow).InjectedViewModel(ViewModel);
-			const TSharedRef<SWindow> HostWindow = SNew(SWindow).ClientSize(FVector2D(800.0, 600.0)) [ Runner ];
-			FSlateApplication::Get().AddWindow(HostWindow, false);
-			ON_SCOPE_EXIT
-			{
-				FSlateApplication::Get().DestroyWindowImmediately(HostWindow);
-				FModularTestRunnerWindowTestAccessor::ReleaseViewModel(*Runner);
-			};
+			FRunnerWindowHost Host(Runner);
 
 			FModularTestRunnerWindowTestAccessor::PauseLiveStatusPolling(*Runner);
 
@@ -5147,13 +5136,7 @@ void UModularTestRunnerUIWidgetSpec::Define()
 			Suite->AddChild(MakeTestLeaf(GetDefault<UModularTestRunnerUISmokeTest>()));
 
 			const TSharedRef<SModularTestRunnerWindow> Runner = SNew(SModularTestRunnerWindow).InjectedViewModel(ViewModel);
-			const TSharedRef<SWindow> HostWindow = SNew(SWindow).ClientSize(FVector2D(800.0, 600.0)) [ Runner ];
-			FSlateApplication::Get().AddWindow(HostWindow, false);
-			ON_SCOPE_EXIT
-			{
-				FSlateApplication::Get().DestroyWindowImmediately(HostWindow);
-				FModularTestRunnerWindowTestAccessor::ReleaseViewModel(*Runner);
-			};
+			FRunnerWindowHost Host(Runner);
 
 			FModularTestRunnerWindowTestAccessor::PauseLiveStatusPolling(*Runner);
 
@@ -5170,7 +5153,7 @@ void UModularTestRunnerUIWidgetSpec::Define()
 			TEST_ASSERT_TRUE(TEXT("An idle snapshot while the run has not started reporting leaves the tab live, because the dispatch can lag the accept"), FModularTestRunTabsTestAccessor::IsRunTabLive(*Tabs, 0));
 
 			FModularTestRunnerWindowTestAccessor::ApplyLiveStatusSnapshot(*Runner, MakeRunningStatus(TEXT("RunTest"), 5.0, 0.0));
-			TEST_ASSERT_EQUAL_STRING(TEXT("A running snapshot lands its counts and phase on the live tab"), FModularTestRunTabsTestAccessor::GetRunTabProgressText(*Tabs, 0).ToString(), TEXT("2 / 12 checks - RunTest"));
+			TEST_ASSERT_EQUAL_STRING(TEXT("A running snapshot lands its counts and phase on the live tab"), FModularTestRunTabsTestAccessor::GetRunTabProgressText(*Tabs, 0).ToString(), TEXT("2 / 12 tests - RunTest"));
 
 			// The viewmodel flag stays staged, so only the reported run going idle can be what freezes the tab here.
 			FModularTestRunnerWindowTestAccessor::ApplyLiveStatusSnapshot(*Runner, FModularTestLiveStatus());
@@ -5200,18 +5183,13 @@ void UModularTestRunnerUIWidgetSpec::Define()
 					SNew(STextBlock).Text(FText::FromString(TEXT("Tests content")))
 				];
 
-			const TSharedRef<SWindow> HostWindow = SNew(SWindow).ClientSize(FVector2D(800.0, 600.0)) [ Tabs ];
-			FSlateApplication::Get().AddWindow(HostWindow, false);
-			ON_SCOPE_EXIT
-			{
-				FSlateApplication::Get().DestroyWindowImmediately(HostWindow);
-			};
+			FWidgetHost Host(Tabs);
 
 			Tabs->AddRunTab(MakeRunTabConfig());
 			TEST_REQUIRE_EQUAL_INT(TEXT("The first run created its tab"), FModularTestRunTabsTestAccessor::GetRunTabCount(*Tabs), 1);
 
 			Tabs->UpdateLiveProgress(MakeRunningStatus(TEXT("RunTest"), 5.0, 0.0));
-			TEST_ASSERT_EQUAL_STRING(TEXT("Pushed progress lands on the live tab"), FModularTestRunTabsTestAccessor::GetRunTabProgressText(*Tabs, 0).ToString(), TEXT("2 / 12 checks - RunTest"));
+			TEST_ASSERT_EQUAL_STRING(TEXT("Pushed progress lands on the live tab"), FModularTestRunTabsTestAccessor::GetRunTabProgressText(*Tabs, 0).ToString(), TEXT("2 / 12 tests - RunTest"));
 
 			FModularTestRunTabConfig PassesConfig = MakeRunTabConfig();
 			PassesConfig.RunCount = 3;
@@ -5229,7 +5207,7 @@ void UModularTestRunnerUIWidgetSpec::Define()
 			SecondProgress.CompletedTests = 7;
 			Tabs->UpdateLiveProgress(SecondProgress);
 
-			TEST_ASSERT_EQUAL_STRING(TEXT("New progress lands on the new live tab, divided into its passes"), FModularTestRunTabsTestAccessor::GetRunTabProgressText(*Tabs, 1).ToString(), TEXT("pass 1/3 - 7 / 12 checks - SuiteSetup"));
+			TEST_ASSERT_EQUAL_STRING(TEXT("New progress lands on the new live tab, against the pass it reports"), FModularTestRunTabsTestAccessor::GetRunTabProgressText(*Tabs, 1).ToString(), TEXT("pass 1/3 - 7 / 12 tests - SuiteSetup"));
 			TEST_ASSERT_EQUAL_INT(TEXT("The new run's progress never mutates the frozen tab"), FModularTestRunTabsTestAccessor::GetRunTabCompletedTests(*Tabs, 0), 2);
 
 			Tabs->FreezeLiveTab();
@@ -5252,12 +5230,7 @@ void UModularTestRunnerUIWidgetSpec::Define()
 					SNew(STextBlock).Text(FText::FromString(TEXT("Tests content")))
 				];
 
-			const TSharedRef<SWindow> HostWindow = SNew(SWindow).ClientSize(FVector2D(800.0, 600.0)) [ Tabs ];
-			FSlateApplication::Get().AddWindow(HostWindow, false);
-			ON_SCOPE_EXIT
-			{
-				FSlateApplication::Get().DestroyWindowImmediately(HostWindow);
-			};
+			FWidgetHost Host(Tabs);
 
 			Tabs->AddRunTab(MakeRunTabConfig());
 			TEST_REQUIRE_EQUAL_INT(TEXT("The run created its tab"), FModularTestRunTabsTestAccessor::GetRunTabCount(*Tabs), 1);
@@ -5291,12 +5264,7 @@ void UModularTestRunnerUIWidgetSpec::Define()
 					SNew(STextBlock).Text(FText::FromString(TEXT("Tests content")))
 				];
 
-			const TSharedRef<SWindow> HostWindow = SNew(SWindow).ClientSize(FVector2D(800.0, 600.0)) [ Tabs ];
-			FSlateApplication::Get().AddWindow(HostWindow, false);
-			ON_SCOPE_EXIT
-			{
-				FSlateApplication::Get().DestroyWindowImmediately(HostWindow);
-			};
+			FWidgetHost Host(Tabs);
 
 			Tabs->AddRunTab(MakeRunTabConfig());
 			Tabs->FreezeLiveTab();
@@ -5339,12 +5307,7 @@ void UModularTestRunnerUIWidgetSpec::Define()
 					SNew(STextBlock).Text(FText::FromString(TEXT("Tests content")))
 				];
 
-			const TSharedRef<SWindow> HostWindow = SNew(SWindow).ClientSize(FVector2D(800.0, 600.0)) [ Tabs ];
-			FSlateApplication::Get().AddWindow(HostWindow, false);
-			ON_SCOPE_EXIT
-			{
-				FSlateApplication::Get().DestroyWindowImmediately(HostWindow);
-			};
+			FWidgetHost Host(Tabs);
 
 			Tabs->AddRunTab(MakeRunTabConfig());
 			TEST_REQUIRE_EQUAL_INT(TEXT("The run created its tab"), FModularTestRunTabsTestAccessor::GetRunTabCount(*Tabs), 1);
@@ -5358,6 +5321,78 @@ void UModularTestRunnerUIWidgetSpec::Define()
 			Tabs->FreezeLiveTab();
 			TEST_ASSERT_TRUE(TEXT("A finished run offers no Stop"), FModularTestRunTabsTestAccessor::GetStopButtonVisibility(*Tabs, 0) == EVisibility::Collapsed);
 		});
+
+		It(TEXT("Widget_LiveRunTabCarriesAStatusIconAndStaysMarkedWhenUnselected"), [this]()
+		{
+			TEST_REQUIRE_TRUE(TEXT("FSlateApplication is initialized before hosting the run tabs"), FSlateApplication::IsInitialized());
+
+			const TSharedRef<SModularTestRunTabs> Tabs = SNew(SModularTestRunTabs);
+			FWidgetHost Host(Tabs);
+
+			Tabs->AddRunTab(MakeRunTabConfig());
+			TEST_REQUIRE_EQUAL_INT(TEXT("The run created its tab"), FModularTestRunTabsTestAccessor::GetRunTabCount(*Tabs), 1);
+			TEST_REQUIRE_TRUE(TEXT("The new tab is the live one"), FModularTestRunTabsTestAccessor::IsRunTabLive(*Tabs, 0));
+
+			// A live tab with no glyph at all reads as an inert label; every other tab in the strip carries one.
+			TEST_ASSERT_TRUE(TEXT("A live run tab shows a status glyph"), FModularTestRunTabsTestAccessor::GetRunTabOutcomeIconVisibility(*Tabs, 0) == EVisibility::Visible);
+			TEST_ASSERT_TRUE(TEXT("A live run tab marks itself as running"), FModularTestRunTabsTestAccessor::GetRunTabLiveIndicatorVisibility(*Tabs, 0) == EVisibility::Visible);
+			TEST_ASSERT_TRUE(TEXT("A live tab wears the in-process glyph, not the not-run glyph of a parked run"), FModularTestRunTabsTestAccessor::GetRunTabOutcomeBrush(*Tabs, 0) == ModularTestRunnerUICore::GetTestStatusBrush(EAutomationState::InProcess));
+
+			FModularTestRunTabsTestAccessor::SelectTestsTab(*Tabs);
+
+			TEST_REQUIRE_TRUE(TEXT("The tests tab is now the active one"), FModularTestRunTabsTestAccessor::GetRunTabCheckState(*Tabs, 0) == ECheckBoxState::Unchecked);
+			TEST_ASSERT_TRUE(TEXT("Switching away keeps the running mark on the live tab"), FModularTestRunTabsTestAccessor::GetRunTabLiveIndicatorVisibility(*Tabs, 0) == EVisibility::Visible);
+
+			Tabs->FreezeLiveTab();
+
+			TEST_ASSERT_TRUE(TEXT("A finished tab drops the running mark"), FModularTestRunTabsTestAccessor::GetRunTabLiveIndicatorVisibility(*Tabs, 0) == EVisibility::Collapsed);
+			TEST_ASSERT_TRUE(TEXT("A finished tab keeps its outcome glyph"), FModularTestRunTabsTestAccessor::GetRunTabOutcomeIconVisibility(*Tabs, 0) == EVisibility::Visible);
+		});
+
+		It(TEXT("Widget_LiveRunTabDoesNotClaimSuccessWhileTestsStillPass"), [this]()
+		{
+			TEST_REQUIRE_TRUE(TEXT("FSlateApplication is initialized before hosting the runner window"), FSlateApplication::IsInitialized());
+
+			const TSharedRef<FModularTestViewModel> ViewModel = MakeShared<FModularTestViewModel>();
+			const TSharedRef<SModularTestRunnerWindow> Runner = SNew(SModularTestRunnerWindow).InjectedViewModel(ViewModel);
+			FRunnerWindowHost Host(Runner);
+
+			ModularTestRunnerUICore::FRunManifest Manifest;
+			ModularTestRunnerUICore::FRunManifestRow PassingRow;
+			PassingRow.BroadcastKey = TEXT("ModularTest.Plugin.Suite.PassingTest");
+			PassingRow.DisplayName = TEXT("PassingTest");
+			PassingRow.SuiteDisplayName = TEXT("Suite");
+			PassingRow.PluginName = TEXT("Plugin");
+			Manifest.Rows.Add(PassingRow);
+
+			ModularTestRunnerUICore::FRunManifestRow LaterRow;
+			LaterRow.BroadcastKey = TEXT("ModularTest.Plugin.Suite.LaterTest");
+			LaterRow.DisplayName = TEXT("LaterTest");
+			LaterRow.SuiteDisplayName = TEXT("Suite");
+			LaterRow.PluginName = TEXT("Plugin");
+			Manifest.Rows.Add(LaterRow);
+
+			ViewModel->OnRunDispatched.Broadcast(Manifest);
+
+			const TSharedPtr<SModularTestRunTabs> Tabs = FModularTestRunnerWindowTestAccessor::GetRunTabs(*Runner);
+			TEST_REQUIRE_TRUE(TEXT("The window hosts the run tabs shell"), Tabs.IsValid());
+			TEST_REQUIRE_TRUE(TEXT("The dispatched run owns a live tab"), FModularTestRunTabsTestAccessor::IsRunTabLive(*Tabs, 0));
+
+			ModularTestRunnerUICore::FRunTestState PassState;
+			PassState.BroadcastKey = PassingRow.BroadcastKey;
+			PassState.Status = EAutomationState::Success;
+			ViewModel->OnRunTestStateChanged.Broadcast(PassState);
+
+			// The tally accumulates from the first result, so a tally-driven glyph declares success with tests still queued.
+			TEST_ASSERT_TRUE(TEXT("A live tab with passes so far still wears the in-process glyph"), FModularTestRunTabsTestAccessor::GetRunTabOutcomeBrush(*Tabs, 0) == ModularTestRunnerUICore::GetTestStatusBrush(EAutomationState::InProcess));
+
+			ModularTestRunnerUICore::FRunTestState FailState;
+			FailState.BroadcastKey = LaterRow.BroadcastKey;
+			FailState.Status = EAutomationState::Fail;
+			ViewModel->OnRunTestStateChanged.Broadcast(FailState);
+
+			TEST_ASSERT_TRUE(TEXT("A failure still overrides the in-process glyph mid-run"), FModularTestRunTabsTestAccessor::GetRunTabOutcomeBrush(*Tabs, 0) == ModularTestRunnerUICore::GetTestStatusBrush(EAutomationState::Fail));
+		});
 	});
 
 	Describe(TEXT("LiveStatusRow"), [this]()
@@ -5368,13 +5403,7 @@ void UModularTestRunnerUIWidgetSpec::Define()
 
 			const TSharedRef<FModularTestViewModel> ViewModel = MakeShared<FModularTestViewModel>();
 			const TSharedRef<SModularTestRunnerWindow> Runner = SNew(SModularTestRunnerWindow).InjectedViewModel(ViewModel);
-			const TSharedRef<SWindow> HostWindow = SNew(SWindow).ClientSize(FVector2D(800.0, 600.0)) [ Runner ];
-			FSlateApplication::Get().AddWindow(HostWindow, false);
-			ON_SCOPE_EXIT
-			{
-				FSlateApplication::Get().DestroyWindowImmediately(HostWindow);
-				FModularTestRunnerWindowTestAccessor::ReleaseViewModel(*Runner);
-			};
+			FRunnerWindowHost Host(Runner);
 
 			FModularTestRunnerWindowTestAccessor::PauseLiveStatusPolling(*Runner);
 
@@ -5396,13 +5425,7 @@ void UModularTestRunnerUIWidgetSpec::Define()
 
 			const TSharedRef<FModularTestViewModel> ViewModel = MakeShared<FModularTestViewModel>();
 			const TSharedRef<SModularTestRunnerWindow> Runner = SNew(SModularTestRunnerWindow).InjectedViewModel(ViewModel);
-			const TSharedRef<SWindow> HostWindow = SNew(SWindow).ClientSize(FVector2D(800.0, 600.0)) [ Runner ];
-			FSlateApplication::Get().AddWindow(HostWindow, false);
-			ON_SCOPE_EXIT
-			{
-				FSlateApplication::Get().DestroyWindowImmediately(HostWindow);
-				FModularTestRunnerWindowTestAccessor::ReleaseViewModel(*Runner);
-			};
+			FRunnerWindowHost Host(Runner);
 
 			FModularTestRunnerWindowTestAccessor::PauseLiveStatusPolling(*Runner);
 
@@ -5454,13 +5477,7 @@ void UModularTestRunnerUIWidgetSpec::Define()
 
 			const TSharedRef<FModularTestViewModel> ViewModel = MakeShared<FModularTestViewModel>();
 			const TSharedRef<SModularTestRunnerWindow> Runner = SNew(SModularTestRunnerWindow).InjectedViewModel(ViewModel);
-			const TSharedRef<SWindow> HostWindow = SNew(SWindow).ClientSize(FVector2D(800.0, 600.0)) [ Runner ];
-			FSlateApplication::Get().AddWindow(HostWindow, false);
-			ON_SCOPE_EXIT
-			{
-				FSlateApplication::Get().DestroyWindowImmediately(HostWindow);
-				FModularTestRunnerWindowTestAccessor::ReleaseViewModel(*Runner);
-			};
+			FRunnerWindowHost Host(Runner);
 
 			FModularTestRunnerWindowTestAccessor::PauseLiveStatusPolling(*Runner);
 
@@ -5486,13 +5503,7 @@ void UModularTestRunnerUIWidgetSpec::Define()
 
 			const TSharedRef<FModularTestViewModel> ViewModel = MakeShared<FModularTestViewModel>();
 			const TSharedRef<SModularTestRunnerWindow> Runner = SNew(SModularTestRunnerWindow).InjectedViewModel(ViewModel);
-			const TSharedRef<SWindow> HostWindow = SNew(SWindow).ClientSize(FVector2D(800.0, 600.0)) [ Runner ];
-			FSlateApplication::Get().AddWindow(HostWindow, false);
-			ON_SCOPE_EXIT
-			{
-				FSlateApplication::Get().DestroyWindowImmediately(HostWindow);
-				FModularTestRunnerWindowTestAccessor::ReleaseViewModel(*Runner);
-			};
+			FRunnerWindowHost Host(Runner);
 
 			FModularTestRunnerWindowTestAccessor::PauseLiveStatusPolling(*Runner);
 
@@ -5514,13 +5525,7 @@ void UModularTestRunnerUIWidgetSpec::Define()
 
 			const TSharedRef<FModularTestViewModel> ViewModel = MakeShared<FModularTestViewModel>();
 			const TSharedRef<SModularTestRunnerWindow> Runner = SNew(SModularTestRunnerWindow).InjectedViewModel(ViewModel);
-			const TSharedRef<SWindow> HostWindow = SNew(SWindow).ClientSize(FVector2D(800.0, 600.0)) [ Runner ];
-			FSlateApplication::Get().AddWindow(HostWindow, false);
-			ON_SCOPE_EXIT
-			{
-				FSlateApplication::Get().DestroyWindowImmediately(HostWindow);
-				FModularTestRunnerWindowTestAccessor::ReleaseViewModel(*Runner);
-			};
+			FRunnerWindowHost Host(Runner);
 
 			FModularTestRunnerWindowTestAccessor::PauseLiveStatusPolling(*Runner);
 
@@ -5538,13 +5543,7 @@ void UModularTestRunnerUIWidgetSpec::Define()
 
 			const TSharedRef<FModularTestViewModel> ViewModel = MakeShared<FModularTestViewModel>();
 			const TSharedRef<SModularTestRunnerWindow> Runner = SNew(SModularTestRunnerWindow).InjectedViewModel(ViewModel);
-			const TSharedRef<SWindow> HostWindow = SNew(SWindow).ClientSize(FVector2D(800.0, 600.0)) [ Runner ];
-			FSlateApplication::Get().AddWindow(HostWindow, false);
-			ON_SCOPE_EXIT
-			{
-				FSlateApplication::Get().DestroyWindowImmediately(HostWindow);
-				FModularTestRunnerWindowTestAccessor::ReleaseViewModel(*Runner);
-			};
+			FRunnerWindowHost Host(Runner);
 
 			FModularTestRunnerWindowTestAccessor::PauseLiveStatusPolling(*Runner);
 
@@ -5554,13 +5553,7 @@ void UModularTestRunnerUIWidgetSpec::Define()
 			TEST_REQUIRE_TRUE(TEXT("The stale request still paints as a cancel"), FModularTestRunnerWindowTestAccessor::GetLiveStatusHeadline(*Runner).ToString() == TEXT("Cancelling..."));
 
 			ModularTestRunnerUICore::FRunManifest Manifest;
-			ModularTestRunnerUICore::FRunManifestRow TestRow;
-			TestRow.BroadcastKey = TEXT("ModularTest.Plugin.Suite.SoleTest");
-			TestRow.RegisteredPath = TestRow.BroadcastKey;
-			TestRow.DisplayName = TEXT("SoleTest");
-			TestRow.SuiteDisplayName = TEXT("Suite");
-			TestRow.PluginName = TEXT("Plugin");
-			Manifest.Rows.Add(TestRow);
+			Manifest.Rows.Add(MakeManifestRow(TEXT("Plugin"), TEXT("Suite"), TEXT("SoleTest")));
 
 			// Wedged running keeps the harness out of the real dispatcher; the clear must not depend on the outcome.
 			FModularTestRunnerWindowTestAccessor::SetViewModelRunning(*Runner, true);
@@ -5575,13 +5568,7 @@ void UModularTestRunnerUIWidgetSpec::Define()
 
 			const TSharedRef<FModularTestViewModel> ViewModel = MakeShared<FModularTestViewModel>();
 			const TSharedRef<SModularTestRunnerWindow> Runner = SNew(SModularTestRunnerWindow).InjectedViewModel(ViewModel);
-			const TSharedRef<SWindow> HostWindow = SNew(SWindow).ClientSize(FVector2D(800.0, 600.0)) [ Runner ];
-			FSlateApplication::Get().AddWindow(HostWindow, false);
-			ON_SCOPE_EXIT
-			{
-				FSlateApplication::Get().DestroyWindowImmediately(HostWindow);
-				FModularTestRunnerWindowTestAccessor::ReleaseViewModel(*Runner);
-			};
+			FRunnerWindowHost Host(Runner);
 
 			FModularTestRunnerWindowTestAccessor::PauseLiveStatusPolling(*Runner);
 

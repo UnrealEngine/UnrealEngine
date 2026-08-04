@@ -227,6 +227,8 @@ void SModularTestRunnerWindow::Construct(const FArguments& InArgs)
 	ViewModel->OnDataChanged.AddSP(this, &SModularTestRunnerWindow::OnDataChanged);
 	ViewModel->OnRunStateChanged.AddSP(this, &SModularTestRunnerWindow::OnRunStateChanged);
 	ViewModel->OnRunDispatched.AddSP(this, &SModularTestRunnerWindow::HandleRunDispatched);
+	ViewModel->OnRunQueued.AddSP(this, &SModularTestRunnerWindow::HandleRunQueued);
+	ViewModel->OnQueuedRunRefused.AddSP(this, &SModularTestRunnerWindow::HandleQueuedRunRefused);
 	ViewModel->OnRunTestStateChanged.AddSP(this, &SModularTestRunnerWindow::HandleRunTestStateChanged);
 	ViewModel->OnRunPhaseEvent.AddSP(this, &SModularTestRunnerWindow::HandleRunPhaseEvent);
 
@@ -457,6 +459,7 @@ void SModularTestRunnerWindow::Construct(const FArguments& InArgs)
 			SAssignNew(RunTabs, SModularTestRunTabs)
 			.OnStopRunRequested(this, &SModularTestRunnerWindow::RequestCancelRun)
 			.OnRerunRequested(this, &SModularTestRunnerWindow::HandleRerunRequested)
+			.OnDequeueRequested(this, &SModularTestRunnerWindow::HandleDequeueRequested)
 			.IsRerunEnabled(this, &SModularTestRunnerWindow::CanRerunNow)
 			.TestsContent()
 			[
@@ -492,9 +495,12 @@ SModularTestRunnerWindow::~SModularTestRunnerWindow()
 	if (ViewModel.IsValid())
 	{
 		// Detach first: the cancel path fires run events, and a half-destroyed window has no business handling them.
+		// Every delegate the constructor bound belongs here; a queue event during teardown reaches a dying tab shell.
 		ViewModel->OnDataChanged.RemoveAll(this);
 		ViewModel->OnRunStateChanged.RemoveAll(this);
 		ViewModel->OnRunDispatched.RemoveAll(this);
+		ViewModel->OnRunQueued.RemoveAll(this);
+		ViewModel->OnQueuedRunRefused.RemoveAll(this);
 		ViewModel->OnRunTestStateChanged.RemoveAll(this);
 		ViewModel->OnRunPhaseEvent.RemoveAll(this);
 
@@ -653,7 +659,7 @@ TSharedRef<ITableRow> SModularTestRunnerWindow::OnGenerateRow(TSharedRef<FTestLo
 TSharedRef<SWidget> SModularTestRunnerWindow::BuildRunButton()
 {
 	return SNew( SButton )
-	.ToolTipText_Lambda([this]() { return IsInMountMode() ? LOCTEXT("MountSelectionTip", "Mount the selected plugins") : LOCTEXT("StartStopTests", "Start / Stop tests"); })
+	.ToolTipText_Lambda([this]() { return IsInMountMode() ? LOCTEXT("MountSelectionTip", "Mount the selected plugins") : LOCTEXT("OpenRunConfigTip", "Configure and run the checked tests; a run already in flight queues this one. Stop lives on the run's own tab."); })
 	.OnClicked(this, &SModularTestRunnerWindow::OnClickRunButton)
 	.IsEnabled(this, &SModularTestRunnerWindow::IsRunButtonEnabled)
 	[
@@ -935,7 +941,7 @@ bool SModularTestRunnerWindow::IsInMountMode() const
 
 	const ModularTestRunnerUICore::FRunButtonMode Mode = ModularTestRunnerUICore::ComputeRunButtonMode(TreeView->GetSelectedItems());
 
-	return ModularTestRunnerUICore::IsEffectiveMountMode(Mode, ViewModel->IsRunning());
+	return Mode.bMountMode;
 }
 
 FText SModularTestRunnerWindow::GetRunButtonLabel() const
@@ -952,10 +958,10 @@ bool SModularTestRunnerWindow::IsRunButtonEnabled() const
 {
 	if (IsInMountMode())
 	{
-		return !ViewModel->IsRunning() && !ViewModel->IsMountInFlight();
+		return !ViewModel->IsMountInFlight();
 	}
 
-	return ViewModel->IsRunning() || ViewModel->CanRun();
+	return ViewModel->CanRun() || ViewModel->CanQueueRun();
 }
 
 FText SModularTestRunnerWindow::OnGetLogMessageTitle() const
@@ -1202,14 +1208,8 @@ FReply SModularTestRunnerWindow::OnClickRunButton()
 		return FReply::Handled();
 	}
 
-	if (ViewModel->IsRunning())
-	{
-		RequestCancelRun();
-	}
-	else
-	{
-		OpenRunConfigDialog();
-	}
+	// The button only ever plays; stopping lives on the run's own tab, and an accept while live queues.
+	OpenRunConfigDialog();
 	return FReply::Handled();
 }
 
@@ -1238,12 +1238,6 @@ void SModularTestRunnerWindow::RequestCancelRun()
 
 void SModularTestRunnerWindow::OpenRunConfigDialog()
 {
-	// Belt-and-suspenders against a mid-run open; the run button routes a live run to Stop before it reaches here.
-	if (ViewModel->IsRunning())
-	{
-		return;
-	}
-
 	if (const TSharedPtr<SWindow> ExistingDialog = RunConfigWindow.Pin())
 	{
 		ExistingDialog->BringToFront();
@@ -1296,20 +1290,20 @@ void SModularTestRunnerWindow::HandleRunConfigAccepted()
 {
 	CloseRunConfigDialog();
 
-	// A re-dispatch inside the poll gap would otherwise inherit the cancelled run's flag for its whole duration.
-	bCancelRequested = false;
+	// An enqueue must leave a cancel in flight painted, so only a dispatch that actually starts clears the flag.
+	const bool bWasRunning = ViewModel->IsRunning();
 
-	// The tab rides the dispatch manifest broadcast, so a refused dispatch never mints one.
+	// A refused accept broadcasts nothing, so neither a live nor a queued tab appears.
 	ViewModel->RunCheckedTests();
+
+	if (!bWasRunning && ViewModel->IsRunning())
+	{
+		bCancelRequested = false;
+	}
 }
 
-void SModularTestRunnerWindow::HandleRunDispatched(const ModularTestRunnerUICore::FRunManifest& Manifest)
+FModularTestRunTabConfig SModularTestRunnerWindow::BuildTabConfigForManifest(const ModularTestRunnerUICore::FRunManifest& Manifest) const
 {
-	if (!RunTabs.IsValid())
-	{
-		return;
-	}
-
 	int32 DispatchedTestCount = 0;
 	for (const ModularTestRunnerUICore::FRunManifestRow& Row : Manifest.Rows)
 	{
@@ -1324,7 +1318,43 @@ void SModularTestRunnerWindow::HandleRunDispatched(const ModularTestRunnerUICore
 	TabConfig.RunCount = Manifest.RunCount;
 	TabConfig.Backend = ViewModel->GetBackend();
 
-	RunTabs->AddRunTab(TabConfig, Manifest);
+	return TabConfig;
+}
+
+void SModularTestRunnerWindow::HandleRunDispatched(const ModularTestRunnerUICore::FRunManifest& Manifest)
+{
+	if (!RunTabs.IsValid())
+	{
+		return;
+	}
+
+	RunTabs->AddRunTab(BuildTabConfigForManifest(Manifest), Manifest);
+}
+
+void SModularTestRunnerWindow::HandleRunQueued(const ModularTestRunnerUICore::FRunManifest& Manifest)
+{
+	if (!RunTabs.IsValid())
+	{
+		return;
+	}
+
+	RunTabs->AddQueuedTab(BuildTabConfigForManifest(Manifest), Manifest);
+}
+
+void SModularTestRunnerWindow::HandleDequeueRequested(int32 QueueId)
+{
+	if (ViewModel.IsValid())
+	{
+		ViewModel->DequeueRun(QueueId);
+	}
+}
+
+void SModularTestRunnerWindow::HandleQueuedRunRefused(int32 QueueId)
+{
+	if (RunTabs.IsValid())
+	{
+		RunTabs->FreezeQueuedTabNeverStarted(QueueId);
+	}
 }
 
 void SModularTestRunnerWindow::HandleRunTestStateChanged(const ModularTestRunnerUICore::FRunTestState& State)
@@ -1470,19 +1500,18 @@ void SModularTestRunnerWindow::SetExpansionFromKeys(const TArray<TSharedPtr<FTes
 
 const FSlateBrush* SModularTestRunnerWindow::GetRunAutomationIcon() const
 {
-	return ViewModel->IsRunning() ? FModularTestRunnerStyle::Get().GetBrush("ModularTestRunner.StopTests") 
-		: FModularTestRunnerStyle::Get().GetBrush("ModularTestRunner.RunTests");
+	return FModularTestRunnerStyle::Get().GetBrush("ModularTestRunner.RunTests");
 }
 
 FSlateColor SModularTestRunnerWindow::GetRunAutomationIconColor() const
 {
-	// Mounting is neither play nor stop, so the icon stays untinted rather than promising a run the click will not start.
+	// Mounting is not a run, so the icon stays untinted rather than promising a run the click will not start.
 	if (IsInMountMode())
 	{
 		return FSlateColor::UseForeground();
 	}
 
-	return ViewModel->IsRunning() ? FStyleColors::AccentRed : FStyleColors::AccentGreen;
+	return FStyleColors::AccentGreen;
 }
 
 TSharedPtr<SWidget> SModularTestRunnerWindow::OnContextMenuOpening() const
