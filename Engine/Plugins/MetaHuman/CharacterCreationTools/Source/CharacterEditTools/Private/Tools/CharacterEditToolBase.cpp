@@ -7,6 +7,7 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(CharacterEditToolBase)
 
+#if WITH_EDITOR
 void UCharacterEditToolBase::PostEditUndo()
 {
 	Super::PostEditUndo();
@@ -20,6 +21,7 @@ void UCharacterEditToolBase::PostEditUndo()
 	// The asset isn't part of this tool-only transaction, so its mirror is stale; have the host re-mirror it.
 	OnCommitted.Broadcast();
 }
+#endif
 
 void UCharacterEditToolBase::Shutdown()
 {

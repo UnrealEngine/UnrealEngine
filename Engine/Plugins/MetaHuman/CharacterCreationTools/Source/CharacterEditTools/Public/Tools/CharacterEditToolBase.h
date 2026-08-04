@@ -35,10 +35,12 @@ public:
 	UPROPERTY(VisibleAnywhere, Category = "State", Transient, NonTransactional)
 	FName ToolName;
 
+#if WITH_EDITOR
 	//~Begin UObject interface
 	/** Reconciles the preview to the undo-restored State, then fires OnCommitted to re-mirror onto the asset. */
 	UE_API virtual void PostEditUndo() override;
 	//~End UObject interface
+#endif
 
 	/**
 	 * Detaches the tool from its session (release non-transacted host resources). The host MUST call this on
