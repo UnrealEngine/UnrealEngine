@@ -1742,12 +1742,16 @@ void UShallowWaterRiverComponent::BuildBakedSurfaceTextures(const TArray<FFloat1
 	// zero; the water material decodes depth/velocity with these same scalars (serialized on the component).
 	float MaxDepth = 0.f;
 	float MaxSpeed = 0.f;
+
 	for (const FFloat16Color& Texel : SimGrid)
 	{
 		MaxDepth = FMath::Max(MaxDepth, Texel.G.GetFloat());
 		MaxSpeed = FMath::Max3(MaxSpeed, FMath::Abs(Texel.B.GetFloat()), FMath::Abs(Texel.A.GetFloat()));
 	}
-	BakedDepthMax = FMath::Max(MaxDepth, UE_KINDA_SMALL_NUMBER);
+
+	// MaxEncodedDepth caps the normalizer so one deep texel can't crush the 8-bit depth channel's precision across
+	// the whole river (see the property comment); depth beyond it clamps to 1 on encode below.
+	BakedDepthMax = FMath::Clamp(MaxDepth, UE_KINDA_SMALL_NUMBER, FMath::Max(MaxEncodedDepth, UE_KINDA_SMALL_NUMBER));
 	BakedVelocityMaxSpeed = FMath::Max(MaxSpeed, UE_KINDA_SMALL_NUMBER);
 
 	// ConstructTexture2D cannot swizzle/merge channels, so the split (R16F height) and repack (BC7 depth/vel/foam)
@@ -1755,6 +1759,12 @@ void UShallowWaterRiverComponent::BuildBakedSurfaceTextures(const TArray<FFloat1
 	auto FinalizeBakedTexture = [this](UTexture2D* Texture, TextureCompressionSettings Compression, bool bVirtualTexture)
 	{
 		Texture->SRGB = false;
+		// Opt out of Oodle RDO (the project enables it for Final encodes at lambda 20). RDO trades block error for
+		// packability, flattening endpoints and reusing index patterns across blocks - on the packed texture's
+		// low-amplitude depth channel that can collapse a whole 4x4 block to a single value, and depth drives a
+		// hard opacity mask, so a block landing on zero reads as a hole in the water. Costs package size only; BC7
+		// is still 1 byte/texel in memory. Inert for the uncompressed height texture.
+		Texture->LossyCompressionAmount = TLCA_None;
 		Texture->CompressionSettings = Compression;
 		Texture->UpdateResource();
 		if (bVirtualTexture)
@@ -1789,7 +1799,9 @@ void UShallowWaterRiverComponent::BuildBakedSurfaceTextures(const TArray<FFloat1
 	{
 		const FFloat16Color& Sim = SimGrid[Index];
 		FFloat16Color& Out = PackedSource[Index];
-		Out.R = Sim.G.GetFloat() * InvDepthMax;                      // depth -> [0,1]
+		// Saturated here rather than left to the LDR texture build's own clamp, so water deeper than
+		// MaxEncodedDepth is a deliberate encode decision and the float source stays in range for the encoder.
+		Out.R = FMath::Min(Sim.G.GetFloat() * InvDepthMax, 1.f);     // depth -> [0,1]
 		Out.G = Sim.B.GetFloat() * VelocityEncodeScale + 0.5f;       // velX -> [0,1]
 		Out.B = Sim.A.GetFloat() * VelocityEncodeScale + 0.5f;       // velY -> [0,1]
 		Out.A = bHasFoam ? FoamValues[Index].GetFloat() : 0.f;       // foam passthrough

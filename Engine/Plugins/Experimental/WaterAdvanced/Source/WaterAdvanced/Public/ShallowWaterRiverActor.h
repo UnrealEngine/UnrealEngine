@@ -157,7 +157,16 @@ public:
 	UPROPERTY(meta = (DeprecatedProperty))
 	TObjectPtr<UTexture2D> BakedFoamTexture;
 
-	/** Depth normalization scalar for the packed texture's R channel (world depth = R * BakedDepthMax). Computed per bake. */
+	/** Ceiling on BakedDepthMax, in cm. Depth rides in an 8-bit BC7 channel normalized by BakedDepthMax, so the
+	 *  deepest texel in the bake sets the quantization step (~BakedDepthMax/255) for the whole river - a single
+	 *  deep hole would otherwise terrace the shoreline, where the depth-driven gradients are steepest. Depth past
+	 *  this value saturates, which visually it already has (absorption/opacity bottom out well before it). 
+	 */
+	UPROPERTY(EditAnywhere, Category = "Shallow Water", meta = (DisplayName = "Max Encoded Depth", ClampMin = "1.0", Units = "cm"))
+	float MaxEncodedDepth = 5000.f;
+
+	/** Depth normalization scalar for the packed texture's R channel (world depth = R * BakedDepthMax). Computed per
+	 *  bake as the deepest texel, clamped to MaxEncodedDepth. */
 	UPROPERTY(VisibleAnywhere, Category = "Shallow Water")
 	float BakedDepthMax = 0.f;
 
