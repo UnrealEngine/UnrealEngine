@@ -4029,73 +4029,65 @@ FRangeBinding FOptionalBindings::Bind(FProperty* Inner, FMemberBinding Key)
 
 //////////////////////////////////////////////////////////////////////////////////////////////
 
-// Temporary unsafe helper for Verse::FNativeString that uses a FUtf8String wrapped in a TSharedPtr
-struct FVerseStringBinding : TStringBinding<FUtf8String>
+void FVerseStringBinding::SaveLeaves(const void* Range, FLeafRangeAllocator& Out) const
 {
-	using TStringBinding<FUtf8String>::TStringBinding;
-	
-	virtual void SaveLeaves(const void* Range, FLeafRangeAllocator& Out) const override
-	{
-		const void** Ptr = reinterpret_cast<const void**>(const_cast<void*>(Range));
-		TStringBinding<FUtf8String>::SaveLeaves(*Ptr, Out);
-	}
+	const void** Ptr = reinterpret_cast<const void**>(const_cast<void*>(Range));
+	TStringBinding<FUtf8String>::SaveLeaves(*Ptr, Out);
+}
 
-	virtual void LoadLeaves(void* Range, FLeafRangeLoadView Items) const override
-	{
-		FUtf8String Str;
-		TStringBinding<FUtf8String>::LoadLeaves(&Str, Items);
-		*static_cast<Verse::FNativeString*>(Range) = MoveTemp(Str);
-	}
-
-	virtual bool DiffLeaves(const void* RangeA, const void* RangeB) const override
-	{
-		const void** A = reinterpret_cast<const void**>(const_cast<void*>(RangeA));
-		const void** B = reinterpret_cast<const void**>(const_cast<void*>(RangeB));
-		return TStringBinding<FUtf8String>::DiffLeaves(*A, *B);
-	}
-};
-
-struct FStringBindings
+void FVerseStringBinding::LoadLeaves(void* Range, FLeafRangeLoadView Items) const
 {
-	TStringBinding<FString>			TCharInstance{GUE.Typenames.String};
-	TStringBinding<FUtf8String>		Utf8Instance{GUE.Typenames.Utf8String};
-	TStringBinding<FAnsiString>		AnsiInstance{GUE.Typenames.AnsiString};
-	FVerseStringBinding				VerseInstance{GUE.Typenames.VerseString};
-	FRangeBinding					TChar{TCharInstance, DefaultRangeMax};
-	FRangeBinding					Utf8{Utf8Instance, DefaultRangeMax};
-	FRangeBinding					Ansi{AnsiInstance, DefaultRangeMax};
-	FRangeBinding					Verse{VerseInstance, DefaultRangeMax};
+	FUtf8String Str;
+	TStringBinding<FUtf8String>::LoadLeaves(&Str, Items);
+	*static_cast<Verse::FNativeString*>(Range) = MoveTemp(Str);
+}
 
-	inline const FRangeBinding&	SelectBinding(uint64 CastFlags) const
+bool FVerseStringBinding::DiffLeaves(const void* RangeA, const void* RangeB) const
+{
+	const void** A = reinterpret_cast<const void**>(const_cast<void*>(RangeA));
+	const void** B = reinterpret_cast<const void**>(const_cast<void*>(RangeB));
+	return TStringBinding<FUtf8String>::DiffLeaves(*A, *B);
+}
+
+FStringBindings::FStringBindings()
+: TCharInstance(GUE.Typenames.String)
+, Utf8Instance(GUE.Typenames.Utf8String)
+, AnsiInstance(GUE.Typenames.AnsiString)
+, VerseInstance(GUE.Typenames.VerseString)
+, TChar(TCharInstance, DefaultRangeMax)
+, Utf8(Utf8Instance, DefaultRangeMax)
+, Ansi(AnsiInstance, DefaultRangeMax)
+, Verse(VerseInstance, DefaultRangeMax)
+{}
+
+const FRangeBinding& FStringBindings::SelectBinding(uint64 CastFlags) const
+{
+	switch (CastFlags & StringMask)
 	{
-		switch (CastFlags & StringMask)
-		{
-			case CASTCLASS_FStrProperty:			return TChar;
-			case CASTCLASS_FUtf8StrProperty:		return Utf8;
-			case CASTCLASS_FAnsiStrProperty:		return Ansi;
-			case CASTCLASS_FVerseStringProperty:	return Verse;
-			default:								break;
-		}
-		check(FMath::CountBits64(CastFlags & StringMask) == 1);
-		check(false);
-		return TChar;
+		case CASTCLASS_FStrProperty:			return TChar;
+		case CASTCLASS_FUtf8StrProperty:		return Utf8;
+		case CASTCLASS_FAnsiStrProperty:		return Ansi;
+		case CASTCLASS_FVerseStringProperty:	return Verse;
+		default:								break;
 	}
+	check(FMath::CountBits64(CastFlags & StringMask) == 1);
+	check(false);
+	return TChar;
+}
 
-	FMemberBinding Bind(FProperty* Property, uint64 CastFlags) const
-	{
-		const FRangeBinding& Binding = SelectBinding(CastFlags);
+FMemberBinding FStringBindings::Bind(FProperty* Property, uint64 CastFlags) const
+{
+	const FRangeBinding& Binding = SelectBinding(CastFlags);
 
-		FMemberBinding Out(Property->GetOffset_ForInternal());
-		Out.InnermostType = FMemberBindType(ReflectLeaf<char8_t>);
-		Out.RangeBindings = MakeArrayView(&Binding, 1);
-		return Out;
-	}
-};
-static const FStringBindings GStrings; // static init dependency after GUE
+	FMemberBinding Out(Property->GetOffset_ForInternal());
+	Out.InnermostType = FMemberBindType(ReflectLeaf<char8_t>);
+	Out.RangeBindings = MakeArrayView(&Binding, 1);
+	return Out;
+}
 
 const ILeafRangeBinding& GetVerseStringLeafBinding()
 {
-	return GStrings.VerseInstance;
+	return GUE.Factories->Strings.VerseInstance;
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
@@ -4362,7 +4354,7 @@ private:
 		}
 		else if (HasAny<StringMask>(Flags))
 		{
-			return GStrings.Bind(Property, Flags);
+			return GUE.Factories->Strings.Bind(Property, Flags);
 		}
 		else if (HasAny<MiscMask>(Flags))
 		{
