@@ -18,6 +18,7 @@
 #include "DragAndDrop/DropOperationInput.h"
 #include "DragAndDrop/DropOperationSystem.h"
 #include "DataStorage/Scope/EditorDataScope.h"
+#include "Framework/Application/SlateApplication.h"
 #include "SceneOutlinerDragDrop.h"
 #include "ScopedTransaction.h"
 #include "Styling/AppStyle.h"
@@ -57,6 +58,37 @@ namespace UE::Editor::Outliner
 				OutRows.Add(TedsItem.GetRowHandle());
 			});
 			return true;
+		}
+
+		/**
+		 * Whether the DraggedRows are being dragged onto their parent
+		 */
+		static bool IsDraggedOntoAttachmentParent(FTedsOutlinerImpl& OutlinerImpl, const ICoreProvider& Storage, FRowHandleArrayView DraggedRows, RowHandle TargetRow)
+		{
+			if (DraggedRows.IsEmpty() || !Storage.IsRowAvailable(OutlinerImpl.GetParentRow(TargetRow)))
+			{
+				return false;
+			}
+
+			for (RowHandle DraggedRow : DraggedRows)
+			{
+				if (OutlinerImpl.GetParentRow(DraggedRow) != TargetRow)
+				{
+					return false;
+				}
+			}
+			return true;
+		}
+
+		/**
+		 * Alt key + drop onto the dragged rows parent means detach. This is done by retargeting the drop 
+		 * one level up the hierarchy so it can be seen as a regular move.
+		 */
+		static RowHandle ApplyDetachModifier(FTedsOutlinerImpl& OutlinerImpl, RowHandle TargetRow)
+		{
+			return (FSlateApplication::Get().GetModifierKeys().IsAltDown())
+				? OutlinerImpl.GetParentRow(TargetRow)
+				: TargetRow;
 		}
 	} // namespace Private
 FTedsOutlinerMode::FTedsOutlinerMode(const FTedsOutlinerParams& InParams)
@@ -517,6 +549,12 @@ FSceneOutlinerDragValidationInfo FTedsOutlinerMode::ValidateDrop(const ISceneOut
 				{
 					if (RowHandle TargetRow = Helpers::GetRowHandleFromOutlinerItem(*Storage, *StorageCompatibility, TedsOutlinerImpl->GetOutlinerRowHandle(), DropTarget); TargetRow != InvalidRowHandle)
 					{
+						const bool bIsDraggedOntoAttachmentParent = Private::IsDraggedOntoAttachmentParent(*TedsOutlinerImpl, *Storage, DraggedRowHandles.GetRows(), TargetRow);
+						if(bIsDraggedOntoAttachmentParent)
+						{
+							TargetRow = Private::ApplyDetachModifier(*TedsOutlinerImpl, TargetRow);
+						}
+
 						FRowHandleArray InputRows;
 						if (DropSystem->CreateInputRows(InputRows, DraggedRowHandles.GetRows(), TargetRow, true))
 						{
@@ -536,6 +574,12 @@ FSceneOutlinerDragValidationInfo FTedsOutlinerMode::ValidateDrop(const ISceneOut
 								{
 									break;
 								}
+							}
+							
+							// Tell the user that they can hold alt to detach
+							if (bIsDraggedOntoAttachmentParent && !FSlateApplication::Get().GetModifierKeys().IsAltDown())
+							{
+								Description = FText::Format(LOCTEXT("UseAltToDetachHelpText", "{0} Hold Alt to detach from parent."), Description);
 							}
 
 							DropSystem->RemoveInputRows(InputRows.GetRows());
@@ -601,6 +645,11 @@ void FTedsOutlinerMode::OnDrop(ISceneOutlinerTreeItem& DropTarget, const FSceneO
 				{
 					if (RowHandle TargetRow = Helpers::GetRowHandleFromOutlinerItem(*Storage, *StorageCompatibility, TedsOutlinerImpl->GetOutlinerRowHandle(), DropTarget); TargetRow != InvalidRowHandle)
 					{
+						if (Private::IsDraggedOntoAttachmentParent(*TedsOutlinerImpl, *Storage, DraggedRowHandles.GetRows(), TargetRow))
+						{
+							TargetRow = Private::ApplyDetachModifier(*TedsOutlinerImpl, TargetRow);
+						}
+						
 						FRowHandleArray InputRows;
 						if (DropSystem->CreateInputRows(InputRows, DraggedRowHandles.GetRows(), TargetRow, true))
 						{
