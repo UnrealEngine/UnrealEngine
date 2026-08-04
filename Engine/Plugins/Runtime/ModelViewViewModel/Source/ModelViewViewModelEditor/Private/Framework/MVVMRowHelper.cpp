@@ -322,7 +322,8 @@ FMVVMBlueprintPropertyPath TryGetCommonPropertyPath(UWidgetBlueprint* WidgetBlue
 
 FMVVMBlueprintPropertyPath MigratePropertyPathSource(const UMVVMBlueprintView* TargetBlueprintView, const UMVVMBlueprintView* SourceBlueprintView, const FMVVMBlueprintPropertyPath& SourcePropertyPath)
 {
-	if (!ensure(SourceBlueprintView) || !ensure(TargetBlueprintView))
+	// Null source view means the clipboard payload predates cross-WBP support; keep the path as copied.
+	if (SourceBlueprintView == nullptr || !ensure(TargetBlueprintView))
 	{
 		return SourcePropertyPath;
 	}
@@ -339,16 +340,23 @@ FMVVMBlueprintPropertyPath MigratePropertyPathSource(const UMVVMBlueprintView* T
 	{
 		return SourcePropertyPath;
 	}
-				
-	FMVVMBlueprintPropertyPath TargetPath = SourcePropertyPath;
 
-	switch(SourcePropertyPath.GetSource(SourceWidgetBlueprint))
+	UWidgetBlueprint* TargetWidgetBlueprint = TargetBlueprintView->GetOuterUMVVMWidgetBlueprintExtension_View() ? TargetBlueprintView->GetOuterUMVVMWidgetBlueprintExtension_View()->GetWidgetBlueprint() : nullptr;
+	if (!ensureMsgf(TargetWidgetBlueprint != nullptr, TEXT("MVVM: Failed to migrate source property path")))
+	{
+		return SourcePropertyPath;
+	}
+
+	UClass* TargetContextClass = TargetWidgetBlueprint->SkeletonGeneratedClass ? TargetWidgetBlueprint->SkeletonGeneratedClass : TargetWidgetBlueprint->GeneratedClass;
+
+	// Start from an empty path and fill in only what resolves against the target blueprint.
+	// An empty side renders in the bindings panel like a fresh Add Widget row.
+	FMVVMBlueprintPropertyPath TargetPath;
+
+	switch (SourcePropertyPath.GetSource(SourceWidgetBlueprint))
 	{
 		case EMVVMBlueprintFieldPathSource::ViewModel:
 		{
-			// Try to find the source viewmodel in the target view. If found, reset source to this viewmodel.
-			TargetPath.ResetSource();
-
 			const FMVVMBlueprintViewModelContext* SourceViewModel = SourceBlueprintView->FindViewModel(SourcePropertyPath.GetViewModelId());
 			if (SourceViewModel == nullptr)
 			{
@@ -356,18 +364,79 @@ FMVVMBlueprintPropertyPath MigratePropertyPathSource(const UMVVMBlueprintView* T
 				return TargetPath;
 			}
 
-			if (const FMVVMBlueprintViewModelContext* TargetViewModel = TargetBlueprintView->FindViewModel(SourceViewModel->GetViewModelName()))
+			UClass* SourceViewModelClass = SourceViewModel->GetViewModelClass();
+			if (SourceViewModelClass == nullptr)
 			{
-				TargetPath.SetViewModelId(TargetViewModel->GetViewModelId());
+				return TargetPath;
+			}
+
+			// Viewmodels match by class only; the first match wins and ambiguity is logged.
+			const FMVVMBlueprintViewModelContext* TargetMatch = nullptr;
+			int32 MatchCount = 0;
+			for (const FMVVMBlueprintViewModelContext& Candidate : TargetBlueprintView->GetViewModels())
+			{
+				if (Candidate.GetViewModelClass() == SourceViewModelClass)
+				{
+					if (TargetMatch == nullptr)
+					{
+						TargetMatch = &Candidate;
+					}
+					++MatchCount;
+				}
+			}
+
+			if (TargetMatch == nullptr)
+			{
+				return TargetPath;
+			}
+
+			if (MatchCount > 1)
+			{
+				UE_LOG(LogMVVM, Verbose, TEXT("MVVM: Multiple viewmodels of class %s in target view; using %s for pasted binding."),
+					*SourceViewModelClass->GetName(),
+					*TargetMatch->GetViewModelName().ToString());
+			}
+
+			TargetPath.SetViewModelId(TargetMatch->GetViewModelId());
+			if (!GatherPropertyPath(TargetWidgetBlueprint, SourceViewModelClass, SourcePropertyPath, TargetContextClass, TargetPath))
+			{
+				// Field chain did not fully resolve. Drop any partially appended segments so the
+				// row pastes as "viewmodel selected, no field" rather than a broken half-chain.
+				TargetPath.ResetPropertyPath();
+			}
+			break;
+		}
+		case EMVVMBlueprintFieldPathSource::Widget:
+		{
+			const FName WidgetName = SourcePropertyPath.GetWidgetName();
+			UWidget* TargetWidget = TargetWidgetBlueprint->WidgetTree ? TargetWidgetBlueprint->WidgetTree->FindWidget(WidgetName) : nullptr;
+			if (TargetWidget == nullptr)
+			{
+				return TargetPath;
+			}
+
+			TargetPath.SetWidgetName(WidgetName);
+			if (!GatherPropertyPath(TargetWidgetBlueprint, TargetWidget->GetClass(), SourcePropertyPath, TargetContextClass, TargetPath))
+			{
+				// Widget exists but its class no longer carries the copied chain; keep the widget
+				// reference so the row pastes as "widget selected, no field".
+				TargetPath.ResetPropertyPath();
 			}
 			break;
 		}
 		case EMVVMBlueprintFieldPathSource::SelfContext:
-		case EMVVMBlueprintFieldPathSource::Widget:
+		{
+			TargetPath.SetSelfContext();
+
+			UClass* TargetGeneratedClass = TargetWidgetBlueprint->GeneratedClass.Get();
+			if (!GatherPropertyPath(TargetWidgetBlueprint, TargetGeneratedClass, SourcePropertyPath, TargetContextClass, TargetPath))
+			{
+				TargetPath.ResetPropertyPath();
+			}
+			break;
+		}
 		case EMVVMBlueprintFieldPathSource::None:
 		{
-			// Do nothing. SelfContext source path is agnostic to widgetblueprint.
-			// Relative widget paths will work if hierarchy pasted is the same across blueprints. Otherwise will fail as expected.
 			break;
 		}
 	}
@@ -688,6 +757,10 @@ void FRowHelper::PasteEntries(UWidgetBlueprint* WidgetBlueprint, UMVVMBlueprintV
 	FMVVMBindingClipboardData ClipboardData;
 	Private::ImportClipboardData(BlueprintView, ClipboardData);
 
+	// Resolved once for both paste branches. Null when the clipboard payload predates
+	// cross-WBP support; MigratePropertyPathSource then returns paths unchanged.
+	const UMVVMBlueprintView* ClipboardBlueprintView = ClipboardData.Blueprint ? Private::FindMVVMBlueprintView(ClipboardData.Blueprint) : nullptr;
+
 	if (Entries.IsEmpty())
 	{
 		// Duplicate the Bindings when pasting into nothing
@@ -698,8 +771,13 @@ void FRowHelper::PasteEntries(UWidgetBlueprint* WidgetBlueprint, UMVVMBlueprintV
 		{
 			if (Item.IsType<FMVVMBlueprintViewBinding>())
 			{
-				const FMVVMBlueprintViewBinding& Binding = Item.Get<FMVVMBlueprintViewBinding>();
-				const FMVVMBlueprintViewBinding* NewBinding = BlueprintView->DuplicateBinding(&Binding);
+				// Retarget both sides against the target widget blueprint before duplicating.
+				// Sides that don't resolve paste as an empty Add Widget entry instead of dangling.
+				FMVVMBlueprintViewBinding LocalBinding = Item.Get<FMVVMBlueprintViewBinding>();
+				LocalBinding.SourcePath = Private::MigratePropertyPathSource(BlueprintView, ClipboardBlueprintView, LocalBinding.SourcePath);
+				LocalBinding.DestinationPath = Private::MigratePropertyPathSource(BlueprintView, ClipboardBlueprintView, LocalBinding.DestinationPath);
+
+				const FMVVMBlueprintViewBinding* NewBinding = BlueprintView->DuplicateBinding(&LocalBinding);
 
 				TSharedPtr<FBindingEntry> NewEntry = MakeShared<FBindingEntry>();
 				NewEntry->SetBindingId(NewBinding->BindingId);
@@ -708,6 +786,8 @@ void FRowHelper::PasteEntries(UWidgetBlueprint* WidgetBlueprint, UMVVMBlueprintV
 			{
 				UMVVMBlueprintViewCondition* Condition = Item.Get<UMVVMBlueprintViewCondition*>();
 				UMVVMBlueprintViewCondition* NewCondition = BlueprintView->DuplicateCondition(Condition);
+				NewCondition->SetConditionPath(Private::MigratePropertyPathSource(BlueprintView, ClipboardBlueprintView, NewCondition->GetConditionPath()));
+				NewCondition->SetDestinationPath(Private::MigratePropertyPathSource(BlueprintView, ClipboardBlueprintView, NewCondition->GetDestinationPath()));
 
 				TSharedPtr<FBindingEntry> NewEntry = MakeShared<FBindingEntry>();
 				NewEntry->SetCondition(NewCondition);
@@ -716,6 +796,8 @@ void FRowHelper::PasteEntries(UWidgetBlueprint* WidgetBlueprint, UMVVMBlueprintV
 			{
 				UMVVMBlueprintViewEvent* Event = Item.Get<UMVVMBlueprintViewEvent*>();
 				UMVVMBlueprintViewEvent* NewEvent = BlueprintView->DuplicateEvent(Event);
+				NewEvent->SetEventPath(Private::MigratePropertyPathSource(BlueprintView, ClipboardBlueprintView, NewEvent->GetEventPath()));
+				NewEvent->SetDestinationPath(Private::MigratePropertyPathSource(BlueprintView, ClipboardBlueprintView, NewEvent->GetDestinationPath()));
 
 				TSharedPtr<FBindingEntry> NewEntry = MakeShared<FBindingEntry>();
 				NewEntry->SetEvent(NewEvent);
@@ -734,8 +816,6 @@ void FRowHelper::PasteEntries(UWidgetBlueprint* WidgetBlueprint, UMVVMBlueprintV
 	const FMVVMBindingClipboardData::Type& ClipboardItem = ClipboardData.Items.Last();
 	UMVVMEditorSubsystem* EditorSubsystem = GEditor->GetEditorSubsystem<UMVVMEditorSubsystem>();
 
-	const UMVVMBlueprintView* ClipboardBlueprintView = Private::FindMVVMBlueprintView(ClipboardData.Blueprint);
-
 	if (ClipboardItem.IsType<FMVVMBlueprintViewBinding>())
 	{
 		if (Entry->GetRowType() != FBindingEntry::ERowType::Binding)
@@ -744,12 +824,17 @@ void FRowHelper::PasteEntries(UWidgetBlueprint* WidgetBlueprint, UMVVMBlueprintV
 			return;
 		}
 
+		FMVVMBlueprintViewBinding* BindingSelected = Entry->GetBinding(BlueprintView);
+		if (BindingSelected == nullptr)
+		{
+			UE_LOG(LogMVVM, Error, TEXT("Failed to paste into Property Binding, binding not found."));
+			return;
+		}
+
 		FScopedTransaction Transaction(LOCTEXT("PasteBindingTransaction", "Paste Binding"));
 		BlueprintView->Modify();
 
 		const FMVVMBlueprintViewBinding& BindingToPaste = ClipboardItem.Get<FMVVMBlueprintViewBinding>();
-
-		FMVVMBlueprintViewBinding* BindingSelected = Entry->GetBinding(BlueprintView);
 		BindingSelected->BindingType = BindingToPaste.BindingType;
 		BindingSelected->SourcePath = Private::MigratePropertyPathSource(BlueprintView, ClipboardBlueprintView, BindingToPaste.SourcePath);
 
@@ -790,10 +875,9 @@ void FRowHelper::PasteEntries(UWidgetBlueprint* WidgetBlueprint, UMVVMBlueprintV
 		UMVVMBlueprintViewCondition* ConditionToPaste = ClipboardItem.Get<UMVVMBlueprintViewCondition*>();
 		UMVVMBlueprintViewCondition* NewCondition = DuplicateObject<UMVVMBlueprintViewCondition>(ConditionToPaste, BlueprintView);
 
-		FMVVMBlueprintPropertyPath ConditionPathMigrated = Private::MigratePropertyPathSource(BlueprintView, ClipboardBlueprintView, ConditionSelected->GetConditionPath());
-
 		// Set the old operation path values to the newly duplicated condition. 
-		NewCondition->SetConditionPath(ConditionPathMigrated);
+		NewCondition->SetConditionPath(ConditionSelected->GetConditionPath());
+		NewCondition->SetDestinationPath(Private::MigratePropertyPathSource(BlueprintView, ClipboardBlueprintView, NewCondition->GetDestinationPath()));
 		NewCondition->SetOperation(ConditionSelected->GetOperation());
 		NewCondition->SetOperationValue(ConditionSelected->GetOperationValue());
 		NewCondition->SetOperationMaxValue(ConditionSelected->GetOperationMaxValue());
@@ -816,10 +900,9 @@ void FRowHelper::PasteEntries(UWidgetBlueprint* WidgetBlueprint, UMVVMBlueprintV
 		UMVVMBlueprintViewEvent* EventToPaste = ClipboardItem.Get<UMVVMBlueprintViewEvent*>();
 		UMVVMBlueprintViewEvent* NewEvent = DuplicateObject<UMVVMBlueprintViewEvent>(EventToPaste, BlueprintView);
 
-		const FMVVMBlueprintPropertyPath EventPathMigrated = Private::MigratePropertyPathSource(BlueprintView, ClipboardBlueprintView, EventSelected->GetEventPath());
-		
 		// Set the old event path values to the newly duplicated event. Rebuild to update conversion graph 
-		NewEvent->SetEventPath(EventPathMigrated);
+		NewEvent->SetEventPath(EventSelected->GetEventPath());
+		NewEvent->SetDestinationPath(Private::MigratePropertyPathSource(BlueprintView, ClipboardBlueprintView, NewEvent->GetDestinationPath()));
 		NewEvent->RecreateWrapperGraph();
 		NewEvent->UpdatePinValues();
 
