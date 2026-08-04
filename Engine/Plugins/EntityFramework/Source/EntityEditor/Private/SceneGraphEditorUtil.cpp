@@ -1322,12 +1322,12 @@ void UE::SceneGraphEditorUtil::GetOverrideDescriptorsForProperty(TNonNullPtr<UOb
 						}
 					}
 				}
-
-				if (EnumHasAnyFlags(InOptions, EOverrideDescsOptions::MostDerivedOnly) && !ArrayProperty && !MapProperty)
-				{
-					break;
-				}
 			}
+		}
+
+		if (EnumHasAnyFlags(InOptions, EOverrideDescsOptions::MostDerivedOnly))
+		{
+			break;
 		}
 
 		CurrentObject = CurrentObject->GetArchetype();

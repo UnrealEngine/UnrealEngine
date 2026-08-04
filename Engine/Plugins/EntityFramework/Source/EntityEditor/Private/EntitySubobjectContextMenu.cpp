@@ -109,7 +109,7 @@ namespace
 
 		for (const TNotNull<verse::component*> SelectedComponent : SelectedComponents)
 		{
-			UE::SceneGraphEditorUtil::LogOverrides(SelectedComponent, UE::SceneGraphEditorUtil::EOverrideDescsOptions::EditablesOnly | UE::SceneGraphEditorUtil::EOverrideDescsOptions::MostDerivedOnly);
+			UE::SceneGraphEditorUtil::LogOverrides(SelectedComponent, UE::SceneGraphEditorUtil::EOverrideDescsOptions::EditablesOnly);
 		}
 	}
 

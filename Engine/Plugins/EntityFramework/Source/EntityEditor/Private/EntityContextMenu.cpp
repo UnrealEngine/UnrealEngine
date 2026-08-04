@@ -207,7 +207,7 @@ void FEntityContextMenu::FillEntityContextMenu(FToolMenuSection& InSection, TNot
 				FUIAction(
 					FExecuteAction::CreateLambda([InEntity]()
 					{
-						UE::SceneGraphEditorUtil::LogOverrides(InEntity, UE::SceneGraphEditorUtil::EOverrideDescsOptions::IncludeOwnedSubObjects | UE::SceneGraphEditorUtil::EOverrideDescsOptions::MostDerivedOnly);
+						UE::SceneGraphEditorUtil::LogOverrides(InEntity, UE::SceneGraphEditorUtil::EOverrideDescsOptions::IncludeOwnedSubObjects);
 					})
 				),
 				EUserInterfaceActionType::Button,
