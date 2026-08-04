@@ -2371,8 +2371,9 @@ static FValueRef BuildTextureSample(MIR::FEmitter& Em, UMaterialExpressionTextur
 	}
 	else
 	{
-		// If not 2D texture, disable AutomaticViewMipBias.
-		if (!(TextureType & (MCT_Texture2D | MCT_TextureVirtual | MCT_TextureMeshPaint)))
+		// Automatic view mip bias is not supported on mobile or non-2D textures.
+		if (Em.GetFeatureLevel() < ERHIFeatureLevel::SM5
+			|| !(TextureType & (MCT_Texture2D | MCT_TextureVirtual | MCT_TextureMeshPaint)))
 		{
 			bAutomaticViewMipBias = false;
 		}
