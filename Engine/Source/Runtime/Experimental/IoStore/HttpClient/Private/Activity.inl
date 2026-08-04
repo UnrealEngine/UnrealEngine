@@ -90,6 +90,7 @@ struct FActivity
 	FOutcome			Tick(FHttpPeer& Peer, int32* MaxRecvSize=nullptr);
 	void				SetSink(FTicketSink&& InSink, UPTRINT Param);
 	void				SetDestination(FIoBuffer* InDest);
+	void				SetDiscardResponseBody();
 	bool				CancelTransaction(FHttpPeer& Peer);
 	void				Cancel();
 	void				Done();
@@ -136,7 +137,8 @@ private:
 
 	EState				State = EState::Build;
 	uint8				bAllowChunked : 1;
-	uint8				_Unused : 3;
+	uint8				bDiscardResponseBody : 1;
+	uint8				_Unused : 2;
 	uint8				LengthScore : 4;
 	uint8				MethodOffset;
 	uint8				PathOffset;
@@ -154,6 +156,7 @@ private:
 	UPTRINT				SinkParam;
 	FTicketSink			Sink;
 	FTransactRef		Transaction;
+	FIoBuffer			DiscardBuffer;
 	FBuffer				Buffer;
 
 	struct FHeaderRecord
@@ -170,9 +173,10 @@ private:
 
 ////////////////////////////////////////////////////////////////////////////////
 FActivity::FActivity(const FParams& Params)
-: bAllowChunked(Params.bAllowChunked)
-, Host(Params.Host)
-, Buffer(Params.Buffer, Params.BufferSize)
+	: bAllowChunked(Params.bAllowChunked)
+	, bDiscardResponseBody(0)
+	, Host(Params.Host)
+	, Buffer(Params.Buffer, Params.BufferSize)
 {
 	check(Host != nullptr);
 
@@ -233,6 +237,15 @@ void FActivity::SetSink(FTicketSink&& InSink, UPTRINT Param)
 void FActivity::SetDestination(FIoBuffer* InDest)
 {
 	Dest = InDest;
+}
+
+////////////////////////////////////////////////////////////////////////////////
+void FActivity::SetDiscardResponseBody()
+{
+	// Note this only sets a flag. RecvMessage() provides the destination as it
+	// has already worked out if there is a body to receive. It also avoids
+	// writing to Dest here, which would clobber the unioned Host pointer.
+	bDiscardResponseBody = 1;
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -525,9 +538,27 @@ FOutcome FActivity::RecvMessage(FHttpPeer& Peer)
 	// Check the user gave us a destination for content
 	if (Dest == PriorDest)
 	{
-		Outcome = FOutcome::Error("User did not provide a destination buffer");
-		Fail(Outcome);
-		return Outcome;
+		if (bDiscardResponseBody == 1)
+		{
+			// This response body should be discarded even though no buffer was provided
+			// to read it into.
+			// This is most likely a redirect (30X) and so this response's body is
+			// of no interest to us. It must still be received though as on h1 leaving it
+			// unread would corrupt the next response on a kept-alive connection.
+			// Capping to a fairly low size as the redirect response should be fairly small.
+			enum { DiscardBufferMaxSize = 4 << 10 };
+			uint32 DiscardSize = bChunked
+				? uint32(DiscardBufferMaxSize)
+				: uint32(FMath::Min<int64>(ContentLength, DiscardBufferMaxSize));
+			DiscardBuffer = FIoBuffer(DiscardSize);
+			Dest = &DiscardBuffer;
+		}
+		else
+		{
+			Outcome = FOutcome::Error("User did not provide a destination buffer");
+			Fail(Outcome);
+			return Outcome;
+		}
 	}
 
 	// The user seems to have forgotten something. Let's help them along

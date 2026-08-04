@@ -1636,10 +1636,7 @@ bool FEventLoop::Redirect(const FTicketStatus& Status, FTicketSink& OuterSink)
 		return false;
 	}
 
-	const auto& Activity = (FActivity&)Response; // todo: yuk
-
-	// should we ever hit this, we'll fix it
-	check(Activity.GetMethod().Equals("HEAD", ESearchCase::IgnoreCase) || Response.GetContentLength() == 0);
+	FActivity& Activity = (FActivity&)Response;
 
 	// Original method should remain unchanged
 	FAnsiStringView Method = Activity.GetMethod();
@@ -1683,6 +1680,10 @@ bool FEventLoop::Redirect(const FTicketStatus& Status, FTicketSink& OuterSink)
 
 	// Send the request
 	Send(MoveTemp(ForwardRequest), MoveTemp(OuterSink), Status.GetParam());
+
+	// The forward request now owns this ticket's outcome. A 30x may carry a body
+	// of its own, which is of no interest but must still be received.
+	Activity.SetDiscardResponseBody();
 
 	// todo: activity slots should be swapped so original slot matches ticket
 
