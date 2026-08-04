@@ -1664,6 +1664,55 @@ public:
 	}
 
 	/**
+	 * Removes all values associated with a key and moves them into OutValues.
+	 *
+	 * @param Key The key to remove associated values for.
+	 * @param OutValues Upon return, contains the values that were removed. Values are appended.
+	 * @param bMaintainOrder true if the removed values should be in the same order as the map's pairs.
+	 * @return The number of values that were removed.
+	 */
+	template<typename Allocator>
+	int32 RemoveAndCopyValues(KeyInitType Key, TArray<ValueType, Allocator>& OutValues, bool bMaintainOrder = false)
+	{
+		const int32 InitialNum = OutValues.Num();
+
+		for (typename Super::ElementSetType::TKeyIterator It(Super::Pairs, Key); It; ++It)
+		{
+			OutValues.Add(MoveTempIfPossible(It->Value));
+		}
+
+		const int32 NumRemovedValues = Super::Remove(Key);
+
+		if (bMaintainOrder && NumRemovedValues > 1)
+		{
+			Algo::Reverse(OutValues.GetData() + InitialNum, NumRemovedValues);
+		}
+
+		return NumRemovedValues;
+	}
+
+	/** See RemoveAndCopyValues(), set remains compact and in stable order after values are removed */
+	template<typename Allocator>
+	int32 RemoveAndCopyValuesStable(KeyInitType Key, TArray<ValueType, Allocator>& OutValues, bool bMaintainOrder = false)
+	{
+		const int32 InitialNum = OutValues.Num();
+
+		for (typename Super::ElementSetType::TKeyIterator It(Super::Pairs, Key); It; ++It)
+		{
+			OutValues.Add(MoveTempIfPossible(It->Value));
+		}
+
+		const int32 NumRemovedValues = Super::RemoveStable(Key);
+
+		if (bMaintainOrder && NumRemovedValues > 1)
+		{
+			Algo::Reverse(OutValues.GetData() + InitialNum, NumRemovedValues);
+		}
+
+		return NumRemovedValues;
+	}
+
+	/**
 	 * Find an association between a specified key and value. (const)
 	 *
 	 * @param Key The key to find.

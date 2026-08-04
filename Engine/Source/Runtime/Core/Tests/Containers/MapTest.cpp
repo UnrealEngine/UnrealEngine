@@ -468,6 +468,69 @@ struct TMapTestHelper
 			CHECK(Map.Contains(53));
 			Map.Remove(53);
 			CHECK(!Map.Contains(53));
+
+			SECTION("RemoveAndCopyValues")
+			{
+				TArray<int32> OutValues;
+				OutValues.Add(99);
+				Map.Add(200, 1);
+				Map.Add(201, 2);
+				Map.Add(202, 3);
+				Map.Add(201, 4);
+				Map.Add(203, 5);
+
+				CHECK(Map.RemoveAndCopyValues(201, OutValues, true) == 2);
+				CHECK(OutValues.Num() == 3);
+				CHECK(OutValues[0] == 99);
+				CHECK(OutValues[1] == 2);
+				CHECK(OutValues[2] == 4);
+				CHECK(!Map.Contains(201));
+				CHECK(Map.Contains(200));
+				CHECK(Map.Contains(202));
+				CHECK(Map.Contains(203));
+			}
+
+			SECTION("RemoveAndCopyValuesStable")
+			{
+				MultiMapType<int, int> OrderMap;
+				OrderMap.Add(300, 1);
+				OrderMap.Add(301, 2);
+				OrderMap.Add(302, 3);
+				OrderMap.Add(301, 4);
+				OrderMap.Add(303, 5);
+				OrderMap.Add(304, 6);
+
+				// Snapshot the iteration order of the pairs that should survive the removal.
+				// This makes no assumption about what that order is, only that the removal does not disturb it.
+				TArray<TPair<int, int>> ExpectedOrder;
+				for (const TPair<int, int>& Pair : OrderMap)
+				{
+					if (Pair.Key != 301)
+					{
+						ExpectedOrder.Add(Pair);
+					}
+				}
+
+				TArray<int32> OutValues;
+				CHECK(OrderMap.RemoveAndCopyValuesStable(301, OutValues, true) == 2);
+				CHECK(OutValues.Num() == 2);
+				CHECK(OutValues[0] == 2);
+				CHECK(OutValues[1] == 4);
+				CHECK(!OrderMap.Contains(301));
+
+				TArray<TPair<int, int>> ActualOrder;
+				for (const TPair<int, int>& Pair : OrderMap)
+				{
+					ActualOrder.Add(Pair);
+				}
+
+				CHECK(ActualOrder.Num() == ExpectedOrder.Num());
+				for (int32 Index = 0; Index < ActualOrder.Num() && Index < ExpectedOrder.Num(); ++Index)
+				{
+					CHECK(ActualOrder[Index].Key == ExpectedOrder[Index].Key);
+					CHECK(ActualOrder[Index].Value == ExpectedOrder[Index].Value);
+				}
+			}
 		}
 	}
 };
