@@ -807,10 +807,20 @@ bool FAudioDevice::IsSourceDataOverridePluginLoaded()
 	return false;
 }
 
+namespace Audio
+{
+	bool CanPrecacheSoundWaveDataOnLoad()
+	{
+		// Precache only in cooked runtimes. Everything else defers to first play,
+		// including Cooked Editor targets (UE_IS_COOKED_EDITOR).
+		return FPlatformProperties::RequiresCookedData() && !GIsEditor;
+	}
+}
+
 void FAudioDevice::PrecacheStartupSounds()
 {
 	// Iterate over all already loaded sounds and precache them. This relies on Super::Init in derived classes to be called last.
-	if (!GIsEditor && GEngine && GEngine->UseSound() && DisableAutomaticPrecacheCvar == 0)
+	if (Audio::CanPrecacheSoundWaveDataOnLoad() && GEngine && GEngine->UseSound() && DisableAutomaticPrecacheCvar == 0)
 	{
 		for (TObjectIterator<USoundWave> It; It; ++It)
 		{

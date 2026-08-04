@@ -78,6 +78,9 @@ namespace Audio
 
 	/** Creates an ID for use by Parameter Transmitters that can differentiate between multiple voices playing on the same Audio Component. */
 	ENGINE_API uint64 GetTransmitterID(uint64 ComponentID, UPTRINT WaveInstanceHash, uint32 PlayOrder);
+
+	/** Returns whether SoundWaves may precache their decoded audio at load, or must defer it to first play. */
+	ENGINE_API bool CanPrecacheSoundWaveDataOnLoad();
 }
 
 /**

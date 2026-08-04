@@ -2727,9 +2727,9 @@ void USoundWave::PostLoad()
 	}
 
 	
-	// We don't precache default objects and we don't precache in the Editor as the latter will
-	// most likely cause us to run out of memory.
-	if (!GIsEditor && !IsTemplate(RF_ClassDefaultObject) && GEngine)
+	// We don't precache default objects, and uncooked runtimes defer precache to first play as
+	// precaching every loaded sound will most likely cause us to run out of memory.
+	if (Audio::CanPrecacheSoundWaveDataOnLoad() && !IsTemplate(RF_ClassDefaultObject) && GEngine)
 	{
 		FAudioDevice* AudioDevice = GEngine->GetMainAudioDeviceRaw();
 		if (AudioDevice)
