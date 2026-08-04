@@ -7,13 +7,18 @@
 #include "K2Node_SetSubsonicExecutorParametersCustomization.h"
 #include "Modules/ModuleManager.h"
 #include "PropertyEditorModule.h"
+#include "SubsonicEventCollection.h"
 #include "SubsonicEventCollectionViews.h"
 #include "SubsonicGeneratorSourceContextCustomization.h"
 #include "SubsonicGeneratorSourceParameterStore.h"
+#include "SubsonicGeneratorSourceParameterStoreCustomization.h"
 #include "SubsonicGraphPanelPinFactory.h"
+#include "SubsonicModifierActionCustomization.h"
 #include "SubsonicParameterStore.h"
 #include "SubsonicParameterStoreCustomization.h"
 #include "SubsonicSlateStyle.h"
+#include "UObject/UObjectIterator.h"
+#include "UObject/UnrealType.h"
 
 
 #define LOCTEXT_NAMESPACE "SubsonicEditor"
@@ -75,6 +80,12 @@ namespace UE::Subsonic::Editor
 				FGeneratorSourceContext::StaticStruct()->GetFName(),
 				FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FGeneratorSourceContextCustomization::MakeInstance));
 
+			PropertyModule.RegisterCustomPropertyTypeLayout(
+				FGeneratorSourceParameterStore::StaticStruct()->GetFName(),
+				FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FSubsonicGeneratorSourceParameterStoreCustomization::MakeInstance));
+
+			RegisterModifierActionCustomizations(PropertyModule);
+
 			PropertyModule.RegisterCustomClassLayout(
 				UK2Node_ExecuteSubsonicEvent::StaticClass()->GetFName(),
 				FOnGetDetailCustomizationInstance::CreateStatic(&FK2Node_ExecuteSubsonicEventCustomization::MakeInstance));
@@ -101,6 +112,13 @@ namespace UE::Subsonic::Editor
 					FSubsonicParameterStore::StaticStruct()->GetFName());
 				PropertyModule.UnregisterCustomPropertyTypeLayout(
 					FGeneratorSourceContext::StaticStruct()->GetFName());
+				PropertyModule.UnregisterCustomPropertyTypeLayout(
+					FGeneratorSourceParameterStore::StaticStruct()->GetFName());
+				for (const FName& ModifierActionType : ModifierActionCustomizationTypes)
+				{
+					PropertyModule.UnregisterCustomPropertyTypeLayout(ModifierActionType);
+				}
+				ModifierActionCustomizationTypes.Reset();
 				PropertyModule.UnregisterCustomClassLayout(
 					UK2Node_ExecuteSubsonicEvent::StaticClass()->GetFName());
 				PropertyModule.UnregisterCustomClassLayout(
@@ -117,6 +135,47 @@ namespace UE::Subsonic::Editor
 			StyleSet.Reset();
 		}
 
+	private:
+		void RegisterModifierActionCustomizations(FPropertyEditorModule& PropertyModule)
+		{
+			static const FName ShowOnlyInnerPropertiesName(TEXT("ShowOnlyInnerProperties"));
+
+			const UScriptStruct* ActionBaseStruct = UE::Subsonic::Core::FSubsonicEventActionBase::StaticStruct();
+			if (!ActionBaseStruct)
+			{
+				return;
+			}
+
+			for (TObjectIterator<UScriptStruct> StructIt; StructIt; ++StructIt)
+			{
+				UScriptStruct* CandidateStruct = *StructIt;
+				if (CandidateStruct == ActionBaseStruct || !CandidateStruct->IsChildOf(ActionBaseStruct))
+				{
+					continue;
+				}
+
+				bool bWrapsModifier = false;
+				for (TFieldIterator<FProperty> PropIt(CandidateStruct); PropIt; ++PropIt)
+				{
+					if (PropIt->IsA<FStructProperty>() && PropIt->HasMetaData(ShowOnlyInnerPropertiesName))
+					{
+						bWrapsModifier = true;
+						break;
+					}
+				}
+
+				if (bWrapsModifier)
+				{
+					const FName StructName = CandidateStruct->GetFName();
+					PropertyModule.RegisterCustomPropertyTypeLayout(
+						StructName,
+						FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FSubsonicModifierActionCustomization::MakeInstance));
+					ModifierActionCustomizationTypes.Add(StructName);
+				}
+			}
+		}
+
+		TArray<FName> ModifierActionCustomizationTypes;
 		TSharedPtr<FSlateStyleSet> StyleSet;
 		TSharedPtr<FGraphPanelPinFactory> PinFactory;
 	};
