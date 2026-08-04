@@ -246,7 +246,7 @@ bool UInterchangeAssetImportData::ConvertAssetImportDataToNewOwner(UObject* Owne
 		for (const FInterchangeTranslatorPipelines& TranslatorPipelines : PipelineStack.PerTranslatorPipelines)
 		{
 			const UClass* TranslatorClass = TranslatorPipelines.Translator.LoadSynchronous();
-			if (ScopedTranslator.GetTranslator() && ScopedTranslator.GetTranslator()->IsA(TranslatorClass))
+			if (TranslatorClass && ScopedTranslator.GetTranslator() && ScopedTranslator.GetTranslator()->IsA(TranslatorClass))
 			{
 				SoftPathPipelines = &TranslatorPipelines.Pipelines;
 				break;

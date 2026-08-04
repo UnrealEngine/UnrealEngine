@@ -51,9 +51,17 @@ void FInterchangeOpenVDBImportModule::StartupModule()
 			if (SceneImportSettings.PipelineStacks.Contains(DefaultPipelineStack))
 			{
 				FInterchangePipelineStack& PipelineStack = SceneImportSettings.PipelineStacks[DefaultPipelineStack];
-				PipelineStack.PerTranslatorPipelines.Add(TranslatorPipelines);
-
-				UE_LOGF(LogInterchangeOpenVDBImport, Log, "InterchangeOpenVDB's pipelines added to default Scene pipeline stack, %ls", *DefaultPipelineStack.ToString());
+				const bool bHasOpenVDBPipelines = PipelineStack.PerTranslatorPipelines.ContainsByPredicate(
+					[&TranslatorClassPath](const FInterchangeTranslatorPipelines& Existing)
+					{
+						return Existing.Translator == TranslatorClassPath;
+					}
+				);
+				if (!bHasOpenVDBPipelines)
+				{
+					PipelineStack.PerTranslatorPipelines.Add(TranslatorPipelines);
+					UE_LOGF(LogInterchangeOpenVDBImport, Log, "InterchangeOpenVDB's pipelines added to default Scene pipeline stack, %ls", *DefaultPipelineStack.ToString());
+				}
 			}
 			else
 			{
@@ -69,9 +77,17 @@ void FInterchangeOpenVDBImportModule::StartupModule()
 			if (AssetImportSettings.PipelineStacks.Contains(DefaultPipelineStack))
 			{
 				FInterchangePipelineStack& AssetStack = AssetImportSettings.PipelineStacks[DefaultPipelineStack];
-				AssetStack.PerTranslatorPipelines.Add(TranslatorPipelines);
-
-				UE_LOGF(LogInterchangeOpenVDBImport, Log, "InterchangeOpenVDB's pipelines added to default Asset pipeline stack, %ls", *DefaultPipelineStack.ToString());
+				const bool bHasOpenVDBPipelines = AssetStack.PerTranslatorPipelines.ContainsByPredicate(
+					[&TranslatorClassPath](const FInterchangeTranslatorPipelines& Existing)
+					{
+						return Existing.Translator == TranslatorClassPath;
+					}
+				);
+				if (!bHasOpenVDBPipelines)
+				{
+					AssetStack.PerTranslatorPipelines.Add(TranslatorPipelines);
+					UE_LOGF(LogInterchangeOpenVDBImport, Log, "InterchangeOpenVDB's pipelines added to default Asset pipeline stack, %ls", *DefaultPipelineStack.ToString());
+				}
 			}
 			else
 			{
@@ -84,7 +100,16 @@ void FInterchangeOpenVDBImportModule::StartupModule()
 				if (AssetImportSettings.PipelineStacks.Contains(DefaultTextureStack))
 				{
 					FInterchangePipelineStack& TextureStack = AssetImportSettings.PipelineStacks[DefaultTextureStack];
-					TextureStack.PerTranslatorPipelines.Add(TranslatorPipelines);
+					const bool bHasOpenVDBPipelines = TextureStack.PerTranslatorPipelines.ContainsByPredicate(
+						[&TranslatorClassPath](const FInterchangeTranslatorPipelines& Existing)
+						{
+							return Existing.Translator == TranslatorClassPath;
+						}
+					);
+					if (!bHasOpenVDBPipelines)
+					{
+						TextureStack.PerTranslatorPipelines.Add(TranslatorPipelines);
+					}
 
 					// Asset import show dialog override (otherwise it doesn't show the import options dialog as OpenVDBs are Texture type assets)
 					{
@@ -92,11 +117,20 @@ void FInterchangeOpenVDBImportModule::StartupModule()
 							EInterchangeTranslatorAssetType::Textures
 						);
 
-						FInterchangePerTranslatorDialogOverride ImportDialogOverride;
-						ImportDialogOverride.Translator = TranslatorClassPath;
-						ImportDialogOverride.bShowImportDialog = true;
-						ImportDialogOverride.bShowReimportDialog = true;
-						DialogOverrides.PerTranslatorImportDialogOverride.Add(ImportDialogOverride);
+						const bool bHasOpenVDBDialogOverride = DialogOverrides.PerTranslatorImportDialogOverride.ContainsByPredicate(
+							[&TranslatorClassPath](const FInterchangePerTranslatorDialogOverride& Existing)
+							{
+								return Existing.Translator == TranslatorClassPath;
+							}
+						);
+						if (!bHasOpenVDBDialogOverride)
+						{
+							FInterchangePerTranslatorDialogOverride ImportDialogOverride;
+							ImportDialogOverride.Translator = TranslatorClassPath;
+							ImportDialogOverride.bShowImportDialog = true;
+							ImportDialogOverride.bShowReimportDialog = true;
+							DialogOverrides.PerTranslatorImportDialogOverride.Add(ImportDialogOverride);
+						}
 					}
 				}
 				else

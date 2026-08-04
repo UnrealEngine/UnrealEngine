@@ -333,7 +333,7 @@ TArray<UInterchangePipelineBase*> UInterchangeProjectSettingsScript::GetPipeline
 	for (const FInterchangeTranslatorPipelines& TranslatorPipelines : InterchangePipelineStack->PerTranslatorPipelines)
 	{
 		const UClass* TranslatorClass = TranslatorPipelines.Translator.LoadSynchronous();
-		if (ScopedTranslator.GetTranslator() && ScopedTranslator.GetTranslator()->IsA(TranslatorClass))
+		if (TranslatorClass && ScopedTranslator.GetTranslator() && ScopedTranslator.GetTranslator()->IsA(TranslatorClass))
 		{
 			Pipelines = &TranslatorPipelines.Pipelines;
 			break;
