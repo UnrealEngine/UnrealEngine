@@ -248,7 +248,7 @@ void UShallowWaterRiverComponent::PostLoad()
 	}
 
 #if WITH_EDITOR
-	// Migrate legacy single-RGBA16F-surface + separate-foam bakes to the split R16F height + BC7 packed layout,
+	// Migrate legacy single-RGBA16F-surface + separate-foam bakes to the split R16F height + RGBA8 packed layout,
 	// re-deriving the textures from the serialized sparse sim data (+ legacy foam texture) - no re-bake needed.
 	//
 	// Triggered on the *content state* (has a baked surface texture but no split height texture), not on the
@@ -1106,10 +1106,20 @@ void UShallowWaterRiverComponent::AddActorsToRawArray(const TArray<TSoftObjectPt
 	{
 		AActor* CurrActorRawPtr = CurrActor.Get();
 
+		// A listed actor only resolves while World Partition has it loaded, so an unresolved entry is
+		// routine rather than exceptional. It still has to be named: the capture is silently shaped
+		// without it, so a bake can differ between sessions purely by what happened to be streamed in.
+		if (CurrActorRawPtr == nullptr)
+		{
+			UE_LOGF(LogShallowWater, Warning, "UShallowWaterRiverComponent::AddActorsToRawArray() - skipping unloaded bottom contour actor '%ls'", *CurrActor.ToString());
+			continue;
+		}
+
 		// if we have a level instance, break it up and add each actor
 		if (ALevelInstance* LevelInstancePtr = Cast<ALevelInstance>(CurrActorRawPtr))
 		{
 			const ULevelInstanceSubsystem* LevelInstanceSubsystem = GetWorld()->GetSubsystem<ULevelInstanceSubsystem>();
+			check(LevelInstanceSubsystem);
 
 			LevelInstanceSubsystem->ForEachActorInLevelInstance(LevelInstancePtr, [&](AActor* SubActor)
 				{
@@ -1160,6 +1170,7 @@ void UShallowWaterRiverComponent::AddTaggedActorsToArray(TArray<FName> &TagsToUs
 						if (ALevelInstance* LevelInstancePtr = Cast<ALevelInstance>(ComponentActor))
 						{
 							const ULevelInstanceSubsystem* LevelInstanceSubsystem = GetWorld()->GetSubsystem<ULevelInstanceSubsystem>();
+							check(LevelInstanceSubsystem);
 
 							LevelInstanceSubsystem->ForEachActorInLevelInstance(LevelInstancePtr, [&](AActor* SubActor)
 								{
@@ -1728,6 +1739,20 @@ bool UShallowWaterRiverComponent::ReadFoamRenderTargetR16F(int32 SizeX, int32 Si
 	return true;
 }
 
+/** Value at Percentile (0-1) of Values, which is sorted in place. Returns 0 for an empty set. */
+static float ComputeSortedPercentile(TArray<float>& Values, float Percentile)
+{
+	if (Values.IsEmpty())
+	{
+		return 0.f;
+	}
+
+	Values.Sort();
+
+	const int32 LastIndex = Values.Num() - 1;
+	return Values[FMath::Clamp(FMath::RoundToInt(Percentile * LastIndex), 0, LastIndex)];
+}
+
 void UShallowWaterRiverComponent::BuildBakedSurfaceTextures(const TArray<FFloat16Color>& SimGrid, const TArray<FFloat16>& FoamValues, int32 SizeX, int32 SizeY)
 {
 	const int32 NumTexels = SizeX * SizeY;
@@ -1738,32 +1763,50 @@ void UShallowWaterRiverComponent::BuildBakedSurfaceTextures(const TArray<FFloat1
 
 	const EObjectFlags TextureObjectFlags = RF_Public;
 
-	// Data-driven encode ranges over the true values. Epsilon-guarded so a degenerate/empty sim never divides by
-	// zero; the water material decodes depth/velocity with these same scalars (serialized on the component).
-	float MaxDepth = 0.f;
-	float MaxSpeed = 0.f;
+	// Percentile rather than peak: one deep hole or fast rapid would otherwise set the 8-bit quantization step for
+	// the whole river. Dry texels excluded - on a rectangle around a winding river they are usually the majority.
+	TArray<float> WetDepths;
+	TArray<float> WetSpeeds;
+	WetDepths.Reserve(NumTexels);
+	WetSpeeds.Reserve(NumTexels);
 
 	for (const FFloat16Color& Texel : SimGrid)
 	{
-		MaxDepth = FMath::Max(MaxDepth, Texel.G.GetFloat());
-		MaxSpeed = FMath::Max3(MaxSpeed, FMath::Abs(Texel.B.GetFloat()), FMath::Abs(Texel.A.GetFloat()));
+		const float Depth = Texel.G.GetFloat();
+		if (Depth <= UE_KINDA_SMALL_NUMBER)
+		{
+			continue;
+		}
+
+		WetDepths.Add(Depth);
+
+		// Max component, not magnitude: the channels are normalized independently, so the component must fit.
+		WetSpeeds.Add(FMath::Max(FMath::Abs(Texel.B.GetFloat()), FMath::Abs(Texel.A.GetFloat())));
 	}
 
-	// MaxEncodedDepth caps the normalizer so one deep texel can't crush the 8-bit depth channel's precision across
-	// the whole river (see the property comment); depth beyond it clamps to 1 on encode below.
-	BakedDepthMax = FMath::Clamp(MaxDepth, UE_KINDA_SMALL_NUMBER, FMath::Max(MaxEncodedDepth, UE_KINDA_SMALL_NUMBER));
-	BakedVelocityMaxSpeed = FMath::Max(MaxSpeed, UE_KINDA_SMALL_NUMBER);
+	// The ceilings backstop a river whose fast/deep water is a big enough share of the surface to survive the
+	// percentile. Epsilon-guarded against a degenerate sim; the material and NS decode with these same scalars.
+	const float DepthRange = ComputeSortedPercentile(WetDepths, DepthEncodePercentile);
+	const float SpeedRange = ComputeSortedPercentile(WetSpeeds, VelocityEncodePercentile);
 
-	// ConstructTexture2D cannot swizzle/merge channels, so the split (R16F height) and repack (BC7 depth/vel/foam)
-	// textures are built from the CPU grid via Source.Init, then compressed by the editor texture build.
+	BakedDepthMax = FMath::Clamp(DepthRange, UE_KINDA_SMALL_NUMBER, FMath::Max(MaxEncodedDepth, UE_KINDA_SMALL_NUMBER));
+	BakedVelocityMaxSpeed = FMath::Clamp(SpeedRange, UE_KINDA_SMALL_NUMBER, FMath::Max(MaxEncodedSpeed, UE_KINDA_SMALL_NUMBER));
+
+	// First thing to check when baked depth or flow bands: a range far above the water on screen wants lowering.
+	UE_LOGF(LogShallowWater, Log,
+		"Baked encode ranges over %d wet of %d texels: depth %.1f cm (p%.0f %.1f, ceiling %.1f), speed %.1f cm/s (p%.0f %.1f, ceiling %.1f)",
+		WetDepths.Num(), NumTexels,
+		BakedDepthMax, DepthEncodePercentile * 100.f, DepthRange, MaxEncodedDepth,
+		BakedVelocityMaxSpeed, VelocityEncodePercentile * 100.f, SpeedRange, MaxEncodedSpeed);
+
+	// ConstructTexture2D cannot swizzle/merge channels, so the split (R16F height) and repack (RGBA8 depth/vel/foam)
+	// textures are built from the CPU grid via Source.Init, then converted by the editor texture build.
 	auto FinalizeBakedTexture = [this](UTexture2D* Texture, TextureCompressionSettings Compression, bool bVirtualTexture)
 	{
 		Texture->SRGB = false;
-		// Opt out of Oodle RDO (the project enables it for Final encodes at lambda 20). RDO trades block error for
-		// packability, flattening endpoints and reusing index patterns across blocks - on the packed texture's
-		// low-amplitude depth channel that can collapse a whole 4x4 block to a single value, and depth drives a
-		// hard opacity mask, so a block landing on zero reads as a hole in the water. Costs package size only; BC7
-		// is still 1 byte/texel in memory. Inert for the uncompressed height texture.
+		// Opt out of Oodle RDO (on for Final encodes at lambda 20): it can collapse a 4x4 block of the low-amplitude
+		// depth channel to one value, and depth drives a hard opacity mask, so that reads as a hole in the water.
+		// Inert while both textures are uncompressed; kept so a return to block compression can't reintroduce it.
 		Texture->LossyCompressionAmount = TLCA_None;
 		Texture->CompressionSettings = Compression;
 		Texture->UpdateResource();
@@ -1787,9 +1830,9 @@ void UShallowWaterRiverComponent::BuildBakedSurfaceTextures(const TArray<FFloat1
 	BakedWaterHeightTexture->Source.Init(SizeX, SizeY, 1, 1, TSF_R16F, reinterpret_cast<const uint8*>(HeightSource.GetData()));
 	FinalizeBakedTexture(BakedWaterHeightTexture, TC_HalfFloat, bUseVirtualTextures);
 
-	// Packed: BC7 (R=depth normalized, G/B=velXY biased into [0,1], A=foam). Built as a float source so the
-	// BC7 encoder works from full precision rather than a doubly-quantized 8-bit source. Foam is optional
-	// (zero-filled when a matching foam grid isn't supplied).
+	// Packed: uncompressed RGBA8 (R=depth normalized, G/B=velXY biased into [0,1], A=foam). Not block compressed -
+	// BC7 shares one index palette per block across RGB, and the uncorrelated depth/velocity channels terraced each
+	// other. Float source so the build quantizes once. Foam optional (zero-filled when no matching grid).
 	const float InvDepthMax = 1.f / BakedDepthMax;
 	const float VelocityEncodeScale = 0.5f / BakedVelocityMaxSpeed;
 	const bool bHasFoam = FoamValues.Num() == NumTexels;
@@ -1799,17 +1842,17 @@ void UShallowWaterRiverComponent::BuildBakedSurfaceTextures(const TArray<FFloat1
 	{
 		const FFloat16Color& Sim = SimGrid[Index];
 		FFloat16Color& Out = PackedSource[Index];
-		// Saturated here rather than left to the LDR texture build's own clamp, so water deeper than
-		// MaxEncodedDepth is a deliberate encode decision and the float source stays in range for the encoder.
-		Out.R = FMath::Min(Sim.G.GetFloat() * InvDepthMax, 1.f);     // depth -> [0,1]
-		Out.G = Sim.B.GetFloat() * VelocityEncodeScale + 0.5f;       // velX -> [0,1]
-		Out.B = Sim.A.GetFloat() * VelocityEncodeScale + 0.5f;       // velY -> [0,1]
-		Out.A = bHasFoam ? FoamValues[Index].GetFloat() : 0.f;       // foam passthrough
+		// Saturated here, not left to the texture build's clamp, so out-of-range water is a deliberate decision.
+		// Velocity needs it as much as depth now: with a percentile range the fastest texels overflow by design.
+		Out.R = FMath::Clamp(Sim.G.GetFloat() * InvDepthMax, 0.f, 1.f);                    // depth -> [0,1]
+		Out.G = FMath::Clamp(Sim.B.GetFloat() * VelocityEncodeScale + 0.5f, 0.f, 1.f);     // velX -> [0,1]
+		Out.B = FMath::Clamp(Sim.A.GetFloat() * VelocityEncodeScale + 0.5f, 0.f, 1.f);     // velY -> [0,1]
+		Out.A = bHasFoam ? FoamValues[Index].GetFloat() : 0.f;                             // foam passthrough
 	}
 
 	BakedWaterSurfaceTexture = NewObject<UTexture2D>(this, NAME_None, TextureObjectFlags);
 	BakedWaterSurfaceTexture->Source.Init(SizeX, SizeY, 1, 1, TSF_RGBA16F, reinterpret_cast<const uint8*>(PackedSource.GetData()));
-	FinalizeBakedTexture(BakedWaterSurfaceTexture, TC_BC7, bUseVirtualTextures);
+	FinalizeBakedTexture(BakedWaterSurfaceTexture, TC_VectorDisplacementmap, bUseVirtualTextures);
 }
 
 void UShallowWaterRiverComponent::MigrateBakedTexturesToSplitLayout()
@@ -1897,7 +1940,7 @@ void UShallowWaterRiverComponent::MigrateBakedTexturesToSplitLayout()
 
 	// Persist the migration on the next save (in-editor only; cooked builds must ship pre-migrated assets).
 	MarkPackageDirty();
-	UE_LOGF(LogShallowWater, Log, "%ls migrated baked shallow water textures to the split R16F height + BC7 packed layout - resave to persist.", *GetName());
+	UE_LOGF(LogShallowWater, Log, "%ls migrated baked shallow water textures to the split R16F height + RGBA8 packed layout - resave to persist.", *GetName());
 }
 
 void UShallowWaterRiverComponent::Bake()
@@ -1957,7 +2000,7 @@ void UShallowWaterRiverComponent::Bake()
 
 	// Read the sim grid back at full precision: RGBA16F (R=height, G=depth, B=velX, A=velY), true signed values.
 	// This single readback feeds the CPU sparse sim (below, unchanged) and the CPU-side encode of the baked
-	// textures - so the sparse sim keeps full precision regardless of the lossy BC7 packing used for rendering.
+	// textures - so the sparse sim keeps full precision regardless of the lossy 8-bit packing used for rendering.
 	TArray<FFloat16Color> TmpShallowWaterSimArrayValues;
 	BakedWaterSurfaceRT->GameThread_GetRenderTargetResource()->ReadFloat16Pixels(TmpShallowWaterSimArrayValues);
 
@@ -1972,7 +2015,7 @@ void UShallowWaterRiverComponent::Bake()
 
 	BakeTask.EnterProgressFrame(1.0f, NSLOCTEXT("ShallowWaterRiver", "BakePhaseFoamNormal", "Constructing baked textures..."));
 
-	// Encode the readback into the R16F height + BC7 packed textures (shared with the legacy-layout migration).
+	// Encode the readback into the R16F height + RGBA8 packed textures (shared with the legacy-layout migration).
 	BuildBakedSurfaceTextures(TmpShallowWaterSimArrayValues, FoamValues, SizeX, SizeY);
 
 	// Feed the freshly baked textures back to the sim as cached inputs (the NS reads/decodes these when

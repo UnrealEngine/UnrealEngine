@@ -142,9 +142,9 @@ public:
 	UPROPERTY()
 	TObjectPtr<UTexture2D> BakedWaterHeightTexture;
 
-	/** Packed sim data, BC7: R=depth (normalized by BakedDepthMax), G=velX, B=velY (biased by BakedVelocityMaxSpeed),
-	 *  A=foam. Decode with the scalars below; foam is passthrough. Formerly a full RGBA16F surface texture plus a
-	 *  separate foam texture - repacked to cut baked VT memory from ~10 to ~3 bytes/texel. */
+	/** Packed sim data, uncompressed RGBA8: R=depth (normalized by BakedDepthMax), G=velX, B=velY (biased by
+	 *  BakedVelocityMaxSpeed), A=foam. Not block compressed: BC7 shares one index palette per block across RGB,
+	 *  which terraced the uncorrelated depth and velocity channels. */
 	UPROPERTY()
 	TObjectPtr<UTexture2D> BakedWaterSurfaceTexture;
 
@@ -157,21 +157,34 @@ public:
 	UPROPERTY(meta = (DeprecatedProperty))
 	TObjectPtr<UTexture2D> BakedFoamTexture;
 
-	/** Ceiling on BakedDepthMax, in cm. Depth rides in an 8-bit BC7 channel normalized by BakedDepthMax, so the
-	 *  deepest texel in the bake sets the quantization step (~BakedDepthMax/255) for the whole river - a single
-	 *  deep hole would otherwise terrace the shoreline, where the depth-driven gradients are steepest. Depth past
-	 *  this value saturates, which visually it already has (absorption/opacity bottom out well before it). 
-	 */
+	/** Ceiling on BakedDepthMax, in cm. The deepest texel sets the 8-bit quantization step (~BakedDepthMax/255) for
+	 *  the whole river, so one deep hole would terrace the shoreline. Depth past this saturates, as it already does
+	 *  visually (absorption bottoms out well before it). */
 	UPROPERTY(EditAnywhere, Category = "Shallow Water", meta = (DisplayName = "Max Encoded Depth", ClampMin = "1.0", Units = "cm"))
 	float MaxEncodedDepth = 5000.f;
 
+	/** Ceiling on BakedVelocityMaxSpeed, in cm/s. */
+	UPROPERTY(EditAnywhere, Category = "Shallow Water", meta = (DisplayName = "Max Encoded Speed", ClampMin = "1.0", Units = "cm/s"))
+	float MaxEncodedSpeed = 2000.f;
+
+	/** Percentile of the wet-texel depth distribution setting BakedDepthMax, before Max Encoded Depth caps it. 1.0
+	 *  uses the deepest texel; lower lets outlier holes saturate instead of coarsening the step everywhere. */
+	UPROPERTY(EditAnywhere, AdvancedDisplay, Category = "Shallow Water", meta = (DisplayName = "Depth Encode Percentile", ClampMin = "0.5", ClampMax = "1.0"))
+	float DepthEncodePercentile = 0.99f;
+
+	/** As Depth Encode Percentile, for BakedVelocityMaxSpeed: lowering it clips the fastest water to buy velocity
+	 *  precision across the rest of the river. */
+	UPROPERTY(EditAnywhere, AdvancedDisplay, Category = "Shallow Water", meta = (DisplayName = "Velocity Encode Percentile", ClampMin = "0.5", ClampMax = "1.0"))
+	float VelocityEncodePercentile = 0.99f;
+
 	/** Depth normalization scalar for the packed texture's R channel (world depth = R * BakedDepthMax). Computed per
-	 *  bake as the deepest texel, clamped to MaxEncodedDepth. */
-	UPROPERTY(VisibleAnywhere, Category = "Shallow Water")
+	 *  bake from DepthEncodePercentile, clamped to MaxEncodedDepth. */
+	UPROPERTY(VisibleAnywhere, AdvancedDisplay, Category = "Shallow Water")
 	float BakedDepthMax = 0.f;
 
-	/** Velocity de-bias scalar for the packed texture's G/B channels (velXY = (GB - 0.5) * 2 * BakedVelocityMaxSpeed). Computed per bake. */
-	UPROPERTY(VisibleAnywhere, Category = "Shallow Water")
+	/** Velocity de-bias scalar for the packed texture's G/B channels (velXY = (GB - 0.5) * 2 * BakedVelocityMaxSpeed).
+	 *  Computed per bake from VelocityEncodePercentile, clamped to MaxEncodedSpeed. */
+	UPROPERTY(VisibleAnywhere, AdvancedDisplay, Category = "Shallow Water")
 	float BakedVelocityMaxSpeed = 0.f;
 
 	//UPROPERTY(EditAnywhere, Category = "Shallow Water")
@@ -392,7 +405,7 @@ public:
 	 * @param OutSystemPos					World-space reference point of the simulation grid (XY centre, Z bottom).
 	 * @param OutWorldGridSize				World-space size of the simulation grid (X, Y).
 	 * @param OutBakedWaterHeightTexture	R16F surface height texture.
-	 * @param OutBakedWaterSurfaceTexture	Packed BC7 texture (R=depth, G=velX, B=velY, A=foam).
+	 * @param OutBakedWaterSurfaceTexture	Packed RGBA8 texture (R=depth, G=velX, B=velY, A=foam).
 	 * @param OutDepthMax					Depth normalization scalar (world depth = R * OutDepthMax).
 	 * @param OutVelocityMaxSpeed			Velocity de-bias scalar (velXY = (GB - 0.5) * 2 * OutVelocityMaxSpeed).
 	 */
@@ -499,11 +512,11 @@ private:
 	bool ReadFoamRenderTargetR16F(int32 SizeX, int32 SizeY, TArray<FFloat16>& OutFoamValues) const;
 
 	/** Encode a dense sim grid (R=height, G=depth, B=velX, A=velY) + matching foam grid into the R16F height and
-	 *  BC7 packed baked textures, and compute the BakedDepthMax / BakedVelocityMaxSpeed decode scalars. Shared by
+	 *  RGBA8 packed baked textures, and compute the BakedDepthMax / BakedVelocityMaxSpeed decode scalars. Shared by
 	 *  Bake() and the legacy-layout migration. Foam is optional (zero-filled if FoamValues size doesn't match). */
 	void BuildBakedSurfaceTextures(const TArray<FFloat16Color>& SimGrid, const TArray<FFloat16>& FoamValues, int32 SizeX, int32 SizeY);
 
-	/** Migrate a legacy single-RGBA16F-surface + separate-foam bake to the split R16F height + BC7 packed layout,
+	/** Migrate a legacy single-RGBA16F-surface + separate-foam bake to the split R16F height + RGBA8 packed layout,
 	 *  re-deriving from the serialized sparse sim data (+ legacy foam texture Source). No re-bake / no VT readback. */
 	void MigrateBakedTexturesToSplitLayout();
 
