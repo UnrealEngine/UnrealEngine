@@ -906,12 +906,10 @@ static void CreatePipelineStateWithExtensions(ID3D12PipelineState** PSO, FD3D12A
 					ShdExtensionDesc.uavSlot,
 					ShdExtensionDesc.registerSpace
 				);
-				const bool bSlotRegistered = NvStatus == NVAPI_OK;
-				check(bSlotRegistered || FWindowsPlatformMisc::IsWine());
 
 				CreatePipelineStateWrapper(PSO, Adapter, CreationArgs);
 
-				if (bSlotRegistered)
+				if (NvStatus == NVAPI_OK)
 				{
 					// Reset to default configuration without vendor extensions.
 					NvStatus = NvAPI_D3D12_SetNvShaderExtnSlotSpaceLocalThread(
