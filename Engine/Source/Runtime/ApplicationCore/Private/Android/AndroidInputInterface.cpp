@@ -138,6 +138,14 @@ static FAutoConsoleVariableRef CVarAndroidEnableInputDeviceListener(
 	TEXT("Determines how to detect gamepad connection/disconnection. true for using InputDeviceListener. false for using the gamepad input events (Default: true)"),
 	ECVF_Default);
 
+bool AndroidUseDefaultGamepadHardwareDeviceId = false;
+static FAutoConsoleVariableRef CVarAndroidUseDefaultGamepadHardwareDeviceId(
+	TEXT("Android.UseDefaultGamepadHardwareDeviceId"),
+	AndroidUseDefaultGamepadHardwareDeviceId,
+	TEXT("Determines the HardwareDeviceIdentifier registered for a connected gamepad. true registers the default 'Gamepad' identifier, which resolves against UInputPlatformSettings::HardwareDevices. "
+	  "false registers the per-device Android controller descriptor, which does not resolve because it is obfuscated (Default: false)"),
+	ECVF_Default);
+
 using namespace GameControllerMapping;
 
 bool AndroidThunkCpp_InitGameControllerManager()
@@ -417,7 +425,12 @@ void FAndroidInputInterface::MapControllerToPlayer(const FString& ControllerDesc
 		FInputDeviceDescriptor Desc;
 		Desc.InputDeviceName          = DeviceName;
 		Desc.HardwareDeviceHandle     = DeviceId;
-		Desc.HardwareDeviceIdentifier = FName(*ControllerDescriptor);
+		///The FInputDeviceScope::HardwareDeviceIdentifier has to be one of values in UInputPlatformSettings::HardwareDevices.
+		// This is a temp solution with a hardcoded string which can be mapped to FHardwareDeviceIdentifier::DefaultGamepad.
+		// TODO: Future improvement is needed to acquire them by values in the Android input device info.
+		Desc.HardwareDeviceIdentifier = AndroidUseDefaultGamepadHardwareDeviceId
+			? FName(*HardwareDeviceIdentifier_DefaultGamepad)
+			: FName(*ControllerDescriptor);
 		FInputDeviceRegistry::RegisterDevice(Desc);
 	}
 	else if (State == EInputDeviceConnectionState::Disconnected)
