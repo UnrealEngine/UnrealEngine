@@ -449,6 +449,24 @@ TEST_CASE_NAMED(FRowHandleArray_Tests, "Editor::DataStorage::Row Handle Array (F
 		CHECK_MESSAGE(TEXT("Unique array is expected to be empty."), Array.IsEmpty());
 	}
 
+	SECTION("Reduce to duplicates for array with only a single duplicated value.")
+	{
+		RowHandle ArrayData[] = { 1, 1 };
+		FRowHandleArray Array(FRowHandleArrayView(ArrayData, FRowHandleArrayView::EFlags::IsSorted));
+		Array.ReduceToDuplicates();
+		CHECK_MESSAGE(TEXT("Array expected to be unique."), Array.IsUnique());
+		CHECK_MESSAGE(TEXT("Unique array isn't matching expected results."), Compare(Array, { 1 }));
+	}
+
+	SECTION("Reduce to duplicates for array with two unique values.")
+	{
+		RowHandle ArrayData[] = { 1, 2 };
+		FRowHandleArray Array(FRowHandleArrayView(ArrayData, FRowHandleArrayView::EFlags::IsSorted));
+		Array.ReduceToDuplicates();
+		CHECK_MESSAGE(TEXT("Array expected to be unique."), Array.IsUnique());
+		CHECK_MESSAGE(TEXT("Unique array is expected to be empty."), Array.IsEmpty());
+	}
+
 	SECTION("Reduce to duplicates for array with one duplicate at the start.")
 	{
 		RowHandle ArrayData[] = { 1, 1, 2, 3 };

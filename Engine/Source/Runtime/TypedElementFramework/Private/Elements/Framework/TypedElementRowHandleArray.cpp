@@ -254,7 +254,7 @@ namespace UE::Editor::DataStorage
 	void FRowHandleArray::ReduceToDuplicates()
 	{
 		static_assert(InvalidRowHandle != std::numeric_limits<RowHandle>::max(), 
-			"FRowHandleArray::MakeIntersection() needs an unused value for the row handle and currently uses the max value of a RowHandle."
+			"FRowHandleArray::ReduceToDuplicates() needs an unused value for the row handle and currently uses the max value of a RowHandle. "
 			"If InvalidRowHandle is ever changed to be this value, the unused value needs to be set to another value.");
 
 		if (!bIsUnique && Rows.Num() > 1)
@@ -278,10 +278,8 @@ namespace UE::Editor::DataStorage
 				}
 			}
 
-			if (Front != Insert)
-			{
-				Rows.RemoveAt(static_cast<int32>(std::distance(Rows.GetData(), Insert)), static_cast<int32>(std::distance(Insert, End)), EAllowShrinking::No);
-			}
+			// The loop makes at most Num-1 insertions, so Insert always trails End; there's no empty tail to guard against.
+			Rows.RemoveAt(static_cast<int32>(std::distance(Rows.GetData(), Insert)), static_cast<int32>(std::distance(Insert, End)), EAllowShrinking::No);
 
 			bIsUnique = true;
 		}
