@@ -762,7 +762,7 @@ namespace JobDriver.Execution
 					return (JobStepOutcome.Failure, JobStepState.Aborted);
 				}
 
-				stepLogger.LogError(ex, "Exception while executing step: {Ex}", ex);
+				stepLogger.LogError(KnownLogEvents.Systemic_Horde, ex, "Exception while executing step: {Ex}", ex);
 				return (JobStepOutcome.Failure, JobStepState.Completed);
 			}
 		}
