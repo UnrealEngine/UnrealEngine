@@ -16,7 +16,9 @@ namespace UE::UAF
 	{
 		if (const FPoseValueBundleCoWRef* Top = Evaluator.GetEvaluationStack().Peek())
 		{
-			Evaluator.GetEvaluationStack().Push(FPoseValueBundleCoWRef(*Top));
+			// A deep copy is required here: a shallow copy would alias the entry below and both would be
+			// handed to downstream ops as independent inputs, letting a write through one corrupt the other.
+			Evaluator.GetEvaluationStack().Push(FPoseValueBundleCoWRef::MakeCopy(*Top));
 		}
 	}
 }
