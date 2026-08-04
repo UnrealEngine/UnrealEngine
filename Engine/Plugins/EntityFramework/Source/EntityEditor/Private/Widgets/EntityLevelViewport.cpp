@@ -2,8 +2,10 @@
 
 #include "Widgets/EntityLevelViewport.h"
 
+#include "DragAndDrop/DropOperationInput.h"
 #include "DragAndDrop/Widgets/ViewportDropHandler.h"
 #include "DataStorage/Scope/EditorDataScope.h"
+#include "Elements/Actor/ActorElementData.h"
 #include "ILevelEditor.h"
 #include "LevelEditor.h"
 #include "LevelViewportActions.h"
@@ -73,7 +75,7 @@ static UObject* GetSourceObjectFromInputRow(const DataStorage::ICoreProvider& St
 			{
 				return Object;
 			}
-		}						
+		}
 		if (const FAssetDataColumn_Experimental* Column = Storage.GetColumn<FAssetDataColumn_Experimental>(SourceColumn->Value))
 		{
 			if (UObject* Asset = Column->AssetData.GetAsset(); IsValid(Asset))
@@ -83,12 +85,29 @@ static UObject* GetSourceObjectFromInputRow(const DataStorage::ICoreProvider& St
 		}
 	}
 	return nullptr;
-}	
-
 }
 
-// Temporary solution to trigger the actor-based level editor viewport signals. We would like to grab the actors from teds rows directly, but due to
-// the current deferred row creation, we cannot yet make use of them. Instead, we listen to created actors for now.
+TArray<AActor*> GetActorsFromDropResult(const DataStorage::ICoreProvider& Storage, DataStorage::RowHandle InputRow)
+{
+	using namespace UE::Editor::DataStorage;
+	using namespace UE::Editor::DataStorage::Operations;
+
+	TArray<AActor*> Actors;
+	if (const FDropTypedElementResultColumn* Column = Storage.GetColumn<FDropTypedElementResultColumn>(InputRow))
+	{
+		for (const FTypedElementHandle& Element : Column->Elements)
+		{
+			if (AActor* Actor = ActorElementDataUtil::GetActorFromHandle(Element, /*bSilent*/ true))
+			{
+				Actors.Add(Actor);
+			}
+		}
+	}
+	return Actors;
+}
+}
+
+// Triggers the legacy actor-based level editor viewport signals.
 class FLevelViewportDropHandler : public FViewportDropHandler
 {
 public:
@@ -98,88 +117,57 @@ protected:
 	virtual int32 ExecuteDrop(DataStorage::ICoreProvider& Storage, UDropOperationSystem& DropSystem, DataStorage::FRowHandleArrayView Input) override
 	{
 		using namespace UE::Editor::DataStorage;
-		
-		TArray<AActor*> CreatedActors;		
-		FDelegateHandle DelegateHandle = GEditor->OnLevelActorAdded().AddLambda([&CreatedActors](AActor* Actor)
+
+		int32 Result = FViewportDropHandler::ExecuteDrop(Storage, DropSystem, Input);
+
+		TArray<AActor*> CombinedActors;
+		TArray<UObject*> DroppedObjects;
+		for (RowHandle InputRow : Input)
 		{
-			if (IsValid(Actor))
+			TArray<AActor*> RowActors = EntityLevelViewport_Private::GetActorsFromDropResult(Storage, InputRow);
+			if (RowActors.IsEmpty())
 			{
-				CreatedActors.Add(Actor);
+				continue;
 			}
-		});
-		
-		int32 Result = FViewportDropHandler::ExecuteDrop(Storage, DropSystem, Input);		
-		GEditor->OnLevelActorAdded().Remove(DelegateHandle);
-		
-		if (!CreatedActors.IsEmpty())
-		{
-			TArray<UObject*> DroppedObjects;
-			for (RowHandle InputRow : Input)
+			if (UObject* Object = EntityLevelViewport_Private::GetSourceObjectFromInputRow(Storage, InputRow))
 			{
-				if (UObject* Object = EntityLevelViewport_Private::GetSourceObjectFromInputRow(Storage, InputRow))
+				DroppedObjects.Add(Object);
+				if (!RowActors.IsEmpty())
 				{
-					DroppedObjects.Add(Object);
+					FEditorDelegates::OnNewActorsPlaced.Broadcast(Object, RowActors);
 				}
 			}
 			
-			if (!DroppedObjects.IsEmpty())
-			{
-				FEditorDelegates::OnNewActorsDropped.Broadcast(DroppedObjects, CreatedActors);
-			}
+			CombinedActors.Append(RowActors);
+		}
+
+		if (!CombinedActors.IsEmpty() && !DroppedObjects.IsEmpty())
+		{
+			FEditorDelegates::OnNewActorsDropped.Broadcast(DroppedObjects, CombinedActors);
 		}
 		return Result;
 	}
 	
-	virtual bool ExecuteDropSingle(DataStorage::ICoreProvider& Storage, UDropOperationSystem& DropSystem, DataStorage::RowHandle InputRow) override
+	virtual int32 ExecutePreviewDrop(DataStorage::ICoreProvider& Storage, UDropOperationSystem& DropSystem, DataStorage::FRowHandleArrayView Input) override
 	{
 		using namespace UE::Editor::DataStorage;
 		
-		TArray<AActor*> CreatedActors;		
-		FDelegateHandle DelegateHandle = GEditor->OnLevelActorAdded().AddLambda([&CreatedActors](AActor* Actor)
+		int32 Result = FViewportDropHandler::ExecutePreviewDrop(Storage, DropSystem, Input);
+		
+		for (RowHandle InputRow : Input)
 		{
-			if (IsValid(Actor))
+			TArray<AActor*> RowActors = EntityLevelViewport_Private::GetActorsFromDropResult(Storage, InputRow);
+			if (RowActors.IsEmpty())
 			{
-				CreatedActors.Add(Actor);
+				continue;
 			}
-		});
-		
-		bool bResult = FViewportDropHandler::ExecuteDropSingle(Storage, DropSystem, InputRow);		
-		GEditor->OnLevelActorAdded().Remove(DelegateHandle);
-		
-		if (!CreatedActors.IsEmpty())
-		{
+			
 			if (UObject* Object = EntityLevelViewport_Private::GetSourceObjectFromInputRow(Storage, InputRow))
 			{
-				FEditorDelegates::OnNewActorsPlaced.Broadcast(Object, CreatedActors);
+				FEditorDelegates::OnNewActorsPlaced.Broadcast(Object, RowActors);
 			}
 		}
-		return bResult;
-	}
-	
-	virtual bool ExecutePreviewDropSingle(DataStorage::ICoreProvider& Storage, UDropOperationSystem& DropSystem, DataStorage::RowHandle InputRow) override
-	{
-		using namespace UE::Editor::DataStorage;
-		
-		TArray<AActor*> CreatedActors;		
-		FDelegateHandle DelegateHandle = GEditor->OnLevelActorAdded().AddLambda([&CreatedActors](AActor* Actor)
-		{
-			if (IsValid(Actor))
-			{
-				CreatedActors.Add(Actor);
-			}
-		});
-		
-		bool bResult = FViewportDropHandler::ExecutePreviewDropSingle(Storage, DropSystem, InputRow);		
-		GEditor->OnLevelActorAdded().Remove(DelegateHandle);
-		
-		if (!CreatedActors.IsEmpty())
-		{
-			if (UObject* Object = EntityLevelViewport_Private::GetSourceObjectFromInputRow(Storage, InputRow))
-			{
-				FEditorDelegates::OnNewActorsPlaced.Broadcast(Object, CreatedActors);
-			}
-		}
-		return bResult;
+		return Result;
 	}
 };
 	

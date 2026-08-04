@@ -55,11 +55,6 @@ protected:
 		UDropOperationSystem& DropSystem,
 		Editor::DataStorage::FRowHandleArrayView Input) override;
 
-	virtual bool ExecuteDropSingle(
-		Editor::DataStorage::ICoreProvider& Storage,
-		UDropOperationSystem& DropSystem,
-		Editor::DataStorage::RowHandle InputRow) override;
-
 private:
 	Editor::DataStorage::RowHandle GetDropTarget(Editor::DataStorage::ICoreProvider& Storage) const;
 

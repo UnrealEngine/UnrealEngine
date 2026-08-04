@@ -4,10 +4,9 @@
 
 #include "DataStorage/Features.h"
 #include "DragAndDrop/DecoratedDragDropOp.h"
+#include "DragAndDrop/DropOperationInput.h"
 #include "DragAndDrop/DropOperationSystem.h"
 #include "DragAndDrop/TedsDragDropOpUtility.h"
-#include "Editor.h"
-#include "Elements/Framework/EngineElementsLibrary.h"
 #include "Elements/Framework/TypedElementSelectionSet.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "Framework/Notifications/NotificationManager.h"
@@ -329,54 +328,24 @@ void FWidgetDropHandler::UpdateOperationDecorator(FDragDropOperation& Operation,
 int32 FWidgetDropHandler::ExecuteDrop(DataStorage::ICoreProvider& Storage, UDropOperationSystem& DropSystem, DataStorage::FRowHandleArrayView Input)
 {
 	using namespace UE::Editor::DataStorage;
+	using namespace UE::Editor::DataStorage::Operations;
 	
-	// Bit of a hack to select our newly placed objects.
-	// Usually we would like use teds rows for this, but since the synchronization is deferred we cannot access TEv1 elements from our rows yet.
-	// We also cannot access the rows next tick, because we might be within a transaction scope which would not capture the selection.
-	// To solve this we collect all actors that are placed while the drop process is ongoing.
-	TSet<TObjectPtr<AActor>> PlacedActors;	
-	FDelegateHandle DelegateHandle;
-	if (SelectionSet.IsValid())
-	{
-		DelegateHandle = GEditor->OnLevelActorAdded().AddLambda([&PlacedActors](AActor* Actor)
-			{
-				PlacedActors.Add(Actor);
-			});
-	}
+	TArray<FTypedElementHandle> DroppedElements;
 	
-	int32 Result = 0;
 	FScopedTransaction Transaction(LOCTEXT("Drop_Transaction", "Drop object"));
+	int32 Result = DropSystem.Apply(Input);
+	
 	for (RowHandle InputRow : Input)
 	{
-		// Executing in a batch would be better, but right now we cannot do this due to legacy reasons:
-		// The Level Viewport handler needs to execute the FEditorDelegates::OnNewActorsDropped/Placed signals which requires precise knowledge of
-		// which dropped UObject has created which AActor. As the required columns for this are deferred, we need to do this without rows.
-		Result += ExecuteDropSingle(Storage, DropSystem, InputRow);
+		if (const FDropTypedElementResultColumn* Column = Storage.GetColumn<FDropTypedElementResultColumn>(InputRow))
+		{
+			DroppedElements.Append(Column->Elements);
+		}
 	}
 	
-	// Now we select the roots of all captured actors.
 	if (UTypedElementSelectionSet* SelectionSetPtr = SelectionSet.Get())
 	{
-		GEditor->OnLevelActorAdded().Remove(DelegateHandle);
-		
-		TArray<FTypedElementHandle> RootElements;
-		for (const TObjectPtr<AActor>& ActorPtr : PlacedActors)
-		{
-			if (AActor* Actor = ActorPtr.Get(); IsValid(Actor))
-			{
-				AActor* Parent = Actor->GetParentActor();
-				if (!IsValid(Parent) || !PlacedActors.Contains(Parent))
-				{
-					constexpr bool bAllowCreate = true;
-					if (FTypedElementHandle Element = UEngineElementsLibrary::AcquireEditorActorElementHandle(Actor, bAllowCreate))
-					{
-						RootElements.Add(Element);
-					}
-				}
-			}
-		}
-			
-		SelectionSetPtr->SetSelection(RootElements, FTypedElementSelectionOptions());
+		SelectionSetPtr->SetSelection(DroppedElements, FTypedElementSelectionOptions());
 	}
 	
 	if (Result != Input.Num())
@@ -387,12 +356,6 @@ int32 FWidgetDropHandler::ExecuteDrop(DataStorage::ICoreProvider& Storage, UDrop
 	return Result;
 }
 
-bool FWidgetDropHandler::ExecuteDropSingle(DataStorage::ICoreProvider& Storage, UDropOperationSystem& DropSystem, DataStorage::RowHandle InputRow)
-{
-	using namespace UE::Editor::DataStorage;
-	return DropSystem.Apply(FRowHandleArrayView(&InputRow, 1, FRowHandleArray::EFlags::IsUnique | FRowHandleArray::EFlags::IsSorted)) != 0;
-}
-
-}
+}//end UE::Editor
 
 #undef LOCTEXT_NAMESPACE

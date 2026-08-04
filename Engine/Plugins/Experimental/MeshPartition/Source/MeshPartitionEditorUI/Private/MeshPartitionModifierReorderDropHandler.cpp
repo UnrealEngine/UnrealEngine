@@ -509,16 +509,6 @@ int32 FMeshPartitionModifierReorderDropHandler::ExecuteDrop(
 	return Result;
 }
 
-bool FMeshPartitionModifierReorderDropHandler::ExecuteDropSingle(
-	Editor::DataStorage::ICoreProvider& Storage,
-	UDropOperationSystem& DropSystem,
-	Editor::DataStorage::RowHandle InputRow)
-{
-	// Multi-row logic is handled entirely in ExecuteDrop. This override exists
-	// only to satisfy the virtual interface; it should not be called directly.
-	return false;
-}
-
 } // namespace UE::MeshPartition
 
 #undef LOCTEXT_NAMESPACE

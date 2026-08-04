@@ -280,28 +280,10 @@ void FPreviewWidgetDropHandler::GetPreviewRows(DataStorage::FRowHandleArray& Out
 
 int32 FPreviewWidgetDropHandler::ExecutePreviewDrop(DataStorage::ICoreProvider& Storage, UDropOperationSystem& DropSystem,
 	DataStorage::FRowHandleArrayView Input)
-{	
-	using namespace UE::Editor::DataStorage;
-	
-	int32 Result = 0;
-	for (RowHandle InputRow : Input)
-	{
-		// Executing in a batch would be better, but right now we cannot do this due to legacy reasons:
-		// The Level Viewport handler needs to execute the FEditorDelegates::OnNewActorsDropped/Placed signals which requires precise knowledge of
-		// which dropped UObject has created which AActor. As the required columns for this are deferred, we need to do this without rows.
-		Result += ExecutePreviewDropSingle(Storage, DropSystem, InputRow);
-	}
-	return Result;
+{
+	return DropSystem.Apply(Input);
 }
 
-bool FPreviewWidgetDropHandler::ExecutePreviewDropSingle(DataStorage::ICoreProvider& Storage, UDropOperationSystem& DropSystem,
-	DataStorage::RowHandle InputRow)
-{
-	using namespace UE::Editor::DataStorage;
-	return DropSystem.Apply(FRowHandleArrayView(&InputRow, 1, FRowHandleArray::EFlags::IsUnique | FRowHandleArray::EFlags::IsSorted),
-		PreviewWidgetDropHandler_Private::ShouldRunOperationInPreview) != 0;
-}
-	
 }
 
 #undef LOCTEXT_NAMESPACE
