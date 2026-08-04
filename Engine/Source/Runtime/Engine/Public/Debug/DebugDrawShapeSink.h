@@ -6,9 +6,17 @@
 #include "HAL/Platform.h"
 #include "Math/Color.h"
 #include "Math/Vector.h"
+#include "RHIFeatureLevel.h"
 
 namespace UE::DebugDraw
 {
+	/**
+	 * Lowest feature level the DebugDraw shaders are compiled for, set by ShouldCompilePermutation on every DebugDraw shader type.
+	 * Lives here rather than plugin-side so the engine's sink gates and the plugin's render gates cannot drift apart.
+	 * Fetching a shader below this level asserts in FGlobalShaderMap::GetShader rather than returning null, so every gate has to be a real check.
+	 */
+	inline constexpr ERHIFeatureLevel::Type MinSupportedFeatureLevel = ERHIFeatureLevel::SM5;
+
 	/**
 	 * Shared bounds for UE.DebugDraw.SphereMaxSides UI controls AND for callers that thread a per-frame segment count into the sink.
 	 * Single source so UI sliders and call-site constants cannot drift.

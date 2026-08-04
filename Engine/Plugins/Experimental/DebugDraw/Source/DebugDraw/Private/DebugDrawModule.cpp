@@ -249,8 +249,8 @@ namespace UE::DebugDraw::Private
 
 	bool IsEnabled()
 	{
-		// GMaxRHIFeatureLevel because submission has no view context; an editor mobile preview leaves it at the desktop max, so
-		// previews are dropped by the render-side gate in FDebugDrawViewExtension::PostRenderViewFamily_RenderThread instead.
+		// False means EITHER the user cleared UE.DebugDraw.Enabled OR this hardware cannot run the shaders; callers that need to tell them apart must test separately.
+		// GMaxRHIFeatureLevel because submission has no view context; an editor mobile preview keeps it at the desktop max and is dropped render-side instead.
 		return GEnabled != 0 && AreShadersSupported(GMaxRHIFeatureLevel);
 	}
 

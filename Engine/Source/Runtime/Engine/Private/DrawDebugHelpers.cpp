@@ -69,19 +69,26 @@ namespace UE::Private
 	 *   - UE_DEBUG_RENDERING_ENABLED is 0 (no shader pipeline compiled in),
 	 *   - DrawDebugHelpers.UseShaderPipeline is off,
 	 *   - bPersistentLines / LifeTime > 0 (the fast path is one-shot single-frame only),
+	 *   - World is below UE::DebugDraw::MinSupportedFeatureLevel (no shaders for it; catches an editor mobile preview the global gates cannot see),
 	 *   - World is on a dedicated server (servers broadcast to clients via UE_DRAW_SERVER_DEBUG_ON_EACH_CLIENT and never render locally),
 	 *   - The DebugDraw plugin is not loaded / has not registered yet.
 	 *
 	 * Each DrawDebug* helper calls this once:
 	 *     if (IDebugDrawShapeSink* const Sink = TryGetShaderPipelineSink(InWorld, bPersistent, LifeTime)) { Sink->DrawXxx(...); return; }
 	 *
-	 * Sink lookup is cached behind UE::Debug::TryGetShapeSink (Engine-private FDebugDrawShapeSinkCache + IModularFeatures register/unregister delegates), so the hot path is a plain pointer load after the CVar / persistence / dedicated-server gates.
+	 * Sink lookup is cached behind UE::Debug::TryGetShapeSink (Engine-private FDebugDrawShapeSinkCache + IModularFeatures register/unregister delegates), so the hot path is a plain pointer load after the CVar / persistence / feature-level / dedicated-server gates.
 	 * Game-thread only: the GEngine->GetNetMode call below is itself GT-only and the cache enforces that contract.
 	 */
 	FORCEINLINE IDebugDrawShapeSink* TryGetShaderPipelineSink(const UWorld* InWorld, const bool bPersistentLines, const float LifeTime)
 	{
 	#if UE_DEBUG_RENDERING_ENABLED
 		if (!bDrawDebugUseShaderPipeline || bPersistentLines || LifeTime > 0.f)
+		{
+			return nullptr;
+		}
+
+		// The world's own level, not GMaxRHIFeatureLevel: an editor mobile preview leaves the global at the desktop max.
+		if (InWorld != nullptr && InWorld->GetFeatureLevel() < UE::DebugDraw::MinSupportedFeatureLevel)
 		{
 			return nullptr;
 		}

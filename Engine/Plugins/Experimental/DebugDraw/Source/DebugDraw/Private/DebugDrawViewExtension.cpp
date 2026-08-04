@@ -265,7 +265,6 @@ namespace UE::DebugDraw::Private
 		ECVF_Default);
 
 	// Add the full-screen pass that copies SceneDepth into our local FrameDepthTexture_RT.
-	// Centralized so PostRenderViewFamily and the per-view diagnostic path share one implementation.
 	// Caller is responsible for having allocated DepthTarget already.
 	//
 	// Pixel scale/bias derivation: the scene was rasterized into View.ViewRect (e.g. (0,0)-(1622, 691) under TSR or DRS) inside a SceneDepth texture.

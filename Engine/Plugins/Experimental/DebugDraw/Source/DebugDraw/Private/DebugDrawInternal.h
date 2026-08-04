@@ -4,6 +4,7 @@
 
 #include "Containers/Array.h"
 #include "Containers/ArrayView.h"
+#include "Debug/DebugDrawShapeSink.h"
 #include "HAL/Platform.h"
 #include "Math/Matrix.h"
 #include "Math/Vector.h"
@@ -18,9 +19,6 @@ DECLARE_LOG_CATEGORY_EXTERN(LogDebugDraw, Log, All);
 
 namespace UE::DebugDraw::Private
 {
-	/** Lowest feature level the DebugDraw shaders are compiled for; set by ShouldCompilePermutation on every DebugDraw shader type. */
-	constexpr ERHIFeatureLevel::Type MinSupportedFeatureLevel = ERHIFeatureLevel::SM5;
-
 	/**
 	 * Whether the DebugDraw shaders exist for the given feature level.
 	 * Must be checked before any global-shader-map fetch: a missing permutation asserts in FGlobalShaderMap::GetShader rather than returning null.
