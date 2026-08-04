@@ -14,6 +14,49 @@ namespace
 	{
 		int32 Value = 0;
 	};
+
+	// Tallies how many times a tracked value was copied and destroyed.
+	struct FCoWCounters
+	{
+		int32 NumCopyConstructions = 0;
+		int32 NumDestructions = 0;
+	};
+
+	// A value type that reports copies and destructions, used to prove whether a deep copy occurred.
+	struct FCoWTrackedValue
+	{
+		FCoWTrackedValue(FCoWCounters* InCounters, int32 InValue)
+			: Counters(InCounters)
+			, Value(InValue)
+		{
+		}
+
+		FCoWTrackedValue(const FCoWTrackedValue& Other)
+			: Counters(Other.Counters)
+			, Value(Other.Value)
+		{
+			Counters->NumCopyConstructions++;
+		}
+
+		FCoWTrackedValue(FCoWTrackedValue&& Other)
+			: Counters(Other.Counters)
+			, Value(Other.Value)
+		{
+			// A moved-from husk no longer tallies anything so that moves remain invisible to the counters
+			Other.Counters = nullptr;
+		}
+
+		~FCoWTrackedValue()
+		{
+			if (Counters != nullptr)
+			{
+				Counters->NumDestructions++;
+			}
+		}
+
+		FCoWCounters* Counters = nullptr;
+		int32 Value = 0;
+	};
 }
 
 // ---------------------------------------------------------------------------
@@ -179,24 +222,24 @@ TEST_CASE("TUAFCoWRef.MakeImmutableFromImmutableCoWRef", "[UAF][UAFAnimNode][uni
 // TUAFCoWRef -- copy construction
 // ---------------------------------------------------------------------------
 
-TEST_CASE("TUAFCoWRef.CopyCtorIsMutable", "[UAF][UAFAnimNode][unit][MustPass]")
+TEST_CASE("TUAFCoWRef.CopyCtorIsNotMutable", "[UAF][UAFAnimNode][unit][MustPass]")
 {
 	using namespace UE::UAF;
 
 	TUAFCoWRef<FCoWTestValue> Source = TUAFCoWRef<FCoWTestValue>::MakeFrom(FCoWTestValue{1});
 	TUAFCoWRef<FCoWTestValue> Copy(Source);
 
-	CHECK(Copy.IsMutable());
+	CHECK(!Copy.IsMutable());
 }
 
-TEST_CASE("TUAFCoWRef.CopyCtorIsUnique", "[UAF][UAFAnimNode][unit][MustPass]")
+TEST_CASE("TUAFCoWRef.CopyCtorIsNotUnique", "[UAF][UAFAnimNode][unit][MustPass]")
 {
 	using namespace UE::UAF;
 
 	TUAFCoWRef<FCoWTestValue> Source = TUAFCoWRef<FCoWTestValue>::MakeFrom(FCoWTestValue{1});
 	TUAFCoWRef<FCoWTestValue> Copy(Source);
 
-	CHECK(Copy.IsUnique());
+	CHECK(!Copy.IsUnique());
 }
 
 TEST_CASE("TUAFCoWRef.CopyCtorPreservesValue", "[UAF][UAFAnimNode][unit][MustPass]")
@@ -209,17 +252,136 @@ TEST_CASE("TUAFCoWRef.CopyCtorPreservesValue", "[UAF][UAFAnimNode][unit][MustPas
 	CHECK_EQUAL(Copy.Get().Value, 55);
 }
 
-TEST_CASE("TUAFCoWRef.CopyCtorIsIndependentFromSource", "[UAF][UAFAnimNode][unit][MustPass]")
+TEST_CASE("TUAFCoWRef.CopyCtorAliasesSourceStorage", "[UAF][UAFAnimNode][unit][MustPass]")
 {
 	using namespace UE::UAF;
 
 	TUAFCoWRef<FCoWTestValue> Source = TUAFCoWRef<FCoWTestValue>::MakeFrom(FCoWTestValue{10});
 	TUAFCoWRef<FCoWTestValue> Copy(Source);
 
+	// Both references point at the same value, mutating the source is observable through the copy
+	CHECK_EQUAL(&Copy.Get(), &Source.Get());
+
+	Source.GetMutable().Value = 999;
+
+	CHECK_EQUAL(Copy.Get().Value, 999);
+}
+
+TEST_CASE("TUAFCoWRef.CopyCtorDoesNotCopyValue", "[UAF][UAFAnimNode][unit][MustPass]")
+{
+	using namespace UE::UAF;
+
+	FCoWCounters Counters;
+	TUAFCoWRef<FCoWTrackedValue> Source = TUAFCoWRef<FCoWTrackedValue>::MakeFrom(FCoWTrackedValue(&Counters, 1));
+
+	{
+		TUAFCoWRef<FCoWTrackedValue> Copy(Source);
+
+		CHECK_EQUAL(Counters.NumCopyConstructions, 0);
+	}
+
+	// Destroying a shallow copy must leave the shared value alive since the copy never owned it
+	CHECK_EQUAL(Counters.NumDestructions, 0);
+	CHECK_EQUAL(Source.Get().Value, 1);
+}
+
+TEST_CASE("TUAFCoWRef.CopyCtorForceMutablePerformsCopyOnWrite", "[UAF][UAFAnimNode][unit][MustPass]")
+{
+	using namespace UE::UAF;
+
+	TUAFCoWRef<FCoWTestValue> Source = TUAFCoWRef<FCoWTestValue>::MakeFrom(FCoWTestValue{10});
+	TUAFCoWRef<FCoWTestValue> Copy(Source);
+
+	Copy.ForceMutable();
+	Copy.GetMutable().Value = 999;
+
+	CHECK(Copy.IsMutable());
+	CHECK(Copy.IsUnique());
+	CHECK_EQUAL(Source.Get().Value, 10);
+	CHECK_EQUAL(Copy.Get().Value, 999);
+}
+
+// ---------------------------------------------------------------------------
+// TUAFCoWRef::MakeCopy
+// ---------------------------------------------------------------------------
+
+TEST_CASE("TUAFCoWRef.MakeCopyIsMutable", "[UAF][UAFAnimNode][unit][MustPass]")
+{
+	using namespace UE::UAF;
+
+	TUAFCoWRef<FCoWTestValue> Source = TUAFCoWRef<FCoWTestValue>::MakeFrom(FCoWTestValue{1});
+	TUAFCoWRef<FCoWTestValue> Copy = TUAFCoWRef<FCoWTestValue>::MakeCopy(Source);
+
+	CHECK(Copy.IsMutable());
+}
+
+TEST_CASE("TUAFCoWRef.MakeCopyIsUnique", "[UAF][UAFAnimNode][unit][MustPass]")
+{
+	using namespace UE::UAF;
+
+	TUAFCoWRef<FCoWTestValue> Source = TUAFCoWRef<FCoWTestValue>::MakeFrom(FCoWTestValue{1});
+	TUAFCoWRef<FCoWTestValue> Copy = TUAFCoWRef<FCoWTestValue>::MakeCopy(Source);
+
+	CHECK(Copy.IsUnique());
+}
+
+TEST_CASE("TUAFCoWRef.MakeCopyPreservesValue", "[UAF][UAFAnimNode][unit][MustPass]")
+{
+	using namespace UE::UAF;
+
+	TUAFCoWRef<FCoWTestValue> Source = TUAFCoWRef<FCoWTestValue>::MakeFrom(FCoWTestValue{55});
+	TUAFCoWRef<FCoWTestValue> Copy = TUAFCoWRef<FCoWTestValue>::MakeCopy(Source);
+
+	CHECK_EQUAL(Copy.Get().Value, 55);
+}
+
+TEST_CASE("TUAFCoWRef.MakeCopyIsIndependentFromSource", "[UAF][UAFAnimNode][unit][MustPass]")
+{
+	using namespace UE::UAF;
+
+	TUAFCoWRef<FCoWTestValue> Source = TUAFCoWRef<FCoWTestValue>::MakeFrom(FCoWTestValue{10});
+	TUAFCoWRef<FCoWTestValue> Copy = TUAFCoWRef<FCoWTestValue>::MakeCopy(Source);
+
+	CHECK(&Copy.Get() != &Source.Get());
+
 	Copy.GetMutable().Value = 999;
 
 	CHECK_EQUAL(Source.Get().Value, 10);
 	CHECK_EQUAL(Copy.Get().Value, 999);
+}
+
+TEST_CASE("TUAFCoWRef.MakeCopyFromImmutableSourceIsMutable", "[UAF][UAFAnimNode][unit][MustPass]")
+{
+	using namespace UE::UAF;
+
+	FCoWTestValue OriginalValue{7};
+	TUAFCoWRef<FCoWTestValue> Source = TUAFCoWRef<FCoWTestValue>::MakeImmutable(&OriginalValue);
+	TUAFCoWRef<FCoWTestValue> Copy = TUAFCoWRef<FCoWTestValue>::MakeCopy(Source);
+
+	Copy.GetMutable().Value = 999;
+
+	CHECK(Copy.IsMutable());
+	CHECK(Copy.IsUnique());
+	CHECK_EQUAL(OriginalValue.Value, 7);
+	CHECK_EQUAL(Copy.Get().Value, 999);
+}
+
+TEST_CASE("TUAFCoWRef.MakeCopyCopiesValueOnce", "[UAF][UAFAnimNode][unit][MustPass]")
+{
+	using namespace UE::UAF;
+
+	FCoWCounters Counters;
+	TUAFCoWRef<FCoWTrackedValue> Source = TUAFCoWRef<FCoWTrackedValue>::MakeFrom(FCoWTrackedValue(&Counters, 1));
+
+	{
+		TUAFCoWRef<FCoWTrackedValue> Copy = TUAFCoWRef<FCoWTrackedValue>::MakeCopy(Source);
+
+		CHECK_EQUAL(Counters.NumCopyConstructions, 1);
+	}
+
+	// The copy owned its value, destroying it must destroy that value and leave the source untouched
+	CHECK_EQUAL(Counters.NumDestructions, 1);
+	CHECK_EQUAL(Source.Get().Value, 1);
 }
 
 // ---------------------------------------------------------------------------
@@ -260,7 +422,7 @@ TEST_CASE("TUAFCoWRef.MoveCtorPreservesMutability", "[UAF][UAFAnimNode][unit][Mu
 // TUAFCoWRef -- copy assignment
 // ---------------------------------------------------------------------------
 
-TEST_CASE("TUAFCoWRef.CopyAssignIsMutable", "[UAF][UAFAnimNode][unit][MustPass]")
+TEST_CASE("TUAFCoWRef.CopyAssignIsNotMutable", "[UAF][UAFAnimNode][unit][MustPass]")
 {
 	using namespace UE::UAF;
 
@@ -268,10 +430,10 @@ TEST_CASE("TUAFCoWRef.CopyAssignIsMutable", "[UAF][UAFAnimNode][unit][MustPass]"
 	TUAFCoWRef<FCoWTestValue> Target = TUAFCoWRef<FCoWTestValue>::MakeFrom(FCoWTestValue{2});
 	Target = Source;
 
-	CHECK(Target.IsMutable());
+	CHECK(!Target.IsMutable());
 }
 
-TEST_CASE("TUAFCoWRef.CopyAssignIsUnique", "[UAF][UAFAnimNode][unit][MustPass]")
+TEST_CASE("TUAFCoWRef.CopyAssignIsNotUnique", "[UAF][UAFAnimNode][unit][MustPass]")
 {
 	using namespace UE::UAF;
 
@@ -279,7 +441,7 @@ TEST_CASE("TUAFCoWRef.CopyAssignIsUnique", "[UAF][UAFAnimNode][unit][MustPass]")
 	TUAFCoWRef<FCoWTestValue> Target = TUAFCoWRef<FCoWTestValue>::MakeFrom(FCoWTestValue{2});
 	Target = Source;
 
-	CHECK(Target.IsUnique());
+	CHECK(!Target.IsUnique());
 }
 
 TEST_CASE("TUAFCoWRef.CopyAssignPreservesValue", "[UAF][UAFAnimNode][unit][MustPass]")
@@ -293,7 +455,7 @@ TEST_CASE("TUAFCoWRef.CopyAssignPreservesValue", "[UAF][UAFAnimNode][unit][MustP
 	CHECK_EQUAL(Target.Get().Value, 42);
 }
 
-TEST_CASE("TUAFCoWRef.CopyAssignIsIndependentFromSource", "[UAF][UAFAnimNode][unit][MustPass]")
+TEST_CASE("TUAFCoWRef.CopyAssignAliasesSourceStorage", "[UAF][UAFAnimNode][unit][MustPass]")
 {
 	using namespace UE::UAF;
 
@@ -301,10 +463,61 @@ TEST_CASE("TUAFCoWRef.CopyAssignIsIndependentFromSource", "[UAF][UAFAnimNode][un
 	TUAFCoWRef<FCoWTestValue> Target = TUAFCoWRef<FCoWTestValue>::MakeFrom(FCoWTestValue{0});
 	Target = Source;
 
-	Target.GetMutable().Value = 999;
+	// Both references point at the same value, mutating the source is observable through the target
+	CHECK_EQUAL(&Target.Get(), &Source.Get());
 
-	CHECK_EQUAL(Source.Get().Value, 10);
+	Source.GetMutable().Value = 999;
+
 	CHECK_EQUAL(Target.Get().Value, 999);
+}
+
+TEST_CASE("TUAFCoWRef.CopyAssignDoesNotCopyValue", "[UAF][UAFAnimNode][unit][MustPass]")
+{
+	using namespace UE::UAF;
+
+	FCoWCounters SourceCounters;
+	FCoWCounters TargetCounters;
+	TUAFCoWRef<FCoWTrackedValue> Source = TUAFCoWRef<FCoWTrackedValue>::MakeFrom(FCoWTrackedValue(&SourceCounters, 1));
+	TUAFCoWRef<FCoWTrackedValue> Target = TUAFCoWRef<FCoWTrackedValue>::MakeFrom(FCoWTrackedValue(&TargetCounters, 2));
+
+	Target = Source;
+
+	CHECK_EQUAL(SourceCounters.NumCopyConstructions, 0);
+
+	// The target owned a value prior to the assignment, it must have been released
+	CHECK_EQUAL(TargetCounters.NumDestructions, 1);
+	CHECK_EQUAL(Target.Get().Value, 1);
+}
+
+TEST_CASE("TUAFCoWRef.SelfCopyAssignIsANoOp", "[UAF][UAFAnimNode][unit][MustPass]")
+{
+	using namespace UE::UAF;
+
+	TUAFCoWRef<FCoWTestValue> Ref = TUAFCoWRef<FCoWTestValue>::MakeFrom(FCoWTestValue{17});
+	const FCoWTestValue* ValuePtr = &Ref.Get();
+
+	// Aliased through a reference to keep compilers from diagnosing the self assignment
+	const TUAFCoWRef<FCoWTestValue>& SelfRef = Ref;
+	Ref = SelfRef;
+
+	CHECK(Ref.IsMutable());
+	CHECK(Ref.IsUnique());
+	CHECK_EQUAL(&Ref.Get(), ValuePtr);
+	CHECK_EQUAL(Ref.Get().Value, 17);
+}
+
+TEST_CASE("TUAFCoWRef.CopyAssignFromAliasOfOwnValueIsANoOp", "[UAF][UAFAnimNode][unit][MustPass]")
+{
+	using namespace UE::UAF;
+
+	TUAFCoWRef<FCoWTestValue> Ref = TUAFCoWRef<FCoWTestValue>::MakeFrom(FCoWTestValue{23});
+	const TUAFCoWRef<FCoWTestValue> Alias(Ref);
+
+	// Assigning from an alias of our own value must not free the value out from under it
+	Ref = Alias;
+
+	CHECK(Ref.IsUnique());
+	CHECK_EQUAL(Ref.Get().Value, 23);
 }
 
 // ---------------------------------------------------------------------------
