@@ -6,6 +6,9 @@
 
 #define DYNAMIC_WIND_DIRECTIONALITY_SLICES 8
 
+// Flutter is allowed to overshoot the authored bend ceiling by this factor.
+#define DYNAMIC_WIND_FLUTTER_MAX_BEND_MULTIPLIER 1.2f
+
 // Bitmask of all valid cardinal directions (low DYNAMIC_WIND_DIRECTIONALITY_SLICES bits set).
 #define DYNAMIC_WIND_DIRECTIONALITY_MASK ((1u << DYNAMIC_WIND_DIRECTIONALITY_SLICES) - 1u)
 
@@ -68,7 +71,7 @@ struct FDynamicWindBoneData
 	uint   PackedAuthored1;
 	uint   PackedAuthored2;
 	uint   PackedAuthored3;
-	float  Stiffness;
+	float  InverseEquilibriumRigidity;
 	float  Damping;
 	float  InvInertia;
 	float  DragArea;

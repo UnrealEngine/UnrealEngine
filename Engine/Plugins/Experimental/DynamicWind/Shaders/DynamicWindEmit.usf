@@ -6,11 +6,14 @@
 // contiguous ranges by ThreadId:
 //   [0, NumCardinalThreads)           — CARDINAL path. NumCardinalThreads = NumGroups*SLICES.
 //                                        Thread -> (GroupIndex, CardinalIndex). Emits the group's
-//                                        shared ambient cardinal-direction headers. When the cull is
-//                                        enabled (DIM_CARDINAL_CULL) a direction is skipped unless its
-//                                        bit is set in BatchAnimSlotUsage[Desc.BatchIndex] (non-Nanite
-//                                        groups always emit all SLICES). This path runs whenever groups
-//                                        exist, independent of NumTracks.
+//                                        shared ambient cardinal-direction headers. With the cull enabled
+//                                        (DIM_CARDINAL_CULL) a Nanite direction is emitted if ANY of:
+//                                        rendered (BatchAnimSlotUsage bit), demanded by a fading slot
+//                                        (CardinalDemandMask), or FIRST_FRAME -- which forces every slice
+//                                        through so cardinal state is fully seeded. Non-Nanite groups
+//                                        always emit all SLICES. See the condition itself for why each
+//                                        term exists. This path runs whenever groups exist, independent
+//                                        of NumTracks.
 //   [NumCardinalThreads, +NumTracks)  — PER-SLOT path. SlotIdx = ThreadId - NumCardinalThreads; early-
 //                                        outs on SlotIdx >= NumTracks and on non-alive slots. When
 //                                        NumTracks == 0 no threads land here.
@@ -78,7 +81,15 @@ void EmitTrackHeadersMain(uint3 DispatchThreadId : SV_DispatchThreadID)
 		// The latter keeps the cardinal integrating so fade targets stay live, not frozen.
 		const bool bRendered = (BatchAnimSlotUsage[Desc.BatchIndex] & (1u << CardinalIndex)) != 0u;
 		const bool bFadeDemand = (CardinalDemandMask[GroupIndex] & (1u << CardinalIndex)) != 0u;
-		const bool bWanted = !bIsNanite || bRendered || bFadeDemand;
+		// FIRST_FRAME forces every slice through, even unrendered ones: this is the frame that SEEDS
+		// the asset's cardinal state. Integrate/ConcatenateScatter run with bIsFirstFrameAfterClear, so
+		// they ignore prior contents and write all DYNAMIC_WIND_DIRECTIONALITY_SLICES slices' Bend/World
+		// state from bind pose -- which is also what scrubs recycled BoneStateAllocator memory (and any
+		// NaN left in it). Culling a slice on this frame would leave it permanently unwritten yet still
+		// readable by later promotion seeds (bSeedFromCardinal) and demote fades. Kept in sync with the
+		// one-shot consumption of bCardinalStateFresh in DynamicWindProvider.cpp's cardinal setup task.
+		const bool bFirstFrame = (Desc.PackedFlags & DYNAMIC_WIND_PACKED_FLAG_FIRST_FRAME) != 0u;
+		const bool bWanted = !bIsNanite || bRendered || bFadeDemand || bFirstFrame;
 		if (!bWanted)
 		{
 			return;

@@ -8,9 +8,6 @@
 
 #include "Shared/DynamicWindCommon.h"
 
-// Enable to debug always outputting identity bones
-#define FORCE_IDENTITY_OUTPUT 0
-
 StructuredBuffer<FDynamicWindSkeletonData>      SkeletonBuffer;
 ByteAddressBuffer                               BoneDataBuffer;
 FCompressedBoneTransformRWBuffer                TransformBuffer;
@@ -87,6 +84,9 @@ uint   TrackHeaderBaseIndex;
 //   *_AMP    = octave's contribution before the overall amplitude
 //   _AMP_OVERALL scales the summed octaves; output multiplies into wind speed
 //               as (1 + SpeedTurbulence)
+
+// 0 = fully coherent; higher = shorter spatial coherence length. Units: cycles per meter.
+#define DYNAMIC_WIND_TURBULENCE_SPATIAL_WAVENUMBER 1.0f
 #define DYNAMIC_WIND_TURB_LOW_RATE       0.04f
 #define DYNAMIC_WIND_TURB_MID_RATE       0.1f
 #define DYNAMIC_WIND_TURB_HIGH_RATE      0.3f
@@ -126,6 +126,15 @@ uint   TrackHeaderBaseIndex;
 //   0.0  = trunks never flutter at low wind, ramp to full at high wind.
 //   0.25 = trunks shed at quarter strength at low wind — alive but not buzzy.
 #define DYNAMIC_WIND_FLUTTER_TRUNK_SCALE     0.0f
+
+// Flutter phase controls: 1.0 = 1 cycle/m of radial spatial phase; 0.15 = phase-noise strength.
+// 15 cm = spatial clump size used to give nearby bones a shared phase with mild variation.
+#define DYNAMIC_WIND_FLUTTER_SPATIAL_WAVENUMBER 1.0f
+#define DYNAMIC_WIND_FLUTTER_PHASE_NOISE_AMPLITUDE 0.15f
+#define DYNAMIC_WIND_FLUTTER_SPATIAL_BUCKET_SIZE_CM 15.0f
+
+// Extend the clamp window for flutter so high frequency branch motion doesn't die when clamped.
+
 // ===========================================================================
 
 uint GetBoneDataAddress(uint BoneDataOffset, uint BoneIndex)
@@ -420,8 +429,8 @@ struct FOscillatorParams
 	float Zeta;              // damping ratio
 	float ZetaOmega;         // Zeta·Omega, precomputed (used in ExpDecay and the blend, 3×)
 	float OmegaD;            // damped angular frequency = Omega·sqrt(1-Zeta²)
-	float InvOmegaSq;        // 1/Omega²  (for equilibrium target)
-	float InvInertia;
+	float InvInertia;       // 1/(kg*m^2), used by damping ratio
+	float InverseEquilibriumRigidity; // 1/(N*m^2), used by curvature equilibrium
 	float MaxBendAngle;
 	uint  bUseHardBendClamp;
 };
@@ -431,7 +440,7 @@ FOscillatorParams MakeSwayOscillator(FDynamicWindBoneData B, bool bHardClamp)
 	FOscillatorParams P;
 	P.Omega        = (2.0f * PI) * B.NaturalFreqHz;
 	P.InvInertia   = B.InvInertia;
-	P.InvOmegaSq   = 1.0f / max(P.Omega * P.Omega, 1e-8f);
+	P.InverseEquilibriumRigidity = B.InverseEquilibriumRigidity;
 	P.Zeta         = saturate(B.Damping * B.InvInertia / (2.0f * max(P.Omega, 1e-6f)));
 	P.ZetaOmega    = P.Zeta * P.Omega;
 	P.OmegaD       = P.Omega * sqrt(max(1.0f - P.Zeta * P.Zeta, 1e-8f));
@@ -445,7 +454,7 @@ FOscillatorParams MakeFlutterOscillator(FOscillatorParams Sway, float FreqMult)
 	FOscillatorParams P;
 	P.Omega        = Sway.Omega * FreqMult;
 	P.InvInertia   = Sway.InvInertia;
-	P.InvOmegaSq   = Sway.InvOmegaSq / (FreqMult * FreqMult);
+	P.InverseEquilibriumRigidity = Sway.InverseEquilibriumRigidity / (FreqMult * FreqMult);
 	P.Zeta         = 1.0f;   // critically damped (unused by the critical integrator, set for clarity)
 	P.ZetaOmega    = P.Omega;
 	P.OmegaD       = 0.0f;   // unused
@@ -467,7 +476,7 @@ void IntegrateOscillator(inout float3 BendDir, inout float3 BendVel, float3 Exte
 		float SinTerm, CosTerm;
 		sincos(P.OmegaD * Dt, SinTerm, CosTerm);
 
-		float3 EquilibriumBend = (ExternalTorque * P.InvInertia) * P.InvOmegaSq;
+		float3 EquilibriumBend = ExternalTorque * P.InverseEquilibriumRigidity;
 		if (!bHardClamp)
 		{
 			EquilibriumBend = SoftLimitMagnitude(EquilibriumBend, P.MaxBendAngle * 0.9f);
@@ -489,7 +498,7 @@ void IntegrateOscillatorCritical(inout float3 BendDir, inout float3 BendVel, flo
 {
 	if (Dt > 0.0f && P.Omega > 1e-4f)
 	{
-		const float3 EquilibriumBend = (ExternalTorque * P.InvInertia) * P.InvOmegaSq;
+		const float3 EquilibriumBend = ExternalTorque * P.InverseEquilibriumRigidity;
 
 		const float3 y0 = BendDir - EquilibriumBend;
 		const float3 w  = BendVel + P.Omega * y0;     // modified velocity
@@ -499,7 +508,7 @@ void IntegrateOscillatorCritical(inout float3 BendDir, inout float3 BendVel, flo
 		BendVel = w * E - P.Omega * yNew;
 	}
 
-	ClampBendMagnitude(BendDir, BendVel, P.MaxBendAngle);
+	ClampBendMagnitude(BendDir, BendVel, P.MaxBendAngle * DYNAMIC_WIND_FLUTTER_MAX_BEND_MULTIPLIER);
 }
 
 // Sample the global vortex-shedding phase bank at frequency f (Hz). Crossfades the two log-spaced
@@ -525,6 +534,12 @@ struct FWindTorque
 	float  DynamicPressure; // 0.5·ρ·RelSpeed² per source; Σ aggregate (direction-agnostic ramp driver)
 };
 
+float ComputeSpatialClumpPhase(float3 BindPosePosition)
+{
+	const float3 Bucket = floor(BindPosePosition / DYNAMIC_WIND_FLUTTER_SPATIAL_BUCKET_SIZE_CM);
+	return frac(dot(Bucket, float3(12.9898f, 78.233f, 37.719f)));
+}
+
 FWindTorque ComputeWindFieldTorque(
 	FDynamicWindBoneData BoneData,
 	float3 BoneForwardCurrent,
@@ -534,7 +549,8 @@ FWindTorque ComputeWindFieldTorque(
 	uint   SkeletonBoneIndex,
 	float3 WindVelInput,
 	float3 BoneVel,
-	float  PhaseSeed)
+	float  PhaseSeed,
+	float  SpatialClumpPhase)
 {
 	const float DragArea         = BoneData.DragArea;
 	const float DragCoeff        = GetBoneDragCoeff(BoneData);
@@ -554,7 +570,7 @@ FWindTorque ComputeWindFieldTorque(
 
 	const float3 BaseWindDir = WindVelInput / BaseWindSpeed;
 
-	const float BoneSeed = float(SkeletonBoneIndex) * 1.7193f;
+	const float BoneSeed = distance(BoneData.BindPosePosition, float3(0.0f, 0.0f, 0.0f)) * 0.01f * DYNAMIC_WIND_TURBULENCE_SPATIAL_WAVENUMBER;
 	const float Seed     = PhaseSeed + BoneSeed;
 	const float Octave1  = WindWave(Time * DYNAMIC_WIND_TURB_LOW_RATE  + Seed * 0.5f);
 	const float Octave2  = WindWave(Time * DYNAMIC_WIND_TURB_MID_RATE  + Seed * 1.3f) * DYNAMIC_WIND_TURB_MID_AMP;
@@ -562,8 +578,8 @@ FWindTorque ComputeWindFieldTorque(
 	const float SpeedTurbulence = (Octave1 + Octave2 + Octave3) * DYNAMIC_WIND_TURB_AMP_OVERALL;
 	const float EnvT01      = 0.5f + 0.5f * WindWave(Time * DYNAMIC_WIND_ENV_RATE + PhaseSeed * 0.13f);
 	const float GustEnvelope = lerp(DYNAMIC_WIND_ENV_FLOOR, DYNAMIC_WIND_ENV_CEILING, EnvT01);
-
-	const float2 TexCoord = BoneData.BindPosePosition.xy * DYNAMIC_WIND_REYNOLDS_SPATIAL_SCALE + BaseWindDir.xy * (Time * DYNAMIC_WIND_REYNOLDS_TIME_RATE + PhaseSeed * 0.05f);
+	const float2 ClumpTexOffset = float2(SpatialClumpPhase, frac(SpatialClumpPhase * 7.0f));
+	const float2 TexCoord = BoneData.BindPosePosition.xy * DYNAMIC_WIND_REYNOLDS_SPATIAL_SCALE + BaseWindDir.xy * (Time * DYNAMIC_WIND_REYNOLDS_TIME_RATE + PhaseSeed * 0.05f) + ClumpTexOffset;
 	const float TurbR = WindTexture.SampleLevel(WindSampler, TexCoord, 0).r * 2.0f - 1.0f;
 	const float TurbG = WindTexture.SampleLevel(WindSampler, TexCoord + 0.13f, 0).g * 2.0f - 1.0f;
 	const float3 ReynoldsTurb = float3(TurbR, TurbG, 0) * (BaseWindSpeed * DYNAMIC_WIND_REYNOLDS_AMP * GustEnvelope);
@@ -616,7 +632,8 @@ FWindTorque AccumulateExternalTorque(
 	uint   PushCapsuleOffset,
 	uint   PushCapsuleCount,
 	uint   SkeletonBoneIndex,
-	uint   DirectionalityIndex)
+	uint   DirectionalityIndex,
+	float  SpatialClumpPhase)
 {
 	float3 DragTorque      = float3(0, 0, 0);
 	float3 ShedAmpAccum    = float3(0, 0, 0);
@@ -644,7 +661,7 @@ FWindTorque AccumulateExternalTorque(
 			BoneData, BoneForwardCurrent,
 			BoneGlobalPos, ParentGlobalPos,
 			BoneGlobalRot, SkeletonBoneIndex,
-			GlobalWindVel, BoneVel, GlobalSeed);
+			GlobalWindVel, BoneVel, GlobalSeed, SpatialClumpPhase);
 
 		DragTorque    += T.Drag;
 		ShedAmpAccum  += T.ShedAmp;
@@ -689,7 +706,7 @@ FWindTorque AccumulateExternalTorque(
 			BoneData, BoneForwardCurrent,
 			BoneGlobalPos, ParentGlobalPos,
 			BoneGlobalRot, SkeletonBoneIndex,
-			ForceWindVel, BoneVel, ForceSeed);
+			ForceWindVel, BoneVel, ForceSeed, SpatialClumpPhase);
 
 		DragTorque    += T.Drag;
 		ShedAmpAccum  += T.ShedAmp;
@@ -878,6 +895,8 @@ void IntegrateCS(uint3 GroupId : SV_GroupID, uint GroupThreadIndex : SV_GroupInd
 		// zero/garbage, so use bind-pose orientation (identity) instead.
 		const FQuat BoneGlobalRot = bUseBindPoseLevers ? QuatIdentity() : UnpackUnitQuat(PrevWorld.PackedPrevGlobalRot);
 
+		const float SpatialClumpPhase = ComputeSpatialClumpPhase(BoneData.BindPosePosition);
+
 		const FWindTorque Torque = AccumulateExternalTorque(
 			BoneData,
 			BoneGlobalPos, ParentGlobalPos,
@@ -885,7 +904,7 @@ void IntegrateCS(uint3 GroupId : SV_GroupID, uint GroupThreadIndex : SV_GroupInd
 			BoneVelocity,
 			GetIntegrateForceOffset(Header), GetIntegrateForceCount(Header),
 			GetIntegratePushCapsuleOffset(Header), GetIntegratePushCapsuleCount(Header),
-			BoneIndex, Header.DirectionalityIndex);
+			BoneIndex, Header.DirectionalityIndex, SpatialClumpPhase);
 
 		const bool bUseHardBendClamp = GetBoneUseHardBendClamp(BoneData) != 0u;
 		const float GroupFlutterFrequency = GetBoneFlutterFrequency(BoneData);
@@ -908,7 +927,10 @@ void IntegrateCS(uint3 GroupId : SV_GroupID, uint GroupThreadIndex : SV_GroupInd
 		// One shedding frequency + one band-phase sample per bone (continuous as the frequency ramps).
 		const float NaturalGroup = BoneData.NaturalFreqHz * GroupFlutterFrequency;
 		const float SheddingFreq = clamp(NaturalGroup * WindFrequencyScale, ShedBandFmin, ShedBandFmax);
-		const float ShedMag      = SampleSheddingBank(SheddingFreq, frac(float(BoneIndex) * 1.563f));
+		const float FlutterCoherentPhase = distance(BoneData.BindPosePosition, float3(0.0f, 0.0f, 0.0f)) * 0.01f * DYNAMIC_WIND_FLUTTER_SPATIAL_WAVENUMBER;
+		const float FlutterPhaseNoise    = DYNAMIC_WIND_FLUTTER_PHASE_NOISE_AMPLITUDE * SpatialClumpPhase;
+		const float FlutterInstancePhase = frac(float(SkeletonDataIndex) * 12.9898f + float(Header.DirectionalityIndex) * 78.233f);
+		const float ShedMag      = SampleSheddingBank(SheddingFreq, frac(FlutterCoherentPhase + FlutterPhaseNoise + FlutterInstancePhase));
 
 		// Energy-preserving shed drive (option B): magnitude = total shed energy (opposing gusts still
 		// buffet), direction = dominant source's lateral axis (stable; recovers single-source exactly).
@@ -942,10 +964,9 @@ void IntegrateCS(uint3 GroupId : SV_GroupID, uint GroupThreadIndex : SV_GroupInd
 
 		// Compose both modes onto cardinal local rotation: sway + flutter.
 		// Debug isolate: 1 = flutter only (suppress sway), 2 = sway only (suppress flutter).
-		float3 OutputBendDir;
-		if (FlutterDebugIsolate == 1u)      { OutputBendDir = BendDirH; }
-		else if (FlutterDebugIsolate == 2u) { OutputBendDir = BendDir; }
-		else                                { OutputBendDir = BendDir + BendDirH; }
+		// Kept separate through the cardinal fade below so debug-isolated modes retain independent transitions.
+		float3 OutputSwayDir    = (FlutterDebugIsolate == 1u) ? float3(0.0f, 0.0f, 0.0f) : BendDir;
+		float3 OutputFlutterDir = (FlutterDebugIsolate == 2u) ? float3(0.0f, 0.0f, 0.0f) : BendDirH;
 
 		const float FadeAlpha = asfloat(Header.PackedFadeAlpha);
 		if (FadeAlpha > 0.0f && !bIsCardinal)
@@ -959,11 +980,22 @@ void IntegrateCS(uint3 GroupId : SV_GroupID, uint GroupThreadIndex : SV_GroupInd
 				+ Header.DirectionalityIndex * SkeletonData.NumBones
 				+ BoneIndex;
 			const FDynamicWindBendState CardinalBend = BendStateBufferUAV[CardinalIdx];
-			const float3 CardinalDirs =
-				DYNAMIC_WIND_UNPACK_BEND3(CardinalBend.PackedBendDir) +
-				DYNAMIC_WIND_UNPACK_BEND3(CardinalBend.PackedBendDirH);
-			OutputBendDir = lerp(OutputBendDir, CardinalDirs, BoneAlpha);
+			const float3 CardinalSwayDir = (FlutterDebugIsolate == 1u)
+				? float3(0.0f, 0.0f, 0.0f)
+				: DYNAMIC_WIND_UNPACK_BEND3(CardinalBend.PackedBendDir);
+			const float3 CardinalFlutterDir = (FlutterDebugIsolate == 2u)
+				? float3(0.0f, 0.0f, 0.0f)
+				: DYNAMIC_WIND_UNPACK_BEND3(CardinalBend.PackedBendDirH);
+			OutputSwayDir    = lerp(OutputSwayDir,    CardinalSwayDir,    BoneAlpha);
+			OutputFlutterDir = lerp(OutputFlutterDir, CardinalFlutterDir, BoneAlpha);
 		}
+
+		// State is curvature (rad/m); apply it over each segment's real length in meters.
+		const float SegmentLength_m = (ParentBoneIndex != DYNAMIC_WIND_INVALID_BONE_INDEX)
+			? distance(BoneData.BindPosePosition, ParentBindPos) * 0.01f
+			: 0.0f;
+
+		const float3 OutputBendDir = (OutputSwayDir + OutputFlutterDir) * SegmentLength_m;
 
 		const float  BendMagSq = dot(OutputBendDir, OutputBendDir);
 		if (BendMagSq > 1e-8f)

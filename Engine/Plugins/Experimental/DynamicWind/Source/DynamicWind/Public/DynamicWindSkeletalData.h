@@ -43,9 +43,8 @@ struct FDynamicWindMeshBoneData
 	FVector3f CenterOfPressureOffset = FVector3f::ZeroVector;
 
 	/** Aggregated subtree fields. Computed by the analyzer's compounding pass; include
-	 *  this bone plus all descendants. The runtime uses these for trunk bones, where
-	 *  the bone's response to forces depends on the entire crown above it. Branches
-	 *  typically use the per-bone (self) fields above instead. */
+	 *  this bone plus all descendants. The runtime provider resolves drag, CoP, and
+	 *  inertia from these full-subtree fields for both trunk and branch bones. */
 	UPROPERTY()
 	float SubtreeMass = 0.0f;
 
@@ -68,12 +67,9 @@ struct FDynamicWindMeshBoneData
 	UPROPERTY()
 	FVector3f SubtreeCenterOfPressureOffset = FVector3f::ZeroVector;
 
-	/** Incremental subtree fields. Equal to (this bone's subtree) minus (the next-trunk-child's
-	 *  subtree), if a trunk continuation exists. For trunk bones this distributes load along
-	 *  the trunk chain without multiplying force at every joint: bone N's incremental drag/mass
-	 *  is the load introduced at this trunk segment, not duplicated through the whole subtree.
-	 *  For trunk bones with no trunk child (the trunk tip) this equals the full subtree.
-	 *  For non-trunk bones, equals the local self values. */
+	/** Incremental subtree fields retained for bake diagnostics and analysis. The active
+	 *  runtime provider uses the full subtree fields above for both trunk and branch bones;
+	 *  these fields are not the provider's current drag/inertia source. */
 	UPROPERTY()
 	float IncrementalMass = 0.0f;
 
@@ -94,6 +90,13 @@ struct FDynamicWindMeshBoneData
 	 *  Not a strict aerodynamic constant — physically inspired tuning value. */
 	UPROPERTY()
 	float SheddingCoefficient = 0.3f;
+
+	/** Arc length (meters) of the longest path passing through this bone, measured WITHIN the bone's own
+	 *  simulation group -- accumulation stops at group boundaries, so a trunk bone's path does not
+	 *  continue out along a branch. For a fork, each bone stores the longest path continuing through that
+	 *  bone, so values need not be identical on every shorter sub-branch. */
+	UPROPERTY()
+	float LongestPathArcLength = 0.0f;
 };
 
 FORCEINLINE FArchive& operator<<(FArchive& Ar, FDynamicWindMeshBoneData& B)
@@ -115,6 +118,7 @@ FORCEINLINE FArchive& operator<<(FArchive& Ar, FDynamicWindMeshBoneData& B)
 	Ar << B.IncrementalCenterOfMassOffset;
 	Ar << B.IncrementalCenterOfPressureOffset;
 	Ar << B.SheddingCoefficient;
+	Ar << B.LongestPathArcLength;
 	return Ar;
 }
 
@@ -185,16 +189,18 @@ struct FDynamicWindSimulationGroupData
 	UPROPERTY(EditAnywhere, Category = "Physics", meta=(InlineEditConditionToggle))
 	bool bOverrideBaseMaxBend = false;
 
-	/** Max bend angle at the chain anchor (radians). */
-	UPROPERTY(EditAnywhere, Category = "Physics", meta=(EditCondition="bOverrideBaseMaxBend", ClampMin="0.0", ClampMax="1.5"))
-	float BaseMaxBend = 0.20f;
+	/** Total bend budget for this group's whole chain at its anchor, in radians end to end (1.57 = 90 deg).
+	 *  Applies to trunk and branch groups alike. Divided per bone by the chain's arc length when runtime
+	 *  bone data is written, so it is independent of chain length and bone count. 0 = rigid. */
+	UPROPERTY(EditAnywhere, Category = "Physics", meta=(EditCondition="bOverrideBaseMaxBend", ClampMin="0.0", ClampMax="3.0"))
+	float BaseMaxBend = 2.0f;
 
 	UPROPERTY(EditAnywhere, Category = "Physics", meta=(InlineEditConditionToggle))
 	bool bOverrideTipMaxBend = false;
 
-	/** Max bend angle at the chain tip (radians). Tips can bend further than the anchor. */
-	UPROPERTY(EditAnywhere, Category = "Physics", meta=(EditCondition="bOverrideTipMaxBend", ClampMin="0.0", ClampMax="1.5"))
-	float TipMaxBend = 0.40f;
+	/** Same budget at the chain tip, in radians end to end. Tips can usually bend further than the anchor. */
+	UPROPERTY(EditAnywhere, Category = "Physics", meta=(EditCondition="bOverrideTipMaxBend", ClampMin="0.0", ClampMax="3.0"))
+	float TipMaxBend = 2.0f;
 
 	UPROPERTY(EditAnywhere, Category = "Physics", meta=(InlineEditConditionToggle))
 	bool bOverrideLengthFrequencyVariation = false;
@@ -299,6 +305,16 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Skeletal Data")
 	float GustAttenuation = 0.0f;
 
+	/** Bake: include Nanite assembly (foliage) geometry in the mass / inertia / drag analysis. When false,
+	 *  only the base skeletal mesh is analyzed. Changing this re-bakes (mixed into the DDC key). Globally
+	 *  overridden by the DynamicWind.Bake.IncludeAssemblyGeometry CVar. */
+	UPROPERTY(EditAnywhere, Category = "Skeletal Data")
+	bool bIncludeAssemblyGeometry = true;
+
+	/** Resolves assembly-geometry inclusion for the bake: the DynamicWind.Bake.IncludeAssemblyGeometry CVar
+	 *  forces the result when >= 0, otherwise the per-asset bIncludeAssemblyGeometry property is used. */
+	bool ResolveIncludeAssemblyGeometry() const;
+
 	/** Per-mesh override: when true, MaxActiveInstances below is used instead of the
 	 *  DynamicWind.MaxActiveInstances global default. */
 	UPROPERTY(EditAnywhere, Category = "Skeletal Data")
@@ -387,6 +403,12 @@ public:
 private:
 	uint64 SkeletalDataHash = 0ull;
 
+	/** Hash of authoring state only; baked MeshBoneData is deliberately excluded. */
+	uint64 AuthoringDataHash = 0ull;
+
+	/** Hashes serialized state, optionally excluding the baked output array. */
+	uint64 ComputeStateHash(bool bIncludeBakedData);
+
 #if WITH_EDITOR
 	/** Key hash for the running-platform-cached MeshBoneData. */
 	FIoHash MeshBoneDataKeyHash;
@@ -397,11 +419,17 @@ private:
 	/** In-flight cache tasks, keyed by their requested hash. */
 	TMap<FIoHash, TPimplPtr<class FDynamicWindMeshBoneDataAsyncCacheTask>> CacheTasksByKeyHash;
 
-	/** True when a preview bake was deferred because the outer mesh was still
-	 *  compiling at the time of the request.  The compiling manager retries the
-	 *  bake on each tick until the mesh is ready, at which point a task is created
-	 *  and this flag is cleared. */
+	struct FAssemblyGatherAttempts
+	{
+		int32 Preview = 0;
+		int32 Cook    = 0;
+		int32&       For(bool bForCook)       { return bForCook ? Cook : Preview; }
+		const int32& For(bool bForCook) const { return bForCook ? Cook : Preview; }
+	};
+	TMap<FIoHash, FAssemblyGatherAttempts> AssemblyGatherAttemptsByKey;
+	static constexpr int32 MaxAssemblyGatherAttempts = 3;
 	bool bPreviewBakePending = false;
+	bool bMeshBoneDataAssemblyIncomplete = false;
 
 	void DropTargetEntry(const FIoHash& KeyHash);
 

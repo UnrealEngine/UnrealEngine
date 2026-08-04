@@ -44,7 +44,7 @@ public:
 protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "DynamicWind|PushCapsule",
 	          meta = (ClampMin = "0.0"))
-	float Strength = 1.0f;
+	float Strength = 1000.0f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "DynamicWind|PushCapsule",
 	          meta = (ClampMin = "0.0"))
