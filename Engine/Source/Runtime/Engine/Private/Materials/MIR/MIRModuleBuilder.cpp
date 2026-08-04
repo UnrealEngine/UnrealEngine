@@ -379,14 +379,11 @@ struct MIR::Internal::FModuleBuilder
 				BuildTopMaterialExpression();
 			}
 
-			if (SubstrateTranslatorData.CurrentSubstrateCompilationContext == Substrate::ESubstrateCompilationContext::SCC_FullySimplified)
-			{
-				// Save the output to the FrontMaterial, now fully simplified, to the custom output representing fully simplified.
-				MIR::FValueRef SubstrateFullySimplified = MIR::FValueRef(GetFrontMaterialValue());
-				Emitter.SetCustomOutputs(SubstrateFrontMaterialFullySimplifiedName, { &SubstrateFullySimplified, 1 }, MIR::EMaterialOutputFrequency::PerPixel);
+			// Save the output to the FrontMaterial, now fully simplified, to the custom output representing fully simplified.
+			MIR::FValueRef SubstrateFullySimplified = MIR::FValueRef(GetFrontMaterialValue());
+			Emitter.SetCustomOutputs(SubstrateFrontMaterialFullySimplifiedName, { &SubstrateFullySimplified, 1 }, MIR::EMaterialOutputFrequency::PerPixel);
 
-				SubstrateTranslatorData.CurrentSubstrateCompilationContext = Substrate::ESubstrateCompilationContext::SCC_Default;
-			}
+			SubstrateTranslatorData.CurrentSubstrateCompilationContext = Substrate::ESubstrateCompilationContext::SCC_Default;
 		}
 		else if (SubstrateTranslatorData.FrontMaterialExpr)
 		{
