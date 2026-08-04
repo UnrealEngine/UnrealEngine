@@ -548,7 +548,10 @@ TEST_CLASS(FBindableValueTraitPinTests, "Animation.UAF.Functional")
 						break;
 					}
 				}
-				ASSERT_THAT(IsNotNull(StackNode));
+				if (StackNode == nullptr)
+				{
+					ASSERT_FAIL("Trait stack node not found in the reloaded graph");
+				}
 
 				const FString BoolPinPath = FString::Printf(TEXT("%s.%s"), *TestTraitName, *BoolPinName);
 				URigVMPin* BoolPin = StackNode->FindPin(BoolPinPath);
