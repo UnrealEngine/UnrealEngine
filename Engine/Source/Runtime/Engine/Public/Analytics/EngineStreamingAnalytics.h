@@ -1,0 +1,144 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "CoreTypes.h"
+#include "Delegates/IDelegateInstance.h"
+
+namespace UE::Analytics::Streaming
+{
+	/**
+	 * One stat slot per producing subsystem.
+	 *
+	 * Note: Storage grows with this enum; keep Num as the last.
+	 */
+	enum class EStreamingQualitySlot : uint8
+	{
+		RenderTextureAssets = 0, // streaming textures, from FRenderAssetStreamingManager
+		Num
+	};
+
+	/**
+	 * How many assets are at, or close to, the detail level the producer currently wants for them. Residency is measured at the individual assets
+	 * wanting level.
+	 *
+	 * Counts are cumulative: NumAtWanted <= NumWithin1 <= NumWithin2 <= NumTracked.
+	 */
+	struct FStreamingResidencyStats
+	{
+		int32 NumTracked = 0;	// assets the producer is asking for (wanted level > 0) - the denominator
+		int32 NumAtWanted = 0;	// resident level >= wanted        (at the wanted detail)
+		int32 NumWithin1 = 0;	// resident level >= wanted - 1    (one level short)
+		int32 NumWithin2 = 0;	// resident level >= wanted - 2    (two levels short)
+	};
+
+	/**
+	 * Session-accumulated streaming quality metrics, folded from the residency tally at each sampling of the streaming system.
+	 */
+	struct FStreamingQualityMetrics
+	{
+		double AvgSatisfaction = 1.0;	// time-weighted mean of (1 - wantingRatio) over the session (0-1); start at satisfied - assume fully streamed 0th case
+		double TimeInBadSec = 0.0;		// seconds spent with wantingRatio above the "bad" threshold (Analytics.Streaming.BadThreshold)
+		double TotalTimeSec = 0.0;		// total accrued seconds (denominator: bad ratio = TimeInBadSec / TotalTimeSec)
+		double TimeToStableSec = -1.0;	// duration of the most recent CONFIRMED stabilization (-1 until the first); re-measured on each re-entry
+		bool bConverged = true;			// whether wantingRatio is currently in a confirmed stable stretch (re-entrant); ; start at converged - assume fully streamed 0th case
+
+		static constexpr int32 NumHistBuckets = 6;
+
+		/**
+		 * Wanting-ratio bands, in percent, for the TimeIn* histograms.
+		 *
+		 *  W0=[0,1%) W1=[1,5%) W2=[5,10%) W3=[10,20%) W4=[20,60%) W5=[60,100%]
+		 */
+		static constexpr int32 WantingRatioBandEdgesPercent[NumHistBuckets - 1] = {1, 5, 10, 20, 60};
+
+		/**
+		 * Histograms of time, bucketed by the wanting ratio at each level.
+		 * Histogram bucket edges are WantingRatioBandEdgesPercent.
+		 * Each array sums to TotalTimeSec, independent of the sampling cadence.
+		 */
+		double TimeInWantingSec[NumHistBuckets] = {}; // fraction below the wanted level
+		double TimeInWithin1Sec[NumHistBuckets] = {}; // fraction more than one level below
+		double TimeInWithin2Sec[NumHistBuckets] = {}; // fraction more than two levels below
+
+		/**
+		 * Recovery-duration band upper edges in SECONDS, for NumStabilizationsByDuration.
+		 *
+		 * T0=[0,1s) T1=[1,3s) T2=[3,8s) T3=[8,20s) T4=[20,60s) T5=[60s,inf)
+		 */
+		static constexpr int32 StabilizationDurationBandEdgesSec[NumHistBuckets - 1] = {1, 3, 8, 20, 60};
+
+		/**
+		 * Histogram describing the number of occurrences of each stabilization duration, bucketed by the duration to reach stable.
+		 * Histogram bucket edges are StabilizationDurationBandEdgesSec.
+		 * Array sums to the total number of stabilizations in the given session.
+		 */
+		int32 NumStabilizationsByDuration[NumHistBuckets] = {};
+	};
+
+	/**
+	 * The full published payload for one slot.
+	 *
+	 * The full streaming quality metrics are present, as well as the latest residency sample.
+	 */
+	struct FStreamingQualityStats
+	{
+		FStreamingResidencyStats LastResidencySample;
+		FStreamingQualityMetrics Metrics;
+	};
+
+	/**
+	 * Tuning policy for the sampler.
+	 */
+	struct FStreamingQualitySamplerConfig
+	{
+		bool bEnabled = false;			// Analytics.Streaming.Enabled != 0 - the single gate for the whole sampler
+		float StableThreshold = 0.05f;	// Analytics.Streaming.StableThreshold
+		float BadThreshold = 0.05f;		// Analytics.Streaming.BadThreshold
+		int32 StableMinTracked = 2000;	// Analytics.Streaming.StableMinTracked
+		float StableHoldSeconds = 2.0f; // Analytics.Streaming.StableHoldSeconds
+
+		/** 
+		 * Snapshot the current policy. Any thread.
+		 */
+		static ENGINE_API FStreamingQualitySamplerConfig Get();
+	};
+
+	/**
+	 * Publishes the tally the producer accumulated this pass, folds it into the session metrics, and consumes any pending reset.
+	 * Call once per producer update cycle, on game thread.
+	 *
+	 * Note: No-op while Analytics.Streaming.Enabled is 0, apart from consuming a pending reset.
+	 * 
+	 * @param Slot - The slot to publish the new residency stats to.
+	 * @param Residency - The new residency stats.
+	 */
+	ENGINE_API void PublishStreamingQualityTally(EStreamingQualitySlot Slot, const FStreamingResidencyStats& Residency);
+
+	/**
+	 * Gets the streaming quality stats associated with the requested streaming quality slot.
+	 * 
+	 * @param Slot - the slot to request.
+	 * @return The quality stats associated with the requested slot.
+	 */
+	ENGINE_API FStreamingQualityStats GetStreamingQualityStats(EStreamingQualitySlot Slot);
+
+	/**
+	 * Flags a slot for reset; metrics and histograms zero at its next fold. 
+	 *
+	 * Residency is left alone.
+	 */
+	ENGINE_API void ResetStreamingQualityStats(EStreamingQualitySlot Slot);
+
+	/**
+	 * Binds the residency fold to FRenderAssetStreamingDelegates::OnStreamingStatsGathered. Call from the game thread. 
+	 * Registering does not itself enable anything: Analytics.Streaming.Enabled still gates the sampler.
+	 * @return The DelegateHandle to use for tracking & unregistration.
+	 */
+	ENGINE_API FDelegateHandle RegisterStreamingQualityStatsHook();
+
+	/**
+	 * Unregisters the RegisterStreamingQualityStatsHook and invalidates the handle (idempotent).
+	 */
+	ENGINE_API void UnregisterStreamingQualityStatsHook(FDelegateHandle& Handle);
+} // namespace UE::Analytics::Streaming

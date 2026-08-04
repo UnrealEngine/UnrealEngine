@@ -45,6 +45,12 @@ DECLARE_CYCLE_STAT(TEXT("Notifications"), STAT_Streaming04_Notifications, STATGR
 DECLARE_DWORD_COUNTER_STAT(TEXT("Pending 2D Update"), STAT_Streaming05_Pending2DUpdate, STATGROUP_Streaming);
 DECLARE_DWORD_COUNTER_STAT(TEXT("Virtual Texture Count"), STAT_Streaming06_VirtualTextureCount, STATGROUP_Streaming);
 
+DECLARE_DWORD_COUNTER_STAT(TEXT("Textures Count"), STAT_Streaming07_TextureCount, STATGROUP_Streaming);
+DECLARE_DWORD_COUNTER_STAT(TEXT("Textures Wanted"), STAT_Streaming08_TexturesWanted, STATGROUP_Streaming);
+DECLARE_DWORD_COUNTER_STAT(TEXT("Textures At Wanted Mip"), STAT_Streaming09_TexturesAtWantedMip, STATGROUP_Streaming);
+DECLARE_DWORD_COUNTER_STAT(TEXT("Textures Within One Mip"), STAT_Streaming10_TexturesWithinOneMip, STATGROUP_Streaming);
+DECLARE_DWORD_COUNTER_STAT(TEXT("Textures Within Two Mips"), STAT_Streaming11_TexturesWithinTwoMip, STATGROUP_Streaming);
+
 /** Streaming Overview stats */
 
 DECLARE_MEMORY_STAT_POOL(TEXT("Streamable Render Assets"), STAT_StreamingOverview01_StreamableRenderAssets, STATGROUP_StreamingOverview, FPlatformMemory::MCR_StreamingPool);
@@ -474,6 +480,12 @@ void FRenderAssetStreamingStats::Apply()
 	SET_CYCLE_COUNTER(STAT_Streaming04_Notifications, CallbacksCycles);
 	INC_DWORD_STAT_BY(STAT_Streaming05_Pending2DUpdate, GPending2DUpdateCount);
 	INC_DWORD_STAT_BY(STAT_Streaming06_VirtualTextureCount, NumVirtualTextures);
+
+	SET_DWORD_STAT(STAT_Streaming07_TextureCount, NumTextures);
+	SET_DWORD_STAT(STAT_Streaming08_TexturesWanted, NumTexturesWanted);
+	SET_DWORD_STAT(STAT_Streaming09_TexturesAtWantedMip, NumTexturesAtWantedMip);
+	SET_DWORD_STAT(STAT_Streaming10_TexturesWithinOneMip, NumTexturesWithinOneMip);
+	SET_DWORD_STAT(STAT_Streaming11_TexturesWithinTwoMip, NumTexturesWithinTwoMip);
 
 	/** Streaming Overview stats */
 

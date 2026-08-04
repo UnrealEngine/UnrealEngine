@@ -25,6 +25,7 @@
 #include "RenderAssetUpdate.h"
 #include "RenderingThread.h"
 #include "Streaming/AsyncTextureStreaming.h"
+#include "Streaming/RenderAssetStreamingDelegates.h"
 #include "Components/PrimitiveComponent.h"
 #include "Misc/CoreDelegates.h"
 #include "TextureResource.h"
@@ -1899,11 +1900,15 @@ void FRenderAssetStreamingManager::UpdateStats()
 	GatheredStats.MipIOBandwidth = 0;
 	MemoryOverBudget = DisplayedStats.OverBudget;
 	MaxEverRequired = FMath::Max<int64>(MaxEverRequired, DisplayedStats.RequiredPool);
+
+	FRenderAssetStreamingDelegates::OnStreamingStatsGathered.Broadcast(DisplayedStats);
 }
 
 void FRenderAssetStreamingManager::UpdateCSVOnlyStats()
 {
 	DisplayedStats = GatheredStats;
+
+	FRenderAssetStreamingDelegates::OnStreamingStatsGathered.Broadcast(DisplayedStats);
 }
 
 void FRenderAssetStreamingManager::LogViewLocationChange()

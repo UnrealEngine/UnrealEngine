@@ -1,0 +1,378 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+/*=============================================================================
+EngineStreamingAnalytics.cpp: slot storage, cvars and math for the streaming quality stats.
+=============================================================================*/
+
+#include "Analytics/EngineStreamingAnalytics.h"
+
+#include <atomic>
+
+#include "CoreGlobals.h"
+#include "HAL/IConsoleManager.h"
+#include "HAL/PlatformTime.h"
+#include "Misc/AssertionMacros.h"
+#include "Streaming/RenderAssetStreamingStats.h"
+#include "Streaming/RenderAssetStreamingDelegates.h"
+
+namespace UE::Analytics::Streaming
+{
+	constexpr int32 GNumStreamingQualitySlots = static_cast<int32>(EStreamingQualitySlot::Num);
+
+	// -----------------------------------------------------------------------------------------------------------
+	// Tuning cvars
+	// -----------------------------------------------------------------------------------------------------------
+
+	static FDelegateHandle GStreamingAnalyticsHookHandle;
+
+	static void OnStreamingAnalyticsEnabledChanged(IConsoleVariable* Var)
+	{
+		check(IsInGameThread());
+
+		if (Var->GetInt() != 0)
+		{
+			if (!GStreamingAnalyticsHookHandle.IsValid())
+			{
+				GStreamingAnalyticsHookHandle = RegisterStreamingQualityStatsHook();
+			}
+		}
+		else
+		{
+			UnregisterStreamingQualityStatsHook(GStreamingAnalyticsHookHandle);
+			
+			for (int32 SlotIndex = 0; SlotIndex < GNumStreamingQualitySlots; ++SlotIndex)
+			{
+				ResetStreamingQualityStats(static_cast<EStreamingQualitySlot>(SlotIndex));
+			}
+		}
+	}
+	
+	static TAutoConsoleVariable<int32> CVarStreamingAnalyticsEnabled(
+		TEXT("Analytics.Streaming.Enabled"),
+		0,
+		TEXT("Streaming quality tracking, readable via GetStreamingQualityStats(EStreamingQualitySlot):\n")
+		TEXT("  0 = off (default; enable only while measuring)\n")
+		TEXT("  1 = on - the streamer's existing per-asset stats pass folds the residency tally each update\n")
+		TEXT("      cycle, and the time brackets accrue against it.\n")
+		TEXT("This is the single gate for the sampler: at 0 nothing is published and no time is accrued.\n")
+		TEXT("Observational only - this changes nothing about what gets streamed."),
+		FConsoleVariableDelegate::CreateStatic(&OnStreamingAnalyticsEnabledChanged),
+		ECVF_Default);
+
+	static TAutoConsoleVariable<float> CVarStreamingAnalyticsStableThreshold(
+		TEXT("Analytics.Streaming.StableThreshold"),
+		0.05f,
+		TEXT("Wanting ratio (NumWanting/NumTracked) at or below which streaming is considered \"stable\".\n")
+		TEXT("Used to latch time-to-stable / converged in the session-accumulated quality signals."),
+		ECVF_Default);
+
+	static TAutoConsoleVariable<float> CVarStreamingAnalyticsBadThreshold(
+		TEXT("Analytics.Streaming.BadThreshold"),
+		0.05f,
+		TEXT("Wanting ratio above which streaming is considered \"bad\" (lagging too far behind demand).\n")
+		TEXT("Time spent above this threshold accrues into the session time-in-bad accumulator."),
+		ECVF_Default);
+
+	static TAutoConsoleVariable<int32> CVarStreamingAnalyticsStableMinTracked(
+		TEXT("Analytics.Streaming.StableMinTracked"),
+		2000,
+		TEXT("Working-set floor for time-to-stable/converged. While the producer manages fewer than this many\n")
+		TEXT("assets, stability is not judged (the recovery clock is held), so an early graze against a nearly\n")
+		TEXT("empty scene can't be mistaken for reaching quality."),
+		ECVF_Default);
+
+	static TAutoConsoleVariable<float> CVarStreamingAnalyticsStableHoldSeconds(
+		TEXT("Analytics.Streaming.StableHoldSeconds"),
+		2.0f,
+		TEXT("The wanting ratio must stay at/below the stable threshold continuously for this many seconds before\n")
+		TEXT("a stabilization is confirmed (latches converged, records the recovery duration). Rejects grazes."),
+		ECVF_Default);
+
+	// -------------------------------------------------------------------------------------------------------
+	// Storage
+	// -------------------------------------------------------------------------------------------------------
+	
+	namespace
+	{
+		/**
+		 * Timing state for the slot.
+		 */
+		struct FStreamingQualityTimings
+		{
+			double LastSampleSeconds = -1.0;	// previous fold
+			double UnstableSinceSeconds = -1.0;	// start of the current bad stretch
+			double StableEnteredSeconds = -1.0; // first touch of the stable band this attempt
+			double WeightedSatisfaction = 0.0;	// numerator of Metrics.AvgSatisfaction
+		};
+
+		/**
+		 * All producer state for one slot.
+		 */
+		struct FSlotWorkingQualityStats
+		{
+			FStreamingQualityStats Published;
+
+			FStreamingQualityTimings Timings;
+
+			std::atomic<bool> bResetRequested = false;
+		};
+	}
+
+	/**
+	 * Access to the storage (GSlots) is not guaranteed to be thread safe. Access this only through game thread.
+	 */
+	static FSlotWorkingQualityStats GSlots[GNumStreamingQualitySlots];
+
+	static FORCEINLINE bool IsValidSlot(EStreamingQualitySlot Slot)
+	{
+		return static_cast<int32>(Slot) < GNumStreamingQualitySlots;
+	}
+
+	// -------------------------------------------------------------------------------------------------------
+	// Bucketing
+	// -------------------------------------------------------------------------------------------------------
+
+	/**
+	* Bucket index for a value against an edge set (upper bounds); returns [0, NumEdges].
+	*/
+	template <typename EdgeType, int32 NumEdges>
+	static int32 BucketIndexForValue(float Value, const EdgeType (&Edges)[NumEdges])
+	{
+		for (int32 i = 0; i < NumEdges; ++i)
+		{
+			if (Value < static_cast<float>(Edges[i]))
+			{
+				return i;
+			}
+		}
+
+		return NumEdges;
+	}
+
+	/**
+	 * Adds DeltaSeconds to the bucket holding this tier's wanting ratio.
+	 */
+	static void AccumulateTierTime(double (&Buckets)[FStreamingQualityMetrics::NumHistBuckets], float TierWantingRatio, double DeltaSeconds)
+	{
+		const float RatioPercent = TierWantingRatio * 100.f; // band edges are in percent
+		Buckets[BucketIndexForValue(RatioPercent, FStreamingQualityMetrics::WantingRatioBandEdgesPercent)] += DeltaSeconds;
+	}
+
+	// -------------------------------------------------------------------------------------------------------
+	// Private API
+	// -------------------------------------------------------------------------------------------------------
+
+	/**
+	 * Accrues satisfaction (1 - WantingRatio) weighted by how long it held, so the mean is per second, not per sample.
+	 */
+	static void AccumulateAvgSatisfaction(FStreamingQualityTimings& Clock, FStreamingQualityMetrics& Metrics, float WantingRatio, double DeltaSeconds)
+	{
+		Clock.WeightedSatisfaction += static_cast<double>(1.f - WantingRatio) * DeltaSeconds;
+		Metrics.TotalTimeSec += DeltaSeconds;
+	}
+
+	/**
+	 * Accrues time spent above the "bad" wanting threshold.
+	 */
+	static void AccumulateTimeInBad(FStreamingQualityMetrics& Metrics, float WantingRatio, double DeltaSeconds, float BadThreshold)
+	{
+		if (WantingRatio > BadThreshold)
+		{
+			Metrics.TimeInBadSec += DeltaSeconds;
+		}
+	}
+
+	/**
+	 * Confirms a stabilization and records how long it took to reach.
+	 * Two guards stop a nearly empty scene counting as stable: nothing is judged below StableMinTracked assets, and the wanting ratio must hold under 
+	 * the threshold for StableHoldSeconds before it counts.
+	 * 
+	 * Re-entrant - a session can stabilize more than once.
+	 */
+	static void UpdateTimeToStable(FStreamingQualityTimings& Clock, FStreamingQualityMetrics& Metrics, float WantingRatio, double NowSeconds, int32 NumTracked,
+	                               const FStreamingQualitySamplerConfig& Config)
+	{
+		if (NumTracked < Config.StableMinTracked)
+		{
+			// Reset stable, as there was too little in flight to judge quality.
+			Clock.UnstableSinceSeconds = NowSeconds;
+			Clock.StableEnteredSeconds = -1.0;
+			Metrics.bConverged = false;
+			return;
+		}
+
+		if (WantingRatio <= Config.StableThreshold)
+		{
+			if (Clock.StableEnteredSeconds < 0.0)
+			{
+				// First sample of the band this attempt
+				Clock.StableEnteredSeconds = NowSeconds;
+			}
+			if (!Metrics.bConverged && (NowSeconds - Clock.StableEnteredSeconds) >= static_cast<double>(Config.StableHoldSeconds))
+			{
+				// Confirmed: held under the threshold long enough to count as real quality.
+				Metrics.bConverged = true;
+				const double Duration = Clock.StableEnteredSeconds - Clock.UnstableSinceSeconds;
+				Metrics.TimeToStableSec = Duration;
+				++Metrics.NumStabilizationsByDuration[BucketIndexForValue(static_cast<float>(Duration), FStreamingQualityMetrics::StabilizationDurationBandEdgesSec)];
+			}
+		}
+		else
+		{
+			// Reset stable, as the stable threshold was invalidated.
+			Clock.StableEnteredSeconds = -1.0;
+			if (Metrics.bConverged)
+			{
+				Metrics.bConverged = false;
+				Clock.UnstableSinceSeconds = NowSeconds; // start timing the next recovery
+			}
+		}
+	}
+
+	/**
+	 * Folds the current tally into the session metrics, weighted by the time since the last fold.
+	 * No-op until NumTracked > 0.
+	 */
+	static void AdvanceMetrics(FStreamingQualityStats& Stats, FStreamingQualityTimings& Clock, double NowSeconds,
+	                           const FStreamingQualitySamplerConfig& Config)
+	{
+		const FStreamingResidencyStats& R = Stats.LastResidencySample;
+		const double Dt = NowSeconds - Clock.LastSampleSeconds;
+
+		if (R.NumTracked <= 0)
+		{
+			Clock.LastSampleSeconds = NowSeconds;
+			Clock.UnstableSinceSeconds = NowSeconds;
+			Clock.StableEnteredSeconds = -1.0;
+
+			return;
+		}
+
+		// The same measure at three tiers: how much of the working set is below wanted, one mip short, two mips short.
+		const float InvTracked = 1.f / static_cast<float>(R.NumTracked);
+		const float WantingRatio = static_cast<float>(FMath::Max(0, R.NumTracked - R.NumAtWanted)) * InvTracked;
+		const float Within1Ratio = static_cast<float>(FMath::Max(0, R.NumTracked - R.NumWithin1)) * InvTracked;
+		const float Within2Ratio = static_cast<float>(FMath::Max(0, R.NumTracked - R.NumWithin2)) * InvTracked;
+
+		// First sample: establish the epoch (and the first unstable stretch), no delta to fold yet.
+		if (Clock.LastSampleSeconds < 0.0)
+		{
+			Clock.LastSampleSeconds = NowSeconds;
+			Clock.UnstableSinceSeconds = NowSeconds;
+			return;
+		}
+
+		Clock.LastSampleSeconds = NowSeconds;
+		if (Dt <= 0.0)
+		{
+			return;
+		}
+
+		FStreamingQualityMetrics& Metrics = Stats.Metrics;
+
+		AccumulateAvgSatisfaction(Clock, Metrics, WantingRatio, Dt);
+		AccumulateTimeInBad(Metrics, WantingRatio, Dt, Config.BadThreshold);
+		UpdateTimeToStable(Clock, Metrics, WantingRatio, NowSeconds, R.NumTracked, Config);
+
+		AccumulateTierTime(Metrics.TimeInWantingSec, WantingRatio, Dt);
+		AccumulateTierTime(Metrics.TimeInWithin1Sec, Within1Ratio, Dt);
+		AccumulateTierTime(Metrics.TimeInWithin2Sec, Within2Ratio, Dt);
+
+		Metrics.AvgSatisfaction = Metrics.TotalTimeSec > 0.0 ? Clock.WeightedSatisfaction / Metrics.TotalTimeSec : 1.0;
+	}
+
+	/**
+	 * Game thread, once per streaming update cycle (issued from UpdateResourceStreaming as per OnRenderAssetStreamingStatsGathered registration).
+	 * Maps the render asset streamer's texture counters onto the residency counts.
+	 */
+	static void OnRenderAssetStreamingStatsGathered(const FRenderAssetStreamingStats& Stats)
+	{
+		FStreamingResidencyStats Residency;
+		Residency.NumTracked = Stats.NumTexturesWanted;
+		Residency.NumAtWanted = Stats.NumTexturesAtWantedMip;
+		Residency.NumWithin1 = Stats.NumTexturesWithinOneMip;
+		Residency.NumWithin2 = Stats.NumTexturesWithinTwoMip;
+
+		PublishStreamingQualityTally(EStreamingQualitySlot::RenderTextureAssets, Residency);
+	}
+
+	// -----------------------------------------------------------------------------------------------------------
+	// Public API
+	// -----------------------------------------------------------------------------------------------------------
+
+	FStreamingQualitySamplerConfig FStreamingQualitySamplerConfig::Get()
+	{
+		FStreamingQualitySamplerConfig Config;
+		Config.bEnabled = CVarStreamingAnalyticsEnabled.GetValueOnAnyThread() != 0;
+		Config.StableThreshold = CVarStreamingAnalyticsStableThreshold.GetValueOnAnyThread();
+		Config.BadThreshold = CVarStreamingAnalyticsBadThreshold.GetValueOnAnyThread();
+		Config.StableMinTracked = CVarStreamingAnalyticsStableMinTracked.GetValueOnAnyThread();
+		Config.StableHoldSeconds = CVarStreamingAnalyticsStableHoldSeconds.GetValueOnAnyThread();
+
+		return Config;
+	}
+
+	void PublishStreamingQualityTally(EStreamingQualitySlot Slot, const FStreamingResidencyStats& Residency)
+	{
+		// GSlots has no synchronization - see the storage note above.
+		check(IsInGameThread());
+
+		if (!ensure(IsValidSlot(Slot)))
+		{
+			return;
+		}
+
+		FSlotWorkingQualityStats& Working = GSlots[static_cast<int32>(Slot)];
+		FStreamingQualityStats& Stats = Working.Published;
+
+		// Claim any pending reset before the enable check, so one requested while disabled still lands.
+		if (Working.bResetRequested.exchange(false, std::memory_order_relaxed))
+		{
+			// The residency sample deliberately survives - it self-refreshes on the next publish.
+			Stats.Metrics = FStreamingQualityMetrics();
+			Working.Timings = FStreamingQualityTimings();
+		}
+
+		// One read of the enable cvar, reused by the config snapshot below.
+		const FStreamingQualitySamplerConfig Config = FStreamingQualitySamplerConfig::Get();
+		if (!Config.bEnabled)
+		{
+			return;
+		}
+
+		Stats.LastResidencySample = Residency;
+
+		AdvanceMetrics(Stats, Working.Timings, FPlatformTime::Seconds(), Config);
+	}
+
+	FStreamingQualityStats GetStreamingQualityStats(EStreamingQualitySlot Slot)
+	{
+		// GSlots has no synchronization - see the storage note above.
+		check(IsInGameThread());
+
+		return IsValidSlot(Slot) ? GSlots[static_cast<int32>(Slot)].Published : FStreamingQualityStats();
+	}
+
+	void ResetStreamingQualityStats(EStreamingQualitySlot Slot)
+	{
+		if (IsValidSlot(Slot))
+		{
+			// Relaxed: this flag orders nothing else - the payload snapshot is advisory.
+			GSlots[static_cast<int32>(Slot)].bResetRequested.store(true, std::memory_order_relaxed);
+		}
+	}
+
+	FDelegateHandle RegisterStreamingQualityStatsHook()
+	{
+		return FRenderAssetStreamingDelegates::OnStreamingStatsGathered.AddStatic(&OnRenderAssetStreamingStatsGathered);
+	}
+
+	void UnregisterStreamingQualityStatsHook(FDelegateHandle& Handle)
+	{
+		if (Handle.IsValid())
+		{
+			FRenderAssetStreamingDelegates::OnStreamingStatsGathered.Remove(Handle);
+			Handle.Reset();
+		}
+	}
+} // namespace UE::Analytics::Streaming

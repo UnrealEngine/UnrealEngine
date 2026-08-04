@@ -11,6 +11,7 @@ TextureStreamingHelpers.h: Definitions of classes used for texture streaming.
 #include "HAL/IConsoleManager.h"
 #include "Misc/MemStack.h"
 #include "Engine/TextureDefines.h"
+#include "Streaming/RenderAssetStreamingStats.h"
 
 #ifndef STREAMING_RETRY_ON_DESERIALIZATION_ERROR
 #define STREAMING_RETRY_ON_DESERIALIZATION_ERROR UE_BUILD_SHIPPING
@@ -167,62 +168,6 @@ struct FStreamingRenderAsset;
 struct FStreamingContext;
 struct FStreamingHandlerTextureBase;
 struct FTexturePriority;
-
-struct FRenderAssetStreamingStats
-{
-	FRenderAssetStreamingStats() { Reset(); }
-
-	void Reset() { FMemory::Memzero(this, sizeof(FRenderAssetStreamingStats)); }
-
-	void Apply();
-
-	int64 RenderAssetPool;		// Streaming pool size in bytes given by RHI, usally some percentage of available VRAM
-	// int64 StreamingPool;
-	int64 UsedStreamingPool;	// Estimated memory in bytes the streamer actually use
-
-	int64 SafetyPool;			// Memory margin in bytes we want to left unused
-	int64 TemporaryPool;		// Pool size in bytes for staging resources
-	int64 StreamingPool;		// Estimated memory in bytes available for streaming after subtracting non-streamable memory and safety pool
-	int64 NonStreamingMips;		// Estimated memory in bytes the streamer deemed non-streamable
-
-	int64 RequiredPool;			// Estimated memory in bytes the streamer would use if there was no limit
-#if WITH_EDITOR
-	int64 RequiredPool_Editor;	// Estimated memory in bytes used by the Editor
-#endif
-	int64 VisibleMips;			// Estimated memory in bytes used by visible assets
-	int64 HiddenMips;			// Estimated memory in bytes used by hidden (e.g. culled by view frustum or occlusion) assets
-	int64 ForcedMips;			// Estimated memory in bytes used by forced-fully-load assets
-	int64 UnkownRefMips;		// Estimated memory in bytes used by unknown-ref-heuristic assets
-	int64 CachedMips;			// Estimated memory in bytes used by the streamer for caching
-
-	int64 WantedMips;			// Estimated memory in bytes would be resident if there was no caching
-	int64 NewRequests;			// Estimated memory in bytes required by new requests (TODO)
-	int64 PendingRequests;		// Estimated memory in bytes waiting to be loaded for previous requests
-	int64 MipIOBandwidth;		// Estimated IO bandwidth in bytes/sec
-
-	int64 OverBudget;			// RequiredPool - StreamingPool
-
-	double Timestamp;			// Last time point these stats are updated in seconds
-
-	
-	volatile int32 CallbacksCycles;
-	int32 SetupAsyncTaskCycles;
-	int32 UpdateStreamingDataCycles;
-	int32 StreamRenderAssetsCycles; // CPU cycles used to process Mip/LOD load and unload requests
-
-	int32 NumStreamedMeshes;	// Number of meshes managed by the streamer
-	float AvgNumStreamedLODs;	// Average number of mesh LODs that can be streamed
-	float AvgNumResidentLODs;	// Average number of mesh LODs resident
-	float AvgNumEvictedLODs;	// Average number of mesh LODs evicted
-	int64 StreamedMeshMem;		// Total memory in bytes of mesh LODs that can be streamed
-	int64 ResidentMeshMem;		// Total memory in bytes of resident mesh LODs
-	int64 EvictedMeshMem;		// Total memory in bytes of evicted mesh LODs
-
-	int64 VirtualTexturePool;			// Pool size used for virtual texture budget
-	int32 NumVirtualTextures;			// Number of virtual textures managed by the streamer
-	int64 RequiredVirtualTexturePool;	// Estimated memory in bytes the streamer would use if there was no limit
-	int64 UsedVirtualTexturePool;		// Estimated memory in bytes the streamer actually use
-};
 
 // Helper to access the level bStaticComponentsRegisteredInStreamingManager flag.
 extern bool OwnerLevelHasRegisteredStaticComponentsInStreamingManager(const class AActor* Owner);

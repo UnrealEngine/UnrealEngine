@@ -1168,6 +1168,12 @@ void FRenderAssetStreamingMipCalcTask::UpdateStats_Async()
 	Stats.RequiredVirtualTexturePool = 0;
 	Stats.UsedVirtualTexturePool = 0;
 
+	Stats.NumTextures = 0;
+	Stats.NumTexturesWanted = 0;
+	Stats.NumTexturesAtWantedMip = 0;
+	Stats.NumTexturesWithinOneMip = 0;
+	Stats.NumTexturesWithinTwoMip = 0;
+
 	for (const FStreamingRenderAsset& StreamingRenderAsset : StreamingRenderAssets)
 	{
 		if (IsAborted()) break;
@@ -1204,6 +1210,20 @@ void FRenderAssetStreamingMipCalcTask::UpdateStats_Async()
 			continue;
 		}
 #endif
+
+		if (StreamingRenderAsset.IsTexture())
+		{
+			++Stats.NumTextures;
+			const int32 Wanted = StreamingRenderAsset.WantedMips;
+			if (Wanted > 0)
+			{
+				++Stats.NumTexturesWanted;
+				const int32 Diff = StreamingRenderAsset.ResidentMips - Wanted;
+				Stats.NumTexturesAtWantedMip += static_cast<int32>(Diff >= 0);
+				Stats.NumTexturesWithinOneMip += static_cast<int32>(Diff >= -1);
+				Stats.NumTexturesWithinTwoMip += static_cast<int32>(Diff >= -2);
+			}
+		}
 
 		// How much the streamer would use if there was no limit.
 		Stats.RequiredPool += RequiredSize;
@@ -1321,6 +1341,12 @@ void FRenderAssetStreamingMipCalcTask::UpdateCSVOnlyStats_Async()
 	int32 TotalNumResidentLODs = 0;
 	int32 TotalNumEvictedLODs = 0;
 
+	Stats.NumTextures = 0;
+	Stats.NumTexturesWanted = 0;
+	Stats.NumTexturesAtWantedMip = 0;
+	Stats.NumTexturesWithinOneMip = 0;
+	Stats.NumTexturesWithinTwoMip = 0;
+
 	for (const FStreamingRenderAsset& StreamingRenderAsset : StreamingRenderAssets)
 	{
 		if (IsAborted()) break;
@@ -1345,6 +1371,20 @@ void FRenderAssetStreamingMipCalcTask::UpdateCSVOnlyStats_Async()
 		if (StreamingRenderAsset.RequestedMips > StreamingRenderAsset.ResidentMips)
 		{
 			Stats.PendingRequests += StreamingRenderAsset.GetSize(StreamingRenderAsset.RequestedMips) - ResidentSize;
+		}
+
+		if (StreamingRenderAsset.IsTexture())
+		{
+			++Stats.NumTextures;
+			const int32 Wanted = StreamingRenderAsset.WantedMips;
+			if (Wanted > 0)
+			{
+				++Stats.NumTexturesWanted;
+				const int32 Diff = StreamingRenderAsset.ResidentMips - Wanted;
+				Stats.NumTexturesAtWantedMip += static_cast<int32>(Diff >= 0);
+				Stats.NumTexturesWithinOneMip += static_cast<int32>(Diff >= -1);
+				Stats.NumTexturesWithinTwoMip += static_cast<int32>(Diff >= -2);
+			}
 		}
 
 		if (StreamingRenderAsset.IsMesh())
