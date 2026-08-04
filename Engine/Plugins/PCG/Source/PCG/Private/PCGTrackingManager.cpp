@@ -1743,6 +1743,13 @@ void FPCGTrackingManager::OnPCGGraphGeneratedOrCleaned(IPCGGraphExecutionSource*
 	FPCGSelectionKey SelectionKey = FPCGSelectionKey::CreateFromObjectPtr(ChangedRoot);
 
 	const FBox Bounds = OptionalExecutionBounds ? *OptionalExecutionBounds : InExecutionSource->GetExecutionState().GetTotalBounds();
+
+	// Attach bounds so keys tracking with bounds (e.g. bounding shape input) can cull this change. Left empty when unknown so the change conservatively matches.
+	if (Bounds.IsValid)
+	{
+		SelectionKey.OptionalBounds.Add(Bounds);
+	}
+
 	OnSelectionKeyChanged(SelectionKey, ChangedObject, /*InRemoveTags=*/{}, /*bNoRefreshOwner=*/true, { Bounds });
 }
 

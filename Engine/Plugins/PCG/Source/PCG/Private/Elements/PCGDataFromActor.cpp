@@ -394,7 +394,23 @@ bool FPCGDataFromActorElement::ExecuteInternal(FPCGContext* InContext) const
 
 		TArray<FPCGTaggedData> BoundingShapeInputData = Context->InputData.GetInputsByPin(PCGDataFromActorConstants::BoundingShapeLabel);
 		const UPCGSpatialData* BoundingShape = !BoundingShapeInputData.IsEmpty() ? Cast<UPCGSpatialData>(BoundingShapeInputData[0].Data) : nullptr;
-		const FBox Bounds = BoundingShape ? BoundingShape->GetBounds() : (Settings->ActorSelector.bMustOverlapSelf ? ExecutionSource->GetExecutionState().GetBounds() : FBox(EForceInit::ForceInit));
+
+		// The bounding shape replaces self bounds when connected, both for the actor query (Bounds) and for component overlap tests (ComponentOverlapBounds).
+		FBox Bounds(EForceInit::ForceInit);
+		if (BoundingShape)
+		{
+			Bounds = BoundingShape->GetBounds();
+			Context->ComponentOverlapBounds = Bounds;
+		}
+		else
+		{
+			Context->ComponentOverlapBounds = ExecutionSource->GetExecutionState().GetBounds();
+
+			if (Settings->ActorSelector.bMustOverlapSelf)
+			{
+				Bounds = Context->ComponentOverlapBounds;
+			}
+		}
 
 		TFunction<bool(const AActor*)> BoundsCheck = [](const AActor*) -> bool { return true; };
 		if (BoundingShape || Settings->ActorSelector.bMustOverlapSelf)
@@ -700,7 +716,7 @@ void FPCGDataFromActorElement::GatherWaitTasks(AActor* FoundActor, FPCGContext* 
 		Settings->bGetDataOnAllGrids,
 		Settings->AllowedGrids,
 		Settings->bComponentsMustOverlapSelf,
-		Settings->bComponentsMustOverlapSelf ? Source->GetExecutionState().GetBounds() : FBox());
+		Settings->bComponentsMustOverlapSelf ? Context->ComponentOverlapBounds : FBox());
 
 	for (UPCGComponent* UpstreamComponent : UpstreamComponents)
 	{
@@ -964,7 +980,7 @@ void FPCGDataFromActorElement::ProcessActor(FPCGContext* InContext, const UPCGDa
 			Settings->bGetDataOnAllGrids,
 			Settings->AllowedGrids,
 			Settings->bComponentsMustOverlapSelf,
-			Settings->bComponentsMustOverlapSelf ? Source->GetExecutionState().GetBounds() : FBox());
+			Settings->bComponentsMustOverlapSelf ? Context->ComponentOverlapBounds : FBox());
 
 		// Remove any PCG components that are filtered from the component selector &
 		// Remove any PCG components that don't belong to an external execution context (i.e. share the same original component), or that share a common root actor.

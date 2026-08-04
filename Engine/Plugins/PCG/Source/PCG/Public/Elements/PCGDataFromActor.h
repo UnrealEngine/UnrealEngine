@@ -103,7 +103,7 @@ public:
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Data Retrieval Settings", meta = (EditCondition = "Mode == EPCGGetDataFromActorMode::GetDataFromPCGComponent || Mode == EPCGGetDataFromActorMode::GetDataFromPCGComponentOrParseComponents", EditConditionHides))
 	bool bAlsoOutputSinglePointData = false;
 
-	/** Only get data from components which overlap with the bounds of your source component. */
+	/** Only get data from components which overlap with the bounding shape input if connected, otherwise with the bounds of your source component. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Data Retrieval Settings", meta = (EditCondition = "Mode == EPCGGetDataFromActorMode::GetDataFromPCGComponent || Mode == EPCGGetDataFromActorMode::GetDataFromPCGComponentOrParseComponents", EditConditionHides))
 	bool bComponentsMustOverlapSelf = true;
 
@@ -156,6 +156,9 @@ struct FPCGDataFromActorContext : public FPCGLoadObjectsFromPathContext
 	FPCGComponentSelectorSettings ComponentSelector;
 	bool bPerformedQuery = false;
 	bool bWaitingOnProcessActors = false;
+
+	/** Bounds for component overlap tests: the connected bounding shape if any, otherwise self bounds. */
+	FBox ComponentOverlapBounds = FBox(EForceInit::ForceInit);
 
 #if WITH_EDITOR
 	/** Any change origin ignores we added, to solve dependency issues (like upstream execution cancelling downstream graph). */
