@@ -35,6 +35,17 @@ namespace verse
  *     the live entity.
  * Call sites that only want to act when an aggregator already exists can guard with
  * HasMassState() (mirrors the old GetComponentByType<mass_component>).
+ *
+ * Interaction with Mass processing (see SceneGraph.Mass.DeferWhileProcessing):
+ *   - When the entity is added to the scene while Mass is processing (game-thread code, e.g. actor tick, running while Mass processors execute in parallel),
+ *     the Mass entity handle is reserved immediately but the build is deferred to the next Mass command flush.
+ *     Until then contributions keep accumulating (the build consumes the final composition),
+ *     Signal() calls are queued with the initialization signals, and GetEntityView() returns an invalid view.
+ *   - Live mutations and Signal() broadcasts requested while Mass is processing are routed through deferred Mass commands
+ *     and applied at the next command flush, in call order relative to each other.
+ *   - The bool-returning const-shared mutators cannot know their result when deferred: they optimistically return true,
+ *     so do not branch on the return value. A deferred mutation that can still fail at flush time logs its result there.
+ *   - All of the above is game-thread only; these helpers do not support off-game-thread callers.
  */
 namespace UE::SceneGraphAPI::Mass
 {
@@ -74,18 +85,24 @@ namespace UE::SceneGraphAPI::Mass
 	/**
 	 * Adds a const shared fragment directly to the Mass entity if already created, or queues the
 	 * instance into the pending composition when the entity is not yet created.
+	 * While Mass is processing the mutation is deferred and the call optimistically returns true
+	 * (the flush-time result is only logged) - do not branch on the return value.
 	 */
 	UE_API bool AddConstFragmentToShare(TNotNull<verse::entity*> Entity, FInstancedStruct&& DesiredSharedFragment);
 
 	/**
 	 * Replaces the const shared fragment directly on the Mass entity if already created, or replaces
 	 * (or adds) the instance in the pending composition when the entity is not yet created.
+	 * While Mass is processing the mutation is deferred and the call returns true without waiting for it:
+	 * the swap cannot fail at flush time, since the value is interned before the deferred command runs.
 	 */
 	UE_API bool SwapConstFragmentToShare(TNotNull<verse::entity*> Entity, FInstancedStruct&& DesiredSharedFragment);
 
 	/**
 	 * Removes the const shared fragment of the given type from the Mass entity if already created,
 	 * or removes it from the pending composition when the entity is not yet created.
+	 * While Mass is processing the mutation is deferred and the call optimistically returns true
+	 * (the flush-time result is only logged) - do not branch on the return value.
 	 */
 	UE_API bool RemoveConstFragmentToShare(TNotNull<verse::entity*> Entity, TNotNull<const UScriptStruct*> FragmentType);
 
@@ -102,7 +119,13 @@ namespace UE::SceneGraphAPI::Mass
 	 */
 	UE_API void RemoveElements(TNotNull<verse::entity*> Entity, TConstArrayView<const UScriptStruct*> ElementTypes);
 
-	/** Signals the associated Mass entity with the provided signal (no-op if the entity is not created). */
+	/**
+	 * Signals the associated Mass entity with the provided signal.
+	 * No-op (with an error log) before a Mass entity creation was requested or after it was destroyed.
+	 * While a build is in flight (deferred command pending, or a synchronous build mid-creation-observers)
+	 * the signal is queued and delivered right after the entity is initialized.
+	 * On a live entity while Mass is processing the broadcast is deferred to the next command flush.
+	 */
 	UE_API void Signal(TNotNull<const verse::entity*> Entity, FName SignalName);
 
 	/**

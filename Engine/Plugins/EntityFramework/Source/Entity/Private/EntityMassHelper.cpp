@@ -46,6 +46,18 @@ static bool ShouldCreateMassEntity()
 {
 	return bCreateMassEntity || bCreateMassEntityOverride;
 }
+
+static bool bDeferWhileProcessing = true;
+static FAutoConsoleVariableRef CVarRollbackSceneGraphMassDeferWhileProcessing(
+	TEXT("SceneGraph.Mass.DeferWhileProcessing"), bDeferWhileProcessing,
+	TEXT("Routes SceneGraph Mass entity creation and live mutations through the deferred Mass command buffer"
+		" when they happen while Mass is processing (e.g., entities added to the scene from actor tick code"
+		" running in parallel with Mass processors), instead of calling the synchronous FMassEntityManager API"
+		" which is not allowed during processing."
+		"\nSet to false to restore the legacy unconditional synchronous calls, which are known to assert"
+		" (or silently corrupt in Test/Shipping) when entities are created or mutated while Mass is processing; for debugging only."
+		"\nCategory: [SceneGraph]"),
+	ECVF_Default);
 } // UE::SceneGraph::Private
 
 /**
@@ -55,7 +67,34 @@ static bool ShouldCreateMassEntity()
  */
 struct FEntityMassState
 {
-	/** Handle of the Mass entity created to represent the SceneGraph entity. */
+	/** Creation progress of the Mass entity representing the owning SceneGraph entity. */
+	enum class ECreationState : uint8
+	{
+		/** Creation not attempted yet: contributions accumulate into the pending composition. */
+		Accumulating,
+
+		/**
+		 * A handle is reserved and a deferred build command is queued (creation was requested while Mass was processing):
+		 * contributions keep accumulating and the build consumes the final composition at flush.
+		 */
+		BuildPending,
+
+		/** The Mass entity is built: contributions mutate the live entity. */
+		Live,
+
+		/**
+		 * Creation was attempted and the aggregator owns no live Mass entity: creation was disabled/failed
+		 * (root entity, missing subsystem), the entity was destroyed, or a synchronous build is still in
+		 * flight higher up the call stack (the state reads Consumed for the duration of that build).
+		 * Contributions are ignored.
+		 */
+		Consumed,
+	};
+
+	/**
+	 * Handle of the Mass entity representing the SceneGraph entity.
+	 * Set while BuildPending (reserved, not built yet) and Live (built).
+	 */
 	FMassEntityHandle EntityHandle;
 
 	/** Fragments and Tags to add to the Mass entity. */
@@ -73,25 +112,46 @@ struct FEntityMassState
 	/** List of signals to emit after the entity gets created. */
 	TArray<FName> InitializationSignals;
 
+	/** See ECreationState. */
+	ECreationState CreationState = ECreationState::Accumulating;
+
 	/**
-	 * True once Mass entity creation has been attempted for the owning entity (i.e., it has been added
-	 * to the scene), even if no Mass entity was actually created (root entity, or creation disabled).
-	 * Before this is set, contributions accumulate into the pending composition; afterwards they either
-	 * mutate the live entity (when EntityHandle is set) or are ignored.
+	 * Ownership token for in-flight builds, checked alongside EntityHandle.
+	 * Bumped every time an in-flight build is disowned (see DestroyMassEntity), so a build command resuming
+	 * after a reentrant cancel can detect the revocation locally instead of relying on handle identity alone
+	 * (a fresh state re-created after ResetMassState restarts at 0, which the handle comparison covers).
 	 */
-	bool bCreationConsumed = false;
+	uint32 BuildGeneration = 0;
+
+	/** True while contributions should accumulate into the pending composition (creation not attempted yet, or build deferred and not executed yet). */
+	bool IsAccumulating() const
+	{
+		return CreationState == ECreationState::Accumulating || CreationState == ECreationState::BuildPending;
+	}
+
+	/** True once the Mass entity is built and contributions mutate it directly. */
+	bool IsLive() const
+	{
+		return CreationState == ECreationState::Live;
+	}
+
+	/** True while a handle is reserved and its deferred build command has not executed yet. */
+	bool IsBuildPending() const
+	{
+		return CreationState == ECreationState::BuildPending;
+	}
 };
 
 /**
  * Per-entity Mass state, stored in a side table keyed by the owning entity rather than as a member on
- * verse::entity — entities that never participate in Mass cost nothing. Entries are created lazily on the
+ * verse::entity - entities that never participate in Mass cost nothing. Entries are created lazily on the
  * first contribution (only while Mass is enabled) and removed explicitly on entity teardown (ResetMassState),
  * or automatically when the owning UObject is destroyed (the FUObjectDeleteListener backstop below).
  *
  * Keyed by UObjectBase* so entity pointers upcast implicitly and NotifyUObjectDeleted needs no downcast.
  * Registration mirrors FUObjectAnnotationSparse: the listener is registered only while the map is non-empty
  * (so when Mass is disabled the map stays empty and the listener is never registered), and the registration
- * lock is always taken before the map lock — matching the object-destruction lock order to avoid deadlock.
+ * lock is always taken before the map lock - matching the object-destruction lock order to avoid deadlock.
  */
 class FEntityMassStateStore : public FUObjectArray::FUObjectDeleteListener
 {
@@ -276,6 +336,40 @@ static void AddConstSharedFragmentToState(FEntityMassState& State, const verse::
 	}
 }
 
+// Queues a mutation of a live (built) Mass entity for the next command flush, where synchronous mutation is sanctioned.
+// A single shared ChangeComposition operation type keeps live mutations in push order relative to each other, after deferred creations and before deferred destructions.
+// Do not switch to the typed AddElements/RemoveElements commands: the flush replays commands grouped by operation type
+// and those live in separate Add/Remove buckets, so an add/remove/add sequence would replay as [adds][remove] and net the element removed.
+// The mutation captures its payload by value and re-validates the handle at execution time - the entity may have been destroyed between push and flush.
+template <typename TMutationFunc>
+static void PushLiveMutationCommand(FMassEntityManager& EntityManager, const FMassEntityHandle EntityHandle, TMutationFunc&& Mutation)
+{
+	ensureMsgf(IsInGameThread(), TEXT("%hs: deferring a Mass entity mutation requires the game thread"), __FUNCTION__);
+	EntityManager.Defer().PushCommand<FMassDeferredChangeCompositionCommand>(
+		[EntityHandle, Mutation = Forward<TMutationFunc>(Mutation)](FMassEntityManager& Manager)
+		{
+			if (Manager.IsEntityValid(EntityHandle) && Manager.IsEntityBuilt(EntityHandle))
+			{
+				Mutation(Manager, EntityHandle);
+			}
+		});
+}
+
+// Applies a mutation to a live (built) Mass entity: synchronously when the sync API is allowed, otherwise through PushLiveMutationCommand.
+// Callers that need to branch themselves (e.g., to return a deferred-specific result) test the same condition and call PushLiveMutationCommand directly.
+template <typename TMutationFunc>
+static void ApplyLiveMutation(FMassEntityManager& EntityManager, const FMassEntityHandle EntityHandle, TMutationFunc&& Mutation)
+{
+	if (UE::SceneGraph::Private::bDeferWhileProcessing && EntityManager.RequiresDeferredCommands())
+	{
+		PushLiveMutationCommand(EntityManager, EntityHandle, Forward<TMutationFunc>(Mutation));
+	}
+	else
+	{
+		Mutation(EntityManager, EntityHandle);
+	}
+}
+
 //~ Aggregator lifecycle / existence ------------------------------------------------------------
 
 bool IsMassEnabled()
@@ -297,9 +391,13 @@ static FEntityMassState* GetOrCreateState(TNotNull<verse::entity*> Entity)
 	// Late first contribution: if the entity is already in the scene, create the Mass entity now,
 	// mirroring how SyncComponentNotificationState advanced a freshly-created transient component to
 	// the owning entity's current notification state.
-	if (!State.bCreationConsumed && Entity->IsInScene())
+	if (State.CreationState == FEntityMassState::ECreationState::Accumulating && Entity->IsInScene())
 	{
 		EnsureMassEntityCreated(Entity);
+
+		// The build's creation observers can reenter SceneGraph teardown and delete or replace the entry:
+		// re-resolve instead of returning the possibly dangling reference bound above.
+		return GetState(Entity);
 	}
 
 	return &State;
@@ -343,11 +441,15 @@ void AddTag(TNotNull<verse::entity*> Entity, TNotNull<const UScriptStruct*> Desi
 	FEntityMassState& State = *StatePtr;
 
 	// MassEntity already created
-	if (State.EntityHandle.IsSet())
+	if (State.IsLive())
 	{
 		if (UMassEntitySubsystem* EntitySubsystem = UWorld::GetSubsystem<UMassEntitySubsystem>(Entity->GetWorld()))
 		{
-			EntitySubsystem->GetMutableEntityManager().AddTagToEntity(State.EntityHandle, DesiredTagType);
+			ApplyLiveMutation(EntitySubsystem->GetMutableEntityManager(), State.EntityHandle
+				, [TagType = &*DesiredTagType](FMassEntityManager& Manager, const FMassEntityHandle EntityHandle)
+				{
+					Manager.AddTagToEntity(EntityHandle, TagType);
+				});
 
 			UE_VLOG_UELOG(Entity, LogSceneGraphMass, Verbose, TEXT("Added tag '%s' to '%s' [%s]")
 				, *GetNameSafe(DesiredTagType)
@@ -356,7 +458,7 @@ void AddTag(TNotNull<verse::entity*> Entity, TNotNull<const UScriptStruct*> Desi
 		}
 	}
 	// Entity not created yet so we add the tag to the composition
-	else if (!State.bCreationConsumed)
+	else if (State.IsAccumulating())
 	{
 		if (!State.Composition.Contains(DesiredTagType))
 		{
@@ -370,7 +472,7 @@ void AddTag(TNotNull<verse::entity*> Entity, TNotNull<const UScriptStruct*> Desi
 	else
 	{
 		UE_VLOG_UELOG(Entity, LogSceneGraphMass, Verbose
-			, TEXT("%hs: ignoring the call - entity is not configured to create a Mass entity (e.g., bCreateMassEntity is set to 'false')")
+			, TEXT("%hs: ignoring the call - the aggregator is consumed (see ECreationState::Consumed for the possible causes)")
 			, __FUNCTION__);
 	}
 }
@@ -385,11 +487,15 @@ void RemoveTag(TNotNull<verse::entity*> Entity, TNotNull<const UScriptStruct*> T
 	FEntityMassState& State = *StatePtr;
 
 	// MassEntity already created
-	if (State.EntityHandle.IsSet())
+	if (State.IsLive())
 	{
 		if (UMassEntitySubsystem* EntitySubsystem = UWorld::GetSubsystem<UMassEntitySubsystem>(Entity->GetWorld()))
 		{
-			EntitySubsystem->GetMutableEntityManager().RemoveTagFromEntity(State.EntityHandle, TagTypeToRemove);
+			ApplyLiveMutation(EntitySubsystem->GetMutableEntityManager(), State.EntityHandle
+				, [TagType = &*TagTypeToRemove](FMassEntityManager& Manager, const FMassEntityHandle EntityHandle)
+				{
+					Manager.RemoveTagFromEntity(EntityHandle, TagType);
+				});
 
 			UE_VLOG_UELOG(Entity, LogSceneGraphMass, Verbose, TEXT("Removed tag '%s' from '%s' [%s]")
 				, *GetNameSafe(TagTypeToRemove)
@@ -398,7 +504,7 @@ void RemoveTag(TNotNull<verse::entity*> Entity, TNotNull<const UScriptStruct*> T
 		}
 	}
 	// Entity not created yet so we remove the tag from the composition
-	else if (!State.bCreationConsumed)
+	else if (State.IsAccumulating())
 	{
 		if (State.Composition.Contains(TagTypeToRemove))
 		{
@@ -412,7 +518,7 @@ void RemoveTag(TNotNull<verse::entity*> Entity, TNotNull<const UScriptStruct*> T
 	else
 	{
 		UE_VLOG_UELOG(Entity, LogSceneGraphMass, Verbose
-			, TEXT("%hs: ignoring the call - entity is not configured to create a Mass entity (e.g., bCreateMassEntity is set to 'false')")
+			, TEXT("%hs: ignoring the call - the aggregator is consumed (see ECreationState::Consumed for the possible causes)")
 			, __FUNCTION__);
 	}
 }
@@ -429,11 +535,15 @@ void AddFragmentInstance(TNotNull<verse::entity*> Entity, FConstStructView Fragm
 	FEntityMassState& State = *StatePtr;
 
 	// MassEntity already created
-	if (State.EntityHandle.IsSet())
+	if (State.IsLive())
 	{
 		if (UMassEntitySubsystem* EntitySubsystem = UWorld::GetSubsystem<UMassEntitySubsystem>(Entity->GetWorld()))
 		{
-			EntitySubsystem->GetMutableEntityManager().AddFragmentInstanceListToEntity(State.EntityHandle, { FInstancedStruct{Fragment} });
+			ApplyLiveMutation(EntitySubsystem->GetMutableEntityManager(), State.EntityHandle
+				, [FragmentInstance = FInstancedStruct{Fragment}](FMassEntityManager& Manager, const FMassEntityHandle EntityHandle)
+				{
+					Manager.AddFragmentInstanceListToEntity(EntityHandle, { FragmentInstance });
+				});
 
 			UE_VLOG_UELOG(Entity, LogSceneGraphMass, Verbose, TEXT("Added fragment instance '%s' to '%s' [%s]")
 				, *GetNameSafe(Fragment.GetScriptStruct())
@@ -442,14 +552,14 @@ void AddFragmentInstance(TNotNull<verse::entity*> Entity, FConstStructView Fragm
 		}
 	}
 	// Entity not created yet so we add the fragment to the composition
-	else if (!State.bCreationConsumed)
+	else if (State.IsAccumulating())
 	{
 		AddInitializationFragmentToState(State, Entity, Fragment);
 	}
 	else
 	{
 		UE_VLOG_UELOG(Entity, LogSceneGraphMass, Verbose
-			, TEXT("%hs: ignoring the call - entity is not configured to create a Mass entity (e.g., bCreateMassEntity is set to 'false')")
+			, TEXT("%hs: ignoring the call - the aggregator is consumed (see ECreationState::Consumed for the possible causes)")
 			, __FUNCTION__);
 	}
 }
@@ -465,8 +575,8 @@ void RemoveElements(TNotNull<verse::entity*> Entity, TConstArrayView<const UScri
 	}
 	FEntityMassState& State = *StatePtr;
 
-	// MassEntity already created — remove all elements in a single archetype change
-	if (State.EntityHandle.IsSet())
+	// MassEntity already created - remove all elements in a single archetype change
+	if (State.IsLive())
 	{
 		if (UMassEntitySubsystem* EntitySubsystem = UWorld::GetSubsystem<UMassEntitySubsystem>(Entity->GetWorld()))
 		{
@@ -475,7 +585,11 @@ void RemoveElements(TNotNull<verse::entity*> Entity, TConstArrayView<const UScri
 			{
 				Descriptor.Add(ElementType);
 			}
-			EntitySubsystem->GetMutableEntityManager().RemoveCompositionFromEntity(State.EntityHandle, Descriptor);
+			ApplyLiveMutation(EntitySubsystem->GetMutableEntityManager(), State.EntityHandle
+				, [Descriptor = MoveTemp(Descriptor)](FMassEntityManager& Manager, const FMassEntityHandle EntityHandle)
+				{
+					Manager.RemoveCompositionFromEntity(EntityHandle, Descriptor);
+				});
 
 			UE_VLOG_UELOG(Entity, LogSceneGraphMass, Verbose, TEXT("Removed %d elements from '%s' [%s]")
 				, ElementTypes.Num()
@@ -484,7 +598,7 @@ void RemoveElements(TNotNull<verse::entity*> Entity, TConstArrayView<const UScri
 		}
 	}
 	// Entity not created yet so we remove from the pending composition
-	else if (!State.bCreationConsumed)
+	else if (State.IsAccumulating())
 	{
 		for (const UScriptStruct* ElementType : ElementTypes)
 		{
@@ -498,7 +612,7 @@ void RemoveElements(TNotNull<verse::entity*> Entity, TConstArrayView<const UScri
 			}
 			else
 			{
-				// Tags and other element types — remove from composition directly
+				// Tags and other element types - remove from composition directly
 				State.Composition.Remove(ElementType);
 			}
 		}
@@ -506,7 +620,7 @@ void RemoveElements(TNotNull<verse::entity*> Entity, TConstArrayView<const UScri
 	else
 	{
 		UE_VLOG_UELOG(Entity, LogSceneGraphMass, Verbose
-			, TEXT("%hs: ignoring the call - entity is not configured to create a Mass entity (e.g., bCreateMassEntity is set to 'false')")
+			, TEXT("%hs: ignoring the call - the aggregator is consumed (see ECreationState::Consumed for the possible causes)")
 			, __FUNCTION__);
 	}
 }
@@ -523,11 +637,32 @@ bool SwapConstFragmentToShare(TNotNull<verse::entity*> Entity, FInstancedStruct&
 	FEntityMassState& State = *StatePtr;
 
 	// MassEntity already created
-	if (State.EntityHandle.IsSet())
+	if (State.IsLive())
 	{
 		if (UMassEntitySubsystem* EntitySubsystem = UWorld::GetSubsystem<UMassEntitySubsystem>(Entity->GetWorld()))
 		{
 			FMassEntityManager& EntityManager = EntitySubsystem->GetMutableEntityManager();
+			if (UE::SceneGraph::Private::bDeferWhileProcessing && EntityManager.RequiresDeferredCommands())
+			{
+				// Deferred while Mass is processing: the swap runs at the next command flush and is assumed to succeed.
+				// The shared value is interned at execution time, on the game thread outside processing.
+				const UScriptStruct* FragmentType = DesiredSharedFragment.GetScriptStruct();
+				PushLiveMutationCommand(EntityManager, State.EntityHandle
+					, [Fragment = MoveTemp(DesiredSharedFragment)](FMassEntityManager& Manager, const FMassEntityHandle EntityHandle)
+					{
+						// No result check: the swap cannot fail once the value is interned on the line below.
+						Manager.SwapConstSharedFragmentForEntity(EntityHandle
+							, Manager.GetOrCreateConstSharedFragment(*Fragment.GetScriptStruct(), Fragment.GetMemory()));
+					});
+
+				UE_VLOG_UELOG(Entity, LogSceneGraphMass, Verbose, TEXT("Queued swap of const shared fragment '%s' for '%s' [%s]")
+					, *GetNameSafe(FragmentType)
+					, *GetPathNameSafe(Entity)
+					, *LexToString(State.EntityHandle));
+
+				return true;
+			}
+
 			const bool bResult = EntityManager.SwapConstSharedFragmentForEntity(State.EntityHandle
 				, EntityManager.GetOrCreateConstSharedFragment(*DesiredSharedFragment.GetScriptStruct(), DesiredSharedFragment.GetMemory()));
 
@@ -541,7 +676,7 @@ bool SwapConstFragmentToShare(TNotNull<verse::entity*> Entity, FInstancedStruct&
 		}
 	}
 	// Entity not created yet so we queue the fragment to add it when the entity is added to the scene
-	else if (!State.bCreationConsumed)
+	else if (State.IsAccumulating())
 	{
 		UE_VLOG_UELOG(Entity, LogSceneGraphMass, Verbose, TEXT("Replaced initial const shared fragment '%s' for '%s'")
 			, *GetNameSafe(DesiredSharedFragment.GetScriptStruct())
@@ -564,7 +699,7 @@ bool SwapConstFragmentToShare(TNotNull<verse::entity*> Entity, FInstancedStruct&
 	else
 	{
 		UE_VLOG_UELOG(Entity, LogSceneGraphMass, Verbose
-			, TEXT("%hs: ignoring the call - entity is not configured to create a Mass entity (e.g., bCreateMassEntity is set to 'false')")
+			, TEXT("%hs: ignoring the call - the aggregator is consumed (see ECreationState::Consumed for the possible causes)")
 			, __FUNCTION__);
 	}
 
@@ -583,11 +718,36 @@ bool AddConstFragmentToShare(TNotNull<verse::entity*> Entity, FInstancedStruct&&
 	FEntityMassState& State = *StatePtr;
 
 	// MassEntity already created
-	if (State.EntityHandle.IsSet())
+	if (State.IsLive())
 	{
 		if (UMassEntitySubsystem* EntitySubsystem = UWorld::GetSubsystem<UMassEntitySubsystem>(Entity->GetWorld()))
 		{
 			FMassEntityManager& EntityManager = EntitySubsystem->GetMutableEntityManager();
+			if (UE::SceneGraph::Private::bDeferWhileProcessing && EntityManager.RequiresDeferredCommands())
+			{
+				// Deferred while Mass is processing: the add runs at the next command flush and is assumed to succeed.
+				// The shared value is interned at execution time, on the game thread outside processing.
+				const UScriptStruct* FragmentType = DesiredSharedFragment.GetScriptStruct();
+				PushLiveMutationCommand(EntityManager, State.EntityHandle
+					, [Fragment = MoveTemp(DesiredSharedFragment)](FMassEntityManager& Manager, const FMassEntityHandle EntityHandle)
+					{
+						// Fails when the entity already carries the type with a different value (changing shared fragment values is not supported).
+						if (!Manager.AddConstSharedFragmentToEntity(EntityHandle
+							, Manager.GetOrCreateConstSharedFragment(*Fragment.GetScriptStruct(), Fragment.GetMemory())))
+						{
+							UE_LOG(LogSceneGraphMass, Warning, TEXT("Deferred add of const shared fragment '%s' failed at flush [%s]")
+								, *GetNameSafe(Fragment.GetScriptStruct()), *LexToString(EntityHandle));
+						}
+					});
+
+				UE_VLOG_UELOG(Entity, LogSceneGraphMass, Verbose, TEXT("Queued add of const shared fragment '%s' to '%s' [%s]")
+					, *GetNameSafe(FragmentType)
+					, *GetPathNameSafe(Entity)
+					, *LexToString(State.EntityHandle));
+
+				return true;
+			}
+
 			const bool bResult = EntityManager.AddConstSharedFragmentToEntity(State.EntityHandle
 						, EntityManager.GetOrCreateConstSharedFragment(*DesiredSharedFragment.GetScriptStruct(), DesiredSharedFragment.GetMemory()));
 
@@ -601,7 +761,7 @@ bool AddConstFragmentToShare(TNotNull<verse::entity*> Entity, FInstancedStruct&&
 		}
 	}
 	// Entity not created yet so we queue the fragment to add it when the entity is added to the scene
-	else if (!State.bCreationConsumed)
+	else if (State.IsAccumulating())
 	{
 		UE_VLOG_UELOG(Entity, LogSceneGraphMass, Verbose, TEXT("Added initialization const shared fragment '%s' for '%s'")
 			, *GetNameSafe(DesiredSharedFragment.GetScriptStruct())
@@ -613,7 +773,7 @@ bool AddConstFragmentToShare(TNotNull<verse::entity*> Entity, FInstancedStruct&&
 	else
 	{
 		UE_VLOG_UELOG(Entity, LogSceneGraphMass, Verbose
-			, TEXT("%hs: ignoring the call - entity is not configured to create a Mass entity (e.g., bCreateMassEntity is set to 'false')")
+			, TEXT("%hs: ignoring the call - the aggregator is consumed (see ECreationState::Consumed for the possible causes)")
 			, __FUNCTION__);
 	}
 
@@ -630,11 +790,34 @@ bool RemoveConstFragmentToShare(TNotNull<verse::entity*> Entity, TNotNull<const 
 	FEntityMassState& State = *StatePtr;
 
 	// MassEntity already created
-	if (State.EntityHandle.IsSet())
+	if (State.IsLive())
 	{
 		if (UMassEntitySubsystem* EntitySubsystem = UWorld::GetSubsystem<UMassEntitySubsystem>(Entity->GetWorld()))
 		{
-			const bool bResult = EntitySubsystem->GetMutableEntityManager().RemoveConstSharedFragmentFromEntity(State.EntityHandle, FragmentType);
+			FMassEntityManager& EntityManager = EntitySubsystem->GetMutableEntityManager();
+			if (UE::SceneGraph::Private::bDeferWhileProcessing && EntityManager.RequiresDeferredCommands())
+			{
+				// Deferred while Mass is processing: the removal runs at the next command flush and is assumed to succeed.
+				PushLiveMutationCommand(EntityManager, State.EntityHandle
+					, [RemovedType = &*FragmentType](FMassEntityManager& Manager, const FMassEntityHandle EntityHandle)
+					{
+						// False is a normal outcome (the fragment simply was not present); log it since the caller already reported true.
+						if (!Manager.RemoveConstSharedFragmentFromEntity(EntityHandle, RemovedType))
+						{
+							UE_LOG(LogSceneGraphMass, Verbose, TEXT("Deferred removal of const shared fragment '%s' removed nothing at flush [%s]")
+								, *GetNameSafe(RemovedType), *LexToString(EntityHandle));
+						}
+					});
+
+				UE_VLOG_UELOG(Entity, LogSceneGraphMass, Verbose, TEXT("Queued removal of const shared fragment '%s' from '%s' [%s]")
+					, *GetNameSafe(FragmentType)
+					, *GetPathNameSafe(Entity)
+					, *LexToString(State.EntityHandle));
+
+				return true;
+			}
+
+			const bool bResult = EntityManager.RemoveConstSharedFragmentFromEntity(State.EntityHandle, FragmentType);
 
 			UE_VLOG_UELOG(Entity, LogSceneGraphMass, Verbose, TEXT("%s const shared fragment '%s' from '%s' [%s]")
 				, bResult ? TEXT("Removed") : TEXT("Failed to remove")
@@ -646,7 +829,7 @@ bool RemoveConstFragmentToShare(TNotNull<verse::entity*> Entity, TNotNull<const 
 		}
 	}
 	// Entity not created yet so we remove the fragment if it was queued
-	else if (!State.bCreationConsumed)
+	else if (State.IsAccumulating())
 	{
 		const int32 Index = State.ConstFragmentsToShare.IndexOfByPredicate([FragmentType](const FInstancedStruct& InstancedStruct)
 		{
@@ -666,7 +849,7 @@ bool RemoveConstFragmentToShare(TNotNull<verse::entity*> Entity, TNotNull<const 
 	else
 	{
 		UE_VLOG_UELOG(Entity, LogSceneGraphMass, Verbose
-			, TEXT("%hs: ignoring the call - entity is not configured to create a Mass entity (e.g., bCreateMassEntity is set to 'false')")
+			, TEXT("%hs: ignoring the call - the aggregator is consumed (see ECreationState::Consumed for the possible causes)")
 			, __FUNCTION__);
 	}
 
@@ -677,8 +860,12 @@ void Signal(TNotNull<const verse::entity*> Entity, FName SignalName)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(SceneGraphMass::Signal);
 
-	const FEntityMassState* StatePtr = GetState(Entity);
-	if (StatePtr == nullptr || !StatePtr->EntityHandle.IsSet())
+	// The handle fallback admits the mid-sync-build window: while the creation observers run, the state reads
+	// Consumed with the handle set and the entity built.
+	// Legacy assigned the handle only after the build, so it dropped those signals;
+	// with the up-front reservation they are queued for post-initialization delivery below.
+	FEntityMassState* StatePtr = GetState(Entity);
+	if (StatePtr == nullptr || (!StatePtr->IsLive() && !StatePtr->IsBuildPending() && !StatePtr->EntityHandle.IsSet()))
 	{
 		UE_CVLOG_UELOG(UE::SceneGraph::Private::ShouldCreateMassEntity(), Entity, LogSceneGraphMass, Error,
 			TEXT("%hs: Failed - Called before the Mass entity gets created (or after it got destroyed)"), __FUNCTION__);
@@ -691,11 +878,53 @@ void Signal(TNotNull<const verse::entity*> Entity, FName SignalName)
 		return;
 	}
 
+	// A build is in flight: either the deferred Create command has not run yet (BuildPending), or a synchronous
+	// build is mid-creation-observers higher up this call stack (Consumed with the handle set).
+	// Queue the signal with the initialization signals the build emits after applying the initial values and
+	// sparse elements, so listeners observe a fully initialized entity on both build paths.
+	// The build owns these signals rather than the deferred-broadcast path below: they die with a canceled
+	// build (the pushed lambda only drops them through its built-check) and stay correct if the deferral CVar
+	// is flipped off while a build is pending.
+	if (!StatePtr->IsLive())
+	{
+		StatePtr->InitializationSignals.Add(SignalName);
+
+		UE_VLOG_UELOG(Entity, LogSceneGraphMass, Verbose, TEXT("%hs: Entity[%s] Queued signal '%s' until the build completes")
+			, __FUNCTION__, *StatePtr->EntityHandle.DebugGetDescription(), *SignalName.ToString());
+		return;
+	}
+
 	UMassSignalSubsystem* SignalSubsystem = UWorld::GetSubsystem<UMassSignalSubsystem>(Entity->GetWorld());
 	if (SignalSubsystem == nullptr)
 	{
 		UE_VLOG_UELOG(Entity, LogSceneGraphMass, Error, TEXT("%hs: Failed - MassSignalSubsystem is missing"), __FUNCTION__);
 		return;
+	}
+
+	// SignalEntity broadcasts to the bound delegates in this call stack: while Mass is processing, defer the
+	// broadcast to the command flush so listeners doing synchronous Mass mutations stay out of the processing window.
+	if (UE::SceneGraph::Private::bDeferWhileProcessing)
+	{
+		if (UMassEntitySubsystem* EntitySubsystem = UWorld::GetSubsystem<UMassEntitySubsystem>(Entity->GetWorld()))
+		{
+			FMassEntityManager& EntityManager = EntitySubsystem->GetMutableEntityManager();
+			if (EntityManager.RequiresDeferredCommands())
+			{
+				PushLiveMutationCommand(EntityManager, StatePtr->EntityHandle
+					, [WeakSignalSubsystem = TWeakObjectPtr<UMassSignalSubsystem>(SignalSubsystem), SignalName]
+						(FMassEntityManager& Manager, const FMassEntityHandle EntityHandle)
+					{
+						if (UMassSignalSubsystem* Subsystem = WeakSignalSubsystem.Get())
+						{
+							Subsystem->SignalEntity(SignalName, EntityHandle);
+						}
+					});
+
+				UE_VLOG_UELOG(Entity, LogSceneGraphMass, Verbose, TEXT("%hs: Entity[%s] Queued signal '%s' until the command flush")
+					, __FUNCTION__, *StatePtr->EntityHandle.DebugGetDescription(), *SignalName.ToString());
+				return;
+			}
+		}
 	}
 
 	SignalSubsystem->SignalEntity(SignalName, StatePtr->EntityHandle);
@@ -706,9 +935,10 @@ FMassEntityView GetEntityView(TNotNull<const verse::entity*> Entity)
 	TRACE_CPUPROFILER_EVENT_SCOPE(SceneGraphMass::GetEntityView);
 
 	const FEntityMassState* StatePtr = GetState(Entity);
-	if (StatePtr == nullptr || !StatePtr->EntityHandle.IsSet())
+	if (StatePtr == nullptr || !StatePtr->IsLive())
 	{
-		// Intentionally not reporting an error since caller should test the validity of the view before using it
+		// Intentionally not reporting an error since caller should test the validity of the view before using it.
+		// Also unset while a deferred build is pending: constructing a view on a reserved-but-unbuilt handle asserts.
 		return {};
 	}
 
@@ -719,12 +949,100 @@ FMassEntityView GetEntityView(TNotNull<const verse::entity*> Entity)
 		return {};
 	}
 
-	// Temporarily disabled pending fix
+	// Temporarily disabled pending fix.
 	// ensureMsgf(MassEntitySubsystem->GetEntityManager().IsProcessing() == false, TEXT("Hitting this ensure indicates that we need to replace this approach to update fragment values."));
-	return FMassEntityView(MassEntitySubsystem->GetEntityManager(), StatePtr->EntityHandle);
+	return FMassEntityView::TryMakeView(MassEntitySubsystem->GetEntityManager(), StatePtr->EntityHandle);
 }
 
 //~ Lifecycle hooks, invoked by verse::entity ---------------------------------------------------
+
+// Builds the reserved Mass entity in State.EntityHandle from the final accumulated state and emits the queued initialization signals.
+// Runs synchronously from EnsureMassEntityCreated when the sync API is allowed, or from the deferred Create command at flush time, where synchronous mutation is sanctioned.
+static void BuildReservedMassEntity(FMassEntityManager& EntityManager, const TNotNull<verse::entity*> Entity, FEntityMassState& State)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(SceneGraphMass::BuildReservedMassEntity);
+
+	const FMassEntityHandle EntityHandle = State.EntityHandle;
+	const uint32 BuildGeneration = State.BuildGeneration;
+
+	for (const FInstancedStruct& Struct : State.ConstFragmentsToShare)
+	{
+		if (const UScriptStruct* ScriptStruct = Struct.GetScriptStruct())
+		{
+			AddConstSharedFragmentToState(State, Entity, EntityManager.GetOrCreateConstSharedFragment(*ScriptStruct, Struct.GetMemory()));
+		}
+	}
+	State.ConstFragmentsToShare.Reset();
+
+	State.ConstSharedFragmentValues.Sort();
+
+	const FMassArchetypeHandle ArchetypeHandle = EntityManager.CreateArchetype(State.Composition, FMassArchetypeCreationParams{"Scene Graph Entity"});
+
+	// The returned creation context is intentionally discarded as an unbound temporary (creation observers fire within the call).
+	// Until we get a fix for UE-333172 we can't hold an FCreationContext across the value-setting calls below.
+	// TLDR: AutoRTFM transactions adding an extra reference to shared pointers make their behavior inconsistent with non-AutoRTFM builds.
+	EntityManager.BatchCreateReservedEntities(ArchetypeHandle, State.ConstSharedFragmentValues, MakeArrayView(&EntityHandle, 1));
+
+	// The build can be refused (the rollback path calling the sync API during processing):
+	// release the reservation and leave the aggregator consumed.
+	// Only reachable under an automation test scope - outside tests the sync-API check above is a fatal checkf.
+	// No creation observer ran on this path, so the State reference is still valid.
+	if (!EntityManager.IsEntityBuilt(EntityHandle))
+	{
+		EntityManager.ReleaseReservedEntity(EntityHandle);
+		State.EntityHandle.Reset();
+		State.CreationState = FEntityMassState::ECreationState::Consumed;
+		return;
+	}
+
+	// The creation observers above can reenter SceneGraph teardown for this entity, resetting or replacing
+	// the side-table state (State may dangle past this point - do not touch it again).
+	// Re-resolve the state and destroy the freshly built entity when this build was disowned (generation bump)
+	// or the state no longer owns this handle: the teardown paths assumed an unbuilt handle and could not have destroyed it.
+	FEntityMassState* PostCreationStatePtr = GetState(Entity);
+	if (PostCreationStatePtr == nullptr
+		|| PostCreationStatePtr->BuildGeneration != BuildGeneration
+		|| PostCreationStatePtr->EntityHandle != EntityHandle)
+	{
+		EntityManager.Defer().DestroyEntity(EntityHandle);
+		return;
+	}
+	FEntityMassState& PostCreationState = *PostCreationStatePtr;
+
+	PostCreationState.CreationState = FEntityMassState::ECreationState::Live;
+
+	// Second pass to set initial values on the spawned entity
+	EntityManager.SetEntityFragmentValues(EntityHandle, PostCreationState.InitialFragmentValues);
+
+	// Set SparseElements (Tags) that are not handled by the archetype
+	EntityManager.AddSparseElementsToEntity(EntityHandle, PostCreationState.Composition.GetOverlap(FMassElementBitSet::GetAllSparseElements()));
+
+	// Snapshot the signals to emit: SignalEntity broadcasts to its listeners in this call stack, and a listener
+	// can reenter SceneGraph teardown - destroying the state (and this array) or reallocating it mid-iteration.
+	// PostCreationState must not be touched again past this point.
+	const TArray<FName> SignalsToEmit = PostCreationState.InitializationSignals;
+
+	UE_SUPPRESS(LogSceneGraphMass, Verbose,
+		{
+			UE_VLOG_UELOG(Entity, LogSceneGraphMass, Verbose, TEXT("%hs: Entity[%s]"), __FUNCTION__, *EntityHandle.DebugGetDescription());
+		})
+
+	// Send signals, if any
+	if (SignalsToEmit.Num() > 0)
+	{
+		if (UMassSignalSubsystem* SignalSubsystem = UWorld::GetSubsystem<UMassSignalSubsystem>(Entity->GetWorld()))
+		{
+			for (const FName SignalName : SignalsToEmit)
+			{
+				SignalSubsystem->SignalEntity(SignalName, EntityHandle);
+			}
+		}
+	}
+
+	TRACE_OBJECT(Entity);
+	TRACE_INSTANCE(Entity, EntityHandle.AsNumber(), FObjectTrace::GetObjectId(Entity), FMassEntityHandle::StaticStruct()
+		, FString::Printf(TEXT("Entity[%d:%d]"), EntityHandle.Index, EntityHandle.SerialNumber));
+}
 
 void EnsureMassEntityCreated(TNotNull<verse::entity*> Entity)
 {
@@ -737,14 +1055,15 @@ void EnsureMassEntityCreated(TNotNull<verse::entity*> Entity)
 	}
 	FEntityMassState& State = *StatePtr;
 
-	// Mark the aggregator as consumed regardless of whether a Mass entity ends up being created,
-	// so that subsequent contributions take the live-mutation / ignore path instead of re-accumulating.
-	State.bCreationConsumed = true;
-
-	if (State.EntityHandle.IsSet())
+	// Already built, or a deferred build is already queued.
+	if (State.CreationState == FEntityMassState::ECreationState::Live || State.CreationState == FEntityMassState::ECreationState::BuildPending)
 	{
 		return;
 	}
+
+	// Mark the aggregator as consumed regardless of whether a Mass entity ends up being created,
+	// so that subsequent contributions take the ignore path instead of re-accumulating.
+	State.CreationState = FEntityMassState::ECreationState::Consumed;
 
 	if (!UE::SceneGraph::Private::ShouldCreateMassEntity())
 	{
@@ -768,56 +1087,49 @@ void EnsureMassEntityCreated(TNotNull<verse::entity*> Entity)
 
 	FMassEntityManager& EntityManager = EntitySubsystem->GetMutableEntityManager();
 
-	for (const FInstancedStruct& Struct : State.ConstFragmentsToShare)
-	{
-		if (const UScriptStruct* ScriptStruct = Struct.GetScriptStruct())
-		{
-			AddConstSharedFragmentToState(State, Entity, EntityManager.GetOrCreateConstSharedFragment(*ScriptStruct, Struct.GetMemory()));
-		}
-	}
-	State.ConstFragmentsToShare.Reset();
-
-	State.ConstSharedFragmentValues.Sort();
-
-	const FMassArchetypeHandle ArchetypeHandle = EntityManager.CreateArchetype(State.Composition, FMassArchetypeCreationParams{"Scene Graph Entity"});
-
-	TArray<FMassEntityHandle> SpawnedEntities;
-	EntityManager.BatchCreateEntities(ArchetypeHandle, State.ConstSharedFragmentValues, 1, SpawnedEntities);
-	if (SpawnedEntities.Num() != 1)
+	// Reserve the handle immediately in both paths: reservation is allowed during processing,
+	// and the handle is stable across the (possibly deferred) build, so dependent state can key off it right away.
+	State.EntityHandle = EntityManager.ReserveEntity();
+	if (!State.EntityHandle.IsSet())
 	{
 		return;
 	}
 
-	State.EntityHandle = SpawnedEntities[0];
-
-	// Second pass to set initial values on all spawned entities
-	// Note that until we get a fix for UE-333172 we can't use FCreationContext here.
-	// TLDR: AutoRTFM transaction adding an extra reference to shared pointers makes
-	// their behavior inconsistent with non-AutoRTFM builds.
-	EntityManager.SetEntityFragmentValues(State.EntityHandle, State.InitialFragmentValues);
-
-	// Set SparseElements (Tags) that are not handled by the archetype
-	EntityManager.AddSparseElementsToEntity(State.EntityHandle, State.Composition.GetOverlap(FMassElementBitSet::GetAllSparseElements()));
-
-	UE_SUPPRESS(LogSceneGraphMass, Verbose,
-		{
-			UE_VLOG_UELOG(Entity, LogSceneGraphMass, Verbose, TEXT("%hs: Entity[%s]"), __FUNCTION__, *State.EntityHandle.DebugGetDescription());
-		})
-
-	// Send signals, if any
-	if (State.InitializationSignals.Num() > 0)
+	if (UE::SceneGraph::Private::bDeferWhileProcessing && EntityManager.RequiresDeferredCommands())
 	{
-		if (UMassSignalSubsystem* SignalSubsystem = UWorld::GetSubsystem<UMassSignalSubsystem>(Entity->GetWorld()))
-		{
-			for (const FName SignalName : State.InitializationSignals)
+		State.CreationState = FEntityMassState::ECreationState::BuildPending;
+
+		ensureMsgf(IsInGameThread(), TEXT("%hs: deferring the Mass entity build requires the game thread"), __FUNCTION__);
+
+		// The deferred command owns the reserved handle until the build runs:
+		// when the build was canceled before the flush (entity destroyed or state reset), the command releases the reservation itself.
+		// The cancellation paths never queue a destroy for an unbuilt handle, so there is no double release.
+		EntityManager.Defer().PushCommand<FMassDeferredCreateCommand>(
+			[WeakEntity = TWeakObjectPtr<verse::entity>(Entity), EntityHandle = State.EntityHandle, BuildGeneration = State.BuildGeneration](FMassEntityManager& Manager)
 			{
-				SignalSubsystem->SignalEntity(SignalName, State.EntityHandle);
-			}
-		}
+				// A dead owner briefly leaves the side-table entry BuildPending with the released handle:
+				// nothing can reach it anymore (the entity is unreachable pending BeginDestroy, which calls
+				// ResetMassState and deletes the entry), so releasing without touching the state is safe.
+				verse::entity* PendingEntity = WeakEntity.Get();
+				FEntityMassState* PendingState = PendingEntity ? GetState(PendingEntity) : nullptr;
+				if (PendingState == nullptr
+					|| !PendingState->IsBuildPending()
+					|| PendingState->BuildGeneration != BuildGeneration
+					|| PendingState->EntityHandle != EntityHandle)
+				{
+					if (Manager.IsEntityValid(EntityHandle) && !Manager.IsEntityBuilt(EntityHandle))
+					{
+						Manager.ReleaseReservedEntity(EntityHandle);
+					}
+					return;
+				}
+
+				BuildReservedMassEntity(Manager, PendingEntity, *PendingState);
+			});
+		return;
 	}
 
-	TRACE_OBJECT(Entity);
-	TRACE_INSTANCE(Entity, State.EntityHandle.AsNumber(), FObjectTrace::GetObjectId(Entity), FMassEntityHandle::StaticStruct(), FString::Printf(TEXT("Entity[%d:%d]"), State.EntityHandle.Index, State.EntityHandle.SerialNumber));
+	BuildReservedMassEntity(EntityManager, Entity, State);
 }
 
 void DestroyMassEntity(TNotNull<verse::entity*> Entity)
@@ -831,7 +1143,22 @@ void DestroyMassEntity(TNotNull<verse::entity*> Entity)
 	}
 	FEntityMassState& State = *StatePtr;
 
-	if (State.EntityHandle.IsSet())
+	if (State.EntityHandle.IsSet() && !State.IsLive())
+	{
+		// A build for this handle is still in flight: either the deferred Create command has not run yet
+		// (BuildPending), or a build is mid-creation-observers higher up this call stack and reentered here.
+		// Cancel by disowning the handle: the build detects the generation bump when it resumes and releases
+		// (unbuilt) or destroys (built) the handle itself - queueing a destroy here too would double-destroy it.
+		UE_SUPPRESS(LogSceneGraphMass, Verbose,
+		{
+			UE_VLOG_UELOG(Entity, LogSceneGraphMass, Verbose, TEXT("%hs: Entity[%s] canceled in-flight build"), __FUNCTION__, *State.EntityHandle.DebugGetDescription());
+		})
+
+		++State.BuildGeneration;
+		State.EntityHandle.Reset();
+		State.CreationState = FEntityMassState::ECreationState::Consumed;
+	}
+	else if (State.EntityHandle.IsSet())
 	{
 		if (const UMassEntitySubsystem* EntitySubsystem = UWorld::GetSubsystem<UMassEntitySubsystem>(Entity->GetWorld()))
 		{
@@ -845,6 +1172,7 @@ void DestroyMassEntity(TNotNull<verse::entity*> Entity)
 
 		TRACE_INSTANCE_LIFETIME_END(Entity, State.EntityHandle.AsNumber());
 		State.EntityHandle.Reset();
+		State.CreationState = FEntityMassState::ECreationState::Consumed;
 	}
 }
 
