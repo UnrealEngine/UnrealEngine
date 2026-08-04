@@ -216,6 +216,11 @@ void FAnimNextStateTreeRigVMTaskBase::PostSerialize(const FArchive& Ar)
 			}
 		}
 	}
+	// Re-stamp a legacy variant-Guid reference onto the identity Guid
+	if (Ar.IsLoading() && !FunctionReference.IsNone())
+	{
+		UE::UAF::UncookedOnly::FUtils::ReStampStaleFunctionReferenceGuid(FunctionReference);
+	}
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 #endif // WITH_EDITORONLY_DATA

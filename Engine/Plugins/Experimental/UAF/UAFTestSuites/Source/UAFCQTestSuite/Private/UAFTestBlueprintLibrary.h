@@ -291,6 +291,15 @@ public:
 		}
 	}
 
+	// Test helper: run the load-time stale function reference fixup (normally invoked from HandlePackageDone)
+	static void ReStampStaleFunctionReferencesOnLoad(UUAFRigVMAsset* InAsset)
+	{
+		if (InAsset)
+		{
+			UE::UAF::UncookedOnly::FUtils::GetEditorData(InAsset)->ReStampStaleFunctionReferencesOnLoad();
+		}
+	}
+
 	// Test helper: get the FunctionGuid from a function's compiled FunctionData
 	static FGuid GetFunctionGuid(const UUAFRigVMAsset* InAsset, FName InFunctionName)
 	{

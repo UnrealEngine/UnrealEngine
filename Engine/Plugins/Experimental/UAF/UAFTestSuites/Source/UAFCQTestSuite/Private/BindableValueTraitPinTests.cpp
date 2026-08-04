@@ -7,14 +7,27 @@
 #include "CQTest.h"
 #include "Editor.h"
 #include "Subsystems/AssetEditorSubsystem.h"
+#include "AnimNextFunctionReference.h"
 #include "Graph/AnimNextAnimationGraph.h"
 #include "Graph/AnimNextAnimationGraphFactory.h"
 #include "Graph/RigUnit_AnimNextTraitStack.h"
+#include "Module/AnimNextModule.h"
+#include "Module/AnimNextModuleFactory.h"
+#include "RigVMCore/RigVMGraphFunctionDefinition.h"
 #include "RigVMModel/RigVMController.h"
 #include "RigVMModel/RigVMPin.h"
 #include "UAFTestBlueprintLibrary.h"
 #include "UAFTestBindableTraitData.h"
 #include "BindableValue/UAFPropertyBinding.h"
+#include "UncookedOnlyUtils.h"
+#include "AssetToolsModule.h"
+#include "HAL/FileManager.h"
+#include "Misc/PackageName.h"
+#include "Modules/ModuleManager.h"
+#include "PackageTools.h"
+#include "UObject/ReferenceChainSearch.h"
+#include "UObject/SavePackage.h"
+#include "UObject/UObjectHash.h"
 
 // Exercises the FBindableBool public API (SetBinding, ClearBinding, Value mutation)
 // and verifies the exported text changes are properly detected by the RigVM controller.
@@ -24,6 +37,9 @@
 //  - Direct constant value manipulation through the sub-pin
 //  - The FBindableBool public API produces correctly differentiated export text,
 //    which is the mechanism the RigVM controller uses for change detection
+//
+// Also hosts the UE-387884 regression tests: trait pin defaults holding a function binding
+// stamped with the legacy variant Guid must be re-stamped to the identity Guid on load.
 TEST_CLASS(FBindableValueTraitPinTests, "Animation.UAF.Functional")
 {
 	UUAFAnimGraph* AnimNextAnimationGraph = nullptr;
@@ -40,6 +56,25 @@ TEST_CLASS(FBindableValueTraitPinTests, "Animation.UAF.Functional")
 	{
 		AssetEditorSubsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>();
 		ASSERT_THAT(IsNotNull(AssetEditorSubsystem));
+	}
+
+	AFTER_EACH()
+	{
+		// Cleanup for the save/reload test: drop the package and its file on disk
+		if (!SavedPackageName.IsEmpty())
+		{
+			ReloadedPackage = nullptr;
+			if (UPackage* LeftoverPackage = FindPackage(nullptr, *SavedPackageName))
+			{
+				UPackageTools::UnloadPackages({ LeftoverPackage });
+			}
+			if (!SavedPackageFileName.IsEmpty())
+			{
+				IFileManager::Get().Delete(*SavedPackageFileName);
+			}
+			SavedPackageName.Reset();
+			SavedPackageFileName.Reset();
+		}
 	}
 
 	// Verifies that the FBindableBool public API (SetBinding, ClearBinding)
@@ -286,7 +321,281 @@ TEST_CLASS(FBindableValueTraitPinTests, "Animation.UAF.Functional")
 			});
 	}
 
+	// Regression coverage for UE-387884: a trait pin default holding a function binding stamped
+	// with the legacy variant Guid is rewritten to the identity Guid by the load-time fixup.
+	TEST_METHOD(FBindableBool_StaleVariantGuidInPinDefault_ReStampedByLoadFixup)
+	{
+		TestCommandBuilder
+			.Do(TEXT("Create an asset with a public parameterless function"), [&]()
+			{
+				FunctionAsset = CastChecked<UUAFSystem>(
+					UAFTestsUtilities::CreateFactoryObject(
+						NewObject<UUAFSystemFactory>(GetTransientPackage()),
+						UUAFSystem::StaticClass()));
+				ASSERT_THAT(IsNotNull(FunctionAsset));
+
+				URigVMLibraryNode* FuncNode = UAFTestsUtilities::AddFunctionNode(FunctionAsset, TEXT("GetBool"));
+				UAFTestsUtilities::AddPin(FunctionAsset, FuncNode, ERigVMPinDirection::Output,
+					TEXT("ReturnValue"), TEXT("bool"), NAME_None, TEXT("true"));
+				UUAFTestBlueprintLibrary::MarkFunctionAsPublic(FunctionAsset, TEXT("GetBool"));
+				UUAFTestBlueprintLibrary::RecompileVM(FunctionAsset);
+
+				const FAnimNextFunctionReference NameReference = FAnimNextFunctionReference::FromEventName(
+					UE::UAF::UncookedOnly::FUtils::MakeFunctionWrapperEventFName(TEXT("GetBool")), FunctionAsset);
+				FunctionHeader = UE::UAF::UncookedOnly::FUtils::ResolveFunctionHeader(NameReference);
+				ASSERT_THAT(IsTrue(FunctionHeader.IsValid()));
+				ASSERT_THAT(IsTrue(FunctionHeader.Variant.Guid.IsValid()));
+				ASSERT_THAT(IsTrue(FunctionHeader.Variant.Guid != FunctionHeader.LibraryPointer.GetGuid()));
+			})
+			.Then(TEXT("Create AnimNext Animation Graph Asset"), [&]()
+			{
+				CreateAnimNextAnimationGraph();
+			})
+			.Then(TEXT("Create a Trait Stack node"), [&]()
+			{
+				CreateTraitStackNode();
+			})
+			.Then(TEXT("Add test trait with FBindableBool"), [&]()
+			{
+				const FString SharedDataPath = FUAFTestBindableTraitSharedData::StaticStruct()->GetPathName();
+				const FString Properties = FString::Printf(
+					TEXT("(DecoratorSharedDataStruct=\"/Script/CoreUObject.ScriptStruct'%s'\",Name=\"%s\")"),
+					*SharedDataPath, *TestTraitName);
+
+				const FName TraitName = Controller->AddTrait(
+					FName(*TraitStackNodeName),
+					FName(TEXT("/Script/AnimNextAnimGraph.RigDecorator_AnimNextCppDecorator")),
+					FName(*TestTraitName),
+					Properties);
+				ASSERT_THAT(IsTrue(TraitName.ToString().Equals(TestTraitName)));
+			})
+			.Then(TEXT("Write a stale variant-Guid function binding into the pin default"), [&]()
+			{
+				URigVMPin* BoolPin = FindTestTraitBoolPin();
+				ASSERT_THAT(IsNotNull(BoolPin));
+
+				// Recreate what FromHeader produced before the fix: a reference carrying the variant Guid
+				FRigVMGraphFunctionHeader StaleHeader = FunctionHeader;
+				StaleHeader.LibraryPointer = FRigVMGraphFunctionIdentifier(FSoftObjectPath(), FString(), FunctionHeader.Variant.Guid);
+
+				FUAFPropertyBinding Binding;
+				Binding.SourceType = EUAFBindingSourceType::Function;
+				Binding.SourceFunction = FAnimNextFunctionReference::FromHeader(StaleHeader, FunctionAsset);
+
+				FBindableBool Bound(true);
+				Bound.SetBinding(MoveTemp(Binding));
+
+				FString BoundText;
+				FBindableBool::StaticStruct()->ExportText(BoundText, &Bound, nullptr, nullptr, 0, nullptr, true);
+				ASSERT_THAT(IsTrue(Controller->SetPinDefaultValue(BoolPin->GetPinPath(), BoundText)));
+				ASSERT_THAT(IsTrue(BoolPin->GetDefaultValue().Contains(FunctionHeader.Variant.Guid.ToString())));
+			})
+			.Then(TEXT("Run the load fixup and verify the pin default holds the identity Guid"), [&]()
+			{
+				UUAFTestBlueprintLibrary::ReStampStaleFunctionReferencesOnLoad(AnimNextAnimationGraph);
+
+				URigVMPin* BoolPin = FindTestTraitBoolPin();
+				ASSERT_THAT(IsNotNull(BoolPin));
+
+				const FString FixedText = BoolPin->GetDefaultValue();
+				ASSERT_THAT(IsTrue(FixedText.Contains(FunctionHeader.LibraryPointer.GetGuid().ToString())));
+				ASSERT_THAT(IsFalse(FixedText.Contains(FunctionHeader.Variant.Guid.ToString())));
+			});
+	}
+
+	// Regression coverage for UE-387884 through the real load path: saves a graph whose pin default
+	// holds a variant-Guid reference, unloads it, reloads it from disk, and verifies HandlePackageDone
+	// re-stamped the pin default to the identity Guid without any direct fixup call.
+	TEST_METHOD(FBindableBool_StaleVariantGuidInPinDefault_ReStampedOnPackageReload)
+	{
+		TestCommandBuilder
+			.Do(TEXT("Create a savable anim graph asset hosting a public function"), [&]()
+			{
+				// Editors left open by earlier tests hold references that would defeat the purge below
+				AssetEditorSubsystem->CloseAllAssetEditors();
+
+				// /Temp packages are memory-only for the package loader, so create the asset under
+				// /Game where a genuine load-from-disk round trip is supported.
+				IAssetTools& AssetTools = FModuleManager::LoadModuleChecked<FAssetToolsModule>("AssetTools").Get();
+				FString UniquePackageName;
+				FString UniqueAssetName;
+				AssetTools.CreateUniqueAssetName(TEXT("/Game/UE387884StaleGuidGraph"), TEXT(""), UniquePackageName, UniqueAssetName);
+
+				UPackage* Package = CreatePackage(*UniquePackageName);
+				ASSERT_THAT(IsNotNull(Package));
+
+				UFactory* Factory = NewObject<UUAFAnimGraphFactory>(GetTransientPackage());
+				AnimNextAnimationGraph = CastChecked<UUAFAnimGraph>(Factory->FactoryCreateNew(
+					UUAFAnimGraph::StaticClass(), Package, FName(*UniqueAssetName), RF_Public | RF_Standalone, nullptr, GWarn));
+				ASSERT_THAT(IsNotNull(AnimNextAnimationGraph));
+
+				URigVMLibraryNode* FuncNode = UAFTestsUtilities::AddFunctionNode(AnimNextAnimationGraph, TEXT("GetBool"));
+				ASSERT_THAT(IsNotNull(FuncNode));
+				UAFTestsUtilities::AddPin(AnimNextAnimationGraph, FuncNode, ERigVMPinDirection::Output,
+					TEXT("ReturnValue"), TEXT("bool"), NAME_None, TEXT("true"));
+				UUAFTestBlueprintLibrary::MarkFunctionAsPublic(AnimNextAnimationGraph, TEXT("GetBool"));
+				UUAFTestBlueprintLibrary::RecompileVM(AnimNextAnimationGraph);
+
+				const FAnimNextFunctionReference NameReference = FAnimNextFunctionReference::FromEventName(
+					UE::UAF::UncookedOnly::FUtils::MakeFunctionWrapperEventFName(TEXT("GetBool")), AnimNextAnimationGraph);
+				FunctionHeader = UE::UAF::UncookedOnly::FUtils::ResolveFunctionHeader(NameReference);
+				ASSERT_THAT(IsTrue(FunctionHeader.IsValid()));
+				ASSERT_THAT(IsTrue(FunctionHeader.Variant.Guid.IsValid()));
+				ASSERT_THAT(IsTrue(FunctionHeader.Variant.Guid != FunctionHeader.LibraryPointer.GetGuid()));
+			})
+			.Then(TEXT("Create a Trait Stack node"), [&]()
+			{
+				CreateTraitStackNode();
+			})
+			.Then(TEXT("Add test trait with FBindableBool"), [&]()
+			{
+				const FString SharedDataPath = FUAFTestBindableTraitSharedData::StaticStruct()->GetPathName();
+				const FString Properties = FString::Printf(
+					TEXT("(DecoratorSharedDataStruct=\"/Script/CoreUObject.ScriptStruct'%s'\",Name=\"%s\")"),
+					*SharedDataPath, *TestTraitName);
+
+				const FName TraitName = Controller->AddTrait(
+					FName(*TraitStackNodeName),
+					FName(TEXT("/Script/AnimNextAnimGraph.RigDecorator_AnimNextCppDecorator")),
+					FName(*TestTraitName),
+					Properties);
+				ASSERT_THAT(IsTrue(TraitName.ToString().Equals(TestTraitName)));
+			})
+			.Then(TEXT("Write a stale variant-Guid function binding into the pin default"), [&]()
+			{
+				URigVMPin* BoolPin = FindTestTraitBoolPin();
+				ASSERT_THAT(IsNotNull(BoolPin));
+
+				// Recreate what FromHeader produced before the fix: a reference carrying the variant Guid.
+				// The function lives on this same asset so the reference survives the package round-trip.
+				FRigVMGraphFunctionHeader StaleHeader = FunctionHeader;
+				StaleHeader.LibraryPointer = FRigVMGraphFunctionIdentifier(FSoftObjectPath(), FString(), FunctionHeader.Variant.Guid);
+
+				FUAFPropertyBinding Binding;
+				Binding.SourceType = EUAFBindingSourceType::Function;
+				Binding.SourceFunction = FAnimNextFunctionReference::FromHeader(StaleHeader, AnimNextAnimationGraph);
+
+				FBindableBool Bound(true);
+				Bound.SetBinding(MoveTemp(Binding));
+
+				FString BoundText;
+				FBindableBool::StaticStruct()->ExportText(BoundText, &Bound, nullptr, nullptr, 0, nullptr, true);
+				ASSERT_THAT(IsTrue(Controller->SetPinDefaultValue(BoolPin->GetPinPath(), BoundText)));
+				ASSERT_THAT(IsTrue(BoolPin->GetDefaultValue().Contains(FunctionHeader.Variant.Guid.ToString())));
+			})
+			.Then(TEXT("Save the package and purge it from memory"), [&]()
+			{
+				UPackage* Package = AnimNextAnimationGraph->GetPackage();
+				ASSERT_THAT(IsNotNull(Package));
+				SavedPackageName = Package->GetName();
+				SavedAssetName = AnimNextAnimationGraph->GetName();
+				SavedPackageFileName = FPackageName::LongPackageNameToFilename(SavedPackageName, FPackageName::GetAssetPackageExtension());
+
+				Package->MarkAsFullyLoaded();
+				FSavePackageArgs SaveArgs;
+				SaveArgs.TopLevelFlags = RF_Public | RF_Standalone;
+				SaveArgs.Error = GWarn;
+				ASSERT_THAT(IsTrue(UPackage::SavePackage(Package, AnimNextAnimationGraph, *SavedPackageFileName, SaveArgs)));
+				ASSERT_THAT(IsTrue(FPackageName::DoesPackageExist(SavedPackageName)));
+
+				// Purge the package so the reload below deserializes from disk (same pattern as the
+				// engine's FLoadingTestsScope): drop standalone flags, our references, then collect.
+				ForEachObjectWithPackage(Package, [](UObject* InObject)
+				{
+					InObject->ClearFlags(RF_Standalone);
+					return true;
+				});
+				Package->ClearFlags(RF_Standalone);
+				AnimNextAnimationGraph = nullptr;
+				Controller = nullptr;
+				ControllerGraph = nullptr;
+
+				// The graph edits above recorded undo transactions that hold hard references
+				GEditor->ResetTransaction(FText::FromString(TEXT("UE387884 reload test")));
+
+				CollectGarbage(RF_NoFlags);
+
+				UPackage* LeftoverPackage = FindPackage(nullptr, *SavedPackageName);
+				if (LeftoverPackage != nullptr)
+				{
+					FReferenceChainSearch::FindAndPrintStaleReferencesToObject(LeftoverPackage, EPrintStaleReferencesOptions::Display);
+				}
+				ASSERT_THAT(IsTrue(LeftoverPackage == nullptr));
+			})
+			.Then(TEXT("Reload from disk"), [&]()
+			{
+				ReloadedPackage = LoadPackage(nullptr, *SavedPackageName, LOAD_None);
+				ASSERT_THAT(IsNotNull(ReloadedPackage));
+			})
+			// LoadPackage can return before deferred completion, so wait for the asset to be fully
+			// loaded before inspecting it.
+			.Until(TEXT("Wait for the reloaded asset to finish loading"), [&]()
+			{
+				const UUAFAnimGraph* ReloadedGraph = FindReloadedGraph();
+				return ReloadedGraph != nullptr && !ReloadedGraph->HasAnyFlags(RF_NeedLoad | RF_NeedPostLoad);
+			})
+			.Then(TEXT("Verify the load path re-stamped the pin default"), [&]()
+			{
+				UUAFAnimGraph* ReloadedGraph = FindReloadedGraph();
+				ASSERT_THAT(IsNotNull(ReloadedGraph));
+
+				URigVMNode* StackNode = nullptr;
+				for (URigVMGraph* Model : UUAFTestBlueprintLibrary::GetAllModels(ReloadedGraph))
+				{
+					StackNode = Model->FindNodeByName(FName(*TraitStackNodeName));
+					if (StackNode != nullptr)
+					{
+						break;
+					}
+				}
+				ASSERT_THAT(IsNotNull(StackNode));
+
+				const FString BoolPinPath = FString::Printf(TEXT("%s.%s"), *TestTraitName, *BoolPinName);
+				URigVMPin* BoolPin = StackNode->FindPin(BoolPinPath);
+				ASSERT_THAT(IsNotNull(BoolPin));
+
+				const FString FixedText = BoolPin->GetDefaultValue();
+				ASSERT_THAT(IsTrue(FixedText.Contains(FunctionHeader.LibraryPointer.GetGuid().ToString())));
+				ASSERT_THAT(IsFalse(FixedText.Contains(FunctionHeader.Variant.Guid.ToString())));
+			});
+	}
+
 protected:
+	UUAFSystem* FunctionAsset = nullptr;
+	FRigVMGraphFunctionHeader FunctionHeader;
+	FString SavedPackageName;
+	FString SavedAssetName;
+	FString SavedPackageFileName;
+	UPackage* ReloadedPackage = nullptr;
+
+	// Freshly loading objects can be hidden from FindObject until deferred completion runs, so
+	// locate the reloaded asset through its package association instead.
+	UUAFAnimGraph* FindReloadedGraph()
+	{
+		if (ReloadedPackage == nullptr)
+		{
+			return nullptr;
+		}
+		UUAFAnimGraph* FoundGraph = nullptr;
+		ForEachObjectWithPackage(ReloadedPackage, [&FoundGraph](UObject* InObject)
+		{
+			FoundGraph = Cast<UUAFAnimGraph>(InObject);
+			return FoundGraph == nullptr;
+		});
+		return FoundGraph;
+	}
+
+	URigVMPin* FindTestTraitBoolPin()
+	{
+		URigVMNode* StackNode = ControllerGraph->FindNodeByName(FName(*TraitStackNodeName));
+		if (StackNode == nullptr)
+		{
+			return nullptr;
+		}
+		const FString BoolPinPath = FString::Printf(TEXT("%s.%s"), *TestTraitName, *BoolPinName);
+		return StackNode->FindPin(BoolPinPath);
+	}
+
 	void CreateAnimNextAnimationGraph()
 	{
 		const TSubclassOf<UUAFAnimGraphFactory> AnimGraphFactoryClass = UUAFAnimGraphFactory::StaticClass();

@@ -708,7 +708,10 @@ protected:
 	// Serialization/post-load fixup for old data
 	void UpgradeDataInterfaces();
 
-	// Conditionally calls PatchFunctionReferencesOnLoad and PatchFunctionsOnLoad on the RigVMClient	
+	// Re-stamps function references saved with a legacy variant Guid, in instanced data and graph pin defaults
+	UE_API void ReStampStaleFunctionReferencesOnLoad();
+
+	// Conditionally calls PatchFunctionReferencesOnLoad and PatchFunctionsOnLoad on the RigVMClient
 	void ConditionalPatchFunctionsOnLoad();
 
 	void SetVMRecompilationRequired(bool bInIsRequired);

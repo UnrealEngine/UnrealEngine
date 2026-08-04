@@ -42,6 +42,7 @@
 #include "Graph/RigUnit_AnimNextBeginExecution.h"
 #include "Misc/TransactionObjectEvent.h"
 #include "Module/AnimNextEventGraphSchema.h"
+#include "RigVMModel/RigVMController.h"
 #include "RigVMModel/RigVMFunctionLibrary.h"
 #include "RigVMModel/RigVMNotifications.h"
 #include "RigVMModel/Nodes/RigVMAggregateNode.h"
@@ -53,6 +54,8 @@
 #include "Widgets/Notifications/SNotificationList.h"
 #include "Variables/AnimNextVariableReference.h"
 #include "UObject/AssetRegistryTagsContext.h"
+#include "UObject/UObjectHash.h"
+#include "EdGraph/EdGraph.h"
 #include "RigVMFunctions/Execution/RigVMFunction_UserDefinedEvent.h"
 #include "Misc/UObjectToken.h"
 #include "UObject/SavePackage.h"
@@ -452,7 +455,106 @@ void UUAFRigVMAssetEditorData::HandlePackageDone()
 		UpgradeDataInterfaces();
 	}
 
+	ReStampStaleFunctionReferencesOnLoad();
+
 	RecompileVM();
+}
+
+namespace
+{
+// Rewrites pin defaults at the granularity of a whole function reference or bindable: deeper sub-pins would
+// split the value, and a bindable's binding only exists in the default text of the bindable pin itself.
+void ReStampStaleFunctionReferencesInPin(URigVMController* InController, URigVMPin* InPin)
+{
+	using namespace UE::UAF::UncookedOnly;
+
+	if (InPin->IsExecuteContext())
+	{
+		return;
+	}
+
+	const UScriptStruct* ScriptStruct = Cast<UScriptStruct>(InPin->GetCPPTypeObject());
+	const bool bAtomicValue = ScriptStruct != nullptr && !InPin->IsArray()
+		&& (ScriptStruct == FAnimNextFunctionReference::StaticStruct()
+			|| ScriptStruct->IsChildOf(FBindableValueBase::StaticStruct())
+			|| InPin->GetSubPins().IsEmpty());
+	if (!bAtomicValue)
+	{
+		for (URigVMPin* SubPin : InPin->GetSubPins())
+		{
+			ReStampStaleFunctionReferencesInPin(InController, SubPin);
+		}
+		return;
+	}
+
+	// Any value that could need re-stamping carries a serialized Guid in its exported text
+	const FString DefaultValue = InPin->GetDefaultValue();
+	if (!DefaultValue.Contains(TEXT("FunctionGuid=")))
+	{
+		return;
+	}
+
+	FInstancedStruct Value;
+	Value.InitializeAs(ScriptStruct);
+	{
+		FRigVMPinDefaultValueImportErrorContext ErrorPipe(ELogVerbosity::Verbose);
+		LOG_SCOPE_VERBOSITY_OVERRIDE(LogExec, ErrorPipe.GetMaxVerbosity());
+		ScriptStruct->ImportText(*DefaultValue, Value.GetMutableMemory(), nullptr, PPF_SerializedAsImportText, &ErrorPipe, ScriptStruct->GetName());
+	}
+
+	if (BindingPropertyUtils::ReStampStaleFunctionReferences(ScriptStruct, Value.GetMutableMemory()) > 0)
+	{
+		FString NewDefaultValue;
+		// Passing the value as its own defaults forces a full export: pointer-equal defaults disable
+		// per-property delta omission (see FProperty::ExportText_Direct).
+		ScriptStruct->ExportText(NewDefaultValue, Value.GetMemory(), Value.GetMemory(), nullptr, PPF_SerializedAsImportText, nullptr);
+		InController->SetPinDefaultValue(InPin, NewDefaultValue, true, false, false, true);
+	}
+}
+}
+
+void UUAFRigVMAssetEditorData::ReStampStaleFunctionReferencesOnLoad()
+{
+	using namespace UE::UAF::UncookedOnly;
+
+	// References saved while FromHeader stamped the variant Guid fail runtime dispatch, which matches the
+	// compiled identity Guid only. Fix them in memory wherever they are stored; the recompile that follows
+	// on load bakes the corrected Guids, and the asset heals on disk at its next save.
+	UUAFRigVMAsset* Asset = FUtils::GetAsset<UUAFRigVMAsset>(this);
+	if (Asset == nullptr)
+	{
+		return;
+	}
+
+	// Instanced data anywhere under the asset (state tree nodes, layer providers, anim node descs, ...).
+	// Graph models keep their values as pin default text instead and are handled below.
+	BindingPropertyUtils::ReStampStaleFunctionReferences(*Asset);
+	ForEachObjectWithOuter(Asset, [](UObject* InObject)
+	{
+		if (!InObject->IsA<URigVMGraph>() && !InObject->IsInA(URigVMGraph::StaticClass())
+			&& !InObject->IsA<UEdGraph>() && !InObject->IsInA(UEdGraph::StaticClass()))
+		{
+			BindingPropertyUtils::ReStampStaleFunctionReferences(*InObject);
+		}
+	}, EGetObjectsFlags::IncludeNestedObjects);
+
+	for (URigVMGraph* Graph : GetAllModels())
+	{
+		URigVMController* Controller = GetRigVMClient()->GetOrCreateController(Graph);
+		if (Controller == nullptr)
+		{
+			continue;
+		}
+
+		FRigVMControllerNotifGuard NotifGuard(Controller);
+		for (URigVMNode* Node : Graph->GetNodes())
+		{
+			for (URigVMPin* Pin : Node->GetPins())
+			{
+				ReStampStaleFunctionReferencesInPin(Controller, Pin);
+			}
+		}
+	}
 }
 
 void UUAFRigVMAssetEditorData::GetAnimNextAssetRegistryTags(FAssetRegistryTagsContext& Context, FAnimNextAssetRegistryExports& OutExports) const

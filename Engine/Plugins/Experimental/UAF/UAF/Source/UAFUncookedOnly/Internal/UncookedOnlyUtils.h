@@ -212,6 +212,9 @@ struct FUtils
 	// Resolves the full FRigVMGraphFunctionHeader for a FAnimNextFunctionReference. Reads directly from the owning asset's editor data when loaded, falls back to the asset-registry public-function exports otherwise. Returns an invalid header if no match.
 	static UE_API FRigVMGraphFunctionHeader ResolveFunctionHeader(const FAnimNextFunctionReference& InReference);
 
+	// Re-stamps a reference holding the legacy variant Guid onto the function's identity Guid; returns true if changed.
+	static UE_API bool ReStampStaleFunctionReferenceGuid(FAnimNextFunctionReference& InOutReference);
+
 	// Gets the exported public functions that are used by a RigVM asset
 	static void GetAssetFunctions(const UUAFRigVMAssetEditorData* InEditorData, FRigVMGraphFunctionHeaderArray& OutExports);
 

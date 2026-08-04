@@ -1642,6 +1642,32 @@ FRigVMGraphFunctionHeader FUtils::ResolveFunctionHeader(const FAnimNextFunctionR
 	return FRigVMGraphFunctionHeader();
 }
 
+bool FUtils::ReStampStaleFunctionReferenceGuid(FAnimNextFunctionReference& InOutReference)
+{
+	if (InOutReference.IsNone())
+	{
+		return false;
+	}
+
+	const FRigVMGraphFunctionHeader Header = ResolveFunctionHeader(InOutReference);
+	if (!Header.IsValid())
+	{
+		return false;
+	}
+
+	const FGuid StoredGuid = InOutReference.GetFunctionGuid();
+	const FGuid IdentityGuid = Header.LibraryPointer.GetGuid();
+
+	// Only re-stamp when the reference holds exactly the legacy variant Guid; identity/other left untouched (idempotent).
+	if (!Header.Variant.Guid.IsValid() || StoredGuid != Header.Variant.Guid || StoredGuid == IdentityGuid)
+	{
+		return false;
+	}
+
+	InOutReference = FAnimNextFunctionReference::FromHeader(Header, InOutReference.GetObject().Get());
+	return true;
+}
+
 static void AddParamToSet(const FAnimNextExport& InNewParam, TSet<FAnimNextExport>& OutExports)
 {
 	if(FAnimNextExport* ExistingEntry = OutExports.Find(InNewParam))

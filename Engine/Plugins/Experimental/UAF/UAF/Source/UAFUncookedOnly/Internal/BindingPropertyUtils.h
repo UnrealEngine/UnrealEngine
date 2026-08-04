@@ -99,6 +99,12 @@ namespace UE::UAF::UncookedOnly
 		// Resolves InPropertyPath to the bindable it points at, or null if the path doesn't end at one.
 		static UAFUNCOOKEDONLY_API FBindableValueBase* ResolvePathToBindable(void* InContainerMemory, const UStruct* InContainerStruct, const FString& InPropertyPath);
 
+		// Re-stamps every function reference (standalone or inside a binding) still holding a legacy variant Guid
+		// onto the function's identity Guid, including SkipBindingTraversal properties such as baked anim node
+		// descs. Returns the number of references changed.
+		static UAFUNCOOKEDONLY_API int32 ReStampStaleFunctionReferences(UObject& InObject);
+		static UAFUNCOOKEDONLY_API int32 ReStampStaleFunctionReferences(const UStruct* InStructType, void* InStructMemory);
+
 		struct Validation
 		{
 			// Validates whether the function exists and is valid to call from InUsingObject,
@@ -127,8 +133,8 @@ namespace UE::UAF::UncookedOnly
 		};
 
 	private:
-		static void VisitStruct(const UStruct* InStructType, const void* InStructMemory, const UStruct* InMatchType, const FBindableVisitor& InVisit, const FUAFBindingSite& InSite, int32 InDepth);
-		static void HandleBindingProperty(const UStruct* InStructType, const void* InStructMemory, const UStruct* InMatchType, const FBindableVisitor& InVisit, const FUAFBindingSite& InSite, int32 InDepth);
+		static void VisitStruct(const UStruct* InStructType, const void* InStructMemory, const UStruct* InMatchType, const FBindableVisitor& InVisit, const FUAFBindingSite& InSite, int32 InDepth, bool bInVisitSkippedProperties);
+		static void HandleBindingProperty(const UStruct* InStructType, const void* InStructMemory, const UStruct* InMatchType, const FBindableVisitor& InVisit, const FUAFBindingSite& InSite, int32 InDepth, bool bInVisitSkippedProperties);
 	};
 }
 
