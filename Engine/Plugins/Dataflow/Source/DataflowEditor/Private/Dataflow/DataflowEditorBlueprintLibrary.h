@@ -31,6 +31,16 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "DataflowEditor", meta = (Keywords = "Dataflow Editor Graph Node"))
 	static DATAFLOWEDITOR_API bool SetDataflowNodeProperty(UDataflow* Dataflow, FName NodeName, FName PropertyName, FString Propertyvalue);
 
+	/** 
+	* Set a specific dataflow graph onto a specific asset from an existing template
+	* The template is duplicated and embedded into the asset
+	* Only compatible assets can be used
+	* This will replace any existing asset set as well 
+	* Returns true if the dataflow graph was properly set 
+	*/
+	UFUNCTION(BlueprintCallable, Category = "DataflowEditor", meta = (Keywords = "Dataflow Editor Asset"))
+	static DATAFLOWEDITOR_API bool SetDataflowFromTemplate(UDataflow* DataflowTemplate, UObject* Asset);
+
 	/**
 	* Create a new asset derived from an existing Dataflow-driven asset.
 	* The source asset must be the reference asset of its attached Dataflow (mirrors the

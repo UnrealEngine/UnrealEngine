@@ -7,10 +7,12 @@
 #include "Dataflow/DataflowAssetEditUtils.h"
 #include "Dataflow/DataflowEdNode.h"
 #include "Dataflow/DataflowEditor.h"
+#include "Dataflow/DataflowInstance.h"
 
 #include "HAL/PlatformApplicationMisc.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "Misc/PackageName.h"
+#include "ScopedTransaction.h"
 #include "UObject/Package.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(DataflowEditorBlueprintLibrary)
@@ -89,6 +91,55 @@ bool UDataflowEditorBlueprintLibrary::SetDataflowNodeProperty(UDataflow* Dataflo
 		}
 	}
 	return bSuccess;
+}
+
+bool UDataflowEditorBlueprintLibrary::SetDataflowFromTemplate(UDataflow* DataflowTemplate, UObject* Asset)
+{
+	if (!Asset)
+	{
+		UE_LOGF(LogDataflowEditor, Warning, "UDataflowEditorBlueprintLibrary::AddDataflowFromTemplate : Asset is null");
+		return false;
+	}
+	if (!DataflowTemplate)
+	{
+		UE_LOGF(LogDataflowEditor, Warning, "UDataflowEditorBlueprintLibrary::AddDataflowFromTemplate : DataflowTemplate is null");
+		return false;
+	}
+
+	FScopedTransaction Transaction(INVTEXT("SetDataflowFromTemplate"));
+	Asset->Modify();
+
+	// Generate a unique name
+	const FName DesiredName = TEXT("EmbeddedDataflow");
+	const FName EmbedName = StaticFindObjectFast(UDataflow::StaticClass(), Asset, DesiredName) != nullptr
+		? MakeUniqueObjectName(Asset, UDataflow::StaticClass(), DesiredName)
+		: DesiredName;
+
+	// Duplicate the template 
+	UDataflow* const EmbeddedDataflow = DuplicateObject<UDataflow>(DataflowTemplate, Asset, EmbedName);
+	if (!EmbeddedDataflow)
+	{
+		UE_LOGF(LogDataflowEditor, Warning, "UDataflowEditorBlueprintLibrary::AddDataflowFromTemplate : Failed to create a Eembedded Dataflow from the template [%ls]", *DataflowTemplate->GetFName().ToString());
+		Transaction.Cancel();
+		return false;
+	}
+
+	// Clear corresponding flags if duplication happened
+	if (DataflowTemplate)
+	{
+		EmbeddedDataflow->ClearFlags(RF_Public | RF_Standalone);
+		EmbeddedDataflow->SetFlags(RF_Transactional);
+	}
+
+	if (!UE::Dataflow::InstanceUtils::SetDataflowAssetOnObject(EmbeddedDataflow, Asset))
+	{
+		UE_LOGF(LogDataflowEditor, Warning, "UDataflowEditorBlueprintLibrary::AddDataflowFromTemplate : Failed to add Dataflow from temnplate [%ls] to asset [%ls]", *DataflowTemplate->GetFName().ToString(), *Asset->GetFName().ToString());
+		Transaction.Cancel();
+		return false;
+	}
+
+	Asset->MarkPackageDirty();
+	return true;
 }
 
 UObject* UDataflowEditorBlueprintLibrary::CreateDataflowDerivedAsset(UObject* SourceAsset, const FString& DestinationPackagePath)
