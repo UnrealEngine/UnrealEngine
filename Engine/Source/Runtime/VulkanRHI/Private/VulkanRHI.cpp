@@ -87,8 +87,8 @@ static FAutoConsoleVariableRef GCVarEnableTransientResourceAllocator(
 	TEXT("r.Vulkan.EnableTransientResourceAllocator"),
 	GVulkanEnableTransientResourceAllocator,
 	TEXT("Whether to enable the TransientResourceAllocator to reduce memory usage\n")
-	TEXT("0 to disabled (default)\n")
-	TEXT("1 to enable\n"),
+	TEXT("0 to disable\n")
+	TEXT("1 to enable (default)\n"),
 	ECVF_ReadOnly
 );
 

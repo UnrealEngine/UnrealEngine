@@ -100,13 +100,23 @@ FRHITransientTexture* FVulkanTransientResourceAllocator::CreateTexture(const FRH
 {
 	FDynamicRHI::FRHICalcTextureSizeResult MemReq = GDynamicRHI->RHICalcTexturePlatformSize(InCreateInfo, 0);
 
-	return CreateTextureInternal(InCreateInfo, InDebugName, Fences, MemReq.Size, MemReq.Align,
-		[InCreateInfo, InDebugName, MemReq](const FRHITransientHeap::FResourceInitializer& Initializer)
+	// Gather the state in a stack struct so the lambda only captures one pointer instead of many variables,
+	// which saves a heap allocation per created resource.
+	struct FContext
 	{
-		FRHITextureCreateDesc CreateDesc(InCreateInfo, ERHIAccess::Discard, InDebugName);
+		const FRHITextureCreateInfo& CreateInfo;
+		const TCHAR* DebugName;
+		const FDynamicRHI::FRHICalcTextureSizeResult& MemReq;
+	};
+	const FContext Context{ InCreateInfo, InDebugName, MemReq };
+
+	return CreateTextureInternal(InCreateInfo, InDebugName, Fences, MemReq.Size, MemReq.Align,
+		[&Context](const FRHITransientHeap::FResourceInitializer& Initializer)
+	{
+		FRHITextureCreateDesc CreateDesc(Context.CreateInfo, ERHIAccess::Discard, Context.DebugName);
 
 		FRHITexture* Texture = FVulkanDynamicRHI::Get().CreateTextureInternal(CreateDesc, Initializer.Allocation);
-		return new FRHITransientTexture(Texture, 0/*GpuVirtualAddress*/, Initializer.Hash, MemReq.Size, ERHITransientAllocationType::Heap, InCreateInfo);
+		return new FRHITransientTexture(Texture, 0/*GpuVirtualAddress*/, Initializer.Hash, Context.MemReq.Size, ERHITransientAllocationType::Heap, Context.CreateInfo);
 	});
 }
 
@@ -123,10 +133,20 @@ FRHITransientBuffer* FVulkanTransientResourceAllocator::CreateBuffer(const FRHIB
 	const uint32 Alignment = VulkanRHI::FMemoryManager::CalculateBufferAlignment(Device, CreateDesc.Usage, bZeroSize);
 	uint64 Size = Align(CreateDesc.Size, Alignment);
 
-	return CreateBufferInternal(CreateDesc, InDebugName, Fences, Size, Alignment,
-	[&Device=Device, CreateDesc, InDebugName, Size](const FRHITransientHeap::FResourceInitializer& Initializer)
+	// Gather the state in a stack struct so the lambda only captures one pointer instead of many variables,
+	// which saves a heap allocation per created resource.
+	struct FContext
 	{
-		FRHIBuffer* Buffer = new FVulkanBuffer(Device, CreateDesc, &Initializer.Allocation);
-		return new FRHITransientBuffer(Buffer, 0/*GpuVirtualAddress*/, Initializer.Hash, Size, ERHITransientAllocationType::Heap, CreateDesc);
+		FVulkanDevice& Device;
+		const FRHIBufferCreateDesc& CreateDesc;
+		uint64 Size;
+	};
+	const FContext Context{ Device, CreateDesc, Size };
+
+	return CreateBufferInternal(CreateDesc, InDebugName, Fences, Size, Alignment,
+	[&Context](const FRHITransientHeap::FResourceInitializer& Initializer)
+	{
+		FRHIBuffer* Buffer = new FVulkanBuffer(Context.Device, Context.CreateDesc, &Initializer.Allocation);
+		return new FRHITransientBuffer(Buffer, 0/*GpuVirtualAddress*/, Initializer.Hash, Context.Size, ERHITransientAllocationType::Heap, Context.CreateDesc);
 	});
 }
