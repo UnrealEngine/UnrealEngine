@@ -267,14 +267,13 @@ struct FMemoryPropertyBatch
 
 	static void Save(FMemberBuilder& Out, const FWeakObjectPtr& In, const FSaveContext&)
 	{
-		// Save ObjectSerialNumber + ObjectIndex a single uint64
-		static_assert(sizeof(FWeakObjectPtr) == sizeof(uint64));
-		Out.Add(GUE.Members.Id, reinterpret_cast<const uint64&>(In));
+		// Save the resolved UObject* as a single uint64
+		Out.Add(GUE.Members.Id, reinterpret_cast<uint64>(In.Get(true)));
 	}
 
-	static constexpr void Plan(FWeakObjectPtr*, FMemcpyLoadPlan& Out)
+	static void Load(FWeakObjectPtr& Out, FStructLoadView In)
 	{
-		Out.Size = sizeof(FWeakObjectPtr);
+		Out = reinterpret_cast<UObject*>(LoadSole<uint64>(In));
 	}
 
 	static FSoleMemberSpec Spec(FSoftObjectPtr*, FDeclId Id)
