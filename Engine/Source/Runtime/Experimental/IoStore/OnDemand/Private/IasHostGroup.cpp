@@ -82,24 +82,13 @@ private:
 struct FIASHostGroup::FImpl
 {
 	FImpl() = default;
-	FImpl(FName InName, FAnsiStringView InTestPath)
-		: TestPath(InTestPath)
+	FImpl(FName InName, FAnsiStringView InTestPath, FOnDemandHostGroup&& InHostGroup)
+		: HostGroup(MoveTemp(InHostGroup))
+		, TestPath(InTestPath)
 		, Name(InName)
 	{
 	}
-	FImpl(FName InName, FOnDemandHostGroup& InHostGroup)
-		: HostGroup(InHostGroup)
-		, Name(InName)
-		{
-		}
 	~FImpl() = default;
-
-	void Reset(FOnDemandHostGroup&& InHostGroup)
-	{
-		HostGroup = MoveTemp(InHostGroup);
-		HttpErrorHistory.Reset();
-		bHttpEnabled = true;
-	}
 
 	FOnDemandHostGroup HostGroup;
 	FBitWindow HttpErrorHistory;
@@ -108,7 +97,7 @@ struct FIASHostGroup::FImpl
 	bool bHttpEnabled = true;
 };
 
-TIoStatusOr<FIASHostGroup> FIASHostGroup::Create(FName Name, TConstArrayView<FAnsiString> HostUrls)
+TIoStatusOr<FIASHostGroup> FIASHostGroup::Create(FName Name, TConstArrayView<FAnsiString> HostUrls, FAnsiStringView TestPath)
 {
 	TIoStatusOr<FOnDemandHostGroup> Result = FOnDemandHostGroup::Create(HostUrls);
 
@@ -117,39 +106,11 @@ TIoStatusOr<FIASHostGroup> FIASHostGroup::Create(FName Name, TConstArrayView<FAn
 		return Result.Status();
 	}
 
-	FIASHostGroup HostGroup(Name, Result.ConsumeValueOrDie());
-	HostGroup.Impl->HttpErrorHistory.Reset();
-
-	return HostGroup;
-}
-
-TIoStatusOr<FIASHostGroup> FIASHostGroup::Create(FName Name, TConstArrayView<FString> HostUrls)
-{
-	TIoStatusOr<FOnDemandHostGroup> Result = FOnDemandHostGroup::Create(HostUrls);
-
-	if (!Result.IsOk())
-	{
-		return Result.Status();
-	}
-
-	FIASHostGroup HostGroup(Name, Result.ConsumeValueOrDie());
-	HostGroup.Impl->HttpErrorHistory.Reset();
-
-	return HostGroup;
+	return FIASHostGroup(MakeShared<FImpl>(Name, TestPath, Result.ConsumeValueOrDie()));
 }
 
 FIASHostGroup::FIASHostGroup()
 	: Impl(MakeShared<FImpl>())
-{
-}
-
-FIASHostGroup::FIASHostGroup(FName Name, FAnsiStringView TestPath)
-	: Impl(MakeShared<FImpl>(Name, TestPath))
-{
-}
-
-FIASHostGroup::FIASHostGroup(FName Name, FOnDemandHostGroup&& HostGroup)
-	: Impl(MakeShared<FImpl>(Name, HostGroup))
 {
 }
 
@@ -177,45 +138,6 @@ bool FIASHostGroup::IsConnected() const
 {
 	return Impl->HostGroup.PrimaryHostIndex() != INDEX_NONE;
 }
-
-FIoStatus FIASHostGroup::Resolve(TConstArrayView<FAnsiString> HostUrls)
-{
-	if (IsResolved())
-	{
-		return FIoStatus(EIoErrorCode::InvalidCode, TEXT("Host group is already resolved"));
-	}
-
-	TIoStatusOr<FOnDemandHostGroup> Result = FOnDemandHostGroup::Create(HostUrls);
-
-	if (!Result.IsOk())
-	{
-		return Result.Status();
-	}
-
-	Impl->Reset(Result.ConsumeValueOrDie());
-
-	return FIoStatus(EIoErrorCode::Ok);
-}
-
-FIoStatus FIASHostGroup::Resolve(TConstArrayView<FString> HostUrls)
-{
-	if (IsResolved())
-	{
-		return FIoStatus(EIoErrorCode::InvalidCode, TEXT("Host group is already resolved"));
-	}
-
-	TIoStatusOr<FOnDemandHostGroup> Result = FOnDemandHostGroup::Create(HostUrls);
-
-	if (!Result.IsOk())
-	{
-		return Result.Status();
-	}
-
-	Impl->Reset(Result.ConsumeValueOrDie());
-
-	return FIoStatus(EIoErrorCode::Ok);
-}
-
 
 void FIASHostGroup::Connect(int32 HostIndex)
 {
@@ -352,41 +274,43 @@ FHostGroupManager& FHostGroupManager::Get()
 	return Instance;
 }
 
-TIoStatusOr<FIASHostGroup> FHostGroupManager::Register(FName Name, FAnsiStringView TestPath)
+TIoStatusOr<FHostGroupManager::FRegisterResult> FHostGroupManager::Register(FName Name, TConstArrayView<FAnsiString> HostUrls, FAnsiStringView TestPath)
 {
-	FIASHostGroup HostGroup(Name, TestPath);
-
 	{
-		UE::TWriteScopeLock _(Mutex);
-		HostGroups.Add(HostGroup);
+		UE::TReadScopeLock _(Mutex);
+		if (FIASHostGroup* Existing = FindInternal(Name))
+		{
+			return FRegisterResult { *Existing, ERegisterResult::AlreadyRegistered };
+		}
 	}
 
-	return MoveTemp(HostGroup);
-}
+	// Created without holding the lock, resolving the host URLs reads config and can log
+	TIoStatusOr<FIASHostGroup> Result = FIASHostGroup::Create(Name, HostUrls, TestPath);
 
-TIoStatusOr<FIASHostGroup> FHostGroupManager::Register(FName Name, TConstArrayView<FAnsiString> HostUrls)
-{
-	TIoStatusOr<FIASHostGroup> Result = FIASHostGroup::Create(Name, HostUrls);
-
-	if (Result.IsOk())
+	if (!Result.IsOk())
 	{
-		UE::TWriteScopeLock _(Mutex);
-		HostGroups.Add(Result.ValueOrDie());
+		return Result.Status();
 	}
 
-	return Result;
+	UE::TWriteScopeLock _(Mutex);
+
+	// Another thread may have registered the same name while this host group was being created
+	if (FIASHostGroup* Existing = FindInternal(Name))
+	{
+		return FRegisterResult { *Existing, ERegisterResult::AlreadyRegistered };
+	}
+
+	FIASHostGroup HostGroup = Result.ConsumeValueOrDie();
+	HostGroups.Add(HostGroup);
+
+	return FRegisterResult { MoveTemp(HostGroup), ERegisterResult::Created };
 }
 
 FIASHostGroup FHostGroupManager::Find(FName Name)
 {
 	UE::TReadScopeLock _(Mutex);
 
-	FIASHostGroup* FoundHostGroup = Algo::FindByPredicate(HostGroups, [Name](const FIASHostGroup& HostGroup)->bool
-	{
-		return HostGroup.GetName() == Name;
-	});
-
-	if (FoundHostGroup != nullptr)
+	if (FIASHostGroup* FoundHostGroup = FindInternal(Name))
 	{
 		return *FoundHostGroup;
 	}
@@ -400,15 +324,18 @@ void FHostGroupManager::TrySetTestPath(FName Name, FAnsiStringView TestPath)
 {
 	UE::TWriteScopeLock _(Mutex);
 
-	FIASHostGroup* Found = HostGroups.FindByPredicate([Name](const FIASHostGroup& Hg)
-	{
-		return Hg.GetName() == Name;
-	});
-
-	if (Found != nullptr)
+	if (FIASHostGroup* Found = FindInternal(Name))
 	{
 		Found->TrySetTestPath(TestPath);
 	}
+}
+
+FIASHostGroup* FHostGroupManager::FindInternal(FName Name)
+{
+	return Algo::FindByPredicate(HostGroups, [Name](const FIASHostGroup& HostGroup)->bool
+	{
+		return HostGroup.GetName() == Name;
+	});
 }
 
 bool FHostGroupManager::ResolveInitialConnection(uint32 TimeoutMs, std::atomic_bool& CancellationToken)

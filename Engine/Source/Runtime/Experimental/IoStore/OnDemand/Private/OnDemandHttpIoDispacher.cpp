@@ -2116,28 +2116,21 @@ void FHttpDispatcher::GetHttpStats(FOnDemandHttpStats& Out) const
 
 FIoStatus FHttpDispatcher::RegisterHostGroup(const FName& HostGroupName, TConstArrayView<FAnsiString> HostNames, FAnsiStringView TestUrl)
 {
-	FIASHostGroup Existing = FHostGroupManager::Get().Find(HostGroupName);
-	if (Existing.GetName() == HostGroupName)
+	TIoStatusOr<FHostGroupManager::FRegisterResult> RegisterResult = FHostGroupManager::Get().Register(HostGroupName, HostNames, TestUrl);
+	if (RegisterResult.IsOk() == false)
+	{
+		UE_LOGF(LogHttpIoDispatcher, Warning, "Failed to create host group '%ls'", *HostGroupName.ToString());
+		return RegisterResult.Status();
+	}
+
+	FHostGroupManager::FRegisterResult Registration = RegisterResult.ConsumeValueOrDie();
+	if (Registration.Result == FHostGroupManager::ERegisterResult::AlreadyRegistered)
 	{
 		return FIoStatus::Ok;
 	}
 
-	TIoStatusOr<FIASHostGroup> RegisterResult = FHostGroupManager::Get().Register(HostGroupName, TestUrl);
-	if (RegisterResult.IsOk() == false)
-	{
-		return RegisterResult.Status();
-	}
-
-	FIASHostGroup NewGroup = RegisterResult.ConsumeValueOrDie();
-
-	if (FIoStatus Status = NewGroup.Resolve(HostNames); !Status.IsOk())
-	{
-		UE_LOGF(LogHttpIoDispatcher, Warning, "Failed to create host group '%ls'", *HostGroupName.ToString());
-		return Status;
-	}
-
 	UE_LOGF(LogHttpIoDispatcher, Log, "Registered new host group '%ls'", *HostGroupName.ToString());
-	for (const FAnsiString& HostName : NewGroup.GetHostUrls())
+	for (const FAnsiString& HostName : Registration.HostGroup.GetHostUrls())
 	{
 		UE_LOGF(LogHttpIoDispatcher, Log, "\t* %ls", *FString(HostName));
 	}

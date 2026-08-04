@@ -19,12 +19,10 @@ class FIASHostGroup final
 	using FSharedImpl = TSharedPtr<FImpl, ESPMode::ThreadSafe>;
 
 public:
-	static TIoStatusOr<FIASHostGroup> Create(FName Name, TConstArrayView<FAnsiString> HostUrls);
-	static TIoStatusOr<FIASHostGroup> Create(FName Name, TConstArrayView<FString> HostUrls);
+	/** Creates a host group the provided urls and test path. */
+	static TIoStatusOr<FIASHostGroup> Create(FName Name, TConstArrayView<FAnsiString> HostUrls, FAnsiStringView TestPath);
 
 	FIASHostGroup();
-	FIASHostGroup(FName Name, FAnsiStringView TestPath);
-	FIASHostGroup(FName Name, FOnDemandHostGroup&& HostGroup);
 	~FIASHostGroup() = default;
 
 	FName GetName() const;
@@ -33,9 +31,6 @@ public:
 	bool IsResolved() const;
 	bool IsConnected() const;
 
-	FIoStatus Resolve(TConstArrayView<FAnsiString> HostUrls);
-	FIoStatus Resolve(TConstArrayView<FString> HostUrls);
-	
 	void Connect(int32 HostIndex);
 	bool Disconnect();
 
@@ -79,8 +74,25 @@ public:
 
 	// TODO: Note that currently we have no way to remove FIASHostGroups
 
-	TIoStatusOr<FIASHostGroup> Register(FName Name, FAnsiStringView TestPath); // <- Unresolved
-	TIoStatusOr<FIASHostGroup> Register(FName Name, TConstArrayView<FAnsiString> HostUrls); // <- Resolved
+	enum class ERegisterResult : uint8
+	{
+		/** A new host group was created and registered. */
+		Created = 0,
+		/** A host group using the same name was already registered, no new host group was created. */
+		AlreadyRegistered,
+	};
+
+	struct FRegisterResult
+	{
+		FIASHostGroup HostGroup;
+		ERegisterResult Result = ERegisterResult::Created;
+	};
+
+	/**
+	 * Registers and returns a host group with the given urls and test path. If a hostgroup with that name
+	 * already exists then the pre-existing one will be returned instead.
+	 */
+	TIoStatusOr<FRegisterResult> Register(FName Name, TConstArrayView<FAnsiString> HostUrls, FAnsiStringView TestPath);
 
 	FIASHostGroup Find(FName Name);
 	void TrySetTestPath(FName Name, FAnsiStringView TestPath);
@@ -107,6 +119,8 @@ public:
 	}
 
 private:
+
+	FIASHostGroup* FindInternal(FName Name);
 
 	TArray<FIASHostGroup> HostGroups;
 
