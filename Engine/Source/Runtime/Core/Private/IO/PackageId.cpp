@@ -2,11 +2,13 @@
 
 #include "IO/PackageId.h"
 
+#include "Algo/AllOf.h"
 #include "HAL/LowLevelMemTracker.h"
 #include "Hash/CityHash.h"
 #include "Misc/Char.h"
 #include "Misc/Parse.h"
 #include "Misc/ScopeRWLock.h"
+#include "Misc/StringBuilder.h"
 #include "Misc/TransactionallySafeRWLock.h"
 #include "Serialization/CompactBinaryWriter.h"
 #include "Serialization/StructuredArchiveAdapters.h"
@@ -72,7 +74,7 @@ void SerializeForLog(FCbWriter& Writer, const FPackageId& Value)
 	Writer.AddString(ANSITEXTVIEW("$type"), ANSITEXTVIEW("PackageId"));
 
 	TUtf8StringBuilder<FName::StringBufferSize> TextBuilder;
-	TextBuilder.Appendf("0x%llX", Value.Id);
+	TextBuilder << "0x" << Value;
 
 #if WITH_PACKAGEID_NAME_MAP
 	const FName Name = Value.GetName();
@@ -91,7 +93,7 @@ void SerializeForLog(FCbWriter& Writer, const FPackageId& Value)
 
 FString LexToString(const FPackageId& PackageId)
 {
-	return FString::Printf(TEXT("%llX"), PackageId.Value());
+	return FString(WriteToString<16>(PackageId));
 }
 
 void LexFromString(FPackageId& Out, FStringView String)
@@ -107,7 +109,7 @@ void LexFromString(FPackageId& Out, FStringView String)
 		String.RightChopInline(2);
 	}
 
-	if (String.Len() == sizeof(uint64) * 2)
+	if (!String.IsEmpty() && String.Len() <= sizeof(uint64) * 2 && Algo::AllOf(String, FChar::IsHexDigit))
 	{
 		Out = FPackageId::FromValue(FParse::HexNumber64(String));
 	}
