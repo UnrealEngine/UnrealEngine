@@ -118,7 +118,6 @@ MakeOverlapHit<epic_internal><native_callable>(SourceMeshHitData:mesh_hit_data, 
 }each intersection of any volume in SourceVolumes with any other volume.")
 overlap_hit<public><native> := struct<epic_internal>:
 
-    @deprecated{Message := "Use SourceMeshHit.GetMeshComponent() instead"}
     @doc("{
     }The source component and volume (query input). For compound inputs (like an entity hierarchy) {
     }this will be a component/volume in that hierarchy. The SourceTransform is the transform of {
@@ -126,19 +125,15 @@ overlap_hit<public><native> := struct<epic_internal>:
     }volume and transform are just the inputs to the overlap test, and the component is false.")
     SourceComponent<public><native>:?component
 
-    @deprecated{Message := "Use SourceMeshHit.GetMeshPart() instead"}
     @doc("The source volume (query input)")
     SourceVolume<public><native>:collision_volume
 
-    @deprecated{Message := "Use SourceMeshHit.GetHitEntity[].GetComponent[transform_component] instead"}
     @doc("The source volume transform")
     SourceGlobalTransform<public><native>:transform
 
-    @deprecated{Message := "Use TargetMeshHit.GetMeshComponent() instead"}
     @doc("The component that was hit by SourceVolume")
     TargetComponent<public><native>:component
 
-    @deprecated{Message := "Use TargetMeshHit.GetMeshPart() instead"}
     @doc("The volume that was hit by SourceVolume")
     TargetVolume<public><native>:collision_element
 
@@ -184,7 +179,6 @@ MakeSweepHit<epic_internal><native_callable>(SourceMeshHitData:mesh_hit_data, Ta
 }each intersection of any volume in SourceVolumes with any other volume.")
 sweep_hit<public><native> := struct<epic_internal>:
 
-    @deprecated{Message := "Use SourceMeshHit.GetMeshComponent() instead"}
     @doc("{
     }The source component and volume (query input). For compound inputs (like an entity hierarchy) {
     }this will be a component/volume in that hierarchy. The SourceGlobalTransform is the transform of {
@@ -192,25 +186,20 @@ sweep_hit<public><native> := struct<epic_internal>:
     }transform are just the inputs to the sweep, and the component is false.")
     SourceComponent<public><native>:?component
 
-    @deprecated{Message := "Use SourceMeshHit.GetMeshPart() instead"}
     @doc("The source volume (query input).")
     SourceVolume<public><native>:collision_volume
 
-    @deprecated{Message := "Use SourceMeshHit.GetHitEntity[].GetComponent[transform_component] instead, or if not available, pass the transform query parameter from the caller of FindSweepHits to wherever it is needed."}
     @doc("The source volume transform at the start of the sweep.")
     SourceStartGlobalTransform<public><native>:transform
 
-    @deprecated{Message := "This can be computed from the input parameters to FindSweepHits and the SourceHitDistance."}
     @doc("{
     }The world-space translation (relative to SourceStartGlobalTransform) {
     }of SourceVolume when it touches TargetVolume.")
     SourceHitTranslation<public><native>:vector3 = vector3{}
 
-    @deprecated{Message := "Use TargetMeshHit.GetMeshComponent() instead"}
     @doc("The component that was hit by SourceVolume.")
     TargetComponent<public><native>:component
 
-    @deprecated{Message := "Use TargetMeshHit.GetMeshPart() instead"}
     @doc("The volume that was hit by SourceVolume.")
     TargetVolume<public><native>:collision_element
 
@@ -251,7 +240,6 @@ contact_point<epic_internal><native> := struct<epic_internal>:
     ContactDepth<public><native>:float = 0.0
 
 
-@deprecated{Message := "Use SourceMeshHit and TargetMeshHit instead"}
 @available{MinUploadedAtFNVersion := 4100}
 collision_volume_pair<epic_internal><native> := struct<epic_internal>:
 
@@ -286,7 +274,6 @@ MakeCollisionHit<epic_internal><native_callable>(SourceMeshHitData:mesh_hit_data
 collision_hit<epic_internal><native> := struct<epic_internal>:
 
     # The two volumes that collided
-    @deprecated{Message := "Use SourceMeshHit and TargetMeshHit instead"}
     CollisionVolumes<public><native>:collision_volume_pair
 
     @available{MinUploadedAtFNVersion := 4300}
