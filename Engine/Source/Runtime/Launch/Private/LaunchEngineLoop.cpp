@@ -3289,11 +3289,13 @@ int32 FEngineLoop::PreInitPreStartupScreen(const TCHAR* CmdLine)
 		SetAdditionalShaderPermutationFlags(Flags);
 	}
 
+#if !UE_SERVER
 	{
 		SCOPED_BOOT_TIMING("GetRendererModule");
 		// Cache the renderer module in the main thread so that we can safely retrieve it later from the rendering thread.
 		GetRendererModule();
 	}
+#endif
 
 	{
 		if (AllowShaderCompiling())
@@ -4585,7 +4587,9 @@ void FEngineLoop::LoadPreInitModules()
 #if WITH_ENGINE
 	FModuleManager::Get().LoadModule(TEXT("Engine"));
 
+#if !UE_SERVER
 	FModuleManager::Get().LoadModule(TEXT("Renderer"));
+#endif
 
 	FModuleManager::Get().LoadModule(TEXT("AnimGraphRuntime"));
 
@@ -5857,6 +5861,7 @@ void FEngineLoop::Tick()
 			});
 #endif // WITH_RHI_BREADCRUMBS
 
+#if !UE_SERVER
 			for (FSceneInterface* Scene : GetRendererModule().GetAllocatedScenes())
 			{
 				ENQUEUE_RENDER_COMMAND(FScene_StartFrame)([Scene](FRHICommandListImmediate& RHICmdList)
@@ -5864,6 +5869,7 @@ void FEngineLoop::Tick()
 					Scene->StartFrame();
 				});
 			}
+#endif
 
 			UE::RenderCommandPipe::StartRecording();
 
@@ -6185,6 +6191,7 @@ void FEngineLoop::Tick()
 
 			UE::RenderCommandPipe::StopRecording();
 
+#if !UE_SERVER
 			for (FSceneInterface* Scene : GetRendererModule().GetAllocatedScenes())
 			{
 				ENQUEUE_RENDER_COMMAND(FScene_EndFrame)([Scene](FRHICommandListImmediate& RHICmdList)
@@ -6192,6 +6199,7 @@ void FEngineLoop::Tick()
 					Scene->EndFrame(RHICmdList);
 				});
 			}
+#endif
 
 			// tick render hardware interface
 			{			

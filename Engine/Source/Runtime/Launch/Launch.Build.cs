@@ -148,9 +148,10 @@ public class Launch : ModuleRules
 			});
 		}
 
-		DynamicallyLoadedModuleNames.AddRange(new string[] {
-				"Renderer",
-		});
+		if (Target.Type != TargetType.Server)
+		{
+			DynamicallyLoadedModuleNames.Add("Renderer");
+		}
 
 		if (Target.bCompileAgainstEngine)
 		{
