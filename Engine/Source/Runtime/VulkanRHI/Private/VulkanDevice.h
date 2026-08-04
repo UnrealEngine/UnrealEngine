@@ -12,6 +12,7 @@
 #include "VulkanQueue.h"
 #include "VulkanQuery.h"
 #include "GPUProfiler.h"
+#include "Misc/StringBuilder.h"
 
 class FVulkanSamplerState;
 class FVulkanDynamicRHI;
@@ -29,7 +30,16 @@ class FVulkanFenceManager;
 class FVulkanShaderObjectManager;
 
 #if VULKAN_USE_DEBUG_NAMES
-#define VULKAN_SET_DEBUG_NAME(Device, Type, Handle, Format, ...) (Device).VulkanSetObjectName(Type, (uint64)Handle, *FString::Printf(Format, __VA_ARGS__))
+#define VULKAN_SET_DEBUG_NAME(Device, Type, Handle, Format, ...) \
+	do \
+	{ \
+		if ((Device).SupportsDebugNames()) \
+		{ \
+			TStringBuilder<128> UE_DebugNameBuilder; \
+			UE_DebugNameBuilder.Appendf(Format, ##__VA_ARGS__); \
+			(Device).VulkanSetObjectName(Type, (uint64)Handle, *UE_DebugNameBuilder); \
+		} \
+	} while(0)
 #else
 #define VULKAN_SET_DEBUG_NAME(Device, Type, Handle, Format, ...) do{}while(0)
 #endif
@@ -541,6 +551,16 @@ public:
 	PFN_vkSetDebugUtilsObjectNameEXT GetSetDebugName() const
 	{
 		return DebugMarkers.SetDebugName;
+	}
+
+	FORCEINLINE bool SupportsDebugNames() const
+	{
+		return DebugMarkers.SetDebugName != nullptr;
+	}
+#else
+	static constexpr bool SupportsDebugNames()
+	{
+		return false;
 	}
 #endif
 

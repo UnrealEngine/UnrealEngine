@@ -738,11 +738,14 @@ void FVulkanRayTracingScene::BindBuffer(FRHIBuffer* InBuffer, uint32 InBufferOff
 		);
 
 #if VULKAN_USE_DEBUG_NAMES
-		if (const VkAccelerationStructureKHR NativeAccelerationStructureHandle = View->GetAccelerationStructureView().Handle)
+		if (Device.SupportsDebugNames())
 		{
-			FString DebugNameString = Initializer.DebugName.ToString();
-			DebugNameString = (DebugNameString.IsEmpty()) ? TEXT("TLAS") : DebugNameString;
-			VULKAN_SET_DEBUG_NAME(Device, VK_OBJECT_TYPE_ACCELERATION_STRUCTURE_KHR, NativeAccelerationStructureHandle, TEXT("%s"), *DebugNameString);
+			if (const VkAccelerationStructureKHR NativeAccelerationStructureHandle = View->GetAccelerationStructureView().Handle)
+			{
+				FString DebugNameString = Initializer.DebugName.ToString();
+				const TCHAR* Str = DebugNameString.IsEmpty() ? TEXT("TLAS") : *DebugNameString;
+				VULKAN_SET_DEBUG_NAME(Device, VK_OBJECT_TYPE_ACCELERATION_STRUCTURE_KHR, NativeAccelerationStructureHandle, TEXT("%s"), Str);
+			}
 		}
 #endif
 	}
