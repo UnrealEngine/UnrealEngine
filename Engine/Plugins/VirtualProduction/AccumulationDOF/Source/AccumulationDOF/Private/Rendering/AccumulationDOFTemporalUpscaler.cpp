@@ -76,8 +76,7 @@ UE::Renderer::Private::ITemporalUpscaler::FOutputs FAccumulationDOFTemporalUpsca
 	return Outputs;
 }
 
-UE::Renderer::Private::ITemporalUpscaler* FAccumulationDOFTemporalUpscaler::Fork_GameThread(
-	const FSceneViewFamily& ViewFamily) const
+UE::Renderer::Private::ITemporalUpscaler* FAccumulationDOFTemporalUpscaler::Fork_AnyThread(const FSceneViewFamily& ViewFamily) const
 {
 	return new FAccumulationDOFTemporalUpscaler(AccumulatedRHITexture, ProgressBarFraction);
 }

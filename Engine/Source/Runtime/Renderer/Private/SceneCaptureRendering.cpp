@@ -951,14 +951,13 @@ static FSceneRenderer* CreateSceneRendererForSceneCapture(
 	if (bInheritMainViewScreenPercentage)
 	{
 		ViewFamily.EngineShowFlags.ScreenPercentage = SceneCaptureComponent2D->MainViewFamily->EngineShowFlags.ScreenPercentage;
-		ViewFamily.SetScreenPercentageInterface(SceneCaptureComponent2D->MainViewFamily->GetScreenPercentageInterface()->Fork_GameThread(ViewFamily));
+		ViewFamily.SetScreenPercentageInterface(SceneCaptureComponent2D->MainViewFamily->GetScreenPercentageInterface()->Fork_AnyThread(ViewFamily));
 	}
 	else
 	{
 		// Screen percentage is still not supported in scene capture.
 		ViewFamily.EngineShowFlags.ScreenPercentage = false;
-		ViewFamily.SetScreenPercentageInterface(new FLegacyScreenPercentageDriver(
-			ViewFamily, /* GlobalResolutionFraction = */ 1.0f));
+		ViewFamily.SetScreenPercentageInterface(new FLegacyScreenPercentageDriver(ViewFamily, 1.0f));
 	}
 
 	if (SceneCaptureComponent->IsUnlit())

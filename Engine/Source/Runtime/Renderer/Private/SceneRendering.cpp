@@ -771,10 +771,8 @@ public:
 		return ResolutionFractions;
 	}
 
-	virtual ISceneViewFamilyScreenPercentage* Fork_GameThread(const class FSceneViewFamily& ForkedViewFamily) const override
+	virtual ISceneViewFamilyScreenPercentage* Fork_AnyThread(const class FSceneViewFamily& ForkedViewFamily) const override
 	{
-		check(IsInGameThread());
-
 		if (ForkedViewFamily.Views[0]->State)
 		{
 			return new FScreenPercentageHellDriver(ForkedViewFamily);
@@ -3043,13 +3041,13 @@ FSceneRenderer::FSceneRenderer(const FSceneViewFamily* InViewFamily, FHitProxyCo
 		{
 			check(InViewFamily->ScreenPercentageInterface);
 			ViewFamily.ScreenPercentageInterface = nullptr;
-			ViewFamily.SetScreenPercentageInterface(InViewFamily->ScreenPercentageInterface->Fork_GameThread(ViewFamily));
+			ViewFamily.SetScreenPercentageInterface(InViewFamily->ScreenPercentageInterface->Fork_AnyThread(ViewFamily));
 		}
 
 		if (ViewFamily.TemporalUpscalerInterface)
 		{
 			ViewFamily.TemporalUpscalerInterface = nullptr;
-			ViewFamily.SetTemporalUpscalerInterface(InViewFamily->TemporalUpscalerInterface->Fork_GameThread(ViewFamily));
+			ViewFamily.SetTemporalUpscalerInterface(InViewFamily->TemporalUpscalerInterface->Fork_AnyThread(ViewFamily));
 
 			if (ViewFamily.EngineShowFlags.TemporalAA)
 			{
@@ -3067,19 +3065,19 @@ FSceneRenderer::FSceneRenderer(const FSceneViewFamily* InViewFamily, FHitProxyCo
 		if (ViewFamily.MegaFiltersInterface)
 		{
 			ViewFamily.MegaFiltersInterface = nullptr;
-			ViewFamily.SetMegaFiltersInterface(InViewFamily->MegaFiltersInterface->Fork_GameThread(ViewFamily));
+			ViewFamily.SetMegaFiltersInterface(InViewFamily->MegaFiltersInterface->Fork_AnyThread(ViewFamily));
 		}
 
 		if (ViewFamily.PrimarySpatialUpscalerInterface)
 		{
 			ViewFamily.PrimarySpatialUpscalerInterface = nullptr;
-			ViewFamily.SetPrimarySpatialUpscalerInterface(InViewFamily->PrimarySpatialUpscalerInterface->Fork_GameThread(ViewFamily));
+			ViewFamily.SetPrimarySpatialUpscalerInterface(InViewFamily->PrimarySpatialUpscalerInterface->Fork_AnyThread(ViewFamily));
 		}
 
 		if (ViewFamily.SecondarySpatialUpscalerInterface)
 		{
 			ViewFamily.SecondarySpatialUpscalerInterface = nullptr;
-			ViewFamily.SetSecondarySpatialUpscalerInterface(InViewFamily->SecondarySpatialUpscalerInterface->Fork_GameThread(ViewFamily));
+			ViewFamily.SetSecondarySpatialUpscalerInterface(InViewFamily->SecondarySpatialUpscalerInterface->Fork_AnyThread(ViewFamily));
 		}
 	}
 

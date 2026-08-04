@@ -633,7 +633,6 @@ public:
 		: Proxy(InProxy)
 		, ViewFamily(InViewFamily)
 	{
-		check(IsInGameThread());
 	}
 
 	virtual DynamicRenderScaling::TMap<float> GetResolutionFractionsUpperBound() const override
@@ -647,10 +646,8 @@ public:
 		return UpperBounds;
 	}
 
-	virtual ISceneViewFamilyScreenPercentage* Fork_GameThread(const class FSceneViewFamily& ForkedViewFamily) const override
+	virtual ISceneViewFamilyScreenPercentage* Fork_AnyThread(const FSceneViewFamily& ForkedViewFamily) const override
 	{
-		check(IsInGameThread());
-
 		return new FDefaultDynamicResolutionDriver(Proxy, ForkedViewFamily);
 	}
 

@@ -104,7 +104,7 @@ static void CreateSplitScreenDebugViewFamilies(const FSceneViewFamily& InFamily,
 		FSceneViewFamily* Family = new FSceneViewFamily(InFamily);
 
 		Families.Add(Family);
-		Family->SetScreenPercentageInterface_Unchecked(InFamily.GetScreenPercentageInterface()->Fork_GameThread(InFamily));
+		Family->SetScreenPercentageInterface_Unchecked(InFamily.GetScreenPercentageInterface()->Fork_AnyThread(InFamily));
 		Family->Views.SetNumZeroed(NumViewsPerFamily);
 
 		for (int32 ViewIndex = 0; ViewIndex < NumViewsPerFamily; ViewIndex++)

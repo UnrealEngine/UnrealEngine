@@ -2473,7 +2473,7 @@ public:
 	static ISceneViewFamilyScreenPercentage* ForkScreenPercentageInterface(
 		const ISceneViewFamilyScreenPercentage* ScreenPercentageInterface, FSceneViewFamily& ForkedViewFamily)
 	{
-		return ScreenPercentageInterface->Fork_GameThread(ForkedViewFamily);
+		return ScreenPercentageInterface->Fork_AnyThread(ForkedViewFamily);
 	}
 
 	static int32 GetRefractionQuality(const FSceneViewFamily& ViewFamily);

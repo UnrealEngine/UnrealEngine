@@ -89,7 +89,7 @@ public:
 		return 1.0f;
 	}
 
-	virtual ITemporalUpscaler* Fork_GameThread(const class FSceneViewFamily& ViewFamily) const override;
+	virtual ITemporalUpscaler* Fork_AnyThread(const FSceneViewFamily& ViewFamily) const override;
 
 private:
 

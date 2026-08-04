@@ -87,7 +87,8 @@ public:
 		const FSceneView& View,
 		const FInputs& Inputs) const = 0;
 
-	virtual IMegaFilters* Fork_GameThread(const class FSceneViewFamily& ViewFamily) const = 0;
+	/** Create a new mega filters interface for a new view family. */
+	virtual IMegaFilters* Fork_AnyThread(const FSceneViewFamily& ViewFamily) const = 0;
 };
 
 } // namespace UE::Renderer::Private

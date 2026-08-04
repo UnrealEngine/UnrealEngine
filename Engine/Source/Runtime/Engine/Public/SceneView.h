@@ -28,7 +28,6 @@ class FSceneViewFamily;
 class FSceneViewStateInterface;
 class FViewElementDrawer;
 class ISceneViewExtension;
-class FSceneViewFamily;
 class FVolumetricFogViewResources;
 class ISceneRenderer;
 class ISpatialUpscaler;
@@ -2303,7 +2302,19 @@ public:
 	virtual DynamicRenderScaling::TMap<float> GetResolutionFractionsUpperBound() const = 0;
 
 	/** Create a new screen percentage interface for a new view family. */
-	virtual ISceneViewFamilyScreenPercentage* Fork_GameThread(const class FSceneViewFamily& ViewFamily) const = 0;
+	UE_DEPRECATED(6.0, "Fork_AnyThread should be used.")
+	virtual ISceneViewFamilyScreenPercentage* Fork_GameThread(const FSceneViewFamily& ViewFamily) const final
+	{
+		checkNoEntry();
+		return nullptr;
+	}
+
+	/** Create a new screen percentage interface for a new view family. */
+	virtual ISceneViewFamilyScreenPercentage* Fork_AnyThread(const FSceneViewFamily& ViewFamily) const
+	{
+		unimplemented();
+		return nullptr;
+	}
 
 protected:
 	/**

@@ -81,7 +81,20 @@ public:
 	virtual float GetMinUpsampleResolutionFraction() const = 0;
 	virtual float GetMaxUpsampleResolutionFraction() const = 0;
 
-	virtual ITemporalUpscaler* Fork_GameThread(const class FSceneViewFamily& ViewFamily) const = 0;
+	/** Create a new temporal upscaler interface for a new view family. */
+	UE_DEPRECATED(6.0, "Fork_AnyThread should be used.")
+	virtual ITemporalUpscaler* Fork_GameThread(const FSceneViewFamily& ViewFamily) const final
+	{
+		checkNoEntry();
+		return nullptr;
+	}
+
+	/** Create a new temporal upscaler interface for a new view family. */
+	virtual ITemporalUpscaler* Fork_AnyThread(const FSceneViewFamily& ViewFamily) const
+	{
+		unimplemented();
+		return nullptr;
+	}
 };
 
 } // namespace UE::Renderer::Private

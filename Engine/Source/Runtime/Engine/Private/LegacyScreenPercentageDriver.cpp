@@ -164,13 +164,9 @@ DynamicRenderScaling::TMap<float> FLegacyScreenPercentageDriver::GetResolutionFr
 	return ResolutionFractions;
 }
 
-ISceneViewFamilyScreenPercentage* FLegacyScreenPercentageDriver::Fork_GameThread(
-	const FSceneViewFamily& ForkedViewFamily) const
+ISceneViewFamilyScreenPercentage* FLegacyScreenPercentageDriver::Fork_AnyThread(const FSceneViewFamily& ForkedViewFamily) const
 {
-	check(IsInGameThread());
-
-	return new FLegacyScreenPercentageDriver(
-		ForkedViewFamily, GlobalResolutionFraction, GlobalResolutionFractionUpperBound);
+	return new FLegacyScreenPercentageDriver(ForkedViewFamily, GlobalResolutionFraction, GlobalResolutionFractionUpperBound);
 }
 
 // static

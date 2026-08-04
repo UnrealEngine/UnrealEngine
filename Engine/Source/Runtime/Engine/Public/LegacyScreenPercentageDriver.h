@@ -38,7 +38,7 @@ private:
 	// Implements ISceneViewFamilyScreenPercentage
 	ENGINE_API virtual DynamicRenderScaling::TMap<float> GetResolutionFractionsUpperBound() const override;
 	ENGINE_API virtual DynamicRenderScaling::TMap<float> GetResolutionFractions_RenderThread() const override;
-	ENGINE_API virtual ISceneViewFamilyScreenPercentage* Fork_GameThread(const class FSceneViewFamily& ForkedViewFamily) const override;
+	ENGINE_API virtual ISceneViewFamilyScreenPercentage* Fork_AnyThread(const FSceneViewFamily& ForkedViewFamily) const override;
 };
 
 // Status of view being rendered to select the corresponding screen percentage setting

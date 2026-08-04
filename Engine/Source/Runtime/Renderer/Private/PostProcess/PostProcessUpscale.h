@@ -55,8 +55,8 @@ public:
 
 	virtual const TCHAR* GetDebugName() const = 0;
 
-	/** Create a new ISpatialUpscaler interface for a new view family. */
-	virtual ISpatialUpscaler* Fork_GameThread(const class FSceneViewFamily& ViewFamily) const = 0;
+	/** Create a new spatial upscaler interface for a new view family. */
+	virtual ISpatialUpscaler* Fork_AnyThread(const FSceneViewFamily& ViewFamily) const = 0;
 
 	virtual FScreenPassTexture AddPasses(
 		FRDGBuilder& GraphBuilder,

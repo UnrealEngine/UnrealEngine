@@ -315,7 +315,7 @@ static void SetupCaptureViewFamily(const FSceneViewFamily& ViewFamily, const FMe
 
 	// Use the same resolution scale as main view, so the buffers align pixel-perfect.
 	// If the main view is low-res this affects the wireframe quality, so the main view should be 100% ideally
-	Context.SetScreenPercentageInterface(ViewFamily.GetScreenPercentageInterface()->Fork_GameThread(Context));
+	Context.SetScreenPercentageInterface(ViewFamily.GetScreenPercentageInterface()->Fork_AnyThread(Context));
 
 	Settings.OnBeforeWireframeRender(Context);
 }
