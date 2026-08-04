@@ -2,9 +2,11 @@
 
 #include "STimingProfilerToolbar.h"
 
+#include "Framework/Commands/UICommandInfo.h"
 #include "Framework/MultiBox/MultiBoxExtender.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Modules/ModuleManager.h"
+#include "Styling/SlateTypes.h"
 #include "ToolMenus.h"
 #include "ToolMenuDelegates.h"
 #include "Widgets/SBoxPanel.h"
@@ -49,7 +51,28 @@ void STimingProfilerToolbar::Construct(const FArguments& InArgs, const FInsights
 			}
 			if (Config.ShouldRegisterMinorTab(FTimingProfilerTabs::TimingViewID))
 			{
-				Section.AddMenuEntry(FTimingProfilerCommands::Get().ToggleTimingViewVisibility, TAttribute<FText>(), TAttribute<FText>(), FSlateIcon(FInsightsStyle::GetStyleSetName(), "Icons.TimingView.ToolBar"));
+				const TSharedPtr<FUICommandInfo>& ToggleTimingView = FTimingProfilerCommands::Get().ToggleTimingViewVisibility;
+				const FSlateIcon TimingViewIcon(FInsightsStyle::GetStyleSetName(), "Icons.TimingView.ToolBar");
+
+				/* Don't allow users to close the timing view in UEFN as this breaks the profiler; to be refactored in future for larger UI overhaul */
+				if (FInsightsManager::Get()->IsInSimplifiedMode())
+				{
+					FToolUIAction Action;
+					Action.CanExecuteAction = FToolMenuCanExecuteAction::CreateLambda([](const FToolMenuContext&) { return false; });
+					Action.GetActionCheckState = FToolMenuGetActionCheckState::CreateLambda([](const FToolMenuContext&) { return ECheckBoxState::Checked; });
+
+					Section.AddMenuEntry(
+						ToggleTimingView->GetCommandName(),
+						ToggleTimingView->GetLabel(),
+						LOCTEXT("TimingViewCannotBeHidden", "The Timing View cannot be hidden."),
+						TimingViewIcon,
+						FToolUIActionChoice(Action),
+						EUserInterfaceActionType::ToggleButton);
+				}
+				else
+				{
+					Section.AddMenuEntry(ToggleTimingView, TAttribute<FText>(), TAttribute<FText>(), TimingViewIcon);
+				}
 			}
 			if (Config.ShouldRegisterMinorTab(FTimingProfilerTabs::ThreadsID))
 			{
