@@ -355,6 +355,18 @@ void FMassProcessingPhaseManager::Initialize(UObject& InOwner, TConstArrayView<F
 	UE_LOGF(LogMass, Log, "FMassProcessingPhaseManager::Initialize complete. bUseProcessingQueue=%ls", UE::Mass::Tweakables::bUseProcessingQueue ? TEXT("true") : TEXT("false"));
 }
 
+FMassProcessingPhaseManager::~FMassProcessingPhaseManager()
+{
+	// Mirrors Deinitialize's removal: an initialized phase manager destroyed without a Deinitialize call must not
+	// leave a raw `this` registered on a global delegate - the next compiled-in-UObjects-removed broadcast would
+	// call into freed memory.
+	if (ModulesUnloadedHandle.IsValid())
+	{
+		FCoreUObjectDelegates::CompiledInUObjectsRemovedDelegate.Remove(ModulesUnloadedHandle);
+		ModulesUnloadedHandle.Reset();
+	}
+}
+
 void FMassProcessingPhaseManager::Deinitialize()
 {
 	for (FMassProcessingPhase& Phase : ProcessingPhases)

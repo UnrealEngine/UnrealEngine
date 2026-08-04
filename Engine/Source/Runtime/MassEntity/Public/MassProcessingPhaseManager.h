@@ -152,6 +152,7 @@ struct FMassProcessingPhaseManager : public FGCObject, public TSharedFromThis<FM
 {
 public:
 	MASSENTITY_API explicit FMassProcessingPhaseManager(EProcessorExecutionFlags InProcessorExecutionFlags = EProcessorExecutionFlags::None);
+	MASSENTITY_API virtual ~FMassProcessingPhaseManager() override;
 	FMassProcessingPhaseManager(const FMassProcessingPhaseManager& Other) = delete;
 	FMassProcessingPhaseManager& operator=(const FMassProcessingPhaseManager& Other) = delete;
 
