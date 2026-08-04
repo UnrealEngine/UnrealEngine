@@ -181,7 +181,8 @@ struct TChunkBitMask
 	bool operator[](int32 Bit) const
 	{
 		check(IsValidIndex(Bit));
-		return (Words[WordIndex(Bit)] & BitMaskFor(Bit)) != 0ULL;
+		//return (Words[WordIndex(Bit)] & BitMaskFor(Bit)) != 0ULL;
+		return ((Words[WordIndex(Bit)] >> BitInWord(Bit)) & 1ULL) != 0ULL;	// Workaround for incorrect codegen when this gets inlined into FGPUOcclusionPacket::OcclusionCullPrimitive
 	}
 
 	uint64 GetChunkWord(int32 ChunkIndex) const
