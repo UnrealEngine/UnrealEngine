@@ -1834,12 +1834,27 @@ struct FScreenTextureExtern
 	{
 	}
 
+	bool EmitsHLSLExpression() const
+	{
+		switch (Kind)
+		{
+			case EScreenTexture::SceneTexture:
+			case EScreenTexture::UserSceneTexture:
+			case EScreenTexture::DBufferTexture:
+				return true;
+			default:
+				return false;
+		}
+	}
+
 	MIR::FExternInfo GetInfo() const
 	{
 		return {
 			.Name = TEXTVIEW("ScreenTexture"),
 			.Type = MIR::FType::MakeIntScalar(),
-			.Flags = MIR::EExternFlags::Inline,
+			// If no expression is emitted we force inline to avoid assigning an empty string to a local.
+			// Otherwise we just set the inline hint and allow the lowering to control inlining.
+			.Flags = EmitsHLSLExpression() ? MIR::EExternFlags::Inline : MIR::EExternFlags::ForceInline,
 		};
 	}
 
@@ -2101,6 +2116,7 @@ struct FScreenTextureExtern
 				break;
 
 			default:
+				// Marker kind, nothing to emit. See EmitsHLSLExpression above.
 				break;
 		}
 	}

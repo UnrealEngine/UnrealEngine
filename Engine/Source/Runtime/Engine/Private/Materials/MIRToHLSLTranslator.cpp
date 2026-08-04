@@ -2719,7 +2719,7 @@ struct FEntryPointCodeGen
 
 	/* helpers */
 
-	static bool InstructionShouldBeInlined(const MIR::FInstruction* Instr)
+	bool InstructionShouldBeInlined(const MIR::FInstruction* Instr) const
 	{
 		if (Instr->Type.IsPrimitive() && Instr->IsConstant())
 		{
@@ -2727,7 +2727,17 @@ struct FEntryPointCodeGen
 		}
 		if (Instr->Kind == MIR::VK_Extern)
 		{
-			return (static_cast<const MIR::FExtern*>(Instr)->GetInfo().Flags & MIR::EExternFlags::Inline) != MIR::EExternFlags::None;
+			const MIR::EExternFlags Flags = static_cast<const MIR::FExtern*>(Instr)->GetInfo().Flags;
+
+			if (EnumHasAnyFlags(Flags, MIR::EExternFlags::ForceInline))
+			{
+				return true;
+			}
+			if (!EnumHasAnyFlags(Flags, MIR::EExternFlags::Inline))
+			{
+				return false;
+			}
+			return !Instr->Type.IsPrimitive() || Instr->GetNumUsers(CurrentEntryPointIndex) <= 1;
 		}
 		return Instr->Kind == MIR::VK_Subscript
 			|| Instr->Kind == MIR::VK_StageSwitch

@@ -74,7 +74,8 @@ MIR::FExternInfo FExternFromMaterialDecl::GetInfo() const
 	{
 		Info.Type             = FType::FromMaterialValueType(Declaration->GetReturnTypeValue());
 		Info.DifferentialType = Info.Type;
-		Info.Flags            = Declaration->bIsInlined ? MIR::EExternFlags::Inline : MIR::EExternFlags::None;
+		// Use ForceInline because the ReturnType does not describe these declarations precisely enough to assume that we can declare a local of the type.
+		Info.Flags            = Declaration->bIsInlined ? MIR::EExternFlags::ForceInline : MIR::EExternFlags::None;
 
 		switch (Declaration->Derivative)
 		{

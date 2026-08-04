@@ -1576,6 +1576,10 @@ struct MIR::Internal::FModuleAnalyzer
 		// a graph that would have otherwise been valid with more granular analysis.
 		if (AllComponentsVisited == 0 || TopValue->HasPerComponentUses())
 		{
+			// A Nop's uses are analyzed but never evaluated, so its edges must not be counted here.
+			// Analyze the subgraph, but don't count the edge.
+			const bool bTopIsNop = TopValue->As<MIR::FNop>() != nullptr;
+
 			// Propagate the graph properties from the use components we haven't seen yet and
 			// increment each use users counter (necessary for accurate instruction linking).
 			MIR::EGraphProperties Properties = MIR::EGraphProperties::None;
@@ -1599,9 +1603,12 @@ struct MIR::Internal::FModuleAnalyzer
 				Properties |= UseValue->GetGraphProperties(EntryPointIndex);
 
 				// Update the number of users the use has, if it's an instruction.
-				if (MIR::FInstruction* UseInstr = MIR::AsInstruction(UseValue))
+				if (!bTopIsNop)
 				{
-					UseInstr->Linkage[EntryPointIndex].NumUsers += 1;
+					if (MIR::FInstruction* UseInstr = MIR::AsInstruction(UseValue))
+					{
+						UseInstr->Linkage[EntryPointIndex].NumUsers += 1;
+					}
 				}
 			}
 			if (TopInstr)
