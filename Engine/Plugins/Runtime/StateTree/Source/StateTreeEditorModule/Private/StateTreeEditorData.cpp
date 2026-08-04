@@ -2,6 +2,7 @@
 
 #include "StateTreeEditorData.h"
 #include "StateTree.h"
+#include "StateTreeState.h"
 #include "StateTreeConditionBase.h"
 #include "StateTreeConsiderationBase.h"
 #include "StateTreeDelegates.h"
@@ -1218,9 +1219,14 @@ void UStateTreeEditorData::DuplicateIDs()
 
 	// Visit and create new ids
 	{
-		auto AddId = [&OldToNewIDs](const FGuid& OldID, bool bTestIfContains)
+		auto AddId = [&OldToNewIDs](const FGuid& OldID, bool bTestIfContains, const FStateTreeBindableStructDesc* Desc = nullptr, const UStateTreeState* State = nullptr)
 		{
-			ensureAlwaysMsgf(bTestIfContains == false || !OldToNewIDs.Contains(OldID), TEXT("The id is duplicated and FixDuplicateIDs failed to fix it."));
+			ensureAlwaysMsgf(bTestIfContains == false || !OldToNewIDs.Contains(OldID),
+				TEXT("The id is duplicated and FixDuplicateIDs failed to fix it. ID=%s Desc='%s' Source=%d State='%s'"),
+				*OldID.ToString(),
+				Desc ? *Desc->ToString() : TEXT("<none>"),
+				Desc ? static_cast<int32>(Desc->DataSource) : -1,
+				*GetNameSafe(State));
 
 			if (OldID.IsValid())
 			{
@@ -1229,22 +1235,41 @@ void UStateTreeEditorData::DuplicateIDs()
 			}
 		};
 
-		VisitAllNodes([&AddId](const UStateTreeState* State, const FStateTreeBindableStructDesc& Desc, const FStateTreeDataView Value)
-			{
-				if (State)
-				{
-					AddId(State->ID, false);
-					AddId(State->GetEventID(), false);
-				}
+		// Event descriptor IDs are derived, so resolve them after we generate non-event new IDs
+		TArray<TPair<FGuid, FGuid>> DerivedEventIds;
 
-				// Schema should not be included in OldToNewIDs
-				if(Desc.DataSource != EStateTreeBindableStructSource::Context)
+		VisitHierarchy([&AddId, &DerivedEventIds](UStateTreeState& State, UStateTreeState* ParentState)
+			{
+				AddId(State.ID, false);
+				DerivedEventIds.AddUnique(TPair<FGuid, FGuid>(State.ID, State.GetEventID()));
+				for (const FStateTreeTransition& Transition : State.Transitions)
 				{
-					AddId(Desc.ID, true);
+					DerivedEventIds.AddUnique(TPair<FGuid, FGuid>(Transition.ID, Transition.GetEventID()));
 				}
 
 				return EStateTreeVisitor::Continue;
 			});
+
+		VisitAllNodes([&AddId, &DerivedEventIds](const UStateTreeState* State, const FStateTreeBindableStructDesc& Desc, const FStateTreeDataView Value)
+			{
+				// Schema should not be included in OldToNewIDs. State & transition events are processed above.
+				if(Desc.DataSource != EStateTreeBindableStructSource::Context
+					&& Desc.DataSource != EStateTreeBindableStructSource::StateEvent
+					&& Desc.DataSource != EStateTreeBindableStructSource::TransitionEvent)
+				{
+					AddId(Desc.ID, true, &Desc, State);
+				}
+
+				return EStateTreeVisitor::Continue;
+			});
+
+		for (const TPair<FGuid, FGuid>& OwnerAndEvent : DerivedEventIds)
+		{
+			if (const FGuid* NewOwnerID = OldToNewIDs.Find(OwnerAndEvent.Key))
+			{
+				OldToNewIDs.Add(OwnerAndEvent.Value, UE::StateTree::Editor::MakeEventID(*NewOwnerID));
+			}
+		}
 	}
 
 	// Remap ids properties to the new generated ids

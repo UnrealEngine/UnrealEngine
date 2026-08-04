@@ -14,6 +14,16 @@
 class UStateTreeState;
 class UStateTree;
 
+namespace UE::StateTree::Editor
+{
+	/** Generates Event GUID based on existing guid, used for states / transitions. */
+	inline FGuid MakeEventID(const FGuid& InSourceID)
+	{
+		return FGuid::Combine(InSourceID, FGuid::NewDeterministicGuid(TEXT("Event")));
+	}
+
+} // namespace UE::StateTree::Editor
+
 /**
  * Editor representation of an event description.
  */
@@ -121,7 +131,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	FGuid GetEventID() const
 	{
-		return FGuid::Combine(ID, FGuid::NewDeterministicGuid(TEXT("Event")));
+		return UE::StateTree::Editor::MakeEventID(ID);
 	}
 
 	bool operator==(const FStateTreeTransition& Other) const
@@ -483,7 +493,7 @@ public:
 
 	FGuid GetEventID() const
 	{
-		return FGuid::Combine(ID, FGuid::NewDeterministicGuid(TEXT("Event")));
+		return UE::StateTree::Editor::MakeEventID(ID);
 	}
 
 	//~ IStateTreeSchemaProvider API
