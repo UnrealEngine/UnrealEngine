@@ -1,0 +1,42 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+namespace UnrealToolbox
+{
+	interface IPerforceProjectContextSource
+	{
+		Task<PerforceDiscoveryResult> DiscoverAsync(CancellationToken cancellationToken);
+	}
+
+	record class PerforceDiscoveryResult
+	{
+		public required string ServerIdentity { get; init; }
+		public required bool IsCaseSensitive { get; init; }
+		public required IReadOnlyList<PerforceWorkspaceCandidate> Workspaces { get; init; }
+		public required IReadOnlyList<PerforceWorkspaceIssue> Issues { get; init; }
+	}
+
+	record class PerforceWorkspaceIssue
+	{
+		public required string ClientName { get; init; }
+		public required string Message { get; init; }
+	}
+
+	record class PerforceWorkspaceCandidate
+	{
+		public required string ClientName { get; init; }
+		public required string RootDirectory { get; init; }
+		public string? Stream { get; init; }
+		public required IReadOnlyList<PerforceProjectCandidate> Projects { get; init; }
+	}
+
+	record class PerforceProjectCandidate
+	{
+		public required string ProjectRelativePath { get; init; }
+		public required string ProjectFile { get; init; }
+		public required string DepotFile { get; init; }
+		public string? BranchDirectory { get; init; }
+		public string? BranchDepotFile { get; init; }
+		public required ProjectContextAvailability Availability { get; init; }
+		public string? UnavailableReason { get; init; }
+	}
+}
