@@ -39,6 +39,7 @@ public:
 	MODULARTESTRUNNERUI_API UObject* GetDetailsObject(const TSharedPtr<FTestItemBase>& Item) const;
 
 	void RunCheckedTests();
+	void RerunManifest(const ModularTestRunnerUICore::FRunManifest& Manifest, int32 InRunCount);
 	MODULARTESTRUNNERUI_API bool IsRunning() const;
 	void CancelTests();
 	MODULARTESTRUNNERUI_API bool CanRun() const;
@@ -86,6 +87,7 @@ private:
 
 	void OnBeforeAllTests();
 	void OnAfterAllTests();
+	void DispatchRun(struct FModularTestRunParams&& Params, ModularTestRunnerUICore::FRunManifest&& Manifest);
 	MODULARTESTRUNNERUI_API void OnTestStart(FAutomationTestBase* StartedTest) const;
 	MODULARTESTRUNNERUI_API void OnTestEnd(FAutomationTestBase* CompletedTest) const;
 	MODULARTESTRUNNERUI_API void HandlePhaseEvent(const FModularTestPhaseEvent& Event) const;

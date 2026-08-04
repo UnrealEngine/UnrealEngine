@@ -13,7 +13,9 @@
 #include "Widgets/SCompoundWidget.h"
 
 class ITableRow;
+class SExpandableArea;
 class SHorizontalBox;
+class SScrollBox;
 class STableViewBase;
 class SWidgetSwitcher;
 struct FSlateBrush;
@@ -34,6 +36,10 @@ struct FModularTestRunRowState
 	bool bHasWarnings = false;
 	double DurationSeconds = 0.0;
 	int32 CompletionCount = 0;
+
+	// Executor outcome nuance the automation completion cannot carry, e.g. a timed-out suite setup.
+	FString DetailText;
+
 	TArray<FTestLogMessage> Entries;
 };
 
@@ -71,14 +77,26 @@ struct FModularTestRunTabTally
 	int32 Excluded = 0;
 };
 
+// Per-suite-group counts; CompletedInPass restarts each pass so a multi-pass group never saturates at its total.
+struct FModularTestRunGroupTally
+{
+	int32 Dispatched = 0;
+	int32 CompletedInPass = 0;
+	int32 Failed = 0;
+	int32 Warned = 0;
+};
+
 class SModularTestRunTabs : public SCompoundWidget
 {
 public:
 	DECLARE_DELEGATE(FOnStopRunRequested);
+	DECLARE_DELEGATE_TwoParams(FOnRerunRequested, const ModularTestRunnerUICore::FRunManifest&, const FModularTestRunTabConfig&);
 
 	SLATE_BEGIN_ARGS(SModularTestRunTabs) {}
 		SLATE_NAMED_SLOT(FArguments, TestsContent)
 		SLATE_EVENT(FOnStopRunRequested, OnStopRunRequested)
+		SLATE_EVENT(FOnRerunRequested, OnRerunRequested)
+		SLATE_ATTRIBUTE(bool, IsRerunEnabled)
 	SLATE_END_ARGS()
 
 	MODULARTESTRUNNERUI_API void Construct(const FArguments& InArgs);
@@ -89,16 +107,28 @@ public:
 	MODULARTESTRUNNERUI_API void UpdateLiveProgress(const FModularTestLiveStatus& Snapshot);
 	MODULARTESTRUNNERUI_API void FreezeLiveTab();
 	bool HasLiveTabSeenRun() const;
+	MODULARTESTRUNNERUI_API bool DoesActiveTabOwnLiveRun(const FModularTestLiveStatus& Snapshot) const;
 
 private:
 	// The test companion drives the tab handlers directly and reads entry state, without Slate input simulation.
 	friend class FModularTestRunTabsTestAccessor;
 
-	// A suite-group node when RowIndex is unset; otherwise one manifest row.
+	// A suite-group node when RowIndex is unset; a detail leaf when Detail is set; otherwise one manifest row.
 	struct FManifestTreeItem
 	{
 		FString GroupLabel;
+
+		// Groups and their filter clones share this cache key; labels are only unique by accident.
+		FString GroupKey;
+
 		int32 RowIndex = INDEX_NONE;
+
+		// Shares the run log's node so entry text lives once; detail leaves render it under their owning row.
+		TSharedPtr<FModularTestRunLogNode> Detail;
+
+		// Non-zero marks the last child as the "N more entries" tail.
+		int32 HiddenDetailCount = 0;
+
 		TArray<TSharedPtr<FManifestTreeItem>> Children;
 	};
 
@@ -114,6 +144,21 @@ private:
 
 		TArray<TSharedPtr<FManifestTreeItem>> ManifestTreeRoots;
 		TMap<FString, TSharedPtr<FManifestTreeItem>> TreeItemsByRegisteredPath;
+		TMap<FString, TSharedPtr<FManifestTreeItem>> TreeItemsByBroadcastKey;
+
+		// The tree renders this filtered view; any active lens rebuilds it from shallow group clones over shared row items.
+		TArray<TSharedPtr<FManifestTreeItem>> FilteredTreeRoots;
+		bool bProblemsOnly = false;
+		bool bSortByDuration = false;
+		FString SearchText;
+
+		// Lens rebuilds mint fresh group clones the tree has never seen, so user collapses persist here by key.
+		TSet<FString> LensCollapsedGroupKeys;
+
+		// One-shot: the first failure engages the problems lens; a user opting back out is not fought.
+		bool bAutoEngagedProblems = false;
+
+		TWeakPtr<SExpandableArea> TimelineDrawer;
 
 		// The last running snapshot this tab consumed; frozen tabs keep their final copy.
 		FModularTestLiveStatus LiveSnapshot;
@@ -124,6 +169,7 @@ private:
 		bool bHasTerminalOutcome = false;
 
 		FModularTestRunTabTally CachedTally;
+		TMap<FString, FModularTestRunGroupTally> CachedGroupTallies;
 		bool bTallyDirty = true;
 
 		TWeakPtr<STreeView<TSharedPtr<FManifestTreeItem>>> ManifestTreeView;
@@ -169,6 +215,24 @@ private:
 	void OnGetManifestChildren(TSharedPtr<FManifestTreeItem> Item, TArray<TSharedPtr<FManifestTreeItem>>& OutChildren) const;
 	void OnManifestSelectionChanged(TSharedPtr<FManifestTreeItem> Item, ESelectInfo::Type SelectInfo, FRunTabEntryRef Entry);
 	static void BuildManifestTreeItems(const FRunTabEntryRef& Entry);
+	static void SetRowDetailPage(const FRunTabEntryRef& Entry, const TSharedPtr<FManifestTreeItem>& RowItem, const TArray<TSharedPtr<FModularTestRunLogNode>>& Nodes, int32 TotalEntryCount);
+	static void AppendRowDetailChild(const FRunTabEntryRef& Entry, const TSharedPtr<FManifestTreeItem>& RowItem, const TSharedPtr<FModularTestRunLogNode>& Node);
+	MODULARTESTRUNNERUI_API static FString ComputeGroupProgressText(const FRunTabEntryRef& Entry, const FManifestTreeItem& Group);
+	MODULARTESTRUNNERUI_API static FString ComputeGroupRollupText(const FRunTabEntryRef& Entry, const FManifestTreeItem& Group);
+	static void RefreshManifestTreeFilter(const FRunTabEntryRef& Entry);
+	static bool IsLensActive(const FRunTabEntry& Entry);
+	static bool IsProblemRowState(const FModularTestRunRowState* RowState);
+	MODULARTESTRUNNERUI_API static FText ComputeTriageBannerText(const FRunTabEntryRef& Entry);
+	MODULARTESTRUNNERUI_API void OnProblemsOnlyToggled(ECheckBoxState NewState, FRunTabEntryRef Entry);
+	MODULARTESTRUNNERUI_API void OnTreeSearchTextChanged(const FText& NewText, FRunTabEntryRef Entry);
+	MODULARTESTRUNNERUI_API void OnManifestExpansionChanged(TSharedPtr<FManifestTreeItem> Item, bool bExpanded, FRunTabEntryRef Entry);
+	MODULARTESTRUNNERUI_API void OnSortByDurationToggled(ECheckBoxState NewState, FRunTabEntryRef Entry);
+	MODULARTESTRUNNERUI_API FReply OnRerunClicked(FRunTabEntryRef Entry);
+	MODULARTESTRUNNERUI_API FReply OnRerunFailedClicked(FRunTabEntryRef Entry);
+	MODULARTESTRUNNERUI_API EVisibility GetRerunVisibility(FRunTabEntryRef Entry) const;
+	MODULARTESTRUNNERUI_API EVisibility GetRerunFailedVisibility(FRunTabEntryRef Entry) const;
+	static ModularTestRunnerUICore::FRunManifest BuildFailedSubsetManifest(const FRunTabEntryRef& Entry);
+	static TOptional<EModularTestPhaseOutcome> ComputeLandedOutcome(const FRunTabEntryRef& Entry);
 
 	TSharedRef<SWidget> BuildRunLog(const FRunTabEntryRef& Entry);
 	TSharedRef<ITableRow> OnGenerateLogRow(TSharedPtr<FModularTestRunLogNode> Node, const TSharedRef<STableViewBase>& OwnerTable);
@@ -214,10 +278,13 @@ private:
 	MODULARTESTRUNNERUI_API FReply OnStopClicked();
 
 	TSharedPtr<SHorizontalBox> TabStrip;
+	TSharedPtr<SScrollBox> TabStripScrollBox;
 	TSharedPtr<SWidgetSwitcher> ContentSwitcher;
 	TArray<FRunTabEntryRef> RunTabEntries;
 	int32 NextRunOrdinal = 1;
 	FOnStopRunRequested OnStopRunRequested;
+	FOnRerunRequested OnRerunRequested;
+	TAttribute<bool> IsRerunEnabledAttribute;
 };
 
 #endif // WITH_MODULAR_TEST_RUNNER

@@ -79,6 +79,7 @@ public:
 	static void OpenRunConfigDialog(SModularTestRunnerWindow& Window);
 	static TSharedPtr<SWindow> GetRunConfigWindow(const SModularTestRunnerWindow& Window);
 	static void HandleRunConfigAccepted(SModularTestRunnerWindow& Window);
+	static void HandleRerunRequested(SModularTestRunnerWindow& Window, const ModularTestRunnerUICore::FRunManifest& Manifest, const FModularTestRunTabConfig& Config);
 	static TSharedPtr<SModularTestRunTabs> GetRunTabs(const SModularTestRunnerWindow& Window);
 
 	// Nothing else reaches the viewmodel's run flag without dispatching a real run, and the Stop path only exists while it is set.
@@ -117,6 +118,23 @@ public:
 	static int32 GetManifestGroupCount(const SModularTestRunTabs& Tabs, int32 EntryIndex);
 	static FString GetManifestGroupLabel(const SModularTestRunTabs& Tabs, int32 EntryIndex, int32 GroupIndex);
 	static TArray<FString> GetManifestGroupRowNames(const SModularTestRunTabs& Tabs, int32 EntryIndex, int32 GroupIndex);
+	static TArray<FString> GetManifestRowDetailTexts(const SModularTestRunTabs& Tabs, int32 EntryIndex, const FString& BroadcastKey);
+	static bool IsManifestRowExpanded(const SModularTestRunTabs& Tabs, int32 EntryIndex, const FString& BroadcastKey);
+	static FString GetManifestGroupProgressText(const SModularTestRunTabs& Tabs, int32 EntryIndex, int32 GroupIndex);
+	static FString GetManifestGroupRollupText(const SModularTestRunTabs& Tabs, int32 EntryIndex, int32 GroupIndex);
+	static bool IsManifestGroupExpanded(const SModularTestRunTabs& Tabs, int32 EntryIndex, int32 GroupIndex);
+	static void ToggleProblemsOnly(SModularTestRunTabs& Tabs, int32 EntryIndex, bool bProblemsOnly);
+	static void SetTreeSearchText(SModularTestRunTabs& Tabs, int32 EntryIndex, const FString& SearchText);
+	static void ToggleSortByDuration(SModularTestRunTabs& Tabs, int32 EntryIndex, bool bSlowestFirst);
+	static FReply ClickRerun(SModularTestRunTabs& Tabs, int32 EntryIndex);
+	static FReply ClickRerunFailed(SModularTestRunTabs& Tabs, int32 EntryIndex);
+	static EVisibility GetRerunVisibility(const SModularTestRunTabs& Tabs, int32 EntryIndex);
+	static EVisibility GetRerunFailedVisibility(const SModularTestRunTabs& Tabs, int32 EntryIndex);
+	static void SetFilteredGroupExpansion(SModularTestRunTabs& Tabs, int32 EntryIndex, int32 GroupIndex, bool bExpanded);
+	static bool IsFilteredGroupExpanded(const SModularTestRunTabs& Tabs, int32 EntryIndex, int32 GroupIndex);
+	static TArray<FString> GetFilteredManifestRowNames(const SModularTestRunTabs& Tabs, int32 EntryIndex);
+	static bool HasTimelineDrawer(const SModularTestRunTabs& Tabs, int32 EntryIndex);
+	static bool IsTimelineDrawerExpanded(const SModularTestRunTabs& Tabs, int32 EntryIndex);
 
 	static int32 GetLogNodeCount(const SModularTestRunTabs& Tabs, int32 EntryIndex);
 	static const FModularTestRunLogNode& GetLogNode(const SModularTestRunTabs& Tabs, int32 EntryIndex, int32 NodeIndex);
@@ -126,12 +144,17 @@ public:
 	static void EvictLogNodes(SModularTestRunTabs& Tabs, int32 EntryIndex, int32 MaxNodes, int32 EvictionChunk);
 	static void SetLogScope(SModularTestRunTabs& Tabs, int32 EntryIndex, const FString& BroadcastKey);
 	static const FModularTestLiveStatus& GetEntryLiveSnapshot(const SModularTestRunTabs& Tabs, int32 EntryIndex);
+	static bool DoesActiveTabOwnLiveRun(const SModularTestRunTabs& Tabs, const FModularTestLiveStatus& Snapshot);
 	static int32 GetRunTabCompletedTests(const SModularTestRunTabs& Tabs, int32 EntryIndex);
 	static bool HasTerminalOutcome(const SModularTestRunTabs& Tabs, int32 EntryIndex);
 	static FText GetRunTabOutcomeText(const SModularTestRunTabs& Tabs, int32 EntryIndex);
 	static EVisibility GetRunTabOutcomeVisibility(const SModularTestRunTabs& Tabs, int32 EntryIndex);
 	static const FSlateBrush* GetRunTabOutcomeBrush(const SModularTestRunTabs& Tabs, int32 EntryIndex);
 	static FModularTestRunTabTally GetRunTabTally(const SModularTestRunTabs& Tabs, int32 EntryIndex);
+	static FText GetTriageBannerText(const SModularTestRunTabs& Tabs, int32 EntryIndex);
+
+private:
+	static TSharedPtr<SModularTestRunTabs::FManifestTreeItem> FindManifestRowItem(const SModularTestRunTabs& Tabs, int32 EntryIndex, const FString& BroadcastKey);
 };
 
 // The dialog befriends this class so tests drive its buttons and controls directly, without Slate input simulation.
@@ -201,6 +224,16 @@ public:
 // Abstract keeps this fixture out of test discovery; its display name is the spaced fixture's normalization twin.
 UCLASS(Abstract)
 class UModularTestRunnerUIUnderscoredSuite : public UModularTestSuite
+{
+	GENERATED_BODY()
+
+public:
+	virtual FText GetDisplayName_Implementation() const override;
+};
+
+// Abstract keeps this fixture out of test discovery; its display name lands on its own suite's lifecycle path.
+UCLASS(Abstract)
+class UModularTestRunnerUILifecycleNamedTest : public UModularTest
 {
 	GENERATED_BODY()
 

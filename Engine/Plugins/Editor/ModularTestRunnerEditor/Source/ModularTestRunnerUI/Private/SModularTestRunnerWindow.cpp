@@ -456,6 +456,8 @@ void SModularTestRunnerWindow::Construct(const FArguments& InArgs)
 		[
 			SAssignNew(RunTabs, SModularTestRunTabs)
 			.OnStopRunRequested(this, &SModularTestRunnerWindow::RequestCancelRun)
+			.OnRerunRequested(this, &SModularTestRunnerWindow::HandleRerunRequested)
+			.IsRerunEnabled(this, &SModularTestRunnerWindow::CanRerunNow)
 			.TestsContent()
 			[
 				TestsView
@@ -857,8 +859,13 @@ FText SModularTestRunnerWindow::GetLiveStatusDetailText() const
 
 EVisibility SModularTestRunnerWindow::GetLiveStatusRowVisibility() const
 {
-	// The snapshot reports the run this editor hosts, so a command-line or Session Frontend run pins the row as well.
-	return LiveStatusSnapshot.bRunning ? EVisibility::Visible : EVisibility::Collapsed;
+	if (!LiveStatusSnapshot.bRunning)
+	{
+		return EVisibility::Collapsed;
+	}
+
+	// The row carries command-line, Session Frontend, and off-tab runs; a run the active tab shows would render twice.
+	return RunTabs.IsValid() && RunTabs->DoesActiveTabOwnLiveRun(LiveStatusSnapshot) ? EVisibility::Collapsed : EVisibility::Visible;
 }
 
 EVisibility SModularTestRunnerWindow::GetLiveStatusBudgetVisibility() const
@@ -1204,6 +1211,22 @@ FReply SModularTestRunnerWindow::OnClickRunButton()
 		OpenRunConfigDialog();
 	}
 	return FReply::Handled();
+}
+
+void SModularTestRunnerWindow::HandleRerunRequested(const ModularTestRunnerUICore::FRunManifest& Manifest, const FModularTestRunTabConfig& Config)
+{
+	if (ViewModel.IsValid())
+	{
+		// A re-dispatch inside the poll gap would otherwise inherit the cancelled run's flag for its whole duration.
+		bCancelRequested = false;
+
+		ViewModel->RerunManifest(Manifest, Config.RunCount);
+	}
+}
+
+bool SModularTestRunnerWindow::CanRerunNow() const
+{
+	return ViewModel.IsValid() && !ViewModel->IsRunning() && !FModularTestRunner::IsDiscovering();
 }
 
 void SModularTestRunnerWindow::RequestCancelRun()

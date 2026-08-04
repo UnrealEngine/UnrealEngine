@@ -499,25 +499,31 @@ namespace ModularTestRunnerUICore
 				}
 
 				const FString RawTeardownPath = FString::Printf(TEXT("ModularTest.%ls.%ls.SuiteTeardown"), *Details.PluginName, *Details.SuiteName);
+				const FString TeardownKey = MakeBroadcastKey(RawTeardownPath);
+
+				// An ambiguous broadcast key cannot route, so the pair is carried unkeyed; the executor's own refusal
+				// is raw-path over the tag-filtered set, so a twin or filtered collider may still run its pair.
+				const bool bTestCollision = CheckedRunPaths.Contains(SetupKey) || CheckedRunPaths.Contains(TeardownKey);
+				const bool bExcluded = bKeyCollision || bTestCollision;
 
 				FRunManifestRow SetupRow;
-				SetupRow.BroadcastKey = bKeyCollision ? FString() : SetupKey;
+				SetupRow.BroadcastKey = bExcluded ? FString() : SetupKey;
 				SetupRow.RegisteredPath = RawSetupPath;
 				SetupRow.DisplayName = TEXT("SuiteSetup");
 				SetupRow.SuiteDisplayName = Details.SuiteName;
 				SetupRow.PluginName = Details.PluginName;
 				SetupRow.Kind = ERunManifestRowKind::SuiteSetup;
-				SetupRow.Dispatch = bKeyCollision ? ERunManifestDispatch::CollisionExcluded : ERunManifestDispatch::Dispatched;
+				SetupRow.Dispatch = bExcluded ? ERunManifestDispatch::CollisionExcluded : ERunManifestDispatch::Dispatched;
 				Manifest.Rows.Add(MoveTemp(SetupRow));
 
 				FRunManifestRow TeardownRow;
-				TeardownRow.BroadcastKey = bKeyCollision ? FString() : MakeBroadcastKey(RawTeardownPath);
+				TeardownRow.BroadcastKey = bExcluded ? FString() : TeardownKey;
 				TeardownRow.RegisteredPath = RawTeardownPath;
 				TeardownRow.DisplayName = TEXT("SuiteTeardown");
 				TeardownRow.SuiteDisplayName = Details.SuiteName;
 				TeardownRow.PluginName = Details.PluginName;
 				TeardownRow.Kind = ERunManifestRowKind::SuiteTeardown;
-				TeardownRow.Dispatch = bKeyCollision ? ERunManifestDispatch::CollisionExcluded : ERunManifestDispatch::Dispatched;
+				TeardownRow.Dispatch = bExcluded ? ERunManifestDispatch::CollisionExcluded : ERunManifestDispatch::Dispatched;
 				Manifest.Rows.Add(MoveTemp(TeardownRow));
 			}
 		}
@@ -717,8 +723,11 @@ namespace ModularTestRunnerUICore
 
 	void ResetForRun(FRunTally& Tally, const TArray<TSharedPtr<FTestItemBase>>& RootItems, const TArray<TSharedPtr<FTestItemBase>>& CheckedTests, const TSet<FString>& CheckedPluginNames)
 	{
+		TSet<const FTestItemBase*> RunTests;
 		for (const TSharedPtr<FTestItemBase>& TestItem : CheckedTests)
 		{
+			RunTests.Add(TestItem.Get());
+
 			TestItem->SetStatus(EAutomationState::NotRun);
 			TestItem->ClearMessageLog();
 		}
@@ -733,6 +742,7 @@ namespace ModularTestRunnerUICore
 			Root->ClearMessageLog();
 
 			// Lifecycle failure state is fail-sticky; suites about to re-run must start clean or the new result is refused.
+			// Membership in the dispatched set decides, not checked state - a rerun's set can diverge from the checkboxes.
 			for (const TSharedPtr<FTestItemBase>& SuiteItem : Root->GetChildren())
 			{
 				if (!SuiteItem.IsValid() || SuiteItem->GetType() != FTestItemBase::Suite)
@@ -740,17 +750,17 @@ namespace ModularTestRunnerUICore
 					continue;
 				}
 
-				bool bHasCheckedChild = false;
+				bool bHasRunChild = false;
 				for (const TSharedPtr<FTestItemBase>& TestItem : SuiteItem->GetChildren())
 				{
-					if (TestItem.IsValid() && TestItem->IsChecked())
+					if (TestItem.IsValid() && RunTests.Contains(TestItem.Get()))
 					{
-						bHasCheckedChild = true;
+						bHasRunChild = true;
 						break;
 					}
 				}
 
-				if (bHasCheckedChild)
+				if (bHasRunChild)
 				{
 					static_cast<FSuiteItem&>(*SuiteItem).ResetLifecycleStatus();
 					SuiteItem->ClearMessageLog();
@@ -1253,7 +1263,9 @@ namespace ModularTestRunnerUICore
 		// With no phase name and no path the count is the only text left, so it says what it counts.
 		const TCHAR* CountLabel = !bHasLivePhase && Activity.IsEmpty() ? TEXT(" tests") : TEXT("");
 
-		FString Headline = FString::Printf(TEXT("%d/%d%ls"), FMath::Min(Status.CompletedTests + 1, Status.TotalTests), Status.TotalTests, CountLabel);
+		// Completed-of-total, matching the run tab's convention; multi-pass completions accumulate past one
+		// pass's total and the snapshot carries no pass count, so the display clamps rather than reading 13/12.
+		FString Headline = FString::Printf(TEXT("%d/%d%ls"), FMath::Min(Status.CompletedTests, Status.TotalTests), Status.TotalTests, CountLabel);
 		if (!Activity.IsEmpty())
 		{
 			Headline += FString::Printf(TEXT("  %ls"), *Activity);

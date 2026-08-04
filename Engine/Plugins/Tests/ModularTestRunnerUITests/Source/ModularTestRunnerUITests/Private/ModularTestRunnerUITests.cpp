@@ -2302,20 +2302,25 @@ void UModularTestRunnerUILiveStatusSpec::Define()
 		It(TEXT("LiveStatus_HeadlineCountsPhaseAndBudget"), [this]()
 		{
 			const FModularTestLiveStatus Budgeted = MakeLiveStatus(TEXT("SuiteSetup"), 900.0);
-			TEST_ASSERT_EQUAL_STRING(TEXT("A budgeted suite phase reads count, phase, elapsed and budget"), ModularTestRunnerUICore::BuildLiveStatusHeadline(Budgeted, 1145.0, false), TEXT("3/12  SuiteSetup 145s/900s"));
-			TEST_ASSERT_EQUAL_STRING(TEXT("Crossing the budget appends the hard-stop multiple"), ModularTestRunnerUICore::BuildLiveStatusHeadline(Budgeted, 2000.0, false), TEXT("3/12  SuiteSetup 1000s/900s  over budget - hard stop at 2700s"));
+			TEST_ASSERT_EQUAL_STRING(TEXT("A budgeted suite phase reads count, phase, elapsed and budget"), ModularTestRunnerUICore::BuildLiveStatusHeadline(Budgeted, 1145.0, false), TEXT("2/12  SuiteSetup 145s/900s"));
+			TEST_ASSERT_EQUAL_STRING(TEXT("Crossing the budget appends the hard-stop multiple"), ModularTestRunnerUICore::BuildLiveStatusHeadline(Budgeted, 2000.0, false), TEXT("2/12  SuiteSetup 1000s/900s  over budget - hard stop at 2700s"));
 
 			FModularTestLiveStatus Named = MakeLiveStatus(TEXT("SuiteSetup"), 900.0);
 			Named.SuiteDisplayName = TEXT("FixtureSuite");
-			TEST_ASSERT_EQUAL_STRING(TEXT("A suite phase names the suite it is setting up"), ModularTestRunnerUICore::BuildLiveStatusHeadline(Named, 1145.0, false), TEXT("3/12  SuiteSetup: FixtureSuite 145s/900s"));
+			TEST_ASSERT_EQUAL_STRING(TEXT("A suite phase names the suite it is setting up"), ModularTestRunnerUICore::BuildLiveStatusHeadline(Named, 1145.0, false), TEXT("2/12  SuiteSetup: FixtureSuite 145s/900s"));
 
 			const FModularTestLiveStatus Unbudgeted = MakeLiveStatus(TEXT("SuiteSetup"), 0.0);
-			TEST_ASSERT_EQUAL_STRING(TEXT("An unbudgeted phase prints no slash budget"), ModularTestRunnerUICore::BuildLiveStatusHeadline(Unbudgeted, 1145.0, false), TEXT("3/12  SuiteSetup 145s"));
-			TEST_ASSERT_EQUAL_STRING(TEXT("An unbudgeted phase never claims a hard stop"), ModularTestRunnerUICore::BuildLiveStatusHeadline(Unbudgeted, 99000.0, false), TEXT("3/12  SuiteSetup 98000s"));
+			TEST_ASSERT_EQUAL_STRING(TEXT("An unbudgeted phase prints no slash budget"), ModularTestRunnerUICore::BuildLiveStatusHeadline(Unbudgeted, 1145.0, false), TEXT("2/12  SuiteSetup 145s"));
+			TEST_ASSERT_EQUAL_STRING(TEXT("An unbudgeted phase never claims a hard stop"), ModularTestRunnerUICore::BuildLiveStatusHeadline(Unbudgeted, 99000.0, false), TEXT("2/12  SuiteSetup 98000s"));
 
 			FModularTestLiveStatus LastTest = MakeLiveStatus(TEXT("SuiteSetup"), 0.0);
 			LastTest.CompletedTests = 12;
-			TEST_ASSERT_EQUAL_STRING(TEXT("The one-based current index never exceeds the total"), ModularTestRunnerUICore::BuildLiveStatusHeadline(LastTest, 1145.0, false), TEXT("12/12  SuiteSetup 145s"));
+			TEST_ASSERT_EQUAL_STRING(TEXT("A finished count reads at the total, matching the run tab's convention"), ModularTestRunnerUICore::BuildLiveStatusHeadline(LastTest, 1145.0, false), TEXT("12/12  SuiteSetup 145s"));
+
+			// Multi-pass snapshots accumulate completions past one pass's total; the headline must never read 13/12.
+			FModularTestLiveStatus MultiPass = MakeLiveStatus(TEXT("SuiteSetup"), 0.0);
+			MultiPass.CompletedTests = 13;
+			TEST_ASSERT_EQUAL_STRING(TEXT("A later pass clamps to the total instead of overflowing it"), ModularTestRunnerUICore::BuildLiveStatusHeadline(MultiPass, 1145.0, false), TEXT("12/12  SuiteSetup 145s"));
 		});
 
 		It(TEXT("LiveStatus_HeadlineHidesSubThresholdTestElapsed"), [this]()
@@ -2323,11 +2328,11 @@ void UModularTestRunnerUILiveStatusSpec::Define()
 			FModularTestLiveStatus TestPhase = MakeLiveStatus(TEXT("RunTest"), 30.0);
 			TestPhase.SuiteDisplayName = TEXT("FixtureSuite");
 
-			TEST_ASSERT_EQUAL_STRING(TEXT("A test phase under the honesty threshold shows no clock"), ModularTestRunnerUICore::BuildLiveStatusHeadline(TestPhase, 1002.0, false), TEXT("3/12  RunTest"));
-			TEST_ASSERT_EQUAL_STRING(TEXT("A test phase past the threshold shows elapsed and budget"), ModularTestRunnerUICore::BuildLiveStatusHeadline(TestPhase, 1007.0, false), TEXT("3/12  RunTest 7s/30s"));
+			TEST_ASSERT_EQUAL_STRING(TEXT("A test phase under the honesty threshold shows no clock"), ModularTestRunnerUICore::BuildLiveStatusHeadline(TestPhase, 1002.0, false), TEXT("2/12  RunTest"));
+			TEST_ASSERT_EQUAL_STRING(TEXT("A test phase past the threshold shows elapsed and budget"), ModularTestRunnerUICore::BuildLiveStatusHeadline(TestPhase, 1007.0, false), TEXT("2/12  RunTest 7s/30s"));
 
 			const FModularTestLiveStatus SuitePhase = MakeLiveStatus(TEXT("SuiteTeardown"), 900.0);
-			TEST_ASSERT_EQUAL_STRING(TEXT("A suite phase shows its clock from the first second"), ModularTestRunnerUICore::BuildLiveStatusHeadline(SuitePhase, 1001.0, false), TEXT("3/12  SuiteTeardown 1s/900s"));
+			TEST_ASSERT_EQUAL_STRING(TEXT("A suite phase shows its clock from the first second"), ModularTestRunnerUICore::BuildLiveStatusHeadline(SuitePhase, 1001.0, false), TEXT("2/12  SuiteTeardown 1s/900s"));
 		});
 
 		It(TEXT("LiveStatus_HeadlineFallsBackToRunClockWithoutPhase"), [this]()
@@ -2337,35 +2342,35 @@ void UModularTestRunnerUILiveStatusSpec::Define()
 			Cascade.CurrentTestPath = TEXT("ModularTest.FixturePlugin.FixtureSuite.FixtureTest");
 
 			const FString CascadeHeadline = ModularTestRunnerUICore::BuildLiveStatusHeadline(Cascade, 700.0, false);
-			TEST_ASSERT_EQUAL_STRING(TEXT("A phase-less window names the running test and labels the run clock"), CascadeHeadline, TEXT("3/12  ModularTest.FixturePlugin.FixtureSuite.FixtureTest  run 200s"));
+			TEST_ASSERT_EQUAL_STRING(TEXT("A phase-less window names the running test and labels the run clock"), CascadeHeadline, TEXT("2/12  ModularTest.FixturePlugin.FixtureSuite.FixtureTest  run 200s"));
 			TEST_ASSERT_FALSE(TEXT("A phase-less window claims no phase budget"), CascadeHeadline.Contains(TEXT("/900s")));
 
 			FModularTestLiveStatus Bare = MakeLiveStatus(FString(), 900.0);
 			Bare.PhaseStartSeconds = 0.0;
 
 			const FString BareHeadline = ModularTestRunnerUICore::BuildLiveStatusHeadline(Bare, 700.0, false);
-			TEST_ASSERT_EQUAL_STRING(TEXT("A phase-less window with no test path labels both the count and the run clock"), BareHeadline, TEXT("3/12 tests  run 200s"));
+			TEST_ASSERT_EQUAL_STRING(TEXT("A phase-less window with no test path labels both the count and the run clock"), BareHeadline, TEXT("2/12 tests  run 200s"));
 			TEST_ASSERT_FALSE(TEXT("An empty activity leaves no wider gap than the segment separator"), BareHeadline.Contains(TEXT("   ")));
 
 			FModularTestLiveStatus Lingering = MakeLiveStatus(FString(), 900.0);
-			TEST_ASSERT_EQUAL_STRING(TEXT("A lingering phase stamp with no phase name still reads as the run clock"), ModularTestRunnerUICore::BuildLiveStatusHeadline(Lingering, 700.0, false), TEXT("3/12 tests  run 200s"));
+			TEST_ASSERT_EQUAL_STRING(TEXT("A lingering phase stamp with no phase name still reads as the run clock"), ModularTestRunnerUICore::BuildLiveStatusHeadline(Lingering, 700.0, false), TEXT("2/12 tests  run 200s"));
 
 			FModularTestLiveStatus Unstamped = MakeLiveStatus(FString(), 900.0);
 			Unstamped.PhaseStartSeconds = 0.0;
 			Unstamped.RunStartSeconds = 0.0;
-			TEST_ASSERT_EQUAL_STRING(TEXT("With neither clock stamped the headline shows the labelled count alone"), ModularTestRunnerUICore::BuildLiveStatusHeadline(Unstamped, 700.0, false), TEXT("3/12 tests"));
+			TEST_ASSERT_EQUAL_STRING(TEXT("With neither clock stamped the headline shows the labelled count alone"), ModularTestRunnerUICore::BuildLiveStatusHeadline(Unstamped, 700.0, false), TEXT("2/12 tests"));
 
 			FModularTestLiveStatus LongPath = MakeLiveStatus(FString(), 900.0);
 			LongPath.PhaseStartSeconds = 0.0;
 			LongPath.CurrentTestPath = TEXT("ModularTest.FixturePlugin.FixtureSuite.FixtureSpec.DescribeNameThatIsLong.ItNameThatIsAlsoQuiteLong");
-			TEST_ASSERT_EQUAL_STRING(TEXT("A path past the activity cap keeps its identifying tail"), ModularTestRunnerUICore::BuildLiveStatusHeadline(LongPath, 700.0, false), TEXT("3/12  ...rTest.FixturePlugin.FixtureSuite.FixtureSpec.DescribeNameThatIsLong.ItNameThatIsAlsoQuiteLong  run 200s"));
+			TEST_ASSERT_EQUAL_STRING(TEXT("A path past the activity cap keeps its identifying tail"), ModularTestRunnerUICore::BuildLiveStatusHeadline(LongPath, 700.0, false), TEXT("2/12  ...rTest.FixturePlugin.FixtureSuite.FixtureSpec.DescribeNameThatIsLong.ItNameThatIsAlsoQuiteLong  run 200s"));
 
 			// A path present but no clock stamped keeps the path unlabelled rather than inventing a run segment.
 			FModularTestLiveStatus PathNoClock = MakeLiveStatus(FString(), 900.0);
 			PathNoClock.PhaseStartSeconds = 0.0;
 			PathNoClock.RunStartSeconds = 0.0;
 			PathNoClock.CurrentTestPath = TEXT("ModularTest.FixturePlugin.FixtureSuite.FixtureTest");
-			TEST_ASSERT_EQUAL_STRING(TEXT("A path with neither clock stamped prints no run segment and no count label"), ModularTestRunnerUICore::BuildLiveStatusHeadline(PathNoClock, 700.0, false), TEXT("3/12  ModularTest.FixturePlugin.FixtureSuite.FixtureTest"));
+			TEST_ASSERT_EQUAL_STRING(TEXT("A path with neither clock stamped prints no run segment and no count label"), ModularTestRunnerUICore::BuildLiveStatusHeadline(PathNoClock, 700.0, false), TEXT("2/12  ModularTest.FixturePlugin.FixtureSuite.FixtureTest"));
 		});
 
 		It(TEXT("LiveStatus_HeadlineCancelRequestWins"), [this]()

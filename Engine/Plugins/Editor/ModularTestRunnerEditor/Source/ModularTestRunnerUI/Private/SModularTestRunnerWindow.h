@@ -20,6 +20,7 @@ class SCheckBox;
 class SFilterSearchBox;
 class SHeaderRow;
 class SModularTestRunTabs;
+struct FModularTestRunTabConfig;
 class SWindow;
 
 namespace ModularTestRunnerUICore
@@ -60,6 +61,8 @@ private:
 	void CloseRunConfigDialog();
 	MODULARTESTRUNNERUI_API void HandleRunConfigAccepted();
 	void HandleRunDispatched(const ModularTestRunnerUICore::FRunManifest& Manifest);
+	MODULARTESTRUNNERUI_API void HandleRerunRequested(const ModularTestRunnerUICore::FRunManifest& Manifest, const FModularTestRunTabConfig& Config);
+	bool CanRerunNow() const;
 	void HandleRunTestStateChanged(const ModularTestRunnerUICore::FRunTestState& State);
 	void HandleRunPhaseEvent(const FModularTestPhaseEvent& Event);
 	void RequestCancelRun();

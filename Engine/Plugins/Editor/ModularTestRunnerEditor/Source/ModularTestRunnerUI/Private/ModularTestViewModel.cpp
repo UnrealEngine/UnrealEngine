@@ -886,13 +886,76 @@ void FModularTestViewModel::RunCheckedTests()
 		return CheckedRunPaths.Contains(ModularTestRunnerUICore::MakeBroadcastKey(FString(Candidate.FullPath)));
 	}));
 
+	DispatchRun(MoveTemp(Params), MoveTemp(Manifest));
+}
+
+void FModularTestViewModel::RerunManifest(const ModularTestRunnerUICore::FRunManifest& Manifest, int32 InRunCount)
+{
+	// The rerun's set comes from the manifest, so only dispatcher ownership gates it, never the current selection.
+	if (IsRunning() || FModularTestRunner::IsDiscovering())
+	{
+		return;
+	}
+
+	TSet<FString> RunKeys;
+	TSet<FString> PluginNames;
+	TArray<TSharedPtr<FTestItemBase>> KnownTests;
+	for (const ModularTestRunnerUICore::FRunManifestRow& Row : Manifest.Rows)
+	{
+		if (Row.Kind != ModularTestRunnerUICore::ERunManifestRowKind::Test || Row.Dispatch != ModularTestRunnerUICore::ERunManifestDispatch::Dispatched)
+		{
+			continue;
+		}
+
+		RunKeys.Add(Row.BroadcastKey);
+		PluginNames.Add(Row.PluginName);
+
+		// A re-registration can have dropped rows since the source run, so the tree resets only what it still knows.
+		const TSharedPtr<FTestItemBase> KnownTest = TestItems.FindRef(Row.BroadcastKey);
+		if (KnownTest.IsValid())
+		{
+			KnownTests.Add(KnownTest);
+		}
+	}
+
+	if (RunKeys.Num() == 0)
+	{
+		return;
+	}
+
+	ModularTestRunnerUICore::ResetForRun(RunTally, RootItems, KnownTests, PluginNames);
+
+	OnRunStateChanged.Broadcast();
+
+	TArray<FModularTestUnresolvedPluginRef> RunPlugins;
+	Algo::Transform(PluginNames, RunPlugins, [](const FString& PluginName) { return FModularTestUnresolvedPluginRef(PluginName); });
+
+	FModularTestRunParams Params;
+	Params.PluginNames = RunPlugins;
+	Params.RunCount = InRunCount;
+	Params.TestFilter = MakeUnique<FModularTestFilter>(FModularTestFilter::FPredicate::CreateLambda(
+	[RunKeys = MoveTemp(RunKeys)](const FModularTestFilterCandidate& Candidate)
+	{
+		return RunKeys.Contains(ModularTestRunnerUICore::MakeBroadcastKey(FString(Candidate.FullPath)));
+	}));
+
+	// The captured manifest is the run's exact config, so the new tab renders the same set the source tab did.
+	ModularTestRunnerUICore::FRunManifest RerunCopy = Manifest;
+	RerunCopy.RunCount = InRunCount;
+
+	DispatchRun(MoveTemp(Params), MoveTemp(RerunCopy));
+}
+
+void FModularTestViewModel::DispatchRun(FModularTestRunParams&& Params, ModularTestRunnerUICore::FRunManifest&& Manifest)
+{
 	Running = true;
 	IsBeforeAllTestsCalled = false;
 	FModularTestRunner::RunTests(MoveTemp(Params));
 
-	// RunTests can refuse internally without a signal; a sync refusal leaves no dispatch in flight to observe.
-	// A refusal that lands after async discovery is not detectable here; that tab stays closable by hand instead.
-	if (!ModularTestRunnerUICore::IsAutomationDispatchBusyForUI() && !FModularTestRunner::IsDiscovering())
+	// Surviving registration records are the one synchronous mark RunTests leaves; every refusal resets them.
+	// A refusal after deferred discovery is not detectable here: that tab stays closable by hand,
+	// and the run gate stays shut until some other automation run drives OnAfterAllTests.
+	if (FModularTestRunner::GetRegisteredParentRecords().IsEmpty() && !FModularTestRunner::IsDiscovering())
 	{
 		// Nothing fires OnAfterAllTests for a run that never started, so the run gate must reopen here.
 		Running = false;

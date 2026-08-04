@@ -17,9 +17,13 @@
 #include "Widgets/Images/SThrobber.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SCheckBox.h"
+#include "Widgets/Input/SSearchBox.h"
 #include "Widgets/Layout/SBorder.h"
-#include "Widgets/Layout/SSplitter.h"
+#include "Widgets/Layout/SBox.h"
+#include "Widgets/Layout/SExpandableArea.h"
+#include "Widgets/Layout/SScrollBox.h"
 #include "Widgets/Layout/SWidgetSwitcher.h"
+#include "Widgets/Notifications/SProgressBar.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/Text/STextBlock.h"
 #include "Widgets/Views/STableRow.h"
@@ -33,6 +37,9 @@ namespace ModularTestRunTabs::Private
 	constexpr int32 RunLogNodeCap = 20000;
 	constexpr int32 RunLogEvictionChunk = 2000;
 	constexpr int32 RunLogEntriesPerGroupCap = 256;
+	constexpr int32 RunTreeDetailChildrenCap = 8;
+	constexpr int32 RunTreePreExpandRowCap = 200;
+	constexpr int32 RunTreeDetailTextMaxChars = 160;
 
 	constexpr int32 RowErrorExcerptMaxChars = 120;
 
@@ -49,6 +56,48 @@ namespace ModularTestRunTabs::Private
 		}
 
 		return Status == EAutomationState::Skipped ? EModularTestRunLogKind::Skip : EModularTestRunLogKind::Pass;
+	}
+
+	// Slowest-first sorts by rank before duration, so a group keeps its lifecycle shape.
+	constexpr int32 SortRankSuiteSetup = 0;
+	constexpr int32 SortRankTest = 1;
+	constexpr int32 SortRankSuiteTeardown = 2;
+	constexpr int32 SortRankNotDispatched = 3;
+
+	int32 ManifestRowKindRank(const ModularTestRunnerUICore::FRunManifestRow& Row)
+	{
+		if (Row.Dispatch != ModularTestRunnerUICore::ERunManifestDispatch::Dispatched)
+		{
+			return SortRankNotDispatched;
+		}
+
+		switch (Row.Kind)
+		{
+		case ModularTestRunnerUICore::ERunManifestRowKind::SuiteSetup:
+			return SortRankSuiteSetup;
+		case ModularTestRunnerUICore::ERunManifestRowKind::Test:
+			return SortRankTest;
+		case ModularTestRunnerUICore::ERunManifestRowKind::SuiteTeardown:
+			return SortRankSuiteTeardown;
+		}
+
+		return SortRankTest;
+	}
+
+	// Completed and Failed add nothing the automation completion does not already say, so only the other outcomes read here.
+	const TCHAR* DescribePhaseOutcomeDetail(EModularTestPhaseOutcome Outcome)
+	{
+		if (Outcome == EModularTestPhaseOutcome::TimedOut)
+		{
+			return TEXT("timed out");
+		}
+
+		if (Outcome == EModularTestPhaseOutcome::Cancelled)
+		{
+			return TEXT("cancelled");
+		}
+
+		return Outcome == EModularTestPhaseOutcome::Skipped ? TEXT("skipped") : nullptr;
 	}
 
 	EAutomationState MapOutcomeToStatus(EModularTestPhaseOutcome Outcome)
@@ -91,6 +140,8 @@ namespace ModularTestRunTabs::Private
 void SModularTestRunTabs::Construct(const FArguments& InArgs)
 {
 	OnStopRunRequested = InArgs._OnStopRunRequested;
+	OnRerunRequested = InArgs._OnRerunRequested;
+	IsRerunEnabledAttribute = InArgs._IsRerunEnabled;
 
 	ChildSlot
 	[
@@ -100,8 +151,16 @@ void SModularTestRunTabs::Construct(const FArguments& InArgs)
 		.AutoHeight()
 		.Padding(4.f, 4.f, 4.f, 0.f)
 		[
-			SAssignNew(TabStrip, SHorizontalBox)
+			// Tabs past the window edge scroll, and the slim bar is the overflow tell.
+			SAssignNew(TabStripScrollBox, SScrollBox)
+			.Orientation(Orient_Horizontal)
+			.ScrollBarThickness(FVector2D(4.f, 4.f))
 			.Visibility(this, &SModularTestRunTabs::GetTabStripVisibility)
+
+			+ SScrollBox::Slot()
+			[
+				SAssignNew(TabStrip, SHorizontalBox)
+			]
 		]
 
 		+ SVerticalBox::Slot()
@@ -146,6 +205,7 @@ void SModularTestRunTabs::AddRunTab(const FModularTestRunTabConfig& Config, cons
 	}
 
 	BuildManifestTreeItems(Entry);
+	RefreshManifestTreeFilter(Entry);
 
 	RunTabEntries.Add(Entry);
 	ContentSwitcher->AddSlot()
@@ -156,6 +216,12 @@ void SModularTestRunTabs::AddRunTab(const FModularTestRunTabConfig& Config, cons
 	ContentSwitcher->SetActiveWidgetIndex(RunTabEntries.Num());
 
 	RebuildTabStrip();
+
+	// A tab born past the window edge selects itself off-screen otherwise.
+	if (TabStripScrollBox.IsValid())
+	{
+		TabStripScrollBox->ScrollToEnd();
+	}
 }
 
 void SModularTestRunTabs::BuildManifestTreeItems(const FRunTabEntryRef& Entry)
@@ -177,6 +243,7 @@ void SModularTestRunTabs::BuildManifestTreeItems(const FRunTabEntryRef& Entry)
 		{
 			Group = MakeShared<FManifestTreeItem>();
 			Group->GroupLabel = SeenPlugins.Num() > 1 ? Row.PluginName + TEXT(" - ") + Row.SuiteDisplayName : Row.SuiteDisplayName;
+			Group->GroupKey = GroupKey;
 			Entry->ManifestTreeRoots.Add(Group);
 		}
 
@@ -189,6 +256,11 @@ void SModularTestRunTabs::BuildManifestTreeItems(const FRunTabEntryRef& Entry)
 		{
 			Entry->TreeItemsByRegisteredPath.Add(Row.RegisteredPath, Child);
 		}
+
+		if (!Row.BroadcastKey.IsEmpty())
+		{
+			Entry->TreeItemsByBroadcastKey.Add(Row.BroadcastKey, Child);
+		}
 	}
 
 	// The manifest carries no order claim, so only the lifecycle edges are pinned: setup first, teardown last.
@@ -198,38 +270,406 @@ void SModularTestRunTabs::BuildManifestTreeItems(const FRunTabEntryRef& Entry)
 
 		Group->Children.StableSort([&Rows](const TSharedPtr<FManifestTreeItem>& Left, const TSharedPtr<FManifestTreeItem>& Right)
 		{
-			const auto KindRank = [&Rows](const TSharedPtr<FManifestTreeItem>& Item) -> int32
+			return ModularTestRunTabs::Private::ManifestRowKindRank(Rows[Left->RowIndex]) < ModularTestRunTabs::Private::ManifestRowKindRank(Rows[Right->RowIndex]);
+		});
+	}
+}
+
+FString SModularTestRunTabs::ComputeGroupProgressText(const FRunTabEntryRef& Entry, const FManifestTreeItem& Group)
+{
+	ResolveRunTabTally(Entry);
+
+	const FModularTestRunGroupTally* GroupTally = Entry->CachedGroupTallies.Find(Group.GroupKey);
+	if (!GroupTally || GroupTally->Dispatched == 0)
+	{
+		return FString();
+	}
+
+	return FString::Printf(TEXT("%d / %d"), GroupTally->CompletedInPass, GroupTally->Dispatched);
+}
+
+FString SModularTestRunTabs::ComputeGroupRollupText(const FRunTabEntryRef& Entry, const FManifestTreeItem& Group)
+{
+	ResolveRunTabTally(Entry);
+
+	const FModularTestRunGroupTally* GroupTally = Entry->CachedGroupTallies.Find(Group.GroupKey);
+	if (!GroupTally)
+	{
+		return FString();
+	}
+
+	if (GroupTally->Failed > 0)
+	{
+		return FString::Printf(TEXT("%d failed"), GroupTally->Failed);
+	}
+
+	return GroupTally->Warned > 0 ? FString::Printf(TEXT("%d warn"), GroupTally->Warned) : FString();
+}
+
+void SModularTestRunTabs::OnTreeSearchTextChanged(const FText& NewText, FRunTabEntryRef Entry)
+{
+	Entry->SearchText = NewText.ToString();
+
+	// A changed lens is a fresh view; only completion-driven rebuilds keep the user's collapses.
+	Entry->LensCollapsedGroupKeys.Reset();
+
+	RefreshManifestTreeFilter(Entry);
+}
+
+void SModularTestRunTabs::OnManifestExpansionChanged(TSharedPtr<FManifestTreeItem> Item, bool bExpanded, FRunTabEntryRef Entry)
+{
+	if (!Item.IsValid() || Item->GroupKey.IsEmpty() || Item->RowIndex != INDEX_NONE)
+	{
+		return;
+	}
+
+	if (bExpanded)
+	{
+		Entry->LensCollapsedGroupKeys.Remove(Item->GroupKey);
+	}
+	else
+	{
+		Entry->LensCollapsedGroupKeys.Add(Item->GroupKey);
+	}
+}
+
+void SModularTestRunTabs::OnSortByDurationToggled(ECheckBoxState NewState, FRunTabEntryRef Entry)
+{
+	Entry->bSortByDuration = NewState == ECheckBoxState::Checked;
+	Entry->LensCollapsedGroupKeys.Reset();
+
+	RefreshManifestTreeFilter(Entry);
+}
+
+FReply SModularTestRunTabs::OnRerunClicked(FRunTabEntryRef Entry)
+{
+	OnRerunRequested.ExecuteIfBound(Entry->Manifest, Entry->Config);
+
+	return FReply::Handled();
+}
+
+FReply SModularTestRunTabs::OnRerunFailedClicked(FRunTabEntryRef Entry)
+{
+	OnRerunRequested.ExecuteIfBound(BuildFailedSubsetManifest(Entry), Entry->Config);
+
+	return FReply::Handled();
+}
+
+EVisibility SModularTestRunTabs::GetRerunVisibility(FRunTabEntryRef Entry) const
+{
+	// A live run already owns the dispatcher; re-running is a frozen tab's action.
+	return !Entry->bIsLive ? EVisibility::Visible : EVisibility::Collapsed;
+}
+
+EVisibility SModularTestRunTabs::GetRerunFailedVisibility(FRunTabEntryRef Entry) const
+{
+	return !Entry->bIsLive && ResolveRunTabTally(Entry).Failed > 0 ? EVisibility::Visible : EVisibility::Collapsed;
+}
+
+TOptional<EModularTestPhaseOutcome> SModularTestRunTabs::ComputeLandedOutcome(const FRunTabEntryRef& Entry)
+{
+	// Row states arrive synchronously per completion, so this holds even when the polled snapshot is a period stale.
+	bool bAnyDispatched = false;
+	bool bAnyFailed = false;
+
+	for (const ModularTestRunnerUICore::FRunManifestRow& Row : Entry->Manifest.Rows)
+	{
+		if (Row.Dispatch != ModularTestRunnerUICore::ERunManifestDispatch::Dispatched || Row.BroadcastKey.IsEmpty())
+		{
+			continue;
+		}
+
+		bAnyDispatched = true;
+
+		// Lifecycle cadence varies across passes, so one completion proves the suite work ran; tests owe every pass.
+		// A multi-pass cancel landing during a later pass's suite work can therefore still read as landed.
+		const int32 RequiredCompletions = Row.Kind == ModularTestRunnerUICore::ERunManifestRowKind::Test ? FMath::Max(1, Entry->Config.RunCount) : 1;
+
+		const FModularTestRunRowState* RowState = Entry->RowStates.Find(Row.BroadcastKey);
+		if (!RowState || RowState->CompletionCount < RequiredCompletions)
+		{
+			return TOptional<EModularTestPhaseOutcome>();
+		}
+
+		bAnyFailed |= RowState->MergedStatus == EAutomationState::Fail;
+	}
+
+	if (!bAnyDispatched)
+	{
+		return TOptional<EModularTestPhaseOutcome>();
+	}
+
+	return bAnyFailed ? EModularTestPhaseOutcome::Failed : EModularTestPhaseOutcome::Completed;
+}
+
+ModularTestRunnerUICore::FRunManifest SModularTestRunTabs::BuildFailedSubsetManifest(const FRunTabEntryRef& Entry)
+{
+	ModularTestRunnerUICore::FRunManifest Subset;
+	Subset.RunCount = Entry->Manifest.RunCount;
+
+	TSet<FString> FailedSuiteKeys;
+	for (const ModularTestRunnerUICore::FRunManifestRow& Row : Entry->Manifest.Rows)
+	{
+		if (Row.Kind != ModularTestRunnerUICore::ERunManifestRowKind::Test || Row.Dispatch != ModularTestRunnerUICore::ERunManifestDispatch::Dispatched)
+		{
+			continue;
+		}
+
+		const FModularTestRunRowState* RowState = Entry->RowStates.Find(Row.BroadcastKey);
+		if (RowState && RowState->MergedStatus == EAutomationState::Fail)
+		{
+			Subset.Rows.Add(Row);
+			FailedSuiteKeys.Add(Row.PluginName + TEXT("/") + Row.SuiteDisplayName);
+		}
+	}
+
+	// The failed tests' suites run their lifecycle again, so those rows ride along for routing.
+	for (const ModularTestRunnerUICore::FRunManifestRow& Row : Entry->Manifest.Rows)
+	{
+		if (Row.Kind != ModularTestRunnerUICore::ERunManifestRowKind::Test && FailedSuiteKeys.Contains(Row.PluginName + TEXT("/") + Row.SuiteDisplayName))
+		{
+			Subset.Rows.Add(Row);
+		}
+	}
+
+	return Subset;
+}
+
+bool SModularTestRunTabs::IsLensActive(const FRunTabEntry& Entry)
+{
+	return Entry.bProblemsOnly || Entry.bSortByDuration || !Entry.SearchText.IsEmpty();
+}
+
+// The problems filter and the triage banner must agree on what counts as a problem, whatever the row's kind.
+bool SModularTestRunTabs::IsProblemRowState(const FModularTestRunRowState* RowState)
+{
+	return RowState && (RowState->MergedStatus == EAutomationState::Fail || RowState->bHasWarnings);
+}
+
+void SModularTestRunTabs::RefreshManifestTreeFilter(const FRunTabEntryRef& Entry)
+{
+	const bool bLensActive = IsLensActive(*Entry);
+
+	Entry->FilteredTreeRoots.Reset();
+
+	if (!bLensActive)
+	{
+		Entry->FilteredTreeRoots = Entry->ManifestTreeRoots;
+	}
+	else
+	{
+		for (const TSharedPtr<FManifestTreeItem>& Group : Entry->ManifestTreeRoots)
+		{
+			TSharedPtr<FManifestTreeItem> FilteredGroup;
+
+			for (const TSharedPtr<FManifestTreeItem>& RowItem : Group->Children)
 			{
-				switch (Rows[Item->RowIndex].Kind)
+				if (!RowItem.IsValid() || !Entry->Manifest.Rows.IsValidIndex(RowItem->RowIndex))
 				{
-				case ModularTestRunnerUICore::ERunManifestRowKind::SuiteSetup:
-					return 0;
-				case ModularTestRunnerUICore::ERunManifestRowKind::Test:
-					return 1;
-				case ModularTestRunnerUICore::ERunManifestRowKind::SuiteTeardown:
-					return 2;
+					continue;
 				}
 
-				return 1;
-			};
+				const ModularTestRunnerUICore::FRunManifestRow& Row = Entry->Manifest.Rows[RowItem->RowIndex];
 
-			return KindRank(Left) < KindRank(Right);
-		});
+				if (Entry->bProblemsOnly && !IsProblemRowState(Entry->RowStates.Find(Row.BroadcastKey)))
+				{
+					continue;
+				}
+
+				if (!Entry->SearchText.IsEmpty() && !Row.DisplayName.Contains(Entry->SearchText))
+				{
+					continue;
+				}
+
+				// A shallow group clone keeps the shared row items; the full view's expansion is rebuilt on the way back.
+				if (!FilteredGroup.IsValid())
+				{
+					FilteredGroup = MakeShared<FManifestTreeItem>();
+					FilteredGroup->GroupLabel = Group->GroupLabel;
+					FilteredGroup->GroupKey = Group->GroupKey;
+					Entry->FilteredTreeRoots.Add(FilteredGroup);
+				}
+
+				FilteredGroup->Children.Add(RowItem);
+			}
+
+			if (FilteredGroup.IsValid() && Entry->bSortByDuration)
+			{
+				const TArray<ModularTestRunnerUICore::FRunManifestRow>& Rows = Entry->Manifest.Rows;
+
+				FilteredGroup->Children.StableSort([Entry, &Rows](const TSharedPtr<FManifestTreeItem>& Left, const TSharedPtr<FManifestTreeItem>& Right)
+				{
+					const int32 LeftRank = ModularTestRunTabs::Private::ManifestRowKindRank(Rows[Left->RowIndex]);
+					const int32 RightRank = ModularTestRunTabs::Private::ManifestRowKindRank(Rows[Right->RowIndex]);
+
+					if (LeftRank != RightRank)
+					{
+						return LeftRank < RightRank;
+					}
+
+					const FModularTestRunRowState* LeftState = Entry->RowStates.Find(Rows[Left->RowIndex].BroadcastKey);
+					const FModularTestRunRowState* RightState = Entry->RowStates.Find(Rows[Right->RowIndex].BroadcastKey);
+
+					return (LeftState ? LeftState->DurationSeconds : 0.0) > (RightState ? RightState->DurationSeconds : 0.0);
+				});
+			}
+		}
+	}
+
+	const TSharedPtr<STreeView<TSharedPtr<FManifestTreeItem>>> ManifestTree = Entry->ManifestTreeView.Pin();
+	if (ManifestTree.IsValid())
+	{
+		if (bLensActive)
+		{
+			for (const TSharedPtr<FManifestTreeItem>& Group : Entry->FilteredTreeRoots)
+			{
+				if (!Entry->LensCollapsedGroupKeys.Contains(Group->GroupKey))
+				{
+					ManifestTree->SetItemExpansion(Group, true);
+				}
+			}
+		}
+		else
+		{
+			// The tree forgets expansion for items absent from its source, so leaving the filter rebuilds what was open.
+			const bool bExpandAllGroups = Entry->Manifest.Rows.Num() <= ModularTestRunTabs::Private::RunTreePreExpandRowCap;
+			const TSharedPtr<FManifestTreeItem> LiveItem = Entry->TreeItemsByRegisteredPath.FindRef(Entry->LiveSnapshot.CurrentTestPath);
+
+			for (const TSharedPtr<FManifestTreeItem>& Group : Entry->ManifestTreeRoots)
+			{
+				bool bExpandGroup = bExpandAllGroups || (LiveItem.IsValid() && Group->Children.Contains(LiveItem));
+
+				for (const TSharedPtr<FManifestTreeItem>& RowItem : Group->Children)
+				{
+					if (!RowItem.IsValid() || !Entry->Manifest.Rows.IsValidIndex(RowItem->RowIndex))
+					{
+						continue;
+					}
+
+					const FModularTestRunRowState* RowState = Entry->RowStates.Find(Entry->Manifest.Rows[RowItem->RowIndex].BroadcastKey);
+					if (RowState && RowState->MergedStatus == EAutomationState::Fail)
+					{
+						ManifestTree->SetItemExpansion(RowItem, true);
+						bExpandGroup = true;
+					}
+				}
+
+				ManifestTree->SetItemExpansion(Group, bExpandGroup);
+			}
+		}
+
+		ManifestTree->RequestTreeRefresh();
+	}
+}
+
+void SModularTestRunTabs::OnProblemsOnlyToggled(ECheckBoxState NewState, FRunTabEntryRef Entry)
+{
+	Entry->bProblemsOnly = NewState == ECheckBoxState::Checked;
+	Entry->LensCollapsedGroupKeys.Reset();
+
+	RefreshManifestTreeFilter(Entry);
+}
+
+FText SModularTestRunTabs::ComputeTriageBannerText(const FRunTabEntryRef& Entry)
+{
+	// The tally counts tests, but the lens also surfaces failed suite work; the banner counts what the tree shows.
+	int32 ProblemRowCount = 0;
+
+	for (const ModularTestRunnerUICore::FRunManifestRow& Row : Entry->Manifest.Rows)
+	{
+		if (IsProblemRowState(Entry->RowStates.Find(Row.BroadcastKey)))
+		{
+			++ProblemRowCount;
+		}
+	}
+
+	return FText::FormatOrdered(LOCTEXT("RunTabTriageBanner", "Showing failures and warnings only ({0} of {1} rows)"), ProblemRowCount, Entry->Manifest.Rows.Num());
+}
+
+void SModularTestRunTabs::SetRowDetailPage(const FRunTabEntryRef& Entry, const TSharedPtr<FManifestTreeItem>& RowItem, const TArray<TSharedPtr<FModularTestRunLogNode>>& Nodes, int32 TotalEntryCount)
+{
+	RowItem->Children.Reset();
+	RowItem->HiddenDetailCount = 0;
+
+	const int32 ShownCount = FMath::Min(Nodes.Num(), ModularTestRunTabs::Private::RunTreeDetailChildrenCap);
+	for (int32 NodeIndex = 0; NodeIndex < ShownCount; ++NodeIndex)
+	{
+		const TSharedPtr<FManifestTreeItem> DetailItem = MakeShared<FManifestTreeItem>();
+		DetailItem->Detail = Nodes[NodeIndex];
+		RowItem->Children.Add(DetailItem);
+	}
+
+	if (TotalEntryCount > ShownCount)
+	{
+		RowItem->HiddenDetailCount = TotalEntryCount - ShownCount;
+
+		// Kind-agnostic: late milestones join this count alongside cut entries.
+		const TSharedPtr<FModularTestRunLogNode> TailNode = MakeShared<FModularTestRunLogNode>();
+		TailNode->Text = FString::Printf(TEXT("%d more"), RowItem->HiddenDetailCount);
+
+		const TSharedPtr<FManifestTreeItem> TailItem = MakeShared<FManifestTreeItem>();
+		TailItem->Detail = TailNode;
+		RowItem->Children.Add(TailItem);
+	}
+
+	const TSharedPtr<STreeView<TSharedPtr<FManifestTreeItem>>> ManifestTree = Entry->ManifestTreeView.Pin();
+	if (ManifestTree.IsValid())
+	{
+		ManifestTree->RequestTreeRefresh();
+	}
+}
+
+void SModularTestRunTabs::AppendRowDetailChild(const FRunTabEntryRef& Entry, const TSharedPtr<FManifestTreeItem>& RowItem, const TSharedPtr<FModularTestRunLogNode>& Node)
+{
+	const int32 ShownCount = RowItem->Children.Num() - (RowItem->HiddenDetailCount > 0 ? 1 : 0);
+
+	if (ShownCount < ModularTestRunTabs::Private::RunTreeDetailChildrenCap)
+	{
+		const TSharedPtr<FManifestTreeItem> DetailItem = MakeShared<FManifestTreeItem>();
+		DetailItem->Detail = Node;
+		RowItem->Children.Insert(DetailItem, ShownCount);
+	}
+	else if (RowItem->HiddenDetailCount > 0)
+	{
+		++RowItem->HiddenDetailCount;
+		RowItem->Children.Last()->Detail->Text = FString::Printf(TEXT("%d more"), RowItem->HiddenDetailCount);
+	}
+	else
+	{
+		RowItem->HiddenDetailCount = 1;
+
+		const TSharedPtr<FModularTestRunLogNode> TailNode = MakeShared<FModularTestRunLogNode>();
+		TailNode->Text = FString::Printf(TEXT("%d more"), RowItem->HiddenDetailCount);
+
+		const TSharedPtr<FManifestTreeItem> TailItem = MakeShared<FManifestTreeItem>();
+		TailItem->Detail = TailNode;
+		RowItem->Children.Add(TailItem);
+	}
+
+	const TSharedPtr<STreeView<TSharedPtr<FManifestTreeItem>>> ManifestTree = Entry->ManifestTreeView.Pin();
+	if (ManifestTree.IsValid())
+	{
+		ManifestTree->RequestTreeRefresh();
 	}
 }
 
 TSharedRef<SWidget> SModularTestRunTabs::BuildManifestTree(const FRunTabEntryRef& Entry)
 {
 	const TSharedRef<STreeView<TSharedPtr<FManifestTreeItem>>> ManifestTree = SNew(STreeView<TSharedPtr<FManifestTreeItem>>)
-		.TreeItemsSource(&Entry->ManifestTreeRoots)
+		.TreeItemsSource(&Entry->FilteredTreeRoots)
 		.OnGenerateRow(this, &SModularTestRunTabs::OnGenerateManifestRow, Entry)
 		.OnGetChildren(this, &SModularTestRunTabs::OnGetManifestChildren)
 		.OnSelectionChanged(this, &SModularTestRunTabs::OnManifestSelectionChanged, Entry)
+		.OnExpansionChanged(this, &SModularTestRunTabs::OnManifestExpansionChanged, Entry)
 		.SelectionMode(ESelectionMode::Single);
 
-	for (const TSharedPtr<FManifestTreeItem>& Group : Entry->ManifestTreeRoots)
+	// A RunAll-scale manifest opens folded so it stays navigable; the spotlight opens the group the run is inside.
+	if (Entry->Manifest.Rows.Num() <= ModularTestRunTabs::Private::RunTreePreExpandRowCap)
 	{
-		ManifestTree->SetItemExpansion(Group, true);
+		for (const TSharedPtr<FManifestTreeItem>& Group : Entry->ManifestTreeRoots)
+		{
+			ManifestTree->SetItemExpansion(Group, true);
+		}
 	}
 
 	Entry->ManifestTreeView = ManifestTree;
@@ -244,13 +684,85 @@ TSharedRef<SWidget> SModularTestRunTabs::BuildManifestTree(const FRunTabEntryRef
 
 TSharedRef<ITableRow> SModularTestRunTabs::OnGenerateManifestRow(TSharedPtr<FManifestTreeItem> Item, const TSharedRef<STableViewBase>& OwnerTable, FRunTabEntryRef Entry)
 {
+	if (Item.IsValid() && Item->Detail.IsValid())
+	{
+		const EAutomationEventType DetailSeverity = Item->Detail->Severity;
+		const FSlateColor DetailColor = DetailSeverity == EAutomationEventType::Error ? FSlateColor(FStyleColors::Error) : (DetailSeverity == EAutomationEventType::Warning ? FSlateColor(FStyleColors::Warning) : FSlateColor::UseSubduedForeground());
+
+		// Bound live: the tail leaf's text keeps counting while its generated row widget is reused.
+		return SNew(STableRow<TSharedPtr<FManifestTreeItem>>, OwnerTable)
+		[
+			SNew(STextBlock)
+			.Text_Lambda([Item]()
+			{
+				const FString& DetailText = Item->Detail->Text;
+
+				// Entry text can carry whole file paths; the row shows the claim and copy keeps the rest.
+				if (DetailText.Len() > ModularTestRunTabs::Private::RunTreeDetailTextMaxChars)
+				{
+					return FText::FromString(DetailText.Left(ModularTestRunTabs::Private::RunTreeDetailTextMaxChars - 3) + TEXT("..."));
+				}
+
+				return FText::FromString(DetailText);
+			})
+			.ColorAndOpacity(DetailColor)
+		];
+	}
+
 	if (!Item.IsValid() || !Entry->Manifest.Rows.IsValidIndex(Item->RowIndex))
 	{
-		return SNew(STableRow<TSharedPtr<FManifestTreeItem>>, OwnerTable)
+		const TSharedRef<SHorizontalBox> GroupBox = SNew(SHorizontalBox);
+
+		// Detail rows can stretch the content width past the window, so the counts hug the label instead of the far edge.
+		GroupBox->AddSlot()
+		.AutoWidth()
+		.VAlign(VAlign_Center)
 		[
 			SNew(STextBlock)
 			.Text(FText::FromString(Item.IsValid() ? Item->GroupLabel : FString()))
 			.Font(FModularTestRunnerStyle::Get().GetFontStyle("ModularTestRunner.Section"))
+		];
+
+		if (Item.IsValid())
+		{
+			GroupBox->AddSlot()
+			.AutoWidth()
+			.VAlign(VAlign_Center)
+			.Padding(12.f, 0.f, 0.f, 0.f)
+			[
+				SNew(STextBlock)
+				.ColorAndOpacity(FSlateColor::UseSubduedForeground())
+				.Text_Lambda([Entry, Item]()
+				{
+					return FText::FromString(ComputeGroupProgressText(Entry, *Item));
+				})
+			];
+
+			// A folded group still says where its problems are.
+			GroupBox->AddSlot()
+			.AutoWidth()
+			.VAlign(VAlign_Center)
+			.Padding(8.f, 0.f, 0.f, 0.f)
+			[
+				SNew(STextBlock)
+				.Text_Lambda([Entry, Item]()
+				{
+					return FText::FromString(ComputeGroupRollupText(Entry, *Item));
+				})
+				.ColorAndOpacity_Lambda([Entry, Item]() -> FSlateColor
+				{
+					ResolveRunTabTally(Entry);
+
+					const FModularTestRunGroupTally* GroupTally = Entry->CachedGroupTallies.Find(Item->GroupKey);
+
+					return GroupTally && GroupTally->Failed > 0 ? FSlateColor(FStyleColors::Error) : FSlateColor(FStyleColors::Warning);
+				})
+			];
+		}
+
+		return SNew(STableRow<TSharedPtr<FManifestTreeItem>>, OwnerTable)
+		[
+			GroupBox
 		];
 	}
 
@@ -274,6 +786,12 @@ TSharedRef<ITableRow> SModularTestRunTabs::OnGenerateManifestRow(TSharedPtr<FMan
 			if (RowState)
 			{
 				DisplayStatus = RowState->LatestStatus == EAutomationState::InProcess ? EAutomationState::InProcess : RowState->MergedStatus;
+			}
+
+			// A pass that logged warnings must not read as a clean green check.
+			if (RowState && RowState->bHasWarnings && DisplayStatus == EAutomationState::Success)
+			{
+				return FAppStyle::Get().GetBrush("Icons.WarningWithColor");
 			}
 
 			return ModularTestRunnerUICore::GetTestStatusBrush(DisplayStatus);
@@ -384,23 +902,44 @@ TSharedRef<ITableRow> SModularTestRunTabs::OnGenerateManifestRow(TSharedPtr<FMan
 		.Text_Lambda([Entry]() { return FText::FromString(ModularTestRunnerUICore::FormatLiveRowElapsed(Entry->LiveSnapshot.PhaseDisplayName, Entry->LiveSnapshot.PhaseStartSeconds, FPlatformTime::Seconds())); })
 	];
 
+	// A failing row leads with its first error; rows whose completion carried no entries fall back to the phase outcome detail.
+	const auto MakeRowDetailText = [Entry, BroadcastKey]() -> FString
+	{
+		const FModularTestRunRowState* RowState = Entry->RowStates.Find(BroadcastKey);
+
+		if (!RowState)
+		{
+			return FString();
+		}
+
+		if (RowState->MergedStatus == EAutomationState::Fail)
+		{
+			const FString Excerpt = ModularTestRunnerUICore::MakeFirstErrorExcerpt(RowState->Entries, ModularTestRunTabs::Private::RowErrorExcerptMaxChars);
+
+			if (!Excerpt.IsEmpty())
+			{
+				return Excerpt;
+			}
+		}
+
+		return RowState->DetailText;
+	};
+
 	RowBox->AddSlot()
 	.FillWidth(1.f)
 	.VAlign(VAlign_Center)
 	.Padding(8.f, 0.f, 0.f, 0.f)
 	[
 		SNew(STextBlock)
-		.ColorAndOpacity(FStyleColors::Error)
-		.Text_Lambda([Entry, BroadcastKey]()
+		.Text_Lambda([MakeRowDetailText]()
+		{
+			return FText::FromString(MakeRowDetailText());
+		})
+		.ColorAndOpacity_Lambda([Entry, BroadcastKey]()
 		{
 			const FModularTestRunRowState* RowState = Entry->RowStates.Find(BroadcastKey);
 
-			if (!RowState || RowState->MergedStatus != EAutomationState::Fail)
-			{
-				return FText::GetEmpty();
-			}
-
-			return FText::FromString(ModularTestRunnerUICore::MakeFirstErrorExcerpt(RowState->Entries, ModularTestRunTabs::Private::RowErrorExcerptMaxChars));
+			return RowState && RowState->MergedStatus == EAutomationState::Fail ? FSlateColor(FStyleColors::Error) : FSlateColor::UseSubduedForeground();
 		})
 	];
 
@@ -450,6 +989,30 @@ void SModularTestRunTabs::RoutePhaseEvent(const FModularTestPhaseEvent& Event)
 		if (!Event.PluginName.IsEmpty() && !Event.SuiteDisplayName.IsEmpty() && (Event.PhaseDisplayName == TEXT("SuiteSetup") || Event.PhaseDisplayName == TEXT("SuiteTeardown")))
 		{
 			Node->BroadcastKey = ModularTestRunnerUICore::MakeBroadcastKey(FString::Printf(TEXT("ModularTest.%ls.%ls.%ls"), *Event.PluginName, *Event.SuiteDisplayName, *Event.PhaseDisplayName));
+
+			// A colliding test can own this key, so only a lifecycle-kind row may take the suite's nuance and milestones.
+			const TSharedPtr<FManifestTreeItem> KeyItem = LiveEntry->TreeItemsByBroadcastKey.FindRef(Node->BroadcastKey);
+			const bool bLifecycleRow = KeyItem.IsValid() && LiveEntry->Manifest.Rows[KeyItem->RowIndex].Kind != ModularTestRunnerUICore::ERunManifestRowKind::Test;
+
+			// The executor's outcome nuance never reaches the automation completion, so the lifecycle row keeps it here.
+			if (bLifecycleRow && Event.Type == EModularTestPhaseEventType::PhaseCompleted)
+			{
+				if (const TCHAR* OutcomeDetail = ModularTestRunTabs::Private::DescribePhaseOutcomeDetail(Event.Outcome))
+				{
+					LiveEntry->RowStates.FindOrAdd(Node->BroadcastKey).DetailText = OutcomeDetail;
+				}
+				else if (FModularTestRunRowState* ExistingState = LiveEntry->RowStates.Find(Node->BroadcastKey))
+				{
+					// A clean pass must not leave an earlier pass's nuance beside its icon.
+					ExistingState->DetailText.Reset();
+				}
+			}
+
+			// Milestones inherit their phase context, so they read as detail under the lifecycle row that produced them.
+			if (bLifecycleRow && Event.Type == EModularTestPhaseEventType::Milestone)
+			{
+				AppendRowDetailChild(LiveEntry.ToSharedRef(), KeyItem, Node);
+			}
 		}
 
 		AppendLogNode(LiveEntry.ToSharedRef(), Node);
@@ -458,7 +1021,23 @@ void SModularTestRunTabs::RoutePhaseEvent(const FModularTestPhaseEvent& Event)
 	// The close-all boundary can outrun the status poll, so the freeze and the executor's own numbers stamp here.
 	if (Event.Type == EModularTestPhaseEventType::RunCompleted)
 	{
-		LiveEntry->TerminalOutcome = Event.Outcome;
+		UE_LOGF(LogModularTest, Display, "Run tab '%ls' received its run boundary: %ls after %.1fs.", *LiveEntry->Label, *ModularTestRunnerUICore::DescribeRunOutcome(Event.Outcome), Event.DurationSeconds);
+
+		EModularTestPhaseOutcome StampOutcome = Event.Outcome;
+
+		// The teardown fallback can outrun and swallow the real report; a cancel after the last completion cancelled nothing.
+		if (Event.Outcome == EModularTestPhaseOutcome::Cancelled)
+		{
+			const TOptional<EModularTestPhaseOutcome> LandedOutcome = ComputeLandedOutcome(LiveEntry.ToSharedRef());
+			if (LandedOutcome.IsSet())
+			{
+				StampOutcome = LandedOutcome.GetValue();
+
+				UE_LOGF(LogModularTest, Display, "Run tab '%ls' reclassified its cancelled boundary as %ls: every dispatched check had already completed.", *LiveEntry->Label, *ModularTestRunnerUICore::DescribeRunOutcome(StampOutcome));
+			}
+		}
+
+		LiveEntry->TerminalOutcome = StampOutcome;
 		LiveEntry->TerminalDurationSeconds = Event.DurationSeconds;
 		LiveEntry->bHasTerminalOutcome = true;
 
@@ -797,6 +1376,58 @@ const FModularTestRunTabTally& SModularTestRunTabs::ResolveRunTabTally(const FRu
 	if (Entry->bTallyDirty)
 	{
 		Entry->CachedTally = ComputeRunTabTally(*Entry);
+
+		Entry->CachedGroupTallies.Reset();
+		for (const TSharedPtr<FManifestTreeItem>& Group : Entry->ManifestTreeRoots)
+		{
+			FModularTestRunGroupTally& GroupTally = Entry->CachedGroupTallies.Add(Group->GroupKey);
+
+			// The current pass is the deepest completion count; rows behind it have not finished this pass.
+			int32 PassCeiling = 0;
+
+			for (const TSharedPtr<FManifestTreeItem>& RowItem : Group->Children)
+			{
+				if (!RowItem.IsValid() || !Entry->Manifest.Rows.IsValidIndex(RowItem->RowIndex))
+				{
+					continue;
+				}
+
+				const ModularTestRunnerUICore::FRunManifestRow& Row = Entry->Manifest.Rows[RowItem->RowIndex];
+				if (Row.Kind != ModularTestRunnerUICore::ERunManifestRowKind::Test || Row.Dispatch != ModularTestRunnerUICore::ERunManifestDispatch::Dispatched)
+				{
+					continue;
+				}
+
+				++GroupTally.Dispatched;
+
+				const FModularTestRunRowState* RowState = Entry->RowStates.Find(Row.BroadcastKey);
+				if (!RowState || RowState->CompletionCount == 0)
+				{
+					continue;
+				}
+
+				if (RowState->CompletionCount > PassCeiling)
+				{
+					PassCeiling = RowState->CompletionCount;
+					GroupTally.CompletedInPass = 0;
+				}
+
+				if (RowState->CompletionCount == PassCeiling)
+				{
+					++GroupTally.CompletedInPass;
+				}
+
+				if (RowState->MergedStatus == EAutomationState::Fail)
+				{
+					++GroupTally.Failed;
+				}
+				else if (RowState->bHasWarnings)
+				{
+					++GroupTally.Warned;
+				}
+			}
+		}
+
 		Entry->bTallyDirty = false;
 	}
 
@@ -945,14 +1576,30 @@ void SModularTestRunTabs::RouteTestState(const ModularTestRunnerUICore::FRunTest
 	++RowState.CompletionCount;
 	LiveEntry->bTallyDirty = true;
 
+	// The first failure flips the tree to failure triage so later greens cannot bury it.
+	if (State.Status == EAutomationState::Fail && !LiveEntry->bAutoEngagedProblems)
+	{
+		LiveEntry->bAutoEngagedProblems = true;
+		LiveEntry->bProblemsOnly = true;
+		LiveEntry->LensCollapsedGroupKeys.Reset();
+	}
+
+	// A problem landing mid-filter must appear without retoggling, and fresh durations re-rank a sorted view.
+	const bool bProblemArrived = LiveEntry->bProblemsOnly && (State.Status == EAutomationState::Fail || State.bHasWarnings);
+	if (bProblemArrived || LiveEntry->bSortByDuration)
+	{
+		RefreshManifestTreeFilter(LiveEntry.ToSharedRef());
+	}
+
 	// Only a loud pass has entries worth reading, and a later clean pass must not take them away.
 	if (State.Status == EAutomationState::Fail || State.bHasWarnings)
 	{
 		RowState.Entries = State.Entries;
 	}
 
-	const ModularTestRunnerUICore::FRunManifestRow* ManifestRow = LiveEntry->Manifest.Rows.FindByPredicate([&State](const ModularTestRunnerUICore::FRunManifestRow& Row) { return Row.BroadcastKey == State.BroadcastKey && Row.Dispatch == ModularTestRunnerUICore::ERunManifestDispatch::Dispatched; });
-	const FString RowDisplayName = ManifestRow ? ManifestRow->DisplayName : State.BroadcastKey;
+	// Only dispatched rows carry keys, so the key map lookup is complete.
+	const TSharedPtr<FManifestTreeItem> RowItem = LiveEntry->TreeItemsByBroadcastKey.FindRef(State.BroadcastKey);
+	const FString RowDisplayName = RowItem.IsValid() ? LiveEntry->Manifest.Rows[RowItem->RowIndex].DisplayName : State.BroadcastKey;
 
 	const TCHAR* StatusLabel = TEXT("Success");
 	if (State.Status == EAutomationState::Fail)
@@ -999,6 +1646,22 @@ void SModularTestRunTabs::RouteTestState(const ModularTestRunnerUICore::FRunTest
 		GroupNode->Children.Add(OverflowNode);
 	}
 
+	// The tree owns failure reading, so a loud completion hangs its entry page under the row that produced it.
+	if (RowItem.IsValid() && (State.Status == EAutomationState::Fail || State.bHasWarnings))
+	{
+		SetRowDetailPage(LiveEntry.ToSharedRef(), RowItem, GroupNode->Children, State.Entries.Num());
+
+		if (State.Status == EAutomationState::Fail)
+		{
+			// The triage lens brings the failure into view; the row just opens its entries for reading.
+			const TSharedPtr<STreeView<TSharedPtr<FManifestTreeItem>>> ManifestTree = LiveEntry->ManifestTreeView.Pin();
+			if (ManifestTree.IsValid())
+			{
+				ManifestTree->SetItemExpansion(RowItem, true);
+			}
+		}
+	}
+
 	AppendLogNode(LiveEntry.ToSharedRef(), GroupNode);
 }
 
@@ -1029,7 +1692,8 @@ void SModularTestRunTabs::UpdateLiveProgress(const FModularTestLiveStatus& Snaps
 		LiveEntry->bAdoptedRunStart = true;
 	}
 
-	const bool bCurrentTestChanged = LiveEntry->LiveSnapshot.CurrentTestPath != Snapshot.CurrentTestPath;
+	const FString PreviousTestPath = LiveEntry->LiveSnapshot.CurrentTestPath;
+	const bool bCurrentTestChanged = PreviousTestPath != Snapshot.CurrentTestPath;
 	LiveEntry->LiveSnapshot = Snapshot;
 
 	if (bCurrentTestChanged)
@@ -1039,7 +1703,27 @@ void SModularTestRunTabs::UpdateLiveProgress(const FModularTestLiveStatus& Snaps
 
 		if (ManifestTree.IsValid() && LiveItem.IsValid())
 		{
-			ManifestTree->RequestScrollIntoView(LiveItem);
+			// A folded group cannot show its spotlight, so the run opens the group it is inside.
+			// Under a lens the user curates the folds, and expanding the hidden original wipes that memory.
+			if (!IsLensActive(*LiveEntry))
+			{
+				for (const TSharedPtr<FManifestTreeItem>& Group : LiveEntry->ManifestTreeRoots)
+				{
+					if (Group->Children.Contains(LiveItem))
+					{
+						ManifestTree->SetItemExpansion(Group, true);
+
+						break;
+					}
+				}
+			}
+
+			// Follow the run only while the user is following it; never yank them off a row they scrolled away to read.
+			const TSharedPtr<FManifestTreeItem> PreviousItem = LiveEntry->TreeItemsByRegisteredPath.FindRef(PreviousTestPath);
+			if (!PreviousItem.IsValid() || ManifestTree->IsItemVisible(PreviousItem))
+			{
+				ManifestTree->RequestScrollIntoView(LiveItem);
+			}
 		}
 	}
 }
@@ -1049,6 +1733,25 @@ bool SModularTestRunTabs::HasLiveTabSeenRun() const
 	const TSharedPtr<FRunTabEntry> LiveEntry = FindLiveEntry();
 
 	return LiveEntry.IsValid() && LiveEntry->bHasSeenRunningSnapshot;
+}
+
+bool SModularTestRunTabs::DoesActiveTabOwnLiveRun(const FModularTestLiveStatus& Snapshot) const
+{
+	// Switcher slot 0 is the Tests tab; run tabs follow in entry order.
+	const int32 ActiveIndex = ContentSwitcher.IsValid() ? ContentSwitcher->GetActiveWidgetIndex() : 0;
+	if (!RunTabEntries.IsValidIndex(ActiveIndex - 1))
+	{
+		return false;
+	}
+
+	const FRunTabEntryRef& Entry = RunTabEntries[ActiveIndex - 1];
+	if (!Entry->bIsLive)
+	{
+		return false;
+	}
+
+	// An unadopted live tab claims the next run clock it sees.
+	return !Entry->bAdoptedRunStart || Snapshot.RunStartSeconds == Entry->LiveStartSeconds;
 }
 
 void SModularTestRunTabs::FreezeLiveTab()
@@ -1138,7 +1841,7 @@ void SModularTestRunTabs::CloseRunTab(FRunTabEntryRef Entry)
 TSharedRef<SWidget> SModularTestRunTabs::BuildRunTabPanel(const FRunTabEntryRef& Entry)
 {
 	// A zero count carries no news, so it reads subdued; the remainder chips have nothing to say at zero and go away.
-	const auto MakeTallyChip = [Entry](const FText& Label, const FSlateColor& LoudColor, const TFunction<int32(const FModularTestRunTabTally&)>& SelectCount, bool bHideWhenZero) -> TSharedRef<SWidget>
+	const auto MakeChipText = [Entry](const FText& Label, const FSlateColor& LoudColor, const TFunction<int32(const FModularTestRunTabTally&)>& SelectCount) -> TSharedRef<SWidget>
 	{
 		return SNew(STextBlock)
 			.Text_Lambda([Entry, Label, SelectCount]()
@@ -1148,12 +1851,57 @@ TSharedRef<SWidget> SModularTestRunTabs::BuildRunTabPanel(const FRunTabEntryRef&
 			.ColorAndOpacity_Lambda([Entry, LoudColor, SelectCount]() -> FSlateColor
 			{
 				return SelectCount(ResolveRunTabTally(Entry)) > 0 ? LoudColor : FSlateColor::UseSubduedForeground();
-			})
-			.Visibility_Lambda([Entry, SelectCount, bHideWhenZero]()
-			{
-				return bHideWhenZero && SelectCount(ResolveRunTabTally(Entry)) == 0 ? EVisibility::Collapsed : EVisibility::Visible;
 			});
 	};
+
+	const auto MakeTallyChip = [Entry, MakeChipText](const FText& Label, const FSlateColor& LoudColor, const TFunction<int32(const FModularTestRunTabTally&)>& SelectCount, bool bHideWhenZero) -> TSharedRef<SWidget>
+	{
+		const TSharedRef<SWidget> ChipText = MakeChipText(Label, LoudColor, SelectCount);
+
+		ChipText->SetVisibility(TAttribute<EVisibility>::CreateLambda([Entry, SelectCount, bHideWhenZero]()
+		{
+			return bHideWhenZero && SelectCount(ResolveRunTabTally(Entry)) == 0 ? EVisibility::Collapsed : EVisibility::Visible;
+		}));
+
+		return ChipText;
+	};
+
+	// Failing and warning rows are what the filter can show, so their chips carry the toggle.
+	const auto MakeProblemChip = [this, Entry, MakeChipText](const FText& Label, const FSlateColor& LoudColor, const TFunction<int32(const FModularTestRunTabTally&)>& SelectCount) -> TSharedRef<SWidget>
+	{
+		return SNew(SCheckBox)
+			.Style(FAppStyle::Get(), "ToggleButtonCheckbox")
+			.ToolTipText(LOCTEXT("RunTabProblemChipTooltip", "Show only failing and warning rows"))
+			.IsChecked_Lambda([Entry]()
+			{
+				return Entry->bProblemsOnly ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+			})
+			.OnCheckStateChanged(this, &SModularTestRunTabs::OnProblemsOnlyToggled, Entry)
+			[
+				MakeChipText(Label, LoudColor, SelectCount)
+			];
+	};
+
+	const TSharedRef<SExpandableArea> TimelineDrawer = SNew(SExpandableArea)
+		.InitiallyCollapsed(true)
+		.HeaderContent()
+		[
+			SNew(STextBlock)
+			.Text_Lambda([Entry]()
+			{
+				return FText::FormatOrdered(LOCTEXT("RunTabTimelineHeader", "Timeline ({0} events)"), Entry->LogNodes.Num());
+			})
+		]
+		.BodyContent()
+		[
+			SNew(SBox)
+			.MaxDesiredHeight(240.f)
+			[
+				BuildRunLog(Entry)
+			]
+		];
+
+	Entry->TimelineDrawer = TimelineDrawer;
 
 	return SNew(SBorder)
 	.BorderImage(FAppStyle::GetBrush("ToolPanel.GroupBorder"))
@@ -1185,77 +1933,162 @@ TSharedRef<SWidget> SModularTestRunTabs::BuildRunTabPanel(const FRunTabEntryRef&
 				.ColorAndOpacity(this, &SModularTestRunTabs::GetRunTabOutcomeColor, Entry)
 				.Visibility(this, &SModularTestRunTabs::GetRunTabOutcomeVisibility, Entry)
 			]
+
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.VAlign(VAlign_Center)
+			.Padding(8.f, 0.f, 0.f, 0.f)
+			[
+				SNew(STextBlock)
+				.Text(this, &SModularTestRunTabs::GetRunTabProgressText, Entry)
+				.Visibility(this, &SModularTestRunTabs::GetRunTabProgressVisibility, Entry)
+			]
+
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.VAlign(VAlign_Center)
+			.Padding(8.f, 0.f, 0.f, 0.f)
+			[
+				SNew(STextBlock)
+				.Text(this, &SModularTestRunTabs::GetRunTabElapsedText, Entry)
+				.ColorAndOpacity(FSlateColor::UseSubduedForeground())
+			]
+
+			+ SHorizontalBox::Slot()
+			.FillWidth(1.f)
+			.VAlign(VAlign_Center)
+			.Padding(16.f, 0.f, 0.f, 0.f)
+			[
+				SNew(SHorizontalBox)
+
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.VAlign(VAlign_Center)
+				[
+					// The chips must sum to the strip's test count, so the warn overlay reads inside the passed count.
+					SNew(STextBlock)
+					.Text_Lambda([Entry]()
+					{
+						const FModularTestRunTabTally& Tally = ResolveRunTabTally(Entry);
+
+						return FText::FormatOrdered(LOCTEXT("RunTabChipPassedMerged", "{0} passed"), Tally.Passed + Tally.Warned);
+					})
+					.ColorAndOpacity_Lambda([Entry]() -> FSlateColor
+					{
+						const FModularTestRunTabTally& Tally = ResolveRunTabTally(Entry);
+
+						return Tally.Passed + Tally.Warned > 0 ? FSlateColor(FStyleColors::AccentGreen) : FSlateColor::UseSubduedForeground();
+					})
+				]
+
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.VAlign(VAlign_Center)
+				.Padding(4.f, 0.f, 0.f, 0.f)
+				[
+					// The warn overlay is the only place warns surface, so it carries the problems filter too.
+					SNew(SCheckBox)
+					.Style(FAppStyle::Get(), "ToggleButtonCheckbox")
+					.ToolTipText(LOCTEXT("RunTabProblemChipTooltip", "Show only failing and warning rows"))
+					.Visibility_Lambda([Entry]() { return ResolveRunTabTally(Entry).Warned > 0 ? EVisibility::Visible : EVisibility::Collapsed; })
+					.IsChecked_Lambda([Entry]()
+					{
+						return Entry->bProblemsOnly ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+					})
+					.OnCheckStateChanged(this, &SModularTestRunTabs::OnProblemsOnlyToggled, Entry)
+					[
+						SNew(STextBlock)
+						.Text_Lambda([Entry]() { return FText::FormatOrdered(LOCTEXT("RunTabChipWarnOverlay", "({0} warn)"), ResolveRunTabTally(Entry).Warned); })
+						.ColorAndOpacity(FStyleColors::Warning)
+					]
+				]
+
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.VAlign(VAlign_Center)
+				.Padding(8.f, 0.f, 0.f, 0.f)
+				[
+					MakeProblemChip(LOCTEXT("RunTabChipFailed", "failed"), FStyleColors::Error, [](const FModularTestRunTabTally& Tally) { return Tally.Failed; })
+				]
+
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.VAlign(VAlign_Center)
+				.Padding(8.f, 0.f, 0.f, 0.f)
+				[
+					MakeTallyChip(LOCTEXT("RunTabChipSkipped", "skipped"), FSlateColor::UseSubduedForeground(), [](const FModularTestRunTabTally& Tally) { return Tally.Skipped; }, /*bHideWhenZero*/ false)
+				]
+
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.VAlign(VAlign_Center)
+				.Padding(8.f, 0.f, 0.f, 0.f)
+				[
+					MakeTallyChip(LOCTEXT("RunTabChipNotRun", "not run"), FStyleColors::Warning, [](const FModularTestRunTabTally& Tally) { return Tally.NotRun; }, /*bHideWhenZero*/ true)
+				]
+
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.VAlign(VAlign_Center)
+				.Padding(8.f, 0.f, 0.f, 0.f)
+				[
+					MakeTallyChip(LOCTEXT("RunTabChipExcluded", "excluded"), FSlateColor::UseSubduedForeground(), [](const FModularTestRunTabTally& Tally) { return Tally.Excluded; }, /*bHideWhenZero*/ true)
+				]
+			]
+
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.VAlign(VAlign_Center)
+			[
+				SNew(SButton)
+				.Text(LOCTEXT("StopRunButton", "Stop"))
+				.ToolTipText(LOCTEXT("StopRunTooltip", "Stop this run"))
+				.Visibility(this, &SModularTestRunTabs::GetStopButtonVisibility, Entry)
+				.OnClicked(this, &SModularTestRunTabs::OnStopClicked)
+			]
+
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.VAlign(VAlign_Center)
+			.Padding(4.f, 0.f, 0.f, 0.f)
+			[
+				SNew(SButton)
+				.Text(LOCTEXT("RerunButton", "Re-run"))
+				.ToolTipText(LOCTEXT("RerunTooltip", "Run this tab's exact set again"))
+				.Visibility(this, &SModularTestRunTabs::GetRerunVisibility, Entry)
+				.IsEnabled_Lambda([this]() { return !IsRerunEnabledAttribute.IsSet() || IsRerunEnabledAttribute.Get(); })
+				.OnClicked(this, &SModularTestRunTabs::OnRerunClicked, Entry)
+			]
+
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.VAlign(VAlign_Center)
+			.Padding(4.f, 0.f, 0.f, 0.f)
+			[
+				SNew(SButton)
+				.Text(LOCTEXT("RerunFailedButton", "Re-run failed"))
+				.ToolTipText(LOCTEXT("RerunFailedTooltip", "Run only this tab's failing tests again"))
+				.Visibility(this, &SModularTestRunTabs::GetRerunFailedVisibility, Entry)
+				.IsEnabled_Lambda([this]() { return !IsRerunEnabledAttribute.IsSet() || IsRerunEnabledAttribute.Get(); })
+				.OnClicked(this, &SModularTestRunTabs::OnRerunFailedClicked, Entry)
+			]
 		]
 
 		+ SVerticalBox::Slot()
 		.AutoHeight()
-		.Padding(0.f, 0.f, 0.f, 2.f)
+		.Padding(0.f, 0.f, 0.f, 4.f)
 		[
-			SNew(SHorizontalBox)
-
-			+ SHorizontalBox::Slot()
-			.AutoWidth()
-			[
-				MakeTallyChip(LOCTEXT("RunTabChipPassed", "passed"), FStyleColors::AccentGreen, [](const FModularTestRunTabTally& Tally) { return Tally.Passed; }, /*bHideWhenZero*/ false)
-			]
-
-			+ SHorizontalBox::Slot()
-			.AutoWidth()
-			.Padding(8.f, 0.f, 0.f, 0.f)
-			[
-				MakeTallyChip(LOCTEXT("RunTabChipWarn", "warn"), FStyleColors::Warning, [](const FModularTestRunTabTally& Tally) { return Tally.Warned; }, /*bHideWhenZero*/ false)
-			]
-
-			+ SHorizontalBox::Slot()
-			.AutoWidth()
-			.Padding(8.f, 0.f, 0.f, 0.f)
-			[
-				MakeTallyChip(LOCTEXT("RunTabChipFailed", "failed"), FStyleColors::Error, [](const FModularTestRunTabTally& Tally) { return Tally.Failed; }, /*bHideWhenZero*/ false)
-			]
-
-			+ SHorizontalBox::Slot()
-			.AutoWidth()
-			.Padding(8.f, 0.f, 0.f, 0.f)
-			[
-				MakeTallyChip(LOCTEXT("RunTabChipSkipped", "skipped"), FSlateColor::UseSubduedForeground(), [](const FModularTestRunTabTally& Tally) { return Tally.Skipped; }, /*bHideWhenZero*/ false)
-			]
-
-			+ SHorizontalBox::Slot()
-			.AutoWidth()
-			.Padding(8.f, 0.f, 0.f, 0.f)
-			[
-				MakeTallyChip(LOCTEXT("RunTabChipNotRun", "not run"), FStyleColors::Warning, [](const FModularTestRunTabTally& Tally) { return Tally.NotRun; }, /*bHideWhenZero*/ true)
-			]
-
-			+ SHorizontalBox::Slot()
-			.AutoWidth()
-			.Padding(8.f, 0.f, 0.f, 0.f)
-			[
-				MakeTallyChip(LOCTEXT("RunTabChipExcluded", "excluded"), FSlateColor::UseSubduedForeground(), [](const FModularTestRunTabTally& Tally) { return Tally.Excluded; }, /*bHideWhenZero*/ true)
-			]
-		]
-
-		+ SVerticalBox::Slot()
-		.AutoHeight()
-		.Padding(0.f, 0.f, 0.f, 2.f)
-		[
-			SNew(STextBlock)
-			.Text(this, &SModularTestRunTabs::GetRunTabProgressText, Entry)
+			SNew(SProgressBar)
+			.Percent_Lambda([Entry]() -> TOptional<float>
+			{
+				return ModularTestRunnerUICore::ComputeRunFraction(Entry->CompletedTests, Entry->TotalTests);
+			})
 			.Visibility(this, &SModularTestRunTabs::GetRunTabProgressVisibility, Entry)
 		]
 
 		+ SVerticalBox::Slot()
 		.AutoHeight()
-		.Padding(0.f, 0.f, 0.f, 2.f)
-		[
-			SNew(STextBlock)
-			.Text(this, &SModularTestRunTabs::GetRunTabElapsedText, Entry)
-			.ColorAndOpacity(FSlateColor::UseSubduedForeground())
-		]
-
-		+ SVerticalBox::Slot()
-		.AutoHeight()
-		.Padding(0.f, 0.f, 0.f, 8.f)
+		.Padding(0.f, 0.f, 0.f, 4.f)
 		[
 			SNew(STextBlock)
 			.Text_Lambda([Entry]() { return FText::FromString(Entry->LiveSnapshot.DetailText); })
@@ -1266,37 +2099,85 @@ TSharedRef<SWidget> SModularTestRunTabs::BuildRunTabPanel(const FRunTabEntryRef&
 
 		+ SVerticalBox::Slot()
 		.AutoHeight()
+		.Padding(0.f, 0.f, 0.f, 4.f)
 		[
 			SNew(SHorizontalBox)
 
 			+ SHorizontalBox::Slot()
-			.AutoWidth()
+			.FillWidth(1.f)
+			.VAlign(VAlign_Center)
 			[
-				SNew(SButton)
-				.Text(LOCTEXT("StopRunButton", "Stop"))
-				.ToolTipText(LOCTEXT("StopRunTooltip", "Stop this run"))
-				.Visibility(this, &SModularTestRunTabs::GetStopButtonVisibility, Entry)
-				.OnClicked(this, &SModularTestRunTabs::OnStopClicked)
+				SNew(SSearchBox)
+				.HintText(LOCTEXT("RunTabSearchHint", "Filter tests"))
+				.OnTextChanged(this, &SModularTestRunTabs::OnTreeSearchTextChanged, Entry)
+			]
+
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.VAlign(VAlign_Center)
+			.Padding(8.f, 0.f, 0.f, 0.f)
+			[
+				SNew(SCheckBox)
+				.Style(FAppStyle::Get(), "ToggleButtonCheckbox")
+				.ToolTipText(LOCTEXT("RunTabSortTooltip", "Rank tests by duration, slowest first"))
+				.IsChecked_Lambda([Entry]() { return Entry->bSortByDuration ? ECheckBoxState::Checked : ECheckBoxState::Unchecked; })
+				.OnCheckStateChanged(this, &SModularTestRunTabs::OnSortByDurationToggled, Entry)
+				[
+					SNew(STextBlock)
+					.Text(LOCTEXT("RunTabSortSlowest", "Slowest first"))
+				]
+			]
+		]
+
+		+ SVerticalBox::Slot()
+		.AutoHeight()
+		.Padding(0.f, 0.f, 0.f, 4.f)
+		[
+			// Auto-engaged triage is a mode the user never clicked; the banner says so and offers the way out.
+			SNew(SBorder)
+			.BorderImage(FAppStyle::GetBrush("ToolPanel.GroupBorder"))
+			.Padding(FMargin(6.f, 3.f))
+			.Visibility_Lambda([Entry]() { return Entry->bProblemsOnly ? EVisibility::Visible : EVisibility::Collapsed; })
+			[
+				SNew(SHorizontalBox)
+
+				+ SHorizontalBox::Slot()
+				.FillWidth(1.f)
+				.VAlign(VAlign_Center)
+				[
+					SNew(STextBlock)
+					.ColorAndOpacity(FStyleColors::Warning)
+					.Text_Lambda([Entry]() { return ComputeTriageBannerText(Entry); })
+				]
+
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.VAlign(VAlign_Center)
+				.Padding(8.f, 0.f, 0.f, 0.f)
+				[
+					SNew(SButton)
+					.Text(LOCTEXT("RunTabTriageShowAll", "Show all"))
+					.OnClicked_Lambda([this, Entry]()
+					{
+						OnProblemsOnlyToggled(ECheckBoxState::Unchecked, Entry);
+
+						return FReply::Handled();
+					})
+				]
 			]
 		]
 
 		+ SVerticalBox::Slot()
 		.FillHeight(1.f)
 		[
-			SNew(SSplitter)
-			.Orientation(Orient_Horizontal)
+			BuildManifestTree(Entry)
+		]
 
-			+ SSplitter::Slot()
-			.Value(0.45f)
-			[
-				BuildManifestTree(Entry)
-			]
-
-			+ SSplitter::Slot()
-			.Value(0.55f)
-			[
-				BuildRunLog(Entry)
-			]
+		+ SVerticalBox::Slot()
+		.AutoHeight()
+		.Padding(0.f, 4.f, 0.f, 0.f)
+		[
+			TimelineDrawer
 		]
 	];
 }
@@ -1310,12 +2191,29 @@ void SModularTestRunTabs::RebuildTabStrip()
 	[
 		SNew(SCheckBox)
 		.Style(FAppStyle::Get(), "ToggleButtonCheckbox")
-		.ToolTipText(LOCTEXT("TestsTabTooltip", "Browse and select tests"))
+		.ToolTipText(LOCTEXT("TestsTabTooltip", "Browse, select and run tests"))
 		.IsChecked(this, &SModularTestRunTabs::GetTestsTabCheckState)
 		.OnCheckStateChanged(this, &SModularTestRunTabs::OnTestsTabSelected)
 		[
-			SNew(STextBlock)
-			.Text(LOCTEXT("TestsTabLabel", "Tests"))
+			SNew(SHorizontalBox)
+
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.VAlign(VAlign_Center)
+			.Padding(0.f, 0.f, 4.f, 0.f)
+			[
+				// The only iconed, permanent tab: a place label, not an action, so it cannot read as immediate dispatch.
+				SNew(SImage)
+				.Image(FAppStyle::Get().GetBrush("AutomationTools.TestAutomation"))
+			]
+
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.VAlign(VAlign_Center)
+			[
+				SNew(STextBlock)
+				.Text(LOCTEXT("TestsTabLabel", "All tests"))
+			]
 		]
 	];
 
