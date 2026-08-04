@@ -183,6 +183,7 @@ public class DataStoreTableLogService : PollingService<DataStoreTableLogServiceP
 
 			{
 				using TelemetrySpan span = _tracer.BuildDataStoreSpan("datastore.reconcileRemotePrefixes").SetAttribute("operation.name", "datastore.reconcileRemotePrefixes").SetAttribute("tableType", type.ToString());
+				ConcurrentBag<Task> pendingHydrationTasks = new ConcurrentBag<Task>();
 				await Parallel.ForEachAsync(_objectStore.EnumeratePrefixesWithFilesAsync(type, token), new ParallelOptions { CancellationToken = token, MaxDegreeOfParallelism = _settings.CurrentValue.MaxParallelReconcileTasks }, async (listing, innertoken) =>
 				{
 					KeyspaceId keyspaceId = listing.Keyspace;
@@ -203,7 +204,8 @@ public class DataStoreTableLogService : PollingService<DataStoreTableLogServiceP
 					if (shouldHydrate)
 					{
 						//_logger.LogInformation("Hydrating log entries in {Type} {Keyspace} {Prefix}", type, keyspaceId, prefix);
-						await HydratePrefixAsync(type, keyspaceId, prefix, innertoken);
+						// we start all the hydration tasks in parallel and wait for them after wards
+						pendingHydrationTasks.Add(HydratePrefixAsync(type, keyspaceId, prefix, innertoken));
 					}
 
 					//_logger.LogInformation("Finished processing log entries for {Type} {Namespace} {Prefix}", type, ns, prefix);
@@ -212,11 +214,14 @@ public class DataStoreTableLogService : PollingService<DataStoreTableLogServiceP
 				});
 
 				span.SetAttribute("countOfPrefixes", countOfRemotePrefixes);
+
+				await Task.WhenAll(pendingHydrationTasks);
 			}
 
 			{
 				using TelemetrySpan span = _tracer.BuildDataStoreSpan("datastore.reconcileLocalPrefixes").SetAttribute("operation.name", "datastore.reconcileLocalPrefixes").SetAttribute("tableType", type.ToString());
 				// verify consistency on any prefix that only exists locally
+				ConcurrentBag<Task> pendingHydrationTasks = new ConcurrentBag<Task>();
 				await Parallel.ForEachAsync(FilesystemDataStoreTableLog.EnumeratePrefixes(_settings, type, token), token,
 					async (tuple, innertoken) =>
 					{
@@ -242,7 +247,7 @@ public class DataStoreTableLogService : PollingService<DataStoreTableLogServiceP
 							//_logger.LogInformation("Hydrating log entries in {Type} {Keyspace} {Prefix}", type, keyspaceId, prefix);
 							if (shouldHydrate)
 							{
-								await HydratePrefixAsync(type, keyspaceId, prefix, innertoken);
+								pendingHydrationTasks.Add(HydratePrefixAsync(type, keyspaceId, prefix, innertoken));
 							}
 
 							//_logger.LogInformation("Finished processing log entries for {Type} {Keyspace} {Prefix}", type, keyspaceId, prefix);
@@ -253,6 +258,8 @@ public class DataStoreTableLogService : PollingService<DataStoreTableLogServiceP
 					}
 				);
 				span.SetAttribute("countOfPrefixes", countOfLocalPrefixes);
+
+				await Task.WhenAll(pendingHydrationTasks);
 			}
 			
 			_logger.LogInformation("Done reconciling table type \"{TableType}\"", type);
