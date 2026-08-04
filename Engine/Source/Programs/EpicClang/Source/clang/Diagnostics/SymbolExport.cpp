@@ -7,7 +7,13 @@
 #include "clang/AST/DeclCXX.h"
 #include "clang/Basic/DiagnosticSema.h"
 #include "clang/Basic/SourceManager.h"
+#include "clang/Lex/PPCallbacks.h"
+#include "clang/Lex/Preprocessor.h"
 #include "clang/Sema/Sema.h"
+#include "llvm/ADT/DenseMap.h"
+#include "llvm/ADT/SmallVector.h"
+
+#include <mutex>
 
 using namespace clang;
 
@@ -38,6 +44,97 @@ bool hasExplicitExportAttr(const Decl *D) {
       T->getVisibility() != TypeVisibilityAttr::Hidden)
     return true;
   return false;
+}
+
+// Holds the members whose export annotation cannot be judged when their class
+// completes, and reports them once the whole translation unit has been seen. The
+// state hangs off the Preprocessor as a PPCallbacks so that it is destroyed with
+// the translation unit that owns it, which is what keeps concurrent parses (for
+// example in clangd) from sharing it. It overrides no callbacks; the base class
+// is only how the Preprocessor takes ownership.
+class SymbolExportTracker : public PPCallbacks {
+public:
+  explicit SymbolExportTracker(const Preprocessor &PP);
+  ~SymbolExportTracker() override;
+
+  void deferInlineMember(const CXXMethodDecl *MD) { Pending.push_back(MD); }
+  void emitPending(Sema &S);
+
+private:
+  const Preprocessor &PP;
+  llvm::SmallVector<const CXXMethodDecl *, 16> Pending;
+};
+
+// The trackers are owned by their Preprocessors, but the checks reach them by
+// Sema, and this registry provides that lookup. Only the registry is shared
+// across concurrent parses, so only it needs locking.
+std::mutex &registryMutex() {
+  static std::mutex M;
+  return M;
+}
+
+llvm::DenseMap<const Preprocessor *, SymbolExportTracker *> &registry() {
+  static llvm::DenseMap<const Preprocessor *, SymbolExportTracker *> R;
+  return R;
+}
+
+SymbolExportTracker::SymbolExportTracker(const Preprocessor &PP) : PP(PP) {
+  std::lock_guard<std::mutex> Lock(registryMutex());
+  registry()[&PP] = this;
+}
+
+SymbolExportTracker::~SymbolExportTracker() {
+  std::lock_guard<std::mutex> Lock(registryMutex());
+  registry().erase(&PP);
+}
+
+SymbolExportTracker *getTracker(Sema &S) {
+  std::lock_guard<std::mutex> Lock(registryMutex());
+  auto It = registry().find(&S.getPreprocessor());
+  return It == registry().end() ? nullptr : It->second;
+}
+
+// Returns true when a consumer that includes the file holding DeclLoc also gets
+// the body at DefLoc, which is the case when the body's file is that same file or
+// one it includes, directly or indirectly. Walking outwards from the body is what
+// separates the two: a body in a source file is reached only through the file
+// being compiled, which is nothing a consumer includes. Testing the chain rather
+// than the file being compiled is what a unity build needs, because there the
+// body's source file is itself included by a generated translation unit.
+bool isVisibleFromDeclaringFile(const SourceManager &SM, SourceLocation DeclLoc,
+                                SourceLocation DefLoc) {
+  const FileID DeclFile = SM.getFileID(DeclLoc);
+  SourceLocation Loc = DefLoc;
+  while (Loc.isValid()) {
+    const FileID File = SM.getFileID(Loc);
+    if (File == DeclFile)
+      return true;
+    Loc = SM.getIncludeLoc(File);
+  }
+  return false;
+}
+
+void SymbolExportTracker::emitPending(Sema &S) {
+  const SourceManager &SM = S.getSourceManager();
+  for (const CXXMethodDecl *MD : Pending) {
+    // No definition anywhere in this translation unit means the body is in some
+    // other source file, which no consumer of the header sees. The export is
+    // what lets them link, so it is needed.
+    const FunctionDecl *Def = MD->getDefinition();
+    if (!Def)
+      continue;
+    // A definition the declaring header does not carry is equally invisible: it
+    // belongs to a source file, and the export is again the only thing a consumer
+    // can link against.
+    const SourceLocation DeclLoc = SM.getExpansionLoc(MD->getLocation());
+    const SourceLocation DefLoc = SM.getExpansionLoc(Def->getLocation());
+    if (!isVisibleFromDeclaringFile(SM, DeclLoc, DefLoc))
+      continue;
+    // The header carries the definition, so every consumer already has the body
+    // and the export adds nothing.
+    S.Diag(MD->getLocation(), diag::warn_export_unneeded_member) << MD << 0;
+  }
+  Pending.clear();
 }
 
 // Warns when a member function's export annotation has no benefit. Only an
@@ -76,6 +173,41 @@ void checkExportedMember(Sema &S, const CXXRecordDecl *RD,
   const unsigned Reason = MD->isPureVirtual() ? 1
                           : (ClassIsTemplate || MethodIsTemplate) ? 2
                                                                   : 0;
+
+  // A constructor or destructor of a class that has a vptr is the exception to
+  // the whole idea that an inline body makes an export redundant. Such a body
+  // stores the class's vptrs, so a consumer that inlines it needs the class's
+  // vftable, and a class exported per member never exports one. The annotation is
+  // what keeps the body from being inlined into a consumer at all, so removing it
+  // does not remove a redundancy, it breaks the link. Measured with MSVC 19.51 on
+  // a class with three vptrs: annotated, the consumer calls the imported
+  // constructor and references no vftable; unannotated, the consumer is left with
+  // one unresolved vftable reference per vptr.
+  //
+  // Where the body is written does not enter into it, so this is settled here
+  // rather than deferred to the end of the translation unit: a body the header
+  // carries is one a consumer can inline, and a body in a source file is one it
+  // can only link against, and the annotation is needed either way.
+  //
+  // Templates are not affected: their vftables are emitted, as COMDATs, in every
+  // translation unit that instantiates them, so nothing has to be imported.
+  if (Reason == 0 &&
+      (isa<CXXConstructorDecl>(MD) || isa<CXXDestructorDecl>(MD)) &&
+      (RD->isPolymorphic() || RD->getNumVBases() > 0))
+    return;
+
+  // Reaching here on the strength of the inline specifier alone says nothing
+  // about where the body is: the specifier is written on the declaration, and a
+  // declaration with no body in the class may still be defined in a source file,
+  // where the export is the only thing a consumer can link against. Hold it
+  // until the end of the translation unit, which settles the question. A body
+  // written in the class, including a defaulted or deleted one, needs no wait.
+  if (Reason == 0 && !MD->isThisDeclarationADefinition()) {
+    if (SymbolExportTracker *T = getTracker(S))
+      T->deferInlineMember(MD);
+    return;
+  }
+
   S.Diag(Loc, diag::warn_export_unneeded_member) << MD << Reason;
 }
 
@@ -83,6 +215,23 @@ void checkExportedMember(Sema &S, const CXXRecordDecl *RD,
 
 namespace clang {
 namespace unreal {
+
+void registerSymbolExportTracker(Sema &S) {
+  // A callback on the Preprocessor costs a virtual call on every preprocessor
+  // event, so it is not installed for the overwhelmingly common case of a build
+  // that leaves this off. A member deferred with no tracker present is dropped,
+  // which errs towards silence rather than towards a warning we cannot justify.
+  if (S.getDiagnostics().isIgnored(diag::warn_export_unneeded_member,
+                                   SourceLocation()))
+    return;
+  S.getPreprocessor().addPPCallbacks(
+      std::make_unique<SymbolExportTracker>(S.getPreprocessor()));
+}
+
+void finishSymbolExportChecks(Sema &S) {
+  if (SymbolExportTracker *T = getTracker(S))
+    T->emitPending(S);
+}
 
 void checkSymbolExport(Sema &S, const CXXRecordDecl *RD) {
   if (!RD || !RD->isThisDeclarationADefinition())

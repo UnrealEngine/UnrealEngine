@@ -107,6 +107,25 @@ bool argsContainMinimalApi(const MacroArgs *Args) {
   return false;
 }
 
+// Returns true when a record lexically enclosing RD also begins after Offset in
+// FID. A reflection macro sits immediately before the record it decorates, so an
+// enclosing record that also follows the macro is nearer to it than RD is, which
+// makes that record the macro's subject rather than RD.
+bool hasEnclosingRecordAfter(const CXXRecordDecl *RD, FileID FID,
+                             unsigned Offset, const SourceManager &SM) {
+  for (const DeclContext *DC = RD->getLexicalParent(); DC;
+       DC = DC->getLexicalParent()) {
+    const auto *Outer = dyn_cast<CXXRecordDecl>(DC);
+    if (!Outer)
+      continue;
+    auto [OuterFID, OuterOffset] =
+        SM.getDecomposedExpansionLoc(Outer->getBeginLoc());
+    if (OuterFID == FID && OuterOffset > Offset)
+      return true;
+  }
+  return false;
+}
+
 // Returns true when D carries an explicitly written annotation that exports it
 // across a module boundary (__declspec(dllexport) on Windows, or non-hidden
 // visibility on other platforms). This mirrors the helper in SymbolExport.cpp and
@@ -157,6 +176,12 @@ ReflectionInfo MinimalApiTracker::lookup(const CXXRecordDecl *RD,
     for (Capture &C : It->second)
       if (!C.Consumed && C.Offset < Offset)
         Best = &C;
+    // Records are looked up as each one completes, and a nested record completes
+    // before the record enclosing it. Without this guard the nested record would
+    // claim, and consume, the macro belonging to its enclosing record, leaving
+    // the enclosing record looking unreflected.
+    if (Best && hasEnclosingRecordAfter(RD, FID, Best->Offset, SM))
+      Best = nullptr;
     if (Best) {
       Best->Consumed = true;
       Info = {/*IsReflected=*/true, Best->HasMinimalApi};

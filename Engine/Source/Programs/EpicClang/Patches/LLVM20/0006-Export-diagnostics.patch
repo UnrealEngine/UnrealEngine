@@ -1,12 +1,12 @@
 Subject: Export diagnostics
 
 ---
- clang/include/clang/Basic/DiagnosticGroups.td   | 15 +++++++++++++++
- .../include/clang/Basic/DiagnosticSemaKinds.td  | 17 +++++++++++++++++
- clang/lib/Sema/CMakeLists.txt                   |  2 ++
- clang/lib/Sema/Sema.cpp                         |  6 ++++++
- clang/lib/Sema/SemaDecl.cpp                     |  8 ++++++++
- 5 files changed, 48 insertions(+)
+ clang/include/clang/Basic/DiagnosticGroups.td  | 15 +++++++++++++++
+ .../include/clang/Basic/DiagnosticSemaKinds.td | 17 +++++++++++++++++
+ clang/lib/Sema/CMakeLists.txt                  |  2 ++
+ clang/lib/Sema/Sema.cpp                        | 18 ++++++++++++++++++
+ clang/lib/Sema/SemaDecl.cpp                    |  8 ++++++++
+ 5 files changed, 60 insertions(+)
 
 diff --git a/clang/include/clang/Basic/DiagnosticGroups.td b/clang/include/clang/Basic/DiagnosticGroups.td
 index af57a42b1ec5..5dfd647b3164 100644
@@ -71,18 +71,19 @@ index 19cf3a2db00f..7ec39c8ee8ae 100644
    CheckExprLifetime.cpp
    CodeCompleteConsumer.cpp
 diff --git a/clang/lib/Sema/Sema.cpp b/clang/lib/Sema/Sema.cpp
-index 840dfa5f2ce2..620c9262f7e2 100644
+index 840dfa5f2ce2..c9226242d6ae 100644
 --- a/clang/lib/Sema/Sema.cpp
 +++ b/clang/lib/Sema/Sema.cpp
-@@ -29,6 +29,7 @@
+@@ -29,6 +29,8 @@
  #include "clang/Basic/PartialDiagnostic.h"
  #include "clang/Basic/SourceManager.h"
  #include "clang/Basic/TargetInfo.h"
 +#include "clang/Diagnostics/MinimalApi.h"
++#include "clang/Diagnostics/SymbolExport.h"
  #include "clang/Lex/HeaderSearch.h"
  #include "clang/Lex/HeaderSearchOptions.h"
  #include "clang/Lex/Preprocessor.h"
-@@ -316,6 +317,11 @@ void Sema::addImplicitTypedef(StringRef Name, QualType T) {
+@@ -316,6 +318,15 @@ void Sema::addImplicitTypedef(StringRef Name, QualType T) {
  }
  
  void Sema::Initialize() {
@@ -91,9 +92,27 @@ index 840dfa5f2ce2..620c9262f7e2 100644
 +  // the -Wunreal-engine-minimal-api reflected-type diagnostic is enabled.
 +  clang::unreal::registerMinimalApiTracker(*this);
 +
++  // Install the per-translation-unit state that holds the symbol-export checks
++  // which cannot be decided when a class completes.
++  clang::unreal::registerSymbolExportTracker(*this);
++
    // Create BuiltinVaListDecl *before* ExternalSemaSource::InitializeSema(this)
    // because during initialization ASTReader can emit globals that require
    // name mangling. And the name mangling uses BuiltinVaListDecl.
+@@ -1210,6 +1221,13 @@ void Sema::ActOnEndOfTranslationUnit() {
+     // enabled->disabled-call diagnostics.
+     if (AutoRTFMModeTracker)
+       AutoRTFMModeTracker->Finalize(*this);
++
++    // Emit the symbol-export diagnostics that turn on where a member's
++    // definition is. An inline-specified declaration with no body in the class
++    // may be defined in a header, where every consumer has it, or in a source
++    // file, where the export is what lets consumers link; only the whole
++    // translation unit distinguishes the two.
++    clang::unreal::finishSymbolExportChecks(*this);
+   } else {
+     // If we are building a TU prefix for serialization, it is safe to transfer
+     // these over, even though they are not parsed. The end of the TU should be
 diff --git a/clang/lib/Sema/SemaDecl.cpp b/clang/lib/Sema/SemaDecl.cpp
 index e4cfa8d15fa8..e08ec893dc40 100644
 --- a/clang/lib/Sema/SemaDecl.cpp
