@@ -5,8 +5,8 @@
 #include "Containers/Array.h"
 #include "Containers/Map.h"
 #include "Containers/UnrealString.h"
-#include "HAL/CriticalSection.h"
 #include "Internationalization/IPackageLocalizationCache.h"
+#include "Misc/TransactionallySafeCriticalSection.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/Tuple.h"
 #include "UObject/Class.h"
@@ -86,7 +86,7 @@ private:
 
 private:
 	/** Critical section preventing concurrent access to our data. */
-	mutable FCriticalSection LocalizedPackagesCS;
+	mutable FTransactionallySafeCriticalSection LocalizedPackagesCS;
 
 	/** A pointer to our owner cache. */
 	FPackageLocalizationCache* OwnerCache;
@@ -178,7 +178,7 @@ protected:
 
 protected:
 	/** Critical section preventing concurrent access to our data. */
-	mutable FCriticalSection LocalizedCachesCS;
+	mutable FTransactionallySafeCriticalSection LocalizedCachesCS;
 
 	/** Pointer to the culture specific cache for the current culture. */
 	TSharedPtr<FPackageLocalizationCultureCache> CurrentCultureCache;

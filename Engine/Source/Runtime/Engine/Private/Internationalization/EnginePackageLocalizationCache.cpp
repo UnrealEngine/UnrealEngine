@@ -4,6 +4,7 @@
 #include "HAL/FileManager.h"
 #include "Modules/ModuleManager.h"
 #include "Misc/PackageName.h"
+#include "Misc/ScopeLock.h"
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/ARFilter.h"
 #include "AssetRegistry/AssetRegistryModule.h"
@@ -149,7 +150,7 @@ void FEnginePackageLocalizationCache::HandleAssetAdded(const FAssetData& InAsset
 	}
 	FNameBuilder PackageName(InAssetData.PackageName);
 
-	FScopeLock Lock(&LocalizedCachesCS);
+	UE::TScopeLock Lock(LocalizedCachesCS);
 
 	for (auto& CultureCachePair : AllCultureCaches)
 	{
@@ -165,7 +166,7 @@ void FEnginePackageLocalizationCache::HandleAssetRemoved(const FAssetData& InAss
 {
 	FNameBuilder PackageName(InAssetData.PackageName);
 
-	FScopeLock Lock(&LocalizedCachesCS);
+	UE::TScopeLock Lock(LocalizedCachesCS);
 
 	for (auto& CultureCachePair : AllCultureCaches)
 	{
@@ -183,7 +184,7 @@ void FEnginePackageLocalizationCache::HandleAssetRenamed(const FAssetData& InAss
 	const FStringView OldPackageName = FPackageName::ObjectPathToPackageName(FStringView(InOldObjectPath));
 	FNameBuilder NewPackageName(InAssetData.PackageName);
 
-	FScopeLock Lock(&LocalizedCachesCS);
+	UE::TScopeLock Lock(LocalizedCachesCS);
 
 	for (auto& CultureCachePair : AllCultureCaches)
 	{

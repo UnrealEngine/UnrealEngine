@@ -29,7 +29,7 @@ FPackageLocalizationCultureCache::FPackageLocalizationCultureCache(FPackageLocal
 
 void FPackageLocalizationCultureCache::ConditionalUpdateCache()
 {
-	FScopeLock Lock(&LocalizedPackagesCS);
+	UE::TScopeLock Lock(LocalizedPackagesCS);
 	ConditionalUpdateCache_NoLock();
 }
 
@@ -67,7 +67,7 @@ void FPackageLocalizationCultureCache::ConditionalUpdateCache_NoLock()
 
 void FPackageLocalizationCultureCache::AddRootSourcePath(const FString& InRootPath)
 {
-	FScopeLock Lock(&LocalizedPackagesCS);
+	UE::TScopeLock Lock(LocalizedPackagesCS);
 
 	// Add this to the list of paths to process - it will get picked up the next time the cache is updated
 	PendingSourceRootPathsToSearch.AddUnique(InRootPath);
@@ -75,7 +75,7 @@ void FPackageLocalizationCultureCache::AddRootSourcePath(const FString& InRootPa
 
 void FPackageLocalizationCultureCache::RemoveRootSourcePath(const FString& InRootPath)
 {
-	FScopeLock Lock(&LocalizedPackagesCS);
+	UE::TScopeLock Lock(LocalizedPackagesCS);
 
 	// Remove it from the pending list
 	PendingSourceRootPathsToSearch.Remove(InRootPath);
@@ -119,7 +119,7 @@ bool FPackageLocalizationCultureCache::AddPackage(const FStringView InPackageNam
 
 	const FName LocalizedPackageName(InPackageName);
 
-	FScopeLock Lock(&LocalizedPackagesCS);
+	UE::TScopeLock Lock(LocalizedPackagesCS);
 
 	// Is this package for a localized path that we care about
 	for (const auto& SourcePathToLocalizedPathsPair : SourcePathsToLocalizedPaths)
@@ -149,7 +149,7 @@ bool FPackageLocalizationCultureCache::AddPackage(const FStringView InPackageNam
 bool FPackageLocalizationCultureCache::RemovePackage(const FStringView InPackageName)
 {
 	const FName PackageName(InPackageName);
-	FScopeLock Lock(&LocalizedPackagesCS);
+	UE::TScopeLock Lock(LocalizedPackagesCS);
 
 	if (FPackageName::IsLocalizedPackage(InPackageName))
 	{
@@ -178,7 +178,7 @@ bool FPackageLocalizationCultureCache::RemovePackage(const FStringView InPackage
 
 void FPackageLocalizationCultureCache::Empty()
 {
-	FScopeLock Lock(&LocalizedPackagesCS);
+	UE::TScopeLock Lock(LocalizedPackagesCS);
 
 	PendingSourceRootPathsToSearch.Empty();
 	SourcePathsToLocalizedPaths.Empty();
@@ -187,7 +187,7 @@ void FPackageLocalizationCultureCache::Empty()
 
 FName FPackageLocalizationCultureCache::FindLocalizedPackageName(const FName InSourcePackageName)
 {
-	FScopeLock Lock(&LocalizedPackagesCS);
+	UE::TScopeLock Lock(LocalizedPackagesCS);
 
 	ConditionalUpdateCache_NoLock();
 
@@ -261,7 +261,7 @@ void FPackageLocalizationCache::InvalidateRootSourcePath(const FString& InRootPa
 {
 	UE_LOGF(LogPackageLocalizationCache, VeryVerbose, "Invalidating root source path '%ls'", *InRootPath);
 
-	FScopeLock Lock(&LocalizedCachesCS);
+	UE::TScopeLock Lock(LocalizedCachesCS);
 
 	for (auto& CultureCachePair : AllCultureCaches)
 	{
@@ -274,7 +274,7 @@ void FPackageLocalizationCache::InvalidateRootSourcePath(const FString& InRootPa
 
 void FPackageLocalizationCache::ConditionalUpdateCache()
 {
-	FScopeLock Lock(&LocalizedCachesCS);
+	UE::TScopeLock Lock(LocalizedCachesCS);
 
 	for (auto& CultureCachePair : AllCultureCaches)
 	{
@@ -286,7 +286,7 @@ void FPackageLocalizationCache::ConditionalUpdateCache()
 
 FName FPackageLocalizationCache::FindLocalizedPackageName(const FName InSourcePackageName)
 {
-	FScopeLock Lock(&LocalizedCachesCS);
+	UE::TScopeLock Lock(LocalizedCachesCS);
 
 	ConditionalUpdatePackageNameToAssetGroupCache_NoLock();
 
@@ -307,7 +307,7 @@ FName FPackageLocalizationCache::FindLocalizedPackageName(const FName InSourcePa
 
 FName FPackageLocalizationCache::FindLocalizedPackageNameForCulture(const FName InSourcePackageName, const FString& InCultureName)
 {
-	FScopeLock Lock(&LocalizedCachesCS);
+	UE::TScopeLock Lock(LocalizedCachesCS);
 
 	TSharedPtr<FPackageLocalizationCultureCache> CultureCache = FindOrAddCacheForCulture_NoLock(InCultureName);
 	return (CultureCache.IsValid()) ? CultureCache->FindLocalizedPackageName(InSourcePackageName) : NAME_None;
@@ -364,7 +364,7 @@ void FPackageLocalizationCache::ConditionalUpdatePackageNameToAssetGroupCache_No
 
 void FPackageLocalizationCache::HandleContentPathMounted(const FString& InAssetPath, const FString& InFilesystemPath)
 {
-	FScopeLock Lock(&LocalizedCachesCS);
+	UE::TScopeLock Lock(LocalizedCachesCS);
 
 	for (auto& CultureCachePair : AllCultureCaches)
 	{
@@ -376,7 +376,7 @@ void FPackageLocalizationCache::HandleContentPathMounted(const FString& InAssetP
 
 void FPackageLocalizationCache::HandleContentPathDismounted(const FString& InAssetPath, const FString& InFilesystemPath)
 {
-	FScopeLock Lock(&LocalizedCachesCS);
+	UE::TScopeLock Lock(LocalizedCachesCS);
 
 	for (auto& CultureCachePair : AllCultureCaches)
 	{
@@ -388,7 +388,7 @@ void FPackageLocalizationCache::HandleContentPathDismounted(const FString& InAss
 
 void FPackageLocalizationCache::HandleCultureChanged()
 {
-	FScopeLock Lock(&LocalizedCachesCS);
+	UE::TScopeLock Lock(LocalizedCachesCS);
 
 	// Clear out all current caches and re-scan for the current culture
 	CurrentCultureCache.Reset();
