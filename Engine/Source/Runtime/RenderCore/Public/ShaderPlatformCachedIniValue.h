@@ -41,6 +41,11 @@ struct FShaderPlatformCachedIniValue
 		// so instead of hitting an asser below, we detect that the request SP is the current SP, and use the CVar value that is set currently
 		if (IniPlatformName == FPlatformProperties::IniPlatformName() || ActualShaderPlatform == GMaxRHIShaderPlatform)
 		{
+			// We don't want to link the Renderer on dedicated server, so its cvars may never be registered; tolerate that and fall back to the default which should be safe as these CVars are shader-related and we never care about shaders there.
+			if (FPlatformProperties::IsServerOnly() && CVar == nullptr)
+			{
+				return Value;
+			}
 			checkf(CVar != nullptr, TEXT("Failed to find CVar %s when getting current value for FShaderPlatformCachedIniValue"), *CVarName);
 
 			CVar->GetValue(Value);
