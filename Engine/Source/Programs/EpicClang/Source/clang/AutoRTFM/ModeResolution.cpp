@@ -23,66 +23,21 @@
 #include "llvm/ADT/BitVector.h"
 #include "llvm/ADT/DenseMap.h"
 #include "llvm/ADT/DenseSet.h"
-#include "llvm/ADT/MapVector.h"
 #include "llvm/ADT/SetVector.h"
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/ADT/StringRef.h"
 #include "llvm/AutoRTFM/ImportedFunctions.h"
 #include "llvm/AutoRTFM/ParseExternalMappings.h"
 #include "llvm/Support/CommandLine.h"
-#include "llvm/Support/TimeProfiler.h"
 #include "llvm/Support/raw_ostream.h"
 
 namespace clang::AutoRTFM {
 
-namespace {
-
-// When set, the frontend skips emitting the disabled-call diagnostic.
-// Passed by callers as `-mllvm -autortfm-no-validate-disabled-calls`
-// (cl::opt registrations are process-global, so an -mllvm flag reaches
-// this opt even though the consumer is in the Clang frontend rather
-// than an LLVM pass).
-llvm::cl::opt<bool> NoValidateDisabledCallsOpt(
-    "autortfm-no-validate-disabled-calls",
-    llvm::cl::desc("Suppress the AutoRTFM disabled-call validator"),
-    llvm::cl::init(false));
-
-bool IsDisabledCallValidationSuppressed() {
-    return NoValidateDisabledCallsOpt.getValue();
-}
-
-// Mirror of NoValidateDisabledCallsOpt above, for the override-mode validator.
-llvm::cl::opt<bool> NoValidateOverrideModesOpt(
-    "autortfm-no-validate-override-modes",
-    llvm::cl::desc("Suppress the AutoRTFM virtual-override mode-mismatch "
-                   "validator"),
-    llvm::cl::init(false));
-
-bool IsOverrideModeValidationSuppressed() {
-    return NoValidateOverrideModesOpt.getValue();
-}
-
-// Mirror of NoValidateDisabledCallsOpt above, for the caller-must-be-enabled
-// validator.
-llvm::cl::opt<bool> NoValidateCallerMustBeEnabledOpt(
-    "autortfm-no-validate-caller-must-be-enabled",
-    llvm::cl::desc("Suppress the AutoRTFM caller-must-be-enabled validator"),
-    llvm::cl::init(false));
-
-bool IsCallerMustBeEnabledValidationSuppressed() {
-    return NoValidateCallerMustBeEnabledOpt.getValue();
-}
-
 // Per-function call-graph entry. The Callees vector holds every direct call
-// edge from this function to another FunctionDecl. Each edge records whether the
-// call is guaranteed open (see Edge::GuaranteedOpen), whether a guard the
-// recognizer could not classify sits on a path to it (see
-// Edge::HasUnrecognizedGuardOnPath), and the source location of the expression
-// that produced it, which lets the disabled-call validator point at the call
-// site. That expression is a CallExpr for an ordinary call, and a
-// CXXConstructExpr, CXXNewExpr or CXXDeleteExpr for one the source only implies.
-// An edge harvested from an implicit destructor CFG element takes the location
-// of whatever triggered the destruction. Populated by RecordFunctionBody.
+// edge from this function to another FunctionDecl. Each edge records whether
+// the call is guaranteed open (see Edge::GuaranteedOpen) and the source
+// location of the originating CallExpr, which lets the disabled-call validator
+// point at the call site. Populated by RecordFunctionBody.
 struct CallGraphEntry {
     struct Edge {
         const FunctionDecl* Callee = nullptr;
@@ -166,120 +121,72 @@ struct WrapperInfo {
     QueryInfo Inner;
 };
 
-// Per-tracker memo of the wrapper analysis, keyed by the annotated function.
-// Every path that resolves a wrapper goes through it, so a body is analyzed
-// once and a cycle among wrappers terminates. See GetWrapperInfo.
-using WrapperInfoCache = llvm::DenseMap<const FunctionDecl*, WrapperInfo>;
+struct ModeTracker::Impl {
+    // Resolved AutoRTFM mode for each FunctionDecl whose mode is settled, that
+    // is, no longer infer. This resolved-mode table is the tracker's cache of
+    // final modes, keyed by canonical FunctionDecl and kept beside the AST
+    // rather than stored on the FunctionDecl itself. An entry is written when
+    // infer resolution freezes a mode, when an external -autortfm-mappings file
+    // disables a function, or when a previously queried non-infer declared mode
+    // is cached to avoid re-work. An absent entry means no mode is recorded
+    // here, so the declared mode from GetMode() is authoritative. Other comments
+    // refer to this as the resolved-mode table.
+    llvm::DenseMap<const FunctionDecl*, autortfm_mode> ResolvedModes;
 
-// Classifies a FunctionDecl into one of the kinds the AutoRTFM diagnostic
-// messages distinguish ("function" / "copy constructor" / "destructor" /
-// ...). The integer is consumed by the %select{...} fields in the diagnostic
-// definitions and must stay in sync with their option order.
-//
-// The "lambda" kind is reserved for a closure type's call operator, where
-// the bare function name printed by clang ("(lambda at ...)") gives the
-// user no clue what kind of call this is. Implicit special members of a
-// closure type still classify as "copy constructor" / "destructor" / etc.
-// because that disambiguation is what's actually useful in the diagnostic.
-enum AutoRTFMFunctionDeclKind : unsigned {
-    FDK_Function = 0,
-    FDK_Lambda = 1,
-    FDK_DefaultConstructor = 2,
-    FDK_CopyConstructor = 3,
-    FDK_MoveConstructor = 4,
-    FDK_Constructor = 5,
-    FDK_Destructor = 6,
-    FDK_CopyAssignmentOperator = 7,
-    FDK_MoveAssignmentOperator = 8,
+    // Call-graph entry per function whose body has been seen. Populated
+    // by RecordFunctionBody.
+    llvm::DenseMap<const FunctionDecl*, CallGraphEntry> CallGraph;
+
+    // For diagnostics: maps each function inferred-to-disable to the
+    // callee edge that caused it. Walked from caller to root explicitly-
+    // disabled function to produce the chain of notes attached to the
+    // enabled->disabled-call diagnostic.
+    llvm::DenseMap<const FunctionDecl*, const FunctionDecl*> InferredDisableReason;
+
+    // Cache of [[clang::autortfm_inlined_query]] annotated wrapper
+    // analyses. Populated on first lookup per wrapper. Unrecognized
+    // entries are cached so misuse diagnostics are only emitted once.
+    llvm::DenseMap<const FunctionDecl*, WrapperInfo> WrapperCache;
+
+    // Sema pointer set when the tracker is constructed via
+    // GetModeTracker. Used by the on-demand resolver to force-instantiate
+    // function template specializations whose bodies have not yet been
+    // materialized.
+    Sema* OwningSema = nullptr;
+
+    // Set to true once Finalize has run at least once. Subsequent
+    // RecordFunctionBody calls (for instance from late template
+    // instantiation) trigger lazy resolution via ResolveMode rather than
+    // queueing for a future infer-mode resolution pass.
+    bool Finalized = false;
+
+    // Set to true whenever the call graph is mutated, and cleared by Finalize.
+    // Only Finalize consumes it, to sweep the global remainder of infer
+    // functions that were never queried on demand.
+    bool CallGraphDirty = false;
+
+    // Functions whose closure resolution is currently in progress. ResolveMode
+    // marks them across its DriveClosure and ResolveInferModes critical
+    // section. Driving forces template instantiations, and instantiating can
+    // re-enter constant-expression evaluation for an NSDMI or a default
+    // argument body, which calls back into ResolveMode. A re-entrant query that
+    // lands on a function already in progress returns the safe enable default
+    // rather than recursing, and a nested DriveClosure that reaches one marks
+    // its closure incomplete instead of re-driving it. The outer pass freezes
+    // the real answer once its closure is complete.
+    llvm::DenseSet<const FunctionDecl*> InProgress;
+
+    // Parsed -autortfm-mappings, populated once in the ModeTracker
+    // constructor. Consulted per-FD via ResolveMode / CurrentMode.
+    llvm::AutoRTFM::FExternalMappings ExternalMappings;
+
+    // MangleContext used to map FunctionDecls to mangled names when
+    // consulting ExternalMappings. Lazily created on first need to
+    // avoid the cost when no -autortfm-mappings files were supplied.
+    std::unique_ptr<MangleContext> Mangler;
 };
 
-unsigned ClassifyFunctionDecl(const FunctionDecl* FD) {
-    if (!FD) {
-        return FDK_Function;
-    }
-    if (const auto* Ctor = dyn_cast<CXXConstructorDecl>(FD)) {
-        if (Ctor->isDefaultConstructor()) return FDK_DefaultConstructor;
-        if (Ctor->isCopyConstructor())    return FDK_CopyConstructor;
-        if (Ctor->isMoveConstructor())    return FDK_MoveConstructor;
-        return FDK_Constructor;
-    }
-    if (isa<CXXDestructorDecl>(FD)) {
-        return FDK_Destructor;
-    }
-    if (const auto* MD = dyn_cast<CXXMethodDecl>(FD)) {
-        if (MD->isCopyAssignmentOperator()) return FDK_CopyAssignmentOperator;
-        if (MD->isMoveAssignmentOperator()) return FDK_MoveAssignmentOperator;
-        const CXXRecordDecl* Parent = MD->getParent();
-        if (Parent && Parent->isLambda() &&
-            MD->getOverloadedOperator() == OO_Call) {
-            return FDK_Lambda;
-        }
-    }
-    return FDK_Function;
-}
-
-// True iff `D` or any enclosing decl (lexical or semantic parent) carries
-// AutoRTFMOverrideMayDisable. Matches the propagation rules used by
-// [[clang::autortfm]] and [[clang::autortfm_no_sanitize]].
-bool DeclOrEnclosingHasMayDisable(const Decl* D) {
-    if (!D) {
-        return false;
-    }
-    llvm::SmallPtrSet<const Decl*, 8> Visited;
-    llvm::SmallVector<const Decl*, 8> Current;
-    llvm::SmallVector<const Decl*, 8> Next;
-    Current.push_back(D);
-    Visited.insert(D);
-    while (!Current.empty()) {
-        for (const Decl* Cur : Current) {
-            if (Cur->hasAttr<AutoRTFMOverrideMayDisableAttr>()) {
-                return true;
-            }
-        }
-        auto Push = [&](const DeclContext* DC) {
-            if (const Decl* P = dyn_cast_if_present<Decl>(DC)) {
-                if (Visited.insert(P).second) {
-                    Next.push_back(P);
-                }
-            }
-        };
-        for (const Decl* Cur : Current) {
-            if (const auto* DCDecl = dyn_cast<DeclContext>(Cur)) {
-                Push(DCDecl->getLexicalParent());
-                Push(DCDecl->getParent());
-            }
-        }
-        Current.swap(Next);
-        Next.clear();
-    }
-    return false;
-}
-
-// True iff `MD`, any virtual it transitively overrides, or any decl
-// enclosing such a virtual carries AutoRTFMOverrideMayDisable. The opt-in
-// is therefore inherited down the override chain: a multi-level hierarchy
-// only needs the attribute on the topmost permitting base.
-bool BaseChainPermitsDisable(const CXXMethodDecl* MD) {
-    if (!MD) {
-        return false;
-    }
-    llvm::SmallPtrSet<const CXXMethodDecl*, 8> Visited;
-    llvm::SmallVector<const CXXMethodDecl*, 8> Worklist;
-    Worklist.push_back(MD);
-    while (!Worklist.empty()) {
-        const CXXMethodDecl* Cur = Worklist.pop_back_val();
-        if (!Cur || !Visited.insert(Cur).second) {
-            continue;
-        }
-        if (DeclOrEnclosingHasMayDisable(Cur)) {
-            return true;
-        }
-        for (const CXXMethodDecl* Up : Cur->overridden_methods()) {
-            Worklist.push_back(Up);
-        }
-    }
-    return false;
-}
+namespace {
 
 // If `E` (after looking through `IgnoreParenCasts`) refers to an
 // EnumConstantDecl, returns it. Used to detect an `autortfm_status_*`
@@ -382,10 +289,31 @@ QueryInfo ClassifyDirectQueryCall(const CallExpr* Call) {
     return {};
 }
 
-// Forward decl. QueryOfCall and AnalyzeWrapperBody are mutually recursive,
-// because resolving a call to a wrapper means analyzing that wrapper's body,
-// and a wrapper's body can query another wrapper in turn.
-QueryInfo QueryOfCall(const CallExpr* Call, WrapperInfoCache& Cache);
+// Forward decl so ClassifyQueryCall can call into AnalyzeWrapperBody,
+// which is defined below (and itself calls back into ClassifyQueryCall).
+WrapperInfo AnalyzeWrapperBody(const FunctionDecl* FD);
+
+// Classifies a CallExpr as either a direct C-API query or a call to a
+// [[clang::autortfm_inlined_query]] wrapper with Direct pattern (in which
+// case we report the wrapper's inner C-API query).
+QueryInfo ClassifyQueryCall(const CallExpr* Call) {
+    QueryInfo Direct = ClassifyDirectQueryCall(Call);
+    if (Direct.Shape != QueryShape::None) {
+        return Direct;
+    }
+    if (!Call) {
+        return {};
+    }
+    const auto* Callee = dyn_cast_if_present<FunctionDecl>(Call->getCalleeDecl());
+    if (!Callee || !Callee->hasAttr<AutoRTFMInlinedQueryAttr>()) {
+        return {};
+    }
+    WrapperInfo Inner = AnalyzeWrapperBody(Callee);
+    if (Inner.Pattern == WrapperPattern::Direct) {
+        return Inner.Inner;
+    }
+    return {};
+}
 
 // Inspects the body of a [[clang::autortfm_inlined_query]] annotated
 // function to determine which wrapper pattern it implements. Recognizes:
@@ -402,10 +330,7 @@ QueryInfo QueryOfCall(const CallExpr* Call, WrapperInfoCache& Cache);
 // the direct C-API call.
 //
 // Returns WrapperInfo::Pattern == Unrecognized for anything else.
-//
-// Reached only through GetWrapperInfo, which is what makes the recursion
-// terminate on a wrapper that queries its way back to itself.
-WrapperInfo AnalyzeWrapperBody(const FunctionDecl* FD, WrapperInfoCache& Cache) {
+WrapperInfo AnalyzeWrapperBody(const FunctionDecl* FD) {
     WrapperInfo Info;
     if (!FD || !FD->hasBody()) {
         return Info;
@@ -423,7 +348,7 @@ WrapperInfo AnalyzeWrapperBody(const FunctionDecl* FD, WrapperInfoCache& Cache) 
             const auto* Inner = dyn_cast_if_present<CallExpr>(
                 Ret->getRetValue() ? Ret->getRetValue()->IgnoreParenCasts()
                                    : nullptr);
-            QueryInfo Q = QueryOfCall(Inner, Cache);
+            QueryInfo Q = ClassifyQueryCall(Inner);
             if (Q.Shape != QueryShape::None) {
                 Info.Pattern = WrapperPattern::Direct;
                 Info.Inner = Q;
@@ -437,7 +362,7 @@ WrapperInfo AnalyzeWrapperBody(const FunctionDecl* FD, WrapperInfoCache& Cache) 
             const auto* CondE = dyn_cast_if_present<Expr>(If->getCond());
             const auto* Cond = dyn_cast_if_present<CallExpr>(
                 CondE ? CondE->IgnoreParenImpCasts() : nullptr);
-            QueryInfo Q = QueryOfCall(Cond, Cache);
+            QueryInfo Q = ClassifyQueryCall(Cond);
             if (Q.Shape == QueryShape::None) {
                 continue;
             }
@@ -477,31 +402,48 @@ WrapperInfo AnalyzeWrapperBody(const FunctionDecl* FD, WrapperInfoCache& Cache) 
     return Info;
 }
 
-// Read-through accessor for the per-tracker wrapper cache. On a miss runs
-// AnalyzeWrapperBody and caches the result, Unrecognized answers included. The
-// returned reference is invalidated by a later insertion into the cache that
-// triggers a rehash.
-//
-// The entry is created before the analysis runs, holding the default
-// Unrecognized pattern while it does. A wrapper whose body queries its way back
-// to itself, directly or through another wrapper, then reads that placeholder
-// and stops, where otherwise AnalyzeWrapperBody and QueryOfCall would recurse
-// until the stack ran out. Unrecognized is also the correct pattern for such a
-// wrapper, a cycle being precisely a body that never bottoms out at a C-API
-// query.
-const WrapperInfo& GetWrapperInfo(WrapperInfoCache& Cache,
-                                  const FunctionDecl* FD) {
-    auto [It, Inserted] = Cache.try_emplace(FD);
-    if (!Inserted) {
-        return It->second;
+// Read-through accessor for the per-tracker WrapperCache. On a miss
+// runs AnalyzeWrapperBody and caches the result (including Unrecognized
+// entries). The returned reference is invalidated by a later insertion
+// into the cache that triggers a rehash.
+const WrapperInfo& GetWrapperInfo(
+    llvm::DenseMap<const FunctionDecl*, WrapperInfo>& Cache,
+    const FunctionDecl* FD) {
+    auto It = Cache.find(FD);
+    if (It == Cache.end()) {
+        It = Cache.try_emplace(FD, AnalyzeWrapperBody(FD)).first;
     }
-    // Analyzing FD can insert into the cache and invalidate It, so the result
-    // is written back through a fresh lookup.
-    const WrapperInfo Info = AnalyzeWrapperBody(FD, Cache);
-    WrapperInfo& Slot = Cache[FD];
-    Slot = Info;
-    return Slot;
+    return It->second;
 }
+
+}  // namespace
+
+ModeTracker::ModeTracker(Sema& S) : impl_(std::make_unique<Impl>()) {
+    impl_->OwningSema = &S;
+
+    // Parse -autortfm-mappings up front so per-FD mode resolution can
+    // consult the result directly via ExternalMappings.IsDisabled(...).
+    // Parsing once here also gives us a deterministic point to surface
+    // any parse errors as a Clang diagnostic, rather than relying on the
+    // LLVM-side reader in BackendUtil to be the only error path.
+    ASTContext& Ctx = S.getASTContext();
+    const auto& Paths = Ctx.getLangOpts().AutoRTFMFunctionMappingFiles;
+    if (!Paths.empty()) {
+        FileManager& FM = Ctx.getSourceManager().getFileManager();
+        auto Parsed = llvm::AutoRTFM::ParseExternalMappings(
+            FM.getVirtualFileSystem(), Paths);
+        if (Parsed) {
+            impl_->ExternalMappings = std::move(*Parsed);
+        } else {
+            S.getDiagnostics().Report(
+                diag::err_autortfm_error_reading_mapping_files)
+                << llvm::toString(Parsed.takeError());
+        }
+    }
+}
+ModeTracker::~ModeTracker() = default;
+
+namespace {
 
 // Single AST walk over a function body that collects everything the rest
 // of RecordFunctionBody needs from the AST:
@@ -822,13 +764,13 @@ private:
 };
 
 // Recognizes a CallExpr whose ultimate target is an AutoRTFM closed-sense
-// query, looking through `[[clang::autortfm_inlined_query]]` Direct wrappers if
-// necessary. Returns the underlying QueryInfo, or {} if the callee is not a
-// recognized query. One wrapper is resolved here and any it wraps in turn are
-// resolved by its own analysis, so a chain of wrappers ending at a C-API query
-// is recognized however deep it is. Lazily populates `WrapperCache` for every
-// wrapper encountered for the first time.
-QueryInfo QueryOfCall(const CallExpr* Call, WrapperInfoCache& WrapperCache) {
+// query, looking through a single layer of `[[clang::autortfm_inlined_query]]`
+// Direct wrapper if necessary. Returns the underlying QueryInfo, or {} if the
+// callee is not a recognized query. Lazily populates `WrapperCache` for any
+// inlined-query wrapper encountered for the first time.
+QueryInfo QueryOfCall(
+    const CallExpr* Call,
+    llvm::DenseMap<const FunctionDecl*, WrapperInfo>& WrapperCache) {
     if (!Call) {
         return {};
     }
@@ -901,7 +843,9 @@ using LocalVarPolarityMap = llvm::DenseMap<const VarDecl*, CondClassification>;
 // whose inner query is a closed-sense query (e.g. AutoRTFM::
 // UnreachableIfClosed). Such a call traps when closed; in-block code
 // after it is guaranteed to be open.
-bool IsClosedSenseTrap(const CallExpr* Call, WrapperInfoCache& Cache) {
+bool IsClosedSenseTrap(
+    const CallExpr* Call,
+    llvm::DenseMap<const FunctionDecl*, WrapperInfo>& Cache) {
     if (!Call) {
         return false;
     }
@@ -1022,7 +966,7 @@ CondPolarity DisjunctPolarity(CondPolarity A, CondPolarity B) {
 // Anything that doesn't mention a query returns {None, None}.
 CondClassification ClassifyCondition(
     const Expr* E,
-    WrapperInfoCache& Cache,
+    llvm::DenseMap<const FunctionDecl*, WrapperInfo>& Cache,
     const LocalVarPolarityMap* LocalVars = nullptr) {
     if (!E) {
         return {};
@@ -1199,7 +1143,7 @@ CondClassification ClassifyCondition(
 // expression at any DeclRefExpr in a condition.
 LocalVarPolarityMap BuildLocalVarPolarityMap(
     const BodyPreScan& PreScan,
-    WrapperInfoCache& WrapperCache) {
+    llvm::DenseMap<const FunctionDecl*, WrapperInfo>& WrapperCache) {
     LocalVarPolarityMap Map;
     for (const VarDecl* VD : PreScan.BoolVarDecls) {
         if (PreScan.WrittenVars.contains(VD)) {
@@ -1239,13 +1183,12 @@ struct BlockState {
     bool HasUnrecAtStart = false;
 };
 
-// Block-entry states produced by ComputeBlockGuards and consumed by the
-// element walk in RecordFunctionBody, indexed by CFGBlock::getBlockID(). Those
-// IDs are dense over a CFG's blocks, so a state is one array index away rather
-// than a hash lookup, and every block has one whether or not the fixpoint wrote
-// to it. An unreachable block keeps the default the vector was filled with and
-// nothing reads it.
-using BlockStates = llvm::SmallVector<BlockState, 32>;
+// Bundle of per-CFG state produced by ComputeBlockGuards and consumed
+// by the element-walk in RecordFunctionBody.
+struct CFGGuardState {
+    llvm::DenseMap<const CFGBlock*, BlockGuardInfo> Blocks;
+    llvm::DenseMap<const CFGBlock*, BlockState> States;
+};
 
 // Returns true iff the CFG edge from a block with terminator-class `C`
 // to its successor at slot index `Idx` (0 = true-successor,
@@ -1300,10 +1243,10 @@ llvm::BitVector ComputeReachableBlocks(const CFG& Cfg) {
 // treated as guards: an unguarded enable->disable call past such a
 // condition still produces a strict error (the user-visible diagnostic
 // includes a note pointing at the unrecognized condition).
-BlockStates ComputeBlockGuards(
+CFGGuardState ComputeBlockGuards(
     const CFG& Cfg,
     const llvm::BitVector& BlockReachable,
-    WrapperInfoCache& WrapperCache,
+    llvm::DenseMap<const FunctionDecl*, WrapperInfo>& WrapperCache,
     const LocalVarPolarityMap& LocalVars,
     llvm::SmallVectorImpl<SourceLocation>& UnrecognizedGuardLocs) {
     auto IsReachable = [&](const CFGBlock& B) {
@@ -1311,20 +1254,16 @@ BlockStates ComputeBlockGuards(
         return ID < BlockReachable.size() && BlockReachable[ID];
     };
 
-    // Both vectors are indexed by block ID. A default BlockGuardInfo describes a
-    // block with no terminator condition and no trap, and a default BlockState is
-    // the optimistic {OpenOnly=true, HasUnrec=false} seed of both monotone
-    // lattices, so an unreachable block needs nothing written for it. The guard
-    // info stays local to this function; only the states are of use to the caller.
-    llvm::SmallVector<BlockGuardInfo, 32> Blocks(Cfg.getNumBlockIDs());
-    BlockStates States(Cfg.getNumBlockIDs());
+    CFGGuardState Out;
+    auto& Blocks = Out.Blocks;
+    auto& States = Out.States;
 
     // Per-block terminator classification + trap detection.
     for (const CFGBlock* B : Cfg) {
         if (!B || !IsReachable(*B)) {
             continue;
         }
-        BlockGuardInfo& Info = Blocks[B->getBlockID()];
+        BlockGuardInfo& Info = Blocks[B];
         // getTerminatorCondition() returns Stmt*. For branching
         // terminators it is always an Expr in practice; dyn_cast_if_present
         // is the safe form.
@@ -1359,34 +1298,28 @@ BlockStates ComputeBlockGuards(
             UnrecognizedGuardLocs.end());
     }
 
-    // Forward worklist over the CFG. Every block starts at the optimistic
-    // default the vector was filled with, bar the entry block, which starts
+    // Forward worklist over the CFG. Default-constructed BlockState is
+    // {OpenOnly=true, HasUnrec=false} - i.e. the optimistic initial
+    // value for both monotone lattices. The entry block alone starts
     // {false, false} since it has no incoming open-only assertions.
-    States[Cfg.getEntry().getBlockID()] = {false, false};
+    const CFGBlock* Entry = &Cfg.getEntry();
+    States[Entry] = {false, false};
 
-    // Seeded with every block the pass above classified, rather than with the
-    // entry alone. The loop below enqueues a successor only when its BlockState
-    // changes, and a block whose every incoming edge asserts open-only keeps the
-    // optimistic default unchanged, so seeding from the entry alone would leave
-    // such a block unprocessed: its own Unrecognized terminator would then never
-    // set HasUnrecAtStart on its successors, and a call downstream of it lost the
-    // note naming that condition. Both lattices are monotone, so visiting a block
-    // before its predecessors have settled costs at most a repeat visit.
+    auto GetState = [&](const CFGBlock* B) -> BlockState {
+        auto It = States.find(B);
+        return It == States.end() ? BlockState{} : It->second;
+    };
+
     llvm::SetVector<const CFGBlock*> Worklist;
-    for (const CFGBlock* B : Cfg) {
-        if (B && IsReachable(*B)) {
-            Worklist.insert(B);
-        }
-    }
+    Worklist.insert(Entry);
     while (!Worklist.empty()) {
         const CFGBlock* B = Worklist.pop_back_val();
-        const BlockGuardInfo& BInfo = Blocks[B->getBlockID()];
-        // A copy, and deliberately so. An in-block trap makes the rest of the
-        // block open-only, which is what the successors see, but it must not be
-        // written back into this block's own start state: the elements ahead of
-        // the trap run without it, and the element walk in RecordFunctionBody
-        // needs the untouched start state to say so.
-        BlockState BEnd = States[B->getBlockID()];
+        auto BInfoIt = Blocks.find(B);
+        if (BInfoIt == Blocks.end()) {
+            continue;
+        }
+        const BlockGuardInfo& BInfo = BInfoIt->second;
+        BlockState BEnd = GetState(B);
         BEnd.OpenOnlyAtStart = BEnd.OpenOnlyAtStart || BInfo.HasInBlockTrap;
         const bool EdgeUnrec = ClassIsUnrecognized(BInfo.TerminatorClass);
 
@@ -1402,7 +1335,7 @@ BlockStates ComputeBlockGuards(
             const bool ContribOO = BEnd.OpenOnlyAtStart || EdgeOO;
             const bool ContribUnrec = BEnd.HasUnrecAtStart || EdgeUnrec;
 
-            BlockState& SSt = States[S->getBlockID()];
+            BlockState SSt = GetState(S);
             bool Changed = false;
             if (!ContribOO && SSt.OpenOnlyAtStart) {
                 SSt.OpenOnlyAtStart = false;  // AND-over-preds
@@ -1413,13 +1346,18 @@ BlockStates ComputeBlockGuards(
                 Changed = true;
             }
             if (Changed) {
+                States[S] = SSt;
                 Worklist.insert(S);
             }
         }
     }
 
-    return States;
+    return Out;
 }
+
+}  // namespace
+
+namespace {
 
 // One implicit call edge discovered from a CFGElement that has no source-level
 // CallExpr, such as a local or temporary destructor scope-exit, a
@@ -1526,496 +1464,31 @@ void EnumerateSubobjectDtors(
     }
 }
 
-// Returns true if `FD` is something the C++ mangler can name without
-// emitting a diagnostic. Function-template patterns, dependent-context
-// decls and the constructor / destructor flavours of CXXMethodDecl all
-// need special handling that the bare MangleContext::mangleName overload
-// cannot provide; external mappings target concrete C-linkage symbols
-// anyway, so skipping these does not affect the disable lookup.
-bool IsManglableFunctionDecl(const FunctionDecl* FD) {
-    if (!FD ||
-        FD->getDescribedFunctionTemplate() ||
-        FD->isDependentContext() ||
-        isa<CXXConstructorDecl>(FD) ||
-        isa<CXXDestructorDecl>(FD)) {
-        return false;
-    }
-    // C++20 concepts: a constraint expression is part of the Itanium mangled
-    // name, and clang's expression mangler hard-errors on a number of expression
-    // kinds. __autortfm_get_mode is one of them, and reaches a constraint
-    // routinely through AUTORTFM_MODE_OF, so refuse to mangle a constrained
-    // function at all. External disable mappings target stable named symbols
-    // rather than constrained template specializations, so the filter costs us
-    // nothing in practice.
-    //
-    // Both places a constraint can be written have to be checked. A
-    // trailing-requires-clause belongs to the function, while a requires-clause
-    // on the template parameter list, or a constrained parameter, belongs to the
-    // template a specialization came from.
-    if (FD->getTrailingRequiresClause()) {
-        return false;
-    }
-    if (const FunctionTemplateDecl* Primary = FD->getPrimaryTemplate()) {
-        if (Primary->hasAssociatedConstraints()) {
-            return false;
-        }
-    }
-    return true;
-}
-
-// Returns the mangled name a FunctionDecl would emit into LLVM IR.
-// For C-linkage functions the un-mangled name is used (matching what
-// llvm::Module would see). Returns an empty string for decls that cannot
-// be cheaply mangled (see IsManglableFunctionDecl).
-std::string GetMangledName(MangleContext& Mangler, const FunctionDecl* FD) {
-    if (!IsManglableFunctionDecl(FD)) {
-        return {};
-    }
-    if (!Mangler.shouldMangleDeclName(FD)) {
-        if (const IdentifierInfo* II = FD->getIdentifier()) {
-            return II->getName().str();
-        }
-        return {};
-    }
-    std::string Out;
-    llvm::raw_string_ostream OS(Out);
-    Mangler.mangleName(FD, OS);
-    return Out;
-}
-
 }  // namespace
 
-///////////////////////////////////////////////////////////////////////////////
-// ModeTracker::Impl
-///////////////////////////////////////////////////////////////////////////////
-struct ModeTracker::Impl {
-    Impl(ModeTracker& Tracker, Sema& S) : Tracker{Tracker}, S{S} {}
-
-    // Forwarded from ModeTracker::RecordFunctionBody().
-    void RecordFunctionBody(const FunctionDecl* FD, Stmt* Body);
-
-    // Resolves FD's mode to a final value and never returns autortfm_mode_infer.
-    // The mode is computed the first time it is queried, from the functions FD
-    // transitively calls, and cached whenever that transitive set is fully known.
-    // The steps are:
-    //   1. Delegate the prologue to CurrentMode, which checks the resolved-mode
-    //      table, then the external mappings, then falls back to GetMode's declared
-    //      mode, and may return infer. If the result is not infer, return it,
-    //      because it is already cached or is a declared mode.
-    //   2. If another query is already resolving FD, which happens during
-    //      re-entrant constant-expression evaluation inside a forced instantiation,
-    //      return the safe default and let that query cache the real answer.
-    //   3. Otherwise walk FD's transitive callees with DriveClosure, propagate
-    //      disable across them, and read FD's result.
-    //   4. Freeze the closure only when DriveClosure reports it complete, meaning
-    //      every reachable infer function had a body to resolve from. When it is
-    //      incomplete, because some reachable infer function's body is not yet
-    //      available in this TU, the answer is the sound provisional default but is
-    //      not frozen: the missing body may appear later in this TU (a definition
-    //      further down, or an implicit special member synthesized on demand), and
-    //      that later definition-time query, or Finalize once the graph is whole,
-    //      must be free to resolve these functions on their real closure. Freezing a
-    //      partial-graph answer would pin it forever. An explicit AUTORTFM_INFER
-    //      declaration with no visible body anywhere gets a diagnostic from
-    //      ValidateInferBodies.
-    //
-    // This is the canonical public entry point for the question "what mode is FD?".
-    // External callers such as CodeGen's call-site marker decisions,
-    // __autortfm_get_mode constant evaluation, and ResolveModeForCodeGen should all
-    // use it. The lighter CurrentMode exists for callers that must avoid
-    // ResolveMode's side effects, namely template instantiation and walking the
-    // callee graph. See its doc comment for details.
-    autortfm_mode ResolveMode(const FunctionDecl* FD);
-
-    // Forwarded from ModeTracker::Finalize().
-    void Finalize();
-
-    // Takes the parsed -autortfm-mappings.
-    // Called once, from the ModeTracker constructor.
-    void SetExternalMappings(llvm::AutoRTFM::FExternalMappings Mappings) {
-        ExternalMappings = std::move(Mappings);
-    }
-
-private:
-    // Whether a -autortfm-mappings `disable` entry names FD. Such an entry
-    // outranks every declared mode, so anything deciding whether FD's mode is a
-    // fixed input has to ask.
-    bool IsExternallyDisabled(const FunctionDecl* FD);
-
-    // Applies an external -autortfm-mappings disable to FD if one names it, caching
-    // the result in ResolvedModes, and reports whether it did.
-    //
-    // A mapping outranks every declared mode, including `infer` and a declaration
-    // GetMode cannot read a mode from at all, so anything deciding whether FD's mode
-    // is a fixed input has to ask. Inference in particular must not treat a mapped
-    // function as one of its own to decide: it would write an answer contradicting
-    // the mapping, and because ResolvedModes is consulted ahead of the mappings,
-    // that answer would then stand.
-    bool ApplyExternalDisable(const FunctionDecl* FD);
-
-    // Returns whatever mode is currently attributed to `FD`, consulting
-    // ResolvedModes and falling back to GetMode. ResolvedModes caches
-    // infer-resolution results, external-mapping disable overrides, and
-    // previously-queried non-infer declared modes. Canonicalizes FD so callers can
-    // pass any redeclaration.
-    //
-    // MAY RETURN autortfm_mode_infer for a function declared infer whose
-    // mode hasn't been resolved yet. Callers that need a final answer
-    // should use ModeTracker::ResolveMode, which is built on top of this
-    // function and adds the infer-resolution tail (template instantiation
-    // + infer resolution).
-    //
-    // This shallow form exists for two callers where ResolveMode's side
-    // effects would be wrong:
-    //   - ResolveInferModes itself, which would otherwise re-enter infer
-    //     resolution and force-instantiate templates mid-iteration over
-    //     the call graph;
-    //   - end-of-TU validators (e.g. ValidateDisabledCalls) that have
-    //     already triggered infer resolution via Finalize and just want
-    //     to read the resolved state without further AST mutation.
-    autortfm_mode CurrentMode(const FunctionDecl* FD);
-
-    // True when some pass has already written a final answer for FD's mode, either
-    // into ResolvedModes here or as AutoRTFMResolvedMode in the AST file FD came
-    // from.
-    //
-    // Always ask through here rather than reading ResolvedModes directly. A
-    // stamped answer no query has touched yet is absent from ResolvedModes, so a
-    // bare lookup there calls it unresolved and derives it a second time, which
-    // for DriveClosure means rebuilding the very call graph the stamp exists to
-    // avoid.
-    //
-    // This is not the same question as "does FD have an answer at all". Ask
-    // IsDecidedMode for that.
-    bool HasFrozenMode(const FunctionDecl* FD);
-
-    // True when nothing later, here or in any other translation unit, can change
-    // FD's mode, either because it has been frozen (see HasFrozenMode) or because
-    // the declaration alone fixes it to something other than `infer`.
-    //
-    // Use this, not HasFrozenMode, to ask "can I rely on this function's mode".
-    // Most functions are decided without ever being frozen, nothing having had
-    // cause to query them, so the frozen test quietly reports fewer functions as
-    // knowable, and which ones depends on what earlier passes happened to ask.
-    //
-    // Skips the external -autortfm-mappings index, which would mean mangling FD. An
-    // external disable swaps one decided answer for another rather than making a
-    // function undecided, and callers that read the mode get it from CurrentMode.
-    bool IsDecidedMode(const FunctionDecl* FD);
-
-    // Drives `Root`'s transitive callee closure to a recorded, settled state and
-    // returns the unfrozen `infer` functions it contains, which is the set that
-    // must be resolved together. Two kinds of not-yet-recorded callee are pulled in
-    // so the recorded edge set matches what the source defines. A function-template
-    // specialization whose body has not been instantiated has its instantiation
-    // forced. A function whose body already exists but was never routed through
-    // RecordFunctionBody, of which an implicit special member synthesized on demand
-    // is the common case, has that body recorded here. In both cases the walk then
-    // recurses into the newly recorded callees.
-    //
-    // `Complete` is set to false when a reached `infer` callee has no body available
-    // in this translation unit, so its transitive callees are unknown and the
-    // closure cannot yet be resolved to its final answer. That happens for an
-    // `infer` function forward-declared before this query and defined later in the
-    // TU, or one whose definition lives in another TU. The caller uses this to avoid
-    // freezing a provisional result that a later query, or Finalize once the call
-    // graph is whole, would resolve differently.
-    //
-    // The walk treats two kinds of callee as fixed inputs and does not drive them.
-    // The first is a callee that is already frozen and has a final ResolvedModes
-    // entry. The second is a callee with a settled non-`infer` declared mode.
-    //
-    // Two kinds of callee instead clear `Complete`, because the closure cannot be
-    // resolved to its final answer while they are outstanding. The first is a
-    // reached `infer` callee whose body is unavailable in this TU. The second is a
-    // callee whose mode is not yet determinable, a template or std member whose
-    // body has not been instantiated in this declaration: it may turn out to be
-    // `infer` and resolve to `disable`, so it must not be mistaken for the settled
-    // `enable` that CurrentMode reports for it, and its body is deliberately not
-    // forced (that would resolve modes out of order and can emit diagnostics that
-    // ordinary compilation does not). When `Complete` is cleared the caller returns
-    // a provisional answer without freezing it, and Finalize resolves the function
-    // on the whole graph.
-    //
-    // A visited set bounds cycles such as mutually recursive infer functions. Every
-    // returned member is guaranteed to have a CallGraph entry, so the scoped
-    // resolver below can read its edges directly.
-    llvm::SetVector<const FunctionDecl*> DriveClosure(
-        const FunctionDecl* Root, bool& Complete);
-
-    // Returns the closure members whose `enable` answer cannot be final yet,
-    // because something they reach is not knowable in this translation unit.
-    //
-    // The two answers infer resolution can reach are not equally robust. `disable`
-    // only ever comes from a callee already known to be disabled, is never assumed,
-    // and nothing learned later can take it back, so it is final as soon as it is
-    // derived. `enable` means "nothing reachable is disabled", which is only
-    // knowable once everything reachable has been seen, so freezing one derived
-    // from a partial graph pins the function to a wrong answer.
-    //
-    // A member is incomplete if an unguarded edge leaves it for a callee GetMode
-    // cannot decide (a template or std member with no body in this declaration) or
-    // for an `infer` callee with no recorded body. That then spreads backwards
-    // through the called-by graph, since a caller whose only route to an answer
-    // runs through an unknowable callee is equally unknowable. Members already
-    // resolved to `disable` are excluded throughout, their answer being final.
-    //
-    // Only worth asking where the graph really can grow. See the DeferIncomplete
-    // parameter of ResolveInferModes.
-    llvm::DenseSet<const FunctionDecl*> ComputeIncompleteMembers(
-        const llvm::SetVector<const FunctionDecl*>& Closure,
-        const llvm::DenseMap<const FunctionDecl*,
-                            llvm::SmallVector<const FunctionDecl*, 4>>& CalledBy);
-
-    // Resolves the functions in `Closure` to either `enable` or `disable`. The
-    // closure is the set of unfrozen `infer` functions from a single query's
-    // transitive callee closure, and every member has a CallGraph entry (see
-    // DriveClosure). Frozen and non-infer callees outside the closure are read
-    // through CurrentMode as fixed inputs.
-    //
-    // A member with an unguarded edge to a non-infer disabled callee is marked
-    // disabled, and that status propagates backward through the called-by graph
-    // among the closure members. Every remaining member becomes enable. Results are
-    // frozen into ResolvedModes; existing entries are never erased, because a mode
-    // is immutable once frozen.
-    //
-    // `DeferIncomplete` asks for the members ComputeIncompleteMembers reports as
-    // not yet knowable to be left unfrozen rather than frozen `enable`. Pass it
-    // only where the call graph really can still grow, which means an on-demand
-    // query, whose closure is whatever that one query reached, or the Finalize of a
-    // translation-unit prefix, whose missing definitions arrive in the translation
-    // units that consume it. The Finalize of a complete translation unit is the
-    // opposite case and freezes everything: its pending instantiations have run and
-    // RecordReachableBodies has just run, so a callee it cannot decide is one
-    // nothing later can decide either, and leaving the member at `infer` would only
-    // hide it from the validators that skip `infer`.
-    void ResolveInferModes(
-        const llvm::SetVector<const FunctionDecl*>& Closure,
-        bool DeferIncomplete);
-
-    // Resolves the global remainder as a single closure. The remainder is every
-    // recorded `infer` function that an on-demand ResolveMode query has not already
-    // frozen. Finalize uses this once pending instantiations and RecordReachableBodies
-    // are done, so no driving is needed. `DeferIncomplete` is forwarded; see the
-    // overload above.
-    void ResolveInferModes(bool DeferIncomplete);
-
-    // The callee whose own disabled mode is why `FD` was inferred to disable, or
-    // null when `FD` was not inferred to disable. Following it from one function to
-    // the next reaches the explicitly disabled function at the root, which is the
-    // cause the disabled-call diagnostic reports.
-    //
-    // What this translation unit derived comes first, then what the AST file `FD`
-    // came from recorded. A consumer has no entry of its own for a mode it read out
-    // of an AST file, because reading it is what saves the consumer rebuilding the
-    // call graph that would have produced the entry. Without the fallback the walk
-    // would stop at `FD` and report an AUTORTFM_INFER declaration as though it were
-    // declared disabled, so precompiling a header would change the diagnostic.
-    const FunctionDecl* InferredDisableReasonOf(const FunctionDecl* FD);
-
-    // Emits a note pointing at the location of the AUTORTFM_* attribute that
-    // resolved `FD`'s mode. If the attribute lives on an enclosing declaration
-    // (e.g. a class with [[clang::autortfm(disable)]]), the note also names
-    // that declaration so the user can see why `FD` is in this mode.
-    void EmitModeAttributeNote(DiagnosticsEngine& Diags, const FunctionDecl* FD);
-
-    // Walks the call graph and emits a diagnostic for every unguarded call
-    // from an AutoRTFM-enabled function to a disabled function. Emits
-    // standard Clang diagnostics so source locations, macro stacks and
-    // template-instantiation contexts are surfaced properly.
-    //
-    // Must run after infer resolution so `infer` functions have their
-    // resolved modes, and after external mappings have been applied.
-    void ValidateDisabledCalls();
-
-    // For each recorded method body that is a virtual override, flag the
-    // runtime-unsafe enable-base + disable-override pair. Closed dispatch
-    // through an enable base virtual routes via autortfm_lookup_function on
-    // the vtable slot, which has nothing to return for a disable override
-    // (no closed clone, no mode trampoline) and crashes at runtime. Other
-    // base/override mode combinations are safe; see Design.md for the
-    // per-case analysis.
-    //
-    // Iterates `CallGraph` rather than every CXXMethodDecl in the TU,
-    // matching ValidateDisabledCalls. Overrides declared but defined in
-    // another TU are validated when that TU compiles.
-    void ValidateVirtualOverrideModes();
-
-    // Walks every recorded call edge and emits a diagnostic for any call to a
-    // function marked [[clang::autortfm_caller_must_be_enabled]] whose caller is
-    // *unconditionally* non-enabled (disable, open, or internal). This is the
-    // inverse of ValidateDisabledCalls: the constraint is declared on the callee,
-    // and it is the caller's mode that must be enable.
-    //
-    // "Unconditionally" is deliberate. Only a caller whose mode is fixed by an
-    // explicit, non-conditional [[clang::autortfm(mode)]] attribute (on the function
-    // or an enclosing declaration) is flagged. A caller whose mode is inferred
-    // (AUTORTFM_INFER, or the template/std default), or is set only by a conditional
-    // attribute (AUTORTFM_DISABLE_IF and friends), is never flagged even if it
-    // happens to resolve to disable, because the author did not commit it
-    // unconditionally to a non-enabled mode. External-mapping disables are likewise
-    // not flagged, since the author cannot annotate the caller.
-    //
-    // The annotated APIs (AutoRTFM::Open / OnCommit / OnAbort, ...) only behave
-    // transactionally when reached from an enabled function's closed clone. From
-    // open, disabled, or internal code they silently run immediately or drop the
-    // work, so an unconditional such caller is almost always a bug. Call-site guards
-    // do not exempt the call, because the caller's mode is a whole-function property
-    // and the APIs still no-op even under a runtime guard from non-enabled code.
-    void ValidateCallerMustBeEnabled();
-
-    // Records the reachable bodies that never passed through Sema's
-    // ActOnFinishFunctionBody, the hook that normally feeds RecordFunctionBody.
-    // Until this runs they are invisible to every validator. Two kinds arrive that
-    // way.
-    //
-    // The first is an implicit (compiler-synthesized) special member. Sema's
-    // DefineImplicit {DefaultConstructor, CopyConstructor, MoveConstructor,
-    // Destructor, CopyAssignment, MoveAssignment} paths synthesize these bodies
-    // without routing them through the hook. Without this pass an AUTORTFM_INFER
-    // class with an AUTORTFM_DISABLE member ctor would have its implicit default
-    // constructor silently resolve to enable, the synthesized edge never having
-    // been seen.
-    //
-    // The second is a body deserialized from an AST file, so a precompiled header
-    // or a C++20 module. Clang parses those bodies once, while the AST file is
-    // produced; consumers deserialize the finished AST without replaying a parser
-    // action, so the hook never fires for them again.
-    //
-    // Bodies the AST file already settled carry AutoRTFMValidated and are skipped
-    // outright, along with everything behind them (see StampSettledFacts). What is
-    // left is the remainder whose answer genuinely depends on this TU, which
-    // happens when a callee that was `infer` with no body in the AST file gets its
-    // definition here. Keeping that set small is what keeps the cost of a
-    // precompiled header's contents off every consumer.
-    //
-    // RecordFunctionBody marks the graph dirty, so infer resolution re-runs after
-    // this pass.
-    void RecordReachableBodies();
-
-    // Writes the facts this translation unit settled onto the declarations
-    // themselves, so that the AST file it is about to produce carries them to
-    // every consumer.
-    //
-    // Three facts are worth carrying. AutoRTFMResolvedMode carries a mode inference
-    // derived, which a declaration cannot reproduce on its own and which a consumer
-    // would otherwise rebuild the whole call graph to re-derive.
-    // AutoRTFMInferredDisableReason accompanies a derived `disable` with the callee
-    // it came from, so a consumer reporting a call to that function can still name
-    // the explicitly disabled root rather than stopping at the function itself.
-    // AutoRTFMValidated says a body's edges were all decided here, so a consumer
-    // need neither re-record nor re-validate it.
-    //
-    // AutoRTFMValidated is deliberately transitive. A function earns it only if
-    // everything reachable from it earned it too. A consumer skips a marked body
-    // outright rather than walking through it, so a mark covering only the function
-    // itself could hide an unmarked body further down. The pass below therefore
-    // starts from the locally decided functions and takes the mark back from any
-    // that can reach one that is not. Anything unmarked is simply recomputed by the
-    // consumer, so being over-cautious here costs nothing but time.
-    //
-    // Every outgoing edge counts, including the guaranteed-open ones that infer
-    // resolution and the disabled-call validator both ignore, because two of the
-    // validators read edges those two do not. ValidateCallerMustBeEnabled looks at
-    // every edge regardless of guarding, the caller's mode being a whole-function
-    // property a runtime guard cannot change. ValidateInferBodies reports that a
-    // callee has no body at all, which has nothing to do with the path that reaches
-    // it, and it is the one validator a prefix defers, so marking over a guarded
-    // edge to an undecided callee would suppress the only check left to catch it.
-    void StampSettledFacts();
-
-    // Walks every recorded call edge and emits a diagnostic for any
-    // explicitly-AUTORTFM_INFER-annotated callee that has no visible body
-    // in this TU. Without a body the resolver cannot tell whether to treat
-    // the function as enable or disable. The diagnostic is scoped to
-    // callees that appear in the call graph (rather than every TU-level
-    // FunctionDecl) so declarations referenced only via `&Class::Foo` in
-    // `static_assert` - which never reach IR emission - do not produce
-    // spurious errors.
-    void ValidateInferBodies();
-
-    // The owning ModeTracker.
-    ModeTracker& Tracker;
-
-    // The Sema that owns this tracker, and the only one it ever sees, since every
-    // public entry point is reached from one of that Sema's own hooks.
-    Sema& S;
-
-    // Resolved AutoRTFM mode for each FunctionDecl whose mode is settled, that
-    // is, no longer infer. This is the tracker's cache of final modes, keyed by
-    // canonical FunctionDecl and kept beside the AST rather than stored on the
-    // FunctionDecl itself. An entry is written when infer resolution freezes a
-    // mode, when an external -autortfm-mappings file disables a function, or when
-    // a previously queried non-infer declared mode is cached to avoid re-work. An
-    // absent entry means no mode is recorded here, so the declared mode from
-    // GetMode() is authoritative.
-    llvm::DenseMap<const FunctionDecl*, autortfm_mode> ResolvedModes;
-
-    // Call-graph entry per function whose body has been seen.
-    // Populated by RecordFunctionBody.
-    //
-    // Uses a MapVector to keep diagnostic printing deterministic.
-    llvm::MapVector<const FunctionDecl*, CallGraphEntry> CallGraph;
-
-    // For diagnostics: maps each function inferred-to-disable to the
-    // callee edge that caused it. Walked from caller to root explicitly-
-    // disabled function to produce the chain of notes attached to the
-    // enabled->disabled-call diagnostic.
-    llvm::DenseMap<const FunctionDecl*, const FunctionDecl*> InferredDisableReason;
-
-    // Cache of [[clang::autortfm_inlined_query]] annotated wrapper
-    // analyses. Populated on first lookup per wrapper. Unrecognized
-    // entries are cached so misuse diagnostics are only emitted once.
-    WrapperInfoCache WrapperCache;
-
-    // Set to true once Finalize has run at least once. Subsequent
-    // RecordFunctionBody calls (for instance from late template
-    // instantiation) trigger lazy resolution via ResolveMode rather than
-    // queueing for a future infer-mode resolution pass.
-    bool Finalized = false;
-
-    // Set to true whenever the call graph is mutated, and cleared by Finalize.
-    // Only Finalize consumes it, to sweep the global remainder of infer
-    // functions that were never queried on demand.
-    bool CallGraphDirty = false;
-
-    // Functions whose closure resolution is currently in progress. ResolveMode
-    // marks them across its DriveClosure and ResolveInferModes critical
-    // section. Driving forces template instantiations, and instantiating can
-    // re-enter constant-expression evaluation for an NSDMI or a default
-    // argument body, which calls back into ResolveMode. A re-entrant query that
-    // lands on a function already in progress returns the safe enable default
-    // rather than recursing, and a nested DriveClosure that reaches one marks
-    // its closure incomplete instead of re-driving it. The outer pass freezes
-    // the real answer once its closure is complete.
-    llvm::DenseSet<const FunctionDecl*> InProgress;
-
-    llvm::AutoRTFM::FExternalMappings ExternalMappings;
-
-    std::unique_ptr<MangleContext> Mangler;
-
-    llvm::DenseMap<const FunctionDecl*, bool> ExternallyDisabledCache;
-};
-
-void ModeTracker::Impl::RecordFunctionBody(const FunctionDecl* FD, Stmt* Body) {
+void ModeTracker::RecordFunctionBody(Sema& S, const FunctionDecl* FD,
+                                     Stmt* Body) {
     if (!FD || !Body) {
         return;
     }
 
     // Skip uninstantiated template patterns (function templates, class
-    // template members, lambdas inside either).
-    // Their specializations are recorded separately when instantiated.
+    // template members, lambdas inside either). Their specializations
+    // are recorded separately when instantiated. Walking the pattern
+    // produces false positives because call-site argument processing
+    // (where the implicit-mode attribute on lambda parameters is
+    // applied) only runs on the non-dependent specialization.
     if (FD->isDependentContext()) {
         return;
     }
 
-    // Early out if we've already created an entry for this function.
-    // This can only happen with a function redeclaration.
+    // Allocate (or reset) the entry. A function body may be re-recorded
+    // when a template specialization is instantiated late; the second
+    // recording is authoritative. Key by the canonical FunctionDecl
+    // pointer so the entry is reachable from any redeclaration of FD.
     const FunctionDecl* Canonical = FD->getCanonicalDecl();
-    if (CallGraph.contains(Canonical)) {
-        return;
-    }
-    CallGraphEntry& Entry = CallGraph[Canonical];
+    CallGraphEntry& Entry = impl_->CallGraph[Canonical];
+    Entry.Callees.clear();
 
     // Single AST walk: static-init scope tracking, signal flags, local
     // var writes, and local bool VarDecls.
@@ -2034,7 +1507,6 @@ void ModeTracker::Impl::RecordFunctionBody(const FunctionDecl* FD, Stmt* Body) {
     if (const auto* Dtor = dyn_cast<CXXDestructorDecl>(FD)) {
         EnumerateSubobjectDtors(Dtor, S.getASTContext(), SubobjectDtors);
     }
-
     // A disabled subobject destructor is a potential disabled callee that
     // PreScan cannot see from the body AST, because the call is implicit and has
     // no source-level CallExpr. Fold it into the signal that gates the guard
@@ -2056,7 +1528,7 @@ void ModeTracker::Impl::RecordFunctionBody(const FunctionDecl* FD, Stmt* Body) {
     llvm::DenseSet<const Expr*> VisitedCalls;
 
     // Recording a new body invalidates any prior infer-resolution result.
-    CallGraphDirty = true;
+    impl_->CallGraphDirty = true;
 
     // Build the CFG. PruneTriviallyFalseEdges drops statically-dead
     // arms; the Add* flags surface implicit-dtor / initializer /
@@ -2119,15 +1591,16 @@ void ModeTracker::Impl::RecordFunctionBody(const FunctionDecl* FD, Stmt* Body) {
         RunAnalysis = false;
     }
 
-    BlockStates GuardStates;
+    CFGGuardState GuardState;
     if (RunAnalysis) {
         // Local bool vars whose value is an immutable copy of a
         // closed-sense expression - lets ClassifyCondition recognize
         // `bool x = AutoRTFM::IsClosed(); if (!x) {...}` as a guard.
-        LocalVarPolarityMap LocalVars = BuildLocalVarPolarityMap(PreScan, WrapperCache);
-        GuardStates = ComputeBlockGuards(Cfg, BlockReachable,
-                                         WrapperCache, LocalVars,
-                                         Entry.UnrecognizedGuardLocs);
+        LocalVarPolarityMap LocalVars =
+            BuildLocalVarPolarityMap(PreScan, impl_->WrapperCache);
+        GuardState = ComputeBlockGuards(Cfg, BlockReachable,
+                                        impl_->WrapperCache, LocalVars,
+                                        Entry.UnrecognizedGuardLocs);
     }
 
     // Walk the CFG once, deriving per-element guard state from the
@@ -2146,15 +1619,18 @@ void ModeTracker::Impl::RecordFunctionBody(const FunctionDecl* FD, Stmt* Body) {
         if (!BB || !IsReachable(*BB)) {
             continue;
         }
-        // With the analysis skipped there are no states to read, and every
-        // element takes the conservative (GuaranteedOpen=false, HasUnrec=false)
-        // default. A block the fixpoint never wrote to still holds the
-        // optimistic {OpenOnly=true, HasUnrec=false} seed, which says every path
-        // from entry to it asserts open-only.
+        // When RunAnalysis is false, GuardState is empty and every
+        // element gets the conservative (GuaranteedOpen=false, HasUnrec=false)
+        // default. When RunAnalysis is true and a reachable block is
+        // absent from GuardState.States, that means the fixpoint never
+        // forced it off the optimistic {OpenOnly=true, HasUnrec=false}
+        // seed - i.e. every path from entry asserts open-only.
         bool CurGuaranteedOpen = false;
         bool BlockHasUnrec = false;
         if (RunAnalysis) {
-            const BlockState& BlockSt = GuardStates[BB->getBlockID()];
+            auto SIt = GuardState.States.find(BB);
+            const BlockState BlockSt =
+                (SIt == GuardState.States.end()) ? BlockState{} : SIt->second;
             CurGuaranteedOpen = BlockSt.OpenOnlyAtStart;
             BlockHasUnrec = BlockSt.HasUnrecAtStart;
         }
@@ -2168,7 +1644,7 @@ void ModeTracker::Impl::RecordFunctionBody(const FunctionDecl* FD, Stmt* Body) {
                                                 VisitedCalls);
                     Collector.TraverseStmt(const_cast<Stmt*>(BlockStmt));
                     if (const auto* Call = dyn_cast<CallExpr>(BlockStmt)) {
-                        if (IsClosedSenseTrap(Call, WrapperCache)) {
+                        if (IsClosedSenseTrap(Call, impl_->WrapperCache)) {
                             CurGuaranteedOpen = true;
                         }
                     }
@@ -2186,14 +1662,18 @@ void ModeTracker::Impl::RecordFunctionBody(const FunctionDecl* FD, Stmt* Body) {
     // Push the base and member subobject destructor edges. They run at the
     // function's exit, so they are guaranteed open exactly when every path to
     // the exit is open-only, which the guard fixpoint records as the exit
-    // block's OpenOnlyAtStart. When the analysis was skipped there is no
-    // open-only guard to honor, so the edges stay not-guaranteed-open.
+    // block's OpenOnlyAtStart. An absent exit-block state means the fixpoint
+    // never forced it off the optimistic open-only seed, i.e. every path
+    // asserts open-only. When the analysis was skipped there is no open-only
+    // guard to honor, so the edges stay not-guaranteed-open.
     bool SubobjectDtorGuaranteedOpen = false;
     bool SubobjectDtorHasUnrec = false;
     if (RunAnalysis) {
         const CFGBlock& ExitBlock = Cfg.getExit();
         if (IsReachable(ExitBlock)) {
-            const BlockState& ExitSt = GuardStates[ExitBlock.getBlockID()];
+            auto SIt = GuardState.States.find(&ExitBlock);
+            const BlockState ExitSt =
+                (SIt == GuardState.States.end()) ? BlockState{} : SIt->second;
             SubobjectDtorGuaranteedOpen = ExitSt.OpenOnlyAtStart;
             SubobjectDtorHasUnrec = ExitSt.HasUnrecAtStart;
         }
@@ -2204,228 +1684,105 @@ void ModeTracker::Impl::RecordFunctionBody(const FunctionDecl* FD, Stmt* Body) {
     }
 }
 
-autortfm_mode ModeTracker::Impl::ResolveMode(const FunctionDecl* FD) {
+namespace {
+
+// Returns true if `FD` is something the C++ mangler can name without
+// emitting a diagnostic. Function-template patterns, dependent-context
+// decls and the constructor / destructor flavours of CXXMethodDecl all
+// need special handling that the bare MangleContext::mangleName overload
+// cannot provide; external mappings target concrete C-linkage symbols
+// anyway, so skipping these does not affect the disable lookup.
+bool IsManglableFunctionDecl(const FunctionDecl* FD) {
     if (!FD) {
-        return autortfm_mode_enable;
-    }
-
-    // Canonicalize so a query against any redeclaration of FD hits the same
-    // ResolvedModes entry, and so the frozen/in-progress lookups below
-    // use the same key DriveClosure does.
-    FD = FD->getCanonicalDecl();
-
-    // Shared prologue. Look up ResolvedModes for a frozen entry, check
-    // the external mappings, and fall back to the declared mode. This may return
-    // infer for an unresolved infer function.
-    autortfm_mode Mode = CurrentMode(FD);
-    if (Mode != autortfm_mode_infer) {
-        return Mode;
-    }
-
-    // FD's closure is already being driven, which happens when a forced
-    // instantiation evaluated a constant expression, an NSDMI or a default
-    // argument, that queried FD again. Return the safe default and let the
-    // in-progress pass freeze the real answer once the closure is complete.
-    if (InProgress.contains(FD)) {
-        return autortfm_mode_enable;
-    }
-
-    // Drive FD's transitive callee closure to a recorded, settled state, which
-    // forces instantiation of every pending template specialization it reaches
-    // and records any body that exists but was not routed through
-    // RecordFunctionBody, and resolve the unfrozen infer functions it contains
-    // together. DriveClosure marks each member in progress, so clear those marks
-    // once resolution is done.
-    bool Complete = true;
-    llvm::SetVector<const FunctionDecl*> Closure = DriveClosure(FD, Complete);
-    if (!Closure.empty()) {
-        // An on-demand query sees only what this one closure reached, so an
-        // `enable` derived over a callee it could not decide must not be frozen.
-        ResolveInferModes(Closure, /*DeferIncomplete=*/true);
-    }
-    for (const FunctionDecl* Member : Closure) {
-        InProgress.erase(Member);
-    }
-
-    // Read FD's resolved mode. It is absent only when FD itself had no body to
-    // drive, in which case enable is the sound default.
-    autortfm_mode Resolved = autortfm_mode_enable;
-    if (auto It = ResolvedModes.find(FD);
-        It != ResolvedModes.end()) {
-        Resolved = It->second;
-    }
-
-    // If any reachable infer function's body was unavailable, the closure was
-    // resolved from an incomplete call graph. Erase the `enable` entries this pass
-    // wrote to ResolvedModes, leaving those functions unfrozen, so that
-    // Finalize, or a later query once the missing body has been recorded,
-    // resolves them on the full closure.
-    //
-    // A `disable` entry stays frozen. Infer resolution only ever derives one from
-    // a callee whose mode is already `disable`, fixed there by a declaration, an
-    // external -autortfm-mappings entry or an AutoRTFMResolvedMode attribute, or
-    // derived in turn from a callee that is. A fuller call graph can add edges
-    // reaching such a function but cannot remove the edge the mode came from, so
-    // resolving again writes the same mode for the same reason.
-    // ComputeIncompleteMembers applies that asymmetry within the closure; this
-    // loop is the coarser guard beside it, and earns its place by also covering a
-    // member whose callee an outer, still-active DriveClosure has claimed in
-    // InProgress, which ComputeIncompleteMembers reads as decided.
-    if (!Complete) {
-        for (const FunctionDecl* Member : Closure) {
-            auto It = ResolvedModes.find(Member);
-            if (It == ResolvedModes.end() ||
-                It->second == autortfm_mode_disable) {
-                continue;
-            }
-            ResolvedModes.erase(It);
-            InferredDisableReason.erase(Member);
-        }
-    }
-
-    return Resolved;
-}
-
-void ModeTracker::Impl::Finalize() {
-    llvm::TimeTraceScope TimeScope("AutoRTFMFinalize");
-
-    // A translation-unit prefix is the compilation that produces a precompiled
-    // header. It has read the headers but not the main file that includes them,
-    // so anything those headers only declared may still be defined later. It
-    // has also not defined vtables, and unless -fpch-instantiate-templates is
-    // on it has not run pending instantiations, so parts of its call graph are
-    // missing on that count as well. Everything else reaching Finalize has been
-    // through ActOnEndOfTranslationUnitFragment and sees a whole program.
-    //
-    // Nothing a prefix decides rests on the missing parts. Infer resolution
-    // freezes `disable`, which nothing can take back, but leaves an `enable`
-    // derived from an incomplete closure unfrozen (see the DeferIncomplete
-    // argument below), and the validators that run read only decided facts.
-    // ValidateInferBodies is the one exception, gated below.
-    const bool IsPrefix = S.TUKind == TU_Prefix;
-
-    // Writing facts onto declarations is only worth it if they are about to be
-    // serialized. A prefix and a clang module both do that; an ordinary
-    // translation unit's declarations die here.
-    //
-    // A C++20 named module interface also produces an AST file but reports
-    // TU_Complete, and Sema offers nothing here to tell it apart from a plain
-    // translation unit, so it is left unstamped. That costs its consumers the
-    // rederivation and cannot make them wrong, since anything unstamped is
-    // simply worked out again.
-    const bool WritesASTFile = IsPrefix || S.TUKind == TU_ClangModule;
-
-    // Pull in the reachable bodies that never went through the recording hook,
-    // synthesized special members and bodies from a precompiled header among
-    // them, before infer resolution and validation run.
-    RecordReachableBodies();
-
-    // Resolve the global remainder, which is every recorded infer function that
-    // an on-demand ResolveMode query has not already frozen.
-    //
-    // A complete translation unit freezes all of it, a prefix only what it can
-    // settle. The distinction matters because an unfrozen mode reads as `infer`,
-    // and `infer` is what ValidateVirtualOverrideModes and the callee arm of
-    // ValidateDisabledCalls pass over rather than judge. A prefix wants that:
-    // the definitions it lacks arrive in its consumers, which validate them
-    // there. A complete translation unit does not, because its pending
-    // instantiations have run and RecordReachableBodies has just run, so a
-    // callee it cannot decide is one no later pass can decide either. Deferring
-    // there would not improve the mode, ResolveMode going on to return the same
-    // provisional answer to CodeGen, and would only move the freeze past the
-    // validators below, which run once.
-    if (CallGraphDirty) {
-        ResolveInferModes(/*DeferIncomplete=*/IsPrefix);
-        CallGraphDirty = false;
-    }
-
-    // Once modes are stable, walk every AutoRTFM-enabled function's outgoing
-    // call edges and emit a diagnostic for any unguarded call to a
-    // disabled function. Runs once per Finalize call.
-    if (!Finalized) {
-        // Safe on a partial graph. The diagnostic needs an `enable` caller with
-        // an unguarded edge to a `disable` callee, and an inferred caller with
-        // such an edge resolves to `disable` by that very edge and is exempt,
-        // so every caller that can reach it is `enable` by a declared fact.
-        ValidateDisabledCalls();
-        // Never in a prefix. This one reports that a body is missing, which a
-        // prefix cannot know. The main file it precedes has not been read, so a
-        // function the headers only declared may well be defined there.
-        // -fpch-instantiate-templates fixes a different false positive, an
-        // uninstantiated specialization, and does nothing about this one.
-        // Consumers run it instead, and since a body whose callee is undecided
-        // never earns AutoRTFMValidated, each consumer re-records that body and
-        // sees the same edges. The cost is that such a violation is reported
-        // once per consumer rather than once.
-        if (!IsPrefix) {
-            ValidateInferBodies();
-        }
-        // Needs a `disable` override against an `enable` base. Both are read
-        // through CurrentMode, which reports `infer` for anything left
-        // unfrozen, and both arms skip `infer`, so an unsettled override or
-        // base is passed over rather than guessed at.
-        ValidateVirtualOverrideModes();
-        // Reads only unconditionally declared modes, so a partial graph cannot
-        // affect it.
-        ValidateCallerMustBeEnabled();
-    }
-    // All of the above is discarded with this Sema. When an AST file is being
-    // produced, write what was settled onto the declarations so it survives.
-    if (WritesASTFile) {
-        StampSettledFacts();
-    }
-    Finalized = true;
-}
-
-bool ModeTracker::Impl::IsExternallyDisabled(const FunctionDecl* FD) {
-    const FunctionDecl* Canonical = FD->getCanonicalDecl();
-    auto [It, Inserted] = ExternallyDisabledCache.try_emplace(Canonical, false);
-    if (!Inserted) {
-        return It->second;
-    }
-    if (!Mangler) {
-        Mangler.reset(FD->getASTContext().createMangleContext());
-    }
-    const std::string Name = GetMangledName(*Mangler, Canonical);
-    // Nothing above touches the cache, so `It` still points at the entry just
-    // inserted for Canonical.
-    It->second = !Name.empty() && ExternalMappings.IsDisabled(Name);
-    return It->second;
-}
-
-bool ModeTracker::Impl::ApplyExternalDisable(const FunctionDecl* FD) {
-    if (!IsExternallyDisabled(FD)) {
         return false;
     }
-    ResolvedModes[FD->getCanonicalDecl()] = autortfm_mode_disable;
+    if (FD->getDescribedFunctionTemplate()) {
+        return false;
+    }
+    if (FD->isDependentContext()) {
+        return false;
+    }
+    if (isa<CXXConstructorDecl>(FD) || isa<CXXDestructorDecl>(FD)) {
+        return false;
+    }
+    // C++20 concepts: a function with a trailing requires-clause carries
+    // that expression in its Itanium mangled name. Clang's expression
+    // mangler hard-errors on a number of expression kinds (notably
+    // __autortfm_get_mode, which would otherwise show up here via
+    // AUTORTFM_MODE_OF in a constraint), so refuse to mangle these.
+    // External disable mappings target stable named symbols rather than
+    // constrained template specializations, so the filter costs us
+    // nothing in practice.
+    if (FD->getTrailingRequiresClause()) {
+        return false;
+    }
     return true;
 }
 
-autortfm_mode ModeTracker::Impl::CurrentMode(const FunctionDecl* FD) {
+// Returns the mangled name a FunctionDecl would emit into LLVM IR.
+// For C-linkage functions the un-mangled name is used (matching what
+// llvm::Module would see). Returns an empty string for decls that cannot
+// be cheaply mangled (see IsManglableFunctionDecl).
+std::string GetMangledName(MangleContext& Mangler, const FunctionDecl* FD) {
+    if (!IsManglableFunctionDecl(FD)) {
+        return {};
+    }
+    if (!Mangler.shouldMangleDeclName(FD)) {
+        if (const IdentifierInfo* II = FD->getIdentifier()) {
+            return II->getName().str();
+        }
+        return {};
+    }
+    std::string Out;
+    llvm::raw_string_ostream OS(Out);
+    Mangler.mangleName(FD, OS);
+    return Out;
+}
+
+// Returns whatever mode is currently attributed to `FD`, consulting the
+// resolved-mode table (ResolvedModes, which caches infer-resolution results,
+// external-mapping disable overrides, and previously-queried non-infer declared
+// modes) and falling back to GetMode. Canonicalizes FD so callers can pass any
+// redeclaration.
+//
+// MAY RETURN autortfm_mode_infer for a function declared infer whose
+// mode hasn't been resolved yet. Callers that need a final answer
+// should use ModeTracker::ResolveMode, which is built on top of this
+// function and adds the infer-resolution tail (template instantiation
+// + infer resolution).
+//
+// This shallow form exists for two callers where ResolveMode's side
+// effects would be wrong:
+//   - ResolveInferModes itself, which would otherwise re-enter infer
+//     resolution and force-instantiate templates mid-iteration over
+//     the call graph;
+//   - end-of-TU validators (e.g. ValidateDisabledCalls) that have
+//     already triggered infer resolution via Finalize and just want
+//     to read the resolved state without further AST mutation.
+//
+// Takes a mutable Impl& because the first lookup of an FD may stamp the
+// resolved-mode table, either to record an external-mapping disable override or
+// to cache the declared mode so a subsequent query does not have to re-mangle
+// FD against the disable index.
+autortfm_mode CurrentMode(ModeTracker::Impl& Impl, const FunctionDecl* FD) {
     if (!FD) {
         return autortfm_mode_enable;
     }
     FD = FD->getCanonicalDecl();
-    if (auto It = ResolvedModes.find(FD); It != ResolvedModes.end()) {
+    if (auto It = Impl.ResolvedModes.find(FD); It != Impl.ResolvedModes.end()) {
         return It->second;
     }
-    // Checked ahead of AutoRTFMResolvedMode below so an external disable keeps
-    // overriding a mode settled elsewhere, without relying on the build system
-    // to rebuild AST files when the mapping files change.
-    if (ApplyExternalDisable(FD)) {
-        return autortfm_mode_disable;
+    // Per-FD lookup in -autortfm-mappings. IsManglableFunctionDecl
+    // (consulted via GetMangledName) filters out FDs whose mangling
+    // would trip a clang mangler diagnostic, so an empty Name here just
+    // means "not eligible for external disable" and we fall through.
+    if (!Impl.Mangler) {
+        Impl.Mangler.reset(FD->getASTContext().createMangleContext());
     }
-    // A mode that inference settled in the AST file this declaration came
-    // from. Reading it saves every consumer of a precompiled header rebuilding
-    // the call graph to re-derive an answer that cannot differ between
-    // translation units. Cache it so it behaves like a mode frozen here, which
-    // is why an unsettled one is passed over rather than adopted.
-    if (const auto* Resolved = FD->getAttr<AutoRTFMResolvedModeAttr>()) {
-        if (Resolved->getMode() != autortfm_mode_infer) {
-            const auto Mode = static_cast<autortfm_mode>(Resolved->getMode());
-            ResolvedModes[FD] = Mode;
-            return Mode;
-        }
+    std::string Name = GetMangledName(*Impl.Mangler, FD);
+    if (!Name.empty() && Impl.ExternalMappings.IsDisabled(Name)) {
+        Impl.ResolvedModes[FD] = autortfm_mode_disable;
+        return autortfm_mode_disable;
     }
     autortfm_mode Declared = autortfm_mode_enable;
     if (!GetMode(FD, Declared)) {
@@ -2435,43 +1792,51 @@ autortfm_mode ModeTracker::Impl::CurrentMode(const FunctionDecl* FD) {
     // lookup. Infer entries are owned by ResolveInferModes, which
     // expects them not to be pre-stamped here.
     if (Declared != autortfm_mode_infer) {
-        ResolvedModes[FD] = Declared;
+        Impl.ResolvedModes[FD] = Declared;
     }
     return Declared;
 }
 
-bool ModeTracker::Impl::HasFrozenMode(const FunctionDecl* FD) {
-    if (!FD) {
-        return false;
-    }
-    FD = FD->getCanonicalDecl();
-    if (ResolvedModes.contains(FD)) {
-        return true;
-    }
-    const auto* Resolved = FD->getAttr<AutoRTFMResolvedModeAttr>();
-    if (!Resolved || Resolved->getMode() == autortfm_mode_infer) {
-        return false;
-    }
-    // Adopt through CurrentMode rather than reading the attribute directly, so
-    // an external -autortfm-mappings disable still takes precedence over it.
-    CurrentMode(FD);
-    return true;
-}
-
-bool ModeTracker::Impl::IsDecidedMode(const FunctionDecl* FD) {
-    if (!FD) {
-        return false;
-    }
-    if (HasFrozenMode(FD)) {
-        return true;
-    }
-    autortfm_mode Declared = autortfm_mode_enable;
-    return GetMode(FD->getCanonicalDecl(), Declared) &&
-           Declared != autortfm_mode_infer;
-}
-
+// Drives `Root`'s transitive callee closure to a recorded, settled state and
+// returns the unfrozen `infer` functions it contains, which is the set that
+// must be resolved together. Two kinds of not-yet-recorded callee are pulled in
+// so the recorded edge set matches what the source defines. A function-template
+// specialization whose body has not been instantiated has its instantiation
+// forced. A function whose body already exists but was never routed through
+// RecordFunctionBody, of which an implicit special member synthesized on demand
+// is the common case, has that body recorded here. In both cases the walk then
+// recurses into the newly recorded callees.
+//
+// `Complete` is set to false when a reached `infer` callee has no body available
+// in this translation unit, so its transitive callees are unknown and the
+// closure cannot yet be resolved to its final answer. That happens for an
+// `infer` function forward-declared before this query and defined later in the
+// TU, or one whose definition lives in another TU. The caller uses this to avoid
+// freezing a provisional result that a later query, or Finalize once the call
+// graph is whole, would resolve differently.
+//
+// The walk treats two kinds of callee as fixed inputs and does not drive them.
+// The first is a callee that is already frozen and has a final ResolvedModes
+// entry. The second is a callee with a settled non-`infer` declared mode.
+//
+// Two kinds of callee instead clear `Complete`, because the closure cannot be
+// resolved to its final answer while they are outstanding. The first is a
+// reached `infer` callee whose body is unavailable in this TU. The second is a
+// callee whose mode is not yet determinable, a template or std member whose
+// body has not been instantiated in this declaration: it may turn out to be
+// `infer` and resolve to `disable`, so it must not be mistaken for the settled
+// `enable` that CurrentMode reports for it, and its body is deliberately not
+// forced (that would resolve modes out of order and can emit diagnostics that
+// ordinary compilation does not). When `Complete` is cleared the caller returns
+// a provisional answer without freezing it, and Finalize resolves the function
+// on the whole graph.
+//
+// A visited set bounds cycles such as mutually recursive infer functions. Every
+// returned member is guaranteed to have a CallGraph entry, so the scoped
+// resolver below can read its edges directly.
 llvm::SetVector<const FunctionDecl*>
-ModeTracker::Impl::DriveClosure(const FunctionDecl* Root, bool& Complete) {
+DriveClosure(ModeTracker& Tracker, ModeTracker::Impl& Impl, Sema* OwningSema,
+             const FunctionDecl* Root, bool& Complete) {
     Complete = true;
     llvm::SetVector<const FunctionDecl*> Result;
     llvm::DenseSet<const FunctionDecl*> Visited;
@@ -2484,12 +1849,7 @@ ModeTracker::Impl::DriveClosure(const FunctionDecl* Root, bool& Complete) {
             continue;  // already processed (cycle / shared callee)
         }
         // Frozen entries are immutable fixed inputs; do not re-drive them.
-        // Includes an answer frozen in the AST file F came from. This asks the
-        // frozen question rather than the decided one because it is the cheaper
-        // half of it. A callee decided only by its declaration is dismissed just
-        // as well by the GetMode test further down, which has to run anyway to
-        // tell a declared `infer` from a mode GetMode cannot read at all.
-        if (HasFrozenMode(F)) {
+        if (Impl.ResolvedModes.contains(F)) {
             continue;
         }
         // F is already being driven by an outer, still-active DriveClosure,
@@ -2500,7 +1860,7 @@ ModeTracker::Impl::DriveClosure(const FunctionDecl* Root, bool& Complete) {
         // later query, or Finalize. This mirrors the InProgress short-circuit in
         // ResolveMode; without it the fixed input would be read as the provisional
         // enable that CurrentMode reports for an unresolved infer function.
-        if (InProgress.contains(F)) {
+        if (Impl.InProgress.contains(F)) {
             Complete = false;
             continue;
         }
@@ -2510,15 +1870,6 @@ ModeTracker::Impl::DriveClosure(const FunctionDecl* Root, bool& Complete) {
         autortfm_mode Declared = autortfm_mode_enable;
         const bool HaveMode = GetMode(F, Declared);
         if (HaveMode && Declared != autortfm_mode_infer) {
-            continue;
-        }
-        // An external -autortfm-mappings disable is a fixed input too, and it
-        // outranks both a declared `infer` and a declaration GetMode could not
-        // read a mode from. Asked here rather than left to ResolveInferModes,
-        // whose seed loop reaches F only if some unguarded edge does, so that F
-        // cannot join a closure whose enable tail would write an answer the
-        // mapping contradicts and ResolvedModes would then prefer.
-        if (ApplyExternalDisable(F)) {
             continue;
         }
         // GetMode could not decide F's mode: F is a template or std member whose
@@ -2548,14 +1899,14 @@ ModeTracker::Impl::DriveClosure(const FunctionDecl* Root, bool& Complete) {
         // instantiated (for instance via an NSDMI or default argument) reads
         // the safe default instead of recursively re-instantiating F. Cleared
         // by the caller (ResolveMode) once the closure is frozen.
-        InProgress.insert(F);
+        Impl.InProgress.insert(F);
 
         // For a function-template specialization whose body has not been
         // instantiated yet, force it so its call edges are recorded.
-        if (!CallGraph.contains(F) && F->isTemplateInstantiation() &&
-            !F->hasBody()) {
+        if (OwningSema && !Impl.CallGraph.contains(F) &&
+            F->isTemplateInstantiation() && !F->hasBody()) {
             SourceLocation Loc = F->getLocation();
-            S.InstantiateFunctionDefinition(
+            OwningSema->InstantiateFunctionDefinition(
                 Loc, const_cast<FunctionDecl*>(F),
                 /*Recursive=*/true, /*DefinitionRequired=*/false,
                 /*AtEndOfTU=*/false);
@@ -2567,28 +1918,28 @@ ModeTracker::Impl::DriveClosure(const FunctionDecl* Root, bool& Complete) {
         // Sema does not route its synthesized body through the recording hook,
         // so without this its edge set would be empty and a disabled subobject
         // callee could not propagate disable to F. This mirrors what
-        // RecordReachableBodies does at end of TU, brought forward so an
-        // on-demand query resolves on the same complete closure.
-        if (!CallGraph.contains(F) && F->hasBody()) {
+        // RecordImplicitBodies does at end of TU, brought forward so an on-demand
+        // query resolves on the same complete closure.
+        if (OwningSema && !Impl.CallGraph.contains(F) && F->hasBody()) {
             if (Stmt* Body = F->getBody()) {
-                Tracker.RecordFunctionBody(F, Body);
+                Tracker.RecordFunctionBody(*OwningSema, F, Body);
             }
         }
 
-        auto It = CallGraph.find(F);
-        if (It == CallGraph.end()) {
+        auto It = Impl.CallGraph.find(F);
+        if (It == Impl.CallGraph.end()) {
             // F is `infer` but its body is not available in this TU and could
             // not be forced or recorded, so its transitive callees are unknown
             // and the closure is not resolvable to a final answer yet. Release
             // the in-progress claim and mark the closure incomplete.
             Complete = false;
-            InProgress.erase(F);
+            Impl.InProgress.erase(F);
             continue;
         }
         Result.insert(F);
 
-        // Snapshot callee pointers before recursing, because a later forced
-        // instantiation or body recording can grow CallGraph and
+        // Snapshot callee pointers before recursing: a later forced
+        // instantiation or body recording can rehash Impl.CallGraph and
         // invalidate `It`.
         llvm::SmallVector<const FunctionDecl*, 8> Callees;
         for (const CallGraphEntry::Edge& Edge : It->second.Callees) {
@@ -2603,85 +1954,26 @@ ModeTracker::Impl::DriveClosure(const FunctionDecl* Root, bool& Complete) {
     return Result;
 }
 
-llvm::DenseSet<const FunctionDecl*>
-ModeTracker::Impl::ComputeIncompleteMembers(
-    const llvm::SetVector<const FunctionDecl*>& Closure,
-    const llvm::DenseMap<const FunctionDecl*,
-                         llvm::SmallVector<const FunctionDecl*, 4>>& CalledBy) {
-    llvm::DenseSet<const FunctionDecl*> Incomplete;
-    llvm::SmallVector<const FunctionDecl*, 16> Work;
+// Resolves the functions in `Closure` to either `enable` or `disable`. The
+// closure is the set of unfrozen `infer` functions from a single query's
+// transitive callee closure, and every member has a CallGraph entry (see
+// DriveClosure). Frozen and non-infer callees outside the closure are read
+// through CurrentMode as fixed inputs.
+//
+// A member with an unguarded edge to a non-infer disabled callee is marked
+// disabled, and that status propagates backward through the called-by graph
+// among the closure members. Every remaining member becomes enable. On return
+// each member is frozen into ResolvedModes. Existing entries are never erased,
+// because a mode is immutable once frozen.
+void ResolveInferModes(ModeTracker::Impl& Impl,
+                       const llvm::SetVector<const FunctionDecl*>& Closure) {
+    const llvm::SetVector<const FunctionDecl*>& InferFunctions = Closure;
 
-    auto IsAlreadyDisabled = [&](const FunctionDecl* F) {
-        auto It = ResolvedModes.find(F);
-        return It != ResolvedModes.end() &&
-               It->second == autortfm_mode_disable;
-    };
-    auto Mark = [&](const FunctionDecl* F) {
-        if (!IsAlreadyDisabled(F) && Incomplete.insert(F).second) {
-            Work.push_back(F);
-        }
-    };
-
-    for (const FunctionDecl* F : Closure) {
-        if (IsAlreadyDisabled(F)) {
-            continue;
-        }
-        // Look up rather than subscript. Every closure member has an entry, so
-        // this cannot miss, but subscripting would create an empty one if that
-        // ever changed, and an empty entry reads as a recorded body with no
-        // callees, which is exactly what makes an unrecorded function look
-        // settled. Nothing in the loop touches CallGraph, so the iterator
-        // stays valid.
-        auto EntryIt = CallGraph.find(F);
-        if (EntryIt == CallGraph.end()) {
-            continue;
-        }
-        for (const auto& Edge : EntryIt->second.Callees) {
-            if (Edge.GuaranteedOpen || !Edge.Callee) {
-                continue;
-            }
-            const FunctionDecl* Callee = Edge.Callee->getCanonicalDecl();
-            // A decided callee is a fixed input, whether the answer was frozen
-            // by an earlier pass or comes straight from its declaration, so it
-            // never makes the caller incomplete.
-            if (IsDecidedMode(Callee)) {
-                continue;
-            }
-            // Undecided means either GetMode declined to answer, so the mode is
-            // genuinely unknown and CurrentMode's `enable` would be wrong, or
-            // the callee is `infer`. An `infer` callee with a recorded body is
-            // a fellow closure member resolved alongside this one; one without
-            // a body hides its own callees.
-            autortfm_mode Declared = autortfm_mode_enable;
-            if (!GetMode(Callee, Declared) ||
-                !CallGraph.contains(Callee)) {
-                Mark(F);
-                break;
-            }
-        }
-    }
-
-    while (!Work.empty()) {
-        const FunctionDecl* F = Work.pop_back_val();
-        auto It = CalledBy.find(F);
-        if (It == CalledBy.end()) {
-            continue;
-        }
-        for (const FunctionDecl* Caller : It->second) {
-            Mark(Caller);
-        }
-    }
-    return Incomplete;
-}
-
-void ModeTracker::Impl::ResolveInferModes(
-        const llvm::SetVector<const FunctionDecl*>& Closure,
-        bool DeferIncomplete) {
     // Drop any stale disable reason for the members we are about to re-decide.
     // Reasons for functions outside this closure (frozen by an earlier query)
     // describe their own diagnostic chains and must survive.
-    for (const FunctionDecl* FD : Closure) {
-        InferredDisableReason.erase(FD);
+    for (const FunctionDecl* FD : InferFunctions) {
+        Impl.InferredDisableReason.erase(FD);
     }
 
     // Build the reverse graph (called-by) among the closure's infer functions,
@@ -2692,25 +1984,17 @@ void ModeTracker::Impl::ResolveInferModes(
         CalledBy;
     llvm::SetVector<const FunctionDecl*> ToDisable;
 
-    for (const FunctionDecl* F : Closure) {
-        // Every closure member is guaranteed to have an entry (see
-        // DriveClosure). Read it through find rather than operator[], which
-        // would insert an empty entry if that ever slipped, and an entry once
-        // written is never replaced.
-        auto It = CallGraph.find(F);
-        if (It == CallGraph.end()) {
-            continue;
-        }
-        for (const CallGraphEntry::Edge& Edge : It->second.Callees) {
+    for (const FunctionDecl* F : InferFunctions) {
+        for (const auto& Edge : Impl.CallGraph[F].Callees) {
             if (Edge.GuaranteedOpen || !Edge.Callee) {
                 continue;
             }
-            autortfm_mode CalleeMode = CurrentMode(Edge.Callee);
+            autortfm_mode CalleeMode = CurrentMode(Impl, Edge.Callee);
             if (CalleeMode == autortfm_mode_infer) {
                 CalledBy[Edge.Callee].push_back(F);
             } else if (CalleeMode == autortfm_mode_disable) {
-                if (!InferredDisableReason.contains(F)) {
-                    InferredDisableReason[F] = Edge.Callee;
+                if (!Impl.InferredDisableReason.contains(F)) {
+                    Impl.InferredDisableReason[F] = Edge.Callee;
                     ToDisable.insert(F);
                 }
             }
@@ -2722,90 +2006,149 @@ void ModeTracker::Impl::ResolveInferModes(
         const FunctionDecl* F = ToDisable.back();
         ToDisable.pop_back();
 
-        auto Existing = ResolvedModes.find(F);
-        if (Existing != ResolvedModes.end() &&
+        auto Existing = Impl.ResolvedModes.find(F);
+        if (Existing != Impl.ResolvedModes.end() &&
             Existing->second == autortfm_mode_disable) {
             continue;
         }
-        ResolvedModes[F] = autortfm_mode_disable;
+        Impl.ResolvedModes[F] = autortfm_mode_disable;
 
         auto It = CalledBy.find(F);
         if (It == CalledBy.end()) {
             continue;
         }
         for (const FunctionDecl* Caller : It->second) {
-            auto CallerExisting = ResolvedModes.find(Caller);
-            if (CallerExisting != ResolvedModes.end() &&
+            auto CallerExisting = Impl.ResolvedModes.find(Caller);
+            if (CallerExisting != Impl.ResolvedModes.end() &&
                 CallerExisting->second == autortfm_mode_disable) {
                 continue;
             }
-            InferredDisableReason.try_emplace(Caller, F);
+            Impl.InferredDisableReason.try_emplace(Caller, F);
             ToDisable.insert(Caller);
         }
     }
 
-    // Remaining infer functions become enable. Where the graph can still grow
-    // that answer is only provisional, so a member that reaches something
-    // unknowable is left unfrozen and stays infer, for a later query or the
-    // Finalize of a translation unit that supplies the missing definition to
-    // resolve on the whole graph. The disable answers written above need no such
-    // care, being final already.
-    llvm::DenseSet<const FunctionDecl*> Incomplete;
-    if (DeferIncomplete) {
-        Incomplete = ComputeIncompleteMembers(Closure, CalledBy);
-    }
-    for (const FunctionDecl* F : Closure) {
-        if (Incomplete.contains(F)) {
-            continue;
-        }
-        if (!ResolvedModes.contains(F)) {
-            ResolvedModes[F] = autortfm_mode_enable;
+    // Remaining infer functions become enable.
+    for (const FunctionDecl* F : InferFunctions) {
+        if (!Impl.ResolvedModes.contains(F)) {
+            Impl.ResolvedModes[F] = autortfm_mode_enable;
         }
     }
 }
 
-void ModeTracker::Impl::ResolveInferModes(bool DeferIncomplete) {
+// Resolves and freezes the global remainder as a single closure. The remainder
+// is every recorded `infer` function that an on-demand ResolveMode query has
+// not already frozen. Finalize uses this once pending instantiations are
+// complete, so the call graph is already whole and no driving is needed.
+void ResolveInferModes(ModeTracker::Impl& Impl) {
     llvm::SetVector<const FunctionDecl*> Remainder;
-    for (auto& [FD, _] : CallGraph) {
+    for (auto& [FD, _] : Impl.CallGraph) {
         const FunctionDecl* Canonical = FD->getCanonicalDecl();
-        // CurrentMode rather than GetMode, so that every fixed input is
-        // recognised as one: a mode frozen here, a mode adopted from an AST file,
-        // a declared non-infer mode, and an external -autortfm-mappings disable.
-        // That last one is why the shallower test will not do. A mapping outranks
-        // a declared `infer`, but the only other place this pass consults the
-        // mappings is the seed loop's walk of unguarded edges, so a mapped
-        // function no unguarded edge reaches would fall into the remainder and
-        // have the enable tail write an answer its mapping contradicts.
-        if (CurrentMode(Canonical) == autortfm_mode_infer) {
+        if (Impl.ResolvedModes.contains(Canonical)) {
+            continue;  // already frozen
+        }
+        autortfm_mode Declared = autortfm_mode_enable;
+        if (GetMode(Canonical, Declared) && Declared == autortfm_mode_infer) {
             Remainder.insert(Canonical);
         }
     }
     if (!Remainder.empty()) {
-        ResolveInferModes(Remainder, DeferIncomplete);
+        ResolveInferModes(Impl, Remainder);
     }
 }
 
-const FunctionDecl* ModeTracker::Impl::InferredDisableReasonOf(const FunctionDecl* FD) {
+// Classifies a FunctionDecl into one of the kinds the AutoRTFM diagnostic
+// messages distinguish ("function" / "copy constructor" / "destructor" /
+// ...). The integer is consumed by the %select{...} fields in the diagnostic
+// definitions and must stay in sync with their option order.
+//
+// The "lambda" kind is reserved for a closure type's call operator, where
+// the bare function name printed by clang ("(lambda at ...)") gives the
+// user no clue what kind of call this is. Implicit special members of a
+// closure type still classify as "copy constructor" / "destructor" / etc.
+// because that disambiguation is what's actually useful in the diagnostic.
+enum AutoRTFMFunctionDeclKind : unsigned {
+    FDK_Function = 0,
+    FDK_Lambda = 1,
+    FDK_DefaultConstructor = 2,
+    FDK_CopyConstructor = 3,
+    FDK_MoveConstructor = 4,
+    FDK_Constructor = 5,
+    FDK_Destructor = 6,
+    FDK_CopyAssignmentOperator = 7,
+    FDK_MoveAssignmentOperator = 8,
+};
+
+unsigned ClassifyFunctionDecl(const FunctionDecl* FD) {
     if (!FD) {
-        return nullptr;
+        return FDK_Function;
     }
-    FD = FD->getCanonicalDecl();
-    if (auto It = InferredDisableReason.find(FD);
-        It != InferredDisableReason.end()) {
-        return It->second;
+    if (const auto* Ctor = dyn_cast<CXXConstructorDecl>(FD)) {
+        if (Ctor->isDefaultConstructor()) return FDK_DefaultConstructor;
+        if (Ctor->isCopyConstructor())    return FDK_CopyConstructor;
+        if (Ctor->isMoveConstructor())    return FDK_MoveConstructor;
+        return FDK_Constructor;
     }
-    if (const auto* Attr = FD->getAttr<AutoRTFMInferredDisableReasonAttr>()) {
-        return Attr->getReason();
+    if (isa<CXXDestructorDecl>(FD)) {
+        return FDK_Destructor;
     }
-    return nullptr;
+    if (const auto* MD = dyn_cast<CXXMethodDecl>(FD)) {
+        if (MD->isCopyAssignmentOperator()) return FDK_CopyAssignmentOperator;
+        if (MD->isMoveAssignmentOperator()) return FDK_MoveAssignmentOperator;
+        const CXXRecordDecl* Parent = MD->getParent();
+        if (Parent && Parent->isLambda() &&
+            MD->getOverloadedOperator() == OO_Call) {
+            return FDK_Lambda;
+        }
+    }
+    return FDK_Function;
+}
+
+
+}  // namespace
+
+// When set, the frontend skips emitting the disabled-call diagnostic.
+// Passed by callers as `-mllvm -autortfm-no-validate-disabled-calls`
+// (cl::opt registrations are process-global, so an -mllvm flag reaches
+// this opt even though the consumer is in the Clang frontend rather
+// than an LLVM pass).
+static llvm::cl::opt<bool> NoValidateDisabledCallsOpt(
+    "autortfm-no-validate-disabled-calls",
+    llvm::cl::desc("Suppress the AutoRTFM disabled-call validator"),
+    llvm::cl::init(false));
+
+static bool IsDisabledCallValidationSuppressed() {
+    return NoValidateDisabledCallsOpt.getValue();
+}
+
+// Mirror of NoValidateDisabledCallsOpt above, for the override-mode validator.
+static llvm::cl::opt<bool> NoValidateOverrideModesOpt(
+    "autortfm-no-validate-override-modes",
+    llvm::cl::desc("Suppress the AutoRTFM virtual-override mode-mismatch "
+                   "validator"),
+    llvm::cl::init(false));
+
+static bool IsOverrideModeValidationSuppressed() {
+    return NoValidateOverrideModesOpt.getValue();
+}
+
+// Mirror of NoValidateDisabledCallsOpt above, for the caller-must-be-enabled
+// validator.
+static llvm::cl::opt<bool> NoValidateCallerMustBeEnabledOpt(
+    "autortfm-no-validate-caller-must-be-enabled",
+    llvm::cl::desc("Suppress the AutoRTFM caller-must-be-enabled validator"),
+    llvm::cl::init(false));
+
+static bool IsCallerMustBeEnabledValidationSuppressed() {
+    return NoValidateCallerMustBeEnabledOpt.getValue();
 }
 
 // Emits a note pointing at the location of the AUTORTFM_* attribute that
 // resolved `FD`'s mode. If the attribute lives on an enclosing declaration
 // (e.g. a class with [[clang::autortfm(disable)]]), the note also names
 // that declaration so the user can see why `FD` is in this mode.
-void ModeTracker::Impl::EmitModeAttributeNote(
-        DiagnosticsEngine& Diags, const FunctionDecl* FD) {
+static void EmitModeAttributeNote(DiagnosticsEngine& Diags,
+                                  const FunctionDecl* FD) {
     if (!FD) {
         return;
     }
@@ -2842,18 +2185,25 @@ void ModeTracker::Impl::EmitModeAttributeNote(
         << AttrName << Kind << Named;
 }
 
-void ModeTracker::Impl::ValidateDisabledCalls() {
+// Walks the call graph and emits a diagnostic for every unguarded call
+// from an AutoRTFM-enabled function to a disabled function. Emits
+// standard Clang diagnostics so source locations, macro stacks and
+// template-instantiation contexts are surfaced properly.
+//
+// Must run after infer resolution so `infer` functions have their
+// resolved modes, and after external mappings have been applied.
+static void ValidateDisabledCalls(Sema& S, ModeTracker::Impl& Impl) {
     if (IsDisabledCallValidationSuppressed()) {
         return;
     }
     DiagnosticsEngine& Diags = S.getDiagnostics();
-    for (const auto& Pair : CallGraph) {
+    for (const auto& Pair : Impl.CallGraph) {
         const FunctionDecl* CallerFD = Pair.first;
         const CallGraphEntry& Entry = Pair.second;
         if (!CallerFD) {
             continue;
         }
-        autortfm_mode CallerMode = CurrentMode(CallerFD);
+        autortfm_mode CallerMode = CurrentMode(Impl, CallerFD);
         // Only AutoRTFM-enabled callers participate in the closed-context
         // contract. Disable, open, and internal callers all run outside the
         // closed clone and may freely call disabled functions; unresolved
@@ -2866,7 +2216,7 @@ void ModeTracker::Impl::ValidateDisabledCalls() {
             if (Edge.GuaranteedOpen || !Edge.Callee) {
                 continue;
             }
-            autortfm_mode CalleeMode = CurrentMode(Edge.Callee);
+            autortfm_mode CalleeMode = CurrentMode(Impl, Edge.Callee);
             if (CalleeMode != autortfm_mode_disable) {
                 continue;
             }
@@ -2884,11 +2234,15 @@ void ModeTracker::Impl::ValidateDisabledCalls() {
             const FunctionDecl* Cursor = Edge.Callee;
             llvm::SmallPtrSet<const FunctionDecl*, 8> Seen;
             Seen.insert(Cursor);
-            while (const FunctionDecl* Reason = InferredDisableReasonOf(Cursor)) {
+            while (true) {
+                auto It = Impl.InferredDisableReason.find(Cursor);
+                if (It == Impl.InferredDisableReason.end()) {
+                    break;
+                }
                 Diags.Report(Cursor->getLocation(),
                              diag::note_autortfm_call_chain_via_inferred)
                     << ClassifyFunctionDecl(Cursor) << Cursor;
-                Cursor = Reason;
+                Cursor = It->second;
                 if (!Seen.insert(Cursor).second) {
                     break;  // cycle guard
                 }
@@ -2929,12 +2283,242 @@ void ModeTracker::Impl::ValidateDisabledCalls() {
     }
 }
 
-void ModeTracker::Impl::ValidateVirtualOverrideModes() {
+// Resolves FD's mode to a final value and never returns autortfm_mode_infer.
+// The mode is computed the first time it is queried, from the functions FD
+// transitively calls, and cached whenever that transitive set is fully known.
+// The steps are:
+//   1. Delegate the prologue to CurrentMode, which checks the resolved-mode
+//      table, then the external mappings, then falls back to GetMode's declared
+//      mode, and may return infer. If the result is not infer, return it,
+//      because it is already cached or is a declared mode.
+//   2. If another query is already resolving FD, which happens during
+//      re-entrant constant-expression evaluation inside a forced instantiation,
+//      return the safe default and let that query cache the real answer.
+//   3. Otherwise walk FD's transitive callees with DriveClosure, propagate
+//      disable across them, and read FD's result.
+//   4. Freeze the closure only when DriveClosure reports it complete, meaning
+//      every reachable infer function had a body to resolve from. When it is
+//      incomplete, because some reachable infer function's body is not yet
+//      available in this TU, the answer is the sound provisional default but is
+//      not frozen: the missing body may appear later in this TU (a definition
+//      further down, or an implicit special member synthesized on demand), and
+//      that later definition-time query, or Finalize once the graph is whole,
+//      must be free to resolve these functions on their real closure. Freezing a
+//      partial-graph answer would pin it forever. An explicit AUTORTFM_INFER
+//      declaration with no visible body anywhere gets a diagnostic from
+//      ValidateInferBodies.
+//
+// This is the canonical public entry point for the question "what mode is FD?".
+// External callers such as CodeGen's call-site marker decisions,
+// __autortfm_get_mode constant evaluation, and ResolveModeForCodeGen should all
+// use it. The lighter CurrentMode exists for callers that must avoid
+// ResolveMode's side effects, namely template instantiation and walking the
+// callee graph. See its doc comment for details.
+autortfm_mode ModeTracker::ResolveMode(const FunctionDecl* FD) {
+    if (!FD) {
+        return autortfm_mode_enable;
+    }
+
+    // Canonicalize so a query against any redeclaration of FD hits the same
+    // resolved-mode table entry, and so the frozen/in-progress lookups below
+    // use the same key DriveClosure does.
+    FD = FD->getCanonicalDecl();
+
+    // Shared prologue. Look up the resolved-mode table for a frozen entry, check
+    // the external mappings, and fall back to the declared mode. This may return
+    // infer for an unresolved infer function.
+    autortfm_mode Mode = CurrentMode(*impl_, FD);
+    if (Mode != autortfm_mode_infer) {
+        return Mode;
+    }
+
+    // FD's closure is already being driven, which happens when a forced
+    // instantiation evaluated a constant expression, an NSDMI or a default
+    // argument, that queried FD again. Return the safe default and let the
+    // in-progress pass freeze the real answer once the closure is complete.
+    if (impl_->InProgress.contains(FD)) {
+        return autortfm_mode_enable;
+    }
+
+    // Drive FD's transitive callee closure to a recorded, settled state, which
+    // forces instantiation of every pending template specialization it reaches
+    // and records any body that exists but was not routed through
+    // RecordFunctionBody, and resolve the unfrozen infer functions it contains
+    // together. DriveClosure marks each member in progress, so clear those marks
+    // once resolution is done.
+    bool Complete = true;
+    llvm::SetVector<const FunctionDecl*> Closure =
+        DriveClosure(*this, *impl_, impl_->OwningSema, FD, Complete);
+    if (!Closure.empty()) {
+        ResolveInferModes(*impl_, Closure);
+    }
+    for (const FunctionDecl* Member : Closure) {
+        impl_->InProgress.erase(Member);
+    }
+
+    // Read FD's resolved mode. It is absent only when FD itself had no body to
+    // drive, in which case enable is the sound default.
+    autortfm_mode Resolved = autortfm_mode_enable;
+    if (auto It = impl_->ResolvedModes.find(FD);
+        It != impl_->ResolvedModes.end()) {
+        Resolved = It->second;
+    }
+
+    // If any reachable infer function's body was unavailable, the closure was
+    // resolved from an incomplete call graph. Roll back the provisional entries
+    // so nothing is pinned to a partial-graph answer; Finalize (or a later query
+    // once the body is recorded) resolves them on the full closure. A frozen
+    // result is only kept when the whole closure was known.
+    if (!Complete) {
+        for (const FunctionDecl* Member : Closure) {
+            impl_->ResolvedModes.erase(Member);
+            impl_->InferredDisableReason.erase(Member);
+        }
+    }
+
+    return Resolved;
+}
+
+// Walks every recorded call edge and emits a diagnostic for any
+// explicitly-AUTORTFM_INFER-annotated callee that has no visible body
+// in this TU. Without a body the resolver cannot tell whether to treat
+// the function as enable or disable. The diagnostic is scoped to
+// callees that appear in the call graph (rather than every TU-level
+// FunctionDecl) so declarations referenced only via `&Class::Foo` in
+// `static_assert` - which never reach IR emission - do not produce
+// spurious errors.
+static void ValidateInferBodies(Sema& S, ModeTracker::Impl& Impl) {
+    DiagnosticsEngine& Diags = S.getDiagnostics();
+    llvm::DenseSet<const FunctionDecl*> Reported;
+    for (const auto& Pair : Impl.CallGraph) {
+        for (const CallGraphEntry::Edge& Edge : Pair.second.Callees) {
+            const FunctionDecl* FD = Edge.Callee;
+            if (!FD || !Reported.insert(FD).second) {
+                continue;
+            }
+            if (FD->hasBody()) {
+                continue;
+            }
+            if (FD->getDescribedFunctionTemplate()) {
+                continue;
+            }
+            // Implicit (compiler-generated) functions cannot have a user-
+            // written body. They inherit AUTORTFM_INFER from an enclosing
+            // class attribute (per the lexical+semantic attribute walk).
+            // The user has no way to add a body for them, so requiring one
+            // here is wrong. Their effective mode is derivable from the
+            // members'/bases' corresponding special members, which Sema
+            // synthesizes when the implicit body is actually needed; at
+            // that point the synthesized body is recorded like any other
+            // and feeds the SCC infer resolution normally. Until then
+            // we leave the implicit function at `infer`, which the
+            // "remaining infer -> enable" tail of infer resolution
+            // resolves safely.
+            if (FD->isImplicit()) {
+                continue;
+            }
+            autortfm_mode Declared = autortfm_mode_enable;
+            const Decl* SourceDecl = nullptr;
+            if (!GetMode(FD, Declared, &SourceDecl)) {
+                continue;
+            }
+            if (Declared != autortfm_mode_infer) {
+                continue;
+            }
+            // Only error for *explicit* AUTORTFM_INFER annotations
+            // (SourceDecl is non-null). The template/std heuristic that
+            // defaults to infer leaves SourceDecl null and silently
+            // falls back to enable.
+            if (!SourceDecl) {
+                continue;
+            }
+            Diags.Report(FD->getLocation(),
+                         diag::err_autortfm_infer_without_body)
+                << ClassifyFunctionDecl(FD) << FD;
+        }
+    }
+}
+
+// True iff `D` or any enclosing decl (lexical or semantic parent) carries
+// AutoRTFMOverrideMayDisable. Matches the propagation rules used by
+// [[clang::autortfm]] and [[clang::autortfm_no_sanitize]].
+static bool DeclOrEnclosingHasMayDisable(const Decl* D) {
+    if (!D) {
+        return false;
+    }
+    llvm::SmallPtrSet<const Decl*, 8> Visited;
+    llvm::SmallVector<const Decl*, 8> Current;
+    llvm::SmallVector<const Decl*, 8> Next;
+    Current.push_back(D);
+    Visited.insert(D);
+    while (!Current.empty()) {
+        for (const Decl* Cur : Current) {
+            if (Cur->hasAttr<AutoRTFMOverrideMayDisableAttr>()) {
+                return true;
+            }
+        }
+        auto Push = [&](const DeclContext* DC) {
+            if (const Decl* P = dyn_cast_if_present<Decl>(DC)) {
+                if (Visited.insert(P).second) {
+                    Next.push_back(P);
+                }
+            }
+        };
+        for (const Decl* Cur : Current) {
+            if (const auto* DCDecl = dyn_cast<DeclContext>(Cur)) {
+                Push(DCDecl->getLexicalParent());
+                Push(DCDecl->getParent());
+            }
+        }
+        Current.swap(Next);
+        Next.clear();
+    }
+    return false;
+}
+
+// True iff `MD`, any virtual it transitively overrides, or any decl
+// enclosing such a virtual carries AutoRTFMOverrideMayDisable. The opt-in
+// is therefore inherited down the override chain: a multi-level hierarchy
+// only needs the attribute on the topmost permitting base.
+static bool BaseChainPermitsDisable(const CXXMethodDecl* MD) {
+    if (!MD) {
+        return false;
+    }
+    llvm::SmallPtrSet<const CXXMethodDecl*, 8> Visited;
+    llvm::SmallVector<const CXXMethodDecl*, 8> Worklist;
+    Worklist.push_back(MD);
+    while (!Worklist.empty()) {
+        const CXXMethodDecl* Cur = Worklist.pop_back_val();
+        if (!Cur || !Visited.insert(Cur).second) {
+            continue;
+        }
+        if (DeclOrEnclosingHasMayDisable(Cur)) {
+            return true;
+        }
+        for (const CXXMethodDecl* Up : Cur->overridden_methods()) {
+            Worklist.push_back(Up);
+        }
+    }
+    return false;
+}
+
+// For each recorded method body that is a virtual override, flag the
+// runtime-unsafe enable-base + disable-override pair. Closed dispatch
+// through an enable base virtual routes via autortfm_lookup_function on
+// the vtable slot, which has nothing to return for a disable override
+// (no closed clone, no mode trampoline) and crashes at runtime. Other
+// base/override mode combinations are safe; see Design.md for the
+// per-case analysis.
+//
+// Iterates `Impl.CallGraph` rather than every CXXMethodDecl in the TU,
+// matching ValidateDisabledCalls. Overrides declared but defined in
+// another TU are validated when that TU compiles.
+static void ValidateVirtualOverrideModes(Sema& S, ModeTracker::Impl& Impl) {
     if (IsOverrideModeValidationSuppressed()) {
         return;
     }
     DiagnosticsEngine& Diags = S.getDiagnostics();
-    for (const auto& Pair : CallGraph) {
+    for (const auto& Pair : Impl.CallGraph) {
         const auto* OverrideMD = dyn_cast_if_present<CXXMethodDecl>(Pair.first);
         if (!OverrideMD) {
             continue;
@@ -2942,7 +2526,7 @@ void ModeTracker::Impl::ValidateVirtualOverrideModes() {
         if (OverrideMD->size_overridden_methods() == 0) {
             continue;
         }
-        autortfm_mode OverrideMode = CurrentMode(OverrideMD);
+        autortfm_mode OverrideMode = CurrentMode(Impl, OverrideMD);
         // Only a disable override is at risk; other modes are safe
         // regardless of base mode.
         if (OverrideMode != autortfm_mode_disable) {
@@ -2952,7 +2536,7 @@ void ModeTracker::Impl::ValidateVirtualOverrideModes() {
             if (!BaseMD) {
                 continue;
             }
-            autortfm_mode BaseMode = CurrentMode(BaseMD);
+            autortfm_mode BaseMode = CurrentMode(Impl, BaseMD);
             // Unresolved infer base - validated in the TU that defines it.
             if (BaseMode == autortfm_mode_infer) {
                 continue;
@@ -2987,12 +2571,33 @@ void ModeTracker::Impl::ValidateVirtualOverrideModes() {
     }
 }
 
-void ModeTracker::Impl::ValidateCallerMustBeEnabled() {
+// Walks every recorded call edge and emits a diagnostic for any call to a
+// function marked [[clang::autortfm_caller_must_be_enabled]] whose caller is
+// *unconditionally* non-enabled (disable, open, or internal). This is the
+// inverse of ValidateDisabledCalls: the constraint is declared on the callee,
+// and it is the caller's mode that must be enable.
+//
+// "Unconditionally" is deliberate. Only a caller whose mode is fixed by an
+// explicit, non-conditional [[clang::autortfm(mode)]] attribute (on the function
+// or an enclosing declaration) is flagged. A caller whose mode is inferred
+// (AUTORTFM_INFER, or the template/std default), or is set only by a conditional
+// attribute (AUTORTFM_DISABLE_IF and friends), is never flagged even if it
+// happens to resolve to disable, because the author did not commit it
+// unconditionally to a non-enabled mode. External-mapping disables are likewise
+// not flagged, since the author cannot annotate the caller.
+//
+// The annotated APIs (AutoRTFM::Open / OnCommit / OnAbort, ...) only behave
+// transactionally when reached from an enabled function's closed clone. From
+// open, disabled, or internal code they silently run immediately or drop the
+// work, so an unconditional such caller is almost always a bug. Call-site guards
+// do not exempt the call, because the caller's mode is a whole-function property
+// and the APIs still no-op even under a runtime guard from non-enabled code.
+static void ValidateCallerMustBeEnabled(Sema& S, ModeTracker::Impl& Impl) {
     if (IsCallerMustBeEnabledValidationSuppressed()) {
         return;
     }
     DiagnosticsEngine& Diags = S.getDiagnostics();
-    for (const auto& Pair : CallGraph) {
+    for (const auto& Pair : Impl.CallGraph) {
         const FunctionDecl* CallerFD = Pair.first;
         const CallGraphEntry& Entry = Pair.second;
         if (!CallerFD) {
@@ -3046,327 +2651,80 @@ void ModeTracker::Impl::ValidateCallerMustBeEnabled() {
     }
 }
 
-void ModeTracker::Impl::RecordReachableBodies() {
-    llvm::SmallVector<const FunctionDecl*, 32> Work;
-    llvm::DenseSet<const FunctionDecl*> Seen;
-    auto Enqueue = [&](const FunctionDecl* FD) {
-        if (!FD) {
-            return;
-        }
-        const FunctionDecl* Canon = FD->getCanonicalDecl();
-        if (Seen.insert(Canon).second) {
-            Work.push_back(Canon);
-        }
-    };
-
-    // Seed with every callee one edge away from an already-recorded body.
-    // Recording invalidates iterators into CallGraph, so gather the whole
-    // seed set before recording anything.
-    for (const auto& Pair : CallGraph) {
-        for (const CallGraphEntry::Edge& Edge : Pair.second.Callees) {
-            Enqueue(Edge.Callee);
-        }
-    }
-
-    while (!Work.empty()) {
-        const FunctionDecl* FD = Work.pop_back_val();
-        if (CallGraph.contains(FD)) {
-            continue;  // already recorded, and the seed loop took its callees
-        }
-        // The AST file FD came from already recorded, resolved and validated
-        // this body and everything reachable from it, so rebuilding its call
-        // graph would recompute an answer that cannot have changed, and walking
-        // through it cannot uncover a body that still needs one.
-        if (FD->hasAttr<AutoRTFMValidatedAttr>()) {
-            continue;
-        }
-        // Record against the declaration that owns the body rather than the one
-        // the call site named. For a body from an AST file those are routinely
-        // different redeclarations.
-        const FunctionDecl* Definition = nullptr;
-        Stmt* Body = FD->getBody(Definition);
-        if (!Body || !Definition) {
-            continue;
-        }
-        Tracker.RecordFunctionBody(Definition, Body);
-
-        // RecordFunctionBody declines some bodies, an uninstantiated template
-        // pattern among them, leaving no entry and nothing new to walk. `Seen`
-        // stops such a function being retried, so the walk terminates either
-        // way.
-        auto It = CallGraph.find(FD);
-        if (It == CallGraph.end()) {
-            continue;
-        }
-        // Snapshot the callees before enqueuing them, because the next
-        // RecordFunctionBody can invalidate It.
-        llvm::SmallVector<const FunctionDecl*, 8> Callees;
-        for (const CallGraphEntry::Edge& Edge : It->second.Callees) {
-            Callees.push_back(Edge.Callee);
-        }
-        for (const FunctionDecl* Callee : Callees) {
-            Enqueue(Callee);
-        }
-    }
-}
-
-void ModeTracker::Impl::StampSettledFacts() {
-    ASTContext& Ctx = S.getASTContext();
-
-    // GetMode walks a declaration's lexical and semantic parents, and the
-    // passes below ask about the same function once per incoming edge. Memoize,
-    // but only for the duration of this pass: GetMode also reads body
-    // availability, which keeps changing until the last pending instantiation
-    // has run, so a longer-lived memo would need a story about when it expires.
-    llvm::DenseMap<const FunctionDecl*, bool> DecidedModeMemo;
-    auto Decided = [&](const FunctionDecl* F) {
-        if (!F) {
-            return false;
-        }
-        auto [It, Inserted] =
-            DecidedModeMemo.try_emplace(F->getCanonicalDecl(), false);
-        if (Inserted) {
-            It->second = IsDecidedMode(F);
-        }
-        return It->second;
-    };
-
-    // Carry across every mode a declaration cannot reproduce on its own, which
-    // is any frozen mode whose declared form is infer or undecidable.
-    //
-    // Never onto a template pattern. Sema::InstantiateAttrs copies attributes
-    // from a pattern to every specialization, and two specializations of one
-    // pattern legitimately resolve to different modes, so a stamped pattern
-    // would hand all but one of them an answer computed for a different one.
-    // Nothing reaches this loop with a pattern today, but the cost of that
-    // changing is a silently wrong mode rather than a diagnostic. The patch
-    // declaring these attributes also stops InstantiateAttrs copying them; this
-    // is the second lock on the same door.
-    for (const auto& [FD, Mode] : ResolvedModes) {
-        if (!FD || FD->hasAttr<AutoRTFMResolvedModeAttr>() ||
-            FD->isDependentContext() || FD->getDescribedFunctionTemplate()) {
-            continue;
-        }
-        autortfm_mode Declared = autortfm_mode_enable;
-        if (GetMode(FD, Declared) && Declared != autortfm_mode_infer) {
-            continue;  // recoverable from the attributes already serialized
-        }
-        // An -autortfm-mappings disable is a property of a command line rather
-        // than of the source, and it looks exactly like an inferred answer here:
-        // GetMode reports infer, or declines, for the std and template functions
-        // such a mapping usually names. Writing it into the AST file would hold
-        // every consumer to it, including one whose own command line never asked
-        // for it and which cannot rebuild the file to escape it. Consumers given
-        // the same mapping set read the same mode either way, CurrentMode
-        // consulting the mappings ahead of this attribute. Left last of the
-        // checks because it mangles FD. See PrecompiledHeaderExternalMapping.cpp
-        // and PrecompiledHeaderMappingOnlyInPrefix.cpp.
-        if (IsExternallyDisabled(FD)) {
-            continue;
-        }
-        const_cast<FunctionDecl*>(FD)->addAttr(
-            AutoRTFMResolvedModeAttr::CreateImplicit(
-                Ctx, static_cast<unsigned>(Mode)));
-        // A disable that inference derived needs the callee it came from as
-        // well. A consumer that reads the mode out of the AST file, rather than
-        // deriving it, has no InferredDisableReason entry to walk, and would
-        // report this function as though it were the explicitly disabled one.
-        // See InferredDisableReasonOf.
-        if (Mode != autortfm_mode_disable ||
-            FD->hasAttr<AutoRTFMInferredDisableReasonAttr>()) {
-            continue;
-        }
-        auto ReasonIt = InferredDisableReason.find(FD);
-        if (ReasonIt != InferredDisableReason.end() && ReasonIt->second) {
-            const_cast<FunctionDecl*>(FD)->addAttr(
-                AutoRTFMInferredDisableReasonAttr::CreateImplicit(
-                    Ctx, const_cast<FunctionDecl*>(ReasonIt->second)));
-        }
-    }
-
-    // The mark claims the validators ran over this body and found nothing. With
-    // any of them switched off that claim is false, and a consumer compiled
-    // without the switch would skip a body nobody ever checked. The resolved
-    // modes above are unaffected and still worth carrying; mark nothing.
-    if (IsDisabledCallValidationSuppressed() ||
-        IsOverrideModeValidationSuppressed() ||
-        IsCallerMustBeEnabledValidationSuppressed()) {
-        return;
-    }
-
-    // A function is locally decided when its own mode is decided, every
-    // outgoing edge lands on a decided callee, and for an override every
-    // overridden base is decided too. Those are the inputs the validators read,
-    // so their answers about such a function cannot come out differently
-    // anywhere else.
-    llvm::DenseSet<const FunctionDecl*> LocallyDecided;
-    for (const auto& [FD, Entry] : CallGraph) {
-        if (FD->isDependentContext() || !Decided(FD)) {
-            continue;
-        }
-        bool AllDecided = true;
-        for (const CallGraphEntry::Edge& Edge : Entry.Callees) {
-            if (Edge.Callee && !Decided(Edge.Callee)) {
-                AllDecided = false;
-                break;
-            }
-        }
-        if (AllDecided) {
-            if (const auto* MD = dyn_cast<CXXMethodDecl>(FD)) {
-                for (const CXXMethodDecl* Base : MD->overridden_methods()) {
-                    if (!Decided(Base)) {
-                        AllDecided = false;
-                        break;
-                    }
+// Records the bodies of any implicit (compiler-synthesized) FunctionDecls
+// that are reachable from the existing call graph but haven't been recorded
+// yet. Sema's DefineImplicit {DefaultConstructor, CopyConstructor,
+// MoveConstructor, Destructor, CopyAssignment, MoveAssignment} paths synthesize
+// these bodies (sometimes empty, with ctor-initializers handling the work
+// instead) but DON'T route through ActOnFinishFunctionBody, so our normal
+// recording hook never fires for them. Without this pass, an AUTORTFM_INFER
+// class with a member whose ctor is AUTORTFM_DISABLE would have its implicit
+// default constructor silently resolve to enable - because we'd never see
+// the synthesized call edge to the disabled member ctor.
+//
+// Implementation: iterate the current call graph's callees; for each one
+// that is implicit, has a body, and isn't yet a CallGraph key, run
+// RecordFunctionBody on it. Newly-recorded bodies may reference further
+// implicit functions, so loop until quiescent. RecordFunctionBody resets
+// CallGraphDirty, so infer resolution will re-run after this pass.
+static void RecordImplicitBodies(Sema& S, ModeTracker& Tracker,
+                                 ModeTracker::Impl& Impl) {
+    bool Changed = true;
+    while (Changed) {
+        Changed = false;
+        llvm::SmallVector<const FunctionDecl*, 16> Pending;
+        for (const auto& Pair : Impl.CallGraph) {
+            for (const CallGraphEntry::Edge& Edge : Pair.second.Callees) {
+                const FunctionDecl* Callee = Edge.Callee;
+                if (!Callee || !Callee->isImplicit()) {
+                    continue;
                 }
+                const FunctionDecl* Canon = Callee->getCanonicalDecl();
+                if (Impl.CallGraph.count(Canon)) {
+                    continue;
+                }
+                if (!Callee->hasBody()) {
+                    continue;
+                }
+                Pending.push_back(Callee);
             }
         }
-        if (AllDecided) {
-            LocallyDecided.insert(FD);
-        }
-    }
-
-    // Take the mark back from anything that reaches a recorded body which did
-    // not earn it, repeating until nothing more changes. A callee with no
-    // recorded body contributes no edges of its own, and RecordReachableBodies
-    // has already run, so every reachable body that could be recorded is in the
-    // graph; the loop above already required its mode to be decided, so it does
-    // not disqualify its caller.
-    //
-    // Driven backwards from the functions that lose the mark rather than by
-    // rescanning the graph, so the cost is one pass over the edges plus one
-    // visit per withdrawal, not one pass per level of the deepest chain.
-    llvm::DenseMap<const FunctionDecl*, llvm::SmallVector<const FunctionDecl*, 4>>
-        CalledBy;
-    for (const auto& [FD, Entry] : CallGraph) {
-        for (const CallGraphEntry::Edge& Edge : Entry.Callees) {
-            if (!Edge.Callee) {
+        for (const FunctionDecl* FD : Pending) {
+            if (Impl.CallGraph.count(FD->getCanonicalDecl())) {
+                continue;  // already covered by an earlier iteration entry
+            }
+            Stmt* Body = FD->getBody();
+            if (!Body) {
                 continue;
             }
-            const FunctionDecl* Callee = Edge.Callee->getCanonicalDecl();
-            if (Callee != FD) {
-                CalledBy[Callee].push_back(FD);
-            }
-        }
-    }
-    llvm::SmallVector<const FunctionDecl*, 32> Withdrawn;
-    for (const auto& [FD, Entry] : CallGraph) {
-        if (!LocallyDecided.contains(FD)) {
-            Withdrawn.push_back(FD);
-        }
-    }
-    while (!Withdrawn.empty()) {
-        const FunctionDecl* FD = Withdrawn.pop_back_val();
-        auto It = CalledBy.find(FD);
-        if (It == CalledBy.end()) {
-            continue;
-        }
-        for (const FunctionDecl* Caller : It->second) {
-            if (LocallyDecided.erase(Caller)) {
-                Withdrawn.push_back(Caller);
-            }
-        }
-    }
-    for (const FunctionDecl* FD : LocallyDecided) {
-        if (!FD->hasAttr<AutoRTFMValidatedAttr>()) {
-            const_cast<FunctionDecl*>(FD)->addAttr(
-                AutoRTFMValidatedAttr::CreateImplicit(Ctx));
+            Tracker.RecordFunctionBody(S, FD, Body);
+            Changed = true;
         }
     }
 }
 
-void ModeTracker::Impl::ValidateInferBodies() {
-    DiagnosticsEngine& Diags = S.getDiagnostics();
-    // A callee reached by several edges is judged once. Every function that gets
-    // past the null check lands here, whether or not it goes on to be reported,
-    // so the checks below run once per callee rather than once per call.
-    llvm::DenseSet<const FunctionDecl*> Examined;
-    for (const auto& Pair : CallGraph) {
-        for (const CallGraphEntry::Edge& Edge : Pair.second.Callees) {
-            const FunctionDecl* FD = Edge.Callee;
-            if (!FD || !Examined.insert(FD).second) {
-                continue;
-            }
-            if (FD->hasBody()) {
-                continue;
-            }
-            if (FD->getDescribedFunctionTemplate()) {
-                continue;
-            }
-            // Implicit (compiler-generated) functions cannot have a user-
-            // written body. They inherit AUTORTFM_INFER from an enclosing
-            // class attribute (per the lexical+semantic attribute walk).
-            // The user has no way to add a body for them, so requiring one
-            // here is wrong. Their effective mode is derivable from the
-            // members'/bases' corresponding special members, which Sema
-            // synthesizes when the implicit body is actually needed; at
-            // that point the synthesized body is recorded like any other
-            // and feeds the SCC infer resolution normally. Until then
-            // we leave the implicit function at `infer`, which the
-            // "remaining infer -> enable" tail of infer resolution
-            // resolves safely.
-            if (FD->isImplicit()) {
-                continue;
-            }
-            autortfm_mode Declared = autortfm_mode_enable;
-            const Decl* SourceDecl = nullptr;
-            if (!GetMode(FD, Declared, &SourceDecl)) {
-                continue;
-            }
-            if (Declared != autortfm_mode_infer) {
-                continue;
-            }
-            // Only error for *explicit* AUTORTFM_INFER annotations
-            // (SourceDecl is non-null). The template/std heuristic that
-            // defaults to infer leaves SourceDecl null and silently
-            // falls back to enable.
-            if (!SourceDecl) {
-                continue;
-            }
-            Diags.Report(FD->getLocation(),
-                         diag::err_autortfm_infer_without_body)
-                << ClassifyFunctionDecl(FD) << FD;
-        }
+void ModeTracker::Finalize(Sema& S) {
+    // Pull synthesized implicit special-member bodies into the call graph
+    // before infer resolution runs. See RecordImplicitBodies for rationale.
+    RecordImplicitBodies(S, *this, *impl_);
+    // Resolve and freeze the global remainder, which is every recorded infer
+    // function that an on-demand ResolveMode query has not already frozen.
+    // Pending instantiations are complete here, so the call graph is whole and
+    // the remainder resolves on the full graph with no driving needed.
+    if (impl_->CallGraphDirty) {
+        ResolveInferModes(*impl_);
+        impl_->CallGraphDirty = false;
     }
-}
-
-///////////////////////////////////////////////////////////////////////////////
-// ModeTracker::ModeTracker
-///////////////////////////////////////////////////////////////////////////////
-ModeTracker::ModeTracker(Sema& S) : impl_(std::make_unique<Impl>(*this, S)) {
-    // Parse -autortfm-mappings up front so per-FD mode resolution can
-    // consult the result via Impl::IsExternallyDisabled.
-    // Parsing once here also gives us a deterministic point to surface
-    // any parse errors as a Clang diagnostic, rather than relying on the
-    // LLVM-side reader in BackendUtil to be the only error path.
-    ASTContext& Ctx = S.getASTContext();
-    const auto& Paths = Ctx.getLangOpts().AutoRTFMFunctionMappingFiles;
-    if (!Paths.empty()) {
-        FileManager& FM = Ctx.getSourceManager().getFileManager();
-        auto Parsed = llvm::AutoRTFM::ParseExternalMappings(
-            FM.getVirtualFileSystem(), Paths);
-        if (Parsed) {
-            impl_->SetExternalMappings(std::move(*Parsed));
-        } else {
-            S.getDiagnostics().Report(
-                diag::err_autortfm_error_reading_mapping_files)
-                << llvm::toString(Parsed.takeError());
-        }
+    // Once modes are stable, walk every AutoRTFM-enabled function's outgoing
+    // call edges and emit a diagnostic for any unguarded call to a
+    // disabled function. Runs once per Finalize call.
+    if (!impl_->Finalized) {
+        ValidateDisabledCalls(S, *impl_);
+        ValidateInferBodies(S, *impl_);
+        ValidateVirtualOverrideModes(S, *impl_);
+        ValidateCallerMustBeEnabled(S, *impl_);
     }
-}
-
-ModeTracker::~ModeTracker() = default;
-
-void ModeTracker::RecordFunctionBody(const FunctionDecl* FD, Stmt* Body) {
-    impl_->RecordFunctionBody(FD, Body);
-}
-
-autortfm_mode ModeTracker::ResolveMode(const FunctionDecl* FD) {
-    return impl_->ResolveMode(FD);
-}
-
-void ModeTracker::Finalize() {
-    impl_->Finalize();
+    impl_->Finalized = true;
 }
 
 }  // namespace clang::AutoRTFM

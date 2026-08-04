@@ -1,6 +1,0 @@
-# Copyright Epic Games, Inc. All Rights Reserved.
-
-# Supplied to the precompiled-header builds of PrecompiledHeaderMappingInPrefix.cpp
-# and PrecompiledHeaderMappingOnlyInPrefix.cpp, and to the consumer of the first
-# but not of the second.
-disable Mapped

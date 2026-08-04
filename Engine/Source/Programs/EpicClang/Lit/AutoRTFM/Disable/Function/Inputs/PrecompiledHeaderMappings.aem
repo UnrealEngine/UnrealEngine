@@ -1,6 +1,0 @@
-# Copyright Epic Games, Inc. All Rights Reserved.
-
-# Supplied only to the consumer in PrecompiledHeaderExternalMapping.cpp, never
-# to the build of the precompiled header, so the mode it forces disagrees with
-# the one the header settled on.
-disable SettlesToEnable

@@ -9,6 +9,7 @@ Subject: Export diagnostics
  5 files changed, 60 insertions(+)
 
 diff --git a/clang/include/clang/Basic/DiagnosticGroups.td b/clang/include/clang/Basic/DiagnosticGroups.td
+index af57a42b1ec5..5dfd647b3164 100644
 --- a/clang/include/clang/Basic/DiagnosticGroups.td
 +++ b/clang/include/clang/Basic/DiagnosticGroups.td
 @@ -1600,3 +1600,18 @@ def ExplicitSpecializationStorageClass : DiagGroup<"explicit-specialization-stor
@@ -31,6 +32,7 @@ diff --git a/clang/include/clang/Basic/DiagnosticGroups.td b/clang/include/clang
 +def UnrealEngine : DiagGroup<"unreal-engine",
 +                             [UnrealEngineSymbolExport, UnrealEngineMinimalApi]>;
 diff --git a/clang/include/clang/Basic/DiagnosticSemaKinds.td b/clang/include/clang/Basic/DiagnosticSemaKinds.td
+index 42a39a9dc3b6..ba8aee655dc5 100644
 --- a/clang/include/clang/Basic/DiagnosticSemaKinds.td
 +++ b/clang/include/clang/Basic/DiagnosticSemaKinds.td
 @@ -12994,4 +12994,21 @@ def note_autortfm_caller_must_be_enabled_fixit : Note<
@@ -56,6 +58,7 @@ diff --git a/clang/include/clang/Basic/DiagnosticSemaKinds.td b/clang/include/cl
 +
  } // end of sema component.
 diff --git a/clang/lib/Sema/CMakeLists.txt b/clang/lib/Sema/CMakeLists.txt
+index 19cf3a2db00f..7ec39c8ee8ae 100644
 --- a/clang/lib/Sema/CMakeLists.txt
 +++ b/clang/lib/Sema/CMakeLists.txt
 @@ -14,6 +14,8 @@ clang_tablegen(OpenCLBuiltins.inc -gen-clang-opencl-builtins
@@ -68,6 +71,7 @@ diff --git a/clang/lib/Sema/CMakeLists.txt b/clang/lib/Sema/CMakeLists.txt
    CheckExprLifetime.cpp
    CodeCompleteConsumer.cpp
 diff --git a/clang/lib/Sema/Sema.cpp b/clang/lib/Sema/Sema.cpp
+index 840dfa5f2ce2..c9226242d6ae 100644
 --- a/clang/lib/Sema/Sema.cpp
 +++ b/clang/lib/Sema/Sema.cpp
 @@ -29,6 +29,8 @@
@@ -98,7 +102,7 @@ diff --git a/clang/lib/Sema/Sema.cpp b/clang/lib/Sema/Sema.cpp
 @@ -1210,6 +1221,13 @@ void Sema::ActOnEndOfTranslationUnit() {
      // enabled->disabled-call diagnostics.
      if (AutoRTFMModeTracker)
-       AutoRTFMModeTracker->Finalize();
+       AutoRTFMModeTracker->Finalize(*this);
 +
 +    // Emit the symbol-export diagnostics that turn on where a member's
 +    // definition is. An inline-specified declaration with no body in the class
@@ -110,6 +114,7 @@ diff --git a/clang/lib/Sema/Sema.cpp b/clang/lib/Sema/Sema.cpp
      // If we are building a TU prefix for serialization, it is safe to transfer
      // these over, even though they are not parsed. The end of the TU should be
 diff --git a/clang/lib/Sema/SemaDecl.cpp b/clang/lib/Sema/SemaDecl.cpp
+index e4cfa8d15fa8..e08ec893dc40 100644
 --- a/clang/lib/Sema/SemaDecl.cpp
 +++ b/clang/lib/Sema/SemaDecl.cpp
 @@ -34,6 +34,8 @@

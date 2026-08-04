@@ -7,6 +7,7 @@ EPIC_CLANG_SDK_ROOT to strip absolute paths from all compiled objects.
  1 file changed, 29 insertions(+)
 
 diff --git a/llvm/cmake/modules/HandleLLVMOptions.cmake b/llvm/cmake/modules/HandleLLVMOptions.cmake
+index 5db06ccdadbe..dda2a46c1104 100644
 --- a/llvm/cmake/modules/HandleLLVMOptions.cmake
 +++ b/llvm/cmake/modules/HandleLLVMOptions.cmake
 @@ -1410,6 +1410,35 @@ if(LLVM_USE_RELATIVE_PATHS_IN_FILES)

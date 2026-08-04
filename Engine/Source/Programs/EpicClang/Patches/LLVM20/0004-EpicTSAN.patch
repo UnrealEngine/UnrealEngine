@@ -15,6 +15,7 @@ Also enables TBAA unconditionally and hardens MSVC static init guards.
  7 files changed, 50 insertions(+), 4 deletions(-)
 
 diff --git a/clang/include/clang/Basic/LangOptions.def b/clang/include/clang/Basic/LangOptions.def
+index d3329ec3445c..95ad486e6f29 100644
 --- a/clang/include/clang/Basic/LangOptions.def
 +++ b/clang/include/clang/Basic/LangOptions.def
 @@ -159,6 +159,7 @@ LANGOPT(NoMathBuiltin     , 1, 0, "disable math builtin functions")
@@ -26,6 +27,7 @@ diff --git a/clang/include/clang/Basic/LangOptions.def b/clang/include/clang/Bas
  LANGOPT(DllExportInlines  , 1, 1, "dllexported classes dllexport inline methods")
  LANGOPT(RelaxedTemplateTemplateArgs, 1, 1, "C++17 relaxed matching of template template arguments")
 diff --git a/clang/include/clang/Driver/Options.td b/clang/include/clang/Driver/Options.td
+index d4b31cc81dea..22491b0ffa7b 100644
 --- a/clang/include/clang/Driver/Options.td
 +++ b/clang/include/clang/Driver/Options.td
 @@ -1709,6 +1709,11 @@ defm autortfm : BoolFOption<"autortfm",
@@ -41,6 +43,7 @@ diff --git a/clang/include/clang/Driver/Options.td b/clang/include/clang/Driver/
    LangOpts<"AutoRTFM">,
    Visibility<[CC1Option, ClangOption, CLOption]>,
 diff --git a/clang/lib/CodeGen/BackendUtil.cpp b/clang/lib/CodeGen/BackendUtil.cpp
+index b30ba6f752b2..c781e7275446 100644
 --- a/clang/lib/CodeGen/BackendUtil.cpp
 +++ b/clang/lib/CodeGen/BackendUtil.cpp
 @@ -65,6 +65,7 @@
@@ -73,6 +76,7 @@ diff --git a/clang/lib/CodeGen/BackendUtil.cpp b/clang/lib/CodeGen/BackendUtil.c
        addKCFIPass(TargetTriple, LangOpts, PB);
      }
 diff --git a/clang/lib/CodeGen/CodeGenModule.cpp b/clang/lib/CodeGen/CodeGenModule.cpp
+index 6899d1ae143e..374fb704d92a 100644
 --- a/clang/lib/CodeGen/CodeGenModule.cpp
 +++ b/clang/lib/CodeGen/CodeGenModule.cpp
 @@ -401,8 +401,10 @@ CodeGenModule::CodeGenModule(ASTContext &C,
@@ -89,6 +93,7 @@ diff --git a/clang/lib/CodeGen/CodeGenModule.cpp b/clang/lib/CodeGen/CodeGenModu
      TBAA.reset(new CodeGenTBAA(Context, getTypes(), TheModule, CodeGenOpts,
                                 getLangOpts()));
 diff --git a/clang/lib/CodeGen/MicrosoftCXXABI.cpp b/clang/lib/CodeGen/MicrosoftCXXABI.cpp
+index 0d53e8cb45fe..2bd23d5cf602 100644
 --- a/clang/lib/CodeGen/MicrosoftCXXABI.cpp
 +++ b/clang/lib/CodeGen/MicrosoftCXXABI.cpp
 @@ -2737,7 +2737,9 @@ void MicrosoftCXXABI::EmitGuardedInit(CodeGenFunction &CGF, const VarDecl &D,
@@ -133,6 +138,7 @@ diff --git a/clang/lib/CodeGen/MicrosoftCXXABI.cpp b/clang/lib/CodeGen/Microsoft
                                  GuardAddr.getPointer());
      Builder.CreateBr(EndBlock);
 diff --git a/clang/lib/Driver/ToolChains/Clang.cpp b/clang/lib/Driver/ToolChains/Clang.cpp
+index 318fbe8ea4dd..bf68daa99411 100644
 --- a/clang/lib/Driver/ToolChains/Clang.cpp
 +++ b/clang/lib/Driver/ToolChains/Clang.cpp
 @@ -7502,6 +7502,11 @@ void Clang::ConstructJob(Compilation &C, const JobAction &JA,
@@ -148,6 +154,7 @@ diff --git a/clang/lib/Driver/ToolChains/Clang.cpp b/clang/lib/Driver/ToolChains
    Args.addOptOutFlag(CmdArgs, options::OPT_fassume_sane_operator_new,
                       options::OPT_fno_assume_sane_operator_new);
 diff --git a/llvm/lib/Transforms/Instrumentation/CMakeLists.txt b/llvm/lib/Transforms/Instrumentation/CMakeLists.txt
+index 89a52658de21..84fb1a7b98b2 100644
 --- a/llvm/lib/Transforms/Instrumentation/CMakeLists.txt
 +++ b/llvm/lib/Transforms/Instrumentation/CMakeLists.txt
 @@ -26,6 +26,8 @@ add_llvm_component_library(LLVMInstrumentation

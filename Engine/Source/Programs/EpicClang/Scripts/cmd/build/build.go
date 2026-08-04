@@ -1238,12 +1238,7 @@ func (b *Builder) applyAndCachePatches(
 				return err
 			}
 			for i, m := range patches {
-				// Write patch to temp file for git apply. The content is
-				// sanitized on the way out so that git sees LF line endings
-				// whatever the patch came from: P4 stores these files as type
-				// text, so a Windows client syncs them back with CRLF endings
-				// that the depot copy did not have, and git apply is far less
-				// forgiving about a CRLF patch than about a CRLF working tree.
+				// Write patch to temp file for git apply.
 				tmpFile, err := os.CreateTemp("", "patch-*.patch")
 				if err != nil {
 					return fmt.Errorf("failed to create temp file: %w", err)
@@ -1251,7 +1246,7 @@ func (b *Builder) applyAndCachePatches(
 				tmpPath := tmpFile.Name()
 				defer os.Remove(tmpPath)
 
-				if _, err := tmpFile.WriteString(stripPatchMetadata(m.content)); err != nil {
+				if _, err := tmpFile.WriteString(m.content); err != nil {
 					tmpFile.Close()
 					return fmt.Errorf("failed to write temp patch: %w", err)
 				}
@@ -2815,16 +2810,15 @@ var (
 	reFromLine     = regexp.MustCompile(`(?m)^From [0-9a-f]{40} .*\n`)
 	reFromHeader   = regexp.MustCompile(`(?m)^From: .*\n`)
 	reDateHeader   = regexp.MustCompile(`(?m)^Date: .*\n`)
-	reIndexLine    = regexp.MustCompile(`(?m)^index [0-9a-f]+\.\.[0-9a-f]+( \d+)?\n`)
+	reIndexLine    = regexp.MustCompile(`(?m)^index [0-9a-f]+\.\.[0-9a-f]+ \d+\n`)
 	rePatchSubject = regexp.MustCompile(`(?m)^(Subject: )\[PATCH[^\]]*\] `)
 	reGitTrailer   = regexp.MustCompile(`(?m)\n-- \n[\s\S]*$`)
 )
 
 // stripPatchMetadata removes personal metadata and volatile headers from
 // git format-patch output, producing a clean patch suitable for P4 storage.
-// It strips the "From <sha>" line, the From: and Date: headers, the
-// "[PATCH N/M]" subject prefix, the git version trailer, and the per-file
-// index lines. The subject, body, diffstat, and diff hunks are kept.
+// Strips: From <sha> line, From: author, Date:, [PATCH N/M] prefix, git version trailer.
+// Keeps: Subject, body, stat, diff content (including index lines).
 func stripPatchMetadata(content string) string {
 	content = strings.ReplaceAll(content, "\r\n", "\n")
 	content = reFromLine.ReplaceAllString(content, "")
@@ -2832,36 +2826,22 @@ func stripPatchMetadata(content string) string {
 	content = reDateHeader.ReplaceAllString(content, "")
 	content = rePatchSubject.ReplaceAllString(content, "${1}")
 	content = reGitTrailer.ReplaceAllString(content, "\n")
-	content = stripIndexLines(content)
 	content = strings.TrimLeft(content, "\n")
 	return content
 }
 
-// stripIndexLines removes the "index <old>..<new> <mode>" line from each file
-// diff in the patch. Those blob hashes describe whatever the tree happened to
-// look like when the patch was generated, so they churn every time an earlier
-// patch in the series is touched and they go stale the moment a patch file is
-// hand-edited. "git apply" locates text hunks by their surrounding context and
-// never consults them, so dropping the line yields a patch that applies exactly
-// as before while sparing us the volatile metadata. Any file mode a patch needs
-// to communicate is carried by the "new file mode" or "old mode"/"new mode"
-// lines, which are left in place.
-//
-// Binary hunks are the exception, because there "git apply" reconstructs the
-// file from the blob named in the index line. A patch containing one is
-// returned untouched.
-func stripIndexLines(content string) string {
-	if strings.Contains(content, "GIT binary patch") || strings.Contains(content, "\nBinary files ") {
-		return content
-	}
-	return reIndexLine.ReplaceAllString(content, "")
+// normalizePatchContent strips all volatile content for hash comparison.
+// This is stripPatchMetadata plus stripping index lines (which vary across
+// regeneration but don't represent logical changes).
+func normalizePatchContent(content string) string {
+	content = stripPatchMetadata(content)
+	content = reIndexLine.ReplaceAllString(content, "")
+	return content
 }
 
-// hashPatch returns the SHA-256 of a patch's content with its volatile metadata
-// removed, so that two patches expressing the same change compare equal
-// regardless of who generated them or when.
+// hashPatch returns the SHA-256 of the normalized patch content.
 func hashPatch(content string) string {
-	return hash(stripPatchMetadata(content))
+	return hash(normalizePatchContent(content))
 }
 
 // extractCommitMessage extracts the commit subject and body from a patch file.
