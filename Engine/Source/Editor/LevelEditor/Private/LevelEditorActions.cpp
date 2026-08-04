@@ -1615,6 +1615,15 @@ void FLevelEditorActionCallbacks::EditAsset_Clicked( const EToolkitMode::Type To
 		const bool bIgnoreOtherAssetsIfBPReferenced = true;
 		GEditor->GetReferencedAssetsForEditorSelection( ReferencedAssets, bIgnoreOtherAssetsIfBPReferenced );
 
+		// Grab weak references to assets that we want to edit, as entries can
+		// be destroyed while this list is still being iterated
+		TArray<TWeakObjectPtr<UObject>> WeakReferencedAssets;
+		WeakReferencedAssets.Reserve(ReferencedAssets.Num());
+		for (UObject* ReferencedAsset : ReferencedAssets)
+		{
+			WeakReferencedAssets.Emplace(ReferencedAsset);
+		}
+
 		bool bShouldOpenEditors = (ReferencedAssets.Num() == 1);
 
 		if (ReferencedAssets.Num() > 1)
@@ -1643,9 +1652,13 @@ void FLevelEditorActionCallbacks::EditAsset_Clicked( const EToolkitMode::Type To
 
 			if (LevelEditorSharedPtr.IsValid())
 			{
-				for (auto Asset : ReferencedAssets)
+				for (const TWeakObjectPtr<UObject>& WeakAsset : WeakReferencedAssets)
 				{
-					GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAsset(Asset, ToolkitMode, LevelEditorSharedPtr);
+					UObject* Asset = WeakAsset.Get();
+					if (Asset)
+					{
+						GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAsset(Asset, ToolkitMode, LevelEditorSharedPtr);
+					}
 				}
 			}
 		}
