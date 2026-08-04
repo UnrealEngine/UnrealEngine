@@ -9,6 +9,10 @@
 
 #include "AnimNextFunctionReference.h"
 #include "AnimNextRigVMAsset.h"
+#include "BindingPropertyUtils.h"
+#include "StructUtils/InstancedStruct.h"
+#include "UAF/AnimNodeCore/UAFAnimNodeDescEx.h"
+#include "UAF/AnimNodes/UAFTwoWayBlendNode.h"
 #include "Param/ParamCompatibility.h"
 #include "Param/ParamUtils.h"
 #include "RigVMCore/RigVMGraphFunctionDefinition.h"
@@ -127,6 +131,22 @@ FRigVMGraphFunctionHeader MakeTestFunctionHeader(FName InCPPType, UObject* InCPP
 	Header.Arguments.Add(OutputArg);
 
 	return Header;
+}
+
+/** Resolves the real header for a function on the asset via the editor-data name lookup. */
+FRigVMGraphFunctionHeader ResolveHeaderByName(FName InFunctionName, const UUAFRigVMAsset* InAsset)
+{
+	const FAnimNextFunctionReference NameReference = FAnimNextFunctionReference::FromEventName(
+		UE::UAF::UncookedOnly::FUtils::MakeFunctionWrapperEventFName(InFunctionName), InAsset);
+	return UE::UAF::UncookedOnly::FUtils::ResolveFunctionHeader(NameReference);
+}
+
+/** Builds a reference stamped with the legacy variant Guid, as FromHeader did before UE-387884 was fixed. */
+FAnimNextFunctionReference MakeStaleVariantGuidReference(const FRigVMGraphFunctionHeader& InHeader, const UUAFRigVMAsset* InAsset)
+{
+	FRigVMGraphFunctionHeader StaleHeader = InHeader;
+	StaleHeader.LibraryPointer = FRigVMGraphFunctionIdentifier(FSoftObjectPath(), FString(), InHeader.Variant.Guid);
+	return FAnimNextFunctionReference::FromHeader(StaleHeader, InAsset);
 }
 
 /** Tests return type compatibility using the same check as the function picker filter. */
@@ -313,6 +333,179 @@ TEST_CLASS(FBindableValueFunctionTests, "Animation.UAF.Functional")
 
 				// Should resolve via EventName fallback
 				ASSERT_THAT(IsNear(Field.GetValue(&Instance), 42.0f, UE_KINDA_SMALL_NUMBER));
+			});
+	}
+
+	// -----------------------------------------------------------------------
+	// Stale variant Guid re-stamp tests (UE-387884)
+	// -----------------------------------------------------------------------
+
+	TEST_METHOD(ResolveFunctionHeader_VariantGuidReference_Resolves)
+	{
+		TestCommandBuilder
+			.Do(TEXT("A reference holding the legacy variant Guid still resolves to the function header"), [&]()
+			{
+				UUAFSystem* Asset = CreateAssetWithParameterlessFunction(
+					TEXT("GetFloat"), TEXT("float"), TEXT("42.0"));
+				ASSERT_THAT(IsNotNull(Asset));
+
+				const FRigVMGraphFunctionHeader Header = ResolveHeaderByName(TEXT("GetFloat"), Asset);
+				ASSERT_THAT(IsTrue(Header.IsValid()));
+				ASSERT_THAT(IsTrue(Header.Variant.Guid.IsValid()));
+				ASSERT_THAT(IsTrue(Header.Variant.Guid != Header.LibraryPointer.GetGuid()));
+
+				const FAnimNextFunctionReference StaleReference = MakeStaleVariantGuidReference(Header, Asset);
+				const FRigVMGraphFunctionHeader ResolvedHeader = UE::UAF::UncookedOnly::FUtils::ResolveFunctionHeader(StaleReference);
+				ASSERT_THAT(IsTrue(ResolvedHeader.IsValid()));
+				ASSERT_THAT(AreEqual(FName(TEXT("GetFloat")), ResolvedHeader.Name));
+			});
+	}
+
+	TEST_METHOD(ReStampStaleFunctionReferenceGuid_VariantGuid_ReStampsToIdentityGuid)
+	{
+		TestCommandBuilder
+			.Do(TEXT("Re-stamping rewrites a legacy variant Guid to the identity Guid, exactly once"), [&]()
+			{
+				UUAFSystem* Asset = CreateAssetWithParameterlessFunction(
+					TEXT("GetFloat"), TEXT("float"), TEXT("42.0"));
+				ASSERT_THAT(IsNotNull(Asset));
+
+				const FRigVMGraphFunctionHeader Header = ResolveHeaderByName(TEXT("GetFloat"), Asset);
+				ASSERT_THAT(IsTrue(Header.IsValid()));
+				ASSERT_THAT(IsTrue(Header.Variant.Guid.IsValid()));
+
+				FAnimNextFunctionReference Reference = MakeStaleVariantGuidReference(Header, Asset);
+				ASSERT_THAT(AreEqual(Header.Variant.Guid, Reference.GetFunctionGuid()));
+
+				ASSERT_THAT(IsTrue(UE::UAF::UncookedOnly::FUtils::ReStampStaleFunctionReferenceGuid(Reference)));
+				ASSERT_THAT(AreEqual(Header.LibraryPointer.GetGuid(), Reference.GetFunctionGuid()));
+
+				// Idempotent: a second pass reports no change and keeps the identity Guid
+				ASSERT_THAT(IsFalse(UE::UAF::UncookedOnly::FUtils::ReStampStaleFunctionReferenceGuid(Reference)));
+				ASSERT_THAT(AreEqual(Header.LibraryPointer.GetGuid(), Reference.GetFunctionGuid()));
+			});
+	}
+
+	TEST_METHOD(ReStampStaleFunctionReferenceGuid_IdentityOrUnknownGuid_IsUntouched)
+	{
+		TestCommandBuilder
+			.Do(TEXT("Re-stamping leaves identity-Guid and unknown-Guid references alone"), [&]()
+			{
+				UUAFSystem* Asset = CreateAssetWithParameterlessFunction(
+					TEXT("GetFloat"), TEXT("float"), TEXT("42.0"));
+				ASSERT_THAT(IsNotNull(Asset));
+
+				const FRigVMGraphFunctionHeader Header = ResolveHeaderByName(TEXT("GetFloat"), Asset);
+				ASSERT_THAT(IsTrue(Header.IsValid()));
+
+				FAnimNextFunctionReference IdentityReference = FAnimNextFunctionReference::FromHeader(Header, Asset);
+				ASSERT_THAT(IsFalse(UE::UAF::UncookedOnly::FUtils::ReStampStaleFunctionReferenceGuid(IdentityReference)));
+				ASSERT_THAT(AreEqual(Header.LibraryPointer.GetGuid(), IdentityReference.GetFunctionGuid()));
+
+				FRigVMGraphFunctionHeader UnknownHeader = Header;
+				const FGuid UnknownGuid = FGuid::NewGuid();
+				UnknownHeader.LibraryPointer = FRigVMGraphFunctionIdentifier(FSoftObjectPath(), FString(), UnknownGuid);
+				FAnimNextFunctionReference UnknownReference = FAnimNextFunctionReference::FromHeader(UnknownHeader, Asset);
+				ASSERT_THAT(IsFalse(UE::UAF::UncookedOnly::FUtils::ReStampStaleFunctionReferenceGuid(UnknownReference)));
+				ASSERT_THAT(AreEqual(UnknownGuid, UnknownReference.GetFunctionGuid()));
+			});
+	}
+
+	TEST_METHOD(ReStampStaleFunctionReferences_FixesBindingInsideBindable)
+	{
+		TestCommandBuilder
+			.Do(TEXT("The re-stamp walk reaches a function binding held by a bindable value"), [&]()
+			{
+				UUAFSystem* Asset = CreateAssetWithParameterlessFunction(
+					TEXT("GetFloat"), TEXT("float"), TEXT("42.0"));
+				ASSERT_THAT(IsNotNull(Asset));
+
+				const FRigVMGraphFunctionHeader Header = ResolveHeaderByName(TEXT("GetFloat"), Asset);
+				ASSERT_THAT(IsTrue(Header.IsValid()));
+				ASSERT_THAT(IsTrue(Header.Variant.Guid.IsValid()));
+
+				FUAFPropertyBinding Binding;
+				Binding.SourceType = EUAFBindingSourceType::Function;
+				Binding.SourceFunction = MakeStaleVariantGuidReference(Header, Asset);
+
+				FBindableFloat Field;
+				Field.SetConstantValue(0.0f);
+				Field.SetBinding(MoveTemp(Binding));
+
+				const int32 NumReStamped = UE::UAF::UncookedOnly::BindingPropertyUtils::ReStampStaleFunctionReferences(
+					FBindableFloat::StaticStruct(), &Field);
+				ASSERT_THAT(AreEqual(1, NumReStamped));
+				ASSERT_THAT(IsNotNull(Field.GetBinding()));
+				ASSERT_THAT(AreEqual(Header.LibraryPointer.GetGuid(), Field.GetBinding()->SourceFunction.GetFunctionGuid()));
+			});
+	}
+
+	TEST_METHOD(ReStampStaleFunctionReferences_FixesStandaloneReferenceProperty)
+	{
+		TestCommandBuilder
+			.Do(TEXT("The re-stamp walk reaches a bare function reference property"), [&]()
+			{
+				UUAFSystem* Asset = CreateAssetWithParameterlessFunction(
+					TEXT("GetFloat"), TEXT("float"), TEXT("42.0"));
+				ASSERT_THAT(IsNotNull(Asset));
+
+				const FRigVMGraphFunctionHeader Header = ResolveHeaderByName(TEXT("GetFloat"), Asset);
+				ASSERT_THAT(IsTrue(Header.IsValid()));
+				ASSERT_THAT(IsTrue(Header.Variant.Guid.IsValid()));
+
+				FUAFPropertyBinding Binding;
+				Binding.SourceType = EUAFBindingSourceType::Function;
+				Binding.SourceFunction = MakeStaleVariantGuidReference(Header, Asset);
+
+				const int32 NumReStamped = UE::UAF::UncookedOnly::BindingPropertyUtils::ReStampStaleFunctionReferences(
+					FUAFPropertyBinding::StaticStruct(), &Binding);
+				ASSERT_THAT(AreEqual(1, NumReStamped));
+				ASSERT_THAT(AreEqual(Header.LibraryPointer.GetGuid(), Binding.SourceFunction.GetFunctionGuid()));
+			});
+	}
+
+	TEST_METHOD(ReStampStaleFunctionReferences_FixesBakedAnimNodeDescCopy)
+	{
+		TestCommandBuilder
+			.Do(TEXT("The re-stamp walk fixes the editable desc and its baked copy behind SkipBindingTraversal"), [&]()
+			{
+				UUAFSystem* Asset = CreateAssetWithParameterlessFunction(
+					TEXT("GetFloat"), TEXT("float"), TEXT("42.0"));
+				ASSERT_THAT(IsNotNull(Asset));
+
+				const FRigVMGraphFunctionHeader Header = ResolveHeaderByName(TEXT("GetFloat"), Asset);
+				ASSERT_THAT(IsTrue(Header.IsValid()));
+				ASSERT_THAT(IsTrue(Header.Variant.Guid.IsValid()));
+
+				FUAFPropertyBinding Binding;
+				Binding.SourceType = EUAFBindingSourceType::Function;
+				Binding.SourceFunction = MakeStaleVariantGuidReference(Header, Asset);
+
+				TInstancedStruct<UE::UAF::FUAFAnimNodeDesc> Base;
+				Base.InitializeAs<UE::UAF::FUAFTwoWayBlendDesc>();
+				Base.GetMutable<UE::UAF::FUAFTwoWayBlendDesc>().Alpha.SetBinding(MoveTemp(Binding));
+
+				UE::UAF::FUAFAnimNodeDescEx DescEx;
+				DescEx.SetBase(Base);
+
+				// SetBase bakes a copy of the desc tree; both copies carry the stale Guid at this point
+				const UE::UAF::FUAFTwoWayBlendDesc* BakedDesc = DescEx.Get().GetPtr<UE::UAF::FUAFTwoWayBlendDesc>();
+				ASSERT_THAT(IsNotNull(BakedDesc));
+				ASSERT_THAT(IsNotNull(BakedDesc->Alpha.GetBinding()));
+				ASSERT_THAT(AreEqual(Header.Variant.Guid, BakedDesc->Alpha.GetBinding()->SourceFunction.GetFunctionGuid()));
+
+				const int32 NumReStamped = UE::UAF::UncookedOnly::BindingPropertyUtils::ReStampStaleFunctionReferences(
+					UE::UAF::FUAFAnimNodeDescEx::StaticStruct(), &DescEx);
+				ASSERT_THAT(AreEqual(2, NumReStamped));
+
+				const UE::UAF::FUAFTwoWayBlendDesc* BaseDesc = DescEx.GetBase().GetPtr<UE::UAF::FUAFTwoWayBlendDesc>();
+				ASSERT_THAT(IsNotNull(BaseDesc));
+				ASSERT_THAT(IsNotNull(BaseDesc->Alpha.GetBinding()));
+				ASSERT_THAT(AreEqual(Header.LibraryPointer.GetGuid(), BaseDesc->Alpha.GetBinding()->SourceFunction.GetFunctionGuid()));
+
+				BakedDesc = DescEx.Get().GetPtr<UE::UAF::FUAFTwoWayBlendDesc>();
+				ASSERT_THAT(IsNotNull(BakedDesc));
+				ASSERT_THAT(AreEqual(Header.LibraryPointer.GetGuid(), BakedDesc->Alpha.GetBinding()->SourceFunction.GetFunctionGuid()));
 			});
 	}
 
