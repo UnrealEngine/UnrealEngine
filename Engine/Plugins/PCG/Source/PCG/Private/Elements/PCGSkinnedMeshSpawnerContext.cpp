@@ -4,15 +4,8 @@
 
 void FPCGSkinnedMeshSpawnerContext::ResetInputIterationData()
 {
-	bCurrentInputSetup = false;
-	bSelectionDone = false;
-	bPartitionDone = false;
-	CurrentPointData = nullptr;
-	CurrentOutputPointData = nullptr;
-	MaterialOverrideHelper.Reset();
-	CurrentPointIndex = 0;
-	MeshToValueKey.Reset();
-	AttributeOverridePartition.Reset();
+	FPCGMeshSpawnerContextBase::ResetInputIterationData();
+
 	OverriddenDescriptors.Reset();
 	PointAnimationValues.Reset();
 	bAnimSelectionExtracted = false;

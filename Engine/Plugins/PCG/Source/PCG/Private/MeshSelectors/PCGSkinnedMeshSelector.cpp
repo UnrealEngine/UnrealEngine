@@ -128,7 +128,7 @@ bool UPCGSkinnedMeshSelector::SelectMeshInstances(
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(UPCGSkinnedMeshSelector::SelectEntries::BuildingPartition);
 
-		TArray<FPCGObjectPropertyOverrideDescription> PropertyOverrides = Settings->SkinnedMeshComponentPropertyOverrides;
+		TArray<FPCGObjectPropertyOverrideDescription> PropertyOverrides = Settings->ComponentPropertyOverrides;
 		const FString SkinnedAssetPropertyString = GET_MEMBER_NAME_CHECKED(FPCGSoftSkinnedMeshComponentDescriptor, SkinnedAsset).ToString();
 
 		// Add the skinned asset override to the list only if we have a valid per-point mesh attribute and it isn't already provided.

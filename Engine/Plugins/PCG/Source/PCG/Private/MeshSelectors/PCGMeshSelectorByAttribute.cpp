@@ -175,7 +175,7 @@ bool UPCGMeshSelectorByAttribute::SelectMeshInstances(
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(UPCGMeshSelectorByAttribute::SelectEntries::BuildingPartition);
 
-		TArray<FPCGObjectPropertyOverrideDescription> PropertyOverrides = Settings->StaticMeshComponentPropertyOverrides;
+		TArray<FPCGObjectPropertyOverrideDescription> PropertyOverrides = Settings->ComponentPropertyOverrides;
 		const FString StaticMeshPropertyString = GET_MEMBER_NAME_CHECKED(FPCGSoftISMComponentDescriptor, StaticMesh).ToString();
 
 		// Add the Static mesh override to the list only if not already provided

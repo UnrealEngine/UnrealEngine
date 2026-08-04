@@ -7,6 +7,7 @@
 #include "Elements/PCGStaticMeshSpawnerContext.h"
 
 #include "Algo/Compare.h"
+#include "Engine/StaticMesh.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGMeshSelectorPrimitiveData)
 
@@ -179,7 +180,8 @@ bool UPCGMeshSelectorPrimitiveData::SelectMeshInstances(
 
 		check(MeshInstanceIndex != INDEX_NONE);
 		FPCGMeshInstanceList& InstanceList = OutMeshInstances[MeshInstanceIndex];
-		Context.MeshToOutPoints[Descriptor.StaticMesh][OutPointData].Add(PointIndex);
+		const TSoftObjectPtr<UObject> MeshKey = Descriptor.StaticMesh;
+		Context.MeshToOutPoints[MeshKey][OutPointData].Add(PointIndex);
 		InstanceList.Instances.Emplace(InTransform);
 		InstanceList.InstancesIndices.Emplace(PointIndex);
 

@@ -6,19 +6,9 @@
 
 void FPCGStaticMeshSpawnerContext::ResetInputIterationData()
 {
-	bCurrentInputSetup = false;
-	bSelectionDone = false;
-	bPartitionDone = false;
-	bCurrentDataSkippedDueToReuse = false;
-	CurrentPointData = nullptr;
-	CurrentOutputPointData = nullptr;
-	MaterialOverrideHelper.Reset();
-	CurrentPointIndex = 0;
-	CurrentWriteIndex = 0;
+	FPCGMeshSpawnerContextBase::ResetInputIterationData();
+
 	WeightedMeshInstances.Reset();
-	MeshToValueKey.Reset();
-	CumulativeWeights.Reset();
 	CategoryEntryToInstancesAndWeights.Reset();
-	AttributeOverridePartition.Reset();
 	OverriddenDescriptors.Reset();
 }

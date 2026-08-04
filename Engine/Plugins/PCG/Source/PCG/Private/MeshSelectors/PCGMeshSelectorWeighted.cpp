@@ -122,10 +122,10 @@ bool UPCGMeshSelectorWeighted::SelectMeshInstances(
 	}
 
 	TArray<TArray<FPCGMeshInstanceList>>& MeshInstances = Context.WeightedMeshInstances;
-	TArray<int>& CumulativeWeights = Context.CumulativeWeights;
+	TArray<int32>& CumulativeWeights = Context.CumulativeWeights;
 
 	// TODO: Remove this log once the other selection modes are available
-	if (!Settings->StaticMeshComponentPropertyOverrides.IsEmpty())
+	if (!Settings->ComponentPropertyOverrides.IsEmpty())
 	{
 		PCGE_LOG_C(Log, LogOnly, &Context, LOCTEXT("AttributeToPropertyOverrideUnavailable", "Attribute to Property Overrides are only currently available with the 'By Attribute' Selector"));
 	}
@@ -208,7 +208,7 @@ bool UPCGMeshSelectorWeighted::SelectMeshInstances(
 		int32 CurrentPointIndex = Context.CurrentPointIndex;
 		int32 LastCheckpointIndex = CurrentPointIndex;
 		constexpr int32 TimeSlicingCheckFrequency = 1024;
-		TMap<TSoftObjectPtr<UStaticMesh>, PCGMetadataValueKey>& MeshToValueKey = Context.MeshToValueKey;
+		TMap<TSoftObjectPtr<UObject>, PCGMetadataValueKey>& MeshToValueKey = Context.MeshToValueKey;
 		const int32 TotalWeight = CumulativeWeights.Last();
 		bool bHasInvalidRotations = false;
 
@@ -244,16 +244,17 @@ bool UPCGMeshSelectorWeighted::SelectMeshInstances(
 				InstanceList.InstancesIndices.Emplace(CurrentPointIndex - 1); // - 1 because it is already incremented.
 
 				const TSoftObjectPtr<UStaticMesh>& Mesh = InstanceList.Descriptor.StaticMesh;
+				const TSoftObjectPtr<UObject> MeshKey = Mesh;
 
 				if (OutPointData && OutAttribute)
 				{
 					OutRanges.SetFromValueRanges(Context.CurrentWriteIndex, InRanges, InPointIndex);
 
-					PCGMetadataValueKey* OutValueKey = MeshToValueKey.Find(Mesh);
+					PCGMetadataValueKey* OutValueKey = MeshToValueKey.Find(MeshKey);
 					if (!OutValueKey)
 					{
 						PCGMetadataValueKey ValueKey = OutAttribute->AddValue(Mesh.ToSoftObjectPath().ToString());
-						OutValueKey = &MeshToValueKey.Add(Mesh, ValueKey);
+						OutValueKey = &MeshToValueKey.Add(MeshKey, ValueKey);
 					}
 
 					check(OutValueKey);
@@ -265,7 +266,7 @@ bool UPCGMeshSelectorWeighted::SelectMeshInstances(
 
 					if (Settings->bApplyMeshBoundsToPoints)
 					{
-						TArray<int32>& PointIndices = Context.MeshToOutPoints.FindOrAdd(Mesh).FindOrAdd(OutPointData);
+						TArray<int32>& PointIndices = Context.MeshToOutPoints.FindOrAdd(MeshKey).FindOrAdd(OutPointData);
 						// CurrentPointIndex - 1, because CurrentPointIndex is incremented at the beginning of the loop
 						PointIndices.Emplace(CurrentPointIndex - 1);
 					}

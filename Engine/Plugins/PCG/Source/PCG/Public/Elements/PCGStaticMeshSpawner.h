@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "PCGSettings.h"
+#include "Elements/PCGMeshSpawnerSettingsBase.h"
 #include "Elements/PCGStaticMeshSpawnerContext.h"
 #include "Metadata/PCGObjectPropertyOverride.h"
 
@@ -24,7 +24,7 @@ namespace PCGStaticMeshSpawner
 }
 
 UCLASS(MinimalAPI, BlueprintType, ClassGroup = (Procedural), meta = (PrioritizeCategories = "Settings"))
-class UPCGStaticMeshSpawnerSettings : public UPCGSettings
+class UPCGStaticMeshSpawnerSettings : public UPCGMeshSpawnerSettingsBase
 {
 	GENERATED_BODY()
 
@@ -33,20 +33,16 @@ public:
 
 	// ~Begin UPCGSettings interface
 #if WITH_EDITOR
-	virtual bool DisplayExecuteOnGPUSetting() const override { return true; }
 	UE_API virtual void CreateKernels(FPCGGPUCompilationContext& InOutContext, UObject* InObjectOuter, const UPCGNode* InNode, TArray<UPCGComputeKernel*>& OutKernels, TArray<FPCGKernelEdge>& OutEdges) const override;
 	virtual FName GetDefaultNodeName() const override { return FName(TEXT("StaticMeshSpawner")); }
 	UE_API virtual FText GetDefaultNodeTitle() const override;
-	virtual EPCGSettingsType GetType() const override { return EPCGSettingsType::Spawner; }
 	UE_API virtual void ApplyDeprecation(UPCGNode* InOutNode) override;
 #endif // WITH_EDITOR
-	virtual bool UseSeed() const override { return true; }
 
 	int32 GetCullingCellSize() const;
 
 protected:
 	UE_API virtual TArray<FPCGPinProperties> InputPinProperties() const override;
-	virtual TArray<FPCGPinProperties> OutputPinProperties() const override { return Super::DefaultPointOutputPinProperties(); }
 	UE_API virtual FPCGElementPtr CreateElement() const override;
 #if WITH_EDITOR
 	UE_API virtual EPCGChangeType GetChangeTypeForProperty(const FName& InPropertyName) const override;
@@ -90,42 +86,13 @@ public:
 	UPROPERTY(BlueprintReadOnly, VisibleAnywhere, Instanced, Category = InstanceDataPacker)
 	TObjectPtr<UPCGInstanceDataPackerBase> InstanceDataPackerParameters = nullptr;
 
-	/** Map an attribute directly to an ISM Descriptor property, the value of which will be overriden when generated.
-	 * Note: Currently only enabled using SelectByAttribute mesh selection.
-	 */
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings)
-	TArray<FPCGObjectPropertyOverrideDescription> StaticMeshComponentPropertyOverrides;
-
 	/** Attribute name to store mesh SoftObjectPaths inside if the output pin is connected. Note: Will overwrite existing data if the attribute name already exists. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings)
 	FName OutAttributeName = NAME_None;
 
-	/** Sets the BoundsMin and BoundsMax attributes of each point to reflect the StaticMesh spawned at its location */
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings)
-	bool bApplyMeshBoundsToPoints = true;
-
-	UPROPERTY(BlueprintReadWrite, Category = Settings, meta = (PCG_Overridable))
-	TSoftObjectPtr<AActor> TargetActor;
-
-	/** Specify a list of functions to be called on the target actor after instances are spawned. Functions need to be parameter-less and with "CallInEditor" flag enabled. */
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings)
-	TArray<FName> PostProcessFunctionNames;
-
-	/** Meshes/Materials will be synchronously loaded before spawning instead of asynchronously. */
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Settings|Debug")
-	bool bSynchronousLoad = false;
-
 	/** Controls whether instances stemming from different data can end up in the same ISM. Performance warning if set to false. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, AdvancedDisplay, meta = (PCG_Overridable))
 	bool bAllowMergeDifferentDataInSameInstancedComponents = true;
-
-	/** Opt-in option to silence errors when the property override attributes are not found. */
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, AdvancedDisplay)
-	bool bSilenceOverrideAttributeNotFoundErrors = false;
-
-	/** Adds a warning to the node on repeated spawning with identical conditions (ie. same mesh descriptor at same spawn location, etc). */
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, AdvancedDisplay)
-	bool bWarnOnIdenticalSpawn = true;
 
 protected:
 	/** Experimental: Divide instances into cells to allow renderer to cull subranges of instances early on the CPU. */
@@ -137,6 +104,13 @@ protected:
 
 	UE_API void RefreshMeshSelector();
 	UE_API void RefreshInstancePacker();
+
+public:
+	// Deprecated section
+
+	UE_DEPRECATED(6.0, "StaticMeshComponentPropertyOverrides has been deprecated. Use ComponentPropertyOverrides instead.")
+	UPROPERTY(BlueprintReadWrite, Category = Settings, meta = (DeprecatedProperty, DeprecationMessage = "StaticMeshComponentPropertyOverrides has been deprecated. Use ComponentPropertyOverrides instead."))
+	TArray<FPCGObjectPropertyOverrideDescription> StaticMeshComponentPropertyOverrides;
 };
 
 class FPCGStaticMeshSpawnerElement : public IPCGElement

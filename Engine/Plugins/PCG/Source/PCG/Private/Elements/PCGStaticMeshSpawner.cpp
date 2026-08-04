@@ -955,6 +955,14 @@ void UPCGStaticMeshSpawnerSettings::PostLoad()
 	{
 		InstanceDataPackerParameters->SetFlags(Flags);
 	}
+
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	if (!StaticMeshComponentPropertyOverrides.IsEmpty())
+	{
+		ComponentPropertyOverrides = MoveTemp(StaticMeshComponentPropertyOverrides);
+		StaticMeshComponentPropertyOverrides.Reset();
+	}
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 #if WITH_EDITOR
@@ -982,7 +990,7 @@ void UPCGStaticMeshSpawnerSettings::PostEditChangeProperty(FPropertyChangedEvent
 bool UPCGStaticMeshSpawnerSettings::CanEditChange(const FProperty* InProperty) const
 {
 	// TODO: In place temporarily, until the other two modes are supported
-	if (InProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UPCGStaticMeshSpawnerSettings, StaticMeshComponentPropertyOverrides))
+	if (InProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UPCGMeshSpawnerSettingsBase, ComponentPropertyOverrides))
 	{
 		if (!MeshSelectorType->IsChildOf(UPCGMeshSelectorByAttribute::StaticClass()))
 		{

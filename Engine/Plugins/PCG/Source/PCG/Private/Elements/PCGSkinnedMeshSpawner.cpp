@@ -661,6 +661,14 @@ void UPCGSkinnedMeshSpawnerSettings::PostLoad()
 	{
 		InstanceDataPackerParameters->SetFlags(Flags);
 	}
+
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	if (!SkinnedMeshComponentPropertyOverrides.IsEmpty())
+	{
+		ComponentPropertyOverrides = MoveTemp(SkinnedMeshComponentPropertyOverrides);
+		SkinnedMeshComponentPropertyOverrides.Reset();
+	}
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 #if WITH_EDITOR
