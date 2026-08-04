@@ -5379,6 +5379,37 @@ static void LoadAllChunksInfoMap(const FString& Filename, TMap<FPackageId, TPair
 	FFileHelper::LoadFileToStringWithLineVisitor(*Filename, Visitor);
 }
 
+static void WritePackageDependencyExport(
+	const FString& OutputPath,
+	const TArray<FCookedPackage*>& Packages)
+{
+	TUniquePtr<FArchive> Ar(IFileManager::Get().CreateFileWriter(*OutputPath));
+	if (!Ar)
+	{
+		UE_LOGF(LogIoStore, Warning, "Unable to open package dependency export file %ls", *OutputPath);
+		return;
+	}
+
+	Ar->Logf(TEXT("PackageId,DepPackageId,DepType"));
+
+	for (const FCookedPackage* Package : Packages)
+	{
+		const FPackageStoreEntryResource& Entry = Package->PackageStoreEntry;
+
+		auto EmitDeps = [&Ar, PackageId = Package->GlobalPackageId](const TArray<FPackageId>& DepIds, const TCHAR* DepType)
+		{
+			for (const FPackageId& DepPackageId : DepIds)
+			{
+				Ar->Logf(TEXT("0x%s,0x%s,%s"), *WriteToString<32>(PackageId), *WriteToString<32>(DepPackageId), DepType);
+			}
+		};
+		EmitDeps(Entry.ImportedPackageIds, TEXT("Hard"));
+		EmitDeps(Entry.OptionalSegmentImportedPackageIds, TEXT("OptionalSegment"));
+		EmitDeps(Entry.SoftPackageReferences, TEXT("Soft"));
+	}
+	UE_LOGF(LogIoStore, Display, "Wrote package dependency export to %ls", *OutputPath);
+}
+
 static int32 CreateTarget(const FIoStoreArguments& Arguments, const FIoStoreWriterSettings& GeneralIoWriterSettings)
 {
 	IOSTORE_CPU_SCOPE(CreateTarget);
@@ -5983,11 +6014,21 @@ static int32 CreateTarget(const FIoStoreArguments& Arguments, const FIoStoreWrit
 			LoadAllChunksInfoMap(AllChunksInfoFilename, CsvAllChunksInfoMap);
 		}
 
-		WriteCsvFileTask = UE::Tasks::Launch(UE_SOURCE_LOCATION, [&Arguments, &IoStoreWriters, &IoStoreWriterResults, &CsvAllChunksInfoMap, MaxPartitionSize = GeneralIoWriterSettings.MaxPartitionSize]()
+		WriteCsvFileTask = UE::Tasks::Launch(UE_SOURCE_LOCATION, [&Arguments, &IoStoreWriters, &IoStoreWriterResults, &CsvAllChunksInfoMap, &Packages, MaxPartitionSize = GeneralIoWriterSettings.MaxPartitionSize]()
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(WriteCsvFiles);
 
-			bool bPerContainerCsvFiles = FPaths::DirectoryExists(Arguments.CsvPath);
+			const bool bCsvPathIsDirectory = FPaths::DirectoryExists(Arguments.CsvPath);
+
+			if (FParse::Param(FCommandLine::Get(), TEXT("PackageDepsCsv")))
+			{
+				const FString DepsCsvPath = bCsvPathIsDirectory
+					? (Arguments.CsvPath / TEXT("packages.deps.csv"))
+					: (Arguments.CsvPath + TEXT(".deps.csv"));
+				WritePackageDependencyExport(DepsCsvPath, Packages);
+			}
+
+			bool bPerContainerCsvFiles = bCsvPathIsDirectory;
 			FChunkEntryCsv AllContainersOutCsvFile;
 			AllContainersOutCsvFile.SetPartitionSize(MaxPartitionSize);
 			FChunkEntryCsv* Out = &AllContainersOutCsvFile;
