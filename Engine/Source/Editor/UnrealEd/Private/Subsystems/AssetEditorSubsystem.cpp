@@ -528,7 +528,23 @@ bool UAssetEditorSubsystem::OpenEditorForAsset(UObject* Asset, const EToolkitMod
 	FAssetToolsModule& AssetToolsModule = FModuleManager::LoadModuleChecked<FAssetToolsModule>(TEXT("AssetTools"));
 	TWeakPtr<IAssetTypeActions> AssetTypeActions = AssetToolsModule.Get().GetAssetTypeActionsForClass(Asset->GetClass());
 
+	const FSoftObjectPath OriginalAssetPath(Asset);
+	const FWeakObjectPtr OriginalAsset(Asset);
+
 	AssetEditorRequestOpenEvent.Broadcast(Asset);
+
+	// Listeners may run arbitrary editor code, including reloading the asset's package, which destroys and recreates everything in it
+	// Pick up the new asset in that case rather than carrying on with the destroyed object
+	if (!OriginalAsset.IsValid())
+	{
+		Asset = FindOrLoadAssetForOpening(OriginalAssetPath);
+		if (Asset == nullptr)
+		{
+			UE_LOGF(LogAssetEditorSubsystem, Warning, "Asset '%ls' was destroyed while its editor was being requested and could not be resolved again.",
+				*OriginalAssetPath.ToString());
+			return false;
+		}
+	}
 
 	const bool bBringToFrontIfOpen = true;
 	if ((AssetTypeActions.IsValid() && AssetTypeActions.Pin()->ShouldFindEditorForAsset()) && FindEditorForAsset(Asset, bBringToFrontIfOpen) != nullptr)
