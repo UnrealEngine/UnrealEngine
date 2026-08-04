@@ -39,7 +39,11 @@ public:
 
 	bool IsSimulationStarted() const;
 
-	/** @return whether hosted EntityManager is currently, actively being used for processing purposes. Equivalent to calling FMassEntityManager.IsProcessing() */
+	/**
+	 * @return whether hosted EntityManager is currently, actively being used for processing purposes. Equivalent to
+	 *	calling FMassEntityManager.IsProcessing(). Note that code deciding between direct synchronous mutation and
+	 *	deferred commands should use FMassEntityManager.RequiresDeferredCommands() instead.
+	 */
 	MASSSIMULATION_API bool IsDuringMassProcessing() const;
 
 	/** Starts/stops simulation ticking for all worlds, based on new `mass.SimulationTickingEnabled` cvar value */
