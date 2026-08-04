@@ -19,6 +19,21 @@ enum class EShaderCompilerDefineVariant : uint8
 	String
 };
 
+inline const TCHAR* LexToString(EShaderCompilerDefineVariant Variant)
+{
+	switch (Variant)
+	{
+	case EShaderCompilerDefineVariant::Integer: return TEXT("Integer");
+	case EShaderCompilerDefineVariant::Unsigned: return TEXT("Unsigned");
+	case EShaderCompilerDefineVariant::Float: return TEXT("Float");
+	case EShaderCompilerDefineVariant::String: return TEXT("String");
+	case EShaderCompilerDefineVariant::None: return TEXT("None");
+	}
+
+	checkNoEntry();
+	return TEXT("None");
+}
+
 /** Container for shader compiler definitions. */
 class FShaderCompilerDefinitions
 {
@@ -295,6 +310,11 @@ public:
 			}
 
 			return Result;
+		}
+
+		FORCEINLINE EShaderCompilerDefineVariant ValueType() const
+		{
+			return Defines.ValueTypes[Index];
 		}
 
 		FORCEINLINE int32 GetIndex() const

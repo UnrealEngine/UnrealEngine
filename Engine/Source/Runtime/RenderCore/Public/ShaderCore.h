@@ -711,7 +711,11 @@ struct FShaderCompilerEnvironment
 	
 	RENDERCORE_API void Merge(const FShaderCompilerEnvironment& Other);
 
-	RENDERCORE_API FString GetDefinitionsAsCommentedCode() const;
+	/**
+	 * Writes the definitions to a CSV file of name, value type and value rows, for dumping alongside the debug source.
+	 * Writes nothing in configurations where debug files are not allowed.
+	 */
+	RENDERCORE_API void DumpDefinitionsAsCsv(const FString& OutputPath) const;
 
 private:
 	RENDERCORE_API bool ContainsDefinition(FName Name) const;

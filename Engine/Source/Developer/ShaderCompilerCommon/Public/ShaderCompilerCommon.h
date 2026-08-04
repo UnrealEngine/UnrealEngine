@@ -158,10 +158,8 @@ namespace UE::ShaderCompilerCommon
 	extern SHADERCOMPILERCOMMON_API FString SerializeEnvironmentToBase64(const FShaderCompilerEnvironment& Env);
 
 	/*
-	 * Constructs the modified preprocessed source that would be dumped to a .usf file via DumpDebugShaderData, including the following additions:
-	 * - comments containing the names and values of all defines when preprocessing this shader
-	 * - a comment containing the FShaderCompilerInput DebugDescription
-	 * - any additions performed by the AppendPreSource/AppendPostSource TFunctions
+	 * Constructs the source that would be dumped to a .usf file via DumpDebugShaderData: the preprocessed source plus any
+	 * additions performed by the AppendPreSource/AppendPostSource TFunctions.
 	 * @param	Input The input of the compilation job
 	 * @param	PreprocessedSource The unmodified preprocessed source (used as input to the compilation)
 	 * @param	Options Options which can change behaviour of the debug dump; see above.

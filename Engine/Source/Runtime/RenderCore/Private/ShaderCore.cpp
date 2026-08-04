@@ -28,6 +28,7 @@
 #include "Misc/StringBuilder.h"
 #include "Containers/StripedMap.h"
 #include "Modules/ModuleManager.h"
+#include "ProfilingDebugging/DiagnosticTable.h"
 #include "RHIShaderFormatDefinitions.inl"
 #include "RHIStrings.h"
 #include "Serialization/MemoryHasher.h"
@@ -1257,24 +1258,49 @@ void FShaderCompilerEnvironment::Merge(const FShaderCompilerEnvironment& Other)
 	FullPrecisionInPS |= Other.FullPrecisionInPS;
 }
 
-FString FShaderCompilerEnvironment::GetDefinitionsAsCommentedCode() const
+void FShaderCompilerEnvironment::DumpDefinitionsAsCsv(const FString& OutputPath) const
 {
-	checkf(Definitions.IsValid(), TEXT("GetDefinitionsAsCommentedCode is not supported on FShaderCompilerEnvironment in hashing mode"));
-	TArray<FString> DefinesLines;
-	DefinesLines.Reserve(Definitions->Num());
+#if ALLOW_DEBUG_FILES
+	checkf(Definitions.IsValid(), TEXT("DumpDefinitionsAsCsv is not supported on FShaderCompilerEnvironment in hashing mode"));
+
+	struct FDefineRow
+	{
+		FString Name;
+		const TCHAR* Type;
+		FString Value;
+	};
+
+	TArray<FDefineRow> Rows;
+	Rows.Reserve(Definitions->Num());
 	for (FShaderCompilerDefinitions::FConstIterator DefineIt(*Definitions); DefineIt; ++DefineIt)
 	{
-		DefinesLines.Add(FString::Printf(TEXT("// #define %s %s\n"), DefineIt.Key(), DefineIt.Value()));
+		Rows.Add({ DefineIt.Key(), LexToString(DefineIt.ValueType()), DefineIt.Value() });
 	}
-	DefinesLines.Sort();
 
-	FString Defines;
-	for (const FString& DefineLine : DefinesLines)
+	// Names are unique, so sorting by name alone gives an identical file for an identical set of defines, whatever
+	// order they were set in.
+	Rows.Sort([](const FDefineRow& A, const FDefineRow& B) { return A.Name < B.Name; });
+
+	TUniquePtr<FArchive> OutputStream(IFileManager::Get().CreateDebugFileWriter(*OutputPath));
+	if (!OutputStream)
 	{
-		Defines += DefineLine;
+		return;
 	}
 
-	return MakeInjectedShaderCodeBlock(TEXT("DumpShaderDefinesAsCommentedCode"), Defines);
+	FDiagnosticTableWriterCSV Table(OutputStream.Get());
+	Table.AddColumn(TEXT("Name"));
+	Table.AddColumn(TEXT("Type"));
+	Table.AddColumn(TEXT("Value"));
+	Table.CycleRow();
+
+	for (const FDefineRow& Row : Rows)
+	{
+		Table.AddColumn(TEXT("%s"), *Row.Name);
+		Table.AddColumn(TEXT("%s"), Row.Type);
+		Table.AddColumn(TEXT("%s"), *Row.Value);
+		Table.CycleRow();
+	}
+#endif
 }
 
 // Pass through functions to definitions
