@@ -619,7 +619,7 @@ ECompilerResult CToolchain::CompileVst(const Verse::Vst::TNodeRef<Verse::Vst::Pr
         BuildContext._Diagnostics->EndPhase(EBuildPhase::IrGeneration);
 
         BuildContext._Diagnostics->BeginPhase(EBuildPhase::CodeGen);
-        if (!IsAbortedCompile(Result) && BuildContext._Params._bGenerateCode)
+        if (!IsAbortedCompile(Result))
         {
             Result |= AssembleProgram(*Program, BuildContext, ProgramContext);
         }
