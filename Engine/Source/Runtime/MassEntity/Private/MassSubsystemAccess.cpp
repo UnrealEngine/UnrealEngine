@@ -69,7 +69,7 @@ FMassSubsystemAccess::FMassSubsystemAccess(UWorld* InWorld)
 {
 	// Deprecated and non-functional: EntityManager is null, so subsystem caching will not work at runtime.
 	// Warn once here, where the deprecated path is actually chosen, rather than on every subsequent access.
-	ensureMsgf(InWorld == nullptr, TEXT("FMassSubsystemAccess(UWorld*) is deprecated and non-functional; "
+	ensureMsgf(false, TEXT("FMassSubsystemAccess(UWorld*) is deprecated and non-functional; "
 		"use FMassSubsystemAccess(FMassEntityManager*) instead. Subsystem caching is disabled."));
 }
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
@@ -92,7 +92,9 @@ USubsystem* FMassSubsystemAccess::FetchSubsystemInstance(UWorld* World, TSubclas
 	}
 	if (SubsystemClass->IsChildOf<UEngineSubsystem>())
 	{
-		return GEngine->GetEngineSubsystemBase(UE::Mass::Private::ConvertToSubsystemClass<UEngineSubsystem>(SubsystemClass));
+		return GEngine
+			? GEngine->GetEngineSubsystemBase(UE::Mass::Private::ConvertToSubsystemClass<UEngineSubsystem>(SubsystemClass))
+			: nullptr;
 	}
 	if (SubsystemClass->IsChildOf<UGameInstanceSubsystem>())
 	{
@@ -110,7 +112,9 @@ USubsystem* FMassSubsystemAccess::FetchSubsystemInstance(UWorld* World, TSubclas
 #if WITH_EDITOR
 	if (SubsystemClass->IsChildOf<UEditorSubsystem>())
 	{
-		return GEditor->GetEditorSubsystemBase(UE::Mass::Private::ConvertToSubsystemClass<UEditorSubsystem>(SubsystemClass));
+		return GEditor
+			? GEditor->GetEditorSubsystemBase(UE::Mass::Private::ConvertToSubsystemClass<UEditorSubsystem>(SubsystemClass))
+			: nullptr;
 	}
 #endif // WITH_EDITOR
 	return nullptr;
