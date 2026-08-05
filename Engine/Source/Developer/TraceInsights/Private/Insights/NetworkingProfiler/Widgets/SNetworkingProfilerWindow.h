@@ -203,7 +203,7 @@ private:
 	//////////////////////////////////////////////////
 
 private:
-	/** The Packet View widget */
+	/** The Packets widget */
 	TSharedPtr<SPacketView> PacketView;
 
 	/** The Packet Content widget */

@@ -292,7 +292,7 @@ void SNetworkingProfilerWindow::RegisterTabSpawners()
 	if (Config.ShouldRegisterMinorTab(FNetworkingProfilerTabs::PacketViewID))
 	{
 		TabManagerPtr->RegisterTabSpawner(FNetworkingProfilerTabs::PacketViewID, FOnSpawnTab::CreateRaw(this, &SNetworkingProfilerWindow::SpawnTab_PacketView))
-			.SetDisplayName(LOCTEXT("PacketViewTabTitle", "Packet View"))
+			.SetDisplayName(LOCTEXT("PacketViewTabTitle", "Packets"))
 			.SetIcon(FSlateIcon(FInsightsStyle::GetStyleSetName(), "Icons.PacketView"))
 			.SetGroup(Group);
 	}
