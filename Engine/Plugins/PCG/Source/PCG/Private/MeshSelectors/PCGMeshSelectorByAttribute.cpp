@@ -7,6 +7,7 @@
 #include "Elements/PCGStaticMeshSpawner.h"
 #include "Elements/PCGStaticMeshSpawnerContext.h"
 #include "Elements/Metadata/PCGMetadataElementCommon.h"
+#include "MeshSelectors/PCGMeshDescriptorWrapper.h"
 #include "MeshSelectors/PCGMeshSelectorBase.h"
 #include "Metadata/PCGObjectPropertyOverride.h"
 #include "Metadata/PCGMetadataPartitionCommon.h"
@@ -33,9 +34,10 @@ namespace PCGMeshSelectorAttribute
 	{
 		for (FPCGMeshInstanceList& InstanceList : InstanceLists)
 		{
-			if (InstanceList.Descriptor.StaticMesh == Mesh &&
-				InstanceList.Descriptor.bReverseCulling == bReverseCulling &&
-				InstanceList.Descriptor.OverrideMaterials == MaterialOverrides &&
+			const FPCGSoftISMComponentDescriptor& ExistingDescriptor = InstanceList.GetDescriptor<FPCGStaticMeshDescriptorWrapper>();
+			if (ExistingDescriptor.StaticMesh == Mesh &&
+				ExistingDescriptor.bReverseCulling == bReverseCulling &&
+				ExistingDescriptor.OverrideMaterials == MaterialOverrides &&
 				InstanceList.AttributePartitionIndex == AttributePartitionIndex)
 			{
 				return InstanceList;
@@ -43,9 +45,10 @@ namespace PCGMeshSelectorAttribute
 		}
 
 		FPCGMeshInstanceList& NewInstanceList = InstanceLists.Emplace_GetRef(TemplateDescriptor);
-		NewInstanceList.Descriptor.StaticMesh = Mesh;
-		NewInstanceList.Descriptor.OverrideMaterials = MaterialOverrides;
-		NewInstanceList.Descriptor.bReverseCulling = bReverseCulling;
+		FPCGSoftISMComponentDescriptor& NewDescriptor = NewInstanceList.GetMutableDescriptor<FPCGStaticMeshDescriptorWrapper>();
+		NewDescriptor.StaticMesh = Mesh;
+		NewDescriptor.OverrideMaterials = MaterialOverrides;
+		NewDescriptor.bReverseCulling = bReverseCulling;
 		NewInstanceList.AttributePartitionIndex = AttributePartitionIndex;
 		NewInstanceList.PointData = InPointData;
 

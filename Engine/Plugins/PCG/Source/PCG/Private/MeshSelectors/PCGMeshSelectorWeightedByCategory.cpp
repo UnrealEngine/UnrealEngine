@@ -7,6 +7,7 @@
 #include "Elements/PCGStaticMeshSpawner.h"
 #include "Elements/PCGStaticMeshSpawnerContext.h"
 #include "Helpers/PCGHelpers.h"
+#include "MeshSelectors/PCGMeshDescriptorWrapper.h"
 #include "MeshSelectors/PCGMeshSelectorWeighted.h"
 
 #include "Engine/StaticMesh.h"
@@ -247,17 +248,16 @@ bool UPCGMeshSelectorWeightedByCategory::SelectMeshInstances(
 			InstanceList.Instances.Emplace(InTransform);
 			InstanceList.InstancesIndices.Emplace(CurrentPointIndex - 1); // - 1 because it is already incremented.
 
-			const TSoftObjectPtr<UStaticMesh>& Mesh = InstanceList.Descriptor.StaticMesh;
-			const TSoftObjectPtr<UObject> MeshKey = Mesh;
-
 			if (OutPointData && OutAttribute)
 			{
 				OutRanges.SetFromValueRanges(Context.CurrentWriteIndex, InRanges, InPointIndex);
 
+				const TSoftObjectPtr<UObject> MeshKey = InstanceList.GetDescriptor<FPCGStaticMeshDescriptorWrapper>().StaticMesh;
+
 				PCGMetadataValueKey* OutValueKey = MeshToValueKey.Find(MeshKey);
 				if (!OutValueKey)
 				{
-					PCGMetadataValueKey TempValueKey = OutAttribute->AddValue(Mesh.ToSoftObjectPath().ToString());
+					PCGMetadataValueKey TempValueKey = OutAttribute->AddValue(MeshKey.ToSoftObjectPath().ToString());
 					OutValueKey = &MeshToValueKey.Add(MeshKey, TempValueKey);
 				}
 

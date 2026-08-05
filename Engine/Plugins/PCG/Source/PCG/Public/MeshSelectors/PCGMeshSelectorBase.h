@@ -5,14 +5,15 @@
 #include "PCGPoint.h"
 #include "Data/PCGPointData.h"
 #include "MeshSelectors/PCGISMDescriptor.h"
+#include "MeshSelectors/PCGMeshDescriptorWrapper.h"
 #include "MeshSelectors/PCGMeshMaterialOverrideHelper.h"
+#include "MeshSelectors/PCGSkinnedMeshDescriptor.h"
 #include "Metadata/PCGMetadata.h"
+#include "StructUtils/InstancedStruct.h"
 
 #include "Engine/CollisionProfile.h"
 
 #include "PCGMeshSelectorBase.generated.h"
-
-#define UE_API PCG_API
 
 class UPCGPointData;
 class UPCGSpatialData;
@@ -28,11 +29,9 @@ struct FPCGMeshInstanceList
 
 	// Note: We need to explicitly disable warnings on these constructors/operators for clang to be happy with deprecated variables
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	explicit FPCGMeshInstanceList(const FPCGSoftISMComponentDescriptor& InDescriptor)
-		: Descriptor(InDescriptor)
-		, AttributePartitionIndex(INDEX_NONE)
-	{}
-	
+	PCG_API explicit FPCGMeshInstanceList(const FPCGSoftISMComponentDescriptor& InDescriptor);
+	PCG_API explicit FPCGMeshInstanceList(const FPCGSoftSkinnedMeshComponentDescriptor& InDescriptor);
+
 	FPCGMeshInstanceList() = default;
 	~FPCGMeshInstanceList() = default;
 	FPCGMeshInstanceList(const FPCGMeshInstanceList&) = default;
@@ -41,29 +40,48 @@ struct FPCGMeshInstanceList
 	FPCGMeshInstanceList& operator=(FPCGMeshInstanceList&&) = default;
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
-	UPROPERTY(EditAnywhere, Category = Settings)
-	FPCGSoftISMComponentDescriptor Descriptor;
+	/** Asserts if the wrapper holds another descriptor type. */
+	template <typename TWrapper>
+	const auto& GetDescriptor() const
+	{
+		const TWrapper* Wrapper = DescriptorWrapper.GetPtr<TWrapper>();
+		check(Wrapper);
+		return Wrapper->Descriptor;
+	}
+
+	/** Initializes the wrapper as TWrapper if it holds no descriptor yet, and asserts if it holds another descriptor type. */
+	template <typename TWrapper>
+	auto& GetMutableDescriptor()
+	{
+		if (!DescriptorWrapper.IsValid())
+		{
+			DescriptorWrapper.InitializeAs<TWrapper>();
+		}
+
+		return DescriptorWrapper.GetMutable<TWrapper>().Descriptor;
+	}
+
+	UPROPERTY(EditAnywhere, Category = Settings, meta = (ExcludeBaseStruct))
+	TInstancedStruct<FPCGMeshDescriptorWrapperBase> DescriptorWrapper;
 
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings)
 	TArray<FTransform> Instances;
 
 	/** Tracks which partition the instance list belongs to. */
-	int64 AttributePartitionIndex;
+	int64 AttributePartitionIndex = INDEX_NONE;
 
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings)
 	TWeakObjectPtr<const UPCGBasePointData> PointData;
-	
+
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings)
 	TArray<int32> InstancesIndices;
 
 	UPROPERTY()
 	TArray<float> CustomPrimitiveData;
 
-#if WITH_EDITORONLY_DATA
-	UE_DEPRECATED(5.5, "Use PointData + InstanceIndices instead.")
-	UPROPERTY(meta = (DeprecatedProperty))
-	TArray<int64> InstancesMetadataEntry;
-#endif // WITH_EDITORONLY_DATA
+	// Deprecated section
+	UE_DEPRECATED(6.0, "Use DescriptorWrapper instead.")
+	FPCGSoftISMComponentDescriptor Descriptor;
 };
 
 UCLASS(MinimalAPI, Abstract, BlueprintType, ClassGroup = (Procedural))
@@ -80,12 +98,10 @@ public:
 		TArray<FPCGMeshInstanceList>& OutMeshInstances,
 		UPCGPointData* OutPointData) const { return true; }
 
-	UE_API virtual bool SelectMeshInstances(
+	PCG_API virtual bool SelectMeshInstances(
 		FPCGStaticMeshSpawnerContext& Context,
 		const UPCGStaticMeshSpawnerSettings* Settings,
 		const UPCGBasePointData* InPointData,
 		TArray<FPCGMeshInstanceList>& OutMeshInstances,
 		UPCGBasePointData* OutPointData) const;
 };
-
-#undef UE_API

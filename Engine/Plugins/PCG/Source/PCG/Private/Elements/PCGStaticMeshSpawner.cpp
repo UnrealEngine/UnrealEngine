@@ -16,6 +16,7 @@
 #include "Helpers/PCGActorHelpers.h"
 #include "Helpers/PCGHelpers.h"
 #include "InstanceDataPackers/PCGInstanceDataPackerBase.h"
+#include "MeshSelectors/PCGMeshDescriptorWrapper.h"
 #include "MeshSelectors/PCGMeshSelectorBase.h"
 #include "MeshSelectors/PCGMeshSelectorByAttribute.h"
 #include "MeshSelectors/PCGMeshSelectorPrimitiveData.h"
@@ -583,12 +584,19 @@ bool FPCGStaticMeshSpawnerElement::PrepareDataInternal(FPCGContext* InContext) c
 		{
 			for (const FPCGMeshInstanceList& MeshInstanceList : InstanceData.MeshInstances)
 			{
-				if (!MeshInstanceList.Descriptor.StaticMesh.IsNull())
+				const FPCGMeshDescriptorWrapperBase* DescriptorWrapper = MeshInstanceList.DescriptorWrapper.GetPtr();
+				if (!DescriptorWrapper)
 				{
-					ObjectsToLoad.AddUnique(MeshInstanceList.Descriptor.StaticMesh.ToSoftObjectPath());
+					continue;
 				}
 
-				for (const TSoftObjectPtr<UMaterialInterface>& OverrideMaterial : MeshInstanceList.Descriptor.OverrideMaterials)
+				const FSoftObjectPath MeshPath = DescriptorWrapper->GetMeshPath();
+				if (!MeshPath.IsNull())
+				{
+					ObjectsToLoad.AddUnique(MeshPath);
+				}
+
+				for (const TSoftObjectPtr<UMaterialInterface>& OverrideMaterial : DescriptorWrapper->GetOverrideMaterials())
 				{
 					if (!OverrideMaterial.IsNull())
 					{
@@ -632,11 +640,12 @@ bool FPCGStaticMeshSpawnerElement::ExecuteInternal(FPCGContext* InContext) const
 				SpawnStaticMeshInstances(Context, InstanceList, MeshInstance, PackedCustomData);
 
 				// Now that the mesh is loaded/spawned, set the bounds to out points if requested.
-				if (MeshInstance.Descriptor.StaticMesh.IsLoaded() && Settings->bApplyMeshBoundsToPoints)
+				const FPCGSoftISMComponentDescriptor& MeshDescriptor = MeshInstance.GetDescriptor<FPCGStaticMeshDescriptorWrapper>();
+				if (MeshDescriptor.StaticMesh.IsLoaded() && Settings->bApplyMeshBoundsToPoints)
 				{
-					if (TMap<UPCGBasePointData*, TArray<int32>>* OutPointDataToPointIndex = Context->MeshToOutPoints.Find(MeshInstance.Descriptor.StaticMesh))
+					if (TMap<UPCGBasePointData*, TArray<int32>>* OutPointDataToPointIndex = Context->MeshToOutPoints.Find(MeshDescriptor.StaticMesh))
 					{
-						const FBox Bounds = MeshInstance.Descriptor.StaticMesh->GetBoundingBox();
+						const FBox Bounds = MeshDescriptor.StaticMesh->GetBoundingBox();
 						for (TPair<UPCGBasePointData*, TArray<int32>>& It : *OutPointDataToPointIndex)
 						{
 							check(It.Key);
@@ -740,21 +749,23 @@ void FPCGStaticMeshSpawnerElement::SpawnStaticMeshInstances(FPCGStaticMeshSpawne
 		return;
 	}
 	
-	if (InstanceList.Descriptor.ComponentClass && InstanceList.Descriptor.ComponentClass->IsChildOf<UGrassInstancedStaticMeshComponent>())
+	const FPCGSoftISMComponentDescriptor& Descriptor = InstanceList.GetDescriptor<FPCGStaticMeshDescriptorWrapper>();
+
+	if (Descriptor.ComponentClass && Descriptor.ComponentClass->IsChildOf<UGrassInstancedStaticMeshComponent>())
 	{
 		PCGLog::LogErrorOnGraph(LOCTEXT("NoSupportForGrassComponent", "Grass Instanced Static Mesh Component are not meant to be used outside of the landscape grass system, and are not supported by PCG."), Context);
 		return;
 	}
 
 	// Will be synchronously loaded if not loaded. But by default it should already have been loaded asynchronously in PrepareData, so this is free.
-	UStaticMesh* LoadedMesh = InstanceList.Descriptor.StaticMesh.LoadSynchronous();
+	UStaticMesh* LoadedMesh = Descriptor.StaticMesh.LoadSynchronous();
 
 	if (!LoadedMesh)
 	{
 		// Either we have no mesh (so nothing to do) or the mesh couldn't be loaded
-		if (InstanceList.Descriptor.StaticMesh.IsLoaded())
+		if (Descriptor.StaticMesh.IsLoaded())
 		{
-			PCGE_LOG(Error, GraphAndLog, FText::Format(LOCTEXT("MeshLoadFailed", "Unable to load mesh '{0}'"), FText::FromString(InstanceList.Descriptor.StaticMesh.ToString())));
+			PCGE_LOG(Error, GraphAndLog, FText::Format(LOCTEXT("MeshLoadFailed", "Unable to load mesh '{0}'"), FText::FromString(Descriptor.StaticMesh.ToString())));
 		}
 
 		return;
@@ -766,7 +777,7 @@ void FPCGStaticMeshSpawnerElement::SpawnStaticMeshInstances(FPCGStaticMeshSpawne
 		return;
 	}
 
-	for (TSoftObjectPtr<UMaterialInterface> OverrideMaterial : InstanceList.Descriptor.OverrideMaterials)
+	for (TSoftObjectPtr<UMaterialInterface> OverrideMaterial : Descriptor.OverrideMaterials)
 	{
 		// Will be synchronously loaded if not loaded. But by default it should already have been loaded asynchronously in PrepareData, so this is free.
 		if (OverrideMaterial.IsLoaded() && !OverrideMaterial.LoadSynchronous())
@@ -785,7 +796,7 @@ void FPCGStaticMeshSpawnerElement::SpawnStaticMeshInstances(FPCGStaticMeshSpawne
 	const FPCGPackedCustomData& PackedCustomData = *InPackedCustomData;
 
 	FPCGISMComponentBuilderParams Params;
-	Params.Descriptor = InstanceList.Descriptor;
+	Params.Descriptor = Descriptor;
 	Params.NumCustomDataFloats = PackedCustomData.NumCustomDataFloats;
 	Params.CustomPrimitiveData = MakeConstArrayView(InstanceList.CustomPrimitiveData);
 
@@ -900,7 +911,7 @@ void FPCGStaticMeshSpawnerElement::SpawnStaticMeshInstances(FPCGStaticMeshSpawne
 
 	{
 		PCGE_LOG(Verbose, LogOnly, FText::Format(LOCTEXT("GenerationInfo", "Added {0} instances of '{1}' on actor '{2}'"),
-			InstanceList.Instances.Num(), FText::FromString(InstanceList.Descriptor.StaticMesh->GetFName().ToString()), FText::FromString(TargetActor->GetFName().ToString())));
+			InstanceList.Instances.Num(), FText::FromString(Descriptor.StaticMesh->GetFName().ToString()), FText::FromString(TargetActor->GetFName().ToString())));
 	}
 }
 

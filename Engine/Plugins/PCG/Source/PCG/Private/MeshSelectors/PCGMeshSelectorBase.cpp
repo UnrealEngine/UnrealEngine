@@ -9,6 +9,17 @@
 
 #define LOCTEXT_NAMESPACE "PCGMeshSelectorBase"
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+FPCGMeshInstanceList::FPCGMeshInstanceList(const FPCGSoftISMComponentDescriptor& InDescriptor)
+{
+	DescriptorWrapper.InitializeAs<FPCGStaticMeshDescriptorWrapper>(InDescriptor);
+}
+
+FPCGMeshInstanceList::FPCGMeshInstanceList(const FPCGSoftSkinnedMeshComponentDescriptor& InDescriptor)
+{
+	DescriptorWrapper.InitializeAs<FPCGSkinnedMeshDescriptorWrapper>(InDescriptor);
+}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 bool UPCGMeshSelectorBase::SelectMeshInstances(
 	FPCGStaticMeshSpawnerContext& Context,

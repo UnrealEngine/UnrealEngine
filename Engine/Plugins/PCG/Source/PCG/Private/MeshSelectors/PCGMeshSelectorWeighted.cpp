@@ -7,6 +7,7 @@
 #include "Elements/PCGStaticMeshSpawner.h"
 #include "Elements/PCGStaticMeshSpawnerContext.h"
 #include "Helpers/PCGHelpers.h"
+#include "MeshSelectors/PCGMeshDescriptorWrapper.h"
 #include "MeshSelectors/PCGMeshSelectorBase.h"
 
 #include "Engine/StaticMesh.h"
@@ -29,25 +30,27 @@ namespace PCGMeshSelectorWeighted
 
 		// First look through previously existing values - note that we scope this to prevent issues with the 0 index access which might become invalid below
 		{
-			const TArray<TSoftObjectPtr<UMaterialInterface>>& MaterialOverrides = (bUseMaterialOverrides ? InMaterialOverrides : InstanceLists[0].Descriptor.OverrideMaterials);
+			const TArray<TSoftObjectPtr<UMaterialInterface>>& MaterialOverrides = (bUseMaterialOverrides ? InMaterialOverrides : InstanceLists[0].GetDescriptor<FPCGStaticMeshDescriptorWrapper>().OverrideMaterials);
 			for (FPCGMeshInstanceList& InstanceList : InstanceLists)
 			{
-				if (InstanceList.Descriptor.bReverseCulling == bInReverseCulling &&
-					InstanceList.Descriptor.OverrideMaterials == MaterialOverrides)
+				const FPCGSoftISMComponentDescriptor& ExistingDescriptor = InstanceList.GetDescriptor<FPCGStaticMeshDescriptorWrapper>();
+				if (ExistingDescriptor.bReverseCulling == bInReverseCulling &&
+					ExistingDescriptor.OverrideMaterials == MaterialOverrides)
 				{
 					return InstanceList;
 				}
 			}
 		}
 
-		FPCGMeshInstanceList& NewInstanceList = InstanceLists.Emplace_GetRef();
-		NewInstanceList.Descriptor = InstanceLists[0].Descriptor;
-		NewInstanceList.Descriptor.bReverseCulling = bInReverseCulling;
+		const FPCGSoftISMComponentDescriptor TemplateDescriptor = InstanceLists[0].GetDescriptor<FPCGStaticMeshDescriptorWrapper>();
+		FPCGMeshInstanceList& NewInstanceList = InstanceLists.Emplace_GetRef(TemplateDescriptor);
+		FPCGSoftISMComponentDescriptor& NewDescriptor = NewInstanceList.GetMutableDescriptor<FPCGStaticMeshDescriptorWrapper>();
+		NewDescriptor.bReverseCulling = bInReverseCulling;
 		NewInstanceList.PointData = InPointData;
 
 		if (bUseMaterialOverrides)
 		{
-			NewInstanceList.Descriptor.OverrideMaterials = InMaterialOverrides;
+			NewDescriptor.OverrideMaterials = InMaterialOverrides;
 		}
 
 		return NewInstanceList;
@@ -243,17 +246,16 @@ bool UPCGMeshSelectorWeighted::SelectMeshInstances(
 				InstanceList.Instances.Emplace(InTransform);
 				InstanceList.InstancesIndices.Emplace(CurrentPointIndex - 1); // - 1 because it is already incremented.
 
-				const TSoftObjectPtr<UStaticMesh>& Mesh = InstanceList.Descriptor.StaticMesh;
-				const TSoftObjectPtr<UObject> MeshKey = Mesh;
-
 				if (OutPointData && OutAttribute)
 				{
 					OutRanges.SetFromValueRanges(Context.CurrentWriteIndex, InRanges, InPointIndex);
 
+					const TSoftObjectPtr<UObject> MeshKey = InstanceList.GetDescriptor<FPCGStaticMeshDescriptorWrapper>().StaticMesh;
+
 					PCGMetadataValueKey* OutValueKey = MeshToValueKey.Find(MeshKey);
 					if (!OutValueKey)
 					{
-						PCGMetadataValueKey ValueKey = OutAttribute->AddValue(Mesh.ToSoftObjectPath().ToString());
+						PCGMetadataValueKey ValueKey = OutAttribute->AddValue(MeshKey.ToSoftObjectPath().ToString());
 						OutValueKey = &MeshToValueKey.Add(MeshKey, ValueKey);
 					}
 

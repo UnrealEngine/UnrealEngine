@@ -5,6 +5,7 @@
 #include "PCGParamData.h"
 #include "Elements/PCGStaticMeshSpawner.h"
 #include "Elements/PCGStaticMeshSpawnerContext.h"
+#include "MeshSelectors/PCGMeshDescriptorWrapper.h"
 
 #include "Algo/Compare.h"
 #include "Engine/StaticMesh.h"
@@ -30,9 +31,10 @@ namespace PCGMeshSelectorPrimitiveData
 		
 		for (FPCGMeshInstanceList& InstanceList : InstanceLists)
 		{
-			if (InstanceList.Descriptor.StaticMesh == Mesh &&
-				InstanceList.Descriptor.bReverseCulling == bReverseCulling &&
-				InstanceList.Descriptor.OverrideMaterials == MaterialOverrides &&
+			const FPCGSoftISMComponentDescriptor& ExistingDescriptor = InstanceList.GetDescriptor<FPCGStaticMeshDescriptorWrapper>();
+			if (ExistingDescriptor.StaticMesh == Mesh &&
+				ExistingDescriptor.bReverseCulling == bReverseCulling &&
+				ExistingDescriptor.OverrideMaterials == MaterialOverrides &&
 				InstanceList.AttributePartitionIndex == AttributePartitionIndex &&
 				Algo::Compare(InstanceList.CustomPrimitiveData, PrimitiveCustomData, [](const float LHS, const float RHS) { return FMath::IsNearlyEqual(LHS, RHS);}))
 			{
@@ -41,9 +43,10 @@ namespace PCGMeshSelectorPrimitiveData
 		}
 
 		FPCGMeshInstanceList& NewInstanceList = InstanceLists.Emplace_GetRef(TemplateDescriptor);
-		NewInstanceList.Descriptor.StaticMesh = Mesh;
-		NewInstanceList.Descriptor.OverrideMaterials = MaterialOverrides;
-		NewInstanceList.Descriptor.bReverseCulling = bReverseCulling;
+		FPCGSoftISMComponentDescriptor& NewDescriptor = NewInstanceList.GetMutableDescriptor<FPCGStaticMeshDescriptorWrapper>();
+		NewDescriptor.StaticMesh = Mesh;
+		NewDescriptor.OverrideMaterials = MaterialOverrides;
+		NewDescriptor.bReverseCulling = bReverseCulling;
 		NewInstanceList.AttributePartitionIndex = AttributePartitionIndex;
 		NewInstanceList.PointData = InPointData;
 		NewInstanceList.CustomPrimitiveData.Append(PrimitiveCustomData);
