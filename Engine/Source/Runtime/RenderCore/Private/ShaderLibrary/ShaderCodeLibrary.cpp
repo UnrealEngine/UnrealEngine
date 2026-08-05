@@ -251,6 +251,9 @@ namespace UE::ShaderLibrary::Private
 			}
 		}
 
+		/** Routes any remaining components through the deferred deleter, since the last reference can be dropped on any thread. */
+		~FNamedShaderLibrary();
+
 		bool OpenShaderCode(const FString& ShaderCodeDir, FString const& Library, int32 ChunkId, int32 Priority = 0);
 		void CloseShaderCode(const FString& ShaderCodeDir, FString const& Library, int32 ChunkId);
 		void ForEachShaderLibraryWithShaderMap(const FShaderHash& Hash, TFunctionRef<void(FShaderLibraryInstance* InLibraryInstance, int32 InShaderMapIndex)> InPerShaderMapCallback);
@@ -261,6 +264,12 @@ namespace UE::ShaderLibrary::Private
 		void DumpLibraryContents(const FString& Prefix);
 #endif
 	};
+
+	/** Shared so readers holding a reference across the unlocked window survive a concurrent CloseLibrary; ThreadSafe because refs are taken and dropped on worker threads. */
+	using FNamedShaderLibraryPtr = TSharedPtr<FNamedShaderLibrary, ESPMode::ThreadSafe>;
+
+	/** Synchronously destroys any shader library instances waiting in the end-of-frame deferred deleter. Game thread only. */
+	void FlushShaderLibraryInstanceReleases();
 } // UE::ShaderLibrary::Private
 
 TSet<UE::ShaderLibrary::Private::FMountedPakFileInfo> UE::ShaderLibrary::Private::FMountedPakFileInfo::KnownPakFiles;
@@ -833,7 +842,7 @@ class FShaderLibrariesCollection
 	EShaderPlatform ShaderPlatform;
 
 	/** At runtime, shader code collection for current shader platform */
-	TMap<FString, TUniquePtr<UE::ShaderLibrary::Private::FNamedShaderLibrary>> NamedLibrariesStack;
+	TMap<FString, UE::ShaderLibrary::Private::FNamedShaderLibraryPtr> NamedLibrariesStack;
 
 	/** Mutex that guards the access to the above stack. */
 	FRWLock NamedLibrariesMutex;
@@ -983,7 +992,7 @@ public:
 		{
 			FRWScopeLock ReadLock(NamedLibrariesMutex, SLT_ReadOnly);
 			LibraryNames.Reserve(NamedLibrariesStack.Num());
-			for (TTuple<FString, TUniquePtr<UE::ShaderLibrary::Private::FNamedShaderLibrary>>& NamedLibraryPair : NamedLibrariesStack)
+			for (TTuple<FString, UE::ShaderLibrary::Private::FNamedShaderLibraryPtr>& NamedLibraryPair : NamedLibrariesStack)
 			{
 				LibraryNames.Add(NamedLibraryPair.Key);
 			}
@@ -993,6 +1002,9 @@ public:
 		{
 			CloseLibrary(LibraryName);
 		}
+
+		// We are shutting down, so OnEndFrame will not fire again; drain the deferred deleter now while the RHI and IoDispatcher are still alive.
+		UE::ShaderLibrary::Private::FlushShaderLibraryInstanceReleases();
 	}
 
 	void GatherShaderMapResourceReferences(const FShaderMapResource_SharedCode* InResource, TArray<FString>& OutLibrariesWithRefToResource)
@@ -1001,7 +1013,7 @@ public:
 
 		FRWScopeLock ReadLock(NamedLibrariesMutex, SLT_ReadOnly);
 
-		for (const TTuple<FString, TUniquePtr<UE::ShaderLibrary::Private::FNamedShaderLibrary>>& NamedLibraryPair : NamedLibrariesStack)
+		for (const TTuple<FString, UE::ShaderLibrary::Private::FNamedShaderLibraryPtr>& NamedLibraryPair : NamedLibrariesStack)
 		{
 			const FNamedShaderLibrary* Library = NamedLibraryPair.Value.Get();
 			for (const FShaderLibraryInstancePriorityPair& LibraryInstance : Library->Components)
@@ -1030,28 +1042,28 @@ public:
 		{
 			LLM_SCOPE(ELLMTag::Shaders);
 			bool bAddNewNamedLibrary = false;
-			FNamedShaderLibrary* Library = nullptr;
+			FNamedShaderLibraryPtr Library;
 			{
 				// scope of this lock should be as limited as possible - particularly, OpenShaderCode will start async work which is not a good idea to do while holding a lock
 				FRWScopeLock ReadLock(NamedLibrariesMutex, SLT_ReadOnly);
 
 				// create a named library if one didn't exist
-				TUniquePtr<FNamedShaderLibrary>* LibraryPtr = NamedLibrariesStack.Find(Name);
+				FNamedShaderLibraryPtr* LibraryPtr = NamedLibrariesStack.Find(Name);
 				if (LIKELY(LibraryPtr))
 				{
-					Library = LibraryPtr->Get();
+					Library = *LibraryPtr;
 				}
 				else
 				{
 					bAddNewNamedLibrary = true;
-					Library = new FNamedShaderLibrary(Name, ShaderPlatform, Directory);
+					Library = MakeShared<FNamedShaderLibrary>(Name, ShaderPlatform, Directory);
 				}
 			}
 			check(Library);
 			// note, that since we're out of NamedLibrariesMutex locks now, other threads may arrive at the same point and acquire the same Library pointer
-			// (or create yet another new named library). In the latter case, the duplicate library will be deleted later, since we will re-check (under a lock)
+			// (or create yet another new named library). In the latter case, the duplicate library will be released later, since we will re-check (under a lock)
 			// the presence of the same name in NamedLibrariesStack.  In the former case (two threads sharing the same Library pointer), we rely on FNamedShaderLibrary::OpenShaderCode
-			// implementation being thread-safe (which it is).
+			// implementation being thread-safe (which it is). Holding a shared reference also keeps the library alive if CloseLibrary runs concurrently.
 
 			// more info for better logging
 			bool bOpenedAsMonolithic = false;
@@ -1141,25 +1153,32 @@ public:
 			{
 				if (bAddNewNamedLibrary)
 				{
-					// re-check that the library indeed was added right now - we can have multiple threads race to create it as described above
-					FRWScopeLock WriteLock(NamedLibrariesMutex, SLT_Write);
-					TUniquePtr<FNamedShaderLibrary>* LibraryPtr = NamedLibrariesStack.Find(Name);
-					if (LibraryPtr == nullptr)
+					bool bLostCreationRace = false;
 					{
-						if (bOpenedAsMonolithic)
+						// re-check that the library indeed was added right now - we can have multiple threads race to create it as described above
+						FRWScopeLock WriteLock(NamedLibrariesMutex, SLT_Write);
+						FNamedShaderLibraryPtr* LibraryPtr = NamedLibrariesStack.Find(Name);
+						if (LibraryPtr == nullptr)
 						{
-							UE_LOGF(LogShaderLibrary, Display, "Logical shader library '%ls' has been created as a monolithic library, components %d", *Name, Library->GetNumComponents());
+							if (bOpenedAsMonolithic)
+							{
+								UE_LOGF(LogShaderLibrary, Display, "Logical shader library '%ls' has been created as a monolithic library, components %d", *Name, Library->GetNumComponents());
+							}
+							else
+							{
+								UE_LOGF(LogShaderLibrary, Display, "Logical shader library '%ls' has been created, components %d", *Name, Library->GetNumComponents());
+							}
+							NamedLibrariesStack.Emplace(Name, Library);
 						}
 						else
 						{
-							UE_LOGF(LogShaderLibrary, Display, "Logical shader library '%ls' has been created, components %d", *Name, Library->GetNumComponents());
+							bLostCreationRace = true;
 						}
-						NamedLibrariesStack.Emplace(Name, Library);
 					}
-					else 
+					if (bLostCreationRace)
 					{
 						// this is where concurrent work from thread(s) that lost the race to create the same library gets wasted.
-						delete Library;
+						// Release outside the write lock: dropping the last reference runs ~FNamedShaderLibrary, which must not run under NamedLibrariesMutex.
 						Library = nullptr;
 					}
 				}
@@ -1168,8 +1187,8 @@ public:
 					UE_LOGF(LogShaderLibrary, Display, "Discovered new %d components for logical shader library '%ls' (total number of components is now %d)", NewComponentIDs.Num(), *Name, Library->GetNumComponents());
 				}
 
-				// Inform the pipeline cache that the state of loaded libraries has changed (unless we had to delete the duplicate)
-				if (Library != nullptr)
+				// Inform the pipeline cache that the state of loaded libraries has changed (unless we had to release the duplicate)
+				if (Library.IsValid())
 				{
 					FShaderPipelineCache::ShaderLibraryStateChanged(FShaderPipelineCache::Opened, ShaderPlatform, Name, INDEX_NONE);
 					for (int32 ComponentID : NewComponentIDs)
@@ -1186,7 +1205,6 @@ public:
 						bMonolithicOnly ? TEXT(" (only tried to open it as a monolithic library).") : TEXT(" neither as a monolithic library nor as a chunked one."));
 
 					check(Library->GetNumComponents() == 0);
-					delete Library;
 					Library = nullptr;
 				}
 				else
@@ -1228,7 +1246,7 @@ public:
 	{
 		if (IsLibraryInitializedForRuntime())
 		{
-			TUniquePtr<UE::ShaderLibrary::Private::FNamedShaderLibrary> RemovedLibrary = nullptr;
+			UE::ShaderLibrary::Private::FNamedShaderLibraryPtr RemovedLibrary;
 
 			{
 				FRWScopeLock WriteLock(NamedLibrariesMutex, SLT_Write);
@@ -1267,25 +1285,26 @@ public:
 		{
 			LLM_SCOPE(ELLMTag::Shaders);
 
-			// Collect library pointers under the lock, then release it before invoking the callback.
+			// Collect shared references under the lock, then release it before invoking the callback.
 			// The callback may call OpenShaderCode which performs disk I/O, so holding NamedLibrariesMutex
 			// for the entire iteration can starve writers (e.g. OpenLibrary on the GameThread) for the
-			// duration of all that I/O, causing hang detection to fire.
-			TArray<UE::ShaderLibrary::Private::FNamedShaderLibrary*> Libraries;
+			// duration of all that I/O, causing hang detection to fire. The references keep each library
+			// alive for the duration, so a concurrent CloseLibrary cannot destroy one while we iterate.
+			TArray<UE::ShaderLibrary::Private::FNamedShaderLibraryPtr> Libraries;
 			{
 				FRWScopeLock ReadLock(NamedLibrariesMutex, SLT_ReadOnly);
 				Libraries.Reserve(NamedLibrariesStack.Num());
-				for (TTuple<FString, TUniquePtr<UE::ShaderLibrary::Private::FNamedShaderLibrary>>& NamedLibraryPair : NamedLibrariesStack)
+				for (TTuple<FString, UE::ShaderLibrary::Private::FNamedShaderLibraryPtr>& NamedLibraryPair : NamedLibrariesStack)
 				{
-					Libraries.Add(NamedLibraryPair.Value.Get());
+					Libraries.Add(NamedLibraryPair.Value);
 				}
 			}
 
 			TArray<TUniqueFunction<void()>> ShaderLibraryStateChanges;
-			for (UE::ShaderLibrary::Private::FNamedShaderLibrary* NamedShaderLibrary : Libraries)
+			for (const UE::ShaderLibrary::Private::FNamedShaderLibraryPtr& NamedShaderLibrary : Libraries)
 			{
 				const TSet<int32> PrevComponentSet = NamedShaderLibrary->GetPresentChunks();
-				InStateChangeCallback(NamedShaderLibrary);
+				InStateChangeCallback(NamedShaderLibrary.Get());
 				const TSet<int32> NewComponentSet = NamedShaderLibrary->GetPresentChunks();
 				const TSet<int32> ChangedComponentSet = NewComponentSet.Num() > PrevComponentSet.Num()
 					? NewComponentSet.Difference(PrevComponentSet)
@@ -1323,7 +1342,7 @@ public:
 		FRWScopeLock ReadLock(NamedLibrariesMutex, SLT_ReadOnly);
 
 		int32 ShaderCount = 0;
-		for (TTuple<FString, TUniquePtr<UE::ShaderLibrary::Private::FNamedShaderLibrary>>& NamedLibraryPair : NamedLibrariesStack)
+		for (TTuple<FString, UE::ShaderLibrary::Private::FNamedShaderLibraryPtr>& NamedLibraryPair : NamedLibrariesStack)
 		{
 			ShaderCount += NamedLibraryPair.Value->GetShaderCount();
 		}
@@ -1347,7 +1366,7 @@ public:
 		UE_LOGF(LogShaderLibrary, Display, "Shader platform (EShaderPlatform) is %d", static_cast<int32>(ShaderPlatform));
 		UE_LOGF(LogShaderLibrary, Display, "%d named libraries open with %d shaders total", NamedLibrariesStack.Num(), GetShaderCount());
 		int32 LibraryIdx = 0;
-		for (TTuple<FString, TUniquePtr<UE::ShaderLibrary::Private::FNamedShaderLibrary>>& NamedLibraryPair : NamedLibrariesStack)
+		for (TTuple<FString, UE::ShaderLibrary::Private::FNamedShaderLibraryPtr>& NamedLibraryPair : NamedLibrariesStack)
 		{
 			UE_LOGF(LogShaderLibrary, Display, "%d: Name='%ls' Shaders %d Components %d", 
 				LibraryIdx, *NamedLibraryPair.Key, NamedLibraryPair.Value->GetShaderCount(), NamedLibraryPair.Value->GetNumComponents());
@@ -1368,7 +1387,7 @@ public:
 	void ForEachShaderLibraryWithShaderMap(const FShaderHash& Hash, TFunctionRef<void(FShaderLibraryInstance* InLibraryInstance, int32 InShaderMapIndex)> InPerShaderMapCallback)
 	{
 		FRWScopeLock ReadLock(NamedLibrariesMutex, SLT_ReadOnly);
-		for (TTuple<FString, TUniquePtr<UE::ShaderLibrary::Private::FNamedShaderLibrary>>& NamedLibraryPair : NamedLibrariesStack)
+		for (TTuple<FString, UE::ShaderLibrary::Private::FNamedShaderLibraryPtr>& NamedLibraryPair : NamedLibrariesStack)
 		{
 			NamedLibraryPair.Value->ForEachShaderLibraryWithShaderMap(Hash, InPerShaderMapCallback);
 		}
@@ -1378,7 +1397,7 @@ public:
 	{
 		FRWScopeLock ReadLock(NamedLibrariesMutex, SLT_ReadOnly);
 
-		for (TTuple<FString, TUniquePtr<UE::ShaderLibrary::Private::FNamedShaderLibrary>>& NamedLibraryPair : NamedLibrariesStack)
+		for (TTuple<FString, UE::ShaderLibrary::Private::FNamedShaderLibraryPtr>& NamedLibraryPair : NamedLibrariesStack)
 		{
 			FShaderLibraryInstance* Instance = NamedLibraryPair.Value->FindShaderLibraryForShaderMap(Hash, OutShaderMapIndex, SkipLibraryInstance);
 			if (Instance)
@@ -1393,7 +1412,7 @@ public:
 	{
 		FRWScopeLock ReadLock(NamedLibrariesMutex, SLT_ReadOnly);
 
-		for (TTuple<FString, TUniquePtr<UE::ShaderLibrary::Private::FNamedShaderLibrary>>& NamedLibraryPair : NamedLibrariesStack)
+		for (TTuple<FString, UE::ShaderLibrary::Private::FNamedShaderLibraryPtr>& NamedLibraryPair : NamedLibrariesStack)
 		{
 			FShaderLibraryInstance* Instance = NamedLibraryPair.Value->FindShaderLibraryForShader(Hash, OutShaderIndex);
 			if (Instance)
@@ -2984,6 +3003,39 @@ class FDeferredShaderLibraryInstanceDeleter
 
 	void OnEndFrame()
 	{
+		Drain(true /* bAllowRenderStateRecreate */);
+	}
+
+	void RegisterDelegate()
+	{
+		if (!OnEndFrameDelegateHandle.IsValid())
+		{
+			OnEndFrameDelegateHandle = FCoreDelegates::OnEndFrame.AddRaw(this, &FDeferredShaderLibraryInstanceDeleter::OnEndFrame);
+		}
+	}
+
+	FDeferredShaderLibraryInstanceDeleter() = default;
+
+public:
+	FDeferredShaderLibraryInstanceDeleter(const FDeferredShaderLibraryInstanceDeleter&) = delete;
+	FDeferredShaderLibraryInstanceDeleter& operator = (const FDeferredShaderLibraryInstanceDeleter&) = delete;
+
+	void EnqueueRelease(FShaderLibraryInstancePriorityPair&& Component)
+	{
+		FScopeLock ScopeLock(&Lock);
+		RegisterDelegate();
+		ComponentsEnqueuedForRelease.Add(MoveTemp(Component));
+	}
+
+	void EnqueueRelease(TArray<FShaderLibraryInstancePriorityPair>&& InComponents)
+	{
+		FScopeLock ScopeLock(&Lock);
+		RegisterDelegate();
+		ComponentsEnqueuedForRelease.Append(MoveTemp(InComponents));
+	}
+
+	void Drain(bool bAllowRenderStateRecreate)
+	{
 		checkf(IsInGameThread(), TEXT("Shader library instances must be released on the game thread"));
 		FScopeLock ScopeLock(&Lock);
 
@@ -2991,14 +3043,17 @@ class FDeferredShaderLibraryInstanceDeleter
 		{
 			// See whether the upcoming destruction could destroy any FRHIShaders.
 			bool bAnyShaderWillBeDestroyed = false;
-			for (const FShaderLibraryInstancePriorityPair& Pair : ComponentsEnqueuedForRelease)
+			if (bAllowRenderStateRecreate)
 			{
-				if (const FShaderLibraryInstance* Inst = Pair.Value.Get())
+				for (const FShaderLibraryInstancePriorityPair& Pair : ComponentsEnqueuedForRelease)
 				{
-					if (Inst->HasAnyShaderRHICreated())
+					if (const FShaderLibraryInstance* Inst = Pair.Value.Get())
 					{
-						bAnyShaderWillBeDestroyed = true;
-						break;
+						if (Inst->HasAnyShaderRHICreated())
+						{
+							bAnyShaderWillBeDestroyed = true;
+							break;
+						}
 					}
 				}
 			}
@@ -3032,27 +3087,6 @@ class FDeferredShaderLibraryInstanceDeleter
 		}
 	}
 
-	void RegisterDelegate()
-	{
-		if (!OnEndFrameDelegateHandle.IsValid())
-		{
-			OnEndFrameDelegateHandle = FCoreDelegates::OnEndFrame.AddRaw(this, &FDeferredShaderLibraryInstanceDeleter::OnEndFrame);
-		}
-	}
-
-	FDeferredShaderLibraryInstanceDeleter() = default;
-
-public:
-	FDeferredShaderLibraryInstanceDeleter(const FDeferredShaderLibraryInstanceDeleter&) = delete;
-	FDeferredShaderLibraryInstanceDeleter& operator = (const FDeferredShaderLibraryInstanceDeleter&) = delete;
-
-	void EnqueueRelease(FShaderLibraryInstancePriorityPair&& Component)
-	{
-		FScopeLock ScopeLock(&Lock);
-		RegisterDelegate();
-		ComponentsEnqueuedForRelease.Add(MoveTemp(Component));
-	}
-
 	static FDeferredShaderLibraryInstanceDeleter& Get()
 	{
 		static FDeferredShaderLibraryInstanceDeleter Instance;
@@ -3060,12 +3094,36 @@ public:
 	}
 };
 
+void UE::ShaderLibrary::Private::FlushShaderLibraryInstanceReleases()
+{
+	FDeferredShaderLibraryInstanceDeleter::Get().Drain(false /* bAllowRenderStateRecreate */);
+}
+
 // FNamedShaderLibrary methods
 
 static void LogShaderLibraryInstanceState(const FShaderLibraryInstance* InLibraryInstance, const TCHAR* InLibraryName, const TCHAR* InStateInfo)
 {
 	UE_LOGF(LogShaderLibrary, Display, "Cooked Context: %ls %ls Shader Library %ls",
 		InStateInfo, InLibraryInstance->Library->IsNativeLibrary() ? TEXT("Native Shared") : TEXT("Shared"), InLibraryName);
+}
+
+UE::ShaderLibrary::Private::FNamedShaderLibrary::~FNamedShaderLibrary()
+{
+	// The last reference can be dropped on any thread (e.g. by PakFileStateChangeInternal on a worker thread once
+	// CloseLibrary has removed us from NamedLibrariesStack), so route the components through the deferred deleter
+	// rather than destroying them inline. This mirrors CloseShaderCode and keeps the release on the game thread.
+	for (const FShaderLibraryInstancePriorityPair& Component : Components)
+	{
+		if (const FShaderLibraryInstance* LibraryInstance = Component.Value.Get())
+		{
+			LogShaderLibraryInstanceState(LibraryInstance, *LibraryInstance->Library->GetName(), TEXT("Released"));
+			LibraryInstance->Library->OnCloseShaderCode();
+		}
+	}
+	if (Components.Num() > 0)
+	{
+		FDeferredShaderLibraryInstanceDeleter::Get().EnqueueRelease(MoveTemp(Components));
+	}
 }
 
 static FString PrintComponentChunkIds(const TConstArrayView<FShaderLibraryInstancePriorityPair>& InComponents)
@@ -3113,71 +3171,92 @@ bool UE::ShaderLibrary::Private::FNamedShaderLibrary::OpenShaderCode(const FStri
 		return false;
 	}
 
-	FRWScopeLock WriteLock(ComponentsMutex, SLT_Write);
-
-	// re-check that no one has added the same library while we were creating it. If so, delete ours
-	for (const FShaderLibraryInstancePriorityPair& Component : Components)
 	{
-		if (Component.Value->HasContentFrom(ShaderCodeDir, Library))
-		{
-			// Defer deletion of the library instance to the game thread - the FShaderLibraryInstance destructor calls FlushRenderingCommands(), which must not run on a background thread.
-			FShaderLibraryInstancePriorityPair Pair(Priority, LibraryInstance);
-			FDeferredShaderLibraryInstanceDeleter::Get().EnqueueRelease(MoveTemp(Pair));
+		FRWScopeLock WriteLock(ComponentsMutex, SLT_Write);
 
-			// in this context, "false" means "no new library was opened"
-			return false;
+		// re-check that no one has added the same library while we were creating it. If so, delete ours
+		bool bLostCreationRace = false;
+		for (const FShaderLibraryInstancePriorityPair& Component : Components)
+		{
+			if (Component.Value->HasContentFrom(ShaderCodeDir, Library))
+			{
+				bLostCreationRace = true;
+				break;
+			}
+		}
+
+		if (!bLostCreationRace)
+		{
+			LogShaderLibraryInstanceState(LibraryInstance, *Library, TEXT("Loaded"));
+
+			// Insertion sort of new component by their priority.
+			// This is mandatory because some shaders can be grouped across different IoChunks, some of which can be packaged into an IAD and a non-IAD container respectively.
+			// When such shaders are requested from systems that don't handle deferred shader downloads (unlike IAD asset),
+			// we need to ensure that shader is loaded from the non-IAD container, which is why they are assigned a higher priority.
+			const int32 InsertIndex = Components.IndexOfByPredicate([Priority](const FShaderLibraryInstancePriorityPair& Entry) -> bool { return Priority > Entry.Key; });
+			if (InsertIndex == INDEX_NONE)
+			{
+				Components.Emplace(FShaderLibraryInstancePriorityPair(Priority, LibraryInstance));
+			}
+			else
+			{
+				Components.Insert(FShaderLibraryInstancePriorityPair(Priority, LibraryInstance), InsertIndex);
+			}
+
+			// Log new set of component IDs if verbose logging is enabled
+			UE_LOGF(LogShaderLibrary, Verbose, "OpenShaderCode('%ls'): Components=(%ls)", *Library, *PrintComponentChunkIds(Components));
+
+			return true;
 		}
 	}
 
-	LogShaderLibraryInstanceState(LibraryInstance, *Library, TEXT("Loaded"));
+	// Defer deletion of the library instance to the game thread - the FShaderLibraryInstance destructor calls FlushRenderingCommands(), which must not run on a background thread.
+	// Enqueue outside ComponentsMutex: the end-of-frame drain holds the deleter lock while taking ComponentsMutex (shadermap reparenting), so enqueueing under ComponentsMutex would invert that order and can deadlock.
+	FShaderLibraryInstancePriorityPair Pair(Priority, LibraryInstance);
+	FDeferredShaderLibraryInstanceDeleter::Get().EnqueueRelease(MoveTemp(Pair));
 
-	// Insertion sort of new component by their priority.
-	// This is mandatory because some shaders can be grouped across different IoChunks, some of which can be packaged into an IAD and a non-IAD container respectively.
-	// When such shaders are requested from systems that don't handle deferred shader downloads (unlike IAD asset),
-	// we need to ensure that shader is loaded from the non-IAD container, which is why they are assigned a higher priority.
-	const int32 InsertIndex = Components.IndexOfByPredicate([Priority](const FShaderLibraryInstancePriorityPair& Entry) -> bool { return Priority > Entry.Key; });
-	if (InsertIndex == INDEX_NONE)
-	{
-		Components.Emplace(FShaderLibraryInstancePriorityPair(Priority, LibraryInstance));
-	}
-	else
-	{
-		Components.Insert(FShaderLibraryInstancePriorityPair(Priority, LibraryInstance), InsertIndex);
-	}
-
-	// Log new set of component IDs if verbose logging is enabled
-	UE_LOGF(LogShaderLibrary, Verbose, "OpenShaderCode('%ls'): Components=(%ls)", *Library, *PrintComponentChunkIds(Components));
-
-	return true;
+	// in this context, "false" means "no new library was opened"
+	return false;
 }
 
 void UE::ShaderLibrary::Private::FNamedShaderLibrary::CloseShaderCode(const FString& ShaderCodeDir, FString const& Library, int32 ChunkId)
 {
 	LLM_SCOPE(ELLMTag::Shaders);
 
-	FRWScopeLock WriteLock(ComponentsMutex, SLT_Write);
-	for (int32 Index = 0; Index < Components.Num(); ++Index)
+	FShaderLibraryInstancePriorityPair RemovedComponent;
 	{
-		if (const FShaderLibraryInstance* LibraryInstance = Components[Index].Value.Get())
+		FRWScopeLock WriteLock(ComponentsMutex, SLT_Write);
+		for (int32 Index = 0; Index < Components.Num(); ++Index)
 		{
-			if (LibraryInstance->Library->GetName() == Library && LibraryInstance->GetChunkId() == ChunkId)
+			if (const FShaderLibraryInstance* LibraryInstance = Components[Index].Value.Get())
 			{
-				LogShaderLibraryInstanceState(LibraryInstance, *Library, TEXT("Released"));
+				if (LibraryInstance->Library->GetName() == Library && LibraryInstance->GetChunkId() == ChunkId)
+				{
+					RemovedComponent = MoveTemp(Components[Index]);
 
-				// Give the FRHIShaderLibrary an opportunity to do cleanup before we unmount the pak file at the end of the frame.
-				LibraryInstance->Library->OnCloseShaderCode();
-				// Defer the actual deletion of the shader library instance to the end of a frame, since some RHI resources might still hold on to their shaders in the current frame.
-				FDeferredShaderLibraryInstanceDeleter::Get().EnqueueRelease(MoveTemp(Components[Index]));
+					// Remove component. Ensure we preserve the order since non-IAD components need to be iterated before IAD components.
+					Components.RemoveAt(Index);
 
-				// Remove component. Ensure we preserve the order since non-IAD components need to be iterated before IAD components.
-				Components.RemoveAt(Index);
+					// Log new set of component IDs if verbose logging is enabled
+					UE_LOGF(LogShaderLibrary, Verbose, "CloseShaderCode('%ls'): Components=(%ls)", *Library, *PrintComponentChunkIds(Components));
 
-				// Log new set of component IDs if verbose logging is enabled
-				UE_LOGF(LogShaderLibrary, Verbose, "CloseShaderCode('%ls'): Components=(%ls)", *Library, *PrintComponentChunkIds(Components));
-
-				return;
+					break;
+				}
 			}
 		}
+	}
+
+	if (const FShaderLibraryInstance* LibraryInstance = RemovedComponent.Value.Get())
+	{
+		LogShaderLibraryInstanceState(LibraryInstance, *Library, TEXT("Released"));
+
+		// Give the FRHIShaderLibrary an opportunity to do cleanup before we unmount the pak file at the end of the frame.
+		LibraryInstance->Library->OnCloseShaderCode();
+
+		// Defer the actual deletion of the shader library instance to the end of a frame, since some RHI resources might still hold on to their shaders in the current frame.
+		// Enqueue outside ComponentsMutex: the end-of-frame drain holds the deleter lock while taking ComponentsMutex (shadermap reparenting), so enqueueing under ComponentsMutex would invert that order and can deadlock.
+		// This also means a remount of the same chunk can register a new instance before the old instance's OnCloseShaderCode runs; benign, since OnCloseShaderCode only touches the old instance's own preload state and still runs before the pak unmounts at end of frame.
+		FDeferredShaderLibraryInstanceDeleter::Get().EnqueueRelease(MoveTemp(RemovedComponent));
 	}
 }
 
