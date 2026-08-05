@@ -9,6 +9,7 @@
 #include "Editor/Constraints/ViewModels/ConstraintsViewModels.h"
 #include "Editor/Constraints/ViewModels/Visualization/ConstraintsVisualizationInteropViewModel.h"
 #include "Editor/Constraints/Views/List/SConstraintList.h"
+#include "EditMode/ControlRigEditModeSettings.h"
 #include "Styling/AppStyle.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SButton.h"
@@ -18,6 +19,7 @@
 #include "Widgets/Layout/SScrollBox.h"
 #include "Widgets/Layout/SSeparator.h"
 #include "Widgets/Layout/SSpacer.h"
+#include "Widgets/Layout/SSplitter.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/Layout/SWidgetSwitcher.h"
 #include "Widgets/SToolTip.h"
@@ -121,15 +123,34 @@ void SConstraintsEdition::Construct(const FArguments& InArgs, const FConstraints
 	[
 		SNew(SSplitter)
 		.Orientation(Orient_Vertical)
+		// Each drag only updates the settings in memory; flushing them once the drag ends spares an ini write per frame.
+		.OnSplitterFinishedResizing_Lambda([]{ UControlRigEditModeSettings::Get()->SaveConfig(); })
 
+		// The slot proportions live in the edit mode settings so the panes come back the way the user left them.
+		// Handling OnSlotResized ourselves keeps the settings the single source of truth: a splitter whose slot has a
+		// resize handler stops writing the dragged size back into the slot, so the value attribute below stays in charge.
 		+SSplitter::Slot()
-		.Value(0.6)
+		.Value_Lambda([]
+		{
+			return UControlRigEditModeSettings::Get()->LastUIStates.ConstraintsEditionState.CreationFormHeightFraction;
+		})
+		.OnSlotResized_Lambda([](float InFraction)
+		{
+			UControlRigEditModeSettings::Get()->LastUIStates.ConstraintsEditionState.CreationFormHeightFraction = InFraction;
+		})
 		[
 			SNew(SConstraintCreationForm, InViewModels.CreationViewModel, InViewModels.AutoModeViewModel, InViewModels.ActorPickingViewModel, InViewModels.DetailsViewModel)
 		]
 
 		+SSplitter::Slot()
-		.Value(0.4)
+		.Value_Lambda([]
+		{
+			return UControlRigEditModeSettings::Get()->LastUIStates.ConstraintsEditionState.ConstraintListHeightFraction;
+		})
+		.OnSlotResized_Lambda([](float InFraction)
+		{
+			UControlRigEditModeSettings::Get()->LastUIStates.ConstraintsEditionState.ConstraintListHeightFraction = InFraction;
+		})
 		.SizeRule_Lambda([this](){ return ListArea->IsExpanded() ? SSplitter::ESizeRule::FractionOfParent : SSplitter::ESizeRule::SizeToContent; })
 		[
 			SAssignNew(ListArea, SExpandableArea)

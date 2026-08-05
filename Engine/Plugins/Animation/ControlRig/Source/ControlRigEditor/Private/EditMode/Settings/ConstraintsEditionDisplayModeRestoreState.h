@@ -23,4 +23,12 @@ struct FControlRig_ConstraintsEditionRestoreState
 	/** The bake settings the user last used for a quick bake from the constraint list context menu. */
 	UPROPERTY()
 	FBakingAnimationKeySettings QuickBakeSettings;
+
+	/** Fraction of the constraints edition widget's height the creation form took up last. */
+	UPROPERTY()
+	float CreationFormHeightFraction = 0.6f;
+
+	/** Fraction of the constraints edition widget's height the active constraints list took up last. */
+	UPROPERTY()
+	float ConstraintListHeightFraction = 0.4f;
 };
