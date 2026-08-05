@@ -42,6 +42,7 @@
 DECLARE_LOG_CATEGORY_EXTERN(LogStorageServerConnection, Log, All);
 
 struct FPackageStoreEntryResource;
+class FRunnableThread;
 
 class FStorageServerConnection
 {
@@ -189,6 +190,8 @@ private:
 	class FAsyncQueryLatestServerChunkInfo : public FRunnable
 	{
 	public:
+		UE_NONCOPYABLE(FAsyncQueryLatestServerChunkInfo);
+
 		FAsyncQueryLatestServerChunkInfo(FStorageServerConnection& InOwner);
 		virtual ~FAsyncQueryLatestServerChunkInfo();
 		
@@ -199,6 +202,7 @@ private:
 
 		FStorageServerConnection& Owner;
 		class FEvent* IsCompleted;
+		FRunnableThread* Thread = nullptr;
 	};
 
 	TSharedPtr<FAsyncQueryLatestServerChunkInfo, ESPMode::ThreadSafe> AsyncQueryLatestServerChunkInfo;

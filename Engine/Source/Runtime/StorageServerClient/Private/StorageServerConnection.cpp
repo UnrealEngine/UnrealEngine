@@ -1161,15 +1161,16 @@ FStorageServerConnection::FAsyncQueryLatestServerChunkInfo::FAsyncQueryLatestSer
 	: Owner(InOwner)
 	, IsCompleted(FPlatformProcess::GetSynchEventFromPool(true))
 {
-	if (FRunnableThread::Create( this, TEXT("StorageServerCacheEntriesInit"), 0, EThreadPriority::TPri_Normal) == nullptr)
+	Thread = FRunnableThread::Create( this, TEXT("StorageServerCacheEntriesInit"), 0, EThreadPriority::TPri_Normal);
+	if (Thread == nullptr)
 	{
-		IsCompleted->Trigger();
+		Run();
 	}
 }
 
 FStorageServerConnection::FAsyncQueryLatestServerChunkInfo::~FAsyncQueryLatestServerChunkInfo()
 {
-	IsCompleted->Wait();
+	delete Thread;
 	FPlatformProcess::ReturnSynchEventToPool(IsCompleted);
 }
 
