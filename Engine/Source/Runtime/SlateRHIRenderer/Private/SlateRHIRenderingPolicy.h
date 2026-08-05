@@ -60,6 +60,9 @@ struct FSlateDrawElementsPassInputs
 	FRDGTexture* SceneViewportTexture = nullptr;
 	ERenderTargetLoadAction ElementsLoadAction = ERenderTargetLoadAction::ENoAction;
 	FSlateElementsBuffers ElementsBuffers;
+	// CPU-side final vertex data matching ElementsBuffers.VertexBuffer; used to compute a batch's screen rect by
+	// VertexOffset (which, post fill, indexes the final buffer - not the batch's SourceVertices).
+	const FSlateVertexArray* FinalVertices = nullptr;
 	FMatrix44f ElementsMatrix;
 	FVector2f ElementsOffset = FVector2f::Zero();
 	FIntRect SceneViewRect;

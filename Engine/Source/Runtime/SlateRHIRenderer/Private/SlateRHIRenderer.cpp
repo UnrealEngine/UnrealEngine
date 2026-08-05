@@ -1227,6 +1227,7 @@ void FSlateRHIRenderer::DrawWindowViewport_RenderThread(
 			DrawElementsInputs.ElementsTexture = SceneTexture;
 			DrawElementsInputs.ElementsLoadAction = ERenderTargetLoadAction::EClear;
 			DrawElementsInputs.ElementsBuffers = SlateElementsBuffersHDR;
+			DrawElementsInputs.FinalVertices = &BatchDataHDR.GetFinalVertexData();
 			DrawElementsInputs.StencilTexture = BatchDataHDR.IsStencilClippingRequired() ? SlateStencilTexture : nullptr;
 
 			AddSlateDrawElementsPass(GraphBuilder, *RenderingPolicy, DrawElementsInputs,
@@ -1240,9 +1241,10 @@ void FSlateRHIRenderer::DrawWindowViewport_RenderThread(
 	DrawElementsInputs.ElementsTexture = ElementsTexture;
 	DrawElementsInputs.ElementsLoadAction = bClearElementsTexture ? ERenderTargetLoadAction::EClear : ERenderTargetLoadAction::ELoad;
 	DrawElementsInputs.ElementsBuffers = SlateElementsBuffers;
+	DrawElementsInputs.FinalVertices = &BatchData.GetFinalVertexData();
 	DrawElementsInputs.StencilTexture = BatchData.IsStencilClippingRequired() ? SlateStencilTexture : nullptr;
-	
-	AddSlateDrawElementsPass(GraphBuilder, *RenderingPolicy, DrawElementsInputs, 
+
+	AddSlateDrawElementsPass(GraphBuilder, *RenderingPolicy, DrawElementsInputs,
 							 BatchData.GetRenderBatches(), BatchData.GetFirstRenderBatchIndex(),
 							 LayerRange);
 

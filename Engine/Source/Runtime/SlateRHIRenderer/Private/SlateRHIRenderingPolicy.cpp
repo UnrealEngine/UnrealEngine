@@ -1008,6 +1008,9 @@ enum class ESlateRenderBatchType
 {
 	CustomDrawer,
 	PostProcess,
+	// A Modulate/Additive-blend material batch that must be blended against the scene when the UI is drawn to a separate
+	// texture (HDR composite mode). Only produced by the batch loop, never returned by GetSlateRenderBatchType.
+	SceneTintComposite,
 	Primitive,
 	MAX
 };
@@ -1025,6 +1028,68 @@ inline ESlateRenderBatchType GetSlateRenderBatchType(const FSlateRenderBatch& Dr
 	}
 
 	return ESlateRenderBatchType::Primitive;
+}
+
+/** @return the scene-tint blend mode for this batch's material (Modulate/Additive), or None if it does not need the scene. */
+static ESlateSceneTintMode GetSlateSceneTintBlendMode(const FSlateRenderBatch& RenderBatch)
+{
+	const FSlateShaderResource* ShaderResource = RenderBatch.GetShaderResource();
+	if (ShaderResource == nullptr || ShaderResource->GetType() != ESlateShaderResource::Material)
+	{
+		return ESlateSceneTintMode::None;
+	}
+
+	const FSlateMaterialResource* MaterialResource = static_cast<const FSlateMaterialResource*>(ShaderResource);
+	const FMaterialRenderProxy* MaterialRenderProxy = MaterialResource->GetRenderProxy();
+	if (MaterialRenderProxy == nullptr)
+	{
+		return ESlateSceneTintMode::None;
+	}
+
+	// Route by the material that will actually render: while the authored material's shaders compile, the fallback
+	// (default material, Opaque) draws in its place, and it should draw directly rather than through the tint path.
+	const FMaterialRenderProxy* FallbackRenderProxy = nullptr;
+	const FMaterial& Material = MaterialRenderProxy->GetMaterialWithFallback(GMaxRHIFeatureLevel, FallbackRenderProxy);
+
+	switch (Material.GetBlendMode())
+	{
+	case BLEND_Modulate: return ESlateSceneTintMode::Modulate;
+	case BLEND_Additive: return ESlateSceneTintMode::Additive;
+	default:             return ESlateSceneTintMode::None;
+	}
+}
+
+/** Computes the screen-space bounding rect of a render batch's geometry (from the final vertex buffer), clamped to ClampRect. */
+static FIntRect ComputeRenderBatchScreenRect(const FSlateRenderBatch& RenderBatch, const FSlateVertexArray& FinalVertices, const FIntRect& ClampRect)
+{
+	// VertexOffset indexes the final (post-fill) vertex buffer - not RenderBatch.SourceVertices, whose offset was
+	// overwritten during buffer fill. The final positions are already in draw space, so no DynamicOffset is applied.
+	// ElementsOffset is not applied either: scene-tint batches only exist where a scene viewport texture is provided,
+	// which is the main-window path with a zero offset. A caller with a non-zero offset would need it applied here and
+	// throughout the tint pass chain (tint viewport, write-back clipping).
+	const int32 VertexBegin = RenderBatch.VertexOffset;
+	const int32 VertexEnd = VertexBegin + RenderBatch.NumVertices;
+
+	if (RenderBatch.NumVertices == 0 || VertexBegin < 0 || VertexEnd > FinalVertices.Num())
+	{
+		return ClampRect;
+	}
+
+	FVector2f Min(TNumericLimits<float>::Max(), TNumericLimits<float>::Max());
+	FVector2f Max(TNumericLimits<float>::Lowest(), TNumericLimits<float>::Lowest());
+
+	for (int32 VertexIndex = VertexBegin; VertexIndex < VertexEnd; ++VertexIndex)
+	{
+		const FVector2f Position = FinalVertices[VertexIndex].Position;
+		Min.X = FMath::Min(Min.X, Position.X);
+		Min.Y = FMath::Min(Min.Y, Position.Y);
+		Max.X = FMath::Max(Max.X, Position.X);
+		Max.Y = FMath::Max(Max.Y, Position.Y);
+	}
+
+	FIntRect Rect(FMath::FloorToInt(Min.X), FMath::FloorToInt(Min.Y), FMath::CeilToInt(Max.X), FMath::CeilToInt(Max.Y));
+	Rect.Clip(ClampRect);
+	return Rect;
 }
 
 class FSlateDrawShaderBindings : public FMeshDrawSingleShaderBindings
@@ -1695,7 +1760,22 @@ void AddSlateDrawElementsPass(
 			LastClippingOp = NextClippingOp;
 		}
 
-		const ESlateRenderBatchType NextRenderBatchType = GetSlateRenderBatchType(NextRenderBatch);
+		ESlateRenderBatchType NextRenderBatchType = GetSlateRenderBatchType(NextRenderBatch);
+
+		// Modulate and Additive materials blend against their render target. In HDR composite mode the UI is drawn into a
+		// separate SDR texture, so a direct draw would blend against the (near-empty) UI instead of the scene. Route
+		// those through the same composite / hole-punch path the background blur uses.
+		ESlateSceneTintMode SceneTintMode = ESlateSceneTintMode::None;
+		if (NextRenderBatchType == ESlateRenderBatchType::Primitive
+			&& Inputs.SceneViewportTexture
+			&& Inputs.SceneViewportTexture != Inputs.ElementsTexture)
+		{
+			SceneTintMode = GetSlateSceneTintBlendMode(NextRenderBatch);
+			if (SceneTintMode != ESlateSceneTintMode::None)
+			{
+				NextRenderBatchType = ESlateRenderBatchType::SceneTintComposite;
+			}
+		}
 
 		// Flush all primitive render batches when we encounter one that can't be added.
 		if (NextRenderBatchType != ESlateRenderBatchType::Primitive || NextPassParameters != LastPassParameters)
@@ -1772,6 +1852,90 @@ void AddSlateDrawElementsPass(
 			BlurInputs.HDRMaximumLuminanceInNits = Inputs.HDRMaximumLuminanceInNits;
 
 			AddSlatePostProcessBlurPass(GraphBuilder, BlurInputs);
+			break;
+		}
+		case ESlateRenderBatchType::SceneTintComposite:
+		{
+			// Ensure UI drawn so far is committed to the elements texture (or cleared if nothing has drawn yet) so the
+			// composite below reads the correct UI content.
+			if (ConsumeLoadAction(ElementsLoadAction) == ERenderTargetLoadAction::EClear)
+			{
+				AddClearRenderTargetPass(GraphBuilder, Inputs.ElementsTexture);
+			}
+
+			const FIntRect TintRect = Inputs.FinalVertices
+				? ComputeRenderBatchScreenRect(NextRenderBatch, *Inputs.FinalVertices, ElementsTexture.ViewRect)
+				: ElementsTexture.ViewRect;
+
+			// Clipping is applied by the write-back below (in window space), so the tint itself is drawn unclipped.
+			FSlateRenderBatchOp* TintOp = (TintRect.Width() > 0 && TintRect.Height() > 0)
+				? CreateSlateRenderBatchOp(GraphBuilder, RenderBatchCreateInputs, &NextRenderBatch, nullptr)
+				: nullptr;
+
+			if (TintOp)
+			{
+				// Composite the HDR scene and UI-so-far of the region into the base the material blends against.
+				FSlateSceneTintComposeInputs ComposeInputs;
+				ComposeInputs.SceneTexture = Inputs.SceneViewportTexture;
+				ComposeInputs.ElementsTexture = Inputs.ElementsTexture;
+				ComposeInputs.Rect = TintRect;
+				ComposeInputs.HDRPaperWhiteInNits = Inputs.HDRPaperWhiteInNits;
+				ComposeInputs.HDRMaximumLuminanceInNits = Inputs.HDRMaximumLuminanceInNits;
+				FRDGTexture* ComposeTexture = AddSlateSceneTintComposePass(GraphBuilder, ComposeInputs);
+
+				// Render the material into a region-sized tint texture. Overriding the blend to a plain replace makes the
+				// material write its tint colour directly; the combine against the base happens later, in a controlled
+				// colour space. Clear to the blend identity (white for modulate x1, black for additive +0) so texels the
+				// geometry does not cover leave the base unchanged. Float format so additive HDR tints are not clipped.
+				const FClearValueBinding TintClearValue(SceneTintMode == ESlateSceneTintMode::Additive ? FLinearColor::Black : FLinearColor::White);
+				FRDGTexture* TintTexture = GraphBuilder.CreateTexture(
+					FRDGTextureDesc::Create2D(TintRect.Size(), PF_FloatR11G11B10, TintClearValue, ETextureCreateFlags::ShaderResource | ETextureCreateFlags::RenderTargetable),
+					TEXT("SlateSceneTint"));
+
+				TintOp->BlendState = TStaticBlendState<CW_RGB>::GetRHI();
+
+				// Stencil-free pass parameters (the tint draw is unclipped; clipping is applied by the write-back).
+				FSlateRenderBatchParameters* MaterialPassParameters = GraphBuilder.AllocParameters<FSlateRenderBatchParameters>(NoneStencilActionPassParameters);
+				MaterialPassParameters->RenderTargets[0] = FRenderTargetBinding(TintTexture, ERenderTargetLoadAction::EClear);
+
+				GraphBuilder.AddPass(RDG_EVENT_NAME("SlateSceneTintMaterial"), MaterialPassParameters, ERDGPassFlags::Raster,
+					[DrawInputs = RenderBatchDrawInputs, TintOp, TintRect, ViewRect = ElementsTexture.ViewRect](FRDGAsyncTask, FRHICommandList& RHICmdList)
+				{
+					// Offset the full-window viewport so the batch's window-space region lands at the origin of the
+					// region-sized target; the projection itself is unchanged. The scissor must be set after the
+					// viewport: SetViewport re-derives the scissor from the viewport, and this one has a negative origin.
+					RHICmdList.SetViewport(
+						(float)(ViewRect.Min.X - TintRect.Min.X), (float)(ViewRect.Min.Y - TintRect.Min.Y), 0.0f,
+						(float)(ViewRect.Max.X - TintRect.Min.X), (float)(ViewRect.Max.Y - TintRect.Min.Y), 1.0f);
+					RHICmdList.SetScissorRect(true, 0, 0, TintRect.Width(), TintRect.Height());
+
+					FSlateRenderBatchDrawState DrawState;
+					RHICmdList.ApplyCachedRenderTargets(DrawState.GraphicsPSOInit);
+					DrawState.GraphicsPSOInit.DepthStencilState = TStaticDepthStencilState<false, CF_Always>::GetRHI();
+
+					DrawSlateRenderBatch(RHICmdList, DrawState, *DrawInputs, *TintOp);
+				});
+
+				// Combine base with tint in the composite's blend space, re-encode into the scene, and punch the region
+				// out of the UI texture so the final UI composite does not draw it a second time.
+				FSlateSceneTintWriteBackInputs WriteBackInputs;
+				WriteBackInputs.IntermediateTexture = ComposeTexture;
+				WriteBackInputs.TintTexture = TintTexture;
+				WriteBackInputs.OutputTexture = Inputs.SceneViewportTexture;
+				WriteBackInputs.ElementsTexture = Inputs.ElementsTexture;
+				WriteBackInputs.BlendMode = SceneTintMode;
+				WriteBackInputs.HDRPaperWhiteInNits = Inputs.HDRPaperWhiteInNits;
+				WriteBackInputs.HDRMaximumLuminanceInNits = Inputs.HDRMaximumLuminanceInNits;
+				WriteBackInputs.Rect = TintRect;
+				WriteBackInputs.ClippingOp = NextClippingOp;
+				WriteBackInputs.ClippingStencilBinding = &NextPassParameters->RenderTargets.DepthStencil;
+				WriteBackInputs.ClippingElementsViewRect = RenderBatchDrawInputs->ElementsViewRect;
+				AddSlateSceneTintWriteBackPass(GraphBuilder, WriteBackInputs);
+			}
+
+			// Conservatively re-create clipping for the next batch rather than assume the cached op survived the inserted passes (matches the custom-drawer case).
+			LastClippingState = nullptr;
+			LastClippingOp = nullptr;
 			break;
 		}
 		case ESlateRenderBatchType::Primitive:

@@ -117,6 +117,73 @@ float2 Map(float2 value, float2 min1, float2 max1, float2 min2, float2 max2)
 #define UPSAMPLE_OUTPUT_FORMAT_HDR_SCRGB 1
 #define UPSAMPLE_OUTPUT_FORMAT_HDR_PQ10 2
 
+#define SCENE_TINT_BLEND_NONE 0
+#define SCENE_TINT_BLEND_MODULATE 1
+#define SCENE_TINT_BLEND_ADDITIVE 2
+
+#if SCENE_TINT_BLEND != SCENE_TINT_BLEND_NONE
+// Tint the UI material rendered over the blend identity (white for modulate, black for additive): the material colour
+// where it drew, identity elsewhere.
+Texture2D SceneTintTexture;
+SamplerState SceneTintTextureSampler;
+// Mirror the composite EOTF / blend-space CVars so the combine happens in the same space the UI is composited in.
+int UICompositeEOTF;
+float UICompositeEOTFGamma;
+int UICompositeBlend;
+float UICompositeBlendGamma;
+float UICompositeBlendInvGamma;
+// UI luminance / paper white (nits). Additive needs it because the base is normalized to scRGB white while the tint is
+// authored relative to UI luminance; the two must share a scale before the sum.
+float UILuminance;
+float MaxLuminanceOver80;
+
+float3 LinearizeSceneTint(float3 EncodedColor)
+{
+	return (UICompositeEOTF == 0) ? pow(EncodedColor, UICompositeEOTFGamma) : sRGBToLinear(EncodedColor);
+}
+
+// Combine the SDR material tint with the linear composited scene+UI base, in gamma or linear space per r.HDR.UI.CompositeBlend.
+float3 ApplySceneTint(float3 BaseLinear, float3 Tint)
+{
+#if SCENE_TINT_BLEND == SCENE_TINT_BLEND_ADDITIVE
+	// Bring the base from scRGB-white-relative into UI-luminance-relative units so the tint (authored relative to UI
+	// luminance) adds in a common scale; the sum is converted back below. (For Modulate this factor would cancel.)
+	BaseLinear *= UE_SCRGB_WHITE_NITS / UILuminance;
+#endif
+
+	float3 Result;
+	BRANCH
+	if (UICompositeBlend != 0)
+	{
+		// Linear blend space: bring the tint to linear and combine.
+		const float3 TintLinear = LinearizeSceneTint(Tint);
+	#if SCENE_TINT_BLEND == SCENE_TINT_BLEND_ADDITIVE
+		Result = BaseLinear + TintLinear;
+	#else
+		Result = BaseLinear * TintLinear;
+	#endif
+	}
+	else
+	{
+		// Gamma blend space: encode the base, combine with the (already gamma-encoded) tint, decode. Clamp only
+		// negatives (pow of a negative base is undefined) so HDR highlights above 1 are preserved rather than clipped.
+		const float3 BaseGamma = pow(max(BaseLinear, 0.0f), UICompositeBlendInvGamma);
+	#if SCENE_TINT_BLEND == SCENE_TINT_BLEND_ADDITIVE
+		const float3 ResultGamma = BaseGamma + Tint;
+	#else
+		const float3 ResultGamma = BaseGamma * Tint;
+	#endif
+		Result = pow(ResultGamma, UICompositeBlendGamma);
+	}
+
+#if SCENE_TINT_BLEND == SCENE_TINT_BLEND_ADDITIVE
+	Result *= UILuminance / UE_SCRGB_WHITE_NITS;
+#endif
+	Result = min(Result, MaxLuminanceOver80);
+	return Result;
+}
+#endif
+
 void UpsampleMain(in noperspective float4 InUVAndScreenPos : TEXCOORD0
 	, in FStereoPSInput StereoInput
 	, out float4 Color0 : SV_Target0
@@ -131,6 +198,13 @@ void UpsampleMain(in noperspective float4 InUVAndScreenPos : TEXCOORD0
 	const float4 CornerRadii = ShaderParams2;
 	const float4 FillColor = Texture2DSample(ElementTexture, ElementTextureSampler, UV);
 	Color0 = GetRoundedBoxElementColorInternal(LocalSize, Map(UV, float2(0,0), ShaderParams.zw, float2(0,0),float2(1,1)), Thickness, CornerRadii, FillColor, FillColor);
+
+#if SCENE_TINT_BLEND != SCENE_TINT_BLEND_NONE
+	// Combine the material's tint with the composited scene+UI before the output encode. The base is linear in
+	// and out; the combine itself runs in gamma or linear space per r.HDR.UI.CompositeBlend.
+	const float3 SceneTint = Texture2DSample(SceneTintTexture, SceneTintTextureSampler, UV).rgb;
+	Color0.rgb = ApplySceneTint(Color0.rgb, SceneTint);
+#endif
 
 #if UPSAMPLE_OUTPUT_FORMAT != UPSAMPLE_OUTPUT_FORMAT_SDR
 #if UPSAMPLE_OUTPUT_FORMAT == UPSAMPLE_OUTPUT_FORMAT_HDR_SCRGB

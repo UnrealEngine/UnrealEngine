@@ -86,6 +86,65 @@ SLATERHIRENDERER_API void AddSlatePostProcessCopy(FRDGBuilder& GraphBuilder, FSc
 
 SLATERHIRENDERER_API void AddSlatePostProcessBlurPass(FRDGBuilder& GraphBuilder, const FSlatePostProcessBlurPassInputs& Inputs);
 
+// UI material blend modes that must be combined against the composited scene, not the separate SDR UI layer.
+// (In HDR composite mode the UI is drawn to its own texture, so these would otherwise blend against empty UI.)
+enum class ESlateSceneTintMode
+{
+	None,
+	Modulate,	// dst = scene * tint
+	Additive,	// dst = scene + tint
+	MAX
+};
+
+struct FSlateSceneTintComposeInputs
+{
+	// HDR scene texture.
+	FRDGTexture* SceneTexture = nullptr;
+	// Separately composited SDR UI texture.
+	FRDGTexture* ElementsTexture = nullptr;
+	// Region, in ElementsTexture space, covered by the material. Both textures are sampled through this rect, so
+	// SceneTexture must share ElementsTexture's extent.
+	FIntRect Rect;
+	float HDRPaperWhiteInNits = 203.f;
+	float HDRMaximumLuminanceInNits = 1000.f;
+};
+
+/**
+ * Composites the HDR scene and the separately-composited SDR UI over Rect into a region-sized transient intermediate
+ * (in the linear working space the blur path uses). A UI material can then blend against the result so it combines
+ * with the real scene + UI instead of the otherwise-empty UI texture. Returns the intermediate (region-sized, origin).
+ */
+FRDGTexture* AddSlateSceneTintComposePass(FRDGBuilder& GraphBuilder, const FSlateSceneTintComposeInputs& Inputs);
+
+struct FSlateSceneTintWriteBackInputs
+{
+	// Composited scene + UI the tint blends against (the emulated blend's "dst" operand), region-sized at origin. Read only; the combined result goes to OutputTexture.
+	FRDGTexture* IntermediateTexture = nullptr;
+	// Tint the material rendered over the blend identity; combined with IntermediateTexture in-shader.
+	FRDGTexture* TintTexture = nullptr;
+	// HDR scene texture the blended region is re-encoded into.
+	FRDGTexture* OutputTexture = nullptr;
+	// SDR UI texture that gets the region punched out to transparent.
+	FRDGTexture* ElementsTexture = nullptr;
+	// How the tint combines with the composited scene (multiply for Modulate, add for Additive).
+	ESlateSceneTintMode BlendMode = ESlateSceneTintMode::Modulate;
+	// UI paper white (nits); the Additive combine uses it to reconcile the scene and tint luminance scales.
+	float HDRPaperWhiteInNits = 203.f;
+	// Display peak (nits); clamps the combined result in both blend modes, and the Additive luminance scale.
+	float HDRMaximumLuminanceInNits = 1000.f;
+	FIntRect Rect;
+
+	const FSlateClippingOp* ClippingOp = nullptr;
+	const FDepthStencilBinding* ClippingStencilBinding = nullptr;
+	FIntRect ClippingElementsViewRect;
+};
+
+/**
+ * Combines the material tint with the composited scene+UI base in-shader (in the composite's blend space), re-encodes
+ * into the HDR scene, and punches a transparent hole in the UI texture so the final UI composite does not double-draw.
+ */
+void AddSlateSceneTintWriteBackPass(FRDGBuilder& GraphBuilder, const FSlateSceneTintWriteBackInputs& Inputs);
+
 struct FSlatePostProcessColorDeficiencyPassInputs
 {
 	FScreenPassTexture InputTexture;

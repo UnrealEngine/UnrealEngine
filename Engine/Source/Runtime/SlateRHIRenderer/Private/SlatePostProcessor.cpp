@@ -294,11 +294,22 @@ public:
 	SHADER_USE_PARAMETER_STRUCT(FSlatePostProcessUpsamplePS, FGlobalShader);
 
 	class FUpsampleOutputFormat : SHADER_PERMUTATION_ENUM_CLASS("UPSAMPLE_OUTPUT_FORMAT", ESlatePostProcessUpsampleOutputFormat);
-	using FPermutationDomain = TShaderPermutationDomain<FUpsampleOutputFormat>;
+	// When not None, the pass combines the composited scene+UI with a UI material's tint before encoding (see AddSlateSceneTintWriteBackPass).
+	class FSceneTintBlend : SHADER_PERMUTATION_ENUM_CLASS("SCENE_TINT_BLEND", ESlateSceneTintMode);
+	using FPermutationDomain = TShaderPermutationDomain<FUpsampleOutputFormat, FSceneTintBlend>;
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, ElementTexture)
 		SHADER_PARAMETER_SAMPLER(SamplerState, ElementTextureSampler)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, SceneTintTexture)
+		SHADER_PARAMETER_SAMPLER(SamplerState, SceneTintTextureSampler)
+		SHADER_PARAMETER(int32, UICompositeEOTF)
+		SHADER_PARAMETER(float, UICompositeEOTFGamma)
+		SHADER_PARAMETER(int32, UICompositeBlend)
+		SHADER_PARAMETER(float, UICompositeBlendGamma)
+		SHADER_PARAMETER(float, UICompositeBlendInvGamma)
+		SHADER_PARAMETER(float, UILuminance)
+		SHADER_PARAMETER(float, MaxLuminanceOver80)
 		SHADER_PARAMETER(FVector4f, ShaderParams)
 		SHADER_PARAMETER(FVector4f, ShaderParams2)
 		RENDER_TARGET_BINDING_SLOTS()
@@ -312,6 +323,12 @@ struct FSlatePostProcessUpsampleInputs
 	FScreenPassTexture InputTexture;
 	FRDGTexture* OutputTextureToClear = nullptr;
 	FRDGTexture* OutputTexture = nullptr;
+	// When TintBlendMode != None, InputTexture (composited scene+UI) is combined with this material tint before encoding.
+	FRDGTexture* TintTexture = nullptr;
+	ESlateSceneTintMode TintBlendMode = ESlateSceneTintMode::None;
+	// UI luminance / paper white (nits) - used by the Additive tint to reconcile scene (scRGB-white) and tint scales.
+	float UILuminance = 203.f;
+	float MaxLuminanceOver80 = 1000.f / 80.f;
 	ERenderTargetLoadAction OutputLoadAction = ERenderTargetLoadAction::ELoad;
 
 	const FSlateClippingOp* ClippingOp = nullptr;
@@ -345,8 +362,11 @@ void AddSlatePostProcessUpsamplePass(FRDGBuilder& GraphBuilder, const FSlatePost
 		PassParameters->RenderTargets[1] = FRenderTargetBinding(Inputs.OutputTextureToClear, ERenderTargetLoadAction::ELoad);
 	}
 
+	const bool bSceneTint = Inputs.TintBlendMode != ESlateSceneTintMode::None && Inputs.TintTexture != nullptr;
+
 	FSlatePostProcessUpsamplePS::FPermutationDomain PermutationVector;
 	PermutationVector.Set<FSlatePostProcessUpsamplePS::FUpsampleOutputFormat>(OutputFormat);
+	PermutationVector.Set<FSlatePostProcessUpsamplePS::FSceneTintBlend>(bSceneTint ? Inputs.TintBlendMode : ESlateSceneTintMode::None);
 
 	const ERHIFeatureLevel::Type FeatureLevel = GMaxRHIFeatureLevel;
 	FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GMaxRHIShaderPlatform);
@@ -359,12 +379,27 @@ void AddSlatePostProcessUpsamplePass(FRDGBuilder& GraphBuilder, const FSlatePost
 	const FScreenPassTextureViewportParameters InputParameters = GetScreenPassTextureViewportParameters(InputViewport);
 
 	PassParameters->ElementTexture = Inputs.InputTexture.Texture;
-	PassParameters->ElementTextureSampler = Inputs.InputTexture.ViewRect == Inputs.OutputRect
+	// Equal sizes means a 1:1 texel mapping (the rects may still be offset from each other), so point sampling is exact.
+	PassParameters->ElementTextureSampler = Inputs.InputTexture.ViewRect.Size() == Inputs.OutputRect.Size()
 		? TStaticSamplerState<SF_Point, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI()
 		: TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
 
 	PassParameters->ShaderParams = FVector4f(InputParameters.ViewportSize, InputParameters.UVViewportSize);
 	PassParameters->ShaderParams2 = Inputs.CornerRadius;
+
+	if (bSceneTint)
+	{
+		PassParameters->SceneTintTexture = Inputs.TintTexture;
+		PassParameters->SceneTintTextureSampler = TStaticSamplerState<SF_Point, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
+		PassParameters->UICompositeEOTF = GetSlateHDRUICompositeEOTF();
+		PassParameters->UICompositeEOTFGamma = GetSlateHDRUICompositeEOTFGamma();
+		PassParameters->UICompositeBlend = GetSlateHDRUICompositeBlend();
+		const float UICompositeBlendGamma = GetSlateHDRUICompositeBlendGamma();
+		PassParameters->UICompositeBlendGamma = UICompositeBlendGamma;
+		PassParameters->UICompositeBlendInvGamma = 1.f / UICompositeBlendGamma;
+		PassParameters->UILuminance = Inputs.UILuminance;
+		PassParameters->MaxLuminanceOver80 = Inputs.MaxLuminanceOver80;
+	}
 
 	// RT0: overwrite when no rounded corners (skip dst read), alpha blend otherwise
 	// RT1 (punch-out only): reset UI render target by (1 - src.a). Omit the RT1 slot when not punching out so the
@@ -406,11 +441,16 @@ void AddSlatePostProcessUpsamplePass(FRDGBuilder& GraphBuilder, const FSlatePost
 			SetSlateClipping(RHICmdList, ClippingOp, ClippingElementsViewRect);
 		}
 
+		// SetViewport also re-derives the scissor from the viewport, which is what bounds the oversized-triangle
+		// draw to the output rect in the unclipped and stencil-clipped cases (no scissor is set below for those).
 		RHICmdList.SetViewport(OutputViewport.Rect.Min.X, OutputViewport.Rect.Min.Y, 0.0f, OutputViewport.Rect.Max.X, OutputViewport.Rect.Max.Y, 1.0f);
 
 		if (ClippingOp && ClippingOp->Method == EClippingMethod::Scissor)
 		{
-			SetSlateClipping(RHICmdList, ClippingOp, ClippingElementsViewRect);
+			// The scissor is what bounds the oversized-triangle draw, so keep it within the output rect.
+			FIntRect ScissorBounds = ClippingElementsViewRect;
+			ScissorBounds.Clip(OutputViewport.Rect);
+			SetSlateClipping(RHICmdList, ClippingOp, ScissorBounds);
 		}
 
 		SetScreenPassPipelineState(RHICmdList, PipelineState);
@@ -862,6 +902,85 @@ void AddSlatePostProcessBlurPass(FRDGBuilder& GraphBuilder, const FSlatePostProc
 	UpsampleInputs.ClippingStencilBinding = Inputs.ClippingStencilBinding;
 	UpsampleInputs.ClippingElementsViewRect = Inputs.ClippingElementsViewRect;
 	UpsampleInputs.CornerRadius = Inputs.CornerRadius;
+
+	AddSlatePostProcessUpsamplePass(GraphBuilder, UpsampleInputs);
+}
+
+FRDGTexture* AddSlateSceneTintComposePass(FRDGBuilder& GraphBuilder, const FSlateSceneTintComposeInputs& Inputs)
+{
+	FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GMaxRHIShaderPlatform);
+
+	FRDGTexture* UIWriteMaskTexture = nullptr;
+	if (RHISupportsRenderTargetWriteMask(GMaxRHIShaderPlatform))
+	{
+		FRenderTargetWriteMask::Decode(GraphBuilder, ShaderMap, MakeArrayView({ Inputs.ElementsTexture }), UIWriteMaskTexture, TexCreate_None, TEXT("UIRTWriteMask"));
+	}
+
+	// Region-sized, at origin: the material tint and the write-back sample this as a self-contained rect.
+	FRDGTexture* ComposeTexture = GraphBuilder.CreateTexture(
+		FRDGTextureDesc::Create2D(Inputs.Rect.Size(), PF_FloatR11G11B10, FClearValueBinding::Black, GetSlateTransientRenderTargetFlags()),
+		TEXT("SlateSceneTintCompose"));
+
+	const FScreenPassTextureViewport InputViewport(Inputs.ElementsTexture, Inputs.Rect);
+	const FScreenPassTextureViewport OutputViewport(ComposeTexture);
+
+	FCompositeHDRForBlurPS::FPermutationDomain PermutationVector;
+	PermutationVector.Set<FCompositeHDRForBlurPS::FUseSRGBEncoding>(Inputs.SceneTexture->Desc.Format == PF_FloatRGBA);
+
+	FCompositeHDRForBlurPS::FParameters* PassParameters = GraphBuilder.AllocParameters<FCompositeHDRForBlurPS::FParameters>();
+	PassParameters->RenderTargets[0] = FRenderTargetBinding(ComposeTexture, ERenderTargetLoadAction::ENoAction);
+	PassParameters->SceneTexture = Inputs.SceneTexture;
+	PassParameters->UITexture = Inputs.ElementsTexture;
+	PassParameters->UIWriteMaskTexture = UIWriteMaskTexture;
+	PassParameters->UISampler = TStaticSamplerState<SF_Bilinear>::GetRHI();
+	PassParameters->UITextureSize = InputViewport.Extent;
+	const float UILevel = GetSlateHDRUILevel();
+	const float UILuminance = GetSlateHDRUILuminanceMode() ? GetSlateHDRUILuminance() : Inputs.HDRPaperWhiteInNits;
+	static const IConsoleVariable* const CVarHDRDisplayOverrideOSMaxLuminance = IConsoleManager::Get().FindConsoleVariable(TEXT("r.HDR.Display.OverrideOSMaxLuminance"));
+	const float MaxLuminance = CVarHDRDisplayOverrideOSMaxLuminance->GetBool()
+		? HDRGetDisplayMaximumLuminance()
+		: Inputs.HDRMaximumLuminanceInNits;
+	PassParameters->UILevel = UILevel;
+	PassParameters->UILuminance = FMath::Min(UILuminance * UILevel, MaxLuminance);
+	PassParameters->UICompositeEOTF = GetSlateHDRUICompositeEOTF();
+	PassParameters->UICompositeEOTFGamma = GetSlateHDRUICompositeEOTFGamma();
+	PassParameters->UICompositeBlend = GetSlateHDRUICompositeBlend();
+	const float UICompositeBlendGamma = GetSlateHDRUICompositeBlendGamma();
+	PassParameters->UICompositeBlendGamma = UICompositeBlendGamma;
+	PassParameters->UICompositeBlendInvGamma = 1.f / UICompositeBlendGamma;
+
+	TShaderMapRef<FCompositeHDRForBlurPS> PixelShader(ShaderMap, PermutationVector);
+	AddDrawScreenPass(GraphBuilder, RDG_EVENT_NAME("SlateSceneTintCompose"), GMaxRHIFeatureLevel, OutputViewport, InputViewport, PixelShader, PassParameters);
+
+	return ComposeTexture;
+}
+
+void AddSlateSceneTintWriteBackPass(FRDGBuilder& GraphBuilder, const FSlateSceneTintWriteBackInputs& Inputs)
+{
+	// Reuse the blur upsample pass: it combines the composited scene+UI base with the material tint (in the composite's
+	// blend space), re-encodes into the scene's display format (RT0), and punches the region out of the UI texture (RT1).
+	// No corner radius means a full overwrite / full punch of Rect.
+	FSlatePostProcessUpsampleInputs UpsampleInputs;
+	// IntermediateTexture/TintTexture are region-sized at origin; they map 1:1 onto OutputRect on the scene.
+	UpsampleInputs.InputTexture = FScreenPassTexture(Inputs.IntermediateTexture);
+	UpsampleInputs.TintTexture = Inputs.TintTexture;
+	UpsampleInputs.TintBlendMode = Inputs.BlendMode;
+	// Match the UI luminance the compose used to scale the UI, so the additive tint reconciles against the same reference.
+	const float UILevel = GetSlateHDRUILevel();
+	const float UILuminance = GetSlateHDRUILuminanceMode() ? GetSlateHDRUILuminance() : Inputs.HDRPaperWhiteInNits;
+	static const IConsoleVariable* const CVarHDRDisplayOverrideOSMaxLuminance = IConsoleManager::Get().FindConsoleVariable(TEXT("r.HDR.Display.OverrideOSMaxLuminance"));
+	const float MaxLuminance = CVarHDRDisplayOverrideOSMaxLuminance->GetBool()
+		? HDRGetDisplayMaximumLuminance()
+		: Inputs.HDRMaximumLuminanceInNits;
+	UpsampleInputs.UILuminance = FMath::Min(UILuminance * UILevel, MaxLuminance);
+	UpsampleInputs.MaxLuminanceOver80 = MaxLuminance / 80.f;
+	UpsampleInputs.OutputTexture = Inputs.OutputTexture;
+	UpsampleInputs.OutputTextureToClear = Inputs.ElementsTexture;
+	UpsampleInputs.OutputRect = Inputs.Rect;
+	UpsampleInputs.ClippingOp = Inputs.ClippingOp;
+	UpsampleInputs.ClippingStencilBinding = Inputs.ClippingStencilBinding;
+	UpsampleInputs.ClippingElementsViewRect = Inputs.ClippingElementsViewRect;
+	UpsampleInputs.CornerRadius = FVector4f::Zero();
 
 	AddSlatePostProcessUpsamplePass(GraphBuilder, UpsampleInputs);
 }
