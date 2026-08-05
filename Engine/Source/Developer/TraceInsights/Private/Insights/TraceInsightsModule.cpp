@@ -112,13 +112,23 @@ void FTraceInsightsModule::ShutdownModule()
 {
 	LLM_SCOPE_BYTAG(Insights);
 
-#if !WITH_EDITOR
+#if !WITH_EDITOR || defined(__INTELLISENSE__)
+	if (OnWindowClosedDelegateHandle.IsValid())
+	{
+		if (TSharedPtr<SWindow> RootWindow = RootWindowWeak.Pin())
+		{
+			RootWindow->GetOnWindowClosedEvent().Remove(OnWindowClosedDelegateHandle);
+		}
+		OnWindowClosedDelegateHandle.Reset();
+		RootWindowWeak.Reset();
+	}
+
 	if (FModuleManager::Get().IsModuleLoaded("SourceCodeAccess"))
 	{
 		ISourceCodeAccessModule& SourceCodeAccessModule = FModuleManager::GetModuleChecked<ISourceCodeAccessModule>("SourceCodeAccess");
 		SourceCodeAccessModule.OnOpenFileFailed().RemoveAll(this);
 	}
-#endif
+#endif // !WITH_EDITOR
 
 	// Unregister User Annotations extender
 	IModularFeatures::Get().UnregisterModularFeature(
@@ -358,7 +368,8 @@ void FTraceInsightsModule::CreateSessionViewer(bool bAllowDebugTools)
 			VersionWidgetVM->CreateWidget()
 		]
 	);
-	RootWindow->GetOnWindowClosedEvent().AddRaw(this, &FTraceInsightsModule::OnWindowClosedEvent);
+	RootWindowWeak = RootWindow;
+	OnWindowClosedDelegateHandle = RootWindow->GetOnWindowClosedEvent().AddRaw(this, &FTraceInsightsModule::OnWindowClosedEvent);
 
 	//////////////////////////////////////////////////
 	// Show the window.

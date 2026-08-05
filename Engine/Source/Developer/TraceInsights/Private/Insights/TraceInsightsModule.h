@@ -140,6 +140,14 @@ private:
 
 	/** User Annotations extender registered as a modular feature. */
 	UE::Insights::TimingProfiler::FUserAnnotationsTimingViewExtender UserAnnotationsExtender;
+
+#if !WITH_EDITOR || defined(__INTELLISENSE__)
+	/** The root window created by CreateSessionViewer. */
+	TWeakPtr<SWindow> RootWindowWeak;
+
+	/** Handle to the closed event registered on the root window. */
+	FDelegateHandle OnWindowClosedDelegateHandle;
+#endif // !WITH_EDITOR || defined(__INTELLISENSE__)
 };
 
 } // namespace UE::Insights
