@@ -1625,11 +1625,13 @@ struct MIR::Internal::FModuleAnalyzer
 		{
 			Analyze(TopValue);
 		}
-		else if (TopValue->HasPerComponentUses())
+		else if (TopValue->HasPerComponentUses() || TopValue->IsA(MIR::VK_StageSwitch))
 		{
-			// Need to re-run preshader fringe analysis logic when an aggregate (or any value with HasPerComponentUses) accrues new
-			// live operands, as the Analyze call above only runs the first time the aggregate is encountered, and PreshaderOut
-			// markup will have been skipped for values that appeared to have been pruned at the time of the initial Analyze call.
+			// Need to re-run preshader fringe analysis logic when a value accrues new live operands, as the Analyze call
+			// only runs the first time the value is encountered, and PreshaderOut markup will have been skipped for operands
+			// that appeared to have been pruned at the time of the initial Analyze call. Two kinds accrue operands that way:
+			// an aggregate (or any value with HasPerComponentUses), as new components become live, and a StageSwitch, whose
+			// dep set is per-stage (see GetUsesInStage) so the arms of the stages not yet walked had not been analyzed yet.
 			MarkLivePreshaderFringe(TopValue);
 		}
 
