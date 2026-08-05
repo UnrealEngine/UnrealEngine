@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "MetasoundCatWavePlayerNode.h"
+#include "MetasoundCatWaveCollectionPlayerNode.h"
 
 #include "Algo/MaxElement.h"
 #include "ChannelAgnostic/ChannelAgnosticTranscoding.h"
@@ -36,11 +36,11 @@
 #include "Templates/UniquePtr.h"
 #include "TypeFamily/ChannelTypeFamily.h"
 
-#define LOCTEXT_NAMESPACE "MetasoundExperimentalNodes_CatWavePlayer"
+#define LOCTEXT_NAMESPACE "MetasoundExperimentalNodes_WaveCollectionPlayer"
 
-DEFINE_LOG_CATEGORY_STATIC(LogCatWavePlayer, Log, All);
+DEFINE_LOG_CATEGORY_STATIC(LogWaveCollectionPlayer, Log, All);
 
-namespace Metasound::CatWavePlayer
+namespace Metasound::WaveCollectionPlayer
 {
 	// All possible pins. Which ones are exposed depends upon the node configuration.
 	METASOUND_PARAM(InputPlay,               "Play",                         "Trigger to start playing a new wave voice.");
@@ -89,8 +89,7 @@ namespace Metasound::CatWavePlayer
 	// A bit of a temporary hack for finding formats via channel counts. 
 	static FName NumChannelsToCatFormat(int32 NumChannels)
 	{
-		// "Largest format across inputs" clamping rule from main spec §4 Confirmed #7.
-		// Non-MVP channel counts round up to the next MVP format that fits.
+		// Channel counts round up to the next supported format that fits.
 		if (NumChannels <= 1) return TEXT("Cat:Mono1Dot0");
 		if (NumChannels <= 2) return TEXT("Cat:Stereo2Dot0");
 		if (NumChannels <= 4) return TEXT("Cat:Quad4Dot0Side");
@@ -101,25 +100,25 @@ namespace Metasound::CatWavePlayer
 	// ---------------------------------------------------------------------
 	// Operator data — opaque configuration passed through INode::GetOperatorData().
 	// ---------------------------------------------------------------------
-	class FCatWavePlayerOperatorData final : public TOperatorData<FCatWavePlayerOperatorData>
+	class FWaveCollectionPlayerOperatorData final : public TOperatorData<FWaveCollectionPlayerOperatorData>
 	{
 	public:
 		static const FLazyName OperatorDataTypeName;
 
-		FCatWavePlayerOperatorData() = default;
+		FWaveCollectionPlayerOperatorData() = default;
 
 		int32                         MaxVoices    = 2;
-		ECatWavePlayerFormatChooser   Format       = ECatWavePlayerFormatChooser::SourceAuto;
+		ECatWaveCollectionPlayerFormatChooser   Format       = ECatWaveCollectionPlayerFormatChooser::SourceAuto;
 		FName                         CustomFormat = TEXT("Cat:Stereo2Dot0");
-		ECatWavePlayerPlaybackType    PlaybackType = ECatWavePlayerPlaybackType::Index;
-		ECatWavePlayerPlaybackMode    PlaybackMode = ECatWavePlayerPlaybackMode::Standard;
+		ECatWaveCollectionPlayerPlaybackType    PlaybackType = ECatWaveCollectionPlayerPlaybackType::Index;
+		ECatWaveCollectionPlayerPlaybackMode    PlaybackMode = ECatWaveCollectionPlayerPlaybackMode::Standard;
 	};
-	const FLazyName FCatWavePlayerOperatorData::OperatorDataTypeName = TEXT("FCatWavePlayerOperatorData");
+	const FLazyName FWaveCollectionPlayerOperatorData::OperatorDataTypeName = TEXT("FWaveCollectionPlayerOperatorData");
 
 	// ---------------------------------------------------------------------
 	// Vertex-interface construction. Shape depends on configuration.
 	// ---------------------------------------------------------------------
-	static FVertexInterface GetVertexInterface(const FCatWavePlayerOperatorData& Config)
+	static FVertexInterface GetVertexInterface(const FWaveCollectionPlayerOperatorData& Config)
 	{
 		FInputVertexInterface Inputs{
 			TInputDataVertex<FTrigger>                                       (METASOUND_GET_PARAM_NAME_AND_METADATA(InputPlay)),
@@ -128,19 +127,19 @@ namespace Metasound::CatWavePlayer
 			TInputDataVertex<float>                                          (METASOUND_GET_PARAM_NAME_AND_METADATA(InputPitchShift), 0.0f),
 		};
 
-		if (Config.PlaybackMode == ECatWavePlayerPlaybackMode::Standard && Config.PlaybackType == ECatWavePlayerPlaybackType::Index)
+		if (Config.PlaybackMode == ECatWaveCollectionPlayerPlaybackMode::Standard && Config.PlaybackType == ECatWaveCollectionPlayerPlaybackType::Index)
 		{
 			Inputs.Add(TInputDataVertex<int32>(METASOUND_GET_PARAM_NAME_AND_METADATA(InputIndex), 0));
 		}
 
-		if (Config.PlaybackType == ECatWavePlayerPlaybackType::Sequence)
+		if (Config.PlaybackType == ECatWaveCollectionPlayerPlaybackType::Sequence)
 		{
 			Inputs.Add(TInputDataVertex<int32>    (METASOUND_GET_PARAM_NAME_AND_METADATA(InputSequenceStartIndex), 0));
 			Inputs.Add(TInputDataVertex<int32>    (METASOUND_GET_PARAM_NAME_AND_METADATA(InputNumSequenceLoops),   -1));
 			Inputs.Add(TInputDataVertex<FTrigger> (METASOUND_GET_PARAM_NAME_AND_METADATA(InputResetSequence)));
 		}
 
-		if (Config.PlaybackMode == ECatWavePlayerPlaybackMode::Random)
+		if (Config.PlaybackMode == ECatWaveCollectionPlayerPlaybackMode::Random)
 		{
 			Inputs.Add(TInputDataVertex<int32>(METASOUND_GET_PARAM_NAME_AND_METADATA(InputSeed),            -1));
 			Inputs.Add(TInputDataVertex<int32>(METASOUND_GET_PARAM_NAME_AND_METADATA(InputAvoidRepeatLast),  0));
@@ -169,7 +168,7 @@ namespace Metasound::CatWavePlayer
 			TOutputDataVertex<int32>   (METASOUND_GET_PARAM_NAME_AND_METADATA_ADVANCED(OutputActiveVoiceCount)),
 		};
 
-		if (Config.PlaybackType == ECatWavePlayerPlaybackType::Sequence)
+		if (Config.PlaybackType == ECatWaveCollectionPlayerPlaybackType::Sequence)
 		{
 			Outputs.Add(TOutputDataVertex<FTrigger>(METASOUND_GET_PARAM_NAME_AND_METADATA(OutputOnSequenceFirstSound)));
 			Outputs.Add(TOutputDataVertex<FTrigger>(METASOUND_GET_PARAM_NAME_AND_METADATA(OutputOnSequenceLastSound)));
@@ -350,17 +349,17 @@ namespace Metasound::CatWavePlayer
 	// ---------------------------------------------------------------------
 	// Format resolution. Runs at bind time 
 	// ---------------------------------------------------------------------
-	static const FName CatWavePlayerFormatNotSupportedErrorType = TEXT("CatWavePlayerFormatNotSupported");
+	static const FName WaveCollectionPlayerFormatNotSupportedErrorType = TEXT("WaveCollectionPlayerFormatNotSupported");
 
 	static FName ResolveOutputFormat(
-		const FCatWavePlayerOperatorData& Config,
+		const FWaveCollectionPlayerOperatorData& Config,
 		const TSharedPtr<const FCatSoundWaveContainerProxy>& ContainerProxy,
 		FName InSourceFormatName,
 		FBuildResults* OutResults)
 	{
 		switch (Config.Format)
 		{
-		case ECatWavePlayerFormatChooser::Custom:
+		case ECatWaveCollectionPlayerFormatChooser::Custom:
 		{
 			if (!IsSupportedCatFormat(Config.CustomFormat))
 			{
@@ -371,10 +370,10 @@ namespace Metasound::CatWavePlayer
 				{
 					AddBuildError<FBuildErrorBase>(
 						OutResults->Errors,
-						CatWavePlayerFormatNotSupportedErrorType,
+						WaveCollectionPlayerFormatNotSupportedErrorType,
 						FText::Format(
-							METASOUND_LOCTEXT("CatWavePlayer_FormatNotSupportedError",
-								"Audio Wave Player: Custom format '{0}' is not in the supported set (Mono / Stereo / Quad / 5.1 / 7.1). Falling back to Stereo."),
+							METASOUND_LOCTEXT("WaveCollectionPlayer_FormatNotSupportedError",
+								"Wave Player Collection: Custom format '{0}' is not in the supported set (Mono / Stereo / Quad / 5.1 / 7.1). Falling back to Stereo."),
 							FText::FromName(Config.CustomFormat)));
 				}
 				return TEXT("Cat:Stereo2Dot0");
@@ -382,7 +381,7 @@ namespace Metasound::CatWavePlayer
 			return Config.CustomFormat;
 		}
 
-		case ECatWavePlayerFormatChooser::Auto:
+		case ECatWaveCollectionPlayerFormatChooser::Auto:
 		{
 			// Iterate the bound container's entries and clamp the largest channel
 			// count to the supported format set. 
@@ -401,7 +400,7 @@ namespace Metasound::CatWavePlayer
 			return NumChannelsToCatFormat(LargestChannelCount);
 		}
 
-		case ECatWavePlayerFormatChooser::SourceAuto:
+		case ECatWaveCollectionPlayerFormatChooser::SourceAuto:
 		{
 			// Inherit from the enclosing UMetaSoundSource. The Source-side resolved
 			// format is published via SourceInterface::Environment::SourceFormatName;
@@ -409,7 +408,7 @@ namespace Metasound::CatWavePlayer
 			{
 				return InSourceFormatName;
 			}
-			UE_LOGF(LogMetaSound, Error, "No source format set in MetaSound Environment for CAT Waveplayer node");
+			UE_LOGF(LogMetaSound, Error, "No source format set in MetaSound Environment for Wave Player Collection node");
 			// Fallthrough to default case.
 		}
 		default:
@@ -421,9 +420,9 @@ namespace Metasound::CatWavePlayer
 	}
 
 	// ---------------------------------------------------------------------
-	// FCatWavePlayerOperator
+	// FWaveCollectionPlayerOperator
 	// ---------------------------------------------------------------------
-	class FCatWavePlayerOperator final : public TExecutableOperator<FCatWavePlayerOperator>
+	class FWaveCollectionPlayerOperator final : public TExecutableOperator<FWaveCollectionPlayerOperator>
 	{
 	public:
 		struct FOperatorInputs
@@ -458,10 +457,10 @@ namespace Metasound::CatWavePlayer
 			TOptional<FInt32ReadRef> AvoidRepeatLast;
 		};
 
-		FCatWavePlayerOperator(
+		FWaveCollectionPlayerOperator(
 			const FBuildOperatorParams& InParams,
 			FOperatorInputs&& InInputs,
-			const FCatWavePlayerOperatorData& InConfig,
+			const FWaveCollectionPlayerOperatorData& InConfig,
 			FName InResolvedOutputFormat,
 			FName InSourceFormatName)
 			: Inputs(MoveTemp(InInputs))
@@ -490,28 +489,28 @@ namespace Metasound::CatWavePlayer
 			RebuildTranscodersFromContainer();
 		}
 
-		virtual ~FCatWavePlayerOperator() override = default;
+		virtual ~FWaveCollectionPlayerOperator() override = default;
 
 		static const FNodeClassMetadata& GetNodeInfo()
 		{
 			auto Create = []() -> FNodeClassMetadata
 			{
-				FCatWavePlayerOperatorData DefaultConfig;
+				FWaveCollectionPlayerOperatorData DefaultConfig;
 				FNodeClassMetadata Metadata
 				{
-					FNodeClassName{ TEXT("Experimental"), TEXT("Wave Player"), TEXT("Audio") },
+					FNodeClassName{ TEXT("Experimental"), TEXT("Wave Player Collection"), TEXT("Audio") },
 					1, 0,
-					METASOUND_LOCTEXT("CatWavePlayerDisplayName", "Wave Player (Audio)"),
-					METASOUND_LOCTEXT("CatWavePlayerDescription", "Polyphonic multichannel-aware wave player sourced from a Sound Wave Container."),
+					METASOUND_LOCTEXT("WaveCollectionPlayerDisplayName", "Wave Player Collection (Audio)"),
+					METASOUND_LOCTEXT("WaveCollectionPlayerDescription", "Polyphonic multichannel-aware wave player sourced from a Sound Wave Container."),
 					PluginAuthor,
 					PluginNodeMissingPrompt,
 					GetVertexInterface(DefaultConfig),
 					{ NodeCategories::Generators },
 					{
-						METASOUND_LOCTEXT("Metasound_CatWavePlayerKeyword", "Wave Player"),
-						METASOUND_LOCTEXT("Metasound_CatWavePlayerKeyword_Audio", "audio"),
-						METASOUND_LOCTEXT("Metasound_CatWavePlayerKeyword_Multichannel", "multichannel"),
-						METASOUND_LOCTEXT("Metasound_CatWavePlayerKeyword_Polyphonic", "Polyphonic"),
+						METASOUND_LOCTEXT("Metasound_WaveCollectionPlayerKeyword", "Wave Player"),
+						METASOUND_LOCTEXT("Metasound_WaveCollectionPlayerKeyword_Audio", "audio"),
+						METASOUND_LOCTEXT("Metasound_WaveCollectionPlayerKeyword_Multichannel", "multichannel"),
+						METASOUND_LOCTEXT("Metasound_WaveCollectionPlayerKeyword_Polyphonic", "Polyphonic"),
 					},
 					FNodeDisplayStyle{}
 				};
@@ -525,8 +524,8 @@ namespace Metasound::CatWavePlayer
 		{
 			// Pull config out of the node's operator data. Defaults apply when the
 			// graph stored a bare node with no configuration override.
-			FCatWavePlayerOperatorData Config;
-			if (const FCatWavePlayerOperatorData* Found = CastOperatorData<const FCatWavePlayerOperatorData>(InParams.Node.GetOperatorData().Get()))
+			FWaveCollectionPlayerOperatorData Config;
+			if (const FWaveCollectionPlayerOperatorData* Found = CastOperatorData<const FWaveCollectionPlayerOperatorData>(InParams.Node.GetOperatorData().Get()))
 			{
 				Config = *Found;
 			}
@@ -537,19 +536,19 @@ namespace Metasound::CatWavePlayer
 				InParams.InputData.GetOrCreateDefaultDataReadReference<MetasoundCatExperimental::FSoundWaveContainerAsset>(METASOUND_GET_PARAM_NAME(InputSoundWaveContainer), InParams.OperatorSettings),
 				InParams.InputData.GetOrCreateDefaultDataReadReference<float>(METASOUND_GET_PARAM_NAME(InputPitchShift), InParams.OperatorSettings));
 
-			if (Config.PlaybackMode == ECatWavePlayerPlaybackMode::Standard && Config.PlaybackType == ECatWavePlayerPlaybackType::Index)
+			if (Config.PlaybackMode == ECatWaveCollectionPlayerPlaybackMode::Standard && Config.PlaybackType == ECatWaveCollectionPlayerPlaybackType::Index)
 			{
 				Inputs.Index = InParams.InputData.GetOrCreateDefaultDataReadReference<int32>(METASOUND_GET_PARAM_NAME(InputIndex), InParams.OperatorSettings);
 			}
 
-			if (Config.PlaybackType == ECatWavePlayerPlaybackType::Sequence)
+			if (Config.PlaybackType == ECatWaveCollectionPlayerPlaybackType::Sequence)
 			{
 				Inputs.SequenceStartIndex = InParams.InputData.GetOrCreateDefaultDataReadReference<int32>    (METASOUND_GET_PARAM_NAME(InputSequenceStartIndex), InParams.OperatorSettings);
 				Inputs.NumSequenceLoops   = InParams.InputData.GetOrCreateDefaultDataReadReference<int32>    (METASOUND_GET_PARAM_NAME(InputNumSequenceLoops),   InParams.OperatorSettings);
 				Inputs.ResetSequence      = InParams.InputData.GetOrCreateDefaultDataReadReference<FTrigger> (METASOUND_GET_PARAM_NAME(InputResetSequence),      InParams.OperatorSettings);
 			}
 
-			if (Config.PlaybackMode == ECatWavePlayerPlaybackMode::Random)
+			if (Config.PlaybackMode == ECatWaveCollectionPlayerPlaybackMode::Random)
 			{
 				Inputs.Seed            = InParams.InputData.GetOrCreateDefaultDataReadReference<int32>(METASOUND_GET_PARAM_NAME(InputSeed),            InParams.OperatorSettings);
 				Inputs.AvoidRepeatLast = InParams.InputData.GetOrCreateDefaultDataReadReference<int32>(METASOUND_GET_PARAM_NAME(InputAvoidRepeatLast), InParams.OperatorSettings);
@@ -566,7 +565,7 @@ namespace Metasound::CatWavePlayer
 			TSharedPtr<const FCatSoundWaveContainerProxy> ContainerProxy = Inputs.Container->IsValid() ? Inputs.Container->GetLatest() : nullptr;
 			const FName ResolvedFormat = ResolveOutputFormat(Config, ContainerProxy, CapturedSourceFormatName, &OutResults);
 
-			return MakeUnique<FCatWavePlayerOperator>(InParams, MoveTemp(Inputs), Config, ResolvedFormat, CapturedSourceFormatName);
+			return MakeUnique<FWaveCollectionPlayerOperator>(InParams, MoveTemp(Inputs), Config, ResolvedFormat, CapturedSourceFormatName);
 		}
 
 		virtual void BindInputs(FInputVertexInterfaceData& InOutVertexData) override
@@ -610,7 +609,7 @@ namespace Metasound::CatWavePlayer
 			InOutVertexData.BindWriteVertex(METASOUND_GET_PARAM_NAME(OutputOnActiveVoiceCountChanged), OnActiveVoiceCountChanged);
 			InOutVertexData.BindWriteVertex(METASOUND_GET_PARAM_NAME(OutputActiveVoiceCount),          ActiveVoiceCount);
 
-			if (Config.PlaybackType == ECatWavePlayerPlaybackType::Sequence)
+			if (Config.PlaybackType == ECatWaveCollectionPlayerPlaybackType::Sequence)
 			{
 				InOutVertexData.BindWriteVertex(METASOUND_GET_PARAM_NAME(OutputOnSequenceFirstSound), OnSequenceFirstSound);
 				InOutVertexData.BindWriteVertex(METASOUND_GET_PARAM_NAME(OutputOnSequenceLastSound),  OnSequenceLastSound);
@@ -784,8 +783,8 @@ namespace Metasound::CatWavePlayer
 			}
 
 			int32 ChosenIndex = INDEX_NONE;
-			const bool bSequenceMode = Config.PlaybackType == ECatWavePlayerPlaybackType::Sequence;
-			const bool bRandomMode   = Config.PlaybackMode == ECatWavePlayerPlaybackMode::Random;
+			const bool bSequenceMode = Config.PlaybackType == ECatWaveCollectionPlayerPlaybackType::Sequence;
+			const bool bRandomMode   = Config.PlaybackMode == ECatWaveCollectionPlayerPlaybackMode::Random;
 
 			if (bSequenceMode)
 			{
@@ -1060,7 +1059,7 @@ namespace Metasound::CatWavePlayer
 		}
 
 		FOperatorInputs Inputs;
-		FCatWavePlayerOperatorData Config;
+		FWaveCollectionPlayerOperatorData Config;
 		FName ResolvedOutputFormat;
 		FName SourceFormatName;
 		FOperatorSettings Settings;
@@ -1104,20 +1103,20 @@ namespace Metasound::CatWavePlayer
 		TArray<float> ScratchWeights;
 	};
 
-} // namespace Metasound::CatWavePlayer
+} // namespace Metasound::WaveCollectionPlayer
 
 namespace Metasound
 {
-	using FCatWavePlayerNode = TNodeFacade<Metasound::CatWavePlayer::FCatWavePlayerOperator>;
-	METASOUND_REGISTER_NODE_AND_CONFIGURATION(FCatWavePlayerNode, FMetasoundCatWavePlayerNodeConfiguration);
+	using FWaveCollectionPlayerNode = TNodeFacade<Metasound::WaveCollectionPlayer::FWaveCollectionPlayerOperator>;
+	METASOUND_REGISTER_NODE_AND_CONFIGURATION(FWaveCollectionPlayerNode, FMetasoundCatWaveCollectionPlayerNodeConfiguration);
 }
 
-FMetasoundCatWavePlayerNodeConfiguration::FMetasoundCatWavePlayerNodeConfiguration() = default;
+FMetasoundCatWaveCollectionPlayerNodeConfiguration::FMetasoundCatWaveCollectionPlayerNodeConfiguration() = default;
 
-TInstancedStruct<FMetasoundFrontendClassInterface> FMetasoundCatWavePlayerNodeConfiguration::OverrideDefaultInterface(const FMetasoundFrontendClass& InNodeClass) const
+TInstancedStruct<FMetasoundFrontendClassInterface> FMetasoundCatWaveCollectionPlayerNodeConfiguration::OverrideDefaultInterface(const FMetasoundFrontendClass& InNodeClass) const
 {
-	using namespace Metasound::CatWavePlayer;
-	FCatWavePlayerOperatorData Data;
+	using namespace Metasound::WaveCollectionPlayer;
+	FWaveCollectionPlayerOperatorData Data;
 	Data.MaxVoices    = FMath::Max(1, MaxVoices);
 	Data.Format       = Format;
 	Data.CustomFormat = CustomFormat;
@@ -1131,13 +1130,13 @@ TInstancedStruct<FMetasoundFrontendClassInterface> FMetasoundCatWavePlayerNodeCo
 	// regardless of the resolution outcome.
 	return TInstancedStruct<FMetasoundFrontendClassInterface>::Make(
 		FMetasoundFrontendClassInterface::GenerateClassInterface(
-			Metasound::CatWavePlayer::GetVertexInterface(Data)));
+			Metasound::WaveCollectionPlayer::GetVertexInterface(Data)));
 }
 
-TSharedPtr<const Metasound::IOperatorData> FMetasoundCatWavePlayerNodeConfiguration::GetOperatorData() const
+TSharedPtr<const Metasound::IOperatorData> FMetasoundCatWaveCollectionPlayerNodeConfiguration::GetOperatorData() const
 {
-	using namespace Metasound::CatWavePlayer;
-	TSharedRef<FCatWavePlayerOperatorData> Data = MakeShared<FCatWavePlayerOperatorData>();
+	using namespace Metasound::WaveCollectionPlayer;
+	TSharedRef<FWaveCollectionPlayerOperatorData> Data = MakeShared<FWaveCollectionPlayerOperatorData>();
 	Data->MaxVoices    = FMath::Max(1, MaxVoices);
 	Data->Format       = Format;
 	Data->CustomFormat = CustomFormat;
