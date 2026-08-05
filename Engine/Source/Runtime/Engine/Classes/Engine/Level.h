@@ -8,6 +8,7 @@
 #include "UObject/Object.h"
 #include "Misc/Guid.h"
 #include "Templates/SubclassOf.h"
+#include "Templates/PimplPtr.h"
 #include "Engine/EngineBaseTypes.h"
 #include "Interfaces/Interface_AssetUserData.h"
 #include "RenderCommandFence.h"
@@ -45,6 +46,7 @@ class IWorldPartitionCell;
 class UWorldPartitionRuntimeCell;
 struct FWorldRenameFromRootContext;
 struct FFolder;
+class FLevelExternalDirtyActorsTracker;
 
 #if WITH_EDITOR
 struct FLevelActorFoldersHelper
@@ -1495,6 +1497,12 @@ private:
 
 	/** Override spawning Level Mount Point object used when spawning an actor using external packaging */
 	static ENGINE_API TWeakObjectPtr<const UObject> OverrideSpawningLevelMountPointObject;
+
+	/** Keeps deleted external actors alive until the next save so their emptied packages can be deleted. */
+	TPimplPtr<FLevelExternalDirtyActorsTracker> ExternalDirtyActorsTracker;
+
+	void CreateExternalDirtyActorsTrackerIfNecessary();
+
 private:
 	/**
 	 * Potentially defer the running of an actor's construction script on load

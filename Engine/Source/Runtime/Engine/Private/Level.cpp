@@ -62,6 +62,7 @@ Level.cpp: Level-related functions
 #include "Widgets/Notifications/SNotificationList.h"
 #include "Editor/IEditorConfigProvider.h"
 #include "ExternalPackageHelper.h"
+#include "LevelExternalDirtyActorsTracker.h"
 #include "ActorFolder.h"
 #include "Misc/MessageDialog.h"
 #include "Editor/IEditorActorFoldersProvider.h"
@@ -504,6 +505,13 @@ void ULevel::AddReferencedObjects(UObject* InThis, FReferenceCollector& Collecto
 		}
 	}
 
+#if WITH_EDITOR
+	if (This->ExternalDirtyActorsTracker.IsValid())
+	{
+		This->ExternalDirtyActorsTracker->AddReferencedObjects(Collector);
+	}
+#endif
+
 	Super::AddReferencedObjects( This, Collector );
 }
 
@@ -597,6 +605,11 @@ bool ULevel::TryAddActorToList(AActor* InActor, bool bAddUnique)
 void ULevel::CleanupLevel(bool bCleanupResources, bool bUnloadFromEditor)
 {
 	OnCleanupLevel.Broadcast();
+
+#if WITH_EDITOR
+	// Release before the level's packages are unloaded, or the pinned actors surface as stale references.
+	ExternalDirtyActorsTracker.Reset();
+#endif
 
 	bool bTrashPackage = !ULevelStreaming::ShouldReuseUnloadedButStillAroundLevels(this);
 #if WITH_EDITOR
@@ -1638,6 +1651,8 @@ void ULevel::BeginDestroy()
 	{
 		Compatibility->RemoveCompatibleObject(this);
 	}
+
+	ExternalDirtyActorsTracker.Reset();
 #endif // WITH_EDITOR
 	
 	Super::BeginDestroy();
@@ -3524,6 +3539,10 @@ void ULevel::OnLevelLoaded()
 			}
 		}
 	}
+
+#if WITH_EDITOR
+	CreateExternalDirtyActorsTrackerIfNecessary();
+#endif
 }
 
 void ULevel::BuildStreamingData(UWorld* World, ULevel* TargetLevel/*=NULL*/, UTexture2D* UpdateSpecificTextureOnly/*=NULL*/)
@@ -4231,6 +4250,15 @@ void ULevel::SetUseExternalActors(bool bEnable)
 {
 	bUseExternalActors = bEnable;
 	CreateOrUpdateActorFolders();
+	CreateExternalDirtyActorsTrackerIfNecessary();
+}
+
+void ULevel::CreateExternalDirtyActorsTrackerIfNecessary()
+{
+	if (!ExternalDirtyActorsTracker.IsValid())
+	{
+		ExternalDirtyActorsTracker = FLevelExternalDirtyActorsTracker::CreateIfNecessary(this);
+	}
 }
 
 TArray<FString> ULevel::GetExternalObjectsPaths(const FString& InLevelPackageName, const FString& InPackageShortName)
