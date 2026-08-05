@@ -4,7 +4,6 @@
 
 #include "Creation/DuplicateConstraintNotificationView.h"
 #include "Editor/Constraints/ViewModels/ConstraintsViewModels.h"
-#include "Framework/Commands/UICommandList.h"
 #include "Picking/SocketPickingView.h"
 #include "SConstraintsEdition.h"
 #include "Templates/SharedPointer.h"
@@ -24,8 +23,8 @@ struct FConstraintsViews
 	/** Opens the socket chooser when the actor-picking view model requests it. */
 	const TSharedRef<FSocketPickingView> SocketPickingView;
 
-	FConstraintsViews(const FConstraintsViewModels& InViewModels, const TSharedRef<FUICommandList>& InCommandList)
-		: ConstraintsEditionWidget(SNew(SConstraintsEdition, InViewModels, InCommandList))
+	explicit FConstraintsViews(const FConstraintsViewModels& InViewModels)
+		: ConstraintsEditionWidget(SNew(SConstraintsEdition, InViewModels))
 		, DuplicateConstraintNotificationView(MakeShared<FDuplicateConstraintNotificationView>(InViewModels.CreationViewModel, InViewModels.ListViewModel))
 		, SocketPickingView(MakeShared<FSocketPickingView>(InViewModels.ActorPickingViewModel))
 	{}
