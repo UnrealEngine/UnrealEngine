@@ -119,8 +119,8 @@ float4 MethodLUTsCommon(float3 LUTEncodedColor)
 	else // TonemappingMethod == TONEMAPPING_METHOD_Filmic
 	{
 		// "Automatic HDR" using ACES to remap filmic.
-		// Undo multiplication performed by outer LUT.
-		float3 FilmNits = ST2084ToLinear(LUTEncodedColor * .5080784215);
+		// Undo the gamma shaper encode from PostProcessCombineLUTs.usf.
+		float3 FilmNits = pow(LUTEncodedColor, FilmicHDRLUTGamma) * LinearToNitsScale;
 		float3 OutputGamutNits = mul( AP1_2_Output, mul( (float3x3)WorkingColorSpace.ToAP1, FilmNits ) );
 		GradedColor = ComputeInvOutputACES(OutputGamutNits, (float3x3)WorkingColorSpace.ToXYZ, (float3x3)WorkingColorSpace.FromXYZ);
 	}

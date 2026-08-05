@@ -54,6 +54,10 @@ half3 InverseGamma;
 static const float LinearToNitsScale = 100.0;
 static const float LinearToNitsScaleInverse = 1.0 / 100.0;
 
+// Index shaper gamma for the filmic HDR inner LUT. The encode in PostProcessCombineLUTs.usf and
+// the decode in PostProcessCombineLUTsInner.usf must both derive their exponents from this.
+static const float FilmicHDRLUTGamma = 2.2;
+
 half3 TonemapAndGammaCorrect(half3 LinearColor)
 {
 	// Clamp input to be positive

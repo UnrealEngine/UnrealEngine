@@ -309,19 +309,24 @@ float3 ApplyToneCurve(float3 ColorAP1, float3x3 AP1_2_Output, int InvEOTF)
 	// "Automatic HDR" using ACES to remap filmic.
 	if (bOutputDeviceIsHDR)
 	{
+		// Gamma shaper (FilmicHDRLUTGamma): over this 0-1 domain it favors shadow index precision
+		// while keeping the region near SDR white, where the inverse ODT is steepest, well sampled.
+		// Must match the decode in PostProcessCombineLUTsInner.usf.
+		float3 LUTEncodedColor;
+
 		// Rec. 2100 specifies a dim environment similar to various viewing standards, e.g. BT.2035, for consuming Rec. 709 w/BT.1886.
 		// sRGB is meant to be viewed in a bright office, so its EOTF leaves values a bit inflated in comparison to BT.1886.
 		// This adjustment converts from "bright" linear space to "dim" linear space.
 		if (TonemappingSDRInvEOTF == TONEMAPPING_SDR_INVEOTF_SRGB)
 		{
-			// Apply inverse of sRGB EOTF to generate nonlinear values that would get sent to an SDR display.
-			FilmColor = LinearToSrgb(FilmColor);
-			// Apply BT.1886 EOTF to linearize the values into "dim" linear space.
-			FilmColor = pow(FilmColor, Bt1886Gamma);
+			// Apply inverse of sRGB EOTF to generate nonlinear values that would get sent to an SDR display,
+			// then fold the BT.1886 EOTF ("dim" linearization) into the shaper encode: (x^2.4)^(1/g) = x^(2.4/g).
+			LUTEncodedColor = pow(LinearToSrgb(FilmColor), Bt1886Gamma / FilmicHDRLUTGamma);
 		}
-
-		// Use PQ shaper to preserve shadow detail and normalize for SDR by using the reciprocal of ST2084 at 100 nits.
-		float3 LUTEncodedColor = LinearToST2084(clamp(FilmColor * LinearToNitsScale, 0.0, 10000.0)) * 1.9682001;
+		else
+		{
+			LUTEncodedColor = pow(FilmColor, 1. / FilmicHDRLUTGamma);
+		}
 		OutputGamutColor = InnerLookupTable(LUTEncodedColor, InvEOTF);
 	}
 	else
