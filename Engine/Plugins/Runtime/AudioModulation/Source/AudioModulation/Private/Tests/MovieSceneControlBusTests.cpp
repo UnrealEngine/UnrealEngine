@@ -5,6 +5,7 @@
 
 #include "AudioDeviceManager.h" 
 #include "AudioModulation.h"
+#include "AudioModulationLogging.h"
 #include "AudioModulationStatics.h"
 #include "EntitySystem/MovieSceneEntitySystemLinker.h"
 #include "EntitySystem/MovieSceneEntitySystemRunner.h"
@@ -13,53 +14,145 @@
 #include "LevelSequencePlayer.h"
 #include "Misc/AutomationTest.h"
 #include "MovieScene.h"
+#include "MovieSceneAudioControlBusMixSection.h"
+#include "MovieSceneAudioControlBusMixSystem.h"
+#include "MovieSceneAudioControlBusMixTrack.h"
 #include "MovieSceneAudioControlBusSection.h"
+#include "MovieSceneAudioControlBusSystem.h"
 #include "MovieSceneAudioControlBusTrack.h"
 #include "MovieSceneFwd.h"
-#include "PreviewScene.h"       
+#include "PreviewScene.h"
+#include "SoundControlBusMix.h"
 #include "SoundModulationParameter.h"
+#include "UObject/ObjectKey.h"
 #include "UObject/Package.h"
 #include "UObject/UObjectGlobals.h"
 
 namespace UE::MovieScene::Tests
 {
-	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMovieSceneControlBusSimpleTest,
-		"System.Engine.AudioModulation.ControlBusTrack.SimpleParameterUpdate",
-		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-		bool FMovieSceneControlBusSimpleTest::RunTest(const FString& Parameters)
+	constexpr int32 StartTick = 0;
+	constexpr int32 TickRes = 60000;
+	constexpr int32 DurationTicks = TickRes * 10;
+	constexpr int32 DisplayRate = 30;
+
+	// Normalized value the default mix drives its bus to while active. Differs from the parameter's
+	// default normalized value (1.0f) so an active mix produces an observable change in the modulator value.
+	constexpr float MixStageTargetValue = 0.5f;
+
+	ULevelSequence* CreateTestSequence()
 	{
 		// Create a test sequence and associated control bus values
 		ULevelSequence* Sequence = NewObject<ULevelSequence>(GetTransientPackage());
-		UTEST_NOT_NULL(TEXT("Failed to create level sequence."), Sequence);
-
 		Sequence->Initialize();  // Creates MovieScene subobject
+		return Sequence;
+	}
 
-		USoundModulationParameterVolume* Param = NewObject<USoundModulationParameterVolume>(
-			GetTransientPackage(), NAME_None, RF_Transient);
-		UTEST_NOT_NULL(TEXT("Failed to create modulation parameter."), Param);
-
-		USoundControlBus* ControlBus = NewObject<USoundControlBus>(Sequence, TEXT("TestControlBus"), RF_Transient);
-		UTEST_NOT_NULL(TEXT("Failed to create control bus."), ControlBus);
-
-		ControlBus->Parameter = Param;
-
+	UMovieScene* SetUpDefaultMovieScene(ULevelSequence* Sequence)
+	{
 		UMovieScene* MovieScene = Sequence->GetMovieScene();
-		UTEST_NOT_NULL(TEXT("Failed to get MovieScene."), MovieScene);
-
-		ULevelSequencePlayer* Player = NewObject<ULevelSequencePlayer>(GetTransientPackage());
-		UTEST_NOT_NULL(TEXT("Failed to create player."), Player);
 
 		// Set up movie scene params to make a 10 second sequence matching existing MovieScenePlaybackManagerTests
-		int32 StartTick = 0;
-		int32 TickRes = 60000;
-		int32 DurationTicks = TickRes * 10;
-		int32 DisplayRate = 30;
-
 		MovieScene->SetDisplayRate(FFrameRate(DisplayRate, 1));
 		MovieScene->SetTickResolutionDirectly(FFrameRate(TickRes, 1));
 		MovieScene->SetPlaybackRange(FFrameNumber(StartTick), DurationTicks);
 
 		MovieScene->Modify();
+
+		return MovieScene;
+	}
+
+	UWorld* CreateTestWorldAndSystems(FPreviewScene& PreviewScene)
+	{
+		UWorld* TestWorld = PreviewScene.GetWorld();
+
+		if (TestWorld == nullptr)
+		{
+			UE_LOG(LogAudioModulation, Error, TEXT("Test world failed to create"));
+			return nullptr;
+		}
+		 
+		// Set up audio device to process modulators in this world
+		FAudioDeviceParams Params = FAudioDeviceManager::Get()->GetDefaultParamsForNewWorld();
+		Params.AssociatedWorld = TestWorld;
+		FAudioDeviceHandle Handle = FAudioDeviceManager::Get()->RequestAudioDevice(Params);
+		TestWorld->SetAudioDevice(Handle);
+
+		return TestWorld;
+	}
+
+	USoundControlBus* CreateDefaultVolumeControlBus(ULevelSequence* Sequence)
+	{
+		USoundModulationParameterVolume* Param = NewObject<USoundModulationParameterVolume>(GetTransientPackage(), NAME_None, RF_Transient);
+		if (Param == nullptr)
+		{
+			UE_LOG(LogAudioModulation, Error, TEXT("Modulation parameter failed to create"));
+			return nullptr;
+		}
+
+		USoundControlBus* ControlBus = NewObject<USoundControlBus>(Sequence, NAME_None, RF_Transient);
+		if (ControlBus == nullptr)
+		{
+			UE_LOG(LogAudioModulation, Error, TEXT("Control Bus failed to create"));
+			return nullptr;
+		}
+
+		ControlBus->Parameter = Param;
+
+		return ControlBus;
+	}
+
+	USoundControlBus* CreateDefaultPitchControlBus(ULevelSequence* Sequence)
+	{
+		USoundModulationParameterFrequency* Param = NewObject<USoundModulationParameterFrequency>(GetTransientPackage(), NAME_None, RF_Transient);
+		if (Param == nullptr)
+		{
+			UE_LOG(LogAudioModulation, Error, TEXT("Parameter failed to create"));
+			return nullptr;
+		}
+
+		USoundControlBus* ControlBus = NewObject<USoundControlBus>(Sequence, NAME_None, RF_Transient);
+		if (ControlBus == nullptr)
+		{
+			UE_LOG(LogAudioModulation, Error, TEXT("Control bus failed to create"));
+			return nullptr;
+		}
+
+		ControlBus->Parameter = Param;
+
+		return ControlBus;
+	}
+
+	USoundControlBusMix* CreateDefaultControlBusMix(ULevelSequence* Sequence, USoundControlBus* ControlBus)
+	{
+		USoundControlBusMix* ControlBusMix = NewObject<USoundControlBusMix>(Sequence, NAME_None, RF_Transient);
+		if (ControlBusMix == nullptr)
+		{
+			UE_LOG(LogAudioModulation, Error, TEXT("Control bus mix failed to create"));
+			return nullptr;
+		}
+
+		// Drive the supplied bus to a fixed value while the mix is active
+		ControlBusMix->MixStages.Add(FSoundControlBusMixStage(ControlBus, MixStageTargetValue));
+
+		return ControlBusMix;
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMovieSceneControlBusSimpleTest,
+		"System.Engine.AudioModulation.ControlBusTrack.SimpleParameterUpdate",
+		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+		bool FMovieSceneControlBusSimpleTest::RunTest(const FString& Parameters)
+	{
+		ULevelSequence* Sequence = CreateTestSequence();
+		UTEST_NOT_NULL(TEXT("Failed to create level sequence."), Sequence);
+
+		USoundControlBus* ControlBus = CreateDefaultVolumeControlBus(Sequence);
+		UTEST_NOT_NULL(TEXT("Failed to create control bus."), ControlBus);
+
+		UMovieScene* MovieScene = SetUpDefaultMovieScene(Sequence);
+		UTEST_NOT_NULL(TEXT("Failed to get MovieScene."), MovieScene);
+
+		ULevelSequencePlayer* Player = NewObject<ULevelSequencePlayer>(GetTransientPackage());
+		UTEST_NOT_NULL(TEXT("Failed to create player."), Player);
 
 		// Add new tracks and sections for playing
 		UMovieSceneAudioControlBusTrack* BusTrack = Cast<UMovieSceneAudioControlBusTrack>(MovieScene->AddTrack(UMovieSceneAudioControlBusTrack::StaticClass()));
@@ -70,19 +163,10 @@ namespace UE::MovieScene::Tests
 
 		Section->BusValue.SetDefault(0.0f);
 
-		// Set up test world and scene to run the sequence
 		FPreviewScene PreviewScene(FPreviewScene::ConstructionValues().AllowAudioPlayback(true));
-		UWorld* TestWorld = PreviewScene.GetWorld();
-
-		// Set up audio device to process modulators in this world
-		FAudioDeviceParams Params = FAudioDeviceManager::Get()->GetDefaultParamsForNewWorld();
-		Params.AssociatedWorld = TestWorld;
-		FAudioDeviceHandle Handle = FAudioDeviceManager::Get()->RequestAudioDevice(Params);
-		TestWorld->SetAudioDevice(Handle);
-
+		UWorld* TestWorld = CreateTestWorldAndSystems(PreviewScene);
 		// Verify the modulation system is reachable before proceeding
-		AudioModulation::FAudioModulationManager* ModSystem =
-			UAudioModulationStatics::GetModulation(TestWorld);
+		AudioModulation::FAudioModulationManager* ModSystem = UAudioModulationStatics::GetModulation(TestWorld);
 		UTEST_NOT_NULL(TEXT("ModSystem not created"), ModSystem);
 
 		// Set up the keyframes in the section to go from max to min volume across the sequence
@@ -147,6 +231,599 @@ namespace UE::MovieScene::Tests
 
 		// Process modulators to clear mixes
 		ModSystem->ProcessModulators(0);
+
+		return true;
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMovieSceneControlBusCleanupTest,
+		"System.Engine.AudioModulation.ControlBusTrack.SimpleCleanupTest",
+		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+		bool FMovieSceneControlBusCleanupTest::RunTest(const FString& Parameters)
+	{
+		ULevelSequence* Sequence = CreateTestSequence();
+		UTEST_NOT_NULL(TEXT("Failed to create level sequence."), Sequence);
+
+		USoundControlBus* VolumeControlBus = CreateDefaultVolumeControlBus(Sequence);
+		UTEST_NOT_NULL(TEXT("Failed to create volume control bus."), VolumeControlBus);
+
+		USoundControlBus* FrequencyControlBus = CreateDefaultPitchControlBus(Sequence);
+		UTEST_NOT_NULL(TEXT("Failed to create frequency control bus."), FrequencyControlBus);
+
+		UMovieScene* MovieScene = SetUpDefaultMovieScene(Sequence);
+		UTEST_NOT_NULL(TEXT("Failed to get MovieScene."), MovieScene);
+
+		ULevelSequencePlayer* Player = NewObject<ULevelSequencePlayer>(GetTransientPackage());
+		UTEST_NOT_NULL(TEXT("Failed to create player."), Player);
+
+		// Add new tracks and sections for playing
+		UMovieSceneAudioControlBusTrack* VolumeBusTrack = Cast<UMovieSceneAudioControlBusTrack>(MovieScene->AddTrack(UMovieSceneAudioControlBusTrack::StaticClass()));
+		UTEST_NOT_NULL(TEXT("Failed to add control bus track."), VolumeBusTrack);
+
+		UMovieSceneAudioControlBusSection* VolumeSection = Cast<UMovieSceneAudioControlBusSection>(VolumeBusTrack->AddNewControlBus(VolumeControlBus));
+		UTEST_NOT_NULL(TEXT("Failed to add control bus section."), VolumeSection);
+
+		VolumeSection->BusValue.SetDefault(0.0f);
+
+		UMovieSceneAudioControlBusTrack* PitchBusTrack = Cast<UMovieSceneAudioControlBusTrack>(MovieScene->AddTrack(UMovieSceneAudioControlBusTrack::StaticClass()));
+		UTEST_NOT_NULL(TEXT("Failed to add control bus track."), PitchBusTrack);
+
+		UMovieSceneAudioControlBusSection* PitchSection = Cast<UMovieSceneAudioControlBusSection>(PitchBusTrack->AddNewControlBus(FrequencyControlBus));
+		UTEST_NOT_NULL(TEXT("Failed to add control bus section."), PitchSection);
+
+		PitchSection->BusValue.SetDefault(0.0f);
+
+		FPreviewScene PreviewScene(FPreviewScene::ConstructionValues().AllowAudioPlayback(true));
+		UWorld* TestWorld = CreateTestWorldAndSystems(PreviewScene);
+		// Verify the modulation system is reachable before proceeding
+		AudioModulation::FAudioModulationManager* ModSystem = UAudioModulationStatics::GetModulation(TestWorld);
+		UTEST_NOT_NULL(TEXT("ModSystem not created"), ModSystem);
+
+		// Set up the keyframes in the section to go from min to max across the sequence
+		TArray<FFrameNumber> FrameTimes = { FFrameNumber(0), FFrameNumber(DurationTicks) };
+		TArray<FMovieSceneFloatValue> VolumeFrameValues = { FMovieSceneFloatValue(0.0f), FMovieSceneFloatValue(-60.0f) };
+		VolumeSection->BusValue.Set(FrameTimes, VolumeFrameValues);
+
+		TArray<FMovieSceneFloatValue> PitchFrameValues = { FMovieSceneFloatValue(20.0f), FMovieSceneFloatValue(20000.0f) };
+		PitchSection->BusValue.Set(FrameTimes, PitchFrameValues);
+
+		// Init world and sequence
+		Player->InitializeForTick(TestWorld);
+		Player->Initialize(Sequence, TestWorld->PersistentLevel, FLevelSequenceCameraSettings{});
+
+		FMovieSceneRootEvaluationTemplateInstance& EvalTemplate = Player->GetEvaluationTemplate();
+
+		FRootInstanceHandle RootHandle = EvalTemplate.GetRootInstanceHandle();
+		TSharedPtr<FMovieSceneEntitySystemRunner> Runner = EvalTemplate.GetRunner();
+
+		// Init the manager to mark the sequence as playing so it evaluates
+		FMovieScenePlaybackManager Manager(Sequence);
+		Manager.SetPlaybackStatus(EMovieScenePlayerStatus::Playing);
+
+		// Handles updating the sequence to a given frame and processing it
+		auto EvaluateAtDisplayFrame = [&](int32 DisplayFrame)
+			{
+				FMovieScenePlaybackManager::FContexts Contexts;
+				Manager.UpdateTo(FFrameTime(FFrameNumber(DisplayFrame)), Contexts);
+				for (const FMovieSceneContext& Ctx : Contexts)
+				{
+					Runner->QueueUpdate(Ctx, RootHandle);
+				}
+				Runner->Flush();
+			};
+
+		// Evaluate sequence start
+		EvaluateAtDisplayFrame(0);
+		ModSystem->ProcessModulators(1); // Process modulators by 1 second deltatime to allow fading between values to finish applying
+		float ActualValue = UAudioModulationStatics::GetModulatorValue(TestWorld, VolumeControlBus);
+		UTEST_NEARLY_EQUAL("Starting control bus value", ActualValue, VolumeControlBus->Parameter->ConvertUnitToNormalized(0), UE_SMALL_NUMBER);
+
+		// After the first evaluation the bus system will have created and activated a USoundControlBusMix proxy.
+		// Retrieve it through the entity system linker so we can track its lifecycle.
+		UMovieSceneEntitySystemLinker* Linker = Runner->GetLinker();
+		UTEST_NOT_NULL(TEXT("Failed to get entity system linker."), Linker);
+
+		UMovieSceneAudioControlBusSystem* BusSystem = Linker->FindSystem<UMovieSceneAudioControlBusSystem>();
+		UTEST_NOT_NULL(TEXT("Failed to find audio control bus system."), BusSystem);
+
+		const FAudioControlBusSectionData* VolumeEvaluationData = BusSystem->GetAudioControlBusComponentEvaluationData(VolumeSection);
+		UTEST_NOT_NULL(TEXT("No evaluation data found for control bus section."), VolumeEvaluationData);
+
+		USoundControlBusMix* VolumeActiveMix = VolumeEvaluationData->ControlBusMix.Get();
+		UTEST_NOT_NULL(TEXT("No control bus mix in evaluation data."), VolumeActiveMix);
+
+		const FAudioControlBusSectionData* PitchEvaluationData = BusSystem->GetAudioControlBusComponentEvaluationData(PitchSection);
+		UTEST_NOT_NULL(TEXT("No evaluation data found for control bus section."), PitchEvaluationData);
+
+		USoundControlBusMix* PitchActiveMix = PitchEvaluationData->ControlBusMix.Get();
+		UTEST_NOT_NULL(TEXT("No control bus mix in evaluation data."), PitchActiveMix);
+
+		// DeactivateBusMix removes from ActiveBusMixIds synchronously; IsControlBusMixActive checks that set.
+		// Verify the mix proxy is registered in FAudioModulationSystem while the sequence is playing.
+		UTEST_TRUE("Control bus mix proxy should exist in FAudioModulationSystem during playback", UAudioModulationStatics::IsControlBusMixActive(TestWorld, VolumeActiveMix));
+		UTEST_TRUE("Control bus mix proxy should exist in FAudioModulationSystem during playback", UAudioModulationStatics::IsControlBusMixActive(TestWorld, PitchActiveMix));
+
+		// Stopping and tearing down the template calls UMovieSceneAudioControlBusSystem::OnUnlink()
+		// which calls ClearBusMixes() -> DeactivateBusMix(), removing the ID from ActiveBusMixIds.
+		// ProcessModulators then flushes the processing-thread command that removes the proxy from RefProxies.BusMixes.
+		Player->Stop();
+		EvalTemplate.TearDown();
+		ModSystem->ProcessModulators(0);
+
+		// Verify the mix proxy has been removed from FAudioModulationSystem after the sequence ends.
+		UTEST_FALSE("Control bus mix proxy should be removed from FAudioModulationSystem after sequence stops",	UAudioModulationStatics::IsControlBusMixActive(TestWorld, VolumeActiveMix));
+		UTEST_FALSE("Control bus mix proxy should be removed from FAudioModulationSystem after sequence stops", UAudioModulationStatics::IsControlBusMixActive(TestWorld, PitchActiveMix));
+
+		return true;
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMovieSceneControlBusMixCleanupTest,
+		"System.Engine.AudioModulation.ControlBusTrack.MixCleanupTest",
+		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+		bool FMovieSceneControlBusMixCleanupTest::RunTest(const FString& Parameters)
+	{
+		ULevelSequence* Sequence = CreateTestSequence();
+		UTEST_NOT_NULL(TEXT("Failed to create level sequence."), Sequence);
+
+		USoundControlBus* VolumeControlBus = CreateDefaultVolumeControlBus(Sequence);
+		UTEST_NOT_NULL(TEXT("Failed to create volume control bus."), VolumeControlBus);
+
+		USoundControlBus* FrequencyControlBus = CreateDefaultPitchControlBus(Sequence);
+		UTEST_NOT_NULL(TEXT("Failed to create frequency control bus."), FrequencyControlBus);
+
+		FPreviewScene PreviewScene(FPreviewScene::ConstructionValues().AllowAudioPlayback(true));
+		UWorld* TestWorld = CreateTestWorldAndSystems(PreviewScene);
+
+		// Verify the modulation system is reachable before proceeding
+		AudioModulation::FAudioModulationManager* ModSystem = UAudioModulationStatics::GetModulation(TestWorld);
+		UTEST_NOT_NULL(TEXT("ModSystem not created"), ModSystem);
+
+		// Each mix track drives a single control bus mix
+		USoundControlBusMix* VolumeControlBusMix = CreateDefaultControlBusMix(Sequence, VolumeControlBus);
+		UTEST_NOT_NULL(TEXT("Failed to create volume control bus mix."), VolumeControlBusMix);
+
+		USoundControlBusMix* PitchControlBusMix = CreateDefaultControlBusMix(Sequence, FrequencyControlBus);
+		UTEST_NOT_NULL(TEXT("Failed to create pitch control bus mix."), PitchControlBusMix);
+
+		UMovieScene* MovieScene = SetUpDefaultMovieScene(Sequence);
+		UTEST_NOT_NULL(TEXT("Failed to get MovieScene."), MovieScene);
+
+		ULevelSequencePlayer* Player = NewObject<ULevelSequencePlayer>(GetTransientPackage());
+		UTEST_NOT_NULL(TEXT("Failed to create player."), Player);
+
+		// Add new mix tracks and sections for playing
+		UMovieSceneAudioControlBusMixTrack* VolumeMixTrack = Cast<UMovieSceneAudioControlBusMixTrack>(MovieScene->AddTrack(UMovieSceneAudioControlBusMixTrack::StaticClass()));
+		UTEST_NOT_NULL(TEXT("Failed to add control bus mix track."), VolumeMixTrack);
+
+		UMovieSceneAudioControlBusMixSection* VolumeSection = Cast<UMovieSceneAudioControlBusMixSection>(VolumeMixTrack->AddNewControlBusMix(VolumeControlBusMix));
+		UTEST_NOT_NULL(TEXT("Failed to add control bus mix section."), VolumeSection);
+
+		UMovieSceneAudioControlBusMixTrack* PitchMixTrack = Cast<UMovieSceneAudioControlBusMixTrack>(MovieScene->AddTrack(UMovieSceneAudioControlBusMixTrack::StaticClass()));
+		UTEST_NOT_NULL(TEXT("Failed to add control bus mix track."), PitchMixTrack);
+
+		UMovieSceneAudioControlBusMixSection* PitchSection = Cast<UMovieSceneAudioControlBusMixSection>(PitchMixTrack->AddNewControlBusMix(PitchControlBusMix));
+		UTEST_NOT_NULL(TEXT("Failed to add control bus mix section."), PitchSection);
+
+		// Set up a track section that enables for the whole track and will evaluate as false once the track ends
+		const TArray<FFrameNumber> ToggleTimes = { FFrameNumber(StartTick), FFrameNumber(DurationTicks) };
+		const TArray<bool> ToggleValues = { true, false };
+		VolumeSection->BusValue.AddKeys(ToggleTimes, ToggleValues);
+		PitchSection->BusValue.AddKeys(ToggleTimes, ToggleValues);
+
+		// Init world and sequence
+		Player->InitializeForTick(TestWorld);
+		Player->Initialize(Sequence, TestWorld->PersistentLevel, FLevelSequenceCameraSettings{});
+
+		FMovieSceneRootEvaluationTemplateInstance& EvalTemplate = Player->GetEvaluationTemplate();
+
+		FRootInstanceHandle RootHandle = EvalTemplate.GetRootInstanceHandle();
+		TSharedPtr<FMovieSceneEntitySystemRunner> Runner = EvalTemplate.GetRunner();
+
+		// Init the manager to mark the sequence as playing so it evaluates
+		FMovieScenePlaybackManager Manager(Sequence);
+		Manager.SetPlaybackStatus(EMovieScenePlayerStatus::Playing);
+
+		// Handles updating the sequence to a given frame and processing it
+		auto EvaluateAtDisplayFrame = [&](int32 DisplayFrame)
+			{
+				FMovieScenePlaybackManager::FContexts Contexts;
+				Manager.UpdateTo(FFrameTime(FFrameNumber(DisplayFrame)), Contexts);
+				for (const FMovieSceneContext& Ctx : Contexts)
+				{
+					Runner->QueueUpdate(Ctx, RootHandle);
+				}
+				Runner->Flush();
+			};
+
+		// Evaluate sequence start so the mix system activates the bus mixes.
+		EvaluateAtDisplayFrame(0);
+		ModSystem->ProcessModulators(1); // Process modulators by 1 second deltatime to allow the mix activation to apply
+
+		// After evaluation the mix system will have activated each USoundControlBusMix.
+		// Retrieve the tracked mixes through the entity system linker so we can confirm their lifecycle.
+		UMovieSceneEntitySystemLinker* Linker = Runner->GetLinker();
+		UTEST_NOT_NULL(TEXT("Failed to get entity system linker."), Linker);
+
+		UMovieSceneAudioControlBusMixSystem* MixSystem = Linker->FindSystem<UMovieSceneAudioControlBusMixSystem>();
+		UTEST_NOT_NULL(TEXT("Failed to find audio control bus mix system."), MixSystem);
+
+		const UE::MovieScene::AudioControlBusMixSectionData* VolumeSectionData = MixSystem->GetSectionData(FObjectKey(VolumeSection));
+		UTEST_NOT_NULL(TEXT("No evaluation data found for control bus volume mix section."), VolumeSectionData);
+
+		USoundControlBusMix* VolumeActiveMix = VolumeSectionData->ControlBusMix.Get();
+		UTEST_NOT_NULL(TEXT("No control bus volume mix in evaluation data."), VolumeActiveMix);
+
+		const UE::MovieScene::AudioControlBusMixSectionData* PitchSectionData = MixSystem->GetSectionData(FObjectKey(PitchSection));
+		UTEST_NOT_NULL(TEXT("No evaluation data found for control bus pitch mix section."), PitchSectionData);
+
+		USoundControlBusMix* PitchActiveMix = PitchSectionData->ControlBusMix.Get();
+		UTEST_NOT_NULL(TEXT("No control bus pitch mix in evaluation data."), PitchActiveMix);
+
+		// ActivateBusMix adds to ActiveBusMixIds synchronously; IsControlBusMixActive checks that set.
+		// Verify each mix is registered in FAudioModulationSystem while the toggle is on.
+		UTEST_TRUE("Control bus volume mix should be active in FAudioModulationSystem during playback", UAudioModulationStatics::IsControlBusMixActive(TestWorld, VolumeActiveMix));
+		UTEST_TRUE("Control bus pitch mix should be active in FAudioModulationSystem during playback", UAudioModulationStatics::IsControlBusMixActive(TestWorld, PitchActiveMix));
+
+		// Evaluate the end of the sequence, where the toggle keys off.
+		EvaluateAtDisplayFrame(DisplayRate * 10);
+		ModSystem->ProcessModulators(1);
+
+		// Tear everything down to clean up the test
+		Player->Stop();
+		EvalTemplate.TearDown();
+		ModSystem->ProcessModulators(0);
+
+		// Verify each mix has been removed from FAudioModulationSystem after the toggle turns off.
+		UTEST_FALSE("Control bus volume mix should be removed from FAudioModulationSystem after the toggle turns off", UAudioModulationStatics::IsControlBusMixActive(TestWorld, VolumeActiveMix));
+		UTEST_FALSE("Control bus pitch mix should be removed from FAudioModulationSystem after the toggle turns off", UAudioModulationStatics::IsControlBusMixActive(TestWorld, PitchActiveMix));
+
+		return true;
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMovieSceneControlBusMixTest,
+		"System.Engine.AudioModulation.ControlBusTrack.MixTrackTest",
+		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+		bool FMovieSceneControlBusMixTest::RunTest(const FString& Parameters)
+	{
+		ULevelSequence* Sequence = CreateTestSequence();
+		UTEST_NOT_NULL(TEXT("Failed to create level sequence."), Sequence);
+
+		USoundControlBus* ControlBus = CreateDefaultVolumeControlBus(Sequence);
+		UTEST_NOT_NULL(TEXT("Failed to create control bus."), ControlBus);
+
+		FPreviewScene PreviewScene(FPreviewScene::ConstructionValues().AllowAudioPlayback(true));
+		UWorld* TestWorld = CreateTestWorldAndSystems(PreviewScene);
+
+		// Verify the modulation system is reachable before proceeding
+		AudioModulation::FAudioModulationManager* ModSystem = UAudioModulationStatics::GetModulation(TestWorld);
+		UTEST_NOT_NULL(TEXT("ModSystem not created"), ModSystem);
+
+		USoundControlBusMix* ControlBusMix = CreateDefaultControlBusMix(Sequence, ControlBus);
+		UTEST_NOT_NULL(TEXT("Failed to create control bus mix."), ControlBusMix);
+
+		UMovieScene* MovieScene = SetUpDefaultMovieScene(Sequence);
+		UTEST_NOT_NULL(TEXT("Failed to get MovieScene."), MovieScene);
+
+		ULevelSequencePlayer* Player = NewObject<ULevelSequencePlayer>(GetTransientPackage());
+		UTEST_NOT_NULL(TEXT("Failed to create player."), Player);
+
+		// Add a mix track and section to toggle the mix during playback
+		UMovieSceneAudioControlBusMixTrack* MixTrack = Cast<UMovieSceneAudioControlBusMixTrack>(MovieScene->AddTrack(UMovieSceneAudioControlBusMixTrack::StaticClass()));
+		UTEST_NOT_NULL(TEXT("Failed to add control bus mix track."), MixTrack);
+
+		UMovieSceneAudioControlBusMixSection* Section = Cast<UMovieSceneAudioControlBusMixSection>(MixTrack->AddNewControlBusMix(ControlBusMix));
+		UTEST_NOT_NULL(TEXT("Failed to add control bus mix section."), Section);
+
+		// Set up a short section where the mix will be active and then off by default after that
+		const TArray<FFrameNumber> ToggleTimes = { FFrameNumber(0), FFrameNumber((int32)(DurationTicks * 0.5f)) };
+		const TArray<bool> ToggleValues = { true, false };
+		Section->BusValue.AddKeys(ToggleTimes, ToggleValues);
+		Section->BusValue.SetDefault(false);
+
+		// Init world and sequence
+		Player->InitializeForTick(TestWorld);
+		Player->Initialize(Sequence, TestWorld->PersistentLevel, FLevelSequenceCameraSettings{});
+
+		FMovieSceneRootEvaluationTemplateInstance& EvalTemplate = Player->GetEvaluationTemplate();
+
+		FRootInstanceHandle RootHandle = EvalTemplate.GetRootInstanceHandle();
+		TSharedPtr<FMovieSceneEntitySystemRunner> Runner = EvalTemplate.GetRunner();
+
+		// Init the manager to mark the sequence as playing so it evaluates
+		FMovieScenePlaybackManager Manager(Sequence);
+		Manager.SetPlaybackStatus(EMovieScenePlayerStatus::Playing);
+
+		// Handles updating the sequence to a given frame and processing it
+		auto EvaluateAtDisplayFrame = [&](int32 DisplayFrame)
+			{
+				FMovieScenePlaybackManager::FContexts Contexts;
+				Manager.UpdateTo(FFrameTime(FFrameNumber(DisplayFrame)), Contexts);
+				for (const FMovieSceneContext& Ctx : Contexts)
+				{
+					Runner->QueueUpdate(Ctx, RootHandle);
+				}
+				Runner->Flush();
+			};
+
+		// The default normalized value of the bus parameter, queried when no mix is active.
+		const float DefaultNormalizedValue = ControlBus->Parameter->ConvertUnitToNormalized(ControlBus->Parameter->GetUnitDefault());
+
+		// Evaluate the start of the sequence so the mix system activates the mix. The mix system is scheduled after
+		// the bool channel evaluator (see UMovieSceneAudioControlBusMixSystem's constructor), so a single evaluation
+		// reads the up-to-date toggle result and activates the mix.
+		EvaluateAtDisplayFrame(0);
+		ModSystem->ProcessModulators(1); // Process modulators by 1 second deltatime to allow the mix attack fade to finish
+
+		// While the mix is active the modulator value should be driven to the mix stage value.
+		const float ActivatedValue = UAudioModulationStatics::GetModulatorValue(TestWorld, ControlBus);
+		UTEST_NEARLY_EQUAL("Modulator value while mix active", ActivatedValue, MixStageTargetValue, UE_SMALL_NUMBER);
+
+		// The activated value should differ from the default value, proving the mix changed the modulation value.
+		UTEST_TRUE("Modulator value should change when the mix is activated", FMath::Abs(ActivatedValue - DefaultNormalizedValue) > UE_KINDA_SMALL_NUMBER);
+
+		// Evaluate past the active section so the toggle reads false and the mix system deactivates the mix.
+		EvaluateAtDisplayFrame((int32)(DurationTicks * 0.6f));
+
+		// Deactivation requires two processing passes: in FModulatorBusMixProxy::Update the stage value is sampled
+		// and mixed into the bus before the Release fade is reconfigured toward the bus default, so the first pass
+		// still mixes in the full stage target. The second pass advances (and, with the 0.1s release time, finishes)
+		// the release fade back to the parameter default.
+		ModSystem->ProcessModulators(1); // Pass 1: proxy enters Stopping and configures the release toward the default
+		ModSystem->ProcessModulators(1); // Pass 2: release fade advances to the bus parameter default
+
+		// With the mix deactivated the modulator value should return to the bus parameter's default.
+		const float DeactivatedValue = UAudioModulationStatics::GetModulatorValue(TestWorld, ControlBus);
+		UTEST_NEARLY_EQUAL("Modulator value after mix deactivated", DeactivatedValue, DefaultNormalizedValue, UE_SMALL_NUMBER);
+
+		// Tear everything down to clean up the test
+		Player->Stop();
+		EvalTemplate.TearDown();
+		ModSystem->ProcessModulators(0);
+
+		return true;
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMovieSceneControlBusCombinedTracksTest,
+		"System.Engine.AudioModulation.ControlBusTrack.CombinedTracksTest",
+		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+		bool FMovieSceneControlBusCombinedTracksTest::RunTest(const FString& Parameters)
+	{
+		// This test exercises a control bus track and two control bus mix tracks whose sections all overlap in time.
+		// The control bus track drives its bus value across the whole duration, while each mix track toggles its mix
+		// on and off at a different point. We verify:
+		//   1. The control bus track value changes as expected for the whole duration.
+		//   2. Mix A interacts with the same volume parameter as the control bus track, confirm when on we see the volume values multiplied
+		//   3. Mix B drives its bus while active and returns to the bus default once its section toggles it off.
+		//   4. Each mix is deactivated (cleaned up) at the point its section turns it off, not just at the end.
+		//   5. All tracks/mixes are cleaned up when the sequence stops.
+
+		ULevelSequence* Sequence = CreateTestSequence();
+		UTEST_NOT_NULL(TEXT("Failed to create level sequence."), Sequence);
+
+		// Create a set of busses to use for interactions
+		USoundControlBus* TrackControlBus = CreateDefaultVolumeControlBus(Sequence);
+		UTEST_NOT_NULL(TEXT("Failed to create track control bus."), TrackControlBus);
+
+		USoundControlBus* MixControlBusB = CreateDefaultPitchControlBus(Sequence);
+		UTEST_NOT_NULL(TEXT("Failed to create mix control bus B."), MixControlBusB);
+
+		FPreviewScene PreviewScene(FPreviewScene::ConstructionValues().AllowAudioPlayback(true));
+		UWorld* TestWorld = CreateTestWorldAndSystems(PreviewScene);
+
+		// Verify the modulation system is reachable before proceeding
+		AudioModulation::FAudioModulationManager* ModSystem = UAudioModulationStatics::GetModulation(TestWorld);
+		UTEST_NOT_NULL(TEXT("ModSystem not created"), ModSystem);
+
+		// Create two mixes for the overlapping mix tracks, MixA uses the same control bus asset as the control bus track to test interactions
+		USoundControlBusMix* ControlBusMixA = CreateDefaultControlBusMix(Sequence, TrackControlBus);
+		UTEST_NOT_NULL(TEXT("Failed to create control bus mix A."), ControlBusMixA);
+
+		USoundControlBusMix* ControlBusMixB = CreateDefaultControlBusMix(Sequence, MixControlBusB);
+		UTEST_NOT_NULL(TEXT("Failed to create control bus mix B."), ControlBusMixB);
+
+		UMovieScene* MovieScene = SetUpDefaultMovieScene(Sequence);
+		UTEST_NOT_NULL(TEXT("Failed to get MovieScene."), MovieScene);
+
+		ULevelSequencePlayer* Player = NewObject<ULevelSequencePlayer>(GetTransientPackage());
+		UTEST_NOT_NULL(TEXT("Failed to create player."), Player);
+
+		// Create a control bus track that modifies volume across the whole track
+		UMovieSceneAudioControlBusTrack* BusTrack = Cast<UMovieSceneAudioControlBusTrack>(MovieScene->AddTrack(UMovieSceneAudioControlBusTrack::StaticClass()));
+		UTEST_NOT_NULL(TEXT("Failed to add control bus track."), BusTrack);
+
+		UMovieSceneAudioControlBusSection* TrackSection = Cast<UMovieSceneAudioControlBusSection>(BusTrack->AddNewControlBus(TrackControlBus));
+		UTEST_NOT_NULL(TEXT("Failed to add control bus section."), TrackSection);
+
+		TrackSection->BusValue.SetDefault(0.0f);
+
+		// Mix track A: mix turns ON at 10% and OFF at 40% of the duration.
+		UMovieSceneAudioControlBusMixTrack* MixTrackA = Cast<UMovieSceneAudioControlBusMixTrack>(MovieScene->AddTrack(UMovieSceneAudioControlBusMixTrack::StaticClass()));
+		UTEST_NOT_NULL(TEXT("Failed to add control bus mix track A."), MixTrackA);
+
+		UMovieSceneAudioControlBusMixSection* MixSectionA = Cast<UMovieSceneAudioControlBusMixSection>(MixTrackA->AddNewControlBusMix(ControlBusMixA));
+		UTEST_NOT_NULL(TEXT("Failed to add control bus mix section A."), MixSectionA);
+
+		// Mix track B: mix stays OFF until 30% of the duration, turns ON, then OFF again at 70%.
+		UMovieSceneAudioControlBusMixTrack* MixTrackB = Cast<UMovieSceneAudioControlBusMixTrack>(MovieScene->AddTrack(UMovieSceneAudioControlBusMixTrack::StaticClass()));
+		UTEST_NOT_NULL(TEXT("Failed to add control bus mix track B."), MixTrackB);
+
+		UMovieSceneAudioControlBusMixSection* MixSectionB = Cast<UMovieSceneAudioControlBusMixSection>(MixTrackB->AddNewControlBusMix(ControlBusMixB));
+		UTEST_NOT_NULL(TEXT("Failed to add control bus mix section B."), MixSectionB);
+
+		// Set up the keyframes for the entire duration of the control bus track
+		const TArray<FFrameNumber> TrackFrameTimes = { FFrameNumber(StartTick), FFrameNumber(DurationTicks) };
+		FMovieSceneFloatValue TrackStartValue(0.0f);
+		TrackStartValue.InterpMode = RCIM_Linear;
+		FMovieSceneFloatValue TrackEndValue(-60.0f);
+		TrackEndValue.InterpMode = RCIM_Linear;
+		const TArray<FMovieSceneFloatValue> TrackFrameValues = { TrackStartValue, TrackEndValue };
+		TrackSection->BusValue.Set(TrackFrameTimes, TrackFrameValues);
+
+		// Set up tick positions for the mix track toggles
+		const int32 MixAOnTick = (int32)(DurationTicks * 0.1f); // Mix A turns on here
+		const int32 MixAOffTick = (int32)(DurationTicks * 0.4f); // Mix A turns off here
+		const int32 MixBOnTick = (int32)(DurationTicks * 0.3f);  // Mix B turns on here
+		const int32 MixBOffTick = (int32)(DurationTicks * 0.7f); // Mix B turns off here
+
+		// Mix A: OFF [0, 10%), ON [10%, 40%), OFF afterwards.
+		const TArray<FFrameNumber> MixAToggleTimes = { FFrameNumber(StartTick), FFrameNumber(MixAOnTick), FFrameNumber(MixAOffTick) };
+		const TArray<bool> MixAToggleValues = { false, true, false };
+		MixSectionA->BusValue.AddKeys(MixAToggleTimes, MixAToggleValues);
+		MixSectionA->BusValue.SetDefault(false);
+
+		// Mix B: OFF [0, 30%), ON [30%, 70%), OFF afterwards.
+		const TArray<FFrameNumber> MixBToggleTimes = { FFrameNumber(StartTick), FFrameNumber(MixBOnTick), FFrameNumber(MixBOffTick) };
+		const TArray<bool> MixBToggleValues = { false, true, false };
+		MixSectionB->BusValue.AddKeys(MixBToggleTimes, MixBToggleValues);
+		MixSectionB->BusValue.SetDefault(false);
+
+		// Init world and sequence
+		Player->InitializeForTick(TestWorld);
+		Player->Initialize(Sequence, TestWorld->PersistentLevel, FLevelSequenceCameraSettings{});
+
+		FMovieSceneRootEvaluationTemplateInstance& EvalTemplate = Player->GetEvaluationTemplate();
+
+		FRootInstanceHandle RootHandle = EvalTemplate.GetRootInstanceHandle();
+		TSharedPtr<FMovieSceneEntitySystemRunner> Runner = EvalTemplate.GetRunner();
+
+		// Init the manager to mark the sequence as playing so it evaluates
+		FMovieScenePlaybackManager Manager(Sequence);
+		Manager.SetPlaybackStatus(EMovieScenePlayerStatus::Playing);
+
+		// Handles updating the sequence to a given frame and processing it
+		auto EvaluateAtDisplayFrame = [&](int32 DisplayFrame)
+			{
+				FMovieScenePlaybackManager::FContexts Contexts;
+				Manager.UpdateTo(FFrameTime(FFrameNumber(DisplayFrame)), Contexts);
+				for (const FMovieSceneContext& Ctx : Contexts)
+				{
+					Runner->QueueUpdate(Ctx, RootHandle);
+				}
+				Runner->Flush();
+			};
+
+		// Cache the default values for comparison later
+		const float MixBusADefault = TrackControlBus->Parameter->ConvertUnitToNormalized(TrackControlBus->Parameter->GetUnitDefault()); // Set our default to match the control bus track
+		const float MixBusBDefault = MixControlBusB->Parameter->ConvertUnitToNormalized(MixControlBusB->Parameter->GetUnitDefault());
+
+		// Evaluate the start of the sequence
+		EvaluateAtDisplayFrame(0);
+		ModSystem->ProcessModulators(1);
+
+		// Retrieve the systems for evaluation
+		UMovieSceneEntitySystemLinker* Linker = Runner->GetLinker();
+		UTEST_NOT_NULL(TEXT("Failed to get entity system linker."), Linker);
+
+		UMovieSceneAudioControlBusSystem* BusSystem = Linker->FindSystem<UMovieSceneAudioControlBusSystem>();
+		UTEST_NOT_NULL(TEXT("Failed to find audio control bus system."), BusSystem);
+
+		UMovieSceneAudioControlBusMixSystem* MixSystem = Linker->FindSystem<UMovieSceneAudioControlBusMixSystem>();
+		UTEST_NOT_NULL(TEXT("Failed to find audio control bus mix system."), MixSystem);
+
+		// Get the generated mix for the control bus track
+		const FAudioControlBusSectionData* TrackEvaluationData = BusSystem->GetAudioControlBusComponentEvaluationData(TrackSection);
+		UTEST_NOT_NULL(TEXT("No evaluation data found for control bus track section."), TrackEvaluationData);
+
+		USoundControlBusMix* TrackActiveMix = TrackEvaluationData->ControlBusMix.Get();
+		UTEST_NOT_NULL(TEXT("No control bus mix in track evaluation data."), TrackActiveMix);
+
+		// Get the active mix for the mix tracks
+		const UE::MovieScene::AudioControlBusMixSectionData* MixSectionDataA = MixSystem->GetSectionData(FObjectKey(MixSectionA));
+		UTEST_NOT_NULL(TEXT("No evaluation data found for mix section A."), MixSectionDataA);
+
+		USoundControlBusMix* MixActiveA = MixSectionDataA->ControlBusMix.Get();
+		UTEST_NOT_NULL(TEXT("No control bus mix in mix section A evaluation data."), MixActiveA);
+
+		const UE::MovieScene::AudioControlBusMixSectionData* MixSectionDataB = MixSystem->GetSectionData(FObjectKey(MixSectionB));
+		UTEST_NOT_NULL(TEXT("No evaluation data found for mix section B."), MixSectionDataB);
+
+		USoundControlBusMix* MixActiveB = MixSectionDataB->ControlBusMix.Get();
+		UTEST_NOT_NULL(TEXT("No control bus mix in mix section B evaluation data."), MixActiveB);
+
+		// Get current modulator values
+
+		// The track should start at the default value of 1
+		float TrackValue = UAudioModulationStatics::GetModulatorValue(TestWorld, TrackControlBus);
+		UTEST_NEARLY_EQUAL("Track value at start", TrackValue, 1, UE_SMALL_NUMBER);
+
+		float MixValueA = UAudioModulationStatics::GetModulatorValue(TestWorld, TrackControlBus);
+		UTEST_NEARLY_EQUAL("Mix A bus value while inactive at start", MixValueA, 1, UE_SMALL_NUMBER);
+
+		float MixValueB = UAudioModulationStatics::GetModulatorValue(TestWorld, MixControlBusB);
+		UTEST_NEARLY_EQUAL("Mix B bus value while inactive at start", MixValueB, MixBusBDefault, UE_SMALL_NUMBER);
+
+		// Verify that the mixes are in the correct toggle states on start
+		UTEST_FALSE("Mix A should be inactive at start", UAudioModulationStatics::IsControlBusMixActive(TestWorld, MixActiveA));
+		UTEST_FALSE("Mix B should be inactive at start", UAudioModulationStatics::IsControlBusMixActive(TestWorld, MixActiveB));
+
+		// Evaluate 20% into the sequence
+		EvaluateAtDisplayFrame((int32)(DisplayRate * 10 * 0.2f));
+		ModSystem->ProcessModulators(1);
+
+		// Verify the states match what is expected with volume, and the mix toggles match what is expected
+		// We expect the bus track and mix track to have the same value which is the mix target value and the current bus track value multiplied
+		TrackValue = UAudioModulationStatics::GetModulatorValue(TestWorld, TrackControlBus);
+		UTEST_NEARLY_EQUAL("Track value at 20%", TrackValue, TrackControlBus->Parameter->ConvertUnitToNormalized(-12) * MixStageTargetValue, UE_SMALL_NUMBER);
+
+		MixValueA = UAudioModulationStatics::GetModulatorValue(TestWorld, TrackControlBus);
+		UTEST_NEARLY_EQUAL("Mix A bus value while active at 20%", MixValueA, TrackControlBus->Parameter->ConvertUnitToNormalized(-12)* MixStageTargetValue, UE_SMALL_NUMBER);
+
+		MixValueB = UAudioModulationStatics::GetModulatorValue(TestWorld, MixControlBusB);
+		UTEST_NEARLY_EQUAL("Mix B bus value while inactive at 20%", MixValueB, MixBusBDefault, UE_SMALL_NUMBER);
+
+		UTEST_TRUE("Mix A should still be active at 20%", UAudioModulationStatics::IsControlBusMixActive(TestWorld, MixActiveA));
+		UTEST_FALSE("Mix B should still be inactive at 20%", UAudioModulationStatics::IsControlBusMixActive(TestWorld, MixActiveB));
+
+		// Evaluate 45% into the sequence
+		EvaluateAtDisplayFrame((int32)(DisplayRate * 10 * 0.45f));
+
+		// Deactivating mix A needs two processing passes for the release fade to return the bus to its default; the
+		// first pass still mixes in the stage value while configuring the release, the second advances it to default.
+		// Mix B's attack fade completes within these passes as well.
+		ModSystem->ProcessModulators(1);
+		ModSystem->ProcessModulators(1);
+
+		TrackValue = UAudioModulationStatics::GetModulatorValue(TestWorld, TrackControlBus);
+		UTEST_NEARLY_EQUAL("Track value at 45%", TrackValue, TrackControlBus->Parameter->ConvertUnitToNormalized(-27), UE_SMALL_NUMBER);
+
+		// Mix A has been toggled off - its bus should have returned to the parameter default and the mix cleaned up.
+		// With the mix disabled no longer applying the 0.5 volume multiplier we now expect to just see the volume value from the control bus track
+		MixValueA = UAudioModulationStatics::GetModulatorValue(TestWorld, TrackControlBus);
+		UTEST_NEARLY_EQUAL("Mix A bus value after its section turns it off", MixValueA, TrackControlBus->Parameter->ConvertUnitToNormalized(-27), UE_SMALL_NUMBER);
+		UTEST_FALSE("Mix A should be deactivated after its section turns it off", UAudioModulationStatics::IsControlBusMixActive(TestWorld, MixActiveA));
+
+		// Mix B has been toggled on - its bus should now be driven to the stage value and the mix active.
+		MixValueB = UAudioModulationStatics::GetModulatorValue(TestWorld, MixControlBusB);
+		UTEST_NEARLY_EQUAL("Mix B bus value while active at 45%", MixValueB, MixStageTargetValue, UE_SMALL_NUMBER);
+		UTEST_TRUE("Mix B should be active at 45%", UAudioModulationStatics::IsControlBusMixActive(TestWorld, MixActiveB));
+
+		// Evaluate 80% into the sequence
+		EvaluateAtDisplayFrame((int32)(DisplayRate * 10 * 0.8f));
+		ModSystem->ProcessModulators(1);
+		ModSystem->ProcessModulators(1);
+
+		TrackValue = UAudioModulationStatics::GetModulatorValue(TestWorld, TrackControlBus);
+		UTEST_NEARLY_EQUAL("Track value at 80%", TrackValue, TrackControlBus->Parameter->ConvertUnitToNormalized(-48), UE_SMALL_NUMBER);
+
+		// We confirm again that the mix track and bus track have the same value as only one is on
+		MixValueA = UAudioModulationStatics::GetModulatorValue(TestWorld, TrackControlBus);
+		UTEST_NEARLY_EQUAL("Mix A bus value still deactivated at 80%", MixValueA, TrackControlBus->Parameter->ConvertUnitToNormalized(-48), UE_SMALL_NUMBER);
+		UTEST_FALSE("Mix A should still be deactivated at 80%", UAudioModulationStatics::IsControlBusMixActive(TestWorld, MixActiveA));
+
+		MixValueB = UAudioModulationStatics::GetModulatorValue(TestWorld, MixControlBusB);
+		UTEST_NEARLY_EQUAL("Mix B bus value after its section turns it off", MixValueB, MixBusBDefault, UE_SMALL_NUMBER);
+		UTEST_FALSE("Mix B should be deactivated after its section turns it off", UAudioModulationStatics::IsControlBusMixActive(TestWorld, MixActiveB));
+
+		// The control bus track's mix drives its bus for the entire duration, so it should still be active here.
+		UTEST_TRUE("Track control bus mix should still be active during playback", UAudioModulationStatics::IsControlBusMixActive(TestWorld, TrackActiveMix));
+
+		// Teardown and cleanup
+		Player->Stop();
+		EvalTemplate.TearDown();
+		ModSystem->ProcessModulators(0);
+
+		UTEST_FALSE("Track control bus mix should be removed after the sequence stops", UAudioModulationStatics::IsControlBusMixActive(TestWorld, TrackActiveMix));
+		UTEST_FALSE("Mix A should be removed after the sequence stops", UAudioModulationStatics::IsControlBusMixActive(TestWorld, MixActiveA));
+		UTEST_FALSE("Mix B should be removed after the sequence stops", UAudioModulationStatics::IsControlBusMixActive(TestWorld, MixActiveB));
 
 		return true;
 	}
