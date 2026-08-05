@@ -20,6 +20,9 @@
 namespace UE::Editor::AssetData
 {
 	inline static const FName MappingDomain = "Asset";
+
+	// Relation connecting a row to the TEDS row of the asset it refers to (Subject = referring row, Object = asset row).
+	inline static const FName VerseTypeAssetRelationName = "VerseTypeAsset";
 }
 
 USTRUCT()

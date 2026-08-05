@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Delegates/Delegate.h"
 #include "Modules/ModuleInterface.h"
 
 class UStruct;
@@ -26,10 +27,17 @@ namespace UE::Editor::DataStorage::TypeInfo
 
 		TEDSTYPEINFO_API void AddTypeInfo(const UStruct* Type);
 
+		/**
+		 * Broadcast whenever new type info rows are added to TEDS
+		 */
+		TEDSTYPEINFO_API FSimpleMulticastDelegate& OnTypeInfoPopulated();
+
 		void SetTypeInfoFactoryEnabled() { bTypeInfoFactoryEnabled = true; }
+		void NotifyTypeInfoPopulated() { OnTypeInfoPopulatedDelegate.Broadcast(); }
 
 	private:
 
+		FSimpleMulticastDelegate OnTypeInfoPopulatedDelegate;
 		bool bTypeInfoFactoryEnabled = false;
 		bool bDataStorageFeaturesEnabled = false;
 	};

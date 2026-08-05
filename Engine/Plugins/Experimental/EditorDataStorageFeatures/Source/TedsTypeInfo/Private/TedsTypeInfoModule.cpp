@@ -144,6 +144,11 @@ namespace UE::Editor::DataStorage::TypeInfo
 			TypeInfoFactory->AddTypeInfo(*DataStorage, Type);
 		}
 	}
-} // namespace UE::Editor::TypeData
+
+	FSimpleMulticastDelegate& FTedsTypeInfoModule::OnTypeInfoPopulated()
+	{
+		return OnTypeInfoPopulatedDelegate;
+	}
+} // namespace UE::Editor::DataStorage::TypeInfo
 
 IMPLEMENT_MODULE(UE::Editor::DataStorage::TypeInfo::FTedsTypeInfoModule, TedsTypeInfo);

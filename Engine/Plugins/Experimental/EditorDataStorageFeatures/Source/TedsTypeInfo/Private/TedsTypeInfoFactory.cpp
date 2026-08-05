@@ -183,6 +183,7 @@ UE::Editor::DataStorage::RowHandle UTypeInfoFactory::AddTypeInfo(UE::Editor::Dat
 	{
 		DataStorage.ActivateQueries(TypeInfo::ClassSetupActionName);
 		DataStorage.ActivateQueries(TypeInfo::PostClassSetupActionName);
+		TypeInfo::FTedsTypeInfoModule::GetChecked().NotifyTypeInfoPopulated();
 	}
 
 	return NewRow;
@@ -226,6 +227,7 @@ void UTypeInfoFactory::PopulateTypeInfo()
 
 	DataStorage->ActivateQueries(TypeInfo::ClassSetupActionName);
 	DataStorage->ActivateQueries(TypeInfo::PostClassSetupActionName);
+	TypeInfo::FTedsTypeInfoModule::GetChecked().NotifyTypeInfoPopulated();
 }
 
 bool UTypeInfoFactory::TryAddTypeInfo(UE::Editor::DataStorage::ICoreProvider& DataStorage, const UStruct* InTypeInfo,
