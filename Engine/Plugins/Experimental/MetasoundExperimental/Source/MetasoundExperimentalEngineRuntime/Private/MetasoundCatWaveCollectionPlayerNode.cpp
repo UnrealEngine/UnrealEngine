@@ -107,13 +107,13 @@ namespace Metasound::WaveCollectionPlayer
 
 		FWaveCollectionPlayerOperatorData() = default;
 
-		int32                         MaxVoices    = 2;
-		ECatWaveCollectionPlayerFormatChooser   Format       = ECatWaveCollectionPlayerFormatChooser::SourceAuto;
-		FName                         CustomFormat = TEXT("Cat:Stereo2Dot0");
-		ECatWaveCollectionPlayerPlaybackType    PlaybackType = ECatWaveCollectionPlayerPlaybackType::Index;
-		ECatWaveCollectionPlayerPlaybackMode    PlaybackMode = ECatWaveCollectionPlayerPlaybackMode::Standard;
+		int32                                      MaxVoices    = 2;
+		EMetasoundChannelAgnosticNodeFormatChooser Format       = EMetasoundChannelAgnosticNodeFormatChooser::Source;
+		FName                                      CustomFormat = "Cat:Stereo2Dot0";
+		ECatWaveCollectionPlayerPlaybackType       PlaybackType = ECatWaveCollectionPlayerPlaybackType::Index;
+		ECatWaveCollectionPlayerPlaybackMode       PlaybackMode = ECatWaveCollectionPlayerPlaybackMode::Standard;
 	};
-	const FLazyName FWaveCollectionPlayerOperatorData::OperatorDataTypeName = TEXT("FWaveCollectionPlayerOperatorData");
+	const FLazyName FWaveCollectionPlayerOperatorData::OperatorDataTypeName = "FWaveCollectionPlayerOperatorData";
 
 	// ---------------------------------------------------------------------
 	// Vertex-interface construction. Shape depends on configuration.
@@ -349,7 +349,7 @@ namespace Metasound::WaveCollectionPlayer
 	// ---------------------------------------------------------------------
 	// Format resolution. Runs at bind time 
 	// ---------------------------------------------------------------------
-	static const FName WaveCollectionPlayerFormatNotSupportedErrorType = TEXT("WaveCollectionPlayerFormatNotSupported");
+	static const FName WaveCollectionPlayerFormatNotSupportedErrorType = "WaveCollectionPlayerFormatNotSupported";
 
 	static FName ResolveOutputFormat(
 		const FWaveCollectionPlayerOperatorData& Config,
@@ -359,7 +359,7 @@ namespace Metasound::WaveCollectionPlayer
 	{
 		switch (Config.Format)
 		{
-		case ECatWaveCollectionPlayerFormatChooser::Custom:
+		case EMetasoundChannelAgnosticNodeFormatChooser::Custom:
 		{
 			if (!IsSupportedCatFormat(Config.CustomFormat))
 			{
@@ -376,19 +376,23 @@ namespace Metasound::WaveCollectionPlayer
 								"Wave Player Collection: Custom format '{0}' is not in the supported set (Mono / Stereo / Quad / 5.1 / 7.1). Falling back to Stereo."),
 							FText::FromName(Config.CustomFormat)));
 				}
+				UE_LOGF(LogWaveCollectionPlayer, Verbose, "Custom format '%ls' is unsupported; using Cat:Stereo2Dot0", *Config.CustomFormat.ToString());
 				return TEXT("Cat:Stereo2Dot0");
 			}
+			UE_LOGF(LogWaveCollectionPlayer, Verbose, "Custom format '%ls'", *Config.CustomFormat.ToString());
 			return Config.CustomFormat;
 		}
 
-		case ECatWaveCollectionPlayerFormatChooser::Auto:
+		case EMetasoundChannelAgnosticNodeFormatChooser::Auto:
 		{
 			// Iterate the bound container's entries and clamp the largest channel
 			// count to the supported format set. 
 			int32 LargestChannelCount = 1;
+			int32 NumEntries = 0;
 			if (ContainerProxy.IsValid())
 			{
 				const FCatSoundWaveContainerData& Data = ContainerProxy->GetData();
+				NumEntries = Data.Entries.Num();
 				for (const FCatSoundWaveContainerData::FEntry& Entry : Data.Entries)
 				{
 					if (Entry.SoundWave.IsValid())
@@ -397,23 +401,27 @@ namespace Metasound::WaveCollectionPlayer
 					}
 				}
 			}
-			return NumChannelsToCatFormat(LargestChannelCount);
+			const FName AutoFormat = NumChannelsToCatFormat(LargestChannelCount);
+			UE_LOGF(LogWaveCollectionPlayer, Verbose, "Auto format '%ls' from %d container entries, largest %d channels", *AutoFormat.ToString(), NumEntries, LargestChannelCount);
+			return AutoFormat;
 		}
 
-		case ECatWaveCollectionPlayerFormatChooser::SourceAuto:
+		case EMetasoundChannelAgnosticNodeFormatChooser::Source:
 		{
 			// Inherit from the enclosing UMetaSoundSource. The Source-side resolved
 			// format is published via SourceInterface::Environment::SourceFormatName;
 			if (InSourceFormatName != NAME_None)
 			{
+				UE_LOGF(LogWaveCollectionPlayer, Verbose, "Source format '%ls' from the MetaSound environment", *InSourceFormatName.ToString());
 				return InSourceFormatName;
 			}
-			UE_LOGF(LogMetaSound, Error, "No source format set in MetaSound Environment for Wave Player Collection node");
+			UE_LOGF(LogWaveCollectionPlayer, Error, "No source format set in the MetaSound environment");
 			// Fallthrough to default case.
 		}
 		default:
 		{
 			// No source format captured, so fallback to mono.
+			UE_LOGF(LogWaveCollectionPlayer, Verbose, "No format resolved; using Cat:Mono1Dot0");
 			return FName("Cat:Mono1Dot0");
 		}
 		}
@@ -996,6 +1004,7 @@ namespace Metasound::WaveCollectionPlayer
 			const FName NewFormat = ResolveOutputFormat(Config, ContainerProxy, SourceFormatName, /*OutResults*/ nullptr);
 			if (NewFormat != ResolvedOutputFormat)
 			{
+				UE_LOGF(LogWaveCollectionPlayer, Verbose, "Output format '%ls' -> '%ls'; rebuilding pipeline", *ResolvedOutputFormat.ToString(), *NewFormat.ToString());
 				ResolvedOutputFormat = NewFormat;
 				OutputAudio = FChannelAgnosticTypeWriteRef::CreateNew(Settings, ResolvedOutputFormat);
 				TranscodeScratch = Audio::FChannelAgnosticType(Audio::GetChannelRegistry().FindConcreteChannelChecked(ResolvedOutputFormat), Settings.GetNumFramesPerBlock());

@@ -2,30 +2,16 @@
 
 #pragma once
 
-#include "Containers/UnrealString.h"
-#include "CoreMinimal.h"
+#include "CoreTypes.h"
+#include "MetasoundChannelAgnosticAutoTypes.h"
 #include "MetasoundFrontendDocument.h"
 #include "MetasoundOperatorData.h"
+#include "StructUtils/InstancedStruct.h"
 #include "Templates/SharedPointer.h"
 #include "UObject/NameTypes.h"
+#include "UObject/ObjectMacros.h"
 
 #include "MetasoundCatWaveCollectionPlayerNode.generated.h"
-
-/**
- * Output-format selection mode for the Wave Player Collection.
- */
-UENUM()
-enum class ECatWaveCollectionPlayerFormatChooser : uint8
-{
-	/** Derive the output format from the contents of the attached SoundWaveContainer (largest channel count among entries, clamped to the supported format set). */
-	Auto,
-
-	/** Inherit the format from the enclosing UMetaSoundSource. Default. */
-	SourceAuto,
-
-	/** Pin a specific format via CustomFormat. Must be one of the supported formats (Mono / Stereo / Quad / 5.1 / 7.1). */
-	Custom
-};
 
 /** How the container is stepped through. */
 UENUM()
@@ -64,13 +50,15 @@ struct FMetasoundCatWaveCollectionPlayerNodeConfiguration : public FMetaSoundFro
 	UPROPERTY(EditAnywhere, Category = General, meta = (ClampMin = "1", UIMin = "1"))
 	int32 MaxVoices = 2;
 
-	/** Output-format derivation mode. See ECatWaveCollectionPlayerFormatChooser. */
+	/** Output-format derivation mode. Auto derives from the bound container's entries. */
 	UPROPERTY(EditAnywhere, Category = General)
-	ECatWaveCollectionPlayerFormatChooser Format = ECatWaveCollectionPlayerFormatChooser::SourceAuto;
+	EMetasoundChannelAgnosticNodeFormatChooser Format = EMetasoundChannelAgnosticNodeFormatChooser::Source;
 
 	/** Used when Format == Custom. Must be one of the supported formats. */
-	UPROPERTY(EditAnywhere, Category = General, meta = (EditCondition = "Format == ECatWaveCollectionPlayerFormatChooser::Custom", EditConditionHides))
-	FName CustomFormat = TEXT("Cat:Stereo2Dot0");
+	UPROPERTY(EditAnywhere, Category = General,
+		meta = (GetOptions="MetasoundCatCastingOptionsHelper.GetCastingOptions_AudioMixerOnly",
+			EditCondition = "Format == EMetasoundChannelAgnosticNodeFormatChooser::Custom", EditConditionHides))
+	FName CustomFormat = "Cat:Stereo2Dot0";
 
 	UPROPERTY(EditAnywhere, Category = General)
 	ECatWaveCollectionPlayerPlaybackType PlaybackType = ECatWaveCollectionPlayerPlaybackType::Index;
