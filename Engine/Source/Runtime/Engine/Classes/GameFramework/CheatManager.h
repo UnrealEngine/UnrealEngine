@@ -458,13 +458,10 @@ public:
 		return CastChecked<T>(FindCheatManagerExtensionInterface(T::UClassType::StaticClass()), ECastCheckedType::NullAllowed);
 	}
 
-	/**
-	 * Register a delegate to call whenever a cheat manager is spawned; it will also be called immediately for cheat managers that already exist at this point.
-	 * Please use UnregisterFromOnCheatManagerCreated to unregister using the returned handle.
-	 */
-	[[nodiscard]] static ENGINE_API FDelegateHandle RegisterForOnCheatManagerCreated(FOnCheatManagerCreated::FDelegate&& Delegate);
+	/** Register a delegate to call whenever a cheat manager is spawned; it will also be called immediately for cheat managers that already exist at this point */
+	static ENGINE_API FDelegateHandle RegisterForOnCheatManagerCreated(FOnCheatManagerCreated::FDelegate&& Delegate);
 
-	/** Unregister a delegate previously registered with RegisterForOnCheatManagerCreated */
+	/** Unregister a delegate previously registered with CallOrRegister_OnCheatManagerCreated */
 	static ENGINE_API void UnregisterFromOnCheatManagerCreated(FDelegateHandle DelegateHandle);
 
 	/** Do game specific bugIt */
@@ -475,7 +472,7 @@ protected:
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UCheatManagerExtension>> CheatManagerExtensions;
 
-	/** Delegate called when the cheat manager is created */
+	/** Delegate called when the asset manager singleton is created */
 	static ENGINE_API FOnCheatManagerCreated OnCheatManagerCreatedDelegate;
 
 protected:

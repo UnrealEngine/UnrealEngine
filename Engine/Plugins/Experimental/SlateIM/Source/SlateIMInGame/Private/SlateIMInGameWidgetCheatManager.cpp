@@ -14,26 +14,13 @@ USlateIMInGameWidgetCheatManager::USlateIMInGameWidgetCheatManager()
 #if UE_WITH_CHEAT_MANAGER
 	if (HasAnyFlags(RF_ClassDefaultObject))
 	{
-		OnCheatManagerCreatedDelegate = UCheatManager::RegisterForOnCheatManagerCreated(FOnCheatManagerCreated::FDelegate::CreateLambda(
+		UCheatManager::RegisterForOnCheatManagerCreated(FOnCheatManagerCreated::FDelegate::CreateLambda(
 			[](UCheatManager* CheatManager)
 			{
 				CheatManager->AddCheatManagerExtension(NewObject<ThisClass>(CheatManager));
 			}));
 	}
 #endif
-}
-
-void USlateIMInGameWidgetCheatManager::BeginDestroy()
-{
-#if UE_WITH_CHEAT_MANAGER
-	if (OnCheatManagerCreatedDelegate.IsValid())
-	{
-		UCheatManager::UnregisterFromOnCheatManagerCreated(OnCheatManagerCreatedDelegate);
-		OnCheatManagerCreatedDelegate.Reset();
-	}
-#endif
-
-	Super::BeginDestroy();
 }
 
 void USlateIMInGameWidgetCheatManager::ToggleSlateIMInGameWidget(const FString& Path) const

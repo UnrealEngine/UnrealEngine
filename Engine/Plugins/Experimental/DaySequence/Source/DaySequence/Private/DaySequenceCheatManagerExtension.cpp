@@ -14,7 +14,7 @@ UDaySequenceCheatManagerExtension::UDaySequenceCheatManagerExtension()
 #if UE_WITH_CHEAT_MANAGER
 	if (HasAnyFlags(RF_ClassDefaultObject))
 	{
-		OnCheatManagerCreatedDelegate = UCheatManager::RegisterForOnCheatManagerCreated(FOnCheatManagerCreated::FDelegate::CreateLambda(
+		UCheatManager::RegisterForOnCheatManagerCreated(FOnCheatManagerCreated::FDelegate::CreateLambda(
 		[](UCheatManager* CheatManager)
 		{
 			if (const UWorld* World = CheatManager->GetWorld())
@@ -27,19 +27,6 @@ UDaySequenceCheatManagerExtension::UDaySequenceCheatManagerExtension()
 		}));
 	}
 #endif
-}
-
-void UDaySequenceCheatManagerExtension::BeginDestroy()
-{
-#if UE_WITH_CHEAT_MANAGER
-	if (OnCheatManagerCreatedDelegate.IsValid())
-	{
-		UCheatManager::UnregisterFromOnCheatManagerCreated(OnCheatManagerCreatedDelegate);
-		OnCheatManagerCreatedDelegate.Reset();
-	}
-#endif
-
-	Super::BeginDestroy();
 }
 
 void UDaySequenceCheatManagerExtension::SetTimeOfDay(float NewTimeOfDay) const
