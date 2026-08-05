@@ -2,6 +2,7 @@
 
 #include "TransformEntityComponent.h"
 #include "Entity.h"
+#include "EntityReplicationUtil.h"
 #include "EntityVerseEngineSubsystem.h"
 #include "ExecutionManager.h"
 #include "MassEngineTypes.h"
@@ -649,20 +650,30 @@ void transform_component::ReevaluateOriginAndUpdateTransform(EOriginChangedTrans
 			UpdateTransformsConnector = FExecutionManager::Get().RegisterObject(this, &transform_component::UpdateTransforms, GlobalTransformDeps);
 		}
 	
-		// Adding a new entity to a world results in PreserveGlobal=false. Removing and re-adding that entity would result in PreserveGlobal=true
-		// because the LastDependentTags are set at this point. This is to keep entities in-place during reparenting. If the intention is to
-		// actually remove the entity from the scene and add to another scene, this becomes an inconsistency:
-		// 1. Add Entity A to Scene 1 -> Preserve local
-		// 2. Remove Entity A from Scene 1
-		// 3. Add Entity A to Scene 2 -> Preserve global
-		// So far this only happens to CDOs (EntityPrefab editor), so as a band-aid we never allow PreserveGlobal=true for them. The user should never
-		// reparent them anyway. See UE-282495 for reference.
-		const bool IsEntityClassDefaultObject = Entity.Get().IsInitialized() && Entity->HasAnyFlags(RF_ClassDefaultObject);
-
-		bPreserveGlobal = !IsEntityClassDefaultObject &&
-						OriginChangedTransformBehavior != EOriginChangedTransformBehavior::PreserveLocalTransform && 
-						bLastDependentTagSet &&
-						LastDependentTag != NewDependentTag;
+		UWorld* World = GetWorld();
+		if (World && UE::Net::EntityReplicationUtil::IsClientWorld(World))
+		{
+			// Preserving the global transform causes the LocalTransform to be overridden on the client 
+			// which can cause a desync in server and client values for the LocalTransform
+			bPreserveGlobal = false;
+		}
+		else
+		{
+			// Adding a new entity to a world results in PreserveGlobal=false. Removing and re-adding that entity would result in PreserveGlobal=true
+			// because the LastDependentTags are set at this point. This is to keep entities in-place during reparenting. If the intention is to
+			// actually remove the entity from the scene and add to another scene, this becomes an inconsistency:
+			// 1. Add Entity A to Scene 1 -> Preserve local
+			// 2. Remove Entity A from Scene 1
+			// 3. Add Entity A to Scene 2 -> Preserve global
+			// So far this only happens to CDOs (EntityPrefab editor), so as a band-aid we never allow PreserveGlobal=true for them. The user should never
+			// reparent them anyway. See UE-282495 for reference.
+			const bool IsEntityClassDefaultObject = Entity.Get().IsInitialized() && Entity->HasAnyFlags(RF_ClassDefaultObject);
+			
+			bPreserveGlobal = !IsEntityClassDefaultObject &&
+							OriginChangedTransformBehavior != EOriginChangedTransformBehavior::PreserveLocalTransform && 
+							bLastDependentTagSet &&
+							LastDependentTag != NewDependentTag;
+		}
 	}
 
 	const bool bForceOnTransformUpdate = OriginChangedTransformBehavior == EOriginChangedTransformBehavior::ForceOnTransformUpdate;
