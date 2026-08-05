@@ -102,6 +102,55 @@ namespace HordeServer.Logs
 		}
 
 		/// <summary>
+		/// Retrieves the storage ref for a log, allowing clients to assemble it locally.
+		/// </summary>
+		[HttpGet]
+		[Route("/api/v1/logs/{logId}/refs/{*refName}")]
+		public async Task<ActionResult<ReadRefResponse>> ReadLogRefAsync(LogId logId, RefName refName, CancellationToken cancellationToken = default)
+		{
+			ILog? log = await _logCollection.GetAsync(logId, cancellationToken);
+			if (log == null)
+			{
+				return NotFound();
+			}
+			if (!await AuthorizeAsync(log, LogAclAction.ViewLog, User, cancellationToken))
+			{
+				return Forbid();
+			}
+			if (refName != log.RefName)
+			{
+				return NotFound();
+			}
+
+			return await StorageController.ReadRefInternalAsync(_storageService, $"/api/v1/logs/{logId}", log.NamespaceId, refName, Request.Headers, cancellationToken);
+		}
+
+		/// <summary>
+		/// Retrieves a blob for a log. Object-store backends return a presigned redirect.
+		/// </summary>
+		[HttpGet]
+		[Route("/api/v1/logs/{logId}/blobs/{*locator}")]
+		public async Task<ActionResult> ReadLogBlobAsync(LogId logId, BlobLocator locator, CancellationToken cancellationToken = default)
+		{
+			ILog? log = await _logCollection.GetAsync(logId, cancellationToken);
+			if (log == null)
+			{
+				return NotFound();
+			}
+			if (!await AuthorizeAsync(log, LogAclAction.ViewLog, User, cancellationToken))
+			{
+				return Forbid();
+			}
+			if (!locator.ToString().StartsWith($"{logId}/", StringComparison.Ordinal))
+			{
+				return NotFound();
+			}
+
+			IStorageBackend storageBackend = _storageService.CreateBackend(log.NamespaceId);
+			return await StorageController.ReadBlobInternalAsync(storageBackend, locator, Request.Headers, cancellationToken);
+		}
+
+		/// <summary>
 		/// Uploads a blob for a log file. See /api/v1/storage/XXX/blobs.
 		/// </summary>
 		/// <param name="logId">Id of the log file to get information about</param>

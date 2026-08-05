@@ -6,16 +6,81 @@ using EpicGames.Core;
 using EpicGames.Horde.Agents.Sessions;
 using EpicGames.Horde.Jobs;
 using EpicGames.Horde.Logs;
+using EpicGames.Horde.Storage;
 using HordeServer.Agents.Sessions;
 using HordeServer.Jobs;
 using HordeServer.Logs;
 using HordeServer.Utilities;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace HordeServer.Tests.Logs
 {
 	[TestClass]
 	public sealed class LogServiceTest : ComputeTestSetup
 	{
+		LogsController CreateLogsController(params Claim[] claims)
+		{
+			LogsController controller = ActivatorUtilities.CreateInstance<LogsController>(ServiceProvider);
+			controller.ControllerContext = new ControllerContext
+			{
+				HttpContext = new DefaultHttpContext
+				{
+					User = new ClaimsPrincipal(new ClaimsIdentity(claims, "TestAuthType"))
+				}
+			};
+			return controller;
+		}
+
+		[TestMethod]
+		public async Task StorageReadEndpointsAreScopedToAuthorizedLogAsync()
+		{
+			ILog firstLog = await LogCollection.AddAsync(JobIdUtils.GenerateNewId(), null, null, LogType.Text);
+			await using (TestLogWriter writer = new TestLogWriter(firstLog, StorageService))
+			{
+				firstLog = await writer.WriteDataAsync(Encoding.UTF8.GetBytes("first\n"));
+				firstLog = await writer.FlushAsync();
+			}
+
+			ILog secondLog = await LogCollection.AddAsync(JobIdUtils.GenerateNewId(), null, null, LogType.Text);
+			await using (TestLogWriter writer = new TestLogWriter(secondLog, StorageService))
+			{
+				secondLog = await writer.WriteDataAsync(Encoding.UTF8.GetBytes("second\n"));
+				secondLog = await writer.FlushAsync();
+			}
+
+			IStorageNamespace storageNamespace = StorageService.GetNamespace(firstLog.NamespaceId);
+			IHashedBlobRef? firstTarget = await storageNamespace.TryReadRefAsync(firstLog.RefName);
+			IHashedBlobRef? secondTarget = await storageNamespace.TryReadRefAsync(secondLog.RefName);
+			Assert.IsNotNull(firstTarget);
+			Assert.IsNotNull(secondTarget);
+
+			LogsController authorizedController = CreateLogsController(HordeClaims.AdminClaim.ToClaim());
+			ActionResult<ReadRefResponse> readRefResult = await authorizedController.ReadLogRefAsync(firstLog.Id, firstLog.RefName);
+			Assert.IsNotNull(readRefResult.Value);
+			Assert.AreEqual(firstTarget.GetLocator(), readRefResult.Value.Target);
+			Assert.AreEqual($"/api/v1/logs/{firstLog.Id}", readRefResult.Value.BasePath);
+
+			ActionResult<ReadRefResponse> wrongRefResult = await authorizedController.ReadLogRefAsync(firstLog.Id, secondLog.RefName);
+			Assert.IsInstanceOfType<NotFoundResult>(wrongRefResult.Result);
+
+			ActionResult readBlobResult = await authorizedController.ReadLogBlobAsync(firstLog.Id, firstTarget.GetLocator().BaseLocator);
+			FileStreamResult? fileResult = readBlobResult as FileStreamResult;
+			Assert.IsNotNull(fileResult);
+			await fileResult.FileStream.DisposeAsync();
+
+			ActionResult crossLogBlobResult = await authorizedController.ReadLogBlobAsync(firstLog.Id, secondTarget.GetLocator().BaseLocator);
+			Assert.IsInstanceOfType<NotFoundResult>(crossLogBlobResult);
+
+			LogsController unauthorizedController = CreateLogsController();
+			ActionResult<ReadRefResponse> unauthorizedRefResult = await unauthorizedController.ReadLogRefAsync(firstLog.Id, firstLog.RefName);
+			Assert.IsInstanceOfType<ForbidResult>(unauthorizedRefResult.Result);
+
+			ActionResult unauthorizedBlobResult = await unauthorizedController.ReadLogBlobAsync(firstLog.Id, firstTarget.GetLocator().BaseLocator);
+			Assert.IsInstanceOfType<ForbidResult>(unauthorizedBlobResult);
+		}
+
 		[TestMethod]
 		public void PlainTextDecoder()
 		{
