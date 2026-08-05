@@ -690,7 +690,10 @@ public:
 			if (!InitializedEvent.IsCompleted())
 			{
 				TRACE_CPUPROFILER_EVENT_SCOPE(NiagaraAudioSampling::EventWait);
-				InitializedEvent.Wait();
+				if (!InitializedEvent.Wait(FTimespan()))
+				{
+					return;
+				}
 			}
 		}
 
