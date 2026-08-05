@@ -5,6 +5,7 @@
 #include "LiveLinkHubSession.h"
 
 #include "Config/LiveLinkHubFileUtilities.h"
+#include "Containers/StringView.h"
 #include "DesktopPlatformModule.h"
 #include "EditorDirectories.h"
 #include "Engine/Engine.h"
@@ -501,8 +502,17 @@ public:
 		FScopeLock Lock(&CurrentSessionCS);
 		if (ensure(CurrentSession))
 		{
+			const bool bSlateNameChanged = !InSlateName.Equals(CurrentSession->SessionData->RecordingSlateName, ESearchCase::IgnoreCase);
+
 			CurrentSession->SessionData->RecordingSlateName = InSlateName;
 			OnSlateNameChangedDelegate.Broadcast(InSlateName);
+
+			// A new slate starts a fresh series of takes, matching Take Recorder in the editor.
+			if (bSlateNameChanged)
+			{
+				SetTakeNumber(1);
+			}
+
 			return true;
 		}
 

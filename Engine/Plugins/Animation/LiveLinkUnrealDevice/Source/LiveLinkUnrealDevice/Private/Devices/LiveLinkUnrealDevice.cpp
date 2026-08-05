@@ -329,10 +329,20 @@ void ULiveLinkUnrealDevice::HandleMessageCatchall(const TSharedRef<IMessageConte
 			{
 				ILiveLinkRecordingSession& Session = ILiveLinkRecordingSession::Get();
 				const FString PrevSlateName = Session.GetSlateName();
+				const int32 PrevTakeNumber = Session.GetTakeNumber();
 
 				bSuppressSlateNameSend = true;
 				Session.SetSlateName(Cmd->SlateName);
 				bSuppressSlateNameSend = false;
+
+				// Changing the slate resets the Hub's take number, but an authoritative editor owns that
+				// value and only sends a SetTakeNumber command when its own take number actually changes.
+				if (Session.GetTakeNumber() != PrevTakeNumber)
+				{
+					bSuppressTakeNumberSend = true;
+					Session.SetTakeNumber(PrevTakeNumber);
+					bSuppressTakeNumberSend = false;
+				}
 
 				UE_LOGFMT(LogLiveLinkUnrealDevice, Log, "{DeviceName}: Has take metadata authority; "
 					"PrevSlateName={PrevSlateName}, NewSlateName={NewSlateName}",
