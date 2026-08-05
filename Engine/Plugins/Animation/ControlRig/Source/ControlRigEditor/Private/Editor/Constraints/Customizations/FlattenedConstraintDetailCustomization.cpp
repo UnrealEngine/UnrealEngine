@@ -90,8 +90,8 @@ void FFlattenedConstraintDetailCustomization::CustomizeDetails(IDetailLayoutBuil
 	// Properties that should be displayed on the top.
 	const TSet<FName> PriorityProperties =
 	{
-		GET_MEMBER_NAME_CHECKED(UTickableTransformConstraint, bDynamicOffset),
 		GET_MEMBER_NAME_CHECKED(UTickableTransformConstraint, bMaintainOffset),
+		GET_MEMBER_NAME_CHECKED(UTickableTransformConstraint, bDynamicOffset),
 		GET_MEMBER_NAME_CHECKED(UTickableTransformConstraint, bUseCurrentOffset)
 	};
 	for (const FName& PriorityPropertyName : PriorityProperties)
