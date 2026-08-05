@@ -34,7 +34,6 @@ class FVulkanQueue;
 class FVulkanCommandBuffer;
 class FVulkanShader;
 class FVulkanDescriptorSetsLayout;
-class FVulkanGfxPipeline;
 class FVulkanRenderPass;
 class FValidationContext;
 

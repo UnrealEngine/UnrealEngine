@@ -48,7 +48,6 @@ protected:
 	void Compile(FVulkanDescriptorSetLayoutMap& DSetLayoutMap);
 
 	friend class FVulkanComputePipeline;
-	friend class FVulkanGfxPipeline;
 	friend class FVulkanPipelineStateCacheManager;
 	friend class FVulkanRayTracingPipelineState;
 };
