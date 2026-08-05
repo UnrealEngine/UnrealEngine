@@ -919,7 +919,7 @@ enum class EBufferUsageFlags : uint32
 	/** Request that this buffer is directly CPU accessible. */
 	KeepCPUAccessible       = 1 << 9,
 
-	/** Buffer should go in fast vram (hint only). Requires BUF_Transient */
+	/** Buffer should go in fast vram (hint only). */
 	FastVRAM                = 1 << 10,
 
 	/** Buffer is used by NNE.  DirectML requires NNE resources to be in single device memory heaps when multi-GPU is active. */
@@ -978,12 +978,10 @@ ENUM_CLASS_FLAGS(EBufferUsageFlags);
 #define BUF_UnorderedAccess        EBufferUsageFlags::UnorderedAccess
 #define BUF_ByteAddressBuffer      EBufferUsageFlags::ByteAddressBuffer
 #define BUF_SourceCopy             EBufferUsageFlags::SourceCopy
-#define BUF_StreamOutput           EBufferUsageFlags::StreamOutput
 #define BUF_DrawIndirect           EBufferUsageFlags::DrawIndirect
 #define BUF_ShaderResource         EBufferUsageFlags::ShaderResource
 #define BUF_KeepCPUAccessible      EBufferUsageFlags::KeepCPUAccessible
 #define BUF_FastVRAM               EBufferUsageFlags::FastVRAM
-#define BUF_Transient              EBufferUsageFlags::Transient
 #define BUF_Shared                 EBufferUsageFlags::Shared
 #define BUF_AccelerationStructure  EBufferUsageFlags::AccelerationStructure
 #define BUF_RayTracingScratch	   EBufferUsageFlags::RayTracingScratch
