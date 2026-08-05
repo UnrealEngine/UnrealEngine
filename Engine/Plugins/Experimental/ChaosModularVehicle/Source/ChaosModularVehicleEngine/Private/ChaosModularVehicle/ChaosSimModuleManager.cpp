@@ -379,6 +379,14 @@ void FSimModuleOutputRecord::Clear()
 
 void FChaosSimModuleManager::ParallelUpdateVehicles()
 {
+	if (AsyncCallback == nullptr || AsyncCallback->GetSolver() == nullptr)
+	{
+		UE_LOG(LogModularVehicleSim, Warning,
+			TEXT("ParallelUpdateVehicles: skipping update because %s is null"),
+			(AsyncCallback == nullptr) ? TEXT("AsyncCallback") : TEXT("AsyncCallback->GetSolver()"));
+		return;
+	}
+
 	// Friendly reminder: Results time is the time at the END of an async step
 	const double ResultsTime = AsyncCallback->GetSolver()->GetPhysicsResultsTime_External();
 	const double AsyncDt = AsyncCallback->GetSolver()->GetAsyncDeltaTime();
