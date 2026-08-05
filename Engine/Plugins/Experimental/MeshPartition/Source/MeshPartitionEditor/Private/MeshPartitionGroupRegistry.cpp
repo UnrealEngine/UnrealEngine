@@ -82,7 +82,12 @@ TArray<MeshPartition::FModifierGroup> FModifierGroupRegistry::FindGroupsContaini
 	{
 		for (const MeshPartition::FModifierDesc& Modifier : InModifiers)
 		{
-			if (StagedGroup.Value.ModifierDescs().Contains(Modifier))
+			auto Pred = [&ModifierPath = Modifier.ModifierPath](const MeshPartition::FModifierDesc& Desc)
+			{
+				return ModifierPath == Desc.ModifierPath;
+			};
+
+			if (StagedGroup.Value.ModifierDescs().ContainsByPredicate(Pred))
 			{
 				// Add all the bases from this group to the list of staged bases.
 				// this will allow us to check if any of the committed groups contain a matching base
