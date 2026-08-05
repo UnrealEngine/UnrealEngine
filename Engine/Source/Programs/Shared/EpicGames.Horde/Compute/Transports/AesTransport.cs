@@ -30,7 +30,10 @@ public sealed class AesTransport : ComputeTransport
 	private const int HeaderLength = BufferLength + NonceLength;
 	private readonly ComputeTransport _inner;
 	private readonly bool _leaveInnerOpen;
-	private readonly AesGcm _aes;
+	// AesGcm is not thread safe; each instance wraps a single native cipher context. Sends and receives are
+	// guarded by independent semaphores so they can overlap, so each direction needs its own instance.
+	private readonly AesGcm _sendAes;
+	private readonly AesGcm _recvAes;
 	private readonly SemaphoreSlim _sendSemaphore = new(1, 1);
 	private readonly SemaphoreSlim _recvSemaphore = new(1, 1);
 	private readonly MemoryStream _remainingData;
@@ -54,7 +57,9 @@ public sealed class AesTransport : ComputeTransport
 			throw new ArgumentException("Key must be 32 bytes", nameof(key)); // AES-256
 		}
 
-		_aes = new AesGcm(key.ToArray(), TagSize);
+		byte[] keyCopy = key.ToArray();
+		_sendAes = new AesGcm(keyCopy, TagSize);
+		_recvAes = new AesGcm(keyCopy, TagSize);
 	}
 
 	/// <summary>
@@ -80,7 +85,7 @@ public sealed class AesTransport : ComputeTransport
 			// Copy sequence to contiguous array for encryption
 			byte[] plaintext = buffer.ToArray();
 
-			_aes.Encrypt(
+			_sendAes.Encrypt(
 				message.AsSpan(BufferLength, NonceLength),
 				plaintext,
 				message.AsSpan(HeaderLength, bufferLength),
@@ -133,7 +138,7 @@ public sealed class AesTransport : ComputeTransport
 			byte[] plaintext = new byte[bufferLength]; // TODO: Use shared buffer
 			try
 			{
-				_aes.Decrypt(
+				_recvAes.Decrypt(
 					headerData.AsSpan(BufferLength, NonceLength),
 					encryptedBuffer.AsSpan(0, bufferLength),
 					encryptedBuffer.AsSpan(bufferLength, TagSize),
@@ -176,7 +181,8 @@ public sealed class AesTransport : ComputeTransport
 		if (!_disposed)
 		{
 			_disposed = true;
-			_aes.Dispose();
+			_sendAes.Dispose();
+			_recvAes.Dispose();
 			_sendSemaphore.Dispose();
 			_recvSemaphore.Dispose();
 
