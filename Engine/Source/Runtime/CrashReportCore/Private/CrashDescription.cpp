@@ -150,6 +150,7 @@ FPrimaryCrashProperties::FPrimaryCrashProperties()
 	// At this moment only these properties can be changed by the crash report client.
 	: EngineModeEx( FGenericCrashContext::RuntimePropertiesTag, TEXT("EngineModeEx"), this )
 	, PlatformFullName( FGenericCrashContext::RuntimePropertiesTag, TEXT( "PlatformFullName" ), this )
+	, PlatformNameIni( FGenericCrashContext::RuntimePropertiesTag, TEXT( "PlatformNameIni" ), this )
 	, CommandLine( FGenericCrashContext::RuntimePropertiesTag, TEXT( "CommandLine" ), this )
 	, UserName( FGenericCrashContext::RuntimePropertiesTag, TEXT("UserName"), this )
 	, LoginId( FGenericCrashContext::RuntimePropertiesTag, TEXT( "LoginId" ), this )
@@ -279,6 +280,7 @@ FString FPrimaryCrashProperties::EncodeArrayStringAsXMLString( const TArray<FStr
  * @EventParam UserName - Username of the user of the process that crashed from FPlatformProcess::UserName().
  * @EventParam EpicAccountId - Epic account ID for the user who last used the Launcher on this machine.
  * @EventParam Platform - Detailed platform name string. (e.g. "Win64 [Windows 7 Service Pack 1 64b]")
+ * @EventParam PlatformNameIni - Ini platform name, matching the Platform attribute our other analytics events send. (e.g. "Windows", "Android", "IOS"). Empty for legacy WER reports, which do not record it.
  * @EventParam TimeOfCrash - Time in UTC that the crash was read by the Crash Report Client in raw ticks (e.g. "636153351834530000", ticks are 100-nanosecond intervals that have elapsed since 12:00:00 midnight, January 1, 0001)
  * @EventParam EngineMode - The type of process that crashed ("Commandlet", "Game", "Editor" or "Server")
  * @EventParam EngineModeEx - The "vanilla" status of the engine, whether it's a totally standard, unmodified Epic-distributed build. ("Unset", "Vanilla" or "Dirty")
@@ -315,6 +317,7 @@ void SendPreUploadEnsureAnalytics(const TArray<FAnalyticsEventAttribute>& InCras
  * @EventParam UserName - Username of the user of the process that crashed from FPlatformProcess::UserName().
  * @EventParam EpicAccountId - Epic account ID for the user who last used the Launcher on this machine.
  * @EventParam Platform - Detailed platform name string. (e.g. "Win64 [Windows 7 Service Pack 1 64b]")
+ * @EventParam PlatformNameIni - Ini platform name, matching the Platform attribute our other analytics events send. (e.g. "Windows", "Android", "IOS"). Empty for legacy WER reports, which do not record it.
  * @EventParam TimeOfCrash - Time in UTC that the crash was read by the Crash Report Client in raw ticks (e.g. "636153351834530000", ticks are 100-nanosecond intervals that have elapsed since 12:00:00 midnight, January 1, 0001)
  * @EventParam EngineMode - The type of process that crashed ("Commandlet", "Game", "Editor" or "Server")
  * @EventParam EngineModeEx - The "vanilla" status of the engine, whether it's a totally standard, unmodified Epic-distributed build. ("Unset", "Vanilla" or "Dirty")
@@ -447,6 +450,8 @@ void FPrimaryCrashProperties::MakeCrashEventAttributes(TArray<FAnalyticsEventAtt
 	OutCrashAttributes.Add(FAnalyticsEventAttribute(TEXT("EpicAccountId"), EpicAccountId.AsString()));
 
 	OutCrashAttributes.Add(FAnalyticsEventAttribute(TEXT("Platform"), PlatformFullName.AsString()));
+	// Matches the Platform attribute the rest of our analytics sends, so the two can be filtered together.
+	OutCrashAttributes.Add(FAnalyticsEventAttribute(TEXT("PlatformNameIni"), PlatformNameIni.AsString()));
 	OutCrashAttributes.Add(FAnalyticsEventAttribute(TEXT("TimeOfCrash"), TimeOfCrash.AsString()));
 	OutCrashAttributes.Add(FAnalyticsEventAttribute(TEXT("EngineMode"), EngineMode));
 	OutCrashAttributes.Add(FAnalyticsEventAttribute(TEXT("EngineModeEx"), EngineModeEx.AsString()));

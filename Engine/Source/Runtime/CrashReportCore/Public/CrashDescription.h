@@ -237,7 +237,16 @@ struct FPrimaryCrashProperties
 	 */
 	FCrashProperty PlatformFullName;
 
-	/** 
+	/**
+	 * The ini platform name of the platform that crashed e.g. Windows, Android, IOS.
+	 * @PlatformNameIni	varchar(64)
+	 *
+	 * FPlatformProperties::IniPlatformName(), captured by FGenericCrashContext in the
+	 * process that crashed. Empty for WER reports, which do not record it.
+	 */
+	FCrashProperty PlatformNameIni;
+
+	/**
 	 * Encoded engine version. (AppVersion)
 	 * E.g. 4.3.0.0-2215663+UE-Releases+4.3
 	 * BuildVersion-BuiltFromCL-BranchName
