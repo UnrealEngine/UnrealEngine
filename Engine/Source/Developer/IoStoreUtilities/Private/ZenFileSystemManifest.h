@@ -20,6 +20,14 @@ namespace UE::ZenFileSystemManifest { class FManifestGenerator; }
 namespace UE::Cook { class ICookSandbox; }
 #endif
 
+// There are potential issues with some of the code that uses the cook artifact reader,
+// which allows reading files from Zen as well as from the cook directory. It's possible
+// for a file to be present at the same ClientPath with different ServerPaths, but with
+// the use of CookArtifactReader here, it's not possible for us to distinguish between
+// them, so we perform some deduplication here to avoid conflicts. If the use of this bool
+// causes issues, the followup work needed to allow us to distinguish them is tracked in UE-387262.
+namespace UE::ZenFileSystemManifest { constexpr bool bUseCookArtifactReader = false; }
+
 struct FZenFileSystemManifestEntry
 {
 	FString ServerPath;

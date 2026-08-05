@@ -16,7 +16,7 @@ namespace UE::Cook
 {
 
 /**
- * An interface for reading files that can be provided either from disk or from ZenServer storage of incremental cook
+ * An interface for reading and deleting files that can be provided either from disk or from ZenServer storage of incremental cook
  * artifacts. Paths passed to this interface should be the same as the on-disk location of the artifacts during a cook,
  * e.g. ICookInfo.GetCookMetadataOutputFolder(TargetPlatform).
  */
@@ -30,6 +30,9 @@ public:
 	virtual bool FileExists(const TCHAR* Filename) = 0;
 	virtual int64 FileSize(const TCHAR* Filename) = 0;
 	virtual IFileHandle* OpenRead(const TCHAR* Filename) = 0;
+	virtual bool Delete(const TCHAR* Filename) = 0;
+	virtual bool DeleteDirectory(const TCHAR* Directory, bool bRequireExists = false, bool bTree = false) = 0;
+	virtual bool DirectoryExists(const TCHAR* Directory) = 0;
 
 	// Retrieves the hash of the file if it's read as a Zen attachment, or FIoHash::Zero
 	// if it's read from the filesystem. This is necessary information for when we submit

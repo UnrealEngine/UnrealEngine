@@ -571,53 +571,56 @@ void FZenStoreWriter::Initialize(const FCookInfo& Info)
 					return FIoStatus::Ok;
 				});
 
-			UE_LOGF(LogZenStoreWriter, Display, "Fetching file manifest...");
-
-			TSet<FString> CopyFromPreviousCookDenyListExtensions;
-			CopyFromPreviousCookDenyListExtensions.Append({ TEXT("ushaderbytecode"),TEXT("assetinfo.json"), TEXT("stinfo"), TEXT("ushaderpipelines") });
-
-			TIoStatusOr<FCbObject> FileStatus = HttpClient->GetFiles().Get();
-			if (FileStatus.IsOk())
+			if constexpr (!UE::ZenFileSystemManifest::bUseCookArtifactReader)
 			{
-				FCbObject FilesObj = FileStatus.ConsumeValueOrDie();
-				for (FCbField& FileEntry : FilesObj["files"])
+				UE_LOGF(LogZenStoreWriter, Display, "Fetching file manifest...");
+
+				TSet<FString> CopyFromPreviousCookDenyListExtensions;
+				CopyFromPreviousCookDenyListExtensions.Append({ TEXT("ushaderbytecode"),TEXT("assetinfo.json"), TEXT("stinfo"), TEXT("ushaderpipelines") });
+
+				TIoStatusOr<FCbObject> FileStatus = HttpClient->GetFiles().Get();
+				if (FileStatus.IsOk())
 				{
-					FCbObject FileObj = FileEntry.AsObject();
-					FCbObjectId FileId = FileObj["id"].AsObjectId();
-					FString ServerPath = FString(FileObj["serverpath"].AsString());
-					FString ClientPath = FString(FileObj["clientpath"].AsString());
-
-					if (!ServerPath.IsEmpty())
+					FCbObject FilesObj = FileStatus.ConsumeValueOrDie();
+					for (FCbField& FileEntry : FilesObj["files"])
 					{
-						const FString AbsPath = ZenFileSystemManifest->ServerRootPath() / ServerPath;
-						if (FPaths::FileExists(AbsPath))
-						{
-							FIoChunkId FileChunkId;
-							FileChunkId.Set(FileId.GetView());
+						FCbObject FileObj = FileEntry.AsObject();
+						FCbObjectId FileId = FileObj["id"].AsObjectId();
+						FString ServerPath = FString(FileObj["serverpath"].AsString());
+						FString ClientPath = FString(FileObj["clientpath"].AsString());
 
-							// Do not allow the addition of some extensions that we know are rewritten every cook
-							// and that we want to be able to remove from the cook when they are removed due to
-							// asset or code changes. TODO: Remove this copy-through of the files from the previous
-							// cook and use the ZenCookArtifactReader instead, and allow the cooker to delete files
-							// from the ZenCookArtifactReader when it deletes them from local disk, see UE-351803
-							// and UE-352816.
-							FStringView Extension = FPathViews::GetExtension(ClientPath, UE::Paths::EFlags::AllowCompoundExtension);
-							if (!CopyFromPreviousCookDenyListExtensions.ContainsByHash(
-								GetTypeHash(Extension), Extension))
+						if (!ServerPath.IsEmpty())
+						{
+							const FString AbsPath = ZenFileSystemManifest->ServerRootPath() / ServerPath;
+							if (FPaths::FileExists(AbsPath))
 							{
-								UE::TUniqueLock LockScope(ZenFileSystemManifestMutex);
-								ZenFileSystemManifest->AddManifestEntry(FileChunkId, MoveTemp(ServerPath),
-									MoveTemp(ClientPath));
+								FIoChunkId FileChunkId;
+								FileChunkId.Set(FileId.GetView());
+
+								// Do not allow the addition of some extensions that we know are rewritten every cook
+								// and that we want to be able to remove from the cook when they are removed due to
+								// asset or code changes. TODO: Remove this copy-through of the files from the previous
+								// cook and use the ZenCookArtifactReader instead, and allow the cooker to delete files
+								// from the ZenCookArtifactReader when it deletes them from local disk, see UE-351803
+								// and UE-352816.
+								FStringView Extension = FPathViews::GetExtension(ClientPath, UE::Paths::EFlags::AllowCompoundExtension);
+								if (!CopyFromPreviousCookDenyListExtensions.ContainsByHash(
+									GetTypeHash(Extension), Extension))
+								{
+									UE::TUniqueLock LockScope(ZenFileSystemManifestMutex);
+									ZenFileSystemManifest->AddManifestEntry(FileChunkId, MoveTemp(ServerPath),
+										MoveTemp(ClientPath));
+								}
 							}
 						}
 					}
-				}
 
-				UE_LOGF(LogZenStoreWriter, Display, "Fetched '%d' file(s) from oplog '%ls/%ls'", ZenFileSystemManifest->NumEntries(), *ProjectId, *OplogId);
-			}
-			else
-			{
-				UE_LOGF(LogZenStoreWriter, Warning, "Failed to fetch file(s) from oplog '%ls/%ls'", *ProjectId, *OplogId);
+					UE_LOGF(LogZenStoreWriter, Display, "Fetched '%d' file(s) from oplog '%ls/%ls'", ZenFileSystemManifest->NumEntries(), *ProjectId, *OplogId);
+				}
+				else
+				{
+					UE_LOGF(LogZenStoreWriter, Warning, "Failed to fetch file(s) from oplog '%ls/%ls'", *ProjectId, *OplogId);
+				}
 			}
 
 			if (FutureOplogStatus.Get().IsOk())

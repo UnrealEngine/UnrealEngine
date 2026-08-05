@@ -172,3 +172,17 @@ void FCookArtifactReaderCommon::FindFiles(TArray<FString>& FoundFiles, const TCH
 	FString FinalPath = RootDir + "/" + ExtStr;
 	FindFiles(FoundFiles, *FinalPath, true, false);
 }
+
+FMergingVisitor::FMergingVisitor(TMap<FString, bool>& InFoundEntries)
+	: IPlatformFile::FDirectoryVisitor(EDirectoryVisitorFlags::ThreadSafe)
+	, FoundEntries(InFoundEntries)
+{
+}
+
+bool FMergingVisitor::Visit(const TCHAR* FilenameOrDirectory, bool bIsDirectory)
+{
+	FString FileName(FilenameOrDirectory);
+	FRWScopeLock ScopeLock(FoundEntriesLock, SLT_Write);
+	FoundEntries.FindOrAdd(MoveTemp(FileName), bIsDirectory);
+	return true;
+}
