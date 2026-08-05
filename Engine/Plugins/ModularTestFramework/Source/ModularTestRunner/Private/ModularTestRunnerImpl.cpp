@@ -1002,7 +1002,8 @@ void FModularTestRunner::RunTests(FModularTestRunParams Params)
 			}
 		}
 
-		const FString Cmd = FString::Printf(TEXT("Automation RunTests %ls"), *AutoFilter);
+		// A standalone "Now" zeroes the exec's 5s worker-discovery delay; the "RunTests Now" form parses as a no-op and queues nothing.
+		const FString Cmd = FString::Printf(TEXT("Automation Now;RunTests %ls"), *AutoFilter);
 		const bool bExecOk = GEngine->Exec(nullptr, *Cmd);
 
 		// Set passes AFTER Exec: AutomationCommandline::Init() runs inside Exec and resets
@@ -1012,7 +1013,11 @@ void FModularTestRunner::RunTests(FModularTestRunParams Params)
 		{
 			if (IAutomationControllerModule* Module = FModuleManager::GetModulePtr<IAutomationControllerModule>("AutomationController"))
 			{
-				Module->GetAutomationController()->SetNumPasses(FMath::Max(1, RunCount));
+				IAutomationControllerManagerRef Controller = Module->GetAutomationController();
+				Controller->SetNumPasses(FMath::Max(1, RunCount));
+
+				// Requesting no flag class stops every other registered test's GetTests() from running; MTF's executor tests enumerate unfiltered.
+				Controller->SetRequestedTestFlags(EAutomationTestFlags::None);
 			}
 		}
 
