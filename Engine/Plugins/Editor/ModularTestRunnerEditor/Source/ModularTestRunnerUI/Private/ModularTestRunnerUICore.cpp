@@ -575,13 +575,22 @@ namespace ModularTestRunnerUICore
 	{
 		const FRunManifestRow* SoleRow = nullptr;
 		int32 DispatchedTestCount = 0;
+		int32 DispatchedRowCount = 0;
 		bool bSingleSuite = true;
 		FString SuiteScopeKey;
 		FString SuiteScopeLabel;
 
 		for (const FRunManifestRow& Row : Manifest.Rows)
 		{
-			if (Row.Kind != ERunManifestRowKind::Test || Row.Dispatch != ERunManifestDispatch::Dispatched)
+			if (Row.Dispatch != ERunManifestDispatch::Dispatched)
+			{
+				continue;
+			}
+
+			// Suite setups and teardowns are tests in every count, but the tab is named after the authored ones.
+			++DispatchedRowCount;
+
+			if (Row.Kind != ERunManifestRowKind::Test)
 			{
 				continue;
 			}
@@ -624,7 +633,7 @@ namespace ModularTestRunnerUICore
 			return SuiteScopeLabel;
 		}
 
-		return FString::Printf(TEXT("%d tests"), DispatchedTestCount);
+		return FString::Printf(TEXT("%d tests"), DispatchedRowCount);
 	}
 
 	FString DescribeManifestRowExclusion(ERunManifestDispatch Dispatch)
@@ -1276,8 +1285,8 @@ namespace ModularTestRunnerUICore
 		// With no phase name and no path the count is the only text left, so it says what it counts.
 		const TCHAR* CountLabel = !bHasLivePhase && Activity.IsEmpty() ? TEXT(" tests") : TEXT("");
 
-		// Completed-of-total, matching the run tab's convention; multi-pass completions accumulate past one
-		// pass's total and the snapshot carries no pass count, so the display clamps rather than reading 13/12.
+		// Completed-of-total, matching the run tab's convention; the headline has no room for a pass segment,
+		// so a completion racing the pass boundary clamps rather than reading 13/12.
 		FString Headline = FString::Printf(TEXT("%d/%d%ls"), FMath::Min(Status.CompletedTests, Status.TotalTests), Status.TotalTests, CountLabel);
 		if (!Activity.IsEmpty())
 		{

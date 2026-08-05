@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SModularTestRunTabs.h"
 
@@ -46,7 +46,7 @@ namespace ModularTestRunTabs::Private
 	// The executor's deferred teardown report follows its run boundary within a tick or two.
 	constexpr double DeferredReportGraceSeconds = 5.0;
 
-	// Lifecycle cadence varies across passes, so one completion proves the suite work ran; tests owe every pass.
+	// A floor, not a per-pass cadence: one completion proves the suite work ran; tests owe every pass.
 	int32 RequiredCompletionsForRow(const ModularTestRunnerUICore::FRunManifestRow& Row, int32 RunCount)
 	{
 		return Row.Kind == ModularTestRunnerUICore::ERunManifestRowKind::Test ? FMath::Max(1, RunCount) : 1;
@@ -539,25 +539,53 @@ ModularTestRunnerUICore::FRunManifest SModularTestRunTabs::BuildFailedSubsetMani
 	Subset.RunCount = Entry->Manifest.RunCount;
 
 	TSet<FString> FailedSuiteKeys;
+	TSet<FString> PhaseFailedSuiteKeys;
 	for (const ModularTestRunnerUICore::FRunManifestRow& Row : Entry->Manifest.Rows)
 	{
-		if (Row.Kind != ModularTestRunnerUICore::ERunManifestRowKind::Test || Row.Dispatch != ModularTestRunnerUICore::ERunManifestDispatch::Dispatched)
+		if (Row.Dispatch != ModularTestRunnerUICore::ERunManifestDispatch::Dispatched)
 		{
 			continue;
 		}
 
 		const FModularTestRunRowState* RowState = Entry->RowStates.Find(Row.BroadcastKey);
-		if (RowState && RowState->MergedStatus == EAutomationState::Fail)
+		if (!RowState || RowState->MergedStatus != EAutomationState::Fail)
 		{
-			Subset.Rows.Add(Row);
-			FailedSuiteKeys.Add(Row.PluginName + TEXT("/") + Row.SuiteDisplayName);
+			continue;
+		}
+
+		const FString SuiteKey = Row.PluginName + TEXT("/") + Row.SuiteDisplayName;
+		FailedSuiteKeys.Add(SuiteKey);
+
+		// A phase cannot be dispatched alone, so its suite's tests carry the rerun that re-runs the failed phase.
+		if (Row.Kind != ModularTestRunnerUICore::ERunManifestRowKind::Test)
+		{
+			PhaseFailedSuiteKeys.Add(SuiteKey);
 		}
 	}
 
-	// The failed tests' suites run their lifecycle again, so those rows ride along for routing.
 	for (const ModularTestRunnerUICore::FRunManifestRow& Row : Entry->Manifest.Rows)
 	{
-		if (Row.Kind != ModularTestRunnerUICore::ERunManifestRowKind::Test && FailedSuiteKeys.Contains(Row.PluginName + TEXT("/") + Row.SuiteDisplayName))
+		if (Row.Dispatch != ModularTestRunnerUICore::ERunManifestDispatch::Dispatched)
+		{
+			continue;
+		}
+
+		const FString SuiteKey = Row.PluginName + TEXT("/") + Row.SuiteDisplayName;
+		if (Row.Kind != ModularTestRunnerUICore::ERunManifestRowKind::Test)
+		{
+			// The failed tests' suites run their lifecycle again, so those rows ride along for routing.
+			if (FailedSuiteKeys.Contains(SuiteKey))
+			{
+				Subset.Rows.Add(Row);
+			}
+
+			continue;
+		}
+
+		const FModularTestRunRowState* RowState = Entry->RowStates.Find(Row.BroadcastKey);
+		const bool bFailedTest = RowState && RowState->MergedStatus == EAutomationState::Fail;
+
+		if (bFailedTest || PhaseFailedSuiteKeys.Contains(SuiteKey))
 		{
 			Subset.Rows.Add(Row);
 		}
@@ -703,7 +731,7 @@ void SModularTestRunTabs::OnProblemsOnlyToggled(ECheckBoxState NewState, FRunTab
 
 FText SModularTestRunTabs::ComputeTriageBannerText(const FRunTabEntryRef& Entry)
 {
-	// The tally counts tests, but the lens also surfaces failed suite work; the banner counts what the tree shows.
+	// The banner reports the run's problem share over the whole manifest; a search narrowing the tree must not change it.
 	int32 ProblemRowCount = 0;
 
 	for (const ModularTestRunnerUICore::FRunManifestRow& Row : Entry->Manifest.Rows)
@@ -1456,18 +1484,13 @@ FString SModularTestRunTabs::BuildSelectedLogText(const FRunTabEntryRef& Entry) 
 	return SelectedText;
 }
 
-// Test rows only: a suite lifecycle outcome surfaces on its own row and in the run's outcome badge, never in these counts.
+// Every dispatched row counts: a suite phase runs, takes time and can fail, so it belongs in the run's own tally.
 FModularTestRunTabTally SModularTestRunTabs::ComputeRunTabTally(const FRunTabEntry& Entry)
 {
 	FModularTestRunTabTally Tally;
 
 	for (const ModularTestRunnerUICore::FRunManifestRow& Row : Entry.Manifest.Rows)
 	{
-		if (Row.Kind != ModularTestRunnerUICore::ERunManifestRowKind::Test)
-		{
-			continue;
-		}
-
 		if (Row.Dispatch == ModularTestRunnerUICore::ERunManifestDispatch::CollisionExcluded)
 		{
 			++Tally.CollisionExcluded;
@@ -1530,7 +1553,7 @@ const FModularTestRunTabTally& SModularTestRunTabs::ResolveRunTabTally(const FRu
 				}
 
 				const ModularTestRunnerUICore::FRunManifestRow& Row = Entry->Manifest.Rows[RowItem->RowIndex];
-				if (Row.Kind != ModularTestRunnerUICore::ERunManifestRowKind::Test || Row.Dispatch != ModularTestRunnerUICore::ERunManifestDispatch::Dispatched)
+				if (Row.Dispatch != ModularTestRunnerUICore::ERunManifestDispatch::Dispatched)
 				{
 					continue;
 				}
@@ -2153,7 +2176,7 @@ TSharedRef<SWidget> SModularTestRunTabs::BuildRunTabPanel(const FRunTabEntryRef&
 				.AutoWidth()
 				.VAlign(VAlign_Center)
 				[
-					// The chips must sum to the strip's test count, so the warn overlay reads inside the passed count.
+					// Warn rows are passing rows, so the overlay reads inside the passed count rather than beside it.
 					SNew(STextBlock)
 					.Text_Lambda([Entry]()
 					{
@@ -2263,7 +2286,7 @@ TSharedRef<SWidget> SModularTestRunTabs::BuildRunTabPanel(const FRunTabEntryRef&
 			[
 				SNew(SButton)
 				.Text(LOCTEXT("RerunFailedButton", "Re-run failed"))
-				.ToolTipText(LOCTEXT("RerunFailedTooltip", "Run only this tab's failing tests again"))
+				.ToolTipText(LOCTEXT("RerunFailedTooltip", "Run this tab's failures again; a failed suite phase re-runs its whole suite"))
 				.Visibility(this, &SModularTestRunTabs::GetRerunFailedVisibility, Entry)
 				.IsEnabled_Lambda([this]() { return !IsRerunEnabledAttribute.IsSet() || IsRerunEnabledAttribute.Get(); })
 				.OnClicked(this, &SModularTestRunTabs::OnRerunFailedClicked, Entry)
@@ -2441,10 +2464,12 @@ void SModularTestRunTabs::RebuildTabStrip()
 				.VAlign(VAlign_Center)
 				.Padding(0.f, 0.f, 4.f, 0.f)
 				[
-					SNew(SThrobber)
+					// Pieces orbit at Radius minus half the 8x8 chunk, so a smaller radius crushes them into a blob.
+					SNew(SCircularThrobber)
 					.Visibility(this, &SModularTestRunTabs::GetRunTabLiveIndicatorVisibility, Entry)
-					.NumPieces(3)
-					.Animate(SThrobber::Horizontal)
+					.NumPieces(6)
+					.Period(0.8f)
+					.Radius(12.f)
 				]
 
 				+ SHorizontalBox::Slot()

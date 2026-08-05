@@ -2375,6 +2375,7 @@ void UModularTestRunnerUILiveStatusSpec::Define()
 			TEST_ASSERT_EQUAL_STRING(TEXT("A phase-less window with no test path labels both the count and the run clock"), BareHeadline, TEXT("2/12 tests  run 200s"));
 			TEST_ASSERT_FALSE(TEXT("An empty activity leaves no wider gap than the segment separator"), BareHeadline.Contains(TEXT("   ")));
 
+
 			FModularTestLiveStatus Lingering = MakeLiveStatus(FString(), 900.0);
 			TEST_ASSERT_EQUAL_STRING(TEXT("A lingering phase stamp with no phase name still reads as the run clock"), ModularTestRunnerUICore::BuildLiveStatusHeadline(Lingering, 700.0, false), TEXT("2/12 tests  run 200s"));
 

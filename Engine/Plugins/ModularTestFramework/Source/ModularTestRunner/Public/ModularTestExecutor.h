@@ -66,8 +66,9 @@ public:
 	 *  which may be true earlier via SeedRunStartTime. */
 	bool IsRunStarted() const;
 
-	/** True from the first ExecuteTest dispatch until HandleOnTestsComplete has run.
-	 *  FModularTestRunner::IsRunning() keys off this for UI/worker callers polling completion. */
+	/** True from the first ExecuteTest dispatch until HandleOnTestsComplete has run. FModularTestRunner::IsRunning()
+	 *  keys off this, so it reads false while the final suite teardown still runs; GetLiveStatus keeps reporting
+	 *  running through that window via bFinalTeardownPending. */
 	bool IsRunActive() const;
 
 	/** Seeds RunStartTime so the end-of-run elapsed-time print is bounded even if
@@ -114,7 +115,8 @@ private:
 	 *  bOutSkipFromFailure reports whether the cascade is failure-rooted rather than by-design. */
 	bool ShouldSkipEntireBucket(const struct FModularTestBucket& Bucket, bool& bOutSkipFromFailure) const;
 
-	/** Counts tests whose suite can run in this process, mirroring GetTests' per-test filter. Drives the run toast's totals. */
+	/** Counts entries whose suite can run in this process - suite setups and teardowns are tests here, mirroring
+	 *  GetTests' per-entry filter. Drives the run's progress totals. */
 	int32 CountApplicableTests() const;
 
 	/** Builds and runs the dedicated FControlFlow for a SuiteSetup/SuiteTeardown dispatch. */
@@ -209,21 +211,23 @@ private:
 	int32 NumXPass = 0;
 	int32 NumSuiteTeardownFailed = 0;
 
-	// Lifecycle entries land in the Num* buckets above; the test-count surfaces subtract these to count tests only.
+	// Lifecycle entries land in the Num* buckets above; these break out the suite-phase share the summary reports.
 	int32 NumLifecycleOutcomes = 0;
-	int32 NumLifecyclePassed = 0;
 	int32 NumLifecycleFailed = 0;
-	int32 NumLifecycleSkipped = 0;
 
-	/** Attributes a suite-phase report to the lifecycle counters by diffing the shared outcome buckets it just moved. */
-	void AccumulateLifecycleOutcome(int32 PriorPassed, int32 PriorFailed, int32 PriorSkipped);
+	/** Attributes a suite-phase report by diffing the failure bucket it just moved. */
+	void AccumulateLifecycleOutcome(int32 PriorFailed);
 	TArray<FString> SuiteTeardownFailureSummary;
 	double RunStartTime = 0.0;
 	bool bRunStartTimeSet = false;
 	bool bRunStarted = false;
 	bool bTallyEmitted = false;
 
-	// Applicable (post-context-filter) test count, fixed once at run start so the toast totals match what dispatches.
+	// The controller-disable fallback forces the tally mid-run; the outcome then reads cancelled, not completed.
+	bool bTallyFromControllerDisable = false;
+
+	// Applicable (post-context-filter) dispatch count, suite setups and teardowns included as tests, fixed once at
+	// run start so the progress totals match what dispatches.
 	int32 RunApplicableTestCount = 0;
 
 	// Progress counts dispatch, not reported outcomes: a test that never reports would strand the count short of the total.
@@ -274,6 +278,13 @@ private:
 	FString LastToastProgressText;
 	double LastToastPushSeconds = 0.0;
 
+	// The final suite teardown runs after the tally, so the run stays live and the toast closes at the run boundary;
+	// retiring at the tally hides the progress surface while real work is still running.
+	bool bFinalTeardownPending = false;
+
+	/** Closes and releases the run toast with a completion line formatted from the live counters. Callers check RunNotification first. */
+	void CompleteRunNotification();
+
 	FDelegateHandle OnTestsCompleteHandle;
 	FDelegateHandle OnTestsAvailableHandle;
 
@@ -284,8 +295,9 @@ private:
 	 *  is queued and only processes during a full editor tick), then chains to EmitFinalReportAndExit. */
 	void FinalizeTeardownAndExit();
 
-	/** Emits the [MTF-SuiteLifecycle-FAIL-SUMMARY] block and requests engine exit with the
-	 *  appropriate status code. Called once teardown polling has resolved (success or timeout). */
+	/** The run's true boundary: completes the held run toast, emits the [MTF-SuiteLifecycle-FAIL-SUMMARY]
+	 *  block and requests engine exit with the appropriate status code. Called once teardown polling has
+	 *  resolved (success or timeout). */
 	void EmitFinalReportAndExit();
 
 	/** Synchronously tears down the current hot-bucket suite if one exists. Idempotent. Used by

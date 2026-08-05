@@ -2371,6 +2371,25 @@ void UModularTestRunnerUIWidgetSpec::Define()
 			TEST_ASSERT_EQUAL_STRING(TEXT("One suite's tests name the tab after the suite"), ModularTestRunnerUICore::ComputeRunScopeLabel(MakeManifest({ { TEXT("TestA"), TEXT("SuiteA") }, { TEXT("TestB"), TEXT("SuiteA") } })), TEXT("SuiteA"));
 			TEST_ASSERT_EQUAL_STRING(TEXT("Tests across suites fall back to a count"), ModularTestRunnerUICore::ComputeRunScopeLabel(MakeManifest({ { TEXT("TestA"), TEXT("SuiteA") }, { TEXT("TestB"), TEXT("SuiteB") }, { TEXT("TestC"), TEXT("SuiteB") } })), TEXT("3 tests"));
 
+			// Suite setups and teardowns dispatch, run and can fail, so the fallback counts them as tests.
+			ModularTestRunnerUICore::FRunManifest PhaseManifest = MakeManifest({ { TEXT("TestA"), TEXT("SuiteA") }, { TEXT("TestB"), TEXT("SuiteB") } });
+			const auto AddPhaseRow = [&PhaseManifest](const TCHAR* Suite, const TCHAR* Name, ModularTestRunnerUICore::ERunManifestRowKind Kind)
+			{
+				ModularTestRunnerUICore::FRunManifestRow PhaseRow;
+				PhaseRow.BroadcastKey = FString::Printf(TEXT("ModularTest.Plugin.%ls.%ls"), Suite, Name);
+				PhaseRow.DisplayName = Name;
+				PhaseRow.SuiteDisplayName = Suite;
+				PhaseRow.PluginName = TEXT("Plugin");
+				PhaseRow.Kind = Kind;
+
+				PhaseManifest.Rows.Add(PhaseRow);
+			};
+			AddPhaseRow(TEXT("SuiteA"), TEXT("SuiteSetup"), ModularTestRunnerUICore::ERunManifestRowKind::SuiteSetup);
+			AddPhaseRow(TEXT("SuiteA"), TEXT("SuiteTeardown"), ModularTestRunnerUICore::ERunManifestRowKind::SuiteTeardown);
+			AddPhaseRow(TEXT("SuiteB"), TEXT("SuiteSetup"), ModularTestRunnerUICore::ERunManifestRowKind::SuiteSetup);
+			AddPhaseRow(TEXT("SuiteB"), TEXT("SuiteTeardown"), ModularTestRunnerUICore::ERunManifestRowKind::SuiteTeardown);
+			TEST_ASSERT_EQUAL_STRING(TEXT("Suite setups and teardowns count as tests in the fallback"), ModularTestRunnerUICore::ComputeRunScopeLabel(PhaseManifest), TEXT("6 tests"));
+
 			ModularTestRunnerUICore::FRunManifest LongNameManifest = MakeManifest({ { TEXT("A_Very_Long_Spec_Inner_Path_That_Never_Stops_Describing_Itself"), TEXT("SuiteA") } });
 			const FString CappedLabel = ModularTestRunnerUICore::ComputeRunScopeLabel(LongNameManifest);
 			TEST_ASSERT_TRUE(TEXT("An overlong single-test label is capped"), CappedLabel.Len() <= 40);
@@ -2385,7 +2404,7 @@ void UModularTestRunnerUIWidgetSpec::Define()
 		{
 			TEST_ASSERT_TRUE(TEXT("No total yields no progress text"), ModularTestRunnerUICore::FormatRunTabProgress(0, 0, 3, 0).IsEmpty());
 
-			// The snapshot now reports tests only, and its counts are per-pass, so the pass is read rather than inferred.
+			// The snapshot's counts are per-pass, so the pass is read from the run rather than inferred by division.
 			TEST_ASSERT_EQUAL_STRING(TEXT("A single pass keeps the plain count"), ModularTestRunnerUICore::FormatRunTabProgress(8, 12, 1, 0), TEXT("8 / 12 tests"));
 			TEST_ASSERT_EQUAL_STRING(TEXT("Per-pass counts read against the reported pass"), ModularTestRunnerUICore::FormatRunTabProgress(2, 12, 3, 1), TEXT("pass 2/3 - 2 / 12 tests"));
 			TEST_ASSERT_EQUAL_STRING(TEXT("A finished multi-pass run reads as its final pass, full"), ModularTestRunnerUICore::FormatRunTabProgress(12, 12, 3, 2), TEXT("pass 3/3 - 12 / 12 tests"));
@@ -3713,7 +3732,7 @@ void UModularTestRunnerUIWidgetSpec::Define()
 			PassState.Status = EAutomationState::Success;
 			ViewModel->OnRunTestStateChanged.Broadcast(PassState);
 
-			// A failed suite lifecycle never reaches the chips, so only the executor's run outcome can report it.
+			// A run can fail on suite work no dispatched row carried, so the badge reads the executor's outcome, not the tally.
 			FModularTestPhaseEvent RunCompleted;
 			RunCompleted.Type = EModularTestPhaseEventType::RunCompleted;
 			RunCompleted.Outcome = EModularTestPhaseOutcome::Failed;
@@ -4236,6 +4255,53 @@ void UModularTestRunnerUIWidgetSpec::Define()
 			Tabs->RouteTestState(FailedCompletion);
 
 			TEST_ASSERT_EQUAL_STRING(TEXT("A folded group still says where the failures are"), FModularTestRunTabsTestAccessor::GetManifestGroupRollupText(*Tabs, 0, 0), TEXT("1 failed"));
+		});
+
+		It(TEXT("Widget_RunTabs_GroupRowCountsRestartWithPhasesEachPass"), [this]()
+		{
+			TEST_REQUIRE_TRUE(TEXT("FSlateApplication is initialized before hosting the run tabs"), FSlateApplication::IsInitialized());
+
+			const TSharedRef<SModularTestRunTabs> Tabs = SNew(SModularTestRunTabs)
+				.TestsContent()
+				[
+					SNew(STextBlock).Text(FText::FromString(TEXT("Tests content")))
+				];
+
+			FWidgetHost Host(Tabs);
+
+			ModularTestRunnerUICore::FRunManifest Manifest;
+			Manifest.Rows.Add(MakeManifestRow(TEXT("Plugin"), TEXT("Suite"), TEXT("SuiteSetup"), ModularTestRunnerUICore::ERunManifestRowKind::SuiteSetup));
+			Manifest.Rows.Add(MakeManifestRow(TEXT("Plugin"), TEXT("Suite"), TEXT("Test0")));
+			Manifest.Rows.Add(MakeManifestRow(TEXT("Plugin"), TEXT("Suite"), TEXT("Test1")));
+
+			FModularTestRunTabConfig PassesConfig = MakeRunTabConfig();
+			PassesConfig.RunCount = 2;
+			Tabs->AddRunTab(PassesConfig, Manifest);
+
+			const auto Complete = [&Tabs](const TCHAR* Key)
+			{
+				ModularTestRunnerUICore::FRunTestState Completion;
+				Completion.BroadcastKey = Key;
+				Completion.Status = EAutomationState::Success;
+
+				Tabs->RouteTestState(Completion);
+			};
+
+			Complete(TEXT("ModularTest.Plugin.Suite.SuiteSetup"));
+			Complete(TEXT("ModularTest.Plugin.Suite.Test0"));
+			Complete(TEXT("ModularTest.Plugin.Suite.Test1"));
+
+			TEST_ASSERT_EQUAL_STRING(TEXT("The first pass counts the phase beside its tests"), FModularTestRunTabsTestAccessor::GetManifestGroupProgressText(*Tabs, 0, 0), TEXT("3 / 3"));
+
+			// Suite phases dispatch and report again every pass, so the re-reported setup is what opens pass two.
+			Complete(TEXT("ModularTest.Plugin.Suite.SuiteSetup"));
+
+			TEST_ASSERT_EQUAL_STRING(TEXT("A new pass restarts the count at its re-reported phase"), FModularTestRunTabsTestAccessor::GetManifestGroupProgressText(*Tabs, 0, 0), TEXT("1 / 3"));
+
+			Complete(TEXT("ModularTest.Plugin.Suite.Test0"));
+			Complete(TEXT("ModularTest.Plugin.Suite.Test1"));
+
+			TEST_ASSERT_EQUAL_STRING(TEXT("The second pass climbs back through phase and tests alike"), FModularTestRunTabsTestAccessor::GetManifestGroupProgressText(*Tabs, 0, 0), TEXT("3 / 3"));
 		});
 
 		It(TEXT("Widget_RunTabs_NotDispatchedRowsSinkToTheGroupBottom"), [this]()
@@ -5152,11 +5218,19 @@ void UModularTestRunnerUIWidgetSpec::Define()
 			FModularTestRunnerWindowTestAccessor::ApplyLiveStatusSnapshot(*Runner, FModularTestLiveStatus());
 			TEST_ASSERT_TRUE(TEXT("An idle snapshot while the run has not started reporting leaves the tab live, because the dispatch can lag the accept"), FModularTestRunTabsTestAccessor::IsRunTabLive(*Tabs, 0));
 
-			FModularTestRunnerWindowTestAccessor::ApplyLiveStatusSnapshot(*Runner, MakeRunningStatus(TEXT("RunTest"), 5.0, 0.0));
+			const FModularTestLiveStatus RunningStatus = MakeRunningStatus(TEXT("RunTest"), 5.0, 0.0);
+			FModularTestRunnerWindowTestAccessor::ApplyLiveStatusSnapshot(*Runner, RunningStatus);
 			TEST_ASSERT_EQUAL_STRING(TEXT("A running snapshot lands its counts and phase on the live tab"), FModularTestRunTabsTestAccessor::GetRunTabProgressText(*Tabs, 0).ToString(), TEXT("2 / 12 tests - RunTest"));
 
-			// The viewmodel flag stays staged, so only the reported run going idle can be what freezes the tab here.
+			// A dropped executor reports no run clock at all, which is a test re-registering the framework mid-run
+			// rather than this run ending, so a clockless idle snapshot must not retire the tab.
 			FModularTestRunnerWindowTestAccessor::ApplyLiveStatusSnapshot(*Runner, FModularTestLiveStatus());
+			TEST_ASSERT_TRUE(TEXT("A status with no run clock leaves the tab live, because the executor was dropped mid-run"), FModularTestRunTabsTestAccessor::IsRunTabLive(*Tabs, 0));
+
+			// The viewmodel flag stays staged, so only the reported run going idle can be what freezes the tab here.
+			FModularTestLiveStatus FinishedStatus;
+			FinishedStatus.RunStartSeconds = RunningStatus.RunStartSeconds;
+			FModularTestRunnerWindowTestAccessor::ApplyLiveStatusSnapshot(*Runner, FinishedStatus);
 
 			TEST_ASSERT_FALSE(TEXT("An idle snapshot freezes a tab whose run already reported, even while the viewmodel flag lags"), FModularTestRunTabsTestAccessor::IsRunTabLive(*Tabs, 0));
 			TEST_ASSERT_TRUE(TEXT("The frozen tab drops its progress line"), FModularTestRunTabsTestAccessor::GetRunTabProgressVisibility(*Tabs, 0) == EVisibility::Collapsed);

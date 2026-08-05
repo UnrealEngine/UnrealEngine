@@ -10,6 +10,7 @@ struct FModularTestLiveStatus
 	bool bRunning = false;
 
 	// Dispatched, not reported: tests that never report an outcome would otherwise strand progress short of the total.
+	// Suite setups and teardowns count as tests throughout: they dispatch, run, take time and can fail like any other.
 	int32 CompletedTests = 0;
 	int32 ReportedOutcomes = 0;
 	int32 TotalTests = 0;

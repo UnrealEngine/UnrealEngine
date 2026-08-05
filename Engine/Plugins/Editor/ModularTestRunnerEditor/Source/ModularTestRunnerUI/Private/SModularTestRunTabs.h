@@ -23,6 +23,7 @@ template <typename ItemType> class STreeView;
 
 struct FModularTestRunTabConfig
 {
+	// Suite setups and teardowns count as tests: they dispatch, run, take time and can fail like any other.
 	int32 CheckedTestCount = 0;
 	int32 RunCount = 1;
 	EMTFBackend Backend = EMTFBackend::InProcess;
@@ -66,7 +67,7 @@ struct FModularTestRunLogNode
 	TArray<TSharedPtr<FModularTestRunLogNode>> Children;
 };
 
-// Warn counts passing tests with warning entries, matching the executor's tally; xpass still lands in Failed here.
+// Counts every dispatched row, suite phases beside tests; Warn counts passing rows with warning entries, and xpass lands in Failed.
 struct FModularTestRunTabTally
 {
 	int32 Passed = 0;

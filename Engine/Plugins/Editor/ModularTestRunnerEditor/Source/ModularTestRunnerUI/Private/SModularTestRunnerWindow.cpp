@@ -838,9 +838,11 @@ void SModularTestRunnerWindow::ApplyLiveStatusSnapshot(const FModularTestLiveSta
 		{
 			RunTabs->UpdateLiveProgress(NewSnapshot);
 		}
-		else if (RunTabs->HasLiveTabSeenRun() || !ViewModel->IsRunning())
+		// While the viewmodel still reports a run, only an idle snapshot carrying the run clock freezes a tab that
+		// saw its run: a clockless one is the executor having been dropped mid-run by a test re-registering the framework.
+		// Once no viewmodel run is pending, even a tab still waiting on its dispatch freezes: a dispatch can lag the accept.
+		else if (!ViewModel->IsRunning() || (RunTabs->HasLiveTabSeenRun() && NewSnapshot.RunStartSeconds > 0.0))
 		{
-			// A tab whose run already reported freezes on the first idle snapshot; one still waiting freezes only once no viewmodel run is pending, because a dispatch can lag the accept.
 			RunTabs->FreezeLiveTab();
 		}
 	}
@@ -1304,17 +1306,18 @@ void SModularTestRunnerWindow::HandleRunConfigAccepted()
 
 FModularTestRunTabConfig SModularTestRunnerWindow::BuildTabConfigForManifest(const ModularTestRunnerUICore::FRunManifest& Manifest) const
 {
-	int32 DispatchedTestCount = 0;
+	// Suite setups and teardowns count as tests: they dispatch, run, take time and can fail like any other.
+	int32 DispatchedRowCount = 0;
 	for (const ModularTestRunnerUICore::FRunManifestRow& Row : Manifest.Rows)
 	{
-		if (Row.Kind == ModularTestRunnerUICore::ERunManifestRowKind::Test && Row.Dispatch == ModularTestRunnerUICore::ERunManifestDispatch::Dispatched)
+		if (Row.Dispatch == ModularTestRunnerUICore::ERunManifestDispatch::Dispatched)
 		{
-			++DispatchedTestCount;
+			++DispatchedRowCount;
 		}
 	}
 
 	FModularTestRunTabConfig TabConfig;
-	TabConfig.CheckedTestCount = DispatchedTestCount;
+	TabConfig.CheckedTestCount = DispatchedRowCount;
 	TabConfig.RunCount = Manifest.RunCount;
 	TabConfig.Backend = ViewModel->GetBackend();
 

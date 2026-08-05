@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ModularTestExecutor.h"
 
@@ -42,8 +42,9 @@
 
 namespace
 {
-	// Structured-results schema; fields and Outcome values are an additive contract - bump on any rename or removal.
-	constexpr int32 MTFResultsSchemaVersion = 1;
+	// Structured-results schema; fields, Outcome values and field meanings are a contract - bump on any rename,
+	// removal or meaning change. v2: total/passed/failed/skipped include suite-phase outcomes; v1 counted tests only.
+	constexpr int32 MTFResultsSchemaVersion = 2;
 
 	constexpr double LiveHeartbeatFirstEmitSeconds = 10.0;
 	constexpr double LiveHeartbeatRepeatSeconds = 30.0;
@@ -186,9 +187,8 @@ FModularTestLiveStatus FModularTestExecutor::GetLiveStatus() const
 	FModularTestLiveStatus Status;
 
 	// The final-teardown window still has a live phase after bRunStarted drops, and it is the wait most in need of a surface.
-	Status.bRunning = bRunStarted || !LivePhaseDisplayName.IsEmpty();
-	// Lifecycle entries share the Num* buckets, so they come back out to leave the run's test outcomes.
-	Status.ReportedOutcomes = NumPassed + NumWarn + NumFailed + NumSkipped + NumXFail + NumXPass - NumLifecycleOutcomes;
+	Status.bRunning = bRunStarted || bFinalTeardownPending || !LivePhaseDisplayName.IsEmpty();
+	Status.ReportedOutcomes = NumPassed + NumWarn + NumFailed + NumSkipped + NumXFail + NumXPass;
 
 	// Outcomes accumulate across passes while the total is per-pass, so the reported figure is folded into the
 	// pass in flight before it can stand in for dispatch progress.
@@ -596,17 +596,11 @@ int32 FModularTestExecutor::CountApplicableTests() const
 			continue;
 		}
 
-		// Suite lifecycle entries are phases of a suite, not tests; every count surface reports the run's test count.
-		if (TestPathToLifecycle.Contains(Pair.Key))
-		{
-			continue;
-		}
-
 		const FString* BucketKeyPtr = TestPathToBucketKey.Find(Pair.Key);
 		const TSharedRef<FModularTestBucket>* BucketPtr = BucketKeyPtr ? Buckets.Find(*BucketKeyPtr) : nullptr;
 		UModularTestSuite* Suite = BucketPtr ? (*BucketPtr)->Suite.Get() : nullptr;
 
-		// Mirror GetTests: a known suite that cannot run here excludes the test; an absent suite falls through to dispatch.
+		// Mirror GetTests: a known suite that cannot run here excludes the entry; an absent suite falls through to dispatch.
 		if (Suite && !UE::MTF::IsTestApplicable(Test->GetRequiredContext(), Suite->GetSupportedContexts(), ProcessContexts))
 		{
 			continue;
@@ -643,7 +637,7 @@ void FModularTestExecutor::GetTests(TArray<FAutomationTestInfo>& OutTests) const
 		const TSharedRef<FModularTestBucket>* BucketPtr = BucketKeyPtr ? Buckets.Find(*BucketKeyPtr) : nullptr;
 		UModularTestSuite* Suite = BucketPtr ? (*BucketPtr)->Suite.Get() : nullptr;
 
-		// Drop a test only when its suite is known and cannot run in this process; an absent suite falls through to dispatch.
+		// Drop an entry only when its suite is known and cannot run in this process; an absent suite falls through to dispatch.
 		if (Suite)
 		{
 			if (!UE::MTF::IsTestApplicable(Required, Suite->GetSupportedContexts(), ProcessContexts))
@@ -727,11 +721,7 @@ void FModularTestExecutor::ExecuteTest(const FString& FullTestPath, FOnExecutorT
 	}
 	DispatchedPathsThisPass.Add(FullTestPath);
 
-	// Progress counts the same population the total does, so a suite's phases never advance the test count.
-	if (!TestPathToLifecycle.Contains(FullTestPath))
-	{
-		DispatchedPathsThisRun.Add(FullTestPath);
-	}
+	DispatchedPathsThisRun.Add(FullTestPath);
 
 	PendingOnComplete = MoveTemp(OnComplete);
 	PendingTestPath = FullTestPath;
@@ -740,11 +730,13 @@ void FModularTestExecutor::ExecuteTest(const FString& FullTestPath, FOnExecutorT
 	{
 		bRunStarted = true;
 		bTallyEmitted = false;
+		bTallyFromControllerDisable = false;
 		bRunStartTimeSet = true;
 		RunStartTime = FPlatformTime::Seconds();
 		SetupFailedBucketsThisRun.Reset();
 
-		// Post-filter so the toast agrees with the eventual "Run complete" total; context-excluded tests never dispatch.
+		// Post-filter so the toast agrees with the eventual "Run complete" total; context-excluded entries never dispatch.
+		// Suite setups and teardowns count as tests: they dispatch, run, take time and can fail like any other.
 		RunApplicableTestCount = CountApplicableTests();
 
 		UE_LOGF(LogModularTest, Display, "[Executor] Starting %d test(s)", RunApplicableTestCount);
@@ -754,6 +746,10 @@ void FModularTestExecutor::ExecuteTest(const FString& FullTestPath, FOnExecutorT
 		NotificationConfig.TitleText = LOCTEXT("RunTitle", "Modular tests");
 		NotificationConfig.ProgressText = FText::Format(LOCTEXT("RunStarting", "Starting {0} test(s)"), RunApplicableTestCount);
 		RunNotification = MakeUnique<FAsyncTaskNotification>(NotificationConfig);
+
+		bFinalTeardownPending = false;
+		LastToastProgressText.Reset();
+		LastToastPushSeconds = 0.0;
 
 		bLiveRunCompletedEmitted = false;
 		EmitLivePhaseEvent(EModularTestPhaseEventType::RunStarted, FString(), FString(), FString(), FString(), 0.0, EModularTestPhaseOutcome::Completed);
@@ -1156,12 +1152,6 @@ void FModularTestExecutor::Cleanup()
 		CurrentFlow.Reset();
 	}
 
-	if (RunNotification.IsValid())
-	{
-		RunNotification->SetComplete(LOCTEXT("RunTitle", "Modular tests"), LOCTEXT("RunCancelled", "Run cancelled"), /*bSuccess*/ false);
-		RunNotification.Reset();
-	}
-
 	FAutomationTestFramework& Framework = FAutomationTestFramework::Get();
 	for (const TPair<FString, TWeakObjectPtr<UModularTest>>& Pair : TestPathToTest)
 	{
@@ -1169,6 +1159,21 @@ void FModularTestExecutor::Cleanup()
 	}
 
 	TeardownCurrentHotBucket();
+
+	if (RunNotification.IsValid())
+	{
+		// A run whose tally emitted at its natural end was not cancelled: its outcome is read after the synchronous
+		// teardown above so a failure discovered there cannot hide behind a toast already closed green.
+		if (bTallyEmitted && !bTallyFromControllerDisable)
+		{
+			CompleteRunNotification();
+		}
+		else
+		{
+			RunNotification->SetComplete(LOCTEXT("RunTitle", "Modular tests"), LOCTEXT("RunCancelled", "Run cancelled"), /*bSuccess*/ false);
+			RunNotification.Reset();
+		}
+	}
 
 	if (bErrorCaptureRegistered)
 	{
@@ -1184,15 +1189,23 @@ void FModularTestExecutor::Cleanup()
 	CurrentTest.Reset();
 	ClearLivePhase();
 
-	// bTallyEmitted also closes a run destroyed after its summary but before the deferred final report ran.
+	// bTallyEmitted also closes a run destroyed after its summary but before the deferred final report ran; that
+	// run finished its tests, so it reports its real outcome. A mid-run destruction or a tally forced by the
+	// controller disabling reads cancelled.
 	if ((bRunStarted || bTallyEmitted) && !bLiveRunCompletedEmitted)
 	{
 		bLiveRunCompletedEmitted = true;
-		EmitLivePhaseEvent(EModularTestPhaseEventType::RunCompleted, FString(), FString(), FString(), FString(), FPlatformTime::Seconds() - RunStartTime, EModularTestPhaseOutcome::Cancelled);
+
+		const bool bNaturalEnd = bTallyEmitted && !bTallyFromControllerDisable;
+		const bool bHasFailures = NumFailed > 0 || NumXPass > 0 || NumSuiteTeardownFailed > 0;
+		const EModularTestPhaseOutcome RunOutcome = bNaturalEnd ? (bHasFailures ? EModularTestPhaseOutcome::Failed : EModularTestPhaseOutcome::Completed) : EModularTestPhaseOutcome::Cancelled;
+
+		EmitLivePhaseEvent(EModularTestPhaseEventType::RunCompleted, FString(), FString(), FString(), FString(), FPlatformTime::Seconds() - RunStartTime, RunOutcome);
 	}
 
 	// This run is closed, so a later dispatch on this executor must re-enter the run-start block instead of inheriting a cancelled run's ticker and toast.
 	bRunStarted = false;
+	bFinalTeardownPending = false;
 
 	UnbindOnTestsComplete();
 }
@@ -1839,19 +1852,16 @@ static void AppendDeferredRecordsToInfo(FAutomationTestExecutionInfo& Info, cons
 	}
 }
 
-void FModularTestExecutor::AccumulateLifecycleOutcome(int32 PriorPassed, int32 PriorFailed, int32 PriorSkipped)
+void FModularTestExecutor::AccumulateLifecycleOutcome(int32 PriorFailed)
 {
 	++NumLifecycleOutcomes;
-	NumLifecyclePassed += NumPassed - PriorPassed;
 	NumLifecycleFailed += NumFailed - PriorFailed;
-	NumLifecycleSkipped += NumSkipped - PriorSkipped;
 }
 
 void FModularTestExecutor::FinishAndReportSuiteLifecycle()
 {
-	// Every branch below moves one of the shared outcome buckets; diffing them attributes the phase without
-	// duplicating the branch logic, so a new branch cannot silently escape the lifecycle tally.
-	const int32 PriorPassed = NumPassed;
+	// Every branch below moves one of the shared outcome buckets; diffing the failure bucket attributes the phase
+	// without duplicating the branch logic, so a new failing branch cannot escape the lifecycle tally.
 	const int32 PriorFailed = NumFailed;
 	const int32 PriorSkipped = NumSkipped;
 
@@ -1870,7 +1880,7 @@ void FModularTestExecutor::FinishAndReportSuiteLifecycle()
 		Info.AddError(TEXT("Suite lifecycle dispatch lost its test or suite object"));
 		Info.bSuccessful = false;
 		++NumFailed;
-		AccumulateLifecycleOutcome(PriorPassed, PriorFailed, PriorSkipped);
+		AccumulateLifecycleOutcome(PriorFailed);
 		EmitEndAndReport(MoveTemp(Info));
 		return;
 	}
@@ -1987,7 +1997,7 @@ void FModularTestExecutor::FinishAndReportSuiteLifecycle()
 		bLifecycleTeardownWasHot = false;
 	}
 
-	AccumulateLifecycleOutcome(PriorPassed, PriorFailed, PriorSkipped);
+	AccumulateLifecycleOutcome(PriorFailed);
 
 	// A skipped phase reports bSuccessful, so the outcome reads the bucket that moved rather than the success flag.
 	const TCHAR* PhaseOutcome = TEXT("pass");
@@ -2019,30 +2029,28 @@ void FModularTestExecutor::HandleOnTestsComplete()
 
 	// Emit summary inline so external shutdown (e.g. -ExecCmds Quit) cannot preempt OnEndFrame and lose it. Inline [MTF-SuiteLifecycle-FAIL] log already surfaces each teardown failure.
 	const double SummaryElapsedSeconds = FPlatformTime::Seconds() - RunStartTime;
-	// Suite phases report through the shared outcome buckets, so every test figure takes its phase share back out.
-	const int32 SummaryNumPassed = NumPassed - NumLifecyclePassed;
-	const int32 SummaryNumFailed = NumFailed - NumLifecycleFailed;
-	const int32 SummaryNumSkipped = NumSkipped - NumLifecycleSkipped;
-	const int32 SummaryNumTotal = SummaryNumPassed + NumWarn + SummaryNumFailed + SummaryNumSkipped + NumXFail + NumXPass;
+	// Suite phases are dispatched work that runs, takes time and can fail, so they count alongside tests.
+	const int32 SummaryNumTotal = NumPassed + NumWarn + NumFailed + NumSkipped + NumXFail + NumXPass;
 
 	// A teardown failure routes to the dispatched phase row when one owns it and to the fallback counter otherwise,
 	// so the phase figure sums both routes to stay the same number however the run happened to dispatch.
 	const int32 SummaryNumSuitePhaseFailed = NumLifecycleFailed + NumSuiteTeardownFailed;
 	SuitePhaseFailedAtSummary = SummaryNumSuitePhaseFailed;
 
-	// Field order is a scraped contract; append only.
+	// Field order is a scraped contract; append only. total/passed/failed/skipped include suite phases, and
+	// suite-phases breaks that share out; suite-teardown-failed failures landed on no row, so total excludes them.
 	UE_LOGF(LogModularTest, Display,
 		"[ModularTestSummary] %d total, %d passed, %d failed, %d skipped, %d xfail, %d xpass, %d suite-teardown-failed, %d warn (%.1fs), %d suite-phases, %d suite-phase-failed",
-		SummaryNumTotal, SummaryNumPassed, SummaryNumFailed, SummaryNumSkipped, NumXFail, NumXPass, NumSuiteTeardownFailed, NumWarn, SummaryElapsedSeconds, NumLifecycleOutcomes, SummaryNumSuitePhaseFailed);
+		SummaryNumTotal, NumPassed, NumFailed, NumSkipped, NumXFail, NumXPass, NumSuiteTeardownFailed, NumWarn, SummaryElapsedSeconds, NumLifecycleOutcomes, SummaryNumSuitePhaseFailed);
 
 	// Structured mirror of the aggregate summary for machine consumers.
 	UE_LOGFMT(LogModularTest, Display,
 		"MTF run summary (schema {SchemaVersion}): {Total} total, {Passed} passed, {Failed} failed, {Skipped} skipped, {XFail} xfail, {XPass} xpass, {SuiteTeardownFailed} suite-teardown-failed, {Warn} warn, {SuitePhases} suite-phases, {SuitePhaseFailed} suite-phase-failed in {ElapsedSeconds}s",
 		("SchemaVersion", MTFResultsSchemaVersion),
 		("Total", SummaryNumTotal),
-		("Passed", SummaryNumPassed),
-		("Failed", SummaryNumFailed),
-		("Skipped", SummaryNumSkipped),
+		("Passed", NumPassed),
+		("Failed", NumFailed),
+		("Skipped", NumSkipped),
 		("XFail", NumXFail),
 		("XPass", NumXPass),
 		("SuiteTeardownFailed", NumSuiteTeardownFailed),
@@ -2060,18 +2068,8 @@ void FModularTestExecutor::HandleOnTestsComplete()
 			("Prerequisite", PrereqSkip.Key));
 	}
 
-	if (RunNotification.IsValid())
-	{
-		// A phase failure fails the run, so it earns its own clause rather than hiding inside the test counts.
-		const bool bRunSucceeded = NumFailed == 0 && NumSuiteTeardownFailed == 0;
-		const FText ElapsedText = FText::FromString(FString::Printf(TEXT("%.1f"), SummaryElapsedSeconds));
-		const FText CompletionText = SummaryNumSuitePhaseFailed > 0
-			? FText::Format(LOCTEXT("RunCompleteWithSuitePhaseFailures", "{0} passed, {1} warn, {2} failed, {3} skipped, {4} suite phases failed ({5}s)"), SummaryNumPassed, NumWarn, SummaryNumFailed, SummaryNumSkipped, SummaryNumSuitePhaseFailed, ElapsedText)
-			: FText::Format(LOCTEXT("RunCompleteWithWarn", "{0} passed, {1} warn, {2} failed, {3} skipped ({4}s)"), SummaryNumPassed, NumWarn, SummaryNumFailed, SummaryNumSkipped, ElapsedText);
-
-		RunNotification->SetComplete(LOCTEXT("RunTitle", "Modular tests"), CompletionText, bRunSucceeded);
-		RunNotification.Reset();
-	}
+	// The final suite teardown still runs after this point; the toast stays open and closes at the run boundary.
+	bFinalTeardownPending = true;
 
 	// One-shot ticker; re-entering OnEndFrame here can UAF when a co-subscriber's Add reallocs the invocation list mid-broadcast on a busy client.
 	TWeakPtr<FModularTestExecutor> WeakSelf = AsWeak();
@@ -2143,8 +2141,31 @@ void FModularTestExecutor::FinalizeTeardownAndExit()
 		});
 }
 
+void FModularTestExecutor::CompleteRunNotification()
+{
+	// Formatted at close so every outcome the success flag reads - late teardown failures and xpass included -
+	// shows in the text, not just the color.
+	const int32 SuitePhaseFailed = NumLifecycleFailed + NumSuiteTeardownFailed;
+	const bool bRunSucceeded = NumFailed == 0 && NumXPass == 0 && NumSuiteTeardownFailed == 0;
+
+	const FText XPassText = NumXPass > 0 ? FText::Format(LOCTEXT("RunCompleteXPassSegment", ", {0} xpass"), NumXPass) : FText::GetEmpty();
+	const FText PhaseFailedText = SuitePhaseFailed > 0 ? FText::Format(LOCTEXT("RunCompletePhaseFailedSegment", ", {0} suite phases failed"), SuitePhaseFailed) : FText::GetEmpty();
+	const FText ElapsedText = FText::FromString(FString::Printf(TEXT("%.1f"), FPlatformTime::Seconds() - RunStartTime));
+	const FText CompletionText = FText::Format(LOCTEXT("RunComplete", "{0} passed, {1} warn, {2} failed, {3} skipped{4}{5} ({6}s)"), NumPassed, NumWarn, NumFailed, NumSkipped, XPassText, PhaseFailedText, ElapsedText);
+
+	RunNotification->SetComplete(LOCTEXT("RunTitle", "Modular tests"), CompletionText, bRunSucceeded);
+	RunNotification.Reset();
+}
+
 void FModularTestExecutor::EmitFinalReportAndExit()
 {
+	// A dispatch racing this deferred close re-enters the run-start block first and clears bTallyEmitted; the new
+	// run then owns the live ticker, the toast and the RunCompleted boundary, so the stale close backs out whole.
+	if (!bTallyEmitted)
+	{
+		return;
+	}
+
 	FTSTicker::RemoveTicker(LiveTickerHandle);
 	LiveTickerHandle.Reset();
 
@@ -2170,10 +2191,32 @@ void FModularTestExecutor::EmitFinalReportAndExit()
 
 	const bool bHasFailures = (NumFailed > 0 || NumXPass > 0 || NumSuiteTeardownFailed > 0);
 
+	// The run ends here, so the progress surface retires here: the final teardown above is the last work it covers.
+	bFinalTeardownPending = false;
+
+	// A dispatch racing the deferred close re-enters the run-start block first; that path clears bTallyEmitted,
+	// so this close cannot retire the new run's fresh notification with the old run's outcome.
+	if (RunNotification.IsValid() && bTallyEmitted)
+	{
+		// A tally the controller-disable fallback forced is an abort snapshot, so its counters cannot claim completion.
+		if (bTallyFromControllerDisable)
+		{
+			RunNotification->SetComplete(LOCTEXT("RunTitle", "Modular tests"), LOCTEXT("RunCancelled", "Run cancelled"), /*bSuccess*/ false);
+			RunNotification.Reset();
+		}
+		else
+		{
+			CompleteRunNotification();
+		}
+	}
+
 	if (!bLiveRunCompletedEmitted)
 	{
 		bLiveRunCompletedEmitted = true;
-		EmitLivePhaseEvent(EModularTestPhaseEventType::RunCompleted, FString(), FString(), FString(), FString(), FPlatformTime::Seconds() - RunStartTime, bHasFailures ? EModularTestPhaseOutcome::Failed : EModularTestPhaseOutcome::Completed);
+
+		const EModularTestPhaseOutcome RunOutcome = bTallyFromControllerDisable ? EModularTestPhaseOutcome::Cancelled : (bHasFailures ? EModularTestPhaseOutcome::Failed : EModularTestPhaseOutcome::Completed);
+
+		EmitLivePhaseEvent(EModularTestPhaseEventType::RunCompleted, FString(), FString(), FString(), FString(), FPlatformTime::Seconds() - RunStartTime, RunOutcome);
 	}
 
 	const TCHAR* Cmdline = FCommandLine::Get();
@@ -2274,7 +2317,17 @@ void FModularTestExecutor::BindOnTestsComplete()
 
 		if (TSharedPtr<FModularTestExecutor> Self = WeakSelf.Pin())
 		{
+			// An emitted tally has nothing left to force, and a disable can land pre-dispatch (zero matched paths),
+			// so this gates on the tally rather than the dispatch: a post-run disable must not arm a stale cancel.
+			if (Self->bTallyEmitted)
+			{
+				return;
+			}
+
 			UE_LOGF(LogModularTest, Warning, "[Executor] FAutomation controller transitioned to Disabled mid-run; firing HandleOnTestsComplete fallback so the run can reach teardown.");
+
+			// The tally this forces is an abort snapshot, not a natural end; the run close paths read the flag to report Cancelled.
+			Self->bTallyFromControllerDisable = true;
 			Self->HandleOnTestsComplete();
 		}
 	});

@@ -722,7 +722,7 @@ static void FinalizeDiscovery(TSharedRef<FDiscoveryState> State, TArray<FString>
 		UE::MTF::Private::GRegisteredExecutor->SeedRunStartTime(FPlatformTime::Seconds());
 	}
 
-	UE_LOGF(LogModularTest, Display, "[Executor] Registered %d tests with FAutomationTestFramework (+%d suite phases)", TotalTests, TotalSuitePhases);
+	UE_LOGF(LogModularTest, Display, "[Executor] Registered %d entries with FAutomationTestFramework (%d tests, %d suite phases)", TotalTests + TotalSuitePhases, TotalTests, TotalSuitePhases);
 
 	UE::MTF::Private::GRegisteredParentRecords = FModularTestRunner::BuildRegisteredParentRecords(PluginNames, State->Params.PluginNames,
 		[](const FString& PluginName)
