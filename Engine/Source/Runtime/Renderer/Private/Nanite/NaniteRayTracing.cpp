@@ -1102,9 +1102,9 @@ namespace Nanite
 			}
 		}
 
-		ReadbackBuffers.SetNum(MaxReadbackBuffers);
+		StreamOutReadbackBuffers.SetNum(MaxReadbackBuffers);
 
-		for (auto& ReadbackData : ReadbackBuffers)
+		for (auto& ReadbackData : StreamOutReadbackBuffers)
 		{
 			ReadbackData.MeshDataReadbackBuffer = new FRHIGPUBufferReadback(TEXT("NaniteRayTracing.MeshDataReadbackBuffer"));
 		}
@@ -1127,13 +1127,15 @@ namespace Nanite
 		VertexBuffer.SafeRelease();
 		IndexBuffer.SafeRelease();
 
-		for (auto& ReadbackData : ReadbackBuffers)
+		for (auto& ReadbackData : StreamOutReadbackBuffers)
 		{
 			delete ReadbackData.MeshDataReadbackBuffer;
 			ReadbackData.MeshDataReadbackBuffer = nullptr;
 		}
 
-		ReadbackBuffers.Empty();
+		StreamOutReadbackBuffers.Empty();
+		StreamOutReadbackBuffersWriteIndex = 0;
+		StreamOutReadbackBuffersNumPending = 0;
 
 		for (auto& ReadbackData : CLASReadbackDatas)
 		{
@@ -1142,6 +1144,8 @@ namespace Nanite
 		}
 
 		CLASReadbackDatas.Empty();
+		CLASReadbackBuffersWriteIndex = 0;
+		CLASReadbackBuffersNumPending = 0;
 
 		for (auto& ReadbackData : PageAllocationReadbackDatas)
 		{
@@ -1150,6 +1154,8 @@ namespace Nanite
 		}
 
 		PageAllocationReadbackDatas.Empty();
+		PageAllocationReadbackBuffersWriteIndex = 0;
+		PageAllocationReadbackBuffersNumPending = 0;
 
 		CLASResourceAddressesBuffer.SafeRelease();
 		BLASResourceAddressesBuffer.SafeRelease();
@@ -1206,7 +1212,7 @@ namespace Nanite
 			{
 				// some clusters are already streamed in and RequestUpdates(...) is only called when new pages are streamed in/out
 				// so request an update here to make sure we build ray tracing geometry with the currently available data
-				UpdateRequests.Add(Id);
+				GeometriesPendingUpdate.Add(Id);
 			}
 
 			PendingSegmentMappingUpload.Add(Id);
@@ -1219,7 +1225,7 @@ namespace Nanite
 
 		Data->Primitives.Add(SceneInfo);
 
-		PendingRemoves.Remove(Id);
+		GeometriesPendingRemove.Remove(Id);
 
 		NaniteProxy->SetRayTracingId(Id);
 		NaniteProxy->SetRayTracingDataOffset(Data->AuxiliaryDataOffset);
@@ -1251,7 +1257,7 @@ namespace Nanite
 		Data->Primitives.Remove(SceneInfo);
 		if (Data->Primitives.IsEmpty())
 		{
-			PendingRemoves.Add(GeometryId);
+			GeometriesPendingRemove.Add(GeometryId);
 		}
 
 		NaniteProxy->SetRayTracingId(INDEX_NONE);
@@ -1262,17 +1268,17 @@ namespace Nanite
 	{
 		for (auto& PageInfo : InUninstalledPages)
 		{
-			PendingCLASBuildPages.Remove(PageInfo);
+			PagesPendingCLASBuild.Remove(PageInfo);
 
-			if (PendingInstalledPages.Remove(PageInfo) > 0)
+			if (PagesPendingAdd.Remove(PageInfo) > 0)
 			{
 				continue;
 			}
 
-			PendingUninstalledPages.Add(PageInfo);
+			PagesPendingRemove.Add(PageInfo);
 		}
 
-		PendingInstalledPages.Append(InInstalledPages);
+		PagesPendingAdd.Append(InInstalledPages);
 
 		if (!IsRayTracingEnabled() || (GetRayTracingMode() == ERayTracingMode::Fallback))
 		{
@@ -1290,7 +1296,7 @@ namespace Nanite
 				Data.NumResidentClustersUpdate = Elem.Value;
 				check(Data.NumResidentClustersUpdate > 0);
 
-				UpdateRequests.Add(*GeometryId);
+				GeometriesPendingUpdate.Add(*GeometryId);
 			}
 		}
 	}
@@ -1610,7 +1616,7 @@ namespace Nanite
 
 		FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GetShaderPlatform());
 
-		AddClearUAVPass(GraphBuilder, ReferenceErrorsBufferUAV, UINT32_MAX);
+		AddClearUAVPass(GraphBuilder, ReferenceErrorsBufferUAV, MAX_uint32);
 
 		{
 			FNaniteRayTracingCalculateReferenceErrorCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FNaniteRayTracingCalculateReferenceErrorCS::FParameters>();
@@ -1688,11 +1694,11 @@ namespace Nanite
 	{
 		if (GNaniteRayTracingForceUpdateVisible)
 		{
-			UpdateRequests.Append(VisibleGeometries);
+			GeometriesPendingUpdate.Append(VisibleGeometries);
 			GNaniteRayTracingForceUpdateVisible = false;
 		}
 
-		if (GetRayTracingMode() != ERayTracingMode::StreamOut || bUpdating || UpdateRequests.IsEmpty())
+		if (GetRayTracingMode() != ERayTracingMode::StreamOut || bUpdating || GeometriesPendingUpdate.IsEmpty())
 		{
 			// TODO: shrink staging buffer and other unused resources?
 			return;
@@ -1707,7 +1713,7 @@ namespace Nanite
 
 		for (uint32 GeometryId : VisibleGeometries)
 		{
-			if (UpdateRequests.Contains(GeometryId))
+			if (GeometriesPendingUpdate.Contains(GeometryId))
 			{
 				FInternalData& Data = *Geometries[GeometryId];
 
@@ -1733,7 +1739,7 @@ namespace Nanite
 
 				if (!GNaniteRayTracingProfileStreamOut) // don't remove request when profiling stream out
 				{
-					UpdateRequests.Remove(GeometryId);
+					GeometriesPendingUpdate.Remove(GeometryId);
 				}
 				ToUpdate.Add(GeometryId);
 
@@ -1758,12 +1764,12 @@ namespace Nanite
 			return;
 		}
 
-		RDG_EVENT_SCOPE(GraphBuilder, "Nanite::FRayTracingManager::ProcessUpdateRequests");
+		RDG_EVENT_SCOPE(GraphBuilder, "Nanite::FRayTracingManager::UpdateModeStreamOut");
 
 		bUpdating = true;
 
-		FReadbackData& ReadbackData = ReadbackBuffers[ReadbackBuffersWriteIndex];
-		check(ReadbackData.EntryGeometryId.IsEmpty());
+		TArray<uint32> RequestGeometryIds;
+		RequestGeometryIds.Reserve(ToUpdate.Num());
 
 		// Upload geometry data
 		FRDGBufferRef RequestBuffer = nullptr;
@@ -1786,7 +1792,7 @@ namespace Nanite
 				Request.AuxiliaryDataOffset = Data.StagingAuxiliaryDataOffset;
 				Request.MeshDataOffset = Data.BaseMeshDataOffset;
 
-				ReadbackData.EntryGeometryId.Add(GeometryId);
+				RequestGeometryIds.Add(GeometryId);
 
 				++Index;
 			}
@@ -1835,19 +1841,21 @@ namespace Nanite
 
 		if (!GNaniteRayTracingProfileStreamOut)
 		{
-			// readback
-			{
-				AddReadbackBufferPass(GraphBuilder, RDG_EVENT_NAME("NaniteRayTracing::MeshDataReadback"), MeshDataBuffer,
-					[MeshDataReadbackBuffer = ReadbackData.MeshDataReadbackBuffer, MeshDataBuffer](FRDGAsyncTask, FRHICommandList& RHICmdList)
-					{
-						MeshDataReadbackBuffer->EnqueueCopy(RHICmdList, MeshDataBuffer->GetRHI(), 0u);
-					});
+			FStreamOutReadbackData& ReadbackData = StreamOutReadbackBuffers[StreamOutReadbackBuffersWriteIndex];
+			check(ReadbackData.RequestGeometryIds.IsEmpty());
 
-				ReadbackData.NumMeshDataEntries = NumMeshDataEntries;
+			Swap(ReadbackData.RequestGeometryIds, RequestGeometryIds);
 
-				ReadbackBuffersWriteIndex = (ReadbackBuffersWriteIndex + 1u) % MaxReadbackBuffers;
-				ReadbackBuffersNumPending = FMath::Min(ReadbackBuffersNumPending + 1u, MaxReadbackBuffers);
-			}
+			AddReadbackBufferPass(GraphBuilder, RDG_EVENT_NAME("NaniteRayTracing::MeshDataReadback"), MeshDataBuffer,
+				[MeshDataReadbackBuffer = ReadbackData.MeshDataReadbackBuffer, MeshDataBuffer](FRDGAsyncTask, FRHICommandList& RHICmdList)
+				{
+					MeshDataReadbackBuffer->EnqueueCopy(RHICmdList, MeshDataBuffer->GetRHI(), 0u);
+				});
+
+			ReadbackData.NumMeshDataEntries = NumMeshDataEntries;
+
+			StreamOutReadbackBuffersWriteIndex = (StreamOutReadbackBuffersWriteIndex + 1u) % MaxReadbackBuffers;
+			StreamOutReadbackBuffersNumPending = FMath::Min(StreamOutReadbackBuffersNumPending + 1u, MaxReadbackBuffers);
 		}
 		else
 		{
@@ -1862,8 +1870,6 @@ namespace Nanite
 				Data.BaseMeshDataOffset = -1;
 				Data.StagingAuxiliaryDataOffset = INDEX_NONE;
 			}
-
-			ReadbackData.EntryGeometryId.Empty();
 		}
 
 		ToUpdate.Empty();
@@ -1921,7 +1927,7 @@ namespace Nanite
 		}
 		else
 		{
-			ResetPageInstallationState(GraphBuilder);
+			ResetPageState(GraphBuilder);
 
 			CLASBuffer = nullptr;
 			CLASAllocatorBuffer = nullptr;
@@ -1979,18 +1985,19 @@ namespace Nanite
 #endif
 		}
 
-		// process PendingRemoves
+		// process GeometriesPendingRemove
 		{
-			TSet<uint32> StillPendingRemoves;
+			TSet<uint32> CurrentGeometriesPendingRemove;
+			Swap(CurrentGeometriesPendingRemove, GeometriesPendingRemove);
 
-			for (uint32 GeometryId : PendingRemoves)
+			for (uint32 GeometryId : CurrentGeometriesPendingRemove)
 			{
 				FInternalData* Data = Geometries[GeometryId];
 
 				if (Data->bUpdating)
 				{
 					// can't remove until update is finished, delay to next frame
-					StillPendingRemoves.Add(GeometryId);
+					GeometriesPendingRemove.Add(GeometryId);
 				}
 				else
 				{
@@ -2014,8 +2021,6 @@ namespace Nanite
 					delete (Data);
 				}
 			}
-
-			Swap(PendingRemoves, StillPendingRemoves);
 		}
 
 		const uint32 PrevScheduledBuildsNumPrimitives = ScheduledBuildsNumPrimitives;
@@ -2068,19 +2073,19 @@ namespace Nanite
 			DEC_DWORD_STAT_BY(STAT_NaniteRayTracingPendingBuilds, ScheduledBuilds.Num() - PrevNumScheduled);
 		}
 
-		while (ReadbackBuffersNumPending > 0)
+		while (StreamOutReadbackBuffersNumPending > 0)
 		{
-			uint32 Index = (ReadbackBuffersWriteIndex + MaxReadbackBuffers - ReadbackBuffersNumPending) % MaxReadbackBuffers;
-			FReadbackData& ReadbackData = ReadbackBuffers[Index];
+			uint32 Index = (StreamOutReadbackBuffersWriteIndex + MaxReadbackBuffers - StreamOutReadbackBuffersNumPending) % MaxReadbackBuffers;
+			FStreamOutReadbackData& ReadbackData = StreamOutReadbackBuffers[Index];
 			if (ReadbackData.MeshDataReadbackBuffer->IsReady())
 			{
-				ReadbackBuffersNumPending--;
+				StreamOutReadbackBuffersNumPending--;
 
 				auto MeshDataReadbackBufferPtr = (const uint32*)ReadbackData.MeshDataReadbackBuffer->Lock(ReadbackData.NumMeshDataEntries * sizeof(uint32));
 
-				for (int32 GeometryIndex = 0; GeometryIndex < ReadbackData.EntryGeometryId.Num(); ++GeometryIndex)
+				for (int32 GeometryIndex = 0; GeometryIndex < ReadbackData.RequestGeometryIds.Num(); ++GeometryIndex)
 				{
-					const uint32 GeometryId = ReadbackData.EntryGeometryId[GeometryIndex];
+					const uint32 GeometryId = ReadbackData.RequestGeometryIds[GeometryIndex];
 					FInternalData& Data = *Geometries[GeometryId];
 
 					auto Header = (const FStreamOutMeshDataHeader*)(MeshDataReadbackBufferPtr + Data.BaseMeshDataOffset);
@@ -2104,7 +2109,7 @@ namespace Nanite
 						check(Data.StagingAuxiliaryDataOffset != INDEX_NONE);
 						Data.StagingAuxiliaryDataOffset = INDEX_NONE;
 
-						UpdateRequests.Add(GeometryId); // request update again
+						GeometriesPendingUpdate.Add(GeometryId); // request update again
 
 						DEC_DWORD_STAT_BY(STAT_NaniteRayTracingInFlightUpdates, 1);
 						INC_DWORD_STAT_BY(STAT_NaniteRayTracingFailedStreamOutRequests, 1);
@@ -2188,7 +2193,7 @@ namespace Nanite
 					}
 				}
 
-				ReadbackData.EntryGeometryId.Empty();
+				ReadbackData.RequestGeometryIds.Empty();
 				ReadbackData.MeshDataReadbackBuffer->Unlock();
 			}
 			else
@@ -2200,38 +2205,38 @@ namespace Nanite
 		INC_DWORD_STAT_BY(STAT_NaniteRayTracingScheduledBuildsNumPrimitives, ScheduledBuildsNumPrimitives - PrevScheduledBuildsNumPrimitives);
 	}
 
-	void FRayTracingManager::ResetPageInstallationState(FRDGBuilder& GraphBuilder)
+	void FRayTracingManager::ResetPageState(FRDGBuilder& GraphBuilder)
 	{
-		//UE_LOGF(LogRenderer, Warning, "FRayTracingManager::ResetPageInstallationState()\n");
+		//UE_LOGF(LogRenderer, Warning, "FRayTracingManager::ResetPageState()\n");
 
-		// reset page installation state (forces all installed pages to be processed again)
+		// Drop all per-page CLAS state and requeue every tracked page for a fresh add + CLAS build.
 
-		if (!InstalledPages.IsEmpty())
+		if (!PageDataMap.IsEmpty())
 		{
 			Nanite::GStreamingManager.UninstallAllClas(GraphBuilder);
 		}
 
-		for (auto& PageInfo : PendingUninstalledPages)
+		for (auto& PageInfo : PagesPendingRemove)
 		{
-			InstalledPages.Remove(PageInfo.GPUPageIndex);
+			PageDataMap.Remove(PageInfo.GPUPageIndex);
 			++GPUPageIndexToVersion.FindChecked(PageInfo.GPUPageIndex);
 		}
 
-		PendingUninstalledPages.Reset();
+		PagesPendingRemove.Reset();
 
-		for (const auto& InstalledPage : InstalledPages)
+		for (const auto& PageDataPair : PageDataMap)
 		{
 			FPageInfo PageInfo;
-			PageInfo.GPUPageIndex = InstalledPage.Key;
-			PageInfo.NumClusters = InstalledPage.Value.NumClusters;
-			PageInfo.RuntimeResourceID = InstalledPage.Value.RuntimeResourceID;
+			PageInfo.GPUPageIndex = PageDataPair.Key;
+			PageInfo.NumClusters = PageDataPair.Value.NumClusters;
+			PageInfo.RuntimeResourceID = PageDataPair.Value.RuntimeResourceID;
 
-			PendingInstalledPages.Add(PageInfo);
+			PagesPendingAdd.Add(PageInfo);
 		}
 
-		InstalledPages.Reset();
+		PageDataMap.Reset();
 		CLASDataAllocator.Reset();
-		PendingCLASBuildPages.Reset();
+		PagesPendingCLASBuild.Reset();
 		PagesFailedAllocation.Reset();
 		CLASNumRequiredBlocks = 0;
 		CLASNumBlocksAllocated = 0;
@@ -2243,7 +2248,7 @@ namespace Nanite
 		// CLASPoolNumBlocks can change here, so allow a page to warn again against the new pool.
 		EstimatedPageBlocksHighWaterMark = 0;
 
-		// Every reservation is owned by an installed page, and InstalledPages was just emptied.
+		// Every reservation is owned by an installed page, and PageDataMap was just emptied.
 		CLASNumReservedBlocksInFlight = 0;
 	}
 
@@ -2311,7 +2316,7 @@ namespace Nanite
 
 				FComputeShaderUtils::AddPass(GraphBuilder, RDG_EVENT_NAME("NaniteRayTracing::ResetCLASAllocator"), ComputeShader, PassParameters, GroupCount);
 
-				ResetPageInstallationState(GraphBuilder);
+				ResetPageState(GraphBuilder);
 			}
 
 			SET_MEMORY_STAT(STAT_NaniteRayTracingCLASBufferSize, CLASBuffer->GetSize());
@@ -2616,7 +2621,7 @@ namespace Nanite
 			uint32 StreamOutIndex = 0;
 			uint32 AllocateClustersIndex = 0;
 
-			uint32 NumInstalledClustersTmp = 0;
+			uint32 BaseCLASIndex = 0;
 
 			for (const FPageInfo& PageInfo : Pages)
 			{
@@ -2640,17 +2645,18 @@ namespace Nanite
 					++StreamOutIndex;
 				}
 
-				FInstalledPage& InstalledPage = InstalledPages.FindChecked(PageInfo.GPUPageIndex);
+				FPageData& PageData = PageDataMap.FindChecked(PageInfo.GPUPageIndex);
+				check(PageData.NumClusters == PageInfo.NumClusters);
 
 				FAllocateClustersRequest& Request = AllocateClustersUploadData[AllocateClustersIndex];
-				Request.BaseCLASIndex = NumInstalledClustersTmp;
-				Request.NumClusters = InstalledPage.NumClusters;
+				Request.BaseCLASIndex = BaseCLASIndex;
+				Request.NumClusters = PageData.NumClusters;
 				Request.GPUPageIndex = PageInfo.GPUPageIndex;
 				Request.Version = GPUPageIndexToVersion[PageInfo.GPUPageIndex];
 
 				++AllocateClustersIndex;
 
-				NumInstalledClustersTmp += PageInfo.NumClusters;
+				BaseCLASIndex += PageData.NumClusters; // one entry per cluster
 			}
 
 			StreamOutRequestBuffer = CreateStructuredBuffer(GraphBuilder, TEXT("NaniteRayTracing.StreamOutRequestBuffer"), StreamOutUploadData);
@@ -2784,7 +2790,7 @@ namespace Nanite
 				});
 		}
 
-		// TODO: This can maybe move to ProcessPendingInstalledPages? Not sure if it needs to happen every iteration
+		// TODO: This can maybe move to ProcessPagesPendingAdd? Not sure if it needs to happen every iteration
 		{
 			FNaniteRayTracingClampAllocatorCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FNaniteRayTracingClampAllocatorCS::FParameters>();
 			PassParameters->RWAllocator = CLASAllocatorBufferUAV;
@@ -2801,16 +2807,16 @@ namespace Nanite
 		INC_DWORD_STAT_BY(STAT_NaniteRayTracingCLASBuilds, NumInstalledClusters);
 	}
 
-	void FRayTracingManager::ProcessPendingInstalledPages(FRDGBuilder& GraphBuilder)
+	void FRayTracingManager::ProcessPagesPendingAdd(FRDGBuilder& GraphBuilder)
 	{
-		if (PendingInstalledPages.IsEmpty())
+		if (PagesPendingAdd.IsEmpty())
 		{
 			return;
 		}
 		
 		uint32 NumInstalledClusters = 0;
 
-		for (const FPageInfo& PageInfo : PendingInstalledPages)
+		for (const FPageInfo& PageInfo : PagesPendingAdd)
 		{
 			NumInstalledClusters += PageInfo.NumClusters;
 		}
@@ -2820,19 +2826,19 @@ namespace Nanite
 		NullCLASData.Size = 0;
 		NullCLASData.AllocationIndex = uint32(-1);
 
-		PendingCLASBuildPages.Reserve(PendingCLASBuildPages.Num() + PendingInstalledPages.Num());
+		PagesPendingCLASBuild.Reserve(PagesPendingCLASBuild.Num() + PagesPendingAdd.Num());
 
-		PageDataUploadBuffer.Init(GraphBuilder, PendingInstalledPages.Num(), sizeof(FNaniteRayTracingPageData), false, TEXT("NaniteRayTracing.PageDataUploadBuffer"));
+		PageDataUploadBuffer.Init(GraphBuilder, PagesPendingAdd.Num(), sizeof(FNaniteRayTracingPageData), false, TEXT("NaniteRayTracing.PageDataUploadBuffer"));
 		CLASDataUploadBuffer.Init(GraphBuilder, NumInstalledClusters, sizeof(FNaniteRayTracingASData), false, TEXT("NaniteRayTracing.CLASDataUploadBuffer"));
 
-		for (const FPageInfo& PageInfo : PendingInstalledPages)
+		for (const FPageInfo& PageInfo : PagesPendingAdd)
 		{
-			check(!InstalledPages.Contains(PageInfo.GPUPageIndex));
+			check(!PageDataMap.Contains(PageInfo.GPUPageIndex));
 
-			FInstalledPage& InstalledPage = InstalledPages.FindOrAdd(PageInfo.GPUPageIndex, {});
-			InstalledPage.BaseIndex = CLASDataAllocator.Allocate(PageInfo.NumClusters);
-			InstalledPage.NumClusters = PageInfo.NumClusters;
-			InstalledPage.RuntimeResourceID = PageInfo.RuntimeResourceID;
+			FPageData& PageData = PageDataMap.FindOrAdd(PageInfo.GPUPageIndex, {});
+			PageData.BaseCLASDataIndex = CLASDataAllocator.Allocate(PageInfo.NumClusters);
+			PageData.NumClusters = PageInfo.NumClusters;
+			PageData.RuntimeResourceID = PageInfo.RuntimeResourceID;
 
 			// Bump the slot generation so any in-flight CLAS readback from a prior install of this slot is rejected.
 			{
@@ -2840,20 +2846,20 @@ namespace Nanite
 				++SlotVersion;
 			}
 
-			FNaniteRayTracingPageData PageData;
-			PageData.BaseCLASDataIndex = InstalledPage.BaseIndex;
-			PageData.NumClusters = InstalledPage.NumClusters;
-			PageData.NumAllocatedBlocks = 0;
+			FNaniteRayTracingPageData GPUPageData;
+			GPUPageData.BaseCLASDataIndex = PageData.BaseCLASDataIndex;
+			GPUPageData.NumClusters = PageData.NumClusters;
+			GPUPageData.NumAllocatedBlocks = 0;
 
-			PageDataUploadBuffer.Add(PageInfo.GPUPageIndex, &PageData);
+			PageDataUploadBuffer.Add(PageInfo.GPUPageIndex, &GPUPageData);
 
 			MaxGPUPageIndex = FMath::Max(MaxGPUPageIndex, PageInfo.GPUPageIndex);
 
-			PendingCLASBuildPages.Add(PageInfo);
+			PagesPendingCLASBuild.Add(PageInfo);
 
 			for (uint32 Index = 0; Index < PageInfo.NumClusters; ++Index)
 			{
-				CLASDataUploadBuffer.Add(InstalledPage.BaseIndex + Index, &NullCLASData);
+				CLASDataUploadBuffer.Add(PageData.BaseCLASDataIndex + Index, &NullCLASData);
 			}
 		}
 
@@ -2867,12 +2873,12 @@ namespace Nanite
 
 		CLASDataUploadBuffer.ResourceUploadTo(GraphBuilder, CLASDataBufferRDG);
 
-		PendingInstalledPages.Empty();
+		PagesPendingAdd.Empty();
 	}
 
-	void FRayTracingManager::ProcessPendingUninstalledPages(FRDGBuilder& GraphBuilder)
+	void FRayTracingManager::ProcessPagesPendingRemove(FRDGBuilder& GraphBuilder)
 	{
-		if (PendingUninstalledPages.IsEmpty())
+		if (PagesPendingRemove.IsEmpty())
 		{
 			return;
 		}
@@ -2892,14 +2898,14 @@ namespace Nanite
 		uint32 NumUninstalledClusters = 0;
 
 		{
-			FRDGUploadData<FFreeClustersRequest> UploadData(GraphBuilder, PendingUninstalledPages.Num());
+			FRDGUploadData<FFreeClustersRequest> UploadData(GraphBuilder, PagesPendingRemove.Num());
 
 			uint32 Index = 0;
 
-			for (const FPageInfo& PageInfo : PendingUninstalledPages)
+			for (const FPageInfo& PageInfo : PagesPendingRemove)
 			{
-				FInstalledPage& InstalledPage = InstalledPages.FindChecked(PageInfo.GPUPageIndex);
-				check(InstalledPage.NumClusters == PageInfo.NumClusters);
+				FPageData& PageData = PageDataMap.FindChecked(PageInfo.GPUPageIndex);
+				check(PageData.NumClusters == PageInfo.NumClusters);
 
 				FFreeClustersRequest& Request = UploadData[Index];
 				Request.GPUPageIndex = PageInfo.GPUPageIndex;
@@ -2915,7 +2921,7 @@ namespace Nanite
 		{
 			FNaniteRayTracingFreeClusterCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FNaniteRayTracingFreeClusterCS::FParameters>();
 			PassParameters->FreeClustersRequests = GraphBuilder.CreateSRV(RequestBuffer);
-			PassParameters->NumFreeClustersRequests = PendingUninstalledPages.Num();
+			PassParameters->NumFreeClustersRequests = PagesPendingRemove.Num();
 			PassParameters->NumCLAS = NumUninstalledClusters;
 			PassParameters->RWAllocator = CLASAllocatorBufferUAV;
 			PassParameters->BlockSize = CLASPoolBlockSize;
@@ -2933,53 +2939,53 @@ namespace Nanite
 			FComputeShaderUtils::AddPass(GraphBuilder, RDG_EVENT_NAME("NaniteRayTracing::FreeClusters"), ComputeShader, PassParameters, GroupCount);
 		}
 
-		PageDataUploadBuffer.Init(GraphBuilder, PendingUninstalledPages.Num(), sizeof(FNaniteRayTracingPageData), false, TEXT("NaniteRayTracing.PageDataUploadBuffer"));
+		PageDataUploadBuffer.Init(GraphBuilder, PagesPendingRemove.Num(), sizeof(FNaniteRayTracingPageData), false, TEXT("NaniteRayTracing.PageDataUploadBuffer"));
 
-		for (FPageInfo& PageInfo : PendingUninstalledPages)
+		for (FPageInfo& PageInfo : PagesPendingRemove)
 		{
-			FInstalledPage& InstalledPage = InstalledPages.FindChecked(PageInfo.GPUPageIndex);
+			FPageData& PageData = PageDataMap.FindChecked(PageInfo.GPUPageIndex);
 
-			if (InstalledPage.NumRequiredBlocks > 0)
+			if (PageData.NumRequiredBlocks > 0)
 			{
-				CLASNumClustersInRequiredBlocks -= InstalledPage.NumClusters;
+				CLASNumClustersInRequiredBlocks -= PageData.NumClusters;
 			}
-			CLASNumRequiredBlocks -= InstalledPage.NumRequiredBlocks;
-			CLASNumBlocksAllocated -= InstalledPage.NumAllocatedBlocks;
-			CLASNumReservedBlocksInFlight -= InstalledPage.NumReservedBlocks;
+			CLASNumRequiredBlocks -= PageData.NumRequiredBlocks;
+			CLASNumBlocksAllocated -= PageData.NumAllocatedBlocks;
+			CLASNumReservedBlocksInFlight -= PageData.NumReservedBlocks;
 
-			CLASDataAllocator.Free(InstalledPage.BaseIndex, InstalledPage.NumClusters);
+			CLASDataAllocator.Free(PageData.BaseCLASDataIndex, PageData.NumClusters);
 
-			InstalledPage.BaseIndex = UINT32_MAX;
-			InstalledPage.NumClusters = 0;
+			PageData.BaseCLASDataIndex = MAX_uint32;
+			PageData.NumClusters = 0;
 
-			FNaniteRayTracingPageData PageData;
-			PageData.BaseCLASDataIndex = InstalledPage.BaseIndex;
-			PageData.NumClusters = InstalledPage.NumClusters;
-			PageData.NumAllocatedBlocks = 0;
+			FNaniteRayTracingPageData GPUPageData;
+			GPUPageData.BaseCLASDataIndex = PageData.BaseCLASDataIndex;
+			GPUPageData.NumClusters = PageData.NumClusters;
+			GPUPageData.NumAllocatedBlocks = 0;
 
-			PageDataUploadBuffer.Add(PageInfo.GPUPageIndex, &PageData);
+			PageDataUploadBuffer.Add(PageInfo.GPUPageIndex, &GPUPageData);
 
 			// Bump the slot generation so any in-flight CLAS readback from a prior install of this slot is rejected
 			++GPUPageIndexToVersion.FindChecked(PageInfo.GPUPageIndex);
 
-			InstalledPages.Remove(PageInfo.GPUPageIndex);
+			PageDataMap.Remove(PageInfo.GPUPageIndex);
 			PagesFailedAllocation.Remove(PageInfo.GPUPageIndex);
 		}
 
 		PageDataUploadBuffer.ResourceUploadTo(GraphBuilder, PageDataBufferRDG);
 
-		PendingUninstalledPages.Reset();
+		PagesPendingRemove.Reset();
 
 		bPendingCLASAllocatorReadback = true;
 	}
 
-	void FRayTracingManager::ProcessPendingCLASBuildPages(FRDGBuilder& GraphBuilder)
+	void FRayTracingManager::ProcessPagesPendingCLASBuild(FRDGBuilder& GraphBuilder)
 	{
 		NumPagesDeferredForCLASBudget = 0;
 		MaxDeferredPageBlocks = 0;
 		CLASNumDeferredClusters = 0;
 
-		if (PendingCLASBuildPages.IsEmpty())
+		if (PagesPendingCLASBuild.IsEmpty())
 		{
 			return;
 		}
@@ -2988,14 +2994,14 @@ namespace Nanite
 		// If the readback ring is saturated, skip building this frame; pages stay pending.
 		if (PageAllocationReadbackBuffersNumPending >= MaxReadbackBuffers)
 		{
-			ensureMsgf(false, TEXT("Skipping ProcessPendingCLASBuildPages(...) due to readback ring buffer being saturated."));
+			ensureMsgf(false, TEXT("Skipping ProcessPagesPendingCLASBuild(...) due to readback ring buffer being saturated."));
 			return;
 		}
 
 		FRDGBufferRef CLASBufferRDG = GraphBuilder.RegisterExternalBuffer(CLASBuffer);
 		FRDGBufferRef CLASAllocatorBufferRDG = GraphBuilder.RegisterExternalBuffer(CLASAllocatorBuffer);
 
-		const uint32 MaxPageAllocationResults = PendingCLASBuildPages.Num();
+		const uint32 MaxPageAllocationResults = PagesPendingCLASBuild.Num();
 		FRDGBufferDesc PageAllocationResultsDesc = FRDGBufferDesc::CreateStructuredDesc(sizeof(FNaniteRayTracingPageAllocationResult), MaxPageAllocationResults);
 		PageAllocationResultsDesc.Usage = EBufferUsageFlags(PageAllocationResultsDesc.Usage | BUF_SourceCopy);
 		FRDGBufferRef PageAllocationResultsBuffer = GraphBuilder.CreateBuffer(PageAllocationResultsDesc, TEXT("NaniteRayTracing.PageAllocationResults"));
@@ -3040,19 +3046,19 @@ namespace Nanite
 
 			const uint32 NumFreeBlocks = CLASPoolNumBlocks - CLASNumBlocksAllocated;
 
-			for (auto It = PendingCLASBuildPages.CreateIterator(); It; ++It)
+			for (auto It = PagesPendingCLASBuild.CreateIterator(); It; ++It)
 			{
 				if (ResourceToRayTracingIdMap.Contains(It->RuntimeResourceID))
 				{
 					const FPageInfo PageInfo = *It;
 
-					FInstalledPage& InstalledPage = InstalledPages.FindChecked(PageInfo.GPUPageIndex);
+					FPageData& PageData = PageDataMap.FindChecked(PageInfo.GPUPageIndex);
 
 					// CLAS builds are only dispatched when we are able to reserve enough blocks in the CLAS pool to reduce the likelihood of building CLAS and then failing to allocate space for them.
 					// Pages whose block count doesn't fit are deferred for retry next frame when space frees up.
 					// We reserve enough space for the estimated number of blocks based on the results of previous CLAS builds.
 
-					const uint32 EstimatedNumBlocks = InstalledPage.NumRequiredBlocks > 0 ? InstalledPage.NumRequiredBlocks : GetEstimatedNumBlocksForClusters(PageInfo.NumClusters);
+					const uint32 EstimatedNumBlocks = PageData.NumRequiredBlocks > 0 ? PageData.NumRequiredBlocks : GetEstimatedNumBlocksForClusters(PageInfo.NumClusters);
 
 					if (EstimatedNumBlocks > CLASPoolNumBlocks)
 					{
@@ -3069,11 +3075,11 @@ namespace Nanite
 					}
 					else if (CLASNumReservedBlocksInFlight + EstimatedNumBlocks > NumFreeBlocks)
 					{
-						// Not enough estimated room this update. The page stays in PendingCLASBuildPages.
+						// Not enough estimated room this update. The page stays in PagesPendingCLASBuild.
 						++NumPagesDeferredForCLASBudget;
 						MaxDeferredPageBlocks = FMath::Max(MaxDeferredPageBlocks, EstimatedNumBlocks);
 
-						if (InstalledPage.NumRequiredBlocks == 0)
+						if (PageData.NumRequiredBlocks == 0)
 						{
 							// only add to CLASNumDeferredClusters if not already included in CLASNumRequiredBlocks
 							CLASNumDeferredClusters += PageInfo.NumClusters;
@@ -3081,8 +3087,8 @@ namespace Nanite
 						continue;
 					}
 
-					check(InstalledPage.NumReservedBlocks == 0);
-					InstalledPage.NumReservedBlocks = EstimatedNumBlocks;
+					check(PageData.NumReservedBlocks == 0);
+					PageData.NumReservedBlocks = EstimatedNumBlocks;
 					CLASNumReservedBlocksInFlight += EstimatedNumBlocks;
 
 					PagesToBuild.Add(PageInfo);
@@ -3194,35 +3200,35 @@ namespace Nanite
 						}
 
 						// A matching version implies the slot is still installed in the same generation.
-						FInstalledPage* InstalledPage = InstalledPages.Find(GPUPageIndex);
-						if (!ensure(InstalledPage != nullptr))
+						FPageData* PageData = PageDataMap.Find(GPUPageIndex);
+						if (!ensure(PageData != nullptr))
 						{
 							continue;
 						}
 
 						// NumRequiredBlocks is non-zero only once an allocation result has landed,
 						// so it also serves as the marker for whether this page already contributes to CLASNumClustersInRequiredBlocks.
-						const bool bWasCountedInRequiredBlocks = InstalledPage->NumRequiredBlocks > 0;
+						const bool bWasCountedInRequiredBlocks = PageData->NumRequiredBlocks > 0;
 
-						CLASNumRequiredBlocks -= InstalledPage->NumRequiredBlocks;
+						CLASNumRequiredBlocks -= PageData->NumRequiredBlocks;
 						CLASNumRequiredBlocks += Result.NumRequiredBlocks;
-						InstalledPage->NumRequiredBlocks = Result.NumRequiredBlocks;
+						PageData->NumRequiredBlocks = Result.NumRequiredBlocks;
 
 						if (!bWasCountedInRequiredBlocks)
 						{
-							CLASNumClustersInRequiredBlocks += InstalledPage->NumClusters;
+							CLASNumClustersInRequiredBlocks += PageData->NumClusters;
 						}
 
 						const bool bAllocated = (Result.Flags & NANITE_RAYTRACING_PAGE_ALLOC_FLAG_ALLOCATED) != 0;
 						const uint32 AllocatedBlocks = bAllocated ? Result.NumRequiredBlocks : 0u;
 
-						CLASNumBlocksAllocated -= InstalledPage->NumAllocatedBlocks;
+						CLASNumBlocksAllocated -= PageData->NumAllocatedBlocks;
 						CLASNumBlocksAllocated += AllocatedBlocks;
-						InstalledPage->NumAllocatedBlocks = AllocatedBlocks;
+						PageData->NumAllocatedBlocks = AllocatedBlocks;
 
 						// The real allocation is booked now, so the estimated reservation taken at dispatch can go.
-						CLASNumReservedBlocksInFlight -= InstalledPage->NumReservedBlocks;
-						InstalledPage->NumReservedBlocks = 0;
+						CLASNumReservedBlocksInFlight -= PageData->NumReservedBlocks;
+						PageData->NumReservedBlocks = 0;
 
 						if (bAllocated)
 						{
@@ -3234,7 +3240,7 @@ namespace Nanite
 							++NumClasBuildFailuresThisUpdate;
 							PagesFailedAllocation.Add(GPUPageIndex);
 
-							PendingCLASBuildPages.Add(FPageInfo{ .GPUPageIndex = GPUPageIndex, .NumClusters = InstalledPage->NumClusters, .RuntimeResourceID = InstalledPage->RuntimeResourceID });
+							PagesPendingCLASBuild.Add(FPageInfo{ .GPUPageIndex = GPUPageIndex, .NumClusters = PageData->NumClusters, .RuntimeResourceID = PageData->RuntimeResourceID });
 						}
 					}
 
@@ -3300,13 +3306,13 @@ namespace Nanite
 	{
 		RDG_EVENT_SCOPE(GraphBuilder, "NaniteRayTracing::ProcessPendingPages");
 
-		ProcessPendingUninstalledPages(GraphBuilder);
+		ProcessPagesPendingRemove(GraphBuilder);
 
-		ProcessPendingInstalledPages(GraphBuilder);
+		ProcessPagesPendingAdd(GraphBuilder);
 
 		ProcessReadbackResults(GraphBuilder);
 
-		ProcessPendingCLASBuildPages(GraphBuilder);
+		ProcessPagesPendingCLASBuild(GraphBuilder);
 
 		EnqueueCLASAllocatorReadback(GraphBuilder);
 
@@ -3315,27 +3321,27 @@ namespace Nanite
 			uint32 SumAllocatedBlocks = 0;
 			uint32 SumReservedBlocks = 0;
 			uint32 SumClustersInRequiredBlocks = 0;
-			for (const TPair<uint32, FInstalledPage>& InstalledPage : InstalledPages)
+			for (const auto& PageDataPair : PageDataMap)
 			{
-				SumAllocatedBlocks += InstalledPage.Value.NumAllocatedBlocks;
-				SumReservedBlocks += InstalledPage.Value.NumReservedBlocks;
+				SumAllocatedBlocks += PageDataPair.Value.NumAllocatedBlocks;
+				SumReservedBlocks += PageDataPair.Value.NumReservedBlocks;
 
-				if (InstalledPage.Value.NumRequiredBlocks > 0)
+				if (PageDataPair.Value.NumRequiredBlocks > 0)
 				{
-					SumClustersInRequiredBlocks += InstalledPage.Value.NumClusters;
+					SumClustersInRequiredBlocks += PageDataPair.Value.NumClusters;
 				}
 			}
 
 			checkfSlow(CLASNumBlocksAllocated == SumAllocatedBlocks,
-				TEXT("Nanite Ray Tracing CLAS occupancy running total (%u) does not match the sum over installed pages (%u)"),
+				TEXT("Nanite Ray Tracing CLAS occupancy running total (%u) does not match the sum over pages (%u)"),
 				CLASNumBlocksAllocated, SumAllocatedBlocks);
 
 			checkfSlow(CLASNumReservedBlocksInFlight == SumReservedBlocks,
-				TEXT("Nanite Ray Tracing CLAS reservation running total (%u) does not match the sum over installed pages (%u)"),
+				TEXT("Nanite Ray Tracing CLAS reservation running total (%u) does not match the sum over pages (%u)"),
 				CLASNumReservedBlocksInFlight, SumReservedBlocks);
 
 			checkfSlow(CLASNumClustersInRequiredBlocks == SumClustersInRequiredBlocks,
-				TEXT("Nanite Ray Tracing CLAS cluster in required blocks running total (%u) does not match the sum over installed pages (%u)"),
+				TEXT("Nanite Ray Tracing CLAS cluster in required blocks running total (%u) does not match the sum over pages (%u)"),
 				CLASNumClustersInRequiredBlocks, SumClustersInRequiredBlocks);
 		}
 #endif // DO_GUARD_SLOW
@@ -3343,7 +3349,6 @@ namespace Nanite
 
 	void FRayTracingManager::UpdateBLAS(FRDGBuilder& GraphBuilder)
 	{
-		//if (UpdateRequests.IsEmpty())
 		if (Geometries.IsEmpty())
 		{
 			return;
@@ -3353,12 +3358,12 @@ namespace Nanite
 
 		FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GetShaderPlatform());
 
+		// BLAS update is requested for every geometry each frame since reference error changes dynamically.
+		// Update might be skipped in InitQueueCS if the BLAS cache already has a version within GNaniteRayTracingBLASCacheRelativeErrorTolerance of the current reference error
+
 		uint32 MaxCLASPerBLASCount = 0;
 		uint32 MaxTotalCLASCount = 0;
 
-		//for (uint32 GeometryId : UpdateRequests)
-		//{
-		//	FInternalData& Data = *Geometries[GeometryId];
 		for (FInternalData* Data : Geometries)
 		{
 			check(Data->NumResidentClustersUpdate > 0);
@@ -3960,7 +3965,7 @@ namespace Nanite
 			bAnyBlasRebuilt = true;
 		}
 
-		if (ReadbackBuffersNumPending == 0 && PendingBuilds.IsEmpty())
+		if (StreamOutReadbackBuffersNumPending == 0 && PendingBuilds.IsEmpty())
 		{
 			bUpdating = false;
 		}
