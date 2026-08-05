@@ -823,5 +823,8 @@ FORTNITE_MAIN_VERSION(UAFFunctionRefactor, 269)
 // Added a material usage flag for Nanite Assemblies
 FORTNITE_MAIN_VERSION(NaniteAssemblyMaterialUsage, 270)
 
+// Serialize root component absolute transform flags in world partition actor descs
+FORTNITE_MAIN_VERSION(WorldPartitionActorDescSerializeAbsoluteTransformFlags, 271)
+
 // -----<new versions can be added above this line>-------------------------------------------------
 #undef FORTNITE_MAIN_VERSION

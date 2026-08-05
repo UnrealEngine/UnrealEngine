@@ -89,7 +89,7 @@ void ULevelInstancePropertyOverrideContainer::Initialize(const FInitializeParams
 				if (ensure(BaseActorDesc))
 				{
 					// Check if override actordesc actor transform is different
-					if (!OverrideActorDesc->GetActorTransformRelative().Equals(BaseActorDesc->GetActorTransformRelative()))
+					if (!OverrideActorDesc->HasSameRelativeTransform(*BaseActorDesc))
 					{
 						// Create transient override actordescs for all children of this override actordesc (if they are not already part of the override actordesc).
 						// This will allow mutate their world editor and runtime bounds using UpdateActorToWorld.

@@ -335,6 +335,17 @@ public:
 	inline const FTransform& GetActorTransform() const { return ActorTransform; }
 	inline const FTransform& GetActorTransformRelative() const { return ActorTransformRelative; }
 
+	inline bool IsUsingAbsoluteLocation() const { return bAbsoluteLocation; }
+	inline bool IsUsingAbsoluteRotation() const { return bAbsoluteRotation; }
+	inline bool IsUsingAbsoluteScale() const { return bAbsoluteScale; }
+	inline bool HasSameRelativeTransform(const FWorldPartitionActorDesc& Other, double Tolerance = UE_KINDA_SMALL_NUMBER) const
+	{
+		return bAbsoluteLocation == Other.bAbsoluteLocation &&
+			bAbsoluteRotation == Other.bAbsoluteRotation &&
+			bAbsoluteScale == Other.bAbsoluteScale &&
+			GetActorTransformRelative().Equals(Other.GetActorTransformRelative(), Tolerance);
+	}
+
 	ENGINE_API FBox GetEditorBounds() const;
 	ENGINE_API FBox GetRuntimeBounds() const;
 
@@ -475,6 +486,9 @@ protected:
 		RuntimeBoundsRelative = From->RuntimeBoundsRelative;
 		EditorBoundsRelative = From->EditorBoundsRelative;
 		bHasValidRelativeBounds = From->bHasValidRelativeBounds;
+		bAbsoluteLocation = From->bAbsoluteLocation;
+		bAbsoluteRotation = From->bAbsoluteRotation;
+		bAbsoluteScale = From->bAbsoluteScale;
 	}
 
 	virtual uint32 GetSizeOf() const { return sizeof(FWorldPartitionActorDesc); }
@@ -491,9 +505,12 @@ protected:
 	FName							ActorPackage;	// Not serialized, comes from initialization data
 	FSoftObjectPath					ActorPath;		// Not serialized, comes from initialization data
 	FName							ActorLabel;
-	FTransform						ActorTransformRelative;			// Relative transform for actors with parent actor, actor-to-world transform otherwise
+	FTransform						ActorTransformRelative;	// Relative transform for actors with parent actor, actor-to-world transform otherwise. Can contain absolute components if abs-flags are used.
 	FWorldPartitionRelativeBounds	RuntimeBoundsRelative;	// Runtime bounds relative to actor-to-world transform
 	FWorldPartitionRelativeBounds	EditorBoundsRelative;	// Editor bounds relative to actor-to-world transform
+	bool							bAbsoluteLocation;		// Root component absolute transform flags: flagged channels of ActorTransformRelative
+	bool							bAbsoluteRotation;		//  hold world-space values that ignore the parent transform (see
+	bool							bAbsoluteScale;			//  UpdateActorToWorld). Only set when ParentActor is valid.
 	FName							RuntimeGrid;
 	bool							bIsSpatiallyLoaded;
 	bool							bActorIsEditorOnly;
