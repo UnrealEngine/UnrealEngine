@@ -3590,6 +3590,48 @@ FObjectInstancingGraph* FBlueprintCompileReinstancer::PrePopulateInstancingGraph
 	return ReturnGraph;
 }
 
+static UClass* FindOrCreateSuperClass(const UClass* Class, const TMap<UClass*, UClass*>& OldToNewClassMap)
+{
+	UStruct* SuperStruct = Class->GetSuperStruct();
+	if (UClass* SuperClass = Cast<UClass>(SuperStruct))
+	{
+		if (!SuperClass->HasAnyClassFlags(CLASS_NewerVersionExists))
+		{
+			return SuperClass;
+		}
+		if (UClass*const * FoundNewSuperClass = OldToNewClassMap.Find(SuperClass))
+		{
+			SuperClass = *FoundNewSuperClass;
+			if (UE::CanCreatePropertyBagPlaceholderSuperType(SuperClass))
+			{
+				return SuperClass;
+			}
+		}
+
+		UClass* SuperSuperClass = FindOrCreateSuperClass(SuperClass, OldToNewClassMap);
+		const FTopLevelAssetPath ClassPath = SuperClass->GetReinstancedClassPathName();
+		if (ClassPath.IsValid())
+		{
+			if (const FString PackageName = ClassPath.GetPackageName().ToString(); PackageName != TEXT("None"))
+			{
+				UPackage* Package = FindPackage(nullptr, *PackageName);
+				if (!Package)
+				{
+					Package = CreatePackage(*PackageName);
+					Package->SetPackageFlags(PKG_InMemoryOnly);
+				}
+				UClass* Result = CastChecked<UClass>(UE::FPropertyBagRepository::CreatePropertyBagPlaceholderType(
+					Package, SuperClass->GetClass(), ClassPath.GetAssetName(), SuperClass->GetFlags() & ~RF_Transient, SuperSuperClass));
+				if (UE::CanCreatePropertyBagPlaceholderSuperType(Result))
+				{
+					return Result;
+				}
+			}
+		}
+	}
+	return UObject::StaticClass();
+}
+
 void FBlueprintCompileReinstancer::PreCreateSubObjectsForReinstantiation_Inner(
 	const TSet<UObject*>* OldInstancedSubObjects, 
 	const TMap<UClass*, UClass*>& OldToNewClassMap, 
@@ -3625,7 +3667,7 @@ void FBlueprintCompileReinstancer::PreCreateSubObjectsForReinstantiation_Inner(
 		UPackage* OldExternalPackage = OldSubObject->GetExternalPackage();
 
 		// Only re-create objects that are created from a default object,
-		// skip any default subobjects are they will be created by their parent object CDO.
+		// skip any default subobjects as they will be created by their parent object CDO.
 		UObject* Archetype = UObject::GetArchetypeFromRequiredInfo(OldSubObjectClass, OldSubObjectOuter, SubObjectName, SubObjectFlags);
 		if (Archetype->HasAnyFlags(RF_ClassDefaultObject))
 		{
@@ -3673,7 +3715,10 @@ void FBlueprintCompileReinstancer::PreCreateSubObjectsForReinstantiation_Inner(
 						{
 							if (UPackage* OldSubObjectClassPackage = FindPackage(nullptr, *OldSubObjectClassPath.GetPackageName().ToString()))
 							{
-								SubObjectClass = UE::FPropertyBagRepository::CreatePropertyBagPlaceholderClass(OldSubObjectClassPackage, OldSubObjectClass->GetClass(), OldSubObjectClassPath.GetAssetName(), OldSubObjectClass->GetFlags() & ~RF_Transient);
+								UClass* SuperClass = FindOrCreateSuperClass(OldSubObjectClass, OldToNewClassMap);
+
+								SubObjectClass = CastChecked<UClass>(UE::FPropertyBagRepository::CreatePropertyBagPlaceholderType(
+									OldSubObjectClassPackage, OldSubObjectClass->GetClass(), OldSubObjectClassPath.GetAssetName(), OldSubObjectClass->GetFlags() & ~RF_Transient, SuperClass));
 							}
 						}
 					}

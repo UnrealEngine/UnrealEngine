@@ -907,11 +907,11 @@ namespace UE
 	{
 		bool bResult = false;
 
-		if ((TypeName == NAME_Component) && (ClassName == NAME_VerseClass))
+		if (ClassName == NAME_VerseClass)
 		{
 			bResult = true;
 		}
-		else if ((TypeName == NAME_Entity) && (ClassName == NAME_Class || ClassName == NAME_VerseClass))
+		else if (TypeName == NAME_Entity && ClassName == NAME_Class)
 		{
 			bResult = true;
 		}

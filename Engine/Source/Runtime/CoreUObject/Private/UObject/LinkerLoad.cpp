@@ -4729,7 +4729,7 @@ UClass* FLinkerLoad::GetExportLoadClass(int32 Index)
 }
 
 #if WITH_EDITOR
-static UStruct* FindKnownSuperStruct(const UE::Serialization::Private::FImportTypeHierarchy* ImportTypeHierarchy)
+static UStruct* FindOrCreateSuperStruct(const UE::Serialization::Private::FImportTypeHierarchy* ImportTypeHierarchy, int32 SuperTypeIndex = 0)
 {
 	UStruct* SuperStruct = nullptr;
 
@@ -4738,7 +4738,7 @@ static UStruct* FindKnownSuperStruct(const UE::Serialization::Private::FImportTy
 		const TArray<UE::Serialization::Private::FTypeResource>& SuperTypes = ImportTypeHierarchy->GetSuperTypes();
 
 		// Types are ordered bottom-up (child classes to parent classes).
-		for (int32 TypeIndex = 0; TypeIndex < SuperTypes.Num(); ++TypeIndex)
+		for (int32 TypeIndex = SuperTypeIndex; TypeIndex < SuperTypes.Num(); ++TypeIndex)
 		{
 			const UE::Serialization::Private::FTypeResource& SuperTypeResource = SuperTypes[TypeIndex];
 
@@ -4747,6 +4747,32 @@ static UStruct* FindKnownSuperStruct(const UE::Serialization::Private::FImportTy
 				if (UPackage* SuperTypePackage = FindObjectFast<UPackage>(nullptr, SuperTypeResource.PackageName, EFindObjectFlags::ExactClass))
 				{
 					SuperStruct = FindObjectFast<UStruct>(SuperTypePackage, SuperTypeResource.TypeName, EFindObjectFlags::None);
+				}
+				
+				// If the type doesn't exist attempt to create a placeholder for it.
+				if (!SuperStruct)
+				{
+					if (UObject* ClassPackage = FindObjectFast<UPackage>(nullptr, SuperTypeResource.ClassPackageName, EFindObjectFlags::ExactClass))
+					{
+						if (UClass* Class = FindObjectFast<UClass>(ClassPackage, SuperTypeResource.ClassName, EFindObjectFlags::None))
+						{
+							if (SuperTypeResource.PackageName != TEXT("None"))
+							{
+								UPackage* Package = FindObjectFast<UPackage>(nullptr, SuperTypeResource.PackageName, EFindObjectFlags::ExactClass);
+								if (!Package)
+								{
+									Package = CreatePackage(*SuperTypeResource.PackageName.ToString());
+								
+									// Flag that this package exists in memory only (i.e. it's not being loaded from disk).
+									Package->SetPackageFlags(PKG_InMemoryOnly);
+								}
+							
+								// Get the next super type in the array.
+								UStruct* SuperSuperStruct = FindOrCreateSuperStruct(ImportTypeHierarchy, TypeIndex+1);
+								SuperStruct = UE::FPropertyBagRepository::CreatePropertyBagPlaceholderType(Package, Class, SuperTypeResource.TypeName, RF_Public, SuperSuperStruct);
+							}
+						}
+					}
 				}
 			}
 
@@ -4827,7 +4853,7 @@ UClass* FLinkerLoad::TryCreatePlaceholderClassImport(int32 ImportIndex)
 						ClassObjectName = MakeUniqueObjectName(ClassObjectPackage, ImportClass, ClassObjectName);
 					}
 
-					UStruct* SuperStruct = FindKnownSuperStruct(ImportTypeHierarchy);
+					UStruct* SuperStruct = FindOrCreateSuperStruct(ImportTypeHierarchy);
 
 					// Create an opaque, non-native public type object that has no reflected properties.
 					UStruct* StructObject = UE::FPropertyBagRepository::CreatePropertyBagPlaceholderType(ClassObjectPackage, ImportClass, ClassObjectName, ClassObjectFlags, SuperStruct);
