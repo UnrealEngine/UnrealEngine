@@ -13,12 +13,14 @@
 #include "Misc/Fork.h"
 #include "Misc/CoreDelegates.h"
 #include "MassEntityHooks.h"
+#include "Modules/ModuleManager.h"
 #include "Algo/Find.h"
 #include "MassEntityUtils.h"
 #include "MassEntityBuilder.h"
 #include "MassTypeManager.h"
 #include "MassProcessingContext.h"
 #include "MassObserverNotificationTypes.h"
+#include <atomic>
 
 #define CHECK_SYNC_API() testableCheckf(IsProcessing() == false, TEXT("Synchronous API function %hs called during mass processing. Use asynchronous API instead."), __FUNCTION__)
 #define CHECK_SYNC_API_RETURN(ReturnValue) testableCheckfReturn(IsProcessing() == false, ReturnValue , TEXT("Synchronous API function %hs called during mass processing. Use asynchronous API instead."), __FUNCTION__)
@@ -197,15 +199,24 @@ void FMassEntityManager::Initialize(const FMassEntityManagerStorageInitParams& I
 
 	LLM_SCOPE_BYNAME(TEXT("Mass/EntityManager"));
 
-	// Load-order guard: the MassEntity module's startup publishes the settings-configured chunk memory size
-	// to the console variable read below and then raises the flag; a manager initialized before that would
-	// silently cache the compiled-in default for its whole lifetime. The console variable is the confirmed
-	// long-term configuration route (it's the one knob usable without the MassEntity module, and remains
-	// console-tunable), but this guard is deliberate DEBT against the future file-move CL: it ties the
-	// diagnostic to the MassEntity module and must be re-homed, not moved with the type - standalone
-	// MassCore-only binaries have no settings push and must not inherit it as-is.
+	// Self-healing load-order fallback: FMassEntityModule::StartupModule publishes the settings-configured
+	// chunk memory size (read below) and binds the world-utils/system-access hooks, and normally does so
+	// before any manager gets here. That's not guaranteed, though - UMassEntitySubsystem in particular is
+	// discovered and initialized via generic UWorldSubsystem RTTI scanning, which has no dependency on
+	// FModuleManager's module-load order, so this can run before StartupModule does, leaving all of the
+	// above unpublished/unbound. LoadModule is idempotent (a no-op if already loaded), so this is a cheap
+	// check in the common case where the module already started. The fallback deliberately names the
+	// MassEntity module, so it cannot move to MassCore with the type - standalone MassCore-only binaries
+	// have no MassEntity module to load; it has to be re-homed if this function ever moves.
+	FModuleManager::Get().LoadModule(TEXT("MassEntity"));
+
+	// The self-heal is not guaranteed to take: LoadModule declines to load off the game thread, and a
+	// failed module load leaves the defaults unpublished too. In either case this manager would silently
+	// cache the compiled-in default below and run with unbound hooks, so keep the diagnostic armed for
+	// whatever the fallback couldn't fix.
 	ensureMsgf(UE::Mass::Private::bModuleDefaultsPublished.load(std::memory_order_acquire)
-		, TEXT("%hs called before the MassEntity module published its configured defaults - the cached default chunk memory size may not reflect settings"), __FUNCTION__);
+		, TEXT("%hs: MassEntity module startup still pending after the LoadModule fallback")
+			TEXT(" - the cached default chunk memory size may not reflect settings"), __FUNCTION__);
 
 	// Fixed for the manager's lifetime from here on, so that this manager's archetypes stay consistent in
 	// behavior and memory layout regardless of subsequent changes to the console variable.
