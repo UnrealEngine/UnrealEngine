@@ -19,6 +19,8 @@ class ULyraCosmeticCheats final : public UCheatManagerExtension
 public:
 	ULyraCosmeticCheats();
 
+	virtual void BeginDestroy() override;
+
 	// Adds a character part
 	UFUNCTION(Exec, BlueprintAuthorityOnly)
 	void AddCharacterPart(const FString& AssetName, bool bSuppressNaturalParts = true);
@@ -33,4 +35,6 @@ public:
 
 private:
 	ULyraControllerComponent_CharacterParts* GetCosmeticComponent() const;
+
+	FDelegateHandle OnCheatManagerCreatedDelegate;
 };
