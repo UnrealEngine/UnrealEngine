@@ -2050,11 +2050,10 @@ public:
 
 		FinalizeShaderCompileJob(Job.Output, Job.Input);
 
-		// clear out the modified source/entry point fields if they aren't needed to avoid the data transfer/ddc overhead
-		if (!Job.Input.NeedsOriginalShaderSource())
+		// Source extraction is the only thing which reads this back, so it is dropped otherwise to avoid the transfer overhead.
+		if (!Job.Input.ExtraSettings.bExtractShaderSource)
 		{
-			Job.Output.ModifiedShaderSource.Empty();
-			Job.Output.ModifiedEntryPointName.Empty();
+			Job.Output.FinalShaderSource.Empty();
 		}
 
 		if (Job.Output.bSucceeded)
@@ -5082,14 +5081,14 @@ void FShaderCompileJob::SerializeArtifact(FArchive& Ar)
 
 FStringView FShaderCompileJob::GetFinalSourceView() const
 {
-	 // any modifications to the source done as part of the compile step will be written to the "ModifiedShaderSource" field
+	 // any modifications to the source done as part of the compile step will be written to the "FinalShaderSource" field
 	// always return empty string if source extraction was not requested; this will prevent bloat of material DDC data in the case where debug info is enabled 
-	// or Output.ModifiedShaderSource is unset (since the preprocess output unstripped source will always be set)
+	// or Output.FinalShaderSource is unset (since the preprocess output unstripped source will always be set)
 	if (Input.ExtraSettings.bExtractShaderSource)
 	{
 		// if there are no such modifications, return the "unstripped" version of the source code (with comments & line directives maintained),
 		// otherwise return whatever the final modified source is as input to the compiler by the backend.
-		return Output.ModifiedShaderSource.IsEmpty() ? PreprocessOutput.GetUnstrippedSourceView() : FStringView(Output.ModifiedShaderSource);
+		return Output.FinalShaderSource.IsEmpty() ? PreprocessOutput.GetUnstrippedSourceView() : FStringView(Output.FinalShaderSource);
 	}
 	else
 	{

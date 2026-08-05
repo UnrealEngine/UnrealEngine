@@ -485,16 +485,15 @@ static void BuildShaderOutput(
 
 	ShaderOutput.bSucceeded = true;
 
-	// guard disassembly of SPIRV code on bExtractShaderSource setting since presumably this isn't that cheap.
-	// this roughly will maintain existing behaviour, except the debug usf will be this version of the code 
-	// instead of the output of  preprocessing if this setting is enabled (which is probably fine since this is only
-	// ever set in editor)
+	// Disassembling the SPIR-V is not cheap, so it is guarded on bExtractShaderSource, which is only ever set in
+	// the editor. It stands in as the final source, so it is what source extraction returns and what the debug
+	// artifact holding the compiled source contains.
 	if (ShaderInput.ExtraSettings.bExtractShaderSource)
 	{
 		TArray<ANSICHAR> AssemblyText;
 		if (CrossCompiler::FShaderConductorContext::Disassemble(CrossCompiler::EShaderConductorIR::Spirv, SerializedOutput.Spirv.GetByteData(), SerializedOutput.Spirv.GetByteSize(), AssemblyText))
 		{
-			ShaderOutput.ModifiedShaderSource = FString(AssemblyText.GetData());
+			UE::ShaderCompilerCommon::ApplyFinalShaderSource(ShaderOutput, ShaderInput, FString(AssemblyText.GetData()));
 		}
 	}
 	if (ShaderInput.ExtraSettings.OfflineCompilerPath.Len() > 0)

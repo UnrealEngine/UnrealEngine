@@ -46,6 +46,7 @@
 #include "Serialization/MemoryReader.h"
 #include "Serialization/NameAsStringProxyArchive.h"
 #include "ShaderCodeLibrary.h"
+#include "ShaderCompileWorkerUtil.h"
 #include "ShaderDiagnostics.h"
 #include "ShaderPlatformCachedIniValue.h"
 #include "ShaderPlatformConfig.h"
@@ -123,11 +124,9 @@ static TAutoConsoleVariable<bool> CVarDebugDumpShaderCodePlatformHashes(
 static TAutoConsoleVariable<bool> CVarDebugDumpDetailedShaderSource(
 	TEXT("r.ShaderCompiler.DebugDumpDetailedShaderSource"),
 	false,
-	TEXT("If true, and if the preprocessed job cache is enabled, this will dump multiple copies of the shader source for any job which has debug output enabled:\n")
-	TEXT("\t1. The unmodified output of the preprocessing step as constructed by the PreprocessShader implementation of the IShaderFormat (Preprocessed_<shader>.usf\n")
-	TEXT("\t2. The stripped version of the above (with comments, line directives, and whitespace-only lines removed), which is the version hashed for inclusion in the job input hash when the preprocessed job cache is enabled (Stripped_<shader>.usf)")
-	TEXT("\t3. The final source as passed to the platform compiler (this will differ if the IShaderFormat compile function applies further modifications to the source after preprocessing; otherwise this will be the same as 2 above (<shader>.usf)\n")
-	TEXT("If false, or the preprocessed job cache is disabled, this will simply dump whatever source is passed to the compiler (equivalent to either 1 or 3 depending on if the IShaderFormat implementation modifies the source in the compile step."),
+	TEXT("If true, each shader job which has debug output enabled also dumps <shader>_Stripped.usf: the preprocessed source with comments, line directives and whitespace-only lines removed, which is the version hashed for inclusion in the job input hash when the preprocessed job cache is enabled.\n")
+	TEXT("This is not written for a shader which sets CFLAG_DisableSourceStripping, since nothing is stripped in that case.\n")
+	TEXT("Regardless of this setting, <shader>.usf holds the unmodified output of the preprocessing step as constructed by the PreprocessShader implementation of the IShaderFormat, and <shader>_Final.usf holds the source as passed to the platform compiler, written only when the IShaderFormat compile function modifies the source after preprocessing."),
 	ECVF_ReadOnly);
 
 static TAutoConsoleVariable<bool> CVarDisableSourceStripping(
@@ -746,23 +745,6 @@ void FShaderCompilingManager::ReportMemoryUsage()
 }
 
 
-static bool FindShaderCompileWorkerExecutableInLaunchDir(const FString& ExecutableName, FString& OutFilename)
-{
-	FString LocalShaderCompileWorkerName = FPaths::Combine(FPaths::LaunchDir(), ExecutableName);
-	if (!IFileManager::Get().FileExists(*LocalShaderCompileWorkerName))
-	{
-		LocalShaderCompileWorkerName = FPaths::Combine(FPaths::LaunchDir(), TEXT("../../../Engine/Binaries"), FPlatformProcess::GetBinariesSubdirectory(), ExecutableName);
-
-		if (!IFileManager::Get().FileExists(*LocalShaderCompileWorkerName))
-		{			
-			return false;
-		}
-	}
-
-	OutFilename = LocalShaderCompileWorkerName;
-	return true;
-}
-
 FShaderCompilingManager::FShaderCompilingManager() :
 	bCompilingDuringGame(false),
 	NumExternalJobs(0),
@@ -793,43 +775,7 @@ FShaderCompilingManager::FShaderCompilingManager() :
 
 	WorkersBusyTime = 0;
 
-#if PLATFORM_WINDOWS
-#if PLATFORM_WINDOWS_ARM64EC
-	FString ExecutableName("ShaderCompileWorkerarm64ec.exe");
-#elif PLATFORM_CPU_ARM_FAMILY
-	FString ExecutableName("ShaderCompileWorkerarm64.exe");
-#else
-	FString ExecutableName("ShaderCompileWorker.exe");
-#endif
-#else
-	FString ExecutableName("ShaderCompileWorker");
-#endif
-
-	// first look for project-specific version
-	ShaderCompileWorkerName = FPaths::Combine(FPaths::ProjectDir(), TEXT("Binaries"), FPlatformProcess::GetBinariesSubdirectory(), ExecutableName);
-	if (!IFileManager::Get().FileExists(*ShaderCompileWorkerName))
-	{
-		// fallback to standard Engine location
-		ShaderCompileWorkerName = FPaths::Combine(FPaths::EngineDir(), TEXT("Binaries"), FPlatformProcess::GetBinariesSubdirectory(), ExecutableName);
-	}
-
-	// Optionally allow the shader worker path to use the launch directory, this allows the engine to use a locally built shader compile worker when running with the -basedir argument
-	bool bUseShaderCompilerFromLaunchDir = false;
-	if (GConfig->GetBool(TEXT("DevOptions.Shaders"), TEXT("bUseShaderCompilerFromLaunchDir"), bUseShaderCompilerFromLaunchDir, GEngineIni) && bUseShaderCompilerFromLaunchDir)
-	{
-		FString LocalShaderCompileWorkerName;
-		if (FindShaderCompileWorkerExecutableInLaunchDir(ExecutableName, LocalShaderCompileWorkerName))
-		{
-			ShaderCompileWorkerName = LocalShaderCompileWorkerName;
-		}
-		else
-		{
-			UE_LOGF(LogShaderCompilers, Warning, "Using bUseShaderCompilerFromLaunchDir but could not find shader compile worker in LaunchDir - '%ls'.", *FPaths::LaunchDir());
-		}
-	}
-
-	// Threads must use absolute paths on Windows in case the current directory is changed on another thread!
-	ShaderCompileWorkerName = FPaths::ConvertRelativePathToFull(ShaderCompileWorkerName);
+	ShaderCompileWorkerName = FShaderCompileWorkerUtil::GetWorkerExecutablePath();
 
 	// Read values from the engine ini
 	verify(GConfig->GetBool( TEXT("DevOptions.Shaders"), TEXT("bAllowCompilingThroughWorkers"), bAllowCompilingThroughWorkers, GEngineIni ));

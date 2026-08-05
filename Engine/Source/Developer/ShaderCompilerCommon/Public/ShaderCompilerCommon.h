@@ -18,6 +18,8 @@ namespace UE::ShaderCompilerCommon
 {
 	static constexpr const TCHAR* kUniformBufferConstantBufferPrefix = TEXT("UniformBufferConstants_");
 	static constexpr const TCHAR* kPlatformHashStatName = TEXT("PlatformHash");
+	// Suffix of the .usf debug artifact holding the source as handed to the platform compiler; see ApplyFinalShaderSource.
+	static constexpr const TCHAR* kFinalShaderSourceSuffix = TEXT("_Final");
 }
 
 /**
@@ -126,6 +128,12 @@ namespace UE::ShaderCompilerCommon
 		bool bSourceOnly = false;
 
 		SHADERCOMPILERCOMMON_API FString GetDebugShaderPath(const FShaderCompilerInput& Input, const TCHAR* Suffix = nullptr) const;
+
+		/**
+		 * Path of a debug artifact with the given filename in this job's debug folder, honouring FilenamePrefix. Use this for
+		 * artifacts a compile step writes itself; artifacts assembled before the compile go through AdditionalOutputs.
+		 */
+		SHADERCOMPILERCOMMON_API FString GetDebugFilePath(const FShaderCompilerInput& Input, const TCHAR* BaseFilename) const;
 	};
 
 	UE_DEPRECATED(5.7, "DumpExtendedDebugShaderData now requires a FShaderDebugDataContext struct parameter")
@@ -165,7 +173,37 @@ namespace UE::ShaderCompilerCommon
 	 * @param	Options Options which can change behaviour of the debug dump; see above.
 	 */
 	extern SHADERCOMPILERCOMMON_API FString GetDebugShaderContents(const FShaderCompilerInput& Input, FStringView PreprocessedSource, const FDebugShaderDataOptions& Options = FDebugShaderDataOptions(), const TCHAR* Suffix = nullptr);
-	
+
+	/*
+	 * Path of the .usf debug artifact holding the source as compiled: the source a compile step rewrote if the given Output
+	 * records one, otherwise the preprocessed source written by DumpExtendedDebugShaderData. Compile batch files reference
+	 * this so they feed the platform compiler the same source the compile step used.
+	 * @param	Output The output of the compilation job
+	 * @param	Input The input of the compilation job
+	 * @param	Options Options which can change behaviour of the debug dump; see FDebugShaderDataOptions.
+	 */
+	extern SHADERCOMPILERCOMMON_API FString GetCompiledShaderDebugSourcePath(
+		const FShaderCompilerOutput& Output,
+		const FShaderCompilerInput& Input,
+		const FDebugShaderDataOptions& Options = FDebugShaderDataOptions());
+
+	/*
+	 * Records the source a compile step rewrote on the given Output and, when debug dumping is enabled, writes it verbatim
+	 * to GetCompiledShaderDebugSourcePath. Backends must record rewritten source through this function rather than assigning
+	 * FinalShaderSource directly, so the field and the dumped artifact cannot disagree. Only the final source handed to the
+	 * platform compiler should be recorded; intermediate rewrites would be overwritten by it. Call from the compile step
+	 * (i.e. worker side), where that source exists; a cache hit has no such source.
+	 * @param	Output The output of the compilation job, whose FinalShaderSource is replaced
+	 * @param	Input The input of the compilation job
+	 * @param	FinalSource The source as handed to the platform compiler
+	 * @param	Options Options which can change behaviour of the debug dump; see FDebugShaderDataOptions.
+	 */
+	extern SHADERCOMPILERCOMMON_API void ApplyFinalShaderSource(
+		FShaderCompilerOutput& Output,
+		const FShaderCompilerInput& Input,
+		FString FinalSource,
+		const FDebugShaderDataOptions& Options = FDebugShaderDataOptions());
+
 	/*
 	 * Runs a few validation steps and reports any known issues such as parameter names that might cause problems on certain backend compilers, especially the old FXC compiler.
 	 */

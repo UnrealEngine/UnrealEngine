@@ -1360,12 +1360,29 @@ void FShaderJobCache::SubmitJob(FShaderCommonCompileJob* Job)
 	check(Job->Priority != EShaderCompileJobPriority::None);
 	check(Job->PendingPriority == EShaderCompileJobPriority::None);
 
+	// Source extraction consumes the source the compile step produced, which no cache record carries, so such a job must run
+	// its own compile. It is kept out of the job cache altogether rather than merely exempted from resolving against it:
+	// FShaderJobData tracks one in flight job per input hash and that job anchors the async DDC completion, so registering a
+	// second job against the same hash would strand one of the two. Completion tolerates the absent entry the same way it
+	// does for cloned jobs.
+	bool bExtractsShaderSource = false;
+	Job->ForEachSingleShaderJob([&bExtractsShaderSource](const FShaderCompileJob& SingleJob)
+		{
+			bExtractsShaderSource |= SingleJob.Input.ExtraSettings.bExtractShaderSource;
+		});
+
+	if (bExtractsShaderSource)
+	{
+		Job->bBypassCache = true;
+	}
+
 	const int32 PriorityIndex = (int32)Job->Priority;
 	bool bNewJob = true;
 	bool bJobCacheLocked = false;
 
-	// check caches unless we're running in validation mode (which runs _all_ jobs and compares hashes of outputs)
-	if (!ShaderCompiler::IsJobCacheDebugValidateEnabled())
+	// check caches unless we're running in validation mode (which runs _all_ jobs and compares hashes of outputs), or this job
+	// extracts the compiled source and so takes no part in the cache
+	if (!ShaderCompiler::IsJobCacheDebugValidateEnabled() && !bExtractsShaderSource)
 	{
 		bJobCacheLocked = true;
 

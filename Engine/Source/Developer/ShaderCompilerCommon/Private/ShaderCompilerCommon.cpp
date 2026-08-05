@@ -2162,6 +2162,11 @@ namespace UE::ShaderCompilerCommon
 		return GetDebugFileName(Input, *this, OverrideBaseFilename, Suffix);
 	}
 
+	FString FDebugShaderDataOptions::GetDebugFilePath(const FShaderCompilerInput& Input, const TCHAR* BaseFilename) const
+	{
+		return GetDebugFileName(Input, *this, BaseFilename);
+	}
+
 	bool FBaseShaderFormat::PreprocessShader(
 		const FShaderCompilerInput& Input,
 		const FShaderCompilerEnvironment& Environment,
@@ -2192,9 +2197,36 @@ namespace UE::ShaderCompilerCommon
 
 		// The defines live outside the source file so its contents depend only on the preprocessed source. Distinct sets
 		// of defines can preprocess to identical source, which comparisons between two dumps of a shader rely on.
-		GetMergedEnvironment(Input).DumpDefinitionsAsCsv(GetDebugFileName(Input, Options, TEXT("Defines.csv")));
+		GetMergedEnvironment(Input).DumpDefinitionsAsCsv(Options.GetDebugFilePath(Input, TEXT("Defines.csv")));
 
 		Ctx.DebugSourceFiles.Add({ Input.Target.GetFrequency(), MoveTemp(DebugSourcePath) });
+	}
+
+	FString GetCompiledShaderDebugSourcePath(
+		const FShaderCompilerOutput& Output,
+		const FShaderCompilerInput& Input,
+		const FDebugShaderDataOptions& Options)
+	{
+		return Options.GetDebugShaderPath(Input, Output.FinalShaderSource.IsEmpty() ? nullptr : kFinalShaderSourceSuffix);
+	}
+
+	void ApplyFinalShaderSource(
+		FShaderCompilerOutput& Output,
+		const FShaderCompilerInput& Input,
+		FString FinalSource,
+		const FDebugShaderDataOptions& Options)
+	{
+		Output.FinalShaderSource = MoveTemp(FinalSource);
+
+		if (!Input.DumpDebugInfoEnabled() || Output.FinalShaderSource.IsEmpty())
+		{
+			return;
+		}
+
+		// Written verbatim, with none of the additions GetDebugShaderContents makes, since this must stay byte-identical to
+		// what the platform compiler was given. It is not added to Ctx.DebugSourceFiles: SCW debug compile mode re-runs the
+		// compile step from the preprocessed source, which regenerates this file.
+		FFileHelper::SaveStringToFile(Output.FinalShaderSource, *GetCompiledShaderDebugSourcePath(Output, Input, Options));
 	}
 
 	void FBaseShaderFormat::OutputDebugDataMinimal(const FShaderCompilerInput& Input, FShaderDebugDataContext& Ctx) const
@@ -2229,18 +2261,10 @@ namespace UE::ShaderCompilerCommon
 			FFileHelper::SaveStringToFile(GetDebugShaderContents(Input, PreprocessOutput.GetSourceViewWide(), Options, StrippedSuffix), *Options.GetDebugShaderPath(Input, StrippedSuffix));
 		}
 
-		bool bHasModifiedSource = !Output.ModifiedShaderSource.IsEmpty();
-		if (bHasModifiedSource)
-		{
-			// If the compile step applies modifications to the source, output this as the "default" USF; it's not compatible with SCW debug compile mode but backends
-			// which output compile batch files rely on this being the copy of the source that can be passed directly to the platform compiler.
-			FFileHelper::SaveStringToFile(Output.ModifiedShaderSource, *Options.GetDebugShaderPath(Input));
-		}
-
-		// if no modifications to source are made in the compile step, output just the single usf which is the unstripped version compatible with launching
-		// SCW in debug compile mode (the stripped version is less useful for debugging via this mechanism, so is only output in "detailed source" mode)
-		// if modifications were made, this is output as an additional artifact, appending "_DebugCompile" to the path to indicate that it can be used as such.
-		DumpDebugShaderDataInternal(Input, PreprocessOutput.GetUnstrippedSourceView(), Ctx, Options, bHasModifiedSource ? TEXT("_DebugCompile") : nullptr);
+		// The "default" usf is always the unstripped preprocessed source, which is the version compatible with launching SCW in debug compile mode (the stripped
+		// version is less useful for debugging via this mechanism, so is only output in "detailed source" mode). This runs for every dumped job, including cache
+		// hits and duplicates, since preprocessing precedes the cache query; source a compile step rewrote is dumped separately as "_Final" by the compile step.
+		DumpDebugShaderDataInternal(Input, PreprocessOutput.GetUnstrippedSourceView(), Ctx, Options, nullptr);
 
 		if (EnumHasAnyFlags(Input.DebugInfoFlags, EShaderDebugInfoFlags::ShaderCodePlatformHashes))
 		{

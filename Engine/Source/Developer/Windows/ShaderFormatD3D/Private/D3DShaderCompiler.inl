@@ -3,6 +3,7 @@
 #pragma once
 
 #include "D3D12RHI.h"
+#include "Misc/ScopeExit.h"
 #include "RHIShaderBindingLayout.h"
 #include <functional>
 
@@ -694,12 +695,40 @@ bool RemoveUnusedInterpolators(
 				// as it was rewritten based on the pass1 results.
 
 				const FShaderCompilerOutput OriginalOutput = Output;
+
+				// The attempt which compiles last is the one whose source the debug artifact must match, so record it once here
+				// rather than on every attempt. Setting a give-up reason instead abandons interpolator removal and reports it,
+				// leaving the shader as it was before any attempt.
+				FString CompiledSource;
+				FString GiveUpReason;
+				ON_SCOPE_EXIT
+				{
+					if (!GiveUpReason.IsEmpty())
+					{
+						UE_LOGF(LogD3DShaderCompiler, Warning, "%ls", *GiveUpReason);
+						Output = OriginalOutput;
+						Output.Errors.Emplace(MoveTemp(GiveUpReason));
+					}
+					else if (!CompiledSource.IsEmpty())
+					{
+						UE::ShaderCompilerCommon::ApplyFinalShaderSource(Output, Input, MoveTemp(CompiledSource));
+					}
+				};
+
 				const int kMaxReasonableAttempts = 64;
 				for (int32 Attempt = 0; Attempt < kMaxReasonableAttempts; ++Attempt)
 				{
-					if (UE::ShaderCompilerCommon::RemoveUnusedInputs(Input, Output, PreprocessedShaderSource, Input.EntryPointName, CompileData.ShaderInputs))
+					FString ModifiedSource;
+					FString ModifiedEntryPoint;
+					Output.bInterpolatorRemovalFailed = !UE::ShaderCompilerCommon::RemoveUnusedInputs(
+						PreprocessedShaderSource, Input.EntryPointName, CompileData.ShaderInputs, {}, Input.GenerateShaderName(),
+						ModifiedSource, ModifiedEntryPoint, Output.Errors);
+
+					if (!Output.bInterpolatorRemovalFailed)
 					{
-						CompileResult = ShaderCompileLambda(Input, Output.ModifiedShaderSource, Output.ModifiedEntryPointName, ShaderParameterParser, ShaderProfile, ShaderModel, true, Output);
+						CompiledSource = MoveTemp(ModifiedSource);
+
+						CompileResult = ShaderCompileLambda(Input, CompiledSource, ModifiedEntryPoint, ShaderParameterParser, ShaderProfile, ShaderModel, true, Output);
 						if (!CompileResult)
 						{
 							// if we failed to compile the shader, propagate the error up
@@ -715,26 +744,17 @@ bool RemoveUnusedInterpolators(
 						// second pass cannot use more attributes than previously
 						if (Output.UsedAttributes.Num() > CompileData.ShaderInputs.Num())
 						{
-							UE_LOGF(LogD3DShaderCompiler, Warning, "Second pass had more used attributes (%d) than first pass (%d)", Output.UsedAttributes.Num(), CompileData.ShaderInputs.Num());
-							FShaderCompilerError NewError(FString::Printf(TEXT("Second pass had more used attributes (%d) than first pass (%d)"), Output.UsedAttributes.Num(), CompileData.ShaderInputs.Num()));
-							Output = OriginalOutput;
-							Output.Errors.Emplace(MoveTemp(NewError));
+							GiveUpReason = FString::Printf(TEXT("Second pass had more used attributes (%d) than first pass (%d)"), Output.UsedAttributes.Num(), CompileData.ShaderInputs.Num());
 							break;
 						}
 
 						// if we're about to run out of attempts, report
 						if (Attempt >= kMaxReasonableAttempts - 1)
 						{
-							UE_LOGF(LogD3DShaderCompiler, Warning, "Unable to determine unused inputs after %d attempts (last number of used attributes: %d, previous step:%d)!",
+							GiveUpReason = FString::Printf(TEXT("Unable to determine unused inputs after %d attempts (last number of used attributes: %d, previous step:%d)!"),
 								Attempt + 1,
 								Output.UsedAttributes.Num(),
 								CompileData.ShaderInputs.Num());
-							FShaderCompilerError NewError(FString::Printf(TEXT("Unable to determine unused inputs after %d attempts (last number of used attributes: %d, previous step:%d)!"),
-								Attempt + 1,
-								Output.UsedAttributes.Num(),
-								CompileData.ShaderInputs.Num()));
-							Output = OriginalOutput;
-							Output.Errors.Emplace(MoveTemp(NewError));
 							break;
 						}
 

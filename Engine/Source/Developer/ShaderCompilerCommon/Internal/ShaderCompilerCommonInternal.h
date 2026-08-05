@@ -17,23 +17,41 @@
 namespace UE::ShaderCompilerCommon
 {
 
+	/**
+	 * Rewrites the given source to drop outputs the next stage does not read, wrapping the original entry point in a generated
+	 * one. On success OutSourceCode and OutEntryPoint hold the rewritten source and entry point. On failure both are left
+	 * untouched and a summary error naming InShaderName, plus the parse errors, are appended to OutErrors.
+	 * The inputs are read in full before either output is written, so a caller may pass the same object for an input and its
+	 * corresponding output to rewrite in place.
+	 */
 	extern SHADERCOMPILERCOMMON_API bool RemoveUnusedOutputs(
-		const FShaderCompilerInput& CompilerInput,
-		FShaderCompilerOutput& CompilerOutput,
-		FString& InOutSourceCode,
-		FString& InOutEntryPoint,
+		FStringView InSourceCode,
+		FStringView InEntryPointName,
 		TConstArrayView<FStringView> InUsedOutputs,
 		TConstArrayView<FStringView> InExceptions,
-		TConstArrayView<UE::HlslParser::FScopedDeclarations> InScopedDeclarations
+		TConstArrayView<UE::HlslParser::FScopedDeclarations> InScopedDeclarations,
+		FStringView InShaderName,
+		FString& OutSourceCode,
+		FString& OutEntryPoint,
+		TArray<FShaderCompilerError>& OutErrors
 	);
 
+	/**
+	 * Rewrites the given source to drop inputs the shader does not read, wrapping the original entry point in a generated one.
+	 * On success OutSourceCode and OutEntryPoint hold the rewritten source and entry point. On failure both are left
+	 * untouched and a summary error naming InShaderName, plus the parse errors, are appended to OutErrors.
+	 * The inputs are read in full before either output is written, so a caller may pass the same object for an input and its
+	 * corresponding output to rewrite in place.
+	 */
 	extern SHADERCOMPILERCOMMON_API bool RemoveUnusedInputs(
-		const FShaderCompilerInput& CompilerInput,
-		FShaderCompilerOutput& CompilerOutput,
 		FStringView InSourceCode,
 		FStringView InEntryPointName,
 		TConstArrayView<FString> InUsedInputs,
-		TConstArrayView<UE::HlslParser::FScopedDeclarations> InScopedDeclarations = {}
+		TConstArrayView<UE::HlslParser::FScopedDeclarations> InScopedDeclarations,
+		FStringView InShaderName,
+		FString& OutSourceCode,
+		FString& OutEntryPoint,
+		TArray<FShaderCompilerError>& OutErrors
 	);
 
 #if PLATFORM_WINDOWS

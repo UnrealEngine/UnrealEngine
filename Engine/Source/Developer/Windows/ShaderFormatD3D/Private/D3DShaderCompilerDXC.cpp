@@ -636,7 +636,7 @@ static HRESULT D3DCompileToDxil(const char* SourceText, const FDxcArguments& Arg
 	return CompileResultCode;
 }
 
-static FString D3DCreateDXCCompileBatchFile(const FDxcArguments& Args)
+static FString D3DCreateDXCCompileBatchFile(const FDxcArguments& Args, const FString& SourceFilename)
 {
 	FString DxcPath = FPaths::ConvertRelativePathToFull(FPaths::EngineDir());
 
@@ -646,7 +646,6 @@ static FString D3DCreateDXCCompileBatchFile(const FDxcArguments& Args)
 	FString DxcFilename = FPaths::Combine(DxcPath, TEXT("dxc.exe"));
 	FPaths::MakePlatformFilename(DxcFilename);
 
-	const FString& BatchBaseFilename = Args.GetBatchBaseFilename();
 	const FString BatchCmdLineArgs = Args.GetBatchCommandLineString();
 
 	return FString::Printf(
@@ -657,14 +656,14 @@ static FString D3DCreateDXCCompileBatchFile(const FDxcArguments& Args)
 			"\tECHO Couldn't find dxc.exe under \"%s\"\n"
 			"\tGOTO :END\n"
 			")\n"
-			"%%DXC%%%s %s.usf\n"
+			"%%DXC%%%s %s\n"
 			":END\n"
 			"PAUSE\n"
 		),
 		*DxcFilename,
 		*DxcPath,
 		*BatchCmdLineArgs,
-		*BatchBaseFilename
+		*SourceFilename
 	);
 }
 
@@ -750,7 +749,8 @@ bool CompileAndProcessD3DShaderDXC(
 
 	if (Args.ShouldDump())
 	{
-		const FString BatchFileContents = D3DCreateDXCCompileBatchFile(Args);
+		const FString BatchSourceFilename = FPaths::GetCleanFilename(UE::ShaderCompilerCommon::GetCompiledShaderDebugSourcePath(Output, Input));
+		const FString BatchFileContents = D3DCreateDXCCompileBatchFile(Args, BatchSourceFilename);
 		FFileHelper::SaveStringToFile(BatchFileContents, *(Args.GetDumpDebugInfoPath() / TEXT("CompileDXC.bat")));
 	}
 

@@ -886,7 +886,7 @@ void BuildShaderOutputInternal(
 
 		Ar.Serialize((void*)USFSource, SourceLen + 1 - (USFSource - InShaderSource));
 
-		ShaderOutput.ModifiedShaderSource = USFSource;
+		UE::ShaderCompilerCommon::ApplyFinalShaderSource(ShaderOutput, ShaderInput, USFSource);
 
 		if (ShaderInput.Environment.CompilerFlags.Contains(CFLAG_ExtraShaderData))
 		{
@@ -3024,11 +3024,6 @@ void CompileOpenGLShader(const FShaderCompilerInput& Input, const FShaderPreproc
 	{
 		// The FShaderParameterParser will add any relevant errors.
 		return;
-	}
-
-	if (ShaderParameterParser.DidModifyShader())
-	{
-		Output.ModifiedShaderSource = PreprocessedSource;
 	}
 
 	const bool bDumpDebugInfo = Input.DumpDebugInfoEnabled();

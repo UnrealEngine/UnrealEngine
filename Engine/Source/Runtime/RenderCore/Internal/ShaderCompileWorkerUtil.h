@@ -70,6 +70,12 @@ public:
 	RENDERCORE_API static bool WriteTasks(const TArray<FShaderCommonCompileJobPtr>& QueuedJobs, FArchive& TransferFile, EWriteTasksFlags Flags = EWriteTasksFlags::None, TArray<FMemoryView>* OutCompressedSource = nullptr);
 	RENDERCORE_API static FSCWErrorCode::ECode ReadTasks(const TArray<FShaderCommonCompileJobPtr>& QueuedJobs, FArchive& OutputFile, FShaderCompileWorkerDiagnostics* OutWorkerDiagnostics, EReadTasksFlags Flags = EReadTasksFlags::None);
 
+	/**
+	 * Absolute path of the ShaderCompileWorker executable to launch: the project-specific build if one exists, otherwise the
+	 * engine's, or the one in the launch directory when DevOptions.Shaders bUseShaderCompilerFromLaunchDir is set.
+	 */
+	RENDERCORE_API static FString GetWorkerExecutablePath();
+
 	[[nodiscard]] RENDERCORE_API static const TArray<const IShaderFormat*>& GetShaderFormats();
 
 	RENDERCORE_API static void ProcessInputFromArchive(

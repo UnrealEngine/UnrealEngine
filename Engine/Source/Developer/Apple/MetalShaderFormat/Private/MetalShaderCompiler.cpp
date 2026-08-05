@@ -703,7 +703,7 @@ void BuildMetalShaderOutput(
 		Header.Serialize(Ar, SRT);
 		Ar.Serialize((void*)USFSource, Params.SourceLen + 1 - (USFSource - Params.InShaderSource));
 		
-		ShaderOutput.ModifiedShaderSource = MetalCode;
+		UE::ShaderCompilerCommon::ApplyFinalShaderSource(ShaderOutput, ShaderInput, MetalCode);
 		ShaderOutput.NumInstructions = NumLines;
 		ShaderOutput.NumTextureSamplers = Header.Bindings.NumSamplers;
 		ShaderOutput.bSucceeded = true;
@@ -894,7 +894,7 @@ void BuildMetalShaderOutput(
 			ShaderOutput.NumTextureSamplers = Header.Bindings.NumSamplers;
 		}
 
-		ShaderOutput.ModifiedShaderSource = MetalCode;
+		UE::ShaderCompilerCommon::ApplyFinalShaderSource(ShaderOutput, ShaderInput, MetalCode);
 		if(!bBindlessEnabled)
 		{
 			ShaderOutput.NumInstructions = NumLines;
@@ -943,11 +943,6 @@ void CompileMetalShader(const FShaderCompilerInput& Input, const FShaderPreproce
 	{
 		// The FShaderParameterParser will add any relevant errors.
 		return;
-	}
-
-	if (ShaderParameterParser.DidModifyShader())
-	{
-		Output.ModifiedShaderSource = PreprocessedSource;
 	}
 
 	EMetalGPUSemantics Semantics = EMetalGPUSemanticsMobile;

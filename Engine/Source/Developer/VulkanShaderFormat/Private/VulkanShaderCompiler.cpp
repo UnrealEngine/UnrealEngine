@@ -311,7 +311,7 @@ void CompileVulkanShader(const FShaderCompilerInput& Input, const FShaderPreproc
 
 	if (ShaderParameterParser.DidModifyShader() || bSDCEMinified || InternalState.AllBindlessUBs.Num() || InternalState.bHasShaderRecordGlobals || InternalState.PushConstantUBs.Num())
 	{
-		Output.ModifiedShaderSource = PreprocessedSource;
+		UE::ShaderCompilerCommon::ApplyFinalShaderSource(Output, Input, PreprocessedSource);
 	}
 
 	bool bSuccess = false;

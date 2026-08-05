@@ -776,7 +776,7 @@ static bool CompileAndProcessD3DShaderFXCExt(
 	if (bDumpDebugInfo)
 	{
 		FString BatchFileContents;
-		FString Filename = Input.GetSourceFilename();
+		FString Filename = FPaths::GetCleanFilename(UE::ShaderCompilerCommon::GetCompiledShaderDebugSourcePath(Output, Input));
 		BatchFileContents = D3D11CreateShaderCompileCommandLine(Filename, *EntryPointName, ShaderProfile, CompileFlags, Output);
 
 		if (GD3DDumpAMDCodeXLFile)
@@ -1466,10 +1466,7 @@ void CompileD3DShader(const FShaderCompilerInput& Input, const FShaderPreprocess
 	// Perform symbolic elimination
 	bool bSDCEMinified = UE::ShaderMinifier::SDCE::MinifyInPlace(Input, InPreprocessOutput, PreprocessedSource);
 
-	if (ShaderParameterParser.DidModifyShader() || bSDCEMinified)
-	{
-		Output.ModifiedShaderSource = PreprocessedSource;
-	}
+	bool bModifiedSource = ShaderParameterParser.DidModifyShader() || bSDCEMinified;
 
 	if (Input.Environment.CompilerFlags.Contains(CFLAG_ForceRemoveUnusedInterpolators) && Input.Target.Frequency == SF_Vertex && Input.bCompilingForShaderPipeline)
 	{
@@ -1514,7 +1511,16 @@ void CompileD3DShader(const FShaderCompilerInput& Input, const FShaderPreprocess
 		};
 		ScopedDeclarations.Emplace(TConstArrayView<FStringView>(), GlobalSymbols);
 
-		(void)UE::ShaderCompilerCommon::RemoveUnusedOutputs(Input, Output, PreprocessedSource, EntryPointName, UsedOutputs, Exceptions, ScopedDeclarations);
+		Output.bInterpolatorRemovalFailed = !UE::ShaderCompilerCommon::RemoveUnusedOutputs(
+			PreprocessedSource, EntryPointName, UsedOutputs, Exceptions, ScopedDeclarations, Input.GenerateShaderName(),
+			PreprocessedSource, EntryPointName, Output.Errors);
+
+		bModifiedSource |= !Output.bInterpolatorRemovalFailed;
+	}
+
+	if (bModifiedSource)
+	{
+		UE::ShaderCompilerCommon::ApplyFinalShaderSource(Output, Input, PreprocessedSource);
 	}
 
 	const bool bSuccess = DoesShaderModelRequireDXC(ShaderModel)

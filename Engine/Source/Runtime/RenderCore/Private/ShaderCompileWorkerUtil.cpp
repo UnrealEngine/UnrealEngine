@@ -4,14 +4,18 @@
 
 #include "Containers/AnsiString.h"
 #include "Containers/Map.h"
+#include "HAL/FileManager.h"
+#include "HAL/PlatformProcess.h"
 #include "Interfaces/IShaderFormat.h"
 #include "Interfaces/IShaderFormatModule.h"
 #include "Interfaces/ITargetPlatformManagerModule.h"
 #include "Logging/StructuredLog.h"
 #include "Misc/Compression.h"
+#include "Misc/ConfigCacheIni.h"
 #include "Misc/FileHelper.h"
 #include "Misc/MessageDialog.h"
 #include "Misc/OutputDeviceRedirector.h"
+#include "Misc/Paths.h"
 #include "Misc/StringBuilder.h"
 #include "Modules/ModuleManager.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
@@ -646,6 +650,110 @@ bool FShaderCompileWorkerUtil::WriteTasks(const TArray<FShaderCommonCompileJobPt
 const TCHAR* DebugWorkerInputFileName = TEXT("DebugCompile.in");
 const TCHAR* DebugWorkerOutputFileName = TEXT("DebugCompile.out");
 const TCHAR* DebugCompileArgsFileName = TEXT("DebugCompileArgs.txt");
+const TCHAR* DebugCompileBatchFileName = TEXT("ExecuteDebugCompile.bat");
+
+static bool FindShaderCompileWorkerExecutableInLaunchDir(const FString& ExecutableName, FString& OutFilename)
+{
+	FString LocalShaderCompileWorkerName = FPaths::Combine(FPaths::LaunchDir(), ExecutableName);
+	if (!IFileManager::Get().FileExists(*LocalShaderCompileWorkerName))
+	{
+		LocalShaderCompileWorkerName = FPaths::Combine(FPaths::LaunchDir(), TEXT("../../../Engine/Binaries"), FPlatformProcess::GetBinariesSubdirectory(), ExecutableName);
+
+		if (!IFileManager::Get().FileExists(*LocalShaderCompileWorkerName))
+		{
+			return false;
+		}
+	}
+
+	OutFilename = LocalShaderCompileWorkerName;
+	return true;
+}
+
+FString FShaderCompileWorkerUtil::GetWorkerExecutablePath()
+{
+#if PLATFORM_WINDOWS
+#if PLATFORM_WINDOWS_ARM64EC
+	FString ExecutableName("ShaderCompileWorkerarm64ec.exe");
+#elif PLATFORM_CPU_ARM_FAMILY
+	FString ExecutableName("ShaderCompileWorkerarm64.exe");
+#else
+	FString ExecutableName("ShaderCompileWorker.exe");
+#endif
+#else
+	FString ExecutableName("ShaderCompileWorker");
+#endif
+
+	// first look for project-specific version
+	FString WorkerPath = FPaths::Combine(FPaths::ProjectDir(), TEXT("Binaries"), FPlatformProcess::GetBinariesSubdirectory(), ExecutableName);
+	if (!IFileManager::Get().FileExists(*WorkerPath))
+	{
+		// fallback to standard Engine location
+		WorkerPath = FPaths::Combine(FPaths::EngineDir(), TEXT("Binaries"), FPlatformProcess::GetBinariesSubdirectory(), ExecutableName);
+	}
+
+	// Optionally allow the shader worker path to use the launch directory, this allows the engine to use a locally built shader compile worker when running with the -basedir argument
+	bool bUseShaderCompilerFromLaunchDir = false;
+	if (GConfig->GetBool(TEXT("DevOptions.Shaders"), TEXT("bUseShaderCompilerFromLaunchDir"), bUseShaderCompilerFromLaunchDir, GEngineIni) && bUseShaderCompilerFromLaunchDir)
+	{
+		FString LocalShaderCompileWorkerName;
+		if (FindShaderCompileWorkerExecutableInLaunchDir(ExecutableName, LocalShaderCompileWorkerName))
+		{
+			WorkerPath = LocalShaderCompileWorkerName;
+		}
+		else
+		{
+			UE_LOGF(LogShaders, Warning, "Using bUseShaderCompilerFromLaunchDir but could not find shader compile worker in LaunchDir - '%ls'.", *FPaths::LaunchDir());
+		}
+	}
+
+	// Threads must use absolute paths on Windows in case the current directory is changed on another thread!
+	return FPaths::ConvertRelativePathToFull(WorkerPath);
+}
+
+/**
+ * Writes a batch file which re-runs this job through the worker's debug compile mode. It reads the arguments from the
+ * adjacent DebugCompileArgs.txt at run time rather than repeating them, so the two cannot drift apart. Jobs which resolved
+ * from the cache or were deduplicated never ran a compile step, so running this is how their compile step artifacts (the
+ * "_Final" source, disassembly and platform compile batches) get produced.
+ */
+static void WriteShaderCompileWorkerDebugBatchFile(const FString& JobDebugInfoPath)
+{
+#if PLATFORM_WINDOWS
+	FString WorkerPath = FShaderCompileWorkerUtil::GetWorkerExecutablePath();
+	FPaths::MakePlatformFilename(WorkerPath);
+
+	// Built with a string builder rather than Printf so the batch file's own % syntax needs no escaping.
+	TStringBuilder<2048> BatchFileContents;
+
+	// Shader formats using AutoSDK resolve their SDK through environment variables which the engine sets on itself and its
+	// workers, but which a worker launched from a plain shell would not see. A format whose reported version derives from
+	// its SDK then rejects a debug compile whose input came from a build reporting a different version, so apply the same
+	// environment here. Skipped entirely when AutoSDK is not in use.
+	BatchFileContents << TEXT(
+		"@echo off\n"
+		"setlocal EnableExtensions\n"
+		"\n"
+		"if defined UE_SDKS_ROOT (\n"
+		"\tfor /d %%D in (\"%UE_SDKS_ROOT%\\HostWin64\\*\") do (\n"
+		"\t\tif exist \"%%~fD\\OutputEnvVars.txt\" (\n"
+		"\t\t\tfor /f \"usebackq tokens=1,* delims==\" %%A in (\"%%~fD\\OutputEnvVars.txt\") do (\n"
+		"\t\t\t\tif /i not \"%%A\"==\"ADDPATH\" if /i not \"%%A\"==\"STRIPPATH\" set \"%%A=%%B\"\n"
+		"\t\t\t)\n"
+		"\t\t)\n"
+		"\t)\n"
+		")\n"
+		"\n");
+
+	// %~dp0 resolves the args file next to this batch file whatever the working directory; the first argument in that file
+	// is the absolute working directory for the job, so the worker runs correctly from anywhere.
+	BatchFileContents << TEXT("set \"SCW=") << WorkerPath << TEXT("\"\n");
+	BatchFileContents << TEXT("set /p ARGS=<\"%~dp0") << DebugCompileArgsFileName << TEXT("\"\n");
+	BatchFileContents << TEXT("\"%SCW%\" %ARGS%\n");
+	BatchFileContents << TEXT("pause\n");
+
+	FFileHelper::SaveStringToFile(BatchFileContents.ToView(), *(JobDebugInfoPath / DebugCompileBatchFileName), FFileHelper::EEncodingOptions::ForceAnsi);
+#endif
+}
 
 static void WriteShaderCompileWorkerDebugCommandLine(FShaderCommonCompileJob& Job, const FString& JobDebugInfoPath, const FString& InputFilePath, FShaderDebugDataContext& Ctx)
 {
@@ -682,6 +790,8 @@ static void WriteShaderCompileWorkerDebugCommandLine(FShaderCommonCompileJob& Jo
 	CmdLine << " -TimeToLive=0.0f -KeepInput"; // pass zero TTL and KeepInput to make SCW process the job and exit without deleting the input
 
 	FFileHelper::SaveStringToFile(CmdLine.ToString(), JobArgsPath.ToString());
+
+	WriteShaderCompileWorkerDebugBatchFile(JobDebugInfoPath);
 }
 
 void FShaderCompileWorkerUtil::DumpDebugCompileInput(FShaderCommonCompileJob& Job, FShaderDebugDataContext& Ctx)
@@ -1186,9 +1296,12 @@ void FShaderCompileWorkerUtil::ProcessInputFromArchive(
 		Job.Input.DebugInfoFlags |= EShaderDebugInfoFlags::CompileFromDebugUSF;
 
 		checkf(FormatVersionMap.FindRef(Job.Input.ShaderFormat, 0) == ReceivedFormatVersionMap.FindRef(Job.Input.ShaderFormat, 0),
-			TEXT("Format mismatch for shader format %s; ensure SDK/tools for this platform match the build where this debug compile input was generated.\n")
+			TEXT("Format mismatch for shader format %s: this worker has version %u, the build which generated this debug compile input had %u (0 means that build recorded no version for the format).\n")
+			TEXT("Ensure SDK/tools for this platform match that build.\n")
 			TEXT("This check is skippable, with the caveat that this debug compilation may fail for unexpected reasons and/or results may be different."),
-			*Job.Input.ShaderFormat.ToString());
+			*Job.Input.ShaderFormat.ToString(),
+			FormatVersionMap.FindRef(Job.Input.ShaderFormat, 0),
+			ReceivedFormatVersionMap.FindRef(Job.Input.ShaderFormat, 0));
 
 		if (!DumpDebugInfoPathOverride.IsEmpty())
 		{

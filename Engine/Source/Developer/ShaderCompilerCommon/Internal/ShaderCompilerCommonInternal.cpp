@@ -9,41 +9,44 @@ namespace UE::ShaderCompilerCommon
 {
 
 bool RemoveUnusedOutputs(
-	const FShaderCompilerInput& CompilerInput,
-	FShaderCompilerOutput& CompilerOutput,
-	FString& InOutSourceCode,
-	FString& InOutEntryPoint,
+	FStringView InSourceCode,
+	FStringView InEntryPointName,
 	TConstArrayView<FStringView> InUsedOutputs,
 	TConstArrayView<FStringView> InExceptions,
-	TConstArrayView<UE::HlslParser::FScopedDeclarations> InScopedDeclarations)
+	TConstArrayView<UE::HlslParser::FScopedDeclarations> InScopedDeclarations,
+	FStringView InShaderName,
+	FString& OutSourceCode,
+	FString& OutEntryPoint,
+	TArray<FShaderCompilerError>& OutErrors)
 {
 	TArray<FString> HlslParserErrors;
-	if (!UE::HlslParser::RemoveUnusedOutputs(InOutSourceCode, InUsedOutputs, InExceptions, InScopedDeclarations, InOutEntryPoint, HlslParserErrors))
+	FString ModifiedSourceCode(InSourceCode);
+	FString ModifiedEntryPoint(InEntryPointName);
+	if (!UE::HlslParser::RemoveUnusedOutputs(ModifiedSourceCode, InUsedOutputs, InExceptions, InScopedDeclarations, ModifiedEntryPoint, HlslParserErrors))
 	{
-		CompilerOutput.bInterpolatorRemovalFailed = true;
-		CompilerOutput.Errors.Add(FShaderCompilerError(FString::Printf(TEXT("Failed to remove unused outputs from shader: %s"), *CompilerInput.GenerateShaderName())));
+		OutErrors.Add(FShaderCompilerError(FString::Printf(TEXT("Failed to remove unused outputs from shader: %.*s"), InShaderName.Len(), InShaderName.GetData())));
 		for (FString& Error : HlslParserErrors)
 		{
-			CompilerOutput.Errors.Add(FShaderCompilerError(MoveTemp(Error)));
+			OutErrors.Add(FShaderCompilerError(MoveTemp(Error)));
 		}
 		return false;
 	}
-	else
-	{
-		// Unused interpolators were removed, so HlslParser generated new HLSL with a new entry point that wraps the original entry point.
-		CompilerOutput.ModifiedShaderSource = InOutSourceCode;
-		CompilerOutput.ModifiedEntryPointName = InOutEntryPoint;
-		return true;
-	}
+
+	// Unused interpolators were removed, so HlslParser generated new HLSL with a new entry point that wraps the original entry point.
+	OutSourceCode = MoveTemp(ModifiedSourceCode);
+	OutEntryPoint = MoveTemp(ModifiedEntryPoint);
+	return true;
 }
 
 bool RemoveUnusedInputs(
-	const FShaderCompilerInput& CompilerInput,
-	FShaderCompilerOutput& CompilerOutput,
 	FStringView InSourceCode,
 	FStringView InEntryPointName,
 	TConstArrayView<FString> InUsedInputs,
-	TConstArrayView<UE::HlslParser::FScopedDeclarations> InScopedDeclarations)
+	TConstArrayView<UE::HlslParser::FScopedDeclarations> InScopedDeclarations,
+	FStringView InShaderName,
+	FString& OutSourceCode,
+	FString& OutEntryPoint,
+	TArray<FShaderCompilerError>& OutErrors)
 {
 	TArray<FString> HlslParserErrors;
 	FString ModifiedSourceCode(InSourceCode);
@@ -51,21 +54,18 @@ bool RemoveUnusedInputs(
 	const TArray<FStringView> InUsedInputsView(MakeArrayView(InUsedInputs));
 	if (!UE::HlslParser::RemoveUnusedInputs(ModifiedSourceCode, InUsedInputsView, InScopedDeclarations, ModifiedEntryPoint, HlslParserErrors))
 	{
-		CompilerOutput.bInterpolatorRemovalFailed = true;
-		CompilerOutput.Errors.Add(FShaderCompilerError(FString::Printf(TEXT("Failed to remove unused inputs from shader: %s"), *CompilerInput.GenerateShaderName())));
+		OutErrors.Add(FShaderCompilerError(FString::Printf(TEXT("Failed to remove unused inputs from shader: %.*s"), InShaderName.Len(), InShaderName.GetData())));
 		for (FString& Error : HlslParserErrors)
 		{
-			CompilerOutput.Errors.Add(FShaderCompilerError(MoveTemp(Error)));
+			OutErrors.Add(FShaderCompilerError(MoveTemp(Error)));
 		}
 		return false;
 	}
-	else
-	{
-		// Unused interpolators were removed, so HlslParser generated new HLSL with a new entry point that wraps the original entry point.
-		CompilerOutput.ModifiedShaderSource = MoveTemp(ModifiedSourceCode);
-		CompilerOutput.ModifiedEntryPointName = MoveTemp(ModifiedEntryPoint);
-		return true;
-	}
+
+	// Unused interpolators were removed, so HlslParser generated new HLSL with a new entry point that wraps the original entry point.
+	OutSourceCode = MoveTemp(ModifiedSourceCode);
+	OutEntryPoint = MoveTemp(ModifiedEntryPoint);
+	return true;
 }
 
 #if PLATFORM_WINDOWS

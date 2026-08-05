@@ -34,7 +34,7 @@ typedef TSharedPtr<TArray<ANSICHAR>, ESPMode::ThreadSafe> FShaderSharedAnsiStrin
 // this is for the protocol, not the data, bump if FShaderCompilerInput/FShaderPreprocessOutput serialization, SerializeWorkerInput or ProcessInputFromArchive changes.
 inline const int32 ShaderCompileWorkerInputVersion = 33;
 // this is for the protocol, not the data, bump if FShaderCompilerOutput or WriteToOutputArchive changes.
-inline const int32 ShaderCompileWorkerOutputVersion = 31;
+inline const int32 ShaderCompileWorkerOutputVersion = 32;
 // this is for the protocol, not the data.
 inline const int32 ShaderCompileWorkerSingleJobHeader = 'S';
 // this is for the protocol, not the data.
@@ -551,17 +551,12 @@ struct FShaderCompilerOutput
 
 	TArray<FShaderDiagnosticData> ShaderDiagnosticDatas;
 
-	/** Use this field to store the shader source code if it's modified as part of the shader format's compilation process. This should only be set when 
-	 * additional manipulation of source code  is required that is not part of the implementation of PreprocessShader. This version of the source, if set, 
-	 * will be what is written as part of the debug dumps of preprocessed source, as well as used for upstream code which explicitly requests the final
-	 * source code for other purposes (i.e. when ExtraSettings.bExtractShaderSource is set on the FShaderCompilerInput struct)
+	/** Stores the shader source code if it's modified as part of the shader format's compilation process. This should only be set when
+	 * additional manipulation of source code  is required that is not part of the implementation of PreprocessShader. This version of the source, if set,
+	 * is used by upstream code which explicitly requests the final source code (i.e. when ExtraSettings.bExtractShaderSource is set on the
+	 * FShaderCompilerInput struct). Set it via UE::ShaderCompilerCommon::ApplyFinalShaderSource, which also writes the matching debug artifact.
 	 */
-	FString ModifiedShaderSource;
-
-	/** Use this field to store the entry point name if it's modified as part of the shader format's compilation process. This field is only 
-	 * currently required for shader formats which implement the independent preprocessing API And should only be set when compilation requires
-	 * a different entry point than was set on the FShaderCompilerInput struct. */
-	FString ModifiedEntryPointName;
+	FString FinalShaderSource;
 
 	TArray<FGenericShaderStat> ShaderStatistics;
 
@@ -630,11 +625,14 @@ struct FShaderCompilerOutput
 		Ar << Output.bSerializingForCache;
 		if (!Output.bSerializingForCache)
 		{
-			// skip serializing these fields when saving to cache/DDC; only needed when reading back results from workers
+			// skip serializing these fields when saving to cache/DDC; only needed when reading back results from workers.
+			// The final source is consumed only by source extraction, which forces a compile via bBypassCache, so it is
+			// never read back from a cache record.
 			Ar << Output.Errors;
 			Ar << Output.ShaderCode;
 			Ar << Output.ValidateInputHash;
 			Ar << Output.CompileTime;
+			Ar << Output.FinalShaderSource;
 		}
 		Ar << Output.bInterpolatorRemovalFailed;
 		Ar << Output.bForceDumpDebugInfo;
@@ -643,8 +641,6 @@ struct FShaderCompilerOutput
 		Ar << Output.NumInstructions;
 		Ar << Output.NumTextureSamplers;
 		Ar << Output.bSucceeded;
-		Ar << Output.ModifiedShaderSource;
-		Ar << Output.ModifiedEntryPointName;
 		Ar << Output.ShaderStatistics;
 
 		// note: intentionally never serializing the following fields:
