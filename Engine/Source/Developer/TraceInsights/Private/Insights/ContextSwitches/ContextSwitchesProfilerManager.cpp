@@ -74,7 +74,7 @@ void FContextSwitchesProfilerManager::Initialize(IUnrealInsightsModule& Insights
 	FOnRegisterMajorTabExtensions* TimingProfilerLayoutExtension = InsightsModule.FindMajorTabLayoutExtension(FInsightsManagerTabs::TimingProfilerTabId);
 	if (TimingProfilerLayoutExtension)
 	{
-		TimingProfilerLayoutExtension->AddRaw(this, &FContextSwitchesProfilerManager::RegisterTimingProfilerLayoutExtensions);
+		TimingProfilerLayoutExtension->AddSP(this, &FContextSwitchesProfilerManager::RegisterTimingProfilerLayoutExtensions);
 	}
 
 	FInsightsManager::Get()->GetSessionChangedEvent().AddSP(this, &FContextSwitchesProfilerManager::OnSessionChanged);
@@ -90,6 +90,15 @@ void FContextSwitchesProfilerManager::Shutdown()
 		return;
 	}
 	bIsInitialized = false;
+
+	if (IUnrealInsightsModule* InsightsModule = FModuleManager::GetModulePtr<IUnrealInsightsModule>("TraceInsights"))
+	{
+		FOnRegisterMajorTabExtensions* TimingProfilerLayoutExtension = InsightsModule->FindMajorTabLayoutExtension(FInsightsManagerTabs::TimingProfilerTabId);
+		if (TimingProfilerLayoutExtension)
+		{
+			TimingProfilerLayoutExtension->RemoveAll(this);
+		}
+	}
 
 	FInsightsManager::Get()->GetSessionChangedEvent().RemoveAll(this);
 

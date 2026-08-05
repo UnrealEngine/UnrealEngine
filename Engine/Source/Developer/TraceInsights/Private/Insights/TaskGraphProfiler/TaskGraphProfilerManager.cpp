@@ -88,7 +88,7 @@ void FTaskGraphProfilerManager::Initialize(IUnrealInsightsModule& InsightsModule
 	FOnRegisterMajorTabExtensions* TimingProfilerLayoutExtension = InsightsModule.FindMajorTabLayoutExtension(FInsightsManagerTabs::TimingProfilerTabId);
 	if (TimingProfilerLayoutExtension)
 	{
-		TimingProfilerLayoutExtension->AddRaw(this, &FTaskGraphProfilerManager::RegisterTimingProfilerLayoutExtensions);
+		TimingProfilerLayoutExtension->AddSP(this, &FTaskGraphProfilerManager::RegisterTimingProfilerLayoutExtensions);
 	}
 
 	FInsightsManager::Get()->GetSessionChangedEvent().AddSP(this, &FTaskGraphProfilerManager::OnSessionChanged);
@@ -104,6 +104,15 @@ void FTaskGraphProfilerManager::Shutdown()
 		return;
 	}
 	bIsInitialized = false;
+
+	if (IUnrealInsightsModule* InsightsModule = FModuleManager::GetModulePtr<IUnrealInsightsModule>("TraceInsights"))
+	{
+		FOnRegisterMajorTabExtensions* TimingProfilerLayoutExtension = InsightsModule->FindMajorTabLayoutExtension(FInsightsManagerTabs::TimingProfilerTabId);
+		if (TimingProfilerLayoutExtension)
+		{
+			TimingProfilerLayoutExtension->RemoveAll(this);
+		}
+	}
 
 	FInsightsManager::Get()->GetSessionChangedEvent().RemoveAll(this);
 

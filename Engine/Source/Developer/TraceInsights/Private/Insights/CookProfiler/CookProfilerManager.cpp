@@ -80,7 +80,7 @@ void FCookProfilerManager::Initialize(IUnrealInsightsModule& InsightsModule)
 	FOnRegisterMajorTabExtensions* TimingProfilerLayoutExtension = InsightsModule.FindMajorTabLayoutExtension(FInsightsManagerTabs::TimingProfilerTabId);
 	if (TimingProfilerLayoutExtension)
 	{
-		TimingProfilerLayoutExtension->AddRaw(this, &FCookProfilerManager::RegisterTimingProfilerLayoutExtensions);
+		TimingProfilerLayoutExtension->AddSP(this, &FCookProfilerManager::RegisterTimingProfilerLayoutExtensions);
 	}
 
 	FInsightsManager::Get()->GetSessionChangedEvent().AddSP(this, &FCookProfilerManager::OnSessionChanged);
@@ -96,6 +96,15 @@ void FCookProfilerManager::Shutdown()
 		return;
 	}
 	bIsInitialized = false;
+
+	if (IUnrealInsightsModule* InsightsModule = FModuleManager::GetModulePtr<IUnrealInsightsModule>("TraceInsights"))
+	{
+		FOnRegisterMajorTabExtensions* TimingProfilerLayoutExtension = InsightsModule->FindMajorTabLayoutExtension(FInsightsManagerTabs::TimingProfilerTabId);
+		if (TimingProfilerLayoutExtension)
+		{
+			TimingProfilerLayoutExtension->RemoveAll(this);
+		}
+	}
 
 	FInsightsManager::Get()->GetSessionChangedEvent().RemoveAll(this);
 
