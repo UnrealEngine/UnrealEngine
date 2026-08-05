@@ -47,8 +47,6 @@ public class NNEEditor : ModuleRules
 		{
 			string SharedLibFileName = "libNNEEditorOnnxTools.so";
 
-			PublicDelayLoadDLLs.Add(SharedLibFileName);
-
 			RuntimeDependencies.Add("$(TargetOutputDir)/" + SharedLibFileName, Path.Combine(SharedLibPath, SharedLibFileName));
 
 			PublicDefinitions.Add("NNEEDITORONNXTOOLS_SUPPORTED");

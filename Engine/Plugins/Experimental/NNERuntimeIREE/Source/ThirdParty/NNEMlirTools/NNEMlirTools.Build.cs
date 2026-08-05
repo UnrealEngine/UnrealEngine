@@ -32,8 +32,7 @@ public class NNEMlirTools : ModuleRules
 			string LibPlatformPath = Path.Combine(PluginDirectory, LibPlatformRelativePath);
 
 			SharedLibFileName = "libNNEMlirTools.so";
-			
-			PublicDelayLoadDLLs.Add(Path.Combine(LibPlatformPath, SharedLibFileName));
+
 			RuntimeDependencies.Add(Path.Combine(LibPlatformPath, SharedLibFileName));
 		}
 		else if (Target.Platform == UnrealTargetPlatform.Mac)

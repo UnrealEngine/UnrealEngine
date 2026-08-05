@@ -50,9 +50,6 @@ public class NNERuntimeRDGOnnxruntimeEditor : ModuleRules
 		{
 			SharedLibFileName = "lib" + SharedLibBaseName + ".so.1.14.1";
 			string SharedLibFileNameWithoutVersion = "lib" + SharedLibBaseName + ".so";
-			
-			PublicDelayLoadDLLs.Add(Path.Combine(OrtPlatformPath, SharedLibFileNameWithoutVersion));
-			PublicDelayLoadDLLs.Add(Path.Combine(OrtPlatformPath, SharedLibFileName));
 
 			RuntimeDependencies.Add(Path.Combine(OrtPlatformPath, SharedLibFileNameWithoutVersion));
 			RuntimeDependencies.Add(Path.Combine(OrtPlatformPath, SharedLibFileName));
