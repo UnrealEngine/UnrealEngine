@@ -39,6 +39,11 @@ FCurveModelSyncer::FCurveModelSyncer(
 	WeakSharedData = SharedData;
 	WeakNodeTree = NodeTree;
 	WeakSelection = Selection;
+	
+	// RequestSyncSelection can keep FScopedTransaction alive, which dereferences GEditor; GEditor is set to nullptr at FCoreDelegates::OnExit.
+	// After setting GEditor = nullptr, the ~FTimerManager destroyed the timer delegate, which invokes ~FScopedTransaction and crashed.
+	// ~FCurveModelSyncer is called by ~FSequencer, which is called by FSlateApplication::Shutdown() - after FCoreDelegates::OnExit (i.e. too late).
+	FCoreDelegates::OnPreExit.AddRaw(this, &FCurveModelSyncer::OnPreExit);
 }
 
 FCurveModelSyncer::~FCurveModelSyncer()
@@ -66,6 +71,8 @@ FCurveModelSyncer::~FCurveModelSyncer()
 	// Prevent crash on shutdown. RequestSyncSelection sets a timer that keeps a FScopedTransaction.
 	// ~FScopedTransaction expects GEditor to be valid, but it is null at shutdown.
 	CleanUpPendingSyncSelection();
+	
+	FCoreDelegates::OnPreExit.RemoveAll(this);
 }
 
 static bool bSyncSelectionRequested = false;
