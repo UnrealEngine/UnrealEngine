@@ -12,12 +12,12 @@
 #include "ModularTestRunnerUICore.h"
 #include "Widgets/SCompoundWidget.h"
 
+class FSpawnTabArgs;
+class FTabManager;
 class ITableRow;
+class SDockTab;
 class SExpandableArea;
-class SHorizontalBox;
-class SScrollBox;
 class STableViewBase;
-class SWidgetSwitcher;
 struct FSlateBrush;
 template <typename ItemType> class STreeView;
 
@@ -99,6 +99,7 @@ public:
 
 	SLATE_BEGIN_ARGS(SModularTestRunTabs) {}
 		SLATE_NAMED_SLOT(FArguments, TestsContent)
+		SLATE_ARGUMENT(TSharedPtr<SDockTab>, OwnerTab)
 		SLATE_EVENT(FOnStopRunRequested, OnStopRunRequested)
 		SLATE_EVENT(FOnRerunRequested, OnRerunRequested)
 		SLATE_EVENT(FOnDequeueRequested, OnDequeueRequested)
@@ -106,6 +107,7 @@ public:
 	SLATE_END_ARGS()
 
 	MODULARTESTRUNNERUI_API void Construct(const FArguments& InArgs);
+	MODULARTESTRUNNERUI_API virtual ~SModularTestRunTabs() override;
 
 	MODULARTESTRUNNERUI_API void AddRunTab(const FModularTestRunTabConfig& Config, const ModularTestRunnerUICore::FRunManifest& Manifest = ModularTestRunnerUICore::FRunManifest());
 	MODULARTESTRUNNERUI_API void AddQueuedTab(const FModularTestRunTabConfig& Config, const ModularTestRunnerUICore::FRunManifest& Manifest);
@@ -120,6 +122,9 @@ public:
 private:
 	// The test companion drives the tab handlers directly and reads entry state, without Slate input simulation.
 	friend class FModularTestRunTabsTestAccessor;
+
+	MODULARTESTRUNNERUI_API static const FName TestsTabId;
+	static const FName RunTabPlaceholderId;
 
 	// A suite-group node when RowIndex is unset; a detail leaf when Detail is set; otherwise one manifest row.
 	struct FManifestTreeItem
@@ -167,6 +172,9 @@ private:
 		bool bAutoEngagedProblems = false;
 
 		TWeakPtr<SExpandableArea> TimelineDrawer;
+
+		// The dock tab is this entry's identity in the run area; the tab manager owns it, so the entry only watches it.
+		TWeakPtr<SDockTab> DockTab;
 
 		// The last running snapshot this tab consumed; frozen tabs keep their final copy.
 		FModularTestLiveStatus LiveSnapshot;
@@ -224,7 +232,7 @@ private:
 
 	using FRunTabEntryRef = TSharedRef<FRunTabEntry>;
 
-	void UpgradeQueuedTab(const FRunTabEntryRef& Entry, int32 EntryIndex, const FModularTestRunTabConfig& Config, const ModularTestRunnerUICore::FRunManifest& Manifest);
+	void UpgradeQueuedTab(const FRunTabEntryRef& Entry, const FModularTestRunTabConfig& Config, const ModularTestRunnerUICore::FRunManifest& Manifest);
 	void RenumberQueuedTabHeaders();
 	TSharedRef<SWidget> BuildRunTabPanel(const FRunTabEntryRef& Entry);
 	TSharedRef<SWidget> BuildManifestTree(const FRunTabEntryRef& Entry);
@@ -246,6 +254,7 @@ private:
 	MODULARTESTRUNNERUI_API void OnSortByDurationToggled(ECheckBoxState NewState, FRunTabEntryRef Entry);
 	MODULARTESTRUNNERUI_API FReply OnRerunClicked(FRunTabEntryRef Entry);
 	MODULARTESTRUNNERUI_API FReply OnRerunFailedClicked(FRunTabEntryRef Entry);
+	void RequestRerunFromTab(const FRunTabEntryRef& Entry, const ModularTestRunnerUICore::FRunManifest& Manifest);
 	MODULARTESTRUNNERUI_API EVisibility GetRerunVisibility(FRunTabEntryRef Entry) const;
 	MODULARTESTRUNNERUI_API EVisibility GetRerunFailedVisibility(FRunTabEntryRef Entry) const;
 	static ModularTestRunnerUICore::FRunManifest BuildFailedSubsetManifest(const FRunTabEntryRef& Entry);
@@ -270,20 +279,21 @@ private:
 	static void RefreshFilteredLogNodes(const FRunTabEntryRef& Entry);
 	static bool DoesLogNodePass(const FRunTabEntry& Entry, const FModularTestRunLogNode& Node);
 
-	void RebuildTabStrip();
+	TSharedRef<SDockTab> SpawnTestsTab(const FSpawnTabArgs& Args);
+	TSharedRef<SDockTab> SpawnRunDockTab(const FRunTabEntryRef& Entry);
+	void InsertRunDockTab(const FRunTabEntryRef& Entry);
+	void HandleRunDockTabClosed(TSharedRef<SDockTab> ClosedTab);
+	FText GetRunTabLabelText(FRunTabEntryRef Entry) const;
+	FText GetRunTabCountsText(FRunTabEntryRef Entry) const;
+	FText GetRunTabTooltipText(FRunTabEntryRef Entry) const;
+	TSharedPtr<FRunTabEntry> FindForegroundEntry() const;
+	TSharedPtr<SDockTab> FindForegroundTab() const;
 	TSharedPtr<FRunTabEntry> FindLiveEntry() const;
 
-	void SelectTestsTab();
-	void SelectRunTab(const FRunTabEntryRef& Entry);
+	MODULARTESTRUNNERUI_API void SelectTestsTab();
+	MODULARTESTRUNNERUI_API void SelectRunTab(const FRunTabEntryRef& Entry);
 	MODULARTESTRUNNERUI_API bool CanCloseRunTab(FRunTabEntryRef Entry) const;
-	void CloseRunTab(FRunTabEntryRef Entry);
 
-	MODULARTESTRUNNERUI_API EVisibility GetTabStripVisibility() const;
-	ECheckBoxState GetTestsTabCheckState() const;
-	MODULARTESTRUNNERUI_API void OnTestsTabSelected(ECheckBoxState NewState);
-	MODULARTESTRUNNERUI_API ECheckBoxState GetRunTabCheckState(FRunTabEntryRef Entry) const;
-	MODULARTESTRUNNERUI_API void OnRunTabSelected(ECheckBoxState NewState, FRunTabEntryRef Entry);
-	MODULARTESTRUNNERUI_API FReply OnCloseTabClicked(FRunTabEntryRef Entry);
 	MODULARTESTRUNNERUI_API FText GetRunTabProgressText(FRunTabEntryRef Entry) const;
 	MODULARTESTRUNNERUI_API EVisibility GetRunTabProgressVisibility(FRunTabEntryRef Entry) const;
 	MODULARTESTRUNNERUI_API FText GetRunTabElapsedText(FRunTabEntryRef Entry) const;
@@ -291,14 +301,19 @@ private:
 	FSlateColor GetRunTabOutcomeColor(FRunTabEntryRef Entry) const;
 	MODULARTESTRUNNERUI_API EVisibility GetRunTabOutcomeVisibility(FRunTabEntryRef Entry) const;
 	MODULARTESTRUNNERUI_API const FSlateBrush* GetRunTabOutcomeBrush(FRunTabEntryRef Entry) const;
-	MODULARTESTRUNNERUI_API EVisibility GetRunTabOutcomeIconVisibility(FRunTabEntryRef Entry) const;
-	MODULARTESTRUNNERUI_API EVisibility GetRunTabLiveIndicatorVisibility(FRunTabEntryRef Entry) const;
 	MODULARTESTRUNNERUI_API EVisibility GetStopButtonVisibility(FRunTabEntryRef Entry) const;
 	MODULARTESTRUNNERUI_API FReply OnStopClicked();
 
-	TSharedPtr<SHorizontalBox> TabStrip;
-	TSharedPtr<SScrollBox> TabStripScrollBox;
-	TSharedPtr<SWidgetSwitcher> ContentSwitcher;
+	TSharedPtr<FTabManager> RunAreaTabManager;
+
+	// Minted only when no host tab is provided: FTabManager needs an owner tab.
+	TSharedPtr<SDockTab> InternalOwnerTab;
+
+	TSharedPtr<SWidget> TestsContentWidget;
+
+	// One-shot: a rerun's tab opens beside the tab it was launched from, which need not be the stack the layout named.
+	TWeakPtr<SDockTab> PendingInsertOrigin;
+
 	TArray<FRunTabEntryRef> RunTabEntries;
 	int32 NextRunOrdinal = 1;
 	FOnStopRunRequested OnStopRunRequested;

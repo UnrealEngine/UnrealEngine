@@ -4,6 +4,7 @@
 
 #if WITH_MODULAR_TEST_RUNNER
 
+#include "Framework/Docking/TabManager.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "HAL/PlatformApplicationMisc.h"
 #include "InputCoreTypes.h"
@@ -13,6 +14,7 @@
 #include "Styling/AppStyle.h"
 #include "Styling/StyleColors.h"
 #include "TestItems.h"
+#include "Widgets/Docking/SDockTab.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Images/SThrobber.h"
 #include "Widgets/Input/SButton.h"
@@ -21,8 +23,6 @@
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Layout/SExpandableArea.h"
-#include "Widgets/Layout/SScrollBox.h"
-#include "Widgets/Layout/SWidgetSwitcher.h"
 #include "Widgets/Notifications/SProgressBar.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/Text/STextBlock.h"
@@ -132,6 +132,31 @@ namespace ModularTestRunTabs::Private
 		}
 	}
 
+	// The layout's placeholder record pins one stack, so a document tab inserted against it lands there however the user has since split the area.
+	// Returning a live tab instead makes the manager open the new tab in that tab's own stack, keeping every other insert step intact.
+	class FOriginStackSearch : public FTabManager::FSearchPreference
+	{
+	public:
+		explicit FOriginStackSearch(const TSharedPtr<SDockTab>& InOriginTab)
+			: OriginTab(InOriginTab)
+		{
+		}
+
+		virtual TSharedPtr<SDockTab> Search(const FTabManager& Manager, FName PlaceholderId, const TSharedRef<SDockTab>& UnmanagedTab) const override
+		{
+			// A null return degrades to the placeholder stack, and the manager dereferences this chain without checking it.
+			if (!OriginTab.IsValid() || !OriginTab->GetParentDockTabStack().IsValid())
+			{
+				return nullptr;
+			}
+
+			return OriginTab;
+		}
+
+	private:
+		TSharedPtr<SDockTab> OriginTab;
+	};
+
 	FText BuildRunTabHeaderText(const FModularTestRunTabConfig& Config)
 	{
 		const FText CheckedText = FText::FormatOrdered(LOCTEXT("RunTabCheckedTests", "{0} {0}|plural(one=test,other=tests)"), Config.CheckedTestCount);
@@ -146,6 +171,9 @@ namespace ModularTestRunTabs::Private
 	}
 }
 
+const FName SModularTestRunTabs::TestsTabId("ModularTestRunnerTests");
+const FName SModularTestRunTabs::RunTabPlaceholderId("ModularTestRunnerRun");
+
 void SModularTestRunTabs::Construct(const FArguments& InArgs)
 {
 	OnStopRunRequested = InArgs._OnStopRunRequested;
@@ -153,39 +181,65 @@ void SModularTestRunTabs::Construct(const FArguments& InArgs)
 	OnRerunRequested = InArgs._OnRerunRequested;
 	IsRerunEnabledAttribute = InArgs._IsRerunEnabled;
 
+	// The Tests spawner runs inside RestoreFrom, so its content has to be stored first.
+	TestsContentWidget = InArgs._TestsContent.Widget;
+
+	const TSharedPtr<SDockTab> ProvidedOwner = InArgs._OwnerTab;
+	if (!ProvidedOwner.IsValid())
+	{
+		InternalOwnerTab = SNew(SDockTab).TabRole(ETabRole::NomadTab);
+	}
+
+	RunAreaTabManager = FGlobalTabmanager::Get()->NewTabManager(ProvidedOwner.IsValid() ? ProvidedOwner.ToSharedRef() : InternalOwnerTab.ToSharedRef());
+
+	RunAreaTabManager->RegisterTabSpawner(TestsTabId, FOnSpawnTab::CreateSP(this, &SModularTestRunTabs::SpawnTestsTab))
+		.SetDisplayName(LOCTEXT("TestsTabLabel", "All tests"))
+		.SetTooltipText(LOCTEXT("TestsTabTooltip", "Browse, select and run tests"));
+
+	// Tests is the shell, not a document: the main tab hides its close button, refuses every close path and cannot be dragged out.
+	RunAreaTabManager->SetMainTab(FTabId(TestsTabId));
+
+	const TSharedRef<FTabManager::FLayout> Layout = FTabManager::NewLayout("ModularTestRunnerRunArea_v1")
+	->AddArea
+	(
+		FTabManager::NewPrimaryArea()
+		->SetOrientation(Orient_Horizontal)
+		->Split
+		(
+			FTabManager::NewStack()
+			->AddTab(TestsTabId, ETabState::OpenedTab)
+			->AddTab(RunTabPlaceholderId, ETabState::ClosedTab)
+			->SetForegroundTab(TestsTabId)
+		)
+	);
+
 	ChildSlot
 	[
-		SNew(SVerticalBox)
-
-		+ SVerticalBox::Slot()
-		.AutoHeight()
-		.Padding(4.f, 4.f, 4.f, 0.f)
-		[
-			// Tabs past the window edge scroll, and the slim bar is the overflow tell.
-			SAssignNew(TabStripScrollBox, SScrollBox)
-			.Orientation(Orient_Horizontal)
-			.ScrollBarThickness(FVector2D(4.f, 4.f))
-			.Visibility(this, &SModularTestRunTabs::GetTabStripVisibility)
-
-			+ SScrollBox::Slot()
-			[
-				SAssignNew(TabStrip, SHorizontalBox)
-			]
-		]
-
-		+ SVerticalBox::Slot()
-		.FillHeight(1.f)
-		[
-			SAssignNew(ContentSwitcher, SWidgetSwitcher)
-
-			+ SWidgetSwitcher::Slot()
-			[
-				InArgs._TestsContent.Widget
-			]
-		]
+		RunAreaTabManager->RestoreFrom(Layout, TSharedPtr<SWindow>()).ToSharedRef()
 	];
+}
 
-	RebuildTabStrip();
+SModularTestRunTabs::~SModularTestRunTabs()
+{
+	// A run tab the user floated lives in its own window; that window must not outlive the widget that fills it.
+	if (RunAreaTabManager.IsValid())
+	{
+		RunAreaTabManager->CloseAllAreas();
+	}
+}
+
+TSharedRef<SDockTab> SModularTestRunTabs::SpawnTestsTab(const FSpawnTabArgs& Args)
+{
+	const TSharedRef<SDockTab> TestsTab = SNew(SDockTab)
+		.TabRole(ETabRole::PanelTab)
+		.Label(LOCTEXT("TestsTabLabel", "All tests"))
+		[
+			TestsContentWidget.ToSharedRef()
+		];
+
+	TestsTab->SetTabIcon(FAppStyle::Get().GetBrush("AutomationTools.TestAutomation"));
+
+	return TestsTab;
 }
 
 void SModularTestRunTabs::AddRunTab(const FModularTestRunTabConfig& Config, const ModularTestRunnerUICore::FRunManifest& Manifest)
@@ -195,11 +249,11 @@ void SModularTestRunTabs::AddRunTab(const FModularTestRunTabConfig& Config, cons
 
 	if (Manifest.QueueId != INDEX_NONE)
 	{
-		for (int32 EntryIndex = 0; EntryIndex < RunTabEntries.Num(); ++EntryIndex)
+		for (const FRunTabEntryRef& QueuedEntry : RunTabEntries)
 		{
-			if (RunTabEntries[EntryIndex]->bQueued && RunTabEntries[EntryIndex]->Manifest.QueueId == Manifest.QueueId)
+			if (QueuedEntry->bQueued && QueuedEntry->Manifest.QueueId == Manifest.QueueId)
 			{
-				UpgradeQueuedTab(RunTabEntries[EntryIndex], EntryIndex, Config, Manifest);
+				UpgradeQueuedTab(QueuedEntry, Config, Manifest);
 
 				return;
 			}
@@ -231,20 +285,8 @@ void SModularTestRunTabs::AddRunTab(const FModularTestRunTabConfig& Config, cons
 	RefreshManifestTreeFilter(Entry);
 
 	RunTabEntries.Add(Entry);
-	ContentSwitcher->AddSlot()
-	[
-		BuildRunTabPanel(Entry)
-	];
 
-	ContentSwitcher->SetActiveWidgetIndex(RunTabEntries.Num());
-
-	RebuildTabStrip();
-
-	// A tab born past the window edge selects itself off-screen otherwise.
-	if (TabStripScrollBox.IsValid())
-	{
-		TabStripScrollBox->ScrollToEnd();
-	}
+	InsertRunDockTab(Entry);
 }
 
 void SModularTestRunTabs::RenumberQueuedTabHeaders()
@@ -279,13 +321,11 @@ void SModularTestRunTabs::FreezeQueuedTabNeverStarted(int32 QueueId)
 
 		RenumberQueuedTabHeaders();
 
-		RebuildTabStrip();
-
 		return;
 	}
 }
 
-void SModularTestRunTabs::UpgradeQueuedTab(const FRunTabEntryRef& Entry, int32 EntryIndex, const FModularTestRunTabConfig& Config, const ModularTestRunnerUICore::FRunManifest& Manifest)
+void SModularTestRunTabs::UpgradeQueuedTab(const FRunTabEntryRef& Entry, const FModularTestRunTabConfig& Config, const ModularTestRunnerUICore::FRunManifest& Manifest)
 {
 	Entry->bQueued = false;
 	Entry->bIsLive = true;
@@ -309,9 +349,7 @@ void SModularTestRunTabs::UpgradeQueuedTab(const FRunTabEntryRef& Entry, int32 E
 
 	RenumberQueuedTabHeaders();
 
-	ContentSwitcher->SetActiveWidgetIndex(EntryIndex + 1);
-
-	RebuildTabStrip();
+	SelectRunTab(Entry);
 }
 
 void SModularTestRunTabs::AddQueuedTab(const FModularTestRunTabConfig& Config, const ModularTestRunnerUICore::FRunManifest& Manifest)
@@ -342,18 +380,8 @@ void SModularTestRunTabs::AddQueuedTab(const FModularTestRunTabConfig& Config, c
 	RefreshManifestTreeFilter(Entry);
 
 	RunTabEntries.Add(Entry);
-	ContentSwitcher->AddSlot()
-	[
-		BuildRunTabPanel(Entry)
-	];
 
-	RebuildTabStrip();
-
-	// The live run keeps the screen; the strip only scrolls to show the parked arrival.
-	if (TabStripScrollBox.IsValid())
-	{
-		TabStripScrollBox->ScrollToEnd();
-	}
+	InsertRunDockTab(Entry);
 }
 
 void SModularTestRunTabs::BuildManifestTreeItems(const FRunTabEntryRef& Entry)
@@ -473,16 +501,26 @@ void SModularTestRunTabs::OnSortByDurationToggled(ECheckBoxState NewState, FRunT
 	RefreshManifestTreeFilter(Entry);
 }
 
+void SModularTestRunTabs::RequestRerunFromTab(const FRunTabEntryRef& Entry, const ModularTestRunnerUICore::FRunManifest& Manifest)
+{
+	PendingInsertOrigin = Entry->DockTab;
+
+	// The dispatch reaches AddRunTab and returns inside this call, so clearing here covers the refusal paths that mint no tab at all.
+	OnRerunRequested.ExecuteIfBound(Manifest, Entry->Config);
+
+	PendingInsertOrigin.Reset();
+}
+
 FReply SModularTestRunTabs::OnRerunClicked(FRunTabEntryRef Entry)
 {
-	OnRerunRequested.ExecuteIfBound(Entry->Manifest, Entry->Config);
+	RequestRerunFromTab(Entry, Entry->Manifest);
 
 	return FReply::Handled();
 }
 
 FReply SModularTestRunTabs::OnRerunFailedClicked(FRunTabEntryRef Entry)
 {
-	OnRerunRequested.ExecuteIfBound(BuildFailedSubsetManifest(Entry), Entry->Config);
+	RequestRerunFromTab(Entry, BuildFailedSubsetManifest(Entry));
 
 	return FReply::Handled();
 }
@@ -1940,21 +1978,36 @@ bool SModularTestRunTabs::HasLiveTabSeenRun() const
 
 bool SModularTestRunTabs::DoesActiveTabOwnLiveRun(const FModularTestLiveStatus& Snapshot) const
 {
-	// Switcher slot 0 is the Tests tab; run tabs follow in entry order.
-	const int32 ActiveIndex = ContentSwitcher.IsValid() ? ContentSwitcher->GetActiveWidgetIndex() : 0;
-	if (!RunTabEntries.IsValidIndex(ActiveIndex - 1))
-	{
-		return false;
-	}
-
-	const FRunTabEntryRef& Entry = RunTabEntries[ActiveIndex - 1];
-	if (!Entry->bIsLive)
+	const TSharedPtr<FRunTabEntry> ForegroundEntry = FindForegroundEntry();
+	if (!ForegroundEntry.IsValid() || !ForegroundEntry->bIsLive)
 	{
 		return false;
 	}
 
 	// An unadopted live tab claims the next run clock it sees.
-	return !Entry->bAdoptedRunStart || Snapshot.RunStartSeconds == Entry->LiveStartSeconds;
+	return !ForegroundEntry->bAdoptedRunStart || Snapshot.RunStartSeconds == ForegroundEntry->LiveStartSeconds;
+}
+
+TSharedPtr<SModularTestRunTabs::FRunTabEntry> SModularTestRunTabs::FindForegroundEntry() const
+{
+	for (const FRunTabEntryRef& Entry : RunTabEntries)
+	{
+		const TSharedPtr<SDockTab> DockTab = Entry->DockTab.Pin();
+
+		if (DockTab.IsValid() && DockTab->IsForeground())
+		{
+			return Entry;
+		}
+	}
+
+	return nullptr;
+}
+
+TSharedPtr<SDockTab> SModularTestRunTabs::FindForegroundTab() const
+{
+	const TSharedPtr<FRunTabEntry> ForegroundEntry = FindForegroundEntry();
+
+	return ForegroundEntry.IsValid() ? ForegroundEntry->DockTab.Pin() : RunAreaTabManager->FindExistingLiveTab(TestsTabId);
 }
 
 void SModularTestRunTabs::FreezeLiveTab()
@@ -1985,16 +2038,14 @@ TSharedPtr<SModularTestRunTabs::FRunTabEntry> SModularTestRunTabs::FindLiveEntry
 
 void SModularTestRunTabs::SelectTestsTab()
 {
-	ContentSwitcher->SetActiveWidgetIndex(0);
+	RunAreaTabManager->TryInvokeTab(TestsTabId);
 }
 
 void SModularTestRunTabs::SelectRunTab(const FRunTabEntryRef& Entry)
 {
-	const int32 EntryIndex = RunTabEntries.IndexOfByKey(Entry);
-
-	if (EntryIndex != INDEX_NONE)
+	if (const TSharedPtr<SDockTab> DockTab = Entry->DockTab.Pin())
 	{
-		ContentSwitcher->SetActiveWidgetIndex(EntryIndex + 1);
+		DockTab->ActivateInParent(ETabActivationCause::SetDirectly);
 	}
 }
 
@@ -2004,49 +2055,28 @@ bool SModularTestRunTabs::CanCloseRunTab(FRunTabEntryRef Entry) const
 	return !Entry->bIsLive || !Entry->bHasSeenRunningSnapshot;
 }
 
-void SModularTestRunTabs::CloseRunTab(FRunTabEntryRef Entry)
+void SModularTestRunTabs::HandleRunDockTabClosed(TSharedRef<SDockTab> ClosedTab)
 {
-	if (!CanCloseRunTab(Entry))
+	const int32 EntryIndex = RunTabEntries.IndexOfByPredicate([&ClosedTab](const FRunTabEntryRef& Entry)
 	{
-		return;
-	}
-
-	const int32 EntryIndex = RunTabEntries.IndexOfByKey(Entry);
+		return Entry->DockTab.Pin() == ClosedTab;
+	});
 
 	if (EntryIndex == INDEX_NONE)
 	{
 		return;
 	}
 
-	if (Entry->bQueued && Entry->Manifest.QueueId != INDEX_NONE)
-	{
-		OnDequeueRequested.ExecuteIfBound(Entry->Manifest.QueueId);
-	}
+	const FRunTabEntryRef ClosedEntry = RunTabEntries[EntryIndex];
 
-	const int32 ActiveIndex = ContentSwitcher->GetActiveWidgetIndex();
-	const int32 ClosedSwitcherIndex = EntryIndex + 1;
-
-	const TSharedPtr<SWidget> PanelWidget = ContentSwitcher->GetWidget(ClosedSwitcherIndex);
-	if (PanelWidget.IsValid())
+	if (ClosedEntry->bQueued && ClosedEntry->Manifest.QueueId != INDEX_NONE)
 	{
-		ContentSwitcher->RemoveSlot(PanelWidget.ToSharedRef());
+		OnDequeueRequested.ExecuteIfBound(ClosedEntry->Manifest.QueueId);
 	}
 
 	RunTabEntries.RemoveAt(EntryIndex);
 
-	// Assigned explicitly rather than trusting RemoveSlot's own index shift; the closed-tab case prefers Tests over the engine's previous-slot fallback.
-	if (ActiveIndex == ClosedSwitcherIndex)
-	{
-		ContentSwitcher->SetActiveWidgetIndex(0);
-	}
-	else if (ActiveIndex > ClosedSwitcherIndex)
-	{
-		ContentSwitcher->SetActiveWidgetIndex(ActiveIndex - 1);
-	}
-
 	RenumberQueuedTabHeaders();
-
-	RebuildTabStrip();
 }
 
 TSharedRef<SWidget> SModularTestRunTabs::BuildRunTabPanel(const FRunTabEntryRef& Entry)
@@ -2401,138 +2431,89 @@ TSharedRef<SWidget> SModularTestRunTabs::BuildRunTabPanel(const FRunTabEntryRef&
 	];
 }
 
-void SModularTestRunTabs::RebuildTabStrip()
+TSharedRef<SDockTab> SModularTestRunTabs::SpawnRunDockTab(const FRunTabEntryRef& Entry)
 {
-	TabStrip->ClearChildren();
-
-	TabStrip->AddSlot()
-	.AutoWidth()
-	[
-		SNew(SCheckBox)
-		.Style(FAppStyle::Get(), "ToggleButtonCheckbox")
-		.ToolTipText(LOCTEXT("TestsTabTooltip", "Browse, select and run tests"))
-		.IsChecked(this, &SModularTestRunTabs::GetTestsTabCheckState)
-		.OnCheckStateChanged(this, &SModularTestRunTabs::OnTestsTabSelected)
+	const TSharedRef<SDockTab> RunTab = SNew(SDockTab)
+		.TabRole(ETabRole::DocumentTab)
+		.Label(TAttribute<FText>::CreateSP(this, &SModularTestRunTabs::GetRunTabLabelText, Entry))
+		.ToolTipText(TAttribute<FText>::CreateSP(this, &SModularTestRunTabs::GetRunTabTooltipText, Entry))
+		.OnCanCloseTab(SDockTab::FCanCloseTab::CreateSP(this, &SModularTestRunTabs::CanCloseRunTab, Entry))
 		[
-			SNew(SHorizontalBox)
-
-			+ SHorizontalBox::Slot()
-			.AutoWidth()
-			.VAlign(VAlign_Center)
-			.Padding(0.f, 0.f, 4.f, 0.f)
-			[
-				// The only iconed, permanent tab: a place label, not an action, so it cannot read as immediate dispatch.
-				SNew(SImage)
-				.Image(FAppStyle::Get().GetBrush("AutomationTools.TestAutomation"))
-			]
-
-			+ SHorizontalBox::Slot()
-			.AutoWidth()
-			.VAlign(VAlign_Center)
-			[
-				SNew(STextBlock)
-				.Text(LOCTEXT("TestsTabLabel", "All tests"))
-			]
-		]
-	];
-
-	for (const FRunTabEntryRef& Entry : RunTabEntries)
-	{
-		TabStrip->AddSlot()
-		.AutoWidth()
-		.Padding(2.f, 0.f, 0.f, 0.f)
-		[
-			SNew(SCheckBox)
-			.Style(FAppStyle::Get(), "ToggleButtonCheckbox")
-			.IsChecked(this, &SModularTestRunTabs::GetRunTabCheckState, Entry)
-			.OnCheckStateChanged(this, &SModularTestRunTabs::OnRunTabSelected, Entry)
-			[
-				SNew(SHorizontalBox)
-
-				+ SHorizontalBox::Slot()
-				.AutoWidth()
-				.VAlign(VAlign_Center)
-				.Padding(0.f, 0.f, 4.f, 0.f)
-				[
-					SNew(SImage)
-					.Visibility(this, &SModularTestRunTabs::GetRunTabOutcomeIconVisibility, Entry)
-					.Image(this, &SModularTestRunTabs::GetRunTabOutcomeBrush, Entry)
-				]
-
-				+ SHorizontalBox::Slot()
-				.AutoWidth()
-				.VAlign(VAlign_Center)
-				.Padding(0.f, 0.f, 4.f, 0.f)
-				[
-					// Pieces orbit at Radius minus half the 8x8 chunk, so a smaller radius crushes them into a blob.
-					SNew(SCircularThrobber)
-					.Visibility(this, &SModularTestRunTabs::GetRunTabLiveIndicatorVisibility, Entry)
-					.NumPieces(6)
-					.Period(0.8f)
-					.Radius(12.f)
-				]
-
-				+ SHorizontalBox::Slot()
-				.AutoWidth()
-				.VAlign(VAlign_Center)
-				[
-					SNew(STextBlock)
-					.Text(FText::FromString(Entry->Label))
-				]
-
-				+ SHorizontalBox::Slot()
-				.AutoWidth()
-				.VAlign(VAlign_Center)
-				.Padding(6.f, 0.f, 0.f, 0.f)
-				[
-					SNew(SButton)
-					.ButtonStyle(FAppStyle::Get(), "SimpleButton")
-					.ToolTipText(LOCTEXT("CloseRunTabTooltip", "Close this run tab. A run that is reporting progress cannot be closed until it finishes."))
-					.IsEnabled(this, &SModularTestRunTabs::CanCloseRunTab, Entry)
-					.OnClicked(this, &SModularTestRunTabs::OnCloseTabClicked, Entry)
-					[
-						SNew(SImage)
-						.Image(FAppStyle::GetBrush("Icons.X"))
-						.ColorAndOpacity(FSlateColor::UseForeground())
-					]
-				]
-			]
+			BuildRunTabPanel(Entry)
 		];
+
+	RunTab->SetTabLabelSuffix(TAttribute<FText>::CreateSP(this, &SModularTestRunTabs::GetRunTabCountsText, Entry));
+	RunTab->SetTabIcon(TAttribute<const FSlateBrush*>::CreateSP(this, &SModularTestRunTabs::GetRunTabOutcomeBrush, Entry));
+	RunTab->SetOnTabClosed(SDockTab::FOnTabClosedCallback::CreateSP(this, &SModularTestRunTabs::HandleRunDockTabClosed));
+
+	Entry->DockTab = RunTab;
+
+	return RunTab;
+}
+
+void SModularTestRunTabs::InsertRunDockTab(const FRunTabEntryRef& Entry)
+{
+	// The insert foregrounds whatever it opens, and a parked run must not take the screen from the run that is reporting.
+	const TSharedPtr<SDockTab> ForegroundBeforeInsert = Entry->bQueued ? FindForegroundTab() : nullptr;
+
+	// A queued arrival never carries an origin: AddQueuedTab is unreachable from a rerun click.
+	const ModularTestRunTabs::Private::FOriginStackSearch OriginSearch(PendingInsertOrigin.Pin());
+
+	RunAreaTabManager->InsertNewDocumentTab(RunTabPlaceholderId, OriginSearch, SpawnRunDockTab(Entry));
+
+	if (ForegroundBeforeInsert.IsValid())
+	{
+		ForegroundBeforeInsert->ActivateInParent(ETabActivationCause::SetDirectly);
 	}
 }
 
-EVisibility SModularTestRunTabs::GetTabStripVisibility() const
+FText SModularTestRunTabs::GetRunTabLabelText(FRunTabEntryRef Entry) const
 {
-	return RunTabEntries.IsEmpty() ? EVisibility::Collapsed : EVisibility::Visible;
+	if (!Entry->bQueued)
+	{
+		return FText::FromString(Entry->Label);
+	}
+
+	int32 QueuedPosition = 0;
+	for (const FRunTabEntryRef& Candidate : RunTabEntries)
+	{
+		if (Candidate->bQueued)
+		{
+			++QueuedPosition;
+		}
+
+		if (Candidate == Entry)
+		{
+			break;
+		}
+	}
+
+	return FText::FormatOrdered(LOCTEXT("QueuedRunTabLabel", "({0}) {1}"), QueuedPosition, FText::FromString(Entry->Label));
 }
 
-ECheckBoxState SModularTestRunTabs::GetTestsTabCheckState() const
+FText SModularTestRunTabs::GetRunTabCountsText(FRunTabEntryRef Entry) const
 {
-	return ContentSwitcher->GetActiveWidgetIndex() == 0 ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+	// The dock's suffix slot is AutoWidth with no overflow policy, so only the counts belong here; the verbose line reads from the panel and the tooltip.
+	if (!Entry->bIsLive || Entry->TotalTests <= 0)
+	{
+		return FText::GetEmpty();
+	}
+
+	// Printf, not FText::AsNumber: digit grouping would widen this slot.
+	return FText::FromString(FString::Printf(TEXT(" %d/%d"), Entry->CompletedTests, Entry->TotalTests));
 }
 
-void SModularTestRunTabs::OnTestsTabSelected(ECheckBoxState)
+FText SModularTestRunTabs::GetRunTabTooltipText(FRunTabEntryRef Entry) const
 {
-	SelectTestsTab();
-}
+	// The label elides in the tab well, so the tooltip is the only surface carrying the whole name beside the run's own line.
+	const FText DetailText = Entry->bIsLive ? GetRunTabProgressText(Entry) : GetRunTabElapsedText(Entry);
 
-ECheckBoxState SModularTestRunTabs::GetRunTabCheckState(FRunTabEntryRef Entry) const
-{
-	const int32 EntryIndex = RunTabEntries.IndexOfByKey(Entry);
+	if (DetailText.IsEmpty())
+	{
+		return GetRunTabLabelText(Entry);
+	}
 
-	return EntryIndex != INDEX_NONE && ContentSwitcher->GetActiveWidgetIndex() == EntryIndex + 1 ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
-}
-
-void SModularTestRunTabs::OnRunTabSelected(ECheckBoxState, FRunTabEntryRef Entry)
-{
-	SelectRunTab(Entry);
-}
-
-FReply SModularTestRunTabs::OnCloseTabClicked(FRunTabEntryRef Entry)
-{
-	CloseRunTab(Entry);
-
-	return FReply::Handled();
+	return FText::FormatOrdered(LOCTEXT("RunTabTooltip", "{0} - {1}"), GetRunTabLabelText(Entry), DetailText);
 }
 
 FText SModularTestRunTabs::GetRunTabProgressText(FRunTabEntryRef Entry) const
@@ -2628,17 +2609,6 @@ const FSlateBrush* SModularTestRunTabs::GetRunTabOutcomeBrush(FRunTabEntryRef En
 	}
 
 	return ModularTestRunnerUICore::GetTestStatusBrush(Outcome);
-}
-
-EVisibility SModularTestRunTabs::GetRunTabOutcomeIconVisibility(FRunTabEntryRef Entry) const
-{
-	// The throbber rides beside the glyph rather than replacing it, so a live tab is never left unlabelled.
-	return EVisibility::Visible;
-}
-
-EVisibility SModularTestRunTabs::GetRunTabLiveIndicatorVisibility(FRunTabEntryRef Entry) const
-{
-	return Entry->bIsLive ? EVisibility::Visible : EVisibility::Collapsed;
 }
 
 EVisibility SModularTestRunTabs::GetStopButtonVisibility(FRunTabEntryRef Entry) const

@@ -18,11 +18,12 @@ namespace
 #if WITH_MODULAR_TEST_RUNNER
 	TSharedRef<SDockTab> SpawnTab(const FSpawnTabArgs& Args)
 	{
-		return SNew(SDockTab)
-			.TabRole(NomadTab)
-			[
-				SNew(SModularTestRunnerWindow)
-			];
+		// The runner's own tab manager needs this tab as its owner, so the content cannot be built inline.
+		const TSharedRef<SDockTab> RunnerTab = SNew(SDockTab).TabRole(NomadTab);
+
+		RunnerTab->SetContent(SNew(SModularTestRunnerWindow).OwnerTab(RunnerTab));
+
+		return RunnerTab;
 	}
 #endif // WITH_MODULAR_TEST_RUNNER
 }

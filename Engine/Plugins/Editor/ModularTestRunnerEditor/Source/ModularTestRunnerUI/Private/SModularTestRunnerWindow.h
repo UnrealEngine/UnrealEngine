@@ -17,6 +17,7 @@ struct FTestLogMessage;
 class FTestItemBase;
 class IDetailsView;
 class SCheckBox;
+class SDockTab;
 class SFilterSearchBox;
 class SHeaderRow;
 class SModularTestRunTabs;
@@ -36,6 +37,7 @@ class SModularTestRunnerWindow : public SCompoundWidget
 public:
 	SLATE_BEGIN_ARGS(SModularTestRunnerWindow) {}
 		SLATE_ARGUMENT(TSharedPtr<FModularTestViewModel>, InjectedViewModel)
+		SLATE_ARGUMENT(TSharedPtr<SDockTab>, OwnerTab)
 	SLATE_END_ARGS()
 
 	MODULARTESTRUNNERUI_API void Construct(const FArguments& InArgs);

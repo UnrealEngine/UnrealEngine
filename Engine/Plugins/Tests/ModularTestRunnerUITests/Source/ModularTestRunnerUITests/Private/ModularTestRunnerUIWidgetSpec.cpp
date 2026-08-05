@@ -13,6 +13,7 @@
 #include "TestItemDetails.h"
 
 #include "Framework/Application/SlateApplication.h"
+#include "Framework/Docking/TabManager.h"
 #include "HAL/PlatformApplicationMisc.h"
 #include "IDetailsView.h"
 #include "InputCoreTypes.h"
@@ -24,10 +25,10 @@
 #include "ModularTestLiveEvents.h"
 #include "MTFAutomationShim.h"
 #include "Styling/StyleColors.h"
+#include "Widgets/Docking/SDockTab.h"
 #include "Widgets/Input/SCheckBox.h"
 #include "Widgets/Input/SSpinBox.h"
 #include "Widgets/Layout/SExpandableArea.h"
-#include "Widgets/Layout/SWidgetSwitcher.h"
 #include "Widgets/SWindow.h"
 #include "Widgets/Text/STextBlock.h"
 #include "Widgets/Views/SHeaderRow.h"
@@ -350,14 +351,65 @@ int32 FModularTestRunTabsTestAccessor::GetRunTabCount(const SModularTestRunTabs&
 	return Tabs.RunTabEntries.Num();
 }
 
-int32 FModularTestRunTabsTestAccessor::GetActiveSwitcherIndex(const SModularTestRunTabs& Tabs)
+int32 FModularTestRunTabsTestAccessor::GetForegroundEntryIndex(const SModularTestRunTabs& Tabs)
 {
-	return Tabs.ContentSwitcher->GetActiveWidgetIndex();
+	for (int32 EntryIndex = 0; EntryIndex < Tabs.RunTabEntries.Num(); ++EntryIndex)
+	{
+		const TSharedPtr<SDockTab> DockTab = Tabs.RunTabEntries[EntryIndex]->DockTab.Pin();
+
+		if (DockTab.IsValid() && DockTab->IsForeground())
+		{
+			return EntryIndex;
+		}
+	}
+
+	return INDEX_NONE;
 }
 
-EVisibility FModularTestRunTabsTestAccessor::GetTabStripVisibility(const SModularTestRunTabs& Tabs)
+bool FModularTestRunTabsTestAccessor::IsTestsTabForeground(const SModularTestRunTabs& Tabs)
 {
-	return Tabs.GetTabStripVisibility();
+	const TSharedPtr<SDockTab> TestsTab = Tabs.RunAreaTabManager->FindExistingLiveTab(SModularTestRunTabs::TestsTabId);
+
+	return TestsTab.IsValid() && TestsTab->IsForeground();
+}
+
+bool FModularTestRunTabsTestAccessor::IsTestsTabOpenAndPermanent(const SModularTestRunTabs& Tabs)
+{
+	const TSharedPtr<SDockTab> TestsTab = Tabs.RunAreaTabManager->FindExistingLiveTab(SModularTestRunTabs::TestsTabId);
+
+	return TestsTab.IsValid() && !TestsTab->CanCloseTab();
+}
+
+bool FModularTestRunTabsTestAccessor::HasDockTab(const SModularTestRunTabs& Tabs, int32 EntryIndex)
+{
+	return Tabs.RunTabEntries[EntryIndex]->DockTab.IsValid();
+}
+
+FText FModularTestRunTabsTestAccessor::GetRunTabDockLabelSuffix(const SModularTestRunTabs& Tabs, int32 EntryIndex)
+{
+	const TSharedPtr<SDockTab> DockTab = Tabs.RunTabEntries[EntryIndex]->DockTab.Pin();
+
+	return DockTab.IsValid() ? DockTab->GetTabLabelSuffix() : FText::GetEmpty();
+}
+
+bool FModularTestRunTabsTestAccessor::HasPendingInsertOrigin(const SModularTestRunTabs& Tabs)
+{
+	return Tabs.PendingInsertOrigin.IsValid();
+}
+
+bool FModularTestRunTabsTestAccessor::DoRunTabsShareAStack(const SModularTestRunTabs& Tabs, int32 FirstEntryIndex, int32 SecondEntryIndex)
+{
+	const TSharedPtr<SDockTab> FirstTab = Tabs.RunTabEntries[FirstEntryIndex]->DockTab.Pin();
+	const TSharedPtr<SDockTab> SecondTab = Tabs.RunTabEntries[SecondEntryIndex]->DockTab.Pin();
+
+	if (!FirstTab.IsValid() || !SecondTab.IsValid())
+	{
+		return false;
+	}
+
+	const TSharedPtr<SDockingTabStack> FirstStack = FirstTab->GetParentDockTabStack();
+
+	return FirstStack.IsValid() && FirstStack == SecondTab->GetParentDockTabStack();
 }
 
 bool FModularTestRunTabsTestAccessor::IsRunTabLive(const SModularTestRunTabs& Tabs, int32 EntryIndex)
@@ -367,7 +419,9 @@ bool FModularTestRunTabsTestAccessor::IsRunTabLive(const SModularTestRunTabs& Ta
 
 FString FModularTestRunTabsTestAccessor::GetRunTabLabel(const SModularTestRunTabs& Tabs, int32 EntryIndex)
 {
-	return Tabs.RunTabEntries[EntryIndex]->Label;
+	const TSharedPtr<SDockTab> DockTab = Tabs.RunTabEntries[EntryIndex]->DockTab.Pin();
+
+	return DockTab.IsValid() ? DockTab->GetTabLabel().ToString() : FString();
 }
 
 FText FModularTestRunTabsTestAccessor::GetRunTabHeaderText(const SModularTestRunTabs& Tabs, int32 EntryIndex)
@@ -395,34 +449,38 @@ bool FModularTestRunTabsTestAccessor::CanCloseRunTab(const SModularTestRunTabs& 
 	return Tabs.CanCloseRunTab(Tabs.RunTabEntries[EntryIndex]);
 }
 
+bool FModularTestRunTabsTestAccessor::IsRunTabDockClosable(const SModularTestRunTabs& Tabs, int32 EntryIndex)
+{
+	const TSharedPtr<SDockTab> DockTab = Tabs.RunTabEntries[EntryIndex]->DockTab.Pin();
+
+	return DockTab.IsValid() && DockTab->CanCloseTab();
+}
+
 void FModularTestRunTabsTestAccessor::ClickCloseRunTab(SModularTestRunTabs& Tabs, int32 EntryIndex)
 {
-	Tabs.OnCloseTabClicked(Tabs.RunTabEntries[EntryIndex]);
+	const TSharedPtr<SDockTab> DockTab = Tabs.RunTabEntries[EntryIndex]->DockTab.Pin();
+
+	if (DockTab.IsValid())
+	{
+		DockTab->RequestCloseTab();
+	}
 }
 
 void FModularTestRunTabsTestAccessor::SelectRunTab(SModularTestRunTabs& Tabs, int32 EntryIndex)
 {
-	Tabs.OnRunTabSelected(ECheckBoxState::Checked, Tabs.RunTabEntries[EntryIndex]);
+	Tabs.SelectRunTab(Tabs.RunTabEntries[EntryIndex]);
 }
 
 void FModularTestRunTabsTestAccessor::SelectTestsTab(SModularTestRunTabs& Tabs)
 {
-	Tabs.OnTestsTabSelected(ECheckBoxState::Checked);
+	Tabs.SelectTestsTab();
 }
 
-EVisibility FModularTestRunTabsTestAccessor::GetRunTabOutcomeIconVisibility(const SModularTestRunTabs& Tabs, int32 EntryIndex)
+bool FModularTestRunTabsTestAccessor::IsRunTabForeground(const SModularTestRunTabs& Tabs, int32 EntryIndex)
 {
-	return Tabs.GetRunTabOutcomeIconVisibility(Tabs.RunTabEntries[EntryIndex]);
-}
+	const TSharedPtr<SDockTab> DockTab = Tabs.RunTabEntries[EntryIndex]->DockTab.Pin();
 
-EVisibility FModularTestRunTabsTestAccessor::GetRunTabLiveIndicatorVisibility(const SModularTestRunTabs& Tabs, int32 EntryIndex)
-{
-	return Tabs.GetRunTabLiveIndicatorVisibility(Tabs.RunTabEntries[EntryIndex]);
-}
-
-ECheckBoxState FModularTestRunTabsTestAccessor::GetRunTabCheckState(const SModularTestRunTabs& Tabs, int32 EntryIndex)
-{
-	return Tabs.GetRunTabCheckState(Tabs.RunTabEntries[EntryIndex]);
+	return DockTab.IsValid() && DockTab->IsForeground();
 }
 
 EVisibility FModularTestRunTabsTestAccessor::GetStopButtonVisibility(const SModularTestRunTabs& Tabs, int32 EntryIndex)
@@ -2010,11 +2068,8 @@ void UModularTestRunnerUIWidgetSpec::Define()
 
 			TEST_ASSERT_TRUE(TEXT("An idle run-mode button tints its play icon green"), FModularTestRunnerWindowTestAccessor::GetRunAutomationIconColor(*Runner) == FStyleColors::AccentGreen);
 
-			const FSlateBrush* IdlePlayBrush = FModularTestRunnerWindowTestAccessor::GetRunAutomationIcon(*Runner);
-
 			FModularTestRunnerWindowTestAccessor::SetViewModelRunning(*Runner, true);
-			TEST_ASSERT_TRUE(TEXT("The button only ever plays, so a live run keeps the green play tint"), FModularTestRunnerWindowTestAccessor::GetRunAutomationIconColor(*Runner) == FStyleColors::AccentGreen);
-			TEST_ASSERT_TRUE(TEXT("A live run keeps the play glyph rather than swapping to a stop square"), FModularTestRunnerWindowTestAccessor::GetRunAutomationIcon(*Runner) == IdlePlayBrush);
+			TEST_ASSERT_TRUE(TEXT("A live run queues rather than plays, so the tint drops"), FModularTestRunnerWindowTestAccessor::GetRunAutomationIconColor(*Runner) == FSlateColor::UseForeground());
 
 			FModularTestRunnerWindowTestAccessor::SetViewModelRunning(*Runner, false);
 			FModularTestRunnerWindowTestAccessor::SetTreeSelection(*Runner, UnmountedPlugin);
@@ -3040,11 +3095,84 @@ void UModularTestRunnerUIWidgetSpec::Define()
 			TEST_ASSERT_TRUE(TEXT("The play button pops the config menu while a run is live"), FModularTestRunnerWindowTestAccessor::GetRunConfigWindow(*Runner).IsValid());
 			TEST_ASSERT_TRUE(TEXT("The click queues, never stops; the live run keeps its headline"), FModularTestRunnerWindowTestAccessor::GetLiveStatusHeadline(*Runner).ToString().Contains(TEXT("RunTest")));
 		});
+
+		It(TEXT("Widget_RunConfig_RunButtonReadsQueueWhileLive"), [this]()
+		{
+			TEST_REQUIRE_TRUE(TEXT("FSlateApplication is initialized before hosting the runner window"), FSlateApplication::IsInitialized());
+
+			const TSharedRef<FModularTestViewModel> ViewModel = MakeShared<FModularTestViewModel>();
+			const TSharedPtr<FSuiteItem> Suite = AttachFixtureSuite(ViewModel);
+			TEST_REQUIRE_TRUE(TEXT("The fixture viewmodel exposes a registry root to host the tree under"), Suite.IsValid());
+
+			const TSharedRef<SModularTestRunnerWindow> Runner = SNew(SModularTestRunnerWindow).InjectedViewModel(ViewModel);
+			FRunnerWindowHost Host(Runner);
+
+			const FText IdleLabel = FModularTestRunnerWindowTestAccessor::GetRunButtonLabel(*Runner);
+			TEST_ASSERT_FALSE(TEXT("The idle button shows the checked count, not Queue"), IdleLabel.ToString().Contains(TEXT("Queue")));
+
+			const FSlateBrush* IdlePlayBrush = FModularTestRunnerWindowTestAccessor::GetRunAutomationIcon(*Runner);
+			TEST_REQUIRE_TRUE(TEXT("The idle button resolves a play brush"), IdlePlayBrush != nullptr);
+
+			FModularTestRunnerWindowTestAccessor::SetViewModelRunning(*Runner, true);
+
+			const FText LiveLabel = FModularTestRunnerWindowTestAccessor::GetRunButtonLabel(*Runner);
+			TEST_ASSERT_TRUE(TEXT("The button reads Queue... while a run is live"), LiveLabel.ToString().Contains(TEXT("Queue")));
+			TEST_ASSERT_TRUE(TEXT("The live button drops the Play promise from its icon"), FModularTestRunnerWindowTestAccessor::GetRunAutomationIcon(*Runner) != IdlePlayBrush);
+		});
 	});
 
 	Describe(TEXT("RunTabs"), [this]()
 	{
-		It(TEXT("Widget_RunTabs_ColdWindowShowsNoStrip"), [this]()
+		It(TEXT("Widget_RunTabs_TestsTabIsPermanentAndRunTabsDock"), [this]()
+		{
+			TEST_REQUIRE_TRUE(TEXT("FSlateApplication is initialized before hosting the runner window"), FSlateApplication::IsInitialized());
+
+			const TSharedRef<FModularTestViewModel> ViewModel = MakeShared<FModularTestViewModel>();
+			const TSharedPtr<FSuiteItem> Suite = AttachFixtureSuite(ViewModel);
+			TEST_REQUIRE_TRUE(TEXT("The fixture viewmodel exposes a registry root to host the tree under"), Suite.IsValid());
+
+			const TSharedRef<SModularTestRunnerWindow> Runner = SNew(SModularTestRunnerWindow).InjectedViewModel(ViewModel);
+			FRunnerWindowHost Host(Runner);
+
+			const TSharedPtr<SModularTestRunTabs> Tabs = FModularTestRunnerWindowTestAccessor::GetRunTabs(*Runner);
+			TEST_REQUIRE_TRUE(TEXT("The window hosts the run tabs shell"), Tabs.IsValid());
+
+			TEST_ASSERT_TRUE(TEXT("The Tests dock tab exists and refuses close"), FModularTestRunTabsTestAccessor::IsTestsTabOpenAndPermanent(*Tabs));
+
+			Tabs->AddRunTab(MakeRunTabConfig());
+			TEST_REQUIRE_EQUAL_INT(TEXT("An accepted run mints a dock tab"), FModularTestRunTabsTestAccessor::GetRunTabCount(*Tabs), 1);
+			TEST_ASSERT_TRUE(TEXT("The new run tab has a live SDockTab"), FModularTestRunTabsTestAccessor::HasDockTab(*Tabs, 0));
+			TEST_ASSERT_TRUE(TEXT("The newest run tab takes the foreground"), FModularTestRunTabsTestAccessor::IsRunTabForeground(*Tabs, 0));
+		});
+
+		It(TEXT("Widget_RunTabs_DockSuffixCarriesCompactCountsOnly"), [this]()
+		{
+			TEST_REQUIRE_TRUE(TEXT("FSlateApplication is initialized before hosting the run tabs"), FSlateApplication::IsInitialized());
+
+			const TSharedRef<SModularTestRunTabs> Tabs = SNew(SModularTestRunTabs)
+				.TestsContent()
+				[
+					SNew(STextBlock).Text(FText::FromString(TEXT("Tests content")))
+				];
+			FWidgetHost Host(Tabs);
+
+			Tabs->AddRunTab(MakeRunTabConfig());
+			TEST_REQUIRE_EQUAL_INT(TEXT("The run created its tab"), FModularTestRunTabsTestAccessor::GetRunTabCount(*Tabs), 1);
+			TEST_ASSERT_TRUE(TEXT("A run with no reported total carries no suffix, so the label owns the whole tab"), FModularTestRunTabsTestAccessor::GetRunTabDockLabelSuffix(*Tabs, 0).IsEmpty());
+
+			FModularTestLiveStatus LiveStatus = MakeRunningStatus(TEXT("RunTest"), 5.0, 0.0);
+			LiveStatus.CompletedTests = 252;
+			LiveStatus.TotalTests = 598;
+			Tabs->UpdateLiveProgress(LiveStatus);
+
+			// The dock's suffix slot is AutoWidth with no overflow policy, so anything verbose here crushes the label and overruns the close button.
+			TEST_ASSERT_EQUAL_STRING(TEXT("A reporting run's suffix is the bare counts, never the verbose progress line"), FModularTestRunTabsTestAccessor::GetRunTabDockLabelSuffix(*Tabs, 0).ToString(), TEXT(" 252/598"));
+
+			Tabs->FreezeLiveTab();
+			TEST_ASSERT_TRUE(TEXT("A finished run drops its suffix; the outcome reads from the tab icon and the panel"), FModularTestRunTabsTestAccessor::GetRunTabDockLabelSuffix(*Tabs, 0).IsEmpty());
+		});
+
+		It(TEXT("Widget_RunTabs_ColdWindowCarriesNoRunTabs"), [this]()
 		{
 			TEST_REQUIRE_TRUE(TEXT("FSlateApplication is initialized before hosting the runner window"), FSlateApplication::IsInitialized());
 
@@ -3056,8 +3184,7 @@ void UModularTestRunnerUIWidgetSpec::Define()
 			TEST_REQUIRE_TRUE(TEXT("The window hosts the run tabs shell"), Tabs.IsValid());
 
 			TEST_ASSERT_EQUAL_INT(TEXT("A cold window carries no run tabs"), FModularTestRunTabsTestAccessor::GetRunTabCount(*Tabs), 0);
-			TEST_ASSERT_TRUE(TEXT("No runs collapse the tab strip, so the cold window renders as before"), FModularTestRunTabsTestAccessor::GetTabStripVisibility(*Tabs) == EVisibility::Collapsed);
-			TEST_ASSERT_EQUAL_INT(TEXT("The Tests view is the active content"), FModularTestRunTabsTestAccessor::GetActiveSwitcherIndex(*Tabs), 0);
+			TEST_ASSERT_TRUE(TEXT("The Tests tab holds the front on a cold window"), FModularTestRunTabsTestAccessor::IsTestsTabForeground(*Tabs));
 		});
 
 		It(TEXT("Widget_RunTabs_DispatchBroadcastCreatesAndSelectsTab"), [this]()
@@ -3081,8 +3208,8 @@ void UModularTestRunnerUIWidgetSpec::Define()
 			TEST_REQUIRE_TRUE(TEXT("The window hosts the run tabs shell"), Tabs.IsValid());
 
 			TEST_REQUIRE_EQUAL_INT(TEXT("The dispatch broadcast creates its tab"), FModularTestRunTabsTestAccessor::GetRunTabCount(*Tabs), 1);
-			TEST_ASSERT_EQUAL_INT(TEXT("The new run tab is selected"), FModularTestRunTabsTestAccessor::GetActiveSwitcherIndex(*Tabs), 1);
-			TEST_ASSERT_TRUE(TEXT("A run tab shows the tab strip"), FModularTestRunTabsTestAccessor::GetTabStripVisibility(*Tabs) == EVisibility::Visible);
+			TEST_ASSERT_EQUAL_INT(TEXT("The new run tab takes the foreground"), FModularTestRunTabsTestAccessor::GetForegroundEntryIndex(*Tabs), 0);
+			TEST_ASSERT_TRUE(TEXT("The new run tab owns a live dock tab"), FModularTestRunTabsTestAccessor::HasDockTab(*Tabs, 0));
 			TEST_ASSERT_TRUE(TEXT("The created tab is the live one"), FModularTestRunTabsTestAccessor::IsRunTabLive(*Tabs, 0));
 			TEST_ASSERT_EQUAL_STRING(TEXT("A single-test dispatch names the tab after the test"), FModularTestRunTabsTestAccessor::GetRunTabLabel(*Tabs, 0), TEXT("SoleTest"));
 			TEST_ASSERT_TRUE(TEXT("The tab header counts the manifest's dispatched tests"), FModularTestRunTabsTestAccessor::GetRunTabHeaderText(*Tabs, 0).ToString().Contains(TEXT("1 test - InProcess")));
@@ -4458,6 +4585,43 @@ void UModularTestRunnerUIWidgetSpec::Define()
 			TEST_ASSERT_FALSE(TEXT("The timeline opens on request, never by default"), FModularTestRunTabsTestAccessor::IsTimelineDrawerExpanded(*Tabs, 0));
 		});
 
+		It(TEXT("Widget_RunTabs_RerunOpensItsTabBesideTheSourceTab"), [this]()
+		{
+			TEST_REQUIRE_TRUE(TEXT("FSlateApplication is initialized before hosting the run tabs"), FSlateApplication::IsInitialized());
+
+			// The window's rerun handler dispatches straight through to AddRunTab, so the origin is armed for exactly this window.
+			TSharedPtr<SModularTestRunTabs> Tabs;
+			bool bOriginArmedDuringDispatch = false;
+
+			SAssignNew(Tabs, SModularTestRunTabs)
+				.TestsContent()
+				[
+					SNew(STextBlock).Text(FText::FromString(TEXT("Tests content")))
+				]
+				.OnRerunRequested(SModularTestRunTabs::FOnRerunRequested::CreateLambda([&Tabs, &bOriginArmedDuringDispatch](const ModularTestRunnerUICore::FRunManifest& Manifest, const FModularTestRunTabConfig& Config)
+				{
+					bOriginArmedDuringDispatch = FModularTestRunTabsTestAccessor::HasPendingInsertOrigin(*Tabs);
+
+					Tabs->AddRunTab(Config, Manifest);
+				}));
+
+			FWidgetHost Host(Tabs.ToSharedRef());
+
+			ModularTestRunnerUICore::FRunManifest Manifest;
+			Manifest.Rows.Add(MakeManifestRow(TEXT("Plugin"), TEXT("Suite"), TEXT("SoleTest")));
+			Tabs->AddRunTab(MakeRunTabConfig(), Manifest);
+			Tabs->FreezeLiveTab();
+
+			TEST_REQUIRE_FALSE(TEXT("No run carries an insert origin before a rerun is asked for"), FModularTestRunTabsTestAccessor::HasPendingInsertOrigin(*Tabs));
+
+			FModularTestRunTabsTestAccessor::ClickRerun(*Tabs, 0);
+
+			TEST_REQUIRE_EQUAL_INT(TEXT("The rerun minted its own tab"), FModularTestRunTabsTestAccessor::GetRunTabCount(*Tabs), 2);
+			TEST_ASSERT_TRUE(TEXT("The rerun's dispatch runs with the source tab armed as the insert origin"), bOriginArmedDuringDispatch);
+			TEST_ASSERT_FALSE(TEXT("The one-shot origin is released by the dispatch it belongs to, so no later run can claim it"), FModularTestRunTabsTestAccessor::HasPendingInsertOrigin(*Tabs));
+			TEST_ASSERT_TRUE(TEXT("The rerun's tab opens in the stack its source tab lives in"), FModularTestRunTabsTestAccessor::DoRunTabsShareAStack(*Tabs, 0, 1));
+		});
+
 		It(TEXT("Widget_RunTabs_RerunRebroadcastsTheExactManifest"), [this]()
 		{
 			TEST_REQUIRE_TRUE(TEXT("FSlateApplication is initialized before hosting the run tabs"), FSlateApplication::IsInitialized());
@@ -4911,6 +5075,7 @@ void UModularTestRunnerUIWidgetSpec::Define()
 
 			Tabs->AddQueuedTab(MakeRunTabConfig(), Manifest);
 			TEST_REQUIRE_TRUE(TEXT("The parked tab starts queued"), FModularTestRunTabsTestAccessor::IsRunTabQueued(*Tabs, 0));
+			TEST_REQUIRE_FALSE(TEXT("The parked tab waits behind the Tests tab"), FModularTestRunTabsTestAccessor::IsRunTabForeground(*Tabs, 0));
 
 			Tabs->AddRunTab(MakeRunTabConfig(), Manifest);
 
@@ -4918,6 +5083,8 @@ void UModularTestRunnerUIWidgetSpec::Define()
 			TEST_ASSERT_FALSE(TEXT("The upgraded tab is no longer queued"), FModularTestRunTabsTestAccessor::IsRunTabQueued(*Tabs, 0));
 			TEST_ASSERT_TRUE(TEXT("The upgraded tab owns the live run"), FModularTestRunTabsTestAccessor::IsRunTabLive(*Tabs, 0));
 			TEST_ASSERT_FALSE(TEXT("The queued header gives way to the run header"), FModularTestRunTabsTestAccessor::GetRunTabHeaderText(*Tabs, 0).ToString().Contains(TEXT("Queued")));
+			TEST_ASSERT_TRUE(TEXT("The upgraded tab takes the front so the run it answers to is on screen"), FModularTestRunTabsTestAccessor::IsRunTabForeground(*Tabs, 0));
+			TEST_ASSERT_FALSE(TEXT("The Tests tab hands the front to the upgraded run"), FModularTestRunTabsTestAccessor::IsTestsTabForeground(*Tabs));
 		});
 
 		It(TEXT("Widget_RunTabs_AcceptWhileLiveMintsAQueuedTab"), [this]()
@@ -5039,6 +5206,45 @@ void UModularTestRunnerUIWidgetSpec::Define()
 			TEST_ASSERT_EQUAL_INT(TEXT("The deferred advance drains the queue"), ViewModel->GetQueuedRunCount(), 0);
 		});
 
+		It(TEXT("Widget_RunTabs_QueuedTabNeverTakesTheForeground"), [this]()
+		{
+			TEST_REQUIRE_TRUE(TEXT("FSlateApplication is initialized before hosting the run tabs"), FSlateApplication::IsInitialized());
+
+			const TSharedRef<SModularTestRunTabs> Tabs = SNew(SModularTestRunTabs)
+				.TestsContent()
+				[
+					SNew(STextBlock).Text(FText::FromString(TEXT("Tests content")))
+				];
+			FWidgetHost Host(Tabs);
+
+			ModularTestRunnerUICore::FRunManifest LiveManifest;
+			LiveManifest.Rows.Add(MakeManifestRow(TEXT("Plugin"), TEXT("SuiteA"), TEXT("SoleTest")));
+			Tabs->AddRunTab(MakeRunTabConfig(), LiveManifest);
+			TEST_REQUIRE_TRUE(TEXT("The dispatched run takes the front on arrival"), FModularTestRunTabsTestAccessor::IsRunTabForeground(*Tabs, 0));
+
+			ModularTestRunnerUICore::FRunManifest FirstQueuedManifest;
+			FirstQueuedManifest.Rows.Add(MakeManifestRow(TEXT("Plugin"), TEXT("SuiteB"), TEXT("SoleTest")));
+			FirstQueuedManifest.QueueId = 21;
+			Tabs->AddQueuedTab(MakeRunTabConfig(), FirstQueuedManifest);
+
+			TEST_REQUIRE_EQUAL_INT(TEXT("The parked run mints its own tab beside the live one"), FModularTestRunTabsTestAccessor::GetRunTabCount(*Tabs), 2);
+			TEST_ASSERT_TRUE(TEXT("The parked run owns a dock tab"), FModularTestRunTabsTestAccessor::HasDockTab(*Tabs, 1));
+			TEST_ASSERT_FALSE(TEXT("A parked run never takes the screen from the run that is reporting"), FModularTestRunTabsTestAccessor::IsRunTabForeground(*Tabs, 1));
+			TEST_ASSERT_EQUAL_INT(TEXT("The live tab keeps the front through the arrival"), FModularTestRunTabsTestAccessor::GetForegroundEntryIndex(*Tabs), 0);
+
+			FModularTestRunTabsTestAccessor::SelectTestsTab(*Tabs);
+			TEST_REQUIRE_TRUE(TEXT("The Tests tab holds the front before the next arrival"), FModularTestRunTabsTestAccessor::IsTestsTabForeground(*Tabs));
+
+			ModularTestRunnerUICore::FRunManifest SecondQueuedManifest;
+			SecondQueuedManifest.Rows.Add(MakeManifestRow(TEXT("Plugin"), TEXT("SuiteC"), TEXT("SoleTest")));
+			SecondQueuedManifest.QueueId = 22;
+			Tabs->AddQueuedTab(MakeRunTabConfig(), SecondQueuedManifest);
+
+			TEST_REQUIRE_EQUAL_INT(TEXT("The second parked run mints its own tab"), FModularTestRunTabsTestAccessor::GetRunTabCount(*Tabs), 3);
+			TEST_ASSERT_TRUE(TEXT("A parked run leaves the Tests tab in front too"), FModularTestRunTabsTestAccessor::IsTestsTabForeground(*Tabs));
+			TEST_ASSERT_FALSE(TEXT("The second parked run stays unfocused"), FModularTestRunTabsTestAccessor::IsRunTabForeground(*Tabs, 2));
+		});
+
 		It(TEXT("Widget_RunTabs_ClosingAQueuedTabRenumbersTheLine"), [this]()
 		{
 			TEST_REQUIRE_TRUE(TEXT("FSlateApplication is initialized before hosting the run tabs"), FSlateApplication::IsInitialized());
@@ -5064,6 +5270,43 @@ void UModularTestRunnerUIWidgetSpec::Define()
 			FModularTestRunTabsTestAccessor::ClickCloseRunTab(*Tabs, 0);
 
 			TEST_ASSERT_TRUE(TEXT("The survivor moves up when the head of the line closes"), FModularTestRunTabsTestAccessor::GetRunTabHeaderText(*Tabs, 0).ToString().Contains(TEXT("#1")));
+		});
+
+		It(TEXT("Widget_RunTabs_DequeueRenumbersRemainingQueuedLabels"), [this]()
+		{
+			TEST_REQUIRE_TRUE(TEXT("FSlateApplication is initialized before hosting the run tabs"), FSlateApplication::IsInitialized());
+
+			const TSharedRef<SModularTestRunTabs> Tabs = SNew(SModularTestRunTabs)
+				.TestsContent()
+				[
+					SNew(STextBlock).Text(FText::FromString(TEXT("Tests content")))
+				];
+			FWidgetHost Host(Tabs);
+
+			ModularTestRunnerUICore::FRunManifest LiveManifest;
+			LiveManifest.Rows.Add(MakeManifestRow(TEXT("Plugin"), TEXT("SuiteA"), TEXT("LiveTest")));
+			Tabs->AddRunTab(MakeRunTabConfig(), LiveManifest);
+
+			ModularTestRunnerUICore::FRunManifest FirstQueuedManifest;
+			FirstQueuedManifest.Rows.Add(MakeManifestRow(TEXT("Plugin"), TEXT("SuiteB"), TEXT("FirstQueuedTest")));
+			FirstQueuedManifest.QueueId = 31;
+			Tabs->AddQueuedTab(MakeRunTabConfig(), FirstQueuedManifest);
+
+			ModularTestRunnerUICore::FRunManifest SecondQueuedManifest;
+			SecondQueuedManifest.Rows.Add(MakeManifestRow(TEXT("Plugin"), TEXT("SuiteC"), TEXT("SecondQueuedTest")));
+			SecondQueuedManifest.QueueId = 32;
+			Tabs->AddQueuedTab(MakeRunTabConfig(), SecondQueuedManifest);
+
+			TEST_REQUIRE_EQUAL_INT(TEXT("The dispatched run and both parked runs each own a tab"), FModularTestRunTabsTestAccessor::GetRunTabCount(*Tabs), 3);
+			TEST_REQUIRE_EQUAL_STRING(TEXT("The dispatched tab's label carries no place in line"), FModularTestRunTabsTestAccessor::GetRunTabLabel(*Tabs, 0), TEXT("LiveTest"));
+			TEST_REQUIRE_EQUAL_STRING(TEXT("The first parked tab's label reads first in line"), FModularTestRunTabsTestAccessor::GetRunTabLabel(*Tabs, 1), TEXT("(1) FirstQueuedTest"));
+			TEST_REQUIRE_EQUAL_STRING(TEXT("The second parked tab's label reads second in line"), FModularTestRunTabsTestAccessor::GetRunTabLabel(*Tabs, 2), TEXT("(2) SecondQueuedTest"));
+
+			FModularTestRunTabsTestAccessor::ClickCloseRunTab(*Tabs, 1);
+
+			TEST_REQUIRE_EQUAL_INT(TEXT("Closing the head of the line drops its entry"), FModularTestRunTabsTestAccessor::GetRunTabCount(*Tabs), 2);
+			TEST_ASSERT_EQUAL_STRING(TEXT("The surviving parked tab's label moves up to first in line"), FModularTestRunTabsTestAccessor::GetRunTabLabel(*Tabs, 1), TEXT("(1) SecondQueuedTest"));
+			TEST_ASSERT_EQUAL_STRING(TEXT("A dequeue leaves the dispatched tab's label alone"), FModularTestRunTabsTestAccessor::GetRunTabLabel(*Tabs, 0), TEXT("LiveTest"));
 		});
 
 		It(TEXT("Widget_RunTabs_QueuedTabShowsNoClock"), [this]()
@@ -5168,7 +5411,6 @@ void UModularTestRunnerUIWidgetSpec::Define()
 			TEST_REQUIRE_TRUE(TEXT("The window hosts the run tabs shell"), Tabs.IsValid());
 
 			TEST_ASSERT_EQUAL_INT(TEXT("A refused dispatch leaves no tab behind"), FModularTestRunTabsTestAccessor::GetRunTabCount(*Tabs), 0);
-			TEST_ASSERT_TRUE(TEXT("The strip stays collapsed with nothing to show"), FModularTestRunTabsTestAccessor::GetTabStripVisibility(*Tabs) == EVisibility::Collapsed);
 		});
 
 		It(TEXT("Widget_RunTabs_ExternalRunCreatesNoTab"), [this]()
@@ -5188,7 +5430,6 @@ void UModularTestRunnerUIWidgetSpec::Define()
 
 			TEST_ASSERT_TRUE(TEXT("A run this window never started still pins the status row"), FModularTestRunnerWindowTestAccessor::GetLiveStatusRowVisibility(*Runner) == EVisibility::Visible);
 			TEST_ASSERT_EQUAL_INT(TEXT("A run this window never started opens no tab"), FModularTestRunTabsTestAccessor::GetRunTabCount(*Tabs), 0);
-			TEST_ASSERT_TRUE(TEXT("The strip stays collapsed for an external run"), FModularTestRunTabsTestAccessor::GetTabStripVisibility(*Tabs) == EVisibility::Collapsed);
 		});
 
 		It(TEXT("Widget_RunTabs_LiveProgressRoutesToTheLiveTabAndFreezesOnCompletion"), [this]()
@@ -5272,7 +5513,7 @@ void UModularTestRunnerUIWidgetSpec::Define()
 			TEST_REQUIRE_EQUAL_INT(TEXT("The second run accumulates a second tab"), FModularTestRunTabsTestAccessor::GetRunTabCount(*Tabs), 2);
 			TEST_ASSERT_FALSE(TEXT("Only the newest tab can be live, so a new run freezes its predecessor"), FModularTestRunTabsTestAccessor::IsRunTabLive(*Tabs, 0));
 			TEST_ASSERT_TRUE(TEXT("The new tab is the live one"), FModularTestRunTabsTestAccessor::IsRunTabLive(*Tabs, 1));
-			TEST_ASSERT_EQUAL_INT(TEXT("The new tab is selected"), FModularTestRunTabsTestAccessor::GetActiveSwitcherIndex(*Tabs), 2);
+			TEST_ASSERT_EQUAL_INT(TEXT("The new tab takes the foreground"), FModularTestRunTabsTestAccessor::GetForegroundEntryIndex(*Tabs), 1);
 			TEST_ASSERT_EQUAL_INT(TEXT("The frozen tab keeps the counts its run reported"), FModularTestRunTabsTestAccessor::GetRunTabCompletedTests(*Tabs, 0), 2);
 			TEST_ASSERT_EQUAL_STRING(TEXT("The second tab takes the next run ordinal"), FModularTestRunTabsTestAccessor::GetRunTabLabel(*Tabs, 1), TEXT("Run 2"));
 			TEST_ASSERT_TRUE(TEXT("A multi-pass config is named on the header"), FModularTestRunTabsTestAccessor::GetRunTabHeaderText(*Tabs, 1).ToString().Contains(TEXT("1 test, 3 passes - InProcess")));
@@ -5324,8 +5565,37 @@ void UModularTestRunnerUIWidgetSpec::Define()
 
 			FModularTestRunTabsTestAccessor::ClickCloseRunTab(*Tabs, 0);
 			TEST_ASSERT_EQUAL_INT(TEXT("Closing a frozen tab releases its snapshot"), FModularTestRunTabsTestAccessor::GetRunTabCount(*Tabs), 0);
-			TEST_ASSERT_TRUE(TEXT("Closing the last tab collapses the strip"), FModularTestRunTabsTestAccessor::GetTabStripVisibility(*Tabs) == EVisibility::Collapsed);
-			TEST_ASSERT_EQUAL_INT(TEXT("The Tests view takes the selection back"), FModularTestRunTabsTestAccessor::GetActiveSwitcherIndex(*Tabs), 0);
+			TEST_ASSERT_TRUE(TEXT("The Tests tab takes the front back when the last run tab closes"), FModularTestRunTabsTestAccessor::IsTestsTabForeground(*Tabs));
+		});
+
+		It(TEXT("Widget_RunTabs_LiveTabRefusesDockClose"), [this]()
+		{
+			TEST_REQUIRE_TRUE(TEXT("FSlateApplication is initialized before hosting the run tabs"), FSlateApplication::IsInitialized());
+
+			const TSharedRef<SModularTestRunTabs> Tabs = SNew(SModularTestRunTabs)
+				.TestsContent()
+				[
+					SNew(STextBlock).Text(FText::FromString(TEXT("Tests content")))
+				];
+			FWidgetHost Host(Tabs);
+
+			Tabs->AddRunTab(MakeRunTabConfig());
+			TEST_REQUIRE_EQUAL_INT(TEXT("The run created its tab"), FModularTestRunTabsTestAccessor::GetRunTabCount(*Tabs), 1);
+			TEST_REQUIRE_TRUE(TEXT("The dock offers the close affordance while the run has not reported"), FModularTestRunTabsTestAccessor::IsRunTabDockClosable(*Tabs, 0));
+
+			Tabs->UpdateLiveProgress(MakeRunningStatus(TEXT("RunTest"), 5.0, 0.0));
+
+			TEST_ASSERT_FALSE(TEXT("The dock's own close gate consults the run and refuses a reporting tab"), FModularTestRunTabsTestAccessor::IsRunTabDockClosable(*Tabs, 0));
+
+			FModularTestRunTabsTestAccessor::ClickCloseRunTab(*Tabs, 0);
+
+			TEST_REQUIRE_EQUAL_INT(TEXT("A reporting run survives a dock close request"), FModularTestRunTabsTestAccessor::GetRunTabCount(*Tabs), 1);
+			TEST_ASSERT_TRUE(TEXT("The refused request leaves the run its dock tab"), FModularTestRunTabsTestAccessor::HasDockTab(*Tabs, 0));
+			TEST_ASSERT_TRUE(TEXT("The refused request leaves the reporting run in front"), FModularTestRunTabsTestAccessor::IsRunTabForeground(*Tabs, 0));
+
+			Tabs->FreezeLiveTab();
+
+			TEST_ASSERT_TRUE(TEXT("The dock's close gate reopens once the run stops reporting"), FModularTestRunTabsTestAccessor::IsRunTabDockClosable(*Tabs, 0));
 		});
 
 		It(TEXT("Widget_RunTabs_CloseKeepsTheActiveTabSelected"), [this]()
@@ -5348,24 +5618,24 @@ void UModularTestRunnerUIWidgetSpec::Define()
 			Tabs->FreezeLiveTab();
 
 			TEST_REQUIRE_EQUAL_INT(TEXT("Three frozen tabs accumulated"), FModularTestRunTabsTestAccessor::GetRunTabCount(*Tabs), 3);
-			TEST_REQUIRE_EQUAL_INT(TEXT("The newest tab is selected"), FModularTestRunTabsTestAccessor::GetActiveSwitcherIndex(*Tabs), 3);
+			TEST_REQUIRE_EQUAL_INT(TEXT("The newest tab holds the foreground"), FModularTestRunTabsTestAccessor::GetForegroundEntryIndex(*Tabs), 2);
 
 			FModularTestRunTabsTestAccessor::ClickCloseRunTab(*Tabs, 0);
 			TEST_REQUIRE_EQUAL_INT(TEXT("The earlier tab closed"), FModularTestRunTabsTestAccessor::GetRunTabCount(*Tabs), 2);
 
-			TEST_ASSERT_EQUAL_INT(TEXT("Closing an earlier tab keeps the selected tab selected"), FModularTestRunTabsTestAccessor::GetActiveSwitcherIndex(*Tabs), 2);
-			TEST_ASSERT_EQUAL_STRING(TEXT("The selected tab is still the newest run"), FModularTestRunTabsTestAccessor::GetRunTabLabel(*Tabs, 1), TEXT("Run 3"));
+			TEST_ASSERT_EQUAL_INT(TEXT("Closing an earlier tab keeps the foreground tab in front"), FModularTestRunTabsTestAccessor::GetForegroundEntryIndex(*Tabs), 1);
+			TEST_ASSERT_EQUAL_STRING(TEXT("The foreground tab is still the newest run"), FModularTestRunTabsTestAccessor::GetRunTabLabel(*Tabs, 1), TEXT("Run 3"));
 
 			FModularTestRunTabsTestAccessor::ClickCloseRunTab(*Tabs, 1);
 
-			TEST_ASSERT_EQUAL_INT(TEXT("Closing the selected tab falls back to the Tests view"), FModularTestRunTabsTestAccessor::GetActiveSwitcherIndex(*Tabs), 0);
 			TEST_REQUIRE_EQUAL_INT(TEXT("One tab remains"), FModularTestRunTabsTestAccessor::GetRunTabCount(*Tabs), 1);
-
-			FModularTestRunTabsTestAccessor::SelectRunTab(*Tabs, 0);
-			TEST_ASSERT_EQUAL_INT(TEXT("A remaining tab can be reselected"), FModularTestRunTabsTestAccessor::GetActiveSwitcherIndex(*Tabs), 1);
+			TEST_ASSERT_EQUAL_INT(TEXT("Closing the foreground tab hands the front to its neighbour, not back to Tests"), FModularTestRunTabsTestAccessor::GetForegroundEntryIndex(*Tabs), 0);
 
 			FModularTestRunTabsTestAccessor::SelectTestsTab(*Tabs);
-			TEST_ASSERT_EQUAL_INT(TEXT("The Tests tab can be reselected"), FModularTestRunTabsTestAccessor::GetActiveSwitcherIndex(*Tabs), 0);
+			TEST_ASSERT_EQUAL_INT(TEXT("The Tests tab can be reselected"), FModularTestRunTabsTestAccessor::GetForegroundEntryIndex(*Tabs), INDEX_NONE);
+
+			FModularTestRunTabsTestAccessor::SelectRunTab(*Tabs, 0);
+			TEST_ASSERT_EQUAL_INT(TEXT("A remaining tab can be reselected"), FModularTestRunTabsTestAccessor::GetForegroundEntryIndex(*Tabs), 0);
 		});
 
 		It(TEXT("Widget_RunTabs_StopShowsOnLiveTabAndRoutes"), [this]()
@@ -5407,20 +5677,16 @@ void UModularTestRunnerUIWidgetSpec::Define()
 			TEST_REQUIRE_EQUAL_INT(TEXT("The run created its tab"), FModularTestRunTabsTestAccessor::GetRunTabCount(*Tabs), 1);
 			TEST_REQUIRE_TRUE(TEXT("The new tab is the live one"), FModularTestRunTabsTestAccessor::IsRunTabLive(*Tabs, 0));
 
-			// A live tab with no glyph at all reads as an inert label; every other tab in the strip carries one.
-			TEST_ASSERT_TRUE(TEXT("A live run tab shows a status glyph"), FModularTestRunTabsTestAccessor::GetRunTabOutcomeIconVisibility(*Tabs, 0) == EVisibility::Visible);
-			TEST_ASSERT_TRUE(TEXT("A live run tab marks itself as running"), FModularTestRunTabsTestAccessor::GetRunTabLiveIndicatorVisibility(*Tabs, 0) == EVisibility::Visible);
 			TEST_ASSERT_TRUE(TEXT("A live tab wears the in-process glyph, not the not-run glyph of a parked run"), FModularTestRunTabsTestAccessor::GetRunTabOutcomeBrush(*Tabs, 0) == ModularTestRunnerUICore::GetTestStatusBrush(EAutomationState::InProcess));
 
 			FModularTestRunTabsTestAccessor::SelectTestsTab(*Tabs);
 
-			TEST_REQUIRE_TRUE(TEXT("The tests tab is now the active one"), FModularTestRunTabsTestAccessor::GetRunTabCheckState(*Tabs, 0) == ECheckBoxState::Unchecked);
-			TEST_ASSERT_TRUE(TEXT("Switching away keeps the running mark on the live tab"), FModularTestRunTabsTestAccessor::GetRunTabLiveIndicatorVisibility(*Tabs, 0) == EVisibility::Visible);
+			TEST_REQUIRE_FALSE(TEXT("The tests tab is now the foreground one"), FModularTestRunTabsTestAccessor::IsRunTabForeground(*Tabs, 0));
+			TEST_ASSERT_TRUE(TEXT("Switching away keeps the running mark on the live tab"), FModularTestRunTabsTestAccessor::GetRunTabOutcomeBrush(*Tabs, 0) == ModularTestRunnerUICore::GetTestStatusBrush(EAutomationState::InProcess));
 
 			Tabs->FreezeLiveTab();
 
-			TEST_ASSERT_TRUE(TEXT("A finished tab drops the running mark"), FModularTestRunTabsTestAccessor::GetRunTabLiveIndicatorVisibility(*Tabs, 0) == EVisibility::Collapsed);
-			TEST_ASSERT_TRUE(TEXT("A finished tab keeps its outcome glyph"), FModularTestRunTabsTestAccessor::GetRunTabOutcomeIconVisibility(*Tabs, 0) == EVisibility::Visible);
+			TEST_ASSERT_TRUE(TEXT("A finished tab wears its outcome glyph, not the in-process one"), FModularTestRunTabsTestAccessor::GetRunTabOutcomeBrush(*Tabs, 0) != ModularTestRunnerUICore::GetTestStatusBrush(EAutomationState::InProcess));
 		});
 
 		It(TEXT("Widget_LiveRunTabDoesNotClaimSuccessWhileTestsStillPass"), [this]()

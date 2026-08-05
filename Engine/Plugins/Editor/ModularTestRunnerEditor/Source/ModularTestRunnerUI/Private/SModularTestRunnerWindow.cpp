@@ -457,6 +457,7 @@ void SModularTestRunnerWindow::Construct(const FArguments& InArgs)
 		.FillHeight(1.f)
 		[
 			SAssignNew(RunTabs, SModularTestRunTabs)
+			.OwnerTab(InArgs._OwnerTab)
 			.OnStopRunRequested(this, &SModularTestRunnerWindow::RequestCancelRun)
 			.OnRerunRequested(this, &SModularTestRunnerWindow::HandleRerunRequested)
 			.OnDequeueRequested(this, &SModularTestRunnerWindow::HandleDequeueRequested)
@@ -951,6 +952,11 @@ FText SModularTestRunnerWindow::GetRunButtonLabel() const
 	if (IsInMountMode())
 	{
 		return FText::Format(LOCTEXT("MountSelectionCount", "Mount ({0})"), FText::AsNumber(ModularTestRunnerUICore::ComputeRunButtonMode(TreeView->GetSelectedItems()).SelectedMountableCount));
+	}
+
+	if (ViewModel->IsRunning())
+	{
+		return LOCTEXT("QueueRunButton", "Queue...");
 	}
 
 	return OnGetCheckedTestsCount();
@@ -1503,13 +1509,18 @@ void SModularTestRunnerWindow::SetExpansionFromKeys(const TArray<TSharedPtr<FTes
 
 const FSlateBrush* SModularTestRunnerWindow::GetRunAutomationIcon() const
 {
+	if (!IsInMountMode() && ViewModel->IsRunning())
+	{
+		return FAppStyle::Get().GetBrush("Icons.Plus");
+	}
+
 	return FModularTestRunnerStyle::Get().GetBrush("ModularTestRunner.RunTests");
 }
 
 FSlateColor SModularTestRunnerWindow::GetRunAutomationIconColor() const
 {
-	// Mounting is not a run, so the icon stays untinted rather than promising a run the click will not start.
-	if (IsInMountMode())
+	// Mounting and queueing are not runs, so the icon stays untinted rather than promising a run the click will not start.
+	if (IsInMountMode() || ViewModel->IsRunning())
 	{
 		return FSlateColor::UseForeground();
 	}

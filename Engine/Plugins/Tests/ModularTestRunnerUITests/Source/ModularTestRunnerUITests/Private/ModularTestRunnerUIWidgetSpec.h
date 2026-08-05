@@ -107,8 +107,13 @@ class FModularTestRunTabsTestAccessor
 {
 public:
 	static int32 GetRunTabCount(const SModularTestRunTabs& Tabs);
-	static int32 GetActiveSwitcherIndex(const SModularTestRunTabs& Tabs);
-	static EVisibility GetTabStripVisibility(const SModularTestRunTabs& Tabs);
+	static int32 GetForegroundEntryIndex(const SModularTestRunTabs& Tabs);
+	static bool IsTestsTabForeground(const SModularTestRunTabs& Tabs);
+	static bool IsTestsTabOpenAndPermanent(const SModularTestRunTabs& Tabs);
+	static bool HasDockTab(const SModularTestRunTabs& Tabs, int32 EntryIndex);
+	static FText GetRunTabDockLabelSuffix(const SModularTestRunTabs& Tabs, int32 EntryIndex);
+	static bool HasPendingInsertOrigin(const SModularTestRunTabs& Tabs);
+	static bool DoRunTabsShareAStack(const SModularTestRunTabs& Tabs, int32 FirstEntryIndex, int32 SecondEntryIndex);
 	static bool IsRunTabLive(const SModularTestRunTabs& Tabs, int32 EntryIndex);
 	static FString GetRunTabLabel(const SModularTestRunTabs& Tabs, int32 EntryIndex);
 	static FText GetRunTabHeaderText(const SModularTestRunTabs& Tabs, int32 EntryIndex);
@@ -116,12 +121,11 @@ public:
 	static EVisibility GetRunTabProgressVisibility(const SModularTestRunTabs& Tabs, int32 EntryIndex);
 	static FText GetRunTabElapsedText(const SModularTestRunTabs& Tabs, int32 EntryIndex);
 	static bool CanCloseRunTab(const SModularTestRunTabs& Tabs, int32 EntryIndex);
+	static bool IsRunTabDockClosable(const SModularTestRunTabs& Tabs, int32 EntryIndex);
 	static void ClickCloseRunTab(SModularTestRunTabs& Tabs, int32 EntryIndex);
 	static void SelectRunTab(SModularTestRunTabs& Tabs, int32 EntryIndex);
 	static void SelectTestsTab(SModularTestRunTabs& Tabs);
-	static EVisibility GetRunTabOutcomeIconVisibility(const SModularTestRunTabs& Tabs, int32 EntryIndex);
-	static EVisibility GetRunTabLiveIndicatorVisibility(const SModularTestRunTabs& Tabs, int32 EntryIndex);
-	static ECheckBoxState GetRunTabCheckState(const SModularTestRunTabs& Tabs, int32 EntryIndex);
+	static bool IsRunTabForeground(const SModularTestRunTabs& Tabs, int32 EntryIndex);
 	static EVisibility GetStopButtonVisibility(const SModularTestRunTabs& Tabs, int32 EntryIndex);
 	static FReply ClickStop(SModularTestRunTabs& Tabs);
 	static bool IsStopRunRequestedBound(const SModularTestRunTabs& Tabs);
