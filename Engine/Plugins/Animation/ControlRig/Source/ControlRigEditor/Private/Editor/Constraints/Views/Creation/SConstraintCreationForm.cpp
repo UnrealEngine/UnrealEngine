@@ -169,21 +169,13 @@ void SConstraintCreationForm::SetUpDetailsViews()
 
 void SConstraintCreationForm::RegisterConstraintTypeCustomizations() const
 {
-	const auto RegisterLayout = [this](UClass* Class)
-	{
-		OptionsDetailsView->RegisterInstancedCustomPropertyLayout(
-			Class,
-			FOnGetDetailCustomizationInstance::CreateStatic(&FFlattenedConstraintDetailCustomization::MakeInstance, DetailsViewModel.ToSharedRef())
-		);
-	};
-	
 	for (UTickableTransformConstraint* Constraint : FConstraintInfo::GetConfigurableConstraints())
 	{
-		RegisterLayout(Constraint->GetClass());
+		OptionsDetailsView->RegisterInstancedCustomPropertyLayout(
+			Constraint->GetClass(),
+			FOnGetDetailCustomizationInstance::CreateStatic(&FFlattenedConstraintDetailCustomization::MakeInstance, DetailsViewModel.ToSharedRef())
+		);
 	}
-	//RegisterLayout(UTickableTransformConstraint::StaticClass());
-	// To hide the "Active" property
-	//RegisterLayout(UTickableConstraint::StaticClass());
 }
 
 void SConstraintCreationForm::RefreshConstraintOptions() const
