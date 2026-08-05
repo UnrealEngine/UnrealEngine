@@ -1513,6 +1513,21 @@ bool TLeafArrayBinding<Type, Width>::DiffLeaves(const void* RangeA, const void* 
 	return Diff(A.Num(), B.Num(), A.GetData(), B.GetData(), LeafSize);
 }
 
+struct FLargeStaticArrayBinding : IItemRangeBinding
+{
+	uint32 Num;
+	uint32 Stride;
+
+	FLargeStaticArrayBinding(uint32 InNum, uint32 InStride)
+	: IItemRangeBinding(GUE.Typenames.StaticArray)
+	, Num(InNum)
+	, Stride(InStride)
+	{}
+
+	virtual void				ReadItems(FSaveRangeContext& Ctx) const override	{ Ctx.Items.SetAll(Ctx.Request.Range, Num, Stride); }
+	virtual void				MakeItems(FLoadRangeContext& Ctx) const override	{ Ctx.Items.Set(&Ctx.Request.GetRange<uint8>(), Num, Stride); }
+};
+
 struct FOverridableArrayPropertyBinding;
 inline FOverridableArrayPropertyBinding* CreateAndLeakOverridableArrayBinding(FArrayProperty* ArrayProperty, FMemberBinding InnerBinding, FBindId BindId, FDeclId DeclId);
 
@@ -1567,6 +1582,20 @@ FRangeBinding FArrayPropertyBindings::RangeBindNonTrivial(FArrayPropertyInfo Inf
 		? CreateNonTrivial<FFreezableScriptArray>(Info, Inner)
 		: CreateNonTrivial<FScriptArray>(Info, Inner);
 	return FRangeBinding(*Out, ESizeType::S32);
+}
+
+FRangeBinding FArrayPropertyBindings::RangeBindLargeStaticArray(uint32 Num, uint32 Stride)
+{
+	uint64 Key = static_cast<uint64>(Num) << 32 | Stride;
+	if (IItemRangeBinding** Cached = LargeStaticArrays.Find(Key))
+	{
+		return FRangeBinding(**Cached, ESizeType::U32);
+	}
+
+	// Todo: Ownership
+	static_assert(std::is_trivially_destructible_v<FLargeStaticArrayBinding>);
+	IItemRangeBinding* New = LargeStaticArrays.Emplace(Key, new FLargeStaticArrayBinding(Num, Stride));
+	return FRangeBinding(*New, ESizeType::U32);
 }
 
 FBindId FArrayPropertyBindings::BindOverridableArray(FArrayProperty* Property, FMemberBinding InnerBinding)
@@ -4092,23 +4121,6 @@ const ILeafRangeBinding& GetVerseStringLeafBinding()
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
-struct FLargeStaticArrayBinding : IItemRangeBinding
-{
-	uint32 Num;
-	uint32 Stride;
-
-	FLargeStaticArrayBinding(uint32 InNum, uint32 InStride)
-	: IItemRangeBinding(GUE.Typenames.StaticArray)
-	, Num(InNum)
-	, Stride(InStride)
-	{}
-
-	virtual void				ReadItems(FSaveRangeContext& Ctx) const override	{ Ctx.Items.SetAll(Ctx.Request.Range, Num, Stride); }
-	virtual void				MakeItems(FLoadRangeContext& Ctx) const override	{ Ctx.Items.Set(&Ctx.Request.GetRange<uint8>(), Num, Stride); }
-};
-
-////////////////////////////////////////////////////////////////////////////////////////////////
-
 // Serialize property-less UObject and UScriptStructs as their super class.
 //
 // E.g. FVector_NetQuantize10 is a pure runtime abstraction serialized as FVector.
@@ -4455,10 +4467,9 @@ private:
 			// To delta-serialize massive arrays, custom-bind the owning struct
 			// and implement delta serialization manually
 
-			// Todo: Ownership / memory leak
-			const FLargeStaticArrayBinding& ItemBinding = *new FLargeStaticArrayBinding(ArrayDim, ElementSize);
-			Element.RangeBindings =	GUE.Factories->BindScratch.Clone(FRangeBinding(ItemBinding, ESizeType::U32), Out.RangeBindings);
-			
+			FRangeBinding ItemBinding = GUE.Factories->Arrays.RangeBindLargeStaticArray(ArrayDim, ElementSize);
+			Element.RangeBindings =	GUE.Factories->BindScratch.Clone(ItemBinding, Out.RangeBindings);
+
 			Elements.Add(Element);
 		}
 		else

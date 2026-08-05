@@ -173,6 +173,8 @@ class FArrayPropertyBindings
 	TMap<FArrayPropertyInfo, IItemRangeBinding*>				Trivials;
 	// Uncached non trivial ranges referencing an FProperty
 	TSet<IItemRangeBinding*>									NonTrivials;
+	// Cached large static array ranges keyed by packed (Num, Stride)
+	TMap<uint64, IItemRangeBinding*>							LargeStaticArrays;
 	TMap<FParameterBinding, FBindId>							OverridableBindings;
 
 	inline const ILeafRangeBinding& DownCast(const ILeafRangeBinding& In) { return In; }
@@ -201,9 +203,14 @@ public:
 		{
 			FMemory::Free(NonTrivial);
 		}
+		for (TPair<uint64, IItemRangeBinding*>& Cached : LargeStaticArrays)
+		{
+			FMemory::Free(Cached.Value);
+		}
 	}
 
 	FRangeBinding 					RangeBind(FArrayProperty* Property);
+	FRangeBinding 					RangeBindLargeStaticArray(uint32 Num, uint32 Stride);
 	FBindId 						BindOverridableArray(FArrayProperty* Property, FMemberBinding InnerBinding);
 };
 
