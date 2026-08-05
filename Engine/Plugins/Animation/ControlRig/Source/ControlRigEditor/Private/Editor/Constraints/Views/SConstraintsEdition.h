@@ -6,7 +6,6 @@
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/SCompoundWidget.h"
 
-class FUICommandList;
 class SExpandableArea;
 
 namespace UE::ControlRigEditor
@@ -22,7 +21,7 @@ public:
 	SLATE_BEGIN_ARGS(SConstraintsEdition){}
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs, const FConstraintsViewModels& InViewModels, const TSharedRef<FUICommandList>& InCommandList);
+	void Construct(const FArguments& InArgs, const FConstraintsViewModels& InViewModels);
 	
 private:
 	

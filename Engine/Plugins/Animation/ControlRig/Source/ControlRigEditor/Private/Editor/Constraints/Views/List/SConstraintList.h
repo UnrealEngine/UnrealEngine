@@ -9,12 +9,9 @@
 #include "Widgets/Views/SListView.h"
 
 class FDragDropEvent;
-class FToolBarBuilder;
-class FUICommandList;
 class ITableRow;
 class STableViewBase;
 enum class EItemDropZone;
-struct FToolBarStyle;
 
 namespace UE::ControlRigEditor
 {
@@ -38,8 +35,7 @@ public:
 		const FArguments& InArgs,
 		const TSharedRef<FConstraintsListViewModel>& InListViewModel,
 		const TSharedRef<FConstraintsDetailsViewModel>& InDetailsViewModel,
-		const TSharedRef<FBakeConstraintsViewModel>& InBakeViewModel,
-		const TSharedRef<FUICommandList>& InCommandList
+		const TSharedRef<FBakeConstraintsViewModel>& InBakeViewModel
 		);
 
 	//~ Begin SWidget interface
@@ -55,9 +51,6 @@ private:
 
 	/** Holds the constraints to bake and the bake settings; fed by this list's selection. */
 	TSharedPtr<FBakeConstraintsViewModel> BakeViewModel;
-
-	/** Drives the command-backed entries of the bake toolbar, and supplies their keyboard shortcuts. */
-	TSharedPtr<FUICommandList> CommandList;
 
 	/** List view displaying the constraints exposed by the view model. */
 	TSharedPtr<SListView<TSharedPtr<FConstraintListItem>>> ListView;
@@ -76,14 +69,16 @@ private:
 	/** Builds the list view that displays the active constraints. */
 	TSharedRef<SWidget> CreateConstraintListView();
 
-	/** Builds the toolbar hosting the compensate entries, the Quick Bake split button and the Bake button. */
+	/** Builds the row hosting the compensate buttons, the Quick Bake split control and the Bake button. */
 	TSharedRef<SWidget> CreateButtonRow();
-	/** Adds the Compensate Key and Compensate All entries. */
-	void AddCompensateEntries(FToolBarBuilder& InToolBarBuilder, const FToolBarStyle& InToolBarStyle);
-	/** Adds the Quick Bake button together with the combo that edits the settings it bakes with. */
-	void AddQuickBakeEntries(FToolBarBuilder& InToolBarBuilder, const FToolBarStyle& InToolBarStyle);
-	/** Adds the Bake entry, which opens the bake dialog. */
-	void AddBakeEntry(FToolBarBuilder& InToolBarBuilder, const FToolBarStyle& InToolBarStyle);
+	/** Builds the button compensating the selected constraints' key at the current time. */
+	TSharedRef<SWidget> CreateCompensateKeyButton();
+	/** Builds the button compensating all of the selected constraints' keys. */
+	TSharedRef<SWidget> CreateCompensateAllKeysButton();
+	/** Builds the Quick Bake button together with the combo that edits the settings it bakes with. */
+	TSharedRef<SWidget> CreateQuickBakeButtons();
+	/** Builds the Bake button, which opens the bake dialog. */
+	TSharedRef<SWidget> CreateBakeButton();
 
 	/** Whether any of the selected constraints can be compensated. */
 	bool CanCompensate() const;
@@ -92,11 +87,11 @@ private:
 	/** Compensates all of the selected constraints' transform keys. */
 	void CompensateAllKeys();
 
-	/** Tooltip for the compensate entries: describes the action, or why it is unavailable. */
+	/** Tooltip for the compensate buttons: describes the action, or why it is unavailable. */
 	FText GetCompensateKeyToolTipText() const;
 	FText GetCompensateAllKeysToolTipText() const;
 
-	/** Tooltip for the Quick Bake / Bake entries: describes the action, or why it is unavailable. */
+	/** Tooltip for the Quick Bake / Bake buttons: describes the action, or why it is unavailable. */
 	FText GetQuickBakeToolTipText() const;
 	FText GetBakeToolTipText() const;
 
