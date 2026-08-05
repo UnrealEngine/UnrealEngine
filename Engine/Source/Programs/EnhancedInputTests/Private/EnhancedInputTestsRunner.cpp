@@ -34,25 +34,9 @@ namespace UE::EnhancedInput::Tests
 		// sees it.
 		FCommandLine::Append(TEXT(" -ini:Engine:[Core.System]:CanUseUnversionedPropertySerialization=True"));
 
-		// The UMG/Slate style set canary-checks for its texture/font assets (e.g. Checkerboard.png) and,
-		// finding none under the platform file stub, deliberately builds an empty style set and falls
-		// back to safe defaults - logging a benign cascade of "asset not detected" / missing-style
-		// warnings as it does so (this same cascade appears in a normal cooked FortniteGame boot). There
-		// is no missing content to genuinely "fix" here: the empty-style path is the engine's intended
-		// behavior for a contentless boot, so drop just these two Slate categories to Error to keep the
-		// expected noise out of the test output while genuine errors still surface (mirrors the -LogCmds
-		// approach used by AutoRTFMTests and MassTests).
-		//
-		// Every other boot-time warning category is handled at the source rather than suppressed here:
-		//   - Missing engine content (LogStreamingMissing / LogUObjectGlobals): the LLT harness registers
-		//     the engine default assets as known-missing before engine modules load
-		//     (CoreUObjectUtilities.cpp::LoadUObjectModule), and both the async loader (AsyncLoading2.cpp)
-		//     and StaticLoadObject (UObjectGlobals.cpp) now consult that set, so the loads stay quiet.
-		//   - Missing audio config (LogAudio): the harness seeds the [Audio] section into the (otherwise
-		//     empty, stubbed) config before the audio device manager pre-initializes on IniSystemReady
-		//     (Initialization.cpp::PreInitPreStartup), so it reads valid config instead of warning.
-		// None of those need a log filter masking a genuine error.
-		FCommandLine::Append(TEXT(" -LogCmds=\"LogSlate Error, LogSlateStyle Error\""));
+		// Silence unrelated log warnings that happen in every LTT until they can be resolved
+		// TODO_BH: Remove this once the real fix for those systems go in
+		FCommandLine::Append(TEXT(" -LogCmds=\"LogSlate Error, LogSlateStyle Error, LogStreamingMissing Error, LogUObjectGlobals Error\""));
 
 		// The harness already parsed the command line for log suppression before invoking this
 		// delegate (FTestRunner::GlobalSetup runs ProcessConfigAndCommandLine ahead of the global
