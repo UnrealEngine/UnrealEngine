@@ -12315,7 +12315,7 @@ void UCookOnTheFlyServer::RecordDLCPackagesFromBaseGame(FBeginCookContext& Begin
 		}
 		else
 		{
-			UE_LOGF(LogCook, Log, "Failed to load DevelopmentAssetRegistry for platform %ls. Attempted the following names:\n%ls", *InPlatformName, *FString::Join(AttemptedNames, TEXT("\n")));
+			UE_LOGF(LogCook, Warning, "Failed to load DevelopmentAssetRegistry for platform %ls. Attempted the following names:\n%ls", *InPlatformName, *FString::Join(AttemptedNames, TEXT("\n")));
 		}
 		return bSucceeded;
 	};
@@ -12348,13 +12348,17 @@ void UCookOnTheFlyServer::RecordDLCPackagesFromBaseGame(FBeginCookContext& Begin
 		if (!bUsingDevRegistryOverride)
 		{
 			bool bReadSucceeded = ReadDevelopmentAssetRegistry(PackageList, PlatformNameString);
-			if (!bReadSucceeded && !CookByTheBookOptions->bAllowUncookedAssetReferences)
+			// AllowUncookedAssetReferences governs references to uncooked assets; it does not permit cooking without
+			// the base manifest, which would silently recook the entire base game into the DLC.
+			const bool bAllowMissingBaseGameAssetRegistry =
+				FParse::Param(FCommandLine::Get(), TEXT("AllowMissingBaseGameAssetRegistry"));
+			if (!bReadSucceeded && !bAllowMissingBaseGameAssetRegistry)
 			{
 				UE_LOGF(LogCook, Fatal,
-					"Could not find based-on AssetRegistry file %ls for platform %ls. "
-					"When cooking DLC, %ls is expected to exist Release/<platform> for each platform being cooked. (Or use DevelopmentAssetRegistryPlatformOverride=<PlatformName> to specify an override platform that all platforms should use to find the %ls file). Terminating the cook.",
-					*(GetBasedOnReleaseVersionAssetRegistryPath(BasedOnReleaseVersion, PlatformNameString) / TEXT("Metadata") / GetAssetRegistryFilename()),
-					*PlatformNameString, *GetAssetRegistryFilename(), *GetAssetRegistryFilename());
+					"Could not find based-on AssetRegistry file %ls for platform %ls (all attempted paths are in the warning above). "
+					"When cooking DLC, %ls is expected to exist under Release/<platform>/Metadata for each platform being cooked. (Use DevelopmentAssetRegistryPlatformOverride=<PlatformName> to specify an override platform that all platforms should use, or pass -AllowMissingBaseGameAssetRegistry to cook everything reachable instead). Terminating the cook.",
+					*(GetBasedOnReleaseVersionAssetRegistryPath(BasedOnReleaseVersion, PlatformNameString) / TEXT("Metadata") / GetDevelopmentAssetRegistryFilename()),
+					*PlatformNameString, GetDevelopmentAssetRegistryFilename());
 			}
 		}
 
