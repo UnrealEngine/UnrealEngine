@@ -2101,6 +2101,11 @@ void FPythonScriptPlugin::OnContentPathDismounted(const FString& InAssetPath, co
 		PythonFileDataSource->RemoveFileMount(*(InAssetPath / TEXT("Python")));
 	}
 #endif	// WITH_EDITOR
+
+	if (!IsEngineExitRequested())
+	{
+		FPyReferenceCollector::Get().PurgeUnrealGeneratedTypesForPath(InAssetPath / TEXT("Python/"));
+	}
 }
 
 void FPythonScriptPlugin::RegisterModulePaths(const FString& InFilesystemPath)

@@ -88,25 +88,57 @@ void FPyReferenceCollector::PurgeUnrealObjectReferences(const TArrayView<const U
 
 void FPyReferenceCollector::PurgeUnrealGeneratedTypes()
 {
+	PurgeUnrealGeneratedTypesInternal(FStringView());
+}
+
+void FPyReferenceCollector::PurgeUnrealGeneratedTypesForPath(FStringView AssetPath)
+{
+	checkf(!AssetPath.IsEmpty(), TEXT("PurgeUnrealGeneratedTypesForPath must be passed a valid asset path"));
+	checkf(AssetPath[AssetPath.Len() - 1] == TEXT('/'), TEXT("PurgeUnrealGeneratedTypesForPath must be passed an asset path that ends in /"));
+	PurgeUnrealGeneratedTypesInternal(AssetPath);
+}
+
+void FPyReferenceCollector::PurgeUnrealGeneratedTypesInternal(FStringView PathFilter)
+{
+	auto DoesTypePassFilter = 
+		[PathFilter](const UObject* Type)
+		{
+			if (PathFilter.IsEmpty())
+			{
+				return true;
+			}
+
+			FNameBuilder PackageName(Type->GetPackage()->GetFName());
+			return PackageName.ToView().StartsWith(PathFilter, ESearchCase::IgnoreCase);
+		};
+
 #if WITH_EDITOR
-	// Only do the reference cleaning when the editor is not shuthing down to avoid wasting time.
+	// Only do the reference cleaning when the editor is not shutting down to avoid wasting time.
 	if (!IsEngineExitRequested())
 	{
-		// Preclean to only grab the object that are refered by other systems
+		// Preclean to only grab the object that are referenced by other systems
 		CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
 
 		TArray<UObject*> PythonObjectInstances;
-		ForEachObjectOfClass(UPythonGeneratedClass::StaticClass(), [&PythonObjectInstances](UObject* InObject)
+		ForEachObjectOfClass(UPythonGeneratedClass::StaticClass(), 
+			[&PythonObjectInstances, &DoesTypePassFilter](UObject* InObject)
 			{
 				UPythonGeneratedClass* PythonGeneratedClass = CastChecked<UPythonGeneratedClass>(InObject);
-				ForEachObjectOfClass(PythonGeneratedClass, [&PythonObjectInstances](UObject* InInnerObject)
-					{
-						PythonObjectInstances.Add(InInnerObject);
-					}, false, RF_NoFlags, EInternalObjectFlags::Native);
+				if (DoesTypePassFilter(PythonGeneratedClass))
+				{
+					ForEachObjectOfClass(PythonGeneratedClass, 
+						[&PythonObjectInstances](UObject* InInnerObject)
+						{
+							PythonObjectInstances.Add(InInnerObject);
+						}, false, RF_ClassDefaultObject, EInternalObjectFlags::Native);
+				}
 			}, false, RF_ClassDefaultObject, EInternalObjectFlags::Native);
 
-		ObjectTools::ForceReplaceReferences(nullptr, PythonObjectInstances);
-		CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
+		if (!PythonObjectInstances.IsEmpty())
+		{
+			ObjectTools::ForceReplaceReferences(nullptr, PythonObjectInstances);
+			CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
+		}
 	}
 #endif //WITH_EDITOR
 
@@ -155,51 +187,59 @@ void FPyReferenceCollector::PurgeUnrealGeneratedTypes()
 	// Clean-up Python generated class types and instances
 	// The class types are instances of UPythonGeneratedClass
 	{
-		ForEachObjectOfClass(UPythonGeneratedClass::StaticClass(), [&FlagObjectForPurge](UObject* InObject)
+		ForEachObjectOfClass(UPythonGeneratedClass::StaticClass(), [&FlagObjectForPurge, &DoesTypePassFilter](UObject* InObject)
 		{
 			UPythonGeneratedClass* PythonGeneratedClass = CastChecked<UPythonGeneratedClass>(InObject);
-
-			// Generated classes are kept alive by the FPyWrapperTypeRegistry ARO, so unregister the type from FPyWrapperTypeRegistry
-			PythonGeneratedClass->UnregisterGeneratedType();
-
-			FlagObjectForPurge(InObject, /*bMarkPendingKill*/false);
-			ForEachObjectOfClass(PythonGeneratedClass, [&FlagObjectForPurge](UObject* InInnerObject)
+			if (DoesTypePassFilter(PythonGeneratedClass))
 			{
-				FlagObjectForPurge(InInnerObject, /*bMarkPendingKill*/true);
-			}, false, RF_NoFlags, EInternalObjectFlags::Native);
+				// Generated classes are kept alive by the FPyWrapperTypeRegistry ARO, so unregister the type from FPyWrapperTypeRegistry
+				PythonGeneratedClass->UnregisterGeneratedType();
+
+				FlagObjectForPurge(InObject, /*bMarkPendingKill*/false);
+				ForEachObjectOfClass(PythonGeneratedClass, 
+					[&FlagObjectForPurge](UObject* InInnerObject)
+					{
+						FlagObjectForPurge(InInnerObject, /*bMarkPendingKill*/true);
+					}, false, RF_NoFlags, EInternalObjectFlags::Native);
+			}
 		}, false, RF_ClassDefaultObject, EInternalObjectFlags::Native);
 	}
 
 	// Clean-up Python generated struct types
 	// The struct types are instances of UPythonGeneratedStruct
 	{
-		ForEachObjectOfClass(UPythonGeneratedStruct::StaticClass(), [&FlagObjectForPurge](UObject* InObject)
+		ForEachObjectOfClass(UPythonGeneratedStruct::StaticClass(), [&FlagObjectForPurge, &DoesTypePassFilter](UObject* InObject)
 		{
 			UPythonGeneratedStruct* PythonGeneratedStruct = CastChecked<UPythonGeneratedStruct>(InObject);
+			if (DoesTypePassFilter(PythonGeneratedStruct))
+			{
+				// Generated structs are kept alive by the FPyWrapperTypeRegistry ARO, so unregister the type from FPyWrapperTypeRegistry
+				PythonGeneratedStruct->UnregisterGeneratedType();
 
-			// Generated structs are kept alive by the FPyWrapperTypeRegistry ARO, so unregister the type from FPyWrapperTypeRegistry
-			PythonGeneratedStruct->UnregisterGeneratedType();
-
-			FlagObjectForPurge(InObject, /*bMarkPendingKill*/false);
+				FlagObjectForPurge(InObject, /*bMarkPendingKill*/false);
+			}
 		}, false, RF_ClassDefaultObject, EInternalObjectFlags::Native);
 	}
 
 	// Clean-up Python generated enum types
 	// The enum types are instances of UPythonGeneratedEnum
 	{
-		ForEachObjectOfClass(UPythonGeneratedEnum::StaticClass(), [&FlagObjectForPurge](UObject* InObject)
+		ForEachObjectOfClass(UPythonGeneratedEnum::StaticClass(), [&FlagObjectForPurge, &DoesTypePassFilter](UObject* InObject)
 		{
 			UPythonGeneratedEnum* PythonGeneratedEnum = CastChecked<UPythonGeneratedEnum>(InObject);
+			if (DoesTypePassFilter(PythonGeneratedEnum))
+			{
+				// Generated enums are kept alive by the FPyWrapperTypeRegistry ARO, so unregister the type from FPyWrapperTypeRegistry
+				PythonGeneratedEnum->UnregisterGeneratedType();
 
-			// Generated enums are kept alive by the FPyWrapperTypeRegistry ARO, so unregister the type from FPyWrapperTypeRegistry
-			PythonGeneratedEnum->UnregisterGeneratedType();
-
-			FlagObjectForPurge(InObject, /*bMarkPendingKill*/false);
+				FlagObjectForPurge(InObject, /*bMarkPendingKill*/false);
+			}
 		}, false, RF_ClassDefaultObject, EInternalObjectFlags::Native);
 	}
 
 	// Clean-up Python callable types and instances
 	// The callable types all derive directly from UPythonCallableForDelegate
+	if (PathFilter.IsEmpty()) // UPythonCallableForDelegate are all in the transient package, so can be skipped for a module path filter since they won't match anything, nor cause a GC leak
 	{
 		TArray<UClass*> PythonCallableClasses;
 		GetDerivedClasses(UPythonCallableForDelegate::StaticClass(), PythonCallableClasses, true);
@@ -219,6 +259,7 @@ void FPyReferenceCollector::PurgeUnrealGeneratedTypes()
 
 	// Clean-up Python object handles
 	// The handles are instances of UPythonObjectHandle
+	if (PathFilter.IsEmpty()) // UPythonObjectHandle are all in the transient package, so can be skipped for a module path filter since they won't match anything, nor cause a GC leak
 	{
 		ForEachObjectOfClass(UPythonObjectHandle::StaticClass(), [&FlagObjectForPurge](UObject* InObject)
 		{

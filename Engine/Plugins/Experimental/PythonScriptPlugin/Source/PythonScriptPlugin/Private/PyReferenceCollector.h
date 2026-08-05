@@ -45,6 +45,9 @@ public:
 	/** Purge any Python references to the given UObject instances */
 	void PurgeUnrealObjectReferences(const TArrayView<const UObject*>& InObjects, const bool bIncludeInnerObjects);
 
+	/** Purge any Python references to any Unreal types generated from or for Python for the given asset path (eg, "/MyModule/Python/") */
+	void PurgeUnrealGeneratedTypesForPath(FStringView AssetPath);
+
 	/** Purge any Python references to any Unreal types generated from or for Python */
 	void PurgeUnrealGeneratedTypes();
 
@@ -72,6 +75,9 @@ private:
 
 	/** Utility function to ARO the given property instance */
 	static void AddReferencedObjectsFromPropertyInternal(FReferenceCollector& InCollector, const FProperty* InProp, void* InBaseAddr, const EPyReferenceCollectorFlags InFlags, bool& OutValueChanged);
+
+	/** Purge any Python references to any Unreal types generated from or for Python, that pass the given optional path filter (eg, "/MyModule/Python/") */
+	void PurgeUnrealGeneratedTypesInternal(FStringView PathFilter);
 
 	/** Set of Python wrapped instances to ARO */
 	TSet<FPyWrapperBase*> PythonWrappedInstances;
