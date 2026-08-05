@@ -2,6 +2,8 @@
 
 #pragma once
 
+// HEADER_UNIT_SKIP - Cause circular dependencies for header units
+
 #if WITH_EDITOR
 
 #include "CoreMinimal.h"
