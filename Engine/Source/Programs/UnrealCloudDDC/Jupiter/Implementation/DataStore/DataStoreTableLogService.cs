@@ -139,10 +139,8 @@ public class DataStoreTableLogService : PollingService<DataStoreTableLogServiceP
 		// Loop across all types
 		// Download any segment that might be missing
 		IDataStoreTableService tableService = _provider.GetRequiredService<IDataStoreTableService>();
-		//await Parallel.ForEachAsync(tableService.GetTableTypes(), cancellationToken, async (type, token) =>
-		foreach (TableType type in tableService.GetTableTypes())
+		await Parallel.ForEachAsync(tableService.GetTableTypes(), cancellationToken, async (type, token) =>
 		{
-			CancellationToken token = cancellationToken;
 			_logger.LogInformation("Reconciling table type \"{TableType}\"", type);
 
 			ConcurrentDictionary<KeyspaceId, HashSet<string>> processedPrefixes = new ConcurrentDictionary<KeyspaceId, HashSet<string>>();
@@ -259,8 +257,7 @@ public class DataStoreTableLogService : PollingService<DataStoreTableLogServiceP
 			
 			_logger.LogInformation("Done reconciling table type \"{TableType}\"", type);
 		}
-		//)
-		;
+		);
 	}
 
 	private static string GetKey(KeyspaceId keyspace, TableType type, string prefix)
