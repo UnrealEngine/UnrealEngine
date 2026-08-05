@@ -424,11 +424,46 @@ namespace UE::Chaos::ClothAsset::Private
 		return false;
 	};
 
+	/** Drop the triangles a collapse removed from the selection. */
+	static void UpdateSelectedTrianglesForCollapse(const UE::Geometry::FDynamicMesh3::FEdgeCollapseInfo& CollapseInfo, TSet<int32>* InOutSelectedTriangles)
+	{
+		if (!InOutSelectedTriangles)
+		{
+			return;
+		}
+
+		InOutSelectedTriangles->Remove(CollapseInfo.RemovedTris[0]);
+		if (CollapseInfo.RemovedTris[1] != UE::Geometry::FDynamicMesh3::InvalidID)
+		{
+			InOutSelectedTriangles->Remove(CollapseInfo.RemovedTris[1]);
+		}
+	}
+
+	/** Give each triangle a split created the selection state of the triangle it was split from */
+	static void UpdateSelectedTrianglesForSplit(const UE::Geometry::FDynamicMesh3::FEdgeSplitInfo& SplitInfo, TSet<int32>* InOutSelectedTriangles)
+	{
+		if (!InOutSelectedTriangles)
+		{
+			return;
+		}
+
+		if (InOutSelectedTriangles->Contains(SplitInfo.OriginalTriangles[0]))
+		{
+			InOutSelectedTriangles->Add(SplitInfo.NewTriangles[0]);
+		}
+
+		if (SplitInfo.NewTriangles[1] != UE::Geometry::FDynamicMesh3::InvalidID && InOutSelectedTriangles->Contains(SplitInfo.OriginalTriangles[1]))
+		{
+			InOutSelectedTriangles->Add(SplitInfo.NewTriangles[1]);
+		}
+	}
+
+	/** @param InOutSelectedTriangles Triangles remeshing may modify, or nullptr to remesh the whole mesh. Kept up to date as this function edits the mesh. */
 	static void RemeshSeams(UE::Geometry::FDynamicMesh3& Mesh, TArray<TArray<FIntVector2>>& Seams, 
 		double TargetEdgeLength, 
 		const UE::Geometry::FDynamicMeshWeightAttribute* const DensityMapLayer,
 		const FVector2f& DensityLowHigh,
-		const TSet<int32>* SelectedTriangles)
+		TSet<int32>* InOutSelectedTriangles)
 	{
 		using namespace UE::Geometry;
 
@@ -436,7 +471,7 @@ namespace UE::Chaos::ClothAsset::Private
 		const double MinLength = 0.66 * TargetEdgeLength;
 		const double MaxLength = 1.33 * TargetEdgeLength;
 
-		const bool bUsingSelectedTriangles = SelectedTriangles && !SelectedTriangles->IsEmpty();
+		const bool bUsingSelectedTriangles = (InOutSelectedTriangles != nullptr);
 
 		for (int32 SeamID = 0; SeamID < Seams.Num(); ++SeamID)
 		{
@@ -453,7 +488,7 @@ namespace UE::Chaos::ClothAsset::Private
 					continue;
 				}
 
-				if (bUsingSelectedTriangles && !EdgeIsInSelectedTriangleSet(Mesh, EdgeSideA, *SelectedTriangles))
+				if (bUsingSelectedTriangles && !EdgeIsInSelectedTriangleSet(Mesh, EdgeSideA, *InOutSelectedTriangles))
 				{
 					continue;
 				}
@@ -487,7 +522,7 @@ namespace UE::Chaos::ClothAsset::Private
 					continue;
 				}
 
-				if (bUsingSelectedTriangles && !EdgeIsInSelectedTriangleSet(Mesh, EdgeSideB, *SelectedTriangles))
+				if (bUsingSelectedTriangles && !EdgeIsInSelectedTriangleSet(Mesh, EdgeSideB, *InOutSelectedTriangles))
 				{
 					continue;
 				}
@@ -537,6 +572,9 @@ namespace UE::Chaos::ClothAsset::Private
 
 					check(ResultA == EMeshResult::Ok && ResultB == EMeshResult::Ok)
 
+					UpdateSelectedTrianglesForCollapse(CollapseInfoA, InOutSelectedTriangles);
+					UpdateSelectedTrianglesForCollapse(CollapseInfoB, InOutSelectedTriangles);
+
 					Seam.RemoveAt(CollapseConstraints.DeleteStitchIndex);
 				}
 				else if ((EdgeALength > MaxLength) && (EdgeBLength > MaxLength))
@@ -558,6 +596,8 @@ namespace UE::Chaos::ClothAsset::Private
 
 					if (ResultA == EMeshResult::Ok)
 					{
+						UpdateSelectedTrianglesForSplit(SplitInfoA, InOutSelectedTriangles);
+
 						if (Mesh.FindEdge(SideBVertexA, SideBVertexB) == UE::Geometry::FDynamicMesh3::InvalidID)
 						{
 							// Don't split the same edge twice
@@ -567,6 +607,7 @@ namespace UE::Chaos::ClothAsset::Private
 						FDynamicMesh3::FEdgeSplitInfo SplitInfoB;
 						const EMeshResult ResultB = Mesh.SplitEdge(SideBVertexA, SideBVertexB, SplitInfoB);
 						check(ResultB == EMeshResult::Ok);
+						UpdateSelectedTrianglesForSplit(SplitInfoB, InOutSelectedTriangles);
 
 						const FIntVector2 NewStitch{ SplitInfoA.NewVertex, SplitInfoB.NewVertex };
 
@@ -707,12 +748,13 @@ namespace UE::Chaos::ClothAsset::Private
 		return Constraints;
 	}
 
+	/** @param InOutSelectedTriangles Triangles remeshing may modify, or nullptr to remesh the whole mesh. Kept up to date as this function edits the mesh. */
 	static void RemeshBoundaries(UE::Geometry::FDynamicMesh3& Mesh, 
 		const TArray<TArray<FIntVector2>>& Seams, 
 		double TargetEdgeLength, 
 		const UE::Geometry::FDynamicMeshWeightAttribute* const DensityMapLayer,
 		const FVector2f& DensityLowHigh, 
-		const TSet<int32>* SelectedTriangles)
+		TSet<int32>* InOutSelectedTriangles)
 	{
 		using namespace UE::Geometry;
 
@@ -747,7 +789,7 @@ namespace UE::Chaos::ClothAsset::Private
 		const double MinLength = 0.66 * TargetEdgeLength;
 		const double MaxLength = 1.33 * TargetEdgeLength;
 
-		const bool bUsingSelectedTriangles = SelectedTriangles &&!SelectedTriangles->IsEmpty();
+		const bool bUsingSelectedTriangles = (InOutSelectedTriangles != nullptr);
 
 		// Get the set of boundary edges up front and then check if they get invalidated later. 
 		// If we process edges inside this loop it tends to collapse a bunch of sequential edges, which can lead to very high-valence vertices
@@ -770,7 +812,7 @@ namespace UE::Chaos::ClothAsset::Private
 				continue;
 			}
 
-			if (bUsingSelectedTriangles && !EdgeIsInSelectedTriangleSet(Mesh, EdgeID, *SelectedTriangles))
+			if (bUsingSelectedTriangles && !EdgeIsInSelectedTriangleSet(Mesh, EdgeID, *InOutSelectedTriangles))
 			{
 				continue;
 			}
@@ -803,12 +845,20 @@ namespace UE::Chaos::ClothAsset::Private
 				{
 					FDynamicMesh3::FEdgeCollapseInfo CollapseInfo;
 					EMeshResult CollapseResult = Mesh.CollapseEdge(CollapseParams.KeepVertexIndex, CollapseParams.DeleteVertexIndex, CollapseParams.NewPositionEdgeParameter, CollapseInfo);
+					if (CollapseResult == EMeshResult::Ok)
+					{
+						UpdateSelectedTrianglesForCollapse(CollapseInfo, InOutSelectedTriangles);
+					}
 				}
 			}
 			else if (EdgeLength > MaxLength)
 			{
 				FDynamicMesh3::FEdgeSplitInfo SplitInfo;
 				EMeshResult SplitResult = Mesh.SplitEdge(EdgeVerts[0], EdgeVerts[1], SplitInfo);
+				if (SplitResult == EMeshResult::Ok)
+				{
+					UpdateSelectedTrianglesForSplit(SplitInfo, InOutSelectedTriangles);
+				}
 			}
 		};
 	}
@@ -848,15 +898,18 @@ namespace UE::Chaos::ClothAsset::Private
 	class FClothRemeshOp : public UE::Geometry::FRemeshMeshOp
 	{
 	public:
-		FClothRemeshOp(const TSet<int32>& TriangleROI) :
-			TriangleROI(TriangleROI)
+		/** @param InTriangleROI Triangles remeshing may modify, or nullptr to remesh the whole mesh */
+		explicit FClothRemeshOp(const TSet<int32>* InTriangleROI) :
+			bUseTriangleROI(InTriangleROI != nullptr),
+			TriangleROI(InTriangleROI ? *InTriangleROI : TSet<int32>())
 		{
 		};
+		bool bUseTriangleROI;
 		TSet<int32> TriangleROI;
 	private:
 		virtual TUniquePtr<UE::Geometry::FRemesher> CreateRemesher(ERemeshType Type, UE::Geometry::FDynamicMesh3* TargetMesh) override
 		{
-			if (!TriangleROI.IsEmpty())
+			if (bUseTriangleROI)
 			{
 				return MakeUnique<FClothSubRegionRemesher>(TargetMesh, TriangleROI);
 			}
@@ -924,8 +977,17 @@ namespace UE::Chaos::ClothAsset::Private
 		// Seam "corners" are held fixed. We use this angle threshold to determine what constitutes a seam corner
 		constexpr float SeamCornerThresholdAngleDegrees = 45.0;
 
-		TSet<int32> EmptySelection;
-		FClothRemeshOp RemeshOp(Params.FaceSelection? *Params.FaceSelection: EmptySelection);
+		// A valid empty selection indicates nothing is left to remesh. Compact (if requested) and return
+		if (Params.FaceSelection && Params.FaceSelection->IsEmpty())
+		{
+			if (bAutoCompact)
+			{
+				Mesh.CompactInPlace(Params.CompactMaps);
+			}
+			return true;
+		}
+
+		FClothRemeshOp RemeshOp(Params.FaceSelection);
 
 		TSharedPtr<FDynamicMesh3> SourceMesh = MakeShared<FDynamicMesh3>(MoveTemp(Mesh));
 		TSharedPtr<FDynamicMeshAABBTree3> SourceSpatial;
@@ -1368,6 +1430,7 @@ namespace UE::Chaos::ClothAsset::Private
 	{
 		int32 Iterations = 10;
 		double Smoothing = 0.25;
+		/** Sim faces remeshing may modify, or nullptr to remesh the whole mesh */
 		const TSet<int32>* FaceSelection = nullptr;
 		FString DensityMapName;
 		FVector2f DensityLowHigh = { 0,1 };
@@ -1579,6 +1642,14 @@ namespace UE::Chaos::ClothAsset::Private
 		TArray<TArray<FIntVector2>> Seams;
 		Private::GetSimMeshSeams(ClothCollection, InClothFacade, Mesh2D, Seams);
 
+		// Copy any input selection so it can be updated through seam and boundary remesh passes
+		TSet<int32> SelectedTriangles;
+		TSet<int32>* ActiveSelection = nullptr;
+		if (Params.FaceSelection)
+		{
+			SelectedTriangles = *Params.FaceSelection;
+			ActiveSelection = &SelectedTriangles;
+		}
 
 		// Remesh seams
 
@@ -1586,14 +1657,14 @@ namespace UE::Chaos::ClothAsset::Private
 
 		for (int32 ResampleIter = 0; ResampleIter < Params.Iterations; ++ResampleIter)
 		{
-			UE::Chaos::ClothAsset::Private::RemeshSeams(Mesh2D, Seams, TargetEdgeLength, DensityMapLayer, Params.DensityLowHigh, Params.FaceSelection);
+			UE::Chaos::ClothAsset::Private::RemeshSeams(Mesh2D, Seams, TargetEdgeLength, DensityMapLayer, Params.DensityLowHigh, ActiveSelection);
 		}
 
 		// Remesh boundaries
 
 		for (int32 ResampleIter = 0; ResampleIter < Params.Iterations; ++ResampleIter)
 		{
-			UE::Chaos::ClothAsset::Private::RemeshBoundaries(Mesh2D, Seams, TargetEdgeLength, DensityMapLayer, Params.DensityLowHigh, Params.FaceSelection);
+			UE::Chaos::ClothAsset::Private::RemeshBoundaries(Mesh2D, Seams, TargetEdgeLength, DensityMapLayer, Params.DensityLowHigh, ActiveSelection);
 		}
 
 		// Do the remeshing of the rest of the mesh
@@ -1609,7 +1680,7 @@ namespace UE::Chaos::ClothAsset::Private
 		RemeshParams.DensityMapName = Params.DensityMapName;
 		RemeshParams.DensityLowHigh = Params.DensityLowHigh;
 		RemeshParams.CompactMaps = &CompactMaps;
-		RemeshParams.FaceSelection = Params.FaceSelection;
+		RemeshParams.FaceSelection = ActiveSelection;
 
 		UE::Chaos::ClothAsset::Private::Remesh(Mesh2D, RemeshParams, Seams);
 
@@ -1815,6 +1886,7 @@ namespace UE::Chaos::ClothAsset::Private
 		int32 SeamRemeshIterations = 1;
 		int32 Iterations = 10;
 		double Smoothing = 0.25;
+		/** Render faces remeshing may modify, or nullptr to remesh the whole mesh */
 		const TSet<int32>* FaceSelection = nullptr;
 		FString DensityMapName;
 		FVector2f DensityLowHigh;
@@ -1845,6 +1917,15 @@ namespace UE::Chaos::ClothAsset::Private
 
 		const double TargetEdgeLength = TMeshQueries<FDynamicMesh3>::AverageEdgeLength(DynamicMesh);
 
+		// Copy any input selection so it can be updated through seam and boundary remesh passes
+		TSet<int32> SelectedTriangles;
+		TSet<int32>* ActiveSelection = nullptr;
+		if (Params.FaceSelection)
+		{
+			SelectedTriangles = *Params.FaceSelection;
+			ActiveSelection = &SelectedTriangles;
+		}
+
 		TArray<TArray<FIntVector2>> Seams;
 
 		if (Params.bRemeshSeams)
@@ -1872,13 +1953,13 @@ namespace UE::Chaos::ClothAsset::Private
 
 			for (int RemeshPass = 0; RemeshPass < Params.SeamRemeshIterations; ++RemeshPass)
 			{
-				UE::Chaos::ClothAsset::Private::RemeshSeams(DynamicMesh, Seams, TargetEdgeLength, DensityMapLayer, Params.DensityLowHigh, Params.FaceSelection);
+				UE::Chaos::ClothAsset::Private::RemeshSeams(DynamicMesh, Seams, TargetEdgeLength, DensityMapLayer, Params.DensityLowHigh, ActiveSelection);
 			}
 
 			// Also remesh the open boundaries that are not constrained by seams
 			for (int RemeshPass = 0; RemeshPass < Params.SeamRemeshIterations; ++RemeshPass)
 			{
-				UE::Chaos::ClothAsset::Private::RemeshBoundaries(DynamicMesh, Seams, TargetEdgeLength, DensityMapLayer, Params.DensityLowHigh, Params.FaceSelection);
+				UE::Chaos::ClothAsset::Private::RemeshBoundaries(DynamicMesh, Seams, TargetEdgeLength, DensityMapLayer, Params.DensityLowHigh, ActiveSelection);
 			}
 		}
 
@@ -1896,7 +1977,7 @@ namespace UE::Chaos::ClothAsset::Private
 			RemeshParams.DensityMapName = Params.DensityMapName;
 			RemeshParams.DensityLowHigh = Params.DensityLowHigh;
 			RemeshParams.CompactMaps = &CompactMaps;
-			RemeshParams.FaceSelection = Params.FaceSelection;
+			RemeshParams.FaceSelection = ActiveSelection;
 
 			const bool bSuccess = UE::Chaos::ClothAsset::Private::Remesh(DynamicMesh, RemeshParams, Seams);
 			check(bSuccess);
@@ -2219,7 +2300,7 @@ FChaosClothAssetRemeshNode_v2::FChaosClothAssetRemeshNode_v2(const UE::Dataflow:
 	RegisterOutputConnection(&Collection, &Collection);
 }
 
-void FChaosClothAssetRemeshNode_v2::GetSimSelectionFromContext(UE::Dataflow::FContext& Context, const TSharedRef<FManagedArrayCollection>& ClothCollection, const FString& SimDensityMap, TSet<int32>& OutSelection) const
+bool FChaosClothAssetRemeshNode_v2::GetSimSelectionFromContext(UE::Dataflow::FContext& Context, const TSharedRef<FManagedArrayCollection>& ClothCollection, const FString& SimDensityMap, TSet<int32>& OutSelection) const
 {
 	using namespace UE::Chaos::ClothAsset;
 
@@ -2236,8 +2317,9 @@ void FChaosClothAssetRemeshNode_v2::GetSimSelectionFromContext(UE::Dataflow::FCo
 				FText::Format(LOCTEXT("SimSelection_NotFound", "Invalid input sim mesh selection \"{0}\" "),
 					FText::FromName(SimTriangleSelectionName))
 				, this);
+			break;
 		}
-		break;
+		return true;
 	}
 	case EChaosClothAssetRemeshSelectionSource::DensityMapInput:
 	{
@@ -2259,13 +2341,17 @@ void FChaosClothAssetRemeshNode_v2::GetSimSelectionFromContext(UE::Dataflow::FCo
 					OutSelection.Add(FaceIndex);
 				}
 			}
+
+			return true;
 		}
 		break;
 	}
 	}
+
+	return false;
 }
 
-void FChaosClothAssetRemeshNode_v2::GetRenderSelectionFromContext(UE::Dataflow::FContext& Context, const TSharedRef<FManagedArrayCollection>& ClothCollection, const FString& RenderDensityMap, TSet<int32>& OutSelection) const
+bool FChaosClothAssetRemeshNode_v2::GetRenderSelectionFromContext(UE::Dataflow::FContext& Context, const TSharedRef<FManagedArrayCollection>& ClothCollection, const FString& RenderDensityMap, TSet<int32>& OutSelection) const
 {
 	using namespace UE::Chaos::ClothAsset;
 
@@ -2282,8 +2368,9 @@ void FChaosClothAssetRemeshNode_v2::GetRenderSelectionFromContext(UE::Dataflow::
 				FText::Format(LOCTEXT("RenderSelection_NotFound", "Invalid input render mesh selection \"{0}\" "),
 					FText::FromName(RenderTriangleSelectionName))
 				, this);
+			break;
 		}
-		break;
+		return true;
 	}
 	case EChaosClothAssetRemeshSelectionSource::DensityMapInput:
 	{
@@ -2305,10 +2392,14 @@ void FChaosClothAssetRemeshNode_v2::GetRenderSelectionFromContext(UE::Dataflow::
 					OutSelection.Add(FaceIndex);
 				}
 			}
+
+			return true;
 		}
 		break;
 	}
 	}
+
+	return false;
 }
 void FChaosClothAssetRemeshNode_v2::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
 {
@@ -2378,14 +2469,14 @@ void FChaosClothAssetRemeshNode_v2::Evaluate(UE::Dataflow::FContext& Context, co
 					Private::EmptySimSelections(OutputClothCollection);
 
 					TSet<int32> SimFaceSelection;
-					GetSimSelectionFromContext(Context, ClothCollection, SimDensityMapName, SimFaceSelection);
+					const bool bHasSimFaceSelection = GetSimSelectionFromContext(Context, ClothCollection, SimDensityMapName, SimFaceSelection);
 
 					Private::FRemeshSimMeshParams Params;
 					Params.Iterations = IterationsSim;
 					Params.Smoothing = SmoothingSim;
 					Params.DensityMapName = SimDensityMapName;
 					Params.DensityLowHigh = FVector2f(DensityMapSim.Low / 100.0f, DensityMapSim.High / 100.0f);
-					Params.FaceSelection = &SimFaceSelection;
+					Params.FaceSelection = bHasSimFaceSelection ? &SimFaceSelection : nullptr;
 
 					TOptional<FText> WarningMsg;
 					Private::RemeshSimMesh(ClothCollection, Params, OutputClothCollection, WarningMsg);
@@ -2402,7 +2493,7 @@ void FChaosClothAssetRemeshNode_v2::Evaluate(UE::Dataflow::FContext& Context, co
 				Private::EmptyRenderSelections(OutputClothCollection);
 
 				TSet<int32> RenderFaceSelection;
-				GetRenderSelectionFromContext(Context, ClothCollection, RenderDensityMapName, RenderFaceSelection);
+				const bool bHasRenderFaceSelection = GetRenderSelectionFromContext(Context, ClothCollection, RenderDensityMapName, RenderFaceSelection);
 
 				Private::FRemeshRenderMeshParams Params;
 				Params.RemeshMethod = RemeshMethodRender;
@@ -2413,7 +2504,7 @@ void FChaosClothAssetRemeshNode_v2::Evaluate(UE::Dataflow::FContext& Context, co
 				Params.DensityMapName = RenderDensityMapName;
 				Params.DensityLowHigh = FVector2f(DensityMapRender.Low / 100.0f, DensityMapRender.High / 100.0f);
 				Params.TargetPercent = TargetPercentRender;
-				Params.FaceSelection = &RenderFaceSelection;
+				Params.FaceSelection = bHasRenderFaceSelection ? &RenderFaceSelection : nullptr;
 
 				Private::RemeshRenderMesh(ClothCollection, Params, OutputClothCollection);
 			}
