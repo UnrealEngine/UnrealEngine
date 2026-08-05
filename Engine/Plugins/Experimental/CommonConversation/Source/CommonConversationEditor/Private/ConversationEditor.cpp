@@ -534,15 +534,15 @@ TSharedRef<class SWidget> FConversationEditor::OnGetDebuggerActorsMenu()
  			}
  		}
 
-		// Failsafe when no actor match
-// 		if (MatchingInstances.Num() == 0)
-// 		{
-// 			const FText ActorDesc = LOCTEXT("NoMatchForDebug","Can't find matching actors");
-// 			TWeakObjectPtr<UConversationComponent> InstancePtr;
-// 
-// 			FUIAction ItemAction(FExecuteAction::CreateSP(this, &FConversationEditor::OnDebuggerActorSelected, InstancePtr));
-// 			MenuBuilder.AddMenuEntry(ActorDesc, TAttribute<FText>(), FSlateIcon(), ItemAction);
-// 		}
+		// Failsafe when no active conversation matches this asset
+		if (MatchingInstances.Num() == 0)
+		{
+			const FText ActorDesc = LOCTEXT("NoMatchForDebug", "Can't find any active conversations");
+			TWeakObjectPtr<UConversationInstance> InstancePtr;
+
+			FUIAction ItemAction(FExecuteAction::CreateSP(this, &FConversationEditor::OnDebuggerActorSelected, InstancePtr));
+			MenuBuilder.AddMenuEntry(ActorDesc, TAttribute<FText>(), FSlateIcon(), ItemAction);
+		}
 	}
 
 	return MenuBuilder.MakeWidget();
