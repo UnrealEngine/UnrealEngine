@@ -63,7 +63,7 @@ SNetStatsCountersView::~SNetStatsCountersView()
 BEGIN_SLATE_FUNCTION_BUILD_OPTIMIZATION
 void SNetStatsCountersView::Construct(const FArguments& InArgs, TWeakPtr<SNetworkingProfilerWindow> InProfilerWindow)
 {
-	ProfilerWindow = InProfilerWindow;
+	ProfilerWindowWeakPtr = InProfilerWindow;
 
 	SAssignNew(ExternalScrollbar, SScrollBar)
 	.AlwaysShowScrollbar(true);

@@ -104,9 +104,9 @@ protected:
 	void InsightsManager_OnSessionChanged();
 
 protected:
-	TWeakPtr<SNetworkingProfilerWindow> ProfilerWindow;
+	TWeakPtr<SNetworkingProfilerWindow> ProfilerWindowWeakPtr;
 	TSharedPtr<FTable> Table;
-	TSharedPtr<const TraceServices::IAnalysisSession>/*Weak*/ Session;
+	TSharedPtr<const TraceServices::IAnalysisSession> Session;
 
 	TSharedPtr<SListView<FNetWasteNodePtr>> ListView;
 	TSharedPtr<SHeaderRow> ListHeaderRow;

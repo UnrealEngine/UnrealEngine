@@ -118,7 +118,6 @@ namespace NetWaste_Private
 		TSharedPtr<FTable> Table;
 		FNetWasteNodePtr NodePtr;
 	};
-
 }
 
 SNetworkWasteView::SNetworkWasteView()
@@ -139,7 +138,7 @@ SNetworkWasteView::~SNetworkWasteView()
 BEGIN_SLATE_FUNCTION_BUILD_OPTIMIZATION
 void SNetworkWasteView::Construct(const FArguments& InArgs, TWeakPtr<SNetworkingProfilerWindow> InProfilerWindow)
 {
-	ProfilerWindow = InProfilerWindow;
+	ProfilerWindowWeakPtr = InProfilerWindow;
 
 	SAssignNew(ExternalScrollbar, SScrollBar).AlwaysShowScrollbar(true);
 
