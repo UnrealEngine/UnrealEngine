@@ -205,7 +205,14 @@ namespace UE::AIE::TimePosing::ViewportMenu::Private
 			InLabel, bNoIndent, bSearchable, bNoPadding, InTooltip);
 	}
 
-	/** Check entry that flips a bool settings property. */
+	/**
+	 * Checkbox entry that flips a bool settings property.
+	 *
+	 * ToggleButton, not Check: Check builds a bare SImage on the Menu.Check style, whose unchecked
+	 * brush is FSlateNoResource, so the row renders as empty space when the value is false. ToggleButton
+	 * gets a real SCheckBox on Menu.CheckBox, which has a rounded-box background and reads as a
+	 * checkbox in both states.
+	 */
 	FToolMenuEntry CreateBoolProperty(UTimePosingSettings* InSettings, FName InPropertyName, FName InEntryName, const FText& InLabel, const FText& InTooltip)
 	{
 		FUIAction Action;
@@ -224,7 +231,7 @@ namespace UE::AIE::TimePosing::ViewportMenu::Private
 				return Binding.GetCurrentValue<bool>(*InSettings) ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
 			});
 
-		return FToolMenuEntry::InitMenuEntry(InEntryName, InLabel, InTooltip, FSlateIcon(), Action, EUserInterfaceActionType::Check);
+		return FToolMenuEntry::InitMenuEntry(InEntryName, InLabel, InTooltip, FSlateIcon(), Action, EUserInterfaceActionType::ToggleButton);
 	}
 
 	FToolMenuEntry CreateFalloffRadio(UTimePosingSettings* InSettings, ETimePosingFalloff InFalloff, FName InEntryName, const FText& InLabel, const FText& InTooltip)

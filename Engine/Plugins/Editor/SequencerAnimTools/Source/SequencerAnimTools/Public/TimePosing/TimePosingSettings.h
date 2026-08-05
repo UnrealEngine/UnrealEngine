@@ -60,7 +60,7 @@ public:
 	 * changes, preserving the relative offsets between them. When false the anchors stay
 	 * where the user placed them.
 	 */
-	UPROPERTY(config, EditAnywhere, Category="Time Posing")
+	UPROPERTY(config, EditAnywhere, Category="Time Posing", meta=(DisplayName="Link Time Posing to Current Frame"))
 	bool bCenterOnCurrentFrame = true;
 
 	/**

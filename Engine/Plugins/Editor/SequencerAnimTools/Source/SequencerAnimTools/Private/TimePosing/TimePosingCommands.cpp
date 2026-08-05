@@ -15,7 +15,7 @@ namespace UE::AIE::TimePosing
 			FInputChord());
 
 		UI_COMMAND(ToggleCenterOnCurrentFrame,
-			"Center On Current Frame",
+			"Link Time Posing to Current Frame",
 			"Slide the four Time Posing anchors with the current time, preserving the gaps between them.",
 			EUserInterfaceActionType::ToggleButton,
 			FInputChord());
