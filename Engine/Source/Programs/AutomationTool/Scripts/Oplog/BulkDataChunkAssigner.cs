@@ -391,6 +391,7 @@ namespace AutomationScripts.Oplog
 			Log.Logger.LogInformation("IoChunks created: {Count}", totals.CreatedIoChunkCount);
 			Log.Logger.LogInformation("IoChunks defunct: {Count}", totals.DefunctIoChunkCount);
 			Log.Logger.LogInformation("IoChunks empty: {Count}", totals.EmptyIoChunkCount);
+			Log.Logger.LogInformation("Bulkdata payloads stripped of their duplicate non optional flag: {Count}", totals.StrippedDuplicatePayloadCount);
 
 			Log.Logger.LogInformation("Container assignment breakdown:");
 			// Note that these are IoChunk counts rather than payload counts, as a cooked IoChunk that was handed

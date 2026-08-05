@@ -22,6 +22,7 @@ namespace AutomationScripts.Oplog
 	/// <param name="CreatedIoChunkCount">IoChunks that were newly created during the assignment process and did not exist at cook time.</param>
 	/// <param name="DefunctIoChunkCount">IoChunks that have had all data removed as part of the assignment process and will not be written to containers.</param>
 	/// <param name="EmptyIoChunkCount">Empty IoChunks that were never assigned data during cooking.</param>
+	/// <param name="StrippedDuplicatePayloadCount">The number of bulkdata payloads that had the duplicate non optional flag removed due to IoChunk splitting.</param>
 	public readonly record struct IoChunkAssignerResult(
 		int FileCount,
 		int BulkDataPayloadCount,
@@ -30,7 +31,8 @@ namespace AutomationScripts.Oplog
 		int ModifiedIoChunkCount,
 		int CreatedIoChunkCount,
 		int DefunctIoChunkCount,
-		int EmptyIoChunkCount)
+		int EmptyIoChunkCount,
+		int StrippedDuplicatePayloadCount)
 	{
 		/// <summary>Whether any of the package's bulkdata had to be rebuilt into new IoChunks.</summary>
 		public bool WasSplit => ModifiedIoChunkCount + CreatedIoChunkCount > 0;
@@ -46,7 +48,8 @@ namespace AutomationScripts.Oplog
 				ModifiedIoChunkCount + other.ModifiedIoChunkCount,
 				CreatedIoChunkCount + other.CreatedIoChunkCount,
 				DefunctIoChunkCount + other.DefunctIoChunkCount,
-				EmptyIoChunkCount + other.EmptyIoChunkCount);
+				EmptyIoChunkCount + other.EmptyIoChunkCount,
+				StrippedDuplicatePayloadCount + other.StrippedDuplicatePayloadCount);
 		}
 	}
 
@@ -201,6 +204,8 @@ namespace AutomationScripts.Oplog
 			// FIoChunkId, so each type starts again from the default value.
 			Dictionary<(int PackageFileIndex, IoChunkType ChunkType), int> nextCookedIndex = new();
 
+			int strippedDuplicatePayloadCount = 0;
+
 			foreach (ResolvedPayload resolved in payloads)
 			{
 				CbObjectId cookedChunkId = resolved.Payload.ChunkId.AsObjectId;
@@ -212,7 +217,10 @@ namespace AutomationScripts.Oplog
 					// to carry its entry through.
 					if (requiresSplit[resolved.PackageFileIndex])
 					{
-						PreservePayloadMapEntry(packageIoChunks[resolved.PackageFileIndex], resolved);
+						if (PreservePayloadMapEntry(packageIoChunks[resolved.PackageFileIndex], resolved))
+						{
+							strippedDuplicatePayloadCount++;
+						}
 					}
 
 					continue;
@@ -235,7 +243,10 @@ namespace AutomationScripts.Oplog
 						bulkDataIoChunkOrder.Add((resolved.Target, rebuiltIoChunk));
 					}
 
-					AssignPayloadToIoChunk(packageIoChunks[resolved.PackageFileIndex], rebuiltIoChunk, resolved.Payload);
+					if (AssignPayloadToIoChunk(packageIoChunks[resolved.PackageFileIndex], rebuiltIoChunk, resolved.Payload))
+					{
+						strippedDuplicatePayloadCount++;
+					}
 				}
 				else if (!unmodifiedIoChunks.ContainsKey(cookedChunkId))
 				{
@@ -280,7 +291,8 @@ namespace AutomationScripts.Oplog
 				modifiedIoChunkCount,
 				rebuiltIoChunks.Count - modifiedIoChunkCount,
 				replacedCookedChunkIds.Count - modifiedIoChunkCount,
-				CountEmptyIoChunks(payloadBytesByChunkId));
+				CountEmptyIoChunks(payloadBytesByChunkId),
+				strippedDuplicatePayloadCount);
 		}
 
 		// -----------------------------------------------------------------------------
@@ -290,6 +302,8 @@ namespace AutomationScripts.Oplog
 		private const string UfsPrefix = "../../../";
 
 		private const int NotFound = -1;
+
+		private const long NoDuplicateOffset = -1;
 
 		/// <summary>An assigned payload paired with the values decoded from its FIoChunkId.</summary>
 		private readonly record struct ResolvedPayload(BulkDataPayloadMetaData Payload, BulkDataIoChunkId ChunkId, int PackageFileIndex, ContainerChunk Target);
@@ -444,16 +458,18 @@ namespace AutomationScripts.Oplog
 
 		/// <summary>
 		/// Appends a payload to the end of an IoChunk and patches the package's bulkdata map to point at its new
-		/// home. Flags are copied untouched so it stays the kind of bulkdata it was cooked as, and the cooked
-		/// index is read back out of the IoChunk's own FIoChunkId so the two can never disagree.
+		/// home. Flags are copied so it stays the kind of bulkdata it was cooked as although it is possible for
+		/// the duplicate non optional flag to be stripped. The cooked index is read back out of the
+		/// IoChunk's own FIoChunkId so the two can never disagree.
 		/// </summary>
-		private static void AssignPayloadToIoChunk(ContainerChunkFile packageIoChunk, ContainerChunkFile bulkDataIoChunk, BulkDataPayloadMetaData payload)
+		/// <returns>Whether the payload had a duplicated non optional flag removed.</returns>
+		private static bool AssignPayloadToIoChunk(ContainerChunkFile packageIoChunk, ContainerChunkFile bulkDataIoChunk, BulkDataPayloadMetaData payload)
 		{
 			packageIoChunk.BulkDataMap.Add(new BulkDataMapEntry(
 				bulkDataIoChunk.Size,
-				-1,
+				NoDuplicateOffset,
 				payload.Size,
-				payload.Flags,
+				StripDuplicateNonOptionalPayload(payload.Flags),
 				new IoChunkId(bulkDataIoChunk.ChunkId).AsBulkData.BulkDataCookedIndex.Value));
 
 			// An empty payload has no bytes to gather, and the map entry above already points at the right
@@ -468,21 +484,37 @@ namespace AutomationScripts.Oplog
 
 				bulkDataIoChunk.Size += payload.Size;
 			}
+
+			return payload.IsDuplicateNonOptional;
 		}
 
 		/// <summary>
-		/// Copies a payload's cooked bulkdata map entry through unchanged, for payloads belonging to an empty
-		/// IoChunk. They are not moving anywhere but their slot in the map still has to be filled. This is the
-		/// one entry that keeps its duplicate offset, the point being to leave it exactly as cooked.
+		/// Copies a payload's cooked bulkdata map entry while attempting to preserve the existing values. Typically
+		/// this will be used for payload entries representing 0 size payloads, which can't be assigned anywhere but
+		/// take up space in the bulkdata map and need to be included in the patching.
+		/// Note that the duplicate non optional flag can still be stripped if required.
 		/// </summary>
-		private static void PreservePayloadMapEntry(ContainerChunkFile packageIoChunk, ResolvedPayload resolved)
+		/// <returns>Whether the payload had to give up its duplicate non optional payload flag.</returns>
+		private static bool PreservePayloadMapEntry(ContainerChunkFile packageIoChunk, ResolvedPayload resolved)
 		{
+			bool isDuplicateNonOptional = resolved.Payload.IsDuplicateNonOptional;
+
 			packageIoChunk.BulkDataMap.Add(new BulkDataMapEntry(
 				resolved.Payload.Offset,
-				resolved.Payload.DuplicateOffset,
+				isDuplicateNonOptional ? NoDuplicateOffset : resolved.Payload.DuplicateOffset,
 				resolved.Payload.Size,
-				resolved.Payload.Flags,
+				StripDuplicateNonOptionalPayload(resolved.Payload.Flags),
 				resolved.ChunkId.BulkDataCookedIndex.Value));
+
+			return isDuplicateNonOptional;
+		}
+
+		/// <summary>
+		/// Removes BulkDataFlags.DuplicateNonOptionalPayload from the provided BulkDataFlags and then returns it.
+		/// </summary>
+		private static BulkDataFlags StripDuplicateNonOptionalPayload(BulkDataFlags flags)
+		{
+			return flags & ~BulkDataFlags.DuplicateNonOptionalPayload;
 		}
 
 		/// <summary>
