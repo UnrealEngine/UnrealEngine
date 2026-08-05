@@ -2387,9 +2387,11 @@ static FValueRef BuildTextureSample(MIR::FEmitter& Em, UMaterialExpressionTextur
 	}
 	else
 	{
-		// Automatic view mip bias is not supported on mobile or non-2D textures.
+		// Automatic view mip bias is not supported on mobile or non-2D textures, and only on surface/decal materials.
+		const EMaterialDomain MaterialDomain = Em.GetBaseMaterial()->MaterialDomain;
 		if (Em.GetFeatureLevel() < ERHIFeatureLevel::SM5
-			|| !(TextureType & (MCT_Texture2D | MCT_TextureVirtual | MCT_TextureMeshPaint)))
+			|| !(TextureType & (MCT_Texture2D | MCT_TextureVirtual | MCT_TextureMeshPaint))
+			|| (MaterialDomain != MD_Surface && MaterialDomain != MD_DeferredDecal))
 		{
 			bAutomaticViewMipBias = false;
 		}
