@@ -286,24 +286,25 @@ IntrinsicInstWrites WritesForIntrinsicInst(IntrinsicInst& I, GetTLIFn GetTLI)
 
 	switch (I.getIntrinsicID())
 	{
-	case Intrinsic::prefetch:
-	case Intrinsic::trap:
-	case Intrinsic::debugtrap:
 	case Intrinsic::assume:
-	case Intrinsic::lifetime_start:
+	case Intrinsic::dbg_assign:
+	case Intrinsic::dbg_declare:
+	case Intrinsic::dbg_label:
+	case Intrinsic::dbg_value:
+	case Intrinsic::debugtrap:
+	case Intrinsic::experimental_noalias_scope_decl:
+	case Intrinsic::fake_use:
+	case Intrinsic::invariant_end:
+	case Intrinsic::invariant_start:
 	case Intrinsic::lifetime_end:
-	case Intrinsic::stacksave:
+	case Intrinsic::lifetime_start:
+	case Intrinsic::prefetch:
 	case Intrinsic::stackrestore:
+	case Intrinsic::stacksave:
+	case Intrinsic::trap:
 	case Intrinsic::vacopy:
 	case Intrinsic::vaend:
 	case Intrinsic::vastart:
-	case Intrinsic::dbg_declare:
-	case Intrinsic::dbg_value:
-	case Intrinsic::dbg_assign:
-	case Intrinsic::dbg_label:
-	case Intrinsic::invariant_start:
-	case Intrinsic::invariant_end:
-	case Intrinsic::experimental_noalias_scope_decl:
 	case Intrinsic::X86Intrinsics::x86_sse2_pause:
 		return UninterestingWrite::BenignInstruction;
 		
