@@ -2,7 +2,12 @@
 
 #pragma once
 
+#include "Containers/Array.h"
 #include "IDetailCustomization.h"
+#include "UObject/WeakObjectPtrTemplates.h"
+
+class IDetailCategoryBuilder;
+class UCompositeDepthMeshComponent;
 
 /**
  * Customization for the composite depth mesh component.
@@ -19,5 +24,8 @@ public:
 	// End of IDetailCustomization interface
 
 private:
+	/** Add the Generate Grid Mesh warning row, shown only while a component's mesh does not match its GridResolution. */
+	static void AddGenerateGridMeshRow(IDetailCategoryBuilder& Category, const TArray<TWeakObjectPtr<UCompositeDepthMeshComponent>>& Components);
+
 	TWeakPtr<IDetailLayoutBuilder> CachedDetailBuilder;
 };

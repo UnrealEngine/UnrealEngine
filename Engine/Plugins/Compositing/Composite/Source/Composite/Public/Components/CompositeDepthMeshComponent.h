@@ -33,12 +33,37 @@ public:
 	//~ End UActorComponent interface
 
 #if WITH_EDITOR
+	/**
+	 * Does the assigned mesh's layout match GridResolution? Inferred from the asset name, where generation
+	 * records the resolution. False for a generated grid built for another resolution, legacy uniform ones
+	 * included, and for no mesh at all. A mesh from anywhere else reports true: it is an intentional override
+	 * whose layout this component has no say over.
+	 */
+	UE_API bool IsGridMeshUpToDate() const;
+
+	/**
+	 * Build the grid mesh for the current GridResolution and assign it. Nothing is generated at the default
+	 * resolution, which the plugin ships, or when a previously generated asset is found. Editing
+	 * GridResolution leaves the mesh stale until this runs: generation is too expensive to redo per keystroke.
+	 *
+	 * @return False, leaving the assigned mesh alone, when GridResolution is over the grid vertex budget or the
+	 *         asset could not be created. The reason is logged to LogComposite.
+	 */
+	UE_API bool GenerateGridMesh();
+
 	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 	UE_API virtual void PostTransacted(const FTransactionObjectEvent& InTransactionEvent) override;
 #endif
 
-	/* Planar grid mesh resolution. */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Composite")
+	/**
+	 * Planar grid mesh cell counts. Lower resolutions trade reconstruction detail for performance.
+	 *
+	 * Raise this to the depth texture resolution when the material samples depth with nearest filtering.
+	 * Vertices sit on cell centers, which coincide with texel centers only where the depth texture resolution
+	 * divided by this resolution is odd; the default is half the plate, an even factor of two, whose vertices
+	 * land back on texel boundaries where a nearest fetch resolves arbitrarily.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Composite", meta = (ClampMin = "1", UIMin = "1", ClampMax = "4096", UIMax = "4096"))
 	FIntVector2 GridResolution;
 
 	/* Depth texture sent to material. */
@@ -55,11 +80,6 @@ protected:
 private:
 	/* Convert material to MID and update its parameters. */
 	void UpdateMaterial();
-
-#if WITH_EDITOR
-	/* Generate our static grid mesh based on the resolution parameters. */
-	void GenerateGridMesh_Editor();
-#endif
 };
 
 #undef UE_API
