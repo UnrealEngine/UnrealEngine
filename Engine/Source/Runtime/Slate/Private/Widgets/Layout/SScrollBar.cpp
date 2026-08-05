@@ -8,13 +8,6 @@
 #include "Widgets/Layout/SBox.h"
 #include "Framework/Application/SlateApplication.h"
 
-static bool bMobileHideWhenNotInUse = false;
-static FAutoConsoleVariableRef CVarMobileHideWhenNotInUse(
-    TEXT("Scrollbar.MobileHideWhenNotInUse"),
-    bMobileHideWhenNotInUse,
-    TEXT("Whether scrollbar hides when not in use on mobile."),
-    ECVF_Default);
-
 SLATE_IMPLEMENT_WIDGET(SScrollBar)
 void SScrollBar::PrivateRegisterAttributes(FSlateAttributeInitializer& AttributeInitializer)
 {
@@ -41,9 +34,6 @@ void SScrollBar::Construct(const FArguments& InArgs)
 	EVerticalAlignment VerticalAlignment = Orientation == Orient_Vertical ? VAlign_Fill : VAlign_Center;
 
 	bHideWhenNotInUse = InArgs._HideWhenNotInUse;
-#if PLATFORM_UI_HAS_MOBILE_SCROLLBARS
-        bHideWhenNotInUse = bMobileHideWhenNotInUse;
-#endif
 	bPreventThrottling = InArgs._PreventThrottling;
 	ScrollbarDisabledVisibility = InArgs._ScrollbarDisabledVisibility;
 	bIsScrolling = false;
