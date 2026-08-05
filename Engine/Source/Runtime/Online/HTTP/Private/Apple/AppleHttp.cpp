@@ -781,6 +781,8 @@ void FAppleHttpRequest::FinishRequest()
 {
 	PostProcess();
 
+	CheckProgressDelegate();
+
 	TSharedPtr<FAppleHttpResponse> Response = StaticCastSharedPtr<FAppleHttpResponse>(ResponseCommon);
 	bool bSucceeded = (Response && Response->GetStatusFromDelegate() == EHttpRequestStatus::Succeeded);
 

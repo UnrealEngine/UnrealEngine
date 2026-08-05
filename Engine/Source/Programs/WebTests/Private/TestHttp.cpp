@@ -79,6 +79,34 @@ namespace HttpTestUtils
 
 		CHECK(bAllMatch);
 	};
+
+	// Returns a multipart/form-data body whose length is what an upload progress delegate should report as bytes sent.
+	static TArray<uint8> BuildMultipartUploadBody(const char* BoundaryLabel, uint32 InFileSize)
+	{
+		char* FileData = (char*)FMemory::Malloc(InFileSize + 1);
+		FMemory::Memset(FileData, 'd', InFileSize);
+		FileData[InFileSize] = '\0';
+
+		TArray<uint8> ContentData;
+		const int32 ContentMaxSize = InFileSize + 256/*max length of format string*/;
+		ContentData.Reserve(ContentMaxSize);
+		const int32 ContentLength = FCStringAnsi::Snprintf(
+			(char*)ContentData.GetData(),
+			ContentMaxSize,
+			"--%s\r\n"
+			"Content-Disposition: form-data; name=\"file\"; filename=\"bigfile.zip\"\r\n"
+			"Content-Type: application/octet-stream\r\n\r\n"
+			"%s\r\n"
+			"--%s--",
+			BoundaryLabel, FileData, BoundaryLabel);
+
+		FMemory::Free(FileData);
+
+		REQUIRE(ContentLength > 0);
+		REQUIRE(ContentLength < ContentMaxSize);
+		ContentData.SetNumUninitialized(ContentLength);
+		return ContentData;
+	}
 };
 
 TEST_CASE_METHOD(FHttpModuleTestFixture, "Shutdown http module without issue when there are ongoing upload http requests.", HTTP_TAG)
@@ -1203,36 +1231,14 @@ TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Can download big file exceeds 3
 TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Streaming http upload from memory", HTTP_TAG)
 {
 	TSharedRef<IHttpRequest> HttpRequest = CreateRequest();
-	HttpRequest->SetURL(FString::Format(TEXT("{0}/streaming_upload_post"), { *UrlHttpTests() }));
+	HttpRequest->SetURL(UrlStreamUploadPost());
 	HttpRequest->SetVerb(TEXT("POST"));
 
 	const char* BoundaryLabel = "test_http_boundary";
 	HttpRequest->SetHeader(TEXT("Content-Type"), FString::Format(TEXT("multipart/form-data; boundary={0}"), { BoundaryLabel }));
 
 	// Data will be sent by chunks in http request
-	const uint32 FileSize = 10*1024*1024;
-	char* FileData = (char*)FMemory::Malloc(FileSize + 1);
-	FMemory::Memset(FileData, 'd', FileSize);
-	FileData[FileSize + 1] = '\0';
-
-	TArray<uint8> ContentData;
-	const int32 ContentMaxSize = FileSize + 256/*max length of format string*/;
-	ContentData.Reserve(ContentMaxSize);
-	const int32 ContentLength = FCStringAnsi::Snprintf(
-		(char*)ContentData.GetData(),
-		ContentMaxSize,
-		"--%s\r\n"
-		"Content-Disposition: form-data; name=\"file\"; filename=\"bigfile.zip\"\r\n"
-		"Content-Type: application/octet-stream\r\n\r\n"
-		"%s\r\n"
-		"--%s--",
-		BoundaryLabel, FileData, BoundaryLabel);
-
-	FMemory::Free(FileData);
-
-	CHECK(ContentLength > 0);
-	CHECK(ContentLength < ContentMaxSize);
-	ContentData.SetNumUninitialized(ContentLength);
+	TArray<uint8> ContentData = HttpTestUtils::BuildMultipartUploadBody(BoundaryLabel, 10*1024*1024);
 	HttpRequest->SetContent(MoveTemp(ContentData));
 
 	HttpRequest->OnProcessRequestComplete().BindLambda([](FHttpRequestPtr HttpRequest, FHttpResponsePtr HttpResponse, bool bSucceeded) {
@@ -1241,6 +1247,94 @@ TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Streaming http upload from memo
 		CHECK(HttpResponse->GetResponseCode() == 200);
 	});
 	HttpRequest->ProcessRequest();
+}
+
+TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Http upload request progress reports all bytes sent", HTTP_TAG)
+{
+	TSharedRef<IHttpRequest> HttpRequest = CreateRequest();
+	HttpRequest->SetURL(UrlStreamUploadPost());
+	HttpRequest->SetVerb(TEXT("POST"));
+
+	const char* BoundaryLabel = "test_http_boundary";
+	HttpRequest->SetHeader(TEXT("Content-Type"), FString::Format(TEXT("multipart/form-data; boundary={0}"), { BoundaryLabel }));
+
+	TArray<uint8> ContentData = HttpTestUtils::BuildMultipartUploadBody(BoundaryLabel, 10*1024*1024);
+	const uint64 ExpectedBytesToSend = static_cast<uint64>(ContentData.Num());
+	HttpRequest->SetContent(MoveTemp(ContentData));
+
+	uint64 LastBytesSent = 0;
+	uint64 LastBytesReceived = 0;
+	bool bFirstCallback = true;
+	bool bDuplicateBytesValuesReported = false;
+
+	HttpRequest->OnRequestProgress64().BindLambda(
+		[&LastBytesSent, &LastBytesReceived, &bFirstCallback, &bDuplicateBytesValuesReported](FHttpRequestPtr /*Request*/, uint64 BytesSent, uint64 BytesReceived) {
+			if (!bFirstCallback && BytesSent == LastBytesSent && BytesReceived == LastBytesReceived)
+			{
+				bDuplicateBytesValuesReported = true;
+			}
+			bFirstCallback = false;
+			LastBytesSent = BytesSent;
+			LastBytesReceived = BytesReceived;
+		});
+
+	HttpRequest->OnProcessRequestComplete().BindLambda(
+		[](FHttpRequestPtr HttpRequest, FHttpResponsePtr HttpResponse, bool bSucceeded) {
+			CHECK(bSucceeded);
+			REQUIRE(HttpResponse != nullptr);
+			CHECK(HttpResponse->GetResponseCode() == 200);
+		});
+
+	HttpRequest->ProcessRequest();
+
+	WaitUntilAllHttpRequestsComplete();
+
+	CHECK(LastBytesSent == ExpectedBytesToSend);
+	CHECK(!bDuplicateBytesValuesReported);
+}
+
+TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Http download request progress reports all bytes received", HTTP_TAG)
+{
+	const uint32 Chunks = 4;
+	const uint32 ChunkSize = 1024 * 1024;
+	const uint64 ExpectedBytesToReceive = static_cast<uint64>(Chunks) * ChunkSize;
+
+	TSharedRef<IHttpRequest> HttpRequest = CreateRequest();
+	HttpRequest->SetURL(UrlStreamDownload(Chunks, ChunkSize));
+	HttpRequest->SetVerb(TEXT("GET"));
+
+	uint64 LastBytesReceived = 0;
+	uint64 MaxBytesSent = 0;
+	bool bFirstCallback = true;
+	bool bDuplicateBytesReceivedReported = false;
+
+	HttpRequest->OnRequestProgress64().BindLambda(
+		[&LastBytesReceived, &MaxBytesSent, &bFirstCallback, &bDuplicateBytesReceivedReported](FHttpRequestPtr /*Request*/, uint64 BytesSent, uint64 BytesReceived) {
+			if (!bFirstCallback && BytesReceived == LastBytesReceived)
+			{
+				bDuplicateBytesReceivedReported = true;
+			}
+			bFirstCallback = false;
+			LastBytesReceived = BytesReceived;
+
+			MaxBytesSent = FMath::Max(MaxBytesSent, BytesSent);
+		});
+
+	HttpRequest->OnProcessRequestComplete().BindLambda(
+		[ExpectedBytesToReceive](FHttpRequestPtr HttpRequest, FHttpResponsePtr HttpResponse, bool bSucceeded) {
+			CHECK(bSucceeded);
+			REQUIRE(HttpResponse != nullptr);
+			CHECK(HttpResponse->GetResponseCode() == 200);
+			CHECK(HttpResponse->GetContentLength() == ExpectedBytesToReceive);
+		});
+
+	HttpRequest->ProcessRequest();
+
+	WaitUntilAllHttpRequestsComplete();
+
+	CHECK(LastBytesReceived == ExpectedBytesToReceive);
+	CHECK(MaxBytesSent == 0);
+	CHECK(!bDuplicateBytesReceivedReported);
 }
 
 class FTestHttpUploadStream final : public FArchive
@@ -1917,6 +2011,58 @@ TEST_CASE_METHOD(FWaitThreadedHttpFixture, "Http download request progress callb
 	ThreadedHttpRunnable.StartTestHttpThread(true/*bBlockGameThread*/);
 
 	CHECK(bRequestProgressTriggered);
+}
+
+TEST_CASE_METHOD(FWaitThreadedHttpFixture, "Http upload request progress callback can be received in http thread", HTTP_TAG)
+{
+	std::atomic<bool> bRequestProgressTriggered = false;
+	std::atomic<bool> bPartialBytesSentReported = false;
+	ThreadedHttpRunnable.OnRunFromThread().BindLambda([this, &bRequestProgressTriggered, &bPartialBytesSentReported]() {
+		TSharedRef<IHttpRequest> HttpRequest = CreateRequest();
+		HttpRequest->SetURL(UrlStreamUploadPost());
+		HttpRequest->SetVerb(TEXT("POST"));
+
+		const char* BoundaryLabel = "test_http_boundary";
+		HttpRequest->SetHeader(TEXT("Content-Type"), FString::Format(TEXT("multipart/form-data; boundary={0}"), { BoundaryLabel }));
+
+		TArray<uint8> ContentData = HttpTestUtils::BuildMultipartUploadBody(BoundaryLabel, 10*1024*1024);
+		const uint64 ExpectedBytesToSend = static_cast<uint64>(ContentData.Num());
+		HttpRequest->SetContent(MoveTemp(ContentData));
+
+		HttpRequest->SetDelegateThreadPolicy(EHttpRequestDelegateThreadPolicy::CompleteOnHttpThread);
+		HttpRequest->OnRequestProgress64().BindLambda([this, &bRequestProgressTriggered, &bPartialBytesSentReported, ExpectedBytesToSend](FHttpRequestPtr Request, uint64 BytesSent, uint64 /*BytesReceived*/) {
+			if (!bRequestProgressTriggered)
+			{
+				// Only do these checks once, because when http request complete, this callback also get triggered
+				CHECK(BytesSent > 0);
+				CHECK(BytesSent <= ExpectedBytesToSend);
+				CHECK(!IsInGameThread());
+				CHECK(Request->GetStatus() == EHttpRequestStatus::Processing);
+				bRequestProgressTriggered = true;
+			}
+
+			if (BytesSent > 0 && BytesSent < ExpectedBytesToSend)
+			{
+				bPartialBytesSentReported = true;
+			}
+		});
+		HttpRequest->OnProcessRequestComplete().BindLambda([this](FHttpRequestPtr /*HttpRequest*/, FHttpResponsePtr /*HttpResponse */, bool bSucceeded) {
+			CHECK(bSucceeded);
+			ThreadedHttpRunnable.UnblockGameThread();
+		});
+
+		HttpRequest->ProcessRequest();
+	});
+
+	ThreadedHttpRunnable.StartTestHttpThread(true/*bBlockGameThread*/);
+
+	CHECK(bRequestProgressTriggered);
+
+#if !PLATFORM_APPLE
+	// Non-Apple platforms push a progress event per upload chunk, so a mid-transfer sample must exist.
+	// Apple polls the byte counter on a tick and coalesces to the full count on fast loopback sends.
+	CHECK(bPartialBytesSentReported);
+#endif
 }
 
 TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Http request pre check will fail", HTTP_TAG)

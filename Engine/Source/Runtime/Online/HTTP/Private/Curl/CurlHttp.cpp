@@ -410,7 +410,14 @@ size_t FCurlHttpRequest::StaticUploadCallback(void* Ptr, size_t SizeInBlocks, si
 
 	// dispatch
 	FCurlHttpRequest* Request = reinterpret_cast<FCurlHttpRequest*>(UserData);
-	return Request->UploadCallback(Ptr, SizeInBlocks, BlockSizeInBytes);
+	size_t Result = Request->UploadCallback(Ptr, SizeInBlocks, BlockSizeInBytes);
+
+	if (Request->DelegateThreadPolicy == EHttpRequestDelegateThreadPolicy::CompleteOnHttpThread)
+	{
+		Request->CheckProgressDelegate();
+	}
+
+	return Result;
 }
 
 int FCurlHttpRequest::StaticSeekCallback(void* UserData, curl_off_t Offset, int Origin)
@@ -1158,6 +1165,7 @@ void FCurlHttpRequest::ClearInCaseOfRetry()
 
 	// Clear out response. If this is a re-used request, Response could point to a stale response until SetupRequestHttpThread is called
 	LastReportedBytesRead = 0;
+	LastReportedBytesSent = 0;
 	TotalBytesRead = 0;
 	bAnyHttpActivity = false;
 	bCurlRequestCompleted = false;
@@ -1233,7 +1241,7 @@ void FCurlHttpRequest::CheckProgressDelegate()
 	{
 		LastReportedBytesSent = CurrentBytesSent;
 		LastReportedBytesRead = CurrentBytesRead;
-		// Update response progress
+		// Update request and response progress
 		OnRequestProgress64().ExecuteIfBound(SharedThis(this), LastReportedBytesSent, LastReportedBytesRead);
 	}
 }
