@@ -6,8 +6,49 @@
 #include "uLang/Common/Text/Unicode.h"
 #include <string.h>
 
+#include "Misc/CoreMiscDefines.h"
+// UE_DISABLE_OPTIMIZATION
+
 namespace uLang
 {
+
+namespace Private
+{
+// Utility class between text range and index range,  
+struct STextRangeCounter
+{
+    STextRangeCounter(const CUTF8StringView& InSourceText):
+    SourceText(InSourceText),
+    It(SourceText.begin())
+    {}
+    
+    bool NotEnd() const {return It != SourceText.end();}
+    STextPosition Position() const {return {Row, Col};}
+    void Increment()
+    {
+        if (It != SourceText.end())
+        {
+            if (*It == '\n')
+            {
+                ++Row;
+                Col = 0;
+            }
+            else
+            {
+                ++Col;
+            }
+            ++It; 
+            ++Counter;
+        }
+    }
+    uint32_t Row = 0;
+    uint32_t Col = 0;
+    uint32_t Counter = 0;
+
+    const CUTF8StringView& SourceText;
+    CUTF8StringView::UnicodeConstIterator It;
+};
+}
 
 bool SplitString(const char* ToSplit, const char* Delim, CUTF8StringView& OutLeft, CUTF8StringView& OutRight)
 {
@@ -58,53 +99,87 @@ CUTF8String ToUpper(const CUTF8StringView& Str)
         });
 }
 
-STextRange IndexRangeToTextRange(const SIdxRange& IndexRange, const CUTF8StringView& SourceText)
+STextRange IndexRangeToTextRange(const SIdxRange& InIndexRange, const CUTF8StringView& SourceText)
 {
-    SIdxRange InIndexRange(IndexRange);
-    if (!IndexRange.IsOrdered())
+    SIdxRange IndexRange(InIndexRange);
+    if (!InIndexRange.IsOrdered())
     {
-        InIndexRange = {IndexRange._End, IndexRange._Begin};
+        IndexRange = {InIndexRange._End, InIndexRange._Begin};
     }
-    STextRange Result = {0, 0, 0, 0};
+
+    if (SourceText.IsEmpty())
+    {
+        return {0, 0, 0, 0};
+    }
+    
+    Private::STextRangeCounter TextRangeCounter{SourceText};
+    for (; TextRangeCounter.NotEnd() && TextRangeCounter.Counter < IndexRange._Begin; TextRangeCounter.Increment())
+    {}
+
+    STextPosition StartTextRange = TextRangeCounter.Position();
+
+    for (; TextRangeCounter.NotEnd() && TextRangeCounter.Counter < IndexRange._End; TextRangeCounter.Increment())
+    {}
+    
+    STextPosition EndTextRange = TextRangeCounter.Position();
+    
+    if (InIndexRange.IsOrdered())
+    {
+        return {StartTextRange, EndTextRange};
+    }
+    else
+    {
+        return {EndTextRange, StartTextRange};
+    }
+}
+
+SIdxRange TextRangeToIndexRange(const STextRange& InTextRange, const CUTF8StringView& SourceText)
+{
+    STextRange TextRange(InTextRange);
+    if (!InTextRange.IsOrdered())
+    {
+        TextRange = {InTextRange.GetEnd(), InTextRange.GetBegin()};
+    }
+    
+    SIdxRange Result = {0, 0};
     if (SourceText.IsEmpty())
     {
         return Result;
     }
-    uint32_t StartRow = 0;
-    uint32_t StartCol = 0;
-    uint32_t Counter = 0;
-    for (auto It = SourceText.begin(); It != SourceText.end() && Counter < InIndexRange._Begin; ++It, ++Counter, ++StartCol)
+    
+    Private::STextRangeCounter TextRangeCounter{SourceText};
+    for (; TextRangeCounter.NotEnd() && TextRangeCounter.Position() < TextRange.GetBegin(); TextRangeCounter.Increment())
+    {}
+    
+    uint32_t StartIndex = TextRangeCounter.Counter;
+    for (; TextRangeCounter.NotEnd() && TextRangeCounter.Position() < TextRange.GetEnd(); TextRangeCounter.Increment())
+    {}
+    
+    uint32_t EndIndex = TextRangeCounter.Counter;
+
+    if (InTextRange.IsOrdered())
     {
-        // NOTE: (YiLiangSiew) This should naturally handle CRLF as well.
-        if (*It == '\n')
-        {
-            ++StartRow;
-            StartCol = 0;
-        }
-    }
-    Counter = InIndexRange._Begin;
-    uint32_t EndRow = StartRow;
-    uint32_t EndCol = StartCol;
-    const CUTF8StringView SubView(SourceText);
-    SubView.SubViewEnd(InIndexRange.GetLength());
-    for (auto It = SubView.begin(); It != SubView.end() && Counter < InIndexRange._End; ++It, ++Counter, ++EndCol)
-    {
-        if (*It == '\n')
-        {
-            ++EndRow;
-            EndCol = 0;
-        }
-    }
-    if (IndexRange.IsOrdered())
-    {
-        Result = {StartRow, StartCol, EndRow, EndCol};
+        Result = {StartIndex, EndIndex};
     }
     else
     {
-        Result = {EndRow, EndCol, StartRow, StartCol};
+        Result = {EndIndex, StartIndex};
     }
 
     return Result;
+}
+    
+uint32_t TextPositionToIndexPosition(const STextPosition& TextPosition, const CUTF8StringView& SourceText)
+{
+    if (SourceText.IsEmpty())
+    {
+        return 0;
+    }
+    
+    Private::STextRangeCounter TextRangeCounter{SourceText};
+    for (; TextRangeCounter.NotEnd() && TextRangeCounter.Position() < TextPosition; TextRangeCounter.Increment())
+    {}
+    return TextRangeCounter.Counter;
 }
 
 int32_t CountNumLeadingNewLines(const CUTF8StringView& Text)

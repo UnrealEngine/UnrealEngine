@@ -16,12 +16,14 @@ namespace uLang
     /**
      * Converts an index-based range of Unicode code points (start, end) to a row/column-based range (start row/column, end row/column).
      *
-     * @param IndexRange    The range of Unicode code points to convert.
+     * @param InIndexRange    The range of Unicode code points to convert.
      * @param SourceText    The full source text that corresponds to the range about to be converted.
      *
      * @return              A row-column range that is equivalent to the index-based range.
      */
-    ULANGCORE_API STextRange IndexRangeToTextRange(const SIdxRange& IndexRange, const CUTF8StringView& SourceText);
+    ULANGCORE_API STextRange IndexRangeToTextRange(const SIdxRange& InIndexRange, const CUTF8StringView& SourceText);
+    ULANGCORE_API SIdxRange TextRangeToIndexRange(const STextRange& InTextRange, const CUTF8StringView& SourceText);
+    ULANGCORE_API uint32_t TextPositionToIndexPosition(const STextPosition& TextPosition, const CUTF8StringView& SourceText);
 
     ULANGCORE_API int32_t CountNumLeadingNewLines(const CUTF8StringView& Text);
 
