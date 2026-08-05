@@ -938,6 +938,11 @@ bool UEntityElementWorldInterface::CanMoveElement(const FTypedElementHandle& InE
 		return false;
 	}
 
+	if (Entity->IsA<verse::level_entity>())
+	{
+		return false;
+	}
+
 	using namespace UE::Editor::DataStorage;
 	const ICompatibilityProvider* Compatibility = GetDataStorageFeature<ICompatibilityProvider>(CompatibilityFeatureName);
 	const ICoreProvider* DataStorage = GetDataStorageFeature<ICoreProvider>(StorageFeatureName);
@@ -1199,7 +1204,8 @@ void UEntityElementWorldInterface::NotifyMovementEnded(const FTypedElementHandle
 bool UEntityElementWorldInterface::CanDeleteElement(const FTypedElementHandle& InElementHandle)
 {
 	// TODO: Actors call GUnrealEd->CanDeleteActor(Actor) here, or allow it if they are marked as "editor preview actor"
-	return UE::EntityTypedElementSupport::GetEntity(InElementHandle) != nullptr;
+	const verse::entity* Entity = UE::EntityTypedElementSupport::GetEntity(InElementHandle);
+	return Entity && !Entity->IsA<verse::level_entity>();
 }
 
 bool UEntityElementWorldInterface::DeleteElements(TArrayView<const FTypedElementHandle> InElementHandles, UWorld* InWorld, UTypedElementSelectionSet* InSelectionSet, const FTypedElementDeletionOptions& InDeletionOptions)
@@ -1229,7 +1235,8 @@ bool UEntityElementWorldInterface::DeleteElements(TArrayView<const FTypedElement
 
 bool UEntityElementWorldInterface::CanDuplicateElement(const FTypedElementHandle& InElementHandle)
 {
-	return true;
+	const verse::entity* Entity = UE::EntityTypedElementSupport::GetEntity(InElementHandle);
+	return Entity && !Entity->IsA<verse::level_entity>();
 }
 
 void UEntityElementWorldInterface::DuplicateElements(TArrayView<const FTypedElementHandle> InElementHandles, UWorld* InWorld, const FVector& InLocationOffset, TArray<FTypedElementHandle>& OutNewElements)
@@ -1249,7 +1256,8 @@ void UEntityElementWorldInterface::DuplicateElements(TArrayView<const FTypedElem
 
 bool UEntityElementWorldInterface::CanCopyElement(const FTypedElementHandle& InElementHandle)
 {
-	return true;
+	const verse::entity* Entity = UE::EntityTypedElementSupport::GetEntity(InElementHandle);
+	return Entity && !Entity->IsA<verse::level_entity>();
 }
 
 void UEntityElementWorldInterface::CopyElements(TArrayView<const FTypedElementHandle> InElementHandles, FOutputDevice& Out)

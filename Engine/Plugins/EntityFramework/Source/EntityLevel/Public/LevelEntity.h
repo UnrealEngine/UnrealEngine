@@ -54,8 +54,6 @@ class level_entity : public entity
 	LEVEL_ENTITY_DEF();
 
 public:
-	level_entity();
-
 	virtual bool IsNameStableForNetworking() const override
 	{
 		// There is always a level_entity in every level and it is created using a deterministic name.

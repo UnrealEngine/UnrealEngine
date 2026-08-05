@@ -145,11 +145,6 @@ namespace EntitySyncQueriesLocals
 
 	bool ShouldHideBecauseEntityIsRoot(TNotNull<const verse::entity*> Entity)
 	{
-		if (UE::LevelEntityStatics::bShowLevelEntityInOutliner && Entity->IsA<verse::level_entity>())
-		{
-			return false;
-		}
-
 		return UE::SceneGraphUtil::IsTopRootEntityInWorld(Entity);
 	}
 

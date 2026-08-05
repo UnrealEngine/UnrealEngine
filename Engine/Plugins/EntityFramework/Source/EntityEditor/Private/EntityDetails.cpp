@@ -532,8 +532,9 @@ namespace UE::EntityDetails
 				return true;
 			}
 
-			if (Class->HasAnyClassFlags(CLASS_Hidden) && 
-				!UE::FPropertyBagRepository::IsPropertyBagPlaceholderType(Class)) // explicitly allow placeholders even though they're hidden
+			if (Class->HasAnyClassFlags(CLASS_Hidden) &&
+				!UE::FPropertyBagRepository::IsPropertyBagPlaceholderType(Class) && // explicitly allow placeholders even though they're hidden
+				!Class->IsChildOf<verse::level_entity>()) // the level_entity class is hidden, but its details are shown when selected via the world root row
 			{
 				DisconnectNode();
 				return true;

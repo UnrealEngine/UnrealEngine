@@ -6,15 +6,43 @@
 #include "EntityTypedElementSupport.h"
 #include "Columns/EntityIdentificationColumns.h"
 #include "DataStorage/Features.h"
+#include "DataStorage/MapKey.h"
 #include "Elements/Columns/TypedElementCompatibilityColumns.h"
 #include "Elements/Framework/EngineElementsLibrary.h"
 #include "Elements/Framework/TypedElementList.h"
 #include "Elements/Framework/TypedElementQueryBuilder.h"
+#include "Elements/Interfaces/TypedElementDataStorageCompatibilityInterface.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
+#include "Engine/World.h"
+#include "LevelEntity.h"
 #include "TedsTypedElementBridge/TedsTypedElementBridgeCapabilities.h"
 #include "Elements/Columns/TypedElementHandleColumn.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TEDSTypedElementEntityBridge)
+
+namespace TypedElementEntityBridgeLocals
+{
+	/**
+	 * The world's Editor_World row is not a typed element of its own. Forwarding the level_entity
+	 * handle onto the world row makes selecting the world root in TEDS outliners select the
+	 * level entity. Internal only for now, gated by LevelEntity.ShowLevelEntityInOutliner.
+	 */
+	bool ShouldForwardEntityHandleToWorldRow(const verse::entity* Entity)
+	{
+		if (!UE::LevelEntityStatics::bShowLevelEntityInOutliner)
+		{
+			return false;
+		}
+
+		if (!Entity || !Entity->IsA<verse::level_entity>())
+		{
+			return false;
+		}
+
+		const UWorld* World = Entity->GetWorld();
+		return World && Entity->GetLevel() == World->PersistentLevel;
+	}
+}
 
 void UTypedElementEntityBridgeDataStorageFactory::PreRegister(UE::Editor::DataStorage::ICoreProvider& DataStorage)
 {
@@ -52,7 +80,28 @@ void UTypedElementEntityBridgeDataStorageFactory::PreShutdown(UE::Editor::DataSt
 		DataStorage.UnregisterQuery(Handle);
 	}
 	QueryHandles.Empty();
-	
+
+	if (UE::LevelEntityStatics::bShowLevelEntityInOutliner)
+	{
+		// Release the level_entity handles forwarded onto world rows (see ShouldForwardEntityHandleToWorldRow)
+		// before the source handles are destroyed below, so no element is destroyed while still referenced.
+		QueryHandle Handle = DataStorage.RegisterQuery(
+			Select()
+				.ReadOnly<Compatibility::FTypedElementColumn>()
+			.From(TEXT("Editor_World"))
+			.Compile());
+
+		TArray<RowHandle> WorldRows;
+		DataStorage.RunQuery(Handle, CreateDirectQueryCallbackBinding(
+			[&WorldRows](IDirectQueryContext& Context)
+			{
+				WorldRows.Append(Context.GetRowHandles());
+			}));
+		DataStorage.BatchAddRemoveColumns(WorldRows, {}, { Compatibility::FTypedElementColumn::StaticStruct() });
+
+		DataStorage.UnregisterQuery(Handle);
+	}
+
 	{
 		QueryHandle Handle = DataStorage.RegisterQuery(
 			Select()
@@ -109,8 +158,22 @@ void UTypedElementEntityBridgeDataStorageFactory::RegisterQuery_PopulateTypedEle
 			{
 				if (UObject* Object = ObjectColumn.Object.Get())
 				{
+					verse::entity* Entity = static_cast<verse::entity*>(Object);
 					const bool bAllowCreate = true;
-					FTypedElementHandle Handle = UE::EntityTypedElementSupport::AcquireTypedElementHandle(static_cast<verse::entity*>(Object), bAllowCreate);
+					FTypedElementHandle Handle = UE::EntityTypedElementSupport::AcquireTypedElementHandle(Entity, bAllowCreate);
+
+					if (TypedElementEntityBridgeLocals::ShouldForwardEntityHandleToWorldRow(Entity))
+					{
+						const RowHandle WorldRow = Context.LookupMappedRow(ICompatibilityProvider::ObjectMappingDomain, FMapKeyView(Entity->GetWorld()));
+						if (Context.IsRowAvailable(WorldRow))
+						{
+							Context.AddColumn(WorldRow, Compatibility::FTypedElementColumn
+							{
+								.Handle = Handle
+							});
+						}
+					}
+
 					Context.AddColumn(Row, Compatibility::FTypedElementColumn
 					{
 						.Handle = MoveTemp(Handle)
@@ -180,6 +243,22 @@ void UTypedElementEntityBridgeDataStorageFactory::HandleBridgeEnabled(bool bEnab
 					{
 						const bool bAllowCreate = true;
 						FTypedElementHandle Handle = UE::EntityTypedElementSupport::AcquireTypedElementHandle(Entity, bAllowCreate);
+
+						if (TypedElementEntityBridgeLocals::ShouldForwardEntityHandleToWorldRow(Entity))
+						{
+							if (const ICompatibilityProvider* CompatibilityProvider = GetDataStorageFeature<ICompatibilityProvider>(CompatibilityFeatureName))
+							{
+								const RowHandle WorldRow = CompatibilityProvider->FindRowWithCompatibleObject(Entity->GetWorld());
+								if (DataStorage->IsRowAvailable(WorldRow))
+								{
+									DataStorage->AddColumn(WorldRow, Compatibility::FTypedElementColumn
+									{
+										.Handle = Handle
+									});
+								}
+							}
+						}
+
 						DataStorage->AddColumn(CollatedRowHandles.GetRows()[Index], Compatibility::FTypedElementColumn
 						{
 							.Handle = Handle

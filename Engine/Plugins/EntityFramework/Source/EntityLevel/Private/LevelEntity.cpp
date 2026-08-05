@@ -66,7 +66,7 @@ namespace UE::LevelEntityStatics
 	static FAutoConsoleVariableRef CVarShowLevelEntityInOutliner(
 		TEXT("LevelEntity.ShowLevelEntityInOutliner"),
 		bShowLevelEntityInOutliner,
-		TEXT("When true the level_entity will be visible in the scene outliner."),
+		TEXT("When true, selecting the world root row in the scene outliner selects the level_entity."),
 		ECVF_Default);
 
 	bool bUseOwnedObjects = true;
@@ -82,25 +82,6 @@ namespace verse
 {
 LEVEL_ENTITY_IMPL();
 LEVEL_SUBSIM_COMPONENT_IMPL();
-
-level_entity::level_entity()
-{
-#if WITH_EDITOR
-	if (HasAnyFlags(RF_ClassDefaultObject))
-	{
-		if (UE::LevelEntityStatics::bShowLevelEntityInOutliner)
-		{
-			// The CLASS_Hidden flag gets applied when this class is compiled. For cooked UEFN this occurs at cook time.
-			// This means we can't use the cvar to influence whether the flag gets hidden in the first place.
-			// We want to provide some early internal only functionality to allow internal project to iterate with subsims, guarded behind an editor CVar.
-			// We should remove this once we flesh out the public facing plan for subsims.
-			UClass* ThisClass = GetClass();
-			check(ThisClass);
-			ThisClass->ClassFlags &= ~CLASS_Hidden;
-		}
-	}
-#endif // WITH_EDITOR
-}
 
 entity* level_entity::GetParentInternal() const
 {
@@ -1017,18 +998,10 @@ void ALevelEntity::SyncEntityProxiesInternal()
 	TMap<TObjectPtr<verse::entity>, TObjectPtr<AEntityProxyActor>> ExistingEntityProxies = EntityProxies;
 	TArray<TObjectPtr<verse::entity>> CurrentEntities = GetEntities();
 
-	if (UE::LevelEntityStatics::bShowLevelEntityInOutliner)
+	for (verse::entity* Entity : CurrentEntities)
 	{
-		// Start with a proxy for the actual level entity rather than skipping to it's children
-		SyncProxyForEntity(GetLevelEntity(), nullptr, World, ExistingEntityProxies);
-	}
-	else
-	{
-		for (verse::entity* Entity : CurrentEntities)
-		{
-			checkf(Entity && IsValid(Entity), TEXT("Always expecting a valid entity"));
-			SyncProxyForEntity(Entity, nullptr, World, ExistingEntityProxies);
-		}
+		checkf(Entity && IsValid(Entity), TEXT("Always expecting a valid entity"));
+		SyncProxyForEntity(Entity, nullptr, World, ExistingEntityProxies);
 	}
 	// Sanity check. Not perfect since it wouldn't catch errors that cancel out, but better than nothing.
 	ensureMsgf(GetEntities().Num() == CurrentEntities.Num(),
