@@ -18,6 +18,7 @@ public class Localization : ModuleRules
 			new string[]
 			{
 				"DesktopPlatform",
+				"DeveloperToolSettings",
 				"SourceControl",
 				"Json",
 				"JsonUtilities",

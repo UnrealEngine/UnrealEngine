@@ -17,21 +17,19 @@
 #include "HAL/FileManager.h"
 #include "Interfaces/ITargetPlatform.h"
 #include "Interfaces/ITargetPlatformManagerModule.h"
-#include "Internationalization/Internationalization.h"
 #include "IO/IoBuffer.h"
 #include "IoStoreChunkAssignment.h"
 #include "Serialization/LargeMemoryReader.h"
 #include "Misc/App.h"
 #include "Misc/AssetRegistryInterface.h"
-#include "Misc/ConfigCacheIni.h"
 #include "Misc/CommandLine.h"
+#include "Misc/ConfigCacheIni.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
-#include "LocalizationChunkDataGenerator.h"
+#include "LocalizationChunkAssignment.h"
 #include "PipelineCacheUtilities.h"
 #include "Serialization/ArrayWriter.h"
 #include "Serialization/BufferArchive.h"
-#include "Settings/ProjectPackagingSettings.h"
 #include "ZenStoreHttpClient.h"
 
 
@@ -39,81 +37,13 @@
 
 DEFINE_LOG_CATEGORY_STATIC(LogUnrealChunkAssigner, Log, All);
 
-// Convert the structured FChunkAssignment (centralized oplog reader, see
-// UE::IoStore::Private::FChunkAssignment::FromOplog) into the chunk-name -> package-names
-// shape that the commandlet's downstream steps (AR rewrite, localization chunking)
-// already consume.
-static TMap<FString, TArray<FName>> ToChunkPackageMap(const UE::IoStore::Private::FChunkAssignment& Assignment)
-{
-	TMap<FString, TArray<FName>> Result;
-	int32 UnresolvedFiles = 0;
-
-	for (const UE::IoStore::Private::FContainerChunk& Container : Assignment.Containers)
-	{
-		FString ChunkName = Container.Name;
-		if (ChunkName.IsEmpty())
-		{
-			if (Container.ContainerChunkId == MAX_uint32)
-			{
-				continue;
-			}
-			ChunkName = FString::Printf(TEXT("pakchunk%u"), Container.ContainerChunkId);
-		}
-
-		TArray<FName>& Packages = Result.FindOrAdd(ChunkName);
-		for (const UE::IoStore::Private::FContainerChunkFile& File : Container.Files)
-		{
-			if (File.PackageName.IsEmpty())
-			{
-				++UnresolvedFiles;
-				continue;
-			}
-			Packages.Add(FName(*File.PackageName));
-		}
-	}
-
-	if (UnresolvedFiles > 0)
-	{
-		UE_LOGF(LogUnrealChunkAssigner, Warning,
-			"ToChunkPackageMap: %d file entry(s) in 'ChunkAssignment' could not be resolved to a package",
-			UnresolvedFiles);
-	}
-
-	return Result;
-}
-
-static int32 ResolveContainerChunkId(const FString& ContainerName, const TMap<FString, int32>& NamedChunkNameToId)
-{
-	const FString Identifier = ContainerName.RightChop(8); // strip "pakchunk" prefix
-	if (Identifier.Len() > 0 && FChar::IsDigit(Identifier[0]))
-	{
-		return FCString::Atoi(*Identifier);
-	}
-	if (const int32* Found = NamedChunkNameToId.Find(Identifier))
-	{
-		return *Found;
-	}
-	for (const TCHAR* Marker : { TEXT("ondemand"), TEXT("optional") })
-	{
-		if (Identifier.EndsWith(Marker))
-		{
-			if (const int32* Found = NamedChunkNameToId.Find(Identifier.LeftChop(FCString::Strlen(Marker))))
-			{
-				return *Found;
-			}
-		}
-	}
-	UE_LOGF(LogUnrealChunkAssigner, Warning, "Could not resolve a chunk id for container '%ls'; skipping.", *ContainerName);
-	return INDEX_NONE;
-}
-
-// Inverts ReadChunkAssignmentsFromManifestFiles output from chunk→packages into package→sorted ChunkIds.
+// Inverts a chunk→packages map into package→sorted ChunkIds.
 static TMap<FName, TArray<int32>> BuildPackageToChunkMap(const TMap<FString, TArray<FName>>& ChunkPackages, const TMap<FString, int32>& NamedChunkNameToId)
 {
 	TMap<FName, TArray<int32>> Result;
 	for (const TPair<FString, TArray<FName>>& Entry : ChunkPackages)
 	{
-		const int32 ChunkId = ResolveContainerChunkId(Entry.Key, NamedChunkNameToId);
+		const int32 ChunkId = UE::LocalizationChunking::ResolveContainerChunkId(Entry.Key, NamedChunkNameToId);
 		if (ChunkId == INDEX_NONE)
 		{
 			continue;
@@ -447,78 +377,6 @@ static int32 UpdateAssetRegistry(
 	return 0;
 }
 
-static int32 GenerateLocalizationByChunk(const FString& CookOutputDir, const TMap<FString, TArray<FName>>& ChunkPackages, const TMap<FString, int32>& NamedChunkNameToId)
-{
-	GetMutableDefault<UProjectPackagingSettings>()->ReloadConfig();
-	const UProjectPackagingSettings* const PackagingSettings = GetDefault<UProjectPackagingSettings>();
-	const int32 CatchAllChunkId = PackagingSettings->LocalizationTargetCatchAllChunkId;
-
-	// Build the list of localization targets to chunk, applying the same blocklist filtering as the cook
-	TArray<FString> LocalizationTargetsToChunk = PackagingSettings->LocalizationTargetsToChunk;
-	{
-		TArray<FString> BlocklistLocalizationTargets;
-		GConfig->GetArray(TEXT("Staging"), TEXT("DisallowedLocalizationTargets"), BlocklistLocalizationTargets, GGameIni);
-		if (BlocklistLocalizationTargets.Num() > 0)
-		{
-			LocalizationTargetsToChunk.RemoveAll([&BlocklistLocalizationTargets](const FString& InLocalizationTarget)
-			{
-				return BlocklistLocalizationTargets.Contains(InLocalizationTarget);
-			});
-		}
-	}
-	if (LocalizationTargetsToChunk.IsEmpty())
-	{
-		UE_LOGF(LogUnrealChunkAssigner, Display, "No localization targets to chunk; skipping GenerateLocalizationByChunk");
-		return 0;
-	}
-
-	// Discover which cultures to process. Allow explicit override via -COOKCULTURES=en+fr+de+...
-	TArray<FString> CookCultures;
-	FString CulturesOverride;
-	if (FParse::Value(FCommandLine::Get(), TEXT("COOKCULTURES="), CulturesOverride))
-	{
-		CulturesOverride.ParseIntoArray(CookCultures, TEXT("+"), true);
-	}
-	else
-	{
-		CookCultures = PackagingSettings->CulturesToStage;
-	}
-	TArray<FString> AllCulturesToCook(CookCultures);
-	for (const FString& CultureName : CookCultures)
-	{
-		const TArray<FString> PrioritizedCultureNames = FInternationalization::Get().GetPrioritizedCultureNames(CultureName);
-		for (const FString& PrioritizedCultureName : PrioritizedCultureNames)
-		{
-			AllCulturesToCook.AddUnique(PrioritizedCultureName);
-		}
-	}
-	AllCulturesToCook.Sort();
-	if (AllCulturesToCook.IsEmpty())
-	{
-		UE_LOGF(LogUnrealChunkAssigner, Warning, "No cultures discovered for localization chunking; skipping");
-		return 0;
-	}
-
-	const FString LocalizationContentRoot  = FPaths::Combine(CookOutputDir, FApp::GetProjectName(), TEXT("Content"),  TEXT("Localization"));
-	const FString LocalizationMetadataRoot = FPaths::Combine(CookOutputDir, FApp::GetProjectName(), TEXT("Metadata"), TEXT("Localization"));
-
-	FLocalizationChunkDataGenerator Generator(CatchAllChunkId, MoveTemp(LocalizationTargetsToChunk), MoveTemp(AllCulturesToCook));
-	for (const TPair<FString, TArray<FName>>& Entry : ChunkPackages)
-	{
-		const int32 ChunkId = ResolveContainerChunkId(Entry.Key, NamedChunkNameToId);
-		if (ChunkId == INDEX_NONE)
-		{
-			continue;
-		}
-		const TSet<FName> PackageSet(Entry.Value);
-		TArray<FString> OutFiles;
-		Generator.GenerateChunkData(ChunkId, PackageSet, LocalizationContentRoot, LocalizationMetadataRoot, OutFiles);
-	}
-
-	UE_LOGF(LogUnrealChunkAssigner, Display, "GenerateLocalizationByChunk complete: %d chunks processed", ChunkPackages.Num());
-	return 0;
-}
-
 int32 UChunkAssignerCommandlet::Main(const FString& CmdLineParams)
 {
 	FString CookDir;
@@ -574,7 +432,7 @@ int32 UChunkAssignerCommandlet::Main(const FString& CmdLineParams)
 		return 1;
 	}
 
-	TMap<FString, TArray<FName>> ChunkPackages = ToChunkPackageMap(AssignmentStatus.ConsumeValueOrDie());
+	TMap<FString, TArray<FName>> ChunkPackages = AssignmentStatus.ConsumeValueOrDie().ToChunkPackageMap();
 	if (ChunkPackages.IsEmpty())
 	{
 		UE_LOGF(LogUnrealChunkAssigner, Error,
@@ -640,7 +498,15 @@ int32 UChunkAssignerCommandlet::Main(const FString& CmdLineParams)
 
 	if (FParse::Param(FCommandLine::Get(), TEXT("GenerateLocalization")))
 	{
-		if (int32 Ret = GenerateLocalizationByChunk(CookDir, ChunkPackages, NamedChunkNameToId))
+		// In-editor the game config is fully loaded; read the same GGameIni the settings CDO reads from so the
+		// values (and thus the output) match the previous CDO-based path exactly.
+		const FConfigFile* GameConfig = GConfig ? GConfig->FindConfigFile(GGameIni) : nullptr;
+		if (!GameConfig)
+		{
+			UE_LOGF(LogUnrealChunkAssigner, Error, "Game config (%ls) is not loaded; cannot generate localization by chunk.", *GGameIni);
+			return 1;
+		}
+		if (int32 Ret = UE::LocalizationChunking::GenerateLocalizationByChunk(CookDir, FApp::GetProjectName(), ChunkPackages, NamedChunkNameToId, *GameConfig))
 		{
 			return Ret;
 		}

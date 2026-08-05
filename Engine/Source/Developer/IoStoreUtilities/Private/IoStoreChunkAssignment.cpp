@@ -8,6 +8,7 @@
 #include "Logging/LogMacros.h"
 #include "Memory/SharedBuffer.h"
 #include "Serialization/CompactBinary.h"
+#include "UObject/NameTypes.h"
 #include "ZenStoreHttpClient.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogIoStoreChunkAssignment, Log, All);
@@ -193,6 +194,45 @@ IOSTOREUTILITIES_API bool FChunkAssignment::FromCbObject(const FCbObject& Assign
 		OutAssignment.Containers.Num());
 
 	return true;
+}
+
+TMap<FString, TArray<FName>> FChunkAssignment::ToChunkPackageMap() const
+{
+	TMap<FString, TArray<FName>> Result;
+	int32 UnresolvedFiles = 0;
+
+	for (const FContainerChunk& Container : Containers)
+	{
+		FString ChunkName = Container.Name;
+		if (ChunkName.IsEmpty())
+		{
+			if (Container.ContainerChunkId == MAX_uint32)
+			{
+				continue;
+			}
+			ChunkName = FString::Printf(TEXT("pakchunk%u"), Container.ContainerChunkId);
+		}
+
+		TArray<FName>& Packages = Result.FindOrAdd(ChunkName);
+		for (const FContainerChunkFile& File : Container.Files)
+		{
+			if (File.PackageName.IsEmpty())
+			{
+				++UnresolvedFiles;
+				continue;
+			}
+			Packages.Add(FName(*File.PackageName));
+		}
+	}
+
+	if (UnresolvedFiles > 0)
+	{
+		UE_LOGF(LogIoStoreChunkAssignment, Warning,
+			"ToChunkPackageMap: %d file entry(s) in 'ChunkAssignment' could not be resolved to a package",
+			UnresolvedFiles);
+	}
+
+	return Result;
 }
 
 } // namespace UE::IoStore::Private

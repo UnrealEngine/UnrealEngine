@@ -11,6 +11,7 @@
 #include "IO/IoStatus.h"
 #include "Serialization/AsyncLoading2.h"
 #include "Serialization/CompactBinary.h"
+#include "UObject/NameTypes.h"
 
 namespace UE { class FZenStoreHttpClient; }
 
@@ -60,6 +61,13 @@ struct FContainerChunk
 struct FChunkAssignment
 {
 	TArray<FContainerChunk> Containers;
+
+	/**
+	 * Convert the structured FChunkAssignment(centralized oplog reader, see FromOplog)
+	 * into the chunk-name -> package-names shape that the commandlet's downstream steps
+	 * (AR rewrite, localization chunking) already consume.
+	 */
+	IOSTOREUTILITIES_API TMap<FString, TArray<FName>> ToChunkPackageMap() const;
 
 	/**
 	 * Read a ChunkAssignment payload from a Zen oplog. Each file entry is self-describing
