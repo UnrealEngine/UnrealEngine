@@ -3097,18 +3097,21 @@ bool IsDumpingFrame()
 
 bool ShouldCameraCut()
 {
-	check(IsInGameThread());
-	if (GRDGResourceDumpContext_GameThread == nullptr)
+	check(IsInGameThread() || IsInRenderingThread());
+
+	const FRDGResourceDumpContext* DumpContext = IsInGameThread() ? GRDGResourceDumpContext_GameThread : GRDGResourceDumpContext_RenderThread;
+
+	if (DumpContext == nullptr)
 	{
 		return false;
 	}
 
-	if (GDumpGPUCameraCut.GetValueOnGameThread() == 0)
+	if (GDumpGPUCameraCut.GetValueOnAnyThread() == 0)
 	{
 		return false;
 	}
 
-	return GRDGResourceDumpContext_GameThread->DumpedFrameId == 0;
+	return DumpContext->DumpedFrameId == 0;
 }
 
 } // namespace UE::RenderCore::DumpGPU
