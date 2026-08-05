@@ -3,8 +3,8 @@
 #include "SLiveLinkRecordingSessionInfo.h"
 
 #include "LiveLinkHub/ILiveLinkRecordingSession.h"
-#include "SPositiveActionButton.h"
 #include "Widgets/Input/SEditableTextBox.h"
+#include "Widgets/Input/SSpinBox.h"
 #include "Widgets/Text/STextBlock.h"
 #include "Widgets/SBoxPanel.h"
 
@@ -77,33 +77,24 @@ void SLiveLinkRecordingSessionInfo::Construct(const FArguments& InArgs)
 		.VAlign(VAlign_Center)
 		.AutoWidth()
 		[
-			SNew(SEditableTextBox)
+			SNew(SSpinBox<int32>)
 			.MinDesiredWidth(20)
-			.Padding(IntraElementPadding)
-			.Text_Lambda([&SessionInfo] { return FText::FromString(LexToString(SessionInfo.GetTakeNumber())); })
-			.OnTextCommitted_Lambda(
-				[&SessionInfo]
-				(const FText& InText, ETextCommit::Type)
+			.ContentPadding(FMargin(0.f, 1.5f))
+			.MinValue(1)
+			.Delta(1)
+			.Value_Lambda([&SessionInfo] { return SessionInfo.GetTakeNumber(); })
+			.OnValueChanged_Lambda([&SessionInfo]
+				(int32 InTakeNumber)
 				{
-					int32 TakeNumber;
-					LexFromString(TakeNumber, *InText.ToString());
-					SessionInfo.SetTakeNumber(TakeNumber);
+					if (SessionInfo.GetTakeNumber() != InTakeNumber)
+					{
+						SessionInfo.SetTakeNumber(InTakeNumber);
+					}
 				})
-		]
-		+ SHorizontalBox::Slot()
-		.VAlign(VAlign_Center)
-		.AutoWidth()
-		.Padding(IntraElementPadding)
-		[
-			SNew(SPositiveActionButton)
-			.Icon(FAppStyle::Get().GetBrush("Icons.Plus"))
-			.ToolTipText(LOCTEXT("IncrementTake_ToolTip", "Increment the current take number"))
-			.OnClicked_Lambda(
-				[&SessionInfo]
-				() -> FReply
+			.OnValueCommitted_Lambda([&SessionInfo]
+				(int32 InTakeNumber, ETextCommit::Type)
 				{
-					SessionInfo.SetTakeNumber(SessionInfo.GetTakeNumber() + 1);
-					return FReply::Handled();
+					SessionInfo.SetTakeNumber(InTakeNumber);
 				})
 		]
 	];
