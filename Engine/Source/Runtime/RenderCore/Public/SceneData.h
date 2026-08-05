@@ -257,9 +257,9 @@ struct TChunkBitMask
 		}
 	}
 
-	void Reset()
+	void Reset(int32 Slack = 0)
 	{
-		Words.Reset();
+		Words.Reset(FMath::DivideAndRoundUp(Slack, BitsPerWord));
 		NumBits = 0;
 	}
 
@@ -356,10 +356,13 @@ struct TChunkBitMask
 		uint64 CurrentBits  = 0ULL;
 		int32  CachedIndex  = INDEX_NONE;
 
-		explicit FSetBitIterator(const TChunkBitMask& InMask)
+		explicit FSetBitIterator(const TChunkBitMask& InMask, bool bIsEnd = false)
 			: Mask(&InMask)
 		{
-			Advance();
+			if (!bIsEnd)
+			{
+				Advance();
+			}
 		}
 
 		explicit operator bool() const { return CachedIndex != INDEX_NONE; }
@@ -403,27 +406,33 @@ struct TChunkBitMask
 
 using FChunkBitMask = TChunkBitMask<>;
 
-// Sparse-dirty-mask wrapper used for FBaseDirtyState's AddedMask / DeletedMask / DirtyMasks[].
-// Carries a chunk-summary mask (one bit per word of Bits) so TFilteredIdView can precompose
-// an IterChunkMask at construction and skip empty chunks without loading the main masks.
-struct FTrackedBitArray
+/**
+ * Hierarchical dirty mask bit vector that uses 64-bit words to match the chunk size.
+ * The hierarchy is summary mask (one bit per 64-bit word of Bits) allowing iteration to skip empty words efficiently.
+ * The key differences to a general bit vector is that it 
+ *  1. only allows setting bits, 
+ *  2. always starts out false, 
+  * 3. and keeps track of the number of set bits.
+ */
+template <typename AllocatorType = FDefaultAllocator>
+class THierarchicalDirtyMask
 {
-	FChunkBitMask Bits;
-	// Bit C is set iff Bits.Words[C] is non-zero. Composed at filter-view construction time.
-	// Since this struct is add-only between Reset() calls, the summary never has false positives.
-	FChunkBitMask ChunkSummary;
-	int32 Count = 0;
-
+public:
 	bool  IsEmpty() const     { return Count == 0; }
 	int32 GetCount() const    { return Count; }
 
 	bool IsValidIndex(int32 Bit) const { return Bits.IsValidIndex(Bit); }
 	bool operator[](int32 Bit) const   { return Bits[Bit]; }
 
-	void SetBit(int32 Bit, int32 PadTo)
+	/** Grows to hold InNumBits, keeping the summary sized in lockstep. Must cover any bit passed to SetBit. */
+	void PadToNum(int32 InNumBits)
 	{
-		Bits.PadToNum(PadTo, false);
-		ChunkSummary.PadToNum(FMath::DivideAndRoundUp(PadTo, FChunkBitMask::BitsPerWord), false);
+		Bits.PadToNum(InNumBits, false);
+		ChunkSummary.PadToNum(FMath::DivideAndRoundUp(InNumBits, FChunkBitMask::BitsPerWord), false);
+	}
+
+	void SetBit(int32 Bit)
+	{
 		if (!Bits[Bit])
 		{
 			Bits.SetBit(Bit);
@@ -432,23 +441,107 @@ struct FTrackedBitArray
 		}
 	}
 
-	void Reset()
+	void Reset(int32 SlackBits = 0)
 	{
-		Bits.Reset();
-		ChunkSummary.Reset();
+		Bits.Reset(SlackBits);
+		ChunkSummary.Reset(FMath::DivideAndRoundUp(SlackBits, FChunkBitMask::BitsPerWord));
 		Count = 0;
 	}
 
 	SIZE_T GetAllocatedSize() const { return Bits.GetAllocatedSize() + ChunkSummary.GetAllocatedSize(); }
+
+	/**
+	 * Set-bit iterator walking the chunk summary to find non-empty words, so the scan cost follows
+	 * the number of set-bit words rather than the bit range. Supports ranged-for via the bIsEnd sentinel.
+	 */
+	struct FSetBitIterator
+	{
+		explicit FSetBitIterator(const THierarchicalDirtyMask& InTracked UE_LIFETIMEBOUND, bool bIsEnd = false)
+			: Tracked(InTracked)
+			, SummaryIt(InTracked.ChunkSummary, /*bIsEnd*/ bIsEnd || InTracked.IsEmpty())
+		{
+#if DO_CHECK
+			CountAtStart = InTracked.Count;
+#endif
+			if (!bIsEnd && !InTracked.IsEmpty())
+			{
+				Advance();
+			}
+		}
+
+#if DO_CHECK
+		~FSetBitIterator()
+		{
+			checkf(CountAtStart == Tracked.Count, TEXT("The THierarchicalDirtyMask was modified during iteration (number of set bits changed), this is not legal as the iterator caches words."));
+		}
+#endif
+
+		int32 GetIndex() const { return CurrentBitIndex; }
+		int32 operator*() const { return CurrentBitIndex; }
+		explicit operator bool() const { return CurrentBitIndex != INDEX_NONE; }
+		bool operator!=(const FSetBitIterator& Other) const { return CurrentBitIndex != Other.CurrentBitIndex; }
+
+		FSetBitIterator& operator++()
+		{
+			Advance();
+			return *this;
+		}
+
+	private:
+		void Advance()
+		{
+			while (true)
+			{
+				if (CurrentBits != 0ULL)
+				{
+					const int32 Bit = WordIndex * FChunkBitMask::BitsPerWord + (int32)FMath::CountTrailingZeros64(CurrentBits);
+					CurrentBits &= CurrentBits - 1ULL;
+					if (Bit < Tracked.Bits.Num())
+					{
+						CurrentBitIndex = Bit;
+						return;
+					}
+					continue;
+				}
+
+				if (!SummaryIt)
+				{
+					CurrentBitIndex = INDEX_NONE;
+					return;
+				}
+				WordIndex = SummaryIt.GetIndex();
+				++SummaryIt;
+				CurrentBits = Tracked.Bits.GetChunkWord(WordIndex);
+			}
+		}
+
+		const THierarchicalDirtyMask& Tracked;
+		typename TChunkBitMask<AllocatorType>::FSetBitIterator SummaryIt;
+		int32  WordIndex = 0;
+		uint64 CurrentBits = 0ULL;
+		int32  CurrentBitIndex = INDEX_NONE;
+#if DO_CHECK
+		int32 CountAtStart = 0;
+#endif
+	};
+
+	FSetBitIterator begin() const { return FSetBitIterator(*this); }
+	FSetBitIterator end() const { return FSetBitIterator(*this, /*bIsEnd*/ true); }
+
+	const TChunkBitMask<AllocatorType>& GetBits() const { return Bits; }
+	const TChunkBitMask<AllocatorType>& GetChunkSummary() const { return ChunkSummary; }
+private:
+	TChunkBitMask<AllocatorType> Bits;
+	TChunkBitMask<AllocatorType> ChunkSummary;
+	int32 Count = 0;
 };
+using FHierarchicalDirtyMask = THierarchicalDirtyMask<>;
 
 class FIdAllocator
 {
 public:
 	// Chunks of 64 is probably good enough
 	static constexpr int32 ChunkSize = 64;
-	// 4 is good for testing
-	//static constexpr int32 ChunkSize = 4;
 	static_assert(ChunkSize == FChunkBitMask::BitsPerWord, "FIdAllocator::ChunkSize must equal FChunkBitMask::BitsPerWord so chunk indices map 1:1 to mask words");
 
 	// A TypeId is an integer that must form a semi-compact range, all allocations of a given TypeId are grouped together in chunks of ChunkSize
@@ -762,7 +855,8 @@ public:
 
 		void MarkDirty(int32 MemberId, int32 ElementIndex)
 		{
-			DirtyMasks[MemberId].SetBit(ElementIndex, Owner->IdAllocator.GetMaxAllocatedIdChunked());
+			DirtyMasks[MemberId].PadToNum(Owner->IdAllocator.GetMaxAllocatedIdChunked());
+			DirtyMasks[MemberId].SetBit(ElementIndex);
 		}
 
 		bool IsDirty(int32 MemberId, int32 ElementIndex) const
@@ -780,27 +874,29 @@ public:
 
 		void MarkDeleted(int32 ElementIndex)
 		{
-			DeletedMask.SetBit(ElementIndex, Owner->IdAllocator.GetMaxAllocatedIdChunked());
+			DeletedMask.PadToNum(Owner->IdAllocator.GetMaxAllocatedIdChunked());
+			DeletedMask.SetBit(ElementIndex);
 		}
 
 		void MarkAdded(int32 ElementIndex)
 		{
-			AddedMask.SetBit(ElementIndex, Owner->IdAllocator.GetMaxAllocatedIdChunked());
+			AddedMask.PadToNum(Owner->IdAllocator.GetMaxAllocatedIdChunked());
+			AddedMask.SetBit(ElementIndex);
 		}
 
 		void Reset()
 		{
 			DeletedMask.Reset();
 			AddedMask.Reset();
-			for (FTrackedBitArray& Mask : DirtyMasks)
+			for (FHierarchicalDirtyMask& Mask : DirtyMasks)
 			{
 				Mask.Reset();
 			}
 		}
 
-		FTrackedBitArray DeletedMask;
-		FTrackedBitArray AddedMask;
-		TArray<FTrackedBitArray> DirtyMasks;
+		FHierarchicalDirtyMask DeletedMask;
+		FHierarchicalDirtyMask AddedMask;
+		TArray<FHierarchicalDirtyMask> DirtyMasks;
 		const FBaseDataManager* Owner = nullptr;
 	};
 
@@ -2459,8 +2555,8 @@ public:
 			const auto& DirtyMasks = Array.DataManager.DirtyState.DirtyMasks;
 			if (!DirtyMasks.IsEmpty() && !DirtyMasks[Array.GetRegistrationId()].IsEmpty())
 			{
-				const FTrackedBitArray& Tracked = DirtyMasks[Array.GetRegistrationId()];
-				AnyItems.Emplace(FItem{ &Tracked.Bits, &Tracked.ChunkSummary });
+				const FHierarchicalDirtyMask& Tracked = DirtyMasks[Array.GetRegistrationId()];
+				AnyItems.Emplace(FItem{ &Tracked.GetBits(), &Tracked.GetChunkSummary() });
 			}
 			else
 			{
@@ -2558,10 +2654,10 @@ public:
 			bool bHasAnyTerm      = false;
 			bool bAnyHasUntracked = false;
 
-			auto AddTrackedToAny = [&](const FTrackedBitArray& Tracked)
+			auto AddTrackedToAny = [&](const FHierarchicalDirtyMask& Tracked)
 			{
-				Any.Add(&Tracked.Bits);
-				AnySummaries.Add(&Tracked.ChunkSummary);
+				Any.Add(&Tracked.GetBits());
+				AnySummaries.Add(&Tracked.GetChunkSummary());
 				bHasAnyTerm = true;
 			};
 
@@ -2579,8 +2675,8 @@ public:
 			if (Filter.IsOnlyDeleted() && !SceneData.DirtyState.DeletedMask.IsEmpty())
 			{
 				check(SceneData.ResolveAccessContext().GetProcessingStage(SceneData) == EProcessingStage::PreUpdate);
-				All.Add(&SceneData.DirtyState.DeletedMask.Bits);
-				AllSummaries.Add(&SceneData.DirtyState.DeletedMask.ChunkSummary);
+				All.Add(&SceneData.DirtyState.DeletedMask.GetBits());
+				AllSummaries.Add(&SceneData.DirtyState.DeletedMask.GetChunkSummary());
 			}
 
 			for (const typename FFilter::FItem& Item : InFilter.GetAnyItems())
@@ -2670,28 +2766,19 @@ public:
 			const TFilteredIdView& View;
 			int32  ChunkIndex   = 0;
 			uint64 CurrentBits  = 0ULL;
-			// Two-level walk state: SummaryChunk is the word index into View.IterChunkMask.
-			// SummaryWord holds the *remaining* set bits of that word (cleared as we consume them).
-			int32  SummaryChunk = 0;
-			uint64 SummaryWord  = 0ULL;
+			TChunkBitMask<SceneRenderingAllocator>::FSetBitIterator SummaryIt;
 
 			SCENE_DATA_FORCEINLINE FIterator(const TFilteredIdView& InView, bool bIsTheEnd = false)
 				: View(InView)
+				, SummaryIt(InView.IterChunkMask, /*bIsEnd*/ bIsTheEnd || !InView.AreAnyValid())
 			{
-				const int32 NumSummaryChunks = InView.IterChunkMask.NumChunks();
 				if (bIsTheEnd || !InView.AreAnyValid())
 				{
-					SummaryChunk = NumSummaryChunks;
-					SummaryWord  = 0ULL;
-					ChunkIndex   = NumSummaryChunks * FChunkBitMask::BitsPerWord;
-					CurrentBits  = 0ULL;
+					ChunkIndex  = InView.IterChunkMask.NumChunks() * FChunkBitMask::BitsPerWord;
+					CurrentBits = 0ULL;
 				}
 				else
 				{
-					SummaryChunk = 0;
-					SummaryWord  = (NumSummaryChunks > 0) ? InView.IterChunkMask.Words[0] : 0ULL;
-					ChunkIndex   = 0;
-					CurrentBits  = 0ULL;
 					AdvanceToNextNonEmptyChunk();
 				}
 			}
@@ -2721,26 +2808,16 @@ public:
 
 			SCENE_DATA_FORCEINLINE void AdvanceToNextNonEmptyChunk()
 			{
-				const int32 NumSummaryChunks = View.IterChunkMask.NumChunks();
 				while (true)
 				{
-					// Walk the chunk-summary until we land on a candidate chunk.
-					while (SummaryWord == 0ULL)
+					if (!SummaryIt)
 					{
-						++SummaryChunk;
-						if (SummaryChunk >= NumSummaryChunks)
-						{
-							SummaryChunk = NumSummaryChunks;
-							ChunkIndex   = NumSummaryChunks * FChunkBitMask::BitsPerWord;
-							CurrentBits  = 0ULL;
-							return;
-						}
-						SummaryWord = View.IterChunkMask.Words[SummaryChunk];
+						ChunkIndex  = View.IterChunkMask.NumChunks() * FChunkBitMask::BitsPerWord;
+						CurrentBits = 0ULL;
+						return;
 					}
-
-					const int32 BitInSummary = (int32)FMath::CountTrailingZeros64(SummaryWord);
-					SummaryWord &= SummaryWord - 1ULL;
-					ChunkIndex = SummaryChunk * FChunkBitMask::BitsPerWord + BitInSummary;
+					ChunkIndex = SummaryIt.GetIndex();
+					++SummaryIt;
 
 					// Inner verification: All-side AND + AllocatedMask + (Any-side OR if present).
 					// IterChunkMask proves at least one term in each set is non-zero here, but
@@ -2851,7 +2928,7 @@ public:
 			Array->EndWrite(DebugId);
 			AccessContext.EndWriteAccess(Array->GetResourceId());
 		}
-		LockAllocationsInternal(DirtyState.DeletedMask.Bits, DirtyState.AddedMask.Bits);
+		LockAllocationsInternal(DirtyState.DeletedMask.GetBits(), DirtyState.AddedMask.GetBits());
 		DirtyState.DirtyMasks.SetNum(DataArrays.Num());
 	}
 };

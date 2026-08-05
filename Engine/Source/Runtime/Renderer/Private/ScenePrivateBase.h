@@ -9,6 +9,7 @@
 #include "CoreMinimal.h"
 #include "SceneRenderingAllocator.h"
 #include "PersistentPrimitiveIndex.h"
+#include "SceneData.h"
 
 #if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
 #include "SceneViewOcclusionHistory.h"
@@ -230,6 +231,74 @@ private:
 	}
 };
 
+/**
+ * Stand-alone dirty-flag array indexed by a typed id, wrapping SceneData::THierarchicalDirtyMask. 
+ * Key difference to a general bit vector is that it only supports setting bits (not clearing).
+ */
+template<typename IndexType, typename AllocatorType = FDefaultAllocator>
+class TIdBasedDirtyArray : protected SceneData::THierarchicalDirtyMask<AllocatorType>
+{
+public:
+	using FIndex = IndexType;
+	using Super = SceneData::THierarchicalDirtyMask<AllocatorType>;
+
+	/** The summary-accelerated THierarchicalDirtyMask set-bit scan, typed to the array's index type. Intended use is ranged-for. */
+	class FSetBitIterator : public Super::FSetBitIterator
+	{
+	public:
+		using FIndex = IndexType;
+		using Super = typename TIdBasedDirtyArray::Super::FSetBitIterator;
+
+		using Super::Super;
+
+		[[nodiscard]] FIndex GetIndex() const { return FIndex{ Super::GetIndex() }; }
+		[[nodiscard]] FIndex operator*() const { return FIndex{ Super::GetIndex() }; }
+	};
+	using FIterator = FSetBitIterator;
+
+	using Super::IsEmpty;
+	using Super::GetCount;
+	using Super::Reset;
+	using Super::GetAllocatedSize;
+
+	using Super::PadToNum;
+
+	/** Grows to hold the id. */
+	void PadToId(FIndex Id)
+	{
+		Super::PadToNum(Id.GetIndex() + 1);
+	}
+
+	/** Marks the id dirty. */
+	void Set(FIndex Id)
+	{
+		Super::SetBit(Id.GetIndex());
+	}
+
+	/** Lazy size+mark dirty, useful when many paths may lead to a set and we don't want to always presize. */
+	void SetAndPad(FIndex Id, int32 NumBits)
+	{
+		PadToNum(FMath::Max(NumBits, Id.GetIndex() + 1));
+		Super::SetBit(Id.GetIndex());
+	}
+
+	[[nodiscard]] bool operator[](FIndex Id) const { return Super::operator[](Id.GetIndex()); }
+
+	[[nodiscard]] bool IsValidIndex(FIndex Id) const { return Super::IsValidIndex(Id.GetIndex()); }
+
+	/** Range-checked test, for ids that may sit past the marked range. */
+	[[nodiscard]] bool IsSet(FIndex Id) const { return IsValidIndex(Id) && Super::operator[](Id.GetIndex()); }
+
+	[[nodiscard]] int32 Num() const { return Super::GetBits().Num(); }
+
+	[[nodiscard]] FIterator begin() const { return FIterator(GetTrackedBits()); }
+	[[nodiscard]] FIterator end() const { return FIterator(GetTrackedBits(), /*bIsEnd*/ true); }
+
+protected:
+	/** The underlying tracked bits; the base is protected to keep the untyped accessors out of reach. */
+	[[nodiscard]] const Super& GetTrackedBits() const UE_LIFETIMEBOUND { return *this; }
+};
+
 template<typename IndexType, typename ItemType, typename Allocator = FDefaultAllocator>
 class TIdBasedArray : public TArray<ItemType, Allocator>
 {
@@ -363,6 +432,12 @@ using FSceneRendererLightBitArray = TIdBasedBitArray<FLightSceneId, SceneRenderi
  * BitArray indexed by FLightSceneId for use in the Scene - uses persistent allocation FDefaultBitArrayAllocator.
  */
 using FSceneLightBitArray = TIdBasedBitArray<FLightSceneId, FDefaultBitArrayAllocator>;
+
+/**
+ * Stand-alone dirty-flag arrays with summary-accelerated iteration over the marked ids.
+ */
+using FScenePrimitiveDirtyArray = TIdBasedDirtyArray<FPersistentPrimitiveIndex>;
+using FSceneLightDirtyArray = TIdBasedDirtyArray<FLightSceneId>;
 
 class FVisibleLightInfo;
 /**
