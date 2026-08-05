@@ -537,7 +537,6 @@ private:
 	bool bIsRollbackInProgress = false;
 	uint32 InRollbackThreadId = 0;
 
-	mutable FCriticalSection PredictSectionLock;
 	mutable FTransactionallySafeRWLock PredictionSeriesLock;	// used to prevent multiple threads from predicting concurrently
 	std::atomic<uint32> InPredictionThreadId = 0;
 
