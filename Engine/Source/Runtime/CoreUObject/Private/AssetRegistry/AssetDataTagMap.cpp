@@ -975,6 +975,10 @@ namespace FixedTagPrivate
 
 			check(Offsets.Num() == StringIndices.Num());
 			checkf(NumCharacters > Offsets.Last(), TEXT("Overflow"));
+			// Flattening concatenates into a TArray whose element count is int32; fail here with context instead of in SetNumUninitialized.
+			checkf(NumCharacters <= static_cast<uint32>(MAX_int32),
+				TEXT("Fixed tag store string table grew to %u characters, exceeding MAX_int32 (%d unique strings; last value %u chars)."),
+				NumCharacters, StringIndices.Num(), Len);
 		}
 
 		return Idx;
