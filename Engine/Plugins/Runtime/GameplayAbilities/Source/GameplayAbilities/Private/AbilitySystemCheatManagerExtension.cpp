@@ -132,7 +132,7 @@ UAbilitySystemCheatManagerExtension::UAbilitySystemCheatManagerExtension()
 #if WITH_SERVER_CODE && UE_WITH_CHEAT_MANAGER
 	if (HasAnyFlags(RF_ClassDefaultObject))
 	{
-		UCheatManager::RegisterForOnCheatManagerCreated(FOnCheatManagerCreated::FDelegate::CreateLambda(
+		OnCheatManagerCreatedDelegate = UCheatManager::RegisterForOnCheatManagerCreated(FOnCheatManagerCreated::FDelegate::CreateLambda(
 			[](UCheatManager* CheatManager)
 			{
 				CheatManager->AddCheatManagerExtension(NewObject<ThisClass>(CheatManager));
@@ -142,6 +142,18 @@ UAbilitySystemCheatManagerExtension::UAbilitySystemCheatManagerExtension()
 #endif
 }
 
+void UAbilitySystemCheatManagerExtension::BeginDestroy()
+{
+#if WITH_SERVER_CODE && UE_WITH_CHEAT_MANAGER
+	if (OnCheatManagerCreatedDelegate.IsValid())
+	{
+		UCheatManager::UnregisterFromOnCheatManagerCreated(OnCheatManagerCreatedDelegate);
+		OnCheatManagerCreatedDelegate.Reset();
+	}
+#endif
+
+	Super::BeginDestroy();
+}
 
 void UAbilitySystemCheatManagerExtension::AbilityGrant(const FString& AssetSearchString) const
 {

@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -14,10 +14,16 @@ class USlateIMInGameWidgetCheatManager : public UCheatManagerExtension
 public:
 	USlateIMInGameWidgetCheatManager();
 
+	virtual void BeginDestroy() override;
+
 	UFUNCTION(Exec)
 	void ToggleSlateIMInGameWidget(const FString& Path) const;
 
 private:
 	UFUNCTION(Exec)
 	void EnableInGameWidgetFromClass(const FString& ClassPath, const bool bEnable) const;
+
+private:
+
+	FDelegateHandle OnCheatManagerCreatedDelegate;
 };

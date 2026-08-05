@@ -19,6 +19,8 @@ class ULyraBotCheats final : public UCheatManagerExtension
 public:
 	ULyraBotCheats();
 
+	virtual void BeginDestroy() override;
+
 	// Adds a bot player
 	UFUNCTION(Exec, BlueprintAuthorityOnly)
 	void AddPlayerBot();
@@ -29,4 +31,6 @@ public:
 
 private:
 	ULyraBotCreationComponent* GetBotComponent() const;
+
+	FDelegateHandle OnCheatManagerCreatedDelegate;
 };
