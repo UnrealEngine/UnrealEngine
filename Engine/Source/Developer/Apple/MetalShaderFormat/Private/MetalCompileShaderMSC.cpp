@@ -1654,7 +1654,8 @@ void FMetalCompileShaderMSC::DoCompileMetalShader(
 				{
 					ShaderInfo.UniqueRayAnyHitEntryPoint = FinalExtendedEntryPointName;
 				}
-				else
+				
+				if (!ShaderInfo.RayIntersectionEntryPoint.IsEmpty())
 				{
 					ShaderInfo.UniqueRayIntersectionEntryPoint = FinalExtendedEntryPointName;
 				}
