@@ -6,6 +6,7 @@
 #include "HLSLMaterialTranslator.h"
 #include "Materials/MaterialExpressionsToMIRCommon.h"
 #include "Materials/MIR/MIREmitter.h"
+#include "Materials/MIR/MIRModule.h"
 #include "MaterialShared.h"
 #include "Materials/MaterialExpressionClearCoatNormalCustomOutput.h"
 #include "Materials/MaterialExpressionTangentOutput.h"
@@ -1532,6 +1533,7 @@ FSubstrateTranslatorData::FSubstrateTranslatorData()
 , MaterialCompilationOutput(nullptr)
 , CompilerLegacy(nullptr)
 , CompilerNew(nullptr)
+, CompilerNewModule(nullptr)
 {
 }
 
@@ -1541,15 +1543,22 @@ FSubstrateTranslatorData::~FSubstrateTranslatorData()
 }
 
 
-void FSubstrateTranslatorData::Initialize(UMaterialInterface* InMaterialInterface, FMaterialCompilationOutput& InMaterialCompilationOutput, FMaterialCompiler* InCompilerLegacy, MIR::FEmitter* InCompilerNew)
+void FSubstrateTranslatorData::Initialize(
+	UMaterialInterface* InMaterialInterface,
+	FMaterialCompilationOutput& InMaterialCompilationOutput,
+	FMaterialCompiler* InCompilerLegacy,
+	MIR::FEmitter* InCompilerNew,
+	MIR::FModule* InCompilerNewModule)
 {
 	check(!!InCompilerLegacy != !!InCompilerNew); // XOR
+	check(!!InCompilerNew == !!InCompilerNewModule);
 
 	FrontMaterialExpr = nullptr;
 
 	MaterialCompilationOutput = &InMaterialCompilationOutput;
 	CompilerLegacy = InCompilerLegacy;
 	CompilerNew = InCompilerNew;
+	CompilerNewModule = InCompilerNewModule;
 
 	if (CompilerLegacy)
 	{
@@ -1579,9 +1588,13 @@ void FSubstrateTranslatorData::Errorf(const FString& Format)
 	{
 		CompilerLegacy->Errorf(*Format);
 	}
-	else
+	else if (CompilerNew)
 	{
 		CompilerNew->Error(Format);
+	}
+	else if (CompilerNewModule)
+	{
+		CompilerNewModule->AddError(nullptr, Format);
 	}
 }
 
@@ -1591,7 +1604,13 @@ EShaderPlatform FSubstrateTranslatorData::GetShaderPlatform()
 	{
 		return CompilerLegacy->GetShaderPlatform();
 	}
-	return CompilerNew->GetShaderPlatform();
+	check(CompilerNewModule);
+	return CompilerNewModule->GetShaderPlatform();
+}
+
+void FSubstrateTranslatorData::ClearMIREmitter()
+{
+	CompilerNew = nullptr;
 }
 
 FMaterialShadingModelField FSubstrateTranslatorData::GetMaterialShadingModels()
@@ -2197,7 +2216,7 @@ void FSubstrateTranslatorData::GeneratePixelMemberDeclarationHLSLCode(FString& O
 
 void FSubstrateTranslatorData::GeneratePixelInputInitializerHLSLCode(FString& OutHLSLCode)
 {
-	if (CompilerNew)
+	if (CompilerNewModule)
 	{
 		OutHLSLCode += FString::Printf(TEXT("\tPixelMaterialInputs.FrontMaterial = Parameters.SubstrateFrontMaterial0;\n"));
 		OutHLSLCode += FString::Printf(TEXT("\t#if SUBSTRATE_USE_FULLYSIMPLIFIED_MATERIAL == 1\n"));
@@ -2229,7 +2248,7 @@ void FSubstrateTranslatorData::GeneratePixelNormalInitializerHLSLCode(FString& O
 			OutHLSLCode += SubstrateCtx.SubstratePixelNormalInitializerValues;
 		}
 	}
-	if (CompilerNew)
+	if (CompilerNewModule)
 	{
 		if (bMaterialUsesRootNodeToSubstrateHiddenConversion)
 		{
@@ -2541,6 +2560,7 @@ FSubstrateOperator& FSubstrateTranslatorData::SubstrateGetDefaultBSDFOperator(FG
 	}
 	else
 	{
+		check(CompilerNew);
 		MIR::FValueRef NormalArg = MaterialToMIR::EmitVertexNormal(*CompilerNew);
 		NewRegisteredSharedLocalBasis = MIR::RegisterSubstrateSharedLocalBasis(this, &NormalArg, nullptr);
 	}

@@ -29,6 +29,7 @@
 #include "MaterialExpressionIO.h"
 #include "MaterialShared.h"
 #include "ShaderCompiler.h"
+#include "Misc/ScopeExit.h"
 #include "Materials/MaterialExpression.h"
 #include "Materials/MaterialInsights.h"
 #include "Math/Color.h"
@@ -122,6 +123,10 @@ struct MIR::Internal::FModuleBuilder
 	bool Run()
 	{
 		Step_Initialize();
+		ON_SCOPE_EXIT
+		{
+			Params.SubstrateTranslatorData->ClearMIREmitter();
+		};
 
 		if (!Step_BuildMaterialExpressionsToIRGraph())
 		{
@@ -199,7 +204,7 @@ struct MIR::Internal::FModuleBuilder
 		{
 			SubstrateTranslatorData.SubstrateCompilationConfig = *SubstrateCompilationConfig;
 		}
-		SubstrateTranslatorData.Initialize(Params.MaterialInterface, Module->CompilationOutput, nullptr, &Emitter);
+		SubstrateTranslatorData.Initialize(Params.MaterialInterface, Module->CompilationOutput, nullptr, &Emitter, Module);
 
 		FMaterialShadingModelField MaterialShadingModels;
 		// If the material gets its shading model from material expressions and we have compiled one or more shading model expressions already, 

@@ -19,6 +19,7 @@ class UMaterialExpression;
 namespace MIR
 {
 	class FEmitter;
+	class FModule;
 	struct FValueRef;
 };
 
@@ -182,7 +183,7 @@ private:
 *	The result is then assigned to SubstrateFrontMaterial and SubstrateFrontMaterialFullySimplified custom output, similarly to Step2 above.
 *	This is alsowhere we generate the HLSL backend code we need for several substrate element such as front material & local shared bases assignement, 
 *	substrate tree functions, same defines as for the legacy translator, etc.
-* 4- And from there we are DONE.
+* 4- FModuleBuilder::Run clears the temporary emitter pointer before returning. Later analysis uses the module pointer.
 * 
 * Notes:
 *	- Substrate in the new translator heavily relied on named customOutput as temporary storage for intermediate data such as
@@ -252,7 +253,15 @@ struct FSubstrateTranslatorData : public FSubstrateTranslatorDataInterface
 	FSubstrateTranslatorData();
 	virtual ~FSubstrateTranslatorData();
 
-	void Initialize(UMaterialInterface* MaterialInterface, FMaterialCompilationOutput& MaterialCompilationOutput, FMaterialCompiler* CompilerLegacy = nullptr, MIR::FEmitter* CompilerNew = nullptr);
+	void Initialize(
+		UMaterialInterface* MaterialInterface,
+		FMaterialCompilationOutput& MaterialCompilationOutput,
+		FMaterialCompiler* CompilerLegacy,
+		MIR::FEmitter* CompilerNew,
+		MIR::FModule* CompilerNewModule);
+
+	/** Invalidates the temporary MIR emitter when module emission ends. */
+	void ClearMIREmitter();
 
 	EShaderPlatform GetShaderPlatform();
 
@@ -317,6 +326,8 @@ struct FSubstrateTranslatorData : public FSubstrateTranslatorDataInterface
 	void PropagateSharedLocalBasisToAliasOperators(const FGuid& MaterialExpressionGuid, const FSubstrateRegisteredSharedLocalBasis& Basis, int32 SourceOperatorIndex);
 
 	virtual class FMaterialCompiler* GetCompilerLegacy() override;
+
+	/** Returns the temporary MIR emitter during FModuleBuilder::Run, or nullptr after it returns. */
 	virtual class MIR::FEmitter* GetCompilerNew() override;
 
 	virtual void PushFunction(class FMaterialFunctionCompileState* FunctionState);
@@ -333,6 +344,7 @@ private:
 	FMaterialCompilationOutput*		MaterialCompilationOutput;
 	FMaterialCompiler*				CompilerLegacy;
 	MIR::FEmitter*					CompilerNew;
+	MIR::FModule*					CompilerNewModule;
 
 	EMaterialQualityLevel::Type		CookTargetedMaterialQualityLevel; // the cook targeted material quality level
 
