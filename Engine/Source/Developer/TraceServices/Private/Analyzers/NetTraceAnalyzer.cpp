@@ -778,7 +778,7 @@ void FNetTraceAnalyzer::HandleNetTypeStatsEvent(const FOnEventContext& Context, 
 	TSharedRef<FNetTraceGameInstanceState> GameInstanceState = GetOrCreateActiveGameInstanceState(GameInstanceId);
 
 	FNetProfilerTypeStatsSample Sample;
-	Sample.EngineFrameNumber = FrameProvider.GetFrameNumberForTimestamp(ETraceFrameType::TraceFrameType_Game, Context.EventTime.AsSeconds());
+	Sample.EngineFrameNumber = GameInstanceState->CurrentEngineFrameIndex;
 	Sample.TypeNameIndex = ResolvedNameIndex;
 	Sample.PollCount = EventData.GetValue<uint32>("PollCount");
 	Sample.PollWasteCount = EventData.GetValue<uint32>("PollWasteCount");
