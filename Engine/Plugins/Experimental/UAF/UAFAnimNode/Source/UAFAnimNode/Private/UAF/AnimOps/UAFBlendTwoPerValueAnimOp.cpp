@@ -204,7 +204,7 @@ namespace UE::UAF
 		if (BlendProfile)
 		{
 			FAttributeMappingKey MappingKey = FAttributeMappingKey::MakeFromTo<FBoneTransformAnimationAttribute, FFloatAnimationAttribute>();
-			TBoundValueMap<FFloatAnimationAttribute>* BoneWeightsMap = PerValueWeights->GetBoundValueMaps().Add<FFloatAnimationAttribute>(MappingKey);
+			TBoundValueMap<FFloatAnimationAttribute>* BoneWeightsMap = PerValueWeights->GetBoundValueMaps().FindOrAdd<FFloatAnimationAttribute>(MappingKey);
 
 			// TODO: In the future we don't want to be using USkeleton backed blend profiles and instead should use blend profiles authored
 			// for the abstract skeleton but in the meantime we can do this shim even though its a bit slow
