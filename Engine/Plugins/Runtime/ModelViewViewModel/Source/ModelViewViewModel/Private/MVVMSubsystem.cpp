@@ -557,13 +557,12 @@ TValueOrError<bool, FText> UMVVMSubsystem::IsBindingValid(FConstDirectionalBindi
 			{
 				TArray<FText> ArgumentTypes;
 				ArgumentTypes.Reserve(ArgumentProperties.Num());
-				FString InnerType;
 				for (const FProperty* ArgProperty : ArgumentProperties)
 				{
 					ArgumentTypes.Add(FText::FromString(GetPropertyType(ArgProperty)));
 				}
 
-				return MakeError(FText::Format(LOCTEXT("SourcePropertyDoesNotMatchArguments", "The source property '{0}' ({1}) does not match any of the argument types of the conversion function ({1})."), 
+				return MakeError(FText::Format(LOCTEXT("SourcePropertyDoesNotMatchArguments", "The source property '{0}' ({1}) does not match any of the argument types of the conversion function ({2})."), 
 					FText::FromString(SourceProperty->GetName()), 
 					FText::FromString(GetPropertyType(SourceProperty)),
 					FText::Join(LOCTEXT("CommaDelim", ", "), ArgumentTypes))
