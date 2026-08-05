@@ -68,6 +68,10 @@
 			"Type": "Editor"
 		},
 		{
+			"Name": "TedsNavigationContext",
+			"Type": "Editor"
+		},
+		{
 			"Name": "TedsTypedElementBridge",
 			"Type": "Editor"
 		}

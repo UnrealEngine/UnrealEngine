@@ -1,0 +1,63 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+#include "NavigationBarStyle.h"
+#include "Elements/Interfaces/TypedElementDataStorageInterface.h"
+#include "Widgets/SPanel.h"
+#include "Widgets/DeclarativeSyntaxSupport.h"
+#include "Layout/Children.h"
+#include "Styling/SlateWidgetStyleAsset.h"
+#include "Styling/ISlateStyle.h"
+
+
+namespace UE::Editor::DataStorage::NavigationContext
+{
+
+class SBreadcrumb;
+
+/**
+ * A panel that owns and lays out the row of SBreadcrumb widgets, modeled loosely on SDockingTabWell
+ */
+class SBreadcrumbWell : public SPanel
+{
+public:
+
+	SLATE_BEGIN_ARGS(SBreadcrumbWell)
+		: _Row(InvalidRowHandle)
+		, _Style(nullptr)
+	{}
+
+		/** The navigation history row whose current view scope drives the breadcrumbs. */
+		SLATE_ARGUMENT(RowHandle, Row)
+
+		/** Optional style override. When unset, the module's navigation bar style is used. */
+		SLATE_STYLE_ARGUMENT(FNavigationBarStyle, Style)
+
+	SLATE_END_ARGS()
+
+	SBreadcrumbWell();
+	virtual ~SBreadcrumbWell() override;
+
+	void Construct(const FArguments& InArgs, ICoreProvider* InDataStorage);
+
+	// SPanel interface
+	virtual void OnArrangeChildren(const FGeometry& AllottedGeometry, FArrangedChildren& ArrangedChildren) const override;
+	virtual FVector2D ComputeDesiredSize(float) const override;
+	virtual FChildren* GetChildren() override;
+	// End of SPanel interface
+
+private:
+
+	void OnChanged(RowHandle ChangedHandle);
+	void UpdateBreadcrumbs();
+
+	ICoreProvider* DataStorage = nullptr;
+	RowHandle HistoryRow = InvalidRowHandle;
+	RowHandle CurrentViewScopeRow = InvalidRowHandle;
+
+	TSlotlessChildren<SBreadcrumb> Breadcrumbs;
+
+	const FNavigationBarStyle* Style = nullptr;
+};
+
+}

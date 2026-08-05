@@ -1,0 +1,81 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "Widgets/NavigationBarStyle.h"
+
+#include "Brushes/SlateRoundedBoxBrush.h"
+#include "Styling/StyleColors.h"
+#include "Brushes/SlateColorBrush.h"
+#include "Brushes/SlateRoundedBoxBrush.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(NavigationBarStyle)
+
+FNavigationBreadcrumbStyle::FNavigationBreadcrumbStyle()
+	: NormalBrush(FSlateRoundedBoxBrush(FStyleColors::Transparent, 2.0f, FStyleColors::Transparent, 2.0f))
+	, HoveredBrush(FSlateRoundedBoxBrush(FStyleColors::Header, 2.0f, FStyleColors::Header, 2.0f))
+	, ActiveBrush(FSlateRoundedBoxBrush(FStyleColors::SelectInactive, 2.0f, FStyleColors::SelectInactive, 2.0f))
+	, PiercedBrush(FSlateRoundedBoxBrush(FStyleColors::Transparent, 2.0f, FStyleColors::Header, 2.0f))
+	, NormalForegroundColor(FStyleColors::Foreground)
+	, HoveredForegroundColor(FStyleColors::ForegroundHover)
+	, ActiveForegroundColor(FStyleColors::ForegroundHover)
+	, NormalDirectoryColor(FStyleColors::Hover2)
+	, HoveredDirectoryColor(FStyleColors::Foreground)
+	, ActiveDirectoryColor(FStyleColors::Hover2)
+	, PiercedNormalStepBrush(FSlateRoundedBoxBrush(FStyleColors::Transparent, 2.0f))
+	, PiercedHoveredStepBrush(FSlateRoundedBoxBrush(FStyleColors::Header, 2.0f))
+	, PiercedActiveStepBrush(FSlateRoundedBoxBrush(FStyleColors::SelectInactive, 2.0f))
+	, PiercedNormalStepColor(FStyleColors::Foreground)
+	, PiercedHoveredStepColor(FStyleColors::ForegroundHover)
+	, PiercedActiveStepColor(FStyleColors::ForegroundHover)
+{
+}
+
+const FName FNavigationBarStyle::TypeName(TEXT("FNavigationBarStyle"));
+
+FNavigationBarStyle::FNavigationBarStyle()
+	: BackgroundBrush(FSlateColorBrush(FStyleColors::Background))
+{
+	SelectedCrumb
+		.SetNormalBrush(FSlateRoundedBoxBrush(FStyleColors::PrimaryPress, 2.0f, FStyleColors::PrimaryPress, 2.0f))
+		.SetHoveredBrush(FSlateRoundedBoxBrush(FStyleColors::Primary, 2.0f, FStyleColors::Primary, 2.0f))
+		.SetActiveBrush(FSlateRoundedBoxBrush(FStyleColors::PrimaryPress, 2.0f, FStyleColors::PrimaryPress, 2.0f))
+		.SetPiercedBrush(FSlateRoundedBoxBrush(FStyleColors::Transparent, 2.0f, FStyleColors::PrimaryPress, 2.0f))
+		.SetNormalForegroundColor(FStyleColors::ForegroundHover)
+		.SetHoveredForegroundColor(FStyleColors::ForegroundHover)
+		.SetActiveForegroundColor(FStyleColors::ForegroundHover)
+		.SetNormalDirectoryColor(FStyleColors::Foreground)
+		.SetHoveredDirectoryColor(FStyleColors::Foreground)
+		.SetActiveDirectoryColor(FStyleColors::Foreground)
+		.SetPiercedNormalStepBrush(FSlateRoundedBoxBrush(FStyleColors::Transparent, 2.0f))
+		.SetPiercedHoveredStepBrush(FSlateRoundedBoxBrush(FStyleColors::Primary, 2.0f))
+		.SetPiercedActiveStepBrush(FSlateRoundedBoxBrush(FStyleColors::PrimaryPress, 2.0f))
+		.SetPiercedNormalStepColor(FStyleColors::ForegroundHover)
+		.SetPiercedHoveredStepColor(FStyleColors::ForegroundHover)
+		.SetPiercedActiveStepColor(FStyleColors::ForegroundHover);
+
+	FTextBlockStyle TextStyle = FTextBlockStyle::GetDefault();
+	TextStyle.ColorAndOpacity = FSlateColor::UseForeground();
+	
+	NameText = TextStyle;
+	DirectoryText = TextStyle;
+	
+	TextStyle.ColorAndOpacity = FSlateColor(EStyleColor::Foreground);
+	DelimiterText = TextStyle;
+}
+
+void FNavigationBarStyle::GetResources(TArray<const FSlateBrush*>& OutBrushes) const
+{
+	OutBrushes.Add(&BackgroundBrush);
+	
+	NameText.GetResources(OutBrushes);
+	DirectoryText.GetResources(OutBrushes);
+	DelimiterText.GetResources(OutBrushes);
+
+	NormalCrumb.GetResources(OutBrushes);
+	SelectedCrumb.GetResources(OutBrushes);
+}
+
+const FNavigationBarStyle& FNavigationBarStyle::GetDefault()
+{
+	static FNavigationBarStyle Default;
+	return Default;
+}
