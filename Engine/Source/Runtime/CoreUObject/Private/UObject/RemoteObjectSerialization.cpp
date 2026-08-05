@@ -1302,7 +1302,7 @@ void SerializeObjectDataInternal(FRemoteObjectData& OutObjectData, TSet<UObject*
 	CopySerializedBytesToObjectData(OutObjectData, Ar.GetSerializedBytes());
 }
 
-FRemoteObjectData SerializeObjectData(UObject* InObject, TSet<UObject*>& OutObjects, TSet<UObject*>& OutReferencedObjects, const FUObjectMigrationContext* MigrationContext, ERemoteObjectSerializationFlags InFlags)
+FRemoteObjectData SerializeObjectData(UObject* InObject, TArray<UObject*>& OutObjects, TSet<UObject*>& OutReferencedObjects, const FUObjectMigrationContext* MigrationContext, ERemoteObjectSerializationFlags InFlags)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(SerializeRemoteObjectData);
 
@@ -1384,8 +1384,7 @@ FRemoteObjectData SerializeObjectData(UObject* InObject, TSet<UObject*>& OutObje
 		SerializeObjectDataInternal(ObjectData, OutReferencedObjects, ObjectsToSerialize, InObject, MigrationContext);
 		ObjectData.Tables.GlobalizePathNames();
 
-		// This could be a MoveTemp if OutObjects was a TArray
-		OutObjects.Append(ObjectsToSerialize);
+		OutObjects = MoveTemp(ObjectsToSerialize);
 		checkf(OutObjects.Contains(InObject), TEXT("Requested object %s was NOT serialized"), *InObject->GetPathName());
 	}
 	checkf(ObjectData.SerializedObjectHeaders.Num(), TEXT("Serialized object data for object %s is empty"), *InObject->GetRemoteId().ToString());
@@ -1394,7 +1393,7 @@ FRemoteObjectData SerializeObjectData(UObject* InObject, TSet<UObject*>& OutObje
 	// We are doing an aggressive warning log here because these missing reference issues are hard to track down:
 	TArray<UObject*> AllSubobjects;
 	GetObjectsWithOuter(InObject, AllSubobjects);
-	AllSubobjects.RemoveAll([OutObjects](UObject* SubObj) { return OutObjects.Contains(SubObj); });
+	AllSubobjects.RemoveAll([&OutObjects](UObject* SubObj) { return OutObjects.Contains(SubObj); });
 
 	auto WrappedGetNameSafe = [](const UObject* O) { return FString::Printf(TEXT("%s (%s)"), *GetNameSafe(O), *(FObjectPtr{ const_cast<UObject*>(O) }.GetRemoteId().ToString())); };
 	UE_CLOGF(!AllSubobjects.IsEmpty(), LogRemoteSerialization, Warning, "SerializeObjectData for %ls did not serialize all of its SubObjects. Missed:\n  %ls", *GetNameSafe(InObject), *FString::JoinBy(AllSubobjects, TEXT(", "), WrappedGetNameSafe));

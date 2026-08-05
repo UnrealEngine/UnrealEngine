@@ -131,13 +131,13 @@ namespace UE::RemoteObject::Serialization
 	/**
 	* Serializes an object and its subobject (or if the object is a default subobject, its parent and the parent's subobjects)
 	* @param InObject Object to be serialized
-	* @param OutObjects All objects that have been serialized (Object and its subobjects and/or parent)
+	* @param OutObjects All objects that have been serialized in this SerializeObjectData call (Object and its subobjects and/or parent), ordered from the outermost to the innermost object
 	* @param OutReferencedObjects Keeps track of all objects that need to be tagged with RemoteReference
 	* @param MigrationContext Contains the meta data of the current migration request
 	* @param InFlags Serialization flags
 	* @return Remote object data representing the serialized objects
 	*/
-	FRemoteObjectData SerializeObjectData(UObject* InObject, TSet<UObject*>& OutObjects, TSet<UObject*>& OutReferencedObjects, const FUObjectMigrationContext* MigrationContext, ERemoteObjectSerializationFlags InFlags = ERemoteObjectSerializationFlags::None);
+	FRemoteObjectData SerializeObjectData(UObject* InObject, TArray<UObject*>& OutObjects, TSet<UObject*>& OutReferencedObjects, const FUObjectMigrationContext* MigrationContext, ERemoteObjectSerializationFlags InFlags = ERemoteObjectSerializationFlags::None);
 
 	/**
 	* Deserializes remote object data

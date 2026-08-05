@@ -370,14 +370,14 @@ public:
 					};
 					FScopedObjectMigrationContext ScopedMigrationContext(MigrationContext);
 					
-					TSet<TObjectPtr<UObject>> SentObjects;
+					TArray<TObjectPtr<UObject>> SentObjects;
 					TSet<UObject*> ReferencedObjects;
 					FRemoteObjectData ObjectData;
 					if (!MigratedData)
 					{
-						TSet<UObject*> SerializedObjects;
+						TArray<UObject*> SerializedObjects;
 						ObjectData = SerializeObjectData(Object, SerializedObjects, ReferencedObjects, &MigrationContext);
-						SentObjects = ObjectPtrWrap(SerializedObjects);
+						SentObjects = MoveTemp(ObjectPtrWrap(SerializedObjects));
 					}
 					else
 					{
@@ -796,7 +796,7 @@ public:
 			};
 			FScopedObjectMigrationContext ScopedMigrationContext(MigrationContext);
 
-			TSet<UObject*> SentObjects;
+			TArray<UObject*> SentObjects;
 			FRemoteObjectData ObjectData = SerializeObjectData(Object, SentObjects, MultiServerCommitReferencedObjects, &MigrationContext);
 			MigrationContext.CacheObjectStatus(ObjectData);
 			FMigrateSendParams SendRemoteObjectParams = { .MigrationContext = MigrationContext, .ObjectData = ObjectData};
@@ -812,7 +812,7 @@ public:
 					UE_LOGF(LogRemoteObject, VeryVerbose, "FRemoteObjectTransferQueue: ExecuteMultiServerCommit sent object %ls (subobject %ls %ls)", *ObjectId.ToString(), *SOId.ToString(), *SO->GetName());
 				}
 
-				MultiServerCommitSentObjects.Append(SentObjects);
+				MultiServerCommitSentObjects.Append(MoveTemp(SentObjects));
 			};
 		}
 	}
@@ -1677,7 +1677,7 @@ void TransferObjectOwnershipToRemoteServer(UObject* Object, FRemoteServerId Dest
 		*DestinationServerId.ToString());
 
 	// send the object
-	TSet<UObject*> SentObjects;
+	TArray<UObject*> SentObjects;
 	TSet<UObject*> ReferencedObjects;
 	FRemoteObjectData ObjectData = SerializeObjectData(Object, SentObjects, ReferencedObjects, &MigrationContext);
 	MigrationContext.CacheObjectStatus(ObjectData);
@@ -1910,7 +1910,7 @@ void StoreObjectToDatabase(UObject* Object, FRemoteObjectId ObjectId)
 			return;
 		}
 
-		TSet<UObject*> SentObjects;
+		TArray<UObject*> SentObjects;
 		TSet<UObject*> ReferencedObjects;
 		{
 			// Let's setup a fake migration context for storing this
