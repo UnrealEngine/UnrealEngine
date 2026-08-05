@@ -79,4 +79,33 @@ static FAutoConsoleCommand GOpenProjectFolderCmd(
 		OpenFolderInFileExplorer(FPaths::ProjectDir());
 	}));
 
+static FAutoConsoleCommand GOpenProfilingFolderCmd(
+	TEXT("OpenFolder.Profiling"),
+	TEXT("Opens the project's profiling output folder (Saved/Profiling) in the platform file explorer."),
+	FConsoleCommandDelegate::CreateLambda([]()
+	{
+		OpenFolderInFileExplorer(FPaths::ProfilingDir());
+	}));
+
+static FAutoConsoleCommand GOpenScreenshotsFolderCmd(
+	TEXT("OpenFolder.Screenshots"),
+	TEXT("Opens the current platform's screenshot output folder (Saved/Screenshots/<Platform>) in the platform file explorer."),
+	FConsoleCommandDelegate::CreateLambda([]()
+	{
+		OpenFolderInFileExplorer(FPaths::ScreenShotDir());
+	}));
+
+static FAutoConsoleCommand GOpenCrashesFolderCmd(
+	TEXT("OpenFolder.Crashes"),
+	TEXT("Opens the project's crash report folder (Saved/Crashes) in the platform file explorer."),
+	FConsoleCommandDelegate::CreateLambda([]()
+	{
+#if PLATFORM_MAC
+		// Mac's crash handler writes reports under the engine's Saved dir rather than the project's (see MacPlatformMisc).
+		OpenFolderInFileExplorer(FPaths::GameAgnosticSavedDir() / TEXT("Crashes"));
+#else
+		OpenFolderInFileExplorer(FPaths::ProjectSavedDir() / TEXT("Crashes"));
+#endif
+	}));
+
 #endif // PLATFORM_DESKTOP && !UE_BUILD_SHIPPING
