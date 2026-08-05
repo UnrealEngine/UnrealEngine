@@ -1381,6 +1381,7 @@ namespace UnrealBuildTool
 										Makefile = makefile,
 										TargetName = buildTarget.TargetName,
 										GenerateHeaderFuncs = generatedHeaderFuncs,
+										bPrecompile = buildTarget.Rules.bPrecompile,
 									});
 								}
 								makefiles[index] = makefile;
@@ -1399,6 +1400,15 @@ namespace UnrealBuildTool
 
 							// Run codegen for all targets
 							UEBuildTarget.RunCodeGen(buildConfiguration, contextsForCodeGen, logger);
+
+							// If precompiling, the manifest must include the exact set of generated files
+							// (subsets can cause end-user compilation errors, supersets cause packaging errors).
+							// Because of this, we need to wait for UHT to finish and reset the FileItem cache
+							// before moving on to makefile generation (which also generates receipts).
+							if (contextsForCodeGen.Any(c => c.bPrecompile))
+							{
+								UEBuildTarget.WaitCodeGen(contextsForCodeGen, prefetchAfterReset: true);
+							}
 
 							// Go wide again and finish the work
 							Parallel2.ForEach(intermediateFolderGroups.Values, intermediateFolderGroup =>
