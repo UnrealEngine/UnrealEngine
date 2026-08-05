@@ -17,8 +17,6 @@ class UDaySequenceCheatManagerExtension final : public UCheatManagerExtension
 public:
 	UDaySequenceCheatManagerExtension();
 
-	virtual void BeginDestroy() override;
-
 	UFUNCTION(Exec)
 	void SetTimeOfDay(float NewTimeOfDay) const;
 
@@ -27,6 +25,4 @@ public:
 
 private:
 	ADaySequenceActor* GetDaySequenceActor() const;
-
-	FDelegateHandle OnCheatManagerCreatedDelegate;
 };
