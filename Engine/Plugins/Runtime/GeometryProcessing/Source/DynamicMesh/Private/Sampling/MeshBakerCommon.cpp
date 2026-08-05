@@ -12,8 +12,9 @@ using namespace UE::Geometry;
  *
  * Cast a single ray from the top of the projection cage (BasePoint + Thickness*Normal)
  * inwards along -Normal for a length of 2*Thickness. Choose nearest triangle along that ray.
- *
- * If all of those fail, if bFailToNearestPoint is true we fall back to nearest-point,
+ * 
+ * If the raycast fails, we fall back to nearest-point. If bFailToNearestPoint is true,
+ * the nearest-point test is unbounded, otherwise it has a bounded search distance of Thickness.
  *
  * If all the above fail, return nullptr
  */
@@ -48,27 +49,29 @@ const void* UE::Geometry::GetDetailMeshTrianglePoint_Raycast(
 	{
 		DetailTriangleOut = HitTID;
 		DetailTriBaryCoords = HitBaryCoords;
-	}
-	else
-	{
-		// if we did not find any hits, try nearest-point
-		IMeshSpatial::FQueryOptions OnSurfQueryOptions;
-		OnSurfQueryOptions.MaxDistance = Thickness;
-		double NearDistSqr = 0;
-		int32 NearestTriID = IndexConstants::InvalidID;
-		
-		// if we are using absolute nearest point as a fallback, then ignore max distance
-		HitMesh = bFailToNearestPoint ? 
-			DetailSampler->FindNearestTriangle(BasePoint, NearDistSqr, NearestTriID, HitBaryCoords) :
-			DetailSampler->FindNearestTriangle(BasePoint, NearDistSqr, NearestTriID, HitBaryCoords, OnSurfQueryOptions);
-		if (HitMesh && DetailSampler->IsTriangle(HitMesh, NearestTriID))
-		{
-			DetailTriangleOut = NearestTriID;
-			DetailTriBaryCoords = HitBaryCoords;
-		}
+		return HitMesh;
 	}
 
-	return HitMesh;
+	// if we did not find any hits, try nearest-point
+	IMeshSpatial::FQueryOptions OnSurfQueryOptions;
+	OnSurfQueryOptions.MaxDistance = Thickness;
+	double NearDistSqr = 0;
+	int32 NearestTriID = IndexConstants::InvalidID;
+
+	// if we are using absolute nearest point as a fallback, then ignore max distance
+	HitMesh = bFailToNearestPoint ?
+		DetailSampler->FindNearestTriangle(BasePoint, NearDistSqr, NearestTriID, HitBaryCoords) :
+		DetailSampler->FindNearestTriangle(BasePoint, NearDistSqr, NearestTriID, HitBaryCoords, OnSurfQueryOptions);
+	if (HitMesh && DetailSampler->IsTriangle(HitMesh, NearestTriID))
+	{
+		DetailTriangleOut = NearestTriID;
+		DetailTriBaryCoords = HitBaryCoords;
+		return HitMesh;
+	}
+
+	// Returning the hit mesh without a valid triangle would leave DetailTriangleOut unset,
+	// so callers would have to re-test the triangle to reject the sample.
+	return nullptr;
 }
 
 
