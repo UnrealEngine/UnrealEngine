@@ -1359,6 +1359,12 @@ public:
 		Steps.Add(MoveTemp(Step));
 	}
 
+	// Record the timing of a notable async step; surfaced via FOnAsyncOpCompletedParams::ExplicitStepTimings. Record when the step resolves.
+	void AddStepTiming(FString StepName, double StepDurationInSeconds)
+	{
+		ExplicitStepTimings.Emplace(MoveTemp(StepName), StepDurationInSeconds);
+	}
+
 protected:
 	template <typename CallableType>
 	void ExecuteImpl(const TCHAR* DebugName, FOnlineAsyncExecutionPolicy ExecutionPolicy, CallableType&& Callable)
@@ -1433,6 +1439,8 @@ protected:
 
 	TArray<TUniquePtr<Private::IStep>> Steps;
 	int32 NextStep = 0;
+	// Opt-in per-step timings recorded via AddStepTiming, copied to FOnAsyncOpCompletedParams on completion.
+	TArray<TPair<FString, double>> ExplicitStepTimings;
 };
 
 // This class represents an async operation on the public interface
@@ -1550,6 +1558,7 @@ public:
 
 	void Start()
 	{
+		ProcessingStartAbsoluteSeconds = FPlatformTime::Seconds();
 		SharedState->State = EAsyncOpState::Running;
 		UE_LOGF(LogOnlineServices, Verbose, "%p %ls op state set to: %ls", this, OpType::Name, LexToString(SharedState->State));
 		OnStartEvent.Broadcast(*this);
@@ -1626,7 +1635,8 @@ protected:
 		// The general callback OnAsyncOpCompleted needs to be called before OnCompleteEvent, because 
 		// user code triggered by OnCompleteEvent could potentially remove the last reference of OnlineServices
 		// instance and destroy it, which will make it invalid for OnAsyncOpCompleted callback
-		double DurationInSeconds = FPlatformTime::Seconds() - OpStartTimeAbsoluteSeconds;
+		const double CompletionTimeAbsoluteSeconds = FPlatformTime::Seconds();
+		double DurationInSeconds = CompletionTimeAbsoluteSeconds - OpStartTimeAbsoluteSeconds;
 		TOptional<FOnlineError> ErrorValue;
 		if (Result.IsError())
 		{
@@ -1647,6 +1657,18 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		OnAsyncOpCompletedParams.DurationInSeconds = DurationInSeconds;
 		OnAsyncOpCompletedParams.InterfaceName = InterfaceName;
 		OnAsyncOpCompletedParams.OpName = OpType::Name;
+		if (ProcessingStartAbsoluteSeconds >= 0.0)
+		{
+			OnAsyncOpCompletedParams.TimeInQueue = ProcessingStartAbsoluteSeconds - OpStartTimeAbsoluteSeconds;
+			OnAsyncOpCompletedParams.TimeProcessing = CompletionTimeAbsoluteSeconds - ProcessingStartAbsoluteSeconds;
+		}
+		else
+		{
+			// Completed before Start() (e.g. cancelled or errored while queued): no processing time.
+			OnAsyncOpCompletedParams.TimeInQueue = DurationInSeconds;
+			OnAsyncOpCompletedParams.TimeProcessing = 0.0;
+		}
+		OnAsyncOpCompletedParams.ExplicitStepTimings = ExplicitStepTimings;
 		OnAsyncOpCompleted.Broadcast(OnAsyncOpCompletedParams);
 
 		OnCompleteEvent.Broadcast(*this, Result);
@@ -1827,6 +1849,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	TOnlineEventCallable<void(const TOnlineAsyncOp<OpType>&)> OnStartEvent;
 	TOnlineEventCallable<void(const TOnlineAsyncOp<OpType>&, const TOnlineResult<OpType>&)> OnCompleteEvent;
 	double OpStartTimeAbsoluteSeconds;
+	double ProcessingStartAbsoluteSeconds = -1.0;
 
 	friend class FOnlineAsyncOpCache;
 	FOnlineEventDelegateHandle OpCacheHandle; // Delegate handle for FOnlineAsyncOpCache internal usage

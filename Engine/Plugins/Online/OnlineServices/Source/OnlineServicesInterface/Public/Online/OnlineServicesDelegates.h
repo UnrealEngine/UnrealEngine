@@ -36,6 +36,13 @@ struct FOnAsyncOpCompletedParams
 	TOptional<UE::Online::FOnlineError> OnlineError;
 	// The duration of the operation from start to complete
 	double DurationInSeconds = -1.0;
+	// Time spent queued before processing began (DurationInSeconds == TimeInQueue + TimeProcessing)
+	double TimeInQueue = 0.0;
+	// Time spent actively processing after leaving the queue
+	double TimeProcessing = 0.0;
+	// Opt-in per-step timings (name -> seconds) in the order steps resolved; empty unless the op recorded steps.
+	// When OnlineError is set, the failed step is the terminal entry.
+	TArray<TPair<FString, double>> ExplicitStepTimings;
 };
 
 /**
