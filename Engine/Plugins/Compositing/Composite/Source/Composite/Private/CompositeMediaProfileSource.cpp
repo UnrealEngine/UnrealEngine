@@ -3,13 +3,39 @@
 #include "CompositeMediaProfileSource.h"
 
 #include "CompositeMediaProfileConsumer.h"
+#include "IMediaProfileModule.h"
 #include "MediaTexture.h"
+#include "Modules/ModuleManager.h"
 #include "Profile/IMediaProfileManager.h"
 #include "Profile/MediaProfile.h"
 #include "Profile/MediaProfilePlaybackManager.h"
 
 namespace UE::Composite::MediaProfileSource
 {
+	namespace Private
+	{
+		/**
+		 * The active Media Profile, or null when there is none — including when the MediaProfile module is not
+		 * loaded, which IMediaProfileManager::Get() asserts on instead. Composite cannot assume it is: this module
+		 * loads at PostConfigInit and MediaProfile at Default, so a consumer's lifecycle hook can run in between,
+		 * and the UObject purge on exit runs BeginDestroy on every consumer whether the phase was reached or not.
+		 * An absent module means nothing was ever opened, so no profile is the right answer for both entry points.
+		 */
+		static UMediaProfile* GetActiveMediaProfile()
+		{
+			static const FName MediaProfileModuleName(TEXT("MediaProfile"));
+
+			// Resolved per call: a module handle is exactly the thing that does not stay valid across a phase change.
+			IMediaProfileModule* MediaProfileModule = FModuleManager::GetModulePtr<IMediaProfileModule>(MediaProfileModuleName);
+			if (!MediaProfileModule)
+			{
+				return nullptr;
+			}
+
+			return MediaProfileModule->GetProfileManager().GetCurrentMediaProfile();
+		}
+	}
+
 	void TryOpen(UTexture* InTexture, UObject* InConsumer)
 	{
 		UMediaTexture* MediaTexture = Cast<UMediaTexture>(InTexture);
@@ -18,7 +44,7 @@ namespace UE::Composite::MediaProfileSource
 			return;
 		}
 
-		UMediaProfile* ActiveMediaProfile = IMediaProfileManager::Get().GetCurrentMediaProfile();
+		UMediaProfile* ActiveMediaProfile = Private::GetActiveMediaProfile();
 		if (!ActiveMediaProfile)
 		{
 			return;
@@ -33,7 +59,7 @@ namespace UE::Composite::MediaProfileSource
 
 	void TryClose(UObject* InConsumer)
 	{
-		UMediaProfile* ActiveMediaProfile = IMediaProfileManager::Get().GetCurrentMediaProfile();
+		UMediaProfile* ActiveMediaProfile = Private::GetActiveMediaProfile();
 		if (!ActiveMediaProfile)
 		{
 			return;
