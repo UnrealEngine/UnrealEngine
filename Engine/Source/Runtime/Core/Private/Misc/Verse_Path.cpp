@@ -1120,7 +1120,7 @@ public:
 
 				[[nodiscard]] static uint32 GetKeyHash(FUtf8StringView Key)
 				{
-					return HashCombineFast(GetTypeHash(Key.GetData()), GetTypeHash(Key.Len()));
+					return HashCombineFast(GetTypeHashHelper(GetTypeHash(Key.GetData())), GetTypeHashHelper(GetTypeHash(Key.Len())));
 				}
 			};
 
