@@ -218,7 +218,7 @@ namespace UE::Chaos::ClothAsset::Private
 				const FVector3d B = Mesh.GetVertex(PrevSeamEdge.Stitches[1][Side]);
 				const FVector3d C = Mesh.GetVertex(SeamEdge.Stitches[1][Side]);
 
-				bStitchIsConstrained = IsSharpCorner(A, B, C, CosAngleCornerTheshold);
+				bStitchIsConstrained = bStitchIsConstrained || IsSharpCorner(A, B, C, CosAngleCornerTheshold);
 			}
 
 			if (StitchID < Seams[SeamID].Num() - 2)
@@ -232,7 +232,7 @@ namespace UE::Chaos::ClothAsset::Private
 				const FVector3d B = Mesh.GetVertex(SeamEdge.Stitches[1][Side]);
 				const FVector3d C = Mesh.GetVertex(NextSeamEdge.Stitches[1][Side]);
 
-				bNextStitchIsConstrained = IsSharpCorner(A, B, C, CosAngleCornerTheshold);
+				bNextStitchIsConstrained = bNextStitchIsConstrained || IsSharpCorner(A, B, C, CosAngleCornerTheshold);
 			}
 		}
 
