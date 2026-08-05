@@ -69,7 +69,7 @@ void SBreadcrumbWell::OnChanged(RowHandle ChangedHandle)
 
 void SBreadcrumbWell::UpdateBreadcrumbs()
 {
-	const FNavigationViewScopeColumn* CurrentViewScope = (DataStorage && DataStorage->IsRowAvailable(CurrentViewScopeRow) && DataStorage)
+	const FNavigationViewScopeColumn* CurrentViewScope = (DataStorage && DataStorage->IsRowAvailable(CurrentViewScopeRow))
 		? DataStorage->GetColumn<FNavigationViewScopeColumn>(CurrentViewScopeRow)
 		: nullptr;
 
