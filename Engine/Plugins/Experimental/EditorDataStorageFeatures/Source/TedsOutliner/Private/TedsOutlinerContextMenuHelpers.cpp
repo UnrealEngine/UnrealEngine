@@ -18,6 +18,7 @@
 #include "TedsRowFilterNode.h"
 #include "TedsRowMergeNode.h"
 #include "TedsRowQueryResultsNode.h"
+#include "TedsRowSortNode.h"
 #include "UnrealEdGlobals.h"
 #include "ActorFolders/ActorFolderColumns.h"
 #include "Context/TedsPickerContextUtil.h"
@@ -29,7 +30,9 @@
 #include "Elements/Interfaces/TypedElementDataStorageCompatibilityInterface.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "Columns/TedsOutlinerColumns.h"
+#include "Elements/Framework/TypedElementMetaData.h"
 #include "Factories/TedsEditorHierarchyFactory.h"
+#include "Widgets/OutlinerLabelWidget.h"
 #include "Widgets/SEverythingPicker.h"
 #include "Framework/Application/SlateApplication.h"
 #include "ScopedTransaction.h"
@@ -37,7 +40,10 @@
 #include "Columns/TedsActorWorldPartitionColumns.h"
 #include "HAL/PlatformApplicationMisc.h"
 #include "TedsActorTableNames.h"
+#include "TedsRowArrayNode.h"
 #include "ActorFolders/TedsActorFolderUtils.h"
+#include "ActorFolders/TypedElements/ActorFolderTypedElementSupport.h"
+#include "DragAndDrop/DropOperationSystem.h"
 #include "WorldPartition/WorldPartition.h"
 #include "WorldPartition/WorldPartitionActorDescInstance.h"
 #include "WorldPartition/ActorDescContainerInstance.h"
@@ -268,60 +274,34 @@ namespace UE::Editor::Outliner::Helpers
 				TWeakPtr<SSceneOutliner> WeakOutliner,
 				TWeakObjectPtr<UWorld> World)
 			{
-				// Determine the common root object across the full selection. Mixed roots produce an invalid root.
-				FFolder::FRootObject TargetRoot = FFolder::GetInvalidRootObject();
+				const TArray<FSceneOutlinerTreeItemPtr> SelectedItems = Selection.GetItems();
+				
+				// Get the Target Root Object of the selection
+				FFolder::FRootObject TargetRootObject;
 				{
-					TOptional<FFolder::FRootObject> Common;
-					bool bMixed = false;
-					for (const FSceneOutlinerTreeItemPtr& Item : Selection.GetItems())
+					TOptional<FFolder::FRootObject> CommonRootObject;
+				
+					for (const FSceneOutlinerTreeItemPtr& Item : SelectedItems)
 					{
-						if (!Item.IsValid())
+						if (Item.IsValid())
 						{
-							continue;
-						}
-						const FFolder::FRootObject ItemRoot = Item->GetRootObject();
-						if (!Common.IsSet())
-						{
-							Common = ItemRoot;
-						}
-						else if (Common.GetValue() != ItemRoot)
-						{
-							bMixed = true;
-							break;
+							if (!CommonRootObject.IsSet())
+							{
+								CommonRootObject = Item->GetRootObject();
+							}
+							else if (CommonRootObject.GetValue() != Item->GetRootObject())
+							{
+								TargetRootObject = FFolder::GetInvalidRootObject();
+								break;
+							}
 						}
 					}
-					if (!bMixed && Common.IsSet())
+					TargetRootObject = CommonRootObject.Get(FFolder::GetInvalidRootObject());
+					if (!FFolder::IsRootObjectValid(TargetRootObject))
 					{
-						TargetRoot = Common.GetValue();
+						return;
 					}
 				}
-
-				if (!FFolder::IsRootObjectValid(TargetRoot))
-				{
-					return;
-				}
-
-				TArray<FSceneOutlinerTreeItemPtr> SelectedFolderItems;
-				Selection.ForEach(
-					[&Storage](RowHandle Row)
-				{
-					return Storage.HasColumns<FFolderCompatibilityColumn>(Row);
-				},
-				[&SelectedFolderItems](RowHandle, const FSceneOutlinerTreeItemPtr& Item)
-				{
-					SelectedFolderItems.Add(Item);
-				});
-
-				TArray<FSceneOutlinerTreeItemPtr> SelectedActorItems;
-				Selection.ForEach(
-					[&Storage](RowHandle Row)
-				{
-					return Storage.IsInTable(Row, ActorCompatibility::StandardActorTableName);
-				},
-				[&SelectedActorItems](RowHandle, const FSceneOutlinerTreeItemPtr& Item)
-				{
-					SelectedActorItems.Add(Item);
-				});
 
 				FToolMenuSection& MainSection = InMenu->FindOrAddSection(
 					"MainSection",
@@ -331,67 +311,96 @@ namespace UE::Editor::Outliner::Helpers
 					"MoveActorsTo",
 					LOCTEXT("MoveActorsTo", "Move To"),
 					LOCTEXT("MoveActorsTo_Tooltip", "Move selection to another folder"),
-					FNewToolMenuDelegate::CreateLambda([WeakOutliner, TargetRoot, SelectedFolderItems, SelectedActorItems, World](UToolMenu* InSubMenu)
+					FNewToolMenuDelegate::CreateLambda([WeakOutliner, TargetRootObject, SelectedItems, World](UToolMenu* InSubMenu)
 						{
 							using namespace UE::Editor::DataStorage::Picker;
 							using namespace UE::Editor::DataStorage::QueryStack;
 							using namespace UE::Editor::DataStorage::Queries;
 
 							ICoreProvider* Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
-							if (!Storage)
+							ICompatibilityProvider* StorageCompat = GetMutableDataStorageFeature<ICompatibilityProvider>(CompatibilityFeatureName);
+							if (!Storage || !StorageCompat)
 							{
 								return;
 							}
-
-							// Collect selected folders so the picker can exclude them and their descendants.
-							// Matches SSceneOutliner::GatherInvalidMoveToDestinations.
-							TArray<FFolder> ExcludedFolders;
-							TArray<FFolder> ExcludedParentFolders;
-							bool bSelectionHasRootItem = false;
-							for (const FSceneOutlinerTreeItemPtr& Item : SelectedFolderItems)
+							
+							auto GetFolderFromItem = [Storage](const FSceneOutlinerTreeItemPtr& Item)
 							{
-								if (const FTedsOutlinerTreeItem* TedsItem = Item.IsValid() ? Item->CastTo<FTedsOutlinerTreeItem>() : nullptr)
+								if (!Item.IsValid())
 								{
-									const RowHandle Row = TedsItem->GetRowHandle();
+									return FFolder::GetInvalidFolder();
+								}
+								if (const FTedsOutlinerTreeItem* FolderItem = Item->CastTo<FTedsOutlinerTreeItem>())
+								{
+									const RowHandle Row = FolderItem->GetRowHandle();
 									if (const FFolderCompatibilityColumn* FolderColumn = Storage->GetColumn<FFolderCompatibilityColumn>(Row))
 									{
-										if (!FolderColumn->Folder.IsNone())
-										{
-											ExcludedFolders.Add(FolderColumn->Folder);
-
-											if (FFolder ParentFolder = FolderColumn->Folder.GetParent(); !ParentFolder.IsNone())
-											{
-												ExcludedParentFolders.Add(ParentFolder);
-											}
-											else
-											{
-												bSelectionHasRootItem = true;
-											}
-										}
+										return FolderColumn->Folder;
 									}
 								}
-							}
-							for (const FSceneOutlinerTreeItemPtr& Item : SelectedActorItems)
+								return FFolder::GetInvalidFolder();
+							};
+							
+							TSet<FFolder> ExcludedParents;
+							FRowHandleArray SelectedRows;
+							SelectedRows.Reserve(SelectedItems.Num());
+							for (const FSceneOutlinerTreeItemPtr& Item : SelectedItems)
 							{
-								if (const FTedsOutlinerTreeItem* TedsItem = Item.IsValid() ? Item->CastTo<FTedsOutlinerTreeItem>() : nullptr)
+								if (const RowHandle Row = GetRow(Item); Row != InvalidRowHandle)
 								{
-									const RowHandle Row = TedsItem->GetRowHandle();
-									if (Storage->IsInTable(Row, ActorCompatibility::StandardActorTableName))
+									SelectedRows.Add(Row);
+								}
+
+								const FSceneOutlinerTreeItemPtr Parent = Item->GetParent();
+								const FFolder ParentFolder = GetFolderFromItem(Parent);
+
+								if (ParentFolder.IsValid())
+								{
+									auto FolderHasOtherSubFolders = [&Item, GetFolderFromItem](const TWeakPtr<ISceneOutlinerTreeItem>& WeakItem)
 									{
-										if (const FTypedElementUObjectColumn* ObjectColumn = Storage->GetColumn<FTypedElementUObjectColumn>(Row))
+										if (WeakItem.Pin() != Item && GetFolderFromItem(WeakItem.Pin()).IsValid())
 										{
-											if (const AActor* Actor = Cast<AActor>(ObjectColumn->Object.Get()))
-											{
-												if (FFolder ActorFolder = Actor->GetFolder(); !ActorFolder.IsNone())
-												{
-													ExcludedParentFolders.Add(ActorFolder);
-												}
-												else
-												{
-													bSelectionHasRootItem = true;
-												}
-											}
+											return true;
 										}
+										return false;
+									};
+
+									// Exclude this items direct parent if it is a folder and has no other subfolders we can move to
+									bool bFolderHasSubFolders = false;
+									for (const TWeakPtr<ISceneOutlinerTreeItem>& ItemPtr : Parent->GetChildren())
+									{
+										if (FolderHasOtherSubFolders(ItemPtr))
+										{
+											bFolderHasSubFolders = true;
+											break;
+										}
+									}
+									
+									if (!bFolderHasSubFolders)
+									{
+										ExcludedParents.Add(ParentFolder);
+									}
+								}
+									
+								if (const FFolder Folder = GetFolderFromItem(Item); Folder.IsValid())
+								{
+									// Cannot move into itself, or any child
+									ExcludedParents.Add(Folder);
+								}
+							}
+							
+							// Determine whether moving the selection to the World root is valid
+							const RowHandle WorldRow = StorageCompat->FindRowWithCompatibleObject(World.Get());
+							bool bMoveToRootValid = false;
+							if (Storage->IsRowAvailable(WorldRow) && !SelectedRows.IsEmpty())
+							{
+								if (UDropOperationSystem* DropSystem = Storage->FindFactory<UDropOperationSystem>())
+								{
+									FRowHandleArray InputRows;
+									if (DropSystem->CreateInputRows(InputRows, SelectedRows.GetRows(), WorldRow, /*bAddDescription*/ false))
+									{
+										bMoveToRootValid = DropSystem->Test(InputRows.GetRows()) == InputRows.Num();
+										DropSystem->RemoveInputRows(InputRows.GetRows());
 									}
 								}
 							}
@@ -404,7 +413,7 @@ namespace UE::Editor::Outliner::Helpers
 								LOCTEXT("CreateNew", "Create New Folder"),
 								LOCTEXT("CreateNew_ToolTip", "Move to a new folder"),
 								NewFolderIcon,
-								FUIAction(FExecuteAction::CreateLambda([WeakOutliner, SelectedFolderItems, World]()
+								FUIAction(FExecuteAction::CreateLambda([WeakOutliner, SelectedItems, World]()
 									{
 										ICoreProvider* Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
 										if (!Storage)
@@ -419,64 +428,54 @@ namespace UE::Editor::Outliner::Helpers
 
 										if (const TSharedPtr<SSceneOutliner> OutlinerPinned = WeakOutliner.Pin())
 										{
-											Helpers::CreateFolderForSelection(*Storage, *OutlinerPinned, *World, SelectedFolderItems);
+											Helpers::CreateFolderForSelection(*Storage, *OutlinerPinned, *World, SelectedItems);
 										}
 									})));
-
-							// Query available Folder options
-							TSharedRef<FQueryNode> QueryNode = MakeShared<FQueryNode>(*Storage,
-								Select()
-								.ReadOnly<FFolderCompatibilityColumn>()
-								.Where()
-								.All<FFolderTag>()
-								.None<FHideRowFromUITag>()
-								.Compile());
-							TSharedRef<FRowQueryResultsNode> ResultsNode = MakeShared<FRowQueryResultsNode>(*Storage, QueryNode);
-							TSharedPtr<FRowFilterNode> FilterNode = MakeShared<FRowFilterNode>(Storage, ResultsNode.ToSharedPtr(),
-								[TargetRoot, ExcludedFolders, ExcludedParentFolders](TConstQueryContext<CurrentRowInfo> , const FFolderCompatibilityColumn& FolderColumn)
-								{
-									if (FolderColumn.Folder.IsNone() || FolderColumn.Folder.GetRootObject() != TargetRoot)
-									{
-										return false;
-									}
-									for (const FFolder& Excluded : ExcludedFolders)
-									{
-										if (FolderColumn.Folder == Excluded || FolderColumn.Folder.IsChildOf(Excluded))
-										{
-											return false;
-										}
-									}
-									for (const FFolder& Excluded : ExcludedParentFolders)
-									{
-										if (FolderColumn.Folder == Excluded)
-										{
-											return false;
-										}
-									}
-									return true;
-								});
-
-							// For parity, display the World object for a root drop but only when no selected item is already at the root level
-							TSharedPtr<IRowNode> MergedNode = FilterNode;
-							if (!bSelectionHasRootItem)
+							
+							FRowHandleArray FolderRows;
+							if (World.IsValid())
 							{
-								TSharedRef<FQueryNode> WorldQueryNode = MakeShared<FQueryNode>(*Storage,
-									Select()
-									.ReadOnly<FTypedElementUObjectColumn>()
-									.Where()
-									.All<FWorldTag>()
-									.Compile());
-								TSharedRef<FRowQueryResultsNode> WorldResultsNode = MakeShared<FRowQueryResultsNode>(*Storage, WorldQueryNode);
-								TSharedPtr<FRowFilterNode> WorldFilterNode = MakeShared<FRowFilterNode>(Storage, WorldResultsNode.ToSharedPtr(),
-									[World](TConstQueryContext<CurrentRowInfo>, const FTypedElementUObjectColumn& ObjectColumn)
+								FActorFolders::Get().ForEachFolderWithRootObject(*World.Get(), TargetRootObject,
+									[Storage, &FolderRows, ExcludedParents](const FFolder& Folder)
 									{
-										return ObjectColumn.Object.Get() == World.Get();
-									});
+										for (const FFolder& Parent : ExcludedParents)
+										{
+											if (Folder == Parent || Folder.IsChildOf(Parent))
+											{
+												return true; // Skip this folder
+											}
+										}
 
-								// Merge the World Filter before, so it's pinned on top
-								const TSharedPtr<IRowNode> MergeInputs[] = { WorldFilterNode, FilterNode };
+										if (const RowHandle Row = DataStorage::ActorFolders::LookupMappedRow(Storage, Folder); Storage->IsRowAvailable(Row))
+										{
+											FolderRows.Add(Row);
+										}
+										return true;
+									});
+							}
+							TSharedPtr<IRowNode> FolderNode = MakeShared<FRowArrayNode>(FolderRows);
+
+							// Display the World object (root drop target) only when moving to root is valid, pinned on top.
+							TSharedPtr<IRowNode> MergedNode = FolderNode;
+							if (bMoveToRootValid && Storage->IsRowAvailable(WorldRow))
+							{
+								FRowHandleArray WorldRows;
+								WorldRows.Add(WorldRow);
+								TSharedPtr<FRowArrayNode> WorldNode = MakeShared<FRowArrayNode>(WorldRows);
+
+								// Merge the World node first so it's pinned at the top
+								const TSharedPtr<IRowNode> MergeInputs[] = { WorldNode, FolderNode };
 								MergedNode = MakeShared<FRowMergeNode>(MergeInputs, FRowMergeNode::EMergeApproach::Append);
 							}
+
+							// Sort with the same HybridSort the Outliner uses
+							TSharedPtr<IRowNode> SortedNode = MakeShared<FRowSortNode>(
+								*Storage, MergedNode, MakeShared<FOutlinerLabelWidgetSorter>());
+
+							// Mark the label column as editable so the folder label widget renders enabled instead of greyed out.
+							const TArray<TSharedPtr<FColumnMetaData>> PickerColumnMetaData = {
+								MakeShared<FColumnMetaData>(FTypedElementLabelColumn::StaticStruct(), FColumnMetaData::EFlags::IsMutable)
+							};
 
 							const TSharedRef<SWidget> PickerWidget =
 								SNew(SEverythingPicker)
@@ -487,9 +486,11 @@ namespace UE::Editor::Outliner::Helpers
 								.Label(LOCTEXT("MoveToFoldersTab", "Folders"))
 								[
 									SNew(SObjectReferenceContextView)
-										.QueryStack(MergedNode)
+										.QueryStack(SortedNode)
+										.ColumnMetaData(PickerColumnMetaData)
 										.HierarchyHandle(Storage->FindHierarchyByName(UTedsEditorHierarchyFactory::EditorObjectHierarchyName))
 										.SearchingEnabled(true)
+										.FocusSearchBoxWhenOpened(true)
 										.Columns({ FTypedElementLabelColumn::StaticStruct() })
 										.OnSelectionChanged(FOnSelectionChanged::CreateLambda(
 											[WeakOutliner](RowHandle Row, ESelectInfo::Type)

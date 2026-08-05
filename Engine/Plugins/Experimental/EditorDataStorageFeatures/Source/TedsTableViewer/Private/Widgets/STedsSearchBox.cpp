@@ -5,12 +5,13 @@
 #include "DataStorage/Features.h"
 #include "Elements/Framework/TypedElementQueryBuilder.h"
 #include "Elements/Framework/TypedElementQueryContext.h"
+#include "Framework/Application/SlateApplication.h"
+#include "Layout/WidgetPath.h"
 
 #include "Elements/Columns/TypedElementLabelColumns.h"
 #include "Elements/Columns/TypedElementTypeInfoColumns.h"
 #include "TedsQueryNode.h"
 #include "TedsRowFilterNode.h"
-#include "Widgets/Input/SSearchBox.h"
 #include "Widgets/Text/STextBlock.h"
 
 #define LOCTEXT_NAMESPACE "STedsSearchBox"
@@ -76,10 +77,26 @@ namespace UE::Editor::DataStorage
 		
 		ChildSlot
 		[
-			SNew(SSearchBox)
+			SAssignNew(SearchBox, SSearchBox)
 				.OnTextChanged(this, &STedsSearchBox::OnTextChanged)
 				.DelayChangeNotificationsWhileTyping(false)
 		];
+		
+		if (InArgs._FocusSearchBoxWhenOpened)
+		{
+			bPendingFocusNextFrame = true;
+		}
+	}
+	
+	void STedsSearchBox::Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime)
+	{
+		if (bPendingFocusNextFrame && SearchBox->GetVisibility() == EVisibility::Visible)
+		{
+			FWidgetPath WidgetToFocusPath;
+			FSlateApplication::Get().GeneratePathToWidgetUnchecked( SearchBox.ToSharedRef(), WidgetToFocusPath );
+			FSlateApplication::Get().SetKeyboardFocus( WidgetToFocusPath, EFocusCause::SetDirectly );
+			bPendingFocusNextFrame = false;
+		}
 	}
 
 	void STedsSearchBox::OnTextChanged(const FText& InSearchText)

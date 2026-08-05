@@ -5,6 +5,7 @@
 #include "TedsQueryStackInterfaces.h"
 #include "TedsRowFilterNode.h"
 #include "TedsQuerySearchNode.h"
+#include "Widgets/Input/SSearchBox.h"
 #include "Widgets/SCompoundWidget.h"
 
 namespace UE::Editor::DataStorage
@@ -37,7 +38,9 @@ namespace UE::Editor::DataStorage
 	public:
 		using ESearchableQueryFlags = QueryStack::FQuerySearchNode::ESyncActions;
 
-		SLATE_BEGIN_ARGS(STedsSearchBox) {}
+		SLATE_BEGIN_ARGS(STedsSearchBox)
+			: _FocusSearchBoxWhenOpened(false)
+		{}
 
 		/** 
 		 * The node provider to search through.
@@ -63,13 +66,21 @@ namespace UE::Editor::DataStorage
 		 * provided. If a row node was provided the original list of rows will be returned.
 		 */
 		SLATE_ARGUMENT(TSharedPtr<QueryStack::IRowNode>*, OutSearchNode)
+
+		SLATE_ARGUMENT(bool, FocusSearchBoxWhenOpened)
 			
 		SLATE_END_ARGS()
 	
 		TEDSTABLEVIEWER_API void Construct(const FArguments& InArgs);
+		
+		TEDSTABLEVIEWER_API virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
 
 	private:
 		void OnTextChanged(const FText& InSearchText);
+		
+		bool bPendingFocusNextFrame = false;
+		
+		TSharedPtr<SSearchBox> SearchBox;
 
 		TVariant<
 			TSharedPtr<QueryStack::FRowFilterNode>,

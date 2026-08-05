@@ -190,7 +190,7 @@ namespace UE::Editor::Outliner::Helpers
 						}
 					}
 				}
-				else if (Storage.IsInTable(Row, ActorFolders::GetActorFolderTableName()))
+				else if (Storage.IsInTable(Row, UE::Editor::DataStorage::ActorFolders::GetActorFolderTableName()))
 				{
 					if (const FFolderCompatibilityColumn* FolderColumn = Storage.GetColumn<FFolderCompatibilityColumn>(Row))
 					{
@@ -216,7 +216,7 @@ namespace UE::Editor::Outliner::Helpers
 		}
 		for (const FFolder& Folder : FoldersToSelect)
 		{
-			ActorFolders::SelectFolder(&Storage, Folder);
+			UE::Editor::DataStorage::ActorFolders::SelectFolder(&Storage, Folder);
 		}
 		Selection->EndBatchSelectOperation(/*bNotify*/ false);
 		GEditor->NoteSelectionChange();
@@ -243,7 +243,7 @@ namespace UE::Editor::Outliner::Helpers
 		FFolder NewFolder = FActorFolders::Get().GetDefaultFolderName(World, Folder);
 		FActorFolders::Get().CreateFolder(World, NewFolder);
 
-		Private::RegisterNewFolder(Storage, Outliner, ActorFolders::LookupMappedRow(&Storage, NewFolder));
+		Private::RegisterNewFolder(Storage, Outliner, UE::Editor::DataStorage::ActorFolders::LookupMappedRow(&Storage, NewFolder));
 
 		return NewFolder;
 	}
@@ -257,7 +257,7 @@ namespace UE::Editor::Outliner::Helpers
 		const FFolder NewFolder = FActorFolders::Get().GetDefaultFolderForSelection(World, &SelectedFolders);
 		FActorFolders::Get().CreateFolderContainingSelection(World, NewFolder);
 
-		Private::RegisterNewFolder(Storage, Outliner, ActorFolders::LookupMappedRow(&Storage, NewFolder));
+		Private::RegisterNewFolder(Storage, Outliner, UE::Editor::DataStorage::ActorFolders::LookupMappedRow(&Storage, NewFolder));
 
 		return NewFolder;
 	}

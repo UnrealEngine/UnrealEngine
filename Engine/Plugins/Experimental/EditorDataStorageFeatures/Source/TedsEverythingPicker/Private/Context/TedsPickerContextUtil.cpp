@@ -73,7 +73,8 @@ namespace UE::Editor::DataStorage::Picker
 		{
 			SearchBoxContainer->SetContent(SNew(STedsSearchBox)
 				.InSearchableRowNode(FinalNode)
-				.OutSearchNode(&SearchNode));
+				.OutSearchNode(&SearchNode)
+				.FocusSearchBoxWhenOpened(InArgs._FocusSearchBoxWhenOpened));
 		}
 
 		if(SearchNode)
@@ -90,6 +91,7 @@ namespace UE::Editor::DataStorage::Picker
 			.AllNodeProvider(FinalNode)
 			.Columns(InArgs._Columns)
 			.CellWidgetPurpose(PurposeId)
+			.ColumnMetaData(InArgs._ColumnMetaData)
 			.OnSelectionChanged(InArgs._OnSelectionChanged)
 			.GenerateRowToolTip(InArgs._GenerateRowToolTips);
 
@@ -214,7 +216,8 @@ namespace UE::Editor::DataStorage::Picker
 		{
 			SearchBoxContainer->SetContent(SNew(STedsSearchBox)
 				.InSearchableRowNode(FinalNode)
-				.OutSearchNode(&SearchNode));
+				.OutSearchNode(&SearchNode)
+				.FocusSearchBoxWhenOpened(InArgs._FocusSearchBoxWhenOpened));
 		}
 
 		if (SearchNode)
@@ -227,7 +230,8 @@ namespace UE::Editor::DataStorage::Picker
 			.Columns(InArgs._Columns)
 			.CellWidgetPurpose(InArgs._CellWidgetPurpose)
 			.OnSelectionChanged(InArgs._OnSelectionChanged)
-			.GenerateRowToolTip(InArgs._GenerateRowToolTips);
+			.GenerateRowToolTip(InArgs._GenerateRowToolTips)
+			.ColumnMetaData(InArgs._ColumnMetaData);
 
 		ChildSlot
 			[

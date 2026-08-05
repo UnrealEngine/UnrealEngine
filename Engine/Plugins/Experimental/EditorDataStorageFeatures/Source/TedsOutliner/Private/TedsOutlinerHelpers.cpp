@@ -427,7 +427,7 @@ namespace UE::Editor::Outliner::Helpers
 		{
 			if (const FFolder& Folder = FolderItem->GetFolder(); !Folder.IsNone())
 			{
-				return ActorFolders::LookupMappedRow(&DataStorage, Folder);
+				return UE::Editor::DataStorage::ActorFolders::LookupMappedRow(&DataStorage, Folder);
 			}
 
 			// If it's an empty folder, treat it as the world row.

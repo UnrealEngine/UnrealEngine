@@ -14,6 +14,11 @@
 
 #define UE_API TEDSEVERYTHINGPICKER_API
 
+namespace UE::Editor::DataStorage
+{
+	class FColumnMetaData;
+}
+
 namespace UE::Editor::DataStorage::QueryStack
 {
 	class FRowFilterNode;
@@ -29,6 +34,7 @@ namespace UE::Editor::DataStorage::Picker
 	public:
 		SLATE_BEGIN_ARGS(SObjectReferenceContextView)
 			: _SearchingEnabled(false)
+			, _FocusSearchBoxWhenOpened(false)
 			, _Columns({ FTypedElementLabelColumn::StaticStruct(), FTypedElementClassTypeInfoColumn::StaticStruct() })
 			, _CellWidgetPurpose(IUiProvider::FPurposeInfo("SceneOutliner", "RowLabel", NAME_None).GeneratePurposeID())
 			, _GenerateRowToolTips(false)
@@ -38,9 +44,11 @@ namespace UE::Editor::DataStorage::Picker
 			SLATE_ARGUMENT(FOnSelectionChanged, OnSelectionChanged)
 			SLATE_ARGUMENT(FHierarchyHandle, HierarchyHandle)
 			SLATE_ARGUMENT(bool, SearchingEnabled)
+			SLATE_ARGUMENT(bool, FocusSearchBoxWhenOpened)
 			SLATE_ARGUMENT(TArray<TWeakObjectPtr<const UScriptStruct>>, Columns) // Advanced: Columns to display in the view.
 			SLATE_ARGUMENT(IUiProvider::FPurposeID, CellWidgetPurpose) // Advanced: Widget purpose used to construct cell widgets.
 			SLATE_ARGUMENT(bool, GenerateRowToolTips) // If true, each row builds an SRowToolTip and cell widgets suppress their own tooltips.
+			SLATE_ARGUMENT(TArray<TSharedPtr<FColumnMetaData>>, ColumnMetaData) // Advanced: per-column widget metadata forwarded to constructed cell widgets.
 		SLATE_END_ARGS()
 
 		UE_API void Construct(const FArguments& InArgs);
@@ -52,6 +60,7 @@ namespace UE::Editor::DataStorage::Picker
 		SLATE_BEGIN_ARGS(STypeListContextView)
 			: _ShowBaseType(true)
 			, _SearchingEnabled(false)
+			, _FocusSearchBoxWhenOpened(false)
 			, _Columns({ FTypedElementLabelColumn::StaticStruct(), FTypedElementClassTypeInfoColumn::StaticStruct() })
 			, _CellWidgetPurpose(IUiProvider::FPurposeInfo("General", "Cell", NAME_None).GeneratePurposeID())
 			, _GenerateRowToolTips(false)
@@ -63,9 +72,11 @@ namespace UE::Editor::DataStorage::Picker
 			SLATE_ARGUMENT(UE::Editor::DataStorage::Queries::TConstQueryFunction<bool>, RowFilter) // If set, applies a filter over the final row list resolved after the intersection
 			SLATE_ARGUMENT(FOnSelectionChanged, OnSelectionChanged)
 			SLATE_ARGUMENT(bool, SearchingEnabled)
+			SLATE_ARGUMENT(bool, FocusSearchBoxWhenOpened)
 			SLATE_ARGUMENT(TArray<TWeakObjectPtr<const UScriptStruct>>, Columns) // Advanced: Columns to display in the view.
 			SLATE_ARGUMENT(IUiProvider::FPurposeID, CellWidgetPurpose) // Advanced: Widget purpose used to construct cell widgets.
 			SLATE_ARGUMENT(bool, GenerateRowToolTips) // If true, each row builds an SRowToolTip and cell widgets suppress their own tooltips.
+			SLATE_ARGUMENT(TArray<TSharedPtr<FColumnMetaData>>, ColumnMetaData) // Advanced: per-column widget metadata forwarded to constructed cell widgets.
 		SLATE_END_ARGS()
 
 		UE_API void Construct(const FArguments& InArgs);
