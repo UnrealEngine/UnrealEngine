@@ -3,6 +3,7 @@
 #include "Components/CompositeDepthMeshComponent.h"
 
 #include "CompositeMediaProfileSource.h"
+#include "CompositeModule.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/Texture.h"
 #include "Materials/Material.h"
@@ -13,8 +14,8 @@
 #if WITH_EDITOR
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetUtils/CreateStaticMeshUtil.h"
+#include "CompositeDepthGridLayout.h"
 #include "DynamicMesh/DynamicMesh3.h"
-#include "Generators/RectangleMeshGenerator.h"
 #include "Misc/TransactionObjectEvent.h"
 #endif
 
@@ -29,16 +30,47 @@ namespace UE
 			static FLazyName CompositeDepthTextureName(TEXT("CompositeDepthTexture"));
 			static FLazyName CompositeScaleFactorName(TEXT("ScaleFactor"));
 
-			static const TCHAR* DefaultDepthMeshAssetPath = TEXT("/Composite/Meshes/SM_Grid_960_540.SM_Grid_960_540");
+			static const TCHAR* DefaultDepthMeshAssetPath = TEXT("/Composite/Meshes/SM_DepthGrid_960_540.SM_DepthGrid_960_540");
+
+			/**
+			 * Cell counts of the mesh at DefaultDepthMeshAssetPath. Keep the two in sync: generation treats this
+			 * resolution as already shipped, so if they drift it hands back a mesh built for another layout and
+			 * IsGridMeshUpToDate() reports it stale forever.
+			 */
+			static const FIntVector2 DefaultGridResolution{1920 / 2, 1080 / 2};
+
+			UStaticMesh* LoadDefaultDepthMesh()
+			{
+				UStaticMesh* DefaultMesh = LoadObject<UStaticMesh>(nullptr, DefaultDepthMeshAssetPath);
+				ensureMsgf(DefaultMesh, TEXT("Failed to load default composite depth mesh at %s"), DefaultDepthMeshAssetPath);
+
+				return DefaultMesh;
+			}
 
 #if WITH_EDITOR
-			FString GetAssetPath(UCompositeDepthMeshComponent& InCompositeDepthMesh)
-			{
-				FString Res_X = FString::FromInt(InCompositeDepthMesh.GridResolution.X);
-				FString Res_Y = FString::FromInt(InCompositeDepthMesh.GridResolution.Y);
-				FString AssetPath = FString::Printf(TEXT("/Game/_Composure/Generated/SM_Grid_%s_%s"), *Res_X, *Res_Y);
+			/** Prefix of a generated pixel-center aligned grid. */
+			static const TCHAR* GridAssetPrefix = TEXT("SM_DepthGrid_");
 
-				return AssetPath;
+			/** Prefix of the uniform lattices generated before pixel-center alignment. */
+			static const TCHAR* LegacyGridAssetPrefix = TEXT("SM_Grid_");
+
+			/**
+			 * Asset name for a grid resolution, shared by generation and the staleness check so a mesh's name
+			 * identifies the layout it was built for. Named after the clamped cell counts, the ones the geometry is
+			 * actually built from, so a non-positive resolution cannot name a layout the mesh does not have and then
+			 * read as up to date forever. The prefix separates the pixel-center aligned layout from legacy uniform
+			 * grids, which generation would load instead of rebuilding.
+			 */
+			FString MakeAssetName(const FIntVector2& InGridResolution)
+			{
+				const FIntVector2 NumCells = DepthGrid::GetClampedCellCounts(InGridResolution);
+
+				return FString::Printf(TEXT("%s%d_%d"), GridAssetPrefix, NumCells.X, NumCells.Y);
+			}
+
+			FString GetAssetPath(const UCompositeDepthMeshComponent& InCompositeDepthMesh)
+			{
+				return TEXT("/Game/_Composure/Generated/") + MakeAssetName(InCompositeDepthMesh.GridResolution);
 			}
 
 			UStaticMesh* CreateStaticMeshAsset(UE::Geometry::FDynamicMesh3* Mesh, const FString& AssetPath)
@@ -79,7 +111,7 @@ namespace UE
 
 UCompositeDepthMeshComponent::UCompositeDepthMeshComponent(const FObjectInitializer& ObjectInitializer)
 	: UStaticMeshComponent(ObjectInitializer)
-	, GridResolution{1920/2, 1080/2}
+	, GridResolution{UE::Composite::Private::DefaultGridResolution}
 	, DepthTexture{}
 {
 	struct FConstructorStatics
@@ -115,8 +147,7 @@ void UCompositeDepthMeshComponent::PostLoad()
 
 		if (bLegacyPreCDOFix && GetStaticMesh() == nullptr)
 		{
-			UStaticMesh* DefaultMesh = LoadObject<UStaticMesh>(nullptr, UE::Composite::Private::DefaultDepthMeshAssetPath);
-			if (ensureMsgf(DefaultMesh, TEXT("Failed to load default composite depth mesh at %s"), UE::Composite::Private::DefaultDepthMeshAssetPath))
+			if (UStaticMesh* DefaultMesh = UE::Composite::Private::LoadDefaultDepthMesh())
 			{
 				SetStaticMesh(DefaultMesh);
 			}
@@ -160,8 +191,7 @@ void UCompositeDepthMeshComponent::OnComponentCreated()
 		return;
 	}
 
-	UStaticMesh* DefaultMesh = LoadObject<UStaticMesh>(nullptr, UE::Composite::Private::DefaultDepthMeshAssetPath);
-	if (ensureMsgf(DefaultMesh, TEXT("Failed to load default composite depth mesh at %s"), UE::Composite::Private::DefaultDepthMeshAssetPath))
+	if (UStaticMesh* DefaultMesh = UE::Composite::Private::LoadDefaultDepthMesh())
 	{
 		SetStaticMesh(DefaultMesh);
 	}
@@ -228,12 +258,8 @@ void UCompositeDepthMeshComponent::PostEditChangeProperty(FPropertyChangedEvent&
 {
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 
-	using namespace UE::Composite::Private;
-
-	if (PropertyChangedEvent.GetMemberPropertyName() == GET_MEMBER_NAME_CHECKED(ThisClass, GridResolution))
-	{
-		GenerateGridMesh_Editor();
-	}
+	// A GridResolution edit deliberately does not rebuild the mesh: generation writes a million-triangle
+	// asset, too slow for every spinbox edit. GenerateGridMesh() is the explicit trigger.
 
 	if (PropertyChangedEvent.GetMemberPropertyName() == GET_MEMBER_NAME_CHECKED(ThisClass, DepthTexture))
 	{
@@ -260,26 +286,78 @@ void UCompositeDepthMeshComponent::PostTransacted(const FTransactionObjectEvent&
 	}
 }
 
-void UCompositeDepthMeshComponent::GenerateGridMesh_Editor()
+bool UCompositeDepthMeshComponent::IsGridMeshUpToDate() const
 {
-	// Do we already have this mesh?
-	FString AssetPath = UE::Composite::Private::GetAssetPath(*this);
-	UStaticMesh* NewStaticMesh = Cast<UStaticMesh>(StaticLoadObject(UStaticMesh::StaticClass(), NULL, *AssetPath));
+	using namespace UE::Composite::Private;
+
+	const UStaticMesh* AssignedMesh = GetStaticMesh();
+	if (AssignedMesh == nullptr)
+	{
+		return false;
+	}
+
+	const FString MeshName = AssignedMesh->GetName();
+	if (MeshName == MakeAssetName(GridResolution))
+	{
+		return true;
+	}
+
+	// Only a grid is claimed to be stale. Anything else is an intentional override, whose layout this
+	// component has no say over, so reporting it would be a warning the user cannot act on.
+	return !MeshName.StartsWith(GridAssetPrefix) && !MeshName.StartsWith(LegacyGridAssetPrefix);
+}
+
+bool UCompositeDepthMeshComponent::GenerateGridMesh()
+{
+	using namespace UE::Composite::Private;
+
+	UStaticMesh* NewStaticMesh = nullptr;
+
+	if (GridResolution == DefaultGridResolution)
+	{
+		// The plugin ships this layout, so generating would only duplicate it into the project.
+		NewStaticMesh = LoadDefaultDepthMesh();
+	}
+	else
+	{
+		const FString AssetPath = GetAssetPath(*this);
+
+		// Do we already have this mesh?
+		NewStaticMesh = Cast<UStaticMesh>(StaticLoadObject(UStaticMesh::StaticClass(), nullptr, *AssetPath));
+
+		if (!IsValid(NewStaticMesh))
+		{
+			using namespace UE::Composite::DepthGrid;
+
+			UE::Geometry::FDynamicMesh3 GridMesh;
+			if (!BuildGridMesh(GridResolution, GridMesh))
+			{
+				UE_LOG(LogComposite, Warning,
+					TEXT("Depth grid resolution %dx%d needs %lld vertices, over the %lld the editor can build. Lower GridResolution."),
+					GridResolution.X, GridResolution.Y, GetTotalVertexCount(GridResolution), MaxNumVertices);
+
+				return false;
+			}
+
+			NewStaticMesh = CreateStaticMeshAsset(&GridMesh, AssetPath);
+		}
+	}
 
 	if (!IsValid(NewStaticMesh))
 	{
-		UE::Geometry::FRectangleMeshGenerator RectGen;
-		RectGen.Width = 1;
-		RectGen.Height = 1;
-		RectGen.WidthVertexCount = GridResolution.X + 1;
-		RectGen.HeightVertexCount = GridResolution.Y + 1;
-		RectGen.bSinglePolyGroup = true;
-		UE::Geometry::FDynamicMesh3 GridMesh(&RectGen.Generate());
+		// Keep whatever is assigned rather than clearing it, so a failure is recoverable.
+		UE_LOG(LogComposite, Warning, TEXT("Failed to obtain a depth grid mesh for resolution %dx%d"),
+			GridResolution.X, GridResolution.Y);
 
-		NewStaticMesh = UE::Composite::Private::CreateStaticMeshAsset(&GridMesh, AssetPath);
+		return false;
 	}
 
+	// The details panel button opens a transaction but does not mark the component itself.
+	Modify();
+
 	SetStaticMesh(NewStaticMesh);
+
+	return true;
 }
 #endif
 
