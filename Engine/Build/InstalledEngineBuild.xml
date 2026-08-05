@@ -46,6 +46,7 @@
 	<Option Name="CloudPublishBaseline" DefaultValue="" Description="The baseline branch (your mainline) if incorrectly set your data will not de-dup across branches. Only applies if `PublishCloudArtifacts` is set." />
 	<Option Name="CloudPublishHost" DefaultValue="" Description="The host to publish cloud artifacts to if enabled using `PublishCloudArtifacts`" />
 	<Option Name="CloudPublishNamespace" DefaultValue="" Description="The namespace to publish cloud artifacts to if enabled using `PublishCloudArtifacts`" />
+	<Option Name="CloudSymbolNamespace" DefaultValue="" Description="The namespace to publish cloud symbols to if enabled using `PublishCloudArtifacts`" />
 
 	<Option Name="WithWin64NoPCH" DefaultValue="true" Description="Compile Win64 with NoPCH"/>
 	<Property Name="Win64NoPCHArg" Value="" />
@@ -1187,18 +1188,22 @@
 			<CreateArtifact Name="installed-build-win64" Type="installed-build" Description="Installed Build (Windows)" BaseDir="$(LocalInstalledDir)" Files="..."/>
 		</Node>
 		<Node Name="Upload To Cloud Win64" Requires="Make Installed Build Win64">
+			<Tag Files="$(LocalInstalledDir)/..." With="#Win64 Cloud Artifact Files"/>
+			<Tag Files="$(LocalInstalledDir)/..." Filter="*.pdb;*.map;*.exp" With="#Win64 Cloud Artifact Symbol Files"/>
 			<CreateCloudArtifact 
 				Name="cloud-installed-build-win64" 
 				BuildGroup="$(EscapedBranch)-$(Change)"
 				Type="installed-build" 
 				Description="Installed Build (Windows)" 
 				BaseDir="$(LocalInstalledDir)" 
-				Files="..." 
+				Files="#Win64 Cloud Artifact Files" 
+				SymbolFiles="#Win64 Cloud Artifact Symbol Files"
 				ProjectNameOverride="UE"  
 				Platform="Windows" 
 				Namespace="$(CloudPublishNamespace)" 
 				Host="$(CloudPublishHost)" 
-				BaselineBranch="$(CloudPublishBaseline)" />
+				BaselineBranch="$(CloudPublishBaseline)" />				
+			<UploadCloudSymbols Files="#Win64 Cloud Artifact Symbol Files" Namespace="$(CloudSymbolNamespace)" If="$(CloudSymbolNamespace) != ''"/>
 		</Node>
 	</Agent>
 	<Aggregate Name="HostPlatforms_Win64" Label="Builds/Win64" Requires="Make Installed Build Win64" Exclude="Update Version Files"/>
