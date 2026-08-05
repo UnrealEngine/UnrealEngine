@@ -57,7 +57,9 @@ public class FetchManager
 		{
 			SharedPreferences preferences = context.getSharedPreferences("BackgroundDownload", Context.MODE_PRIVATE);
 			boolean AllowHTTP2 = preferences.getBoolean("AllowHTTP2", false);
-			AsyncDownloader = new AsyncDownloader(AllowHTTP2, QueueDescription.MaxConcurrentDownloads);
+			int Http2ConnectionCount = preferences.getInt("Http2ConnectionCount", 4);
+			int CallTimeoutMinutes = preferences.getInt("CallTimeoutMinutes", 30);
+			AsyncDownloader = new AsyncDownloader(AllowHTTP2, QueueDescription.MaxConcurrentDownloads, Http2ConnectionCount, CallTimeoutMinutes);
 			SetupAllDownloadsCompletedListener_Internal();
 		}
 		else
@@ -125,7 +127,9 @@ public class FetchManager
 		{
 			SharedPreferences preferences = context.getSharedPreferences("BackgroundDownload", Context.MODE_PRIVATE);
 			boolean AllowHTTP2 = preferences.getBoolean("AllowHTTP2", false);
-			AsyncDownloader = new AsyncDownloader(AllowHTTP2, QueueDescription.MaxConcurrentDownloads);
+			int Http2ConnectionCount = preferences.getInt("Http2ConnectionCount", 4);
+			int CallTimeoutMinutes = preferences.getInt("CallTimeoutMinutes", 30);
+			AsyncDownloader = new AsyncDownloader(AllowHTTP2, QueueDescription.MaxConcurrentDownloads, Http2ConnectionCount, CallTimeoutMinutes);
 			SetupAllDownloadsCompletedListener_Internal();
 		}
 		else

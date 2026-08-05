@@ -30,23 +30,50 @@ public class AsyncDownloader {
 	// ---------------------------------------------------------------------------------------------------------------------	
 	
 	public AsyncDownloader(boolean AllowHTTP2, int MaxConcurrent) {
-		//Log.debug("AsyncDownloader: AllowHTTP2=" + AllowHTTP2 + " | MaxConcurrent=" + MaxConcurrent);
-		this.Dispatcher = new Dispatcher();
-		this.Dispatcher.setMaxRequests(Math.max(1, MaxConcurrent));
-		this.Dispatcher.setMaxRequestsPerHost(Math.max(1, MaxConcurrent));
-		this.Client = new OkHttpClient.Builder()
-				.dispatcher(Dispatcher)
-				.callTimeout(Duration.ofMinutes(30))
+		this(AllowHTTP2, MaxConcurrent, 4, 30);
+	}
+
+	// Spreads M (MaxConcurrent) downloads over N (NumHttp2Connections) client pools; OkHttp coalesces same-host
+	// HTTP/2 onto one connection, so separate pools are what allow N of them at ~M/N streams each. N is a target,
+	// not a guarantee: a pool opens more if Urls failover spans hosts, or if HTTP/1.1 gets negotiated (one
+	// connection per call). HTTP/1.1-only uses a single worker, as before.
+	public AsyncDownloader(boolean AllowHTTP2, int MaxConcurrent, int NumHttp2Connections, int CallTimeoutMinutes) {
+		Log.debug("AsyncDownloader config: AllowHTTP2=" + AllowHTTP2 + " | MaxConcurrent=" + MaxConcurrent + " | NumHttp2Connections=" + NumHttp2Connections + " | CallTimeoutMinutes=" + CallTimeoutMinutes);
+		final int NumWorkers = AllowHTTP2 ? Math.max(1, NumHttp2Connections) : 1;
+		final int Concurrent = Math.max(1, MaxConcurrent);
+		this.SlotsPerWorker = ComputeSlotsPerWorker(Concurrent, NumWorkers);
+		Log.debug("AsyncDownloader setup: NumWorkers=" + NumWorkers + " | SlotsPerWorker=" + this.SlotsPerWorker + " | MaxSlots=" + (NumWorkers * this.SlotsPerWorker));
+
+		// Shared timeouts/protocols; the per-worker Dispatcher and ConnectionPool below are what keep same-host
+		// HTTP/2 transfers from coalescing onto one shared connection.
+		OkHttpClient Base = new OkHttpClient.Builder()
+				.callTimeout(Duration.ofMinutes(Math.max(1, CallTimeoutMinutes)))		// max duration of the entire request, at least 1 minute
 				.connectTimeout(Duration.ofSeconds(20))
 				.readTimeout(Duration.ofMinutes(5))
 				.protocols(AllowHTTP2 ? List.of(Protocol.HTTP_2, Protocol.HTTP_1_1) : List.of(Protocol.HTTP_1_1))
 				.build();
+		this.Workers = new OkHttpClient[NumWorkers];
+		this.WorkerLoad = new long[NumWorkers];
+		this.WorkerActive = new int[NumWorkers];
+		for (int i = 0; i < NumWorkers; ++i) {
+			Dispatcher WorkerDispatcher = new Dispatcher();
+			WorkerDispatcher.setMaxRequests(SlotsPerWorker);
+			WorkerDispatcher.setMaxRequestsPerHost(SlotsPerWorker);
+			this.Workers[i] = Base.newBuilder()
+					.dispatcher(WorkerDispatcher)
+					.connectionPool(new ConnectionPool())
+					.build();
+			this.WorkerLoad[i] = 0;
+		}
 	}
 
 	public synchronized void SetMaxConcurrent(int MaxConcurrent) {
-		//Log.debug("SetMaxConcurrent: MaxConcurrent=" + MaxConcurrent);
-		Dispatcher.setMaxRequests(Math.max(1, MaxConcurrent));
-		Dispatcher.setMaxRequestsPerHost(Math.max(1, MaxConcurrent));
+		final int Concurrent = Math.max(1, MaxConcurrent);
+		SlotsPerWorker = ComputeSlotsPerWorker(Concurrent, Workers.length);
+		for (OkHttpClient Worker : Workers) {
+			Worker.dispatcher().setMaxRequests(SlotsPerWorker);
+			Worker.dispatcher().setMaxRequestsPerHost(SlotsPerWorker);
+		}
 	}
 
 	public synchronized void SetAsyncDownloaderListener(AsyncDownloaderListener Listner) { 
@@ -85,6 +112,10 @@ public class AsyncDownloader {
 		if (c != null) {
 			c.cancel();
 		}
+		// Clear so Resume's StartOrQueue sees no live call. The cancelled call's callback is then rejected as stale,
+		// which is right: this method has already parked the entry and fired OnPaused.
+		Entry.currentCall = null;
+		ReleaseWorker(Entry);
 		Entry.State = EState.PAUSED;
 		Entry.Listener.OnPaused(Id);
 		Entry.Attempts = 0;
@@ -139,6 +170,8 @@ public class AsyncDownloader {
 		if (c != null) {
 			c.cancel();
 		}
+		Entry.currentCall = null;
+		ReleaseWorker(Entry);
 		Entry.State = EState.CANCELLED;
 		CheckIfAllDownloadsCompleted();
 	}
@@ -171,8 +204,10 @@ public class AsyncDownloader {
 		OldEntry.Cancelled = true;
 		Call c = OldEntry.currentCall;
 		if (c != null) {
-			c.cancel();	
+			c.cancel();
 		}
+		OldEntry.currentCall = null;
+		ReleaseWorker(OldEntry);
 		OldEntry.State = EState.CANCELLED;
 
 		DownloadEntry NewEntry = new DownloadEntry(Req, Listener);
@@ -236,6 +271,74 @@ public class AsyncDownloader {
 		}
 	}
 
+	// ceil(M / N). If M isn't a multiple of N the aggregate cap (N * slots) exceeds MaxConcurrent; accepted, but warn.
+	private int ComputeSlotsPerWorker(int Concurrent, int NumWorkers) {
+		final int Slots = Math.max(1, (Concurrent + NumWorkers - 1) / NumWorkers);
+		final int MaxSlots = NumWorkers * Slots;
+		if (MaxSlots != Concurrent) {
+			Log.warn("ComputeSlotsPerWorker: MaxConcurrent=" + Concurrent + " is not a multiple of NumWorkers=" + NumWorkers
+					+ ", so the effective max in-flight downloads is " + MaxSlots + " (" + NumWorkers + " x " + Slots + "), not " + Concurrent);
+		}
+		return Slots;
+	}
+
+	// Charges RemainingBytes to the byte-cheapest worker that still has a free slot. Skipping saturated workers
+	// matters: OkHttp would park the call in that dispatcher's queue while another worker sits idle. Weight is
+	// floored at 1 (RemainingBytes <= 0 when TotalSize is unknown). WorkerActive is our own counter, not
+	// Dispatcher.runningCallsCount(), so slots and bytes update together under this monitor. Guarded by 'this'.
+	private void AssignWorker(DownloadEntry Entry, long RemainingBytes) {
+		if (Entry.WorkerIndex >= 0) {
+			// StartOrQueue's in-flight guard should make this unreachable; release rather than overwrite, since an
+			// overwritten charge is never given back and would permanently saturate that worker's slots.
+			Log.error("AssignWorker: entry still charged to worker " + Entry.WorkerIndex + ", releasing first | Id=" + Entry.Request.Id);
+			ReleaseWorker(Entry);
+		}
+		int Best = -1;
+		for (int i = 0; i < WorkerLoad.length; ++i) {
+			if (WorkerActive[i] >= SlotsPerWorker) {
+				continue;
+			}
+			if (Best < 0 || WorkerLoad[i] < WorkerLoad[Best]) {
+				Best = i;
+			}
+		}
+		if (Best < 0) {
+			// all saturated: it queues wherever it lands, so keep byte-fairness
+			Best = 0;
+			for (int i = 1; i < WorkerLoad.length; ++i) {
+				if (WorkerLoad[i] < WorkerLoad[Best]) {
+					Best = i;
+				}
+			}
+			//Log.debug("AssignWorker: all " + WorkerLoad.length + " workers at " + SlotsPerWorker
+			//		+ " active slots, queueing on least-loaded worker " + Best + " | Id=" + Entry.Request.Id);
+		}
+		final long Weight = Math.max(1L, RemainingBytes);
+		Entry.WorkerIndex = Best;
+		Entry.WorkerWeight = Weight;
+		WorkerLoad[Best] += Weight;
+		++WorkerActive[Best];
+	}
+
+	// Subtracts the weight AssignWorker recorded, not a re-read of TotalSize (which onResponse mutates mid-flight).
+	// Idempotent via WorkerIndex. Underflow means a release that was never charged; clamping silently would pin the
+	// worker at 0 and make it win every pick from then on, so log it.
+	private void ReleaseWorker(DownloadEntry Entry) {
+		if (Entry.WorkerIndex >= 0) {
+			final int Worker = Entry.WorkerIndex;
+			final long NewLoad = WorkerLoad[Worker] - Entry.WorkerWeight;
+			if (NewLoad < 0L || WorkerActive[Worker] <= 0) {
+				Log.error("ReleaseWorker: load accounting underflow, clamping to 0 | Id=" + Entry.Request.Id
+						+ " | Worker=" + Worker + " | Load=" + WorkerLoad[Worker] + " | Weight=" + Entry.WorkerWeight
+						+ " | Active=" + WorkerActive[Worker]);
+			}
+			WorkerLoad[Worker] = Math.max(0L, NewLoad);
+			WorkerActive[Worker] = Math.max(0, WorkerActive[Worker] - 1);
+			Entry.WorkerIndex = -1;
+			Entry.WorkerWeight = 0L;
+		}
+	}
+
 	private void StartOrQueue(DownloadEntry Entry) {
 		//Log.debug("StartOrQueue: Id=" + Entry.Request.Id + " | TotalSize=" + Entry.Request.TotalSize);
 		if (Entry.State == EState.COMPLETED) {
@@ -252,6 +355,12 @@ public class AsyncDownloader {
 		}
 		if (PausedAll.get()) {
 			//Log.debug("StartOrQueue: PausedAll set to true, not starting on Id " + Entry.Request.Id);
+			return;
+		}
+		if (Entry.currentCall != null) {
+			// A retry scheduled by HandleAttemptFailure can race a Resume that already restarted this entry.
+			// Starting again would orphan the outstanding worker charge and put a second writer on the file.
+			Log.debug("StartOrQueue: already in flight, not starting again | Id=" + Entry.Request.Id);
 			return;
 		}
 		//Log.debug("StartOrQueue: started work on Id " + Entry.Request.Id);
@@ -305,17 +414,30 @@ public class AsyncDownloader {
 			Entry.bResponseReceived = false;
 			Entry.DownloadedSoFar = CurrentLen;
 
-			Call Call = Client.newCall(Request);
+			AssignWorker(Entry, Entry.Request.TotalSize - CurrentLen);
+
+			Call Call = Workers[Entry.WorkerIndex].newCall(Request);
 			Entry.currentCall = Call;
 			final Object syncRoot = this;
 			Call.enqueue(new Callback() {
 				@Override public void onFailure(@NonNull Call Call, @NonNull IOException Except) {
 					Log.error("onFailure: error: failed to begin downloading | Id=" + Entry.Request.Id + " | Exception=" + Except);
-					HandleAttemptFailure(Entry, Except, NextUrl);
+					HandleAttemptFailure(Entry, Call, Except, NextUrl);
 				}
 
 				@Override public void onResponse(@NonNull Call Call, @NonNull Response Response) {
 					Log.debug("onResponse: begin downloading | Id=" + Entry.Request.Id);
+
+					// Superseded by a newer attempt (pause+resume, retry): that one owns the file and the slot.
+					// Close the body or the connection leaks out of the pool.
+					synchronized (syncRoot) {
+						if (Entry.currentCall != Call) {
+							Log.debug("onResponse: ignoring stale response from a superseded call | Id=" + Entry.Request.Id);
+							Response.close();
+							return;
+						}
+					}
+
 					Entry.bResponseReceived = true;
 
 					String DebugString = "";
@@ -366,7 +488,7 @@ public class AsyncDownloader {
 						int Code = response.code();
 						if (!response.isSuccessful()) {
 							Log.error("onResponse: error: not successful | Id=" + Entry.Request.Id + " | Code=" + Code);
-							HandleAttemptFailure(Entry,
+							HandleAttemptFailure(Entry, Call,
 									new IOException("HTTP " + Code + " " + response.message()),
 									NextUrl);
 							return;
@@ -384,7 +506,7 @@ public class AsyncDownloader {
 							// but if this is partial content, fail the request, otherwise we'd be putting a half-finished file on disk
 							if (bIsPartial) {
 								Log.error("onResponse: error: received partial content, but not able to append, cannot put half file on disk");
-								HandleAttemptFailure(Entry,
+								HandleAttemptFailure(Entry, Call,
 										new IOException("HTTP " + Code + " " + response.message()),
 										NextUrl);
 								return;
@@ -403,7 +525,7 @@ public class AsyncDownloader {
 						}
 						if (TotalContentLen != Entry.Request.TotalSize && Entry.Request.TotalSize > 0) {
 							Log.error("onResponse: error: content length mismatch: TotalContentLen="+TotalContentLen+" != TotalExpectedSize="+Entry.Request.TotalSize+" | ContentLen="+ContentLen+" | FileOnDiskLen=" + FileOnDiskLen);
-							HandleAttemptFailure(Entry,
+							HandleAttemptFailure(Entry, Call,
 									new IOException("HTTP " + Code + " " + response.message()),
 									NextUrl);
 							return;
@@ -430,31 +552,46 @@ public class AsyncDownloader {
 							}
 						}
 					} catch (Throwable Error) {
-						HandleAttemptFailure(Entry, Error, NextUrl);
+						HandleAttemptFailure(Entry, Call, Error, NextUrl);
 						return;
 					}
 
 					Log.debug("onResponse: download completed | Id=" + Entry.Request.Id);
 					synchronized(syncRoot) {
+						// Re-check: can be superseded mid-stream, and removing the Id here would fire OnSuccess
+						// for the attempt that is still in flight.
+						if (Entry.currentCall != Call) {
+							Log.debug("onResponse: completed transfer was superseded, discarding result | Id=" + Entry.Request.Id);
+							return;
+						}
 						if (Entries.remove(Entry.Request.Id) != null)
 						{
 							Entry.State = EState.COMPLETED;
 							Entry.currentCall = null;
 							Entry.Listener.OnSuccess(Entry.Request.Id, file);
 						}
+						ReleaseWorker(Entry);
 					}
 					CheckIfAllDownloadsCompleted();
 				}
 			});
 
 		} catch (Throwable t) {
-			HandleAttemptFailure(Entry, t, null);
+			// no Call yet, so nothing to match against
+			HandleAttemptFailure(Entry, null, t, null);
 		}
 	}
 
-	private synchronized void HandleAttemptFailure(@NonNull DownloadEntry Entry, @NonNull Throwable Error, URL LastUrl) {
+	// ForCall is the attempt this failure belongs to (null if none existed yet). Cancelled calls still deliver
+	// callbacks; a stale one would clobber the live Call, release its weight, and start a second writer on the file.
+	private synchronized void HandleAttemptFailure(@NonNull DownloadEntry Entry, @Nullable Call ForCall, @NonNull Throwable Error, URL LastUrl) {
 		//Log.debug("HandleAttemptFailure: Id=" + Entry.Request.Id);
+		if (ForCall != null && Entry.currentCall != ForCall) {
+			Log.debug("HandleAttemptFailure: ignoring stale failure from a superseded call | Id=" + Entry.Request.Id);
+			return;
+		}
 		Entry.currentCall = null;
+		ReleaseWorker(Entry);
 		if (Entry.UserPaused || PausedAll.get()) {
 			//Log.debug("HandleAttemptFailure: Id=" + Entry.Request.Id + " | User parked or PausedAll true, parking");
 			Entry.State = EState.PAUSED;
@@ -512,8 +649,10 @@ public class AsyncDownloader {
 
 	private enum EState { PENDING, RUNNING, PAUSED, COMPLETED, FAILED, CANCELLED }
 
-	private final OkHttpClient Client;
-	private final Dispatcher Dispatcher;
+	private final OkHttpClient[] Workers;		// one ConnectionPool each, so same-host HTTP/2 transfers don't coalesce onto a single connection
+	private final long[] WorkerLoad;			// in-flight bytes per worker
+	private final int[] WorkerActive;			// in-flight calls per worker
+	private int SlotsPerWorker;					// max concurrent calls per worker
 	private final ConcurrentHashMap<String, DownloadEntry> Entries = new ConcurrentHashMap<>();
 	private final AtomicBoolean PausedAll = new AtomicBoolean(false);								// if this is set, all new downloads will ALSO be paused!
 	private volatile @Nullable AsyncDownloaderListener DownloaderListener;
@@ -527,6 +666,8 @@ public class AsyncDownloader {
 		volatile @Nullable Call currentCall;
 		volatile int Attempts = 0;				// total attempts across all URLs
 		volatile int UrlIndex = 0;				// which URL we'll try next
+		volatile int WorkerIndex = -1;			// worker this download is assigned to; -1 == unassigned
+		volatile long WorkerWeight = 0L;		// bytes charged to WorkerIndex; released verbatim
 		volatile long DownloadedSoFar = 0L;		// tracked for progress (file length + session)
 		volatile boolean bResponseReceived = false; // true once HTTP response headers are received (real connection)
 		volatile boolean UserPaused = false;	// true if pause(Id) was requested
