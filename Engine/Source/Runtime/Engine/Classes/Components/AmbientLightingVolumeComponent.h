@@ -39,7 +39,10 @@ class UAmbientLightingVolumeComponent : public USceneComponent
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, interp, Category = "Sky Lighting Tint", meta = (EditCondition = "bUseSkyLightingTint", EditConditionHides, ClampMin = 0.0, UIMin = 0.0, UIMax = 2.0, HideAlphaChannel))
 	FLinearColor Tint = FLinearColor::Gray;
 
-	/** The priority can be used as a way to override the sorting by distance. A lower value means the volume will be considered further away, i.e. it will draw behind the one with a higher priority value. Applies only to skylight tint. */
+	/**
+	 * The priority can be used as a way to override the sorting by distance.
+	 * When the number of volumes exceeds r.AmbientLightingVolume.TileMaxInstanceCount, volumes will be prioritized first by volume sort priority, then by distance.
+	 */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Sky Lighting Tint", meta = (EditCondition = "bUseSkyLightingTint", EditConditionHides, UIMin = "-127", UIMax = "127", ClampMin = -127, ClampMax = 127))
 	int32 VolumeSortPriority = 0;
 
@@ -79,8 +82,37 @@ class UAmbientLightingVolumeComponent : public USceneComponent
 	FVector CaptureOffset = FVector::ZeroVector;
 
 
-	UFUNCTION(BlueprintCallable, Category = "Rendering")
+	/**
+	 * Sets the tint applied to this volume's sky lighting contribution.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Sky Lighting Tint")
 	ENGINE_API void SetTint(FLinearColor NewValue);
+
+	/**
+	 * Enables or disables this volume's sky lighting tint contribution.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Sky Lighting Tint")
+	ENGINE_API void SetUseSkyLightingTint(bool bNewValue);
+
+	/**
+	 * Sets the sky lighting tint sort priority, clamped to [-127, 127].
+	 * When the number of volumes exceeds r.AmbientLightingVolume.TileMaxInstanceCount, volumes will be prioritized first by volume sort priority, then by distance.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Sky Lighting Tint")
+	ENGINE_API void SetVolumeSortPriority(int32 NewValue);
+
+	/**
+	 * Sets the distance over which the volume's influence transitions from full to zero. Clamped to a minimum of 0.1.
+	 * Does not apply to spherical runtime reflection captures.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Rendering")
+	ENGINE_API void SetSoftTransitionDistance(float NewValue);
+
+	/**
+	 * Sets the shape of the ambient lighting volume. Out-of-range values are rejected with a warning.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Rendering")
+	ENGINE_API void SetVolumeShape(UAmbientLightingVolumeComponentShape NewValue);
 
 	/**
 	 * Request this runtime capture to refresh on the next available frame.  If bFastRender is true, the capture renders all
@@ -112,12 +144,24 @@ protected:
 	virtual void DestroyRenderState_Concurrent() override;
 	//~ End UActorComponent Interface.
 
+private:
+	/**
+	 * Pushes changed component transform to an existing scene proxy instead of recreating the render state, which would cost a
+	 * full reflection recapture.
+	 */
 	void SendRenderTransformCommand();
 
-	/** Pushes Tint to the existing scene proxy instead of recreating the render state, avoiding a reflection recapture. */
-	void SendRenderTintCommand();
+	/**
+	 * Pushes changed component parameters to the existing scene proxy instead of recreating the render state, which would cost a
+	 * full reflection recapture.
+	 */
+	void SendRenderDataCommand();
 
-private:
+	/**
+	 * Applies a bUseSkyLightingTint change, choosing between a live proxy update and a render state recreate depending
+	 * on whether a proxy currently exists.
+	 */
+	void ApplySkyLightingTintEnabledChange();
 
 	/** Last frame this runtime reflection capture was rendered. */
 	uint32 RuntimeLastRenderedFrame = 0;

@@ -153,7 +153,30 @@ void SetDummyAmbientLightingVolumeForViews(FRDGBuilder& GraphBuilder, TArray<FVi
 	FScene functions
 =============================================================================*/
 
-void FScene::AddAmbientLightingVolume(class FAmbientLightingVolumeSceneProxy* VolumeProxy)	
+/** Whether the volume's runtime reflection capture should be registered as a budget candidate. */
+static bool ShouldRegisterAmbientLightingVolumeRuntimeCapture(const FScene& Scene, const FAmbientLightingVolumeSceneProxy* VolumeProxy)
+{
+	static auto* CVarRuntimeCapture = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.AmbientLightingVolume.AllowRuntimeCapture"));
+
+	return VolumeProxy->bRuntimeCaptureEnabled && CVarRuntimeCapture && CVarRuntimeCapture->GetValueOnAnyThread() != 0;
+}
+
+/**
+ * Whether a volume's skylight tint should be registered in Scene->AmbientLightingVolumes and applied to the scene.
+ * Note that tint is suppressed when mobile diffuse from capture is active.
+ */
+static bool ShouldRegisterAmbientLightingVolumeTint(const FScene& Scene, const FAmbientLightingVolumeSceneProxy* VolumeProxy)
+{
+	static auto* CVarSkylightTint = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.AmbientLightingVolume.AllowSkylightTint"));
+	static auto* CVarMobileDiffuseFromCapture = IConsoleManager::Get().FindTConsoleVariableDataBool(TEXT("r.Mobile.DiffuseFromCapture"));
+
+	const bool bUseRuntimeCapture = ShouldRegisterAmbientLightingVolumeRuntimeCapture(Scene, VolumeProxy);
+	const bool bMobileDiffuseFromCapture = bUseRuntimeCapture && VolumeProxy->bRuntimeCaptureContributesDiffuse && (Scene.GetShadingPath() == EShadingPath::Mobile) && CVarMobileDiffuseFromCapture && CVarMobileDiffuseFromCapture->GetValueOnAnyThread();
+
+	return VolumeProxy->bTintEnabled && !bMobileDiffuseFromCapture && CVarSkylightTint && CVarSkylightTint->GetValueOnAnyThread() != 0;
+}
+
+void FScene::AddAmbientLightingVolume(class FAmbientLightingVolumeSceneProxy* VolumeProxy)
 {
 	check(VolumeProxy);
 	if (!ProjectSupportsAmbientLightingVolumes(ShaderPlatform))
@@ -163,18 +186,10 @@ void FScene::AddAmbientLightingVolume(class FAmbientLightingVolumeSceneProxy* Vo
 
 	FScene* Scene = this;
 
-	static auto* CVarRuntimeCapture = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.AmbientLightingVolume.AllowRuntimeCapture"));
-	static auto* CVarSkylightTint = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.AmbientLightingVolume.AllowSkylightTint"));
-	static auto* CVarMobileDiffuseFromCapture = IConsoleManager::Get().FindTConsoleVariableDataBool(TEXT("r.Mobile.DiffuseFromCapture"));
-	
-	const bool bUseRuntimeCapture = VolumeProxy->bRuntimeCaptureEnabled && CVarRuntimeCapture && CVarRuntimeCapture->GetValueOnAnyThread() != 0;
-	const bool bMobileDiffuseFromCapture = bUseRuntimeCapture && VolumeProxy->bRuntimeCaptureContributesDiffuse && (Scene->GetShadingPath() == EShadingPath::Mobile) && CVarMobileDiffuseFromCapture && CVarMobileDiffuseFromCapture->GetValueOnAnyThread();
-	const bool bUseSkylightTint = VolumeProxy->bTintEnabled && !bMobileDiffuseFromCapture && CVarSkylightTint && CVarSkylightTint->GetValueOnAnyThread() != 0;
-
 	// Tint registration is register-time and budget-independent: a volume contributes skylight tint whenever the tint
-	// feature is on and the proxy is present in Scene->AmbientLightingVolumes, whether or not runtime capture is enabled 
+	// feature is on and the proxy is present in Scene->AmbientLightingVolumes, whether or not runtime capture is enabled
 	// or currently within budget. However, if diffuse is provided by the runtime capture, manual tint will be overridden.
-	if (bUseSkylightTint)
+	if (ShouldRegisterAmbientLightingVolumeTint(*Scene, VolumeProxy))
 	{
 		ENQUEUE_RENDER_COMMAND(FAddAmbientLightingVolumeTintCommand)(
 			[Scene, VolumeProxy](FRHICommandListBase&)
@@ -186,12 +201,90 @@ void FScene::AddAmbientLightingVolume(class FAmbientLightingVolumeSceneProxy* Vo
 
 	// Every runtime-enabled volume is a budget candidate and starts active in the consume paths; the budget loop in
 	// AllocateReflectionCaptures deactivates the over-budget subset and reactivates when back in budget.
-	if (bUseRuntimeCapture)
+	if (ShouldRegisterAmbientLightingVolumeRuntimeCapture(*Scene, VolumeProxy))
 	{
 		FReflectionEnvironmentSceneExtension& Extension = GetExtension<FReflectionEnvironmentSceneExtension>();
 		Extension.ReflectionSceneData.RuntimeCaptureBudgetCandidates.AddUnique(VolumeProxy->ComponentGT);
 		Extension.ActivateRuntimeReflectionCapture(VolumeProxy);
 	}
+}
+
+void FReflectionEnvironmentSceneExtension::UpdateAmbientLightingVolumeTransform(FAmbientLightingVolumeSceneProxy* VolumeProxy, const FMatrix& Transform)
+{
+	check(VolumeProxy);
+	if (!ProjectSupportsAmbientLightingVolumes(Scene.GetShaderPlatform()))
+	{
+		return; // Nothing was ever registered, so there is nothing to update.
+	}
+
+	ENQUEUE_RENDER_COMMAND(FUpdateAmbientLightingVolumeTransformCommand)(
+		[this, VolumeProxy, Transform](FRHICommandListBase& RHICmdList)
+	{
+		// FAmbientLightingVolumeSceneProxy::SetTransform derives InfluenceRadius from scale internally, so unlike the
+		// baked path there is no radius to assign here.
+		VolumeProxy->SetTransform(Transform);
+
+		// No registry slot means nothing to republish, see UpdateAmbientLightingVolumeData
+		if (VolumeProxy->PackedIndex != INDEX_NONE)
+		{
+			RefreshReflectionCaptureBounds(VolumeProxy, Transform, RHICmdList);
+		}
+	});
+}
+
+void FReflectionEnvironmentSceneExtension::UpdateAmbientLightingVolumeData(FAmbientLightingVolumeSceneProxy* VolumeProxy, const FAmbientLightingVolumeRenderData& NewData)
+{
+	check(VolumeProxy);
+	if (!ProjectSupportsAmbientLightingVolumes(Scene.GetShaderPlatform()))
+	{
+		return; // Nothing was ever registered, so there is nothing to update.
+	}
+
+	ENQUEUE_RENDER_COMMAND(FUpdateAmbientLightingVolumeDataCommand)(
+		[this, VolumeProxy, NewData](FRHICommandListBase& RHICmdList)
+	{
+		const bool bShapeChanged = VolumeProxy->VolumeShape != NewData.VolumeShape;
+		const bool bTransitionDistanceChanged = VolumeProxy->SoftTransitionDistance != NewData.SoftTransitionDistance;
+
+		VolumeProxy->ApplyRenderData(NewData);
+
+		const bool bShouldRegisterTint = ShouldRegisterAmbientLightingVolumeTint(Scene, VolumeProxy);
+		const bool bIsRegisteredForTint = Scene.AmbientLightingVolumes.Contains(VolumeProxy);
+		if (bShouldRegisterTint && !bIsRegisteredForTint)
+		{
+			Scene.AmbientLightingVolumes.Push(VolumeProxy);
+		}
+		else if (!bShouldRegisterTint && bIsRegisteredForTint)
+		{
+			Scene.AmbientLightingVolumes.RemoveSingle(VolumeProxy);
+		}
+
+		// Spheres never read BoxTransitionDistance, hence the shape test on the transition distance case.
+		const bool bNeedsReflectionRegistryRefresh = bShapeChanged
+			|| (bTransitionDistanceChanged && VolumeProxy->Shape == EReflectionCaptureShape::Box);
+
+		// A tint-only volume, one disabled by r.AmbientLightingVolume.AllowRuntimeCapture, or one the budget loop
+		// deactivated has no registry slot, so there is nothing to republish there and the refresh would only cost a
+		// needless uniform buffer rebuild.
+		const bool bNeedsBoundsRepublish = bNeedsReflectionRegistryRefresh && VolumeProxy->PackedIndex != INDEX_NONE;
+
+		if (bShapeChanged || bNeedsBoundsRepublish)
+		{
+			const FMatrix CurrentTransform = VolumeProxy->VolumeTransform.ToMatrixWithScale();
+
+			// InfluenceRadius changes depending on the selected shape, so we need to rederive it in SetTransform before publishing if the shape changed
+			// And even if we don't need to republish, we still want to update InfluenceRadius so it's properly cached
+			if (bShapeChanged)
+			{
+				VolumeProxy->SetTransform(CurrentTransform);
+			}
+
+			if (bNeedsBoundsRepublish)
+			{
+				RefreshReflectionCaptureBounds(VolumeProxy, CurrentTransform, RHICmdList);
+			}
+		}
+	});
 }
 
 void FReflectionEnvironmentSceneExtension::ActivateRuntimeReflectionCapture(FAmbientLightingVolumeSceneProxy* VolumeProxy)

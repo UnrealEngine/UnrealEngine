@@ -7,30 +7,63 @@
 #include "AmbientLightingVolumeSceneProxy.h"
 #include "Components/AmbientLightingVolumeComponent.h"
 
-FAmbientLightingVolumeSceneProxy::FAmbientLightingVolumeSceneProxy(UAmbientLightingVolumeComponent* InComponent)
-	: FReflectionCaptureProxyBase(EReflectionCaptureProxyType::Runtime)
-	, ComponentGT(InComponent)
-	, VolumeShape(static_cast<EAmbientLightingVolumeShape>(InComponent->VolumeShape))
-	, Tint(InComponent->Tint)
-	, SoftTransitionDistance(FMath::Max(0.1f, InComponent->SoftTransitionDistance))
-	, VolumeSortPriority(uint8(127 - int8(InComponent->VolumeSortPriority))) // VolumeSortPriority on the component is in [-127,127] and needs to be negated to match expected priority behavior.
-	, bTintEnabled(InComponent->bUseSkyLightingTint)
-	, bRuntimeCaptureEnabled(InComponent->bUseRuntimeReflectionCapture)
-	, bRuntimeCaptureContributesDiffuse(InComponent->bMobileDiffuseFromCapture)
+FLinearColor FAmbientLightingVolumeRenderData::SanitizeTint(const FLinearColor& In)
 {
-	// The clamp covering every write path: direct property edits, Sequencer tracks and serialized data. 
-	// It shares the component upper bound, and additionally rejects non finite values.
 	auto SanitizeTintChannel = [](float Value)
 	{
 		return FMath::IsFinite(Value) ? FMath::Clamp(Value, 0.0f, UAmbientLightingVolumeComponent::MaxTint) : 1.0f;
 	};
 
-	// Alpha is left untouched: it is never read by the proxy, the GPU instance data or any shader.
-	Tint.R = SanitizeTintChannel(Tint.R);
-	Tint.G = SanitizeTintChannel(Tint.G);
-	Tint.B = SanitizeTintChannel(Tint.B);
+	return FLinearColor(SanitizeTintChannel(In.R), SanitizeTintChannel(In.G), SanitizeTintChannel(In.B), 1.0);
+}
 
-	// Initialize reflection capture shape settings
+float FAmbientLightingVolumeRenderData::SanitizeSoftTransitionDistance(float In)
+{
+	return FMath::IsFinite(In) ? FMath::Max(MinSoftTransitionDistance, In) : MinSoftTransitionDistance;
+}
+
+int32 FAmbientLightingVolumeRenderData::SanitizeVolumeSortPriority(int32 In)
+{
+	return FMath::Clamp(In, -MaxAbsVolumeSortPriority, MaxAbsVolumeSortPriority);
+}
+
+uint8 FAmbientLightingVolumeRenderData::PackVolumeSortPriority(int32 In)
+{
+	return uint8(MaxAbsVolumeSortPriority - int8(SanitizeVolumeSortPriority(In)));
+}
+
+bool FAmbientLightingVolumeRenderData::IsValidVolumeShape(UAmbientLightingVolumeComponentShape In)
+{
+	return In == UAmbientLightingVolumeComponentShape::Box || In == UAmbientLightingVolumeComponentShape::Sphere;
+}
+
+FAmbientLightingVolumeRenderData FAmbientLightingVolumeRenderData::FromComponent(const UAmbientLightingVolumeComponent& Component)
+{
+	UAmbientLightingVolumeComponentShape ComponentShape = Component.VolumeShape;
+	if (!ensureMsgf(IsValidVolumeShape(ComponentShape),
+		TEXT("Ambient lighting volume '%s' has an out of range VolumeShape (%d); treating it as Box."),
+		*Component.GetPathName(), int32(ComponentShape)))
+	{
+		ComponentShape = UAmbientLightingVolumeComponentShape::Box;
+	}
+
+	FAmbientLightingVolumeRenderData Data;
+	Data.Tint					= SanitizeTint(Component.Tint);
+	Data.SoftTransitionDistance	= SanitizeSoftTransitionDistance(Component.SoftTransitionDistance);
+	Data.VolumeShape			= static_cast<EAmbientLightingVolumeShape>(ComponentShape);
+	Data.VolumeSortPriority		= PackVolumeSortPriority(Component.VolumeSortPriority);
+	Data.bTintEnabled			= Component.bUseSkyLightingTint;
+	return Data;
+}
+
+void FAmbientLightingVolumeSceneProxy::ApplyRenderData(const FAmbientLightingVolumeRenderData& InData)
+{
+	VolumeShape				= InData.VolumeShape;
+	Tint					= InData.Tint;
+	SoftTransitionDistance	= InData.SoftTransitionDistance;
+	VolumeSortPriority		= InData.VolumeSortPriority;
+	bTintEnabled			= InData.bTintEnabled;
+
 	Shape = EReflectionCaptureShape::Num;
 	if (VolumeShape == EAmbientLightingVolumeShape::Box)
 	{
@@ -40,12 +73,20 @@ FAmbientLightingVolumeSceneProxy::FAmbientLightingVolumeSceneProxy(UAmbientLight
 	else if (VolumeShape == EAmbientLightingVolumeShape::Sphere)
 	{
 		Shape = EReflectionCaptureShape::Sphere;
+		BoxTransitionDistance = 0.0f;
 	}
 	else
 	{
 		checkNoEntry();
 	}
+}
 
+FAmbientLightingVolumeSceneProxy::FAmbientLightingVolumeSceneProxy(UAmbientLightingVolumeComponent* InComponent)
+	: FReflectionCaptureProxyBase(EReflectionCaptureProxyType::Runtime)
+	, ComponentGT(InComponent)
+	, bRuntimeCaptureEnabled(InComponent->bUseRuntimeReflectionCapture)
+	, bRuntimeCaptureContributesDiffuse(InComponent->bMobileDiffuseFromCapture)
+{
 	// Initialize common reflection-capture settings
 	PackedIndex = INDEX_NONE;
 	SortedCaptureIndex = INDEX_NONE;
@@ -56,6 +97,8 @@ FAmbientLightingVolumeSceneProxy::FAmbientLightingVolumeSceneProxy(UAmbientLight
 	EncodedHDRCubemap = nullptr;			// A runtime capture has no baked encoded HDR cubemap.
 	EncodedHDRAverageBrightness = 1.0f;
 
+	// Ordering matters: SetTransform derives InfluenceRadius from Shape, which ApplyRenderData establishes.
+	ApplyRenderData(FAmbientLightingVolumeRenderData::FromComponent(*InComponent));
 	SetTransform(InComponent->GetComponentTransform().ToMatrixWithScale());
 
 	FString PathName = ComponentGT->GetPathName();

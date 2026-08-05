@@ -326,21 +326,6 @@ void FReflectionEnvironmentSceneExtension::UpdateBakedReflectionCaptureTransform
 	}
 }
 
-void FReflectionEnvironmentSceneExtension::UpdateRuntimeReflectionCaptureTransform(FAmbientLightingVolumeSceneProxy* VolumeProxy, const FMatrix& Transform)
-{
-	check(VolumeProxy);
-
-	ENQUEUE_RENDER_COMMAND(UpdateRuntimeReflectionCaptureTransformCommand)(
-		[this, VolumeProxy, Transform](FRHICommandListBase& RHICmdList)
-	{
-		// FAmbientLightingVolumeSceneProxy::SetTransform derives InfluenceRadius from scale internally, so unlike the
-		// baked path there is no radius to assign here.
-		VolumeProxy->SetTransform(Transform);
-
-		RefreshReflectionCaptureBounds(VolumeProxy, Transform, RHICmdList);
-	});
-}
-
 void FReflectionEnvironmentSceneExtension::ReleaseReflectionCubemap(UReflectionCaptureComponent* CaptureComponent)
 {
 	bool bRemoved = false;

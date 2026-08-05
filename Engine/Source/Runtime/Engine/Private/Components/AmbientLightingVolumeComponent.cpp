@@ -60,16 +60,6 @@ UAmbientLightingVolumeComponent::~UAmbientLightingVolumeComponent()
 {
 }
 
-void UAmbientLightingVolumeComponent::SendRenderTransformCommand()
-{
-	if (SceneProxy)
-	{
-		// Routed through the scene rather than enqueued here: moving the volume also invalidates the reflection capture
-		// registry's cached bounds and the reflection uniform buffer, which only the renderer can republish.
-		GetWorld()->Scene->UpdateRuntimeReflectionCaptureTransform(SceneProxy, GetComponentTransform().ToMatrixWithScale());
-	}
-}
-
 void UAmbientLightingVolumeComponent::CreateRenderState_Concurrent(FRegisterComponentContext* Context)
 {
 	Super::CreateRenderState_Concurrent(Context);
@@ -111,27 +101,91 @@ void UAmbientLightingVolumeComponent::DestroyRenderState_Concurrent()
 	}
 }
 
-void UAmbientLightingVolumeComponent::SendRenderTintCommand()
+void UAmbientLightingVolumeComponent::SendRenderTransformCommand()
 {
-	if (SceneProxy)
+	if (SceneProxy && GetWorld() && GetWorld()->Scene)
 	{
-		const FLinearColor CurrentTint = Tint;
-		ENQUEUE_RENDER_COMMAND(FUpdateAmbientLightingVolumeSceneProxyTintCommand)(
-			[SceneProxy = this->SceneProxy, CurrentTint](FRHICommandListBase&)
-			{
-				SceneProxy->Tint = CurrentTint;
-			});
+		GetWorld()->Scene->UpdateAmbientLightingVolumeTransform(SceneProxy, GetComponentTransform().ToMatrixWithScale());
+	}
+}
+
+void UAmbientLightingVolumeComponent::SendRenderDataCommand()
+{
+	if (SceneProxy && GetWorld() && GetWorld()->Scene)
+	{
+		GetWorld()->Scene->UpdateAmbientLightingVolumeData(SceneProxy, FAmbientLightingVolumeRenderData::FromComponent(*this));
+	}
+}
+
+void UAmbientLightingVolumeComponent::ApplySkyLightingTintEnabledChange()
+{
+	const bool bHasProxy = (SceneProxy != nullptr);
+	const bool bNeedsProxy = bUseSkyLightingTint || bUseRuntimeReflectionCapture;
+	if (bHasProxy != bNeedsProxy)
+	{
+		MarkRenderStateDirty();
+	}
+	else
+	{
+		SendRenderDataCommand();
 	}
 }
 
 void UAmbientLightingVolumeComponent::SetTint(FLinearColor NewValue)
 {
-	NewValue = NewValue.GetClamped(0.0f, MaxTint);
+	NewValue = FAmbientLightingVolumeRenderData::SanitizeTint(NewValue);
 
 	if (AreDynamicDataChangesAllowed() && Tint != NewValue)
 	{
 		Tint = NewValue;
-		SendRenderTintCommand();
+		SendRenderDataCommand();
+	}
+}
+
+void UAmbientLightingVolumeComponent::SetUseSkyLightingTint(bool bNewValue)
+{
+	if (AreDynamicDataChangesAllowed() && bUseSkyLightingTint != bNewValue)
+	{
+		bUseSkyLightingTint = bNewValue;
+		ApplySkyLightingTintEnabledChange();
+	}
+}
+
+void UAmbientLightingVolumeComponent::SetVolumeSortPriority(int32 NewValue)
+{
+	NewValue = FAmbientLightingVolumeRenderData::SanitizeVolumeSortPriority(NewValue);
+
+	if (AreDynamicDataChangesAllowed() && VolumeSortPriority != NewValue)
+	{
+		VolumeSortPriority = NewValue;
+		SendRenderDataCommand();
+	}
+}
+
+void UAmbientLightingVolumeComponent::SetSoftTransitionDistance(float NewValue)
+{
+	NewValue = FAmbientLightingVolumeRenderData::SanitizeSoftTransitionDistance(NewValue);
+
+	if (AreDynamicDataChangesAllowed() && SoftTransitionDistance != NewValue)
+	{
+		SoftTransitionDistance = NewValue;
+		SendRenderDataCommand();
+	}
+}
+
+void UAmbientLightingVolumeComponent::SetVolumeShape(UAmbientLightingVolumeComponentShape NewValue)
+{
+	// Blueprint can produce an out-of-range shape through a byte-to-enum cast. Reject it rather than storing it.
+	if (!FAmbientLightingVolumeRenderData::IsValidVolumeShape(NewValue))
+	{
+		UE_LOGF(LogAmbientLightingVolume, Warning, "SetVolumeShape called on '%ls' with an out of range shape (%d); ignoring.", *GetPathName(), int32(NewValue));
+		return;
+	}
+
+	if (AreDynamicDataChangesAllowed() && VolumeShape != NewValue)
+	{
+		VolumeShape = NewValue;
+		SendRenderDataCommand();
 	}
 }
 
@@ -216,10 +270,21 @@ void UAmbientLightingVolumeComponent::PostEditChangeProperty(FPropertyChangedEve
 	{
 		SendRenderTransformCommand();
 	}
-	else if (PropertyName == GET_MEMBER_NAME_CHECKED(UAmbientLightingVolumeComponent, Tint))
+	else if (PropertyName == GET_MEMBER_NAME_CHECKED(UAmbientLightingVolumeComponent, Tint) ||
+		PropertyName == GET_MEMBER_NAME_CHECKED(UAmbientLightingVolumeComponent, SoftTransitionDistance) ||
+		PropertyName == GET_MEMBER_NAME_CHECKED(UAmbientLightingVolumeComponent, VolumeSortPriority) ||
+		PropertyName == GET_MEMBER_NAME_CHECKED(UAmbientLightingVolumeComponent, VolumeShape))
 	{
+		Tint = FAmbientLightingVolumeRenderData::SanitizeTint(Tint);
+		SoftTransitionDistance = FAmbientLightingVolumeRenderData::SanitizeSoftTransitionDistance(SoftTransitionDistance);
+		VolumeSortPriority = FAmbientLightingVolumeRenderData::SanitizeVolumeSortPriority(VolumeSortPriority);
+
 		// Pushed to the live proxy rather than recreating the render state, which would cost a full recapture.
-		SendRenderTintCommand();
+		SendRenderDataCommand();
+	}
+	else if (PropertyName == GET_MEMBER_NAME_CHECKED(UAmbientLightingVolumeComponent, bUseSkyLightingTint))
+	{
+		ApplySkyLightingTintEnabledChange();
 	}
 	else if (PropertyName == GET_MEMBER_NAME_CHECKED(UAmbientLightingVolumeComponent, RuntimeSkylightScale) ||
 		PropertyName == GET_MEMBER_NAME_CHECKED(UAmbientLightingVolumeComponent, MaxViewDistance) ||

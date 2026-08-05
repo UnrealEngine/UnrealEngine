@@ -26,6 +26,7 @@ class FScene;
 class FSceneRenderer;
 class UAmbientLightingVolumeComponent;
 class UReflectionCaptureComponent;
+struct FAmbientLightingVolumeRenderData;
 
 /** Rendering resource class that manages a cubemap array for reflections. */
 class FReflectionEnvironmentCubemapArray : public FRenderResource
@@ -446,7 +447,8 @@ public:
 	 */
 	void ActivateRuntimeReflectionCapture(FAmbientLightingVolumeSceneProxy* VolumeProxy);
 	void DeactivateRuntimeReflectionCapture(FAmbientLightingVolumeSceneProxy* VolumeProxy);
-	void UpdateRuntimeReflectionCaptureTransform(FAmbientLightingVolumeSceneProxy* VolumeProxy, const FMatrix& Transform);
+	void UpdateAmbientLightingVolumeTransform(FAmbientLightingVolumeSceneProxy* VolumeProxy, const FMatrix& Transform);
+	void UpdateAmbientLightingVolumeData(FAmbientLightingVolumeSceneProxy* VolumeProxy, const FAmbientLightingVolumeRenderData& NewData);
 
 	/** Republishes the transform-derived data that the capture registry and the reflection uniform buffer cache. */
 	void RefreshReflectionCaptureBounds(FReflectionCaptureProxyBase* Proxy, const FMatrix& Transform, FRHICommandListBase& RHICmdList);

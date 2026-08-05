@@ -455,13 +455,21 @@ public:
 	 * @param VolumeProxy - ambient lighting volume proxy to remove
 	 */
 	virtual void RemoveAmbientLightingVolume(class FAmbientLightingVolumeSceneProxy* VolumeProxy) = 0;
-	/** 
-	 * Republishes a runtime reflection capture's transform-derived bounds and shader data after the owning ambient lighting volume moves.
-	 * 
+	/**
+	 * Republishes an ambient lighting volume's transform-derived bounds and shader data after the owning component is moved.
+	 *
 	 * @param VolumeProxy - ambient lighting volume proxy to update
 	 * @param Transform - new component transform
      */
-	virtual void UpdateRuntimeReflectionCaptureTransform(class FAmbientLightingVolumeSceneProxy* VolumeProxy, const FMatrix& Transform) = 0;
+	virtual void UpdateAmbientLightingVolumeTransform(class FAmbientLightingVolumeSceneProxy* VolumeProxy, const FMatrix& Transform) = 0;
+	/**
+	 * Republishes an ambient lighting volume's render data onto its live scene proxy, and adjusts only the reflection
+	 * registry state that the fields which actually changed feed into.
+	 *
+	 * @param VolumeProxy - ambient lighting volume proxy to update
+	 * @param NewData - fully sanitized snapshot of the component's render-relevant state
+	 */
+	virtual void UpdateAmbientLightingVolumeData(class FAmbientLightingVolumeSceneProxy* VolumeProxy, const struct FAmbientLightingVolumeRenderData& NewData) = 0;
 	/**
 	 * @return True if there are any ambient lighting volume potentially enabled in the scene
 	 */

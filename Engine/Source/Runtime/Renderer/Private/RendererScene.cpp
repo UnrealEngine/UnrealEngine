@@ -2784,9 +2784,14 @@ void FScene::UpdateBakedReflectionCaptureTransform(UReflectionCaptureComponent* 
 	GetExtension<FReflectionEnvironmentSceneExtension>().UpdateBakedReflectionCaptureTransform(Component);
 }
 
-void FScene::UpdateRuntimeReflectionCaptureTransform(FAmbientLightingVolumeSceneProxy* VolumeProxy, const FMatrix& Transform)
+void FScene::UpdateAmbientLightingVolumeTransform(FAmbientLightingVolumeSceneProxy* VolumeProxy, const FMatrix& Transform)
 {
-	GetExtension<FReflectionEnvironmentSceneExtension>().UpdateRuntimeReflectionCaptureTransform(VolumeProxy, Transform);
+	GetExtension<FReflectionEnvironmentSceneExtension>().UpdateAmbientLightingVolumeTransform(VolumeProxy, Transform);
+}
+
+void FScene::UpdateAmbientLightingVolumeData(FAmbientLightingVolumeSceneProxy* VolumeProxy, const FAmbientLightingVolumeRenderData& NewData)
+{
+	GetExtension<FReflectionEnvironmentSceneExtension>().UpdateAmbientLightingVolumeData(VolumeProxy, NewData);
 }
 
 void FScene::ReleaseReflectionCubemap(UReflectionCaptureComponent* CaptureComponent)
@@ -6298,7 +6303,8 @@ public:
 
 	virtual void AddAmbientLightingVolume(class FAmbientLightingVolumeSceneProxy* VolumeProxy) override {}
 	virtual void RemoveAmbientLightingVolume(class FAmbientLightingVolumeSceneProxy* VolumeProxy) override {}
-	virtual void UpdateRuntimeReflectionCaptureTransform(class FAmbientLightingVolumeSceneProxy* VolumeProxy, const FMatrix& Transform) override {}
+	virtual void UpdateAmbientLightingVolumeTransform(class FAmbientLightingVolumeSceneProxy* VolumeProxy, const FMatrix& Transform) override {}
+	virtual void UpdateAmbientLightingVolumeData(class FAmbientLightingVolumeSceneProxy* VolumeProxy, const struct FAmbientLightingVolumeRenderData& NewData) override {}
 	virtual bool HasAnyAmbientLightingVolume() const override { return false; }
 
 	virtual void AddSkyAtmosphere(FSkyAtmosphereSceneProxy* SkyAtmosphereSceneProxy, bool bStaticLightingBuilt) override {}
