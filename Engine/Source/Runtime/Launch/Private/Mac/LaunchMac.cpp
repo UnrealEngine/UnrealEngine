@@ -212,9 +212,16 @@ void EngineFullCrashHandler(const FGenericCrashContext& GenericContext)
 - (IBAction)showPreferencesWindow:(id)Sender
 {
 	GameThreadCall(^{
-		if (FModuleManager::Get().IsModuleLoaded(TEXT("Settings")))
+		if (ISettingsModule* SettingsModule = FModuleManager::GetModulePtr<ISettingsModule>(TEXT("Settings")))
 		{
-			FModuleManager::LoadModuleChecked<ISettingsModule>("Settings").ShowViewer(FName("Editor"), FName("General"), FName("Appearance"));
+			FName CategoryName = NAME_None; // "All settings"
+			FName SectionName = NAME_None; // "All settings"
+			if (IMainFrameModule* MainFrameModule = FModuleManager::GetModulePtr<IMainFrameModule>("MainFrame"))
+			{
+				// Get editor default category and section
+				MainFrameModule->GetEditorSettingsDefaultSelectionOverride(CategoryName, SectionName);
+			}
+			SettingsModule->ShowViewer(FName("Editor"), CategoryName, SectionName);
 		}
 	}, false);
 }

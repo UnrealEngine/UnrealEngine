@@ -1377,18 +1377,10 @@ void FMainFrameModule::RegisterHomeScreenEditMenu()
 #if !PLATFORM_MAC // Handled by app's menu in menu bar
 			{
 				IMainFrameModule& MainFrame = FModuleManager::LoadModuleChecked<IMainFrameModule>("MainFrame");
-				FName CategoryName;
-				FName SectionName;
+				FName CategoryName = NAME_None; // "All settings"
+				FName SectionName = NAME_None; // "All settings"
+				// Get editor default category and section
 				MainFrame.GetEditorSettingsDefaultSelectionOverride(CategoryName, SectionName);
-
-				if (CategoryName.IsNone())
-				{
-					CategoryName = FName("General");
-				}
-				if (SectionName.IsNone())
-				{
-					SectionName = FName("Appearance");
-				}
 
 				Section.AddMenuEntry(
 					"EditorPreferencesMenu",
