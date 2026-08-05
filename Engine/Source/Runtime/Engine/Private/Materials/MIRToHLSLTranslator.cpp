@@ -930,8 +930,11 @@ struct FEntryPointCodeGen
 		check(!(GlobalComponentOffset & (SourceComponents == 1 ? 0x1 : 0x3)));
 		check(UsedComponents <= SourceComponents);
 
-		// Index of the float4 slot.
-		const uint32 BufferSlotIndex = GlobalComponentOffset / 4;
+		// Global offsets include any half-precision head slots, which are emitted as a separate UB member.
+		// Doubles are always allocated in the full-precision region, at or beyond the head.
+		const uint32 HalfHead = Module->GetCompilationOutput().UniformExpressionSet.GetUniformBufferHalfHead();
+		check(GlobalComponentOffset / 4 >= HalfHead);
+		const uint32 BufferSlotIndex = GlobalComponentOffset / 4 - HalfHead;
 		const TCHAR* UBName = GetMaterialUBName();
 
 		if (UsedComponents == 1)
@@ -1054,9 +1057,12 @@ struct FEntryPointCodeGen
 		if (PrimitiveType.IsBoolean())
 		{
 			// Bool uniforms are bit-packed: offset = component_slot * 32 + bit_position.
+			// Bools are always allocated in the full-precision region, so shift past any half-precision head slots.
 			uint32 ComponentSlot = GlobalComponentOffset / 32;
 			uint32 BitOffset = GlobalComponentOffset % 32;
-			uint32 RegisterIndex = ComponentSlot / 4;
+			uint32 HalfHead = Module->GetCompilationOutput().UniformExpressionSet.GetUniformBufferHalfHead();
+			check(ComponentSlot / 4 >= HalfHead);
+			uint32 RegisterIndex = ComponentSlot / 4 - HalfHead;
 			uint32 RegisterOffset = ComponentSlot % 4;
 
 			Printer << TEXTVIEW("UnpackUniform_bool(asuint(")
