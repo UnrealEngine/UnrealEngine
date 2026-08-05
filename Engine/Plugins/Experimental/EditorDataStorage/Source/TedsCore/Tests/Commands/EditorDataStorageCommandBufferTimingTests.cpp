@@ -54,6 +54,65 @@ namespace UE::Editor::DataStorage::Tests
 			RowHandle Row;
 		};
 
+		int32 ReentrantCommandPushCount = 0;
+		int32 ReentrantCommandExecutionCount = 0;
+		int32 ProcessorTestFramesRemaining = 0;
+		FTSTicker::FDelegateHandle ProcessorTestTickerHandle;
+
+		// Leaves work in the queue that the running flush is not processing, so a nested flush gets past the
+		// early out for an empty queue.
+		struct FQueueFillerCommand
+		{
+			void operator()()
+			{
+			}
+		};
+
+		// Calls back into TEDS the way a real deferred command does. The guarded call opens an FActiveCallScope,
+		// which would trigger a nested flush and a second execution if a flush ever ran without the outermost
+		// call counted.
+		struct FReentrantCommand
+		{
+			void operator()()
+			{
+				++(*ExecutionCount);
+				// Only call back on the first execution, otherwise a re-entering flush recurses without bound.
+				if (*ExecutionCount == 1)
+				{
+					Storage->RunQuery(NestedQuery, CreateDirectQueryCallbackBinding(
+						[](IDirectQueryContext& Context, RowHandle Row, FTestColumnInt& IntColumn)
+						{
+							Context.PushCommand(FQueueFillerCommand{});
+						}));
+				}
+			}
+
+			ICoreProvider* Storage = nullptr;
+			QueryHandle NestedQuery = InvalidQueryHandle;
+			int32* ExecutionCount = nullptr;
+		};
+
+		FReentrantCommand MakeReentrantCommand()
+		{
+			return FReentrantCommand
+			{
+				.Storage = TedsInterface,
+				.NestedQuery = Query2,
+				.ExecutionCount = &ReentrantCommandExecutionCount
+			};
+		}
+
+		// Pushes a single command no matter how many rows the query matches, so the execution count measures
+		// re-execution of one command rather than the number of matching rows.
+		void PushReentrantCommandOnce(ICommonQueryContext& Context)
+		{
+			if (ReentrantCommandPushCount == 0)
+			{
+				++ReentrantCommandPushCount;
+				Context.PushCommand(MakeReentrantCommand());
+			}
+		}
+
 		void RegisterTables()
 		{
 			TestTable = TedsInterface->FindTable(TestTableName);
@@ -250,6 +309,74 @@ namespace UE::Editor::DataStorage::Tests
 			});
 		});
 		
+		Describe("CommandBuffer reentrancy", [this]
+		{
+			BeforeEach([this]()
+			{
+				ReentrantCommandPushCount = 0;
+				ReentrantCommandExecutionCount = 0;
+				ProcessorTestFramesRemaining = 30;
+
+				CreateTestRow(TestTable);
+				Query2 = TedsInterface->RegisterQuery(Select().ReadWrite<FTestColumnInt>().Compile());
+			});
+
+			It("Direct Query: a command that calls back into TEDS should run exactly once", [this]
+			{
+				Query = TedsInterface->RegisterQuery(Select().ReadWrite<FTestColumnInt>().Compile());
+
+				TedsInterface->RunQuery(Query, CreateDirectQueryCallbackBinding(
+					[this](IDirectQueryContext& Context, RowHandle Row, FTestColumnInt& IntColumn)
+					{
+						PushReentrantCommandOnce(Context);
+					}));
+
+				TestEqual(TEXT("Commands pushed by the direct query"), ReentrantCommandPushCount, 1);
+				TestEqual(TEXT("Executions of the command pushed by the direct query"), ReentrantCommandExecutionCount, 1);
+			});
+
+			LatentIt("Processor: a command that calls back into TEDS should run exactly once", EAsyncExecution::TaskGraphMainTick,
+				[this](const FDoneDelegate Done)
+			{
+				Query = TedsInterface->RegisterQuery(
+					Select(
+						TEXT("Push a command that calls back into TEDS"),
+						FProcessor(EQueryTickPhase::PrePhysics, TedsInterface->GetQueryTickGroupName(EQueryTickGroups::Update))
+						.SetExecutionMode(EExecutionMode::GameThread),
+						[this](IQueryContext& Context, RowHandle Row, FTestColumnInt& IntColumn)
+						{
+							PushReentrantCommandOnce(Context);
+						})
+					.Compile());
+
+				// A freshly registered processor takes an unspecified number of frames to start running, and a
+				// regression could re-execute the command on a later flush, so tick out the full budget before
+				// checking. That also turns a processor that never runs into a failure rather than a hang.
+				ProcessorTestTickerHandle = FTSTicker::GetCoreTicker().AddTicker(
+					FTickerDelegate::CreateLambda([this, Done](float)
+					{
+						--ProcessorTestFramesRemaining;
+						if (ProcessorTestFramesRemaining > 0)
+						{
+							return true;
+						}
+
+						TestEqual(TEXT("Commands pushed by the processor"), ReentrantCommandPushCount, 1);
+						TestEqual(TEXT("Executions of the command pushed by the processor"), ReentrantCommandExecutionCount, 1);
+						Done.Execute();
+						return false;
+					}),
+					0.0f
+				);
+			});
+
+			AfterEach([this]()
+			{
+				FTSTicker::RemoveTicker(ProcessorTestTickerHandle);
+				ProcessorTestTickerHandle.Reset();
+			});
+		});
+
 		AfterEach([this]()
 		{
 			Cleanup();

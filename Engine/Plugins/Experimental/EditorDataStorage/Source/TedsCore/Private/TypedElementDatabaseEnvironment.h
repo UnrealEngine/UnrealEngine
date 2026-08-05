@@ -122,6 +122,7 @@ namespace UE::Editor::DataStorage
 		TSharedPtr<FMassCommandBuffer> SharedMassCommandBuffer;
 
 		uint64 UpdateCycleId = 0;
+		bool bIsFlushingCommands = false;
 	};
 
 	struct FEmptyEnvironmentRetrievalBase {};

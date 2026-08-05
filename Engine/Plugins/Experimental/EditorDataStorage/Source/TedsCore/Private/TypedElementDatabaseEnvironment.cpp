@@ -3,6 +3,7 @@
 #include "TypedElementDatabaseEnvironment.h"
 
 #include "MassCommandBuffer.h"
+#include "Templates/UnrealTemplate.h"
 #include "TypedElementDatabase.h"
 
 namespace UE::Editor::DataStorage
@@ -212,6 +213,10 @@ namespace UE::Editor::DataStorage
 
 	void FEnvironment::FlushCommands()
 	{
+		checkf(IsInGameThread(), TEXT("Flushing is not safe to run concurrently, the double buffer assumes a single flusher."));
+		checkf(!bIsFlushingCommands, TEXT("FlushCommands was re-entered while a flush was already in progress."));
+		TGuardValue<bool> FlushScope(bIsFlushingCommands, true);
+
 		while (true)
 		{
 			TSharedPtr<FMassCommandBuffer> MassCommandBuffer = GetSharedMassCommandBuffer();

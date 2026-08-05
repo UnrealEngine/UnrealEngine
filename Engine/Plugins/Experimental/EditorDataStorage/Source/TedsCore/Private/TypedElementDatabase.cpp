@@ -162,11 +162,13 @@ UEditorDataStorage::FActiveCallScope::FActiveCallScope(const UEditorDataStorage&
 
 UEditorDataStorage::FActiveCallScope::~FActiveCallScope()
 {
-	Owner.ActiveCallsCount--;
-	if (Owner.ActiveCallsCount == 0)
+	// A single counted call means this scope is the outermost one. Flush while it is still counted, as clearing
+	// it first would let an FActiveCallScope opened by a command see a count of zero and flush again on scope exit.
+	if (Owner.HasSingleActiveCall())
 	{
 		Owner.Environment->FlushCommands();
 	}
+	Owner.ActiveCallsCount--;
 }
 
 UEditorDataStorage::~UEditorDataStorage()
@@ -786,6 +788,7 @@ void UEditorDataStorage::AddColumns(UE::Editor::DataStorage::RowHandle Row, TCon
 		{
 			if (ActiveEditorEntityManager->IsEntityActive(Entity))
 			{
+				FActiveCallScope Scope(*this);
 				Legacy::FCommandBuffer::Execute_AddColumnsCommand(*ActiveEditorEntityManager, Row, FragmentsToAdd, TagsToAdd);
 			}
 			else
@@ -2403,6 +2406,11 @@ void UEditorDataStorage::ListExtensions(TFunctionRef<void(FName)> Callback) cons
 {
 }
 
+bool UEditorDataStorage::HasSingleActiveCall() const
+{
+	return ActiveCallsCount == 1;
+}
+
 void UEditorDataStorage::PreparePhase(UE::Editor::DataStorage::EQueryTickPhase Phase, float DeltaTime)
 {
 	using namespace UE::Editor::DataStorage;
@@ -2448,11 +2456,10 @@ void UEditorDataStorage::FinalizePhase(UE::Editor::DataStorage::EQueryTickPhase 
 			Environment->GetHierarchicalRelationManager().ProcessRebalancing(*this);
 		}
 
-		// Flush any custom commands that have queued up in between phases.
-		ActiveCallsCount--;
-		checkf(ActiveCallsCount == 0, TEXT("During phase finalization there should be no TEDS running."));
+		// Flush any custom commands that have queued up in between phases. The tick's own active call is deliberately left
+		// counted, as clearing it would let an FActiveCallScope opened by a command flush again on scope exit.
+		checkf(HasSingleActiveCall(), TEXT("Phase finalization expected only the tick's own active call."));
 		Environment->FlushCommands();
-		ActiveCallsCount++;
 	}
 }
 

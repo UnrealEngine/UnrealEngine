@@ -352,6 +352,9 @@ public:
 	static UE_API void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
 
 private:
+	// Whether exactly one call is counted, meaning no other call is nested around it.
+	bool HasSingleActiveCall() const;
+
 	void PreparePhase(UE::Editor::DataStorage::EQueryTickPhase Phase, float DeltaTime);
 	void FinalizePhase(UE::Editor::DataStorage::EQueryTickPhase Phase, float DeltaTime);
 	void Reset();
