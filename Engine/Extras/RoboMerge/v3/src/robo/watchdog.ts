@@ -140,19 +140,47 @@ class Watchdog {
 		this.respawnTimer = null
 		this.memUsageTimer = setInterval(() => {
 			if (this.analytics) {
-				spawn('du', ['-s', '/src']).stdout.on('data', data => {
-					const match = data.toString().match(/(\d+)/)
-					if (match) {
-						const sizeBytes = parseInt(match[1])
-						if (!isNaN(sizeBytes)) {
-							this.analytics.reportDiskUsage('watchdog', sizeBytes)
-						}
-					}
-				})
+				this.reportSrcDiskUsage()
 				this.analytics.reportMemoryUsage('watchdog', process.memoryUsage().heapUsed)
 				this.analytics.reportBranchesRequests(branchesRequests)
 			}
-		}, MEM_USAGE_INTERVAL_SECONDS * 1000) 
+		}, MEM_USAGE_INTERVAL_SECONDS * 1000)
+	}
+
+	/** Report disk usage for /src, where the Perforce workspaces live.
+	 *  Uses df rather than du, which would have to walk every file in every workspace.
+	 */
+	private reportSrcDiskUsage() {
+		// -k forces 1024-byte blocks so the numbers don't depend on the environment
+		const df = spawn('df', ['-Pk', '/src'])
+
+		let output = ''
+		df.stdout.on('data', data => { output += data.toString() })
+
+		df.on('error', err =>
+			this.watchdogLogger.printException(err, 'Failed to run df for /src disk usage')
+		)
+
+		df.on('close', () => {
+			// Columns are: filesystem, blocks, used, available, capacity, mountpoint. Indexed from
+			// the right, since a filesystem name can contain spaces but the trailing columns can't.
+			const line = output.split('\n').find(l => l.trimEnd().endsWith(' /src'))
+			const cols = line ? line.trim().split(/\s+/) : []
+			if (cols.length < 6) {
+				this.watchdogLogger.warn(`Could not parse df output for /src: ${output}`)
+				return
+			}
+
+			const usedKib = parseInt(cols[cols.length - 4])
+			const availableKib = parseInt(cols[cols.length - 3])
+			if (isNaN(usedKib) || isNaN(availableKib)) {
+				this.watchdogLogger.warn(`Could not parse df sizes for /src: ${output}`)
+				return
+			}
+
+			this.analytics.reportDiskUsage('src', usedKib * 1024)
+			this.analytics.reportDiskFree('src', availableKib * 1024)
+		})
 	}
 
 	getLastCrash() {

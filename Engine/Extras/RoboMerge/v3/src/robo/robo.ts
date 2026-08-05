@@ -708,7 +708,7 @@ async function main(logger: ContextualLogger) {
 		}
 	}
 
-	setGlobalAnalytics(new Analytics(args.hostInfo!))
+	setGlobalAnalytics(new Analytics(args.hostInfo!, args.epicDeployment))
 	robo = new RoboMerge;
 	ipc = new IPC(robo);
 
