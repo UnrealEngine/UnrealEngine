@@ -4,6 +4,7 @@
 
 #if UE_DELEGATE_CHECK_LIFETIME
 #include "Containers/TransactionallySafeMpscQueue.h"
+#include "HAL/IConsoleManager.h"
 #include "Misc/ScopeLock.h"
 #include "Misc/TransactionallySafeCriticalSection.h"
 #include "Modules/ModuleManager.h"
