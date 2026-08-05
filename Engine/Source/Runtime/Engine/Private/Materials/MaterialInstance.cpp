@@ -44,12 +44,6 @@
 #include "ProfilingDebugging/CookStats.h"
 #include "ProfilingDebugging/LoadTimeTracker.h"
 #include "ObjectCacheEventSink.h"
-#include "ObjectCacheContext.h"
-#include "Components/ActorComponent.h"
-#include "Components/ComponentInterfaces.h"
-#include "Containers/Ticker.h"
-#include "Engine/World.h"
-#include "HAL/PlatformAtomics.h"
 #include "Interfaces/ITargetPlatform.h"
 #include "RenderUtils.h"
 #include "ShaderCodeLibrary.h"
@@ -646,112 +640,25 @@ bool UMaterialParameterCollection::IsInstanceOf(const FGuid& CollectionStateId) 
 	return false;
 }
 
-// Cheap pre-check before the full AreAllOverridesValueRedundant() scan: the parameter just set is the one most likely to differ.
-static bool IsSingleOverrideRedundant(const UMaterialInterface* Parent, const FScalarParameterValue& Param)
-{
-	if (!Parent || Param.ParameterInfo.Association != EMaterialParameterAssociation::GlobalParameter)
-	{
-		return false;
-	}
-	float ParentValue = 0.0f;
-	return Parent->GetScalarParameterValue(Param.ParameterInfo, ParentValue) && ParentValue == Param.ParameterValue;
-}
-
-static bool IsSingleOverrideRedundant(const UMaterialInterface* Parent, const FVectorParameterValue& Param)
-{
-	if (!Parent || Param.ParameterInfo.Association != EMaterialParameterAssociation::GlobalParameter)
-	{
-		return false;
-	}
-	FLinearColor ParentValue(ForceInit);
-	return Parent->GetVectorParameterValue(Param.ParameterInfo, ParentValue) && ParentValue == Param.ParameterValue;
-}
-
-static bool IsSingleOverrideRedundant(const UMaterialInterface* Parent, const FTextureParameterValue& Param)
-{
-	if (!Parent || Param.ParameterInfo.Association != EMaterialParameterAssociation::GlobalParameter)
-	{
-		return false;
-	}
-	UTexture* ParentValue = nullptr;
-	return Parent->GetTextureParameterValue(Param.ParameterInfo, ParentValue) && ParentValue == Param.ParameterValue;
-}
-
-static bool IsSingleOverrideRedundant(const UMaterialInterface* Parent, const FFontParameterValue& Param)
-{
-	if (!Parent || Param.ParameterInfo.Association != EMaterialParameterAssociation::GlobalParameter)
-	{
-		return false;
-	}
-	UFont* ParentFont = nullptr;
-	int32 ParentPage = 0;
-	return Parent->GetFontParameterValue(Param.ParameterInfo, ParentFont, ParentPage)
-		&& ParentFont == Param.FontValue
-		&& ParentPage == Param.FontPage;
-}
-
-template <typename ParameterType>
-static bool IsSingleOverrideRedundant(const UMaterialInterface* /*Parent*/, const ParameterType& /*Param*/)
-{
-	// Types the redundancy scan doesn't compare are treated as non-redundant, so setting one creates the proxy.
-	return false;
-}
-
 /**
 * Updates a parameter on the material instance from the game thread.
 */
 template <typename ParameterType>
-void GameThread_UpdateMIParameter(UMaterialInstance* Instance, const ParameterType& Parameter)
+void GameThread_UpdateMIParameter(const UMaterialInstance* Instance, const ParameterType& Parameter)
 {
-	if (!FApp::CanEverRender())
+	if (FApp::CanEverRender())
 	{
-		return;
-	}
-
-	const UMaterial* Material = Instance->GetMaterial_Concurrent();
-	if (Material != nullptr)
-	{
-		EMaterialDomain Domain = Material->MaterialDomain;
-		// check if this material has any relevance to path tracing
-		if (Domain != MD_PostProcess && Domain != MD_UI && !Instance->GetUsageByFlag(MATUSAGE_EditorCompositing))
+		const UMaterial* Material = Instance->GetMaterial_Concurrent();
+		if (Material != nullptr)
 		{
-			GetRendererModule().InvalidatePathTracedOutput(PathTracing::EInvalidateReason::UpdateMaterialParameter);
-		}
-	}
-
-	FMaterialInstanceRenderProxy* RenderProxy = Instance->GetInstanceRenderProxy();
-	if (!RenderProxy)
-	{
-		if (!Instance->Parent)
-		{
-			// No parent: keep using the default material proxy.
-			return;
-		}
-
-		// Elide only with an immutable parent (!GIsEditor, never a MID) and on the game thread (parent expression data lookup).
-		const bool bEligibleForElision =
-			UE::MaterialInstance::GetMIDRenderProxyCreationMode() == UE::MaterialInstance::EMIDRenderProxyCreationMode::ElideWhileRedundant
-			&& !GIsEditor && IsInGameThread() && !Instance->Parent->IsA<UMaterialInstanceDynamic>();
-		if (bEligibleForElision)
-		{
-			TRACE_CPUPROFILER_EVENT_SCOPE(MaterialInstance_ElideRedundantProxyCheck);
-
-			// Check the just-set parameter first (most likely to differ); the full scan re-verifies state that can bypass the setters.
-			const bool bRedundant = IsSingleOverrideRedundant(Instance->Parent, Parameter) && Instance->AreAllOverridesValueRedundant();
-			if (bRedundant)
+			EMaterialDomain Domain = Material->MaterialDomain;
+			// check if this material has any relevance to path tracing
+			if (Domain != MD_PostProcess && Domain != MD_UI && !Instance->GetUsageByFlag(MATUSAGE_EditorCompositing))
 			{
-				// No proxy created: callers must not assume GetInstanceRenderProxy() is valid after a parameter set.
-				return;
+				GetRendererModule().InvalidatePathTracedOutput(PathTracing::EInvalidateReason::UpdateMaterialParameter);
 			}
 		}
-
-		Instance->InitializeRenderProxy(UMaterialInstance::ERenderProxyInitMode::Immediate);
-		RenderProxy = Instance->GetInstanceRenderProxy();
-	}
-
-	//Only refresh/update material render data if we have the resources that require it.
-	if (RenderProxy)
-	{
+		FMaterialInstanceRenderProxy* RenderProxy = Instance->GetInstanceRenderProxy();
 		const FMaterialParameterInfo& ParameterInfo = Parameter.ParameterInfo;
 		typename ParameterType::ValueType Value = ParameterType::GetValue(Parameter);
 		ENQUEUE_RENDER_COMMAND(SetMIParameterValue)(
@@ -761,99 +668,6 @@ void GameThread_UpdateMIParameter(UMaterialInstance* Instance, const ParameterTy
 				RenderProxy->CacheUniformExpressions(RHICmdList, false);
 			});
 	}
-}
-
-bool UMaterialInstance::AreAllOverridesValueRedundant() const
-{
-	TRACE_CPUPROFILER_EVENT_SCOPE(UMaterialInstance::AreAllOverridesValueRedundant);
-
-	// Conservative by design: uncompared parameter types and non-global (layer/blend) associations return false, and comparisons use exact equality on purpose.
-	if (!Parent)
-	{
-		return false;
-	}
-
-	// Non-parameter override sources (base properties, Nanite, static params, profiles...) also veto the elision.
-	if (!AreNonParameterOverridesRedundant())
-	{
-		return false;
-	}
-
-	// Uncompared parameter types always veto; keep this list in sync with the array checks in IsRedundant().
-	if (DoubleVectorParameterValues.Num() > 0
-		|| TextureCollectionParameterValues.Num() > 0
-		|| ParameterCollectionParameterValues.Num() > 0
-		|| RuntimeVirtualTextureParameterValues.Num() > 0
-		|| SparseVolumeTextureParameterValues.Num() > 0
-		|| ToonProfileParameterValues.Num() > 0
-		|| UserSceneTextureOverrides.Num() > 0)
-	{
-		return false;
-	}
-
-	bool bHasAnyOverride = false;
-
-	for (const FScalarParameterValue& Param : ScalarParameterValues)
-	{
-		if (Param.ParameterInfo.Association != EMaterialParameterAssociation::GlobalParameter)
-		{
-			return false;
-		}
-		bHasAnyOverride = true;
-		float ParentValue = 0.0f;
-		if (!Parent->GetScalarParameterValue(Param.ParameterInfo, ParentValue) || ParentValue != Param.ParameterValue)
-		{
-			return false;
-		}
-	}
-
-	for (const FVectorParameterValue& Param : VectorParameterValues)
-	{
-		if (Param.ParameterInfo.Association != EMaterialParameterAssociation::GlobalParameter)
-		{
-			return false;
-		}
-		bHasAnyOverride = true;
-		FLinearColor ParentValue(ForceInit);
-		if (!Parent->GetVectorParameterValue(Param.ParameterInfo, ParentValue) || ParentValue != Param.ParameterValue)
-		{
-			return false;
-		}
-	}
-
-	for (const FTextureParameterValue& Param : TextureParameterValues)
-	{
-		if (Param.ParameterInfo.Association != EMaterialParameterAssociation::GlobalParameter)
-		{
-			return false;
-		}
-		bHasAnyOverride = true;
-		UTexture* ParentValue = nullptr;
-		if (!Parent->GetTextureParameterValue(Param.ParameterInfo, ParentValue) || ParentValue != Param.ParameterValue)
-		{
-			return false;
-		}
-	}
-
-	for (const FFontParameterValue& Param : FontParameterValues)
-	{
-		if (Param.ParameterInfo.Association != EMaterialParameterAssociation::GlobalParameter)
-		{
-			return false;
-		}
-		bHasAnyOverride = true;
-		UFont* ParentFont = nullptr;
-		int32 ParentPage = 0;
-		if (!Parent->GetFontParameterValue(Param.ParameterInfo, ParentFont, ParentPage)
-			|| ParentFont != Param.FontValue
-			|| ParentPage != Param.FontPage)
-		{
-			return false;
-		}
-	}
-
-	// An instance with no comparable overrides at all is not "redundant" here.
-	return bHasAnyOverride;
 }
 
 #if WITH_EDITOR
@@ -1120,7 +934,7 @@ UMaterialInstance::UMaterialInstance(const FObjectInitializer& ObjectInitializer
 	ReentrantFlag[1] = false;
 #endif
 	ShadingModels = MSM_Unlit;
-	RenderProxy = nullptr;
+
 	PhysMaterial = nullptr;
 	for (TObjectPtr<UPhysicalMaterial>& PhysMat : PhysicalMaterialMap)
 	{
@@ -1132,99 +946,11 @@ void UMaterialInstance::PostInitProperties()
 {
 	LLM_SCOPE(ELLMTag::MaterialInstance);
 	Super::PostInitProperties();
-}
 
-// The render proxy must never be wired to a circularly-dependent or MID parent, substitute the default material.
-static UMaterialInterface* GetSafeRenderProxyParent(UMaterialInstance* Instance)
-{
-	UMaterialInterface* SafeParent = Instance->Parent;
-	if (SafeParent && (SafeParent->IsDependent_Concurrent(Instance) || SafeParent->IsA(UMaterialInstanceDynamic::StaticClass())))
+	if(!HasAnyFlags(RF_ClassDefaultObject) && FApp::CanEverRenderOrProduceRenderData())
 	{
-		SafeParent = nullptr;
-	}
-	return SafeParent ? SafeParent : UMaterial::GetDefaultMaterial(MD_Surface);
-}
-
-// Instances whose proxies materialized this frame; flushed by one frame-start ticker with a single batched primitive query
-static TSet<TWeakObjectPtr<UMaterialInstance>> GPendingProxyRefreshInstances;
-static bool GbProxyRefreshTickerPending = false;
-
-static void QueueFallbackProxyRefresh(UMaterialInstance* Instance)
-{
-	check(IsInGameThread());
-	GPendingProxyRefreshInstances.Add(Instance);
-	if (!GbProxyRefreshTickerPending)
-	{
-		GbProxyRefreshTickerPending = true;
-		FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([](float)
-		{
-			GbProxyRefreshTickerPending = false;
-			TArray<UMaterialInterface*> Materials;
-			Materials.Reserve(GPendingProxyRefreshInstances.Num());
-			for (const TWeakObjectPtr<UMaterialInstance>& WeakInstance : GPendingProxyRefreshInstances)
-			{
-				// No fallback proxy ever handed out means no primitive can hold a stale one (safe: GetRenderProxy() re-checks the proxy after setting the flag).
-				if (UMaterialInstance* Instance = WeakInstance.Get(); Instance && Instance->HasProvidedFallbackRenderProxy())
-				{
-					Materials.Add(Instance);
-				}
-			}
-			GPendingProxyRefreshInstances.Reset();
-			if (!Materials.IsEmpty())
-			{
-				FObjectCacheContextScope ObjectCacheScope;
-				for (IPrimitiveComponent* Primitive : ObjectCacheScope.GetContext().GetPrimitivesAffectedByMaterials(Materials))
-				{
-					// Frame-start ticker: SendAllEndOfFrameUpdates is not running, so marking is legal for every primitive type.
-					Primitive->MarkRenderStateDirty();
-				}
-			}
-			return false;
-		}));
-	}
-}
-
-void UMaterialInstance::InitializeRenderProxy(ERenderProxyInitMode InitMode)
-{
-	if (!RenderProxy
-		&& !HasAnyFlags(RF_ClassDefaultObject)
-		&& FApp::CanEverRenderOrProduceRenderData())
-	{
-		// Creation can race off the game thread (ParallelFor CreateSceneProxy font path): publish via CAS and plain-delete the losing proxy, which never escaped this scope and owns no render-thread state.
-		FMaterialInstanceRenderProxy* NewProxy = new FMaterialInstanceRenderProxy(this);
-		if (FPlatformAtomics::InterlockedCompareExchangePointer(reinterpret_cast<void* volatile*>(&RenderProxy), NewProxy, nullptr) != nullptr)
-		{
-			delete NewProxy;
-			return;
-		}
+		RenderProxy = new FMaterialInstanceRenderProxy(this);
 		bResourceCreated = true;
-
-		// Immediate mode (lazy creation from a parameter set) gets no later InitResources, so run the full canonical wiring now.
-		if (InitMode == ERenderProxyInitMode::Immediate && Parent)
-		{
-			if (!IsInGameThread())
-			{
-				// InitResources mutates UObject state and is game-thread-only: wire the sanitized parent inline (established off-thread pattern) and defer the rest to the next game-thread tick.
-				RenderProxy->GameThread_SetParent(GetSafeRenderProxyParent(this));
-				RenderProxy->GameThread_UpdateCachedData(GetCachedInstanceData());
-				FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda(
-					[WeakThis = TWeakObjectPtr<UMaterialInstance>(this)](float)
-					{
-						if (UMaterialInstance* Instance = WeakThis.Get())
-						{
-							Instance->InitResources();
-							QueueFallbackProxyRefresh(Instance);
-						}
-						return false;
-					}));
-				return;
-			}
-
-			InitResources();
-
-			// Queue unconditionally: the fallback flag can be set concurrently by a pre-publish fetch, and the flush is one batched scan per frame regardless.
-			QueueFallbackProxyRefresh(this);
-		}
 	}
 }
 
@@ -1239,11 +965,6 @@ void GameThread_InitMIParameters(const UMaterialInstance& Instance)
 	}
 
 	FMaterialInstanceRenderProxy* RenderProxy = Instance.GetInstanceRenderProxy();
-	if (!RenderProxy)
-	{
-		return;
-	}
-
 	FMaterialInstanceParameterSet ParameterSet;
 
 	// Scalar parameters
@@ -1360,8 +1081,32 @@ void GameThread_InitMIParameters(const UMaterialInstance& Instance)
 
 void UMaterialInstance::InitResources()
 {	
-	// Circular-dependency and MID parents are refused and replaced with the default material.
-	UMaterialInterface* SafeParent = GetSafeRenderProxyParent(this);
+	// Find the instance's parent.
+	UMaterialInterface* SafeParent = NULL;
+	if (Parent)
+	{
+		SafeParent = Parent;
+	}
+
+	// Don't use the instance's parent if it has a circular dependency on the instance.
+	if (SafeParent && SafeParent->IsDependent_Concurrent(this))
+	{
+		SafeParent = NULL;
+	}
+
+	// Don't allow MIDs as parents for material instances.
+	if (SafeParent && SafeParent->IsA(UMaterialInstanceDynamic::StaticClass()))
+	{
+		SafeParent = NULL;
+	}
+
+	// If the instance doesn't have a valid parent, use the default material as the parent.
+	if (!SafeParent)
+	{
+		SafeParent = UMaterial::GetDefaultMaterial(MD_Surface);
+	}
+
+	checkf(SafeParent, TEXT("Invalid parent on %s"), *GetFullName());
 
 	// TODO - should merge all of render commands sent to initialize resource into a single command
 	// Set the material instance's parent on its resources.
@@ -2269,12 +2014,6 @@ void UMaterialInstanceDynamic::CopyScalarAndVectorParameters(const UMaterialInte
 			AddParameterValueInternal(FMaterialParameterInfo(Parameter.ParameterInfo), ParameterValue);
 		}
 
-		// The bulk copy bypasses the lazily-creating setters and InitResources only pushes to an existing proxy, materialize it here or the copied overrides never reach the render thread.
-		if (!GetInstanceRenderProxy() && Parent && !IsRedundant())
-		{
-			InitializeRenderProxy(ERenderProxyInitMode::Immediate);
-		}
-
 		// now, init the resources
 		InitResources();
 	}
@@ -2407,12 +2146,6 @@ void UMaterialInstance::CopyMaterialInstanceParameters(UMaterialInterface* Sourc
 			}
 		}
 		
-		// The bulk copy bypasses the lazily-creating setters and InitResources only pushes to an existing proxy - materialize it here or the copied overrides never reach the render thread.
-		if (!GetInstanceRenderProxy() && Parent && !IsRedundant())
-		{
-			InitializeRenderProxy(ERenderProxyInitMode::Immediate);
-		}
-
 		// Now, init the resources
 		InitResources();
 
@@ -2469,40 +2202,7 @@ const FMaterialResource* UMaterialInstance::GetMaterialResource(EShaderPlatform 
 
 FMaterialRenderProxy* UMaterialInstance::GetRenderProxy() const
 {
-	if (FMaterialRenderProxy* Proxy = GetInstanceRenderProxy())
-	{
-		return Proxy;
-	}
-
-	// Remember that a fallback proxy was handed out, so a later reparent of a still proxy-less instance knows a primitive refresh is needed.
-	bProvidedFallbackRenderProxy = true;
-	if (FMaterialRenderProxy* Proxy = GetInstanceRenderProxy())
-	{
-		return Proxy;
-	}
-
-	// Iterative, depth-capped walk: reachable from the render thread (GetMaterialNoFallback), so a cyclic parent chain must degrade to the default material rather than overflow the stack.
-	const UMaterialInterface* Ancestor = Parent;
-	for (int32 Depth = 0; Ancestor && Depth < UE::MaterialInstance::MaxParentChainDepth; ++Depth)
-	{
-		const UMaterialInstance* AncestorInstance = Cast<const UMaterialInstance>(Ancestor);
-		if (!AncestorInstance)
-		{
-			return Ancestor->GetRenderProxy();
-		}
-		if (FMaterialRenderProxy* AncestorProxy = AncestorInstance->GetInstanceRenderProxy())
-		{
-			return AncestorProxy;
-		}
-		AncestorInstance->bProvidedFallbackRenderProxy = true;
-		if (FMaterialRenderProxy* AncestorProxy = AncestorInstance->GetInstanceRenderProxy())
-		{
-			return AncestorProxy;
-		}
-		Ancestor = AncestorInstance->Parent;
-	}
-
-	return UMaterial::GetDefaultMaterial(MD_Surface)->GetRenderProxy();
+	return GetInstanceRenderProxy();
 }
 
 UPhysicalMaterial* UMaterialInstance::GetPhysicalMaterial() const
@@ -4408,10 +4108,7 @@ void UMaterialInstance::BeginDestroy()
 			// And remove from deferred uniform expression cache queue if it's in that
 			if (bCachingUniformExpressions)
 			{
-				if (RenderProxy)
-				{
-					RenderProxy->CancelCacheUniformExpressions();
-				}
+				RenderProxy->CancelCacheUniformExpressions();
 				bCachingUniformExpressions = false;
 			}
 
@@ -4527,19 +4224,6 @@ bool UMaterialInstance::SetParentInternal(UMaterialInterface* NewParent, bool Re
 		else
 		{
 			InitResources();
-		}
-
-		// A proxy-less instance renders through its parent's proxy, and a parent change invalidates the redundancy its elision was decided on: materialize if it has any overrides (pushes them against the new parent and queues the refresh); otherwise just refresh the cached fallback draws.
-		if (bSetParent && !RenderProxy && IsInGameThread())
-		{
-			if (Parent && !IsRedundant())
-			{
-				InitializeRenderProxy(ERenderProxyInitMode::Immediate);
-			}
-			else if (bProvidedFallbackRenderProxy.load(std::memory_order_relaxed))
-			{
-				QueueFallbackProxyRefresh(this);
-			}
 		}
 	}
 
@@ -6239,45 +5923,7 @@ bool UMaterialInstance::IsRedundant() const
 	{
 		return false;
 	}
-
-	if (!AreNonParameterOverridesRedundant())
-	{
-		return false;
-	}
-
-	// Keep this array list in sync with AreAllOverridesValueRedundant() - a type missing here reads as "no override" and the elision gate silently drops its updates.
-	if (
-		!TextureParameterValues.IsEmpty()
-		|| !ScalarParameterValues.IsEmpty()
-		|| !VectorParameterValues.IsEmpty()
-		|| !DoubleVectorParameterValues.IsEmpty()
-		|| !RuntimeVirtualTextureParameterValues.IsEmpty()
-		|| !SparseVolumeTextureParameterValues.IsEmpty()
-		|| !TextureCollectionParameterValues.IsEmpty()
-		|| !UserSceneTextureOverrides.IsEmpty()
-		|| !FontParameterValues.IsEmpty()
-		|| !ParameterCollectionParameterValues.IsEmpty()
-		|| !ToonProfileParameterValues.IsEmpty())
-	{
-		return false;
-	}
-
-	return true;
-}
-
-bool UMaterialInstance::AreNonParameterOverridesRedundant() const
-{
-	if (!Parent)
-	{
-		return false;
-	}
-
-	// Post-process blendable overrides reach the renderer only through the instance proxy (InitMIParameters).
-	if (bOverrideBlendableLocation || bOverrideBlendablePriority)
-	{
-		return false;
-	}
-
+		 
 	if (NaniteOverrideMaterial.bEnableOverride)
 	{
 		// Check if we resolve to a different material to our parent 
@@ -6331,24 +5977,29 @@ bool UMaterialInstance::AreNonParameterOverridesRedundant() const
 		}
 	}
 	// Assume that if any properties are overridden they are different to their parent
-	// Keep this list in sync with the bOverride_ flags of FMaterialInstanceBasePropertyOverrides - a flag missing here reads as "no override" and the elision gate silently drops it.
 	if (
-	   BasePropertyOverrides.bOverride_OpacityMaskClipValue
+	   BasePropertyOverrides.bOverride_OpacityMaskClipValue 
 	|| BasePropertyOverrides.bOverride_BlendMode
 	|| BasePropertyOverrides.bOverride_ShadingModel
 	|| BasePropertyOverrides.bOverride_DitheredLODTransition
 	|| BasePropertyOverrides.bOverride_CastDynamicShadowAsMasked
-	|| BasePropertyOverrides.bOverride_TwoSided
-	|| BasePropertyOverrides.bOverride_bIsThinSurface
-	|| BasePropertyOverrides.bOverride_OutputTranslucentVelocity
-	|| BasePropertyOverrides.bOverride_bHasPixelAnimation
-	|| BasePropertyOverrides.bOverride_bEnableTessellation
-	|| BasePropertyOverrides.bOverride_DisplacementScaling
-	|| BasePropertyOverrides.bOverride_bEnableDisplacementFade
-	|| BasePropertyOverrides.bOverride_DisplacementFadeRange
-	|| BasePropertyOverrides.bOverride_MaxWorldPositionOffsetDisplacement
+	|| BasePropertyOverrides.bOverride_TwoSided 
 	|| BasePropertyOverrides.bOverride_CompatibleWithLumenCardSharing
+	|| BasePropertyOverrides.bOutputTranslucentVelocity
+	|| BasePropertyOverrides.bHasPixelAnimation
 	|| BasePropertyOverrides.bOverride_UsageFlags)
+	{
+		return false;
+	}
+	if (
+		!TextureParameterValues.IsEmpty()
+		|| !ScalarParameterValues.IsEmpty()
+		|| !VectorParameterValues.IsEmpty()
+		|| !DoubleVectorParameterValues.IsEmpty()
+		|| !RuntimeVirtualTextureParameterValues.IsEmpty()
+		|| !FontParameterValues.IsEmpty()
+		|| !ParameterCollectionParameterValues.IsEmpty()
+		|| !ToonProfileParameterValues.IsEmpty())
 	{
 		return false;
 	}
@@ -6652,12 +6303,6 @@ void UMaterialInstance::CopyMaterialUniformParametersInternal(UMaterialInterface
 					}
 				}
 			}
-		}
-
-		// The bulk copy bypasses the lazily-creating setters and InitResources only pushes to an existing proxy, materialize it here or the copied overrides never reach the render thread.
-		if (!GetInstanceRenderProxy() && Parent && !IsRedundant())
-		{
-			InitializeRenderProxy(ERenderProxyInitMode::Immediate);
 		}
 
 		InitResources();

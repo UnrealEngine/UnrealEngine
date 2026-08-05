@@ -10,8 +10,6 @@
 #include "Materials/MaterialInterface.h"
 #include "Materials/MaterialInstanceBasePropertyOverrides.h"
 
-#include <atomic>
-
 #include "MaterialInstance.generated.h"
 
 class ITargetPlatform;
@@ -895,18 +893,9 @@ public:
 
 	ENGINE_API bool Equivalent(const UMaterialInstance* CompareTo) const;
 
-	// Returns true if using this material instance would be equivalent to using its parent.
+	// Returns true if using this material instance would be equivalent to using its parent. 
 	// i.e. no parameters/etc of any kind have been set.
 	ENGINE_API virtual bool IsRedundant() const;
-
-	/** True when no non-parameter override source (base properties, Nanite override, static params, physical materials, subsurface/specular/toon profiles) differs from the parent. */
-	bool AreNonParameterOverridesRedundant() const;
-
-	/** Whether GetRenderProxy() ever handed out the parent/default fallback proxy. */
-	bool HasProvidedFallbackRenderProxy() const
-	{
-		return bProvidedFallbackRenderProxy;
-	}
 
 private:
 
@@ -926,11 +915,10 @@ private:
 #endif // WITH_EDITORONLY_DATA
 
 protected:
-	/** Represents this instance to the renderer; null until InitializeRenderProxy runs for MIDs possibly not until the first non-redundant parameter set. */
+	/**
+	 * FMaterialRenderProxy derivative that represent this material instance to the renderer, when the renderer needs to fetch parameter values.
+	 */
 	class FMaterialInstanceRenderProxy* RenderProxy;
-
-	/** Set, never cleared, when GetRenderProxy() handed out the parent/default fallback proxy, so a later reparent of a still proxy-less instance knows a primitive refresh is needed. */
-	mutable std::atomic<bool> bProvidedFallbackRenderProxy{false};
 
 	TUniquePtr<FMaterialInstanceCachedData> CachedData;
 
@@ -1002,21 +990,8 @@ public:
 	virtual ENGINE_API bool IsDependent_Concurrent(UMaterialInterface* TestDependency, TMicRecursionGuard RecursionGuard) override;
 	virtual ENGINE_API void GetDependencies(TSet<UMaterialInterface*>& Dependencies) override;
 
-	/** Controls how InitializeRenderProxy wires up the freshly-created render proxy. */
-	enum class ERenderProxyInitMode : uint8
-	{
-		Deferred,	// Allocate only; the parent is wired later by InitResources on the game thread.
-		Immediate,	// Wire the proxy now - lazy creation from a parameter change has no later InitResources.
-	};
-
-	/** Lazily creates the FMaterialInstanceRenderProxy for this instance. */
-	void InitializeRenderProxy(ERenderProxyInitMode InitMode = ERenderProxyInitMode::Deferred);
 	virtual ENGINE_API FMaterialRenderProxy* GetRenderProxy() const override;
-	/** May be null (lazy creation) - null-check, or use GetRenderProxy() for a never-null parent fallback. */
 	inline FMaterialInstanceRenderProxy* GetInstanceRenderProxy() const { return RenderProxy; }
-
-	/** Conservative elision test: true only when every override is a compared type (global scalar/vector/texture/font) and value-equal to the parent's; any other override vetoes without comparison. */
-	bool AreAllOverridesValueRedundant() const;
 
 	virtual ENGINE_API UPhysicalMaterial* GetPhysicalMaterial() const override;
 	virtual ENGINE_API UPhysicalMaterialMask* GetPhysicalMaterialMask() const override;

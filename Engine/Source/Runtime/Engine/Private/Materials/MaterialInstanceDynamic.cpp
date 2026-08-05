@@ -11,36 +11,11 @@
 #include "Materials/MaterialInstanceSupport.h"
 #include "Engine/Texture.h"
 #include "Engine/TextureCollection.h"
-#include "HAL/IConsoleManager.h"
 #include "Misc/RuntimeErrors.h"
 #include "Misc/ScopeRWLock.h"
 #include "ObjectCacheEventSink.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MaterialInstanceDynamic)
-
-// ReadOnly: a mid-session toggle would leave a half-converged mix of eager, lazy and elided instances.
-static int32 MIDRenderProxyCreationMode = static_cast<int32>(UE::MaterialInstance::EMIDRenderProxyCreationMode::ElideWhileRedundant);
-static FAutoConsoleVariableRef CVarMIDRenderProxyCreationMode(
-	TEXT("r.Material.MIDRenderProxyCreationMode"),
-	MIDRenderProxyCreationMode,
-	TEXT("When a MaterialInstanceDynamic allocates its FMaterialInstanceRenderProxy:\n")
-	TEXT(" 0: eagerly in PostInitProperties (legacy behavior)\n")
-	TEXT(" 1: on the first parameter set\n")
-	TEXT(" 2: on the first parameter set whose values are not all equal to the parent's; until then the MID renders ")
-	TEXT("through the parent's proxy so draws can merge (default; the elision applies to cooked/runtime only)\n")
-	TEXT("Read-only: set at startup via config or command line."),
-	ECVF_ReadOnly | ECVF_RenderThreadSafe
-);
-
-namespace UE::MaterialInstance
-{
-	EMIDRenderProxyCreationMode GetMIDRenderProxyCreationMode()
-	{
-		return static_cast<EMIDRenderProxyCreationMode>(FMath::Clamp(MIDRenderProxyCreationMode,
-			static_cast<int32>(EMIDRenderProxyCreationMode::Eager),
-			static_cast<int32>(EMIDRenderProxyCreationMode::ElideWhileRedundant)));
-	}
-}
 
 UMaterialInstanceDynamic::UMaterialInstanceDynamic(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
@@ -94,17 +69,6 @@ void UMaterialInstanceDynamic::UpdateCachedData()
 	UpdateCachedDataDynamic();
 }
 #endif // WITH_EDITOR
-
-void UMaterialInstanceDynamic::PostInitProperties()
-{
-	Super::PostInitProperties();
-
-	// Legacy eager mode: create the proxy up front instead of on the first parameter set.
-	if (UE::MaterialInstance::GetMIDRenderProxyCreationMode() == UE::MaterialInstance::EMIDRenderProxyCreationMode::Eager)
-	{
-		InitializeRenderProxy();
-	}
-}
 
 void UMaterialInstanceDynamic::InitializeMID(class UMaterialInterface* ParentMaterial)
 {
@@ -589,12 +553,6 @@ void UMaterialInstanceDynamic::CopyParameterOverrides(UMaterialInstance* Materia
 #if WITH_EDITOR
 	FObjectCacheEventSink::NotifyReferencedTextureChanged_Concurrent(this);
 #endif
-
-	// The bulk copy bypasses the lazily-creating setters and InitResources only pushes to an existing proxy - materialize it here or the copied overrides never reach the render thread.
-	if (!GetInstanceRenderProxy() && Parent && !IsRedundant())
-	{
-		InitializeRenderProxy(ERenderProxyInitMode::Immediate);
-	}
 
 	InitResources();
 }

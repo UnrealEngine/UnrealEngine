@@ -28,7 +28,6 @@ class UMaterialInstanceConstant : public UMaterialInstance
 	FGuid ParameterStateId;
 #endif
 
-	virtual ENGINE_API void PostInitProperties() override;
 	virtual ENGINE_API void PostLoad() override;
 	virtual ENGINE_API void FinishDestroy() override;
 
