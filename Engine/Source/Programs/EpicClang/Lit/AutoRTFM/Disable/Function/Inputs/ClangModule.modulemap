@@ -1,0 +1,6 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+module AutoRTFMClangModule {
+	header "ClangModule.h"
+	export *
+}

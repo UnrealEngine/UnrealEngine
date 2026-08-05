@@ -19,7 +19,7 @@ static_assert(AUTORTFM_MODE_OF(&ExternallyDisabled) == autortfm_mode_disable,
 
 // An infer function that calls the externally-disabled function should
 // resolve to disable via infer resolution, because the external-mapping
-// override is in the side table before inference runs.
+// override is in ResolvedModes before inference runs.
 AUTORTFM_INFER void InferCallsExternallyDisabled() { ExternallyDisabled(); }
 static_assert(AUTORTFM_MODE_OF(&InferCallsExternallyDisabled) ==
               autortfm_mode_disable,

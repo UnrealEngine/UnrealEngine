@@ -8,7 +8,6 @@ Subject: AutoRTFM clangd
  4 files changed, 35 insertions(+), 1 deletion(-)
 
 diff --git a/clang-tools-extra/clangd/Hover.cpp b/clang-tools-extra/clangd/Hover.cpp
-index 3ab3d8903052..18dfcdd7f366 100644
 --- a/clang-tools-extra/clangd/Hover.cpp
 +++ b/clang-tools-extra/clangd/Hover.cpp
 @@ -38,6 +38,7 @@
@@ -57,7 +56,6 @@ index 3ab3d8903052..18dfcdd7f366 100644
      Header.appendText(index::getSymbolKindString(Kind)).appendSpace();
    assert(!Name.empty() && "hover triggered on a nameless symbol");
 diff --git a/clang-tools-extra/clangd/Hover.h b/clang-tools-extra/clangd/Hover.h
-index fe689de44732..200b6049d1b5 100644
 --- a/clang-tools-extra/clangd/Hover.h
 +++ b/clang-tools-extra/clangd/Hover.h
 @@ -12,6 +12,7 @@
@@ -77,7 +75,6 @@ index fe689de44732..200b6049d1b5 100644
    // from a #include'd file that are used in the main file, sorted in
    // alphabetical order.
 diff --git a/clang-tools-extra/clangd/InlayHints.cpp b/clang-tools-extra/clangd/InlayHints.cpp
-index a2b856ad3051..65fb314369eb 100644
 --- a/clang-tools-extra/clangd/InlayHints.cpp
 +++ b/clang-tools-extra/clangd/InlayHints.cpp
 @@ -22,6 +22,7 @@
@@ -117,7 +114,6 @@ index a2b856ad3051..65fb314369eb 100644
        SourceLocation TypeHintLoc;
        if (!E->hasExplicitParameters())
 diff --git a/clang-tools-extra/clangd/ModulesBuilder.cpp b/clang-tools-extra/clangd/ModulesBuilder.cpp
-index 2d2f0f637448..a1e71117fd67 100644
 --- a/clang-tools-extra/clangd/ModulesBuilder.cpp
 +++ b/clang-tools-extra/clangd/ModulesBuilder.cpp
 @@ -403,7 +403,7 @@ llvm::Error ModulesBuilder::ModulesBuilderImpl::getOrBuildModuleFile(

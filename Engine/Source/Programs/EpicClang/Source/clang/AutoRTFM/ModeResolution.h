@@ -57,7 +57,7 @@ public:
     // time". (Inference alone needs only `infer` bodies; the cost of
     // also walking enable / open / internal bodies is what buys us the
     // validator without a second pass.)
-    void RecordFunctionBody(Sema& S, const FunctionDecl* FD, Stmt* Body);
+    void RecordFunctionBody(const FunctionDecl* FD, Stmt* Body);
 
     // Returns the resolved AutoRTFM mode for `FD`. A non-`infer` function
     // returns its declared mode. An `infer` function's mode is computed from the
@@ -72,9 +72,6 @@ public:
     // Never returns autortfm_mode_infer. If `FD`'s body is unavailable and
     // cannot be instantiated, typically an `infer` declaration defined in
     // another TU, it resolves to `enable`.
-    //
-    // Sema-independent so this can be invoked from constant-expression
-    // evaluation contexts (which have only an ASTContext).
     autortfm_mode ResolveMode(const FunctionDecl* FD);
 
     // Called from Sema::ActOnEndOfTranslationUnit after pending instantiations
@@ -88,7 +85,7 @@ public:
     //
     // Safe to call more than once. Frozen entries are immutable, so the
     // validators run a single time and later calls are no-ops.
-    void Finalize(Sema& S);
+    void Finalize();
 
     // Forward-declared implementation state. Defined in ModeResolution.cpp.
     // Public so helpers in the same translation unit can read or mutate it
