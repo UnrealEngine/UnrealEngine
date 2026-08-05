@@ -38,6 +38,8 @@ UE_DECLARE_ERROR(UE_API, UE::IoStore, EIoErrorCode::FileMoveFailed, 		FileMoveFa
 UE_DECLARE_ERROR(UE_API, UE::IoStore, EIoErrorCode::FileCloseFailed, 		FileCloseFailed, 		"EIoErrorCode::FileCloseFailed {ErrorMessage}", (FString, ErrorMessage));
 UE_DECLARE_ERROR(UE_API, UE::IoStore, EIoErrorCode::FileCorrupt, 			FileCorrupt, 			"EIoErrorCode::FileCorrupt {ErrorMessage}", (FString, ErrorMessage));
 UE_DECLARE_ERROR(UE_API, UE::IoStore, EIoErrorCode::HttpReadError, 			HttpReadError, 			"EIoErrorCode::HttpReadError {ErrorMessage}", (FString, ErrorMessage));
+UE_DECLARE_ERROR(UE_API, UE::IoStore, EIoErrorCode::FileHandleOpen,			FileHandleOpen,			"EIoErrorCode::FileHandleOpen {ErrorMessage}", (FString, ErrorMessage));
+UE_DECLARE_ERROR(UE_API, UE::IoStore, EIoErrorCode::PendingDelete,			PendingDelete,			"EIoErrorCode::PendingDelete {ErrorMessage}", (FString, ErrorMessage));
 
 namespace UE::IoStore
 {

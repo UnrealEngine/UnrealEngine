@@ -36,6 +36,8 @@ UE_DEFINE_ERROR(UE::IoStore, FileMoveFailed);
 UE_DEFINE_ERROR(UE::IoStore, FileCloseFailed);
 UE_DEFINE_ERROR(UE::IoStore, FileCorrupt);
 UE_DEFINE_ERROR(UE::IoStore, HttpReadError);
+UE_DEFINE_ERROR(UE::IoStore, FileHandleOpen);
+UE_DEFINE_ERROR(UE::IoStore, PendingDelete);
 
 namespace UE::IoStore
 {
@@ -102,6 +104,10 @@ namespace UE::IoStore
 				return UE::IoStore::FileCorrupt(Status.GetErrorMessage());
 			case EIoErrorCode::HttpReadError:
 				return UE::IoStore::HttpReadError(Status.GetErrorMessage());
+			case EIoErrorCode::FileHandleOpen:
+				return UE::IoStore::FileHandleOpen(Status.GetErrorMessage());
+			case EIoErrorCode::PendingDelete:
+				return UE::IoStore::PendingDelete(Status.GetErrorMessage());
 		}
 	}
 
