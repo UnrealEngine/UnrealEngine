@@ -333,7 +333,7 @@ class FSceneRenderProcessor
 	struct FGroupNode : public TIntrusiveDoubleLinkedListNode<FGroupNode>
 	{
 		FGroupNode(FString&& InName, ESceneRenderGroupFlags InFlags)
-			: Name(Forward<FString&&>(InName))
+			: Name(MoveTemp(InName))
 			, Flags(InFlags)
 		{}
 
@@ -346,8 +346,8 @@ class FSceneRenderProcessor
 	{
 		FRenderNode(FSceneRenderer* InRenderer, FString&& InName, FSceneRenderFunction&& InFunction, FGroupNode* InGroup)
 			: Renderer(InRenderer)
-			, Name(Forward<FString&&>(InName))
-			, Function(Forward<FSceneRenderFunction&&>(InFunction))
+			, Name(MoveTemp(InName))
+			, Function(MoveTemp(InFunction))
 			, Group(InGroup)
 		{}
 
@@ -582,8 +582,8 @@ public:
 
 		FRenderNode* RenderNode = Allocator.Create<FRenderNode>(
 			Renderer,
-			Forward<FString&&>(Name),
-			Forward<FSceneRenderFunction&&>(Function),
+			MoveTemp(Name),
+			MoveTemp(Function),
 			TailGroup);
 
 		if (TailGroup)
@@ -609,7 +609,7 @@ public:
 	void BeginGroup(FString&& Name, ESceneRenderGroupFlags Flags)
 	{
 		checkf(!bInsideGroup, TEXT("SceneRenderBuilderGroup scope %s is being nested with the group %s. Groups do not currently support nesting."), *GroupNodes.GetTail()->Name, *Name);
-		FGroupNode* Group = Allocator.Create<FGroupNode>(Forward<FString&&>(Name), Flags);
+		FGroupNode* Group = Allocator.Create<FGroupNode>(MoveTemp(Name), Flags);
 		GroupNodes.AddTail(Group);
 		Ops.Emplace(FOp::BeginGroup(Group));
 		bInsideGroup = true;
@@ -856,16 +856,7 @@ void FSceneRenderProcessor::Execute()
 
 				if (Renderer.ViewFamily.EngineShowFlags.Rendering && !RenderState.bSceneUpdateConsumed)
 				{
-					SceneUpdateInputs.Emplace();
-					SceneUpdateInputs->Scene = Scene;
-					SceneUpdateInputs->FXSystem = Scene->FXSystem;
-					SceneUpdateInputs->FeatureLevel = Scene->GetFeatureLevel();
-					SceneUpdateInputs->ShaderPlatform = Scene->GetShaderPlatform();
-					SceneUpdateInputs->GlobalShaderMap = GetGlobalShaderMap(SceneUpdateInputs->ShaderPlatform);
-					SceneUpdateInputs->Renderers = ActiveRenderers;
-					SceneUpdateInputs->ViewFamilies = ActiveViewFamilies;
-					SceneUpdateInputs->Views = ActiveViews;
-					SceneUpdateInputs->CommonShowFlags = CommonShowFlags;
+					SceneUpdateInputs.Emplace(Scene, ActiveRenderers, ActiveViewFamilies, ActiveViews, CommonShowFlags);
 				}
 
 				const FSceneRenderFunctionInputs FunctionInputs(&Renderer, SceneUpdateInputs ? &SceneUpdateInputs.GetValue() : nullptr, *RenderNode.Name, *RenderState.FullPath);
@@ -1051,7 +1042,7 @@ void FSceneRenderBuilder::AddRenderer(FSceneRenderer* Renderer, FString&& Name, 
 	checkf(bFoundRenderer, TEXT("Renderer being added was not created with this scene render builder or is being added twice."));
 #endif
 
-	Processor->AddRenderer(Renderer, Forward<FString&&>(Name), MoveTemp(Function));
+	Processor->AddRenderer(Renderer, MoveTemp(Name), MoveTemp(Function));
 #endif
 }
 
@@ -1065,7 +1056,7 @@ void FSceneRenderBuilder::BeginGroup(FString&& Name, ESceneRenderGroupFlags Flag
 	}
 
 	LazyInit();
-	Processor->BeginGroup(Forward<FString&&>(Name), Flags);
+	Processor->BeginGroup(MoveTemp(Name), Flags);
 #endif
 }
 

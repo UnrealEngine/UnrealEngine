@@ -4177,6 +4177,24 @@ void FSceneRenderer::ComputeFamilySize()
 	check(bInitializedExtents);
 }
 
+FSceneRenderUpdateInputs::FSceneRenderUpdateInputs(
+	FScene* InScene,
+	TConstArrayView<FSceneRenderer*> InRenderers,
+	TConstArrayView<FViewFamilyInfo*> InViewFamilies,
+	TConstArrayView<FViewInfo*> InViews,
+	ESceneRenderCommonShowFlags InCommonShowFlags)
+	: ShaderPlatform(InScene->GetShaderPlatform())
+	, FeatureLevel(InScene->GetFeatureLevel())
+	, Scene(InScene)
+	, FXSystem(InScene->FXSystem)
+	, GlobalShaderMap(GetGlobalShaderMap(ShaderPlatform))
+	, Renderers(InRenderers)
+	, ViewFamilies(InViewFamilies)
+	, Views(InViews)
+	, CommonShowFlags(InCommonShowFlags)
+{
+}
+
 FSceneRenderer::~FSceneRenderer()
 {
 	// Manually release references to TRefCountPtrs that are allocated on the mem stack, which doesn't call dtors

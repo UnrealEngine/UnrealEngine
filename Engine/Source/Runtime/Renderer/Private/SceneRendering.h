@@ -2900,6 +2900,13 @@ ENUM_CLASS_FLAGS(ESceneRenderCommonShowFlags);
  */
 struct FSceneRenderUpdateInputs
 {
+	FSceneRenderUpdateInputs(
+		FScene* InScene,
+		TConstArrayView<FSceneRenderer*> InRenderers,
+		TConstArrayView<FViewFamilyInfo*> InViewFamilies,
+		TConstArrayView<FViewInfo*> InViews,
+		ESceneRenderCommonShowFlags InCommonShowFlags);
+
 	TConstArrayView<const FSceneView*> GetAsSceneViews() const
 	{
 		return MakeArrayView(reinterpret_cast<const FSceneView* const*>(Views.GetData()), Views.Num());
