@@ -1,0 +1,140 @@
+# Relations and Hierarchies
+
+Relations connect two rows with a typed edge. Use Relations for new code. The Hierarchy API
+is the older parent-child system and its Legacy backend is deprecated.
+
+## Why relation rows
+
+A relation is stored as its own **relation row**, holding a Subject handle, an Object
+handle, and a tag generated for the relation type. The participating rows are never
+modified. Creating or destroying an edge causes no archetype change on Subject or Object.
+
+That is the whole point of the design. The Legacy hierarchy backend stored the adjacency
+list as columns on the participant rows, so every parent or child change churned their
+archetypes.
+
+TEDS Relations wraps the Mass Entity relations system (`FMassRelationManager`). It
+deliberately does not use Mass' persistent-tag role feature, so participant rows receive no
+persistent columns from the Mass layer.
+
+## Registering a relation type
+
+```cpp
+struct FRelationRegistrationParams
+{
+    FName Name;
+    FTedsRelationTraits Traits;          // Subject/Object role config + HierarchyMode
+    bool bEnableSubjectChangedColumn;    // transient change tag on Subject rows
+    bool bEnableObjectChangedColumn;     // transient change tag on Object rows
+};
+
+struct FTedsRelationTraits
+{
+    FTedsRelationRoleTraits Subject;     // bExclusive, EDestructionPolicy
+    FTedsRelationRoleTraits Object;
+    EHierarchyMode HierarchyMode;        // Disabled | WalkOnly | IntervalEncoded
+    int64 IntervalGap = 1000;
+};
+```
+
+`EDestructionPolicy` decides what happens to the other participant when one side goes away:
+`CleanUp` removes the relation, `Cascade` destroys the other row, `Orphan` leaves it.
+
+Set `Subject.bExclusive` or `Object.bExclusive` to limit a role to a single edge. One parent
+per child is `Object.bExclusive = true`.
+
+## Hierarchy modes
+
+With `HierarchyMode` set to anything but `Disabled`, TEDS adds metadata to each relation
+row.
+
+- **`WalkOnly`** adds `Depth` from the root and the `Root` handle.
+- **`IntervalEncoded`** adds those plus a nested-set interval (`IntervalLeft`,
+  `IntervalRight`) and an `IntervalVersion`. This buys O(1) `IsDescendantOf`, falling back
+  to an O(depth) walk when the version is stale. Intervals rebalance automatically at frame
+  end when the tree changes. This is the recommended mode.
+
+The initial gap between nodes defaults to 1000, configurable via
+`FTedsRelationTraits::IntervalGap`.
+
+## Change detection
+
+Only optional, frame-scoped tags land on participant rows, and only if you ask for them:
+
+- `bEnableSubjectChangedColumn` stamps the Subject when a relation is created or destroyed.
+  Retrieve the type with `GetRelationSubjectChangedColumn()`.
+- `bEnableObjectChangedColumn` does the same for the Object.
+
+Both are removed at frame end. Watch them with `FObserver::OnAdd`, or with a processor
+using `Where(TColumn(col))`.
+
+## Query surface
+
+**Instances:** `CreateRelation`, `BatchCreateRelations`, `DestroyRelation`, `HasRelation`,
+`HasRelationObject`, `HasRelationSubject`.
+
+**Basic traversal:** `GetRelationObjects` / `GetRelationSubjects` for all edges, the
+singular `GetRelationObject` / `GetRelationSubject` for exclusive roles, and
+`ForEachRelationObject` / `ForEachRelationSubject` to iterate without a `TArray`
+allocation.
+
+**Hierarchical, requires `HierarchyMode != Disabled`:** `IsDescendantOf`, `IsAncestorOf`,
+`GetHierarchyRoot`, `GetHierarchyDepth`, `GetDescendants`, `GetAncestors`,
+`TraverseDescendants` (DFS, pre- or post-order, depth-capped), `TraverseAncestors`
+(early-exit), and `ComputeDescendantCount`.
+
+`ComputeDescendantCount` is not cached; it walks the tree.
+
+## The Hierarchy API
+
+Two backends:
+
+- **`EBackend::Legacy`** - deprecated. Stores an adjacency list as columns on entity rows,
+  churning archetypes on every change.
+- **`EBackend::Relations`** - a thin wrapper over Relations with
+  `HierarchyMode=IntervalEncoded`. No archetype churn.
+
+Existing Hierarchy callers can switch backend with no call-site changes, which is the
+low-risk first step:
+
+```cpp
+FHierarchyRegistrationParams Params;
+Params.Name = TEXT("MyHierarchy");
+Params.Backend = FHierarchyRegistrationParams::EBackend::Relations;
+```
+
+Four introspection calls return `nullptr` on the Relations backend: `GetChildTagType`,
+`GetParentTagType`, `GetHierarchyDataColumnType`, and `CreateParentExtractionFunction`.
+Replace tag-based change detection with `HasRelationSubject` / `HasRelationObject`, or with
+the optional changed columns.
+
+### Moving to raw Relations
+
+| Hierarchy API | Relations API |
+| --- | --- |
+| `SetParentRow(H, Child, Parent)` | `CreateRelation(R, Child, Parent)` |
+| `GetParentRow(H, Child)` | `GetRelationObject(R, Child)` |
+| `HasChildren(H, Row)` | `HasRelationSubject(R, Row)` |
+| `WalkDepthFirst(H, Row, Fn, Order)` | `TraverseDescendants(R, Row, Fn, Order)` |
+| `IterateChildren(H, Row, Fn)` | `ForEachRelationSubject(R, Row, Fn)` |
+| `GetParentChangedColumnType(H)` | `GetRelationSubjectChangedColumn(R)` |
+| `ResolveHierarchy(H)` | no equivalent; see below |
+
+### The one gap
+
+`SetUnresolvedParent` registers a parent whose row does not exist in TEDS yet. TEDS retries
+resolution each frame until the parent appears, then establishes the edge. Raw Relations has
+no equivalent, because both rows must exist to create an edge.
+
+Call sites depending on it should stay on the Hierarchy API with the Relations backend until
+the row-ordering problem is solved at the source.
+
+## Existing hierarchy users
+
+The scope system, the table viewer and outliner tree model, and the widget purpose fallback
+lookup are all built on named hierarchies. All use the Relations backend.
+
+## See also
+
+- `Scopes.md` - contextual data propagation over a named hierarchy.
+- `Queries.md` - reading a related row from inside a callback requires a subquery.
