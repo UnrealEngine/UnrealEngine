@@ -1387,9 +1387,10 @@ enum EFilterInterpolationType : int
 };
 
 /** Specifies the goal/source of a UWorld object */
+UENUM()
 namespace EWorldType
 {
-	enum Type
+	enum Type : int
 	{
 		/** An untyped world, in most cases this will be the vestigial worlds of streamed in sub-levels */
 		None,
