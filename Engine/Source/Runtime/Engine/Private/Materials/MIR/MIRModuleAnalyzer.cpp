@@ -2128,6 +2128,12 @@ struct MIR::Internal::FModuleAnalyzer
 		return Module->GetPropertyValue(InProperty) && !Module->GetPropertyValue(InProperty)->AreAllExactlyZero();
 	}
 
+	// Returns whether a material property (e.g. MP_Roughness) has a value assigned that is a constant one.
+	bool MaterialPropertyHasConstantOneValue(EMaterialProperty InProperty)
+	{
+		return Module->GetPropertyValue(InProperty) && Module->GetPropertyValue(InProperty)->AreAllExactlyOne();
+	}
+
 	// Fills in the compilation output that downstream systems (shader compiler, renderer) depend on.
 	void FinishSetupMaterialCompilationOutput()
 	{
@@ -2190,6 +2196,12 @@ struct MIR::Internal::FModuleAnalyzer
 		CompilationOutput.bUsesAnisotropy           = MaterialPropertyHasNonZeroValue(MP_Anisotropy);
 		CompilationOutput.bUsesOpacityMask          = Module->IsMaterialPropertyUsed(MP_OpacityMask);
 		CompilationOutput.bUsesOpacity              = Module->IsMaterialPropertyUsed(MP_Opacity);
+
+		// Set fully rough fast path if roughness is 1.
+		if (MaterialPropertyHasConstantOneValue(MP_Roughness))
+		{
+			Module->SetIsFullyRough();
+		}
 
 		// Pixel depth offset is additionally disabled per platform (usually mobile) and per material resource (for material baking export proxies).
 		const bool bPixelDepthOffsetAllowed = AllowPixelDepthOffset(Module->GetShaderPlatform()) && Params.bAllowPixelDepthOffset;

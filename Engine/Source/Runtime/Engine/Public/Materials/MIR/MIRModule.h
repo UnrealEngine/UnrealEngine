@@ -155,6 +155,8 @@ public:
 	bool UsesSceneDepth() const { return bUsesSceneDepth != 0; }
 	void SetPotentiallyManipulateTexCoords() { bPotentiallyManipulateTexCoords = 1; }
 	bool PotentiallyManipulateTexCoords() const { return bPotentiallyManipulateTexCoords != 0; }
+	void SetIsFullyRough() { bIsFullyRough = 1; }
+	bool IsFullyRough() const { return bIsFullyRough != 0; }
 
 	// Adds a new entry point with specified name, stage and optionally the expected number of evaluated output values hint.
 	int32 AddEntryPoint(FStringView Name, MIR::EStage Stage, int32 NumOutputsHint = 0);
@@ -352,6 +354,7 @@ private:
 	uint8 bUsesVertexPosition : 1 = 0;
 	uint8 bUsesSceneDepth : 1 = 0;
 	uint8 bPotentiallyManipulateTexCoords : 1 = 0;
+	uint8 bIsFullyRough : 1 = 0;
 
 	// @massimo.tristano remove these friends and instead add the necessary public facing
 	// non-const accessors
