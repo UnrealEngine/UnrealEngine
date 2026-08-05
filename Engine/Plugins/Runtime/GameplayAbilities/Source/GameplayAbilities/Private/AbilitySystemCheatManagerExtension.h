@@ -15,6 +15,8 @@ class UAbilitySystemCheatManagerExtension final : public UCheatManagerExtension
 public:
 	UAbilitySystemCheatManagerExtension();
 
+	virtual void BeginDestroy() override;
+
 	// Gameplay Abilities
 
 	/** List all of the Abilities Granted to the owning Player */
@@ -46,4 +48,8 @@ public:
 	/** Remove an Active Gameplay Effect on the owning Player */
 	UFUNCTION(Exec)
 	void EffectRemove(const FString& NameOrHandle) const;
+
+private:
+
+	FDelegateHandle OnCheatManagerCreatedDelegate;
 };

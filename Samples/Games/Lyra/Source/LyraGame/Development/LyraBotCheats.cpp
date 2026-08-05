@@ -15,13 +15,26 @@ ULyraBotCheats::ULyraBotCheats()
 #if WITH_SERVER_CODE && UE_WITH_CHEAT_MANAGER
 	if (HasAnyFlags(RF_ClassDefaultObject))
 	{
-		UCheatManager::RegisterForOnCheatManagerCreated(FOnCheatManagerCreated::FDelegate::CreateLambda(
+		OnCheatManagerCreatedDelegate = UCheatManager::RegisterForOnCheatManagerCreated(FOnCheatManagerCreated::FDelegate::CreateLambda(
 			[](UCheatManager* CheatManager)
 			{
 				CheatManager->AddCheatManagerExtension(NewObject<ThisClass>(CheatManager));
 			}));
 	}
 #endif
+}
+
+void ULyraBotCheats::BeginDestroy()
+{
+#if WITH_SERVER_CODE && UE_WITH_CHEAT_MANAGER
+	if (OnCheatManagerCreatedDelegate.IsValid())
+	{
+		UCheatManager::UnregisterFromOnCheatManagerCreated(OnCheatManagerCreatedDelegate);
+		OnCheatManagerCreatedDelegate.Reset();
+	}
+#endif
+
+	Super::BeginDestroy();
 }
 
 void ULyraBotCheats::AddPlayerBot()
