@@ -1,0 +1,43 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "TedsPickerConfig.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(TedsPickerConfig)
+
+TObjectPtr<UTedsPickerConfig> UTedsPickerConfig::Instance = nullptr;
+
+EThumbnailSize FTedsPickerViewConfig::GetThumbnailSize() const
+{
+	return ThumbnailSize < static_cast<uint8>(EThumbnailSize::MAX)
+		? static_cast<EThumbnailSize>(ThumbnailSize)
+		: EThumbnailSize::Medium;
+}
+
+void UTedsPickerConfig::Initialize()
+{
+	if (!Instance)
+	{
+		Instance = NewObject<UTedsPickerConfig>();
+		Instance->AddToRoot();
+		Instance->LoadEditorConfig();
+	}
+}
+
+void UTedsPickerConfig::Shutdown()
+{
+	if (Instance)
+	{
+		Instance->RemoveFromRoot();
+		Instance = nullptr;
+	}
+}
+
+UTedsPickerConfig* UTedsPickerConfig::Get()
+{
+	return Instance;
+}
+
+FTedsPickerInstanceConfig& UTedsPickerConfig::GetInstanceConfig(FName PickerId)
+{
+	return Instances.FindOrAdd(PickerId);
+}

@@ -5,14 +5,16 @@
 #include "AssetViewTypes.h"
 #include "Containers/UnrealString.h"
 #include "Elements/Interfaces/TypedElementDataStorageUiInterface.h"
+#include "Framework/Views/ITypedTableView.h"
+#include "Layout/Margin.h"
 #include "Misc/Attribute.h"
-#include "Styling/SlateColor.h"
 #include "Styling/StyleColors.h"
 #include "Templates/SharedPointer.h"
 #include "UObject/NameTypes.h"
 
 class SWidget;
 struct FSlateBrush;
+enum class EThumbnailSize : uint8;
 
 namespace UE::TedsAssetData
 {
@@ -49,6 +51,17 @@ namespace TedsAssetDataHelper
 
 	/** Remove Last / and successive char from InStringToModify */
 	TEDSASSETDATA_API FString RemoveAllFromLastSlash(const FString& InStringToModify);
+
+	/**
+	 * Per-size thumbnail box dimension.
+	 */
+	TEDSASSETDATA_API float ThumbnailSizeToBoxSize(EThumbnailSize InThumbnailSize, ETableViewMode::Type InViewType);
+
+	/** Maps a thumbnail size enum to the padding stored on FWidgetPaddingColumn_Experimental. */
+	TEDSASSETDATA_API FMargin ThumbnailSizeToPadding(EThumbnailSize InThumbnailSize);
+
+	/** Display name for a thumbnail size. */
+	TEDSASSETDATA_API FText ThumbnailSizeToDisplayName(EThumbnailSize InThumbnailSize);
 
 	/**
 	 * Structural row builders for asset data widgets

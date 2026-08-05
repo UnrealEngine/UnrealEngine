@@ -2,6 +2,7 @@
 
 #include "TedsAssetDataHelper.h"
 
+#include "AssetThumbnail.h"
 #include "ContentBrowserModule.h"
 #include "Fonts/SlateFontInfo.h"
 #include "IContentBrowserSingleton.h"
@@ -115,6 +116,41 @@ namespace TedsAssetDataHelper
 			case EFolderType::Normal:
 			default:
 				return FAppStyle::GetBrush(FName(TEXT("ContentBrowser.ColumnViewFolderIcon")));
+		}
+	}
+
+	float ThumbnailSizeToBoxSize(EThumbnailSize InThumbnailSize, ETableViewMode::Type InViewType)
+	{
+		const bool bTile = (InViewType == ETableViewMode::Tile);
+		switch (InThumbnailSize)
+		{
+		case EThumbnailSize::Tiny:   return bTile ? 64.f : 16.f;
+		case EThumbnailSize::Small:  return bTile ? 80.f : 24.f;
+		case EThumbnailSize::Medium: return bTile ? 96.f : 32.f;
+		case EThumbnailSize::Large:  return bTile ? 112.f : 48.f;
+		case EThumbnailSize::XLarge: return bTile ? 128.f : 64.f;
+		case EThumbnailSize::Huge:   return bTile ? 136.f : 80.f;
+		default:                     return bTile ? 96.f : 32.f;
+		}
+	}
+
+	FMargin ThumbnailSizeToPadding(EThumbnailSize InThumbnailSize)
+	{
+		constexpr float ListViewThumbnailPadding = 2.f;
+		return InThumbnailSize == EThumbnailSize::Tiny ? FMargin(0.f) : FMargin(0.f, ListViewThumbnailPadding);
+	}
+
+	FText ThumbnailSizeToDisplayName(EThumbnailSize InThumbnailSize)
+	{
+		switch (InThumbnailSize)
+		{
+		case EThumbnailSize::Tiny:   return LOCTEXT("TinyThumbnailSize", "Tiny");
+		case EThumbnailSize::Small:  return LOCTEXT("SmallThumbnailSize", "Small");
+		case EThumbnailSize::Medium: return LOCTEXT("MediumThumbnailSize", "Medium");
+		case EThumbnailSize::Large:  return LOCTEXT("LargeThumbnailSize", "Large");
+		case EThumbnailSize::XLarge: return LOCTEXT("XLargeThumbnailSize", "X Large");
+		case EThumbnailSize::Huge:   return LOCTEXT("HugeThumbnailSize", "Huge");
+		default:                     return FText::GetEmpty();
 		}
 	}
 

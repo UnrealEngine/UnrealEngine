@@ -9,6 +9,7 @@
 #include "Modules/ModuleManager.h"
 #include "TedsAssetData.h"
 #include "TedsAssetDataStyle.h"
+#include "Widgets/Pickers/TedsPickerConfig.h"
 
 IMPLEMENT_MODULE(UE::Editor::AssetData::FTedsAssetDataModule, TedsAssetData);
 
@@ -46,6 +47,8 @@ void FTedsAssetDataModule::StartupModule()
 
 void FTedsAssetDataModule::ShutdownModule()
 {
+	UTedsPickerConfig::Shutdown();
+
 	UE::Editor::DataStorage::OnEditorDataStorageFeaturesEnabled().RemoveAll(this);
 
 	UE::TedsAssetData::FTedsAssetDataStyle::Unregister();
