@@ -2181,16 +2181,11 @@ namespace UE::ShaderCompilerCommon
 		const FShaderCompilerOutput& Output,
 		FShaderDebugDataContext& Ctx) const
 	{
-		DumpExtendedDebugShaderData(Input, PreprocessOutput, Output, Ctx);
+		DumpDebugShaderData(Input, PreprocessOutput, Output, Ctx);
 	}
 
 	static void DumpDebugShaderDataInternal(const FShaderCompilerInput& Input, FStringView PreprocessedSource, FShaderDebugDataContext& Ctx, const FDebugShaderDataOptions& Options, const TCHAR* Suffix)
 	{
-		if (!Input.DumpDebugInfoEnabled())
-		{
-			return;
-		}
-
 		FString Contents = UE::ShaderCompilerCommon::GetDebugShaderContents(Input, PreprocessedSource, Options, Suffix);
 		FString DebugSourcePath = Options.GetDebugShaderPath(Input, Suffix);
 		FFileHelper::SaveStringToFile(Contents, *DebugSourcePath);
@@ -2238,17 +2233,7 @@ namespace UE::ShaderCompilerCommon
 		DumpDebugShaderDataInternal(Input, FailedSourceStr, Ctx, FDebugShaderDataOptions(), nullptr);
 	}
 
-
-	void DumpExtendedDebugShaderData(
-		const FShaderCompilerInput& Input,
-		const FShaderPreprocessOutput& PreprocessOutput,
-		const FShaderCompilerOutput& Output,
-		const FDebugShaderDataOptions& Options)
-	{
-		// deprecated
-	}
-
-	void DumpExtendedDebugShaderData(
+	void DumpDebugShaderData(
 		const FShaderCompilerInput& Input,
 		const FShaderPreprocessOutput& PreprocessOutput,
 		const FShaderCompilerOutput& Output,
@@ -2266,21 +2251,6 @@ namespace UE::ShaderCompilerCommon
 		// hits and duplicates, since preprocessing precedes the cache query; source a compile step rewrote is dumped separately as "_Final" by the compile step.
 		DumpDebugShaderDataInternal(Input, PreprocessOutput.GetUnstrippedSourceView(), Ctx, Options, nullptr);
 
-		if (EnumHasAnyFlags(Input.DebugInfoFlags, EShaderDebugInfoFlags::ShaderCodePlatformHashes))
-		{
-			// if the platform has registered a CodeHash stat, output a file containing this as well
-			const FGenericShaderStat* Hash = Output.ShaderStatistics.FindByPredicate([](const FGenericShaderStat& Stat)
-				{
-					return Stat.StatName == kPlatformHashStatName;
-				});
-			if (Hash)
-			{
-				FFileHelper::SaveStringToFile(Hash->Value.Get<FString>(), *GetDebugFileName(Input, Options, TEXT("PlatformHash.txt")), FFileHelper::EEncodingOptions::ForceAnsi);
-			}
-		}
-
-		FFileHelper::SaveStringToFile(Output.OutputHash.ToString(), *GetDebugFileName(Input, Options, TEXT("OutputHash.txt")), FFileHelper::EEncodingOptions::ForceAnsi);
-
 		if (EnumHasAnyFlags(Input.DebugInfoFlags, EShaderDebugInfoFlags::Diagnostics))
 		{
 			FString Merged;
@@ -2296,9 +2266,38 @@ namespace UE::ShaderCompilerCommon
 		
 		// Names of the marker files for this job. Built ahead of the cleanup below so it can tell them apart from
 		// the markers of a job which dumped this folder before.
+		const TCHAR* OutputHashMarkerPrefix = TEXT("OutputHash_");
+		const TCHAR* PlatformHashMarkerPrefix = TEXT("PlatformHash_");
 		const FString MarkerPrefixPath = GetDebugFileName(Input, Options, GetShaderSourceDebugHashPrefixWide().GetData());
+		const FString OutputHashPrefixPath = GetDebugFileName(Input, Options, OutputHashMarkerPrefix);
+		const FString PlatformHashPrefixPath = GetDebugFileName(Input, Options, PlatformHashMarkerPrefix);
 		FString InputHashStr = LexToString(Input.Hash);
 		const FString InputHashMarkerPath = GetDebugFileName(Input, Options, GetShaderSourceDebugHashPrefixWide().GetData(), *InputHashStr);
+		const FString OutputHashMarkerPath = GetDebugFileName(Input, Options, OutputHashMarkerPrefix, *Output.OutputHash.ToString());
+
+		FString PlatformHashMarkerPath;
+		if (EnumHasAnyFlags(Input.DebugInfoFlags, EShaderDebugInfoFlags::ShaderCodePlatformHashes))
+		{
+			// The platform compiler's own hash of the shader code, for the formats which register it as a stat.
+			const FGenericShaderStat* Hash = Output.ShaderStatistics.FindByPredicate([](const FGenericShaderStat& Stat)
+				{
+					return Stat.StatName == kPlatformHashStatName;
+				});
+			if (Hash)
+			{
+				// The value names a file, so it is required to be hex digits rather than anything a format cares to
+				// report, which could otherwise steer the write out of the debug folder or fail it outright.
+				const FString& PlatformHash = Hash->Value.Get<FString>();
+				bool bIsHexHash = !PlatformHash.IsEmpty();
+				for (TCHAR Character : PlatformHash)
+				{
+					bIsHexHash &= FChar::IsHexDigit(Character);
+				}
+				checkf(bIsHexHash, TEXT("The %s statistic must be hex digits to name a debug artifact, got '%s'"), kPlatformHashStatName, *PlatformHash);
+
+				PlatformHashMarkerPath = GetDebugFileName(Input, Options, PlatformHashMarkerPrefix, *PlatformHash);
+			}
+		}
 
 		FString PipelineHashMarkerPath;
 		if (Ctx.PipelineInputHash)
@@ -2311,31 +2310,53 @@ namespace UE::ShaderCompilerCommon
 			PipelineHashMarkerPath = GetDebugFileName(Input, Options, GetShaderSourceDebugHashPrefixWide().GetData(), PipelineHashSuffix.ToString());
 		}
 
-		// A marker goes stale whenever the deadstripped source changes, so old ones are deleted rather than left to
-		// clutter the folder. One naming this job's own hashes is kept: only the job which compiles writes a marker,
-		// so a later duplicate dumping this same folder would otherwise delete the record of that compile and write
-		// nothing in its place, leaving no folder anywhere claiming the input hash.
-		const FStringView MarkerPrefix = FPathViews::GetCleanFilename(MarkerPrefixPath);
+		// Deletes the markers of a previous dump of this folder, keeping any which name this job's own hashes.
+		const FStringView MarkerPrefixes[] =
+		{
+			FPathViews::GetCleanFilename(MarkerPrefixPath),
+			FPathViews::GetCleanFilename(OutputHashPrefixPath),
+			FPathViews::GetCleanFilename(PlatformHashPrefixPath)
+		};
 		const FStringView KeptMarkers[] =
 		{
 			FPathViews::GetCleanFilename(InputHashMarkerPath),
-			FPathViews::GetCleanFilename(PipelineHashMarkerPath)
+			FPathViews::GetCleanFilename(PipelineHashMarkerPath),
+			FPathViews::GetCleanFilename(OutputHashMarkerPath),
+			FPathViews::GetCleanFilename(PlatformHashMarkerPath)
 		};
 
-		IFileManager::Get().IterateDirectory(*Input.DumpDebugInfoPath, [&MarkerPrefix, &KeptMarkers](const TCHAR* FilenameOrDirectory, bool bIsDirectory)
+		IFileManager::Get().IterateDirectory(*Input.DumpDebugInfoPath, [&MarkerPrefixes, &KeptMarkers](const TCHAR* FilenameOrDirectory, bool bIsDirectory)
 			{
 				if (!bIsDirectory)
 				{
 					FStringView Filename = FPathViews::GetCleanFilename(FilenameOrDirectory);
-					if (Filename.StartsWith(MarkerPrefix)
-						&& !Filename.Equals(KeptMarkers[0], ESearchCase::IgnoreCase)
-						&& !Filename.Equals(KeptMarkers[1], ESearchCase::IgnoreCase))
+
+					bool bIsMarker = false;
+					for (FStringView Prefix : MarkerPrefixes)
+					{
+						bIsMarker |= Filename.StartsWith(Prefix);
+					}
+
+					bool bIsCurrent = false;
+					for (FStringView Kept : KeptMarkers)
+					{
+						bIsCurrent |= Filename.Equals(Kept, ESearchCase::IgnoreCase);
+					}
+
+					if (bIsMarker && !bIsCurrent)
 					{
 						IFileManager::Get().Delete(FilenameOrDirectory);
 					}
 				}
 				return true;
 			});
+
+		FFileHelper::SaveStringToFile(FStringView(), *OutputHashMarkerPath);
+
+		if (!PlatformHashMarkerPath.IsEmpty())
+		{
+			FFileHelper::SaveStringToFile(FStringView(), *PlatformHashMarkerPath);
+		}
 
 		if (EnumHasAnyFlags(Input.DebugInfoFlags, EShaderDebugInfoFlags::InputHash) || Output.CompileTime > 0.0f)
 		{

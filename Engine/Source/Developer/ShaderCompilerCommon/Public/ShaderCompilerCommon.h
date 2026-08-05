@@ -134,34 +134,37 @@ namespace UE::ShaderCompilerCommon
 		SHADERCOMPILERCOMMON_API FString GetDebugFilePath(const FShaderCompilerInput& Input, const TCHAR* BaseFilename) const;
 	};
 
-	UE_DEPRECATED(5.7, "DumpExtendedDebugShaderData now requires a FShaderDebugDataContext struct parameter")
-		extern SHADERCOMPILERCOMMON_API void DumpExtendedDebugShaderData(
-			const FShaderCompilerInput& Input,
-			const FShaderPreprocessOutput& PreprocessOutput,
-			const FShaderCompilerOutput& Output,
-			const UE::ShaderCompilerCommon::FDebugShaderDataOptions& Options = FDebugShaderDataOptions());
-
 	/*
-	 * Dumps extended debug information; including all outputs from DumpDebugShaderData as well as the following:
-	 *		- OutputHash.txt file containing the SHA hash of the shader job output
-	 *		- Diagnostics.txt file containing all errors/warnings encountered for the job
-	 *		  (if EShaderDebugInfoFlags::Diagnostics is set on Input.DebugInfoFlags)
-	 *		- InputHash.txt file containing the hash used as the key to the shader job cache
-	 *		  (if EShaderDebugInfoFlags::InputHash is set on Input.DebugInfoFlags and specified InputHash is non-empty)
+	 * Dumps the debug artifacts for one shader job. Always written:
+	 *		- <shader>.usf holding the preprocessed source, plus anything the AppendPreSource/AppendPostSource
+	 *		  functions in the Options struct add to it
+	 *		- Defines.csv holding the name, type and value of every define the shader was preprocessed with
+	 *		- empty OutputHash_<hash> file naming the SHA hash of the shader job output
 	 *		- any outputs specified on the AdditionalOutputs array in the Options struct
+	 * Written when their condition holds:
+	 *		- for the job which ran the compile, or for every job if EShaderDebugInfoFlags::InputHash is set on
+	 *		  Input.DebugInfoFlags: empty DebugHash_<hash> file naming the key to the shader job cache, alongside a
+	 *		  DebugHash_Pipeline_<hash> naming the pipeline's own key when the job is a stage of one
+	 *		- if EShaderDebugInfoFlags::DetailedSource is set on Input.DebugInfoFlags and the shader does not set
+	 *		  CFLAG_DisableSourceStripping: <shader>_Stripped.usf holding the source with comments, line directives
+	 *		  and whitespace-only lines removed, which is the form hashed into the job input hash
+	 *		- if EShaderDebugInfoFlags::Diagnostics is set on Input.DebugInfoFlags: Diagnostics.txt holding all
+	 *		  errors/warnings encountered for the job
+	 *		- if EShaderDebugInfoFlags::ShaderCodeBinary is set on Input.DebugInfoFlags: ShaderCode.bin holding the
+	 *		  output shader code object
+	 *		- if EShaderDebugInfoFlags::ShaderCodePlatformHashes is set on Input.DebugInfoFlags and the shader format
+	 *		  registered the hash as a kPlatformHashStatName statistic: empty PlatformHash_<hash> file naming the hash
+	 *		  the platform compiler reported for the shader code. That statistic names the file, so a format is
+	 *		  required to report it as hex digits and asserts if it reports anything else
+	 * Source a compile step rewrote is not covered here; that step dumps it itself, as <shader>_Final.usf.
 	 * This is intended to be used by shader formats implementing the independent preprocessing API.
 	 */
-	extern SHADERCOMPILERCOMMON_API void DumpExtendedDebugShaderData(
+	extern SHADERCOMPILERCOMMON_API void DumpDebugShaderData(
 		const FShaderCompilerInput& Input,
 		const FShaderPreprocessOutput& PreprocessOutput,
 		const FShaderCompilerOutput& Output,
 		FShaderDebugDataContext& Ctx,
 		const UE::ShaderCompilerCommon::FDebugShaderDataOptions& Options = FDebugShaderDataOptions());
-
-	UE_DEPRECATED(5.7, "No longer used")
-	extern SHADERCOMPILERCOMMON_API void SerializeEnvironmentFromBase64(FShaderCompilerEnvironment& Env, const FString& DebugUSF);
-	UE_DEPRECATED(5.7, "No longer used")
-	extern SHADERCOMPILERCOMMON_API FString SerializeEnvironmentToBase64(const FShaderCompilerEnvironment& Env);
 
 	/*
 	 * Constructs the source that would be dumped to a .usf file via DumpDebugShaderData: the preprocessed source plus any
@@ -174,7 +177,7 @@ namespace UE::ShaderCompilerCommon
 
 	/*
 	 * Path of the .usf debug artifact holding the source as compiled: the source a compile step rewrote if the given Output
-	 * records one, otherwise the preprocessed source written by DumpExtendedDebugShaderData. Compile batch files reference
+	 * records one, otherwise the preprocessed source written by DumpDebugShaderData. Compile batch files reference
 	 * this so they feed the platform compiler the same source the compile step used.
 	 * @param	Output The output of the compilation job
 	 * @param	Input The input of the compilation job
@@ -427,45 +430,6 @@ const CharType* FindMatchingClosingBrace(const CharType* OpeningCharPtr) { retur
 extern SHADERCOMPILERCOMMON_API const TCHAR* ParseHLSLSymbolName(const TCHAR* SearchString, FString& SymboName);
 extern SHADERCOMPILERCOMMON_API void ParseHLSLTypeName(const TCHAR* SearchString, const TCHAR*& TypeNameStartPtr, const TCHAR*& TypeNameEndPtr);
 extern SHADERCOMPILERCOMMON_API FStringView FindNextHLSLDefinitionOfType(FStringView Typename, FStringView StartPos);
-
-// Structure to hold forward declarations for a specific scope/namespace chain for the HlslParser
-struct UE_DEPRECATED(5.7, "FScopedDeclarations has been moved into internal module HlslParser and is no longer supported as public interface.") FScopedDeclarations
-{
-	FScopedDeclarations(TConstArrayView<FStringView> InScope, TConstArrayView<FStringView> InSymbols)
-		: Scope(InScope)
-		, Symbols(InSymbols)
-	{
-	}
-	TConstArrayView<FStringView> Scope;
-	TConstArrayView<FStringView> Symbols;
-};
-
-UE_DEPRECATED(5.7, "RemoveUnusedOutputs() has been moved into internal module HlslParser and is no longer supported as public interface.")
-inline bool RemoveUnusedOutputs(...)
-{
-	return false; // dummy
-}
-
-UE_DEPRECATED(5.7, "RemoveUnusedInputs() has been moved into internal module HlslParser and is no longer supported as public interface.")
-inline bool RemoveUnusedInputs(...)
-{
-	return false; // dummy
-}
-
-// Shader input/output parameter storage classes. Naming adopted from SPIR-V nomenclature.
-enum class UE_DEPRECATED(5.7, "EShaderParameterStorageClass has been moved into internal module HlslParser and is no longer supported as public interface.") EShaderParameterStorageClass
-{
-	Input,
-	Output,
-};
-
-// Returns the semantic names of all individual entry point parameters (i.e. all structure fields are inlined)
-UE_DEPRECATED(5.7, "FindEntryPointParameters() has been moved into internal module HlslParser and is no longer supported as public interface.")
-inline bool FindEntryPointParameters(...)
-{
-	return false; //dummy
-}
-
 extern SHADERCOMPILERCOMMON_API bool ConvertFromFP32ToFP16(FString& InOutSourceCode, TArray<FString>& OutErrors);
 
 // EXPERIMENTAL: Adds a new function to the shader where calls to `FunctionToInline` from `EntryPoint` are inlined using AST manipulation

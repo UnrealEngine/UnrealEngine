@@ -173,8 +173,8 @@ public:
 	 * Note that any debug info output in CompilePreprocessedShader will only be done for the job that actually executes the
 	 * compile step, as such any debug outputs that are desirable for all jobs should be written by this function.
 	 * A BaseShaderFormat implementation is provided in ShaderCompilerCommon which dumps preprocessed and stripped USFs along
-	 * with the hash of the shader code in an OutputHash.txt file; if no additional custom debug output is required the shader 
-	 * format can inherit from FBaseShaderFormat instead of IShaderFormat.
+	 * with an empty OutputHash_<hash> file naming the hash of the shader code; if no additional custom debug output is
+	 * required the shader format can inherit from FBaseShaderFormat instead of IShaderFormat.
 	 */
 	virtual void OutputDebugData(
 		const FShaderCompilerInput& Input,

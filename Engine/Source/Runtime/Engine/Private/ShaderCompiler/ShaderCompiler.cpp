@@ -99,7 +99,7 @@ static TAutoConsoleVariable<bool> CVarRecompileShadersOnSave(
 static TAutoConsoleVariable<bool> CVarDebugDumpJobInputHashes(
 	TEXT("r.ShaderCompiler.DebugDumpJobInputHashes"),
 	false,
-	TEXT("If true, the job input hash will be dumped alongside other debug data (in InputHash.txt)"),
+	TEXT("If true, the job input hash will be dumped alongside other debug data (as an empty DebugHash_<hash> file) for every job, rather than only for the job which ran the compile"),
 	ECVF_ReadOnly);
 
 static TAutoConsoleVariable<bool> CVarDebugDumpJobDiagnostics(
@@ -111,14 +111,15 @@ static TAutoConsoleVariable<bool> CVarDebugDumpJobDiagnostics(
 static TAutoConsoleVariable<bool> CVarDebugDumpShaderCode(
 	TEXT("r.ShaderCompiler.DebugDumpShaderCode"),
 	false,
-	TEXT("If true, each shader job will dump a ShaderCode.bin containing the contents of the output shader code object (the contents of this can differ for each shader format; note that this is the data that is hashed to produce the OutputHash.txt file)"),
+	TEXT("If true, each shader job with debug information enabled will dump a ShaderCode.bin containing the contents of the output shader code object (the contents of this can differ for each shader format; note that this is the data that is hashed to produce the hash named by the OutputHash_<hash> file)"),
 	ECVF_ReadOnly);
 
 static TAutoConsoleVariable<bool> CVarDebugDumpShaderCodePlatformHashes(
 	TEXT("r.ShaderCompiler.DebugDumpShaderCodePlatformHashes"),
 	false,
-	TEXT("If true, each shader job will dump a PlatformHash.txt file containing the shader code hash as reported by the platform compiler (if the associated shader format registers this hash with the shader stats).\n")
-	TEXT("Note the distinction between this and OutputHash.txt - these files can be used to find shaders which have identical code and only result in different output hashes due to diffs in other metadata."),
+	TEXT("If true, each shader job will dump an empty PlatformHash_<hash> file naming the shader code hash as reported by the platform compiler (if the associated shader format registers this hash with the shader stats).\n")
+	TEXT("Since that hash names the file, a shader format is required to report it as hex digits and asserts if it reports anything else.\n")
+	TEXT("Note the distinction between this and the hash named by the OutputHash_<hash> file - these files can be used to find shaders which have identical code and only result in different output hashes due to diffs in other metadata."),
 	ECVF_ReadOnly);
 
 static TAutoConsoleVariable<bool> CVarDebugDumpDetailedShaderSource(
@@ -588,7 +589,7 @@ namespace ShaderCompiler
 {
 	bool IsDumpShaderDebugInfoAlwaysEnabled()
 	{
-		return GDumpShaderDebugInfo != FShaderCompilingManager::EDumpShaderDebugInfo::Always;
+		return GDumpShaderDebugInfo == FShaderCompilingManager::EDumpShaderDebugInfo::Always;
 	}
 
 } // namespace ShaderCompiler

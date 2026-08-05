@@ -2174,7 +2174,7 @@ void FShaderJobCache::AddJobOutput(FShaderJobData& JobData, const FShaderCommonC
 				"Job cache validation found output mismatch!\n" "Cached job: %ls\n" "Original job: %ls\n",
 				**CachedJobName, FinishedJobName.ToString());
 
-			if (ShaderCompiler::IsDumpShaderDebugInfoAlwaysEnabled())
+			if (!ShaderCompiler::IsDumpShaderDebugInfoAlwaysEnabled())
 			{
 				static bool bOnce = false;
 				if (!bOnce)
