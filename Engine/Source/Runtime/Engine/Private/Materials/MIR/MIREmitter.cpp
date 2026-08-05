@@ -4922,27 +4922,55 @@ FValueRef FEmitter::TextureSampleLevel(FValueRef Texture, FValueRef TexCoord, FV
 
 	const EMaterialSamplerType SamplerType = MapSamplerTypeForTexture(Texture, BaseAttributes.SamplerType, GetShaderPlatform());
 
-	FTextureRead Prototype = MakePrototype<FTextureRead>(FType::MakeFloatVector(4));
-	Prototype.TextureUniform = Texture;
-	Prototype.TexCoord = TexCoord;
-	Prototype.MipValue = MipLevel;
-	Prototype.Mode = ETextureReadMode::MipLevel;
-	Prototype.SamplerSourceMode = BaseAttributes.SamplerSourceMode;
-	Prototype.SamplerType = SamplerType;
-	Prototype.PrecisionFlags = BaseAttributes.Precision;
-	Prototype.bAutomaticViewMipBias = bAutomaticViewMipBias;
+	FTextureRead PrototypePixel = MakePrototype<FTextureRead>(FType::MakeFloatVector(4));
+	PrototypePixel.TextureUniform = Texture;
+	PrototypePixel.TexCoord = TexCoord;
+	PrototypePixel.MipValue = MipLevel;
+	PrototypePixel.Mode = ETextureReadMode::MipLevel;
+	PrototypePixel.SamplerSourceMode = BaseAttributes.SamplerSourceMode;
+	PrototypePixel.SamplerType = SamplerType;
+	PrototypePixel.PrecisionFlags = BaseAttributes.Precision;
+	PrototypePixel.bAutomaticViewMipBias = bAutomaticViewMipBias;
+
+	// With no view mip bias to apply there is nothing stage dependent about this read, so emit it directly rather than a
+	// StageSwitch whose arms would all be identical.
+	if (!bAutomaticViewMipBias)
+	{
+		if (IsVirtualSamplerType(SamplerType))
+		{
+			PrototypePixel.VTPageTable = VTPageTableLoadFromSamplerSource(*this, Texture, BaseAttributes, PrototypePixel.TexCoord, {}, {}, TMVM_MipLevel, PrototypePixel.MipValue);
+		}
+
+		return EmitPrototype(*this, PrototypePixel);
+	}
+
+	// Vertex shaders do not get automatic view mip bias, matching the non-pixel-frequency gate in
+	// FHLSLMaterialTranslator::TextureSample.  Clearing the flag rather than just skipping the bias below matters,
+	// because it also selects between the view's mip-biased shared samplers and the material's unbiased group
+	// samplers when sampling through a shared sampler (see LowerSharedSamplerState).
+	FTextureRead PrototypeVertex = PrototypePixel;
+	PrototypeVertex.bAutomaticViewMipBias = false;
 
 	if (RequiresManualViewMipBias(bAutomaticViewMipBias, BaseAttributes.SamplerSourceMode, SamplerType))
 	{
-		Prototype.MipValue = Operator(BO_Add, MipLevel, Builtin(EBuiltin::TextureMipBias));
+		PrototypePixel.MipValue = Operator(BO_Add, MipLevel, Builtin(EBuiltin::TextureMipBias));
 	}
 
 	if (IsVirtualSamplerType(SamplerType))
 	{
-		Prototype.VTPageTable = VTPageTableLoadFromSamplerSource(*this, Texture, BaseAttributes, Prototype.TexCoord, {}, {}, TMVM_MipLevel, Prototype.MipValue);
+		PrototypeVertex.VTPageTable = VTPageTableLoadFromSamplerSource(*this, Texture, BaseAttributes, PrototypeVertex.TexCoord, {}, {}, TMVM_MipLevel, PrototypeVertex.MipValue);
+		PrototypePixel.VTPageTable = VTPageTableLoadFromSamplerSource(*this, Texture, BaseAttributes, PrototypePixel.TexCoord, {}, {}, TMVM_MipLevel, PrototypePixel.MipValue);
 	}
 
-	return EmitPrototype(*this, Prototype);
+	const FValueRef VertexRead = EmitPrototype(*this, PrototypeVertex);
+	const FValueRef PixelRead = EmitPrototype(*this, PrototypePixel);
+
+	FStageSwitch StageSwitch = MakePrototype<FStageSwitch>(PrototypePixel.Type);
+	StageSwitch.Args[Stage_Vertex] = VertexRead;
+	StageSwitch.Args[Stage_Pixel] = PixelRead;
+	StageSwitch.Args[Stage_Compute] = PixelRead;
+
+	return EmitPrototype(*this, StageSwitch);
 }
 
 FValueRef FEmitter::TextureSampleBias(FValueRef Texture, FValueRef TexCoord, FValueRef MipBias, bool bAutomaticViewMipBias, const FTextureSampleAttributes& BaseAttributes)
