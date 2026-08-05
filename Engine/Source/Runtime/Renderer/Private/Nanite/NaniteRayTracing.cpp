@@ -1968,23 +1968,6 @@ namespace Nanite
 	{
 		const bool bUsingNaniteRayTracing = GetRayTracingMode() != ERayTracingMode::Fallback;
 
-		if (!bUsingNaniteRayTracing && !bUpdating)
-		{
-			StagingAuxiliaryDataBuffer.SafeRelease();
-			SET_MEMORY_STAT(STAT_NaniteRayTracingStagingAuxiliaryDataBuffer, 0);
-
-			SegmentMappingBuffer.SafeRelease();
-
-			VertexBuffer.SafeRelease();
-			IndexBuffer.SafeRelease();
-
-#if !UE_BUILD_SHIPPING
-			NumVerticesHighWaterMark = 0;
-			NumIndicesHighWaterMark = 0;
-			StagingBufferSizeHighWaterMark = 0;
-#endif
-		}
-
 		// process GeometriesPendingRemove
 		{
 			TSet<uint32> CurrentGeometriesPendingRemove;
@@ -2015,6 +1998,8 @@ namespace Nanite
 					{
 						PendingSegmentMappingUploadCount -= Data->SegmentMapping.Num();
 					}
+
+					GeometriesPendingUpdate.Remove(GeometryId);
 
 					ResourceToRayTracingIdMap.Remove(Data->RuntimeResourceID);
 					Geometries.RemoveAt(GeometryId);
@@ -3965,11 +3950,6 @@ namespace Nanite
 			bAnyBlasRebuilt = true;
 		}
 
-		if (StreamOutReadbackBuffersNumPending == 0 && PendingBuilds.IsEmpty())
-		{
-			bUpdating = false;
-		}
-
 		return bAnyBlasRebuilt;
 	}
 
@@ -4040,10 +4020,40 @@ namespace Nanite
 
 	void FRayTracingManager::EndFrame()
 	{
+		const ERayTracingMode RayTracingMode = GetRayTracingMode();
+
 		// clear RDG resources since they can't be reused over multiple frames
 		StatsBufferRDG = nullptr;
 		StatsBufferUAV = nullptr;
 		UniformBuffer = nullptr;
+
+		if (StreamOutReadbackBuffersNumPending == 0 && PendingBuilds.IsEmpty() && ScheduledBuilds.IsEmpty())
+		{
+			bUpdating = false;
+		}
+
+		if (!bUpdating)
+		{
+			if (RayTracingMode == ERayTracingMode::Fallback)
+			{
+				SegmentMappingBuffer.SafeRelease();
+			}
+
+			if (RayTracingMode != ERayTracingMode::StreamOut)
+			{
+				StagingAuxiliaryDataBuffer.SafeRelease();
+				SET_MEMORY_STAT(STAT_NaniteRayTracingStagingAuxiliaryDataBuffer, 0);
+
+				VertexBuffer.SafeRelease();
+				IndexBuffer.SafeRelease();
+
+#if !UE_BUILD_SHIPPING
+				NumVerticesHighWaterMark = 0;
+				NumIndicesHighWaterMark = 0;
+				StagingBufferSizeHighWaterMark = 0;
+#endif // !UE_BUILD_SHIPPING
+			}
+		}
 	}
 
 	void FRayTracingManager::UpdateUniformBuffer(FRDGBuilder& GraphBuilder, bool bShouldRenderNanite)
