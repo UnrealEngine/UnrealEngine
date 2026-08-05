@@ -374,159 +374,168 @@ namespace Jupiter.Implementation
 
 		public async IAsyncEnumerable<(KeyspaceId keyspace, string prefix)> EnumeratePrefixesAsync(TableType typeName, [EnumeratorCancellation] CancellationToken cancellationToken)
 		{
+			string typeRoot = $"Objects/{typeName.ToString()}/";
+
 			foreach (KeyValuePair<string, string> keyspaceAndBucket in GetBucketsPerStoragePoolForCurrentSite())
 			{
 				string storagePool = keyspaceAndBucket.Key;
 				string bucketName = keyspaceAndBucket.Value;
 
-				ListObjectsV2Request request = new ListObjectsV2Request
+				// discover the keyspaces cheaply with a delimited listing instead of scanning every object
+				List<string> keyspaces = await ListImmediateChildDirectoriesAsync(bucketName, typeRoot, cancellationToken);
+
+				if (keyspaces.Count == 0)
 				{
-					BucketName = bucketName,
-					Prefix = $"Objects/{typeName.ToString()}/",
-				};
+					// no keyspaces were discovered - either the bucket genuinely holds no objects for this type, or the backend
+					// ignored the delimiter (some S3-compatible backends do not populate CommonPrefixes). fall back to a full-key
+					// scan: a single empty listing when the bucket is empty, and it finds everything when the delimiter is not honoured.
+					await foreach ((KeyspaceId keyspace, string prefix) in ScanBucketPrefixesAsync(bucketName, storagePool, typeRoot, cancellationToken))
+					{
+						yield return (keyspace, prefix);
+					}
 
-				Dictionary<string, HashSet<string>> foundPrefixes = [];
-				ListObjectsV2Response response;
-				do
+					continue;
+				}
+
+				foreach (string keyspace in keyspaces)
 				{
-					try
+					if (!IsKeyspaceValidForStoragePool(keyspace, storagePool))
 					{
-						response = await _amazonS3.ListObjectsV2Async(request, cancellationToken);
-					}
-					catch (AmazonS3Exception e)
-					{
-						// bucket not found means its empty
-						if (e.ErrorCode == "NoSuchBucket")
-						{
-							break;
-						}
-
-						throw;
+						continue;
 					}
 
-					// iterate the objects to find which prefixes (directories) existed
-					foreach (S3Object? s3Object in response.S3Objects)
+					// discover the prefixes actually present under this keyspace.
+					// this assumes the backend honours the delimiter consistently across depths; the top-level fallback above
+					// already covers backends that ignore it entirely, so there is no separate per-keyspace probe here.
+					List<string> prefixes = await ListImmediateChildDirectoriesAsync(bucketName, $"{typeRoot}{keyspace}/", cancellationToken);
+					foreach (string prefix in prefixes)
 					{
-						string[] components = s3Object.Key.Split('/');
-						// we expect 5 components, Objects/<type>/<keyspace>/<prefix>/<object>
-						if (components.Length <= 4)
-						{
-							continue;
-						}
-						string foundKeyspace = components[2];
-						string prefix = components[3];
-
-						if (!IsKeyspaceValidForStoragePool(foundKeyspace, storagePool))
-						{
-							// this is not a valid keyspace for this storage pool
-							continue;
-						}
-
-						if (foundPrefixes.TryGetValue(foundKeyspace, out HashSet<string>? set))
-						{
-							if (set.Add(prefix))
-							{
-								yield return (new KeyspaceId(foundKeyspace), prefix);
-							}
-						}
-						else
-						{
-							foundPrefixes.Add(foundKeyspace, new HashSet<string> {prefix});
-							yield return (new KeyspaceId(foundKeyspace), prefix);
-						}
+						yield return (new KeyspaceId(keyspace), prefix);
 					}
-
-					request.ContinuationToken = response.NextContinuationToken;
-				} while (response.IsTruncated);
+				}
 			}
 		}
 
-		public async IAsyncEnumerable<DataStorePrefixListing> EnumeratePrefixesWithFilesAsync(TableType typeName, [EnumeratorCancellation] CancellationToken cancellationToken)
+		/// <summary>
+		/// Lists the immediate child "directories" under <paramref name="prefix"/> using a delimited S3 listing and returns
+		/// the last path segment of each returned CommonPrefix (e.g. for "Objects/Blob/" it yields the keyspace names, and
+		/// for "Objects/Blob/&lt;keyspace&gt;/" it yields the prefix directory names). Returns an empty list when the bucket
+		/// does not exist or there are no child directories under the prefix.
+		/// </summary>
+		private async Task<List<string>> ListImmediateChildDirectoriesAsync(string bucketName, string prefix, CancellationToken cancellationToken)
 		{
-			foreach (KeyValuePair<string, string> keyspaceAndBucket in GetBucketsPerStoragePoolForCurrentSite())
+			List<string> directories = new List<string>();
+
+			ListObjectsV2Request request = new ListObjectsV2Request
 			{
-				string storagePool = keyspaceAndBucket.Key;
-				string bucketName = keyspaceAndBucket.Value;
+				BucketName = bucketName,
+				Prefix = prefix,
+				Delimiter = "/",
+			};
 
-				ListObjectsV2Request request = new ListObjectsV2Request
+			ListObjectsV2Response response;
+			do
+			{
+				try
 				{
-					BucketName = bucketName,
-					Prefix = $"Objects/{typeName.ToString()}/",
-				};
-
-				// resolving whether a keyspace belongs to this storage pool can hit the namespace policy resolver, so cache
-				// the decision per keyspace to avoid repeating it for every object
-				Dictionary<string, bool> keyspaceValidity = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
-
-				// S3 returns keys in lexicographical order so every object sharing the same <keyspace>/<prefix> is
-				// contiguous in the listing. We accumulate the files of the prefix we are currently scanning and emit it as
-				// soon as a key for a different prefix appears (and once more for the final prefix of each bucket).
-				string? currentKeyspace = null;
-				string? currentPrefix = null;
-				List<DataStoreFile> currentFiles = new List<DataStoreFile>();
-
-				ListObjectsV2Response response;
-				do
-				{
-					try
-					{
-						response = await _amazonS3.ListObjectsV2Async(request, cancellationToken);
-					}
-					catch (AmazonS3Exception e)
-					{
-						// bucket not found means its empty
-						if (e.ErrorCode == "NoSuchBucket")
-						{
-							break;
-						}
-
-						throw;
-					}
-
-					foreach (S3Object? s3Object in response.S3Objects)
-					{
-						string[] components = s3Object.Key.Split('/');
-						// we expect 5 components, Objects/<type>/<keyspace>/<prefix>/<object>
-						if (components.Length <= 4)
-						{
-							continue;
-						}
-						string foundKeyspace = components[2];
-						string prefix = components[3];
-
-						if (!keyspaceValidity.TryGetValue(foundKeyspace, out bool isValid))
-						{
-							isValid = IsKeyspaceValidForStoragePool(foundKeyspace, storagePool);
-							keyspaceValidity[foundKeyspace] = isValid;
-						}
-
-						if (!isValid)
-						{
-							// this is not a valid keyspace for this storage pool
-							continue;
-						}
-
-						// a change of keyspace/prefix means we have seen every file of the previous prefix and can emit it
-						if (currentPrefix != null && (!string.Equals(foundKeyspace, currentKeyspace, StringComparison.Ordinal) || !string.Equals(prefix, currentPrefix, StringComparison.Ordinal)))
-						{
-							yield return new DataStorePrefixListing(new KeyspaceId(currentKeyspace!), currentPrefix, currentFiles);
-							currentFiles = new List<DataStoreFile>();
-						}
-
-						currentKeyspace = foundKeyspace;
-						currentPrefix = prefix;
-						currentFiles.Add(new DataStoreFile(Path.GetFileName(s3Object.Key), s3Object.Size, s3Object.LastModified.ToUniversalTime()));
-					}
-
-					request.ContinuationToken = response.NextContinuationToken;
-				} while (response.IsTruncated);
-
-				// emit the final prefix accumulated for this bucket
-				if (currentPrefix != null)
-				{
-					yield return new DataStorePrefixListing(new KeyspaceId(currentKeyspace!), currentPrefix, currentFiles);
+					response = await _amazonS3.ListObjectsV2Async(request, cancellationToken);
 				}
-			}
+				catch (AmazonS3Exception e)
+				{
+					// bucket not found means its empty
+					if (e.ErrorCode == "NoSuchBucket")
+					{
+						break;
+					}
+
+					throw;
+				}
+
+				if (response.CommonPrefixes != null)
+				{
+					foreach (string commonPrefix in response.CommonPrefixes)
+					{
+						// commonPrefix looks like "Objects/Blob/<keyspace>/" - take its last non-empty path segment
+						string trimmed = commonPrefix.TrimEnd('/');
+						int lastSlash = trimmed.LastIndexOf('/');
+						string name = lastSlash >= 0 ? trimmed.Substring(lastSlash + 1) : trimmed;
+						if (!string.IsNullOrEmpty(name))
+						{
+							directories.Add(name);
+						}
+					}
+				}
+
+				request.ContinuationToken = response.NextContinuationToken;
+			} while (response.IsTruncated);
+
+			return directories;
+		}
+
+		/// <summary>
+		/// Fallback prefix discovery for backends that do not support delimited listings: scans every object under the
+		/// type root once and yields each distinct (keyspace, prefix) pair.
+		/// </summary>
+		private async IAsyncEnumerable<(KeyspaceId keyspace, string prefix)> ScanBucketPrefixesAsync(string bucketName, string storagePool, string typeRoot, [EnumeratorCancellation] CancellationToken cancellationToken)
+		{
+			ListObjectsV2Request request = new ListObjectsV2Request
+			{
+				BucketName = bucketName,
+				Prefix = typeRoot,
+			};
+
+			Dictionary<string, HashSet<string>> foundPrefixes = new Dictionary<string, HashSet<string>>();
+			ListObjectsV2Response response;
+			do
+			{
+				try
+				{
+					response = await _amazonS3.ListObjectsV2Async(request, cancellationToken);
+				}
+				catch (AmazonS3Exception e)
+				{
+					// bucket not found means its empty
+					if (e.ErrorCode == "NoSuchBucket")
+					{
+						break;
+					}
+
+					throw;
+				}
+
+				foreach (S3Object? s3Object in response.S3Objects)
+				{
+					string[] components = s3Object.Key.Split('/');
+					// we expect 5 components, Objects/<type>/<keyspace>/<prefix>/<object>
+					if (components.Length <= 4)
+					{
+						continue;
+					}
+
+					string foundKeyspace = components[2];
+					string prefix = components[3];
+
+					if (!IsKeyspaceValidForStoragePool(foundKeyspace, storagePool))
+					{
+						continue;
+					}
+
+					if (foundPrefixes.TryGetValue(foundKeyspace, out HashSet<string>? set))
+					{
+						if (set.Add(prefix))
+						{
+							yield return (new KeyspaceId(foundKeyspace), prefix);
+						}
+					}
+					else
+					{
+						foundPrefixes.Add(foundKeyspace, new HashSet<string> { prefix });
+						yield return (new KeyspaceId(foundKeyspace), prefix);
+					}
+				}
+
+				request.ContinuationToken = response.NextContinuationToken;
+			} while (response.IsTruncated);
 		}
 
 		/// <summary>

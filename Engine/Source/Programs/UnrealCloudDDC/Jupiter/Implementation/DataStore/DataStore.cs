@@ -39,25 +39,10 @@ public record DataStoreFile(string Path, long Size, DateTime LastModifiedUtc)
 {
 }
 
-/// <summary>
-/// A single prefix (partition) together with every file (segment) currently stored under it. 
-/// </summary>
-public record DataStorePrefixListing(KeyspaceId Keyspace, string Prefix, IReadOnlyList<DataStoreFile> Files)
-{
-}
-
 public interface IDataStoreObjectStore
 {
 	Task PutFileAsync(KeyspaceId keyspace, FileInfo localPath, string remotePath, CancellationToken cancellationToken);
 	IAsyncEnumerable<(KeyspaceId keyspace, string prefix)> EnumeratePrefixesAsync(TableType typeName, CancellationToken cancellationToken);
-
-	/// <summary>
-	/// Enumerate every prefix (partition) of a table type along with the complete set of files stored under each prefix.
-	/// Unlike calling <see cref="EnumeratePrefixesAsync"/> and then <see cref="EnumerateFilesAsync"/> once per prefix,
-	/// implementations should resolve all prefixes and their files from a single backing-store listing so reconcile only
-	/// pays for one enumeration. Each prefix is produced exactly once with all of its files; ordering is not guaranteed.
-	/// </summary>
-	IAsyncEnumerable<DataStorePrefixListing> EnumeratePrefixesWithFilesAsync(TableType typeName, CancellationToken cancellationToken);
 	Task<bool> GetFileAsync(KeyspaceId keyspace, string remotePath, FileInfo localFile, CancellationToken token);
 	IAsyncEnumerable<DataStoreFile> EnumerateFilesAsync(KeyspaceId keyspace, string remotePath, CancellationToken cancellationToken);
 	Task DeleteFilesAsync(KeyspaceId keyspace, string remotePath, CancellationToken cancellationToken);
