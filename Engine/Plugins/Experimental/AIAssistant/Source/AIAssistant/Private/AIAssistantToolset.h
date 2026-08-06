@@ -6,6 +6,8 @@
 
 #include "ToolsetRegistry/ToolsetDefinition.h"
 
+#include "AIAssistantToolAccessPreference.h"
+
 #include "AIAssistantToolset.generated.h"
 
 class SWindow;
@@ -20,6 +22,13 @@ public:
 	/// will automatically consider this information whenever you ask it to do anything.
 	UPROPERTY(Config, EditAnywhere, Category="Epic Developer Assistant", Meta=(Multiline=true))
 	FString Prompt;
+
+	/// The tool-call permission the assistant starts at. Sent to the assistant every time its
+	/// environment is configured; the assistant asks before running anything above it. The
+	/// editor only advertises the value; enforcement lives with the assistant service.
+	UPROPERTY(Config, EditAnywhere, Category="Epic Developer Assistant")
+	EAIAssistantToolAccessPreference DefaultToolAccessPreference =
+		EAIAssistantToolAccessPreference::Write;
 };
 
 UCLASS(config=Editor, defaultconfig, meta=(DisplayName="Epic Developer Assistant"))

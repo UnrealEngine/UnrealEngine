@@ -14,10 +14,12 @@
 #include "Templates/SharedPointer.h"
 #include "Templates/UniquePtr.h"
 #include "Templates/UnrealTemplate.h"
+#include "UObject/UObjectGlobals.h"
 
 #include "AIAssistantConfig.h"
 #include "AIAssistantMessageUtils.h"
 #include "AIAssistantSandboxManager.h"
+#include "AIAssistantToolset.h"
 #include "ToolsetRegistry/SandboxLibrary.h"
 #include "ToolsetRegistry/Private/Tests/ToolsetRegistryTestFactory.h"
 #include "AIAssistantTextMessage.h"
@@ -447,6 +449,32 @@ namespace UE::AIAssistant
 			});
 	}
 
+	// Sets the user's default tool access preference for the duration of a test, restoring
+	// whatever the user had on the way out.
+	struct FScopedDefaultToolAccessPreference
+	{
+		explicit FScopedDefaultToolAccessPreference(EAIAssistantToolAccessPreference Mode) :
+			SavedMode(GetDefault<UAIAssistantContextUser>()->DefaultToolAccessPreference)
+		{
+			GetMutableDefault<UAIAssistantContextUser>()->DefaultToolAccessPreference = Mode;
+		}
+
+		// A copy would restore the saved mode a second time on destruction, clobbering
+		// whatever ran in between.
+		FScopedDefaultToolAccessPreference(const FScopedDefaultToolAccessPreference&) = delete;
+		FScopedDefaultToolAccessPreference& operator=(
+			const FScopedDefaultToolAccessPreference&) = delete;
+
+		~FScopedDefaultToolAccessPreference()
+		{
+			GetMutableDefault<UAIAssistantContextUser>()->DefaultToolAccessPreference =
+				SavedMode;
+		}
+
+	private:
+		const EAIAssistantToolAccessPreference SavedMode;
+	};
+
 	BEGIN_DEFINE_SPEC(
 		FAIAssistantWebApplicationTestGetAgentEnvironment,
 		"AIAssistant.Assistant.WebApplication.GetAgentEnvironment",
@@ -507,6 +535,36 @@ namespace UE::AIAssistant
 					AgentEnvironment->Descriptor.DevOptionsRawJson,
 					DevOptionsRawJson);
 			});
+
+		// Every mode the user can pick, so no case leans on whatever the ambient
+		// EditorPerProjectUserSettings.ini happens to carry. Compared as wire strings so a
+		// failure names the mode that actually reached the descriptor.
+		for (const EAIAssistantToolAccessPreference Mode :
+			{
+				EAIAssistantToolAccessPreference::None,
+				EAIAssistantToolAccessPreference::Read,
+				EAIAssistantToolAccessPreference::Write,
+				EAIAssistantToolAccessPreference::Execute,
+			})
+		{
+			It(FString::Printf(
+				TEXT("should send the %s tool access mode the user setting carries"),
+				*LexToString(Mode)),
+				[this, Mode]
+				{
+					FScopedDefaultToolAccessPreference ScopedMode(Mode);
+					FWebApplicationWithTracker WebApplicationWithTracker(*this);
+
+					auto AgentEnvironment =
+						WebApplicationWithTracker.WebApplication->GetAgentEnvironment(false);
+
+					(void)TestEqual(
+						TEXT("ToolAccessMode"),
+						LexToString(
+							AgentEnvironment->Descriptor.UserPreferences.ToolAccessMode),
+						LexToString(Mode));
+				});
+		}
 	}
 
 	IMPLEMENT_SIMPLE_AUTOMATION_TEST(

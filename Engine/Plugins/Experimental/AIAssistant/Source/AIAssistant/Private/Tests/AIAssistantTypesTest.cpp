@@ -4,6 +4,8 @@
 #include "Misc/AutomationTest.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
+#include "UObject/Class.h"
+#include "UObject/ReflectedTypeAccessors.h"
 
 #include "AIAssistantMessageUtils.h"
 #include "AIAssistantTestFlags.h"
@@ -536,6 +538,79 @@ void AIAssistantTypesUpdatePendingFileListOptions::Define()
 			TestEqual(TEXT("files count"), FilesArray->Num(), 1);
 		});
 	});
+}
+
+BEGIN_DEFINE_SPEC(AIAssistantTypesToolAccessPreference,
+	"AIAssistant.Assistant.Types.ToolAccessPreference", AIAssistantTest::Flags)
+END_DEFINE_SPEC(AIAssistantTypesToolAccessPreference)
+
+void AIAssistantTypesToolAccessPreference::Define()
+{
+	using EPreference = EAIAssistantToolAccessPreference;
+
+	It(TEXT("should convert each preference to its tool access mode wire string"), [this]
+		{
+			// TestEqual compares strings with Stricmp, so these pin the spelling but not the
+			// case. Case is pinned by the round-trip test below, because the lookup behind
+			// LexFromString compares case-sensitively.
+			(void)TestEqual(
+				TEXT("Execute"), LexToString(EPreference::Execute), TEXT("execute"));
+			(void)TestEqual(TEXT("Write"), LexToString(EPreference::Write), TEXT("write"));
+			(void)TestEqual(TEXT("Read"), LexToString(EPreference::Read), TEXT("read"));
+			(void)TestEqual(TEXT("None"), LexToString(EPreference::None), TEXT("none"));
+		});
+
+	It(TEXT("should parse each tool access mode wire string back to its preference"), [this]
+		{
+			EPreference Parsed = EPreference::None;
+			LexFromString(Parsed, TEXT("execute"));
+			(void)TestEqual(
+				TEXT("execute"), LexToString(Parsed), LexToString(EPreference::Execute));
+			LexFromString(Parsed, TEXT("write"));
+			(void)TestEqual(
+				TEXT("write"), LexToString(Parsed), LexToString(EPreference::Write));
+			LexFromString(Parsed, TEXT("read"));
+			(void)TestEqual(
+				TEXT("read"), LexToString(Parsed), LexToString(EPreference::Read));
+			LexFromString(Parsed, TEXT("none"));
+			(void)TestEqual(
+				TEXT("none"), LexToString(Parsed), LexToString(EPreference::None));
+		});
+
+	It(TEXT("should leave the preference untouched when the wire string is unknown"), [this]
+		{
+			EPreference Parsed = EPreference::Read;
+			LexFromString(Parsed, TEXT("not-a-real-mode"));
+			(void)TestEqual(
+				TEXT("Unchanged"), LexToString(Parsed), LexToString(EPreference::Read));
+		});
+
+	It(TEXT("should give every preference a wire string"), [this]
+		{
+			// The wire list in AIAssistantTypes.h is hand-maintained alongside the UENUM
+			// because a Blueprint-exposed enum cannot be generated from it. A member in
+			// one list and not the other would otherwise serialize to an empty string
+			// with no diagnostic, so pin both directions here. NumEnums counts the
+			// generated _MAX entry, hence the -1.
+			const UEnum* EnumType = StaticEnum<EPreference>();
+			if (!TestNotNull(TEXT("StaticEnum"), EnumType) || !EnumType) return;
+
+			const int32 MemberCount = EnumType->NumEnums() - 1;
+			(void)TestEqual(
+				TEXT("Wire string count"),
+				static_cast<int32>(EAIAssistantToolAccessPreferenceCount),
+				MemberCount);
+
+			for (int32 Index = 0; Index < MemberCount; ++Index)
+			{
+				const FString Name = EnumType->GetNameStringByIndex(Index);
+				const auto Value =
+					static_cast<EPreference>(EnumType->GetValueByIndex(Index));
+				(void)TestFalse(
+					FString::Printf(TEXT("%ls has a wire string"), *Name),
+					LexToString(Value).IsEmpty());
+			}
+		});
 }
 
 #endif  // WITH_DEV_AUTOMATION_TESTS

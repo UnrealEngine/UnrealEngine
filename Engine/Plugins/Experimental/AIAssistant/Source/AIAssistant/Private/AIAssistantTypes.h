@@ -14,6 +14,7 @@
 #include "AIAssistantConversationTypes.h"
 #include "AIAssistantEnum.h"
 #include "AIAssistantJsonVariantSerializer.h"
+#include "AIAssistantToolAccessPreference.h"
 
 
 namespace UE::AIAssistant
@@ -61,6 +62,15 @@ namespace UE::AIAssistant
 
 	UE_ENUM_METADATA_DECLARE(
 		EAIAssistantConversationUpdateType, UE_AI_ASSISTANT_CONVERSATION_UPDATE_TYPE_ENUM);
+
+	#define UE_AI_ASSISTANT_TOOL_ACCESS_PREFERENCE_ENUM(X) \
+		X(EAIAssistantToolAccessPreference::None, "none"), \
+		X(EAIAssistantToolAccessPreference::Read, "read"), \
+		X(EAIAssistantToolAccessPreference::Write, "write"), \
+		X(EAIAssistantToolAccessPreference::Execute, "execute")
+
+	UE_ENUM_METADATA_DECLARE(
+		EAIAssistantToolAccessPreference, UE_AI_ASSISTANT_TOOL_ACCESS_PREFERENCE_ENUM);
 
 	// Text message content.
 	struct FTextMessageContent : public FJsonSerializable
@@ -375,6 +385,24 @@ namespace UE::AIAssistant
 		END_JSON_SERIALIZER
 	};
 
+	// Preferences the user selected, serialized onto the environment descriptor for the
+	// assistant to consume. The engine only advertises them; it enforces nothing.
+	struct FUserPreferences : public FJsonSerializable
+	{
+		// Highest tool access mode allowed to run without asking the user first.
+		// Initializes to None so a freshly parsed descriptor with no recognizable
+		// toolAccessMode starts at prompt-for-everything. Parsing an unrecognized wire
+		// value into an instance that already holds a mode keeps the held mode.
+		//
+		// Named for its wire key: the frontend and backend both call this toolAccessMode.
+		EAIAssistantToolAccessPreference ToolAccessMode =
+			EAIAssistantToolAccessPreference::None;
+
+		BEGIN_JSON_SERIALIZER
+			JSON_SERIALIZE_ENUM("toolAccessMode", ToolAccessMode);
+		END_JSON_SERIALIZER
+	};
+
 	// High level descriptor of the environment is interacting with.
 	struct FAgentEnvironmentDescriptor : public FJsonSerializable {
 		// Name of the current environment.
@@ -390,11 +418,13 @@ namespace UE::AIAssistant
 		FString EnvironmentVersion;
 		// JSON dict of arbitrary key-value pairs for development options.
 		FString DevOptionsRawJson;
+		FUserPreferences UserPreferences;
 
 		BEGIN_JSON_SERIALIZER
 			JSON_SERIALIZE("environmentName", EnvironmentName);
 			JSON_SERIALIZE("environmentVersion", EnvironmentVersion);
 			JSON_SERIALIZE_RAW_JSON_STRING("devOptions", DevOptionsRawJson);
+			JSON_SERIALIZE_OBJECT_SERIALIZABLE("userPreferences", UserPreferences);
 		END_JSON_SERIALIZER
 	};
 

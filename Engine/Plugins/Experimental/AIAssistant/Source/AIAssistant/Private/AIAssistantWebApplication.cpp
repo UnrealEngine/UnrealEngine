@@ -13,6 +13,7 @@
 
 #include "AIAssistantConfig.h"
 #include "AIAssistantConsole.h"
+#include "AIAssistantToolset.h"
 #include "AIAssistantWebJavaScriptResultDelegate.h"
 #include "AIAssistantFileLockManager.h"
 #include "AIAssistantRunSequential.h"
@@ -913,6 +914,13 @@ namespace UE::AIAssistant
 		Descriptor.EnvironmentName = bUseUefnMode ? TEXT("UEFN") : TEXT("UE");
 		Descriptor.EnvironmentVersion = FEngineVersion::Current().ToString();
 		Descriptor.DevOptionsRawJson = DevOptionsRawJson.IsEmpty() ? TEXT("{}") : DevOptionsRawJson;
+		Descriptor.UserPreferences.ToolAccessMode =
+			GetDefault<UAIAssistantContextUser>()->DefaultToolAccessPreference;
+		// Logged because without it, "a tool ran without asking" leaves nothing in the log
+		// to say what mode the assistant was handed to begin with.
+		UE_LOGF(
+			LogAIAssistant, Log, "Sending tool access mode from user settings: %ls",
+			*LexToString(Descriptor.UserPreferences.ToolAccessMode));
 		auto& Schema = AgentEnvironment->Schema.Emplace();
 		Schema.ToolsetsRawJson = GetToolsetRegistry().GetToolsetJsonSchemas();
 		return AgentEnvironment;
