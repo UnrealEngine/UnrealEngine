@@ -423,11 +423,14 @@ FOpResult VClass::NewUObject(FAllocationContext Context, VArchetype& InArchetype
 			EObjectInitializerOptions Options = EObjectInitializerOptions::InitializeProperties;
 			FObjectInstancingGraph InstanceGraph(Object, EObjectInstancingGraphOptions::None);
 
+			// TODO(SOL-9782): Prefabs always declare their superclass as `entity`, which can be wrong.
+			// To compensate, use GetShapeForLoadField to use a superclass shape if necessary.
+			VShape& Shape = UVerseClass::GetShapeForLoadField(Context, Class);
+
 			// Exclude properties that will be initialized by the caller.
-			VShape* Shape = UVerseClass::GetShape(Context, Class);
 			for (int32 Index = 0; Index < InArchetype.NumEntries; ++Index)
 			{
-				VShape::VEntry& Field = Shape->Fields[InArchetype.Entries[Index].Name];
+				VShape::VEntry& Field = Shape.Fields[InArchetype.Entries[Index].Name];
 				if (Field.IsProperty())
 				{
 					InstanceGraph.AddPropertyToSubobjectExclusionList(Field.UProperty);
@@ -441,9 +444,9 @@ FOpResult VClass::NewUObject(FAllocationContext Context, VArchetype& InArchetype
 
 			// Mark properties that were initialized by the engine as created and initialized.
 			AutoRTFM::Open([&] {
-				VNativeConstructorWrapper& Wrapper = VNativeConstructorWrapper::New(Context, *this, Object);
+				VNativeConstructorWrapper& Wrapper = VNativeConstructorWrapper::New(Context, *this, Shape, Object);
 				VEmergentType* EmergentType = Wrapper.GetEmergentType();
-				for (auto It = Shape->CreateFieldsIterator(); It; ++It)
+				for (auto It = Shape.CreateFieldsIterator(); It; ++It)
 				{
 					if (It->Value.IsProperty() && !InstanceGraph.IsPropertyInSubobjectExclusionList(It->Value.UProperty))
 					{
@@ -686,31 +689,13 @@ VEmergentType& VClass::GetOrCreateEmergentTypeForNativeStruct(FAllocationContext
 	return *NewEmergentType;
 }
 
-VEmergentType& VClass::GetOrCreateEmergentTypeForNativeConstructorWrapper(FAllocationContext Context)
+VEmergentType& VClass::GetOrCreateEmergentTypeForNativeConstructorWrapper(FAllocationContext Context, VShape* Shape)
 {
 	if (NativeConstructorEmergentType)
 	{
 		return *NativeConstructorEmergentType;
 	}
 
-	UStruct* Struct = GetUETypeChecked<UStruct>();
-
-	VShape* Shape = nullptr;
-	if (IsStruct())
-	{
-		if (UVerseStruct* VerseStruct = Cast<UVerseStruct>(Struct))
-		{
-			Shape = &VerseStruct->Shape.Get(Context).StaticCast<VShape>();
-		}
-		else
-		{
-			Shape = GlobalProgram->LookupShape(Context, Struct);
-		}
-	}
-	else
-	{
-		Shape = UVerseClass::GetShape(Context, CastChecked<UClass>(Struct));
-	}
 	V_DIE_UNLESS(Shape);
 
 	VEmergentType* NewEmergentType = VEmergentType::New(Context, VTrivialType::Singleton.Get(), &VNativeConstructorWrapper::StaticCppClassInfo);
@@ -998,6 +983,11 @@ void VClass::Prepare(FAllocationContext Context, FInitOrValidateUVerseClass& Ini
 		{
 			InitOrValidate.SetVerseClassFlags(VCLASS_InheritsFromBlueprint, true, TEXT("InheritsFromBlueprint"));
 		}
+	}
+	if (Type->SolClassFlags & VCLASS_InheritsFromBlueprint)
+	{
+		// TODO: This cannot be allowed until SOL-9782 is resolved. This may be okay for a while as prefabs are currently always <final>.
+		UE_LOGF(LogVerseValidation, Error, "Class %ls with superclass %ls inherits from a blueprint. This is not yet implemented.", *Type->GetName(), *SuperUClass->GetName());
 	}
 	InitOrValidate.SetValue(Type->ClassConfigName, SuperUClass->ClassConfigName, TEXT("ClassConfigName"));
 
@@ -1437,8 +1427,19 @@ bool VClass::SubsumesImpl(FAllocationContext Context, VValue Value)
 		{
 			if (VClass* VerseClass = UVerseClass::GetVerseClass(Context, Class))
 			{
-				InputType = VerseClass;
-				break;
+				// clang-format off
+				if (VerseClass != this &&
+					VerseClass->NumInherited > 0 && VerseClass->Inherited[0]->GetKind() == VClass::EKind::Class &&
+					VerseClass->Inherited[0]->NativeType.Get() != Class->GetSuperStruct())
+				// clang-format on
+				{
+					// TODO: This check is only necessary until SOL-9782 is fixed, and superclasses always match.
+				}
+				else
+				{
+					InputType = VerseClass;
+					break;
+				}
 			}
 
 			// This UClass has no VClass. Walk up the hierarchy to look for one that does.

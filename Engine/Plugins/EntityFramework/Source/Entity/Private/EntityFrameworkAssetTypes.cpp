@@ -166,6 +166,7 @@ struct EntityPrefabAssetReflection : public ::Verse::AssetReflection::FOverrideI
 			const uLang::CUTF8String ReadAccess(TCHAR_TO_UTF8(*FormatAccessSpecifier(PrefabMetaData.ReadAccess)));
 			const uLang::CUTF8String ConstructAccess(TCHAR_TO_UTF8(*FormatAccessSpecifier(PrefabMetaData.ConstructAccess)));
 
+			// TODO: Prefabs must remain <final> until SOL-9782 is fixed properly.
 			Output.Manifest.AppendFormat("%s%s%s := class%s<final>%s(entity){}\n",
 				*Input.Indent,
 				Name.AsCString(),
@@ -177,6 +178,7 @@ struct EntityPrefabAssetReflection : public ::Verse::AssetReflection::FOverrideI
 		{
 			const uLang::CUTF8String NameAndAccess = Definition.GetNameAndAccessAsString(Input);
 
+			// TODO: Prefabs must remain <final> until SOL-9782 is fixed properly.
 			Output.Manifest.AppendFormat("%s%s := class<final>%s(entity){}\n",
 				*Input.Indent,
 				NameAndAccess.AsCString(),

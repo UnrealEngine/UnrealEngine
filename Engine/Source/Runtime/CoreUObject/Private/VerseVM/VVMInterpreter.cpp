@@ -3520,10 +3520,10 @@ class AUTORTFM_DISABLE FInterpreter
 		{
 			if (Wrapper)
 			{
-				// No need to use GetShapeForLoadField here, because having a Wrapper means
-				// we've constructed the instance from Verse.
-				VShape* Shape = UVerseClass::GetShape(Context, NativeObject->GetClass());
-				int32 FieldIndex = Shape->GetFieldIndex(FieldName);
+				// TODO(SOL-9782): Prefabs always declare their superclass as `entity`, which can be wrong.
+				// To compensate, use GetShapeForLoadField to use a superclass shape if necessary.
+				VShape& Shape = UVerseClass::GetShapeForLoadField(Context, NativeObject->GetClass());
+				int32 FieldIndex = Shape.GetFieldIndex(FieldName);
 				if (VValue Placeholder = Wrapper->LoadField(Context, FieldIndex))
 				{
 					DEF(Op.Dest, Placeholder);
@@ -4214,12 +4214,12 @@ class AUTORTFM_DISABLE FInterpreter
 			}
 
 			// clang-format off
-				if constexpr (
-					std::is_same_v<OpType, FOpCreateField> ||
-					std::is_same_v<OpType, FOpCreateFieldICValueObjectConstant> ||
-					std::is_same_v<OpType, FOpCreateFieldICValueObjectField> ||
-					std::is_same_v<OpType, FOpCreateFieldICNativeStruct> ||
-					std::is_same_v<OpType, FOpCreateFieldICUObject>)
+			if constexpr (
+				std::is_same_v<OpType, FOpCreateField> ||
+				std::is_same_v<OpType, FOpCreateFieldICValueObjectConstant> ||
+				std::is_same_v<OpType, FOpCreateFieldICValueObjectField> ||
+				std::is_same_v<OpType, FOpCreateFieldICNativeStruct> ||
+				std::is_same_v<OpType, FOpCreateFieldICUObject>)
 			// clang-format on
 			{
 				EOpcode NewOpcode;

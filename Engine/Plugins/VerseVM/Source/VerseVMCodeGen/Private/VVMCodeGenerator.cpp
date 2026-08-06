@@ -6598,6 +6598,7 @@ public:
 				{
 					ExportClassIndices.Add(Export.ClassIndex.ToImport());
 				}
+				// TODO: This may become redundant when SOL-9782 is fixed.
 				if (Export.SuperIndex.IsImport())
 				{
 					ExportClassIndices.Add(Export.SuperIndex.ToImport());

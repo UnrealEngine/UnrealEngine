@@ -1075,6 +1075,7 @@ void UVerseClass::CallInitInstanceFunctions(UObject* InObj, FObjectInstancingGra
 		Context.EnterVM([&] {
 			// We may be running on an object of some prefab subclass that was never reflected to Verse.
 			// To ensure we have at least *some* shape, call GetShapeForLoadField instead of GetShape.
+			// TODO(SOL-9782): This is also used to compensate for prefabs reflected with the wrong superclass.
 			Verse::VShape& ClassShape = UVerseClass::GetShapeForLoadField(Context, InObj->GetClass());
 
 			Verse::VNativeConstructorWrapper& Wrapper = Verse::VNativeConstructorWrapper::New(Context, *Class, ClassShape, InObj);

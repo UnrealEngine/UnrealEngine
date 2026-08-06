@@ -363,6 +363,7 @@ public:
 	// Locate a shape for Class, which may be a UVerseClass or some other kind of imported UClass.
 	AUTORTFM_OPEN static Verse::VShape* GetShape(Verse::FAllocationContext Context, UClass* Class);
 	// Locate a shape for Class or a superclass. Useful when loading from prefabs that were not reflected to Verse.
+	// TODO(SOL-9782): This is also used to compensate for prefabs reflected with the wrong superclass.
 	static Verse::VShape& GetShapeForLoadField(Verse::FAllocationContext Context, UClass* Class);
 
 	static Verse::FOpResult LoadField(Verse::FAllocationContext Context, UObject* Object, Verse::VUniqueString& FieldName, Verse::VValue Self = Verse::VValue());

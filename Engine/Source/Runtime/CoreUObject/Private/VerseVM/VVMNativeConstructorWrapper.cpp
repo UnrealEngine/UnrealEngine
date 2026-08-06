@@ -43,7 +43,7 @@ VNativeConstructorWrapper& VNativeConstructorWrapper::New(FAllocationContext Con
 }
 
 VNativeConstructorWrapper::VNativeConstructorWrapper(FAllocationContext Context, VClass& Class, VNativeStruct& NativeStruct, VShape* Shape, int32 NumFields)
-	: VCell(Context, &Class.GetOrCreateEmergentTypeForNativeConstructorWrapper(Context))
+	: VCell(Context, &Class.GetOrCreateEmergentTypeForNativeConstructorWrapper(Context, Shape))
 	, SelfPlaceholder(0)
 	, NativeObject(Context, NativeStruct)
 	, NumFields(NumFields)
@@ -68,7 +68,7 @@ VNativeConstructorWrapper::VNativeConstructorWrapper(FAllocationContext Context,
 }
 
 VNativeConstructorWrapper::VNativeConstructorWrapper(FAllocationContext Context, VClass& Class, UObject* NativeObject, VShape* Shape, int32 NumFields)
-	: VCell(Context, &Class.GetOrCreateEmergentTypeForNativeConstructorWrapper(Context))
+	: VCell(Context, &Class.GetOrCreateEmergentTypeForNativeConstructorWrapper(Context, Shape))
 	, SelfPlaceholder(0)
 	, NativeObject(Context, NativeObject)
 	, NumFields(NumFields)

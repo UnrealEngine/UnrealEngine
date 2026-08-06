@@ -132,11 +132,25 @@ void VProgram::AddImport(FAllocationContext Context, VNamedType& TypeWithImport)
 		V_DIE_IF_MSG(Cast<UVerseClass>(ImportedType) || Cast<UVerseStruct>(ImportedType), "AddImport should only run for non-Verse imports");
 
 		VClass& Class = TypeWithImport.StaticCast<VClass>();
-		VShape* StructShape = Class.CreateShapeForExistingUStruct(Context);
+		// clang-format off
+		if (Class.NumInherited > 0 && Class.Inherited[0]->GetKind() == VClass::EKind::Class &&
+			Class.Inherited[0]->NativeType.Get() != Struct->GetSuperStruct())
+		// clang-format on
+		{
+			// TODO(SOL-9782): Prefabs always declare their superclass as `entity`, which can be wrong.
+			// When this doesn't match the Blueprint's actual superclass, creating a shape here is also wrong.
+			// Leaving these prefabs out of ShapeMap causes the VM to use the superstruct's shape instead.
+			// This is safe because prefabs are always reflected with no additional members.
+			V_DIE_UNLESS(Class.GetArchetype().NumEntries == 0);
+		}
+		else
+		{
+			VShape* StructShape = Class.CreateShapeForExistingUStruct(Context);
 
-		// Lock while modifying ShapeMap from the main thread
-		FCellUniqueLock Lock(Mutex);
-		ShapeMap.Add(ImportedType, VValue(*StructShape));
+			// Lock while modifying ShapeMap from the main thread
+			FCellUniqueLock Lock(Mutex);
+			ShapeMap.Add(ImportedType, VValue(*StructShape));
+		}
 	}
 
 	// Lock while modifying ImportMap from the main thread
