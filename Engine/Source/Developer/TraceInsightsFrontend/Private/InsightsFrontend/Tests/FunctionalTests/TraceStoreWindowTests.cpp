@@ -299,7 +299,7 @@ TSharedPtr<UE::Trace::FStoreClient> ConnectToStoreClientChecked(FAutomationTestB
 }
 
 // The goal of this test is to verify that a new trace is saved to a changed Trace Store Directory in Unreal Insights
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSessionBrowserStoreDirectoryFileSavedEditorTest, TestNames::GetSessionBrowserTestName() + TEXT("StoreDirectory.FileSaved"), EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSessionBrowserStoreDirectoryFileSavedEditorTest, TestNames::GetSessionBrowserTestName() + TEXT("StoreDirectory.FileSaved"), EAutomationTestFlags::ProgramContext | EAutomationTestFlags::ProductFilter)
 
 bool FSessionBrowserStoreDirectoryFileSavedEditorTest::RunTest(const FString& Parameters)
 {
@@ -353,7 +353,7 @@ bool FSessionBrowserStoreDirectoryFileSavedEditorTest::RunTest(const FString& Pa
 }
 
 // The goal of this test is to verify that it is possible to change the non default Trace Store Directory for Unreal Insights
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSessionBrowserMultipleDirectoryEditorTest, TestNames::GetSessionBrowserTestName() + TEXT("MultipleDirectory"), EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSessionBrowserMultipleDirectoryEditorTest, TestNames::GetSessionBrowserTestName() + TEXT("MultipleDirectory"), EAutomationTestFlags::ProgramContext | EAutomationTestFlags::ProductFilter)
 
 bool FSessionBrowserMultipleDirectoryEditorTest::RunTest(const FString& Parameters)
 {
@@ -402,7 +402,7 @@ bool FSessionBrowserMultipleDirectoryEditorTest::RunTest(const FString& Paramete
 }
 
 // The goal of this test is to verify that it is possible to change the default Trace Store Directory for Unreal Insights
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSessionBrowserStoreDirectoryChangeDefaultDirectoryEditorTest, TestNames::GetSessionBrowserTestName() + TEXT("StoreDirectory.ChangeDefaultDirectory"), EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSessionBrowserStoreDirectoryChangeDefaultDirectoryEditorTest, TestNames::GetSessionBrowserTestName() + TEXT("StoreDirectory.ChangeDefaultDirectory"), EAutomationTestFlags::ProgramContext | EAutomationTestFlags::ProductFilter)
 
 bool FSessionBrowserStoreDirectoryChangeDefaultDirectoryEditorTest::RunTest(const FString& Parameters)
 {
