@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Async/TransactionallySafeMutex.h"
 #include "Misc/ConfigAccessTracking.h"
 
 #include "Containers/ArrayView.h"
@@ -84,8 +85,8 @@ private:
 private:
 	// Use a mutex rather than a critical section for synchronization.  Calls into system libraries, such as windows critical section
 	// functions, are 50 times more expensive on build farm VMs, radically affecting cook times, which this avoids. 
-	mutable UE::FMutex RecordsLock;
-	mutable UE::FMutex ConfigCacheLock;
+	mutable UE::FTransactionallySafeMutex RecordsLock;
+	mutable UE::FTransactionallySafeMutex ConfigCacheLock;
 	TMap<FName, TSet<UE::ConfigAccessTracking::FConfigAccessData>> PackageRecords;
 	TSet<FConfigAccessData> LoadedConfigFiles;
 	TMap<FConfigAccessData, FString> LoadedValues;
