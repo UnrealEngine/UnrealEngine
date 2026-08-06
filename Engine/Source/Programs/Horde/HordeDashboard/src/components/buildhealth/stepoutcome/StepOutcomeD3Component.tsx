@@ -115,10 +115,10 @@ function GenerateD3Table(stepOutcomeTable: StepOutcomeTable, handler: StepOutcom
             topPos = window.innerHeight - tooltipHeight;
         }
 
+        // Positioned with transform so moving the tooltip stays a compositor-only update.
         tooltip
             .style("opacity", 1)
-            .style("left", `${leftPos}px`)
-            .style("top", `${topPos}px`);
+            .style("transform", `translate3d(${leftPos}px, ${topPos}px, 0)`);
     };
 
     let attachTargettedToolTip = (element: HTMLElement, tooltip: d3.Selection<HTMLDivElement, unknown, HTMLElement, any>, tooltipContent: HTMLDivElement) => {
@@ -139,10 +139,10 @@ function GenerateD3Table(stepOutcomeTable: StepOutcomeTable, handler: StepOutcom
             leftPos = rect.left - tooltipWidth - TOOLTIP_SPACER;
         }
 
+        // Positioned with transform so moving the tooltip stays a compositor-only update.
         tooltip
             .style("opacity", 1)
-            .style("left", `${leftPos}px`)
-            .style("top", `${rect.bottom - tooltipHeight}px`);
+            .style("transform", `translate3d(${leftPos}px, ${rect.bottom - tooltipHeight}px, 0)`);
     };
 
     let generateSummaryTooltipRow = (tooltipContent: HTMLDivElement, labelString: string, valueString: string, explanationString?: string) => {
@@ -222,6 +222,9 @@ function GenerateD3Table(stepOutcomeTable: StepOutcomeTable, handler: StepOutcom
         return summaryColorScaleBase(value);
     };
 
+    // Translucent so the highlight can sit above the cells.
+    const rowHighlightTint = theme.isInverted ? "rgba(255, 255, 255, 0.16)" : "rgba(0, 0, 0, 0.09)";
+
     const scaffold = useRef<{
         wrapper: d3.Selection<HTMLDivElement, unknown, null, undefined>;
         table: d3.Selection<HTMLTableElement, unknown, null, undefined>;
@@ -229,16 +232,59 @@ function GenerateD3Table(stepOutcomeTable: StepOutcomeTable, handler: StepOutcom
         theaderrow: d3.Selection<HTMLTableRowElement, unknown, null, undefined>;
         tbody: d3.Selection<HTMLTableSectionElement, unknown, null, undefined>;
         tooltip: d3.Selection<HTMLDivElement, unknown, HTMLElement, any>;
+        rowHighlight: d3.Selection<HTMLDivElement, unknown, null, undefined>;
     } | null>(null);
+
+    // #region -- Row Highlight --
+
+    const rowHighlightState = useRef<{ frame: number; row: HTMLTableRowElement | null; }>({ frame: 0, row: null });
+
+    let applyRowHighlight = () => {
+        const state = rowHighlightState.current;
+        state.frame = 0;
+
+        const overlay = scaffold.current?.rowHighlight;
+        if (!overlay) return;
+
+        const row = state.row;
+        const wrapperNode = scaffold.current?.wrapper.node();
+        if (!row || !row.isConnected || !wrapperNode) {
+            overlay.style("opacity", "0");
+            return;
+        }
+
+        const rowRect = row.getBoundingClientRect();
+        const offsetY = rowRect.top - wrapperNode.getBoundingClientRect().top;
+
+        overlay
+            .style("width", `${rowRect.width}px`)
+            .style("height", `${rowRect.height}px`)
+            .style("transform", `translate3d(0, ${offsetY}px, 0)`)
+            .style("opacity", "1");
+    };
+
+    let queueRowHighlight = (row: HTMLTableRowElement | null) => {
+        const state = rowHighlightState.current;
+        state.row = row;
+        if (!state.frame) {
+            state.frame = requestAnimationFrame(applyRowHighlight);
+        }
+    };
+
+    // #endregion -- Row Highlight --
 
     // Single execution useEffect to create static part of table.
     useEffect(() => {
         if (!containerRef.current || scaffold.current) return;
 
         // Create our base container.
+        // position: relative only, to anchor the row highlight overlay. Deliberately no width
+        // here: a shrink-to-fit wrapper feeds a different containing block to the table-layout:
+        // fixed table below and skews its column widths.
         const wrapper = d3.select(containerRef.current)
             .append("div")
-            .attr("id", "step-outcome-table-container");
+            .attr("id", "step-outcome-table-container")
+            .style("position", "relative");
 
         // Create the table element.
         const table = wrapper.append("table")
@@ -261,6 +307,10 @@ function GenerateD3Table(stepOutcomeTable: StepOutcomeTable, handler: StepOutcom
             .append("div")
             .attr("class", "d3-tooltip")
             .style("position", "absolute")
+            .style("top", "0")
+            .style("left", "0")
+            .style("transform", "translate3d(0, 0, 0)")
+            .style("will-change", "transform, opacity")
             .style("pointer-events", "none")
             .style("padding", "6px 12px")
             .style("background", theme.semanticColors.bodyBackground)
@@ -275,10 +325,29 @@ function GenerateD3Table(stepOutcomeTable: StepOutcomeTable, handler: StepOutcom
 
         const theaderrow = thead.append("tr").style("height", "100px");
 
-        scaffold.current = { wrapper, table, thead, theaderrow, tbody, tooltip };
+        // Row hover highlight. z-index 2 puts it above the data cells and the sticky step name column, but below the sticky headers (z-index 3+) so rows never paint over them.
+        const rowHighlight = wrapper.append("div")
+            .attr("class", "step-outcome-row-highlight")
+            .style("position", "absolute")
+            .style("top", "0")
+            .style("left", "0")
+            .style("width", "0px")
+            .style("height", "30px")
+            .style("z-index", "2")
+            .style("pointer-events", "none")
+            .style("background-color", rowHighlightTint)
+            .style("opacity", "0")
+            .style("will-change", "transform, opacity")
+            .style("transform", "translate3d(0, 0, 0)");
+
+        scaffold.current = { wrapper, table, thead, theaderrow, tbody, tooltip, rowHighlight };
 
         return () => {
             d3.selectAll(".d3-tooltip").remove();
+            if (rowHighlightState.current.frame) {
+                cancelAnimationFrame(rowHighlightState.current.frame);
+                rowHighlightState.current = { frame: 0, row: null };
+            }
         };
     }, []);
 
@@ -290,11 +359,16 @@ function GenerateD3Table(stepOutcomeTable: StepOutcomeTable, handler: StepOutcom
             .style("background", theme.semanticColors.bodyBackground)
             .style("color", theme.semanticColors.bodyText)
             .style("border", `1px solid ${modeColors.content}`);
-    }, [theme.semanticColors.bodyBackground, theme.semanticColors.bodyText, modeColors.content]);
+
+        scaffold.current.rowHighlight.style("background-color", rowHighlightTint);
+    }, [theme.semanticColors.bodyBackground, theme.semanticColors.bodyText, modeColors.content, rowHighlightTint]);
 
     // Dependency array use effect for stepOutcomeTable data.
     useEffect(() => {
         if (!containerRef.current || !scaffold.current) return;
+
+        // Rows can be reordered or replaced by this pass, so drop any highlight anchored to them.
+        queueRowHighlight(null);
 
         // First column header; (0,0) - this will be responsible for resetting to step insertion order
         scaffold.current.theaderrow
@@ -567,24 +641,12 @@ function GenerateD3Table(stepOutcomeTable: StepOutcomeTable, handler: StepOutcom
             streamTracker.set(stream, true);
         });
 
-        // Accessability row highlights.
-        rows.on("mouseover", function (_event, _d) {
-            const row = d3.select(this);
-            // color the row (optional)
-            row.style("background-color", theme.semanticColors.bodyBackgroundHovered, "important");
-
-            // also color the sticky step-name cell in this row so it shows the hover
-            row.select("td.step-name")
-                .style("background-color", theme.semanticColors.bodyBackgroundHovered, "important");
+        // Accessability row highlights. The overlay tints the whole row, sticky columns included, so no per-cell background writes are needed here.
+        rows.on("mouseover", function () {
+            queueRowHighlight(this as HTMLTableRowElement);
         })
             .on("mouseout", function () {
-                const row = d3.select(this);
-                // remove row-level inline background
-                row.style("background-color", null);
-
-                // restore the sticky cell background to the normal mode color
-                row.select("td.step-name")
-                    .style("background-color", modeColors.content, "important");
+                queueRowHighlight(null);
             });
 
         // Add the first "step name" column item.
@@ -619,8 +681,6 @@ function GenerateD3Table(stepOutcomeTable: StepOutcomeTable, handler: StepOutcom
                 .style("text-overflow", "ellipsis")
                 .style("box-sizing", "border-box")
                 .on("mouseover", function (_event, stepNameHeader) {
-                    d3.select(this).style("background-color", theme.semanticColors.bodyBackgroundHovered);
-
                     const castedStepNameHeader = stepNameHeader as unknown as StepNameHeader;
                     const tooltipContent = document.createElement("div");
                     tooltipContent.style.paddingLeft = "4px";
@@ -635,7 +695,6 @@ function GenerateD3Table(stepOutcomeTable: StepOutcomeTable, handler: StepOutcom
                 })
                 .on("mouseout", function () {
                     scaffold.current!.tooltip.style("opacity", 0);
-                    d3.select(this).style("background-color", modeColors.content);
                 });
         });
 

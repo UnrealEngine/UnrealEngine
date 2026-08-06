@@ -1104,6 +1104,23 @@ export class StepOutcomeTable {
     }
 
     /**
+     * Each stream's rows must stay contiguous, otherwise the stream header's rowspan covers rows
+     * belonging to other streams and shunts their own stream header into the second column.
+     * @returns Stream id to its first insertion row, for use as a sort group key.
+     */
+    private getStreamOrdinals(): Map<string, number> {
+        const ordinals = new Map<string, number>();
+        for (const header of this.stepNameRowHeaders) {
+            const insertionRow = this.stepRowLookup.get(encodeStepNameFromStepNameHeader(header)) ?? 0;
+            const existing = ordinals.get(header.streamId);
+            if (existing === undefined || insertionRow < existing) {
+                ordinals.set(header.streamId, insertionRow);
+            }
+        }
+        return ordinals;
+    }
+
+    /**
      * Orders table data based on step name.
      * @param ascending True for ascending order; false for descending order.
      */
@@ -1112,7 +1129,13 @@ export class StepOutcomeTable {
         this.sortField = "name";
         this.sortDirectionAsc = ascending;
 
+        // Stream grouping is not affected by sort direction; only the order within a stream flips.
+        const streamOrdinals = this.getStreamOrdinals();
+
         this.stepNameRowHeaders.sort((a, b) => {
+            const aStream = streamOrdinals.get(a.streamId) ?? 0;
+            const bStream = streamOrdinals.get(b.streamId) ?? 0;
+            if (aStream !== bStream) return aStream - bStream;
             if (a.stepName < b.stepName) return ascending ? -1 : 1;
             if (a.stepName > b.stepName) return ascending ? 1 : -1;
             return 0;
@@ -1127,7 +1150,15 @@ export class StepOutcomeTable {
     orderTableDataBySummaryPassRatio(ascending: boolean): void {
         this.sortField = "summary";
         this.sortDirectionAsc = ascending;
+
+        // Stream grouping is not affected by sort direction; only the order within a stream flips.
+        const streamOrdinals = this.getStreamOrdinals();
+
         this.stepNameRowHeaders.sort((a, b) => {
+            const aStream = streamOrdinals.get(a.streamId) ?? 0;
+            const bStream = streamOrdinals.get(b.streamId) ?? 0;
+            if (aStream !== bStream) return aStream - bStream;
+
             let aSummary = this.summaryLookup.get(encodeStepNameFromStepNameHeader(a));
             let bSummary = this.summaryLookup.get(encodeStepNameFromStepNameHeader(b));
 
