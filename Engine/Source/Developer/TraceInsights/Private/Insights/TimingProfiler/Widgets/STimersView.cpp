@@ -43,6 +43,7 @@
 // TraceInsights
 #include "Insights/Common/InsightsAnalytics.h"
 #include "Insights/Common/Utf8FileWriter.h"
+#include "Insights/InsightsManager.h"
 #include "Insights/InsightsStyle.h"
 #include "Insights/Log.h"
 #include "Insights/Table/ViewModels/TableCommands.h"
@@ -57,10 +58,10 @@
 #include "Insights/TimingProfiler/ViewModels/TimingExporter.h"
 #include "Insights/TimingProfiler/Widgets/SFrameTrack.h"
 #include "Insights/TimingProfiler/Widgets/STimersViewTooltip.h"
-#include "Insights/Widgets/SPanelHelpButton.h"
 #include "Insights/TimingProfiler/Widgets/STimerTableRow.h"
 #include "Insights/TimingProfiler/Widgets/STimingProfilerWindow.h"
 #include "Insights/TimingProfilerCommon.h"
+#include "Insights/Widgets/SPanelHelpButton.h"
 #include "Insights/Widgets/STimingView.h"
 
 #include <limits>
@@ -406,6 +407,14 @@ void STimersView::Construct(const FArguments& InArgs)
 						SNew(SImage)
 						.Image(FInsightsStyle::Get().GetBrush("Icons.ZeroCountFilter"))
 					]
+				]
+
+				+ SHorizontalBox::Slot()
+				.Padding(4.0f, 0.0f, 2.0f, 0.0f)
+				.AutoWidth()
+				.VAlign(VAlign_Center)
+				[
+					CreateHelpButton()
 				]
 			]
 
@@ -2526,63 +2535,53 @@ bool STimersView::CanShowColumn(const FName ColumnId) const
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-void STimersView::SetParentTab(const TWeakPtr<SDockTab>& InParentTab)
-{
-	ParentTabWeak = InParentTab;
-	if (FallbackHelpButton.IsValid())
-	{
-		FallbackHelpButton->SetParentTab(InParentTab);
-	}
-}
-
-////////////////////////////////////////////////////////////////////////////////////////////////////
-
 FPanelHelpContent STimersView::GetPanelHelpContent()
 {
 	FPanelHelpContent Content;
 	Content.Title = NSLOCTEXT("InsightsPanelHelp", "Timers_Title", "Timers");
 
-	Content.WhatLines.Add(NSLOCTEXT("InsightsPanelHelp", "Timers_What1", "A table of every timer that ran in the selected time range."));
-	Content.WhatLines.Add(NSLOCTEXT("InsightsPanelHelp", "Timers_What2", "Incl (inclusive) = the timer plus everything it called."));
-	Content.WhatLines.Add(NSLOCTEXT("InsightsPanelHelp", "Timers_What3", "Excl (exclusive) = only the timer's own body."));
-	Content.WhatLines.Add(NSLOCTEXT("InsightsPanelHelp", "Timers_What4", "Count = how many times it ran in the range."));
+	Content.WhatLines.Add(NSLOCTEXT("InsightsPanelHelp", "Timers_What1", "Timers combine multiple timing events in the selected time range. You can sort them by inclusive (<PanelHelp.b>Incl</>) or exclusive (<PanelHelp.b>Excl</>) time duration."));
+	Content.WhatLines.Add(NSLOCTEXT("InsightsPanelHelp", "Timers_What2", "<PanelHelp.b>Incl</> is how much time a timer took, inclusive of its children."));
+	Content.WhatLines.Add(NSLOCTEXT("InsightsPanelHelp", "Timers_What3", "<PanelHelp.b>Excl</> is without its children."));
 
-	Content.WhyLines.Add(NSLOCTEXT("InsightsPanelHelp", "Timers_Why1", "It answers: Where did the time actually go? - ranked, without reading the timeline box by box."));
-	Content.WhyLines.Add(NSLOCTEXT("InsightsPanelHelp", "Timers_Why2", "A small Excl next to a big Incl means the cost is really in the timer's children - that is your cue to open Callees."));
+	Content.WhyLines.Add(NSLOCTEXT("InsightsPanelHelp", "Timers_Why1", "It ranks the cost, so you can find the expensive work quickly."));
+	Content.WhyLines.Add(NSLOCTEXT("InsightsPanelHelp", "Timers_Why2", "A timer with a big <PanelHelp.b>Incl</> and a small <PanelHelp.b>Excl</> means the time was spent in the children, so open the <PanelHelp.b>Callees</> panel."));
+	Content.WhyLines.Add(NSLOCTEXT("InsightsPanelHelp", "Timers_Why3", "A big <PanelHelp.b>Excl</> means the time was spent in that timer, not in the children."));
 
-	Content.Interactions.Add({
-		NSLOCTEXT("InsightsPanelHelp", "Timers_How_SortColumn_Input", "Click a column header"),
-		NSLOCTEXT("InsightsPanelHelp", "Timers_How_SortColumn_Effect", "Sorts by that column.") });
 	Content.Interactions.Add({
 		NSLOCTEXT("InsightsPanelHelp", "Timers_How_ClickRow_Input", "Click a row"),
-		NSLOCTEXT("InsightsPanelHelp", "Timers_How_ClickRow_Effect", "Selects the timer - the Callers and Callees panels follow it.") });
+		NSLOCTEXT("InsightsPanelHelp", "Timers_How_ClickRow_Effect", "Selects the timer. <PanelHelp.b>Callers</> and <PanelHelp.b>Callees</> panels update to show it.") });
+
 	Content.Interactions.Add({
-		NSLOCTEXT("InsightsPanelHelp", "Timers_How_CtrlClick_Input", "Ctrl+Click"),
+		FText::Format(NSLOCTEXT("InsightsPanelHelp", "Timers_How_CtrlClick_Input", "{0}+Click"), GetCtrlKeyLabel()),
 		NSLOCTEXT("InsightsPanelHelp", "Timers_How_CtrlClick_Effect", "Selects several timers to compare.") });
+
 	Content.Interactions.Add({
-		NSLOCTEXT("InsightsPanelHelp", "Timers_How_Filter_Input", "Search box"),
-		NSLOCTEXT("InsightsPanelHelp", "Timers_How_Filter_Effect", "Narrows the list by name.") });
+		NSLOCTEXT("InsightsPanelHelp", "Timers_How_SortColumn_Input", "Click a column"),
+		NSLOCTEXT("InsightsPanelHelp", "Timers_How_SortColumn_Effect", "Sorts by that column.") });
+
 	Content.Interactions.Add({
 		NSLOCTEXT("InsightsPanelHelp", "Timers_How_RightClick_Input", "Right-click a row"),
-		NSLOCTEXT("InsightsPanelHelp", "Timers_How_RightClick_Effect", "More actions, including highlighting the timer's events in the Timing view.") });
+		NSLOCTEXT("InsightsPanelHelp", "Timers_How_RightClick_Effect", "Opens a dropdown menu that allows you to jump to the slowest time the timer ran, highlight it in the <PanelHelp.b>Timing View</> panel, or plot it as a graph.") });
 
-	Content.WorkflowSteps.Add(NSLOCTEXT("InsightsPanelHelp", "Timers_Flow1", "Select a time range in the Timing view (click-drag)."));
-	Content.WorkflowSteps.Add(NSLOCTEXT("InsightsPanelHelp", "Timers_Flow2", "Sort by Incl, descending."));
-	Content.WorkflowSteps.Add(NSLOCTEXT("InsightsPanelHelp", "Timers_Flow3", "Read the top rows. Big Incl with small Excl: open Callees to see which child is the real cost."));
+	Content.WorkflowSteps.Add(NSLOCTEXT("InsightsPanelHelp", "Timers_Flow1", "Select a slow frame from the <PanelHelp.b>Frames</> panel."));
+	Content.WorkflowSteps.Add(NSLOCTEXT("InsightsPanelHelp", "Timers_Flow2", "Sort by <PanelHelp.b>Incl</> descending and read the top rows."));
+	Content.WorkflowSteps.Add(NSLOCTEXT("InsightsPanelHelp", "Timers_Flow3", "Big <PanelHelp.b>Incl</> with small <PanelHelp.b>Excl</>: open <PanelHelp.b>Callees</> to find the real cost. Big <PanelHelp.b>Excl</>: investigate that timer."));
 
-	Content.DocsUrl = TEXT("https://dev.epicgames.com/documentation/en-us/unreal-engine/timing-insights-in-unreal-engine-5");
+	TSharedPtr<FInsightsManager> InsightsManager = FInsightsManager::Get();
+	const bool bUEFN = InsightsManager.IsValid() && InsightsManager->IsInSimplifiedMode();
+	Content.DocsUrl = bUEFN
+		? TEXT("https://dev.epicgames.com/documentation/fortnite/timing-insights-in-fortnite")
+		: TEXT("https://dev.epicgames.com/documentation/en-us/unreal-engine/timing-insights-in-unreal-engine-5");
 	return Content;
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-TSharedRef<SWidget> STimersView::CreateFallbackHelpButton()
+TSharedRef<SWidget> STimersView::CreateHelpButton()
 {
-	SAssignNew(FallbackHelpButton, SPanelHelpButton)
-		.OnGetContent_Static(&STimersView::GetPanelHelpContent)
-		.bVisibleOnlyWhenTabWellHidden(true);
-	FallbackHelpButton->SetParentTab(ParentTabWeak);
-	return FallbackHelpButton.ToSharedRef();
+	return SNew(SPanelHelpButton)
+		.OnGetContent_Static(&STimersView::GetPanelHelpContent);
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -2595,28 +2594,6 @@ void STimersView::ShowColumn(const FName ColumnId)
 	TSharedRef<SWidget> HeaderContentWidget =
 		SNew(STextBlock)
 		.Text(this, &STimersView::GetColumnHeaderText, Column.GetId());
-
-	// The Name column header also hosts the panel help button (visible only while the tab well is hidden).
-	if (Column.GetId() == FTimersViewColumns::NameColumnID)
-	{
-		HeaderContentWidget =
-			SNew(SHorizontalBox)
-
-			+ SHorizontalBox::Slot()
-			.AutoWidth()
-			.VAlign(VAlign_Center)
-			.Padding(FMargin(0.0f, 0.0f, 2.0f, 0.0f))
-			[
-				CreateFallbackHelpButton()
-			]
-
-			+ SHorizontalBox::Slot()
-			.AutoWidth()
-			.VAlign(VAlign_Center)
-			[
-				HeaderContentWidget
-			];
-	}
 
 	SHeaderRow::FColumn::FArguments ColumnArgs;
 	ColumnArgs

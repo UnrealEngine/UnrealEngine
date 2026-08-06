@@ -24,7 +24,6 @@
 class FInsightsSettings;
 class FMenuBuilder;
 class FUICommandList;
-class SDockTab;
 
 namespace UE::Insights
 {
@@ -32,7 +31,6 @@ namespace UE::Insights
 	class FTableColumn;
 	class ITableCellValueSorter;
 	class SAsyncOperationStatus;
-	class SPanelHelpButton;
 	struct FPanelHelpContent;
 }
 
@@ -91,10 +89,7 @@ public:
 	/** Sets the aggregation mode. When it changes, the per-mode set of visible columns is applied. */
 	void SetAggregationMode(ETimerAggregationMode InAggregationMode);
 
-	/** Sets the tab hosting this panel; used by the panel help button to query tab well visibility. */
-	void SetParentTab(const TWeakPtr<SDockTab>& InParentTab);
-
-	/** The content of this panel's help button popover, for the given tree type (Callers or Callees). */
+	/** The content of this panel's help tooltip, for the given tree type (Callers or Callees). */
 	static FPanelHelpContent GetPanelHelpContent(ETreeType InTreeType);
 
 	virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
@@ -170,7 +165,7 @@ private:
 
 	FText GetColumnHeaderText(const FName ColumnId) const;
 
-	TSharedRef<SWidget> CreateFallbackHelpButton();
+	TSharedRef<SWidget> CreateHelpButton();
 
 	TSharedRef<SWidget> TreeViewHeaderRow_GenerateColumnMenu(const FTableColumn& Column);
 
@@ -319,12 +314,6 @@ private:
 
 	/** External scrollbar used to synchronize tree view position. */
 	TSharedPtr<SScrollBar> ExternalScrollbar;
-
-	/** The tab hosting this panel; used by the panel help button to query tab well visibility. */
-	TWeakPtr<SDockTab> ParentTabWeak;
-
-	/** The help button shown in the Name column header while the tab well is hidden. */
-	TSharedPtr<SPanelHelpButton> FallbackHelpButton;
 
 	//////////////////////////////////////////////////
 	// Hovered Column, Hovered Timer Node

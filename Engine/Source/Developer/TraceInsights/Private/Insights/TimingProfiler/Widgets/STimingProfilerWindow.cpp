@@ -298,15 +298,9 @@ TSharedRef<SDockTab> STimingProfilerWindow::SpawnTab_Timers(const FSpawnTabArgs&
 	const TSharedRef<SDockTab> DockTab = SNew(SDockTab)
 		.ShouldAutosize(false)
 		.TabRole(ETabRole::PanelTab)
-		.TabWellContentRight()
-		[
-			MakeTabWellHelpButton(FOnGetPanelHelpContent::CreateStatic(&STimersView::GetPanelHelpContent))
-		]
 		[
 			SAssignNew(TimersView, STimersView)
 		];
-
-	TimersView->SetParentTab(DockTab);
 
 	DockTab->SetOnTabClosed(SDockTab::FOnTabClosedCallback::CreateRaw(this, &STimingProfilerWindow::OnTimersTabClosed));
 	AddOpenTab(DockTab);
@@ -335,15 +329,9 @@ TSharedRef<SDockTab> STimingProfilerWindow::SpawnTab_Callers(const FSpawnTabArgs
 	const TSharedRef<SDockTab> DockTab = SNew(SDockTab)
 		.ShouldAutosize(false)
 		.TabRole(ETabRole::PanelTab)
-		.TabWellContentRight()
-		[
-			MakeTabWellHelpButton(FOnGetPanelHelpContent::CreateStatic(&STimerTreeView::GetPanelHelpContent, STimerTreeView::ETreeType::Callers))
-		]
 		[
 			SAssignNew(CallersTreeView, STimerTreeView, LOCTEXT("CallersTreeViewName", "Callers"), STimerTreeView::ETreeType::Callers)
 		];
-
-	CallersTreeView->SetParentTab(DockTab);
 
 	DockTab->SetOnTabClosed(SDockTab::FOnTabClosedCallback::CreateRaw(this, &STimingProfilerWindow::OnCallersTabClosed));
 	AddOpenTab(DockTab);
@@ -372,15 +360,9 @@ TSharedRef<SDockTab> STimingProfilerWindow::SpawnTab_Callees(const FSpawnTabArgs
 	const TSharedRef<SDockTab> DockTab = SNew(SDockTab)
 		.ShouldAutosize(false)
 		.TabRole(ETabRole::PanelTab)
-		.TabWellContentRight()
-		[
-			MakeTabWellHelpButton(FOnGetPanelHelpContent::CreateStatic(&STimerTreeView::GetPanelHelpContent, STimerTreeView::ETreeType::Callees))
-		]
 		[
 			SAssignNew(CalleesTreeView, STimerTreeView, LOCTEXT("CalleesTreeViewName", "Callees"), STimerTreeView::ETreeType::Callees)
 		];
-
-	CalleesTreeView->SetParentTab(DockTab);
 
 	DockTab->SetOnTabClosed(SDockTab::FOnTabClosedCallback::CreateRaw(this, &STimingProfilerWindow::OnCalleesTabClosed));
 	AddOpenTab(DockTab);
@@ -738,8 +720,8 @@ TSharedRef<SWidget> STimingProfilerWindow::CreateToolbar(TSharedPtr<FExtender> E
 TSharedRef<SWidget> STimingProfilerWindow::CreateHintBar()
 {
 	// Each panel's (?) button explains what the panel shows and how to use it.
-	const FText HintTextPart1 = LOCTEXT("FirstRunHintPart1", "New here? Each panel's");
-	const FText HintTextPart2 = LOCTEXT("FirstRunHintPart2", "button explains what the panel shows and how to use it.");
+	const FText HintTextPart1 = LOCTEXT("FirstRunHintPart1", "New to Timing Insights? Hover over each panel's");
+	const FText HintTextPart2 = LOCTEXT("FirstRunHintPart2", "icon to learn more about it and how to use it.");
 
 	const FText DontShowAgainText = LOCTEXT("FirstRunHintDontShowAgain", "Don't show again");
 
@@ -782,7 +764,7 @@ TSharedRef<SWidget> STimingProfilerWindow::CreateHintBar()
 				.Padding(FMargin(4.0f, 0.0f, 4.0f, 0.0f))
 				[
 					SNew(SImage)
-					.Image(FAppStyle::Get().GetBrush("Icons.Help"))
+					.Image(FAppStyle::Get().GetBrush("Icons.Info"))
 					.ColorAndOpacity(FSlateColor::UseForeground())
 				]
 

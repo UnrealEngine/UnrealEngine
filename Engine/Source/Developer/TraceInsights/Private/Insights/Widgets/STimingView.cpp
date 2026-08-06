@@ -253,43 +253,50 @@ void STimingView::SetParentTab(const TWeakPtr<SDockTab>& InParentTab)
 
 FPanelHelpContent STimingView::GetPanelHelpContent()
 {
-	const bool bUEFN = FInsightsManager::Get()->IsInSimplifiedMode();
-
 	FPanelHelpContent Content;
 	Content.Title = NSLOCTEXT("InsightsPanelHelp", "TimingView_Title", "Timing View");
 
-	Content.WhatLines.Add(bUEFN
-		? NSLOCTEXT("InsightsPanelHelp", "TimingView_What1_UEFN", "Time runs left to right. Each row is a thread of work; tracks marked (*) carry the CSV timing data recorded from your session.")
-		: NSLOCTEXT("InsightsPanelHelp", "TimingView_What1", "Time runs left to right. Each row is a track of timed work - typically one per thread."));
-	Content.WhatLines.Add(NSLOCTEXT("InsightsPanelHelp", "TimingView_What2", "The boxes are timer events. A box drawn under another box ran inside it (nesting = call depth), and a box's width is its inclusive duration - the timer plus everything it called."));
+	Content.WhatLines.Add(NSLOCTEXT("InsightsPanelHelp", "TimingView_What1", "A box is a timing event. Its width is how much time it took."));
+	Content.WhatLines.Add(NSLOCTEXT("InsightsPanelHelp", "TimingView_What2", "Time runs left to right. Each track contains many timing events from one source, usually a thread."));
+	Content.WhatLines.Add(NSLOCTEXT("InsightsPanelHelp", "TimingView_What3", "A timing event displayed below another timing event is running in the scope of the parent timing event."));
 
-	Content.WhyLines.Add(NSLOCTEXT("InsightsPanelHelp", "TimingView_Why1", "It answers: What exactly ran during this spike? What was a slow frame made of? Did several costs pile up in the same frame?"));
-	Content.WhyLines.Add(NSLOCTEXT("InsightsPanelHelp", "TimingView_Why2", "This is the \"escape hatch\" view - the place to confirm, in time order, what the summary panels claim."));
+	Content.WhyLines.Add(NSLOCTEXT("InsightsPanelHelp", "TimingView_Why1", "It shows which timing events occurred in a frame. Use the <PanelHelp.b>Timers</> panel to view the ranked totals."));
+	Content.WhyLines.Add(NSLOCTEXT("InsightsPanelHelp", "TimingView_Why2", "One wide timing event means a single expensive call."));
+	Content.WhyLines.Add(NSLOCTEXT("InsightsPanelHelp", "TimingView_Why3", "Many small timing events side by side mean the cost is spread out."));
 
 	Content.Interactions.Add({
-		NSLOCTEXT("InsightsPanelHelp", "TimingView_How_Click_Input", "Click"),
-		NSLOCTEXT("InsightsPanelHelp", "TimingView_How_Click_Effect", "Selects an event.") });
+		NSLOCTEXT("InsightsPanelHelp", "TimingView_How_Drag_Input", "Click+Drag time ruler"),
+		NSLOCTEXT("InsightsPanelHelp", "TimingView_How_Drag_Effect", "Selects a time range. The <PanelHelp.b>Timers</>, <PanelHelp.b>Callers</> and <PanelHelp.b>Callees</> panels add up their numbers for that range.") });
+
 	Content.Interactions.Add({
-		NSLOCTEXT("InsightsPanelHelp", "TimingView_How_CtrlClick_Input", "Ctrl+Click"),
-		NSLOCTEXT("InsightsPanelHelp", "TimingView_How_CtrlClick_Effect", "Selects the time range spanning from the previously selected event to the clicked one.") });
+		NSLOCTEXT("InsightsPanelHelp", "TimingView_How_Click_Input", "Click a box"),
+		NSLOCTEXT("InsightsPanelHelp", "TimingView_How_Click_Effect", "Selects that timing event.") });
+
 	Content.Interactions.Add({
-		NSLOCTEXT("InsightsPanelHelp", "TimingView_How_Drag_Input", "Click-drag"),
-		NSLOCTEXT("InsightsPanelHelp", "TimingView_How_Drag_Effect", "Selects a time range - the Timers, Callers and Callees panels aggregate over it.") });
+		FText::Format(NSLOCTEXT("InsightsPanelHelp", "TimingView_How_CtrlClick_Input", "{0}+Click a box"), GetCtrlKeyLabel()),
+		NSLOCTEXT("InsightsPanelHelp", "TimingView_How_CtrlClick_Effect", "Selects the time range spanning from the previously selected timer to the clicked one.") });
+
+	Content.Interactions.Add({
+		NSLOCTEXT("InsightsPanelHelp", "TimingView_How_Enter_Input", "Enter"),
+		NSLOCTEXT("InsightsPanelHelp", "TimingView_How_Enter_Effect", "Narrows the selected time range to that timing event.") });
+
 	Content.Interactions.Add({
 		NSLOCTEXT("InsightsPanelHelp", "TimingView_How_F_Input", "F"),
-		NSLOCTEXT("InsightsPanelHelp", "TimingView_How_F_Effect", "Zooms the view to the current selection (the selected event or the selected time range).") });
+		NSLOCTEXT("InsightsPanelHelp", "TimingView_How_F_Effect", "Zooms to the selected timing event or time range.") });
+
 	Content.Interactions.Add({
 		NSLOCTEXT("InsightsPanelHelp", "TimingView_How_Wheel_Input", "Mouse wheel"),
-		NSLOCTEXT("InsightsPanelHelp", "TimingView_How_Wheel_Effect", "Zooms in / out around the mouse cursor.") });
-	Content.Interactions.Add({
-		NSLOCTEXT("InsightsPanelHelp", "TimingView_How_Hover_Input", "Hover"),
-		NSLOCTEXT("InsightsPanelHelp", "TimingView_How_Hover_Effect", "Shows a tooltip with the event's inclusive and exclusive time.") });
+		NSLOCTEXT("InsightsPanelHelp", "TimingView_How_Wheel_Effect", "Zooms around the cursor.") });
 
-	Content.WorkflowSteps.Add(NSLOCTEXT("InsightsPanelHelp", "TimingView_Flow1", "Click-drag across the slow range you found in Frames."));
-	Content.WorkflowSteps.Add(NSLOCTEXT("InsightsPanelHelp", "TimingView_Flow2", "Look for the widest boxes - deepest rows first."));
-	Content.WorkflowSteps.Add(NSLOCTEXT("InsightsPanelHelp", "TimingView_Flow3", "Select the widest event and press F to zoom to it."));
+	Content.WorkflowSteps.Add(NSLOCTEXT("InsightsPanelHelp", "TimingView_Flow1", "Select a slow frame from the <PanelHelp.b>Frames</> panel."));
+	Content.WorkflowSteps.Add(NSLOCTEXT("InsightsPanelHelp", "TimingView_Flow2", "Find the widest timing event on each track: that is where the time went."));
+	Content.WorkflowSteps.Add(NSLOCTEXT("InsightsPanelHelp", "TimingView_Flow3", "Select that timing event and press Enter, then read the <PanelHelp.b>Timers</> and <PanelHelp.b>Callees</> panels to see what it was made of."));
 
-	Content.DocsUrl = TEXT("https://dev.epicgames.com/documentation/en-us/unreal-engine/timing-insights-in-unreal-engine-5");
+	TSharedPtr<FInsightsManager> InsightsManager = FInsightsManager::Get();
+	const bool bUEFN = InsightsManager.IsValid() && InsightsManager->IsInSimplifiedMode();
+	Content.DocsUrl = bUEFN
+		? TEXT("https://dev.epicgames.com/documentation/fortnite/timing-insights-in-fortnite")
+		: TEXT("https://dev.epicgames.com/documentation/en-us/unreal-engine/timing-insights-in-unreal-engine-5");
 	return Content;
 }
 

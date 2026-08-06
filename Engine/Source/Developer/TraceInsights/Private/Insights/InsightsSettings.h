@@ -657,10 +657,10 @@ private:
 	// [Insights.TimingProfiler.FramesView]
 
 	/** If enabled, the upper threshold line is visible.The frame coloring by threshold is enabled regardless of this setting. */
-	bool bShowUpperThresholdLine = false;
+	bool bShowUpperThresholdLine = true;
 
 	/** If enabled, the lower threshold line is visible.The frame coloring by threshold is enabled regardless of this setting. */
-	bool bShowLowerThresholdLine = false;
+	bool bShowLowerThresholdLine = true;
 
 	/**
 	 * The upper threshold for frames.

@@ -37,7 +37,6 @@
 #include "Insights/TimingProfiler/TimingProfilerManager.h"
 #include "Insights/TimingProfiler/UserAnnotationsTimingViewExtender.h"
 #include "Insights/TraceInsightsModule.h"
-#include "Insights/Widgets/SPanelHelpButton.h"
 #include "Insights/TimingProfiler/Tracks/ThreadTimingTrack.h"
 #include "Insights/TimingProfiler/ViewModels/FrameStatsHelper.h"
 #include "Insights/TimingProfiler/ViewModels/FrameTrackHelper.h"
@@ -45,6 +44,7 @@
 #include "Insights/TimingProfiler/Widgets/STimingProfilerWindow.h"
 #include "Insights/TimingProfilerCommon.h"
 #include "Insights/Widgets/SLogView.h"
+#include "Insights/Widgets/SPanelHelpButton.h"
 #include "Insights/Widgets/STimingView.h"
 
 #include <limits>
@@ -180,39 +180,53 @@ void SFrameTrack::SetParentTab(const TWeakPtr<SDockTab>& InParentTab)
 
 FPanelHelpContent SFrameTrack::GetPanelHelpContent()
 {
-	const bool bUEFN = FInsightsManager::Get()->IsInSimplifiedMode();
-
 	FPanelHelpContent Content;
 	Content.Title = NSLOCTEXT("InsightsPanelHelp", "Frames_Title", "Frames");
 
-	Content.WhatLines.Add(NSLOCTEXT("InsightsPanelHelp", "Frames_What1", "One bar per frame, across the whole capture. Bar height is how long that frame took, in milliseconds - taller means slower."));
-	Content.WhatLines.Add(bUEFN
-		? NSLOCTEXT("InsightsPanelHelp", "Frames_What2_UEFN", "Game frames come from the CsvGameFrame scope of your session. Frames slower than the upper threshold (30 fps by default; configurable) are tinted red. The outlined window is the slice of time the Timing view below is currently showing.")
-		: NSLOCTEXT("InsightsPanelHelp", "Frames_What2", "Game and rendering frames are shown as separate series. Frames slower than the upper threshold (30 fps by default; configurable) are tinted red. The outlined window is the slice of time the Timing view below is currently showing."));
+	Content.WhatLines.Add(NSLOCTEXT("InsightsPanelHelp", "Frames_What1", "Each bar is a frame. The taller the bar, the more time that frame took."));
+	Content.WhatLines.Add(NSLOCTEXT("InsightsPanelHelp", "Frames_What2", "When zoomed out, one bar represents several frames and shows the slowest of them."));
+	Content.WhatLines.Add(NSLOCTEXT("InsightsPanelHelp", "Frames_What3", "Game and rendering frames are shown in the same view and either type can be toggled off."));
 
-	Content.WhyLines.Add(bUEFN
-		? NSLOCTEXT("InsightsPanelHelp", "Frames_Why1_UEFN", "It answers: When was my island slow? Was it slow all the time, or in bursts? Which moment should I look at first?")
-		: NSLOCTEXT("InsightsPanelHelp", "Frames_Why1", "It answers: When was my application slow? Was it slow all the time, or in bursts? Which moment should I look at first?"));
-	Content.WhyLines.Add(NSLOCTEXT("InsightsPanelHelp", "Frames_Why2", "It is the map for everything else - you rarely read frames one by one, you use this to pick where to zoom."));
+	Content.WhyLines.Add(NSLOCTEXT("InsightsPanelHelp", "Frames_Why1", "Your frames should be consistently under the lower (green) threshold line for best performance, and never above the upper (red) line."));
+	Content.WhyLines.Add(NSLOCTEXT("InsightsPanelHelp", "Frames_Why2", "A bar much taller than the ones next to it is a hitch, and usually worth clicking first."));
 
 	Content.Interactions.Add({
-		NSLOCTEXT("InsightsPanelHelp", "Frames_How_Hover_Input", "Hover"),
-		NSLOCTEXT("InsightsPanelHelp", "Frames_How_Hover_Effect", "Shows the frame number and its duration.") });
+		NSLOCTEXT("InsightsPanelHelp", "Frames_How_Click_Input", "Click a bar"),
+		NSLOCTEXT("InsightsPanelHelp", "Frames_How_Click_Effect", "Selects that frame and centers the <PanelHelp.b>Timing View</> panel on it with that frame's time range selected.") });
+
 	Content.Interactions.Add({
-		NSLOCTEXT("InsightsPanelHelp", "Frames_How_Click_Input", "Click a frame"),
-		NSLOCTEXT("InsightsPanelHelp", "Frames_How_Click_Effect", "Selects that frame's time range and centers the Timing view on it. (Enable \"Auto Zoom on Frame Selection\" in this track's context menu to also zoom.)") });
+		NSLOCTEXT("InsightsPanelHelp", "Frames_How_ShiftClick_Input", "Shift+Click bars"),
+		NSLOCTEXT("InsightsPanelHelp", "Frames_How_ShiftClick_Effect", "Selects a time range spanning multiple frames.") });
+
+	Content.Interactions.Add({
+		NSLOCTEXT("InsightsPanelHelp", "Frames_How_Hover_Input", "Hover a bar"),
+		NSLOCTEXT("InsightsPanelHelp", "Frames_How_Hover_Effect", "Shows the frame number, when it started, how long it took, and the frame rate.") });
+
+	Content.Interactions.Add({
+		NSLOCTEXT("InsightsPanelHelp", "Frames_How_Drag_Input", "Click+Drag"),
+		NSLOCTEXT("InsightsPanelHelp", "Frames_How_Drag_Effect", "Drags the view sideways.") });
+
 	Content.Interactions.Add({
 		NSLOCTEXT("InsightsPanelHelp", "Frames_How_Wheel_Input", "Mouse wheel"),
-		NSLOCTEXT("InsightsPanelHelp", "Frames_How_Wheel_Effect", "Zooms the track in / out.") });
+		NSLOCTEXT("InsightsPanelHelp", "Frames_How_Wheel_Effect", "Zooms horizontally.") });
+
 	Content.Interactions.Add({
-		NSLOCTEXT("InsightsPanelHelp", "Frames_How_Drag_Input", "Click-drag"),
-		NSLOCTEXT("InsightsPanelHelp", "Frames_How_Drag_Effect", "Pans through the capture.") });
+		NSLOCTEXT("InsightsPanelHelp", "Frames_How_ShiftWheel_Input", "Shift+Mouse wheel"),
+		NSLOCTEXT("InsightsPanelHelp", "Frames_How_ShiftWheel_Effect", "Stretches or compresses the bar heights.") });
 
-	Content.WorkflowSteps.Add(NSLOCTEXT("InsightsPanelHelp", "Frames_Flow1", "Scan for tall (red) bars - those are your hitches."));
-	Content.WorkflowSteps.Add(NSLOCTEXT("InsightsPanelHelp", "Frames_Flow2", "Click the tallest one."));
-	Content.WorkflowSteps.Add(NSLOCTEXT("InsightsPanelHelp", "Frames_Flow3", "Read the Timers panel, now scoped to what you are looking at."));
+	Content.Interactions.Add({
+		NSLOCTEXT("InsightsPanelHelp", "Frames_How_Rmb_Input", "Right-click"),
+		NSLOCTEXT("InsightsPanelHelp", "Frames_How_Rmb_Effect", "Opens a dropdown menu that allows you to change threshold lines.") });
 
-	Content.DocsUrl = TEXT("https://dev.epicgames.com/documentation/en-us/unreal-engine/timing-insights-in-unreal-engine-5");
+	Content.WorkflowSteps.Add(NSLOCTEXT("InsightsPanelHelp", "Frames_Flow1", "Zoom out until the whole capture fits, so the slow frames stand out."));
+	Content.WorkflowSteps.Add(NSLOCTEXT("InsightsPanelHelp", "Frames_Flow2", "Click the tallest bar. The <PanelHelp.b>Timing View</> and <PanelHelp.b>Timers</> panels show that frame."));
+	Content.WorkflowSteps.Add(NSLOCTEXT("InsightsPanelHelp", "Frames_Flow3", "Sort by <PanelHelp.b>Incl</> in the <PanelHelp.b>Timers</> panel to see where its time went."));
+
+	TSharedPtr<FInsightsManager> InsightsManager = FInsightsManager::Get();
+	const bool bUEFN = InsightsManager.IsValid() && InsightsManager->IsInSimplifiedMode();
+	Content.DocsUrl = bUEFN
+		? TEXT("https://dev.epicgames.com/documentation/fortnite/timing-insights-in-fortnite")
+		: TEXT("https://dev.epicgames.com/documentation/en-us/unreal-engine/timing-insights-in-unreal-engine-5");
 	return Content;
 }
 

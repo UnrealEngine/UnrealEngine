@@ -123,7 +123,22 @@ void FInsightsStyle::FStyle::Initialize()
 	Set("AppIconPadding.Small", FMargin(4.0f, 4.0f, 0.0f, 0.0f));
 
 	// Opaque, rounded backing for the panel help button, for hosts that paint custom content behind it.
-	Set("PanelHelp.Background", new FSlateRoundedBoxBrush(FStyleColors::Panel, 4.0f));
+	Set("PanelHelp.Background", new FSlateRoundedBoxBrush(FStyleColors::Secondary, 4.0f));
+
+	Set("PanelHelp.KeybindBorder", new FSlateRoundedBoxBrush(FStyleColors::Transparent, 4.0f, FStyleColors::Foreground, 1.0f));
+	Set("PanelHelp.KeybindText", FTextBlockStyle(NormalText)
+		.SetFont(FAppStyle::Get().GetFontStyle("SmallFont"))
+		.SetColorAndOpacity(FStyleColors::Foreground));
+	Set("PanelHelp.PromptText", FTextBlockStyle(NormalText)
+		.SetFont(FAppStyle::Get().GetFontStyle("SmallFont"))
+		.SetColorAndOpacity(FStyleColors::Foreground));
+	Set("PanelHelp.TitleText", FTextBlockStyle(NormalText)
+		.SetFont(DEFAULT_FONT("Black", 12))
+		.SetColorAndOpacity(FStyleColors::White));
+	Set("PanelHelp.b", FTextBlockStyle(NormalText)
+		.SetFont(FAppStyle::Get().GetFontStyle("NormalFontBold")));
+	Set("PanelHelp.i", FTextBlockStyle(NormalText)
+		.SetFont(FAppStyle::Get().GetFontStyle("NormalFontItalic")));
 
 	//////////////////////////////////////////////////
 	// Session Info
