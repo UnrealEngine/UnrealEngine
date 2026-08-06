@@ -3032,7 +3032,6 @@ void IRigVMEditorAssetInterface::ReplaceDeprecatedNodes()
 void IRigVMEditorAssetInterface::PreDuplicate(FObjectDuplicationParameters& DupParams)
 {
 	PreDuplicateSuper(DupParams);
-	GetRigVMClient()->HandlePreDuplicate();
 
 	// look for graphs which are no longer reachable and remove them. this can happen in case
 	// one of the default sub objects got renamed.
@@ -3072,6 +3071,9 @@ void IRigVMEditorAssetInterface::PostDuplicate(bool bDuplicateForPIE)
 	// note: how to know if we have corrected everything?
 	// ans: check the reference viewer for the duplicated BP and make sure that the original BP does not appear in there
 	
+	// Must precede PostDuplicateSuper, which empties a Blueprint host's function store; harmless elsewhere.
+	GetRigVMClient()->CaptureDuplicateSourceLibraryPath();
+
 	{
 		// pause compilation because we need to patch some stuff first
 		TGuardValue<bool> CompilingGuard(bIsCompiling, true);

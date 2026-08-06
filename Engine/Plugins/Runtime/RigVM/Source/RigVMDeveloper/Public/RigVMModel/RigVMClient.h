@@ -1,4 +1,4 @@
-// Copyright Epic Games, Inc. All Rights Reserved.
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -333,8 +333,9 @@ public:
 	UE_API FRigVMClientPatchResult PatchPinDefaultValues();
 
 	// Shared duplicate/rename entry points for all client hosts.
-	// On the SOURCE, before duplication: captures function host + library paths.
-	UE_API void HandlePreDuplicate();
+	// Only a Blueprint host needs this: call on the COPY before PostDuplicateSuper empties its function
+	// store. Hosts that skip it keep a populated store for HandlePostDuplicate to derive from.
+	UE_API void CaptureDuplicateSourceLibraryPath();
 	// On the COPY, after duplication: re-GUIDs functions and remaps stored identifier paths. No-op for PIE.
 	UE_API void HandlePostDuplicate(bool bDuplicateForPIE);
 	// After rename/move: remaps stored identifier paths only; function identities are preserved.
@@ -440,13 +441,9 @@ public:
 	bool bDefaultModelCanBeRemoved;
 	bool bSuspendModelNotificationsForOthers;
 private:
-	// Captured on the source by HandlePreDuplicate. Transient: copied by duplication (so the
-	// capture travels source -> copy) but never saved to disk.
-	UPROPERTY(transient)
-	FSoftObjectPath PreDuplicateHostPath;
-
-	UPROPERTY(transient)
-	FSoftObjectPath PreDuplicateFunctionLibraryPath;
+	// The source's function library path, captured on the copy and consumed by HandlePostDuplicate.
+	// Not a UPROPERTY: duplication drops transient members anyway (see FDuplicateDataWriter).
+	FSoftObjectPath DuplicateSourceLibraryPath;
 
 	// While true an identifier remap is in progress; function reference repairs must not run.
 	bool bIsRemappingFunctionIdentifiers = false;
