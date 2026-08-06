@@ -285,4 +285,8 @@ public:
 	UFUNCTION(BlueprintCallable, meta = (Experimental, AICallable), Category = "MVVM")
 	static TArray<FString> ListWidgetViewEvents(UWidgetBlueprint* WidgetBlueprint);
 
+	//~ Begin UToolsetDefinition
+	// Hides CreateViewModel (authors a new asset) when the host is restricted.
+	virtual TArray<FName> GetToolsToHide(const TSharedRef<UE::ToolsetRegistry::IToolsetPermissionProvider>& Provider) const override;
+	//~ End UToolsetDefinition
 };

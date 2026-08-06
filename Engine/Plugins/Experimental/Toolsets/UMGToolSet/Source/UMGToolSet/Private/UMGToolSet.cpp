@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "UMGToolSet.h"
+#include "ToolsetRegistry/ToolsetPermissionProvider.h"
 #include "Animation/WidgetAnimation.h"
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/AssetRegistryModule.h"
@@ -619,6 +620,21 @@ static void CollectReferencedMembers(UWidgetBlueprint* BP, UClass* OldClass, FNa
 }
 } // Private namespace
 
+
+TArray<FName> UUMGToolSet::GetToolsToHide(const TSharedRef<UE::ToolsetRegistry::IToolsetPermissionProvider>& Provider) const
+{
+	if (!Provider->IsRestricted())
+	{
+		return {};
+	}
+
+	// Both are Blueprint-graph authoring affordances - variable exposure and delegate event nodes -
+	// that a restricted host shouldn't offer.
+	return {
+		GET_FUNCTION_NAME_CHECKED(UUMGToolSet, ToggleWidgetAsVariable),
+		GET_FUNCTION_NAME_CHECKED(UUMGToolSet, BindToEventProperty)
+	};
+}
 
 // ============================================================================
 // Creation

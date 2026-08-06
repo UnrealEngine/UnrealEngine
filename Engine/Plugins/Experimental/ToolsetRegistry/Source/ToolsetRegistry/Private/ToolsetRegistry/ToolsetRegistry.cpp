@@ -382,4 +382,32 @@ namespace UE::ToolsetRegistry
 		}
 		return nullptr;
 	}
+
+	bool FToolsetRegistry::RegisterToolsetPermissionProvider(const TSharedRef<IToolsetPermissionProvider>& Provider)
+	{
+		if (PermissionProviders.Contains(Provider))
+		{
+			UE_LOGF(LogToolsetRegistry, Warning, "Permission provider already registered");
+			return false;
+		}
+		
+		PermissionProviders.Add(Provider);
+		return true;
+	}
+
+	bool FToolsetRegistry::UnregisterToolsetPermissionProvider(const TSharedRef<IToolsetPermissionProvider>& Provider)
+	{
+		if (PermissionProviders.RemoveSingle(Provider) == 0)
+		{
+			UE_LOGF(LogToolsetRegistry, Warning, "Permission provider not registered");
+			return false;
+		}
+		
+		return true;
+	}
+
+	const TArray<TSharedRef<IToolsetPermissionProvider>>& FToolsetRegistry::GetToolsetPermissionProviders() const
+	{
+		return PermissionProviders;
+	}
 }

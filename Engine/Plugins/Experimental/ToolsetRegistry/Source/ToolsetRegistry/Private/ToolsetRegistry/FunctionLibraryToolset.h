@@ -58,11 +58,8 @@ namespace UE::ToolsetRegistry
 		UE_API virtual TFuture<TValueOrError<FString, FString>> ExecuteToolInternal(
 			const FString& ToolName, const FString& JsonInput) override;
 
-		// Returns the JSON schema for the toolset
-		virtual FString GetJsonSchemaInternal() const override
-		{
-			return Entry.JsonSchema;
-		}
+		// Returns the JSON schema for the toolset, minus any tools the definition withholds.
+		UE_API virtual FString GetJsonSchemaInternal() const override;
 
 		virtual const FToolsetManifestEntry* GetManifestEntry() const override
 		{
@@ -83,6 +80,11 @@ namespace UE::ToolsetRegistry
 
 		// Map of valid tool names to tool call objects.
 		TMap<FString, TSharedPtr<FObjectFunctionToolCall>> Tools;
+
+		// Tools the wrapped definition currently withholds, unioned across every registered
+		// permission provider. The answer depends on live host state, so it is asked for fresh
+		// on every call rather than cached.
+		UE_API TArray<FName> GetToolsToHide() const;
 
 		// Build the Tools map from Entry.Tools, resolving each FName key to a UFunction* via
 		// the toolset class.

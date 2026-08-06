@@ -569,4 +569,10 @@ public:
 	 */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "UMG|Lifecycle")
 	static bool CompileWidgetBlueprint(UWidgetBlueprint* WidgetBlueprint);
+
+	//~ Begin UToolsetDefinition
+	// Hides the Blueprint-graph authoring tools (widget-variable toggling, delegate binding)
+	// when the host is restricted.
+	virtual TArray<FName> GetToolsToHide(const TSharedRef<UE::ToolsetRegistry::IToolsetPermissionProvider>& Provider) const override;
+	//~ End UToolsetDefinition
 };

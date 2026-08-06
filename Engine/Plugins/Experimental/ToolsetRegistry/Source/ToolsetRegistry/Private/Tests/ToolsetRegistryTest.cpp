@@ -805,6 +805,186 @@ namespace UE::ToolsetRegistry
 		return true;
 	}
 
+	// Settable test double for IToolsetPermissionProvider. Defaults to unrestricted with no
+	// granted roles, i.e. inert.
+	class FFakeToolsetPermissionProvider : public IToolsetPermissionProvider
+	{
+	public:
+		TSet<FString> Roles;
+		bool bRestricted = false;
+
+		virtual TSet<FString> GetGrantedRoles() const override { return Roles; }
+		virtual bool IsRestricted() const override { return bRestricted; }
+	};
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+		FToolsetRegistryTestPermissionProviderRegistrationSuccess,
+		"AIAssistant.ToolsetRegistry.ToolsetPermissionProvider.Registration.Success",
+		ToolsetRegistryTest::Flags);
+
+	bool FToolsetRegistryTestPermissionProviderRegistrationSuccess::RunTest(
+		const FString& UnusedParameters)
+	{
+		TSharedPtr<FToolsetRegistry> Registry = FToolsetRegistryTestFactory::CreateForTesting();
+		TSharedRef<FFakeToolsetPermissionProvider> Provider = MakeShared<FFakeToolsetPermissionProvider>();
+
+		(void)TestTrue(
+			TEXT("RegisterToolsetPermissionProvider_Valid"),
+			Registry->RegisterToolsetPermissionProvider(Provider));
+		(void)TestEqual(
+			TEXT("GetToolsetPermissionProviders_Count"),
+			Registry->GetToolsetPermissionProviders().Num(), 1);
+
+		return true;
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+		FToolsetRegistryTestPermissionProviderRegistrationDuplicate,
+		"AIAssistant.ToolsetRegistry.ToolsetPermissionProvider.Registration.Duplicate",
+		ToolsetRegistryTest::Flags);
+
+	bool FToolsetRegistryTestPermissionProviderRegistrationDuplicate::RunTest(
+		const FString& UnusedParameters)
+	{
+		TSharedPtr<FToolsetRegistry> Registry = FToolsetRegistryTestFactory::CreateForTesting();
+		TSharedRef<FFakeToolsetPermissionProvider> Provider = MakeShared<FFakeToolsetPermissionProvider>();
+		Registry->RegisterToolsetPermissionProvider(Provider);
+
+		// Registering the same instance a second time is a no-op: no duplicate entry, and the
+		// caller is told nothing changed.
+		(void)TestFalse(
+			TEXT("RegisterToolsetPermissionProvider_Duplicate"),
+			Registry->RegisterToolsetPermissionProvider(Provider));
+		(void)TestEqual(
+			TEXT("GetToolsetPermissionProviders_Count"),
+			Registry->GetToolsetPermissionProviders().Num(), 1);
+
+		return true;
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+		FToolsetRegistryTestPermissionProviderRegistrationMultiple,
+		"AIAssistant.ToolsetRegistry.ToolsetPermissionProvider.Registration.Multiple",
+		ToolsetRegistryTest::Flags);
+
+	bool FToolsetRegistryTestPermissionProviderRegistrationMultiple::RunTest(
+		const FString& UnusedParameters)
+	{
+		TSharedPtr<FToolsetRegistry> Registry = FToolsetRegistryTestFactory::CreateForTesting();
+		TSharedRef<FFakeToolsetPermissionProvider> First = MakeShared<FFakeToolsetPermissionProvider>();
+		TSharedRef<FFakeToolsetPermissionProvider> Second = MakeShared<FFakeToolsetPermissionProvider>();
+
+		Registry->RegisterToolsetPermissionProvider(First);
+		Registry->RegisterToolsetPermissionProvider(Second);
+
+		const TArray<TSharedRef<IToolsetPermissionProvider>>& Providers = Registry->GetToolsetPermissionProviders();
+		(void)TestEqual(TEXT("GetToolsetPermissionProviders_Count"), Providers.Num(), 2);
+		(void)TestTrue(TEXT("GetToolsetPermissionProviders_HasFirst"), Providers.Contains(First));
+		(void)TestTrue(TEXT("GetToolsetPermissionProviders_HasSecond"), Providers.Contains(Second));
+
+		return true;
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+		FToolsetRegistryTestPermissionProviderUnregistrationSuccess,
+		"AIAssistant.ToolsetRegistry.ToolsetPermissionProvider.Unregistration.Success",
+		ToolsetRegistryTest::Flags);
+
+	bool FToolsetRegistryTestPermissionProviderUnregistrationSuccess::RunTest(
+		const FString& UnusedParameters)
+	{
+		TSharedPtr<FToolsetRegistry> Registry = FToolsetRegistryTestFactory::CreateForTesting();
+		TSharedRef<FFakeToolsetPermissionProvider> First = MakeShared<FFakeToolsetPermissionProvider>();
+		TSharedRef<FFakeToolsetPermissionProvider> Second = MakeShared<FFakeToolsetPermissionProvider>();
+		Registry->RegisterToolsetPermissionProvider(First);
+		Registry->RegisterToolsetPermissionProvider(Second);
+
+		(void)TestTrue(
+			TEXT("UnregisterToolsetPermissionProvider_Valid"),
+			Registry->UnregisterToolsetPermissionProvider(First));
+
+		const TArray<TSharedRef<IToolsetPermissionProvider>>& Providers = Registry->GetToolsetPermissionProviders();
+		(void)TestEqual(TEXT("GetToolsetPermissionProviders_Count"), Providers.Num(), 1);
+		(void)TestTrue(TEXT("GetToolsetPermissionProviders_StillHasSecond"), Providers.Contains(Second));
+
+		return true;
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+		FToolsetRegistryTestPermissionProviderUnregistrationUnknown,
+		"AIAssistant.ToolsetRegistry.ToolsetPermissionProvider.Unregistration.Unknown",
+		ToolsetRegistryTest::Flags);
+
+	bool FToolsetRegistryTestPermissionProviderUnregistrationUnknown::RunTest(
+		const FString& UnusedParameters)
+	{
+		TSharedPtr<FToolsetRegistry> Registry = FToolsetRegistryTestFactory::CreateForTesting();
+		TSharedRef<FFakeToolsetPermissionProvider> Registered = MakeShared<FFakeToolsetPermissionProvider>();
+		TSharedRef<FFakeToolsetPermissionProvider> NeverRegistered = MakeShared<FFakeToolsetPermissionProvider>();
+		Registry->RegisterToolsetPermissionProvider(Registered);
+
+		(void)TestFalse(
+			TEXT("UnregisterToolsetPermissionProvider_Unknown"),
+			Registry->UnregisterToolsetPermissionProvider(NeverRegistered));
+		(void)TestEqual(
+			TEXT("GetToolsetPermissionProviders_Count"),
+			Registry->GetToolsetPermissionProviders().Num(), 1);
+
+		return true;
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+		FToolsetRegistryTestPermissionProviderReregistration,
+		"AIAssistant.ToolsetRegistry.ToolsetPermissionProvider.Registration.AfterUnregister",
+		ToolsetRegistryTest::Flags);
+
+	bool FToolsetRegistryTestPermissionProviderReregistration::RunTest(
+		const FString& UnusedParameters)
+	{
+		TSharedPtr<FToolsetRegistry> Registry = FToolsetRegistryTestFactory::CreateForTesting();
+		TSharedRef<FFakeToolsetPermissionProvider> Provider = MakeShared<FFakeToolsetPermissionProvider>();
+		Registry->RegisterToolsetPermissionProvider(Provider);
+		Registry->UnregisterToolsetPermissionProvider(Provider);
+
+		// Unregistering doesn't poison the instance: it can be registered again.
+		(void)TestTrue(
+			TEXT("RegisterToolsetPermissionProvider_AfterUnregister"),
+			Registry->RegisterToolsetPermissionProvider(Provider));
+		(void)TestEqual(
+			TEXT("GetToolsetPermissionProviders_Count"),
+			Registry->GetToolsetPermissionProviders().Num(), 1);
+
+		return true;
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+		FToolsetRegistryTestPermissionProviderValuesRoundTrip,
+		"AIAssistant.ToolsetRegistry.ToolsetPermissionProvider.Values.RoundTrip",
+		ToolsetRegistryTest::Flags);
+
+	bool FToolsetRegistryTestPermissionProviderValuesRoundTrip::RunTest(
+		const FString& UnusedParameters)
+	{
+		TSharedPtr<FToolsetRegistry> Registry = FToolsetRegistryTestFactory::CreateForTesting();
+		TSharedRef<FFakeToolsetPermissionProvider> Provider = MakeShared<FFakeToolsetPermissionProvider>();
+		Provider->Roles = { TEXT("Foo"), TEXT("Bar") };
+		Provider->bRestricted = true;
+		Registry->RegisterToolsetPermissionProvider(Provider);
+
+		// Fetch it back out of the registry and confirm the reference is live, not a copy or a
+		// stale snapshot taken at registration time.
+		const TArray<TSharedRef<IToolsetPermissionProvider>>& Providers = Registry->GetToolsetPermissionProviders();
+		(void)TestEqual(TEXT("GetToolsetPermissionProviders_Count"), Providers.Num(), 1);
+		const TSharedRef<IToolsetPermissionProvider>& Fetched = Providers[0];
+
+		(void)TestTrue(TEXT("IsRestricted_RoundTrip"), Fetched->IsRestricted());
+		(void)TestEqual(TEXT("GetGrantedRoles_RoundTrip_Count"), Fetched->GetGrantedRoles().Num(), 2);
+		(void)TestTrue(TEXT("GetGrantedRoles_RoundTrip_HasFoo"), Fetched->GetGrantedRoles().Contains(TEXT("Foo")));
+		(void)TestTrue(TEXT("GetGrantedRoles_RoundTrip_HasBar"), Fetched->GetGrantedRoles().Contains(TEXT("Bar")));
+
+		return true;
+	}
+
 	BEGIN_DEFINE_SPEC(
 		FToolsetRegistryFilterSpec,
 		"AIAssistant.ToolsetRegistry.ToolsetRegistry.Filters",

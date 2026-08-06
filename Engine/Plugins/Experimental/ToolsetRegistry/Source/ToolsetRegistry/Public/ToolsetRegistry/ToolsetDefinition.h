@@ -6,6 +6,7 @@
 #include "Templates/ValueOrError.h"
 
 #include "ToolsetRegistry/ToolAccessMode.h"
+#include "ToolsetRegistry/ToolsetPermissionProvider.h"
 
 #include "ToolsetDefinition.generated.h"
 
@@ -32,6 +33,14 @@ public:
 	virtual FString GetToolsetVersion() const
 	{
 		return FString(TEXT("1.0"));
+	}
+
+	// Bare tool names (UFUNCTION names) to hide from the agent right now, given one registered
+	// permission provider. Default: none. Called once per provider registered with
+	// FToolsetRegistry; overrides that don't care about permissions can ignore the parameter.
+	virtual TArray<FName> GetToolsToHide(const TSharedRef<UE::ToolsetRegistry::IToolsetPermissionProvider>& Provider) const
+	{
+		return {};
 	}
 
 #if WITH_EDITOR

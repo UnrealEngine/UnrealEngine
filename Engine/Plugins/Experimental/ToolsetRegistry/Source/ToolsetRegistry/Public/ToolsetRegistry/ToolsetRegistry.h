@@ -12,6 +12,7 @@
 
 #include "ToolsetRegistry/Toolset.h"
 #include "ToolsetRegistry/ToolsetJsonConverter.h"
+#include "ToolsetRegistry/ToolsetPermissionProvider.h"
 
 #define UE_API TOOLSETREGISTRY_API
 
@@ -132,6 +133,18 @@ namespace UE::ToolsetRegistry
 		UE_API TSharedPtr<FToolsetJsonConverter> GetConverterForProperty(
 			TNotNull<const FProperty*> Property);
 
+		// Register a permission provider. A restricting host implements IToolsetPermissionProvider
+		// and registers here; toolsets ask about each registered provider through
+		// UToolsetDefinition::GetToolsToHide(Provider). Returns false if this exact provider
+		// (by identity) is already registered.
+		UE_API bool RegisterToolsetPermissionProvider(const TSharedRef<IToolsetPermissionProvider>& Provider);
+
+		// Unregister a previously registered permission provider. Returns false if it wasn't found.
+		UE_API bool UnregisterToolsetPermissionProvider(const TSharedRef<IToolsetPermissionProvider>& Provider);
+
+		// Returns every currently registered permission provider.
+		UE_API const TArray<TSharedRef<IToolsetPermissionProvider>>& GetToolsetPermissionProviders() const;
+
 	private:
 		UE_API FToolsetRegistry();
 
@@ -158,6 +171,9 @@ namespace UE::ToolsetRegistry
 
 		// The set of registered converters.
 		TMap<FString, TSharedPtr<FToolsetJsonConverter>> JsonConverters;
+
+		// The set of registered permission providers.
+		TArray<TSharedRef<IToolsetPermissionProvider>> PermissionProviders;
 
 		// Callbacks to be called when the toolset registry changes.
 		FOnToolsetRegistryChanged OnToolsetRegistryChanged;

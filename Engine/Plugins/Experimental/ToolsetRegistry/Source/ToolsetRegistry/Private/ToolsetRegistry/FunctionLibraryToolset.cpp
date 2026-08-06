@@ -11,6 +11,7 @@
 #include "ToolsetRegistry/Module.h"
 #include "ToolsetRegistry/ObjectFunctionToolCall.h"
 #include "ToolsetRegistry/ToolsetDefinition.h"
+#include "ToolsetRegistry/ToolsetRegistry.h"
 #include "ToolsetRegistry/ValueOrErrorFuture.h"
 
 namespace UE::ToolsetRegistry
@@ -46,6 +47,86 @@ namespace UE::ToolsetRegistry
 		}
 
 		return ToolsetInterface->GetToolsetVersion();
+	}
+
+	TArray<FName> FFunctionLibraryToolset::GetToolsToHide() const
+	{
+		const TStrongObjectPtr<UClass> Toolset = ToolsetClass.Pin();
+		if (!Toolset)
+		{
+			return {};
+		}
+
+		const UToolsetDefinition* Definition = Cast<UToolsetDefinition>(Toolset.Get()->GetDefaultObject());
+		if (!ensure(Definition))
+		{
+			return {};
+		}
+
+		FToolsetRegistry* Registry = FToolsetRegistry::Get();
+		if (Registry == nullptr)
+		{
+			// No registry (cooked / no-editor): nothing registered, so nothing to hide.
+			return {};
+		}
+
+		TArray<FName> Hidden;
+		for (const TSharedRef<IToolsetPermissionProvider>& Provider : Registry->GetToolsetPermissionProviders())
+		{
+			for (const FName& ToolName : Definition->GetToolsToHide(Provider))
+			{
+				Hidden.AddUnique(ToolName);
+			}
+		}
+		return Hidden;
+	}
+
+	FString FFunctionLibraryToolset::GetJsonSchemaInternal() const
+	{
+		const TArray<FName> Hidden = GetToolsToHide();
+		if (Hidden.IsEmpty())
+		{
+			// Nothing withheld: hand back the baked schema untouched. This is the default state, so
+			// the parse below only ever runs for a host that restricts something.
+			return Entry.JsonSchema;
+		}
+
+		TSharedPtr<FJsonObject> Object = Internal::JsonStringToJsonObject(Entry.JsonSchema);
+		const TArray<TSharedPtr<FJsonValue>>* SchemaTools = nullptr;
+		if (!Object.IsValid() || !Object->TryGetArrayField(TEXT("tools"), SchemaTools))
+		{
+			return Entry.JsonSchema;
+		}
+
+		TArray<TSharedPtr<FJsonValue>> VisibleTools;
+		for (const TSharedPtr<FJsonValue>& ToolValue : *SchemaTools)
+		{
+			const TSharedPtr<FJsonObject>* ToolObject = nullptr;
+			FString QualifiedName;
+			if (ToolValue->TryGetObject(ToolObject) &&
+				(*ToolObject)->TryGetStringField(TEXT("name"), QualifiedName))
+			{
+				// Schema entries are named "Toolset.Tool"; GetToolsToHide reports bare UFunction names,
+				// so match on the qualified name ending in ".ToolName" rather than splitting it apart.
+				bool bIsHidden = false;
+				for (const FName& HiddenName : Hidden)
+				{
+					if (QualifiedName.EndsWith(TEXT(".") + HiddenName.ToString(), ESearchCase::IgnoreCase))
+					{
+						bIsHidden = true;
+						break;
+					}
+				}
+				if (bIsHidden)
+				{
+					continue;
+				}
+			}
+			VisibleTools.Add(ToolValue);
+		}
+
+		Object->SetArrayField(TEXT("tools"), VisibleTools);
+		return Internal::JsonToString(Object.ToSharedRef());
 	}
 
 	void FFunctionLibraryToolset::GenerateToolCallObjects()
@@ -90,6 +171,14 @@ namespace UE::ToolsetRegistry
 		if (!Toolset)
 		{
 			return FStringValueOrErrorFuture::MakeError(TEXT("Invalid Toolset Class"));
+		}
+
+		// A tool the definition withholds must be indistinguishable from one that does not exist,
+		// so this reports the same error as an unknown name rather than a distinct "hidden" one.
+		if (GetToolsToHide().Contains(FName(*ToolName)))
+		{
+			return FStringValueOrErrorFuture::MakeError(
+				FString::Printf(TEXT("Unknown tool %s"), *ToolName));
 		}
 
 		const TSharedPtr<FObjectFunctionToolCall>* ToolCallPtr = Tools.Find(ToolName);

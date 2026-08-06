@@ -66,6 +66,96 @@ class UFakeToolsetWithNoTools : public UToolsetDefinition
 	GENERATED_BODY()
 };
 
+/** Fake Toolset whose definition withholds one of its two tools. */
+UCLASS(Blueprintable, Hidden)
+class UFakeToolsetWithHiddenTools : public UToolsetDefinition
+{
+	GENERATED_BODY()
+
+public:
+
+	/** Withheld whenever a test names it in ToolsToHide. */
+	UFUNCTION(meta = (AICallable), Category=Fake)
+	static FString HiddenTool(const FString& InString)
+	{
+		return InString;
+	}
+
+	/** Sibling that must stay listed and callable while HiddenTool is withheld. */
+	UFUNCTION(meta = (AICallable), Category=Fake)
+	static FString VisibleTool(const FString& InString)
+	{
+		return InString;
+	}
+
+	// Set by tests. Static because GetToolsToHide is called on the shared class default object;
+	// reset it at the start of each test so state cannot leak between them.
+	static inline TArray<FName> ToolsToHide;
+
+	virtual TArray<FName> GetToolsToHide(const TSharedRef<UE::ToolsetRegistry::IToolsetPermissionProvider>&) const override
+	{
+		return ToolsToHide;
+	}
+};
+
+/**
+ * Fake Toolset whose withheld set depends on which provider is asking, unlike
+ * UFakeToolsetWithHiddenTools above. Covers FFunctionLibraryToolset asking every registered
+ * provider and unioning their answers, rather than assuming exactly one provider exists.
+ */
+UCLASS(Blueprintable, Hidden)
+class UFakeToolsetWithProviderAwareHiddenTools : public UToolsetDefinition
+{
+	GENERATED_BODY()
+
+public:
+
+	/** Withheld for a provider granting the "HidesToolA" role. */
+	UFUNCTION(meta = (AICallable), Category=Fake)
+	static FString ToolA(const FString& InString)
+	{
+		return InString;
+	}
+
+	/** Withheld for a provider granting the "HidesToolB" role. */
+	UFUNCTION(meta = (AICallable), Category=Fake)
+	static FString ToolB(const FString& InString)
+	{
+		return InString;
+	}
+
+	/** Withheld for either provider - covers the union deduplicating an overlapping answer. */
+	UFUNCTION(meta = (AICallable), Category=Fake)
+	static FString SharedTool(const FString& InString)
+	{
+		return InString;
+	}
+
+	/** Never withheld by either provider. */
+	UFUNCTION(meta = (AICallable), Category=Fake)
+	static FString AlwaysVisibleTool(const FString& InString)
+	{
+		return InString;
+	}
+
+	virtual TArray<FName> GetToolsToHide(const TSharedRef<UE::ToolsetRegistry::IToolsetPermissionProvider>& Provider) const override
+	{
+		TArray<FName> Hidden;
+		const TSet<FString> Roles = Provider->GetGrantedRoles();
+		if (Roles.Contains(TEXT("HidesToolA")))
+		{
+			Hidden.Add(GET_FUNCTION_NAME_CHECKED(UFakeToolsetWithProviderAwareHiddenTools, ToolA));
+			Hidden.Add(GET_FUNCTION_NAME_CHECKED(UFakeToolsetWithProviderAwareHiddenTools, SharedTool));
+		}
+		if (Roles.Contains(TEXT("HidesToolB")))
+		{
+			Hidden.Add(GET_FUNCTION_NAME_CHECKED(UFakeToolsetWithProviderAwareHiddenTools, ToolB));
+			Hidden.Add(GET_FUNCTION_NAME_CHECKED(UFakeToolsetWithProviderAwareHiddenTools, SharedTool));
+		}
+		return Hidden;
+	}
+};
+
 static TSharedPtr<FJsonObject> GetFakeToolsetWithNoToolsExpectedSchema();
 
 /** Fake Toolset that has method with TArray parameters. */

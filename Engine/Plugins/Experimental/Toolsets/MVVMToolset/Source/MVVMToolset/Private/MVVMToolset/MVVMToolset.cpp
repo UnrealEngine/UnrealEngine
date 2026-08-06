@@ -33,6 +33,7 @@
 #include "UObject/UObjectGlobals.h"
 
 #include "ToolsetRegistry/ToolsetLibrary.h"
+#include "ToolsetRegistry/ToolsetPermissionProvider.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MVVMToolset)
 
@@ -342,6 +343,17 @@ namespace
               Property.Pop();
           }
       }
+}
+
+TArray<FName> UMVVMToolset::GetToolsToHide(const TSharedRef<UE::ToolsetRegistry::IToolsetPermissionProvider>& Provider) const
+{
+	if (!Provider->IsRestricted())
+	{
+		return {};
+	}
+
+	// CreateViewModel authors a new asset, which a restricted host shouldn't offer.
+	return { GET_FUNCTION_NAME_CHECKED(UMVVMToolset, CreateViewModel) };
 }
 
 void UMVVMToolset::FixupMVVMData(UWidgetBlueprint* WidgetBlueprint)
