@@ -391,15 +391,13 @@ namespace uba
 			bool found = false;
 			SCOPED_WRITE_LOCK(client.m_activeMessagesLock, lock);
 			for (auto m : client.m_activeMessages)
-				found = m == &msg;
+				found |= m == &msg;
 			lock.Leave();
 			if (!found)
 			{
-				if (client.m_isDisconnecting)
-					return false;
 				u16 messageId = u16(headerData[0] << 8) | u16((*(u32*)(headerData + 1) & 0xff000000) >> 24);
 				u32 messageSize = *(u32*)(headerData + 1) & 0x00FFFFFF;
-				return client.m_logger.Error(TC("NetworkClient got receive response body for message that does not exist (Id: %u, Size: %u)"), u32(messageId), messageSize);
+				return client.m_logger.Warning(TC("NetworkClient got receive response body for message that does not exist (Id: %u, Size: %u)"), u32(messageId), messageSize);
 			}
 			msg.m_error = 2;
 		}
