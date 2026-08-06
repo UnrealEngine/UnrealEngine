@@ -18,6 +18,7 @@
 class FPythonScriptPlugin;
 class FPythonScriptRemoteExecution;
 class FPackageReloadedEvent;
+class IPlugin;
 class UContentBrowserFileDataSource;
 class UToolMenu;
 
@@ -184,6 +185,8 @@ private:
 	void OnModuleDirtied(FName InModuleName);
 
 	void OnModulesChanged(FName InModuleName, EModuleChangeReason InModuleChangeReason);
+
+	void OnPluginUnmounted(IPlugin& Plugin);
 
 	void OnContentPathMounted(const FString& InAssetPath, const FString& InFilesystemPath);
 

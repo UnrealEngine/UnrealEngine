@@ -17,6 +17,7 @@
 #include "PyWrapperTypeRegistry.h"
 #include "EngineAnalytics.h"
 #include "Interfaces/IAnalyticsProvider.h"
+#include "Interfaces/IPluginManager.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Logging/MessageLog.h"
 #include "Modules/ModuleManager.h"
@@ -1363,6 +1364,7 @@ bool FPythonScriptPlugin::InitializePython()
 		FPyWrapperTypeRegistry::Get().OnModuleDirtied().AddRaw(this, &FPythonScriptPlugin::OnModuleDirtied);
 		FModuleManager::Get().OnModulesChanged().AddRaw(this, &FPythonScriptPlugin::OnModulesChanged);
 
+		IPluginManager::Get().OnPluginUnmounted().AddRaw(this, &FPythonScriptPlugin::OnPluginUnmounted);
 
 		UE::Tasks::FTask PipTask;
 		// We don't support pip installs in a restrictive environment at the moment.
@@ -1547,6 +1549,8 @@ void FPythonScriptPlugin::ShutdownPython()
 
 	FPyWrapperTypeRegistry::Get().OnModuleDirtied().RemoveAll(this);
 	FModuleManager::Get().OnModulesChanged().RemoveAll(this);
+
+	IPluginManager::Get().OnPluginUnmounted().RemoveAll(this);
 
 	FPackageName::OnContentPathMounted().RemoveAll(this);
 	FPackageName::OnContentPathDismounted().RemoveAll(this);
@@ -2066,6 +2070,16 @@ void FPythonScriptPlugin::OnModulesChanged(FName InModuleName, EModuleChangeReas
 
 	default:
 		break;
+	}
+}
+
+void FPythonScriptPlugin::OnPluginUnmounted(IPlugin& Plugin)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FPythonScriptPlugin::OnPluginUnmounted)
+
+	if (!IsEngineExitRequested())
+	{
+		GetAdditionalPathsInterface().RemoveAdditionalPaths(*Plugin.GetName());
 	}
 }
 
