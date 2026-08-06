@@ -52,6 +52,9 @@ DECLARE_DWORD_ACCUMULATOR_STAT(TEXT("Runtime Compute PSO Hitch Count"), STAT_Run
 DECLARE_DWORD_ACCUMULATOR_STAT(TEXT("Total Precached Graphics PSOs"), STAT_TotalGraphicsPrecachedPSOs, STATGROUP_PipelineStateCache);
 DECLARE_DWORD_ACCUMULATOR_STAT(TEXT("Total Precached Compute PSOs"), STAT_TotalComputePrecachedPSOs, STATGROUP_PipelineStateCache);
 
+DECLARE_DWORD_ACCUMULATOR_STAT(TEXT("PSOs Pending Deletion"), STAT_PSOPendingDeletions, STATGROUP_PipelineStateCache);
+DECLARE_DWORD_ACCUMULATOR_STAT(TEXT("Total PSOs Deleted"), STAT_PSODeletedTotal, STATGROUP_PipelineStateCache);
+
 DECLARE_STATS_GROUP(TEXT("PSOPrecache InFlight"), STATGROUP_PSOPrecacheInFlight, STATCAT_Advanced);
 
 DECLARE_DWORD_ACCUMULATOR_STAT(TEXT("Active Graphics PSO Precache Requests"), STAT_ActiveGraphicsPSOPrecacheRequests, STATGROUP_PSOPrecacheInFlight);
@@ -193,6 +196,14 @@ static TAutoConsoleVariable<int32> CVarPSOEvictionTime(
 	60,
 	TEXT("Time between checks to remove stale objects from the cache. 0 = no eviction (which may eventually OOM...)"),
 	ECVF_RenderThreadSafe
+);
+
+static TAutoConsoleVariable<int32> CVarPSODeletionBatchSize(
+	TEXT("r.PSO.DeletionBatchSize"),
+	0,
+	TEXT("Maximum number of PSOs to delete per deletion call (per cache, per path). A value of 0 turns off the batching (default).\n")
+	TEXT("When set, PSO deletion from eviction and cleanup is spread over multiple frames to avoid hitches."),
+	ECVF_Default | ECVF_RenderThreadSafe
 );
 
 static TAutoConsoleVariable<int32> CVarPSORuntimeCreationHitchThreshold(
@@ -2014,11 +2025,15 @@ public:
 
 		// Synchronously consolidate all caches.
 		ConsolidateThreadedCaches();
-		ProcessDelayedCleanup();
+		ProcessDelayedCleanup(true);
 
-		// call discard twice to clear both the backing and main caches
-		ReleasedEntries = DiscardAndSwap(CurrentMap, BackfillMap);
-		ReleasedEntries += DiscardAndSwap(CurrentMap, BackfillMap);
+		// call discard twice to clear both the backing and main caches.
+		// Force immediate deletion so shutdown fully drains regardless of r.PSO.DeletionBatchSize.
+		ReleasedEntries = DiscardAndSwap(CurrentMap, BackfillMap, true);
+		ReleasedEntries += DiscardAndSwap(CurrentMap, BackfillMap, true);
+
+		// Drain anything previously deferred by batched eviction so nothing is leaked at shutdown.
+		DrainPendingDeletions(true);
 
 		bDiscardAndSwap = false;
 	}
@@ -2042,6 +2057,24 @@ public:
 	int32 NumReleasedEntries() const
 	{
 		return ReleasedEntries;
+	}
+
+	/** 
+	 * Drains PSOs queued for deletion by DiscardAndSwap, spreading the work across frames.
+	 * PendingDeletionQueue should be modified only on the render-thread (see DiscardAndSwap).
+	 * @param bForceImmediate - Set to true to drain the entire queue and block on any in-progress compiles.
+	 */
+	void DrainPendingDeletions(bool bForceImmediate = false)
+	{
+		check(bForceImmediate || IsInRenderingThread());
+		const int32 BatchSize = CVarPSODeletionBatchSize.GetValueOnAnyThread();
+		// PendingDeletionQueue holds retired PSOs from DiscardAndSwap, which should all be complete: a wait is an error.
+		BatchDeletePipelineStates(PendingDeletionQueue, BatchSize, bForceImmediate, /*bUnexpectedWaitIsError*/ true);
+	}
+
+	int32 NumPendingDeletions() const
+	{
+		return PendingDeletionQueue.Num();
 	}
 
 private:
@@ -2360,7 +2393,7 @@ private:
 	}
 
 	template<typename F>
-	void ExecuteImmediateCommand(F&& Functor)
+	static void ExecuteImmediateCommand(F&& Functor)
 	{
 		if (IsInRenderingThread())
 		{
@@ -2381,33 +2414,84 @@ private:
 		}
 	}
 
-	void ProcessDelayedCleanup()
+	// Deletes pipeline states from SourceQueue on the RHI thread. When BatchSize > 0 and !bForceImmediate this deletes at most
+	// BatchSize completed states and leaves still-compiling states in the queue to be retried next call.
+	// bUnexpectedWaitIsError controls the verbosity of the log emitted if WaitCompletion() blocks: retired PSOs from
+	// DiscardAndSwap should always be complete, so a wait there is an error, whereas the DeleteArray path expects to wait.
+	static int32 BatchDeletePipelineStates(TArray<TMyValue>& SourceQueue, int32 BatchSize, bool bForceImmediate, bool bUnexpectedWaitIsError = false)
 	{
-		if (DeleteArray.IsEmpty())
+		if (SourceQueue.IsEmpty())
 		{
-			return;
+			return 0;
 		}
 
-		ExecuteImmediateCommand([DeleteArray = MoveTemp(DeleteArray)](FRHICommandListImmediate& RHICmdList) mutable
-		{
-			for (TMyValue& OldPipelineState : DeleteArray)
-			{
-				// Once in the delayed list this object should not be findable anymore, so the 0 should remain, making this safe
-				OldPipelineState->Verify_NoUse();
+		const bool bBatch = (BatchSize > 0) && !bForceImmediate;
 
-				// Duplicate entries must wait for in progress compiles to complete.
-				// inprogress tasks could also remain in this container and deferred for the next tick.
-				bool bWaited = OldPipelineState->WaitCompletion();
-				UE_CLOGF(bWaited, LogRHI, Log, "Waited on a pipeline compile task while discarding duplicate.");
-				delete OldPipelineState;
+		TArray<TMyValue> Batch;
+		if (bBatch)
+		{
+			for (int32 Index = 0; Index < SourceQueue.Num() && Batch.Num() < BatchSize; )
+			{
+				TMyValue PipelineState = SourceQueue[Index];
+
+				// If the PSO is still compiling, leave it in the queue and retry next call instead of flushing.
+				if (!PipelineState->IsComplete())
+				{
+					++Index;
+					continue;
+				}
+
+				Batch.Add(PipelineState);
+				SourceQueue.RemoveAtSwap(Index, EAllowShrinking::No); // order is irrelevant for deletion
 			}
-		});
+		}
+		else
+		{
+			Batch = MoveTemp(SourceQueue);
+			SourceQueue.Reset();
+		}
+
+		const int32 NumToDelete = Batch.Num();
+		if (NumToDelete > 0)
+		{
+			ExecuteImmediateCommand([Batch = MoveTemp(Batch), bUnexpectedWaitIsError](FRHICommandListImmediate& RHICmdList) mutable
+			{
+				for (TMyValue& OldPipelineState : Batch)
+				{
+					// Once in the delayed list this object should not be findable anymore, so the 0 should remain, making this safe
+					OldPipelineState->Verify_NoUse();
+
+					// In batched mode only completed PSOs reach here, so WaitCompletion() will not block.
+					// In-progress tasks could also remain in this container and deferred for the next tick.
+					bool bWaited = OldPipelineState->WaitCompletion();
+					if (bUnexpectedWaitIsError)
+					{
+						UE_CLOGF(bWaited, LogRHI, Error, "Waited on a pipeline compile task while discarding retired PSOs.");
+					}
+					else
+					{
+						UE_CLOGF(bWaited, LogRHI, Log, "Waited on a pipeline compile task while deleting PSO.");
+					}
+					delete OldPipelineState;
+				}
+
+				// Counted at the actual delete site so the stat reflects real deletions, not enqueues.
+				INC_DWORD_STAT_BY(STAT_PSODeletedTotal, Batch.Num());
+			});
+		}
+
+		return NumToDelete;
 	}
 
-	int32 DiscardAndSwap(FPipelineStateCacheType*& InOutCurrentMap, FPipelineStateCacheType*& InOutBackfillMap)
+	void ProcessDelayedCleanup(bool bForceImmediate = false)
 	{
-		// This should be very fast, if not it's likely eviction time is too high and too 
-		// many items are building up.
+		const int32 BatchSize = CVarPSODeletionBatchSize.GetValueOnAnyThread();
+		BatchDeletePipelineStates(DeleteArray, BatchSize, bForceImmediate);
+	}
+
+	int32 DiscardAndSwap(FPipelineStateCacheType*& InOutCurrentMap, FPipelineStateCacheType*& InOutBackfillMap, bool bForceImmediate = false)
+	{
+		// This should be very fast, if not it's likely eviction time is too high and too many items are building up.
 		SCOPE_TIME_GUARD_MS(TEXT("TrimPiplelineCache"), 0.1);
 
 		// the consolidate should always be run before the DiscardAndSwap.
@@ -2415,18 +2499,30 @@ private:
 		int32 Discarded = InOutBackfillMap->Num();
 		if (Discarded > 0)
 		{
-			ExecuteImmediateCommand([DiscardMap = MoveTemp(*InOutBackfillMap)](FRHICommandListImmediate& RHICmdList) mutable
+			const int32 BatchSize = CVarPSODeletionBatchSize.GetValueOnAnyThread();
+			if (!bForceImmediate && BatchSize > 0 && Discarded > BatchSize)
 			{
-				for (const auto& DiscardIterator : DiscardMap)
+				check(IsInRenderingThread());
+				PendingDeletionQueue.Reserve(PendingDeletionQueue.Num() + Discarded);
+				for (const auto& DiscardIterator : *InOutBackfillMap)
 				{
-					DiscardIterator.Value->Verify_NoUse();
-
-					// Incomplete tasks should be put back to the current map. There should be no incomplete tasks encountered here.
-					bool bWaited = DiscardIterator.Value->WaitCompletion();
-					UE_CLOGF(bWaited, LogRHI, Error, "Waited on a pipeline compile task while discarding retired PSOs.");
-					delete DiscardIterator.Value;
+					PendingDeletionQueue.Add(DiscardIterator.Value);
 				}
-			});
+				InOutBackfillMap->Reset();
+			}
+			else
+			{
+				TArray<TMyValue> ToDelete;
+				ToDelete.Reserve(Discarded);
+				for (const auto& DiscardIterator : *InOutBackfillMap)
+				{
+					ToDelete.Add(DiscardIterator.Value);
+				}
+				InOutBackfillMap->Reset();
+
+				// These retired PSOs should all be complete, so treat a wait as an error.
+				BatchDeletePipelineStates(ToDelete, 0, /*bForceImmediate*/ true, /*bUnexpectedWaitIsError*/ true);
+			}
 		}
 
 		Swap(InOutBackfillMap, InOutCurrentMap);
@@ -2465,6 +2561,9 @@ private:
 	FPipelineStateCacheType* BackfillMap_RenderThread{ &Maps[3] };
 
 	TArray<TMyValue> DeleteArray;
+
+	// Retired PSOs awaiting batched deletion populated by DiscardAndSwap
+	TArray<TMyValue> PendingDeletionQueue;
 
 	FCriticalSection AllThreadsLock;
 	TArray<FPipelineStateCacheType*> AllThreadsPipelineStateCache;
@@ -3014,9 +3113,19 @@ public:
 			SET_DWORD_STAT_FName(TPrecachePipelineCacheDerived::GetPerPriorityCompileStatName((EPSOPrecachePriority)PrecachePriority), PerPriorityCompileCount[PrecachePriority]);
 		}
 
+		// When batching is enabled, limit how many precached PSOs are deleted per call to avoid hitches.
+		const int32 BatchSize = CVarPSODeletionBatchSize.GetValueOnAnyThread();
+		int32 NumDeleted = 0;
+
 		FRWScopeLock WriteLock(PrecachePSOsRWLock, SLT_Write);
 		for (int32 Index = 0; Index < PrecachedPSOsToCleanup.Num(); ++Index)
 		{
+			if (BatchSize > 0 && NumDeleted >= BatchSize)
+			{
+				// Remainder is deferred to subsequent frames.
+				break;
+			}
+
 			uint64 InitializerHash = PrecachedPSOsToCleanup[Index];
 
 			FPrecacheTask* FindResult = PrecachedPSOInitializerData.Find(InitializerHash);
@@ -3047,6 +3156,9 @@ public:
 				{
 					DEC_DWORD_STAT(STAT_PrecachedComputePrecachedPSOsInMemory);
 				}
+
+				INC_DWORD_STAT(STAT_PSODeletedTotal);
+				++NumDeleted;
 
 				PrecachedPSOsToCleanup.RemoveAtSwap(Index);
 				Index--;
@@ -4097,11 +4209,22 @@ void PipelineStateCache::FlushResources()
 	GWorkGraphPipelineCache.FlushResources(bDiscardAndSwap);
 	GGraphicsPipelineCache.FlushResources(bDiscardAndSwap);
 
+	// Drain PSOs deferred by batched eviction
+	GComputePipelineCache.DrainPendingDeletions();
+	GWorkGraphPipelineCache.DrainPendingDeletions();
+	GGraphicsPipelineCache.DrainPendingDeletions();
+
 	check(GPrecacheGraphicsPipelineCache && GPrecacheComputePipelineCache);
 	GPrecacheGraphicsPipelineCache->SetMaxInMemoryPSOs(GPSOPrecacheKeepInMemoryGraphicsMaxNum);
 	GPrecacheComputePipelineCache->SetMaxInMemoryPSOs(GPSOPrecacheKeepInMemoryComputeMaxNum);
 	GPrecacheGraphicsPipelineCache->ProcessDelayedCleanup();
 	GPrecacheComputePipelineCache->ProcessDelayedCleanup();
+
+	// Surface the batched-deletion backlog (sum across caches) so it can be monitored: it must drain,
+	// not grow unbounded. Set once here rather than per-cache to avoid last-writer-wins.
+	const int32 NumPendingDeletions = GGraphicsPipelineCache.NumPendingDeletions() + GComputePipelineCache.NumPendingDeletions() + GWorkGraphPipelineCache.NumPendingDeletions();
+	SET_DWORD_STAT(STAT_PSOPendingDeletions, NumPendingDeletions);
+	CSV_CUSTOM_STAT(PSO, PSOPendingDeletions, NumPendingDeletions, ECsvCustomStatOp::Set);
 
 	FPipelineFileCacheManager::BroadcastNewPSOsDelegate();
 
