@@ -79,6 +79,10 @@
 			"Enabled": true
 		},
 		{
+			"Name": "NavMeshToolset",
+			"Enabled": true
+		},
+		{
 			"Name": "NiagaraToolsets",
 			"Enabled": true
 		},
