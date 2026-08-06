@@ -50,6 +50,7 @@ public class OpenVR : ModuleRules
 			PrivateRuntimeLibraryPaths.Add(DylibDir);
 
 			string DylibPath = Path.Combine(DylibDir, "libopenvr_api.so");
+			PublicDelayLoadDLLs.Add(DylibPath);
 			RuntimeDependencies.Add(DylibPath);
 		}
 	}
