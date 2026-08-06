@@ -550,15 +550,7 @@ void FCurlHttpConnectionPool::ThreadLoop()
 
 void FCurlHttpConnectionPool::CompleteRequest(CURL* Curl, CURLcode* OptionalReturnCode)
 {
-	// Handle race where Cancel command and natural completion both try to remove the handle.
-	// If the handle was already removed (e.g. by Cancel), curl_multi_remove_handle returns CURLM_BAD_EASY_HANDLE.
-	// This is expected in the race condition, so we don't assert on it.
-	const CURLMcode RemoveCode = curl_multi_remove_handle(CurlMulti, Curl);
-	if (RemoveCode != CURLM_OK && RemoveCode != CURLM_BAD_EASY_HANDLE)
-	{
-		AssertMultiCodeOk(RemoveCode);
-	}
-
+	AssertMultiCodeOk(curl_multi_remove_handle(CurlMulti, Curl));
 	void* Request = nullptr;
 	curl_easy_getinfo(Curl, CURLINFO_PRIVATE, &Request);
 	((FCurlHttpRequest*)Request)->OnComplete(OptionalReturnCode ? *OptionalReturnCode : CURLE_OK);
