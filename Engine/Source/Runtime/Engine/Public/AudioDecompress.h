@@ -499,7 +499,9 @@ public:
 
 typedef FAsyncTask<FAsyncAudioDecompressWorker> FAsyncAudioDecompress;
 
-enum class ERealtimeAudioTaskType : uint8
+ENGINE_API bool ShouldUseBackgroundPoolFor_FAsyncRealtimeAudioTask();
+
+enum class UE_DEPRECATED(5.9, "Unused. The audio mixer decodes via FAsyncDecodeWorker in AudioMixerSourceDecode.cpp.") ERealtimeAudioTaskType : uint8
 {
 	/** Parses the wave compressed asset header file info */
 	CompressedInfo,
@@ -511,8 +513,10 @@ enum class ERealtimeAudioTaskType : uint8
 	Procedural
 };
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
 template<class T>
-class FAsyncRealtimeAudioTaskWorker : public FNonAbandonableTask
+class UE_DEPRECATED(5.9, "Unused. The audio mixer decodes via FAsyncDecodeWorker in AudioMixerSourceDecode.cpp.") FAsyncRealtimeAudioTaskWorker : public FNonAbandonableTask
 {
 protected:
 	T* AudioBuffer;
@@ -632,10 +636,8 @@ public:
 	}
 };
 
-ENGINE_API bool ShouldUseBackgroundPoolFor_FAsyncRealtimeAudioTask();
-
 template<class T>
-class FAsyncRealtimeAudioTaskProxy
+class UE_DEPRECATED(5.9, "Unused. The audio mixer decodes via FAsyncDecodeWorker in AudioMixerSourceDecode.cpp.") FAsyncRealtimeAudioTaskProxy
 {
 public:
 	FAsyncRealtimeAudioTaskProxy(T* InAudioBuffer, USoundWave* InWaveData)
@@ -692,3 +694,5 @@ private:
 	FCriticalSection CritSect;
 	FAsyncTask<FAsyncRealtimeAudioTaskWorker<T>>* Task;
 };
+
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
