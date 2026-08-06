@@ -56,6 +56,9 @@ namespace Chaos::Softs
 
 		CHAOS_API TArray<TArray<int32>> GetConstraintsArray() const;
 
+		// Converts plain per-vertex stiffness values into the per-element moduli this constraint consumes, averaging each triangle's corners.
+		static CHAOS_API TArray<FSolverReal> MakeElementStiffnessFromVertexStiffness(const TArray<TVector<int32, 3>>& InMesh, const TArray<FSolverReal>& PerVertexStiffness);
+
 		CHAOS_API void AddHyperelasticResidualAndHessian(const FSolverParticlesRange& Particles, const int32 ElementIndex, const int32 ElementIndexLocal, const FSolverReal Dt, TVec3<FSolverReal>& ParticleResidual, Chaos::PMatrix<FSolverReal, 3, 3>& ParticleHessian);
 
 	protected:

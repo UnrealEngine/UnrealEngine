@@ -7,14 +7,16 @@ namespace Chaos::Softs
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 FGaussSeidelParticleSphereRepulsionConstraints::FGaussSeidelParticleSphereRepulsionConstraints(FSolverReal InRadius, FSolverReal InStiffness, const FSolverParticles& InParticles, const FDeformableXPBDWeightedSpringConstraintParams& InParams)
+	: FGaussSeidelParticleSphereRepulsionConstraints(InRadius, InStiffness, FSolverParticlesRange(InParticles), InParams)
+{
+}
+
+FGaussSeidelParticleSphereRepulsionConstraints::FGaussSeidelParticleSphereRepulsionConstraints(FSolverReal InRadius, FSolverReal InStiffness, const FSolverParticlesRange& InParticles, const FDeformableXPBDWeightedSpringConstraintParams& InParams)
 	: Radius(InRadius), Stiffness(InStiffness)
 {
-	const TArrayCollectionArray<FPAndInvM>& PAndInvM = InParticles.GetPAndInvM();
-	ReferencePositions.SetNum(PAndInvM.Num());
-	for (int32 Index = 0; Index < PAndInvM.Num(); ++Index)
-	{
-		ReferencePositions[Index] = PAndInvM[Index].P;
-	}
+	// At construction time the range's X positions are the reference pose.
+	const TConstArrayView<FSolverVec3> Positions = InParticles.XArray();
+	ReferencePositions = TArray<FSolverVec3>(Positions.GetData(), Positions.Num());
 }
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
@@ -60,6 +62,11 @@ void FGaussSeidelParticleSphereRepulsionConstraints::Init(const FSolverParticles
 }
 
 void FGaussSeidelParticleSphereRepulsionConstraints::UpdateSphereRepulsionConstraints(const FSolverParticles& Particles, const TArray<int32>& SurfaceVertices, const TArray<int32>& ComponentIndex)
+{
+	UpdateSphereRepulsionConstraints(FSolverParticlesRange(Particles), SurfaceVertices, ComponentIndex);
+}
+
+void FGaussSeidelParticleSphereRepulsionConstraints::UpdateSphereRepulsionConstraints(const FSolverParticlesRange& Particles, const TArray<int32>& SurfaceVertices, const TArray<int32>& ComponentIndex)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(STAT_GaussSeidelSphereRepulsionConstraints);
 	Constraints.Reset();

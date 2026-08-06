@@ -81,6 +81,17 @@ void FXPBDSpringConstraints::InitColor(const SolverParticlesOrRange& Particles)
 template CHAOS_API void FXPBDSpringConstraints::InitColor(const FSolverParticles& Particles);
 template CHAOS_API void FXPBDSpringConstraints::InitColor(const FSolverParticlesRange& Particles);
 
+void FXPBDSpringConstraints::AppendWeightedSpringRows(TArray<Spring::FWeightedSpringRow>& OutRows)
+{
+	Stiffness.ApplyXPBDValues(MaxStiffness);
+	OutRows.Reserve(OutRows.Num() + Constraints.Num());
+	for (int32 ConstraintIndex = 0; ConstraintIndex < Constraints.Num(); ++ConstraintIndex)
+	{
+		const FSolverReal StiffnessValue = Stiffness.HasWeightMap() ? Stiffness[ConstraintIndex] : (FSolverReal)Stiffness;
+		OutRows.Emplace(Constraints[ConstraintIndex][0], Constraints[ConstraintIndex][1], StiffnessValue, Dists[ConstraintIndex]);
+	}
+}
+
 template<bool bDampingBefore, bool bSingleLambda, bool bSeparateStretch, bool bDampingAfter, typename SolverParticlesOrRange>
 void FXPBDSpringConstraints::ApplyHelper(SolverParticlesOrRange& Particles, const FSolverReal Dt, const int32 ConstraintIndex, const FSolverReal ExpStiffnessValue, const FSolverReal DampingRatioValue) const
 {

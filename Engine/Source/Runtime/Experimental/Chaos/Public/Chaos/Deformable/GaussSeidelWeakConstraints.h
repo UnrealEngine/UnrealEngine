@@ -27,6 +27,8 @@ namespace Chaos::Softs
 {
 	using Chaos::TVec3;
 
+	namespace Spring { struct FWeightedSpringRow; }
+
 	struct FGaussSeidelSpringConstraintSingleData
 	{
 		TArray<int32> SingleIndices  = {};
@@ -134,6 +136,12 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			bool bIsZeroRestLength
 		);
 
+		// Builds isotropic springs from generic weighted spring rows, e.g. as emitted by the XPBD spring constraints' AppendWeightedSpringRows.
+		CHAOS_API explicit FGaussSeidelSpringConstraints(
+			const TArray<Spring::FWeightedSpringRow>& InRows,
+			const FDeformableXPBDWeightedSpringConstraintParams& InParams = FDeformableXPBDWeightedSpringConstraintParams()
+		);
+
 		UE_DEPRECATED(5.8, "Replaced with constructor with IsAnisotropic and IsZeroRestLength.")
 		CHAOS_API FGaussSeidelSpringConstraints(
 			const TArray<TArray<int32>>& InIndices,
@@ -210,7 +218,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 #endif
 
 	protected:
-		CHAOS_API virtual void SetConstraintsRestLength(const FSolverParticlesRange& InParticles, const FSolverParticlesRange& InSecondParticles);
+		// Skips when rest lengths are authoritative (rows-built); otherwise dispatches to SetConstraintsRestLengthInternal.
+		CHAOS_API void SetConstraintsRestLength(const FSolverParticlesRange& InParticles, const FSolverParticlesRange& InSecondParticles);
 
 		CHAOS_API void UpdateTriangleNormalAndNodalWeight(const FSolverParticlesRange& InParticles, const FSolverParticlesRange& InSecondParticles, bool bUseParticleX);
 
@@ -232,6 +241,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		CHAOS_API virtual void SetNoCollisionData();
 
 		FGaussSeidelSpringConstraintData ConstraintsData;
+		// Set by the rows constructor whose rest lengths are authoritative, disabling the positional recompute in SetConstraintsRestLength.
+		bool bHasExplicitRestLengths = false;
 		TArray<TArray<FSolverReal>> NodalWeights;
 		TArray<TArray<int32>> WCIncidentElements;
 		TArray<TArray<int32>> WCIncidentElementsLocal;
@@ -250,6 +261,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 #endif
 
 	private:
+		// Positional rest-length recompute hook; only reachable through the guarded SetConstraintsRestLength above.
+		CHAOS_API virtual void SetConstraintsRestLengthInternal(const FSolverParticlesRange& InParticles, const FSolverParticlesRange& InSecondParticles);
+
 		CHAOS_API virtual void ComputeIncidentElements();
 
 		void UpdateTriangleNormal(const FSolverParticlesRange& InParticles, const FSolverParticlesRange& InSecondParticles, bool bUseParticleX);

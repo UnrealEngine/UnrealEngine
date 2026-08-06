@@ -463,6 +463,15 @@ void FXPBDAnisotropicEdgeSpringConstraints::UpdateDists()
 	Private::UpdateDists(BaseDists, WarpWeftScaleBaseMultipliers, WarpScale, WeftScale, Dists);
 }
 
+void FXPBDAnisotropicEdgeSpringConstraints::AppendWeightedSpringRows(TArray<Spring::FWeightedSpringRow>& OutRows) const
+{
+	OutRows.Reserve(OutRows.Num() + Constraints.Num());
+	for (int32 ConstraintIndex = 0; ConstraintIndex < Constraints.Num(); ++ConstraintIndex)
+	{
+		OutRows.Emplace(Constraints[ConstraintIndex][0], Constraints[ConstraintIndex][1], GetEffectiveStiffness(ConstraintIndex), Dists[ConstraintIndex]);
+	}
+}
+
 template<bool bDampingBefore, bool bSingleLambda, bool bSeparateStretch, bool bDampingAfter, typename SolverParticlesOrRange>
 void FXPBDAnisotropicEdgeSpringConstraints::ApplyHelper(SolverParticlesOrRange& Particles, const FSolverReal Dt, const int32 ConstraintIndex, const FSolverVec3& ExpStiffnessValues, const FSolverReal DampingRatioValue) const
 {
@@ -1021,24 +1030,16 @@ void FXPBDAnisotropicEdgeSpringConstraints::UpdateLinearSystem(const FSolverPart
 		}
 		else // Has weight maps
 		{
-			const FSolverReal StiffnessNoMap = (FSolverReal)StiffnessWarp;
-			const FSolverReal StiffnessWeftNoMap = (FSolverReal)StiffnessWeft;
-			const FSolverReal StiffnessBiasNoMap = (FSolverReal)StiffnessBias;
 			const FSolverReal DampingNoMap = (FSolverReal)DampingRatio;
 			for (int32 ConstraintColorIndex = 0; ConstraintColorIndex < ConstraintColorNum; ++ConstraintColorIndex)
 			{
 				const int32 ColorStart = ConstraintsPerColorStartIndex[ConstraintColorIndex];
 				const int32 ColorSize = ConstraintsPerColorStartIndex[ConstraintColorIndex + 1] - ColorStart;
-				PhysicsParallelFor(ColorSize, [this, &Particles, Dt, &LinearSystem, ColorStart, StiffnessHasWeightMap, StiffnessNoMap, StiffnessWeftHasWeightMap, StiffnessWeftNoMap, StiffnessBiasHasWeightMap,
-					StiffnessBiasNoMap, DampingHasWeightMap, DampingNoMap](const int32 Index)
+				PhysicsParallelFor(ColorSize, [this, &Particles, Dt, &LinearSystem, ColorStart, DampingHasWeightMap, DampingNoMap](const int32 Index)
 				{
 					const int32 ConstraintIndex = ColorStart + Index;
-					const FSolverReal ExpStiffnessValue = StiffnessHasWeightMap ? StiffnessWarp[ConstraintIndex] : StiffnessNoMap;
-					const FSolverReal ExpStiffnessWeftValue = StiffnessWeftHasWeightMap ? StiffnessWeft[ConstraintIndex] : StiffnessWeftNoMap;
-					const FSolverReal ExpStiffnessBiasValue = StiffnessBiasHasWeightMap ? StiffnessBias[ConstraintIndex] : StiffnessBiasNoMap;
 					const FSolverReal DampingRatioValue = DampingHasWeightMap ? DampingRatio[ConstraintIndex] : DampingNoMap;
-					const FSolverVec3& WarpWeftBiasBaseMultiplier = WarpWeftBiasBaseMultipliers[ConstraintIndex];
-					const FSolverReal FinalStiffnessValue = WarpWeftBiasBaseMultiplier.Dot(FSolverVec3(ExpStiffnessWeftValue, ExpStiffnessValue, ExpStiffnessBiasValue));
+					const FSolverReal FinalStiffnessValue = GetEffectiveStiffness(ConstraintIndex);
 					Spring::UpdateSpringLinearSystem(Particles, Dt, Constraints[ConstraintIndex], Dists[ConstraintIndex], FinalStiffnessValue, MinStiffness, DampingRatioValue, LinearSystem);
 				});
 			}
@@ -1063,18 +1064,11 @@ void FXPBDAnisotropicEdgeSpringConstraints::UpdateLinearSystem(const FSolverPart
 		}
 		else
 		{
-			const FSolverReal StiffnessNoMap = (FSolverReal)StiffnessWarp;
-			const FSolverReal StiffnessWeftNoMap = (FSolverReal)StiffnessWeft;
-			const FSolverReal StiffnessBiasNoMap = (FSolverReal)StiffnessBias;
 			const FSolverReal DampingNoMap = (FSolverReal)DampingRatio;
 			for (int32 ConstraintIndex = 0; ConstraintIndex < Constraints.Num(); ++ConstraintIndex)
 			{
-				const FSolverReal ExpStiffnessValue = StiffnessHasWeightMap ? StiffnessWarp[ConstraintIndex] : StiffnessNoMap;
-				const FSolverReal ExpStiffnessWeftValue = StiffnessWeftHasWeightMap ? StiffnessWeft[ConstraintIndex] : StiffnessWeftNoMap;
-				const FSolverReal ExpStiffnessBiasValue = StiffnessBiasHasWeightMap ? StiffnessBias[ConstraintIndex] : StiffnessBiasNoMap;
 				const FSolverReal DampingRatioValue = DampingHasWeightMap ? DampingRatio[ConstraintIndex] : DampingNoMap;
-				const FSolverVec3& WarpWeftBiasBaseMultiplier = WarpWeftBiasBaseMultipliers[ConstraintIndex];
-				const FSolverReal FinalStiffnessValue = WarpWeftBiasBaseMultiplier.Dot(FSolverVec3(ExpStiffnessWeftValue, ExpStiffnessValue, ExpStiffnessBiasValue));
+				const FSolverReal FinalStiffnessValue = GetEffectiveStiffness(ConstraintIndex);
 				Spring::UpdateSpringLinearSystem(Particles, Dt, Constraints[ConstraintIndex], Dists[ConstraintIndex], FinalStiffnessValue, MinStiffness, DampingRatioValue, LinearSystem);
 			}
 		}
@@ -1496,6 +1490,16 @@ void FXPBDAnisotropicAxialSpringConstraints::InitColor(const SolverParticlesOrRa
 void FXPBDAnisotropicAxialSpringConstraints::UpdateDists()
 {
 	Private::UpdateDists(BaseDists, WarpWeftScaleBaseMultipliers, WarpScale, WeftScale, Dists);
+}
+
+void FXPBDAnisotropicAxialSpringConstraints::AppendWeightedSpringRows(TArray<Spring::FWeightedSpringRow>& OutRows) const
+{
+	OutRows.Reserve(OutRows.Num() + Constraints.Num());
+	for (int32 ConstraintIndex = 0; ConstraintIndex < Constraints.Num(); ++ConstraintIndex)
+	{
+		const TVector<int32, 3>& Constraint = Constraints[ConstraintIndex];
+		OutRows.Emplace(Constraint[0], Constraint[1], Constraint[2], Barys[ConstraintIndex], GetEffectiveStiffness(ConstraintIndex), Dists[ConstraintIndex]);
+	}
 }
 
 template<bool bDampingBefore, bool bSingleLambda, bool bSeparateStretch, bool bDampingAfter, typename SolverParticlesOrRange>
@@ -2063,24 +2067,16 @@ void FXPBDAnisotropicAxialSpringConstraints::UpdateLinearSystem(const FSolverPar
 		}
 		else // Has weight maps
 		{
-			const FSolverReal StiffnessNoMap = (FSolverReal)StiffnessWarp;
-			const FSolverReal StiffnessWeftNoMap = (FSolverReal)StiffnessWeft;
-			const FSolverReal StiffnessBiasNoMap = (FSolverReal)StiffnessBias;
 			const FSolverReal DampingNoMap = (FSolverReal)DampingRatio;
 			for (int32 ConstraintColorIndex = 0; ConstraintColorIndex < ConstraintColorNum; ++ConstraintColorIndex)
 			{
 				const int32 ColorStart = ConstraintsPerColorStartIndex[ConstraintColorIndex];
 				const int32 ColorSize = ConstraintsPerColorStartIndex[ConstraintColorIndex + 1] - ColorStart;
-				PhysicsParallelFor(ColorSize, [this, &Particles, Dt, &LinearSystem, ColorStart, StiffnessHasWeightMap, StiffnessNoMap, StiffnessWeftHasWeightMap, StiffnessWeftNoMap, StiffnessBiasHasWeightMap,
-					StiffnessBiasNoMap, DampingHasWeightMap, DampingNoMap](const int32 Index)
+				PhysicsParallelFor(ColorSize, [this, &Particles, Dt, &LinearSystem, ColorStart, DampingHasWeightMap, DampingNoMap](const int32 Index)
 				{
 					const int32 ConstraintIndex = ColorStart + Index;
-					const FSolverReal ExpStiffnessValue = StiffnessHasWeightMap ? StiffnessWarp[ConstraintIndex] : StiffnessNoMap;
-					const FSolverReal ExpStiffnessWeftValue = StiffnessWeftHasWeightMap ? StiffnessWeft[ConstraintIndex] : StiffnessWeftNoMap;
-					const FSolverReal ExpStiffnessBiasValue = StiffnessBiasHasWeightMap ? StiffnessBias[ConstraintIndex] : StiffnessBiasNoMap;
 					const FSolverReal DampingRatioValue = DampingHasWeightMap ? DampingRatio[ConstraintIndex] : DampingNoMap;
-					const FSolverVec3& WarpWeftBiasBaseMultiplier = WarpWeftBiasBaseMultipliers[ConstraintIndex];
-					const FSolverReal FinalStiffnessValue = WarpWeftBiasBaseMultiplier.Dot(FSolverVec3(ExpStiffnessWeftValue, ExpStiffnessValue, ExpStiffnessBiasValue));
+					const FSolverReal FinalStiffnessValue = GetEffectiveStiffness(ConstraintIndex);
 					Spring::UpdateAxialSpringLinearSystem(Particles, Dt, Constraints[ConstraintIndex], Barys[ConstraintIndex], Dists[ConstraintIndex], FinalStiffnessValue, MinStiffness, DampingRatioValue, LinearSystem);
 				});
 			}
@@ -2105,18 +2101,11 @@ void FXPBDAnisotropicAxialSpringConstraints::UpdateLinearSystem(const FSolverPar
 		}
 		else
 		{
-			const FSolverReal StiffnessNoMap = (FSolverReal)StiffnessWarp;
-			const FSolverReal StiffnessWeftNoMap = (FSolverReal)StiffnessWeft;
-			const FSolverReal StiffnessBiasNoMap = (FSolverReal)StiffnessBias;
 			const FSolverReal DampingNoMap = (FSolverReal)DampingRatio;
 			for (int32 ConstraintIndex = 0; ConstraintIndex < Constraints.Num(); ++ConstraintIndex)
 			{
-				const FSolverReal ExpStiffnessValue = StiffnessHasWeightMap ? StiffnessWarp[ConstraintIndex] : StiffnessNoMap;
-				const FSolverReal ExpStiffnessWeftValue = StiffnessWeftHasWeightMap ? StiffnessWeft[ConstraintIndex] : StiffnessWeftNoMap;
-				const FSolverReal ExpStiffnessBiasValue = StiffnessBiasHasWeightMap ? StiffnessBias[ConstraintIndex] : StiffnessBiasNoMap;
 				const FSolverReal DampingRatioValue = DampingHasWeightMap ? DampingRatio[ConstraintIndex] : DampingNoMap;
-				const FSolverVec3& WarpWeftBiasBaseMultiplier = WarpWeftBiasBaseMultipliers[ConstraintIndex];
-				const FSolverReal FinalStiffnessValue = WarpWeftBiasBaseMultiplier.Dot(FSolverVec3(ExpStiffnessWeftValue, ExpStiffnessValue, ExpStiffnessBiasValue));
+				const FSolverReal FinalStiffnessValue = GetEffectiveStiffness(ConstraintIndex);
 				Spring::UpdateAxialSpringLinearSystem(Particles, Dt, Constraints[ConstraintIndex], Barys[ConstraintIndex], Dists[ConstraintIndex], FinalStiffnessValue, MinStiffness, DampingRatioValue, LinearSystem);
 			}
 		}

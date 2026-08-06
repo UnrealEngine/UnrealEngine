@@ -474,6 +474,28 @@ namespace Chaos::Softs
 	}
 #endif
 
+	template<int32 Source, int32 Target>
+	void TXPBDEmbeddedSpringConstraints<Source, Target>::AppendWeightedSpringRows(TArray<Spring::FWeightedSpringRow>& OutRows) const
+	{
+		OutRows.Reserve(OutRows.Num() + Constraints.Num());
+		for (int32 ConstraintIndex = 0; ConstraintIndex < Constraints.Num(); ++ConstraintIndex)
+		{
+			Spring::FWeightedSpringRow& Row = OutRows.AddDefaulted_GetRef();
+			for (int32 LocalIndex = 0; LocalIndex < Source; ++LocalIndex)
+			{
+				Row.Indices.Add(Constraints[ConstraintIndex][LocalIndex]);
+				Row.Weights.Add(Weights[ConstraintIndex][LocalIndex]);
+			}
+			for (int32 LocalIndex = Source; LocalIndex < N; ++LocalIndex)
+			{
+				Row.SecondIndices.Add(Constraints[ConstraintIndex][LocalIndex]);
+				Row.SecondWeights.Add(-Weights[ConstraintIndex][LocalIndex]); // Weights for Targets are -TargetWeight
+			}
+			Row.Stiffness = ExtensionStiffness.GetValue(ConstraintIndex);
+			Row.RestLength = SpringLengths[ConstraintIndex];
+		}
+	}
+
 	template class TXPBDEmbeddedSpringConstraints<1, 1>;
 	template class TXPBDEmbeddedSpringConstraints<1, 3>;
 	template class TXPBDEmbeddedSpringConstraints<3, 3>;

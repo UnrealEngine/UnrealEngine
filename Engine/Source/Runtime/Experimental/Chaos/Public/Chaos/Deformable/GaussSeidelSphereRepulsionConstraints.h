@@ -28,6 +28,8 @@ namespace Chaos::Softs
 	public:
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		CHAOS_API FGaussSeidelParticleSphereRepulsionConstraints(FSolverReal InRadius, FSolverReal InStiffness, const FSolverParticles& InParticles, const FDeformableXPBDWeightedSpringConstraintParams& InParams = FDeformableXPBDWeightedSpringConstraintParams());
+
+		CHAOS_API FGaussSeidelParticleSphereRepulsionConstraints(FSolverReal InRadius, FSolverReal InStiffness, const FSolverParticlesRange& InParticles, const FDeformableXPBDWeightedSpringConstraintParams& InParams = FDeformableXPBDWeightedSpringConstraintParams());
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		virtual ~FGaussSeidelParticleSphereRepulsionConstraints() = default;
@@ -40,7 +42,11 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		CHAOS_API void UpdateSphereRepulsionConstraints(const FSolverParticles& Particles, const TArray<int32>& SurfaceVertices, const TArray<int32>& ComponentIndex);
 
+		CHAOS_API void UpdateSphereRepulsionConstraints(const FSolverParticlesRange& Particles, const TArray<int32>& SurfaceVertices, const TArray<int32>& ComponentIndex);
+
 		CHAOS_API void ReturnSphereRepulsionConstraints(TArray<TArray<int32>>& ExtraConstraints, TArray<TArray<int32>>& ExtraIncidentElements, TArray<TArray<int32>>& ExtraIncidentElementsLocal);
+
+		void SetStiffness(const FSolverReal InStiffness) { Stiffness = InStiffness; }
 
 	protected:
 		TArray<TVec2<int32>> Constraints;

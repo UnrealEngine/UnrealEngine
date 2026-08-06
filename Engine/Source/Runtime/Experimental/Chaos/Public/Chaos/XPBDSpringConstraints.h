@@ -173,6 +173,9 @@ public:
 
 	const TArray<int32>& GetConstraintsPerColorStartIndex() const { return ConstraintsPerColorStartIndex; }
 
+	// Emits this constraint's springs as generic weighted spring rows, refreshing the stiffness table first.
+	CHAOS_API void AppendWeightedSpringRows(TArray<Spring::FWeightedSpringRow>& OutRows);
+
 private:
 	template<typename SolverParticlesOrRange>
 	CHAOS_API void InitColor(const SolverParticlesOrRange& InParticles);

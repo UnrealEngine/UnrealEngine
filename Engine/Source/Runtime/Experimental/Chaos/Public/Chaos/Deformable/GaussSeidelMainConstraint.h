@@ -149,6 +149,8 @@ namespace Chaos::Softs
 		UE_CHAOS_DECLARE_INDEXLESS_PROPERTYCOLLECTION_NAME(DoQuasistatics, bool);
 		UE_CHAOS_DECLARE_INDEXLESS_PROPERTYCOLLECTION_NAME(UseGSNeohookean, bool);
 		static constexpr bool DefaultUseGSNeohookean = false;
+		UE_CHAOS_DECLARE_INDEXLESS_PROPERTYCOLLECTION_NAME(UseGSCorotatedCodimensionalStretch, bool);
+		static constexpr bool DefaultUseGSCorotatedCodimensionalStretch = false;
 
 	private:
 

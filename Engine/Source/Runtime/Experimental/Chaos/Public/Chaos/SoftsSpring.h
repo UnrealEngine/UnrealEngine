@@ -10,6 +10,40 @@ namespace Chaos::Softs
 namespace Spring
 {
 
+// A weighted two-endpoint spring row: a weighted point on Indices connected to a weighted point on SecondIndices.
+// RestLength is authoritative and must be filled by every emitter, so consumers never recompute it from positions.
+struct FWeightedSpringRow
+{
+	TArray<int32> Indices;
+	TArray<FSolverReal> Weights;
+	TArray<int32> SecondIndices;
+	TArray<FSolverReal> SecondWeights;
+	FSolverReal Stiffness = (FSolverReal)0.;
+	FSolverReal RestLength = (FSolverReal)0.;
+
+	FWeightedSpringRow() = default;
+
+	// Unit-weight vertex-to-vertex spring row.
+	FWeightedSpringRow(const int32 Index0, const int32 Index1, const FSolverReal InStiffness, const FSolverReal InRestLength)
+		: Indices({ Index0 })
+		, Weights({ (FSolverReal)1. })
+		, SecondIndices({ Index1 })
+		, SecondWeights({ (FSolverReal)1. })
+		, Stiffness(InStiffness)
+		, RestLength(InRestLength)
+	{}
+
+	// Spring row connecting a vertex to the barycentric point Bary*E0 + (1-Bary)*E1 on the opposite edge.
+	FWeightedSpringRow(const int32 VertexIndex, const int32 EdgeIndex0, const int32 EdgeIndex1, const FSolverReal Bary, const FSolverReal InStiffness, const FSolverReal InRestLength)
+		: Indices({ VertexIndex })
+		, Weights({ (FSolverReal)1. })
+		, SecondIndices({ EdgeIndex0, EdgeIndex1 })
+		, SecondWeights({ Bary, (FSolverReal)1. - Bary })
+		, Stiffness(InStiffness)
+		, RestLength(InRestLength)
+	{}
+};
+
 // Spring without damping
 template<typename SolverParticlesOrRange>
 FSolverVec3 GetXPBDSpringDelta(const SolverParticlesOrRange& Particles, const FSolverReal Dt,

@@ -1260,4 +1260,35 @@ void FXPBDStretchBiasElementConstraints::DebugDraw(const FSolverParticlesRange& 
 }
 #endif // CHAOS_DEBUG_DRAW
 
+bool FXPBDStretchBiasElementConstraints::GetAuthoredStretchStiffness(
+	const FCollectionPropertyConstFacade& PropertyCollection,
+	const TMap<FString, TConstArrayView<FRealSingle>>& WeightMaps,
+	const int32 NumParticles,
+	TArray<FSolverReal>& OutPerVertexStiffness)
+{
+	if (!IsXPBDAnisoStretchStiffnessWarpEnabled(PropertyCollection, false))
+	{
+		return false;
+	}
+	const FSolverVec2 WeightedValue(GetWeightedFloatXPBDAnisoStretchStiffnessWarp(PropertyCollection, MaxStiffness));
+	const TConstArrayView<FRealSingle> Multipliers = WeightMaps.FindRef(GetXPBDAnisoStretchStiffnessWarpString(PropertyCollection, XPBDAnisoStretchStiffnessWarpName.ToString()));
+	OutPerVertexStiffness.SetNumUninitialized(NumParticles);
+	if (Multipliers.Num() == NumParticles)
+	{
+		for (int32 ParticleIndex = 0; ParticleIndex < NumParticles; ++ParticleIndex)
+		{
+			OutPerVertexStiffness[ParticleIndex] = FMath::Lerp(WeightedValue[0], WeightedValue[1], FMath::Clamp((FSolverReal)Multipliers[ParticleIndex], (FSolverReal)0., (FSolverReal)1.));
+		}
+	}
+	else
+	{
+		// A missing or mismatched weight map means the low value, matching FPBDWeightMap.
+		for (int32 ParticleIndex = 0; ParticleIndex < NumParticles; ++ParticleIndex)
+		{
+			OutPerVertexStiffness[ParticleIndex] = WeightedValue[0];
+		}
+	}
+	return true;
+}
+
 }  // End namespace Chaos::Softs

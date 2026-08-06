@@ -86,6 +86,9 @@ namespace Chaos::Softs
 		template<typename SolverParticlesOrRange>
 		CHAOS_API void Apply(SolverParticlesOrRange& InParticles, const FSolverReal Dt) const;
 
+		/** Accumulate this constraint's stiffness and damping residual and Hessian for the Gauss-Seidel solver, where ConstraintIndex is the range-local particle index. */
+		CHAOS_API void AddAnimDriveResidualAndHessian(const FSolverParticlesRange& Particles, const int32 ConstraintIndex, const FSolverReal Dt, TVec3<FSolverReal>& ParticleResidual, Chaos::PMatrix<FSolverReal, 3, 3>& ParticleHessian) const;
+
 		UE_CHAOS_DECLARE_INDEXLESS_PROPERTYCOLLECTION_NAME(AnimDriveStiffness, float);
 		UE_CHAOS_DECLARE_INDEXLESS_PROPERTYCOLLECTION_NAME(AnimDriveDamping, float);
 

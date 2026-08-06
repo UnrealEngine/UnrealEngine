@@ -94,6 +94,9 @@ namespace Chaos::Softs
 			return CompressionStiffness.GetValue(ConstraintIndex);
 		}
 
+		// Emits this constraint's springs as generic weighted spring rows with their extension stiffness; target weights are stored negated internally.
+		CHAOS_API void AppendWeightedSpringRows(TArray<Spring::FWeightedSpringRow>& OutRows) const;
+
 #if CHAOS_DEBUG_DRAW
 		CHAOS_API void DebugDraw(const FSolverParticlesRange& Particles, const Chaos::FDebugDrawHandle& Handle, const FDeformableDebugDrawParams& Params) const;
 #endif

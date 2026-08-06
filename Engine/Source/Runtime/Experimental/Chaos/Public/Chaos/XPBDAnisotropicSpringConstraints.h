@@ -16,6 +16,7 @@ struct FDeformableDebugDrawParams;
 
 namespace Chaos::Softs
 {
+namespace Spring { struct FWeightedSpringRow; }
 
 // Edge and axial springs. Spatially varying stiffnesses and restlengths controlled by Warp/Weft/Bias.
 // Both types of springs controlled by the same input parameters.
@@ -144,6 +145,19 @@ public:
 	CHAOS_API void Apply(SolverParticlesOrRange& Particles, const FSolverReal Dt) const;
 
 	CHAOS_API void UpdateLinearSystem(const FSolverParticlesRange& Particles, const FSolverReal Dt, FEvolutionLinearSystem& LinearSystem) const;
+
+	// Emits one isotropic row per spring with the direction blended warp/weft/bias stiffness and the pattern-space rest length.
+	CHAOS_API void AppendWeightedSpringRows(TArray<Spring::FWeightedSpringRow>& OutRows) const;
+
+	// Effective isotropic stiffness of one spring: warp/weft/bias blended by the
+	// constraint's direction multipliers (component order is weft, warp, bias).
+	FSolverReal GetEffectiveStiffness(const int32 ConstraintIndex) const
+	{
+		return WarpWeftBiasBaseMultipliers[ConstraintIndex].Dot(FSolverVec3(
+			StiffnessWeft.GetValue(ConstraintIndex),
+			StiffnessWarp.GetValue(ConstraintIndex),
+			StiffnessBias.GetValue(ConstraintIndex)));
+	}
 
 	const TArray<int32>& GetConstraintsPerColorStartIndex() const { return ConstraintsPerColorStartIndex; }
 	const TArray<FSolverVec3>& GetWarpWeftBiasBaseMultipliers() const { return WarpWeftBiasBaseMultipliers; }
@@ -312,6 +326,19 @@ public:
 	CHAOS_API void Apply(SolverParticlesOrRange& Particles, const FSolverReal Dt) const;
 
 	CHAOS_API void UpdateLinearSystem(const FSolverParticlesRange& Particles, const FSolverReal Dt, FEvolutionLinearSystem& LinearSystem) const;
+
+	// Emits one isotropic row per spring with the direction blended warp/weft/bias stiffness and the pattern-space rest length.
+	CHAOS_API void AppendWeightedSpringRows(TArray<Spring::FWeightedSpringRow>& OutRows) const;
+
+	// Effective isotropic stiffness of one spring: warp/weft/bias blended by the
+	// constraint's direction multipliers (component order is weft, warp, bias).
+	FSolverReal GetEffectiveStiffness(const int32 ConstraintIndex) const
+	{
+		return WarpWeftBiasBaseMultipliers[ConstraintIndex].Dot(FSolverVec3(
+			StiffnessWeft.GetValue(ConstraintIndex),
+			StiffnessWarp.GetValue(ConstraintIndex),
+			StiffnessBias.GetValue(ConstraintIndex)));
+	}
 
 	const TArray<int32>& GetConstraintsPerColorStartIndex() const { return ConstraintsPerColorStartIndex; }
 	const TArray<FSolverVec3>& GetWarpWeftBiasBaseMultipliers() const { return WarpWeftBiasBaseMultipliers; }
@@ -508,6 +535,12 @@ public:
 	{
 		EdgeConstraints.Init();
 		AxialConstraints.Init();
+	}
+
+	void AppendWeightedSpringRows(TArray<Spring::FWeightedSpringRow>& OutRows) const
+	{
+		EdgeConstraints.AppendWeightedSpringRows(OutRows);
+		AxialConstraints.AppendWeightedSpringRows(OutRows);
 	}
 
 	const FXPBDAnisotropicEdgeSpringConstraints& GetEdgeConstraints() const { return EdgeConstraints; }

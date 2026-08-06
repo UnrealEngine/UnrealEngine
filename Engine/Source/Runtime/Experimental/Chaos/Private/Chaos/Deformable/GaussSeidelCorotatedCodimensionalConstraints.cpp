@@ -95,6 +95,17 @@ TArray<TArray<int32>> FGaussSeidelCorotatedTriangleConstraints::GetConstraintsAr
 	return Constraints;
 }
 
+TArray<FSolverReal> FGaussSeidelCorotatedTriangleConstraints::MakeElementStiffnessFromVertexStiffness(const TArray<TVector<int32, 3>>& InMesh, const TArray<FSolverReal>& PerVertexStiffness)
+{
+	TArray<FSolverReal> ElementStiffness;
+	ElementStiffness.SetNumUninitialized(InMesh.Num());
+	for (int32 ElemIdx = 0; ElemIdx < InMesh.Num(); ++ElemIdx)
+	{
+		ElementStiffness[ElemIdx] = (PerVertexStiffness[InMesh[ElemIdx][0]] + PerVertexStiffness[InMesh[ElemIdx][1]] + PerVertexStiffness[InMesh[ElemIdx][2]]) / (FSolverReal)3.;
+	}
+	return ElementStiffness;
+}
+
 void FGaussSeidelCorotatedTriangleConstraints::ComputeNodalMass(const FSolverReal InDensity, const int32 NumParticles, TArray<FSolverReal>& NodalMass) const
 {
 	NodalMass.Init((FSolverReal)0., NumParticles);

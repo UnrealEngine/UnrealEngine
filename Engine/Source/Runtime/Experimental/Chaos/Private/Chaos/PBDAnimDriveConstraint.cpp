@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "Chaos/PBDAnimDriveConstraint.h"
 #include "Chaos/Framework/Parallel.h"
+#include "Chaos/Matrix.h"
 #include "Chaos/PBDSoftsSolverParticles.h"
 #include "Chaos/SoftsSolverParticlesRange.h"
 
@@ -142,6 +143,42 @@ namespace Chaos::Softs
 		const FSolverVec3 RelativeDisplacement = ParticleDisplacement - AnimationDisplacement;
 
 		ParticlePosition -= InDamping * RelativeDisplacement;
+	}
+
+	void FPBDAnimDriveConstraint::AddAnimDriveResidualAndHessian(const FSolverParticlesRange& Particles, const int32 ConstraintIndex, const FSolverReal Dt, TVec3<FSolverReal>& ParticleResidual, Chaos::PMatrix<FSolverReal, 3, 3>& ParticleHessian) const
+	{
+		// TODO: if this shows up in Gauss-Seidel profiles, cache the views and mass scaled
+		// coefficients per substep instead of rebuilding them per particle call.
+		const int32 ParticleIndex = ParticleOffset + ConstraintIndex;
+		if (Particles.InvM(ParticleIndex) == (FSolverReal)0.)
+		{
+			return;
+		}
+		// Maps the per-iteration PBD pull fractions s onto spring and damper coefficients via equivalence between PBD and dynamic Gauss-Seidel iteration.
+		// One converged Gauss-Seidel step using k*Dt^2 = M*s/(1-s) and c*Dt = M*d/(1-d) reproduces exactly the corresponding PBD projections.
+		constexpr FSolverReal MaxPBDFraction = (FSolverReal)0.99; // clamped because of infinite stiffness at a fraction of 1.
+		const FSolverReal StiffnessFraction = FMath::Min(Stiffness.HasWeightMap() ? Stiffness[ConstraintIndex] : (FSolverReal)Stiffness, MaxPBDFraction);
+		const FSolverReal DampingFraction = FMath::Min(Damping.HasWeightMap() ? Damping[ConstraintIndex] : (FSolverReal)Damping, MaxPBDFraction);
+		if (StiffnessFraction <= (FSolverReal)0. && DampingFraction <= (FSolverReal)0.)
+		{
+			return;
+		}
+		const FSolverReal ParticleMass = Particles.M(ParticleIndex);
+		if (StiffnessFraction > (FSolverReal)0.)
+		{
+			const FSolverReal MassScaledStiffness = ParticleMass * StiffnessFraction / ((FSolverReal)1. - StiffnessFraction);
+			const TConstArrayView<FSolverVec3> AnimationPositionsView = GetConstArrayView(Particles, AnimationPositions);
+			ParticleResidual += MassScaledStiffness * (Particles.P(ParticleIndex) - AnimationPositionsView[ConstraintIndex]);
+			ParticleHessian += Chaos::PMatrix<FSolverReal, 3, 3>(MassScaledStiffness, MassScaledStiffness, MassScaledStiffness);
+		}
+		if (DampingFraction > (FSolverReal)0.)
+		{
+			// Damps motion relative to the animation by pulling toward the velocity matched position X + AnimVel*Dt.
+			const FSolverReal MassScaledDamping = ParticleMass * DampingFraction / ((FSolverReal)1. - DampingFraction);
+			const TConstArrayView<FSolverVec3> AnimationVelocitiesView = GetConstArrayView(Particles, AnimationVelocities);
+			ParticleResidual += MassScaledDamping * (Particles.P(ParticleIndex) - Particles.GetX(ParticleIndex) - AnimationVelocitiesView[ConstraintIndex] * Dt);
+			ParticleHessian += Chaos::PMatrix<FSolverReal, 3, 3>(MassScaledDamping, MassScaledDamping, MassScaledDamping);
+		}
 	}
 
 	template<typename SolverParticlesOrRange>

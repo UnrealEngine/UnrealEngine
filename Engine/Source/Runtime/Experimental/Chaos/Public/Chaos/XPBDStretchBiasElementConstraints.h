@@ -148,6 +148,13 @@ public:
 	CHAOS_API void AddInternalForceDifferential(const FSolverParticlesRange& InParticles, const TArray<TVector<FSolverReal, 3>>& DeltaParticles, TArray<TVector<FSolverReal, 3>>& Ndf);
 	CHAOS_API void AddInternalForceDifferential(const FSolverParticles& InParticles, const TArray<TVector<FSolverReal, 3>>& DeltaParticles, TArray<TVector<FSolverReal, 3>>& Ndf);
 
+	// Resolves the authored anisotropic warp stiffness and its weight map into one value per particle, for use by other stretch models; returns false when not authored.
+	static CHAOS_API bool GetAuthoredStretchStiffness(
+		const FCollectionPropertyConstFacade& PropertyCollection,
+		const TMap<FString, TConstArrayView<FRealSingle>>& WeightMaps,
+		const int32 NumParticles,
+		TArray<FSolverReal>& OutPerVertexStiffness);
+
 private:
 	template<typename SolverParticlesOrRange>
 	void InitConstraintsAndRestData(const SolverParticlesOrRange& InParticles, const FTriangleMesh& TriangleMesh,

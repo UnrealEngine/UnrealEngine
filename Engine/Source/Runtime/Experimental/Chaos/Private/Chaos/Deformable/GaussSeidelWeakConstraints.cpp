@@ -8,6 +8,7 @@
 #endif
 
 #include "Chaos/HierarchicalSpatialHash.h"
+#include "Chaos/SoftsSpring.h"
 
 namespace Chaos::Softs
 {
@@ -176,6 +177,31 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			SingleConstraintData.SingleStiffness = InStiffness[SpringIdx];
 			SingleConstraintData.bIsAnisotropic = bIsAnisotropic;
 			SingleConstraintData.bIsZeroRestLength = bIsZeroRestLength;
+			ConstraintsData.SetSingleConstraint(SingleConstraintData, SpringIdx);
+		}
+	}
+
+	FGaussSeidelSpringConstraints::FGaussSeidelSpringConstraints(
+		const TArray<Spring::FWeightedSpringRow>& InRows,
+		const FDeformableXPBDWeightedSpringConstraintParams& InParams
+	)
+		: bHasExplicitRestLengths(true)
+	{
+		ConstraintsData.AddConstraints(InRows.Num());
+
+		for (int32 SpringIdx = 0; SpringIdx < InRows.Num(); ++SpringIdx)
+		{
+			const Spring::FWeightedSpringRow& Row = InRows[SpringIdx];
+			FGaussSeidelSpringConstraintSingleData SingleConstraintData;
+			SingleConstraintData.SingleIndices = Row.Indices;
+			SingleConstraintData.SingleSecondIndices = Row.SecondIndices;
+			SingleConstraintData.SingleWeights = Row.Weights;
+			SingleConstraintData.SingleSecondWeights = Row.SecondWeights;
+			SingleConstraintData.SingleStiffness = Row.Stiffness;
+			SingleConstraintData.bIsAnisotropic = false;
+			// Matches the XPBD convention in SoftsSpring.h, where damping already treats RestLength <= UE_SMALL_NUMBER as zero rest length.
+			SingleConstraintData.bIsZeroRestLength = Row.RestLength <= UE_SMALL_NUMBER;
+			SingleConstraintData.RestLength = SingleConstraintData.bIsZeroRestLength ? (FSolverReal)0. : Row.RestLength;
 			ConstraintsData.SetSingleConstraint(SingleConstraintData, SpringIdx);
 		}
 	}
@@ -609,6 +635,16 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	void FGaussSeidelSpringConstraints::SetConstraintsRestLength(const FSolverParticlesRange& InParticles, const FSolverParticlesRange& InSecondParticles)
+	{
+		// Row-built constraints carry their authoritative rest lengths, which must not be overwritten by any recompute override.
+		if (bHasExplicitRestLengths)
+		{
+			return;
+		}
+		SetConstraintsRestLengthInternal(InParticles, InSecondParticles);
+	}
+
+	void FGaussSeidelSpringConstraints::SetConstraintsRestLengthInternal(const FSolverParticlesRange& InParticles, const FSolverParticlesRange& InSecondParticles)
 	{
 		for (int32 ConstraintIdx = 0; ConstraintIdx < ConstraintsData.Size(); ++ConstraintIdx)
 		{

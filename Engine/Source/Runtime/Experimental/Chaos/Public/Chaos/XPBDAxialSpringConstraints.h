@@ -3,6 +3,7 @@
 
 #include "Chaos/PBDAxialSpringConstraintsBase.h"
 #include "Chaos/CollectionPropertyFacade.h"
+#include "Chaos/SoftsSpring.h"
 #include "ChaosStats.h"
 
 DECLARE_CYCLE_STAT(TEXT("Chaos XPBD Axial Spring Constraint"), STAT_XPBD_AxialSpring, STATGROUP_Chaos);
@@ -62,6 +63,19 @@ public:
 	void SetProperties(const FSolverVec2& InStiffness) { Stiffness.SetWeightedValue(InStiffness, MaxStiffness); }
 
 	void ApplyProperties(const FSolverReal /*Dt*/, const int32 /*NumIterations*/) { Stiffness.ApplyXPBDValues(MaxStiffness); }
+
+	// Emits this constraint's springs as generic weighted spring rows (vertex against a barycentric point on the opposite edge), refreshing the stiffness table first.
+	void AppendWeightedSpringRows(TArray<Spring::FWeightedSpringRow>& OutRows)
+	{
+		Stiffness.ApplyXPBDValues(MaxStiffness);
+		OutRows.Reserve(OutRows.Num() + Constraints.Num());
+		for (int32 ConstraintIndex = 0; ConstraintIndex < Constraints.Num(); ++ConstraintIndex)
+		{
+			const TVector<int32, 3>& Constraint = Constraints[ConstraintIndex];
+			const FSolverReal StiffnessValue = Stiffness.HasWeightMap() ? Stiffness[ConstraintIndex] : (FSolverReal)Stiffness;
+			OutRows.Emplace(Constraint[0], Constraint[1], Constraint[2], Barys[ConstraintIndex], StiffnessValue, Dists[ConstraintIndex]);
+		}
+	}
 
 	void Init() const { for (FSolverReal& Lambda : Lambdas) { Lambda = (FSolverReal)0.; } }
 
