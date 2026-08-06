@@ -13,6 +13,8 @@ namespace verse
 
 class UToolMenu;
 class SLayeredImage;
+class UTypedElementSelectionSet;
+struct FTypedElementSelectionOptions;
 
 // TODO: This is a place to put scene graph and entity helper functions that directly interact with Editor UI
 // If a helper function does not interact with any UI systems, it should go in SceneGraphEditorUtil or SceneGraphUtil
@@ -84,4 +86,12 @@ namespace UE::SceneGraphEditorUIUtil
 		TArray<const verse::entity*>* OutHasOwnerInSet,
 		TArray<const verse::entity*>* OutNoOwnerInSet,
 		bool bIncludeSelfAsOwner);
-}//end UE::SceneGraphEditorUtil
+
+	/**
+	 * Deselects EntitiesIn from SelectionSet, along with any of their descendants that are currently selected.
+	 */
+	void DeselectIncludingChildren(
+		UTypedElementSelectionSet& SelectionSet,
+		const TArrayView<const verse::entity*>& EntitiesIn,
+		const FTypedElementSelectionOptions& SelectionOptions);
+}//end UE::SceneGraphEditorUIUtil

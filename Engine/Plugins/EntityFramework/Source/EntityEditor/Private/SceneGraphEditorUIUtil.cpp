@@ -11,8 +11,10 @@
 #include "Editor.h" // GEditor
 #include "Elements/Columns/TypedElementCompatibilityColumns.h" // FTypedElementWorldColumn
 #include "Elements/Framework/TypedElementQueryContext.h"
+#include "Elements/Framework/TypedElementSelectionSet.h"
 #include "Entity.h"
 #include "EntityEditorModule.h"
+#include "EntityTypedElementSupport.h"
 #include "EntityTypeRegistry.h"
 #include "Factories/TedsEditorHierarchyFactory.h"
 #include "Framework/Application/SlateApplication.h"
@@ -742,6 +744,42 @@ void UE::SceneGraphEditorUIUtil::SplitByHasOwnerInList(
 			}
 		}
 	}
+}
+
+void UE::SceneGraphEditorUIUtil::DeselectIncludingChildren(
+	UTypedElementSelectionSet& SelectionSet,
+	const TArrayView<const verse::entity*>& EntitiesIn,
+	const FTypedElementSelectionOptions& SelectionOptions)
+{
+	if (EntitiesIn.IsEmpty())
+	{
+		return;
+	}
+
+	TArray<const verse::entity*> SelectedEntities;
+	SelectionSet.ForEachSelectedObject<verse::entity>([&SelectedEntities](verse::entity* Entity)
+	{
+		SelectedEntities.Add(Entity);
+		return true;
+	});
+
+	// These will be the entities in SelectedEntities that are either in EntitiesIn themselves,
+	//  or have an ancestor there.
+	TArray<const verse::entity*> EntitiesToDeselect;
+
+	SplitByHasOwnerInList(SelectedEntities, EntitiesIn, &EntitiesToDeselect, /*OutNoOwnerInSet*/ nullptr, /*bIncludeSelfAsOwner*/ true);
+
+	TArray<FTypedElementHandle> HandlesToDeselect;
+	HandlesToDeselect.Reserve(EntitiesToDeselect.Num());
+	for (const verse::entity* Entity : EntitiesToDeselect)
+	{
+		if (FTypedElementHandle Handle = UE::EntityTypedElementSupport::AcquireTypedElementHandle(Entity, /*bAllowCreate*/ false))
+		{
+			HandlesToDeselect.Add(Handle);
+		}
+	}
+
+	SelectionSet.DeselectElements(HandlesToDeselect, SelectionOptions);
 }
 
 #undef LOCTEXT_NAMESPACE

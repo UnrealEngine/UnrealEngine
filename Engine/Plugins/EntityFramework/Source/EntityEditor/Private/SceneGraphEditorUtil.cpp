@@ -39,6 +39,7 @@
 #include "LevelEditor.h" // FLevelEditorModule
 #include "LevelEditorSubsystem.h"
 #include "LevelEntity.h"
+#include "SceneGraphEditorUIUtil.h"
 #include "SceneGraphUtil.h"
 #include "MeshEntityComponent.h"
 #include "Subsystems/AssetEditorSubsystem.h"
@@ -710,38 +711,22 @@ bool UE::SceneGraphEditorUtil::DeleteEntities_UIAction(TArrayView<TNotNull<verse
 		return false;
 	}
 
-	// Gather the TEv1 handles of the entities, for manipulating the selection. Also get the LevelEntity
-	//  while we're iterating through
-	TArray<FTypedElementHandle> EntityTypedElementHandles;
-	ALevelEntity* LevelEntity = nullptr;
-	for (TNotNull<verse::entity*> Entity : Entities)
-	{
-		if (LevelEntity == nullptr)
-		{
-			LevelEntity = ALevelEntity::GetLevelEntityActorChecked(Entity);
-		}
-		else if (!ensureMsgf(ALevelEntity::GetLevelEntityActor(Entity) == LevelEntity, TEXT("Deletion action currently expects all entities to have the same level entity.")))
-		{
-			return false;
-		}
-
-		if (FTypedElementHandle Handle = EntityTypedElementSupport::AcquireTypedElementHandle(Entity,
-			false)) // Don't create new if it doesn't exist
-		{
-			EntityTypedElementHandles.Add(Handle);
-		}
-	}
-	if (!ensureMsgf(LevelEntity, TEXT("Couldn't locate level entity for deletion action")))
-	{
-		return false;
-	}
+	// Needed for a helper further below that is written in terms of raw instead of TNotNull
+	TArray<const verse::entity*> EntitiesConstRaw;
+	EntitiesConstRaw.Append(Entities);
 
 	if (UE::SceneGraph::AreEntityProxyActorsEnabled())
 	{
 		// In the legacy path, we perform the deletion through the proxy actors
 		TArray<AActor*> ProxyActors;
+		ALevelEntity* LevelEntity = ALevelEntity::GetLevelEntityActorChecked(Entities[0]);
 		for (TNotNull<verse::entity*> Entity : Entities)
 		{
+			if (!ensureMsgf(ALevelEntity::GetLevelEntityActor(Entity) == LevelEntity, TEXT("Proxy-based deletion action currently expects all entities to have the same level entity.")))
+			{
+				return false;
+			}
+
 			AEntityProxyActor* ProxyActor = LevelEntity->GetEntityProxyFromEntity(Entity);
 			if (ensureMsgf(ProxyActor, TEXT("Deletion is currently implemented through deletion of the proxy actors, and proxy actor could not be found.")))
 			{
@@ -765,15 +750,17 @@ bool UE::SceneGraphEditorUtil::DeleteEntities_UIAction(TArrayView<TNotNull<verse
 			// to do this if that call actually goes through with deletion, and it seems to be safe to request 
 			// handle destruction early as long as it's before the same tick.
 
-			// We use the same settings as actors do in UUnrealEdEngine::DeleteActors
-			const FTypedElementSelectionOptions SelectionOptions = FTypedElementSelectionOptions()
-				.SetAllowHidden(true)
-				.SetAllowGroups(false)
-				.SetWarnIfLocked(false)
-				.SetChildElementInclusionMethod(ETypedElementChildInclusionMethod::Recursive);
+			if (SelectionSet)
+			{
+				// We use the same settings as actors do in UUnrealEdEngine::DeleteActors
+				const FTypedElementSelectionOptions SelectionOptions = FTypedElementSelectionOptions()
+					.SetAllowHidden(true)
+					.SetAllowGroups(false)
+					.SetWarnIfLocked(false)
+					.SetChildElementInclusionMethod(ETypedElementChildInclusionMethod::Recursive);
 
-			// This call will remove the elements from selection in TEDS as well.
-			SelectionSet->DeselectElements(EntityTypedElementHandles, SelectionOptions);
+				UE::SceneGraphEditorUIUtil::DeselectIncludingChildren(*SelectionSet, EntitiesConstRaw, SelectionOptions);
+			}
 		}
 		return bSuccess;
 	}
@@ -781,15 +768,20 @@ bool UE::SceneGraphEditorUtil::DeleteEntities_UIAction(TArrayView<TNotNull<verse
 	// If we got here, we're not using proxy actors
 	// TODO: Once we support entities holding pointers to each other, we'll likely need to support
 	//  bWarnAboutReferences here. See UUnrealEdEngine::DeleteActors.
+	
+	if (SelectionSet)
+	{
+		// We use the same settings as actors do in UUnrealEdEngine::DeleteActors
+		const FTypedElementSelectionOptions SelectionOptions = FTypedElementSelectionOptions()
+			.SetAllowHidden(true)
+			.SetAllowGroups(false)
+			.SetWarnIfLocked(false)
+			// At the time of writing this is insufficient because entities do not support ITypedElementHierarchyInterface
+			//  and may only include components (not child entities) even when they do. Hence we use the helper below.
+			.SetChildElementInclusionMethod(ETypedElementChildInclusionMethod::Recursive);
 
-	// We use the same settings as actors do in UUnrealEdEngine::DeleteActors
-	const FTypedElementSelectionOptions SelectionOptions = FTypedElementSelectionOptions()
-		.SetAllowHidden(true)
-		.SetAllowGroups(false)
-		.SetWarnIfLocked(false)
-		.SetChildElementInclusionMethod(ETypedElementChildInclusionMethod::Recursive);
-
-	SelectionSet->DeselectElements(EntityTypedElementHandles, SelectionOptions);
+		UE::SceneGraphEditorUIUtil::DeselectIncludingChildren(*SelectionSet, EntitiesConstRaw, SelectionOptions);
+	}
 
 	// Batch the reference cleanup for the whole deletion into a single pass: each DestroyEntity
 	// accumulates its garbage objects into ReferenceCleanup, which clears all references at once when
@@ -797,7 +789,11 @@ bool UE::SceneGraphEditorUtil::DeleteEntities_UIAction(TArrayView<TNotNull<verse
 	UE::SceneGraphAPI::FScopedEntityReferenceCleanup ReferenceCleanup;
 	for (TNotNull<verse::entity*> Entity : Entities)
 	{
-		LevelEntity->DestroyEntity(Entity, nullptr, /*bKeepProxy*/false, &ReferenceCleanup);
+		ALevelEntity* LevelEntity = ALevelEntity::GetLevelEntityActor(Entity);
+		if (ensureMsgf(LevelEntity, TEXT("Couldn't locate level entity for deletion action")))
+		{
+			LevelEntity->DestroyEntity(Entity, nullptr, /*bKeepProxy*/false, &ReferenceCleanup);
+		}
 	}
 
 	return true;

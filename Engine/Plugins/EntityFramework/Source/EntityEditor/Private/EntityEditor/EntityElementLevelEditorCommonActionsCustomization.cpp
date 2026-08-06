@@ -59,40 +59,17 @@ namespace UE::EntityElementLevelEditorCommonActionsCustomizationLocals
 		{
 			ULevelEditorSubsystem* LevelEditorSubsystem = ensure(GEditor) ? GEditor->GetEditorSubsystem<ULevelEditorSubsystem>() : nullptr;
 			UTypedElementSelectionSet* SelectionSet = ensure(LevelEditorSubsystem) ? LevelEditorSubsystem->GetSelectionSet() : nullptr;
+			
 			if (SelectionSet)
 			{
 				const FTypedElementSelectionOptions SelectionOptions = FTypedElementSelectionOptions()
 					.SetAllowHidden(true)
 					.SetAllowGroups(false)
 					.SetWarnIfLocked(false)
-					// At the time of writing this doesn't work because entities don't support ITypedElementHierarchyInterface,
-					//  in part due to ambiguity of whether child elements should include components, or only child entities.
-					//  Someday, however, we could potentially use this option.
-					//.SetChildElementInclusionMethod(ETypedElementChildInclusionMethod::Recursive)
-					;
-
-				// Since we can't use SetChildElementInclusionMethod, and since the passed in handles might have been normalized
-				//  to only include the top level elements, make sure that we remove items from selection whose owners were
-				//  in FailedEntities.
-				TArray<const verse::entity*> SelectedEntities;
-				SelectionSet->ForEachSelectedObject<verse::entity>([&SelectedEntities](verse::entity* Entity)
-				{ 
-					SelectedEntities.Add(Entity);
-					return true; 
-				});
-
-				TArray<const verse::entity*> EntitiesToDeselect;
-				UE::SceneGraphEditorUIUtil::SplitByHasOwnerInList(SelectedEntities, FailedEntities, &EntitiesToDeselect, /*HasNoOwnerInSet*/ nullptr, /*bIncludeSelfAsOwner*/ true);
-				TArray<FTypedElementHandle> HandlesToDeselect;
-				for (const verse::entity* Entity : EntitiesToDeselect)
-				{
-					if (FTypedElementHandle Handle = UE::EntityTypedElementSupport::AcquireTypedElementHandle(Entity, /*bAllowCreate*/ false))
-					{
-						HandlesToDeselect.Add(Handle);
-					}
-				}
-
-				SelectionSet->DeselectElements(HandlesToDeselect, SelectionOptions);
+					// At the time of writing this is insufficient because entities do not support ITypedElementHierarchyInterface
+					//  and may only include components (not child entities) even when they do. Hence we use the helper below.
+					.SetChildElementInclusionMethod(ETypedElementChildInclusionMethod::Recursive);
+				UE::SceneGraphEditorUIUtil::DeselectIncludingChildren(*SelectionSet, FailedEntities, SelectionOptions);
 			}
 		}
 		return SurvivingHandles;
