@@ -14,6 +14,7 @@
 #include "ScopedTransaction.h"
 #include "SpatialMath/Transform.h"
 #include "VerseClipboardLiteral.h"
+#include "Templates/UnrealTemplate.h"
 #include "VerseVM/VVMNames.h"
 #include "Widgets/Input/NumericTypeInterface.h"
 #include "Widgets/Input/NumericUnitTypeInterface.inl"
@@ -582,12 +583,12 @@ bool FVerseTransformStructCustomization::FlushValues(TWeakPtr<IPropertyHandle> P
 				const FQuat CurrentRotation = VerseRotationValue->Quaternion;
 				using EulerType = TTuple<FQuat::FReal, FQuat::FReal, FQuat::FReal>;
 				
-				// During slider drag, use cached display values to avoid calling ToLUFEuler() which
-				// has an Asin singularity at Up near +/- 90 deg. CacheRotation skips re-derivation
-				// while bIsUsingSlider is set, so unchanged axes keep their last-known-good values
-				// while the changed axis tracks the user's input via SetPropertyValue.
+				// During slider drag (and its final commit), use cached display values to avoid
+				// calling ToLUFEuler() which has an Asin singularity at Up near +/- 90 deg.
+				// CacheRotation skips re-derivation while bIsUsingSlider is set, so unchanged axes
+				// keep their last-known-good values while the changed axis tracks the user's input.
 				double LeftAxisAngle, UpAxisAngle, ForwardAxisAngle;
-				if (bIsUsingSlider && CachedRotation->IsSet())
+				if ((bIsUsingSlider || bUseCachedEulerForFinalFlush) && CachedRotation->IsSet())
 				{
 					LeftAxisAngle    = CachedRotationPitch->Get();
 					UpAxisAngle      = CachedRotationYaw->Get();
@@ -1059,11 +1060,13 @@ void FVerseTransformStructCustomization::OnBeginSliderMovement(FTransformField::
 template<typename NumericType>
 void FVerseTransformStructCustomization::OnEndSliderMovement(NumericType NewValue, TWeakPtr<IPropertyHandle> WeakHandlePtr, FTransformField::Type PropertyType, EAxisList::Type Axis)
 {
-	// Commit BEFORE clearing bIsUsingSlider so FlushValues uses cached values for
-	// unchanged axes (avoiding ToLUFEuler's Asin singularity at Up near +/- 90 deg).
-	SetPropertyValue(NewValue, WeakHandlePtr, PropertyType, Axis);
-
+	// The final commit must run with bIsUsingSlider false so FlushValues ends the transaction
+	// begun on slider start (a leaked open transaction blocks all subsequent undo/redo).
+	// bUseCachedEulerForFinalFlush keeps the cached euler values in use for unchanged axes,
+	// avoiding ToLUFEuler's Asin singularity at Up near +/- 90 deg.
 	bIsUsingSlider = false;
+	TGuardValue<bool> UseCachedEulerGuard(bUseCachedEulerForFinalFlush, true);
+	SetPropertyValue(NewValue, WeakHandlePtr, PropertyType, Axis);
 }
 
 const FSlateBrush* FVerseTransformStructCustomization::GetPreserveScaleRatioImage() const

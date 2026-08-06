@@ -68,4 +68,9 @@ private:
 	 *  we re-derive. */
 	mutable TOptional<FQuat> ExpectedRotationQuat;
 	mutable bool bRotationJustFlushed = false;
+
+	/** Set during the final commit of a slider drag so FlushValues reuses the cached euler
+	 *  values (avoiding ToLUFEuler's Asin singularity); the transaction end itself only
+	 *  happens when bIsUsingSlider is false. */
+	bool bUseCachedEulerForFinalFlush = false;
 };
