@@ -869,7 +869,7 @@ void FControlRigEditMode::Tick(FEditorViewportClient* ViewportClient, float Delt
 				
 				for (const TWeakObjectPtr<UTickableConstraint>& WeakConstraint: ConstraintsCache.Get(BoundComponent, WorldPtr))
 				{
-					if (UTickableConstraint* Constraint = WeakConstraint.Get(); Constraint->Active)
+					if (UTickableConstraint* Constraint = WeakConstraint.Get(); Constraint && Constraint->Active)
 					{
 						if (UTickableParentConstraint* ParentConst = Cast<UTickableParentConstraint>(Constraint))
 						{
@@ -1453,7 +1453,7 @@ bool FControlRigEditMode::HandleBeginTransform(const FEditorViewportClient* InVi
 	// do not stop if there are other selected objects that are not related to the control rig mode
 	// note that we are only interested in this value if controls are also being manipulated
 	CacheAnyOtherSelectedObjects();
-	CacheNonInteractingRigsToUpdate();
+	CacheNonInteractingObjectsToUpdate();
 	
 	bOtherSelectedObjects = bInteractingWithControls ? !SelectedObjects.IsEmpty() : false;
 	
@@ -1478,6 +1478,7 @@ bool FControlRigEditMode::HandleEndTransform(FEditorViewportClient* InViewportCl
 	SelectedObjects.Reset();
 	bUpdateNonInteractingRigs = false;
 	NonInteractingRigs.Reset();
+	NonInteractingChildren.Reset();
 	
 	if (InteractionScopes.Num() > 0)
 	{		
@@ -2558,14 +2559,13 @@ bool FControlRigEditMode::InputDelta(FEditorViewportClient* InViewportClient, FV
 		RigsToTick.Append(NonInteractingRigs);
 
 		// mark non-interacting constraints for evaluation
-		for (const TWeakObjectPtr<UControlRig>& NonInteractingRig: NonInteractingRigs)
+		for (const TWeakObjectPtr<UObject>& NonInteractingChild: NonInteractingChildren)
 		{
-			UControlRig* Rig = NonInteractingRig.Get();
-			if (USceneComponent* BoundComponent = Rig ? GetHostingSceneComponent(Rig) : nullptr)
+			if (UObject* Child = NonInteractingChild.Get())
 			{
-				for (const TWeakObjectPtr<UTickableConstraint>& WeakConstraint: ConstraintsCache.Get(BoundComponent, WorldPtr))
+				for (const TWeakObjectPtr<UTickableConstraint>& WeakConstraint: ConstraintsCache.Get(Child, WorldPtr))
 				{
-					if (UTickableConstraint* Constraint = WeakConstraint.Get(); Constraint->Active)
+					if (UTickableConstraint* Constraint = WeakConstraint.Get(); Constraint && Constraint->Active)
 					{
 						FConstraintsManagerController::Get(WorldPtr).MarkConstraintForEvaluation(Constraint);
 					}
@@ -7768,7 +7768,7 @@ void FControlRigEditMode::CacheAnyOtherSelectedObjects()
 	SelectedObjects.Append(Selection);
 }
 
-void FControlRigEditMode::CacheNonInteractingRigsToUpdate()
+void FControlRigEditMode::CacheNonInteractingObjectsToUpdate()
 {
 	if (!IsInLevelEditor())
 	{
@@ -7777,12 +7777,13 @@ void FControlRigEditMode::CacheNonInteractingRigsToUpdate()
 
 	bUpdateNonInteractingRigs = false;
 	NonInteractingRigs.Reset();
+	NonInteractingChildren.Reset();
 
 	// cache any other rig which is not currently interacting
 	if (!InteractionScopes.IsEmpty())
 	{
 		TSet<TWeakObjectPtr<UControlRig>> InteractingRigs;
-		TSet<USceneComponent*> InteractingComponents;
+		TSet<UObject*> InteractingComponents;
 
 		for (const auto& [InteractingRig, InteractionScope] : InteractionScopes)
 		{
@@ -7792,6 +7793,23 @@ void FControlRigEditMode::CacheNonInteractingRigsToUpdate()
 				if (USceneComponent* BoundComponent = GetHostingSceneComponent(InteractingRig))
 				{
 					InteractingComponents.Add(BoundComponent);
+				}
+			}
+		}
+
+		if (!InteractingComponents.IsEmpty())
+		{
+			const FConstraintsManagerController& Controller = FConstraintsManagerController::Get(WorldPtr);
+			for (const TWeakObjectPtr<UTickableConstraint>& Constraint: Controller.GetAllConstraints())
+			{
+				if (const UTickableTransformConstraint* TransformConstraint = Cast<UTickableTransformConstraint>(Constraint.Get()))
+				{
+					UObject* Child = TransformableHandleUtils::GetTarget(TransformConstraint->ChildTRSHandle);
+					UObject* Parent = TransformableHandleUtils::GetTarget(TransformConstraint->ParentTRSHandle);
+					if (Child && Parent && InteractingComponents.Contains(Parent) && !InteractingComponents.Contains(Child))
+					{
+						NonInteractingChildren.Add(Child);
+					}
 				}
 			}
 		}
@@ -7808,10 +7826,11 @@ void FControlRigEditMode::CacheNonInteractingRigsToUpdate()
 			{
 				if (USceneComponent* BoundComponent = GetHostingSceneComponent(NonInteractingRig))
 				{
-					for (USceneComponent* ComponentToTick: InteractingComponents)
+					for (UObject* ComponentToTick: InteractingComponents)
 					{
 						if (ConstraintsCache.HasAnyDependency(BoundComponent, ComponentToTick, WorldPtr))
 						{
+							NonInteractingChildren.Add(BoundComponent);
 							NonInteractingRigs.Add(NonInteractingRig);
 							break;
 						}
@@ -7847,12 +7866,14 @@ void FControlRigEditMode::CacheNonInteractingRigsToUpdate()
 
 								if (bDepends)
 								{
+									NonInteractingChildren.Add(BoundComponent);
 									NonInteractingRigs.Add(NonInteractingRig);
 									break;
 								}
 							}
 							else if (ComponentDependency.DependsOn(Object))
 							{
+								NonInteractingChildren.Add(BoundComponent);
 								NonInteractingRigs.Add(NonInteractingRig);
 								break;
 							}

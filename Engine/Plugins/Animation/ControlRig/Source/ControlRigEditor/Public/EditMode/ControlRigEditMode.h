@@ -824,8 +824,9 @@ private:
 
 	void HandleActorMoving(AActor* InMovedActor);
 	bool bUpdateNonInteractingRigs = false;
-	void CacheNonInteractingRigsToUpdate();
+	void CacheNonInteractingObjectsToUpdate();
 	TArray<TWeakObjectPtr<UControlRig>> NonInteractingRigs;
+	TSet<TWeakObjectPtr<UObject>> NonInteractingChildren;
 	
 	FDelegateHandle BuildViewportInteractionsDelegate;
 	
