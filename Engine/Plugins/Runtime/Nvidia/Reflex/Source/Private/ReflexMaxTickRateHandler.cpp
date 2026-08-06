@@ -28,7 +28,7 @@ static FAutoConsoleVariableRef CVarDisableCustomTickRateHandler(
 	TEXT("Disable Tick Rate Handler")
 );
 
-int32 DisableLatencyMarkerOptimize = 0;
+int32 DisableLatencyMarkerOptimize = 1;
 static FAutoConsoleVariableRef CVarDisableLatencyMarkerOptimize(
 	TEXT("t.DisableLatencyMarkerOptimize"),
 	DisableLatencyMarkerOptimize,
