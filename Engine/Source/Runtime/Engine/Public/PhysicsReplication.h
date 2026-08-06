@@ -9,6 +9,7 @@
 
 #include "Engine/EngineTypes.h"
 #include "Engine/ReplicatedState.h"
+#include "Misc/Optional.h"
 #include "PhysicsReplicationInterface.h"
 #include "Physics/PhysicsInterfaceDeclares.h"
 #include "PhysicsProxy/SingleParticlePhysicsProxyFwd.h"
@@ -87,17 +88,17 @@ struct FPhysicsRepAsyncInputData
 struct FPhysicsReplicationAsyncInput : public Chaos::FSimCallbackInput
 {
 	FPhysicsRepErrorCorrectionData ErrorCorrection;
-	TArray<FPhysicsRepAsyncInputData> InputData;
-	int32 NetworkPhysicsTickOffset;
+	TOptional<int32> NetworkPhysicsTickOffset;
+	TOptional<bool> NetworkPhysicsTickOffsetAssigned;
 	uint8 InputIdentifier;
-	bool NetworkPhysicsTickOffsetAssigned;
+	TArray<FPhysicsRepAsyncInputData> InputData;
 
 	void Reset()
 	{
-		InputData.Reset();
-		NetworkPhysicsTickOffset = 0;
+		NetworkPhysicsTickOffset.Reset();
+		NetworkPhysicsTickOffsetAssigned.Reset();
 		InputIdentifier = 0;
-		NetworkPhysicsTickOffsetAssigned = false;
+		InputData.Reset();
 	}
 };
 
@@ -272,6 +273,10 @@ private:
 	void UpdateAsyncTarget(const FPhysicsRepAsyncInputData& Input, Chaos::FPBDRigidsSolver* RigidsSolver);
 	void UpdateRewindDataTarget(const FPhysicsRepAsyncInputData& Input);
 	void CacheResimInteractions();
+
+	/** Apply any tick offset values that the game thread marshaled in AsyncInput. No-op during resimulation since the offset has to stay fixed for the frames being resimulated. */
+	void ApplyNetworkPhysicsTickOffsetUpdate_Internal(const FPhysicsReplicationAsyncInput& AsyncInput);
+
 	// Sets SettingsCurrent to either the objects custom settings or to the default settings
 	void FetchObjectSettings(Chaos::FConstPhysicsObjectHandle PhysicsObject); 
 	bool UsePhysicsReplicationLOD();
@@ -403,8 +408,12 @@ private:
 
 	bool NetworkPhysicsTickOffsetAssigned = false;
 	int32 NetworkPhysicsTickOffset = 0;
-	
+
 	uint8 AsyncInputIdentifier = 0;
+
+	/** Mirror what was last marshaled to the physics thread, defaulted to match its initial state so that an unchanged offset is never re-sent. */
+	bool bMarshaledNetworkPhysicsTickOffsetAssigned = false;
+	int32 MarshaledNetworkPhysicsTickOffset = 0;
 
 	ENGINE_API void PrepareAsyncData_External(const FRigidBodyErrorCorrection& ErrorCorrection);	//prepare async data for writing. Call on external thread (i.e. game thread)
 };

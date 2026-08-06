@@ -455,11 +455,15 @@ void FPhysicsReplication::OnTick(float DeltaSeconds, TMap<TWeakObjectPtr<UPrimit
 
 	if (ShouldSkipPhysicsReplication())
 	{
+		// Discard queued state targets instead of accumulating them.
+		// ERigidBodyFlags::None targets are kept since they are removal requests, so objects that stop replicating while this is set still get unregistered on the physics thread once replication resumes.
+		ReplicatedTargetsQueue.RemoveAll([](const FReplicatedPhysicsTarget& Target)
+			{
+				return Target.TargetState.Flags != ERigidBodyFlags::None;
+			});
+		AsyncInput = nullptr;
 		return;
 	}
-
-	NetworkPhysicsTickOffsetAssigned = false;
-	NetworkPhysicsTickOffset = 0; // LocalFrame = ServerFrame - NetworkPhysicsTickOffset;
 
 	const bool bPhysicsPredictionEnabled = UPhysicsSettings::Get()->PhysicsPrediction.bEnablePhysicsPrediction;
 	if (bPhysicsPredictionEnabled)
@@ -491,22 +495,47 @@ void FPhysicsReplication::OnTick(float DeltaSeconds, TMap<TWeakObjectPtr<UPrimit
 			if (BestController != nullptr)
 			{
 				NetworkPhysicsTickOffsetAssigned = BestController->GetNetworkPhysicsTickOffsetAssigned();
-				NetworkPhysicsTickOffset = BestController->GetNetworkPhysicsTickOffset();
+				NetworkPhysicsTickOffset = BestController->GetNetworkPhysicsTickOffset(); // LocalFrame = ServerFrame - NetworkPhysicsTickOffset;
 			}
 		}
+	}
+	else
+	{
+		NetworkPhysicsTickOffsetAssigned = false;
+		NetworkPhysicsTickOffset = 0;
 	}
 
 	const bool bHasTargetsToProcess = ComponentsToTargets.Num() > 0 || ReplicatedTargetsQueue.Num() > 0;
 
+	const bool bTickOffsetAssignedChanged = NetworkPhysicsTickOffsetAssigned != bMarshaledNetworkPhysicsTickOffsetAssigned;
+	const bool bTickOffsetChanged = NetworkPhysicsTickOffset != MarshaledNetworkPhysicsTickOffset;
+	const bool bMarshalAsyncInput = PhysicsReplicationAsync && (bTickOffsetAssignedChanged || bTickOffsetChanged || bHasTargetsToProcess);
+
+	// With nothing to marshal and no targets to act on the rest of the tick is a no-op, so bail before reading the settings below
+	if (!bMarshalAsyncInput && !bHasTargetsToProcess)
+	{
+		AsyncInput = nullptr;
+		return;
+	}
+
 	// The tick offset has to reach the physics thread even when there is nothing else to process, so marshal it before the early out below.
 	const FRigidBodyErrorCorrection& PhysicErrorCorrection = UPhysicsSettings::Get()->PhysicErrorCorrection;
-	if (PhysicsReplicationAsync && (bPhysicsPredictionEnabled || bHasTargetsToProcess))
+	if (bMarshalAsyncInput)
 	{
 		PrepareAsyncData_External(PhysicErrorCorrection);
 		if (ensure(AsyncInput))
 		{
-			AsyncInput->NetworkPhysicsTickOffsetAssigned = NetworkPhysicsTickOffsetAssigned;
-			AsyncInput->NetworkPhysicsTickOffset = NetworkPhysicsTickOffset;
+			if (bTickOffsetAssignedChanged)
+			{
+				AsyncInput->NetworkPhysicsTickOffsetAssigned = NetworkPhysicsTickOffsetAssigned;
+				bMarshaledNetworkPhysicsTickOffsetAssigned = NetworkPhysicsTickOffsetAssigned;
+			}
+
+			if (bTickOffsetChanged)
+			{
+				AsyncInput->NetworkPhysicsTickOffset = NetworkPhysicsTickOffset;
+				MarshaledNetworkPhysicsTickOffset = NetworkPhysicsTickOffset;
+			}
 		}
 	}
 
@@ -1029,14 +1058,35 @@ void FPhysicsReplicationAsync::OnPostInitialize_Internal()
 	RigidsSolver->SetPhysicsReplication_Internal(this);
 }
 
-void FPhysicsReplicationAsync::AddResimulationRequest_Internal(const float DeltaSeconds)
+void FPhysicsReplicationAsync::ApplyNetworkPhysicsTickOffsetUpdate_Internal(const FPhysicsReplicationAsyncInput& AsyncInput)
 {
-	//NOTE: This gets called if Chaos::RewindBeforeAdvance != 0 before the current physics frame execute any logic or callbacks
-
-	if (FPhysicsReplication::ShouldSkipPhysicsReplication())
+	if (!AsyncInput.NetworkPhysicsTickOffsetAssigned.IsSet() && !AsyncInput.NetworkPhysicsTickOffset.IsSet())
 	{
 		return;
 	}
+
+	// Don't update TickOffset during resimulation
+	Chaos::FPBDRigidsSolver* RigidsSolver = static_cast<Chaos::FPBDRigidsSolver*>(GetSolver());
+	Chaos::FRewindData* RewindData = RigidsSolver ? RigidsSolver->GetRewindData() : nullptr;
+	if (RewindData && RewindData->IsResim())
+	{
+		return;
+	}
+
+	if (AsyncInput.NetworkPhysicsTickOffsetAssigned.IsSet())
+	{
+		NetworkPhysicsTickOffsetAssigned = AsyncInput.NetworkPhysicsTickOffsetAssigned.GetValue();
+	}
+
+	if (AsyncInput.NetworkPhysicsTickOffset.IsSet())
+	{
+		NetworkPhysicsTickOffset = AsyncInput.NetworkPhysicsTickOffset.GetValue();
+	}
+}
+
+void FPhysicsReplicationAsync::AddResimulationRequest_Internal(const float DeltaSeconds)
+{
+	//NOTE: This gets called if Chaos::RewindBeforeAdvance != 0 before the current physics frame execute any logic or callbacks
 
 	const FPhysicsReplicationAsyncInput* AsyncInput = GetConsumerInput_Internal();
 	if (!AsyncInput)
@@ -1044,8 +1094,13 @@ void FPhysicsReplicationAsync::AddResimulationRequest_Internal(const float Delta
 		return;
 	}
 
-	NetworkPhysicsTickOffsetAssigned = AsyncInput->NetworkPhysicsTickOffsetAssigned;
-	NetworkPhysicsTickOffset = AsyncInput->NetworkPhysicsTickOffset;
+	// Applied before ShouldSkipPhysicsReplication() check below so that an already marshaled update is never dropped
+	ApplyNetworkPhysicsTickOffsetUpdate_Internal(*AsyncInput);
+
+	if (FPhysicsReplication::ShouldSkipPhysicsReplication())
+	{
+		return;
+	}
 
 	Chaos::FPBDRigidsSolver* RigidsSolver = static_cast<Chaos::FPBDRigidsSolver*>(GetSolver());
 	check(RigidsSolver);
@@ -1127,8 +1182,8 @@ void FPhysicsReplicationAsync::OnPreSimulate_Internal()
 
 	if (AsyncInput)
 	{
-		NetworkPhysicsTickOffsetAssigned = AsyncInput->NetworkPhysicsTickOffsetAssigned;
-		NetworkPhysicsTickOffset = AsyncInput->NetworkPhysicsTickOffset;
+		// Applied before ShouldSkipPhysicsReplication() check below so that an already marshaled update is never dropped
+		ApplyNetworkPhysicsTickOffsetUpdate_Internal(*AsyncInput);
 	}
 
 	if (FPhysicsReplication::ShouldSkipPhysicsReplication())
