@@ -131,7 +131,8 @@ static void GameThreadWaitForTask(const UE::Tasks::FTask& Task, bool bEmptyGameT
 		SCOPE_CYCLE_COUNTER(STAT_GameIdleTime);
 		{
 		#if UE_TASK_TIMING_ENABLE
-			// @todo task timing - fix task DAG build when task retraction is enabled
+			// @todo task timing - fix the game thread wait below to handle task DAG build correctly
+			UE::Stats::FThreadIdleStats::FScopeIdle IdleScope;
 			Task.Wait();
 		#else
 			static int32 NumRecursiveCalls = 0;
