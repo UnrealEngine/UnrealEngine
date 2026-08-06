@@ -15,6 +15,7 @@
 #include "MovieSceneSequenceID.h"
 #include "UniversalObjectLocatorResolveParameterBuffer.inl"
 #include "MovieSceneBindingReferences.h"
+#include "EntitySystem/MovieSceneSharedPlaybackState.h"
 #include "Misc/ScopeRWLock.h"
 #include "Misc/TransactionallySafeRWLock.h"
 
@@ -46,6 +47,9 @@ uint16 FPlayerIndexPlaybackCapability::GetPlayerIndex(TSharedRef<const FSharedPl
 	}
 	return (uint16)-1;
 }
+
+// Defined in MovieSceneModule.cpp, which owns the tracker.
+void TrackPlaybackClient(const TSharedRef<FSharedPlaybackState>& InSharedPlaybackState, IMovieScenePlaybackClient* InClient);
 
 } // namespace MovieScene
 } // namespace UE
@@ -351,6 +355,7 @@ void IMovieScenePlayer::InitializeRootInstance(TSharedRef<UE::MovieScene::FShare
 	if (IMovieScenePlaybackClient* PlaybackClient = GetPlaybackClient())
 	{
 		NewSharedPlaybackState->AddCapabilityRaw(PlaybackClient);
+		TrackPlaybackClient(NewSharedPlaybackState, PlaybackClient);
 	}
 
 	UMovieSceneEntitySystemLinker* Linker = NewSharedPlaybackState->GetLinker();
