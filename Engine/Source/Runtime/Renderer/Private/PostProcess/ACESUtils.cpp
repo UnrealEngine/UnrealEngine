@@ -912,10 +912,11 @@ void GetTransformResources(FRDGBuilder& GraphBuilder, float InPeakLuminance, con
 	GetTransformResourcesInternal(GraphBuilder, InPeakLuminance, LimitingColorSpace, Context, OutReachMTable, OutGamutCuspTable, OutUpperHullGammaTable);
 }
 
-void GetTransformResourcesSDR(FRDGBuilder& GraphBuilder, FRHIShaderResourceView*& OutReachMTable, FRHIShaderResourceView*& OutGamutCuspTable, FRHIShaderResourceView*& OutUpperHullGammaTable)
+void GetTransformResourcesSDR(FRDGBuilder& GraphBuilder, float InPeakLuminance, FRHIShaderResourceView*& OutReachMTable, FRHIShaderResourceView*& OutGamutCuspTable, FRHIShaderResourceView*& OutUpperHullGammaTable)
 {
 	static AcesContext Context;
-	GetTransformResourcesInternal(GraphBuilder, 100.f, UE::Color::FColorSpace::GetWorking(), Context, OutReachMTable, OutGamutCuspTable, OutUpperHullGammaTable);
+	// The inverse transform samples these tables at the peak it inverts: keep the clamp in sync with PostProcessCombineLUTsInner.usf.
+	GetTransformResourcesInternal(GraphBuilder, FMath::Min(203.f, InPeakLuminance), UE::Color::FColorSpace::GetWorking(), Context, OutReachMTable, OutGamutCuspTable, OutUpperHullGammaTable);
 }
 
 }  // namespace UE::Color::ACES

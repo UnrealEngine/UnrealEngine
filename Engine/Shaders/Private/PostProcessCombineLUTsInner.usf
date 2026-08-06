@@ -84,13 +84,13 @@ float3 ComputeOutputACES(
 #endif
 }
 
-float3 ComputeInvOutputACES(float3 ODTColor, float3x3 LimitingRgbToXYZ, float3x3 LimitingXYZToRgb)
+float3 ComputeInvOutputACES(float3 ODTColor, float PeakLuminance, float3x3 LimitingRgbToXYZ, float3x3 LimitingXYZToRgb)
 {
 #if USE_ACES_2
 	float3 GradedColorMultiplied = ACESInvOutputTransform(
 		ODTColor,
 		(float3x3)WorkingColorSpace.FromAP0,
-		LinearToNitsScale,
+		PeakLuminance,
 		ACESReachTableSDR,
 		ACESGamutTableSDR,
 		ACESGammaTableSDR,
@@ -119,10 +119,13 @@ float4 MethodLUTsCommon(float3 LUTEncodedColor)
 	else // TonemappingMethod == TONEMAPPING_METHOD_Filmic
 	{
 		// "Automatic HDR" using ACES to remap filmic.
+		// Rescale to HDR Reference White to match brightness expectations and limit chromaticity skew.
+		// The inverse transform tables are built at this peak: keep the clamp in sync with GetTransformResourcesSDR in ACESUtils.cpp.
+		float PeakLuminance = min(203., OutputMaxLuminance);
 		// Undo the gamma shaper encode from PostProcessCombineLUTs.usf.
-		float3 FilmNits = pow(LUTEncodedColor, FilmicHDRLUTGamma) * LinearToNitsScale;
+		float3 FilmNits = pow(LUTEncodedColor, FilmicHDRLUTGamma) * PeakLuminance;
 		float3 OutputGamutNits = mul( AP1_2_Output, mul( (float3x3)WorkingColorSpace.ToAP1, FilmNits ) );
-		GradedColor = ComputeInvOutputACES(OutputGamutNits, (float3x3)WorkingColorSpace.ToXYZ, (float3x3)WorkingColorSpace.FromXYZ);
+		GradedColor = ComputeInvOutputACES(OutputGamutNits, PeakLuminance, (float3x3)WorkingColorSpace.ToXYZ, (float3x3)WorkingColorSpace.FromXYZ);
 	}
 
 	float3 OutputGamutColor = ComputeOutputACES(GradedColor, GetLimitingRgbToXYZ(), GetLimitingXYZToRgb(), AP1_2_Output);

@@ -621,6 +621,7 @@ struct FCachedInnerLUTSettings
 		);
 		UE::Color::ACES::GetTransformResourcesSDR(
 			GraphBuilder,
+			TonemapperOutputDeviceParameters.OutputMaxLuminance,
 			Parameters.ACESTonemapParameters.ACESReachTableSDR,
 			Parameters.ACESTonemapParameters.ACESGamutTableSDR,
 			Parameters.ACESTonemapParameters.ACESGammaTableSDR
