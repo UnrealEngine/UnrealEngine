@@ -32,6 +32,10 @@ namespace UE::UAF
 
 	void FUAFExtrapolateTowardsPoseAnimOp::EvaluateValues(FUAFAnimOpValueEvaluator& Evaluator)
 	{
+		UAF_TRACE_ANIM_VALUE(Evaluator.DebugContext, GetDebugInstanceId(), "ExtrapolationTime", ExtrapolationTime);
+		UAF_TRACE_ANIM_VALUE(Evaluator.DebugContext, GetDebugInstanceId(), "PoseDeltaTime", PoseDeltaTime);
+		UAF_TRACE_ANIM_VALUE(Evaluator.DebugContext, GetDebugInstanceId(), "Settings", FStructView::Make(Settings));
+
 		// Pop our inputs
 		FPoseValueBundleCoWRef CurrTargetRef = Evaluator.GetEvaluationStack().Pop();
 		FPoseValueBundleCoWRef PrevTargetRef = Evaluator.GetEvaluationStack().Pop();

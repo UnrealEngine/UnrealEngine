@@ -129,7 +129,7 @@ namespace UE::UAF
 		UE_API virtual FString GetDebugName() const;
 		UE_API virtual UStruct* GetDebugStruct() const;
 		
-		uint64 GetDebugInstanceId() const;
+		UE_API uint64 GetDebugInstanceId() const;
 		void SetDebugInstanceId(uint64 Id);
 #endif
 
@@ -316,7 +316,8 @@ namespace UE::UAF
 		mutable uint8 ReferenceCount = 1;
 
 #if UAF_TRACE_ENABLED
-		uint64 DebugInstanceId = 0;
+		// mutable so the const GetDebugInstanceId() accessor can lazily allocate the id on first trace access
+		mutable uint64 DebugInstanceId = 0;
 #endif
 
 		friend UE_API TArray<FUAFAnimOp*> UpdateGraph(FUAFAnimGraphUpdateContext& Context, FUAFAnimNode& RootNode);
@@ -423,18 +424,6 @@ namespace UE::UAF
 		// The counter is updated to match after PostUpdate is called, so they are different during PostUpdate
 		FUAFAnimGraphUpdateContext* Context = FUAFAnimGraphUpdateContext::GetCurrentFromTLS();
 		return Context->CurrentActiveNode == this && PreUpdateCounter != PostUpdateCounter;
-	}
-#endif
-
-#if UAF_TRACE_ENABLED
-	inline uint64 FUAFAnimNode::GetDebugInstanceId() const
-	{
-		return DebugInstanceId;
-	}
-
-	inline void FUAFAnimNode::SetDebugInstanceId(uint64 Id)
-	{
-		DebugInstanceId = Id;
 	}
 #endif
 

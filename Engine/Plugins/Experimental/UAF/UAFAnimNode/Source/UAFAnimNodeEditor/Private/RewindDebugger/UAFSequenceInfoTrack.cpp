@@ -11,13 +11,20 @@
 #include "Modules/ModuleManager.h"
 #include "PropertyEditorModule.h"
 #include "Animation/AnimSequence.h"
-#include "UAF/AnimOps/UAFDecompressAnimSequenceAnimOp.h"
-#include "ObjectAsTraceIdProxyArchiveReader.h"
+#include "AnimNode/RigUnit_RunAnimNode_v2.h"
 #include "Component/AnimNextComponent.h"
 #include "TraceServices/Model/Frames.h"
+#include "Misc/PackageName.h"
+#include "Misc/Paths.h"
+#include "UObject/Package.h"
+#include "Hash/CityHash.h"
+#include "Math/RandomStream.h"
+#include "Styling/SlateIconFinder.h"
 #include "Widgets/SCanvas.h"
 #include "Widgets/Text/STextBlock.h"
 #include "Widgets/Colors/SColorBlock.h"
+#include "Editor.h"
+#include "Subsystems/AssetEditorSubsystem.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(UAFSequenceInfoTrack)
 
@@ -27,7 +34,7 @@ namespace UE::UAF::Editor
 {
 FName FUAFSequenceInfoTrackCreator::GetTargetTypeNameInternal() const
 {
-	return UUAFComponent::StaticClass()->GetFName();
+	return FRigUnit_RunAnimNode_v2::StaticStruct()->GetFName();
 }
 
 
@@ -72,6 +79,50 @@ static const FUAFSequenceTraceInfo* ExtractSequenceTraceInfo(TSharedRef<IPropert
 
 	const FUAFSequenceTraceInfo* SequenceInfo = static_cast<FUAFSequenceTraceInfo*>(StructData);
 	return SequenceInfo;
+}
+
+// Resolves a traced object id (as recorded by ObjectTrace) back to the live UObject, loading its
+// package if necessary. Mirrors ResolveTracedObject in UAFAnimStructDebugProperties.cpp.
+const UObject* FUAFSequenceInfoTrack::ResolveTracedObject(const IGameplayProvider& GameplayProvider, uint64 TracedObjectId)
+{
+	if (TracedObjectId == 0)
+	{
+		return nullptr;
+	}
+
+	const FObjectInfo& AssetInfo = GameplayProvider.GetObjectInfo(TracedObjectId);
+	if (AssetInfo.GetUObjectId() != 0)
+	{
+		const FString PackagePathString = FPackageName::ObjectPathToPackageName(FString(AssetInfo.PathName));
+		if (UPackage* Package = LoadPackage(nullptr, ToCStr(PackagePathString), LOAD_NoRedirects))
+		{
+			Package->FullyLoad();
+			const FString AssetName = FPaths::GetBaseFilename(AssetInfo.PathName);
+			return FindObject<UObject>(Package, *AssetName);
+		}
+	}
+
+	// fallback for unsaved assets
+	return FindObject<UObject>(nullptr, AssetInfo.PathName);
+}
+
+// Fills a single sequence-info row from a resolved sequence + its current playback time, deriving
+// the play length and authored sync markers from the sequence asset.
+static void PopulateSequenceTraceInfo(FUAFSequenceTraceInfo& OutTraceInfo, const UAnimSequence* AnimSequence, float CurrentTime)
+{
+	OutTraceInfo.AnimSequence = AnimSequence;
+	OutTraceInfo.CurrentTimeSeconds = CurrentTime;
+
+	if (AnimSequence)
+	{
+		OutTraceInfo.DurationSeconds = AnimSequence->GetPlayLength();
+
+		OutTraceInfo.SyncMarkers.Reset(AnimSequence->AuthoredSyncMarkers.Num());
+		for (auto Marker : AnimSequence->AuthoredSyncMarkers)
+		{
+			OutTraceInfo.SyncMarkers.Emplace(Marker.Time, Marker.MarkerName);
+		}
+	}
 }
 
 void FUAFSequenceTraceInfoCustomization::CustomizeChildren(TSharedRef<IPropertyHandle> StructPropertyHandle,
@@ -204,26 +255,158 @@ void FUAFSequenceTraceInfoCustomization::CustomizeChildren(TSharedRef<IPropertyH
 		}));
 }
 
+static FLinearColor MakeSequenceCurveColor(uint32 InSeed, bool bInLine = false)
+{
+	FRandomStream Stream(InSeed);
+	const uint8 Hue = static_cast<uint8>(Stream.FRand() * 255.0f);
+	const uint8 SatVal = bInLine ? 196 : 128;
+	return FLinearColor::MakeFromHSV8(Hue, SatVal, SatVal);
+}
+
+FUAFSequenceCurveTrack::FUAFSequenceCurveTrack(uint64 InObjectId, uint64 InSequenceId)
+	: ObjectId(InObjectId)
+	, SequenceId(InSequenceId)
+{
+	SetIsExpanded(false);
+}
+
+TSharedPtr<SCurveTimelineView::FTimelineCurveData> FUAFSequenceCurveTrack::GetCurveData() const
+{
+	if (!CurveData.IsValid())
+	{
+		CurveData = MakeShared<SCurveTimelineView::FTimelineCurveData>();
+	}
+
+	CurvesUpdateRequested++;
+
+	return CurveData;
+}
+
+bool FUAFSequenceCurveTrack::UpdateInternal()
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FUAFSequenceCurveTrack::UpdateInternal);
+
+	const IRewindDebugger* RewindDebugger = IRewindDebugger::Instance();
+	const TRange<double>& TraceTimeRange = RewindDebugger->GetCurrentTraceRange();
+	const double StartTime = TraceTimeRange.GetLowerBoundValue();
+	const double EndTime = TraceTimeRange.GetUpperBoundValue();
+
+	const TraceServices::IAnalysisSession* AnalysisSession = RewindDebugger->GetAnalysisSession();
+	if (AnalysisSession == nullptr)
+	{
+		return false;
+	}
+	
+	const FUAFAnimNodeProvider* UAFAnimNodeProvider = AnalysisSession->ReadProvider<FUAFAnimNodeProvider>("UAFAnimNodeProvider");
+	const IGameplayProvider* GameplayProvider = AnalysisSession->ReadProvider<IGameplayProvider>("GameplayProvider");
+
+	bool bChanged = false;
+
+	// Rebuild the weight curve periodically (matches FBlendWeightTrack's throttle). Every event for this
+	// sequence is added, so a sequence playing on more than one node yields overlapping points.
+	if (CurvesUpdateRequested > 10 && UAFAnimNodeProvider)
+	{
+		TArray<SCurveTimelineView::FTimelineCurveData::CurvePoint>& CurvePoints = GetCurveData()->Points;
+		CurvePoints.SetNum(0, EAllowShrinking::No);
+
+		TraceServices::FProviderReadScopeLock UAFProviderReadScope(*UAFAnimNodeProvider);
+		if (const FSequenceInfoTimelineData* SequenceInfoData = UAFAnimNodeProvider->GetSequenceInfoTimelineData(ObjectId))
+		{
+			SequenceInfoData->NodeUpdateTimeline.EnumerateEvents(StartTime, EndTime,
+				[&CurvePoints, this](double InStartTime, double InEndTime, uint32 InDepth, const FSequenceInfoData& Event)
+				{
+					if (Event.Sequence == SequenceId)
+					{
+						CurvePoints.Add({ Event.RecordingTime, Event.Weight });
+					}
+					return TraceServices::EEventEnumerate::Continue;
+				});
+		}
+
+		CurvesUpdateRequested = 0;
+	}
+
+	// Resolve the display name and icon once from the traced sequence asset's object info.
+	if (CurveName.IsEmpty() && GameplayProvider)
+	{
+		TraceServices::FProviderReadScopeLock GameplayProviderReadScope(*GameplayProvider);
+		if (const FObjectInfo* ObjectInfo = GameplayProvider->FindObjectInfo(SequenceId))
+		{
+			CurveName = FText::FromString(ObjectInfo->Name);
+			if (const UStruct* FoundType = GameplayProvider->FindType(ObjectInfo->ClassId, true))
+			{
+				Icon = FSlateIconFinder::FindIconForClass(FoundType);
+			}
+			bChanged = true;
+		}
+	}
+
+	return bChanged;
+}
+
+TSharedPtr<SWidget> FUAFSequenceCurveTrack::GetTimelineViewInternal()
+{
+	FLinearColor FillColor = MakeSequenceCurveColor(CityHash32(reinterpret_cast<const char*>(&SequenceId), sizeof(SequenceId)));
+	FillColor.A = 0.5f;
+
+	FLinearColor CurveColor = FillColor;
+	CurveColor.R *= 0.5f;
+	CurveColor.G *= 0.5f;
+	CurveColor.B *= 0.5f;
+	const FLinearColor SelectedColor = CurveColor;
+
+	TSharedPtr<SCurveTimelineView> CurveTimelineView = SNew(SCurveTimelineView)
+		.TrackName(GetDisplayNameInternal())
+		.FillColor(FillColor)
+		.CurveColor_Lambda([CurveColor, SelectedColor, this]() { return GetIsSelected() ? SelectedColor : CurveColor; })
+		.ViewRange_Lambda([]() { return IRewindDebugger::Instance()->GetCurrentViewRange(); })
+		.RenderFill(true)
+		.CurveData_Raw(this, &FUAFSequenceCurveTrack::GetCurveData);
+
+	CurveTimelineView->SetFixedRange(0, 1);
+
+	return CurveTimelineView;
+}
+
+bool FUAFSequenceCurveTrack::HandleDoubleClickInternal()
+{
+	const TraceServices::IAnalysisSession* AnalysisSession = IRewindDebugger::Instance()->GetAnalysisSession();
+	const IGameplayProvider* GameplayProvider = AnalysisSession ? AnalysisSession->ReadProvider<IGameplayProvider>("GameplayProvider") : nullptr;
+	if (GameplayProvider == nullptr)
+	{
+		return false;
+	}
+
+	const UObject* Sequence = nullptr;
+	{
+		TraceServices::FProviderReadScopeLock GameplayProviderReadScope(*GameplayProvider);
+		Sequence = FUAFSequenceInfoTrack::ResolveTracedObject(*GameplayProvider, SequenceId);
+	}
+
+	if (Sequence)
+	{
+		if (UAssetEditorSubsystem* AssetEditorSubsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>())
+		{
+			return AssetEditorSubsystem->OpenEditorForAsset(const_cast<UObject*>(Sequence));
+		}
+	}
+
+	return false;
+}
+
 FUAFSequenceInfoTrack::FUAFSequenceInfoTrack(uint64 InObjectId)
 	: ObjectId(InObjectId)
 {
 	Initialize();
 }
 
-FUAFSequenceInfoTrack::FUAFSequenceInfoTrack(uint64 InObjectId, uint64 InInstanceId)
-	: ObjectId(InObjectId)
-	, InstanceId(InInstanceId)
+TConstArrayView<TSharedPtr<RewindDebugger::FRewindDebuggerTrack>> FUAFSequenceInfoTrack::GetChildrenInternal(TArray<TSharedPtr<RewindDebugger::FRewindDebuggerTrack>>& OutTracks) const
 {
-	Initialize();
+	return MakeConstArrayView<TSharedPtr<RewindDebugger::FRewindDebuggerTrack>>(reinterpret_cast<const TSharedPtr<RewindDebugger::FRewindDebuggerTrack>*>(Children.GetData()), Children.Num());
 }
-
 
 FUAFSequenceInfoTrack::~FUAFSequenceInfoTrack()
 {
-	if (UUAFSequenceInfoDetailsObject* DetailsObject = DetailsObjectWeakPtr.Get())
-	{
-		DetailsObject->ClearFlags(RF_Standalone);
-	}
 }
 
 void FUAFSequenceInfoTrack::Initialize()
@@ -231,49 +414,26 @@ void FUAFSequenceInfoTrack::Initialize()
 	ExistenceRange = MakeShared<SEventTimelineView::FTimelineEventData>();
 	ExistenceRange->EventWindows.Add({0, 0, GetDisplayNameInternal(), GetDisplayNameInternal(), FLinearColor(0.1f, 0.15f, 0.11f)});
 
+	DetailsObject = TStrongObjectPtr(NewObject<UUAFSequenceInfoDetailsObject>());
+}
+
+TSharedPtr<SWidget> FUAFSequenceInfoTrack::GetDetailsViewInternal()
+{
+	TSharedPtr<IDetailsView> DetailsViewPtr = DetailsView.Pin();
+	if (DetailsViewPtr)
+	{
+		return DetailsViewPtr;
+	}
+
 	FPropertyEditorModule& PropertyEditorModule = FModuleManager::GetModuleChecked<FPropertyEditorModule>("PropertyEditor");
 	FDetailsViewArgs DetailsViewArgs;
 	DetailsViewArgs.NameAreaSettings = FDetailsViewArgs::HideNameArea;
-	DetailsView = PropertyEditorModule.CreateDetailView(DetailsViewArgs);
+	DetailsViewPtr = PropertyEditorModule.CreateDetailView(DetailsViewArgs);
+	DetailsView = DetailsViewPtr;
 
-	InitializeDetailsObject();
-}
+	DetailsViewPtr->SetObject(DetailsObject.Get());
 
-UUAFSequenceInfoDetailsObject* FUAFSequenceInfoTrack::InitializeDetailsObject()
-{
-	UUAFSequenceInfoDetailsObject* DetailsObject = NewObject<UUAFSequenceInfoDetailsObject>();
-	DetailsObject->SetFlags(RF_Standalone);
-	DetailsObjectWeakPtr = MakeWeakObjectPtr(DetailsObject);
-	DetailsView->SetObject(DetailsObject);
-	return DetailsObject;
-}
-
-void FUAFSequenceInfoTrack::RefreshSequenceInfoFromAnimOps(TArray<FUAFSequenceTraceInfo>& OutSequenceInfo,
-                                                           const FUAFInstancedAnimOpList& AnimOps)
-{
-	OutSequenceInfo.Reset();
-	for (const FInstancedStruct& Task : AnimOps.AnimOps)
-	{
-		if (Task.GetScriptStruct() == FUAFDecompressAnimSequenceAnimOp::StaticStruct())
-		{
-			const FUAFDecompressAnimSequenceAnimOp* SequenceTask = Task.GetPtr<FUAFDecompressAnimSequenceAnimOp>();
-			FUAFSequenceTraceInfo& TraceInfo = OutSequenceInfo.Emplace_GetRef();
-			TraceInfo.AnimSequence = SequenceTask->GetAnimSequence();
-			TraceInfo.CurrentTimeSeconds = SequenceTask->GetCurrentTime();
-
-			if (const UAnimSequence* AnimSequence = SequenceTask->GetAnimSequence())
-			{
-				TraceInfo.DurationSeconds = AnimSequence->GetPlayLength();
-
-				// Fill out sync markers
-				TraceInfo.SyncMarkers.Reserve(AnimSequence->AuthoredSyncMarkers.Num());
-				for (auto Marker : AnimSequence->AuthoredSyncMarkers)
-				{
-					TraceInfo.SyncMarkers.Emplace(Marker.Time, Marker.MarkerName);
-				}
-			}
-		}
-	}
+	return DetailsViewPtr;
 }
 
 bool FUAFSequenceInfoTrack::UpdateInternal()
@@ -283,30 +443,64 @@ bool FUAFSequenceInfoTrack::UpdateInternal()
 	const IRewindDebugger* RewindDebugger = IRewindDebugger::Instance();
 	const TraceServices::IAnalysisSession* AnalysisSession = RewindDebugger->GetAnalysisSession();
 
-	constexpr bool bChanged = false;
+	bool bChanged = false;
 
 	if (const FUAFAnimNodeProvider* UAFAnimNodeProvider = AnalysisSession->ReadProvider<FUAFAnimNodeProvider>("UAFAnimNodeProvider"))
 	{
-		const double CurrentScrubTime = IRewindDebugger::Instance()->CurrentTraceTime();
-
-		UUAFSequenceInfoDetailsObject* DetailsObject = DetailsObjectWeakPtr.Get();
-		if (DetailsObject == nullptr)
+		if (ObjectId)
 		{
-			// this should not happen unless the object was garbage collected (which should not happen since it's marked as Standalone)
-			Initialize();
-			DetailsObject = DetailsObjectWeakPtr.Get();
-		}
+			// Sync one child curve track per unique sequence active in the visible window. This runs
+			// every frame (not just on scrub) so panning the view range adds/removes tracks correctly.
+			TArray<uint64> UniqueSequenceIds;
+			const TRange<double>& TraceTimeRange = RewindDebugger->GetCurrentTraceRange();
+			const double TraceStartTime = TraceTimeRange.GetLowerBoundValue();
+			const double TraceEndTime = TraceTimeRange.GetUpperBoundValue();
 
-		if (InstanceId == 0)
-		{
-			TraceServices::FProviderReadScopeLock UAFProviderReadScope(*UAFAnimNodeProvider);
-			UAFAnimNodeProvider->EnumerateEvaluationGraphs(ObjectId, [this](uint64 GraphId)
+			{
+				TraceServices::FProviderReadScopeLock UAFProviderReadScope(*UAFAnimNodeProvider);
+				if (const FSequenceInfoTimelineData* SequenceInfoData = UAFAnimNodeProvider->GetSequenceInfoTimelineData(ObjectId))
 				{
-					InstanceId = GraphId;
-				});
+					SequenceInfoData->NodeUpdateTimeline.EnumerateEvents(TraceStartTime, TraceEndTime,
+						[&UniqueSequenceIds, TraceStartTime, TraceEndTime](double InStartTime, double InEndTime, uint32 InDepth, const FSequenceInfoData& Event)
+						{
+							if (Event.Sequence != 0 && InEndTime > TraceStartTime && InStartTime < TraceEndTime)
+							{
+								UniqueSequenceIds.AddUnique(Event.Sequence);
+							}
+							return TraceServices::EEventEnumerate::Continue;
+						});
+				}
+			}
+
+			UniqueSequenceIds.Sort();
+
+			if (Children.Num() != UniqueSequenceIds.Num())
+			{
+				bChanged = true;
+			}
+
+			Children.SetNum(UniqueSequenceIds.Num());
+			for (int32 Index = 0; Index < UniqueSequenceIds.Num(); ++Index)
+			{
+				if (!Children[Index].IsValid() || Children[Index]->GetSequenceId() != UniqueSequenceIds[Index])
+				{
+					Children[Index] = MakeShared<FUAFSequenceCurveTrack>(ObjectId, UniqueSequenceIds[Index]);
+					bChanged = true;
+				}
+
+				if (Children[Index]->Update())
+				{
+					bChanged = true;
+				}
+			}
 		}
 
-		if (InstanceId != 0
+		// The Details View weak ptr is only valid while this track is selected and the panel is shown,
+		// so skip the (relatively expensive) details rebuild entirely when it isn't visible.
+		TSharedPtr<IDetailsView> DetailsViewPtr = DetailsView.Pin();
+		const double CurrentScrubTime = RewindDebugger->CurrentTraceTime();
+		if (ObjectId
+			&& DetailsViewPtr
 			&& PreviousScrubTime != CurrentScrubTime)
 		{
 			PreviousScrubTime = CurrentScrubTime;
@@ -322,26 +516,41 @@ bool FUAFSequenceInfoTrack::UpdateInternal()
 			if (bFrameFound)
 			{
 				TraceServices::FProviderReadScopeLock UAFProviderReadScope(*UAFAnimNodeProvider);
-				if (const FAnimOpData* Data = UAFAnimNodeProvider->GetAnimOpData(InstanceId))
+				if (const FSequenceInfoTimelineData* SequenceInfoData = UAFAnimNodeProvider->GetSequenceInfoTimelineData(ObjectId))
 				{
-					const IGameplayProvider* GameplayProvider = AnalysisSession->ReadProvider<IGameplayProvider>("GameplayProvider");
-					TraceServices::FProviderReadScopeLock GameplayProviderReadScope(*GameplayProvider);
+					if (const IGameplayProvider* GameplayProvider = AnalysisSession->ReadProvider<IGameplayProvider>("GameplayProvider"))
+					{
+						TraceServices::FProviderReadScopeLock GameplayProviderReadScope(*GameplayProvider);
 
-					Data->AnimOpTimeline.EnumerateEvents(MarkerFrame.StartTime, MarkerFrame.EndTime,
-						[DetailsObject, GameplayProvider, this](double InStartTime, double InEndTime, uint32 InDepth, const TArray<uint8>& VariableData)
-						{
-							// Why do this if panel is not selected?
-							FMemoryReader Reader(VariableData);
-							FObjectAsTraceIdProxyArchiveReader Archive(Reader, GameplayProvider);
+						TArray<FUAFSequenceTraceInfo>& OutSequenceInfo = DetailsObject->SequenceTraceInfo;
+						OutSequenceInfo.Reset();
 
-							static const FUAFInstancedAnimOpList Defaults;
-							FUAFInstancedAnimOpList Program;
-							FUAFInstancedAnimOpList::StaticStruct()->SerializeItem(Archive, &Program, &Defaults);
+						// Each sequence-playing node emits one sequence-info event per frame (see UAF_TRACE_SEQUENCEINFO).
+						// Collect this frame's events into one row per node, resolving the traced sequence id to the asset.
+						TMap<uint64, int32> NodeIdToRowIndex;
+						SequenceInfoData->NodeUpdateTimeline.EnumerateEvents(MarkerFrame.StartTime, MarkerFrame.EndTime,
+							[&OutSequenceInfo, &NodeIdToRowIndex, GameplayProvider](double InStartTime, double InEndTime, uint32 InDepth, const FSequenceInfoData& Event)
+							{
+								int32 RowIndex;
+								if (const int32* ExistingIndex = NodeIdToRowIndex.Find(Event.NodeId))
+								{
+									RowIndex = *ExistingIndex;
+								}
+								else
+								{
+									RowIndex = OutSequenceInfo.AddDefaulted();
+									NodeIdToRowIndex.Add(Event.NodeId, RowIndex);
+								}
 
-							RefreshSequenceInfoFromAnimOps(DetailsObject->SequenceTraceInfo, Program);
-							DetailsView->ForceRefresh(); // We need to force refresh to get the sync markers to refresh. todo: how to handle without recreating UI?
-							return TraceServices::EEventEnumerate::Stop;
-						});
+								const UAnimSequence* AnimSequence = Cast<UAnimSequence>(FUAFSequenceInfoTrack::ResolveTracedObject(*GameplayProvider, Event.Sequence));
+								PopulateSequenceTraceInfo(OutSequenceInfo[RowIndex], AnimSequence, Event.CurrentTime);
+
+								return TraceServices::EEventEnumerate::Continue;
+							});
+
+						// Force a refresh so the sync markers rebuild. todo: how to handle without recreating UI?
+						DetailsViewPtr->RequestForceRefresh();
+					}
 				}
 			}
 		}
@@ -358,15 +567,10 @@ bool FUAFSequenceInfoTrackCreator::HasDebugInfoInternal(const RewindDebugger::FO
 		if (const FUAFAnimNodeProvider* UAFAnimNodeProvider = IRewindDebugger::Instance()->GetAnalysisSession()->ReadProvider<FUAFAnimNodeProvider>("UAFAnimNodeProvider"))
 		{
 			TraceServices::FProviderReadScopeLock ProviderReadScope(*UAFAnimNodeProvider);
-			uint64 InstanceId = 0;
-			UAFAnimNodeProvider->EnumerateEvaluationGraphs(InObjectId.GetMainId(), [&InstanceId](uint64 GraphId)
-				{
-					InstanceId = GraphId;
-				});
 
-			if (const FAnimOpData* Data = UAFAnimNodeProvider->GetAnimOpData(InstanceId))
+			if (const FSequenceInfoTimelineData* Data = UAFAnimNodeProvider->GetSequenceInfoTimelineData(InObjectId.GetMainId()))
 			{
-				return Data->AnimOpTimeline.GetEventCount() != 0;
+				return Data->NodeUpdateTimeline.GetEventCount() != 0;
 			}
 		}
 	}

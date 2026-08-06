@@ -14,6 +14,8 @@ namespace UE::UAF
 
 	void FUAFPushCachedPoseAnimOp::EvaluateValues(FUAFAnimOpValueEvaluator& Evaluator)
 	{
+		UAF_TRACE_ANIM_VALUE(Evaluator.DebugContext, GetDebugInstanceId(), "CachedPoseName", CachedPoseName);
+
 		if (!CachedPoseName.IsNone())
 		{
 			if (const FPoseValueBundleCoWRef* FoundPose = Evaluator.FindCachedPose(CachedPoseName))

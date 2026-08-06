@@ -10,6 +10,7 @@
 #include "UAF/ValueRuntime/BoneTransformType.h"
 #include "UAF/ValueRuntime/Transformers/Transformer.h"
 #include "UAF/ValueRuntime/PoseValueBundle.h"
+#include "RewindDebugger/UAFTrace.h"
 
 #define UE_API UAFANIMNODE_API
 
@@ -149,7 +150,12 @@ namespace UE::UAF
 		// Be aware that holding onto this pointer is not advised. 
 		// All cached poses are only valid during the current eval pass and the pointer may be invalidated during that pass if the map grows.
 		[[nodiscard]] UE_API const FPoseValueBundleCoWRef* FindCachedPose(const FName InPoseName) const;
-
+		
+#if UAF_TRACE_ENABLED
+		// Shared per-frame debug context copied from the update pass for value tracing
+		FUAFAnimDebugContext DebugContext;
+#endif
+		
 	private:
 		// The main evaluation stack for values
 		TUAFStack<FPoseValueBundleCoWRef> EvaluationStack;

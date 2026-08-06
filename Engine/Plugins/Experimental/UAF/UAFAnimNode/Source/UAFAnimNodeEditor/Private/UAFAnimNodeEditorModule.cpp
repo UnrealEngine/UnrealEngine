@@ -11,6 +11,7 @@
 #include "PropertyEditorModule.h"
 #include "RewindDebugger/UAFAnimNodeTraceModule.h"
 #include "RewindDebugger/UAFAnimOpTrack.h"
+#include "RewindDebugger/UAFAnimStructDebugProperties.h"
 #include "RewindDebugger/UAFSequenceInfoTrack.h"
 #include "UAFAnimNodeDescFactory.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeDescEx.h"
@@ -32,7 +33,6 @@ namespace
 	UE::UAF::Editor::FUAFAnimOpTrackCreator GUAFAnimOpTrackCreator;
 	UE::UAF::Editor::FUAFSequenceInfoTrackCreator GUAFSequenceInfoTrackCreator;
 	UE::UAF::Editor::FUAFAnimNodeTrackCreator GUAFAnimNodeTrackCreator;
-	UE::UAF::Editor::FUAFTransitionTrackCreator GUAFTransitionTrackCreator;
 }
 
 namespace UE::UAF::AnimNodeEditor
@@ -146,12 +146,17 @@ void FModule::StartupModule()
 
 	PropertiesToUnregisterOnShutdown.Add(FUAFAnimNodeDescEx::StaticStruct()->GetFName());
 	PropertyModule.RegisterCustomPropertyTypeLayout(PropertiesToUnregisterOnShutdown.Last(), FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FUAFAnimNodeDescExDetails::MakeInstance));
+	
+	PropertiesToUnregisterOnShutdown.Add(FUAFAnimStructDebugProperties::StaticStruct()->GetFName());
+	PropertyModule.RegisterCustomPropertyTypeLayout(
+		PropertiesToUnregisterOnShutdown.Last(),
+		FOnGetPropertyTypeCustomizationInstance::CreateLambda([] { return MakeShared<UE::UAF::Editor::FUAFAnimStructDebugPropertiesCustomization>(); }));
+
 
 	IModularFeatures::Get().RegisterModularFeature(TraceServices::ModuleFeatureName, &GUAFAnimNodeTraceModule);
 	IModularFeatures::Get().RegisterModularFeature(RewindDebugger::IRewindDebuggerTrackCreator::ModularFeatureName, &GUAFAnimOpTrackCreator);
 	IModularFeatures::Get().RegisterModularFeature(RewindDebugger::IRewindDebuggerTrackCreator::ModularFeatureName, &GUAFSequenceInfoTrackCreator);
 	IModularFeatures::Get().RegisterModularFeature(RewindDebugger::IRewindDebuggerTrackCreator::ModularFeatureName, &GUAFAnimNodeTrackCreator);
-	IModularFeatures::Get().RegisterModularFeature(RewindDebugger::IRewindDebuggerTrackCreator::ModularFeatureName, &GUAFTransitionTrackCreator);
 }
 
 void FModule::ShutdownModule()
@@ -164,7 +169,6 @@ void FModule::ShutdownModule()
 	IModularFeatures::Get().UnregisterModularFeature(RewindDebugger::IRewindDebuggerTrackCreator::ModularFeatureName, &GUAFSequenceInfoTrackCreator);
 	IModularFeatures::Get().UnregisterModularFeature(RewindDebugger::IRewindDebuggerTrackCreator::ModularFeatureName, &GUAFAnimOpTrackCreator);
 	IModularFeatures::Get().UnregisterModularFeature(RewindDebugger::IRewindDebuggerTrackCreator::ModularFeatureName, &GUAFAnimNodeTrackCreator);
-	IModularFeatures::Get().UnregisterModularFeature(RewindDebugger::IRewindDebuggerTrackCreator::ModularFeatureName, &GUAFTransitionTrackCreator);
 	IModularFeatures::Get().UnregisterModularFeature(TraceServices::ModuleFeatureName, &GUAFAnimNodeTraceModule);
 
 	if (FPropertyEditorModule* PropertyModule = FModuleManager::GetModulePtr<FPropertyEditorModule>("PropertyEditor"))

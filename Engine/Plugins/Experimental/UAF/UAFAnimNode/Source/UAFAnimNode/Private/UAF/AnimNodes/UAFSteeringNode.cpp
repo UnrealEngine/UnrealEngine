@@ -61,9 +61,6 @@ void FUAFSteeringNode::PreUpdate(FUAFAnimGraphUpdateContext& Context)
 	SteeringAnimOp.MinScaleRatio = Data->MinScaleRatio.GetValue(Context.GetVariablesOwner());
 	SteeringAnimOp.MaxScaleRatio = Data->MaxScaleRatio.GetValue(Context.GetVariablesOwner());
 	
-	UAF_TRACE_ANIMNODE_VALUE(Context, this, "Alpha", SteeringAnimOp.Alpha);
-	UAF_TRACE_ANIMNODE_VALUE(Context, this, "TargetOrientation", FStructView::Make(SteeringAnimOp.TargetOrientation));
-	
 	FUAFAnimNode::PreUpdate(Context);
 }
 

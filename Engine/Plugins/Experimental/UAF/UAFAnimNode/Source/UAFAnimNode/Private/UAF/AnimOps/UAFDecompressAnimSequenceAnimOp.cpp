@@ -183,6 +183,16 @@ namespace UE::UAF
 	void FUAFDecompressAnimSequenceAnimOp::EvaluateValues(FUAFAnimOpValueEvaluator& Evaluator)
 	{
 		SCOPED_NAMED_EVENT(AnimOp_DecompressAnimSequence, FColor::Red);
+		UAF_TRACE_ANIM_VALUE(Evaluator.DebugContext, GetDebugInstanceId(), "AnimSequence", AnimSequence.Get());
+		UAF_TRACE_ANIM_VALUE(Evaluator.DebugContext, GetDebugInstanceId(), "CurrentTime", CurrentTime);
+		UAF_TRACE_ANIM_VALUE(Evaluator.DebugContext, GetDebugInstanceId(), "PreviousTime", PreviousTime);
+		UAF_TRACE_ANIM_VALUE(Evaluator.DebugContext, GetDebugInstanceId(), "Duration", Duration);
+		UAF_TRACE_ANIM_VALUE(Evaluator.DebugContext, GetDebugInstanceId(), "TimeAdvanceResult", TimeAdvanceResult.GetValue());
+		UAF_TRACE_ANIM_VALUE(Evaluator.DebugContext, GetDebugInstanceId(), "Interpolate", bInterpolate);
+		UAF_TRACE_ANIM_VALUE(Evaluator.DebugContext, GetDebugInstanceId(), "ExtractTrajectory", bExtractTrajectory);
+		UAF_TRACE_ANIM_VALUE(Evaluator.DebugContext, GetDebugInstanceId(), "IsLooping", bIsLooping);
+		UAF_TRACE_ANIM_VALUE(Evaluator.DebugContext, GetDebugInstanceId(), "NotifyIsBlendingOut", bCapturedNotifyIsBlendingOut);
+		UAF_TRACE_ANIM_VALUE(Evaluator.DebugContext, GetDebugInstanceId(), "NotifyWeight", CapturedNotifyWeight);
 
 		const FUAFAnimOpValueEvaluationContext& AnimOpEvaluationContext = Evaluator.GetActiveEvaluationContext();
 

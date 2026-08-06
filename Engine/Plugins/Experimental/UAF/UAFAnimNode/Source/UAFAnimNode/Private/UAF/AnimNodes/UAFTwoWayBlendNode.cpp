@@ -21,7 +21,6 @@ namespace UE::UAF
 		AddChild(nullptr);
 		
 		AlphaValue = Desc.Alpha.GetValue(Context.GetVariablesOwner());
-		UAF_TRACE_ANIMNODE_VALUE(Context, this, "Alpha", AlphaValue);
 
 		CreateChildren(Context);
 	}
@@ -99,8 +98,7 @@ namespace UE::UAF
 		{
 			AlphaValue = Desc.Alpha.GetValue(Context.GetVariablesOwner());
 		}
-		UAF_TRACE_ANIMNODE_VALUE(Context, this, "Alpha", AlphaValue);
-		
+
 		CreateChildren(Context);
 		
 		bool bFirstChildActive = GetChildAt(0).IsValid();

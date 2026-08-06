@@ -99,14 +99,15 @@ namespace UE::UAF
 
 		FVector BlendParameters(Data->XAxisSamplePoint.GetValue(Context.GetVariablesOwner()), Data->YAxisSamplePoint.GetValue(Context.GetVariablesOwner()), 0.0f);
 
-		UAF_TRACE_ANIMNODE_VALUE(Context, this, "InputX", BlendParameters.X);
-		UAF_TRACE_ANIMNODE_VALUE(Context, this, "InputY", BlendParameters.Y);
+		UAF_TRACE_ANIM_VALUE(Context.GetDebugContext(), GetDebugInstanceId(), "Asset", BlendSpace);
+		UAF_TRACE_ANIM_VALUE(Context.GetDebugContext(), GetDebugInstanceId(), "InputX", BlendParameters.X);
+		UAF_TRACE_ANIM_VALUE(Context.GetDebugContext(), GetDebugInstanceId(), "InputY", BlendParameters.Y);
 		
 		ResetChildren();
 
 		const FVector FilteredBlendParams = BlendSpace->FilterInput(&BlendFilter, BlendParameters, DeltaTime);
-		UAF_TRACE_ANIMNODE_VALUE(Context, this, "FilteredX", FilteredBlendParams.X);
-		UAF_TRACE_ANIMNODE_VALUE(Context, this, "FilteredY", FilteredBlendParams.Y);
+		UAF_TRACE_ANIM_VALUE(Context.GetDebugContext(), GetDebugInstanceId(), "FilteredX", FilteredBlendParams.X);
+		UAF_TRACE_ANIM_VALUE(Context.GetDebugContext(), GetDebugInstanceId(), "FilteredY", FilteredBlendParams.Y);
 
 		if (BlendSpace->UpdateBlendSamples(FilteredBlendParams, DeltaTime, BlendSamplesData, CachedTriangulationIndex))
 		{

@@ -38,4 +38,17 @@ namespace UE::UAF
 			SetPostAnimOp(&MakeAndCacheAdditiveAnimOpsView);
 		}
 	}
+
+#if UAF_TRACE_ENABLED
+	FString FUAFMakeAndCacheAdditivePoseNode::GetDebugName() const
+	{
+		static const FString Name("Make And Cache Additive Pose");
+		return Name;
+	}
+
+	UStruct* FUAFMakeAndCacheAdditivePoseNode::GetDebugStruct() const
+	{
+		return FUAFMakeAndCacheAdditivePoseNodeDesc::StaticStruct();
+	}
+#endif
 }

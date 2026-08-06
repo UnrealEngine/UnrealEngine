@@ -31,4 +31,17 @@ namespace UE::UAF
 			SetPostAnimOp(&CachePoseAnimOpsView);
 		}
 	}
+
+#if UAF_TRACE_ENABLED
+	FString FUAFCachePoseNode::GetDebugName() const
+	{
+		static const FString Name("Cache Pose");
+		return Name;
+	}
+
+	UStruct* FUAFCachePoseNode::GetDebugStruct() const
+	{
+		return FUAFCachePoseNodeDesc::StaticStruct();
+	}
+#endif
 }

@@ -31,6 +31,12 @@ FUAFAlignWarpPostAnimOp::FUAFAlignWarpPostAnimOp()
 
 void FUAFAlignWarpPostAnimOp::EvaluateValues(FUAFAnimOpValueEvaluator& Evaluator)
 {
+	UAF_TRACE_ANIM_VALUE(Evaluator.DebugContext, GetDebugInstanceId(), "AccumulatedTime", AccumulatedTime);
+	UAF_TRACE_ANIM_VALUE(Evaluator.DebugContext, GetDebugInstanceId(), "StartTime", StartTime);
+	UAF_TRACE_ANIM_VALUE(Evaluator.DebugContext, GetDebugInstanceId(), "EndTime", EndTime);
+	UAF_TRACE_ANIM_VALUE(Evaluator.DebugContext, GetDebugInstanceId(), "RootBoneTransform", FStructView::Make(RootBoneTransform));
+	UAF_TRACE_ANIM_VALUE(Evaluator.DebugContext, GetDebugInstanceId(), "AlignBoneTransform", FStructView::Make(AlignBoneTransform));
+
 	if (AccumulatedTime < StartTime || AccumulatedTime > EndTime)
 	{
 		return;

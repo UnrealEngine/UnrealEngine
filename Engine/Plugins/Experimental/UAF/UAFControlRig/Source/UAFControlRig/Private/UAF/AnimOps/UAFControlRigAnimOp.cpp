@@ -101,6 +101,9 @@ namespace UE::UAF
 	{
 		SCOPED_NAMED_EVENT(AnimOp_ControlRig, FColor::Red);
 
+		UAF_TRACE_ANIM_VALUE(Evaluator.DebugContext, GetDebugInstanceId(), "ControlRig", ControlRig.Get());
+		UAF_TRACE_ANIM_VALUE(Evaluator.DebugContext, GetDebugInstanceId(), "ControlRigReference", FStructView::Make(ControlRigReference));
+
 		if (!ControlRig)
 		{
 			return;

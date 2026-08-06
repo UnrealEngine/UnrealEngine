@@ -21,6 +21,8 @@ namespace UE::UAF
 	{
 		SCOPED_NAMED_EVENT(AnimOp_MakeAdditive, FColor::Blue);
 
+		UAF_TRACE_ANIM_VALUE(Evaluator.DebugContext, GetDebugInstanceId(), "MeshSpaceAdditive", bMeshSpaceAdditive);
+
 		// Stack order: Base (bottom), Source (top)
 		// Pop Source first (top of stack), then Base (underneath)
 		FPoseValueBundleCoWRef SourceInput = Evaluator.GetEvaluationStack().Pop();

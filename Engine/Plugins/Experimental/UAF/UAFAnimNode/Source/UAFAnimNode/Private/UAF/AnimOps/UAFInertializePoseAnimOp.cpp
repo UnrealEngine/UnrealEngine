@@ -32,6 +32,10 @@ namespace UE::UAF
 
 	void FUAFInertializePoseAnimOp::EvaluateValues(FUAFAnimOpValueEvaluator& Evaluator)
 	{
+		UAF_TRACE_ANIM_VALUE(Evaluator.DebugContext, GetDebugInstanceId(), "PoseDeltaTime", PoseDeltaTime);
+		UAF_TRACE_ANIM_VALUE(Evaluator.DebugContext, GetDebugInstanceId(), "Duration", Duration);
+		UAF_TRACE_ANIM_VALUE(Evaluator.DebugContext, GetDebugInstanceId(), "TimeElapsed", TimeElapsed);
+
 		// Pop our inputs
 		FPoseValueBundleCoWRef CurrTargetRef = Evaluator.GetEvaluationStack().Pop();
 		FPoseValueBundleCoWRef PrevTargetRef = Evaluator.GetEvaluationStack().Pop();

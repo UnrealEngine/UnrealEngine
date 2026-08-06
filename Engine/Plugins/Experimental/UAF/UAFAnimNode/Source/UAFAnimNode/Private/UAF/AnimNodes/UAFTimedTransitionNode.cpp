@@ -176,7 +176,7 @@ namespace UE::UAF
 					}
 				}
 
-				UAF_TRACE_ANIMNODE_VALUE(Context, this, "TransitionTargetWeight", TargetWeight);
+				UAF_TRACE_ANIM_VALUE(Context.GetDebugContext(), GetDebugInstanceId(), "TransitionTargetWeight", TargetWeight);
 			}
 		}
 		else

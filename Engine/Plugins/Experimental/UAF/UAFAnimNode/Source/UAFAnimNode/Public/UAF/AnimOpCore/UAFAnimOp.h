@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "UAF/AnimNodeCore/UAFAnimNodeTrace.h"
 
 #include "UAFAnimOp.generated.h"
 
@@ -76,6 +77,9 @@ namespace UE::UAF
 
 		// Sets the debug owner for this AnimOp
 		void SetDebugOwner(const FUAFAnimNode* Owner);
+		
+		// Gets the Rewind Debugger trace instance id of this AnimOp (allocates one if not already allocated)
+		UE_API uint64 GetDebugInstanceId() const;
 
 	protected:
 		// Initialization function should be called within the constructor of derived types
@@ -88,6 +92,11 @@ namespace UE::UAF
 #if UAF_ENABLE_DEBUG_ANIMOP_OWNER
 		// The optional anim node that owns this AnimOp
 		const FUAFAnimNode* DebugOwner = nullptr;
+#endif
+		
+#if UAF_TRACE_ENABLED
+		// Rewind Debugger Trace Id (mutable because it's allocated on first Get)
+		mutable uint64 DebugInstanceId = 0;
 #endif
 
 		// How many inputs does this AnimOp consume

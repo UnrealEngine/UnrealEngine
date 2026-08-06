@@ -18,7 +18,7 @@ FUAFChooserPlayerNode::FUAFChooserPlayerNode(FUAFAnimGraphUpdateContext& Context
 
 void FUAFChooserPlayerNode::PreUpdate(FUAFAnimGraphUpdateContext& Context)
 {
-	UAF_TRACE_ANIMNODE_VALUE(Context, this, "Asset", Desc.Chooser);
+	UAF_TRACE_ANIM_VALUE(Context.GetDebugContext(), GetDebugInstanceId(), "Asset", Desc.Chooser);
 
 	if (Desc.Chooser)
 	{

@@ -25,7 +25,7 @@ FRunAnimNodeWorkData_v1::~FRunAnimNodeWorkData_v1()
 		UE::UAF::FUAFAnimGraphUpdateContext Context(nullptr, nullptr, *GCReferences, 0.0f);
 
 #if UAF_TRACE_ENABLED
-		Context.SetOuterDebugInstanceId(DebugInstanceId);
+		Context.GetDebugContext().OuterGraphId = DebugInstanceId;
 #endif
 
 		AnimNodeInstance = nullptr;
@@ -100,7 +100,11 @@ FRigUnit_RunAnimNode_v1_Execute()
 		WorkData.DebugInstanceId = FObjectTrace::AllocateInstanceId();
 	}
 
-	Context.SetOuterDebugInstanceId(WorkData.DebugInstanceId);
+	Context.GetDebugContext().OuterGraphId = WorkData.DebugInstanceId;
+	if (Context.GetHostObject())
+	{
+		Context.GetDebugContext().RecordingTime = FObjectTrace::GetWorldElapsedTime(Context.GetHostObject()->GetWorld());
+	}
 	TRACE_INSTANCE(ModuleContextData.GetObject(), WorkData.DebugInstanceId, ModuleInstance.GetUniqueId(), FRigUnit_RunAnimNode_v1::StaticStruct(), "UAF Anim Graph");
 #endif
 
@@ -116,7 +120,7 @@ FRigUnit_RunAnimNode_v1_Execute()
 	{
 		const TArray<FUAFAnimOp*> AnimOpList = UpdateGraph(Context, *WorkData.AnimNodeInstance);
 
-		UAF_TRACE_ANIMOPS(AnimOpList, ModuleInstance, ModuleInstance.GetObject());
+		UAF_TRACE_ANIMOPS(Context, AnimOpList);
 
 		// Use AnimOps to compute our pose
 		{
@@ -163,6 +167,9 @@ FRigUnit_RunAnimNode_v1_Execute()
 
 #if UE_ENABLE_DEBUG_DRAWING
 					EvaluateArgs.SetDebugDrawInterface(ModuleInstance.GetDebugDrawInterface());
+#endif
+#if UAF_TRACE_ENABLED
+				EvaluateArgs.DebugContext = Context.GetDebugContext();
 #endif
 
 					EvaluateValues(EvaluateArgs, Result);

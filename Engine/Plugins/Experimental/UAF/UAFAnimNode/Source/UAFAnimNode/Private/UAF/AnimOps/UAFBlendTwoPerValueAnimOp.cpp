@@ -74,6 +74,12 @@ namespace UE::UAF
 	{
 		SCOPED_NAMED_EVENT(AnimOp_BlendTwoPerValue, FColor::Blue);
 
+		UAF_TRACE_ANIM_VALUE(Evaluator.DebugContext, GetDebugInstanceId(), "GlobalLinearWeightB", GlobalLinearWeightB);
+		UAF_TRACE_ANIM_VALUE(Evaluator.DebugContext, GetDebugInstanceId(), "BlendOption", BlendOption);
+		UAF_TRACE_ANIM_VALUE(Evaluator.DebugContext, GetDebugInstanceId(), "PerValueWeightsSourceChanged", bPerValueWeightsSourceChanged);
+		UAF_TRACE_ANIM_VALUE(Evaluator.DebugContext, GetDebugInstanceId(), "BlendProfile", BlendProfile.Get());
+		UAF_TRACE_ANIM_VALUE(Evaluator.DebugContext, GetDebugInstanceId(), "BlendMask", BlendMask.Get());
+
 		const FUAFAnimOpValueEvaluationContext& AnimOpEvaluationContext = Evaluator.GetActiveEvaluationContext();
 
 		// Pop our inputs

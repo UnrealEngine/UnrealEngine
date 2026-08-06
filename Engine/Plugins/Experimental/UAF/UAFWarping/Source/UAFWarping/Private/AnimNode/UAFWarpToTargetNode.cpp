@@ -20,6 +20,9 @@ FUAFWarpToTargetPostAnimOp::FUAFWarpToTargetPostAnimOp()
 
 void FUAFWarpToTargetPostAnimOp::EvaluateValues(FUAFAnimOpValueEvaluator& Evaluator)
 {
+	UAF_TRACE_ANIM_VALUE(Evaluator.DebugContext, GetDebugInstanceId(), "RootBoneTransform", FStructView::Make(RootBoneTransform));
+	UAF_TRACE_ANIM_VALUE(Evaluator.DebugContext, GetDebugInstanceId(), "TargetRootBoneTransform", FStructView::Make(TargetRootBoneTransform));
+
 	const FUAFAnimOpValueEvaluationContext& AnimOpEvaluationContext = Evaluator.GetActiveEvaluationContext();
 
 	const USkeleton* Skeleton = AnimOpEvaluationContext.GetSkeleton();

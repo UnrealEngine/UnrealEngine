@@ -18,6 +18,8 @@ namespace UE::UAF
 
 	void FUAFLoadAnimDatabasePoseAnimOp::EvaluateValues(FUAFAnimOpValueEvaluator& Evaluator)
 	{
+		UAF_TRACE_ANIM_VALUE(Evaluator.DebugContext, GetDebugInstanceId(), "DeltaTime", DeltaTime);
+
 		const FUAFAnimOpValueEvaluationContext& AnimOpEvaluationContext = Evaluator.GetActiveEvaluationContext();
 
 		FPoseValueBundleStack ValueBundle(AnimOpEvaluationContext.GetNamedSet());

@@ -51,10 +51,7 @@ namespace UE::UAF
 					DecompressAnimOp.SetSampleState(PoseData->AnimPosition, PoseData->DeltaTimeRecord);
 					SetPostAnimOp(&DecompressAnimOp);
 					
-					UAF_TRACE_ANIMNODE_VALUE(Context, this, "Animation", PoseData->WeakAnimationSequence.Get());
-					UAF_TRACE_ANIMNODE_VALUE(Context, this, "Position",  PoseData->AnimPosition);
-					UAF_TRACE_ANIMNODE_VALUE(Context, this, "Delta",  PoseData->DeltaTimeRecord.Delta);
-					UAF_TRACE_ANIMNODE_VALUE(Context, this, "IsLooping",  PoseData->bIsLooping);
+					UAF_TRACE_ANIM_VALUE(Context.GetDebugContext(), GetDebugInstanceId(), "Delta",  PoseData->DeltaTimeRecord.Delta);
 				}
 			}
 		}

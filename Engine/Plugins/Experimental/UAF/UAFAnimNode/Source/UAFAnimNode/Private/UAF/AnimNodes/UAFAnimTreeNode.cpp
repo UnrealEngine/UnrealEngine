@@ -58,8 +58,13 @@ void FUAFAnimTreeNode::AddReferencedObjects(FUAFAnimNode* This, FReferenceCollec
 	Collector.AddReferencedObject(static_cast<FUAFAnimTreeNode*>(This)->Asset);
 }
 
-
 #if UAF_TRACE_ENABLED
+	
+void FUAFAnimTreeNode::PreUpdate(FUAFAnimGraphUpdateContext& Context)
+{
+	// Trace the asset on the node so asset-based nodes consistently surface their "Asset" row in the rewind debugger.
+	UAF_TRACE_ANIM_VALUE(Context.GetDebugContext(), GetDebugInstanceId(), "Asset", Asset);
+}
 
 FString FUAFAnimTreeNode::GetDebugName() const
 {

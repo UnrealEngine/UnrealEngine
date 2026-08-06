@@ -9,6 +9,7 @@
 #include "Model/IntervalTimeline.h"
 #include "TraceServices/Model/AnalysisSession.h"
 #include "Common/ProviderLock.h"
+#include "Trace/Analyzer.h"
 
 namespace TraceServices
 {
@@ -35,15 +36,15 @@ struct FAnimOpData
 	}
 
 	uint64 GraphInstanceId;
-	TraceServices::TPointTimeline<TArray<uint8>, FSmallPageSettings> AnimOpTimeline;
+	TraceServices::TPointTimeline<TArray<uint64>, FSmallPageSettings> AnimOpTimeline;
 };
 
 struct FAnimNodeUpdateData
 {
-	double ProfileTime;
-	double RecordingTime;
-	uint64 ParentNodeId;
-	uint64 NodeId;
+	double ProfileTime = 0.0;
+	double RecordingTime = 0.0;
+	uint64 ParentNodeId = 0;
+	uint64 NodeId = 0;
 };
 
 struct FAnimNodeUpdateTimelineData
@@ -58,13 +59,36 @@ struct FAnimNodeUpdateTimelineData
 	TraceServices::TPointTimeline<FAnimNodeUpdateData,FSmallPageSettings> NodeUpdateTimeline;
 };
 
+struct FSequenceInfoData
+{
+	double ProfileTime = 0.0;
+	double RecordingTime = 0.0;
+	uint64 GraphInstanceId = 0;
+	uint64 NodeId = 0;
+	uint64 Sequence = 0;
+	float Weight = 0.0f;
+	float CurrentTime = 0.0f;
+};
+
+struct FSequenceInfoTimelineData
+{
+	FSequenceInfoTimelineData(TraceServices::IAnalysisSession& Session)
+		: GraphInstanceId(0),
+		NodeUpdateTimeline(Session.GetLinearAllocator())
+	{
+	}
+
+	uint64 GraphInstanceId;
+	TraceServices::TPointTimeline<FSequenceInfoData,FSmallPageSettings> NodeUpdateTimeline;
+};
+
 struct FAnimNodeValueData
 {
-	double ProfileTime;
-	double RecordingTime;
-	uint64 NodeId;
-	uint32 NameId;
-	uint8 Type;
+	double ProfileTime = 0.0;
+	double RecordingTime = 0.0;
+	uint64 NodeId = 0;
+	uint32 NameId = 0;
+	uint8 Type = 0;
 	TArray<uint8, TInlineAllocator<8>> Value;
 	const UScriptStruct* StructType = nullptr;
 };
@@ -124,13 +148,15 @@ public:
 	const FAnimOpData* GetAnimOpData(uint64 GraphInstanceId) const;
 	const FAnimNodeUpdateTimelineData* GetAnimNodeTimelineData(uint64 GraphInstanceId) const;
 	const FAnimNodeValueTimelineData* GetAnimNodeValueTimelineData(uint64 GraphInstanceId) const;
+	const FSequenceInfoTimelineData* GetSequenceInfoTimelineData(uint64 GraphInstanceId) const;
 	
-	void AppendAnimOpList(double ProfileTime, double RecordingTime, uint64 ObjectInstanceId, uint64 GraphInstanceId, const TArrayView<const uint8>& ListData);
+	void AppendAnimOpList(double ProfileTime, double RecordingTime, uint64 ObjectInstanceId, uint64 GraphInstanceId, const TArrayView<const uint64>& ListData);
 	void AppendAnimNodeUpdate(double ProfileTime, double RecordingTime, uint64 RootGraphId, uint64 NodeId, uint64 ParentNodeId);
 	void AppendAnimNodeValue(double ProfileTime, double RecordingTime, uint64 RootGraphId, uint64 NodeId, uint8 TypeId, uint64 StructType, uint32 NameId, TConstArrayView<uint8> Value);
 	
 	void EnumerateEvaluationGraphs(uint64 OuterObjectId, TFunctionRef<void(uint64 GraphInstanceId)> Callback) const;
-	
+	void AppendSequenceInfo(double ProfileTime, double RecordingTime, uint64 GraphInstanceId, uint64 NodeId, uint64 Sequence, float Weight, float CurrentTime);
+
 private:
 	TraceServices::IAnalysisSession& Session;
 	mutable TraceServices::FProviderLock Lock;
@@ -138,6 +164,7 @@ private:
 	TMap<uint64, TSharedRef<FAnimOpData>> AnimOpData;
 	TMap<uint64, TSharedRef<FAnimNodeUpdateTimelineData>> AnimNodeUpdateTimelineData;
 	TMap<uint64, TSharedRef<FAnimNodeValueTimelineData>> AnimNodeValueTimelineData;
+	TMap<uint64, TSharedRef<FSequenceInfoTimelineData>> SequenceInfoTimelineData;
 
 	// map from object id to a list of graph instance ids that have evaluation data
 	TMultiMap<uint64, uint64> EvaluationGraphs;

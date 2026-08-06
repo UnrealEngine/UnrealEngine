@@ -5,10 +5,13 @@
 #include "CoreMinimal.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeInterfaceId.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeTrace.h"
+#include "IUAFAnimNodeTimeline.generated.h"
 
 namespace UE::UAF
 {
-	
+	class FUAFAnimNode;
+	class FUAFAnimGraphUpdateContext;
+
 	enum class EUAFAnimNodeTimelineInitType : uint8
 	{
 		// don't apply any initial start time
@@ -114,10 +117,32 @@ namespace UE::UAF
 
 	};
 	
-#if UAF_TRACE_ENABLED
+	// struct for tracing debug info 
+	USTRUCT()
+	struct FUAFTimelineDebugState
+	{
+		GENERATED_BODY()
+
+		UPROPERTY(VisibleAnywhere, Category="Timeline")
+		float CurrentTime = 0;
+		UPROPERTY(VisibleAnywhere, Category="Timeline")
+		float Duration = 0;
+		UPROPERTY(VisibleAnywhere, Category="Timeline")
+		TOptional<float> CurrentPhase;
+		UPROPERTY(VisibleAnywhere, Category="Timeline")
+		TOptional<float> PhaseVelocity;
+		UPROPERTY(VisibleAnywhere, Category="Timeline")
+		bool bIsLooping = false;
+		UPROPERTY(VisibleAnywhere, Category="Timeline")
+		bool bHasLooped = false;
+		UPROPERTY(VisibleAnywhere, Category="Timeline")
+		bool bHasFinished = false;
+	};
+	
 	// Trace all timeline state as node values
 	void TraceTimelineState(FUAFAnimGraphUpdateContext& Context, FUAFAnimNode* Node);
 	
+#if UAF_TRACE_ENABLED
 	#define UAF_TRACE_TIMELINE_STATE(Context, Node) TraceTimelineState(Context, Node);
 #else
 	#define UAF_TRACE_TIMELINE_STATE(Context, Node)

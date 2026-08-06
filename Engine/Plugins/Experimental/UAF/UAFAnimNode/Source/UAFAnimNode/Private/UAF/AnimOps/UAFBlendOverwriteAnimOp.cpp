@@ -17,6 +17,8 @@ namespace UE::UAF
 	{
 		SCOPED_NAMED_EVENT(AnimOp_BlendOverwrite, FColor::Blue);
 
+		UAF_TRACE_ANIM_VALUE(Evaluator.DebugContext, GetDebugInstanceId(), "ScaleFactor", ScaleFactor);
+
 		FPoseValueBundleCoWRef* InputRef = Evaluator.GetEvaluationStack().PeekMutable();
 		FPoseValueBundle& Input = InputRef->GetMutable();
 
