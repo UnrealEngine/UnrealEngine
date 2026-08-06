@@ -2,6 +2,7 @@
 
 #include "E2E/ModularTestE2ESuite.h"
 
+#include "E2E/MTFBackendRequirement.h"
 #include "E2E/MTFEnv.h"
 #include "E2E/MTFRoles.h"
 #include "MTFTimeoutSettings.h"
@@ -9,6 +10,28 @@
 #include "ModularTestLiveEvents.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogMTFE2ESuite, Log, All);
+
+namespace UE::MTF::E2E
+{
+	FMTFBackendRequirement ComputeBackendRequirement(const UModularTestSuite* Suite)
+	{
+		const UE2EModularTestSuite* E2ESuite = Cast<UE2EModularTestSuite>(Suite);
+		if (E2ESuite == nullptr)
+		{
+			return FMTFBackendRequirement();
+		}
+
+		// This const_cast is safe only by the pure-builder contract DeclareTopology's declaration carries; a const virtual would put that guarantee in the signature instead.
+		FMTFEnvBuilder Builder;
+		const_cast<UE2EModularTestSuite*>(E2ESuite)->DeclareTopology(Builder);
+
+		FMTFBackendRequirement Requirement;
+		Requirement.RequiredBackend = Builder.GetRequiredBackend();
+		Requirement.Applicability = Requirement.RequiredBackend.IsSet() ? EMTFBackendApplicability::Requires : EMTFBackendApplicability::Agnostic;
+
+		return Requirement;
+	}
+}
 
 UMTFEnv* UE2EModularTestSuite::GetEnv(UModularTestSuite* Suite)
 {

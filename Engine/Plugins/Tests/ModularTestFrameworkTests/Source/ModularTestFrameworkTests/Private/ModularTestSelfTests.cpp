@@ -40,7 +40,9 @@
 #include "ModularTestSuite.h"
 #include "ModularTestErrorCapture.h"
 #include "MTFPluginMount.h"
+#include "E2E/E2EAcceptanceTests.h"
 #include "E2E/ModularTestE2ESuite.h"
+#include "E2E/MTFBackendRequirement.h"
 #include "E2E/MTFEnv.h"
 #include "E2E/MTFWaitHeartbeat.h"
 
@@ -3478,6 +3480,47 @@ void USelfTest_RegistrationContract_Spec::Define()
 		});
 	});
 #endif // WITH_MODULAR_TEST_RUNNER
+}
+
+void USelfTest_BackendRequirement_Spec::Define()
+{
+	using namespace UE::MTF::E2E;
+
+	Describe(TEXT("Backend requirement"), [this]()
+	{
+		It(TEXT("classifies a null or non-E2E suite as having no backend concept"), [this]()
+		{
+			EMTFBackend RequiredBackend = EMTFBackend::InProcess;
+
+			const FMTFBackendRequirement NullRequirement = ComputeBackendRequirement(nullptr);
+			TEST_ASSERT_TRUE(TEXT("Null suite has no backend concept"), NullRequirement.Applicability == EMTFBackendApplicability::NoConcept);
+			TEST_ASSERT_FALSE(TEXT("Null suite names no required backend"), NullRequirement.RequiresBackend(RequiredBackend));
+
+			const FMTFBackendRequirement PlainRequirement = ComputeBackendRequirement(GetDefault<UDefaultModularTestSuite>());
+			TEST_ASSERT_TRUE(TEXT("Non-E2E suite has no backend concept"), PlainRequirement.Applicability == EMTFBackendApplicability::NoConcept);
+			TEST_ASSERT_FALSE(TEXT("Non-E2E suite names no required backend"), PlainRequirement.RequiresBackend(RequiredBackend));
+		});
+
+		It(TEXT("classifies an E2E suite without RequireBackend as agnostic"), [this]()
+		{
+			EMTFBackend RequiredBackend = EMTFBackend::InProcess;
+
+			const FMTFBackendRequirement Requirement = ComputeBackendRequirement(GetDefault<UE2EModularTestSuite>());
+			TEST_ASSERT_TRUE(TEXT("E2E suite without RequireBackend is agnostic"), Requirement.Applicability == EMTFBackendApplicability::Agnostic);
+			TEST_ASSERT_FALSE(TEXT("Agnostic suite names no required backend"), Requirement.RequiresBackend(RequiredBackend));
+		});
+
+		It(TEXT("classifies an E2E suite with RequireBackend as requiring that backend"), [this]()
+		{
+			EMTFBackend RequiredBackend = EMTFBackend::MultiProcess;
+
+			const FMTFBackendRequirement Requirement = ComputeBackendRequirement(GetDefault<UMTFAcc_Suite_InProcessOnly>());
+			TEST_ASSERT_TRUE(TEXT("E2E suite with RequireBackend requires a backend"), Requirement.Applicability == EMTFBackendApplicability::Requires);
+			TEST_REQUIRE_TRUE(TEXT("Required backend is named"), Requirement.RequiresBackend(RequiredBackend));
+
+			TEST_ASSERT_TRUE(TEXT("Required backend is InProcess"), RequiredBackend == EMTFBackend::InProcess);
+		});
+	});
 }
 
 #if !UE_BUILD_SHIPPING

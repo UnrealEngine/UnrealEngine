@@ -714,6 +714,14 @@ public:
 	void Define() override;
 };
 
+UCLASS()
+class USelfTest_BackendRequirement_Spec : public UModularSpec
+{
+	GENERATED_BODY()
+public:
+	void Define() override;
+};
+
 // Inherits the default GetSupportedContexts (UE::MTF::All), so it is runnable in any process.
 UCLASS()
 class USelfTest_AllContextSuite : public UModularTestSuite
