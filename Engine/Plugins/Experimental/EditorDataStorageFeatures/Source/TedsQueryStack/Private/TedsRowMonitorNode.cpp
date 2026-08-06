@@ -230,7 +230,9 @@ namespace UE::Editor::DataStorage::QueryStack
 					RemovedRows.Append(FRowHandleArrayView(Context.GetRowHandles(), FRowHandleArrayView::EFlags::IsUnique));
 				};
 			
-			const FQueryDescription& QueryBase = Storage.GetQueryDescription(QueryNode->GetQuery());
+			// Copy the query description, registering a new query can re-allocate TEDS' query store which will lead to this reference
+			// being invalid on any future uses, and the code below uses the same QueryBase multiple times.
+			const FQueryDescription QueryBase = Storage.GetQueryDescription(QueryNode->GetQuery());
 
 			for (const TObjectPtr<const UScriptStruct>& Column : MonitoredColumns)
 			{
