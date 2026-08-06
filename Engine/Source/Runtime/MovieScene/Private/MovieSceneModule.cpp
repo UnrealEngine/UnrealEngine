@@ -6,6 +6,11 @@
 #include "MovieScene.h"
 #include "Compilation/IMovieSceneTemplateGenerator.h"
 #include "Evaluation/IMovieScenePlaybackCapability.h"
+#include "EntitySystem/MovieSceneSharedPlaybackState.h"
+#include "IMovieScenePlaybackClient.h"
+#include "UObject/UObjectGlobals.h"
+#include "UObject/WeakObjectPtr.h"
+#include "UObject/WeakObjectPtrTemplates.h"
 #include "HAL/IConsoleManager.h"
 #include "Logging/MessageLog.h"
 #include "Misc/CoreDelegates.h"
@@ -18,6 +23,109 @@
 
 DEFINE_LOG_CATEGORY(LogMovieScene);
 DEFINE_LOG_CATEGORY(LogMovieSceneECS);
+
+namespace UE::MovieScene
+{
+
+/**
+ * Clears the IMovieScenePlaybackClient capability on shared playback states whose client can no longer be
+ * resolved.
+ *
+ * The capability holds its client as a raw, non-owning pointer, so each UObject-backed client passed to
+ * Track is also recorded weakly here. The check runs from reachability analysis, so a capability is cleared
+ * at the first garbage collection after its weak record stops resolving. That is at or before the point the
+ * client's memory is released, which is what matters: between an explicit destroy and that collection the
+ * capability still points at a destroyed but intact client, which is safe to read. Clearing is one-way -
+ * the record goes with it, and a state only regains a tracked client by being registered again.
+ *
+ * Clients that are not UObjects are ignored, having no collection event to guard against.
+ *
+ * Game thread only, matching playback capabilities.
+ */
+class FPlaybackClientTracker
+{
+public:
+
+	FPlaybackClientTracker()
+	{
+		PostReachabilityAnalysisHandle = FCoreUObjectDelegates::PostReachabilityAnalysis.AddRaw(this, &FPlaybackClientTracker::ClearCapabilitiesForDestroyedClients);
+	}
+
+	~FPlaybackClientTracker()
+	{
+		FCoreUObjectDelegates::PostReachabilityAnalysis.Remove(PostReachabilityAnalysisHandle);
+	}
+
+	FPlaybackClientTracker(const FPlaybackClientTracker&) = delete;
+	FPlaybackClientTracker& operator=(const FPlaybackClientTracker&) = delete;
+
+	/** Records the client that InSharedPlaybackState's capability has just been given. */
+	void Track(const TSharedRef<FSharedPlaybackState>& InSharedPlaybackState, IMovieScenePlaybackClient* InClient)
+	{
+		UObject* ClientObject = Cast<UObject>(InClient);
+		if (!ClientObject)
+		{
+			// Not a UObject, so it is not garbage collected and has no collection event to guard against.
+			return;
+		}
+
+		// A state holds at most one client capability, so replace any record for it rather than appending.
+		// Dead records are dropped at the same time, which keeps this bounded between reachability passes
+		// even when root instances are rebuilt repeatedly.
+		const FSharedPlaybackState* PlaybackStateToTrack = &InSharedPlaybackState.Get();
+		for (int32 Index = TrackedClients.Num() - 1; Index >= 0; --Index)
+		{
+			TSharedPtr<FSharedPlaybackState> ExistingPlaybackState = TrackedClients[Index].WeakPlaybackState.Pin();
+			if (!ExistingPlaybackState.IsValid() || ExistingPlaybackState.Get() == PlaybackStateToTrack)
+			{
+				TrackedClients.RemoveAtSwap(Index);
+			}
+		}
+
+		FTrackedClient& Tracked = TrackedClients.AddDefaulted_GetRef();
+		Tracked.WeakPlaybackState = InSharedPlaybackState;
+		Tracked.WeakClientObject = ClientObject;
+		Tracked.ExpectedClient = InClient;
+	}
+
+private:
+
+	void ClearCapabilitiesForDestroyedClients()
+	{
+		for (int32 Index = TrackedClients.Num() - 1; Index >= 0; --Index)
+		{
+			const FTrackedClient& Tracked = TrackedClients[Index];
+
+			TSharedPtr<FSharedPlaybackState> SharedPlaybackState = Tracked.WeakPlaybackState.Pin();
+			if (!SharedPlaybackState.IsValid() || SharedPlaybackState->FindCapability<IMovieScenePlaybackClient>() != Tracked.ExpectedClient)
+			{
+				// The state is gone, or something repointed the capability and we no longer know what it holds.
+				TrackedClients.RemoveAtSwap(Index);
+				continue;
+			}
+
+			if (!Tracked.WeakClientObject.IsValid())
+			{
+				SharedPlaybackState->GetCapabilities().OverwriteCapabilityRaw<IMovieScenePlaybackClient>(nullptr);
+				TrackedClients.RemoveAtSwap(Index);
+			}
+		}
+	}
+
+	struct FTrackedClient
+	{
+		TWeakPtr<FSharedPlaybackState> WeakPlaybackState;
+		TWeakObjectPtr<UObject> WeakClientObject;
+
+		/** Compared to detect the capability having been repointed elsewhere. Never dereferenced. */
+		const IMovieScenePlaybackClient* ExpectedClient = nullptr;
+	};
+
+	TArray<FTrackedClient> TrackedClients;
+	FDelegateHandle PostReachabilityAnalysisHandle;
+};
+
+} // namespace UE::MovieScene
 
 TAutoConsoleVariable<FString> CVarLegacyConversionFrameRate(
 	TEXT("MovieScene.LegacyConversionFrameRate"),
@@ -115,12 +223,24 @@ public:
 
 		FBuiltInComponentTypes::Get();
 
+		PlaybackClientTracker = MakeUnique<FPlaybackClientTracker>();
+
 		FCoreDelegates::OnAllModuleLoadingPhasesComplete.AddStatic(&UMovieSceneEntitySystem::StaticInitialize);
 	}
 
 	virtual void ShutdownModule() override
 	{
+		PlaybackClientTracker.Reset();
+
 		UE::MovieScene::FBuiltInComponentTypes::Destroy();
+	}
+
+	void TrackPlaybackClient(const TSharedRef<UE::MovieScene::FSharedPlaybackState>& InSharedPlaybackState, IMovieScenePlaybackClient* InClient)
+	{
+		if (PlaybackClientTracker)
+		{
+			PlaybackClientTracker->Track(InSharedPlaybackState, InClient);
+		}
 	}
 
 	virtual void RegisterEvaluationGroupParameters(FName GroupName, const FMovieSceneEvaluationGroupParameters& GroupParameters) override
@@ -228,7 +348,22 @@ private:
 
 	// Map from container class to set of compatible decoration classes
 	TMap<TSubclassOf<UMovieSceneDecorationContainerObject>, TSet<TSubclassOf<UObject>>> CompatibleDecorations;
+
+	TUniquePtr<UE::MovieScene::FPlaybackClientTracker> PlaybackClientTracker;
 };
+
+namespace UE::MovieScene
+{
+
+void TrackPlaybackClient(const TSharedRef<FSharedPlaybackState>& InSharedPlaybackState, IMovieScenePlaybackClient* InClient)
+{
+	if (FMovieSceneModule* Module = FModuleManager::GetModulePtr<FMovieSceneModule>("MovieScene"))
+	{
+		Module->TrackPlaybackClient(InSharedPlaybackState, InClient);
+	}
+}
+
+} // namespace UE::MovieScene
 
 
 IMPLEMENT_MODULE(FMovieSceneModule, MovieScene);
