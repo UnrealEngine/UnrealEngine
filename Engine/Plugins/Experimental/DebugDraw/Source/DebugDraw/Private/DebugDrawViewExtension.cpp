@@ -51,6 +51,19 @@ namespace UE::DebugDraw::Private
 		RENDER_TARGET_BINDING_SLOTS()
 	END_SHADER_PARAMETER_STRUCT()
 
+	// CameraX / CameraY are the normalized world-space directions of clip-space +X / +Y, derived with the technique
+	// FBatchedElements uses but from the translated matrix - see the derivation site in PostRenderView for why.
+	BEGIN_SHADER_PARAMETER_STRUCT(FDebugDrawPointParameters,)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FGpuPoint>, PointDataBuffer)
+		SHADER_PARAMETER(FMatrix44f, TranslatedWorldToClip)
+		SHADER_PARAMETER(FVector3f, PreViewTranslation)
+		SHADER_PARAMETER(FVector3f, CameraX)
+		SHADER_PARAMETER(FVector3f, CameraY)
+		SHADER_PARAMETER(FVector2f, ViewportSizePx)
+		SHADER_PARAMETER(uint32, PointCount)
+		RENDER_TARGET_BINDING_SLOTS()
+	END_SHADER_PARAMETER_STRUCT()
+
 	BEGIN_SHADER_PARAMETER_STRUCT(FDebugDrawTriangleParameters,)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FGpuTriangle>, TriangleDataBuffer)
 		SHADER_PARAMETER(FMatrix44f, TranslatedWorldToClip)
@@ -101,12 +114,58 @@ namespace UE::DebugDraw::Private
 		}
 	};
 
+	// Hairline (Thickness <= 0; 0 is the documented value, negatives route here rather than being dropped) vertex shader.
+	// Emits the two projected (and, when an endpoint sits behind the near plane, clip-lerped) endpoints for PT_LineList
+	// so the hardware line rasterizer produces a solid, connected
+	// span - and, on any given platform, the same pixels ULineBatchComponent produces, since the legacy path rasterizes
+	// thin debug lines through the same primitive type. Which pixels a diagonal covers is the platform rasterizer's
+	// choice and differs across RHIs; the equality is pipeline-vs-legacy per platform, not bit-identity across platforms.
+	// Shares FDebugDrawLineParameters and FDebugDrawLinePS with the thick-line path.
+	class FDebugDrawHairlineVS : public FGlobalShader
+	{
+	public:
+		DECLARE_GLOBAL_SHADER(FDebugDrawHairlineVS);
+		SHADER_USE_PARAMETER_STRUCT(FDebugDrawHairlineVS, FGlobalShader);
+		using FParameters = FDebugDrawLineParameters;
+
+		static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
+		{
+			return IsFeatureLevelSupported(Parameters.Platform, ERHIFeatureLevel::SM5);
+		}
+	};
+
 	class FDebugDrawLinePS : public FGlobalShader
 	{
 	public:
 		DECLARE_GLOBAL_SHADER(FDebugDrawLinePS);
 		SHADER_USE_PARAMETER_STRUCT(FDebugDrawLinePS, FGlobalShader);
 		using FParameters = FDebugDrawLineParameters;
+
+		static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
+		{
+			return IsFeatureLevelSupported(Parameters.Platform, ERHIFeatureLevel::SM5);
+		}
+	};
+
+	class FDebugDrawPointVS : public FGlobalShader
+	{
+	public:
+		DECLARE_GLOBAL_SHADER(FDebugDrawPointVS);
+		SHADER_USE_PARAMETER_STRUCT(FDebugDrawPointVS, FGlobalShader);
+		using FParameters = FDebugDrawPointParameters;
+
+		static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
+		{
+			return IsFeatureLevelSupported(Parameters.Platform, ERHIFeatureLevel::SM5);
+		}
+	};
+
+	class FDebugDrawPointPS : public FGlobalShader
+	{
+	public:
+		DECLARE_GLOBAL_SHADER(FDebugDrawPointPS);
+		SHADER_USE_PARAMETER_STRUCT(FDebugDrawPointPS, FGlobalShader);
+		using FParameters = FDebugDrawPointParameters;
 
 		static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 		{
@@ -180,7 +239,10 @@ namespace UE::DebugDraw::Private
 	};
 
 	IMPLEMENT_GLOBAL_SHADER(FDebugDrawLineVS,     "/Plugin/DebugDraw/Private/DebugDraw/DebugDrawLine.usf",           "MainVS", SF_Vertex);
+	IMPLEMENT_GLOBAL_SHADER(FDebugDrawHairlineVS, "/Plugin/DebugDraw/Private/DebugDraw/DebugDrawLine.usf",           "MainHairlineVS", SF_Vertex);
 	IMPLEMENT_GLOBAL_SHADER(FDebugDrawLinePS,     "/Plugin/DebugDraw/Private/DebugDraw/DebugDrawLine.usf",           "MainPS", SF_Pixel);
+	IMPLEMENT_GLOBAL_SHADER(FDebugDrawPointVS,    "/Plugin/DebugDraw/Private/DebugDraw/DebugDrawPoint.usf",          "MainVS", SF_Vertex);
+	IMPLEMENT_GLOBAL_SHADER(FDebugDrawPointPS,    "/Plugin/DebugDraw/Private/DebugDraw/DebugDrawPoint.usf",          "MainPS", SF_Pixel);
 	IMPLEMENT_GLOBAL_SHADER(FDebugDrawTriangleVS, "/Plugin/DebugDraw/Private/DebugDraw/DebugDrawTriangle.usf",       "MainVS", SF_Vertex);
 	IMPLEMENT_GLOBAL_SHADER(FDebugDrawTrianglePS, "/Plugin/DebugDraw/Private/DebugDraw/DebugDrawTriangle.usf",       "MainPS", SF_Pixel);
 	IMPLEMENT_GLOBAL_SHADER(FDebugDrawTextVS,     "/Plugin/DebugDraw/Private/DebugDraw/DebugDrawText.usf",           "MainVS", SF_Vertex);
@@ -204,6 +266,20 @@ namespace UE::DebugDraw::Private
 			Count,
 			Lines.GetData(),
 			Count * sizeof(FGpuLine));
+		return Buffer;
+	}
+
+	static FRDGBufferRef UploadPointBuffer(FRDGBuilder& GraphBuilder, const TArrayView<const FGpuPoint> Points)
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(DbgDraw_ViewExtension_UploadPointBuffer_RT);
+		const int32 Count = Points.Num();
+		const FRDGBufferRef Buffer = CreateStructuredBuffer(
+			GraphBuilder,
+			TEXT("DebugDraw.Points"),
+			sizeof(FGpuPoint),
+			Count,
+			Points.GetData(),
+			Count * sizeof(FGpuPoint));
 		return Buffer;
 	}
 
@@ -379,6 +455,41 @@ bool FDebugDrawViewExtension::IsActiveThisFrame_Internal(const FSceneViewExtensi
 	return Context.Scene == nullptr || AreShadersSupported(Context.Scene->GetFeatureLevel());
 }
 
+void FDebugDrawViewExtension::BeginRenderViewFamily(FSceneViewFamily& InViewFamily)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(DbgDraw_ViewExtension_BeginRenderViewFamily);
+
+	// Publish here rather than at FCoreDelegates::OnEndFrame so the handoff lands in the frame the shapes were submitted.
+	// FSceneRenderProcessor::CreateSceneRenderers calls this on the game thread, and only afterwards does
+	// FSceneRenderBuilder::Execute enqueue the scene render for this family. Both go through the plain
+	// ENQUEUE_RENDER_COMMAND dispatcher onto the same named render-thread queue, so FIFO puts our handoff ahead of the
+	// render and PostRenderViewFamily_RenderThread below sees this frame's data instead of the previous frame's.
+	//
+	// Only publish for a family we would actually draw into. Two reasons, and the first is a correctness requirement:
+	//
+	// 1. Scene-capture / reflection families do not respect the timing this publish point depends on. A capture triggered
+	//    from gameplay renders from inside UWorld::Tick, so publishing on one would snapshot and Reset the pools while the
+	//    tick is still running - stranding the rest of the frame's submissions until the next frame, and worse, running the
+	//    CVar-driven pool resize with tick-spawned workers potentially still writing. The whole quiescence argument in
+	//    PublishFrame assumes UWorld::Tick has returned, which only holds for the primary viewport family.
+	// 2. IsViewAllowed already refuses to render into these families, so publishing on one does no work anyone consumes.
+	//
+	// A frame consisting only of capture families therefore publishes at the OnEndFrame fallback, which is correct.
+	//
+	// Beyond the predicate, InViewFamily is deliberately unused: the publish is process-global (the pools merge every
+	// world's submissions) and is gated to once per frame, so it must not be keyed off any single family. Note also that
+	// the FSceneRenderer and its FViewInfos do not exist yet at this point, so nothing here may capture a view pointer.
+	for (const FSceneView* View : InViewFamily.Views)
+	{
+		if (View != nullptr && (View->bIsSceneCapture || View->bIsReflectionCapture || View->bIsPlanarReflection))
+		{
+			return;
+		}
+	}
+
+	PublishFrameIfNeeded(EPublishSite::ViewFamily);
+}
+
 void FDebugDrawViewExtension::PostRenderViewFamily_RenderThread(FRDGBuilder& GraphBuilder, FSceneViewFamily& InViewFamily)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(DbgDraw_ViewExtension_PostRenderViewFamily_RT);
@@ -387,9 +498,11 @@ void FDebugDrawViewExtension::PostRenderViewFamily_RenderThread(FRDGBuilder& Gra
 	{
 		FrameLineBuffer_RT[TierIdx] = nullptr;
 		FrameTriangleBuffer_RT[TierIdx] = nullptr;
+		FramePointBuffer_RT[TierIdx] = nullptr;
 		FrameTextGlyphBuffer_RT[TierIdx] = nullptr;
 		FrameLineCount_RT[TierIdx] = 0;
 		FrameTriangleCount_RT[TierIdx] = 0;
+		FramePointCount_RT[TierIdx] = 0;
 		FrameTextRanges_RT[TierIdx].Reset();
 	}
 	FrameTargetTexture_RT = nullptr;
@@ -428,6 +541,7 @@ void FDebugDrawViewExtension::PostRenderViewFamily_RenderThread(FRDGBuilder& Gra
 		{
 			CachedLineBuffers_RT[TierIdx].SafeRelease();
 			CachedTriangleBuffers_RT[TierIdx].SafeRelease();
+			CachedPointBuffers_RT[TierIdx].SafeRelease();
 			CachedTextGlyphBuffers_RT[TierIdx].SafeRelease();
 			CachedTextRanges_RT[TierIdx].Reset();
 		}
@@ -438,7 +552,7 @@ void FDebugDrawViewExtension::PostRenderViewFamily_RenderThread(FRDGBuilder& Gra
 	bool bAnyTextGlyphs = false;
 	for (int32 TierIdx = 0; TierIdx < NumTiers; ++TierIdx)
 	{
-		if (FrameData.Lines[TierIdx].Num() > 0 || FrameData.Triangles[TierIdx].Num() > 0)
+		if (FrameData.Lines[TierIdx].Num() > 0 || FrameData.Triangles[TierIdx].Num() > 0 || FrameData.Points[TierIdx].Num() > 0)
 		{
 			bAnyPrimitives = true;
 			if (TierIdx == static_cast<int32>(EPoolTier::WorldDepthOpaque) || TierIdx == static_cast<int32>(EPoolTier::WorldDepthTranslucent))
@@ -569,6 +683,26 @@ void FDebugDrawViewExtension::PostRenderViewFamily_RenderThread(FRDGBuilder& Gra
 				CachedTriangleBuffers_RT[TierIdx] = GraphBuilder.ConvertToExternalBuffer(FrameTriangleBuffer_RT[TierIdx]);
 			}
 			FrameTriangleCount_RT[TierIdx] = Triangles.Num();
+		}
+
+		// Points are uploaded once per handoff generation and shared across families, like AOT / WD-Op lines.
+		// Note this means WD-Translucent point sprites are NOT camera-sorted the way WD-Translucent lines and triangles are:
+		// overlapping translucent points composite in submission order regardless of depth. Deliberate - it keeps points on
+		// the shared upload path, and it matches the legacy batcher, which never sorted points either. Revisit if translucent
+		// point overlap becomes a real readability problem.
+		const TArray<FGpuPoint>& Points = FrameData.Points[TierIdx];
+		if (Points.Num() > 0)
+		{
+			if (CachedPointBuffers_RT[TierIdx].IsValid())
+			{
+				FramePointBuffer_RT[TierIdx] = GraphBuilder.RegisterExternalBuffer(CachedPointBuffers_RT[TierIdx]);
+			}
+			else
+			{
+				FramePointBuffer_RT[TierIdx] = UploadPointBuffer(GraphBuilder, Points);
+				CachedPointBuffers_RT[TierIdx] = GraphBuilder.ConvertToExternalBuffer(FramePointBuffer_RT[TierIdx]);
+			}
+			FramePointCount_RT[TierIdx] = Points.Num();
 		}
 
 		// Text glyphs. WD-Tr above the threshold sorts (DistSq desc, AtlasPage asc) for correct alpha blend + page-bind clustering;
@@ -754,7 +888,7 @@ void FDebugDrawViewExtension::PostRenderView_RenderThread(FRDGBuilder& GraphBuil
 	bool bAnyPrimitives = false;
 	for (int32 TierIdx = 0; TierIdx < NumTiers; ++TierIdx)
 	{
-		if (FrameLineCount_RT[TierIdx] > 0 || FrameTriangleCount_RT[TierIdx] > 0 || FrameTextRanges_RT[TierIdx].Num() > 0)
+		if (FrameLineCount_RT[TierIdx] > 0 || FrameTriangleCount_RT[TierIdx] > 0 || FramePointCount_RT[TierIdx] > 0 || FrameTextRanges_RT[TierIdx].Num() > 0)
 		{
 			bAnyPrimitives = true;
 			break;
@@ -782,9 +916,23 @@ void FDebugDrawViewExtension::PostRenderView_RenderThread(FRDGBuilder& GraphBuil
 	const FIntRect ViewRect = InView.UnscaledViewRect;
 	const FVector2f ViewportSizePx(static_cast<float>(ViewRect.Width()), static_cast<float>(ViewRect.Height()));
 
+	// Billboard axes for the point pass: normalized world-space directions of clip-space +X / +Y.
+	// Derived with the same technique FBatchedElements uses (BatchedElements.cpp:932-933) but from the TRANSLATED matrix's
+	// inverse, because the shader applies the offsets in translated space and projects with TranslatedWorldToClip - the
+	// axes must come from the space the offsets live in. For the X/Y axes the two derivations agree anyway (the spaces
+	// differ by a pure translation and directions are translation-invariant), which is why the sprites match legacy;
+	// keep matrix and offset space paired if this is ever refactored.
+	const FMatrix ClipToTranslatedWorld = UnjitteredMatrices.GetTranslatedWorldToClip().Inverse();
+	// FMatrix::TransformVector yields an FVector4; narrow through FVector exactly as the legacy derivation does.
+	const FVector CameraXWorld = FVector(ClipToTranslatedWorld.TransformVector(FVector(1, 0, 0))).GetSafeNormal();
+	const FVector CameraYWorld = FVector(ClipToTranslatedWorld.TransformVector(FVector(0, 1, 0))).GetSafeNormal();
+	const FVector3f PointCameraX(CameraXWorld);
+	const FVector3f PointCameraY(CameraYWorld);
+
 	// Render order: WD-Opaque (test+write) -> WD-Translucent (test only) -> AOT (no depth).
 	// Within WD-Opaque and AOT: triangles before lines, so line outlines overlay their fills.
 	// Within WD-Translucent: lines BEFORE triangles, so user-submitted translucent wires get dimmed by the fill blending over them (matches the visual of an opaque wire behind a translucent foreground fill).
+	// Points then text last on every tier: a point marks a position and should not be buried by the geometry around it, and labels overlay everything they annotate.
 	// See the detailed comment block above the IssueTrianglePass / IssueLinePass calls for the full rationale.
 	struct FTierRenderState
 	{
@@ -931,17 +1079,106 @@ void FDebugDrawViewExtension::PostRenderView_RenderThread(FRDGBuilder& GraphBuil
 		}
 
 		TShaderMapRef<FDebugDrawLineVS> VertexShader(GlobalShaderMap);
+		TShaderMapRef<FDebugDrawHairlineVS> HairlineVertexShader(GlobalShaderMap);
 		TShaderMapRef<FDebugDrawLinePS> PixelShader(GlobalShaderMap);
 
 		GraphBuilder.AddPass(
 			RDG_EVENT_NAME("DebugDraw.Lines[%s](%d)", State.DebugTag, LineCount),
 			Parameters,
 			ERDGPassFlags::Raster,
-			[Parameters, VertexShader, PixelShader, LineCount, ViewRect, State](FRHICommandList& RHICmdList)
+			[Parameters, VertexShader, HairlineVertexShader, PixelShader, LineCount, ViewRect, State](FRHICommandList& RHICmdList)
 			{
 				FGraphicsPipelineStateInitializer GraphicsPSOInit;
 				RHICmdList.ApplyCachedRenderTargets(GraphicsPSOInit);
 				GraphicsPSOInit.BlendState = TStaticBlendState<CW_RGB, BO_Add, BF_SourceAlpha, BF_InverseSourceAlpha>::GetRHI();
+				GraphicsPSOInit.RasterizerState = TStaticRasterizerState<FM_Solid, CM_None>::GetRHI();
+				if (State.bDepthTest && State.bDepthWrite)
+				{
+					GraphicsPSOInit.DepthStencilState = TStaticDepthStencilState<true,  CF_GreaterEqual>::GetRHI();
+				}
+				else if (State.bDepthTest)
+				{
+					GraphicsPSOInit.DepthStencilState = TStaticDepthStencilState<false, CF_GreaterEqual>::GetRHI();
+				}
+				else
+				{
+					GraphicsPSOInit.DepthStencilState = TStaticDepthStencilState<false, CF_Always>::GetRHI();
+				}
+				GraphicsPSOInit.BoundShaderState.VertexDeclarationRHI = GEmptyVertexDeclaration.VertexDeclarationRHI;
+				GraphicsPSOInit.BoundShaderState.PixelShaderRHI = PixelShader.GetPixelShader();
+
+				RHICmdList.SetViewport(static_cast<float>(ViewRect.Min.X), static_cast<float>(ViewRect.Min.Y), 0.0f, static_cast<float>(ViewRect.Max.X), static_cast<float>(ViewRect.Max.Y), 1.0f);
+
+				// Two draws over the same buffer; each vertex shader discards the lines it does not own (see DebugDrawLine.usf).
+				// Splitting on the CPU would mean partitioning the pool by thickness, which costs a sort or a fourth pool tier
+				// for a debug path where the extra vertex invocations are free in practice.
+				//
+				// Hairlines first, then thick, matching the legacy submission order: FBatchedElements::Draw issues its
+				// PT_LineList batch (BatchedElements.cpp:947) before its thick-line batch.
+				// The order is observable on every tier, so do not reorder these two draws. AlwaysOnTop has no depth test;
+				// WorldDepthTranslucent tests but does not write, so neither draw can occlude the other; and even
+				// WorldDepthOpaque resolves by draw order for COINCIDENT geometry, because CF_GreaterEqual passes on ties and
+				// the later draw wins. Coincident is the common case here - a hairline outline on the same plane as a thick line.
+				GraphicsPSOInit.PrimitiveType = PT_LineList;
+				GraphicsPSOInit.BoundShaderState.VertexShaderRHI = HairlineVertexShader.GetVertexShader();
+				SetGraphicsPipelineState(RHICmdList, GraphicsPSOInit, 0);
+				SetShaderParameters(RHICmdList, HairlineVertexShader, HairlineVertexShader.GetVertexShader(), *Parameters);
+				SetShaderParameters(RHICmdList, PixelShader, PixelShader.GetPixelShader(), *Parameters);
+				// 1 line primitive (2 vertices) per instance.
+				RHICmdList.DrawPrimitive(0, 1, LineCount);
+
+				GraphicsPSOInit.PrimitiveType = PT_TriangleStrip;
+				GraphicsPSOInit.BoundShaderState.VertexShaderRHI = VertexShader.GetVertexShader();
+				SetGraphicsPipelineState(RHICmdList, GraphicsPSOInit, 0);
+				SetShaderParameters(RHICmdList, VertexShader, VertexShader.GetVertexShader(), *Parameters);
+				SetShaderParameters(RHICmdList, PixelShader, PixelShader.GetPixelShader(), *Parameters);
+				// 2 triangles (4 vertices) per instance.
+				RHICmdList.DrawPrimitive(0, 2, LineCount);
+			});
+	};
+
+	auto IssuePointPass = [this, &GraphBuilder, &TranslatedWorldToClip, &PreViewTranslation, &PointCameraX,
+		&PointCameraY, &ViewportSizePx, &ViewRect, &GetTierState, GlobalShaderMap](const int32 TierIdx)
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(DbgDraw_ViewExtension_IssuePointPass_RT);
+		const int32 PointCount = FramePointCount_RT[TierIdx];
+		if (PointCount <= 0 || FramePointBuffer_RT[TierIdx] == nullptr)
+		{
+			return;
+		}
+		const FTierRenderState State = GetTierState(TierIdx);
+
+		FDebugDrawPointParameters* Parameters = GraphBuilder.AllocParameters<FDebugDrawPointParameters>();
+		Parameters->PointDataBuffer = GraphBuilder.CreateSRV(FramePointBuffer_RT[TierIdx]);
+		Parameters->TranslatedWorldToClip = TranslatedWorldToClip;
+		Parameters->PreViewTranslation = PreViewTranslation;
+		Parameters->CameraX = PointCameraX;
+		Parameters->CameraY = PointCameraY;
+		Parameters->ViewportSizePx = ViewportSizePx;
+		Parameters->PointCount = PointCount;
+		Parameters->RenderTargets[0] = FRenderTargetBinding(FrameTargetTexture_RT, ERenderTargetLoadAction::ELoad);
+		if (State.bAttachDepth)
+		{
+			Parameters->RenderTargets.DepthStencil = FDepthStencilBinding(
+				FrameDepthTexture_RT,
+				ERenderTargetLoadAction::ELoad,
+				ERenderTargetLoadAction::ENoAction,
+				State.bDepthWrite ? FExclusiveDepthStencil::DepthWrite_StencilNop : FExclusiveDepthStencil::DepthRead_StencilNop);
+		}
+
+		TShaderMapRef<FDebugDrawPointVS> VertexShader(GlobalShaderMap);
+		TShaderMapRef<FDebugDrawPointPS> PixelShader(GlobalShaderMap);
+
+		GraphBuilder.AddPass(
+			RDG_EVENT_NAME("DebugDraw.Points[%s](%d)", State.DebugTag, PointCount),
+			Parameters,
+			ERDGPassFlags::Raster,
+			[Parameters, VertexShader, PixelShader, PointCount, ViewRect, State](FRHICommandList& RHICmdList)
+			{
+				FGraphicsPipelineStateInitializer GraphicsPSOInit;
+				RHICmdList.ApplyCachedRenderTargets(GraphicsPSOInit);
+				GraphicsPSOInit.BlendState = TStaticBlendState<CW_RGB, BO_Add, BF_SourceAlpha, BF_InverseSourceAlpha>::GetRHI();
+				// Sprites are camera-facing quads, so winding is not meaningful; never cull.
 				GraphicsPSOInit.RasterizerState = TStaticRasterizerState<FM_Solid, CM_None>::GetRHI();
 				if (State.bDepthTest && State.bDepthWrite)
 				{
@@ -965,7 +1202,8 @@ void FDebugDrawViewExtension::PostRenderView_RenderThread(FRDGBuilder& GraphBuil
 				SetShaderParameters(RHICmdList, PixelShader, PixelShader.GetPixelShader(), *Parameters);
 
 				RHICmdList.SetViewport(static_cast<float>(ViewRect.Min.X), static_cast<float>(ViewRect.Min.Y), 0.0f, static_cast<float>(ViewRect.Max.X), static_cast<float>(ViewRect.Max.Y), 1.0f);
-				RHICmdList.DrawPrimitive(0, 2, LineCount);
+				// 2 triangles (4 vertices) per instance.
+				RHICmdList.DrawPrimitive(0, 2, PointCount);
 			});
 	};
 
@@ -1097,15 +1335,21 @@ void FDebugDrawViewExtension::PostRenderView_RenderThread(FRDGBuilder& GraphBuil
 	// Required so SolidBox/SolidSphere/etc outlines (auto-clamped to alpha=255 and routed to WD-Op lines) stay visible on top of their own fills,
 	// and so AOT 'always on top' wireframe overlays work as expected.
 	//
+	// Points after lines on every tier: a point sprite marks an exact position (impact points, samples) and reads wrong if the
+	// wireframe it sits on paints over it. This does narrow the 'lines on top' rule above to 'lines on top of fills'.
+	//
 	// Text always last within each tier: labels overlay their own shape geometry.
 	IssueTrianglePass(static_cast<int32>(EPoolTier::WorldDepthOpaque));
 	IssueLinePass(static_cast<int32>(EPoolTier::WorldDepthOpaque));
+	IssuePointPass(static_cast<int32>(EPoolTier::WorldDepthOpaque));
 	IssueTextPass(static_cast<int32>(EPoolTier::WorldDepthOpaque));
 	IssueLinePass(static_cast<int32>(EPoolTier::WorldDepthTranslucent));
 	IssueTrianglePass(static_cast<int32>(EPoolTier::WorldDepthTranslucent));
+	IssuePointPass(static_cast<int32>(EPoolTier::WorldDepthTranslucent));
 	IssueTextPass(static_cast<int32>(EPoolTier::WorldDepthTranslucent));
 	IssueTrianglePass(static_cast<int32>(EPoolTier::AlwaysOnTop));
 	IssueLinePass(static_cast<int32>(EPoolTier::AlwaysOnTop));
+	IssuePointPass(static_cast<int32>(EPoolTier::AlwaysOnTop));
 	IssueTextPass(static_cast<int32>(EPoolTier::AlwaysOnTop));
 }
 

@@ -93,7 +93,7 @@ namespace Private
 		GMaxLabelSlots,
 		TEXT("Per-frame slot reservation cap for the DebugDraw label pool.\n")
 		TEXT("Bounds the worst-case allocation; the actual rendered count is separately capped by UE.DebugDraw.Label.MaxPerFrame after culling.\n")
-		TEXT("Auto-grows on overflow up to the [64, 256K] clamp; resize takes effect at the next frame boundary."),
+		TEXT("Auto-grows on overflow up to the [64, 256K] clamp; the resize lands at the frame's publish point, before the next frame's submissions."),
 		ECVF_Default);
 
 	int32 GLogStats = 0;
@@ -120,13 +120,15 @@ namespace Private
 
 	FLabelPool GLabelPool;
 
-	// Primary switch consulted at FLabelPool::DrainLabelPool_OnEndFrame; VLog replay (FVisualLogEntryRenderer::EmitLabel + AVisualLoggerRenderingActorBase::GetDebugShapes) also early-outs on this flag.
+	// Primary switch consulted at UE::DebugDraw::DrainLabelPool_GT (a free function, not a FLabelPool member).
+	// VLog replay (FVisualLogEntryRenderer::EmitLabel + AVisualLoggerRenderingActorBase::GetDebugShapes) also early-outs on this flag.
 	int32 GLabelsEnabled = 1;
 	FAutoConsoleVariableRef CVarLabelsEnabled(
 		UE::DebugDraw::CVarNames::LabelEnabled,
 		GLabelsEnabled,
 		TEXT("Primary switch for debug shape labels.\n")
-		TEXT("  0 = skip every DebugDraw label submission and short-circuit the pool drain (zero cost end-to-end).\n")
+		TEXT("  0 = drop every DebugDraw label at the drain and skip the cull/emit work\n")
+		TEXT("      (submission still pays its slot reservation, and the drain's early-out still resets the pool).\n")
 		TEXT("  1 = emit labels (default)."),
 		ECVF_Default);
 } // namespace Private
@@ -340,9 +342,13 @@ void FLabelPool::DrainViaShaderText(const float ScreenSizePx)
  *
  * InitLabelPool: read MaxSlots CVar, size Storage.
  * ShutdownLabelPool: reset pool state via FLabelPool::Reset(). Storage is not freed; it lives with the process-global GLabelPool until static destruction.
- *                    Safety against late writers comes from FDebugDrawModule::ShutdownModule removing the OnEndFrame delegate BEFORE calling this - no concurrent Add() can fire after that point.
- * DrainLabelPool_OnEndFrame: full per-frame drain; called from FDebugDrawModule::OnEndFrame BEFORE the text-pool snapshot
- *                            so the labels submitted here land in the same frame's UE::DebugDraw::Text output.
+ *                    FDebugDrawModule::ShutdownModule severs both DRAIN paths before calling this - it removes the OnEndFrame delegate and destroys the view extension (whose
+ *                    BeginRenderViewFamily reaches the drain via PublishFrameIfNeeded) - so no concurrent drain or pool resize can run against the pool while it is torn down.
+ *                    That says nothing about writers: Add() is reached from UE::DebugDraw::EnqueueLabel, a public
+ *                    submission entry point independent of both delegates, so submission safety at teardown rests on
+ *                    the caller contract in DebugDraw.h, not on these delegates.
+ * DrainLabelPool_GT: full per-frame drain; called from PublishFrame (which PublishFrameIfNeeded gates) BEFORE the text-pool
+ *                    snapshot so the labels submitted here land in the same frame's UE::DebugDraw::Text output.
  */
 void InitLabelPool()
 {
@@ -354,7 +360,7 @@ void ShutdownLabelPool()
 	Private::GLabelPool.Reset();
 }
 
-void DrainLabelPool_OnEndFrame()
+void DrainLabelPool_GT()
 {
 	using namespace Private;
 
@@ -374,7 +380,7 @@ void DrainLabelPool_OnEndFrame()
 
 	Pool.DrainViaShaderText(static_cast<float>(FrameContext.TextFontSize));
 
-	// At-clamp transition flag: log only on first overflow until recovery so OnEndFrame is not a per-tick log source.
+	// At-clamp transition flag: log only on first overflow until recovery so the per-frame drain is not a per-tick log source.
 	static bool bWasOverflowingAtClamp = false;
 	if (bOverflowed)
 	{
@@ -413,7 +419,7 @@ namespace UE::DebugDraw
 {
 	void InitLabelPool() {}
 	void ShutdownLabelPool() {}
-	void DrainLabelPool_OnEndFrame() {}
+	void DrainLabelPool_GT() {}
 }
 
 #endif // UE_DEBUG_RENDERING_ENABLED

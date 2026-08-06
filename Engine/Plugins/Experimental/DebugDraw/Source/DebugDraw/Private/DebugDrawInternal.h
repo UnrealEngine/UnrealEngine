@@ -121,6 +121,42 @@ namespace UE::DebugDraw::Private
 	FTrianglePool& GetTrianglePool(EPoolTier Tier);
 
 	/**
+	 * GPU-side point-sprite record. Layout must match the HLSL struct in DebugDrawPoint.usf.
+	 *
+	 * Size is in SCREEN PIXELS, not world units - the sprite is a camera-facing quad expanded in the vertex shader so its
+	 * on-screen footprint stays constant with distance under a perspective projection (the expansion scales by clip.w, so
+	 * orthographic views collapse it to world units - legacy parity, see DebugDrawPoint.usf). That is the ULineBatchComponent::DrawPoint / FBatchedPoint
+	 * convention that every DrawDebugPoint caller already assumes (e.g. KISMET_TRACE_DEBUG_IMPACTPOINT_SIZE is a pixel
+	 * count), so a world-unit interpretation here would silently resize every shipped debug point.
+	 */
+	struct FGpuPoint
+	{
+		FVector3f Position;
+		float Size; // Screen-space extent in pixels.
+		uint32 PackedColor; // R8G8B8A8
+		uint32 Pad0;
+	};
+	static_assert(sizeof(FGpuPoint) == 24, "FGpuPoint must be 24 bytes to match HLSL layout.");
+
+	/**
+	 * Point submission pool. Parallel to FLinePool / FTrianglePool, including the threading contract: writer threads
+	 * atomically reserve a slot via relaxed fetch_add, so submission is safe from any in-frame worker task, not just the
+	 * game thread. Only the snapshot / Reset / resize are game-thread-only.
+	 */
+	struct FPointPool
+	{
+		TArray<FGpuPoint> Storage;
+		alignas(PLATFORM_CACHE_LINE_SIZE) std::atomic<int32> WriteCursor{ 0 };
+		std::atomic<int32> bOverflowed{ 0 };
+
+		void Init(int32 MaxPoints);
+		void Reset();
+		int32 Snapshot(TArray<FGpuPoint>& OutPoints);
+	};
+
+	FPointPool& GetPointPool(EPoolTier Tier);
+
+	/**
 	 * GPU-side text glyph record. One per instance. Layout must match the HLSL struct in DebugDrawText.usf.
 	 * AtlasPage is CPU-only; per-page draws bind a single atlas texture so the GPU does not need it.
 	 * PackedShadowColor alpha == 0 disables the second atlas sample (shadow composite collapses to a single-sample main glyph).
@@ -158,7 +194,8 @@ namespace UE::DebugDraw::Private
 	FTextGlyphPool& GetTextGlyphPool(EPoolTier Tier);
 
 	/**
-	 * Render-thread frame data handed off from the game thread at OnEndFrame. Lines / Triangles / TextGlyphs are indexed by EPoolTier.
+	 * Render-thread frame data handed off from the game thread at the frame's publish point (see PublishFrameIfNeeded).
+	 * Lines / Triangles / Points / TextGlyphs are indexed by EPoolTier.
 	 *
 	 * TextAtlasPageTextures holds bake-time FTextureRHIRef handles keyed by the combined atlas-page index in FGpuTextGlyph::AtlasPage.
 	 * Shipping the RHI handles (instead of FSlateShaderResource* wrappers or re-fetching via GetAtlasPageResource) survives:
@@ -170,6 +207,7 @@ namespace UE::DebugDraw::Private
 	{
 		TArray<FGpuLine> Lines[(int32)EPoolTier::Count];
 		TArray<FGpuTriangle> Triangles[(int32)EPoolTier::Count];
+		TArray<FGpuPoint> Points[(int32)EPoolTier::Count];
 		TArray<FGpuTextGlyph> TextGlyphs[(int32)EPoolTier::Count];
 		TArray<FTextureRHIRef> TextAtlasPageTextures;
 		/**
@@ -180,8 +218,51 @@ namespace UE::DebugDraw::Private
 		uint64 Generation = 0;
 	};
 
-	/** Access the current render-thread frame data (set by the OnEndFrame handoff). */
+	/** Access the current render-thread frame data (set by the per-frame handoff; see PublishFrameIfNeeded). */
 	FFrameData_RT& GetFrameData_RT();
+
+	/** Which per-frame hook is asking to publish. Selects whether UE.DebugDraw.PublishAtViewFamily applies. */
+	enum class EPublishSite : uint8
+	{
+		/** FDebugDrawViewExtension::BeginRenderViewFamily - the normal site, early enough to render in the submitting frame. */
+		ViewFamily,
+		/**
+		 * FCoreDelegates::OnEndFrame - fallback for frames where no view family publishes, and the PRIMARY site when
+		 * UE.DebugDraw.PublishAtViewFamily is 0. See the PublishFrameIfNeeded contract below for the full trigger list.
+		 */
+		FrameEndFallback,
+	};
+
+	/**
+	 * Snapshots every pool to the render thread, then resets the pools for the next frame.
+	 *
+	 * Runs at most once per frame (keyed on GFrameCounter); later calls in the same frame are no-ops, so neither hook has
+	 * to know whether the other already ran. Each hook applies its own filter before calling in, so "first call" and
+	 * "first call that publishes" are not the same thing.
+	 *
+	 * The normal winner is the frame's first NON-CAPTURE BeginRenderViewFamily (capture families are skipped there): it is
+	 * on the game thread after the world tick but before that family's scene render is enqueued, so the handoff render
+	 * command is ordered ahead of that render and shapes submitted during the tick appear in the SAME frame.
+	 *
+	 * The OnEndFrame call is a fallback, not a duplicate. It covers every frame in which no view family publishes.
+	 * Without it those frames never drain: WriteCursor keeps advancing past the fixed Storage capacity and every further
+	 * reservation is rejected, so primitives are dropped and bOverflowed latches. The pools do not actually grow - Storage
+	 * is only resized by PublishFrame - they just stop accepting work. Four ways that happens:
+	 *   - No view family is rendered at all (commandlet, -nullrhi, minimized editor).
+	 *   - The family has a null Scene: FRendererModule::BeginRenderingViewFamilies skips its whole `if (Scene)` block, so
+	 *     no extension is consulted. Note this is a renderer-side skip and is independent of IsActiveThisFrame_Internal,
+	 *     which deliberately allows a null Scene through.
+	 *   - The extension is inactive for the family because the scene's feature level cannot run the shaders
+	 *     (IsActiveThisFrame_Internal returns false), so BeginRenderViewFamily is never invoked.
+	 *   - Every family in the frame is a scene capture / reflection capture / planar reflection, which
+	 *     BeginRenderViewFamily deliberately skips (see the comment there).
+	 *
+	 * One case is not a fallback at all: with UE.DebugDraw.PublishAtViewFamily 0 the ViewFamily site returns early even
+	 * though it was reached, and OnEndFrame becomes the primary publish point - the pre-move timing, on purpose.
+	 *
+	 * Game thread only.
+	 */
+	void PublishFrameIfNeeded(EPublishSite Site);
 
 	/**
 	 * Cached primary-view state snapshot for the game-thread frustum cull (Text() / FLabelPool).

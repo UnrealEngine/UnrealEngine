@@ -42,23 +42,24 @@
 
 DEFINE_LOG_CATEGORY(LogDebugDraw);
 
-// LLM tag for the DebugDraw pool memory (line / triangle / glyph pools + label pool).
+// LLM tag for the DebugDraw pool memory (line / triangle / point / glyph pools + label pool).
 // The baked atlas RHI textures and font UObjects keep their own RHI / UObject tags.
 LLM_DEFINE_TAG(DebugDraw);
 
 // Forward declarations from DebugDrawLabelPool.cpp.
-// Wired from StartupModule / ShutdownModule + OnEndFrame so EnqueueLabel drains to UE::DebugDraw::Text BEFORE the text-pool snapshot below.
+// Wired from StartupModule / ShutdownModule + PublishFrame so EnqueueLabel drains to UE::DebugDraw::Text BEFORE the text-pool snapshot below.
 namespace UE::DebugDraw
 {
 	void InitLabelPool();
 	void ShutdownLabelPool();
-	void DrainLabelPool_OnEndFrame();
+	void DrainLabelPool_GT();
 }
 
-// Per-frame submission counters published from OnEndFrame after the GT-side snapshot completes.
+// Per-frame submission counters published from PublishFrame after the GT-side snapshot completes.
 // All scopes / counters in this file follow the DbgDraw_ keyword convention for cross-pipeline grepping.
 TRACE_DECLARE_INT_COUNTER(DbgDraw_Module_LinesPerFrame, TEXT("DbgDraw/Module/LinesSubmittedPerFrame"));
 TRACE_DECLARE_INT_COUNTER(DbgDraw_Module_TrianglesPerFrame, TEXT("DbgDraw/Module/TrianglesSubmittedPerFrame"));
+TRACE_DECLARE_INT_COUNTER(DbgDraw_Module_PointsPerFrame, TEXT("DbgDraw/Module/PointsSubmittedPerFrame"));
 TRACE_DECLARE_INT_COUNTER(DbgDraw_Module_TextGlyphsPerFrame, TEXT("DbgDraw/Module/TextGlyphsSubmittedPerFrame"));
 
 IMPLEMENT_MODULE(FDebugDrawModule, DebugDraw);
@@ -69,9 +70,11 @@ IMPLEMENT_MODULE(FDebugDrawModule, DebugDraw);
 //
 // Primary / capacity (this file + DebugDrawCVarNames.h):
 //   UE.DebugDraw.Enabled                     Primary kill switch. 0 disables all DebugDraw output.
-//   UE.DebugDraw.AutoShrink                  Pool auto-shrink behavior (line / triangle / glyph pools).
+//   UE.DebugDraw.AutoShrink                  Pool auto-shrink behavior (line / triangle / point / glyph pools).
+//   UE.DebugDraw.PublishAtViewFamily         Where the GT hands the pools to the RT: 1 = BeginRenderViewFamily (default), 0 = OnEndFrame.
 //   UE.DebugDraw.MaxLines                    Capacity cap for the line pool (per tier).
 //   UE.DebugDraw.MaxTriangles                Capacity cap for the triangle pool (per tier).
+//   UE.DebugDraw.MaxPoints                   Capacity cap for the point pool (per tier).
 //   UE.DebugDraw.Text.MaxGlyphs              Capacity cap for the text glyph pool.
 //
 // Render-state knobs (DebugDrawViewExtension.cpp + DebugDrawCVarNames.h):
@@ -102,11 +105,14 @@ namespace UE::DebugDraw::Private
 	static constexpr int32 GMinPoolCount = 1024;
 	static constexpr int32 GMaxLinesClamp = 64 * 1024 * 1024;
 	static constexpr int32 GMaxTrianglesClamp = 16 * 1024 * 1024;
+	// 4M points * 24 B/slot * 3 tiers ~= 288 MB cap.
+	static constexpr int32 GMaxPointsClamp = 4 * 1024 * 1024;
 	// 4M glyphs * 56 B/slot * 3 tiers ~= 700 MB cap. Realistic ceiling for a debug pool that should not eat scene memory.
 	static constexpr int32 GMaxTextGlyphsClamp = 4 * 1024 * 1024;
 
 	// Defaults sized for headless / mobile / no-render footprint at module load:
-	//   64K lines x 32 B x 3 tiers ~= 6 MB, 16K triangles x 48 B x 3 tiers ~= 2.3 MB. ~8.3 MB resident before submissions.
+	//   64K lines x 32 B x 3 tiers ~= 6 MB, 16K triangles x 48 B x 3 tiers ~= 2.3 MB, 16K points x 24 B x 3 tiers ~= 1.2 MB.
+	//   ~9.5 MB resident before submissions (glyph pool adds ~2.6 MB more).
 	// Auto-grows on overflow (next frame's resize bumps the cap to demand) and auto-shrinks after a sustained quiet
 	// window when UE.DebugDraw.AutoShrink is on, never below the value captured at module init (see GInitialMax*).
 	static int32 GMaxLines = 64 * 1024;
@@ -117,7 +123,7 @@ namespace UE::DebugDraw::Private
 		TEXT("Excess are dropped (until the auto-grow on overflow kicks in next frame).\n")
 		TEXT("Default 64K (~2 MB pool per tier).\n")
 		TEXT("Auto-grows on overflow up to the [1024, 64M] clamp; requests outside the range are silently clamped.\n")
-		TEXT("Resize takes effect at the next frame boundary.\n")
+		TEXT("The resize lands at the frame's publish point, before the next frame's submissions.\n")
 		TEXT("Auto-shrinks back down after a quiet window when UE.DebugDraw.AutoShrink is enabled, but never below the value captured at module init."),
 		ECVF_Default);
 
@@ -130,7 +136,19 @@ namespace UE::DebugDraw::Private
 		TEXT("Default 16K (~768 KB pool per tier).\n")
 		TEXT("Used by SolidBox, Mesh, and filled polygons.\n")
 		TEXT("Auto-grows on overflow up to the [1024, 16M] clamp.\n")
-		TEXT("Resize takes effect at the next frame boundary.\n")
+		TEXT("The resize lands at the frame's publish point, before the next frame's submissions.\n")
+		TEXT("Auto-shrinks back down after a quiet window when UE.DebugDraw.AutoShrink is enabled, but never below the value captured at module init."),
+		ECVF_Default);
+
+	// Default 16K points per tier ~= 384 KB per tier ~= 1.2 MB across three tiers.
+	// One DrawDebugPoint / UE::DebugDraw::Point call is one record, so this is a generous ceiling in practice.
+	static int32 GMaxPoints = 16 * 1024;
+	static FAutoConsoleVariableRef CVarMaxPoints(
+		CVarNames::MaxPoints,
+		GMaxPoints,
+		TEXT("Maximum number of debug point sprites that can be submitted per frame.\n")
+		TEXT("Default 16K (~384 KB pool per tier).\n")
+		TEXT("Auto-grows on overflow up to the [1024, 4M] clamp; the resize lands at the frame's publish point, before the next frame's submissions.\n")
 		TEXT("Auto-shrinks back down after a quiet window when UE.DebugDraw.AutoShrink is enabled, but never below the value captured at module init."),
 		ECVF_Default);
 
@@ -144,13 +162,14 @@ namespace UE::DebugDraw::Private
 		TEXT("Maximum number of debug text glyphs (one glyph = one character) that can be submitted per frame.\n")
 		TEXT("Default 16K (~880 KB pool per tier).\n")
 		TEXT("Each Text() call emits one record per character.\n")
-		TEXT("Auto-grows on overflow up to the [1024, 4M] clamp; resize takes effect at the next frame boundary.\n")
+		TEXT("Auto-grows on overflow up to the [1024, 4M] clamp; the resize lands at the frame's publish point, before the next frame's submissions.\n")
 		TEXT("Auto-shrinks back down after a quiet window when UE.DebugDraw.AutoShrink is enabled, but never below the value captured at module init."),
 		ECVF_Default);
 
 	// Snapshot of GMax* at StartupModule, used as the auto-shrink floor. 0 until StartupModule runs (TickAutoShrink falls back to GMinPoolCount).
 	static int32 GInitialMaxLines = 0;
 	static int32 GInitialMaxTriangles = 0;
+	static int32 GInitialMaxPoints = 0;
 	static int32 GInitialMaxTextGlyphs = 0;
 
 	// Primary enable for the text path. Independent of UE.DebugDraw.Enabled so users can keep shapes but suppress labels.
@@ -203,7 +222,7 @@ namespace UE::DebugDraw::Private
 		ECVF_Default);
 
 	// Per-frame stats for UE::DebugDraw::Text submissions: how many landed, how many got culled, where they ended up.
-	// Emits one log line per frame from OnEndFrame when non-zero activity is detected.
+	// Emits one log line per frame from the publish point when non-zero activity is detected.
 	static int32 GTextLogStats = 0;
 	static FAutoConsoleVariableRef CVarTextLogStats(
 		CVarNames::TextLogStats,
@@ -212,7 +231,7 @@ namespace UE::DebugDraw::Private
 		TEXT("Use to confirm submission is reaching the GPU pool when nothing renders in the viewport."),
 		ECVF_Default);
 
-	// Stats counters consumed by the GTextLogStats CVar. Updated by Text() (any thread) and read+reset at OnEndFrame (game thread).
+	// Stats counters consumed by the GTextLogStats CVar. Updated by Text() (any thread) and read+reset at the publish point (game thread).
 	// Relaxed atomics are sufficient - readings are snapshot-style telemetry, not load-bearing for correctness.
 	struct FTextStatsCounters
 	{
@@ -227,7 +246,7 @@ namespace UE::DebugDraw::Private
 
 	// Auto-shrink companion to the auto-grow on overflow.
 	// A transient one-frame spike drives auto-grow up to peak demand; without auto-shrink the pool stays oversized
-	// for the rest of the process. When on (default), OnEndFrame tracks per-pool peak demand across a sliding window;
+	// for the rest of the process. When on (default), the publish point tracks per-pool peak demand across a sliding window;
 	// if the window expires with no overflow, the CVar shrinks to ceil(peak * ShrinkHeadroom).
 	// Disable to lock pools at their high-water mark for predictable memory after a deliberate sizing pass.
 	static int32 GAutoShrink = 1;
@@ -236,7 +255,19 @@ namespace UE::DebugDraw::Private
 		GAutoShrink,
 		TEXT("Auto-shrink the debug-draw pools after sustained low demand.\n")
 		TEXT("   0 = disable shrink so pools only grow.\n")
-		TEXT("   1 (default) = a 180-frame quiet window (3 s at 60 fps) with no overflow trims MaxLines / MaxTriangles / Text.MaxGlyphs back to ceil(peak * 1.5)."),
+		TEXT("   1 (default) = a 180-frame quiet window (3 s at 60 fps) with no overflow trims MaxLines / MaxTriangles / MaxPoints / Text.MaxGlyphs back to ceil(peak * 1.5)."),
+		ECVF_Default);
+
+	// Escape hatch for the publish-point move. Kept so a regression traced to the earlier barrier can be ruled in or out
+	// at runtime instead of needing a build, and so the pre-move timing can be reproduced for comparison.
+	static int32 GPublishAtViewFamily = 1;
+	static FAutoConsoleVariableRef CVarPublishAtViewFamily(
+		CVarNames::PublishAtViewFamily,
+		GPublishAtViewFamily,
+		TEXT("Where the game thread hands this frame's debug-draw pools to the render thread.\n")
+		TEXT("   1 (default) = at the frame's first BeginRenderViewFamily, before the scene render is enqueued,\n")
+		TEXT("       so a one-shot DrawDebug* is visible in the frame it was submitted.\n")
+		TEXT("   0 = at FCoreDelegates::OnEndFrame, after the viewport has drawn. Shapes then appear one frame late, which automation screenshots miss entirely."),
 		ECVF_Default);
 
 	static int32 GEnabled = 1;
@@ -363,7 +394,7 @@ namespace UE::DebugDraw::Private
 	static constexpr int32 BoxEdgeCount = 12;
 	static constexpr int32 BoxTriangleCount = 12;
 
-	// Point cross: three orthogonal axis lines through the position.
+	// Crosshairs(): three orthogonal axis lines through the position. (Point() no longer draws a cross; it emits one sprite record.)
 	static constexpr int32 PointAxisCount = 3;
 
 	// Triangle index stride for index-buffer iteration.
@@ -471,6 +502,7 @@ namespace UE::DebugDraw::Private
 
 	static FLinePool GLinePools[static_cast<int32>(EPoolTier::Count)];
 	static FTrianglePool GTrianglePools[static_cast<int32>(EPoolTier::Count)];
+	static FPointPool GPointPools[static_cast<int32>(EPoolTier::Count)];
 	static FTextGlyphPool GTextGlyphPools[static_cast<int32>(EPoolTier::Count)];
 	static FFrameData_RT GFrameData_RT;
 
@@ -503,6 +535,7 @@ namespace UE::DebugDraw::Private
 	};
 	static TRecycledBuffers<FGpuLine> GRecycledLineBuffers;
 	static TRecycledBuffers<FGpuTriangle> GRecycledTriangleBuffers;
+	static TRecycledBuffers<FGpuPoint> GRecycledPointBuffers;
 	static TRecycledBuffers<FGpuTextGlyph> GRecycledTextGlyphBuffers;
 
 	// Moves the pool's capacity buffer out (trimmed to the live count) for the RT consumer and installs a recycled
@@ -559,6 +592,11 @@ namespace UE::DebugDraw::Private
 		return GTrianglePools[static_cast<int32>(Tier)];
 	}
 
+	FPointPool& GetPointPool(EPoolTier Tier)
+	{
+		return GPointPools[static_cast<int32>(Tier)];
+	}
+
 	FTextGlyphPool& GetTextGlyphPool(EPoolTier Tier)
 	{
 		return GTextGlyphPools[static_cast<int32>(Tier)];
@@ -584,7 +622,7 @@ namespace UE::DebugDraw::Private
 
 	int32 FLinePool::Snapshot(TArray<FGpuLine>& OutLines)
 	{
-		// Relaxed: synchronization with writers is provided by the OnEndFrame GT-drain barrier (see DebugDraw.h).
+		// Relaxed: synchronization with writers is provided by the GT-drain barrier at the publish point (see DebugDraw.h).
 		const int32 Claimed = WriteCursor.load(std::memory_order_relaxed);
 		const int32 Count = FMath::Min(Claimed, Storage.Num());
 		if (Count > 0)
@@ -617,6 +655,31 @@ namespace UE::DebugDraw::Private
 		{
 			OutTriangles.SetNumUninitialized(Count);
 			FMemory::StreamingMemcpy(OutTriangles.GetData(), Storage.GetData(), Count * sizeof(FGpuTriangle));
+		}
+		return Count;
+	}
+
+	void FPointPool::Init(const int32 MaxPoints)
+	{
+		Storage.SetNumUninitialized(MaxPoints);
+		WriteCursor.store(0, std::memory_order_relaxed);
+		bOverflowed.store(0, std::memory_order_relaxed);
+	}
+
+	void FPointPool::Reset()
+	{
+		WriteCursor.store(0, std::memory_order_relaxed);
+		bOverflowed.store(0, std::memory_order_relaxed);
+	}
+
+	int32 FPointPool::Snapshot(TArray<FGpuPoint>& OutPoints)
+	{
+		const int32 Claimed = WriteCursor.load(std::memory_order_relaxed);
+		const int32 Count = FMath::Min(Claimed, Storage.Num());
+		if (Count > 0)
+		{
+			OutPoints.SetNumUninitialized(Count);
+			FMemory::StreamingMemcpy(OutPoints.GetData(), Storage.GetData(), Count * sizeof(FGpuPoint));
 		}
 		return Count;
 	}
@@ -1122,7 +1185,7 @@ namespace UE::DebugDraw::Private
 	// (in which case bOverflowed is set and the caller drops the entire batch).
 	// All-or-nothing makes shape geometry consistent: a partially-filled box would otherwise show as a few stray edges with the rest missing.
 	//
-	// Memory ordering: relaxed fetch_add is sufficient because the slot store and the snapshot read are synchronized by the engine task-graph drain at OnEndFrame,
+	// Memory ordering: relaxed fetch_add is sufficient because the slot store and the snapshot read are synchronized by the engine task-graph drain ahead of the publish point,
 	// not by atomic happens-before on WriteCursor itself.
 	// See the threading contract on UE::DebugDraw::Line in DebugDraw.h.
 	//
@@ -1136,7 +1199,7 @@ namespace UE::DebugDraw::Private
 		return AutoRTFM::Open([&]() -> int32
 		{
 			const int32 BaseSlot = Pool.WriteCursor.fetch_add(Count, std::memory_order_relaxed);
-			// WriteCursor is intentionally not rolled back on overflow so OnEndFrame can read demand for auto-grow;
+			// WriteCursor is intentionally not rolled back on overflow so the publish point can read demand for auto-grow;
 			// it can run away into int32 territory across many failed reservations. int64 promotion keeps the check correct.
 			const int64 EndSlot = static_cast<int64>(BaseSlot) + static_cast<int64>(Count);
 			if (BaseSlot < 0 || EndSlot > Pool.Storage.Num())
@@ -1145,12 +1208,37 @@ namespace UE::DebugDraw::Private
 				return INDEX_NONE;
 			}
 			// Explicit captures because the handler runs at abort time, after this scope is gone: BaseSlot/Count by value, Pool by reference (static-duration global, stays valid).
-			// The bounds re-check guards the (frame-boundary-only) resize.
+			// The bounds re-check guards the pool resize, which runs at the frame's publish point - since that moved to
+			// BeginRenderViewFamily it is mid-frame, not a frame boundary, so the re-check is load-bearing rather than belt-and-braces.
 			AutoRTFM::OnAbort<AutoRTFM::EOpenBehavior::SameAsClosed>([&Pool, BaseSlot, Count]
 			{
 				if (BaseSlot + Count <= Pool.Storage.Num())
 				{
 					FMemory::Memzero(Pool.Storage.GetData() + BaseSlot, Count * sizeof(FGpuLine));
+				}
+			});
+			return BaseSlot;
+		});
+	}
+
+	FORCEINLINE int32 ReservePointSlots(FPointPool& Pool, const int32 Count)
+	{
+		return AutoRTFM::Open([&]() -> int32
+		{
+			const int32 BaseSlot = Pool.WriteCursor.fetch_add(Count, std::memory_order_relaxed);
+			const int64 EndSlot = static_cast<int64>(BaseSlot) + static_cast<int64>(Count);
+			if (BaseSlot < 0 || EndSlot > Pool.Storage.Num())
+			{
+				Pool.bOverflowed.store(1, std::memory_order_relaxed);
+				return INDEX_NONE;
+			}
+			// Same abort-time zero-fill as ReserveLineSlots; see the contract comment there.
+			// A zeroed point has Size 0, so it expands to a degenerate quad and never rasterizes.
+			AutoRTFM::OnAbort<AutoRTFM::EOpenBehavior::SameAsClosed>([&Pool, BaseSlot, Count]
+			{
+				if (BaseSlot + Count <= Pool.Storage.Num())
+				{
+					FMemory::Memzero(Pool.Storage.GetData() + BaseSlot, Count * sizeof(FGpuPoint));
 				}
 			});
 			return BaseSlot;
@@ -1857,16 +1945,28 @@ namespace UE::DebugDraw
 			return;
 		}
 
-		const float Half = Size * 0.5f;
-		const FLineRouting Sub = ResolveLineRouting(Color, Depth);
-		const int32 BaseSlot = ReserveLineSlots(*Sub.Pool, PointAxisCount);
-		if (BaseSlot == INDEX_NONE)
+		// One camera-facing sprite, expanded in the vertex shader so Size stays a SCREEN-PIXEL extent.
+		// Mirrors ULineBatchComponent::DrawPoint via FBatchedElements (BatchedElements.cpp:869-877). A world-space cross
+		// here would silently reinterpret every caller's pixel count as centimetres - KISMET_TRACE_DEBUG_IMPACTPOINT_SIZE
+		// is 16 px, not 16 cm.
+		//
+		// Overrides are applied here for the same reason Line() and Triangle() apply them: ForceOpaque / WorldDepthEnabled
+		// must hold for every primitive reachable from the public API, and RouteTier keys off the post-override values.
+		EDepthTest EffDepth = Depth;
+		FColor EffColor = Color;
+		ApplySubmissionOverrides(EffDepth, EffColor);
+
+		FPointPool& Pool = GetPointPool(RouteTier(EffDepth, EffColor));
+		const int32 Slot = ReservePointSlots(Pool, 1);
+		if (Slot == INDEX_NONE)
 		{
 			return;
 		}
-		WriteLineSlot(*Sub.Pool, BaseSlot + 0, Position - FVector(Half, 0, 0), Position + FVector(Half, 0, 0), HairlineThickness, Sub.PackedColor);
-		WriteLineSlot(*Sub.Pool, BaseSlot + 1, Position - FVector(0, Half, 0), Position + FVector(0, Half, 0), HairlineThickness, Sub.PackedColor);
-		WriteLineSlot(*Sub.Pool, BaseSlot + 2, Position - FVector(0, 0, Half), Position + FVector(0, 0, Half), HairlineThickness, Sub.PackedColor);
+		FGpuPoint& Out = Pool.Storage[Slot];
+		Out.Position = FVector3f(Position);
+		Out.Size = Size;
+		Out.PackedColor = PackColorR8G8B8A8(EffColor);
+		Out.Pad0 = 0;
 	}
 
 	void Triangle(const FVector& V0, const FVector& V1, const FVector& V2, const FColor& Color, const EDepthTest Depth)
@@ -2807,7 +2907,7 @@ namespace UE::DebugDraw
 		using namespace UE::DebugDraw::Private;
 
 		// GT-only: writers in flight (worker threads between fetch_add and slot store) would overwrite slot 0 of the next frame if we zeroed the cursor under them.
-		// The public threading contract requires submissions to complete before Reset is called (engine task-graph drain at OnEndFrame provides this for in-frame work).
+		// The public threading contract requires submissions to complete before Reset is called (the task-graph drain ahead of the publish point provides this for in-frame work).
 		check(IsInGameThread());
 
 		// Drop any in-flight game-thread submissions for this frame across all depth tiers.
@@ -2815,6 +2915,7 @@ namespace UE::DebugDraw
 		{
 			GetLinePool(static_cast<EPoolTier>(TierIdx)).Reset();
 			GetTrianglePool(static_cast<EPoolTier>(TierIdx)).Reset();
+			GetPointPool(static_cast<EPoolTier>(TierIdx)).Reset();
 			GetTextGlyphPool(static_cast<EPoolTier>(TierIdx)).Reset();
 		}
 
@@ -2827,6 +2928,7 @@ namespace UE::DebugDraw
 				{
 					FrameData.Lines[TierIdx].Reset();
 					FrameData.Triangles[TierIdx].Reset();
+					FrameData.Points[TierIdx].Reset();
 					FrameData.TextGlyphs[TierIdx].Reset();
 				}
 				FrameData.TextAtlasPageTextures.Reset();
@@ -2870,6 +2972,7 @@ namespace UE::DebugDraw::Private
 	};
 	static FAutoShrinkWindow GLineShrinkWindow;
 	static FAutoShrinkWindow GTriangleShrinkWindow;
+	static FAutoShrinkWindow GPointShrinkWindow;
 	static FAutoShrinkWindow GTextGlyphShrinkWindow;
 
 	// 3 s at 60 fps; wide enough that sub-second demand spikes do not trigger shrink-then-regrow churn.
@@ -2917,24 +3020,28 @@ namespace UE::DebugDraw::Private
 		return bShrunk;
 	}
 
-	static void OnEndFrame()
+	static void PublishFrame()
 	{
 		// Using DbgDraw_ keyword to easily A/B the legacy scene-proxy against the shader-pipeline.
-		TRACE_CPUPROFILER_EVENT_SCOPE(DbgDraw_Module_OnEndFrame);
+		TRACE_CPUPROFILER_EVENT_SCOPE(DbgDraw_Module_PublishFrame);
 
 		// Attribute the auto-grow / auto-shrink pool reallocations below to the DebugDraw tag; peak pool memory lives here.
 		LLM_SCOPE_BYTAG(DebugDraw);
 
-		// Snapshot, Reset, and pool resize all run on the game thread inside FCoreDelegates::OnEndFrame.
-		// The engine task-graph drains in-frame parallel work before this delegate fires, so no writers are in flight here.
+		// Snapshot, Reset, and pool resize all run on the game thread at the frame's publish point (see PublishFrameIfNeeded).
+		// Both publish sites are downstream of UWorld::Tick returning, and every RunTickGroup blocks on its tick completion
+		// events, so tick functions and any work they joined via DontCompleteUntil have finished and no writer is in flight.
+		// Mass processors - the one off-game-thread submitter class, reaching UE::DebugDraw::* through the VLog immediate
+		// render sink - join exactly that way (FMassProcessingPhase::ExecuteTick calls DontCompleteUntil on the phase's
+		// parallel pipeline), so their submissions are complete here.
 		// The submission threading contract (DebugDraw.h) names this barrier.
 		check(IsInGameThread());
 
 		// Drain label pool BEFORE the text-pool snapshot below so labels submitted via UE::DebugDraw::EnqueueLabel land in this frame's UE::DebugDraw::Text output.
 		// DrainViaShaderText calls UE::DebugDraw::Text which feeds the text glyph pool that the snapshot at the bottom of this function consumes.
-		::UE::DebugDraw::DrainLabelPool_OnEndFrame();
+		::UE::DebugDraw::DrainLabelPool_GT();
 
-		// Drain UE::DebugDraw::Text submission stats. Reading and resetting at OnEndFrame gives a per-frame summary.
+		// Drain UE::DebugDraw::Text submission stats. Reading and resetting once per frame gives a per-frame summary.
 		if (GTextLogStats != 0)
 		{
 			const int32 Submitted = GTextStats.Submitted.exchange(0, std::memory_order_relaxed);
@@ -2961,27 +3068,33 @@ namespace UE::DebugDraw::Private
 		}
 
 		// Snapshot all pools and hand off to the render thread.
-		// Empty frames intentionally do NOT enqueue (preserves last-known shapes for editor-world recording).
+		// A data->empty frame DOES enqueue, so the render thread is cleared when producers stop; only the empty->empty steady
+		// state skips the handoff, and by then the RT already holds the empty arrays the transition installed - the skip
+		// saves an enqueue per idle frame, it does not preserve anything. See the edge-detect table further down.
 		TArray<FGpuLine> LineSnapshots[static_cast<int32>(EPoolTier::Count)];
 		TArray<FGpuTriangle> TriangleSnapshots[static_cast<int32>(EPoolTier::Count)];
+		TArray<FGpuPoint> PointSnapshots[static_cast<int32>(EPoolTier::Count)];
 		TArray<FGpuTextGlyph> TextGlyphSnapshots[static_cast<int32>(EPoolTier::Count)];
 		int32 TotalLineCount = 0;
 		int32 TotalTriangleCount = 0;
+		int32 TotalPointCount = 0;
 		int32 TotalTextGlyphCount = 0;
 
 		// Pass 1: per-tier overflow handling, auto-grow, snapshot, reset; collect this frame's peak demand across tiers for the auto-shrink decision below.
 		int32 FrameMaxLineDemand = 0;
 		int32 FrameMaxTriangleDemand = 0;
+		int32 FrameMaxPointDemand = 0;
 		int32 FrameMaxTextGlyphDemand = 0;
 		bool bAnyLineGrew = false;
 		bool bAnyTriangleGrew = false;
+		bool bAnyPointGrew = false;
 		bool bAnyTextGlyphGrew = false;
 
 		for (int32 TierIdx = 0; TierIdx < static_cast<int32>(EPoolTier::Count); ++TierIdx)
 		{
 			FLinePool& LinePool = GetLinePool(static_cast<EPoolTier>(TierIdx));
 			// Both ends of bOverflowed are relaxed: it's a one-way "did anyone overflow this frame" flag.
-			// The actual data-write happens-before relationship is provided by the OnEndFrame GT-drain barrier (see threading contract in DebugDraw.h), not by this atomic.
+			// The actual data-write happens-before relationship is provided by the GT-drain barrier at the publish point (see threading contract in DebugDraw.h), not by this atomic.
 			const bool bLineOverflow = LinePool.bOverflowed.exchange(0, std::memory_order_relaxed) != 0;
 			// WriteCursor keeps advancing past Storage.Num() on overflow, so reading it here gives the actual demand (submissions attempted) including the dropped ones.
 			const int32 LineDemand = LinePool.WriteCursor.load(std::memory_order_relaxed);
@@ -2990,7 +3103,8 @@ namespace UE::DebugDraw::Private
 				// Auto-grow: bump the CVar to the demand. The resize pass below picks this up and reallocates Storage before next frame starts submitting.
 				// Capped at GMaxLinesClamp so a runaway pool can't grow unboundedly. Any user-set CVar value is preserved when it is already >= the demand.
 				const int32 NewMaxLines = FMath::Clamp(LineDemand, GMaxLines, GMaxLinesClamp);
-				UE_LOGF(LogDebugDraw, Warning, "%hs: line pool (tier %d) overflowed; demand %d, capacity %d. Auto-growing UE.DebugDraw.MaxLines to %d (next frame boundary).",
+				UE_LOGF(LogDebugDraw, Warning, "%hs: line pool (tier %d) overflowed; demand %d, capacity %d."
+					" Auto-growing UE.DebugDraw.MaxLines to %d (applies at this frame's publish).",
 					__FUNCTION__, TierIdx, LineDemand, LinePool.Storage.Num(), NewMaxLines);
 				GMaxLines = NewMaxLines;
 				bAnyLineGrew = true;
@@ -3003,12 +3117,27 @@ namespace UE::DebugDraw::Private
 			if (bTriangleOverflow)
 			{
 				const int32 NewMaxTriangles = FMath::Clamp(TriangleDemand, GMaxTriangles, GMaxTrianglesClamp);
-				UE_LOGF(LogDebugDraw, Warning, "%hs: triangle pool (tier %d) overflowed; demand %d, capacity %d. Auto-growing UE.DebugDraw.MaxTriangles to %d (next frame boundary).",
+				UE_LOGF(LogDebugDraw, Warning, "%hs: triangle pool (tier %d) overflowed; demand %d, capacity %d."
+					" Auto-growing UE.DebugDraw.MaxTriangles to %d (applies at this frame's publish).",
 					__FUNCTION__, TierIdx, TriangleDemand, TrianglePool.Storage.Num(), NewMaxTriangles);
 				GMaxTriangles = NewMaxTriangles;
 				bAnyTriangleGrew = true;
 			}
 			FrameMaxTriangleDemand = FMath::Max(FrameMaxTriangleDemand, TriangleDemand);
+
+			FPointPool& PointPool = GetPointPool(static_cast<EPoolTier>(TierIdx));
+			const bool bPointOverflow = PointPool.bOverflowed.exchange(0, std::memory_order_relaxed) != 0;
+			const int32 PointDemand = PointPool.WriteCursor.load(std::memory_order_relaxed);
+			if (bPointOverflow)
+			{
+				const int32 NewMaxPoints = FMath::Clamp(PointDemand, GMaxPoints, GMaxPointsClamp);
+				UE_LOGF(LogDebugDraw, Warning, "%hs: point pool (tier %d) overflowed; demand %d, capacity %d."
+					" Auto-growing UE.DebugDraw.MaxPoints to %d (applies at this frame's publish).",
+					__FUNCTION__, TierIdx, PointDemand, PointPool.Storage.Num(), NewMaxPoints);
+				GMaxPoints = NewMaxPoints;
+				bAnyPointGrew = true;
+			}
+			FrameMaxPointDemand = FMath::Max(FrameMaxPointDemand, PointDemand);
 
 			FTextGlyphPool& TextGlyphPool = GetTextGlyphPool(static_cast<EPoolTier>(TierIdx));
 			const bool bTextGlyphOverflow = TextGlyphPool.bOverflowed.exchange(0, std::memory_order_relaxed) != 0;
@@ -3016,7 +3145,8 @@ namespace UE::DebugDraw::Private
 			if (bTextGlyphOverflow)
 			{
 				const int32 NewMaxTextGlyphs = FMath::Clamp(TextGlyphDemand, GMaxTextGlyphs, GMaxTextGlyphsClamp);
-				UE_LOGF(LogDebugDraw, Warning, "%hs: text glyph pool (tier %d) overflowed; demand %d, capacity %d. Auto-growing UE.DebugDraw.Text.MaxGlyphs to %d (next frame boundary).",
+				UE_LOGF(LogDebugDraw, Warning, "%hs: text glyph pool (tier %d) overflowed; demand %d, capacity %d."
+					" Auto-growing UE.DebugDraw.Text.MaxGlyphs to %d (applies at this frame's publish).",
 					__FUNCTION__, TierIdx, TextGlyphDemand, TextGlyphPool.Storage.Num(), NewMaxTextGlyphs);
 				GMaxTextGlyphs = NewMaxTextGlyphs;
 				bAnyTextGlyphGrew = true;
@@ -3026,14 +3156,17 @@ namespace UE::DebugDraw::Private
 #if UE_DEBUG_DRAW_POOL_DOUBLE_BUFFER
 			TotalLineCount += TakePoolSnapshotBySwap(LinePool, LineSnapshots[TierIdx], GRecycledLineBuffers);
 			TotalTriangleCount += TakePoolSnapshotBySwap(TrianglePool, TriangleSnapshots[TierIdx], GRecycledTriangleBuffers);
+			TotalPointCount += TakePoolSnapshotBySwap(PointPool, PointSnapshots[TierIdx], GRecycledPointBuffers);
 			TotalTextGlyphCount += TakePoolSnapshotBySwap(TextGlyphPool, TextGlyphSnapshots[TierIdx], GRecycledTextGlyphBuffers);
 #else
 			TotalLineCount += LinePool.Snapshot(LineSnapshots[TierIdx]);
 			TotalTriangleCount += TrianglePool.Snapshot(TriangleSnapshots[TierIdx]);
+			TotalPointCount += PointPool.Snapshot(PointSnapshots[TierIdx]);
 			TotalTextGlyphCount += TextGlyphPool.Snapshot(TextGlyphSnapshots[TierIdx]);
 #endif // UE_DEBUG_DRAW_POOL_DOUBLE_BUFFER
 			LinePool.Reset();
 			TrianglePool.Reset();
+			PointPool.Reset();
 			TextGlyphPool.Reset();
 		}
 
@@ -3044,21 +3177,25 @@ namespace UE::DebugDraw::Private
 		{
 			const int32 LineFloor = FMath::Max(GMinPoolCount, GInitialMaxLines);
 			const int32 TriangleFloor = FMath::Max(GMinPoolCount, GInitialMaxTriangles);
+			const int32 PointFloor = FMath::Max(GMinPoolCount, GInitialMaxPoints);
 			const int32 TextGlyphFloor = FMath::Max(GMinPoolCount, GInitialMaxTextGlyphs);
 			TickAutoShrink(GLineShrinkWindow, FrameMaxLineDemand, bAnyLineGrew, GMaxLines, LineFloor, TEXT("line"));
 			TickAutoShrink(GTriangleShrinkWindow, FrameMaxTriangleDemand, bAnyTriangleGrew, GMaxTriangles, TriangleFloor, TEXT("triangle"));
+			TickAutoShrink(GPointShrinkWindow, FrameMaxPointDemand, bAnyPointGrew, GMaxPoints, PointFloor, TEXT("point"));
 			TickAutoShrink(GTextGlyphShrinkWindow, FrameMaxTextGlyphDemand, bAnyTextGlyphGrew, GMaxTextGlyphs, TextGlyphFloor, TEXT("text glyph"));
 		}
 
-		// Pass 2: resize each tier's Storage to the (possibly auto-grown / auto-shrunk) GMaxLines / GMaxTriangles.
+		// Pass 2: resize each tier's Storage to the (possibly auto-grown / auto-shrunk) GMaxLines / GMaxTriangles / GMaxPoints / GMaxTextGlyphs.
 		//
 		// SetNumUninitialized reallocates Storage when the new capacity differs. The resize must run with no writers
 		// in flight (otherwise a worker that already snapshotted the old Storage.GetData() pointer would UAF after
-		// reallocation). Quiescence is provided structurally: this is OnEndFrame on the game thread, after the
-		// task-graph drain. The submission threading contract (DebugDraw.h) requires submissions to complete within
+		// reallocation). Quiescence is provided structurally: this is the frame's publish point on the game thread
+		// (normally BeginRenderViewFamily, which runs after UWorld::Tick has returned and every tick group has been waited
+		// on). The submission threading contract (DebugDraw.h) requires submissions to complete within
 		// the same frame's task graph.
 		const int32 ClampedLines = FMath::Clamp(GMaxLines, GMinPoolCount, GMaxLinesClamp);
 		const int32 ClampedTriangles = FMath::Clamp(GMaxTriangles, GMinPoolCount, GMaxTrianglesClamp);
+		const int32 ClampedPoints = FMath::Clamp(GMaxPoints, GMinPoolCount, GMaxPointsClamp);
 		const int32 ClampedTextGlyphs = FMath::Clamp(GMaxTextGlyphs, GMinPoolCount, GMaxTextGlyphsClamp);
 		for (int32 TierIdx = 0; TierIdx < static_cast<int32>(EPoolTier::Count); ++TierIdx)
 		{
@@ -3074,6 +3211,13 @@ namespace UE::DebugDraw::Private
 			{
 				TrianglePool.Storage.SetNumUninitialized(ClampedTriangles);
 				UE_LOGF(LogDebugDraw, Log, "%hs: triangle pool (tier %d) resized to %d.", __FUNCTION__, TierIdx, ClampedTriangles);
+			}
+
+			FPointPool& PointPool = GetPointPool(static_cast<EPoolTier>(TierIdx));
+			if (ClampedPoints != PointPool.Storage.Num())
+			{
+				PointPool.Storage.SetNumUninitialized(ClampedPoints);
+				UE_LOGF(LogDebugDraw, Log, "%hs: point pool (tier %d) resized to %d.", __FUNCTION__, TierIdx, ClampedPoints);
 			}
 
 			FTextGlyphPool& TextGlyphPool = GetTextGlyphPool(static_cast<EPoolTier>(TierIdx));
@@ -3100,11 +3244,12 @@ namespace UE::DebugDraw::Private
 		// so a single edge-detect bit accurately reflects the merged pool state.
 		// If pools are ever split per-world, this state moves onto the per-world owner.
 		static bool bHadDataLastFrame = false;
-		const bool bHasDataThisFrame = (TotalLineCount > 0 || TotalTriangleCount > 0 || TotalTextGlyphCount > 0);
+		const bool bHasDataThisFrame = (TotalLineCount > 0 || TotalTriangleCount > 0 || TotalPointCount > 0 || TotalTextGlyphCount > 0);
 
 		// Published before the early-return so quiet frames show 0 instead of carrying the previous frame's value.
 		TRACE_COUNTER_SET(DbgDraw_Module_LinesPerFrame, TotalLineCount);
 		TRACE_COUNTER_SET(DbgDraw_Module_TrianglesPerFrame, TotalTriangleCount);
+		TRACE_COUNTER_SET(DbgDraw_Module_PointsPerFrame, TotalPointCount);
 		TRACE_COUNTER_SET(DbgDraw_Module_TextGlyphsPerFrame, TotalTextGlyphCount);
 
 		if (!bHasDataThisFrame && !bHadDataLastFrame)
@@ -3135,6 +3280,9 @@ namespace UE::DebugDraw::Private
 			TriDataAOT = MoveTemp(TriangleSnapshots[static_cast<int32>(EPoolTier::AlwaysOnTop)]),
 			TriDataOpaque = MoveTemp(TriangleSnapshots[static_cast<int32>(EPoolTier::WorldDepthOpaque)]),
 			TriDataTransl = MoveTemp(TriangleSnapshots[static_cast<int32>(EPoolTier::WorldDepthTranslucent)]),
+			PointDataAOT = MoveTemp(PointSnapshots[static_cast<int32>(EPoolTier::AlwaysOnTop)]),
+			PointDataOpaque = MoveTemp(PointSnapshots[static_cast<int32>(EPoolTier::WorldDepthOpaque)]),
+			PointDataTransl = MoveTemp(PointSnapshots[static_cast<int32>(EPoolTier::WorldDepthTranslucent)]),
 			TextDataAOT = MoveTemp(TextGlyphSnapshots[static_cast<int32>(EPoolTier::AlwaysOnTop)]),
 			TextDataOpaque = MoveTemp(TextGlyphSnapshots[static_cast<int32>(EPoolTier::WorldDepthOpaque)]),
 			TextDataTransl = MoveTemp(TextGlyphSnapshots[static_cast<int32>(EPoolTier::WorldDepthTranslucent)]),
@@ -3148,6 +3296,7 @@ namespace UE::DebugDraw::Private
 				{
 					GRecycledLineBuffers.Return(FrameData.Lines[TierIdx]);
 					GRecycledTriangleBuffers.Return(FrameData.Triangles[TierIdx]);
+					GRecycledPointBuffers.Return(FrameData.Points[TierIdx]);
 					GRecycledTextGlyphBuffers.Return(FrameData.TextGlyphs[TierIdx]);
 				}
 #endif // UE_DEBUG_DRAW_POOL_DOUBLE_BUFFER
@@ -3157,6 +3306,9 @@ namespace UE::DebugDraw::Private
 				FrameData.Triangles[static_cast<int32>(EPoolTier::AlwaysOnTop)] = MoveTemp(TriDataAOT);
 				FrameData.Triangles[static_cast<int32>(EPoolTier::WorldDepthOpaque)] = MoveTemp(TriDataOpaque);
 				FrameData.Triangles[static_cast<int32>(EPoolTier::WorldDepthTranslucent)] = MoveTemp(TriDataTransl);
+				FrameData.Points[static_cast<int32>(EPoolTier::AlwaysOnTop)] = MoveTemp(PointDataAOT);
+				FrameData.Points[static_cast<int32>(EPoolTier::WorldDepthOpaque)] = MoveTemp(PointDataOpaque);
+				FrameData.Points[static_cast<int32>(EPoolTier::WorldDepthTranslucent)] = MoveTemp(PointDataTransl);
 				FrameData.TextGlyphs[static_cast<int32>(EPoolTier::AlwaysOnTop)] = MoveTemp(TextDataAOT);
 				FrameData.TextGlyphs[static_cast<int32>(EPoolTier::WorldDepthOpaque)] = MoveTemp(TextDataOpaque);
 				FrameData.TextGlyphs[static_cast<int32>(EPoolTier::WorldDepthTranslucent)] = MoveTemp(TextDataTransl);
@@ -3164,6 +3316,45 @@ namespace UE::DebugDraw::Private
 				// New generation: the view extension drops its pooled uploads and the next family re-uploads this data.
 				++FrameData.Generation;
 			});
+	}
+
+	// Frame of the last publish that was STARTED, not completed: PublishFrameIfNeeded stamps this before calling
+	// PublishFrame. That order is deliberate - it is what makes the gate re-entrancy-safe, since PublishFrame drains the
+	// label pool and that path re-enters UE::DebugDraw::Text.
+	// GFrameCounter is incremented at the very end of FEngineLoop::Tick, after OnEndFrame, so it is stable across every
+	// publish site within one frame and this compare is exact.
+	static uint64 GLastPublishedFrame = MAX_uint64;
+
+	void PublishFrameIfNeeded(const EPublishSite Site)
+	{
+		check(IsInGameThread());
+
+		// Forced back to the legacy timing: ignore the view-family site entirely and let the OnEndFrame fallback publish.
+		if (Site == EPublishSite::ViewFamily && GPublishAtViewFamily == 0)
+		{
+			return;
+		}
+
+		// BeginRenderViewFamily fires once per view family, not once per frame (one per drawn editor pane, and captures reach
+		// it too, though those are filtered out before they get here). Within a single BeginRenderingViewFamilies call every
+		// family's hook runs before any of their scene renders are enqueued, so one publish serves them all. Families drawn by
+		// a LATER call (a separate viewport draw) are a different frame's worth of ordering, which is exactly what the
+		// GFrameCounter key handles: they see the publish already done and no-op, keeping one snapshot per frame.
+		if (GLastPublishedFrame == GFrameCounter)
+		{
+			return;
+		}
+		GLastPublishedFrame = GFrameCounter;
+
+		PublishFrame();
+	}
+
+	static void OnEndFrame()
+	{
+		// Fallback only. Normally a no-op because BeginRenderViewFamily already published this frame; it does the work for
+		// frames that never reached a view family at all (no viewport, null Scene, commandlet, -nullrhi, minimized editor),
+		// which would otherwise never drain the pools and eventually overflow them.
+		PublishFrameIfNeeded(EPublishSite::FrameEndFallback);
 	}
 #endif // UE_DEBUG_RENDERING_ENABLED
 }
@@ -3209,12 +3400,14 @@ void FDebugDrawModule::StartupModule()
 	// Snapshot of the configured starting allocation; auto-shrink will not drop below these.
 	GInitialMaxLines = GMaxLines;
 	GInitialMaxTriangles = GMaxTriangles;
+	GInitialMaxPoints = GMaxPoints;
 	GInitialMaxTextGlyphs = GMaxTextGlyphs;
 
 	for (int32 TierIdx = 0; TierIdx < static_cast<int32>(EPoolTier::Count); ++TierIdx)
 	{
 		GetLinePool(static_cast<EPoolTier>(TierIdx)).Init(GMaxLines);
 		GetTrianglePool(static_cast<EPoolTier>(TierIdx)).Init(GMaxTriangles);
+		GetPointPool(static_cast<EPoolTier>(TierIdx)).Init(GMaxPoints);
 		GetTextGlyphPool(static_cast<EPoolTier>(TierIdx)).Init(GMaxTextGlyphs);
 	}
 
@@ -3234,9 +3427,13 @@ void FDebugDrawModule::ShutdownModule()
 	FCoreDelegates::OnEndFrame.Remove(GEndFrameHandle);
 	FCoreDelegates::GetOnPostEngineInit().Remove(GPostEngineInitHandle);
 
-	UE::DebugDraw::ShutdownLabelPool();
-
+	// Destroy the view extension BEFORE tearing the label pool down. Since the publish point moved to
+	// FDebugDrawViewExtension::BeginRenderViewFamily, dropping the OnEndFrame delegate above no longer severs every path
+	// into the pools - the extension is the other one, and it reaches DrainLabelPool_GT via PublishFrameIfNeeded.
+	// Releasing it first means both publish sites are dead before anything they touch is destroyed, in either order.
 	GDebugDrawViewExtension.Reset();
+
+	UE::DebugDraw::ShutdownLabelPool();
 
 	// Clear the render-thread frame state on the RT itself before draining. GFrameData_RT is a process-global
 	// static that outlives the module's ShutdownModule call; its TextAtlasPageTextures array holds FTextureRHIRef
@@ -3252,6 +3449,7 @@ void FDebugDrawModule::ShutdownModule()
 			{
 				FrameData.Lines[TierIdx].Empty();
 				FrameData.Triangles[TierIdx].Empty();
+				FrameData.Points[TierIdx].Empty();
 				FrameData.TextGlyphs[TierIdx].Empty();
 			}
 		});
@@ -3265,6 +3463,7 @@ void FDebugDrawModule::ShutdownModule()
 	// After the flush no handoff command is in flight, so the recycle lists are stable; drop the circulating capacity buffers.
 	GRecycledLineBuffers.Empty();
 	GRecycledTriangleBuffers.Empty();
+	GRecycledPointBuffers.Empty();
 	GRecycledTextGlyphBuffers.Empty();
 #endif // UE_DEBUG_DRAW_POOL_DOUBLE_BUFFER
 

@@ -1,0 +1,113 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+// DebugDraw point-sprite rendering shader.
+//
+// Reads points from a StructuredBuffer<FGpuPoint> and expands each into a camera-facing quad whose on-screen footprint
+// is constant with distance, because FGpuPoint::Size is in SCREEN PIXELS (the ULineBatchComponent::DrawPoint /
+// FBatchedPoint convention that every DrawDebugPoint caller assumes).
+// Strictly the resulting extent is Size * P00 pixels, where P00 is the horizontal projection scale, so it is exact only
+// at a 90-degree horizontal FOV and FOV-scaled otherwise. That is legacy's behaviour too, and matching it is the point.
+//
+// The expansion is a deliberate transcription of FBatchedElements::DrawPointElements
+// (Engine/Source/Runtime/Engine/Private/BatchedElements.cpp:869-877):
+//
+//     WorldPointX = CameraX *  Size / ViewportMajorAxis * TransformedPosition.W
+//     WorldPointY = CameraY * -Size / ViewportMajorAxis * TransformedPosition.W
+//
+// with ViewportMajorAxis being the viewport WIDTH (legacy uses ViewportSizeX and leaves the Max(X, Y) variant commented
+// out, so width it is - do not "fix" this to a max without re-baselining the debug screenshot tests), and CameraX /
+// CameraY the normalized world-space directions of clip-space +X / +Y. The C++ side derives them with the same technique
+// legacy uses (inverse-projection TransformVector of (1,0,0) / (0,1,0), normalized) but from ClipToTranslatedWorld rather
+// than legacy's ClipToWorld. That is deliberate and not interchangeable: the offsets below are applied in translated
+// space and projected with TranslatedWorldToClip, so the axes must come from that same space.
+//
+// Offsets are applied in translated-world space and only then projected, exactly as legacy writes offset world
+// positions into its vertex buffer for the element vertex shader to transform. Doing the offset in clip space instead
+// would not match.
+//
+// Inherited limitation, matching legacy exactly: the expansion scales by clip.w, so under an ORTHOGRAPHIC projection
+// (w == 1) Size stops behaving as a pixel count and collapses to world units, making the sprite effectively invisible.
+// FBatchedElements::DrawPointElements has the identical behaviour, so this is parity rather than a regression - but it
+// does mean debug points are not usable in orthographic editor viewports on either path.
+//
+// Rendered post-tonemap and post-TAA by an FSceneViewExtension so the sprites are not affected by image-space post
+// effects.
+
+#include "/Engine/Private/Common.ush"
+
+struct FGpuPoint
+{
+	float3 Position;
+	float  Size;        // Screen-space extent in pixels.
+	uint   PackedColor;
+	uint   Pad0;
+};
+
+StructuredBuffer<FGpuPoint> PointDataBuffer;
+float4x4 TranslatedWorldToClip;
+float3   PreViewTranslation;
+float3   CameraX;
+float3   CameraY;
+float2   ViewportSizePx;
+uint     PointCount;
+
+float4 UnpackColorR8G8B8A8(uint Packed)
+{
+	return float4(
+		float((Packed >>  0u) & 0xFFu) / 255.0,
+		float((Packed >>  8u) & 0xFFu) / 255.0,
+		float((Packed >> 16u) & 0xFFu) / 255.0,
+		float((Packed >> 24u) & 0xFFu) / 255.0);
+}
+
+void MainVS(
+	in uint VertexID   : SV_VertexID,    // 0..3: quad corner within the strip
+	in uint InstanceID : SV_InstanceID,  // 0..PointCount-1: which point
+	out float4 OutPosition : SV_POSITION,
+	out nointerpolation float4 OutColor : COLOR0)
+{
+	const uint SafeIndex = min(InstanceID, PointCount - 1u);
+	const FGpuPoint PointData = PointDataBuffer[SafeIndex];
+
+	const float3 TranslatedPos = PointData.Position + PreViewTranslation;
+	const float4 CenterClip = mul(float4(TranslatedPos, 1.0), TranslatedWorldToClip);
+
+	// Behind the eye: emit off-screen NDC so the rasterizer trivially rejects the quad.
+	//
+	// Deliberately w <= 0 (behind the camera) rather than the w < NearClippingDistance test DebugDrawLine.usf uses.
+	// A point has no second endpoint to lerp toward, so there is nothing to clip it to - and legacy point rendering
+	// (FBatchedElements::DrawPointElements) applies no near clip at all, it just transforms. This guard exists only to
+	// keep the ScaleW multiply below from mirroring the quad through the origin on negative w. Points between the eye and
+	// the near plane therefore still expand and project, and are then clipped by the hardware, matching legacy.
+	if (CenterClip.w <= 0.0)
+	{
+		OutPosition = float4(2.0, 2.0, 2.0, 1.0);
+		OutColor    = float4(0.0, 0.0, 0.0, 0.0);
+		return;
+	}
+
+	// Strip corner layout, matching the legacy 6-vertex emission order (A,B,C then B,C,D).
+	// Signs below are on OffsetY, which is CameraY negated - so the bPlusY corners (V1, V3) sit BELOW the point on screen:
+	//   V0 = +X, screen-up   V1 = +X, screen-down   V2 = -X, screen-up   V3 = -X, screen-down
+	const bool bMinusX = (VertexID & 2u) != 0u;
+	const bool bPlusY  = (VertexID & 1u) != 0u;
+
+	const float ScaleW = PointData.Size / ViewportSizePx.x * CenterClip.w;
+	const float3 OffsetX = CameraX *  ScaleW;
+	const float3 OffsetY = CameraY * -ScaleW;
+
+	const float3 CornerPos = TranslatedPos
+		+ (bMinusX ? -OffsetX : OffsetX)
+		+ (bPlusY  ?  OffsetY : -OffsetY);
+
+	OutPosition = mul(float4(CornerPos, 1.0), TranslatedWorldToClip);
+	OutColor    = UnpackColorR8G8B8A8(PointData.PackedColor);
+}
+
+void MainPS(
+	in float4 InPosition : SV_POSITION,
+	in nointerpolation float4 InColor : COLOR0,
+	out float4 OutColor : SV_Target0)
+{
+	OutColor = InColor;
+}

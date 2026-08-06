@@ -14,8 +14,10 @@ namespace UE::DebugDraw::CVarNames
 	// Capacity / primary-toggle
 	inline constexpr const TCHAR* MaxLines = TEXT("UE.DebugDraw.MaxLines");
 	inline constexpr const TCHAR* MaxTriangles = TEXT("UE.DebugDraw.MaxTriangles");
+	inline constexpr const TCHAR* MaxPoints = TEXT("UE.DebugDraw.MaxPoints");
 	inline constexpr const TCHAR* Enabled = TEXT("UE.DebugDraw.Enabled");
 	inline constexpr const TCHAR* AutoShrink = TEXT("UE.DebugDraw.AutoShrink");
+	inline constexpr const TCHAR* PublishAtViewFamily = TEXT("UE.DebugDraw.PublishAtViewFamily");
 
 	// Render-state knobs
 	inline constexpr const TCHAR* SortTranslucent = TEXT("UE.DebugDraw.SortTranslucent");

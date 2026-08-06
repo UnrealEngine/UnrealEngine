@@ -51,9 +51,19 @@ namespace UE::DebugDraw
 	 *
 	 * Threading contract:
 	 *   Submission is safe to call from the game thread and from worker tasks scheduled within the same frame's task graph
-	 *   - i.e., any work that completes before FCoreDelegates::OnEndFrame fires for that frame.
+	 *   - i.e., any work that completes before the frame's publish point.
+	 *   That point is normally the frame's first NON-CAPTURE FDebugDrawViewExtension::BeginRenderViewFamily, which is
+	 *   after UWorld::Tick has returned (so every tick group, and any work a tick joined via DontCompleteUntil, has
+	 *   finished) and before that family's scene render is enqueued. Scene-capture / reflection / planar-reflection
+	 *   families are skipped because they can render from inside the world tick, so they cannot offer that guarantee.
+	 *   Otherwise the frame publishes at FCoreDelegates::OnEndFrame - that covers frames with no view family, families
+	 *   with a null Scene, families whose feature level cannot run the shaders, and frames whose families are ALL
+	 *   captures. Either way the publish happens once per frame, on the game thread.
+	 *   Set UE.DebugDraw.PublishAtViewFamily 0 to force the OnEndFrame timing.
+	 *   Submitting after the publish point still works, but those shapes render one frame later - which is why anything
+	 *   drawn from AHUD::PostRender or a UDebugDrawService callback lands a frame behind a tick-time submission.
 	 *   Long-running async tasks that submit across frame boundaries are NOT currently supported
-	 *   (the snapshot, Reset, and CVar-driven pool resize all run on the game thread inside OnEndFrame and rely on the task-graph drain to provide quiescence).
+	 *   (the snapshot, Reset, and CVar-driven pool resize all run on the game thread at the publish point and rely on the task-graph drain to provide quiescence).
 	 *
 	 * Submission across multiple in-frame threads is lock-free (atomic slot-claim via fetch_add).
 	 *
@@ -65,6 +75,7 @@ namespace UE::DebugDraw
 	 * The line gets thinner on screen as the camera pulls back (world-space billboard convention).
 	 *
 	 * Thickness == 0 (default): hairline (1-pixel screen-space, perspective-independent).
+	 * Thickness < 0 is not a documented input; it renders as a hairline rather than being dropped.
 	 *
 	 * Lifetime is implicitly one frame (persistent primitives not yet supported).
 	 * See EDepthTest for the Depth parameter.
@@ -141,7 +152,18 @@ namespace UE::DebugDraw
 	/** Wireframe ellipse spanned by the semi-axis vectors MajorAxis / MinorAxis (radius baked in), centered at Center, NumSides line segments: Center + MajorAxis*cos(t) + MinorAxis*sin(t). */
 	UE_API void Ellipse(const FVector& Center, const FVector& MajorAxis, const FVector& MinorAxis, int32 NumSides, const FColor& Color, float Thickness = 0.0f, EDepthTest Depth = EDepthTest::AlwaysOnTop);
 
-	/** Single point rendered as a 3-axis cross with total arm length Size (each axis spans from -Size/2 to +Size/2). */
+	/**
+	 * Single point rendered as a filled camera-facing sprite.
+	 *
+	 * Size is in SCREEN PIXELS, not world units: under a perspective projection the sprite keeps a constant on-screen
+	 * footprint as the camera pulls back. Strictly the extent is Size scaled by the horizontal projection scale - exact
+	 * at a 90-degree horizontal FOV, FOV-scaled otherwise. This matches ULineBatchComponent::DrawPoint / FBatchedPoint
+	 * which is what every DrawDebugPoint caller already assumes (KISMET_TRACE_DEBUG_IMPACTPOINT_SIZE is a pixel count).
+	 * One deliberate divergence from legacy: a point behind the eye (clip w <= 0) is culled here, where legacy transforms
+	 * it anyway and lets the mirrored quad reach the clipper.
+	 * Inherited limitation, identical on the legacy path: the expansion scales by clip.w, so under an ORTHOGRAPHIC
+	 * projection Size collapses to world units and the sprite is effectively invisible.
+	 */
 	UE_API void Point(const FVector& Position, float Size, const FColor& Color, EDepthTest Depth = EDepthTest::AlwaysOnTop);
 
 	/**
@@ -282,11 +304,13 @@ namespace UE::DebugDraw
 	 * Drop any in-flight game-thread submissions and immediately clear the render-thread frame data so the next view-extension pass renders nothing.
 	 * Use when switching debug rendering mode (e.g. handing off from the shader path to a scene-proxy path) to avoid the previous frame's residue lingering on screen.
 	 *
-	 * Empty-frame OnEndFrame intentionally preserves the last data resident on the render thread, so callers that need an explicit drop must invoke this.
+	 * The publish point's edge detect DOES clear the render thread on the first data->empty transition; it only skips the
+	 * handoff once the pools have been empty for two consecutive frames, from which point the render thread keeps whatever
+	 * was last handed to it. Use this when you need the drop to happen now rather than at the next publish.
 	 *
 	 * GAME THREAD ONLY.
 	 * Concurrent submissions are not drained: a worker that has fetch_add'd a slot but not yet stored data into it will overwrite slot 0 of the next frame if Reset zeros the cursor mid-write.
-	 * The submission threading contract above ensures all in-frame submissions have completed before the GT calls Reset (or OnEndFrame's snapshot).
+	 * The submission threading contract above ensures all in-frame submissions have completed before the GT calls Reset (or the publish point's snapshot).
 	 */
 	UE_API void Reset();
 

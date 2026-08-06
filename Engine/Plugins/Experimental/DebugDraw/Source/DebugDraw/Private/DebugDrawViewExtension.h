@@ -19,6 +19,23 @@ class FDebugDrawViewExtension : public FSceneViewExtensionBase
 public:
 	explicit FDebugDrawViewExtension(const FAutoRegister& AutoReg);
 
+	/**
+	 * Game thread. Offers to publish the submission pools to the render thread.
+	 *
+	 * For the primary viewport family this runs after the world tick and before that family's scene render is enqueued,
+	 * which is what makes a one-shot DrawDebug* submitted during the tick visible in the frame it was submitted rather
+	 * than the next one. Submissions made later in the frame (AHUD::PostRender, UDebugDrawService callbacks) land after
+	 * the publish and still render a frame late - see the threading contract in DebugDraw.h.
+	 * Capture / reflection families can reach this hook from inside the world tick and are skipped for exactly that
+	 * reason - see the implementation.
+	 *
+	 * At most one call per frame publishes: this fires once per view family, and PublishFrameIfNeeded keys on GFrameCounter
+	 * so later families no-op. It is the first NON-CAPTURE family that publishes, not simply the first family, and no call
+	 * publishes at all when UE.DebugDraw.PublishAtViewFamily is 0 - the OnEndFrame fallback covers both cases.
+	 * See PublishFrameIfNeeded.
+	 */
+	virtual void BeginRenderViewFamily(FSceneViewFamily& InViewFamily) override;
+
 	virtual void PostRenderViewFamily_RenderThread(FRDGBuilder& GraphBuilder, FSceneViewFamily& InViewFamily) override;
 	virtual void PostRenderView_RenderThread(FRDGBuilder& GraphBuilder, FSceneView& InView) override;
 
@@ -43,8 +60,10 @@ private:
 	/** Valid for the duration of a single RDG build; populated in PostRenderViewFamily, consumed per view. */
 	FRDGBufferRef FrameLineBuffer_RT[NumTiers] = {};
 	FRDGBufferRef FrameTriangleBuffer_RT[NumTiers] = {};
+	FRDGBufferRef FramePointBuffer_RT[NumTiers] = {};
 	int32 FrameLineCount_RT[NumTiers] = {};
 	int32 FrameTriangleCount_RT[NumTiers] = {};
+	int32 FramePointCount_RT[NumTiers] = {};
 	FRDGTextureRef FrameTargetTexture_RT = nullptr;
 
 	/**
@@ -86,11 +105,15 @@ private:
 	 * is uploaded by the first PostRenderViewFamily after a handoff and re-registered by every further family,
 	 * instead of re-copying the full snapshot into a fresh transient buffer per family.
 	 * WD-Translucent content under the camera sort stays per-family (the sorted order genuinely differs per family).
-	 * Entries persist across frames while the handoff is skipped (empty-empty edge detect), matching the last-known-shapes behavior.
+	 * Points are cached unconditionally on all three tiers: the point path has no camera sort at all (see the upload site),
+	 * so WD-Translucent points share the pooled upload even when UE.DebugDraw.SortTranslucent is on.
+	 * Entries persist across frames while the handoff is skipped (empty-empty edge detect); the RT frame data is empty by
+	 * then, so persistence is a pooled-allocation reuse detail, not a visual behavior.
 	 */
 	uint64 CachedUploadGeneration_RT = MAX_uint64;
 	TRefCountPtr<FRDGPooledBuffer> CachedLineBuffers_RT[NumTiers];
 	TRefCountPtr<FRDGPooledBuffer> CachedTriangleBuffers_RT[NumTiers];
+	TRefCountPtr<FRDGPooledBuffer> CachedPointBuffers_RT[NumTiers];
 	TRefCountPtr<FRDGPooledBuffer> CachedTextGlyphBuffers_RT[NumTiers];
 	TArray<FTextPageRange, TInlineAllocator<8>> CachedTextRanges_RT[NumTiers];
 };
