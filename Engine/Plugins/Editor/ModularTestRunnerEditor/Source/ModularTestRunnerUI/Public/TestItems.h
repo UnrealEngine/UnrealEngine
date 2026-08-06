@@ -58,6 +58,10 @@ public:
 	MODULARTESTRUNNERUI_API virtual bool IsValid() const;
 	bool IsChecked() const { return bChecked; }
 	MODULARTESTRUNNERUI_API void SetChecked(bool bNewChecked);
+
+	// Bumped by every SetChecked; a counts cache keyed on it can never serve a stale check state.
+	MODULARTESTRUNNERUI_API static uint64 GetCheckStateRevision();
+
 	virtual bool IsRunByDefault() const { return true; }
 
 	MODULARTESTRUNNERUI_API virtual const TArray<FString>& GetTagTokens() const;
@@ -80,6 +84,9 @@ protected:
 	TArray<TSharedRef<FTestLogMessage>> LogMessages;
 
 	MODULARTESTRUNNERUI_API virtual void CountCheckedRecursive(int32& OutChecked, int32& OutUnchecked) const;
+
+private:
+	static uint64 CheckStateRevision;
 };
 
 class FPluginItem : public FTestItemBase

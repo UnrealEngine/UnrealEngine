@@ -1395,6 +1395,9 @@ void SModularTestRunnerWindow::UpdateFilters()
 
 	FilteredItems = Builder.FilteredItems;
 	FilteredRootItems.Empty();
+
+	// The counts cache reads visibility through a functor over this map, so the rebuild has to invalidate it by hand.
+	ViewModel->InvalidateRunConfigCounts();
 	
 	for (const TSharedPtr<FTestItemBase>& Item : ViewModel->GetRootItems())
 	{

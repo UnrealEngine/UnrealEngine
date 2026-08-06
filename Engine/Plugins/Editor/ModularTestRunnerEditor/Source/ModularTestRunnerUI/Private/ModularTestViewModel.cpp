@@ -815,6 +815,7 @@ void FModularTestViewModel::RebuildTree(const TArray<FString>& RegisteredParents
 		return Left->GetDisplayName().Compare(Right->GetDisplayName(), ESearchCase::IgnoreCase) < 0;
 	});
 
+	InvalidateRunConfigCounts();
 	OnDataChanged.Broadcast();
 }
 
@@ -825,17 +826,38 @@ int FModularTestViewModel::GetCheckedTestItemsCount() const
 
 ModularTestRunnerUICore::FRunConfigCounts FModularTestViewModel::ComputeRunConfigCounts(TArray<ModularTestRunnerUICore::FRunConfigSuiteRow>* OutSuiteRows) const
 {
-	const TFunction<bool(const FTestCaseItem&)> IsApplicable = [](const FTestCaseItem& Leaf)
-	{
-		return Leaf.IsValid();
-	};
+	const bool bCacheCurrent = CountsCacheFrame == GFrameCounter && CountsCacheCheckRevision == FTestItemBase::GetCheckStateRevision();
 
-	return ModularTestRunnerUICore::ComputeRunConfigCounts(RootItems, SelectedBackend, IsApplicable, VisibilityFilter, OutSuiteRows);
+	if (!bCacheCurrent)
+	{
+		const TFunction<bool(const FTestCaseItem&)> IsApplicable = [](const FTestCaseItem& Leaf)
+		{
+			return Leaf.IsValid();
+		};
+
+		CachedRunConfigCounts = ModularTestRunnerUICore::ComputeRunConfigCounts(RootItems, SelectedBackend, IsApplicable, VisibilityFilter, &CachedSuiteRows);
+		CountsCacheFrame = GFrameCounter;
+		CountsCacheCheckRevision = FTestItemBase::GetCheckStateRevision();
+	}
+
+	if (OutSuiteRows != nullptr)
+	{
+		*OutSuiteRows = CachedSuiteRows;
+	}
+
+	return CachedRunConfigCounts;
+}
+
+void FModularTestViewModel::InvalidateRunConfigCounts()
+{
+	CountsCacheFrame = MAX_uint64;
 }
 
 void FModularTestViewModel::SetVisibilityFilter(TFunction<bool(const TSharedPtr<FTestItemBase>&)> InVisibilityFilter)
 {
 	VisibilityFilter = MoveTemp(InVisibilityFilter);
+
+	InvalidateRunConfigCounts();
 }
 
 TSharedPtr<FTestItemBase> FModularTestViewModel::GetTestByFullName(const FString& TestFullName) const
@@ -902,6 +924,7 @@ void FModularTestViewModel::SetBackend(EMTFBackend NewBackend)
 	}
 
 	SelectedBackend = NewBackend;
+	InvalidateRunConfigCounts();
 
 	UMTFEnv::SetRequestedBackendOverride(NewBackend);
 	ModularTestViewModel::Private::SaveBackendToConfig(NewBackend);

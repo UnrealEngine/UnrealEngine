@@ -276,6 +276,11 @@ void FModularTestRunnerWindowTestAccessor::OpenRunConfigDialog(SModularTestRunne
 	Window.OpenRunConfigDialog();
 }
 
+uint64 FModularTestRunnerWindowTestAccessor::GetRunConfigCountsCacheFrame(const FModularTestViewModel& ViewModel)
+{
+	return ViewModel.CountsCacheFrame;
+}
+
 TSharedPtr<SDockTab> FModularTestRunnerWindowTestAccessor::GetRunConfigTab(const SModularTestRunnerWindow& Window)
 {
 	return Window.RunTabs.IsValid() ? Window.RunTabs->FindRunConfigTab() : nullptr;
@@ -1815,6 +1820,31 @@ void UModularTestRunnerUIWidgetSpec::Define()
 
 			Leaf->SetChecked(true);
 			TEST_ASSERT_EQUAL_STRING(TEXT("Re-checking the test restores the count label"), FModularTestRunnerWindowTestAccessor::OnGetCheckedTestsCount(*Runner).ToString(), TEXT("1"));
+		});
+
+		It(TEXT("Widget_RunCountCacheArmsAndFollowsSameFrameToggles"), [this]()
+		{
+			TEST_REQUIRE_TRUE(TEXT("FSlateApplication is initialized before hosting the runner window"), FSlateApplication::IsInitialized());
+
+			const TSharedRef<FModularTestViewModel> ViewModel = MakeShared<FModularTestViewModel>();
+			const TSharedPtr<FSuiteItem> Suite = AttachFixtureSuite(ViewModel);
+			TEST_REQUIRE_TRUE(TEXT("The fixture viewmodel exposes a registry root to host the tree under"), Suite.IsValid());
+
+			const TSharedPtr<FTestCaseItem> Leaf = MakeTestLeaf(GetDefault<UModularTestRunnerUISmokeTest>());
+			Suite->AddChild(Leaf);
+
+			TEST_REQUIRE_TRUE(TEXT("The fixture rebuild leaves the cache disarmed, so the first read is a real walk"), FModularTestRunnerWindowTestAccessor::GetRunConfigCountsCacheFrame(*ViewModel) != GFrameCounter);
+			TEST_REQUIRE_EQUAL_INT(TEXT("The first read computes the count"), ViewModel->GetCheckedTestItemsCount(), 1);
+			TEST_ASSERT_TRUE(TEXT("The first read arms the frame-stamped cache"), FModularTestRunnerWindowTestAccessor::GetRunConfigCountsCacheFrame(*ViewModel) == GFrameCounter);
+
+			// No frame advances inside this It, so only the check revision can keep this read honest.
+			Leaf->SetChecked(false);
+			TEST_ASSERT_EQUAL_INT(TEXT("A same-frame toggle is never served the cached count"), ViewModel->GetCheckedTestItemsCount(), 0);
+
+			ViewModel->InvalidateRunConfigCounts();
+			TEST_ASSERT_TRUE(TEXT("An explicit invalidation disarms the cache"), FModularTestRunnerWindowTestAccessor::GetRunConfigCountsCacheFrame(*ViewModel) != GFrameCounter);
+			TEST_ASSERT_EQUAL_INT(TEXT("The next read recomputes"), ViewModel->GetCheckedTestItemsCount(), 0);
+			TEST_ASSERT_TRUE(TEXT("The recompute re-arms the cache"), FModularTestRunnerWindowTestAccessor::GetRunConfigCountsCacheFrame(*ViewModel) == GFrameCounter);
 		});
 	});
 

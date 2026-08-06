@@ -37,6 +37,10 @@ public:
 	MODULARTESTRUNNERUI_API int GetCheckedTestItemsCount() const;
 	void SetVisibilityFilter(TFunction<bool(const TSharedPtr<FTestItemBase>&)> InVisibilityFilter);
 	ModularTestRunnerUICore::FRunConfigCounts ComputeRunConfigCounts(TArray<ModularTestRunnerUICore::FRunConfigSuiteRow>* OutSuiteRows = nullptr) const;
+
+	// For mutations the counts cache cannot observe, like the window rebuilding its filter map behind the visibility functor.
+	MODULARTESTRUNNERUI_API void InvalidateRunConfigCounts();
+
 	MODULARTESTRUNNERUI_API UObject* GetDetailsObject(const TSharedPtr<FTestItemBase>& Item) const;
 
 	void RunCheckedTests();
@@ -160,6 +164,12 @@ private:
 	FText DeferredMountLabel;
 
 	TFunction<bool(const TSharedPtr<FTestItemBase>&)> VisibilityFilter;
+
+	// One walk per frame serves every counts consumer; the check revision keeps a same-frame toggle from ever reading stale.
+	mutable uint64 CountsCacheFrame = MAX_uint64;
+	mutable uint64 CountsCacheCheckRevision = 0;
+	mutable ModularTestRunnerUICore::FRunConfigCounts CachedRunConfigCounts;
+	mutable TArray<ModularTestRunnerUICore::FRunConfigSuiteRow> CachedSuiteRows;
 };
 
 #endif // WITH_MODULAR_TEST_RUNNER

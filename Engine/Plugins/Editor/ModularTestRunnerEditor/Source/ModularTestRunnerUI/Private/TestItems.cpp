@@ -143,9 +143,18 @@ EAutomationState FTestItemBase::GetStatus() const
 	return EAutomationState::NotRun;
 }
 
+uint64 FTestItemBase::CheckStateRevision = 0;
+
+uint64 FTestItemBase::GetCheckStateRevision()
+{
+	return CheckStateRevision;
+}
+
 void FTestItemBase::SetChecked(bool bNewChecked)
 {
 	bChecked = bNewChecked && IsValid();
+
+	++CheckStateRevision;
 }
 
 namespace ModularTestItems::Private

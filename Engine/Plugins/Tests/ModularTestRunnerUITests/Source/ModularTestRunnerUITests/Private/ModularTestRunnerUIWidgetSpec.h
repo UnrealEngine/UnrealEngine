@@ -79,6 +79,7 @@ public:
 	static FText GetLiveRowElapsedText(const SModularTestRunnerWindow& Window);
 
 	static void OpenRunConfigDialog(SModularTestRunnerWindow& Window);
+	static uint64 GetRunConfigCountsCacheFrame(const FModularTestViewModel& ViewModel);
 	static TSharedPtr<SDockTab> GetRunConfigTab(const SModularTestRunnerWindow& Window);
 	static void HandleRunConfigAccepted(SModularTestRunnerWindow& Window);
 	static void HandleRerunRequested(SModularTestRunnerWindow& Window, const ModularTestRunnerUICore::FRunManifest& Manifest, const FModularTestRunTabConfig& Config);
