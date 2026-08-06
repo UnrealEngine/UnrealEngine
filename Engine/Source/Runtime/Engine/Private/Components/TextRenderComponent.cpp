@@ -27,10 +27,19 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TextRenderComponent)
 
+static void OnCVarRayTracingTextMeshesChanged(IConsoleVariable* Variable)
+{
+	for (UTextRenderComponent* TextRenderComponent : TObjectRange<UTextRenderComponent>(RF_ClassDefaultObject | RF_ArchetypeObject, EInternalObjectFlags::Garbage))
+	{
+		TextRenderComponent->MarkRenderStateDirty();
+	}
+}
+
 static TAutoConsoleVariable<int32> CVarRayTracingTextMeshes(
 	TEXT("r.RayTracing.Geometry.Text"),
 	1,
-	TEXT("Include text meshes in ray tracing effects (default = 1 (text meshes enabled in ray tracing))"));
+	TEXT("Include text meshes in ray tracing effects (default = 1 (text meshes enabled in ray tracing))"),
+	FConsoleVariableDelegate::CreateStatic(&OnCVarRayTracingTextMeshesChanged));
 
 #define LOCTEXT_NAMESPACE "TextRenderComponent"
 
@@ -606,7 +615,7 @@ public:
 	uint32 GetAllocatedSize() const;
 #if RHI_RAYTRACING
 	virtual void GetDynamicRayTracingInstances(FRayTracingInstanceCollector& Collector) override final;
-	virtual bool HasRayTracingRepresentation() const override { return true; }
+	virtual bool HasRayTracingRepresentation() const override { return bHasRayTracingRepresentation; }
 	virtual bool IsRayTracingRelevant() const override { return true; }
 	virtual bool IsRayTracingStaticRelevant() const override
 	{
@@ -658,7 +667,7 @@ private:
 	FRayTracingGeometry RayTracingGeometry;
 	TArray<FMeshBatch> CachedRayTracingMaterials;
 
-	bool bSupportRayTracing;
+	bool bHasRayTracingRepresentation;
 	bool bRayTracingWithWPO;
 	bool bNeedsToUpdateRayTracingCache;
 
@@ -713,7 +722,7 @@ FTextRenderSceneProxy::FTextRenderSceneProxy( UTextRenderComponent* Component) :
 	bVerifyUsedMaterials = false;
 
 #if RHI_RAYTRACING
-	bSupportRayTracing = IsRayTracingEnabled();
+	bHasRayTracingRepresentation = IsRayTracingEnabled() && (CVarRayTracingTextMeshes.GetValueOnGameThread() != 0);
 	bNeedsToUpdateRayTracingCache = true;
 	bRayTracingWithWPO = MaterialRelevance.bUsesWorldPositionOffset;
 #endif
@@ -749,7 +758,7 @@ void FTextRenderSceneProxy::CreateRenderThreadResources(FRHICommandListBase& RHI
 		IndexBuffer.InitResource(RHICmdList);
 
 #if RHI_RAYTRACING
-		if (bSupportRayTracing)
+		if (bHasRayTracingRepresentation)
 		{
 			UpdateRayTracingGeometry_RenderingThread(RHICmdList);
 			bNeedsToUpdateRayTracingCache = true;
@@ -896,7 +905,7 @@ uint32 FTextRenderSceneProxy::GetAllocatedSize() const
 #if RHI_RAYTRACING
 void FTextRenderSceneProxy::GetDynamicRayTracingInstances(FRayTracingInstanceCollector& Collector)
 {
-	if (CVarRayTracingTextMeshes.GetValueOnRenderThread() == 0 || !bSupportRayTracing)
+	if (!bHasRayTracingRepresentation)
 	{
 		return;
 	}
