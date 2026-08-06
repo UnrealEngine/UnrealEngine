@@ -378,6 +378,11 @@
 		{
 			"Name": "PlayerInputDebugger",
 			"Enabled": true,
+			"TargetAllowList": [
+				"Editor",
+				"Client",
+				"Game"
+			],
 			"TargetConfigurationDenyList": [
 				"Shipping"
 			]
