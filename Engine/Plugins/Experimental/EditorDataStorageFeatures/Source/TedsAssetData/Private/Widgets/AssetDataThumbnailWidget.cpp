@@ -4,41 +4,46 @@
 
 #include "AssetThumbnail.h"
 #include "AssetViewTypes.h"
+#include "Brushes/SlateImageBrush.h"
 #include "Elements/Framework/TypedElementAttributeBinding.h"
 #include "TedsAssetDataColumns.h"
 #include "TedsAssetDataHelper.h"
 #include "TedsAssetDataWidgetColumns.h"
+#include "TedsTableViewerUtils.h"
 #include "TedsTableViewerWidgetColumns.h"
 #include "Columns/SlateDelegateColumns.h"
 #include "Elements/Columns/TypedElementFolderColumns.h"
 #include "Elements/Columns/TypedElementHiearchyColumns.h"
 #include "Elements/Columns/TypedElementSlateWidgetColumns.h"
 #include "Interfaces/IPluginManager.h"
+#include "Misc/Paths.h"
+#include "Styling/ISlateStyle.h"
+#include "Styling/SlateStyleRegistry.h"
 #include "Styling/StyleColors.h"
 #include "ThumbnailRendering/ThumbnailManager.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Layout/SSeparator.h"
+#include "Widgets/Layout/SWidgetSwitcher.h"
 #include "Widgets/SBoxPanel.h"
+#include "Widgets/SNullWidget.h"
 #include "Widgets/SToolTip.h"
 #include "Widgets/Text/STextBlock.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AssetDataThumbnailWidget)
 
 #define LOCTEXT_NAMESPACE "FAssetThumbnailWidgetConstructor"
-
-namespace ThumbnailHelper
+namespace AssetThumbnailWidget::Private
 {
-	template <typename InColumnType>
-	UE::Editor::DataStorage::FAttributeBinder GetBinderForColumn(UE::Editor::DataStorage::ICoreProvider* DataStorage,
-		UE::Editor::DataStorage::RowHandle WidgetRow,
-		UE::Editor::DataStorage::RowHandle ParentWidgetRow)
+	const FSlateBrush* GetAssetFileIconBrush()
 	{
-		
-		return DataStorage->IsRowAvailable(ParentWidgetRow) && !DataStorage->GetColumn<InColumnType>(WidgetRow) ?
-			UE::Editor::DataStorage::FAttributeBinder(ParentWidgetRow, DataStorage) :
-			UE::Editor::DataStorage::FAttributeBinder(WidgetRow, DataStorage);
+		if (const ISlateStyle* ContentBrowserStyle = FSlateStyleRegistry::FindSlateStyle("ContentBrowser"))
+		{
+			return ContentBrowserStyle->GetBrush("ContentBrowser.FileImage");
+		}
+
+		return nullptr;
 	}
 }
 
@@ -75,41 +80,51 @@ TSharedPtr<SWidget> FAssetThumbnailWidgetConstructor::CreateWidget(UE::Editor::D
 	UE::Editor::DataStorage::RowHandle TargetRow, UE::Editor::DataStorage::RowHandle WidgetRow,
 	const UE::Editor::DataStorage::FMetaDataView& Arguments)
 {
-	UE::Editor::DataStorage::FAttributeBinder Binder(TargetRow, DataStorage);
-	UE::Editor::DataStorage::FAttributeBinder WidgetRowBinder(WidgetRow, DataStorage);
+	using namespace UE::Editor::DataStorage;
+	FAttributeBinder Binder(TargetRow, DataStorage);
+	FAttributeBinder WidgetRowBinder(WidgetRow, DataStorage);
+	const RowHandle TableRowHandle = TableViewerUtils::GetTableViewerUiRow(DataStorage, WidgetRow);
+	FAttributeBinder TableBinder(TableRowHandle, DataStorage);
 
 	bool bIsAsset = DataStorage->HasColumns<FAssetTag>(TargetRow);
-	UE::Editor::DataStorage::RowHandle ParentWidgetRowHandle = UE::Editor::DataStorage::InvalidRowHandle;
-	if (FTableRowParentColumn* ParentWidgetRow = DataStorage->GetColumn<FTableRowParentColumn>(WidgetRow))
-	{
-		ParentWidgetRowHandle = ParentWidgetRow->Parent;
-	}
 
 	float ThumbnailSizeOffset = 0.f;
-	UE::Editor::DataStorage::FMetaDataEntryView ThumbnailSizeOffsetMetaData = Arguments.FindGeneric(TedsAssetDataHelper::MetaDataNames::GetThumbnailSizeOffsetMetaDataName());
+	FMetaDataEntryView ThumbnailSizeOffsetMetaData = Arguments.FindGeneric(TedsAssetDataHelper::MetaDataNames::GetThumbnailSizeOffsetMetaDataName());
 	if (ThumbnailSizeOffsetMetaData.IsSet() && ThumbnailSizeOffsetMetaData.IsType<double>())
 	{
 		ThumbnailSizeOffset = (float)(*ThumbnailSizeOffsetMetaData.TryGetExact<double>());
 	}
 	constexpr int32 DefaultThumbnailSize = 64;
 
-
-	UE::Editor::DataStorage::FAttributeBinder PaddingBinder = ThumbnailHelper::GetBinderForColumn<FWidgetPaddingColumn_Experimental>(DataStorage, WidgetRow, ParentWidgetRowHandle);
-	UE::Editor::DataStorage::FAttributeBinder SizeBinder = ThumbnailHelper::GetBinderForColumn<FSizeValueColumn_Experimental>(DataStorage, WidgetRow, ParentWidgetRowHandle);
-
-	// Thumbnail Box container
 	const TSharedRef<SBox> ThumbnailBox = SNew(SBox)
-		.Padding(PaddingBinder.BindData(&FWidgetPaddingColumn_Experimental::Padding, FMargin(0.f)))
-		.WidthOverride(SizeBinder.BindData(&FSizeValueColumn_Experimental::SizeValue, [DefaultThumbnailSize, ThumbnailSizeOffset] (float InSizeValue)
+		.WidthOverride(TableBinder.BindData(&FSizeValueColumn_Experimental::SizeValue, [DefaultThumbnailSize, ThumbnailSizeOffset] (float InSizeValue)
 		{
 			const float Size = FMath::IsNearlyZero(InSizeValue) ? DefaultThumbnailSize : InSizeValue;
 			return FOptionalSize(Size + ThumbnailSizeOffset);
 		}))
-		.HeightOverride(SizeBinder.BindData(&FSizeValueColumn_Experimental::SizeValue, [DefaultThumbnailSize, ThumbnailSizeOffset] (float InSizeValue)
+		.HeightOverride(TableBinder.BindData(&FSizeValueColumn_Experimental::SizeValue, [DefaultThumbnailSize, ThumbnailSizeOffset] (float InSizeValue)
 		{
 			const float Size = FMath::IsNearlyZero(InSizeValue) ? DefaultThumbnailSize : InSizeValue;
 			return FOptionalSize(Size + ThumbnailSizeOffset);
 		}));
+
+	// Show the type icon at the smallest sizes (Tiny for assets, below Medium for folders) and the rendered thumbnail otherwise.
+	const TAttribute<int32> ThumbnailSwitcherIndex = TableBinder.BindData(&FThumbnailSizeColumn_Experimental::ThumbnailSize,
+		[bIsAsset] (EThumbnailSize InThumbnailSize)
+		{
+			constexpr int32 IconSlotIndex = 0;
+			constexpr int32 RealThumbnailSlotIndex = 1;
+			if (bIsAsset)
+			{
+				return InThumbnailSize == EThumbnailSize::Tiny ? IconSlotIndex : RealThumbnailSlotIndex;
+			}
+			return InThumbnailSize >= EThumbnailSize::Medium ? RealThumbnailSlotIndex : IconSlotIndex;
+		},
+		EThumbnailSize::Medium);
+
+	// Slot 0 = type icon, Slot 1 = rendered thumbnail; populated per asset/folder below.
+	TSharedRef<SWidget> IconWidget = SNullWidget::NullWidget;
+	TSharedRef<SWidget> RealThumbnailWidget = SNullWidget::NullWidget;
 
 	// For assets, grab the color from the asset definition
 	if (bIsAsset)
@@ -123,19 +138,19 @@ TSharedPtr<SWidget> FAssetThumbnailWidgetConstructor::CreateWidget(UE::Editor::D
 
 		// Thumbnail Configuration Args
 		FAssetThumbnailConfig ThumbnailConfig;
-		UE::Editor::DataStorage::FMetaDataEntryView bAllowFadeInMeta = Arguments.FindGeneric(TedsAssetDataHelper::MetaDataNames::GetThumbnailFadeInMetaDataName());
+		FMetaDataEntryView bAllowFadeInMeta = Arguments.FindGeneric(TedsAssetDataHelper::MetaDataNames::GetThumbnailFadeInMetaDataName());
 		if (bAllowFadeInMeta.IsSet() && bAllowFadeInMeta.IsType<bool>())
 		{
 			ThumbnailConfig.bAllowFadeIn = *bAllowFadeInMeta.TryGetExact<bool>();
 		}
 
-		UE::Editor::DataStorage::FMetaDataEntryView bAllowHintTextMeta = Arguments.FindGeneric(TedsAssetDataHelper::MetaDataNames::GetThumbnailHintTextMetaDataName());
+		FMetaDataEntryView bAllowHintTextMeta = Arguments.FindGeneric(TedsAssetDataHelper::MetaDataNames::GetThumbnailHintTextMetaDataName());
 		if (bAllowHintTextMeta.IsSet() && bAllowHintTextMeta.IsType<bool>())
 		{
 			ThumbnailConfig.bAllowHintText = *bAllowHintTextMeta.TryGetExact<bool>();
 		}
 
-		UE::Editor::DataStorage::FMetaDataEntryView bAllowRealTimeOnHoveredMeta = Arguments.FindGeneric(TedsAssetDataHelper::MetaDataNames::GetThumbnailRealTimeOnHoveredMetaDataName());
+		FMetaDataEntryView bAllowRealTimeOnHoveredMeta = Arguments.FindGeneric(TedsAssetDataHelper::MetaDataNames::GetThumbnailRealTimeOnHoveredMetaDataName());
 		if (bAllowRealTimeOnHoveredMeta.IsSet() && bAllowRealTimeOnHoveredMeta.IsType<bool>())
 		{
 			ThumbnailConfig.bAllowRealTimeOnHovered = *bAllowRealTimeOnHoveredMeta.TryGetExact<bool>();
@@ -152,29 +167,30 @@ TSharedPtr<SWidget> FAssetThumbnailWidgetConstructor::CreateWidget(UE::Editor::D
 		ThumbnailConfig.AllowAssetSpecificThumbnailOverlay = !ThumbnailConfig.bForceGenericThumbnail;
 		ThumbnailConfig.ThumbnailLabel = EThumbnailLabel::ClassName;
 
-		ThumbnailConfig.GenericThumbnailSize = SizeBinder.BindData(&FSizeValueColumn_Experimental::SizeValue, [DefaultThumbnailSize] (float InThumbnailSize)
+		ThumbnailConfig.GenericThumbnailSize = TableBinder.BindData(&FSizeValueColumn_Experimental::SizeValue, [DefaultThumbnailSize] (float InThumbnailSize)
 		{
 			return FMath::IsNearlyZero(InThumbnailSize) ? DefaultThumbnailSize : static_cast<int32>(InThumbnailSize);
 		});
 
 		// TODO: This data will need to be integrated in TEDS and later on remove this/update it to use TEDS instead to retrieve the data needed
 		// ThumbnailConfig.AssetSystemInfoProvider = nullptr;
-		UE::Editor::DataStorage::FMetaDataEntryView bAllowAssetStatusThumbnailOverlayMeta = Arguments.FindGeneric(TedsAssetDataHelper::MetaDataNames::GetThumbnailStatusMetaDataName());
+		FMetaDataEntryView bAllowAssetStatusThumbnailOverlayMeta = Arguments.FindGeneric(TedsAssetDataHelper::MetaDataNames::GetThumbnailStatusMetaDataName());
 		if (bAllowAssetStatusThumbnailOverlayMeta.IsSet() && bAllowAssetStatusThumbnailOverlayMeta.IsType<bool>())
 		{
 			ThumbnailConfig.AllowAssetStatusThumbnailOverlay = *bAllowAssetStatusThumbnailOverlayMeta.TryGetExact<bool>();
 		}
 		ThumbnailConfig.ShowAssetColor = true;
+		// Draw the rounded thumbnail border, matching the legacy Content Browser where SAssetListItem sets ShowAssetBorder = true.
+		ThumbnailConfig.ShowAssetBorder = true;
 		// TODO: If we are able to change the thumbnail in Teds view we would need to bind this to make it work
 
-		UE::Editor::DataStorage::FMetaDataEntryView bCanDisplayEditModePrimitiveTools = Arguments.FindGeneric(TedsAssetDataHelper::MetaDataNames::GetThumbnailCanDisplayEditModePrimitiveTools());
+		FMetaDataEntryView bCanDisplayEditModePrimitiveTools = Arguments.FindGeneric(TedsAssetDataHelper::MetaDataNames::GetThumbnailCanDisplayEditModePrimitiveTools());
 		if (bCanDisplayEditModePrimitiveTools.IsSet() && bCanDisplayEditModePrimitiveTools.IsType<bool>())
 		{
 			ThumbnailConfig.bCanDisplayEditModePrimitiveTools = *bCanDisplayEditModePrimitiveTools.TryGetExact<bool>();
 		}
 
-		UE::Editor::DataStorage::FAttributeBinder ThumbnailEditModeBinder = ThumbnailHelper::GetBinderForColumn<FThumbnailEditModeColumn_Experimental>(DataStorage, WidgetRow, ParentWidgetRowHandle);
-		ThumbnailConfig.IsEditModeVisible = ThumbnailEditModeBinder.BindData(&FThumbnailEditModeColumn_Experimental::IsEditModeToggled, [] (bool IsEditModeToggled)
+		ThumbnailConfig.IsEditModeVisible = TableBinder.BindData(&FThumbnailEditModeColumn_Experimental::IsEditModeToggled, [] (bool IsEditModeToggled)
 		{
 			return IsEditModeToggled ? EVisibility::Visible : EVisibility::Collapsed;
 		});
@@ -184,12 +200,18 @@ TSharedPtr<SWidget> FAssetThumbnailWidgetConstructor::CreateWidget(UE::Editor::D
 		const TSharedRef<FAssetThumbnail> AssetThumbnail = MakeShared<FAssetThumbnail>(AssetDataToUse, ThumbnailResolution, ThumbnailResolution, UThumbnailManager::Get().GetSharedThumbnailPool());
 
 		TSharedRef<SWidget> ThumbnailWidget = AssetThumbnail->MakeThumbnailWidget(ThumbnailConfig);
-		ThumbnailBox->SetContent(ThumbnailWidget);
 
 		if (DataStorage->HasColumns<FTedsTableViewerHasTooltipTag>(WidgetRow))
 		{
 			ThumbnailWidget->SetToolTip(nullptr);
 		}
+
+		RealThumbnailWidget = ThumbnailWidget;
+
+		// Tiny assets show a generic file icon tinted with the asset's type color (no border), matching the legacy Content Browser (SAssetViewItem::GetAssetColor). 
+		IconWidget = SNew(SImage)
+			.Image(AssetThumbnailWidget::Private::GetAssetFileIconBrush())
+			.ColorAndOpacity(Binder.BindData(&FSlateColorColumn::Color, FSlateColor::UseForeground()));
 	}
 	// For folders, use the color and folder type column directly
 	else
@@ -240,7 +262,12 @@ TSharedPtr<SWidget> FAssetThumbnailWidgetConstructor::CreateWidget(UE::Editor::D
 			}
 		});
 
-		ThumbnailBox->SetContent(
+		// Below Medium the folder shows a flat icon; at Medium+ it shows the shadowed folder thumbnail.
+		IconWidget = SNew(SImage)
+			.Image(FolderImage)
+			.ColorAndOpacity(Binder.BindData(&FSlateColorColumn::Color, FSlateColor::UseForeground()));
+
+		RealThumbnailWidget =
 			SNew(SBorder)
 			.BorderImage(ShadowFolderImage)
 			.Padding(FMargin(0,0,2.0f,2.0f))
@@ -248,10 +275,32 @@ TSharedPtr<SWidget> FAssetThumbnailWidgetConstructor::CreateWidget(UE::Editor::D
 				SNew(SImage)
 				.Image(FolderImage)
 				.ColorAndOpacity(Binder.BindData(&FSlateColorColumn::Color, FSlateColor::UseForeground()))
-			]);
+			];
 	}
 
-	return ThumbnailBox;
+	ThumbnailBox->SetContent(
+		SNew(SWidgetSwitcher)
+		.WidgetIndex(ThumbnailSwitcherIndex)
+
+		+ SWidgetSwitcher::Slot()
+		.HAlign(HAlign_Fill)
+		.VAlign(VAlign_Fill)
+		[
+			IconWidget
+		]
+
+		+ SWidgetSwitcher::Slot()
+		.HAlign(HAlign_Fill)
+		.VAlign(VAlign_Fill)
+		[
+			RealThumbnailWidget
+		]);
+
+	return SNew(SBox)
+		.Padding(TableBinder.BindData(&FWidgetPaddingColumn_Experimental::Padding, FMargin(0.f)))
+		[
+			ThumbnailBox
+		];
 }
 
 #undef LOCTEXT_NAMESPACE

@@ -110,7 +110,8 @@ TSharedPtr<SWidget> FContentBrowserListViewNameWidgetConstructor::CreateWidget(U
 		DataStorageUi->CreateWidgetConstructors(DataStorageUi->FindPurpose(ContentBrowserNameWidgetPurposeId),
 			IUiProvider::EMatchApproach::ExactMatch, LabelColumns, Arguments, AssignLabelWidgetToColumn);
 
-		constexpr float ThumbnailNameHorizontalPadding = 8.f;
+		constexpr float ColumnLeadingPadding = 8.f;
+		constexpr float ThumbnailToLabelPadding = 6.f;
 
 		TSharedPtr<SWidget> ThumbnailWidget = SNullWidget::NullWidget;
 		TSharedPtr<SWidget> LabelWidget = SNullWidget::NullWidget;
@@ -129,15 +130,12 @@ TSharedPtr<SWidget> FContentBrowserListViewNameWidgetConstructor::CreateWidget(U
 				// TODO: ask, should the thumbnail tooltip be used for the entire widget or just the Thumbnail?
 				// Used to retrieve the Thumbnail tooltip to use on the whole TileItem
 				// DataStorage->AddColumn(ThumbnailWidgetRowHandle, FWidgetTooltipColumn::StaticStruct());
-
-				// Used to decide on the actual Thumbnail size
-				if (FSizeValueColumn_Experimental* TileItemSizeColumn = DataStorage->GetColumn<FSizeValueColumn_Experimental>(WidgetRow))
-				{
-					DataStorage->AddColumn(ThumbnailWidgetRowHandle, FSizeValueColumn_Experimental{ .SizeValue = TileItemSizeColumn->SizeValue });
-				}
 				
 				// Forward the Tag to the Thumbnail Widget
 				TableViewerUtils::ForwardRowTooltipTag(*DataStorage, WidgetRow, ThumbnailWidgetRowHandle);
+
+				const FHierarchyHandle WidgetHierarchy = DataStorage->FindHierarchyByName(TableViewerUtils::GetWidgetHierarchyName());
+				DataStorage->SetParentRow(WidgetHierarchy, ThumbnailWidgetRowHandle, WidgetRow);
 
 				ThumbnailWidget = DataStorageUi->ConstructWidget(ThumbnailWidgetRowHandle, *OutThumbnailWidgetConstructorPtr, Arguments);
 			}
@@ -146,7 +144,7 @@ TSharedPtr<SWidget> FContentBrowserListViewNameWidgetConstructor::CreateWidget(U
 		UE::Editor::DataStorage::RowHandle LabelWidgetRowHandle = UE::Editor::DataStorage::InvalidRowHandle;
 		if (OutLabelWidgetConstructorPtr)
 		{
-			if (LabelWidgetRowHandle = DataStorage->AddRow(DataStorage->FindTable(TedsAssetDataHelper::TableView::GetWidgetTableName())); ThumbnailWidgetRowHandle != UE::Editor::DataStorage::InvalidRowHandle)
+			if (LabelWidgetRowHandle = DataStorage->AddRow(DataStorage->FindTable(TedsAssetDataHelper::TableView::GetWidgetTableName())); LabelWidgetRowHandle != UE::Editor::DataStorage::InvalidRowHandle)
 			{
 				// Referenced Data Row
 				DataStorage->AddColumn(LabelWidgetRowHandle, FTypedElementRowReferenceColumn{ .Row = TargetRow });
@@ -171,13 +169,14 @@ TSharedPtr<SWidget> FContentBrowserListViewNameWidgetConstructor::CreateWidget(U
 		return SNew(SHorizontalBox)
 				+SHorizontalBox::Slot()
 				.AutoWidth()
+				.Padding(ColumnLeadingPadding, 0.f, 0.f, 0.f)
 				[
 					ThumbnailWidget.ToSharedRef()
 				]
 
 				+SHorizontalBox::Slot()
 				.FillWidth(1.0f)
-				.Padding(ThumbnailNameHorizontalPadding, 0.f, 0.f, 0.f)
+				.Padding(ThumbnailToLabelPadding, 0.f, 0.f, 0.f)
 				.VAlign(VAlign_Center)
 				[
 					LabelWidget.ToSharedRef()

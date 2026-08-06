@@ -14,6 +14,7 @@
 #include "Modules/ModuleManager.h"
 #include "TedsAlertColumns.h"
 #include "TedsAssetDataColumns.h"
+#include "TedsAssetDataHelper.h"
 #include "TedsAssetDataWidgetColumns.h"
 #include "Elements/Columns/TypedElementPackageColumns.h"
 #include "TedsRowArrayNode.h"
@@ -251,6 +252,8 @@ namespace UE::Editor::ContentBrowser
 					});
 
 		const RowHandle TileViewRowHandle = TableViewer->GetWidgetRowHandle();
+		// The thumbnail widget reads the size enum to switch between the type icon and the rendered thumbnail.
+		DataStorage->AddColumn(TileViewRowHandle, FThumbnailSizeColumn_Experimental{ .ThumbnailSize = GetThumbnailSize() });
 		DataStorage->AddColumn(TileViewRowHandle, FSizeValueColumn_Experimental{ .SizeValue = GetThumbnailSizeValue() });
 
 		BindViewColumns();
@@ -395,7 +398,7 @@ namespace UE::Editor::ContentBrowser
 
 	float FTedsContentBrowserViewExtender::GetThumbnailSizeValue() const
 	{
-		return ThumbnailSizeValue;
+		return TedsAssetDataHelper::ThumbnailSizeToBoxSize(CurrentThumbnailSize, CustomViewType);
 	}
 
 	EThumbnailSize FTedsContentBrowserViewExtender::GetThumbnailSize() const

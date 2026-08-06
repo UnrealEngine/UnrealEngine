@@ -134,9 +134,6 @@ namespace UE::Editor::ContentBrowser
 		/** The current Thumbnail size */
 		EThumbnailSize CurrentThumbnailSize = EThumbnailSize::Medium;
 
-		/** The current Thumbnail size value */
-		float ThumbnailSizeValue = 80.f;
-
 		/** Whether the thumbnail edit mode is enabled */
 		bool IsThumbnailEditMode = false;
 
