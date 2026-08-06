@@ -73,6 +73,7 @@ public:
                InAttributeName == MeshAttribute::Triangle::Normal ||
                InAttributeName == MeshAttribute::Triangle::Tangent ||
                InAttributeName == MeshAttribute::Triangle::Binormal ||
+               InAttributeName == MeshAttribute::Triangle::PolygonAssociation ||
                InAttributeName == MeshAttribute::Polygon::ObjectName ||
                InAttributeName == MeshAttribute::PolygonGroup::ImportedMaterialSlotName
 		;

@@ -196,8 +196,18 @@ void FMeshDescriptionToDynamicMesh::Convert(const FMeshDescription* MeshIn, FDyn
 		return; // nothing to convert
 	}
 
+	// base triangle groups will track polygons
+	const int32 NumVertices = MeshIn->Vertices().Num();
+	const int32 NumPolygons = MeshIn->Polygons().Num();
+	const int32 NumTriangles = MeshIn->Triangles().Num();
+	const int32 NumVtxInstances = MeshIn->VertexInstances().Num();
+	if (bPrintDebugMessages)
+	{
+		UE_LOGF(LogTemp, Warning, "FMeshDescriptionToDynamicMesh: MeshDescription verts %d polys %d tris %d instances %d", NumVertices, NumPolygons, NumTriangles, NumVtxInstances);
+	}
+	
 	// allocate the VertIDMap.  Unfortunately the array will need to grow more if MeshIn has non-manifold edges that need to be split
-	VertIDMap.SetNumUninitialized(MeshIn->Vertices().Num());
+	VertIDMap.SetNumUninitialized(NumVertices);
 
 	// look up vertex positions
 	TVertexAttributesConstRef<FVector3f> VertexPositions = MeshIn->GetVertexPositions();
@@ -210,6 +220,11 @@ void FMeshDescriptionToDynamicMesh::Convert(const FMeshDescription* MeshIn, FDyn
 		VertIDMap[NewVertIdx] = VertexID;
 	}
 
+	// If the mesh's polygon count is not identical to the triangle count, then the mesh is already polygonized,
+	// and we use the polygons, rather than the ExtendedMeshAttribute::PolyTriGroups attribute to set the
+	// triangle grouping on the resulting dynamesh.
+	const bool bIsPolygonMesh = NumTriangles != NumPolygons;
+	
 	// look up vertex-instance UVs and normals
 	// @todo: does the MeshDescription always have UVs and Normals?
 	FSkeletalMeshConstAttributes Attributes(*MeshIn);
@@ -220,9 +235,18 @@ void FMeshDescriptionToDynamicMesh::Convert(const FMeshDescription* MeshIn, FDyn
 
 	TVertexInstanceAttributesConstRef<FVector4f> InstanceColors = Attributes.GetVertexInstanceColors();
 
-
-	TPolygonAttributesConstRef<int> PolyGroups =
-		MeshIn->PolygonAttributes().GetAttributesRef<int>(ExtendedMeshAttribute::PolyTriGroups);
+	TPolygonAttributesConstRef<int> PolyGroups;
+	
+	// If the mesh is made up of polygons, rather than pure triangulation, we ignore the attribute and make sure
+	// to indicate that the source of the triangle grouping is the polygon topology instead.
+	// This is because this attribute is technically defined on the wrong element type, and assumes that when
+	// defined that the polygonization and the underlying triangulation is one and the same. Instead it should
+	// be defined as a triangle attribute to match its purpose of grouping triangles into polygon islands.
+	if (!bIsPolygonMesh)
+	{
+		PolyGroups = MeshIn->PolygonAttributes().GetAttributesRef<int>(ExtendedMeshAttribute::PolyTriGroups);
+	}
+	
 	if (bEnableOutputGroups)
 	{
 		MeshOut.EnableTriangleGroups(0);
@@ -248,15 +272,6 @@ void FMeshDescriptionToDynamicMesh::Convert(const FMeshDescription* MeshIn, FDyn
 
 	bCopyTangents = bCopyTangents && InstanceTangents.IsValid() && InstanceBiTangentSign.IsValid();
 	
-	// base triangle groups will track polygons
-	int NumVertices = MeshIn->Vertices().Num();
-	int NumPolygons = MeshIn->Polygons().Num();
-	int NumVtxInstances = MeshIn->VertexInstances().Num();
-	if (bPrintDebugMessages)
-	{
-		UE_LOGF(LogTemp, Warning, "FMeshDescriptionToDynamicMesh: MeshDescription verts %d polys %d instances %d", NumVertices, NumPolygons, NumVtxInstances);
-	}
-
 	FDateTime Time_AfterVertices = FDateTime::Now();
 
 	// Although it is slightly redundant, we will build up this list of MeshDescription data
@@ -268,10 +283,10 @@ void FMeshDescriptionToDynamicMesh::Convert(const FMeshDescription* MeshIn, FDyn
 		FVertexInstanceID TriInstances[3];
 	};
 	TArray<FTriData> AddedTriangles;
-	AddedTriangles.SetNum(MeshIn->Triangles().Num());
+	AddedTriangles.SetNum(NumTriangles);
 
 	// allocate the TriIDMap (maps from DynamicMesh triangle ID to MeshDescription FTriangleID)
-	TriIDMap.AddUninitialized(MeshIn->Triangles().Num());
+	TriIDMap.AddUninitialized(NumTriangles);
 	
 	bool bSrcIsManifold = true;
 
@@ -293,6 +308,10 @@ void FMeshDescriptionToDynamicMesh::Convert(const FMeshDescription* MeshIn, FDyn
 				if (PolyGroups.IsValid())
 				{
 					GroupID = PolyGroups.Get(PolygonID, 0);
+				}
+				else if (bIsPolygonMesh)
+				{
+					GroupID = PolygonID.GetValue() + 1; // Shift IDs up by 1 to leave ID 0 as a default/unassigned group 
 				}
 				break;
 			case EPrimaryGroupMode::SetToPolygonID:

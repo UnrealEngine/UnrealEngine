@@ -348,7 +348,9 @@ bool USkeletalMeshBackedDynamicMeshComponent::CommitToSkeletalMesh()
 		LocalFactory->SetActiveEditingLOD(GetLOD());
 		USkeletalMeshToolTarget* LocalTarget = CastChecked<USkeletalMeshToolTarget>(LocalFactory->BuildTarget(SkeletalMesh, {}));
 
-		LocalTarget->CommitDynamicMesh(*GetMesh());
+		IDynamicMeshCommitter::FDynamicMeshCommitInfo CommitInfo;
+		CommitInfo.bWantPolygonTopology = true;
+		LocalTarget->CommitDynamicMesh(*GetMesh(), CommitInfo);
 
 		// Make sure morph targets are marked as engine generated correctly
 		// As soon as a morph is edited in engine, we want to mark it such that reimports in the future don't overwrite our edits.

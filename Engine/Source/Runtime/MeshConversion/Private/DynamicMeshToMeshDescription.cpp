@@ -620,6 +620,11 @@ void FDynamicMeshToMeshDescription::Convert_NoAttributes(const FDynamicMesh3* Me
 	}
 
 	Builder.ResumeMeshDescriptionIndexing();
+	
+	if (ConversionOptions.bSetPolyGroups && ConversionOptions.bSetTriangleGroupsAsPolygons)
+	{
+		Builder.CreatePolygonsFromPolyGroup();
+	}
 }
 
 
@@ -689,14 +694,14 @@ void FDynamicMeshToMeshDescription::Convert_SharedInstances(const FDynamicMesh3*
 
 	// build all vertex instances (splitting as needed)
 	// store per-triangle instance ids
-	struct Tri
+	struct FTri
 	{
 		FVertexInstanceID V[3];
 
-		Tri() : V{ INDEX_NONE,INDEX_NONE,INDEX_NONE }
+		FTri() : V{ INDEX_NONE,INDEX_NONE,INDEX_NONE }
 		{}
 	};
-	TArray<Tri> TriVertInstances;
+	TArray<FTri> TriVertInstances;
 	TriVertInstances.SetNum(MeshIn->MaxTriangleID());
 	TArray<int32> KnownInstanceIDs;
 	int NumUVLayers = MeshIn->HasAttributes() ? MeshIn->Attributes()->NumUVLayers() : 0;
@@ -793,6 +798,11 @@ void FDynamicMeshToMeshDescription::Convert_SharedInstances(const FDynamicMesh3*
 		{
 			Builder.SetPolyGroupID(NewTriangleID, MeshIn->GetTriangleGroup(TriID));
 		}
+	}
+	
+	if (ConversionOptions.bSetPolyGroups && ConversionOptions.bSetTriangleGroupsAsPolygons)
+	{
+		Builder.CreatePolygonsFromPolyGroup();
 	}
 }
 
@@ -1248,6 +1258,11 @@ void FDynamicMeshToMeshDescription::Convert_NoSharedInstances(const FDynamicMesh
 	}
 	
 	Builder.ResumeMeshDescriptionIndexing();
+	
+	if (ConversionOptions.bSetPolyGroups && ConversionOptions.bSetTriangleGroupsAsPolygons)
+	{
+		Builder.CreatePolygonsFromPolyGroup();
+	}
 }
 
 

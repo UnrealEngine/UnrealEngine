@@ -3786,8 +3786,11 @@ void USkinWeightsPaintTool::OnShutdown(EToolShutdownType ShutdownType)
 		// this block bakes the modified DynamicMeshComponent back into the StaticMeshComponent inside an undo transaction
 		GetToolManager()->BeginUndoTransaction(LOCTEXT("SkinWeightsPaintTool", "Paint Skin Weights"));
 		
+		IDynamicMeshCommitter::FDynamicMeshCommitInfo CommitInfo;
+		CommitInfo.bWantPolygonTopology = true;
+
 		IDynamicMeshCommitter* DynamicMeshCommitter = CastChecked<IDynamicMeshCommitter>(Target);
-		DynamicMeshCommitter->CommitDynamicMesh(EditedMesh);
+		DynamicMeshCommitter->CommitDynamicMesh(EditedMesh, CommitInfo);
 		
 		GetToolManager()->EndUndoTransaction();
 	

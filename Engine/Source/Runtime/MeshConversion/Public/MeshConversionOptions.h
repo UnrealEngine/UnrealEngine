@@ -8,9 +8,13 @@
 struct FConversionToMeshDescriptionOptions
 {
 public:
-	/** Should triangle groups be transfered to MeshDescription via custom PolyTriGroups attribute */
+	/** Should triangle groups be transferred to MeshDescription via custom PolyTriGroups attribute */
 	bool bSetPolyGroups = true;
-
+	
+	/** When transferring triangle groups, prefer converting them to actual polygons instead of an attribute 
+	 *  Only valid if bSetPolyGroups is true.
+	 */
+	bool bSetTriangleGroupsAsPolygons = false;
 
 	/** Should Positions of vertices in MeshDescription be updated */
 	bool bUpdatePositions = true;
