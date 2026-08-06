@@ -310,6 +310,84 @@ namespace AutomationTool.Tests.Oplog
 		}
 
 		// ------------------------------------------------------------
+		// poisonPredicate (taint arbitrary packages, e.g. name-regex exclusions)
+		// ------------------------------------------------------------
+
+		[TestMethod]
+		public void ExclusiveClosure_Poison_ExcludesMatchedNodeAndDownstream()
+		{
+			// Seed: 0.  0 -> 1 -> 2 -> 3.  Poison node 1 (by name).
+			// Without the predicate the whole chain is exclusive; with it, 1 is tainted and taint
+			// propagates to 2 and 3.
+			var g = BuildGraph(4, hardEdges: new[] { (0, 1), (1, 2), (2, 3) });
+
+			AssertSetEquals(new[] { 0, 1, 2, 3 },
+				g.GetExclusiveDependencyClosure(new[] { Node(g, 0) }),
+				"no predicate: full closure is exclusive");
+
+			AssertSetEquals(new[] { 0 },
+				g.GetExclusiveDependencyClosure(new[] { Node(g, 0) },
+					poisonPredicate: m => m.PackageName == "/game/n1"),
+				"predicate poisons n1 and its downstream");
+		}
+
+		[TestMethod]
+		public void ExclusiveClosure_Poison_NeverTaintsSeed()
+		{
+			// Seed: 0.  0 -> 1, 0 -> 2.  Predicate matches the seed (0) and node 1.
+			// Seeds are immune, so 0 survives; 1 is poisoned; 2 stays exclusive.
+			var g = BuildGraph(3, hardEdges: new[] { (0, 1), (0, 2) });
+
+			AssertSetEquals(new[] { 0, 2 },
+				g.GetExclusiveDependencyClosure(new[] { Node(g, 0) },
+					poisonPredicate: m => m.PackageName == "/game/n0" || m.PackageName == "/game/n1"));
+		}
+
+		[TestMethod]
+		public void ExclusiveClosure_Poison_SharedDepOfPoisonedNodeIsExcluded()
+		{
+			// Seed: 0.  0 -> 1 -> 3;  0 -> 2 -> 3.  Node 3 is shared. Poison node 1.
+			// Taint propagates through the poisoned node to 3, so 3 drops even though it is also
+			// reachable via the clean node 2. 2 itself stays exclusive.
+			var g = BuildGraph(4, hardEdges: new[] { (0, 1), (1, 3), (0, 2), (2, 3) });
+
+			AssertSetEquals(new[] { 0, 2 },
+				g.GetExclusiveDependencyClosure(new[] { Node(g, 0) },
+					poisonPredicate: m => m.PackageName == "/game/n1"));
+		}
+
+		[TestMethod]
+		public void ExclusiveClosure_Poison_MatchesMultipleNodes()
+		{
+			// Seed: 0 with three independent children. Poison two of them by a shared name prefix test.
+			var g = BuildGraph(4, hardEdges: new[] { (0, 1), (0, 2), (0, 3) });
+
+			AssertSetEquals(new[] { 0, 3 },
+				g.GetExclusiveDependencyClosure(new[] { Node(g, 0) },
+					poisonPredicate: m => m.PackageName == "/game/n1" || m.PackageName == "/game/n2"));
+		}
+
+		[TestMethod]
+		public void ExclusiveClosure_Poison_NodeOutsideRHasNoEffect()
+		{
+			// Seed: 0.  0 -> 1.  Node 2 is not reachable from the seed; poisoning it changes nothing.
+			var g = BuildGraph(3, hardEdges: new[] { (0, 1) });
+
+			AssertSetEquals(new[] { 0, 1 },
+				g.GetExclusiveDependencyClosure(new[] { Node(g, 0) },
+					poisonPredicate: m => m.PackageName == "/game/n2"));
+		}
+
+		[TestMethod]
+		public void ExclusiveClosure_Poison_NullPredicateIsDefaultBehavior()
+		{
+			// Regression guard: passing a null predicate is identical to omitting it.
+			var g = BuildGraph(3, hardEdges: new[] { (0, 1), (1, 2) });
+			AssertSetEquals(new[] { 0, 1, 2 },
+				g.GetExclusiveDependencyClosure(new[] { Node(g, 0) }, poisonPredicate: null));
+		}
+
+		// ------------------------------------------------------------
 		// Complex multi-layer graphs
 		// ------------------------------------------------------------
 

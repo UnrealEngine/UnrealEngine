@@ -341,11 +341,18 @@ namespace AutomationScripts.Oplog
 		/// <param name="seeds">The input super-set. Duplicates are tolerated; all must belong to this graph.</param>
 		/// <param name="includeRuntimeDependencies">Match <see cref="GetDependencies"/>'s default (true).</param>
 		/// <param name="includeSoftDependencies">Follow soft package references as additional graph edges. Default false.</param>
+		/// <param name="poisonPredicate">
+		/// Optional taint hook. Any non-seed node in R for which this returns true is poisoned: it is added to
+		/// the initial taint set exactly like an external-entry node, so it — and everything reachable only
+		/// through it — is excluded from the result. Lets callers taint arbitrary packages by any metadata
+		/// (e.g. a name-regex exclusion list). Seeds are never poisoned even if the predicate matches them.
+		/// </param>
 		/// <returns>A new <see cref="HashSet{PackageNode}"/> containing the seeds plus all exclusive dependencies.</returns>
 		public HashSet<PackageNode> GetExclusiveDependencyClosure(
 			IEnumerable<PackageNode> seeds,
 			bool includeRuntimeDependencies = true,
-			bool includeSoftDependencies = false)
+			bool includeSoftDependencies = false,
+			Predicate<PackageMetadata>? poisonPredicate = null)
 		{
 			if (seeds == null)
 			{
@@ -392,6 +399,8 @@ namespace AutomationScripts.Oplog
 			// Step 2: seed taint set T with non-seed R-nodes that have a predecessor outside R.
 			// Direct external entry points are the only way an outside node can first enter R;
 			// Step 3 then handles all transitive cases by forward-propagating within R.
+			// A caller-supplied poisonPredicate seeds taint here too: a matching non-seed node is treated
+			// exactly like an external entry, so it and its exclusive sub-closure drop out of the result.
 			var taintMask = new BitArray(N);
 			var taintQueue = new Queue<int>();
 			for (int n = 0; n < N; n++)
@@ -401,7 +410,8 @@ namespace AutomationScripts.Oplog
 					continue;
 				}
 
-				if (HasExternalReferencer(n, reachMask, includeRuntimeDependencies, includeSoftDependencies))
+				if ((poisonPredicate != null && poisonPredicate(_data.Metadata[n]))
+					|| HasExternalReferencer(n, reachMask, includeRuntimeDependencies, includeSoftDependencies))
 				{
 					taintMask[n] = true;
 					taintQueue.Enqueue(n);
