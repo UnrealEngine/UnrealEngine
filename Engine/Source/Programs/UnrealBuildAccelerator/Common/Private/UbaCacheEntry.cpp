@@ -262,7 +262,7 @@ namespace uba
 	template<typename Container>
 	void CacheEntries::BuildInputsT(CacheEntry& entry, const Container& sortedInputs, bool populateShared, Vector<u8>& temp)
 	{
-		StackBinaryWriter<256*1024> rangeWriter;
+		StackBinaryWriterWithOverflow<256*1024> rangeWriter((sortedInputs.size() + 1) * 2 * 5);
 
 		auto g = MakeGuard([&]()
 			{
@@ -418,7 +418,7 @@ namespace uba
 	template<typename Container>
 	void CacheEntries::BuildRangesFromExcludedT(CacheEntry& entry, const Container& sortedExcludedInputs)
 	{
-		StackBinaryWriter<256*1024> rangeWriter;
+		StackBinaryWriterWithOverflow<256*1024> rangeWriter((sortedExcludedInputs.size() + 2) * 2 * 5);
 
 		auto g = MakeGuard([&]()
 			{

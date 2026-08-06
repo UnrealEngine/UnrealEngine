@@ -89,6 +89,14 @@ namespace uba
 		u8 buffer[Capacity];
 	};
 
+	template<u32 Capacity>
+	struct StackBinaryWriterWithOverflow : BinaryWriter
+	{
+		StackBinaryWriterWithOverflow(u64 worstCaseSize) : BinaryWriter(worstCaseSize <= Capacity ? buffer : new u8[worstCaseSize], 0, worstCaseSize <= Capacity ? u64(Capacity) : worstCaseSize) {}
+		~StackBinaryWriterWithOverflow() { if (m_begin != buffer) delete[] m_begin; }
+		u8 buffer[Capacity];
+	};
+
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 
 	struct BinaryReader

@@ -701,17 +701,26 @@ FileMappingHandle FileMapping_CreateFromFile(Logger& logger, FileHandle file, u3
 			return h;
 		}
 #else
-		if (lseek(fd, maxSize - 1, SEEK_SET) != maxSize - 1)
+		// Allocate the full range up front instead of growing the file sparse. Writes through the mapping
+		// allocate blocks at page-fault time, and on a full filesystem that fault is a SIGBUS with no error
+		// path; fallocate surfaces ENOSPC here instead. Extent reservation only - no zeroing, callers write
+		// the whole range anyway. Raw fallocate (not posix_fallocate) so filesystems without support fall
+		// back to the sparse grow instead of glibc's write-a-byte-per-block emulation
+		int res;
+		while ((res = fallocate(fd, 0, 0, maxSize)) == -1 && errno == EINTR) {}
+		if (res == -1 && (errno == EOPNOTSUPP || errno == ENOSYS))
 		{
-			logger.Error("lseek to %llu failed for %s: %s\n", maxSize - 1, hint, strerror(errno));
-			return h;
+			if (lseek(fd, maxSize - 1, SEEK_SET) != maxSize - 1)
+			{
+				logger.Error("lseek to %llu failed for %s: %s\n", maxSize - 1, hint, strerror(errno));
+				return h;
+			}
+			errno = 0;
+			res = write(fd, "", 1) == 1 ? 0 : -1;
 		}
-
-		errno = 0;
-		int res = write(fd, "", 1);
-		if (res != 1)
+		if (res == -1)
 		{
-			logger.Error("write one byte at %llu on fd %i (%s) failed (res: %i): %s\n", maxSize - 1, fd, hint, res, strerror(errno));
+			logger.Error("fallocate to %llu on fd %i failed for %s: %s\n", maxSize, fd, hint, strerror(errno));
 			return h;
 		}
 #endif
