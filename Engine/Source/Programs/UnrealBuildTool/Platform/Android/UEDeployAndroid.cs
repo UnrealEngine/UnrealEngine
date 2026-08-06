@@ -3161,11 +3161,6 @@ LD_HWASAN=1 exec $cmd";
 				Text.AppendLine(String.Format("\t\t\tandroid:maxAspectRatio=\"{0}\"", MaxAspectRatioString));
 			}
 			Text.AppendLine("\t             android:hasCode=\"true\">");
-			if (TargetSDKVersion >= 36)
-			{
-				// for now allow restricted resizability TODO: remove for 37
-				Text.AppendLine("\t\t<property android:name=\"android.window.PROPERTY_COMPAT_ALLOW_RESTRICTED_RESIZABILITY\" android:value=\"true\"/>");
-			}
 			// Quest gets the black base theme so the permission SplashActivity shows no 2D image; the compositor splash is the VR launch visual.
 			string SplashScreenTheme = bShowLaunchImage ? "@style/UnrealSplashTheme" : "@style/UnrealBaseTheme";
 			if (bShowLaunchImage || bEmitPermissionSplash)
