@@ -14,7 +14,7 @@
 #include "Compute/PrimitiveFactories/PCGPrimitiveFactoryISKMC.h"
 #include "Elements/PCGSkinnedMeshSpawner.h"
 #include "Elements/PCGSkinnedMeshSpawnerKernel.h"
-#include "InstanceDataPackers/PCGSkinnedMeshInstanceDataPackerBase.h"
+#include "InstanceDataPackers/PCGInstanceDataPackerBase.h"
 #include "MeshSelectors/PCGSkinnedMeshSelector.h"
 #include "Helpers/PCGActorHelpers.h"
 
@@ -298,7 +298,7 @@ void UPCGSkinnedMeshSpawnerDataProvider::CreatePrimitiveDescriptors(FPCGContext*
 		return;
 	}
 
-	const TOptional<TConstArrayView<FPCGAttributePropertyInputSelector>> AttributeSelectors = Settings->InstanceDataPackerParameters ? Settings->InstanceDataPackerParameters->GetAttributeSelectors() : TOptional<TConstArrayView<FPCGAttributePropertyInputSelector>>();
+	const TOptional<TConstArrayView<FPCGAttributePropertyInputSelector>> AttributeSelectors = Settings->InstancePackerParameters ? Settings->InstancePackerParameters->GetAttributeSelectors() : TOptional<TConstArrayView<FPCGAttributePropertyInputSelector>>();
 
 	if (AttributeSelectors.IsSet())
 	{

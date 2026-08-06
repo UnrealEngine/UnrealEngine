@@ -5,8 +5,10 @@
 #include "PCGSkinnedMeshInstanceDataPackerBase.h"
 #include "PCGSkinnedMeshInstanceDataPackerByRegex.generated.h"
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
 UCLASS(MinimalAPI, BlueprintType, ClassGroup = (Procedural))
-class UPCGSkinnedMeshInstanceDataPackerByRegex : public UPCGSkinnedMeshInstanceDataPackerBase
+class UE_DEPRECATED(6.0, "Use UPCGInstanceDataPackerByRegex instead.") UPCGSkinnedMeshInstanceDataPackerByRegex : public UPCGSkinnedMeshInstanceDataPackerBase
 {
 	GENERATED_BODY()
 
@@ -17,3 +19,5 @@ public:
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = InstanceDataPacker)
 	TArray<FString> RegexPatterns; 
 };
+
+PRAGMA_ENABLE_DEPRECATION_WARNINGS

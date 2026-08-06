@@ -8,7 +8,8 @@
 #include "Elements/PCGSkinnedMeshSpawner.h"
 #include "Elements/PCGSkinnedMeshSpawnerContext.h"
 #include "Elements/Metadata/PCGMetadataElementCommon.h"
-#include "MeshSelectors/PCGSkinnedMeshSelector.h"
+#include "MeshSelectors/PCGMeshDescriptorWrapper.h"
+#include "MeshSelectors/PCGMeshSelectorBase.h"
 #include "Metadata/PCGObjectPropertyOverride.h"
 #include "Metadata/PCGMetadataPartitionCommon.h"
 #include "Metadata/Accessors/PCGAttributeAccessorHelpers.h"
@@ -22,8 +23,8 @@
 namespace PCGSkinnedMeshSelector
 {
 	// Returns variation based on mesh, material overrides and reverse culling
-	FPCGSkinnedMeshInstanceList& GetInstanceList(
-		TArray<FPCGSkinnedMeshInstanceList>& InstanceLists,
+	FPCGMeshInstanceList& GetInstanceList(
+		TArray<FPCGMeshInstanceList>& InstanceLists,
 		const FPCGSoftSkinnedMeshComponentDescriptor& TemplateDescriptor,
 		TSoftObjectPtr<USkinnedAsset> Asset,
 		const TArray<TSoftObjectPtr<UMaterialInterface>>& MaterialOverrides,
@@ -31,21 +32,26 @@ namespace PCGSkinnedMeshSelector
 		const UPCGBasePointData* InPointData,
 		const int AttributePartitionIndex = INDEX_NONE)
 	{
-		for (FPCGSkinnedMeshInstanceList& InstanceList : InstanceLists)
+		for (FPCGMeshInstanceList& InstanceList : InstanceLists)
 		{
-			if (InstanceList.Descriptor.SkinnedAsset == Asset &&
-				// TODO: InstanceList.Descriptor.bReverseCulling == bReverseCulling &&
-				InstanceList.Descriptor.OverrideMaterials == MaterialOverrides &&
+			const FPCGSoftSkinnedMeshComponentDescriptor& Descriptor = InstanceList.GetDescriptor<FPCGSkinnedMeshDescriptorWrapper>();
+
+			if (Descriptor.SkinnedAsset == Asset &&
+				// TODO: Descriptor.bReverseCulling == bReverseCulling &&
+				Descriptor.OverrideMaterials == MaterialOverrides &&
 				InstanceList.AttributePartitionIndex == AttributePartitionIndex)
 			{
 				return InstanceList;
 			}
 		}
 
-		FPCGSkinnedMeshInstanceList& NewInstanceList = InstanceLists.Emplace_GetRef(TemplateDescriptor);
-		NewInstanceList.Descriptor.SkinnedAsset = Asset;
-		NewInstanceList.Descriptor.OverrideMaterials = MaterialOverrides;
-		// TODO: NewInstanceList.Descriptor.bReverseCulling = bReverseCulling;
+		FPCGMeshInstanceList& NewInstanceList = InstanceLists.Emplace_GetRef(TemplateDescriptor);
+
+		FPCGSoftSkinnedMeshComponentDescriptor& NewDescriptor = NewInstanceList.GetMutableDescriptor<FPCGSkinnedMeshDescriptorWrapper>();
+		NewDescriptor.SkinnedAsset = Asset;
+		NewDescriptor.OverrideMaterials = MaterialOverrides;
+		// TODO: NewDescriptor.bReverseCulling = bReverseCulling;
+
 		NewInstanceList.AttributePartitionIndex = AttributePartitionIndex;
 		NewInstanceList.PointData = InPointData;
 
@@ -66,7 +72,7 @@ bool UPCGSkinnedMeshSelector::SelectMeshInstances(
 	FPCGSkinnedMeshSpawnerContext& Context,
 	const UPCGSkinnedMeshSpawnerSettings* Settings,
 	const UPCGBasePointData* InPointData,
-	TArray<FPCGSkinnedMeshInstanceList>& OutMeshInstances,
+	TArray<FPCGMeshInstanceList>& OutMeshInstances,
 	UPCGBasePointData* OutPointData) const
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGSkinnedMeshSelector::SelectMeshInstances);
@@ -289,7 +295,7 @@ bool UPCGSkinnedMeshSelector::SelectMeshInstances(
 						}
 
 						const int64 InMetadataEntry = InMetadataEntryRange[PointIndex];
-						FPCGSkinnedMeshInstanceList& InstanceList = PCGSkinnedMeshSelector::GetInstanceList(
+						FPCGMeshInstanceList& InstanceList = PCGSkinnedMeshSelector::GetInstanceList(
 							OutMeshInstances,
 							CurrentPartitionDescriptor,
 							CurrentPartitionDescriptor.SkinnedAsset,
@@ -299,18 +305,16 @@ bool UPCGSkinnedMeshSelector::SelectMeshInstances(
 							PartitionIndex
 						);
 
-						FPCGSkinnedMeshInstance Instance;
-						// AnimationIndex is the per-point animation sequence index; INDEX_NONE means no explicit selection.
-						Instance.AnimationIndex = Context.PointAnimationValues.IsValidIndex(PointIndex) ? Context.PointAnimationValues[PointIndex] : INDEX_NONE;
-						Instance.Transform = InTransform;
+						InstanceList.Instances.Emplace(InTransform);
+						InstanceList.InstancesIndices.Emplace(PointIndex);
 
-						InstanceList.Instances.Emplace(Instance);
-						InstanceList.InstancePointIndices.Emplace(PointIndex);
+						// The animation index is the per-point sequence index; INDEX_NONE means no explicit selection.
+						InstanceList.AnimationIndices.Emplace(Context.PointAnimationValues.IsValidIndex(PointIndex) ? Context.PointAnimationValues[PointIndex] : INDEX_NONE);
 					}
 				}
 				else
 				{
-					FPCGSkinnedMeshInstanceList& InstanceList = PCGSkinnedMeshSelector::GetInstanceList(
+					FPCGMeshInstanceList& InstanceList = PCGSkinnedMeshSelector::GetInstanceList(
 						OutMeshInstances,
 						CurrentPartitionDescriptor,
 						CurrentPartitionDescriptor.SkinnedAsset,
@@ -320,10 +324,11 @@ bool UPCGSkinnedMeshSelector::SelectMeshInstances(
 						PartitionIndex
 					);
 
-					check(InstanceList.Instances.Num() == InstanceList.InstancePointIndices.Num());
+					check(InstanceList.Instances.Num() == InstanceList.InstancesIndices.Num());
 					const int32 InstanceOffset = InstanceList.Instances.Num();
 					InstanceList.Instances.Reserve(InstanceOffset + PointIndices.Num());
-					InstanceList.InstancePointIndices.Reserve(InstanceOffset + PointIndices.Num());
+					InstanceList.InstancesIndices.Reserve(InstanceOffset + PointIndices.Num());
+					InstanceList.AnimationIndices.Reserve(InstanceOffset + PointIndices.Num());
 
 					for (int32 PointIndex : PointIndices)
 					{
@@ -335,13 +340,11 @@ bool UPCGSkinnedMeshSelector::SelectMeshInstances(
 							continue;
 						}
 
-						FPCGSkinnedMeshInstance Instance;
-						// AnimationIndex is the per-point animation sequence index; INDEX_NONE means no explicit selection.
-						Instance.AnimationIndex = Context.PointAnimationValues.IsValidIndex(PointIndex) ? Context.PointAnimationValues[PointIndex] : INDEX_NONE;
-						Instance.Transform = InTransform;
+						InstanceList.Instances.Emplace(InTransform);
+						InstanceList.InstancesIndices.Emplace(PointIndex);
 
-						InstanceList.Instances.Emplace(Instance);
-						InstanceList.InstancePointIndices.Emplace(PointIndex);
+						// The animation index is the per-point sequence index; INDEX_NONE means no explicit selection.
+						InstanceList.AnimationIndices.Emplace(Context.PointAnimationValues.IsValidIndex(PointIndex) ? Context.PointAnimationValues[PointIndex] : INDEX_NONE);
 					}
 				}
 			};
@@ -369,6 +372,7 @@ bool UPCGSkinnedMeshSelector::SelectMeshInstances(
 	return CurrentPartitionIndex == Context.AttributeOverridePartition.Num();
 }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 // deprecated
 bool UPCGSkinnedMeshSelector::SelectInstances(
 	FPCGSkinnedMeshSpawnerContext& Context,
@@ -377,7 +381,30 @@ bool UPCGSkinnedMeshSelector::SelectInstances(
 	TArray<FPCGSkinnedMeshInstanceList>& OutMeshInstances,
 	UPCGPointData* OutPointData) const
 {
-	return SelectMeshInstances(Context, Settings, InPointData, OutMeshInstances, OutPointData);
+	TArray<FPCGMeshInstanceList> MeshInstances;
+	const bool bIsDone = SelectMeshInstances(Context, Settings, InPointData, MeshInstances, OutPointData);
+
+	OutMeshInstances.Reserve(OutMeshInstances.Num() + MeshInstances.Num());
+
+	for (const FPCGMeshInstanceList& MeshInstanceList : MeshInstances)
+	{
+		FPCGSkinnedMeshInstanceList& ConvertedInstanceList = OutMeshInstances.Emplace_GetRef(MeshInstanceList.GetDescriptor<FPCGSkinnedMeshDescriptorWrapper>());
+		ConvertedInstanceList.AttributePartitionIndex = MeshInstanceList.AttributePartitionIndex;
+		ConvertedInstanceList.PointData = MeshInstanceList.PointData;
+		ConvertedInstanceList.InstancePointIndices = MeshInstanceList.InstancesIndices;
+
+		ConvertedInstanceList.Instances.Reserve(MeshInstanceList.Instances.Num());
+
+		for (int32 InstanceIndex = 0; InstanceIndex < MeshInstanceList.Instances.Num(); ++InstanceIndex)
+		{
+			FPCGSkinnedMeshInstance& Instance = ConvertedInstanceList.Instances.Emplace_GetRef();
+			Instance.Transform = MeshInstanceList.Instances[InstanceIndex];
+			Instance.AnimationIndex = MeshInstanceList.AnimationIndices.IsValidIndex(InstanceIndex) ? MeshInstanceList.AnimationIndices[InstanceIndex] : INDEX_NONE;
+		}
+	}
+
+	return bIsDone;
 }
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 #undef LOCTEXT_NAMESPACE

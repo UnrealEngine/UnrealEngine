@@ -12,6 +12,8 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGSkinnedMeshInstanceDataPackerBase)
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
 void UPCGSkinnedMeshInstanceDataPackerBase::PackInstances_Implementation(FPCGContext& Context, const UPCGSpatialData* InSpatialData, const FPCGSkinnedMeshInstanceList& InstanceList, FPCGSkinnedMeshPackedCustomData& OutPackedCustomData) const
 {
 	PCGE_LOG_C(Error, GraphAndLog, &Context, NSLOCTEXT("PCGSkinnedMeshInstanceDataPackerBase", "SkinnedMeshInstanceDataPackerBaseFailed", "Unable to execute SkinnedMeshInstanceDataPacker pure virtual base function, override the PackInstances function or use a default implementation."));
@@ -325,3 +327,5 @@ void UPCGSkinnedMeshInstanceDataPackerBase::PackCustomDataFromAccessors(const FP
 		}
 	}
 }
+
+PRAGMA_ENABLE_DEPRECATION_WARNINGS

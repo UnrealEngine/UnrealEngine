@@ -12,6 +12,8 @@
 class UPCGSkinnedMeshInstanceDataPackerBase;
 class UPCGSkinnedMeshSelector;
 class UPCGSpatialData;
+struct FPCGMeshInstanceList;
+struct FPCGPackedCustomData;
 struct FPCGSkinnedMeshInstanceList;
 struct FPCGSkinnedMeshPackedCustomData;
 struct FPCGSkinnedMeshSpawnerContext;
@@ -48,25 +50,12 @@ public:
 	// ~End UObject interface
 #endif
 
-	UFUNCTION(BlueprintCallable, Category = Settings)
-	UE_API void SetInstancePackerType(TSubclassOf<UPCGSkinnedMeshInstanceDataPackerBase> InInstancePackerType);
-
 public:
 	UPROPERTY(BlueprintReadOnly, VisibleAnywhere, Instanced, Category = MeshSelector)
 	TObjectPtr<UPCGSkinnedMeshSelector> MeshSelectorParameters;
 
-	/**
-	 * Defines the method of custom data packing for spawned anim bank meshes. Note, Rotators are treated as 3 floats, while Quaternions are
-	 * treated as 4 floats. You can see an attribute's type in the 'Attribute List View' window, and use an 'Attribute Cast' node to cast to the desired type.
-	 */
-	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = InstanceDataPacker)
-	TSubclassOf<UPCGSkinnedMeshInstanceDataPackerBase> InstanceDataPackerType;
-
-	UPROPERTY(BlueprintReadOnly, VisibleAnywhere, Instanced, Category = InstanceDataPacker)
-	TObjectPtr<UPCGSkinnedMeshInstanceDataPackerBase> InstanceDataPackerParameters = nullptr;
-
 protected:
-	void RefreshInstancePacker();
+	void MigrateLegacyInstancePacker();
 
 public:
 	// Deprecated section
@@ -74,6 +63,16 @@ public:
 	UE_DEPRECATED(6.0, "SkinnedMeshComponentPropertyOverrides has been deprecated. Use ComponentPropertyOverrides instead.")
 	UPROPERTY(BlueprintReadWrite, Category = Settings, meta = (DeprecatedProperty, DeprecationMessage = "SkinnedMeshComponentPropertyOverrides has been deprecated. Use ComponentPropertyOverrides instead."))
 	TArray<FPCGObjectPropertyOverrideDescription> SkinnedMeshComponentPropertyOverrides;
+
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	UE_DEPRECATED(6.0, "Use InstancePackerType instead.")
+	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Use InstancePackerType instead."))
+	TSubclassOf<UPCGSkinnedMeshInstanceDataPackerBase> InstanceDataPackerType;
+
+	UE_DEPRECATED(6.0, "Use InstancePackerParameters instead.")
+	UPROPERTY(Instanced, meta = (DeprecatedProperty, DeprecationMessage = "Use InstancePackerParameters instead."))
+	TObjectPtr<UPCGSkinnedMeshInstanceDataPackerBase> InstanceDataPackerParameters;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 };
 
 class FPCGSkinnedMeshSpawnerElement : public IPCGElement
@@ -91,9 +90,19 @@ protected:
 
 	UE_API void SpawnSkinnedMeshInstances(
 		FPCGSkinnedMeshSpawnerContext* Context,
+		const FPCGMeshInstanceList& InstanceList,
+		AActor* TargetActor,
+		const FPCGPackedCustomData* InPackedCustomData) const;
+
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	/** Converts to the shared types and forwards to the FPCGMeshInstanceList form. */
+	UE_DEPRECATED(6.0, "Call SpawnSkinnedMeshInstances with FPCGMeshInstanceList and FPCGPackedCustomData")
+	UE_API void SpawnSkinnedMeshInstances(
+		FPCGSkinnedMeshSpawnerContext* Context,
 		const FPCGSkinnedMeshInstanceList& InstanceList,
 		AActor* TargetActor,
 		const FPCGSkinnedMeshPackedCustomData* InPackedCustomData) const;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 };
 
 #undef UE_API

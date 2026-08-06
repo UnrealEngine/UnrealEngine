@@ -79,6 +79,10 @@ struct FPCGMeshInstanceList
 	UPROPERTY()
 	TArray<float> CustomPrimitiveData;
 
+	/** Per-instance sequence index into the descriptor's transform provider, kept in lockstep with Instances. INDEX_NONE means no explicit selection. */
+	UPROPERTY()
+	TArray<int32> AnimationIndices;
+
 	// Deprecated section
 	UE_DEPRECATED(6.0, "Use DescriptorWrapper instead.")
 	FPCGSoftISMComponentDescriptor Descriptor;

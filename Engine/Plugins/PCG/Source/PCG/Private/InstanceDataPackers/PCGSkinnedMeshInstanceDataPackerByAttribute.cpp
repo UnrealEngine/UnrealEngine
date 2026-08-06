@@ -14,6 +14,8 @@
 
 #define LOCTEXT_NAMESPACE "PCGSkinnedMeshInstanceDataPackerByAttribute"
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
 #if WITH_EDITOR
 void UPCGSkinnedMeshInstanceDataPackerByAttribute::PostLoad()
 {
@@ -93,3 +95,5 @@ TOptional<TConstArrayView<FPCGAttributePropertyInputSelector>> UPCGSkinnedMeshIn
 }
 
 #undef LOCTEXT_NAMESPACE
+
+PRAGMA_ENABLE_DEPRECATION_WARNINGS

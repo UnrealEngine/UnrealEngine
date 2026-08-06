@@ -61,9 +61,6 @@ public:
 	UFUNCTION(BlueprintCallable, Category = Settings)
 	UE_API void SetMeshSelectorType(TSubclassOf<UPCGMeshSelectorBase> InMeshSelectorType);
 
-	UFUNCTION(BlueprintCallable, Category = Settings)
-	UE_API void SetInstancePackerType(TSubclassOf<UPCGInstanceDataPackerBase> InInstancePackerType);
-
 public:
 	/** Defines the method of mesh selection per input data */
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, NoClear, Category = MeshSelector)
@@ -75,16 +72,6 @@ public:
 	/** Allows PCG to make some changes on the descriptors as situation arises (using ISM instead of HISM for nanite meshes, etc.) */
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = MeshSelector)
 	bool bAllowDescriptorChanges = true;
-
-	/**
-	 * Defines the method of custom data packing for spawned (H)ISMCs. Note, Rotators are treated as 3 floats, while Quaternions are
-	 * treated as 4 floats. You can see an attribute's type in the 'Attribute List View' window, and use an 'Attribute Cast' node to cast to the desired type.
-	 */
-	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = InstanceDataPacker)
-	TSubclassOf<UPCGInstanceDataPackerBase> InstanceDataPackerType;
-
-	UPROPERTY(BlueprintReadOnly, VisibleAnywhere, Instanced, Category = InstanceDataPacker)
-	TObjectPtr<UPCGInstanceDataPackerBase> InstanceDataPackerParameters = nullptr;
 
 	/** Attribute name to store mesh SoftObjectPaths inside if the output pin is connected. Note: Will overwrite existing data if the attribute name already exists. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings)
@@ -103,7 +90,6 @@ protected:
 	int32 CullingCellSize = 2048;
 
 	UE_API void RefreshMeshSelector();
-	UE_API void RefreshInstancePacker();
 
 public:
 	// Deprecated section
@@ -111,6 +97,14 @@ public:
 	UE_DEPRECATED(6.0, "StaticMeshComponentPropertyOverrides has been deprecated. Use ComponentPropertyOverrides instead.")
 	UPROPERTY(BlueprintReadWrite, Category = Settings, meta = (DeprecatedProperty, DeprecationMessage = "StaticMeshComponentPropertyOverrides has been deprecated. Use ComponentPropertyOverrides instead."))
 	TArray<FPCGObjectPropertyOverrideDescription> StaticMeshComponentPropertyOverrides;
+
+	UE_DEPRECATED(6.0, "Use InstancePackerType instead.")
+	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Use InstancePackerType instead."))
+	TSubclassOf<UPCGInstanceDataPackerBase> InstanceDataPackerType;
+
+	UE_DEPRECATED(6.0, "Use InstancePackerParameters instead.")
+	UPROPERTY(Instanced, meta = (DeprecatedProperty, DeprecationMessage = "Use InstancePackerParameters instead."))
+	TObjectPtr<UPCGInstanceDataPackerBase> InstanceDataPackerParameters;
 };
 
 class FPCGStaticMeshSpawnerElement : public IPCGElement
@@ -124,7 +118,7 @@ protected:
 	UE_API virtual bool PrepareDataInternal(FPCGContext* Context) const override;
 	UE_API virtual bool ExecuteInternal(FPCGContext* Context) const override;
 	UE_API virtual void AbortInternal(FPCGContext* Context) const override;
-	UE_API void SpawnStaticMeshInstances(FPCGStaticMeshSpawnerContext* Context, const FPCGStaticMeshSpawnerContext::FPackedInstanceListData& InstanceListData, const FPCGMeshInstanceList& InstanceList, const FPCGPackedCustomData* InPackedCustomData) const;
+	UE_API void SpawnStaticMeshInstances(FPCGStaticMeshSpawnerContext* Context, const FPCGMeshSpawnerContextBase::FPackedInstanceListData& InstanceListData, const FPCGMeshInstanceList& InstanceList, const FPCGPackedCustomData* InPackedCustomData) const;
 	virtual bool SupportsBasePointDataInputs(FPCGContext* InContext) const { return true; }
 	UE_API virtual EPCGDataOverridePhase GetDataOverridePhase() const override;
 };

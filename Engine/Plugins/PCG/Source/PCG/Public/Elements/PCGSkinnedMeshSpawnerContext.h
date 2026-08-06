@@ -13,18 +13,6 @@ class UPCGSpatialData;
 
 struct FPCGSkinnedMeshSpawnerContext : public FPCGMeshSpawnerContextBase
 {
-	struct FPackedInstanceListData
-	{
-		FPackedInstanceListData();
-		~FPackedInstanceListData();
-		AActor* TargetActor = nullptr;
-		const UPCGSpatialData* SpatialData = nullptr;
-		TArray<FPCGSkinnedMeshInstanceList> MeshInstances;
-		TArray<FPCGSkinnedMeshPackedCustomData> PackedCustomData;
-	};
-
-	TArray<FPackedInstanceListData> MeshInstancesData;
-
 	// Used for mesh property overrides
 	TArray<FPCGSoftSkinnedMeshComponentDescriptor> OverriddenDescriptors;
 

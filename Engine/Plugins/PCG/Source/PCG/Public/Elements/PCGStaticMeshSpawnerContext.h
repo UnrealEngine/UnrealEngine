@@ -9,8 +9,6 @@
 
 #include "PCGStaticMeshSpawnerContext.generated.h"
 
-#define UE_API PCG_API
-
 class AActor;
 class UPCGSpatialData;
 
@@ -24,20 +22,6 @@ USTRUCT(BlueprintType)
 struct FPCGStaticMeshSpawnerContext : public FPCGMeshSpawnerContextBase
 {
 	GENERATED_BODY()
-
-	struct FPackedInstanceListData
-	{
-		UE_API FPackedInstanceListData();
-		UE_API ~FPackedInstanceListData();
-		AActor* TargetActor = nullptr;
-		const UPCGSpatialData* SpatialData = nullptr;
-		TArray<FPCGMeshInstanceList> MeshInstances;
-		TArray<FPCGPackedCustomData> PackedCustomData;
-		FPCGCrc DataCrc;
-		bool bSkippedDueToReuse = false;
-	};
-
-	TArray<FPackedInstanceListData> MeshInstancesData;
 
 	// Used in weighted selector
 	TArray<TArray<FPCGMeshInstanceList>> WeightedMeshInstances;
@@ -66,5 +50,3 @@ struct FPCGStaticMeshSpawnerContext : public FPCGMeshSpawnerContextBase
 
 	PCG_API virtual void ResetInputIterationData() override;
 };
-
-#undef UE_API

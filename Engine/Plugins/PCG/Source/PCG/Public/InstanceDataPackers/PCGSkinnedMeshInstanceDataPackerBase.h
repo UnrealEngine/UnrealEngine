@@ -15,8 +15,10 @@ struct FPCGAttributePropertyInputSelector;
 struct FPCGContext;
 struct FPCGSkinnedMeshInstanceList;
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
 USTRUCT(BlueprintType)
-struct FPCGSkinnedMeshPackedCustomData
+struct UE_DEPRECATED(6.0, "Use FPCGPackedCustomData instead.") FPCGSkinnedMeshPackedCustomData
 {
 	GENERATED_BODY()
 
@@ -31,7 +33,7 @@ struct FPCGSkinnedMeshPackedCustomData
 };
 
 UCLASS(MinimalAPI, Abstract, BlueprintType, Blueprintable, ClassGroup = (Procedural))
-class UPCGSkinnedMeshInstanceDataPackerBase : public UObject 
+class UE_DEPRECATED(6.0, "Use UPCGInstanceDataPackerBase instead.") UPCGSkinnedMeshInstanceDataPackerBase : public UObject
 {
 	GENERATED_BODY()
 
@@ -62,5 +64,7 @@ public:
 	/** Returns a list of all attribute selectors that will be packed, if they can be statically determined (prior to execution). */
 	virtual TOptional<TConstArrayView<FPCGAttributePropertyInputSelector>> GetAttributeSelectors() const { return {}; }
 };
+
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 #undef UE_API

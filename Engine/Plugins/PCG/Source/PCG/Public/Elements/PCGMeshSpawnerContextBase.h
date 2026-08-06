@@ -3,14 +3,19 @@
 #pragma once
 
 #include "PCGContext.h"
+#include "PCGCrc.h"
 #include "Async/PCGAsyncLoadingContext.h"
+#include "InstanceDataPackers/PCGInstanceDataPackerBase.h"
 #include "MeshSelectors/PCGMeshMaterialOverrideHelper.h"
+#include "MeshSelectors/PCGMeshSelectorBase.h"
 #include "Metadata/PCGMetadataCommon.h"
 
 #include "PCGMeshSpawnerContextBase.generated.h"
 
+class AActor;
 class UObject;
 class UPCGBasePointData;
+class UPCGSpatialData;
 
 /** Shared base context for mesh spawners. */
 USTRUCT(BlueprintType)
@@ -20,6 +25,23 @@ struct FPCGMeshSpawnerContextBase : public FPCGContext
 #endif
 {
 	GENERATED_BODY()
+
+public:
+	/** Instance lists and their packed custom data for one input. */
+	struct FPackedInstanceListData
+	{
+		PCG_API FPackedInstanceListData();
+		PCG_API ~FPackedInstanceListData();
+
+		AActor* TargetActor = nullptr;
+		const UPCGSpatialData* SpatialData = nullptr;
+		TArray<FPCGMeshInstanceList> MeshInstances;
+		TArray<FPCGPackedCustomData> PackedCustomData;
+		FPCGCrc DataCrc;
+		bool bSkippedDueToReuse = false;
+	};
+
+	TArray<FPackedInstanceListData> MeshInstancesData;
 
 public:
 	PCG_API virtual void ResetInputIterationData();

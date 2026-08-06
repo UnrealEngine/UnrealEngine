@@ -292,7 +292,7 @@ bool UPCGStaticMeshSpawnerKernel::PerformStaticValidation()
 
 	// Currently instance packers must be able to specify a full list of attribute names upfront, to build the attribute table at compile time.
 	// TODO: We should be able to augment a static attribute table with new attributes at execution time, which will allow other types like regex.
-	if (SMSettings->InstanceDataPackerParameters && !SMSettings->InstanceDataPackerParameters->GetAttributeNames(/*OutNames=*/nullptr))
+	if (SMSettings->InstancePackerParameters && !SMSettings->InstancePackerParameters->GetAttributeNames(/*OutNames=*/nullptr))
 	{
 #if PCG_KERNEL_LOGGING_ENABLED
 		AddStaticLogEntry(LOCTEXT("InvalidInstancePacker", "Selected instance packer does not support GPU execution."), EPCGKernelLogVerbosity::Error);

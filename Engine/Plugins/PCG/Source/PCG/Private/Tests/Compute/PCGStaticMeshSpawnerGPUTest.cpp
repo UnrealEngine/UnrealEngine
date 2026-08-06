@@ -474,7 +474,7 @@ bool FPCGStaticMeshSpawnerGPUInstancePackerTest::RunTest(const FString& Paramete
 	CastChecked<UPCGMeshSelectorWeighted>(SpawnerSettings->MeshSelectorParameters)->MeshEntries.Emplace(TSoftObjectPtr<UStaticMesh>(FSoftObjectPath(CubePath)), /*InWeight=*/1);
 
 	SpawnerSettings->SetInstancePackerType(UPCGInstanceDataPackerByAttribute::StaticClass());
-	UPCGInstanceDataPackerByAttribute* Packer = CastChecked<UPCGInstanceDataPackerByAttribute>(SpawnerSettings->InstanceDataPackerParameters);
+	UPCGInstanceDataPackerByAttribute* Packer = CastChecked<UPCGInstanceDataPackerByAttribute>(SpawnerSettings->InstancePackerParameters);
 	for (const TCHAR* AttributeName : { TEXT("PackA"), TEXT("PackB"), TEXT("PackC") })
 	{
 		FPCGAttributePropertyInputSelector& Selector = Packer->AttributeSelectors.AddDefaulted_GetRef();

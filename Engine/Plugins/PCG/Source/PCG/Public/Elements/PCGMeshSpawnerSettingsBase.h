@@ -8,6 +8,7 @@
 #include "PCGMeshSpawnerSettingsBase.generated.h"
 
 class AActor;
+class UPCGInstanceDataPackerBase;
 
 /** Shared base for mesh spawner settings. */
 UCLASS(MinimalAPI, Abstract, BlueprintType, ClassGroup = (Procedural))
@@ -26,6 +27,24 @@ public:
 protected:
 	virtual TArray<FPCGPinProperties> OutputPinProperties() const override { return Super::DefaultPointOutputPinProperties(); }
 	// ~End UPCGSettings interface
+
+public:
+	UFUNCTION(BlueprintCallable, Category = Settings)
+	PCG_API void SetInstancePackerType(TSubclassOf<UPCGInstanceDataPackerBase> InInstancePackerType);
+
+	/**
+	 * Defines the method of custom data packing for the spawned instances. Note, Rotators are treated as 3 floats, while Quaternions are
+	 * treated as 4 floats. You can see an attribute's type in the 'Attribute List View' window, and use an 'Attribute Cast' node to cast to the desired type.
+	 */
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = InstanceDataPacker)
+	TSubclassOf<UPCGInstanceDataPackerBase> InstancePackerType;
+
+	UPROPERTY(BlueprintReadOnly, VisibleAnywhere, Instanced, Category = InstanceDataPacker)
+	TObjectPtr<UPCGInstanceDataPackerBase> InstancePackerParameters = nullptr;
+
+protected:
+	/** Recreates InstancePackerParameters to match InstancePackerType, discarding any previous instance. */
+	PCG_API void RefreshInstancePacker();
 
 public:
 	/**

@@ -7,8 +7,10 @@
 
 #include "PCGSkinnedMeshInstanceDataPackerByAttribute.generated.h"
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
 UCLASS(MinimalAPI, BlueprintType, ClassGroup = (Procedural))
-class UPCGSkinnedMeshInstanceDataPackerByAttribute : public UPCGSkinnedMeshInstanceDataPackerBase
+class UE_DEPRECATED(6.0, "Use UPCGInstanceDataPackerByAttribute instead.") UPCGSkinnedMeshInstanceDataPackerByAttribute : public UPCGSkinnedMeshInstanceDataPackerBase
 {
 	GENERATED_BODY()
 
@@ -26,3 +28,5 @@ public:
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = InstanceDataPacker)
 	TArray<FPCGAttributePropertyInputSelector> AttributeSelectors;
 };
+
+PRAGMA_ENABLE_DEPRECATION_WARNINGS

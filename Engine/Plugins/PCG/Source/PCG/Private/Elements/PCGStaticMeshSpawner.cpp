@@ -515,7 +515,7 @@ bool FPCGStaticMeshSpawnerElement::PrepareDataInternal(FPCGContext* InContext) c
 
 			if (bGenerateOutput || !Context->bCurrentDataSkippedDueToReuse)
 			{
-				FPCGStaticMeshSpawnerContext::FPackedInstanceListData& InstanceListData = Context->MeshInstancesData.Emplace_GetRef();
+				FPCGMeshSpawnerContextBase::FPackedInstanceListData& InstanceListData = Context->MeshInstancesData.Emplace_GetRef();
 				InstanceListData.TargetActor = TargetActor;
 				InstanceListData.SpatialData = PointData;
 				InstanceListData.DataCrc = DataCrc;
@@ -555,11 +555,11 @@ bool FPCGStaticMeshSpawnerElement::PrepareDataInternal(FPCGContext* InContext) c
 				PackedCustomData.SetNum(MeshInstances.Num());
 			}
 
-			if (Settings->InstanceDataPackerParameters)
+			if (Settings->InstancePackerParameters)
 			{
 				for (int32 InstanceListIndex = 0; InstanceListIndex < MeshInstances.Num(); ++InstanceListIndex)
 				{
-					Settings->InstanceDataPackerParameters->PackInstances(*Context, Context->CurrentPointData, MeshInstances[InstanceListIndex], PackedCustomData[InstanceListIndex]);
+					Settings->InstancePackerParameters->PackInstances(*Context, Context->CurrentPointData, MeshInstances[InstanceListIndex], PackedCustomData[InstanceListIndex]);
 				}
 			}
 		}
@@ -580,7 +580,7 @@ bool FPCGStaticMeshSpawnerElement::PrepareDataInternal(FPCGContext* InContext) c
 	if (Context->CurrentInputIndex == Inputs.Num() && !AsyncLoadingContext->WasLoadRequested() && !Context->MeshInstancesData.IsEmpty() && !Settings->bSynchronousLoad)
 	{
 		TArray<FSoftObjectPath> ObjectsToLoad;
-		for (const FPCGStaticMeshSpawnerContext::FPackedInstanceListData& InstanceData : Context->MeshInstancesData)
+		for (const FPCGMeshSpawnerContextBase::FPackedInstanceListData& InstanceData : Context->MeshInstancesData)
 		{
 			for (const FPCGMeshInstanceList& MeshInstanceList : InstanceData.MeshInstances)
 			{
@@ -625,7 +625,7 @@ bool FPCGStaticMeshSpawnerElement::ExecuteInternal(FPCGContext* InContext) const
 
 	while(!Context->MeshInstancesData.IsEmpty())
 	{
-		const FPCGStaticMeshSpawnerContext::FPackedInstanceListData& InstanceList = Context->MeshInstancesData.Last();
+		const FPCGMeshSpawnerContextBase::FPackedInstanceListData& InstanceList = Context->MeshInstancesData.Last();
 		check(InstanceList.bSkippedDueToReuse || InstanceList.MeshInstances.Num() == InstanceList.PackedCustomData.Num());
 
 		const bool bTargetActorValid = (InstanceList.TargetActor && IsValid(InstanceList.TargetActor));
@@ -735,7 +735,7 @@ bool FPCGStaticMeshSpawnerElement::CanExecuteOnlyOnMainThread(FPCGContext* Conte
 	return !Context || Context->CurrentPhase == EPCGExecutionPhase::Execute || Context->CurrentPhase == EPCGExecutionPhase::PrepareData;
 }
 
-void FPCGStaticMeshSpawnerElement::SpawnStaticMeshInstances(FPCGStaticMeshSpawnerContext* Context, const FPCGStaticMeshSpawnerContext::FPackedInstanceListData& InstanceListData, const FPCGMeshInstanceList& InstanceList, const FPCGPackedCustomData* InPackedCustomData) const
+void FPCGStaticMeshSpawnerElement::SpawnStaticMeshInstances(FPCGStaticMeshSpawnerContext* Context, const FPCGMeshSpawnerContextBase::FPackedInstanceListData& InstanceListData, const FPCGMeshInstanceList& InstanceList, const FPCGPackedCustomData* InPackedCustomData) const
 {
 	// Populate the (H)ISM from the previously prepared entries
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGStaticMeshSpawnerElement::Execute::PopulateISMs);
@@ -958,13 +958,13 @@ void UPCGStaticMeshSpawnerSettings::PostLoad()
 		MeshSelectorParameters->SetFlags(Flags);
 	}
 
-	if (!InstanceDataPackerParameters)
+	if (!InstancePackerParameters)
 	{
 		RefreshInstancePacker();
 	}
 	else
 	{
-		InstanceDataPackerParameters->SetFlags(Flags);
+		InstancePackerParameters->SetFlags(Flags);
 	}
 
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
@@ -987,7 +987,7 @@ void UPCGStaticMeshSpawnerSettings::PostEditChangeProperty(FPropertyChangedEvent
 		{
 			RefreshMeshSelector();
 		} 
-		else if (PropertyName == GET_MEMBER_NAME_CHECKED(UPCGStaticMeshSpawnerSettings, InstanceDataPackerType))
+		else if (PropertyName == GET_MEMBER_NAME_CHECKED(UPCGMeshSpawnerSettingsBase, InstancePackerType))
 		{
 			RefreshInstancePacker();
 		}
@@ -1026,19 +1026,6 @@ void UPCGStaticMeshSpawnerSettings::SetMeshSelectorType(TSubclassOf<UPCGMeshSele
 	}
 }
 
-void UPCGStaticMeshSpawnerSettings::SetInstancePackerType(TSubclassOf<UPCGInstanceDataPackerBase> InInstancePackerType) 
-{
-	if (!InstanceDataPackerParameters || InInstancePackerType != InstanceDataPackerType)
-	{
-		if (InInstancePackerType != InstanceDataPackerType)
-		{
-			InstanceDataPackerType = InInstancePackerType;
-		}
-		
-		RefreshInstancePacker();
-	}
-}
-
 void UPCGStaticMeshSpawnerSettings::RefreshMeshSelector()
 {
 	if (MeshSelectorType)
@@ -1062,32 +1049,5 @@ void UPCGStaticMeshSpawnerSettings::RefreshMeshSelector()
 		MeshSelectorParameters = nullptr;
 	}
 }
-
-void UPCGStaticMeshSpawnerSettings::RefreshInstancePacker()
-{
-	if (InstanceDataPackerType)
-	{
-		ensure(IsInGameThread());
-
-		if (InstanceDataPackerParameters)
-		{
-#if WITH_EDITOR
-			InstanceDataPackerParameters->Rename(nullptr, GetTransientPackage(), REN_DontCreateRedirectors);
-#endif
-			InstanceDataPackerParameters->MarkAsGarbage();
-			InstanceDataPackerParameters = nullptr;
-		}
-
-		const EObjectFlags Flags = GetMaskedFlags(RF_PropagateToSubObjects);
-		InstanceDataPackerParameters = NewObject<UPCGInstanceDataPackerBase>(this, InstanceDataPackerType, NAME_None, Flags);
-	}
-	else
-	{
-		InstanceDataPackerParameters = nullptr;
-	}
-}
-
-FPCGStaticMeshSpawnerContext::FPackedInstanceListData::FPackedInstanceListData() = default;
-FPCGStaticMeshSpawnerContext::FPackedInstanceListData::~FPackedInstanceListData() = default;
 
 #undef LOCTEXT_NAMESPACE

@@ -13,6 +13,8 @@
 
 #define LOCTEXT_NAMESPACE "PCGSkinnedMeshInstanceDataPackerByRegex"
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
 void UPCGSkinnedMeshInstanceDataPackerByRegex::PackInstances_Implementation(FPCGContext& Context, const UPCGSpatialData* InSpatialData, const FPCGSkinnedMeshInstanceList& InstanceList, FPCGSkinnedMeshPackedCustomData& OutPackedCustomData) const
 {
 	if (!InSpatialData || !InSpatialData->Metadata)
@@ -68,3 +70,5 @@ void UPCGSkinnedMeshInstanceDataPackerByRegex::PackInstances_Implementation(FPCG
 }
 
 #undef LOCTEXT_NAMESPACE
+
+PRAGMA_ENABLE_DEPRECATION_WARNINGS

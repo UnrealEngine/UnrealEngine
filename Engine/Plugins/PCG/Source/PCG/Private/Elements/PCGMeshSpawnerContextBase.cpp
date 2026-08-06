@@ -2,6 +2,9 @@
 
 #include "Elements/PCGMeshSpawnerContextBase.h"
 
+FPCGMeshSpawnerContextBase::FPackedInstanceListData::FPackedInstanceListData() = default;
+FPCGMeshSpawnerContextBase::FPackedInstanceListData::~FPackedInstanceListData() = default;
+
 void FPCGMeshSpawnerContextBase::ResetInputIterationData()
 {
 	bCurrentInputSetup = false;

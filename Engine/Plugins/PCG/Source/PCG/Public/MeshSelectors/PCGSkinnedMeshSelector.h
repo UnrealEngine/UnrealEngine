@@ -14,11 +14,14 @@ class UPCGBasePointData;
 class UPCGPointData;
 class UPCGSpatialData;
 struct FPCGContext;
+struct FPCGMeshInstanceList;
 struct FPCGSkinnedMeshSpawnerContext;
 class UPCGSkinnedMeshSpawnerSettings;
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
 USTRUCT(BlueprintType)
-struct FPCGSkinnedMeshInstance
+struct UE_DEPRECATED(6.0, "Superseded by FPCGMeshInstanceList's transform and animation index arrays.") FPCGSkinnedMeshInstance
 {
 	GENERATED_BODY()
 
@@ -29,7 +32,7 @@ struct FPCGSkinnedMeshInstance
 };
 
 USTRUCT(BlueprintType)
-struct FPCGSkinnedMeshInstanceList
+struct UE_DEPRECATED(6.0, "Use FPCGMeshInstanceList instead.") FPCGSkinnedMeshInstanceList
 {
 	GENERATED_BODY()
 
@@ -61,6 +64,8 @@ struct FPCGSkinnedMeshInstanceList
 	TArray<int32> InstancePointIndices;
 };
 
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
 UCLASS(MinimalAPI, BlueprintType, ClassGroup = (Procedural))
 class UPCGSkinnedMeshSelector : public UObject 
 {
@@ -75,7 +80,7 @@ public:
 		FPCGSkinnedMeshSpawnerContext& Context,
 		const UPCGSkinnedMeshSpawnerSettings* Settings,
 		const UPCGBasePointData* InPointData,
-		TArray<FPCGSkinnedMeshInstanceList>& OutMeshInstances,
+		TArray<FPCGMeshInstanceList>& OutMeshInstances,
 		UPCGBasePointData* OutPointData) const;
 
 public:
@@ -98,6 +103,7 @@ public:
 
 	// Deprecated section
 public:
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	UE_DEPRECATED(6.0, "Call / Override SelectMeshInstances with UPCGBasePointData parameter")
 	PCG_API virtual bool SelectInstances(
 		FPCGSkinnedMeshSpawnerContext& Context,
@@ -105,4 +111,5 @@ public:
 		const UPCGPointData* InPointData,
 		TArray<FPCGSkinnedMeshInstanceList>& OutMeshInstances,
 		UPCGPointData* OutPointData) const;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 };

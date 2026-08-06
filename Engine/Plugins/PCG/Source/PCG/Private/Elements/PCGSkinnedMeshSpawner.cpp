@@ -14,7 +14,12 @@
 #include "Graph/PCGGPUGraphCompilationContext.h"
 #include "Helpers/PCGActorHelpers.h"
 #include "Helpers/PCGHelpers.h"
-#include "InstanceDataPackers/PCGSkinnedMeshInstanceDataPackerBase.h"
+#include "InstanceDataPackers/PCGInstanceDataPackerByAttribute.h"
+#include "InstanceDataPackers/PCGInstanceDataPackerByRegex.h"
+#include "InstanceDataPackers/PCGSkinnedMeshInstanceDataPackerByAttribute.h"
+#include "InstanceDataPackers/PCGSkinnedMeshInstanceDataPackerByRegex.h"
+#include "MeshSelectors/PCGMeshDescriptorWrapper.h"
+#include "MeshSelectors/PCGMeshSelectorBase.h"
 #include "MeshSelectors/PCGSkinnedMeshSelector.h"
 
 #include "Animation/TransformProviderData.h"
@@ -249,7 +254,7 @@ bool FPCGSkinnedMeshSpawnerElement::PrepareDataInternal(FPCGContext* InContext) 
 				Context->CurrentOutputPointData = OutputPointData;
 			}
 
-			FPCGSkinnedMeshSpawnerContext::FPackedInstanceListData& InstanceListData = Context->MeshInstancesData.Emplace_GetRef();
+			FPCGMeshSpawnerContextBase::FPackedInstanceListData& InstanceListData = Context->MeshInstancesData.Emplace_GetRef();
 			InstanceListData.TargetActor = TargetActor;
 			InstanceListData.SpatialData = PointData;
 
@@ -262,7 +267,8 @@ bool FPCGSkinnedMeshSpawnerElement::PrepareDataInternal(FPCGContext* InContext) 
 		if (!Context->bSelectionDone)
 		{
 			check(Context->CurrentPointData);
-			Context->bSelectionDone = Settings->MeshSelectorParameters->SelectMeshInstances(*Context, Settings, Context->CurrentPointData, Context->MeshInstancesData.Last().MeshInstances, Context->CurrentOutputPointData);
+			FPCGMeshSpawnerContextBase::FPackedInstanceListData& InstanceListData = Context->MeshInstancesData.Last();
+			Context->bSelectionDone = Settings->MeshSelectorParameters->SelectMeshInstances(*Context, Settings, Context->CurrentPointData, InstanceListData.MeshInstances, Context->CurrentOutputPointData);
 		}
 
 		if (!Context->bSelectionDone)
@@ -273,19 +279,20 @@ bool FPCGSkinnedMeshSpawnerElement::PrepareDataInternal(FPCGContext* InContext) 
 		// If we need the output but would otherwise skip the resource creation, we don't need to run the instance packing part of the processing
 		if (!bSkippedDueToReuse)
 		{
-			TArray<FPCGSkinnedMeshPackedCustomData>& PackedCustomData = Context->MeshInstancesData.Last().PackedCustomData;
-			const TArray<FPCGSkinnedMeshInstanceList>& MeshInstances = Context->MeshInstancesData.Last().MeshInstances;
+			FPCGMeshSpawnerContextBase::FPackedInstanceListData& InstanceListData = Context->MeshInstancesData.Last();
+			TArray<FPCGPackedCustomData>& PackedCustomData = InstanceListData.PackedCustomData;
+			const TArray<FPCGMeshInstanceList>& MeshInstances = InstanceListData.MeshInstances;
 
 			if (PackedCustomData.Num() != MeshInstances.Num())
 			{
 				PackedCustomData.SetNum(MeshInstances.Num());
 			}
 
-			if (Settings->InstanceDataPackerParameters)
+			if (Settings->InstancePackerParameters)
 			{
 				for (int32 InstanceListIndex = 0; InstanceListIndex < MeshInstances.Num(); ++InstanceListIndex)
 				{
-					Settings->InstanceDataPackerParameters->PackInstances(*Context, Context->CurrentPointData, MeshInstances[InstanceListIndex], PackedCustomData[InstanceListIndex]);
+					Settings->InstancePackerParameters->PackInstances(*Context, Context->CurrentPointData, MeshInstances[InstanceListIndex], PackedCustomData[InstanceListIndex]);
 				}
 			}
 		}
@@ -306,22 +313,24 @@ bool FPCGSkinnedMeshSpawnerElement::PrepareDataInternal(FPCGContext* InContext) 
 	if (Context->CurrentInputIndex == Inputs.Num() && !AsyncLoadingContext->WasLoadRequested() && !Context->MeshInstancesData.IsEmpty() && !Settings->bSynchronousLoad)
 	{
 		TArray<FSoftObjectPath> ObjectsToLoad;
-		for (const FPCGSkinnedMeshSpawnerContext::FPackedInstanceListData& InstanceData : Context->MeshInstancesData)
+		for (const FPCGMeshSpawnerContextBase::FPackedInstanceListData& InstanceData : Context->MeshInstancesData)
 		{
-			for (const FPCGSkinnedMeshInstanceList& MeshInstanceList : InstanceData.MeshInstances)
+			for (const FPCGMeshInstanceList& MeshInstanceList : InstanceData.MeshInstances)
 			{
-				if (!MeshInstanceList.Descriptor.SkinnedAsset.IsNull())
+				const FPCGSoftSkinnedMeshComponentDescriptor& Descriptor = MeshInstanceList.GetDescriptor<FPCGSkinnedMeshDescriptorWrapper>();
+
+				if (!Descriptor.SkinnedAsset.IsNull())
 				{
-					ObjectsToLoad.AddUnique(MeshInstanceList.Descriptor.SkinnedAsset.ToSoftObjectPath());
+					ObjectsToLoad.AddUnique(Descriptor.SkinnedAsset.ToSoftObjectPath());
 				}
 
-				if (!MeshInstanceList.Descriptor.TransformProvider.IsNull())
+				if (!Descriptor.TransformProvider.IsNull())
 				{
-					ObjectsToLoad.AddUnique(MeshInstanceList.Descriptor.TransformProvider.ToSoftObjectPath());
+					ObjectsToLoad.AddUnique(Descriptor.TransformProvider.ToSoftObjectPath());
 				}
 
 			#if 0 // AB-TODO
-				for (const TSoftObjectPtr<UMaterialInterface>& OverrideMaterial : MeshInstanceList.Descriptor.OverrideMaterials)
+				for (const TSoftObjectPtr<UMaterialInterface>& OverrideMaterial : Descriptor.OverrideMaterials)
 				{
 					if (!OverrideMaterial.IsNull())
 					{
@@ -352,7 +361,7 @@ bool FPCGSkinnedMeshSpawnerElement::ExecuteInternal(FPCGContext* InContext) cons
 
 	while(!Context->MeshInstancesData.IsEmpty())
 	{
-		const FPCGSkinnedMeshSpawnerContext::FPackedInstanceListData& InstanceList = Context->MeshInstancesData.Last();
+		const FPCGMeshSpawnerContextBase::FPackedInstanceListData& InstanceList = Context->MeshInstancesData.Last();
 		check(Context->bSkippedDueToReuse || InstanceList.MeshInstances.Num() == InstanceList.PackedCustomData.Num());
 
 		const bool bTargetActorValid = (InstanceList.TargetActor && IsValid(InstanceList.TargetActor));
@@ -361,17 +370,19 @@ bool FPCGSkinnedMeshSpawnerElement::ExecuteInternal(FPCGContext* InContext) cons
 		{
 			while (Context->CurrentDataIndex < InstanceList.MeshInstances.Num())
 			{
-				const FPCGSkinnedMeshInstanceList& MeshInstance = InstanceList.MeshInstances[Context->CurrentDataIndex];
+				const FPCGMeshInstanceList& MeshInstance = InstanceList.MeshInstances[Context->CurrentDataIndex];
 				// We always have mesh instances, but if we are in re-use, we don't compute the packed custom data.
-				const FPCGSkinnedMeshPackedCustomData* PackedCustomData = InstanceList.PackedCustomData.IsValidIndex(Context->CurrentDataIndex) ? &InstanceList.PackedCustomData[Context->CurrentDataIndex] : nullptr;
+				const FPCGPackedCustomData* PackedCustomData = InstanceList.PackedCustomData.IsValidIndex(Context->CurrentDataIndex) ? &InstanceList.PackedCustomData[Context->CurrentDataIndex] : nullptr;
 				SpawnSkinnedMeshInstances(Context, MeshInstance, InstanceList.TargetActor, PackedCustomData);
 
+				const FPCGSoftSkinnedMeshComponentDescriptor& MeshInstanceDescriptor = MeshInstance.GetDescriptor<FPCGSkinnedMeshDescriptorWrapper>();
+
 				// Now that the mesh is loaded/spawned, set the bounds to out points if requested.
-				if (MeshInstance.Descriptor.SkinnedAsset.IsLoaded() && Settings->bApplyMeshBoundsToPoints)
+				if (MeshInstanceDescriptor.SkinnedAsset.IsLoaded() && Settings->bApplyMeshBoundsToPoints)
 				{
-					if (TMap<UPCGBasePointData*, TArray<int32>>* OutPointDataToPointIndex = Context->MeshToOutPoints.Find(MeshInstance.Descriptor.SkinnedAsset))
+					if (TMap<UPCGBasePointData*, TArray<int32>>* OutPointDataToPointIndex = Context->MeshToOutPoints.Find(MeshInstanceDescriptor.SkinnedAsset))
 					{
-						const FBox Bounds = MeshInstance.Descriptor.SkinnedAsset->GetBounds().GetBox();
+						const FBox Bounds = MeshInstanceDescriptor.SkinnedAsset->GetBounds().GetBox();
 						for (TPair<UPCGBasePointData*, TArray<int32>>& It : *OutPointDataToPointIndex)
 						{
 							check(It.Key);
@@ -445,7 +456,37 @@ bool FPCGSkinnedMeshSpawnerElement::CanExecuteOnlyOnMainThread(FPCGContext* Cont
 	return !Context || Context->CurrentPhase == EPCGExecutionPhase::Execute || Context->CurrentPhase == EPCGExecutionPhase::PrepareData;
 }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+// deprecated
 void FPCGSkinnedMeshSpawnerElement::SpawnSkinnedMeshInstances(FPCGSkinnedMeshSpawnerContext* Context, const FPCGSkinnedMeshInstanceList& InstanceList, AActor* TargetActor, const FPCGSkinnedMeshPackedCustomData* InPackedCustomData) const
+{
+	FPCGMeshInstanceList ConvertedInstanceList(InstanceList.Descriptor);
+	ConvertedInstanceList.AttributePartitionIndex = InstanceList.AttributePartitionIndex;
+	ConvertedInstanceList.PointData = InstanceList.PointData;
+	ConvertedInstanceList.InstancesIndices = InstanceList.InstancePointIndices;
+
+	ConvertedInstanceList.Instances.Reserve(InstanceList.Instances.Num());
+	ConvertedInstanceList.AnimationIndices.Reserve(InstanceList.Instances.Num());
+
+	for (const FPCGSkinnedMeshInstance& Instance : InstanceList.Instances)
+	{
+		ConvertedInstanceList.Instances.Emplace(Instance.Transform);
+		ConvertedInstanceList.AnimationIndices.Emplace(Instance.AnimationIndex);
+	}
+
+	FPCGPackedCustomData ConvertedPackedCustomData;
+
+	if (InPackedCustomData)
+	{
+		ConvertedPackedCustomData.NumCustomDataFloats = InPackedCustomData->NumCustomDataFloats;
+		ConvertedPackedCustomData.CustomData = InPackedCustomData->CustomData;
+	}
+
+	SpawnSkinnedMeshInstances(Context, ConvertedInstanceList, TargetActor, InPackedCustomData ? &ConvertedPackedCustomData : nullptr);
+}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+void FPCGSkinnedMeshSpawnerElement::SpawnSkinnedMeshInstances(FPCGSkinnedMeshSpawnerContext* Context, const FPCGMeshInstanceList& InstanceList, AActor* TargetActor, const FPCGPackedCustomData* InPackedCustomData) const
 {
 	// Populate the mesh component from the previously prepared entries
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGSkinnedMeshSpawnerElement::Execute::PopulateAB);
@@ -455,15 +496,17 @@ void FPCGSkinnedMeshSpawnerElement::SpawnSkinnedMeshInstances(FPCGSkinnedMeshSpa
 		return;
 	}
 
+	const FPCGSoftSkinnedMeshComponentDescriptor& Descriptor = InstanceList.GetDescriptor<FPCGSkinnedMeshDescriptorWrapper>();
+
 	// Will be synchronously loaded if not loaded. But by default it should already have been loaded asynchronously in PrepareData, so this is free.
-	USkinnedAsset* LoadedMesh = InstanceList.Descriptor.SkinnedAsset.LoadSynchronous();
+	USkinnedAsset* LoadedMesh = Descriptor.SkinnedAsset.LoadSynchronous();
 
 	if (!LoadedMesh)
 	{
 		// Either we have no mesh (so nothing to do) or the mesh couldn't be loaded
-		if (InstanceList.Descriptor.SkinnedAsset.IsLoaded())
+		if (Descriptor.SkinnedAsset.IsLoaded())
 		{
-			PCGE_LOG(Error, GraphAndLog, FText::Format(LOCTEXT("MeshLoadFailed", "Unable to load mesh '{0}'"), FText::FromString(InstanceList.Descriptor.SkinnedAsset.ToString())));
+			PCGE_LOG(Error, GraphAndLog, FText::Format(LOCTEXT("MeshLoadFailed", "Unable to load mesh '{0}'"), FText::FromString(Descriptor.SkinnedAsset.ToString())));
 		}
 
 		return;
@@ -476,7 +519,7 @@ void FPCGSkinnedMeshSpawnerElement::SpawnSkinnedMeshInstances(FPCGSkinnedMeshSpa
 	}
 
 #if 0 // AB-TODO
-	for (TSoftObjectPtr<UMaterialInterface> OverrideMaterial : InstanceList.Descriptor.OverrideMaterials)
+	for (TSoftObjectPtr<UMaterialInterface> OverrideMaterial : Descriptor.OverrideMaterials)
 	{
 		// Will be synchronously loaded if not loaded. But by default it should already have been loaded asynchronously in PrepareData, so this is free.
 		if (OverrideMaterial.IsValid() && !OverrideMaterial.LoadSynchronous())
@@ -493,10 +536,10 @@ void FPCGSkinnedMeshSpawnerElement::SpawnSkinnedMeshInstances(FPCGSkinnedMeshSpa
 		return;
 	}
 
-	const FPCGSkinnedMeshPackedCustomData& PackedCustomData = *InPackedCustomData;
+	const FPCGPackedCustomData& PackedCustomData = *InPackedCustomData;
 
 	FPCGSkinnedMeshComponentBuilderParams Params;
-	Params.Descriptor = InstanceList.Descriptor;
+	Params.Descriptor = Descriptor;
 	Params.NumCustomDataFloats = PackedCustomData.NumCustomDataFloats;
 
 	// If the root actor we're binding to is movable, then the component should be movable by default
@@ -551,17 +594,17 @@ void FPCGSkinnedMeshSpawnerElement::SpawnSkinnedMeshInstances(FPCGSkinnedMeshSpa
 
 	// Resolve the transform provider for this instance list (one provider per component). When absent, instances spawn in ref pose.
 	int32 ProviderSequenceCount = 0;
-	if (!InstanceList.Descriptor.TransformProvider.IsNull())
+	if (!Descriptor.TransformProvider.IsNull())
 	{
-		UTransformProviderData* TransformProvider = InstanceList.Descriptor.TransformProvider.LoadSynchronous();
+		UTransformProviderData* TransformProvider = Descriptor.TransformProvider.LoadSynchronous();
 		if (TransformProvider)
 		{
-			ProviderSequenceCount = static_cast<int32>(TransformProvider->GetUniqueAnimationCount(InstanceList.Descriptor.SkinnedAsset.Get()));
+			ProviderSequenceCount = static_cast<int32>(TransformProvider->GetUniqueAnimationCount(Descriptor.SkinnedAsset.Get()));
 			ISKMC->SetTransformProvider(TransformProvider);
 		}
 		else
 		{
-			PCGE_LOG(Error, GraphAndLog, FText::Format(LOCTEXT("TransformProviderLoadFailed", "Failed to load transform provider '{0}'; instances on this component will not animate."), FText::FromString(InstanceList.Descriptor.TransformProvider.ToString())));
+			PCGE_LOG(Error, GraphAndLog, FText::Format(LOCTEXT("TransformProviderLoadFailed", "Failed to load transform provider '{0}'; instances on this component will not animate."), FText::FromString(Descriptor.TransformProvider.ToString())));
 		}
 	}
 
@@ -572,21 +615,16 @@ void FPCGSkinnedMeshSpawnerElement::SpawnSkinnedMeshInstances(FPCGSkinnedMeshSpa
 	check((ISKMC->GetNumCustomDataFloats() == 0 && PreExistingInstanceCount == 0) || ISKMC->GetNumCustomDataFloats() == NumCustomDataFloats);
 	ISKMC->SetNumCustomDataFloats(NumCustomDataFloats);
 
-	TArray<FTransform> Transforms;
+	// TODO: Remove allocs/copies
 	TArray<int32> AnimationIndices;
-
-	Transforms.Reserve(NewInstanceCount);
 	AnimationIndices.Reserve(NewInstanceCount);
 
-	// TODO: Remove allocs/copies
-	for (const FPCGSkinnedMeshInstance& Instance : InstanceList.Instances)
+	for (int32 InstanceIndex = 0; InstanceIndex < NewInstanceCount; ++InstanceIndex)
 	{
-		Transforms.Emplace(Instance.Transform);
-
-		// AnimationIndex is the sequence index into the provider. INDEX_NONE means no explicit selection (renders as sequence 0).
+		// The animation index is the sequence index into the provider. INDEX_NONE means no explicit selection (renders as sequence 0).
 		// Any explicit index wraps into the available sequence range, so artists can drive it with a random or computed
 		// attribute without needing to know the provider's sequence count up front.
-		int32 AnimationIndex = Instance.AnimationIndex;
+		int32 AnimationIndex = InstanceList.AnimationIndices.IsValidIndex(InstanceIndex) ? InstanceList.AnimationIndices[InstanceIndex] : INDEX_NONE;
 		if (AnimationIndex != INDEX_NONE && ProviderSequenceCount > 0)
 		{
 			AnimationIndex = AnimationIndex % ProviderSequenceCount;
@@ -595,7 +633,7 @@ void FPCGSkinnedMeshSpawnerElement::SpawnSkinnedMeshInstances(FPCGSkinnedMeshSpa
 	}
 
 	// Populate the instances
-	TArray<FPrimitiveInstanceId> NewIds = ISKMC->AddInstances(Transforms, AnimationIndices, /*bShouldReturnIndices=*/true, /*bWorldSpace=*/true);
+	TArray<FPrimitiveInstanceId> NewIds = ISKMC->AddInstances(InstanceList.Instances, AnimationIndices, /*bShouldReturnIndices=*/true, /*bWorldSpace=*/true);
 
 	// Copy new CustomData into the ABMC PerInstanceSMCustomData
 	if (NumCustomDataFloats > 0)
@@ -611,7 +649,7 @@ void FPCGSkinnedMeshSpawnerElement::SpawnSkinnedMeshInstances(FPCGSkinnedMeshSpa
 
 	{
 		PCGE_LOG(Verbose, LogOnly, FText::Format(LOCTEXT("GenerationInfo", "Added {0} instances of '{1}' on actor '{2}'"),
-			InstanceList.Instances.Num(), FText::FromString(InstanceList.Descriptor.SkinnedAsset->GetFName().ToString()), FText::FromString(TargetActor->GetFName().ToString())));
+			InstanceList.Instances.Num(), FText::FromString(Descriptor.SkinnedAsset->GetFName().ToString()), FText::FromString(TargetActor->GetFName().ToString())));
 	}
 }
 
@@ -653,13 +691,15 @@ void UPCGSkinnedMeshSpawnerSettings::PostLoad()
 		MeshSelectorParameters->SetFlags(Flags);
 	}
 
-	if (!InstanceDataPackerParameters)
+	MigrateLegacyInstancePacker();
+
+	if (!InstancePackerParameters)
 	{
 		RefreshInstancePacker();
 	}
 	else
 	{
-		InstanceDataPackerParameters->SetFlags(Flags);
+		InstancePackerParameters->SetFlags(Flags);
 	}
 
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
@@ -678,7 +718,7 @@ void UPCGSkinnedMeshSpawnerSettings::PostEditChangeProperty(FPropertyChangedEven
 	{
 		const FName& PropertyName = PropertyChangedEvent.Property->GetFName();
 
-		if (PropertyName == GET_MEMBER_NAME_CHECKED(UPCGSkinnedMeshSpawnerSettings, InstanceDataPackerType))
+		if (PropertyName == GET_MEMBER_NAME_CHECKED(UPCGMeshSpawnerSettingsBase, InstancePackerType))
 		{
 			RefreshInstancePacker();
 		}
@@ -693,44 +733,50 @@ bool UPCGSkinnedMeshSpawnerSettings::CanEditChange(const FProperty* InProperty) 
 }
 #endif
 
-void UPCGSkinnedMeshSpawnerSettings::SetInstancePackerType(TSubclassOf<UPCGSkinnedMeshInstanceDataPackerBase> InInstancePackerType)
+void UPCGSkinnedMeshSpawnerSettings::MigrateLegacyInstancePacker()
 {
-	if (!InstanceDataPackerParameters || InInstancePackerType != InstanceDataPackerType)
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	if (InstancePackerType || !InstanceDataPackerType)
 	{
-		if (InInstancePackerType != InstanceDataPackerType)
-		{
-			InstanceDataPackerType = InInstancePackerType;
-		}
-		
-		RefreshInstancePacker();
+		return;
 	}
-}
 
-void UPCGSkinnedMeshSpawnerSettings::RefreshInstancePacker()
-{
-	if (InstanceDataPackerType)
+	if (InstanceDataPackerType == UPCGSkinnedMeshInstanceDataPackerByAttribute::StaticClass())
 	{
-		ensure(IsInGameThread());
-
-		if (InstanceDataPackerParameters)
-		{
-		#if WITH_EDITOR
-			InstanceDataPackerParameters->Rename(nullptr, GetTransientPackage(), REN_DontCreateRedirectors);
-		#endif
-			InstanceDataPackerParameters->MarkAsGarbage();
-			InstanceDataPackerParameters = nullptr;
-		}
-
-		const EObjectFlags Flags = GetMaskedFlags(RF_PropagateToSubObjects);
-		InstanceDataPackerParameters = NewObject<UPCGSkinnedMeshInstanceDataPackerBase>(this, InstanceDataPackerType, NAME_None, Flags);
+		InstancePackerType = UPCGInstanceDataPackerByAttribute::StaticClass();
+	}
+	else if (InstanceDataPackerType == UPCGSkinnedMeshInstanceDataPackerByRegex::StaticClass())
+	{
+		InstancePackerType = UPCGInstanceDataPackerByRegex::StaticClass();
 	}
 	else
 	{
-		InstanceDataPackerParameters = nullptr;
+		// Anything else is a user-authored subclass, which has no shared equivalent to map onto. Leaving the packer
+		// unset spawns without custom data rather than silently packing something different.
+		UE_LOGF(LogPCG, Warning, "[%ls] Instance data packer '%ls' has no shared equivalent and was cleared. Reparent it to a UPCGInstanceDataPackerBase subclass and set it again.",
+			*GetName(), *InstanceDataPackerType->GetName());
 	}
-}
 
-FPCGSkinnedMeshSpawnerContext::FPackedInstanceListData::FPackedInstanceListData() = default;
-FPCGSkinnedMeshSpawnerContext::FPackedInstanceListData::~FPackedInstanceListData() = default;
+	RefreshInstancePacker();
+
+	if (const UPCGSkinnedMeshInstanceDataPackerByAttribute* LegacyByAttribute = Cast<UPCGSkinnedMeshInstanceDataPackerByAttribute>(InstanceDataPackerParameters))
+	{
+		if (UPCGInstanceDataPackerByAttribute* ByAttribute = Cast<UPCGInstanceDataPackerByAttribute>(InstancePackerParameters))
+		{
+			ByAttribute->AttributeSelectors = LegacyByAttribute->AttributeSelectors;
+		}
+	}
+	else if (const UPCGSkinnedMeshInstanceDataPackerByRegex* LegacyByRegex = Cast<UPCGSkinnedMeshInstanceDataPackerByRegex>(InstanceDataPackerParameters))
+	{
+		if (UPCGInstanceDataPackerByRegex* ByRegex = Cast<UPCGInstanceDataPackerByRegex>(InstancePackerParameters))
+		{
+			ByRegex->RegexPatterns = LegacyByRegex->RegexPatterns;
+		}
+	}
+
+	InstanceDataPackerType = nullptr;
+	InstanceDataPackerParameters = nullptr;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+}
 
 #undef LOCTEXT_NAMESPACE
