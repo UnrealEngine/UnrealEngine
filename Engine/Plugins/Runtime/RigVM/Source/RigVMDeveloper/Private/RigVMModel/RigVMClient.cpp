@@ -1,4 +1,4 @@
-// Copyright Epic Games, Inc. All Rights Reserved.
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "RigVMModel/RigVMClient.h"
 
@@ -126,23 +126,63 @@ TScriptInterface<IRigVMGraphFunctionHost> FRigVMClient::GetRigVMGraphFunctionHos
 	return ClientHost ? ClientHost->GetRigVMGraphFunctionHost() : TScriptInterface<IRigVMGraphFunctionHost>();
 }
 
-void FRigVMClient::HandlePreDuplicate()
+void FRigVMClient::CaptureDuplicateSourceLibraryPath()
 {
-	// The transient capture is copied into the duplicate by StaticDuplicateObject.
-	if (IRigVMClientHost* Host = Cast<IRigVMClientHost>(GetOuter()))
+	// Last moment the source path is reachable: PostDuplicateSuper recreates a Blueprint host's store empty.
+	// Guarded like HandlePostDuplicate, since the store read below triggers a lazy host's load repair.
+	TGuardValue<bool> RemapGuard(bIsRemappingFunctionIdentifiers, true);
+	TGuardValue<bool> NotificationsGuard(bSuspendNotifications, true);
+
+	IRigVMClientHost* Host = Cast<IRigVMClientHost>(GetOuter());
+	if (!Host)
 	{
-		PreDuplicateHostPath = GetRigVMGraphFunctionHost().GetObject();
-		PreDuplicateFunctionLibraryPath = GetFunctionLibrary();
+		return;
+	}
+
+	TScriptInterface<IRigVMGraphFunctionHost> FunctionHost = Host->GetRigVMGraphFunctionHost();
+	if (!FunctionHost)
+	{
+		return;
+	}
+
+	const FRigVMGraphFunctionStore* Store = FunctionHost->GetRigVMGraphFunctionStore();
+	if (Store == nullptr)
+	{
+		return;
+	}
+
+	// Stored node paths are plain FStrings that duplication never fixes up, so they still name the source.
+	const FString PostDuplicateLibraryPrefix = FSoftObjectPath(GetFunctionLibrary()).ToString() + TEXT(".");
+
+	for (int32 StoreIndex = 0; StoreIndex < 2; ++StoreIndex)
+	{
+		const TArray<FRigVMGraphFunctionData>& Functions = (StoreIndex == 0) ? Store->PublicFunctions : Store->PrivateFunctions;
+		for (const FRigVMGraphFunctionData& Data : Functions)
+		{
+			// Stored string, not GetLibraryNodePathString: the copy aliases the source's Guid until
+			// ReassignDuplicatedFunctionGuids runs, so the resolving accessor can answer from the source.
+			const FString StoredNodePath = Data.Header.LibraryPointer.GetStoredLibraryNodePath();
+			// An entry already naming this copy's library would capture old == new.
+			if (StoredNodePath.IsEmpty() || StoredNodePath.StartsWith(PostDuplicateLibraryPrefix))
+			{
+				continue;
+			}
+			int32 LastDotIndex = INDEX_NONE;
+			if (StoredNodePath.FindLastChar(TEXT('.'), LastDotIndex))
+			{
+				DuplicateSourceLibraryPath = FSoftObjectPath(StoredNodePath.Left(LastDotIndex));
+				return;
+			}
+		}
 	}
 }
 
 void FRigVMClient::HandlePostDuplicate(bool bDuplicateForPIE)
 {
-	// Consume the transient capture up front so the early-outs below don't leave it stale on the copy.
-	FString OldFunctionHostPath = PreDuplicateHostPath.ToString();
-	FString OldFunctionLibraryPath = PreDuplicateFunctionLibraryPath.ToString();
-	PreDuplicateHostPath.Reset();
-	PreDuplicateFunctionLibraryPath.Reset();
+	// Consume the capture up front so the early-outs below don't leave it stale on the copy.
+	FString OldFunctionHostPath;
+	FString OldFunctionLibraryPath = DuplicateSourceLibraryPath.ToString();
+	DuplicateSourceLibraryPath.Reset();
 
 	// PIE copies must keep their identities.
 	if (bDuplicateForPIE)
@@ -168,46 +208,58 @@ void FRigVMClient::HandlePostDuplicate(bool bDuplicateForPIE)
 		const FString NewFunctionHostPath = FSoftObjectPath(GetRigVMGraphFunctionHost().GetObject()).ToString();
 		const FString NewFunctionLibraryPath = FSoftObjectPath(GetFunctionLibrary()).ToString();
 
-		// Remap stored identifier paths from the source location to the copy's. Prefer the PreDuplicate
-		// capture; when it did not survive the duplication route, derive the old paths from the store's
-		// LibraryNodePath strings — HostObject soft paths are auto-fixed by duplication, but the FString
-		// node paths still name the source.
-		if (OldFunctionHostPath.IsEmpty())
+		// Fallback when the capture found nothing: duplication fixes up HostObject soft paths but not the
+		// FString node paths, so those still name the source. Guarding here also spares a lazy host an
+		// early load repair.
+		if (OldFunctionLibraryPath.IsEmpty())
 		{
 			if (TScriptInterface<IRigVMGraphFunctionHost> FunctionHost = Host->GetRigVMGraphFunctionHost())
 			{
 				if (const FRigVMGraphFunctionStore* Store = FunctionHost->GetRigVMGraphFunctionStore())
 				{
 					const FString NewLibraryPrefix = NewFunctionLibraryPath + TEXT(".");
-					for (int32 i = 0; i < 2 && OldFunctionLibraryPath.IsEmpty(); ++i)
+					for (int32 StoreIndex = 0; StoreIndex < 2; ++StoreIndex)
 					{
-						const TArray<FRigVMGraphFunctionData>& Functions = (i == 0) ? Store->PublicFunctions : Store->PrivateFunctions;
+						const TArray<FRigVMGraphFunctionData>& Functions = (StoreIndex == 0) ? Store->PublicFunctions : Store->PrivateFunctions;
 						for (const FRigVMGraphFunctionData& Data : Functions)
 						{
-							const FString StoredNodePath = Data.Header.LibraryPointer.GetLibraryNodePathString();
+							const FString StoredNodePath = Data.Header.LibraryPointer.GetStoredLibraryNodePath();
 							if (StoredNodePath.IsEmpty() || StoredNodePath.StartsWith(NewLibraryPrefix))
 							{
 								continue;
 							}
-							// Old library path: the stored node path minus its trailing ".FunctionName".
+							// A candidate with no '.' is malformed; keep scanning rather than abandon the array.
 							int32 LastDotIndex = INDEX_NONE;
 							if (StoredNodePath.FindLastChar(TEXT('.'), LastDotIndex))
 							{
 								OldFunctionLibraryPath = StoredNodePath.Left(LastDotIndex);
-								// Old host path by asset-path substitution: the host may live beside the library
-								// rather than on its outer chain (a blueprint's host is the generated class), so
-								// swap the asset path both library paths carry ahead of their subobject part.
-								const FString OldAssetPath = FSoftObjectPath(OldFunctionLibraryPath).GetAssetPath().ToString();
-								const FString NewAssetPath = FSoftObjectPath(NewFunctionLibraryPath).GetAssetPath().ToString();
-								if (!OldAssetPath.IsEmpty() && !NewAssetPath.IsEmpty())
-								{
-									OldFunctionHostPath = NewFunctionHostPath.Replace(*NewAssetPath, *OldAssetPath);
-								}
+								break;
 							}
+						}
+						// Public functions win; without this the private scan would overwrite their result.
+						if (!OldFunctionLibraryPath.IsEmpty())
+						{
 							break;
 						}
 					}
 				}
+			}
+		}
+
+		// Old host path by asset-path substitution: the host may live beside the library rather than on
+		// its outer chain (a blueprint's host is the generated class), so swap the asset path both
+		// library paths carry ahead of their subobject part.
+		if (!OldFunctionLibraryPath.IsEmpty())
+		{
+			const FString OldAssetPath = FSoftObjectPath(OldFunctionLibraryPath).GetAssetPath().ToString();
+			const FString NewAssetPath = FSoftObjectPath(NewFunctionLibraryPath).GetAssetPath().ToString();
+			if (!OldAssetPath.IsEmpty() && !NewAssetPath.IsEmpty())
+			{
+				OldFunctionHostPath = NewFunctionHostPath.Replace(*NewAssetPath, *OldAssetPath);
+				// old == new makes RemapFunctionIdentifiers early-out, stranding the copy on source paths.
+				ensureMsgf(OldAssetPath == NewAssetPath || OldFunctionHostPath != NewFunctionHostPath,
+					TEXT("Could not derive the source function host for asset '%s' -> '%s' (host '%s')"),
+					*OldAssetPath, *NewAssetPath, *NewFunctionHostPath);
 			}
 		}
 
@@ -219,19 +271,28 @@ void FRigVMClient::HandlePostDuplicate(bool bDuplicateForPIE)
 		}
 	}
 
-	// Register the copy's public functions under their fresh identities so Guid-keyed resolution works
-	// before the first save re-registers them from asset tags. Gated on the remap: unmapped headers
-	// still name the source and must not be registered under the new Guids.
+	// Register the copy's public functions under their fresh identities: nothing else does until the first
+	// save re-registers them from asset tags. bRemappedPaths only proves the remap was attempted.
 	if (bRemappedPaths)
 	{
 		if (TScriptInterface<IRigVMGraphFunctionHost> FunctionHost = Host->GetRigVMGraphFunctionHost())
 		{
 			if (const FRigVMGraphFunctionStore* Store = FunctionHost->GetRigVMGraphFunctionStore())
 			{
+				const FString LiveHostPath = FSoftObjectPath(GetRigVMGraphFunctionHost().GetObject()).ToString();
+				const FString LiveLibraryPrefix = FSoftObjectPath(GetFunctionLibrary()).ToString() + TEXT(".");
 				URigVMBuildData* BuildData = URigVMBuildData::Get();
 				for (const FRigVMGraphFunctionData& Data : Store->PublicFunctions)
 				{
-					BuildData->RegisterPublicFunction(Data.Header.LibraryPointer, Data.Header);
+					// Stored paths, not the resolving getters: those prefer the live entry for the Guid, which
+					// is exactly what is not registered yet. Host and node path remap independently.
+					const FRigVMGraphFunctionIdentifier& Identifier = Data.Header.LibraryPointer;
+					if (Identifier.GetStoredHostPath().ToString() != LiveHostPath ||
+						!Identifier.GetStoredLibraryNodePath().StartsWith(LiveLibraryPrefix))
+					{
+						continue;
+					}
+					BuildData->RegisterPublicFunction(Identifier, Data.Header);
 				}
 			}
 		}

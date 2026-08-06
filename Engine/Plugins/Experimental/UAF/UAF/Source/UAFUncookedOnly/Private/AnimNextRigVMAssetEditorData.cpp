@@ -375,8 +375,6 @@ void UUAFRigVMAssetEditorData::PreDuplicate(FObjectDuplicationParameters& DupPar
 {
 	UObject::PreDuplicate(DupParams);
 	FExternalPackageHelper::DuplicateExternalPackages(this, DupParams);
-
-	GetRigVMClient()->HandlePreDuplicate();
 }
 
 void UUAFRigVMAssetEditorData::PostDuplicate(bool bDuplicateForPIE)
