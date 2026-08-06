@@ -1045,6 +1045,11 @@ namespace EpicGames.UHT.Utils
 	/// </summary>
 	public class UhtInputCache
 	{
+		/// <summary>
+		/// The filename of UHT input cache files.
+		/// </summary>
+		public const string CacheFilename = ".inputcache.data";
+
 		private const int CacheVersion = 3;
 		private readonly Dictionary<string, UhtInputFile> _files = [];
 		private readonly ReadOnlyMemory<byte> _data;
@@ -1245,7 +1250,7 @@ namespace EpicGames.UHT.Utils
 
 		private static FileReference GetCacheFileReference(UhtModule module)
 		{
-			return FileReference.Combine(new(module.Module.OutputDirectory), $".inputcache.data");
+			return FileReference.Combine(new(module.Module.OutputDirectory), CacheFilename);
 		}
 	}
 }
