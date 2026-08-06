@@ -13,7 +13,7 @@ namespace VerseFN
         // Leave a few "versions" that occur *after* Latest. The default version in test situations is always Latest. This will give us some room for testing.
         static constexpr uint32_t Latest = UINT32_MAX - 0xFF;
         static constexpr uint32_t Primordial = 0;
-        static constexpr uint32_t FixSubtypingIgnoringInheritedFieldsVersion = Latest + 1;
+        static constexpr uint32_t FixSubtypingIgnoringInheritedFieldsVersion = 4210;
         inline bool CheckSuperQualifiers(const uint32_t CurrentVersion)                    { return CurrentVersion >= 2810; }
         inline bool EnforceDontMixCommaAndSemicolonInBlocks(const uint32_t CurrentVersion) { return CurrentVersion == 2820; }
         inline bool EnableGenerators(const uint32_t CurrentVersion)                        { return CurrentVersion >= 2930; }

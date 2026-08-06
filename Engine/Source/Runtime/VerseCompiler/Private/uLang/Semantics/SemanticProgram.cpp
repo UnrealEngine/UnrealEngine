@@ -2254,10 +2254,11 @@ CDefinition* CSemanticProgram::FindDefinitionByVersePathInternal(CUTF8StringView
                                 // Yes, then that's the definition we want
                                 Result = Definition;
                             }
-                            else if (CModule* Module = Definition->AsNullable<CModule>())
+                            else if (const CLogicalScope* DefinitionScope = Definition->DefinitionAsLogicalScopeNullable())
                             {
-                                // Otherwise it better be a module
-                                Scope = Module;
+                                // Otherwise it better be a definition that has definitions of its
+                                // own, e.g. a module or class.
+                                Scope = DefinitionScope;
                             }
                             else
                             {
@@ -2310,5 +2311,42 @@ const CTupleType* CSemanticProgram::GetProfileDataType()
     return _ProfileDataType;
 }
 #endif // WITH_VERSE_BPVM
+
+bool CSemanticProgram::IsExemptFromFixSubtypingIgnoringInheritedFields(const CDefinition& Definition) const
+{
+    if (!_FixSubtypingIgnoringInheritedFieldsExemptDefinitions.IsSet())
+    {
+        // Misses are cached too, so the resolutions must be definitive.
+        ULANG_ASSERTF(
+            _bAllNonLocalDefinitionsCreated,
+            "Must not be called until all non-local definitions are created.");
+        static const CUTF8StringView ExemptDefinitionPaths[] =
+        {
+            "/Fortnite.com/Devices/changing_booth_device/PlayerEnterEvent",
+            "/Fortnite.com/Devices/changing_booth_device/PlayerExitEvent",
+            "/Fortnite.com/Devices/creature_spawner_device/SpawnedAtEvent",
+            "/Fortnite.com/Devices/disguise_device/ApplyAnyDisguiseEvent",
+            "/Fortnite.com/Devices/disguise_device/ApplyDisguiseEvent",
+            "/Fortnite.com/Devices/disguise_device/RemoveAnyDisguiseEvent",
+            "/Fortnite.com/Devices/disguise_device/RemoveDisguiseEvent",
+            "/Fortnite.com/Devices/hero_device/ApplyTransformationEvent",
+            "/Fortnite.com/Devices/hero_device/RemoveTransformationEvent",
+            "/Fortnite.com/Devices/hiding_prop_device/BeginPlayerHideEvent",
+            "/Fortnite.com/Devices/hiding_prop_device/EndPlayerHideEvent",
+            "/Fortnite.com/Devices/hiding_prop_device/PlayerHiddenTravelEvent",
+            "/Fortnite.com/Devices/Patchwork/note_trigger_device/NoteOffReceivedEvent",
+            "/Fortnite.com/Devices/Patchwork/note_trigger_device/NoteOnReceivedEvent",
+        };
+        _FixSubtypingIgnoringInheritedFieldsExemptDefinitions = TSet<const CDefinition*>();
+        for (const CUTF8StringView& ExemptDefinitionPath : ExemptDefinitionPaths)
+        {
+            if (const CDataDefinition* ExemptDefinition = FindDefinitionByVersePath<CDataDefinition>(ExemptDefinitionPath))
+            {
+                (*_FixSubtypingIgnoringInheritedFieldsExemptDefinitions).Insert(ExemptDefinition);
+            }
+        }
+    }
+    return (*_FixSubtypingIgnoringInheritedFieldsExemptDefinitions).Contains(&Definition);
+}
 
 } // namespace uLang

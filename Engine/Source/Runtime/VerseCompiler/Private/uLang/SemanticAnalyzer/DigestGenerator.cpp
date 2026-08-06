@@ -515,7 +515,7 @@ private:
                 GenerateExternalMacro());
             Definition->SetNumNewLinesAfter(NumNewLinesForSpacing);
 
-            // Add an @available{UploadedAtFNVersion:=4000} attribute if the variance proxy includes inherited fields for backward compatibility.
+            // Add an @available{MinUploadedAtFNVersion:=FixSubtypingIgnoringInheritedFieldsVersion} attribute if the variance proxy includes inherited fields for backward compatibility.
             if (MemberOrigin != EMemberOrigin::Original)
             {
                 Vst::TNodeRef<Vst::Identifier> AvailableIdentifier = GenerateUseOfDefinition(*_Program._availableClass->Definition());
