@@ -92,8 +92,10 @@ static void RemoveDestroyedMulticastsFromLiveSet()
 	}
 }
 
-void FMulticastDelegateTracker::CheckForStaleDelegatesInModules(TConstArrayView<FName> ModuleNames)
+bool FMulticastDelegateTracker::CheckForStaleDelegatesInModules(TConstArrayView<FName> ModuleNames)
 {
+	bool bSuccessful = true;
+
 	if (GEnableDelegateLifetimeChecks && !GMulticastDelegateTrackerDataDestroyed)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(CheckForStaleDelegatesInModules);
@@ -113,6 +115,7 @@ void FMulticastDelegateTracker::CheckForStaleDelegatesInModules(TConstArrayView<
 					const FString ReportedMessage = FString::Printf(TEXT("stale delegate in %s: %s"), *ModuleName.ToString(), *DelegateRegistration.Value.ToString());
 					UE_LOGF(LogDelegates, Error, "%ls", *ReportedMessage);
 					ensureAlwaysMsgf(false, TEXT("%s"), *ReportedMessage);
+					bSuccessful = false;
 				}
 			}
 		}
@@ -138,6 +141,8 @@ void FMulticastDelegateTracker::CheckForStaleDelegatesInModules(TConstArrayView<
 
 #endif // !UE_BUILD_SHIPPING
 	}
+
+	return bSuccessful;
 }
 
 #endif // UE_DELEGATE_CHECK_LIFETIME

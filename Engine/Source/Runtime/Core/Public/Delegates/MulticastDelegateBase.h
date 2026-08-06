@@ -33,8 +33,8 @@ public:
 	// Unregister a delegate instance 
 	static CORE_API void UnregisterDelegateInstance(FDelegateHandle DelegateHandle);
 
-	// Report stale delegates for a list of modules
-	static CORE_API void CheckForStaleDelegatesInModules(TConstArrayView<FName> ModuleNames);
+	// Report stale delegates for a list of modules, return true if successful, false if an error was found
+	static CORE_API bool CheckForStaleDelegatesInModules(TConstArrayView<FName> ModuleNames);
 };
 
 #  define UE_UNREGISTER_MULTICAST_INSTANCE(Handle) FMulticastDelegateTracker::UnregisterDelegateInstance(Handle)

@@ -885,6 +885,10 @@ void FModuleManager::OnObjectCleanup()
 {
 #if UE_MERGED_MODULES
 
+#if UE_DELEGATE_CHECK_LIFETIME
+	bool bDelegateLifetimesValid = true;
+#endif // UE_DELEGATE_CHECK_LIFETIME
+
 	// See FModuleManager::InternalFreeLibrary for a detailed rundown of the library unload process.
 	for (auto LibraryAndModulesIterator = DelayUnloadLibraries.CreateIterator(); LibraryAndModulesIterator; ++LibraryAndModulesIterator)
 	{
@@ -902,7 +906,7 @@ void FModuleManager::OnObjectCleanup()
 				OnLibraryUnmountCallback.Broadcast();
 
 #if UE_DELEGATE_CHECK_LIFETIME
-				FMulticastDelegateTracker::CheckForStaleDelegatesInModules(LibraryAndModulesIterator.Value());
+				bDelegateLifetimesValid &= FMulticastDelegateTracker::CheckForStaleDelegatesInModules(LibraryAndModulesIterator.Value());
 #endif // UE_DELEGATE_CHECK_LIFETIME
 
 				const uint64_t InitialMemUsed = FPlatformMemory::GetMemoryUsedFast();
@@ -916,6 +920,14 @@ void FModuleManager::OnObjectCleanup()
 			LibraryAndModulesIterator.RemoveCurrent();
 		}
 	}
+
+#if UE_DELEGATE_CHECK_LIFETIME && !UE_BUILD_SHIPPING
+	if (!bDelegateLifetimesValid)
+	{
+		UE_LOGF(LogModuleManager, Fatal, "OnObjectCleanup: found stale delegates, this will cause crashes later");
+	}
+#endif // UE_DELEGATE_CHECK_LIFETIME && !UE_BUILD_SHIPPING
+
 
 #endif // UE_MERGED_MODULES
 }
