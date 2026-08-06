@@ -130,6 +130,8 @@ protected:
 	void OpenSourceFileInIDE(FString File, uint32 Line) const;
 	void CopySourceFileToClipboard(FString File, uint32 Line) const;
 	void CopySelectedFilePathToClipboard() const;
+	void CopyFullCallstackToClipboard(bool bIsAllocCallstack) const;
+	void CopyCallstackToClipboard() const;
 
 	void ExportMemorySnapshot() const;
 	bool IsExportMemorySnapshotAvailable() const;

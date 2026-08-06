@@ -1316,7 +1316,7 @@ void SMemAllocTableTreeView::ExtendMenuAllocation(FMenuBuilder& MenuBuilder)
 		// Copy Callstack
 		MenuBuilder.AddSubMenu
 		(
-			LOCTEXT("ContextMenu_CopyAllocCallstack_SubMenu", "Copy to Clipboard | Alloc Callstack"),
+			LOCTEXT("ContextMenu_CopyAllocCallstack_SubMenu", "Copy to Clipboard | Alloc Callstack Frame"),
 			LOCTEXT("ContextMenu_CopyAllocCallstack_SubMenu_Desc", "Copy the source file path and line of the selected allocation callstack frame to the clipboard."),
 			FNewMenuDelegate::CreateSP(this, &SMemAllocTableTreeView::BuildOpenSourceSubMenu, true, ESourceSubMenuType::CopyToClipboard),
 			false,
@@ -1326,12 +1326,25 @@ void SMemAllocTableTreeView::ExtendMenuAllocation(FMenuBuilder& MenuBuilder)
 		// Free Callstack
 		MenuBuilder.AddSubMenu
 		(
-			LOCTEXT("ContextMenu_CopyFreeCallstack_SubMenu", "Copy to Clipboard | Free Callstack"),
+			LOCTEXT("ContextMenu_CopyFreeCallstack_SubMenu", "Copy to Clipboard | Free Callstack Frame"),
 			LOCTEXT("ContextMenu_CopyFreeCallstack_SubMenu_Desc", "Copy the source file path and line of the selected free callstack frame to the clipboard."),
 			FNewMenuDelegate::CreateSP(this, &SMemAllocTableTreeView::BuildOpenSourceSubMenu, false, ESourceSubMenuType::CopyToClipboard),
 			false,
 			FSlateIcon(FAppStyle::GetAppStyleSetName(), "GenericCommands.Copy")
 		);
+
+		// Whole Callstack
+		MenuBuilder.AddMenuEntry(
+			LOCTEXT("ContextMenu_CopyAllocCallstack", "Copy to Clipboard | Alloc Callstack"),
+			LOCTEXT("ContextMenu_CopyAllocCallstack_Desc", "Copy the whole allocation callstack of the selected allocation to the clipboard."),
+			FSlateIcon(FAppStyle::GetAppStyleSetName(), "GenericCommands.Copy"),
+			FUIAction(FExecuteAction::CreateSP(this, &SMemAllocTableTreeView::CopyFullCallstackToClipboard, true)));
+
+		MenuBuilder.AddMenuEntry(
+			LOCTEXT("ContextMenu_CopyFreeCallstack", "Copy to Clipboard | Free Callstack"),
+			LOCTEXT("ContextMenu_CopyFreeCallstack_Desc", "Copy the whole free callstack of the selected allocation to the clipboard."),
+			FSlateIcon(FAppStyle::GetAppStyleSetName(), "GenericCommands.Copy"),
+			FUIAction(FExecuteAction::CreateSP(this, &SMemAllocTableTreeView::CopyFullCallstackToClipboard, false)));
 	}
 	MenuBuilder.EndSection();
 }
@@ -1392,6 +1405,14 @@ void SMemAllocTableTreeView::ExtendMenuCallstackFrame(FMenuBuilder & MenuBuilder
 				FSlateIcon(FAppStyle::GetAppStyleSetName(), "GenericCommands.Copy"),
 				FUIAction(
 					FExecuteAction::CreateSP(this, &SMemAllocTableTreeView::CopySelectedFilePathToClipboard),
+					FCanExecuteAction() ));
+
+			MenuBuilder.AddMenuEntry(
+				LOCTEXT("ContextMenu_CopyCallstack_ToClipboard", "Copy Callstack to Clipboard"),
+				LOCTEXT("ContextMenu_CopyCallstack_ToClipboard_Desc", "Copy the callstack of the selected frame (including all parent frames) to the clipboard."),
+				FSlateIcon(FAppStyle::GetAppStyleSetName(), "GenericCommands.Copy"),
+				FUIAction(
+					FExecuteAction::CreateSP(this, &SMemAllocTableTreeView::CopyCallstackToClipboard),
 					FCanExecuteAction() ));
 		}
 	}
@@ -1633,6 +1654,40 @@ void SMemAllocTableTreeView::CopySourceFileToClipboard(FString File, uint32 Line
 void SMemAllocTableTreeView::CopySelectedFilePathToClipboard() const
 {
 	FPlatformApplicationMisc::ClipboardCopy(*GetSelectedCallstackFrameFileName().ToString());
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void SMemAllocTableTreeView::CopyFullCallstackToClipboard(bool bIsAllocCallstack) const
+{
+	FMemAllocNodePtr MemAllocNode = GetSingleSelectedMemAllocNode();
+	if (MemAllocNode.IsValid())
+	{
+		const FText Callstack = MemAllocNode->GetFullCallstack(bIsAllocCallstack ? FMemAllocNode::AllocCallstack : FMemAllocNode::FreeCallstack);
+		FPlatformApplicationMisc::ClipboardCopy(*Callstack.ToString());
+	}
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void SMemAllocTableTreeView::CopyCallstackToClipboard() const
+{
+	// Walks up the group hierarchy, so frames are emitted from the selected one towards the root.
+	TStringBuilder<2048> Callstack;
+	FBaseTreeNodePtr Node = GetSingleSelectedCallstackFrameGroupNode();
+	while (Node.IsValid() && Node->Is<FCallstackFrameGroupNode>())
+	{
+		if (const TraceServices::FStackFrame* Frame = StaticCastSharedPtr<FCallstackFrameGroupNode>(Node)->GetStackFrame())
+		{
+			if (Callstack.Len() > 0)
+			{
+				Callstack << TEXT("\n");
+			}
+			FormatStackFrame(*Frame, Callstack, EStackFrameFormatFlags::ModuleSymbolFileAndLine);
+		}
+		Node = Node->GetParent();
+	}
+	FPlatformApplicationMisc::ClipboardCopy(Callstack.ToString());
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
