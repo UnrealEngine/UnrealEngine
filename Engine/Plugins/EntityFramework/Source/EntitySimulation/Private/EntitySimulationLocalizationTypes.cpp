@@ -4,6 +4,7 @@
 
 #include "Agent/LocalizableMessageParameterAgent.h"
 #include "Agent/VerseAgent.h"
+#include "EntityWorldHelpers.h"
 #include "GameFramework/Controller.h"
 #include "GameFramework/PlayerState.h"
 #include "IVerseModule.h"
@@ -19,8 +20,26 @@ namespace verse
 	{
 		verse::FLocalizationProcessor::FScopedRegistrations RegisteredLocalizationTypes;
 
+		static const UWorld* ResolveWorldForLocalization(const UObject* WorldContext)
+		{
+			if (const verse::entity* Entity = Cast<verse::entity>(WorldContext))
+			{
+				if (const UWorld* World = UE::EntityWorldHelpers::GetWorldFromEntity(Entity))
+				{
+					return World;
+				}
+			}
+
+			return GEngine ? GEngine->GetWorldFromContextObject(WorldContext, EGetWorldErrorMode::LogAndReturnNull) : nullptr;
+		}
+	
 		void Agent_SetToReplicatedValue(FLocalizableMessageParameterAgent& Dst, const localizable_agent& Src, const UObject* WorldContext)
 		{
+			if (!Src.Value.Get().IsInitialized())
+			{
+				return;
+			}
+
 			if (const AController* Controller = Src.Value->GetController())
 			{
 				if (Controller->PlayerState != nullptr && Controller->PlayerState->GetUniqueId().IsValid())
@@ -29,7 +48,7 @@ namespace verse
 				}
 				if (APawn* Pawn = Controller->GetPawn(); IsValid(Pawn))
 				{
-					if (const UWorld* World = GEngine->GetWorldFromContextObject(WorldContext, EGetWorldErrorMode::LogAndReturnNull))
+					if (const UWorld* World = ResolveWorldForLocalization(WorldContext))
 					{
 						if (const UNetDriver* NetDriver = World->GetNetDriver())
 						{
@@ -47,7 +66,7 @@ namespace verse
 		}
 		void Agent_SetToMessage(localizable_agent& Dst, const FLocalizableMessageParameterAgent& Src, const UObject* WorldContext)
 		{
-			if (const UWorld* World = GEngine->GetWorldFromContextObject(WorldContext, EGetWorldErrorMode::LogAndReturnNull))
+			if (const UWorld* World = ResolveWorldForLocalization(WorldContext))
 			{
 				agent* Agent = nullptr;
 

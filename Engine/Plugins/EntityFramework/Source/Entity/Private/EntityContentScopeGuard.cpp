@@ -2,52 +2,9 @@
 
 #include "EntityContentScopeGuard.h"
 #include "Engine/World.h"
+#include "EntityWorldHelpers.h"
 #include "TransformEntityComponent.h"
 #include "SimulationEntity.h"
-
-namespace EntityContentScopeHelpers
-{
-	UWorld* GetWorldFromEntity(const verse::entity* Entity)
-	{
-		if (!Entity)
-		{
-			return nullptr;
-		}
-
-		//Entities that have been initialized should have a valid world.
-		UWorld* World = Entity->GetWorld();
-
-		// Use the root entity if possible
-		if (!World)
-		{
-			if (const verse::entity* RootEntity = Entity->GetRootEntity())
-			{
-				World = RootEntity->GetWorld();
-			}
-		}
-
-		//Check to see if our outer has a world
-		if (!World)
-		{
-			const UObject* EntityOuter = Entity->GetOuter();
-			World = EntityOuter ? EntityOuter->GetWorld() : nullptr;
-		}
-
-		//Fallback to checking the root entity's outer.  Should be the level.
-		if (!World)
-		{
-			if (const verse::entity* OuterEntity = Cast<verse::entity>(Entity->GetOuter()))
-			{
-				const verse::entity* RootEntity = OuterEntity->GetRootEntity();
-				const UObject* RootOuter = RootEntity ? RootEntity->GetOuter() : nullptr;
-				World = RootOuter ? RootOuter->GetWorld() : nullptr;
-			}
-
-		}
-
-		return World;
-	}
-}
 
 const verse::entity* FEntityContentScopeUtils::FindSafeContentScopeOwner(UContentScopeRepository* InRepository, const verse::entity* Entity)
 {
@@ -80,7 +37,7 @@ const verse::entity* FEntityContentScopeUtils::FindSafeContentScopeOwner(UConten
 
 	// No entity in the ancestor chain is registered as a content scope owner. The entity likely isn't part of the Scene Graph yet
 	// Try to find a likely simulation entity
-	if (UWorld* World = EntityContentScopeHelpers::GetWorldFromEntity(Entity))
+	if (UWorld* World = UE::EntityWorldHelpers::GetWorldFromEntity(Entity))
 	{
 		// If the Entity hasn't been added to the Simulation Entity yet, try resolving it from the World itself.
 		if (Entity && World->IsGameWorld())
