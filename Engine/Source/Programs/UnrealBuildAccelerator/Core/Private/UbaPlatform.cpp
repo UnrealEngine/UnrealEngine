@@ -394,11 +394,11 @@ namespace uba
 				fp = frame[0];
 			}
 		}
-		// Skip frames are accounted for by the caller (segfault_sigaction passes contextPtr
-		// and bumps skipCallstack to elide its own frame). Our walker already injected the
-		// trapping PC from contextPtr at index 0, so the +2 bump that backtrace() needed is
-		// no longer correct.
-		(void)contextPtr;
+		// With a signal context the walk is seeded from the trapping PC - caller-side skips are
+		// meant for the assert path where the walk starts at our own frames. Honoring them here
+		// throws away the faulting PC and its caller (crash stacks started at the grandparent)
+		if (contextPtr)
+			skipCallstack = 0;
 #else
 		count = backtrace(callers, maxCallers);
 		if (contextPtr) // Use this to know if we come from a signal
