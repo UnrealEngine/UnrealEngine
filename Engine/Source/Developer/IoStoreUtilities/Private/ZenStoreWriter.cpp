@@ -490,11 +490,17 @@ void FZenStoreWriter::Initialize(const FCookInfo& Info)
 	if (!bInitialized)
 	{
 		InitializeConnection();
+
+		// TryDeleteOplog/TryCreateOplog return false without issuing a request when there is no connection.
+		UE_CLOGF(!HttpClient->IsConnected(), LogZenStoreWriter, Fatal,
+			"Failed to connect to the ZenServer project '%ls' required by oplog '%ls'; no oplog request was attempted",
+			*ProjectId, *OplogId);
+
 		bool CleanBuild = Info.bFullBuild && !Info.bWorkerOnSharedSandbox;
 		if (CleanBuild)
 		{
 			bool bOplogDeleted = HttpClient->TryDeleteOplog(ProjectId, OplogId);
-			UE_CLOGF(!bOplogDeleted, LogZenStoreWriter, Fatal, "Failed to delete oplog on the ZenServer");
+			UE_CLOGF(!bOplogDeleted, LogZenStoreWriter, Fatal, "Failed to delete oplog '%ls/%ls' on the ZenServer", *ProjectId, *OplogId);
 
 			UE_LOGF(LogZenStoreWriter, Display, "Deleting %ls...", *OutputPath);
 			const bool bRequireExists = false;
@@ -511,7 +517,7 @@ void FZenStoreWriter::Initialize(const FCookInfo& Info)
 		}
 
 		bool bOplogEstablished = HttpClient->TryCreateOplog(ProjectId, OplogId, GetProjectStorePath());
-		UE_CLOGF(!bOplogEstablished, LogZenStoreWriter, Fatal, "Failed to establish oplog on the ZenServer");
+		UE_CLOGF(!bOplogEstablished, LogZenStoreWriter, Fatal, "Failed to establish oplog '%ls/%ls' on the ZenServer", *ProjectId, *OplogId);
 
 		if (!Info.bFullBuild)
 		{
