@@ -339,6 +339,10 @@ public:
 	{
 		return LatestOcclusionResults.Contains(PrimitiveKey);
 	}
+	inline uint32 GetResultsFrameCounter() const
+	{
+		return ResultsOcclusionFrameCounter;
+	}
 
 private:
 	struct FOcclusionBatch
