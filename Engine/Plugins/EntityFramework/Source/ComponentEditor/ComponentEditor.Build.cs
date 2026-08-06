@@ -13,12 +13,6 @@ namespace UnrealBuildTool.Rules
 				}
 			);
 
-			PrivateIncludePathModuleNames.AddRange(
-				new string[] {
-					"LevelEditor",
-				}
-			);
-
 			PublicDependencyModuleNames.AddRange(
 				new string[] {
 				}
@@ -32,11 +26,14 @@ namespace UnrealBuildTool.Rules
 					"Engine",
 					"Entity",
 					"EntityLevel",
+					"LevelEditor",
 					"Solaris",
 					"EntityEditor",
 					"EpicGamesTemporary",
 					"MetasoundEngine",
 					"Niagara",
+					"TypedElementFramework",
+					"TypedElementRuntime",
 					"UnrealEd",
 					"Verse",
 					"VerseAssets",

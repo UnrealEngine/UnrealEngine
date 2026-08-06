@@ -5,9 +5,12 @@
 #include "Assets/AssetTypes.h"
 #include "ParticleSystemEntityComponent.h"
 #include "Editor/EditorEngine.h"
-#include "Engine/Selection.h"
+#include "Elements/Framework/TypedElementSelectionSet.h"
+#include "Elements/Interfaces/TypedElementObjectInterface.h"
 #include "Editor.h"
+#include "Entity.h"
 #include "EntityProxyActor.h"
+#include "LevelEditorSubsystem.h"
 #include "NiagaraComponent.h"
 
 FParticleSystemAssetComponentEditorUtilities::FParticleSystemAssetComponentEditorUtilities()
@@ -53,19 +56,28 @@ void FParticleSystemAssetComponentEditorUtilities::OnExecParticleInvoked(const T
 	{
 		if (FParse::Command(&Str, TEXT("SELECTED")))
 		{
-			// We need to get the select proxy actor's entity and look for particle components
-			for (FSelectionIterator It(GEditor->GetSelectedActorIterator()); It; ++It)
+			ULevelEditorSubsystem* LevelEditorSubsystem = ensure(GEditor) ? GEditor->GetEditorSubsystem<ULevelEditorSubsystem>() : nullptr;
+			UTypedElementSelectionSet* SelectionSet = ensure(LevelEditorSubsystem) ? LevelEditorSubsystem->GetSelectionSet() : nullptr;
+			if (SelectionSet)
 			{
-				AActor* Actor = CastChecked<AActor>(*It);
-				if (AEntityProxyActor* EntityActor = Cast<AEntityProxyActor>(Actor))
+				SelectionSet->ForEachSelectedElement<ITypedElementObjectInterface>([](const TTypedElement<ITypedElementObjectInterface>& InObjectElement)
 				{
-					verse::entity* Entity = EntityActor->GetEntity();
+					UObject* Object = InObjectElement.GetObject();
+					verse::entity* Entity = Cast<verse::entity>(Object);
+					if (!Entity)
+					{
+						if (AEntityProxyActor* ProxyActor = Cast<AEntityProxyActor>(Object))
+						{
+							Entity = ProxyActor->GetEntity();
+						}
+					}
 					verse::particle_system_component* ParticleComponent = Entity ? Entity->GetComponentByType<verse::particle_system_component>() : nullptr;
 					if (ParticleComponent)
 					{
 						ParticleComponent->ResetInLevel();
 					}
-				}
+					return true; // continue iterating
+				});
 			}
 		}
 		//else if (FParse::Command(&Str, TEXT("ALL")))
