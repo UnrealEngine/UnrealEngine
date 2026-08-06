@@ -194,17 +194,15 @@ private:
 	void UpdateEngineShowFlags();
 	bool IsEntitySelectionAllowed(verse::entity* Entity) const;
 
-	/** Pushes a scope row carrying the prefab's escalated verse scope under the level editors root (anchor) scope */
-	void PushPrefabScope();
-	/** Pops the current prefab scope row and reparents the level editor anchor toward the level editor root scope. */
-	void PopPrefabScope();
+	/** Pushes the prefab being stepped into onto the level editor's FEditingVerseScopeStack. False if no entry was published. */
+	bool PushPrefabScope();
+	/** Pops this mode's innermost scope entry off the level editor's FEditingVerseScopeStack. False if nothing was removed */
+	bool PopPrefabScope();
 
-	/** Tags every entity and component row in the current prefab's subtree with FEditInPlaceTag so per-row consumers can resolve the escalated scope. */
-	void AddEditInPlaceTagsToActivePrefab();
-	/** Removes FEditInPlaceTag from every entity and component row this mode tagged. */
-	void RemoveEditInPlaceTags();
+	/** Returns the level editor's root scope row, the one carrying the FEditingVerseScopeStack. InvalidRowHandle when there is no level editor or no storage to ask */
+	UE::Editor::DataStorage::RowHandle GetLevelEditorRootScopeRow() const;
 
-	/** Registers the observers that tag rows added to the active prefab while editing */
+	/** Registers the observers that react to added entity/components on the active prefab while editing */
 	void RegisterEditInPlaceObservers();
 	void UnregisterEditInPlaceObservers();
 
@@ -213,22 +211,15 @@ private:
 
 	bool bAllowIsolateRendering = true;
 
-	/** The level editor anchor row reparented beneath the prefab stack while editing. Snapshotted in Enter(). */
-	UE::Editor::DataStorage::RowHandle LevelEditorAnchorRow = UE::Editor::DataStorage::InvalidRowHandle;
-	/** The anchor's original parent (the level editor root holder), restored when the stack empties and in Exit(). */
-	UE::Editor::DataStorage::RowHandle SavedAnchorParentRow = UE::Editor::DataStorage::InvalidRowHandle;
-
-	/** One scope row per stepped-into prefab, each carrying that prefab's FEscalatedEditingVerseScope. The last element is the current prefab. */
-	TArray<UE::Editor::DataStorage::RowHandle> PrefabScopeStack;
-	/** Entity/Component rows this mode tagged with FEditInPlaceTag. Tracked so they can be easily untagged on step out / exit. */
-	TArray<UE::Editor::DataStorage::RowHandle> EditInPlaceTaggedRows;
-
-	/** Observers that tag rows added to the active prefab while editing. Registered in Enter(), unregistered in Exit(). */
+	/** Observers that react to entity/components added to the active prefab. Registered in Enter(), unregistered in Exit(). */
 	UE::Editor::DataStorage::QueryHandle EntityAddObserverQuery = UE::Editor::DataStorage::InvalidQueryHandle;
 	UE::Editor::DataStorage::QueryHandle ComponentAddObserverQuery = UE::Editor::DataStorage::InvalidQueryHandle;
 
 	/** Set by TEDS observers when an entity or component joins the prefab, triggers update to isolate rendering in next ModeTick. */
 	bool bPendingRenderUpdate = false;
+
+	/** How many scope entries this mode has pushed. Tracked so Exit() can unwind any the step-out path did not. */
+	int32 PushedScopeCount = 0;
 };
 
 #undef UE_API

@@ -97,7 +97,7 @@ private:
 	void SetEntityReferenceCustomizationsEnabled(bool bEnabled);
 	void OnTedsUiOverrideChanged(IConsoleVariable* CVar);
 
-	// Publishes the current level's level_entity into FEditingVerseScope::EditingScopeRootRow on the level editor's root scope row. Refreshed on map change.
+	// Publishes the level's entry as the base of the FEditingVerseScopeStack on the level editor's root scope row. Refreshed on map change.
 	void RefreshLevelEditorScopeRoot(UWorld* World);
 	void ClearLevelEditorScopeRoot();
 	void SetLevelEditorScopeRoot(UE::Editor::DataStorage::RowHandle RootEntityRow);

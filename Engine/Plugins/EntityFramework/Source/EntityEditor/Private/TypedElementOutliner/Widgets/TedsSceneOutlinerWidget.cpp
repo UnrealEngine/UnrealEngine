@@ -316,7 +316,7 @@ void FEntityEditorTedsSceneOutlinerWidgetConstructor::GetFilters(UE::Editor::Dat
 			}
 
 			const RowHandle ScopeVerseRow = UE::SceneGraphEditorUtil::ResolveEditingScopeVerseRow(
-				*DataStorage, UE::Editor::DataStorage::Scope::GetCurrentScope(), /*EscalationRow=*/Row);
+				*DataStorage, UE::Editor::DataStorage::Scope::GetCurrentScope(), /*QueryRow=*/Row);
 			return UE::SceneGraphEditorUtil::CanReadValueFieldFromScope(*DataStorage, ScopeVerseRow, Row, EAccessResult::Full);
 		});
 	Filters.Add(MakeShared<UE::Editor::Outliner::FTedsOutlinerFilter>(

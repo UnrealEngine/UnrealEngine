@@ -69,9 +69,7 @@ static TOptional<FResult> PlacePrefabAsset(ICoreProvider& Storage, RowHandle Inp
 		return {};
 	}
 
-	// Gate construct access against the scope the new entity actually lands in.
-	// During Edit In Place the target entity is part of the prefab subtree, whose rows carry FEditInPlaceTag, 
-	// so escalating from the target row resolves the prefab's editing scope instead of the default level scope
+	// Gate construct access against the scope the new entity actually lands in (e.g. level's level_root or a prefab's root entity)
 	const RowHandle EditingScopeRow = Scope::GetCurrentScope();
 	const RowHandle TargetEntityRow = Storage.LookupMappedRow(ICompatibilityProvider::ObjectMappingDomain, FMapKey(TargetEntity));
 	const RowHandle ScopeVerseRow = UE::SceneGraphEditorUtil::ResolveEditingScopeVerseRow(Storage, EditingScopeRow, TargetEntityRow);

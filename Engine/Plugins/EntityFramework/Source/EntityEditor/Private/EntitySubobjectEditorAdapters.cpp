@@ -502,9 +502,9 @@ void FEntitySubobjectDataSubsystemAdapter::GatherSubobjectData(const UE::Editor:
 					continue;
 				}
 
-				// Resolve per row scopes to account for elevated scopes set by tool modes like Edit In Place
-				const RowHandle EscalationRow = Pair.Value.IsEmpty() ? InvalidRowHandle : *Pair.Value.CreateConstIterator();
-				const RowHandle ScopeVerseRow = UE::SceneGraphEditorUtil::ResolveEditingScopeVerseRow(*CoreProvider, Scope::GetCurrentScope(), EscalationRow);
+				// Resolve against one of the owning entity rows so a prefab being edited in place resolves to its own scope, not the level's
+				const RowHandle QueryRow = Pair.Value.IsEmpty() ? InvalidRowHandle : *Pair.Value.CreateConstIterator();
+				const RowHandle ScopeVerseRow = UE::SceneGraphEditorUtil::ResolveEditingScopeVerseRow(*CoreProvider, Scope::GetCurrentScope(), QueryRow);
 				if (!UE::SceneGraphEditorUtil::CanReadComponentClassFromScope(*CoreProvider, ScopeVerseRow, Pair.Key))
 				{
 					continue;

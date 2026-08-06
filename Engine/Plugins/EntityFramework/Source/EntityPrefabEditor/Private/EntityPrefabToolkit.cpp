@@ -2406,21 +2406,23 @@ void FEntityPrefabToolkit::PostInitAssetEditor()
 		using namespace UE::Editor::DataStorage;
 		using namespace UE::Editor::DataStorage::Scope;
 
-		// Publish the editing scope path and the prefab root entity row together on FEditingVerseScope
-		FEditingVerseScope Scope;
+		// Publish this session's scope stack with the prefab being edited
+		FEditingVerseScopeEntry PrefabEntry;
 		if (const UEntityPrefab* EntityPrefab = Cast<UEntityPrefab>(GetEditingObject()); EntityPrefab && EntityPrefab->GeneratedClass)
 		{
-			Scope.EditingScopeVersePath = EntityPrefab->GeneratedClass->GetVersePath().ToString();
+			PrefabEntry.VersePath = EntityPrefab->GeneratedClass->GetVersePath().ToString();
 		}
 		if (const ICompatibilityProvider* Compatibility = GetDataStorageFeature<ICompatibilityProvider>(CompatibilityFeatureName))
 		{
 			const RowHandle RootEntityRow = Compatibility->FindRowWithCompatibleObject(RootEntity);
 			if (DataStorage->IsRowAvailable(RootEntityRow))
 			{
-				Scope.EditingScopeRootRow = RootEntityRow;
+				PrefabEntry.RootRow = RootEntityRow;
 			}
 		}
-		DataStorage->SetScopeData<FEditingVerseScope>(PrefabEditorScopeRow, MoveTemp(Scope));
+		FEditingVerseScopeStack ScopeStack;
+		ScopeStack.Stack.Add(MoveTemp(PrefabEntry));
+		DataStorage->SetScopeData<FEditingVerseScopeStack>(PrefabEditorScopeRow, MoveTemp(ScopeStack));
 	}
 
 	if(UE::Editor::DataStorage::AreEditorDataStorageFeaturesEnabled())

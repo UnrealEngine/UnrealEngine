@@ -204,13 +204,8 @@ namespace UE::Editor::DataStorage::Private
 	
 	RowHandle SVerseObjectPropertyWidgetBase::GetEditingVerseScopeRow() const
 	{
-		// Default scope resolution path
-		if (const FEditingVerseScope* EditingScope = DataStorage->GetScopeData<FEditingVerseScope>(GetConstructionScope()))
-		{
-			return  DataStorage->LookupMappedRow(VersePathMappingDomain, FMapKeyView(EditingScope->EditingScopeVersePath));
-		}
-		
-		return InvalidRowHandle;
+		// No particular row to resolve against here, so this lands on the last pushed scope
+		return SceneGraphEditorUtil::ResolveEditingScopeVerseRow(*DataStorage, GetConstructionScope());
 	}
 
 	void SVerseObjectPropertyWidgetBase::OnInstanceSelected(RowHandle Row, ESelectInfo::Type /*SelectInfo*/)
@@ -415,14 +410,11 @@ namespace UE::Editor::DataStorage::Private
 
 		const RowHandle ScopeRow = GetConstructionScope();
 
-		// Resolve the scope's root entity row: the level's level_entity, or the prefab root when editing a prefab in
-		// place. The owning entity is the escalation row so the escalated (prefab) scope is used only when that entity
-		// is actually being edited in place (carries FEditInPlaceTag); otherwise the surrounding editing scope applies.
-		
+		// Resolve the scope's root entity row: This could be the level's level_entity or a prefab's root entity (Edit In Place)
+
 		// TODO: This logic may not hold up with sub simulations, we might not want to allow referencing entities from
-		// outside your sub-simulation, in which case the escalated scope would have to be extended to return the
-		// root of the current object's owning sub sim.
-		
+		// outside your sub-simulation, in which case the scope stack would have to carry an entry per sub sim.
+
 		RowHandle OwningEntityRow = GetOwningEntityRow();
 		
 		const RowHandle ScopeRootRow = SceneGraphEditorUtil::ResolveEditingScopeRootRow(*DataStorage, ScopeRow, OwningEntityRow);
@@ -516,14 +508,8 @@ namespace UE::Editor::DataStorage::Private
 	
 	RowHandle SVerseEntityPropertyWidget::GetEditingVerseScopeRow() const
 	{
-		const RowHandle ScopeRow = GetConstructionScope();
-		RowHandle OwningEntityRow = GetOwningEntityRow();
-		
-		// Use the escalated scope if we are in edit in place mode
-		FString EditingScopeVersePath = SceneGraphEditorUtil::ResolveEditingScopeVersePath(*DataStorage, ScopeRow, OwningEntityRow);
-		RowHandle VerseScopeRow = DataStorage->LookupMappedRow(VersePathMappingDomain, FMapKeyView(EditingScopeVersePath));
-		
-		return VerseScopeRow;
+		// Resolve scope against the owning entity
+		return SceneGraphEditorUtil::ResolveEditingScopeVerseRow(*DataStorage, GetConstructionScope(), GetOwningEntityRow());
 	}
 
 	void SVerseEntityPropertyWidget::OnReferenceSelected(RowHandle Row, ESelectInfo::Type /*SelectInfo*/)

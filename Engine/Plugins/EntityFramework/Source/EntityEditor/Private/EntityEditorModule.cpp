@@ -58,6 +58,7 @@
 #include "SceneGraphUtil.h"
 #include "TransformComponentCustomization.h"
 #include "TransformEntityComponent.h"
+#include "Misc/Paths.h"
 #include "Modules/ModuleManager.h"
 #include "PropertyEditorModule.h"
 #include "PropertyEditorToolkitModule.h"
@@ -1313,8 +1314,7 @@ void FEntityEditorModule::SetLevelEditorScopeRoot(UE::Editor::DataStorage::RowHa
 		return;
 	}
 
-	// GetEditingScopeRow() returns the child scope row; its parent is the level editor root scope row that
-	// carries FEditingVerseScope (mirrors EntityPrefabEditorMode's anchor/parent resolution).
+	// GetEditingScopeRow() returns the row child widgets attach to; the scope stack lives on its parent so pushes and pops leave them alone.
 	const RowHandle ChildScopeRow = LevelEditor->GetEditingScopeRow();
 	if (!Storage->IsRowAvailable(ChildScopeRow))
 	{
@@ -1326,16 +1326,20 @@ void FEntityEditorModule::SetLevelEditorScopeRoot(UE::Editor::DataStorage::RowHa
 		return;
 	}
 
-	// Preserve the EditingScopeVersePath SLevelEditor publishes on this same row; only set the root entity.
-	// GetScopeData on RootScopeRow returns this row's own value (its scope parent carries no FEditingVerseScope),
-	// so the read-modify-write reads the level editor's value rather than an ancestor's.
-	FEditingVerseScope Scope;
-	if (const FEditingVerseScope* Existing = Storage->GetScopeData<FEditingVerseScope>(RootScopeRow))
+	// Only the root entity belongs to this module. The base entry is shared with SLevelEditor, which owns the level's Verse path, so read
+	// what is there and replace a single field rather than the whole stack.
+	FEditingVerseScopeStack ScopeStack;
+	if (const FEditingVerseScopeStack* Existing = Storage->GetScopeData<FEditingVerseScopeStack>(RootScopeRow))
 	{
-		Scope = *Existing;
+		ScopeStack = *Existing;
 	}
-	Scope.EditingScopeRootRow = RootEntityRow;
-	Storage->SetScopeData<FEditingVerseScope>(RootScopeRow, MoveTemp(Scope));
+	if (ScopeStack.Stack.IsEmpty())
+	{
+		ScopeStack.Stack.AddDefaulted();
+	}
+
+	ScopeStack.Stack[0].RootRow = RootEntityRow;
+	Storage->SetScopeData<FEditingVerseScopeStack>(RootScopeRow, MoveTemp(ScopeStack));
 }
 
 void FEntityEditorModule::RefreshLevelEditorScopeRoot(UWorld* World)
@@ -1348,8 +1352,7 @@ void FEntityEditorModule::RefreshLevelEditorScopeRoot(UWorld* World)
 	}
 
 	const ICompatibilityProvider* Compatibility = GetDataStorageFeature<ICompatibilityProvider>(CompatibilityFeatureName);
-	ICoreProvider* Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
-	if (Compatibility == nullptr || Storage == nullptr)
+	if (Compatibility == nullptr)
 	{
 		return;
 	}

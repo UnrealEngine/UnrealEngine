@@ -16,50 +16,36 @@ struct FDataStorageScopeDataTag : public FEditorDataStorageTag
 };
 
 /**
- * The VersePath of the asset/scope currently being edited by a tool.
- * Published on scope rows by editors (Level Editor, Prefab Editor, etc.)
- * so that downstream consumers can determine access-specifier visibility
- * via FVersePathRegistry::CanAccess(ContextPath, TargetPath).
+ * One scope an editing session has open: something opened for editing, plus the editor-object subtree its content lives in.
  */
-USTRUCT(meta = (DisplayName = "Editing Verse Scope"))
-struct FEditingVerseScope : public FEditorDataStorageColumn
+USTRUCT(meta = (DisplayName = "Editing Verse Scope Entry"))
+struct FEditingVerseScopeEntry
 {
 	GENERATED_BODY()
 
+	/** VersePath of what is being edited at this scope. Access-specifier visibility resolves against it via FVersePathRegistry::CanAccess(ContextPath, TargetPath). */
 	UPROPERTY()
-	FString EditingScopeVersePath;
+	FString VersePath;
 
-	/** The root entity row whose editor-object hierarchy scopes this context (e.g. the level's level_entity). */
+	/** Root of this scope's editor-object subtree. A row belongs to this entry when it sits at or under this row. */
 	UPROPERTY()
-	FTedsRowHandle EditingScopeRootRow;
+	FTedsRowHandle RootRow;
 };
 
 /**
- * A specific Verse scope published by tools with an escalated scope (e.g. prefab edit-in-place). It lives in a separate channel from
- * FEditingVerseScope so it can propagate down the scope hierarchy without shadowing it: only consumers that opt in read it, while everything
- * reading FEditingVerseScope still sees the surrounding default scope.
+ * The stack of scopes an editing session currently has open, published by whatever owns the session onto its root scope row. Stepping
+ * into something nested pushes an entry; stepping back out pops it.
+ *
+ * The bottom entry belongs to whoever opened the session and is theirs to maintain; everything above it belongs to whatever pushed it.
  */
-USTRUCT(meta = (DisplayName = "Escalated Editing Verse Scope"))
-struct FEscalatedEditingVerseScope : public FEditorDataStorageColumn
+USTRUCT(meta = (DisplayName = "Editing Verse Scope Stack"))
+struct FEditingVerseScopeStack : public FEditorDataStorageColumn
 {
 	GENERATED_BODY()
 
+	/** Outermost first, so the last entry is the innermost open scope. Each entry's RootRow sits under the previous entry's */
 	UPROPERTY()
-	FString EditingScopeVersePath;
-
-	/** The root entity row of the prefab currently being edited in place. */
-	UPROPERTY()
-	FTedsRowHandle EditingScopeRootRow;
-};
-
-/**
- * Marks a row whose content is currently being utilized by Edit In Place mode (e.g. a prefab stepped into in the level). Scope consumers resolve
- * the escalated editing scope (FEscalatedEditingVerseScope) for tagged rows and the surrounding scope (FEditingVerseScope) for the rest.
- */
-USTRUCT(meta = (DisplayName = "Edit In Place"))
-struct FEditInPlaceTag final : public FEditorDataStorageTag
-{
-	GENERATED_BODY()
+	TArray<FEditingVerseScopeEntry> Stack;
 };
 
 /**
@@ -80,6 +66,6 @@ struct FScopeRowSourceInfo : public FEditorDataStorageColumn
 namespace UE::Editor::DataStorage
 {
 	using FScopeDataTag = FDataStorageScopeDataTag;
-	using FEditingScopeColumn = FEditingVerseScope;
+	using FEditingScopeColumn = FEditingVerseScopeStack;
 	using FScopeSourceInfoColumn = FScopeRowSourceInfo;
 }

@@ -11,6 +11,7 @@
 #include "DataStorage/Scope/EditorDataScope.h"
 #include "DataStorage/Scope/EditorDataScopeColumns.h"
 #include "EntityReferenceCleanup.h"
+#include "Factories/TedsEditorHierarchyFactory.h"
 #include "IVerseAccessSpecifierProvider.h"
 #include "VerseFields/VerseFieldsAPI.h"
 #include "VerseFields/VerseFieldsRelations.h"
@@ -931,6 +932,59 @@ namespace UE::SceneGraphEditorUtilLocals
 
 		return Provider;
 	}
+
+	/**
+	 * Returns the innermost entry of the editing scope stack (FEditingVerseScopeStack) published on EditingScopeRow that contains QueryRow,
+	 * or nullptr when no stack is published there.
+	 *
+	 * QueryRow is matched by walking up the editor-object hierarchy until it reaches an entry's RootRow, so a row inside an outer scope
+	 * resolves to that scope even while a nested one is open. Pass InvalidRowHandle to get the innermost open scope instead - that is the
+	 * scope newly created content lands in, and the right answer for callers with no particular row in hand (menus, class pickers).
+	 * A QueryRow sitting outside every entry resolves to the outermost entry, i.e. whatever the session was opened on.
+	 *
+	 * Containment is also skipped when the editor-object hierarchy is unregistered, in which case even a valid QueryRow gets the innermost
+	 * open scope rather than the entry that contains it.
+	 */
+	const FEditingVerseScopeEntry* FindEditingScope(
+		UE::Editor::DataStorage::ICoreProvider& Storage,
+		UE::Editor::DataStorage::RowHandle EditingScopeRow,
+		UE::Editor::DataStorage::RowHandle QueryRow)
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(SceneGraphEditorUtil::FindEditingScope);
+
+		using namespace UE::Editor::DataStorage;
+
+		const FEditingVerseScopeStack* ScopeStack = Storage.GetScopeData<FEditingVerseScopeStack>(EditingScopeRow);
+		if (ScopeStack == nullptr || ScopeStack->Stack.IsEmpty())
+		{
+			return nullptr;
+		}
+
+		const FHierarchyHandle ObjectHierarchy = Storage.FindHierarchyByName(UTedsEditorHierarchyFactory::EditorObjectHierarchyName);
+		if (QueryRow == InvalidRowHandle || !Storage.IsValidHierarchyHandle(ObjectHierarchy))
+		{
+			// No row to test, or no hierarchy to test it against, so answer with the scope the user is editing in.
+			return &ScopeStack->Stack.Last();
+		}
+
+		// The first RootRow met walking up is the innermost entry containing QueryRow. Entries are searched innermost first so that if two
+		// share a RootRow, the innermost one wins.
+		RowHandle Ancestor = QueryRow;
+		while (Ancestor != InvalidRowHandle)
+		{
+			for (int32 EntryIndex = ScopeStack->Stack.Num() - 1; EntryIndex >= 0; --EntryIndex)
+			{
+				if (ScopeStack->Stack[EntryIndex].RootRow == Ancestor)
+				{
+					return &ScopeStack->Stack[EntryIndex];
+				}
+			}
+			Ancestor = Storage.GetParentRow(ObjectHierarchy, Ancestor);
+		}
+
+		// QueryRow lives outside every open scope, so it is governed by whatever the session was opened on.
+		return &ScopeStack->Stack[0];
+	}
 }
 
 bool UE::SceneGraphEditorUtil::CanReadComponentClassFromScope(
@@ -1020,11 +1074,11 @@ bool UE::SceneGraphEditorUtil::CanReadValueFieldFromScope(
 UE::Editor::DataStorage::RowHandle UE::SceneGraphEditorUtil::ResolveEditingScopeVerseRow(
 	UE::Editor::DataStorage::ICoreProvider& Storage,
 	UE::Editor::DataStorage::RowHandle EditingScopeRow,
-	UE::Editor::DataStorage::RowHandle EscalationRow)
+	UE::Editor::DataStorage::RowHandle QueryRow)
 {
 	using namespace UE::Editor::DataStorage;
 
-	const FString ScopeVersePath = ResolveEditingScopeVersePath(Storage, EditingScopeRow, EscalationRow);
+	const FString ScopeVersePath = ResolveEditingScopeVersePath(Storage, EditingScopeRow, QueryRow);
 	if (ScopeVersePath.IsEmpty())
 	{
 		return InvalidRowHandle;
@@ -1035,55 +1089,21 @@ UE::Editor::DataStorage::RowHandle UE::SceneGraphEditorUtil::ResolveEditingScope
 FString UE::SceneGraphEditorUtil::ResolveEditingScopeVersePath(
 	UE::Editor::DataStorage::ICoreProvider& Storage,
 	UE::Editor::DataStorage::RowHandle EditingScopeRow,
-	UE::Editor::DataStorage::RowHandle EscalationRow)
+	UE::Editor::DataStorage::RowHandle QueryRow)
 {
-	using namespace UE::Editor::DataStorage;
-
-	// Escalate to the Edit In Place scope only when the override row is content being edited in place; otherwise, and
-	// whenever no escalated scope is published, resolve to the surrounding scope
-	if (EscalationRow != InvalidRowHandle && Storage.HasColumns<FEditInPlaceTag>(EscalationRow))
-	{
-		const FEscalatedEditingVerseScope* Escalated = Storage.GetScopeData<FEscalatedEditingVerseScope>(EditingScopeRow);
-		if (Escalated != nullptr && !Escalated->EditingScopeVersePath.IsEmpty())
-		{
-			return Escalated->EditingScopeVersePath;
-		}
-	}
-
-	// Default scope resolution path
-	if (const FEditingVerseScope* EditingScope = Storage.GetScopeData<FEditingVerseScope>(EditingScopeRow))
-	{
-		return EditingScope->EditingScopeVersePath;
-	}
-
-	return FString();
+	const FEditingVerseScopeEntry* Entry = UE::SceneGraphEditorUtilLocals::FindEditingScope(Storage, EditingScopeRow, QueryRow);
+	return Entry != nullptr ? Entry->VersePath : FString();
 }
 
 UE::Editor::DataStorage::RowHandle UE::SceneGraphEditorUtil::ResolveEditingScopeRootRow(
 	UE::Editor::DataStorage::ICoreProvider& Storage,
 	UE::Editor::DataStorage::RowHandle EditingScopeRow,
-	UE::Editor::DataStorage::RowHandle EscalationRow)
+	UE::Editor::DataStorage::RowHandle QueryRow)
 {
 	using namespace UE::Editor::DataStorage;
 
-	// Escalate to the Edit In Place scope only when the override row is content being edited in place; otherwise,
-	// and whenever no escalated scope root is published, resolve to the surrounding scope.
-	if (EscalationRow != InvalidRowHandle && Storage.HasColumns<FEditInPlaceTag>(EscalationRow))
-	{
-		const FEscalatedEditingVerseScope* Escalated = Storage.GetScopeData<FEscalatedEditingVerseScope>(EditingScopeRow);
-		if (Escalated != nullptr && Escalated->EditingScopeRootRow != InvalidRowHandle)
-		{
-			return Escalated->EditingScopeRootRow;
-		}
-	}
-
-	// Default scope resolution path
-	if (const FEditingVerseScope* EditingScope = Storage.GetScopeData<FEditingVerseScope>(EditingScopeRow))
-	{
-		return EditingScope->EditingScopeRootRow;
-	}
-
-	return InvalidRowHandle;
+	const FEditingVerseScopeEntry* Entry = UE::SceneGraphEditorUtilLocals::FindEditingScope(Storage, EditingScopeRow, QueryRow);
+	return Entry != nullptr ? Entry->RootRow : InvalidRowHandle;
 }
 
 bool UE::SceneGraphEditorUtil::ValidateEntityDrop(const verse::entity* DropTargetEntity, const TConstArrayView<TWeakObjectPtr<verse::entity>>& DraggedEntities, FText* OutOptionalErrorMessage)

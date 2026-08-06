@@ -3,7 +3,6 @@
 #include "Queries/PrefabRemovedItemsFactory.h"
 
 #include "Columns/EntityIdentificationColumns.h"
-#include "DataStorage/Scope/EditorDataScopeColumns.h"
 #include "Elements/Columns/TypedElementCompatibilityColumns.h"
 #include "Elements/Columns/TypedElementHandleColumn.h"
 #include "Elements/Columns/TypedElementLabelColumns.h"
@@ -306,11 +305,6 @@ namespace UE::EntityFramework::Editor::Private
 		const FTypedElementWorldColumn* ParentWorldCol = DataStorage.GetColumn<FTypedElementWorldColumn>(ParentEntityRow);
 		DataStorage.AddColumn(NewRow, FTypedElementWorldColumn{.World = ParentWorldCol ? ParentWorldCol->World : nullptr});
 
-		if (DataStorage.HasColumns<FEditInPlaceTag>(ParentEntityRow))
-		{
-			DataStorage.AddColumn<FEditInPlaceTag>(NewRow);
-		}
-
 		return NewRow;
 	}
 	
@@ -360,11 +354,6 @@ namespace UE::EntityFramework::Editor::Private
 
 		const FTypedElementWorldColumn* ParentWorldCol = DataStorage.GetColumn<FTypedElementWorldColumn>(ParentEntityRow);
 		DataStorage.AddColumn(GhostRow, FTypedElementWorldColumn{.World = ParentWorldCol ? ParentWorldCol->World : nullptr});
-
-		if (DataStorage.HasColumns<FEditInPlaceTag>(ParentEntityRow))
-		{
-			DataStorage.AddColumn<FEditInPlaceTag>(GhostRow);
-		}
 
 		return GhostRow;
 	}

@@ -7,11 +7,27 @@
 
 #if WITH_TESTS
 
+#include "Containers/ArrayView.h"
 #include "DataStorage/Features.h"
 #include "Misc/AutomationTest.h"
 
 namespace UE::Editor::DataStorage::Scope::Tests
 {
+
+// Builds a scope stack from Verse paths, outermost first. RootRow is left invalid: these tests cover the scope-tree plumbing, not
+// containment resolution, which needs an editor-object hierarchy and lives in the entity editor.
+static FEditingVerseScopeStack MakeScopeStack(TConstArrayView<FString> VersePaths)
+{
+	FEditingVerseScopeStack ScopeStack;
+	ScopeStack.Stack.Reserve(VersePaths.Num());
+	for (const FString& VersePath : VersePaths)
+	{
+		FEditingVerseScopeEntry Entry;
+		Entry.VersePath = VersePath;
+		ScopeStack.Stack.Add(MoveTemp(Entry));
+	}
+	return ScopeStack;
+}
 
 BEGIN_DEFINE_SPEC(FEditorDataScopeTestFixture,
 	"Editor.DataStorage.Scope",
@@ -504,23 +520,25 @@ void FEditorDataScopeTestFixture::Define()
 	});
 
 	// ========================================================================
-	// FEditingVerseScope Tests
+	// FEditingVerseScopeStack Tests
 	// ========================================================================
 
-	Describe("EditingVerseScope", [this]
+	Describe("EditingVerseScopeStack", [this]
 	{
 		It(TEXT("SetAndReadOnSameRow"), EAsyncExecution::TaskGraphMainTick, [this]()
 		{
 			RowHandle Row = CreateRow();
-			FEditingVerseScope Scope;
-			Scope.EditingScopeVersePath = TEXT("/TestDomain/TestScope");
-			Storage->SetScopeData<FEditingVerseScope>(Row, MoveTemp(Scope));
+			Storage->SetScopeData<FEditingVerseScopeStack>(Row, MakeScopeStack({ TEXT("/TestDomain/TestScope") }));
 
-			const FEditingVerseScope* Data = Storage->GetScopeData<FEditingVerseScope>(Row);
-			TestNotNull(TEXT("Should find FEditingVerseScope on same row"), Data);
+			const FEditingVerseScopeStack* Data = Storage->GetScopeData<FEditingVerseScopeStack>(Row);
+			TestNotNull(TEXT("Should find FEditingVerseScopeStack on same row"), Data);
 			if (Data)
 			{
-				TestEqual(TEXT("VersePath should match"), Data->EditingScopeVersePath, FString(TEXT("/TestDomain/TestScope")));
+				TestEqual(TEXT("Stack should hold one entry"), Data->Stack.Num(), 1);
+				if (Data->Stack.Num() == 1)
+				{
+					TestEqual(TEXT("VersePath should match"), Data->Stack[0].VersePath, FString(TEXT("/TestDomain/TestScope")));
+				}
 			}
 		});
 
@@ -530,16 +548,18 @@ void FEditorDataScopeTestFixture::Define()
 			RowHandle Child = CreateRow();
 			SetupParentChild(Parent, Child);
 
-			FEditingVerseScope Scope;
-			Scope.EditingScopeVersePath = TEXT("/Game/Maps/TestLevel");
-			Storage->SetScopeData<FEditingVerseScope>(Parent, MoveTemp(Scope));
+			Storage->SetScopeData<FEditingVerseScopeStack>(Parent, MakeScopeStack({ TEXT("/Game/Maps/TestLevel") }));
 
-			const FEditingVerseScope* Data = Storage->GetScopeData<FEditingVerseScope>(Child);
-			TestNotNull(TEXT("Child should inherit FEditingVerseScope from parent"), Data);
+			const FEditingVerseScopeStack* Data = Storage->GetScopeData<FEditingVerseScopeStack>(Child);
+			TestNotNull(TEXT("Child should inherit FEditingVerseScopeStack from parent"), Data);
 			if (Data)
 			{
+				TestEqual(TEXT("Inherited stack should hold one entry"), Data->Stack.Num(), 1);
+			}
+			if (Data && Data->Stack.Num() == 1)
+			{
 				TestEqual(TEXT("Inherited path should match parent"),
-					Data->EditingScopeVersePath, FString(TEXT("/Game/Maps/TestLevel")));
+					Data->Stack[0].VersePath, FString(TEXT("/Game/Maps/TestLevel")));
 			}
 		});
 
@@ -549,85 +569,98 @@ void FEditorDataScopeTestFixture::Define()
 			RowHandle Child = CreateRow();
 			SetupParentChild(Root, Child);
 
-			FEditingVerseScope RootScope;
-			RootScope.EditingScopeVersePath = TEXT("/Game/Maps/TestLevel");
-			Storage->SetScopeData<FEditingVerseScope>(Root, MoveTemp(RootScope));
+			Storage->SetScopeData<FEditingVerseScopeStack>(Root, MakeScopeStack({ TEXT("/Game/Maps/TestLevel") }));
+			Storage->SetScopeData<FEditingVerseScopeStack>(Child, MakeScopeStack({ TEXT("/Game/Prefabs/TestPrefab") }));
 
-			FEditingVerseScope ChildScope;
-			ChildScope.EditingScopeVersePath = TEXT("/Game/Prefabs/TestPrefab");
-			Storage->SetScopeData<FEditingVerseScope>(Child, MoveTemp(ChildScope));
-
-			const FEditingVerseScope* Data = Storage->GetScopeData<FEditingVerseScope>(Child);
-			TestNotNull(TEXT("Should find overridden FEditingVerseScope"), Data);
+			const FEditingVerseScopeStack* Data = Storage->GetScopeData<FEditingVerseScopeStack>(Child);
+			TestNotNull(TEXT("Should find overridden FEditingVerseScopeStack"), Data);
 			if (Data)
 			{
-				TestEqual(TEXT("Should return child scope, not parent"),
-					Data->EditingScopeVersePath, FString(TEXT("/Game/Prefabs/TestPrefab")));
+				TestEqual(TEXT("Child stack should hold one entry"), Data->Stack.Num(), 1);
+			}
+			if (Data && Data->Stack.Num() == 1)
+			{
+				TestEqual(TEXT("Should return child stack, not parent"),
+					Data->Stack[0].VersePath, FString(TEXT("/Game/Prefabs/TestPrefab")));
 			}
 
-			// Parent should still have its own scope
-			const FEditingVerseScope* ParentData = Storage->GetScopeData<FEditingVerseScope>(Root);
-			TestNotNull(TEXT("Parent should still have its scope"), ParentData);
+			// Parent should still have its own stack
+			const FEditingVerseScopeStack* ParentData = Storage->GetScopeData<FEditingVerseScopeStack>(Root);
+			TestNotNull(TEXT("Parent should still have its stack"), ParentData);
 			if (ParentData)
 			{
-				TestEqual(TEXT("Parent scope should be unchanged"),
-					ParentData->EditingScopeVersePath, FString(TEXT("/Game/Maps/TestLevel")));
+				TestEqual(TEXT("Parent stack should hold one entry"), ParentData->Stack.Num(), 1);
+			}
+			if (ParentData && ParentData->Stack.Num() == 1)
+			{
+				TestEqual(TEXT("Parent stack should be unchanged"),
+					ParentData->Stack[0].VersePath, FString(TEXT("/Game/Maps/TestLevel")));
 			}
 		});
 
 		It(TEXT("ReadViaTLS"), EAsyncExecution::TaskGraphMainTick, [this]()
 		{
 			RowHandle Row = CreateRow();
-			FEditingVerseScope Scope;
-			Scope.EditingScopeVersePath = TEXT("/TLS/TestScope");
-			Storage->SetScopeData<FEditingVerseScope>(Row, MoveTemp(Scope));
+			Storage->SetScopeData<FEditingVerseScopeStack>(Row, MakeScopeStack({ TEXT("/TLS/TestScope") }));
 
 			FPushScopeGuard Guard(Row);
-			const FEditingVerseScope* Data = GetScopeData<FEditingVerseScope>(*Storage);
-			TestNotNull(TEXT("Should find FEditingVerseScope via TLS current context"), Data);
+			const FEditingVerseScopeStack* Data = GetScopeData<FEditingVerseScopeStack>(*Storage);
+			TestNotNull(TEXT("Should find FEditingVerseScopeStack via TLS current context"), Data);
 			if (Data)
 			{
+				TestEqual(TEXT("Stack should hold one entry"), Data->Stack.Num(), 1);
+			}
+			if (Data && Data->Stack.Num() == 1)
+			{
 				TestEqual(TEXT("TLS-based read should return correct path"),
-					Data->EditingScopeVersePath, FString(TEXT("/TLS/TestScope")));
+					Data->Stack[0].VersePath, FString(TEXT("/TLS/TestScope")));
 			}
 		});
 
-		It(TEXT("ThreeLevelHierarchy"), EAsyncExecution::TaskGraphMainTick, [this]()
+		It(TEXT("NestedEntriesPreserveOrder"), EAsyncExecution::TaskGraphMainTick, [this]()
 		{
-			// Simulate Root -> LevelEditor -> PrefabEditor hierarchy
+			// A session with the level open, a prefab stepped into, then a nested prefab inside it.
+			RowHandle Row = CreateRow();
+			Storage->SetScopeData<FEditingVerseScopeStack>(Row, MakeScopeStack({
+				TEXT("/MyProject/Level"),
+				TEXT("/MyProject/Asset/CarPrefab"),
+				TEXT("/OtherProject/Asset/DoorPrefab") }));
+
+			const FEditingVerseScopeStack* Data = Storage->GetScopeData<FEditingVerseScopeStack>(Row);
+			TestNotNull(TEXT("Should find the pushed stack"), Data);
+			if (Data)
+			{
+				TestEqual(TEXT("Stack should hold three entries"), Data->Stack.Num(), 3);
+			}
+			if (Data && Data->Stack.Num() == 3)
+			{
+				TestEqual(TEXT("Outermost entry is the level"), Data->Stack[0].VersePath, FString(TEXT("/MyProject/Level")));
+				TestEqual(TEXT("Innermost entry is the nested prefab"), Data->Stack.Last().VersePath, FString(TEXT("/OtherProject/Asset/DoorPrefab")));
+			}
+		});
+
+		It(TEXT("NotVisibleAbovePublisher"), EAsyncExecution::TaskGraphMainTick, [this]()
+		{
 			RowHandle Root = CreateRow();
-			RowHandle LevelEditor = CreateRow();
-			RowHandle PrefabEditor = CreateRow();
-			SetupParentChild(Root, LevelEditor);
-			SetupParentChild(LevelEditor, PrefabEditor);
+			RowHandle Publisher = CreateRow();
+			SetupParentChild(Root, Publisher);
 
-			FEditingVerseScope LevelScope;
-			LevelScope.EditingScopeVersePath = TEXT("/Game/Maps/MyLevel");
-			Storage->SetScopeData<FEditingVerseScope>(LevelEditor, MoveTemp(LevelScope));
+			Storage->SetScopeData<FEditingVerseScopeStack>(Publisher, MakeScopeStack({ TEXT("/Game/Maps/MyLevel") }));
 
-			FEditingVerseScope PrefabScope;
-			PrefabScope.EditingScopeVersePath = TEXT("/Game/Prefabs/MyPrefab");
-			Storage->SetScopeData<FEditingVerseScope>(PrefabEditor, MoveTemp(PrefabScope));
-
-			// PrefabEditor should see its own scope
-			const FEditingVerseScope* PrefabData = Storage->GetScopeData<FEditingVerseScope>(PrefabEditor);
-			TestNotNull(TEXT("PrefabEditor should have its own scope"), PrefabData);
-			if (PrefabData)
+			const FEditingVerseScopeStack* PublisherData = Storage->GetScopeData<FEditingVerseScopeStack>(Publisher);
+			TestNotNull(TEXT("Publisher should have its own stack"), PublisherData);
+			if (PublisherData)
 			{
-				TestEqual(TEXT("PrefabEditor scope"), PrefabData->EditingScopeVersePath, FString(TEXT("/Game/Prefabs/MyPrefab")));
+				TestEqual(TEXT("Publisher stack should hold one entry"), PublisherData->Stack.Num(), 1);
+			}
+			if (PublisherData && PublisherData->Stack.Num() == 1)
+			{
+				TestEqual(TEXT("Publisher scope"), PublisherData->Stack[0].VersePath, FString(TEXT("/Game/Maps/MyLevel")));
 			}
 
-			// LevelEditor should see its own scope
-			const FEditingVerseScope* LevelData = Storage->GetScopeData<FEditingVerseScope>(LevelEditor);
-			TestNotNull(TEXT("LevelEditor should have its own scope"), LevelData);
-			if (LevelData)
-			{
-				TestEqual(TEXT("LevelEditor scope"), LevelData->EditingScopeVersePath, FString(TEXT("/Game/Maps/MyLevel")));
-			}
-
-			// Root has no scope set -- should return nullptr
-			const FEditingVerseScope* RootData = Storage->GetScopeData<FEditingVerseScope>(Root);
-			TestNull(TEXT("Root should have no FEditingVerseScope"), RootData);
+			// Lookups only ever walk up, so a row above the publisher is outside the session entirely.
+			const FEditingVerseScopeStack* RootData = Storage->GetScopeData<FEditingVerseScopeStack>(Root);
+			TestNull(TEXT("Root should have no FEditingVerseScopeStack"), RootData);
 		});
 	});
 

@@ -87,6 +87,7 @@
 #include "IWorldHierarchy.h"
 #include "LevelViewportActions.h"
 #include "Containers/VersePath.h"
+#include "Misc/Paths.h"
 #include "Tools/EdModeInteractiveToolsContext.h"
 #include "Framework/Commands/GenericCommands.h"
 #include "ViewportInteractions/LevelViewportClickSelection.h"
@@ -2030,6 +2031,8 @@ UTypedElementSelectionSet* SLevelEditor::GetMutableElementSelectionSet()
 
 void SLevelEditor::SummonLevelViewportContextMenu(const FTypedElementHandle& HitProxyElement)
 {
+	// Push our scope before any context menu is built so scope-aware extensions can access it
+	UE::Editor::DataStorage::Scope::FPushScopeGuard PushScopeGuard(LevelEditorScopeRow);
 	FLevelEditorContextMenu::SummonMenu( SharedThis( this ), ELevelEditorMenuContext::Viewport, HitProxyElement);
 }
 
@@ -2173,19 +2176,28 @@ void SLevelEditor::HandleEditorMapChange( uint32 MapChangeFlags )
 		using namespace UE::Editor::DataStorage;
 		if (ICoreProvider* Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName))
 		{
-			// Publish on the root holder so anything later inserted below it can shadow this scope without losing it.
+			// Published on the root holder so anything later inserted below it can shadow this scope without losing it.
 			if (Storage->IsRowAvailable(LevelEditorRootScopeRow))
 			{
-				FEditingVerseScope Scope;
+				// Only the level's own path belongs to this widget. The base entry is shared with the entity editor, which owns its root
+				// row, so read what is there and replace a single field rather than the whole stack.
+				FEditingVerseScopeStack ScopeStack;
+				if (const FEditingVerseScopeStack* Existing = Storage->GetScopeData<FEditingVerseScopeStack>(LevelEditorRootScopeRow))
+				{
+					ScopeStack = *Existing;
+				}
+				if (ScopeStack.Stack.IsEmpty())
+				{
+					ScopeStack.Stack.AddDefaulted();
+				}
+
 				if (UWorld* EditorWorld = GetWorld())
 				{
-					// The level itself is not a registered Verse path, so the leaf segment
-					// of GetVersePath() is meaningless. Drop it so the editing scope is the
-					// enclosing module instead.
-					FString PathString = FPaths::GetPath(EditorWorld->GetVersePath().ToString());
-					Scope.EditingScopeVersePath = MoveTemp(PathString);
+					// The level itself is not a registered Verse path, so the leaf segment of GetVersePath() is meaningless. Drop it so
+					// the editing scope is the enclosing module instead.
+					ScopeStack.Stack[0].VersePath = FPaths::GetPath(EditorWorld->GetVersePath().ToString());
 				}
-				Storage->SetScopeData<FEditingVerseScope>(LevelEditorRootScopeRow, MoveTemp(Scope));
+				Storage->SetScopeData<FEditingVerseScopeStack>(LevelEditorRootScopeRow, MoveTemp(ScopeStack));
 			}
 		}
 	}

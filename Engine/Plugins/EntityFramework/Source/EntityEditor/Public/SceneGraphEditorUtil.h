@@ -290,36 +290,36 @@ namespace UE::SceneGraphEditorUtil
 		UE::Editor::DataStorage::EAccessResult MinAccessLevel);
 
 	/**
-	 * Resolves the editing scope to its Verse-path mapping-domain row. Pass EscalationRow to prefer the escalated
-	 * per-row scope (FEscalatedEditingVerseScope); when no escalated scope is published it falls back to the surrounding scope. 
+	 * Resolves the editing scope containing QueryRow to its Verse-path mapping-domain row.
 	 * Returns InvalidRowHandle when no scope is published or its path is not registered.
+	 *
+	 * QueryRow picks the innermost open scope whose root is QueryRow itself or one of its ancestors in the editor-object hierarchy, so a row
+	 * inside an outer scope still resolves to that scope while a nested one is open. A QueryRow outside every open scope resolves to the
+	 * outermost one, i.e. whatever the session was opened on. Leave it as InvalidRowHandle to get the innermost open scope, which is where
+	 * newly created content lands and the right answer for callers with no particular row in hand (menus, class pickers).
 	 */
 	UE_INTERNAL ENTITYEDITOR_API UE::Editor::DataStorage::RowHandle ResolveEditingScopeVerseRow(
 		UE::Editor::DataStorage::ICoreProvider& Storage,
 		UE::Editor::DataStorage::RowHandle EditingScopeRow,
-		UE::Editor::DataStorage::RowHandle EscalationRow = UE::Editor::DataStorage::InvalidRowHandle);
+		UE::Editor::DataStorage::RowHandle QueryRow = UE::Editor::DataStorage::InvalidRowHandle);
 
 	/**
-	 * Resolves the editing-scope Verse path published on EditingScopeRow, or an empty string if none is published.
-	 *
-	 * Returns the surrounding scope (FEditingVerseScope) by default. Pass EscalationRow to prefer the escalated
-	 * per-row scope (FEscalatedEditingVerseScope); when no escalated scope is published it falls back to the surrounding scope.
+	 * Resolves the Verse path of the editing scope containing QueryRow, or an empty string when no scope is published.
+	 * QueryRow is matched as described on ResolveEditingScopeVerseRow.
 	 */
 	UE_INTERNAL FString ResolveEditingScopeVersePath(
 		UE::Editor::DataStorage::ICoreProvider& Storage,
 		UE::Editor::DataStorage::RowHandle EditingScopeRow,
-		UE::Editor::DataStorage::RowHandle EscalationRow = UE::Editor::DataStorage::InvalidRowHandle);
+		UE::Editor::DataStorage::RowHandle QueryRow = UE::Editor::DataStorage::InvalidRowHandle);
 
 	/**
-	 * Resolves the editing scope's root entity row (FEditingVerseScope::EditingScopeRootRow). Pass EscalationRow to
-	 * prefer the escalated per-row scope (FEscalatedEditingVerseScope::EditingScopeRootRow) when that row is being
-	 * edited in place (has FEditInPlaceTag); otherwise falls back to the surrounding scope. Returns InvalidRowHandle
-	 * when no scope root is published.
+	 * Resolves the editor-object subtree root of the editing scope containing QueryRow, or InvalidRowHandle when no scope is published.
+	 * QueryRow is matched as described on ResolveEditingScopeVerseRow.
 	 */
 	UE_INTERNAL UE::Editor::DataStorage::RowHandle ResolveEditingScopeRootRow(
 		UE::Editor::DataStorage::ICoreProvider& Storage,
 		UE::Editor::DataStorage::RowHandle EditingScopeRow,
-		UE::Editor::DataStorage::RowHandle EscalationRow = UE::Editor::DataStorage::InvalidRowHandle);
+		UE::Editor::DataStorage::RowHandle QueryRow = UE::Editor::DataStorage::InvalidRowHandle);
 
 	/*
 	 * Validates if the given drag/drop operation is valid. This should eventually be moved to TEDS or the TEDS-Outliner, but currently lives here since it is needed by

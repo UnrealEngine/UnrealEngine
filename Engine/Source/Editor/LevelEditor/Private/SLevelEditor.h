@@ -379,7 +379,7 @@ private:
 	/** Context row for the Editor Scope Tree system */
 	UE::Editor::DataStorage::RowHandle LevelEditorScopeRow = UE::Editor::DataStorage::InvalidRowHandle;
 
-	/** Parent of LevelEditorScopeRow that carries the level's FEditingVerseScope. Anchors the level's scope 
+	/** Parent of LevelEditorScopeRow. Carries this editing session's FEditingVerseScopeStack. Anchors the level's scope 
 	* so new scopes can be inserted below it without needing to reparent child widgets. */
 	UE::Editor::DataStorage::RowHandle LevelEditorRootScopeRow = UE::Editor::DataStorage::InvalidRowHandle;
 

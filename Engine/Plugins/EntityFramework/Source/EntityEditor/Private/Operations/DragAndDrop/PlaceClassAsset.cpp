@@ -65,8 +65,7 @@ static TOptional<FResult> PlaceClassAsset(ICoreProvider& Storage, RowHandle Inpu
 		return {};
 	}
 
-	// Gate construct access against the scope the new entity actually lands in; escalating from the
-	// target row resolves the Edit In Place scope when the target is part of an edited prefab subtree.
+	// Gate construct access against the scope the new entity actually lands in (e.g. level's level_root or a prefab's root entity)
 	const RowHandle EditingScopeRow = Scope::GetCurrentScope();
 	const RowHandle TargetEntityRow = Storage.LookupMappedRow(ICompatibilityProvider::ObjectMappingDomain, FMapKey(TargetEntity));
 	const RowHandle ScopeVerseRow = UE::SceneGraphEditorUtil::ResolveEditingScopeVerseRow(Storage, EditingScopeRow, TargetEntityRow);
