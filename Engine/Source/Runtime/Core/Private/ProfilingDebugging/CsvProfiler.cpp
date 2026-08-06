@@ -4193,6 +4193,17 @@ void FCsvProfiler::EndFrame()
 			uint64 ElapsedCycles = CurrentTimeStamp - LastEndFrameTimestamp;
 			double ElapsedMs = FPlatformTime::ToMilliseconds64(ElapsedCycles);
 			CSV_CUSTOM_STAT_MINIMAL_GLOBAL(FrameTime, ElapsedMs, ECsvCustomStatOp::Set);
+
+			if (IsRunningDedicatedServer())
+			{
+				// Idle/wait time spent enforcing a max tick rate, set by UEngine::UpdateTimeAndHandleMaxTickRate()
+				const double FrameIdleTimeMs = FApp::GetIdleTime() * 1000.0;
+				CSV_CUSTOM_STAT_GLOBAL(FrameIdleTimeMS, FrameIdleTimeMs, ECsvCustomStatOp::Set);
+
+				// Actual work time for the frame, excluding any wait/idle for frame throttling.
+				const double FrameTimeWithoutSleepMS = FMath::Max(0.0, ElapsedMs - FrameIdleTimeMs);
+				CSV_CUSTOM_STAT_GLOBAL(FrameTimeWithoutSleepMS, FrameTimeWithoutSleepMS, ECsvCustomStatOp::Set);
+			}
 		}
 
 		FPlatformMemoryStats MemoryStats = PlatformMemoryHelpers::GetFrameMemoryStats();
@@ -4434,6 +4445,20 @@ void FCsvProfiler::UpdateFrameTime()
 		{
 			double FrameTimeMs = (CurrentTimestamp - LastTimestamp) * 1000.0;
 			CSV_CUSTOM_STAT_MINIMAL_GLOBAL(FrameTime, FrameTimeMs, ECsvCustomStatOp::Set);
+
+			if (IsRunningDedicatedServer())
+			{
+				// Idle/wait time spent enforcing a max tick rate, set by UEngine::UpdateTimeAndHandleMaxTickRate()
+				// (called immediately before this function). Use this to find headroom on dedicated servers rather
+				// than FrameTime which includes the throttling.
+				const double FrameIdleTimeMs = FApp::GetIdleTime() * 1000.0;
+				CSV_CUSTOM_STAT_GLOBAL(FrameIdleTimeMS, FrameIdleTimeMs, ECsvCustomStatOp::Set);
+
+				// Actual work time for the frame, excluding any idle/wait to throttle max frame rate.
+				// Use this when comparing dedicated server CPU cost across configs/platforms.
+				const double FrameTimeWithoutSleepMS = FMath::Max(0.0, FrameTimeMs - FrameIdleTimeMs);
+				CSV_CUSTOM_STAT_GLOBAL(FrameTimeWithoutSleepMS, FrameTimeWithoutSleepMS, ECsvCustomStatOp::Set);
+			}
 		}
 		LastTimestamp = CurrentTimestamp;
 	}
