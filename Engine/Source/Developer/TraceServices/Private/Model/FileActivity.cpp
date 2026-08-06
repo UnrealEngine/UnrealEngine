@@ -3,6 +3,7 @@
 #include "Model/FileActivity.h"
 #include "Model/IntervalTimeline.h"
 #include "AnalysisServicePrivate.h"
+#include "Containers/StringView.h"
 #include <limits>
 
 namespace TraceServices
@@ -31,7 +32,71 @@ FFileActivityProvider::FFileActivityProvider(IAnalysisSession& InSession)
 		AddColumn(&FFileActivity::Offset, TEXT("Offset")).
 		AddColumn(&FFileActivity::Size, TEXT("Size")).
 		AddColumn(&FFileActivity::ActualSize, TEXT("ActualSize")).
-		AddColumn(&FFileActivity::Failed, TEXT("Failed"));
+		AddColumn(&FFileActivity::Failed, TEXT("Failed")).
+		AddColumn<const TCHAR*>([](const FFileActivity& Row) -> const TCHAR*
+			{
+				if (Row.ActivityType != FileActivityType_Read && Row.ActivityType != FileActivityType_Write)
+				{
+					return TEXT("");
+				}
+				return Row.bIsContiguous ? TEXT("Contiguous") : TEXT("Noncontiguous");
+			},
+			TEXT("Contiguity"));
+
+	FileActivityTableRowLayout.
+		AddColumn(&FFileActivityTableRow::Path, TEXT("File")).
+		AddColumn(&FFileActivityTableRow::Type, TEXT("Type")).
+		// Constant 1 per row, summed on group rows to give the operation count per group.
+		AddColumn<int32>([](const FFileActivityTableRow& Row) { return 1; }, TEXT("Count"), TableColumnDisplayHint_Summable).
+		AddColumn(&FFileActivityTableRow::StartTime, TEXT("StartTime"), TableColumnDisplayHint_Time).
+		AddColumn(&FFileActivityTableRow::Duration, TEXT("Duration"), TableColumnDisplayHint_Time | TableColumnDisplayHint_Summable).
+		AddColumn(&FFileActivityTableRow::Offset, TEXT("Offset"), TableColumnDisplayHint_Memory).
+		AddColumn(&FFileActivityTableRow::Size, TEXT("Size"), TableColumnDisplayHint_Memory | TableColumnDisplayHint_Summable).
+		AddColumn(&FFileActivityTableRow::ActualSize, TEXT("ActualSize"), TableColumnDisplayHint_Memory | TableColumnDisplayHint_Summable | TableColumnDisplayHint_HiddenByDefault).
+		// A rate must not carry the Memory hint (it is not a byte count) nor Summable (summing rates is meaningless).
+		AddColumn(&FFileActivityTableRow::BandwidthMiBPerSecond, TEXT("Bandwidth"), TableColumnDisplayHint_MiBPerSecond).
+		AddColumn(&FFileActivityTableRow::Contiguity, TEXT("Contiguity")).
+		AddColumn(&FFileActivityTableRow::ThreadId, TEXT("ThreadId"), TableColumnDisplayHint_HiddenByDefault).
+		AddColumn(&FFileActivityTableRow::bFailed, TEXT("Failed"), TableColumnDisplayHint_HiddenByDefault);
+}
+
+ITable<FFileActivityTableRow>* FFileActivityProvider::CreateFileActivityTable(double IntervalStart, double IntervalEnd) const
+{
+	TTable<FFileActivityTableRow>* Table = new TTable<FFileActivityTableRow>(FileActivityTableRowLayout);
+
+	for (const FFileActivity& FileActivity : FileActivities)
+	{
+		if (FileActivity.ActivityType != FileActivityType_Read && FileActivity.ActivityType != FileActivityType_Write)
+		{
+			continue;
+		}
+		if (FileActivity.EndTime < IntervalStart || FileActivity.StartTime > IntervalEnd)
+		{
+			continue;
+		}
+
+		FFileActivityTableRow& Row = Table->AddRow();
+		Row.Path = FileActivity.File ? FileActivity.File->Path : TEXT("N/A");
+		Row.Type = GetFileActivityTypeString(FileActivity.ActivityType);
+		Row.StartTime = FileActivity.StartTime;
+		Row.Offset = FileActivity.Offset;
+		Row.Size = FileActivity.Size;
+		Row.ActualSize = FileActivity.ActualSize;
+		Row.ThreadId = FileActivity.ThreadId;
+		Row.Contiguity = FileActivity.bIsContiguous ? TEXT("Contiguous") : TEXT("Noncontiguous");
+		Row.bFailed = FileActivity.Failed;
+
+		// EndTime stays infinite for an activity whose End event never arrived (truncated trace, killed
+		// process, dropped completion), so neither duration nor bandwidth is knowable for those.
+		const double Duration = FileActivity.EndTime - FileActivity.StartTime;
+		if (Duration > 0.0 && Duration != std::numeric_limits<double>::infinity())
+		{
+			Row.Duration = Duration;
+			Row.BandwidthMiBPerSecond = static_cast<double>(FileActivity.ActualSize) / Duration / (1024.0 * 1024.0);
+		}
+	}
+
+	return Table;
 }
 
 void FFileActivityProvider::EnumerateFileActivity(TFunctionRef<bool(const FFileInfo&, const Timeline&)> Callback) const
@@ -57,6 +122,11 @@ uint32 FFileActivityProvider::GetFileIndex(const TCHAR* Path)
 	FFileInfoInternal& FileInfo = Files.PushBack();
 	FileInfo.FileInfo.Id = FileIndex;
 	FileInfo.FileInfo.Path = Session.StoreString(Path);
+
+	// Classified once per file, so contiguity does not pay for a string compare per operation.
+	const FStringView PathView(FileInfo.FileInfo.Path);
+	FileInfo.bIsHostStorage = PathView.StartsWith(TEXT("host:")) || PathView.StartsWith(TEXT("hostwrite:"));
+
 	FileInfo.ActivityTimeline = MakeShared<TimelineInternal>(Session.GetLinearAllocator());
 	return FileIndex;
 }
@@ -81,6 +151,33 @@ uint64 FFileActivityProvider::BeginActivity(uint32 FileIndex, EFileActivityType 
 	FileActivity.ActivityType = Type;
 	FileActivity.FileHandle = uint64(-1);
 	FileActivity.ReadWriteHandle = uint64(-1);
+
+	if (Type == FileActivityType_Open || Type == FileActivityType_ReOpen)
+	{
+		// A new open session cannot continue from the previous one, so its first access is not contiguous.
+		FileInfo.ContiguousReadOffset.Reset();
+		FileInfo.ContiguousWriteOffset.Reset();
+	}
+	else if (Type == FileActivityType_Read || Type == FileActivityType_Write)
+	{
+		TOptional<uint64>& ContiguousOffset = (Type == FileActivityType_Read) ? FileInfo.ContiguousReadOffset : FileInfo.ContiguousWriteOffset;
+
+		FileActivity.bIsContiguous = ContiguousOffset.IsSet() && ContiguousOffset.GetValue() == Offset;
+
+#if INSIGHTS_GLOBAL_FILE_CONTIGUITY
+		// Host traffic goes over the network, so it neither consumes nor advances the local cursor: writing
+		// the log must not break the contiguity of a pak read stream.
+		if (!FileInfo.bIsHostStorage)
+		{
+			FileActivity.bIsContiguous &= LastAccessFileIndex.IsSet() && LastAccessFileIndex.GetValue() == FileIndex;
+			LastAccessFileIndex = FileIndex;
+		}
+#endif
+
+		// Size, not ActualSize: a short read is a separate anomaly, and ActualSize is not known until EndActivity.
+		ContiguousOffset = Offset + Size;
+	}
+
 	return FileInfo.ActivityTimeline->AppendBeginEvent(Time, &FileActivity);
 }
 

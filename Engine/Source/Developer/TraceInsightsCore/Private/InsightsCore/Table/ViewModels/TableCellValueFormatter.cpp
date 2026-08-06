@@ -362,6 +362,38 @@ FText FDoubleValueFormatterAsPercent::FormatValue(const TOptional<FTableCellValu
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
+FText FDoubleValueFormatterAsMiBPerSecond::FormatValue(const TOptional<FTableCellValue>& InValue) const
+{
+	if (InValue.IsSet())
+	{
+		const double Value = InValue.GetValue().Double;
+		if (std::isnan(Value))
+		{
+			return FText::FromString(TEXT("NaN"));
+		}
+		else if (Value == 0.0)
+		{
+			return FText::FromString(TEXT("0 MiB/s"));
+		}
+		return FText::Format(LOCTEXT("AsMiBPerSecondFmt", "{0} MiB/s"), FText::AsNumber(Value, &FormattingOptions));
+	}
+	return FText::GetEmpty();
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+FText FDoubleValueFormatterAsMiBPerSecond::CopyValue(const FTableColumn& Column, const FBaseTreeNode& Node) const
+{
+	const TOptional<FTableCellValue> Value = Column.GetValue(Node);
+	if (Value.IsSet() && !std::isnan(Value.GetValue().Double))
+	{
+		return FText::AsNumber(Value.GetValue().Double, &CopyFormattingOptions);
+	}
+	return FText::GetEmpty();
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
 FText FDoubleValueFormatterAsTimeAuto::FormatValue(const TOptional<FTableCellValue>& InValue) const
 {
 	if (InValue.IsSet())

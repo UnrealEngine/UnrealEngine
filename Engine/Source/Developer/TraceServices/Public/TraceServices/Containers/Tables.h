@@ -21,6 +21,8 @@ enum ETableColumnDisplayHint
 {
 	TableColumnDisplayHint_Time = 1 << 0,
 	TableColumnDisplayHint_Memory = 1 << 1,
+	TableColumnDisplayHint_HiddenByDefault = 1 << 2, // present in the column picker, but not shown until the user enables it
+	TableColumnDisplayHint_MiBPerSecond = 1 << 3, // double already expressed in MiB/s; shown with its unit, copied bare
 	TableColumnDisplayHint_Summable = 1 << 31
 };
 

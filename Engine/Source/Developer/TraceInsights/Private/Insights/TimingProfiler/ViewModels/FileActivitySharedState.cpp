@@ -255,7 +255,7 @@ void FFileActivitySharedState::Tick(Timing::ITimingViewSession& InSession, const
 							}
 
 							uint32 Type = ((uint32)FileActivity->ActivityType & 0x0F) | (FileActivity->Failed ? 0x80 : 0);
-							AllIoEvents.Add(FIoTimingEvent{ EventStartTime, EventEndTime, LocalDepth, Type, FileActivity->Offset, FileActivity->Size, FileActivity->ActualSize, ActivityIndex, FileActivity->FileHandle, FileActivity->ReadWriteHandle });
+							AllIoEvents.Add(FIoTimingEvent{ EventStartTime, EventEndTime, LocalDepth, Type, FileActivity->Offset, FileActivity->Size, FileActivity->ActualSize, ActivityIndex, FileActivity->bIsContiguous, FileActivity->FileHandle, FileActivity->ReadWriteHandle });
 							return TraceServices::EEventEnumerate::Continue;
 						});
 

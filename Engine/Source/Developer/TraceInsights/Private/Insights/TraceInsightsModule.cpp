@@ -29,6 +29,7 @@
 // TraceInsights
 #include "Insights/ContextSwitches/ContextSwitchesProfilerManager.h"
 #include "Insights/CookProfiler/CookProfilerManager.h"
+#include "Insights/FileActivityProfiler/FileActivityProfilerManager.h"
 #include "Insights/ImportTool/TableImportTool.h"
 #include "Insights/InsightsManager.h"
 #include "Insights/InsightsStyle.h"
@@ -89,6 +90,7 @@ void FTraceInsightsModule::StartupModule()
 	RegisterComponent(UE::Insights::TaskGraphProfiler::FTaskGraphProfilerManager::CreateInstance());
 	RegisterComponent(UE::Insights::ContextSwitches::FContextSwitchesProfilerManager::CreateInstance());
 	RegisterComponent(UE::Insights::CookProfiler::FCookProfilerManager::CreateInstance());
+	RegisterComponent(UE::Insights::FileActivityProfiler::FFileActivityProfilerManager::CreateInstance());
 	RegisterComponent(UE::Insights::ObjectProfiler::FObjectProfilerManager::CreateInstance());
 	RegisterComponent(UE::Insights::SpatialProfiler::FSpatialProfilerManager::CreateInstance());
 	RegisterComponent(Insights::FTableImportTool::CreateInstance());

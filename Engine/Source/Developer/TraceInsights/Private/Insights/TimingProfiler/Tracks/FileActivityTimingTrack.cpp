@@ -64,6 +64,15 @@ uint32 GetFileActivityTypeColor(TraceServices::EFileActivityType Type)
 	return GFileActivityTypeColors[Type];
 }
 
+constexpr uint32 GNoncontiguousFileActivityColor = 0xFFD6EE99; // light green
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+bool IsReadOrWriteActivity(TraceServices::EFileActivityType Type)
+{
+	return Type == TraceServices::FileActivityType_Read || Type == TraceServices::FileActivityType_Write;
+}
+
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 // FFileActivityTimingTrack
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -150,6 +159,7 @@ void FFileActivityTimingTrack::InitTooltip(FTooltipDrawState& InOutTooltip, cons
 					ActualSizeStr += TEXT(" [!]");
 				}
 				InOutTooltip.AddNameValueTextLine(TEXT("Actual Size:"), ActualSizeStr);
+				InOutTooltip.AddNameValueTextLine(TEXT("Contiguity:"), InEvent.bIsContiguous ? TEXT("Contiguous") : TEXT("Noncontiguous"));
 			}
 
 			if (!bIgnoreEventDepth)
@@ -289,6 +299,10 @@ void FOverviewFileActivityTimingTrack::BuildDrawState(ITimingEventsTrackDrawStat
 		}
 
 		uint32 Color = bHasFailed ? 0xFFAA0000 : GetFileActivityTypeColor(ActivityType);
+		if (!bHasFailed && IsReadOrWriteActivity(ActivityType) && !Event.bIsContiguous)
+		{
+			Color = GNoncontiguousFileActivityColor;
+		}
 		if (Event.ActualSize != Event.Size)
 		{
 			Color = (Color & 0xFF000000) | ((Color & 0xFEFEFE) >> 1);
@@ -423,6 +437,10 @@ void FDetailedFileActivityTimingTrack::BuildDrawState(ITimingEventsTrackDrawStat
 		}
 
 		uint32 Color = bHasFailed ? 0xFFAA0000 : GetFileActivityTypeColor(ActivityType);
+		if (!bHasFailed && IsReadOrWriteActivity(ActivityType) && !Event.bIsContiguous)
+		{
+			Color = GNoncontiguousFileActivityColor;
+		}
 		if (Event.ActualSize != Event.Size)
 		{
 			Color = (Color & 0xFF000000) | ((Color & 0xFEFEFE) >> 1);

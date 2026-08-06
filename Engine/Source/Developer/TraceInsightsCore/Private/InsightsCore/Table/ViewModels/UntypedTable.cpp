@@ -198,7 +198,8 @@ void FUntypedTable::CreateColumns(const TraceServices::ITableLayout& TableLayout
 		const FText ColumnNameText = FText::FromString(ColumnNameStr);
 
 		ETableColumnFlags ColumnFlags = ETableColumnFlags::CanBeFiltered | ETableColumnFlags::CanBeHidden;
-		if (ColumnIndex != HierarchyColumnIndex)
+		if (ColumnIndex != HierarchyColumnIndex &&
+			!(ColumnDisplayHintFlags & TraceServices::TableColumnDisplayHint_HiddenByDefault))
 		{
 			ColumnFlags |= ETableColumnFlags::ShouldBeVisible;
 		}
@@ -278,6 +279,11 @@ void FUntypedTable::CreateColumns(const TraceServices::ITableLayout& TableLayout
 			{
 				FormatterPtr = MakeShared<FDoubleValueFormatterAsTimeAuto>();
 				InitialSortMode = EColumnSortMode::Ascending;
+			}
+			else if (ColumnDisplayHintFlags & TraceServices::TableColumnDisplayHint_MiBPerSecond)
+			{
+				FormatterPtr = MakeShared<FDoubleValueFormatterAsMiBPerSecond>();
+				InitialSortMode = EColumnSortMode::Descending;
 			}
 			else
 			{

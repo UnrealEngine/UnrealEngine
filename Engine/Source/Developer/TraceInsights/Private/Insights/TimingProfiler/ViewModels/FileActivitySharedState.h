@@ -50,6 +50,7 @@ struct FIoTimingEvent
 	uint64 Size;
 	uint64 ActualSize;
 	int32 FileActivityIndex;
+	uint32 bIsContiguous : 1; // whether a Read/Write continues the previous access; no meaning for other types
 	uint64 FileHandle; // file handle
 	uint64 ReadWriteHandle; // for Read/Write operations
 };

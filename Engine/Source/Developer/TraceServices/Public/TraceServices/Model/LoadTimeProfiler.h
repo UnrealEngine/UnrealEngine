@@ -47,8 +47,26 @@ struct FFileActivity
 	uint32 ThreadId = 0;
 	EFileActivityType ActivityType = FileActivityType_Invalid;
 	bool Failed = false;
+	// Whether a Read/Write continues where the previous one ended. Carries no meaning for other activity
+	// types, so consumers must check ActivityType rather than reading this unconditionally.
+	bool bIsContiguous = false;
 	uint64 FileHandle;
 	uint64 ReadWriteHandle;
+};
+
+struct FFileActivityTableRow
+{
+	const TCHAR* Path = nullptr;
+	const TCHAR* Type = nullptr;
+	double StartTime = 0.0;
+	double Duration = 0.0;
+	uint64 Offset = 0;
+	uint64 Size = 0;
+	uint64 ActualSize = 0;
+	double BandwidthMiBPerSecond = 0.0;
+	const TCHAR* Contiguity = nullptr;
+	uint32 ThreadId = 0;
+	bool bFailed = false;
 };
 
 class IFileActivityProvider
@@ -60,6 +78,12 @@ public:
 	virtual ~IFileActivityProvider() = default;
 	virtual void EnumerateFileActivity(TFunctionRef<bool(const FFileInfo&, const Timeline&)> Callback) const = 0;
 	virtual const ITable<FFileActivity>& GetFileActivityTable() const = 0;
+
+	/**
+	 * Builds a table of the Read/Write activity overlapping [IntervalStart, IntervalEnd], with duration and
+	 * bandwidth derived per row. Caller owns the returned table.
+	 */
+	virtual ITable<FFileActivityTableRow>* CreateFileActivityTable(double IntervalStart, double IntervalEnd) const = 0;
 };
 
 struct FPackageSummaryInfo

@@ -245,6 +245,34 @@ private:
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
+/** Displays a value already expressed in MiB/s with its unit; copies the bare number for pasting elsewhere. */
+class FDoubleValueFormatterAsMiBPerSecond : public FTableCellValueFormatter
+{
+public:
+	FDoubleValueFormatterAsMiBPerSecond()
+	{
+		FormattingOptions.MinimumFractionalDigits = 1;
+		FormattingOptions.MaximumFractionalDigits = 1;
+
+		// Grouping separators would break pasting into a spreadsheet.
+		CopyFormattingOptions.UseGrouping = false;
+		CopyFormattingOptions.MaximumFractionalDigits = 3;
+	}
+	virtual ~FDoubleValueFormatterAsMiBPerSecond() = default;
+
+	const FNumberFormattingOptions& GetFormattingOptions() const { return FormattingOptions; }
+	FNumberFormattingOptions& GetFormattingOptions() { return FormattingOptions; }
+
+	UE_API virtual FText FormatValue(const TOptional<FTableCellValue>& InValue) const override;
+	UE_API virtual FText CopyValue(const FTableColumn& Column, const FBaseTreeNode& Node) const override;
+
+private:
+	FNumberFormattingOptions FormattingOptions;
+	FNumberFormattingOptions CopyFormattingOptions;
+};
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
 class FDoubleValueFormatterAsTimeAuto : public FTableCellValueFormatter
 {
 public:
