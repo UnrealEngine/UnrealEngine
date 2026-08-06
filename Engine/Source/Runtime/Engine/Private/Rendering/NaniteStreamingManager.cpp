@@ -570,11 +570,20 @@ void FStreamingManager::UpdatePageConfiguration()
 #endif
 
 	const uint32 MaxPoolSizeInMB = GetMaxPagePoolSizeInMB();
-	const uint32 StreamingPoolSizeInMB = GNaniteStreamingPoolSize;
-	if (StreamingPoolSizeInMB >= MaxPoolSizeInMB)
+
+	// Mitigation for users setting very high streaming pool sizes causing crashes when there is no room for root pages.
+	// Leave some room for root pages to grow into. If it ends up not being enough, it will still crash like before.
+	const uint32 RootPageReserveInMB = FMath::Min(256u, MaxPoolSizeInMB / 2u);
+	const uint32 RequestedPoolSizeInMB = (uint32)FMath::Max(GNaniteStreamingPoolSize, 0);
+	const uint32 StreamingPoolSizeInMB = FMath::Min(RequestedPoolSizeInMB, MaxPoolSizeInMB - RootPageReserveInMB);
+
+	if (StreamingPoolSizeInMB != RequestedPoolSizeInMB && GNaniteStreamingPoolSize != PrevStreamingPoolSize)
 	{
-		UE_LOGF(LogNaniteStreaming, Fatal, "Streaming pool size (%dMB) must be smaller than the largest allocation supported by the graphics hardware (%dMB)", StreamingPoolSizeInMB, MaxPoolSizeInMB);
+		UE_LOG(LogNaniteStreaming, Warning, TEXT("r.Nanite.Streaming.StreamingPoolSize clamped from %dMB to %dMB. "
+			"Graphics hardware max buffer size: %dMB. The remainder is reserved for root pages."),
+			GNaniteStreamingPoolSize, StreamingPoolSizeInMB, MaxPoolSizeInMB);
 	}
+	PrevStreamingPoolSize = GNaniteStreamingPoolSize;
 
 	const uint32 OldMaxStreamingPages = MaxStreamingPages;
 	const uint32 OldNumInitialRootPages = NumInitialRootPages;
@@ -686,9 +695,10 @@ void FStreamingManager::Add( FResources* Resources )
 		if ((uint32)Resources->RootPageIndex >= MaxRootPages)
 		{
 			const uint32 MaxPagePoolSize = GetMaxPagePoolSizeInMB();
+			const uint32 StreamingPoolSize = uint32((uint64(MaxStreamingPages) << NANITE_STREAMING_PAGE_GPU_SIZE_BITS) >> 20);
 			UE_LOGF(LogNaniteStreaming, Fatal, "Cannot allocate more root pages %d/%d. Pool resource has grown to maximum size of %dMB.\n"
 													"%dMB is spent on streaming data, leaving %dMB for %d root pages.",
-													MaxRootPages, MaxRootPages, MaxPagePoolSize, GNaniteStreamingPoolSize, MaxPagePoolSize - GNaniteStreamingPoolSize, MaxRootPages);
+													MaxRootPages, MaxRootPages, MaxPagePoolSize, StreamingPoolSize, MaxPagePoolSize - StreamingPoolSize, MaxRootPages);
 		}
 		RootPageInfos.SetNum(ClusterPageData.Allocator.GetMaxSize());
 
