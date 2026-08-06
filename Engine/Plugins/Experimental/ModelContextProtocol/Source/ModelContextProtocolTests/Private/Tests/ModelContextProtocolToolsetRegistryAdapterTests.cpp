@@ -14,7 +14,7 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
-namespace
+namespace UE::ModelContextProtocol::Tests
 {
 	TSharedPtr<FJsonObject> ParseObject(const FString& JsonString)
 	{
@@ -135,6 +135,8 @@ END_DEFINE_SPEC(FModelContextProtocolToolsetRegistryAdapterTests)
 
 void FModelContextProtocolToolsetRegistryAdapterTests::Define()
 {
+	using namespace UE::ModelContextProtocol::Tests;
+
 	Describe(TEXT("with no media in the output schema"), [this]
 	{
 		It(TEXT("returns a TextContent envelope byte-identical to MakeTextResult"), [this]
