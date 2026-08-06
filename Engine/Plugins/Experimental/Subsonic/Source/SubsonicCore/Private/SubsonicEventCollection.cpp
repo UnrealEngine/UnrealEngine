@@ -81,26 +81,23 @@ namespace UE::Subsonic::Core
 
 	void FSubsonicEventActionBase::InitializeDefaultName(const UScriptStruct* ActionStruct, FName BaseName)
 	{
-		if (!ActionStruct)
+		if (ActionStruct)
 		{
-			return;
-		}
-
-		static const FLazyName Name("Name");
-		for (TFieldIterator<FProperty> PropIt(ActionStruct); PropIt; ++PropIt)
-		{
-			if (PropIt->GetOwnerStruct() != ActionStruct)
+			static const FLazyName Name("Name");
+			for (TFieldIterator<FProperty> PropIt(ActionStruct); PropIt; ++PropIt)
 			{
-				break;
-			}
-
-			if (PropIt->GetFName() == Name)
-			{
-				if (FNameProperty* NameProp = CastField<FNameProperty>(*PropIt))
+				if (PropIt->GetFName() == Name)
 				{
-					NameProp->SetPropertyValue_InContainer(this, BaseName);
+					if (FNameProperty* NameProp = CastField<FNameProperty>(*PropIt))
+					{
+						const FName InitName = NameProp->GetPropertyValue_InContainer(this);
+						if (InitName.IsNone())
+						{
+							NameProp->SetPropertyValue_InContainer(this, BaseName);
+						}
+						break;
+					}
 				}
-				break;
 			}
 		}
 	}

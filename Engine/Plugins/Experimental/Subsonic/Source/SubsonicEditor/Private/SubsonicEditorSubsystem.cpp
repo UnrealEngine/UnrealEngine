@@ -68,6 +68,16 @@ namespace UE::Subsonic
 				}
 
 				const FProperty* LeafProperty = GetContainerLeafProperty(Property);
+
+				// A class reference constrains which class may be assigned, not which object, so it
+				// names no bindable object type. Tested ahead of FObjectPropertyBase, which both class
+				// property types derive from while reporting PropertyClass as the class-of-class rather
+				// than the constrained class.
+				if (CastField<FClassProperty>(LeafProperty) != nullptr || CastField<FSoftClassProperty>(LeafProperty) != nullptr)
+				{
+					continue;
+				}
+
 				if (const FObjectPropertyBase* ObjectProperty = CastField<FObjectPropertyBase>(LeafProperty))
 				{
 					const UClass* ObjectClass = ObjectProperty->PropertyClass;

@@ -515,7 +515,8 @@ namespace UE::Subsonic::Editor
 							const FName NewSelectionName = FName(*NewSelection);
 							if (USubsonicEditorSubsystem* EditorSubsystem = GEditor->GetEditorSubsystem<USubsonicEditorSubsystem>())
 							{
-								EditorSubsystem->ForEachActionStruct([this, &Action, NewSelectionName, &HandleRef](const UScriptStruct& ActionStruct)
+								bool bActionSet = false;
+								EditorSubsystem->ForEachActionStruct([this, &bActionSet, &Action, NewSelectionName, &HandleRef](const UScriptStruct& ActionStruct)
 								{
 									if (ActionStruct.GetFName() == NewSelectionName)
 									{
@@ -523,9 +524,15 @@ namespace UE::Subsonic::Editor
 										NewConfig.InitializeAsScriptStruct(&ActionStruct);
 										FSubsonicEventActionBase::InitializeDefaultActionName(NewConfig, HandleRef->GetEvent());
 										Action->SetAction(MoveTemp(NewConfig));
-										RebuildEventTree(true /* bRebuildListView */);
+										bActionSet = true;
 									}
 								});
+
+								if (bActionSet)
+								{
+									RebuildEventTree(true /* bRebuildListView */);
+									SelectActionInTree(HandleRef->GetAction());
+								}
 							}
 						}
 					});

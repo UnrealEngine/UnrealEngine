@@ -42,7 +42,7 @@ namespace UE::Subsonic
 		float Delay = 1.0f;
 	};
 
-	USTRUCT(MinimalAPI, DisplayName = "Cancel Delay Event")
+	USTRUCT(MinimalAPI, meta = (Hidden), DisplayName = "Cancel Delay Event")
 	struct FSubsonicEventAction_DelayEvent_Cancel : public Core::FSubsonicEventActionBase
 	{
 		GENERATED_BODY()
