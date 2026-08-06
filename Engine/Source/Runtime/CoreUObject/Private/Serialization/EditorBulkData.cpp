@@ -609,6 +609,37 @@ void FEditorBulkData::UpdateRegistrationOwner(UObject* Owner)
 	UpdateRegistrationData(Owner, TEXT("UpdateRegistrationOwner"), false /* bAllowUpdateId */);
 }
 
+/**
+ * Creates a deterministic identifier by hashing the persisted BulkDataId together with the name of
+ * the package that contains the payload.
+ *
+ * Byte-identical duplicates of a package (e.g. branch copies made in revision control) contain
+ * bulkdatas with equal persisted BulkDataIds. If the raw id were used to identify a bulkdata in the
+ * BulkDataRegistry, which of the duplicates keeps the id would depend on registration order, making
+ * data derived from the identifier (e.g. the BulkDataList cache records) non-deterministic from one
+ * cook to the next. Salting with the package name gives each duplicate a unique identifier without
+ * modifying the persisted BulkDataId, and because the result is a pure function of
+ * (BulkDataId, PackageName) - both of which round-trip through the registry's cache storage - live
+ * instances and copies reloaded from the cache compute the same value.
+ *
+ * The package name is lowercased before hashing so the result is invariant to the casing with which
+ * the package name happened to be encountered in a given session.
+ */
+static FGuid CreatePackageNameSaltedGuid(const FGuid& PersistedGuid, const FPackagePath& PackagePath)
+{
+	FString PackageName = PackagePath.GetPackageName();
+	if (PackageName.IsEmpty())
+	{
+		return PersistedGuid;
+	}
+	PackageName.ToLowerInline();
+
+	FBlake3 Builder;
+	Builder.Update(&PersistedGuid, sizeof(PersistedGuid));
+	Builder.Update(*PackageName, PackageName.Len() * sizeof(TCHAR));
+	return FGuid::NewGuidFromHash(Builder.Finalize());
+}
+
 static FGuid CreateUniqueGuid(const FGuid& NonUniqueGuid, const UObject* Owner, const TCHAR* DebugName)
 {
 	if (NonUniqueGuid.IsValid() && Owner)
@@ -650,6 +681,9 @@ void FEditorBulkData::Register(UObject* Owner, const TCHAR* ErrorLogCaller, bool
 		else
 		{
 			UE::BulkDataRegistry::ERegisterResult SecondResult = UE::BulkDataRegistry::ERegisterResult::InvalidResultCode;
+			// The registry is keyed by GetIdentifier() (which may be salted with the package name)
+			// rather than by BulkDataId, so report the identifier when logging registration failures.
+			FGuid FailedRegistryKey = GetIdentifier();
 			if (Result == UE::BulkDataRegistry::ERegisterResult::AlreadyExists && bAllowUpdateId)
 			{
 				FGuid OldBulkDataId(BulkDataId);
@@ -658,7 +692,7 @@ void FEditorBulkData::Register(UObject* Owner, const TCHAR* ErrorLogCaller, bool
 				if (SecondResult == UE::BulkDataRegistry::ERegisterResult::Success)
 				{
 					EnumAddFlags(Flags, EFlags::HasRegistered);
-					LogRegisterError(Result, Owner, OldBulkDataId, ErrorLogCaller, true/* bHandledByCreateUniqueGuid */);
+					LogRegisterError(Result, Owner, FailedRegistryKey, ErrorLogCaller, true/* bHandledByCreateUniqueGuid */);
 				}
 				else
 				{
@@ -667,7 +701,7 @@ void FEditorBulkData::Register(UObject* Owner, const TCHAR* ErrorLogCaller, bool
 			}
 			if (SecondResult != UE::BulkDataRegistry::ERegisterResult::Success)
 			{
-				LogRegisterError(Result, Owner, BulkDataId, ErrorLogCaller, false /* bHandledByCreateUniqueGuid */);
+				LogRegisterError(Result, Owner, FailedRegistryKey, ErrorLogCaller, false /* bHandledByCreateUniqueGuid */);
 			}
 		}
 	}
@@ -1633,6 +1667,15 @@ void FEditorBulkData::PushData(const FPackagePath& InPackagePath)
 		// TODO: We could make the storage type a config option?
 		if (VirtualizationSystem.PushData(PayloadContentId, PayloadToPush, InPackagePath.GetPackageName(), UE::Virtualization::EStorageType::Cache))
 		{
+			// Emptying PackagePath below changes the package-name-salted identifier, so unregister
+			// under the old identifier and let UpdateRegistrationData re-register under the new one;
+			// the lock keeps the transition atomic for concurrent GetIdentifier() readers.
+			UE::TUniqueLock _(Mutex);
+			if (!PackagePath.IsEmpty())
+			{
+				Unregister();
+			}
+
 			EnumAddFlags(Flags, EFlags::IsVirtualized);
 			EnumRemoveFlags(Flags, EFlags::ReferencesLegacyFile | EFlags::ReferencesWorkspaceDomain | EFlags::LegacyFileIsCompressed);
 			check(!EnumHasAnyFlags(Flags, EFlags::LegacyKeyWasGuidDerived)); // Removed by UpdateKeyIfNeeded
@@ -1807,6 +1850,16 @@ FGuid FEditorBulkData::GetIdentifier() const
 	UE::TUniqueLock _(Mutex);
 
 	checkf(GetPayloadSize() == 0 || BulkDataId.IsValid(), TEXT("If bulkdata has a valid payload then it should have a valid BulkDataId"));
+
+	// Salt the identifier with the owning package name so that duplicates of a package (e.g. branch
+	// copies made in revision control, which duplicate the persisted BulkDataId) still get unique,
+	// registration-order-independent identifiers. See CreatePackageNameSaltedGuid for details.
+	// Instances without a PackagePath (memory-only payloads, virtualized payloads, or loads that
+	// could not lazy-load) return the persisted id unchanged.
+	if (BulkDataId.IsValid() && !PackagePath.IsEmpty())
+	{
+		return CreatePackageNameSaltedGuid(BulkDataId, PackagePath);
+	}
 	return BulkDataId;
 }
 
@@ -1855,10 +1908,23 @@ void FEditorBulkData::SerializeToLegacyPath(FLinkerSave& LinkerSave, FCompressed
 					return;
 				}
 
+				UE::TUniqueLock _(this->Mutex);
+
 				// Mark the bulkdata as detached so that we don't try to load the payload from the newly saved package
 				// or unload the current payload as under the existing system it is not safe to load from a package
 				// that we are not attached to.
 				EnumAddFlags(this->Flags, EFlags::WasDetached);
+
+				// Assigning PackagePath changes the package-name-salted identifier when the owning
+				// package changes (first save of a new asset, or save into a different package):
+				// unregister under the old identifier so the UpdateRegistrationData below re-keys
+				// the registry entry instead of leaving an orphan behind. The case-insensitive
+				// compare is required: the salt lowercases the name, so a case-only difference
+				// does not change the identifier.
+				if (this->PackagePath.GetPackageName() != InPackagePath.GetPackageName())
+				{
+					this->Unregister();
+				}
 
 				this->PackagePath = InPackagePath;
 				check(!this->PackagePath.IsEmpty()); // LinkerSave guarantees a valid PackagePath if we're updating loaded path
@@ -1908,6 +1974,8 @@ void FEditorBulkData::SerializeToPackageTrailer(FLinkerSave& LinkerSave, FCompre
 					return;
 				}
 
+				UE::TUniqueLock _(this->Mutex);
+
 				this->OffsetInFile = PayloadOffset;
 				this->Flags = (this->Flags & TransientFlags) | (UpdatedFlags & ~TransientFlags);
 
@@ -1921,6 +1989,17 @@ void FEditorBulkData::SerializeToPackageTrailer(FLinkerSave& LinkerSave, FCompre
 						// or unload the current payload as under the existing system it is not safe to load from a package
 						// that we are not attached to.
 						EnumAddFlags(this->Flags, EFlags::WasDetached);
+
+						// Assigning PackagePath changes the package-name-salted identifier when the
+						// owning package changes (first save of a new asset, or save into a different
+						// package): unregister under the old identifier so the UpdateRegistrationData
+						// below re-keys the registry entry instead of leaving an orphan behind. The
+						// case-insensitive compare is required: the salt lowercases the name, so a
+						// case-only difference does not change the identifier.
+						if (this->PackagePath.GetPackageName() != InPackagePath.GetPackageName())
+						{
+							this->Unregister();
+						}
 
 						this->PackagePath = InPackagePath;
 						check(!this->PackagePath.IsEmpty()); // LinkerSave guarantees a valid PackagePath if we're updating loaded path
