@@ -4,6 +4,8 @@
 
 #include "ToolkitBuilder.h"
 
+#define UE_API CHARACTEREDITTOOLSEDITOR_API
+
 struct FMetaHumanCharacterEditorToolkitSections : FToolkitSections
 {
 	TSharedPtr<SWidget> ToolCustomWarningsArea = nullptr;
@@ -14,20 +16,13 @@ struct FMetaHumanCharacterEditorToolkitSections : FToolkitSections
 class FMetaHumanCharacterEditorToolkitBuilder : public FToolkitBuilder
 {
 public:
-	/**
-	 * Constructor
-	 *
-	 * @param ToolbarCustomizationName the name of the  customization fr the category toolbar
-	 * @param InToolkitCommandList  the toolkit FUICommandList
-	 * @param InToolkitSections The FToolkitSections for this toolkit builder
-	 */
-	explicit FMetaHumanCharacterEditorToolkitBuilder(
+	
+	UE_API explicit FMetaHumanCharacterEditorToolkitBuilder(
 		FName ToolbarCustomizationName,
 		TSharedPtr<FUICommandList> InToolkitCommandList,
 		TSharedPtr<FToolkitSections> InToolkitSections);
 
-	/** default constructor */
-	explicit FMetaHumanCharacterEditorToolkitBuilder(FToolkitBuilderArgs& Args);
+	UE_API explicit FMetaHumanCharacterEditorToolkitBuilder(FToolkitBuilderArgs& Args);
 
 	/**
 	 * Adds a palette and tracks its display order locally for the custom category column.
@@ -35,8 +30,8 @@ public:
 	 * ordered list to build the wrapping-label category buttons.
 	 * Use this instead of FToolkitBuilder::AddPalette when constructing the MetaHuman editor.
 	 */
-	void AddPaletteCustom(TSharedPtr<FToolPalette> Palette);
-	void AddPaletteCustom(TSharedPtr<FEditablePalette> Palette);
+	UE_API void AddPaletteCustom(TSharedPtr<FToolPalette> Palette);
+	UE_API void AddPaletteCustom(TSharedPtr<FEditablePalette> Palette);
 
 protected:
 	//~Begin FToolElementRegistrationArgs interface
@@ -64,3 +59,5 @@ private:
 	 */
 	TSharedPtr<SWidget> CachedRootWidget;
 };
+
+#undef UE_API

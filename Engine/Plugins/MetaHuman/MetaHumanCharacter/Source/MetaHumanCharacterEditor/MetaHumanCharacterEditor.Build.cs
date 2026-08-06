@@ -127,7 +127,8 @@ public class MetaHumanCharacterEditor : ModuleRules
 			"StructUtilsEditor",
 			"MetaHumanImageViewerEditor",
 			"MetaHumanImageViewer",
-			"SourceControl"
+			"SourceControl",
+			"CharacterEditToolsEditor",
 		});
 	}
 }

@@ -147,6 +147,10 @@
 			"TargetAllowList": [
 				"Editor"
 			]
+		},
+		{
+			"Name": "CharacterCreationTools",
+			"Enabled": true
 		}
 	]
 }

@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "MetaHumanCharacterEditorToolkitBuilder.h"
+#include "Toolkit/MetaHumanCharacterEditorToolkitBuilder.h"
 
 #include "FToolkitWidgetStyle.h"
 #include "Framework/Commands/UICommandInfo.h"

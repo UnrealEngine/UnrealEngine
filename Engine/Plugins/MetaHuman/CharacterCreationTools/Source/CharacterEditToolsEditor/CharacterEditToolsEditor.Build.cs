@@ -19,6 +19,7 @@ public class CharacterEditToolsEditor : ModuleRules
 			"CharacterEditTools",
 			"Slate",
 			"SlateCore",
+			"WidgetRegistration",
 		});
 
 		PrivateDependencyModuleNames.AddRange(new string[]

@@ -13,7 +13,7 @@
 #include "MetaHumanCharacterEditorModule.h"
 #include "MetaHumanCharacterEditorCommands.h"
 #include "MetaHumanCharacterEditorStyle.h"
-#include "MetaHumanCharacterEditorToolkitBuilder.h"
+#include "Toolkit/MetaHumanCharacterEditorToolkitBuilder.h"
 #include "MetaHumanCharacterEditorViewportClient.h"
 #include "Misc/MessageDialog.h"
 #include "Modules/ModuleManager.h"
