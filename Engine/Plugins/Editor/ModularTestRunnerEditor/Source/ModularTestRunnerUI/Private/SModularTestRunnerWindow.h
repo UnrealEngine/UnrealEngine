@@ -22,7 +22,6 @@ class SFilterSearchBox;
 class SHeaderRow;
 class SModularTestRunTabs;
 struct FModularTestRunTabConfig;
-class SWindow;
 
 namespace ModularTestRunnerUICore
 {
@@ -60,6 +59,7 @@ private:
 	void ReselectRebuiltItem();
 	MODULARTESTRUNNERUI_API FReply OnClickRunButton();
 	MODULARTESTRUNNERUI_API void OpenRunConfigDialog();
+	TSharedRef<SWidget> BuildRunConfigContent();
 	void CloseRunConfigDialog();
 	MODULARTESTRUNNERUI_API void HandleRunConfigAccepted();
 	FModularTestRunTabConfig BuildTabConfigForManifest(const ModularTestRunnerUICore::FRunManifest& Manifest) const;
@@ -133,9 +133,6 @@ private:
 	TSharedPtr<IDetailsView> DetailsView;
 	TSharedPtr<SCheckBox> DetailsToggleCheckbox;
 	bool bDetailsPanelVisible = false;
-
-	// Weak so a dialog closed from its own title bar leaves nothing behind for the next Play to find.
-	TWeakPtr<SWindow> RunConfigWindow;
 
 	TSharedPtr<TFilterCollection<FTestItemPtr> > FilterCollection;
 	TSharedPtr<TTextFilter<FTestItemPtr>> TextFilter;

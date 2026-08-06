@@ -36,7 +36,7 @@ public:
 	const TArray<TSharedPtr<FTestItemBase>>& GetRootItems() const { return RootItems; }
 	MODULARTESTRUNNERUI_API int GetCheckedTestItemsCount() const;
 	void SetVisibilityFilter(TFunction<bool(const TSharedPtr<FTestItemBase>&)> InVisibilityFilter);
-	ModularTestRunnerUICore::FRunConfigCounts ComputeRunConfigCounts(TArray<FText>* OutSkippedSuiteLines = nullptr) const;
+	ModularTestRunnerUICore::FRunConfigCounts ComputeRunConfigCounts(TArray<ModularTestRunnerUICore::FRunConfigSuiteRow>* OutSuiteRows = nullptr) const;
 	MODULARTESTRUNNERUI_API UObject* GetDetailsObject(const TSharedPtr<FTestItemBase>& Item) const;
 
 	void RunCheckedTests();

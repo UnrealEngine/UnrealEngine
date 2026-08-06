@@ -1316,16 +1316,20 @@ void UModularTestRunnerUICheckSpec::Define()
 			MultiProcessItem->AddChild(MakeTestCase(MultiProcessSuite, Test, true));
 			MultiProcessItem->AddChild(MakeTestCase(MultiProcessSuite, Test, false));
 
-			TArray<FText> SkippedSuiteLines;
-			const ModularTestRunnerUICore::FRunConfigCounts Counts = ModularTestRunnerUICore::ComputeRunConfigCounts({ Plugin }, EMTFBackend::InProcess, AllLeavesApplicable, {}, &SkippedSuiteLines);
+			TArray<ModularTestRunnerUICore::FRunConfigSuiteRow> SuiteRows;
+			const ModularTestRunnerUICore::FRunConfigCounts Counts = ModularTestRunnerUICore::ComputeRunConfigCounts({ Plugin }, EMTFBackend::InProcess, AllLeavesApplicable, {}, &SuiteRows);
 
 			TEST_ASSERT_EQUAL_INT(TEXT("Every visible checked leaf is counted"), Counts.Checked, 4);
 			TEST_ASSERT_EQUAL_INT(TEXT("Only the backend-compatible suite's leaves will run"), Counts.WillRun, 2);
 			TEST_ASSERT_EQUAL_INT(TEXT("The mismatched suite counts as one skipping suite"), Counts.SkippedSuites, 1);
 			TEST_ASSERT_EQUAL_INT(TEXT("The mismatched suite's checked leaves count as skipped"), Counts.SkippedTests, 2);
 			TEST_ASSERT_TRUE(TEXT("A requiring suite gives the selection the backend concept"), Counts.bAnyBackendConcept);
-			TEST_ASSERT_EQUAL_INT(TEXT("One skipping suite names one line"), SkippedSuiteLines.Num(), 1);
-			TEST_ASSERT_EQUAL_STRING(TEXT("The line names the suite and its required backend"), SkippedSuiteLines[0].ToString(), TEXT("ModularTestRunnerUICountMultiProcessOnlySuite requires MultiProcess"));
+			TEST_REQUIRE_EQUAL_INT(TEXT("Both suites holding checked tests get a row"), SuiteRows.Num(), 2);
+			TEST_ASSERT_FALSE(TEXT("The compatible suite's row will not skip"), SuiteRows[0].bWillSkip);
+			TEST_ASSERT_EQUAL_INT(TEXT("The compatible suite's row carries its checked count"), SuiteRows[0].CheckedTests, 2);
+			TEST_ASSERT_TRUE(TEXT("The mismatched suite's row will skip"), SuiteRows[1].bWillSkip);
+			TEST_ASSERT_TRUE(TEXT("The skipping row names the backend it requires"), SuiteRows[1].RequiredBackend.IsSet());
+			TEST_ASSERT_EQUAL_STRING(TEXT("The skipping row names its suite"), SuiteRows[1].SuiteDisplayName, TEXT("ModularTestRunnerUICountMultiProcessOnlySuite"));
 		});
 
 		It(TEXT("Counts_BackendFlipMovesSkipsButNeverCheckedOrConcept"), [this]()
@@ -1400,7 +1404,7 @@ void UModularTestRunnerUICheckSpec::Define()
 			TEST_ASSERT_FALSE(TEXT("A suite with no checked leaves never gives the selection the concept"), Counts.bAnyBackendConcept);
 		});
 
-		It(TEXT("Counts_CapBoundsTheLinesThisCallAdds"), [this]()
+		It(TEXT("Counts_SuiteRowsAreThisWalksBreakdown"), [this]()
 		{
 			const UModularTestSuite* MultiProcessSuite = GetDefault<UModularTestRunnerUICountMultiProcessOnlySuite>();
 			const UModularTest* Test = GetDefault<UModularTestRunnerUISmokeTest>();
@@ -1415,14 +1419,15 @@ void UModularTestRunnerUICheckSpec::Define()
 				Plugin->AddChild(MultiProcessItem);
 			}
 
-			TArray<FText> SkippedSuiteLines;
-			SkippedSuiteLines.Add(FText::FromString(TEXT("stale line from an earlier walk")));
+			TArray<ModularTestRunnerUICore::FRunConfigSuiteRow> SuiteRows;
+			SuiteRows.AddDefaulted();
+			SuiteRows[0].SuiteDisplayName = TEXT("stale row from an earlier walk");
 
-			const ModularTestRunnerUICore::FRunConfigCounts Counts = ModularTestRunnerUICore::ComputeRunConfigCounts({ Plugin }, EMTFBackend::InProcess, AllLeavesApplicable, {}, &SkippedSuiteLines);
+			const ModularTestRunnerUICore::FRunConfigCounts Counts = ModularTestRunnerUICore::ComputeRunConfigCounts({ Plugin }, EMTFBackend::InProcess, AllLeavesApplicable, {}, &SuiteRows);
 
-			TEST_ASSERT_EQUAL_INT(TEXT("Every skipping suite row is counted past the cap"), Counts.SkippedSuites, 6);
-			TEST_ASSERT_EQUAL_INT(TEXT("The out-param is reset, so Num() is the lines this walk named, capped"), SkippedSuiteLines.Num(), 5);
-			TEST_ASSERT_EQUAL_STRING(TEXT("Stale caller content is replaced by this walk's lines"), SkippedSuiteLines[0].ToString(), TEXT("ModularTestRunnerUICountMultiProcessOnlySuite requires MultiProcess"));
+			TEST_ASSERT_EQUAL_INT(TEXT("Every skipping suite row is counted"), Counts.SkippedSuites, 6);
+			TEST_REQUIRE_EQUAL_INT(TEXT("The out-param is reset, so the rows are this walk's breakdown"), SuiteRows.Num(), 6);
+			TEST_ASSERT_EQUAL_STRING(TEXT("Stale caller content is replaced by this walk's rows"), SuiteRows[0].SuiteDisplayName, TEXT("ModularTestRunnerUICountMultiProcessOnlySuite"));
 		});
 
 		It(TEXT("Counts_NonSuiteMiddleItemContributesNothing"), [this]()

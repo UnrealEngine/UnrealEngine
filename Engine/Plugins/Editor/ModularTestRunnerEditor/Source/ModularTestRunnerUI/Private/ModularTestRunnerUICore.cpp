@@ -438,16 +438,14 @@ namespace ModularTestRunnerUICore
 		return TotalRunPaths;
 	}
 
-	FRunConfigCounts ComputeRunConfigCounts(const TArray<TSharedPtr<FTestItemBase>>& RootItems, EMTFBackend SelectedBackend, const TFunction<bool(const FTestCaseItem&)>& IsApplicable, const TFunction<bool(const TSharedPtr<FTestItemBase>&)>& IsVisible, TArray<FText>* OutSkippedSuiteLines)
+	FRunConfigCounts ComputeRunConfigCounts(const TArray<TSharedPtr<FTestItemBase>>& RootItems, EMTFBackend SelectedBackend, const TFunction<bool(const FTestCaseItem&)>& IsApplicable, const TFunction<bool(const TSharedPtr<FTestItemBase>&)>& IsVisible, TArray<FRunConfigSuiteRow>* OutSuiteRows)
 	{
-		constexpr int32 MaxNamedSkippedSuites = 5;
-
 		FRunConfigCounts Counts;
 
-		// Reset keeps Num() meaning "lines this walk named", which overflow arithmetic downstream depends on.
-		if (OutSkippedSuiteLines != nullptr)
+		// Reset keeps the rows meaning "this walk's breakdown", never an accumulation across calls.
+		if (OutSuiteRows != nullptr)
 		{
-			OutSkippedSuiteLines->Reset();
+			OutSuiteRows->Reset();
 		}
 
 		for (const TSharedPtr<FTestItemBase>& PluginItem : RootItems)
@@ -496,6 +494,19 @@ namespace ModularTestRunnerUICore
 				Counts.Checked += SuiteCheckedTests;
 				Counts.bAnyBackendConcept |= Requirement.Applicability != UE::MTF::E2E::EMTFBackendApplicability::NoConcept;
 
+				if (OutSuiteRows != nullptr)
+				{
+					FRunConfigSuiteRow& SuiteRow = OutSuiteRows->AddDefaulted_GetRef();
+					SuiteRow.SuiteDisplayName = SuiteItem->GetDisplayName();
+					SuiteRow.CheckedTests = SuiteCheckedTests;
+					SuiteRow.bWillSkip = bSuiteSkips;
+
+					if (bSuiteSkips)
+					{
+						SuiteRow.RequiredBackend = RequiredBackend;
+					}
+				}
+
 				if (!bSuiteSkips)
 				{
 					Counts.WillRun += SuiteCheckedTests;
@@ -504,12 +515,6 @@ namespace ModularTestRunnerUICore
 
 				Counts.SkippedTests += SuiteCheckedTests;
 				++Counts.SkippedSuites;
-
-				// The cap bounds the formatting work, not just the output: past it the lines are never built.
-				if (OutSkippedSuiteLines != nullptr && OutSkippedSuiteLines->Num() < MaxNamedSkippedSuites)
-				{
-					OutSkippedSuiteLines->Add(FText::FormatOrdered(LOCTEXT("SkippedSuiteLine", "{0} requires {1}"), FText::FromString(SuiteItem->GetDisplayName()), FText::FromString(LexToString(RequiredBackend))));
-				}
 			}
 		}
 

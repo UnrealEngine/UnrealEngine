@@ -9,9 +9,12 @@
 #include "E2E/MTFEnv.h"
 #include "ModularTestRunnerUICore.h"
 #include "Widgets/SCompoundWidget.h"
+#include "Widgets/Views/SHeaderRow.h"
 
 class FModularTestViewModel;
-class SButton;
+class ITableRow;
+class STableViewBase;
+template <typename ItemType> class SListView;
 
 class SModularTestRunConfigDialog : public SCompoundWidget
 {
@@ -31,14 +34,19 @@ public:
 	virtual bool SupportsKeyboardFocus() const override { return true; }
 	MODULARTESTRUNNERUI_API virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
 
-	TSharedPtr<SWidget> GetInitialFocusWidget() const;
-
 private:
 	// The editor-context test companion drives these handlers directly, without Slate input simulation.
 	friend class FModularTestRunConfigDialogTestAccessor;
 
 	// Every count on the popup comes from the viewmodel's fold, the same one the window's checked count reads.
-	ModularTestRunnerUICore::FRunConfigCounts ComputeRunConfigCounts(TArray<FText>* OutSkippedSuiteLines = nullptr) const;
+	ModularTestRunnerUICore::FRunConfigCounts ComputeRunConfigCounts(TArray<ModularTestRunnerUICore::FRunConfigSuiteRow>* OutSuiteRows = nullptr) const;
+
+	TSharedRef<SWidget> BuildSuiteBreakdown();
+	EActiveTimerReturnType RefreshSuiteRowsTick(double InCurrentTime, float InDeltaTime);
+	MODULARTESTRUNNERUI_API void RefreshSuiteRows();
+	void SortSuiteRows();
+	MODULARTESTRUNNERUI_API void OnSuiteRowsSortChanged(EColumnSortPriority::Type SortPriority, const FName& ColumnId, EColumnSortMode::Type NewSortMode);
+	MODULARTESTRUNNERUI_API EColumnSortMode::Type GetSuiteRowsSortMode(FName ColumnId) const;
 
 	MODULARTESTRUNNERUI_API FText GetCheckedTestsSummary() const;
 	MODULARTESTRUNNERUI_API FText GetCheckedTestsSummaryToolTip() const;
@@ -64,7 +72,13 @@ private:
 	TSharedRef<SWidget> BuildRunCountControl();
 
 	TSharedPtr<FModularTestViewModel> ViewModel;
-	TSharedPtr<SButton> RunButton;
+
+	// Re-minted from the fold on every timer tick; nothing outside a single tick may hold a row pointer.
+	TArray<TSharedPtr<ModularTestRunnerUICore::FRunConfigSuiteRow>> SuiteRows;
+	TSharedPtr<SListView<TSharedPtr<ModularTestRunnerUICore::FRunConfigSuiteRow>>> SuiteRowsListView;
+
+	FName SuiteRowsSortColumn;
+	EColumnSortMode::Type SuiteRowsSortMode = EColumnSortMode::Descending;
 
 	FOnRunRequested OnRunRequested;
 	FOnCancelRequested OnCancelRequested;

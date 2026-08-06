@@ -16,17 +16,33 @@
 #include "Widgets/Layout/SSpacer.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/Text/STextBlock.h"
+#include "Widgets/Views/SHeaderRow.h"
+#include "Widgets/Views/SListView.h"
+#include "Widgets/Views/STableRow.h"
 
 #define LOCTEXT_NAMESPACE "ModularTestRunConfigDialog"
 
+namespace ModularTestRunConfigDialog::Private
+{
+	static const FName SuiteColumnId("Suite");
+	static const FName TestsColumnId("Tests");
+	static const FName NoteColumnId("Note");
+}
+
 void SModularTestRunConfigDialog::Construct(const FArguments& InArgs)
 {
+	SuiteRowsSortColumn = ModularTestRunConfigDialog::Private::TestsColumnId;
+
 	ViewModel = InArgs._ViewModel;
 	OnRunRequested = InArgs._OnRunRequested;
 	OnCancelRequested = InArgs._OnCancelRequested;
 
 	check(ViewModel.IsValid());
 
+	// A docked tab lives beside the tree it describes, so the breakdown polls rather than freezing at open.
+	RegisterActiveTimer(0.25f, FWidgetActiveTimerDelegate::CreateSP(this, &SModularTestRunConfigDialog::RefreshSuiteRowsTick));
+
+	// The breakdown fills whatever height the tab has and scrolls internally; everything else is pinned so Run and Cancel never leave the screen.
 	ChildSlot
 	.Padding(8.f)
 	[
@@ -39,6 +55,13 @@ void SModularTestRunConfigDialog::Construct(const FArguments& InArgs)
 			SNew(STextBlock)
 			.Text(this, &SModularTestRunConfigDialog::GetCheckedTestsSummary)
 			.ToolTipText(this, &SModularTestRunConfigDialog::GetCheckedTestsSummaryToolTip)
+		]
+
+		+ SVerticalBox::Slot()
+		.FillHeight(1.f)
+		.Padding(0.f, 0.f, 0.f, 8.f)
+		[
+			BuildSuiteBreakdown()
 		]
 
 		+ SVerticalBox::Slot()
@@ -81,7 +104,7 @@ void SModularTestRunConfigDialog::Construct(const FArguments& InArgs)
 			.AutoWidth()
 			.Padding(0.f, 0.f, 4.f, 0.f)
 			[
-				SAssignNew(RunButton, SButton)
+				SNew(SButton)
 				.Text(this, &SModularTestRunConfigDialog::GetRunButtonText)
 				.ToolTipText(this, &SModularTestRunConfigDialog::GetRunButtonToolTip)
 				.IsEnabled(this, &SModularTestRunConfigDialog::IsRunEnabled)
@@ -165,9 +188,169 @@ TSharedRef<SWidget> SModularTestRunConfigDialog::BuildRunCountControl()
 	];
 }
 
-ModularTestRunnerUICore::FRunConfigCounts SModularTestRunConfigDialog::ComputeRunConfigCounts(TArray<FText>* OutSkippedSuiteLines) const
+ModularTestRunnerUICore::FRunConfigCounts SModularTestRunConfigDialog::ComputeRunConfigCounts(TArray<ModularTestRunnerUICore::FRunConfigSuiteRow>* OutSuiteRows) const
 {
-	return ViewModel->ComputeRunConfigCounts(OutSkippedSuiteLines);
+	return ViewModel->ComputeRunConfigCounts(OutSuiteRows);
+}
+
+namespace ModularTestRunConfigDialog::Private
+{
+	// Row data is re-minted on every refresh, so the cells bake their text at generation instead of binding attributes.
+	class SSuiteBreakdownRow : public SMultiColumnTableRow<TSharedPtr<ModularTestRunnerUICore::FRunConfigSuiteRow>>
+	{
+	public:
+		SLATE_BEGIN_ARGS(SSuiteBreakdownRow) {}
+			SLATE_ARGUMENT(TSharedPtr<ModularTestRunnerUICore::FRunConfigSuiteRow>, SuiteRow)
+		SLATE_END_ARGS()
+
+		void Construct(const FArguments& InArgs, const TSharedRef<STableViewBase>& OwnerTable)
+		{
+			SuiteRow = InArgs._SuiteRow;
+
+			SMultiColumnTableRow<TSharedPtr<ModularTestRunnerUICore::FRunConfigSuiteRow>>::Construct(FSuperRowType::FArguments().Padding(FMargin(0.f, 1.f, 0.f, 1.f)), OwnerTable);
+		}
+
+		virtual TSharedRef<SWidget> GenerateWidgetForColumn(const FName& ColumnName) override
+		{
+			const FSlateColor CellColor = SuiteRow->bWillSkip ? FSlateColor::UseSubduedForeground() : FSlateColor::UseForeground();
+
+			if (ColumnName == TestsColumnId)
+			{
+				return SNew(SBox)
+					.HAlign(HAlign_Right)
+					.VAlign(VAlign_Center)
+					.Padding(0.f, 0.f, 8.f, 0.f)
+					[
+						SNew(STextBlock)
+						.Text(FText::AsNumber(SuiteRow->CheckedTests))
+						.ColorAndOpacity(CellColor)
+					];
+			}
+
+			if (ColumnName == NoteColumnId)
+			{
+				FText NoteText;
+				if (SuiteRow->bWillSkip && SuiteRow->RequiredBackend.IsSet())
+				{
+					NoteText = FText::FormatOrdered(NSLOCTEXT("ModularTestRunConfigDialog", "SuiteBreakdownSkipNote", "requires {0}, will skip"), FText::FromString(LexToString(SuiteRow->RequiredBackend.GetValue())));
+				}
+
+				return SNew(STextBlock)
+					.Text(NoteText)
+					.ColorAndOpacity(CellColor);
+			}
+
+			return SNew(STextBlock)
+				.Text(FText::FromString(SuiteRow->SuiteDisplayName))
+				.ColorAndOpacity(CellColor);
+		}
+
+	private:
+		TSharedPtr<ModularTestRunnerUICore::FRunConfigSuiteRow> SuiteRow;
+	};
+}
+
+TSharedRef<SWidget> SModularTestRunConfigDialog::BuildSuiteBreakdown()
+{
+	RefreshSuiteRows();
+
+	return SAssignNew(SuiteRowsListView, SListView<TSharedPtr<ModularTestRunnerUICore::FRunConfigSuiteRow>>)
+		.ListItemsSource(&SuiteRows)
+		.SelectionMode(ESelectionMode::None)
+		.HeaderRow
+		(
+			SNew(SHeaderRow)
+
+			+ SHeaderRow::Column(ModularTestRunConfigDialog::Private::SuiteColumnId)
+			.DefaultLabel(LOCTEXT("SuiteBreakdownSuiteColumn", "Suite"))
+			.FillWidth(1.f)
+			.SortMode(this, &SModularTestRunConfigDialog::GetSuiteRowsSortMode, ModularTestRunConfigDialog::Private::SuiteColumnId)
+			.OnSort(this, &SModularTestRunConfigDialog::OnSuiteRowsSortChanged)
+
+			+ SHeaderRow::Column(ModularTestRunConfigDialog::Private::TestsColumnId)
+			.DefaultLabel(LOCTEXT("SuiteBreakdownTestsColumn", "Tests"))
+			.FixedWidth(64.f)
+			.HAlignHeader(HAlign_Right)
+			.SortMode(this, &SModularTestRunConfigDialog::GetSuiteRowsSortMode, ModularTestRunConfigDialog::Private::TestsColumnId)
+			.OnSort(this, &SModularTestRunConfigDialog::OnSuiteRowsSortChanged)
+
+			+ SHeaderRow::Column(ModularTestRunConfigDialog::Private::NoteColumnId)
+			.DefaultLabel(FText::GetEmpty())
+			.FillWidth(0.7f)
+		)
+		.OnGenerateRow_Lambda([](TSharedPtr<ModularTestRunnerUICore::FRunConfigSuiteRow> SuiteRow, const TSharedRef<STableViewBase>& OwnerTable)
+		{
+			return SNew(ModularTestRunConfigDialog::Private::SSuiteBreakdownRow, OwnerTable).SuiteRow(SuiteRow);
+		});
+}
+
+// The tree beside a docked tab keeps changing the selection, so the rows follow the fold instead of freezing at open.
+void SModularTestRunConfigDialog::RefreshSuiteRows()
+{
+	TArray<ModularTestRunnerUICore::FRunConfigSuiteRow> FreshRows;
+	ComputeRunConfigCounts(&FreshRows);
+
+	SuiteRows.Reset(FreshRows.Num());
+	for (ModularTestRunnerUICore::FRunConfigSuiteRow& FreshRow : FreshRows)
+	{
+		SuiteRows.Add(MakeShared<ModularTestRunnerUICore::FRunConfigSuiteRow>(MoveTemp(FreshRow)));
+	}
+
+	SortSuiteRows();
+
+	if (SuiteRowsListView.IsValid())
+	{
+		SuiteRowsListView->RequestListRefresh();
+	}
+}
+
+// Skipping suites always sort ahead: they are the rows the user can act on before dispatch.
+void SModularTestRunConfigDialog::SortSuiteRows()
+{
+	const FName SortColumn = SuiteRowsSortColumn;
+	const bool bAscending = SuiteRowsSortMode == EColumnSortMode::Ascending;
+
+	SuiteRows.StableSort([SortColumn, bAscending](const TSharedPtr<ModularTestRunnerUICore::FRunConfigSuiteRow>& Left, const TSharedPtr<ModularTestRunnerUICore::FRunConfigSuiteRow>& Right)
+	{
+		if (Left->bWillSkip != Right->bWillSkip)
+		{
+			return Left->bWillSkip;
+		}
+
+		if (SortColumn == ModularTestRunConfigDialog::Private::SuiteColumnId)
+		{
+			const int32 NameOrder = Left->SuiteDisplayName.Compare(Right->SuiteDisplayName, ESearchCase::IgnoreCase);
+
+			return bAscending ? NameOrder < 0 : NameOrder > 0;
+		}
+
+		if (SortColumn == ModularTestRunConfigDialog::Private::TestsColumnId)
+		{
+			return bAscending ? Left->CheckedTests < Right->CheckedTests : Left->CheckedTests > Right->CheckedTests;
+		}
+
+		return false;
+	});
+}
+
+void SModularTestRunConfigDialog::OnSuiteRowsSortChanged(EColumnSortPriority::Type SortPriority, const FName& ColumnId, EColumnSortMode::Type NewSortMode)
+{
+	SuiteRowsSortColumn = ColumnId;
+	SuiteRowsSortMode = NewSortMode;
+
+	RefreshSuiteRows();
+}
+
+EColumnSortMode::Type SModularTestRunConfigDialog::GetSuiteRowsSortMode(FName ColumnId) const
+{
+	return SuiteRowsSortColumn == ColumnId ? SuiteRowsSortMode : EColumnSortMode::None;
+}
+
+EActiveTimerReturnType SModularTestRunConfigDialog::RefreshSuiteRowsTick(double InCurrentTime, float InDeltaTime)
+{
+	RefreshSuiteRows();
+
+	return EActiveTimerReturnType::Continue;
 }
 
 FText SModularTestRunConfigDialog::GetCheckedTestsSummary() const
@@ -192,17 +375,31 @@ FText SModularTestRunConfigDialog::GetCheckedTestsSummary() const
 
 FText SModularTestRunConfigDialog::GetCheckedTestsSummaryToolTip() const
 {
-	TArray<FText> SkippedSuiteLines;
-	const ModularTestRunnerUICore::FRunConfigCounts Counts = ComputeRunConfigCounts(&SkippedSuiteLines);
+	constexpr int32 MaxNamedSkippedSuites = 5;
+
+	TArray<ModularTestRunnerUICore::FRunConfigSuiteRow> FreshRows;
+	const ModularTestRunnerUICore::FRunConfigCounts Counts = ComputeRunConfigCounts(&FreshRows);
 
 	if (Counts.SkippedSuites == 0)
 	{
 		return FText::GetEmpty();
 	}
 
-	if (Counts.SkippedSuites > SkippedSuiteLines.Num())
+	TArray<FText> SkippedSuiteLines;
+	for (const ModularTestRunnerUICore::FRunConfigSuiteRow& SuiteRow : FreshRows)
 	{
-		SkippedSuiteLines.Add(FText::FormatOrdered(LOCTEXT("SkippedSuitesOverflow", "and {0} more"), Counts.SkippedSuites - SkippedSuiteLines.Num()));
+		if (!SuiteRow.bWillSkip || !SuiteRow.RequiredBackend.IsSet())
+		{
+			continue;
+		}
+
+		if (SkippedSuiteLines.Num() == MaxNamedSkippedSuites)
+		{
+			SkippedSuiteLines.Add(FText::FormatOrdered(LOCTEXT("SkippedSuitesOverflow", "and {0} more"), Counts.SkippedSuites - SkippedSuiteLines.Num()));
+			break;
+		}
+
+		SkippedSuiteLines.Add(FText::FormatOrdered(LOCTEXT("SkippedSuiteLine", "{0} requires {1}"), FText::FromString(SuiteRow.SuiteDisplayName), FText::FromString(LexToString(SuiteRow.RequiredBackend.GetValue()))));
 	}
 
 	return FText::Join(FText::FromString(TEXT("\n")), SkippedSuiteLines);
@@ -361,11 +558,6 @@ FText SModularTestRunConfigDialog::GetRunButtonToolTip() const
 	}
 
 	return LOCTEXT("RunButtonNothingCheckedToolTip", "Check at least one test in the runner window first.");
-}
-
-TSharedPtr<SWidget> SModularTestRunConfigDialog::GetInitialFocusWidget() const
-{
-	return RunButton;
 }
 
 FReply SModularTestRunConfigDialog::OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent)

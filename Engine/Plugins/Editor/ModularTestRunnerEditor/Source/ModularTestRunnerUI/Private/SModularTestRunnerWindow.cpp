@@ -9,7 +9,6 @@
 #include "Filters/GenericFilter.h"
 #include "Filters/SBasicFilterBar.h"
 #include "Filters/SFilterSearchBox.h"
-#include "Framework/Application/SlateApplication.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "HAL/PlatformApplicationMisc.h"
 #include "InputCoreTypes.h"
@@ -458,6 +457,7 @@ void SModularTestRunnerWindow::Construct(const FArguments& InArgs)
 		[
 			SAssignNew(RunTabs, SModularTestRunTabs)
 			.OwnerTab(InArgs._OwnerTab)
+			.OnSpawnRunConfigContent(this, &SModularTestRunnerWindow::BuildRunConfigContent)
 			.OnStopRunRequested(this, &SModularTestRunnerWindow::RequestCancelRun)
 			.OnRerunRequested(this, &SModularTestRunnerWindow::HandleRerunRequested)
 			.OnDequeueRequested(this, &SModularTestRunnerWindow::HandleDequeueRequested)
@@ -488,9 +488,6 @@ void SModularTestRunnerWindow::Construct(const FArguments& InArgs)
 
 SModularTestRunnerWindow::~SModularTestRunnerWindow()
 {
-	// Closing the runner's tab destroys this widget without closing its parent window, which would strand the dialog.
-	CloseRunConfigDialog();
-
 	ModularTestRunnerWindow::Private::SaveExpansionStateToConfig(GetExpansionKeys());
 
 	if (ViewModel.IsValid())
@@ -1246,51 +1243,25 @@ void SModularTestRunnerWindow::RequestCancelRun()
 
 void SModularTestRunnerWindow::OpenRunConfigDialog()
 {
-	if (const TSharedPtr<SWindow> ExistingDialog = RunConfigWindow.Pin())
+	if (RunTabs.IsValid())
 	{
-		ExistingDialog->BringToFront();
-		return;
+		RunTabs->OpenRunConfigTab();
 	}
+}
 
-	const TSharedRef<SModularTestRunConfigDialog> Dialog = SNew(SModularTestRunConfigDialog)
+TSharedRef<SWidget> SModularTestRunnerWindow::BuildRunConfigContent()
+{
+	return SNew(SModularTestRunConfigDialog)
 		.ViewModel(ViewModel)
 		.OnRunRequested(this, &SModularTestRunnerWindow::HandleRunConfigAccepted)
 		.OnCancelRequested(this, &SModularTestRunnerWindow::CloseRunConfigDialog);
-
-	const TSharedRef<SWindow> DialogWindow = SNew(SWindow)
-		.Title(LOCTEXT("RunConfigTitle", "Run Configuration"))
-		.SizingRule(ESizingRule::Autosized)
-		.SupportsMaximize(false)
-		.SupportsMinimize(false)
-		[
-			Dialog
-		];
-
-	DialogWindow->SetWidgetToFocusOnActivate(Dialog->GetInitialFocusWidget());
-
-	const TSharedPtr<SWindow> ParentWindow = FSlateApplication::Get().FindWidgetWindow(SharedThis(this));
-	if (ParentWindow.IsValid())
-	{
-		FSlateApplication::Get().AddWindowAsNativeChild(DialogWindow, ParentWindow.ToSharedRef());
-	}
-	else
-	{
-		FSlateApplication::Get().AddWindow(DialogWindow);
-	}
-
-	RunConfigWindow = DialogWindow;
 }
 
 void SModularTestRunnerWindow::CloseRunConfigDialog()
 {
-	const TSharedPtr<SWindow> DialogWindow = RunConfigWindow.Pin();
-
-	// Cleared before the destroy so the teardown this triggers cannot re-enter and destroy the window twice.
-	RunConfigWindow.Reset();
-
-	if (DialogWindow.IsValid())
+	if (RunTabs.IsValid())
 	{
-		FSlateApplication::Get().RequestDestroyWindow(DialogWindow.ToSharedRef());
+		RunTabs->CloseRunConfigTab();
 	}
 }
 

@@ -157,8 +157,17 @@ namespace ModularTestRunnerUICore
 		bool bAnyBackendConcept = false;
 	};
 
-	// One walk produces every count, so the surfaces reading them cannot diverge. Checked and bAnyBackendConcept are backend-invariant; SelectedBackend only splits WillRun from the skip counts. OutSkippedSuiteLines is reset and holds at most 5 named lines, so a caller reconciles any remainder against SkippedSuites.
-	MODULARTESTRUNNERUI_API FRunConfigCounts ComputeRunConfigCounts(const TArray<TSharedPtr<FTestItemBase>>& RootItems, EMTFBackend SelectedBackend, const TFunction<bool(const FTestCaseItem&)>& IsApplicable, const TFunction<bool(const TSharedPtr<FTestItemBase>&)>& IsVisible = {}, TArray<FText>* OutSkippedSuiteLines = nullptr);
+	// One row per suite holding checked tests, in tree order; RequiredBackend is set exactly when bWillSkip.
+	struct FRunConfigSuiteRow
+	{
+		FString SuiteDisplayName;
+		int32 CheckedTests = 0;
+		bool bWillSkip = false;
+		TOptional<EMTFBackend> RequiredBackend;
+	};
+
+	// One walk produces every count, so the surfaces reading them cannot diverge. Checked and bAnyBackendConcept are backend-invariant; SelectedBackend only splits WillRun from the skip counts. OutSuiteRows is reset and holds the walk's suite breakdown.
+	MODULARTESTRUNNERUI_API FRunConfigCounts ComputeRunConfigCounts(const TArray<TSharedPtr<FTestItemBase>>& RootItems, EMTFBackend SelectedBackend, const TFunction<bool(const FTestCaseItem&)>& IsApplicable, const TFunction<bool(const TSharedPtr<FTestItemBase>&)>& IsVisible = {}, TArray<FRunConfigSuiteRow>* OutSuiteRows = nullptr);
 
 	MODULARTESTRUNNERUI_API TSet<FString> BuildCheckedRunPaths(const TMap<FString, TSharedPtr<FTestItemBase>>& TestItemsByBroadcastKey, const TFunction<bool(const FTestCaseItem&)>& IsApplicable, const TFunction<bool(const TSharedPtr<FTestItemBase>&)>& IsVisible = {});
 

@@ -79,7 +79,7 @@ public:
 	static FText GetLiveRowElapsedText(const SModularTestRunnerWindow& Window);
 
 	static void OpenRunConfigDialog(SModularTestRunnerWindow& Window);
-	static TSharedPtr<SWindow> GetRunConfigWindow(const SModularTestRunnerWindow& Window);
+	static TSharedPtr<SDockTab> GetRunConfigTab(const SModularTestRunnerWindow& Window);
 	static void HandleRunConfigAccepted(SModularTestRunnerWindow& Window);
 	static void HandleRerunRequested(SModularTestRunnerWindow& Window, const ModularTestRunnerUICore::FRunManifest& Manifest, const FModularTestRunTabConfig& Config);
 	static TSharedPtr<SModularTestRunTabs> GetRunTabs(const SModularTestRunnerWindow& Window);
@@ -184,6 +184,8 @@ class FModularTestRunConfigDialogTestAccessor
 public:
 	static FText GetCheckedTestsSummary(const SModularTestRunConfigDialog& Dialog);
 	static FText GetCheckedTestsSummaryToolTip(const SModularTestRunConfigDialog& Dialog);
+	static void RefreshSuiteRows(SModularTestRunConfigDialog& Dialog);
+	static TArray<FString> GetSuiteRowNames(const SModularTestRunConfigDialog& Dialog);
 	static int32 GetRunCount(const SModularTestRunConfigDialog& Dialog);
 	static void OnRunCountChanged(SModularTestRunConfigDialog& Dialog, int32 NewRunCount);
 	static void OnRunCountCommitted(SModularTestRunConfigDialog& Dialog, int32 NewRunCount);

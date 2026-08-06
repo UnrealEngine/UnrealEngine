@@ -97,9 +97,13 @@ public:
 	DECLARE_DELEGATE_TwoParams(FOnRerunRequested, const ModularTestRunnerUICore::FRunManifest&, const FModularTestRunTabConfig&);
 	DECLARE_DELEGATE_OneParam(FOnDequeueRequested, int32);
 
+	// A factory, not a slot: the config tab builds fresh content on every spawn, so a reopened tab never shows stale construct-time state.
+	DECLARE_DELEGATE_RetVal(TSharedRef<SWidget>, FOnSpawnRunConfigContent);
+
 	SLATE_BEGIN_ARGS(SModularTestRunTabs) {}
 		SLATE_NAMED_SLOT(FArguments, TestsContent)
 		SLATE_ARGUMENT(TSharedPtr<SDockTab>, OwnerTab)
+		SLATE_EVENT(FOnSpawnRunConfigContent, OnSpawnRunConfigContent)
 		SLATE_EVENT(FOnStopRunRequested, OnStopRunRequested)
 		SLATE_EVENT(FOnRerunRequested, OnRerunRequested)
 		SLATE_EVENT(FOnDequeueRequested, OnDequeueRequested)
@@ -108,6 +112,10 @@ public:
 
 	MODULARTESTRUNNERUI_API void Construct(const FArguments& InArgs);
 	MODULARTESTRUNNERUI_API virtual ~SModularTestRunTabs() override;
+
+	MODULARTESTRUNNERUI_API void OpenRunConfigTab();
+	MODULARTESTRUNNERUI_API void CloseRunConfigTab();
+	MODULARTESTRUNNERUI_API TSharedPtr<SDockTab> FindRunConfigTab() const;
 
 	MODULARTESTRUNNERUI_API void AddRunTab(const FModularTestRunTabConfig& Config, const ModularTestRunnerUICore::FRunManifest& Manifest = ModularTestRunnerUICore::FRunManifest());
 	MODULARTESTRUNNERUI_API void AddQueuedTab(const FModularTestRunTabConfig& Config, const ModularTestRunnerUICore::FRunManifest& Manifest);
@@ -125,6 +133,11 @@ private:
 
 	MODULARTESTRUNNERUI_API static const FName TestsTabId;
 	static const FName RunTabPlaceholderId;
+	static const FName RunConfigTabId;
+
+	TSharedRef<SDockTab> SpawnRunConfigTab(const FSpawnTabArgs& Args);
+	void FocusRunConfigContent(const TSharedRef<SDockTab>& ConfigTab);
+	void HandleRunConfigTabClosed(TSharedRef<SDockTab> ClosedTab);
 
 	// A suite-group node when RowIndex is unset; a detail leaf when Detail is set; otherwise one manifest row.
 	struct FManifestTreeItem
@@ -316,8 +329,13 @@ private:
 	// One-shot: a rerun's tab opens beside the tab it was launched from, which need not be the stack the layout named.
 	TWeakPtr<SDockTab> PendingInsertOrigin;
 
+	// Where the user was when the config tab opened; its close hands both back, since the dock well would pick a neighbour instead.
+	TWeakPtr<SDockTab> TabBeforeRunConfig;
+	TWeakPtr<SWidget> WidgetFocusedBeforeRunConfig;
+
 	TArray<FRunTabEntryRef> RunTabEntries;
 	int32 NextRunOrdinal = 1;
+	FOnSpawnRunConfigContent OnSpawnRunConfigContent;
 	FOnStopRunRequested OnStopRunRequested;
 	FOnDequeueRequested OnDequeueRequested;
 	FOnRerunRequested OnRerunRequested;

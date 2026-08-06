@@ -4,6 +4,7 @@
 
 #if WITH_MODULAR_TEST_RUNNER
 
+#include "Framework/Application/SlateApplication.h"
 #include "Framework/Docking/TabManager.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "HAL/PlatformApplicationMisc.h"
@@ -173,9 +174,11 @@ namespace ModularTestRunTabs::Private
 
 const FName SModularTestRunTabs::TestsTabId("ModularTestRunnerTests");
 const FName SModularTestRunTabs::RunTabPlaceholderId("ModularTestRunnerRun");
+const FName SModularTestRunTabs::RunConfigTabId("ModularTestRunnerRunConfig");
 
 void SModularTestRunTabs::Construct(const FArguments& InArgs)
 {
+	OnSpawnRunConfigContent = InArgs._OnSpawnRunConfigContent;
 	OnStopRunRequested = InArgs._OnStopRunRequested;
 	OnDequeueRequested = InArgs._OnDequeueRequested;
 	OnRerunRequested = InArgs._OnRerunRequested;
@@ -196,6 +199,10 @@ void SModularTestRunTabs::Construct(const FArguments& InArgs)
 		.SetDisplayName(LOCTEXT("TestsTabLabel", "All tests"))
 		.SetTooltipText(LOCTEXT("TestsTabTooltip", "Browse, select and run tests"));
 
+	RunAreaTabManager->RegisterTabSpawner(RunConfigTabId, FOnSpawnTab::CreateSP(this, &SModularTestRunTabs::SpawnRunConfigTab))
+		.SetDisplayName(LOCTEXT("RunConfigTabLabel", "Run Configuration"))
+		.SetTooltipText(LOCTEXT("RunConfigTabTooltip", "Configure and start a run of the checked tests"));
+
 	// Tests is the shell, not a document: the main tab hides its close button, refuses every close path and cannot be dragged out.
 	RunAreaTabManager->SetMainTab(FTabId(TestsTabId));
 
@@ -208,6 +215,8 @@ void SModularTestRunTabs::Construct(const FArguments& InArgs)
 		(
 			FTabManager::NewStack()
 			->AddTab(TestsTabId, ETabState::OpenedTab)
+			// Ahead of the placeholder: a persistable tab opens at its layout index, and run tabs append past it.
+			->AddTab(RunConfigTabId, ETabState::ClosedTab)
 			->AddTab(RunTabPlaceholderId, ETabState::ClosedTab)
 			->SetForegroundTab(TestsTabId)
 		)
@@ -240,6 +249,87 @@ TSharedRef<SDockTab> SModularTestRunTabs::SpawnTestsTab(const FSpawnTabArgs& Arg
 	TestsTab->SetTabIcon(FAppStyle::Get().GetBrush("AutomationTools.TestAutomation"));
 
 	return TestsTab;
+}
+
+TSharedRef<SDockTab> SModularTestRunTabs::SpawnRunConfigTab(const FSpawnTabArgs& Args)
+{
+	const TSharedRef<SDockTab> ConfigTab = SNew(SDockTab)
+		.TabRole(ETabRole::PanelTab)
+		.Label(LOCTEXT("RunConfigTabLabel", "Run Configuration"))
+		[
+			OnSpawnRunConfigContent.IsBound() ? OnSpawnRunConfigContent.Execute() : SNullWidget::NullWidget
+		];
+
+	ConfigTab->SetTabIcon(FAppStyle::Get().GetBrush("Icons.Settings"));
+
+	// On the tab, not on CloseRunConfigTab: the dock well's own close button never routes through this widget.
+	ConfigTab->SetOnTabClosed(SDockTab::FOnTabClosedCallback::CreateSP(this, &SModularTestRunTabs::HandleRunConfigTabClosed));
+
+	return ConfigTab;
+}
+
+void SModularTestRunTabs::OpenRunConfigTab()
+{
+	// The dock well foregrounds a closing tab's neighbour, so returning the user to where they came from needs this snapshot.
+	// Skipped on a re-open: focus may already sit inside the config tab, and restoring into a destroyed tab would strand the keyboard.
+	if (!FindRunConfigTab().IsValid())
+	{
+		TabBeforeRunConfig = FindForegroundTab();
+		WidgetFocusedBeforeRunConfig = FSlateApplication::Get().GetKeyboardFocusedWidget();
+	}
+
+	const TSharedPtr<SDockTab> ConfigTab = RunAreaTabManager->TryInvokeTab(RunConfigTabId);
+	if (!ConfigTab.IsValid())
+	{
+		return;
+	}
+
+	FocusRunConfigContent(ConfigTab.ToSharedRef());
+}
+
+void SModularTestRunTabs::CloseRunConfigTab()
+{
+	const TSharedPtr<SDockTab> ConfigTab = FindRunConfigTab();
+	if (ConfigTab.IsValid())
+	{
+		ConfigTab->RequestCloseTab();
+	}
+}
+
+// Runs before the tab leaves its well: re-foregrounding the prior tab here is what defeats the well's own neighbour pick on removal.
+void SModularTestRunTabs::HandleRunConfigTabClosed(TSharedRef<SDockTab> ClosedTab)
+{
+	const TSharedPtr<SDockTab> PriorTab = TabBeforeRunConfig.Pin();
+	if (PriorTab.IsValid())
+	{
+		PriorTab->ActivateInParent(ETabActivationCause::SetDirectly);
+	}
+
+	// The docking layer only moves focus on a real tab click, so what the open took must be handed back the same way.
+	const TSharedPtr<SWidget> PriorFocus = WidgetFocusedBeforeRunConfig.Pin();
+	if (PriorFocus.IsValid())
+	{
+		FSlateApplication::Get().SetKeyboardFocus(PriorFocus, EFocusCause::SetDirectly);
+	}
+
+	TabBeforeRunConfig.Reset();
+	WidgetFocusedBeforeRunConfig.Reset();
+}
+
+TSharedPtr<SDockTab> SModularTestRunTabs::FindRunConfigTab() const
+{
+	return RunAreaTabManager->FindExistingLiveTab(RunConfigTabId);
+}
+
+// The dock path grants keyboard focus only on a user click, so an invoked tab must hand focus to its content itself.
+void SModularTestRunTabs::FocusRunConfigContent(const TSharedRef<SDockTab>& ConfigTab)
+{
+	const TSharedRef<SWidget> Content = ConfigTab->GetContent();
+
+	if (Content->SupportsKeyboardFocus())
+	{
+		FSlateApplication::Get().SetKeyboardFocus(Content, EFocusCause::SetDirectly);
+	}
 }
 
 void SModularTestRunTabs::AddRunTab(const FModularTestRunTabConfig& Config, const ModularTestRunnerUICore::FRunManifest& Manifest)

@@ -823,14 +823,14 @@ int FModularTestViewModel::GetCheckedTestItemsCount() const
 	return ComputeRunConfigCounts().Checked;
 }
 
-ModularTestRunnerUICore::FRunConfigCounts FModularTestViewModel::ComputeRunConfigCounts(TArray<FText>* OutSkippedSuiteLines) const
+ModularTestRunnerUICore::FRunConfigCounts FModularTestViewModel::ComputeRunConfigCounts(TArray<ModularTestRunnerUICore::FRunConfigSuiteRow>* OutSuiteRows) const
 {
 	const TFunction<bool(const FTestCaseItem&)> IsApplicable = [](const FTestCaseItem& Leaf)
 	{
 		return Leaf.IsValid();
 	};
 
-	return ModularTestRunnerUICore::ComputeRunConfigCounts(RootItems, SelectedBackend, IsApplicable, VisibilityFilter, OutSkippedSuiteLines);
+	return ModularTestRunnerUICore::ComputeRunConfigCounts(RootItems, SelectedBackend, IsApplicable, VisibilityFilter, OutSuiteRows);
 }
 
 void FModularTestViewModel::SetVisibilityFilter(TFunction<bool(const TSharedPtr<FTestItemBase>&)> InVisibilityFilter)
