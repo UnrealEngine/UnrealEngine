@@ -44,6 +44,7 @@ namespace uba
 	u8* FileMapping_Map(Logger& logger, FileMappingHandle fileMappingObject, u32 dwDesiredAccess, u64 offset, u64 dwNumberOfBytesToMap, bool allowDiscard = false);
 	u8* FileMapping_MapWithRetry(Logger& logger, FileMappingHandle fileMappingObject, u32 dwDesiredAccess, u64 offset, u64 dwNumberOfBytesToMap, bool allowDiscard = false); // Waits out transient map exhaustion (ENOMEM at vm.max_map_count) instead of failing. Defined in UbaCommon only - not for detours/stub
 	bool FileMapping_Commit(Logger& logger, void* address, u64 size, bool allowDiscard = false);
+	bool FileMapping_Commit2(Logger& logger, FileMappingHandle fileMappingObject, u64 offset, void* address, u64 size, bool allowDiscard = false); // Commit that also reserves disk extents for the committed range on posix disk backing (UBA_FILE_MAPPING_DIR). New name instead of changed signature: the wine dll exports are resolved by name and ship before the windows binaries, so old Commit must keep its ABI
 	bool FileMapping_Unmap(Logger& logger, const void* lpBaseAddress, u64 bytesToUnmap, const fmchar* hint, bool allowDiscard = false);
 	bool FileMapping_Close(Logger& logger, FileMappingHandle h, const fmchar* hint);
 	void* FileMapping_ReservePlaceholder(void* baseAddress, u64 capacity);
@@ -66,7 +67,7 @@ namespace uba
 		UBA_FM_FUNC(Create) \
 		UBA_FM_FUNC(CreateFromFile) \
 		UBA_FM_FUNC(Map) \
-		UBA_FM_FUNC(Commit) \
+		UBA_FM_FUNC(Commit2) \
 		UBA_FM_FUNC(Unmap) \
 		UBA_FM_FUNC(Close) \
 		UBA_FM_FUNC(ReservePlaceholder) \

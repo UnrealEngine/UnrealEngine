@@ -127,37 +127,26 @@ static void InternalDiscard(Logger& logger, u8* mem, u64 size, const tchar* from
 	// mmap-style return: r1 in [-4095, -1] is -errno, anything else is the mapped address.
 	inline bool UbaSyscallIsErr(long r) { return (unsigned long)r > (unsigned long)-4096L; }
 
-	// UBA_FILE_MAPPING_DIR => disk files under it; else /dev/shm. Uncached: ResolveBacking's setenv may run after an early mapping.
+	// UBA_FILE_MAPPING_DIR => disk files under it; else /dev/shm. Once ResolveBacking has run, its choice is
+	// cached here - a getenv on every call would race ResolveBacking's setenv (environ can be reallocated
+	// mid-walk). Processes that never resolve (children inherit the var) keep the getenv path - their
+	// environ is stable. A function-local static would be wrong: mappings can be created before resolve
+	#if !UBA_STUB_BUILD
+	inline bool g_fmBackingResolved = false;
+	inline char g_fmResolvedBackingDir[1024] = { 0 };
+	#endif
 	inline const char* FmBackingDir()
 	{
 #if UBA_STUB_BUILD
 		extern const char* g_ubaFileMappingDir; // stub getenv() is a nullptr stub; set by its envp scan
 		return (g_ubaFileMappingDir && *g_ubaFileMappingDir) ? g_ubaFileMappingDir : nullptr;
 #else
+		if (g_fmBackingResolved)
+			return *g_fmResolvedBackingDir ? g_fmResolvedBackingDir : nullptr;
 		const char* d = getenv("UBA_FILE_MAPPING_DIR");
 		return (d && *d) ? d : nullptr;
 #endif
 	}
-	// Disk-backed pools (UBA_FILE_MAPPING_DIR) are created sparse - fallocating a multi-gb reserve upfront
-	// would fill the disk. Writes through a mapping allocate blocks at page-fault time, and on a full
-	// filesystem that fault is a SIGBUS with no error path; reserve extents for each written view instead
-	inline bool FmReserveDiskRange(int fd, u64 offset, u64 size)
-	{
-#if PLATFORM_LINUX && !UBA_STUB_BUILD
-		if (!FmBackingDir())
-			return true;
-		int res;
-		while ((res = fallocate(fd, 0, (off_t)offset, (off_t)size)) == -1 && errno == EINTR) {}
-		if (res == 0 || errno == EOPNOTSUPP || errno == ENOSYS)
-			return true;
-		SetLastError(errno);
-		return false;
-#else
-		(void)fd; (void)offset; (void)size;
-		return true;
-#endif
-	}
-
 	// memfd mode for CREATION only. Attach side dispatches on FileMappingHandle::MemfdFlag — the
 	// creator's mode travels with the handle, so mixed-mode trees still attach correctly.
 	inline bool FmUseMemfd()
@@ -474,6 +463,14 @@ bool FileMapping_ResolveBackingUnix(Logger& logger, const char* preferredDirUnix
 {
 	if (outEnv && outEnvCap) outEnv[0] = 0;
 #if PLATFORM_LINUX
+	auto setResolved = [](const char* dirOrNull) // caches the choice so FmBackingDir stops hitting getenv (racy vs our setenv)
+		{
+			g_fmResolvedBackingDir[0] = 0;
+			if (dirOrNull)
+				for (int j = 0; j < (int)sizeof(g_fmResolvedBackingDir) - 1 && (g_fmResolvedBackingDir[j] = dirOrNull[j]) != 0; ++j) {}
+			g_fmBackingResolved = true;
+		};
+
 	char why[48] = ""; // memfd-unavailable reason, folded into the shm/disk decision line
 
 	// Inherited memfd decision from a parent? Verify it still works from this process before honoring —
@@ -483,6 +480,7 @@ bool FileMapping_ResolveBackingUnix(Logger& logger, const char* preferredDirUnix
 	{
 		if (FmMemfdProbe(why, sizeof(why)))
 		{
+			setResolved(nullptr);
 			if (outEnv) snprintf(outEnv, outEnvCap, "UBA_FILE_MAPPING_MEMFD=1");
 			logger.Info("FileMapping backing: memfd (inherited)");
 			return true;
@@ -492,6 +490,7 @@ bool FileMapping_ResolveBackingUnix(Logger& logger, const char* preferredDirUnix
 	}
 	if (const char* cur = getenv("UBA_FILE_MAPPING_DIR"); cur && *cur)
 	{
+		setResolved(cur);
 		if (outEnv) snprintf(outEnv, outEnvCap, "UBA_FILE_MAPPING_DIR=%s", cur);
 		logger.Info("FileMapping backing: disk %s (UBA_FILE_MAPPING_DIR override)", cur);
 		return true; // operator (or a parent) already chose disk-backed
@@ -499,6 +498,7 @@ bool FileMapping_ResolveBackingUnix(Logger& logger, const char* preferredDirUnix
 
 	if (!why[0] && FmMemfdProbe(why, sizeof(why))) // memfd first — anonymous RAM, no /dev/shm or disk limits
 	{
+		setResolved(nullptr);
 		setenv("UBA_FILE_MAPPING_MEMFD", "1", 1);
 		if (outEnv) snprintf(outEnv, outEnvCap, "UBA_FILE_MAPPING_MEMFD=1");
 		logger.Info("FileMapping backing: memfd");
@@ -516,12 +516,14 @@ bool FileMapping_ResolveBackingUnix(Logger& logger, const char* preferredDirUnix
 	u64 total = UbaSyscallIsErr(r.r1) ? 0 : sf.w[1] /*f_bsize*/ * sf.w[2] /*f_blocks*/;
 	if (total >= shmFloorBytes)
 	{
+		setResolved(nullptr);
 		logger.Info("FileMapping backing: /dev/shm (%lluMB; memfd: %s)", total >> 20, why);
 		return false;
 	}
 
 	if (!preferredDirUnix || !*preferredDirUnix)
 	{
+		setResolved(nullptr);
 		logger.Warning("FileMapping backing: /dev/shm (%lluMB < floor %lluMB, no fallback dir; memfd: %s) - mappings may fail with ENOSPC under load.%s", total >> 20, shmFloorBytes >> 20, why, containerHint);
 		return false;
 	}
@@ -534,6 +536,7 @@ bool FileMapping_ResolveBackingUnix(Logger& logger, const char* preferredDirUnix
 	dir[i] = 0;
 
 	RawSyscallDirect(UBA_NR_MKDIRAT, UBA_AT_FDCWD, (long)dir, 0777); // best-effort; EEXIST is fine
+	setResolved(dir);
 	setenv("UBA_FILE_MAPPING_DIR", dir, 1);
 	if (outEnv) snprintf(outEnv, outEnvCap, "UBA_FILE_MAPPING_DIR=%s", dir);
 	logger.Info("FileMapping backing: disk %s (/dev/shm %lluMB < floor %lluMB; memfd: %s) - this works but is slower.%s", dir, total >> 20, shmFloorBytes >> 20, why, containerHint);
@@ -784,8 +787,6 @@ u8* FileMapping_Map(Logger& logger, FileMappingHandle fileMappingObject, u32 des
 		prot |= PROT_WRITE;
 	UBA_ASSERT(fileMappingObject.IsValid());
 	int shmFd = fileMappingObject.shmFd;
-	if ((prot & PROT_WRITE) && fileMappingObject.internal != ~0ull && !FmReserveDiskRange(shmFd, offset, bytesToMap)) // ~0ull = CreateFromFile, already allocated in full
-		return nullptr;
 	void* rptr = mmap(NULL, bytesToMap, prot, MAP_SHARED, shmFd, s64(offset));
 	if (rptr == MAP_FAILED)
 	{
@@ -820,7 +821,34 @@ bool FileMapping_Commit(Logger& logger, void* address, u64 size, bool allowDisca
 		InternalDiscard(logger, (u8*)address, size, TC("MapViewCommit"), TC(""));
 	return true;
 #else
-	return true; // no real commit on Linux — pages fault in lazily
+	(void)logger; (void)address; (void)size; (void)allowDiscard;
+	return true; // no memory commit on posix - pages fault in lazily. Disk-extent reservation lives in Commit2
+#endif
+}
+
+bool FileMapping_Commit2(Logger& logger, FileMappingHandle fileMappingObject, u64 offset, void* address, u64 size, bool allowDiscard)
+{
+#if PLATFORM_WINDOWS
+	(void)fileMappingObject; (void)offset;
+	return FileMapping_Commit(logger, address, size, allowDiscard);
+#else
+	// Pages fault in lazily so there is no memory commit - but disk-backed pools (UBA_FILE_MAPPING_DIR)
+	// are created sparse (fallocating a multi-gb reserve upfront would fill the disk) and allocate blocks
+	// at write-fault time, where a full filesystem is a SIGBUS with no error path. Commit is the point
+	// where the caller knows the range will be used - reserve the extents here instead
+	(void)address; (void)allowDiscard;
+	#if PLATFORM_LINUX && !UBA_STUB_BUILD
+	if (!FmBackingDir())
+		return true;
+	int res;
+	while ((res = fallocate(fileMappingObject.shmFd, 0, (off_t)offset, (off_t)size)) == -1 && errno == EINTR) {}
+	if (res == 0 || errno == EOPNOTSUPP || errno == ENOSYS) // filesystems without fallocate keep the old sparse behavior
+		return true;
+	SetLastError(errno);
+	return false;
+	#else
+	return true;
+	#endif
 #endif
 }
 
@@ -998,8 +1026,6 @@ void* FileMapping_MapPlaceholder(FileMappingHandle handle, MemoryMapType mapType
 			protect |= PROT_WRITE;
 	}
 #endif
-	if (mapType == MemoryMapType_ReadWrite && !FmReserveDiskRange(handle.shmFd, handleOffset, size)) // private mappings never write back to the file
-		return nullptr;
 	void* viewA = FmMmap((u8*)targetAddress+targetOffset, size, protect, mapFlags, handle.shmFd, handleOffset);
 	if (viewA == (void*)-1L)
 		viewA = nullptr;

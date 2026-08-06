@@ -68,7 +68,7 @@ namespace uba
 
 		if (needCommit)
 		{
-			if (!FileMapping_Commit(m_logger, data, m_blockSize, true))
+			if (!FileMapping_Commit2(m_logger, m_mappingHandle, offset, data, m_blockSize, true))
 			{
 				m_logger.Error(TC("%s - Failed to allocate memory for %s (%s)"), m_name, hint, LastErrorToText().data);
 				return { {}, 0, 0 };

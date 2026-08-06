@@ -422,7 +422,7 @@ namespace uba
 
 		u64 toCommit = newSize - overlay.committed;
 		u8* address = overlay.memory + overlay.committed;
-		if (!FileMapping_Commit(m_logger, address, toCommit, false))
+		if (!FileMapping_Commit2(m_logger, overlay.handle, overlay.committed, address, toCommit, false))
 			m_logger.Error(TC("Failed to commit memory for directory table (Committed: %llu, ToCommit: %llu) (%s)"), m_directoryTableMemCommitted, toCommit, LastErrorToText().data);
 		overlay.committed += u32(toCommit);
 		return true;
@@ -1361,7 +1361,7 @@ namespace uba
 
 		u64 toCommit = newSize - m_directoryTableMemCommitted;
 		u8* address = m_directoryTableMem + m_directoryTableMemCommitted;
-		if (!FileMapping_Commit(m_logger, address, toCommit, false))
+		if (!FileMapping_Commit2(m_logger, m_directoryTableHandle, m_directoryTableMemCommitted, address, toCommit, false))
 			m_logger.Error(TC("Failed to commit memory for directory table (Committed: %llu, ToCommit: %llu) (%s)"), m_directoryTableMemCommitted, toCommit, LastErrorToText().data);
 		m_directoryTableMemCommitted += toCommit;
 		LockMemory(m_logger, address, toCommit, TC("DirectoryTable"));
@@ -1388,22 +1388,24 @@ namespace uba
 	// Walks all records in table memory in append (chronological) order.
 	// itemFunc is (StringKey dirKey, bool isFirstRecord, StringBufferBase& fileName, u32 attributes, u64 size)
 	template<typename ItemFunc>
-	static void WalkDirTableRecords(const u8* mem, u32 memorySize, const ItemFunc& itemFunc)
+	static void WalkDirTableRecords(Logger& logger, const u8* mem, u32 memorySize, const ItemFunc& itemFunc)
 	{
 		BinaryReader reader(mem, 0, memorySize);
 		while (reader.GetPosition() < memorySize)
 		{
+			u64 recordStart = reader.GetPosition();
 			u64 storageSize = reader.Read7BitEncoded();
 			u64 recordEnd = reader.GetPosition() + storageSize; // storageSize covers everything after its own field
 			StringKey dirKey = reader.ReadStringKey();
 			bool isFirst = u32(reader.Read7BitEncoded()) == InvalidTableOffset;
-			if (isFirst && reader.ReadFileAttributes())
+			if (isFirst)
 			{
+				reader.ReadFileAttributes(); // attr, volumeSerial and fileIndex are always present in first records, even when attr==0 (see WriteDirectoryEntriesInternal)
 				reader.ReadVolumeSerial();
 				reader.ReadFileIndex();
 			}
 			u64 itemCount = reader.GetPosition() < recordEnd ? reader.Read7BitEncoded() : 0;
-			for (u64 i=0; i!=itemCount; ++i)
+			for (u64 i=0; i!=itemCount && reader.GetPosition() < recordEnd; ++i)
 			{
 				StringBuffer<> name;
 				reader.ReadString(name);
@@ -1424,8 +1426,15 @@ namespace uba
 				}
 				itemFunc(dirKey, isFirst, name, attr, size);
 			}
-			UBA_ASSERTF(reader.GetPosition() == recordEnd, TC("Dir table record parse mismatch (pos: %llu, expected: %llu)"), reader.GetPosition(), recordEnd);
-			reader.SetPosition(recordEnd);
+			if (reader.GetPosition() != recordEnd)
+			{
+				StringBuffer<> hex;
+				BinaryReader hexReader(mem, recordStart, memorySize);
+				for (u64 i=0, e=Min<u64>(96, recordEnd - recordStart); i!=e; ++i)
+					hex.Appendf(TC("%02x"), hexReader.ReadByte());
+				logger.Warning(TC("Dir table record parse mismatch (record: %llu, pos: %llu, expected: %llu, dirKey: %016llx%016llx, isFirst: %u, items: %llu, bytes: %s)"), recordStart, reader.GetPosition(), recordEnd, dirKey.a, dirKey.b, u32(isFirst), itemCount, hex.data);
+			}
+			reader.SetPosition(recordEnd); // storageSize-based resync is always safe (same as ParseDirectoryTableNoLock)
 		}
 	}
 
@@ -1490,7 +1499,7 @@ namespace uba
 		DirPathResolver resolver;
 		struct Entry { TString name; u32 attr = 0; u64 size = 0; };
 		UnorderedMap<StringKey, UnorderedMap<StringKey, Entry>> dirs;
-		WalkDirTableRecords(m_directoryTableMem, m_directoryTable.m_memorySize, [&](StringKey dirKey, bool, StringBufferBase& name, u32 attr, u64 size)
+		WalkDirTableRecords(m_logger, m_directoryTableMem, m_directoryTable.m_memorySize, [&](StringKey dirKey, bool, StringBufferBase& name, u32 attr, u64 size)
 			{
 				resolver.Learn(resolver.Find(dirKey), name, attr);
 				Entry& e = dirs.try_emplace(dirKey).first->second.try_emplace(NameKey(name)).first->second;
@@ -1543,7 +1552,7 @@ namespace uba
 		UnorderedMap<StringKey, UnorderedSet<StringKey>> seen; // dirKey -> file name keys from earlier records; classifies add vs update
 		u64 adds = 0, updates = 0, deletes = 0;
 
-		WalkDirTableRecords(m_directoryTableMem, memorySize, [&](StringKey dirKey, bool, StringBufferBase& name, u32 attr, u64 size)
+		WalkDirTableRecords(m_logger, m_directoryTableMem, memorySize, [&](StringKey dirKey, bool, StringBufferBase& name, u32 attr, u64 size)
 			{
 				const TString* dirPath = resolver.Find(dirKey);
 				resolver.Learn(dirPath, name, attr);

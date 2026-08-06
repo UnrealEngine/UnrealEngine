@@ -413,7 +413,7 @@ namespace uba
 
 		void* address = m_memoryBegin + currentCommitted;
 		u64 toCommit = needed - currentCommitted;
-		if (!FileMapping_Commit(m_logger, address, toCommit))
+		if (!FileMapping_Commit2(m_logger, m_memoryHandle, currentCommitted, address, toCommit))
 		{
 			m_logger.Warning(TC("Failed to commit memory for trace (End: %llu Capacity: %llu, Already Committed: %llu, Needed: %llu): %s"), endPosition, m_memoryCapacity, currentCommitted, needed, LastErrorToText().data);
 			return false;

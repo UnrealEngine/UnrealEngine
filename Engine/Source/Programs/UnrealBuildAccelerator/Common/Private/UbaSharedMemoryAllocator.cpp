@@ -299,7 +299,7 @@ namespace uba
 		UBA_ASSERT(h.slices.size() == 1);
 		auto& slice = h.slices.back();
 		if (m_tempFile == InvalidFileHandle)
-			m_fileMappingBackend.Commit(m_logger, m_memory + slice.offset + offset, size, false);
+			m_fileMappingBackend.Commit2(m_logger, m_fileMapping, slice.offset + offset, m_memory + slice.offset + offset, size, false);
 
 		SCOPED_FUTEX(m_lock, lock);
 		m_committed += size;
@@ -688,7 +688,7 @@ namespace uba
 			UBA_SHIPPING_ASSERTF(m_reserved + toCommit <= m_capacity, TC("Not enough space in capacity for commit (Capacity: %llu, Reserved: %llu Requested: %llu"), m_capacity, m_reserved, toCommit);
 			if (m_tempFile == InvalidFileHandle)
 			{
-				bool res = m_fileMappingBackend.Commit(m_logger, m_memory + m_reserved, toCommit, false);
+				bool res = m_fileMappingBackend.Commit2(m_logger, m_fileMapping, m_reserved, m_memory + m_reserved, toCommit, false);
 				UBA_SHIPPING_ASSERTF(res, TC("VirtualAlloc failed commit %llu bytes at address 0x%llx + %llu (%s)"), toCommit, u64(m_memory), m_reserved, LastErrorToText().data);
 			}
 			u64 offset = m_reserved;

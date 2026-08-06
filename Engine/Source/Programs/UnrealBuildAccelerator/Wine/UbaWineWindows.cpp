@@ -220,6 +220,10 @@ extern "C" bool WINAPI FileMapping_Commit(uba::Logger& logger, void* address, u6
 {
 	return uba::FileMapping_Commit(logger, address, size, allowDiscard);
 }
+extern "C" bool WINAPI FileMapping_Commit2(uba::Logger& logger, FileMappingHandle fileMappingObject, u64 offset, void* address, u64 size, bool allowDiscard)
+{
+	return uba::FileMapping_Commit2(logger, fileMappingObject, offset, address, size, allowDiscard);
+}
 extern "C" bool WINAPI FileMapping_Unmap(uba::Logger& logger, const void* lpBaseAddress, u64 bytesToUnmap, const tchar* hint, bool allowDiscard)
 {
 	return uba::FileMapping_Unmap(logger, lpBaseAddress, bytesToUnmap, hint, allowDiscard);
