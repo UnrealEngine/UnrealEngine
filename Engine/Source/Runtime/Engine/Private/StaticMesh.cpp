@@ -49,6 +49,7 @@
 #include "SplineMeshSceneProxy.h"
 #include "PSOPrecache.h"
 #include "UObject/UObjectIterator.h"
+#include "IO/IoStatus.h"
 
 #if WITH_EDITOR
 #include "MeshUtilities.h"
@@ -2126,7 +2127,7 @@ void FStaticMeshRayTracingProxyLOD::IssueRequest(FBulkDataBatchRequest& Request,
 	{
 		Batch.Read(StreamableData, OfflineBVHOffset, OfflineBVHSize);
 	}
-	Batch.Issue(RequestBuffer, Priority, [](FBulkDataRequest::EStatus)
+	Batch.Issue(RequestBuffer, Priority, [](EIoErrorCode)
 		{
 #if !UE_BUILD_SHIPPING
 			// On some platforms the IO is too fast to test cancellation requests timing issues.

@@ -8,6 +8,7 @@ LandscapeTextureStorageProvider.cpp: Alternative Texture Storage for Landscape T
 #include "LandscapeDataAccess.h"
 #include "RHIGlobals.h"
 #include "ContentStreaming.h"
+#include "IO/IoStatus.h"
 #include "LandscapeGroup.h"
 #include "LandscapePrivate.h"
 #include "ProfilingDebugging/IoStoreTrace.h"
@@ -569,12 +570,12 @@ void FLandscapeTextureStorageMipProvider::CreateAsyncFileCallback(const FTexture
 	FTextureUpdateSyncOptions::FCallback RescheduleCallback = SyncOptions.RescheduleCallback;
 	check(Counter && RescheduleCallback);
 
-	AsyncFileCallBack = [this, Counter, RescheduleCallback](bool bWasCancelled, IBulkDataIORequest* Req)
+	AsyncFileCallBack = [this, Counter, RescheduleCallback](EIoErrorCode ErrorCode)
 	{
 		// At this point task synchronization would hold the number of pending requests.
 		Counter->Decrement();
 
-		if (bWasCancelled)
+		if (ErrorCode != EIoErrorCode::Ok)
 		{
 			bIORequestCancelled = true;
 		}
@@ -591,10 +592,17 @@ void FLandscapeTextureStorageMipProvider::ClearIORequests()
 	for (FIORequest& IORequest : IORequests)
 	{
 		// If requests are not yet completed, cancel and wait.
-		if (IORequest.BulkDataIORequest && !IORequest.BulkDataIORequest->PollCompletion())
+		if (!IORequest.BulkDataIORequest.IsNone() && !IORequest.BulkDataIORequest.IsCompleted())
 		{
-			IORequest.BulkDataIORequest->Cancel();
-			IORequest.BulkDataIORequest->WaitCompletion();
+			IORequest.BulkDataIORequest.Cancel();
+			IORequest.BulkDataIORequest.Wait();
+		}
+
+		// Release the compressed-mip scratch buffer if PollMips never consumed it (cancelled or aborted requests).
+		if (IORequest.StreamData != nullptr)
+		{
+			FMemory::Free(IORequest.StreamData);
+			IORequest.StreamData = nullptr;
 		}
 	}
 	IORequests.Empty();
@@ -671,20 +679,22 @@ int32 FLandscapeTextureStorageMipProvider::GetMips(const FTextureUpdateContext& 
 
 		int64 StreamDataSize = SourceMip->BulkData.GetBulkDataSize();
 
+		const EAsyncIOPriorityAndFlags Priority =
+			(EAsyncIOPriorityAndFlags)FMath::Clamp<int32>(AIOP_Low + (bPrioritizedIORequest ? 1 : 0), AIOP_Low, AIOP_High) | AIOP_FLAG_DONTCACHE;
+
+		FIORequest& IORequest = IORequests[StartingMipIndex];
+
 		if (SourceMip->bCompressed)
 		{
 			// allocate a buffer to receive the streamed data
-			uint8* StreamData = static_cast<uint8*>(FMemory::Malloc(StreamDataSize));
+			// destroyed after decompression if successful, otherwise when requests are cleared
+			IORequest.StreamData = static_cast<uint8*>(FMemory::Malloc(StreamDataSize));
+			IORequest.Buffer = FIoBuffer(FIoBuffer::Wrap, IORequest.StreamData, StreamDataSize);
 
 			TRACE_IOSTORE_METADATA_SCOPE_TAG("Landscape");
-			IORequests[StartingMipIndex].BulkDataIORequest.Reset(
-				SourceMip->BulkData.CreateStreamingRequest(
-					0,
-					StreamDataSize,
-					(EAsyncIOPriorityAndFlags)FMath::Clamp<int32>(AIOP_Low + (bPrioritizedIORequest ? 1 : 0), AIOP_Low, AIOP_High) | AIOP_FLAG_DONTCACHE,
-					&AsyncFileCallBack,
-					StreamData)
-			);
+			FBulkDataBatchRequest::FBatchBuilder Batch = FBulkDataBatchRequest::NewBatch(1);
+			Batch.Read(SourceMip->BulkData, 0, StreamDataSize, Priority, IORequest.Buffer);
+			Batch.Issue(FBulkDataRequest::FIoCompletionCallback(AsyncFileCallBack), IORequest.BulkDataIORequest);
 		}
 		else
 		{
@@ -701,18 +711,16 @@ int32 FLandscapeTextureStorageMipProvider::GetMips(const FTextureUpdateContext& 
 				check(StreamDataSize == DestMip.DataSize);
 			}
 			TRACE_IOSTORE_METADATA_SCOPE_TAG("Landscape");
-			IORequests[StartingMipIndex].BulkDataIORequest.Reset(
-				SourceMip->BulkData.CreateStreamingRequest(
-					0,
-					StreamDataSize,
-					(EAsyncIOPriorityAndFlags)FMath::Clamp<int32>(AIOP_Low + (bPrioritizedIORequest ? 1 : 0), AIOP_Low, AIOP_High) | AIOP_FLAG_DONTCACHE,
-					&AsyncFileCallBack,
-					(uint8*) DestMip.DestData)	// when not compressed, we can stream directly into the dest mip memory
-			);
+			// when not compressed, we can stream directly into the dest mip memory
+			IORequest.Buffer = FIoBuffer(FIoBuffer::Wrap, DestMip.DestData, StreamDataSize);
+
+			FBulkDataBatchRequest::FBatchBuilder Batch = FBulkDataBatchRequest::NewBatch(1);
+			Batch.Read(SourceMip->BulkData, 0, StreamDataSize, Priority, IORequest.Buffer);
+			Batch.Issue(FBulkDataRequest::FIoCompletionCallback(AsyncFileCallBack), IORequest.BulkDataIORequest);
 		}
 
 		// remember the dest mip data buffer (we can't fill it out now, must wait until streaming is complete)
-		IORequests[StartingMipIndex].DestMipData = static_cast<uint8*>(DestMip.DestData);
+		IORequest.DestMipData = static_cast<uint8*>(DestMip.DestData);
 
 		StartingMipIndex++;
 	}
@@ -747,17 +755,17 @@ bool FLandscapeTextureStorageMipProvider::PollMips(const FTextureUpdateSyncOptio
 
 			if (SourceMip->bCompressed)
 			{
-				uint8* SourceData = IORequests[MipIndex].BulkDataIORequest->GetReadResults();
+				uint8* SourceData = IORequests[MipIndex].StreamData;
 				int64 DestDataBytes = SourceMip->SizeX * SourceMip->SizeY * 4;
 				uint8* DestData = IORequests[MipIndex].DestMipData;
 				Factory->DecompressMip(SourceData, SourceMip->BulkData.GetBulkDataSize(), DestData, DestDataBytes, MipIndex);
 				FMemory::Free(SourceData);
+				IORequests[MipIndex].StreamData = nullptr;
 			}
 			else
 			{
 				// uncompressed streams directly into the dst mip data buffer, so nothing to do here (other than a sanity check)
-				uint8* SourceData = IORequests[MipIndex].BulkDataIORequest->GetReadResults();
-				check(IORequests[MipIndex].DestMipData == SourceData);
+				check(IORequests[MipIndex].DestMipData == IORequests[MipIndex].Buffer.GetData());
 			}
 		}
 		
@@ -799,10 +807,10 @@ void FLandscapeTextureStorageMipProvider::AbortPollMips()
 	// ... cancel all streaming ops in progress ...
 	for (FIORequest& IORequest : IORequests)
 	{
-		if (IORequest.BulkDataIORequest)
+		if (!IORequest.BulkDataIORequest.IsNone())
 		{
-			// Calling cancel() here will trigger the AsyncFileCallBack and precipitate the execution of Cancel().
-			IORequest.BulkDataIORequest->Cancel();
+			// Calling Cancel() here will trigger the AsyncFileCallBack and precipitate the execution of Cancel().
+			IORequest.BulkDataIORequest.Cancel();
 			bIORequestAborted = true;
 		}
 	}

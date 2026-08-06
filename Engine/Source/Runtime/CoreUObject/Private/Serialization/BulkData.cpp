@@ -183,7 +183,7 @@ TUniquePtr<IBulkDataIORequest> CreateStreamingRequest(
 	int64 Offset,
 	int64 Size,
 	EAsyncIOPriorityAndFlags Priority,
-	FBulkDataIORequestCallBack* CompleteCallback,
+	FBulkDataIoCompletionCallback* CompleteCallback,
 	uint8* UserSuppliedMemory);
 
 /** Create bulk data streaming request using a raw I/O dispatcher priority. */
@@ -193,7 +193,7 @@ TUniquePtr<IBulkDataIORequest> CreateStreamingRequest(
 	int64 Offset,
 	int64 Size,
 	int32 IoDispatcherPriority,
-	FBulkDataIORequestCallBack* CompleteCallback,
+	FBulkDataIoCompletionCallback* CompleteCallback,
 	uint8* UserSuppliedMemory);
 
 /** Try memory map the chunk specified by the bulk data ID. */
@@ -1624,14 +1624,14 @@ IAsyncReadFileHandle* FBulkData::OpenAsyncReadHandle() const
 		AvailableChunkSize).Release();
 }
 
-IBulkDataIORequest* FBulkData::CreateStreamingRequest(EAsyncIOPriorityAndFlags Priority, FBulkDataIORequestCallBack* CompleteCallback, uint8* UserSuppliedMemory) const
+IBulkDataIORequest* FBulkData::CreateStreamingRequest(EAsyncIOPriorityAndFlags Priority, FBulkDataIoCompletionCallback* CompleteCallback, uint8* UserSuppliedMemory) const
 {
 	const int64 DataSize = GetBulkDataSize();
 
 	return CreateStreamingRequest(0, DataSize, Priority, CompleteCallback, UserSuppliedMemory);
 }
 
-IBulkDataIORequest* FBulkData::CreateStreamingRequest(int64 OffsetInBulkData, int64 BytesToRead, EAsyncIOPriorityAndFlags Priority, FBulkDataIORequestCallBack* CompleteCallback, uint8* UserSuppliedMemory) const
+IBulkDataIORequest* FBulkData::CreateStreamingRequest(int64 OffsetInBulkData, int64 BytesToRead, EAsyncIOPriorityAndFlags Priority, FBulkDataIoCompletionCallback* CompleteCallback, uint8* UserSuppliedMemory) const
 {
 	return UE::BulkData::Private::CreateStreamingRequest(
 		BulkMeta,
@@ -1643,7 +1643,7 @@ IBulkDataIORequest* FBulkData::CreateStreamingRequest(int64 OffsetInBulkData, in
 		UserSuppliedMemory).Release();
 }
 
-IBulkDataIORequest* FBulkData::CreateStreamingRequest(int64 OffsetInBulkData, int64 BytesToRead, int32 IoDispatcherPriority, FBulkDataIORequestCallBack* CompleteCallback, uint8* UserSuppliedMemory) const
+IBulkDataIORequest* FBulkData::CreateStreamingRequest(int64 OffsetInBulkData, int64 BytesToRead, int32 IoDispatcherPriority, FBulkDataIoCompletionCallback* CompleteCallback, uint8* UserSuppliedMemory) const
 {
 	return UE::BulkData::Private::CreateStreamingRequest(
 		BulkMeta,
@@ -1654,6 +1654,67 @@ IBulkDataIORequest* FBulkData::CreateStreamingRequest(int64 OffsetInBulkData, in
 		CompleteCallback,
 		UserSuppliedMemory).Release();
 }
+
+namespace UE::BulkData::Private
+{
+
+/**
+ * Adapts a legacy FBulkDataIORequestCallBack to an FBulkDataIoCompletionCallback.
+ *
+ * The legacy callback's bWasCancelled was set whenever the read did not succeed, which is any
+ * error code other than EIoErrorCode::Ok, so that is the condition reproduced here.
+ */
+static FBulkDataIoCompletionCallback MakeLegacyCallbackAdapter(FBulkDataIORequestCallBack* CompleteCallback)
+{
+	if (CompleteCallback == nullptr)
+	{
+		return FBulkDataIoCompletionCallback();
+	}
+
+	return [Callback = *CompleteCallback](EIoErrorCode ErrorCode, IBulkDataIORequest* Request)
+	{
+		Callback(ErrorCode != EIoErrorCode::Ok, Request);
+	};
+}
+
+} // namespace UE::BulkData::Private
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
+IBulkDataIORequest* FBulkData::CreateStreamingRequest(EAsyncIOPriorityAndFlags Priority, FBulkDataIORequestCallBack* CompleteCallback, uint8* UserSuppliedMemory) const
+{
+	const int64 DataSize = GetBulkDataSize();
+
+	return CreateStreamingRequest(0, DataSize, Priority, CompleteCallback, UserSuppliedMemory);
+}
+
+IBulkDataIORequest* FBulkData::CreateStreamingRequest(int64 OffsetInBulkData, int64 BytesToRead, EAsyncIOPriorityAndFlags Priority, FBulkDataIORequestCallBack* CompleteCallback, uint8* UserSuppliedMemory) const
+{
+	// The adapter only needs to outlive this call: the request copies the callback when it is constructed.
+	FBulkDataIoCompletionCallback Adapter = UE::BulkData::Private::MakeLegacyCallbackAdapter(CompleteCallback);
+
+	return CreateStreamingRequest(
+		OffsetInBulkData,
+		BytesToRead,
+		Priority,
+		Adapter ? &Adapter : nullptr,
+		UserSuppliedMemory);
+}
+
+IBulkDataIORequest* FBulkData::CreateStreamingRequest(int64 OffsetInBulkData, int64 BytesToRead, int32 IoDispatcherPriority, FBulkDataIORequestCallBack* CompleteCallback, uint8* UserSuppliedMemory) const
+{
+	// The adapter only needs to outlive this call: the request copies the callback when it is constructed.
+	FBulkDataIoCompletionCallback Adapter = UE::BulkData::Private::MakeLegacyCallbackAdapter(CompleteCallback);
+
+	return CreateStreamingRequest(
+		OffsetInBulkData,
+		BytesToRead,
+		IoDispatcherPriority,
+		Adapter ? &Adapter : nullptr,
+		UserSuppliedMemory);
+}
+
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 /**
  * Loads the bulk data if it is not already loaded.

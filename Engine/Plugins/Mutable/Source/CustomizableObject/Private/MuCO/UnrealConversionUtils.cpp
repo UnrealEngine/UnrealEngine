@@ -1,8 +1,9 @@
-// Copyright Epic Games, Inc. All Rights Reserved.
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MuCO/UnrealConversionUtils.h"
 
 #include "MuCO/CustomizableObject.h"
+#include "IO/IoStatus.h"
 #include "MuCO/CustomizableObjectPrivate.h"
 #include "MuCO/CustomizableObjectSystemPrivate.h"
 #include "MuCO/UnrealToMutableTextureConversionUtils.h"
@@ -2106,13 +2107,13 @@ namespace UnrealConversionUtils
 					}
 				}
 
-				FBulkDataIORequestCallBack RequestCallback =
+				FBulkDataIoCompletionCallback RequestCallback =
 				[
-					LoadedEvent, 
-					SkeletalMesh, 
-					WeakContext = Context.ToWeakPtr(), 
+					LoadedEvent,
+					SkeletalMesh,
+					WeakContext = Context.ToWeakPtr(),
 					LODIndex
-				](bool bWasCancelled, IBulkDataIORequest* IORequest) mutable
+				](EIoErrorCode ErrorCode, IBulkDataIORequest* IORequest) mutable
 				{
 					uint8* BulkData = IORequest->GetReadResults();
 
@@ -2122,7 +2123,7 @@ namespace UnrealConversionUtils
 						FMemory::Free(BulkData);
 					};
 
-					if (!bWasCancelled)
+					if (ErrorCode == EIoErrorCode::Ok)
 					{
 						check(BulkData != nullptr);	
 

@@ -6,6 +6,7 @@ AnimationStreaming.cpp: Manager to handle streaming animation data
 
 #include "Animation/AnimationStreaming.h"
 #include "Animation/AnimStreamable.h"
+#include "IO/IoStatus.h"
 #include "Algo/Find.h"
 #include "EngineLogs.h"
 #include "HAL/PlatformFile.h"
@@ -217,10 +218,10 @@ void FStreamingAnimationData::BeginPendingRequests(const TArray<uint32>& Indices
 			int64 ChunkSize = Chunk.BulkData.GetBulkDataSize();
 			ChunkStorage.RequestStart = FPlatformTime::Seconds();
 			UE_LOGF(LogAnimation, Warning, "Anim Streaming Request Started %ls Chunk:%i At:%.3f\n", *StreamableAnim->GetName(), ChunkIndex, ChunkStorage.RequestStart);
-			FBulkDataIORequestCallBack AsyncFileCallBack =
-				[this, ChunkIndex, ChunkSize](bool bWasCancelled, IBulkDataIORequest* Req)
+			FBulkDataIoCompletionCallback AsyncFileCallBack =
+				[this, ChunkIndex, ChunkSize](EIoErrorCode ErrorCode, IBulkDataIORequest* Req)
 			{
-				AnimationStreamingManager->OnAsyncFileCallback(this, ChunkIndex, ChunkSize, Req, bWasCancelled);
+				AnimationStreamingManager->OnAsyncFileCallback(this, ChunkIndex, ChunkSize, Req, ErrorCode != EIoErrorCode::Ok);
 			};
 
 			UE_LOG(LogAnimation, Warning, TEXT("Loading Stream Anim %s Chunk:%i Length: %.3f Offset:%" INT64_FMT " Size:%" INT64_FMT " File:%s\n"),

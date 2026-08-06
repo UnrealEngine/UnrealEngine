@@ -291,7 +291,7 @@ IAsyncReadRequest* FChunkReadFileHandle::ReadRequest(
 class FChunkBulkDataRequest final : public FChunkRequest, public IBulkDataIORequest
 {
 public:
-	FChunkBulkDataRequest(FBulkDataIORequestCallBack* InCallback, FIoBuffer&& InBuffer);
+	FChunkBulkDataRequest(FBulkDataIoCompletionCallback* InCallback, FIoBuffer&& InBuffer);
 	
 	virtual ~FChunkBulkDataRequest() = default;
 	
@@ -326,15 +326,14 @@ private:
 	{
 		if (Callback)
 		{
-			const bool bCanceled = Result.IsOk() == false;
-			Callback(bCanceled, this);
+			Callback(Result.Status().GetErrorCode(), this);
 		}
 	}
 
-	FBulkDataIORequestCallBack Callback;
+	FBulkDataIoCompletionCallback Callback;
 };
 
-FChunkBulkDataRequest::FChunkBulkDataRequest(FBulkDataIORequestCallBack* InCallback, FIoBuffer&& InBuffer)
+FChunkBulkDataRequest::FChunkBulkDataRequest(FBulkDataIoCompletionCallback* InCallback, FIoBuffer&& InBuffer)
 	: FChunkRequest(MoveTemp(InBuffer))
 {
 	if (InCallback)
@@ -430,7 +429,7 @@ TUniquePtr<IBulkDataIORequest> CreateStreamingRequest(
 	int64 Offset,
 	int64 Size,
 	EAsyncIOPriorityAndFlags Priority,
-	FBulkDataIORequestCallBack* Callback,
+	FBulkDataIoCompletionCallback* Callback,
 	uint8* UserSuppliedMemory)
 {
 	if (BulkChunkId.IsValid() == false)
@@ -451,7 +450,7 @@ TUniquePtr<IBulkDataIORequest> CreateStreamingRequest(
 	int64 Offset,
 	int64 Size,
 	int32 IoDispatcherPriority,
-	FBulkDataIORequestCallBack* Callback,
+	FBulkDataIoCompletionCallback* Callback,
 	uint8* UserSuppliedMemory)
 {
 	if (BulkChunkId.IsValid() == false)
@@ -496,12 +495,32 @@ FBulkDataRequest::IHandle::~IHandle()
 
 //////////////////////////////////////////////////////////////////////////////
 
+static FBulkDataRequest::EStatus GetStatusFromIoErrorCode(const EIoErrorCode ErrorCode)
+{
+	if (ErrorCode == EIoErrorCode::Unknown)
+	{
+		return FBulkDataRequest::EStatus::Pending;
+	}
+	else if (ErrorCode == EIoErrorCode::Ok)
+	{
+		return FBulkDataRequest::EStatus::Ok;
+	}
+	else if (ErrorCode == EIoErrorCode::Cancelled)
+	{
+		return FBulkDataRequest::EStatus::Cancelled;
+	}
+	else
+	{
+		return FBulkDataRequest::EStatus::Error;
+	}
+}
+
 class FHandleBase : public FBulkDataRequest::IHandle
 {
 public:
 	FHandleBase() = default;
-	FHandleBase(FBulkDataRequest::EStatus InStatus)
-		: Status(uint32(InStatus))
+	FHandleBase(EIoErrorCode InStatus)
+		: Status(static_cast<uint32>(InStatus) + 1)
 	{ }
 
 	virtual void AddRef() override final
@@ -524,12 +543,29 @@ public:
 
 	virtual FBulkDataBatchRequest::EStatus GetStatus() const override final
 	{
-		return FBulkDataBatchRequest::EStatus(Status.load(std::memory_order_consume));
+		const uint32 RawStatus = Status.load(std::memory_order_consume);
+		if (RawStatus != 0)
+		{
+			return GetStatusFromIoErrorCode(static_cast<EIoErrorCode>(RawStatus - 1));
+		}
+		
+		return FBulkDataBatchRequest::EStatus::None;
 	}
 
-	void SetStatus(FBulkDataBatchRequest::EStatus InStatus)
+	virtual EIoErrorCode GetIoStatus() const override final
 	{
-		Status.store(uint32(InStatus), std::memory_order_release);
+		const uint32 RawStatus = Status.load(std::memory_order_consume);
+		if (RawStatus != 0)
+		{
+			return static_cast<EIoErrorCode>(RawStatus - 1);
+		}
+
+		return EIoErrorCode::Unknown;
+	}
+
+	void SetStatus(EIoErrorCode InStatus)
+	{
+		Status.store(static_cast<uint32>(InStatus) + 1, std::memory_order_release);
 	}
 
 	virtual bool Cancel() override
@@ -547,31 +583,11 @@ public:
 	}
 
 private:
-	std::atomic<int32>	RefCount{0};
-	std::atomic<uint32> Status{0};
+	std::atomic<int32>	RefCount{ 0 };
+	std::atomic<uint32> Status{ 0 }; // 0 for unissued, subtract 1 to convert to EIoErrorCode
 };
 
 //////////////////////////////////////////////////////////////////////////////
-
-static FBulkDataRequest::EStatus GetStatusFromIoErrorCode(const EIoErrorCode ErrorCode)
-{
-	if (ErrorCode == EIoErrorCode::Unknown)
-	{
-		return FBulkDataRequest::EStatus::Pending;
-	}
-	else if (ErrorCode == EIoErrorCode::Ok)
-	{
-		return FBulkDataRequest::EStatus::Ok;
-	}
-	else if (ErrorCode == EIoErrorCode::Cancelled)
-	{
-		return FBulkDataRequest::EStatus::Cancelled;
-	}
-	else
-	{
-		return FBulkDataRequest::EStatus::Error;
-	}
-}
 
 class FChunkBatchReadRequest final : public FBulkDataRequest::IHandle 
 {
@@ -599,6 +615,11 @@ public:
 	virtual FBulkDataRequest::EStatus GetStatus() const override
 	{
 		return GetStatusFromIoErrorCode(IoHandle.Status().GetErrorCode());
+	}
+
+	virtual EIoErrorCode GetIoStatus() const override
+	{
+		return IoHandle.Status().GetErrorCode();
 	}
 
 	virtual bool Cancel() override
@@ -656,7 +677,7 @@ public:
 	{
 		if (FBulkDataRequest::EStatus::None == GetStatus())
 		{
-			CompleteBatch(FBulkDataRequest::EStatus::Cancelled);
+			CompleteBatch(EIoErrorCode::Cancelled);
 			return true;
 		}
 		else if (FBulkDataRequest::EStatus::Pending == GetStatus())
@@ -712,29 +733,29 @@ public:
 		}
 	}
 
-	void Issue(FBulkDataRequest::FCompletionCallback&& Callback) 
+	void Issue(FBulkDataRequest::FIoCompletionCallback&& Callback) 
 	{
 		CompletionCallback = MoveTemp(Callback);
 
 		if (Requests.IsEmpty())
 		{
-			CompleteBatch(FBulkDataRequest::EStatus::Ok);
+			CompleteBatch(EIoErrorCode::Ok);
 			return;
 		}
 
 		TRACE_COUNTER_INCREMENT(BulkDataBatchRequest_PendingCount);
 
-		SetStatus(FBulkDataRequest::EStatus::Pending);
+		SetStatus(EIoErrorCode::Unknown);
 
 		IoBatch.IssueWithCallback([this]()
 		{
-			FBulkDataRequest::EStatus BatchStatus = FBulkDataRequest::EStatus::Ok;
+			EIoErrorCode BatchStatus = EIoErrorCode::Ok;
 
 			for (FChunkBatchReadRequest& Request : Requests)
 			{
 				if (EIoErrorCode ErrorCode = Request.IoHandle.Status().GetErrorCode(); ErrorCode != EIoErrorCode::Ok)
 				{
-					BatchStatus = ErrorCode == EIoErrorCode::Cancelled ? FBulkDataRequest::EStatus::Cancelled : FBulkDataRequest::EStatus::Error;
+					BatchStatus = ErrorCode;
 					break;
 				}
 			}
@@ -746,8 +767,16 @@ public:
 	}
 
 private:
-	void CompleteBatch(FBulkDataRequest::EStatus CompletionStatus)
+	void CompleteBatch(EIoErrorCode CompletionStatus)
 	{
+		// Unknown is how a request reports that it has not resolved yet, so storing it here would leave a
+		// batch that has already completed looking as if it were still in flight.
+		checkf(CompletionStatus != EIoErrorCode::Unknown, TEXT("A batch cannot complete with an unresolved I/O error code"));
+		if (CompletionStatus == EIoErrorCode::Unknown)
+		{
+			CompletionStatus = EIoErrorCode::InvalidCode;
+		}
+
 		if (CompletionCallback)
 		{
 			CompletionCallback(CompletionStatus);
@@ -763,7 +792,7 @@ private:
 	FIoBatch				IoBatch;
 	FRequests				Requests; //TODO: Optimize if there's only a single read request 
 	UE::FManualResetEvent	DoneEvent;
-	FBulkDataRequest::FCompletionCallback CompletionCallback;
+	FBulkDataRequest::FIoCompletionCallback CompletionCallback;
 };
 
 //////////////////////////////////////////////////////////////////////////////
@@ -820,7 +849,7 @@ FBulkDataBatchRequest::FBatchHandle& FBulkDataBatchRequest::FBuilder::GetBatch()
 	return *Batch;
 }
 
-void FBulkDataBatchRequest::FBuilder::IssueBatch(FBulkDataBatchRequest* OutRequest, FCompletionCallback&& Callback)
+void FBulkDataBatchRequest::FBuilder::IssueBatch(FBulkDataBatchRequest* OutRequest, FIoCompletionCallback&& Callback)
 {
 	check(Batch.IsValid());
 	checkf(OutRequest != nullptr || Batch->GetRefCount() > 1, TEXT("At least one request handle needs to be used when creating a batch request"));
@@ -979,11 +1008,21 @@ FBulkDataBatchRequest::FBatchBuilder& FBulkDataBatchRequest::FBatchBuilder::Read
 	return *this;
 }
 
-void FBulkDataBatchRequest::FBatchBuilder::Issue(FCompletionCallback&& Callback, FBulkDataBatchRequest& OutRequest)
+void FBulkDataBatchRequest::FBatchBuilder::Issue(FCompletionCallback&& InCallback, FBulkDataBatchRequest& OutRequest)
+{
+	Issue(
+		InCallback
+			? [Callback = MoveTemp(InCallback)](EIoErrorCode ErrorCode) mutable { Callback(GetStatusFromIoErrorCode(ErrorCode)); }
+			: FIoCompletionCallback(),
+		OutRequest
+	);
+}
+
+void FBulkDataBatchRequest::FBatchBuilder::Issue(FIoCompletionCallback&& Callback, FBulkDataBatchRequest& OutRequest)
 {
 	if (NumLoaded > 0 && BatchCount == 0)
 	{
-		OutRequest = FBulkDataBatchRequest(new FHandleBase(EStatus::Ok));
+		OutRequest = FBulkDataBatchRequest(new FHandleBase(EIoErrorCode::Ok));
 		return;
 	}
 
@@ -992,7 +1031,7 @@ void FBulkDataBatchRequest::FBatchBuilder::Issue(FCompletionCallback&& Callback,
 
 void FBulkDataBatchRequest::FBatchBuilder::Issue(FBulkDataBatchRequest& OutRequest)
 {
-	Issue(FCompletionCallback(), OutRequest);
+	Issue(FIoCompletionCallback(), OutRequest);
 }
 
 void FBulkDataBatchRequest::FBatchBuilder::Issue()
@@ -1004,7 +1043,7 @@ void FBulkDataBatchRequest::FBatchBuilder::Issue()
 		return;
 	}
 
-	IssueBatch(nullptr, FCompletionCallback());
+	IssueBatch(nullptr, FIoCompletionCallback());
 }
 
 FBulkDataBatchRequest::FScatterGatherBuilder::FScatterGatherBuilder(int32 MaxCount)
@@ -1044,7 +1083,18 @@ FBulkDataBatchRequest::FScatterGatherBuilder& FBulkDataBatchRequest::FScatterGat
 	return *this;
 }
 
-void FBulkDataBatchRequest::FScatterGatherBuilder::Issue(FIoBuffer& Dst, EAsyncIOPriorityAndFlags Priority, FCompletionCallback&& Callback, FBulkDataBatchRequest& OutRequest)
+void FBulkDataBatchRequest::FScatterGatherBuilder::Issue(FIoBuffer& Dst, EAsyncIOPriorityAndFlags Priority, FCompletionCallback&& InCallback, FBulkDataBatchRequest& OutRequest)
+{
+	Issue(
+		Dst, Priority,
+		InCallback
+			? [Callback = MoveTemp(InCallback)](EIoErrorCode ErrorCode) mutable { Callback(GetStatusFromIoErrorCode(ErrorCode)); }
+			: FIoCompletionCallback(),
+		OutRequest
+	);
+}
+
+void FBulkDataBatchRequest::FScatterGatherBuilder::Issue(FIoBuffer& Dst, EAsyncIOPriorityAndFlags Priority, FIoCompletionCallback&& Callback, FBulkDataBatchRequest& OutRequest)
 {
 	check(Requests.IsEmpty() == false);
 
@@ -1077,7 +1127,18 @@ void FBulkDataBatchRequest::FScatterGatherBuilder::Issue(FIoBuffer& Dst, EAsyncI
 	IssueBatch(&OutRequest, MoveTemp(Callback));
 }
 
-void FBulkDataBatchRequest::FScatterGatherBuilder::Issue(FIoBuffer& Dst, int32 IoDispatcherPriority, FCompletionCallback&& Callback, FBulkDataBatchRequest& OutRequest)
+void FBulkDataBatchRequest::FScatterGatherBuilder::Issue(FIoBuffer& Dst, int32 IoDispatcherPriority, FCompletionCallback&& InCallback, FBulkDataBatchRequest& OutRequest)
+{
+	Issue(
+		Dst, IoDispatcherPriority,
+		InCallback
+			? [Callback = MoveTemp(InCallback)](EIoErrorCode ErrorCode) mutable { Callback(GetStatusFromIoErrorCode(ErrorCode)); }
+			: FIoCompletionCallback(),
+		OutRequest
+	);
+}
+
+void FBulkDataBatchRequest::FScatterGatherBuilder::Issue(FIoBuffer& Dst, int32 IoDispatcherPriority, FIoCompletionCallback&& Callback, FBulkDataBatchRequest& OutRequest)
 {
 	check(Requests.IsEmpty() == false);
 

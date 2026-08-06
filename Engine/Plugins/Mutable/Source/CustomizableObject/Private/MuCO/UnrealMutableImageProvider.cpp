@@ -28,6 +28,7 @@
 #include "SkinnedAssetCompiler.h"
 
 #include "IO/IoBuffer.h"
+#include "IO/IoStatus.h"
 
 namespace
 {
@@ -257,24 +258,24 @@ TTuple<UE::Tasks::FTask, TFunction<void()>> FUnrealMutableResourceProvider::GetI
 		Image,
 		RequestCompletionEvent,
 		ResultCallback // captured by copy
-	](FBulkDataBatchRequest::EStatus Status) mutable
+	](EIoErrorCode ErrorCode) mutable
 	{
 		ON_SCOPE_EXIT
 		{
 			RequestCompletionEvent.Trigger();
 		};
-		
+
 		// Should we do someting different than returning a dummy image if cancelled?
-		if (Status == FBulkDataRequest::EStatus::Cancelled)
+		if (ErrorCode == EIoErrorCode::Cancelled)
 		{
 			UE_LOGF(LogMutable, Warning, "Failed to get external image. Cancelled Bulk Data Request");
 			ResultCallback(CreateDummy());
 			return;
 		}
-		
-		if (Status != FBulkDataRequest::EStatus::Ok)
+
+		if (ErrorCode != EIoErrorCode::Ok)
 		{
-			UE_LOGF(LogMutable, Warning, "Failed to get external image parameter.");
+			UE_LOGF(LogMutable, Warning, "Failed to get external image parameter: %ls", GetIoErrorText(ErrorCode));
 			ResultCallback(CreateDummy());
 			return;
 		}

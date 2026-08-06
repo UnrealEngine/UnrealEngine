@@ -10,6 +10,7 @@ Texture2DMipDataProvider_IO.cpp : Implementation of FTextureMipDataProvider usin
 #include "TextureResource.h"
 #include "Streaming/TextureStreamingHelpers.h"
 #include "ContentStreaming.h"
+#include "IO/IoStatus.h"
 #include "ProfilingDebugging/IoStoreTrace.h"
 #include "Streaming/IoStoreStreamingMetadata.h"
 
@@ -106,7 +107,7 @@ int32 FTexture2DMipDataProvider_IO::GetMips(
 		const int32 IoDispatcherPriority = GetTextureStreamingIoDispatcherPriority(bPrioritizedIORequest);
 
 		// Register asset metadata for prioritization BEFORE issuing the IO
-		// request. CreateStreamingRequest hands the request to the dispatcher
+		// request. Issuing the batch hands the request to the dispatcher
 		// thread, which can reach the HTTP backend's GetPriority concurrently
 		// with this caller-thread code; if we registered after issuing, the
 		// first GetPriority pass would see an empty registry and miss the
@@ -123,15 +124,18 @@ int32 FTexture2DMipDataProvider_IO::GetMips(
 			/*DesiredLODLevel*/ PendingFirstLODIdx);
 
 		TRACE_IOSTORE_METADATA_SCOPE_TAG("Texture2DMip");
-		IORequests[StartingMipIndex].BulkDataIORequest.Reset(
-			OwnerMip.BulkData.CreateStreamingRequest(
-				0,
-				OwnerMip.BulkData.GetBulkDataSize(),
-				IoDispatcherPriority,
-				&AsyncFileCallBack,
-				(uint8*)MipInfo.DestData
-			)
-		);
+		FIORequest& IORequest = IORequests[StartingMipIndex];
+		IORequest.Buffer = FIoBuffer(FIoBuffer::Wrap, MipInfo.DestData, OwnerMip.BulkData.GetBulkDataSize());
+
+		FBulkDataBatchRequest::FBatchBuilder Batch = FBulkDataBatchRequest::NewBatch(1);
+		Batch.Read(
+			OwnerMip.BulkData,
+			0,
+			OwnerMip.BulkData.GetBulkDataSize(),
+			IoDispatcherPriority,
+			IORequest.Buffer,
+			/*bHardwareTargetBuffer*/ false);
+		Batch.Issue(FBulkDataRequest::FIoCompletionCallback(AsyncFileCallBack), IORequest.BulkDataIORequest);
 
 		++StartingMipIndex;
 	}
@@ -164,10 +168,10 @@ void FTexture2DMipDataProvider_IO::AbortPollMips()
 {
 	for (FIORequest& IORequest : IORequests)
 	{
-		if (IORequest.BulkDataIORequest)
+		if (!IORequest.BulkDataIORequest.IsNone())
 		{
-			// Calling cancel() here will trigger the AsyncFileCallBack and precipitate the execution of Cancel().
-			IORequest.BulkDataIORequest->Cancel();
+			// Calling Cancel() here will trigger the AsyncFileCallBack and precipitate the execution of Cancel().
+			IORequest.BulkDataIORequest.Cancel();
 			bIORequestAborted = true;
 		}
 	}
@@ -195,12 +199,12 @@ void FTexture2DMipDataProvider_IO::SetAsyncFileCallback(const FTextureUpdateSync
 	FTextureUpdateSyncOptions::FCallback RescheduleCallback = SyncOptions.RescheduleCallback;
 	check(Counter && RescheduleCallback);
 
-	AsyncFileCallBack = [this, Counter, RescheduleCallback](bool bWasCancelled, IBulkDataIORequest* Req)
+	AsyncFileCallBack = [this, Counter, RescheduleCallback](EIoErrorCode ErrorCode)
 	{
 		// At this point task synchronization would hold the number of pending requests.
 		Counter->Decrement();
-		
-		if (bWasCancelled)
+
+		if (ErrorCode != EIoErrorCode::Ok)
 		{
 			bIORequestCancelled = true;
 		}
@@ -224,10 +228,10 @@ void FTexture2DMipDataProvider_IO::ClearIORequests()
 	for (FIORequest& IORequest : IORequests)
 	{
 		// If requests are not yet completed, cancel and wait.
-		if (IORequest.BulkDataIORequest && !IORequest.BulkDataIORequest->PollCompletion())
+		if (!IORequest.BulkDataIORequest.IsNone() && !IORequest.BulkDataIORequest.IsCompleted())
 		{
-			IORequest.BulkDataIORequest->Cancel();
-			IORequest.BulkDataIORequest->WaitCompletion();
+			IORequest.BulkDataIORequest.Cancel();
+			IORequest.BulkDataIORequest.Wait();
 		}
 	}
 	IORequests.Empty();

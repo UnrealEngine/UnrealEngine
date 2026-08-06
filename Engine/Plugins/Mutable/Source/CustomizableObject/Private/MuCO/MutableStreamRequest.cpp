@@ -1,10 +1,11 @@
-// Copyright Epic Games, Inc. All Rights Reserved.
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MutableStreamRequest.h"
 
 #include "MuCO/CustomizableObjectPrivate.h"
 #include "MuCO/CustomizableObjectSystemPrivate.h"
 #include "HAL/PlatformFileManager.h"
+#include "IO/IoStatus.h"
 
 #if WITH_EDITOR
 #include "DerivedDataCache.h"
@@ -188,8 +189,8 @@ UE::Tasks::FTask FMutableStreamRequest::Stream()
 
 				if (bUseFBulkData)
 				{
-					FBulkDataIORequestCallBack IOCallback =
-						[CompletionEvent, FileId = Block.FileId](bool bWasCancelled, IBulkDataIORequest*) mutable
+					FBulkDataIoCompletionCallback IOCallback =
+						[CompletionEvent, FileId = Block.FileId](EIoErrorCode ErrorCode, IBulkDataIORequest*) mutable
 						{
 							CompletionEvent.Trigger();
 						};

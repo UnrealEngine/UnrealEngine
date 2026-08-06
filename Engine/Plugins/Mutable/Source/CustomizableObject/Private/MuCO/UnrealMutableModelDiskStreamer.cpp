@@ -4,6 +4,7 @@
 
 #include "Async/AsyncFileHandle.h"
 #include "HAL/PlatformFile.h"
+#include "IO/IoStatus.h"
 #include "MuCO/CustomizableObject.h"
 #include "MuCO/CustomizableObjectSystem.h"
 #include "MuR/Model.h"
@@ -273,13 +274,13 @@ UE::Mutable::Private::FModelReader::FOperationID FUnrealMutableModelBulkReader::
 
 		FByteBulkData& BulkData = PinnedModelStreamableBulkData->StreamableBulkData[Block->FileId];
 
-		FBulkDataIORequestCallBack IOCallback;
+		FBulkDataIoCompletionCallback IOCallback;
 
 		if (CompletionCallback)
 		{
-			IOCallback = [CompletionCallbackCapture = *CompletionCallback](bool bWasCancelled, IBulkDataIORequest*)
+			IOCallback = [CompletionCallbackCapture = *CompletionCallback](EIoErrorCode ErrorCode, IBulkDataIORequest*)
 				{
-					CompletionCallbackCapture(!bWasCancelled);
+					CompletionCallbackCapture(ErrorCode == EIoErrorCode::Ok);
 				};
 		}
 

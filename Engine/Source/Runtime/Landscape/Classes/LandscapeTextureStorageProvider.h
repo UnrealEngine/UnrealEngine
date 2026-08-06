@@ -7,6 +7,7 @@
 #include "Streaming/TextureMipDataProvider.h"
 #include "Containers/ContainersFwd.h"
 #include "Algo/Accumulate.h"
+#include "IO/IoBuffer.h"
 #include "Serialization/BulkData.h"
 #include "Engine/TextureAllMipDataProviderFactory.h"
 #include "LandscapeEdgeFixup.h"
@@ -62,8 +63,12 @@ private:
 	struct FIORequest
 	{
 		FIoFilenameHash FilenameHash = INVALID_IO_FILENAME_HASH;
-		TUniquePtr<IBulkDataIORequest> BulkDataIORequest;
+		FBulkDataBatchRequest BulkDataIORequest;
+		// Wraps the memory the request reads into: either DestMipData directly, or StreamData for compressed mips.
+		FIoBuffer Buffer;
 		uint8* DestMipData = nullptr;
+		// Scratch buffer holding the compressed mip, owned by this struct. Null for uncompressed mips.
+		uint8* StreamData = nullptr;
 	};
 
 	// Pending async requests created in GetMips().
@@ -84,7 +89,7 @@ private:
 	bool bIORequestAborted = false;
 
 	// A callback to be executed once all IO pending requests are completed.
-	FBulkDataIORequestCallBack AsyncFileCallBack;
+	FBulkDataRequest::FIoCompletionCallback AsyncFileCallBack;
 
 	// Helper to create the AsyncFileCallBack -- which can handle IO Request completions (and will trigger the next step to be scheduled via SyncOptions.RescheduleCallback())
 	void CreateAsyncFileCallback(const FTextureUpdateSyncOptions& SyncOptions);

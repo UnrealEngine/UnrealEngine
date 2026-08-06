@@ -1,7 +1,8 @@
-// Copyright Epic Games, Inc. All Rights Reserved.
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "StreamingGeometryCacheData.h"
 #include "Async/AsyncFileHandle.h"
+#include "IO/IoStatus.h"
 #include "GeometryCacheComponent.h"
 #include "GeometryCacheTrackStreamable.h"
 #include "GeometryCacheModule.h"
@@ -223,7 +224,7 @@ void FStreamingGeometryCacheData::UpdateStreamingStatus()
 				// Kick of a load
 				check(Chunk.BulkData.GetBulkDataSize() == ResidentChunk.DataSize);
 
-				FBulkDataIORequestCallBack AsyncFileCallBack = [this, NeededIndex](bool bWasCancelled, IBulkDataIORequest* Req)
+				FBulkDataIoCompletionCallback AsyncFileCallBack = [this, NeededIndex](EIoErrorCode ErrorCode, IBulkDataIORequest* Req)
 				{
 					this->OnAsyncReadComplete(NeededIndex, Req);
 				};

@@ -17,6 +17,7 @@ StaticMeshUpdate.cpp: Helpers to stream in and out static mesh LODs.
 #include "ProfilingDebugging/RealtimeGPUProfiler.h"
 #include "Streaming/IoStoreStreamingMetadata.h"
 #include "IO/IoDispatcherPriority.h"
+#include "IO/IoStatus.h"
 
 int32 GStreamingMaxReferenceChecks = 2;
 static FAutoConsoleVariableRef CVarStreamingMaxReferenceChecksBeforeStreamOut(
@@ -487,11 +488,11 @@ void FStaticMeshStreamIn_IO::SetIORequest(const FContext& Context)
 
 		const int32 IoDispatcherPriority = (bHighPrioIORequest ? CVarStreamingStaticMeshPrioritizedIoDispatcherPriority : CVarStreamingStaticMeshIoDispatcherPriority).GetValueOnAnyThread();
 
-		Batch.Issue(BulkData, IoDispatcherPriority, [this](FBulkDataRequest::EStatus Status)
+		Batch.Issue(BulkData, IoDispatcherPriority, [this](EIoErrorCode ErrorCode)
 		{
 			TaskSynchronization.Decrement();
 
-			if (FBulkDataRequest::EStatus::Ok != Status)
+			if (EIoErrorCode::Ok != ErrorCode)
 			{
 				// If IO requests was cancelled but the streaming request wasn't, this is an IO error.
 				if (!bIsCancelled)

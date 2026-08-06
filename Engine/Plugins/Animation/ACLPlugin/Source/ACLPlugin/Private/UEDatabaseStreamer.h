@@ -6,6 +6,7 @@
 #include "AnimationCompression.h"
 #include "CoreMinimal.h"
 #include "HAL/UnrealMemory.h"
+#include "IO/IoStatus.h"
 
 #include "ACLImpl.h"
 #include "Serialization/BulkData.h"
@@ -80,15 +81,19 @@ public:
 		// If we already did a stream in request, wait for it to complete and clear it
 		WaitForStreamingToComplete();
 
-		FBulkDataIORequestCallBack AsyncFileCallBack = [this, RequestID](bool bWasCancelled, IBulkDataIORequest* Req)
+		FBulkDataIoCompletionCallback AsyncFileCallBack = [this, RequestID](EIoErrorCode ErrorCode, IBulkDataIORequest* Req)
 		{
 			UE_LOGF(LogAnimationCompression, Log, "ACL completed the stream in request!");
 
 			// Tell ACL whether the streaming request was a success or not, this is thread safe
-			if (bWasCancelled)
+			if (ErrorCode != EIoErrorCode::Ok)
+			{
 				this->cancel(RequestID);
+			}
 			else
+			{
 				this->complete(RequestID);
+			}
 		};
 
 		UE_LOGF(LogAnimationCompression, Log, "ACL starting a new stream in request!");

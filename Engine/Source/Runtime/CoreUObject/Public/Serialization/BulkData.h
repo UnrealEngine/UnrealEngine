@@ -17,6 +17,7 @@
 #include "HAL/MemoryBase.h"
 #include "IO/IoChunkId.h"
 #include "IO/IoDispatcherPriority.h"
+#include "IO/IoStatus.h"
 #include "IO/PackageId.h"
 #include "Math/NumericLimits.h"
 #include "Misc/AssertionMacros.h"
@@ -219,7 +220,12 @@ enum EBulkDataLockFlags
 /**
  * Callback to use when making streaming requests
  */
-typedef TFunction<void(bool bWasCancelled, IBulkDataIORequest*)> FBulkDataIORequestCallBack;
+using FBulkDataIORequestCallBack = TFunction<void(bool bWasCancelled, IBulkDataIORequest*)>;
+
+/**
+ * Callback to use when making streaming requests
+ */
+using FBulkDataIoCompletionCallback = TFunction<void(EIoErrorCode, IBulkDataIORequest*)>;
 
 /**
  * @documentation @todo documentation
@@ -970,7 +976,19 @@ public:
 	 * @param UserSuppliedMemory	A pointer to memory for the IO request to be written to, it is up to the caller to make sure that it is large enough. If the pointer is null then the system will allocate memory instead.
 	 * @return						A request for the read. This is owned by the caller and must be deleted by the caller.
 	 */
+	UE_DEPRECATED(6.0, "Pass an FBulkDataIoCompletionCallback instead, which reports the EIoErrorCode the request completed with rather than a bool.")
 	COREUOBJECT_API IBulkDataIORequest* CreateStreamingRequest(EAsyncIOPriorityAndFlags Priority, FBulkDataIORequestCallBack* CompleteCallback, uint8* UserSuppliedMemory) const;
+
+	/**
+	 * Create an async read request for the bulk data.
+	 * This version will load the entire data range that the FBulkData represents.
+	 *
+	 * @param Priority				Priority and flags of the request. If this includes AIOP_FLAG_PRECACHE, then memory will never be returned. The request should always be canceled and waited for, even for a precache request.
+	 * @param CompleteCallback		Called from an arbitrary thread when the request is complete. Can be nullptr, if non-null, must remain valid until it is called. It will always be called.
+	 * @param UserSuppliedMemory	A pointer to memory for the IO request to be written to, it is up to the caller to make sure that it is large enough. If the pointer is null then the system will allocate memory instead.
+	 * @return						A request for the read. This is owned by the caller and must be deleted by the caller.
+	 */
+	COREUOBJECT_API IBulkDataIORequest* CreateStreamingRequest(EAsyncIOPriorityAndFlags Priority, FBulkDataIoCompletionCallback* CompleteCallback, uint8* UserSuppliedMemory) const;
 
 	/**
 	 * Create an async read request for the bulk data.
@@ -983,7 +1001,21 @@ public:
 	 * @param UserSuppliedMemory	A pointer to memory for the IO request to be written to, it is up to the caller to make sure that it is large enough. If the pointer is null then the system will allocate memory instead.
 	 * @return						A request for the read. This is owned by the caller and must be deleted by the caller.
 	 */
+	UE_DEPRECATED(6.0, "Pass an FBulkDataIoCompletionCallback instead, which reports the EIoErrorCode the request completed with rather than a bool.")
 	COREUOBJECT_API IBulkDataIORequest* CreateStreamingRequest(int64 OffsetInBulkData, int64 BytesToRead, EAsyncIOPriorityAndFlags Priority, FBulkDataIORequestCallBack* CompleteCallback, uint8* UserSuppliedMemory) const;
+
+	/**
+	 * Create an async read request for the bulk data.
+	 * This version allows the user to request a subset of the data that the FBulkData represents.
+	 *
+	 * @param OffsetInBulkData		Offset into the bulk data to start reading from.
+	 * @param BytesToRead			The number of bytes to read. If this request is AIOP_Preache, the size can be anything, even MAX_int64, otherwise the size and offset must be fully contained in the file.
+	 * @param Priority				Priority and flags of the request. If this includes AIOP_FLAG_PRECACHE, then memory will never be returned. The request should always be canceled and waited for, even for a precache request.
+	 * @param CompleteCallback		Called from an arbitrary thread when the request is complete. Can be nullptr, if non-null, must remain valid until it is called. It will always be called.
+	 * @param UserSuppliedMemory	A pointer to memory for the IO request to be written to, it is up to the caller to make sure that it is large enough. If the pointer is null then the system will allocate memory instead.
+	 * @return						A request for the read. This is owned by the caller and must be deleted by the caller.
+	 */
+	COREUOBJECT_API IBulkDataIORequest* CreateStreamingRequest(int64 OffsetInBulkData, int64 BytesToRead, EAsyncIOPriorityAndFlags Priority, FBulkDataIoCompletionCallback* CompleteCallback, uint8* UserSuppliedMemory) const;
 
 	/**
 	 * Create an async read request for the bulk data, using a raw I/O dispatcher priority.
@@ -998,7 +1030,23 @@ public:
 	 * @param UserSuppliedMemory	A pointer to memory for the IO request to be written to, it is up to the caller to make sure that it is large enough. If the pointer is null then the system will allocate memory instead.
 	 * @return						A request for the read. This is owned by the caller and must be deleted by the caller.
 	 */
+	UE_DEPRECATED(6.0, "Pass an FBulkDataIoCompletionCallback instead, which reports the EIoErrorCode the request completed with rather than a bool.")
 	COREUOBJECT_API IBulkDataIORequest* CreateStreamingRequest(int64 OffsetInBulkData, int64 BytesToRead, int32 IoDispatcherPriority, FBulkDataIORequestCallBack* CompleteCallback, uint8* UserSuppliedMemory) const;
+
+	/**
+	 * Create an async read request for the bulk data, using a raw I/O dispatcher priority.
+	 *
+	 * Unlike the EAsyncIOPriorityAndFlags overload, the priority is forwarded to the I/O dispatcher unchanged
+	 * (it is not remapped by ConvertToIoDispatcherPriority()), so the caller controls the exact ordering value.
+	 *
+	 * @param OffsetInBulkData		Offset into the bulk data to start reading from.
+	 * @param BytesToRead			The number of bytes to read. The size and offset must be fully contained in the file.
+	 * @param IoDispatcherPriority	The raw I/O dispatcher priority (see EIoDispatcherPriority).
+	 * @param CompleteCallback		Called from an arbitrary thread when the request is complete. Can be nullptr, if non-null, must remain valid until it is called. It will always be called.
+	 * @param UserSuppliedMemory	A pointer to memory for the IO request to be written to, it is up to the caller to make sure that it is large enough. If the pointer is null then the system will allocate memory instead.
+	 * @return						A request for the read. This is owned by the caller and must be deleted by the caller.
+	 */
+	COREUOBJECT_API IBulkDataIORequest* CreateStreamingRequest(int64 OffsetInBulkData, int64 BytesToRead, int32 IoDispatcherPriority, FBulkDataIoCompletionCallback* CompleteCallback, uint8* UserSuppliedMemory) const;
 
 	/** Enable the given flags in the given accumulator variable. */
 	static COREUOBJECT_API void SetBulkDataFlagsOn(EBulkDataFlags& InOutAccumulator, EBulkDataFlags FlagsToSet);
@@ -1287,6 +1335,7 @@ protected:
 		virtual uint32 GetRefCount() const = 0;
 
 		virtual FBulkDataRequest::EStatus GetStatus() const = 0;
+		virtual EIoErrorCode GetIoStatus() const = 0;
 		virtual bool Cancel() = 0;
 		virtual bool Wait(uint32 Milliseconds) = 0;
 		virtual void UpdatePriority(const EAsyncIOPriorityAndFlags Priority) = 0;
@@ -1295,6 +1344,13 @@ protected:
 public:
 	/** Completion callback. */
 	using FCompletionCallback = TFunction<void(EStatus)>;
+	/**
+	 * Completion callback, invoked with the I/O error code the request completed with.
+	 *
+	 * EIoErrorCode::Ok means every read in the batch succeeded, otherwise this is the error code of the
+	 * first read that failed.
+	 */
+	using FIoCompletionCallback = TFunction<void(EIoErrorCode)>;
 
 	/** Default bulk data I/O request priority. */
 	static constexpr EAsyncIOPriorityAndFlags DefaultPriority = AIOP_BelowNormal;
@@ -1315,6 +1371,9 @@ public:
 
 	/** Returns current status of the request. */
 	EStatus GetStatus() const { return Handle.IsValid() ? Handle->GetStatus() : EStatus::None; }
+
+	/** Returns current IoStore status of the request. Will return EIoErrorCode::Unknown if the request is None or Pending */
+	EIoErrorCode GetIoStatus() const { return Handle.IsValid() ? Handle->GetIoStatus() : EIoErrorCode::Unknown; }
 
 	/** Returns whether the request is associated with a pending or completed request. */
 	bool IsNone() const { return FBulkDataRequest::EStatus::None == GetStatus(); }
@@ -1375,7 +1434,7 @@ private:
 	protected:
 		COREUOBJECT_API explicit FBuilder(int32 MaxCount);
 		COREUOBJECT_API FBulkDataBatchRequest::FBatchHandle& GetBatch();
-		COREUOBJECT_API void IssueBatch(FBulkDataBatchRequest* OutRequest, FCompletionCallback&& Callback);
+		COREUOBJECT_API void IssueBatch(FBulkDataBatchRequest* OutRequest, FIoCompletionCallback&& Callback);
 
 		int32 BatchCount = 0;
 		int32 NumLoaded = 0;
@@ -1491,7 +1550,14 @@ public:
 		 * @param Callback		Completion callback.
 		 * @param OutRequest	A handle to the batch request.
 		 */
+		UE_DEPRECATED(6.0, "Pass an FIoCompletionCallback instead, which reports the EIoErrorCode the request completed with rather than a flattened EStatus.")
 		COREUOBJECT_API void Issue(FCompletionCallback&& Callback, FBulkDataBatchRequest& OutRequest);
+		/**
+		 * Issue the batch.
+		 * @param Callback		Completion callback.
+		 * @param OutRequest	A handle to the batch request.
+		 */
+		COREUOBJECT_API void Issue(FIoCompletionCallback&& Callback, FBulkDataBatchRequest& OutRequest);
 		/**
 		 * Issue the batch.
 		 * @param OutRequest	A handle to the batch request.
@@ -1525,7 +1591,18 @@ public:
 		 *
 		 * @note Assumes one or more handle(s) has been passed into any of the read operations.
 		 */
+		UE_DEPRECATED(6.0, "Pass an FIoCompletionCallback instead, which reports the EIoErrorCode the request completed with rather than a flattened EStatus.")
 		COREUOBJECT_API void Issue(FIoBuffer& Dst, EAsyncIOPriorityAndFlags Priority, FCompletionCallback&& Callback, FBulkDataBatchRequest& OutRequest);
+		/**
+		 * Issue the batch.
+		 * @param Dst			An empty or preallocated I/O buffer.
+		 * @param Priority		The I/O priority.
+		 * @param Callback		A callback triggered when the operation is completed.
+		 * @param OutRequest	A handle to the batch request.
+		 *
+		 * @note Assumes one or more handle(s) has been passed into any of the read operations.
+		 */
+		COREUOBJECT_API void Issue(FIoBuffer& Dst, EAsyncIOPriorityAndFlags Priority, FIoCompletionCallback&& Callback, FBulkDataBatchRequest& OutRequest);
 		/**
 		 * Issue the batch, using a raw I/O dispatcher priority.
 		 *
@@ -1538,7 +1615,21 @@ public:
 		 *
 		 * @note Assumes one or more handle(s) has been passed into any of the read operations.
 		 */
+		UE_DEPRECATED(6.0, "Pass an FIoCompletionCallback instead, which reports the EIoErrorCode the request completed with rather than a flattened EStatus.")
 		COREUOBJECT_API void Issue(FIoBuffer& Dst, int32 IoDispatcherPriority, FCompletionCallback&& Callback, FBulkDataBatchRequest& OutRequest);
+		/**
+		 * Issue the batch, using a raw I/O dispatcher priority.
+		 *
+		 * Unlike the EAsyncIOPriorityAndFlags overload, the priority is forwarded to the I/O dispatcher unchanged
+		 * (it is not remapped by ConvertToIoDispatcherPriority()), so the caller controls the exact ordering value.
+		 * @param Dst					An empty or preallocated I/O buffer.
+		 * @param IoDispatcherPriority	The raw I/O dispatcher priority (see EIoDispatcherPriority).
+		 * @param Callback				A callback triggered when the operation is completed.
+		 * @param OutRequest			A handle to the batch request.
+		 *
+		 * @note Assumes one or more handle(s) has been passed into any of the read operations.
+		 */
+		COREUOBJECT_API void Issue(FIoBuffer& Dst, int32 IoDispatcherPriority, FIoCompletionCallback&& Callback, FBulkDataBatchRequest& OutRequest);
 
 	private:
 		struct FRequest

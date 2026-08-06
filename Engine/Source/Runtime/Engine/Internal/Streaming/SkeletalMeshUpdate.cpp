@@ -19,6 +19,7 @@ SkeletalMeshUpdate.cpp: Helpers to stream in and out skeletal mesh LODs.
 #include "ProfilingDebugging/RealtimeGPUProfiler.h"
 #include "Streaming/IoStoreStreamingMetadata.h"
 #include "IO/IoDispatcherPriority.h"
+#include "IO/IoStatus.h"
 
 extern int32 GStreamingMaxReferenceChecks;
 
@@ -494,12 +495,12 @@ void FSkeletalMeshStreamIn_IO::SetIORequest(const FContext& Context)
 
 		const int32 IoDispatcherPriority = (bHighPrioIORequest ? CVarStreamingSkeletalMeshPrioritizedIoDispatcherPriority : CVarStreamingSkeletalMeshIoDispatcherPriority).GetValueOnAnyThread();
 
-		Batch.Issue(BulkData, IoDispatcherPriority, [this](FBulkDataRequest::EStatus Status)
+		Batch.Issue(BulkData, IoDispatcherPriority, [this](EIoErrorCode ErrorCode)
 		{
 			// At this point task synchronization would hold the number of pending requests.
 			TaskSynchronization.Decrement();
 
-			if (FBulkDataRequest::EStatus::Ok != Status)
+			if (EIoErrorCode::Ok != ErrorCode)
 			{
 				// If IO requests was cancelled but the streaming request wasn't, this is an IO error.
 				if (!bIsCancelled)

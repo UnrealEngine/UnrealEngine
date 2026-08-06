@@ -9,6 +9,7 @@ Texture2DMipDataProvider_IO.h : Implementation of FTextureMipDataProvider using 
 #include "CoreMinimal.h"
 #include "Streaming/TextureMipDataProvider.h"
 #include "Async/AsyncFileHandle.h"
+#include "IO/IoBuffer.h"
 #include "Serialization/BulkData.h"
 
 /**
@@ -40,7 +41,9 @@ protected:
 	struct FIORequest
 	{
 		FIoFilenameHash FilenameHash = INVALID_IO_FILENAME_HASH;
-		TUniquePtr<IBulkDataIORequest> BulkDataIORequest;
+		FBulkDataBatchRequest BulkDataIORequest;
+		// Wraps the caller supplied destination memory the request reads into.
+		FIoBuffer Buffer;
 	};
 
 	// Pending async requests created in GetMips().
@@ -56,7 +59,7 @@ protected:
 	bool bIORequestAborted = false;
 
 	// A callback to be executed once all IO pending requests are completed.
-	FBulkDataIORequestCallBack AsyncFileCallBack;
+	FBulkDataRequest::FIoCompletionCallback AsyncFileCallBack;
 
 	// Helper to configure the AsyncFileCallBack.
 	void SetAsyncFileCallback(const FTextureUpdateSyncOptions& SyncOptions);

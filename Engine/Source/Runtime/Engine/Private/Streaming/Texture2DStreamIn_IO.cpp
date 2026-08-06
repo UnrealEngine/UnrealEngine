@@ -9,6 +9,7 @@ Texture2DStreamIn.cpp: Stream in helper for 2D textures using texture streaming 
 #include "Streaming/TextureStreamingHelpers.h"
 #include "ContentStreaming.h"
 #include "IO/IoBuffer.h"
+#include "IO/IoStatus.h"
 #include "Rendering/Texture2DResource.h"
 #include "Streaming/Texture2DStreamIn.h"
 #include "Streaming/Texture2DUpdate.h"
@@ -96,7 +97,7 @@ void FTexture2DStreamIn_IO::SetIORequests(const FContext& Context)
 
 	TaskSynchronization.Increment();
 
-	Batch.Issue([this, InFlightBulkSize](FBulkDataBatchRequest::EStatus Status)
+	Batch.Issue([this, InFlightBulkSize](EIoErrorCode ErrorCode)
 	{
 #if !UE_BUILD_SHIPPING
 		// This is separate from FRenderAssetStreamingSettings::ExtraIOLatency to make it easier to test abandons.
@@ -110,7 +111,7 @@ void FTexture2DStreamIn_IO::SetIORequests(const FContext& Context)
 
 		TaskSynchronization.Decrement();
 
-		if (Status != FBulkDataBatchRequest::EStatus::Ok && !bIsCancelled)
+		if (ErrorCode != EIoErrorCode::Ok && !bIsCancelled)
 		{
 			// If IO requests was cancelled but the streaming request wasn't, this is an IO error.
 			bFailedOnIOError = true;
