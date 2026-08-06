@@ -18,6 +18,8 @@
 #include "Engine/World.h"
 #include "HAL/FileManager.h"
 #include "Editor/IEditorWorldProvider.h"
+#include "String/Join.h"
+#include "Misc/AsciiSet.h"
 
 static FAutoConsoleCommand GenerateStreamingDescriptorCmd(
 	TEXT("wp.editor.GenerateStreamingDescriptor"),
@@ -50,6 +52,143 @@ static FAutoConsoleCommand GenerateStreamingDescriptorCmd(
 
 namespace UE::Private::WorldPartition
 {
+
+template <typename CharType>
+static void AppendCsvEscaped(FUtf8StringBuilderBase& Out, TStringView<CharType> Value)
+{
+	static constexpr FAsciiSet EscapeChars(",\"\n\r");
+	if (!FAsciiSet::HasAny(Value, EscapeChars))
+	{
+		Out << Value;
+		return;
+	}
+
+	static constexpr FAsciiSet QuoteChar("\"");
+	Out << '"';
+
+	while (!Value.IsEmpty())
+	{
+		TStringView<CharType> Verbatim = FAsciiSet::FindPrefixWithout(Value, QuoteChar);
+		Out << Verbatim;
+		Value.RightChopInline(Verbatim.Len());
+
+		TStringView<CharType> Quotes = FAsciiSet::FindPrefixWith(Value, QuoteChar);
+		for (int32 Index = 0; Index < Quotes.Len(); ++Index)
+		{
+			Out << '"' << '"';
+		}
+		Value.RightChopInline(Quotes.Len());
+	}
+
+	Out << '"';
+}
+
+static void AppendCsvEscaped(FUtf8StringBuilderBase& Out, FName Value)
+{
+	AppendCsvEscaped(Out, WriteToUtf8String<FName::StringBufferSize>(Value).ToView());
+}
+
+static void AppendCsvEscaped(FUtf8StringBuilderBase& Out, TConstArrayView<FName> Names, UTF8CHAR Delimiter)
+{
+	AppendCsvEscaped(Out, WriteToUtf8String<4096>(UE::String::Join(Names, Delimiter)).ToView());
+}
+
+static void ResolveCellDataLayers(TArrayView<FName> DataLayerNames, UDataLayerManager* DataLayerManager, EWorldPartitionDataLayersLogicOperator LogicOp, bool& bOutInitiallyLoaded)
+{
+	if (!DataLayerManager)
+	{
+		bOutInitiallyLoaded = true;
+		return;
+	}
+
+	bool bAnyResolved = false;
+	bool bAnyLoaded = false;
+	bool bAllLoaded = true;
+
+	for (FName& DataLayerName : DataLayerNames)
+	{
+		if (const UDataLayerInstance* DataLayerInstance = DataLayerManager->GetDataLayerInstanceFromName(DataLayerName))
+		{
+			const bool bLayerLoaded = (DataLayerInstance->GetInitialRuntimeState() != EDataLayerRuntimeState::Unloaded);
+			bAnyResolved = true;
+			bAnyLoaded |= bLayerLoaded;
+			bAllLoaded &= bLayerLoaded;
+			DataLayerName = *DataLayerInstance->GetDataLayerShortName();
+		}
+	}
+
+	bOutInitiallyLoaded = !bAnyResolved
+		|| (LogicOp == EWorldPartitionDataLayersLogicOperator::And ? bAllLoaded : bAnyLoaded);
+}
+
+void FStreamingDescriptor::WriteStreamingCellsCsv(FArchive& Ar) const
+{
+	struct FCellRow
+	{
+		const FStreamingGrid& Grid;
+		const FStreamingCell& Cell;
+		FVector Position;
+		FBox Bounds;
+	};
+
+	struct FCellColumn
+	{
+		FUtf8StringView Header;
+		void (*Emit)(FUtf8StringBuilderBase&, const FCellRow&);
+	};
+
+	static const FCellColumn Columns[] =
+	{
+		{ UTF8TEXTVIEW("PackageName"),               [](FUtf8StringBuilderBase& Out, const FCellRow& Row) { AppendCsvEscaped(Out, Row.Cell.CellPackage); } },
+		{ UTF8TEXTVIEW("DebugName"),                 [](FUtf8StringBuilderBase& Out, const FCellRow& Row) { AppendCsvEscaped(Out, FStringView(Row.Cell.DebugName)); } },
+		{ UTF8TEXTVIEW("GridName"),                  [](FUtf8StringBuilderBase& Out, const FCellRow& Row) { AppendCsvEscaped(Out, Row.Grid.Name); } },
+		{ UTF8TEXTVIEW("CellSize"),                  [](FUtf8StringBuilderBase& Out, const FCellRow& Row) { Out << Row.Grid.CellSize; } },
+		{ UTF8TEXTVIEW("LoadingRange"),              [](FUtf8StringBuilderBase& Out, const FCellRow& Row) { Out << Row.Grid.LoadingRange; } },
+		{ UTF8TEXTVIEW("IsSpatiallyLoaded"),         [](FUtf8StringBuilderBase& Out, const FCellRow& Row) { Out << (Row.Cell.bIsSpatiallyLoaded ? '1' : '0'); } },
+		{ UTF8TEXTVIEW("IsAlwaysLoaded"),            [](FUtf8StringBuilderBase& Out, const FCellRow& Row) { Out << (Row.Cell.bIsAlwaysLoaded ? '1' : '0'); } },
+		{ UTF8TEXTVIEW("IsHLOD"),                    [](FUtf8StringBuilderBase& Out, const FCellRow& Row) { Out << (Row.Cell.bIsHLOD ? '1' : '0'); } },
+		{ UTF8TEXTVIEW("NumDataLayers"),             [](FUtf8StringBuilderBase& Out, const FCellRow& Row) { Out << Row.Cell.DataLayers.Num(); } },
+		{ UTF8TEXTVIEW("DataLayers"),                [](FUtf8StringBuilderBase& Out, const FCellRow& Row) { AppendCsvEscaped(Out, Row.Cell.DataLayers, ';'); } },
+		{ UTF8TEXTVIEW("DataLayersInitiallyLoaded"), [](FUtf8StringBuilderBase& Out, const FCellRow& Row) { Out << (Row.Cell.bDataLayersInitiallyLoaded ? '1' : '0'); } },
+		{ UTF8TEXTVIEW("HasContentBundle"),          [](FUtf8StringBuilderBase& Out, const FCellRow& Row) { Out << (Row.Cell.ContentBundleID.IsValid() ? '1' : '0'); } },
+		{ UTF8TEXTVIEW("PosX"),                      [](FUtf8StringBuilderBase& Out, const FCellRow& Row) { Out << Row.Position.X; } },
+		{ UTF8TEXTVIEW("PosY"),                      [](FUtf8StringBuilderBase& Out, const FCellRow& Row) { Out << Row.Position.Y; } },
+		{ UTF8TEXTVIEW("PosZ"),                      [](FUtf8StringBuilderBase& Out, const FCellRow& Row) { Out << Row.Position.Z; } },
+		{ UTF8TEXTVIEW("BoundsMinX"),                [](FUtf8StringBuilderBase& Out, const FCellRow& Row) { Out << Row.Bounds.Min.X; } },
+		{ UTF8TEXTVIEW("BoundsMinY"),                [](FUtf8StringBuilderBase& Out, const FCellRow& Row) { Out << Row.Bounds.Min.Y; } },
+		{ UTF8TEXTVIEW("BoundsMinZ"),                [](FUtf8StringBuilderBase& Out, const FCellRow& Row) { Out << Row.Bounds.Min.Z; } },
+		{ UTF8TEXTVIEW("BoundsMaxX"),                [](FUtf8StringBuilderBase& Out, const FCellRow& Row) { Out << Row.Bounds.Max.X; } },
+		{ UTF8TEXTVIEW("BoundsMaxY"),                [](FUtf8StringBuilderBase& Out, const FCellRow& Row) { Out << Row.Bounds.Max.Y; } },
+		{ UTF8TEXTVIEW("BoundsMaxZ"),                [](FUtf8StringBuilderBase& Out, const FCellRow& Row) { Out << Row.Bounds.Max.Z; } }
+	};
+	constexpr int32 NumColumns = UE_ARRAY_COUNT(Columns);
+
+	// UTF-8 + Serialize rather than Ar.Logf, which casts each TCHAR to ANSI and corrupts non-ASCII.
+	TUtf8StringBuilder<4096> Line;
+	Line << UE::String::JoinBy(Columns, &FCellColumn::Header, ',') << '\n';
+	Ar.Serialize(Line.GetData(), Line.Len());
+
+	for (const FStreamingGrid& Grid : StreamingGrids)
+	{
+		for (const FStreamingCell& Cell : Grid.StreamingCells)
+		{
+			const FBox RowBounds = Cell.Bounds.IsValid ? Cell.Bounds : FBox(ForceInit);
+			const FCellRow Row{ Grid, Cell, RowBounds.GetCenter(), RowBounds };
+
+			Line.Reset();
+			for (int32 ColumnIndex = 0; ColumnIndex < NumColumns; ++ColumnIndex)
+			{
+				if (ColumnIndex > 0)
+				{
+					Line << ',';
+				}
+				Columns[ColumnIndex].Emit(Line, Row);
+			}
+			Line << '\n';
+			Ar.Serialize(Line.GetData(), Line.Len());
+		}
+	}
+}
 
 void FStreamingDescriptor::FStreamingActor::DumpStateLog(FHierarchicalLogArchive& Ar)
 {
@@ -126,7 +265,21 @@ bool FStreamingDescriptor::GenerateStreamingDescriptor(UWorld* InWorld, FStreami
 		FWorldPartitionUtils::FSimulateCookSessionParams Params;
 		Params.FilteredClasses = InParams.FilteredClasses;
 		FWorldPartitionUtils::FSimulateCookedSession SimulateCookedSession(InWorld, Params);
+
+		const bool bResult = BuildFromRuntimeHash(WorldPartition, OutStreamingDescriptor);
+		WorldPartition->FlushStreaming();
+		return bResult;
+	}
+
+	return false;
+}
+
+bool FStreamingDescriptor::BuildFromRuntimeHash(UWorldPartition* WorldPartition, FStreamingDescriptor& OutStreamingDescriptor)
+{
+	if (WorldPartition && WorldPartition->RuntimeHash)
+	{
 		UDataLayerManager* DataLayerManager = WorldPartition->GetDataLayerManager();
+		const EWorldPartitionDataLayersLogicOperator LogicOp = WorldPartition->GetDataLayersLogicOperator();
 		TMap<FName, FStreamingDescriptor::FStreamingGrid> StreamingGrids;
 
 		if (const UWorldPartitionRuntimeSpatialHash* RuntimeSpatialHash = Cast<UWorldPartitionRuntimeSpatialHash>(WorldPartition->RuntimeHash))
@@ -154,7 +307,7 @@ bool FStreamingDescriptor::GenerateStreamingDescriptor(UWorld* InWorld, FStreami
 				}
 			}
 
-			WorldPartition->RuntimeHash->ForEachStreamingCells([&StreamingGrids, DataLayerManager](const UWorldPartitionRuntimeCell* Cell)
+			WorldPartition->RuntimeHash->ForEachStreamingCells([&StreamingGrids, DataLayerManager, LogicOp](const UWorldPartitionRuntimeCell* Cell)
 			{
 				UWorldPartitionRuntimeCellDataSpatialHash* CellDataSpatialHash = CastChecked<UWorldPartitionRuntimeCellDataSpatialHash>(Cell->RuntimeCellData);
 				FStreamingDescriptor::FStreamingGrid& StreamingGrid = StreamingGrids.FindChecked(CellDataSpatialHash->GridName);
@@ -162,20 +315,14 @@ bool FStreamingDescriptor::GenerateStreamingDescriptor(UWorld* InWorld, FStreami
 				StreamingCell.Bounds = Cell->GetCellBounds();
 				StreamingCell.bIsAlwaysLoaded = Cell->IsAlwaysLoaded();
 				StreamingCell.bIsSpatiallyLoaded = Cell->IsSpatiallyLoaded();
+				StreamingCell.bIsHLOD = Cell->GetIsHLOD();
+				StreamingCell.ContentBundleID = Cell->GetContentBundleID();
 				StreamingCell.CellPackage = Cell->GetLevelPackageName();
+				StreamingCell.DebugName = Cell->GetDebugName();
 
 				StreamingCell.DataLayers = Cell->GetDataLayers();
 
-				if (DataLayerManager)
-				{
-					for (FName& DataLayerName : StreamingCell.DataLayers)
-					{
-						if (const UDataLayerInstance* DataLayerInstance = DataLayerManager->GetDataLayerInstanceFromName(DataLayerName))
-						{
-							DataLayerName = *DataLayerInstance->GetDataLayerShortName();
-						}
-					}
-				}
+				ResolveCellDataLayers(StreamingCell.DataLayers, DataLayerManager, LogicOp, StreamingCell.bDataLayersInitiallyLoaded);
 
 				const UWorldPartitionRuntimeLevelStreamingCell* LevelStreamingCell = CastChecked<const UWorldPartitionRuntimeLevelStreamingCell>(Cell);
 				const TArray<FWorldPartitionRuntimeCellObjectMapping>& CellPackages = LevelStreamingCell->GetPackages();
@@ -240,7 +387,7 @@ bool FStreamingDescriptor::GenerateStreamingDescriptor(UWorld* InWorld, FStreami
 					}
 				}
 
-				auto AddCells = [DataLayerManager, &StreamingGrid](const TArray<TObjectPtr<UWorldPartitionRuntimeCell>>& Cells)
+				auto AddCells = [DataLayerManager, LogicOp, &StreamingGrid](const TArray<TObjectPtr<UWorldPartitionRuntimeCell>>& Cells)
 				{
 					for (const TObjectPtr<UWorldPartitionRuntimeCell>& Cell : Cells)
 					{
@@ -249,19 +396,13 @@ bool FStreamingDescriptor::GenerateStreamingDescriptor(UWorld* InWorld, FStreami
 						StreamingCell.Bounds = Cell->GetCellBounds();
 						StreamingCell.bIsAlwaysLoaded = Cell->IsAlwaysLoaded();
 						StreamingCell.bIsSpatiallyLoaded = Cell->IsSpatiallyLoaded();
+						StreamingCell.bIsHLOD = Cell->GetIsHLOD();
+						StreamingCell.ContentBundleID = Cell->GetContentBundleID();
 						StreamingCell.DataLayers = Cell->GetDataLayers();
 						StreamingCell.CellPackage = Cell->GetLevelPackageName();
+						StreamingCell.DebugName = Cell->GetDebugName();
 
-						if (DataLayerManager)
-						{
-							for (FName& DataLayerName : StreamingCell.DataLayers)
-							{
-								if (const UDataLayerInstance* DataLayerInstance = DataLayerManager->GetDataLayerInstanceFromName(DataLayerName))
-								{
-									DataLayerName = *DataLayerInstance->GetDataLayerShortName();
-								}
-							}
-						}
+						ResolveCellDataLayers(StreamingCell.DataLayers, DataLayerManager, LogicOp, StreamingCell.bDataLayersInitiallyLoaded);
 
 						const UWorldPartitionRuntimeLevelStreamingCell* LevelStreamingCell = CastChecked<const UWorldPartitionRuntimeLevelStreamingCell>(Cell);
 						const TArray<FWorldPartitionRuntimeCellObjectMapping>& CellPackages = LevelStreamingCell->GetPackages();
@@ -289,8 +430,6 @@ bool FStreamingDescriptor::GenerateStreamingDescriptor(UWorld* InWorld, FStreami
 		}
 
 		StreamingGrids.GenerateValueArray(OutStreamingDescriptor.StreamingGrids);
-
-		WorldPartition->FlushStreaming();
 		return true;
 	}
 

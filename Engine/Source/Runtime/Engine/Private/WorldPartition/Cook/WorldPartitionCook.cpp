@@ -11,6 +11,48 @@
 #include "WorldPartition/Cook/WorldPartitionCookPackage.h"
 #include "WorldPartition/Cook/WorldPartitionCookPackageInterface.h"
 #include "WorldPartition/Cook/WorldPartitionCookPackageContextInterface.h"
+#include "WorldPartition/WorldPartitionStreamingDescriptor.h"
+#include "Engine/World.h"
+#include "HAL/FileManager.h"
+#include "HAL/IConsoleManager.h"
+#include "Misc/Paths.h"
+
+static FString GWorldPartitionExportStreamingCellsCSVDir;
+static FAutoConsoleVariableRef CVarWorldPartitionExportStreamingCellsCSVDir(
+	TEXT("wp.Cook.ExportStreamingCellsCSVDir"),
+	GWorldPartitionExportStreamingCellsCSVDir,
+	TEXT("When cooking, set to an output directory to emit <Dir>/<World>_cells.csv describing every generated runtime cell. Empty disables the export."));
+
+static void WriteCookStreamingCellsCsv(UWorldPartition* WorldPartition)
+{
+	using namespace UE::Private::WorldPartition;
+
+	if (GWorldPartitionExportStreamingCellsCSVDir.IsEmpty() || !IsRunningCookCommandlet() || WorldPartition == nullptr)
+	{
+		return;
+	}
+
+	const UWorld* World = WorldPartition->GetWorld();
+
+	FStreamingDescriptor Descriptor;
+	if (!FStreamingDescriptor::BuildFromRuntimeHash(WorldPartition, Descriptor))
+	{
+		UE_LOGF(LogWorldPartition, Warning, "Streaming cells export: no streaming descriptor for '%ls'; CSV not written.", *GetPathNameSafe(World));
+		return;
+	}
+
+	// Long package name, sanitized: short World->GetName() collides across maps/plugins sharing a name.
+	const FString WorldName = World ? FPaths::MakeValidFileName(World->GetPackage()->GetName(), TEXT('_')) : TEXT("World");
+	const FString CsvPath = GWorldPartitionExportStreamingCellsCSVDir / (WorldName + TEXT("_cells.csv"));
+	if (TUniquePtr<FArchive> Csv{ IFileManager::Get().CreateFileWriter(*CsvPath) })
+	{
+		Descriptor.WriteStreamingCellsCsv(*Csv);
+	}
+	else
+	{
+		UE_LOGF(LogWorldPartition, Warning, "Streaming cells export: could not create '%ls'.", *CsvPath);
+	}
+}
 
 void UWorldPartition::BeginCook(IWorldPartitionCookPackageContext& CookContext)
 {
@@ -24,6 +66,8 @@ void UWorldPartition::EndCook(IWorldPartitionCookPackageContext& CookContext)
 	OnEndCook.Broadcast(CookContext);
 
 	CookContext.UnregisterPackageCookPackageGenerator(this);
+
+	WriteCookStreamingCellsCsv(this);
 
 	FlushStreaming();
 }
