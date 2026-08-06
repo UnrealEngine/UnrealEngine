@@ -122,6 +122,9 @@ public:
 	static EVisibility GetRunTabProgressVisibility(const SModularTestRunTabs& Tabs, int32 EntryIndex);
 	static FText GetRunTabElapsedText(const SModularTestRunTabs& Tabs, int32 EntryIndex);
 
+	// Back-dates the dispatch stamp so elapsed assertions inject a wall time instead of waiting one out.
+	static void SetRunTabDispatchedAtSeconds(SModularTestRunTabs& Tabs, int32 EntryIndex, double DispatchedAtSeconds);
+
 	static bool CanCloseRunTab(const SModularTestRunTabs& Tabs, int32 EntryIndex);
 	static bool IsRunTabDockClosable(const SModularTestRunTabs& Tabs, int32 EntryIndex);
 	static void ClickCloseRunTab(SModularTestRunTabs& Tabs, int32 EntryIndex);

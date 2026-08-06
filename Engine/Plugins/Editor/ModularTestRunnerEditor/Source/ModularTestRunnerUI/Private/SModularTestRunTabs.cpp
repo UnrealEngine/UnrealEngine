@@ -271,6 +271,7 @@ void SModularTestRunTabs::AddRunTab(const FModularTestRunTabConfig& Config, cons
 
 	Entry->HeaderText = ModularTestRunTabs::Private::BuildRunTabHeaderText(Config);
 	Entry->LiveStartSeconds = FPlatformTime::Seconds();
+	Entry->DispatchedAtSeconds = Entry->LiveStartSeconds;
 
 	for (const ModularTestRunnerUICore::FRunManifestRow& Row : Entry->Manifest.Rows)
 	{
@@ -337,6 +338,7 @@ void SModularTestRunTabs::UpgradeQueuedTab(const FRunTabEntryRef& Entry, const F
 
 	Entry->HeaderText = ModularTestRunTabs::Private::BuildRunTabHeaderText(Config);
 	Entry->LiveStartSeconds = FPlatformTime::Seconds();
+	Entry->DispatchedAtSeconds = Entry->LiveStartSeconds;
 
 	for (const ModularTestRunnerUICore::FRunManifestRow& Row : Entry->Manifest.Rows)
 	{
@@ -2018,7 +2020,6 @@ void SModularTestRunTabs::FreezeLiveTab()
 		return;
 	}
 
-	LiveEntry->FrozenElapsedSeconds = FPlatformTime::Seconds() - LiveEntry->LiveStartSeconds;
 	LiveEntry->FrozenAtSeconds = FPlatformTime::Seconds();
 	LiveEntry->bIsLive = false;
 }
@@ -2554,8 +2555,9 @@ FText SModularTestRunTabs::GetRunTabElapsedText(FRunTabEntryRef Entry) const
 
 	if (!Entry->bIsLive)
 	{
-		// The executor times the run itself; the tab's own clock only stands in for a run that never reported a completion.
-		const double FinalSeconds = Entry->bHasTerminalOutcome ? Entry->TerminalDurationSeconds : Entry->FrozenElapsedSeconds;
+		// The reported span is this tab's own dispatch to its freeze; the executor's clock starts later and the live clock can adopt an earlier run's start.
+		const bool bOwnsDispatchStamp = Entry->DispatchedAtSeconds > 0.0;
+		const double FinalSeconds = bOwnsDispatchStamp ? Entry->FrozenAtSeconds - Entry->DispatchedAtSeconds : Entry->TerminalDurationSeconds;
 
 		return FText::FormatOrdered(LOCTEXT("RunTabTook", "Took {0}s"), FMath::RoundToInt32(FinalSeconds));
 	}

@@ -179,7 +179,7 @@ private:
 		// The last running snapshot this tab consumed; frozen tabs keep their final copy.
 		FModularTestLiveStatus LiveSnapshot;
 
-		// Stamped once at RunCompleted, so a sub-poll-gap run still reads the executor's own outcome and duration.
+		// Stamped once at RunCompleted; the duration only renders for an entry with no dispatch stamp of its own.
 		EModularTestPhaseOutcome TerminalOutcome = EModularTestPhaseOutcome::Completed;
 		double TerminalDurationSeconds = 0.0;
 		bool bHasTerminalOutcome = false;
@@ -221,9 +221,11 @@ private:
 		int32 CompletedPasses = 0;
 		FString PhaseDisplayName;
 		double LiveStartSeconds = 0.0;
-		double FrozenElapsedSeconds = 0.0;
 
-		// Bounds how long a frozen tab still accepts its own deferred reports; unset until the tab freezes.
+		// Start of the frozen tab's reported wall time; unlike the live clock it never adopts another run's start.
+		double DispatchedAtSeconds = 0.0;
+
+		// End of the frozen tab's reported wall time, and bounds how long it still accepts its own deferred reports.
 		double FrozenAtSeconds = 0.0;
 		bool bAdoptedRunStart = false;
 		bool bIsLive = true;

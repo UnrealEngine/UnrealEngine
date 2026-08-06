@@ -447,6 +447,11 @@ FText FModularTestRunTabsTestAccessor::GetRunTabElapsedText(const SModularTestRu
 	return Tabs.GetRunTabElapsedText(Tabs.RunTabEntries[EntryIndex]);
 }
 
+void FModularTestRunTabsTestAccessor::SetRunTabDispatchedAtSeconds(SModularTestRunTabs& Tabs, int32 EntryIndex, double DispatchedAtSeconds)
+{
+	Tabs.RunTabEntries[EntryIndex]->DispatchedAtSeconds = DispatchedAtSeconds;
+}
+
 bool FModularTestRunTabsTestAccessor::CanCloseRunTab(const SModularTestRunTabs& Tabs, int32 EntryIndex)
 {
 	return Tabs.CanCloseRunTab(Tabs.RunTabEntries[EntryIndex]);
@@ -4050,7 +4055,7 @@ void UModularTestRunnerUIWidgetSpec::Define()
 			const int32 LiveSeconds = FCString::Atoi(*LiveElapsed.RightChop(9));
 			TEST_ASSERT_TRUE(TEXT("The elapsed clock adopted the snapshot's run start"), LiveSeconds >= 99);
 
-			// The executor times the run itself, so its reported duration outranks the tab's own wall clock.
+			// The executor's clock starts at its first test, so its 42s must lose to the span the tab actually lived.
 			FModularTestPhaseEvent RunCompleted;
 			RunCompleted.Type = EModularTestPhaseEventType::RunCompleted;
 			RunCompleted.Outcome = EModularTestPhaseOutcome::Completed;
@@ -4058,7 +4063,37 @@ void UModularTestRunnerUIWidgetSpec::Define()
 			Tabs->RoutePhaseEvent(RunCompleted);
 
 			TEST_REQUIRE_FALSE(TEXT("The run completion froze the tab"), FModularTestRunTabsTestAccessor::IsRunTabLive(*Tabs, 0));
-			TEST_ASSERT_EQUAL_STRING(TEXT("A frozen tab reads the executor's own duration, not the adopted wall clock"), FModularTestRunTabsTestAccessor::GetRunTabElapsedText(*Tabs, 0).ToString(), TEXT("Took 42s"));
+			TEST_ASSERT_EQUAL_STRING(TEXT("A frozen tab reads the span it lived, not the executor's duration or the adopted run clock"), FModularTestRunTabsTestAccessor::GetRunTabElapsedText(*Tabs, 0).ToString(), TEXT("Took 0s"));
+		});
+
+		It(TEXT("Widget_RunTabs_TookCountsFromDispatchNotFirstTest"), [this]()
+		{
+			TEST_REQUIRE_TRUE(TEXT("FSlateApplication is initialized before hosting the run tabs"), FSlateApplication::IsInitialized());
+
+			const TSharedRef<SModularTestRunTabs> Tabs = SNew(SModularTestRunTabs)
+				.TestsContent()
+				[
+					SNew(STextBlock).Text(FText::FromString(TEXT("Tests content")))
+				];
+
+			FWidgetHost Host(Tabs);
+
+			Tabs->AddRunTab(MakeRunTabConfig());
+			TEST_REQUIRE_EQUAL_INT(TEXT("The run created its tab"), FModularTestRunTabsTestAccessor::GetRunTabCount(*Tabs), 1);
+
+			// The editor holds every interactive dispatch for a fixed wait before the first test; the injected gap stands in for it.
+			FModularTestRunTabsTestAccessor::SetRunTabDispatchedAtSeconds(*Tabs, 0, FPlatformTime::Seconds() - 5.0);
+
+			Tabs->UpdateLiveProgress(MakeRunningStatus(TEXT("RunTest"), 0.0, 0.0));
+
+			FModularTestPhaseEvent RunCompleted;
+			RunCompleted.Type = EModularTestPhaseEventType::RunCompleted;
+			RunCompleted.Outcome = EModularTestPhaseOutcome::Completed;
+			RunCompleted.DurationSeconds = 0.15;
+			Tabs->RoutePhaseEvent(RunCompleted);
+
+			TEST_REQUIRE_FALSE(TEXT("The run completion froze the tab"), FModularTestRunTabsTestAccessor::IsRunTabLive(*Tabs, 0));
+			TEST_ASSERT_EQUAL_STRING(TEXT("A rerun of fast tests reports the wall time from its dispatch"), FModularTestRunTabsTestAccessor::GetRunTabElapsedText(*Tabs, 0).ToString(), TEXT("Took 5s"));
 		});
 
 		It(TEXT("Widget_RunTabs_UnreportedFreezeStillReadsAWallClockDuration"), [this]()
@@ -4143,7 +4178,7 @@ void UModularTestRunnerUIWidgetSpec::Define()
 			TEST_ASSERT_TRUE(TEXT("The completion stamps an outcome to show"), FModularTestRunTabsTestAccessor::HasTerminalOutcome(*Tabs, 0));
 			TEST_ASSERT_TRUE(TEXT("The outcome badge is visible once stamped"), FModularTestRunTabsTestAccessor::GetRunTabOutcomeVisibility(*Tabs, 0) == EVisibility::Visible);
 			TEST_ASSERT_EQUAL_STRING(TEXT("The badge names the executor's outcome"), FModularTestRunTabsTestAccessor::GetRunTabOutcomeText(*Tabs, 0).ToString(), TEXT("Run cancelled"));
-			TEST_ASSERT_EQUAL_STRING(TEXT("The frozen tab reads the completion's duration"), FModularTestRunTabsTestAccessor::GetRunTabElapsedText(*Tabs, 0).ToString(), TEXT("Took 3s"));
+			TEST_ASSERT_EQUAL_STRING(TEXT("The frozen tab reads the span it lived, not the completion's duration"), FModularTestRunTabsTestAccessor::GetRunTabElapsedText(*Tabs, 0).ToString(), TEXT("Took 0s"));
 
 			ModularTestRunnerUICore::FRunTestState LateState;
 			LateState.BroadcastKey = TEXT("ModularTest.Plugin.Suite.AbsentTest");
