@@ -1136,8 +1136,6 @@ protected:
 	FOcclusionFeedback& OcclusionFeedback;
 	TSet<FPrimitiveOcclusionHistory, FPrimitiveOcclusionHistoryKeyFuncs>& PrimitiveOcclusionHistorySet;
 
-	/** Cached element ids into PrimitiveOcclusionHistorySet (see FSceneViewState::FOcclusion::HistoryElementIdCache). */
-	TArray<int32>& HistoryElementIdCache;
 	TArray<bool>* SubIsOccluded = nullptr;
 
 	const FScene& Scene;
@@ -1152,12 +1150,10 @@ protected:
 	const FGPUOcclusionState& OcclusionState;
 	const FVector ViewOrigin;
 	const uint32 OcclusionFrameCounter;
-	const int32 FeedbackVisibleTestPeriod;
 	const float PrimitiveProbablyVisibleTime;
 	const float CurrentRealTime;
 	const float NeverOcclusionTestDistanceSquared;
 	const bool bUseOcclusionFeedback;
-	const bool bHistoryIdCacheEnabled;
 	const bool bNewlyConsideredBBoxExpandActive;
 };
 

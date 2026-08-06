@@ -797,12 +797,6 @@ public:
 		/** Information about visibility/occlusion states in past frames for individual primitives. */
 		TSet<FPrimitiveOcclusionHistory, FPrimitiveOcclusionHistoryKeyFuncs> PrimitiveOcclusionHistorySet;
 
-		/**
-		 * Cached element ids into PrimitiveOcclusionHistorySet, indexed by packed scene primitive index
-		 * (SubQuery == 0 histories only), to avoid a hashed find per primitive per frame.
-		 */
-		TArray<int32> HistoryElementIdCache;
-
 		/** The last occlusion query of last frame to test in the following frame to block the GPU. */
 		TArray<FRHIRenderQuery*, TInlineAllocator<FOcclusionQueryHelpers::MaxBufferedOcclusionFrames> > LastOcclusionQueryArray;
 
