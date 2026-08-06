@@ -35,7 +35,7 @@ public:
 
 protected:
 	//~Begin FToolElementRegistrationArgs interface
-	virtual TSharedPtr<SWidget> GenerateWidget() override;
+	UE_API virtual TSharedPtr<SWidget> GenerateWidget() override;
 	//~End FToolElementRegistrationArgs interface
 
 	/** Builds the custom left-hand category column with wrapping text labels. */
