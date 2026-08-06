@@ -31,7 +31,8 @@
 
 #define LOCTEXT_NAMESPACE "UnrealUSDWrapper"
 
-static bool GPatchPlugInfoFilesAtStartup = false;
+// Temporarily set to true as it causes issues with some targets
+static bool GPatchPlugInfoFilesAtStartup = true;
 static FAutoConsoleVariableRef CVarPatchPlugInfoFilesAtStartup(
 	TEXT("USD.PatchPlugInfoFilesAtStartup"),
 	GPatchPlugInfoFilesAtStartup,
