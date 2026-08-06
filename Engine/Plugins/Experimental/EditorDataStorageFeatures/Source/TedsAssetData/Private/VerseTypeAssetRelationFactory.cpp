@@ -7,6 +7,7 @@
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "Elements/Interfaces/TypedElementQueryStorageInterfaces.h"
 #include "TedsAssetDataColumns.h"
+#include "TedsVerseTypeAssetRelations.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(VerseTypeAssetRelationFactory)
 
@@ -54,4 +55,11 @@ void UVerseTypeAssetRelationFactory::RegisterQueries(UE::Editor::DataStorage::IC
 				}
 			})
 		.Compile());
+
+	UE::Editor::AssetData::InitVerseTypeAssetRelations();
+}
+
+void UVerseTypeAssetRelationFactory::PreShutdown(UE::Editor::DataStorage::ICoreProvider& DataStorage)
+{
+	UE::Editor::AssetData::ShutdownVerseTypeAssetRelations();
 }

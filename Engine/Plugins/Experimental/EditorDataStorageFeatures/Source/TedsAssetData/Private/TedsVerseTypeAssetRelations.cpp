@@ -12,7 +12,6 @@
 #include "UObject/Class.h"
 #include "UObject/ObjectKey.h"
 #include "UObject/UObjectHash.h"
-#include "UObject/WeakObjectPtrTemplates.h"
 #include "VerseTypeAssetRelationFactory.h"
 #include "Elements/Columns/TedsTypeInfoColumns.h"
 
@@ -20,8 +19,7 @@ namespace UE::Editor::AssetData::Private
 {
 	struct FVerseTypeAssetRelationProvider
 	{
-		TWeakObjectPtr<const UClass> BaseType;
-		FObjectKey BaseTypeKey;
+		TObjectKey<const UClass> BaseTypeKey;
 		FVerseTypeAssetPathResolver Resolver;
 	};
 
@@ -56,24 +54,30 @@ namespace UE::Editor::AssetData::Private
 			return;
 		}
 
-		// If the asset row is already in TEDS, set the relation immediately instead of going through the resolve processor.
+		// If both rows are fully in TEDS, set the relation immediately instead of going through the resolve processor.
 		const RowHandle AssetRow = DataStorage.LookupMappedRow(AssetData::MappingDomain, FMapKeyView(AssetPath));
-		if (DataStorage.IsRowAvailable(AssetRow))
+		if (DataStorage.IsRowAssigned(TypeRow) && DataStorage.IsRowAssigned(AssetRow))
 		{
 			const RowHandle ExistingObject = DataStorage.GetRelationObject(RelationType, TypeRow);
-			if (ExistingObject != AssetRow)
+			if (ExistingObject == AssetRow)
 			{
-				// Drop any stale relation before creating the new one.
-				if (DataStorage.IsRowAvailable(ExistingObject))
-				{
-					DataStorage.DestroyRelation(RelationType, TypeRow, ExistingObject);
-				}
-				DataStorage.CreateRelation(RelationType, TypeRow, AssetRow);
+				// Drop any pending resolve for an outdated path so it can't overwrite the relation.
+				DataStorage.RemoveColumn<FUnresolvedVerseTypeAssetColumn>(TypeRow);
+				return;
 			}
 
-			// Drop any pending resolve for an outdated path so it can't overwrite the relation set above.
-			DataStorage.RemoveColumn<FUnresolvedVerseTypeAssetColumn>(TypeRow);
-			return;
+			// Drop any stale relation before creating the new one.
+			if (DataStorage.IsRowAvailable(ExistingObject))
+			{
+				DataStorage.DestroyRelation(RelationType, TypeRow, ExistingObject);
+			}
+
+			if (DataStorage.CreateRelation(RelationType, TypeRow, AssetRow) != InvalidRowHandle)
+			{
+				// Drop any pending resolve for an outdated path so it can't overwrite the relation just set.
+				DataStorage.RemoveColumn<FUnresolvedVerseTypeAssetColumn>(TypeRow);
+				return;
+			}
 		}
 
 		// Add to the resolve processor queue.
@@ -83,7 +87,7 @@ namespace UE::Editor::AssetData::Private
 	static void UpdateRelationsForProvider(UE::Editor::DataStorage::ICoreProvider& DataStorage,
 		UE::Editor::DataStorage::RelationTypeHandle RelationType, const FVerseTypeAssetRelationProvider& Provider)
 	{
-		const UClass* BaseType = Provider.BaseType.Get();
+		const UClass* BaseType = Provider.BaseTypeKey.ResolveObjectPtr();
 		if (!BaseType)
 		{
 			return;
@@ -139,8 +143,7 @@ namespace UE::Editor::AssetData
 
 		// Update from a local copy rather than a reference into Providers
 		Private::FVerseTypeAssetRelationProvider Provider;
-		Provider.BaseType = BaseType;
-		Provider.BaseTypeKey = FObjectKey(BaseType);
+		Provider.BaseTypeKey = BaseType;
 		Provider.Resolver = MoveTemp(Resolver);
 		State.Providers.Add(Provider);
 
@@ -150,8 +153,8 @@ namespace UE::Editor::AssetData
 
 	void UnregisterVerseTypeAssetRelationProvider(TNotNull<const UClass*> BaseType)
 	{
-		// Match on the object key rather than the weak pointer so entries are still removed after the class has been garbage collected.
-		const FObjectKey BaseTypeKey(BaseType);
+		// The object key still compares equal after the class has been garbage collected.
+		const TObjectKey<const UClass> BaseTypeKey(BaseType);
 		Private::FVerseTypeAssetRelationState::Get().Providers.RemoveAll(
 			[BaseTypeKey](const Private::FVerseTypeAssetRelationProvider& Provider)
 			{

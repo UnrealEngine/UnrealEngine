@@ -30,4 +30,5 @@ class UVerseTypeAssetRelationFactory final : public UEditorDataStorageFactory
 public:
 	virtual void RegisterHierarchies(UE::Editor::DataStorage::ICoreProvider& DataStorage) override;
 	virtual void RegisterQueries(UE::Editor::DataStorage::ICoreProvider& DataStorage) override;
+	virtual void PreShutdown(UE::Editor::DataStorage::ICoreProvider& DataStorage) override;
 };
