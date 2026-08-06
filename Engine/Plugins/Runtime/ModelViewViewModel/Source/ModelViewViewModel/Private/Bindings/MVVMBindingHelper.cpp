@@ -24,6 +24,29 @@ namespace UE::MVVM::BindingHelper
 		static const FName NAME_BlueprintSetter = "BlueprintSetter";
 
 
+		// FBlueprintMetadata lives in the editor only BlueprintGraph module, so the keys are duplicated here.
+		bool HasWildcardContainerParam(const UFunction* InFunction)
+		{
+			if (InFunction == nullptr)
+			{
+				return false;
+			}
+
+#if WITH_METADATA
+			static const FName NAME_ArrayParm = "ArrayParm";
+			static const FName NAME_SetParam = "SetParam";
+			static const FName NAME_MapParam = "MapParam";
+
+			return InFunction->HasMetaData(NAME_ArrayParm)
+				|| InFunction->HasMetaData(NAME_SetParam)
+				|| InFunction->HasMetaData(NAME_MapParam);
+#else
+			// Without metadata we cannot tell. Conversion functions are always classified at edit time.
+			return false;
+#endif // WITH_METADATA
+		}
+
+
 		bool IsValidCommon(const UFunction* InFunction)
 		{
 			bool bResult = InFunction != nullptr
@@ -130,6 +153,12 @@ namespace UE::MVVM::BindingHelper
 
 	bool IsValidForSimpleRuntimeConversion(const UFunction* InFunction)
 	{
+		// A CustomThunk reads its container from the caller's bytecode, which the simple ProcessEvent path does not provide. Needs a wrapper graph.
+		if (Private::HasWildcardContainerParam(InFunction))
+		{
+			return false;
+		}
+
 		if (Private::IsValidCommon(InFunction)
 			&& (InFunction->HasAllFunctionFlags(FUNC_Static) || InFunction->HasAllFunctionFlags(FUNC_Const | FUNC_BlueprintPure))
 			&& InFunction->NumParms <= 2)

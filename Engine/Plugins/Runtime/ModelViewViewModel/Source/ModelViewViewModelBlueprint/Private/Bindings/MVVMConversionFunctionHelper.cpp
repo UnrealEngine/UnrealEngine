@@ -15,8 +15,10 @@
 #include "MVVMWidgetBlueprintExtension_View.h"
 #include "UObject/MetaData.h"
 
+#include "EdGraphSchema_K2.h"
 #include "K2Node_BaseAsyncTask.h"
 #include "K2Node_BreakStruct.h"
+#include "K2Node_CallArrayFunction.h"
 #include "K2Node_CallFunction.h"
 #include "K2Node_Event.h"
 #include "K2Node_FunctionEntry.h"
@@ -1315,8 +1317,14 @@ FCreateGraphResult CreateGraph(UBlueprint* Blueprint, FName GraphName, const UFu
 	
 	UK2Node_CallFunction* CallFunctionNode = nullptr;
 	{
+		// Wildcard array functions need the array node to retype the container pin, like the function spawner does.
+		const bool bHasArrayPointerParms = FunctionToWrap->HasMetaData(FBlueprintMetadata::MD_ArrayParam);
+		const TSubclassOf<UK2Node_CallFunction> NodeClass = bHasArrayPointerParms
+			? UK2Node_CallArrayFunction::StaticClass()
+			: UK2Node_CallFunction::StaticClass();
+
 		FGraphNodeCreator<UK2Node_CallFunction> CallFunctionCreator(*NewGraph.FunctionGraph);
-		CallFunctionNode = CallFunctionCreator.CreateNode();
+		CallFunctionNode = CallFunctionCreator.CreateNode(true, NodeClass);
 		CallFunctionNode->SetFromFunction(FunctionToWrap);
 		CallFunctionNode->NodePosX = 0;
 		CallFunctionCreator.Finalize();
