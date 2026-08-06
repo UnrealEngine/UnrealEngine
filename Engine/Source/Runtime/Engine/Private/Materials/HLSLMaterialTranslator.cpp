@@ -8340,26 +8340,9 @@ void FHLSLMaterialTranslator::UseSceneTextureId(ESceneTextureId SceneTextureId, 
 
 	if (bNeedsGBuffer)
 	{
-		const bool bMobilePlatform = IsMobilePlatform(Platform);
-		
-		if ((bMobilePlatform && !IsMobileDeferredShadingEnabled(Platform)) || 
-			(!bMobilePlatform && IsForwardShadingEnabled(Platform)))
+		if (!IsMobilePlatform(Platform) && IsForwardShadingEnabled(Platform))
 		{
 			Errorf(TEXT("GBuffer scene textures not available with forward shading (platform id %d)."), Platform);
-		}
-		
-		// Post-process can't access memoryless GBuffer on mobile
-		if (bMobilePlatform && (!IsMobileDeferredShadingEnabled(Platform) || MobileAllowFramebufferFetch(Platform)))
-		{
-			if (Material->GetMaterialDomain() == MD_PostProcess)
-			{
-				Errorf(TEXT("GBuffer scene textures not available in post-processing with mobile shading (platform id %d)."), Platform);
-			}
-
-			if (Material->IsMobileSeparateTranslucencyEnabled())
-			{
-				Errorf(TEXT("GBuffer scene textures not available for separate translucency with mobile shading (platform id %d)."), Platform);
-			}
 		}
 	}
 
