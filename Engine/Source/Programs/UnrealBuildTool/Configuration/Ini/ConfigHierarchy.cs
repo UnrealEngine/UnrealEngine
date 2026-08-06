@@ -457,6 +457,42 @@ namespace UnrealBuildTool
 		}
 
 		/// <summary>
+		/// Gets a map (UE <c>TMap&lt;FString, FString&gt;</c>) associated with the specified key, parsed from the
+		/// inline map format (eg. <c>(("Key1","Value1"),("Key2","Value2"))</c>). Simplifies reading config TMap
+		/// properties
+		/// </summary>
+		/// <param name="SectionName">Section name</param>
+		/// <param name="KeyName">Key name</param>
+		/// <param name="Value">On success, receives the parsed key/value pairs (with quotes trimmed)</param>
+		/// <returns>True if the key exists and every value line could be parsed as a map</returns>
+		public bool TryGetValue(string SectionName, string KeyName, [NotNullWhen(true)] out Dictionary<string, string>? Value)
+		{
+			IReadOnlyList<string>? Lines;
+			if (!TryGetValues(SectionName, KeyName, out Lines) || Lines.Count == 0)
+			{
+				Value = null;
+				return false;
+			}
+
+			Dictionary<string, string> Map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+			foreach (string Line in Lines)
+			{
+				if (!TryParseAsMap(Line, out Dictionary<string, string>? LineMap))
+				{
+					Value = null;
+					return false;
+				}
+				foreach (KeyValuePair<string, string> Pair in LineMap)
+				{
+					Map[Pair.Key] = Pair.Value;
+				}
+			}
+
+			Value = Map;
+			return true;
+		}
+
+		/// <summary>
 		/// Gets all values associated with the specified key
 		/// </summary>
 		/// <param name="SectionName">Section where the key is located</param>
