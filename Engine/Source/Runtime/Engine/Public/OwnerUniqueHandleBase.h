@@ -169,7 +169,7 @@ protected:
 		static_assert(!TIsDerivedFrom<TDefaulted, UWorld>::Value,                                \
 			#OwnerType " derives from UWorld. Worlds are per-process. "                          \
 			"Use FGloballyUniqueHandleBase.");                                                   \
-		ensureMsgf(!IsValid() || Owner.IsValid(),                                                \
+		ensureMsgf(!IsValid() || !Owner.IsExplicitlyNull(),                                      \
 			TEXT("%s has valid counter but null Owner. Did a PostReplicated* path forget "       \
 				 "to call SetOwner on this handle?"), TEXT(#HandleType));                        \
 		return Cast<TDefaulted>(Owner.Get());                                                    \
