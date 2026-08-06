@@ -11,6 +11,10 @@
 
 namespace UE::IoStoreInsights
 {
+	// Value of FPendingRequest::CreateActivityIndex when the pending activity was never opened, or has already been closed.
+	// Zero is a valid activity index, so it cannot serve as the sentinel.
+	static constexpr uint64 InvalidActivityIndex = MAX_uint64;
+
 	FIoStoreInsightsAnalyzer::FIoStoreInsightsAnalyzer(TraceServices::IAnalysisSession& InSession, FIoStoreInsightsProvider& InIoStoreProvider)
 		: Session(InSession)
 		, Provider(InIoStoreProvider)
@@ -23,12 +27,13 @@ namespace UE::IoStoreInsights
 	{
 		Trace::IAnalyzer::FInterfaceBuilder& Builder = Context.InterfaceBuilder;
 
-		Builder.RouteEvent(RouteId_BackendName,      "IoStore",  "BackendName");
-		Builder.RouteEvent(RouteId_RequestCreate,    "IoStore",  "RequestCreate");
-		Builder.RouteEvent(RouteId_RequestStarted,   "IoStore",  "RequestStarted");
-		Builder.RouteEvent(RouteId_RequestCompleted, "IoStore",  "RequestCompleted");
-		Builder.RouteEvent(RouteId_RequestFailed,    "IoStore",  "RequestFailed");
-		Builder.RouteEvent(RouteId_PackageMapping,   "Package",  "PackageMapping");
+		Builder.RouteEvent(RouteId_BackendName,       "IoStore",  "BackendName");
+		Builder.RouteEvent(RouteId_RequestCreate,     "IoStore",  "RequestCreate");
+		Builder.RouteEvent(RouteId_RequestStarted,    "IoStore",  "RequestStarted");
+		Builder.RouteEvent(RouteId_RequestCompleted,  "IoStore",  "RequestCompleted");
+		Builder.RouteEvent(RouteId_RequestFailed,     "IoStore",  "RequestFailed");
+		Builder.RouteEvent(RouteId_RequestUnresolved, "IoStore",  "RequestUnresolved");
+		Builder.RouteEvent(RouteId_PackageMapping,    "Package",  "PackageMapping");
 	}
 
 
@@ -66,20 +71,18 @@ namespace UE::IoStoreInsights
 				const uint32 ChunkIdHash   = EventData.GetValue<uint32>("ChunkIdHash");
 				const uint8 ChunkType      = EventData.GetValue<uint8>("ChunkType");
 				const uint32 ThreadId      = Context.ThreadInfo.GetId();
-				if (!ActiveRequestsMap.Contains(RequestHandle))
-				{
-					FString PackageName, ExtraTag;
-					uint64 PackageId;
-					GetPackageDetailFromMetadata(Context, ThreadId, PackageName, ExtraTag, PackageId);
-					uint32 IoStoreRequestIndex = Provider.GetIoStoreRequestIndex(ChunkIdHash, ChunkType, Offset, Size, CallstackId, PackageId, *PackageName, *ExtraTag);
+				// FIoRequestImpl instances are pool-allocated and there is no destroy event, so a handle can be
+				// reused while a stale entry is still mapped. Retire the stale request rather than dropping the
+				// new one, whose reads would otherwise be attributed to the previous request's package.
+				CloseRequest(RequestHandle, 0, true, Time);
 
-					uint64 ActivityIndex = Provider.BeginIoStoreActivity(IoStoreRequestIndex, EIoStoreActivityType::Request_Pending, ThreadId, 0, Time);
-					ActiveRequestsMap.Emplace( RequestHandle, {IoStoreRequestIndex, ActivityIndex} );
-				}
-				else
-				{
-					//IOSTORETRACE_WARNING("RequestCreate: Request already started!");
-				}
+				FString PackageName, ExtraTag;
+				uint64 PackageId = 0;
+				GetPackageDetailFromMetadata(Context, ThreadId, PackageName, ExtraTag, PackageId);
+				const uint32 IoStoreRequestIndex = Provider.GetIoStoreRequestIndex(ChunkIdHash, ChunkType, Offset, Size, CallstackId, PackageId, *PackageName, *ExtraTag);
+
+				const uint64 ActivityIndex = Provider.BeginIoStoreActivity(IoStoreRequestIndex, EIoStoreActivityType::Request_Pending, ThreadId, 0, Time);
+				ActiveRequestsMap.Emplace( RequestHandle, {IoStoreRequestIndex, ActivityIndex} );
 			}
 			break;
 
@@ -95,12 +98,7 @@ namespace UE::IoStoreInsights
 				const uint64 Size			= 0;
 				const bool bFailed			= true;
 
-				if (const FPendingActivity* FindRead = ActiveReadsMap.Find(RequestHandle))
-				{
-					Provider.EndIoStoreActivity(FindRead->IoStoreRequestIndex, FindRead->ActivityIndex, Size, bFailed, Time);
-					ActiveReadsMap.Remove(RequestHandle);
-				}
-				ActiveRequestsMap.Remove(RequestHandle); // note: we don't have a separate "request destroy", so clean everything up once it has been read
+				CloseRequest(RequestHandle, Size, bFailed, Time);
 			}
 			break;
 
@@ -114,15 +112,16 @@ namespace UE::IoStoreInsights
 				const uint64 BackendHandle = EventData.GetValue<uint64>("BackendHandle");
 				const uint32 ThreadId      = Context.ThreadInfo.GetId();
 			
-				const FPendingRequest* Request = ActiveRequestsMap.Find(RequestHandle);
+				FPendingRequest* Request = ActiveRequestsMap.Find(RequestHandle);
 				if (Request == nullptr)
 				{
 					//IOSTORETRACE_WARNING("RequestStarted: request was not created!");
-					Request = &ActiveRequestsMap.Emplace( RequestHandle, {Provider.GetUnknownIoStoreRequestIndex(), 0} );
+					Request = &ActiveRequestsMap.Emplace( RequestHandle, {Provider.GetUnknownIoStoreRequestIndex(), InvalidActivityIndex} );
 				}
-				else
+				else if (Request->CreateActivityIndex != InvalidActivityIndex)
 				{
 					Provider.EndIoStoreActivity(Request->IoStoreRequestIndex, Request->CreateActivityIndex, 0, false, Time);
+					Request->CreateActivityIndex = InvalidActivityIndex;
 				}
 
 				uint64 ReadIndex = Provider.BeginIoStoreActivity(Request->IoStoreRequestIndex, EIoStoreActivityType::Request_Read, ThreadId, BackendHandle, Time);
@@ -143,17 +142,7 @@ namespace UE::IoStoreInsights
 				const uint64 RequestHandle = EventData.GetValue<uint64>("RequestHandle");
 				const uint64 Size          = bFailed ? 0 : EventData.GetValue<uint64>("Size");
 
-				const FPendingActivity* FindRead = ActiveReadsMap.Find(RequestHandle);
-				if (FindRead)
-				{
-					Provider.EndIoStoreActivity(FindRead->IoStoreRequestIndex, FindRead->ActivityIndex, Size, bFailed, Time);
-					ActiveReadsMap.Remove(RequestHandle);
-					ActiveRequestsMap.Remove(RequestHandle); // note: we don't have a separate "request destroy", so clean everything up once it has been read
-				}
-				else
-				{
-					//IOSTORETRACE_WARNING("RequestCompleted: RequestStarted not traced!");
-				}
+				CloseRequest(RequestHandle, Size, bFailed, Time);
 			}
 			break;
 
@@ -175,6 +164,27 @@ namespace UE::IoStoreInsights
 
 		}
 		return true;
+	}
+
+
+
+	void FIoStoreInsightsAnalyzer::CloseRequest(uint64 RequestHandle, uint64 Size, bool bFailed, double Time)
+	{
+		if (const FPendingActivity* Read = ActiveReadsMap.Find(RequestHandle))
+		{
+			Provider.EndIoStoreActivity(Read->IoStoreRequestIndex, Read->ActivityIndex, Size, bFailed, Time);
+			ActiveReadsMap.Remove(RequestHandle);
+		}
+		else if (const FPendingRequest* Request = ActiveRequestsMap.Find(RequestHandle))
+		{
+			// Never started, so the pending activity is still open and would otherwise run to infinity.
+			if (Request->CreateActivityIndex != InvalidActivityIndex)
+			{
+				Provider.EndIoStoreActivity(Request->IoStoreRequestIndex, Request->CreateActivityIndex, Size, bFailed, Time);
+			}
+		}
+
+		ActiveRequestsMap.Remove(RequestHandle);
 	}
 
 
@@ -223,6 +233,11 @@ namespace UE::IoStoreInsights
 			MetadataTypes[2].Init(MetadataProvider, PendingMetadata, TEXT("IoStoreTag"));
 		}
 
+		// Metadata is enumerated innermost scope first, so the first hit for each type is the most specific one and each
+		// type is consumed once matched. An enclosing scope must not overwrite it: FAsyncPackage2::StartLoading issues
+		// an imported package's read while the importing package's own PackageId scope is still live, and that outer
+		// scope names the importer.
+
 		// find the asset metadata associated with the current thread callstack
 		const TraceServices::IDefinitionProvider* DefinitionProvider = TraceServices::ReadDefinitionProvider(Session);
 		if (MetadataId != TraceServices::IMetadataProvider::InvalidMetadataId && DefinitionProvider && PendingMetadata > 0)
@@ -241,6 +256,7 @@ namespace UE::IoStoreInsights
 						{
 							OutPackageName = PackageName->Display;
 						}
+						MetadataTypes[0].Schema = nullptr;
 						PendingMetadata--;
 					}
 					else if (Type == MetadataTypes[1].MetadataType && MetadataTypes[1].Schema) // PackageId metadata
@@ -252,6 +268,7 @@ namespace UE::IoStoreInsights
 						{
 							OutPackageId = *PackageId;
 						}
+						MetadataTypes[1].Schema = nullptr;
 						PendingMetadata--;
 					}
 					else if (Type == MetadataTypes[2].MetadataType && MetadataTypes[2].Schema) // IoStoreTag metadata
@@ -265,6 +282,7 @@ namespace UE::IoStoreInsights
 							OutExtraTag = TagName->Display;
 						}
 
+						MetadataTypes[2].Schema = nullptr;
 						PendingMetadata--;
 					}
 					return (PendingMetadata > 0);

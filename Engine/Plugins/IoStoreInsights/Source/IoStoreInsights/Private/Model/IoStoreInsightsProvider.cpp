@@ -85,7 +85,7 @@ namespace UE::IoStoreInsights
 		else
 		{
 			IoStoreActivity.BackendName = TEXT("(Unknown)");
-			TArray<FIoStoreActivity*> PendingBackendNameItems = PendingBackendNameMap.FindOrAdd(BackendHandle);
+			TArray<FIoStoreActivity*>& PendingBackendNameItems = PendingBackendNameMap.FindOrAdd(BackendHandle);
 			PendingBackendNameItems.Add(&IoStoreActivity);
 		}
 		

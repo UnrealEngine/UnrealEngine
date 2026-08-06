@@ -25,6 +25,9 @@ namespace UE::IoStoreInsights
 	private:
 		bool GetPackageDetailFromMetadata( const FOnEventContext& Context, uint32 ThreadId, FString& OutPackageName, FString& OutExtraTag, uint64& OutPackageId ) const;
 
+		/** Ends whichever activity is still open for RequestHandle and unmaps it. Safe to call for an unmapped handle. */
+		void CloseRequest(uint64 RequestHandle, uint64 Size, bool bFailed, double Time);
+
 		enum : uint16
 		{
 			RouteId_BackendName,
