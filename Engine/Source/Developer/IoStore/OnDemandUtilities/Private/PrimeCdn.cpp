@@ -8,7 +8,6 @@
 #include "IO/Serialization/OnDemandContainerToc.h"
 #include "Misc/Paths.h"
 #include "Misc/PathViews.h"
-#include "Misc/FileHelper.h"
 #include "S3/S3Client.h"
 #include "UploadQueue.h"
 #include "Ssl.h"
@@ -19,7 +18,6 @@ namespace UE::IoStore::Tool
 struct FPrimeParams
 {
 	FString TocPath;
-	FString LKGPath;
 	FString ServiceUrl;
 	FString CredentialsFile;
 	FString CredentialsFileKeyName;
@@ -44,10 +42,8 @@ FPrimeParams BuildPrimeParams(const FContext& Context)
 	Ret.CredentialsFile             = Context.Get<FStringView>(TEXT("-CredentialsFile"),				Ret.CredentialsFile);
 	Ret.CredentialsFileKeyName      = Context.Get<FStringView>(TEXT("-CredentialsFileKeyName"),			Ret.CredentialsFileKeyName);
 	Ret.AccessKey                   = Context.Get<FStringView>(TEXT("-AccessKey"),						Ret.AccessKey);
-	Ret.LKGPath                     = Context.Get<FStringView>(TEXT("-ReadLKGFrom"),					Ret.LKGPath);
 	Ret.MaxConcurrentDownloads		= Context.Get<int32>(TEXT("-MaxConcurrentDownloads"),				Ret.MaxConcurrentDownloads);
 	Ret.RequestRangeSize			= Context.Get<int32>(TEXT("-RequestRangeSize"),						Ret.RequestRangeSize);
-	
 
 	return Ret;
 }
@@ -138,32 +134,14 @@ static void PrimeContainer(const UE::IoStore::Serialization::V2::FOnDemandTocRea
 	}
 }
 
-FIoStatus PrimeCdn(const FPrimeParams& Params)
+TIoStatusOr<FPrimeResult> PrimeCdn(const FPrimeParams& Params)
 {
+	FPrimeResult Result = { .Success = false };
+
 	FS3ClientConfig ClientConfig;
 	ClientConfig.ServiceUrl = Params.ServiceUrl;
 
-	std::atomic_int32_t PrimedCount { 0 };
-
-	FString TocPath = Params.TocPath;
-	if (!Params.LKGPath.IsEmpty())
-	{
-		FString LKG;
-		if (!FFileHelper::LoadFileToString(LKG, *Params.LKGPath) || LKG.IsEmpty())
-		{
-			UE_LOGF(LogIoStoreOnDemand, Error, "Failed to read resolved LKG build version");
-			return FIoStatus(EIoErrorCode::FileNotOpen, TEXT("Failed to read resolved LKG file"));
-		}
-
-		LKG.TrimStartAndEndInline();
-		if (TocPath.Contains(TEXT("LKG")))
-		{
-			const int32 NumReplaced = TocPath.ReplaceInline(TEXT("LKG"), *LKG, ESearchCase::CaseSensitive);
-			UE_LOGF(LogIoStoreOnDemand, Display, "Resolved LKG -> '%ls' (%d substitution(s)); priming from '%ls'", *LKG, NumReplaced, *TocPath);
-		}
-	}
-
-	TArray<UE::IoStore::Serialization::V2::FOnDemandTocReader> TocReaders = GetTocFiles(TocPath);
+	TArray<UE::IoStore::Serialization::V2::FOnDemandTocReader> TocReaders = GetTocFiles(Params.TocPath);
 	if (TocReaders.IsEmpty())
 	{
 		UE_LOGF(LogIoStoreOnDemand, Error, "Failed to find container TOC files under '%ls'", *Params.TocPath);
@@ -191,7 +169,7 @@ FIoStatus PrimeCdn(const FPrimeParams& Params)
 
 	FS3Client Client(ClientConfig, Credentials);
 
-	auto DownloadCallback = [&PrimedCount, RequestRangeSize = Params.RequestRangeSize](FS3Client& InClient, const FString& Bucket, const FTransferQueue::FQueueEntry& Entry) -> bool
+	auto DownloadCallback = [RequestRangeSize = Params.RequestRangeSize](FS3Client& InClient, const FString& Bucket, const FTransferQueue::FQueueEntry& Entry) -> bool
 	{
 		FS3GetObjectResponse Response = InClient.GetObjectRange(FS3GetObjectRequest{ TEXT(""), Entry.Key }, 0, RequestRangeSize);
 		if (!Response.IsOk())
@@ -202,8 +180,6 @@ FIoStatus PrimeCdn(const FPrimeParams& Params)
 			return false;
 		}
 
-		PrimedCount++;
-
 		return true;
 	};
 
@@ -212,16 +188,14 @@ FIoStatus PrimeCdn(const FPrimeParams& Params)
 	for (auto& Reader : TocReaders)
 	{
 		PrimeContainer(Reader, Client, Params, PrimeQueue);
+
+		if (!PrimeQueue.Flush())
+		{
+			return FIoStatus(EIoErrorCode::WriteError, TEXT("Failed to download chunks"));
+		}
 	}
 
-	if (!PrimeQueue.Flush())
-	{
-		return FIoStatus(EIoErrorCode::WriteError, TEXT("Failed to download chunks"));
-	}
-
-	UE_LOGF(LogIoStoreOnDemand, Display, "Priming finished. Primed %d iochunks/ioparts", PrimedCount.load());
-
-	return FIoStatus::Ok;
+	return Result;
 }
 
 static int32 PrimeCdnCommandEntry(const FContext& Context)
@@ -230,12 +204,7 @@ static int32 PrimeCdnCommandEntry(const FContext& Context)
 
 	FPrimeParams Params = BuildPrimeParams(Context);
 
-	const FIoStatus Status = PrimeCdn(Params);
-	if (!Status.IsOk())
-	{
-		FString Reason = Status.ToString();
-		Context.Abort(*Reason);
-	}
+	TIoStatusOr<FPrimeResult> Result = PrimeCdn(Params);
 
 	return 0;
 }
@@ -251,7 +220,6 @@ static FCommand PrimeCdnCommand(
 		TArgument<FStringView>(TEXT("-ServiceUrl"),				TEXT("URL to the S3 instance to upload to")),
 		TArgument<int32>(TEXT("-MaxConcurrentDownloads"),		TEXT("Number of downloads to run concurrently")),
 		TArgument<int32>(TEXT("-RequestRangeSize"),				TEXT("Size of a HTTP GET request range")),
-		TArgument<FStringView>(TEXT("-ReadLKGFrom"),			TEXT("Path to the resolved LKG CL file")),
 		S3Arguments
 	}
 );
