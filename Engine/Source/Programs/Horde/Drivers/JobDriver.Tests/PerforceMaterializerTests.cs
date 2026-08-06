@@ -354,6 +354,131 @@ public class PerforceMaterializerTests : BasePerforceFixtureTest
 	}
 
 	[TestMethod]
+	public async Task Sync_EdgeSwitch_StreamViewChanged_ShouldSyncMissingFiles_Async()
+	{
+		// Regression: when the stream view changed (a new share/import path appeared) and the agent moves
+		// to a different edge server, the blanket "p4 sync -k @oldCL" flush claims the new edge already has
+		// every file in the CURRENT view - including paths whose files were never physically synced. The
+		// final sync then skips those files. The fix must clear the have records for unrecognised view
+		// paths so the final sync restores them, without wiping or full-resyncing the workspace.
+		//
+		// COVERAGE NOTE: this sets StreamView = null, which exercises only the upgrade/no-previous-view
+		// fallback branch (!havePreviousView). The current-vs-previous view diff (import @CL changed,
+		// pinned<->unpinned, new pinned/unpinned import, removed path) is NOT covered here - the FooMain
+		// fixture has no @CL imports, so those branches can't be driven without an import-bearing fixture
+		// stream. Pin extraction / precedence / hash stability are covered by the ParseIncludeEntries_*
+		// and ComputeStreamViewHash_* unit tests below. TODO: add an import-bearing fixture to cover the
+		// remaining reconciliation branches end-to-end.
+		CancellationToken ct = CancellationToken.None;
+		using PerforceMaterializer pm = CreatePm(PerforceSnapshot.FooMain);
+
+		// Sync to CL 9 and finalize so state (incl. the stream view) is persisted.
+		await pm.SyncAsync(9, -1, new SyncOptions { RemoveUntracked = false }, ct);
+		PerforceSnapshot.GetSnapshot().GetStream(PerforceSnapshot.FooMain).GetWorkspace(9).AssertDepotFiles(pm.SyncDir.FullName);
+		await pm.FinalizeAsync(ct);
+
+		// Untracked marker to prove the workspace is not wiped.
+		string markerPath = Path.Join(pm.SyncDir.FullName, "_new_path_marker.txt");
+		await File.WriteAllTextAsync(markerPath, "marker", ct);
+
+		// Simulate a view path the new edge has never physically synced: delete a tracked file from disk
+		// while the (stale) have table still claims it is present.
+		string relativePath = PerforceSnapshot.GetSnapshot().GetStream(PerforceSnapshot.FooMain).GetWorkspace(9).Files.First().Path;
+		string missingFile = Path.Join(pm.SyncDir.FullName, relativePath);
+		Assert.IsTrue(File.Exists(missingFile));
+		File.SetAttributes(missingFile, FileAttributes.Normal); // Perforce syncs files read-only on Windows; clear before delete
+		File.Delete(missingFile);
+
+		// Tamper State.json: edge-server switch (new client) + a stale view hash with no recorded view, so
+		// the materializer cannot account for the path and must clear its have records before the final sync.
+		PerforceMaterializer.State? state = await pm.LoadStateForTestAsync(ct);
+		Assert.IsNotNull(state);
+		state = state with { Client = "Horde+PM+FAKE+id+fakeEdge", StreamView = null, StreamViewHash = "stale-force-view-change" };
+		string stateFilePath = Path.Join(pm.BaseDir.FullName, "State.json");
+		await File.WriteAllTextAsync(stateFilePath, JsonSerializer.Serialize(state, new JsonSerializerOptions { WriteIndented = true }), ct);
+
+		// Re-sync to the same CL across the simulated edge switch.
+		await pm.SyncAsync(9, -1, new SyncOptions { RemoveUntracked = false }, ct);
+
+		// The missing file must be restored (previously skipped due to have-table poisoning) and the
+		// workspace must not have been wiped.
+		Assert.IsTrue(File.Exists(missingFile), "File for the unrecognised view path should be re-synced after the edge switch");
+		Assert.IsTrue(File.Exists(markerPath), "Workspace should not be wiped on edge switch");
+
+		File.Delete(markerPath);
+		PerforceSnapshot.GetSnapshot().GetStream(PerforceSnapshot.FooMain).GetWorkspace(9).AssertDepotFiles(pm.SyncDir.FullName);
+	}
+
+	[TestMethod]
+	public async Task Sync_EdgeSwitch_PureUpgradeOldState_TrustsFlush_NoMassResync_Async()
+	{
+		// Rollout safety (the deliberate counterpart to the test above). On the FIRST post-deploy edge
+		// switch on a machine still holding OLD-format state - no StreamViewHash AND no StreamView, because
+		// this build is the first to write them - there is NO prior view baseline to diff against. The
+		// materializer must NOT clear have records for every view path: doing so would make the final sync
+		// re-download the ENTIRE workspace, across the whole fleet at once. Instead it trusts the blanket
+		// "p4 sync -k @oldCL" flush and records a new-format baseline for next time.
+		//
+		// This is the same setup as Sync_EdgeSwitch_StreamViewChanged_ShouldSyncMissingFiles_Async, with one
+		// difference: there the tampered StreamViewHash is a non-empty STALE value (a *detected* change, so
+		// have records are cleared and the missing file is restored); here it is NULL (a pure upgrade, no
+		// signal of change), so have records are left intact and the deleted file is intentionally NOT
+		// restored. The opposite outcomes pin down the detectedRealViewChange gate.
+		CancellationToken ct = CancellationToken.None;
+		LogCapture log = new(LoggerFactory.CreateLogger("PM"));
+		using PerforceMaterializer pm = CreatePm(PerforceSnapshot.FooMain, logger: log);
+
+		// Sync to CL 9 and finalize so state is persisted.
+		await pm.SyncAsync(9, -1, new SyncOptions { RemoveUntracked = false }, ct);
+		PerforceSnapshot.GetSnapshot().GetStream(PerforceSnapshot.FooMain).GetWorkspace(9).AssertDepotFiles(pm.SyncDir.FullName);
+		await pm.FinalizeAsync(ct);
+
+		// Untracked marker to prove the workspace is not wiped.
+		string markerPath = Path.Join(pm.SyncDir.FullName, "_pure_upgrade_marker.txt");
+		await File.WriteAllTextAsync(markerPath, "marker", ct);
+
+		// Delete a tracked file from disk while the (stale) have table still claims it is present.
+		string relativePath = PerforceSnapshot.GetSnapshot().GetStream(PerforceSnapshot.FooMain).GetWorkspace(9).Files.First().Path;
+		string missingFile = Path.Join(pm.SyncDir.FullName, relativePath);
+		Assert.IsTrue(File.Exists(missingFile));
+		File.SetAttributes(missingFile, FileAttributes.Normal); // Perforce syncs files read-only on Windows; clear before delete
+		File.Delete(missingFile);
+
+		// Tamper State.json into the OLD pre-view format: edge-server switch (new client) AND no view
+		// baseline at all - StreamView null AND StreamViewHash null. This is the pure-upgrade case.
+		PerforceMaterializer.State? state = await pm.LoadStateForTestAsync(ct);
+		Assert.IsNotNull(state);
+		state = state with { Client = "Horde+PM+FAKE+id+fakeEdge", StreamView = null, StreamViewHash = null, ImportsWithCLs = null };
+		string stateFilePath = Path.Join(pm.BaseDir.FullName, "State.json");
+		await File.WriteAllTextAsync(stateFilePath, JsonSerializer.Serialize(state, new JsonSerializerOptions { WriteIndented = true }), ct);
+
+		log.Messages.Clear(); // isolate the upgrade re-sync below
+
+		// Re-sync to the same CL across the simulated edge switch on old-format state.
+		await pm.SyncAsync(9, -1, new SyncOptions { RemoveUntracked = false }, ct);
+
+		// It must have taken the "trust the flush" upgrade branch and cleared NO have records.
+		Assert.IsTrue(log.Messages.Any(m => m.Contains("trusting flush", StringComparison.Ordinal)),
+			"Pure-upgrade edge switch should log that it trusts the flush instead of clearing have records");
+		Assert.IsFalse(log.Messages.Any(m => m.Contains("#none", StringComparison.Ordinal)),
+			"Pure-upgrade edge switch must NOT issue any 'sync -k #none' have-clear (that would force a fleet-wide re-sync)");
+
+		// Because have records were left intact, the deleted file is intentionally NOT restored - this is
+		// the trade-off that avoids the mass re-sync (contrast the detected-change test above).
+		Assert.IsFalse(File.Exists(missingFile),
+			"Pure-upgrade edge switch should trust the flush and NOT re-download the deleted file");
+
+		// Workspace not wiped, and a new-format baseline is now persisted so the NEXT edge switch reconciles precisely.
+		Assert.IsTrue(File.Exists(markerPath), "Workspace should not be wiped on edge switch");
+		PerforceMaterializer.State? after = await pm.LoadStateForTestAsync(ct);
+		Assert.IsNotNull(after);
+		Assert.IsFalse(string.IsNullOrEmpty(after!.StreamViewHash), "New-format StreamViewHash should be recorded after the upgrade sync");
+		Assert.IsNotNull(after.StreamView, "New-format StreamView should be recorded after the upgrade sync");
+
+		File.Delete(markerPath);
+	}
+
+	[TestMethod]
 	[DataRow(true, DisplayName = "Fresh sync")]
 	[DataRow(false, DisplayName = "Subsequent sync")]
 	public async Task Finalize_AlwaysRunsClean_Async(bool isFreshSync)
@@ -561,6 +686,7 @@ public class PerforceMaterializerTests : BasePerforceFixtureTest
 
 		// Marker file should still exist — workspace was not wiped because state was Clean
 		Assert.IsTrue(File.Exists(markerPath));
+		File.Delete(markerPath); // remove the untracked marker before comparing the depot file set
 		PerforceSnapshot.GetSnapshot().GetStream(PerforceSnapshot.FooMain).GetWorkspace(5).AssertDepotFiles(pm.SyncDir.FullName);
 	}
 
@@ -586,6 +712,94 @@ public class PerforceMaterializerTests : BasePerforceFixtureTest
 		Assert.AreEqual(0, state.ShelvedChangelist);
 		Assert.AreEqual(PerforceMaterializer.TransactionStatus.Clean, state.Status);
 		PerforceSnapshot.GetSnapshot().GetStream(PerforceSnapshot.FooMain).GetWorkspace(9).AssertDepotFiles(pm.SyncDir.FullName);
+	}
+
+	// ---------------------------------------------------------------------------------------------
+	// Standalone unit tests for the stream-view reconciliation helpers. These don't drive a sync, so
+	// they validate the import-pin parsing, last-match-wins precedence, and view-hash stability that
+	// the edge-switch reconciliation depends on - coverage the integration tests can't reach with the
+	// current import-less fixture streams.
+	// ---------------------------------------------------------------------------------------------
+
+	[TestMethod]
+	public void ParseIncludeEntries_ExtractsPinsAndSkipsExclusions()
+	{
+		using PerforceMaterializer pm = CreatePm(PerforceSnapshot.FooMain);
+
+		// Real "p4 stream -o -v" format: depot SOURCE (left, with optional @CL) -> stream-RELATIVE target.
+		List<string> view =
+		[
+			"//Foo/Main/... ...",                          // unpinned share
+			"//UE5/Release/...@12345 Engine/Release/...",  // pinned import
+			"-//UE5/Main/Secret/... Engine/Secret/...",    // exclusion - must be skipped
+		];
+
+		List<(string SyncPath, long? PinnedCl)> entries = pm.ParseIncludeEntriesForTest(view);
+
+		// The syncable path is the SOURCE depot path (with any @CL stripped), NOT the relative target.
+		Assert.AreEqual(2, entries.Count, "Exclusion lines must be skipped");
+		Assert.AreEqual("//Foo/Main/...", entries[0].SyncPath);
+		Assert.IsNull(entries[0].PinnedCl, "Unpinned share should have no pin");
+		Assert.AreEqual("//UE5/Release/...", entries[1].SyncPath, "Sync path is the source depot path, @CL stripped");
+		Assert.AreEqual(12345L, entries[1].PinnedCl, "Pinned import @CL should be extracted");
+	}
+
+	[TestMethod]
+	public void ParseIncludeEntries_HandlesChangelistsAboveIntMax()
+	{
+		using PerforceMaterializer pm = CreatePm(PerforceSnapshot.FooMain);
+		const long BigCl = 5_000_000_000L; // > int.MaxValue (~2.1B)
+
+		List<(string SyncPath, long? PinnedCl)> entries =
+			pm.ParseIncludeEntriesForTest([$"//UE5/Big/...@{BigCl} Engine/Big/..."]);
+
+		Assert.AreEqual(1, entries.Count);
+		Assert.AreEqual("//UE5/Big/...", entries[0].SyncPath);
+		Assert.AreEqual(BigCl, entries[0].PinnedCl, "Changelists above int.MaxValue must not be silently dropped");
+	}
+
+	[TestMethod]
+	public void ParseIncludeEntries_TreatsNonNumericRevSpecAsUnpinned()
+	{
+		using PerforceMaterializer pm = CreatePm(PerforceSnapshot.FooMain);
+
+		List<(string SyncPath, long? PinnedCl)> entries =
+			pm.ParseIncludeEntriesForTest(["//UE5/Lib/...@ReleaseLabel Engine/Lib/..."]);
+
+		Assert.AreEqual(1, entries.Count);
+		Assert.AreEqual("//UE5/Lib/...", entries[0].SyncPath, "Revision spec stripped from the source path");
+		Assert.IsNull(entries[0].PinnedCl, "A non-numeric @label revspec is not a CL pin");
+	}
+
+	[TestMethod]
+	public void ToLastWinsMap_UsesLastMatchPrecedence()
+	{
+		// Perforce view semantics are last-match-wins: the later pinned entry must override the
+		// earlier unpinned one for the same target path.
+		List<(string SyncPath, long? PinnedCl)> entries =
+		[
+			("//Foo/Main/Lib/...", null),
+			("//Foo/Main/Lib/...", 500L),
+		];
+
+		Dictionary<string, long?> map = PerforceMaterializer.ToLastWinsMap(entries);
+
+		Assert.AreEqual(1, map.Count);
+		Assert.AreEqual(500L, map["//Foo/Main/Lib/..."], "Last matching entry must win");
+	}
+
+	[TestMethod]
+	public void ComputeStreamViewHash_ChangesWhenImportPinChanges()
+	{
+		List<string> viewA = ["//UE5/Lib/...@100 Engine/Lib/..."];
+		List<string> viewB = ["//UE5/Lib/...@200 Engine/Lib/..."];
+
+		string hashA = PerforceMaterializer.ComputeStreamViewHash(viewA);
+		string hashB = PerforceMaterializer.ComputeStreamViewHash(viewB);
+
+		Assert.AreNotEqual(hashA, hashB, "Changing an import @CL must change the view hash");
+		Assert.AreEqual(hashA, PerforceMaterializer.ComputeStreamViewHash(viewA), "Hash must be stable for identical input");
+		Assert.AreEqual(string.Empty, PerforceMaterializer.ComputeStreamViewHash(null), "Null view hashes to empty");
 	}
 
 	private PerforceMaterializer CreatePm(string stream, string? dataDir = null, string? identifier = "pmTest", string[]? view = null, ILogger? logger = null)

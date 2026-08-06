@@ -2,6 +2,7 @@
 
 using System.Collections.Specialized;
 using System.Diagnostics;
+using System.Text;
 using System.Text.Json;
 using System.Web;
 using EpicGames.Core;
@@ -130,6 +131,17 @@ public sealed class PerforceMaterializer : IWorkspaceMaterializer
 	internal enum TransactionStatus { Clean = 0, Dirty = 1 }
 
 	internal record WorkspaceFile(string ClientFile, string LocalFile);
+	// Changelist is a long: Perforce changelist numbers can exceed int.MaxValue (~2.1B) in large depots.
+	internal record ImportWithCL(string ClientPath, long Changelist);
+	// NOTE: ImportsWithCLs / StreamViewHash / StreamView were added as *optional* trailing fields
+	// WITHOUT bumping CurrentStateVersion. This is deliberate so that an upgrade from older state does
+	// not trip the version check and force a full workspace wipe. Consequences to be aware of:
+	//  - Upgrade (old JSON -> new binary): the new fields deserialize to null; the "null StreamViewHash
+	//    => treat view as changed" guard below keeps that conservative.
+	//  - Rollback (new JSON -> older binary): the extra properties are silently ignored and dropped on
+	//    the next save; the Version field still reads 2, so there is no rollback signal. Forward-only
+	//    rollout is assumed. If that assumption ever changes, bump the version and treat v2 as
+	//    "view-unknown" (reconcile) rather than dirty.
 	internal record State(
 		int Version,
 		TransactionStatus Status,
@@ -138,7 +150,10 @@ public sealed class PerforceMaterializer : IWorkspaceMaterializer
 		string Stream,
 		int Changelist,
 		int ShelvedChangelist,
-		List<WorkspaceFile> DirtyFiles);
+		List<WorkspaceFile> DirtyFiles,
+		List<ImportWithCL>? ImportsWithCLs = null,
+		string? StreamViewHash = null,
+		List<string>? StreamView = null);
 	
 	/// <inheritdoc/>
 	public DirectoryReference SyncDir { get; }
@@ -283,15 +298,45 @@ public sealed class PerforceMaterializer : IWorkspaceMaterializer
 		State? state = await LoadStateAsync(cancellationToken);
 		_isFreshSync = state == null;
 
+		// Check if stream view or imports changed
+		// Note: On upgrade from old state (no hash), conservatively assume view HAS changed to force a sync
+		// ComputeStreamViewHash parses the view, which can throw on a malformed line. A parse failure must
+		// NOT abort the sync (this runs on EVERY sync, not just edge switches) - fall back to "treat as
+		// changed" + a normal final sync. currentViewParseFailed also disables the destructive removed-path
+		// cleanup below: if we couldn't parse the current view, an empty parse result must never be read as
+		// "every path was removed" (which would delete the whole workspace).
+		string currentViewHash = string.Empty;
+		bool currentViewParseFailed = false;
+		try
+		{
+			currentViewHash = ComputeStreamViewHash();
+		}
+		catch (Exception ex)
+		{
+			_logger.LogWarning(ex, "Failed to parse current stream view for hashing; treating view as changed and relying on the final sync");
+			currentViewParseFailed = true;
+		}
+		bool streamViewChanged = currentViewParseFailed || string.IsNullOrEmpty(state?.StreamViewHash) || state.StreamViewHash != currentViewHash;
+		// True only when we had a prior hash that ACTUALLY differs - i.e. a change we detected - versus a
+		// pure upgrade where streamViewChanged is true only because there is no baseline hash yet. Used to
+		// avoid a fleet-wide re-sync on the first post-deploy edge switch (see the !havePreviousView branch).
+		bool detectedRealViewChange = !currentViewParseFailed && !string.IsNullOrEmpty(state?.StreamViewHash) && state.StreamViewHash != currentViewHash;
+
 		// Check if only the client name changed (edge server switch scenario)
-		// In this case, don't mark as dirty - the existing flush + sync will handle it correctly
+		// In this case, don't mark as dirty - the flush + smart import handling will take care of it
+		// CRITICAL: Even if view changed, we can handle it without marking dirty
 		bool isClientNameChange = state != null
 			&& state.Version == CurrentStateVersion
 			&& state.Status != TransactionStatus.Dirty
 			&& state.Identifier == Identifier
 			&& state.Stream == _options.AgentWorkspace.Stream
 			&& state.Client != _perforceSettings!.ClientName
-			&& state.Changelist != -1;
+			&& state.Changelist != -1
+			// No active shelf. The no-shelf sentinel is -1 (tests pass shelveChangeNum -1; the proto3
+			// PreflightChange defaults to 0), so both -1 and 0 mean "no shelf". Using == 0 would treat a
+			// no-shelf sync (persisted -1) as shelved, fail this clause, and wipe the workspace on edge
+			// switch. Only a real shelf (> 0) should stay off the flush path.
+			&& state.ShelvedChangelist <= 0;
  
 		bool isDirty = state == null
 			|| state.Version != CurrentStateVersion
@@ -301,7 +346,7 @@ public sealed class PerforceMaterializer : IWorkspaceMaterializer
 			|| (!isClientNameChange && state.Client != _perforceSettings!.ClientName)
 			|| state.Changelist == -1;
 		
-		_logger.LogInformation("Status: {Status}\nVersion: {PrevVersion} -> {Version}\nClient: {PrevClient} -> {Client}\nIdentifier: {PrevId} -> {Id}\nStream: {PrevStream} -> {Stream}\nCL: {PrevCl} -> {Cl}\nShelve: {PrevShelve} -> {Shelve}\nDirty: {Dirty}",
+		_logger.LogInformation("Status: {Status}\nVersion: {PrevVersion} -> {Version}\nClient: {PrevClient} -> {Client}\nIdentifier: {PrevId} -> {Id}\nStream: {PrevStream} -> {Stream}\nCL: {PrevCl} -> {Cl}\nShelve: {PrevShelve} -> {Shelve}\nView Changed: {ViewChanged}\nDirty: {Dirty}",
 			state?.Status,
 			state?.Version,
 			CurrentStateVersion,
@@ -310,8 +355,16 @@ public sealed class PerforceMaterializer : IWorkspaceMaterializer
 			state?.Stream, _options.AgentWorkspace.Stream,
 			state?.Changelist, changeNum,
 			state?.ShelvedChangelist, shelveChangeNum,
+			streamViewChanged,
 			isDirty);
-		
+
+		if (streamViewChanged)
+		{
+			_logger.LogInformation("Stream view changed (hash: {PrevHash} -> {NewHash}) - will handle via smart sync",
+				state?.StreamViewHash is { Length: > 0 } prevHash ? prevHash.Substring(0, Math.Min(8, prevHash.Length)) : "null",
+				currentViewHash.Substring(0, Math.Min(8, currentViewHash.Length)));
+		}
+
 		if (isDirty)
 		{
 			using TelemetrySpan deleteSpan = _tracer.StartActiveSpan($"{nameof(PerforceMaterializer)}.{nameof(SyncAsync)}.Delete");
@@ -346,12 +399,231 @@ public sealed class PerforceMaterializer : IWorkspaceMaterializer
 		_perforceWithClient = await PerforceConnection.CreateAsync(_perforceSettings, _logger);
 		await RevertInternalAsync(_perforceWithClient, cancellationToken);
 
+		// Track import errors to prevent skipping final sync if imports failed
+		List<string> importErrors = [];
+
+		// Set when a reconcile branch only CLEARS have records (sync -k #none) and relies on the
+		// final sync to re-fetch. If that happens we must never take the canSkipFinalSync shortcut,
+		// regardless of how streamViewChanged was computed.
+		bool reconcileDeferredToFinalSync = false;
+
 		if ((clientWasCreated || isClientNameChange) && !isDirty && state != null)
 		{
 			using TelemetrySpan deleteSpan = _tracer.StartActiveSpan($"{nameof(PerforceMaterializer)}.{nameof(SyncAsync)}.Flush");
 			using ILoggerProgress status = _logger.BeginProgressScope($"Flushing client to CL {state.Changelist} (p4 sync -k)");
 			Stopwatch flushTimer = Stopwatch.StartNew();
+
+			// Flush main workspace to the old CL
 			await _perforceWithClient.SyncQuietAsync(EpicGames.Perforce.SyncOptions.KeepWorkspaceFiles, -1, $"@{state.Changelist}", cancellationToken);
+
+			// Reconcile the stream view against what was previously synced.
+			// The blanket "p4 sync -k" above told the new edge it already has every file in the CURRENT
+			// view at the old CL. That is wrong for any path added to the view (or whose import @CL
+			// changed) since the last sync: those files are not physically present, so we must correct
+			// the have table / fetch only the affected delta - never re-sync the unchanged bulk.
+			//
+			// Parse the current view defensively: PerforceViewMap.Parse throws on a malformed line, and
+			// a parse failure must not abort the whole sync. On failure, treat the view as changed and
+			// let the (always-run) final sync sort it out.
+			List<(string SyncPath, long? PinnedCl)> currentEntriesRaw;
+			try
+			{
+				currentEntriesRaw = ParseIncludeEntries(_streamView);
+			}
+			catch (Exception ex)
+			{
+				_logger.LogWarning(ex, "Failed to parse current stream view; treating as changed and relying on the final sync");
+				currentEntriesRaw = [];
+				streamViewChanged = true;
+				currentViewParseFailed = true; // never let an empty parse result drive removed-path deletion
+			}
+
+			// Previous view: prefer the full view captured in state. Older state files predate the
+			// StreamView field; fall back to the @CL imports we did capture so the (huge) root import
+			// still delta-syncs, and refresh unpinned paths defensively below. state.StreamView is
+			// persisted/disk data, so guard its parse too.
+			bool havePreviousView = state.StreamView is { Count: > 0 };
+			IEnumerable<(string SyncPath, long? PinnedCl)> previousList;
+			try
+			{
+				previousList = havePreviousView
+					? ParseIncludeEntries(state.StreamView)
+					: (state.ImportsWithCLs ?? new List<ImportWithCL>()).Select(x => (SyncPath: x.ClientPath, PinnedCl: (long?)x.Changelist));
+			}
+			catch (Exception ex)
+			{
+				_logger.LogWarning(ex, "Failed to parse previous stream view from state; treating view as changed");
+				previousList = [];
+				havePreviousView = false;
+				streamViewChanged = true;
+			}
+
+			// Perforce view semantics are last-match-wins: when a path appears more than once the LAST
+			// entry takes precedence (a naive First() would pick the overridden entry and select the
+			// wrong reconcile branch).
+			Dictionary<string, long?> previousEntries = ToLastWinsMap(previousList);
+
+			// Collapse duplicate current paths the same way so each syncable path is reconciled once,
+			// with last-match-wins precedence consistent with previousEntries.
+			List<(string SyncPath, long? PinnedCl)> currentEntries = currentEntriesRaw
+				.GroupBy(x => x.SyncPath, StringComparer.OrdinalIgnoreCase)
+				.Select(g => (SyncPath: g.Key, PinnedCl: g.Last().PinnedCl))
+				.ToList();
+
+			if (currentEntries.Count > 0)
+			{
+				_logger.LogInformation("Reconciling {Count} stream view path(s) after flush", currentEntries.Count);
+
+				foreach ((string syncPath, long? currentCl) in currentEntries)
+				{
+					try
+					{
+						if (previousEntries.TryGetValue(syncPath, out long? previousCl))
+						{
+							// Unchanged (previousCl == currentCl): the blanket flush already corrected the
+							// have table - nothing to do.
+							if (previousCl != currentCl && previousCl != null && currentCl != null)
+							{
+								// Import CL changed - correct the have table to the old CL then sync the delta
+								_logger.LogInformation("  Import CL changed: {Path} @{PrevCL} -> @{NewCL}", syncPath, previousCl, currentCl);
+								await _perforceWithClient.SyncQuietAsync(EpicGames.Perforce.SyncOptions.KeepWorkspaceFiles, -1, $"{syncPath}@{previousCl}", cancellationToken);
+
+								List<SyncSummaryRecord> syncSummaries = await _perforceWithClient.SyncQuietAsync(
+									EpicGames.Perforce.SyncOptions.None, -1, _options.SyncThreads, _options.SyncBatch, _options.SyncBatchSize,
+									-1, -1, $"{syncPath}@{currentCl}", cancellationToken);
+								_logger.LogInformation("    Synced {FileCount} file(s)", syncSummaries.Sum(x => x.TotalFileCount));
+							}
+							else if (previousCl != currentCl)
+							{
+								// Pinned <-> unpinned transition - clear the have records; the final sync
+								// re-fetches at the correct revision for the current view.
+								_logger.LogInformation("  Import pin changed: {Path} @{PrevCL} -> @{NewCL} (p4 sync -k #none)", syncPath, previousCl, currentCl);
+								await _perforceWithClient.SyncQuietAsync(EpicGames.Perforce.SyncOptions.KeepWorkspaceFiles, -1, $"{syncPath}#none", cancellationToken);
+								reconcileDeferredToFinalSync = true;
+							}
+						}
+						else if (!havePreviousView)
+						{
+							// No previous view to diff against. Two sub-cases:
+							//
+							//  - PURE UPGRADE (no prior hash either): this build is the first to write
+							//    StreamView/StreamViewHash, so streamViewChanged is true only by assumption, not
+							//    because we detected a change. Clearing have here would fire "sync -k #none" for
+							//    EVERY view path - including the large root engine import - and the final sync
+							//    would re-download the entire view. On a fleet whose first post-deploy operation
+							//    is an edge switch, that is a mass re-sync across many machines at once. We have
+							//    no signal that any path actually changed, so trust the blanket "sync -k @oldCL"
+							//    flush above (it correctly claims everything previously synced); the new-format
+							//    state written this run gives the NEXT edge switch full delta info. Trade-off: a
+							//    brand-new view path added at the exact moment of this first upgrade edge switch
+							//    is picked up on the next view-changing sync rather than now - a rare, self-
+							//    correcting corner, deliberately preferred over a fleet-wide re-download.
+							//
+							//  - DETECTED CHANGE, NO DETAIL (prior hash present and differs, but no view list):
+							//    we know the view changed but can't diff per-path, so conservatively clear this
+							//    path and let the final sync refetch. (In production SaveStateAsync always writes
+							//    hash + view together, so this only arises from intermediate/hand-written state.)
+							if (detectedRealViewChange)
+							{
+								_logger.LogInformation("  Untracked path (view change detected, no per-path detail): {Path} (p4 sync -k #none; fetched by final sync)", syncPath);
+								await _perforceWithClient.SyncQuietAsync(EpicGames.Perforce.SyncOptions.KeepWorkspaceFiles, -1, $"{syncPath}#none", cancellationToken);
+								reconcileDeferredToFinalSync = true;
+							}
+							else
+							{
+								_logger.LogInformation("  Upgrade (no previous view, no prior hash) for {Path}: trusting flush, not clearing have records to avoid mass re-sync", syncPath);
+							}
+						}
+						else if (currentCl != null)
+						{
+							// Newly-added pinned import - force sync just this path (ignores the poisoned have table)
+							_logger.LogInformation("  New import: {Path} @{CL} (force syncing)", syncPath, currentCl);
+							List<SyncSummaryRecord> syncSummaries = await _perforceWithClient.SyncQuietAsync(
+								EpicGames.Perforce.SyncOptions.Force, -1, _options.SyncThreads, _options.SyncBatch, _options.SyncBatchSize,
+								-1, -1, $"{syncPath}@{currentCl}", cancellationToken);
+							_logger.LogInformation("    Synced {FileCount} file(s)", syncSummaries.Sum(x => x.TotalFileCount));
+						}
+						else
+						{
+							// Newly-added unpinned share/import - clear the poisoned have records (no transfer);
+							// the final sync fetches exactly this path at the target changelist.
+							_logger.LogInformation("  New path: {Path} (p4 sync -k #none; fetched by final sync)", syncPath);
+							await _perforceWithClient.SyncQuietAsync(EpicGames.Perforce.SyncOptions.KeepWorkspaceFiles, -1, $"{syncPath}#none", cancellationToken);
+							reconcileDeferredToFinalSync = true;
+						}
+					}
+					catch (OperationCanceledException)
+					{
+						// Cancellation must abort promptly, not be downgraded to a logged import error.
+						throw;
+					}
+					catch (Exception ex)
+					{
+						string errorMsg = $"Failed to reconcile view path {syncPath}: {ex.Message}";
+						_logger.LogError(ex, "  Failed to reconcile view path {SyncPath}", syncPath);
+						importErrors.Add(errorMsg);
+						// Continue processing remaining paths
+					}
+				}
+			}
+
+			// Handle removed paths - sync them to #none to remove stale files. This runs even when the
+			// current view is genuinely empty (every path removed), so it must NOT be nested under the
+			// currentEntries.Count > 0 guard above.
+			//
+			// Act only when we have the FULL previous view AND the current view actually parsed. Two guards:
+			//  - !currentViewParseFailed: if the current view failed to parse, currentEntries is empty NOT
+			//    because paths were removed but because we couldn't read them. Treating that as "all paths
+			//    removed" and issuing a non -k "#none" sync per path would PHYSICALLY DELETE the whole
+			//    workspace. Never delete on a parse failure - rely on the final sync instead.
+			//  - havePreviousView: in the upgrade fallback previousEntries was rebuilt from pinned imports
+			//    alone, so a path missing from the current view may be an uncaptured share, not a removal.
+			if (havePreviousView && !currentViewParseFailed)
+			{
+				HashSet<string> currentSyncPaths = new(currentEntries.Select(x => x.SyncPath), StringComparer.OrdinalIgnoreCase);
+				List<string> removedPaths = previousEntries.Keys.Where(x => !currentSyncPaths.Contains(x)).ToList();
+				if (removedPaths.Count > 0)
+				{
+					_logger.LogInformation("Processing {Count} removed view path(s)", removedPaths.Count);
+					foreach (string removed in removedPaths)
+					{
+						try
+						{
+							_logger.LogInformation("  Removing path: {Path} (syncing to #none)", removed);
+							List<SyncSummaryRecord> syncSummaries = await _perforceWithClient.SyncQuietAsync(
+								EpicGames.Perforce.SyncOptions.None, -1, _options.SyncThreads, _options.SyncBatch, _options.SyncBatchSize,
+								-1, -1, $"{removed}#none", cancellationToken);
+							_logger.LogInformation("    Removed {FileCount} file(s)", syncSummaries.Sum(x => x.TotalFileCount));
+						}
+						catch (OperationCanceledException)
+						{
+							throw;
+						}
+						catch (Exception ex)
+						{
+							string errorMsg = $"Failed to remove view path {removed}: {ex.Message}";
+							_logger.LogError(ex, "  Failed to remove view path {RemovedPath}", removed);
+							importErrors.Add(errorMsg);
+							// Continue processing remaining paths
+						}
+					}
+				}
+			}
+			else if (currentViewParseFailed && previousEntries.Count > 0)
+			{
+				_logger.LogWarning("Skipping removed-path cleanup: current stream view failed to parse - not deleting any files (final sync will reconcile)");
+			}
+			else if (previousEntries.Count > 0)
+			{
+				_logger.LogInformation("Skipping removed-path cleanup: previous stream view not fully known (upgrade from old state)");
+			}
+
+			// Report any reconciliation errors but don't fail the entire sync
+			if (importErrors.Count > 0)
+			{
+				_logger.LogWarning("Completed view reconciliation with {ErrorCount} error(s). Continuing with main sync.", importErrors.Count);
+			}
+
 			status.Progress = $"({flushTimer.Elapsed.TotalSeconds:0.0}s)";
 		}
 
@@ -371,7 +643,23 @@ public sealed class PerforceMaterializer : IWorkspaceMaterializer
 		AddClientViewToLogger();
 
 		await SaveStateAsync(TransactionStatus.Dirty, client.Name, changeNum, shelveChangeNum, [], cancellationToken);
-		
+
+		// Optimization: Skip final sync if flush optimization already got us to the correct state
+		// This happens when: edge switch, same CL, no view changes (or import changes were handled above)
+		bool canSkipFinalSync = (clientWasCreated || isClientNameChange)
+			&& !isDirty
+			&& state != null
+			&& state.Changelist == changeNum
+			&& shelveChangeNum == 0  // Never skip if there are shelved changes
+			&& !streamViewChanged  // Never skip if view changed - new files may be needed
+			&& !reconcileDeferredToFinalSync  // Never skip if a reconcile branch cleared have records for the final sync to refetch
+			&& importErrors.Count == 0;  // Never skip if import sync had errors
+
+		if (canSkipFinalSync)
+		{
+			_logger.LogInformation("Skipping final sync - workspace already at CL {ChangeNum} after flush optimization", changeNum);
+		}
+		else
 		{
 			using TelemetrySpan syncSpan = _tracer.StartActiveSpan($"{nameof(PerforceMaterializer)}.{nameof(SyncAsync)}.Sync");
 			using ILoggerProgress status = _logger.BeginProgressScope("Syncing files...");
@@ -827,9 +1115,128 @@ public sealed class PerforceMaterializer : IWorkspaceMaterializer
 		return $"{exclude}{stream}{path} //{clientName}{path}";
 	}
 
+	/// <summary>
+	/// Parses a stream view into its include entries. The syncable depot path AND the optional @&lt;CL&gt;
+	/// pin both live on the SOURCE (left) side of each view map entry. "p4 stream -o -v" maps a depot
+	/// source to a stream-RELATIVE target (e.g. "//Foo/Main/... ..."), so the target is not a //... path
+	/// and must NOT be used as the sync path. Exclusions are skipped. PinnedCl is null for unpinned
+	/// share/import paths that follow the parent.
+	/// </summary>
+	private List<(string SyncPath, long? PinnedCl)> ParseIncludeEntries(IReadOnlyList<string>? view)
+	{
+		List<(string SyncPath, long? PinnedCl)> entries = [];
+
+		if (view == null || view.Count == 0)
+		{
+			return entries;
+		}
+
+		PerforceViewMap viewMap = PerforceViewMap.Parse(view);
+		foreach (PerforceViewMapEntry entry in viewMap.Entries)
+		{
+			if (!entry.Include)
+			{
+				continue; // Skip exclusions
+			}
+
+			// The syncable depot path and the optional @CL pin both live on the SOURCE (left) side.
+			// Only a numeric @CL is treated as a pin; non-numeric revision specifiers (@label, @date,
+			// #rev) are treated as unpinned - they don't participate in CL-delta reconciliation. The
+			// revision spec is then stripped to leave a bare depot path. (long: CLs can exceed int.MaxValue.)
+			string source = entry.Source.Replace('\\', '/');
+			long? pinnedCl = null;
+			int atIndex = source.LastIndexOf('@');
+			if (atIndex > 0)
+			{
+				string clStr = source.Substring(atIndex + 1);
+				if (long.TryParse(clStr, out long changelist) && changelist > 0)
+				{
+					pinnedCl = changelist;
+				}
+				else
+				{
+					_logger.LogWarning("Non-numeric revision spec on import source '{Source}'; treating as unpinned", entry.Source);
+				}
+
+				source = source.Substring(0, atIndex); // strip the revision spec to get the bare depot path
+			}
+
+			if (!source.StartsWith("//", StringComparison.Ordinal))
+			{
+				// The source side of a stream view should always be a //... depot path.
+				_logger.LogWarning("View source path doesn't start with //: {Path}", source);
+				continue;
+			}
+
+			entries.Add((source, pinnedCl));
+		}
+
+		return entries;
+	}
+
+	private List<(string ClientPath, long Changelist)> GetImportsWithChangelistSpecs()
+	{
+		return ParseIncludeEntries(_streamView)
+			.Where(x => x.PinnedCl != null)
+			.Select(x => (ClientPath: x.SyncPath, Changelist: x.PinnedCl!.Value))
+			.ToList();
+	}
+
+	private string ComputeStreamViewHash() => ComputeStreamViewHash(_streamView);
+
+	// Static + view-parameterized so it can be unit tested without a live workspace.
+	internal static string ComputeStreamViewHash(IReadOnlyList<string>? view)
+	{
+		if (view == null || view.Count == 0)
+		{
+			return string.Empty;
+		}
+
+		// Create a stable string representation of the view for hashing
+		// Use explicit field serialization to ensure stability across code changes
+		StringBuilder sb = new();
+		PerforceViewMap viewMap = PerforceViewMap.Parse(view);
+		foreach (PerforceViewMapEntry entry in viewMap.Entries)
+		{
+			sb.Append(entry.Include ? "+" : "-");
+			sb.Append('|');
+			sb.Append(entry.Source);
+			sb.Append('|');
+			sb.Append(entry.Target);
+			sb.Append('|');
+			sb.Append(entry.Wildcard ?? "");
+			sb.Append('\n');
+		}
+
+		// Compute SHA256 hash
+		byte[] bytes = Encoding.UTF8.GetBytes(sb.ToString());
+		byte[] hashBytes = System.Security.Cryptography.SHA256.HashData(bytes);
+
+		// Convert to a hex string (uppercase, no separators)
+		return Convert.ToHexString(hashBytes);
+	}
+
+	// Perforce view semantics are last-match-wins: collapse duplicate syncable (target) paths,
+	// keeping the LAST entry's pin. Shared by the reconcile logic and unit tests.
+	internal static Dictionary<string, long?> ToLastWinsMap(IEnumerable<(string SyncPath, long? PinnedCl)> entries)
+		=> entries
+			.GroupBy(x => x.SyncPath, StringComparer.OrdinalIgnoreCase)
+			.ToDictionary(g => g.Key, g => g.Last().PinnedCl, StringComparer.OrdinalIgnoreCase);
+
+	// Test hook: exercise ParseIncludeEntries against a synthetic view without a live workspace.
+	internal List<(string SyncPath, long? PinnedCl)> ParseIncludeEntriesForTest(IReadOnlyList<string>? view) => ParseIncludeEntries(view);
+
 	private Task SaveStateAsync(TransactionStatus status, string client, int changelist, int shelvedChangelist, List<WorkspaceFile> dirtyFiles, CancellationToken cancellationToken)
 	{
-		State pms = new (CurrentStateVersion, status, client, Identifier, _options.AgentWorkspace.Stream, changelist, shelvedChangelist, dirtyFiles);
+		// Capture current imports with CLs and stream view hash for future comparisons
+		List<(string ClientPath, long Changelist)> currentImportsList = GetImportsWithChangelistSpecs();
+		List<ImportWithCL>? importsWithCLs = currentImportsList.Count > 0
+			? currentImportsList.Select(x => new ImportWithCL(x.ClientPath, x.Changelist)).ToList()
+			: null;
+		string? streamViewHash = ComputeStreamViewHash();
+		List<string>? streamView = _streamView != null ? [.. _streamView] : null;
+
+		State pms = new (CurrentStateVersion, status, client, Identifier, _options.AgentWorkspace.Stream, changelist, shelvedChangelist, dirtyFiles, importsWithCLs, streamViewHash, streamView);
 		return SaveStateAsync(pms, cancellationToken);
 	}
 	
