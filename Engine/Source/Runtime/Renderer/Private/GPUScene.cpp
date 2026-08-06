@@ -2631,7 +2631,6 @@ void FBatchedPrimitiveShaderData::Emplace(FBatchedPrimitiveShaderData* Dest, con
 void FBatchedPrimitiveShaderData::Setup(const FPrimitiveUniformShaderParameters& PrimitiveUniformShaderParameters)
 {
 	// Note: layout must match LoadPrimitiveDataUBO in SceneDataMobileLoader.ush (16 float4 / 256 B).
-	// Per-instance data (transforms, flags, scale, etc.) lives in FBatchedInstanceShaderData
 	int32 i = 0;
 
 	const bool bAllowStaticLighting = IsStaticLightingAllowed();
@@ -2648,34 +2647,33 @@ void FBatchedPrimitiveShaderData::Setup(const FPrimitiveUniformShaderParameters&
 		i+=3;
 	}
 
-	// ActorWorldPosition LWC pair: Tile.xyz + Radius.w / Offset.xyz + ObjectBoundsX.w
+	// ActorWorldPosition LWC pair: Tile.xyz + Radius.w / Offset.xyz + InstanceLocalBoundsExtent.x
 	const FVector3f ActorTile = PrimitiveUniformShaderParameters.ActorWorldPositionHigh;
 	Data[i+0] = FVector4f(ActorTile, PrimitiveUniformShaderParameters.ObjectWorldPositionHighAndRadius.W);
-	Data[i+1] = FVector4f(PrimitiveUniformShaderParameters.ActorWorldPositionLow, PrimitiveUniformShaderParameters.ObjectBoundsX);
+	Data[i+1] = FVector4f(PrimitiveUniformShaderParameters.ActorWorldPositionLow, PrimitiveUniformShaderParameters.InstanceLocalBoundsExtent.X);
 	i+=2;
 
-	// ObjectWorldPosition offset re-anchored into ActorTile (loader reconstructs using ActorWorldPosition.High)
-	// + ObjectBoundsY.w
+	// ObjectWorldPosition offset re-anchored into ActorTile (loader reconstructs using ActorWorldPosition.High) + InstanceLocalBoundsExtent.y
 	{
 		const FVector3f ObjectTile = FVector3f(PrimitiveUniformShaderParameters.ObjectWorldPositionHighAndRadius);
 		const FVector3f ObjectLow = PrimitiveUniformShaderParameters.ObjectWorldPositionLow;
 		const FVector3f ObjectOffsetInActorTile = ObjectLow + (ObjectTile - ActorTile) * float(UE_LWC_RENDER_TILE_SIZE);
-		Data[i+0] = FVector4f(ObjectOffsetInActorTile, PrimitiveUniformShaderParameters.ObjectBoundsY);
+		Data[i+0] = FVector4f(ObjectOffsetInActorTile, PrimitiveUniformShaderParameters.InstanceLocalBoundsExtent.Y);
 		i+=1;
 	}
 
-	// LocalObjectBoundsMin.xyz + ObjectBoundsZ.w
-	Data[i+0] = FVector4f(PrimitiveUniformShaderParameters.LocalObjectBoundsMin, PrimitiveUniformShaderParameters.ObjectBoundsZ);
+	// LocalObjectBoundsMin.xyz + InstanceLocalBoundsExtent.z
+	Data[i+0] = FVector4f(PrimitiveUniformShaderParameters.LocalObjectBoundsMin, PrimitiveUniformShaderParameters.InstanceLocalBoundsExtent.Z);
 	i+=1;
 
-	// LocalObjectBoundsMax.xyz + ObjectOrientation.X.w
-	Data[i+0] = FVector4f(PrimitiveUniformShaderParameters.LocalObjectBoundsMax, PrimitiveUniformShaderParameters.ObjectOrientation.X);
+	// LocalObjectBoundsMax.xyz + InstanceLocalBoundsCenter.x
+	Data[i+0] = FVector4f(PrimitiveUniformShaderParameters.LocalObjectBoundsMax, PrimitiveUniformShaderParameters.InstanceLocalBoundsCenter.X);
 	i+=1;
 
-	// PreSkinnedLocalBoundsMin.xyz + ObjectOrientation.Y.w
-	Data[i+0] = FVector4f(PrimitiveUniformShaderParameters.PreSkinnedLocalBoundsMin, PrimitiveUniformShaderParameters.ObjectOrientation.Y);
-	// PreSkinnedLocalBoundsMax.xyz + ObjectOrientation.Z.w
-	Data[i+1] = FVector4f(PrimitiveUniformShaderParameters.PreSkinnedLocalBoundsMax, PrimitiveUniformShaderParameters.ObjectOrientation.Z);
+	// PreSkinnedLocalBoundsMin.xyz + InstanceLocalBoundsCenter.y
+	Data[i+0] = FVector4f(PrimitiveUniformShaderParameters.PreSkinnedLocalBoundsMin, PrimitiveUniformShaderParameters.InstanceLocalBoundsCenter.Y);
+	// PreSkinnedLocalBoundsMax.xyz + InstanceLocalBoundsCenter.z
+	Data[i+1] = FVector4f(PrimitiveUniformShaderParameters.PreSkinnedLocalBoundsMax, PrimitiveUniformShaderParameters.InstanceLocalBoundsCenter.Z);
 	i+=2;
 
 	// CustomPrimitiveData (capped by remaining stride budget)

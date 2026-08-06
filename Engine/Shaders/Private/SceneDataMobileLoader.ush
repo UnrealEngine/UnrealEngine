@@ -115,7 +115,7 @@ FPrimitiveSceneData LoadPrimitiveDataUBO(uint DrawInstanceId, FInstanceSceneData
 	}
 #endif
 
-	// ActorWorldPosition, Radius, ObjectBoundsX
+	// ActorWorldPosition, Radius, InstanceLocalBoundsExtent.x
 	{
 		float4 Data0 = LoadPrimitiveDataElementUBO(PrimitiveSlotIndex, DataIdx + 0);
 		float4 Data1 = LoadPrimitiveDataElementUBO(PrimitiveSlotIndex, DataIdx + 1);
@@ -127,11 +127,11 @@ FPrimitiveSceneData LoadPrimitiveDataUBO(uint DrawInstanceId, FInstanceSceneData
 #endif
 		
 		PrimitiveData.ObjectRadius = Data0.w;
-		PrimitiveData.ObjectBoundsX = Data1.w;
+		PrimitiveData.InstanceLocalBoundsExtent.x = Data1.w;
 		DataIdx += 2u;
 	}
 
-	// ObjectWorldPosition, ObjectBoundsY
+	// ObjectWorldPosition, InstanceLocalBoundsExtent.y
 	{
 		// Assuming same tile as actor position
 		float4 Data = LoadPrimitiveDataElementUBO(PrimitiveSlotIndex, DataIdx + 0);
@@ -141,40 +141,36 @@ FPrimitiveSceneData LoadPrimitiveDataUBO(uint DrawInstanceId, FInstanceSceneData
 #else
 		PrimitiveData.ObjectWorldPosition = MakeDFVector3(PrimitiveData.ActorWorldPosition.High, Data.xyz);
 #endif
-		PrimitiveData.ObjectBoundsY = Data.w;
+		PrimitiveData.InstanceLocalBoundsExtent.y = Data.w;
 		DataIdx += 1u;
 	}
 
-	// LocalObjectBoundsMin.xyz, ObjectBoundsZ
+	// LocalObjectBoundsMin.xyz, InstanceLocalBoundsExtent.z
 	{
 		float4 Data = LoadPrimitiveDataElementUBO(PrimitiveSlotIndex, DataIdx + 0);
 		PrimitiveData.LocalObjectBoundsMin = Data.xyz;
-		PrimitiveData.ObjectBoundsZ = Data.w;
+		PrimitiveData.InstanceLocalBoundsExtent.z = Data.w;
 		DataIdx += 1u;
 	}
 
-	// LocalObjectBoundsMax.xyz, ObjectOrientationX
+	// LocalObjectBoundsMax.xyz, InstanceLocalBoundsCenter.x
 	{
 		float4 Data = LoadPrimitiveDataElementUBO(PrimitiveSlotIndex, DataIdx + 0);
 		PrimitiveData.LocalObjectBoundsMax = Data.xyz;
-		PrimitiveData.ObjectOrientation.x = Data.w;
+		PrimitiveData.InstanceLocalBoundsCenter.x = Data.w;
 		DataIdx += 1u;
 	}
 
-	// PreSkinnedLocalBoundsMin/Max, ObjectOrientationYZ
+	// PreSkinnedLocalBoundsMin/Max, InstanceLocalBoundsCenter.yz
 	{
 		float4 Data0 = LoadPrimitiveDataElementUBO(PrimitiveSlotIndex, DataIdx + 0);
 		float4 Data1 = LoadPrimitiveDataElementUBO(PrimitiveSlotIndex, DataIdx + 1);
 		PrimitiveData.PreSkinnedLocalBoundsMin = Data0.xyz;
 		PrimitiveData.PreSkinnedLocalBoundsMax = Data1.xyz;
-		PrimitiveData.ObjectOrientation.y = Data0.w;
-		PrimitiveData.ObjectOrientation.z = Data1.w;
+		PrimitiveData.InstanceLocalBoundsCenter.y = Data0.w;
+		PrimitiveData.InstanceLocalBoundsCenter.z = Data1.w;
 		DataIdx += 2u;
 	}
-
-	// Derive InstanceLocalBounds from primitive local bounds.
-	PrimitiveData.InstanceLocalBoundsCenter = (PrimitiveData.LocalObjectBoundsMin + PrimitiveData.LocalObjectBoundsMax) * 0.5f;
-	PrimitiveData.InstanceLocalBoundsExtent = PrimitiveData.LocalObjectBoundsMax - PrimitiveData.InstanceLocalBoundsCenter;
 
 	// CustomPrimitiveData (capped by remaining stride slots; effective mobile UBO max is BATCHED_PRIMITIVE_DATA_STRIDE_FLOAT4 - DataIdx).
 	{
@@ -186,7 +182,7 @@ FPrimitiveSceneData LoadPrimitiveDataUBO(uint DrawInstanceId, FInstanceSceneData
 		}
 	}
 
-	// Per-instance fields (transforms, scale, derived bounds) merged in from the instance record
+	// Per-instance fields (transforms, scale, flags) merged in from the instance record
 	PrimitiveData.Flags = InstanceData.PrimitiveFlags;
 	PrimitiveData.LocalToWorld = InstanceData.LocalToWorld;
 	PrimitiveData.PreviousLocalToWorld = InstanceData.PrevLocalToWorld;
@@ -194,6 +190,15 @@ FPrimitiveSceneData LoadPrimitiveDataUBO(uint DrawInstanceId, FInstanceSceneData
 	PrimitiveData.InvNonUniformScale = InstanceData.InvNonUniformScale;
 	PrimitiveData.NonUniformScale.xyz = InstanceData.NonUniformScale.xyz;
 	PrimitiveData.NonUniformScale.w = InstanceData.NonUniformScale.w;
+
+	// Derive ObjectOrientation / ObjectBounds
+	{
+		const float3x3 LocalToRelativeWorld = (float3x3)InstanceData.LocalToWorld.M;
+		PrimitiveData.ObjectOrientation = LocalToRelativeWorld[2] * InstanceData.InvNonUniformScale.z;
+		PrimitiveData.ObjectBoundsX = PrimitiveData.ObjectRadius;
+		PrimitiveData.ObjectBoundsY = PrimitiveData.ObjectRadius;
+		PrimitiveData.ObjectBoundsZ = PrimitiveData.ObjectRadius;
+	}
 
 	// Derive WorldToLocal / PreviousWorldToLocal
 	{

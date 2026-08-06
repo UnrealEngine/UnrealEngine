@@ -45,7 +45,7 @@ void WritePrimitiveDataUBO(RWStructuredBuffer<float4> Output, uint Offset, FPrim
 	}
 #endif
 
-	// ActorWorldPosition LWC pair (Tile, Offset) + ObjectRadius/ObjectBoundsX
+	// ActorWorldPosition LWC pair (Tile, Offset) + ObjectRadius/InstanceLocalBoundsExtent.x
 	float3 ActorTile;
 	{
 		#if PRIMITIVE_HAS_TILEOFFSET_DATA
@@ -56,11 +56,11 @@ void WritePrimitiveDataUBO(RWStructuredBuffer<float4> Output, uint Offset, FPrim
 		float3 ActorLo = PrimitiveData.ActorWorldPosition.Low;
 		#endif
 		WriteDataElementUBO(Output, Offset, DataIdx + 0, float4(ActorTile, PrimitiveData.ObjectRadius));
-		WriteDataElementUBO(Output, Offset, DataIdx + 1, float4(ActorLo,  PrimitiveData.ObjectBoundsX));
+		WriteDataElementUBO(Output, Offset, DataIdx + 1, float4(ActorLo,  PrimitiveData.InstanceLocalBoundsExtent.x));
 		DataIdx += 2u;
 	}
 
-	// ObjectWorldPosition offset (assumed to share the actor's tile) + ObjectBoundsY
+	// ObjectWorldPosition offset (assumed to share the actor's tile) + InstanceLocalBoundsExtent.y
 	{
 		#if PRIMITIVE_HAS_TILEOFFSET_DATA
 		float3 ObjectTile = PrimitiveData.ObjectWorldPositionTO.Tile;
@@ -71,22 +71,22 @@ void WritePrimitiveDataUBO(RWStructuredBuffer<float4> Output, uint Offset, FPrim
 		#endif
 		// Re-anchor to ActorTile so the loader can reconstruct without storing a second tile.
 		float3 ObjectOffsetInActorTile = ObjectLo + (ObjectTile - ActorTile) * UE_LWC_RENDER_TILE_SIZE;
-		WriteDataElementUBO(Output, Offset, DataIdx + 0, float4(ObjectOffsetInActorTile, PrimitiveData.ObjectBoundsY));
+		WriteDataElementUBO(Output, Offset, DataIdx + 0, float4(ObjectOffsetInActorTile, PrimitiveData.InstanceLocalBoundsExtent.y));
 		DataIdx += 1u;
 	}
 
-	// LocalObjectBoundsMin.xyz + ObjectBoundsZ
-	WriteDataElementUBO(Output, Offset, DataIdx + 0, float4(PrimitiveData.LocalObjectBoundsMin, PrimitiveData.ObjectBoundsZ));
+	// LocalObjectBoundsMin.xyz + InstanceLocalBoundsExtent.z
+	WriteDataElementUBO(Output, Offset, DataIdx + 0, float4(PrimitiveData.LocalObjectBoundsMin, PrimitiveData.InstanceLocalBoundsExtent.z));
 	DataIdx += 1u;
 
-	// LocalObjectBoundsMax.xyz + ObjectOrientationX
-	WriteDataElementUBO(Output, Offset, DataIdx + 0, float4(PrimitiveData.LocalObjectBoundsMax, PrimitiveData.ObjectOrientation.x));
+	// LocalObjectBoundsMax.xyz + InstanceLocalBoundsCenter.x
+	WriteDataElementUBO(Output, Offset, DataIdx + 0, float4(PrimitiveData.LocalObjectBoundsMax, PrimitiveData.InstanceLocalBoundsCenter.x));
 	DataIdx += 1u;
 
-	// PreSkinnedLocalBoundsMin.xyz + ObjectOrientationY
-	WriteDataElementUBO(Output, Offset, DataIdx + 0, float4(PrimitiveData.PreSkinnedLocalBoundsMin, PrimitiveData.ObjectOrientation.y));
-	// PreSkinnedLocalBoundsMax.xyz + ObjectOrientationZ
-	WriteDataElementUBO(Output, Offset, DataIdx + 1, float4(PrimitiveData.PreSkinnedLocalBoundsMax, PrimitiveData.ObjectOrientation.z));
+	// PreSkinnedLocalBoundsMin.xyz + InstanceLocalBoundsCenter.y
+	WriteDataElementUBO(Output, Offset, DataIdx + 0, float4(PrimitiveData.PreSkinnedLocalBoundsMin, PrimitiveData.InstanceLocalBoundsCenter.y));
+	// PreSkinnedLocalBoundsMax.xyz + InstanceLocalBoundsCenter.z
+	WriteDataElementUBO(Output, Offset, DataIdx + 1, float4(PrimitiveData.PreSkinnedLocalBoundsMax, PrimitiveData.InstanceLocalBoundsCenter.z));
 	DataIdx += 2u;
 
 	// CustomPrimitiveData (capped by remaining stride budget)
