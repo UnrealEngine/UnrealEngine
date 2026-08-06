@@ -36,6 +36,11 @@ namespace UE::UAF
 	void FUAFBlendTwoAnimOp::EvaluateValues(FUAFAnimOpValueEvaluator& Evaluator)
 	{
 		SCOPED_NAMED_EVENT(AnimOp_BlendTwo, FColor::Blue);
+		
+		UAF_TRACE_ANIM_VALUE(Evaluator.DebugContext, GetDebugInstanceId(), "DesiredInterpolationAlpha", DesiredInterpolationAlpha);
+		UAF_TRACE_ANIM_VALUE(Evaluator.DebugContext, GetDebugInstanceId(), "BlendOption", BlendOption);
+		UAF_TRACE_ANIM_VALUE(Evaluator.DebugContext, GetDebugInstanceId(), "AlphaSourceCurveName", AlphaSourceCurveName);
+		UAF_TRACE_ANIM_VALUE(Evaluator.DebugContext, GetDebugInstanceId(), "AlphaCurveInputIndex", AlphaCurveInputIndex);
 
 		const FUAFAnimOpValueEvaluationContext& AnimOpEvaluationContext = Evaluator.GetActiveEvaluationContext();
 
@@ -47,7 +52,8 @@ namespace UE::UAF
 		const FPoseValueBundle& InputB = InputRefB.Get();
 
 		const float WeightOfPoseB = GetInterpolationAlpha(InputA, InputB);
-		ActualInterpolationAlpha = WeightOfPoseB;
+		
+		UAF_TRACE_ANIM_VALUE(Evaluator.DebugContext, GetDebugInstanceId(), "ActualInterpolationAlpha", WeightOfPoseB);
 
 		if (!FAnimWeight::IsRelevant(WeightOfPoseB))
 		{

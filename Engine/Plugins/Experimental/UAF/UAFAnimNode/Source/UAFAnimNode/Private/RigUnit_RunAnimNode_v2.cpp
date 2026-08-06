@@ -15,6 +15,7 @@
 #include "UAF/AnimOpCore/UAFAnimOpNotifyEvaluator.h"
 #include "ObjectTrace.h"
 #include "Graph/VirtualValueBundle_ValueBundle.h"
+#include "UAF/AnimNodeCore/UAFAnimStructDebugProperties.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RigUnit_RunAnimNode_v2)
 
@@ -26,7 +27,7 @@ FRunAnimNodeWorkData_v2::~FRunAnimNodeWorkData_v2()
 		UE::UAF::FUAFAnimGraphUpdateContext Context(nullptr, nullptr, *GCReferences, 0.0f);
 
 #if UAF_TRACE_ENABLED
-		Context.SetOuterDebugInstanceId(DebugInstanceId);
+		Context.GetDebugContext().OuterGraphId = DebugInstanceId;
 #endif
 
 		AnimNodeInstance = nullptr;
@@ -94,6 +95,12 @@ FRigUnit_RunAnimNode_v2_Execute()
 
 	FUAFAnimGraphUpdateContext Context(ModuleContextData.GetObject(), &ModuleInstance, *WorkData.GCReferences, ExecuteContext.GetDeltaTime());
 	Context.GetStackAllocator().AddScratchBlock(ScratchMemory, sizeof(ScratchMemory));
+	
+	if (WorkData.AnimNodeInstance == nullptr)
+	{
+		// allocate AnimNode instance
+		WorkData.AnimNodeInstance = AnimNode.Get()->CreateInstance(Context);
+	}
 
 #if UAF_TRACE_ENABLED
 	if (WorkData.DebugInstanceId == 0)
@@ -103,15 +110,26 @@ FRigUnit_RunAnimNode_v2_Execute()
 		WorkData.DebugInstanceId = FObjectTrace::AllocateInstanceId();
 	}
 
-	Context.SetOuterDebugInstanceId(WorkData.DebugInstanceId);
-	TRACE_INSTANCE(ModuleContextData.GetObject(), WorkData.DebugInstanceId, ModuleInstance.GetUniqueId(), FRigUnit_RunAnimNode_v2::StaticStruct(), "UAF Anim Graph");
+	FUAFAnimDebugContext& DebugContext = Context.GetDebugContext();
+	DebugContext.OuterGraphId = WorkData.DebugInstanceId;
+	if (Context.GetHostObject())
+	{
+		DebugContext.RecordingTime = FObjectTrace::GetWorldElapsedTime(Context.GetHostObject()->GetWorld());
+	}
+
+	TRACE_INSTANCE(ModuleContextData.GetObject(), WorkData.DebugInstanceId, ModuleInstance.GetUniqueId(), FRigUnit_RunAnimNode_v2::StaticStruct(), "Run Anim Node");
+
+	// trace a root property, on the Run Anim Node instance which refers to the root node instance
+	// This will cause the entire node hierarchy to display in the details for this track as nodes trace references to their children
+	if (WorkData.AnimNodeInstance)
+	{
+		FUAFAnimStructDebugProperties RootNode;
+		RootNode.Id = WorkData.AnimNodeInstance->GetDebugInstanceId();
+		RootNode.GraphInstanceId = WorkData.DebugInstanceId;
+		UAF_TRACE_ANIM_VALUE(DebugContext, WorkData.DebugInstanceId, "RootNode", FStructView::Make(RootNode));
+	}
 #endif
 
-	if (WorkData.AnimNodeInstance == nullptr)
-	{
-		// allocate AnimNode instance
-		WorkData.AnimNodeInstance = AnimNode.Get()->CreateInstance(Context);
-	}
 
 	TRACE_UAF_MODULE(ModuleInstance);
 
@@ -137,8 +155,8 @@ FRigUnit_RunAnimNode_v2_Execute()
 #else
 		const TArray<FUAFAnimOp*> AnimOpList = UpdateGraph(Context, *WorkData.AnimNodeInstance);
 #endif
-
-		UAF_TRACE_ANIMOPS(AnimOpList, ModuleInstance, ModuleInstance.GetObject());
+		
+		UAF_TRACE_ANIMOPS(Context, AnimOpList);
 
 		const UAbstractSkeletonLabelBinding* EvaluatedLabelBinding = nullptr;
 
@@ -187,6 +205,9 @@ FRigUnit_RunAnimNode_v2_Execute()
 
 #if UE_ENABLE_DEBUG_DRAWING
 					EvaluateArgs.SetDebugDrawInterface(ModuleInstance.GetDebugDrawInterface());
+#endif
+#if UAF_TRACE_ENABLED
+				EvaluateArgs.DebugContext = Context.GetDebugContext();
 #endif
 
 					EvaluateValues(EvaluateArgs, GraphPose);

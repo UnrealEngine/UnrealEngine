@@ -34,6 +34,9 @@ namespace UE::UAF
 
 	void FUAFPerBoneApplyAdditiveAnimOp::EvaluateValues(FUAFAnimOpValueEvaluator& Evaluator)
 	{
+		UAF_TRACE_ANIM_VALUE(Evaluator.DebugContext, GetDebugInstanceId(), "Skeleton", Skeleton.Get());
+		UAF_TRACE_ANIM_VALUE(Evaluator.DebugContext, GetDebugInstanceId(), "UniformWeight", UniformWeight);
+
 		// Pop our inputs - the additive being on top and base the next underneath
 		FPoseValueBundleCoWRef AdditiveInput = Evaluator.GetEvaluationStack().Pop();
 		FPoseValueBundleCoWRef BaseInput = Evaluator.GetEvaluationStack().Pop();

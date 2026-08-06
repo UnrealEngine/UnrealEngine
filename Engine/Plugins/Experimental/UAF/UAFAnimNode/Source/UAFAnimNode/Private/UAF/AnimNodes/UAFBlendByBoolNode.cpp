@@ -39,7 +39,7 @@ void FUAFBlendByBoolNode::PreUpdate(FUAFAnimGraphUpdateContext& Context)
 
 	bool bNewValue = Desc.BoolValue.GetValue(Context.GetVariablesOwner());
 
-	UAF_TRACE_ANIMNODE_VALUE(Context, this, "Bool", bNewValue);
+	UAF_TRACE_ANIM_VALUE(Context.GetDebugContext(), GetDebugInstanceId(), "Bool", bNewValue);
 
 	if (bCurrentValue != bNewValue)
 	{

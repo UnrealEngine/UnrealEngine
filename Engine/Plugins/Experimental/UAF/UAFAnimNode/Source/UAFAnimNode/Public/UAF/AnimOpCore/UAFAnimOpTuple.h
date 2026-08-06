@@ -3,8 +3,10 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "UAF/AnimNodeCore/UAFAnimStructDebugProperties.h"
 #include "UAF/AnimOpCore/UAFAnimOpListBase.h"
 #include "UAF/AnimOpCore/UAFAnimOpValueEvaluator.h"
+#include "ObjectTrace.h"
 
 namespace UE::UAF
 {
@@ -81,7 +83,29 @@ namespace UE::UAF
 				}
 
 				AnimOp.EvaluateValues(Evaluator);
+					
+					
 			}, AnimOps);
+		
+#if UAF_TRACE_ENABLED
+		// trace child op references
+		if (UE_TRACE_CHANNELEXPR_IS_ENABLED(UAFChannel))
+		{
+			int Index = 0;
+			VisitTupleElements(
+				[&Evaluator, &Index, this](auto& AnimOp)
+				{
+					UScriptStruct* Struct = const_cast<UScriptStruct*>(AnimOp.GetStruct());
+					TRACE_INSTANCE(Evaluator.GetHostObject(), AnimOp.GetDebugInstanceId(), Evaluator.DebugContext.OuterGraphId, Struct, Struct->GetName());
+						
+					FUAFAnimStructDebugProperties OpRef;
+					OpRef.Id = AnimOp.GetDebugInstanceId();
+					OpRef.GraphInstanceId = Evaluator.DebugContext.OuterGraphId;
+					UAF_TRACE_ANIM_VALUE(Evaluator.DebugContext, GetDebugInstanceId(), FName("Op",Index), FStructView::Make(OpRef));
+					Index++;
+				} , AnimOps);
+		}
+#endif
 	}
 
 	template<typename... AnimOpTypes>

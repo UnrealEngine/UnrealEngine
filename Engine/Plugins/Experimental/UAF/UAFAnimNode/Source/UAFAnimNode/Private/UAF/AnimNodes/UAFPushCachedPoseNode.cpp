@@ -17,4 +17,17 @@ namespace UE::UAF
 		PushCachedPoseAnimOp.SetCachedPoseName(InDesc.CachedPoseName.GetValue(Context.GetVariablesOwner()));
 		SetPostAnimOp(&PushCachedPoseAnimOp);
 	}
+
+#if UAF_TRACE_ENABLED
+	FString FUAFPushCachedPoseNode::GetDebugName() const
+	{
+		static const FString Name("Push Cached Pose");
+		return Name;
+	}
+
+	UStruct* FUAFPushCachedPoseNode::GetDebugStruct() const
+	{
+		return FUAFPushCachedPoseNodeDesc::StaticStruct();
+	}
+#endif
 }

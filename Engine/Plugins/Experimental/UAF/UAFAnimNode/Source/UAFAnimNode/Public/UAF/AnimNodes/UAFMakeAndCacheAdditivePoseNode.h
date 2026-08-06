@@ -65,6 +65,11 @@ namespace UE::UAF
 	public:
 		UE_API FUAFMakeAndCacheAdditivePoseNode(FUAFAnimGraphUpdateContext& Context, const FUAFMakeAndCacheAdditivePoseNodeDesc& InDesc);
 
+#if UAF_TRACE_ENABLED
+		UE_API virtual FString GetDebugName() const override;
+		UE_API virtual UStruct* GetDebugStruct() const override;
+#endif
+
 	private:
 		// Duplicates the pose on the stack so it remains on the stack after the additive is built and cached.
 		// Only included in the chain when bKeepPoseOnStack is true.

@@ -33,6 +33,9 @@ namespace UE::UAF
 
 	void FUAFPerBoneBlendAnimOp::EvaluateValues(FUAFAnimOpValueEvaluator& Evaluator)
 	{
+		UAF_TRACE_ANIM_VALUE(Evaluator.DebugContext, GetDebugInstanceId(), "Skeleton", Skeleton.Get());
+		UAF_TRACE_ANIM_VALUE(Evaluator.DebugContext, GetDebugInstanceId(), "UniformWeight", UniformWeight);
+
 		// Pop our inputs
 		FPoseValueBundleCoWRef InputRefB = Evaluator.GetEvaluationStack().Pop();
 		FPoseValueBundleCoWRef InputRefA = Evaluator.GetEvaluationStack().Pop();

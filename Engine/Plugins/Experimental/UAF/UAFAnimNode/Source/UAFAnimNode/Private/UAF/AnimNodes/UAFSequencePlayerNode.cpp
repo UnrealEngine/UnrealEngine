@@ -96,8 +96,6 @@ namespace UE::UAF
 	{
 		SCOPED_NAMED_EVENT(AnimNode_Update_SequenceController, FColor::Green);
 
-		UAF_TRACE_ANIMNODE_VALUE(Context, this, "Asset", DecompressAnimOp.GetAnimSequence());
-
 		float DeltaTime = Context.GetDeltaTime();
 		float TargetPhase;
 		if (Context.GetTargetPhase(TargetPhase))
@@ -173,7 +171,13 @@ namespace UE::UAF
 		DecompressAnimOp.SetCapturedNotifyState(Context.GetTotalWeight(), IsBlendingOut());
 		DecompressAnimOp.SetPoseAttributeRequestsView(GetPoseAttributeRequestsView(*this));
 
-		UAF_TRACE_ANIMNODE_VALUE(Context, this, "DeltaTime", DeltaTime);
+		// Trace the asset on the node as well, even though the DecompressAnimOp also traces it, so that asset-based
+		// nodes consistently surface their "Asset" row in the rewind debugger.
+		UAF_TRACE_ANIM_VALUE(Context.GetDebugContext(), GetDebugInstanceId(), "Asset", DecompressAnimOp.GetAnimSequence());
+		UAF_TRACE_ANIM_VALUE(Context.GetDebugContext(), GetDebugInstanceId(), "DeltaTime", DeltaTime);
+		
+		// custom trace info for sequence tracks
+		UAF_TRACE_SEQUENCEINFO(Context, GetDebugInstanceId(), DecompressAnimOp.GetAnimSequence(), Context.GetTotalWeight(), DecompressAnimOp.GetCurrentTime());
 	}
 
 	void* FUAFSequencePlayerNode::GetInterface(FUAFAnimNodeInterfaceId Id, FUAFAnimNodeVisitorStack& VisitorStack)

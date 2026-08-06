@@ -150,8 +150,8 @@ namespace UE::UAF
 			bIsMontageBlendingOut = false;
 		}
 		
-		UAF_TRACE_ANIMNODE_VALUE(Context, this, "NormalizedMontageWeight", MontageWeight);
-		UAF_TRACE_ANIMNODE_VALUE(Context, this, "IsBlendingOut", bIsMontageBlendingOut);
+		UAF_TRACE_ANIM_VALUE(Context.GetDebugContext(), GetDebugInstanceId(), "NormalizedMontageWeight", MontageWeight);
+		UAF_TRACE_ANIM_VALUE(Context.GetDebugContext(), GetDebugInstanceId(), "IsBlendingOut", bIsMontageBlendingOut);
 	}
 	
 	void FUAFMontageTransitionNodeBase::CompleteToTarget()

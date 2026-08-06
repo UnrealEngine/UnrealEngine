@@ -21,6 +21,9 @@ namespace UE::UAF
 	{
 		SCOPED_NAMED_EVENT(AnimOp_ApplyAdditive, FColor::Blue);
 
+		UAF_TRACE_ANIM_VALUE(Evaluator.DebugContext, GetDebugInstanceId(), "AdditiveWeight", AdditiveWeight);
+		UAF_TRACE_ANIM_VALUE(Evaluator.DebugContext, GetDebugInstanceId(), "OptionalBlendMask", OptionalBlendMask.Get());
+
 		const FUAFAnimOpValueEvaluationContext& AnimOpEvaluationContext = Evaluator.GetActiveEvaluationContext();
 
 		// Pop our inputs - the additive being on top and base the next underneath

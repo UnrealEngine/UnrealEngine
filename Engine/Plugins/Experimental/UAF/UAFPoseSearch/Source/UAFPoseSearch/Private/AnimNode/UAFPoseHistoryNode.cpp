@@ -112,6 +112,14 @@ void FUAFHistoryCollectorPostAnimOp::EvaluateValues(FUAFAnimOpValueEvaluator& Ev
 {
 	using namespace UE::PoseSearch;
 
+	UAF_TRACE_ANIM_VALUE(Evaluator.DebugContext, GetDebugInstanceId(), "StoreScales", bStoreScales);
+	UAF_TRACE_ANIM_VALUE(Evaluator.DebugContext, GetDebugInstanceId(), "DeltaTime", DeltaTime);
+	UAF_TRACE_ANIM_VALUE(Evaluator.DebugContext, GetDebugInstanceId(), "PoseCount", PoseCount);
+	UAF_TRACE_ANIM_VALUE(Evaluator.DebugContext, GetDebugInstanceId(), "SamplingInterval", SamplingInterval);
+	UAF_TRACE_ANIM_VALUE(Evaluator.DebugContext, GetDebugInstanceId(), "RootBoneRecoveryTime", RootBoneRecoveryTime);
+	UAF_TRACE_ANIM_VALUE(Evaluator.DebugContext, GetDebugInstanceId(), "RootBoneTranslationRecoveryRatio", RootBoneTranslationRecoveryRatio);
+	UAF_TRACE_ANIM_VALUE(Evaluator.DebugContext, GetDebugInstanceId(), "RootBoneRotationRecoveryRatio", RootBoneRotationRecoveryRatio);
+
 	const FUAFAnimOpValueEvaluationContext& AnimOpEvaluationContext = Evaluator.GetActiveEvaluationContext();
 
 	const USkeleton* Skeleton = AnimOpEvaluationContext.GetSkeleton();

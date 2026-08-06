@@ -594,6 +594,15 @@ FUAFStrafeWarpingPostAnimOp::FUAFStrafeWarpingPostAnimOp()
 
 void FUAFStrafeWarpingPostAnimOp::EvaluateValues(FUAFAnimOpValueEvaluator& Evaluator)
 {
+	UAF_TRACE_ANIM_VALUE(Evaluator.DebugContext, GetDebugInstanceId(), "DeltaTime", DeltaTime);
+	UAF_TRACE_ANIM_VALUE(Evaluator.DebugContext, GetDebugInstanceId(), "Alpha", Alpha);
+	UAF_TRACE_ANIM_VALUE(Evaluator.DebugContext, GetDebugInstanceId(), "TargetOrientation", FStructView::Make(TargetOrientation));
+	UAF_TRACE_ANIM_VALUE(Evaluator.DebugContext, GetDebugInstanceId(), "RootBoneTransform", FStructView::Make(RootBoneTransform));
+	UAF_TRACE_ANIM_VALUE(Evaluator.DebugContext, GetDebugInstanceId(), "RootMotionDeltaDirection", FStructView::Make(RootMotionDeltaDirection));
+	UAF_TRACE_ANIM_VALUE(Evaluator.DebugContext, GetDebugInstanceId(), "RootMotionDeltaRotation", FStructView::Make(RootMotionDeltaRotation));
+	UAF_TRACE_ANIM_VALUE(Evaluator.DebugContext, GetDebugInstanceId(), "CounterCompensateTargetAngleRad", CounterCompensateTargetAngleRad);
+	UAF_TRACE_ANIM_VALUE(Evaluator.DebugContext, GetDebugInstanceId(), "OrientationAngleForPoseWarpRad", OrientationAngleForPoseWarpRad);
+
 	if (!SharedData || DeltaTime == 0.f || Alpha == 0.f || !bAnimNextStrafeWarpingNodeEnabled)
 	{
 		return;

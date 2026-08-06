@@ -171,9 +171,9 @@ namespace UE::UAF
 #endif
 
 #if UAF_TRACE_ENABLED
-		// Gets/sets the outer debug instance id
-		[[nodiscard]] uint64 GetOuterDebugInstanceId() const;
-		void SetOuterDebugInstanceId(uint64 DebugInstanceId);
+		// Returns the shared per-frame debug context (outer graph id + recording time) for value tracing
+		FUAFAnimDebugContext& GetDebugContext();
+		const FUAFAnimDebugContext& GetDebugContext() const;
 #endif
 	private:
 		void QueueForDestruction(FUAFAnimNode* AnimNode);
@@ -316,7 +316,7 @@ namespace UE::UAF
 #endif
 
 #if UAF_TRACE_ENABLED
-		uint64 OuterDebugInstanceId = 0;
+		FUAFAnimDebugContext DebugContext;
 #endif
 
 		friend UE_API TArray<FUAFAnimOp*> UpdateGraph(FUAFAnimGraphUpdateContext& Context, FUAFAnimNode& RootNode);
@@ -371,6 +371,10 @@ namespace UE::UAF
 
 		// Returns the skeletal mesh used to produce our output values
 		[[nodiscard]] USkeletalMesh* GetSkeletalMesh() const;
+
+#if UAF_TRACE_ENABLED
+		FUAFAnimDebugContext DebugContext;
+#endif
 
 #if UE_ENABLE_DEBUG_DRAWING
 		// Returns the RigVM debug draw interface
@@ -535,14 +539,14 @@ namespace UE::UAF
 #endif
 
 #if UAF_TRACE_ENABLED
-	inline uint64 FUAFAnimGraphUpdateContext::GetOuterDebugInstanceId() const
+	inline FUAFAnimDebugContext& FUAFAnimGraphUpdateContext::GetDebugContext()
 	{
-		return OuterDebugInstanceId;
+		return DebugContext;
 	}
 
-	inline void FUAFAnimGraphUpdateContext::SetOuterDebugInstanceId(uint64 DebugInstanceId)
+	inline const FUAFAnimDebugContext& FUAFAnimGraphUpdateContext::GetDebugContext() const
 	{
-		OuterDebugInstanceId = DebugInstanceId;
+		return DebugContext;
 	}
 #endif
 

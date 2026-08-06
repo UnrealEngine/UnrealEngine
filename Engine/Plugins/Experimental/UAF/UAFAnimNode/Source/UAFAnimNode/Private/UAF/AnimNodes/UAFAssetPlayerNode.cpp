@@ -23,7 +23,7 @@ void FUAFAssetPlayerNode::UpdateChildNode(FUAFAnimGraphUpdateContext& Context)
 {
 	UObject* NewAsset = Desc.Asset.GetValue(Context.GetVariablesOwner());
 
-	UAF_TRACE_ANIMNODE_VALUE(Context, this, "Asset", NewAsset);
+	UAF_TRACE_ANIM_VALUE(Context.GetDebugContext(), GetDebugInstanceId(), "Asset", NewAsset);
 
 	if (!HasValidChild() || NewAsset != CurrentAsset)
 	{

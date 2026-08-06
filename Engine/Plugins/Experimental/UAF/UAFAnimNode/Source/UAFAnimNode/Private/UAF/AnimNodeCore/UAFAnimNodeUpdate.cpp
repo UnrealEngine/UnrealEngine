@@ -2,6 +2,7 @@
 
 #include "UAF/AnimNodeCore/UAFAnimNodeUpdate.h"
 
+#include "ObjectTrace.h"
 #include "Graph/AnimNext_LODPose.h"
 #include "Misc/MemStack.h"
 #include "UAF/AnimNodeCore/UAFAnimNode.h"
@@ -307,8 +308,6 @@ namespace UE::UAF
 				checkf(CurrentNode->PreUpdateCounter == CurrentNode->PostUpdateCounter, TEXT("Pre/Post update counters mismatch."));
 #endif
 
-				UAF_TRACE_ANIMNODE(Context, CurrentNode);
-
 				// Our node is beginning its update, push a new frame, it'll pop after PostUpdate once it and all its children are done
 				// Anything this node allocates can live within its frame (e.g. child entries for traversal, play rate stack, etc)
 				Entry->Frame = StackAllocator.PushFrame();
@@ -415,6 +414,7 @@ namespace UE::UAF
 				
 				// Trace timeline data as node values if this node implements IUAFAnimNodeTimeline
 				UAF_TRACE_TIMELINE_STATE(Context, CurrentNode);
+				UAF_TRACE_ANIMNODE(Context, CurrentNode);
 
 #if DO_CHECK
 				checkf(CurrentNode->ReferenceCount != 0, TEXT("The last reference to this node was removed during the traversal."));
@@ -1092,6 +1092,9 @@ namespace UE::UAF
 		USkeletalMesh* SkeletalMesh = Args.GetSkeletalMesh();
 
 		FUAFAnimOpValueEvaluator Evaluator(HostObject, SetBinding, LabelBinding, SkeletalMesh, SetName, LOD);
+#if UAF_TRACE_ENABLED
+		Evaluator.DebugContext = Args.DebugContext;
+#endif
 
 #if UE_ENABLE_DEBUG_DRAWING
 		Evaluator.SetDebugDrawInterface(Args.GetDebugDrawInterface());

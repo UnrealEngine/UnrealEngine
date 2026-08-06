@@ -74,6 +74,15 @@ void FUAFMotionMatchingWarpAnimOp::EvaluateValues(FUAFAnimOpValueEvaluator& Eval
 {
 	using namespace UE::PoseSearch;
 
+	UAF_TRACE_ANIM_VALUE(Evaluator.DebugContext, GetDebugInstanceId(), "Enabled", bEnabled);
+	UAF_TRACE_ANIM_VALUE(Evaluator.DebugContext, GetDebugInstanceId(), "WarpUsingRootBone", bWarpUsingRootBone);
+	UAF_TRACE_ANIM_VALUE(Evaluator.DebugContext, GetDebugInstanceId(), "WarpingRotationRatio", WarpingRotationRatio);
+	UAF_TRACE_ANIM_VALUE(Evaluator.DebugContext, GetDebugInstanceId(), "WarpingTranslationRatio", WarpingTranslationRatio);
+	UAF_TRACE_ANIM_VALUE(Evaluator.DebugContext, GetDebugInstanceId(), "WarpingRotationCurveName", WarpingRotationCurveName);
+	UAF_TRACE_ANIM_VALUE(Evaluator.DebugContext, GetDebugInstanceId(), "WarpingTranslationCurveName", WarpingTranslationCurveName);
+	UAF_TRACE_ANIM_VALUE(Evaluator.DebugContext, GetDebugInstanceId(), "CurrentResultRoleIndex", CurrentResultRoleIndex);
+	UAF_TRACE_ANIM_VALUE(Evaluator.DebugContext, GetDebugInstanceId(), "ComponentTransform", FStructView::Make(ComponentTransform));
+
 	if (!bEnabled || CurrentResultRoleIndex == INDEX_NONE)
 	{
 		return;

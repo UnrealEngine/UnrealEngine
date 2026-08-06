@@ -23,6 +23,17 @@ struct FUAFInstanceVariableContainer;
 
 namespace UE::UAF
 {
+	
+// Shared per-frame debug state threaded through both the node update pass and the op evaluation pass,
+// so value traces from nodes and ops resolve to the same outer graph track and recording frame.
+struct FUAFAnimDebugContext
+{
+	// Debug instance id of the outer Run-Anim-Node graph track that owns these values.
+	uint64 OuterGraphId = 0;
+	// World-elapsed time for the current recording frame.
+	double RecordingTime = 0.0;
+};
+
 struct FUAFTrace
 {
 	UAF_API static const FGuid CustomVersionGUID;

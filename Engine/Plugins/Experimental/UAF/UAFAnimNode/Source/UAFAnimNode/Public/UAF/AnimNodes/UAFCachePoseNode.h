@@ -40,6 +40,11 @@ namespace UE::UAF
 	public:
 		UE_API FUAFCachePoseNode(FUAFAnimGraphUpdateContext& Context, const FUAFCachePoseNodeDesc& InDesc);
 
+#if UAF_TRACE_ENABLED
+		UE_API virtual FString GetDebugName() const override;
+		UE_API virtual UStruct* GetDebugStruct() const override;
+#endif
+
 	private:
 		// Caches the source pose under the desc's name.
 		FUAFCachePoseAnimOp CachePoseAnimOp;

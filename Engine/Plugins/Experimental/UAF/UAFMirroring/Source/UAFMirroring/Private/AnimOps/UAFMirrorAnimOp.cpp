@@ -30,6 +30,12 @@ namespace UE::UAF
 
 	void FUAFMirrorAnimOp::EvaluateValues(FUAFAnimOpValueEvaluator& Evaluator)
 	{
+		UAF_TRACE_ANIM_VALUE(Evaluator.DebugContext, GetDebugInstanceId(), "ShouldMirror", bShouldMirror);
+		UAF_TRACE_ANIM_VALUE(Evaluator.DebugContext, GetDebugInstanceId(), "ShouldMirrorBones", bShouldMirrorBones);
+		UAF_TRACE_ANIM_VALUE(Evaluator.DebugContext, GetDebugInstanceId(), "ShouldMirrorCurves", bShouldMirrorCurves);
+		UAF_TRACE_ANIM_VALUE(Evaluator.DebugContext, GetDebugInstanceId(), "ShouldMirrorAttributes", bShouldMirrorAttributes);
+		UAF_TRACE_ANIM_VALUE(Evaluator.DebugContext, GetDebugInstanceId(), "MirrorDataTable", MirrorDataTable.Get());
+
 		const FPoseValueBundleCoWRef* PoseRefPtr = Evaluator.GetEvaluationStack().Peek();
 		check(PoseRefPtr != nullptr);
 		

@@ -530,6 +530,16 @@ namespace UE::UAF
 	UStruct* FUAFAnimNode::GetDebugStruct() const
 	{
 		return FUAFAnimNodeDesc::StaticStruct();
-	} 
+	}
+
+	uint64 FUAFAnimNode::GetDebugInstanceId() const
+	{
+		// Lazily allocate on first access
+		if (DebugInstanceId == 0)
+		{
+			DebugInstanceId = FObjectTrace::AllocateInstanceId();
+		}
+		return DebugInstanceId;
+	}
 #endif
 }

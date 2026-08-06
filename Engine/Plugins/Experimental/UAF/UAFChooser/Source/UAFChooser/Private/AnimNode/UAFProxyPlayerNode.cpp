@@ -24,7 +24,7 @@ FUAFProxyPlayerNode::FUAFProxyPlayerNode(FUAFAnimGraphUpdateContext& Context, co
 
 void FUAFProxyPlayerNode::PreUpdate(FUAFAnimGraphUpdateContext& Context)
 {
-	UAF_TRACE_ANIMNODE_VALUE(Context, this, "Asset", Desc.ProxyAsset);
+	UAF_TRACE_ANIM_VALUE(Context.GetDebugContext(), GetDebugInstanceId(), "Asset", Desc.ProxyAsset);
 
 	if (Desc.ProxyAsset)
 	{

@@ -89,6 +89,9 @@ namespace UE::UAF
 
 	void FUAFControlRig::PreUpdate(FUAFAnimGraphUpdateContext& Context)
 	{
+		// Trace the asset on the node so asset-based nodes consistently surface their "Asset" row in the rewind debugger.
+		UAF_TRACE_ANIM_VALUE(Context.GetDebugContext(), GetDebugInstanceId(), "Asset", NodeDesc.GetAsset());
+
 		if (bIsFirstUpdate)
 		{
 			AnimOp.RequestInit();

@@ -1,23 +1,42 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "UAF/AnimNodes/IUAFAnimNodeTimeline.h"
 #include "UAF/AnimNodeCore/UAFAnimNode.h"
+#include "StructUtils/StructView.h"
+
 
 namespace UE::UAF
 {
 	void TraceTimelineState(FUAFAnimGraphUpdateContext& Context, FUAFAnimNode* Node)
 	{
-		if (const IUAFAnimNodeTimeline* Timeline=Cast<IUAFAnimNodeTimeline>(Node))
+#if UAF_TRACE_ENABLED
+		if (UE_TRACE_CHANNELEXPR_IS_ENABLED(UAFChannel))
 		{
-			FUAFAnimNodeTimelineState TimelineState;
-			Timeline->GetTimelineState(TimelineState);
-			UAF_TRACE_ANIMNODE_VALUE(Context, Node, "CurrentTime", TimelineState.CurrentTime);
-			UAF_TRACE_ANIMNODE_VALUE(Context, Node, "Duration", TimelineState.Duration);
-			UAF_TRACE_ANIMNODE_VALUE(Context, Node, "CurrentPhase", TimelineState.CurrentPhase.IsValid() ? TimelineState.CurrentPhase.GetValue() : std::numeric_limits<float>::infinity());
-			UAF_TRACE_ANIMNODE_VALUE(Context, Node, "PhaseVelocity", TimelineState.PhaseVelocity.IsValid() ? TimelineState.PhaseVelocity.GetValue() : std::numeric_limits<float>::infinity());
-			UAF_TRACE_ANIMNODE_VALUE(Context, Node, "IsLooping", TimelineState.bIsLooping);
-			UAF_TRACE_ANIMNODE_VALUE(Context, Node, "HasLooped", TimelineState.bHasLooped);
-			UAF_TRACE_ANIMNODE_VALUE(Context, Node, "HasFinished", TimelineState.bHasFinished);
+			if (const IUAFAnimNodeTimeline* Timeline = Cast<IUAFAnimNodeTimeline>(Node))
+			{
+				FUAFAnimNodeTimelineState TimelineState;
+				FUAFTimelineDebugState DebugState;
+				Timeline->GetTimelineState(TimelineState);
+				
+				DebugState.CurrentTime = TimelineState.CurrentTime;
+				DebugState.Duration = TimelineState.Duration;
+				if (TimelineState.CurrentPhase.IsValid())
+				{
+					DebugState.CurrentPhase = TimelineState.CurrentPhase.GetValue();
+				}
+				if (TimelineState.PhaseVelocity.IsValid())
+				{
+					DebugState.PhaseVelocity = TimelineState.PhaseVelocity.GetValue();
+				}
+				
+				DebugState.bIsLooping = TimelineState.bIsLooping;
+				DebugState.bHasLooped = TimelineState.bHasLooped;
+				DebugState.bHasFinished = TimelineState.bHasFinished;
+				
+				// Trace timeline data as a struct so it will show in an expandable section separately from other node properties
+				UAF_TRACE_ANIM_VALUE(Context.GetDebugContext(), Node->GetDebugInstanceId(), "TimelineState", FStructView::Make(DebugState));
+			}
 		}
+#endif
 	}
 	
 	FPhaseValue FPhaseValue::Lerp(FPhaseValue PhaseValueA, FPhaseValue PhaseValueB, float AlphaValue)

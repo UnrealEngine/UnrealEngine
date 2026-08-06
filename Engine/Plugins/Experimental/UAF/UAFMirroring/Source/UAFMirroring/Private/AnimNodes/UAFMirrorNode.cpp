@@ -108,8 +108,6 @@ namespace UE::UAF
 	{
 		SCOPED_NAMED_EVENT(AnimNode_Mirror_Update, FColor::Cyan);
 
-		UAF_TRACE_ANIMNODE_VALUE(Context, this, "Asset", Data->MirrorDataTable);
-
 		// Channel filters are non-bindable.
 		MirrorAnimOp.SetShouldMirror(Data->bShouldMirror.GetValue(Context.GetVariablesOwner()));
 		MirrorAnimOp.SetMirrorDataTable(Data->MirrorDataTable);

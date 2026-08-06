@@ -2,12 +2,15 @@
 
 #include "UAF/AnimOpCore/UAFAnimOp.h"
 
+#include "ObjectTrace.h"
+
 #if DO_CHECK
 #include "UAF/AnimOpCore/UAFAnimOpListBase.h"
 #endif
 
 namespace UE::UAF
 {
+
 	FUAFAnimOp::FUAFAnimOp(uint8 InNumInputs, uint8 InNumOutputs)
 		: NumInputs(InNumInputs)
 		, NumOutputs(InNumOutputs)
@@ -67,4 +70,19 @@ namespace UE::UAF
 		return AnimOps;
 	}
 #endif
+	
+	uint64 FUAFAnimOp::GetDebugInstanceId() const
+	{
+#if UAF_TRACE_ENABLED
+		if (DebugInstanceId == 0)
+		{
+			DebugInstanceId = FObjectTrace::AllocateInstanceId();
+		}
+
+		return DebugInstanceId;
+#else
+		return 0;
+#endif
+	}
+
 }

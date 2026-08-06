@@ -19,11 +19,14 @@ FUAFAnimNodeProvider::FUAFAnimNodeProvider(TraceServices::IAnalysisSession& InSe
 {
 }
 
-void FUAFAnimNodeProvider::AppendAnimOpList(double ProfileTime, double RecordingTime, uint64 OuterObjectId, uint64 GraphInstanceId, const TArrayView<const uint8>& ListData)
+void FUAFAnimNodeProvider::AppendAnimOpList(double ProfileTime, double RecordingTime, uint64 OuterObjectId, uint64 GraphInstanceId, const TArrayView<const uint64>& OpList)
 {
 	EditAccessCheck();
 
-	EvaluationGraphs.Add(OuterObjectId, GraphInstanceId);
+	if (!EvaluationGraphs.FindPair(OuterObjectId, GraphInstanceId))
+	{
+		EvaluationGraphs.Add(OuterObjectId, GraphInstanceId);
+	}
 
 	const TSharedRef<FAnimOpData>* Data = AnimOpData.Find(GraphInstanceId);
 	if (Data == nullptr)
@@ -34,9 +37,9 @@ void FUAFAnimNodeProvider::AppendAnimOpList(double ProfileTime, double Recording
 		Data = AnimOpData.Find(GraphInstanceId);
 	}
 
-	if (!ListData.IsEmpty())
+	if (!OpList.IsEmpty())
 	{
-		(*Data)->AnimOpTimeline.AppendEvent(ProfileTime, TArray<uint8>(ListData));
+		(*Data)->AnimOpTimeline.AppendEvent(ProfileTime, TArray<uint64>(OpList));
 	}
 }
 
@@ -82,7 +85,7 @@ void FUAFAnimNodeProvider::AppendAnimNodeValue(double ProfileTime, double Record
 		if (const IGameplayProvider* GameplayProvider = Session.ReadProvider<IGameplayProvider>("GameplayProvider"))
 		{
 			GameplayProvider->BeginRead();
-			const FObjectInfo& StructInfo = GameplayProvider->GetObjectInfo(StructType);
+			const FClassInfo& StructInfo = GameplayProvider->GetClassInfo(StructType);
 			GameplayProvider->EndRead();
 			ValueData.StructType = FindObject<UScriptStruct>(nullptr, StructInfo.PathName);
 		}
@@ -130,6 +133,19 @@ const FAnimNodeValueTimelineData* FUAFAnimNodeProvider::GetAnimNodeValueTimeline
 	return nullptr;
 }
 
+const FSequenceInfoTimelineData* FUAFAnimNodeProvider::GetSequenceInfoTimelineData(uint64 GraphInstanceId) const
+{
+	ReadAccessCheck();
+	
+	const TSharedRef<FSequenceInfoTimelineData>* Data = SequenceInfoTimelineData.Find(GraphInstanceId);
+	if (Data)
+	{
+		return &Data->Get();
+	}
+
+	return nullptr;
+}
+
 void FUAFAnimNodeProvider::EnumerateEvaluationGraphs(uint64 OuterObjectId, TFunctionRef<void(uint64 GraphInstanceId)> Callback) const
 {
 	ReadAccessCheck();
@@ -141,6 +157,22 @@ void FUAFAnimNodeProvider::EnumerateEvaluationGraphs(uint64 OuterObjectId, TFunc
 	{
 		Callback(GraphId);
 	}
+}
+
+void FUAFAnimNodeProvider::AppendSequenceInfo(double ProfileTime, double RecordingTime, uint64 RootGraphId, uint64 NodeId, uint64 Sequence, float Weight, float CurrentTime)
+{
+	EditAccessCheck();
+    
+	const TSharedRef<FSequenceInfoTimelineData>* Data = SequenceInfoTimelineData.Find(RootGraphId);
+	if (Data == nullptr)
+	{
+		TSharedRef<FSequenceInfoTimelineData> NewData = MakeShared<FSequenceInfoTimelineData>(Session);
+		NewData->GraphInstanceId = RootGraphId;
+		SequenceInfoTimelineData.Add(RootGraphId, NewData);
+		Data = SequenceInfoTimelineData.Find(RootGraphId);
+	}
+
+	(*Data)->NodeUpdateTimeline.AppendEvent(ProfileTime, { ProfileTime, RecordingTime, RootGraphId, NodeId, Sequence, Weight, CurrentTime });
 }
 
 #undef LOCTEXT_NAMESPACE

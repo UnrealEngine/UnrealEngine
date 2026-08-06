@@ -53,10 +53,6 @@ namespace UE::UAF
 		UPROPERTY(VisibleAnywhere, Category = Properties)
 		float DesiredInterpolationAlpha = 0.0f;
 
-		// The actual interpolation alpha between the two input keyframes
-		UPROPERTY(VisibleAnywhere, Category = Properties)
-		float ActualInterpolationAlpha = 0.0f;
-
 		// The curve to evaluate and extract the interpolation alpha between the two input keyframes
 		UPROPERTY(VisibleAnywhere, Category = Properties)
 		FName AlphaSourceCurveName = NAME_None;

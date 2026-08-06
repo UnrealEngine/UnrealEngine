@@ -154,6 +154,9 @@ void FUAFStateTreeNode::PreUpdate(FUAFAnimGraphUpdateContext& Context)
 
 	FUAFBlendStackNode::PreUpdate(Context);
 
+	// Trace the asset on the node so asset-based nodes consistently surface their "Asset" row in the rewind debugger.
+	UAF_TRACE_ANIM_VALUE(Context.GetDebugContext(), GetDebugInstanceId(), "Asset", StateTree);
+
 	if (StateTree)
 	{
 		UObject* Owner = GetTransientPackage();

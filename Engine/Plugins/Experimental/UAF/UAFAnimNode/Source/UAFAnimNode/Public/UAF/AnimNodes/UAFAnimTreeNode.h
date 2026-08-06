@@ -46,6 +46,7 @@ namespace UE::UAF
 		static void AddReferencedObjects(FUAFAnimNode* This, FReferenceCollector& Collector);
 
 #if UAF_TRACE_ENABLED
+		UE_API virtual void PreUpdate(FUAFAnimGraphUpdateContext& Context) override;
 		virtual FString GetDebugName() const override;
 		virtual UStruct* GetDebugStruct() const override;
 #endif
