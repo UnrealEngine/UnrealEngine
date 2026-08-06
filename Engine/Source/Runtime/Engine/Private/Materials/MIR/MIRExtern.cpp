@@ -236,6 +236,12 @@ void FExternFromInlineDecl::Analyze(FExternAnalysisContext& Context)
 
 	// Merge declared graph properties into every entry point: they are intrinsic to this inline HLSL instruction.
 	Context.AddGraphProperties(Decl->GraphProperties);
+
+	// Precision overrides
+	if (Context.Extern_Internal)
+	{
+		Context.Extern_Internal->PrecisionFlags |= Decl->PrecisionFlags;
+	}
 }
 
 void FExternFromInlineDecl::AnalyzeInStage(FExternAnalysisContext& Context, EStage Stage)

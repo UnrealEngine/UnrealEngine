@@ -686,7 +686,7 @@ MIR::FValueRef EmitActorOrObjectPosition(MIR::FEmitter& Em, EActorOrObjectPositi
 
 MIR::FValueRef EmitPixelNormalWS(MIR::FEmitter& Em)
 {
-	static const MIR::FExternInlineDeclaration Decl{ .Type =MIR::FType::MakeFloatVector(3), .CodeHLSL = TEXT("Parameters.WorldNormal"), .GraphProperties = MIR::EGraphProperties::ReadsPixelNormal };
+	static const MIR::FExternInlineDeclaration Decl{ .Type =MIR::FType::MakeFloatVector(3), .CodeHLSL = TEXT("Parameters.WorldNormal"), .GraphProperties = MIR::EGraphProperties::ReadsPixelNormal, .PrecisionFlags = MIR::EPrecisionFlags::HalfRequested };
 	return Em.Extern<MIR::FExternFromInlineDecl>(&Decl);
 }
 

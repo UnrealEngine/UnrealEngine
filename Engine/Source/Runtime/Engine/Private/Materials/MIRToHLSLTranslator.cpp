@@ -569,7 +569,14 @@ struct FEntryPointCodeGen
 		// referencing them, and so bCurrentConsumerHalf is deliberately not set for those.
 		const bool PrevConsumerHalf = bCurrentConsumerHalf;
 		const bool PrevConsumerBoundedOutput = bCurrentConsumerBoundedOutput;
-		if (!Instr->IsConstant())
+		if (!InstructionImposesPrecisionOnOperands(Instr))
+		{
+			// Texture reads define their result precision through the sample function they call, not through their operands.
+			// Force a full precision consumer scope (rather than inheriting the caller's) so a texture read by a half
+			// consumer emits its UVs without an unwanted half precision cast.
+			bCurrentConsumerHalf = false;
+		}
+		else if (!Instr->IsConstant())
 		{
 			bCurrentConsumerHalf = Instr->HasFlags(MIR::EValueFlags::Analysis_Half);
 		}
@@ -655,6 +662,22 @@ struct FEntryPointCodeGen
 	void LowerLocalDeclarationType(const MIR::FInstruction* Instr)
 	{
 		EmitTypeAtPrecision(Instr->Type, Instr->HasFlags(MIR::EValueFlags::Analysis_Half));
+	}
+
+	// Whether an instruction's resolved precision should be pushed onto its operands as a narrowing cast.  Mirrors the
+	// analyzer's BackwardPass_VotesOnOperands: texture reads carry their own precision channel (the sampler type and the
+	// _Prec wrapper selection in LowerStandardTextureRead), and their float UV operands are used for addressing rather
+	// than math, and are full precision in every TextureSampleFunctions.ush overload.
+	static bool InstructionImposesPrecisionOnOperands(const MIR::FInstruction* Instr)
+	{
+		switch (Instr->Kind)
+		{
+			case MIR::VK_TextureRead:
+			case MIR::VK_VTPageTableRead:
+				return false;
+			default:
+				return true;
+		}
 	}
 
 	// Determines whether a Value operand requires a precision-narrowing cast wrap.  Cast is needed only when a full operand
@@ -3015,6 +3038,24 @@ static void GenerateCustomFunctionsHLSL(const MIR::FModule* Module, TMap<FString
 	OutParameters.Add(TEXT("custom_functions"), MoveTemp(Printer.Buffer));
 }
 	
+// Prints the HLSL type name for a float-typed material attribute field at the attribute's declared precision.
+// Full precision attributes need an explicit float<N>, since MaterialFloat<N> resolves to the platform half type
+// when half-math is enabled in the shader.  Half and Default both keep MaterialFloat<N>, matching what the generic
+// FType printer emits.  Shared by the FPixelMaterialInputs and aggregate struct declarations so the two can't drift.
+static void PrintAttributeFloatTypeName(FPrinter& Printer, EMaterialAttributePrecision Precision, int32 NumRows, int32 NumColumns)
+{
+	Printer << (Precision == EMaterialAttributePrecision::Full ? TEXTVIEW("float") : TEXTVIEW("MaterialFloat"));
+
+	if (NumRows > 1)
+	{
+		Printer << NumRows << TEXTVIEW("x") << NumColumns;
+	}
+	else if (NumColumns > 1)
+	{
+		Printer << NumColumns;
+	}
+}
+
 static void GenerateOtherTemplateStringParameters(const FMaterial* Material, const MIR::FModule* Module, TMap<FString, FString>& OutParameters, TArray<const UMaterialAggregate*>& MaterialAggregatesRequiringDeclaration)
 {
 	const MIR::FModule::FStatistics ModuleStatistics = Module->GetStatistics();
@@ -3031,23 +3072,13 @@ static void GenerateOtherTemplateStringParameters(const FMaterial* Material, con
 			}
 			if (const FMaterialAggregateAttribute* PropertyAggregate = MaterialAttributesAggregate::GetAttribute(Property))
 			{
-				// Full precision material outputs need to emit an explicit float<N> declaration, instead of the MaterialFloat<N>
-				// normally emitted by the generic FType printer.
+				// Float fields are printed at the attribute's declared precision; everything else (LWC, bool, uint,
+				// nested aggregates) falls through to the generic FType printer.
 				const MIR::FType FieldType = MIR::FType::FromMaterialValueType(PropertyAggregate->ToMaterialValueType());
 				const TOptional<MIR::FPrimitive> FieldPrimitive = FieldType.AsPrimitive();
-				if (PropertyAggregate->Precision == EMaterialAttributePrecision::Full
-					&& FieldPrimitive.IsSet()
-					&& FieldPrimitive->ScalarKind == MIR::EScalarKind::Float)
+				if (FieldPrimitive.IsSet() && FieldPrimitive->ScalarKind == MIR::EScalarKind::Float)
 				{
-					Printer << TEXTVIEW("float");
-					if (FieldPrimitive->NumRows == 1 && FieldPrimitive->NumColumns > 1)
-					{
-						Printer << FieldPrimitive->NumColumns;
-					}
-					else if (FieldPrimitive->IsMatrix())
-					{
-						Printer << FieldPrimitive->NumRows << TEXTVIEW("x") << FieldPrimitive->NumColumns;
-					}
+					PrintAttributeFloatTypeName(Printer, PropertyAggregate->Precision, FieldPrimitive->NumRows, FieldPrimitive->NumColumns);
 					Printer << TEXT(' ');
 				}
 				else
@@ -3206,10 +3237,10 @@ static void GenerateMaterialAggregatesDeclarations(TMap<FString, FString>& OutPa
 				case EMaterialAggregateAttributeType::UInt3: Printer << TEXTVIEW("uint3"); break;
 				case EMaterialAggregateAttributeType::UInt4: Printer << TEXTVIEW("uint4"); break;
 
-				case EMaterialAggregateAttributeType::Float1: Printer << TEXTVIEW("MaterialFloat"); break;
-				case EMaterialAggregateAttributeType::Float2: Printer << TEXTVIEW("MaterialFloat2"); break;
-				case EMaterialAggregateAttributeType::Float3: Printer << TEXTVIEW("MaterialFloat3"); break;
-				case EMaterialAggregateAttributeType::Float4: Printer << TEXTVIEW("MaterialFloat4"); break;
+				case EMaterialAggregateAttributeType::Float1: PrintAttributeFloatTypeName(Printer, Attribute.Precision, 1, 1); break;
+				case EMaterialAggregateAttributeType::Float2: PrintAttributeFloatTypeName(Printer, Attribute.Precision, 1, 2); break;
+				case EMaterialAggregateAttributeType::Float3: PrintAttributeFloatTypeName(Printer, Attribute.Precision, 1, 3); break;
+				case EMaterialAggregateAttributeType::Float4: PrintAttributeFloatTypeName(Printer, Attribute.Precision, 1, 4); break;
 
 				case EMaterialAggregateAttributeType::MaterialAttributes: Printer << TEXTVIEW("FMaterialAttributes"); break;
 				case EMaterialAggregateAttributeType::SubstrateData: Printer << TEXTVIEW("FSubstrateData"); break;

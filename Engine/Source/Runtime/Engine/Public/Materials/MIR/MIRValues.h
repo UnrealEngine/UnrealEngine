@@ -64,37 +64,6 @@ enum class EValueFlags : uint16
 
 ENUM_CLASS_FLAGS(EValueFlags);
 
-// A collection of precision related flags.
-enum class EPrecisionFlags : uint8
-{
-	None = 0,
-
-	// User requested half precision.
-	HalfRequested = 1 << 0,
-
-	// User requested full precision.  Note that both half and full can be set if the same node appears with different precision markup.
-	FullRequested = 1 << 1,
-
-	// Set for expressions that are unbounded, and therefore not representable as half precision.  These values cannot be cast to half,
-	// except by passing them through a bounded-output operation (sin/cos/fmod/frac/saturate/smoothstep/etc), which implicitly reduce the
-	// value to a known range, regardless of the input magnitude.  An example use case for this is Time, which requires precision proportional
-	// to the frame delta (~0.016s at 60 fps), which is lost within a few seconds at half precision.  Propagated by the analyzer until
-	// a bounded-output operator is reached, at which point EValueFlags::Analysis_BoundedOutput is set, indicating that the instruction
-	// in question should run on its inputs at full precision, but its output can be demoted to half precision.
-	Unbounded = 1 << 2,
-
-	// Scratch flags written by PerformBackwardPrecisionPropagation. A consumer's resolved precision stamps one of these onto each of its
-	// float operands while the pass walks in reverse topological order; when the operand itself is processed, it consults these flags
-	// to decide whether to promote/demote.
-	BackwardVotedHalf = 1 << 3,
-	BackwardVotedFull = 1 << 4,
-
-	// Marks a value that is fed directly into an FSetMaterialOutput (i.e. it is the Arg of a material output instruction). The flag
-	// is set by FEmitter::Private_SetMaterialOutput at emit time, and consumed by PerformBackwardPrecisionPropagation.
-	MaterialOutput = 1 << 5,
-};
-
-ENUM_CLASS_FLAGS(EPrecisionFlags);
 
 // Enumeration of all different structs deriving from FValue. Used for dynamic casting.
 enum EValueKind

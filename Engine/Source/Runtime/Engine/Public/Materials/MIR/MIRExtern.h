@@ -372,6 +372,9 @@ struct FExternInlineDeclaration
 
 	// Array of this instruction MIR value graph properties.
 	MIR::EGraphProperties GraphProperties = MIR::EGraphProperties::None;
+
+	// Precision override for the value.  Supports specifying implicit half precision on externs, which otherwise default to full.
+	MIR::EPrecisionFlags PrecisionFlags = MIR::EPrecisionFlags::None;
 };
 
 // Extern definition that relies on the specification given by a FExternFromInlineDecl instance.

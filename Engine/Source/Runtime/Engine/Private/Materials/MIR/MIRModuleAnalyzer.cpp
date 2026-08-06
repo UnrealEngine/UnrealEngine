@@ -12,6 +12,7 @@
 #include "MaterialCachedData.h"
 #include "MaterialDomain.h"
 #include "MaterialShared.h"
+#include "Materials/MaterialAggregate.h"
 #include "Materials/MaterialExternalCodeRegistry.h"
 #include "Materials/MaterialExpressionDBufferTexture.h"
 #include "Materials/MaterialSharedPrivate.h"
@@ -358,6 +359,25 @@ static bool IsPrecisionIrrelevantOperand(const MIR::FValue* Value, int32 Operand
 	return false;
 }
 
+// Returns the aggregate attribute a value reads, when that value is a subscript into an aggregate with precision markup.
+// Aggregates are non-primitive types, so ResolveAnalysisPrecision exits early on them and they never carry Analysis_Half.
+// That leaves reads out of an aggregate struct with no operand precision to inherit, so they need to fall back to the
+// attribute's declared precision instead.
+static const FMaterialAggregateAttribute* GetAggregateSubscriptWithPrecisionMarkup(const MIR::FValue* Value)
+{
+	const MIR::FSubscript* Subscript = Value->As<MIR::FSubscript>();
+	if (!Subscript || !Subscript->Arg)
+	{
+		return nullptr;
+	}
+
+	const UMaterialAggregate* Aggregate = Subscript->Arg->Type.AsAggregate();
+	return
+		(Aggregate &&
+		 Aggregate->Attributes.IsValidIndex(Subscript->Index) &&
+		 Aggregate->Attributes[Subscript->Index].Precision != EMaterialAttributePrecision::Default) ? &Aggregate->Attributes[Subscript->Index] : nullptr;
+}
+
 // Resolve EValueFlags::Analysis_Half for a single value, given that all of its inputs have already been resolved
 // by earlier Analyze() calls in dependency order.  Also handles propagation of EPrecisionFlags::Unbounded and
 // EValueFlags::Analysis_BoundedOutput.
@@ -531,6 +551,11 @@ static void ResolveAnalysisPrecision(MIR::FValue* Value, bool bDefaultParameters
 			bResolvedHalf = !IsHDRTexture(TextureRead->TextureUniform->GetTextureObject());
 		}
 	}
+	else if (const FMaterialAggregateAttribute* SubscriptedAttribute = GetAggregateSubscriptWithPrecisionMarkup(Value))
+	{
+		// Reads out of an aggregate adopt the attribute's declared precision.
+		bResolvedHalf = (SubscriptedAttribute->Precision == EMaterialAttributePrecision::Half);
+	}
 	else
 	{
 		// Parameters default to half if bDefaultParametersHalf is set.
@@ -549,7 +574,8 @@ static void ResolveAnalysisPrecision(MIR::FValue* Value, bool bDefaultParameters
 //////////////////////////////////////////////////////////////////////////////////////////
 
 // Whether the backward pass is allowed to overwrite this value's Analysis_Half.  Explicit precision markup represents
-// a barrier to precision propagation, as does Unbounded (implicit full precision).
+// a barrier to precision propagation, as does Unbounded (implicit full precision) and an aggregate attribute read whose
+// precision is fixed by the aggregate's field declaration.
 static bool BackwardPass_CanAdjust(const MIR::FValue* Value)
 {
 	if (!Value->Type.IsFloat())
@@ -567,6 +593,14 @@ static bool BackwardPass_CanAdjust(const MIR::FValue* Value)
 	if (EnumHasAnyFlags(Value->PrecisionFlags, MIR::EPrecisionFlags::Unbounded))
 	{
 		// Unbounded subtrees can't be safely demoted, and promotion is moot since they're already Full.
+		return false;
+	}
+
+	if (GetAggregateSubscriptWithPrecisionMarkup(Value))
+	{
+		// A read out of an aggregate attribute that declares a precision is pinned by that declaration, and so is a
+		// barrier just like explicit author markup above.  The type implicitly comes from the struct member's declaration,
+		// and can't be adjusted.
 		return false;
 	}
 
