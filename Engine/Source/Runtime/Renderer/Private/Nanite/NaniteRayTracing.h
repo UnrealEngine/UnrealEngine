@@ -43,21 +43,15 @@ namespace Nanite
 		void Remove(FPrimitiveSceneInfo* SceneInfo);
 		void AddVisiblePrimitive(const FPrimitiveSceneInfo* SceneInfo);
 
-		void RequestUpdates(const TMap<uint32, uint32>& InUpdateRequests, const TSet<FPageInfo>& InInstalledPages, const TSet<FPageInfo>& InUninstalledPages);
+		void PostSceneUpdate(FRDGBuilder& GraphBuilder);
+		void PostStreamingUpdate(FRDGBuilder& GraphBuilder);
 
-		void Update(FRHICommandListBase& RHICmdList);
-
-		void UpdateStreaming(FRDGBuilder& GraphBuilder, TConstArrayView<FViewInfo> Views, FSceneUniformBuffer& SceneUniformBuffer, FIntPoint RasterTextureSize);
-
-		// Dispatch compute shader to stream out mesh data for resources with update requests.
-		void ProcessUpdateRequests(FRDGBuilder& GraphBuilder, FSceneUniformBuffer& SceneUniformBuffer);
-
-		// Commit pending BLAS builds. This allocates a transient scratch buffer internally.
-		bool ProcessBuildRequests(FRDGBuilder& GraphBuilder);
-
-		void PostRender();
+		void PreRender(FRDGBuilder& GraphBuilder, FSceneUniformBuffer& SceneUniformBuffer, TConstArrayView<FViewInfo> Views, FIntPoint RasterTextureSize);
+		void PostRender(FRDGBuilder& GraphBuilder);
 
 		void EndFrame();
+
+		bool ProcessBuildRequests(FRDGBuilder& GraphBuilder);
 
 		FRDGBufferSRV* GetAuxiliaryDataSRV(FRDGBuilder& GraphBuilder) const
 		{
@@ -129,9 +123,13 @@ namespace Nanite
 			bool bUpdateClusterBuildOpSize = true;
 		};
 
+		void RequestUpdates(const TMap<uint32, uint32>& InUpdateRequests, const TSet<FPageInfo>& InInstalledPages, const TSet<FPageInfo>& InUninstalledPages);
+		FRDGBufferRef PreparePackedNaniteViewsBuffer(FRDGBuilder& GraphBuilder, TConstArrayView<FViewInfo> Views, FIntPoint RasterTextureSize);
+
 		void ProcessPendingSegmentMappingUploads(FRDGBuilder& GraphBuilder);
 		void ProcessUpdateRequestsModeStreamOut(FRDGBuilder& GraphBuilder, FSceneUniformBuffer& SceneUniformBuffer);
 		void ProcessUpdateRequestsModeCLAS(FRDGBuilder& GraphBuilder, FSceneUniformBuffer& SceneUniformBuffer);
+		void UpdateStreaming(FRDGBuilder& GraphBuilder, TConstArrayView<FViewInfo> Views, FSceneUniformBuffer& SceneUniformBuffer, FIntPoint RasterTextureSize);
 
 		void ResizeCLASBufferIfNeeded(FRDGBuilder& GraphBuilder);
 		void ResizeBLASCacheIfNeeded(FRDGBuilder& GraphBuilder);

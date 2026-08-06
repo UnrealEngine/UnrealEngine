@@ -1093,8 +1093,6 @@ bool FDeferredShadingSceneRenderer::DispatchRayTracingWorldUpdates(FRDGBuilder& 
 
 	if (!FamilyPipelineState[&FFamilyPipelineState::bRayTracing])
 	{
-		// - Nanite ray tracing instances are already pointing at the new BLASes and RayTracingDataOffsets in GPUScene have been updated
-		Nanite::GRayTracingManager.ProcessBuildRequests(GraphBuilder);
 		return false;
 	}
 
@@ -1113,23 +1111,7 @@ bool FDeferredShadingSceneRenderer::DispatchRayTracingWorldUpdates(FRDGBuilder& 
 	const bool bRayTracingAsyncBuild = CVarRayTracingAsyncBuild.GetValueOnRenderThread() != 0 && GRHISupportsRayTracingAsyncBuildAccelerationStructure;
 	const ERDGPassFlags ComputePassFlags = bRayTracingAsyncBuild ? ERDGPassFlags::AsyncCompute : ERDGPassFlags::Compute;
 
-	{
-		Nanite::GRayTracingManager.UpdateStreaming(GraphBuilder, Views, GetSceneUniforms(), GetActiveSceneTexturesConfig().Extent);
-		Nanite::GRayTracingManager.ProcessUpdateRequests(GraphBuilder, GetSceneUniforms());
-
-		const bool bAnyBlasRebuilt = Nanite::GRayTracingManager.ProcessBuildRequests(GraphBuilder);
-		if (bAnyBlasRebuilt)
-		{
-			for (FViewInfo& View : Views)
-			{
-				if (View.ViewState != nullptr && !View.bIsOfflineRender)
-				{
-					// don't invalidate in the offline case because we only get one attempt at rendering each sample
-					View.ViewState->PathTracingInvalidate();
-				}
-			}
-		}
-	}
+	Nanite::GRayTracingManager.PreRender(GraphBuilder, GetSceneUniforms(), Views, GetActiveSceneTexturesConfig().Extent);
 
 	// Keep mask the same as what's already set (which will be the view mask) if TLAS updates should be masked to the view
 	RDG_GPU_MASK_SCOPE(GraphBuilder, GRayTracingMultiGpuTLASMask ? GraphBuilder.RHICmdList.GetGPUMask() : FRHIGPUMask::All());
@@ -2081,7 +2063,29 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 	// By default, limit our GPU usage to only GPUs specified in the view masks.
 	RDG_GPU_MASK_SCOPE(GraphBuilder, ViewFamily.EngineShowFlags.PathTracing ? FRHIGPUMask::All() : AllViewsGPUMask);
 	RDG_EVENT_SCOPE(GraphBuilder, "Scene");
-	
+
+#if RHI_RAYTRACING
+	if (SceneUpdateInputs)
+	{
+		// Nanite ray tracing instances are already pointing at the new BLASes and RayTracingDataOffsets in GPUScene have been updated
+		// so scheduled build requests must be processed regardless of ray tracing being enabled
+		const bool bAnyBlasRebuilt = Nanite::GRayTracingManager.ProcessBuildRequests(GraphBuilder);
+		if (bAnyBlasRebuilt)
+		{
+			SceneUpdateInputs->ForEachView([&](const FSceneRenderer* Renderer, FViewInfo& View)
+				{
+					if (View.ViewState != nullptr && !View.bIsOfflineRender)
+					{
+						// don't invalidate in the offline case because we only get one attempt at rendering each sample
+						View.ViewState->PathTracingInvalidate();
+					}
+
+					return true;
+				});
+		}
+	}
+#endif // RHI_RAYTRACING
+
 	if (RendererOutput == ERendererOutput::FinalSceneColor)
 	{
 		SCOPE_CYCLE_COUNTER(STAT_FDeferredShadingSceneRenderer_Render_Init);
@@ -2376,17 +2380,14 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 	{
 		// Must happen before any Nanite rendering in the frame
 		Nanite::GStreamingManager.EndAsyncUpdate(GraphBuilder);
-
-		const TMap<uint32, uint32> ModifiedResources = Nanite::GStreamingManager.GetAndClearModifiedResources();
-
-		TSet<Nanite::FPageInfo> InstalledPages;
-		TSet<Nanite::FPageInfo> UninstalledPages;
-		Nanite::GStreamingManager.GetAndClearModifiedPages(InstalledPages, UninstalledPages);
+	}
 
 #if RHI_RAYTRACING
-		Nanite::GRayTracingManager.RequestUpdates(ModifiedResources, InstalledPages, UninstalledPages);
-#endif
+	if (FamilyPipelineState[&FFamilyPipelineState::bRayTracing])
+	{
+		Nanite::GRayTracingManager.PostStreamingUpdate(GraphBuilder);
 	}
+#endif
 
 	// Virtual texturing isn't needed for depth prepass
 	if (bUseVirtualTexturing && RendererOutput != ERendererOutput::DepthPrepassOnly)
@@ -4420,7 +4421,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 	HeterogeneousVolumes::PostRender(*Scene, Views);
 
 #if RHI_RAYTRACING
-	Nanite::GRayTracingManager.PostRender();
+	Nanite::GRayTracingManager.PostRender(GraphBuilder);
 #endif // RHI_RAYTRACING
 
 	// Release the view's previous frame histories so that their memory can be reused at the graph's execution.
