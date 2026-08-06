@@ -113,6 +113,15 @@ void UPVGrowerSettings::PostEditChangeProperty(FPropertyChangedEvent& PropertyCh
 		if (Preset)
 		{
 			GrowerParams = Preset->GrowthParams;
+
+			// CachedLeafMeshGeometry is not a UPROPERTY, so a preset loaded from disk carries an empty
+			// cache and the copy above discards the one built for this node. Without a rebuild the
+			// simulation produces no leaves and no leaf light occlusion, bending growth upwards.
+			GrowerParams.CachedLeafMeshGeometry.Reset();
+			if (GrowerParams.FoliageMesh)
+			{
+				FPVLightDetection::BuildLeafMeshGeometry(GrowerParams.FoliageMesh, GrowerParams.CachedLeafMeshGeometry);
+			}
 		}
 	}
 
