@@ -171,7 +171,8 @@ protected:
 	}
 
 	/** Cold half of GetOrResolveSystemInstance: grows the cache, resolves through the hook, and records the
-	 *  attempt in ResolvedSystemsBitSet so null resolutions don't re-walk the chain on every access. */
+	 *  resolution in ResolvedSystemsBitSet - but only when the hook actually dispatched - so null answers
+	 *  don't re-walk the chain on every access while an unbound hook still retries. */
 	MASSENTITY_API UObject* ResolveSystemInstanceSlow(const int32 SystemIndex);
 
 	MASSENTITY_API bool CacheSystem(const uint32 SystemIndex);
@@ -215,8 +216,9 @@ protected:
 	 *  through ResolveSystemInstanceHook. */
 	TArray<UObject*> SystemInstances;
 
-	/** Marks indices whose resolution has already been attempted for this instance, successfully or not,
-	 *  so systems that legitimately resolve to null don't re-run the resolution chain on every access. */
+	/** Marks indices whose resolution has actually run for this instance, whatever the hook answered, so
+	 *  systems that legitimately resolve to null don't re-run the resolution chain on every access. Accesses
+	 *  made while the hook was unbound are deliberately not recorded - see ResolveSystemInstanceSlow. */
 	FMassSystemBitSet ResolvedSystemsBitSet;
 
 	/** Non-owning. Lifetime is guaranteed by the owning FMassExecutionContext which holds

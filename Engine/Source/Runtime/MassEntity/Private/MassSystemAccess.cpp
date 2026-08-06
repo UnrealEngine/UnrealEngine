@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MassSystemAccess.h"
+#include "Mass/TestableEnsures.h"
+#include "MassEntityHooks.h"
 #include "MassRequirements.h"
 #include "MassEntityManager.h"
 #include "MassTypeManager.h"
@@ -30,18 +32,26 @@ UObject* FSystemAccess::ResolveSystemInstanceSlow(const int32 SystemIndex)
 	UObject* SystemInstance = SystemInstances[SystemIndex];
 	if (SystemInstance == nullptr && EntityManager && ResolvedSystemsBitSet.IsBitSet(SystemIndex) == false)
 	{
-		ResolvedSystemsBitSet.AddAtIndex(SystemIndex);
 		if (const FResolveSystemInstanceFn ResolveHook = ResolveSystemInstanceHook.load(std::memory_order_acquire))
 		{
+			// Only a resolution that actually ran produces a cacheable answer: whatever the hook returned is
+			// this manager's answer for this access' lifetime - be that no instance in its world context, or
+			// no UClass registered for the wrapper (which the hook implementation reports on its own).
+			ResolvedSystemsBitSet.AddAtIndex(SystemIndex);
 			SystemInstance = (*ResolveHook)(*EntityManager, SystemIndex);
 			SystemInstances[SystemIndex] = SystemInstance;
 		}
 		else
 		{
-			// Distinct from the legitimate "this world provides no such system" null: with the hook unbound
-			// every requirement fails to cache and queries silently skip their bodies, so report it loudly.
-			ensureMsgf(false, TEXT("%hs: UE::Mass::ResolveSystemInstanceHook is unbound (MassEntity module not started or"
-				" already shut down) - system instances cannot be resolved and dependent processors will not run"), __FUNCTION__);
+			// Deliberately not memoized: an unbound hook is a transient module-lifecycle state, not an answer
+			// about this world, so the next access retries instead of pinning the null. Still distinct from the
+			// legitimate "this world provides no such system" null: with the hook unbound every requirement
+			// fails to cache and queries silently skip their bodies, so report it loudly.
+			testableEnsureMsgf(false, TEXT("%hs: UE::Mass::ResolveSystemInstanceHook is unbound (MassEntity module %s)"
+				" - system instances cannot be resolved and dependent processors will not run"), __FUNCTION__
+				, UE::Mass::Private::bModuleDefaultsPublished.load(std::memory_order_acquire)
+					? TEXT("is loaded but its hooks are not bound; this is unexpected, report it")
+					: TEXT("not started yet or already shut down"));
 		}
 	}
 	return SystemInstance;

@@ -5,6 +5,7 @@
 #include "MassProcessorDependencySolver.h"
 #include "MassEntityTestTypes.h"
 #include "MassSubsystemAccess.h"
+#include "MassSystemAccess.h"
 #include "MassExecutionContext.h"
 
 #define LOCTEXT_NAMESPACE "MassTest"
@@ -99,6 +100,44 @@ struct FGenericSubsystemAccessAPI : FSystemRequirementTestBase
 	}
 };
 IMPLEMENT_AI_INSTANT_TEST(FGenericSubsystemAccessAPI, "System.Mass.Query.System.AccessAPI.Generic");
+
+//-----------------------------------------------------------------------------
+// A resolution attempted while UE::Mass::ResolveSystemInstanceHook is unbound (module-lifecycle window)
+// must not be memoized: the same access instance is expected to resolve once the hook is bound again.
+//-----------------------------------------------------------------------------
+struct FSubsystemAccessUnboundHook : FSystemRequirementTestBase
+{
+	virtual bool InstantTest() override
+	{
+		UWorld* World = FAITestHelpers::GetWorld();
+		check(World);
+
+		EntityQuery.AddSubsystemRequirement<UMassTestWorldSubsystem>(EMassFragmentAccess::ReadWrite);
+
+		FMassSubsystemAccess SubsystemAccess(EntityManager.Get());
+		SubsystemAccess.SetSubsystemRequirements(EntityQuery);
+
+		UMassTestWorldSubsystem* SubsystemActual = World->GetSubsystem<UMassTestWorldSubsystem>();
+		AITEST_NOT_NULL(TEXT("WorldSubsystem instance is expected to exist"), SubsystemActual);
+
+		{
+			MASS_SCOPED_ENSURE_TEST("ResolveSystemInstanceHook is unbound", 2);
+			const UE::Mass::FResolveSystemInstanceFn OriginalResolveFn = UE::Mass::ResolveSystemInstanceHook.exchange(nullptr, std::memory_order_acq_rel);
+			ON_SCOPE_EXIT{ UE::Mass::ResolveSystemInstanceHook.store(OriginalResolveFn, std::memory_order_release); };
+
+			AITEST_NULL(TEXT("With the hook unbound resolution is expected to yield null"), SubsystemAccess.GetMutableSubsystem<UMassTestWorldSubsystem>());
+			AITEST_FALSE(TEXT("With the hook unbound eager caching is expected to fail"), SubsystemAccess.CacheSubsystemRequirements(EntityQuery));
+		}
+
+		AITEST_TRUE(TEXT("After rebinding, eager caching is expected to succeed on the same access instance")
+			, SubsystemAccess.CacheSubsystemRequirements(EntityQuery));
+		AITEST_EQUAL(TEXT("After rebinding, the same access instance is expected to resolve the subsystem")
+			, SubsystemAccess.GetMutableSubsystem<UMassTestWorldSubsystem>(), SubsystemActual);
+
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FSubsystemAccessUnboundHook, "System.Mass.Query.System.AccessAPI.UnboundHook");
 
 struct FGameSubsystemAccessAPI : FSystemRequirementTestBase
 {
