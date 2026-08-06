@@ -84,7 +84,7 @@ namespace UE::UAF::Notify
 
 	// Build notify agnostic payload for handlers to use
 	static FUAFNotifyPayload BuildPayload(const FAnimNotifyEvent& InEvent, const FAnimNotifyEventReference& InEventRef,
-		UObject* InNotifyInstance, float InWeight, float InDuration, float InDeltaTime,
+		UObject* InNotifyInstance, float InWeight, bool bInIsBlendingOut, float InDuration, float InDeltaTime,
 		const FUAFNotifyEvaluationContext& InEvaluationContext)
 	{
 		ensureMsgf(InEventRef.GetNotifyInstanceID() != INDEX_NONE, TEXT("Notify dispatched without an instance id."));
@@ -94,6 +94,7 @@ namespace UE::UAF::Notify
 		Payload.SetNotifyTotalDuration(InDuration);
 		Payload.SetNotifyActiveTime(FMath::Max(0.0f, InEventRef.GetCurrentAnimationTime() - InEvent.GetTime()));
 		Payload.SetCurrentWeight(InWeight);
+		Payload.SetIsBlendingOut(bInIsBlendingOut);
 		Payload.SetDeltaTime(InDeltaTime);
 		Payload.SetAnimation(Cast<UAnimSequenceBase>(InNotifyInstance->GetOuter()));
 		Payload.SetNotifyInstance(InNotifyInstance);
@@ -400,7 +401,7 @@ void FUAFNotifyDispatcherComponent::HandlePoints(FAnimNextModuleInstance& InModu
 			Entry.Ref.SetNotifyInstanceID(++NextNotifyInstanceId);
 
 			// Inline handlers get the live evaluated pose for bone-label reads.
-			FUAFNotifyPayload Payload = BuildPayload(*NotifyEvent, Entry.Ref, UAFNotify, Entry.Weight, NotifyEvent->GetDuration(), InDeltaTime, CurrentEvaluationContext);
+			FUAFNotifyPayload Payload = BuildPayload(*NotifyEvent, Entry.Ref, UAFNotify, Entry.Weight, Entry.bIsBlendingOut, NotifyEvent->GetDuration(), InDeltaTime, CurrentEvaluationContext);
 			DispatchHandler(InModuleInstance, UAFNotify->Handler, FRigUnit_HandleNotify::EventName, Payload);
 		}
 	}
@@ -426,12 +427,12 @@ void FUAFNotifyDispatcherComponent::HandleSpans(FAnimNextModuleInstance& InModul
 	}
 
 	// Helper to make span event dispatch a one liner
-	auto DispatchSpan = [this, &InModuleInstance, InDeltaTime](const FAnimNotifyEvent& InEvent, const FAnimNotifyEventReference& InEventRef, float InWeight, FName InEventName)
+	auto DispatchSpan = [this, &InModuleInstance, InDeltaTime](const FAnimNotifyEvent& InEvent, const FAnimNotifyEventReference& InEventRef, float InWeight, bool bInIsBlendingOut, FName InEventName)
 	{
 		UUAFAnimNotifyState* UAFNotifyState = Cast<UUAFAnimNotifyState>(InEvent.NotifyStateClass);
 		if (UAFNotifyState && UAFNotifyState->Handler)
 		{
-			FUAFNotifyPayload Payload = BuildPayload(InEvent, InEventRef, UAFNotifyState, InWeight, InEvent.GetDuration(), InDeltaTime, CurrentEvaluationContext);
+			FUAFNotifyPayload Payload = BuildPayload(InEvent, InEventRef, UAFNotifyState, InWeight, bInIsBlendingOut, InEvent.GetDuration(), InDeltaTime, CurrentEvaluationContext);
 			DispatchHandler(InModuleInstance, UAFNotifyState->Handler, InEventName, Payload);
 		}
 	};
@@ -474,11 +475,11 @@ void FUAFNotifyDispatcherComponent::HandleSpans(FAnimNextModuleInstance& InModul
 			const bool bDispatchBegin = bBeginPerClass ? !PreviousNotifySpanClasses.Contains(NotifyClass) : !FindSpan(PreviousAnimNotifySpans, *NotifyEvent);
 			if (bDispatchBegin)
 			{
-				DispatchSpan(*NotifyEvent, Entry.Ref, Entry.Weight, FRigUnit_HandleNotifyBegin::EventName);
+				DispatchSpan(*NotifyEvent, Entry.Ref, Entry.Weight, Entry.bIsBlendingOut, FRigUnit_HandleNotifyBegin::EventName);
 			}
 
 			// Fire Tick
-			DispatchSpan(*NotifyEvent, Entry.Ref, Entry.Weight, FRigUnit_HandleNotifyTick::EventName);
+			DispatchSpan(*NotifyEvent, Entry.Ref, Entry.Weight, Entry.bIsBlendingOut, FRigUnit_HandleNotifyTick::EventName);
 
 			// Capture current spans for future begin tests. Moved to previous in OnEndExecution.
 			CurrentAnimNotifySpans.Add(Entry);
@@ -633,7 +634,7 @@ void FUAFNotifyDispatcherComponent::HandleSpanEnds(FAnimNextModuleInstance& InMo
 				continue;
 			}
 
-			FUAFNotifyPayload Payload = BuildPayload(*PrevEvent, PrevEntry.Ref, UAFNotifyState, PrevEntry.Weight, PrevEvent->GetDuration(), InDeltaTime, RetainedContext);
+			FUAFNotifyPayload Payload = BuildPayload(*PrevEvent, PrevEntry.Ref, UAFNotifyState, PrevEntry.Weight, PrevEntry.bIsBlendingOut, PrevEvent->GetDuration(), InDeltaTime, RetainedContext);
 			DispatchHandler(InModuleInstance, UAFNotifyState->Handler, FRigUnit_HandleNotifyEnd::EventName, Payload);
 
 			// The span is over: retire any spawn request it left unclaimed. 

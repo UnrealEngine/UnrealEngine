@@ -84,6 +84,12 @@ public:
 	// Sets the hosting UUAFComponent.
 	UE_API void SetHostComponent(UUAFComponent* InHostComponent);
 
+	// Get if this notify is blending out anywhere in the parent anim node tree.
+	UE_API bool GetIsBlendingOut() const;
+
+	// Sets if this notify is blending out anywhere in the parent anim node tree.
+	UE_API void SetIsBlendingOut(bool bInIsBlendingOut);
+
 	// Get live pose for label reads. Raw ptr into transient WT data, do not cache.
 	UE_API FAnimNextGraphLODPose* GetEvaluatedPose() const;
 
@@ -139,6 +145,10 @@ private:
 	// The hosting UUAFComponent, if any. Lets a handler read bone labels and world context.
 	UPROPERTY(BlueprintReadOnly, Category="Notify", meta=(AllowPrivateAccess="true"))
 	TObjectPtr<UUAFComponent> HostComponent = nullptr;
+
+	// True if this notify is blending out anywher in it's parent anim node tree.
+	UPROPERTY(BlueprintReadOnly, Category = "Notify", meta = (AllowPrivateAccess = "true"))
+	bool bIsBlendingOut = false;
 
 private:
 

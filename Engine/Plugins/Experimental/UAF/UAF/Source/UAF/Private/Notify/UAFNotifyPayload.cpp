@@ -97,6 +97,16 @@ void FUAFNotifyPayload::SetHostComponent(UUAFComponent* InHostComponent)
 	HostComponent = InHostComponent;
 }
 
+bool FUAFNotifyPayload::GetIsBlendingOut() const
+{
+	return bIsBlendingOut;
+}
+
+void FUAFNotifyPayload::SetIsBlendingOut(bool bInIsBlendingOut)
+{
+	bIsBlendingOut = bInIsBlendingOut;
+}
+
 FAnimNextGraphLODPose* FUAFNotifyPayload::GetEvaluatedPose() const
 {
 	return EvaluatedPose;
