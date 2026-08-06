@@ -10364,12 +10364,16 @@ bool URigVMController::SetPinDefaultValue(URigVMPin* InPin, const FString& InDef
 	
 	check(InPin);
 
+	// Replace "" with "()" for empty array properties (same processing as PostProcessDefaultValue applies)
+	static const FString EmptyArrayDefaultValue = TEXT("()");
+	const FString& DefaultValue = (InDefaultValue.IsEmpty() && InPin->IsArray()) ? EmptyArrayDefaultValue : InDefaultValue;
+
 	if(!InPin->IsUObject()
 		&& InPin->GetCPPType() != RigVMTypeUtils::FStringType
 		&& InPin->GetCPPType() != RigVMTypeUtils::FNameType
 		&& bValidatePinDefaults)
 	{
-		if(InDefaultValue.IsEmpty())
+		if(DefaultValue.IsEmpty())
 		{
 			return false;
 		}
@@ -10380,7 +10384,7 @@ bool URigVMController::SetPinDefaultValue(URigVMPin* InPin, const FString& InDef
  
 	if (bValidatePinDefaults)
 	{
-		if (!InPin->IsValidDefaultValue(InDefaultValue))
+		if (!InPin->IsValidDefaultValue(DefaultValue))
 		{
 			return false;
 		}
@@ -10390,12 +10394,12 @@ bool URigVMController::SetPinDefaultValue(URigVMPin* InPin, const FString& InDef
 	FRigVMSetPinDefaultValueAction Action;
 	if (bSetupUndoRedo)
 	{
-		Action = FRigVMSetPinDefaultValueAction(this, InPin, InDefaultValue);
+		Action = FRigVMSetPinDefaultValueAction(this, InPin, DefaultValue);
 		Action.SetTitle(FString::Printf(TEXT("Set Pin Default Value")));
 		GetActionStack()->BeginAction(Action);
 	}
 
-	const FString ClampedDefaultValue = InPin->IsRootPin() ? InPin->ClampDefaultValueFromMetaData(InDefaultValue) : InDefaultValue;
+	const FString ClampedDefaultValue = InPin->IsRootPin() ? InPin->ClampDefaultValueFromMetaData(DefaultValue) : DefaultValue;
 
 	bool bSetPinDefaultValueSucceeded = false;
 	bool bFoundSkippedDefaultValue = false;
@@ -10458,7 +10462,7 @@ bool URigVMController::SetPinDefaultValue(URigVMPin* InPin, const FString& InDef
 				{
 					bFoundSkippedDefaultValue = true;
 				}
-				else if( !MemberValue.IsEmpty())
+				else if( !MemberValue.IsEmpty() || SubPin->IsArray()) // process empty Member Values for Arrays, PostProcessDefaultValue normalizes "" to "()"
 				{
 					PostProcessDefaultValue(SubPin, MemberValue);
 					if (!MemberValue.IsEmpty() || SubPin->IsWildCard() || SubPin->IsUObject())
