@@ -1,9 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AITestsCommon.h"
+#include "Async/ParallelFor.h"
 #include "MassEntityManager.h"
 #include "MassEntityTestTypes.h"
 #include "MassCommandBuffer.h"
+#include "MassCommandBufferPool.h"
 #include "MassCommands.h"
 #include "MassEntityView.h"
 
@@ -292,6 +294,199 @@ struct FCommands_CheckBreakpoints_NoCopies : FEntityTestBase
 };
 IMPLEMENT_AI_INSTANT_TEST(FCommands_CheckBreakpoints_NoCopies, "System.Mass.Coverage.CommandBuffer.CheckBreakpoints_NoCopies");
 #endif // WITH_MASSENTITY_DEBUG
+
+#if WITH_MASSENTITY_DEBUG
+// Verifies buffer recycling by identity: the pooled-buffer-count assertion proves the handed-back instance is
+// alive inside the pool, which is what makes the subsequent pointer comparison sound (neither dangling nor
+// reusable by the allocator). That proof only exists in WITH_MASSENTITY_DEBUG builds, so - like the other
+// debug-observability tests here - the whole test is gated to never report a vacuous or unsound pass elsewhere.
+struct FCommandBufferPool_Recycling : FEntityTestBase
+{
+	virtual bool InstantTest() override
+	{
+		CA_ASSUME(EntityManager);
+
+		UE::Mass::FCommandBufferPool& Pool = EntityManager->GetCommandBufferPool();
+
+		// the count and identity observations below assume a pristine pool (acquiring from a populated pool pops
+		// rather than allocates, shifting every expectation), so assert the baseline instead of silently relying on it
+		AITEST_EQUAL("Pool starts out empty in this fixture", Pool.DebugGetPooledBufferCount(), 0);
+
+		const FMassCommandBuffer* FirstBufferAddress = nullptr;
+		bool bAcquiredBufferValid = false;
+		bool bAcquiredBufferEmpty = false;
+		{
+			// no failing assertions while the handle is alive - an early return unwinding through the handle's
+			// destructor would run the pool's release checks on the very state just reported bad
+			UE::Mass::FCommandBufferPool::FScopedCommandBuffer ScopedBuffer(Pool);
+			bAcquiredBufferValid = ScopedBuffer.GetCommandBuffer().IsValid();
+			if (bAcquiredBufferValid)
+			{
+				bAcquiredBufferEmpty = (ScopedBuffer.GetCommandBuffer()->HasPendingCommands() == false);
+				FirstBufferAddress = ScopedBuffer.GetCommandBuffer().Get();
+			}
+		}
+		AITEST_TRUE("Acquired buffer is valid", bAcquiredBufferValid);
+		AITEST_TRUE("Acquired buffer is empty", bAcquiredBufferEmpty);
+		AITEST_EQUAL("Handed-back buffer is held by the pool", Pool.DebugGetPooledBufferCount(), 1);
+		{
+			UE::Mass::FCommandBufferPool::FScopedCommandBuffer ScopedBuffer(Pool);
+			AITEST_TRUE("Reacquired buffer is the recycled instance", ScopedBuffer.GetCommandBuffer().Get() == FirstBufferAddress);
+		}
+
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FCommandBufferPool_Recycling, "System.Mass.Coverage.CommandBuffer.PoolRecycling");
+#endif // WITH_MASSENTITY_DEBUG
+
+// Exercises the pool the way FMassProcessorTask::DoTask uses it: acquire a buffer, push commands to it,
+// move the commands over to the main command buffer, let the buffer return to the pool, flush the main buffer.
+struct FCommandBufferPool_RoundTripWithCommands : FEntityTestBase
+{
+	virtual bool InstantTest() override
+	{
+		CA_ASSUME(EntityManager);
+
+		const FMassEntityHandle Entity = EntityManager->CreateEntity(FloatsArchetype);
+
+		{
+			UE::Mass::FCommandBufferPool::FScopedCommandBuffer ScopedBuffer(EntityManager->GetCommandBufferPool());
+			ScopedBuffer.GetCommandBuffer()->AddFragment<FTestFragment_Int>(Entity);
+			AITEST_TRUE("Buffer has pending commands after push", ScopedBuffer.GetCommandBuffer()->HasPendingCommands());
+
+			EntityManager->Defer().MoveAppend(*ScopedBuffer.GetCommandBuffer());
+			const bool bBufferEmptyAfterMoveAppend = (ScopedBuffer.GetCommandBuffer()->HasPendingCommands() == false);
+			if (bBufferEmptyAfterMoveAppend == false)
+			{
+				// neutralize the leftovers so the scoped release stays clean and the assertion below gets to
+				// report the failure, instead of the pool's empty-buffer check firing on the very same condition
+				ScopedBuffer.GetCommandBuffer()->CancelCommands();
+			}
+			AITEST_TRUE("Buffer is empty after MoveAppend", bBufferEmptyAfterMoveAppend);
+		}
+
+		EntityManager->FlushCommands();
+
+		FMassEntityView View(*EntityManager, Entity);
+		AITEST_NOT_NULL("Entity has FTestFragment_Int after flush", View.GetFragmentDataPtr<FTestFragment_Int>());
+
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FCommandBufferPool_RoundTripWithCommands, "System.Mass.Coverage.CommandBuffer.PoolRoundTripWithCommands");
+
+// Lets the task scheduler run many workers against the pool at once: every worker acquires a buffer, pushes a
+// command from whichever thread runs it, and merges into the shared main command buffer - a cross-thread
+// operation MoveAppend supports by locking the destination - before handing its buffer back. Verifies every
+// command survives whatever schedule ParallelFor actually picks; the growth cap and the lock-contention fallback
+// are each pinned by the WITH_MASSENTITY_DEBUG-only FCommandBufferPool_GrowthCap assertion and
+// FCommandBufferPool_ContentionFallback test respectively.
+struct FCommandBufferPool_ConcurrentAcquireRelease : FEntityTestBase
+{
+	virtual bool InstantTest() override
+	{
+		CA_ASSUME(EntityManager);
+
+		constexpr int32 NumWorkers = 200;
+		TArray<FMassEntityHandle> Entities;
+		EntityManager->BatchCreateEntities(FloatsArchetype, NumWorkers, Entities);
+		AITEST_EQUAL("All requested entities have been created", Entities.Num(), NumWorkers);
+
+		UE::Mass::FCommandBufferPool& Pool = EntityManager->GetCommandBufferPool();
+		FMassCommandBuffer& MainBuffer = EntityManager->Defer();
+
+		ParallelFor(NumWorkers, [&Pool, &MainBuffer, &Entities](const int32 Index)
+			{
+				UE::Mass::FCommandBufferPool::FScopedCommandBuffer ScopedBuffer(Pool);
+				ScopedBuffer.GetCommandBuffer()->AddFragment<FTestFragment_Int>(Entities[Index]);
+				MainBuffer.MoveAppend(*ScopedBuffer.GetCommandBuffer());
+			});
+
+		EntityManager->FlushCommands();
+
+		for (const FMassEntityHandle& Entity : Entities)
+		{
+			FMassEntityView View(*EntityManager, Entity);
+			AITEST_NOT_NULL("Every entity got its deferred fragment", View.GetFragmentDataPtr<FTestFragment_Int>());
+		}
+
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FCommandBufferPool_ConcurrentAcquireRelease, "System.Mass.Coverage.CommandBuffer.PoolConcurrentAcquireRelease");
+
+#if WITH_MASSENTITY_DEBUG
+// Pins the pool's lock-contention fallback deterministically: with the pool lock held via the debug lock scope,
+// Acquire cannot inspect the pool and must take the allocate-instead-of-blocking path, incrementing the
+// contention counter. No timing or scheduling assumptions involved. The whole test exists only in
+// WITH_MASSENTITY_DEBUG builds - everything it observes does too - so it never reports a vacuous pass elsewhere.
+struct FCommandBufferPool_ContentionFallback : FEntityTestBase
+{
+	virtual bool InstantTest() override
+	{
+		CA_ASSUME(EntityManager);
+
+		UE::Mass::FCommandBufferPool& Pool = EntityManager->GetCommandBufferPool();
+
+		// baseline-relative so the test measures the delta caused by the contended acquire below, staying
+		// independent of any pool history accumulated by the fixture
+		const int32 MissCountBefore = Pool.DebugGetContentionMissCount();
+
+		TUniquePtr<UE::Mass::FCommandBufferPool::FScopedCommandBuffer> ContendedBuffer;
+		bool bContendedBufferValid = false;
+		{
+			UE::Mass::FCommandBufferPool::FDebugPoolLockScope LockScope(Pool);
+			ContendedBuffer = MakeUnique<UE::Mass::FCommandBufferPool::FScopedCommandBuffer>(Pool);
+			AITEST_EQUAL("Acquiring while the pool lock is held takes the contention fallback"
+				, Pool.DebugGetContentionMissCount(), MissCountBefore + 1);
+			// observed here, asserted only after the handle is gone - a failing assertion while the handle is
+			// alive would unwind through the pool's release checks on the very state being reported bad
+			bContendedBufferValid = ContendedBuffer->GetCommandBuffer().IsValid();
+		}
+		// hand the buffer back only once the pool lock is available again - releasing under the debug lock scope
+		// would deadlock (see FDebugPoolLockScope)
+		ContendedBuffer.Reset();
+		AITEST_TRUE("The contention fallback still hands out a valid buffer", bContendedBufferValid);
+
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FCommandBufferPool_ContentionFallback, "System.Mass.Coverage.CommandBuffer.PoolContentionFallback");
+#endif // WITH_MASSENTITY_DEBUG
+
+// Pins the pool's growth cap deterministically: holding more scoped buffers than the cap allows and then
+// releasing them all leaves the pool holding exactly MaxPooledBuffers - the excess gets destroyed on release.
+// The verifying assertion exists only in WITH_MASSENTITY_DEBUG builds; elsewhere the test still exercises the
+// over-cap release path without observing the resulting pool size.
+struct FCommandBufferPool_GrowthCap : FEntityTestBase
+{
+	virtual bool InstantTest() override
+	{
+		CA_ASSUME(EntityManager);
+
+		UE::Mass::FCommandBufferPool& Pool = EntityManager->GetCommandBufferPool();
+
+		constexpr int32 NumBuffers = UE::Mass::FCommandBufferPool::MaxPooledBuffers + 8;
+		TArray<TUniquePtr<UE::Mass::FCommandBufferPool::FScopedCommandBuffer>> Buffers;
+		Buffers.Reserve(NumBuffers);
+		for (int32 BufferIndex = 0; BufferIndex < NumBuffers; ++BufferIndex)
+		{
+			Buffers.Add(MakeUnique<UE::Mass::FCommandBufferPool::FScopedCommandBuffer>(Pool));
+		}
+
+		// releases all the buffers; the pool retains MaxPooledBuffers of them and the excess gets destroyed
+		Buffers.Reset();
+
+#if WITH_MASSENTITY_DEBUG
+		AITEST_EQUAL("Pool holds exactly the cap's worth of buffers"
+			, Pool.DebugGetPooledBufferCount(), UE::Mass::FCommandBufferPool::MaxPooledBuffers);
+#endif // WITH_MASSENTITY_DEBUG
+
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FCommandBufferPool_GrowthCap, "System.Mass.Coverage.CommandBuffer.PoolGrowthCap");
 
 } // UE::Mass::Test::Coverage
 

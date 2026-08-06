@@ -15,6 +15,7 @@
 #include "MassRelationManager.h"
 #include "MassEntityRelations.h"
 #include "MassSparseElementsStorage.h"
+#include "MassCommandBufferPool.h"
 
 #if WITH_MASSENTITY_DEBUG
 #include "Misc/EnumClassFlags.h"
@@ -999,6 +1000,21 @@ public:
 	{
 		return *DeferredCommandBuffers[OpenedCommandBufferIndex].Get();
 	}
+
+	/**
+	 * Grants access to the pool of command buffers used by processor tasks to collect commands during processing
+	 * (see FMassProcessorTask::DoTask). Buffers are acquired via FCommandBufferPool::FScopedCommandBuffer;
+	 * acquisition and release are thread-safe (see FCommandBufferPool for the exact guarantees and the test-only
+	 * exceptions). The pool is owned by this entity manager: FScopedCommandBuffer handles must not outlive the
+	 * manager (their destructors hand buffers back to this pool - the pool's own destructor detects lingering
+	 * handles in WITH_MASSENTITY_DEBUG builds); see FCommandBufferPool for the rules governing buffer references
+	 * themselves.
+	 */
+	UE::Mass::FCommandBufferPool& GetCommandBufferPool()
+	{
+		return CommandBufferPool;
+	}
+
 	/**
 	 * @param InCommandBuffer if not set then the default command buffer will be flushed. If set and there's already
 	 *		a command buffer being flushed (be it the main one or a previously requested one) then this command buffer
@@ -1724,13 +1740,21 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	/**
 	 * This index will be enough to control which buffer is available for pushing commands since flashing is taking place
 	 * in the game thread and pushing commands to the buffer fetched by Defer() is only supported also on the game thread
-	 * (due to checking the cached thread ID).
+	 * (due to checking the cached thread ID). Note that the game-thread restriction applies to pushing individual
+	 * commands; moving another buffer's accumulated commands over via FMassCommandBuffer::MoveAppend is separately
+	 * synchronized and safe from any thread as long as neither fetching the target reference nor the append itself
+	 * can overlap a flush - flushing flips this index without synchronization and consumes the previously active
+	 * buffer. The parallel executors uphold that ordering by merging worker buffers strictly before triggering
+	 * the flush.
 	 * The whole CL aims to support non-mass code trying to push commands while the flushing is going on (as triggered
 	 * by MassObservers reacting to the commands being flushed currently).
 	 */
 	static constexpr int32 NumCommandBuffers = 2;
 	TStaticArray<TSharedPtr<FMassCommandBuffer>, NumCommandBuffers> DeferredCommandBuffers;
 	uint8 OpenedCommandBufferIndex = 0;
+
+	/** A recycling pool of command buffers used by processor tasks (see FMassProcessorTask::DoTask). */
+	UE::Mass::FCommandBufferPool CommandBufferPool;
 	std::atomic<bool> bCommandBufferFlushingInProgress = false;
 	bool bFirstCommandFlush = true;
 

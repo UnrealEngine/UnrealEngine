@@ -414,6 +414,20 @@ public:
 	/** Sets bFlushDeferredCommands. Note that setting to True while the system is being executed doesn't result in
 	 *  immediate commands flushing */
 	void SetFlushDeferredCommands(const bool bNewFlushDeferredCommands);
+
+	/**
+	 * Note that processor code must never call this function on the execution context passed into
+	 * UMassProcessor::Execute, nor keep a reference to that context's command buffer past Execute's return. The
+	 * hosting code manages the identity and lifetime of that context's command buffer. On the pooled task dispatch
+	 * path (see FMassProcessorTask::DoTask) a replacement buffer still installed when Execute returns is caught by
+	 * an ensure (DO_ENSURE), and a buffer reference retained past the task by a check in the pool's release path
+	 * (DO_CHECK); a transient swap-and-restore inside Execute evades both and silently loses the commands pushed
+	 * to the replacement, which is why the rule is unconditional rather than "whatever the checks catch". Configuring command buffers of locally-created
+	 * execution context copies is fine, but note that a copy shares the original's command buffer until given one
+	 * of its own, so a plain copy outliving Execute counts as keeping a reference.
+	 * The pointer is stored as-is: the hosting code is responsible for providing a valid buffer, since Defer()
+	 * dereferences it with validation active only in debug builds (checkSlow).
+	 */
 	void SetDeferredCommandBuffer(const TSharedPtr<FMassCommandBuffer>& InDeferredCommandBuffer);
 	MASSENTITY_API void SetEntityCollection(const FMassArchetypeEntityCollection& InEntityCollection);
 	MASSENTITY_API void SetEntityCollection(FMassArchetypeEntityCollection&& InEntityCollection);
@@ -436,6 +450,10 @@ public:
 
 	MASSENTITY_API UWorld* GetWorld() const;
 
+	/**
+	 * Note that within processor code the returned pointer must not be retained past UMassProcessor::Execute's
+	 * return - see the notes on SetDeferredCommandBuffer.
+	 */
 	TSharedPtr<FMassCommandBuffer> GetSharedDeferredCommandBuffer() const
 	{
 		return DeferredCommandBuffer;

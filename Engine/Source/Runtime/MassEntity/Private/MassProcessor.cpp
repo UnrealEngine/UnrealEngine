@@ -6,6 +6,7 @@
 #include "MassLogging.h"
 #include "Engine/World.h"
 #include "MassCommandBuffer.h"
+#include "MassCommandBufferPool.h"
 #include "MassExecutionContext.h"
 #include "ProfilingDebugging/CsvProfiler.h"
 #include "MassQueryExecutor.h"
@@ -90,9 +91,36 @@ public:
 		if (bManageCommandBuffer)
 		{
 			TSharedPtr<FMassCommandBuffer> MainSharedPtr = ExecutionContext.GetSharedDeferredCommandBuffer();
-			ExecutionContext.SetDeferredCommandBuffer(MakeShareable(new FMassCommandBuffer()));
+			// the pre-execution buffer is installed by the hosting code (see FMassEntityManager::CreateExecutionContext)
+			// and is never null, unlike the post-execution buffer fetched below, which a misbehaving processor could
+			// have replaced with anything
+			checkf(MainSharedPtr, TEXT("Processor tasks are expected to be dispatched with a valid command buffer on the execution context"));
+			UE::Mass::FCommandBufferPool::FScopedCommandBuffer TaskCommandBuffer(EntityManagerRef.GetCommandBufferPool());
+			ExecutionContext.SetDeferredCommandBuffer(TaskCommandBuffer.GetCommandBuffer());
 			Processor->CallExecute(EntityManagerRef, ExecutionContext);
-			MainSharedPtr->MoveAppend(ExecutionContext.Defer());
+
+			// the task buffer's commands predate anything a misbehaving processor might have pushed to a swapped-in
+			// replacement buffer, so they get merged first; note that when the replacement is the main buffer itself
+			// its commands are already in place and the relative order cannot be reconstructed
+			MainSharedPtr->MoveAppend(*TaskCommandBuffer.GetCommandBuffer());
+			{
+				// scoped so that the extra reference is gone by the time TaskCommandBuffer hands its buffer back to the pool
+				const TSharedPtr<FMassCommandBuffer> ActiveCommandBuffer = ExecutionContext.GetSharedDeferredCommandBuffer();
+				if (!ensureMsgf(ActiveCommandBuffer == TaskCommandBuffer.GetCommandBuffer()
+					, TEXT("%s has replaced the execution context's command buffer during Execute, which is not supported ")
+						TEXT("(see FMassExecutionContext::SetDeferredCommandBuffer)")
+					, *Processor->GetProcessorName())
+					&& ActiveCommandBuffer && ActiveCommandBuffer != MainSharedPtr)
+				{
+					// salvage the commands from the replacement buffer so they still get executed; when the replacement
+					// is the main buffer itself the commands are already where they need to be (and MoveAppend does not
+					// support self-appending)
+					MainSharedPtr->MoveAppend(*ActiveCommandBuffer);
+				}
+			}
+			// restore the original buffer so the context doesn't keep a reference to the buffer that's about to get
+			// recycled when TaskCommandBuffer goes out of scope
+			ExecutionContext.SetDeferredCommandBuffer(MainSharedPtr);
 		}
 		else
 		{
@@ -106,8 +134,9 @@ private:
 	FMassExecutionContext ExecutionContext;
 	UMassProcessor* Processor = nullptr;
 	/**
-	 * indicates whether this task is responsible for creation of a dedicated command buffer and transferring over the
-	 * commands after processor's execution;
+	 * indicates whether this task is responsible for providing the processor with a dedicated command buffer
+	 * (acquired from the entity manager's pool), verifying the buffer's identity after execution, and transferring
+	 * the accumulated commands over to the main command buffer;
 	 */
 	bool bManageCommandBuffer = true;
 };
