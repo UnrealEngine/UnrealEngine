@@ -22,6 +22,9 @@ namespace UnrealToolbox
 		readonly ILogger _logger;
 		readonly IToolboxTelemetry _telemetry;
 		readonly ToolboxTelemetryEventBuilder _telemetryEventBuilder;
+		readonly IToolLaunchSettingsService _launchSettingsService;
+		readonly IProjectContextService? _projectContextService;
+		readonly IWorkspaceProfileGenerator? _profileGenerator;
 		readonly FileReference _configFile;
 		readonly DirectoryReference _toolsDir;
 		readonly Action _requestCleanup;
@@ -32,6 +35,12 @@ namespace UnrealToolbox
 		readonly BackgroundTask _cleanupTask;
 		readonly SemaphoreSlim _msiSemaphore;
 		readonly TaskCompletionSource<ToolCatalogRefreshSummary> _initialRefreshCompletion = new TaskCompletionSource<ToolCatalogRefreshSummary>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+		ProjectContextSnapshot _projectContextSnapshot = ProjectContextSnapshot.Empty;
+		ProjectContextSnapshot _mainThreadProjectContextSnapshot = ProjectContextSnapshot.Empty;
+		IReadOnlyDictionary<ToolId, IReadOnlyList<ToolLaunchProfile>> _workspaceProfiles = new Dictionary<ToolId, IReadOnlyList<ToolLaunchProfile>>();
+		IReadOnlyDictionary<ToolId, IReadOnlyList<ToolLaunchProfile>> _mainThreadWorkspaceProfiles;
+		readonly Dictionary<ToolId, IReadOnlyList<ToolLaunchProfile>> _mainThreadProfileCache = new Dictionary<ToolId, IReadOnlyList<ToolLaunchProfile>>();
 
 		readonly SynchronizationContext? _mainThreadSynchronizationContext;
 
@@ -97,17 +106,20 @@ namespace UnrealToolbox
 			_updateEvent.Pulse();
 		}
 
-		public ToolCatalog(IEnumerable<IToolMarketplace> marketplaces, ILogger<ToolCatalog> logger, IToolboxTelemetry telemetry, ToolboxTelemetryEventBuilder telemetryEventBuilder)
-			: this(marketplaces, logger, telemetry, telemetryEventBuilder, GetConfigFile(), GetToolsDir())
+		public ToolCatalog(IEnumerable<IToolMarketplace> marketplaces, ILogger<ToolCatalog> logger, IToolboxTelemetry telemetry, ToolboxTelemetryEventBuilder telemetryEventBuilder, IToolLaunchSettingsService launchSettingsService, IProjectContextService? projectContextService = null, IWorkspaceProfileGenerator? profileGenerator = null)
+			: this(marketplaces, logger, telemetry, telemetryEventBuilder, launchSettingsService, projectContextService, profileGenerator, GetConfigFile(), GetToolsDir())
 		{
 		}
 
-		internal ToolCatalog(IEnumerable<IToolMarketplace> marketplaces, ILogger<ToolCatalog> logger, IToolboxTelemetry telemetry, ToolboxTelemetryEventBuilder telemetryEventBuilder, FileReference configFile, DirectoryReference toolsDir, Action? requestCleanup = null)
+		internal ToolCatalog(IEnumerable<IToolMarketplace> marketplaces, ILogger<ToolCatalog> logger, IToolboxTelemetry telemetry, ToolboxTelemetryEventBuilder telemetryEventBuilder, IToolLaunchSettingsService launchSettingsService, IProjectContextService? projectContextService, IWorkspaceProfileGenerator? profileGenerator, FileReference configFile, DirectoryReference toolsDir, Action? requestCleanup = null)
 		{
 			_marketplaces = marketplaces.ToList();
 			_logger = logger;
 			_telemetry = telemetry;
 			_telemetryEventBuilder = telemetryEventBuilder;
+			_launchSettingsService = launchSettingsService;
+			_projectContextService = projectContextService;
+			_profileGenerator = profileGenerator;
 			_configFile = configFile;
 			_toolsDir = toolsDir;
 			_updateEvent = new AsyncEvent();
@@ -121,6 +133,7 @@ namespace UnrealToolbox
 			_items = LoadState();
 			_mainThreadItems = null!;
 			_mainThreadItemList = null!;
+			_mainThreadWorkspaceProfiles = _workspaceProfiles;
 
 			UpdateMainThread();
 		}
@@ -150,8 +163,18 @@ namespace UnrealToolbox
 
 			lock (_workerThreadLockObject)
 			{
+				bool projectContextsChanged = !ReferenceEquals(_mainThreadProjectContextSnapshot, _projectContextSnapshot);
+				bool workspaceProfilesChanged = !ReferenceEquals(_mainThreadWorkspaceProfiles, _workspaceProfiles);
+				if (projectContextsChanged || workspaceProfilesChanged)
+				{
+					_mainThreadProjectContextSnapshot = _projectContextSnapshot;
+					_mainThreadWorkspaceProfiles = _workspaceProfiles;
+					_mainThreadProfileCache.Clear();
+				}
+
 				if (_items != _mainThreadItems)
 				{
+					_mainThreadProfileCache.Clear();
 					UpdateMainThreadItemsState();
 					updatedCollection = true;
 				}
@@ -161,7 +184,19 @@ namespace UnrealToolbox
 					if (item._state != item._mainThreadState)
 					{
 						item.UpdateMainThreadState();
+						_mainThreadProfileCache.Remove(item.Id);
 						updatedItems.Add(item);
+					}
+				}
+
+				if (projectContextsChanged || workspaceProfilesChanged)
+				{
+					foreach (Item item in _items.Values)
+					{
+						if (item._mainThreadState.Current?.Config.RunCommand?.WorkspaceTool == true && !updatedItems.Contains(item))
+						{
+							updatedItems.Add(item);
+						}
 					}
 				}
 
@@ -377,26 +412,154 @@ namespace UnrealToolbox
 
 		void RunTool(Item item)
 		{
+			ToolLaunchProfile? profile = GetDirectRunProfile(item);
+			if (profile != null)
+			{
+				RunToolProfile(item, profile.Id);
+			}
+		}
+
+		ToolLaunchProfile? GetDirectRunProfile(Item item)
+		{
+			IReadOnlyList<ToolLaunchProfile> profiles = GetToolProfiles(item);
+			return profiles.Count == 1 ? profiles[0] : null;
+		}
+
+		bool RunToolProfile(Item item, ToolLaunchProfileId profileId)
+		{
+			PendingToolDeploymentInfo? pending = item._mainThreadState.Pending;
+			if (pending != null && !pending.Failed)
+			{
+				_logger.LogInformation("Ignoring launch for {ToolId} while an install or uninstall operation is in progress", item.Id);
+				return false;
+			}
+
 			Stopwatch stopwatch = Stopwatch.StartNew();
 			CurrentToolDeploymentInfo? current = item._mainThreadState.Current;
 			if (current?.Config.RunCommand == null)
 			{
 				RecordToolLaunch(item, current, success: false, GetElapsedMilliseconds(stopwatch), ToolboxTelemetryErrorKind.MissingFile);
 				_ = _telemetry.FlushAsync(TimeSpan.FromSeconds(2), CancellationToken.None);
-				return;
+				return false;
+			}
+
+			ToolLaunchProfile? profile = GetToolProfiles(item).FirstOrDefault(x => x.Id == profileId);
+			if (profile == null)
+			{
+				RecordToolLaunch(item, current, success: false, GetElapsedMilliseconds(stopwatch), ToolboxTelemetryErrorKind.MissingFile);
+				_ = _telemetry.FlushAsync(TimeSpan.FromSeconds(2), CancellationToken.None);
+				return false;
 			}
 
 			try
 			{
-				current.Config.RunCommand.Launch(current.Dir.FullName);
+				profile.Command.Launch(current.Dir.FullName, _launchSettingsService.GetAdditionalArguments(item.Id));
 				RecordToolLaunch(item, current, success: true, GetElapsedMilliseconds(stopwatch), ToolboxTelemetryErrorKind.None);
+				return true;
 			}
 			catch (Exception ex)
 			{
-				_logger.LogWarning(ex, "Failed to launch tool {ToolId}: {Message}", item.Id, ex.Message);
+				_logger.LogWarning(ex, "Failed to launch tool {ToolId} profile: {Message}", item.Id, ex.Message);
 				RecordToolLaunch(item, current, success: false, GetElapsedMilliseconds(stopwatch), ToolboxTelemetryErrorKind.ProcessFailed);
 				_ = _telemetry.FlushAsync(TimeSpan.FromSeconds(2), CancellationToken.None);
+				return false;
 			}
+		}
+
+		IReadOnlyList<ToolLaunchProfile> GetToolProfiles(Item item)
+		{
+			if (_mainThreadProfileCache.TryGetValue(item.Id, out IReadOnlyList<ToolLaunchProfile>? cachedProfiles))
+			{
+				return cachedProfiles;
+			}
+
+			CurrentToolDeploymentInfo? current = item._mainThreadState.Current;
+			if (current?.Config.RunCommand == null)
+			{
+				return Array.Empty<ToolLaunchProfile>();
+			}
+
+			IReadOnlyList<ToolLaunchProfile> profiles;
+			if (current.Config.RunCommand.WorkspaceTool)
+			{
+				profiles = _mainThreadWorkspaceProfiles.TryGetValue(item.Id, out IReadOnlyList<ToolLaunchProfile>? workspaceProfiles)
+					&& workspaceProfiles.All(profile => profile.Id.DeploymentId == current.Id)
+					? workspaceProfiles
+					: Array.Empty<ToolLaunchProfile>();
+			}
+			else
+			{
+				profiles = CreateToolDefinedProfiles(current);
+			}
+
+			_mainThreadProfileCache[item.Id] = profiles;
+			return profiles;
+		}
+
+		IReadOnlyDictionary<ToolId, IReadOnlyList<ToolLaunchProfile>> CreateWorkspaceProfileSnapshot(ProjectContextSnapshot snapshot, CancellationToken cancellationToken)
+		{
+			Dictionary<ToolId, IReadOnlyList<ToolLaunchProfile>> profiles = new Dictionary<ToolId, IReadOnlyList<ToolLaunchProfile>>();
+			if (_profileGenerator == null || snapshot.Contexts.Count == 0)
+			{
+				return profiles;
+			}
+
+			List<(ToolId Id, CurrentToolDeploymentInfo Current)> workspaceTools = new List<(ToolId, CurrentToolDeploymentInfo)>();
+			lock (_workerThreadLockObject)
+			{
+				foreach (Item item in _items.Values)
+				{
+					CurrentToolDeploymentInfo? current = item._state.Current;
+					if (current?.Config.RunCommand?.WorkspaceTool == true)
+					{
+						workspaceTools.Add((item.Id, current));
+					}
+				}
+			}
+
+			foreach ((ToolId id, CurrentToolDeploymentInfo current) in workspaceTools)
+			{
+				cancellationToken.ThrowIfCancellationRequested();
+				profiles[id] = GenerateWorkspaceProfiles(current, snapshot.Contexts);
+			}
+			return profiles;
+		}
+
+		IReadOnlyList<ToolLaunchProfile> GenerateWorkspaceProfiles(CurrentToolDeploymentInfo current, IReadOnlyList<ProjectContext> contexts)
+		{
+			return _profileGenerator!.GenerateProfiles(current.Config.RunCommand!, contexts)
+				.Select(profile => new ToolLaunchProfile
+				{
+					Id = new ToolLaunchProfileId
+					{
+						DeploymentId = current.Id,
+						ProjectContextId = profile.ContextId
+					},
+					Name = profile.Command.Name ?? "Profile",
+					Command = profile.Command
+				})
+				.ToList();
+		}
+
+		static IReadOnlyList<ToolLaunchProfile> CreateToolDefinedProfiles(CurrentToolDeploymentInfo current)
+		{
+			IReadOnlyList<ToolCommand> commands = current.Config.RunCommand!.GetProfiles();
+			List<ToolLaunchProfile> profiles = new List<ToolLaunchProfile>(commands.Count);
+			for (int index = 0; index < commands.Count; index++)
+			{
+				ToolCommand command = commands[index];
+				profiles.Add(new ToolLaunchProfile
+				{
+					Id = new ToolLaunchProfileId
+					{
+						DeploymentId = current.Id,
+						ToolDefinedIndex = index
+					},
+					Name = command.Name ?? $"Profile {index + 1}",
+					Command = command
+				});
+			}
+			return profiles;
 		}
 
 		void OpenToolDirectory(Item item)
@@ -465,9 +628,20 @@ namespace UnrealToolbox
 				await deployment.ExtractAsync(toolDir.ToDirectoryInfo(), cancellationToken);
 
 				ToolOperationResult operationResult = await InstallAsync(item, toolDir, deploymentInfo, cancellationToken);
-
 				await SaveStateAsync(cancellationToken);
 				RecordToolOperation(item, deploymentInfo, isUpdate, GetElapsedMilliseconds(stopwatch), operationResult);
+
+				if (operationResult.Success && item._state.Current?.Config.RunCommand?.WorkspaceTool == true)
+				{
+					try
+					{
+						await RefreshProjectContextsAsync(cancellationToken);
+					}
+					catch (OperationCanceledException)
+					{
+						_logger.LogInformation("Project context refresh cancelled after marketplace deployment completed");
+					}
+				}
 			}
 			catch (OperationCanceledException)
 			{
@@ -734,11 +908,15 @@ namespace UnrealToolbox
 				arguments = CommandLineArguments.Join(argumentList);
 			}
 			
-			string fileName = Path.Combine(workingDir, StringUtils.ExpandProperties(command.FileName, properties));
-			if (!File.Exists(fileName))
+			string effectiveWorkingDir = workingDir;
+			if (!String.IsNullOrEmpty(command.WorkingDirectory))
 			{
-				fileName = command.FileName;
+				string expandedWorkingDir = StringUtils.ExpandProperties(command.WorkingDirectory, properties);
+				effectiveWorkingDir = ToolCommand.ResolveWorkingDirectory(workingDir, expandedWorkingDir);
 			}
+
+			string expandedFileName = StringUtils.ExpandProperties(command.FileName, properties);
+			string fileName = ToolCommand.ResolveExecutablePath(workingDir, effectiveWorkingDir, expandedFileName);
 			
 			_logger.LogInformation("{ToolName}> Running {FileName} {Arguments}", toolName, CommandLineArguments.Quote(fileName), arguments);
 			
@@ -747,7 +925,7 @@ namespace UnrealToolbox
 			{
 				FileName = fileName,
 				Arguments = arguments,
-				WorkingDirectory = workingDir,
+				WorkingDirectory = effectiveWorkingDir,
 				CreateNoWindow = true
 			};
 			
@@ -1040,6 +1218,9 @@ namespace UnrealToolbox
 					}
 					catch (OperationCanceledException)
 					{
+						// A non-shutdown cancellation can interrupt a refresh before it returns a summary.
+						// The initial refresh gate must still reach a terminal state for callers waiting on startup readiness.
+						_initialRefreshCompletion.TrySetResult(ToolCatalogRefreshSummary.Skipped);
 					}
 					catch (Exception ex)
 					{
@@ -1093,7 +1274,57 @@ namespace UnrealToolbox
 			SetMarketplaceTools(marketplaceTools, prunableSourceKinds);
 			InjectLocalTools();
 			await SaveStateAsync(cancellationToken);
-			return ToolCatalogRefreshSummary.Create(_marketplaces.Count, successCount, failureCount, marketplaceTools.Count, firstErrorKind);
+			ToolCatalogRefreshSummary refreshSummary = ToolCatalogRefreshSummary.Create(_marketplaces.Count, successCount, failureCount, marketplaceTools.Count, firstErrorKind);
+			_initialRefreshCompletion.TrySetResult(refreshSummary);
+			if (HasInstalledWorkspaceTool())
+			{
+				try
+				{
+					await RefreshProjectContextsAsync(cancellationToken);
+				}
+				catch (OperationCanceledException)
+				{
+					// Project context discovery is optional. Keep the completed marketplace refresh summary when it is cancelled.
+				}
+			}
+			return refreshSummary;
+		}
+
+		bool HasInstalledWorkspaceTool()
+		{
+			lock (_workerThreadLockObject)
+			{
+				return _items.Values.Any(item => item._state.Current?.Config.RunCommand?.WorkspaceTool == true);
+			}
+		}
+
+		async Task RefreshProjectContextsAsync(CancellationToken cancellationToken)
+		{
+			if (_projectContextService == null)
+			{
+				return;
+			}
+
+			try
+			{
+				ProjectContextSnapshot snapshot = await _projectContextService.RefreshAsync(cancellationToken);
+				IReadOnlyDictionary<ToolId, IReadOnlyList<ToolLaunchProfile>> workspaceProfiles = CreateWorkspaceProfileSnapshot(snapshot, cancellationToken);
+				lock (_workerThreadLockObject)
+				{
+					_projectContextSnapshot = snapshot;
+					_workspaceProfiles = workspaceProfiles;
+				}
+				_logger.LogInformation("Discovered {ContextCount} project contexts", snapshot.Contexts.Count);
+				PostMainThreadUpdate();
+			}
+			catch (OperationCanceledException)
+			{
+				throw;
+			}
+			catch (Exception ex)
+			{
+				_logger.LogWarning(ex, "Failed to refresh project contexts: {Message}", ex.Message);
+			}
 		}
 
 		async Task<MarketplacePollResult> PollMarketplaceAsync(IToolMarketplace marketplace, CancellationToken cancellationToken)

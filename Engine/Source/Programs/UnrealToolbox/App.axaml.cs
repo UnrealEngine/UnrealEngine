@@ -97,6 +97,12 @@ namespace UnrealToolbox
 				serviceCollection.AddSingleton<IToolMarketplace, HordeToolMarketplace>();
 			}
 
+			serviceCollection.AddSingleton<IToolLaunchSettingsService, ToolLaunchSettingsService>();
+			serviceCollection.AddSingleton<IPerforceProjectContextSource, PerforceProjectContextSource>();
+			serviceCollection.AddSingleton<IProjectContextProvider, PerforceProjectContextProvider>();
+			serviceCollection.AddSingleton<IProjectContextService, ProjectContextService>();
+			serviceCollection.AddSingleton<IWorkspaceProfileGenerator, WorkspaceProfileGenerator>();
+
 			serviceCollection.AddSingleton<ToolCatalog>();
 			serviceCollection.AddSingleton<IToolCatalog, ToolCatalog>(sp => sp.GetRequiredService<ToolCatalog>());
 			serviceCollection.AddSingleton<IToolboxPluginHost>(this);

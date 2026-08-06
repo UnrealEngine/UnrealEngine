@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System.Diagnostics;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace UnrealToolbox
 {
@@ -45,8 +47,10 @@ namespace UnrealToolbox
 		public ToolCommand? UninstallCommand { get; set; }
 
 		/// <summary>
-		/// Command to run when launching the tool
+		/// Command to run when launching the tool.
+		/// Can be a single ToolCommand object or an array of ToolCommand profiles.
 		/// </summary>
+		[JsonConverter(typeof(ToolCommandOrArrayConverter))]
 		public ToolCommand? RunCommand { get; set; }
 
 		/// <summary>
@@ -153,12 +157,18 @@ namespace UnrealToolbox
 	}
 
 	/// <summary>
-	/// Command to run for a menu item.
+	/// Command to run for a menu item or as a launch profile.
 	/// </summary>
+	[JsonConverter(typeof(ToolCommandConverter))]
 	public class ToolCommand
 	{
 		/// <summary>
-		/// Executable to run
+		/// Profile name for display. WorkspaceTool templates may include project-context properties that are expanded for each generated profile.
+		/// </summary>
+		public string? Name { get; set; }
+
+		/// <summary>
+		/// Executable to run. Project-context properties are not supported in this field.
 		/// </summary>
 		public string FileName { get; set; } = "cmd.exe";
 
@@ -168,26 +178,195 @@ namespace UnrealToolbox
 		public List<string>? Arguments { get; set; }
 
 		/// <summary>
-		/// Launches the command as a fire-and-forget process in the given working directory.
+		/// Working directory for the process. Fully qualified paths are used as provided. Relative paths resolve from the tool's installation directory. On Windows, rooted paths that are not fully qualified, such as \Config, /Config, or C:Config, are rejected.
+		/// WorkspaceTool commands support context property expansion such as $(BranchDir).
+		/// If not specified, the process uses the tool's installation directory.
+		/// </summary>
+		public string? WorkingDirectory { get; set; }
+
+		/// <summary>
+		/// Child profiles. When set, this command acts as a container for multiple launch profiles.
+		/// Container commands cannot define leaf properties. The default FileName value is ignored for containers.
+		/// </summary>
+		public List<ToolCommand>? Children { get; set; }
+
+		/// <summary>
+		/// Whether Toolbox should generate profiles from discovered project contexts.
+		/// Provider properties in the command name, arguments, and working directory are expanded per context.
+		/// </summary>
+		public bool WorkspaceTool { get; set; }
+
+		/// <summary>
+		/// Paths that must exist beneath the project directory for Toolbox to generate a workspace profile.
+		/// Every path is required, may identify a file or directory, and uses forward slashes between segments.
+		/// </summary>
+		public List<string>? RequiredProjectPaths { get; set; }
+
+		/// <summary>
+		/// Checks whether a RequiredProjectPaths entry uses the supported project-relative syntax:
+		/// non-empty, forward slashes only, not rooted, and no parent directory traversal.
+		/// </summary>
+		public static bool IsValidRequiredProjectPath(string? path)
+		{
+			if (String.IsNullOrWhiteSpace(path)
+				|| path.Contains('\\', StringComparison.Ordinal)
+				|| path.StartsWith('/')
+				|| (path.Length >= 2 && Char.IsAsciiLetter(path[0]) && path[1] == ':'))
+			{
+				return false;
+			}
+			return !path.Split('/').Any(segment =>
+				segment.StartsWith("..", StringComparison.Ordinal)
+				&& segment.All(character => character == '.' || character == ' '));
+		}
+
+		/// <summary>
+		/// Gets the list of profiles for this command. If Children is non-null, returns Children, including an empty list.
+		/// Otherwise, returns a list containing just this command.
+		/// </summary>
+		/// <returns>List of ToolCommand profiles.</returns>
+		public IReadOnlyList<ToolCommand> GetProfiles()
+		{
+			if (Children != null)
+			{
+				return Children;
+			}
+
+			// Single command - return self as the only profile
+			return new[] { this };
+		}
+
+		/// <summary>
+		/// Launches the command as a fire-and-forget process. The given directory is used unless the command defines a working directory.
 		/// </summary>
 		public void Launch(string workingDir)
 		{
-			string fileName = Path.Combine(workingDir, FileName);
-			if (!File.Exists(fileName))
+			Launch(workingDir, Array.Empty<string>());
+		}
+
+		/// <summary>
+		/// Launches the command with additional user arguments appended after the tool-defined arguments.
+		/// </summary>
+		public void Launch(string workingDir, IReadOnlyList<string> additionalArguments)
+		{
+			Process.Start(CreateStartInfo(workingDir, additionalArguments));
+		}
+
+		internal ProcessStartInfo CreateStartInfo(string workingDir, IReadOnlyList<string>? additionalArguments)
+		{
+			if (Children != null)
 			{
-				fileName = FileName;
+				throw new InvalidOperationException("Launch profile containers cannot be launched directly.");
 			}
+			if (String.IsNullOrEmpty(FileName))
+			{
+				throw new InvalidOperationException("Tool commands require a non-empty file name.");
+			}
+
+			string effectiveWorkingDir = ResolveWorkingDirectory(workingDir, WorkingDirectory);
+			string fileName = ResolveExecutablePath(workingDir, effectiveWorkingDir, FileName);
 
 			ProcessStartInfo startInfo = new ProcessStartInfo(fileName);
 			if (Arguments != null)
 			{
 				foreach (string argument in Arguments)
 				{
+					if (argument == null)
+					{
+						throw new InvalidOperationException("Tool-defined arguments cannot contain null entries.");
+					}
 					startInfo.ArgumentList.Add(argument);
 				}
 			}
-			startInfo.WorkingDirectory = workingDir;
-			Process.Start(startInfo);
+			if (additionalArguments != null)
+			{
+				foreach (string argument in additionalArguments)
+				{
+					if (argument == null)
+					{
+						throw new ArgumentException("Additional arguments cannot contain null entries.", nameof(additionalArguments));
+					}
+					startInfo.ArgumentList.Add(argument);
+				}
+			}
+
+			startInfo.WorkingDirectory = effectiveWorkingDir;
+
+			return startInfo;
+		}
+
+		/// <summary>
+		/// Resolves a relative executable from the tool installation directory, then the effective working directory, or leaves it as a bare name for PATH lookup.
+		/// </summary>
+		public static string ResolveExecutablePath(string workingDir, string effectiveWorkingDir, string fileName)
+		{
+			string candidate = Path.Combine(workingDir, fileName);
+			if (File.Exists(candidate))
+			{
+				return candidate;
+			}
+
+			candidate = Path.Combine(effectiveWorkingDir, fileName);
+			if (File.Exists(candidate))
+			{
+				return candidate;
+			}
+
+			return fileName;
+		}
+
+		/// <summary>
+		/// Resolves a command working directory relative to the tool directory and rejects ambiguous rooted paths.
+		/// </summary>
+		public static string ResolveWorkingDirectory(string workingDir, string? workingDirectory)
+		{
+			if (String.IsNullOrEmpty(workingDirectory))
+			{
+				return workingDir;
+			}
+
+			if (Path.IsPathFullyQualified(workingDirectory))
+			{
+				return workingDirectory;
+			}
+
+			if (Path.IsPathRooted(workingDirectory))
+			{
+				throw new ArgumentException("Working directory must be fully qualified or relative to the tool installation directory.", nameof(workingDirectory));
+			}
+
+			return Path.Combine(workingDir, workingDirectory);
+		}
+	}
+
+	/// <summary>
+	/// JSON converter for install, uninstall, and menu commands.
+	/// </summary>
+	public class ToolCommandConverter : JsonConverter<ToolCommand?>
+	{
+		/// <inheritdoc/>
+		public override ToolCommand? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+		{
+			if (reader.TokenType == JsonTokenType.Null)
+			{
+				return null;
+			}
+			if (reader.TokenType != JsonTokenType.StartObject)
+			{
+				throw new JsonException($"Unexpected token type {reader.TokenType} when parsing ToolCommand");
+			}
+			return ToolCommandOrArrayConverter.ReadToolCommand(ref reader, options, allowProfileProperties: false);
+		}
+
+		/// <inheritdoc/>
+		public override void Write(Utf8JsonWriter writer, ToolCommand? value, JsonSerializerOptions options)
+		{
+			if (value == null)
+			{
+				writer.WriteNullValue();
+				return;
+			}
+			ToolCommandOrArrayConverter.WriteToolCommand(writer, value, options, allowProfileProperties: false);
 		}
 	}
 }

@@ -1,7 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using Avalonia.Controls;
-using Avalonia.Controls.Presenters;
 using Avalonia.Input;
 using Avalonia.Input.Platform;
 using Avalonia.Interactivity;
@@ -14,6 +13,7 @@ namespace UnrealToolbox
 	partial class ToolsView : UserControl, IDisposable
 	{
 		readonly IToolCatalog? _catalog;
+		readonly IToolLaunchSettingsService? _launchSettingsService;
 		readonly ToolsWindowViewModel? _viewModel;
 		readonly ILogger<ToolsView>? _logger;
 		bool _hasRequestedInitialUpdate;
@@ -29,6 +29,7 @@ namespace UnrealToolbox
 			if (serviceProvider != null)
 			{
 				_catalog = serviceProvider.GetRequiredService<IToolCatalog>();
+				_launchSettingsService = serviceProvider.GetRequiredService<IToolLaunchSettingsService>();
 				IToolExtensionManager toolExtensionManager = serviceProvider.GetRequiredService<IToolExtensionManager>();
 				IToolExtensionCatalog? toolExtensionCatalog = serviceProvider.GetService<IToolExtensionCatalog>();
 				IToolboxTelemetry telemetry = serviceProvider.GetRequiredService<IToolboxTelemetry>();
@@ -84,36 +85,6 @@ namespace UnrealToolbox
 			}
 		}
 
-		void OnTilePointerEntered(object? sender, PointerEventArgs e)
-		{
-			if (sender is Control control)
-			{
-				for (Control? parent = control.Parent as Control; parent != null; parent = parent.Parent as Control)
-				{
-					if (parent is ContentPresenter cp)
-					{
-						cp.ZIndex = 100;
-						break;
-					}
-				}
-			}
-		}
-
-		void OnTilePointerExited(object? sender, PointerEventArgs e)
-		{
-			if (sender is Control control)
-			{
-				for (Control? parent = control.Parent as Control; parent != null; parent = parent.Parent as Control)
-				{
-					if (parent is ContentPresenter cp)
-					{
-						cp.ZIndex = 0;
-						break;
-					}
-				}
-			}
-		}
-
 		void OnListViewClick(object? sender, RoutedEventArgs e)
 		{
 			if (_viewModel != null)
@@ -133,6 +104,86 @@ namespace UnrealToolbox
 		void OnRefreshToolExtensionsClick(object? sender, RoutedEventArgs e)
 		{
 			_viewModel?.RefreshToolExtensions();
+		}
+
+		void OnExpandCollapseClick(object? sender, RoutedEventArgs e)
+		{
+			if (sender is Control control && control.DataContext is ToolsWindowItemViewModel item)
+			{
+				item.ToggleProfileExpansion();
+			}
+		}
+
+		void OnProfileRunClick(object? sender, RoutedEventArgs e)
+		{
+			if (sender is Control control && control.DataContext is ProfileItemViewModel profile)
+			{
+				profile.Run();
+			}
+		}
+
+		void OnProfileTileTapped(object? sender, TappedEventArgs e)
+		{
+			if (sender is Border border && border.DataContext is ProfileItemViewModel profile)
+			{
+				// Ignore taps that originated from a child Button (e.g. Run button)
+				for (Control? v = e.Source as Control; v != null && v != border; v = v.Parent as Control)
+				{
+					if (v is Button)
+					{
+						return;
+					}
+				}
+
+				profile.Run();
+			}
+		}
+
+		async void OnAdditionalArgumentsClickAsync(object? sender, RoutedEventArgs e)
+		{
+			await RunAdditionalArgumentsEditorAsync(async () =>
+			{
+				if (TryGetToolItem(sender, out ToolsWindowItemViewModel item) && _launchSettingsService != null)
+				{
+					AdditionalArgumentsWindow editor = new AdditionalArgumentsWindow(_launchSettingsService, item.Item.Id, item.Name, _logger);
+
+					Window? parentWindow = TopLevel.GetTopLevel(this) as Window;
+					if (parentWindow != null)
+					{
+						await editor.ShowDialog(parentWindow);
+					}
+					else
+					{
+						editor.Show();
+					}
+				}
+			});
+		}
+
+		internal async Task RunAdditionalArgumentsEditorAsync(Func<Task> showEditorAsync)
+		{
+			try
+			{
+				await showEditorAsync();
+			}
+			catch (Exception ex)
+			{
+				_logger?.LogWarning(ex, "Failed to show the additional arguments editor: {Message}", ex.Message);
+			}
+		}
+
+		static bool TryGetToolItem(object? sender, out ToolsWindowItemViewModel item)
+		{
+			item = null!;
+			for (Control? control = sender as Control; control != null; control = control.Parent as Control)
+			{
+				if (control.DataContext is ToolsWindowItemViewModel toolItem)
+				{
+					item = toolItem;
+					return true;
+				}
+			}
+			return false;
 		}
 
 		async void OnCopyToolExtensionIdClickAsync(object? sender, RoutedEventArgs e)

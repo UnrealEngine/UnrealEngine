@@ -23,21 +23,38 @@
 			<Setter Property="Background" Value="{DynamicResource CardBackgroundFillColorSecondaryBrush}"/>
 		</Style>
 
-		<Style Selector="Border.ToolTileHost">
-			<Setter Property="Width" Value="128"/>
-			<Setter Property="Height" Value="128"/>
-			<Setter Property="Background" Value="Transparent"/>
-			<Setter Property="ClipToBounds" Value="False"/>
-			<Setter Property="ZIndex" Value="0"/>
+		<!-- Profile tile in grid view - same size as regular tool tiles -->
+		<Style Selector="Border.ProfileTileGrid">
+			<Setter Property="Background" Value="{DynamicResource CardBackgroundFillColorDefaultBrush}"/>
+			<Setter Property="BorderBrush" Value="#30808080"/>
+			<Setter Property="BorderThickness" Value="1"/>
+			<Setter Property="CornerRadius" Value="6"/>
+			<Setter Property="Padding" Value="8"/>
+			<Setter Property="Width" Value="120"/>
+			<Setter Property="Height" Value="120"/>
+			<Setter Property="Margin" Value="0 0 4 4"/>
 		</Style>
-		<Style Selector="Border.ToolTileHost:pointerover">
-			<Setter Property="ZIndex" Value="1"/>
+		<Style Selector="Border.ProfileTileGrid:pointerover">
+			<Setter Property="Background" Value="{DynamicResource CardBackgroundFillColorSecondaryBrush}"/>
 		</Style>
-		<Style Selector="Border.TileBackdrop">
+
+		<!-- List view profile container (vertical) -->
+		<Style Selector="Border.ProfilesContainerList">
 			<Setter Property="Opacity" Value="0"/>
+			<Setter Property="MaxHeight" Value="0"/>
+			<Setter Property="IsHitTestVisible" Value="False"/>
+			<Setter Property="ClipToBounds" Value="True"/>
+			<Setter Property="Transitions">
+				<Transitions>
+					<DoubleTransition Property="Opacity" Duration="0:0:0.2" Easing="CubicEaseOut"/>
+					<DoubleTransition Property="MaxHeight" Duration="0:0:0.25" Easing="CubicEaseOut"/>
+				</Transitions>
+			</Setter>
 		</Style>
-		<Style Selector="Border.ToolTileHost:pointerover Border.TileBackdrop">
+		<Style Selector="Border.ProfilesContainerList.Expanded">
 			<Setter Property="Opacity" Value="1"/>
+			<Setter Property="MaxHeight" Value="500"/>
+			<Setter Property="IsHitTestVisible" Value="True"/>
 		</Style>
 		<Style Selector="Border.ToolTile">
 			<Setter Property="Background" Value="{DynamicResource CardBackgroundFillColorDefaultBrush}"/>
@@ -47,31 +64,9 @@
 			<Setter Property="Padding" Value="8"/>
 			<Setter Property="Width" Value="120"/>
 			<Setter Property="Height" Value="120"/>
-			<Setter Property="RenderTransformOrigin" Value="50%,50%"/>
-			<Setter Property="RenderTransform" Value="scale(1,1)"/>
-			<Setter Property="Transitions">
-				<Transitions>
-					<TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.15"/>
-				</Transitions>
-			</Setter>
 		</Style>
-		<Style Selector="Border.ToolTileHost:pointerover Border.ToolTile">
-			<Setter Property="RenderTransform" Value="scale(1.3,1.3)"/>
-		</Style>
-		<Style Selector="Border.ToolTileHost:pressed Border.ToolTile">
-			<Setter Property="RenderTransform" Value="scale(0.95,0.95)"/>
-		</Style>
-
-		<Style Selector="Border.TileInfoPanel">
-			<Setter Property="Opacity" Value="0"/>
-			<Setter Property="Transitions">
-				<Transitions>
-					<DoubleTransition Property="Opacity" Duration="0:0:0.15"/>
-				</Transitions>
-			</Setter>
-		</Style>
-		<Style Selector="Border.ToolTileHost:pointerover Border.TileInfoPanel">
-			<Setter Property="Opacity" Value="1"/>
+		<Style Selector="Border.ToolTile:pointerover">
+			<Setter Property="Background" Value="{DynamicResource CardBackgroundFillColorSecondaryBrush}"/>
 		</Style>
 
 		<Style Selector="Border.Avatar">
@@ -108,6 +103,16 @@
 			<Setter Property="CornerRadius" Value="15"/>
 			<Setter Property="HorizontalContentAlignment" Value="Center"/>
 			<Setter Property="VerticalContentAlignment" Value="Center"/>
+		</Style>
+
+		<Style Selector="Border.ProfileRow">
+			<Setter Property="Background" Value="{DynamicResource CardBackgroundFillColorSecondaryBrush}"/>
+			<Setter Property="CornerRadius" Value="4"/>
+			<Setter Property="Padding" Value="8 6"/>
+			<Setter Property="Margin" Value="52 2 0 2"/>
+		</Style>
+		<Style Selector="Border.ProfileRow:pointerover">
+			<Setter Property="Background" Value="{DynamicResource ControlFillColorSecondaryBrush}"/>
 		</Style>
 
 		<Style Selector="ToggleButton.InstalledFilterButton">
@@ -260,138 +265,70 @@
 				<ItemsControl.ItemTemplate>
 					<DataTemplate x:DataType="local:ToolsWindowItemViewModel">
 						<Border Classes="ToolCard" Margin="0 4" ClipToBounds="True" Padding="12 20 12 10" HorizontalAlignment="Stretch">
-							<Panel>
-								<!-- Source line (full-height, left edge) -->
-								<Border Width="2" HorizontalAlignment="Left" VerticalAlignment="Stretch" Background="{Binding SourceBrush}" IsVisible="{Binding ShowSource}" IsHitTestVisible="False" Margin="-12 -20 0 -10"/>
-								<!-- Source label (top-left corner) -->
-								<TextBlock Text="{Binding SourceLabel}" FontSize="9" Opacity="0.5" IsVisible="{Binding ShowSource}" HorizontalAlignment="Left" VerticalAlignment="Top" IsHitTestVisible="False" ToolTip.Tip="{Binding SourceTooltip}" Margin="-4 -18 0 0"/>
-							<Grid ColumnDefinitions="Auto,*,Auto,Auto,Auto,Auto">
-								<Grid.RowDefinitions>
-									<RowDefinition Height="Auto"/>
-								</Grid.RowDefinitions>
+							<StackPanel>
+								<Panel>
+									<!-- Source line (full-height, left edge) -->
+									<Border Width="2" HorizontalAlignment="Left" VerticalAlignment="Stretch" Background="{Binding SourceBrush}" IsVisible="{Binding ShowSource}" IsHitTestVisible="False" Margin="-12 -20 0 -10"/>
+									<!-- Source label (top-left corner) -->
+									<TextBlock Text="{Binding SourceLabel}" FontSize="9" Opacity="0.5" IsVisible="{Binding ShowSource}" HorizontalAlignment="Left" VerticalAlignment="Top" IsHitTestVisible="False" ToolTip.Tip="{Binding SourceTooltip}" Margin="-4 -18 0 0"/>
+									<Grid ColumnDefinitions="Auto,*,Auto,Auto,Auto,Auto">
+										<Grid.RowDefinitions>
+											<RowDefinition Height="Auto"/>
+										</Grid.RowDefinitions>
 
-								<!-- Avatar -->
-								<Border Classes="Avatar" Grid.Column="0" Background="{Binding AvatarBackground}" VerticalAlignment="Center" Margin="4 4 12 4">
-									<Panel ClipToBounds="True">
-										<Image Source="{Binding IconImage}" IsVisible="{Binding ShowIcon}" Stretch="UniformToFill"/>
-										<TextBlock Text="{Binding Initials}" IsVisible="{Binding ShowInitialsAvatar}" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="White" FontWeight="Bold" FontSize="14"/>
-									</Panel>
-								</Border>
+										<!-- Avatar -->
+										<Border Classes="Avatar" Grid.Column="0" Background="{Binding AvatarBackground}" VerticalAlignment="Center" Margin="4 4 12 4">
+											<Panel ClipToBounds="True">
+												<Image Source="{Binding IconImage}" IsVisible="{Binding ShowIcon}" Stretch="UniformToFill"/>
+												<TextBlock Text="{Binding Initials}" IsVisible="{Binding ShowInitialsAvatar}" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="White" FontWeight="Bold" FontSize="14"/>
+											</Panel>
+										</Border>
 
-								<!-- Name and description -->
-								<StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0 0 12 0">
-									<TextBlock Text="{Binding Name}" FontSize="14" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
-									<TextBlock Text="{Binding Description}" FontSize="12" FontWeight="Light" Foreground="{DynamicResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"/>
-									<TextBlock Text="{Binding DependencyText}" FontSize="11" FontStyle="Italic" Foreground="{DynamicResource TextFillColorTertiaryBrush}" IsVisible="{Binding ShowDependencies}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding DependencyText}"/>
-									<TextBlock Text="{Binding RequiredByText}" FontSize="11" FontStyle="Italic" Foreground="{DynamicResource TextFillColorTertiaryBrush}" IsVisible="{Binding ShowRequiredBy}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding RequiredByText}"/>
-								</StackPanel>
+										<!-- Name and description -->
+										<StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0 0 12 0">
+											<StackPanel Orientation="Horizontal" Spacing="6">
+												<TextBlock Text="{Binding Name}" FontSize="14" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+												<Button IsVisible="{Binding HasProfiles}" Click="OnExpandCollapseClick" Padding="4 2" MinWidth="0" MinHeight="0" Background="Transparent" BorderThickness="0" ToolTip.Tip="{Binding ExpandCollapseTooltip}" VerticalAlignment="Center">
+													<StackPanel Orientation="Horizontal" Spacing="4">
+														<TextBlock Text="{Binding ProfileCount, StringFormat='({0} profiles)'}" FontSize="12" Foreground="{DynamicResource TextFillColorTertiaryBrush}" VerticalAlignment="Center"/>
+														<ui:FASymbolIcon Symbol="ChevronDown" FontSize="10" Foreground="{DynamicResource TextFillColorTertiaryBrush}" VerticalAlignment="Center"
+																		 RenderTransformOrigin="50%,50%"
+																		 RenderTransform="{Binding IsProfilesExpanded, Converter={x:Static local:BoolToRotateConverter.Instance}}">
+															<ui:FASymbolIcon.Transitions>
+																<Transitions>
+																	<TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.2" Easing="CubicEaseOut"/>
+																</Transitions>
+															</ui:FASymbolIcon.Transitions>
+														</ui:FASymbolIcon>
+													</StackPanel>
+												</Button>
+											</StackPanel>
+											<TextBlock Text="{Binding Description}" FontSize="12" FontWeight="Light" Foreground="{DynamicResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"/>
+											<TextBlock Text="{Binding DependencyText}" FontSize="11" FontStyle="Italic" Foreground="{DynamicResource TextFillColorTertiaryBrush}" IsVisible="{Binding ShowDependencies}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding DependencyText}"/>
+											<TextBlock Text="{Binding RequiredByText}" FontSize="11" FontStyle="Italic" Foreground="{DynamicResource TextFillColorTertiaryBrush}" IsVisible="{Binding ShowRequiredBy}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding RequiredByText}"/>
+										</StackPanel>
 
-								<!-- Badges and version -->
-								<StackPanel Grid.Column="2" VerticalAlignment="Center" HorizontalAlignment="Right" Margin="0 0 8 0">
-									<Button Classes="StatusBadge" Background="{Binding StatusBrush}" IsVisible="{Binding ShowStatusBadge}" Command="{Binding StatusBadgeCommand}" IsHitTestVisible="{Binding IsStatusBadgeClickable}" ToolTip.Tip="{Binding InstallActionTooltip}" HorizontalAlignment="Right" Margin="0 0 0 2">
-										<TextBlock Text="{Binding StatusText}" Foreground="White" FontSize="11" FontWeight="SemiBold"/>
-									</Button>
-									<TextBlock Text="{Binding VersionText}" FontSize="11" FontWeight="Light" Foreground="{DynamicResource TextFillColorSecondaryBrush}" HorizontalAlignment="Right" MaxWidth="180" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding VersionTooltip}"/>
-								</StackPanel>
-
-								<!-- Run button -->
-								<Button Grid.Column="3" IsVisible="{Binding ShowRun}" IsEnabled="{Binding ShowSecondaryBadge}" Command="{Binding SecondaryBadgeCommand}" VerticalAlignment="Center" Margin="4 0" Padding="6" CornerRadius="6" ToolTip.Tip="Run">
-									<ui:FASymbolIcon Symbol="Play" FontSize="16"/>
-								</Button>
-								<Button Grid.Column="3" IsVisible="{Binding ShowOpenFolder}" Command="{Binding OpenFolder}" VerticalAlignment="Center" Margin="4 0" Padding="6" CornerRadius="6" ToolTip.Tip="{Binding OpenFolderTooltip}">
-									<ui:FASymbolIcon Symbol="OpenFolder" FontSize="16"/>
-								</Button>
-
-								<!-- Progress ring -->
-								<ui:FAProgressRing Grid.Column="4" Width="16" Height="16" IsVisible="{Binding IsBusy}" VerticalAlignment="Center" Margin="4 0"/>
-
-								<!-- Overflow menu -->
-								<Button Grid.Column="5" VerticalAlignment="Center" Margin="4 0 0 0" Padding="8 4" Content="&#x22EF;">
-									<Button.Flyout>
-										<MenuFlyout>
-											<MenuItem Header="{Binding PinBadgeText}" Command="{Binding TogglePin}"/>
-											<MenuItem Header="Run" Command="{Binding Run}" IsVisible="{Binding ShowRun}"/>
-											<MenuItem Header="Open Folder" Command="{Binding OpenFolder}" IsVisible="{Binding ShowOpenFolder}" ToolTip.Tip="{Binding OpenFolderTooltip}"/>
-											<MenuItem Header="Install" Command="{Binding Add}" IsVisible="{Binding ShowAdd}" IsEnabled="{Binding CanInstall}" ToolTip.Tip="{Binding InstallActionTooltip}"/>
-											<MenuItem Header="Update" Command="{Binding Update}" IsVisible="{Binding ShowUpdate}" IsEnabled="{Binding CanInstall}" ToolTip.Tip="{Binding InstallActionTooltip}"/>
-											<MenuItem Header="Remove" Command="{Binding Remove}" IsVisible="{Binding ShowRemove}" IsEnabled="{Binding CanRemove}" ToolTip.Tip="{Binding RemoveTooltip}"/>
-											<MenuItem Header="Show Log" Command="{Binding ShowLog}" IsVisible="{Binding ShowStatusLink}"/>
-										</MenuFlyout>
-									</Button.Flyout>
-								</Button>
-							</Grid>
-							</Panel>
-						</Border>
-					</DataTemplate>
-				</ItemsControl.ItemTemplate>
-			</ItemsControl>
-		</ScrollViewer>
-
-		<!-- Grid view -->
-		<ScrollViewer IsVisible="{Binding IsGridView}">
-			<ItemsControl ItemsSource="{Binding FilteredItems}" ClipToBounds="False" Margin="32 20 32 80">
-				<ItemsControl.Styles>
-					<Style Selector="ContentPresenter">
-						<Setter Property="ZIndex" Value="0"/>
-						<Setter Property="Background" Value="Transparent"/>
-					</Style>
-					<Style Selector="ContentPresenter:pointerover">
-						<Setter Property="ZIndex" Value="100"/>
-						<Setter Property="Background" Value="{DynamicResource SolidBackgroundFillColorBaseBrush}"/>
-					</Style>
-				</ItemsControl.Styles>
-				<ItemsControl.ItemsPanel>
-					<ItemsPanelTemplate>
-						<WrapPanel Orientation="Horizontal" ClipToBounds="False"/>
-					</ItemsPanelTemplate>
-				</ItemsControl.ItemsPanel>
-				<ItemsControl.ItemTemplate>
-					<DataTemplate x:DataType="local:ToolsWindowItemViewModel">
-						<Border Classes="ToolTileHost" Tapped="OnGridTileTapped" Cursor="Hand" PointerEntered="OnTilePointerEntered" PointerExited="OnTilePointerExited">
-							<Border.ContextFlyout>
-								<MenuFlyout>
-									<MenuItem Header="{Binding PinBadgeText}" Command="{Binding TogglePin}"/>
-									<MenuItem Header="Run" Command="{Binding Run}" IsVisible="{Binding ShowRun}"/>
-									<MenuItem Header="Open Folder" Command="{Binding OpenFolder}" IsVisible="{Binding ShowOpenFolder}" ToolTip.Tip="{Binding OpenFolderTooltip}"/>
-									<MenuItem Header="Install" Command="{Binding Add}" IsVisible="{Binding ShowAdd}" IsEnabled="{Binding CanInstall}" ToolTip.Tip="{Binding InstallActionTooltip}"/>
-									<MenuItem Header="Update" Command="{Binding Update}" IsVisible="{Binding ShowUpdate}" IsEnabled="{Binding CanInstall}" ToolTip.Tip="{Binding InstallActionTooltip}"/>
-									<MenuItem Header="Remove" Command="{Binding Remove}" IsVisible="{Binding ShowRemove}" IsEnabled="{Binding CanRemove}" ToolTip.Tip="{Binding RemoveTooltip}"/>
-									<MenuItem Header="Show Log" Command="{Binding ShowLog}" IsVisible="{Binding ShowStatusLink}"/>
-								</MenuFlyout>
-							</Border.ContextFlyout>
-							<Panel>
-								<!-- Opaque backdrop to cover neighbors when tile is zoomed -->
-								<Border Classes="TileBackdrop" Width="154" Height="154"
-										Background="{DynamicResource SolidBackgroundFillColorBaseBrush}"
-										CornerRadius="6" HorizontalAlignment="Center" VerticalAlignment="Center"
-										IsHitTestVisible="False"/>
-								<Border Classes="ToolTile" ClipToBounds="True">
-									<Panel>
-										<!-- Run watermark -->
-										<ui:FASymbolIcon Symbol="Play" FontSize="88" Opacity="0.12" Foreground="{DynamicResource AccentFillColorDefaultBrush}" IsVisible="{Binding ShowRun}" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False"/>
-										<!-- Source line (full-height, left edge) -->
-										<Border Width="2" HorizontalAlignment="Left" VerticalAlignment="Stretch" Background="{Binding SourceBrush}" IsVisible="{Binding ShowSource}" IsHitTestVisible="False" Margin="-8 -8 0 -8"/>
-										<!-- Source label (top-left) -->
-										<TextBlock Text="{Binding SourceLabel}" FontSize="9" FontWeight="SemiBold" IsVisible="{Binding ShowSource}" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="2 -2 0 0" IsHitTestVisible="False" ToolTip.Tip="{Binding SourceTooltip}"/>
-										<DockPanel>
-											<!-- Status badge -->
-											<Button DockPanel.Dock="Bottom" Classes="StatusBadge" Background="{Binding StatusBrush}" IsVisible="{Binding ShowGridBadge}" Command="{Binding StatusBadgeCommand}" IsHitTestVisible="{Binding IsStatusBadgeClickable}" ToolTip.Tip="{Binding InstallActionTooltip}" HorizontalAlignment="Center" Margin="0 4 0 0">
-												<TextBlock Text="{Binding StatusText}" Foreground="White" FontSize="10" FontWeight="SemiBold"/>
+										<!-- Badges and version -->
+										<StackPanel Grid.Column="2" VerticalAlignment="Center" HorizontalAlignment="Right" Margin="0 0 8 0">
+											<Button Classes="StatusBadge" Background="{Binding StatusBrush}" IsVisible="{Binding ShowStatusBadge}" Command="{Binding StatusBadgeCommand}" IsHitTestVisible="{Binding IsStatusBadgeClickable}" ToolTip.Tip="{Binding InstallActionTooltip}" HorizontalAlignment="Right" Margin="0 0 0 2">
+												<TextBlock Text="{Binding StatusText}" Foreground="White" FontSize="11" FontWeight="SemiBold"/>
 											</Button>
-											<!-- Avatar -->
-											<Border Classes="Avatar" DockPanel.Dock="Top" Background="{Binding AvatarBackground}" HorizontalAlignment="Center" Margin="0 2 0 2">
-												<Panel ClipToBounds="True">
-													<Image Source="{Binding IconImage}" IsVisible="{Binding ShowIcon}" Stretch="UniformToFill"/>
-													<TextBlock Text="{Binding Initials}" IsVisible="{Binding ShowInitialsAvatar}" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="White" FontWeight="Bold" FontSize="14"/>
-												</Panel>
-											</Border>
-											<!-- Name -->
-											<TextBlock Text="{Binding Name}" FontSize="12" FontWeight="Bold" TextWrapping="Wrap" TextAlignment="Center" VerticalAlignment="Center" HorizontalAlignment="Center" MaxWidth="104"/>
-										</DockPanel>
-										<!-- Overflow menu (bottom-right) -->
-										<Button HorizontalAlignment="Right" VerticalAlignment="Bottom" Padding="4 0" Margin="0 0 -4 -4"
-												Content="&#x22EF;" FontSize="12" Background="Transparent" BorderThickness="0"
-												MinWidth="0" MinHeight="0" Opacity="0.6">
+											<TextBlock Text="{Binding VersionText}" FontSize="11" FontWeight="Light" Foreground="{DynamicResource TextFillColorSecondaryBrush}" HorizontalAlignment="Right" MaxWidth="180" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding VersionTooltip}"/>
+										</StackPanel>
+
+										<!-- Run button (runs first/default profile) -->
+										<Button Grid.Column="3" IsVisible="{Binding ShowRun}" IsEnabled="{Binding ShowSecondaryBadge}" Command="{Binding SecondaryBadgeCommand}" VerticalAlignment="Center" Margin="4 0" Padding="6" CornerRadius="6" ToolTip.Tip="Run">
+											<ui:FASymbolIcon Symbol="Play" FontSize="16"/>
+										</Button>
+										<Button Grid.Column="3" IsVisible="{Binding ShowOpenFolder}" Command="{Binding OpenFolder}" VerticalAlignment="Center" Margin="4 0" Padding="6" CornerRadius="6" ToolTip.Tip="{Binding OpenFolderTooltip}">
+											<ui:FASymbolIcon Symbol="OpenFolder" FontSize="16"/>
+										</Button>
+
+										<!-- Progress ring -->
+										<ui:FAProgressRing Grid.Column="4" Width="16" Height="16" IsVisible="{Binding IsBusy}" VerticalAlignment="Center" Margin="4 0"/>
+
+										<!-- Overflow menu -->
+										<Button Grid.Column="5" VerticalAlignment="Center" Margin="4 0 0 0" Padding="8 4" Content="&#x22EF;">
 											<Button.Flyout>
 												<MenuFlyout>
 													<MenuItem Header="{Binding PinBadgeText}" Command="{Binding TogglePin}"/>
@@ -401,23 +338,150 @@
 													<MenuItem Header="Update" Command="{Binding Update}" IsVisible="{Binding ShowUpdate}" IsEnabled="{Binding CanInstall}" ToolTip.Tip="{Binding InstallActionTooltip}"/>
 													<MenuItem Header="Remove" Command="{Binding Remove}" IsVisible="{Binding ShowRemove}" IsEnabled="{Binding CanRemove}" ToolTip.Tip="{Binding RemoveTooltip}"/>
 													<MenuItem Header="Show Log" Command="{Binding ShowLog}" IsVisible="{Binding ShowStatusLink}"/>
+													<Separator IsVisible="{Binding ShowAdditionalArguments}"/>
+													<MenuItem Header="Additional Arguments..." Click="OnAdditionalArgumentsClickAsync" IsVisible="{Binding ShowAdditionalArguments}" ToolTip.Tip="Add arguments to every launch profile"/>
 												</MenuFlyout>
 											</Button.Flyout>
 										</Button>
-									</Panel>
+									</Grid>
+								</Panel>
+
+								<!-- Expanded profiles list (shown when expand button is clicked) -->
+								<Border Classes="ProfilesContainerList" Classes.Expanded="{Binding ShowProfiles}" Margin="0 8 0 0">
+									<!-- Inner scroll keeps profiles reachable when the list exceeds the animated 500px cap -->
+									<ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+										<ItemsControl ItemsSource="{Binding Profiles}">
+											<ItemsControl.ItemTemplate>
+												<DataTemplate x:DataType="local:ProfileItemViewModel">
+													<Border Classes="ProfileRow">
+														<Grid ColumnDefinitions="*,Auto">
+															<TextBlock Grid.Column="0" Text="{Binding Name}" FontSize="13" FontWeight="Medium" VerticalAlignment="Center"/>
+															<Button Grid.Column="1" Click="OnProfileRunClick" IsEnabled="{Binding IsEnabled}" VerticalAlignment="Center" Padding="6 4" CornerRadius="4" ToolTip.Tip="Run this profile">
+																<StackPanel Orientation="Horizontal" Spacing="4">
+																	<ui:FASymbolIcon Symbol="Play" FontSize="12"/>
+																	<TextBlock Text="Run" FontSize="12"/>
+																</StackPanel>
+															</Button>
+														</Grid>
+													</Border>
+												</DataTemplate>
+											</ItemsControl.ItemTemplate>
+										</ItemsControl>
+									</ScrollViewer>
 								</Border>
-								<!-- Info panel shown below tile on hover -->
-								<Border Classes="TileInfoPanel" VerticalAlignment="Top" HorizontalAlignment="Center"
-										RenderTransform="translate(0px, 134px)"
-										Background="#E8EDF5" CornerRadius="6" Padding="10 6" BorderBrush="#C0C8D8" BorderThickness="1"
-										Width="180" IsHitTestVisible="False">
-									<TextBlock Text="{Binding GridTooltip}" FontSize="11" TextWrapping="Wrap" TextAlignment="Center"
-											   Foreground="#3A4560"/>
-								</Border>
-							</Panel>
+							</StackPanel>
 						</Border>
 					</DataTemplate>
 				</ItemsControl.ItemTemplate>
+			</ItemsControl>
+		</ScrollViewer>
+
+		<!-- Grid view -->
+		<ScrollViewer IsVisible="{Binding IsGridView}">
+			<ItemsControl ItemsSource="{Binding FlattenedGridItems}" ClipToBounds="False" Margin="32 20 32 80">
+				<ItemsControl.ItemsPanel>
+					<ItemsPanelTemplate>
+						<WrapPanel Orientation="Horizontal" ClipToBounds="False"/>
+					</ItemsPanelTemplate>
+				</ItemsControl.ItemsPanel>
+				<ItemsControl.DataTemplates>
+					<!-- Tool tile template -->
+					<DataTemplate DataType="local:ToolsWindowItemViewModel">
+						<Border Classes="ToolTile" ClipToBounds="True" Tapped="OnGridTileTapped" Cursor="Hand" ToolTip.Tip="{Binding GridTooltip}" Margin="0 0 4 4">
+							<Border.ContextFlyout>
+								<MenuFlyout>
+									<MenuItem Header="{Binding PinBadgeText}" Command="{Binding TogglePin}"/>
+									<MenuItem Header="Run" Command="{Binding Run}" IsVisible="{Binding ShowRun}"/>
+									<MenuItem Header="Open Folder" Command="{Binding OpenFolder}" IsVisible="{Binding ShowOpenFolder}" ToolTip.Tip="{Binding OpenFolderTooltip}"/>
+									<MenuItem Header="Install" Command="{Binding Add}" IsVisible="{Binding ShowAdd}" IsEnabled="{Binding CanInstall}" ToolTip.Tip="{Binding InstallActionTooltip}"/>
+									<MenuItem Header="Update" Command="{Binding Update}" IsVisible="{Binding ShowUpdate}" IsEnabled="{Binding CanInstall}" ToolTip.Tip="{Binding InstallActionTooltip}"/>
+									<MenuItem Header="Remove" Command="{Binding Remove}" IsVisible="{Binding ShowRemove}" IsEnabled="{Binding CanRemove}" ToolTip.Tip="{Binding RemoveTooltip}"/>
+									<MenuItem Header="Show Log" Command="{Binding ShowLog}" IsVisible="{Binding ShowStatusLink}"/>
+									<Separator IsVisible="{Binding ShowAdditionalArguments}"/>
+									<MenuItem Header="Additional Arguments..." Click="OnAdditionalArgumentsClickAsync" IsVisible="{Binding ShowAdditionalArguments}" ToolTip.Tip="Add arguments to every launch profile"/>
+								</MenuFlyout>
+							</Border.ContextFlyout>
+							<Panel>
+								<!-- Run watermark -->
+								<ui:FASymbolIcon Symbol="Play" FontSize="88" Opacity="0.12" Foreground="{DynamicResource AccentFillColorDefaultBrush}" IsVisible="{Binding ShowRun}" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False"/>
+								<!-- Source line (full-height, left edge) -->
+								<Border Width="2" HorizontalAlignment="Left" VerticalAlignment="Stretch" Background="{Binding SourceBrush}" IsVisible="{Binding ShowSource}" IsHitTestVisible="False" Margin="-8 -8 0 -8"/>
+								<!-- Source label (top-left) -->
+								<TextBlock Text="{Binding SourceLabel}" FontSize="9" FontWeight="SemiBold" IsVisible="{Binding ShowSource}" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="2 -2 0 0" IsHitTestVisible="False" ToolTip.Tip="{Binding SourceTooltip}"/>
+								<!-- Expand/collapse button (top-right) for tools with profiles -->
+								<Button IsVisible="{Binding HasProfiles}" Click="OnExpandCollapseClick"
+										HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0 -4 -4 0"
+										Padding="4 2" MinWidth="0" MinHeight="0" Background="{DynamicResource AccentFillColorDefaultBrush}"
+										BorderThickness="0" CornerRadius="8" ToolTip.Tip="{Binding ExpandCollapseTooltip}">
+									<StackPanel Orientation="Horizontal" Spacing="2">
+										<TextBlock Text="{Binding ProfileCount}" Foreground="White" FontSize="9" FontWeight="Bold" VerticalAlignment="Center"/>
+										<ui:FASymbolIcon Symbol="ChevronDown" FontSize="8" Foreground="White" VerticalAlignment="Center"
+														 RenderTransformOrigin="50%,50%"
+														 RenderTransform="{Binding IsProfilesExpanded, Converter={x:Static local:BoolToRotateConverter.Instance}}">
+											<ui:FASymbolIcon.Transitions>
+												<Transitions>
+													<TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.2" Easing="CubicEaseOut"/>
+												</Transitions>
+											</ui:FASymbolIcon.Transitions>
+										</ui:FASymbolIcon>
+									</StackPanel>
+								</Button>
+								<DockPanel>
+									<!-- Status badge -->
+									<Button DockPanel.Dock="Bottom" Classes="StatusBadge" Background="{Binding StatusBrush}" IsVisible="{Binding ShowGridBadge}" Command="{Binding StatusBadgeCommand}" IsHitTestVisible="{Binding IsStatusBadgeClickable}" ToolTip.Tip="{Binding InstallActionTooltip}" HorizontalAlignment="Center" Margin="0 4 0 0">
+										<TextBlock Text="{Binding StatusText}" Foreground="White" FontSize="10" FontWeight="SemiBold"/>
+									</Button>
+									<!-- Avatar -->
+									<Border Classes="Avatar" DockPanel.Dock="Top" Background="{Binding AvatarBackground}" HorizontalAlignment="Center" Margin="0 2 0 2">
+										<Panel ClipToBounds="True">
+											<Image Source="{Binding IconImage}" IsVisible="{Binding ShowIcon}" Stretch="UniformToFill"/>
+											<TextBlock Text="{Binding Initials}" IsVisible="{Binding ShowInitialsAvatar}" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="White" FontWeight="Bold" FontSize="14"/>
+										</Panel>
+									</Border>
+									<!-- Name -->
+									<TextBlock Text="{Binding Name}" FontSize="12" FontWeight="Bold" TextWrapping="Wrap" TextAlignment="Center" VerticalAlignment="Center" HorizontalAlignment="Center" MaxWidth="104"/>
+								</DockPanel>
+								<!-- Overflow menu (bottom-right) -->
+								<Button HorizontalAlignment="Right" VerticalAlignment="Bottom" Padding="4 0" Margin="0 0 -4 -4"
+										Content="&#x22EF;" FontSize="12" Background="Transparent" BorderThickness="0"
+										MinWidth="0" MinHeight="0" Opacity="0.6">
+									<Button.Flyout>
+										<MenuFlyout>
+											<MenuItem Header="{Binding PinBadgeText}" Command="{Binding TogglePin}"/>
+											<MenuItem Header="Run" Command="{Binding Run}" IsVisible="{Binding ShowRun}"/>
+											<MenuItem Header="Open Folder" Command="{Binding OpenFolder}" IsVisible="{Binding ShowOpenFolder}" ToolTip.Tip="{Binding OpenFolderTooltip}"/>
+											<MenuItem Header="Install" Command="{Binding Add}" IsVisible="{Binding ShowAdd}" IsEnabled="{Binding CanInstall}" ToolTip.Tip="{Binding InstallActionTooltip}"/>
+											<MenuItem Header="Update" Command="{Binding Update}" IsVisible="{Binding ShowUpdate}" IsEnabled="{Binding CanInstall}" ToolTip.Tip="{Binding InstallActionTooltip}"/>
+											<MenuItem Header="Remove" Command="{Binding Remove}" IsVisible="{Binding ShowRemove}" IsEnabled="{Binding CanRemove}" ToolTip.Tip="{Binding RemoveTooltip}"/>
+											<MenuItem Header="Show Log" Command="{Binding ShowLog}" IsVisible="{Binding ShowStatusLink}"/>
+											<Separator IsVisible="{Binding ShowAdditionalArguments}"/>
+											<MenuItem Header="Additional Arguments..." Click="OnAdditionalArgumentsClickAsync" IsVisible="{Binding ShowAdditionalArguments}" ToolTip.Tip="Add arguments to every launch profile"/>
+										</MenuFlyout>
+									</Button.Flyout>
+								</Button>
+							</Panel>
+						</Border>
+					</DataTemplate>
+					<!-- Profile tile template -->
+					<DataTemplate DataType="local:ProfileItemViewModel">
+						<Border Classes="ProfileTileGrid" Tapped="OnProfileTileTapped" Cursor="Hand">
+							<DockPanel>
+								<!-- Run button at bottom -->
+								<Button DockPanel.Dock="Bottom" Classes="StatusBadge" Background="{DynamicResource AccentFillColorDefaultBrush}"
+										Click="OnProfileRunClick" IsEnabled="{Binding IsEnabled}" HorizontalAlignment="Center" Margin="0 4 0 0">
+									<StackPanel Orientation="Horizontal" Spacing="4">
+										<ui:FASymbolIcon Symbol="Play" FontSize="10" Foreground="White"/>
+										<TextBlock Text="Run" Foreground="White" FontSize="10" FontWeight="SemiBold"/>
+									</StackPanel>
+								</Button>
+								<!-- Profile name -->
+								<TextBlock Text="{Binding Name}" FontSize="11" FontWeight="SemiBold" TextWrapping="Wrap"
+										   TextAlignment="Center" VerticalAlignment="Center" HorizontalAlignment="Center"
+										   MaxWidth="104"/>
+							</DockPanel>
+						</Border>
+					</DataTemplate>
+				</ItemsControl.DataTemplates>
 			</ItemsControl>
 		</ScrollViewer>
 		</Panel>

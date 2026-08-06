@@ -97,7 +97,8 @@ namespace UnrealToolbox
 		void Uninstall();
 
 		/// <summary>
-		/// Run this tool
+		/// Run this tool when it has one directly runnable launch profile.
+		/// Does nothing when no profile is available or explicit profile selection is required.
 		/// </summary>
 		void Run();
 
@@ -105,6 +106,40 @@ namespace UnrealToolbox
 		/// Open the directory containing the installed tool
 		/// </summary>
 		void OpenDirectory();
+	}
+
+	record class ToolLaunchProfileId
+	{
+		public required ToolDeploymentId DeploymentId { get; init; }
+		public int? ToolDefinedIndex { get; init; }
+		public ProjectContextId? ProjectContextId { get; init; }
+	}
+
+	record class ToolLaunchProfile
+	{
+		public required ToolLaunchProfileId Id { get; init; }
+		public required string Name { get; init; }
+		public required ToolCommand Command { get; init; }
+	}
+
+	interface IToolProfileCatalogItem : IToolCatalogItem
+	{
+		/// <summary>
+		/// Whether this tool has exactly one available launch profile for direct launch without explicit profile selection.
+		/// This describes profile availability only and does not indicate whether launching is currently permitted during an install or uninstall operation.
+		/// </summary>
+		bool CanRun { get; }
+
+		/// <summary>
+		/// Gets the available launch profiles.
+		/// </summary>
+		IReadOnlyList<ToolLaunchProfile> GetProfiles();
+
+		/// <summary>
+		/// Runs the identified profile if it is still available and no install or uninstall operation is in progress.
+		/// </summary>
+		/// <returns>True if the profile was launched. Returns false if the profile is unavailable, no runnable command exists, an install or uninstall is in progress, or the launch attempt fails.</returns>
+		bool RunProfile(ToolLaunchProfileId profileId);
 	}
 
 	/// <summary>

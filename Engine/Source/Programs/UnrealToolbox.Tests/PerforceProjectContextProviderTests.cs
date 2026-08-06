@@ -32,6 +32,7 @@ namespace UnrealToolbox.Tests
 
 			Assert.Equal(ProjectContextAvailability.Available, context.Availability);
 			Assert.Equal(workspaceRoot, context.Properties["WorkspaceRoot"]);
+			Assert.Equal("client-main", context.Properties["DisplayName"]);
 			Assert.Equal("client-main", context.Properties["P4CLIENT"]);
 			Assert.Equal(projectFile, context.Properties["ProjectFile"]);
 			Assert.Equal(Path.GetDirectoryName(projectFile), context.Properties["ProjectDir"]);

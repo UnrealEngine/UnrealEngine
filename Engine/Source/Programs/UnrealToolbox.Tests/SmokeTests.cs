@@ -2,9 +2,11 @@
 
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Headless.XUnit;
+using Avalonia.Media.Transformation;
 using EpicGames.Horde.Tools;
 using FluentAvalonia.UI.Controls;
 using Microsoft.Extensions.DependencyInjection;
@@ -16,10 +18,9 @@ using Xunit;
 namespace UnrealToolbox.Tests
 {
 	/// <summary>
-	/// Sanity tests that prove the UnrealToolbox.Tests pipeline is wired correctly.
-	/// One plain xUnit fact (no Avalonia required) and one [AvaloniaFact] that asserts the
-	/// headless platform is initialized. If either of these regresses, no UI-level assertion
-	/// in the rest of the suite is trustworthy.
+	/// Sanity tests for test-pipeline wiring, basic Toolbox converters, and Avalonia UI construction.
+	/// The plain xUnit tests cover non-Avalonia behavior. AvaloniaFact tests run under the headless
+	/// Avalonia platform and construct representative controls and windows.
 	/// </summary>
 	public class SmokeTests
 	{
@@ -35,6 +36,13 @@ namespace UnrealToolbox.Tests
 			Assert.NotNull(Application.Current);
 		}
 
+		[Fact]
+		public void BoolToRotateConverterReturnsTransformOperationsForAnimation()
+		{
+			Assert.IsType<TransformOperations>(BoolToRotateConverter.Instance.Convert(false, typeof(TransformOperations), null, CultureInfo.InvariantCulture));
+			Assert.IsType<TransformOperations>(BoolToRotateConverter.Instance.Convert(true, typeof(TransformOperations), null, CultureInfo.InvariantCulture));
+		}
+
 		[AvaloniaFact]
 		public async Task MigratedAvaloniaShellWindowsConstruct()
 		{
@@ -43,6 +51,7 @@ namespace UnrealToolbox.Tests
 				.AddSingleton<IHordeClientProvider, NullHordeClientProvider>()
 				.AddSingleton<IToolboxPluginHost, NullToolboxPluginHost>()
 				.AddSingleton<IToolCatalog, NullToolCatalog>()
+				.AddSingleton<IToolLaunchSettingsService>(_ => NullToolLaunchSettingsService.Instance)
 				.AddSingleton<IToolExtensionManager>(_ => NullToolExtensionManager.Instance)
 				.AddSingleton<IToolboxTelemetry>(_ => new NullToolboxTelemetry("smoke-test"))
 				.AddSingleton(sp => new ToolboxTelemetryEventBuilder(sp.GetRequiredService<IToolboxTelemetry>().SessionId, "test", "test"))

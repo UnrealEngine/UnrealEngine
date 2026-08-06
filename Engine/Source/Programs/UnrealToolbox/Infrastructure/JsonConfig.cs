@@ -13,6 +13,8 @@ namespace UnrealToolbox
 		static readonly JsonSerializerOptions s_jsonSerializerOptions = GetJsonSerializerOptions();
 		T _current;
 		byte[] _data;
+		bool _loadFailed;
+		Exception? _loadException;
 
 		public T Current => _current;
 
@@ -35,23 +37,44 @@ namespace UnrealToolbox
 			return options;
 		}
 
-		public bool LoadSettings()
+		public bool LoadSettings(bool throwOnError = false)
 		{
-			if (FileReference.Exists(_file))
+			if (!FileReference.Exists(_file))
 			{
-				try
+				_data = Array.Empty<byte>();
+				_loadFailed = false;
+				_loadException = null;
+				return false;
+			}
+
+			try
+			{
+				byte[] data = FileReference.ReadAllBytes(_file);
+				if (_loadFailed || !data.SequenceEqual(_data))
 				{
-					byte[] data = FileReference.ReadAllBytes(_file);
-					if (!data.SequenceEqual(_data))
+					string text = FileReference.ReadAllText(_file, Encoding.UTF8);
+					T? settings = JsonSerializer.Deserialize<T>(text, s_jsonSerializerOptions);
+					if (settings == null)
 					{
-						string text = FileReference.ReadAllText(_file, Encoding.UTF8);
-						_current = JsonSerializer.Deserialize<T>(text, s_jsonSerializerOptions)!;
-						_data = data;
-						return true;
+						_data = Array.Empty<byte>();
+						_loadFailed = false;
+						_loadException = null;
+						return false;
 					}
+					_current = settings;
+					_data = data;
+					_loadFailed = false;
+					_loadException = null;
+					return true;
 				}
-				catch (Exception)
+			}
+			catch (Exception ex)
+			{
+				_loadFailed = true;
+				_loadException = ex;
+				if (throwOnError)
 				{
+					throw;
 				}
 			}
 			return false;
@@ -59,14 +82,31 @@ namespace UnrealToolbox
 
 		public bool UpdateSettings(T settings)
 		{
-			byte[] data = JsonSerializer.SerializeToUtf8Bytes(settings, s_jsonSerializerOptions);
-			if (!data.SequenceEqual(_data))
+			if (_loadFailed)
 			{
+				throw new InvalidOperationException("Cannot update settings because the settings file could not be loaded. Reload the settings before saving.", _loadException);
+			}
+
+			byte[] data = JsonSerializer.SerializeToUtf8Bytes(settings, s_jsonSerializerOptions);
+			if (!data.SequenceEqual(_data) || !FileReference.Exists(_file))
+			{
+				try
+				{
+					DirectoryReference.CreateDirectory(_file.Directory);
+					using (FileTransactionStream stream = FileTransaction.OpenWrite(_file))
+					{
+						stream.Write(data);
+						stream.CompleteTransaction();
+					}
+				}
+				catch
+				{
+					_data = Array.Empty<byte>();
+					throw;
+				}
+
 				_current = settings;
 				_data = data;
-
-				DirectoryReference.CreateDirectory(_file.Directory);
-				FileReference.WriteAllBytes(_file, data);
 
 				return true;
 			}

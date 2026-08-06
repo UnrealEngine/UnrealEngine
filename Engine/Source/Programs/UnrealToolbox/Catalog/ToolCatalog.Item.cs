@@ -13,7 +13,7 @@ namespace UnrealToolbox
 		record class ItemState(string Name, string Description, string? MsiProductId, CurrentToolDeploymentInfo? Current, PendingToolDeploymentInfo? Pending, MarketplaceToolDeployment? LatestMarketplace = null, ToolSourceInfo? MarketplaceSource = null, bool IsPinned = false, int PinOrder = 0, IReadOnlyList<string>? DependencyNames = null, IReadOnlyList<ToolId>? DependencyIds = null);
 
 		[DebuggerDisplay("{Id}")]
-		class Item : IToolCatalogItem
+		class Item : IToolProfileCatalogItem
 		{
 			public ToolId Id { get; }
 
@@ -169,6 +169,14 @@ namespace UnrealToolbox
 
 			public void OpenDirectory()
 				=> _catalog.OpenToolDirectory(this);
+
+			public bool RunProfile(ToolLaunchProfileId profileId)
+				=> _catalog.RunToolProfile(this, profileId);
+
+			public IReadOnlyList<ToolLaunchProfile> GetProfiles()
+				=> _catalog.GetToolProfiles(this);
+
+			public bool CanRun => _catalog.GetDirectRunProfile(this) != null;
 		}
 	}
 }

@@ -47,7 +47,7 @@ namespace UnrealToolbox.Tests
 			ToolboxTelemetryEventBuilder builder = CreateBuilder(telemetry);
 			ToolId toolId = new ToolId("catalog-success");
 			StaticMarketplace marketplace = new StaticMarketplace(new[] { MakeTool(toolId, "Catalog Success") });
-			ToolCatalog catalog = new ToolCatalog(new[] { marketplace }, NullLogger<ToolCatalog>.Instance, telemetry, builder, _configFile, _toolsDir);
+			ToolCatalog catalog = new ToolCatalog(new[] { marketplace }, NullLogger<ToolCatalog>.Instance, telemetry, builder, NullToolLaunchSettingsService.Instance, null, null, _configFile, _toolsDir);
 
 			try
 			{
@@ -77,7 +77,7 @@ namespace UnrealToolbox.Tests
 			RecordingTelemetry telemetry = new RecordingTelemetry();
 			ToolboxTelemetryEventBuilder builder = CreateBuilder(telemetry);
 			ThrowingMarketplace marketplace = new ThrowingMarketplace(new HttpRequestException("network down"));
-			ToolCatalog catalog = new ToolCatalog(new[] { marketplace }, NullLogger<ToolCatalog>.Instance, telemetry, builder, _configFile, _toolsDir);
+			ToolCatalog catalog = new ToolCatalog(new[] { marketplace }, NullLogger<ToolCatalog>.Instance, telemetry, builder, NullToolLaunchSettingsService.Instance, null, null, _configFile, _toolsDir);
 
 			try
 			{
@@ -107,7 +107,7 @@ namespace UnrealToolbox.Tests
 			ToolId toolId = new ToolId("catalog-timeout-healthy");
 			StaticMarketplace healthyMarketplace = new StaticMarketplace(new[] { MakeTool(toolId, "Catalog Timeout Healthy") });
 			ThrowingMarketplace timedOutMarketplace = new ThrowingMarketplace(new TaskCanceledException("request timed out"));
-			ToolCatalog catalog = new ToolCatalog(new IToolMarketplace[] { healthyMarketplace, timedOutMarketplace }, NullLogger<ToolCatalog>.Instance, telemetry, builder, _configFile, _toolsDir);
+			ToolCatalog catalog = new ToolCatalog(new IToolMarketplace[] { healthyMarketplace, timedOutMarketplace }, NullLogger<ToolCatalog>.Instance, telemetry, builder, NullToolLaunchSettingsService.Instance, null, null, _configFile, _toolsDir);
 
 			try
 			{
@@ -136,7 +136,7 @@ namespace UnrealToolbox.Tests
 		{
 			RecordingTelemetry telemetry = new RecordingTelemetry();
 			ToolboxTelemetryEventBuilder builder = CreateBuilder(telemetry);
-			ToolCatalog catalog = new ToolCatalog(Array.Empty<IToolMarketplace>(), NullLogger<ToolCatalog>.Instance, telemetry, builder, _configFile, _toolsDir);
+			ToolCatalog catalog = new ToolCatalog(Array.Empty<IToolMarketplace>(), NullLogger<ToolCatalog>.Instance, telemetry, builder, NullToolLaunchSettingsService.Instance, null, null, _configFile, _toolsDir);
 			try
 			{
 				ToolId toolId = new ToolId("launch-failure");
@@ -170,7 +170,7 @@ namespace UnrealToolbox.Tests
 			RecordingTelemetry telemetry = new RecordingTelemetry();
 			ToolboxTelemetryEventBuilder builder = CreateBuilder(telemetry);
 			StaticMarketplace marketplace = new StaticMarketplace(Array.Empty<MarketplaceTool>(), isConfigured: false);
-			ToolCatalog catalog = new ToolCatalog(new[] { marketplace }, NullLogger<ToolCatalog>.Instance, telemetry, builder, _configFile, _toolsDir);
+			ToolCatalog catalog = new ToolCatalog(new[] { marketplace }, NullLogger<ToolCatalog>.Instance, telemetry, builder, NullToolLaunchSettingsService.Instance, null, null, _configFile, _toolsDir);
 
 			try
 			{

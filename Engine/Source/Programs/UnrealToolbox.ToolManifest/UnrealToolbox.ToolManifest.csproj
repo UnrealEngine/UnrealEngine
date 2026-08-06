@@ -7,7 +7,9 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <Compile Include="..\UnrealToolbox\AssemblyInfo.cs" Link="AssemblyInfo.cs" />
     <Compile Include="..\UnrealToolbox\Catalog\ToolConfig.cs" Link="ToolConfig.cs" />
+    <Compile Include="..\UnrealToolbox\Catalog\ToolCommandOrArrayConverter.cs" Link="ToolCommandOrArrayConverter.cs" />
   </ItemGroup>
 
   <ItemGroup>

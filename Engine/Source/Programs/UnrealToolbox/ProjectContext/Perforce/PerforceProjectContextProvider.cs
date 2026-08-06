@@ -90,6 +90,7 @@ namespace UnrealToolbox
 			Dictionary<string, string> properties = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
 			{
 				["WorkspaceRoot"] = workspace.RootDirectory,
+				["DisplayName"] = workspace.DisplayName,
 				["ProjectFile"] = project.ProjectFile,
 				["ProjectDir"] = Path.GetDirectoryName(project.ProjectFile) ?? String.Empty,
 				["SourceControlProvider"] = ProviderName,

@@ -1,0 +1,24 @@
+<Window xmlns="https://github.com/avaloniaui"
+		xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+		xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+		xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+		mc:Ignorable="d" d:DesignWidth="500" d:DesignHeight="320"
+		x:Class="UnrealToolbox.AdditionalArgumentsWindow"
+		Title="Additional Arguments"
+		Width="500" Height="320"
+		WindowStartupLocation="CenterOwner"
+		CanResize="True"
+		MinWidth="400" MinHeight="250">
+
+	<Grid Margin="16" RowDefinitions="Auto,Auto,*,Auto,Auto">
+		<TextBlock Grid.Row="0" Text="Additional Arguments" FontSize="18" FontWeight="SemiBold" Margin="0 0 0 8"/>
+		<TextBlock Grid.Row="1" Text="Add one argument per line. These arguments are appended to every launch profile for this tool." TextWrapping="Wrap" Margin="0 0 0 12"/>
+		<TextBox x:Name="ArgumentsTextBox" Grid.Row="2" AcceptsReturn="True" TextWrapping="NoWrap" PlaceholderText="Enter one argument per line"/>
+		<TextBlock x:Name="SaveErrorTextBlock" Grid.Row="3" IsVisible="False" TextWrapping="Wrap" Margin="0 8 0 0"/>
+		<StackPanel Grid.Row="4" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8" Margin="0 16 0 0">
+			<Button Content="Cancel" Click="OnCancelClick" MinWidth="80"/>
+			<Button Content="Save" Click="OnSaveClick" Classes="accent" MinWidth="80"/>
+		</StackPanel>
+	</Grid>
+
+</Window>

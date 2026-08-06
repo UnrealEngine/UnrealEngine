@@ -89,6 +89,92 @@ namespace UnrealToolbox.Tests
 		}
 
 		[Fact]
+		public void JsonConfigFailedWriteKeepsLastPersistedSettings()
+		{
+			// Callers must never observe a value as current when its write did not complete.
+			FileReference file = FileReference.Combine(_tempRoot, "test.json");
+			JsonConfig<TestSettings> config = new JsonConfig<TestSettings>(file);
+			Assert.True(config.UpdateSettings(new TestSettings { OutputDir = "persisted" }));
+
+			File.Delete(file.FullName);
+			Directory.CreateDirectory(file.FullName);
+			Exception exception = Assert.ThrowsAny<Exception>(() => config.UpdateSettings(new TestSettings { OutputDir = "not-persisted" }));
+			Assert.True(exception is IOException or UnauthorizedAccessException);
+
+			Assert.Equal("persisted", config.Current.OutputDir);
+		}
+
+		[Fact]
+		public void JsonConfigFailedLoadBlocksWriteUntilSuccessfulReload()
+		{
+			FileReference file = FileReference.Combine(_tempRoot, "test.json");
+			const string malformedJson = "{\"outputDir\":\"malformed\"";
+			File.WriteAllText(file.FullName, malformedJson);
+			JsonConfig<TestSettings> config = new JsonConfig<TestSettings>(file);
+
+			Assert.False(config.LoadSettings());
+			Assert.Throws<InvalidOperationException>(() => config.UpdateSettings(new TestSettings { OutputDir = "not-persisted" }));
+			Assert.Equal(malformedJson, File.ReadAllText(file.FullName));
+
+			File.WriteAllText(file.FullName, "{\"outputDir\":\"persisted\"}");
+			Assert.True(config.LoadSettings());
+			Assert.Equal("persisted", config.Current.OutputDir);
+			Assert.True(config.UpdateSettings(new TestSettings { OutputDir = "updated" }));
+
+			JsonConfig<TestSettings> reader = new JsonConfig<TestSettings>(file);
+			Assert.True(reader.LoadSettings());
+			Assert.Equal("updated", reader.Current.OutputDir);
+		}
+
+		[Fact]
+		public void JsonConfigFailedReplacementKeepsExistingFile()
+		{
+			FileReference file = FileReference.Combine(_tempRoot, "test.json");
+			JsonConfig<TestSettings> config = new JsonConfig<TestSettings>(file);
+			Assert.True(config.UpdateSettings(new TestSettings { OutputDir = "persisted" }));
+			byte[] persistedData = File.ReadAllBytes(file.FullName);
+			FileReference incomingFile = FileReference.Combine(_tempRoot, "test.json.incoming");
+			Directory.CreateDirectory(incomingFile.FullName);
+
+			try
+			{
+				Exception exception = Assert.ThrowsAny<Exception>(() => config.UpdateSettings(new TestSettings { OutputDir = "replacement" }));
+				Assert.True(exception is IOException or UnauthorizedAccessException);
+
+				Assert.Equal(persistedData, File.ReadAllBytes(file.FullName));
+				Assert.Equal("persisted", config.Current.OutputDir);
+				JsonConfig<TestSettings> reader = new JsonConfig<TestSettings>(file);
+				Assert.True(reader.LoadSettings());
+				Assert.Equal("persisted", reader.Current.OutputDir);
+			}
+			finally
+			{
+				Directory.Delete(incomingFile.FullName, recursive: true);
+			}
+		}
+
+		[Fact]
+		public void JsonConfigNullDocumentKeepsLastPersistedSettings()
+		{
+			// JSON null is not a settings object and must not replace the last usable state.
+			FileReference file = FileReference.Combine(_tempRoot, "test.json");
+			JsonConfig<TestSettings> config = new JsonConfig<TestSettings>(file);
+			TestSettings persisted = new TestSettings { AutoUpdate = false, OutputDir = "persisted" };
+			Assert.True(config.UpdateSettings(persisted));
+			File.WriteAllText(file.FullName, "null");
+
+			Assert.False(config.LoadSettings());
+			Assert.False(config.Current.AutoUpdate);
+			Assert.Equal("persisted", config.Current.OutputDir);
+			Assert.True(config.UpdateSettings(persisted));
+
+			JsonConfig<TestSettings> repaired = new JsonConfig<TestSettings>(file);
+			Assert.True(repaired.LoadSettings());
+			Assert.False(repaired.Current.AutoUpdate);
+			Assert.Equal("persisted", repaired.Current.OutputDir);
+		}
+
+		[Fact]
 		public void DataDirDoesNotContainLegacyHordeTrayAppPath()
 		{
 			// Legacy path was %localappdata%\Epic Games\Horde\TrayApp; must not be reintroduced.

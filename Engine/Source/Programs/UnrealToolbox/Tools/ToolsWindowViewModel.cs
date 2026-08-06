@@ -101,6 +101,7 @@ namespace UnrealToolbox
 		bool _disposed;
 
 		public ObservableCollection<ToolsWindowItemViewModel> FilteredItems { get; } = new ObservableCollection<ToolsWindowItemViewModel>();
+		public ObservableCollection<object> FlattenedGridItems { get; } = new ObservableCollection<object>();
 		public ObservableCollection<SourceOptionItem> SourceOptions { get; } = new ObservableCollection<SourceOptionItem>();
 		public ObservableCollection<ToolExtensionItemViewModel> FilteredToolExtensions { get; } = new ObservableCollection<ToolExtensionItemViewModel>();
 		public ObservableCollection<ToolExtensionHostFilterItem> ToolExtensionHostFilters { get; } = new ObservableCollection<ToolExtensionHostFilterItem>();
@@ -247,6 +248,7 @@ namespace UnrealToolbox
 			DisposeToolExtensionRows();
 			foreach (ToolsWindowItemViewModel item in _items.Values)
 			{
+				item.OnProfileExpansionChanged -= RebuildFlattenedGridItems;
 				item.Dispose();
 			}
 			foreach (IToolCatalogItem item in _subscribedItems)
@@ -294,6 +296,7 @@ namespace UnrealToolbox
 					if (!newItemSet.Contains(item))
 					{
 						_items.Remove(item);
+						itemViewModel.OnProfileExpansionChanged -= RebuildFlattenedGridItems;
 						itemViewModel.Dispose();
 						if (_subscribedItems.Remove(item))
 						{
@@ -306,7 +309,9 @@ namespace UnrealToolbox
 				{
 					if (!_items.ContainsKey(item))
 					{
-						_items.Add(item, new ToolsWindowItemViewModel(item, _catalog));
+						ToolsWindowItemViewModel itemViewModel = new ToolsWindowItemViewModel(item, _catalog);
+						itemViewModel.OnProfileExpansionChanged += RebuildFlattenedGridItems;
+						_items.Add(item, itemViewModel);
 					}
 					if (_subscribedItems.Add(item))
 					{
@@ -681,6 +686,23 @@ namespace UnrealToolbox
 			ShowToolExtensionResults = ShowToolExtensions && FilteredToolExtensions.Count > 0;
 			ShowNoToolExtensions = ShowToolExtensions && _hasCompletedInitialToolExtensionRefresh && FilteredToolExtensions.Count == 0;
 			ScheduleToolExtensionStateRefresh(toolExtensionStateRefreshCandidates);
+			RebuildFlattenedGridItems();
+		}
+
+		void RebuildFlattenedGridItems()
+		{
+			FlattenedGridItems.Clear();
+			foreach (ToolsWindowItemViewModel item in FilteredItems)
+			{
+				FlattenedGridItems.Add(item);
+				if (item.ShowProfiles)
+				{
+					foreach (ProfileItemViewModel profile in item.Profiles)
+					{
+						FlattenedGridItems.Add(profile);
+					}
+				}
+			}
 		}
 
 		void ScheduleToolExtensionStateRefresh(IReadOnlyList<ToolExtensionItemViewModel> candidates)

@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using System.Collections.ObjectModel;
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Text;
@@ -101,12 +102,19 @@ namespace UnrealToolbox
 		static readonly SolidColorBrush s_githubSourceBrush = new SolidColorBrush(Color.Parse("#FBBF24"));
 
 		readonly IToolCatalogItem _item;
+		readonly IToolProfileCatalogItem? _profileItem;
 		readonly IToolCatalog _catalog;
 		string? _iconImagePath;
+
+		/// <summary>
+		/// Gets the underlying tool catalog item.
+		/// </summary>
+		public IToolCatalogItem Item => _item;
 
 		public ToolsWindowItemViewModel(IToolCatalogItem item, IToolCatalog catalog)
 		{
 			_item = item;
+			_profileItem = item as IToolProfileCatalogItem;
 			_catalog = catalog;
 			_item.OnItemChanged += UpdateFromModel;
 			UpdateFromModel();
@@ -167,6 +175,9 @@ namespace UnrealToolbox
 
 		[ObservableProperty]
 		bool _showRun;
+
+		[ObservableProperty]
+		bool _showAdditionalArguments;
 
 		[ObservableProperty]
 		bool _showOpenFolder;
@@ -258,6 +269,46 @@ namespace UnrealToolbox
 		[ObservableProperty]
 		string _gridTooltip = String.Empty;
 
+		// Profile expansion properties
+		[ObservableProperty]
+		[NotifyPropertyChangedFor(nameof(ShowProfiles))]
+		bool _hasProfiles;
+
+		[ObservableProperty]
+		[NotifyPropertyChangedFor(nameof(ShowProfiles))]
+		bool _isProfilesExpanded;
+
+		[ObservableProperty]
+		int _profileCount;
+
+		[ObservableProperty]
+		string _expandCollapseTooltip = "Expand profiles";
+
+		/// <summary>
+		/// Whether to show the profiles list (when expanded via button click).
+		/// </summary>
+		public bool ShowProfiles => HasProfiles && IsProfilesExpanded;
+
+		/// <summary>
+		/// Raised when profile expansion state changes. Used by the parent view model to rebuild the grid.
+		/// </summary>
+		public event Action? OnProfileExpansionChanged;
+
+		/// <summary>
+		/// The list of profiles for this tool. Only populated when the tool has multiple profiles.
+		/// </summary>
+		public ObservableCollection<ProfileItemViewModel> Profiles { get; } = new();
+
+		/// <summary>
+		/// Toggles the expansion state of the profiles list.
+		/// </summary>
+		public void ToggleProfileExpansion()
+		{
+			IsProfilesExpanded = !IsProfilesExpanded;
+			ExpandCollapseTooltip = IsProfilesExpanded ? "Collapse profiles" : "Expand profiles";
+			OnProfileExpansionChanged?.Invoke();
+		}
+
 		void UpdateFromModel()
 		{
 			Name = PreventHyphenBreak(SplitCamelCase(_item.Name));
@@ -335,11 +386,16 @@ namespace UnrealToolbox
 				RequiredByText = String.Empty;
 				ShowRequiredBy = false;
 			}
-			ShowRun = _item.Current != null && _item.Current.Config.RunCommand != null;
-			ShowOpenFolder = _item.Current != null && _item.Current.Config.RunCommand == null;
-			OpenFolderTooltip = ShowOpenFolder
+			UpdateProfiles();
+
+			bool canRun = pending == null || pending.Failed;
+			ShowRun = canRun && (_profileItem?.CanRun ?? (_item.Current != null && _item.Current.Config.RunCommand != null));
+			ShowAdditionalArguments = _item.Current?.Config.RunCommand != null;
+			bool hasNoRunCommand = _item.Current?.Config.RunCommand == null;
+			ShowOpenFolder = _item.Current != null && (hasNoRunCommand || (!ShowRun && !HasProfiles));
+			OpenFolderTooltip = hasNoRunCommand
 				? "No launch command is defined. Open the installed tool folder."
-				: String.Empty;
+				: (ShowOpenFolder ? "No applicable launch profile is available. Open the installed tool folder." : String.Empty);
 
 			ToolSourceInfo? source = _item.Source;
 			ShowSource = source != null;
@@ -486,6 +542,26 @@ namespace UnrealToolbox
 				tipBuilder.Append("Waiting for the tool source to connect before installation can start.");
 			}
 			GridTooltip = tipBuilder.ToString();
+		}
+
+		void UpdateProfiles()
+		{
+			IReadOnlyList<ToolLaunchProfile> profiles = _profileItem?.GetProfiles() ?? Array.Empty<ToolLaunchProfile>();
+			bool hasMultipleProfiles = profiles.Count > 1;
+
+			HasProfiles = hasMultipleProfiles;
+			ProfileCount = profiles.Count;
+
+			// Always rebuild profiles to handle reordering and content changes
+			Profiles.Clear();
+
+			if (hasMultipleProfiles)
+			{
+				foreach (ToolLaunchProfile profile in profiles)
+				{
+					Profiles.Add(new ProfileItemViewModel(_profileItem!, profile, isEnabled: !IsBusy));
+				}
+			}
 		}
 
 		string ComputeRawVersionText()

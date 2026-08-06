@@ -44,12 +44,14 @@ namespace UnrealToolbox
 			WriteStringProperty(writer, "icon", "Relative path to an image displayed for this tool in the catalog UI.");
 			WriteToolCommandProperty(writer, "installCommand", "Command to run when installing.");
 			WriteToolCommandProperty(writer, "uninstallCommand", "Command to run when uninstalling.");
-			WriteToolCommandProperty(writer, "runCommand", "Command to run when launching the tool.");
+			WriteRunCommandProperty(writer);
 			WriteToolExtensionsProperty(writer);
 			writer.WriteEndObject();
 
 			writer.WriteStartObject("$defs");
-			WriteToolCommandDefinition(writer);
+			WriteToolCommandDefinition(writer, "toolCommand", includeProfileName: false, includeWorkspaceTool: false);
+			WriteToolCommandDefinition(writer, "workspaceToolCommand", includeProfileName: true, includeWorkspaceTool: true);
+			WriteToolCommandDefinition(writer, "launchProfile", includeProfileName: true, includeWorkspaceTool: false);
 			WriteToolMenuItemDefinition(writer);
 			WriteToolExtensionDefinition(writer);
 			writer.WriteEndObject();
@@ -81,6 +83,33 @@ namespace UnrealToolbox
 			writer.WriteEndObject();
 		}
 
+		static void WriteRunCommandProperty(Utf8JsonWriter writer)
+		{
+			writer.WriteStartObject("runCommand");
+			writer.WriteString("description", "Command or launch profiles to run when launching the tool.");
+			writer.WriteStartArray("oneOf");
+			writer.WriteStartObject();
+			writer.WriteString("$ref", "#/$defs/workspaceToolCommand");
+			writer.WriteEndObject();
+			writer.WriteStartObject();
+			writer.WriteString("type", "array");
+			writer.WriteNumber("minItems", 1);
+			writer.WriteNumber("maxItems", 1);
+			writer.WriteStartObject("items");
+			writer.WriteString("$ref", "#/$defs/workspaceToolCommand");
+			writer.WriteEndObject();
+			writer.WriteEndObject();
+			writer.WriteStartObject();
+			writer.WriteString("type", "array");
+			writer.WriteNumber("minItems", 2);
+			writer.WriteStartObject("items");
+			writer.WriteString("$ref", "#/$defs/launchProfile");
+			writer.WriteEndObject();
+			writer.WriteEndObject();
+			writer.WriteEndArray();
+			writer.WriteEndObject();
+		}
+
 		static void WriteMenuItemProperty(Utf8JsonWriter writer, string name, string description)
 		{
 			writer.WriteStartObject(name);
@@ -100,21 +129,65 @@ namespace UnrealToolbox
 			writer.WriteEndObject();
 		}
 
-		static void WriteToolCommandDefinition(Utf8JsonWriter writer)
+		static void WriteToolCommandDefinition(Utf8JsonWriter writer, string name, bool includeProfileName, bool includeWorkspaceTool)
 		{
-			writer.WriteStartObject("toolCommand");
+			writer.WriteStartObject(name);
 			writer.WriteString("type", "object");
 			writer.WriteBoolean("additionalProperties", false);
 			writer.WriteStartObject("properties");
-			WriteStringProperty(writer, "fileName", "Executable to run.");
+			if (includeProfileName)
+			{
+				string description = includeWorkspaceTool
+					? "Launch profile name displayed in Toolbox. WorkspaceTool templates expand project-context properties in this field."
+					: "Launch profile name displayed in Toolbox.";
+				WriteStringProperty(writer, "name", description);
+			}
+			writer.WriteStartObject("fileName");
+			writer.WriteString("type", "string");
+			writer.WriteNumber("minLength", 1);
+			writer.WriteString("description", "Executable to run. Project-context properties are not supported in this field.");
+			writer.WriteEndObject();
 			writer.WriteStartObject("arguments");
 			writer.WriteString("type", "array");
-			writer.WriteString("description", "Command line arguments for the tool.");
+			writer.WriteString("description", includeWorkspaceTool
+				? "Command line arguments for the tool. WorkspaceTool templates expand project-context properties in each argument."
+				: "Command line arguments for the tool.");
 			writer.WriteStartObject("items");
 			writer.WriteString("type", "string");
 			writer.WriteEndObject();
 			writer.WriteEndObject();
+			WriteStringProperty(writer, "workingDirectory", includeWorkspaceTool
+				? "Working directory for the process. Fully qualified paths are used as provided. Relative paths resolve from the tool installation directory. On Windows, rooted paths that are not fully qualified, such as \\Config, /Config, or C:Config, are rejected. WorkspaceTool templates expand project-context properties in this field."
+				: "Working directory for the process. Fully qualified paths are used as provided. Relative paths resolve from the tool installation directory. On Windows, rooted paths that are not fully qualified, such as \\Config, /Config, or C:Config, are rejected.");
+			if (includeWorkspaceTool)
+			{
+				WriteBooleanProperty(writer, "workspaceTool", "Whether Toolbox should generate launch profiles from discovered project contexts.");
+				writer.WriteStartObject("requiredProjectPaths");
+				writer.WriteString("type", "array");
+				writer.WriteString("description", "Relative paths that must exist beneath the project directory for Toolbox to generate a workspace profile. Every path is required, may identify a file or directory, and uses forward slashes between segments. Rooted paths and parent-directory segments are not supported.");
+				writer.WriteStartObject("items");
+				writer.WriteString("type", "string");
+				writer.WriteNumber("minLength", 1);
+				writer.WriteString("pattern", @"^(?![A-Za-z]:)(?!/)(?!.*\\)(?!.*(?:^|/)\.\.[ .]*(?:/|$))(?=.*\S).+$");
+				writer.WriteEndObject();
+				writer.WriteEndObject();
+			}
 			writer.WriteEndObject();
+			if (includeWorkspaceTool)
+			{
+				writer.WriteStartObject("dependentSchemas");
+				writer.WriteStartObject("requiredProjectPaths");
+				writer.WriteStartArray("required");
+				writer.WriteStringValue("workspaceTool");
+				writer.WriteEndArray();
+				writer.WriteStartObject("properties");
+				writer.WriteStartObject("workspaceTool");
+				writer.WriteBoolean("const", true);
+				writer.WriteEndObject();
+				writer.WriteEndObject();
+				writer.WriteEndObject();
+				writer.WriteEndObject();
+			}
 			writer.WriteEndObject();
 		}
 

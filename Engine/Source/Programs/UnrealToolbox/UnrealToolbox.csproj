@@ -45,7 +45,9 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="..\Horde\HordeAgent\IpcMessages.cs" Link="Plugins\HordeAgent\IpcMessages.cs" />
+    <!-- Compiled into UnrealToolbox.ToolManifest instead; a second copy here creates ambiguous public types (CS0433). -->
     <Compile Remove="Catalog\ToolConfig.cs" />
+    <Compile Remove="Catalog\ToolCommandOrArrayConverter.cs" />
   </ItemGroup>
 
   <ItemGroup>
