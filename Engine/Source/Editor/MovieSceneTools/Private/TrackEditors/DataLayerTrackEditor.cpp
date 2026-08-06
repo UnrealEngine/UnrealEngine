@@ -225,8 +225,8 @@ struct FDataLayerSection
 			for (const FAssetData& AssetData : AssetDragDropOp->GetAssets())
 			{
 				if (UDataLayerAsset* DataLayerAsset = Cast<UDataLayerAsset>(AssetData.GetAsset()))
-				{
-					if (MovieSceneToolHelpers::IsValidAsset(FocusedSequence, AssetData) && !Section->ShouldFilterDataLayerAsset(AssetData))
+				{	
+					if (MovieSceneToolHelpers::IsValidAsset(FocusedSequence, AssetData))
 					{
 						DataLayerAssets.AddUnique(DataLayerAsset);
 					}
