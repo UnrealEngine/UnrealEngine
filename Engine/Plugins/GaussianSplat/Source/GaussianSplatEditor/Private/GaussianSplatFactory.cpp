@@ -8,10 +8,8 @@
 #include "GaussianSplatRenderResource.h"
 
 #include "Async/ParallelFor.h"
-#include "RHIGlobals.h"
 #include "Internationalization/Text.h"
 #include "EditorFramework/AssetImportData.h"
-#include "Math/NumericLimits.h"
 #include "Misc/App.h"
 #include "Misc/FeedbackContext.h"
 #include "Misc/FileHelper.h"
@@ -751,6 +749,18 @@ namespace GaussianSplatFactoryPrivate
 
 		return true;
 	}
+
+	// The per-SH-degree splat budget for the current RHI
+	FString CreateMaxSplatCountReportString()
+	{
+		FString Report;
+		for (int32 Degree = 0; Degree <= GaussianSplatCommon::MaxSupportedSHDegree; ++Degree)
+		{
+			Report += FString::Printf(TEXT("\n  Max splat count at SH=%d: %s"), Degree,
+				*FText::AsNumber(FGaussianSplatBuilder::GetMaxSplatCount(GaussianSplatCommon::GetSHDimension(Degree))).ToString());
+		}
+		return Report;
+	}
 }
 
 UGaussianSplatFactory::UGaussianSplatFactory(const FObjectInitializer& ObjectInitializer)
@@ -765,25 +775,6 @@ UGaussianSplatFactory::UGaussianSplatFactory(const FObjectInitializer& ObjectIni
 	Formats.Add(TEXT("spz;Compressed Gaussian Format"));
 
 	ImportPriority = DefaultImportPriority + 1;
-}
-
-namespace
-{
-	FString FormatSplatCount(int64 Count)
-	{
-		return FText::AsNumber(Count).ToString();
-	}
-
-	FString FormatBytesAsMegabytes(uint64 NumBytes)
-	{
-		const double Megabytes = double(NumBytes) / (1024.0 * 1024.0);
-
-		FNumberFormattingOptions Options;
-		Options.SetUseGrouping(true);
-		Options.SetMinimumFractionalDigits(2);
-		Options.SetMaximumFractionalDigits(2);
-		return FText::AsNumber(Megabytes, &Options).ToString();
-	}
 }
 
 UObject* UGaussianSplatFactory::FactoryCreateBinary(UClass* InClass, UObject* InParent, FName InName, EObjectFlags Flags, UObject* Context, const TCHAR* Type, const uint8*& Buffer, const uint8* BufferEnd, FFeedbackContext* Warn)
@@ -832,20 +823,13 @@ UObject* UGaussianSplatFactory::FactoryCreateBinary(UClass* InClass, UObject* In
 	if (SplatBuilder.GetNumSplats() > MaxSplatCount)
 	{
 		const uint64 BufferBytes = uint64(SplatBuilder.GetNumSplats()) * FGaussianSplatRenderResource::GetGpuDataStrideForFloatBuffer(SplatBuilder.GetSHDimension());
-		const uint64 MaxBufferBytes = FMath::Min<uint64>(GRHIGlobals.MaxViewSizeBytesForNonTypedBuffer, MAX_uint32);
-		auto MaxSplatsAtDegreeText = [](int32 InSHDegree)
-		{
-			return FormatSplatCount(FGaussianSplatBuilder::GetMaxSplatCount(GaussianSplatCommon::GetSHDimension(InSHDegree)));
-		};
+		const uint64 MaxBufferBytes = FGaussianSplatRenderResource::GetByteAddressBufferMaxInBytes();
 		Warn->Logf(ELogVerbosity::Error,
-			TEXT("Import failure. Asset %s (splats=%s at SH=%d) requires %s MB (%s MB maximum allowed). ")
-			TEXT("Consider importing with fewer splats or a lower SH value.")
-			TEXT("\n  Max splat count at SH=1: %s")
-			TEXT("\n  Max splat count at SH=2: %s")
-			TEXT("\n  Max splat count at SH=3: %s"),
-			*InName.ToString(), *FormatSplatCount(SplatBuilder.GetNumSplats()), SplatBuilder.SHDegree,
-			*FormatBytesAsMegabytes(BufferBytes), *FormatBytesAsMegabytes(MaxBufferBytes),
-			*MaxSplatsAtDegreeText(1), *MaxSplatsAtDegreeText(2), *MaxSplatsAtDegreeText(3));
+			TEXT("Import failure. Asset %s (splats=%s at SH=%d) requires %s (%s maximum allowed). ")
+			TEXT("Consider importing with fewer splats or a lower SH value.%s"),
+			*InName.ToString(), *FText::AsNumber(SplatBuilder.GetNumSplats()).ToString(), SplatBuilder.SHDegree,
+			*FText::AsMemory(BufferBytes, EMemoryUnit::Unit_MiB).ToString(), *FText::AsMemory(MaxBufferBytes, EMemoryUnit::Unit_MiB).ToString(),
+			*GaussianSplatFactoryPrivate::CreateMaxSplatCountReportString());
 		return nullptr;
 	}
 

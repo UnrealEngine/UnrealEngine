@@ -17,11 +17,12 @@ class FGaussianSplatRenderResource : public FRenderResource
 
 public:
 	//-TODO: Need to be able to create a placeholder resource for Niagara to feed into
-	explicit FGaussianSplatRenderResource(const FBox3f& InBounds, int32 InNumSplats, int32 InSHDegree, EGaussianSplatCoordinateSpace InSHCoordinateSpace, const FSharedStruct& InResourceData);
+	explicit FGaussianSplatRenderResource(const FBox3f& InBounds, int32 InNumSplats, int32 InSHDegree, EGaussianSplatCoordinateSpace InSHCoordinateSpace, const FSharedStruct& InResourceData, FName InAssetName);
 
 	// BEGIN: FRenderResource Impl
 	virtual void InitRHI(FRHICommandListBase& RHICmdList) override;
 	virtual void ReleaseRHI() override;
+	virtual FString GetFriendlyName() const override;
 	// END: FRenderResource Impl
 
 	const FBox3f& GetBounds() const { return Bounds; }
@@ -32,6 +33,9 @@ public:
 	uint32 GetGpuDataStride() const { return GpuDataStride; }
 
 	static UE_API uint64 GetGpuDataStrideForFloatBuffer(int32 SHDimension);
+	static UE_API uint64 GetGpuDataStrideForQuantizedBuffer(int32 SHDimension);
+
+	static UE_API uint64 GetByteAddressBufferMaxInBytes();
 
 	// Get Cpu accessible data, not guaranteed to be valid
 	const FSharedStruct& GetCpuData() const { return ResourceData; }
@@ -51,11 +55,14 @@ private:
 	// Binds a placeholder buffer
 	void InitNullRHI(FRHICommandListBase& RHICmdList);
 
+	FString CreateAllocationFailureString(uint64 RequiredBytes, uint64 MaxBytes) const;
+
 	FBox3f			Bounds = FBox3f(EForceInit::ForceInit);
 	int32			NumSplats = 0;
 	int32			SHDegree = 0;
 	EGaussianSplatCoordinateSpace SHCoordinateSpace = EGaussianSplatCoordinateSpace::LH_FRU;
 	FSharedStruct	ResourceData;
+	FName			AssetName;
 
 	uint32							GpuDataStride = 0;
 	TRefCountPtr<FRDGPooledBuffer>	GpuBuffer;
