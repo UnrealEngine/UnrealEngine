@@ -712,8 +712,8 @@ void MobileEncodeGBuffer(
 		}
 		else if (GBuffer.ShadingModelID == SHADINGMODELID_CLEAR_COAT)
 		{
-			// encode 4 bits for shading model
-			OutGBufferA.b = MobileEncodeIdAndColorChannel(GBuffer.ShadingModelID, 0, true);
+			// encode MaterialAO into 6 bits and 4 bits for shading model
+			OutGBufferA.b = MobileEncodeIdAndColorChannel(GBuffer.ShadingModelID, sqrt(saturate(GBuffer.GBufferAO)), true);
 			OutGBufferB.a = GBuffer.CustomData.x; // ClearCoat
 			OutGBufferB.r = GBuffer.CustomData.y; // ClearCoatRoughness
 		}
@@ -852,7 +852,8 @@ FGBufferData MobileDecodeGBuffer(half4 InGBufferA, half4 InGBufferB, half4 InGBu
 		{
 			GBuffer.CustomData.x = InGBufferB.a; // ClearCoat
 			GBuffer.CustomData.y = InGBufferB.r; // ClearCoatRoughness
-			GBuffer.GBufferAO = 1;	// no space for AO
+			const half EncodedAO = MobileDecodeColorChannel(InGBufferA.b, true);
+			GBuffer.GBufferAO = EncodedAO * EncodedAO;
 		}
 		else if (GBuffer.ShadingModelID == SHADINGMODELID_SUBSURFACE_PROFILE)
 		{
