@@ -19,6 +19,11 @@
 #include "Templates/AlignmentTemplates.h"
 #endif
 
+// The mi_option_set blocks below are version specific, so a newer mimalloc would silently get no options set.
+#if MI_MALLOC_VERSION > 30302
+#	error "MI_MALLOC_VERSION is newer than 3.3.2! Please update the mi_option_set blocks in this file for this version of mimalloc."
+#endif
+
 /** Value we fill a memory block with after it is free, in UE_BUILD_DEBUG **/
 #define DEBUG_FILL_FREED (0xdd)
 
@@ -96,8 +101,14 @@ namespace UE::Mimalloc
 
 FMallocMimalloc::FMallocMimalloc()
 {
-	// It is critical that mi_process_init is called prior to FPlatformMemory::MiMallocInit.  There is 
-	// no locking when setting the virtual allocation function pointers so by invoking mi_process_init 
+#if AGGRESSIVE_MEMORY_SAVING && MI_MALLOC_VERSION == 30302
+	// Abandon full pages to the arena instead of retaining them, so they can be purged on the
+	// last cross-thread free. Must be set before mi_process_init snapshots it into the main theap.
+	mi_option_set(mi_option_page_full_retain, 0);
+#endif
+
+	// It is critical that mi_process_init is called prior to FPlatformMemory::MiMallocInit.  There is
+	// no locking when setting the virtual allocation function pointers so by invoking mi_process_init
 	// here, we eliminate the chance of a race condition.
 	mi_process_init();
 	FPlatformMemory::MiMallocInit();
@@ -110,16 +121,23 @@ FMallocMimalloc::FMallocMimalloc()
 		mi_option_set(mi_option_abandoned_page_purge, 1);
 		mi_option_set(mi_option_deprecated_segment_reset, 1);
 		mi_option_set(mi_option_purge_delay, 0);
-#	else
+		mi_option_set(mi_option_eager_commit_delay, 4);
+#	elif MI_MALLOC_VERSION == 200
 		mi_option_set(mi_option_reset_decommits, 1);
 		mi_option_set(mi_option_page_reset, 1);
 		mi_option_set(mi_option_abandoned_page_reset, 1);
 		mi_option_set(mi_option_segment_reset, 1);
 		mi_option_set(mi_option_reset_delay, 0);
 		mi_option_set(mi_option_segment_decommit_delay, 0);
+		mi_option_set(mi_option_eager_commit_delay, 4);
+#	elif MI_MALLOC_VERSION == 30302
+		mi_option_set(mi_option_purge_delay, 0);            // decommit at free time
+		mi_option_set(mi_option_arena_purge_mult, 1);       // don't scale purge_delay (already the default)
+		mi_option_set(mi_option_page_commit_on_demand, 1);  // v3 stand-in for eager_commit_delay
+		mi_option_set(mi_option_generic_collect, 1000);     // age out retired pages sooner
+#	else
+#		error "Unknown MI_MALLOC_VERSION! Please add the equivalent mi_option_set block for this version of mimalloc."
 #	endif
-
-	mi_option_set(mi_option_eager_commit_delay, 4);
 #endif
 
 	UE::Mimalloc::SetupTrackingIfAvailable();

@@ -9,6 +9,10 @@ public class Core : ModuleRules
 {
 	public Core(ReadOnlyTargetRules Target) : base(Target)
 	{
+		// Mimalloc 3.3.2 cuts peak committed memory during cooks - only editor and program targets use mimalloc v3
+		bool bUseMiMalloc332 = Target.Type == TargetType.Editor || Target.Type == TargetType.Program;
+		string CoreMiMallocVersion = bUseMiMalloc332 ? "mimalloc332" : "mimalloc";
+
 		bRequiresPlatformSDK = true;
 
 		NumIncludedBytesPerUnityCPPOverride = 491520; // best unity size found from using UBT ProfileUnitySizes mode
@@ -95,7 +99,7 @@ public class Core : ModuleRules
 			// We do not want the static analyzer to run on thirdparty code
 			if (Target.StaticAnalyzer == StaticAnalyzer.None) 
 			{
-				PrivateDependencyModuleNames.Add("mimalloc");
+				PrivateDependencyModuleNames.Add(CoreMiMallocVersion);
 				PrivateDefinitions.Add("PLATFORM_BUILDS_MIMALLOC=1");
 			}
 			
@@ -135,7 +139,7 @@ public class Core : ModuleRules
 				);
 			PublicFrameworks.AddRange(new string[] { "Cocoa", "Carbon", "IOKit", "Security", "UniformTypeIdentifiers", "Network", "ScreenCaptureKit", "SystemConfiguration" });
 
-			PrivateDependencyModuleNames.Add("mimalloc");
+			PrivateDependencyModuleNames.Add(CoreMiMallocVersion);
 			PrivateDefinitions.Add("PLATFORM_BUILDS_MIMALLOC=1");
 
 			if (Target.bBuildEditor == true)
@@ -220,7 +224,7 @@ public class Core : ModuleRules
 			// pre main. So when using the memory sanitizer we disable use of mimalloc.
 			if (!Target.LinuxPlatform.bEnableMemorySanitizer)
 			{
-				PrivateDependencyModuleNames.Add("mimalloc");
+				PrivateDependencyModuleNames.Add(CoreMiMallocVersion);
 				PrivateDefinitions.Add("PLATFORM_BUILDS_MIMALLOC=1");
 			}
 			
