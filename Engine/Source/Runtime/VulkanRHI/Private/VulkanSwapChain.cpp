@@ -720,7 +720,9 @@ FVulkanSwapChain* FVulkanSwapChain::Create(
 		}
 		else
 		{
-			UE_LOGF(LogVulkanRHI, Warning, "VK_EXT_present_timing: swapchain exposes no time domain matching the platform domain (%d); falling back to platform input-latency telemetry if available.", static_cast<int32>(FVulkanPlatform::GetTimeDomain()));
+			static bool bLogMissingTimeDomain = true;
+			UE_CLOGF(bLogMissingTimeDomain, LogVulkanRHI, Warning, "VK_EXT_present_timing: swapchain exposes no time domain matching the platform domain (%d); falling back to platform input-latency telemetry if available.", static_cast<int32>(FVulkanPlatform::GetTimeDomain()));
+			bLogMissingTimeDomain = false;
 		}
 	}
 
