@@ -232,14 +232,23 @@ bool ManualDepthTestEqual(float4 SvPosition, float PSDeviceZWithOffset)
 {
 	const float TexDeviceZWithOffset = OpaqueBasePass.ResolvedSceneDepthTexture.Load(int3(SvPosition.xy, 0)).r;
 
-	uint PSDeviceZWithOffsetUINT  = uint(PSDeviceZWithOffset * 16777215.0f + 0.5f);	// 16777215 = 2^24 - 1
-	uint TexDeviceZWithOffsetUINT = uint(TexDeviceZWithOffset * 16777215.0f + 0.5f);
-	
-	const bool DepthTest_Equal = OpaqueBasePass.Is24BitUnormDepthStencil ?
-		(PSDeviceZWithOffsetUINT == TexDeviceZWithOffsetUINT || PSDeviceZWithOffsetUINT == (TexDeviceZWithOffsetUINT - 1)) :	// 24 bit unorm, need to test a bit more, likely due to 24unorm conversion to float when loading form the texture.
-		(PSDeviceZWithOffset == TexDeviceZWithOffset); 																			// 32 bit float, 1 to 1 mapping.
+	if (OpaqueBasePass.Is24BitUnormDepthStencil)
+	{
+		// 24 bit unorm, need to test a bit more, likely due to 24unorm conversion to float when loading form the texture.
+		const int PSDeviceZWithOffsetUINT  = int(PSDeviceZWithOffset  * 16777215.0f + 0.5f);	// 16777215 = 2^24 - 1
+		const int TexDeviceZWithOffsetUINT = int(TexDeviceZWithOffset * 16777215.0f + 0.5f);
 
-	return DepthTest_Equal;
+		return abs(PSDeviceZWithOffsetUINT - TexDeviceZWithOffsetUINT) <= 1;
+	}
+	else
+	{
+		// 32 bit float format
+		// Difference based on 2ULP. On console, 1ULP is too small and cause false positive
+		const uint BitsA = asuint(PSDeviceZWithOffset);
+		const uint BitsB = asuint(TexDeviceZWithOffset);
+		const uint BitsDiff = BitsA > BitsB ? (BitsA - BitsB) : (BitsB - BitsA);
+		return BitsDiff <= uint(2);
+	}
 }
 
 #endif // !FORWARD_SHADING
