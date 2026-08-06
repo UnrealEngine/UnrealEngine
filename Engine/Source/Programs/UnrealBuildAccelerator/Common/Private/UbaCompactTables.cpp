@@ -628,6 +628,7 @@ namespace uba
 
 	void CompactPathTable::Swap(CompactPathTable& other)
 	{
+		SCOPED_FUTEX(m_lock, lock);
 		m_offsets.Swap(other.m_offsets);
 		m_segmentOffsets.Swap(other.m_segmentOffsets);
 		m_pathTableMem.Swap(other.m_pathTableMem);
@@ -913,6 +914,7 @@ namespace uba
 
 	void CompactCasKeyTable::Swap(CompactCasKeyTable& other)
 	{
+		SCOPED_FUTEX(m_lock, lock);
 		m_offsets.Swap(other.m_offsets);
 		m_casKeyTableMem.Swap(other.m_casKeyTableMem);
 	}
