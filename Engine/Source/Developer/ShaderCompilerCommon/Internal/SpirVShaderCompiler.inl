@@ -996,7 +996,10 @@ static bool BuildShaderOutputFromSpirv(
 			"--android-driver-patch",
 			// FORT-733360: Some Adreno drivers have bugs for interpolators, which are arrays,
 			// hence we need to get rid of them.
-			"--adv-interface-variable-scalar-replacement=skip-matrices"
+			"--adv-interface-variable-scalar-replacement=skip-matrices",
+			// UE-390097 - fix for SPIRV crash on Mali-G68 (Samsung A54)
+			"--simplify-instructions",
+			"--eliminate-dead-code-aggressive"
 		};
 		if (!CompilerContext.OptimizeSpirv(SerializedOutput.Spirv.Data, OptArgs, UE_ARRAY_COUNT(OptArgs)))
 		{
