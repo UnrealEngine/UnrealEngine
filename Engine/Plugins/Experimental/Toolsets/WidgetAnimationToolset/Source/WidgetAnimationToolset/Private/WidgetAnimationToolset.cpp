@@ -14,6 +14,7 @@
 #include "MovieScene.h"
 #include "MovieScenePossessable.h"
 #include "ScopedTransaction.h"
+#include "ToolsetRegistry/ToolsetLibrary.h"
 #include "WidgetBlueprint.h"
 #include "WidgetBlueprintEditorUtils.h"
 
@@ -443,6 +444,14 @@ FMovieSceneBindingProxy UWidgetAnimationToolset::AddWidgetToAnimation(
 	{
 		UKismetSystemLibrary::RaiseScriptError(TEXT(
 			"AddWidgetToAnimation: ObjectToBind must be a UWidget or a UPanelSlot."));
+		return FMovieSceneBindingProxy();
+	}
+
+	if (!UToolsetLibrary::IsClassAllowed(ObjectToBind->GetClass()))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT(
+			"AddWidgetToAnimation: '%s' is not permitted in this project."),
+			*ObjectToBind->GetClass()->GetName()));
 		return FMovieSceneBindingProxy();
 	}
 
