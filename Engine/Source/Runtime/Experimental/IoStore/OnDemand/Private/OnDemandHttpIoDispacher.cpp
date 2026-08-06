@@ -399,6 +399,13 @@ static TAutoConsoleVariable<int32> CVar_DLBWBandwidthOverride(
 	TEXT("Value to set and apply an override for bandwidth allocation from the Downlink Bandwidth Manager. This is designed as a testing and safety value for IAX release and is not something to be supported by the end product.")
 );
 
+int32 GIaxMinimumBandwidthInKiBPerSecond = 1;
+static FAutoConsoleVariableRef CVar_IaxMinimumBandwidthInKiBPerSecond(
+	TEXT("iax.DLBWMinimumBandwidthInKiBPerSecond"),
+	GIaxMinimumBandwidthInKiBPerSecond,
+	TEXT("When using the DownlinkBandwidthManager to provide bandwidth values, guarantee a minimum of at least this value in Kibibytes/second (after conversion from Kilobits/second)")
+);
+
 bool GLegacyBatchSorting = false;
 static FAutoConsoleVariableRef CVar_UseLegacyBatchSorting(
 	TEXT("iax.LegacyBatchSorting"),
@@ -1908,10 +1915,12 @@ void FHttpDispatcher::SubscribeToBandwidthManager()
 	BandwidthManagerServiceHandle = DBManager.RegisterMonitoredService(TEXT("HttpDispatcher"), BandwidthConfig, bStartActive,
 		[](int32 AllottedBandwidthKbps)
 		{
-			// 1 Kilobyte is equal to (1000 / 1024) kibibytes
-			constexpr float KilobyteToKibibyte = (1000.0f / 1024.0f);
-			const int32 RateLimitKiBPerSecond = static_cast<int32>((float)AllottedBandwidthKbps * KilobyteToKibibyte);
-			DLBWHttpRateLimitKiBPerSecond = FMath::Max(UE::BandwidthManager::MinimumEnforcementBandwidthKbps, RateLimitKiBPerSecond);
+			// The manager reports allotments in Kbps (kilobits/sec), so we need to convert to Kibibytes:
+			// 1 kilobit is (1000 / 8) bytes, and 1 kilobyte is (1000 / 1024) kibibytes.
+			constexpr float KilobitToKibibyte = (1000.0f / 8.0f) / 1024.0f;
+			const int32 RateLimitKiBPerSecond = static_cast<int32>((float)AllottedBandwidthKbps * KilobitToKibibyte);
+			// Use the minimum value in KiB so that 1 KiB minimum is respected rather than 1 Kilobit being rounded down to 0 Kibibytes
+			DLBWHttpRateLimitKiBPerSecond = FMath::Max(GIaxMinimumBandwidthInKiBPerSecond, RateLimitKiBPerSecond);
 			UE_LOGF(LogHttpIoDispatcher, Log, "Setting DLBWHttpRateLimitKiBPerSecond: %i", DLBWHttpRateLimitKiBPerSecond.load());
 		});
 
