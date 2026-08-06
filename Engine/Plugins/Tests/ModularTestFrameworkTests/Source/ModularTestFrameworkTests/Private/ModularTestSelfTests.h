@@ -660,6 +660,51 @@ public:
 	void RunTest_Implementation(UModularTestSuite* Suite) override;
 };
 
+// Proves the timeout-suppression override beats the cmdline flag and the debugger check in both directions.
+UCLASS()
+class USelfTest_TimeoutsSuppressedOverride : public UModularTest
+{
+	GENERATED_BODY()
+public:
+	void RunTest_Implementation(UModularTestSuite* Suite) override;
+};
+
+// Proves the timeout-scale override beats the cmdline/settings max, rejects non-positive values, and restores the fallback when cleared.
+UCLASS()
+class USelfTest_TimeoutScaleOverride : public UModularTest
+{
+	GENERATED_BODY()
+public:
+	void RunTest_Implementation(UModularTestSuite* Suite) override;
+};
+
+// Suite that opts into env recycle - used as a fixture in USelfTest_EnvRecycleOverride.
+UCLASS()
+class URecycleOptInSuite : public UModularTestSuite
+{
+	GENERATED_BODY()
+public:
+	bool ShouldRecycleEnvBetweenTests_Implementation() const override;
+};
+
+// Proves the env-recycle override beats both the suite opt-in and the cmdline flag in both directions.
+UCLASS()
+class USelfTest_EnvRecycleOverride : public UModularTest
+{
+	GENERATED_BODY()
+public:
+	void RunTest_Implementation(UModularTestSuite* Suite) override;
+};
+
+// Proves the claim identity fold tracks the emitted timeout args: untouched at the default state, distinct and deterministic per emitted value.
+UCLASS()
+class USelfTest_TimeoutOverrideConfigGuidFold : public UModularTest
+{
+	GENERATED_BODY()
+public:
+	void RunTest_Implementation(UModularTestSuite* Suite) override;
+};
+
 // Suite that opts out of bare RunAll via ShouldRunByDefault=false.
 UCLASS()
 class UOptOutSuite : public UModularTestSuite

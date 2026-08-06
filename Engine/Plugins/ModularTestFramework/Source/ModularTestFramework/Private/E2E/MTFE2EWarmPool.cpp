@@ -251,6 +251,7 @@ namespace UE::MTF::E2E
 			FWarmPoolSlot Slot;
 			Slot.RoleTag = RoleTag;
 			Slot.SpawnTime = Now;
+			Slot.LoadedConfigurationGuid = UE::MTF::FoldTimeoutStateIntoConfigGuid(FGuid());
 			Slot.Process = MakeUnique<FMonitoredProcess>(WorkerExe, Cmdline, /*bHidden=*/true, /*bCreatePipes=*/true);
 
 			Slot.Process->OnOutput().BindLambda([this, RoleTag](FString Line)
@@ -837,6 +838,7 @@ namespace UE::MTF::E2E
 		FWarmPoolSlot NewSlot;
 		NewSlot.RoleTag = TargetRoleTag;
 		NewSlot.SpawnTime = FPlatformTime::Seconds();
+		NewSlot.LoadedConfigurationGuid = PendingConfigureTargetGuid;
 		NewSlot.Process = MakeUnique<FMonitoredProcess>(WorkerExe, Cmdline, /*bHidden=*/true, /*bCreatePipes=*/true);
 
 		if (!NewSlot.Process->Launch())
@@ -902,6 +904,7 @@ namespace UE::MTF::E2E
 		FWarmPoolSlot NewSlot;
 		NewSlot.RoleTag = TargetRoleTag;
 		NewSlot.SpawnTime = FPlatformTime::Seconds();
+		NewSlot.LoadedConfigurationGuid = PendingConfigureTargetGuid;
 		NewSlot.Process = MakeUnique<FMonitoredProcess>(WorkerExe, Cmdline, /*bHidden=*/true, /*bCreatePipes=*/true);
 
 		if (!NewSlot.Process->Launch())
@@ -1203,6 +1206,7 @@ namespace UE::MTF::E2E
 		PendingRoleCVarOverrides.Reset();
 		PendingRoleInitOps.Reset();
 		PendingRoleCleanupOps.Reset();
+		PendingConfigureTargetGuid.Invalidate();
 		bHasPendingConfigure = false;
 		bPendingConfigureWillTravelServer = false;
 
@@ -1371,6 +1375,7 @@ namespace UE::MTF::E2E
 		PendingRoleCVarOverrides.Reset();
 		PendingRoleInitOps.Reset();
 		PendingRoleCleanupOps.Reset();
+		PendingConfigureTargetGuid.Invalidate();
 		bHasPendingConfigure = false;
 	}
 
@@ -1421,6 +1426,7 @@ namespace UE::MTF::E2E
 		PendingRoleCVarOverrides.Reset();
 		PendingRoleInitOps.Reset();
 		PendingRoleCleanupOps.Reset();
+		PendingConfigureTargetGuid.Invalidate();
 		bHasPendingConfigure = false;
 	}
 
@@ -1440,6 +1446,7 @@ namespace UE::MTF::E2E
 		}
 		Slots.Reset();
 		PendingConfigureURL.Reset();
+		PendingConfigureTargetGuid.Invalidate();
 		bHasPendingConfigure = false;
 
 		if (WireSession.IsValid())

@@ -103,10 +103,32 @@ namespace
 
 		return bForced;
 	}
+
 }
 
 namespace UE::MTF
 {
+	// Game-thread-only; every writer and reader runs on the GT, so no locking.
+	static TOptional<bool> GEnvRecycleOverride;
+
+	void SetEnvRecycleOverride(TOptional<bool> Override)
+	{
+		check(IsInGameThread());
+
+		GEnvRecycleOverride = Override;
+	}
+
+	bool IsEnvRecycleRequested(const UModularTestSuite& Suite)
+	{
+		// The override is absolute: an explicit false disables recycle even for suites that opt in.
+		if (GEnvRecycleOverride.IsSet())
+		{
+			return GEnvRecycleOverride.GetValue();
+		}
+
+		return Suite.ShouldRecycleEnvBetweenTests() || IsEnvRecycleForcedByCommandLine();
+	}
+
 	EModularTestPhaseOutcome MapSuiteSetupOutcome(bool bGateSkipped, bool bTimedOut, bool bHasErrors, bool bShouldSkipTests)
 	{
 		if (bGateSkipped)
@@ -868,7 +890,7 @@ void FModularTestExecutor::ExecuteTest(const FString& FullTestPath, FOnExecutorT
 	CurrentFlow = Flow;
 
 	const bool bIsBucketSwap = (CurrentHotBucketKey != BucketKey);
-	const bool bRecycleRequested = NewSuite->ShouldRecycleEnvBetweenTests() || IsEnvRecycleForcedByCommandLine();
+	const bool bRecycleRequested = UE::MTF::IsEnvRecycleRequested(*NewSuite);
 	const bool bRecycleWithinBucket = !bIsBucketSwap && !CurrentHotBucketKey.IsEmpty() && bRecycleRequested;
 
 	// A recycle tears down and re-runs this bucket's SuiteSetup per test; once that setup has failed, keep the suite hot and skip rather than re-burn the doomed setup.

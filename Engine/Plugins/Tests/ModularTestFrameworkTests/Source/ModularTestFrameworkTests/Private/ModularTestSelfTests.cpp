@@ -14,6 +14,7 @@
 #include "ModularTestScheduler.h"
 #include "ModularTestExecutor.h"
 #include "MTFAutomationShim.h"
+#include "MTFScopedSuspendErrorCapture.h"
 #include "MTFTimeoutSettings.h"
 #include "MTFTimeoutTypes.h"
 #include "ControlFlow.h"
@@ -1839,6 +1840,118 @@ void USelfTest_BackendOverride::RunTest_Implementation(UModularTestSuite* Suite)
 
 	UMTFEnv::SetRequestedBackendOverride(TOptional<EMTFBackend>());
 	AssertTrue(TEXT("Clearing the override restores the cmdline fallback"), UMTFEnv::GetRequestedBackend() == Baseline);
+}
+
+void USelfTest_TimeoutsSuppressedOverride::RunTest_Implementation(UModularTestSuite* Suite)
+{
+	// The override is process-global; leaking it would poison every later test's timeout behavior.
+	ON_SCOPE_EXIT{ UE::MTF::SetTimeoutsSuppressedOverride(TOptional<bool>()); };
+
+	// Arm the accessor's static cmdline cache before the first override write so the test proves the override is consulted outside it.
+	const bool bBaseline = UE::MTF::AreTimeoutsSuppressed();
+
+	UE::MTF::SetTimeoutsSuppressedOverride(true);
+	AssertTrue(TEXT("Override forces suppression on"), UE::MTF::AreTimeoutsSuppressed());
+
+	UE::MTF::SetTimeoutsSuppressedOverride(false);
+	AssertFalse(TEXT("An explicit false beats the cmdline flag and the debugger check"), UE::MTF::AreTimeoutsSuppressed());
+
+	UE::MTF::SetTimeoutsSuppressedOverride(TOptional<bool>());
+	AssertTrue(TEXT("Clearing the override restores the cmdline fallback"), UE::MTF::AreTimeoutsSuppressed() == bBaseline);
+}
+
+void USelfTest_TimeoutScaleOverride::RunTest_Implementation(UModularTestSuite* Suite)
+{
+	// The override is process-global; leaking it would poison every later test's timeout behavior.
+	ON_SCOPE_EXIT{ UE::MTF::SetTimeoutScaleOverride(TOptional<double>()); };
+
+	// Arm the accessor's static cmdline cache before the first override write so the test proves the override is consulted outside it.
+	const double Baseline = UE::MTF::GetEffectiveTimeoutScale();
+
+	UE::MTF::SetTimeoutScaleOverride(4.0);
+	AssertEqual_Float(TEXT("Override beats the cmdline/settings max"), UE::MTF::GetEffectiveTimeoutScale(), 4.0f);
+
+	{
+		// The rejected sets fire a real ensure; its raw log lines (header, callstack) match no expected pattern, so the whole window suspends.
+		AddExpectedError(TEXT("Ensure failed: Override"), -1);
+		[[maybe_unused]] FMTFScopedSuspendErrorCapture Suppress;
+
+		UE::MTF::SetTimeoutScaleOverride(0.0);
+		AssertEqual_Float(TEXT("A zero scale is rejected and the prior override stands"), UE::MTF::GetEffectiveTimeoutScale(), 4.0f);
+
+		UE::MTF::SetTimeoutScaleOverride(-1.0);
+		AssertEqual_Float(TEXT("A negative scale is rejected and the prior override stands"), UE::MTF::GetEffectiveTimeoutScale(), 4.0f);
+	}
+
+	UE::MTF::SetTimeoutScaleOverride(TOptional<double>());
+	AssertEqual_Float(TEXT("Clearing the override restores the cmdline/settings fallback"), UE::MTF::GetEffectiveTimeoutScale(), Baseline);
+}
+
+bool URecycleOptInSuite::ShouldRecycleEnvBetweenTests_Implementation() const
+{
+	return true;
+}
+
+void USelfTest_EnvRecycleOverride::RunTest_Implementation(UModularTestSuite* Suite)
+{
+	// The override is process-global; leaking it would poison every later test's recycle decision.
+	ON_SCOPE_EXIT{ UE::MTF::SetEnvRecycleOverride(TOptional<bool>()); };
+
+	const UModularTestSuite* OptInSuite = GetDefault<URecycleOptInSuite>();
+	const UModularTestSuite* DefaultSuite = GetDefault<UDefaultModularTestSuite>();
+	const bool bDefaultBaseline = UE::MTF::IsEnvRecycleRequested(*DefaultSuite);
+
+	AssertTrue(TEXT("The opt-in fixture suite requests recycle without an override"), UE::MTF::IsEnvRecycleRequested(*OptInSuite));
+
+	UE::MTF::SetEnvRecycleOverride(false);
+	AssertFalse(TEXT("An explicit false disables recycle even for an opt-in suite"), UE::MTF::IsEnvRecycleRequested(*OptInSuite));
+	AssertFalse(TEXT("An explicit false disables recycle for a default suite"), UE::MTF::IsEnvRecycleRequested(*DefaultSuite));
+
+	UE::MTF::SetEnvRecycleOverride(true);
+	AssertTrue(TEXT("An explicit true enables recycle for a default suite"), UE::MTF::IsEnvRecycleRequested(*DefaultSuite));
+
+	UE::MTF::SetEnvRecycleOverride(TOptional<bool>());
+	AssertTrue(TEXT("Clearing the override restores the suite opt-in"), UE::MTF::IsEnvRecycleRequested(*OptInSuite));
+	AssertTrue(TEXT("Clearing the override restores the default suite's fallback"), UE::MTF::IsEnvRecycleRequested(*DefaultSuite) == bDefaultBaseline);
+}
+
+void USelfTest_TimeoutOverrideConfigGuidFold::RunTest_Implementation(UModularTestSuite* Suite)
+{
+	// The overrides are process-global; leaking them would poison every later test's timeouts and claim identity.
+	ON_SCOPE_EXIT
+	{
+		UE::MTF::SetTimeoutsSuppressedOverride(TOptional<bool>());
+		UE::MTF::SetTimeoutScaleOverride(TOptional<double>());
+	};
+
+	// The fold reads the emitted state, which an attached debugger or a cmdline scale would vary; pin it to the default so the baseline is deterministic.
+	UE::MTF::SetTimeoutsSuppressedOverride(false);
+	UE::MTF::SetTimeoutScaleOverride(1.0);
+
+	const FGuid SuiteGuid = FGuid::NewGuid();
+
+	AssertTrue(TEXT("The default emitted state leaves the claim identity untouched"), UE::MTF::FoldTimeoutStateIntoConfigGuid(SuiteGuid) == SuiteGuid);
+
+	UE::MTF::SetTimeoutScaleOverride(4.0);
+	const FGuid ScaleFourGuid = UE::MTF::FoldTimeoutStateIntoConfigGuid(SuiteGuid);
+	AssertTrue(TEXT("A non-default scale changes the claim identity"), ScaleFourGuid != SuiteGuid);
+	AssertTrue(TEXT("The folded identity is deterministic for the same values"), UE::MTF::FoldTimeoutStateIntoConfigGuid(SuiteGuid) == ScaleFourGuid);
+
+	UE::MTF::SetTimeoutScaleOverride(2.0);
+	AssertTrue(TEXT("A different scale value produces a different claim identity"), UE::MTF::FoldTimeoutStateIntoConfigGuid(SuiteGuid) != ScaleFourGuid);
+
+	UE::MTF::SetTimeoutScaleOverride(1.0);
+	UE::MTF::SetTimeoutsSuppressedOverride(true);
+	const FGuid SuppressedGuid = UE::MTF::FoldTimeoutStateIntoConfigGuid(SuiteGuid);
+	AssertTrue(TEXT("Suppression changes the claim identity"), SuppressedGuid != SuiteGuid);
+
+	// Suppression is emitted alone, so a scale change must not respawn suppressed workers.
+	UE::MTF::SetTimeoutScaleOverride(4.0);
+	AssertTrue(TEXT("The scale does not vary the identity while suppression is on"), UE::MTF::FoldTimeoutStateIntoConfigGuid(SuiteGuid) == SuppressedGuid);
+
+	UE::MTF::SetTimeoutScaleOverride(1.0);
+	UE::MTF::SetTimeoutsSuppressedOverride(false);
+	AssertTrue(TEXT("Restoring the default emitted state restores the untouched identity"), UE::MTF::FoldTimeoutStateIntoConfigGuid(SuiteGuid) == SuiteGuid);
 }
 
 FString USelfTest_TagsMirroredAndPatternMatch::GetTags_Implementation() const

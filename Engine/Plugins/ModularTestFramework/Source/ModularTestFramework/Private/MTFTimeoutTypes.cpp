@@ -14,14 +14,66 @@
 
 namespace UE::MTF
 {
+	// Game-thread-only; every writer and reader runs on the GT, so no locking.
+	static TOptional<bool> GTimeoutsSuppressedOverride;
+	static TOptional<double> GTimeoutScaleOverride;
+
+	void SetTimeoutsSuppressedOverride(TOptional<bool> Override)
+	{
+		check(IsInGameThread());
+
+		GTimeoutsSuppressedOverride = Override;
+	}
+
 	bool AreTimeoutsSuppressed()
 	{
+		// The override is absolute: an explicit false beats the debugger check, which otherwise suppresses unconditionally.
+		if (GTimeoutsSuppressedOverride.IsSet())
+		{
+			return GTimeoutsSuppressedOverride.GetValue();
+		}
+
 		static const bool bCached = FParse::Param(FCommandLine::Get(), TEXT("MTF.NoTimeouts"));
 		return bCached || FPlatformMisc::IsDebuggerPresent();
 	}
 
+	void SetTimeoutScaleOverride(TOptional<double> Override)
+	{
+		check(IsInGameThread());
+
+		// The cmdline and settings reads guard against non-positive scales; an override that beats their max must too, or every deadline expires on first poll.
+		if (Override.IsSet() && !ensure(Override.GetValue() > 0.0))
+		{
+			return;
+		}
+
+		GTimeoutScaleOverride = Override;
+	}
+
+	FGuid FoldTimeoutStateIntoConfigGuid(const FGuid& SuiteConfigGuid)
+	{
+		// Mirrors the worker spawn emitters: suppression is emitted alone, the scale is emitted only when it is not 1.0, so equal identity always means equal emitted args.
+		if (AreTimeoutsSuppressed())
+		{
+			return FGuid::NewDeterministicGuid(FString::Printf(TEXT("%ls|NoTimeouts"), *SuiteConfigGuid.ToString(EGuidFormats::DigitsWithHyphens)));
+		}
+
+		const double Scale = GetEffectiveTimeoutScale();
+		if (Scale != 1.0)
+		{
+			return FGuid::NewDeterministicGuid(FString::Printf(TEXT("%ls|TimeoutScale=%.4f"), *SuiteConfigGuid.ToString(EGuidFormats::DigitsWithHyphens), Scale));
+		}
+
+		return SuiteConfigGuid;
+	}
+
 	double GetEffectiveTimeoutScale()
 	{
+		if (GTimeoutScaleOverride.IsSet())
+		{
+			return GTimeoutScaleOverride.GetValue();
+		}
+
 		static const double CmdlineScale = []() -> double
 		{
 			double Parsed = 1.0;

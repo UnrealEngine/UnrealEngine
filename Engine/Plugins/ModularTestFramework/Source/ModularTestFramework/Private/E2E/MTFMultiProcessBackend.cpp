@@ -361,7 +361,9 @@ void FMTFMultiProcessBackend::BeginInit(const FMTFResolvedRoleConfig* InResolved
 	checkf(InResolvedServer != nullptr, TEXT("MultiProcess backend requires a server role"));
 
 	const UModularTestSuite* OwningSuite = OwningEnv.IsValid() ? Cast<UModularTestSuite>(OwningEnv->GetOuter()) : nullptr;
-	SuiteConfigGuid = OwningSuite != nullptr ? OwningSuite->GetWorkerConfigurationGuid() : FGuid();
+
+	// A retained worker froze the emitted timeout args at spawn; folding them into the claim identity makes a slot spawned under different args refuse re-attach and respawn instead of running stale timeouts.
+	SuiteConfigGuid = UE::MTF::FoldTimeoutStateIntoConfigGuid(OwningSuite != nullptr ? OwningSuite->GetWorkerConfigurationGuid() : FGuid());
 
 	UE::MTF::E2E::FMTFE2EWarmPool* Pool = FModularTestFrameworkModule::EnsurePool();
 	if (Pool == nullptr || Pool->GetWireSession() == nullptr)

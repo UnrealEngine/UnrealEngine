@@ -23,6 +23,14 @@ struct FModularTestFilterCandidate
 
 using FModularTestFilter = TDelegateFilter<const FModularTestFilterCandidate&>;
 
+namespace UE::MTF
+{
+	// Game-thread-only runtime override for env recycle between tests; a set value beats both the suite opt-in and the cmdline flag.
+	MODULARTESTRUNNER_API void SetEnvRecycleOverride(TOptional<bool> Override);
+
+	MODULARTESTRUNNER_API bool IsEnvRecycleRequested(const UModularTestSuite& Suite);
+}
+
 /**
  * This stores a cache of resolved test companion plugin names, and can be used to resolve/unresolve plugin names 
  * for test companion plugins that have previously been processed, without needing to go via a IModularTestResolver.
