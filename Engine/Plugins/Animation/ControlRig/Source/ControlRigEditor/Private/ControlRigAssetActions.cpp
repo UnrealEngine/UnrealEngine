@@ -97,50 +97,7 @@ TSharedPtr<SWidget> FControlRigAssetActions::GetThumbnailOverlay(const FAssetDat
 
 void FControlRigAssetActions::PerformAssetDiff(UObject* OldAsset, UObject* NewAsset, const FRevisionInfo& OldRevision, const FRevisionInfo& NewRevision) const
 {
-	UBlueprint* OldBlueprint = Cast<UBlueprint>(OldAsset);
-	UBlueprint* NewBlueprint = Cast<UBlueprint>(NewAsset);
-
-	static const FText DiffWindowMessage = LOCTEXT("ControlRigDiffWindow", "Opening a diff window will close the control rig editor. {0}.\nAre you sure?");
-	
-	UAssetEditorSubsystem* AssetEditorSubsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>();
-	if (OldAsset)
-	{
-		for (IAssetEditorInstance* Editor : AssetEditorSubsystem->FindEditorsForAsset(OldAsset))
-		{
-			const EAppReturnType::Type Answer = FMessageDialog::Open( EAppMsgType::YesNo,
-					FText::Format(DiffWindowMessage, FText::FromString(OldBlueprint->GetName())));
-			if(Answer == EAppReturnType::No)
-			{
-			   return;
-			}
-		}
-	}
-	if (NewAsset)
-	{
-		for (IAssetEditorInstance* Editor : AssetEditorSubsystem->FindEditorsForAsset(NewAsset))
-		{
-			const EAppReturnType::Type Answer = FMessageDialog::Open( EAppMsgType::YesNo,
-					FText::Format(DiffWindowMessage, FText::FromString(NewBlueprint->GetName())));
-			if(Answer == EAppReturnType::No)
-			{
-				return;
-			}
-		}
-	}
-
-	if (OldAsset)
-	{
-		AssetEditorSubsystem->CloseAllEditorsForAsset(OldAsset);
-	}
-	
-	if (NewAsset)
-	{
-		AssetEditorSubsystem->CloseAllEditorsForAsset(NewAsset);
-	}
-
-#if WITH_RIGVMLEGACYEDITOR
-	SBlueprintDiff::CreateDiffWindow(OldBlueprint, NewBlueprint, OldRevision, NewRevision, GetSupportedClass());
-#endif
+	ensureAlwaysMsgf(false, TEXT("Asset diff not yet implemented for ControlRigRuntimeAssets"));
 }
 
 TWeakPtr<IClassTypeActions> FControlRigAssetActions::GetClassTypeActions(const FAssetData& AssetData) const
