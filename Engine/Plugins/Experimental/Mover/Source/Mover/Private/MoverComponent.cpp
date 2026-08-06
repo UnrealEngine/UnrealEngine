@@ -422,8 +422,18 @@ void UMoverComponent::FinalizeSmoothingFrame(const FMoverSyncState* SyncState, c
 			// Offset the visual component so it aligns with the smoothed state transform, while leaving the actual root component in place
 			if (const FMoverDefaultSyncState* MoverState = SyncState->SyncStateCollection.FindDataByType<FMoverDefaultSyncState>())
 			{
-				FTransform ActorTransform = FTransform(MoverState->GetOrientation_WorldSpace(), MoverState->GetLocation_WorldSpace(), FVector::OneVector);
-				PrimaryVisualComponent->SetWorldTransform(BaseVisualComponentTransform * ActorTransform);	// smoothed location with base offset applied
+				const USceneComponent* AttachParent = PrimaryVisualComponent->GetAttachParent();
+
+				const FVector ParentWorldScale = AttachParent
+					? AttachParent->GetSocketTransform(PrimaryVisualComponent->GetAttachSocketName()).GetScale3D()
+					: FVector::OneVector;	// if unparented, unit scale is already correct
+
+				const FTransform SmoothedActorTransform(
+					MoverState->GetOrientation_WorldSpace(),
+					MoverState->GetLocation_WorldSpace(),
+					ParentWorldScale);
+
+				PrimaryVisualComponent->SetWorldTransform(BaseVisualComponentTransform * SmoothedActorTransform);
 			}
 		}
 	}
