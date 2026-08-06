@@ -263,6 +263,23 @@ namespace UE::Subsonic::Editor
 
 			return true;
 		}
+
+		// Slot in the target event's action array; an INDEX_NONE TargetIndex appends. The caller removes
+		// the source action before inserting, which only shifts the target array when both events share
+		// it -- hence the same-event-only decrement.
+		int32 ResolveActionDropIndex(int32 SourceIndex, bool bIsSameEvent, int32 TargetActionCount, int32 TargetIndex, bool bInsertAbove)
+		{
+			int32 InsertAt = TargetIndex == INDEX_NONE
+				? TargetActionCount
+				: (bInsertAbove ? TargetIndex : TargetIndex + 1);
+
+			if (bIsSameEvent && InsertAt > SourceIndex)
+			{
+				--InsertAt;
+			}
+
+			return InsertAt;
+		}
 	} // namespace EventCollectionEditorPrivate
 
 	const FName FEventCollectionEditor::EditorName = "SubsonicEventCollectionEditor";
@@ -301,54 +318,49 @@ namespace UE::Subsonic::Editor
 			}
 			return FReply::Unhandled();
 		})
-		.OnCanAcceptDrop_Lambda([this](const FDragDropEvent& DragDropEvent, EItemDropZone InitZone, TSharedPtr<FHandleVariant> TargetVariant)
+		.OnCanAcceptDrop(this, &FEventCollectionEditor::HandleRow_CanAcceptDrop)
+		.OnAcceptDrop(this, &FEventCollectionEditor::HandleRow_AcceptDrop);
+	}
+
+	TOptional<EItemDropZone> FEventCollectionEditor::HandleRow_CanAcceptDrop(const FDragDropEvent& DragDropEvent, EItemDropZone InitZone, TSharedPtr<FHandleVariant> TargetVariant) const
+	{
+		using namespace EventCollectionEditorPrivate;
+		using namespace UE::Subsonic::Core;
+
+		TOptional<EItemDropZone> ToReturn;
+
+		TSharedPtr<FDragDropOperation> Op = DragDropEvent.GetOperation();
+		if (!TargetVariant.IsValid() || !Op.IsValid() || !Op->IsOfType<FActionDragDropOp>())
 		{
-			using namespace UE::Subsonic::Core;
-
-			TOptional<EItemDropZone> ToReturn;
-			if (TargetVariant.IsValid())
-			{
-				// Reject drops onto inherited rows: the owning event is not local, so the move would
-				// have no local target (and could drop the source action). Override the event first.
-				if (InheritedEventNames.Contains(TargetVariant->GetEvent().EventName))
-				{
-					return ToReturn;
-				}
-
-				TSharedPtr<FDragDropOperation> Op = DragDropEvent.GetOperation();
-				if (Op.IsValid() && Op->IsOfType<FActionDragDropOp>())
-				{
-					// If event, add to end of event
-					if (TargetVariant->IsEvent())
-					{
-						ToReturn = EItemDropZone::OntoItem;
-					}
-					else
-					{
-						// Reject only a self-drop (same parent event, same index).  Cross-event drops are allowed.
-						const FActionHandle& SourceAction = StaticCastSharedRef<FActionDragDropOp>(Op.ToSharedRef())->SourceAction;
-						if (SourceAction != TargetVariant->GetAction())
-						{
-							ToReturn = InitZone;
-						}
-					}
-				}
-			}
 			return ToReturn;
-		})
-		.OnAcceptDrop_Lambda([this](const FDragDropEvent& DragDropEvent, EItemDropZone DropZone, TSharedPtr<FHandleVariant> HandleVariant)
+		}
+
+		const FActionHandle& SourceAction = StaticCastSharedRef<FActionDragDropOp>(Op.ToSharedRef())->SourceAction;
+		if (InheritedEventNames.Contains(TargetVariant->GetEvent().EventName)
+			|| InheritedEventNames.Contains(SourceAction.Event.EventName))
 		{
-			TSharedPtr<FDragDropOperation> Op = DragDropEvent.GetOperation();
-			if (Op.IsValid() && Op->IsOfType<FActionDragDropOp>())
-			{
-				if (HandleVariant.IsValid())
-				{
-					const FActionHandle& SourceAction = StaticCastSharedRef<FActionDragDropOp>(Op.ToSharedRef())->SourceAction;
-					MoveDroppedAction(SourceAction, *HandleVariant.Get(), DropZone);
-				}
-			}
-			return FReply::Handled();
-		});
+			return ToReturn;
+		}
+
+		ToReturn = TargetVariant->IsEvent()
+			? EItemDropZone::OntoItem
+			: (InitZone == EItemDropZone::AboveItem ? EItemDropZone::AboveItem : EItemDropZone::BelowItem);
+
+		return ToReturn;
+	}
+
+	FReply FEventCollectionEditor::HandleRow_AcceptDrop(const FDragDropEvent& DragDropEvent, EItemDropZone DropZone, TSharedPtr<FHandleVariant> TargetVariant)
+	{
+		using namespace EventCollectionEditorPrivate;
+
+		TSharedPtr<FDragDropOperation> Op = DragDropEvent.GetOperation();
+		if (Op.IsValid() && Op->IsOfType<FActionDragDropOp>() && TargetVariant.IsValid())
+		{
+			const FActionHandle& SourceAction = StaticCastSharedRef<FActionDragDropOp>(Op.ToSharedRef())->SourceAction;
+			MoveDroppedAction(SourceAction, *TargetVariant, DropZone);
+		}
+
+		return FReply::Handled();
 	}
 
 	TSharedRef<ITableRow> FEventCollectionEditor::OnEventTree_GenerateRow(TSharedPtr<FEventCollectionEditor::FHandleVariant> HandleVariant, const TSharedRef<STableViewBase>& TableView)
@@ -1407,7 +1419,9 @@ namespace UE::Subsonic::Editor
 	{
 		TSharedRef<SHandleVariantTableRow> CardRow = SNew(SHandleVariantTableRow, TableView)
 			.ShowSelection(false)
-			.Padding(FMargin(4.f, 4.f, 4.f, 0.f));
+			.Padding(FMargin(4.f, 4.f, 4.f, 0.f))
+			.OnCanAcceptDrop(this, &FEventCollectionEditor::HandleRow_CanAcceptDrop)
+			.OnAcceptDrop(this, &FEventCollectionEditor::HandleRow_AcceptDrop);
 
 		if (!EventHandle.IsValid() || !EventHandle->IsEvent())
 		{
@@ -1711,7 +1725,7 @@ namespace UE::Subsonic::Editor
 		{
 			EditorSubsystem->ForEachActionStruct([this](const UScriptStruct& ActionStruct)
 			{
-				if (!ActionStruct.HasMetaData("Hidden"))
+				if (!ActionStruct.HasMetaData("Hidden") && !ActionStruct.HasMetaData("Abstract"))
 				{
 					ActionComboValues.Add(MakeShared<FString>(ActionStruct.GetFName().ToString()));
 				}
@@ -2540,6 +2554,10 @@ namespace UE::Subsonic::Editor
 
 	void FEventCollectionEditor::SelectActionInTree(const FActionHandle& ActionHandle)
 	{
+		TSharedRef<FHandleVariant> ActionVariant = MakeShared<FHandleVariant>();
+		ActionVariant->Set(ActionHandle);
+		OnEventTree_RowSelected(ActionVariant, ESelectInfo::Direct);
+
 		PendingActionSelection = ActionHandle;
 		RebuildEventTree(true /* bRebuildListView */);
 
@@ -2648,75 +2666,60 @@ namespace UE::Subsonic::Editor
 	{
 		using namespace UE::Subsonic::Core;
 
-		if (TargetHandle.IsAction() && SourceAction == TargetHandle.GetAction())
+		const USubsonicEventCollection* Collection = GetEventCollection();
+		const FEventHandle TargetEventHandle = TargetHandle.GetEvent();
+		const FSubsonicEvent* TargetEvent = Collection ? Collection->GetDefinition().FindEffectiveEvent(TargetEventHandle.EventName) : nullptr;
+		if (!TargetEvent)
 		{
 			return;
 		}
 
+		const bool bIsSameEvent = SourceAction.Event == TargetEventHandle;
+		const int32 InsertAt = EventCollectionEditorPrivate::ResolveActionDropIndex(
+			SourceAction.Index,
+			bIsSameEvent,
+			TargetEvent->GetActionCollection().Num(),
+			TargetHandle.IsEvent() ? INDEX_NONE : TargetHandle.GetAction().Index,
+			DropZone == EItemDropZone::AboveItem);
+
+		if (bIsSameEvent && InsertAt == SourceAction.Index)
+		{
+			return;
+		}
+
+		int32 MovedIndex = INDEX_NONE;
 		TransactEventCollection(LOCTEXT("MoveActionDescription", "Move action in Subsonic Event Collection"), [&](FSubsonicEventCollectionDefinition& Definition)
 		{
-			FSubsonicEvent* SourceEvent = Definition.FindMutableEvent(SourceAction.Event);
-			if (!SourceEvent)
+			FSubsonicEvent* MutableSourceEvent = Definition.FindMutableEvent(SourceAction.Event);
+			FSubsonicEvent* MutableTargetEvent = Definition.FindMutableEvent(TargetEventHandle);
+			if (!MutableSourceEvent || !MutableTargetEvent)
 			{
 				return;
 			}
 
-			TArray<FSubsonicEventActionDefinition>& SourceActions = SourceEvent->GetMutableActionCollection();
+			TArray<FSubsonicEventActionDefinition>& SourceActions = MutableSourceEvent->GetMutableActionCollection();
 			if (!SourceActions.IsValidIndex(SourceAction.Index))
 			{
 				return;
 			}
 
-			FSubsonicEvent* TargetEvent = Definition.FindMutableEvent(TargetHandle.GetEvent());
-			if (!TargetEvent)
-			{
-				return;
-			}
-
-			const int32 TargetIndex = TargetHandle.IsEvent()
-				? TargetEvent->GetActionCollection().Num()
-				: TargetHandle.GetAction().Index;
-
 			FSubsonicEventActionDefinition MovedAction = MoveTemp(SourceActions[SourceAction.Index]);
 			SourceActions.RemoveAt(SourceAction.Index);
 
-			int32 InsertAt = INDEX_NONE;
-			const int32 SourceIndex = SourceAction.Index;
-			switch (DropZone)
-			{
-				case EItemDropZone::AboveItem:
-				{
-					InsertAt = (TargetIndex > SourceIndex) ? TargetIndex - 1 : TargetIndex;
-				}
-				break;
-
-				case EItemDropZone::BelowItem:
-				{
-					InsertAt = (TargetIndex >= SourceIndex) ? TargetIndex : TargetIndex + 1;
-				}
-				break;
-
-				case EItemDropZone::OntoItem:
-				default:
-				{
-					InsertAt = TargetIndex;
-				}
-				break;
-			}
-
-			TArray<FSubsonicEventActionDefinition>& TargetActions = TargetEvent->GetMutableActionCollection();
-			if (InsertAt != INDEX_NONE && TargetActions.Num() >= InsertAt)
-			{
-				TargetActions.Insert(MoveTemp(MovedAction), InsertAt);
-			}
-			else
-			{
-				TargetActions.Add(MoveTemp(MovedAction));
-
-			}
+			TArray<FSubsonicEventActionDefinition>& TargetActions = MutableTargetEvent->GetMutableActionCollection();
+			MovedIndex = FMath::Clamp(InsertAt, 0, TargetActions.Num());
+			TargetActions.Insert(MoveTemp(MovedAction), MovedIndex);
 		});
 
-		RebuildEventTree(true /* bRebuildListView */);
+		if (MovedIndex == INDEX_NONE)
+		{
+			RebuildEventTree(true /* bRebuildListView */);
+			return;
+		}
+
+		// A collapsed target would hide the row that was added, so unmark as collapsed before selecting.
+		CollapsedEventNames.Remove(TargetEventHandle.EventName);
+		SelectActionInTree(FActionHandle { .Event = TargetEventHandle, .Index = MovedIndex });
 	}
 
 	void FEventCollectionEditor::BindEventTreeCommands()

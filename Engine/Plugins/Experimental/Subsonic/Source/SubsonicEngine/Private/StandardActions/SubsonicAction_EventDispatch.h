@@ -14,7 +14,7 @@ namespace UE::Subsonic
 		struct FSubsonicExecutor;
 	} // namespace Core
 
-	USTRUCT(MinimalAPI, DisplayName = "Delay Event")
+	USTRUCT(MinimalAPI, meta = (Hidden), DisplayName = "Delay Event")
 	struct FSubsonicEventAction_DelayEvent : public Core::FSubsonicEventActionBase
 	{
 		GENERATED_BODY()

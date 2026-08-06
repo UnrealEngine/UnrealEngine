@@ -182,11 +182,12 @@ namespace UE::Subsonic
 			// Reselects the event row and returns keyboard focus to the event list, deferred one tick.
 			void RestoreEventTreeFocus(FName EventName);
 
-			// Selects the action row at the given handle.
+			// Points the Inspector at the action with the given handle and selects its row in the Event Tab.
 			void SelectActionInTree(const Core::FActionHandle& ActionHandle);
 
-			// Moves an action to the position relative to TargetAction per the given DropZone.
-			void MoveDroppedAction(const Core::FActionHandle& SourceAction, const FHandleVariant& HandleVariant, EItemDropZone DropZone);
+			// Moves an action into TargetHandle's event: an action handle inserts on the side of that
+			// action described (EItemDropZone::OntoItem is treated as before), an event handle appends.
+			void MoveDroppedAction(const Core::FActionHandle& SourceAction, const FHandleVariant& TargetHandle, EItemDropZone DropZone);
 
 			void BindEventTreeCommands();
 			TSharedPtr<SWidget> BuildEventTreeContextMenu();
@@ -236,6 +237,9 @@ namespace UE::Subsonic
 
 			// Currently, only supports actions. Could support dragging and ordering events in specialized view sorted by user-defined index in the future.
 			TSharedRef<SHandleVariantTableRow> InitDraggableEventRow(TSharedPtr<FHandleVariant> HandleVariant, const TSharedRef<STableViewBase>& TableView);
+
+			TOptional<EItemDropZone> HandleRow_CanAcceptDrop(const FDragDropEvent& DragDropEvent, EItemDropZone InitZone, TSharedPtr<FHandleVariant> TargetVariant) const;
+			FReply HandleRow_AcceptDrop(const FDragDropEvent& DragDropEvent, EItemDropZone DropZone, TSharedPtr<FHandleVariant> TargetVariant);
 
 			TSharedRef<ITableRow> OnEventTree_GenerateRow(TSharedPtr<FHandleVariant> HandleVariant, const TSharedRef<STableViewBase>& TableView);
 			void OnEventTree_RowSelected(TSharedPtr<FHandleVariant> HandleVariant, ESelectInfo::Type SelectInfo);
