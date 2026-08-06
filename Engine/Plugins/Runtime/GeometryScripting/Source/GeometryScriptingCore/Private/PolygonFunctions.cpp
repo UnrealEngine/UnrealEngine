@@ -280,7 +280,10 @@ void UGeometryScriptLibrary_PolygonListFunctions::GetPolygonVertices(FGeometrySc
 		bValidIndices = true;
 		OutVertices = Polygon->GetVertices();
 	}
-	bValidIndices = false;
+	else
+	{
+		bValidIndices = false;
+	}
 }
 
 FGeometryScriptSimplePolygon UGeometryScriptLibrary_PolygonListFunctions::GetSimplePolygon(FGeometryScriptGeneralPolygonList PolygonList, bool& bValidIndices, int32 PolygonIndex, int32 HoleIndex)
@@ -292,7 +295,10 @@ FGeometryScriptSimplePolygon UGeometryScriptLibrary_PolygonListFunctions::GetSim
 		bValidIndices = true;
 		*ToRet.Vertices = Polygon->GetVertices();
 	}
-	bValidIndices = false;
+	else
+	{
+		bValidIndices = false;
+	}
 	return ToRet;
 }
 
