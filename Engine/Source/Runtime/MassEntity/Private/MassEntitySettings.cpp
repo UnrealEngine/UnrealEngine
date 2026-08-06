@@ -42,6 +42,20 @@ void UMassEntitySettings::PostInitProperties()
 	if (HasAnyFlags(RF_ClassDefaultObject))
 	{
 		UE::Mass::SetDefaultChunkMemorySize(ChunkMemorySize);
+
+#if WITH_EDITORONLY_DATA
+		// UHT can't reference ProcessorListMetadataKey, so the UPROPERTY spells the key out as a literal;
+		// a divergence between the two would silently revert the settings-page list to the default
+		// presentation, so verify the contract at CDO initialization instead
+		const FProperty* ProcessorCDOsProperty = StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMassEntitySettings, ProcessorCDOs));
+		if (ensureMsgf(ProcessorCDOsProperty != nullptr
+			, TEXT("ProcessorCDOs is no longer reflected on %s; did it lose its UPROPERTY?"), *GetClass()->GetName()))
+		{
+			ensureMsgf(ProcessorCDOsProperty->HasMetaData(UE::Mass::ProcessorListMetadataKey)
+				, TEXT("ProcessorCDOs no longer carries the %s metadata the Mass settings page customization keys on - the two spellings have drifted apart.")
+				, *UE::Mass::ProcessorListMetadataKey.ToString());
+		}
+#endif // WITH_EDITORONLY_DATA
 	}
 }
 
@@ -81,7 +95,15 @@ void UMassEntitySettings::OnModulePackagesUnloaded(TConstArrayView<UPackage*> Pa
 		{
 			if (ProcessorCDO->ShouldAutoAddToGlobalList())
 			{
-				ProcessingPhasesConfig[static_cast<int32>(ProcessorCDO->GetProcessingPhase())].ProcessorCDOs.Add(ProcessorCDO);
+				// MAX or anything past it indexes beyond the fixed-size array; MAX is reachable via config
+				// (enum values import by name, and MAX is a legal entry name), arbitrary values via an
+				// unchecked SetProcessingPhase call - so guard the range, not just the sentinel
+				const EMassProcessingPhase ProcessingPhase = ProcessorCDO->GetProcessingPhase();
+				if (ensureMsgf(ProcessingPhase < EMassProcessingPhase::MAX
+					, TEXT("%s is marked for auto-registration but has no valid processing phase; skipping it."), *ProcessorCDO->GetName()))
+				{
+					ProcessingPhasesConfig[static_cast<int32>(ProcessingPhase)].ProcessorCDOs.Add(ProcessorCDO);
+				}
 			}
 		}
 
@@ -165,7 +187,15 @@ void UMassEntitySettings::BuildProcessorList()
 			ProcessorCDOs.Add(ProcessorCDO);
 			if (ProcessorCDO->ShouldAutoAddToGlobalList())
 			{
-				ProcessingPhasesConfig[static_cast<int32>(ProcessorCDO->GetProcessingPhase())].ProcessorCDOs.Add(ProcessorCDO);
+				// MAX or anything past it indexes beyond the fixed-size array; MAX is reachable via config
+				// (enum values import by name, and MAX is a legal entry name), arbitrary values via an
+				// unchecked SetProcessingPhase call - so guard the range, not just the sentinel
+				const EMassProcessingPhase ProcessingPhase = ProcessorCDO->GetProcessingPhase();
+				if (ensureMsgf(ProcessingPhase < EMassProcessingPhase::MAX
+					, TEXT("%s is marked for auto-registration but has no valid processing phase; skipping it."), *ProcessorCDO->GetName()))
+				{
+					ProcessingPhasesConfig[static_cast<int32>(ProcessingPhase)].ProcessorCDOs.Add(ProcessorCDO);
+				}
 			}
 		}
 	}

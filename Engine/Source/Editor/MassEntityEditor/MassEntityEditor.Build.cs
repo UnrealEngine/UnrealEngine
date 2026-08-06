@@ -28,6 +28,7 @@ namespace UnrealBuildTool.Rules
 					"AssetTools",
 					"ComponentVisualizers",
 					"DetailCustomizations",
+					"DeveloperSettings",
 					"EditorSubsystem",
 					"GraphEditor",
 					"InputCore",

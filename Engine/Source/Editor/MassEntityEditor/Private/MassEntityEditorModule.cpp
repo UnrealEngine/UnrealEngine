@@ -5,7 +5,11 @@
 #include "Features/IModularFeatures.h"
 #include "IRewindDebuggerTrackCreator.h"
 #include "MassEditorStyle.h"
+#include "MassSettings.h"
+#include "MassSettingsDetails.h"
 #include "Modules/ModuleManager.h"
+#include "PropertyEditorDelegates.h"
+#include "PropertyEditorModule.h"
 #include "Trace/MassEntityTrack.h"
 #if WITH_UNREAL_DEVELOPER_TOOLS
 #include "Engine/World.h"
@@ -27,6 +31,31 @@ void FMassEntityEditorModule::StartupModule()
 	ToolBarExtensibilityManager = MakeShareable(new FExtensibilityManager);
 
 	FMassEntityEditorStyle::Initialize();
+
+	SettingsClassName = UMassSettings::StaticClass()->GetFName();
+	FPropertyEditorModule& PropertyModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
+
+	// FMassSettingsDetails is the single layout for the aggregate Mass settings page; RegisterCustomClassLayout
+	// keeps one callback per class name, so a competing registration would replace it without a diagnostic.
+	// Mass modules extend the page through their UMassModuleSettings entry and property metadata (see
+	// UE::Mass::ProcessorListMetadataKey) rather than registering their own UMassSettings layout.
+	if (ensureMsgf(PropertyModule.GetClassNameToDetailLayoutNameMap().Contains(SettingsClassName) == false
+		, TEXT("A details customization for %s is already registered; leaving it in place."), *SettingsClassName.ToString()))
+	{
+		PropertyModule.RegisterCustomClassLayout(SettingsClassName
+			, FOnGetDetailCustomizationInstance::CreateStatic(&FMassSettingsDetails::MakeInstance));
+
+		const FDetailLayoutCallback* RegisteredCallback = PropertyModule.GetClassNameToDetailLayoutNameMap().Find(SettingsClassName);
+		if (ensureMsgf(RegisteredCallback != nullptr
+			, TEXT("The %s layout is missing from the class layout map right after registration; the registration appears to have failed."), *SettingsClassName.ToString()))
+		{
+			RegisteredSettingsLayoutHandle = RegisteredCallback->DetailLayoutDelegate.GetHandle();
+		}
+
+		// rebuild any live details views so an already-open Mass settings page picks up the customization
+		// (on reload, the previous shutdown's notify reverted such pages to the default presentation)
+		PropertyModule.NotifyCustomizationModuleChanged();
+	}
 
 #if WITH_UNREAL_DEVELOPER_TOOLS
 	FMessageLogModule& MessageLogModule = FModuleManager::LoadModuleChecked<FMessageLogModule>("MessageLog");
@@ -51,6 +80,26 @@ void FMassEntityEditorModule::StartupModule()
 
 void FMassEntityEditorModule::ShutdownModule()
 {
+	if (FPropertyEditorModule* PropertyModule = FModuleManager::GetModulePtr<FPropertyEditorModule>("PropertyEditor"))
+	{
+		// unregistering goes by class name alone, so make sure the entry is still ours before removing it -
+		// blindly unregistering would tear down whatever layout replaced this one. The stored handle needs its
+		// own validity check: if this module never registered, invalid == invalid would match an unbound entry
+		const FDetailLayoutCallback* RegisteredCallback = PropertyModule->GetClassNameToDetailLayoutNameMap().Find(SettingsClassName);
+		if (RegisteredSettingsLayoutHandle.IsValid() && RegisteredCallback && RegisteredCallback->DetailLayoutDelegate.GetHandle() == RegisteredSettingsLayoutHandle)
+		{
+			PropertyModule->UnregisterCustomClassLayout(SettingsClassName);
+		}
+
+		// open views keep customization instances produced while our registration was live until they rebuild -
+		// a hazard of this module unloading, not of who owns the map entry now (a later registration replaces
+		// the entry without invalidating them) - so force the rebuild whenever this module ever registered
+		if (RegisteredSettingsLayoutHandle.IsValid())
+		{
+			PropertyModule->NotifyCustomizationModuleChanged();
+		}
+	}
+
 	if (EntityTrackCreator.IsValid())
 	{
 		IModularFeatures& ModularFeatures = IModularFeatures::Get();

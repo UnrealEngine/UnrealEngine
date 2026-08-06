@@ -11,6 +11,20 @@
 	UE_DEPRECATED_MACRO(5.8, "Use GetDefault<UMassEntitySettings>() (or GetMutableDefault) directly.") \
 	(GetMutableDefault<UMassEntitySettings>()->a)
 
+#if WITH_EDITORONLY_DATA
+namespace UE::Mass
+{
+	/**
+	 * Property metadata key that opts an array of processors into the grouped, searchable presentation on
+	 * the Mass settings page. UHT parses specifier lists lexically and cannot reference C++ constants, so
+	 * the UPROPERTY (see ProcessorCDOs below) has to spell the key out as a literal; this constant is the
+	 * customization's side of the contract - keep the two in sync (verified in
+	 * UMassEntitySettings::PostInitProperties).
+	 */
+	inline const FName ProcessorListMetadataKey = FName("MassProcessorList");
+}
+#endif // WITH_EDITORONLY_DATA
+
 /**
  * Implements the settings for the MassEntity module
  */
@@ -33,8 +47,16 @@ public:
 	MASSENTITY_API TConstArrayView<FMassProcessingPhaseConfig> GetProcessingPhasesConfig();
 	const FMassProcessingPhaseConfig& GetProcessingPhaseConfig(const EMassProcessingPhase ProcessingPhase) const
 	{
-		check(ProcessingPhase != EMassProcessingPhase::MAX);
-		return ProcessingPhasesConfig[static_cast<int32>(ProcessingPhase)];
+		// an ensure rather than a check: the condition stays evaluated in builds without DO_CHECK, where a
+		// check would vanish and an out-of-range phase (reachable via config or an unchecked
+		// SetProcessingPhase call - see the guarded write sites in MassEntitySettings.cpp) would turn the
+		// returned reference into an out-of-bounds read
+		if (ensureMsgf(ProcessingPhase < EMassProcessingPhase::MAX
+			, TEXT("Out-of-range processing phase %d; returning the first phase's config."), static_cast<int32>(ProcessingPhase)))
+		{
+			return ProcessingPhasesConfig[static_cast<int32>(ProcessingPhase)];
+		}
+		return ProcessingPhasesConfig[0];
 	}
 
 	FOnInitialized& GetOnInitialized()
@@ -100,8 +122,9 @@ public:
 	UPROPERTY(EditDefaultsOnly, Category = Mass, config)
 	FMassProcessingPhaseConfig ProcessingPhasesConfig[static_cast<uint8>(EMassProcessingPhase::MAX)];
 
-	/** This list contains all the processors available in the given binary (including plugins). The contents are sorted by display name.*/
-	UPROPERTY(VisibleAnywhere, Category = Mass, Transient, Instanced, EditFixedSize)
+	/** This list contains all the processors available in the given binary (including plugins). The contents are sorted by the CDOs' object names (class-name order, not display-name order).
+	 *  The MassProcessorList metadata (UE::Mass::ProcessorListMetadataKey above) opts the property into the grouped, searchable presentation on the Mass settings page. */
+	UPROPERTY(VisibleAnywhere, Category = Mass, Transient, Instanced, EditFixedSize, meta = (MassProcessorList))
 	TArray<TObjectPtr<UMassProcessor>> ProcessorCDOs;
 
 protected:

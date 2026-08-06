@@ -56,6 +56,16 @@ protected:
 
 	//~ RewindDebugger integration
 	TUniquePtr<UE::Mass::Trace::FEntityTrackCreator> EntityTrackCreator;
+
+	/** Name of the class whose details layout this module manages, cached at startup so shutdown can query the
+	 *  layout map without touching the UObject system. RegisteredSettingsLayoutHandle records the registration
+	 *  this module made (if any); whether the map entry is still ours is decided at shutdown by comparing that
+	 *  handle against the entry's current one. */
+	FName SettingsClassName;
+
+	/** Valid if this module registered its layout; shutdown compares it against the map entry's current handle
+	 *  so it only unregisters a layout that is still ours. */
+	FDelegateHandle RegisteredSettingsLayoutHandle;
 };
 
 #undef UE_API
