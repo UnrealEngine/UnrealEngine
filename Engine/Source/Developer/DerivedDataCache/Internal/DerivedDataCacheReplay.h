@@ -146,6 +146,15 @@ private:
 	TPimplPtr<FState> State;
 };
 
+/** How to process requests when a replay writer is active. */
+enum class ECacheReplayMode : uint8
+{
+	/** Record requests to the replay writer. */
+	Record,
+	/** Suppress recording of requests to the replay writer. */
+	Suppress,
+};
+
 } // UE::DerivedData
 
 #undef UE_API

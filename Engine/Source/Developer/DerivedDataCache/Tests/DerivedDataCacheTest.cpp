@@ -1218,7 +1218,7 @@ TEST_CASE("DerivedData::Cache::Replay::RestartUsesNewWriter", "[DerivedData]")
 	CHECK(Recorded2.GetRequests[0].Key == KeyB);
 }
 
-TEST_CASE("DerivedData::Cache::Replay::RecordsVerifyInstigatedActivity", "[DerivedData]")
+TEST_CASE("DerivedData::Cache::Replay::RecordsVerifiedPutWithFix", "[DerivedData]")
 {
 	using namespace ReplayTest;
 
@@ -1250,17 +1250,27 @@ TEST_CASE("DerivedData::Cache::Replay::RecordsVerifyInstigatedActivity", "[Deriv
 	Store0->ExecuteAsync();
 	Owner.Wait();
 
-	// Replay captures the gets and put that verify instigated against the store, but not the original verified put
-	// (which is intercepted before any batch reaches the store) nor the simulated-miss gets.
-	CHECK(Recorded.GetRequests.Num() == 2);
+	// The store observes the verify-internal gets and the overwriting put with Query removed.
+	CHECK(Store0->GetGetRequests().Num() == 2);
+	REQUIRE(Store0->GetPutRequests().Num() == 1);
+	CHECK_FALSE(EnumHasAnyFlags(Store0->GetPutRequests()[0].Policy.GetRecordPolicy(), ECachePolicy::Query));
+
+	// The replay hides the internal traffic and records the caller's put with its original policy.
+	CHECK(Recorded.GetRequests.Num() == 0);
 	REQUIRE(Recorded.PutRequests.Num() == 1);
 	CHECK(Recorded.PutRequests[0].Record.GetKey() == Key);
-	CHECK_FALSE(EnumHasAnyFlags(Recorded.PutRequests[0].Policy.GetRecordPolicy(), ECachePolicy::Query));
+	CHECK(EnumHasAnyFlags(Recorded.PutRequests[0].Policy.GetRecordPolicy(), ECachePolicy::Query));
+	REQUIRE(Recorded.PutResponses.Num() == 1);
+	CHECK(Recorded.PutResponses[0].Status == EStatus::Ok);
+
+	// The fixed entry matches the request, so the response mirrors it and carries no conflict.
+	REQUIRE(Recorded.PutResponses[0].Record.GetValues().Num() == 1);
+	CHECK(Recorded.PutResponses[0].Record.GetValues()[0].GetRawHash() == ValueNew.GetRawHash());
 
 	Cache->StopReplay();
 }
 
-TEST_CASE("DerivedData::Cache::Replay::DoesNotRecordSimulatedVerifyMiss", "[DerivedData]")
+TEST_CASE("DerivedData::Cache::Replay::RecordsSimulatedVerifyMiss", "[DerivedData]")
 {
 	using namespace ReplayTest;
 
@@ -1285,9 +1295,120 @@ TEST_CASE("DerivedData::Cache::Replay::DoesNotRecordSimulatedVerifyMiss", "[Deri
 	Owner.Wait();
 
 	CHECK(Status == EStatus::Error);
-	CHECK(Recorded.BatchCount == 0);
-	CHECK(Recorded.GetRequests.Num() == 0);
+
+	// The simulated miss is what the caller observes, so the replay records the get with the
+	// caller's key and policy and an Error response, even though no store was queried.
+	CHECK(Recorded.BatchCount == 1);
+	REQUIRE(Recorded.GetRequests.Num() == 1);
+	CHECK(Recorded.GetRequests[0].Key == Key);
+	CHECK(Recorded.GetRequests[0].Policy.GetRecordPolicy() == ECachePolicy::Default);
+	REQUIRE(Recorded.GetResponses.Num() == 1);
+	CHECK(Recorded.GetResponses[0].Status == EStatus::Error);
 	CHECK(Store0->GetGetRequests().Num() == 0);
+
+	Cache->StopReplay();
+}
+
+TEST_CASE("DerivedData::Cache::Replay::RecordsVerifiedPutConflict", "[DerivedData]")
+{
+	using namespace ReplayTest;
+
+	const FCacheToTest CacheToTest = GENERATE(from_range(GCachesToTest, GCachesToTest + UE_ARRAY_COUNT(GCachesToTest)));
+	CAPTURE(CacheToTest.Name);
+	TUniquePtr<ICacheEx> Cache(CreateVerifyTestCache(CacheToTest, ECacheVerifyPolicy::None));
+	ITestCacheStore* Store0 = CreateTestCacheStore(TEXT("Store0"), Cache->GetCacheStoreOwner(),
+		ECacheStoreFlags::Local | ECacheStoreFlags::Query | ECacheStoreFlags::Store, ETestCacheStoreFlags::Async);
+
+	const FValueId Id0 = FValueId::FromName("0");
+	const FValueWithId ValueOld(Id0, CreateTestValue(0xA7A7));
+	const FValueWithId ValueNew(Id0, CreateTestValue(0xB8B8));
+	const FCacheKey Key{FCacheBucket("Test"), FIoHash::HashBuffer(MakeMemoryView<uint8>({9, 9, 9}))};
+	Store0->AddRecord(Key, {ValueOld});
+
+	FRecordedReplay Recorded;
+	Cache->StartReplay(MakeUnique<FMockReplayWriter>(Recorded), ReplayMatchAllKeyFilter(), FCacheMethodFilter());
+
+	FRequestOwner Owner(EPriority::Normal);
+	FCacheRecordBuilder Builder(Key);
+	Builder.AddValue(ValueNew);
+	EStatus Status = EStatus::Error;
+	FIoHash ResponseValueHash;
+	Cache->Put({{{TEXTVIEW("ReplayVerifyConflict")}, Builder.Build(), ECachePolicy::Default}}, Owner,
+		[&Status, &ResponseValueHash](FCachePutResponse&& Response)
+		{
+			Status = Response.Status;
+			if (Response.Record.GetValues().Num() == 1)
+			{
+				ResponseValueHash = Response.Record.GetValues()[0].GetRawHash();
+			}
+		});
+
+	// Meta Get, then data Get after the mismatch. Without OverwriteIfDiffers, no put is forwarded.
+	Store0->ExecuteAsync();
+	Store0->ExecuteAsync();
+	Owner.Wait();
+
+	CHECK(Store0->GetGetRequests().Num() == 2);
+	CHECK(Store0->GetPutRequests().Num() == 0);
+
+	// The caller receives the existing record that stays in the cache.
+	CHECK(Status == EStatus::Ok);
+	CHECK(ResponseValueHash == ValueOld.GetRawHash());
+
+	// The replay records the put with the original request; the response round-trips the conflict.
+	CHECK(Recorded.GetRequests.Num() == 0);
+	REQUIRE(Recorded.PutRequests.Num() == 1);
+	CHECK(Recorded.PutRequests[0].Record.GetKey() == Key);
+	REQUIRE(Recorded.PutRequests[0].Record.GetValues().Num() == 1);
+	CHECK(Recorded.PutRequests[0].Record.GetValues()[0].GetRawHash() == ValueNew.GetRawHash());
+	REQUIRE(Recorded.PutResponses.Num() == 1);
+	CHECK(Recorded.PutResponses[0].Status == EStatus::Ok);
+	REQUIRE(Recorded.PutResponses[0].Record.GetValues().Num() == 1);
+	CHECK(Recorded.PutResponses[0].Record.GetValues()[0].GetRawHash() == ValueOld.GetRawHash());
+
+	Cache->StopReplay();
+}
+
+TEST_CASE("DerivedData::Cache::Replay::RecordsVerifiedPutMatch", "[DerivedData]")
+{
+	using namespace ReplayTest;
+
+	const FCacheToTest CacheToTest = GENERATE(from_range(GCachesToTest, GCachesToTest + UE_ARRAY_COUNT(GCachesToTest)));
+	CAPTURE(CacheToTest.Name);
+	TUniquePtr<ICacheEx> Cache(CreateVerifyTestCache(CacheToTest));
+	ITestCacheStore* Store0 = CreateTestCacheStore(TEXT("Store0"), Cache->GetCacheStoreOwner(),
+		ECacheStoreFlags::Local | ECacheStoreFlags::Query | ECacheStoreFlags::Store, ETestCacheStoreFlags::Async);
+
+	const FValueWithId Value0(FValueId::FromName("0"), CreateTestValue(0xC9C9));
+	const FCacheKey Key{FCacheBucket("Test"), FIoHash::HashBuffer(MakeMemoryView<uint8>({10, 10, 10}))};
+	Store0->AddRecord(Key, {Value0});
+
+	FRecordedReplay Recorded;
+	Cache->StartReplay(MakeUnique<FMockReplayWriter>(Recorded), ReplayMatchAllKeyFilter(), FCacheMethodFilter());
+
+	FRequestOwner Owner(EPriority::Normal);
+	FCacheRecordBuilder Builder(Key);
+	Builder.AddValue(Value0);
+	EStatus Status = EStatus::Error;
+	Cache->Put({{{TEXTVIEW("ReplayVerifyMatch")}, Builder.Build(), ECachePolicy::Default}}, Owner,
+		[&Status](FCachePutResponse&& Response) { Status = Response.Status; });
+
+	// The meta Get matches, so no data Get and no put reach the store.
+	Store0->ExecuteAsync();
+	Owner.Wait();
+
+	CHECK(Status == EStatus::Ok);
+	CHECK(Store0->GetGetRequests().Num() == 1);
+	CHECK(Store0->GetPutRequests().Num() == 0);
+
+	// The replay records the put with a response that mirrors the request and carries no conflict.
+	CHECK(Recorded.GetRequests.Num() == 0);
+	REQUIRE(Recorded.PutRequests.Num() == 1);
+	CHECK(Recorded.PutRequests[0].Record.GetKey() == Key);
+	REQUIRE(Recorded.PutResponses.Num() == 1);
+	CHECK(Recorded.PutResponses[0].Status == EStatus::Ok);
+	REQUIRE(Recorded.PutResponses[0].Record.GetValues().Num() == 1);
+	CHECK(Recorded.PutResponses[0].Record.GetValues()[0].GetRawHash() == Value0.GetRawHash());
 
 	Cache->StopReplay();
 }
@@ -1354,13 +1475,18 @@ TEST_CASE("DerivedData::Cache::Verify::MismatchNoFix", "[DerivedData]")
 	FRequestOwner Owner(EPriority::Normal);
 	bool bCompleted = false;
 	EStatus CompletedStatus = EStatus::Error;
+	FIoHash ResponseValueHash;
 	FCacheRecordBuilder Builder(Key);
 	Builder.AddValue(ValueNew);
 	Cache->Put({{{TEXTVIEW("VerifyMismatch")}, Builder.Build(), ECachePolicy::Default}}, Owner,
-		[&bCompleted, &CompletedStatus](FCachePutResponse&& Response)
+		[&bCompleted, &CompletedStatus, &ResponseValueHash](FCachePutResponse&& Response)
 		{
 			bCompleted = true;
 			CompletedStatus = Response.Status;
+			if (Response.Record.GetValues().Num() == 1)
+			{
+				ResponseValueHash = Response.Record.GetValues()[0].GetRawHash();
+			}
 		});
 
 	// First a meta-only Get; data must be fetched after the mismatch is detected.
@@ -1380,10 +1506,11 @@ TEST_CASE("DerivedData::Cache::Verify::MismatchNoFix", "[DerivedData]")
 
 	Owner.Wait();
 
-	// Without OverwriteIfDiffers, no Put is forwarded.
+	// Without OverwriteIfDiffers, no Put is forwarded and the response carries the existing record.
 	CHECK(Store0->GetPutRequests().Num() == 0);
 	CHECK(bCompleted);
 	CHECK(CompletedStatus == EStatus::Ok);
+	CHECK(ResponseValueHash == ValueOld.GetRawHash());
 }
 
 TEST_CASE("DerivedData::Cache::Verify::MismatchWithFix", "[DerivedData]")
