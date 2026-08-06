@@ -2,6 +2,7 @@
 
 #include "StructUtils/StructTypeBitSet.h"
 #include "StructUtils/SharedStruct.h"
+#include "Misc/ScopeLock.h"
 #include "Serialization/Archive.h"
 
 
@@ -19,6 +20,43 @@ namespace UE::StructUtils
 			return true;
 		}
 		return false;
+	}
+
+	bool ValidateBitSetAllocationSize(const TCHAR* KnobName, const int32 Value)
+	{
+		struct FKnobValue
+		{
+			FString Name;
+			int32 Value;
+		};
+		// function-local statics so the registry is safely usable from static initializers of other translation
+		// units. The name is stored as a copy so entries survive their registering module getting unloaded, and
+		// the lock retires any reliance on module loads being serialized.
+		static FCriticalSection RegistryLock;
+		static TArray<FKnobValue, TInlineAllocator<4>> SeenValues;
+
+		FScopeLock Lock(&RegistryLock);
+
+		for (const FKnobValue& Seen : SeenValues)
+		{
+			// note that FString::operator== compares case-insensitively, hence the explicit case-sensitive form
+			if (Seen.Name.Equals(KnobName, ESearchCase::CaseSensitive))
+			{
+				if (Seen.Value != Value)
+				{
+					// runs during static initialization of the divergent module, potentially before logging is
+					// up, hence the low-level fatal rather than checkf
+					LowLevelFatalError(TEXT("Conflicting values of %s across modules: %d vs %d. The value affects bitset layouts ")
+						TEXT("shared across module boundaries and must be identical in every module: set it via GlobalDefinitions ")
+						TEXT("in the target's Target.cs, never per-module.")
+						, KnobName, Seen.Value, Value);
+				}
+				return true;
+			}
+		}
+
+		SeenValues.Add({ KnobName, Value });
+		return true;
 	}
 }
 

@@ -8,9 +8,31 @@
 
 #define UE_API MASSCORE_API
 
+/**
+ * Number of 32-bit words Mass element bitsets store inline before spilling to the heap, i.e. the number of
+ * distinct element types (fragments, tags, etc.) trackable without a heap allocation is 32x this value.
+ * Defaults to the generic StructUtils value. Override only via GlobalDefinitions in the target's Target.cs
+ * (note this forces a unique build environment), never via a module's Build.cs nor via ProjectDefinitions -
+ * the same cross-module (ODR) constraints apply as for UE_STRUCTUTILS_BITSET_ALLOCATION_SIZE. Divergence is
+ * caught at module load time in all configurations, see UE::StructUtils::ValidateBitSetAllocationSize.
+ */
+#ifndef UE_MASS_BITSET_ALLOCATION_SIZE
+#define UE_MASS_BITSET_ALLOCATION_SIZE UE_STRUCTUTILS_BITSET_ALLOCATION_SIZE
+#endif
+
 namespace UE::Mass
 {
-	DECLARE_STRUCTTYPEBITSET_EXPORTED(UE_API, FElementBitSetBase, FMassElement);
+	namespace Private
+	{
+		// per-translation-unit load-time check catching modules compiled with a divergent
+		// UE_MASS_BITSET_ALLOCATION_SIZE, see UE::StructUtils::ValidateBitSetAllocationSize. Routed through
+		// CoreUObject rather than a MassCore export since this header is also compiled by modules that consume
+		// it through include paths alone, without linking MassCore.
+		[[maybe_unused]] static const bool bElementBitSetAllocationSizeValidated =
+			UE::StructUtils::ValidateBitSetAllocationSize(TEXT("UE_MASS_BITSET_ALLOCATION_SIZE"), UE_MASS_BITSET_ALLOCATION_SIZE);
+	}
+
+	DECLARE_STRUCTTYPEBITSET_EXPORTED_SIZED(UE_API, FElementBitSetBase, FMassElement, UE_MASS_BITSET_ALLOCATION_SIZE);
 
 	enum class EElementType : uint8
 	{

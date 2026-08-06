@@ -97,6 +97,12 @@ namespace UE::Mass
 			}
 
 			/**
+			 * Guards against binding a temporary (e.g. a value-returning operator's result): the returned builder
+			 * stores a reference to BitSet, which would dangle at the end of the full expression.
+			 */
+			FBitSetBuilder MakeBuilder(FBitSet&& BitSet) const = delete;
+
+			/**
 			 * Creates a factory for building new bitsets, essentially a FBitSetBuilder-BitSet combo.
 			 * @return A new FBitSetFactory instance.
 			 */

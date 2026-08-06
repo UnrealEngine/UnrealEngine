@@ -83,6 +83,90 @@ namespace UE::Mass::Test::BitSetBuilder
 		}
 	};
 
+	/**
+	 * Coverage for the builder's value-returning operators: each has to produce an owning bitset holding the
+	 * operation's result while leaving both operands' referenced containers untouched.
+	 */
+	template<typename Traits>
+	struct FBitSetBuilderOperatorsTestBase : FEntityTestBase
+	{
+		using FTestElement_A = typename Traits::FTestElement_A;
+		using FTestElement_B = typename Traits::FTestElement_B;
+		using FTestElement_C = typename Traits::FTestElement_C;
+
+		typename Traits::FBitRegistry BitRegistry;
+		int32 TypeAIndex = INDEX_NONE;
+		int32 TypeBIndex = INDEX_NONE;
+		int32 TypeCIndex = INDEX_NONE;
+
+		virtual bool SetUp() override
+		{
+			// register types ahead of time to ensure a known order
+			TypeAIndex = BitRegistry.RegisterType(FTestElement_A::StaticStruct());
+			TypeBIndex = BitRegistry.RegisterType(FTestElement_B::StaticStruct());
+			TypeCIndex = BitRegistry.RegisterType(FTestElement_C::StaticStruct());
+
+			return FEntityTestBase::SetUp();
+		}
+
+		virtual bool InstantTest() override
+		{
+			typename Traits::FBitSet StorageAB;
+			typename Traits::FBitSetBuilder BuilderAB = BitRegistry.MakeBuilder(StorageAB);
+			BuilderAB.template Add<FTestElement_A>();
+			BuilderAB.template Add<FTestElement_B>();
+
+			typename Traits::FBitSet StorageBC;
+			typename Traits::FBitSetBuilder BuilderBC = BitRegistry.MakeBuilder(StorageBC);
+			BuilderBC.template Add<FTestElement_B>();
+			BuilderBC.template Add<FTestElement_C>();
+
+			const typename Traits::FBitSet SnapshotAB = BuilderAB;
+			const typename Traits::FBitSet SnapshotBC = BuilderBC;
+
+			{
+				const typename Traits::FBitSet Difference = BuilderAB - BuilderBC;
+				AITEST_TRUE("The difference keeps the unshared bit", Difference.Contains(TypeAIndex));
+				AITEST_FALSE("The difference drops the shared bit", Difference.Contains(TypeBIndex));
+				AITEST_FALSE("The difference holds nothing from the other operand", Difference.Contains(TypeCIndex));
+			}
+
+			{
+				const typename Traits::FBitSet Sum = BuilderAB + BuilderBC;
+				AITEST_TRUE("The sum holds all source bits", Sum.Contains(TypeAIndex) && Sum.Contains(TypeBIndex) && Sum.Contains(TypeCIndex));
+				AITEST_EQUAL("The sum grows to the larger operand's length", Sum.Num(), FMath::Max(StorageAB.Num(), StorageBC.Num()));
+
+				const typename Traits::FBitSet Union = BuilderAB | BuilderBC;
+				AITEST_EQUAL("operator| matches operator+", Sum, Union);
+			}
+
+			{
+				const typename Traits::FBitSet Intersection = BuilderAB & BuilderBC;
+				AITEST_TRUE("The intersection holds the shared bit", Intersection.Contains(TypeBIndex));
+				AITEST_FALSE("The intersection holds nothing else", Intersection.Contains(TypeAIndex) || Intersection.Contains(TypeCIndex));
+				AITEST_EQUAL("The intersection is clipped to the shorter operand's length", Intersection.Num(), FMath::Min(StorageAB.Num(), StorageBC.Num()));
+
+				const typename Traits::FBitSet Overlap = BuilderAB.GetOverlap(BuilderBC);
+				AITEST_EQUAL("GetOverlap matches operator&", Overlap, Intersection);
+			}
+
+			{
+				const typename Traits::FBitSet Extended = BuilderAB + FTestElement_C::StaticStruct();
+				AITEST_TRUE("Adding a type produces a value holding it", Extended.Contains(TypeCIndex));
+
+				const typename Traits::FBitSet Reduced = BuilderAB - FTestElement_B::StaticStruct();
+				AITEST_FALSE("Removing a type produces a value without it", Reduced.Contains(TypeBIndex));
+				AITEST_TRUE("The reduced value keeps the other bits", Reduced.Contains(TypeAIndex));
+			}
+
+			// the operators must not have mutated the containers the operands reference
+			AITEST_EQUAL("The left operand's contents are untouched", typename Traits::FBitSet(BuilderAB), SnapshotAB);
+			AITEST_EQUAL("The right operand's contents are untouched", typename Traits::FBitSet(BuilderBC), SnapshotBC);
+
+			return true;
+		}
+	};
+
 	namespace Fragments
 	{
 		struct FTraits
@@ -100,6 +184,8 @@ namespace UE::Mass::Test::BitSetBuilder
 		IMPLEMENT_AI_INSTANT_TEST(FFragmentWrapper, "System.Mass.BitSetBuilder.Wrapper.Fragments");
 		using FFragmentStandalone = FBitSetBuilderTestBase<FTraits, FTraits::FBitSetFactory>;
 		IMPLEMENT_AI_INSTANT_TEST(FFragmentStandalone, "System.Mass.BitSetBuilder.Standalone.Fragments");
+		using FFragmentOperators = FBitSetBuilderOperatorsTestBase<FTraits>;
+		IMPLEMENT_AI_INSTANT_TEST(FFragmentOperators, "System.Mass.BitSetBuilder.Operators.Fragments");
 	}
 
 	namespace Tags
@@ -119,6 +205,8 @@ namespace UE::Mass::Test::BitSetBuilder
 		IMPLEMENT_AI_INSTANT_TEST(FTagWrapper, "System.Mass.BitSetBuilder.Wrapper.Tags");
 		using FTagStandalone = FBitSetBuilderTestBase<FTraits, FTraits::FBitSetFactory>;
 		IMPLEMENT_AI_INSTANT_TEST(FTagStandalone, "System.Mass.BitSetBuilder.Standalone.Tags");
+		using FTagOperators = FBitSetBuilderOperatorsTestBase<FTraits>;
+		IMPLEMENT_AI_INSTANT_TEST(FTagOperators, "System.Mass.BitSetBuilder.Operators.Tags");
 	}
 } // UE::Mass::Test::TypeRegistry
 

@@ -33,7 +33,9 @@ struct TTypeBitSetTraits final
  * @param TContainer the container type for storing bitsets (default is FStructTypeBitSet::FBitSetContainer).
  */
 template<typename TStructTrackerProvider, typename TBaseStruct, typename TUStructType = UScriptStruct, bool bTestInheritanceAtRuntime=WITH_STRUCTUTILS_DEBUG, typename TContainer=FStructTypeBitSet::FBitSetContainer>
-struct TTypeBitSetBuilder : TTypeBitSetBase<TTypeBitSetBuilder<TStructTrackerProvider, TBaseStruct, TUStructType, bTestInheritanceAtRuntime>, TBaseStruct, TUStructType, TContainer&, bTestInheritanceAtRuntime>
+struct TTypeBitSetBuilder
+	: TTypeBitSetBase<TTypeBitSetBuilder<TStructTrackerProvider, TBaseStruct, TUStructType, bTestInheritanceAtRuntime, TContainer>
+		, TBaseStruct, TUStructType, TContainer&, bTestInheritanceAtRuntime>
 {
 	/** Define the base class for easier reference */
 	using Super = TTypeBitSetBase<TTypeBitSetBuilder, TBaseStruct, TUStructType, TContainer&, bTestInheritanceAtRuntime>;
@@ -41,6 +43,8 @@ struct TTypeBitSetBuilder : TTypeBitSetBase<TTypeBitSetBuilder<TStructTrackerPro
 	using FBaseStruct = TBaseStruct;
 	/** Traits for compile-time checks */
 	using FTraits = TTypeBitSetTraits<TBaseStruct>;
+	/** The TBitArray type underlying TContainer */
+	using FBitArrayBase = typename Super::FBitArrayBase;
 
 private:
 	/**
@@ -49,9 +53,15 @@ private:
 	 */
 	struct FBitSet : TContainer
 	{
+		using TContainer::TContainer;
+
+		FBitSet() = default;
+
 		/**
-		 * Equality operator to compare bitsets.
-		 * Uses CompareSetBits to compare the set bits, ignoring missing bits.
+		 * Equality operator to compare bitsets. Deliberately different from (and hiding) the container's
+		 * length-sensitive operator: bitsets in the builder domain represent type sets whose length is an
+		 * artifact of the highest bit ever set, so comparison ignores the bits one side has and the other does
+		 * not - {A} at Num() 8 and {A} at Num() 40 are the same type set.
 		 */
 		inline bool operator==(const FBitSet& Other) const
 		{
@@ -66,7 +76,13 @@ public:
 	/** Friend declaration to allow base class access */
 	friend Super;
 
-	/** Bring base class methods into scope */
+	/**
+	 * Bring base class methods into scope. Note that the base class's value-returning operator+ and operator-
+	 * are deliberately not brought in: they produce their result by copying the implementation type, which for
+	 * this reference-semantics builder would alias and mutate the source container. The builder declares its own
+	 * value-returning operators instead, producing owning FBitSet values. This also deliberately drops the base
+	 * class's deprecated reference-taking operator+/- overloads; only the TNotNull pointer forms get replaced.
+	 */
 	using Super::StructTypesBitArray;
 	using Super::GetBaseUStruct;
 	using Super::Add;
@@ -74,8 +90,6 @@ public:
 	using Super::Contains;
 	using Super::operator+=;
 	using Super::operator-=;
-	using Super::operator+;
-	using Super::operator-;
 	using Super::ExportTypes;
 
 	/**
@@ -91,6 +105,12 @@ public:
 		// so every instance must be built against that same tracker.
 		checkSlow(&InStructTracker == &TStructTrackerProvider::GetStructTracker());
 	}
+
+	/**
+	 * Guards against binding a temporary (e.g. a value-returning operator's result): the builder stores a
+	 * reference to Source, which would dangle at the end of the full expression.
+	 */
+	TTypeBitSetBuilder(FStructTracker& InStructTracker, FConstBitSet&& Source) = delete;
 
 private:
 	/**
@@ -274,55 +294,77 @@ public:
 	/**
 	 * Subtracts another builder's bitset from this builder's bitset.
 	 * @param Other the other builder.
-	 * @return A new builder with the result.
+	 * @return The result as an owning bitset value; both builders' referenced contents remain untouched.
 	 */
-	inline TTypeBitSetBuilder operator-(const TTypeBitSetBuilder& Other) const
+	inline FBitSet operator-(const TTypeBitSetBuilder& Other) const
 	{
-		TTypeBitSetBuilder Result = *this;
-		Result -= Other;
-		return MoveTemp(Result);
+		return FBitSet(StructTypesBitArray.AndNot(Other.StructTypesBitArray));
 	}
 
 	/**
 	 * Adds another builder's bitset to this builder's bitset.
 	 * @param Other the other builder.
-	 * @return A new builder with the result.
+	 * @return The result as an owning bitset value; both builders' referenced contents remain untouched.
 	 */
-	inline TTypeBitSetBuilder operator+(const TTypeBitSetBuilder& Other) const
+	inline FBitSet operator+(const TTypeBitSetBuilder& Other) const
 	{
-		TTypeBitSetBuilder Result(StructTracker);
-		Result.StructTypesBitArray = TBitArray<>::BitwiseOR(StructTypesBitArray, Other.StructTypesBitArray, EBitwiseOperatorFlags::MaxSize);
-		return MoveTemp(Result);
+		return FBitSet(StructTypesBitArray | Other.StructTypesBitArray);
 	}
 
 	/**
 	 * Performs a bitwise AND with another builder's bitset.
 	 * @param Other the other builder.
-	 * @return A new builder with the result.
+	 * @return The result as an owning bitset value; both builders' referenced contents remain untouched.
 	 */
-	inline TTypeBitSetBuilder operator&(const TTypeBitSetBuilder& Other) const
+	inline FBitSet operator&(const TTypeBitSetBuilder& Other) const
 	{
-		return TTypeBitSetBuilder(StructTracker, TBitArray<>::BitwiseAND(StructTypesBitArray, Other.StructTypesBitArray, EBitwiseOperatorFlags::MinSize));
+		return FBitSet(StructTypesBitArray & Other.StructTypesBitArray);
 	}
 
 	/**
 	 * Performs a bitwise OR with another builder's bitset.
 	 * @param Other the other builder.
-	 * @return A new builder with the result.
+	 * @return The result as an owning bitset value; both builders' referenced contents remain untouched.
 	 */
-	inline TTypeBitSetBuilder operator|(const TTypeBitSetBuilder& Other) const
+	inline FBitSet operator|(const TTypeBitSetBuilder& Other) const
 	{
-		return TTypeBitSetBuilder(StructTracker, TBitArray<>::BitwiseOR(StructTypesBitArray, Other.StructTypesBitArray, EBitwiseOperatorFlags::MaxSize));
+		return FBitSet(StructTypesBitArray | Other.StructTypesBitArray);
 	}
 
 	/**
 	 * Gets the overlap between this builder's bitset and another's.
 	 * @param Other the other builder.
-	 * @return A new builder representing the overlap.
+	 * @return The overlap as an owning bitset value; both builders' referenced contents remain untouched.
 	 */
-	inline TTypeBitSetBuilder GetOverlap(const TTypeBitSetBuilder& Other) const
+	inline FBitSet GetOverlap(const TTypeBitSetBuilder& Other) const
 	{
 		return *this & Other;
+	}
+
+	/**
+	 * Adds a single struct type to a copy of this builder's bitset.
+	 * @param NewElement the struct type to add.
+	 * @return The result as an owning bitset value; the builder's referenced contents remain untouched.
+	 */
+	inline FBitSet operator+(TNotNull<const TUStructType*> NewElement) const
+	{
+		FBitSet Result(static_cast<const FBitArrayBase&>(StructTypesBitArray));
+		TTypeBitSetBuilder ResultBuilder(StructTracker, Result);
+		ResultBuilder.Add(NewElement);
+		return Result;
+	}
+
+	/**
+	 * Removes a single struct type from a copy of this builder's bitset.
+	 * @param NewElement the struct type to remove.
+	 * @return The result as an owning bitset value; the builder's referenced contents remain untouched.
+	 */
+	inline FBitSet operator-(TNotNull<const TUStructType*> NewElement) const
+	{
+		FBitSet Result(static_cast<const FBitArrayBase&>(StructTypesBitArray));
+		TTypeBitSetBuilder ResultBuilder(StructTracker, Result);
+		ResultBuilder.Remove(NewElement);
+		return Result;
 	}
 
 	/**
@@ -451,7 +493,7 @@ public:
 	template<typename TOutStructType, typename Allocator>
 	void ExportTypes(TArray<const TOutStructType*, Allocator>& OutTypes) const
 	{
-		TBitArray<>::FConstIterator It(StructTypesBitArray);
+		typename FBitArrayBase::FConstIterator It(StructTypesBitArray);
 		while (It)
 		{
 			if (It.GetValue())
@@ -471,7 +513,7 @@ public:
 	 */
 	void ExportTypes(TFunctionRef<bool(const TUStructType*)> Callback) const
 	{
-		TBitArray<>::FConstIterator It(StructTypesBitArray);
+		typename FBitArrayBase::FConstIterator It(StructTypesBitArray);
 		bool bKeepGoing = true;
 		while (bKeepGoing && It)
 		{
@@ -581,12 +623,12 @@ public:
 
 protected:
 	/** For unit testing purposes only */
-	const TBitArray<>& DebugGetStructTypesBitArray() const
+	const FBitArrayBase& DebugGetStructTypesBitArray() const
 	{
 		return StructTypesBitArray;
 	}
 
-	TBitArray<>& DebugGetMutableStructTypesBitArray()
+	FBitArrayBase& DebugGetMutableStructTypesBitArray()
 	{
 		return StructTypesBitArray;
 	}

@@ -146,6 +146,35 @@ struct FTestStructSimple7 : public FTestStructSimpleBase
 	float Float = 0.0f;
 };
 
+/**
+ * A second struct hierarchy, independent of FTestStructSimpleBase. For tests needing their own FStructTracker
+ * whose serialization identity cannot collide with the FTestStructSimpleBase-based trackers (a serializable
+ * tracker's identity hash seeds from its base type's name).
+ */
+USTRUCT()
+struct FTestStructAltBase
+{
+	GENERATED_BODY()
+};
+
+USTRUCT()
+struct FTestStructAlt1 : public FTestStructAltBase
+{
+	GENERATED_BODY()
+};
+
+USTRUCT()
+struct FTestStructAlt2 : public FTestStructAltBase
+{
+	GENERATED_BODY()
+};
+
+USTRUCT()
+struct FTestStructAlt3 : public FTestStructAltBase
+{
+	GENERATED_BODY()
+};
+
 USTRUCT()
 struct FTestStructHashable1 : public FTestStructSimpleBase
 {

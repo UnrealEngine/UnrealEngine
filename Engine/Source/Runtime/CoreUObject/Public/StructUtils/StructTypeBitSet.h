@@ -9,6 +9,23 @@
 #include "Templates/FunctionFwd.h"
 #include <type_traits>
 
+/**
+ * Default number of 32-bit words a bitset container stores inline before spilling to the heap, i.e. the number
+ * of distinct struct types trackable without a heap allocation is 32x this value. The value changes the layout
+ * of types embedded by value across module boundaries (every TStructTypeBitSet instantiation), so all modules in
+ * the target must agree on it: override only via GlobalDefinitions in the target's Target.cs (note this forces a
+ * unique build environment, see TargetRules.GlobalDefinitions), never via a module's Build.cs, otherwise the
+ * resulting ODR violation corrupts memory silently. ProjectDefinitions is not an alternative: it applies only to
+ * non-engine modules, so it manufactures exactly the engine-versus-project divergence described above.
+ * Divergence is caught at module load time in all configurations, see
+ * UE::StructUtils::ValidateBitSetAllocationSize. Individual bitset types can deviate from this default via the
+ * DECLARE_*TYPEBITSET*_SIZED declaration macros.
+ */
+#ifndef UE_STRUCTUTILS_BITSET_ALLOCATION_SIZE
+#define UE_STRUCTUTILS_BITSET_ALLOCATION_SIZE 8
+#endif
+static_assert(UE_STRUCTUTILS_BITSET_ALLOCATION_SIZE > 0, "UE_STRUCTUTILS_BITSET_ALLOCATION_SIZE must be a positive integer");
+
 #define UE_API COREUOBJECT_API
 
 class FArchive;
@@ -21,29 +38,117 @@ namespace UE::StructUtils
 	 * queries can recognize the sentinel without pulling in SharedStruct.h.
 	 */
 	UE_API bool IsNeutralizedStructSentinel(TNotNull<const UStruct*> InStructType);
+
+	/**
+	 * Verifies that every module in the process was compiled with the same value of the named layout-affecting
+	 * property: the first registration of a name records its value, and any later registration with a different
+	 * value fails fast. A divergent value means differently-sized bitset layouts on the two sides of a module
+	 * boundary, i.e. silent memory corruption at runtime. Called during static initialization of every
+	 * translation unit including the property's header, in all build configurations - a packaged title with a
+	 * divergent module is precisely the setup where the corruption would be least debuggable - so divergence
+	 * surfaces at module load rather than as corruption. Registered names are the knob macros themselves
+	 * (e.g. UE_STRUCTUTILS_BITSET_ALLOCATION_SIZE) plus one compound name per bitset type declared through the
+	 * DECLARE_*TYPEBITSET* macros, covering sizes fed to the *_SIZED variants from project-defined knobs this
+	 * header cannot know about. The per-type compound name is the declaring file (__FILE__) plus the type name,
+	 * chosen for being identical in every translation unit compiling the declaration: a bare type name would let
+	 * two unrelated same-named types with legitimately different sizes collide and fail a healthy build, module
+	 * API macros reach this call already expanded to their configuration-dependent dllexport/dllimport spelling,
+	 * and anything symbol-based (e.g. the tracker's address) cannot be referenced from the translation units
+	 * that consume these headers through include paths alone, without linking the owning module. Should a build
+	 * ever spell the declaring header's path differently across modules, the key splits and the check for that
+	 * type weakens rather than misfires - the fail-safe direction - which is one more reason the global knobs
+	 * additionally register under their own stable names.
+	 * @return true, so the call can seed a per-translation-unit static initializer.
+	 */
+	UE_API bool ValidateBitSetAllocationSize(const TCHAR* KnobName, int32 Value);
+
+	namespace Private
+	{
+		[[maybe_unused]] static const bool bBitSetAllocationSizeValidated =
+			ValidateBitSetAllocationSize(TEXT("UE_STRUCTUTILS_BITSET_ALLOCATION_SIZE"), UE_STRUCTUTILS_BITSET_ALLOCATION_SIZE);
+	}
 }
 
 namespace FStructTypeBitSet
 {
 
+namespace Private
+{
+	/** @return whether the given bit array has no set bits (regardless of its Num()) */
+	template<typename TBitArrayType>
+	bool HasNoSetBits(const TBitArrayType& BitArray)
+	{
+		typename TBitArrayType::FConstWordIterator Iterator(BitArray);
+
+		while (Iterator && Iterator.GetWord() == 0)
+		{
+			++Iterator;
+		}
+
+		return !Iterator;
+	}
+
+	/**
+	 * The shared equality primitive for bitset containers, agnostic of the operands' allocators: two bit arrays
+	 * with no set bits are equal regardless of their Num(), otherwise both the lengths and the contents have to
+	 * match. Word contents are compared through the word iterators, which mask the out-of-range bits of a
+	 * trailing partial word.
+	 */
+	template<typename TBitArrayA, typename TBitArrayB>
+	bool AreBitSetsEqual(const TBitArrayA& A, const TBitArrayB& B)
+	{
+		if (A.Num() != B.Num())
+		{
+			return HasNoSetBits(A) && HasNoSetBits(B);
+		}
+
+		typename TBitArrayA::FConstWordIterator IteratorA(A);
+		typename TBitArrayB::FConstWordIterator IteratorB(B);
+
+		while (IteratorA && IteratorB)
+		{
+			if (IteratorA.GetWord() != IteratorB.GetWord())
+			{
+				return false;
+			}
+
+			++IteratorA;
+			++IteratorB;
+		}
+
+		return true;
+	}
+} // namespace Private
+
 /**
  * A constant bitset container that extends TBitArray with additional utilities.
  * Used for operations such as bitwise checks and hashing
+ * @param NumInlineWords - Number of 32-bit words stored inline before spilling to the heap.
  */
-struct FConstBitSetContainer : TBitArray<TInlineAllocator<8>>
+template<int32 NumInlineWords>
+struct TConstBitSetContainer : TBitArray<TInlineAllocator<NumInlineWords>>
 {
-	using FBitArrayBase = TBitArray;
+	static_assert(NumInlineWords > 0, "TConstBitSetContainer requires a positive inline word count");
 
-	FConstBitSetContainer() = default;
+	using FBitArrayBase = TBitArray<TInlineAllocator<NumInlineWords>>;
+	using FConstWordIterator = typename FBitArrayBase::FConstWordIterator;
+	using FWordIterator = typename FBitArrayBase::FWordIterator;
+
+	using FBitArrayBase::Num;
+	using FBitArrayBase::GetData;
+	using FBitArrayBase::CountSetBits;
+
+	TConstBitSetContainer() = default;
 
 	/**
 	 * Checks if all bits set in the Other bit array are also set in this bitset
 	 * @return True if all bits in Other are set in this bitset
 	 */
-	bool HasAll(const FBitArrayBase& Other) const
+	template<typename TOtherAllocator>
+	bool HasAll(const TBitArray<TOtherAllocator>& Other) const
 	{
 		FConstWordIterator ThisIterator(*this);
-		FConstWordIterator OtherIterator(Other);
+		typename TBitArray<TOtherAllocator>::FConstWordIterator OtherIterator(Other);
 
 		while (ThisIterator || OtherIterator)
 		{
@@ -65,10 +170,11 @@ struct FConstBitSetContainer : TBitArray<TInlineAllocator<8>>
 	 * Checks if any bits in the Other bit array are also set in this bitset
 	 * @return True if any bits in Other are set in this bitset
 	 */
-	bool HasAny(const FBitArrayBase& Other) const
+	template<typename TOtherAllocator>
+	bool HasAny(const TBitArray<TOtherAllocator>& Other) const
 	{
 		FConstWordIterator ThisIterator(*this);
-		FConstWordIterator OtherIterator(Other);
+		typename TBitArray<TOtherAllocator>::FConstWordIterator OtherIterator(Other);
 
 		while (ThisIterator || OtherIterator)
 		{
@@ -86,7 +192,8 @@ struct FConstBitSetContainer : TBitArray<TInlineAllocator<8>>
 		return false;
 	}
 
-	FConstBitSetContainer operator&(const FBitArrayBase& Other) const
+	template<typename TOtherAllocator>
+	TConstBitSetContainer operator&(const TBitArray<TOtherAllocator>& Other) const
 	{
 		const int32 MinNumBits = FMath::Min(Num(), Other.Num());
 		if (MinNumBits > 0)
@@ -94,7 +201,7 @@ struct FConstBitSetContainer : TBitArray<TInlineAllocator<8>>
 			FBitArrayBase Result(false, MinNumBits);
 
 			FConstWordIterator IteratorA(*this);
-			FConstWordIterator IteratorB(Other);
+			typename TBitArray<TOtherAllocator>::FConstWordIterator IteratorB(Other);
 
 			FWordIterator IteratorResult(Result);
 
@@ -104,13 +211,14 @@ struct FConstBitSetContainer : TBitArray<TInlineAllocator<8>>
 				IteratorResult.SetWord(NewValue);
 			}
 
-			return FConstBitSetContainer(MoveTemp(Result));
+			return TConstBitSetContainer(MoveTemp(Result));
 		}
 
 		return {};
 	}
 
-	FConstBitSetContainer operator|(const FBitArrayBase& Other) const
+	template<typename TOtherAllocator>
+	TConstBitSetContainer operator|(const TBitArray<TOtherAllocator>& Other) const
 	{
 		const int32 MaxNumBits = FMath::Max(Num(), Other.Num());
 		if (MaxNumBits > 0)
@@ -118,7 +226,7 @@ struct FConstBitSetContainer : TBitArray<TInlineAllocator<8>>
 			FBitArrayBase Result(false, MaxNumBits);
 
 			FConstWordIterator IteratorA(*this);
-			FConstWordIterator IteratorB(Other);
+			typename TBitArray<TOtherAllocator>::FConstWordIterator IteratorB(Other);
 
 			FWordIterator IteratorResult(Result);
 
@@ -138,13 +246,14 @@ struct FConstBitSetContainer : TBitArray<TInlineAllocator<8>>
 				IteratorResult.SetWord(NewValue);
 			}
 
-			return FConstBitSetContainer(MoveTemp(Result));
+			return TConstBitSetContainer(MoveTemp(Result));
 		}
 
 		return {};
 	}
 
-	FConstBitSetContainer AndNot(const FBitArrayBase& Other) const
+	template<typename TOtherAllocator>
+	TConstBitSetContainer AndNot(const TBitArray<TOtherAllocator>& Other) const
 	{
 		const int32 NumResultBits = Num();
 		if (NumResultBits > 0)
@@ -152,7 +261,7 @@ struct FConstBitSetContainer : TBitArray<TInlineAllocator<8>>
 			FBitArrayBase Result(false, NumResultBits);
 
 			FConstWordIterator IteratorA(*this);
-			FConstWordIterator IteratorB(Other);
+			typename TBitArray<TOtherAllocator>::FConstWordIterator IteratorB(Other);
 
 			FWordIterator IteratorResult(Result);
 
@@ -164,7 +273,7 @@ struct FConstBitSetContainer : TBitArray<TInlineAllocator<8>>
 				IteratorResult.SetWord(NewValue);
 			}
 
-			return FConstBitSetContainer(MoveTemp(Result));
+			return TConstBitSetContainer(MoveTemp(Result));
 		}
 
 		return {};
@@ -175,30 +284,24 @@ struct FConstBitSetContainer : TBitArray<TInlineAllocator<8>>
 	 */
 	bool IsEmpty() const
 	{
-		FConstWordIterator Iterator(*this);
-
-		while (Iterator && Iterator.GetWord() == 0)
-		{
-			++Iterator;
-		}
-
-		return !Iterator;
+		return Private::HasNoSetBits(*this);
 	}
 
 	/**
-	 * Compares two bitsets for equality
+	 * Compares two bitsets for equality: two bitsets with no set bits are equal regardless of their Num(),
+	 * otherwise both the lengths and the contents have to match.
 	 * @return True if the bitsets are equal
 	 */
-	bool operator==(const FConstBitSetContainer& Other) const
+	bool operator==(const TConstBitSetContainer& Other) const
 	{
-		return (IsEmpty() && Other.IsEmpty()) || FBitArrayBase::operator==(Other);
+		return Private::AreBitSetsEqual(*this, Other);
 	}
 
 	/**
 	 * Computes the hash value for the given bitset
 	 * @return The computed hash value
 	 */
-	friend uint32 GetTypeHash(const FConstBitSetContainer& Instance)
+	friend uint32 GetTypeHash(const TConstBitSetContainer& Instance)
 	{
 		FConstWordIterator Iterator(Instance);
 		uint32 Hash = 0;
@@ -245,7 +348,7 @@ protected:
 	 * Copy-constructor for creating a bitset from another bit array
 	 * @param Source - The source bit array
 	 */
-	explicit FConstBitSetContainer(const FBitArrayBase& Source)
+	explicit TConstBitSetContainer(const FBitArrayBase& Source)
 		: FBitArrayBase(Source)
 	{
 	}
@@ -254,42 +357,76 @@ protected:
 	 * Move-constructor for creating a bitset from another bit array
 	 * @param Source - The source bit array to move from
 	 */
-	explicit FConstBitSetContainer(FBitArrayBase&& Source)
+	explicit TConstBitSetContainer(FBitArrayBase&& Source)
 		: FBitArrayBase(Forward<FBitArrayBase>(Source))
 	{
 	}
 };
 
 /**
- * A mutable extension of FConstBitSetContainer, adding methods for modifying bits
+ * Equality across differently-sized bitset containers, sharing the same-size member operator's implementation
+ * (see Private::AreBitSetsEqual). The constraint pins the template to a single size ordering so that a
+ * comparison only ever has one viable candidate; the opposite argument order resolves through C++20 operator
+ * rewriting.
  */
-struct FBitSetContainer : FConstBitSetContainer
+template<int32 NumInlineWordsA, int32 NumInlineWordsB>
+	requires (NumInlineWordsA > NumInlineWordsB)
+bool operator==(const TConstBitSetContainer<NumInlineWordsA>& Lhs, const TConstBitSetContainer<NumInlineWordsB>& Rhs)
 {
-	using FConstBitSetContainer::FConstBitSetContainer;
+	return Private::AreBitSetsEqual(Lhs, Rhs);
+}
 
-	FBitSetContainer() = default;
+/**
+ * A mutable extension of TConstBitSetContainer, adding methods for modifying bits
+ * @param NumInlineWords - Number of 32-bit words stored inline before spilling to the heap.
+ */
+template<int32 NumInlineWords>
+struct TBitSetContainer : TConstBitSetContainer<NumInlineWords>
+{
+	using FConstBitSetContainerBase = TConstBitSetContainer<NumInlineWords>;
+	using FBitArrayBase = typename FConstBitSetContainerBase::FBitArrayBase;
+	using FConstWordIterator = typename FConstBitSetContainerBase::FConstWordIterator;
+	using FWordIterator = typename FConstBitSetContainerBase::FWordIterator;
 
-	explicit FBitSetContainer(const FBitArrayBase& Source)
-		: FConstBitSetContainer(Source)
+	using FBitArrayBase::Num;
+	using FBitArrayBase::GetData;
+	using FBitArrayBase::Init;
+	using FBitArrayBase::Add;
+	using FBitArrayBase::PadToNum;
+
+	using FConstBitSetContainerBase::FConstBitSetContainerBase;
+
+	TBitSetContainer() = default;
+
+	explicit TBitSetContainer(const FBitArrayBase& Source)
+		: FConstBitSetContainerBase(Source)
 	{
 	}
-	explicit FBitSetContainer(FBitArrayBase&& Source)
-		: FConstBitSetContainer(Forward<FBitArrayBase>(Source))
+	explicit TBitSetContainer(FBitArrayBase&& Source)
+		: FConstBitSetContainerBase(Forward<FBitArrayBase>(Source))
 	{
 	}
-	FBitSetContainer(FConstBitSetContainer&& Source)
-		: FConstBitSetContainer(Forward<FConstBitSetContainer>(Source))
+	TBitSetContainer(FConstBitSetContainerBase&& Source)
+		: FConstBitSetContainerBase(Forward<FConstBitSetContainerBase>(Source))
 	{
 	}
 
-	FBitSetContainer& operator=(const FBitArrayBase& Other)
+	TBitSetContainer& operator=(const FBitArrayBase& Other)
 	{
-		static_assert(sizeof(FBitSetContainer) == sizeof(FBitArrayBase)
-			, "This operator requires FBitSetContainer and FBitArrayBase sizes to match (i.e. FBitSetContainer cannot have member variables nor virtual funtions)");
+		static_assert(sizeof(TBitSetContainer) == sizeof(FBitArrayBase)
+			, "This operator requires TBitSetContainer and FBitArrayBase sizes to match "
+				"(i.e. TBitSetContainer cannot have member variables nor virtual functions)");
 		*((FBitArrayBase*)this) = Other;
 		return *this;
 	}
 
+	/** Cross-size assignment, delegating to TBitArray's cross-allocator assignment. */
+	template<typename TOtherAllocator>
+	TBitSetContainer& operator=(const TBitArray<TOtherAllocator>& Other)
+	{
+		FBitArrayBase::operator=(Other);
+		return *this;
+	}
 
 	/**
 	 * Initializes the bitset to a specified size and value
@@ -305,10 +442,11 @@ struct FBitSetContainer : FConstBitSetContainer
 	 * Removes bits set in the Other bit array from this bitset
 	 * @param Other - The bit array to remove
 	 */
-	FBitSetContainer& operator-=(const FBitArrayBase& Other)
+	template<typename TOtherAllocator>
+	TBitSetContainer& operator-=(const TBitArray<TOtherAllocator>& Other)
 	{
 		FWordIterator ThisIterator(*this);
-		FConstWordIterator OtherIterator(Other);
+		typename TBitArray<TOtherAllocator>::FConstWordIterator OtherIterator(Other);
 
 		while (ThisIterator && OtherIterator)
 		{
@@ -320,14 +458,15 @@ struct FBitSetContainer : FConstBitSetContainer
 		return *this;
 	}
 
-	FBitSetContainer& operator+=(const FBitArrayBase& Other)
+	template<typename TOtherAllocator>
+	TBitSetContainer& operator+=(const TBitArray<TOtherAllocator>& Other)
 	{
 		// make sure we have enough space for all the contents of Other
-		// not that it's fine to pass in a negative number, TBitArray::Add handles that gracefully. 
+		// note that it's fine to pass in a negative number, TBitArray::Add handles that gracefully.
 		Add(false, Other.Num() - Num());
-		
+
 		FWordIterator ThisIterator(*this);
-		FConstWordIterator OtherIterator(Other);
+		typename TBitArray<TOtherAllocator>::FConstWordIterator OtherIterator(Other);
 
 		while (OtherIterator)
 		{
@@ -378,8 +517,13 @@ protected:
 	}
 };
 
-// Ensure that FBitSetContainer does not add any new member variables compared to FConstBitSetContainer.
-static_assert(sizeof(FBitSetContainer) == sizeof(FConstBitSetContainer), "FBitSetContainer as a functional extension of FConstBitSetContainer is not allowed add new member variables.");
+/** Canonical instantiations, using the default (compile-time configurable) inline allocation size. */
+using FConstBitSetContainer = TConstBitSetContainer<UE_STRUCTUTILS_BITSET_ALLOCATION_SIZE>;
+using FBitSetContainer = TBitSetContainer<UE_STRUCTUTILS_BITSET_ALLOCATION_SIZE>;
+
+// Ensure that TBitSetContainer does not add any new member variables compared to TConstBitSetContainer.
+static_assert(sizeof(FBitSetContainer) == sizeof(FConstBitSetContainer)
+	, "TBitSetContainer as a functional extension of TConstBitSetContainer is not allowed to add new member variables.");
 
 } // namespace FStructTypeBitSet
 
@@ -389,6 +533,11 @@ static_assert(sizeof(FBitSetContainer) == sizeof(FConstBitSetContainer), "FBitSe
  * of types in a bitset
  *
  * The FStructTracker assigns an index to a given type the first time it encounters it
+ *
+ * Every exported boundary of this class that takes or returns a bitset container is deliberately typed at the
+ * canonical inline size (FBitSetContainer/FConstBitSetContainer); bitsets with a non-canonical size interoperate
+ * through cross-size container operations or by funneling through a canonical-size container, see the templated
+ * Serialize overload. Any new exported entry point taking a container must follow the same rule.
  */
 struct FStructTracker
 {
@@ -529,6 +678,21 @@ struct FStructTracker
 	 * @param StructTypesBitArray - The bit array representing struct types.
 	 */
 	UE_API void Serialize(FArchive& Ar, FStructTypeBitSet::FBitSetContainer& StructTypesBitArray);
+
+	/**
+	 * Overload for bitsets using a non-canonical inline allocation size. Round-trips through the canonical
+	 * container: the exported Serialize implementation is compiled for the canonical size only, and the
+	 * serialized format is layout-agnostic (bit count + words), so a pair of cross-allocator copies on this
+	 * cold path keeps differently-sized bitsets fully compatible on disk.
+	 */
+	template<int32 NumInlineWords>
+	void Serialize(FArchive& Ar, FStructTypeBitSet::TBitSetContainer<NumInlineWords>& StructTypesBitArray)
+	{
+		FStructTypeBitSet::FBitSetContainer::FBitArrayBase TempBitArray(StructTypesBitArray);
+		FStructTypeBitSet::FBitSetContainer CanonicalBitArray(MoveTemp(TempBitArray));
+		Serialize(Ar, CanonicalBitArray);
+		StructTypesBitArray = CanonicalBitArray;
+	}
 
 	FOnTypeRegistered OnTypeRegistered;
 
@@ -673,14 +837,14 @@ struct TTypeBitSetBase
 {
 	using FBaseStruct = TBaseStruct;
 	using FContainer = TBitSetContainer;
-	using FBitArrayBase = FStructTypeBitSet::FConstBitSetContainer::FBitArrayBase;
+	using FBitArrayBase = typename std::decay_t<TBitSetContainer>::FBitArrayBase;
 
 	/**
 	 * Iterator for traversing indices of bits with a specified value (true or false).
 	 */
 	struct FIndexIterator
 	{
-		explicit FIndexIterator(const FStructTypeBitSet::FBitSetContainer& BitArray, const bool bInValueToCheck = true)
+		explicit FIndexIterator(const FBitArrayBase& BitArray, const bool bInValueToCheck = true)
 			: It(BitArray), bValueToCheck(bInValueToCheck)
 		{
 			if (It && It.GetValue() != bInValueToCheck)
@@ -715,7 +879,7 @@ struct TTypeBitSetBase
 		}
 
 	private:
-		FBitArrayBase::FConstIterator It;
+		typename FBitArrayBase::FConstIterator It;
 		const bool bValueToCheck;
 	};
 
@@ -968,9 +1132,9 @@ struct TTypeBitSetBase
 	{
 		constexpr uint32 MissingBitsFill = 0;
 
-		FBitArrayBase::FConstWordIterator ThisIterator(StructTypesBitArray);
-		FBitArrayBase::FConstWordIterator OtherIterator(Other.StructTypesBitArray);
-		FBitArrayBase::FConstWordIterator FilterIterator(Filter.StructTypesBitArray);
+		typename FBitArrayBase::FConstWordIterator ThisIterator(StructTypesBitArray);
+		typename FBitArrayBase::FConstWordIterator OtherIterator(Other.StructTypesBitArray);
+		typename FBitArrayBase::FConstWordIterator FilterIterator(Filter.StructTypesBitArray);
 
 		ThisIterator.FillMissingBits(MissingBitsFill);
 		OtherIterator.FillMissingBits(MissingBitsFill);
@@ -1101,7 +1265,7 @@ struct TTypeBitSetBase
 	template<typename TOutStructType, typename Allocator>
 	void ExportTypes(TArray<const TOutStructType*, Allocator>& OutTypes) const
 	{
-		FBitArrayBase::FConstIterator It(StructTypesBitArray);
+		typename FBitArrayBase::FConstIterator It(StructTypesBitArray);
 		while (It)
 		{
 			if (It.GetValue())
@@ -1227,8 +1391,10 @@ protected:
  * To create a specific instantiation of the type, you also need to provide a type that will instantiate a static 
  * FStructTracker instance. The supplied macros hide this detail.
  * 
- * To declare a bitset type for an arbitrary struct type FFooBar, add the following in your header or cpp file:
- * 
+ * To declare a bitset type for an arbitrary struct type FFooBar, add the following in your header or cpp file,
+ * at namespace or global scope (the declaration macros seed a load-time size-consistency registration that a
+ * class-scope expansion rejects at compile time and a block-scope expansion would silently defer):
+ *
  *	DECLARE_STRUCTTYPEBITSET(FMyFooBarBitSet, FFooBar);
  * 
  * where FMyFooBarBitSet is the alias of the type you can use in your code. To have your type exposed to other modules 
@@ -1245,15 +1411,26 @@ protected:
  * @param TBaseStruct - The base struct type for type validation.
  * @param TStructTrackerWrapper - A wrapper providing a FStructTracker instance.
  * @param TUStructType - Unreal's struct type, typically UScriptStruct or UClass (defaults to UScriptStruct).
+ * @param NumInlineWords - Number of 32-bit words the bitset stores inline before spilling to the heap (i.e. the
+ *	number of distinct struct types trackable without a heap allocation is 32x this value). Use the *_SIZED
+ *	declaration macros to configure it per bitset type; the same cross-module consistency constraints apply as
+ *	for UE_STRUCTUTILS_BITSET_ALLOCATION_SIZE.
  */
-template<typename TBaseStruct, typename TStructTrackerWrapper, typename TUStructType = UScriptStruct>
-struct TStructTypeBitSet : TTypeBitSetBase<TStructTypeBitSet<TBaseStruct, TStructTrackerWrapper, TUStructType>, TBaseStruct, TUStructType, FStructTypeBitSet::FBitSetContainer>
+template<typename TBaseStruct, typename TStructTrackerWrapper, typename TUStructType = UScriptStruct
+	, int32 NumInlineWords = UE_STRUCTUTILS_BITSET_ALLOCATION_SIZE>
+struct TStructTypeBitSet : TTypeBitSetBase<TStructTypeBitSet<TBaseStruct, TStructTrackerWrapper, TUStructType, NumInlineWords>
+	, TBaseStruct, TUStructType, FStructTypeBitSet::TBitSetContainer<NumInlineWords>>
 {
-	using Super = TTypeBitSetBase<TStructTypeBitSet, TBaseStruct, TUStructType, FStructTypeBitSet::FBitSetContainer>;
+	using Super = TTypeBitSetBase<TStructTypeBitSet, TBaseStruct, TUStructType, FStructTypeBitSet::TBitSetContainer<NumInlineWords>>;
 	using FStructTrackerWrapper = TStructTrackerWrapper;
 	using FBaseStruct = TBaseStruct;
-	using FBitSetContainer = FStructTypeBitSet::FBitSetContainer;
-	using FBitArrayBase = FStructTypeBitSet::FConstBitSetContainer::FBitArrayBase;
+	using FBitSetContainer = FStructTypeBitSet::TBitSetContainer<NumInlineWords>;
+	using FBitArrayBase = typename FStructTypeBitSet::TConstBitSetContainer<NumInlineWords>::FBitArrayBase;
+
+	// Per-instantiation version of the namespace-scope guarantee: the mutable container adds no members over the
+	// const one for this NumInlineWords. Checked here since the containers are incomplete at their own class scope.
+	static_assert(sizeof(FBitSetContainer) == sizeof(FStructTypeBitSet::TConstBitSetContainer<NumInlineWords>)
+		, "TBitSetContainer as a functional extension of TConstBitSetContainer is not allowed to add new member variables.");
 
 	friend Super;
 	using Super::StructTypesBitArray;
@@ -1577,7 +1754,7 @@ public:
 	 */
 	void ExportTypes(TFunctionRef<bool(const TUStructType*)> Callback) const
 	{
-		FBitArrayBase::FConstIterator It(Super::StructTypesBitArray);
+		typename FBitArrayBase::FConstIterator It(Super::StructTypesBitArray);
 		bool bKeepGoing = true;
 		while (bKeepGoing && It)
 		{
@@ -1689,18 +1866,42 @@ public:
  * way we could come up with to solve it. Thankfully the user doesn't need to even know about this class's existence
  * as long as they are using the macros below.
  */
-#define _DECLARE_TYPEBITSET_IMPL(EXPORTED_API, ContainerTypeName, BaseType, BaseUStructType) struct ContainerTypeName##StructTrackerWrapper \
+#define _DECLARE_TYPEBITSET_IMPL(EXPORTED_API, ContainerTypeName, BaseType, BaseUStructType, NumInlineWords) \
+	struct ContainerTypeName##StructTrackerWrapper \
 	{ \
 		using FBaseStructType = BaseType; \
 		EXPORTED_API static FStructTracker StructTracker; \
 	}; \
-	using ContainerTypeName = TStructTypeBitSet<BaseType, ContainerTypeName##StructTrackerWrapper, BaseUStructType>; \
+	using ContainerTypeName = TStructTypeBitSet<BaseType, ContainerTypeName##StructTrackerWrapper, BaseUStructType, NumInlineWords>; \
+	[[maybe_unused]] static const bool ContainerTypeName##AllocationSizeValidated = ::UE::StructUtils::ValidateBitSetAllocationSize( \
+		TEXT(__FILE__) TEXT("|") TEXT(#ContainerTypeName), NumInlineWords); \
 	static_assert(std::is_move_constructible_v<ContainerTypeName> && std::is_move_assignable_v<ContainerTypeName>, "TStructTypeBitSet as configured is expected to be movable")
 
-#define DECLARE_STRUCTTYPEBITSET_EXPORTED(EXPORTED_API, ContainerTypeName, BaseStructType) _DECLARE_TYPEBITSET_IMPL(EXPORTED_API, ContainerTypeName, BaseStructType, UScriptStruct)
-#define DECLARE_STRUCTTYPEBITSET(ContainerTypeName, BaseStructType) _DECLARE_TYPEBITSET_IMPL(, ContainerTypeName, BaseStructType, UScriptStruct)
-#define DECLARE_CLASSTYPEBITSET_EXPORTED(EXPORTED_API, ContainerTypeName, BaseStructType) _DECLARE_TYPEBITSET_IMPL(EXPORTED_API, ContainerTypeName, BaseStructType, UClass)
-#define DECLARE_CLASSTYPEBITSET(ContainerTypeName, BaseStructType) _DECLARE_TYPEBITSET_IMPL(, ContainerTypeName, BaseStructType, UClass)
+#define DECLARE_STRUCTTYPEBITSET_EXPORTED(EXPORTED_API, ContainerTypeName, BaseStructType) \
+	_DECLARE_TYPEBITSET_IMPL(EXPORTED_API, ContainerTypeName, BaseStructType, UScriptStruct, UE_STRUCTUTILS_BITSET_ALLOCATION_SIZE)
+#define DECLARE_STRUCTTYPEBITSET(ContainerTypeName, BaseStructType) \
+	_DECLARE_TYPEBITSET_IMPL(, ContainerTypeName, BaseStructType, UScriptStruct, UE_STRUCTUTILS_BITSET_ALLOCATION_SIZE)
+#define DECLARE_CLASSTYPEBITSET_EXPORTED(EXPORTED_API, ContainerTypeName, BaseStructType) \
+	_DECLARE_TYPEBITSET_IMPL(EXPORTED_API, ContainerTypeName, BaseStructType, UClass, UE_STRUCTUTILS_BITSET_ALLOCATION_SIZE)
+#define DECLARE_CLASSTYPEBITSET(ContainerTypeName, BaseStructType) \
+	_DECLARE_TYPEBITSET_IMPL(, ContainerTypeName, BaseStructType, UClass, UE_STRUCTUTILS_BITSET_ALLOCATION_SIZE)
+
+/**
+ * Variants of the declaration macros taking an explicit inline allocation size (in 32-bit words) for the declared
+ * bitset type, leaving all other bitset types at the UE_STRUCTUTILS_BITSET_ALLOCATION_SIZE default. The value must
+ * be identical in every module seeing the declaration - the same cross-module (ODR) constraints apply as for
+ * UE_STRUCTUTILS_BITSET_ALLOCATION_SIZE, so when deriving it from a macro, define that macro globally via the
+ * target's GlobalDefinitions, never per-module. Divergence is caught at module load time: every declaration
+ * registers its size per translation unit, see UE::StructUtils::ValidateBitSetAllocationSize.
+ */
+#define DECLARE_STRUCTTYPEBITSET_EXPORTED_SIZED(EXPORTED_API, ContainerTypeName, BaseStructType, NumInlineWords) \
+	_DECLARE_TYPEBITSET_IMPL(EXPORTED_API, ContainerTypeName, BaseStructType, UScriptStruct, NumInlineWords)
+#define DECLARE_STRUCTTYPEBITSET_SIZED(ContainerTypeName, BaseStructType, NumInlineWords) \
+	_DECLARE_TYPEBITSET_IMPL(, ContainerTypeName, BaseStructType, UScriptStruct, NumInlineWords)
+#define DECLARE_CLASSTYPEBITSET_EXPORTED_SIZED(EXPORTED_API, ContainerTypeName, BaseStructType, NumInlineWords) \
+	_DECLARE_TYPEBITSET_IMPL(EXPORTED_API, ContainerTypeName, BaseStructType, UClass, NumInlineWords)
+#define DECLARE_CLASSTYPEBITSET_SIZED(ContainerTypeName, BaseStructType, NumInlineWords) \
+	_DECLARE_TYPEBITSET_IMPL(, ContainerTypeName, BaseStructType, UClass, NumInlineWords)
 
 #define DEFINE_TYPEBITSET(ContainerTypeName) \
 	FStructTracker ContainerTypeName##StructTrackerWrapper::StructTracker([](){ return UE::StructUtils::GetAsUStruct<ContainerTypeName##StructTrackerWrapper::FBaseStructType>();});
