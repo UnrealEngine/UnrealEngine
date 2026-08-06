@@ -2,6 +2,8 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
+#include "Blueprint/WidgetTree.h"
+#include "Components/Image.h"
 #include "Editor.h"
 #include "MVVMBlueprintViewBinding.h"
 #include "MVVMTestFlags.h"
@@ -600,6 +602,61 @@ void FMVVMTest_WorkingPath::Define()
 		}
 	});
 
+	// ---- SetBindingMode ----
+
+	It("SetBindingMode switches a binding to TwoWay", [this]()
+	{
+		TestNotNull(TEXT("WidgetBlueprint valid"), WidgetBlueprint);
+		TestNotNull(TEXT("ViewModel valid"), ViewModel);
+		if (!IsValid(WidgetBlueprint) || !IsValid(ViewModel) || !IsValid(ViewModel->SkeletonGeneratedClass))
+		{
+			AddInfo(TEXT("Skipped: [Invalid test fixtures]"));
+			return;
+		}
+
+		UWidget* Img = WidgetBlueprint->WidgetTree->ConstructWidget<UImage>(UImage::StaticClass(), TEXT("Img"));
+		WidgetBlueprint->WidgetTree->RootWidget = Img;
+
+		FGuid Id = UMVVMToolset::CreateViewBinding(WidgetBlueprint, ViewModel->SkeletonGeneratedClass, TEXT("Health"), Img, TEXT("RenderOpacity"), NAME_None);
+		TestTrue(TEXT("binding created"), Id.IsValid());
+
+		Handler->CaptureErrorsIn([&]()
+		{
+			TestTrue(TEXT("mode set"), UMVVMToolset::SetBindingMode(WidgetBlueprint, Id, EMVVMBindingMode::TwoWay));
+		});
+		TestTrue(TEXT("Set raised no error"), Handler->GetException().IsEmpty());
+
+		TArray<FMVVMBlueprintViewBinding> Bindings = UMVVMToolset::ListWidgetViewBindings(WidgetBlueprint);
+		TestEqual(TEXT("One binding exists"), Bindings.Num(), 1);
+		if (Bindings.Num() > 0)
+		{
+			TestEqual(TEXT("Binding mode is TwoWay"), Bindings[0].BindingType, EMVVMBindingMode::TwoWay);
+		}
+	});
+
+	// ---- ListBindableWidgetProperties ----
+
+	It("ListBindableWidgetProperties lists a known property on a widget", [this]()
+	{
+		TestNotNull(TEXT("WidgetBlueprint valid"), WidgetBlueprint);
+		if (!IsValid(WidgetBlueprint))
+		{
+			AddInfo(TEXT("Skipped: [Invalid Test Widget Blueprint]"));
+			return;
+		}
+
+		UWidget* Img = WidgetBlueprint->WidgetTree->ConstructWidget<UImage>(UImage::StaticClass(), TEXT("Img"));
+		WidgetBlueprint->WidgetTree->RootWidget = Img;
+
+		TArray<FString> Properties;
+		Handler->CaptureErrorsIn([&]()
+		{
+			Properties = UMVVMToolset::ListBindableWidgetProperties(WidgetBlueprint, Img);
+		});
+		TestTrue(TEXT("List raised no error"), Handler->GetException().IsEmpty());
+		TestTrue(TEXT("RenderOpacity is a bindable property"), Properties.Contains(TEXT("RenderOpacity")));
+	});
+
 	// ---- GetWidgetViewConfig / SetWidgetViewConfig ----
 
 	It("GetWidgetViewConfig returns defaults on a fresh widget", [this]()
@@ -1008,6 +1065,80 @@ void FMVVMTest_Errors::Define()
 			UMVVMToolset::SetWidgetViewBindingEnabled(nullptr, FGuid::NewGuid(), /*bEnabled=*/false, /*bCompile=*/false);
 		});
 		TestFalse(TEXT("Exception on null widget"), Handler->GetException().IsEmpty());
+	});
+
+	// ---- SetBindingMode errors ----
+
+	It("SetBindingMode with bogus binding ID returns false", [this]()
+	{
+		FString WidgetBlueprintName = FString::Printf(TEXT("WWidgetBlueprint_SetModeErr_%d"), TestCounter++);
+		UWidgetBlueprint* LocalWidgetBlueprint = MVVMToolSetTest::CreateTestWidgetBlueprintWithMVVM(WidgetBlueprintName);
+		TestNotNull(TEXT("WidgetBlueprint created"), LocalWidgetBlueprint);
+		if (!IsValid(LocalWidgetBlueprint))
+		{
+			return;
+		}
+
+		bool bResult = true;
+		Handler->CaptureErrorsIn([&]()
+		{
+			bResult = UMVVMToolset::SetBindingMode(LocalWidgetBlueprint, FGuid::NewGuid(), EMVVMBindingMode::TwoWay);
+		});
+		TestFalse(TEXT("Exception on bogus binding ID"), Handler->GetException().IsEmpty());
+		TestFalse(TEXT("Returns false on bogus binding ID"), bResult);
+	});
+
+	It("SetBindingMode with null widget returns false", [this]()
+	{
+		bool bResult = true;
+		Handler->CaptureErrorsIn([&]()
+		{
+			bResult = UMVVMToolset::SetBindingMode(nullptr, FGuid::NewGuid(), EMVVMBindingMode::TwoWay);
+		});
+		TestFalse(TEXT("Exception on null widget"), Handler->GetException().IsEmpty());
+		TestFalse(TEXT("Returns false on null widget"), bResult);
+	});
+
+	// ---- ListBindableWidgetProperties errors ----
+
+	It("ListBindableWidgetProperties with null widget blueprint returns empty array", [this]()
+	{
+		FString WidgetBlueprintName = FString::Printf(TEXT("WWidgetBlueprint_ListBindablePropsErr_%d"), TestCounter++);
+		UWidgetBlueprint* LocalWidgetBlueprint = MVVMToolSetTest::CreateTestWidgetBlueprintWithMVVM(WidgetBlueprintName);
+		TestNotNull(TEXT("WidgetBlueprint created"), LocalWidgetBlueprint);
+		if (!IsValid(LocalWidgetBlueprint))
+		{
+			return;
+		}
+
+		UWidget* Img = LocalWidgetBlueprint->WidgetTree->ConstructWidget<UImage>(UImage::StaticClass(), TEXT("Img"));
+
+		TArray<FString> Properties;
+		Handler->CaptureErrorsIn([&]()
+		{
+			Properties = UMVVMToolset::ListBindableWidgetProperties(nullptr, Img);
+		});
+		TestFalse(TEXT("Exception on null widget blueprint"), Handler->GetException().IsEmpty());
+		TestEqual(TEXT("Empty on null widget blueprint"), Properties.Num(), 0);
+	});
+
+	It("ListBindableWidgetProperties with null widget returns empty array", [this]()
+	{
+		FString WidgetBlueprintName = FString::Printf(TEXT("WWidgetBlueprint_ListBindablePropsErr2_%d"), TestCounter++);
+		UWidgetBlueprint* LocalWidgetBlueprint = MVVMToolSetTest::CreateTestWidgetBlueprintWithMVVM(WidgetBlueprintName);
+		TestNotNull(TEXT("WidgetBlueprint created"), LocalWidgetBlueprint);
+		if (!IsValid(LocalWidgetBlueprint))
+		{
+			return;
+		}
+
+		TArray<FString> Properties;
+		Handler->CaptureErrorsIn([&]()
+		{
+			Properties = UMVVMToolset::ListBindableWidgetProperties(LocalWidgetBlueprint, nullptr);
+		});
+		TestFalse(TEXT("Exception on null widget"), Handler->GetException().IsEmpty());
+		TestEqual(TEXT("Empty on null widget"), Properties.Num(), 0);
 	});
 
 	// ---- GetWidgetViewConfig / SetWidgetViewConfig errors ----

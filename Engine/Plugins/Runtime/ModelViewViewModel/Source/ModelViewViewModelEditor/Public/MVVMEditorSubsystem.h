@@ -89,6 +89,22 @@ public:
 	UE_DEPRECATED(5.4, "SetDestinationToSourceConversionFunction  with a UFunction is deprecated.")
 	UE_API void SetDestinationToSourceConversionFunction(UWidgetBlueprint* WidgetBlueprint, FMVVMBlueprintViewBinding& Binding, const UFunction* ConversionFunction);
 	UE_API void SetDestinationToSourceConversionFunction(UWidgetBlueprint* WidgetBlueprint, FMVVMBlueprintViewBinding& Binding, FMVVMBlueprintFunctionReference ConversionFunction);
+	/**
+	 * Resolves a dot-separated property path against a binding context into a FMVVMBlueprintPropertyPath.
+	 * Context can be a UWidget (resolves against the widget's class), a UClass matching a ViewModel already
+	 * registered on WidgetBlueprint (resolves against that ViewModel), or null (resolves against
+	 * WidgetBlueprint itself, i.e. SelfContext).
+	 * @return a valid path, or an invalid one with OutError set on failure.
+	 */
+	UE_API FMVVMBlueprintPropertyPath ResolvePropertyPath(UWidgetBlueprint* WidgetBlueprint, UObject* Context, const FString& PropertyPath, FString& OutError) const;
+
+	/**
+	 * If Binding's source and destination types are incompatible, finds and assigns a conversion function
+	 * that bridges them. Prefers ConversionName if given and valid, otherwise picks the first matching
+	 * conversion function for the source type. No-op if the types are already compatible or none matches.
+	 */
+	UE_API void TryAutoConvertBinding(UWidgetBlueprint* WidgetBlueprint, FMVVMBlueprintViewBinding& Binding, FName ConversionName);
+
 	UE_API void SetDestinationPathForBinding(UWidgetBlueprint* WidgetBlueprint, FMVVMBlueprintViewBinding& Binding, FMVVMBlueprintPropertyPath Field, bool bAllowEventConversion);
 	UE_API void SetSourcePathForBinding(UWidgetBlueprint* WidgetBlueprint, FMVVMBlueprintViewBinding& Binding, FMVVMBlueprintPropertyPath Field);
 	UE_API void OverrideExecutionModeForBinding(UWidgetBlueprint* WidgetBlueprint, FMVVMBlueprintViewBinding& Binding, EMVVMExecutionMode Mode);

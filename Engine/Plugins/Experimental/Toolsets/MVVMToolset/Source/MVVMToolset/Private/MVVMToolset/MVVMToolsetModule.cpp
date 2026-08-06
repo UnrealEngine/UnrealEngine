@@ -6,7 +6,7 @@
 #include "ToolsetRegistry/ToolsetRegistrySubsystem.h"
 #include "ToolsetRegistry/UToolsetRegistry.h"
 
-#include "MVVMToolset.h"
+#include "MVVMToolset/MVVMToolset.h"
 
 class FMVVMToolsetModule : public IModuleInterface
 {

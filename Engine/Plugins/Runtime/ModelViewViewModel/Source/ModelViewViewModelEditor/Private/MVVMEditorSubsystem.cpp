@@ -123,6 +123,73 @@ namespace UE::MVVM::Private
 		Condition->PostEditChangeChainProperty(ChainEvent);
 	}
 
+	bool FindPropertyChainFromPath(UStruct* InStruct, const FString& Path, TArray<FProperty*>& OutChain, FString& OutError)
+	{
+		OutChain.Reset();
+
+		TArray<FString> Segments;
+		Path.ParseIntoArray(Segments, TEXT("."));
+
+		UStruct* CurrentStruct = InStruct;
+
+		for (const FString& Segment : Segments)
+		{
+			if (!CurrentStruct)
+			{
+				OutChain.Reset();
+				return false;
+			}
+
+			FProperty* Found = CurrentStruct->FindPropertyByName(FName(*Segment));
+			if (!Found)
+			{
+				if (Segment.Contains(":"))
+				{
+					FString LeftStr;
+					FString RightStr;
+					Segment.Split(":", &LeftStr, &RightStr);
+					OutError = FString::Printf(TEXT("Cannot find property '%s'. If %s is meant to be a conversion function, use the ConversionName parameter instead to set it."), *Segment, *RightStr);
+				}
+				else if (Path.Contains(":"))
+				{
+					FString LeftStr;
+					FString RightStr;
+					Path.Split(":", &LeftStr, &RightStr);
+					OutError = FString::Printf(TEXT("Cannot parse path '%s'. If %s is meant to be a conversion function, use the ConversionName parameter instead to set it."), *Path, *RightStr);
+				}
+				else
+				{
+					TArray<FString> Fields;
+					for (TFieldIterator<FProperty> It(CurrentStruct, EFieldIterationFlags::IncludeSuper); It; ++It)
+					{
+						FProperty* Property = *It;
+						Fields.Add(Property->GetName());
+					}
+					OutError = FString::Printf(TEXT("Cannot find property '%s'. Valid alternatives: %s"), *Segment, *FString::Join(Fields, TEXT(", ")));
+				}
+				OutChain.Reset();
+				return false;
+			}
+
+			OutChain.Add(Found);
+
+			if (FStructProperty* StructProp = CastField<FStructProperty>(Found))
+			{
+				CurrentStruct = StructProp->Struct;
+			}
+			else if (FObjectProperty* ObjProp = CastField<FObjectProperty>(Found))
+			{
+				CurrentStruct = ObjProp->PropertyClass;
+			}
+			else
+			{
+				CurrentStruct = nullptr; // leaf
+			}
+		}
+
+		return !OutChain.IsEmpty();
+	}
+
 	UK2Node_FunctionResult* FindFunctionResult(UEdGraph* Graph)
 	{
 		for (UEdGraphNode* Node : Graph->Nodes)
@@ -646,6 +713,110 @@ void UMVVMEditorSubsystem::SetDestinationToSourceConversionFunction(UWidgetBluep
 			FBlueprintEditorUtils::MarkBlueprintAsModified(WidgetBlueprint);
 		}
 	}
+}
+
+FMVVMBlueprintPropertyPath UMVVMEditorSubsystem::ResolvePropertyPath(UWidgetBlueprint* WidgetBlueprint, UObject* Context, const FString& PropertyPath, FString& OutError) const
+{
+	if (WidgetBlueprint == nullptr)
+	{
+		OutError = FString::Printf(TEXT("Null WidgetBlueprint."));
+		return FMVVMBlueprintPropertyPath();
+	}
+
+	if (Context == nullptr)
+	{
+		// A freshly created/uncompiled blueprint may not have a GeneratedClass yet.
+		UClass* SelfClass = WidgetBlueprint->GeneratedClass ? WidgetBlueprint->GeneratedClass : WidgetBlueprint->SkeletonGeneratedClass;
+
+		TArray<FProperty*> PropertyChain;
+		if (!UE::MVVM::Private::FindPropertyChainFromPath(SelfClass, PropertyPath, PropertyChain, OutError))
+		{
+			if (OutError.IsEmpty())
+			{
+				OutError = FString::Printf(TEXT("Invalid property path '%s'. Property does not exist in widget '%s'"), *PropertyPath, *WidgetBlueprint->GetName());
+			}
+			return FMVVMBlueprintPropertyPath();
+		}
+
+		// Get path to Widget Blueprint property
+		FMVVMBlueprintPropertyPath BlueprintPropertyPath;
+		BlueprintPropertyPath.SetSelfContext();
+		for (FProperty* Property : PropertyChain)
+		{
+			BlueprintPropertyPath.AppendPropertyPath(WidgetBlueprint, UE::MVVM::FMVVMConstFieldVariant(Property));
+		}
+		return BlueprintPropertyPath;
+	}
+
+	if (UWidget* Widget = Cast<UWidget>(Context))
+	{
+		TArray<FProperty*> PropertyChain;
+		if (!UE::MVVM::Private::FindPropertyChainFromPath(Widget->GetClass(), PropertyPath, PropertyChain, OutError))
+		{
+			if (OutError.IsEmpty())
+			{
+				OutError = FString::Printf(TEXT("Invalid property path '%s'. Property does not exist in '%s'"), *PropertyPath, *Widget->GetName());
+			}
+			return FMVVMBlueprintPropertyPath();
+		}
+
+		// Get path to Widget property
+		FMVVMBlueprintPropertyPath BlueprintPropertyPath;
+		BlueprintPropertyPath.SetWidgetName(Widget->GetFName());
+		for (FProperty* Property : PropertyChain)
+		{
+			BlueprintPropertyPath.AppendPropertyPath(WidgetBlueprint, UE::MVVM::FMVVMConstFieldVariant(Property));
+		}
+		return BlueprintPropertyPath;
+	}
+
+	if (UClass* ViewModelClass = Cast<UClass>(Context))
+	{
+		TArray<FProperty*> PropertyChain;
+		if (!UE::MVVM::Private::FindPropertyChainFromPath(ViewModelClass, PropertyPath, PropertyChain, OutError))
+		{
+			if (OutError.IsEmpty())
+			{
+				OutError = FString::Printf(TEXT("Invalid property path '%s'. Property does not exist in '%s'"), *PropertyPath, *ViewModelClass->GetName());
+			}
+			return FMVVMBlueprintPropertyPath();
+		}
+
+		// Get path to Widget View Model property
+		UMVVMBlueprintView* View = GetView(WidgetBlueprint);
+		if (!IsValid(View))
+		{
+			OutError = FString::Printf(TEXT("Invalid MVVM View."));
+			return FMVVMBlueprintPropertyPath();
+		}
+
+		FGuid ViewModelId;
+		for (const FMVVMBlueprintViewModelContext& ViewModelContext : View->GetViewModels())
+		{
+			if (Context == ViewModelContext.GetViewModelClass())
+			{
+				ViewModelId = ViewModelContext.GetViewModelId();
+				break;
+			}
+		}
+
+		if (!ViewModelId.IsValid())
+		{
+			OutError = FString::Printf(TEXT("ViewModel class '%s' not on widget blueprint %s."), *ViewModelClass->GetName(), *WidgetBlueprint->GetName());
+			return FMVVMBlueprintPropertyPath();
+		}
+
+		FMVVMBlueprintPropertyPath BlueprintPropertyPath;
+		BlueprintPropertyPath.SetViewModelId(ViewModelId);
+		for (FProperty* Property : PropertyChain)
+		{
+			BlueprintPropertyPath.AppendPropertyPath(WidgetBlueprint, UE::MVVM::FMVVMConstFieldVariant(Property));
+		}
+		return BlueprintPropertyPath;
+	}
+
+	OutError = FString::Printf(TEXT("Invalid Context '%s'. Must derive UWidget, UClass or be null."), *Context->GetName());
+	return FMVVMBlueprintPropertyPath();
 }
 
 void UMVVMEditorSubsystem::SetDestinationPathForBinding(UWidgetBlueprint* WidgetBlueprint, FMVVMBlueprintViewBinding& Binding, FMVVMBlueprintPropertyPath PropertyPath, bool bAllowEventConversion)
@@ -1491,6 +1662,93 @@ void UMVVMEditorSubsystem::SetPathForConversionFunctionArgument(UWidgetBlueprint
 
 		UE::MVVM::Private::OnBindingPostEditChange(View, NAME_Conversion);
 	}
+}
+
+void UMVVMEditorSubsystem::TryAutoConvertBinding(UWidgetBlueprint* WidgetBlueprint, FMVVMBlueprintViewBinding& Binding, FName ConversionName)
+{
+	const FMVVMBlueprintPropertyPath SourcePath = Binding.SourcePath;
+	const FMVVMBlueprintPropertyPath DestinationPath = Binding.DestinationPath;
+
+	if (!SourcePath.IsValid() || !DestinationPath.IsValid())
+	{
+		return;
+	}
+
+	const FProperty* SourceProperty = nullptr;
+	const FProperty* DestinationProperty = nullptr;
+
+	const TArray<UE::MVVM::FMVVMConstFieldVariant> SourceFields = SourcePath.GetCompleteFields(WidgetBlueprint);
+	if (SourceFields.Num() > 0 && SourceFields.Last().IsProperty())
+	{
+		SourceProperty = SourceFields.Last().GetProperty();
+	}
+
+	const TArray<UE::MVVM::FMVVMConstFieldVariant> DestinationFields = DestinationPath.GetCompleteFields(WidgetBlueprint);
+	if (DestinationFields.Num() > 0 && DestinationFields.Last().IsProperty())
+	{
+		DestinationProperty = DestinationFields.Last().GetProperty();
+	}
+
+	if (SourceProperty == nullptr || DestinationProperty == nullptr)
+	{
+		// One binding is null, can not convert
+		return;
+	}
+
+	if (UE::MVVM::BindingHelper::ArePropertiesCompatible(SourceProperty, DestinationProperty))
+	{
+		// if properties are compatible, no work to do
+		return;
+	}
+
+	UE::MVVM::FConversionFunctionValue SourceConversionFunction;
+	FMVVMBlueprintPinId SourceArgumentPin;
+
+	const TArray<UE::MVVM::FConversionFunctionValue> ConversionFunctions = GetConversionFunctions(WidgetBlueprint, SourceProperty, DestinationProperty);
+	if (!ConversionName.IsNone())
+	{
+		for (const UE::MVVM::FConversionFunctionValue& ConversionFunction : ConversionFunctions)
+		{
+			if (ConversionName == ConversionFunction.GetFName())
+			{
+				const TArray<FMVVMBlueprintPinId> ArgumentPins = GetConversionFunctionPins(WidgetBlueprint, ConversionFunction, SourceProperty);
+				if (!ArgumentPins.IsEmpty())
+				{
+					SourceArgumentPin = ArgumentPins[0];
+					SourceConversionFunction = ConversionFunction;
+				}
+				break;
+			}
+		}
+	}
+	else
+	{
+		for (const UE::MVVM::FConversionFunctionValue& ConversionFunction : ConversionFunctions)
+		{
+			// Find conversions that have a source argument type and a destination return type
+			const TArray<FMVVMBlueprintPinId> ArgumentPins = GetConversionFunctionPins(WidgetBlueprint, ConversionFunction, SourceProperty);
+			if (!ArgumentPins.IsEmpty())
+			{
+				SourceConversionFunction = ConversionFunction;
+				SourceArgumentPin = ArgumentPins[0];
+				break;
+			}
+		}
+	}
+
+	if (!SourceConversionFunction.IsValid())
+	{
+		// No usable conversion function found; leave the binding untouched.
+		return;
+	}
+
+	// Bind conversion function argument to the source path
+	FMVVMBlueprintFunctionReference FunctionReference = SourceConversionFunction.IsFunction()
+		? FMVVMBlueprintFunctionReference(WidgetBlueprint, SourceConversionFunction.GetFunction())
+		: FMVVMBlueprintFunctionReference(SourceConversionFunction.GetNode());
+
+	SetSourceToDestinationConversionFunction(WidgetBlueprint, Binding, FunctionReference);
+	SetPathForConversionFunctionArgument(WidgetBlueprint, Binding, SourceArgumentPin, SourcePath, true);
 }
 
 namespace Private

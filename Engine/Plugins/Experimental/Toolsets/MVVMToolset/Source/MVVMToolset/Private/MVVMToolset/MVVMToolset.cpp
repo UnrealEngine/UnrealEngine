@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "MVVMToolset.h"
+#include "MVVMToolset/MVVMToolset.h"
 
 #include "AssetRegistry/AssetRegistryHelpers.h"
 #include "AssetRegistry/AssetRegistryModule.h"
@@ -25,8 +25,10 @@
 #include "MVVMBlueprintViewConversionFunction.h"
 #include "MVVMBlueprintViewEvent.h"
 #include "MVVMEditorSubsystem.h"
+#include "MVVMSubsystem.h"
 #include "MVVMViewModelBase.h"
 #include "MVVMWidgetBlueprintExtension_View.h"
+#include "Types/MVVMAvailableBinding.h"
 #include "Subsystems/AssetEditorSubsystem.h"
 #include "UObject/Package.h"
 #include "UObject/SavePackage.h"
@@ -65,266 +67,6 @@ namespace
 		}
 
 		return View;
-	}
-
-	bool FindPropertyChainFromPath(UStruct* InStruct, const FString& Path, TArray<FProperty*>& OutChain, FString& OutError)
-	{
-		OutChain.Reset();
-
-		TArray<FString> Segments;
-		Path.ParseIntoArray(Segments, TEXT("."));
-
-		UStruct* CurrentStruct = InStruct;
-
-		for (const FString& Segment : Segments)
-		{
-			if (!CurrentStruct)
-			{
-				OutChain.Reset();
-				return false;
-			}
-
-			FProperty* Found = CurrentStruct->FindPropertyByName(FName(*Segment));
-			if (!Found)
-			{
-				if (Segment.Contains(":"))
-				{
-					FString LeftStr;
-					FString RightStr;
-					Segment.Split(":", &LeftStr, &RightStr);
-					OutError = FString::Printf(TEXT("Cannot find property '%s'. If %s is meant to be a conversion function, use the ConversionName parameter instead to set it."), *Segment, *RightStr);
-				}
-				else if (Path.Contains(":"))
-				{
-					FString LeftStr;
-					FString RightStr;
-					Path.Split(":", &LeftStr, &RightStr);
-					OutError = FString::Printf(TEXT("Cannot parse path '%s'. If %s is meant to be a conversion function, use the ConversionName parameter instead to set it."), *Path, *RightStr);
-				}
-				else
-				{
-					TArray<FString> Fields;
-					for (TFieldIterator<FProperty> It(CurrentStruct, EFieldIterationFlags::IncludeSuper); It; ++It)
-					{
-						FProperty* Property = *It;
-						Fields.Add(Property->GetName());
-					}
-					OutError = FString::Printf(TEXT("Cannot find property '%s'. Valid alternatives: %s"), *Segment, *FString::Join(Fields, TEXT(", ")));
-				}
-				OutChain.Reset();
-				return false;
-			}
-
-			OutChain.Add(Found);
-
-			if (FStructProperty* StructProp = CastField<FStructProperty>(Found))
-			{
-				CurrentStruct = StructProp->Struct;
-			}
-			else if (FObjectProperty* ObjProp = CastField<FObjectProperty>(Found))
-			{
-				CurrentStruct = ObjProp->PropertyClass;
-			}
-			else
-			{
-				CurrentStruct = nullptr; // leaf 
-			}
-		}
-
-		return !OutChain.IsEmpty();
-	}
-
-	FMVVMBlueprintPropertyPath GetPropertyPath(UWidgetBlueprint* WidgetBlueprint, UObject* Context, const FString& PropertyPath, FString& OutError)
-	{
-		if (WidgetBlueprint == nullptr)
-		{
-			OutError = FString::Printf(TEXT("Null WidgetBlueprint."));
-			return FMVVMBlueprintPropertyPath();
-		}
-
-		if (Context == nullptr)
-		{
-			TArray<FProperty*> PropertyChain;
-			if (!FindPropertyChainFromPath(WidgetBlueprint->GeneratedClass, PropertyPath, PropertyChain, OutError))
-			{
-				if (OutError.IsEmpty())
-				{
-					OutError = FString::Printf(TEXT("Invalid property path '%s'. Property does not exist in widget '%s'"), *PropertyPath, *WidgetBlueprint->GetName());
-				}
-				return FMVVMBlueprintPropertyPath();
-			}
-
-			// Get path to Widget Blueprint property
-			FMVVMBlueprintPropertyPath BlueprintPropertyPath;
-			BlueprintPropertyPath.SetSelfContext();
-			for (FProperty* Property : PropertyChain)
-			{
-				BlueprintPropertyPath.AppendPropertyPath(WidgetBlueprint, UE::MVVM::FMVVMConstFieldVariant(Property));
-			}
-			return BlueprintPropertyPath;
-		}
-
-		if (UWidget* Widget = Cast<UWidget>(Context))
-		{
-			TArray<FProperty*> PropertyChain;
-			if (!FindPropertyChainFromPath(Widget->GetClass(), PropertyPath, PropertyChain, OutError))
-			{
-				if (OutError.IsEmpty())
-				{
-					OutError = FString::Printf(TEXT("Invalid property path '%s'. Property does not exist in '%s'"), *PropertyPath, *Widget->GetName());
-				}
-				return FMVVMBlueprintPropertyPath();
-			}
-
-			// Get path to Widget property
-			FMVVMBlueprintPropertyPath BlueprintPropertyPath;
-			BlueprintPropertyPath.SetWidgetName(Widget->GetFName());
-			for (FProperty* Property : PropertyChain)
-			{
-				BlueprintPropertyPath.AppendPropertyPath(WidgetBlueprint, UE::MVVM::FMVVMConstFieldVariant(Property));
-			}
-			return BlueprintPropertyPath;
-		}
-
-		if (UClass* ViewModelClass = Cast<UClass>(Context))
-		{
-			TArray<FProperty*> PropertyChain;
-			if (!FindPropertyChainFromPath(ViewModelClass, PropertyPath, PropertyChain, OutError))
-			{
-				if (OutError.IsEmpty())
-				{
-					OutError = FString::Printf(TEXT("Invalid property path '%s'. Property does not exist in '%s'"), *PropertyPath, *ViewModelClass->GetName());
-				}
-				return FMVVMBlueprintPropertyPath();
-			}
-
-			// Get path to Widget View Model property
-			UMVVMBlueprintView* View = GetWidgetView(WidgetBlueprint);
-			if (!IsValid(View))
-			{
-				OutError = FString::Printf(TEXT("Invalid MVVM View."));
-				return FMVVMBlueprintPropertyPath();
-			}
-
-			FGuid ViewModelId;
-			for (const FMVVMBlueprintViewModelContext& ViewModelContext : View->GetViewModels())
-			{
-				if (Context == ViewModelContext.GetViewModelClass())
-				{
-					ViewModelId = ViewModelContext.GetViewModelId();
-					break;
-				}
-			}
-
-			if (!ViewModelId.IsValid())
-			{
-				OutError = FString::Printf(TEXT("ViewModel class '%s' not on widget blueprint %s."), *ViewModelClass->GetName(), *WidgetBlueprint->GetName());
-				return FMVVMBlueprintPropertyPath();
-			}
-
-			FMVVMBlueprintPropertyPath BlueprintPropertyPath;
-			BlueprintPropertyPath.SetViewModelId(ViewModelId);
-			for (FProperty* Property : PropertyChain)
-			{
-				BlueprintPropertyPath.AppendPropertyPath(WidgetBlueprint, UE::MVVM::FMVVMConstFieldVariant(Property));
-			}
-			return BlueprintPropertyPath;
-		}
-
-
-		OutError = FString::Printf(TEXT("Invalid Context '%s'. Must derive UWidget, UClass or be null."), *Context->GetName());
-		return FMVVMBlueprintPropertyPath();
-	}
-
-	void TryAutoConvertBindingFromSourceToDestination(UWidgetBlueprint* WidgetBlueprint, FMVVMBlueprintViewBinding& Binding, FName ConversionName)
-	{
-		const FMVVMBlueprintPropertyPath SourcePath = Binding.SourcePath;
-		const FMVVMBlueprintPropertyPath DestinationPath = Binding.DestinationPath;
-
-		if (!SourcePath.IsValid() || !DestinationPath.IsValid())
-		{
-			return;
-		}
-
-		const FProperty* SourceProperty = nullptr;
-		const FProperty* DestinationProperty = nullptr;
-
-		const TArray<UE::MVVM::FMVVMConstFieldVariant> SourceFields = SourcePath.GetCompleteFields(WidgetBlueprint);
-		if (SourceFields.Num() > 0 && SourceFields.Last().IsProperty())
-		{
-			SourceProperty = SourceFields.Last().GetProperty();
-		}
-
-		const TArray<UE::MVVM::FMVVMConstFieldVariant> DestinationFields = DestinationPath.GetCompleteFields(WidgetBlueprint);
-		if (DestinationFields.Num() > 0 && DestinationFields.Last().IsProperty())
-		{
-			DestinationProperty = DestinationFields.Last().GetProperty();
-		}
-
-		if (SourceProperty == nullptr || DestinationProperty == nullptr)
-		{
-			// One binding is null, can not convert
-			return;
-		}
-
-		if (UE::MVVM::BindingHelper::ArePropertiesCompatible(SourceProperty, DestinationProperty))
-		{
-			// if properties are compatible, no work to do
-			return;
-		}
-
-		UMVVMEditorSubsystem* MVVMEditorSubsystem = GEditor->GetEditorSubsystem<UMVVMEditorSubsystem>();
-		if (!IsValid(MVVMEditorSubsystem))
-		{
-			return;
-		}
-
-		UE::MVVM::FConversionFunctionValue SourceConversionFunction;
-		FMVVMBlueprintPinId SourceArgumentPin;
-
-		const TArray<UE::MVVM::FConversionFunctionValue> ConversionFunctions = MVVMEditorSubsystem->GetConversionFunctions(WidgetBlueprint, SourceProperty, DestinationProperty);
-		if (!ConversionName.IsNone())
-		{
-			for (const UE::MVVM::FConversionFunctionValue& ConversionFunction : ConversionFunctions)
-			{
-				if (ConversionName == ConversionFunction.GetFName())
-				{
-					const TArray<FMVVMBlueprintPinId> ArgumentPins = MVVMEditorSubsystem->GetConversionFunctionPins(WidgetBlueprint, ConversionFunction, SourceProperty);
-					if (!ArgumentPins.IsEmpty())
-					{
-						SourceArgumentPin = ArgumentPins[0];
-					}
-					SourceConversionFunction = ConversionFunction;
-					break;
-				}
-			}
-		}
-		else
-		{
-			for (const UE::MVVM::FConversionFunctionValue& ConversionFunction : ConversionFunctions)
-			{
-				// Find conversions that have a source argument type and a destination return type
-				const TArray<FMVVMBlueprintPinId> ArgumentPins = MVVMEditorSubsystem->GetConversionFunctionPins(WidgetBlueprint, ConversionFunction, SourceProperty);
-				if (!ArgumentPins.IsEmpty())
-				{
-					SourceConversionFunction = ConversionFunction;
-					SourceArgumentPin = ArgumentPins[0];
-					break;
-				}
-			}
-		}
-
-		//Bind conversion function argument to the source path
-		FMVVMBlueprintFunctionReference FunctionReference = SourceConversionFunction.IsFunction()
-			? FMVVMBlueprintFunctionReference(WidgetBlueprint, SourceConversionFunction.GetFunction())
-			: FMVVMBlueprintFunctionReference(SourceConversionFunction.GetNode());
-
-		MVVMEditorSubsystem->SetSourceToDestinationConversionFunction(WidgetBlueprint, Binding, FunctionReference);
-		
-		if (SourceArgumentPin.IsValid())
-		{
-			MVVMEditorSubsystem->SetPathForConversionFunctionArgument(WidgetBlueprint, Binding, SourceArgumentPin, SourcePath, true);
-		}
 	}
 
 	void BuildPropertyChains_Recursive(const UStruct* Struct, TArray<const FProperty*>& Property, TArray<TArray<const FProperty*>>& OutPropertyChain)
@@ -674,6 +416,73 @@ void UMVVMToolset::SetWidgetViewBindingEnabled(UWidgetBlueprint* WidgetBlueprint
 	MVVMEditorSubsystem->SetCompileForBinding(WidgetBlueprint, *Binding, bCompile);
 }
 
+bool UMVVMToolset::SetBindingMode(UWidgetBlueprint* WidgetBlueprint, const FGuid& BindingID, EMVVMBindingMode Mode)
+{
+	if (!IsValid(WidgetBlueprint))
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Failed to set binding mode. Invalid widget blueprint."));
+		return false;
+	}
+
+	if (GEditor->IsPlayingSessionInEditor())
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("SetBindingMode: Not supported during PIE."));
+		return false;
+	}
+
+	UMVVMEditorSubsystem* MVVMEditorSubsystem = GEditor->GetEditorSubsystem<UMVVMEditorSubsystem>();
+	if (!IsValid(MVVMEditorSubsystem))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Failed to set binding mode. UMVVMEditorSubsystem not loaded.")));
+		return false;
+	}
+
+	UMVVMBlueprintView* View = GetWidgetView(WidgetBlueprint);
+	if (!IsValid(View))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Failed to set binding mode. Invalid MVVM View")));
+		return false;
+	}
+
+	FMVVMBlueprintViewBinding* Binding = View->GetBinding(BindingID);
+	if (Binding == nullptr)
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Failed to set binding mode. Invalid BindingId '%s'."), *BindingID.ToString()));
+		return false;
+	}
+
+	MVVMEditorSubsystem->SetBindingTypeForBinding(WidgetBlueprint, *Binding, Mode);
+	return true;
+}
+
+TArray<FString> UMVVMToolset::ListBindableWidgetProperties(UWidgetBlueprint* WidgetBlueprint, UWidget* Widget)
+{
+	if (!IsValid(WidgetBlueprint))
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Failed to list bindable widget properties. Invalid widget blueprint."));
+		return TArray<FString>();
+	}
+
+	if (!IsValid(Widget))
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Failed to list bindable widget properties. Invalid widget."));
+		return TArray<FString>();
+	}
+
+	// Mirror the Accessor fallback used elsewhere in this file (e.g. ListWidgetViewEvents):
+	// freshly created/uncompiled blueprints may not have a GeneratedClass yet.
+	const UClass* AccessorClass = WidgetBlueprint->GeneratedClass ? WidgetBlueprint->GeneratedClass : WidgetBlueprint->SkeletonGeneratedClass;
+
+	TArray<FString> Results;
+	const TArray<FMVVMAvailableBinding> Bindings = UMVVMSubsystem::GetAvailableBindings(Widget->GetClass(), AccessorClass);
+	Results.Reserve(Bindings.Num());
+	for (const FMVVMAvailableBinding& Binding : Bindings)
+	{
+		Results.Add(Binding.GetBindingName().ToString());
+	}
+	return Results;
+}
+
 FGuid UMVVMToolset::CreateViewBinding(UWidgetBlueprint* WidgetBlueprint, UObject* SourceContext, const FString& SourcePropertyPath, UObject* DestinationContext, const FString& DestinationPropertyPath, FName ConversionName)
 {
 	FString Error;
@@ -690,24 +499,24 @@ FGuid UMVVMToolset::CreateViewBinding(UWidgetBlueprint* WidgetBlueprint, UObject
 		return FGuid();
 	}
 
-	const FMVVMBlueprintPropertyPath SourcePath = GetPropertyPath(WidgetBlueprint, SourceContext, SourcePropertyPath, Error);
+	UMVVMEditorSubsystem* MVVMEditorSubsystem = GEditor->GetEditorSubsystem<UMVVMEditorSubsystem>();
+	if (!IsValid(MVVMEditorSubsystem))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Failed to create binding. UMVVMEditorSubsystem not loaded.")));
+		return FGuid();
+	}
+
+	const FMVVMBlueprintPropertyPath SourcePath = MVVMEditorSubsystem->ResolvePropertyPath(WidgetBlueprint, SourceContext, SourcePropertyPath, Error);
 	if(!SourcePath.IsValid())
 	{
 		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Failed to create view binding. Invalid SourcePropertyPath. Reason: %s"), *Error));
 		return FGuid();
 	}
 
-	const FMVVMBlueprintPropertyPath DestinationPath = GetPropertyPath(WidgetBlueprint, DestinationContext, DestinationPropertyPath, Error);
+	const FMVVMBlueprintPropertyPath DestinationPath = MVVMEditorSubsystem->ResolvePropertyPath(WidgetBlueprint, DestinationContext, DestinationPropertyPath, Error);
 	if(!DestinationPath.IsValid())
 	{
 		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Failed to create view binding. Invalid DestinationPropertyPath. Reason: %s"), *Error));
-		return FGuid();
-	}
-
-	UMVVMEditorSubsystem* MVVMEditorSubsystem = GEditor->GetEditorSubsystem<UMVVMEditorSubsystem>();
-	if (!IsValid(MVVMEditorSubsystem))
-	{
-		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Failed to create binding. UMVVMEditorSubsystem not loaded.")));
 		return FGuid();
 	}
 
@@ -722,7 +531,7 @@ FGuid UMVVMToolset::CreateViewBinding(UWidgetBlueprint* WidgetBlueprint, UObject
 	MVVMEditorSubsystem->SetSourcePathForBinding(WidgetBlueprint, NewBinding, SourcePath);
 	MVVMEditorSubsystem->SetDestinationPathForBinding(WidgetBlueprint, NewBinding, DestinationPath, true);
 
-	TryAutoConvertBindingFromSourceToDestination(WidgetBlueprint, NewBinding, ConversionName);
+	MVVMEditorSubsystem->TryAutoConvertBinding(WidgetBlueprint, NewBinding, ConversionName);
 	return NewBinding.BindingId;
 }
 
@@ -892,25 +701,25 @@ UMVVMBlueprintViewEvent* UMVVMToolset::CreateViewEventBinding(UWidgetBlueprint* 
 		return nullptr;
 	}
 
+	UMVVMEditorSubsystem* MVVMEditorSubsystem = GEditor->GetEditorSubsystem<UMVVMEditorSubsystem>();
+	if (!IsValid(MVVMEditorSubsystem))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Failed to create binding. UMVVMEditorSubsystem not loaded.")));
+		return nullptr;
+	}
+
 	FString Error;
-	const FMVVMBlueprintPropertyPath EventPath = GetPropertyPath(WidgetBlueprint, EventContext, EventPropertyPath, Error);
+	const FMVVMBlueprintPropertyPath EventPath = MVVMEditorSubsystem->ResolvePropertyPath(WidgetBlueprint, EventContext, EventPropertyPath, Error);
 	if(!EventPath.IsValid())
 	{
 		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Failed to create view binding. %s"), *Error));
 		return nullptr;
 	}
 
-	const FMVVMBlueprintPropertyPath DestinationPath = GetPropertyPath(WidgetBlueprint, DestinationContext, DestinationPropertyPath, Error);
+	const FMVVMBlueprintPropertyPath DestinationPath = MVVMEditorSubsystem->ResolvePropertyPath(WidgetBlueprint, DestinationContext, DestinationPropertyPath, Error);
 	if(!DestinationPath.IsValid())
 	{
 		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Failed to create view binding. %s"), *Error));
-		return nullptr;
-	}
-
-	UMVVMEditorSubsystem* MVVMEditorSubsystem = GEditor->GetEditorSubsystem<UMVVMEditorSubsystem>();
-	if (!IsValid(MVVMEditorSubsystem))
-	{
-		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Failed to create binding. UMVVMEditorSubsystem not loaded.")));
 		return nullptr;
 	}
 

@@ -186,17 +186,42 @@ public:
 	*/
 	UFUNCTION(BlueprintCallable, meta = (Experimental, AICallable, AIAccessMode = "Write"), Category = "MVVM")
 	static void RemoveWidgetViewBinding(UWidgetBlueprint* WidgetBlueprint, const FGuid& BindingID);
-	
-	/* 
+
+	/*
 	Changes the enabled and compile flag for an existing widget view binding.
-		
+
 	@param WidgetBlueprint - WidgetBlueprint to use
 	@param BindingID - The guid of the binding to change
 	@param bEnabled - Whether the binding is enabled or disabled by default. The instance may enable the binding at runtime.
 	@param bCompile - If false then the binding is visible in the editor, but is not compiled and cannot be used at runtime.
-	*/ 
+	*/
 	UFUNCTION(BlueprintCallable, meta = (Experimental, AICallable, AIAccessMode = "Write"), Category = "MVVM")
 	static void SetWidgetViewBindingEnabled(UWidgetBlueprint* WidgetBlueprint, const FGuid& BindingID, bool bEnabled = true, bool bCompile = true);
+
+	/*
+	Sets the binding mode (OneTimeToDestination/OneWayToDestination/TwoWay/OneWayToSource) for an existing view binding.
+	Not supported during PIE.
+
+	@param WidgetBlueprint - WidgetBlueprint to use
+	@param BindingID - The guid of the binding to change
+	@param Mode - New binding mode to apply
+	@return true if the mode was applied, false if in PIE, if the MVVM subsystem isn't loaded, or if the
+		widget blueprint, view, or binding could not be resolved
+	*/
+	UFUNCTION(BlueprintCallable, meta = (Experimental, AICallable, AIAccessMode = "Write"), Category = "MVVM")
+	static bool SetBindingMode(UWidgetBlueprint* WidgetBlueprint, const FGuid& BindingID, EMVVMBindingMode Mode);
+
+	/*
+	Lists the bindable property paths available on a widget (binding source/destination candidates).
+	Names aren't filtered by direction -- a read-only property can't be used as a destination and a
+	write-only one can't be used as a source; CreateViewBinding reports that mismatch if it's tried.
+
+	@param WidgetBlueprint - WidgetBlueprint the widget belongs to
+	@param Widget - Widget to enumerate bindable properties on
+	@return the property names on Widget usable as a view binding source or destination
+	*/
+	UFUNCTION(BlueprintCallable, meta = (Experimental, AICallable, AIAccessMode = "Read"), Category = "MVVM")
+	static TArray<FString> ListBindableWidgetProperties(UWidgetBlueprint* WidgetBlueprint, UWidget* Widget);
 
 	/*
 	Creates a View Binding from the SourceProperty to the Destination property.
@@ -246,7 +271,7 @@ public:
 	*/
 	UFUNCTION(BlueprintCallable, meta = (Experimental, AICallable, AIAccessMode = "Write"), Category = "MVVM")
 	static void SetWidgetViewConfig(UWidgetBlueprint* WidgetBlueprint, const FMVVMViewConfig& Configuration);
-	
+
 	/*
 	List all event bindings currently configured on the WidgetBlueprint's View, along with their context information.
 	@param WidgetBlueprint - WidgetBlueprint to use
@@ -280,7 +305,7 @@ public:
 	/*
 	List Available Event Properties for a WidgetBlueprint (i.e. a Multicast Delegate)
 	@param WidgetBlueprint - WidgetBlueprint to use
-	@return the FString property path for the event property. 
+	@return the FString property path for the event property.
 	*/
 	UFUNCTION(BlueprintCallable, meta = (Experimental, AICallable), Category = "MVVM")
 	static TArray<FString> ListWidgetViewEvents(UWidgetBlueprint* WidgetBlueprint);
