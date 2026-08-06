@@ -325,7 +325,7 @@ UE::BandwidthManager::FServiceHandleID FDownlinkBandwidthManager::GetServiceHand
 	return UE_INVALID_BANDWIDTH_SERVICE_HANDLE;
 }
 
-void FDownlinkBandwidthManager::UpdateServiceCappedAvailableBandwidth(const UE::BandwidthManager::FServiceHandleID& ServiceID, int32 NewCap)
+void FDownlinkBandwidthManager::UpdateServiceGuaranteedAvailableBandwidth(const UE::BandwidthManager::FServiceHandleID& ServiceID, int32 NewCap)
 {
 	UE::TScopeLock Lock(Mutex);
 
@@ -336,9 +336,9 @@ void FDownlinkBandwidthManager::UpdateServiceCappedAvailableBandwidth(const UE::
 
 	if (FManagedService* Service = TrackedServices.Find(ServiceID))
 	{
-		if (Service->ConfigData.CappedAvailableBandwidthInKbps != NewCap)
+		if (Service->ConfigData.GuaranteedBandwidthInKbps != NewCap)
 		{
-			Service->ConfigData.CappedAvailableBandwidthInKbps = NewCap;
+			Service->ConfigData.GuaranteedBandwidthInKbps = NewCap;
 			GeneratePriorityBucketMap();
 		}
 	}
@@ -556,9 +556,11 @@ int32 FDownlinkBandwidthManager::GetCurrentMaxAvailableBandwidthInBytes()
 
 	AvailableBandwidthKbps = CapKbps - ReductionToUse;
 
-	// Overflow protection for byte conversion
+	// Overflow and negative value protection for byte conversion
 	constexpr int32 IntMax = TNumericLimits<int32>::Max(); 
-	return (AvailableBandwidthKbps > IntMax / UE::BandwidthManager::KilobitsToBytesConversionValue) ? IntMax : AvailableBandwidthKbps * UE::BandwidthManager::KilobitsToBytesConversionValue;
+	const int32 AbsoluteMinimumToReturn = UE::BandwidthManager::MinimumEnforcementBandwidthKbps * UE::BandwidthManager::KilobitsToBytesConversionValue;
+	const int32 ReturnVal = (AvailableBandwidthKbps > IntMax / UE::BandwidthManager::KilobitsToBytesConversionValue) ? IntMax : AvailableBandwidthKbps * UE::BandwidthManager::KilobitsToBytesConversionValue;
+	return FMath::Clamp(ReturnVal, AbsoluteMinimumToReturn, IntMax);
 }
 
 void FDownlinkBandwidthManager::SetDistributionGameplayState(UE::BandwidthManager::EBandwidthDistributionPriorityState State)
@@ -636,7 +638,7 @@ void FDownlinkBandwidthManager::Tick()
 	}
 
 	// Called as a background poll to see if redistribution is needed
-	DistributeBandwidth();
+	GeneratePriorityBucketMap();
 
 #if CSV_PROFILER_STATS
 	UpdateCsvStats();
@@ -691,12 +693,22 @@ void FDownlinkBandwidthManager::GeneratePriorityBucketMap()
 	UE::TScopeLock Lock(Mutex);
 
 	int32 BandwidthBudgetBytes = GetCurrentMaxAvailableBandwidthInBytes();
+	const int32 TotalBandwidthBudgetBytes = BandwidthBudgetBytes;
 	if (BandwidthBudgetBytes <= 0 && GameplayBandwidthQualityPaddingKbps <= 0)
 	{
-		TelemetryAllocatorErrors++;
-		UE_LOGF(LogDownlinkBandwidthManager, Warning, "%ls - BandwidthBudgetPerFrame was set to less than 0. Value: %i, CapKbps: %i",
-			UE_SOURCE_LOCATION, BandwidthBudgetBytes, CapKbps);
+		if (bCanPriorityBucketBandwidthCapErrorLog)
+		{
+			TrackAllocationErrors();
+			bCanPriorityBucketBandwidthCapErrorLog = false;
+			UE_LOGF(LogDownlinkBandwidthManager, Warning, "%ls - BandwidthBudgetPerFrame was set to less than 0. Value: %i, CapKbps: %i",
+				UE_SOURCE_LOCATION, BandwidthBudgetBytes, CapKbps);
+		}
+
 		return;
+	}
+	else
+	{
+		bCanPriorityBucketBandwidthCapErrorLog = true;
 	}
 
 	// If we are generating a new set of buckets, then we need to remove stale data
@@ -743,7 +755,7 @@ void FDownlinkBandwidthManager::GeneratePriorityBucketMap()
 		if (++BucketNumber == BucketCount)
 		{
 			// Last Item, we want to give out what's left to maximize bandwidth usage
-			BucketRef.BandwidthAllocationForPriority = BandwidthBudgetBytes;
+			BucketRef.BandwidthAllocationForPriorityBytes = BandwidthBudgetBytes;
 		}
 		else
 		{
@@ -754,26 +766,25 @@ void FDownlinkBandwidthManager::GeneratePriorityBucketMap()
 			int32 WeightedBandwidth = static_cast<int32>(static_cast<double>(InitialBandwidthToBudget) * WeightedPercentage);
 			BandwidthBudgetBytes -= FMath::Min<int32>(WeightedBandwidth, BandwidthBudgetBytes);
 			// ^^^ Prevents any potential negative roll over
-			BucketRef.BandwidthAllocationForPriority = WeightedBandwidth;
+			BucketRef.BandwidthAllocationForPriorityBytes = WeightedBandwidth;
 
 		}
 	}
 
 	// Now that the buckets have been created/changed, we need to distribute bandwidth to services
-	DistributeBandwidth();
+	DistributeBandwidth(TotalBandwidthBudgetBytes);
 }
 
-void FDownlinkBandwidthManager::DistributeBandwidth()
+void FDownlinkBandwidthManager::DistributeBandwidth(int32 CurrentBandwidthBudgetInBytes)
 {
 	UE::TScopeLock Lock(Mutex);
 
 	TelemetryDecisionCount++;
 
-	int32 BandwidthBudgetBytes = GetCurrentMaxAvailableBandwidthInBytes();
-	if (BandwidthBudgetBytes <= 0 && GameplayBandwidthQualityPaddingKbps <= 0)
+	if (CurrentBandwidthBudgetInBytes <= 0 && GameplayBandwidthQualityPaddingKbps <= 0)
 	{
 		UE_LOGF(LogDownlinkBandwidthManager, Warning, "%ls - BandwidthBudgetPerFrame was set to less than 0. Value: %i, CapKbps: %i", 
-			UE_SOURCE_LOCATION, BandwidthBudgetBytes, CapKbps);
+			UE_SOURCE_LOCATION, CurrentBandwidthBudgetInBytes, CapKbps);
 		return;
 	}
 
@@ -797,26 +808,26 @@ void FDownlinkBandwidthManager::DistributeBandwidth()
 		if (UE::BandwidthManager::FPriorityBucket* PriorityBucket = PriorityBucketMapping.Find(GetPriorityValueForService(ServiceRef)))
 		{
 			// Gives us the highest available bandwidth this priority can have based on total service needs
-			int32 CurrentServiceAbsoluteBandwidth = PriorityBucket->BandwidthAllocationForPriority / PriorityBucket->NumberOfServicesAtPriority;
+			int32 CurrentServiceAbsoluteBandwidth = PriorityBucket->BandwidthAllocationForPriorityBytes / PriorityBucket->NumberOfServicesAtPriority;
 
 			// If reducing BandwidthBudgetBytes by CurrentServiceAbsoluteBandwidth would yield less than 0 (rollover) then use the smallest
-			int32 BandwidthToUse = FMath::Min(BandwidthBudgetBytes,CurrentServiceAbsoluteBandwidth) / UE::BandwidthManager::KilobitsToBytesConversionValue; //bytes to Kb
+			int32 BandwidthToUse = FMath::Min(CurrentBandwidthBudgetInBytes,CurrentServiceAbsoluteBandwidth) / UE::BandwidthManager::KilobitsToBytesConversionValue; //bytes to Kb
 
-			if (ServiceRef.ConfigData.CappedAvailableBandwidthInKbps > 0 && ServiceRef.ConfigData.CappedAvailableBandwidthInKbps > BandwidthToUse)
+			if (ServiceRef.ConfigData.GuaranteedBandwidthInKbps > 0 && ServiceRef.ConfigData.GuaranteedBandwidthInKbps >= BandwidthToUse)
 			{
-				const bool IsOverrideAvailable = BandwidthBudgetBytes >= (ServiceRef.ConfigData.CappedAvailableBandwidthInKbps * UE::BandwidthManager::KilobitsToBytesConversionValue);
+				const bool IsOverrideAvailable = CurrentBandwidthBudgetInBytes >= (ServiceRef.ConfigData.GuaranteedBandwidthInKbps * UE::BandwidthManager::KilobitsToBytesConversionValue);
 
 				if (IsOverrideAvailable)
 				{
 					UE_LOGF(LogDownlinkBandwidthManager, Log, "Override for bandwidth applied for service %ls: \nCalculated Bandwidth: %d  Override Bandwidth: %d",
-						*ServiceRef.DebugName, BandwidthToUse, ServiceRef.ConfigData.CappedAvailableBandwidthInKbps);
-					BandwidthToUse = ServiceRef.ConfigData.CappedAvailableBandwidthInKbps;
+						*ServiceRef.DebugName, BandwidthToUse, ServiceRef.ConfigData.GuaranteedBandwidthInKbps);
+					BandwidthToUse = ServiceRef.ConfigData.GuaranteedBandwidthInKbps;
 				}
 				else
 				{
 					// not enough bandwidth for override
 					UE_LOGF(LogDownlinkBandwidthManager, Warning, "Service %ls did not have enough available override to apply! \nAvailable: %d Override: %d Applied: %d",
-						*ServiceRef.DebugName, BandwidthBudgetBytes, ServiceRef.ConfigData.CappedAvailableBandwidthInKbps, BandwidthToUse);
+						*ServiceRef.DebugName, CurrentBandwidthBudgetInBytes, ServiceRef.ConfigData.GuaranteedBandwidthInKbps, BandwidthToUse);
 				}
 			}
 
@@ -837,7 +848,7 @@ void FDownlinkBandwidthManager::DistributeBandwidth()
 			}
 
 			// reduce total amount by amount distributed
-			BandwidthBudgetBytes -= ServiceRef.AllotedBandwidthKbps * UE::BandwidthManager::KilobitsToBytesConversionValue;
+			CurrentBandwidthBudgetInBytes -= ServiceRef.AllotedBandwidthKbps * UE::BandwidthManager::KilobitsToBytesConversionValue;
 
 			if (HasValueEnforcementPassed() && ServiceRef.OnBandwidthUpdate.IsSet() && ServiceRef.AllotedBandwidthKbps != PrevAllottedBandwidthKbps)
 			{
@@ -873,8 +884,8 @@ UE::BandwidthManager::EBandwidthPriority FDownlinkBandwidthManager::GetPriorityV
 void FDownlinkBandwidthManager::Log(bool bPrint)
 {
 	constexpr const FStringView CategoryName = TEXT("Downlink Bandwidth Manager");
-	constexpr const float CategoryScale = 2.0f;
-	constexpr const float EntryScale = 1.25;
+	constexpr const float CategoryScale = 1.75f;
+	constexpr const float EntryScale = 1.0f;
 	const FColor CategoryColor = FColor::Emerald;
 	const FColor EntryColor = FColor::Cyan;
 	TArray<FString> LogText;
@@ -895,6 +906,9 @@ void FDownlinkBandwidthManager::Log(bool bPrint)
 	WriteLogEntry(PrintMsg, CategoryScale, CategoryColor, true);
 
 	PrintMsg = FString::Printf(TEXT("Default Bandwidth Cap in Kbps: %i"), static_cast<int>(DLBW::GDefaultBandwidthToAllocate));
+	WriteLogEntry(PrintMsg, EntryScale, EntryColor);
+
+	PrintMsg = FString::Printf(TEXT("NetDriver Reserved Bandwidth during gameplay in Kbps: %i"), static_cast<int>(ReservedGameplayBandwidthKbps));
 	WriteLogEntry(PrintMsg, EntryScale, EntryColor);
 
 	PrintMsg = FString::Printf(TEXT("Minimum Bandwidth Cap during gameplay in Kbps: %i"), static_cast<int>(MinReservedGameplayBandwidthKbps));
@@ -919,7 +933,7 @@ void FDownlinkBandwidthManager::Log(bool bPrint)
 	PrintMsg = FString::Printf(TEXT("Current Gameplay Protection Score: %.2f"), CalculateGameplayDegradationPercentageScore() * 100.0f);
 	WriteLogEntry(PrintMsg, EntryScale, EntryColor);
 
-	PrintMsg = FString::Printf(TEXT("Current Gameplay Protection Padding: %i"), GameplayBandwidthQualityPaddingKbps);
+	PrintMsg = FString::Printf(TEXT("Current Gameplay Protection Padding Kbps: %i"), GameplayBandwidthQualityPaddingKbps);
 	WriteLogEntry(PrintMsg, EntryScale, EntryColor);
 
 	PrintMsg = FString::Printf(TEXT("Gameplay Protection Padding Exponent : %i"), DLBW::GGameplayQualityPaddingStepExp);
@@ -945,7 +959,7 @@ void FDownlinkBandwidthManager::Log(bool bPrint)
 		PrintMsg = FString::Printf(TEXT("Bucket Service Count: %u"), static_cast<unsigned int>(BucketData.Value.NumberOfServicesAtPriority));
 		WriteLogEntry(PrintMsg, EntryScale, EntryColor);
 
-		PrintMsg = FString::Printf(TEXT("Bandwidth Bytes for this Bucket: %i"), static_cast<int>(BucketData.Value.BandwidthAllocationForPriority));
+		PrintMsg = FString::Printf(TEXT("Bandwidth Bytes for this Bucket: %i"), static_cast<int>(BucketData.Value.BandwidthAllocationForPriorityBytes));
 		WriteLogEntry(PrintMsg, EntryScale, EntryColor);
 	}
 
@@ -973,10 +987,10 @@ void FDownlinkBandwidthManager::Log(bool bPrint)
 		}
 		WriteLogEntry(PrintMsg, EntryScale, EntryColor);
 
-		PrintMsg = TEXT("Service Capped Available Bandwidth: Null");
-		if (ServiceData.Value.ConfigData.CappedAvailableBandwidthInKbps > 0)
+		PrintMsg = TEXT("Service Guaranteed Available Bandwidth: Null");
+		if (ServiceData.Value.ConfigData.GuaranteedBandwidthInKbps > 0)
 		{
-			PrintMsg = FString::Printf(TEXT("Service Capped Available Bandwidth in Kbps: %i"), static_cast<int>(ServiceData.Value.ConfigData.CappedAvailableBandwidthInKbps));
+			PrintMsg = FString::Printf(TEXT("Service Guaranteed Available Bandwidth in Kbps: %i"), static_cast<int>(ServiceData.Value.ConfigData.GuaranteedBandwidthInKbps));
 		}
 		WriteLogEntry(PrintMsg, EntryScale, EntryColor);
 

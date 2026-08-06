@@ -406,6 +406,13 @@ static FAutoConsoleVariableRef CVar_IaxMinimumBandwidthInKiBPerSecond(
 	TEXT("When using the DownlinkBandwidthManager to provide bandwidth values, guarantee a minimum of at least this value in Kibibytes/second (after conversion from Kilobits/second)")
 );
 
+bool GAllowOverSubscriptionOfBandwidthForDLBW = true;
+static FAutoConsoleVariableRef CVar_AllowOverSubscriptionOfBandwidthForDLBW(
+	TEXT("iax.EnableOverSubscriptionToDLBW"),
+	GAllowOverSubscriptionOfBandwidthForDLBW,
+	TEXT("This acts as a development rollback state for managing oversubscription of bandwidth from BA and should be removed from the final product.")
+);
+
 bool GLegacyBatchSorting = false;
 static FAutoConsoleVariableRef CVar_UseLegacyBatchSorting(
 	TEXT("iax.LegacyBatchSorting"),
@@ -1762,6 +1769,7 @@ private:
 	
 	UE::BandwidthManager::FServiceHandleID	BandwidthManagerServiceHandle = UE_INVALID_BANDWIDTH_SERVICE_HANDLE;
 	FDelegateHandle							OnBandwidthPriorityStateChangeHandle;
+	bool									bRestrictBandwidthOverSubscriptionLogSpam = false;
 
 	/** Tracks the current state of the game, as provided by FDownlinkBandwidthManager */
 	EGameState								GameState = EGameState::Idle;
@@ -1890,14 +1898,15 @@ bool FHttpDispatcher::Init()
 
 void FHttpDispatcher::SubscribeToBandwidthManager()
 {
+	// 1 Kilobit is equal to (1000 / 8 / 1024) kibibytes
+	constexpr float KilobitToKibibyte = (1000.0f / 8.0f) / 1024.0f;
+
 	FDownlinkBandwidthManager& DBManager = FDownlinkBandwidthManager::Get();
 	UE::BandwidthManager::FManagedServiceConfigurableData BandwidthConfig;
 
 	BandwidthConfig.IdleGameplayPriority = UE::BandwidthManager::EBandwidthPriority::HighPriority;
 	BandwidthConfig.InGameplayPriority = UE::BandwidthManager::EBandwidthPriority::LowPriority;
-	// When this value is non-zero it is a whole sale replacement for the measured bandwidth. This is being 
-	// added for testing purposes so we can have some safety for IAS needs, and should be revisited after a necessarry value is determined.
-	BandwidthConfig.CappedAvailableBandwidthInKbps = CVar_DLBWBandwidthOverride->GetInt();
+	BandwidthConfig.GuaranteedBandwidthInKbps = static_cast<int32>((float)GIasHttpRateLimitKiBPerSecond / KilobitToKibibyte);
 	CVar_DLBWBandwidthOverride->SetOnChangedCallback(FConsoleVariableDelegate::CreateLambda(
 		[this](IConsoleVariable* ConsoleVariable)
 		{
@@ -1906,21 +1915,52 @@ void FHttpDispatcher::SubscribeToBandwidthManager()
 			int32 NewMin;
 			ConsoleVariable->GetValue(NewMin);
 			NewMin = FMath::Max(NewMin, 0);
-			DBManager.UpdateServiceCappedAvailableBandwidth(BandwidthManagerServiceHandle, NewMin);
+			DBManager.UpdateServiceGuaranteedAvailableBandwidth(BandwidthManagerServiceHandle, NewMin);
 		}));
 
 	// TODO: BandwidthConfig.BandwidthThrottleLimitInKbps will need to be setup for write protection when that data is available
 
 	constexpr bool bStartActive = true;
+	bool& bSubscriptionLogSpamControl = bRestrictBandwidthOverSubscriptionLogSpam;
 	BandwidthManagerServiceHandle = DBManager.RegisterMonitoredService(TEXT("HttpDispatcher"), BandwidthConfig, bStartActive,
-		[](int32 AllottedBandwidthKbps)
+		[&bSubscriptionLogSpamControl, &DBManager, KilobitToKibibyte](int32 AllottedBandwidthKbps)
 		{
-			// The manager reports allotments in Kbps (kilobits/sec), so we need to convert to Kibibytes:
-			// 1 kilobit is (1000 / 8) bytes, and 1 kilobyte is (1000 / 1024) kibibytes.
-			constexpr float KilobitToKibibyte = (1000.0f / 8.0f) / 1024.0f;
 			const int32 RateLimitKiBPerSecond = static_cast<int32>((float)AllottedBandwidthKbps * KilobitToKibibyte);
 			// Use the minimum value in KiB so that 1 KiB minimum is respected rather than 1 Kilobit being rounded down to 0 Kibibytes
-			DLBWHttpRateLimitKiBPerSecond = FMath::Max(GIaxMinimumBandwidthInKiBPerSecond, RateLimitKiBPerSecond);
+			int32 RateCorrectedAgainstMinimum = FMath::Max(GIaxMinimumBandwidthInKiBPerSecond, RateLimitKiBPerSecond);
+
+			if (GAllowOverSubscriptionOfBandwidthForDLBW)
+			{
+				if (GIasHttpRateLimitKiBPerSecond == 0)
+				{
+					// supporting the case where if we are oversubscribing and the default is unlimited then we should be a 0 value
+					DLBWHttpRateLimitKiBPerSecond = GIasHttpRateLimitKiBPerSecond;
+				}
+				else
+				{
+					DLBWHttpRateLimitKiBPerSecond = FMath::Max(GIasHttpRateLimitKiBPerSecond, RateCorrectedAgainstMinimum);
+				}
+
+				// We should track that an oversubscription has occurred here
+				if (DLBWHttpRateLimitKiBPerSecond != RateCorrectedAgainstMinimum)
+				{
+					if (!bSubscriptionLogSpamControl)
+					{
+						bSubscriptionLogSpamControl = true;
+						UE_LOGF(LogHttpIoDispatcher, Warning, "FHttpDispatcher has entered an over subscription state with DLBW! Actual Allocation: %i KiBps", RateCorrectedAgainstMinimum);
+						DBManager.TrackAllocationErrors();
+					}
+				}
+				else
+				{
+					bSubscriptionLogSpamControl = false;
+				}
+			}
+			else
+			{
+				DLBWHttpRateLimitKiBPerSecond = FMath::Max(UE::BandwidthManager::MinimumEnforcementBandwidthKbps, RateCorrectedAgainstMinimum);
+			}
+
 			UE_LOGF(LogHttpIoDispatcher, Log, "Setting DLBWHttpRateLimitKiBPerSecond: %i", DLBWHttpRateLimitKiBPerSecond.load());
 		});
 

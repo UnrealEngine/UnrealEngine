@@ -47,7 +47,7 @@ namespace UE::BandwidthManager
 
 		FManagedServiceConfigurableData(const FManagedServiceConfigurableData& Copyable)
 			: BandwidthThrottleLimitInKbps(Copyable.BandwidthThrottleLimitInKbps),
-			CappedAvailableBandwidthInKbps(Copyable.CappedAvailableBandwidthInKbps),
+			GuaranteedBandwidthInKbps(Copyable.GuaranteedBandwidthInKbps),
 			InGameplayPriority(Copyable.InGameplayPriority),
 			IdleGameplayPriority(Copyable.IdleGameplayPriority) {
 		};
@@ -57,7 +57,7 @@ namespace UE::BandwidthManager
 		int32 BandwidthThrottleLimitInKbps = 0;
 		// This will be preferred over the distributed bandwidth, if the distribution 
 		// is too low and if the bandwidth is available. Can lead to starvation.
-		int32 CappedAvailableBandwidthInKbps = 0;
+		int32 GuaranteedBandwidthInKbps = 0;
 		// The priority to use when the client is considered in active gameplay
 		EBandwidthPriority InGameplayPriority;
 		// The priority to use when the client is considered in less active gameplay
@@ -73,7 +73,8 @@ namespace UE::BandwidthManager
 	struct FPriorityBucket
 	{
 		FPriorityBucket() {};
-		int32 BandwidthAllocationForPriority = 0;
+		int32 BandwidthAllocationForPriorityBytes = 0;
+		int32 TotalMinimumBandwidthNeededBytes = 0;
 		uint8 NumberOfServicesAtPriority = 0;
 	};
 
@@ -184,8 +185,8 @@ public:
 	// Determines if service should be considered for distribution
 	UE_API void SetActivationForService(const UE::BandwidthManager::FServiceHandleID& ServiceID, bool ActiveState);
 
-	// Updates Service's Configurable CappedAvailableBandwidthInKbps
-	UE_API void UpdateServiceCappedAvailableBandwidth(const UE::BandwidthManager::FServiceHandleID& ServiceID, int32 NewCap);
+	// Updates Service's Configurable GuaranteedAvailableBandwidthInKbps
+	UE_API void UpdateServiceGuaranteedAvailableBandwidth(const UE::BandwidthManager::FServiceHandleID& ServiceID, int32 NewCap);
 
 	// Updates Service's Configurable BandwidthThrottleLimitInKbps
 	UE_API void UpdateServiceBandwidthThrottleLimit(const UE::BandwidthManager::FServiceHandleID& ServiceID, int32 NewThrottle);
@@ -224,6 +225,9 @@ public:
 
 	// Sets the minimum Gameplay bandwidth for the Manager to reserve during the gameplay state
 	void SetGameplayBandwidthCapMinimum(int32 InKbps) { MinReservedGameplayBandwidthKbps = InKbps; };
+
+	// Increments TelemetryAllocatorErrors so the manager can internally track overall correctness
+	void TrackAllocationErrors() { TelemetryAllocatorErrors++; };
 
 	// Adds a scoring series to the protection scoring history to be averaged and compared against internal thresholds to apply additional gameplay bandwidth padding
 	UE_API void RecordPacketLossPercentage(const UE::BandwidthManager::FGameplayBandwidthProtectionScoring& NewGameplayBandwidthScoring);
@@ -271,7 +275,7 @@ private:
 #endif
 
 	// Source of Bandwidth Assignment
-	void DistributeBandwidth();
+	void DistributeBandwidth(int32 CurrentBandwidthBudgetInBytes);
 
 	// Called when services are altered to maintain PriorityBucketMapping
 	void GeneratePriorityBucketMap();
@@ -351,6 +355,9 @@ private:
 
 	// If non-zero, a Measurement was successfully made and can be used as the basis for useable bandwidth, otherwise the default or override can be used
 	uint64 LastBandwidthMeasurementBps = 0;
+
+	// Toggle locks to prevent logspam and protect telemetry errors from per frame counts
+	bool bCanPriorityBucketBandwidthCapErrorLog = true;
 
 #if CSV_PROFILER_STATS
 	int32 CsvPreviousDecisionCount = 0;
