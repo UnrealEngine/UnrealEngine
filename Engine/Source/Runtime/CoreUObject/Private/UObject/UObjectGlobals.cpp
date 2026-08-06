@@ -516,11 +516,44 @@ int32 UpdateSuffixForNextNewObject(UObject* Parent, FName BaseName, TFunctionRef
 	static FCriticalSection PerClassNumberSuffixAnnotationMutex;
 	static FUObjectAnnotationDense<FPerClassNumberSuffixAnnotation, true> PerClassNumberSuffixAnnotation;
 
-	FScopeLock Lock(&PerClassNumberSuffixAnnotationMutex);
-	FPerClassNumberSuffixAnnotation& Annotation = PerClassNumberSuffixAnnotation.GetAnnotationRef(Parent);
-	int32& Result = Annotation.Suffixes.FindOrAdd(BaseName);
-	IndexMutator(Result);
-	return Result;
+	const bool bWasClosed = AutoRTFM::IsClosed();
+
+	return AutoRTFM::Open([&]
+	{
+		FScopeLock Lock(&PerClassNumberSuffixAnnotationMutex);
+		FPerClassNumberSuffixAnnotation& Annotation = PerClassNumberSuffixAnnotation.GetAnnotationRef(Parent);
+
+		const bool bHadSuffix = Annotation.Suffixes.Contains(BaseName);
+		int32& Result = Annotation.Suffixes.FindOrAdd(BaseName);
+		const int32 OldValue = Result;
+		IndexMutator(Result);
+
+		if (bWasClosed)
+		{
+			// Add an on-abort handler to restore the suffix on transaction abort.
+			AutoRTFM::OnAbort<AutoRTFM::EOpenBehavior::SameAsClosed>([Parent, BaseName, OldValue, NewValue = Result, bHadSuffix]
+			{
+				FScopeLock Lock(&PerClassNumberSuffixAnnotationMutex);
+				FPerClassNumberSuffixAnnotation& Annotation = PerClassNumberSuffixAnnotation.GetAnnotationRef(Parent);
+				// Check the suffix is still equal to NewValue.
+				// If it isn't, then it has likely been updated in the open since the closed update and
+				// we do not attempt to restore.
+				if (int32* Current = Annotation.Suffixes.Find(BaseName); Current && *Current == NewValue)
+				{
+					if (bHadSuffix)
+					{
+						Annotation.Suffixes[BaseName] = OldValue;
+					}
+					else
+					{
+						Annotation.Suffixes.Remove(BaseName);
+					}
+				}
+			});
+		}
+
+		return Result;
+	});
 }
 
 int32 UpdateSuffixForNextNewObject(UObject* Parent, const UClass* Class, TFunctionRef<void(int32&)> IndexMutator)

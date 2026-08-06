@@ -10,6 +10,7 @@
 #include "UObject/GCObject.h"
 #include "UObject/ReachabilityAnalysis.h"
 #include "UObject/UObjectAnnotation.h"
+#include "UObject/UObjectGlobals.h"
 #include "UObject/UObjectThreadContext.h"
 
 #include "Catch2Includes.h"
@@ -1365,6 +1366,245 @@ TEST_CASE("UObject.ObjectWithSubObject")
 		Object = NewObject<UMyAutoRTFMTestObjectWithSubObjects>(Outer, TEXT("WOWWEE"));
 		REQUIRE(Object);
 	});
+}
+
+// UpdateSuffixForNextNewObject() performs its update in the open, because both
+// the critical section it takes and the annotation container it stores the
+// suffix in are hazards in closed code. It therefore has to restore the suffix
+// itself when a transaction that it was called from aborts.
+TEST_CASE("UObject.UpdateSuffixForNextNewObject")
+{
+	// Catch2 re-runs this body for every section, so each section starts with a
+	// parent that has no suffixes recorded against it yet.
+	UObject* const Parent = NewObject<UMyAutoRTFMTestObject>();
+	UClass* const Class = UMyAutoRTFMTestObject::StaticClass();
+
+	// Advances the number suffix that UpdateSuffixForNextNewObject() records for
+	// Parent and Class, returning the new suffix. This is the mutator that
+	// MakeUniqueObjectName() uses to hand out the next unused name.
+	auto IncrementSuffix = [] AUTORTFM_ENABLE (UObject* Parent, UClass* Class) -> int32
+	{
+		return UpdateSuffixForNextNewObject(Parent, Class, [](int32& Index) { ++Index; });
+	};
+
+	// Returns the number suffix currently recorded for Parent and Class without changing it.
+	auto PeekSuffix = [] AUTORTFM_ENABLE (UObject* Parent, UClass* Class) -> int32
+	{
+		return UpdateSuffixForNextNewObject(Parent, Class, [](int32&) {});
+	};
+
+	SECTION("Increment, Increment, Peek")
+	{
+		REQUIRE(1 == IncrementSuffix(Parent, Class));
+		REQUIRE(2 == IncrementSuffix(Parent, Class));
+		REQUIRE(2 == PeekSuffix(Parent, Class));
+	}
+
+	SECTION("Transact(Increment, Increment), Peek")
+	{
+		AutoRTFM::Testing::Commit([&]
+		{
+			REQUIRE(1 == IncrementSuffix(Parent, Class));
+			REQUIRE(2 == IncrementSuffix(Parent, Class));
+		});
+
+		REQUIRE(2 == PeekSuffix(Parent, Class));
+	}
+
+	SECTION("Transact(Increment, Abort), Peek, Increment")
+	{
+		AutoRTFM::Testing::Abort([&]
+		{
+			REQUIRE(1 == IncrementSuffix(Parent, Class));
+			AutoRTFM::AbortTransaction();
+		});
+
+		// No suffix was recorded before the transaction, so the abort takes it
+		// back to being unset and suffix 1 is handed out a second time.
+		REQUIRE(0 == PeekSuffix(Parent, Class));
+		REQUIRE(1 == IncrementSuffix(Parent, Class));
+	}
+
+	SECTION("Increment, Increment, Transact(Increment, Abort), Peek, Increment")
+	{
+		REQUIRE(1 == IncrementSuffix(Parent, Class));
+		REQUIRE(2 == IncrementSuffix(Parent, Class));
+
+		AutoRTFM::Testing::Abort([&]
+		{
+			REQUIRE(3 == IncrementSuffix(Parent, Class));
+			AutoRTFM::AbortTransaction();
+		});
+
+		// The abort restores the suffix the transaction started with.
+		REQUIRE(2 == PeekSuffix(Parent, Class));
+		REQUIRE(3 == IncrementSuffix(Parent, Class));
+	}
+
+	SECTION("Increment, Transact(Increment, Increment, Increment, Abort), Peek")
+	{
+		REQUIRE(1 == IncrementSuffix(Parent, Class));
+
+		AutoRTFM::Testing::Abort([&]
+		{
+			REQUIRE(2 == IncrementSuffix(Parent, Class));
+			REQUIRE(3 == IncrementSuffix(Parent, Class));
+			REQUIRE(4 == IncrementSuffix(Parent, Class));
+			AutoRTFM::AbortTransaction();
+		});
+
+		// Every update the transaction made is unwound, not just the last one.
+		REQUIRE(1 == PeekSuffix(Parent, Class));
+	}
+
+	SECTION("Increment, Transact(Assign, Abort), Peek")
+	{
+		REQUIRE(1 == IncrementSuffix(Parent, Class));
+
+		AutoRTFM::Testing::Abort([&]
+		{
+			// RecycleUniqueObjectSuffixAnnotation() and UChildActorComponent
+			// assign the suffix rather than incrementing it.
+			REQUIRE(100 == UpdateSuffixForNextNewObject(Parent, Class, [](int32& Index) { Index = 100; }));
+			AutoRTFM::AbortTransaction();
+		});
+
+		REQUIRE(1 == PeekSuffix(Parent, Class));
+	}
+
+	SECTION("Increment, Transact(Increment, Increment(OtherClass), Abort), Peek, Peek(OtherClass)")
+	{
+		UClass* const OtherClass = UMyAutoRTFMTestObjectWithSubObjects::StaticClass();
+
+		REQUIRE(1 == IncrementSuffix(Parent, Class));
+
+		AutoRTFM::Testing::Abort([&]
+		{
+			REQUIRE(2 == IncrementSuffix(Parent, Class));
+			REQUIRE(1 == IncrementSuffix(Parent, OtherClass));
+			AutoRTFM::AbortTransaction();
+		});
+
+		// Each class has its own suffix under the parent, so one is restored to
+		// the value it had and the other goes back to being unset.
+		REQUIRE(1 == PeekSuffix(Parent, Class));
+		REQUIRE(0 == PeekSuffix(Parent, OtherClass));
+	}
+
+	SECTION("Transact(Open(Increment), Abort), Peek")
+	{
+		// Callers that are already in the open, such as MakeUniqueObjectName(),
+		// keep the suffix they were handed even if the transaction aborts.
+		AutoRTFM::Testing::Abort([&]
+		{
+			AutoRTFM::Open([&]
+			{
+				REQUIRE(1 == IncrementSuffix(Parent, Class));
+			});
+
+			AutoRTFM::AbortTransaction();
+		});
+
+		REQUIRE(1 == PeekSuffix(Parent, Class));
+	}
+
+	SECTION("Transact(Increment, Open(Increment), Abort), Peek")
+	{
+		AutoRTFM::Testing::Abort([&]
+		{
+			REQUIRE(1 == IncrementSuffix(Parent, Class));
+
+			// Restoring the closed update would hand suffix 2 out a second
+			// time, so the suffix has to be left as it is.
+			AutoRTFM::Open([&]
+			{
+				REQUIRE(2 == IncrementSuffix(Parent, Class));
+			});
+
+			AutoRTFM::AbortTransaction();
+		});
+
+		REQUIRE(2 == PeekSuffix(Parent, Class));
+	}
+
+	SECTION("Transact(Increment, Transact(Increment, Abort), Increment), Peek")
+	{
+		AutoRTFM::Testing::Commit([&]
+		{
+			REQUIRE(1 == IncrementSuffix(Parent, Class));
+
+			AutoRTFM::Testing::Abort([&]
+			{
+				REQUIRE(2 == IncrementSuffix(Parent, Class));
+				AutoRTFM::AbortTransaction();
+			});
+
+			// The nested abort gave suffix 2 back, so it is handed out again.
+			REQUIRE(2 == IncrementSuffix(Parent, Class));
+		});
+
+		REQUIRE(2 == PeekSuffix(Parent, Class));
+	}
+
+	SECTION("Transact(Transact(Increment), Abort), Peek")
+	{
+		AutoRTFM::Testing::Abort([&]
+		{
+			AutoRTFM::Testing::Commit([&]
+			{
+				REQUIRE(1 == IncrementSuffix(Parent, Class));
+			});
+
+			AutoRTFM::AbortTransaction();
+		});
+
+		// Committing the nested transaction hands the restore to the outer one,
+		// which then unwinds it.
+		REQUIRE(0 == PeekSuffix(Parent, Class));
+	}
+
+	SECTION("Transact(Increment, Retry, Increment), Peek")
+	{
+		int32 FirstSuffix = 0;
+		int32 SecondSuffix = 0;
+		bool bRetried = false;
+
+		AutoRTFM::Testing::Commit([&]
+		{
+			const int32 Suffix = IncrementSuffix(Parent, Class);
+
+			if (bRetried)
+			{
+				SecondSuffix = Suffix;
+			}
+			else
+			{
+				AutoRTFM::OnRetry([&FirstSuffix, &bRetried, Suffix]
+				{
+					FirstSuffix = Suffix;
+					bRetried = true;
+				});
+
+				AutoRTFM::CascadingRetryTransaction();
+			}
+		});
+
+		REQUIRE(1 == FirstSuffix);
+		REQUIRE(FirstSuffix == SecondSuffix);
+		REQUIRE(1 == PeekSuffix(Parent, Class));
+	}
+
+	SECTION("Transact(NewObject(InnerParent), Increment(InnerParent), Abort)")
+	{
+		// The restore runs after the construction of InnerParent has been rolled
+		// back, so it must still be able to reach the suffix annotation.
+		AutoRTFM::Testing::Abort([&]
+		{
+			UObject* const InnerParent = NewObject<UMyAutoRTFMTestObject>();
+			REQUIRE(1 == IncrementSuffix(InnerParent, Class));
+			AutoRTFM::AbortTransaction();
+		});
+	}
 }
 
 TEST_CASE("UObject.FUniversallyUniqueObjectNameGenerator")
