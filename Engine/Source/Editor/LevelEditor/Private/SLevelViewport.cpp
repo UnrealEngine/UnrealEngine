@@ -136,6 +136,28 @@ namespace SLevelViewportPIEAnimation
 
 namespace UE::SLevelViewport::Internal
 {
+	// Shared by the device geometry overlay and the corner UI that has to stay clear of what it paints.
+	bool IsPreviewDeviceGeometryVisible()
+	{
+		return GEditor != nullptr && GEditor->GetShowPreviewDeviceGeometryInPreview() && GEditor->IsPreviewPlatformActive() && GEditor->GetAllowConstrainedAspectRatioInPreview();
+	}
+
+	int32 GetPreviewScreenOrientation()
+	{
+		return GEditor != nullptr ? GEditor->PreviewPlatform.GetPreviewBaseOrientation() + GEditor->GetPreviewOrientationInPreview() : 0;
+	}
+
+	float GetPreviewScreenAspect()
+	{
+		// Letterbox to the constrained aspect ratio, inverted for 90-degree orientations.
+		float TargetAspect = GEditor != nullptr ? GEditor->PreviewPlatform.GetConstrainedAspectRatio() : 0.0f;
+		if (GEditor != nullptr && (GEditor->GetPreviewOrientationInPreview() & 1) != 0 && TargetAspect > 0.0f)
+		{
+			TargetAspect = 1.0f / TargetAspect;
+		}
+		return TargetAspect;
+	}
+
 	bool SaveViewportInfo(UWorld* World, FLevelEditorViewportClient* LevelEditorViewportClient, ULevelEditorViewportSettings* LevelEditorViewportSettings)
 	{
 		if (!World || !LevelEditorViewportClient || !LevelEditorViewportSettings)
@@ -439,7 +461,7 @@ void SLevelViewport::ConstructViewportOverlayContent()
 	ViewportOverlay->AddSlot( SlotIndex )
 	.VAlign( VAlign_Bottom )
 	.HAlign( HAlign_Right )
-	.Padding( 5.0f )
+	.Padding( TAttribute<FMargin>::CreateSP(this, &SLevelViewport::GetViewportInfoOverlayPadding) )
 	[
 		SNew(SVerticalBox)
 		+ SVerticalBox::Slot()
@@ -476,7 +498,7 @@ void SLevelViewport::ConstructViewportOverlayContent()
 						.ShadowOffset(FVector2D(1, 1))
 					]
 				]
-				// add feature level widget
+				// add shader platform widget
 				+ SVerticalBox::Slot()
 				.AutoHeight()
 				.Padding(2.0f, 1.0f, 2.0f, 1.0f)
@@ -552,8 +574,7 @@ void SLevelViewport::ConstructViewportOverlayContent()
 		SNew(SPreviewDeviceOverlay)
 		.Geometry_Lambda([]() -> const FPreviewDeviceScreenGeometry*
 		{
-			// Only while a preview platform is active, the constrained-aspect preview is allowed, and the toggle is on.
-			if (GEditor == nullptr || !GEditor->GetShowPreviewDeviceGeometryInPreview() || !GEditor->IsPreviewPlatformActive() || !GEditor->GetAllowConstrainedAspectRatioInPreview())
+			if (!UE::SLevelViewport::Internal::IsPreviewDeviceGeometryVisible())
 			{
 				return nullptr;
 			}
@@ -561,17 +582,11 @@ void SLevelViewport::ConstructViewportOverlayContent()
 		})
 		.ScreenOrientation_Lambda([]()
 		{
-			return GEditor != nullptr ? GEditor->PreviewPlatform.GetPreviewBaseOrientation() + GEditor->GetPreviewOrientationInPreview() : 0;
+			return UE::SLevelViewport::Internal::GetPreviewScreenOrientation();
 		})
 		.ScreenAspect_Lambda([]()
 		{
-			// Letterbox to the constrained aspect ratio, inverted for 90-degree orientations.
-			float TargetAspect = GEditor != nullptr ? GEditor->PreviewPlatform.GetConstrainedAspectRatio() : 0.0f;
-			if (GEditor != nullptr && (GEditor->GetPreviewOrientationInPreview() & 1) != 0 && TargetAspect > 0.0f)
-			{
-				TargetAspect = 1.0f / TargetAspect;
-			}
-			return TargetAspect;
+			return UE::SLevelViewport::Internal::GetPreviewScreenAspect();
 		})
 		.CornerColor_Lambda([]()
 		{
@@ -5591,6 +5606,23 @@ void SLevelViewport::EnableInViewportMenu()
 FMargin SLevelViewport::GetContextMenuPadding() const
 {
 	return FMargin(InViewportContextMenuLocation.X, InViewportContextMenuLocation.Y, 0, 0);
+}
+
+FMargin SLevelViewport::GetViewportInfoOverlayPadding() const
+{
+	constexpr float BasePadding = 5.0f;
+	if (!UE::SLevelViewport::Internal::IsPreviewDeviceGeometryVisible() || !ViewportOverlay.IsValid())
+	{
+		return FMargin(BasePadding);
+	}
+
+	const FMargin DeviceMargin = ComputePreviewDeviceOverlayContentMargin(
+		GEditor->PreviewPlatform.PreviewDeviceGeometry,
+		UE::SLevelViewport::Internal::GetPreviewScreenOrientation(),
+		UE::SLevelViewport::Internal::GetPreviewScreenAspect(),
+		FVector2f(ViewportOverlay->GetTickSpaceGeometry().GetLocalSize()));
+
+	return FMargin(BasePadding + DeviceMargin.Left, BasePadding + DeviceMargin.Top, BasePadding + DeviceMargin.Right, BasePadding + DeviceMargin.Bottom);
 }
 
 void SLevelViewport::RemoveActorPreview( int32 PreviewIndex, AActor* Actor, const bool bRemoveFromDesktopViewport /*=true */ )

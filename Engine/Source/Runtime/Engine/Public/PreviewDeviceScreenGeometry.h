@@ -54,6 +54,24 @@ struct FPreviewDeviceScreenGeometry
 /** Parses the top-level geometry fields of a preview device Json file. Returns false on read/parse failure. */
 ENGINE_API bool ParsePreviewDeviceGeometryJson(const FString& JsonPath, FPreviewDeviceScreenGeometry& OutGeometry);
 
+/** Quarter turns from the geometry's recorded orientation to TargetOrientation, left edge -> top edge per turn. */
+ENGINE_API int32 ComputePreviewDeviceRotationSteps(const FPreviewDeviceScreenGeometry& Geometry, int32 TargetOrientation);
+
+/** Where the device screen lands inside SPreviewDeviceOverlay's own rect once letterboxed and rotated. */
+struct FPreviewDeviceScreenPlacement
+{
+	/** Letterboxed screen rect, in the overlay's local space. */
+	FVector2f Origin = FVector2f::ZeroVector;
+	FVector2f Size = FVector2f::ZeroVector;
+	int32 RotationSteps = 0;
+	/** Overlay-local units per device pixel along each screen axis, with the rotation's axis swap applied. */
+	float ScaleX = 1.0f;
+	float ScaleY = 1.0f;
+};
+
+/** The placement SPreviewDeviceOverlay paints into*/
+ENGINE_API FPreviewDeviceScreenPlacement ComputePreviewDeviceScreenPlacement(const FPreviewDeviceScreenGeometry& Geometry, int32 TargetOrientation, float ScreenAspect, FVector2f DeviceOverlayLocalSize);
+
 /**
  * Safe-zone margin for FSlateApplication::SetCustomSafeZone: 2x inset fractions rotated from the recorded
  * orientation to TargetOrientation (quarter turns from landscape, left edge -> top edge per turn).
@@ -61,6 +79,9 @@ ENGINE_API bool ParsePreviewDeviceGeometryJson(const FString& JsonPath, FPreview
 ENGINE_API FMargin ComputePreviewDeviceSafeZoneMargin(const FPreviewDeviceScreenGeometry& Geometry, int32 TargetOrientation);
 
 #if WITH_EDITOR
+/** Inset from SPreviewDeviceOverlay's own edges that keeps corner-anchored UI inside the screen rect and clear of its corners. */
+ENGINE_API FMargin ComputePreviewDeviceOverlayContentMargin(const FPreviewDeviceScreenGeometry& Geometry, int32 TargetOrientation, float ScreenAspect, FVector2f DeviceOverlayLocalSize);
+
 class IDeviceProfileSelectorModule;
 
 /**

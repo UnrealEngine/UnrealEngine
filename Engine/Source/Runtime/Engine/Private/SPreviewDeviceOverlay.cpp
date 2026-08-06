@@ -46,26 +46,10 @@ int32 SPreviewDeviceOverlay::OnPaint(const FPaintArgs& Args, const FGeometry& Al
 	const float GeomW = (float)DeviceGeometry->ResolutionX;
 	const float GeomH = (float)DeviceGeometry->ResolutionY;
 
-	// The previewed screen is letterboxed to ScreenAspect; when absent, fill the widget.
-	const float TargetAspect = ScreenAspect.Get();
-	FVector2f ScreenSize = Win;
-	FVector2f ScreenOrigin = FVector2f::ZeroVector;
-	if (TargetAspect > 0.0f)
-	{
-		float RectW = Win.X;
-		float RectH = RectW / TargetAspect;
-		if (RectH > Win.Y)
-		{
-			RectH = Win.Y;
-			RectW = RectH * TargetAspect;
-		}
-		ScreenSize = FVector2f(RectW, RectH);
-		ScreenOrigin = (Win - ScreenSize) * 0.5f;
-	}
-
-	// Rotate the geometry from the device's native orientation to the on-screen one, in quarter turns.
-	const int32 DeviceNativeOrientation = GeomH >= GeomW ? 1 : 0;
-	const int32 RotationSteps = ((ScreenOrientation.Get() - DeviceNativeOrientation) % 4 + 4) % 4;
+	const FPreviewDeviceScreenPlacement Placement = ComputePreviewDeviceScreenPlacement(*DeviceGeometry, ScreenOrientation.Get(), ScreenAspect.Get(), Win);
+	const FVector2f ScreenSize = Placement.Size;
+	const FVector2f ScreenOrigin = Placement.Origin;
+	const int32 RotationSteps = Placement.RotationSteps;
 
 	auto MapNorm = [&ScreenOrigin, &ScreenSize, RotationSteps](float NX, float NY) -> FVector2f
 	{
@@ -88,9 +72,7 @@ int32 SPreviewDeviceOverlay::OnPaint(const FPaintArgs& Args, const FGeometry& Al
 	// Rim antialiasing: shape edges get a ~1.5 backing-pixel alpha ramp, and tessellation follows on-screen arc length.
 	const float PixelScale = AllottedGeometry.Scale;
 	const float HalfFeather = 0.75f / PixelScale;
-	// Odd rotations swap which device axis maps to each screen axis.
-	const bool bOddRotation = (RotationSteps & 1) != 0;
-	const float AvgScale = 0.5f * (ScreenSize.X / (bOddRotation ? GeomH : GeomW) + ScreenSize.Y / (bOddRotation ? GeomW : GeomH));
+	const float AvgScale = 0.5f * (Placement.ScaleX + Placement.ScaleY);
 	TArray<FVector2f> OpaqueRing;
 	TArray<FVector2f> FadeRing;
 

@@ -149,6 +149,9 @@ public:
 
 	static UE_API void EnableInViewportMenu();
 	UE_API FMargin GetContextMenuPadding() const;
+
+	/** Padding for the bottom-right info stack, inset to clear the preview device overlay's rounded corner. */
+	UE_API FMargin GetViewportInfoOverlayPadding() const;
 	/**
 	 * Called when the maximize command is executed                   
 	 */

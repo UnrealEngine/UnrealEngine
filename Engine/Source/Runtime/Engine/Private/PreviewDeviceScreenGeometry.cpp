@@ -74,13 +74,50 @@ bool ParsePreviewDeviceGeometryJson(const FString& JsonPath, FPreviewDeviceScree
 	return true;
 }
 
+int32 ComputePreviewDeviceRotationSteps(const FPreviewDeviceScreenGeometry& Geometry, int32 TargetOrientation)
+{
+	const int32 RecordedOrientation = Geometry.ResolutionY >= Geometry.ResolutionX ? 1 : 0;
+	return ((TargetOrientation - RecordedOrientation) % 4 + 4) % 4;
+}
+
+FPreviewDeviceScreenPlacement ComputePreviewDeviceScreenPlacement(const FPreviewDeviceScreenGeometry& Geometry, int32 TargetOrientation, float ScreenAspect, FVector2f DeviceOverlayLocalSize)
+{
+	FPreviewDeviceScreenPlacement Placement;
+	Placement.RotationSteps = ComputePreviewDeviceRotationSteps(Geometry, TargetOrientation);
+	if (!Geometry.IsSet() || DeviceOverlayLocalSize.X <= 0.0f || DeviceOverlayLocalSize.Y <= 0.0f)
+	{
+		return Placement;
+	}
+
+	Placement.Size = DeviceOverlayLocalSize;
+	if (ScreenAspect > 0.0f)
+	{
+		float RectW = DeviceOverlayLocalSize.X;
+		float RectH = RectW / ScreenAspect;
+		if (RectH > DeviceOverlayLocalSize.Y)
+		{
+			RectH = DeviceOverlayLocalSize.Y;
+			RectW = RectH * ScreenAspect;
+		}
+		Placement.Size = FVector2f(RectW, RectH);
+		Placement.Origin = (DeviceOverlayLocalSize - Placement.Size) * 0.5f;
+	}
+
+	// Odd rotations swap which device axis maps to each screen axis.
+	const float GeomW = (float)Geometry.ResolutionX;
+	const float GeomH = (float)Geometry.ResolutionY;
+	const bool bOddRotation = (Placement.RotationSteps & 1) != 0;
+	Placement.ScaleX = Placement.Size.X / (bOddRotation ? GeomH : GeomW);
+	Placement.ScaleY = Placement.Size.Y / (bOddRotation ? GeomW : GeomH);
+	return Placement;
+}
+
 FMargin ComputePreviewDeviceSafeZoneMargin(const FPreviewDeviceScreenGeometry& Geometry, int32 TargetOrientation)
 {
 	// Slate consumes the custom safe zone as inset = ratio * containerSize / 2, hence the 2x fractions.
 	FMargin SafeZone(2.0f * Geometry.InsetsLeft, 2.0f * Geometry.InsetsTop, 2.0f * Geometry.InsetsRight, 2.0f * Geometry.InsetsBottom);
 
-	const int32 RecordedOrientation = Geometry.ResolutionY >= Geometry.ResolutionX ? 1 : 0;
-	const int32 RotationSteps = ((TargetOrientation - RecordedOrientation) % 4 + 4) % 4;
+	const int32 RotationSteps = ComputePreviewDeviceRotationSteps(Geometry, TargetOrientation);
 	for (int32 Step = 0; Step < RotationSteps; ++Step)
 	{
 		SafeZone = FMargin(SafeZone.Bottom, SafeZone.Left, SafeZone.Top, SafeZone.Right);
@@ -89,6 +126,37 @@ FMargin ComputePreviewDeviceSafeZoneMargin(const FPreviewDeviceScreenGeometry& G
 }
 
 #if WITH_EDITOR
+FMargin ComputePreviewDeviceOverlayContentMargin(const FPreviewDeviceScreenGeometry& Geometry, int32 TargetOrientation, float ScreenAspect, FVector2f DeviceOverlayLocalSize)
+{
+	if (!Geometry.IsSet() || DeviceOverlayLocalSize.X <= 0.0f || DeviceOverlayLocalSize.Y <= 0.0f)
+	{
+		return FMargin(0.0f);
+	}
+
+	const FPreviewDeviceScreenPlacement Placement = ComputePreviewDeviceScreenPlacement(Geometry, TargetOrientation, ScreenAspect, DeviceOverlayLocalSize);
+
+	// Each quarter turn advances a corner one slot along the enum's clockwise order.
+	float ScreenCornerRadius[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
+	for (const FPreviewDeviceScreenGeometry::FRoundedCorner& Corner : Geometry.RoundedCorners)
+	{
+		const int32 ScreenCorner = ((int32)Corner.Position + Placement.RotationSteps) % 4;
+		ScreenCornerRadius[ScreenCorner] = FMath::Max(ScreenCornerRadius[ScreenCorner], Corner.Radius);
+	}
+
+	const float TopLeft = ScreenCornerRadius[(int32)EPreviewDeviceCornerPosition::TopLeft];
+	const float TopRight = ScreenCornerRadius[(int32)EPreviewDeviceCornerPosition::TopRight];
+	const float BottomRight = ScreenCornerRadius[(int32)EPreviewDeviceCornerPosition::BottomRight];
+	const float BottomLeft = ScreenCornerRadius[(int32)EPreviewDeviceCornerPosition::BottomLeft];
+
+	// A rect cornered on a quarter-circle clears the arc at this fraction of the radius.
+	constexpr float ArcClearance = 1.0f - UE_INV_SQRT_2;
+	return FMargin(
+		Placement.Origin.X + ArcClearance * FMath::Max(TopLeft, BottomLeft) * Placement.ScaleX,
+		Placement.Origin.Y + ArcClearance * FMath::Max(TopLeft, TopRight) * Placement.ScaleY,
+		(DeviceOverlayLocalSize.X - (Placement.Origin.X + Placement.Size.X)) + ArcClearance * FMath::Max(TopRight, BottomRight) * Placement.ScaleX,
+		(DeviceOverlayLocalSize.Y - (Placement.Origin.Y + Placement.Size.Y)) + ArcClearance * FMath::Max(BottomLeft, BottomRight) * Placement.ScaleY);
+}
+
 bool ResolvePreviewDeviceScreenGeometry(const FString& JsonPath, IDeviceProfileSelectorModule& DPSelector, const FString& DeviceProfileName, bool bLandscape, FPreviewDeviceScreenGeometry& OutGeometry)
 {
 	if (!ParsePreviewDeviceGeometryJson(JsonPath, OutGeometry) || !OutGeometry.IsSet())
