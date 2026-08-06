@@ -173,6 +173,10 @@ static void EngineLoop(FModelInterface* ModelInterface)
 	const float IdealFrameTime = 1.0f / 60;
 	const float BackgroundFrameTime = 1.0f / 4;
 
+	// SubmitTool never calls FEngineLoop::Init()/Exit(), so nothing else sets GIsRunning.
+	// UExternalRpcRegistry strands inbound RPCs until it goes true.
+	GIsRunning = true;
+
 	// Loop the engine
 	while (!IsEngineExitRequested())
 	{
@@ -206,6 +210,8 @@ static void EngineLoop(FModelInterface* ModelInterface)
 
 		GFrameCounter++;
 	}
+
+	GIsRunning = false;
 }
 
 int RunSubmitTool(const TCHAR* CommandLine)
