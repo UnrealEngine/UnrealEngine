@@ -23,6 +23,9 @@ namespace UE::Analytics::Streaming
 	// Tuning cvars
 	// -----------------------------------------------------------------------------------------------------------
 
+	/**
+	 * Module owned, not refcounted: CVarStreamingAnalyticsEnabled is the authority so hotfixes can gate sampling.
+	 */
 	static FDelegateHandle GStreamingAnalyticsHookHandle;
 
 	static void OnStreamingAnalyticsEnabledChanged(IConsoleVariable* Var)
@@ -31,22 +34,17 @@ namespace UE::Analytics::Streaming
 
 		if (Var->GetInt() != 0)
 		{
-			if (!GStreamingAnalyticsHookHandle.IsValid())
-			{
-				GStreamingAnalyticsHookHandle = RegisterStreamingQualityStatsHook();
-			}
+			RegisterStreamingQualityStatsHook();
 		}
 		else
 		{
-			UnregisterStreamingQualityStatsHook(GStreamingAnalyticsHookHandle);
-			
-			for (int32 SlotIndex = 0; SlotIndex < GNumStreamingQualitySlots; ++SlotIndex)
-			{
-				ResetStreamingQualityStats(static_cast<EStreamingQualitySlot>(SlotIndex));
-			}
+			UnregisterStreamingQualityStatsHook();
 		}
 	}
-	
+
+	/**
+	 * Note: The callback method here is essential for supporting a hotfix path to control sampling and the delegate registration.
+	 */
 	static TAutoConsoleVariable<int32> CVarStreamingAnalyticsEnabled(
 		TEXT("Analytics.Streaming.Enabled"),
 		0,
@@ -125,7 +123,9 @@ namespace UE::Analytics::Streaming
 
 	static FORCEINLINE bool IsValidSlot(EStreamingQualitySlot Slot)
 	{
-		return static_cast<int32>(Slot) < GNumStreamingQualitySlots;
+		int32 SlotIndex = static_cast<int32>(Slot);
+
+		return SlotIndex < GNumStreamingQualitySlots && SlotIndex >= 0;
 	}
 
 	// -------------------------------------------------------------------------------------------------------
@@ -362,17 +362,29 @@ namespace UE::Analytics::Streaming
 		}
 	}
 
-	FDelegateHandle RegisterStreamingQualityStatsHook()
+	void RegisterStreamingQualityStatsHook()
 	{
-		return FRenderAssetStreamingDelegates::OnStreamingStatsGathered.AddStatic(&OnRenderAssetStreamingStatsGathered);
+		check(IsInGameThread());
+
+		if (!GStreamingAnalyticsHookHandle.IsValid())
+		{
+			GStreamingAnalyticsHookHandle = FRenderAssetStreamingDelegates::OnStreamingStatsGathered.AddStatic(&OnRenderAssetStreamingStatsGathered);
+		}
 	}
 
-	void UnregisterStreamingQualityStatsHook(FDelegateHandle& Handle)
+	void UnregisterStreamingQualityStatsHook()
 	{
-		if (Handle.IsValid())
+		check(IsInGameThread());
+
+		if (GStreamingAnalyticsHookHandle.IsValid())
 		{
-			FRenderAssetStreamingDelegates::OnStreamingStatsGathered.Remove(Handle);
-			Handle.Reset();
+			FRenderAssetStreamingDelegates::OnStreamingStatsGathered.Remove(GStreamingAnalyticsHookHandle);
+			GStreamingAnalyticsHookHandle.Reset();
+			
+			for (int32 SlotIndex = 0; SlotIndex < GNumStreamingQualitySlots; ++SlotIndex)
+			{
+				ResetStreamingQualityStats(static_cast<EStreamingQualitySlot>(SlotIndex));
+			}
 		}
 	}
 } // namespace UE::Analytics::Streaming

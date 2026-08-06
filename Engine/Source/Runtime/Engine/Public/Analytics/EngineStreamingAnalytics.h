@@ -131,14 +131,15 @@ namespace UE::Analytics::Streaming
 	ENGINE_API void ResetStreamingQualityStats(EStreamingQualitySlot Slot);
 
 	/**
-	 * Binds the residency fold to FRenderAssetStreamingDelegates::OnStreamingStatsGathered. Call from the game thread. 
-	 * Registering does not itself enable anything: Analytics.Streaming.Enabled still gates the sampler.
-	 * @return The DelegateHandle to use for tracking & unregistration.
+	 * Binds the residency fold to FRenderAssetStreamingDelegates::OnStreamingStatsGathered. Call from the game thread.
+	 * Registering does not itself enable sampling; Analytics.Streaming.Enabled still gates the sampler.
+	 * Idempotent - the binding is module owned, so repeat calls cannot double bind.
 	 */
-	ENGINE_API FDelegateHandle RegisterStreamingQualityStatsHook();
+	ENGINE_API void RegisterStreamingQualityStatsHook();
 
 	/**
-	 * Unregisters the RegisterStreamingQualityStatsHook and invalidates the handle (idempotent).
+	 * Unregisters the RegisterStreamingQualityStatsHook (idempotent). Call from the game thread.
+	 * Unregistration will signal the underlying stats to reset upon sampling restart.
 	 */
-	ENGINE_API void UnregisterStreamingQualityStatsHook(FDelegateHandle& Handle);
+	ENGINE_API void UnregisterStreamingQualityStatsHook();
 } // namespace UE::Analytics::Streaming
