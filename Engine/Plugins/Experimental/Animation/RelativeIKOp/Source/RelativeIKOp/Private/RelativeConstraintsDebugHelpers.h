@@ -15,16 +15,23 @@ struct FRelativeBodyGraphData;
 struct FRelativeConstraintSolveResult;
 struct FSolverNodeConstraint;
 
-// TODO: Get types into WITH_EDITOR block once arg dependencies are fixed
+#if WITH_EDITOR
+
 // Component-space vert positions for one constraint pair — used for both source and target sides.
 struct FDebugConstraintVerts
 {
+	// Basic (A/B) target mapping
 	FVector PosA_A = FVector::ZeroVector;
 	FVector PosB_B = FVector::ZeroVector;
-	double Weight = 0.0;
-	bool bFullPos = false;
+	// Retarget (A_B/B_A) mapping
 	FVector PosA_B = FVector::ZeroVector;
 	FVector PosB_A = FVector::ZeroVector;
+	// Constraint base weight
+	double Weight = 0.0;
+	// Show full-quad spatial mapping
+	bool bFullPos = false;
+	// Baked or runtime constraint
+	bool bBaked = false;
 };
 
 // Retarget range and feasibility bounds for one edge-node
@@ -56,8 +63,6 @@ struct FDebugTargetSolveResult
 	TArray<FDebugEdgeContribution> Contributions;
 };
 
-#if WITH_EDITOR
-
 // Fill edge constraint debug vis data structures from extra debug fields in constraints
 void BuildConstraintDebugInfo(
 	TArray<FDebugConstraintVerts>& OutSourceConstraintVerts,
@@ -67,7 +72,8 @@ void BuildConstraintDebugInfo(
 	const TArray<FNodeTargetFrameData>& NodeFrameData,
 	const TArray<FTransform>& SourcePose,
 	const FPoseOverlay& TargetPose,
-	const TArray<FName>& FullRetargetBones);
+	const TArray<FName>& FullRetargetBones,
+	bool bBakedData);
 
 // Fill constraint pair space (feasibility) info
 void BuildSolverPairSpaceDebugInfo(
@@ -91,7 +97,8 @@ void DrawConstraintVerts(
 	FPrimitiveDrawInterface* PDI,
 	const FTransform& BaseTransform,
 	double Scale,
-	const TArray<FDebugConstraintVerts>& PairVerts);
+	const TArray<FDebugConstraintVerts>& PairVerts,
+	bool bShowAllPairs);
 
 // Draw constraint retarget range and feasibility bounds
 void DrawConstraintSpaces(

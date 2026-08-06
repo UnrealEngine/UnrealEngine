@@ -4,14 +4,13 @@
 #include "PoseOverlay.h"
 #include "RelativeBodyAnimAttributes.h"
 #include "RelativeBodyNotifyDataHelper.h"
-#include "RelativeBodyTransform.h"
+#include "RelativeBodyVolumeDebugHelpers.h"
 #include "RelativeConstraintsDebugHelpers.h"
 #include "RelativeConstraintTypes.h"
 #include "RelativeEffectorTypes.h"
 #include "RelativePinTypes.h"
 #include "Retargeter/IKRetargetOps.h"
 #include "Retargeter/RetargetOps/PinBoneOp.h"
-#include "Eigen/Dense"
 
 #include "RelativeIKOp.generated.h"
 
@@ -40,9 +39,17 @@ struct FIKRetargetRelativeIKOpSettings : public FIKRetargetOpSettingsBase
 	UE_API virtual USkeleton* GetSkeleton(const FName InPropertyName) override;
 #endif //WITH_EDITOR
 
+	// Source physics asset for retargeting relative body pair vertices
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Body Volumes", meta=(ReinitializeOnEdit))
+	TObjectPtr<UPhysicsAsset> SourcePhysicsAssetOverride;
+	
 	// Target mesh physics asset for retargeting relative body pair vertices
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Physics", meta=(ReinitializeOnEdit))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Body Volumes", meta=(ReinitializeOnEdit))
 	TObjectPtr<UPhysicsAsset> TargetPhysicsAssetOverride;
+	
+	// Target mesh physics asset for Intersect push out
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Body Volumes", meta=(ReinitializeOnEdit))
+	TObjectPtr<UPhysicsAsset> IntersectPhysicsAssetOverride;
 
 	// TODO: Remove body mapping
 	// Physics body source -> target name mapping 
@@ -163,11 +170,6 @@ struct FIKRetargetRelativeIKOpSettings : public FIKRetargetOpSettingsBase
 	// Enable collision push out for IK Goals and attach (pin) bones
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Intersection")
 	bool bEnableIntersectPushOut = true;
-	
-	// FIXME: I don't think we need reinit for this one
-	// Target mesh physics asset for Intersect push out
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Intersection", meta=(ReinitializeOnEdit))
-	TObjectPtr<UPhysicsAsset> IntersectPhysicsAssetOverride;
 
 	// TODO: Move to average delta-dir approach?
 	// Iteration count for the intersect push-out loop
@@ -203,7 +205,7 @@ struct FIKRetargetRelativeIKOpSettings : public FIKRetargetOpSettingsBase
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Debug")
 	bool bDebugDrawRetargetVertAverages = false;
 
-	// Display source and target bodies (baked: physics-asset shapes; runtime: effector/tracking volumes)
+	// Display source and target volume bodies for baked/runtime data
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Debug")
 	bool bDebugDrawPhysicsBodies = false;
 
@@ -348,16 +350,6 @@ private:
 		double Weight;
 	};
 
-	// Debug physics body info
-	struct FDebugDrawBodyInfo
-	{
-		FName BodyName;
-		FVector Scale;
-		FTransform BoneTfm;
-		FTransform RetargetTfm = FTransform::Identity;
-		FRelativeBodyVolumeShape Shape;
-	};
-
 	struct FDebugBodyTfmInfo
 	{
 		FVector Center;
@@ -385,23 +377,9 @@ private:
 		TArray<FDebugConstraintSpace> PairRetargetInfo;
 		// Final goal (or post-solve) points with contributions
 		TArray<FDebugTargetSolveResult> TargetGoals;
-
-		TArray<FName> TargetDomainBones;
 	};
-	
-	void DebugDrawBodies(FPrimitiveDrawInterface* InPDI, const FTransform& BaseTransform, double Scale, const TArray<FDebugDrawBodyInfo>& Bodies, bool bSourceSideDraw) const;
-	void DrawDebugVolumeBody(FPrimitiveDrawInterface* InPDI, const FTransform& ParentTransform, const FVector& Scale, const FRelativeBodyVolumeShape& Shape, const FLinearColor& Color) const;
-	void DebugDrawBodyCoords(FPrimitiveDrawInterface* InPDI, const FTransform& BaseTransform, double Scale, const TArray<FDebugBodyTfmInfo>& BodyTfms) const;
 
-	// Shape-generic volume wireframe draw
-	static void DrawOrientedVolume(
-		FPrimitiveDrawInterface* InPDI,
-		const FVector& BodyScale,
-		const FTransform& BodyFrame,
-		const FRelativeBodyVolumeShape& Shape,
-		const FLinearColor& InColor,
-		uint8 InDepthPriority,
-		float InThickness);
+	void DebugDrawBodyCoords(FPrimitiveDrawInterface* InPDI, const FTransform& BaseTransform, double Scale, const TArray<FDebugBodyTfmInfo>& BodyTfms) const;
 
 	void UpdateDebugInfo(
 		const FRelativeBodyGraphData& GraphData,

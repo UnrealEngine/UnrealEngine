@@ -2,9 +2,9 @@
 
 #include "RelativeIKOp.h"
 
-#include "IKRigDebugRendering.h"
 #include "PhysicsBodyHelpers.h"
 #include "RelativeBodyPhysicsHelpers.h"
+#include "RelativeBodyTransform.h"
 #include "RelativeBodyVolumeHelpers.h"
 #include "RelativeConstraintSolver.h"
 #include "RelativePinHelpers.h"
@@ -899,10 +899,13 @@ void FIKRetargetRelativeIKOp::SetupRelativeIKTargets(const FRelativeBodyGraphDat
 	EffectPairs.Reserve(NumEdgeNodes);
 	for (int32 EdgeNodeIdx=0; EdgeNodeIdx < NumEdgeNodes; ++EdgeNodeIdx)
 	{
-		int32 NodeIdx = GraphData.EdgeNodes[EdgeNodeIdx].NodeIndex;
+		const int32 OtherEdgeNodeIdx = EdgeNodeIdx ^ 0x01;
 		
-		// Don't add zero-weight nodes to target effects
-		if (FMath::IsNearlyZero(NodeFrameData[NodeIdx].Weight))
+		const int32 NodeIdx = GraphData.EdgeNodes[EdgeNodeIdx].NodeIndex;
+		const int32 OtherNodeIdx = GraphData.EdgeNodes[OtherEdgeNodeIdx].NodeIndex;
+		
+		// Don't add zero-weight nodes to target effects (should never get here for NodeIdx realistically)
+		if (FMath::IsNearlyZero(NodeFrameData[NodeIdx].Weight) || FMath::IsNearlyZero(NodeFrameData[OtherNodeIdx].Weight))
 		{
 			continue;
 		}
@@ -1471,19 +1474,17 @@ void FIKRetargetRelativeIKOp::DebugDraw(
 	if (Settings.bDebugDrawBodyPairs)
 	{
 		// Draw Source body pairs
-		DrawConstraintVerts(InPDI, InSourceTransform, 1.0, DebugDrawInfo.SourcePairVerts);
+		DrawConstraintVerts(InPDI, InSourceTransform, 1.0, DebugDrawInfo.SourcePairVerts, false);
 
 		// Draw target body pairs (Possibly with "full" retarget space display)
-		DrawConstraintVerts(InPDI, InComponentTransform, InComponentScale, DebugDrawInfo.TargetPairVerts);
+		DrawConstraintVerts(InPDI, InComponentTransform, InComponentScale, DebugDrawInfo.TargetPairVerts, false);
 	}
 	
 	if (Settings.bDebugDrawPhysicsBodies)
 	{
-		// Baked mode has no real source-side geometry — SourceBodyInfo's shape/draw is a proportional
-		// placeholder borrowed from the target body (see DebugDrawBodies). Runtime mode draws real
-		// SourceVolume/TargetVolume shapes on both sides.
-		DebugDrawBodies(InPDI, InSourceTransform, 1.0, DebugDrawInfo.SourceBodyInfo, true);
-		DebugDrawBodies(InPDI, InComponentTransform, InComponentScale, DebugDrawInfo.TargetBodyInfo, false);
+		// Draw body volumes
+		DebugDrawBodies(InPDI, InSourceTransform, 1.0, DebugDrawInfo.SourceBodyInfo, bUseBakedData);
+		DebugDrawBodies(InPDI, InComponentTransform, InComponentScale, DebugDrawInfo.TargetBodyInfo, bUseBakedData);
 	}
 	
 	if (Settings.bDebugDrawBodyTransforms)
@@ -1505,157 +1506,6 @@ void FIKRetargetRelativeIKOp::DebugDraw(
 	}
 }
 
-void FIKRetargetRelativeIKOp::DebugDrawBodies(FPrimitiveDrawInterface* InPDI, const FTransform& BaseTransform, double Scale, const TArray<FDebugDrawBodyInfo>& Bodies, bool bSourceSideDraw) const
-{
-	for (const FDebugDrawBodyInfo& BodyInfo : Bodies)
-	{
-		// "Target domain" membership is always keyed by the target-side bone name
-		const FName DomainCheckName = bSourceSideDraw ? ApplyBodyMap(BodyInfo.BodyName) : BodyInfo.BodyName;
-
-		FTransform RetargetNoScale = BodyInfo.RetargetTfm;
-		RetargetNoScale.RemoveScaling();
-		FTransform CompTfm = RetargetNoScale * BodyInfo.BoneTfm * BaseTransform;
-
-		const FLinearColor Color = DebugDrawInfo.TargetDomainBones.Contains(DomainCheckName) ? FLinearColor::Black : FLinearColor::Gray;
-		DrawDebugVolumeBody(InPDI, CompTfm, Scale * BodyInfo.Scale, BodyInfo.Shape, Color);
-	}
-}
-
-void FIKRetargetRelativeIKOp::DrawDebugVolumeBody(FPrimitiveDrawInterface* InPDI, const FTransform& ParentTransform, const FVector& Scale, const FRelativeBodyVolumeShape& Shape, const FLinearColor& Color) const
-{
-	const FVector AbsBodyScale = (ParentTransform.GetScale3D() * Scale).GetAbs();
-	FTransform ParentTransformNoScale(ParentTransform);
-	ParentTransformNoScale.RemoveScaling();
-	
-	const FTransform BodyFrame = FTransform(Shape.Rotation, Shape.Offset) * ParentTransformNoScale;
-	DrawOrientedVolume(InPDI, AbsBodyScale, BodyFrame, Shape, Color, SDPG_Foreground, 0.0f);
-}
-
-void FIKRetargetRelativeIKOp::DrawOrientedVolume(
-	FPrimitiveDrawInterface* InPDI,
-	const FVector& BodyScale,
-	const FTransform& BodyFrame,
-	const FRelativeBodyVolumeShape& Shape,
-	const FLinearColor& InColor,
-	uint8 InDepthPriority,
-	float InThickness)
-{
-	const FVector Center = BodyFrame.GetLocation();
-	const FVector UnitX = BodyFrame.GetUnitAxis(EAxis::X);
-	const FVector UnitY = BodyFrame.GetUnitAxis(EAxis::Y);
-	const FVector UnitZ = BodyFrame.GetUnitAxis(EAxis::Z);
-
-	const FVector HalfExtents = Shape.Radius * BodyScale;
-	
-	constexpr int32 NumSegments = 32;
-	constexpr double AngleStep = 2.0 * PI / NumSegments;
-	constexpr int32 HalfSegments = NumSegments / 2;
-	constexpr double HalfAngleStep = PI / HalfSegments;
-
-	// Draws a full elliptic ring centered at RingCenter in the plane spanned by A and B
-	auto DrawEllipseRingAt = [&](const FVector& RingCenter, const FVector& InA, double InRadiusA, const FVector& InB, double InRadiusB)
-	{
-		FVector Prev = RingCenter + InA * InRadiusA;
-		for (int32 i = 1; i <= NumSegments; ++i)
-		{
-			const double Angle = i * AngleStep;
-			const FVector Curr = RingCenter + InA * (InRadiusA * FMath::Cos(Angle)) + InB * (InRadiusB * FMath::Sin(Angle));
-			InPDI->DrawLine(Prev, Curr, InColor, InDepthPriority, InThickness);
-			Prev = Curr;
-		}
-	};
-
-	// Draws a half-ring (hemisphere profile) from 0 to PI in the plane of AxisAlong × AxisLateral
-	// AxisAlong points outward (away from center), AxisLateral is perpendicular
-	auto DrawHalfRing = [&](const FVector& ArcCenter, const FVector& AxisAlong, const FVector& AxisLateral, double Radius)
-	{
-		FVector Prev = ArcCenter + AxisLateral * Radius;
-		for (int32 i = 1; i <= HalfSegments; ++i)
-		{
-			const double Angle = i * HalfAngleStep;
-			const FVector Curr = ArcCenter + AxisLateral * (Radius * FMath::Cos(Angle)) + AxisAlong * (Radius * FMath::Sin(Angle));
-			InPDI->DrawLine(Prev, Curr, InColor, InDepthPriority, InThickness);
-			Prev = Curr;
-		}
-	};
-
-	// 4 connecting lines between two cap centers at ±AxisX*Radius, ±AxisY*Radius
-	auto DrawConnectingLines = [&](const FVector& CapA, const FVector& CapB, const FVector& AxisX, const FVector AxisY, double Radius)
-	{
-		const FVector Offsets[4] = {
-			AxisX * Radius,
-			-AxisX * Radius,
-			AxisY * Radius,
-			-AxisY * Radius,
-		};
-		for (const FVector& Off : Offsets)
-		{
-			InPDI->DrawLine(CapA + Off, CapB + Off, InColor, InDepthPriority, InThickness);
-		}
-	};
-
-	// Half-ellipse arc: draws from -InA*RadiusA through +InB*RadiusB to +InA*RadiusA (the dome profile)
-	auto DrawHalfEllipseRing = [&](const FVector& ArcCenter, const FVector& InA, double InRadiusA,
-		const FVector& InB, double InRadiusB)
-	{
-		FVector Prev = ArcCenter - InA * InRadiusA; // start at -A (equator edge)
-		for (int32 i = 1; i <= HalfSegments; ++i)
-		{
-			const double Angle = -PI * 0.5 + i * HalfAngleStep; // -PI/2 to +PI/2
-			const FVector Curr = ArcCenter + InA * (InRadiusA * FMath::Sin(Angle)) + InB * (InRadiusB * FMath::Cos(Angle));
-			InPDI->DrawLine(Prev, Curr, InColor, InDepthPriority, InThickness);
-			Prev = Curr;
-		}
-	};
-
-	const ERelativeBodyVolumeShapeType ShapeType = Shape.ShapeType;
-	if (ShapeType == ERelativeBodyVolumeShapeType::HalfEllipsoid)
-	{
-		// Full equator ring (flat face outline) in XY plane
-		DrawEllipseRingAt(Center, UnitX, HalfExtents.X, UnitY, HalfExtents.Y);
-		// Dome half-arcs in XZ and YZ planes (dome faces +Z)
-		DrawHalfEllipseRing(Center, UnitX, HalfExtents.X, UnitZ, HalfExtents.Z);
-		DrawHalfEllipseRing(Center, UnitY, HalfExtents.Y, UnitZ, HalfExtents.Z);
-	}
-	else if (ShapeType == ERelativeBodyVolumeShapeType::Ellipsoid)
-	{
-		DrawEllipseRingAt(Center, UnitX, HalfExtents.X, UnitY, HalfExtents.Y);
-		DrawEllipseRingAt(Center, UnitX, HalfExtents.X, UnitZ, HalfExtents.Z);
-		DrawEllipseRingAt(Center, UnitY, HalfExtents.Y, UnitZ, HalfExtents.Z);
-	}
-	else if (ShapeType == ERelativeBodyVolumeShapeType::Capsule)
-	{
-		const double HalfLen = HalfExtents.Z;
-		const double Radius = HalfExtents.X;
-		const FVector CapA = Center + UnitZ * HalfLen;   // +Z cap
-		const FVector CapB = Center - UnitZ * HalfLen;   // -Z cap
-
-		// Circles at each cap
-		DrawEllipseRingAt(CapA, UnitX, Radius, UnitY, Radius);
-		DrawEllipseRingAt(CapB, UnitX, Radius, UnitY, Radius);
-		// Connecting lines
-		DrawConnectingLines(CapA, CapB, UnitX, UnitY, Radius);
-		// Hemisphere arcs at +Z cap (outward = +Z)
-		DrawHalfRing(CapA, UnitZ, UnitX, Radius);
-		DrawHalfRing(CapA, UnitZ, UnitY, Radius);
-		// Hemisphere arcs at -Z cap (outward = -Z)
-		DrawHalfRing(CapB, -UnitZ, UnitX, Radius);
-		DrawHalfRing(CapB, -UnitZ, UnitY, Radius);
-	}
-	else if (ShapeType == ERelativeBodyVolumeShapeType::Sphere)
-	{
-		const double Radius = FMath::Max3(HalfExtents.X, HalfExtents.Y, HalfExtents.Z);
-		DrawEllipseRingAt(Center, UnitX, Radius, UnitY, Radius);
-		DrawEllipseRingAt(Center, UnitX, Radius, UnitZ, Radius);
-		DrawEllipseRingAt(Center, UnitY, Radius, UnitZ, Radius);
-	}
-	else // Box (default)
-	{
-		DrawOrientedWireBox(InPDI, Center, UnitX, UnitY, UnitZ,HalfExtents, InColor, InDepthPriority, InThickness);
-	}
-}
-
-
 void FIKRetargetRelativeIKOp::DebugDrawBodyCoords(FPrimitiveDrawInterface* InPDI, const FTransform& BaseTransform, double Scale, const TArray<FDebugBodyTfmInfo>& BodyTfms) const
 {
 	// Stop scale from making coords too large
@@ -1675,14 +1525,6 @@ void FIKRetargetRelativeIKOp::DebugDrawBodyCoords(FPrimitiveDrawInterface* InPDI
 		InPDI->DrawLine(StartV, CoordY, FLinearColor::Green, SDPG_Foreground, CoordThickness);
 		InPDI->DrawLine(StartV, CoordZ, FLinearColor::Blue, SDPG_Foreground, CoordThickness);
 	}
-}
-
-void RetargetVolumeTargetSourceTfm(FTransform& OutRetargetTfm, FVector& OutRetargetScale, FTransform SourceTfm, FTransform TargetTfm)
-{
-	OutRetargetScale = SourceTfm.GetScale3D() / TargetTfm.GetScale3D();
-	SourceTfm.RemoveScaling();
-	TargetTfm.RemoveScaling();
-	OutRetargetTfm = TargetTfm.Inverse() * SourceTfm;
 }
 
 void FIKRetargetRelativeIKOp::UpdateDebugInfo(
@@ -1725,23 +1567,15 @@ void FIKRetargetRelativeIKOp::UpdateDebugInfo(
 		NodeFrameData,
 		SourcePose,
 		OutPoseOverlay,
-		Settings.DebugFullRetargetPairBones);
-
-	DebugDrawInfo.TargetDomainBones.Reset(GraphData.Nodes.Num());
-	for (int NodeIdx=0; NodeIdx < GraphData.Nodes.Num(); ++NodeIdx)
-	{
-		if(NodeFrameData[NodeIdx].bIsFixed && !GraphData.Nodes[NodeIdx].bAttachBone)
-		{
-			FName DomainBody = ApplyBodyMap(GraphData.Nodes[NodeIdx].BoneName);
-			DebugDrawInfo.TargetDomainBones.AddUnique(DomainBody);
-		}
-	}
+		Settings.DebugFullRetargetPairBones,
+		bUseBakedData);
 
 	// Debug body volume (source/target) info
 	DebugDrawInfo.SourceBodyInfo.Reset(GraphData.Nodes.Num());
 	DebugDrawInfo.TargetBodyInfo.Reset(GraphData.Nodes.Num());
 	for (int NodeIdx = 0; NodeIdx < NodeFrameData.Num(); ++NodeIdx)
 	{
+		bool bIsFixed = NodeFrameData[NodeIdx].bIsFixed;
 		int SourceBoneIdx = NodeFrameData[NodeIdx].SourceSkelIndex;
 		int TargetBoneIdx = NodeFrameData[NodeIdx].TargetSkelIndex;
 		
@@ -1772,7 +1606,7 @@ void FIKRetargetRelativeIKOp::UpdateDebugInfo(
 			if (bResolvedShape)
 			{
 				// Need to apply source-scale to bodies since it's directly applied to translations only in source pose
-				DebugDrawInfo.SourceBodyInfo.Emplace(SourceBone, SourceScale*RetargetScale, SourcePose[SourceBoneIdx], RetargetTfm, SourceShape);
+				DebugDrawInfo.SourceBodyInfo.Emplace(SourceBone, SourceScale*RetargetScale, SourcePose[SourceBoneIdx], RetargetTfm, SourceShape, bIsFixed);
 			}
 		}
 
@@ -1794,7 +1628,7 @@ void FIKRetargetRelativeIKOp::UpdateDebugInfo(
 
 			if (bResolvedShape)
 			{
-				DebugDrawInfo.TargetBodyInfo.Emplace(TargetBone, FVector::OneVector, TargetTfm, FTransform::Identity, TargetShape);
+				DebugDrawInfo.TargetBodyInfo.Emplace(TargetBone, FVector::OneVector, TargetTfm, FTransform::Identity, TargetShape, bIsFixed);
 			}
 		}
 	}

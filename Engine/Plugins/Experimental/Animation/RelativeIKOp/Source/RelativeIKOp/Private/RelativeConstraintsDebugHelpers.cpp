@@ -9,6 +9,7 @@
 #include "PrimitiveDrawingUtils.h"
 #include "RelativeBodyAnimAttributes.h"
 #include "RelativeConstraintTypes.h"
+#include "Engine/EngineTypes.h"
 
 void BuildConstraintDebugInfo(
 	TArray<FDebugConstraintVerts>& OutSourceConstraintVerts,
@@ -18,7 +19,8 @@ void BuildConstraintDebugInfo(
 	const TArray<FNodeTargetFrameData>& NodeFrameData,
 	const TArray<FTransform>& SourcePose,
 	const FPoseOverlay& TargetPose,
-	const TArray<FName>& FullRetargetBones)
+	const TArray<FName>& FullRetargetBones,
+	bool bBakedData)
 {
 	const int32 NumEdges = GraphData.Edges.Num();
 	OutSourceConstraintVerts.Reset(NumEdges);
@@ -34,11 +36,6 @@ void BuildConstraintDebugInfo(
 
 		FDebugConstraintVerts& SrcVerts = OutSourceConstraintVerts.AddDefaulted_GetRef();
 		FDebugConstraintVerts& TgtVerts = OutTargetConstraintVerts.AddDefaulted_GetRef();
-
-		if (FMath::IsNearlyZero(ConstraintA.DbgBaseWeight))
-		{
-			continue;
-		}
 
 		const int32 SrcBoneIdxA = NodeFrameData[NodeIdxA].SourceSkelIndex;
 		const int32 SrcBoneIdxB = NodeFrameData[NodeIdxB].SourceSkelIndex;
@@ -59,10 +56,12 @@ void BuildConstraintDebugInfo(
 		SrcVerts.PosA_A = SrcTfmA.TransformPosition(ConstraintA.DbgSourcePosA_A);
 		SrcVerts.PosB_B = SrcTfmB.TransformPosition(ConstraintB.DbgSourcePosA_A);
 		SrcVerts.Weight = ConstraintA.DbgBaseWeight;
+		SrcVerts.bBaked = bBakedData;
 
 		TgtVerts.PosA_A = TgtTfmA.TransformPosition(ConstraintA.DbgTargetPosA_A);
 		TgtVerts.PosB_B = TgtTfmB.TransformPosition(ConstraintB.DbgTargetPosA_A);
 		TgtVerts.Weight = ConstraintA.DbgBaseWeight;
+		TgtVerts.bBaked = bBakedData;
 		
 		TgtVerts.bFullPos = bFullPos;
 		if (bFullPos)
@@ -177,34 +176,37 @@ void DrawConstraintVerts(
 	FPrimitiveDrawInterface* PDI,
 	const FTransform& BaseTransform,
 	double Scale,
-	const TArray<FDebugConstraintVerts>& PairVerts)
+	const TArray<FDebugConstraintVerts>& PairVerts,
+	bool bShowAllPairs)
 {
-	const float MarkerSize = FMath::Min(1.f, (float)Scale);
+	const FLinearColor ColorA_B = FLinearColor::Black;
+	const FLinearColor ColorB_A = FLinearColor::Yellow;
+	
+	const float MarkerSize = FMath::Min(1.0f, static_cast<float>(Scale));
 	for (const FDebugConstraintVerts& Pair : PairVerts)
 	{
-		const float Scalar = FMath::Clamp((float)Pair.Weight, 0.f, 1.f);
-		if (FMath::IsNearlyZero(Scalar))
+		const FLinearColor ColorA = (Pair.bBaked) ? FLinearColor::Blue : FLinearColor(0.0f, 1.0f, 0.6f);
+		const FLinearColor ColorB = (Pair.bBaked) ? FLinearColor::Red : FLinearColor(1.0f, 0.45f, 0.0f);
+		
+		const float ColorScale = (!bShowAllPairs) ? FMath::Clamp(static_cast<float>(Pair.Weight), 0.0f, 1.0f) : 1.0f;
+		if (FMath::IsNearlyZero(ColorScale))
 		{
 			continue;
 		}
 
 		const FTransform TfmA_A = FTransform(Pair.PosA_A) * BaseTransform;
 		const FTransform TfmB_B = FTransform(Pair.PosB_B) * BaseTransform;
-		if (TfmA_A.ContainsNaN() || TfmB_B.ContainsNaN())
-		{
-			continue;
-		}
 
-		IKRigDebugRendering::DrawWireCube(PDI, TfmA_A, FLinearColor::Blue * Scalar, MarkerSize, MarkerSize);
-		IKRigDebugRendering::DrawWireCube(PDI, TfmB_B, FLinearColor::Red * Scalar, MarkerSize, MarkerSize);
+		IKRigDebugRendering::DrawWireCube(PDI, TfmA_A, ColorA * ColorScale, MarkerSize, MarkerSize);
+		IKRigDebugRendering::DrawWireCube(PDI, TfmB_B, ColorB * ColorScale, MarkerSize, MarkerSize);
 
 		if (Pair.bFullPos)
 		{
 			const FTransform TfmA_B = FTransform(Pair.PosA_B) * BaseTransform;
 			const FTransform TfmB_A = FTransform(Pair.PosB_A) * BaseTransform;
 
-			IKRigDebugRendering::DrawWireCube(PDI, TfmA_B, FLinearColor::Black, MarkerSize, MarkerSize);
-			IKRigDebugRendering::DrawWireCube(PDI, TfmB_A, FLinearColor::Yellow, MarkerSize, MarkerSize);
+			IKRigDebugRendering::DrawWireCube(PDI, TfmA_B, ColorA_B, MarkerSize, MarkerSize);
+			IKRigDebugRendering::DrawWireCube(PDI, TfmB_A, ColorB_A, MarkerSize, MarkerSize);
 
 			DrawDashedLine(PDI, TfmA_A.GetLocation(), TfmB_A.GetLocation(), FLinearColor::Black, 1.f, SDPG_Foreground);
 			DrawDashedLine(PDI, TfmA_B.GetLocation(), TfmB_B.GetLocation(), FLinearColor::Black, 1.f, SDPG_Foreground);
@@ -213,7 +215,7 @@ void DrawConstraintVerts(
 		}
 		else
 		{
-			DrawDashedLine(PDI, TfmA_A.GetLocation(), TfmB_B.GetLocation(), FLinearColor::Black * Scalar, 1.f, SDPG_Foreground);
+			DrawDashedLine(PDI, TfmA_A.GetLocation(), TfmB_B.GetLocation(), FLinearColor::Black * ColorScale, 1.f, SDPG_Foreground);
 		}
 	}
 }

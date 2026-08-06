@@ -3,8 +3,10 @@
 
 #include "PoseOverlay.h"
 #include "RelativeBodyNotifyDataHelper.h"
+#include "RelativeBodyVolumeDebugHelpers.h"
 #include "RelativeConstraintsDebugHelpers.h"
 #include "RelativeConstraintTypes.h"
+#include "RelativeEffectorTypes.h"
 #include "RelativePinTypes.h"
 #include "Retargeter/IKRetargetOps.h"
 
@@ -16,7 +18,7 @@
 
 class UPhysicsAsset;
 
-USTRUCT(BlueprintType, meta = (DisplayName = "Relative Pelvic Motion Settings"))
+USTRUCT(BlueprintType, meta = (DisplayName = "Relative Pelvis Motion Settings"))
 struct FIKRetargetRelativePelvicMotionOpSettings
 	: public FIKRetargetOpSettingsBase
 {
@@ -37,6 +39,10 @@ struct FIKRetargetRelativePelvicMotionOpSettings
 	// Physics body source -> target name mapping
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Source Target Mapping", meta=(ReinitializeOnEdit))
 	TMap<FName,FName> BodyMapping;
+	
+	// Volumes to track for pelvic motion (pelvis must be included)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tracking Nodes", meta=(ReinitializeOnEdit, TitleProperty="Label"))
+	TArray<FRelativeBodyVolumeEntry> TrackingVolumes;
 
 	// Attach (prop) bones whose relationships can contribute to pelvic motion.
 	// NOTE: unlike relative ik, these bones are not pinned by the op.
@@ -104,7 +110,7 @@ struct FIKRetargetRelativePelvicMotionOpSettings
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Debug")
 	bool bDebugDrawRetargetVertAverages = false;
 
-	// Display source and target physics bodies for baked data
+	// Display source and target volume bodies for baked/runtime data
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Debug")
 	bool bDebugDrawPhysicsBodies = false;
 
@@ -125,7 +131,7 @@ struct FIKRetargetRelativePelvicMotionOpSettings
 	FName TargetPelvicBone_DEPRECATED = NAME_None;
 };
 
-USTRUCT(BlueprintType, meta = (DisplayName = "Relative Pelvic Motion"))
+USTRUCT(BlueprintType, meta = (DisplayName = "Relative Pelvis Motion"))
 struct FIKRetargetRelativePelvicMotionOp : public FIKRetargetOpBase
 {
 	GENERATED_BODY()
@@ -172,6 +178,8 @@ private:
 	
 	// Initialize static data required for bone-pinning per-frame, called from Initialize()
 	void InitializePinData(const FIKRetargetProcessor& Processor);
+	// Initialize runtime-based graph from tracking/pelvic volumes
+	void InitializeRuntimeGraph(const FIKRetargetProcessor& Processor);
 	
 	// Setup pin bone transforms for pins that are relative ik targets
 	void PreupdateTargetPins(FPoseOverlay& OutPoseOverlay, const FIKRetargetProcessor& Processor, const TArray<FTransform>& SourcePose);
@@ -180,23 +188,41 @@ private:
 	void UpdatePelvisTarget(TArray<FTransform>& OutTargetPose, const FIKRetargetProcessor& Processor, const FPoseOverlay& PoseOverlay, int32 TargetPelvisIdx);
 	
 	// Setup runtime data for pelvic pairs
-	void SetupNodeFrameData(const FIKRetargetProcessor& Processor, const TArray<FTransform>& SourcePose, const FPoseOverlay& PoseOverlay);
+	void SetupNodeFrameData(const FRelativeBodyGraphData& GraphData, const FIKRetargetProcessor& Processor, const TArray<FTransform>& SourcePose, const FPoseOverlay& PoseOverlay);
 	// Possibly reset node delta data
-	void SetupNodeDeltaData(const TArray<FTransform>& SourcePose);
+	void SetupNodeDeltaData(const FRelativeBodyGraphData& GraphData, const TArray<FTransform>& SourcePose);
 	
 	// Setup pelvis target data
-	void SetupRelativePelvicTarget(const FIKRetargetProcessor& Processor,  int32 TargetPelvisIdx);
+	void SetupRelativePelvicTarget(const FRelativeBodyGraphData& GraphData, const FIKRetargetProcessor& Processor,  int32 TargetPelvisIdx);
+	
+	// Compute runtime nearest (or approximation) for all graph edges
+	void ComputeRuntimePairData(FRelativeBodyFrameData& PairData, const FRelativeBodyGraphData& GraphData, const TArray<FTransform>& SourcePose, double SourceScale);
+	
+	// Apply (user) node weights
+	void ApplyNodeWeights(const FRelativeBodyGraphData& GraphData);
+	
+	// Get runtime volume entry from node index (just check it's not longer than list)
+	const FRelativeBodyVolumeEntry* GetRuntimeVolumeEntry(int32 NodeIdx) const;
+	
+	// Possibly drop weight on floor node if it's upside down
+	void VerifyFloorNode(const FRelativeBodyGraphData& GraphData);
+	// Get generalized floor data
+	void GetFloorData(FVector& OutFloorDir, FVector& OutFloorPoint) const;
+	// Project gravity
+	double GetGravityProjection(FVector& OutGravityDir, const FVector& FloorDir) const;
 	
 	// Apply Source/Target bone mapping
 	FName ApplyBodyMap(FName BodyName) const;
 	
 	// TODO: Delete these when we move to anim attribs
 	void LoadAttribsFromNotifyCache();
-	void AssignPelvisOffsetAnchors();
+	// Returns true if ANY anchors assigned/found
+	bool AssignPelvisOffsetAnchors();
 	void ResetNotifyCache();
 
 #if WITH_EDITOR
 	void UpdateDebugInfo(
+		const FRelativeBodyGraphData& GraphData,
 		double SourceScale,
 		const FIKRetargetProcessor& Processor,
 		const TArray<FTransform>& SourcePose,
@@ -204,13 +230,17 @@ private:
 		const TArray<FRelativeConstraintSolveResult>& SolveDeltas,
 		const TArray<FDebugConstraintSpace>& PairSpaces);
 	void ResetDebugInfo();
-	
+
 	// Used to hold all debug draw info for convenience
 	struct FDebugRelativePelvicDrawInfo
 	{
 		// Source/target vert pair info
 		TArray<FDebugConstraintVerts> SourcePairVerts;
 		TArray<FDebugConstraintVerts> TargetPairVerts;
+
+		// Body volume/physics info
+		TArray<FDebugDrawBodyInfo> SourceBodyInfo;
+		TArray<FDebugDrawBodyInfo> TargetBodyInfo;
 
 		// Debug info for retarget pairs
 		TArray<FDebugConstraintSpace> PairRetargetInfo;
@@ -239,9 +269,16 @@ private:
 	// Runtime data for (temporarily) pinning bones to check against pelvic motion
 	TArray<FRelativePinBoneData> CheckPinData;
 	
-	// Baked anim attribute graph/frame data
-	FRelativeBodyGraphData AttributeGraphData;
-	FRelativeBodyFrameData AttributeFrameData;
+	// Are we using baked data
+	bool bUseBakedData = false;
+	// Just store the floor index for easy access
+	int32 FloorNodeIndex = INDEX_NONE;
+	// Baked anim attribute graph/frame data (Loaded from animation annotation)
+	FRelativeBodyGraphData BakeGraphData;
+	FRelativeBodyFrameData BakeFrameData;
+	// Runtime anim attribute graph/frame data (Init/Run computed)
+	FRelativeBodyGraphData RuntimeGraphData;
+	FRelativeBodyFrameData RuntimeFrameData;
 	
 	// Copy-on-Write target data
 	FPoseOverlay TargetPoseOverlay;
