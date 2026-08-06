@@ -1742,6 +1742,674 @@
             Total time
             </summary>
         </member>
+        <member name="T:EpicGames.Horde.Artifacts.ArtifactBlockLayout">
+            <summary>
+            Naming convention for the top-level wrapper directory used inside a step-output
+            (temp-storage) artifact's content tree.
+            </summary>
+        </member>
+        <member name="F:EpicGames.Horde.Artifacts.ArtifactBlockLayout.BlockDirectoryPrefix">
+            <summary>
+            Prefix used for a block's wrapper directory name.
+            </summary>
+        </member>
+        <member name="M:EpicGames.Horde.Artifacts.ArtifactBlockLayout.GetBlockDirectoryName(System.String)">
+            <summary>
+            Gets the wrapper directory name used to store data for the given output block.
+            </summary>
+            <param name="blockName">Name of the output block, or empty/null for the default block.</param>
+        </member>
+        <member name="M:EpicGames.Horde.Artifacts.ArtifactBlockLayout.IsBlockDirectoryName(System.String)">
+            <summary>
+            Determines whether a directory name matches the block wrapper naming convention.
+            </summary>
+            <param name="name">Directory name to test.</param>
+        </member>
+        <member name="T:EpicGames.Horde.Artifacts.ArtifactId">
+            <summary>
+            Unique id for an artifact
+            </summary>
+            <param name="Id">Identifier for the artifact</param>
+        </member>
+        <member name="M:EpicGames.Horde.Artifacts.ArtifactId.#ctor(EpicGames.Horde.BinaryId)">
+            <summary>
+            Unique id for an artifact
+            </summary>
+            <param name="Id">Identifier for the artifact</param>
+        </member>
+        <member name="P:EpicGames.Horde.Artifacts.ArtifactId.Id">
+            <summary>Identifier for the artifact</summary>
+        </member>
+        <member name="M:EpicGames.Horde.Artifacts.ArtifactId.Parse(System.String)">
+            <inheritdoc cref="M:EpicGames.Horde.BinaryId.Parse(System.String)"/>
+        </member>
+        <member name="M:EpicGames.Horde.Artifacts.ArtifactId.ToString">
+            <inheritdoc/>
+        </member>
+        <member name="T:EpicGames.Horde.Artifacts.ArtifactIdConverter">
+            <summary>
+            Converter class to and from ObjectId values
+            </summary>
+        </member>
+        <member name="M:EpicGames.Horde.Artifacts.ArtifactIdConverter.FromBinaryId(EpicGames.Horde.BinaryId)">
+            <inheritdoc/>
+        </member>
+        <member name="M:EpicGames.Horde.Artifacts.ArtifactIdConverter.ToBinaryId(EpicGames.Horde.Artifacts.ArtifactId)">
+            <inheritdoc/>
+        </member>
+        <member name="T:EpicGames.Horde.Artifacts.CreateArtifactRequest">
+            <summary>
+            Creates a new artifact
+            </summary>
+            <param name="Name">Name of the artifact</param>
+            <param name="Type">Additional search keys tagged on the artifact</param>
+            <param name="Description">Description for the artifact</param>
+            <param name="StreamId">Stream to create the artifact for</param>
+            <param name="Keys">Keys used to identify the artifact</param>
+            <param name="Metadata">Metadata for the artifact</param>
+        </member>
+        <member name="M:EpicGames.Horde.Artifacts.CreateArtifactRequest.#ctor(EpicGames.Horde.Artifacts.ArtifactName,EpicGames.Horde.Artifacts.ArtifactType,System.String,System.Nullable{EpicGames.Horde.Streams.StreamId},System.Collections.Generic.List{System.String},System.Collections.Generic.List{System.String})">
+            <summary>
+            Creates a new artifact
+            </summary>
+            <param name="Name">Name of the artifact</param>
+            <param name="Type">Additional search keys tagged on the artifact</param>
+            <param name="Description">Description for the artifact</param>
+            <param name="StreamId">Stream to create the artifact for</param>
+            <param name="Keys">Keys used to identify the artifact</param>
+            <param name="Metadata">Metadata for the artifact</param>
+        </member>
+        <member name="P:EpicGames.Horde.Artifacts.CreateArtifactRequest.Name">
+            <summary>Name of the artifact</summary>
+        </member>
+        <member name="P:EpicGames.Horde.Artifacts.CreateArtifactRequest.Type">
+            <summary>Additional search keys tagged on the artifact</summary>
+        </member>
+        <member name="P:EpicGames.Horde.Artifacts.CreateArtifactRequest.Description">
+            <summary>Description for the artifact</summary>
+        </member>
+        <member name="P:EpicGames.Horde.Artifacts.CreateArtifactRequest.StreamId">
+            <summary>Stream to create the artifact for</summary>
+        </member>
+        <member name="P:EpicGames.Horde.Artifacts.CreateArtifactRequest.Keys">
+            <summary>Keys used to identify the artifact</summary>
+        </member>
+        <member name="P:EpicGames.Horde.Artifacts.CreateArtifactRequest.Metadata">
+            <summary>Metadata for the artifact</summary>
+        </member>
+        <member name="P:EpicGames.Horde.Artifacts.CreateArtifactRequest.Change">
+            <summary>
+            Legacy Perforce changelist number.
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.Artifacts.CreateArtifactRequest.CommitId">
+            <summary>
+            Commit for the new artifact
+            </summary>
+        </member>
+        <member name="T:EpicGames.Horde.Artifacts.CreateArtifactResponse">
+            <summary>
+            Information about a created artifact
+            </summary>
+            <param name="ArtifactId">Identifier for the new artifact</param>
+            <param name="CommitId">Resolved commit id for the artifact</param>
+            <param name="NamespaceId">Namespace that should be written to with artifact data</param>
+            <param name="RefName">Ref to write to</param>
+            <param name="PrevRefName">Ref for the artifact at the changelist prior to this one. Can be used to deduplicate against.</param>
+            <param name="Token">Token which can be used to upload blobs for the artifact, and read blobs from the previous artifact</param>
+        </member>
+        <member name="M:EpicGames.Horde.Artifacts.CreateArtifactResponse.#ctor(EpicGames.Horde.Artifacts.ArtifactId,EpicGames.Horde.Commits.CommitIdWithOrder,EpicGames.Horde.Storage.NamespaceId,EpicGames.Horde.Storage.RefName,System.Nullable{EpicGames.Horde.Storage.RefName},System.String)">
+            <summary>
+            Information about a created artifact
+            </summary>
+            <param name="ArtifactId">Identifier for the new artifact</param>
+            <param name="CommitId">Resolved commit id for the artifact</param>
+            <param name="NamespaceId">Namespace that should be written to with artifact data</param>
+            <param name="RefName">Ref to write to</param>
+            <param name="PrevRefName">Ref for the artifact at the changelist prior to this one. Can be used to deduplicate against.</param>
+            <param name="Token">Token which can be used to upload blobs for the artifact, and read blobs from the previous artifact</param>
+        </member>
+        <member name="P:EpicGames.Horde.Artifacts.CreateArtifactResponse.ArtifactId">
+            <summary>Identifier for the new artifact</summary>
+        </member>
+        <member name="P:EpicGames.Horde.Artifacts.CreateArtifactResponse.CommitId">
+            <summary>Resolved commit id for the artifact</summary>
+        </member>
+        <member name="P:EpicGames.Horde.Artifacts.CreateArtifactResponse.NamespaceId">
+            <summary>Namespace that should be written to with artifact data</summary>
+        </member>
+        <member name="P:EpicGames.Horde.Artifacts.CreateArtifactResponse.RefName">
+            <summary>Ref to write to</summary>
+        </member>
+        <member name="P:EpicGames.Horde.Artifacts.CreateArtifactResponse.PrevRefName">
+            <summary>Ref for the artifact at the changelist prior to this one. Can be used to deduplicate against.</summary>
+        </member>
+        <member name="P:EpicGames.Horde.Artifacts.CreateArtifactResponse.Token">
+            <summary>Token which can be used to upload blobs for the artifact, and read blobs from the previous artifact</summary>
+        </member>
+        <member name="T:EpicGames.Horde.Artifacts.DownloadArtifactFormat">
+            <summary>
+            Type of data to download for an artifact
+            </summary>
+        </member>
+        <member name="F:EpicGames.Horde.Artifacts.DownloadArtifactFormat.Zip">
+            <summary>
+            Download as a zip file
+            </summary>
+        </member>
+        <member name="F:EpicGames.Horde.Artifacts.DownloadArtifactFormat.Ugs">
+            <summary>
+            Download as a UGS link
+            </summary>
+        </member>
+        <member name="T:EpicGames.Horde.Artifacts.GetArtifactResponse">
+            <summary>
+            Describes an artifact
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.Artifacts.GetArtifactResponse.Id">
+            <inheritdoc cref="P:EpicGames.Horde.Artifacts.IArtifact.Id"/>
+        </member>
+        <member name="P:EpicGames.Horde.Artifacts.GetArtifactResponse.Name">
+            <inheritdoc cref="P:EpicGames.Horde.Artifacts.IArtifact.Name"/>
+        </member>
+        <member name="P:EpicGames.Horde.Artifacts.GetArtifactResponse.Type">
+            <inheritdoc cref="P:EpicGames.Horde.Artifacts.IArtifact.Type"/>
+        </member>
+        <member name="P:EpicGames.Horde.Artifacts.GetArtifactResponse.Description">
+            <inheritdoc cref="P:EpicGames.Horde.Artifacts.IArtifact.Description"/>
+        </member>
+        <member name="P:EpicGames.Horde.Artifacts.GetArtifactResponse.StreamId">
+            <inheritdoc cref="P:EpicGames.Horde.Artifacts.IArtifact.StreamId"/>
+        </member>
+        <member name="P:EpicGames.Horde.Artifacts.GetArtifactResponse.Change">
+            <summary>
+            Change number
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.Artifacts.GetArtifactResponse.CommitId">
+            <inheritdoc cref="P:EpicGames.Horde.Artifacts.IArtifact.CommitId"/>
+        </member>
+        <member name="P:EpicGames.Horde.Artifacts.GetArtifactResponse.Keys">
+            <inheritdoc cref="P:EpicGames.Horde.Artifacts.IArtifact.Keys"/>
+        </member>
+        <member name="P:EpicGames.Horde.Artifacts.GetArtifactResponse.Metadata">
+            <inheritdoc cref="P:EpicGames.Horde.Artifacts.IArtifact.Metadata"/>
+        </member>
+        <member name="P:EpicGames.Horde.Artifacts.GetArtifactResponse.NamespaceId">
+            <inheritdoc cref="P:EpicGames.Horde.Artifacts.IArtifact.NamespaceId"/>
+        </member>
+        <member name="P:EpicGames.Horde.Artifacts.GetArtifactResponse.RefName">
+            <inheritdoc cref="P:EpicGames.Horde.Artifacts.IArtifact.RefName"/>
+        </member>
+        <member name="P:EpicGames.Horde.Artifacts.GetArtifactResponse.CreatedAtUtc">
+            <inheritdoc cref="P:EpicGames.Horde.Artifacts.IArtifact.CreatedAtUtc"/>
+        </member>
+        <member name="M:EpicGames.Horde.Artifacts.GetArtifactResponse.#ctor">
+            <summary>
+            Default constructor
+            </summary>
+        </member>
+        <member name="M:EpicGames.Horde.Artifacts.GetArtifactResponse.#ctor(EpicGames.Horde.Artifacts.IArtifact)">
+            <summary>
+            Constructor
+            </summary>
+            <param name="artifact"></param>
+        </member>
+        <member name="T:EpicGames.Horde.Artifacts.FindArtifactsResponse">
+            <summary>
+            Result of an artifact search
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.Artifacts.FindArtifactsResponse.Artifacts">
+            <summary>
+            List of artifacts matching the search criteria
+            </summary>
+        </member>
+        <member name="T:EpicGames.Horde.Artifacts.GetArtifactFileEntryResponse">
+            <summary>
+            Describes a file within an artifact
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.Artifacts.GetArtifactFileEntryResponse.Name">
+            <summary>
+            Name of this file
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.Artifacts.GetArtifactFileEntryResponse.Length">
+            <summary>
+            Length of this entry
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.Artifacts.GetArtifactFileEntryResponse.Hash">
+            <summary>
+            Hash of the target node
+            </summary>
+        </member>
+        <member name="M:EpicGames.Horde.Artifacts.GetArtifactFileEntryResponse.#ctor(System.String,System.Int64,EpicGames.Core.IoHash)">
+            <summary>
+            Constructor
+            </summary>
+        </member>
+        <member name="T:EpicGames.Horde.Artifacts.GetArtifactDirectoryEntryResponse">
+            <summary>
+            Describes a file within an artifact
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.Artifacts.GetArtifactDirectoryEntryResponse.Name">
+            <summary>
+            Name of this file
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.Artifacts.GetArtifactDirectoryEntryResponse.Length">
+            <summary>
+            Length of this entry
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.Artifacts.GetArtifactDirectoryEntryResponse.Hash">
+            <summary>
+            Hash of the target node
+            </summary>
+        </member>
+        <member name="M:EpicGames.Horde.Artifacts.GetArtifactDirectoryEntryResponse.#ctor(System.String,System.Int64,EpicGames.Core.IoHash)">
+            <summary>
+            Constructor
+            </summary>
+        </member>
+        <member name="T:EpicGames.Horde.Artifacts.GetArtifactDirectoryResponse">
+            <summary>
+            Describes a directory within an artifact
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.Artifacts.GetArtifactDirectoryResponse.Directories">
+            <summary>
+            Names of sub-directories
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.Artifacts.GetArtifactDirectoryResponse.Files">
+            <summary>
+            Files within the directory
+            </summary>
+        </member>
+        <member name="T:EpicGames.Horde.Artifacts.CreateZipRequest">
+            <summary>
+            Request to create a zip file with artifact data
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.Artifacts.CreateZipRequest.Filter">
+            <summary>
+            Filter lines for the zip. Uses standard <see cref="T:EpicGames.Core.FileFilter"/> syntax.
+            </summary>
+        </member>
+        <member name="T:EpicGames.Horde.Artifacts.ArtifactName">
+            <summary>
+            Name of an artifact
+            </summary>
+            <param name="Id">The artifact type</param>
+        </member>
+        <member name="M:EpicGames.Horde.Artifacts.ArtifactName.#ctor(EpicGames.Horde.StringId)">
+            <summary>
+            Name of an artifact
+            </summary>
+            <param name="Id">The artifact type</param>
+        </member>
+        <member name="P:EpicGames.Horde.Artifacts.ArtifactName.Id">
+            <summary>The artifact type</summary>
+        </member>
+        <member name="M:EpicGames.Horde.Artifacts.ArtifactName.#ctor(System.String)">
+            <summary>
+            Constructor
+            </summary>
+            <param name="id">Identifier for the artifact type</param>
+        </member>
+        <member name="M:EpicGames.Horde.Artifacts.ArtifactName.ToString">
+            <inheritdoc/>
+        </member>
+        <member name="T:EpicGames.Horde.Artifacts.ArtifactNameConverter">
+            <summary>
+            Converter to and from <see cref="T:EpicGames.Horde.StringId"/> instances.
+            </summary>
+        </member>
+        <member name="M:EpicGames.Horde.Artifacts.ArtifactNameConverter.FromStringId(EpicGames.Horde.StringId)">
+            <inheritdoc/>
+        </member>
+        <member name="M:EpicGames.Horde.Artifacts.ArtifactNameConverter.ToStringId(EpicGames.Horde.Artifacts.ArtifactName)">
+            <inheritdoc/>
+        </member>
+        <member name="T:EpicGames.Horde.Artifacts.ArtifactType">
+            <summary>
+            Type of an artifact
+            </summary>
+            <param name="Id">The artifact type</param>
+        </member>
+        <member name="M:EpicGames.Horde.Artifacts.ArtifactType.#ctor(EpicGames.Horde.StringId)">
+            <summary>
+            Type of an artifact
+            </summary>
+            <param name="Id">The artifact type</param>
+        </member>
+        <member name="P:EpicGames.Horde.Artifacts.ArtifactType.Id">
+            <summary>The artifact type</summary>
+        </member>
+        <member name="P:EpicGames.Horde.Artifacts.ArtifactType.Unknown">
+            <summary>
+            Default artifact type 
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.Artifacts.ArtifactType.StepOutput">
+            <summary>
+            Output from a build step
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.Artifacts.ArtifactType.StepSaved">
+            <summary>
+            Captured state from the machine executing a build step
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.Artifacts.ArtifactType.StepTrace">
+            <summary>
+            Traces from the machine executing a build step
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.Artifacts.ArtifactType.StepTestData">
+            <summary>
+            Test data generated by a machine executing a build step
+            </summary>
+        </member>
+        <member name="M:EpicGames.Horde.Artifacts.ArtifactType.#ctor(System.String)">
+            <summary>
+            Constructor
+            </summary>
+            <param name="id">Identifier for the artifact type</param>
+        </member>
+        <member name="M:EpicGames.Horde.Artifacts.ArtifactType.ToString">
+            <inheritdoc/>
+        </member>
+        <member name="T:EpicGames.Horde.Artifacts.ArtifactTypeConverter">
+            <summary>
+            Converter to and from <see cref="T:EpicGames.Horde.StringId"/> instances.
+            </summary>
+        </member>
+        <member name="M:EpicGames.Horde.Artifacts.ArtifactTypeConverter.FromStringId(EpicGames.Horde.StringId)">
+            <inheritdoc/>
+        </member>
+        <member name="M:EpicGames.Horde.Artifacts.ArtifactTypeConverter.ToStringId(EpicGames.Horde.Artifacts.ArtifactType)">
+            <inheritdoc/>
+        </member>
+        <member name="T:EpicGames.Horde.Artifacts.ArtifactTypeNotFoundException">
+            <summary>
+            Exception thrown to indicate that an artifact type does not exist
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.Artifacts.ArtifactTypeNotFoundException.StreamId">
+            <summary>
+            The stream containing the artifact
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.Artifacts.ArtifactTypeNotFoundException.ArtifactType">
+            <summary>
+            The missing artifact type
+            </summary>
+        </member>
+        <member name="M:EpicGames.Horde.Artifacts.ArtifactTypeNotFoundException.#ctor(EpicGames.Horde.Streams.StreamId,EpicGames.Horde.Artifacts.ArtifactType)">
+            <summary>
+            Constructor
+            </summary>
+        </member>
+        <member name="M:EpicGames.Horde.Artifacts.HttpArtifactCollection.ArtifactBuilder.AddAliasAsync(System.String,EpicGames.Horde.Storage.IBlobRef,System.Int32,System.ReadOnlyMemory{System.Byte},System.Threading.CancellationToken)">
+            <inheritdoc/>
+        </member>
+        <member name="M:EpicGames.Horde.Artifacts.HttpArtifactCollection.ArtifactBuilder.CompleteAsync(EpicGames.Horde.Storage.IHashedBlobRef,System.Threading.CancellationToken)">
+            <inheritdoc/>
+        </member>
+        <member name="M:EpicGames.Horde.Artifacts.HttpArtifactCollection.ArtifactBuilder.CreateBlobWriter">
+            <inheritdoc/>
+        </member>
+        <member name="M:EpicGames.Horde.Artifacts.HttpArtifactCollection.CreateAsync(EpicGames.Horde.Artifacts.ArtifactName,EpicGames.Horde.Artifacts.ArtifactType,System.String,EpicGames.Horde.Streams.StreamId,EpicGames.Horde.Commits.CommitId,System.Collections.Generic.IEnumerable{System.String},System.Collections.Generic.IEnumerable{System.String},System.Threading.CancellationToken)">
+            <inheritdoc/>
+        </member>
+        <member name="M:EpicGames.Horde.Artifacts.HttpArtifactCollection.FindAsync(EpicGames.Horde.Artifacts.ArtifactId[],System.Nullable{EpicGames.Horde.Streams.StreamId},EpicGames.Horde.Commits.CommitId,EpicGames.Horde.Commits.CommitId,System.Nullable{EpicGames.Horde.Artifacts.ArtifactName},System.Nullable{EpicGames.Horde.Artifacts.ArtifactType},System.Collections.Generic.IEnumerable{System.String},System.Int32,System.Threading.CancellationToken)">
+            <inheritdoc/>
+        </member>
+        <member name="M:EpicGames.Horde.Artifacts.HttpArtifactCollection.GetAsync(EpicGames.Horde.Artifacts.ArtifactId,System.Threading.CancellationToken)">
+            <inheritdoc/>
+        </member>
+        <member name="T:EpicGames.Horde.Artifacts.IArtifact">
+            <summary>
+            Information about an artifact
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.Artifacts.IArtifact.Id">
+            <summary>
+            Identifier for the Artifact. Randomly generated.
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.Artifacts.IArtifact.Name">
+            <summary>
+            Name of the artifact
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.Artifacts.IArtifact.Type">
+            <summary>
+            Type of artifact
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.Artifacts.IArtifact.Description">
+            <summary>
+            Description for the artifact
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.Artifacts.IArtifact.StreamId">
+            <summary>
+            Identifier for the stream that produced the artifact
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.Artifacts.IArtifact.CommitId">
+            <summary>
+            Change that the artifact corresponds to
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.Artifacts.IArtifact.Keys">
+            <summary>
+            Keys used to collate artifacts
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.Artifacts.IArtifact.Metadata">
+            <summary>
+            Metadata for the artifact
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.Artifacts.IArtifact.NamespaceId">
+            <summary>
+            Storage namespace containing the data
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.Artifacts.IArtifact.RefName">
+            <summary>
+            Name of the ref containing the root data object
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.Artifacts.IArtifact.CreatedAtUtc">
+            <summary>
+            Time at which the artifact was created
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.Artifacts.IArtifact.Content">
+            <summary>
+            Handle to the artifact data
+            </summary>
+        </member>
+        <member name="M:EpicGames.Horde.Artifacts.IArtifact.DeleteAsync(System.Threading.CancellationToken)">
+            <summary>
+            Deletes this artifact
+            </summary>
+            <param name="cancellationToken">Cancellation token for the operation</param>
+        </member>
+        <member name="T:EpicGames.Horde.Artifacts.IArtifactBuilder">
+            <summary>
+            Used to write data into an artifact
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.Artifacts.IArtifactBuilder.Id">
+            <inheritdoc cref="P:EpicGames.Horde.Artifacts.IArtifact.Id"/>
+        </member>
+        <member name="P:EpicGames.Horde.Artifacts.IArtifactBuilder.Name">
+            <inheritdoc cref="P:EpicGames.Horde.Artifacts.IArtifact.Name"/>
+        </member>
+        <member name="P:EpicGames.Horde.Artifacts.IArtifactBuilder.Type">
+            <inheritdoc cref="P:EpicGames.Horde.Artifacts.IArtifact.Type"/>
+        </member>
+        <member name="P:EpicGames.Horde.Artifacts.IArtifactBuilder.Description">
+            <inheritdoc cref="P:EpicGames.Horde.Artifacts.IArtifact.Description"/>
+        </member>
+        <member name="P:EpicGames.Horde.Artifacts.IArtifactBuilder.StreamId">
+            <inheritdoc cref="P:EpicGames.Horde.Artifacts.IArtifact.StreamId"/>
+        </member>
+        <member name="P:EpicGames.Horde.Artifacts.IArtifactBuilder.CommitId">
+            <inheritdoc cref="P:EpicGames.Horde.Artifacts.IArtifact.CommitId"/>
+        </member>
+        <member name="P:EpicGames.Horde.Artifacts.IArtifactBuilder.Keys">
+            <inheritdoc cref="P:EpicGames.Horde.Artifacts.IArtifact.Keys"/>
+        </member>
+        <member name="P:EpicGames.Horde.Artifacts.IArtifactBuilder.Metadata">
+            <inheritdoc cref="P:EpicGames.Horde.Artifacts.IArtifact.Metadata"/>
+        </member>
+        <member name="P:EpicGames.Horde.Artifacts.IArtifactBuilder.NamespaceId">
+            <inheritdoc cref="P:EpicGames.Horde.Artifacts.IArtifact.NamespaceId"/>
+        </member>
+        <member name="P:EpicGames.Horde.Artifacts.IArtifactBuilder.RefName">
+            <inheritdoc cref="P:EpicGames.Horde.Artifacts.IArtifact.RefName"/>
+        </member>
+        <member name="M:EpicGames.Horde.Artifacts.IArtifactBuilder.CreateBlobWriter">
+            <summary>
+            Creates a writer for new artifact blobs
+            </summary>
+        </member>
+        <member name="M:EpicGames.Horde.Artifacts.IArtifactBuilder.AddAliasAsync(System.String,EpicGames.Horde.Storage.IBlobRef,System.Int32,System.ReadOnlyMemory{System.Byte},System.Threading.CancellationToken)">
+            <summary>
+            Adds an alias to a given blob
+            </summary>
+            <param name="name">Alias for the blob</param>
+            <param name="handle">Locator for the blob</param>
+            <param name="rank">Rank for this alias. In situations where an alias has multiple mappings, the alias with the highest rank will be returned by default.</param>
+            <param name="data">Additional data to be stored inline with the alias</param>
+            <param name="cancellationToken">Cancellation token for the operation</param>
+        </member>
+        <member name="M:EpicGames.Horde.Artifacts.IArtifactBuilder.CompleteAsync(EpicGames.Horde.Storage.IHashedBlobRef,System.Threading.CancellationToken)">
+            <summary>
+            Finish writing the artifact data
+            </summary>
+            <param name="blobRef">Root blob for the artifact</param>
+            <param name="cancellationToken">Cancellation token for the operation</param>
+            <returns>The complete artifact</returns>
+        </member>
+        <member name="T:EpicGames.Horde.Artifacts.IArtifactCollection">
+            <summary>
+            Interface for a collection of artifacts
+            </summary>
+        </member>
+        <member name="M:EpicGames.Horde.Artifacts.IArtifactCollection.CreateAsync(EpicGames.Horde.Artifacts.ArtifactName,EpicGames.Horde.Artifacts.ArtifactType,System.String,EpicGames.Horde.Streams.StreamId,EpicGames.Horde.Commits.CommitId,System.Collections.Generic.IEnumerable{System.String},System.Collections.Generic.IEnumerable{System.String},System.Threading.CancellationToken)">
+            <summary>
+            Creates a new artifact
+            </summary>
+            <param name="name">Name of the artifact</param>
+            <param name="type">Type identifier for the artifact</param>
+            <param name="description">Description for the artifact</param>
+            <param name="streamId">Stream that the artifact was built from</param>
+            <param name="commitId">Commit that the artifact was built from</param>
+            <param name="keys">Keys for the artifact</param>
+            <param name="metadata">Metadata for the artifact</param>
+            <param name="cancellationToken">Cancellation token for the operation</param>
+            <returns>The new log file document</returns>
+        </member>
+        <member name="M:EpicGames.Horde.Artifacts.IArtifactCollection.FindAsync(EpicGames.Horde.Artifacts.ArtifactId[],System.Nullable{EpicGames.Horde.Streams.StreamId},EpicGames.Horde.Commits.CommitId,EpicGames.Horde.Commits.CommitId,System.Nullable{EpicGames.Horde.Artifacts.ArtifactName},System.Nullable{EpicGames.Horde.Artifacts.ArtifactType},System.Collections.Generic.IEnumerable{System.String},System.Int32,System.Threading.CancellationToken)">
+            <summary>
+            Finds artifacts with the given keys.
+            </summary>
+            <param name="ids">Identifiers to return</param>
+            <param name="streamId">Stream to find artifacts for</param>
+            <param name="minCommitId">Minimum commit for the artifacts (inclusive)</param>
+            <param name="maxCommitId">Maximum commit for the artifacts (inclusive)</param>
+            <param name="name">Name of the artifact to search for</param>
+            <param name="type">The artifact type</param>
+            <param name="keys">Set of keys, all of which must all be present on any returned artifacts</param>
+            <param name="maxResults">Maximum number of results to return</param>
+            <param name="cancellationToken">Cancellation token for the operation</param>
+            <returns>Sequence of artifacts. Ordered by descending CL order, then by descending order in which they were created.</returns>
+        </member>
+        <member name="M:EpicGames.Horde.Artifacts.IArtifactCollection.GetAsync(EpicGames.Horde.Artifacts.ArtifactId,System.Threading.CancellationToken)">
+            <summary>
+            Gets an artifact by ID
+            </summary>
+            <param name="artifactId">Unique id of the artifact</param>
+            <param name="cancellationToken">Cancellation token for the operation</param>
+            <returns>The artifact document</returns>
+        </member>
+        <member name="T:EpicGames.Horde.Artifacts.ArtifactCollectionExtensions">
+            <summary>
+            Extension methods for artifacts
+            </summary>
+        </member>
+        <member name="M:EpicGames.Horde.Artifacts.ArtifactCollectionExtensions.FindAsync(EpicGames.Horde.Artifacts.IArtifactCollection,System.Nullable{EpicGames.Horde.Streams.StreamId},EpicGames.Horde.Commits.CommitId,EpicGames.Horde.Commits.CommitId,System.Nullable{EpicGames.Horde.Artifacts.ArtifactName},System.Nullable{EpicGames.Horde.Artifacts.ArtifactType},System.Collections.Generic.IEnumerable{System.String},System.Int32,System.Threading.CancellationToken)">
+            <summary>
+            Finds artifacts with the given keys.
+            </summary>
+            <param name="artifactCollection">Collection to operate on</param>
+            <param name="streamId">Stream to find artifacts for</param>
+            <param name="minCommitId">Minimum commit for the artifacts (inclusive)</param>
+            <param name="maxCommitId">Maximum commit for the artifacts (inclusive)</param>
+            <param name="name">Name of the artifact to search for</param>
+            <param name="type">The artifact type</param>
+            <param name="keys">Set of keys, all of which must all be present on any returned artifacts</param>
+            <param name="maxResults">Maximum number of results to return</param>
+            <param name="cancellationToken">Cancellation token for the operation</param>
+            <returns>Sequence of artifacts. Ordered by descending CL order, then by descending order in which they were created.</returns>
+        </member>
+        <member name="T:EpicGames.Horde.Artifacts.GetUnsyncDataRequest">
+            <summary>
+            Request to return a set of blobs for Unsync
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.Artifacts.GetUnsyncDataRequest.HashStrong">
+            <summary>
+            The strong hash algorithm
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.Artifacts.GetUnsyncDataRequest.Blocks">
+            <summary>
+            Files to retrieve
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.Artifacts.GetUnsyncDataRequest.Files">
+            <summary>
+            Files to retrieve
+            </summary>
+        </member>
+        <member name="T:EpicGames.Horde.Artifacts.GetUnsyncFileRequest">
+            <summary>
+            Requests a set of blobs from a particular file
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.Artifacts.GetUnsyncFileRequest.Name">
+            <summary>
+            Path to the file
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.Artifacts.GetUnsyncFileRequest.Blocks">
+            <summary>
+            Blobs to return
+            </summary>
+        </member>
+        <member name="T:EpicGames.Horde.Artifacts.GetUnsyncBlockRequest">
+            <summary>
+            Requests a block of data
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.Artifacts.GetUnsyncBlockRequest.Hash">
+            <summary>
+            Hash of the block
+            </summary>
+        </member>
         <member name="T:EpicGames.Horde.Storage.ArtifactBackend">
             <summary>
             Class that defines which backend to use to fetch an artifact
@@ -1965,6 +2633,14 @@
             Wraps a stream and owns the <see cref="T:System.Net.Http.HttpResponseMessage"/>, disposing it when the stream is disposed.
             This ensures the underlying TCP connection is returned to the pool promptly.
             </summary>
+        </member>
+        <member name="F:EpicGames.Horde.Storage.Backends.HttpStorageBackend.DefaultTimeout">
+            <summary>
+            Default timeout for a storage request.
+            </summary>
+            <remarks>
+            The timeout is set to 300 seconds to ensure we do not cut short the retry policy for sending storage messages.
+            </remarks>
         </member>
         <member name="P:EpicGames.Horde.Storage.Backends.HttpStorageBackend.SupportsRedirects">
             <inheritdoc/>
@@ -9558,651 +10234,6 @@
         </member>
         <member name="M:EpicGames.Horde.Storage.WorkspaceLayerIdConverter.ToStringId(EpicGames.Horde.Storage.WorkspaceLayerId)">
             <inheritdoc/>
-        </member>
-        <member name="T:EpicGames.Horde.Artifacts.ArtifactId">
-            <summary>
-            Unique id for an artifact
-            </summary>
-            <param name="Id">Identifier for the artifact</param>
-        </member>
-        <member name="M:EpicGames.Horde.Artifacts.ArtifactId.#ctor(EpicGames.Horde.BinaryId)">
-            <summary>
-            Unique id for an artifact
-            </summary>
-            <param name="Id">Identifier for the artifact</param>
-        </member>
-        <member name="P:EpicGames.Horde.Artifacts.ArtifactId.Id">
-            <summary>Identifier for the artifact</summary>
-        </member>
-        <member name="M:EpicGames.Horde.Artifacts.ArtifactId.Parse(System.String)">
-            <inheritdoc cref="M:EpicGames.Horde.BinaryId.Parse(System.String)"/>
-        </member>
-        <member name="M:EpicGames.Horde.Artifacts.ArtifactId.ToString">
-            <inheritdoc/>
-        </member>
-        <member name="T:EpicGames.Horde.Artifacts.ArtifactIdConverter">
-            <summary>
-            Converter class to and from ObjectId values
-            </summary>
-        </member>
-        <member name="M:EpicGames.Horde.Artifacts.ArtifactIdConverter.FromBinaryId(EpicGames.Horde.BinaryId)">
-            <inheritdoc/>
-        </member>
-        <member name="M:EpicGames.Horde.Artifacts.ArtifactIdConverter.ToBinaryId(EpicGames.Horde.Artifacts.ArtifactId)">
-            <inheritdoc/>
-        </member>
-        <member name="T:EpicGames.Horde.Artifacts.CreateArtifactRequest">
-            <summary>
-            Creates a new artifact
-            </summary>
-            <param name="Name">Name of the artifact</param>
-            <param name="Type">Additional search keys tagged on the artifact</param>
-            <param name="Description">Description for the artifact</param>
-            <param name="StreamId">Stream to create the artifact for</param>
-            <param name="Keys">Keys used to identify the artifact</param>
-            <param name="Metadata">Metadata for the artifact</param>
-        </member>
-        <member name="M:EpicGames.Horde.Artifacts.CreateArtifactRequest.#ctor(EpicGames.Horde.Artifacts.ArtifactName,EpicGames.Horde.Artifacts.ArtifactType,System.String,System.Nullable{EpicGames.Horde.Streams.StreamId},System.Collections.Generic.List{System.String},System.Collections.Generic.List{System.String})">
-            <summary>
-            Creates a new artifact
-            </summary>
-            <param name="Name">Name of the artifact</param>
-            <param name="Type">Additional search keys tagged on the artifact</param>
-            <param name="Description">Description for the artifact</param>
-            <param name="StreamId">Stream to create the artifact for</param>
-            <param name="Keys">Keys used to identify the artifact</param>
-            <param name="Metadata">Metadata for the artifact</param>
-        </member>
-        <member name="P:EpicGames.Horde.Artifacts.CreateArtifactRequest.Name">
-            <summary>Name of the artifact</summary>
-        </member>
-        <member name="P:EpicGames.Horde.Artifacts.CreateArtifactRequest.Type">
-            <summary>Additional search keys tagged on the artifact</summary>
-        </member>
-        <member name="P:EpicGames.Horde.Artifacts.CreateArtifactRequest.Description">
-            <summary>Description for the artifact</summary>
-        </member>
-        <member name="P:EpicGames.Horde.Artifacts.CreateArtifactRequest.StreamId">
-            <summary>Stream to create the artifact for</summary>
-        </member>
-        <member name="P:EpicGames.Horde.Artifacts.CreateArtifactRequest.Keys">
-            <summary>Keys used to identify the artifact</summary>
-        </member>
-        <member name="P:EpicGames.Horde.Artifacts.CreateArtifactRequest.Metadata">
-            <summary>Metadata for the artifact</summary>
-        </member>
-        <member name="P:EpicGames.Horde.Artifacts.CreateArtifactRequest.Change">
-            <summary>
-            Legacy Perforce changelist number.
-            </summary>
-        </member>
-        <member name="P:EpicGames.Horde.Artifacts.CreateArtifactRequest.CommitId">
-            <summary>
-            Commit for the new artifact
-            </summary>
-        </member>
-        <member name="T:EpicGames.Horde.Artifacts.CreateArtifactResponse">
-            <summary>
-            Information about a created artifact
-            </summary>
-            <param name="ArtifactId">Identifier for the new artifact</param>
-            <param name="CommitId">Resolved commit id for the artifact</param>
-            <param name="NamespaceId">Namespace that should be written to with artifact data</param>
-            <param name="RefName">Ref to write to</param>
-            <param name="PrevRefName">Ref for the artifact at the changelist prior to this one. Can be used to deduplicate against.</param>
-            <param name="Token">Token which can be used to upload blobs for the artifact, and read blobs from the previous artifact</param>
-        </member>
-        <member name="M:EpicGames.Horde.Artifacts.CreateArtifactResponse.#ctor(EpicGames.Horde.Artifacts.ArtifactId,EpicGames.Horde.Commits.CommitIdWithOrder,EpicGames.Horde.Storage.NamespaceId,EpicGames.Horde.Storage.RefName,System.Nullable{EpicGames.Horde.Storage.RefName},System.String)">
-            <summary>
-            Information about a created artifact
-            </summary>
-            <param name="ArtifactId">Identifier for the new artifact</param>
-            <param name="CommitId">Resolved commit id for the artifact</param>
-            <param name="NamespaceId">Namespace that should be written to with artifact data</param>
-            <param name="RefName">Ref to write to</param>
-            <param name="PrevRefName">Ref for the artifact at the changelist prior to this one. Can be used to deduplicate against.</param>
-            <param name="Token">Token which can be used to upload blobs for the artifact, and read blobs from the previous artifact</param>
-        </member>
-        <member name="P:EpicGames.Horde.Artifacts.CreateArtifactResponse.ArtifactId">
-            <summary>Identifier for the new artifact</summary>
-        </member>
-        <member name="P:EpicGames.Horde.Artifacts.CreateArtifactResponse.CommitId">
-            <summary>Resolved commit id for the artifact</summary>
-        </member>
-        <member name="P:EpicGames.Horde.Artifacts.CreateArtifactResponse.NamespaceId">
-            <summary>Namespace that should be written to with artifact data</summary>
-        </member>
-        <member name="P:EpicGames.Horde.Artifacts.CreateArtifactResponse.RefName">
-            <summary>Ref to write to</summary>
-        </member>
-        <member name="P:EpicGames.Horde.Artifacts.CreateArtifactResponse.PrevRefName">
-            <summary>Ref for the artifact at the changelist prior to this one. Can be used to deduplicate against.</summary>
-        </member>
-        <member name="P:EpicGames.Horde.Artifacts.CreateArtifactResponse.Token">
-            <summary>Token which can be used to upload blobs for the artifact, and read blobs from the previous artifact</summary>
-        </member>
-        <member name="T:EpicGames.Horde.Artifacts.DownloadArtifactFormat">
-            <summary>
-            Type of data to download for an artifact
-            </summary>
-        </member>
-        <member name="F:EpicGames.Horde.Artifacts.DownloadArtifactFormat.Zip">
-            <summary>
-            Download as a zip file
-            </summary>
-        </member>
-        <member name="F:EpicGames.Horde.Artifacts.DownloadArtifactFormat.Ugs">
-            <summary>
-            Download as a UGS link
-            </summary>
-        </member>
-        <member name="T:EpicGames.Horde.Artifacts.GetArtifactResponse">
-            <summary>
-            Describes an artifact
-            </summary>
-        </member>
-        <member name="P:EpicGames.Horde.Artifacts.GetArtifactResponse.Id">
-            <inheritdoc cref="P:EpicGames.Horde.Artifacts.IArtifact.Id"/>
-        </member>
-        <member name="P:EpicGames.Horde.Artifacts.GetArtifactResponse.Name">
-            <inheritdoc cref="P:EpicGames.Horde.Artifacts.IArtifact.Name"/>
-        </member>
-        <member name="P:EpicGames.Horde.Artifacts.GetArtifactResponse.Type">
-            <inheritdoc cref="P:EpicGames.Horde.Artifacts.IArtifact.Type"/>
-        </member>
-        <member name="P:EpicGames.Horde.Artifacts.GetArtifactResponse.Description">
-            <inheritdoc cref="P:EpicGames.Horde.Artifacts.IArtifact.Description"/>
-        </member>
-        <member name="P:EpicGames.Horde.Artifacts.GetArtifactResponse.StreamId">
-            <inheritdoc cref="P:EpicGames.Horde.Artifacts.IArtifact.StreamId"/>
-        </member>
-        <member name="P:EpicGames.Horde.Artifacts.GetArtifactResponse.Change">
-            <summary>
-            Change number
-            </summary>
-        </member>
-        <member name="P:EpicGames.Horde.Artifacts.GetArtifactResponse.CommitId">
-            <inheritdoc cref="P:EpicGames.Horde.Artifacts.IArtifact.CommitId"/>
-        </member>
-        <member name="P:EpicGames.Horde.Artifacts.GetArtifactResponse.Keys">
-            <inheritdoc cref="P:EpicGames.Horde.Artifacts.IArtifact.Keys"/>
-        </member>
-        <member name="P:EpicGames.Horde.Artifacts.GetArtifactResponse.Metadata">
-            <inheritdoc cref="P:EpicGames.Horde.Artifacts.IArtifact.Metadata"/>
-        </member>
-        <member name="P:EpicGames.Horde.Artifacts.GetArtifactResponse.NamespaceId">
-            <inheritdoc cref="P:EpicGames.Horde.Artifacts.IArtifact.NamespaceId"/>
-        </member>
-        <member name="P:EpicGames.Horde.Artifacts.GetArtifactResponse.RefName">
-            <inheritdoc cref="P:EpicGames.Horde.Artifacts.IArtifact.RefName"/>
-        </member>
-        <member name="P:EpicGames.Horde.Artifacts.GetArtifactResponse.CreatedAtUtc">
-            <inheritdoc cref="P:EpicGames.Horde.Artifacts.IArtifact.CreatedAtUtc"/>
-        </member>
-        <member name="M:EpicGames.Horde.Artifacts.GetArtifactResponse.#ctor">
-            <summary>
-            Default constructor
-            </summary>
-        </member>
-        <member name="M:EpicGames.Horde.Artifacts.GetArtifactResponse.#ctor(EpicGames.Horde.Artifacts.IArtifact)">
-            <summary>
-            Constructor
-            </summary>
-            <param name="artifact"></param>
-        </member>
-        <member name="T:EpicGames.Horde.Artifacts.FindArtifactsResponse">
-            <summary>
-            Result of an artifact search
-            </summary>
-        </member>
-        <member name="P:EpicGames.Horde.Artifacts.FindArtifactsResponse.Artifacts">
-            <summary>
-            List of artifacts matching the search criteria
-            </summary>
-        </member>
-        <member name="T:EpicGames.Horde.Artifacts.GetArtifactFileEntryResponse">
-            <summary>
-            Describes a file within an artifact
-            </summary>
-        </member>
-        <member name="P:EpicGames.Horde.Artifacts.GetArtifactFileEntryResponse.Name">
-            <summary>
-            Name of this file
-            </summary>
-        </member>
-        <member name="P:EpicGames.Horde.Artifacts.GetArtifactFileEntryResponse.Length">
-            <summary>
-            Length of this entry
-            </summary>
-        </member>
-        <member name="P:EpicGames.Horde.Artifacts.GetArtifactFileEntryResponse.Hash">
-            <summary>
-            Hash of the target node
-            </summary>
-        </member>
-        <member name="M:EpicGames.Horde.Artifacts.GetArtifactFileEntryResponse.#ctor(System.String,System.Int64,EpicGames.Core.IoHash)">
-            <summary>
-            Constructor
-            </summary>
-        </member>
-        <member name="T:EpicGames.Horde.Artifacts.GetArtifactDirectoryEntryResponse">
-            <summary>
-            Describes a file within an artifact
-            </summary>
-        </member>
-        <member name="P:EpicGames.Horde.Artifacts.GetArtifactDirectoryEntryResponse.Name">
-            <summary>
-            Name of this file
-            </summary>
-        </member>
-        <member name="P:EpicGames.Horde.Artifacts.GetArtifactDirectoryEntryResponse.Length">
-            <summary>
-            Length of this entry
-            </summary>
-        </member>
-        <member name="P:EpicGames.Horde.Artifacts.GetArtifactDirectoryEntryResponse.Hash">
-            <summary>
-            Hash of the target node
-            </summary>
-        </member>
-        <member name="M:EpicGames.Horde.Artifacts.GetArtifactDirectoryEntryResponse.#ctor(System.String,System.Int64,EpicGames.Core.IoHash)">
-            <summary>
-            Constructor
-            </summary>
-        </member>
-        <member name="T:EpicGames.Horde.Artifacts.GetArtifactDirectoryResponse">
-            <summary>
-            Describes a directory within an artifact
-            </summary>
-        </member>
-        <member name="P:EpicGames.Horde.Artifacts.GetArtifactDirectoryResponse.Directories">
-            <summary>
-            Names of sub-directories
-            </summary>
-        </member>
-        <member name="P:EpicGames.Horde.Artifacts.GetArtifactDirectoryResponse.Files">
-            <summary>
-            Files within the directory
-            </summary>
-        </member>
-        <member name="T:EpicGames.Horde.Artifacts.CreateZipRequest">
-            <summary>
-            Request to create a zip file with artifact data
-            </summary>
-        </member>
-        <member name="P:EpicGames.Horde.Artifacts.CreateZipRequest.Filter">
-            <summary>
-            Filter lines for the zip. Uses standard <see cref="T:EpicGames.Core.FileFilter"/> syntax.
-            </summary>
-        </member>
-        <member name="T:EpicGames.Horde.Artifacts.ArtifactName">
-            <summary>
-            Name of an artifact
-            </summary>
-            <param name="Id">The artifact type</param>
-        </member>
-        <member name="M:EpicGames.Horde.Artifacts.ArtifactName.#ctor(EpicGames.Horde.StringId)">
-            <summary>
-            Name of an artifact
-            </summary>
-            <param name="Id">The artifact type</param>
-        </member>
-        <member name="P:EpicGames.Horde.Artifacts.ArtifactName.Id">
-            <summary>The artifact type</summary>
-        </member>
-        <member name="M:EpicGames.Horde.Artifacts.ArtifactName.#ctor(System.String)">
-            <summary>
-            Constructor
-            </summary>
-            <param name="id">Identifier for the artifact type</param>
-        </member>
-        <member name="M:EpicGames.Horde.Artifacts.ArtifactName.ToString">
-            <inheritdoc/>
-        </member>
-        <member name="T:EpicGames.Horde.Artifacts.ArtifactNameConverter">
-            <summary>
-            Converter to and from <see cref="T:EpicGames.Horde.StringId"/> instances.
-            </summary>
-        </member>
-        <member name="M:EpicGames.Horde.Artifacts.ArtifactNameConverter.FromStringId(EpicGames.Horde.StringId)">
-            <inheritdoc/>
-        </member>
-        <member name="M:EpicGames.Horde.Artifacts.ArtifactNameConverter.ToStringId(EpicGames.Horde.Artifacts.ArtifactName)">
-            <inheritdoc/>
-        </member>
-        <member name="T:EpicGames.Horde.Artifacts.ArtifactType">
-            <summary>
-            Type of an artifact
-            </summary>
-            <param name="Id">The artifact type</param>
-        </member>
-        <member name="M:EpicGames.Horde.Artifacts.ArtifactType.#ctor(EpicGames.Horde.StringId)">
-            <summary>
-            Type of an artifact
-            </summary>
-            <param name="Id">The artifact type</param>
-        </member>
-        <member name="P:EpicGames.Horde.Artifacts.ArtifactType.Id">
-            <summary>The artifact type</summary>
-        </member>
-        <member name="P:EpicGames.Horde.Artifacts.ArtifactType.Unknown">
-            <summary>
-            Default artifact type 
-            </summary>
-        </member>
-        <member name="P:EpicGames.Horde.Artifacts.ArtifactType.StepOutput">
-            <summary>
-            Output from a build step
-            </summary>
-        </member>
-        <member name="P:EpicGames.Horde.Artifacts.ArtifactType.StepSaved">
-            <summary>
-            Captured state from the machine executing a build step
-            </summary>
-        </member>
-        <member name="P:EpicGames.Horde.Artifacts.ArtifactType.StepTrace">
-            <summary>
-            Traces from the machine executing a build step
-            </summary>
-        </member>
-        <member name="P:EpicGames.Horde.Artifacts.ArtifactType.StepTestData">
-            <summary>
-            Test data generated by a machine executing a build step
-            </summary>
-        </member>
-        <member name="M:EpicGames.Horde.Artifacts.ArtifactType.#ctor(System.String)">
-            <summary>
-            Constructor
-            </summary>
-            <param name="id">Identifier for the artifact type</param>
-        </member>
-        <member name="M:EpicGames.Horde.Artifacts.ArtifactType.ToString">
-            <inheritdoc/>
-        </member>
-        <member name="T:EpicGames.Horde.Artifacts.ArtifactTypeConverter">
-            <summary>
-            Converter to and from <see cref="T:EpicGames.Horde.StringId"/> instances.
-            </summary>
-        </member>
-        <member name="M:EpicGames.Horde.Artifacts.ArtifactTypeConverter.FromStringId(EpicGames.Horde.StringId)">
-            <inheritdoc/>
-        </member>
-        <member name="M:EpicGames.Horde.Artifacts.ArtifactTypeConverter.ToStringId(EpicGames.Horde.Artifacts.ArtifactType)">
-            <inheritdoc/>
-        </member>
-        <member name="T:EpicGames.Horde.Artifacts.ArtifactTypeNotFoundException">
-            <summary>
-            Exception thrown to indicate that an artifact type does not exist
-            </summary>
-        </member>
-        <member name="P:EpicGames.Horde.Artifacts.ArtifactTypeNotFoundException.StreamId">
-            <summary>
-            The stream containing the artifact
-            </summary>
-        </member>
-        <member name="P:EpicGames.Horde.Artifacts.ArtifactTypeNotFoundException.ArtifactType">
-            <summary>
-            The missing artifact type
-            </summary>
-        </member>
-        <member name="M:EpicGames.Horde.Artifacts.ArtifactTypeNotFoundException.#ctor(EpicGames.Horde.Streams.StreamId,EpicGames.Horde.Artifacts.ArtifactType)">
-            <summary>
-            Constructor
-            </summary>
-        </member>
-        <member name="M:EpicGames.Horde.Artifacts.HttpArtifactCollection.ArtifactBuilder.AddAliasAsync(System.String,EpicGames.Horde.Storage.IBlobRef,System.Int32,System.ReadOnlyMemory{System.Byte},System.Threading.CancellationToken)">
-            <inheritdoc/>
-        </member>
-        <member name="M:EpicGames.Horde.Artifacts.HttpArtifactCollection.ArtifactBuilder.CompleteAsync(EpicGames.Horde.Storage.IHashedBlobRef,System.Threading.CancellationToken)">
-            <inheritdoc/>
-        </member>
-        <member name="M:EpicGames.Horde.Artifacts.HttpArtifactCollection.ArtifactBuilder.CreateBlobWriter">
-            <inheritdoc/>
-        </member>
-        <member name="M:EpicGames.Horde.Artifacts.HttpArtifactCollection.CreateAsync(EpicGames.Horde.Artifacts.ArtifactName,EpicGames.Horde.Artifacts.ArtifactType,System.String,EpicGames.Horde.Streams.StreamId,EpicGames.Horde.Commits.CommitId,System.Collections.Generic.IEnumerable{System.String},System.Collections.Generic.IEnumerable{System.String},System.Threading.CancellationToken)">
-            <inheritdoc/>
-        </member>
-        <member name="M:EpicGames.Horde.Artifacts.HttpArtifactCollection.FindAsync(EpicGames.Horde.Artifacts.ArtifactId[],System.Nullable{EpicGames.Horde.Streams.StreamId},EpicGames.Horde.Commits.CommitId,EpicGames.Horde.Commits.CommitId,System.Nullable{EpicGames.Horde.Artifacts.ArtifactName},System.Nullable{EpicGames.Horde.Artifacts.ArtifactType},System.Collections.Generic.IEnumerable{System.String},System.Int32,System.Threading.CancellationToken)">
-            <inheritdoc/>
-        </member>
-        <member name="M:EpicGames.Horde.Artifacts.HttpArtifactCollection.GetAsync(EpicGames.Horde.Artifacts.ArtifactId,System.Threading.CancellationToken)">
-            <inheritdoc/>
-        </member>
-        <member name="T:EpicGames.Horde.Artifacts.IArtifact">
-            <summary>
-            Information about an artifact
-            </summary>
-        </member>
-        <member name="P:EpicGames.Horde.Artifacts.IArtifact.Id">
-            <summary>
-            Identifier for the Artifact. Randomly generated.
-            </summary>
-        </member>
-        <member name="P:EpicGames.Horde.Artifacts.IArtifact.Name">
-            <summary>
-            Name of the artifact
-            </summary>
-        </member>
-        <member name="P:EpicGames.Horde.Artifacts.IArtifact.Type">
-            <summary>
-            Type of artifact
-            </summary>
-        </member>
-        <member name="P:EpicGames.Horde.Artifacts.IArtifact.Description">
-            <summary>
-            Description for the artifact
-            </summary>
-        </member>
-        <member name="P:EpicGames.Horde.Artifacts.IArtifact.StreamId">
-            <summary>
-            Identifier for the stream that produced the artifact
-            </summary>
-        </member>
-        <member name="P:EpicGames.Horde.Artifacts.IArtifact.CommitId">
-            <summary>
-            Change that the artifact corresponds to
-            </summary>
-        </member>
-        <member name="P:EpicGames.Horde.Artifacts.IArtifact.Keys">
-            <summary>
-            Keys used to collate artifacts
-            </summary>
-        </member>
-        <member name="P:EpicGames.Horde.Artifacts.IArtifact.Metadata">
-            <summary>
-            Metadata for the artifact
-            </summary>
-        </member>
-        <member name="P:EpicGames.Horde.Artifacts.IArtifact.NamespaceId">
-            <summary>
-            Storage namespace containing the data
-            </summary>
-        </member>
-        <member name="P:EpicGames.Horde.Artifacts.IArtifact.RefName">
-            <summary>
-            Name of the ref containing the root data object
-            </summary>
-        </member>
-        <member name="P:EpicGames.Horde.Artifacts.IArtifact.CreatedAtUtc">
-            <summary>
-            Time at which the artifact was created
-            </summary>
-        </member>
-        <member name="P:EpicGames.Horde.Artifacts.IArtifact.Content">
-            <summary>
-            Handle to the artifact data
-            </summary>
-        </member>
-        <member name="M:EpicGames.Horde.Artifacts.IArtifact.DeleteAsync(System.Threading.CancellationToken)">
-            <summary>
-            Deletes this artifact
-            </summary>
-            <param name="cancellationToken">Cancellation token for the operation</param>
-        </member>
-        <member name="T:EpicGames.Horde.Artifacts.IArtifactBuilder">
-            <summary>
-            Used to write data into an artifact
-            </summary>
-        </member>
-        <member name="P:EpicGames.Horde.Artifacts.IArtifactBuilder.Id">
-            <inheritdoc cref="P:EpicGames.Horde.Artifacts.IArtifact.Id"/>
-        </member>
-        <member name="P:EpicGames.Horde.Artifacts.IArtifactBuilder.Name">
-            <inheritdoc cref="P:EpicGames.Horde.Artifacts.IArtifact.Name"/>
-        </member>
-        <member name="P:EpicGames.Horde.Artifacts.IArtifactBuilder.Type">
-            <inheritdoc cref="P:EpicGames.Horde.Artifacts.IArtifact.Type"/>
-        </member>
-        <member name="P:EpicGames.Horde.Artifacts.IArtifactBuilder.Description">
-            <inheritdoc cref="P:EpicGames.Horde.Artifacts.IArtifact.Description"/>
-        </member>
-        <member name="P:EpicGames.Horde.Artifacts.IArtifactBuilder.StreamId">
-            <inheritdoc cref="P:EpicGames.Horde.Artifacts.IArtifact.StreamId"/>
-        </member>
-        <member name="P:EpicGames.Horde.Artifacts.IArtifactBuilder.CommitId">
-            <inheritdoc cref="P:EpicGames.Horde.Artifacts.IArtifact.CommitId"/>
-        </member>
-        <member name="P:EpicGames.Horde.Artifacts.IArtifactBuilder.Keys">
-            <inheritdoc cref="P:EpicGames.Horde.Artifacts.IArtifact.Keys"/>
-        </member>
-        <member name="P:EpicGames.Horde.Artifacts.IArtifactBuilder.Metadata">
-            <inheritdoc cref="P:EpicGames.Horde.Artifacts.IArtifact.Metadata"/>
-        </member>
-        <member name="P:EpicGames.Horde.Artifacts.IArtifactBuilder.NamespaceId">
-            <inheritdoc cref="P:EpicGames.Horde.Artifacts.IArtifact.NamespaceId"/>
-        </member>
-        <member name="P:EpicGames.Horde.Artifacts.IArtifactBuilder.RefName">
-            <inheritdoc cref="P:EpicGames.Horde.Artifacts.IArtifact.RefName"/>
-        </member>
-        <member name="M:EpicGames.Horde.Artifacts.IArtifactBuilder.CreateBlobWriter">
-            <summary>
-            Creates a writer for new artifact blobs
-            </summary>
-        </member>
-        <member name="M:EpicGames.Horde.Artifacts.IArtifactBuilder.AddAliasAsync(System.String,EpicGames.Horde.Storage.IBlobRef,System.Int32,System.ReadOnlyMemory{System.Byte},System.Threading.CancellationToken)">
-            <summary>
-            Adds an alias to a given blob
-            </summary>
-            <param name="name">Alias for the blob</param>
-            <param name="handle">Locator for the blob</param>
-            <param name="rank">Rank for this alias. In situations where an alias has multiple mappings, the alias with the highest rank will be returned by default.</param>
-            <param name="data">Additional data to be stored inline with the alias</param>
-            <param name="cancellationToken">Cancellation token for the operation</param>
-        </member>
-        <member name="M:EpicGames.Horde.Artifacts.IArtifactBuilder.CompleteAsync(EpicGames.Horde.Storage.IHashedBlobRef,System.Threading.CancellationToken)">
-            <summary>
-            Finish writing the artifact data
-            </summary>
-            <param name="blobRef">Root blob for the artifact</param>
-            <param name="cancellationToken">Cancellation token for the operation</param>
-            <returns>The complete artifact</returns>
-        </member>
-        <member name="T:EpicGames.Horde.Artifacts.IArtifactCollection">
-            <summary>
-            Interface for a collection of artifacts
-            </summary>
-        </member>
-        <member name="M:EpicGames.Horde.Artifacts.IArtifactCollection.CreateAsync(EpicGames.Horde.Artifacts.ArtifactName,EpicGames.Horde.Artifacts.ArtifactType,System.String,EpicGames.Horde.Streams.StreamId,EpicGames.Horde.Commits.CommitId,System.Collections.Generic.IEnumerable{System.String},System.Collections.Generic.IEnumerable{System.String},System.Threading.CancellationToken)">
-            <summary>
-            Creates a new artifact
-            </summary>
-            <param name="name">Name of the artifact</param>
-            <param name="type">Type identifier for the artifact</param>
-            <param name="description">Description for the artifact</param>
-            <param name="streamId">Stream that the artifact was built from</param>
-            <param name="commitId">Commit that the artifact was built from</param>
-            <param name="keys">Keys for the artifact</param>
-            <param name="metadata">Metadata for the artifact</param>
-            <param name="cancellationToken">Cancellation token for the operation</param>
-            <returns>The new log file document</returns>
-        </member>
-        <member name="M:EpicGames.Horde.Artifacts.IArtifactCollection.FindAsync(EpicGames.Horde.Artifacts.ArtifactId[],System.Nullable{EpicGames.Horde.Streams.StreamId},EpicGames.Horde.Commits.CommitId,EpicGames.Horde.Commits.CommitId,System.Nullable{EpicGames.Horde.Artifacts.ArtifactName},System.Nullable{EpicGames.Horde.Artifacts.ArtifactType},System.Collections.Generic.IEnumerable{System.String},System.Int32,System.Threading.CancellationToken)">
-            <summary>
-            Finds artifacts with the given keys.
-            </summary>
-            <param name="ids">Identifiers to return</param>
-            <param name="streamId">Stream to find artifacts for</param>
-            <param name="minCommitId">Minimum commit for the artifacts (inclusive)</param>
-            <param name="maxCommitId">Maximum commit for the artifacts (inclusive)</param>
-            <param name="name">Name of the artifact to search for</param>
-            <param name="type">The artifact type</param>
-            <param name="keys">Set of keys, all of which must all be present on any returned artifacts</param>
-            <param name="maxResults">Maximum number of results to return</param>
-            <param name="cancellationToken">Cancellation token for the operation</param>
-            <returns>Sequence of artifacts. Ordered by descending CL order, then by descending order in which they were created.</returns>
-        </member>
-        <member name="M:EpicGames.Horde.Artifacts.IArtifactCollection.GetAsync(EpicGames.Horde.Artifacts.ArtifactId,System.Threading.CancellationToken)">
-            <summary>
-            Gets an artifact by ID
-            </summary>
-            <param name="artifactId">Unique id of the artifact</param>
-            <param name="cancellationToken">Cancellation token for the operation</param>
-            <returns>The artifact document</returns>
-        </member>
-        <member name="T:EpicGames.Horde.Artifacts.ArtifactCollectionExtensions">
-            <summary>
-            Extension methods for artifacts
-            </summary>
-        </member>
-        <member name="M:EpicGames.Horde.Artifacts.ArtifactCollectionExtensions.FindAsync(EpicGames.Horde.Artifacts.IArtifactCollection,System.Nullable{EpicGames.Horde.Streams.StreamId},EpicGames.Horde.Commits.CommitId,EpicGames.Horde.Commits.CommitId,System.Nullable{EpicGames.Horde.Artifacts.ArtifactName},System.Nullable{EpicGames.Horde.Artifacts.ArtifactType},System.Collections.Generic.IEnumerable{System.String},System.Int32,System.Threading.CancellationToken)">
-            <summary>
-            Finds artifacts with the given keys.
-            </summary>
-            <param name="artifactCollection">Collection to operate on</param>
-            <param name="streamId">Stream to find artifacts for</param>
-            <param name="minCommitId">Minimum commit for the artifacts (inclusive)</param>
-            <param name="maxCommitId">Maximum commit for the artifacts (inclusive)</param>
-            <param name="name">Name of the artifact to search for</param>
-            <param name="type">The artifact type</param>
-            <param name="keys">Set of keys, all of which must all be present on any returned artifacts</param>
-            <param name="maxResults">Maximum number of results to return</param>
-            <param name="cancellationToken">Cancellation token for the operation</param>
-            <returns>Sequence of artifacts. Ordered by descending CL order, then by descending order in which they were created.</returns>
-        </member>
-        <member name="T:EpicGames.Horde.Artifacts.GetUnsyncDataRequest">
-            <summary>
-            Request to return a set of blobs for Unsync
-            </summary>
-        </member>
-        <member name="P:EpicGames.Horde.Artifacts.GetUnsyncDataRequest.HashStrong">
-            <summary>
-            The strong hash algorithm
-            </summary>
-        </member>
-        <member name="P:EpicGames.Horde.Artifacts.GetUnsyncDataRequest.Blocks">
-            <summary>
-            Files to retrieve
-            </summary>
-        </member>
-        <member name="P:EpicGames.Horde.Artifacts.GetUnsyncDataRequest.Files">
-            <summary>
-            Files to retrieve
-            </summary>
-        </member>
-        <member name="T:EpicGames.Horde.Artifacts.GetUnsyncFileRequest">
-            <summary>
-            Requests a set of blobs from a particular file
-            </summary>
-        </member>
-        <member name="P:EpicGames.Horde.Artifacts.GetUnsyncFileRequest.Name">
-            <summary>
-            Path to the file
-            </summary>
-        </member>
-        <member name="P:EpicGames.Horde.Artifacts.GetUnsyncFileRequest.Blocks">
-            <summary>
-            Blobs to return
-            </summary>
-        </member>
-        <member name="T:EpicGames.Horde.Artifacts.GetUnsyncBlockRequest">
-            <summary>
-            Requests a block of data
-            </summary>
-        </member>
-        <member name="P:EpicGames.Horde.Artifacts.GetUnsyncBlockRequest.Hash">
-            <summary>
-            Hash of the block
-            </summary>
         </member>
         <member name="T:EpicGames.Horde.Auth.HttpServiceClientOptions">
             <summary>

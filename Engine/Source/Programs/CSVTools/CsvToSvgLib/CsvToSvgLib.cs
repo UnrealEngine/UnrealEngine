@@ -15,7 +15,7 @@ namespace CSVTools
 
 	public class CsvToSvgLibVersion
 	{
-		private static string VersionString = "3.70";
+		private static string VersionString = "3.71";
 
 		public static string Get() { return VersionString; }
 	};
@@ -406,8 +406,10 @@ namespace CSVTools
 				string errorString = e.ToString();
 				if (bWriteErrorsToSvg)
 				{
-					errorString = errorString.Replace(" at", " at<br/>\n");
-					errorString += "<br/><br/>"+ graphParams.embedText.Replace("\n","<br/>");
+					// Escaped before the <br/> decorations are added, so the diagnostic itself
+					// stays well-formed when the message contains markup characters
+					errorString = EscapeXml(errorString).Replace(" at", " at<br/>\n");
+					errorString += "<br/><br/>"+ EscapeXml(graphParams.embedText).Replace("\n","<br/>");
 					float MessageWidth = graphParams.width - 20;
 					float MessageHeight = graphParams.height - 20;
 
@@ -451,7 +453,9 @@ namespace CSVTools
 
 			if (graphParams.embedText != null)
 			{
-				svg.WriteLine("<![CDATA[ \n"+graphParams.embedText);
+				// Only the CDATA terminator is neutralized. The text stays otherwise verbatim because
+				// -updatesvg recovers the original commandline by reading these lines back.
+				svg.WriteLine("<![CDATA[ \n"+graphParams.embedText.Replace("]]>", "]] >"));
 				svg.WriteLine("]]>");
 			}
 
@@ -715,7 +719,7 @@ namespace CSVTools
 				{
 					foreach (StatSamples stat in csvStat.Stats.Values)
 					{
-						string statID = "Stat_" + csvIndex + "_" + stat.Name + "<UNIQUE>";
+						string statID = "Stat_" + csvIndex + "_" + EscapeXml(stat.Name) + "<UNIQUE>";
 						DrawPercentileGraph(svg, stat.samples, stat.colour, graphRect, range, statID);
 					}
 					csvIndex++;
@@ -746,7 +750,7 @@ namespace CSVTools
 
 					foreach (StatSamples stat in csvStat.Stats.Values)
 					{
-						string statID = "Stat_" + csvIndex + "_" + stat.Name + "<UNIQUE>";
+						string statID = "Stat_" + csvIndex + "_" + EscapeXml(stat.Name) + "<UNIQUE>";
 						DrawGraph(svg, stat.samples, stat.colour, graphRect, range, thickness, statID, graphParams, MaxSegments);
 					}
 
@@ -1310,7 +1314,7 @@ namespace CSVTools
 			svg.WriteLine("<text x='" + (rect.x + x) + "' y='" + (rect.y + y) + "' fill=" + colour.SVGString() +
 					  (id.Length > 0 ? " id='" + id + "'" : "") +
 					  (dropShadow ? " filter='url(#dropShadowFilter)'" : "") +
-					  " font-size='" + size + "' font-family='" + font + "' style='text-anchor: " + anchor + "'>" + text + "</text> >");
+					  " font-size='" + size + "' font-family='" + font + "' style='text-anchor: " + anchor + "'>" + EscapeXml(text) + "</text> >");
 		}
 
 		void DrawTitle(SvgFile svg, Theme theme, string title, Rect rect)
@@ -1746,7 +1750,7 @@ namespace CSVTools
 				foreach (CsvGraphEvent ev in filteredEvents)
 				{
 					float eventX = ToSvgX(ev.Frame, rect, range);
-					string name = truncateTextIfNeeded(ev.Name,32);
+					string name = EscapeXml(truncateTextIfNeeded(ev.Name,32));
 
 					if (ev.count > 1)
 					{
@@ -1762,7 +1766,8 @@ namespace CSVTools
 				foreach (CsvGraphEvent ev in filteredEvents)
 				{
 					float eventX = ToSvgX(ev.Frame, rect, range);
-					string name = ev.Name;
+					// Escaped here rather than at the writer, since the decorations below are literal XML entities
+					string name = EscapeXml(ev.Name);
 
 					if (ev.count > 1)
 					{
@@ -1968,7 +1973,7 @@ namespace CSVTools
 				if (stat.average > graphParams.legendAverageThreshold)
 				{
 					Colour colour = stat.colour;
-					svg.WriteLine("<text x='" + (x - 5) + "' y='" + y + "' fill=" + theme.TextColour.SVGString() + " font-size='10' font-family='Helvetica' style='text-anchor: end' filter='url(#dropShadowFilter)'>" + stat.LegendName + "</text>");
+					svg.WriteLine("<text x='" + (x - 5) + "' y='" + y + "' fill=" + theme.TextColour.SVGString() + " font-size='10' font-family='Helvetica' style='text-anchor: end' filter='url(#dropShadowFilter)'>" + EscapeXml(stat.LegendName) + "</text>");
 					svg.WriteLine("<rect x='" + (x + 0) + "' y='" + (y - 8) + "' width='10' height='10' fill=" + colour.SVGString() + " filter='url(#dropShadowFilter)' stroke-width='1' stroke='" + theme.LineColour + "' />");
 
 					if (graphParams.showAverages || graphParams.showTotals)
@@ -2052,13 +2057,61 @@ namespace CSVTools
 			return newString;
 		}
 
+		// Escapes arbitrary text for embedding in a single-quoted JS string literal inside a CDATA block.
+		static string EscapeJSString(string str)
+		{
+			if (str == null)
+			{
+				return "";
+			}
+			StringBuilder sb = new StringBuilder(str.Length);
+			foreach (char c in str)
+			{
+				switch (c)
+				{
+					case '\\': sb.Append("\\\\"); break;
+					case '\'': sb.Append("\\'"); break;
+					case '\r': sb.Append("\\r"); break;
+					case '\n': sb.Append("\\n"); break;
+					// Stops a literal ]]> in the data closing the enclosing CDATA section
+					case '>': sb.Append("\\x3e"); break;
+					default: sb.Append(c); break;
+				}
+			}
+			return sb.ToString();
+		}
+
+		// Escapes arbitrary text for use as XML character data or inside a single-quoted XML attribute.
+		// Stat and event names come from the CSV, so an unescaped '<' or '&' makes the whole SVG document
+		// malformed and the browser renders a parsererror instead of the graph.
+		static string EscapeXml(string str)
+		{
+			if (str == null)
+			{
+				return "";
+			}
+			StringBuilder sb = new StringBuilder(str.Length);
+			foreach (char c in str)
+			{
+				switch (c)
+				{
+					case '&': sb.Append("&amp;"); break;
+					case '<': sb.Append("&lt;"); break;
+					case '>': sb.Append("&gt;"); break;
+					case '\'': sb.Append("&apos;"); break;
+					case '"': sb.Append("&quot;"); break;
+					default: sb.Append(c); break;
+				}
+			}
+			return sb.ToString();
+		}
+
 		class InteractiveStatInfo
 		{
 			public string friendlyName;
 			public string jsVarName;
 			public string jsTextElementId;
 			public string jsGroupElementId;
-			public string graphID;
 			public Colour colour;
 			public StatSamples statSamples;
 			public StatSamples originalStatSamples;
@@ -2089,7 +2142,6 @@ namespace CSVTools
 					statInfo.colour = stat.colour;
 					statInfo.friendlyName = stat.LegendName;
 					statInfo.jsVarName = "statData_" + i + "_" + GetJSStatName(stat.Name) + "<UNIQUE>";
-					statInfo.graphID = "Stat_" + i + "_" + stat.Name + "<UNIQUE>";
 					statInfo.jsTextElementId = "csvStatText__" + i + GetJSStatName(stat.Name) + "<UNIQUE>";
 					statInfo.jsGroupElementId = "csvStatGroup__" + i + GetJSStatName(stat.Name) + "<UNIQUE>";
 					statInfo.originalStatSamples = stat;
@@ -2242,7 +2294,7 @@ namespace CSVTools
 			for (int i = 0; i < allEvents.Count; i++)
 			{
 				CsvEvent ev = allEvents[i];
-				elementStrings.Add("{ text: '" + ev.Name + "', frame: " + ev.Frame.ToString() + "}");
+				elementStrings.Add("{ text: '" + EscapeJSString(ev.Name) + "', frame: " + ev.Frame.ToString() + "}");
 			}
 			svg.WriteLine("var allEvents<UNIQUE> = [" + String.Join(",", elementStrings) + "]");
 
@@ -2452,12 +2504,12 @@ namespace CSVTools
 				string textElementString = "document.getElementById('" + statInfo.jsTextElementId + "')";
 				if (statInfo.jsVarName == null)
 				{
-					svg.Write("            { value: frameNum+" + graphParams.frameOffset + ", name: '" + statInfo.friendlyName + "', colour: 'rgb(0,0,0)', isFrame:true");
+					svg.Write("            { value: frameNum+" + graphParams.frameOffset + ", name: '" + EscapeJSString(statInfo.friendlyName) + "', colour: 'rgb(0,0,0)', isFrame:true");
 				}
 				else
 				{
 					string valueStr = statInfo.jsVarName + "[dataIndex]";
-					svg.Write("            { value: " + valueStr + ", name: '" + statInfo.friendlyName + "', colour: " + statInfo.colour.SVGString() + ", isFrame:false");
+					svg.Write("            { value: " + valueStr + ", name: '" + EscapeJSString(statInfo.friendlyName) + "', colour: " + statInfo.colour.SVGString() + ", isFrame:false");
 				}
 				svg.WriteLine(", groupElement: " + groupElementString + ", textElement: " + textElementString + " },");
 			}
@@ -2513,7 +2565,8 @@ namespace CSVTools
 			svg.WriteLine("            var frameOffsetStr = (frameOffset>0 ? '+' : '') +frameOffset.toString()");
 			svg.WriteLine("            var textElement = document.createElementNS('http://www.w3.org/2000/svg','text');");
 			svg.WriteLine("            textElement.setAttribute('transform','translate(0,'+eventTextY+')');");
-			svg.WriteLine("            textElement.innerHTML = event.text + ' (' + frameOffsetStr +')';");
+			// textContent, not innerHTML: event names are raw CSV text and must not be parsed as markup
+			svg.WriteLine("            textElement.textContent = event.text + ' (' + frameOffsetStr +')';");
 			svg.WriteLine("            textElement.setAttribute('fill','rgb(224, 224, 224)');");
 			svg.WriteLine("            textElement.setAttribute('filter','url(#dropShadowFilter)');");
 			svg.WriteLine("            textElement.setAttribute('stroke','CSVStats.Colour');");
@@ -2600,9 +2653,10 @@ namespace CSVTools
 			BuildVersion = metadata.GetValue("buildversion", BuildVersion);
 
 			string Commandline = metadata.GetValue("commandline", "");
-			svg.WriteLine("<text x='" + 10 + "' y='" + y + "' fill=" + colour.SVGString() + " font-size='9' font-family='Helvetica' >" + BuildConfiguration + " " + Platform + " " + BuildVersion + " " + SessionId + " " + PlaylistId + "</text>");
+			string summary = BuildConfiguration + " " + Platform + " " + BuildVersion + " " + SessionId + " " + PlaylistId;
+			svg.WriteLine("<text x='" + 10 + "' y='" + y + "' fill=" + colour.SVGString() + " font-size='9' font-family='Helvetica' >" + EscapeXml(summary) + "</text>");
 			y += 10;
-			svg.WriteLine("<text x='" + 10 + "' y='" + y + "' fill=" + colour.SVGString() + " font-size='9' font-family='Courier New' >" + Commandline + "</text>");
+			svg.WriteLine("<text x='" + 10 + "' y='" + y + "' fill=" + colour.SVGString() + " font-size='9' font-family='Courier New' >" + EscapeXml(Commandline) + "</text>");
 		}
 
 		bool IsEventShown(string eventString, GraphParams graphParams)
