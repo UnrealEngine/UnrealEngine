@@ -12,7 +12,7 @@
 
 namespace UE::Subsonic
 {
-	USTRUCT(MinimalAPI, DisplayName = "Play Sound (GeneratorSource)")
+	USTRUCT(MinimalAPI, meta = (Hidden), DisplayName = "Play Sound (GeneratorSource)")
 		struct FSubsonicEventAction_GeneratorSourcePlay : public Core::FSubsonicEventActionBase
 	{
 		GENERATED_BODY()
@@ -48,7 +48,7 @@ namespace UE::Subsonic
 		FGeneratorSourceContext Context;
 	};
 
-	USTRUCT(MinimalAPI, DisplayName = "Set Parameters (GeneratorSource)")
+	USTRUCT(MinimalAPI, meta = (Hidden), DisplayName = "Set Parameters (GeneratorSource)")
 	struct FSubsonicEventAction_GeneratorSourceSetParameters : public Core::FSubsonicEventActionBase
 	{
 		GENERATED_BODY()
@@ -81,7 +81,7 @@ namespace UE::Subsonic
 		FGeneratorSourceParameterStore SourceParameters;
 	};
 
-	USTRUCT(MinimalAPI, DisplayName = "Stop Sound (GeneratorSource)")
+	USTRUCT(MinimalAPI, meta = (Hidden), DisplayName = "Stop Sound (GeneratorSource)")
 	struct FSubsonicEventAction_GeneratorSourceStop : public Core::FSubsonicEventActionBase
 	{
 		GENERATED_BODY()

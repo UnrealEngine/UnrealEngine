@@ -488,6 +488,18 @@ namespace UE::Subsonic
 
 			return Result;
 		}
+
+		// A registry data type is an authorable object parameter when it produces a UObject proxy from a
+		// non-array asset. Arrays are authored via the container toggle on the base type. The MetaSound
+		// parameter pack is excluded as it bundles parameters in an unexposed way rather than representing
+		// a single asset value.
+		bool IsAuthorableObjectParameterType(const Metasound::Frontend::FDataTypeRegistryInfo& DataTypeInfo)
+		{
+			return DataTypeInfo.ProxyGeneratorClass != nullptr
+				&& DataTypeInfo.ProxyGeneratorClass != UMetasoundParameterPack::StaticClass()
+				&& !DataTypeInfo.bIsArrayType
+				&& DataTypeInfo.PreferredLiteralType == Metasound::ELiteralType::UObjectProxy;
+		}
 	} // namespace GeneratorSourceParameterStorePrivate
 
 	bool FGeneratorSourceParameterStore::RemoveStaleParameters(const TMap<FName, FAvailableSourceParameter>& Available)
@@ -806,20 +818,9 @@ namespace UE::Subsonic
 		return Result;
 	}
 
-	// A registry data type is an authorable object parameter when it produces a UObject proxy from a
-	// scalar (non-array) asset. Arrays are authored via the container toggle on the base type. The
-	// MetaSound parameter pack is excluded: it bundles parameters rather than representing a single
-	// asset value.
-	static bool IsAuthorableObjectParameterType(const Metasound::Frontend::FDataTypeRegistryInfo& Info)
-	{
-		return Info.ProxyGeneratorClass != nullptr
-			&& Info.ProxyGeneratorClass != UMetasoundParameterPack::StaticClass()
-			&& !Info.bIsArrayType
-			&& Info.PreferredLiteralType == Metasound::ELiteralType::UObjectProxy;
-	}
-
 	TArray<FSubsonicObjectParameterType> FGeneratorSourceParameterStore::GetObjectParameterTypes()
 	{
+		using namespace GeneratorSourceParameterStorePrivate;
 		using namespace Metasound::Frontend;
 
 		TArray<FSubsonicObjectParameterType> Result;
@@ -885,25 +886,17 @@ namespace UE::Subsonic
 
 	bool FGeneratorSourceParameterStore::IsObjectParameterClassSupported(const UClass* Candidate)
 	{
+		using namespace GeneratorSourceParameterStorePrivate;
 		using namespace Metasound::Frontend;
-
-		bool bSupported = false;
 
 		if (Candidate)
 		{
-			IDataTypeRegistry::Get().IterateDataTypeInfo([&bSupported, Candidate](const FDataTypeRegistryInfo& Info)
-			{
-				if (bSupported || !IsAuthorableObjectParameterType(Info))
-				{
-					return;
-				}
-
-				const UClass* ProxyClass = Info.ProxyGeneratorClass;
-				bSupported = Info.bIsExplicit ? (Candidate == ProxyClass) : Candidate->IsChildOf(ProxyClass);
-			});
+			FDataTypeRegistryInfo Info;
+			return IDataTypeRegistry::Get().GetDataTypeInfo(const_cast<UClass*>(Candidate), Info)
+				&& IsAuthorableObjectParameterType(Info);
 		}
 
-		return bSupported;
+		return false;
 	}
 
 	bool FGeneratorSourceParameterStore::RemoveParameter(FName SanitizedBagName)

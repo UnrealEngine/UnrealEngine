@@ -2,6 +2,7 @@
 
 #include "SubsonicEditorSubsystem.h"
 
+#include "Algo/AnyOf.h"
 #include "AssetRegistry/ARFilter.h"
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/AssetRegistryModule.h"
@@ -11,6 +12,7 @@
 #include "SubsonicEditorUserSettings.h"
 #include "SubsonicEventCollection.h"
 #include "SubsonicEventCollectionObjects.h"
+#include "UObject/UnrealType.h"
 #include "UObject/UObjectIterator.h"
 
 
@@ -22,12 +24,71 @@ namespace UE::Subsonic
 		{
 			return Left.LocalEvents == Right.LocalEvents && Left.Parents == Right.Parents;
 		}
+
+		const FProperty* GetContainerLeafProperty(const FProperty* Property)
+		{
+			if (const FArrayProperty* ArrayProperty = CastField<FArrayProperty>(Property))
+			{
+				return ArrayProperty->Inner;
+			}
+			if (const FSetProperty* SetProperty = CastField<FSetProperty>(Property))
+			{
+				return SetProperty->ElementProp;
+			}
+			if (const FMapProperty* MapProperty = CastField<FMapProperty>(Property))
+			{
+				return MapProperty->ValueProp;
+			}
+
+			return Property;
+		}
+
+		// Recurses through the given struct's properties and collects all
+		// bindable class types to be surfaced as user-selectable types.
+		void CollectBindableObjectClasses(const UStruct* Struct, TSet<const UStruct*>& VisitedStructs, TSet<TWeakObjectPtr<const UClass>>& OutClasses)
+		{
+			if (Struct == nullptr)
+			{
+				return;
+			}
+
+			bool bAlreadyVisited = false;
+			VisitedStructs.Add(Struct, &bAlreadyVisited);
+			if (bAlreadyVisited)
+			{
+				return;
+			}
+
+			for (TFieldIterator<FProperty> PropertyIterator(Struct); PropertyIterator; ++PropertyIterator)
+			{
+				const FProperty* Property = *PropertyIterator;
+				if (Property->HasMetaData(TEXT("NoBinding")))
+				{
+					continue;
+				}
+
+				const FProperty* LeafProperty = GetContainerLeafProperty(Property);
+				if (const FObjectPropertyBase* ObjectProperty = CastField<FObjectPropertyBase>(LeafProperty))
+				{
+					const UClass* ObjectClass = ObjectProperty->PropertyClass;
+					if (ObjectClass != nullptr && ObjectClass != UObject::StaticClass())
+					{
+						OutClasses.Add(ObjectClass);
+					}
+				}
+				else if (const FStructProperty* StructProperty = CastField<FStructProperty>(LeafProperty))
+				{
+					CollectBindableObjectClasses(StructProperty->Struct, VisitedStructs, OutClasses);
+				}
+			}
+		}
 	} // namespace SubsonicEditorSubsystemPrivate
 
 	void USubsonicEditorSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	{
 		Super::Initialize(Collection);
-		RebuildActionStructChildCache();
+
+		FModuleManager::Get().OnModulesChanged().AddUObject(this, &USubsonicEditorSubsystem::HandleModulesChanged);
 
 		IAssetRegistry& AssetRegistry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry")).Get();
 		AssetRegistry.OnAssetAdded().AddUObject(this, &USubsonicEditorSubsystem::HandleAssetAdded);
@@ -50,6 +111,8 @@ namespace UE::Subsonic
 
 	void USubsonicEditorSubsystem::Deinitialize()
 	{
+		FModuleManager::Get().OnModulesChanged().RemoveAll(this);
+
 		if (IAssetRegistry* AssetRegistry = IAssetRegistry::Get())
 		{
 			AssetRegistry->OnAssetAdded().RemoveAll(this);
@@ -62,49 +125,36 @@ namespace UE::Subsonic
 		Super::Deinitialize();
 	}
 
-	void USubsonicEditorSubsystem::RebuildActionStructChildCache()
-	{
-		using namespace UE::Subsonic::Core;
-
-		ActionStructs.Empty();
-		for (TObjectIterator<UScriptStruct> It; It; ++It)
-		{
-			if (UScriptStruct* Struct = *It)
-			{
-				if (Struct->IsChildOf(FSubsonicEventActionBase::StaticStruct()))
-				{
-					ActionStructs.Add(TWeakObjectPtr<UScriptStruct>(Struct));
-				}
-			}
-		}
-
-		// Present actions alphabetically by display name -- the label shown in the action picker and the
-		// add-action menu -- so the ordering is stable rather than reflection-iteration order.
-		ActionStructs.Sort([](const TWeakObjectPtr<const UScriptStruct>& Left, const TWeakObjectPtr<const UScriptStruct>& Right)
-		{
-			const UScriptStruct* LeftStruct = Left.Get();
-			const UScriptStruct* RightStruct = Right.Get();
-			if (LeftStruct == nullptr)
-			{
-				return false;
-			}
-			if (RightStruct == nullptr)
-			{
-				return true;
-			}
-			return LeftStruct->GetDisplayNameText().ToString().Compare(RightStruct->GetDisplayNameText().ToString(), ESearchCase::IgnoreCase) < 0;
-		});
-	}
-
 	void USubsonicEditorSubsystem::ForEachActionStruct(TFunctionRef<void(const UScriptStruct& Struct)> StructIter) const
 	{
-		for (const TWeakObjectPtr<const UScriptStruct>& Class : ActionStructs)
+		RebuildActionStructCache();
+
+		// Iterated by value. A visitor may load a module and re-enter, and the rescan that follows
+		// reallocates the array the loop would otherwise still be walking.
+		const TArray<TWeakObjectPtr<const UScriptStruct>> ActionStructsSnapshot = ActionStructs;
+		for (const TWeakObjectPtr<const UScriptStruct>& ActionStruct : ActionStructsSnapshot)
 		{
-			if (const UScriptStruct* Struct = Class.Get())
+			if (const UScriptStruct* Struct = ActionStruct.Get())
 			{
 				StructIter(*Struct);
 			}
 		}
+	}
+
+	bool USubsonicEditorSubsystem::IsActionBindableObjectClass(const UClass* CandidateClass) const
+	{
+		if (CandidateClass)
+		{
+			RebuildActionStructCache();
+
+			return Algo::AnyOf(ActionBindableObjectClasses, [CandidateClass](const TWeakObjectPtr<const UClass>& DeclaredClass)
+			{
+				const UClass* Declared = DeclaredClass.Get();
+				return Declared != nullptr && CandidateClass->IsChildOf(Declared);
+			});
+		}
+
+		return false;
 	}
 
 	void USubsonicEditorSubsystem::ForEachCollection(TFunctionRef<void(const FSoftObjectPath&, const FSubsonicCollectionRegistryEntry&)> Func) const
@@ -155,54 +205,64 @@ namespace UE::Subsonic
 
 	void USubsonicEditorSubsystem::ForEachFavorite(TFunctionRef<void(const FSoftObjectPath&, FName)> Func) const
 	{
-		const USubsonicEditorUserSettings* Settings = GetDefault<USubsonicEditorUserSettings>();
-		for (const FSubsonicEventFavorite& Favorite : Settings->FavoriteEvents)
+		if (const USubsonicEditorUserSettings* Settings = GetDefault<USubsonicEditorUserSettings>())
 		{
-			Func(Favorite.Collection, Favorite.EventName);
+			for (const FSubsonicEventFavorite& Favorite : Settings->FavoriteEvents)
+			{
+				Func(Favorite.Collection, Favorite.EventName);
+			}
 		}
 	}
 
 	bool USubsonicEditorSubsystem::IsEventFavorited(const FSoftObjectPath& Collection, FName EventName) const
 	{
-		const USubsonicEditorUserSettings* Settings = GetDefault<USubsonicEditorUserSettings>();
-		return Settings->FavoriteEvents.ContainsByPredicate([&Collection, EventName](const FSubsonicEventFavorite& Favorite)
+		if (const USubsonicEditorUserSettings* Settings = GetDefault<USubsonicEditorUserSettings>())
 		{
-			return Favorite.Collection == Collection && Favorite.EventName == EventName;
-		});
+			return Settings->FavoriteEvents.ContainsByPredicate([&Collection, EventName](const FSubsonicEventFavorite& Favorite)
+			{
+				return Favorite.Collection == Collection && Favorite.EventName == EventName;
+			});
+		}
+
+		return false;
 	}
 
 	void USubsonicEditorSubsystem::ToggleEventFavorite(const FSoftObjectPath& Collection, FName EventName)
 	{
-		USubsonicEditorUserSettings* Settings = GetMutableDefault<USubsonicEditorUserSettings>();
-		const int32 RemovedCount = Settings->FavoriteEvents.RemoveAll([&Collection, EventName](const FSubsonicEventFavorite& Favorite)
+		if (USubsonicEditorUserSettings* Settings = GetMutableDefault<USubsonicEditorUserSettings>())
 		{
-			return Favorite.Collection == Collection && Favorite.EventName == EventName;
-		});
+			const int32 RemovedCount = Settings->FavoriteEvents.RemoveAll([&Collection, EventName](const FSubsonicEventFavorite& Favorite)
+			{
+				return Favorite.Collection == Collection && Favorite.EventName == EventName;
+			});
 
-		if (RemovedCount == 0)
-		{
-			FSubsonicEventFavorite NewFavorite;
-			NewFavorite.Collection = Collection;
-			NewFavorite.EventName = EventName;
-			Settings->FavoriteEvents.Add(MoveTemp(NewFavorite));
-		}
+			if (RemovedCount == 0)
+			{
+				FSubsonicEventFavorite NewFavorite;
+				NewFavorite.Collection = Collection;
+				NewFavorite.EventName = EventName;
+				Settings->FavoriteEvents.Add(MoveTemp(NewFavorite));
+			}
 
-		Settings->SaveConfig();
-		OnFavoritesChanged.Broadcast();
+			Settings->SaveConfig();
+			OnFavoritesChanged.Broadcast();
+		}	
 	}
 
 	void USubsonicEditorSubsystem::RemoveFavorite(const FSoftObjectPath& Collection, FName EventName)
 	{
-		USubsonicEditorUserSettings* Settings = GetMutableDefault<USubsonicEditorUserSettings>();
-		const int32 RemovedCount = Settings->FavoriteEvents.RemoveAll([&Collection, EventName](const FSubsonicEventFavorite& Favorite)
+		if (USubsonicEditorUserSettings* Settings = GetMutableDefault<USubsonicEditorUserSettings>())
 		{
-			return Favorite.Collection == Collection && Favorite.EventName == EventName;
-		});
+			const int32 RemovedCount = Settings->FavoriteEvents.RemoveAll([&Collection, EventName](const FSubsonicEventFavorite& Favorite)
+			{
+				return Favorite.Collection == Collection && Favorite.EventName == EventName;
+			});
 
-		if (RemovedCount > 0)
-		{
-			Settings->SaveConfig();
-			OnFavoritesChanged.Broadcast();
+			if (RemovedCount > 0)
+			{
+				Settings->SaveConfig();
+				OnFavoritesChanged.Broadcast();
+			}
 		}
 	}
 
@@ -213,83 +273,140 @@ namespace UE::Subsonic
 			return;
 		}
 
-		USubsonicEditorUserSettings* Settings = GetMutableDefault<USubsonicEditorUserSettings>();
-		bool bChanged = false;
-		for (FSubsonicEventFavorite& Favorite : Settings->FavoriteEvents)
+		if (USubsonicEditorUserSettings* Settings = GetMutableDefault<USubsonicEditorUserSettings>())
 		{
-			if (Favorite.Collection == Collection && Favorite.EventName == OldEventName)
+			bool bChanged = false;
+			for (FSubsonicEventFavorite& Favorite : Settings->FavoriteEvents)
 			{
-				Favorite.EventName = NewEventName;
-				bChanged = true;
+				if (Favorite.Collection == Collection && Favorite.EventName == OldEventName)
+				{
+					Favorite.EventName = NewEventName;
+					bChanged = true;
+				}
 			}
-		}
 
-		if (bChanged)
-		{
-			Settings->SaveConfig();
-			OnFavoritesChanged.Broadcast();
+			if (bChanged)
+			{
+				Settings->SaveConfig();
+				OnFavoritesChanged.Broadcast();
+			}
 		}
 	}
 
 	void USubsonicEditorSubsystem::RemoveFavoritesForCollection(const FSoftObjectPath& Collection)
 	{
-		USubsonicEditorUserSettings* Settings = GetMutableDefault<USubsonicEditorUserSettings>();
-		const int32 RemovedCount = Settings->FavoriteEvents.RemoveAll([&Collection](const FSubsonicEventFavorite& Favorite)
+		if (USubsonicEditorUserSettings* Settings = GetMutableDefault<USubsonicEditorUserSettings>())
 		{
-			return Favorite.Collection == Collection;
-		});
+			const int32 RemovedCount = Settings->FavoriteEvents.RemoveAll([&Collection](const FSubsonicEventFavorite& Favorite)
+			{
+				return Favorite.Collection == Collection;
+			});
 
-		if (RemovedCount > 0)
-		{
-			Settings->SaveConfig();
-			OnFavoritesChanged.Broadcast();
+			if (RemovedCount > 0)
+			{
+				Settings->SaveConfig();
+				OnFavoritesChanged.Broadcast();
+			}
 		}
 	}
 
 	void USubsonicEditorSubsystem::RemapFavoriteCollection(const FSoftObjectPath& OldPath, const FSoftObjectPath& NewPath)
 	{
-		if (OldPath == NewPath)
+		if (OldPath != NewPath)
 		{
-			return;
-		}
-
-		USubsonicEditorUserSettings* Settings = GetMutableDefault<USubsonicEditorUserSettings>();
-		bool bChanged = false;
-		for (FSubsonicEventFavorite& Favorite : Settings->FavoriteEvents)
-		{
-			if (Favorite.Collection == OldPath)
+			if (USubsonicEditorUserSettings* Settings = GetMutableDefault<USubsonicEditorUserSettings>())
 			{
-				Favorite.Collection = NewPath;
-				bChanged = true;
-			}
-		}
+				bool bChanged = false;
+				for (FSubsonicEventFavorite& Favorite : Settings->FavoriteEvents)
+				{
+					if (Favorite.Collection == OldPath)
+					{
+						Favorite.Collection = NewPath;
+						bChanged = true;
+					}
+				}
 
-		if (bChanged)
-		{
-			Settings->SaveConfig();
-			OnFavoritesChanged.Broadcast();
+				if (bChanged)
+				{
+					Settings->SaveConfig();
+					OnFavoritesChanged.Broadcast();
+				}
+			}
 		}
 	}
 
 	void USubsonicEditorSubsystem::ReconcileFavorites()
 	{
-		USubsonicEditorUserSettings* Settings = GetMutableDefault<USubsonicEditorUserSettings>();
-		const int32 RemovedCount = Settings->FavoriteEvents.RemoveAll([this](const FSubsonicEventFavorite& Favorite)
+		if (USubsonicEditorUserSettings* Settings = GetMutableDefault<USubsonicEditorUserSettings>())
 		{
-			const FSubsonicCollectionRegistryEntry* Entry = CollectionsByPath.Find(Favorite.Collection);
-			return (Entry == nullptr) || !Entry->LocalEvents.Contains(Favorite.EventName);
-		});
+			const int32 RemovedCount = Settings->FavoriteEvents.RemoveAll([this](const FSubsonicEventFavorite& Favorite)
+			{
+				const FSubsonicCollectionRegistryEntry* Entry = CollectionsByPath.Find(Favorite.Collection);
+				return (Entry == nullptr) || !Entry->LocalEvents.Contains(Favorite.EventName);
+			});
 
-		if (RemovedCount > 0)
-		{
-			Settings->SaveConfig();
-			OnFavoritesChanged.Broadcast();
-		}
+			if (RemovedCount > 0)
+			{
+				Settings->SaveConfig();
+				OnFavoritesChanged.Broadcast();
+			}
+		}	
 	}
 
 	FSimpleMulticastDelegate& USubsonicEditorSubsystem::GetOnFavoritesChangedDelegate()
 	{
 		return OnFavoritesChanged;
+	}
+
+	void USubsonicEditorSubsystem::RebuildActionStructCache() const
+	{
+		using namespace SubsonicEditorSubsystemPrivate;
+
+		if (bActionStructCacheStale)
+		{
+			bActionStructCacheStale = false;
+
+			ActionStructs.Reset();
+			ActionBindableObjectClasses.Reset();
+
+			const UScriptStruct* ActionBaseStruct = Core::FSubsonicEventActionBase::StaticStruct();
+			if (ActionBaseStruct == nullptr)
+			{
+				return;
+			}
+
+			// Exact class only. An action struct is a compiled-in USTRUCT, which reflection instantiates as a
+			// plain UScriptStruct; the subclasses (property bags, Verse structs, Blueprint structs) carry no
+			// native super struct and so can never derive from the action base. Excluding them at the hash
+			// bucket keeps this proportional to native struct count rather than to loaded content.
+			TSet<const UStruct*> VisitedStructs;
+			for (TObjectIterator<UScriptStruct> StructIterator(EObjectIteratorFlags::ExactClass); StructIterator; ++StructIterator)
+			{
+				const UScriptStruct* CandidateStruct = *StructIterator;
+				if (CandidateStruct->IsChildOf(ActionBaseStruct))
+				{
+					ActionStructs.Add(CandidateStruct);
+					CollectBindableObjectClasses(CandidateStruct, VisitedStructs, ActionBindableObjectClasses);
+				}
+			}
+
+			// Present actions alphabetically by display name -- the label shown in the action picker and the
+			// add-action menu -- so the ordering is stable rather than reflection-iteration order.
+			ActionStructs.Sort([](const TWeakObjectPtr<const UScriptStruct>& Left, const TWeakObjectPtr<const UScriptStruct>& Right)
+			{
+				const UScriptStruct* LeftStruct = Left.Get();
+				const UScriptStruct* RightStruct = Right.Get();
+				if (LeftStruct == nullptr)
+				{
+					return false;
+				}
+				if (RightStruct == nullptr)
+				{
+					return true;
+				}
+				return LeftStruct->GetDisplayNameText().ToString().Compare(RightStruct->GetDisplayNameText().ToString(), ESearchCase::IgnoreCase) < 0;
+			});
+		}
 	}
 
 	void USubsonicEditorSubsystem::RefreshCollectionRegistry()
@@ -316,7 +433,7 @@ namespace UE::Subsonic
 
 	void USubsonicEditorSubsystem::BuildEntryFromCollection(const USubsonicEventCollection& Collection, FSubsonicCollectionRegistryEntry& OutEntry) const
 	{
-		OutEntry = FSubsonicCollectionRegistryEntry();
+		OutEntry = { };
 
 		const Core::FSubsonicEventCollectionDefinition& Definition = Collection.GetDefinition();
 		Definition.GetEvents().GetKeys(OutEntry.LocalEvents);
@@ -432,5 +549,15 @@ namespace UE::Subsonic
 	{
 		RefreshCollectionRegistry();
 		ReconcileFavorites();
+	}
+
+	void USubsonicEditorSubsystem::HandleModulesChanged(FName ModuleName, EModuleChangeReason ChangeReason)
+	{
+		// Marked rather than rescanned: a module load is common and the scan is only worth paying once
+		// something actually asks for an action struct.
+		if (ChangeReason == EModuleChangeReason::ModuleLoaded || ChangeReason == EModuleChangeReason::ModuleUnloaded)
+		{
+			bActionStructCacheStale = true;
+		}
 	}
 } // namespace UE::Subsonic

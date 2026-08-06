@@ -3,8 +3,10 @@
 
 #include "Containers/Array.h"
 #include "Containers/Map.h"
+#include "Containers/Set.h"
 #include "Delegates/Delegate.h"
 #include "EditorSubsystem.h"
+#include "Modules/ModuleManager.h"
 #include "Templates/Function.h"
 #include "UObject/Class.h"
 #include "UObject/NameTypes.h"
@@ -41,14 +43,13 @@ namespace UE::Subsonic
 		void Initialize(FSubsystemCollectionBase& Collection) override;
 		void Deinitialize() override;
 
-		// Rebuilds the action struct child cache (called on initialize,
-		// but available to refresh if new modules are loaded or unloaded).
-		// Cached to allow for faster iteration over projects with large numbers
-		// of registered struct types.
-		void RebuildActionStructChildCache();
-
-		// Iterates over cached action struct child pointers.
+		// Iterates the cached action structs, ordered by display name. Rescans first when a module has
+		// loaded or unloaded since the last scan.
 		void ForEachActionStruct(TFunctionRef<void(const UScriptStruct& Struct)> StructIter) const;
+
+		// Returns true when CandidateClass is, or derives from, an object class that some action declares
+		// as a bindable property.
+		bool IsActionBindableObjectClass(const UClass* CandidateClass) const;
 
 		// Collection registry: aggregates, across all SubsonicEventCollection assets, each collection's
 		// locally defined / overridden events and its inheritance parents. Populated from the asset tag
@@ -96,6 +97,11 @@ namespace UE::Subsonic
 		FSimpleMulticastDelegate& GetOnFavoritesChangedDelegate();
 
 	private:
+		// Rescans every action struct and the object classes they declare as bindable properties. A
+		// compiled-in struct is resident for as long as its module is loaded, so this only runs when a
+		// module has come or gone.
+		void RebuildActionStructCache() const;
+
 		// Full rescan of every SubsonicEventCollection asset from the asset registry (tags only).
 		void RefreshCollectionRegistry();
 
@@ -114,8 +120,13 @@ namespace UE::Subsonic
 		void HandleAssetUpdatedOnDisk(const FAssetData& AssetData);
 		void HandleAssetRenamed(const FAssetData& AssetData, const FString& OldObjectPath);
 		void HandleFilesLoaded();
+		void HandleModulesChanged(FName ModuleName, EModuleChangeReason ChangeReason);
 
-		TArray<TWeakObjectPtr<const UScriptStruct>> ActionStructs;
+		// Weak: a module's reflected types are destroyed before the unload notification that marks this
+		// stale, so a raw pointer would outlive its class.
+		mutable TArray<TWeakObjectPtr<const UScriptStruct>> ActionStructs;
+		mutable TSet<TWeakObjectPtr<const UClass>> ActionBindableObjectClasses;
+		mutable bool bActionStructCacheStale = true;
 
 		// Collection path -> its local events and inheritance parents.
 		TMap<FSoftObjectPath, FSubsonicCollectionRegistryEntry> CollectionsByPath;
