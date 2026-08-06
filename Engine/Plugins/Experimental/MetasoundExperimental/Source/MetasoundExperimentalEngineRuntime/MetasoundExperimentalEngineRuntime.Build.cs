@@ -44,6 +44,13 @@ public class MetasoundExperimentalEngineRuntime : ModuleRules
 			}
 		);
 
+		PrivateIncludePathModuleNames.AddRange(
+			new string[]
+			{
+				"AudioMixerCore",
+			}
+		);
+
 		PrivateDefinitions.AddRange(
 			new string[]
 			{
