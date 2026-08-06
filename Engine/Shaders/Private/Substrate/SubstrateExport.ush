@@ -1201,11 +1201,9 @@ FExportResult SubstrateMaterialExportOut(
 				Out.CustomData.yz = IrisNormalDelta;
 			#else
 				Out.Metallic = IrisDistance;
-
-				#if NUM_MATERIAL_OUTPUTS_GETTANGENTOUTPUT > 0
-					float3 Tangent = IrisNormal;
-					Out.CustomData.yz = UnitVectorToOctahedron( normalize(Tangent) ) * 0.5 + 0.5;
-				#endif
+				// Always store the tangent which is always initalized/valid
+				float3 Tangent = IrisNormal;
+				Out.CustomData.yz = UnitVectorToOctahedron( normalize(Tangent) ) * 0.5 + 0.5;
 			#endif
 
 			#if SHADING_PATH_MOBILE
