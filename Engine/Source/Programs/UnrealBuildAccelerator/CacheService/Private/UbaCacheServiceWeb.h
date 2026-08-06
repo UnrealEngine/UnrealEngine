@@ -29,6 +29,8 @@ namespace uba
 body { margin: 0; padding: 20px 24px; background: var(--page); color: var(--ink); font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
 h1 { font-size: 18px; font-weight: 600; margin: 0 0 4px; }
 h2 { font-size: 13px; font-weight: 600; color: var(--ink2); margin: 24px 0 8px; text-transform: uppercase; letter-spacing: 0.04em; }
+h2[data-sec] { cursor: pointer; user-select: none; }
+h2 .tgl { display: inline-block; width: 1.1em; color: var(--muted); }
 #sub { color: var(--muted); font-size: 12px; margin-bottom: 16px; }
 .banner { display: none; margin: 0 0 16px; padding: 10px 14px; border-radius: 6px; font-weight: 600; }
 .banner.show { display: block; }
@@ -96,26 +98,26 @@ input[type=checkbox] { accent-color: var(--sent); }
 </div>
 
 )UBAHTML"
-R"UBAHTML(<h2>Throughput</h2>
+R"UBAHTML(<h2 data-sec="thru">Throughput</h2>
 <div class="card">
   <div class="legend"><span class="sent">Sent /s</span><span class="recv">Received /s</span></div>
   <canvas id="chart"></canvas>
   <div id="tooltip"></div>
 </div>
 
-<h2>Hit rate</h2>
+<h2 data-sec="hit">Hit rate</h2>
 <div class="card">
   <div class="legend"><span class="sent">Hits / fetches (30s window)</span></div>
   <canvas id="hitchart"></canvas>
 </div>
 
-<h2>RPC breakdown</h2>
+<h2 data-sec="rpc">RPC breakdown</h2>
 <table id="rpctable">
   <thead><tr><th title="Message type as handled by the server">Message</th><th class="num" title="Messages handled since boot">Count</th><th class="num" title="Rate since previous poll">Per second</th></tr></thead>
   <tbody></tbody>
 </table>
 
-<h2>Clients <select id="histcount" class="act" title="How many rows to show. Active clients are always shown; remaining rows fill up with the most recently disconnected"><option value="0">Active only</option><option value="10" selected>Last 10</option><option value="50">Last 50</option><option value="100">Last 100</option><option value="200">Last 200</option></select> <select id="clientsrate" class="act" title="Refresh rate"><option value="1000">1s</option><option value="2000" selected>2s</option><option value="5000">5s</option><option value="10000">10s</option></select> <button id="clientsbulk" class="act" style="display:none">Disconnect/Remove selected</button></h2>
+<h2 data-sec="clients">Clients <select id="histcount" class="act" title="How many rows to show. Active clients are always shown; remaining rows fill up with the most recently disconnected"><option value="0">Active only</option><option value="10" selected>Last 10</option><option value="50">Last 50</option><option value="100">Last 100</option><option value="200">Last 200</option></select> <select id="clientsrate" class="act" title="Refresh rate"><option value="1000">1s</option><option value="2000" selected>2s</option><option value="5000">5s</option><option value="10000">10s</option></select> <button id="clientsbulk" class="act" style="display:none">Disconnect/Remove selected</button></h2>
 <table id="clientstable">
   <thead><tr>
     <th class="chk"><input type="checkbox" id="clientsall"></th>
@@ -128,7 +130,7 @@ R"UBAHTML(<h2>Throughput</h2>
 </table>
 <div id="empty">No clients</div>
 
-<h2>Maintenance history <select id="maintcount" class="act"><option value="10">Last 10</option><option value="25">Last 25</option><option value="50">Last 50</option><option value="100">Last 100</option></select> <select id="maintrate" class="act" title="Refresh rate"><option value="1000">1s</option><option value="2000">2s</option><option value="5000">5s</option><option value="10000" selected>10s</option><option value="30000">30s</option></select> <button id="runmaint" class="act">Run maintenance</button> <button id="validatecas" class="act">Validate cas</button> <button id="deletebadcas" class="act" style="display:none">Delete bad cas</button> <button id="downloadcas" class="act">Download cas entry</button> <button id="deletecas" class="act">Delete cas entry</button></h2>
+<h2 data-sec="maint">Maintenance history <select id="maintcount" class="act"><option value="10">Last 10</option><option value="25">Last 25</option><option value="50">Last 50</option><option value="100">Last 100</option></select> <select id="maintrate" class="act" title="Refresh rate"><option value="1000">1s</option><option value="2000">2s</option><option value="5000">5s</option><option value="10000" selected>10s</option><option value="30000">30s</option></select> <button id="runmaint" class="act">Run maintenance</button> <button id="validatecas" class="act">Validate cas</button> <button id="deletebadcas" class="act" style="display:none">Delete bad cas</button> <button id="downloadcas" class="act">Download cas entry</button> <button id="deletecas" class="act">Delete cas entry</button></h2>
 <table id="mainttable">
   <thead><tr>
     <th class="num sort" data-key="agoMs" title="When the maintenance ran">When</th><th class="num sort" data-key="bucket" title="Bucket the maintenance ran on (each bucket maintains independently)">Bucket</th><th class="num sort" data-key="durationMs" title="How long the maintenance took">Duration</th><th class="num sort" data-key="entriesAdded" title="Cache entries stored to the bucket since its previous maintenance">Entries added</th><th class="num sort" data-key="overwritten" title="Entries erased at store time since the previous maintenance because the same inputs produced new outputs (rebuild churn). Entries added minus overwritten is roughly the net entry growth">Overwritten</th><th class="num sort" data-key="addedBytes" title="Output cas bytes (compressed) published to the bucket since its previous maintenance - storage pressure caused by this bucket's stores">Added bytes</th><th class="num sort" data-key="deletedCas" title="Cas files deleted (expired, orphaned or over capacity)">Deleted cas</th><th class="num sort" data-key="deletedEntries" title="Cache entries removed">Deleted entries</th><th class="num sort" data-key="expired" title="Cache entries found older than the expiration setting">Expired</th>
@@ -138,7 +140,7 @@ R"UBAHTML(<h2>Throughput</h2>
 </table>
 <div id="maintempty">No maintenance yet</div>
 
-<h2>Buckets <select id="bucketsrate" class="act" title="Refresh rate"><option value="2000">2s</option><option value="5000" selected>5s</option><option value="10000">10s</option><option value="30000">30s</option></select> <button id="bucketsbulk" class="act" style="display:none">Delete selected</button></h2>
+<h2 data-sec="buckets">Buckets <select id="bucketsrate" class="act" title="Refresh rate"><option value="2000">2s</option><option value="5000" selected>5s</option><option value="10000">10s</option><option value="30000">30s</option></select> <button id="bucketsbulk" class="act" style="display:none">Delete selected</button></h2>
 <table id="bucketstable">
   <thead><tr>
     <th class="chk"><input type="checkbox" id="bucketsall"></th>
@@ -149,13 +151,13 @@ R"UBAHTML(<h2>Throughput</h2>
 </table>
 <div id="bucketsempty">No buckets</div>
 
-<h2>Settings</h2>
+<h2 data-sec="settings">Settings</h2>
 <table id="settingstable">
   <thead><tr><th>Setting</th><th>Value</th><th>Description</th></tr></thead>
   <tbody></tbody>
 </table>
 
-<h2>Environment</h2>
+<h2 data-sec="env">Environment</h2>
 <table id="envtable">
   <thead><tr><th>Property</th><th>Value</th><th>Description</th></tr></thead>
   <tbody></tbody>
@@ -165,6 +167,8 @@ R"UBAHTML(<h2>Throughput</h2>
 )UBAHTML" // MSVC C2026: single string literal max ~16kb; adjacent literals concatenate
 R"UBAHTML('use strict';
 const $ = id => document.getElementById(id);
+const secHidden = new Set(JSON.parse(localStorage.getItem('ubaSecHidden') || '["rpc","maint","buckets"]'));
+const secVisible = k => !secHidden.has(k);
 
 function fmtBytes(b) {
   const units = ['B', 'KB', 'MB', 'GB', 'TB', 'PB'];
@@ -336,8 +340,8 @@ function render(s) {
         parts.push(short(k) + ' ' + (nicRates && nicRates[k] ? fmtCount(Math.round(nicRates[k])) + '/s, ' : '') + fmtCount(totals[k]) + ' total');
     $('nicdetail').textContent = parts.length ? parts.join(' · ') : 'no drops since boot';
   }
-  drawChart();
-  drawHitChart();
+  if (secVisible('thru')) drawChart();
+  if (secVisible('hit')) drawHitChart();
 }
 )UBAHTML"
 R"UBAHTML(
@@ -773,7 +777,7 @@ function showError(message) {
 
 async function poll() {
   try {
-    const response = await fetch('/api/stats');
+    const response = await fetch('/api/stats' + (secVisible('rpc') ? '?rpc' : '')); // rpc breakdown only collected server-side when its table shows
     const stats = await response.json();
     if (!stats.available)
       return showError(stats.error || 'Cache server unavailable');
@@ -813,6 +817,7 @@ function renderMaintenance(rows) {
 
 // Tables poll on their own slower cadences to keep network traffic down
 async function pollClients() {
+  if (!secVisible('clients')) return;
   try {
     const j = await (await fetch('/api/clients?' + $('histcount').value)).json();
     if (j.maintenance) return;
@@ -824,12 +829,14 @@ async function pollClients() {
 }
 $('histcount').onchange = () => pollClients();
 async function pollBuckets() {
+  if (!secVisible('buckets')) return;
   try {
     const j = await (await fetch('/api/buckets')).json();
     if (!j.maintenance) renderBuckets(j.buckets);
   } catch (e) {}
 }
 async function pollMaintenance() {
+  if (!secVisible('maint')) return;
   try {
     const j = await (await fetch('/api/maintenance?' + $('maintcount').value)).json();
     renderMaintenance(j.maintenance);
@@ -890,6 +897,31 @@ const tileObserver = new MutationObserver(muts => {
   }
 });
 tileObserver.observe($('tiles'), { subtree: true, childList: true, characterData: true, characterDataOldValue: true });
+
+// Sections collapse by clicking their heading (controls in the heading excluded). Hidden set persists
+// per browser; pollers skip fetching for hidden sections. RPC breakdown, maintenance history and buckets
+// start hidden. RPC server-side collection only happens when the table shows (poll() adds ?rpc)
+const secRefresh = { rpc: () => poll(), clients: () => pollClients(), buckets: () => pollBuckets(), maint: () => pollMaintenance(), thru: () => drawChart(), hit: () => drawHitChart() };
+function applySec(h2) {
+  const hide = !secVisible(h2.dataset.sec);
+  h2.querySelector('.tgl').textContent = hide ? '\u25B8' : '\u25BE'; // right/down triangle
+  for (let el = h2.nextElementSibling; el && el.tagName !== 'H2'; el = el.nextElementSibling)
+    el.style.display = hide ? 'none' : '';
+}
+document.querySelectorAll('h2[data-sec]').forEach(h2 => {
+  const t = document.createElement('span');
+  t.className = 'tgl';
+  h2.insertBefore(t, h2.firstChild);
+  h2.addEventListener('click', e => {
+    if (e.target.closest('select,button,input,a')) return;
+    const k = h2.dataset.sec;
+    secHidden.has(k) ? secHidden.delete(k) : secHidden.add(k);
+    localStorage.setItem('ubaSecHidden', JSON.stringify([...secHidden]));
+    applySec(h2);
+    if (secVisible(k) && secRefresh[k]) secRefresh[k]();
+  });
+  applySec(h2);
+});
 
 // each poller has its own rate dropdown; changing one reschedules only that timer
 function bindRate(selId, fn) {

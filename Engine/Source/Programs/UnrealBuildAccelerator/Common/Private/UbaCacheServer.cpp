@@ -3249,7 +3249,7 @@ namespace uba
 		m_lastCasValidationBad = 0;
 	}
 
-	void CacheServer::WriteStatusJson(Vector<char>& out)
+	void CacheServer::WriteStatusJson(Vector<char>& out, bool includeRpcTypes)
 	{
 		bool isRunningMaintenance = m_isRunningMaintenance;
 		u64 now = GetTime();
@@ -3288,21 +3288,24 @@ namespace uba
 		}
 		AppendJson(out, ",\"tcpConnectionCount\":%u,\"tcpPeakConnectionCount\":%u,\"clientCount\":%u,\"rpcCount\":%llu,\"workerStalls\":%llu,\"workerStallDepth\":%u,\"workerStallDepthPeak\":%u", m_server.GetConnectionCount(), m_server.GetPeakConnectionCount(), m_server.GetActiveClientCount(), (unsigned long long)m_server.GetMessageCount(), (unsigned long long)m_server.GetWorkerStallCount(), m_server.GetWorkerStallDepth(), m_server.GetWorkerStallDepthPeak());
 
-		AppendJson(out, ",\"rpcTypes\":[");
-		bool firstRpcType = true;
-		m_server.TraverseMessageTypeCounts([&](const StringView& name, u64 count)
-			{
-				char nameUtf8[128];
-				StringBuffer<128> nameBuf;
-				nameBuf.Append(name);
-				if (!nameBuf.Parse(nameUtf8, sizeof(nameUtf8)))
-					nameUtf8[0] = 0;
-				AppendJson(out, "%s{\"n\":\"", firstRpcType ? "" : ",");
-				AppendJsonEscaped(out, nameUtf8);
-				AppendJson(out, "\",\"c\":%llu}", (unsigned long long)count);
-				firstRpcType = false;
-			});
-		AppendJson(out, "]");
+		if (includeRpcTypes)
+		{
+			AppendJson(out, ",\"rpcTypes\":[");
+			bool firstRpcType = true;
+			m_server.TraverseMessageTypeCounts([&](const StringView& name, u64 count)
+				{
+					char nameUtf8[128];
+					StringBuffer<128> nameBuf;
+					nameBuf.Append(name);
+					if (!nameBuf.Parse(nameUtf8, sizeof(nameUtf8)))
+						nameUtf8[0] = 0;
+					AppendJson(out, "%s{\"n\":\"", firstRpcType ? "" : ",");
+					AppendJsonEscaped(out, nameUtf8);
+					AppendJson(out, "\",\"c\":%llu}", (unsigned long long)count);
+					firstRpcType = false;
+				});
+			AppendJson(out, "]");
+		}
 
 		if (u64 validationTime = m_lastCasValidationTime)
 			AppendJson(out, ",\"casValidation\":{\"agoMs\":%llu,\"durationMs\":%llu,\"bad\":%llu,\"total\":%llu}",

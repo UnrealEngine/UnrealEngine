@@ -76,7 +76,7 @@ namespace uba
 		void SetWebRequestHandler(const HttpServer::RequestHandler& handler);
 		void SetVersionInfo(const tchar* version); // shown on the web page
 
-		void WriteStatusJson(Vector<char>& out);
+		void WriteStatusJson(Vector<char>& out, bool includeRpcTypes = true); // includeRpcTypes false skips the per-message-type traversal (web page requests it only while its table shows)
 		void WriteClientsJson(Vector<char>& out, u32 maxHistory);
 		void WriteBucketsJson(Vector<char>& out);
 		void WriteMaintenanceJson(Vector<char>& out, u32 maxCount);

@@ -634,6 +634,15 @@ namespace uba
 				add(TC("Memory"), v.Clear().Appendf(TC("%s (%s available)"), BytesToText(memTotal, true).str, BytesToText(memAvail, true).str).data, TC("Physical ram on the machine"));
 			add(TC("Processors"), v.Clear().AppendValue(GetLogicalProcessorCount()).data, TC("Logical processor count"));
 
+			if (SupportsHugePages())
+			{
+				u64 hugePageCount = GetHugePageCount();
+				u64 recommendedHugePageCount = (maintenanceReserveSizeMb*GetLogicalProcessorCount())/2;
+				StringBuffer<256> hugeDesc;
+				hugeDesc.Appendf(TC("2MB huge pages available to maintenance working memory - big speedup for table compaction. Recommended %llu (sysctl -w vm.nr_hugepages=%llu)"), recommendedHugePageCount, recommendedHugePageCount);
+				add(TC("Huge pages"), hugePageCount ? v.Clear().Appendf(TC("%llu (%s)"), hugePageCount, BytesToText(hugePageCount*2*1024*1024, true).str).data : TC("disabled"), hugeDesc.data);
+			}
+
 			u32 maxMtu = GetMaxNicMtu();
 			if (maxMtu)
 				add(TC("Jumbo frames"), maxMtu >= 9000 ? v.Clear().Appendf(TC("enabled (mtu %u)"), maxMtu).data : v.Clear().Appendf(TC("disabled (mtu %u)"), maxMtu).data, TC("Nic mtu. Jumbo (>=9000) sends far fewer packets per byte - avoids hitting packet-rate limits"));
@@ -693,7 +702,7 @@ namespace uba
 				if (strcmp(path, "/api/stats") == 0)
 				{
 					response.SetContentType("application/json");
-					cacheServer.WriteStatusJson(response.body);
+					cacheServer.WriteStatusJson(response.body, strstr(query, "rpc") != nullptr); // rpc breakdown collected only while its table shows
 					return;
 				}
 				if (strcmp(path, "/api/clients") == 0)
