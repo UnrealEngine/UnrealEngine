@@ -9,6 +9,64 @@
 
 #include "SlateInspectorToolset.generated.h"
 
+/** One enclosing UUserWidget in a resolved widget's outer chain. */
+USTRUCT(BlueprintType)
+struct FSlateInspectorToolsetUMGOuter
+{
+	GENERATED_BODY()
+
+	/** UUserWidget object name. */
+	UPROPERTY(BlueprintReadOnly, Category = "SlateInspectorToolset")
+	FString Name;
+
+	/** UUserWidget class name. */
+	UPROPERTY(BlueprintReadOnly, Category = "SlateInspectorToolset")
+	FString Class;
+};
+
+/**
+ * Result of GetUMGInfo: the UMG UWidget behind a Slate ref, plus a live handle.
+ *
+ * The toolset registry serializes Widget as a {"refPath": "..."} handle, which
+ * the agent can pass to ObjectTools.list_properties / get_properties /
+ * set_properties to read or write the widget's reflected UPROPERTYs.
+ */
+USTRUCT(BlueprintType)
+struct FSlateInspectorToolsetUMGInfoResult
+{
+	GENERATED_BODY()
+
+	/** Error message when resolution failed; empty on success. */
+	UPROPERTY(BlueprintReadOnly, Category = "SlateInspectorToolset")
+	FString Error;
+
+	/** The live UI-tech object wrapping the Slate widget (a UMG UWidget in practice).
+	 *  Non-null exactly when Error is empty. Serialized as a {refPath} handle for use
+	 *  with ObjectTools property accessors, which reflect over the instance's own class. */
+	UPROPERTY(BlueprintReadOnly, Category = "SlateInspectorToolset")
+	TObjectPtr<UObject> Widget = nullptr;
+
+	/** UWidget name in its hierarchy, e.g. "SaveButton". */
+	UPROPERTY(BlueprintReadOnly, Category = "SlateInspectorToolset")
+	FString WidgetName;
+
+	/** UWidget class name, e.g. "Button". */
+	UPROPERTY(BlueprintReadOnly, Category = "SlateInspectorToolset")
+	FString WidgetClass;
+
+	/** Owning WidgetBlueprint asset path; empty when unknown. */
+	UPROPERTY(BlueprintReadOnly, Category = "SlateInspectorToolset")
+	FString Asset;
+
+	/** "self" when the widget itself carried UMG metadata, "parent" when an ancestor did. */
+	UPROPERTY(BlueprintReadOnly, Category = "SlateInspectorToolset")
+	FString ResolvedVia;
+
+	/** Enclosing UUserWidget chain, innermost first. */
+	UPROPERTY(BlueprintReadOnly, Category = "SlateInspectorToolset")
+	TArray<FSlateInspectorToolsetUMGOuter> OuterUserWidgets;
+};
+
 /** Modifier keys held during an input simulation (click, drag, etc.). */
 USTRUCT(BlueprintType)
 struct FSlateInspectorToolsetModifierKeys
@@ -89,6 +147,18 @@ public:
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "SlateInspectorToolset")
 	static SLATEINSPECTORTOOLSET_API FString Snapshot(const FString& Ref, int32 MaxDepth = 30, bool bIncludeSourceLocations = false);
 
+	/** Resolve a Slate widget ref back to the UMG UWidget that created it (for UMG
+	 * and PIE UIs). Returns the UWidget name, its UClass, the owning WidgetBlueprint
+	 * asset path, the enclosing UUserWidget chain, and a live Widget handle.
+	 * "resolvedVia" is "self" when the widget itself carries UMG metadata, or
+	 * "parent" when an ancestor did.
+	 * On failure Error is set and Widget is null: either the widget is pure Slate
+	 * with no UMG owner, or its authoring UWidget has since been destroyed. The
+	 * remaining metadata fields are still filled in for the latter case.
+	 * @param Ref  Slate widget ref from Snapshot. */
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "SlateInspectorToolset")
+	static SLATEINSPECTORTOOLSET_API FSlateInspectorToolsetUMGInfoResult GetUMGInfo(const FString& Ref);
+
 	/** Register an observer on a widget subtree so its refs are continuously
 	 * kept up to date (~100ms tick).  Call this on the window or panel you are
 	 * about to work with. It ensures new widgets appearing in that subtree
@@ -139,11 +209,22 @@ public:
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Execute"), Category = "SlateInspectorToolset")
 	static SLATEINSPECTORTOOLSET_API bool Type(const FString& Ref, const FString& Text, bool Submit = false);
 
-	/** Press and release a keyboard key on the currently focused Slate widget.
-	 * Supports modifier prefixes: "Ctrl+C", "Shift+1".
-	 * @param Key  Key name with optional modifiers, e.g. "Enter", "Ctrl+A", "Shift+Tab". */
+	/** Press and release a key on the currently focused Slate widget.
+	 * Supports modifier prefixes: "Ctrl+C", "Shift+1". Gamepad keys (e.g.
+	 * "Gamepad_FaceButton_Bottom", "Gamepad_DPad_Down") are routed as controller
+	 * input so focus-based menus (CommonUI) respond as they would to hardware.
+	 * Returns false without sending anything when the key name is unknown, or,
+	 * for gamepad keys, when no Slate user is mapped to the default input device.
+	 * @param Key  Key name with optional modifiers, e.g. "Enter", "Ctrl+A", "Gamepad_DPad_Up". */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Execute"), Category = "SlateInspectorToolset")
 	static SLATEINSPECTORTOOLSET_API bool PressKey(const FString& Key);
+
+	/** Set Slate keyboard/navigation focus to a widget. Useful before gamepad
+	 * navigation in PIE when the game has not set an initial focus target.
+	 * @param Ref        Slate widget ref.
+	 * @param UserIndex  Slate user index (0 = primary player). */
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "SlateInspectorToolset")
+	static SLATEINSPECTORTOOLSET_API bool Focus(const FString& Ref, int32 UserIndex = 0);
 
 	/** Select an option in a Slate combobox by its text label.
 	 * Opens the dropdown, finds the matching text, and clicks it.

@@ -3,6 +3,7 @@
 #include "SlateInspectorToolsetSnapshotRenderer.h"
 
 #include "SlateInspectorToolsetRefCache.h"
+#include "SlateInspectorToolsetUMGResolver.h"
 
 #include "Framework/Application/SlateApplication.h"
 #include "Misc/Paths.h"
@@ -48,6 +49,9 @@ void FSlateInspectorToolsetSnapshotRenderer::EnsureMapsInitialized()
 	TypeToRole.Add(FName(TEXT("SRichTextBlock")),         TEXT("text"));
 	TypeToRole.Add(FName(TEXT("SImage")),                 TEXT("image"));
 	TypeToRole.Add(FName(TEXT("SProgressBar")),           TEXT("progressbar"));
+	// Game viewport and UMG UserWidget roots, so PIE content is addressable by ref.
+	TypeToRole.Add(FName(TEXT("SViewport")),              TEXT("viewport"));
+	TypeToRole.Add(FName(TEXT("SObjectWidget")),          TEXT("umgwidget"));
 
 	// Template types use prefix matching (e.g., "SComboBox<" matches "SComboBox<TSharedPtr<FString>>").
 	TemplatePrefixToRole.Add(TPair<FString, FString>(TEXT("SComboBox<"),  TEXT("combobox")));
@@ -76,6 +80,8 @@ void FSlateInspectorToolsetSnapshotRenderer::EnsureMapsInitialized()
 	RoleToRefPrefix.Add(TEXT("text"),        TEXT("x"));
 	RoleToRefPrefix.Add(TEXT("image"),       TEXT("i"));
 	RoleToRefPrefix.Add(TEXT("progressbar"), TEXT("pb"));
+	RoleToRefPrefix.Add(TEXT("viewport"),    TEXT("vp"));
+	RoleToRefPrefix.Add(TEXT("umgwidget"),   TEXT("uw"));
 
 	// Structural containers to skip (promote children).
 	StructuralContainers.Add(FName(TEXT("SBox")));
@@ -94,6 +100,9 @@ void FSlateInspectorToolsetSnapshotRenderer::EnsureMapsInitialized()
 	StructuralContainers.Add(FName(TEXT("SNullWidget")));
 	StructuralContainers.Add(FName(TEXT("SInvalidationPanel")));
 	StructuralContainers.Add(FName(TEXT("SRetainerWidget")));
+	// Pure layers between the game viewport and its UMG content.
+	StructuralContainers.Add(FName(TEXT("SGameLayerManager")));
+	StructuralContainers.Add(FName(TEXT("SDPIScaler")));
 }
 
 void FSlateInspectorToolsetSnapshotRenderer::RegisterWidgetRole(const FName& WidgetType, const FString& Role, const FString& RefPrefix)
@@ -205,6 +214,13 @@ void FSlateInspectorToolsetSnapshotRenderer::RenderWidget(
 	// Look up role for this widget type (handles both exact and template prefix match).
 	const FString* Role = FindRoleForType(WidgetType, TypeString);
 
+	// UMG back-reference: resolve metadata attached directly to this widget (no
+	// parent fallback, so exactly one annotation is emitted per UWidget). Carrying
+	// this metadata counts as meaningful in the no-role-no-label test below, which
+	// keeps UserWidget roots and custom UMG widgets from being elided there. The
+	// structural-container and absorbed-text paths above still apply first.
+	const TOptional<FSlateInspectorToolsetUMGInfo> UMGInfo = FSlateInspectorToolsetUMGResolver::Resolve(Widget, /* bAllowParentFallback */ false);
+
 	// Text collapsing: if this widget has exactly one child and that child is STextBlock,
 	// absorb the text child's label and don't recurse into it.
 	bool bAbsorbedTextChild = false;
@@ -226,7 +242,7 @@ void FSlateInspectorToolsetSnapshotRenderer::RenderWidget(
 	if (!Role)
 	{
 		FString Label = ExtractLabel(Widget, TypeString);
-		if (Label.IsEmpty() && !bAbsorbedTextChild)
+		if (Label.IsEmpty() && !bAbsorbedTextChild && !UMGInfo.IsSet())
 		{
 			for (int32 ChildIndex = 0; ChildIndex < Children->Num(); ++ChildIndex)
 			{
@@ -314,6 +330,13 @@ void FSlateInspectorToolsetSnapshotRenderer::RenderWidget(
 			}
 		}
 #endif
+	}
+
+	if (UMGInfo.IsSet())
+	{
+		Output.Append(TEXT(" [umg="));
+		Output.Append(*FSlateInspectorToolsetUMGResolver::MakeCompactAnnotation(UMGInfo.GetValue()));
+		Output.Append(TEXT("]"));
 	}
 
 	Output.Append(TEXT(" [ref="));

@@ -18,6 +18,7 @@ public class SlateInspectorToolsetTests : ModuleRules
 			"Slate",
 			"SlateCore",
 			"SlateInspectorToolset",
+			"UMG",
 		});
 	}
 }

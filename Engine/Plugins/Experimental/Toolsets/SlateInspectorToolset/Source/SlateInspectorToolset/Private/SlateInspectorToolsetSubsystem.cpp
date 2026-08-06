@@ -5,6 +5,7 @@
 #include "Editor.h"
 #include "Framework/Application/SlateApplication.h"
 #include "SlateInspectorToolsetObserverManager.h"
+#include "SlateInspectorToolsetRefCache.h"
 #include "SlateInspectorToolset.h"
 #include "Subsystems/SubsystemCollection.h"
 #include "ToolsetRegistry/UToolsetRegistry.h"
@@ -44,10 +45,15 @@ void USlateInspectorToolsetSubsystem::Initialize(FSubsystemCollectionBase& Colle
 	// Create a shallow default root observer (depth 0: window names only).
 	// Use Observe() on specific windows or panels to drill deeper.
 	RootObserverIdentifier = FSlateInspectorToolsetObserverManager::Get().AddObserver(nullptr, 0);
+
+	EndPIEDelegateHandle = UE::Editor::PIE::OnEnd.AddUObject(this, &USlateInspectorToolsetSubsystem::OnEndPIE);
 }
 
 void USlateInspectorToolsetSubsystem::Deinitialize()
 {
+	UE::Editor::PIE::OnEnd.Remove(EndPIEDelegateHandle);
+	EndPIEDelegateHandle.Reset();
+
 	if (!RootObserverIdentifier.IsEmpty())
 	{
 		FSlateInspectorToolsetObserverManager::Get().RemoveObserver(RootObserverIdentifier);
@@ -66,6 +72,13 @@ void USlateInspectorToolsetSubsystem::Deinitialize()
 void USlateInspectorToolsetSubsystem::OnSlatePostTick(float DeltaTime)
 {
 	FSlateInspectorToolsetObserverManager::Get().Tick(DeltaTime);
+}
+
+void USlateInspectorToolsetSubsystem::OnEndPIE(bool bIsSimulating)
+{
+	// PIE teardown destroys game UMG widgets; purge their now-expired refs so a
+	// subsequent ResolveRef fails immediately instead of after the next periodic purge.
+	FSlateInspectorToolsetRefCache::Get().PurgeExpired();
 }
 
 void USlateInspectorToolsetSubsystem::SetToolsetEnabled(bool bEnabled)

@@ -4,10 +4,14 @@
 #include "Components/CQTestSlateComponent.h"
 #include "SlateInspectorToolsetTestPanel.h"
 
+#include "Components/Button.h"
 #include "Framework/Application/SlateApplication.h"
+#include "Misc/ScopeExit.h"
 #include "SlateInspectorToolsetObserverManager.h"
 #include "SlateInspectorToolsetRefCache.h"
 #include "SlateInspectorToolset.h"
+#include "SlateInspectorToolsetUMGResolver.h"
+#include "UObject/StrongObjectPtr.h"
 #include "Widgets/SWindow.h"
 
 TEST_CLASS(SlateInspectorToolsetTest, "AIAssistant.Toolsets.SlateInspectorToolset")
@@ -701,6 +705,124 @@ TEST_CLASS(SlateInspectorToolsetTest, "AIAssistant.Toolsets.SlateInspectorToolse
 	{
 		TSharedPtr<SWidget> Resolved = FSlateInspectorToolsetRefCache::Get().ResolveRef(TEXT("zzz999"));
 		ASSERT_THAT(IsTrue(!Resolved.IsValid()));
+	}
+
+	// -- UMG back-mapping tests --------------------------------------
+
+	TEST_METHOD(GetUMGInfo_InvalidRef)
+	{
+		const FSlateInspectorToolsetUMGInfoResult Result = USlateInspectorToolset::GetUMGInfo(TEXT("nonexistent_ref"));
+		ASSERT_THAT(IsTrue(Result.Error.Contains(TEXT("Could not resolve ref"))));
+		ASSERT_THAT(IsTrue(Result.Widget == nullptr));
+	}
+
+	TEST_METHOD(GetUMGInfo_ErrorsOnPureSlateWidget)
+	{
+		const FString Snapshot = SnapshotTestWindow();
+		const FString ButtonRef = FindRefByRole(Snapshot, TEXT("button"), TEXT("Test Button"));
+		ASSERT_THAT(IsTrue(!ButtonRef.IsEmpty()));
+
+		// The test panel is pure Slate, so there is no UMG metadata to resolve.
+		const FSlateInspectorToolsetUMGInfoResult Result = USlateInspectorToolset::GetUMGInfo(ButtonRef);
+		ASSERT_THAT(IsTrue(!Result.Error.IsEmpty()));
+		ASSERT_THAT(IsTrue(Result.Widget == nullptr));
+	}
+
+	TEST_METHOD(GetUMGInfo_ResolvesUMGButton)
+	{
+		// A UMG UButton attaches FReflectionMetaData to its SButton on TakeWidget.
+		TStrongObjectPtr<UButton> Button(NewObject<UButton>());
+		TSharedRef<SWidget> SlateButton = Button->TakeWidget();
+
+		const FString Ref = FSlateInspectorToolsetRefCache::Get().GetOrAssignRef(SlateButton, TEXT("b"));
+		const FSlateInspectorToolsetUMGInfoResult Result = USlateInspectorToolset::GetUMGInfo(Ref);
+
+		ASSERT_THAT(IsTrue(Result.Error.IsEmpty()));
+		ASSERT_THAT(IsTrue(Result.WidgetClass == TEXT("Button")));
+		ASSERT_THAT(IsTrue(Result.ResolvedVia == TEXT("self")));
+		ASSERT_THAT(IsTrue(Result.Widget == Button.Get()));
+	}
+
+	TEST_METHOD(UMGResolver_ResolvesSelf)
+	{
+		TStrongObjectPtr<UButton> Button(NewObject<UButton>());
+		TSharedRef<SWidget> SlateButton = Button->TakeWidget();
+
+		const TOptional<FSlateInspectorToolsetUMGInfo> Info = FSlateInspectorToolsetUMGResolver::Resolve(SlateButton, /* bAllowParentFallback */ false);
+		ASSERT_THAT(IsTrue(Info.IsSet()));
+		ASSERT_THAT(IsTrue(!Info->bResolvedOnParent));
+		ASSERT_THAT(IsTrue(Info->WidgetClassName == TEXT("Button")));
+	}
+
+	TEST_METHOD(UMGResolver_UnsetForPureSlate)
+	{
+		TSharedRef<SWidget> PureSlate = SNew(STextBlock).Text(FText::FromString(TEXT("Pure")));
+		const TOptional<FSlateInspectorToolsetUMGInfo> Info = FSlateInspectorToolsetUMGResolver::Resolve(PureSlate);
+		ASSERT_THAT(IsTrue(!Info.IsSet()));
+	}
+
+	TEST_METHOD(Snapshot_ContainsUMGAnnotation)
+	{
+		TStrongObjectPtr<UButton> Button(NewObject<UButton>());
+		TSharedRef<SWidget> SlateButton = Button->TakeWidget();
+
+		TSharedRef<SWindow> UMGWindow = SNew(SWindow)
+			.Title(FText::FromString(TEXT("SlateInspectorToolset UMG Window")))
+			.ScreenPosition(FVector2D(600, 100))
+			.ClientSize(FVector2D(200, 100))
+			[
+				SlateButton
+			];
+		FSlateApplication::Get().AddWindow(UMGWindow);
+		FSlateApplication::Get().Tick();
+
+		// Destroy the window however this test exits: an ASSERT_THAT failure below
+		// returns early, and a window left registered with FSlateApplication would
+		// show up in later tests' all-window snapshots.
+		ON_SCOPE_EXIT
+		{
+			UMGWindow->RequestDestroyWindow();
+		};
+
+		// An empty ref would make Snapshot cover every window, letting unrelated
+		// editor UMG satisfy the assertion below.
+		const FString WindowRef = FindRefByRole(USlateInspectorToolset::Snapshot(TEXT(""), 30), TEXT("window"), TEXT("SlateInspectorToolset UMG Window"));
+		ASSERT_THAT(IsTrue(!WindowRef.IsEmpty()));
+
+		const FString Snapshot = USlateInspectorToolset::Snapshot(WindowRef, 30);
+		ASSERT_THAT(IsTrue(Snapshot.Contains(TEXT("[umg="))));
+	}
+
+	// -- Focus tool --------------------------------------------------
+
+	TEST_METHOD(Focus_SetsKeyboardFocus)
+	{
+		TestCommandBuilder
+			.StartWhen([this]() { return SlateComponent->HaveTicksElapsed(3); })
+			.Then([this]()
+			{
+				const FString Snapshot = SnapshotTestWindow();
+				const FString TextBoxRef = FindRefByRole(Snapshot, TEXT("textbox"), TEXT(""));
+				ASSERT_THAT(IsTrue(!TextBoxRef.IsEmpty()));
+
+				const bool bFocused = USlateInspectorToolset::Focus(TextBoxRef);
+				ASSERT_THAT(IsTrue(bFocused));
+				ASSERT_THAT(IsTrue(TestPanel->TextBox->HasKeyboardFocus()));
+			});
+	}
+
+	// -- Gamepad key simulation --------------------------------------
+
+	TEST_METHOD(PressKey_GamepadKeyReturnsTrue)
+	{
+		const bool bPressed = USlateInspectorToolset::PressKey(TEXT("Gamepad_FaceButton_Bottom"));
+		ASSERT_THAT(IsTrue(bPressed));
+	}
+
+	TEST_METHOD(PressKey_GamepadDPadReturnsTrue)
+	{
+		const bool bPressed = USlateInspectorToolset::PressKey(TEXT("Gamepad_DPad_Down"));
+		ASSERT_THAT(IsTrue(bPressed));
 	}
 
 	// -- Helpers -----------------------------------------------------

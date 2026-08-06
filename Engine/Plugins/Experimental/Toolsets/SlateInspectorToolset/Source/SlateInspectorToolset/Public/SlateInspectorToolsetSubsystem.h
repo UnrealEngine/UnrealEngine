@@ -27,9 +27,14 @@ private:
 	/** Forwarded from FSlateApplication::OnPostTick to drive observer updates. */
 	void OnSlatePostTick(float DeltaTime);
 
+	/** Purges refs to widgets destroyed when a PIE session ends, so stale refs fail fast. */
+	void OnEndPIE(bool bIsSimulating);
+
 	bool bToolsetRegistered = false;
 
 	FDelegateHandle PostTickDelegateHandle;
+
+	FDelegateHandle EndPIEDelegateHandle;
 
 	FString RootObserverIdentifier;
 };

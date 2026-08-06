@@ -2,11 +2,14 @@
 
 #include "SlateInspectorToolset.h"
 
+#include "SlateInspectorToolsetInputScope.h"
 #include "SlateInspectorToolsetObserverManager.h"
 #include "SlateInspectorToolsetRefCache.h"
 #include "SlateInspectorToolsetSnapshotRenderer.h"
+#include "SlateInspectorToolsetUMGResolver.h"
 
 #include "Framework/Application/SlateApplication.h"
+#include "GenericPlatform/GenericPlatformInputDeviceMapper.h"
 #include "Input/Events.h"
 #include "Logging/StructuredLog.h"
 #include "Widgets/Input/SCheckBox.h"
@@ -97,6 +100,11 @@ bool USlateInspectorToolset::SimulateClick(TSharedRef<SWidget> Widget, FKey Mous
 		return false;
 	}
 
+	// In PIE, release any foreign mouse capture (e.g. the game viewport) so the
+	// synthetic events below hit-test to this widget, restoring it afterward.
+	// No-op in the editor, where nothing holds capture between tool calls.
+	FScopedSlateInputRedirect InputRedirect(Widget);
+
 	FVector2D ScreenCenter = GetWidgetScreenCenter(Widget);
 	FSlateApplication::Get().SetCursorPos(ScreenCenter);
 
@@ -177,6 +185,49 @@ FString USlateInspectorToolset::Snapshot(const FString& Ref, int32 MaxDepth, boo
 	// No observer covers this request. Render fresh without resetting the cache
 	// (observers may be maintaining refs for other subtrees).
 	return FSlateInspectorToolsetSnapshotRenderer::Render(Root, MaxDepth, bIncludeSourceLocations, /* bResetCache */ false);
+}
+
+FSlateInspectorToolsetUMGInfoResult USlateInspectorToolset::GetUMGInfo(const FString& Ref)
+{
+	FSlateInspectorToolsetUMGInfoResult Result;
+
+	TSharedPtr<SWidget> Widget = ResolveRefOrWarn(Ref);
+	if (!Widget.IsValid())
+	{
+		Result.Error = TEXT("Could not resolve ref");
+		return Result;
+	}
+
+	TOptional<FSlateInspectorToolsetUMGInfo> Info = FSlateInspectorToolsetUMGResolver::Resolve(Widget.ToSharedRef());
+	if (!Info.IsSet())
+	{
+		Result.Error = TEXT("No UMG metadata found (pure Slate widget)");
+		return Result;
+	}
+
+	// SourceObject is weak: the authoring UWidget can be collected while the SWidget
+	// and its metadata outlive it (PIE teardown). Report that as an error so a null
+	// Widget handle never reads as success, while still returning the metadata fields
+	// the caller can use to identify what the widget was.
+	Result.Widget = Info->SourceObject.Get();
+	if (Result.Widget == nullptr)
+	{
+		Result.Error = TEXT("UMG metadata found but the authoring UWidget is no longer live");
+	}
+
+	Result.WidgetName = Info->WidgetName;
+	Result.WidgetClass = Info->WidgetClassName;
+	Result.Asset = Info->AssetPath;
+	Result.ResolvedVia = Info->bResolvedOnParent ? TEXT("parent") : TEXT("self");
+
+	for (const TPair<FString, FString>& Outer : Info->OuterUserWidgetChain)
+	{
+		FSlateInspectorToolsetUMGOuter& Entry = Result.OuterUserWidgets.AddDefaulted_GetRef();
+		Entry.Name = Outer.Key;
+		Entry.Class = Outer.Value;
+	}
+
+	return Result;
 }
 
 FString USlateInspectorToolset::Observe(const FString& Ref, int32 MaxDepth)
@@ -299,6 +350,9 @@ bool USlateInspectorToolset::Hover(const FString& Ref)
 		return false;
 	}
 
+	// In PIE, release any foreign mouse capture so the hover move event hit-tests to this widget.
+	FScopedSlateInputRedirect InputRedirect(Widget.ToSharedRef());
+
 	FVector2D ScreenCenter = GetWidgetScreenCenter(Widget.ToSharedRef());
 	FSlateApplication::Get().SetCursorPos(ScreenCenter);
 
@@ -406,6 +460,32 @@ bool USlateInspectorToolset::PressKey(const FString& Key)
 	}
 
 	FModifierKeysState ModifierKeys(bShift, bShift, bControl, bControl, bAlt, bAlt, bCommand, bCommand, false);
+
+	// Gamepad keys are routed as controller input so the Slate user index matches
+	// the primary player, letting focus-based UIs (CommonUI) treat this like real
+	// hardware. Input preprocessors still run first via ProcessKeyDownEvent. There
+	// is no OnKeyChar translation for gamepad keys, so down/up is sufficient.
+	if (ParsedKey.IsGamepadKey())
+	{
+		const FInputDeviceId DeviceId = IPlatformInputDeviceMapper::Get().GetDefaultInputDevice();
+		const TOptional<int32> UserIndex = FSlateApplication::Get().GetUserIndexForInputDevice(DeviceId);
+
+		// Mirror FSlateApplication::OnControllerButtonPressed: with no Slate user
+		// mapped to the device the event has nowhere to route, so report failure
+		// rather than a misleading success.
+		if (!UserIndex.IsSet())
+		{
+			UE_LOGFMT(LogSlateInspectorToolset, Warning, "SlateInspectorToolset: No Slate user mapped to the default input device for gamepad key '{Key}'", Key);
+			return false;
+		}
+
+		FKeyEvent GamepadDownEvent(ParsedKey, ModifierKeys, DeviceId, false, 0, 0, UserIndex);
+		FSlateApplication::Get().ProcessKeyDownEvent(GamepadDownEvent);
+		FKeyEvent GamepadUpEvent(ParsedKey, ModifierKeys, DeviceId, false, 0, 0, UserIndex);
+		FSlateApplication::Get().ProcessKeyUpEvent(GamepadUpEvent);
+		return true;
+	}
+
 	FKeyEvent KeyDownEvent(ParsedKey, ModifierKeys, 0, false, 0, 0);
 	FSlateApplication::Get().ProcessKeyDownEvent(KeyDownEvent);
 
@@ -434,6 +514,28 @@ bool USlateInspectorToolset::PressKey(const FString& Key)
 	FSlateApplication::Get().ProcessKeyUpEvent(KeyUpEvent);
 
 	return true;
+}
+
+bool USlateInspectorToolset::Focus(const FString& Ref, int32 UserIndex)
+{
+	if (!FSlateApplication::IsInitialized())
+	{
+		return false;
+	}
+
+	if (UserIndex < 0)
+	{
+		UE_LOGFMT(LogSlateInspectorToolset, Warning, "SlateInspectorToolset: Invalid UserIndex {UserIndex} for Focus; must be >= 0", UserIndex);
+		return false;
+	}
+
+	TSharedPtr<SWidget> Widget = ResolveRefOrWarn(Ref);
+	if (!Widget.IsValid())
+	{
+		return false;
+	}
+
+	return FSlateApplication::Get().SetUserFocus(UserIndex, Widget, EFocusCause::SetDirectly);
 }
 
 bool USlateInspectorToolset::SelectOption(const FString& Ref, const FString& Value)
@@ -538,6 +640,9 @@ bool USlateInspectorToolset::Drag(const FString& StartRef, const FString& EndRef
 		UE_LOGFMT(LogSlateInspectorToolset, Warning, "SlateInspectorToolset: Could not find window for drag source");
 		return false;
 	}
+
+	// In PIE, release any foreign mouse capture so the drag begins on the intended widget.
+	FScopedSlateInputRedirect InputRedirect(StartWidget.ToSharedRef());
 
 	FVector2D StartPosition = GetWidgetScreenCenter(StartWidget.ToSharedRef());
 	FVector2D EndPosition = GetWidgetScreenCenter(EndWidget.ToSharedRef());
