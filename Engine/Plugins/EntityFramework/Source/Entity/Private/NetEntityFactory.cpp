@@ -350,10 +350,14 @@ void UNetEntityFactory::PostInstantiation(const FPostInstantiationContext& Conte
 
 void UNetEntityFactory::PostInit(const FPostInitContext& Context)
 {
-	UE_LOGF(LogNetEntity, VeryVerbose, "UNetEntityFactory::PostInit for %ls (0x%p) | %ls", *GetNameSafe(Context.Instance), Context.Instance,
-		*Bridge->PrintObjectFromNetRefHandle(Context.Handle));
+	UE_LOGF(LogNetEntity, VeryVerbose, "UNetEntityFactory::PostInit for %ls (0x%p) | %ls", *GetNameSafe(Context.Instance), Context.Instance, *Bridge->PrintObjectFromNetRefHandle(Context.Handle));
 
-	verse::entity* Entity = CastChecked<verse::entity>(Context.Instance);
+	verse::entity* Entity = Cast<verse::entity>(Context.Instance);
+	if (!Entity)
+	{
+		return;
+	}
+
 	verse::replication_component* RepComponent = UE::SceneGraphAPI::GetOrCreateTransientComponentByType<verse::replication_component>(Entity);
 	checkf(RepComponent, TEXT("Expecting the replication component to either exist or be created"));
 
