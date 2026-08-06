@@ -1537,7 +1537,7 @@ namespace uba
 				u64 sizeToSend = block.writtenSize;
 
 				if (!sender.SendFileCompressed(casKey, path.data, dataToSend, sizeToSend, path.data))
-					return m_logger.Warning(TC("Failed to send cas content for file %s"), path.data);
+					return m_logger.Logf(m_client.IsConnected() ? LogEntryType_Warning : LogEntryType_Detail,  TC("Failed to send cas content for file %s"), path.data).ToFalse();
 
 				stats.sendNormalizedFile.bytes += sender.m_bytesSent;
 			}
