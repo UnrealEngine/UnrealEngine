@@ -8,6 +8,25 @@
 
 using namespace UE::Geometry;
 
+namespace UE::Geometry::RemesherLocals
+{
+	/**
+	 * @return sin(Min angle)^2 of tri ABC, or 0 if coincident vertices
+	 */
+	static double MinAngleSinSquared(const FVector3d& A, const FVector3d& B, const FVector3d& C)
+	{
+		const double AB = DistanceSquared(A, B);
+		const double AC = DistanceSquared(A, C);
+		const double BC = DistanceSquared(B, C);
+		const double MaxLenSqrProduct = FMathd::Max3(AB * AC, AB * BC, AC * BC);
+		if (MaxLenSqrProduct <= 0.0)		// Note an epsilon here would be scale-dependent
+		{
+			return 0.0;
+		}
+		return ((B - A).Cross(C - A)).SquaredLength() / MaxLenSqrProduct;
+	}
+}
+
 void FRemesher::SetTargetEdgeLength(double fLength)
 {
 	// from Botsch paper
@@ -128,6 +147,23 @@ void FRemesher::BasicRemeshPass()
 	}
 
 	ProfileEndPass();
+}
+
+
+void FRemesher::FlipOnlyPass()
+{
+	if (!bEnableFlips)
+	{
+		return;		// nothing left for a pass to do, so don't traverse the mesh for it
+	}
+
+	TGuardValue<bool> DisableSplits(bEnableSplits, false);
+	TGuardValue<bool> DisableCollapses(bEnableCollapses, false);
+	TGuardValue<bool> DisableSmoothing(bEnableSmoothing, false);
+	TGuardValue<ETargetProjectionMode> DisableProjection(ProjectionMode, ETargetProjectionMode::NoProjection);
+
+	// Not the virtual, which subclasses may override with a multi-pass loop
+	FRemesher::BasicRemeshPass();
 }
 
 
@@ -273,7 +309,24 @@ abort_collapse:
 
 		// can we do this more efficiently somehow?
 		bool bTryFlip = false;
-		if (FlipMetric == EFlipMetric::OptimalValence)
+
+		// Note MinAngleFlipThresholdSinSqr overrides the valence-or-edge-length FlipMetric for below-quality-threshold triangles
+		double CurMinAngleSinSqr = 0.0, FlipMinAngleSinSqr = 0.0;	// left zero when disabled, which defers to FlipMetric below
+		if (MinAngleFlipThresholdSinSqr > 0)
+		{
+			const FVector3d vC(Mesh->GetVertex(c));
+			const FVector3d vD(Mesh->GetVertex(d));
+			CurMinAngleSinSqr = FMathd::Min(RemesherLocals::MinAngleSinSquared(vA, vB, vC), RemesherLocals::MinAngleSinSquared(vA, vB, vD));
+			FlipMinAngleSinSqr = FMathd::Min(RemesherLocals::MinAngleSinSquared(vC, vD, vA), RemesherLocals::MinAngleSinSquared(vC, vD, vB));
+		}
+
+		// Squared sines compare like the angles they came from, since a min angle is never above 60 degrees
+		if (FMathd::Min(CurMinAngleSinSqr, FlipMinAngleSinSqr) < MinAngleFlipThresholdSinSqr)
+		{
+			// Max-min-angle (Delaunay) flip (with relative margin to avoid flipping back and forth in ~equal cases)
+			bTryFlip = FlipMinAngleSinSqr > CurMinAngleSinSqr * (1.0 + 1.e-8);
+		}
+		else if (FlipMetric == EFlipMetric::OptimalValence)
 		{
 			bool a_is_boundary_vtx = (bMeshIsClosed) ? false : (bIsBoundaryEdge || Mesh->IsBoundaryVertex(a));
 			bool b_is_boundary_vtx = (bMeshIsClosed) ? false : (bIsBoundaryEdge || Mesh->IsBoundaryVertex(b));

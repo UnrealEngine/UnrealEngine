@@ -79,6 +79,8 @@ public:
 	bool bPreventNormalFlips = true;
 	bool bPreventTinyTriangles = true;
 	bool bReprojectConstraints = false;
+	// See FRemesher::SetMinAngleFlipThreshold; 0 disables
+	double MinAngleFlipThresholdDeg = 0.0;
 	double BoundaryCornerAngleThreshold = 45.0;
 
 	// When true, result will have attributes object regardless of whether attributes 

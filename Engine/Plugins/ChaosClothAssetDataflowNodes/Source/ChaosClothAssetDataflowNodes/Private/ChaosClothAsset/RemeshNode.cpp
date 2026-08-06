@@ -875,7 +875,7 @@ namespace UE::Chaos::ClothAsset::Private
 		{
 		}
 	private:
-		virtual void BasicRemeshPass() override
+		void UpdateROIAndReconstrainBoundaries()
 		{
 			UpdateROI();
 			// Reconstrain ROI boundaries
@@ -888,7 +888,18 @@ namespace UE::Chaos::ClothAsset::Private
 			constexpr bool bAllowSmoothing = false;
 			UE::Geometry::FMeshConstraintsUtil::ConstrainROIBoundariesInEdgeROI(EditConstraints, *GetMesh(), GetCurrentEdgeROI(), GetCurrentTriangleROI(), bAllowSplits, bAllowSmoothing);
 			SetExternalConstraints(EditConstraints);
+		}
+
+		virtual void BasicRemeshPass() override
+		{
+			UpdateROIAndReconstrainBoundaries();
 			UE::Geometry::FRestrictedSubRegionRemesher::BasicRemeshPass();
+		}
+
+		virtual void FlipOnlyPass() override
+		{
+			UpdateROIAndReconstrainBoundaries();
+			UE::Geometry::FRestrictedSubRegionRemesher::FlipOnlyPass();
 		}
 	};
 
@@ -926,6 +937,7 @@ namespace UE::Chaos::ClothAsset::Private
 		int32 Iterations = 10;
 		float SmoothingRate = 0.25;
 		bool bUniformSmoothing = true;
+		double MinAngleFlipThresholdDeg = 0.0;
 		const TSet<int32>* FaceSelection = nullptr;
 		FString DensityMapName;
 		FVector2f DensityLowHigh = FVector2f(0,1);
@@ -1016,6 +1028,7 @@ namespace UE::Chaos::ClothAsset::Private
 		RemeshOp.bCollapses = bAllowCollapses;
 		RemeshOp.bPreventNormalFlips = bPreventNormalFlips;
 		RemeshOp.bPreventTinyTriangles = bPreventTinyTriangles;
+		RemeshOp.MinAngleFlipThresholdDeg = Params.MinAngleFlipThresholdDeg;
 		RemeshOp.MeshBoundaryConstraint = MeshBoundaryConstraint;
 		RemeshOp.GroupBoundaryConstraint = PolyGroupBoundaryConstraint;
 		RemeshOp.MaterialBoundaryConstraint = MaterialBoundaryConstraint;
@@ -1430,6 +1443,7 @@ namespace UE::Chaos::ClothAsset::Private
 	{
 		int32 Iterations = 10;
 		double Smoothing = 0.25;
+		double MinTriangleAngleDeg = 0.0;
 		/** Sim faces remeshing may modify, or nullptr to remesh the whole mesh */
 		const TSet<int32>* FaceSelection = nullptr;
 		FString DensityMapName;
@@ -1677,6 +1691,7 @@ namespace UE::Chaos::ClothAsset::Private
 		RemeshParams.Iterations = Params.Iterations;
 		RemeshParams.SmoothingRate = Params.Smoothing;
 		RemeshParams.bUniformSmoothing = bUniformSmoothing;
+		RemeshParams.MinAngleFlipThresholdDeg = Params.MinTriangleAngleDeg;
 		RemeshParams.DensityMapName = Params.DensityMapName;
 		RemeshParams.DensityLowHigh = Params.DensityLowHigh;
 		RemeshParams.CompactMaps = &CompactMaps;
@@ -2474,6 +2489,7 @@ void FChaosClothAssetRemeshNode_v2::Evaluate(UE::Dataflow::FContext& Context, co
 					Private::FRemeshSimMeshParams Params;
 					Params.Iterations = IterationsSim;
 					Params.Smoothing = SmoothingSim;
+					Params.MinTriangleAngleDeg = MinTriangleAngleSim;
 					Params.DensityMapName = SimDensityMapName;
 					Params.DensityLowHigh = FVector2f(DensityMapSim.Low / 100.0f, DensityMapSim.High / 100.0f);
 					Params.FaceSelection = bHasSimFaceSelection ? &SimFaceSelection : nullptr;

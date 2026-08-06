@@ -80,6 +80,13 @@ private:
 	UPROPERTY(EditAnywhere, Category = "Sim Mesh", meta = (UIMin = "0.0", UIMax = "1.0", ClampMin = "0.0", ClampMax = "1.0", EditCondition = "bRemeshSim"))
 	double SmoothingSim = 0.25;
 
+	/**
+	* Use edge flips to improve minimum triangle angle for triangles with minimum angle smaller than this, in degrees. Applies only where it improves triangle quality.
+	* Set to 0 to disable.
+	*/
+	UPROPERTY(EditAnywhere, Category = "Sim Mesh", meta = (UIMin = "0.0", UIMax = "60.0", ClampMin = "0.0", ClampMax = "60.0", EditCondition = "bRemeshSim", Units = "Degrees"))
+	double MinTriangleAngleSim = 0.0;
+
 	/** True if the render mesh needs to be remeshed */
 	UPROPERTY(EditAnywhere, Category = "Render Mesh")
 	bool bRemeshRender = false;

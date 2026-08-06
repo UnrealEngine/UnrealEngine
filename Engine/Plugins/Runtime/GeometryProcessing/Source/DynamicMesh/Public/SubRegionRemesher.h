@@ -228,6 +228,18 @@ public:
 	}
 
 
+	/**
+	 * As with BasicRemeshPass, UpdateROI() must have been called first.
+	 */
+	virtual void FlipOnlyPass() override
+	{
+		check(LastRemeshPassCounter != LastUpdateROICounter);
+		LastRemeshPassCounter = LastUpdateROICounter;
+
+		FRemesher::FlipOnlyPass();
+	}
+
+
 
 	/**
 	 * Tell a MeshChangeTracker about the set of triangles that we might modify in the next remesh pass.

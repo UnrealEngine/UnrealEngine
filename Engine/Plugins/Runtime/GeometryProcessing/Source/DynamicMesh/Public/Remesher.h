@@ -79,6 +79,12 @@ public:
 	/** For MinEdgeLength metric, only flip if NewLength < (MinLengthFlipThresh * CurLength) */
 	double MinLengthFlipThresh = 0.9;
 
+	/** When > 0, overrides FlipMetric for triangles whose min angle's sin^2 is less than this, or where a flip would produce one,
+	 * and flips the edge only if it would improve minimum angle. A Delaunay max-min-angle edge flip criterion.
+	 * Set via SetMinAngleFlipThreshold.
+	 */
+	double MinAngleFlipThresholdSinSqr = 0.0;
+
 	/** Minimum target edge length. Edges shorter than this will be collapsed if possible. */
 	double MinEdgeLength = 1.0;
 	/** Maximum target edge length. Edges longer than this will be split if possible. */
@@ -138,6 +144,13 @@ public:
 	/** Set min/max edge-lengths to sane values for given target edge length */
 	UE_API void SetTargetEdgeLength(double fLength);
 
+	/** Set MinAngleFlipThresholdSinSqr from an angle in degrees, clamped to [0,60] since a min angle is never above 60 */
+	void SetMinAngleFlipThreshold(double AngleDegrees)
+	{
+		const double ThresholdSin = FMathd::Sin(FMathd::DegToRad * FMathd::Clamp(AngleDegrees, 0.0, 60.0));
+		MinAngleFlipThresholdSinSqr = ThresholdSin * ThresholdSin;
+	}
+
 
 	/**
 	 * We can speed things up if we precompute some invariants. 
@@ -156,6 +169,15 @@ public:
 	 * - number of modified edges returned in ModifiedEdgesLastPass
 	 */
 	UE_API virtual void BasicRemeshPass();
+
+
+	/**
+	 * Single pass over the mesh ala BasicRemeshPass, but with all-but-flips disabled, leaving vertex positions alone.
+	 * No-op if flips are disabled.
+	 *
+	 * Note: Implemented via the base BasicRemeshPass, so subclasses that override it may need to override this as well.
+	 */
+	UE_API virtual void FlipOnlyPass();
 
 
 

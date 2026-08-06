@@ -46,6 +46,13 @@ public:
 		FastestRemesh();
 	}
 
+	/// The base pass's flips are not tracked in ModifiedEdges, so reset the queue to make the next pass process all edges
+	void FlipOnlyPass() override
+	{
+		FRemesher::FlipOnlyPass();
+		ResetQueue();
+	}
+
 protected:
 
 	// Note: FRemesher has this: virtual void FullProjectionPass();

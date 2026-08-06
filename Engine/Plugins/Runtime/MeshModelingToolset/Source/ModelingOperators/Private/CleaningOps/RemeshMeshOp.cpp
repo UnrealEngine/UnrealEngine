@@ -158,6 +158,7 @@ void FRemeshMeshOp::CalculateResult(FProgressCancel* Progress)
 
 	Remesher->bPreventNormalFlips = bPreventNormalFlips;
 	Remesher->bPreventTinyTriangles = bPreventTinyTriangles;
+	Remesher->SetMinAngleFlipThreshold(MinAngleFlipThresholdDeg);
 
 	Remesher->DEBUG_CHECK_LEVEL = 0;
 
@@ -254,6 +255,13 @@ void FRemeshMeshOp::CalculateResult(FProgressCancel* Progress)
 		else 
 		{
 			check(!"Encountered unexpected Remesh Type");
+		}
+
+		// Above passes end by moving vertices, when smoothing or reprojection is on --
+		// if doing min-angle flips, do one last flip-only pass to improve final tri quality
+		if (MinAngleFlipThresholdDeg > 0 && Remesher->bEnableFlips)
+		{
+			Remesher->FlipOnlyPass();
 		}
 	}
 
