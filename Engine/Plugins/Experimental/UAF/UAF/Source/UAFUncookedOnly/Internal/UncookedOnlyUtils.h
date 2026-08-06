@@ -305,6 +305,9 @@ struct FUtils
 
 	/** Preload assets referenced by a variable reference pin. Call from PreloadRequiredAssets. */
 	static UE_API void PreloadVariableReferenceAssets(const UEdGraphPin* InVariablePin);
+	
+	/** Attempt to find the EdGraph Node which corresponds to the provided ModelNode */
+	static UE_API URigVMEdGraphNode* FindEdNodeForModelNode(const URigVMNode* InModelNode);
 
 private:
 	static void SetNodeVariableReference(UUAFRigVMAssetEditorData* InEditorData, URigVMVariableNode* InNode, const FAnimNextVariableReference& InNewRef, bool bSetupUndoRedo = true, bool bPrintPythonCommands = true);

@@ -39,6 +39,7 @@
 #include "Variables/AnimNextSharedVariables.h"
 #include "Variables/AnimNextSharedVariables_EditorData.h"
 #include "Variables/AnimNextVariableReference.h"
+#include "EdGraph/EdGraphNode.h"
 #include "EdGraph/EdGraphPin.h"
 #include "Logging/MessageLog.h"
 #include "RigVMFunctions/Execution/RigVMFunction_UserDefinedEvent.h"
@@ -2660,6 +2661,22 @@ void FUtils::PreloadVariableReferenceAssets(const UEdGraphPin* InVariablePin)
 			Object->ConditionalPreload();
 		}
 	}
+}
+
+URigVMEdGraphNode* FUtils::FindEdNodeForModelNode(const URigVMNode* InModelNode)
+{
+	if (InModelNode)
+    {    
+	    if (IRigVMClientHost* ClientHost = InModelNode->GetImplementingOuter<IRigVMClientHost>())
+	    {
+		    if (URigVMEdGraph* EdGraph = Cast<URigVMEdGraph>(ClientHost->GetEditorObjectForRigVMGraph(InModelNode->GetGraph())))
+		    {
+			    return Cast<URigVMEdGraphNode>(EdGraph->FindNodeForModelNodeName(InModelNode->GetFName()));
+		    }
+	    }
+    }
+
+	return nullptr;
 }
 
 }
