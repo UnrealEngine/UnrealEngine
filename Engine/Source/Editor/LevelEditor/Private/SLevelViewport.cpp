@@ -1698,7 +1698,8 @@ void SLevelViewport::BindOptionCommands( FUICommandList& OutCommandList )
 	OutCommandList.MapAction( 
 		ViewportActions.ToggleMaximize,
 		FExecuteAction::CreateSP( this, &SLevelViewport::OnToggleMaximizeMode ),
-		FCanExecuteAction::CreateSP( this, &SLevelViewport::CanToggleMaximizeMode ) );
+		FCanExecuteAction::CreateSP( this, &SLevelViewport::CanToggleMaximizeMode ),
+		FIsActionChecked::CreateSP( this, &SLevelViewport::IsMaximized ) );
 
 	
 	OutCommandList.MapAction(

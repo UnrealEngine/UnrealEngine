@@ -109,7 +109,8 @@ void SEntityPrefabViewport::BindCommands()
 	CommandList->MapAction(
 		Commands.ViewportConfig_ToggleMaximize,
 		FExecuteAction::CreateSP(this, &SEntityPrefabViewport::OnToggleMaximizeMode),
-		FCanExecuteAction::CreateSP(this, &SEntityPrefabViewport::CanToggleMaximizeMode));
+		FCanExecuteAction::CreateSP(this, &SEntityPrefabViewport::CanToggleMaximizeMode),
+		FIsActionChecked::CreateSP(this, &SEntityPrefabViewport::IsMaximized));
 }
 
 TSharedRef<FEditorViewportClient> SEntityPrefabViewport::MakeEditorViewportClient()
@@ -139,6 +140,9 @@ TSharedPtr<SWidget> SEntityPrefabViewport::BuildViewportToolbar()
 		);
 
 		ViewportToolbarMenu->StyleName = "ViewportToolbar";
+		// Section separators inherit default resize params (clipping priority 0), so they would clip before any
+		// real entry and summon an overflow menu containing nothing but suppressed separators.
+		ViewportToolbarMenu->bSeparateSections = false;
 
 		// Add the left-aligned part of the viewport toolbar.
 		{
@@ -342,7 +346,7 @@ FToolMenuEntry SEntityPrefabViewport::CreateViewportSizingSubmenu()
 				// Three Panes Section
 				{
 					FToolMenuSection& Section =
-						Submenu->AddSection("EntityPrefabViewportThreePaneConfigs", LOCTEXT("ThreePaneConfigHeader", "Two Panes"));
+						Submenu->AddSection("EntityPrefabViewportThreePaneConfigs", LOCTEXT("ThreePaneConfigHeader", "Three Panes"));
 					FSlimHorizontalToolBarBuilder ThreePaneButtons(CommandList, FMultiBoxCustomization::None);
 					ThreePaneButtons.SetLabelVisibility(EVisibility::Collapsed);
 					ThreePaneButtons.SetStyle(&FAppStyle::Get(), "ViewportLayoutToolbar");
@@ -375,7 +379,7 @@ FToolMenuEntry SEntityPrefabViewport::CreateViewportSizingSubmenu()
 				// Four Panes Section
 				{
 					FToolMenuSection& Section =
-						Submenu->AddSection("EntityPrefabViewportFourPaneConfigs", LOCTEXT("PaneConfigHeader", "Two Panes"));
+						Submenu->AddSection("EntityPrefabViewportFourPaneConfigs", LOCTEXT("PaneConfigHeader", "Four Panes"));
 					FSlimHorizontalToolBarBuilder FourPaneButtons(CommandList, FMultiBoxCustomization::None);
 					FourPaneButtons.SetLabelVisibility(EVisibility::Collapsed);
 					FourPaneButtons.SetStyle(&FAppStyle::Get(), "ViewportLayoutToolbar");
