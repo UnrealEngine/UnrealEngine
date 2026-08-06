@@ -8,6 +8,7 @@
 #include "ClassViewerModule.h"
 #include "Component.h"
 #include "Components/AssetComponentHelpers.h"
+#include "DataStorage/Scope/EditorDataScopeWidgetMetaData.h"
 #include "Editor.h"
 #include "Entity.h"
 #include "EntityOwnedComponentClassFilter.h"
@@ -217,6 +218,8 @@ TSharedRef<SWidget> SVerseAssetComponentCombo::ConstructUtilityMenu()
 
 TSharedRef<SWidget> SVerseAssetComponentCombo::ConstructSubclassSelectorMenu()
 {
+	using namespace UE::Editor::DataStorage;
+
 	UClass* AssetComponentBaseClass = AssetComponentBaseClassWeak.Get();
 	verse::component* TargetComponent = TargetComponentWeak.Get();
 
@@ -229,6 +232,7 @@ TSharedRef<SWidget> SVerseAssetComponentCombo::ConstructSubclassSelectorMenu()
 
 	TSharedRef<SVerseSubclassPicker> VerseSubclassPicker =
 		SNew(SVerseSubclassPicker, FEntityComponentTypeRegistry::Get(), AssetComponentBaseClass)
+		.AddMetaData(MakeWidgetScopeMetaData(GetWidgetScopeRow(*this)))
 		.ClassViewerFilter(MakeShared<FEntityOwnedComponentClassFilter>(TargetComponent))
 		.OnSubclassSelected(this, &SVerseAssetComponentCombo::OnComponentClassSelected);
 	SubclassPicker = VerseSubclassPicker;
@@ -533,6 +537,8 @@ TSharedRef<SComboButton> SVerseAssetComponentComboSimple::ConstructSwapComponent
 
 TSharedRef<SWidget> SVerseAssetComponentComboSimple::ConstructSubclassSelectorMenu()
 {
+	using namespace UE::Editor::DataStorage;
+
 	UClass* AssetComponentBaseClass = AssetComponentBaseClassWeak.Get();
 
 	if (AssetComponentBaseClass == nullptr)
@@ -544,6 +550,7 @@ TSharedRef<SWidget> SVerseAssetComponentComboSimple::ConstructSubclassSelectorMe
 
 	TSharedRef<SVerseSubclassPicker> VerseSubclassPicker =
 		SNew(SVerseSubclassPicker, FEntityComponentTypeRegistry::Get(), AssetComponentBaseClass)
+		.AddMetaData(MakeWidgetScopeMetaData(GetWidgetScopeRow(*this)))
 		.OnSubclassSelected(this, &SVerseAssetComponentComboSimple::OnComponentClassSelected);
 	SubclassPicker = VerseSubclassPicker;
 	

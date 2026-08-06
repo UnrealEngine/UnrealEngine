@@ -2,6 +2,7 @@
 
 #include "SVerseSubclassPicker.h"
 
+#include "DataStorage/Scope/EditorDataScopeWidgetMetaData.h"
 #include "EntityTypeRegistry.h"
 
 #define LOCTEXT_NAMESPACE "VerseSubclassPicker"
@@ -35,14 +36,20 @@ bool SVerseSubclassPicker::FSubclassFilter::IsClassAllowedWithReason(
 
 void SVerseSubclassPicker::Construct(const FArguments& InArgs, FVerseClassTypeRegistry& InTypeRegistry, TNotNull<const UClass*> InParentClass)
 {
+	using namespace UE::Editor::DataStorage;
+
 	ParentClass = InParentClass;
 	OnSubclassSelectedDelegate = InArgs._OnSubclassSelected;
 	SubclassFilter = MakeShared<FSubclassFilter>(ParentClass, InArgs._ClassViewerFilter.Get());
+
+	// The nested picker gates its entries on the scope we were opened in
+	const RowHandle ScopeRow = GetWidgetScopeRow(*this);
 
 	FText ParentClassName = FText::FromString(ParentClass->GetName());
 	ChildSlot
 	[
 		SAssignNew(SubclassPicker, SVerseClassPicker)
+		.AddMetaData(MakeWidgetScopeMetaData(ScopeRow))
 		.InName(ParentClassName)
 		.SearchHint(FText::Format(LOCTEXT("SearchHintFormat", "Search {0}s"), ParentClassName))
 		.InClassTypeRegistry(&InTypeRegistry)

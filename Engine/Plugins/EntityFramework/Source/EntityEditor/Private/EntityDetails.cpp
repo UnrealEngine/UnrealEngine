@@ -5,6 +5,9 @@
 #include "AccessSpecifier/VerseAccessSpecifierWidgets.h"
 #include "CardLayoutCvar.h"
 #include "ClassViewerModule.h"
+#include "DataStorage/Features.h"
+#include "DataStorage/Scope/EditorDataScope.h"
+#include "DataStorage/Scope/EditorDataScopeWidgetMetaData.h"
 #include "Editor/EditorEngine.h" // FAssetReferenceFilterContext
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Framework/Notifications/NotificationManager.h"
@@ -234,7 +237,7 @@ namespace UE::EntityDetails
 		 * @param InFilterFuncs				Useful functions for filtering.
 		 * @param OutFailureReason			The reason the class is not allowed.
 		 */
-		bool IsClassAllowedWithReason(const FClassViewerInitializationOptions& InInitOptions, const UClass* InClass, TSharedRef<FClassViewerFilterFuncs> InFilterFuncs, FText* OutFailureReason);
+		virtual bool IsClassAllowedWithReason(const FClassViewerInitializationOptions& InInitOptions, const UClass* InClass, TSharedRef<FClassViewerFilterFuncs> InFilterFuncs, FText* OutFailureReason) override;
 
 		/**
 		 * Checks if a class is allowed by this filter.
@@ -1109,6 +1112,7 @@ namespace UE::EntityDetails
 					if (UVerseClass* AssetComponentBaseClassAsVerseClass = Cast<UVerseClass>(AssetComponentBaseClass))
 					{
 						SAssignNew(AssetComponentReplacer, SVerseAssetComponentComboSimple, AssetComponentBaseClassAsVerseClass)
+						.AddMetaData(MakeWidgetScopeMetaData(Scope::GetCurrentScope()))
 						.OnNewAssetComponentTypeSelected_Lambda([SubobjectRow_RowHandle = TedsRowAdapter->GetRow(), CoreProvider, WeakSubobjectEditor = SubobjectEditor.ToWeakPtr()](const TSubclassOf<verse::component> ComponentType)
 							{
 								if (const FSubobjectDataSubsystemRowReferenceCollection* Collection = CoreProvider->GetColumn<FSubobjectDataSubsystemRowReferenceCollection>(SubobjectRow_RowHandle))
@@ -2040,14 +2044,19 @@ namespace UE::EntityDetails
 			else
 			{
 				
+				using namespace UE::Editor::DataStorage;
+
 				auto GetAddClassFilter = [ ExtensionContext ]() -> TSharedPtr<IClassViewerFilterWithReason>
 				{
 					TWeakObjectPtr<USubobjectEditorExtensionContext> Context = Cast<USubobjectEditorExtensionContext>(ExtensionContext.Get());
 					return MakeShared<FEntitiesOwnedComponentClassFilter>(Context);
 				};
-				
+
+				const RowHandle ScopeRow = Scope::GetCurrentScope();
+
 				return
 					SNew(SVerseClassCombo)
+						.AddMetaData(MakeWidgetScopeMetaData(ScopeRow))
 						.InName(LOCTEXT("AddEntityComponent", "Component"))
 						.InClassTypeRegistry(&FEntityComponentTypeRegistry::Get())
 						.ClassViewerFilter_Lambda([GetAddClassFilter]() { return GetAddClassFilter(); })

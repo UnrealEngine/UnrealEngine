@@ -193,6 +193,8 @@ public:
 
 	const FVerseClassComboEntryPtr WrappedEntry;
 	bool bIsEnabled = true;
+	/** When disabled, keep the entry listed and greyed out instead of removing it. */
+	bool bKeepVisibleWhenDisabled = false;
 	FText DisabledReason;
 };
 

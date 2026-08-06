@@ -2,6 +2,7 @@
 
 #include "SSubobjectInstanceEditor.h"
 
+#include "DataStorage/Scope/EditorDataScopeWidgetMetaData.h"
 #include "Editor/EditorEngine.h"
 #include "Editor/UnrealEdEngine.h"
 #include "EditorClassUtils.h"
@@ -92,6 +93,8 @@ void SSubobjectInstanceEditor::Construct(const FArguments& InArgs)
 		SAssignNew(ExtensionPanel, SExtensionPanel)
 		.ExtensionPanelID("SCSEditor.NextToAddComponentButton")
 		.ExtensionContext(ExtensionContext)
+		// Extensions added to this panel need the scope of what this editor is editing
+		.AddMetaData(UE::Editor::DataStorage::MakeWidgetScopeMetaData(ScopeRow))
 	]
 	
 	// horizontal slot index #2 => reserved for BP-editor search bar (see 'ButtonBox' and 'SearchBarHorizontalSlotIndex' usage below)

@@ -7,6 +7,8 @@
 #include "ObjectTools.h"
 #include "FileHelpers.h"
 #include "EditorReimportHandler.h"
+#include "DataStorage/Scope/EditorDataScope.h"
+#include "DataStorage/Scope/EditorDataScopeWidgetMetaData.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PanelExtensionSubsystem)
 
@@ -46,6 +48,11 @@ void SExtensionPanel::RebuildWidget()
 	{
 		if (UPanelExtensionSubsystem* PanelExtensionSubsystem = GEditor->GetEditorSubsystem<UPanelExtensionSubsystem>())
 		{
+			using namespace UE::Editor::DataStorage;
+
+			// Extension factories read the current scope while they build their widget
+			Scope::FPushScopeGuard ScopeGuard(GetWidgetScopeRow(*this), Scope::EPushScope::OnlyIfValid);
+
 			TSharedRef<SWidget> Widget = PanelExtensionSubsystem->CreateWidget(ExtensionPanelID, ExtensionContext);
 			if (Widget == SNullWidget::NullWidget && DefaultWidget.IsValid())
 			{
