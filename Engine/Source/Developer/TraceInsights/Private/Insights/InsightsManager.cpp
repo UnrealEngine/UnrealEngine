@@ -210,6 +210,12 @@ void FInsightsManager::RegisterMajorTabs(IUnrealInsightsModule& InsightsModule)
 void FInsightsManager::UnregisterMajorTabs()
 {
 	FGlobalTabmanager::Get()->UnregisterNomadTabSpawner(FInsightsManagerTabs::SessionInfoTabId);
+
+#if !WITH_EDITOR
+	// Registered by RegisterTraceControlTab(). Its OnSpawnTab delegate is bound to this manager but
+	// stored in FGlobalTabmanager, which outlives it.
+	FGlobalTabmanager::Get()->UnregisterNomadTabSpawner(FInsightsManagerTabs::TraceControlTabId);
+#endif
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
