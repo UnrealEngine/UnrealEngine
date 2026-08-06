@@ -221,6 +221,7 @@ FSuiteItem::FSuiteItem(const FString& InPluginName, const UModularTestSuite* InS
 		Details = FSuiteDetails { .PluginName = InPluginName, .SuiteName = SuiteName };
 		Context = InSuite->GetSupportedContexts();
 		Class = InSuite->GetClass();
+		SuiteBackendRequirement = UE::MTF::E2E::ComputeBackendRequirement(InSuite);
 	}
 	bChecked = true;
 }

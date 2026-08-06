@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "AutomationState.h"
+#include "E2E/MTFBackendRequirement.h"
 #include "Misc/AutomationEvent.h"
 #include "ModularTestConfig.h"
 #include "TestItemDetails.h"
@@ -123,11 +124,15 @@ public:
 	EAutomationState GetLifecycleStatus() const { return LifecycleStatus; }
 	FSuiteDetails GetDetails() const { return Details; }
 	UClass* GetClass() const { return Class.Get(); }
+	const UE::MTF::E2E::FMTFBackendRequirement& GetSuiteBackendRequirement() const { return SuiteBackendRequirement; }
 
 private:
 	FSuiteDetails Details;
 	TWeakObjectPtr<UClass> Class;
 	EAutomationState LifecycleStatus = EAutomationState::NotRun;
+
+	// Declared backend requirement, captured at build so UI surfaces reading it per frame never re-walk DeclareTopology.
+	UE::MTF::E2E::FMTFBackendRequirement SuiteBackendRequirement;
 };
 
 class FTestCaseItem : public FTestItemBase

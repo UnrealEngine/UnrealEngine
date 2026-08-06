@@ -12,6 +12,8 @@
 #include "TestItems.h"
 #include "TestItemDetails.h"
 
+#include "E2E/ModularTestE2ESuite.h"
+#include "E2E/MTFEnv.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Docking/TabManager.h"
 #include "HAL/PlatformApplicationMisc.h"
@@ -26,6 +28,7 @@
 #include "MTFAutomationShim.h"
 #include "Styling/StyleColors.h"
 #include "Widgets/Docking/SDockTab.h"
+#include "Widgets/IToolTip.h"
 #include "Widgets/Input/SCheckBox.h"
 #include "Widgets/Input/SSpinBox.h"
 #include "Widgets/Layout/SExpandableArea.h"
@@ -771,6 +774,11 @@ FText FModularTestRunConfigDialogTestAccessor::GetCheckedTestsSummary(const SMod
 	return Dialog.GetCheckedTestsSummary();
 }
 
+FText FModularTestRunConfigDialogTestAccessor::GetCheckedTestsSummaryToolTip(const SModularTestRunConfigDialog& Dialog)
+{
+	return Dialog.GetCheckedTestsSummaryToolTip();
+}
+
 int32 FModularTestRunConfigDialogTestAccessor::GetRunCount(const SModularTestRunConfigDialog& Dialog)
 {
 	return Dialog.GetRunCount();
@@ -828,9 +836,29 @@ namespace
 		return MakeShared<FSuiteItem>(TEXT("Plugin"), GetDefault<UModularTestRunnerUISuite>());
 	}
 
+	TSharedPtr<FTestCaseItem> MakeTestLeafInSuite(const UModularTestSuite* Suite, const UModularTest* Test)
+	{
+		return MakeShared<FTestCaseItem>(TEXT("Plugin"), Suite, Test);
+	}
+
 	TSharedPtr<FTestCaseItem> MakeTestLeaf(const UModularTest* Test)
 	{
-		return MakeShared<FTestCaseItem>(TEXT("Plugin"), GetDefault<UModularTestRunnerUISuite>(), Test);
+		return MakeTestLeafInSuite(GetDefault<UModularTestRunnerUISuite>(), Test);
+	}
+
+	// The caller owns the Refresh, so several suites can share one tree.
+	TSharedPtr<FSuiteItem> AttachSuite(const TSharedRef<FModularTestViewModel>& ViewModel, const UModularTestSuite* Suite)
+	{
+		const TArray<FTestItemPtr>& Roots = ViewModel->GetRootItems();
+		if (Roots.Num() == 0)
+		{
+			return nullptr;
+		}
+
+		const TSharedPtr<FSuiteItem> SuiteItem = MakeShared<FSuiteItem>(TEXT("Plugin"), Suite);
+		Roots[0]->AddChild(SuiteItem);
+
+		return SuiteItem;
 	}
 
 	// Only Refresh populates ViewModel->RootItems, so tests hang a controlled suite off the first live registry root.
@@ -838,16 +866,31 @@ namespace
 	{
 		ViewModel->Refresh();
 
-		const TArray<FTestItemPtr>& Roots = ViewModel->GetRootItems();
-		if (Roots.Num() == 0)
+		return AttachSuite(ViewModel, GetDefault<UModularTestRunnerUISuite>());
+	}
+
+	// Three checked tests this host can run plus two it cannot, which is the split every backend-skip surface is read against.
+	bool AttachBackendSplitFixture(const TSharedRef<FModularTestViewModel>& ViewModel)
+	{
+		const UModularTestSuite* AgnosticSuiteDefault = GetDefault<UE2EModularTestSuite>();
+		const UModularTestSuite* MultiProcessSuiteDefault = GetDefault<UModularTestRunnerUIMultiProcessOnlySuite>();
+
+		ViewModel->Refresh();
+
+		const TSharedPtr<FSuiteItem> AgnosticSuite = AttachSuite(ViewModel, AgnosticSuiteDefault);
+		const TSharedPtr<FSuiteItem> MultiProcessSuite = AttachSuite(ViewModel, MultiProcessSuiteDefault);
+		if (!AgnosticSuite.IsValid() || !MultiProcessSuite.IsValid())
 		{
-			return nullptr;
+			return false;
 		}
 
-		const TSharedPtr<FSuiteItem> Suite = MakeSuiteItem();
-		Roots[0]->AddChild(Suite);
+		AgnosticSuite->AddChild(MakeTestLeafInSuite(AgnosticSuiteDefault, GetDefault<UModularTestRunnerUISmokeTest>()));
+		AgnosticSuite->AddChild(MakeTestLeafInSuite(AgnosticSuiteDefault, GetDefault<UModularTestRunnerUIFilterLeafTest>()));
+		AgnosticSuite->AddChild(MakeTestLeafInSuite(AgnosticSuiteDefault, GetDefault<UModularTestRunnerUILifecycleNamedTest>()));
+		MultiProcessSuite->AddChild(MakeTestLeafInSuite(MultiProcessSuiteDefault, GetDefault<UModularTestRunnerUISmokeTest>()));
+		MultiProcessSuite->AddChild(MakeTestLeafInSuite(MultiProcessSuiteDefault, GetDefault<UModularTestRunnerUIFilterLeafTest>()));
 
-		return Suite;
+		return true;
 	}
 
 	TSharedPtr<SWidget> FindDescendantWidget(const TSharedRef<SWidget>& Root, const FName WidgetType)
@@ -1226,6 +1269,26 @@ namespace
 		ClearPersistedBackend();
 	}
 
+	// The override's only production writers couple it to the persisted key, so the restored key dictates the override to restore.
+	void RestoreBackendOverrideFromPersisted(const TOptional<FString>& Snapshot)
+	{
+		if (Snapshot.IsSet() && Snapshot.GetValue().Equals(LexToString(EMTFBackend::MultiProcess), ESearchCase::IgnoreCase))
+		{
+			UMTFEnv::SetRequestedBackendOverride(EMTFBackend::MultiProcess);
+
+			return;
+		}
+
+		if (Snapshot.IsSet() && Snapshot.GetValue().Equals(LexToString(EMTFBackend::InProcess), ESearchCase::IgnoreCase))
+		{
+			UMTFEnv::SetRequestedBackendOverride(EMTFBackend::InProcess);
+
+			return;
+		}
+
+		UMTFEnv::SetRequestedBackendOverride(TOptional<EMTFBackend>());
+	}
+
 	TSharedPtr<SModularTestRunConfigDialog> FindRunConfigDialog(const SModularTestRunnerWindow& Window)
 	{
 		const TSharedPtr<SWindow> DialogWindow = FModularTestRunnerWindowTestAccessor::GetRunConfigWindow(Window);
@@ -1273,6 +1336,43 @@ namespace
 	{
 		return FindDescendantWidget(Root, TEXT("SSegmentedControl<EMTFBackend>")).IsValid();
 	}
+
+	TSharedPtr<SWidget> FindBackendControl(const SModularTestRunnerWindow& Window)
+	{
+		const TSharedPtr<SModularTestRunConfigDialog> Dialog = FindRunConfigDialog(Window);
+		if (!Dialog.IsValid())
+		{
+			return nullptr;
+		}
+
+		return FindDescendantWidget(Dialog.ToSharedRef(), TEXT("SSegmentedControl<EMTFBackend>"));
+	}
+
+	// The null-renderer host never runs the prepass that binds Slate attributes, so force one before reading enablement.
+	bool IsWidgetEnabled(const TSharedPtr<SWidget>& Widget)
+	{
+		Widget->SlatePrepass();
+
+		return Widget->IsEnabled();
+	}
+
+	// A text binding produces a deferred tooltip, so the live text is read off the text widget it builds on demand.
+	FString ReadToolTipText(const TSharedPtr<SWidget>& Widget)
+	{
+		const TSharedPtr<IToolTip> ToolTip = Widget->GetToolTip();
+		if (!ToolTip.IsValid())
+		{
+			return FString();
+		}
+
+		const TSharedPtr<SWidget> TextWidget = FindDescendantWidget(ToolTip->AsWidget(), TEXT("STextBlock"));
+		if (!TextWidget.IsValid())
+		{
+			return FString();
+		}
+
+		return StaticCastSharedPtr<STextBlock>(TextWidget)->GetText().ToString();
+	}
 }
 
 #endif // WITH_MODULAR_TEST_RUNNER
@@ -1285,6 +1385,11 @@ EMTFTestContext UModularTestRunnerUIServerOnlyTest::GetRequiredContext_Implement
 EMTFTestContext UModularTestRunnerUIServerOnlySuite::GetSupportedContexts_Implementation() const
 {
 	return EMTFTestContext::Server;
+}
+
+void UModularTestRunnerUIMultiProcessOnlySuite::DeclareTopology(FMTFEnvBuilder& Builder)
+{
+	Builder.RequireBackend(EMTFBackend::MultiProcess);
 }
 
 FText UModularTestRunnerUISpacedSuite::GetDisplayName_Implementation() const
@@ -3014,6 +3119,33 @@ void UModularTestRunnerUIWidgetSpec::Define()
 			TEST_ASSERT_TRUE(TEXT("A non-default hydrated run count opens the advanced section"), AdvancedArea->IsExpanded());
 		});
 
+		It(TEXT("Widget_RunConfig_FreshProfileBackendMatchesTheRuntimeAuthority"), [this]()
+		{
+			const TOptional<FString> SavedBackend = ReadPersistedBackend();
+			ClearPersistedBackend();
+
+			// The override is process-global; leaking it would poison every later test's backend resolution.
+			ON_SCOPE_EXIT
+			{
+				RestorePersistedBackend(SavedBackend);
+				RestoreBackendOverrideFromPersisted(SavedBackend);
+			};
+
+			const TSharedRef<FModularTestViewModel> ViewModel = MakeShared<FModularTestViewModel>();
+			ViewModel->Initialize();
+
+			// The runtime skips suites against the backend it resolves and the popup refuses runs against the value it mirrors, so the two have to be one number.
+			TEST_ASSERT_TRUE(TEXT("With nothing persisted the viewmodel mirrors the backend the runtime will resolve"), ViewModel->GetBackend() == UMTFEnv::GetRequestedBackend());
+
+			// Stands in for -MTF.Backend=MultiProcess, which is the launch the framework's own skip message walks the user into.
+			UMTFEnv::SetRequestedBackendOverride(EMTFBackend::MultiProcess);
+
+			const TSharedRef<FModularTestViewModel> ResolvedViewModel = MakeShared<FModularTestViewModel>();
+			ResolvedViewModel->Initialize();
+
+			TEST_ASSERT_TRUE(TEXT("A backend resolved on the cmdline rather than the profile still reaches the viewmodel"), ResolvedViewModel->GetBackend() == EMTFBackend::MultiProcess);
+		});
+
 		It(TEXT("Widget_RunConfig_EscapeCancelsAndEnterRespectsRunEnablement"), [this]()
 		{
 			TEST_REQUIRE_TRUE(TEXT("FSlateApplication is initialized before hosting the runner window"), FSlateApplication::IsInitialized());
@@ -3118,6 +3250,255 @@ void UModularTestRunnerUIWidgetSpec::Define()
 			const FText LiveLabel = FModularTestRunnerWindowTestAccessor::GetRunButtonLabel(*Runner);
 			TEST_ASSERT_TRUE(TEXT("The button reads Queue... while a run is live"), LiveLabel.ToString().Contains(TEXT("Queue")));
 			TEST_ASSERT_TRUE(TEXT("The live button drops the Play promise from its icon"), FModularTestRunnerWindowTestAccessor::GetRunAutomationIcon(*Runner) != IdlePlayBrush);
+		});
+
+		It(TEXT("Widget_RunConfig_SuiteItemsCarryTheirBackendRequirement"), [this]()
+		{
+			EMTFBackend RequiredBackend = EMTFBackend::InProcess;
+
+			const TSharedPtr<FSuiteItem> PlainSuite = MakeShared<FSuiteItem>(TEXT("Plugin"), GetDefault<UModularTestRunnerUISuite>());
+			TEST_ASSERT_TRUE(TEXT("A non-E2E suite carries no backend concept"), PlainSuite->GetSuiteBackendRequirement().Applicability == UE::MTF::E2E::EMTFBackendApplicability::NoConcept);
+			TEST_ASSERT_FALSE(TEXT("A suite with no backend concept names no required backend"), PlainSuite->GetSuiteBackendRequirement().RequiresBackend(RequiredBackend));
+
+			const TSharedPtr<FSuiteItem> AgnosticSuite = MakeShared<FSuiteItem>(TEXT("Plugin"), GetDefault<UE2EModularTestSuite>());
+			TEST_ASSERT_TRUE(TEXT("An E2E suite without RequireBackend is agnostic"), AgnosticSuite->GetSuiteBackendRequirement().Applicability == UE::MTF::E2E::EMTFBackendApplicability::Agnostic);
+			TEST_ASSERT_FALSE(TEXT("An agnostic suite names no required backend"), AgnosticSuite->GetSuiteBackendRequirement().RequiresBackend(RequiredBackend));
+
+			const TSharedPtr<FSuiteItem> MultiProcessSuite = MakeShared<FSuiteItem>(TEXT("Plugin"), GetDefault<UModularTestRunnerUIMultiProcessOnlySuite>());
+			TEST_REQUIRE_TRUE(TEXT("A suite that declares a backend names it"), MultiProcessSuite->GetSuiteBackendRequirement().RequiresBackend(RequiredBackend));
+			TEST_ASSERT_TRUE(TEXT("The named backend is the one DeclareTopology required"), RequiredBackend == EMTFBackend::MultiProcess);
+		});
+
+		It(TEXT("Widget_RunConfig_SummaryCountsWillRunAndWillSkip"), [this]()
+		{
+			TEST_REQUIRE_TRUE(TEXT("FSlateApplication is initialized before hosting the runner window"), FSlateApplication::IsInitialized());
+
+			const TSharedRef<FModularTestViewModel> ViewModel = MakeShared<FModularTestViewModel>();
+			TEST_REQUIRE_TRUE(TEXT("The fixture viewmodel exposes a registry root to host both suites under"), AttachBackendSplitFixture(ViewModel));
+
+			const TSharedRef<SModularTestRunnerWindow> Runner = SNew(SModularTestRunnerWindow).InjectedViewModel(ViewModel);
+			FRunnerWindowHost Host(Runner);
+			ON_SCOPE_EXIT
+			{
+				DestroyRunConfigDialog(*Runner);
+			};
+
+			TEST_REQUIRE_EQUAL_INT(TEXT("The fixture tree carries exactly the five checked tests the summary reports on"), ViewModel->GetCheckedTestItemsCount(), 5);
+			TEST_REQUIRE_TRUE(TEXT("The popup opens on the backend the MultiProcess suite cannot run under"), ViewModel->GetBackend() == EMTFBackend::InProcess);
+
+			FModularTestRunnerWindowTestAccessor::OpenRunConfigDialog(*Runner);
+
+			const TSharedPtr<SModularTestRunConfigDialog> Dialog = FindRunConfigDialog(*Runner);
+			TEST_REQUIRE_TRUE(TEXT("The popup hosts the run config dialog"), Dialog.IsValid());
+
+			TEST_ASSERT_EQUAL_STRING(TEXT("The summary separates what will run from what the selected backend will skip"), FModularTestRunConfigDialogTestAccessor::GetCheckedTestsSummary(*Dialog).ToString(), TEXT("5 tests checked - 3 will run - 1 suite (2 tests) will skip"));
+			TEST_ASSERT_EQUAL_STRING(TEXT("The summary tooltip names the skipped suite and the backend it wants"), FModularTestRunConfigDialogTestAccessor::GetCheckedTestsSummaryToolTip(*Dialog).ToString(), TEXT("ModularTestRunnerUIMultiProcessOnlySuite requires MultiProcess"));
+		});
+
+		It(TEXT("Widget_RunConfig_RunButtonCountsOnlyWhatWillRun"), [this]()
+		{
+			TEST_REQUIRE_TRUE(TEXT("FSlateApplication is initialized before hosting the runner window"), FSlateApplication::IsInitialized());
+
+			const TSharedRef<FModularTestViewModel> ViewModel = MakeShared<FModularTestViewModel>();
+			TEST_REQUIRE_TRUE(TEXT("The fixture viewmodel exposes a registry root to host both suites under"), AttachBackendSplitFixture(ViewModel));
+
+			const TSharedRef<SModularTestRunnerWindow> Runner = SNew(SModularTestRunnerWindow).InjectedViewModel(ViewModel);
+			FRunnerWindowHost Host(Runner);
+			ON_SCOPE_EXIT
+			{
+				DestroyRunConfigDialog(*Runner);
+			};
+
+			TEST_REQUIRE_EQUAL_INT(TEXT("The fixture tree carries five checked tests, three of them runnable here"), ViewModel->GetCheckedTestItemsCount(), 5);
+
+			FModularTestRunnerWindowTestAccessor::OpenRunConfigDialog(*Runner);
+
+			const TSharedPtr<SModularTestRunConfigDialog> Dialog = FindRunConfigDialog(*Runner);
+			TEST_REQUIRE_TRUE(TEXT("The popup hosts the run config dialog"), Dialog.IsValid());
+
+			TEST_ASSERT_EQUAL_STRING(TEXT("The accept button counts only what the selected backend will run"), FModularTestRunConfigDialogTestAccessor::GetRunButtonText(*Dialog).ToString(), TEXT("Run 3 tests"));
+		});
+
+		It(TEXT("Widget_RunConfig_AllSkipDisablesRunWithReason"), [this]()
+		{
+			TEST_REQUIRE_TRUE(TEXT("FSlateApplication is initialized before hosting the runner window"), FSlateApplication::IsInitialized());
+
+			const UModularTestSuite* MultiProcessSuiteDefault = GetDefault<UModularTestRunnerUIMultiProcessOnlySuite>();
+
+			const TSharedRef<FModularTestViewModel> ViewModel = MakeShared<FModularTestViewModel>();
+			ViewModel->Refresh();
+
+			const TSharedPtr<FSuiteItem> MultiProcessSuite = AttachSuite(ViewModel, MultiProcessSuiteDefault);
+			TEST_REQUIRE_TRUE(TEXT("The fixture viewmodel exposes a registry root to host the suite under"), MultiProcessSuite.IsValid());
+
+			MultiProcessSuite->AddChild(MakeTestLeafInSuite(MultiProcessSuiteDefault, GetDefault<UModularTestRunnerUISmokeTest>()));
+			MultiProcessSuite->AddChild(MakeTestLeafInSuite(MultiProcessSuiteDefault, GetDefault<UModularTestRunnerUIFilterLeafTest>()));
+
+			const TSharedRef<SModularTestRunnerWindow> Runner = SNew(SModularTestRunnerWindow).InjectedViewModel(ViewModel);
+			FRunnerWindowHost Host(Runner);
+			ON_SCOPE_EXIT
+			{
+				DestroyRunConfigDialog(*Runner);
+			};
+
+			FModularTestRunnerWindowTestAccessor::PauseLiveStatusPolling(*Runner);
+
+			TEST_REQUIRE_EQUAL_INT(TEXT("Every checked test in the tree belongs to the suite this backend cannot run"), ViewModel->GetCheckedTestItemsCount(), 2);
+
+			FModularTestRunnerWindowTestAccessor::OpenRunConfigDialog(*Runner);
+
+			const TSharedPtr<SModularTestRunConfigDialog> Dialog = FindRunConfigDialog(*Runner);
+			TEST_REQUIRE_TRUE(TEXT("The popup hosts the run config dialog"), Dialog.IsValid());
+
+			TEST_ASSERT_FALSE(TEXT("A selection the backend would skip end to end cannot start a run"), FModularTestRunConfigDialogTestAccessor::IsRunEnabled(*Dialog));
+			TEST_ASSERT_EQUAL_STRING(TEXT("The disabled accept button names the backend as the reason"), FModularTestRunConfigDialogTestAccessor::GetRunButtonToolTip(*Dialog).ToString(), TEXT("Every checked test requires a different backend."));
+
+			FModularTestRunnerWindowTestAccessor::SetViewModelRunning(*Runner, true);
+
+			// REQUIRE: with the queue gate itself open, the refusal below can only come from the backend skip.
+			TEST_REQUIRE_TRUE(TEXT("The queue gate accepts this checked set while a run is live"), ViewModel->CanQueueRun());
+
+			TEST_ASSERT_FALSE(TEXT("Queueing a run that would skip end to end is refused too"), FModularTestRunConfigDialogTestAccessor::IsRunEnabled(*Dialog));
+			TEST_ASSERT_EQUAL_STRING(TEXT("The queue branch names the same reason"), FModularTestRunConfigDialogTestAccessor::GetRunButtonToolTip(*Dialog).ToString(), TEXT("Every checked test requires a different backend."));
+		});
+
+		It(TEXT("Widget_RunConfig_NoSkipKeepsTodaysSummary"), [this]()
+		{
+			TEST_REQUIRE_TRUE(TEXT("FSlateApplication is initialized before hosting the runner window"), FSlateApplication::IsInitialized());
+
+			const UModularTestSuite* AgnosticSuiteDefault = GetDefault<UE2EModularTestSuite>();
+
+			const TSharedRef<FModularTestViewModel> ViewModel = MakeShared<FModularTestViewModel>();
+			ViewModel->Refresh();
+
+			const TSharedPtr<FSuiteItem> AgnosticSuite = AttachSuite(ViewModel, AgnosticSuiteDefault);
+			TEST_REQUIRE_TRUE(TEXT("The fixture viewmodel exposes a registry root to host the suite under"), AgnosticSuite.IsValid());
+
+			AgnosticSuite->AddChild(MakeTestLeafInSuite(AgnosticSuiteDefault, GetDefault<UModularTestRunnerUISmokeTest>()));
+			AgnosticSuite->AddChild(MakeTestLeafInSuite(AgnosticSuiteDefault, GetDefault<UModularTestRunnerUIFilterLeafTest>()));
+			AgnosticSuite->AddChild(MakeTestLeafInSuite(AgnosticSuiteDefault, GetDefault<UModularTestRunnerUILifecycleNamedTest>()));
+
+			const TSharedRef<SModularTestRunnerWindow> Runner = SNew(SModularTestRunnerWindow).InjectedViewModel(ViewModel);
+			FRunnerWindowHost Host(Runner);
+			ON_SCOPE_EXIT
+			{
+				DestroyRunConfigDialog(*Runner);
+			};
+
+			FModularTestRunnerWindowTestAccessor::OpenRunConfigDialog(*Runner);
+
+			const TSharedPtr<SModularTestRunConfigDialog> Dialog = FindRunConfigDialog(*Runner);
+			TEST_REQUIRE_TRUE(TEXT("The popup hosts the run config dialog"), Dialog.IsValid());
+
+			// A backend-agnostic selection skips nothing, so the line stays the one every other summary test reads.
+			TEST_ASSERT_EQUAL_STRING(TEXT("A selection with nothing to skip keeps the plain checked-count summary"), FModularTestRunConfigDialogTestAccessor::GetCheckedTestsSummary(*Dialog).ToString(), TEXT("3 tests checked"));
+			TEST_ASSERT_TRUE(TEXT("A summary with no skip clause carries no tooltip to explain one"), FModularTestRunConfigDialogTestAccessor::GetCheckedTestsSummaryToolTip(*Dialog).IsEmpty());
+		});
+
+		It(TEXT("Widget_RunConfig_BusyGreysCarryTheirReason"), [this]()
+		{
+			TEST_REQUIRE_TRUE(TEXT("FSlateApplication is initialized before hosting the runner window"), FSlateApplication::IsInitialized());
+
+			const UModularTestSuite* AgnosticSuiteDefault = GetDefault<UE2EModularTestSuite>();
+
+			const TSharedRef<FModularTestViewModel> ViewModel = MakeShared<FModularTestViewModel>();
+			ViewModel->Refresh();
+
+			const TSharedPtr<FSuiteItem> AgnosticSuite = AttachSuite(ViewModel, AgnosticSuiteDefault);
+			TEST_REQUIRE_TRUE(TEXT("The fixture viewmodel exposes a registry root to host the suite under"), AgnosticSuite.IsValid());
+
+			AgnosticSuite->AddChild(MakeTestLeafInSuite(AgnosticSuiteDefault, GetDefault<UModularTestRunnerUISmokeTest>()));
+
+			const TSharedRef<SModularTestRunnerWindow> Runner = SNew(SModularTestRunnerWindow).InjectedViewModel(ViewModel);
+			FRunnerWindowHost Host(Runner);
+			ON_SCOPE_EXIT
+			{
+				DestroyRunConfigDialog(*Runner);
+			};
+
+			FModularTestRunnerWindowTestAccessor::PauseLiveStatusPolling(*Runner);
+
+			// REQUIRE: the checked leaf declares a backend, so the reasons read below can only be the transient ones.
+			TEST_REQUIRE_EQUAL_INT(TEXT("The fixture tree carries exactly the one checked test these controls configure"), ViewModel->GetCheckedTestItemsCount(), 1);
+
+			FModularTestRunnerWindowTestAccessor::OpenRunConfigDialog(*Runner);
+
+			const TSharedPtr<SWidget> BackendControl = FindBackendControl(*Runner);
+			const TSharedPtr<SSpinBox<int32>> RunCountControl = FindRunCountSpinBox(*Runner);
+			TEST_REQUIRE_TRUE(TEXT("The popup hosts both configuration controls"), BackendControl.IsValid() && RunCountControl.IsValid());
+
+			TEST_ASSERT_FALSE(TEXT("The backend control greys while the host reports a dispatch in flight"), IsWidgetEnabled(BackendControl));
+			TEST_ASSERT_EQUAL_STRING(TEXT("The greyed backend control names the dispatch as the reason"), ReadToolTipText(BackendControl), TEXT("A test dispatch is in progress."));
+			TEST_ASSERT_EQUAL_STRING(TEXT("The greyed run count control names the same reason"), ReadToolTipText(RunCountControl), TEXT("A test dispatch is in progress."));
+
+			FModularTestRunnerWindowTestAccessor::SetViewModelRunning(*Runner, true);
+
+			// A live run is the dispatch the host was already reporting, so the reason it owns has to be the one that wins.
+			TEST_ASSERT_FALSE(TEXT("The backend control stays greyed once the run is live"), IsWidgetEnabled(BackendControl));
+			TEST_ASSERT_EQUAL_STRING(TEXT("The greyed backend control names the live run as the reason"), ReadToolTipText(BackendControl), TEXT("A run is in flight."));
+			TEST_ASSERT_EQUAL_STRING(TEXT("The greyed run count control names the live run too"), ReadToolTipText(RunCountControl), TEXT("A run is in flight."));
+		});
+
+		It(TEXT("Widget_RunConfig_NoConceptSelectionGreysBackendWithReason"), [this]()
+		{
+			TEST_REQUIRE_TRUE(TEXT("FSlateApplication is initialized before hosting the runner window"), FSlateApplication::IsInitialized());
+
+			const UModularTestSuite* PlainSuiteDefault = GetDefault<UModularTestRunnerUISuite>();
+
+			const TSharedRef<FModularTestViewModel> ViewModel = MakeShared<FModularTestViewModel>();
+			ViewModel->Refresh();
+
+			const TSharedPtr<FSuiteItem> PlainSuite = AttachSuite(ViewModel, PlainSuiteDefault);
+			TEST_REQUIRE_TRUE(TEXT("The fixture viewmodel exposes a registry root to host the suite under"), PlainSuite.IsValid());
+
+			PlainSuite->AddChild(MakeTestLeafInSuite(PlainSuiteDefault, GetDefault<UModularTestRunnerUISmokeTest>()));
+			PlainSuite->AddChild(MakeTestLeafInSuite(PlainSuiteDefault, GetDefault<UModularTestRunnerUIFilterLeafTest>()));
+
+			const EMTFBackend BackendBeforePopup = ViewModel->GetBackend();
+
+			const TSharedRef<SModularTestRunnerWindow> Runner = SNew(SModularTestRunnerWindow).InjectedViewModel(ViewModel);
+			FRunnerWindowHost Host(Runner);
+			ON_SCOPE_EXIT
+			{
+				DestroyRunConfigDialog(*Runner);
+			};
+
+			TEST_REQUIRE_EQUAL_INT(TEXT("Every checked test in the tree belongs to a suite that declares no backend"), ViewModel->GetCheckedTestItemsCount(), 2);
+
+			FModularTestRunnerWindowTestAccessor::OpenRunConfigDialog(*Runner);
+
+			const TSharedPtr<SWidget> BackendControl = FindBackendControl(*Runner);
+			TEST_REQUIRE_TRUE(TEXT("The popup hosts the backend control"), BackendControl.IsValid());
+
+			TEST_ASSERT_FALSE(TEXT("A selection no backend applies to cannot steer the backend control"), IsWidgetEnabled(BackendControl));
+			TEST_ASSERT_EQUAL_STRING(TEXT("The greyed backend control names the selection as the reason"), ReadToolTipText(BackendControl), TEXT("No checked test declares a backend."));
+			// Greying reports what the selection means; it is not a decision taken on the user's behalf.
+			TEST_ASSERT_TRUE(TEXT("Greying the control leaves the configured backend untouched"), ViewModel->GetBackend() == BackendBeforePopup);
+		});
+
+		It(TEXT("Widget_RunConfig_EmptySelectionLeavesTheBackendControlAlone"), [this]()
+		{
+			TEST_REQUIRE_TRUE(TEXT("FSlateApplication is initialized before hosting the runner window"), FSlateApplication::IsInitialized());
+
+			const TSharedRef<FModularTestViewModel> ViewModel = MakeShared<FModularTestViewModel>();
+			ViewModel->Refresh();
+
+			const TSharedRef<SModularTestRunnerWindow> Runner = SNew(SModularTestRunnerWindow).InjectedViewModel(ViewModel);
+			FRunnerWindowHost Host(Runner);
+			ON_SCOPE_EXIT
+			{
+				DestroyRunConfigDialog(*Runner);
+			};
+
+			TEST_REQUIRE_EQUAL_INT(TEXT("Nothing in the fixture tree is checked"), ViewModel->GetCheckedTestItemsCount(), 0);
+
+			FModularTestRunnerWindowTestAccessor::OpenRunConfigDialog(*Runner);
+
+			const TSharedPtr<SWidget> BackendControl = FindBackendControl(*Runner);
+			TEST_REQUIRE_TRUE(TEXT("The popup hosts the backend control"), BackendControl.IsValid());
+
+			// An empty selection says nothing about backends, so the rung has to fall through to the transient reasons that leave the control editable once they clear.
+			TEST_ASSERT_EQUAL_STRING(TEXT("An empty selection is not reported as a selection without a backend"), ReadToolTipText(BackendControl), TEXT("A test dispatch is in progress."));
 		});
 	});
 
@@ -3750,7 +4131,7 @@ void UModularTestRunnerUIWidgetSpec::Define()
 			TEST_ASSERT_EQUAL_INT(TEXT("The context-excluded row counts as excluded"), Tally.Excluded, 1);
 			TEST_ASSERT_EQUAL_INT(TEXT("Nothing counts as a plain pass"), Tally.Passed, 0);
 
-			// No running snapshot ever landed, so only the RunCompleted stamp can carry a real outcome and duration.
+			// No running snapshot ever landed, so only the RunCompleted stamp can carry a real outcome.
 			FModularTestPhaseEvent RunCompleted;
 			RunCompleted.Type = EModularTestPhaseEventType::RunCompleted;
 			RunCompleted.Outcome = EModularTestPhaseOutcome::Cancelled;
@@ -5163,7 +5544,7 @@ void UModularTestRunnerUIWidgetSpec::Define()
 			const TSharedPtr<SModularTestRunConfigDialog> Dialog = FindRunConfigDialog(*Runner);
 			TEST_REQUIRE_TRUE(TEXT("The run config popup opens while a run is live"), Dialog.IsValid());
 
-			TEST_ASSERT_EQUAL_STRING(TEXT("The accept button offers to queue behind the live run"), FModularTestRunConfigDialogTestAccessor::GetRunButtonText(*Dialog).ToString(), TEXT("Queue"));
+			TEST_ASSERT_EQUAL_STRING(TEXT("The accept button offers to queue behind the live run"), FModularTestRunConfigDialogTestAccessor::GetRunButtonText(*Dialog).ToString(), TEXT("Queue 1 test"));
 			TEST_ASSERT_TRUE(TEXT("Queueing stays enabled while a run is live"), FModularTestRunConfigDialogTestAccessor::IsRunEnabled(*Dialog));
 
 			// A stop is in flight; queueing another run must not repaint the cancel away.

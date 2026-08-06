@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "E2E/ModularTestE2ESuite.h"
 #include "ModularSpec.h"
 #include "ModularTest.h"
 
@@ -120,6 +121,7 @@ public:
 	static FText GetRunTabProgressText(const SModularTestRunTabs& Tabs, int32 EntryIndex);
 	static EVisibility GetRunTabProgressVisibility(const SModularTestRunTabs& Tabs, int32 EntryIndex);
 	static FText GetRunTabElapsedText(const SModularTestRunTabs& Tabs, int32 EntryIndex);
+
 	static bool CanCloseRunTab(const SModularTestRunTabs& Tabs, int32 EntryIndex);
 	static bool IsRunTabDockClosable(const SModularTestRunTabs& Tabs, int32 EntryIndex);
 	static void ClickCloseRunTab(SModularTestRunTabs& Tabs, int32 EntryIndex);
@@ -178,6 +180,7 @@ class FModularTestRunConfigDialogTestAccessor
 {
 public:
 	static FText GetCheckedTestsSummary(const SModularTestRunConfigDialog& Dialog);
+	static FText GetCheckedTestsSummaryToolTip(const SModularTestRunConfigDialog& Dialog);
 	static int32 GetRunCount(const SModularTestRunConfigDialog& Dialog);
 	static void OnRunCountChanged(SModularTestRunConfigDialog& Dialog, int32 NewRunCount);
 	static void OnRunCountCommitted(SModularTestRunConfigDialog& Dialog, int32 NewRunCount);
@@ -226,6 +229,16 @@ class UModularTestRunnerUIServerOnlySuite : public UModularTestSuite
 
 public:
 	virtual EMTFTestContext GetSupportedContexts_Implementation() const override;
+};
+
+// Abstract keeps this fixture out of test discovery; the spec reads it only as a CDO for a suite the InProcess backend cannot run.
+UCLASS(Abstract)
+class UModularTestRunnerUIMultiProcessOnlySuite : public UE2EModularTestSuite
+{
+	GENERATED_BODY()
+
+public:
+	virtual void DeclareTopology(FMTFEnvBuilder& Builder) override;
 };
 
 // Abstract keeps this fixture out of test discovery; the spec reads it only as a CDO for a suite whose display name carries spaces.

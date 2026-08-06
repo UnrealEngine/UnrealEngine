@@ -36,13 +36,32 @@ private:
 	// The editor-context test companion drives these handlers directly, without Slate input simulation.
 	friend class FModularTestRunConfigDialogTestAccessor;
 
+	struct FRunConfigCounts
+	{
+		int32 Checked = 0;
+		int32 WillRun = 0;
+		int32 SkippedSuites = 0;
+		int32 SkippedTests = 0;
+		bool bAnyBackendConcept = false;
+	};
+
+	// Every count on the popup comes from this one walk.
+	FRunConfigCounts ComputeRunConfigCounts(TArray<FText>* OutSkippedSuiteLines = nullptr) const;
+
 	MODULARTESTRUNNERUI_API FText GetCheckedTestsSummary() const;
+	MODULARTESTRUNNERUI_API FText GetCheckedTestsSummaryToolTip() const;
 	EMTFBackend GetBackend() const;
 	void OnBackendChanged(EMTFBackend NewBackend);
 	MODULARTESTRUNNERUI_API int32 GetRunCount() const;
 	MODULARTESTRUNNERUI_API void OnRunCountChanged(int32 NewRunCount);
 	MODULARTESTRUNNERUI_API void OnRunCountCommitted(int32 NewRunCount, ETextCommit::Type CommitType);
-	bool IsConfigEditable() const;
+	TOptional<FText> GetTransientConfigDisabledReason() const;
+	TOptional<FText> GetBackendControlDisabledReason() const;
+	TOptional<FText> GetRunCountDisabledReason() const;
+	bool IsBackendControlEnabled() const;
+	bool IsRunCountControlEnabled() const;
+	FText GetBackendControlToolTip() const;
+	FText GetRunCountControlToolTip() const;
 	MODULARTESTRUNNERUI_API bool IsRunEnabled() const;
 	MODULARTESTRUNNERUI_API FText GetRunButtonText() const;
 	MODULARTESTRUNNERUI_API FText GetRunButtonToolTip() const;

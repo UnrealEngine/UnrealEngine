@@ -186,12 +186,16 @@ void FModularTestViewModel::Initialize()
 	FAutomationTestFramework::Get().OnTestEndEvent.AddSP(this, &FModularTestViewModel::OnTestEnd);
 	FModularTestLiveEvents::Get().OnPhaseEvent.AddSP(this, &FModularTestViewModel::HandlePhaseEvent);
 
-	// A persisted choice must apply before the first discovery; with none, leave the override unset so the cmdline value wins.
+	// A persisted choice must apply before the first discovery; with none, mirror what the runtime already resolves and leave the override unset so the cmdline keeps deciding it.
 	EMTFBackend PersistedBackend = EMTFBackend::InProcess;
 	if (ModularTestViewModel::Private::LoadBackendFromConfig(PersistedBackend))
 	{
 		SelectedBackend = PersistedBackend;
 		UMTFEnv::SetRequestedBackendOverride(SelectedBackend);
+	}
+	else
+	{
+		SelectedBackend = UMTFEnv::GetRequestedBackend();
 	}
 
 	int32 PersistedRunCount = RunCount;
@@ -827,6 +831,11 @@ int FModularTestViewModel::GetCheckedTestItemsCount() const
 void FModularTestViewModel::SetVisibilityFilter(TFunction<bool(const TSharedPtr<FTestItemBase>&)> InVisibilityFilter)
 {
 	VisibilityFilter = MoveTemp(InVisibilityFilter);
+}
+
+bool FModularTestViewModel::IsItemVisible(const TSharedPtr<FTestItemBase>& Item) const
+{
+	return !VisibilityFilter || VisibilityFilter(Item);
 }
 
 TSharedPtr<FTestItemBase> FModularTestViewModel::GetTestByFullName(const FString& TestFullName) const
