@@ -18,6 +18,7 @@
 #include "VerseVM/VVMPackage.h"
 #include "VerseVM/VVMRational.h"
 #include "VerseVM/VVMRef.h"
+#include "VerseVM/VVMRuntimeError.h"
 #include "VerseVM/VVMSession.h"
 #include "VerseVM/VVMUniqueString.h"
 #include "VerseVM/VVMValue.h"
@@ -97,6 +98,9 @@ VIntrinsics::VIntrinsics(FAllocationContext Context, VPackage& BuiltInPackage)
 
 	NotifyPersistentMapMutation.Set(Context, MakeFunction(Context, 3, &NotifyPersistentMapMutationImpl, "(/Verse.org/Verse:)NotifyPersistentMapMutation"));
 	BuiltInPackage.AddDefinition(Context, VUniqueString::New(Context, "(/Verse.org/Verse/(/Verse.org/Verse:)NotifyPersistentMapMutation:)Native"), *NotifyPersistentMapMutation);
+
+	MissingProcedure.Set(Context, MakeFunction(Context, 0, &MissingProcedureImpl, "(/Verse.org/Verse:)MissingProcedure"));
+	BuiltInPackage.AddDefinition(Context, VUniqueString::New(Context, "(/Verse.org/Verse/(/Verse.org/Verse:)MissingProcedure:)Native"), *MissingProcedure);
 }
 
 FNativeCallResult VIntrinsics::AbsImpl(FRunningContext Context, VValue Self, VNativeProcedure::Args Arguments)
@@ -241,6 +245,12 @@ FNativeCallResult VIntrinsics::NotifyPersistentMapMutationImpl(FRunningContext C
 	V_RETURN(VValue());
 }
 
+FNativeCallResult VIntrinsics::MissingProcedureImpl(FRunningContext Context, VValue, VNativeProcedure::Args)
+{
+	Context.RaiseVerseRuntimeError(ERuntimeDiagnostic::ErrRuntime_InvalidFunctionCall, FText::FromString("Attempted to call an uninitialized function."));
+	return {FOpResult::Error};
+}
+
 template <typename TVisitor>
 void VIntrinsics::VisitReferencesImpl(TVisitor& Visitor)
 {
@@ -257,6 +267,7 @@ void VIntrinsics::VisitReferencesImpl(TVisitor& Visitor)
 	Visitor.Visit(MakePersistentMap, TEXT("MakePersistentMap"));
 	Visitor.Visit(MakeSessionVar, TEXT("MakeSessionVar"));
 	Visitor.Visit(NotifyPersistentMapMutation, TEXT("NotifyPersistentMapMutation"));
+	Visitor.Visit(MissingProcedure, TEXT("MissingProcedure"));
 }
 
 } // namespace Verse

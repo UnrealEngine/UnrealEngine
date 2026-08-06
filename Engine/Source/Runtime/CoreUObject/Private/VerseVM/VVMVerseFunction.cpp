@@ -218,6 +218,11 @@ bool UVerseFunction::TryBindingCoroutine()
 #if WITH_VERSE_VM
 FName UVerseFunction::GetUFunctionFName(Verse::VFunction& Callee)
 {
+	if (!Callee.HasProcedure())
+	{
+		return NAME_None;
+	}
+
 	FUtf8StringView Name;
 	if (Verse::VProcedure* Procedure = Callee.Procedure.Get().DynamicCast<Verse::VProcedure>())
 	{

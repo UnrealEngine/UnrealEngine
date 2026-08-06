@@ -33,6 +33,7 @@ struct AUTORTFM_DISABLE VIntrinsics : VCell
 	TWriteBarrier<VFunction> MakePersistentMap;
 	TWriteBarrier<VFunction> MakeSessionVar;
 	TWriteBarrier<VFunction> NotifyPersistentMapMutation;
+	TWriteBarrier<VFunction> MissingProcedure;
 
 	static VIntrinsics& New(FAllocationContext Context, VPackage& BuiltInPackage)
 	{
@@ -55,6 +56,7 @@ private:
 	COREUOBJECT_API static FNativeCallResult MakePersistentMapImpl(FRunningContext Context, VValue Self, VNativeProcedure::Args Arguments);
 	COREUOBJECT_API static FNativeCallResult MakeSessionVarImpl(FRunningContext Context, VValue Self, VNativeProcedure::Args Arguments);
 	COREUOBJECT_API static FNativeCallResult NotifyPersistentMapMutationImpl(FRunningContext Context, VValue Self, VNativeProcedure::Args Arguments);
+	COREUOBJECT_API static FNativeCallResult MissingProcedureImpl(FRunningContext Context, VValue Self, VNativeProcedure::Args Arguments);
 
 	VIntrinsics(FAllocationContext Context, VPackage& BuiltInPackage);
 };
