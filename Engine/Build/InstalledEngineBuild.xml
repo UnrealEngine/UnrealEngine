@@ -1203,7 +1203,7 @@
 				Namespace="$(CloudPublishNamespace)" 
 				Host="$(CloudPublishHost)" 
 				BaselineBranch="$(CloudPublishBaseline)" />				
-			<UploadCloudSymbols Files="#Win64 Cloud Artifact Symbol Files" Namespace="$(CloudSymbolNamespace)" If="$(CloudSymbolNamespace) != ''"/>
+			<UploadCloudSymbols Files="#Win64 Cloud Artifact Symbol Files" Namespace="$(CloudSymbolNamespace)" If="'$(CloudSymbolNamespace)' != ''"/>
 		</Node>
 	</Agent>
 	<Aggregate Name="HostPlatforms_Win64" Label="Builds/Win64" Requires="Make Installed Build Win64" Exclude="Update Version Files"/>
