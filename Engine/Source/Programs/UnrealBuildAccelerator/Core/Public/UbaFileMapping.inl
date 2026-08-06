@@ -138,6 +138,26 @@ static void InternalDiscard(Logger& logger, u8* mem, u64 size, const tchar* from
 		return (d && *d) ? d : nullptr;
 #endif
 	}
+	// Disk-backed pools (UBA_FILE_MAPPING_DIR) are created sparse - fallocating a multi-gb reserve upfront
+	// would fill the disk. Writes through a mapping allocate blocks at page-fault time, and on a full
+	// filesystem that fault is a SIGBUS with no error path; reserve extents for each written view instead
+	inline bool FmReserveDiskRange(int fd, u64 offset, u64 size)
+	{
+#if PLATFORM_LINUX && !UBA_STUB_BUILD
+		if (!FmBackingDir())
+			return true;
+		int res;
+		while ((res = fallocate(fd, 0, (off_t)offset, (off_t)size)) == -1 && errno == EINTR) {}
+		if (res == 0 || errno == EOPNOTSUPP || errno == ENOSYS)
+			return true;
+		SetLastError(errno);
+		return false;
+#else
+		(void)fd; (void)offset; (void)size;
+		return true;
+#endif
+	}
+
 	// memfd mode for CREATION only. Attach side dispatches on FileMappingHandle::MemfdFlag — the
 	// creator's mode travels with the handle, so mixed-mode trees still attach correctly.
 	inline bool FmUseMemfd()
@@ -764,6 +784,8 @@ u8* FileMapping_Map(Logger& logger, FileMappingHandle fileMappingObject, u32 des
 		prot |= PROT_WRITE;
 	UBA_ASSERT(fileMappingObject.IsValid());
 	int shmFd = fileMappingObject.shmFd;
+	if ((prot & PROT_WRITE) && fileMappingObject.internal != ~0ull && !FmReserveDiskRange(shmFd, offset, bytesToMap)) // ~0ull = CreateFromFile, already allocated in full
+		return nullptr;
 	void* rptr = mmap(NULL, bytesToMap, prot, MAP_SHARED, shmFd, s64(offset));
 	if (rptr == MAP_FAILED)
 	{
@@ -976,6 +998,8 @@ void* FileMapping_MapPlaceholder(FileMappingHandle handle, MemoryMapType mapType
 			protect |= PROT_WRITE;
 	}
 #endif
+	if (mapType == MemoryMapType_ReadWrite && !FmReserveDiskRange(handle.shmFd, handleOffset, size)) // private mappings never write back to the file
+		return nullptr;
 	void* viewA = FmMmap((u8*)targetAddress+targetOffset, size, protect, mapFlags, handle.shmFd, handleOffset);
 	if (viewA == (void*)-1L)
 		viewA = nullptr;
