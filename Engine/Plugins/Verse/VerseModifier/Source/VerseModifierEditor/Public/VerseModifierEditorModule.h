@@ -33,7 +33,7 @@ public:
 	VERSEMODIFIEREDITOR_API void RegisterModifierPickerFactory(TSubclassOf<UVerseModifierStackImpl> InImplClass, FOnGetModifierPicker InFactory);
 
 	// Unregister a previously-registered picker factory.
-	VERSEMODIFIEREDITOR_API void UnregisterModifierPickerFactory(TSubclassOf<UVerseModifierStackImpl> InImplClass);
+	VERSEMODIFIEREDITOR_API void UnregisterModifierPickerFactory(UClass* InImplClass);
 
 	// Find the nearest picker factory registered for InImplClass, walking up the superclass chain to
 	// UVerseModifierStackImpl. Returns an unbound delegate if InImplClass is null or nothing matches.

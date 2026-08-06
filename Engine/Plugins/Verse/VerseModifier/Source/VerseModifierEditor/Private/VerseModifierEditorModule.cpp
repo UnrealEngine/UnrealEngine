@@ -41,7 +41,7 @@ void FVerseModifierEditorModule::RegisterModifierPickerFactory(TSubclassOf<UVers
 	}
 }
 
-void FVerseModifierEditorModule::UnregisterModifierPickerFactory(TSubclassOf<UVerseModifierStackImpl> InImplClass)
+void FVerseModifierEditorModule::UnregisterModifierPickerFactory(UClass* InImplClass)
 {
 	if (InImplClass != nullptr)
 	{
