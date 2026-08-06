@@ -284,5 +284,12 @@ void FVulkanGenericPlatform::OnCreatePipelineCrash(FCrashContextExtendedWriter& 
 
 	Writer.AddString(TEXT("VKhashes"), CrashString);
 	UE_LOGF(LogVulkanRHI, Log, "CreatePipeline: %ls", CrashString);
+	for (const FVulkanShader* Shader : Shaders)
+	{
+		if (Shader && !Shader->CodeHeader.DebugName.IsEmpty())
+		{
+			UE_LOGF(LogVulkanRHI, Log, "  - %ls", *Shader->CodeHeader.DebugName);
+		}
+	}
 }
 #endif // WITH_ADDITIONAL_CRASH_CONTEXTS
