@@ -5,10 +5,13 @@
 #include "BlueprintEditorSettings.h"
 #include "Engine/Blueprint.h"
 #include "Kismet2/BlueprintEditorUtils.h"
+#include "MVVMBlueprintView.h"
 #include "MVVMBlueprintViewModelContext.h"
+#include "MVVMWidgetBlueprintExtension_View.h"
 #include "PropertyPermissionList.h"
 #include "Types/MVVMExecutionMode.h"
 #include "UObject/UnrealType.h"
+#include "WidgetBlueprint.h"
 
 #include "K2Node_FormatText.h"
 #include "Kismet/BlueprintFunctionLibrary.h"
@@ -23,6 +26,39 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MVVMDeveloperProjectSettings)
 
 #define LOCTEXT_NAMESPACE "MVVMDeveloperProjectSettings"
+
+namespace UE::MVVM::Private
+{
+/** True when Function is a viewmodel setter the MVVM compiler generates for its owning widget blueprint, derived from the blueprint's serialized view data. */
+static bool IsGeneratedViewModelSetter(const UFunction* Function)
+{
+	if (!GetDefault<UMVVMDeveloperProjectSettings>()->bAllowGeneratedViewModelSetter)
+	{
+		return false;
+	}
+
+	const UClass* OwnerClass = Function->GetOwnerClass();
+	const UWidgetBlueprint* WidgetBlueprint = OwnerClass ? Cast<UWidgetBlueprint>(OwnerClass->ClassGeneratedBy) : nullptr;
+	const UMVVMWidgetBlueprintExtension_View* ExtensionView = WidgetBlueprint ? UWidgetBlueprintExtension::GetExtension<UMVVMWidgetBlueprintExtension_View>(WidgetBlueprint) : nullptr;
+	const UMVVMBlueprintView* BlueprintView = ExtensionView ? ExtensionView->GetBlueprintView() : nullptr;
+	if (BlueprintView == nullptr)
+	{
+		return false;
+	}
+
+	const FName FunctionName = Function->GetFName();
+	for (const FMVVMBlueprintViewModelContext& ViewModelContext : BlueprintView->GetViewModels())
+	{
+		// Matches the setter generation in FMVVMViewBlueprintCompiler::CreateRequiredProperties.
+		const bool bCreatesSetterFunction = ViewModelContext.bCreateSetterFunction || ViewModelContext.CreationType == EMVVMBlueprintViewModelContextCreationType::Manual;
+		if (bCreatesSetterFunction && FunctionName == FName(*(TEXT("Set") + ViewModelContext.GetViewModelName().ToString())))
+		{
+			return true;
+		}
+	}
+	return false;
+}
+}
 
 UMVVMDeveloperProjectSettings::UMVVMDeveloperProjectSettings()
 {
@@ -201,16 +237,23 @@ bool UMVVMDeveloperProjectSettings::IsFunctionAllowed(const UBlueprint* Generati
 		if (bDoPropertyEditorPermission)
 		{
 			const UFunction* FunctionToTest = AuthoritativeClass->FindFunctionByName(Function->GetFName());
-			if (FunctionToTest == nullptr)
+
+			bool bPassesFilter = false;
+			if (FunctionToTest)
 			{
-				return false;
+				TStringBuilder<512> StringBuilder;
+				FunctionToTest->GetPathName(nullptr, StringBuilder);
+				bPassesFilter = FunctionPermissions.PassesFilter(StringBuilder.ToView());
 			}
 
-			TStringBuilder<512> StringBuilder;
-			FunctionToTest->GetPathName(nullptr, StringBuilder);
-			if (!FunctionPermissions.PassesFilter(StringBuilder.ToView()))
+			if (!bPassesFilter)
 			{
-				return false;
+				// Generated viewmodel setter allow entries are only registered when their widget compiles;
+				// recognize setters from the serialized view data so compilation-batch order cannot deny them.
+				if (!UE::MVVM::Private::IsGeneratedViewModelSetter(FunctionToTest ? FunctionToTest : Function))
+				{
+					return false;
+				}
 			}
 		}
 	}
