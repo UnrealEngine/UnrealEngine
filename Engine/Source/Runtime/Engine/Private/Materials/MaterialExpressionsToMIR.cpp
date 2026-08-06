@@ -1250,6 +1250,21 @@ static void EmitExternalCodeConditionalReplace(MIR::FEmitter& Em, FName External
 	Em.Output(0, Em.Branch(Em.Extern<MIR::FExternFromMaterialDecl>(ExternalCodeIdentifier), ReplaceValue, DefaultValue));
 }
 
+static void EmitFalseConditionalReplace(MIR::FEmitter& Em, FExpressionInput& Default, FExpressionInput& Replace)
+{
+	// Still process both inputs (even though only the false Default input is emitted), so the common type is consistent.
+	FValueRef DefaultValue = Em.Input(&Default);
+	FValueRef ReplaceValue = Em.Input(&Replace);
+	UE_MIR_CHECKPOINT(Em);
+
+	MIR::FType CommonType = Em.GetCommonType(DefaultValue->Type, ReplaceValue->Type);
+	UE_MIR_CHECKPOINT(Em);
+
+	DefaultValue = Em.Cast(DefaultValue, CommonType);
+
+	Em.Output(0, DefaultValue);
+}
+
 void UMaterialExpressionLightmassReplace::Build(MIR::FEmitter& Em)
 {
 	// @massimo.tristano Missing check whether this is a "lightmass compiler" and optimize out to Lightmass
@@ -1278,7 +1293,15 @@ void UMaterialExpressionShadowReplace::Build(MIR::FEmitter& Em)
 
 void UMaterialExpressionRuntimeVirtualTextureReplace::Build(MIR::FEmitter& Em)
 {
-	EmitExternalCodeConditionalReplace(Em, FName("RuntimeVirtualTextureReplace"), Default, VirtualTextureOutput);
+	if (UseVirtualTexturing(Em.GetShaderPlatform()))
+	{
+		EmitExternalCodeConditionalReplace(Em, FName("RuntimeVirtualTextureReplace"), Default, VirtualTextureOutput);
+	}
+	else
+	{
+		// On platforms with no virtual texture support whatsoever, we can compile out the conditional, knowing it will always be false.
+		EmitFalseConditionalReplace(Em, Default, VirtualTextureOutput);
+	}
 }
 
 void UMaterialExpressionAppendVector::Build(MIR::FEmitter& Em)
@@ -3256,6 +3279,12 @@ void UMaterialExpressionRuntimeVirtualTextureSample::Build(MIR::FEmitter& Em)
 
 void UMaterialExpressionRuntimeVirtualTextureOutput::Build(MIR::FEmitter& Em)
 {
+	// Prevent the virtual texture custom outputs from being generated if the platform has the feature disabled.
+	if (!UseVirtualTexturing(Em.GetShaderPlatform()))
+	{
+		return;
+	}
+
 	// Get RVT Values
 	FValueRef BaseColorValue	= Em.TryInput(&BaseColor);
 	FValueRef SpecularValue		= Em.TryInput(&Specular);
@@ -4139,7 +4168,7 @@ void UMaterialExpressionNamedRerouteUsage::Build(MIR::FEmitter& Em)
 	// Named reroute can have precision defined on either the Declaration or the Usage.  If set on both,
 	// the Usage takes precedence.  The "Output" call below will handle precision on the Usage if present,
 	// so we only need to consider precision on the Declaration (when Usage precision isn't set).
-	if (Value.IsValid() && (Precision == EMaterialExpressionPrecision::Default) && (Declaration->Precision != EMaterialExpressionPrecision::Default))
+	if (Value.IsValid() && !Value->HasFlags(MIR::EValueFlags::Uniform) && (Precision == EMaterialExpressionPrecision::Default) && (Declaration->Precision != EMaterialExpressionPrecision::Default))
 	{
 		const MIR::EPrecisionFlags PrecisionMarkup =
 			Declaration->Precision == EMaterialExpressionPrecision::Full ? MIR::EPrecisionFlags::FullRequested : MIR::EPrecisionFlags::HalfRequested;
