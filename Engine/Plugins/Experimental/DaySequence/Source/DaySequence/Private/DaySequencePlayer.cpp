@@ -1203,6 +1203,11 @@ void UDaySequencePlayer::PreEvaluation(const FMovieSceneContext& Context)
 
 void UDaySequencePlayer::PostEvaluation(const FMovieSceneContext& Context)
 {
+	if (!bHasEverEvaluated)
+	{
+		UE_LOGF(LogDaySequence, Log, "UDaySequencePlayer has been evaluated");
+	}
+
 	bHasEverEvaluated = true;
 
 	FFrameTime CurrentTime  = ConvertFrameTime(Context.GetTime(),         Context.GetFrameRate(), PlayPosition.GetInputRate());
