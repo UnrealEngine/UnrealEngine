@@ -25,6 +25,7 @@ struct FModularTestLiveStatus;
 struct FModularTestPhaseEvent;
 enum class EPluginMountState : uint8;
 enum class EModularTestPhaseOutcome : uint8;
+enum class EMTFBackend : uint8;
 
 namespace ModularTestRunnerUICore
 {
@@ -146,6 +147,18 @@ namespace ModularTestRunnerUICore
 	MODULARTESTRUNNERUI_API void BuildParentLogMessages(const TArray<TSharedPtr<FTestItemBase>>& RootItems, const TSet<FModularTestUnresolvedPluginRef>& MountedRefSet, const TMap<FString, FModularTestConfig>& ConfigsByParent, const TMap<FString, FString>& CompanionSkipReasons);
 
 	MODULARTESTRUNNERUI_API int32 CountCheckedRunPaths(const TArray<TSharedPtr<FTestItemBase>>& RootItems, const TFunction<bool(const FTestCaseItem&)>& IsApplicable, const TFunction<bool(const TSharedPtr<FTestItemBase>&)>& IsVisible = {});
+
+	struct FRunConfigCounts
+	{
+		int32 Checked = 0;
+		int32 WillRun = 0;
+		int32 SkippedSuites = 0;
+		int32 SkippedTests = 0;
+		bool bAnyBackendConcept = false;
+	};
+
+	// One walk produces every count, so the surfaces reading them cannot diverge. Checked and bAnyBackendConcept are backend-invariant; SelectedBackend only splits WillRun from the skip counts. OutSkippedSuiteLines is reset and holds at most 5 named lines, so a caller reconciles any remainder against SkippedSuites.
+	MODULARTESTRUNNERUI_API FRunConfigCounts ComputeRunConfigCounts(const TArray<TSharedPtr<FTestItemBase>>& RootItems, EMTFBackend SelectedBackend, const TFunction<bool(const FTestCaseItem&)>& IsApplicable, const TFunction<bool(const TSharedPtr<FTestItemBase>&)>& IsVisible = {}, TArray<FText>* OutSkippedSuiteLines = nullptr);
 
 	MODULARTESTRUNNERUI_API TSet<FString> BuildCheckedRunPaths(const TMap<FString, TSharedPtr<FTestItemBase>>& TestItemsByBroadcastKey, const TFunction<bool(const FTestCaseItem&)>& IsApplicable, const TFunction<bool(const TSharedPtr<FTestItemBase>&)>& IsVisible = {});
 

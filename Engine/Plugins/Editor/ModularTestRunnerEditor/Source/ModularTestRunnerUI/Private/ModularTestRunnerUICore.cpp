@@ -10,6 +10,7 @@
 #include "TestItems.h"
 
 #include "Containers/VersePath.h"
+#include "E2E/MTFEnv.h"
 #include "IAutomationControllerManager.h"
 #include "IAutomationControllerModule.h"
 #include "Interfaces/IPluginManager.h"
@@ -435,6 +436,84 @@ namespace ModularTestRunnerUICore
 		}
 
 		return TotalRunPaths;
+	}
+
+	FRunConfigCounts ComputeRunConfigCounts(const TArray<TSharedPtr<FTestItemBase>>& RootItems, EMTFBackend SelectedBackend, const TFunction<bool(const FTestCaseItem&)>& IsApplicable, const TFunction<bool(const TSharedPtr<FTestItemBase>&)>& IsVisible, TArray<FText>* OutSkippedSuiteLines)
+	{
+		constexpr int32 MaxNamedSkippedSuites = 5;
+
+		FRunConfigCounts Counts;
+
+		// Reset keeps Num() meaning "lines this walk named", which overflow arithmetic downstream depends on.
+		if (OutSkippedSuiteLines != nullptr)
+		{
+			OutSkippedSuiteLines->Reset();
+		}
+
+		for (const TSharedPtr<FTestItemBase>& PluginItem : RootItems)
+		{
+			if (!PluginItem.IsValid())
+			{
+				continue;
+			}
+
+			// Production trees only ever hold FSuiteItem at this level; the gate makes the downcast below safe against any other shape.
+			for (const TSharedPtr<FTestItemBase>& SuiteItem : PluginItem->GetChildren())
+			{
+				if (!SuiteItem.IsValid() || SuiteItem->GetType() != FTestItemBase::Suite)
+				{
+					continue;
+				}
+
+				int32 SuiteCheckedTests = 0;
+
+				for (const TSharedPtr<FTestItemBase>& TestItem : SuiteItem->GetChildren())
+				{
+					if (!TestItem.IsValid() || TestItem->GetType() != FTestItemBase::Test || !TestItem->IsChecked())
+					{
+						continue;
+					}
+
+					// A context-excluded or filter-hidden leaf reaches no run, so it is not part of this one.
+					if (!IsApplicable(static_cast<const FTestCaseItem&>(*TestItem)) || (IsVisible && !IsVisible(TestItem)))
+					{
+						continue;
+					}
+
+					++SuiteCheckedTests;
+				}
+
+				if (SuiteCheckedTests == 0)
+				{
+					continue;
+				}
+
+				const UE::MTF::E2E::FMTFBackendRequirement& Requirement = static_cast<const FSuiteItem&>(*SuiteItem).GetSuiteBackendRequirement();
+
+				EMTFBackend RequiredBackend = SelectedBackend;
+				const bool bSuiteSkips = Requirement.RequiresBackend(RequiredBackend) && RequiredBackend != SelectedBackend;
+
+				Counts.Checked += SuiteCheckedTests;
+				Counts.bAnyBackendConcept |= Requirement.Applicability != UE::MTF::E2E::EMTFBackendApplicability::NoConcept;
+
+				if (!bSuiteSkips)
+				{
+					Counts.WillRun += SuiteCheckedTests;
+					continue;
+				}
+
+				Counts.SkippedTests += SuiteCheckedTests;
+				++Counts.SkippedSuites;
+
+				// The cap bounds the formatting work, not just the output: past it the lines are never built.
+				if (OutSkippedSuiteLines != nullptr && OutSkippedSuiteLines->Num() < MaxNamedSkippedSuites)
+				{
+					OutSkippedSuiteLines->Add(FText::FormatOrdered(LOCTEXT("SkippedSuiteLine", "{0} requires {1}"), FText::FromString(SuiteItem->GetDisplayName()), FText::FromString(LexToString(RequiredBackend))));
+				}
+			}
+		}
+
+		return Counts;
 	}
 
 	TSet<FString> BuildCheckedRunPaths(const TMap<FString, TSharedPtr<FTestItemBase>>& TestItemsByBroadcastKey, const TFunction<bool(const FTestCaseItem&)>& IsApplicable, const TFunction<bool(const TSharedPtr<FTestItemBase>&)>& IsVisible)

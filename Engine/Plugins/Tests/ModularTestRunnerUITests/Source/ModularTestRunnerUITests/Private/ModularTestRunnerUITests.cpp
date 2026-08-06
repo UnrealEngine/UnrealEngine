@@ -930,6 +930,11 @@ namespace
 
 #endif // WITH_MODULAR_TEST_RUNNER
 
+void UModularTestRunnerUICountMultiProcessOnlySuite::DeclareTopology(FMTFEnvBuilder& Builder)
+{
+	Builder.RequireBackend(EMTFBackend::MultiProcess);
+}
+
 bool UModularTestRunnerUIOptOutTest::ShouldRunByDefault_Implementation() const
 {
 	return false;
@@ -1288,6 +1293,153 @@ void UModularTestRunnerUICheckSpec::Define()
 			};
 
 			TEST_ASSERT_EQUAL_INT(TEXT("Excluding a suite's only checked leaf counts zero"), ModularTestRunnerUICore::CountCheckedRunPaths({ Plugin }, ExcludesOnlyLeaf), 0);
+		});
+	});
+
+	Describe(TEXT("ComputeRunConfigCounts"), [this]()
+	{
+		It(TEXT("Counts_MixedSelectionSplitsWillRunAndSkip"), [this]()
+		{
+			const UModularTestSuite* PlainSuite = GetDefault<UModularTestRunnerUISuite>();
+			const UModularTestSuite* MultiProcessSuite = GetDefault<UModularTestRunnerUICountMultiProcessOnlySuite>();
+			const UModularTest* Test = GetDefault<UModularTestRunnerUISmokeTest>();
+
+			TSharedPtr<FTestItemBase> Plugin = MakeMountedPlugin();
+			TSharedPtr<FTestItemBase> PlainItem = MakeSuite(PlainSuite);
+			TSharedPtr<FTestItemBase> MultiProcessItem = MakeSuite(MultiProcessSuite);
+			Plugin->AddChild(PlainItem);
+			Plugin->AddChild(MultiProcessItem);
+
+			PlainItem->AddChild(MakeTestCase(PlainSuite, Test, true));
+			PlainItem->AddChild(MakeTestCase(PlainSuite, Test, true));
+			MultiProcessItem->AddChild(MakeTestCase(MultiProcessSuite, Test, true));
+			MultiProcessItem->AddChild(MakeTestCase(MultiProcessSuite, Test, true));
+			MultiProcessItem->AddChild(MakeTestCase(MultiProcessSuite, Test, false));
+
+			TArray<FText> SkippedSuiteLines;
+			const ModularTestRunnerUICore::FRunConfigCounts Counts = ModularTestRunnerUICore::ComputeRunConfigCounts({ Plugin }, EMTFBackend::InProcess, AllLeavesApplicable, {}, &SkippedSuiteLines);
+
+			TEST_ASSERT_EQUAL_INT(TEXT("Every visible checked leaf is counted"), Counts.Checked, 4);
+			TEST_ASSERT_EQUAL_INT(TEXT("Only the backend-compatible suite's leaves will run"), Counts.WillRun, 2);
+			TEST_ASSERT_EQUAL_INT(TEXT("The mismatched suite counts as one skipping suite"), Counts.SkippedSuites, 1);
+			TEST_ASSERT_EQUAL_INT(TEXT("The mismatched suite's checked leaves count as skipped"), Counts.SkippedTests, 2);
+			TEST_ASSERT_TRUE(TEXT("A requiring suite gives the selection the backend concept"), Counts.bAnyBackendConcept);
+			TEST_ASSERT_EQUAL_INT(TEXT("One skipping suite names one line"), SkippedSuiteLines.Num(), 1);
+			TEST_ASSERT_EQUAL_STRING(TEXT("The line names the suite and its required backend"), SkippedSuiteLines[0].ToString(), TEXT("ModularTestRunnerUICountMultiProcessOnlySuite requires MultiProcess"));
+		});
+
+		It(TEXT("Counts_BackendFlipMovesSkipsButNeverCheckedOrConcept"), [this]()
+		{
+			const UModularTestSuite* PlainSuite = GetDefault<UModularTestRunnerUISuite>();
+			const UModularTestSuite* MultiProcessSuite = GetDefault<UModularTestRunnerUICountMultiProcessOnlySuite>();
+			const UModularTest* Test = GetDefault<UModularTestRunnerUISmokeTest>();
+
+			TSharedPtr<FTestItemBase> Plugin = MakeMountedPlugin();
+			TSharedPtr<FTestItemBase> PlainItem = MakeSuite(PlainSuite);
+			TSharedPtr<FTestItemBase> MultiProcessItem = MakeSuite(MultiProcessSuite);
+			Plugin->AddChild(PlainItem);
+			Plugin->AddChild(MultiProcessItem);
+
+			PlainItem->AddChild(MakeTestCase(PlainSuite, Test, true));
+			MultiProcessItem->AddChild(MakeTestCase(MultiProcessSuite, Test, true));
+
+			const ModularTestRunnerUICore::FRunConfigCounts InProcessCounts = ModularTestRunnerUICore::ComputeRunConfigCounts({ Plugin }, EMTFBackend::InProcess, AllLeavesApplicable);
+			const ModularTestRunnerUICore::FRunConfigCounts MultiProcessCounts = ModularTestRunnerUICore::ComputeRunConfigCounts({ Plugin }, EMTFBackend::MultiProcess, AllLeavesApplicable);
+
+			TEST_ASSERT_EQUAL_INT(TEXT("Checked is invariant across the flip"), InProcessCounts.Checked, MultiProcessCounts.Checked);
+			TEST_ASSERT_EQUAL_INT(TEXT("The concept bit is invariant across the flip"), InProcessCounts.bAnyBackendConcept ? 1 : 0, MultiProcessCounts.bAnyBackendConcept ? 1 : 0);
+			TEST_ASSERT_EQUAL_INT(TEXT("InProcess skips the requiring suite's leaf"), InProcessCounts.WillRun, 1);
+			TEST_ASSERT_EQUAL_INT(TEXT("MultiProcess runs everything checked"), MultiProcessCounts.WillRun, 2);
+			TEST_ASSERT_EQUAL_INT(TEXT("MultiProcess skips nothing"), MultiProcessCounts.SkippedSuites, 0);
+		});
+
+		It(TEXT("Counts_HiddenCheckedLeafDropsFromEveryCount"), [this]()
+		{
+			const UModularTestSuite* MultiProcessSuite = GetDefault<UModularTestRunnerUICountMultiProcessOnlySuite>();
+			const UModularTest* Test = GetDefault<UModularTestRunnerUISmokeTest>();
+
+			TSharedPtr<FTestItemBase> Plugin = MakeMountedPlugin();
+			TSharedPtr<FTestItemBase> MultiProcessItem = MakeSuite(MultiProcessSuite);
+			Plugin->AddChild(MultiProcessItem);
+
+			TSharedPtr<FTestCaseItem> VisibleLeaf = MakeTestCase(MultiProcessSuite, Test, true);
+			TSharedPtr<FTestCaseItem> HiddenLeaf = MakeTestCase(MultiProcessSuite, Test, true);
+			MultiProcessItem->AddChild(VisibleLeaf);
+			MultiProcessItem->AddChild(HiddenLeaf);
+
+			const FTestItemBase* HiddenLeafPtr = HiddenLeaf.Get();
+			const TFunction<bool(const TSharedPtr<FTestItemBase>&)> HidesOneLeaf = [HiddenLeafPtr](const TSharedPtr<FTestItemBase>& Item)
+			{
+				return Item.Get() != HiddenLeafPtr;
+			};
+
+			const ModularTestRunnerUICore::FRunConfigCounts Counts = ModularTestRunnerUICore::ComputeRunConfigCounts({ Plugin }, EMTFBackend::InProcess, AllLeavesApplicable, HidesOneLeaf);
+
+			TEST_ASSERT_EQUAL_INT(TEXT("The hidden checked leaf is not counted"), Counts.Checked, 1);
+			TEST_ASSERT_EQUAL_INT(TEXT("The hidden leaf is not part of the skip total either"), Counts.SkippedTests, 1);
+		});
+
+		It(TEXT("Counts_ZeroCheckedSuiteNeverGivesTheConcept"), [this]()
+		{
+			const UModularTestSuite* PlainSuite = GetDefault<UModularTestRunnerUISuite>();
+			const UModularTestSuite* MultiProcessSuite = GetDefault<UModularTestRunnerUICountMultiProcessOnlySuite>();
+			const UModularTest* Test = GetDefault<UModularTestRunnerUISmokeTest>();
+
+			TSharedPtr<FTestItemBase> Plugin = MakeMountedPlugin();
+			TSharedPtr<FTestItemBase> PlainItem = MakeSuite(PlainSuite);
+			TSharedPtr<FTestItemBase> MultiProcessItem = MakeSuite(MultiProcessSuite);
+			Plugin->AddChild(PlainItem);
+			Plugin->AddChild(MultiProcessItem);
+
+			PlainItem->AddChild(MakeTestCase(PlainSuite, Test, true));
+			MultiProcessItem->AddChild(MakeTestCase(MultiProcessSuite, Test, false));
+
+			const ModularTestRunnerUICore::FRunConfigCounts Counts = ModularTestRunnerUICore::ComputeRunConfigCounts({ Plugin }, EMTFBackend::InProcess, AllLeavesApplicable);
+
+			TEST_ASSERT_EQUAL_INT(TEXT("Only the plain suite's leaf is checked"), Counts.Checked, 1);
+			TEST_ASSERT_FALSE(TEXT("A suite with no checked leaves never gives the selection the concept"), Counts.bAnyBackendConcept);
+		});
+
+		It(TEXT("Counts_CapBoundsTheLinesThisCallAdds"), [this]()
+		{
+			const UModularTestSuite* MultiProcessSuite = GetDefault<UModularTestRunnerUICountMultiProcessOnlySuite>();
+			const UModularTest* Test = GetDefault<UModularTestRunnerUISmokeTest>();
+
+			TSharedPtr<FTestItemBase> Plugin = MakeMountedPlugin();
+
+			for (int32 SuiteIndex = 0; SuiteIndex < 6; ++SuiteIndex)
+			{
+				TSharedPtr<FTestItemBase> MultiProcessItem = MakeSuite(MultiProcessSuite);
+				MultiProcessItem->AddChild(MakeTestCase(MultiProcessSuite, Test, true));
+
+				Plugin->AddChild(MultiProcessItem);
+			}
+
+			TArray<FText> SkippedSuiteLines;
+			SkippedSuiteLines.Add(FText::FromString(TEXT("stale line from an earlier walk")));
+
+			const ModularTestRunnerUICore::FRunConfigCounts Counts = ModularTestRunnerUICore::ComputeRunConfigCounts({ Plugin }, EMTFBackend::InProcess, AllLeavesApplicable, {}, &SkippedSuiteLines);
+
+			TEST_ASSERT_EQUAL_INT(TEXT("Every skipping suite row is counted past the cap"), Counts.SkippedSuites, 6);
+			TEST_ASSERT_EQUAL_INT(TEXT("The out-param is reset, so Num() is the lines this walk named, capped"), SkippedSuiteLines.Num(), 5);
+			TEST_ASSERT_EQUAL_STRING(TEXT("Stale caller content is replaced by this walk's lines"), SkippedSuiteLines[0].ToString(), TEXT("ModularTestRunnerUICountMultiProcessOnlySuite requires MultiProcess"));
+		});
+
+		It(TEXT("Counts_NonSuiteMiddleItemContributesNothing"), [this]()
+		{
+			const UModularTestSuite* PlainSuite = GetDefault<UModularTestRunnerUISuite>();
+			const UModularTest* Test = GetDefault<UModularTestRunnerUISmokeTest>();
+
+			TSharedPtr<FTestItemBase> Plugin = MakeMountedPlugin();
+			TSharedPtr<FTestItemBase> PluginTypedMiddle = MakeMountedPlugin();
+			Plugin->AddChild(PluginTypedMiddle);
+
+			PluginTypedMiddle->AddChild(MakeTestCase(PlainSuite, Test, true));
+
+			const ModularTestRunnerUICore::FRunConfigCounts Counts = ModularTestRunnerUICore::ComputeRunConfigCounts({ Plugin }, EMTFBackend::InProcess, AllLeavesApplicable);
+
+			TEST_ASSERT_EQUAL_INT(TEXT("A leaf under a non-suite middle item is not counted"), Counts.Checked, 0);
+			TEST_ASSERT_FALSE(TEXT("A non-suite middle item never gives the concept"), Counts.bAnyBackendConcept);
 		});
 	});
 

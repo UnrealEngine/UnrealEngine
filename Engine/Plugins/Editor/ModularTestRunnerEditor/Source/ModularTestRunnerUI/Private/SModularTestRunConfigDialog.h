@@ -7,6 +7,7 @@
 #if WITH_MODULAR_TEST_RUNNER
 
 #include "E2E/MTFEnv.h"
+#include "ModularTestRunnerUICore.h"
 #include "Widgets/SCompoundWidget.h"
 
 class FModularTestViewModel;
@@ -36,17 +37,8 @@ private:
 	// The editor-context test companion drives these handlers directly, without Slate input simulation.
 	friend class FModularTestRunConfigDialogTestAccessor;
 
-	struct FRunConfigCounts
-	{
-		int32 Checked = 0;
-		int32 WillRun = 0;
-		int32 SkippedSuites = 0;
-		int32 SkippedTests = 0;
-		bool bAnyBackendConcept = false;
-	};
-
-	// Every count on the popup comes from this one walk.
-	FRunConfigCounts ComputeRunConfigCounts(TArray<FText>* OutSkippedSuiteLines = nullptr) const;
+	// Every count on the popup comes from the viewmodel's fold, the same one the window's checked count reads.
+	ModularTestRunnerUICore::FRunConfigCounts ComputeRunConfigCounts(TArray<FText>* OutSkippedSuiteLines = nullptr) const;
 
 	MODULARTESTRUNNERUI_API FText GetCheckedTestsSummary() const;
 	MODULARTESTRUNNERUI_API FText GetCheckedTestsSummaryToolTip() const;

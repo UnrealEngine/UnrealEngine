@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "E2E/ModularTestE2ESuite.h"
 #include "ModularSpec.h"
 #include "ModularTest.h"
 #include "ModularTestSuite.h"
@@ -91,6 +92,16 @@ class UModularTestRunnerUICheckSpec : public UModularSpec
 public:
 	virtual TSubclassOf<UModularTestSuite> GetTestSuite_Implementation() const override;
 	virtual void Define() override;
+};
+
+// Abstract keeps this fixture out of test discovery; the count Its read it only as a CDO for a suite the InProcess backend cannot run.
+UCLASS(Abstract)
+class UModularTestRunnerUICountMultiProcessOnlySuite : public UE2EModularTestSuite
+{
+	GENERATED_BODY()
+
+public:
+	virtual void DeclareTopology(FMTFEnvBuilder& Builder) override;
 };
 
 // Abstract keeps these opt-out fixtures out of test discovery; the specs read them only as CDOs.

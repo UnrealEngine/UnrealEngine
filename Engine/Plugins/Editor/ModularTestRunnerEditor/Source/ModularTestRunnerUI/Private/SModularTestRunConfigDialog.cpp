@@ -19,11 +19,6 @@
 
 #define LOCTEXT_NAMESPACE "ModularTestRunConfigDialog"
 
-namespace
-{
-	constexpr int32 MaxNamedSkippedSuites = 5;
-}
-
 void SModularTestRunConfigDialog::Construct(const FArguments& InArgs)
 {
 	ViewModel = InArgs._ViewModel;
@@ -170,80 +165,14 @@ TSharedRef<SWidget> SModularTestRunConfigDialog::BuildRunCountControl()
 	];
 }
 
-SModularTestRunConfigDialog::FRunConfigCounts SModularTestRunConfigDialog::ComputeRunConfigCounts(TArray<FText>* OutSkippedSuiteLines) const
+ModularTestRunnerUICore::FRunConfigCounts SModularTestRunConfigDialog::ComputeRunConfigCounts(TArray<FText>* OutSkippedSuiteLines) const
 {
-	const EMTFBackend SelectedBackend = ViewModel->GetBackend();
-
-	FRunConfigCounts Counts;
-
-	for (const TSharedPtr<FTestItemBase>& PluginItem : ViewModel->GetRootItems())
-	{
-		if (!PluginItem.IsValid())
-		{
-			continue;
-		}
-
-		for (const TSharedPtr<FTestItemBase>& SuiteItem : PluginItem->GetChildren())
-		{
-			if (!SuiteItem.IsValid() || SuiteItem->GetType() != FTestItemBase::Suite)
-			{
-				continue;
-			}
-
-			int32 SuiteCheckedTests = 0;
-
-			for (const TSharedPtr<FTestItemBase>& TestItem : SuiteItem->GetChildren())
-			{
-				if (!TestItem.IsValid() || TestItem->GetType() != FTestItemBase::Test || !TestItem->IsChecked())
-				{
-					continue;
-				}
-
-				// Mirrors the toolbar count: a context-excluded or filter-hidden leaf reaches no run, so it is not part of this one.
-				if (!TestItem->IsValid() || !ViewModel->IsItemVisible(TestItem))
-				{
-					continue;
-				}
-
-				++SuiteCheckedTests;
-			}
-
-			if (SuiteCheckedTests == 0)
-			{
-				continue;
-			}
-
-			const UE::MTF::E2E::FMTFBackendRequirement& Requirement = static_cast<const FSuiteItem&>(*SuiteItem).GetSuiteBackendRequirement();
-
-			EMTFBackend RequiredBackend = SelectedBackend;
-			const bool bSuiteSkips = Requirement.RequiresBackend(RequiredBackend) && RequiredBackend != SelectedBackend;
-
-			Counts.Checked += SuiteCheckedTests;
-			Counts.bAnyBackendConcept |= Requirement.Applicability != UE::MTF::E2E::EMTFBackendApplicability::NoConcept;
-
-			if (!bSuiteSkips)
-			{
-				Counts.WillRun += SuiteCheckedTests;
-				continue;
-			}
-
-			Counts.SkippedTests += SuiteCheckedTests;
-			++Counts.SkippedSuites;
-
-			// The cap bounds the formatting work, not just the output: past it the lines are never built.
-			if (OutSkippedSuiteLines != nullptr && OutSkippedSuiteLines->Num() < MaxNamedSkippedSuites)
-			{
-				OutSkippedSuiteLines->Add(FText::FormatOrdered(LOCTEXT("SkippedSuiteLine", "{0} requires {1}"), FText::FromString(SuiteItem->GetDisplayName()), FText::FromString(LexToString(RequiredBackend))));
-			}
-		}
-	}
-
-	return Counts;
+	return ViewModel->ComputeRunConfigCounts(OutSkippedSuiteLines);
 }
 
 FText SModularTestRunConfigDialog::GetCheckedTestsSummary() const
 {
-	const FRunConfigCounts Counts = ComputeRunConfigCounts();
+	const ModularTestRunnerUICore::FRunConfigCounts Counts = ComputeRunConfigCounts();
 
 	FText SummaryText = FText::FormatOrdered(LOCTEXT("CheckedTestsSummary", "{0} {0}|plural(one=test,other=tests) checked"), Counts.Checked);
 
@@ -264,7 +193,7 @@ FText SModularTestRunConfigDialog::GetCheckedTestsSummary() const
 FText SModularTestRunConfigDialog::GetCheckedTestsSummaryToolTip() const
 {
 	TArray<FText> SkippedSuiteLines;
-	const FRunConfigCounts Counts = ComputeRunConfigCounts(&SkippedSuiteLines);
+	const ModularTestRunnerUICore::FRunConfigCounts Counts = ComputeRunConfigCounts(&SkippedSuiteLines);
 
 	if (Counts.SkippedSuites == 0)
 	{
@@ -332,7 +261,7 @@ TOptional<FText> SModularTestRunConfigDialog::GetTransientConfigDisabledReason()
 TOptional<FText> SModularTestRunConfigDialog::GetBackendControlDisabledReason() const
 {
 	// The transient reasons clear on their own and leave this control greyed anyway, so the one that waits on the user is named first.
-	const FRunConfigCounts Counts = ComputeRunConfigCounts();
+	const ModularTestRunnerUICore::FRunConfigCounts Counts = ComputeRunConfigCounts();
 	if (Counts.Checked > 0 && !Counts.bAnyBackendConcept)
 	{
 		return LOCTEXT("BackendDisabledNoConcept", "No checked test declares a backend.");
@@ -386,7 +315,7 @@ bool SModularTestRunConfigDialog::IsRunEnabled() const
 
 FText SModularTestRunConfigDialog::GetRunButtonText() const
 {
-	const FRunConfigCounts Counts = ComputeRunConfigCounts();
+	const ModularTestRunnerUICore::FRunConfigCounts Counts = ComputeRunConfigCounts();
 
 	if (ViewModel->IsRunning())
 	{
@@ -408,7 +337,7 @@ FText SModularTestRunConfigDialog::GetRunButtonToolTip() const
 		return LOCTEXT("RunButtonToolTip", "Start the checked tests with this configuration");
 	}
 
-	const FRunConfigCounts Counts = ComputeRunConfigCounts();
+	const ModularTestRunnerUICore::FRunConfigCounts Counts = ComputeRunConfigCounts();
 
 	if (Counts.Checked > 0 && Counts.WillRun == 0)
 	{

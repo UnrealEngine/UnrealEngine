@@ -820,22 +820,22 @@ void FModularTestViewModel::RebuildTree(const TArray<FString>& RegisteredParents
 
 int FModularTestViewModel::GetCheckedTestItemsCount() const
 {
+	return ComputeRunConfigCounts().Checked;
+}
+
+ModularTestRunnerUICore::FRunConfigCounts FModularTestViewModel::ComputeRunConfigCounts(TArray<FText>* OutSkippedSuiteLines) const
+{
 	const TFunction<bool(const FTestCaseItem&)> IsApplicable = [](const FTestCaseItem& Leaf)
 	{
 		return Leaf.IsValid();
 	};
 
-	return ModularTestRunnerUICore::CountCheckedRunPaths(RootItems, IsApplicable, VisibilityFilter);
+	return ModularTestRunnerUICore::ComputeRunConfigCounts(RootItems, SelectedBackend, IsApplicable, VisibilityFilter, OutSkippedSuiteLines);
 }
 
 void FModularTestViewModel::SetVisibilityFilter(TFunction<bool(const TSharedPtr<FTestItemBase>&)> InVisibilityFilter)
 {
 	VisibilityFilter = MoveTemp(InVisibilityFilter);
-}
-
-bool FModularTestViewModel::IsItemVisible(const TSharedPtr<FTestItemBase>& Item) const
-{
-	return !VisibilityFilter || VisibilityFilter(Item);
 }
 
 TSharedPtr<FTestItemBase> FModularTestViewModel::GetTestByFullName(const FString& TestFullName) const
