@@ -11,6 +11,7 @@ using EpicGames.Core;
 using EpicGames.Horde;
 using EpicGames.Horde.Artifacts;
 using EpicGames.Horde.Commits;
+using EpicGames.Horde.Storage;
 using EpicGames.Horde.Storage.Nodes;
 using EpicGames.Horde.Streams;
 using EpicGames.Horde.Utilities;
@@ -80,6 +81,13 @@ namespace AutomationTool.Tasks
 		/// </summary>
 		[TaskParameter(Optional = true)]
 		public bool ScopeToJobId { get; set; }
+
+		/// <summary>
+		/// For temp-storage/step-output artifacts, preserve the source layout by stripping the top-level "block-*"
+		/// wrapper directory, extracting its contents directly into OutputDir
+		/// </summary>
+		[TaskParameter(Optional = true)]
+		public bool PreserveSourceLayout { get; set; }
 	}
 
 	/// <summary>
@@ -216,9 +224,36 @@ namespace AutomationTool.Tasks
 
 			Logger.LogInformation("Found artifact {ArtifactId}", artifact.Id);
 
-			// Upload the files
+			// Extract the files
 			Stopwatch timer = Stopwatch.StartNew();
-			await artifact.Content.ExtractAsync(outputDir.ToDirectoryInfo(), new ExtractOptions { Progress = new ExtractStatsLogger(Logger) }, Logger, CancellationToken.None);
+			ExtractOptions options = new ExtractOptions { Progress = new ExtractStatsLogger(Logger) };
+
+			if (_parameters.PreserveSourceLayout)
+			{
+				DirectoryNode root = await artifact.Content.ReadBlobAsync();
+				List<DirectoryEntry> blockDirs = root.Directories
+					.Where(x => ArtifactBlockLayout.IsBlockDirectoryName(x.Name))
+					.ToList();
+
+				if (blockDirs.Count == 0)
+				{
+					Logger.LogInformation("PreserveSourceLayout set, but no 'block-*' directory found; extracting artifact as-is.");
+					await artifact.Content.ExtractAsync(outputDir.ToDirectoryInfo(), options, Logger, CancellationToken.None);
+				}
+				else
+				{
+					foreach (DirectoryEntry blockDir in blockDirs)
+					{
+						Logger.LogInformation("Stripping wrapper directory '{BlockDir}' into {OutputDir}", blockDir.Name, outputDir);
+						await blockDir.Handle.ExtractAsync(outputDir.ToDirectoryInfo(), options, Logger, CancellationToken.None);
+					}
+				}
+			}
+			else
+			{
+				await artifact.Content.ExtractAsync(outputDir.ToDirectoryInfo(), options, Logger, CancellationToken.None);
+			}
+
 			Logger.LogInformation("Retrieved artifact {ArtifactId} in {Time:n1}s", artifact.Id, timer.Elapsed.TotalSeconds);
 		}
 

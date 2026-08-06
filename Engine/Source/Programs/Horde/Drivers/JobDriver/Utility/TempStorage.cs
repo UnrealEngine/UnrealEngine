@@ -677,16 +677,7 @@ namespace JobDriver.Utility
 		/// <param name="blockName"></param>
 		/// <returns></returns>
 		static string GetBlockDirectoryName(string blockName)
-		{
-			if (String.IsNullOrEmpty(blockName))
-			{
-				return "block";
-			}
-			else
-			{
-				return $"block-{blockName}";
-			}
-		}
+			=> ArtifactBlockLayout.GetBlockDirectoryName(blockName);
 
 		/// <summary>
 		/// Saves the given files (that should be rooted at the branch root) to a shared temp storage manifest with the given temp storage node and game.
