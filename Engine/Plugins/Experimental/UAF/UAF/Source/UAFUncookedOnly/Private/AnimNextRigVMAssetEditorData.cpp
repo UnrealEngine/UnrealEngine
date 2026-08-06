@@ -1114,6 +1114,20 @@ void UUAFRigVMAssetEditorData::ForEachVariableReference(UE::UAF::UncookedOnly::F
 			{
 				continue;
 			}
+			
+			// Variable might not resolve after load (will be caught as compilation error, but should not impact variable reference walking)
+			const FName VariableName = VariableNode->GetVariableName();
+			if (VariableName.IsNone())
+			{
+				continue;
+			}
+
+			// Skip any Model nodes which do not have an equivalent EditorNode (e.g. Injected VariableNodes)
+			const URigVMEdGraphNode* EdGraphNode = FUtils::FindEdNodeForModelNode(VariableNode);
+			if (EdGraphNode == nullptr)
+			{
+				continue;
+			}
 
 			const UUAFSharedVariableNode* SharedVarNode = Cast<UUAFSharedVariableNode>(VariableNode);
 			const UObject* SourceObject = SharedVarNode
@@ -3362,17 +3376,12 @@ void UUAFRigVMAssetEditorData::HandleReportFromCompiler(EMessageSeverity::Type I
 	UObject* SubjectForMessage = InSubject;
 	if(URigVMNode* ModelNode = Cast<URigVMNode>(SubjectForMessage))
 	{
-		if(IRigVMClientHost* RigVMClientHost = ModelNode->GetImplementingOuter<IRigVMClientHost>())
+		if(URigVMNode* OriginalModelNode = Cast<URigVMNode>(Log.FindSourceObject(ModelNode)))
 		{
-			if(URigVMNode* OriginalModelNode = Cast<URigVMNode>(Log.FindSourceObject(ModelNode)))
+			URigVMEdGraphNode* EdGraphNode = UE::UAF::UncookedOnly::FUtils::FindEdNodeForModelNode(OriginalModelNode);
+			if (EdGraphNode)
 			{
-				if(URigVMEdGraph* EdGraph = Cast<URigVMEdGraph>(RigVMClientHost->GetEditorObjectForRigVMGraph(OriginalModelNode->GetGraph())))
-				{
-					if(UEdGraphNode* EdNode = EdGraph->FindNodeForModelNodeName(OriginalModelNode->GetFName()))
-					{
-						SubjectForMessage = EdNode;
-					}
-				}
+				SubjectForMessage = EdGraphNode;
 			}
 		}
 	}
