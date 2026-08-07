@@ -196,6 +196,15 @@ public:
 	static FReply OnKeyDown(SModularTestRunConfigDialog& Dialog, const FKeyEvent& KeyEvent);
 	static FReply OnClickRun(SModularTestRunConfigDialog& Dialog);
 	static FReply OnClickCancel(SModularTestRunConfigDialog& Dialog);
+
+	static void OnTestDependenciesChanged(SModularTestRunConfigDialog& Dialog, ECheckBoxState NewState);
+	static void OnSuspendTimeoutsChanged(SModularTestRunConfigDialog& Dialog, ECheckBoxState NewState);
+	static void OnTimeoutScaleEnabledChanged(SModularTestRunConfigDialog& Dialog, ECheckBoxState NewState);
+	static void OnTimeoutScaleCommitted(SModularTestRunConfigDialog& Dialog, double NewScale);
+	static double GetTimeoutScaleValue(const SModularTestRunConfigDialog& Dialog);
+	static void OnRecycleEnvChanged(SModularTestRunConfigDialog& Dialog, EMTFEnvRecycleChoice NewChoice);
+	static bool IsResetAdvancedEnabled(const SModularTestRunConfigDialog& Dialog);
+	static FReply OnClickResetAdvanced(SModularTestRunConfigDialog& Dialog);
 };
 
 #endif // WITH_MODULAR_TEST_RUNNER

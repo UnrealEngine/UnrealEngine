@@ -23,6 +23,7 @@
 #include "Misc/ScopedSlowTask.h"
 #include "ModularTestConfigRegistry.h"
 #include "MTFPluginMount.h"
+#include "MTFTimeoutTypes.h"
 
 namespace ModularTestViewModel::Private
 {
@@ -127,6 +128,58 @@ namespace ModularTestViewModel::Private
 		GConfig->SetInt(WindowConfigSection.GetData(), RunCountConfigKey.GetData(), RunCount, GEditorPerProjectIni);
 		GConfig->Flush(false, GEditorPerProjectIni);
 	}
+
+	constexpr FStringView TestDependenciesConfigKey = TEXTVIEW("RunConfigTestDependencies");
+	constexpr FStringView SuspendTimeoutsConfigKey = TEXTVIEW("RunConfigSuspendTimeouts");
+	constexpr FStringView TimeoutScaleConfigKey = TEXTVIEW("RunConfigTimeoutScale");
+	constexpr FStringView RecycleEnvConfigKey = TEXTVIEW("RunConfigRecycleEnv");
+
+	// An absent key is an unset knob, so the optional loads never write a default into the out-param.
+	void LoadAdvancedRunOptionsFromConfig(bool& OutTestDependencies, bool& OutSuspendTimeouts, TOptional<double>& OutTimeoutScale, TOptional<bool>& OutRecycleEnv)
+	{
+		GConfig->GetBool(WindowConfigSection.GetData(), TestDependenciesConfigKey.GetData(), OutTestDependencies, GEditorPerProjectIni);
+		GConfig->GetBool(WindowConfigSection.GetData(), SuspendTimeoutsConfigKey.GetData(), OutSuspendTimeouts, GEditorPerProjectIni);
+
+		// A hand-edited ini bypasses the spinbox bounds, and an unclamped huge or inf scale silently disables every timeout.
+		double StoredScale = 0.0;
+		if (GConfig->GetDouble(WindowConfigSection.GetData(), TimeoutScaleConfigKey.GetData(), StoredScale, GEditorPerProjectIni) && StoredScale > 0.0)
+		{
+			OutTimeoutScale = FMath::Clamp(StoredScale, ModularTestRunnerUICore::MinTimeoutScale, ModularTestRunnerUICore::MaxTimeoutScale);
+		}
+
+		bool bStoredRecycle = false;
+		if (GConfig->GetBool(WindowConfigSection.GetData(), RecycleEnvConfigKey.GetData(), bStoredRecycle, GEditorPerProjectIni))
+		{
+			OutRecycleEnv = bStoredRecycle;
+		}
+	}
+
+	void SaveAdvancedRunOptionsToConfig(bool bTestDependencies, bool bSuspendTimeouts, const TOptional<double>& TimeoutScale, const TOptional<bool>& RecycleEnv)
+	{
+		GConfig->SetBool(WindowConfigSection.GetData(), TestDependenciesConfigKey.GetData(), bTestDependencies, GEditorPerProjectIni);
+		GConfig->SetBool(WindowConfigSection.GetData(), SuspendTimeoutsConfigKey.GetData(), bSuspendTimeouts, GEditorPerProjectIni);
+
+		// Unset knobs delete their key so the next hydration reads them as unset rather than as a stored default.
+		if (TimeoutScale.IsSet())
+		{
+			GConfig->SetDouble(WindowConfigSection.GetData(), TimeoutScaleConfigKey.GetData(), TimeoutScale.GetValue(), GEditorPerProjectIni);
+		}
+		else
+		{
+			GConfig->RemoveKey(WindowConfigSection.GetData(), TimeoutScaleConfigKey.GetData(), GEditorPerProjectIni);
+		}
+
+		if (RecycleEnv.IsSet())
+		{
+			GConfig->SetBool(WindowConfigSection.GetData(), RecycleEnvConfigKey.GetData(), RecycleEnv.GetValue(), GEditorPerProjectIni);
+		}
+		else
+		{
+			GConfig->RemoveKey(WindowConfigSection.GetData(), RecycleEnvConfigKey.GetData(), GEditorPerProjectIni);
+		}
+
+		GConfig->Flush(false, GEditorPerProjectIni);
+	}
 }
 
 struct FItemDetailsVisitor : ITestItemVisitor
@@ -176,6 +229,9 @@ FModularTestViewModel::~FModularTestViewModel()
 
 	// The hub lazily resurrects after its module shuts down, so the instance is fetched fresh here rather than cached at bind.
 	FModularTestLiveEvents::Get().OnPhaseEvent.RemoveAll(this);
+
+	// A window closed mid-run takes its timeout intent with it; nothing else ever releases once the owner is gone, and that leak is the worse failure.
+	ReleaseAdvancedRunOptionOverrides();
 }
 
 void FModularTestViewModel::Initialize()
@@ -203,6 +259,8 @@ void FModularTestViewModel::Initialize()
 	{
 		SetRunCount(PersistedRunCount);
 	}
+
+	ModularTestViewModel::Private::LoadAdvancedRunOptionsFromConfig(bTestDependencies, bSuspendTimeouts, TimeoutScaleOverride, RecycleEnvOverride);
 }
 
 void FModularTestViewModel::OnBeforeAllTests()
@@ -213,6 +271,20 @@ void FModularTestViewModel::OnBeforeAllTests()
 void FModularTestViewModel::OnAfterAllTests()
 {
 	Running = !IsBeforeAllTestsCalled;
+
+	// The overrides are scoped to the run that pushed them; a queued run re-pushes at its own dispatch. A boundary for a run still in flight must leave them armed,
+	// and the finishing run's deferred teardown still runs under them, so the release waits for the completion boundary the queue advance already waits for.
+	if (!Running)
+	{
+		if (bRunBoundarySeen)
+		{
+			ReleaseAdvancedRunOptionOverrides();
+		}
+		else
+		{
+			bOverrideReleaseArmed = true;
+		}
+	}
 
 	if (ModularTestRunnerUICore::EmitAndResetSummary(RunTally, RootItems))
 	{
@@ -315,6 +387,12 @@ void FModularTestViewModel::HandlePhaseEvent(const FModularTestPhaseEvent& Event
 	if (Event.Type == EModularTestPhaseEventType::RunCompleted)
 	{
 		bRunBoundarySeen = true;
+
+		if (bOverrideReleaseArmed)
+		{
+			bOverrideReleaseArmed = false;
+			ReleaseAdvancedRunOptionOverrides();
+		}
 
 		if (bQueueAdvanceArmed)
 		{
@@ -942,6 +1020,76 @@ void FModularTestViewModel::PersistRunCount() const
 	ModularTestViewModel::Private::SaveRunCountToConfig(RunCount);
 }
 
+void FModularTestViewModel::SetTestDependencies(bool bNewTestDependencies)
+{
+	bTestDependencies = bNewTestDependencies;
+}
+
+void FModularTestViewModel::SetTimeoutScaleOverride(TOptional<double> NewOverride)
+{
+	// The exported framework setter is the guard; a non-positive value must never survive to dispatch.
+	if (NewOverride.IsSet() && NewOverride.GetValue() <= 0.0)
+	{
+		return;
+	}
+
+	TimeoutScaleOverride = NewOverride;
+}
+
+void FModularTestViewModel::SetSuspendTimeouts(bool bNewSuspendTimeouts)
+{
+	bSuspendTimeouts = bNewSuspendTimeouts;
+}
+
+void FModularTestViewModel::SetRecycleEnvOverride(TOptional<bool> NewOverride)
+{
+	RecycleEnvOverride = NewOverride;
+}
+
+bool FModularTestViewModel::AreAdvancedRunOptionsDefault() const
+{
+	return !bTestDependencies && !bSuspendTimeouts && !TimeoutScaleOverride.IsSet() && !RecycleEnvOverride.IsSet();
+}
+
+void FModularTestViewModel::ResetAdvancedRunOptions()
+{
+	bTestDependencies = false;
+	bSuspendTimeouts = false;
+	TimeoutScaleOverride.Reset();
+	RecycleEnvOverride.Reset();
+}
+
+void FModularTestViewModel::PersistAdvancedRunOptions() const
+{
+	ModularTestViewModel::Private::SaveAdvancedRunOptionsToConfig(bTestDependencies, bSuspendTimeouts, TimeoutScaleOverride, RecycleEnvOverride);
+}
+
+void FModularTestViewModel::PushAdvancedRunOptionOverrides()
+{
+	// Suppression makes the scale irrelevant, so it is pushed unset rather than as a stale value.
+	UE::MTF::SetTimeoutsSuppressedOverride(bSuspendTimeouts ? TOptional<bool>(true) : TOptional<bool>());
+	UE::MTF::SetTimeoutScaleOverride(bSuspendTimeouts ? TOptional<double>() : TimeoutScaleOverride);
+	UE::MTF::SetEnvRecycleOverride(RecycleEnvOverride);
+
+	bAdvancedOverridesPushed = true;
+}
+
+// A knob left armed past the run boundary would govern runs this window never dispatched, like Session Frontend or console-command runs.
+// The gate keeps a viewmodel that never pushed from tearing the overrides down; the dispatch gate prevents concurrent pushers except through the deferred-discovery wedge, whose stale release shares the wedge's own lifetime.
+void FModularTestViewModel::ReleaseAdvancedRunOptionOverrides()
+{
+	if (!bAdvancedOverridesPushed)
+	{
+		return;
+	}
+
+	bAdvancedOverridesPushed = false;
+
+	UE::MTF::SetTimeoutsSuppressedOverride(TOptional<bool>());
+	UE::MTF::SetTimeoutScaleOverride(TOptional<double>());
+	UE::MTF::SetEnvRecycleOverride(TOptional<bool>());
+}
+
 void FModularTestViewModel::SetPendingCheckedTestKeys(TSet<FName> CheckedKeys)
 {
 	PendingCheckedTestKeys = MoveTemp(CheckedKeys);
@@ -1120,7 +1268,7 @@ void FModularTestViewModel::RerunManifest(const ModularTestRunnerUICore::FRunMan
 		return RunKeys.Contains(ModularTestRunnerUICore::MakeBroadcastKey(FString(Candidate.FullPath)));
 	}));
 
-	// The captured manifest is the run's exact config, so the new tab renders the same set the source tab did.
+	// The captured manifest is the run's exact test set; session-global knobs are pushed live at dispatch, not replayed from it.
 	ModularTestRunnerUICore::FRunManifest RerunCopy = Manifest;
 	RerunCopy.RunCount = InRunCount;
 
@@ -1129,6 +1277,16 @@ void FModularTestViewModel::RerunManifest(const ModularTestRunnerUICore::FRunMan
 
 void FModularTestViewModel::DispatchRun(FModularTestRunParams&& Params, ModularTestRunnerUICore::FRunManifest&& Manifest)
 {
+	// The runner and the overrides are process-global while this gate is per-instance; a dispatch against another host's live run would overwrite the overrides that run pushed, and its refusal below would misread that run's registrations as this one's.
+	if (FModularTestRunner::IsRunning() || FModularTestRunner::IsDiscovering())
+	{
+		return;
+	}
+
+	Params.bTestDependencies = bTestDependencies;
+
+	PushAdvancedRunOptionOverrides();
+
 	Running = true;
 	IsBeforeAllTestsCalled = false;
 	FModularTestRunner::RunTests(MoveTemp(Params));
@@ -1136,15 +1294,20 @@ void FModularTestViewModel::DispatchRun(FModularTestRunParams&& Params, ModularT
 	// Surviving registration records are the one synchronous mark RunTests leaves; every refusal resets them.
 	// A refusal after deferred discovery is not detectable here: that tab stays closable by hand,
 	// and the run gate stays shut until some other automation run drives OnAfterAllTests,
-	// with every parked run stranded behind it until then.
+	// with every parked run stranded behind it until then - and the pushed overrides armed with it,
+	// released by whichever OnAfterAllTests or window close ends the wedge.
 	if (FModularTestRunner::GetRegisteredParentRecords().IsEmpty() && !FModularTestRunner::IsDiscovering())
 	{
-		// Nothing fires OnAfterAllTests for a run that never started, so the run gate must reopen here.
+		// Nothing fires OnAfterAllTests for a run that never started, so the run gate must reopen here and the pushed overrides must not outlive the refusal.
 		Running = false;
+		ReleaseAdvancedRunOptionOverrides();
 		return;
 	}
 
 	bRunBoundarySeen = false;
+
+	// A release still armed for the previous run must not fire against this run's freshly pushed overrides.
+	bOverrideReleaseArmed = false;
 
 	OnRunDispatched.Broadcast(Manifest);
 }

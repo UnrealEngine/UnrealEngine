@@ -7,8 +7,10 @@
 #include "InputCoreTypes.h"
 #include "ModularTestRunnerUICore.h"
 #include "ModularTestViewModel.h"
+#include "MTFTimeoutTypes.h"
 #include "TestItems.h"
 #include "Widgets/Input/SButton.h"
+#include "Widgets/Input/SCheckBox.h"
 #include "Widgets/Input/SSegmentedControl.h"
 #include "Widgets/Input/SSpinBox.h"
 #include "Widgets/Layout/SBox.h"
@@ -76,16 +78,15 @@ void SModularTestRunConfigDialog::Construct(const FArguments& InArgs)
 		.Padding(0.f, 4.f, 0.f, 8.f)
 		[
 			SNew(SExpandableArea)
-			// A hydrated multiplier is invisible behind a collapsed header, so a non-default run count opens the section that owns it.
-			.InitiallyCollapsed(ViewModel->GetRunCount() == ModularTestRunnerUICore::MinRunCount)
+			// A hydrated knob is invisible behind a collapsed header, so any non-default option opens the section that owns it.
+			.InitiallyCollapsed(ViewModel->GetRunCount() == ModularTestRunnerUICore::MinRunCount && ViewModel->AreAdvancedRunOptionsDefault())
 			.HeaderContent()
 			[
-				SNew(STextBlock)
-				.Text(LOCTEXT("AdvancedHeader", "Advanced"))
+				BuildAdvancedHeader()
 			]
 			.BodyContent()
 			[
-				BuildRunCountControl()
+				BuildAdvancedControls()
 			]
 		]
 
@@ -185,6 +186,164 @@ TSharedRef<SWidget> SModularTestRunConfigDialog::BuildRunCountControl()
 			.OnValueChanged(this, &SModularTestRunConfigDialog::OnRunCountChanged)
 			.OnValueCommitted(this, &SModularTestRunConfigDialog::OnRunCountCommitted)
 		]
+	];
+}
+
+// The reset affordance lives on the header so it stays reachable while the section is collapsed.
+TSharedRef<SWidget> SModularTestRunConfigDialog::BuildAdvancedHeader()
+{
+	return SNew(SHorizontalBox)
+
+	+ SHorizontalBox::Slot()
+	.FillWidth(1.f)
+	.VAlign(VAlign_Center)
+	[
+		SNew(STextBlock)
+		.Text(LOCTEXT("AdvancedHeader", "Advanced"))
+	]
+
+	+ SHorizontalBox::Slot()
+	.AutoWidth()
+	.VAlign(VAlign_Center)
+	.Padding(8.f, 0.f, 4.f, 0.f)
+	[
+		SNew(SButton)
+		.Text(LOCTEXT("ResetAdvancedButton", "Reset all"))
+		.ToolTipText(LOCTEXT("ResetAdvancedTooltip", "Restore the run configuration to defaults: InProcess backend, one pass, every override cleared."))
+		.IsEnabled(this, &SModularTestRunConfigDialog::IsResetAdvancedEnabled)
+		.OnClicked(this, &SModularTestRunConfigDialog::OnClickResetAdvanced)
+	];
+}
+
+TSharedRef<SWidget> SModularTestRunConfigDialog::BuildAdvancedControls()
+{
+	return SNew(SVerticalBox)
+
+	+ SVerticalBox::Slot()
+	.AutoHeight()
+	.Padding(0.f, 2.f)
+	[
+		BuildRunCountControl()
+	]
+
+	+ SVerticalBox::Slot()
+	.AutoHeight()
+	.Padding(0.f, 2.f)
+	[
+		SNew(SCheckBox)
+		.ToolTipText(this, &SModularTestRunConfigDialog::GetAdvancedControlToolTip, LOCTEXT("TestDependenciesTooltip", "Order the run so each checked plugin's dependency plugins go first, and skip a dependent whose dependency failed. Only checked tests run."))
+		.IsEnabled(this, &SModularTestRunConfigDialog::IsAdvancedControlEnabled)
+		.IsChecked(this, &SModularTestRunConfigDialog::GetTestDependenciesCheckState)
+		.OnCheckStateChanged(this, &SModularTestRunConfigDialog::OnTestDependenciesChanged)
+		[
+			SNew(STextBlock)
+			.Text(LOCTEXT("TestDependenciesLabel", "Run dependencies first"))
+		]
+	]
+
+	+ SVerticalBox::Slot()
+	.AutoHeight()
+	.Padding(0.f, 2.f)
+	[
+		SNew(SCheckBox)
+		.ToolTipText(this, &SModularTestRunConfigDialog::GetAdvancedControlToolTip, LOCTEXT("SuspendTimeoutsTooltip", "Disable every test timeout. Applies to workers spawned for this run; a changed timeout setup respawns retained workers."))
+		.IsEnabled(this, &SModularTestRunConfigDialog::IsAdvancedControlEnabled)
+		.IsChecked(this, &SModularTestRunConfigDialog::GetSuspendTimeoutsCheckState)
+		.OnCheckStateChanged(this, &SModularTestRunConfigDialog::OnSuspendTimeoutsChanged)
+		[
+			SNew(STextBlock)
+			.Text(LOCTEXT("SuspendTimeoutsLabel", "Suspend timeouts"))
+		]
+	]
+
+	+ SVerticalBox::Slot()
+	.AutoHeight()
+	.Padding(0.f, 2.f)
+	[
+		BuildTimeoutScaleControl()
+	]
+
+	+ SVerticalBox::Slot()
+	.AutoHeight()
+	.Padding(0.f, 2.f)
+	[
+		BuildRecycleEnvControl()
+	];
+}
+
+TSharedRef<SWidget> SModularTestRunConfigDialog::BuildTimeoutScaleControl()
+{
+	return SNew(SHorizontalBox)
+
+	+ SHorizontalBox::Slot()
+	.AutoWidth()
+	.VAlign(VAlign_Center)
+	[
+		SNew(SCheckBox)
+		.ToolTipText(this, &SModularTestRunConfigDialog::GetAdvancedControlToolTip, LOCTEXT("TimeoutScaleEnableTooltip", "Override the timeout scale. Unchecked keeps the cmdline/settings value; a changed scale respawns retained workers."))
+		.IsEnabled(this, &SModularTestRunConfigDialog::IsAdvancedControlEnabled)
+		.IsChecked(this, &SModularTestRunConfigDialog::GetTimeoutScaleEnabledCheckState)
+		.OnCheckStateChanged(this, &SModularTestRunConfigDialog::OnTimeoutScaleEnabledChanged)
+		[
+			SNew(STextBlock)
+			.Text(LOCTEXT("TimeoutScaleLabel", "Timeout scale"))
+		]
+	]
+
+	+ SHorizontalBox::Slot()
+	.AutoWidth()
+	.VAlign(VAlign_Center)
+	.Padding(8.f, 0.f, 0.f, 0.f)
+	[
+		SNew(SBox)
+		.WidthOverride(80.f)
+		[
+			SNew(SSpinBox<double>)
+			.ToolTipText(this, &SModularTestRunConfigDialog::GetAdvancedControlToolTip, LOCTEXT("TimeoutScaleValueTooltip", "Multiplier applied to every test timeout. Disabled while the override checkbox is off."))
+			.MinValue(ModularTestRunnerUICore::MinTimeoutScale)
+			.MinSliderValue(ModularTestRunnerUICore::MinTimeoutScale)
+			.MaxValue(ModularTestRunnerUICore::MaxTimeoutScale)
+			.MaxSliderValue(ModularTestRunnerUICore::MaxTimeoutScale)
+			.Delta(0.1)
+			.IsEnabled(this, &SModularTestRunConfigDialog::IsTimeoutScaleValueEnabled)
+			.Value(this, &SModularTestRunConfigDialog::GetTimeoutScaleValue)
+			.OnValueChanged(this, &SModularTestRunConfigDialog::OnTimeoutScaleChanged)
+			.OnValueCommitted(this, &SModularTestRunConfigDialog::OnTimeoutScaleCommitted)
+		]
+	];
+}
+
+TSharedRef<SWidget> SModularTestRunConfigDialog::BuildRecycleEnvControl()
+{
+	return SNew(SHorizontalBox)
+
+	+ SHorizontalBox::Slot()
+	.AutoWidth()
+	.VAlign(VAlign_Center)
+	.Padding(0.f, 0.f, 8.f, 0.f)
+	[
+		SNew(STextBlock)
+		.Text(LOCTEXT("RecycleEnvLabel", "Recycle env between tests:"))
+	]
+
+	+ SHorizontalBox::Slot()
+	.AutoWidth()
+	.VAlign(VAlign_Center)
+	[
+		SNew(SSegmentedControl<EMTFEnvRecycleChoice>)
+		.ToolTipText(this, &SModularTestRunConfigDialog::GetAdvancedControlToolTip, LOCTEXT("RecycleEnvTooltip", "Force env recycle on or off for every suite. A failed recycled suite setup skips that suite's remaining tests."))
+		.IsEnabled(this, &SModularTestRunConfigDialog::IsAdvancedControlEnabled)
+		.Value(this, &SModularTestRunConfigDialog::GetRecycleEnvChoice)
+		.OnValueChanged(this, &SModularTestRunConfigDialog::OnRecycleEnvChanged)
+
+		+ SSegmentedControl<EMTFEnvRecycleChoice>::Slot(EMTFEnvRecycleChoice::SuiteDefault)
+		.Text(LOCTEXT("RecycleEnvSuiteDefault", "Suite default"))
+
+		+ SSegmentedControl<EMTFEnvRecycleChoice>::Slot(EMTFEnvRecycleChoice::ForceOn)
+		.Text(LOCTEXT("RecycleEnvForceOn", "On"))
+
+		+ SSegmentedControl<EMTFEnvRecycleChoice>::Slot(EMTFEnvRecycleChoice::ForceOff)
+		.Text(LOCTEXT("RecycleEnvForceOff", "Off"))
 	];
 }
 
@@ -364,13 +523,34 @@ FText SModularTestRunConfigDialog::GetCheckedTestsSummary() const
 		SummaryText = FText::FormatOrdered(LOCTEXT("CheckedTestsSummaryWithSkips", "{0} - {1} will run - {2} {2}|plural(one=suite,other=suites) ({3} {3}|plural(one=test,other=tests)) will skip"), SummaryText, Counts.WillRun, Counts.SkippedSuites, Counts.SkippedTests);
 	}
 
-	if (ViewModel->GetRunCount() == ModularTestRunnerUICore::MinRunCount)
+	// Every non-default knob earns a clause on the always-visible line; the controls that set them can be collapsed out of sight.
+	if (ViewModel->GetRunCount() != ModularTestRunnerUICore::MinRunCount)
 	{
-		return SummaryText;
+		SummaryText = FText::FormatOrdered(LOCTEXT("CheckedTestsSummaryWithPasses", "{0}, {1} {1}|plural(one=pass,other=passes)"), SummaryText, ViewModel->GetRunCount());
 	}
 
-	// The multiplier belongs on the always-visible line; the control that sets it can be collapsed out of sight.
-	return FText::FormatOrdered(LOCTEXT("CheckedTestsSummaryWithPasses", "{0}, {1} {1}|plural(one=pass,other=passes)"), SummaryText, ViewModel->GetRunCount());
+	if (ViewModel->GetTestDependencies())
+	{
+		SummaryText = FText::FormatOrdered(LOCTEXT("CheckedTestsSummaryWithDeps", "{0}, dependencies first"), SummaryText);
+	}
+
+	if (ViewModel->GetSuspendTimeouts())
+	{
+		SummaryText = FText::FormatOrdered(LOCTEXT("CheckedTestsSummaryNoTimeouts", "{0}, timeouts suspended"), SummaryText);
+	}
+	else if (ViewModel->GetTimeoutScaleOverride().IsSet())
+	{
+		SummaryText = FText::FormatOrdered(LOCTEXT("CheckedTestsSummaryTimeoutScale", "{0}, timeout scale {1}"), SummaryText, FText::AsNumber(ViewModel->GetTimeoutScaleOverride().GetValue()));
+	}
+
+	if (ViewModel->GetRecycleEnvOverride().IsSet())
+	{
+		SummaryText = ViewModel->GetRecycleEnvOverride().GetValue()
+			? FText::FormatOrdered(LOCTEXT("CheckedTestsSummaryRecycleOn", "{0}, env recycle forced on"), SummaryText)
+			: FText::FormatOrdered(LOCTEXT("CheckedTestsSummaryRecycleOff", "{0}, env recycle forced off"), SummaryText);
+	}
+
+	return SummaryText;
 }
 
 FText SModularTestRunConfigDialog::GetCheckedTestsSummaryToolTip() const
@@ -433,6 +613,140 @@ void SModularTestRunConfigDialog::OnRunCountCommitted(int32 NewRunCount, ETextCo
 {
 	ViewModel->SetRunCount(NewRunCount);
 	ViewModel->PersistRunCount();
+}
+
+ECheckBoxState SModularTestRunConfigDialog::GetTestDependenciesCheckState() const
+{
+	return ViewModel->GetTestDependencies() ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+}
+
+void SModularTestRunConfigDialog::OnTestDependenciesChanged(ECheckBoxState NewState)
+{
+	ViewModel->SetTestDependencies(NewState == ECheckBoxState::Checked);
+	ViewModel->PersistAdvancedRunOptions();
+}
+
+ECheckBoxState SModularTestRunConfigDialog::GetSuspendTimeoutsCheckState() const
+{
+	return ViewModel->GetSuspendTimeouts() ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+}
+
+void SModularTestRunConfigDialog::OnSuspendTimeoutsChanged(ECheckBoxState NewState)
+{
+	ViewModel->SetSuspendTimeouts(NewState == ECheckBoxState::Checked);
+	ViewModel->PersistAdvancedRunOptions();
+}
+
+ECheckBoxState SModularTestRunConfigDialog::GetTimeoutScaleEnabledCheckState() const
+{
+	return ViewModel->GetTimeoutScaleOverride().IsSet() ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+}
+
+void SModularTestRunConfigDialog::OnTimeoutScaleEnabledChanged(ECheckBoxState NewState)
+{
+	// Enabling arms the override at the spinbox's displayed value, so what the user sees is what dispatch reads.
+	// Clamped by hand: an unset display shows the raw effective scale, and the spinbox bounds never touch a value delivered through the bound attribute.
+	ViewModel->SetTimeoutScaleOverride(NewState == ECheckBoxState::Checked ? TOptional<double>(FMath::Clamp(GetTimeoutScaleValue(), ModularTestRunnerUICore::MinTimeoutScale, ModularTestRunnerUICore::MaxTimeoutScale)) : TOptional<double>());
+	ViewModel->PersistAdvancedRunOptions();
+}
+
+double SModularTestRunConfigDialog::GetTimeoutScaleValue() const
+{
+	// Unset shows the value the run would actually use, so enabling the override starts from reality.
+	return ViewModel->GetTimeoutScaleOverride().Get(UE::MTF::GetEffectiveTimeoutScale());
+}
+
+// A bound Value attribute never self-assigns, so the drag has to write through for the readout to track the slider.
+void SModularTestRunConfigDialog::OnTimeoutScaleChanged(double NewScale)
+{
+	if (!ViewModel->GetTimeoutScaleOverride().IsSet())
+	{
+		return;
+	}
+
+	ViewModel->SetTimeoutScaleOverride(NewScale);
+}
+
+// Committing rather than every drag step is what keeps a slider sweep from writing the config once per pixel.
+void SModularTestRunConfigDialog::OnTimeoutScaleCommitted(double NewScale, ETextCommit::Type)
+{
+	if (!ViewModel->GetTimeoutScaleOverride().IsSet())
+	{
+		return;
+	}
+
+	ViewModel->SetTimeoutScaleOverride(NewScale);
+	ViewModel->PersistAdvancedRunOptions();
+}
+
+EMTFEnvRecycleChoice SModularTestRunConfigDialog::GetRecycleEnvChoice() const
+{
+	const TOptional<bool> Override = ViewModel->GetRecycleEnvOverride();
+
+	if (!Override.IsSet())
+	{
+		return EMTFEnvRecycleChoice::SuiteDefault;
+	}
+
+	return Override.GetValue() ? EMTFEnvRecycleChoice::ForceOn : EMTFEnvRecycleChoice::ForceOff;
+}
+
+void SModularTestRunConfigDialog::OnRecycleEnvChanged(EMTFEnvRecycleChoice NewChoice)
+{
+	switch (NewChoice)
+	{
+	case EMTFEnvRecycleChoice::ForceOn:
+		ViewModel->SetRecycleEnvOverride(true);
+		break;
+	case EMTFEnvRecycleChoice::ForceOff:
+		ViewModel->SetRecycleEnvOverride(false);
+		break;
+	default:
+		ViewModel->SetRecycleEnvOverride(TOptional<bool>());
+		break;
+	}
+
+	ViewModel->PersistAdvancedRunOptions();
+}
+
+bool SModularTestRunConfigDialog::IsResetAdvancedEnabled() const
+{
+	const bool bAnyNonDefault = !ViewModel->AreAdvancedRunOptionsDefault() || ViewModel->GetRunCount() != ModularTestRunnerUICore::MinRunCount || ViewModel->GetBackend() != EMTFBackend::InProcess;
+
+	return bAnyNonDefault && IsAdvancedControlEnabled();
+}
+
+FReply SModularTestRunConfigDialog::OnClickResetAdvanced()
+{
+	// The backend flip routes through the same handler as the segmented control so the checked selection survives the rebuild.
+	if (ViewModel->GetBackend() != EMTFBackend::InProcess)
+	{
+		OnBackendChanged(EMTFBackend::InProcess);
+	}
+
+	ViewModel->SetRunCount(ModularTestRunnerUICore::MinRunCount);
+	ViewModel->PersistRunCount();
+
+	ViewModel->ResetAdvancedRunOptions();
+	ViewModel->PersistAdvancedRunOptions();
+
+	return FReply::Handled();
+}
+
+bool SModularTestRunConfigDialog::IsAdvancedControlEnabled() const
+{
+	return !GetTransientConfigDisabledReason().IsSet();
+}
+
+bool SModularTestRunConfigDialog::IsTimeoutScaleValueEnabled() const
+{
+	return IsAdvancedControlEnabled() && ViewModel->GetTimeoutScaleOverride().IsSet();
+}
+
+// The payload is by value: Slate's named-arg payload binding cannot deduce through a reference parameter.
+FText SModularTestRunConfigDialog::GetAdvancedControlToolTip(FText EnabledToolTip) const
+{
+	return GetTransientConfigDisabledReason().Get(EnabledToolTip);
 }
 
 TOptional<FText> SModularTestRunConfigDialog::GetTransientConfigDisabledReason() const

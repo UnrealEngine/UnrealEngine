@@ -33,6 +33,10 @@ namespace ModularTestRunnerUICore
 	constexpr int32 MinRunCount = 1;
 	constexpr int32 MaxRunCount = 100;
 
+	// The framework setter rejects non-positive scales; the floor keeps the spinbox from ever offering one.
+	constexpr double MinTimeoutScale = 0.1;
+	constexpr double MaxTimeoutScale = 100.0;
+
 	struct FRunTally
 	{
 		int32 Total = 0;

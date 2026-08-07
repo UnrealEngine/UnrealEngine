@@ -61,6 +61,24 @@ public:
 
 	void PersistRunCount() const;
 
+	bool GetTestDependencies() const { return bTestDependencies; }
+	MODULARTESTRUNNERUI_API void SetTestDependencies(bool bNewTestDependencies);
+
+	TOptional<double> GetTimeoutScaleOverride() const { return TimeoutScaleOverride; }
+	MODULARTESTRUNNERUI_API void SetTimeoutScaleOverride(TOptional<double> NewOverride);
+
+	bool GetSuspendTimeouts() const { return bSuspendTimeouts; }
+	MODULARTESTRUNNERUI_API void SetSuspendTimeouts(bool bNewSuspendTimeouts);
+
+	TOptional<bool> GetRecycleEnvOverride() const { return RecycleEnvOverride; }
+	MODULARTESTRUNNERUI_API void SetRecycleEnvOverride(TOptional<bool> NewOverride);
+
+	MODULARTESTRUNNERUI_API bool AreAdvancedRunOptionsDefault() const;
+	MODULARTESTRUNNERUI_API void ResetAdvancedRunOptions();
+	void PersistAdvancedRunOptions() const;
+	MODULARTESTRUNNERUI_API void PushAdvancedRunOptionOverrides();
+	MODULARTESTRUNNERUI_API void ReleaseAdvancedRunOptionOverrides();
+
 	MODULARTESTRUNNERUI_API void SetPendingCheckedTestKeys(TSet<FName> CheckedKeys);
 
 	void MountPlugin(const TSharedPtr<FTestItemBase>& PluginItem);
@@ -142,12 +160,22 @@ private:
 	bool bQueueAdvanceArmed = false;
 	bool bRunBoundarySeen = false;
 	bool bQueueAdvanceScheduled = false;
+	bool bOverrideReleaseArmed = false;
 
 	bool IsBeforeAllTestsCalled = false;
 	bool Running = false;
 	bool bResetCheckDefaultsOnRebuild = false;
 	EMTFBackend SelectedBackend = EMTFBackend::InProcess;
 	int32 RunCount = 1;
+
+	// Staged at edit time; the timeout and recycle knobs push as framework overrides at dispatch, dependencies rides the run params.
+	bool bTestDependencies = false;
+	bool bSuspendTimeouts = false;
+	TOptional<double> TimeoutScaleOverride;
+	TOptional<bool> RecycleEnvOverride;
+
+	// Set by the push, consumed by the release: an instance that never pushed must not clear the framework overrides.
+	bool bAdvancedOverridesPushed = false;
 
 	// Unset separates "no selection to restore" from "restore an empty selection" once the rebuild lands.
 	TOptional<TSet<FName>> PendingCheckedTestKeys;

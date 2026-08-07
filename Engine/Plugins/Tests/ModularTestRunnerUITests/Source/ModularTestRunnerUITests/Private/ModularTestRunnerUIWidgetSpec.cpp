@@ -25,7 +25,9 @@
 #include "Misc/Guid.h"
 #include "Misc/ScopeExit.h"
 #include "ModularTestLiveEvents.h"
+#include "ModularTestRunner.h"
 #include "MTFAutomationShim.h"
+#include "MTFTimeoutTypes.h"
 #include "Styling/StyleColors.h"
 #include "Widgets/Docking/SDockTab.h"
 #include "Widgets/IToolTip.h"
@@ -850,6 +852,46 @@ FReply FModularTestRunConfigDialogTestAccessor::OnClickCancel(SModularTestRunCon
 	return Dialog.OnClickCancel();
 }
 
+void FModularTestRunConfigDialogTestAccessor::OnTestDependenciesChanged(SModularTestRunConfigDialog& Dialog, ECheckBoxState NewState)
+{
+	Dialog.OnTestDependenciesChanged(NewState);
+}
+
+void FModularTestRunConfigDialogTestAccessor::OnSuspendTimeoutsChanged(SModularTestRunConfigDialog& Dialog, ECheckBoxState NewState)
+{
+	Dialog.OnSuspendTimeoutsChanged(NewState);
+}
+
+void FModularTestRunConfigDialogTestAccessor::OnTimeoutScaleEnabledChanged(SModularTestRunConfigDialog& Dialog, ECheckBoxState NewState)
+{
+	Dialog.OnTimeoutScaleEnabledChanged(NewState);
+}
+
+void FModularTestRunConfigDialogTestAccessor::OnTimeoutScaleCommitted(SModularTestRunConfigDialog& Dialog, double NewScale)
+{
+	Dialog.OnTimeoutScaleCommitted(NewScale, ETextCommit::OnEnter);
+}
+
+double FModularTestRunConfigDialogTestAccessor::GetTimeoutScaleValue(const SModularTestRunConfigDialog& Dialog)
+{
+	return Dialog.GetTimeoutScaleValue();
+}
+
+void FModularTestRunConfigDialogTestAccessor::OnRecycleEnvChanged(SModularTestRunConfigDialog& Dialog, EMTFEnvRecycleChoice NewChoice)
+{
+	Dialog.OnRecycleEnvChanged(NewChoice);
+}
+
+bool FModularTestRunConfigDialogTestAccessor::IsResetAdvancedEnabled(const SModularTestRunConfigDialog& Dialog)
+{
+	return Dialog.IsResetAdvancedEnabled();
+}
+
+FReply FModularTestRunConfigDialogTestAccessor::OnClickResetAdvanced(SModularTestRunConfigDialog& Dialog)
+{
+	return Dialog.OnClickResetAdvanced();
+}
+
 namespace
 {
 	TSharedPtr<FPluginItem> MakePlugin(const FString& PluginName, EPluginMountState MountState)
@@ -1247,6 +1289,59 @@ namespace
 	void WritePersistedRunCount(int32 RunCount)
 	{
 		GConfig->SetInt(WindowConfigSection.GetData(), RunCountConfigKey.GetData(), RunCount, GEditorPerProjectIni);
+		GConfig->Flush(false, GEditorPerProjectIni);
+	}
+
+	constexpr FStringView TestDependenciesConfigKey = TEXTVIEW("RunConfigTestDependencies");
+	constexpr FStringView SuspendTimeoutsConfigKey = TEXTVIEW("RunConfigSuspendTimeouts");
+	constexpr FStringView TimeoutScaleConfigKey = TEXTVIEW("RunConfigTimeoutScale");
+	constexpr FStringView RecycleEnvConfigKey = TEXTVIEW("RunConfigRecycleEnv");
+
+	// The keys belong to whoever runs the spec, so the snapshot round-trips raw strings and an unset entry stays absent.
+	TMap<FString, TOptional<FString>> ReadPersistedAdvancedOptions()
+	{
+		TMap<FString, TOptional<FString>> Snapshot;
+
+		for (const FStringView& ConfigKey : { TestDependenciesConfigKey, SuspendTimeoutsConfigKey, TimeoutScaleConfigKey, RecycleEnvConfigKey })
+		{
+			FString StoredValue;
+			if (GConfig->GetString(WindowConfigSection.GetData(), ConfigKey.GetData(), StoredValue, GEditorPerProjectIni))
+			{
+				Snapshot.Add(FString(ConfigKey), StoredValue);
+			}
+			else
+			{
+				Snapshot.Add(FString(ConfigKey), TOptional<FString>());
+			}
+		}
+
+		return Snapshot;
+	}
+
+	void ClearPersistedAdvancedOptions()
+	{
+		for (const FStringView& ConfigKey : { TestDependenciesConfigKey, SuspendTimeoutsConfigKey, TimeoutScaleConfigKey, RecycleEnvConfigKey })
+		{
+			GConfig->RemoveKey(WindowConfigSection.GetData(), ConfigKey.GetData(), GEditorPerProjectIni);
+		}
+
+		GConfig->Flush(false, GEditorPerProjectIni);
+	}
+
+	void RestorePersistedAdvancedOptions(const TMap<FString, TOptional<FString>>& Snapshot)
+	{
+		for (const TPair<FString, TOptional<FString>>& Entry : Snapshot)
+		{
+			if (Entry.Value.IsSet())
+			{
+				GConfig->SetString(WindowConfigSection.GetData(), *Entry.Key, *Entry.Value.GetValue(), GEditorPerProjectIni);
+			}
+			else
+			{
+				GConfig->RemoveKey(WindowConfigSection.GetData(), *Entry.Key, GEditorPerProjectIni);
+			}
+		}
+
 		GConfig->Flush(false, GEditorPerProjectIni);
 	}
 
@@ -3789,6 +3884,213 @@ void UModularTestRunnerUIWidgetSpec::Define()
 			const TSharedPtr<SExpandableArea> AdvancedArea = FindAdvancedArea(*Runner);
 			TEST_REQUIRE_TRUE(TEXT("The reopened dialog hosts the advanced section"), AdvancedArea.IsValid());
 			TEST_ASSERT_TRUE(TEXT("A non-default run count opens the advanced section on reopen"), AdvancedArea->IsExpanded());
+		});
+
+		It(TEXT("Widget_RunConfig_AdvancedKnobsRoundTripAndResetAll"), [this]()
+		{
+			TEST_REQUIRE_TRUE(TEXT("FSlateApplication is initialized before hosting the runner window"), FSlateApplication::IsInitialized());
+
+			// The rehydration viewmodels call Initialize, which applies the persisted backend to the process-wide override; reset-all persists the run count.
+			const TMap<FString, TOptional<FString>> SavedAdvanced = ReadPersistedAdvancedOptions();
+			const TOptional<FString> SavedBackend = ReadPersistedBackend();
+			const TOptional<int32> SavedRunCount = ReadPersistedRunCount();
+			ClearPersistedAdvancedOptions();
+			ClearPersistedBackend();
+			ClearPersistedRunCount();
+			ON_SCOPE_EXIT
+			{
+				RestorePersistedAdvancedOptions(SavedAdvanced);
+				RestorePersistedBackend(SavedBackend);
+				RestoreBackendOverrideFromPersisted(SavedBackend);
+				RestorePersistedRunCount(SavedRunCount);
+			};
+
+			const TSharedRef<FModularTestViewModel> ViewModel = MakeShared<FModularTestViewModel>();
+
+			const TSharedRef<SModularTestRunnerWindow> Runner = SNew(SModularTestRunnerWindow).InjectedViewModel(ViewModel);
+			const TSharedRef<SWindow> HostWindow = SNew(SWindow).ClientSize(FVector2D(800.0, 600.0)) [ Runner ];
+			FSlateApplication::Get().AddWindow(HostWindow, false);
+			ON_SCOPE_EXIT
+			{
+				DestroyRunConfigDialog(*Runner);
+				FSlateApplication::Get().DestroyWindowImmediately(HostWindow);
+				FModularTestRunnerWindowTestAccessor::ReleaseViewModel(*Runner);
+			};
+
+			FModularTestRunnerWindowTestAccessor::OpenRunConfigDialog(*Runner);
+
+			const TSharedPtr<SModularTestRunConfigDialog> Dialog = FindRunConfigDialog(*Runner);
+			TEST_REQUIRE_TRUE(TEXT("The popup hosts the run config dialog"), Dialog.IsValid());
+			TEST_REQUIRE_FALSE(TEXT("Reset-all reads disabled before any knob moves"), FModularTestRunConfigDialogTestAccessor::IsResetAdvancedEnabled(*Dialog));
+
+			FModularTestRunConfigDialogTestAccessor::OnTestDependenciesChanged(*Dialog, ECheckBoxState::Checked);
+			FModularTestRunConfigDialogTestAccessor::OnSuspendTimeoutsChanged(*Dialog, ECheckBoxState::Checked);
+			FModularTestRunConfigDialogTestAccessor::OnRecycleEnvChanged(*Dialog, EMTFEnvRecycleChoice::ForceOff);
+			FModularTestRunConfigDialogTestAccessor::OnRunCountCommitted(*Dialog, 4);
+
+			TEST_ASSERT_TRUE(TEXT("Run-dependencies reaches the viewmodel"), ViewModel->GetTestDependencies());
+			TEST_ASSERT_TRUE(TEXT("Suspend timeouts reaches the viewmodel"), ViewModel->GetSuspendTimeouts());
+			TEST_ASSERT_TRUE(TEXT("Recycle force-off reaches the viewmodel as an engaged false"), ViewModel->GetRecycleEnvOverride().IsSet() && !ViewModel->GetRecycleEnvOverride().GetValue());
+			TEST_ASSERT_FALSE(TEXT("Non-default knobs leave the viewmodel off its defaults"), ViewModel->AreAdvancedRunOptionsDefault());
+
+			// The spec host is itself a running automation test, so the transient grey correctly holds reset-all disabled even with knobs armed.
+			TEST_ASSERT_FALSE(TEXT("Reset-all stays greyed while the host reports a dispatch in flight"), FModularTestRunConfigDialogTestAccessor::IsResetAdvancedEnabled(*Dialog));
+
+			// The commit persisted, so a fresh viewmodel must hydrate the same knobs.
+			const TSharedRef<FModularTestViewModel> RehydratedViewModel = MakeShared<FModularTestViewModel>();
+			RehydratedViewModel->Initialize();
+			TEST_ASSERT_TRUE(TEXT("Dependencies persists across viewmodels"), RehydratedViewModel->GetTestDependencies());
+			TEST_ASSERT_TRUE(TEXT("Suspend timeouts persists across viewmodels"), RehydratedViewModel->GetSuspendTimeouts());
+			TEST_ASSERT_TRUE(TEXT("The recycle override persists its engaged false"), RehydratedViewModel->GetRecycleEnvOverride().IsSet() && !RehydratedViewModel->GetRecycleEnvOverride().GetValue());
+
+			FModularTestRunConfigDialogTestAccessor::OnClickResetAdvanced(*Dialog);
+
+			TEST_ASSERT_TRUE(TEXT("Reset-all restores every knob to default"), ViewModel->AreAdvancedRunOptionsDefault());
+			TEST_ASSERT_EQUAL_INT(TEXT("Reset-all restores the run count"), ViewModel->GetRunCount(), 1);
+			TEST_ASSERT_TRUE(TEXT("Reset-all restores the backend to InProcess"), ViewModel->GetBackend() == EMTFBackend::InProcess);
+			TEST_ASSERT_FALSE(TEXT("Reset-all reads disabled after the reset"), FModularTestRunConfigDialogTestAccessor::IsResetAdvancedEnabled(*Dialog));
+
+			const TSharedRef<FModularTestViewModel> ResetViewModel = MakeShared<FModularTestViewModel>();
+			ResetViewModel->Initialize();
+			TEST_ASSERT_TRUE(TEXT("Reset-all persists the defaults"), ResetViewModel->AreAdvancedRunOptionsDefault());
+		});
+
+		It(TEXT("Widget_RunConfig_TimeoutScaleOverrideStaysExpressible"), [this]()
+		{
+			TEST_REQUIRE_TRUE(TEXT("FSlateApplication is initialized before hosting the runner window"), FSlateApplication::IsInitialized());
+
+			const TMap<FString, TOptional<FString>> SavedAdvanced = ReadPersistedAdvancedOptions();
+			ClearPersistedAdvancedOptions();
+			ON_SCOPE_EXIT
+			{
+				RestorePersistedAdvancedOptions(SavedAdvanced);
+			};
+
+			const TSharedRef<FModularTestViewModel> ViewModel = MakeShared<FModularTestViewModel>();
+
+			const TSharedRef<SModularTestRunnerWindow> Runner = SNew(SModularTestRunnerWindow).InjectedViewModel(ViewModel);
+			const TSharedRef<SWindow> HostWindow = SNew(SWindow).ClientSize(FVector2D(800.0, 600.0)) [ Runner ];
+			FSlateApplication::Get().AddWindow(HostWindow, false);
+			ON_SCOPE_EXIT
+			{
+				DestroyRunConfigDialog(*Runner);
+				FSlateApplication::Get().DestroyWindowImmediately(HostWindow);
+				FModularTestRunnerWindowTestAccessor::ReleaseViewModel(*Runner);
+			};
+
+			FModularTestRunnerWindowTestAccessor::OpenRunConfigDialog(*Runner);
+
+			const TSharedPtr<SModularTestRunConfigDialog> Dialog = FindRunConfigDialog(*Runner);
+			TEST_REQUIRE_TRUE(TEXT("The popup hosts the run config dialog"), Dialog.IsValid());
+			TEST_REQUIRE_FALSE(TEXT("The scale override starts unset"), ViewModel->GetTimeoutScaleOverride().IsSet());
+
+			// A committed value with the enable off must not arm the override; unset stays a real state.
+			FModularTestRunConfigDialogTestAccessor::OnTimeoutScaleCommitted(*Dialog, 4.0);
+			TEST_ASSERT_FALSE(TEXT("Committing a value with the override disabled arms nothing"), ViewModel->GetTimeoutScaleOverride().IsSet());
+
+			FModularTestRunConfigDialogTestAccessor::OnTimeoutScaleEnabledChanged(*Dialog, ECheckBoxState::Checked);
+			TEST_REQUIRE_TRUE(TEXT("Enabling arms the override at the displayed value"), ViewModel->GetTimeoutScaleOverride().IsSet());
+
+			FModularTestRunConfigDialogTestAccessor::OnTimeoutScaleCommitted(*Dialog, 1.0);
+			TEST_REQUIRE_TRUE(TEXT("An armed override holds an explicit 1.0"), ViewModel->GetTimeoutScaleOverride().IsSet());
+			TEST_ASSERT_EQUAL_FLOAT(TEXT("The armed value reads back"), static_cast<float>(FModularTestRunConfigDialogTestAccessor::GetTimeoutScaleValue(*Dialog)), 1.0f);
+
+			FModularTestRunConfigDialogTestAccessor::OnTimeoutScaleEnabledChanged(*Dialog, ECheckBoxState::Unchecked);
+			TEST_ASSERT_FALSE(TEXT("Disabling returns the override to unset"), ViewModel->GetTimeoutScaleOverride().IsSet());
+		});
+
+		It(TEXT("Widget_RunConfig_KnobSummaryClausesAndSuspendWinsOverScale"), [this]()
+		{
+			TEST_REQUIRE_TRUE(TEXT("FSlateApplication is initialized before hosting the runner window"), FSlateApplication::IsInitialized());
+
+			const TMap<FString, TOptional<FString>> SavedAdvanced = ReadPersistedAdvancedOptions();
+			ClearPersistedAdvancedOptions();
+			ON_SCOPE_EXIT
+			{
+				RestorePersistedAdvancedOptions(SavedAdvanced);
+			};
+
+			const TSharedRef<FModularTestViewModel> ViewModel = MakeShared<FModularTestViewModel>();
+
+			const TSharedRef<SModularTestRunnerWindow> Runner = SNew(SModularTestRunnerWindow).InjectedViewModel(ViewModel);
+			const TSharedRef<SWindow> HostWindow = SNew(SWindow).ClientSize(FVector2D(800.0, 600.0)) [ Runner ];
+			FSlateApplication::Get().AddWindow(HostWindow, false);
+			ON_SCOPE_EXIT
+			{
+				DestroyRunConfigDialog(*Runner);
+				FSlateApplication::Get().DestroyWindowImmediately(HostWindow);
+				FModularTestRunnerWindowTestAccessor::ReleaseViewModel(*Runner);
+			};
+
+			FModularTestRunnerWindowTestAccessor::OpenRunConfigDialog(*Runner);
+
+			const TSharedPtr<SModularTestRunConfigDialog> Dialog = FindRunConfigDialog(*Runner);
+			TEST_REQUIRE_TRUE(TEXT("The popup hosts the run config dialog"), Dialog.IsValid());
+			TEST_REQUIRE_EQUAL_STRING(TEXT("Default knobs add no clause"), FModularTestRunConfigDialogTestAccessor::GetCheckedTestsSummary(*Dialog).ToString(), TEXT("0 tests checked"));
+
+			FModularTestRunConfigDialogTestAccessor::OnTimeoutScaleEnabledChanged(*Dialog, ECheckBoxState::Checked);
+			FModularTestRunConfigDialogTestAccessor::OnTimeoutScaleCommitted(*Dialog, 4.0);
+			TEST_ASSERT_EQUAL_STRING(TEXT("An armed scale earns its clause"), FModularTestRunConfigDialogTestAccessor::GetCheckedTestsSummary(*Dialog).ToString(), TEXT("0 tests checked, timeout scale 4"));
+
+			// Suspension makes the scale irrelevant, so its clause must displace the scale's rather than stack with it.
+			FModularTestRunConfigDialogTestAccessor::OnSuspendTimeoutsChanged(*Dialog, ECheckBoxState::Checked);
+			TEST_ASSERT_EQUAL_STRING(TEXT("Suspension displaces the scale clause"), FModularTestRunConfigDialogTestAccessor::GetCheckedTestsSummary(*Dialog).ToString(), TEXT("0 tests checked, timeouts suspended"));
+
+			FModularTestRunConfigDialogTestAccessor::OnRecycleEnvChanged(*Dialog, EMTFEnvRecycleChoice::ForceOn);
+			TEST_ASSERT_EQUAL_STRING(TEXT("Every non-default knob earns a clause"), FModularTestRunConfigDialogTestAccessor::GetCheckedTestsSummary(*Dialog).ToString(), TEXT("0 tests checked, timeouts suspended, env recycle forced on"));
+		});
+
+		It(TEXT("Widget_RunConfig_PushedOverridesFollowTheKnobsAndReleaseRestores"), [this]()
+		{
+			// The pushed overrides are process-global; leaking them would poison every later test's timeouts.
+			ON_SCOPE_EXIT
+			{
+				UE::MTF::SetTimeoutsSuppressedOverride(TOptional<bool>());
+				UE::MTF::SetTimeoutScaleOverride(TOptional<double>());
+				UE::MTF::SetEnvRecycleOverride(TOptional<bool>());
+			};
+
+			// The suppression fallthrough reads the debugger live, so the assertions pin the effective scale, which only the overrides move.
+			const double BaselineScale = UE::MTF::GetEffectiveTimeoutScale();
+
+			const TSharedRef<FModularTestViewModel> ViewModel = MakeShared<FModularTestViewModel>();
+
+			ViewModel->SetTimeoutScaleOverride(4.0);
+			ViewModel->SetRecycleEnvOverride(false);
+			ViewModel->PushAdvancedRunOptionOverrides();
+
+			TEST_ASSERT_EQUAL_FLOAT(TEXT("The armed scale reaches the framework accessor"), static_cast<float>(UE::MTF::GetEffectiveTimeoutScale()), 4.0f);
+
+			// Suspension makes the scale irrelevant; pushing it anyway would respawn suppressed workers on every scale edit.
+			ViewModel->SetSuspendTimeouts(true);
+			ViewModel->PushAdvancedRunOptionOverrides();
+
+			TEST_ASSERT_TRUE(TEXT("Suspend pushes suppression"), UE::MTF::AreTimeoutsSuppressed());
+			TEST_ASSERT_EQUAL_FLOAT(TEXT("Suspend pushes the scale unset, back to the baseline"), static_cast<float>(UE::MTF::GetEffectiveTimeoutScale()), static_cast<float>(BaselineScale));
+
+			ViewModel->SetSuspendTimeouts(false);
+			ViewModel->ResetAdvancedRunOptions();
+			ViewModel->PushAdvancedRunOptionOverrides();
+
+			TEST_ASSERT_EQUAL_FLOAT(TEXT("Reset pushes the scale back to unset"), static_cast<float>(UE::MTF::GetEffectiveTimeoutScale()), static_cast<float>(BaselineScale));
+
+			// Release undoes the push, so overrides scoped to one host never outlive it into runs that host never dispatched.
+			ViewModel->SetTimeoutScaleOverride(4.0);
+			ViewModel->PushAdvancedRunOptionOverrides();
+			TEST_REQUIRE_EQUAL_FLOAT(TEXT("The re-armed scale reaches the accessor before the release"), static_cast<float>(UE::MTF::GetEffectiveTimeoutScale()), 4.0f);
+
+			ViewModel->ReleaseAdvancedRunOptionOverrides();
+			TEST_ASSERT_EQUAL_FLOAT(TEXT("The release restores the baseline scale"), static_cast<float>(UE::MTF::GetEffectiveTimeoutScale()), static_cast<float>(BaselineScale));
+
+			// A viewmodel that never pushed holds no claim on the overrides, so its release must not disturb another pusher's armed state.
+			ViewModel->PushAdvancedRunOptionOverrides();
+			TEST_REQUIRE_EQUAL_FLOAT(TEXT("The pusher re-arms the scale"), static_cast<float>(UE::MTF::GetEffectiveTimeoutScale()), 4.0f);
+
+			const TSharedRef<FModularTestViewModel> BystanderViewModel = MakeShared<FModularTestViewModel>();
+			BystanderViewModel->ReleaseAdvancedRunOptionOverrides();
+			TEST_ASSERT_EQUAL_FLOAT(TEXT("A never-pushed viewmodel's release leaves the armed scale standing"), static_cast<float>(UE::MTF::GetEffectiveTimeoutScale()), 4.0f);
+
+			ViewModel->ReleaseAdvancedRunOptionOverrides();
 		});
 	});
 

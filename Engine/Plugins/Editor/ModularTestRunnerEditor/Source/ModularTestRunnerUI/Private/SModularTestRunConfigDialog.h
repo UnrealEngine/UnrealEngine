@@ -16,6 +16,14 @@ class ITableRow;
 class STableViewBase;
 template <typename ItemType> class SListView;
 
+// The env-recycle override is genuinely three-valued: leave it to each suite, force on, or force off.
+enum class EMTFEnvRecycleChoice : uint8
+{
+	SuiteDefault,
+	ForceOn,
+	ForceOff
+};
+
 class SModularTestRunConfigDialog : public SCompoundWidget
 {
 public:
@@ -62,6 +70,23 @@ private:
 	bool IsRunCountControlEnabled() const;
 	FText GetBackendControlToolTip() const;
 	FText GetRunCountControlToolTip() const;
+
+	MODULARTESTRUNNERUI_API ECheckBoxState GetTestDependenciesCheckState() const;
+	MODULARTESTRUNNERUI_API void OnTestDependenciesChanged(ECheckBoxState NewState);
+	MODULARTESTRUNNERUI_API ECheckBoxState GetSuspendTimeoutsCheckState() const;
+	MODULARTESTRUNNERUI_API void OnSuspendTimeoutsChanged(ECheckBoxState NewState);
+	MODULARTESTRUNNERUI_API ECheckBoxState GetTimeoutScaleEnabledCheckState() const;
+	MODULARTESTRUNNERUI_API void OnTimeoutScaleEnabledChanged(ECheckBoxState NewState);
+	MODULARTESTRUNNERUI_API double GetTimeoutScaleValue() const;
+	MODULARTESTRUNNERUI_API void OnTimeoutScaleChanged(double NewScale);
+	MODULARTESTRUNNERUI_API void OnTimeoutScaleCommitted(double NewScale, ETextCommit::Type CommitType);
+	MODULARTESTRUNNERUI_API EMTFEnvRecycleChoice GetRecycleEnvChoice() const;
+	MODULARTESTRUNNERUI_API void OnRecycleEnvChanged(EMTFEnvRecycleChoice NewChoice);
+	MODULARTESTRUNNERUI_API bool IsResetAdvancedEnabled() const;
+	MODULARTESTRUNNERUI_API FReply OnClickResetAdvanced();
+	bool IsAdvancedControlEnabled() const;
+	bool IsTimeoutScaleValueEnabled() const;
+	FText GetAdvancedControlToolTip(FText EnabledToolTip) const;
 	MODULARTESTRUNNERUI_API bool IsRunEnabled() const;
 	MODULARTESTRUNNERUI_API FText GetRunButtonText() const;
 	MODULARTESTRUNNERUI_API FText GetRunButtonToolTip() const;
@@ -70,6 +95,10 @@ private:
 
 	TSharedRef<SWidget> BuildBackendControl();
 	TSharedRef<SWidget> BuildRunCountControl();
+	TSharedRef<SWidget> BuildAdvancedHeader();
+	TSharedRef<SWidget> BuildAdvancedControls();
+	TSharedRef<SWidget> BuildTimeoutScaleControl();
+	TSharedRef<SWidget> BuildRecycleEnvControl();
 
 	TSharedPtr<FModularTestViewModel> ViewModel;
 
