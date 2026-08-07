@@ -4543,6 +4543,15 @@ dependencies.implementation('androidx.tracing:tracing:1.2.0')
 			// Initialize UPL contexts for each architecture enabled
 			UPL.SetGlobalContextVariable("AndroidPackageName", PackageName);
 			UPL.SetGlobalContextVariable("CookFlavor", CookFlavor);
+
+			// NDK location and host toolchain directory, so UPL files can reach prebuilt NDK libraries
+			string? NDKRoot = AndroidPlatformSDK.GetNDKRoot(Logger);
+			if (!String.IsNullOrEmpty(NDKRoot))
+			{
+				UPL.SetGlobalContextVariable("NDKRoot", NDKRoot.Replace("\\", "/", StringComparison.Ordinal));
+			}
+			UPL.SetGlobalContextVariable("HostPlatform", GetPlatformNDKHostName());
+
 			UPL.Init(Archs.Select(x => x.NativeArch), bForDistribution, EngineDirectory, IntermediateAndroidPath, ProjectDirectory, Configuration.ToString(), bSkipGradleBuild, bPerArchBuildDir: true, ArchRemapping: ArchRemapping);
 			
 
