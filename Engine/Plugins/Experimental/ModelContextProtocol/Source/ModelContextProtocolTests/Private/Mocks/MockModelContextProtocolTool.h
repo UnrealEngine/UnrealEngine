@@ -21,6 +21,36 @@ struct FMockModelContextProtocolTool : IModelContextProtocolTool
 	FModelContextProtocolToolRequestId LastRunAsyncRequestId;
 	FModelContextProtocolToolRequestId LastCancelledRequestId;
 
+	/** Parks the request in-flight so a test can cancel it while still active; only RunAsync stores a callback, so a request injected straight into ActiveRequests leaves CancelAsync nothing to drive. */
+	bool bDeferCompletion = false;
+
+	/** Exercises the tool that completes from inside CancelAsync and must hit HandleToolResult's already-cancelled bail rather than double-write; needs a real tools/call, since it only acts on a request whose RunAsync deferred. */
+	bool bCompleteOnCancel = false;
+
+	struct FDeferredCompletion
+	{
+		FModelContextProtocolToolRequestId RequestId;
+		TSharedPtr<FJsonObject> Params;
+		FResultCallback Completion;
+	};
+
+	/** Consumed slots are cleared rather than removed so indices stay stable and a slot never fires twice; the store is ordered, not a map, because a reissued id gives two invocations the same key. */
+	TArray<FDeferredCompletion> DeferredCompletions;
+
+	bool ShouldDefer() const { return bDeferCompletion || bCompleteOnCancel; }
+
+	/** Index counts deferred calls, not RunAsync calls; the callable and params are held locally so a re-entrant RunAsync that reallocates the array cannot destroy them mid-call. */
+	void CompleteDeferredByOrder(int32 Index)
+	{
+		if (DeferredCompletions.IsValidIndex(Index) && DeferredCompletions[Index].Completion)
+		{
+			const TSharedPtr<FJsonObject> Params = DeferredCompletions[Index].Params;
+			const FResultCallback Completion = MoveTemp(DeferredCompletions[Index].Completion);
+			DeferredCompletions[Index].Completion = nullptr;
+			Completion(Run(Params));
+		}
+	}
+
 	virtual FString GetName() const override { return Name; }
 	virtual FString GetDescription() const override { return Description; }
 	virtual TSharedPtr<FJsonObject> GetInputJsonSchema() const override { return InputSchema; }
@@ -41,6 +71,11 @@ struct FMockModelContextProtocolTool : IModelContextProtocolTool
 	{
 		bRunAsyncCalled = true;
 		LastRunAsyncRequestId = RequestId;
+		if (ShouldDefer())
+		{
+			DeferredCompletions.Add(FDeferredCompletion{RequestId, Params, OnComplete});
+			return;
+		}
 		IModelContextProtocolTool::RunAsync(RequestId, Params, OnComplete);
 	}
 
@@ -48,6 +83,23 @@ struct FMockModelContextProtocolTool : IModelContextProtocolTool
 	{
 		bCancelAsyncCalled = true;
 		LastCancelledRequestId = RequestId;
+
+		// Without bCompleteOnCancel this is an async cancel: the slot stays parked so a later CompleteDeferredByOrder can drive the stale completion the server must reject.
+		if (!bCompleteOnCancel)
+		{
+			return;
+		}
+		for (FDeferredCompletion& Slot : DeferredCompletions)
+		{
+			if (Slot.RequestId == RequestId && Slot.Completion)
+			{
+				const TSharedPtr<FJsonObject> Params = Slot.Params;
+				const FResultCallback Completion = MoveTemp(Slot.Completion);
+				Slot.Completion = nullptr;
+				Completion(Run(Params));
+				break;
+			}
+		}
 	}
 
 	/** Create a JSON Schema object describing simple tool parameters. */

@@ -31,8 +31,7 @@ void FModelContextProtocolServerScheduleToolsListChangedBroadcastTests::Define()
 
 	It("must not invoke EventStreamWrite synchronously; the write must happen on the next Tick", [this]()
 	{
-		FModelContextProtocolServer Server;
-
+		// Declared before the Server so it outlives the destructor's Stop(), which cancels the injected request and writes a terminating frame through the stored callback.
 		int32 SyncWrites = 0;
 		int32 TickedWrites = 0;
 		bool bTickPhase = false;
@@ -41,6 +40,8 @@ void FModelContextProtocolServerScheduleToolsListChangedBroadcastTests::Define()
 		{
 			if (bTickPhase) { ++TickedWrites; } else { ++SyncWrites; }
 		};
+
+		FModelContextProtocolServer Server;
 
 		FServerAccessor::AddInitializedSessionWithEventStream(Server, Spy);
 
@@ -330,6 +331,229 @@ void FModelContextProtocolServerGetUrlTests::Define()
 		Server->Start(TestPort, TestUrlPath);
 		const FString ExpectedUrl = FString::Printf(TEXT("http://127.0.0.1:%u%s"), TestPort, *TestUrlPath);
 		TestEqual("GetUrl() composes from GetPort() + GetUrlPath()", Server->GetUrl(), ExpectedUrl);
+	});
+}
+
+// ---------------------------------------------------------------------------
+// FModelContextProtocolServerSessionTeardownTests
+//
+// Teardown used to drop the session without notifying any active tool, leaking whatever external state those
+// tools held across RunAsync / CancelAsync.
+// ---------------------------------------------------------------------------
+
+BEGIN_DEFINE_SPEC(FModelContextProtocolServerSessionTeardownTests, "AIAssistant.ModelContextProtocol.Server.SessionTeardown", EAutomationTestFlags::ProductFilter | EAutomationTestFlags_ApplicationContextMask)
+END_DEFINE_SPEC(FModelContextProtocolServerSessionTeardownTests)
+
+void FModelContextProtocolServerSessionTeardownTests::Define()
+{
+	using namespace UE::ModelContextProtocol;
+
+	It("ProcessDeleteRequest cancels every active tool and removes the session", [this]()
+	{
+		FModelContextProtocolServer Server;
+
+		const TSharedPtr<FMockModelContextProtocolTool> MockTool = MakeShared<FMockModelContextProtocolTool>();
+		const FString SessionId = TEXT("delete-teardown-session");
+		const FModelContextProtocolToolRequestId InjectedRequestId = FServerAccessor::AddInitializedSessionWithTool(Server, SessionId, MockTool);
+
+		TestTrue("Session present before DELETE", FServerAccessor::HasSession(Server, SessionId));
+		TestFalse("CancelAsync not called before DELETE", MockTool->bCancelAsyncCalled);
+
+		FServerAccessor::ProcessDeleteRequestForSession(Server, SessionId);
+
+		TestTrue("CancelAsync fired on the bound tool", MockTool->bCancelAsyncCalled);
+		TestTrue("CancelAsync received the injected request id", MockTool->LastCancelledRequestId == InjectedRequestId);
+		TestFalse("Session removed after DELETE", FServerAccessor::HasSession(Server, SessionId));
+	});
+
+	It("Stop cancels every active tool across every session", [this]()
+	{
+		FModelContextProtocolServer Server;
+
+		const TSharedPtr<FMockModelContextProtocolTool> ToolA = MakeShared<FMockModelContextProtocolTool>();
+		const TSharedPtr<FMockModelContextProtocolTool> ToolB = MakeShared<FMockModelContextProtocolTool>();
+		const FModelContextProtocolToolRequestId InjectedRequestIdA = FServerAccessor::AddInitializedSessionWithTool(Server, TEXT("stop-session-a"), ToolA);
+		const FModelContextProtocolToolRequestId InjectedRequestIdB = FServerAccessor::AddInitializedSessionWithTool(Server, TEXT("stop-session-b"), ToolB);
+
+		TestFalse("ToolA CancelAsync not called before Stop", ToolA->bCancelAsyncCalled);
+		TestFalse("ToolB CancelAsync not called before Stop", ToolB->bCancelAsyncCalled);
+
+		FServerAccessor::StopServer(Server);
+
+		TestTrue("ToolA CancelAsync fired on Stop", ToolA->bCancelAsyncCalled);
+		TestTrue("ToolA received the correct request id", ToolA->LastCancelledRequestId == InjectedRequestIdA);
+		TestTrue("ToolB CancelAsync fired on Stop", ToolB->bCancelAsyncCalled);
+		TestTrue("ToolB received the correct request id", ToolB->LastCancelledRequestId == InjectedRequestIdB);
+	});
+
+	It("Unary async cancellation writes a JSON-RPC cancellation error so the client HTTP POST unblocks", [this]()
+	{
+		int32 CaptureCount = 0;
+		FString CapturedBody;
+		FString CapturedContentType;
+		EHttpServerResponseFlags CapturedFlags = EHttpServerResponseFlags::None;
+		FHttpResultCallback Spy = [&](TUniquePtr<FHttpServerResponse>&& Response)
+		{
+			++CaptureCount;
+			if (Response.IsValid())
+			{
+				// A bodyless terminator has an empty Body whose GetData() is null; only convert with bytes.
+				if (Response->Body.Num() > 0)
+				{
+					CapturedBody = FString(FUTF8ToTCHAR(reinterpret_cast<const ANSICHAR*>(Response->Body.GetData()), Response->Body.Num()));
+				}
+				CapturedFlags = Response->Flags;
+				if (const TArray<FString>* ContentTypeValues = Response->Headers.Find(TEXT("content-type")))
+				{
+					if (!ContentTypeValues->IsEmpty())
+					{
+						CapturedContentType = (*ContentTypeValues)[0];
+					}
+				}
+			}
+		};
+
+		FModelContextProtocolServer Server;
+
+		const TSharedPtr<FMockModelContextProtocolTool> MockTool = MakeShared<FMockModelContextProtocolTool>();
+		const FString SessionId = TEXT("unary-cancel-session");
+		FServerAccessor::AddInitializedSessionWithTool(Server, SessionId, MockTool, Spy);
+
+		FServerAccessor::ProcessDeleteRequestForSession(Server, SessionId);
+
+		TestEqual("OnComplete invoked exactly once for the unary async cancel", CaptureCount, 1);
+		TestTrue("Response body identifies as a JSON-RPC error", CapturedBody.Contains(TEXT("\"error\"")));
+		TestTrue("Response body carries the InternalError code", CapturedBody.Contains(TEXT("-32603")));
+		TestTrue("Response body identifies the cancellation reason", CapturedBody.Contains(TEXT("cancelled by the server")));
+		TestTrue("Content-Type is application/json", CapturedContentType.Contains(TEXT("application/json")));
+		TestFalse("Unary reply carries no streaming flags", EnumHasAnyFlags(CapturedFlags, EHttpServerResponseFlags::MultipleWriteStream | EHttpServerResponseFlags::HasAdditionalWrites | EHttpServerResponseFlags::SkipHeaderWrite));
+	});
+
+	It("Streaming async cancellation writes a final SSE frame carrying the cancellation error", [this]()
+	{
+		int32 CaptureCount = 0;
+		FString CapturedBody;
+		FString CapturedContentType;
+		EHttpServerResponseFlags CapturedFlags = EHttpServerResponseFlags::None;
+		FHttpResultCallback Spy = [&](TUniquePtr<FHttpServerResponse>&& Response)
+		{
+			++CaptureCount;
+			if (Response.IsValid())
+			{
+				// A bodyless terminator has an empty Body whose GetData() is null; only convert with bytes.
+				if (Response->Body.Num() > 0)
+				{
+					CapturedBody = FString(FUTF8ToTCHAR(reinterpret_cast<const ANSICHAR*>(Response->Body.GetData()), Response->Body.Num()));
+				}
+				CapturedFlags = Response->Flags;
+				if (const TArray<FString>* ContentTypeValues = Response->Headers.Find(TEXT("content-type")))
+				{
+					if (!ContentTypeValues->IsEmpty())
+					{
+						CapturedContentType = (*ContentTypeValues)[0];
+					}
+				}
+			}
+		};
+
+		FModelContextProtocolServer Server;
+
+		const TSharedPtr<FMockModelContextProtocolTool> MockTool = MakeShared<FMockModelContextProtocolTool>();
+		const FString SessionId = TEXT("streaming-cancel-session");
+		// Bind both channels to one spy, as production does by aliasing them on a streaming call: were the
+		// mutual exclusion in CancelActiveRequest regressed into two independent writes, this counts them.
+		FServerAccessor::AddInitializedSessionWithTool(Server, SessionId, MockTool, Spy, Spy);
+
+		FServerAccessor::ProcessDeleteRequestForSession(Server, SessionId);
+
+		TestEqual("Exactly one write across both channels for the streaming async cancel", CaptureCount, 1);
+		TestTrue("Final SSE frame is an event: message data frame", CapturedBody.Contains(TEXT("data:")));
+		TestTrue("Final SSE frame carries the InternalError code", CapturedBody.Contains(TEXT("-32603")));
+		TestTrue("Final SSE frame identifies the cancellation reason", CapturedBody.Contains(TEXT("cancelled by the server")));
+		TestTrue("Content-Type is text/event-stream", CapturedContentType.Contains(TEXT("text/event-stream")));
+		// No HasAdditionalWrites, so the engine emits the chunked terminator and the stream closes.
+		TestTrue("Final SSE frame has MultipleWriteStream", EnumHasAnyFlags(CapturedFlags, EHttpServerResponseFlags::MultipleWriteStream));
+		TestTrue("Final SSE frame has SkipHeaderWrite", EnumHasAnyFlags(CapturedFlags, EHttpServerResponseFlags::SkipHeaderWrite));
+		TestFalse("Final SSE frame does not request more writes", EnumHasAnyFlags(CapturedFlags, EHttpServerResponseFlags::HasAdditionalWrites));
+	});
+
+	It("Server-initiated teardown of a synchronously-completing tool writes exactly one cancellation terminator", [this]()
+	{
+		FModelContextProtocolServer Server;
+
+		const TSharedRef<FMockModelContextProtocolTool> MockTool = MakeShared<FMockModelContextProtocolTool>();
+		MockTool->bCompleteOnCancel = true;
+
+		// The double-write hazard: the synchronous completion re-enters HandleToolResult (bailing, since DELETE unregisters the session first and FindSession fails) while the primitive also writes the terminator.
+		const TArray<FCapturedResponse> Responses =
+			FServerAccessor::RunDeferredToolCallThenCancel(Server, MockTool, /*bWithProgressToken*/false, /*bCancelViaDelete*/true);
+
+		TestTrue("CancelAsync fired", MockTool->bCancelAsyncCalled);
+		TestEqual("Exactly one write despite the tool completing inside CancelAsync", Responses.Num(), 1);
+		if (Responses.Num() == 1)
+		{
+			TestTrue("The single write identifies the cancellation reason", Responses[0].Body.Contains(TEXT("cancelled by the server")));
+		}
+	});
+
+	It("Client-initiated notifications/cancelled closes the connection without a JSON-RPC response", [this]()
+	{
+		FModelContextProtocolServer Server;
+
+		const TSharedRef<FMockModelContextProtocolTool> MockTool = MakeShared<FMockModelContextProtocolTool>();
+		MockTool->bCompleteOnCancel = true;
+
+		// The same hazard on the client-cancel path, where the session stays registered so HandleToolResult bails on the removed entry instead, and the MCP spec allows only a bodyless terminator.
+		const TArray<FCapturedResponse> Responses =
+			FServerAccessor::RunDeferredToolCallThenCancel(Server, MockTool, /*bWithProgressToken*/false, /*bCancelViaDelete*/false);
+
+		TestTrue("CancelAsync fired", MockTool->bCancelAsyncCalled);
+		TestEqual("Exactly one transport terminator written", Responses.Num(), 1);
+		if (Responses.Num() == 1)
+		{
+			// The accessor leaves Body empty when the response has no bytes, so a double-write regression's payload fails here.
+			TestTrue("Terminator carries no JSON-RPC body", Responses[0].Body.IsEmpty());
+		}
+	});
+
+	It("Rejects reissue of a cancelled request id until its tool completes, then allows it", [this]()
+	{
+		FModelContextProtocolServer Server;
+
+		// No AddExpectedError here: the mid-drain rejection logs at Verbose, which the automation framework never captures.
+		const TSharedRef<FMockModelContextProtocolTool> MockTool = MakeShared<FMockModelContextProtocolTool>();
+		// The invocations must park in-flight so cancellation leaves the id draining and completions are driven late.
+		MockTool->bDeferCompletion = true;
+
+		// Reissued while draining it must be rejected, keeping CancelAsync unambiguous at the tool; reissued after the marker drains it must be accepted.
+		const FReissuedRequestIdRaceResult Result =
+			FServerAccessor::RunReissuedRequestIdRace(Server, MockTool, [&MockTool](int32 InvocationIndex)
+			{
+				MockTool->CompleteDeferredByOrder(InvocationIndex);
+			});
+
+		TestTrue("Reissue during drain is rejected with no new active entry", Result.bReissueDuringDrainRejected);
+		TestTrue("Reissue after the tool completes is accepted", Result.bReissueAfterDrainAccepted);
+		TestEqual("The cancelled connection is written only its terminator, not the stale late result", Result.FirstConnectionWrites, 1);
+	});
+
+	It("Does not answer a reissued request id with the cancelled invocation's result once the id is untracked", [this]()
+	{
+		FModelContextProtocolServer Server;
+
+		const TSharedRef<FMockModelContextProtocolTool> MockTool = MakeShared<FMockModelContextProtocolTool>();
+		MockTool->bDeferCompletion = true;
+
+		// Past the cap a cancelled id goes untracked, so two invocations coexist under one id and only the serial keeps the cancelled one's result from answering the new call.
+		const FUntrackedReissueStaleCompletionResult Result =
+			FServerAccessor::RunUntrackedReissueStaleCompletion(Server, MockTool, [&MockTool](int32 InvocationIndex)
+			{
+				MockTool->CompleteDeferredByOrder(InvocationIndex);
+			});
+
+		TestTrue("An untracked cancelled id can be reissued", Result.bReissueAccepted);
+		TestEqual("The cancelled invocation's late result is not written to the reissued call", Result.ReissuedWritesAfterStaleCompletion, 0);
+		TestEqual("The reissued call is answered by its own completion", Result.ReissuedWritesAfterOwnCompletion, 1);
 	});
 }
 

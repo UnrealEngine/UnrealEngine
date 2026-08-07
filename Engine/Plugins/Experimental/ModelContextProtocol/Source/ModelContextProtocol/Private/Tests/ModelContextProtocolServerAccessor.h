@@ -1,8 +1,13 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
+#if WITH_TESTS
+
+#include "ModelContextProtocolSession.h"
+
 #include "HttpResultCallback.h"
 #include "HttpServerResponse.h"
+#include "Templates/Function.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/UniquePtr.h"
 
@@ -11,13 +16,28 @@ struct IModelContextProtocolTool;
 
 namespace UE::ModelContextProtocol
 {
-	// One captured OnComplete write produced while servicing a tools/call. Records the fields the
-	// framing tests care about so assertions can run after the (synchronous) call returns.
+	// One captured write on a tool call's connection, recorded so assertions can run after the call returns.
 	struct FCapturedResponse
 	{
 		EHttpServerResponseFlags Flags = EHttpServerResponseFlags::None;
 		FString ContentType;
 		FString Body;
+	};
+
+	// Outcome of the reissued-request-id race; FirstConnectionWrites must be 1, the cancellation terminator alone.
+	struct FReissuedRequestIdRaceResult
+	{
+		int32 FirstConnectionWrites = 0;
+		bool bReissueDuringDrainRejected = false;
+		bool bReissueAfterDrainAccepted = false;
+	};
+
+	// Outcome of a stale completion landing after its id was reissued untracked, where only InvocationSerial separates the two invocations.
+	struct FUntrackedReissueStaleCompletionResult
+	{
+		bool bReissueAccepted = false;
+		int32 ReissuedWritesAfterStaleCompletion = 0;
+		int32 ReissuedWritesAfterOwnCompletion = 0;
 	};
 
 	// Test-only accessor for `FModelContextProtocolServer` privates. Friended by the production class.
@@ -26,8 +46,22 @@ namespace UE::ModelContextProtocol
 	class FServerAccessor
 	{
 	public:
-		// Inject one Initialized session that owns a single ActiveRequest whose EventStreamWrite is the given callback.
+		// The accessor never removes the session, so Server teardown drives StreamWrite: declare the Server after anything that callback captures.
 		static MODELCONTEXTPROTOCOL_API void AddInitializedSessionWithEventStream(FModelContextProtocolServer& Server, const FHttpResultCallback& StreamWrite);
+
+		// No RunAsync runs, so a tool relying on a stored completion has nothing to drive; cancellation writes through EventStreamWrite when set, otherwise OnComplete, and either may fire during teardown.
+		static MODELCONTEXTPROTOCOL_API FModelContextProtocolToolRequestId AddInitializedSessionWithTool(
+			FModelContextProtocolServer& Server,
+			const FString& SessionId,
+			const TSharedPtr<IModelContextProtocolTool>& Tool,
+			const FHttpResultCallback& OnComplete = FHttpResultCallback(),
+			const FHttpResultCallback& EventStreamWrite = FHttpResultCallback());
+
+		// The DELETE handler's own HTTP response is discarded; per-request cancellation writes still reach the stored callbacks.
+		static MODELCONTEXTPROTOCOL_API void ProcessDeleteRequestForSession(FModelContextProtocolServer& Server, const FString& SessionId);
+
+		// Drive Server.Stop(); exposed only to keep the privates-touching test surface on one entry point.
+		static MODELCONTEXTPROTOCOL_API void StopServer(FModelContextProtocolServer& Server);
 
 		// Drive the server's per-frame tick once.
 		static MODELCONTEXTPROTOCOL_API void Tick(FModelContextProtocolServer& Server, float DeltaTime);
@@ -35,14 +69,34 @@ namespace UE::ModelContextProtocol
 		// Peek whether a `tools/list_changed` broadcast is currently scheduled but not yet drained.
 		static MODELCONTEXTPROTOCOL_API bool IsBroadcastScheduled(const FModelContextProtocolServer& Server);
 
-		// Drive a single tools/call against an Initialized session and capture every response the server
-		// writes, in order. The tool runs synchronously (default RunAsync), so all writes have landed by
-		// the time this returns. When bWithProgressToken is true the call params carry a _meta.progressToken,
-		// selecting the streaming (text/event-stream) path; otherwise the single application/json path.
-		// RequestId is fixed to a string ("test-call") - sufficient for a single in-flight call.
+		// Peek whether the given session id is still in Server.Sessions. Reports membership only.
+		static MODELCONTEXTPROTOCOL_API bool HasSession(const FModelContextProtocolServer& Server, const FString& SessionId);
+
+		// Captures every response in order; the tool runs synchronously, so all writes have landed on return.
 		static MODELCONTEXTPROTOCOL_API TArray<FCapturedResponse> RunToolCallAndCaptureResponses(
 			FModelContextProtocolServer& Server,
 			const TSharedRef<IModelContextProtocolTool>& Tool,
 			bool bWithProgressToken);
+
+		// Streaming puts the stream-opening write at entry 0 and the cancellation frame last; unary yields only the cancellation write. Use a mock with bCompleteOnCancel to exercise the no-double-write bail.
+		static MODELCONTEXTPROTOCOL_API TArray<FCapturedResponse> RunDeferredToolCallThenCancel(
+			FModelContextProtocolServer& Server,
+			const TSharedRef<IModelContextProtocolTool>& Tool,
+			bool bWithProgressToken,
+			bool bCancelViaDelete = false);
+
+		// The id is reissued while draining (rejected) and again after CompleteInvocation(0) drains it (accepted, then driven by CompleteInvocation(1)); the tool must start with no deferred invocations, defer in RunAsync order, and not complete-on-cancel.
+		static MODELCONTEXTPROTOCOL_API FReissuedRequestIdRaceResult RunReissuedRequestIdRace(
+			FModelContextProtocolServer& Server,
+			const TSharedRef<IModelContextProtocolTool>& Tool,
+			const TFunctionRef<void(int32 InvocationIndex)>& CompleteInvocation);
+
+		// Empties the drain set after the cancel to stand in for the past-cap state, so the reissue is accepted; CompleteInvocation(0)'s stale result must not reach the reissued connection, which only CompleteInvocation(1) may answer. Tool preconditions match RunReissuedRequestIdRace.
+		static MODELCONTEXTPROTOCOL_API FUntrackedReissueStaleCompletionResult RunUntrackedReissueStaleCompletion(
+			FModelContextProtocolServer& Server,
+			const TSharedRef<IModelContextProtocolTool>& Tool,
+			const TFunctionRef<void(int32 InvocationIndex)>& CompleteInvocation);
 	};
 }
+
+#endif // WITH_TESTS

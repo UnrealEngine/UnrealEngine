@@ -103,6 +103,10 @@ struct IModelContextProtocolTool : TSharedFromThis<IModelContextProtocolTool>
 		OnComplete(Result);
 	}
 
+	/** Requests cancellation of the in-flight RunAsync call for RequestId. The tool must still eventually call
+	 * that call's OnComplete so the server can reclaim the id; the result is discarded either way, whether it
+	 * arrives late or synchronously from inside this call (which is allowed). RequestId is the client's JSON-RPC
+	 * id and is unique only within its session, so a tool must not key global state on it alone. */
 	virtual void CancelAsync(const FModelContextProtocolToolRequestId& RequestId) {}
 
 	/** Called by FModelContextProtocolToolCollection to allow tools to report UObject dependencies for reference tracking */

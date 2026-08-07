@@ -23,6 +23,9 @@ namespace UE::ModelContextProtocol::Private
 	static constexpr const TCHAR* McpSessionIdHeader = TEXT("Mcp-Session-Id");
 	static constexpr const TCHAR* McpProtocolVersionHeader = TEXT("Mcp-Protocol-Version");
 
+	/** Caps a session's `CancelledRequestsPendingCompletion`; only a client that never lets its cancelled tools complete can reach it. */
+	static constexpr int32 MaxCancelledRequestsPendingCompletionPerSession = 1024;
+
 	/** JSON-RPC method names dispatched by the server. Single source of truth referenced by ProcessJsonRpcCall and GetPostInitMethods. */
 	namespace Methods
 	{
@@ -75,7 +78,7 @@ namespace UE::ModelContextProtocol::Private
 		const TArray<FString>* OriginHeaders = Request.Headers.Find(TEXT("Origin"));
 		if (!OriginHeaders || OriginHeaders->IsEmpty())
 		{
-			// No Origin header — non-browser client, allow
+			// No Origin header: non-browser client, allow
 			return true;
 		}
 
@@ -209,6 +212,13 @@ namespace UE::ModelContextProtocol::Private
 		OnComplete(CreateJsonRpcErrorResponse(RequestId, static_cast<int32>(ErrorCode), ErrorMessage, ResponseCode));
 	}
 
+	// A rejection the client alone provokes and can retry: the JSON-RPC error carries the reason, so logging it at Error would let a client replaying request ids flood the log.
+	void CompleteWithClientRejection(const FHttpResultCallback& OnComplete, const TSharedPtr<FJsonValue>& RequestId, UE::ModelContextProtocol::Private::EJsonRpcErrorCode ErrorCode, const FString& ErrorMessage)
+	{
+		UE_LOGF(LogModelContextProtocol, Verbose, "%ls", *ErrorMessage);
+		OnComplete(CreateJsonRpcErrorResponse(RequestId, static_cast<int32>(ErrorCode), ErrorMessage, EHttpServerResponseCodes::BadRequest));
+	}
+
 	void CompleteWithResult(const FHttpResultCallback& OnComplete, const TSharedPtr<FJsonValue>& RequestId, const TSharedPtr<FJsonValue>& Result, const FString* SessionId = nullptr)
 	{
 		OnComplete(CreateJsonRpcResultResponse(RequestId, Result, SessionId));
@@ -278,6 +288,43 @@ namespace UE::ModelContextProtocol::Private
 	FUtf8String FormatSSEMessage(const FUtf8String& Message)
 	{
 		return UTF8TEXT("event: message\r\ndata: ") + Message + UTF8TEXT("\r\n\r\n");
+	}
+
+	TUniquePtr<FHttpServerResponse> CreateJsonRpcNoContentResponse()
+	{
+		// notifications/cancelled must complete the awaiting POST even though the spec forbids a response for the cancelled id.
+		TUniquePtr<FHttpServerResponse> Response = MakeUnique<FHttpServerResponse>();
+		Response->Code = EHttpServerResponseCodes::Ok;
+		return Response;
+	}
+
+	TUniquePtr<FHttpServerResponse> CreateEmptySSETerminator()
+	{
+		// The streaming counterpart: a final bodyless chunk closes the stream without a JSON-RPC message.
+		TUniquePtr<FHttpServerResponse> Response = FHttpServerResponse::Create(FUtf8String(), UE::ModelContextProtocol::ContentTypeEventStream);
+		EnumAddFlags(Response->Flags, EHttpServerResponseFlags::MultipleWriteStream | EHttpServerResponseFlags::SkipHeaderWrite);
+		return Response;
+	}
+
+	TUniquePtr<FHttpServerResponse> CreateJsonRpcErrorSSEFrame(const TSharedPtr<FJsonValue>& RequestId, int32 ErrorCode, const FString& ErrorMessage)
+	{
+		FJsonDomBuilder::FObject ErrorObject;
+		ErrorObject.Set(TEXT("code"), ErrorCode);
+		ErrorObject.Set(TEXT("message"), ErrorMessage);
+
+		FJsonDomBuilder::FObject ResponseObject;
+		ResponseObject.Set(TEXT("jsonrpc"), UE::ModelContextProtocol::JsonRpcVersion);
+		ResponseObject.Set(TEXT("id"), RequestId.IsValid() ? RequestId : MakeShared<FJsonValueNull>());
+		ResponseObject.Set(TEXT("error"), ErrorObject);
+
+		FUtf8String ResponseStr;
+		TSharedRef<TJsonWriter<UTF8CHAR, TCondensedJsonPrintPolicy<UTF8CHAR>>> JsonWriter = TJsonWriterFactory<UTF8CHAR, TCondensedJsonPrintPolicy<UTF8CHAR>>::Create(&ResponseStr);
+		FJsonSerializer::Serialize(ResponseObject.AsJsonObject(), JsonWriter);
+
+		TUniquePtr<FHttpServerResponse> Response = FHttpServerResponse::Create(FormatSSEMessage(ResponseStr), UE::ModelContextProtocol::ContentTypeEventStream);
+		// SkipHeaderWrite without HasAdditionalWrites makes the engine emit the chunked terminator after this frame, delineating end-of-message.
+		EnumAddFlags(Response->Flags, EHttpServerResponseFlags::MultipleWriteStream | EHttpServerResponseFlags::SkipHeaderWrite);
+		return Response;
 	}
 
 	TUniquePtr<FHttpServerResponse> CreateJsonRpcProgressResponse(const TSharedRef<FJsonValue>& ProgressToken, int32 Progress)
@@ -400,6 +447,7 @@ namespace UE::ModelContextProtocol::Private
 
 FModelContextProtocolServer::~FModelContextProtocolServer()
 {
+	// Resetting AliveGuard makes any late async completion bail before touching the destroyed server; Stop()'s own cancellation writes stay safe because CancelActiveRequest is static and the callbacks belong to the HTTP server module.
 	AliveGuard.Reset();
 	Stop();
 }
@@ -408,9 +456,69 @@ TSharedPtr<FModelContextProtocolSession> FModelContextProtocolServer::FindSessio
 {
 	const TSharedPtr<FModelContextProtocolSession>* SessionPtr = Sessions.FindByPredicate([&SessionId](const TSharedPtr<FModelContextProtocolSession>& Session)
 		{
-			return Session->ID == SessionId;
+			return Session.IsValid() && Session->ID == SessionId;
 		});
 	return SessionPtr ? *SessionPtr : nullptr;
+}
+
+void FModelContextProtocolServer::CancelActiveRequests(FModelContextProtocolSession& Session)
+{
+	if (Session.ActiveRequests.IsEmpty())
+	{
+		return;
+	}
+
+	UE_LOGF(LogModelContextProtocol, Log, "Session '%ls' teardown: cancelling %d active tool requests.",
+		*Session.ID, Session.ActiveRequests.Num());
+
+	// Snapshot the keys: each `CancelActiveRequest` removes its own entry, so iterating the live map would invalidate the iterator.
+	TArray<FModelContextProtocolToolRequestId> RequestIds;
+	Session.ActiveRequests.GenerateKeyArray(RequestIds);
+	for (const FModelContextProtocolToolRequestId& RequestId : RequestIds)
+	{
+		CancelActiveRequest(Session, RequestId);
+	}
+}
+
+void FModelContextProtocolServer::CancelActiveRequest(FModelContextProtocolSession& Session, FModelContextProtocolToolRequestId RequestId, bool bWriteCancelledResponse)
+{
+	// Remove the entry before `CancelAsync` so a tool completing synchronously from inside it re-enters `HandleToolResult`, finds nothing, and bails; this primitive then owns the single terminating write.
+	FModelContextProtocolToolContext Context;
+	if (!Session.ActiveRequests.RemoveAndCopyValue(RequestId, Context))
+	{
+		return;
+	}
+
+	if (Context.Tool.IsValid())
+	{
+		// Block reissue until the completion lands, keeping `CancelAsync` unambiguous at the tool. Only on the client-cancel path: teardown has already unregistered the session, so nothing can reissue the id and `HandleToolResult` would never find the session to drain it. Past the cap the id goes untracked and a reissue is admitted, costing only that ambiguity since `InvocationSerial` still bars misdelivery.
+		if (!bWriteCancelledResponse && Session.CancelledRequestsPendingCompletion.Num() < UE::ModelContextProtocol::Private::MaxCancelledRequestsPendingCompletionPerSession)
+		{
+			Session.CancelledRequestsPendingCompletion.Add(RequestId);
+		}
+		Context.Tool->CancelAsync(RequestId);
+	}
+
+	// InternalError (-32603) rather than a -32000..-32099 code: the SDKs assign ConnectionClosed/RequestTimeout in that range, so a client could misread a cancellation as a timeout.
+	if (Context.EventStreamWrite.IsSet())
+	{
+		Context.EventStreamWrite(bWriteCancelledResponse
+			? UE::ModelContextProtocol::Private::CreateJsonRpcErrorSSEFrame(
+				RequestId.RequestId,
+				static_cast<int32>(UE::ModelContextProtocol::Private::EJsonRpcErrorCode::InternalError),
+				TEXT("Tool request cancelled by the server."))
+			: UE::ModelContextProtocol::Private::CreateEmptySSETerminator());
+	}
+	else if (Context.OnComplete.IsSet())
+	{
+		Context.OnComplete(bWriteCancelledResponse
+			? UE::ModelContextProtocol::Private::CreateJsonRpcErrorResponse(
+				RequestId.RequestId,
+				static_cast<int32>(UE::ModelContextProtocol::Private::EJsonRpcErrorCode::InternalError),
+				TEXT("Tool request cancelled by the server."),
+				EHttpServerResponseCodes::Ok)
+			: UE::ModelContextProtocol::Private::CreateJsonRpcNoContentResponse());
+	}
 }
 
 void FModelContextProtocolServer::Start(uint32 Port, const FString& UrlPath)
@@ -456,11 +564,20 @@ void FModelContextProtocolServer::Start(uint32 Port, const FString& UrlPath)
 
 void FModelContextProtocolServer::Stop()
 {
-	for (const TSharedPtr<FModelContextProtocolSession>& Session : Sessions)
+	// Move `Sessions` out up front: cancellation drives tool code that can re-enter the server, and a re-entrant Stop must not double-emit RecordSessionEndEvent or free the array under this loop.
+	TArray<TSharedPtr<FModelContextProtocolSession>> SessionsToEnd = MoveTemp(Sessions);
+	for (const TSharedPtr<FModelContextProtocolSession>& Session : SessionsToEnd)
 	{
-		// Only emit SessionEnd for sessions that reached Initialized — SessionStart is emitted from
+		if (!Session.IsValid())
+		{
+			continue;
+		}
+
+		CancelActiveRequests(*Session);
+
+		// Only emit SessionEnd for sessions that reached Initialized; SessionStart is emitted from
 		// ProcessInitializedNotificationJsonRpcCall, so an Initializing session has no paired Start.
-		if (Session.IsValid() && Session->Status == EModelContextProtocolSessionStatus::Initialized)
+		if (Session->Status == EModelContextProtocolSessionStatus::Initialized)
 		{
 			UE::ModelContextProtocol::Analytics::RecordSessionEndEvent(Session->ID);
 		}
@@ -728,16 +845,8 @@ bool FModelContextProtocolServer::ProcessNotificationCancelledJsonRpcCall(const 
 
 	FModelContextProtocolToolRequestId ToolRequestId(CancelId.ToSharedRef());
 
-	if (const FModelContextProtocolToolContext* Context = Session->ActiveRequests.Find(ToolRequestId))
-	{
-		if (Context->Tool.IsValid())
-		{
-			Context->Tool->CancelAsync(ToolRequestId);
-		}
-
-		Session->ActiveRequests.Remove(ToolRequestId);
-	}
-	// else: request may have already finished, so not necessarily an error
+	// A request that already finished is a no-op, not an error, per MCP spec; only the notification is acked.
+	CancelActiveRequest(*Session, ToolRequestId, /*bWriteCancelledResponse*/false);
 
 	// Accept notification
 	UE::ModelContextProtocol::Private::CompleteWithResponseCode(OnComplete, EHttpServerResponseCodes::Accepted);
@@ -838,6 +947,18 @@ bool FModelContextProtocolServer::ProcessToolCallJsonRpcCall(const FHttpServerRe
 
 	FModelContextProtocolToolRequestId ToolRequestId(RequestId.ToSharedRef());
 
+	// A live duplicate would orphan the existing entry's callback and leak its POST; a reissue mid-drain would make `Tool->CancelAsync(RequestId)` ambiguous.
+	if (Session->ActiveRequests.Contains(ToolRequestId))
+	{
+		UE::ModelContextProtocol::Private::CompleteWithClientRejection(OnComplete, RequestId, UE::ModelContextProtocol::Private::EJsonRpcErrorCode::InvalidRequest, TEXT("A tools/call with this request id is already in flight for this session"));
+		return true;
+	}
+	if (Session->CancelledRequestsPendingCompletion.Contains(ToolRequestId))
+	{
+		UE::ModelContextProtocol::Private::CompleteWithClientRejection(OnComplete, RequestId, UE::ModelContextProtocol::Private::EJsonRpcErrorCode::InvalidRequest, TEXT("A tools/call with this request id was cancelled and is still completing; retry with a new request id"));
+		return true;
+	}
+
 	TSharedPtr<FJsonValue> ProgressToken;
 	const TSharedPtr<FJsonObject>* MetaParams = nullptr;
 	if (Params->TryGetObjectField(TEXT("_meta"), MetaParams))
@@ -859,7 +980,11 @@ bool FModelContextProtocolServer::ProcessToolCallJsonRpcCall(const FHttpServerRe
 	FModelContextProtocolToolContext& Context = Session->ActiveRequests.Add(ToolRequestId);
 	Context.Tool = Tool;
 	Context.ProgressToken = ProgressToken;
+	Context.OnComplete = OnComplete;
+	Context.InvocationSerial = ++Session->NextInvocationSerial;
 	Context.LastProgressSeconds = FPlatformTime::Seconds();
+
+	const uint64 InvocationSerial = Context.InvocationSerial;
 
 	const FString SessionId = Session->ID;
 
@@ -880,7 +1005,7 @@ bool FModelContextProtocolServer::ProcessToolCallJsonRpcCall(const FHttpServerRe
 	TWeakPtr<bool> WeakAlive = AliveGuard;
 	const double ToolCallStartTime = FPlatformTime::Seconds();
 	// Hop to the game thread only when needed; see `IModelContextProtocolTool::FResultCallback` for the contract. The synchronous game-thread path avoids a tick of latency.
-	auto HandleToolResult = [this, WeakAlive, RequestId, SessionId, ToolRequestId, ToolName, ToolCallStartTime, OnComplete, bUseStreaming](const FModelContextProtocolToolResult& Result)
+	auto HandleToolResult = [this, WeakAlive, RequestId, SessionId, ToolRequestId, InvocationSerial, ToolName, ToolCallStartTime, OnComplete, bUseStreaming](const FModelContextProtocolToolResult& Result)
 	{
 		checkf(IsInGameThread(), TEXT("MCP tool result handler must run on the game thread; see IModelContextProtocolTool::FResultCallback."));
 
@@ -895,10 +1020,15 @@ bool FModelContextProtocolServer::ProcessToolCallJsonRpcCall(const FHttpServerRe
 
 		TSharedPtr<FModelContextProtocolSession> Session = FindSession(SessionId);
 
-		if (!Session.IsValid() || !Session->ActiveRequests.Contains(ToolRequestId))
+		// Match the serial, not just the id: the entry may belong to a later invocation that reused it.
+		const FModelContextProtocolToolContext* ActiveContext = Session.IsValid() ? Session->ActiveRequests.Find(ToolRequestId) : nullptr;
+		if (ActiveContext == nullptr || ActiveContext->InvocationSerial != InvocationSerial)
 		{
-			// Request was cancelled or session was destroyed — silently discard per MCP spec.
-			// Skip analytics too: a cancelled request should not report a Success/Error outcome.
+			// Cancelled, superseded, or session destroyed: discard silently, and drain the marker so the id can be reissued.
+			if (Session.IsValid())
+			{
+				Session->CancelledRequestsPendingCompletion.Remove(ToolRequestId);
+			}
 			return;
 		}
 
@@ -1148,10 +1278,16 @@ bool FModelContextProtocolServer::ProcessDeleteRequest(const FHttpServerRequest&
 		const TSharedPtr<FModelContextProtocolSession> Session = FindSession(SessionId);
 		const bool bWasInitialized = Session.IsValid() && Session->Status == EModelContextProtocolSessionStatus::Initialized;
 
+		// Unregister before cancelling, as `Stop` does: a request re-entrantly registered on a still-findable session would be dropped uncancelled by the removal.
 		const int32 RemovedCount = Sessions.RemoveAll([&SessionId](const TSharedPtr<FModelContextProtocolSession>& InSession)
 			{
 				return InSession.IsValid() && (InSession->ID == SessionId);
 			});
+
+		if (Session.IsValid())
+		{
+			CancelActiveRequests(*Session);
+		}
 
 		if (RemovedCount > 0)
 		{
