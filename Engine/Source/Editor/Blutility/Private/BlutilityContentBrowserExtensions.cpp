@@ -181,7 +181,7 @@ void FBlutilityContentBrowserExtensions::RegisterMenus()
 						EditorErrors.NewPage(LOCTEXT("ScriptedActions", "Scripted Actions"));
 						TSharedRef<FTokenizedMessage> ErrorMessage = EditorErrors.Error();
 						ErrorMessage->AddToken(FAssetNameToken::Create(BlutilityAssetData.GetObjectPathString(), FText::FromString(BlutilityAssetData.GetObjectPathString())));
-						ErrorMessage->AddToken(FTextToken::Create(LOCTEXT("NeedsToBeUpdated", "needs to be re-saved and possibly upgraded.")));
+						ErrorMessage->AddToken(FTextToken::Create(LOCTEXT("NeedsToBeUpdated", "was saved at an older asset action API version. Please perform any required API upgrades and re-save the asset.")));
 					}
 				}
 			};
