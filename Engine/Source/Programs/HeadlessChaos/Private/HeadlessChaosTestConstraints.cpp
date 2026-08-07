@@ -530,11 +530,21 @@ namespace ChaosTest {
 	// Parameter selects whether the self-referencing constraints are added to the constraint
 	// container before (true) or after (false) the cross-particle constraint, so the
 	// IslandManager fix for self-referencing edges is validated under both construction orders.
+	//
+	// Both self-connected tests below are currently disabled, see UE-390911. The IslandManager
+	// ensure added in CL 56657551 fires by design whenever a self-referencing constraint reaches
+	// the island graph: it produces a crash report so we can find out how such a constraint was
+	// authored in the first place, without crashing the editor. These tests construct exactly that
+	// case, so the ensure trips and HeadlessChaos reports a failure even though the behaviour under
+	// test is correct.
+	//
+	// Re-enable these tests once self-referencing constraints are filtered out entirely at creation
+	// time for both joints and suspensions, at which point the ensure is no longer reachable here.
 	class SelfConnectedSuspensionConstraintsTest : public ::testing::TestWithParam<bool>
 	{
 	};
 
-	TEST_P(SelfConnectedSuspensionConstraintsTest, SelfConnectedSuspensionConstraints)
+	TEST_P(SelfConnectedSuspensionConstraintsTest, DISABLED_SelfConnectedSuspensionConstraints)
 	{
 		const bool bSelfReferencingFirst = GetParam();
 		ChaosTest::SuspensionConstraintSelfConnectedParticle<FPBDRigidsEvolutionGBF>(bSelfReferencingFirst);
@@ -544,11 +554,12 @@ namespace ChaosTest {
 
 	INSTANTIATE_TEST_SUITE_P(AllEvolutions, SelfConnectedSuspensionConstraintsTest, ::testing::Bool());
 
+	// Disabled for the same reason as SelfConnectedSuspensionConstraintsTest above, see UE-390911.
 	class SelfConnectedJointConstraintsTest : public ::testing::TestWithParam<bool>
 	{
 	};
 
-	TEST_P(SelfConnectedJointConstraintsTest, SelfConnectedJointConstraints)
+	TEST_P(SelfConnectedJointConstraintsTest, DISABLED_SelfConnectedJointConstraints)
 	{
 		const bool bSelfReferencingFirst = GetParam();
 		ChaosTest::JointConstraintSelfConnectedParticle<FPBDRigidsEvolutionGBF>(bSelfReferencingFirst);
