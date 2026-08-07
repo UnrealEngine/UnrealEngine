@@ -98,7 +98,7 @@ bool FAutoRTFMConfigAccessTrackingTest::RunTest(const FString& Parameters)
 
 	auto GetSubscriberCount = []() -> int32
 	{
-		return Private::ConfigValueReadCallbackQuantity.load(std::memory_order_acquire);
+		return UE::ConfigAccessTracking::Private::ConfigValueReadCallbackQuantity.load(std::memory_order_acquire);
 	};
 
 	// A read lock that OnConfigValueRead failed to release does not block further reads, only the write lock
