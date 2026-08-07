@@ -13,6 +13,10 @@ TEST_CASE("OpenWrapper")
 		{
 			REQUIRE(!AutoRTFM::IsClosed());
 		}
+		FObject(int)
+		{
+			REQUIRE(!AutoRTFM::IsClosed());
+		}
 		FObject(const FObject&)
 		{
 			REQUIRE(!AutoRTFM::IsClosed());
@@ -40,9 +44,11 @@ TEST_CASE("OpenWrapper")
 	FObject Object;
 	AutoRTFM::Testing::Commit([&]
 	{
-		AutoRTFM::TOpenWrapper WrapperA{Object};
-		AutoRTFM::TOpenWrapper WrapperB{std::move(WrapperA)};
-		AutoRTFM::TOpenWrapper WrapperC = WrapperB;
-		AutoRTFM::TOpenWrapper WrapperD = std::move(WrapperC);
+		AutoRTFM::TOpenWrapper<FObject> WrapperA;
+		AutoRTFM::TOpenWrapper WrapperB{Object};
+		AutoRTFM::TOpenWrapper WrapperC{42};
+		AutoRTFM::TOpenWrapper WrapperD{std::move(WrapperA)};
+		AutoRTFM::TOpenWrapper WrapperE = WrapperA;
+		AutoRTFM::TOpenWrapper WrapperF = std::move(WrapperA);
 	});
 }

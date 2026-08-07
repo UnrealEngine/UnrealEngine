@@ -3,6 +3,7 @@
 #pragma once
 
 #include "AutoRTFM.h"
+#include <type_traits>
 #include <utility>
 
 namespace AutoRTFM
@@ -28,6 +29,16 @@ class AUTORTFM_OPEN TOpenWrapper final
 {
 public:
 	ObjectType Object;
+
+	// Constructs the wrapped object in place from Args. This is constrained so
+	// that it never takes part in copying or moving a TOpenWrapper, which would
+	// otherwise be a better match than the copy and move constructors below and
+	// would try to construct the wrapped object from a wrapper.
+	template <typename... ARGS,
+		typename = std::enable_if_t<!(sizeof...(ARGS) == 1 && (std::is_same_v<TOpenWrapper, std::decay_t<ARGS>> && ...))>>
+	TOpenWrapper(ARGS&&... Args) : Object{std::forward<ARGS>(Args)...}
+	{
+	}
 
 	TOpenWrapper(const TOpenWrapper&) = default;
 	TOpenWrapper(TOpenWrapper&&) = default;
