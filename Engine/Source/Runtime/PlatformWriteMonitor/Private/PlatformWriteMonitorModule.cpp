@@ -398,7 +398,16 @@ IPlatformWriteMonitorModule::FWritePermission FPlatformWriteMonitorModule::TryBe
 	IPlatformWriteMonitorProvider* Provider = GetProvider();
 	const uint32 EstimatedOps = Provider ? Provider->EstimateOpsForWrite(MaxBytes) : 1;
 
-	const FPlatformWriteInfo Info  = GetLatestWriteInfo();
+	FPlatformWriteInfo Info = GetLatestWriteInfo();
+	if (State->Config.FixedWriteRate != MAX_uint64)
+	{
+		Info.AdvisedWriteRate = State->Config.FixedWriteRate;
+		Info.MaxWriteRate = Info.AdvisedWriteRate;
+	}
+	if (State->Config.FixedOpsRate != MAX_uint32)
+	{
+		Info.AdvisedOpsRate = State->Config.FixedOpsRate;
+	}
 	const bool bUnthrottled        = State->Urgency == EWriteUrgency::Unthrottled; // only the ops limit is honored but write rate is ignored. hard byte limits are still applied
 	const bool bByteLimited        = Info.ByteLimit > 0;
 	const bool bOpsLimited         = Info.OpsLimit > 0;

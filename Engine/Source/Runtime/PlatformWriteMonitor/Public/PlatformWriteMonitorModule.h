@@ -41,7 +41,11 @@ public:
 
 	struct FSubscriberConfig
 	{
-		// nothing yet - future-proofing
+		// Throttle this subscriber to this write rate instead of the provider's live advised rate, in bytes/sec. Only affects this subscriber. MAX_uint64 = use the live rate.
+		uint64 FixedWriteRate = MAX_uint64;
+
+		// Throttle this subscriber to this ops rate instead of the provider's live advised rate, in ops/min. Only affects this subscriber. MAX_uint32 = use the live rate.
+		uint32 FixedOpsRate = MAX_uint32;
 	};
 
 	struct FWritePermission

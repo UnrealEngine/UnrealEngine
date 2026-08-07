@@ -242,16 +242,33 @@ FPlatformWriteMonitorGovernor::FPlatformWriteMonitorGovernor()
 	bool bUsePlatformWriteIad = true;
 	GConfig->GetBool(TEXT("OnDemandInstall"), TEXT("PlatformWriteGov.Iad.Enabled"), bUsePlatformWriteIad, GEngineIni);
 
+	// reads the optional per-subscriber PlatformWriteGov.<SubscriberName>.Fixed* ini overrides into Config
+	auto ReadSubscriberConfig = [](const TCHAR* SubscriberName, IPlatformWriteMonitorModule::FSubscriberConfig& Config)
+	{
+		float FixedWriteRateMiBPerSec = 0.0f;
+		if (GConfig->GetFloat(TEXT("OnDemandInstall"), *FString::Printf(TEXT("PlatformWriteGov.%s.FixedWriteRateMiBPerSec"), SubscriberName), FixedWriteRateMiBPerSec, GEngineIni) && FixedWriteRateMiBPerSec > 0.0f)
+		{
+			Config.FixedWriteRate = uint64(double(FixedWriteRateMiBPerSec) * 1024.0 * 1024.0);
+		}
+
+		int32 FixedOpsRatePerMin = 0;
+		if (GConfig->GetInt(TEXT("OnDemandInstall"), *FString::Printf(TEXT("PlatformWriteGov.%s.FixedOpsRatePerMin"), SubscriberName), FixedOpsRatePerMin, GEngineIni) && FixedOpsRatePerMin > 0)
+		{
+			Config.FixedOpsRate = uint32(FixedOpsRatePerMin);
+		}
+	};
 
 	if (bUsePlatformWriteIas)
 	{
 		IPlatformWriteMonitorModule::FSubscriberConfig IasConfig;
+		ReadSubscriberConfig(TEXT("Ias"), IasConfig);
 		IasHandle = WriteMonitor.RegisterWriteSubscriber(TEXT("IAS"), IasConfig);
 	}
 
 	if (bUsePlatformWriteIad)
 	{
 		IPlatformWriteMonitorModule::FSubscriberConfig IadConfig;
+		ReadSubscriberConfig(TEXT("Iad"), IadConfig);
 		IadHandle = WriteMonitor.RegisterWriteSubscriber(TEXT("IAD"), IadConfig);
 	}
 }
