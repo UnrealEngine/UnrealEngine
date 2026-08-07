@@ -1,0 +1,10 @@
+<Solution>
+  <Folder Name="/Solution Items/">
+    <File Path=".p4ignore.txt" />
+    <File Path="README" />
+    <File Path="ReleaseNotes.txt" />
+    <File Path="UpdateInstructions.txt" />
+  </Folder>
+  <Project Path="Unreal.TestAdapter/Unreal.TestAdapter.csproj" Id="2571af3d-afee-4a45-b612-2795d5a5fe6b" />
+  <Project Path="UnrealVS/UnrealVS.csproj" Id="706654cd-5918-429f-970a-011916302127" />
+</Solution>

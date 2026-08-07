@@ -1,0 +1,13 @@
+<Solution>
+  <Configurations>
+    <BuildType Name="Analyze" />
+    <BuildType Name="Debug" />
+    <BuildType Name="Development" />
+    <BuildType Name="Release" />
+  </Configurations>
+  <Folder Name="/Shared/">
+    <Project Path="../../Source/Programs/Shared/EpicGames.Core/EpicGames.Core.csproj" />
+    <Project Path="../../Source/Programs/Shared/EpicGames.Perforce/EpicGames.Perforce.csproj" />
+  </Folder>
+  <Project Path="P4VUtils.csproj" />
+</Solution>

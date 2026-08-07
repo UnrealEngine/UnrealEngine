@@ -1,0 +1,36 @@
+<Solution>
+  <Configurations>
+    <BuildType Name="Analyze" />
+    <BuildType Name="Debug" />
+    <BuildType Name="Development" />
+    <BuildType Name="Release" />
+  </Configurations>
+  <Folder Name="/Shared/">
+    <Project Path="../../Shared/EpicGames.Box/EpicGames.Box.csproj">
+      <BuildType Solution="Analyze|*" Project="Debug" />
+    </Project>
+    <Project Path="../../Shared/EpicGames.Build/EpicGames.Build.csproj" />
+    <Project Path="../../Shared/EpicGames.Core/EpicGames.Core.csproj" />
+    <Project Path="../../Shared/EpicGames.Horde/EpicGames.Horde.csproj" />
+    <Project Path="../../Shared/EpicGames.IoHash/EpicGames.IoHash.csproj">
+      <BuildType Solution="Analyze|*" Project="Debug" />
+    </Project>
+    <Project Path="../../Shared/EpicGames.MsBuild/EpicGames.MsBuild.csproj">
+      <BuildType Solution="Analyze|*" Project="Debug" />
+    </Project>
+    <Project Path="../../Shared/EpicGames.OIDC/EpicGames.OIDC.csproj">
+      <BuildType Solution="Analyze|*" Project="Debug" />
+    </Project>
+    <Project Path="../../Shared/EpicGames.Serialization/EpicGames.Serialization.csproj" />
+    <Project Path="../../Shared/EpicGames.UHT/EpicGames.UHT.csproj">
+      <BuildType Solution="Analyze|*" Project="Debug" />
+    </Project>
+    <Project Path="../../UnrealBuildTool/UnrealBuildTool.csproj">
+      <BuildType Solution="Release|*" Project="Debug" />
+    </Project>
+  </Folder>
+  <Project Path="CompileTimeAnalyzer/CompileTimeAnalyzer.csproj">
+    <BuildType Solution="Analyze|*" Project="Release" />
+    <BuildType Solution="Development|*" Project="Release" />
+  </Project>
+</Solution>

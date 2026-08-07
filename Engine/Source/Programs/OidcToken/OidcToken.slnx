@@ -1,0 +1,5 @@
+<Solution>
+  <Project Path="../Shared/EpicGames.OIDC/EpicGames.OIDC.csproj" />
+  <Project Path="OidcToken.csproj" />
+  <Project Path="OidcToken.Tests/OidcToken.Tests.csproj" />
+</Solution>
