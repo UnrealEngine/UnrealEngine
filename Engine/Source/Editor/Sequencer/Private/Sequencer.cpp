@@ -4812,6 +4812,7 @@ void FSequencer::AddReferencedObjects( FReferenceCollector& Collector )
 {
 	Collector.AddReferencedObject( CompiledDataManager );
 	Collector.AddReferencedObject( Settings );
+	Collector.AddReferencedObject( TracksSettings );
 	if (TimeUndoRedoHandler.UndoRedoProxy)
 	{
 		Collector.AddReferencedObject(TimeUndoRedoHandler.UndoRedoProxy);
