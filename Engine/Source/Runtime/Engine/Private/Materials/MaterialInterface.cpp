@@ -700,7 +700,7 @@ FMaterialRelevance UMaterialInterface::GetRelevance_Internal(const UMaterial* Ma
 	{
 		// Add the Substrate shading model to the ShadingModelMask so that we detect on mobile that is it not only DefaultLit material in the scene.
 		// So that the base pass write the correct stencil values for the toon shading model to be schedule during the "all shading models" pass.
-		MaterialRelevance.ShadingModelMask |= EMaterialShadingModel::MSM_Strata;
+		MaterialRelevance.ShadingModelMask |= FMaterialShadingModelField(EMaterialShadingModel::MSM_Strata).GetShadingModelField();
 	}
 
 	MaterialRelevance.CustomDepthStencilUsageMask = MaterialResource->GetCustomDepthStencilUsageMask_GameThread();
