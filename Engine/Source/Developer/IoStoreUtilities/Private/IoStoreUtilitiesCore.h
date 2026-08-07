@@ -280,7 +280,17 @@ struct FContainerTargetFile
 	uint64						SourceSize = 0;
 	uint64						IdealOrder = 0;
 	FIoChunkId					ChunkId;
-	FIoHash						ChunkHash;
+	/**
+	 * Identifies the inputs the chunk is built from, used to look it up in the reference chunk
+	 * database and the compression DDC. For a chunk assembled or patched after cooking this is
+	 * derived from the pieces it is built out of rather than being the hash of any single one.
+	 */
+	FIoHash						SourceHash;
+	/**
+	 * Hash of the payload the chunk will be written from. Only set when the cooked source data is
+	 * written through unchanged, otherwise the writer hashes the assembled result once it has it.
+	 */
+	FIoHash						IoChunkHash;
 	FBulkDataCookedIndex		BulkDataCookedIndex;
 	TArray<uint8>				PackageHeaderData;
 	EContainerChunkType			ChunkType;
@@ -290,7 +300,7 @@ struct FContainerTargetFile
 	TArray<FFileRegion>			FileRegions;
 	/** Can contain updated bulkdata properties created during chunk assigner which need to be patched into the final output. */
 	TArray<FBulkDataMapEntry>	BulkDataMap;
-	/** Describes where to read the source data if it is spread out in one or more IoChunks and cannot be found via the CHunkId. */
+	/** Describes where to read the source data if it is spread out in one or more IoChunks and cannot be found via the ChunkId. */
 	TArray<FBulkDataSegment>	BulkDataSegments;
 };
 

@@ -105,7 +105,12 @@ public:
 				return TArrayView<const FFileRegion>();
 			}
 
-			virtual const FIoHash* GetChunkHash() override
+			virtual const FIoHash* GetSourceHash() override
+			{
+				return nullptr;
+			}
+
+			virtual const FIoHash* GetIoChunkHash() override
 			{
 				return nullptr;
 			}

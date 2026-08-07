@@ -33,6 +33,7 @@ enum class EIoStoreTocVersion : uint8
 	OnDemandMetaData,
 	RemovedOnDemandMetaData,
 	ReplaceIoChunkHashWithIoHash,
+	AddedSourceHashes,
 	LatestPlusOne,
 	Latest = LatestPlusOne - 1
 };
@@ -65,7 +66,7 @@ struct FIoStoreTocHeader
 	uint32	TocChunkPerfectHashSeedsCount = 0;
 	uint64	PartitionSize = 0;
 	uint32	TocChunksWithoutPerfectHashCount = 0;
-	uint32	Reserved7 = 0;
+	uint32	TocSourceHashCount = 0;
 	uint64	Reserved8[5] = { 0 };
 
 	void MakeMagic()
@@ -83,7 +84,9 @@ enum class FIoStoreTocEntryMetaFlags : uint8
 {
 	None,
 	Compressed		= (1 << 0),
-	MemoryMapped	= (1 << 1)
+	MemoryMapped	= (1 << 1),
+	/** The chunk has a source hash that differs from its IoChunkHash, held in the TOC source hash table. */
+	HasSourceHash	= (1 << 2)
 };
 
 ENUM_CLASS_FLAGS(FIoStoreTocEntryMetaFlags);
@@ -93,10 +96,32 @@ ENUM_CLASS_FLAGS(FIoStoreTocEntryMetaFlags);
  */
 struct FIoStoreTocEntryMeta
 {
-	// Source data hash (i.e. not the on disk data)
-	FIoHash ChunkHash;
+	/**
+	 * Hash of the chunk payload as the container logically holds it, taken after any post cook
+	 * assembly or bulk data map patching but before compression and encryption. This is neither
+	 * the hash of the bytes on disk nor, for assembled chunks, the hash of the cooked source.
+	 */
+	FIoHash IoChunkHash;
 	FIoStoreTocEntryMetaFlags Flags = FIoStoreTocEntryMetaFlags::None;
 	uint8 Pad[3] = { 0 };
+};
+
+/**
+ * Associates a TOC entry with a source hash that differs from its FIoStoreTocEntryMeta::IoChunkHash.
+ *
+ * A source hash identifies the inputs a chunk was built from rather than the payload itself, and is
+ * what the reference chunk database and the compression DDC key are looked up by. Only chunks
+ * assembled or patched after cooking need one, so this table is sparse and sorted by ChunkId, holding
+ * an entry for exactly the chunks flagged with FIoStoreTocEntryMetaFlags::HasSourceHash.
+ *
+ * Keyed by chunk id rather than TOC entry index so nothing that reorders entries can invalidate it.
+ * A stale index would silently resolve to another chunk's source hash, which could let data built
+ * from different inputs be reused.
+ */
+struct FIoStoreTocSourceHashEntry
+{
+	FIoChunkId ChunkId;
+	FIoHash SourceHash;
 };
 
 /**
@@ -266,6 +291,7 @@ struct FIoStoreTocResourceView
 	TConstArrayView<uint8> DirectoryIndexBuffer;
 	TConstArrayView<FIoStoreTocEntryMeta> ChunkMetas;
 	TArray<FIoStoreTocEntryMeta> LegacyChunkMetas; // For Version < EIoStoreTocVersion::ReplaceIoChunkHashWithIoHash otherwise empty
+	TConstArrayView<FIoStoreTocSourceHashEntry> SourceHashes;
 
 	[[nodiscard]] CORE_API static FIoStatus Read(const TCHAR* TocFilePath, EIoStoreTocReadOptions ReadOptions, FIoStoreTocResourceView& OutTocResource, FIoStoreTocResourceStorage& OutTocResourceStorage);
 	[[nodiscard]] CORE_API FIoStoreTocChunkInfo GetTocChunkInfo(int32 TocEntryIndex) const;
@@ -299,6 +325,8 @@ struct FIoStoreTocResource
 	TArray<uint8> DirectoryIndexBuffer; 
 
 	TArray<FIoStoreTocEntryMeta> ChunkMetas;
+
+	TArray<FIoStoreTocSourceHashEntry> SourceHashes;
 
 	[[nodiscard]] CORE_API FIoStoreTocChunkInfo GetTocChunkInfo(int32 TocEntryIndex) const;
 

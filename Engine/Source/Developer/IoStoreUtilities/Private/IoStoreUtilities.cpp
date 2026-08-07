@@ -165,7 +165,8 @@ public:
 	struct FRequestedChunkInfo
 	{
 		FIoChunkId Id;
-		FIoHash ChunkHash;
+		/** The hash the chunk was looked up by, which identifies its inputs rather than its payload. */
+		FIoHash SourceHash;
 	};
 
 	TArray<TUniquePtr<FIoStoreReader>> Readers;
@@ -373,7 +374,7 @@ public:
 
 	// Returns whether we expect to be able to load the chunk from the reference chunk database.
 	// This can be called from any thread, though in the presence of existing hashes it's single threaded.
-	virtual bool ChunkExists(const FIoContainerId& InContainerId, const FIoHash& InChunkHash, const FIoChunkId& InChunkId, int32& OutNumChunkBlocks)
+	virtual bool ChunkExists(const FIoContainerId& InContainerId, const FIoHash& InSourceHash, const FIoChunkId& InChunkId, int32& OutNumChunkBlocks, FIoHash& OutIoChunkHash)
 	{
 		if (!bValid)
 		{
@@ -384,7 +385,7 @@ public:
 		uint8 ChunkType = (uint8)InChunkId.GetChunkType();
 
 		FRequestedChunkInfo RCI;
-		RCI.ChunkHash = InChunkHash;
+		RCI.SourceHash = InSourceHash;
 		RCI.Id = InChunkId;
 
 		TUniquePtr<FReaderChunks>* ReaderChunksPtr = ChunkDatabase.Find(InContainerId);
@@ -433,7 +434,7 @@ public:
 
 		// We have the chunk - does the hash match?
 		const FIoStoreTocChunkInfo& ChunkInfo = ReaderChunks->ChunkInfos[*ChunkIndex];
-		if (ChunkInfo.ChunkHash != InChunkHash)
+		if (ChunkInfo.SourceHash != InSourceHash)
 		{
 			// Chunk exists, but it's changed.
 			ReaderChunks->ChangedCountByType[ChunkType].fetch_add(1, std::memory_order_relaxed);
@@ -441,7 +442,7 @@ public:
 
 			// This should be safe because chunk ids are unique within a container,
 			// so we are the only ones poking at this index.
-			ReaderChunks->ChangedChunkHashes[*ChunkIndex] = MoveTemp(RCI.ChunkHash);
+			ReaderChunks->ChangedChunkHashes[*ChunkIndex] = MoveTemp(RCI.SourceHash);
 			return false;
 		}
 
@@ -449,13 +450,18 @@ public:
 		MatchCount.fetch_add(1, std::memory_order_relaxed);
 		ReaderChunks->UsedChunksByType[ChunkType].fetch_add(1, std::memory_order_relaxed);
 		OutNumChunkBlocks = IntCastChecked<int32>(ChunkInfo.NumCompressedBlocks);
+
+		// A match guarantees the same decompressed bits, so the reference chunk's payload hash also
+		// describes the chunk being written.
+		OutIoChunkHash = ChunkInfo.IoChunkHash;
+
 		return true;
 	}
 
 
 	// This function was not written to be thread safe as it's only ever called from
 	// the iostore begindispatch thread (i.e. is not async)
-	virtual UE::Tasks::FTask RetrieveChunk(const FIoContainerId& InContainerId, const FIoHash& InChunkHash, const FIoChunkId& InChunkId, TUniqueFunction<void(TIoStatusOr<FIoStoreCompressedReadResult>)> InCompleteCallback)
+	virtual UE::Tasks::FTask RetrieveChunk(const FIoContainerId& InContainerId, const FIoChunkId& InChunkId, TUniqueFunction<void(TIoStatusOr<FIoStoreCompressedReadResult>)> InCompleteCallback)
 	{
 		if (!bValid)
 		{
@@ -1013,7 +1019,7 @@ public:
 				Info.OffsetOnDisk,
 				Info.Size,
 				Info.CompressedSize,
-				*LexToString(Info.ChunkHash),
+				*LexToString(Info.IoChunkHash),
 				*LexToString(Info.ChunkType),
 				*ClassType,
 				*PakChunk,
@@ -2067,8 +2073,9 @@ static void InitializeContainerTargetsAndPackages(
 					UE_LOGF(LogIoStore, Warning, "Bulk file not found in manifest: '%ls'", *SourceFile.NormalizedPath);
 					return false;
 				}
-				// It is ok for the actual hash to be missing here, if so it will be calculated later
-				OutTargetFile.ChunkHash = ChunkInfo->ChunkHash;
+				// It is ok for the actual hash to be missing here, if so it will be calculated later.
+				OutTargetFile.SourceHash = ChunkInfo->ChunkHash;
+				OutTargetFile.IoChunkHash = ChunkInfo->ChunkHash;
 			}
 		}
 
@@ -2143,7 +2150,8 @@ static void InitializeContainerTargetsAndPackages(
 			return false;
 		}
 		OutTargetFile.SourceSize = ChunkInfo->ChunkSize;
-		OutTargetFile.ChunkHash = ChunkInfo->ChunkHash;
+		OutTargetFile.SourceHash = ChunkInfo->ChunkHash;
+		OutTargetFile.IoChunkHash = ChunkInfo->ChunkHash;
 
 		if (ChunkInfo->PackageName.IsNone())
 		{
@@ -2222,11 +2230,78 @@ static void InitializeContainerTargetsAndPackages(
 		OutTargetFile.BulkDataCookedIndex	= FBulkDataCookedIndex(static_cast<FBulkDataCookedIndex::ValueType>(GetBulkDataChunkGroup(SourceFile.ChunkId)));
 		OutTargetFile.ChunkType				= GetContainerChunkTypeFromChunkId(SourceFile.ChunkId);
 
-		if (const FCookedPackageStore::FChunkInfo* ChunkInfo = PackageStore.GetChunkInfoFromChunkId(SourceFile.ChunkId))
+		if (!OutTargetFile.BulkDataSegments.IsEmpty())
 		{
-			OutTargetFile.SourceSize			= ChunkInfo->ChunkSize;
-			OutTargetFile.ChunkHash				= ChunkInfo->ChunkHash;
-			OutTargetFile.NormalizedSourcePath	= ChunkInfo->RelativeFileName;
+			checkf(IsBulkDataType(SourceFile.ChunkId.GetChunkType()), TEXT("Only bulkdata IoChunks support being constructed from bulkdata segments"));
+
+			OutTargetFile.SourceSize = 0;
+
+			FIoHashBuilder HashBuilder;
+
+			for (const FBulkDataSegment& Segment : OutTargetFile.BulkDataSegments)
+			{
+				const FCookedPackageStore::FChunkInfo* SegmentChunkInfo = PackageStore.GetChunkInfoFromChunkId(Segment.ChunkId);
+				if (SegmentChunkInfo == nullptr)
+				{
+					UE_LOGF(LogIoStore, Warning, "Failed to find bulk data segment, ChunkId='%ls'", *LexToString(Segment.ChunkId));
+					return false;
+				}
+
+				OutTargetFile.SourceSize += Segment.Size;
+				if (OutTargetFile.Package == nullptr)
+				{
+					OutTargetFile.Package = &FindOrAddPackage(Arguments, SegmentChunkInfo->PackageName, Packages, PackageNameMap, PackageIdMap);
+					if (const FPackageStoreEntryResource* PackageStoreEntry = PackageStore.GetPackageStoreEntry(OutTargetFile.Package->GlobalPackageId))
+					{
+						OutTargetFile.Package->PackageStoreEntry = *PackageStoreEntry;
+					}
+				}
+				else if (OutTargetFile.Package->PackageName != SegmentChunkInfo->PackageName)
+				{
+					UE_LOGF(LogIoStore, Error, "Trying to assemble bulk data segments from different packages, '%ls' <-> '%ls'",
+						*OutTargetFile.Package->PackageName.ToString(), *SegmentChunkInfo->PackageName.ToString());
+					return false;
+				}
+
+				// Use the hash of the whole chunk + offset/size of the segment.
+				// Note that this means the hash could change due to data changes outside of the range we use but for
+				// now it is the best that we can do.
+				// Two IoChunks built from the exact same segments get the same hash, which is what lets the reference
+				// chunk database and the compression DDC reuse them. De-duplication skips modified IoChunks, so it
+				// does not make use of this yet. See DetectDuplicatesForContainer.
+				HashBuilder.Update(SegmentChunkInfo->ChunkHash.GetBytes(), sizeof(FIoHash::ByteArray));
+				HashBuilder.Update(&Segment.Offset, sizeof(uint64));
+				HashBuilder.Update(&Segment.Size, sizeof(uint64));
+			}
+
+			// No IoChunkHash, the payload does not exist until the writer assembles it.
+			OutTargetFile.SourceHash = HashBuilder.Finalize();
+
+			return true;
+		}
+		else if (const FCookedPackageStore::FChunkInfo* ChunkInfo = PackageStore.GetChunkInfoFromChunkId(SourceFile.ChunkId))
+		{
+			OutTargetFile.NormalizedSourcePath = ChunkInfo->RelativeFileName;
+			OutTargetFile.SourceSize = ChunkInfo->ChunkSize;
+
+			if (OutTargetFile.BulkDataMap.IsEmpty())
+			{
+				OutTargetFile.SourceHash = ChunkInfo->ChunkHash;
+				OutTargetFile.IoChunkHash = ChunkInfo->ChunkHash;
+			}
+			else
+			{
+				// ChunkInfo->ChunkHash does not take into account changes to the bulkdata mapping that ChunkAssigner may have made.
+				// We need to take these changes into account with the hash.
+				checkf(SourceFile.ChunkId.GetChunkType() == EIoChunkType::ExportBundleData, TEXT("Only export data supports bulkdata map patching"));
+
+				FIoHashBuilder Builder;
+				Builder.Update(ChunkInfo->ChunkHash.GetBytes(), sizeof(FIoHash::ByteArray));
+				Builder.Update(OutTargetFile.BulkDataMap.GetData(), OutTargetFile.BulkDataMap.Num() * sizeof(FBulkDataMapEntry));
+
+				// No IoChunkHash, the payload does not exist until the writer patches the map into it.
+				OutTargetFile.SourceHash = Builder.Finalize();
+			}
 
 			OutTargetFile.Package = &FindOrAddPackage(Arguments, ChunkInfo->PackageName, Packages, PackageNameMap, PackageIdMap);
 			if (const FPackageStoreEntryResource* PackageStoreEntry = PackageStore.GetPackageStoreEntry(OutTargetFile.Package->GlobalPackageId))
@@ -2279,52 +2354,13 @@ static void InitializeContainerTargetsAndPackages(
 		}
 		else
 		{
-			if (OutTargetFile.BulkDataSegments.IsEmpty())
-			{
-				const FCookedPackageStore::FChunkInfo* ChunkInfoSecond = PackageStore.GetChunkInfoFromChunkId(SourceFile.ChunkId);
-				// Neither resolvable as a package chunk nor a bulk-data segment list — there's no
-				// source bytes we could read for this file. Logging and dropping is safer than
-				// letting LoadSourceBufferAsync hit ReadChunk on an unknown/zero chunk id and crash.
-				UE_LOGF(LogIoStore, Warning,
-					"ChunkAssignment file '%ls' (ChunkId='%ls') is not present in the cook PackageStore and has no BulkDataSegments; skipping.",
-					*SourceFile.DestinationPath, *LexToString(SourceFile.ChunkId));
-				return false;
-			}
-
-			OutTargetFile.ChunkType = GetContainerChunkTypeFromChunkId(SourceFile.ChunkId);
-			if (OutTargetFile.ChunkType == EContainerChunkType::Invalid)
-			{
-				OutTargetFile.ChunkType = EContainerChunkType::BulkData;
-			}
-			OutTargetFile.SourceSize	= 0;
-			for (const FBulkDataSegment& Segment : OutTargetFile.BulkDataSegments)
-			{
-				const FCookedPackageStore::FChunkInfo* SegmentChunkInfo = PackageStore.GetChunkInfoFromChunkId(Segment.ChunkId);
-				if (SegmentChunkInfo == nullptr)
-				{
-					UE_LOGF(LogIoStore, Warning, "Failed to find bulk data segment, ChunkId='%ls'",
-						*LexToString(Segment.ChunkId));
-					return false;
-				}
-
-				OutTargetFile.SourceSize += Segment.Size;
-				if (OutTargetFile.Package == nullptr)
-				{
-					OutTargetFile.Package = &FindOrAddPackage(Arguments, SegmentChunkInfo->PackageName, Packages, PackageNameMap, PackageIdMap);
-					if (const FPackageStoreEntryResource* PackageStoreEntry = PackageStore.GetPackageStoreEntry(OutTargetFile.Package->GlobalPackageId))
-					{
-						OutTargetFile.Package->PackageStoreEntry = *PackageStoreEntry;
-					}
-				}
-				else if (OutTargetFile.Package->PackageName != SegmentChunkInfo->PackageName)
-				{
-					UE_LOGF(LogIoStore, Error, "Trying to assemble bulk data segments from different packages, '%ls' <-> '%ls'",
-						*OutTargetFile.Package->PackageName.ToString(), *SegmentChunkInfo->PackageName.ToString());
-					return false;
-				}
-			}
-
-			return true;
+			// Neither resolvable as a package chunk nor a bulk-data segment list - there's no
+			// source bytes we could read for this file. Logging and dropping is safer than
+			// letting LoadSourceBufferAsync hit ReadChunk on an unknown/zero chunk id and crash.
+			UE_LOGF(LogIoStore, Error,
+				"ChunkAssignment file '%ls' (ChunkId='%ls') is not present in the cook PackageStore and has no BulkDataSegments; skipping.",
+				*SourceFile.DestinationPath, *LexToString(SourceFile.ChunkId));
+			return false;
 		}
 	};
 	
@@ -2512,6 +2548,8 @@ struct FDetectDuplicatesStats
 	uint64 PriorReleaseCanonicals = 0; // canonicals chosen from patch-in-place reference DB
 	uint64 SizedButNoHash = 0;         // chunks excluded from dedup due to missing zen hash
 	uint64 SizedButNoHashBytes = 0;    // sum of their SourceSize (missed-opportunity bytes)
+	uint64 PostCookModified = 0;       // chunks excluded from dedup because their payload is not the cooked source data
+	uint64 PostCookModifiedBytes = 0;  // sum of their SourceSize (missed-opportunity bytes)
 	// on-disk savings are tracked in FIoStoreWriterResult::DeduplicatedSavedBytes, which can only be computed post-compression.
 
 	FDetectDuplicatesStats& operator+=(const FDetectDuplicatesStats& O)
@@ -2521,6 +2559,8 @@ struct FDetectDuplicatesStats
 		PriorReleaseCanonicals += O.PriorReleaseCanonicals;
 		SizedButNoHash         += O.SizedButNoHash;
 		SizedButNoHashBytes    += O.SizedButNoHashBytes;
+		PostCookModified       += O.PostCookModified;
+		PostCookModifiedBytes  += O.PostCookModifiedBytes;
 		return *this;
 	}
 };
@@ -2872,9 +2912,14 @@ private:
 			return FileRegions;
 		}
 
-		virtual const FIoHash* GetChunkHash() override
+		virtual const FIoHash* GetSourceHash() override
 		{
-			return TargetFile.ChunkHash.IsZero() ? nullptr : &TargetFile.ChunkHash;
+			return TargetFile.SourceHash.IsZero() ? nullptr : &TargetFile.SourceHash;
+		}
+
+		virtual const FIoHash* GetIoChunkHash() override
+		{
+			return TargetFile.IoChunkHash.IsZero() ? nullptr : &TargetFile.IoChunkHash;
 		}
 		
 		virtual void PrepareSourceBufferAsync(UE::Tasks::FTaskEvent& InCompletionEvent) override
@@ -5003,15 +5048,26 @@ static void DetectDuplicatesForContainer(
 	{
 		const FContainerTargetFile& TF = ContainerTarget.TargetFiles[i];
 
-		if (TF.ChunkHash.IsZero() || TF.SourceSize == 0)
+		if (TF.SourceHash.IsZero() || TF.SourceSize == 0)
 		{
 			// count and report chunks that have size but no hash
-			if (TF.SourceSize > 0 && TF.ChunkHash.IsZero())
+			if (TF.SourceSize > 0 && TF.SourceHash.IsZero())
 			{
 				// TODO should we hash them ourselves?
 				++Stats[0]->SizedButNoHash;
 				Stats[0]->SizedButNoHashBytes += TF.SourceSize;
 			}
+
+			continue;
+		}
+
+		// A chunk assembled from segments or patched with a new bulk data map is not described by its
+		// source hash, and the collision guard below reads unassembled source data from Zen so it cannot
+		// verify the payload either. Grouping these needs the payload hash, which does not exist yet.
+		if (TF.SourceHash != TF.IoChunkHash)
+		{
+			++Stats[0]->PostCookModified;
+			Stats[0]->PostCookModifiedBytes += TF.SourceSize;
 
 			continue;
 		}
@@ -5029,7 +5085,7 @@ static void DetectDuplicatesForContainer(
 			continue;
 		}
 
-		Groups[bGoesToOptional ? 1 : 0].FindOrAdd(TF.ChunkHash).Add(i);
+		Groups[bGoesToOptional ? 1 : 0].FindOrAdd(TF.SourceHash).Add(i);
 	}
 
 	for (int32 WriterIdx = 0; WriterIdx < 2; ++WriterIdx)
@@ -5105,7 +5161,8 @@ static void DetectDuplicatesForContainer(
 					const FIoChunkId CandidateEffectiveId = GetStoredTargetFileChunkId(CandidateTargetFile, bIsOnDemand);
 
 					int32 CandidateOutBlocks = 0;
-					if (ReferenceChunkDatabase->ChunkExists(WriterContainerId, CandidateTargetFile.ChunkHash, CandidateEffectiveId, CandidateOutBlocks))
+					FIoHash CandidateIoChunkHash;
+					if (ReferenceChunkDatabase->ChunkExists(WriterContainerId, CandidateTargetFile.SourceHash, CandidateEffectiveId, CandidateOutBlocks, CandidateIoChunkHash))
 					{
 						CanonicalIdx = Idx;
 						++PassStats.PriorReleaseCanonicals;
@@ -5227,7 +5284,7 @@ static void DetectDuplicatesForContainer(
 			// look for ChunkId's that belong to a package with name, have size and hash, and are of valid type and of [package_id, bytes] structure
 			if (!TF.Package ||
 				TF.Package->PackageName.IsNone() ||
-				TF.ChunkHash.IsZero() ||
+				TF.SourceHash.IsZero() ||
 				TF.SourceSize == 0 ||
 				!TF.ChunkId.IsValid() ||
 				TF.ChunkId.GetChunkType() == EIoChunkType::Invalid ||
@@ -5253,7 +5310,7 @@ static void DetectDuplicatesForContainer(
 
 			FSigEntry Entry = {};
 			FMemory::Memcpy(Entry.ChunkIdTail, EffectiveId.GetData() + 8, sizeof(Entry.ChunkIdTail));
-			Entry.ChunkHash = TF.ChunkHash;
+			Entry.ChunkHash = TF.SourceHash;
 			PackageEntries.FindOrAdd(TF.Package).Add(Entry);
 		}
 
@@ -5646,6 +5703,12 @@ static int32 CreateTarget(const FIoStoreArguments& Arguments, const FIoStoreWrit
 		{
 			TotalExtra += FString::Printf(TEXT(" [%llu chunks missing hash, %.2f MiB skipped from dedup]"), Totals.SizedButNoHash, Totals.SizedButNoHashBytes / (1024.0 * 1024.0));
 		}
+
+		if (Totals.PostCookModified > 0)
+		{
+			TotalExtra += FString::Printf(TEXT(" [%llu chunks modified after cooking, %.2f MiB skipped from dedup]"), Totals.PostCookModified, Totals.PostCookModifiedBytes / (1024.0 * 1024.0));
+		}
+
 		UE_LOGF(LogIoStore, Display, "DetectDuplicates total: %llu chunks, %llu pkg redirects%ls", Totals.DeduplicatedChunks, Totals.Redirects, *TotalExtra);
 	}
 
@@ -6300,7 +6363,7 @@ void FIoStoreChunkDatabase::WriteCSV(const FString& InOutputFileName, const TArr
 		return;
 	}
 
-	ChangeListArchive->Logf(TEXT("Container,ChunkType,Class,ChunkId,ChunkHash,ChunkPackage"));
+	ChangeListArchive->Logf(TEXT("Container,ChunkType,Class,ChunkId,SourceHash,ChunkPackage"));
 
 	for (const TPair<FIoContainerId, TUniquePtr<FReaderChunks>>& ReaderIdPair : ChunkDatabase)
 	{
@@ -6333,11 +6396,11 @@ void FIoStoreChunkDatabase::WriteCSV(const FString& InOutputFileName, const TArr
 				NewChunk.Id.GetChunkType() == EIoChunkType::ShaderCodeLibrary)
 			{
 				// These don't have the package name in the chunk id.
-				ChangeListArchive->Logf(TEXT("%s,%s,NEW,%s,%s,<shader>"), *Reader->ContainerName, *ChunkNames[(uint8)NewChunk.Id.GetChunkType()], *LexToString(NewChunk.Id), *LexToString(NewChunk.ChunkHash));
+				ChangeListArchive->Logf(TEXT("%s,%s,NEW,%s,%s,<shader>"), *Reader->ContainerName, *ChunkNames[(uint8)NewChunk.Id.GetChunkType()], *LexToString(NewChunk.Id), *LexToString(NewChunk.SourceHash));
 			}
 			else
 			{
-				ChangeListArchive->Logf(TEXT("%s,%s,NEW,%s,%s,%s"), *Reader->ContainerName, *ChunkNames[(uint8)NewChunk.Id.GetChunkType()], *LexToString(NewChunk.Id), *LexToString(NewChunk.ChunkHash), *FindPackageForChunk(NewChunk.Id).ToString());
+				ChangeListArchive->Logf(TEXT("%s,%s,NEW,%s,%s,%s"), *Reader->ContainerName, *ChunkNames[(uint8)NewChunk.Id.GetChunkType()], *LexToString(NewChunk.Id), *LexToString(NewChunk.SourceHash), *FindPackageForChunk(NewChunk.Id).ToString());
 			}
 		}
 	}
@@ -6354,12 +6417,12 @@ void FIoStoreChunkDatabase::WriteCSV(const FString& InOutputFileName, const TArr
 			{
 				// These don't have the package name in the chunk id.
 				ChangeListArchive->Logf(TEXT("%s,%s,NOCONTAINER,%s,%s,<shader>"),
-					*MissingContainer->ContainerName, *ChunkName, *LexToString(NoContainerChunk.Id), *LexToString(NoContainerChunk.ChunkHash));
+					*MissingContainer->ContainerName, *ChunkName, *LexToString(NoContainerChunk.Id), *LexToString(NoContainerChunk.SourceHash));
 			}
 			else
 			{
 				ChangeListArchive->Logf(TEXT("%s,%s,NOCONTAINER,%s,%s,%s"),
-					*MissingContainer->ContainerName, *ChunkName, *LexToString(NoContainerChunk.Id), *LexToString(NoContainerChunk.ChunkHash), *FindPackageForChunk(NoContainerChunk.Id).ToString());
+					*MissingContainer->ContainerName, *ChunkName, *LexToString(NoContainerChunk.Id), *LexToString(NoContainerChunk.SourceHash), *FindPackageForChunk(NoContainerChunk.Id).ToString());
 			}
 		}
 	}
@@ -6451,7 +6514,7 @@ int32 CreateContentPatch(const FIoStoreArguments& Arguments, const FIoStoreWrite
 		{
 			SourceReader->EnumerateChunks([&SourceHashByChunkId](const FIoStoreTocChunkInfo& ChunkInfo)
 			{
-				SourceHashByChunkId.Add(ChunkInfo.Id, ChunkInfo.ChunkHash);
+				SourceHashByChunkId.Add(ChunkInfo.Id, ChunkInfo.IoChunkHash);
 				return true;
 			});
 		}
@@ -6471,7 +6534,7 @@ int32 CreateContentPatch(const FIoStoreArguments& Arguments, const FIoStoreWrite
 		TargetReader->EnumerateChunks([&TargetReader, &SourceHashByChunkId, &IoStoreWriter, &ChunkFileNamesMap](const FIoStoreTocChunkInfo& ChunkInfo)
 		{
 			FIoHash* FindSourceHash = SourceHashByChunkId.Find(ChunkInfo.Id);
-			if (!FindSourceHash || *FindSourceHash != ChunkInfo.ChunkHash)
+			if (!FindSourceHash || *FindSourceHash != ChunkInfo.IoChunkHash)
 			{
 				FIoReadOptions ReadOptions;
 				TIoStatusOr<FIoBuffer> ChunkBuffer = TargetReader->Read(ChunkInfo.Id, ReadOptions);
@@ -7061,7 +7124,7 @@ bool LegacyListIoStoreContainer(
 			
 			FEntry& Entry = Entries.AddDefaulted_GetRef();
 			Entry.ChunkId = ChunkInfo.Id;
-			Entry.ChunkHash = ChunkInfo.ChunkHash;
+			Entry.ChunkHash = ChunkInfo.IoChunkHash;
 			Entry.FileName = ChunkInfo.FileName;
 			Entry.Offset = CompressedBlocks[FirstBlockIndex].Offset;
 			Entry.Size = ChunkInfo.CompressedSize;
@@ -7301,7 +7364,7 @@ int32 ProfileReadSpeed(const TCHAR* InCommandLine, const FKeyChain& InKeyChain)
 
 			if (bHashValid)
 			{
-				FIoHash CheckAgainstHash = Reader->GetChunkInfo(Id).ValueOrDie().ChunkHash;
+				FIoHash CheckAgainstHash = Reader->GetChunkInfo(Id).ValueOrDie().IoChunkHash;
 				if (ReadHash != CheckAgainstHash)
 				{
 					UE_LOGF(LogIoStore, Warning, "Read hash mismatch: Chunk %ls", *LexToString(Id));
@@ -8586,7 +8649,7 @@ static int32 Diff(
 		{
 			if (const FIoStoreTocChunkInfo* SourceChunkInfo = SourceContainer.ChunkInfoById.Find(TargetChunkInfo.Key))
 			{
-				if (SourceChunkInfo->ChunkHash != TargetChunkInfo.Value.ChunkHash)
+				if (SourceChunkInfo->IoChunkHash != TargetChunkInfo.Value.IoChunkHash)
 				{
 					ContainerDiff.Modified.Add(TargetChunkInfo.Key);
 					ContainerDiff.ModifiedCompressedSize += TargetChunkInfo.Value.CompressedSize;
@@ -8910,7 +8973,7 @@ bool LegacyDiffIoStoreContainers(const TCHAR* InContainerFilename1, const TCHAR*
 		{
 			FEntry& Entry = Container1Entries.Add(ChunkInfo.Id);
 			Entry.FileName = ChunkInfo.FileName;
-			Entry.ChunkHash = ChunkInfo.ChunkHash;
+			Entry.ChunkHash = ChunkInfo.IoChunkHash;
 			Entry.Size = ChunkInfo.Size;
 			return true;
 		});
@@ -8929,7 +8992,7 @@ bool LegacyDiffIoStoreContainers(const TCHAR* InContainerFilename1, const TCHAR*
 					UE_LOGF(LogIoStore, Display, "FilesizeDifferent, %ls, %llu, %llu", *ChunkInfo.FileName, FindContainer1Entry->Size, ChunkInfo.Size);
 					++NumDifferentContents;
 				}
-				else if (FindContainer1Entry->ChunkHash != ChunkInfo.ChunkHash)
+				else if (FindContainer1Entry->ChunkHash != ChunkInfo.IoChunkHash)
 				{
 					UE_LOGF(LogIoStore, Display, "ContentsDifferent, %ls, %llu, %llu", *ChunkInfo.FileName, FindContainer1Entry->Size, ChunkInfo.Size);
 					++NumDifferentContents;
@@ -9371,7 +9434,7 @@ bool ProcessFilesFromIoStoreContainer(
 			Entry.Offset = ChunkInfo.Offset;
 			Entry.bIsCompressed = ChunkInfo.bIsCompressed;
 
-			Entry.ChunkHash = ChunkInfo.ChunkHash;
+			Entry.ChunkHash = ChunkInfo.IoChunkHash;
 
 			return true;
 		});

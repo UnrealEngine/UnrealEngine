@@ -130,7 +130,25 @@ public:
 
 	virtual uint64 GetOrderHint() = 0;
 	virtual TArrayView<const FFileRegion> GetRegions() = 0;
-	virtual const FIoHash* GetChunkHash() = 0;
+
+	/**
+	 * Returns a hash identifying the inputs the chunk is built from, or null if the request can't
+	 * provide one without reading the source data.
+	 *
+	 * This is what the reference chunk database and the compression DDC key are looked up by, so it
+	 * has to be available before the source buffer is read and it must change whenever the bytes the
+	 * chunk will be written from change. It is only the hash of the chunk payload for requests that
+	 * write their source data through unchanged.
+	 */
+	virtual const FIoHash* GetSourceHash() = 0;
+
+	/**
+	 * Returns the hash of the final IoChunk before compression and encryption are applied.
+	 * A nullptr signals that the request does not know the hash yet. The writer establishes it before the
+	 * chunk is written, either by hashing the assembled payload or by taking it from the reference chunk
+	 * database or the DDC, in which case the payload is never read at all.
+	 */
+	virtual const FIoHash* GetIoChunkHash() = 0;
 
 	// Launches any async operations necessary in order to access the buffer. CompletionEvent is set once it's ready, which may be immediate.
 	virtual void PrepareSourceBufferAsync(UE::Tasks::FTaskEvent& CompletionEvent) = 0;
@@ -153,10 +171,9 @@ public:
 	virtual ~IIoStoreWriterReferenceChunkDatabase() = default;
 
 	/*
-	* Used by IIoStoreWriter to check and see if there's a reference chunk that matches the data that
-	* IoStoreWriter wants to compress and write. Validity checks must be synchronous - if a chunk can't be
-	* used for some reason (no matching chunk exists or otherwise), this function must return false and not 
-	* call InCompletionCallback.
+	* Used by IIoStoreWriter to read back a reference chunk that ChunkExists has already matched. Any reason
+	* a chunk cannot be used has to be reported by ChunkExists returning false, because once this function
+	* starts the read it is committed to it.
 	* 
 	* Once a matching chunk is found, it is read from the source iostore container asynchronously, and upon
 	* completion InCompletionCallback is called with the raw output from FIoStoreReader::ReadCompressed (i.e.
@@ -164,20 +181,26 @@ public:
 	* difficulties in rekicking a read.
 	* 
 	* For the moment, changes in compression method are allowed.
-	* 
+	*
 	* RetrieveChunk is not currently thread safe and must be called from a single thread.
-	* 
-	* Chunks provided *MUST* decompress to bits that hash to the exact value provided in InChunkKey (i.e. be exactly the same bits),
-	* and also be the same number of blocks (i.e. same CompressionBlockSize)
+	*
+	* Chunks are matched by ChunkExists on their source hash, which identifies the inputs they were built from.
+	* RetrieveChunk is only called for a chunk that already matched, so it resolves by chunk id alone. Chunks
+	* provided *MUST* decompress to bits that hash to the reference chunk's IoChunkHash (i.e. be exactly the
+	* same bits), and also be the same number of blocks (i.e. same CompressionBlockSize)
 	*/
-	virtual UE::Tasks::FTask RetrieveChunk(const FIoContainerId& InContainerId, const FIoHash& InChunkHash, const FIoChunkId& InChunkId, TUniqueFunction<void(TIoStatusOr<FIoStoreCompressedReadResult>)> InCompletionCallback) = 0;
+	virtual UE::Tasks::FTask RetrieveChunk(const FIoContainerId& InContainerId, const FIoChunkId& InChunkId, TUniqueFunction<void(TIoStatusOr<FIoStoreCompressedReadResult>)> InCompletionCallback) = 0;
 
-	/* 
+	/*
 	* Quick synchronous existence check that returns the number of blocks for the chunk. This is used to set up
 	* the necessary structures without needing to read the source data for the chunk. This might be called from
 	* multiple threads as it has to happen after we have the source hash computed.
+	*
+	* On a match OutIoChunkHash receives the reference chunk's payload hash. Because a match guarantees the same
+	* decompressed bits, that is also the payload hash of the chunk being written, which is the only way a chunk
+	* served from here can learn what it holds without reading it.
 	*/
-	virtual bool ChunkExists(const FIoContainerId& InContainerId, const FIoHash& InChunkHash, const FIoChunkId& InChunkId, int32& OutNumChunkBlocks) = 0;
+	virtual bool ChunkExists(const FIoContainerId& InContainerId, const FIoHash& InSourceHash, const FIoChunkId& InChunkId, int32& OutNumChunkBlocks, FIoHash& OutIoChunkHash) = 0;
 
 	/*
 	* Returns the compression block size that was used to break up the IoChunks in the source containers. If this is different than what we want, 

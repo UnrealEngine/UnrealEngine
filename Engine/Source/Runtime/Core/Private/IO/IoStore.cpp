@@ -2,6 +2,8 @@
 
 #include "IO/IoStore.h"
 
+#include "Algo/BinarySearch.h"
+#include "Algo/IsSorted.h"
 #include "Async/MappedFileHandle.h"
 #include "Containers/Map.h"
 #include "Features/IModularFeatures.h"
@@ -279,9 +281,46 @@ IIoStoreTocReader::~IIoStoreTocReader() = default;
 	return TocReader;
 }
 
+/**
+ * Finds the source hash recorded for a chunk, or its payload hash when the two are the same.
+ *
+ * A flagged chunk with no entry means the container is inconsistent. The writer only checks that the
+ * number of flagged chunks matches the size of the table, so a missing chunk id can still reach here.
+ * Falling back costs a reference chunk database or DDC miss rather than letting data built from
+ * different inputs be reused, so reading continues after reporting it.
+ */
+template<typename T>
+static FIoHash FindSourceHashInternal(const T& Toc, const FIoChunkId& ChunkId, const FIoStoreTocEntryMeta& Meta)
+{
+	if (!EnumHasAnyFlags(Meta.Flags, FIoStoreTocEntryMetaFlags::HasSourceHash))
+	{
+		return Meta.IoChunkHash;
+	}
+
+	const int32 EntryIndex = Algo::LowerBoundBy(Toc.SourceHashes, ChunkId, &FIoStoreTocSourceHashEntry::ChunkId);
+	if (Toc.SourceHashes.IsValidIndex(EntryIndex) && Toc.SourceHashes[EntryIndex].ChunkId == ChunkId)
+	{
+		return Toc.SourceHashes[EntryIndex].SourceHash;
+	}
+
+	static std::atomic_bool bHasReportedMissingSourceHash = false;
+	if (!bHasReportedMissingSourceHash.exchange(true))
+	{
+		UE_LOG(LogIoStore, Warning,
+			TEXT("Chunk '%s' is flagged as having a source hash but the container has no entry for it. ")
+			TEXT("Chunks built after cooking will be treated as having no distinct source, disabling reference chunk and DDC reuse for them."),
+			*LexToString(ChunkId));
+	}
+
+	return Meta.IoChunkHash;
+}
+
 template<typename T>
 static FIoStoreTocChunkInfo GetTocChunkInfoInternal(const T& Toc, int32 TocEntryIndex)
 {
+	checkf(Toc.ChunkMetas.IsValidIndex(TocEntryIndex),
+		TEXT("Chunk meta data is required to describe a chunk, read the TOC with EIoStoreTocReadOptions::ReadTocMeta"));
+
 	const FIoStoreTocEntryMeta& Meta = Toc.ChunkMetas[TocEntryIndex];
 	const FIoOffsetAndLength& OffsetLength = Toc.ChunkOffsetLengths[TocEntryIndex];
 
@@ -290,7 +329,8 @@ static FIoStoreTocChunkInfo GetTocChunkInfoInternal(const T& Toc, int32 TocEntry
 	FIoStoreTocChunkInfo ChunkInfo;
 	ChunkInfo.Id = Toc.ChunkIds[TocEntryIndex];
 	ChunkInfo.ChunkType = ChunkInfo.Id.GetChunkType();
-	ChunkInfo.ChunkHash = Meta.ChunkHash;
+	ChunkInfo.IoChunkHash = Meta.IoChunkHash;
+	ChunkInfo.SourceHash = FindSourceHashInternal(Toc, ChunkInfo.Id, Meta);
 	ChunkInfo.bHasValidFileName = false;
 	ChunkInfo.bIsCompressed = EnumHasAnyFlags(Meta.Flags, FIoStoreTocEntryMetaFlags::Compressed);
 	ChunkInfo.bIsMemoryMapped = EnumHasAnyFlags(Meta.Flags, FIoStoreTocEntryMetaFlags::MemoryMapped);
@@ -1429,10 +1469,17 @@ FIoStatus FIoStoreTocResourceView::Read(const TCHAR* TocFilePath, EIoStoreTocRea
 			for (const FIoStoreTocEntryMetaOld& OldChunkMeta : OldChunkMetas)
 			{
 				FIoStoreTocEntryMeta& ChunkMeta = OutTocResource.LegacyChunkMetas.Emplace_GetRef();
-				FMemory::Memcpy(ChunkMeta.ChunkHash.GetBytes(), &OldChunkMeta.ChunkHash, sizeof ChunkMeta.ChunkHash);
+				FMemory::Memcpy(ChunkMeta.IoChunkHash.GetBytes(), &OldChunkMeta.ChunkHash, sizeof ChunkMeta.IoChunkHash);
 				ChunkMeta.Flags = OldChunkMeta.Flags;
 			}
 			OutTocResource.ChunkMetas = MakeConstArrayView(OutTocResource.LegacyChunkMetas);
+		}
+
+		// Source hashes follow the meta table and are only read alongside it, otherwise the read
+		// cursor would still be sitting at the start of the metas.
+		if (Header.Version >= static_cast<uint8>(EIoStoreTocVersion::AddedSourceHashes) && Header.TocSourceHashCount > 0)
+		{
+			OutTocResource.SourceHashes = TocStorage.ChopView<FIoStoreTocSourceHashEntry>(Header.TocSourceHashCount);
 		}
 	}
 
@@ -1468,6 +1515,7 @@ FIoStoreTocResource FIoStoreTocResource::BuildResourceFromMappedView(const FIoSt
 	Resource.ChunkBlockSignatures = View.ChunkBlockSignatures;
 	Resource.DirectoryIndexBuffer = View.DirectoryIndexBuffer;
 	Resource.ChunkMetas = View.ChunkMetas;
+	Resource.SourceHashes = View.SourceHashes;
 
 	return Resource;
 }
@@ -1522,6 +1570,29 @@ TIoStatusOr<uint64> FIoStoreTocResource::Write(
 		return FIoStatus(EIoErrorCode::InvalidParameter, TEXT("Number of TOC chunk IDs doesn't match the number of chunk meta data"));
 	}
 
+	// Readers find a source hash by binary searching on chunk ID and only look when the chunk is
+	// flagged as having one, so both of those have to hold before the container is written.
+	if (!Algo::IsSortedBy(TocResource.SourceHashes, &FIoStoreTocSourceHashEntry::ChunkId))
+	{
+		return FIoStatus(EIoErrorCode::InvalidParameter, TEXT("TOC source hashes aren't sorted by chunk ID"));
+	}
+
+	{
+		int32 FlaggedSourceHashCount = 0;
+		for (const FIoStoreTocEntryMeta& ChunkMeta : TocResource.ChunkMetas)
+		{
+			if (EnumHasAnyFlags(ChunkMeta.Flags, FIoStoreTocEntryMetaFlags::HasSourceHash))
+			{
+				++FlaggedSourceHashCount;
+			}
+		}
+
+		if (FlaggedSourceHashCount != TocResource.SourceHashes.Num())
+		{
+			return FIoStatus(EIoErrorCode::InvalidParameter, TEXT("Number of chunks flagged as having a source hash doesn't match the number of TOC source hashes"));
+		}
+	}
+
 	bool bHasExplicitCompressionMethodNone = false;
 	for (int32 CompressionMethodIndex = 0; CompressionMethodIndex < TocResource.CompressionMethods.Num(); ++CompressionMethodIndex)
 	{
@@ -1544,6 +1615,7 @@ TIoStatusOr<uint64> FIoStoreTocResource::Write(
 	TocHeader.TocEntryCount = TocResource.ChunkIds.Num();
 	TocHeader.TocChunkPerfectHashSeedsCount = TocResource.ChunkPerfectHashSeeds.Num();
 	TocHeader.TocChunksWithoutPerfectHashCount = TocResource.ChunkIndicesWithoutPerfectHash.Num();
+	TocHeader.TocSourceHashCount = TocResource.SourceHashes.Num();
 	TocHeader.TocCompressedBlockEntryCount = TocResource.CompressionBlocks.Num();
 	TocHeader.TocCompressedBlockEntrySize = sizeof(FIoStoreTocCompressedBlockEntry);
 	TocHeader.CompressionBlockSize = CompressionBlockSize;
@@ -1672,6 +1744,13 @@ TIoStatusOr<uint64> FIoStoreTocResource::Write(
 		return FIoStatus(EIoErrorCode::WriteError, FormatLastErrorMessage(TEXT("Failed to write chunk meta data.")));
 	}
 
+	// Source hashes are read as part of the meta data, so they must stay directly after it and last
+	// in the file. Anything added below here will not be reachable by a reader that skips the metas.
+	if (!WriteArray(TocFileHandle.Get(), TocResource.SourceHashes))
+	{
+		return FIoStatus(EIoErrorCode::WriteError, FormatLastErrorMessage(TEXT("Failed to write chunk source hashes.")));
+	}
+
 	TocFileHandle->Flush(true);
 
 	return TocFileHandle->Tell();
@@ -1692,6 +1771,7 @@ FIoStoreTocResourceView FIoStoreTocResource::AsView() const
 	Result.DirectoryIndexBuffer = DirectoryIndexBuffer;
 	Result.ChunkMetas = ChunkMetas;
 	Result.LegacyChunkMetas = {};
+	Result.SourceHashes = SourceHashes;
 	return Result;
 }
 

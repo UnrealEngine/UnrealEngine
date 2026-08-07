@@ -499,7 +499,19 @@ struct FIoContainerSettings
 struct FIoStoreTocChunkInfo
 {
 	FIoChunkId Id;
-	FIoHash ChunkHash;
+	/**
+	 * Hash of the chunk payload as the container logically holds it, taken after any post cook
+	 * assembly or bulk data map patching but before compression and encryption. Use this to answer
+	 * "did the contents change" and to validate data read back out of the container.
+	 */
+	FIoHash IoChunkHash;
+	/**
+	 * Hash identifying the inputs the chunk was built from, used to look the chunk up in the
+	 * reference chunk database and the compression DDC. Equal to IoChunkHash unless the chunk was
+	 * assembled or patched after cooking, so it is always safe to compare against another
+	 * container's SourceHash.
+	 */
+	FIoHash SourceHash;
 	FString FileName;
 	uint64 Offset;
 	uint64 OffsetOnDisk;

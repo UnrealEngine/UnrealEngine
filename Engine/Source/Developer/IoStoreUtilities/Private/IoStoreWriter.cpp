@@ -15,6 +15,7 @@
 #include "DerivedDataCacheRecord.h"
 #include "DerivedDataRequestOwner.h"
 #include "Algo/IsSorted.h"
+#include "Algo/Sort.h"
 #include "HAL/FileManager.h"
 #include "HAL/PlatformFileManager.h"
 #include "IO/IoContainerMeta.h"
@@ -46,7 +47,7 @@ TRACE_DECLARE_ATOMIC_INT_COUNTER(IoStoreDDCPutCount, TEXT("IoStoreWriter/DDCPutC
 
 static UE::DerivedData::FCacheBucket IoStoreDDCBucket = UE::DerivedData::FCacheBucket(ANSITEXTVIEW("IoStoreCompression"));
 static UE::DerivedData::ECachePolicy IoStoreDDCPolicy = UE::DerivedData::ECachePolicy::Default;
-static FStringView IoStoreDDCVersion = TEXTVIEW("E0E779AA-C5FA-46B5-BC68-0C99A13C8397");
+static FStringView IoStoreDDCVersion = TEXTVIEW("9971B27D-CAA7-43DB-B43D-936697223298");
 
 struct FChunkBlock
 {
@@ -71,9 +72,10 @@ struct FIoStoreWriteQueueEntry
 	class FIoStoreWriter* Writer = nullptr;
 	IIoStoreWriteRequest* Request = nullptr;
 	FIoChunkId ChunkId;
-	FIoHash ChunkHash;
-	/** Hash of the block data as it would be found on disk after compression and encryption */
-	FIoHash ChunkDiskHash;
+	/** Identifies the inputs the chunk is built from. Looked up in the reference chunk database and used to build the compression DDC key. */
+	FIoHash SourceHash;
+	/** Hash of the uncompressed payload written to the container. Not known until the payload has been built, retrieved or read back. */
+	FIoHash IoChunkHash;
 
 	uint64 Sequence = 0;
 	
@@ -711,6 +713,18 @@ public:
 		return NewIndex;
 	}
 
+	/** Chunks arrive in write order, so SortSourceHashes() orders the table before the TOC is written. */
+	void AddSourceHashEntry(const FIoChunkId& ChunkId, const FIoHash& SourceHash)
+	{
+		Toc.SourceHashes.Add(FIoStoreTocSourceHashEntry{ ChunkId, SourceHash });
+	}
+
+	/** Puts the source hashes in the order readers binary search them in. */
+	void SortSourceHashes()
+	{
+		Algo::SortBy(Toc.SourceHashes, &FIoStoreTocSourceHashEntry::ChunkId);
+	}
+
 	FIoStoreTocCompressedBlockEntry& AddCompressionBlockEntry()
 	{
 		return Toc.CompressionBlocks.AddDefaulted_GetRef();
@@ -1287,7 +1301,7 @@ private:
 			}
 
 			const FIoStoreTocChunkInfo& ReferenceChunk = ReferenceToc.GetTocChunkInfo(*ReferenceTocIndex);
-			if (SourceChunk.ChunkHash == ReferenceChunk.ChunkHash &&
+			if (SourceChunk.IoChunkHash == ReferenceChunk.IoChunkHash &&
 				SourceChunk.SizeOnDisk == ReferenceChunk.SizeOnDisk)
 			{
 				OutEntriesToKeep.Add(FTocEntry::Pinned(SourceChunk, ReferenceChunk.OffsetOnDisk));
@@ -1745,6 +1759,7 @@ private:
 		TargetToc.ChunkBlockSignatures.SetNum(SourceToc.ChunkBlockSignatures.Num());
 		TargetToc.CompressionMethods = SourceToc.CompressionMethods;
 		TargetToc.DirectoryIndexBuffer = SourceToc.DirectoryIndexBuffer;
+		TargetToc.SourceHashes = SourceToc.SourceHashes;
 
 		const uint32 CompressionBlockSize = SourceToc.Header.CompressionBlockSize;
 		const uint64 MaxPartitionSize = SourceToc.Header.PartitionSize;
@@ -2030,7 +2045,7 @@ private:
 
 			if (Chunk.Offset != ReferenceChunk.OffsetOnDisk ||
 				Chunk.Size != ReferenceChunk.SizeOnDisk ||
-				SourceChunk.ChunkHash != ReferenceChunk.ChunkHash)
+				SourceChunk.IoChunkHash != ReferenceChunk.IoChunkHash)
 			{
 				continue;
 			}
@@ -2226,7 +2241,7 @@ public:
 			PatchSourceReader->EnumerateChunks([this, &PrevEntryLink, &LayoutEntriesWithOffsets](const FIoStoreTocChunkInfo& ChunkInfo)
 				{
 					FLayoutEntry* PreviousBuildEntry = new FLayoutEntry();
-					PreviousBuildEntry->ChunkHash = ChunkInfo.ChunkHash;
+					PreviousBuildEntry->SourceHash = ChunkInfo.SourceHash;
 					PreviousBuildEntry->PartitionIndex = ChunkInfo.PartitionIndex;
 					PreviousBuildEntry->CompressedSize = ChunkInfo.CompressedSize;
 					LayoutEntriesWithOffsets.Emplace(ChunkInfo.Offset, PreviousBuildEntry);
@@ -2317,28 +2332,46 @@ public:
 			!Entry->Options.FileName.EndsWith(TEXT(".umap")); // avoid cache churn while maps are known to cook non-deterministically
 		Entry->Request = Request;		
 
-		// If we can get the hash without reading the whole thing and hashing it, do so to avoid the IO.
-		if (const FIoHash* ChunkHash = Request->GetChunkHash(); ChunkHash != nullptr)
+		// If we can get the hashes without reading the whole thing and hashing it, do so to avoid the IO.
+		if (const FIoHash* SourceHash = Request->GetSourceHash(); SourceHash != nullptr)
 		{
-			check(!ChunkHash->IsZero());
-			Entry->ChunkHash = *ChunkHash;
-			if (WriterSettings.bValidateChunkHashes == false)
-			{
-				// If we aren't validating then we just use it and bail.
-				WriterContext->HashDbChunksCount.IncrementExchange();
-				WriterContext->HashDbChunksByType[(int8)Entry->ChunkId.GetChunkType()].IncrementExchange();
-				WriterContext->HashedChunksCount.IncrementExchange();
-
-				if (ReferenceChunkDatabase.IsValid() && Entry->CompressionMethod != NAME_None)
-				{
-					Entry->bLoadingFromReferenceDb = ReferenceChunkDatabase->ChunkExists(ContainerSettings.ContainerId, Entry->ChunkHash, Entry->ChunkId, Entry->NumChunkBlocks);
-					Entry->bCouldBeFromReferenceDb = true;
-				}
-				Entry->bUseDDCForCompression &= !Entry->bLoadingFromReferenceDb;
-				return;
-			}
-			// If we are validating run the normal path to verify it.
+			check(!SourceHash->IsZero());
+			Entry->SourceHash = *SourceHash;
 		}
+
+		if (const FIoHash* IoChunkHash = Request->GetIoChunkHash(); IoChunkHash != nullptr)
+		{
+			check(!IoChunkHash->IsZero());
+			Entry->IoChunkHash = *IoChunkHash;
+		}
+
+		// Without a source hash there is nothing to identify the chunk by until the payload is hashed.
+		// Validation reads every chunk so it can compare a hash the request gave us against the bytes.
+		const bool bMustReadSourceToHash = Entry->SourceHash.IsZero() || WriterSettings.bValidateChunkHashes;
+
+		if (!bMustReadSourceToHash)
+		{
+			WriterContext->HashDbChunksCount.IncrementExchange();
+			WriterContext->HashDbChunksByType[(int8)Entry->ChunkId.GetChunkType()].IncrementExchange();
+			WriterContext->HashedChunksCount.IncrementExchange();
+
+			if (ReferenceChunkDatabase.IsValid() && Entry->CompressionMethod != NAME_None)
+			{
+				FIoHash ReferenceIoChunkHash;
+				Entry->bLoadingFromReferenceDb = ReferenceChunkDatabase->ChunkExists(ContainerSettings.ContainerId, Entry->SourceHash, Entry->ChunkId, Entry->NumChunkBlocks, ReferenceIoChunkHash);
+				if (Entry->bLoadingFromReferenceDb && Entry->IoChunkHash.IsZero())
+				{
+					// A chunk assembled after cooking has no payload hash of its own, and reuse never reads
+					// the payload, so the database is the only thing that can tell it what it holds.
+					Entry->IoChunkHash = ReferenceIoChunkHash;
+					check(!ReferenceIoChunkHash.IsZero());
+				}
+				Entry->bCouldBeFromReferenceDb = true;
+			}
+			Entry->bUseDDCForCompression &= !Entry->bLoadingFromReferenceDb;
+			return;
+		}
+
 		// Otherwise, we have to do the load & hash
 		UE::Tasks::FTaskEvent HashEvent{ TEXT("HashEvent") };
 		Entry->HashTask = UE::Tasks::Launch(TEXT("HashChunk"), [this, Entry]()
@@ -2349,29 +2382,39 @@ public:
 			{
 				UE_LOGF(LogIoStore, Error, "HashChunk: Failed to load Chunk %ls from %ls for file %ls.",
 					*LexToString(Entry->ChunkId), Entry->Request->DebugNameOfRepository(), *Entry->Options.FileName);
-				Entry->ChunkHash.Reset();
+				Entry->SourceHash.Reset();
+				Entry->IoChunkHash.Reset();
 				Entry->bUseDDCForCompression = false;
 				WriterContext->HashedChunksCount.IncrementExchange();
 				WriterContext->ReportError();
 				return;
 			}
 
-			FIoHash ChunkHash = FIoHash::HashBuffer(SourceBuffer->Data(), SourceBuffer->DataSize());
+			// The request has assembled and patched its payload by now, so this is what will be written.
+			const FIoHash ComputedIoChunkHash = FIoHash::HashBuffer(SourceBuffer->Data(), SourceBuffer->DataSize());
 
-			if (!Entry->ChunkHash.IsZero() && Entry->ChunkHash != ChunkHash)
+			if (!Entry->IoChunkHash.IsZero() && Entry->IoChunkHash != ComputedIoChunkHash)
 			{
 				UE_LOGF(LogIoStore, Warning, "Hash Validation Failed: ChunkId %ls has mismatching hash, new calculated '%ls' vs old cached '%ls'",
 					*LexToString(Entry->ChunkId),
-					*LexToString(ChunkHash),
-					*LexToString(Entry->ChunkHash));
+					*LexToString(ComputedIoChunkHash),
+					*LexToString(Entry->IoChunkHash));
 			}
 
-			Entry->ChunkHash = ChunkHash;
+			Entry->IoChunkHash = ComputedIoChunkHash;
+			if (Entry->SourceHash.IsZero())
+			{
+				// Nothing named the inputs for us, so the payload is all we have to identify it by.
+				Entry->SourceHash = ComputedIoChunkHash;
+			}
 			WriterContext->HashedChunksCount.IncrementExchange();
 
 			if (ReferenceChunkDatabase.IsValid() && Entry->CompressionMethod != NAME_None)
 			{
-				Entry->bLoadingFromReferenceDb = ReferenceChunkDatabase->ChunkExists(ContainerSettings.ContainerId, Entry->ChunkHash, Entry->ChunkId, Entry->NumChunkBlocks);
+				// The payload was hashed above, so unlike the path that never reads it this does not need
+				// the hash the database can supply.
+				FIoHash ReferenceIoChunkHash;
+				Entry->bLoadingFromReferenceDb = ReferenceChunkDatabase->ChunkExists(ContainerSettings.ContainerId, Entry->SourceHash, Entry->ChunkId, Entry->NumChunkBlocks, ReferenceIoChunkHash);
 				Entry->bCouldBeFromReferenceDb = true;
 			}
 			Entry->bUseDDCForCompression &= !Entry->bLoadingFromReferenceDb;
@@ -2422,7 +2465,12 @@ public:
 				return TArrayView<const FFileRegion>();
 			}
 
-			virtual const FIoHash* GetChunkHash() override
+			virtual const FIoHash* GetSourceHash() override
+			{
+				return nullptr;
+			}
+
+			virtual const FIoHash* GetIoChunkHash() override
 			{
 				return nullptr;
 			}
@@ -2912,6 +2960,8 @@ public:
 
 		FIoStoreTocResource& TocResource = TocBuilder.GetTocResource();
 
+		TocBuilder.SortSourceHashes();
+
 		GeneratePerfectHashes(TocResource, *FPaths::GetBaseFilename(TocFilePath));
 
 		if (ContainerSettings.IsIndexed())
@@ -3053,7 +3103,7 @@ private:
 		FLayoutEntry* Next = nullptr;
 		uint64 IdealOrder = 0;
 		uint64 CompressedSize = uint64(-1);
-		FIoHash ChunkHash;
+		FIoHash SourceHash;
 		FIoStoreWriteQueueEntry* QueueEntry = nullptr;
 		int32 PartitionIndex = -1;
 	};
@@ -3081,7 +3131,10 @@ private:
 			FLayoutEntry* FindPreviousEntry = PreviousBuildLayoutEntryByChunkId.FindRef(WriteQueueEntry->ChunkId);
 			if (FindPreviousEntry)
 			{
-				if (FindPreviousEntry->ChunkHash != WriteQueueEntry->ChunkHash)
+				// Layout runs before the payloads are built, so the source hash is the only thing we
+				// can compare here. A chunk assembled after cooking is treated as modified whenever
+				// its inputs move, which is conservative rather than wrong.
+				if (FindPreviousEntry->SourceHash != WriteQueueEntry->SourceHash)
 				{
 					WriteQueueEntry->bModified = true;
 				}
@@ -3246,12 +3299,18 @@ private:
 	{
 		uint64 UncompressedSize = Entry->UncompressedSize.Get(0);
 		uint32 NumChunkBlocks = Entry->ChunkBlocks.Num();
+		// A cache hit means the payload is never read, so the hash of it has to travel with the
+		// compressed blocks or an assembled chunk would have no way to describe what it holds.
+		const FIoHash PreviousIoChunkHash = Entry->IoChunkHash;
+		FIoHash IoChunkHash = PreviousIoChunkHash;
 		Ar << UncompressedSize;
 		Ar << NumChunkBlocks;
+		Ar << IoChunkHash;
 		if (Ar.IsLoading())
 		{
 			Entry->NumChunkBlocks = NumChunkBlocks;
 			Entry->UncompressedSize.Emplace(UncompressedSize);
+			Entry->IoChunkHash = IoChunkHash;
 			AllocateCompressionBuffers(Entry);
 		}
 		bool bError = false;
@@ -3281,6 +3340,9 @@ private:
 		bError |= Ar.IsError();
 		if (Ar.IsLoading() && bError)
 		{
+			// A rejected record must not leave its hash behind. Unlike the other fields read here it is
+			// never recomputed, because BeginCompress only hashes the payload when it does not have one.
+			Entry->IoChunkHash = PreviousIoChunkHash;
 			FreeCompressionBuffers(Entry);
 		}
 		return !bError;
@@ -3363,7 +3425,7 @@ private:
 		// of the results.
 		TRACE_COUNTER_INCREMENT(IoStoreRefDbInflight);
 		UE::Tasks::FTask RetrieveChunkTask = ReferenceChunkDatabase->RetrieveChunk(
-			ContainerSettings.ContainerId, Entry->ChunkHash, Entry->ChunkId,
+			ContainerSettings.ContainerId, Entry->ChunkId,
 			[this, Entry](TIoStatusOr<FIoStoreCompressedReadResult> InReadResult)
 		{
 
@@ -3441,6 +3503,14 @@ private:
 			Entry->NumChunkBlocks = 0;
 			Entry->FinishCompressionBarrier.Trigger();
 			return;
+		}
+
+		// First point an assembled payload exists. Chunks served from the reference database or the
+		// DDC returned above with the hash those supplied.
+		if (Entry->IoChunkHash.IsZero())
+		{
+			TRACE_CPUPROFILER_EVENT_SCOPE(HashChunkPayload);
+			Entry->IoChunkHash = FIoHash::HashBuffer(SourceBuffer->Data(), SourceBuffer->DataSize());
 		}
 
 		Entry->UncompressedSize.Emplace(SourceBuffer->DataSize());
@@ -3587,11 +3657,11 @@ private:
 				*FPaths::GetBaseFilename(TocFilePath),
 				*LexToString(Entry->ChunkId),
 				*Entry->Options.FileName,
-				*LexToString(TocBuilder.GetTocResource().ChunkMetas[*FindExistingIndex].ChunkHash),
-				*LexToString(Entry->ChunkHash)
+				*LexToString(TocBuilder.GetTocResource().ChunkMetas[*FindExistingIndex].IoChunkHash),
+				*LexToString(Entry->IoChunkHash)
 				);
 
-			checkf(TocBuilder.GetTocResource().ChunkMetas[*FindExistingIndex].ChunkHash == Entry->ChunkHash, TEXT("Chunk id has already been added with different content"));
+			checkf(TocBuilder.GetTocResource().ChunkMetas[*FindExistingIndex].IoChunkHash == Entry->IoChunkHash, TEXT("Chunk id has already been added with different content"));
 			return;
 		}
 
@@ -3676,10 +3746,17 @@ private:
 		OffsetLength.SetOffset(UncompressedFileOffset);
 		OffsetLength.SetLength(Entry->UncompressedSize.GetValue());
 
-		FIoStoreTocEntryMeta ChunkMeta{ Entry->ChunkHash, FIoStoreTocEntryMetaFlags::None };
+		FIoStoreTocEntryMeta ChunkMeta{ Entry->IoChunkHash, FIoStoreTocEntryMetaFlags::None };
 		if (Entry->Options.bIsMemoryMapped)
 		{
 			ChunkMeta.Flags |= FIoStoreTocEntryMetaFlags::MemoryMapped;
+		}
+
+		// Only worth storing when the two differ, otherwise the IoChunkHash already serves as both.
+		if (Entry->SourceHash != Entry->IoChunkHash)
+		{
+			ChunkMeta.Flags |= FIoStoreTocEntryMetaFlags::HasSourceHash;
+			TocBuilder.AddSourceHashEntry(Entry->ChunkId, Entry->SourceHash);
 		}
 
 		uint64 OffsetInChunk = 0;
@@ -3907,7 +3984,7 @@ UE::DerivedData::FCacheKey FIoStoreWriterContextImpl::MakeDDCKey(FIoStoreWriteQu
 {
 	TStringBuilder<256> CacheKeySuffix;
 	CacheKeySuffix << IoStoreDDCVersion;
-	CacheKeySuffix << Entry->ChunkHash;
+	CacheKeySuffix << Entry->SourceHash;
 	CacheKeySuffix.Append(FCompression::GetCompressorDDCSuffix(Entry->CompressionMethod));
 	CacheKeySuffix.Appendf(TEXT("%llu_%llu_%d_%d"),
 		WriterSettings.CompressionBlockSize,
