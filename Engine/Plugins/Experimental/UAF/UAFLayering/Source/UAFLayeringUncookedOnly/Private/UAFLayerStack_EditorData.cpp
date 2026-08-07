@@ -124,6 +124,7 @@ void UUAFLayerStack_EditorData::GenerateTraitBasedGraph(const FRigVMCompileSetti
 void UUAFLayerStack_EditorData::GenerateAnimNodeData(const FRigVMCompileSettings& InSettings, TNotNull<UUAFLayerStack*> LayerStack)
 {
 	LayerStack->AnimNodeLayerConfig.Reset();
+	LayerStack->IncrementCompileCounter();
 
 	if (!ShouldCreateAnimNodeData())
 	{

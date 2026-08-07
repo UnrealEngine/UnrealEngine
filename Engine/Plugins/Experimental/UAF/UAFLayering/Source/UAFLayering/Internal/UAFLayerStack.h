@@ -18,4 +18,19 @@ public:
 	
 	friend class UUAFLayerStack_EditorData;
 	friend class UUAFLayerStackFactory;
+	
+#if WITH_EDITOR
+public:
+	void IncrementCompileCounter()
+	{
+		CompileCounter++;	
+	}
+	
+	int32 GetCompileCounter()
+	{
+		return CompileCounter;
+	}
+private:
+	int32 CompileCounter = 0;
+#endif
 };

@@ -27,9 +27,7 @@ namespace UE::UAF::Layering
 			return MakeAnimNode<FUAFNullPoseNode>(Context);
 		}
 		
-		// We copy the generated layers into the layer stack anim node to avoid accessing invalid memory e.g. if the layer stack is 
-		// recompiled while the anim node is still running 
-		return MakeAnimNode<FUAFLayerStackNode>(Context, LayerStack->AnimNodeLayerConfig);
+		return MakeAnimNode<FUAFLayerStackNode>(Context, *this);
 	}
 
 	void* FUAFLayerStackNodeDesc::GetInterface(FUAFAnimNodeDescInterfaceId Id)
@@ -52,16 +50,30 @@ namespace UE::UAF::Layering
 		return GET_MEMBER_NAME_CHECKED(FUAFLayerStackNodeDesc, LayerStack);
 	}
 
-	FUAFLayerStackNode::FUAFLayerStackNode(FUAFAnimGraphUpdateContext& Context, const FUAFLayerConfig& InLayers)
+	FUAFLayerStackNode::FUAFLayerStackNode(FUAFAnimGraphUpdateContext& Context, const FUAFLayerStackNodeDesc& InLayers)
 		: FUAFAnimNode(Context) 
-		, LayerConfig(InLayers)
+		, NodeDesc(InLayers)
 	{
 		InitializeAs<FUAFLayerStackNode>(Context);
 		
-		if (LayerConfig.BaseNodeDesc.IsValid())
+		Initialize(Context);
+	}
+	
+	void FUAFLayerStackNode::Reinitialize(FUAFAnimGraphUpdateContext& Context)
+	{
+		ResetChildren();
+		LayerStateTracker.Reset();
+		SetPostAnimOp(nullptr);
+		
+		Initialize(Context);
+	}
+	
+	void FUAFLayerStackNode::Initialize(FUAFAnimGraphUpdateContext& Context)
+	{
+		if (NodeDesc.LayerStack->AnimNodeLayerConfig.BaseNodeDesc.IsValid())
 		{
 			// Create base layer 
-			if (const FUAFAnimNodePtr BaseChild = LayerConfig.BaseNodeDesc.Get()->CreateInstance(Context))
+			if (const FUAFAnimNodePtr BaseChild = NodeDesc.LayerStack->AnimNodeLayerConfig.BaseNodeDesc.Get()->CreateInstance(Context))
 			{
 				AddChild(BaseChild);
 			}
@@ -69,8 +81,8 @@ namespace UE::UAF::Layering
 			// Create all other layers 
 			// Anim nodes will only be instantiated if they are active here
 			// Otherwise tracking their lifetime at runtime via the LayerStateTracker will instantiate them when needed
-			LayerStateTracker.Reserve(LayerConfig.LayerNodeDescs.Num());
-			for (const TInstancedStruct<FUAFDefaultLayerNodeDesc>& LayerNodeDesc : LayerConfig.LayerNodeDescs)
+			LayerStateTracker.Reserve(NodeDesc.LayerStack->AnimNodeLayerConfig.LayerNodeDescs.Num());
+			for (const TInstancedStruct<FUAFDefaultLayerNodeDesc>& LayerNodeDesc : NodeDesc.LayerStack->AnimNodeLayerConfig.LayerNodeDescs)
 			{
 				if (LayerNodeDesc.IsValid())
 				{
@@ -90,18 +102,31 @@ namespace UE::UAF::Layering
 				}
 			}
 			
-			ensure(LayerStateTracker.Num() == LayerConfig.LayerNodeDescs.Num());
+			ensure(LayerStateTracker.Num() == NodeDesc.LayerStack->AnimNodeLayerConfig.LayerNodeDescs.Num());
 		}
 
 		if (!HasChildren())
 		{
 			SetPostAnimOp(FUAFNullAnimOp::Get());
 		}
+		
+#if WITH_EDITOR
+		CompileCounter = NodeDesc.LayerStack->GetCompileCounter();
+#endif
 	}
 
 	void FUAFLayerStackNode::PreUpdate(FUAFAnimGraphUpdateContext& Context)
 	{
+#if WITH_EDITOR
+		if (NodeDesc.LayerStack->GetCompileCounter() != CompileCounter)
+		{
+			// Asset Data has changed, reinitialize
+			Reinitialize(Context);
+		}
+#endif
+		
 		FUAFAnimNode::PreUpdate(Context);
+		UAF_TRACE_ANIM_VALUE(Context.GetDebugContext(), GetDebugInstanceId(), "Asset", NodeDesc.LayerStack);
 		
 		FUAFAssetInstance* VariablesOwner = Context.GetVariablesOwner();
 		for (int32 SlotIndex = 0; SlotIndex < LayerStateTracker.Num(); ++SlotIndex)
@@ -135,11 +160,11 @@ namespace UE::UAF::Layering
 			{
 				// Check if inactive layers need to be reactivated 
 				// Blend-in behavior is handled by the layer in Post Update
-				if (ensureMsgf(LayerConfig.LayerNodeDescs.IsValidIndex(SlotIndex), TEXT("There is a mismatch between the slot tracker and the layer config - this should never happen")))
+				if (ensureMsgf(NodeDesc.LayerStack->AnimNodeLayerConfig.LayerNodeDescs.IsValidIndex(SlotIndex), TEXT("There is a mismatch between the slot tracker and the layer config - this should never happen")))
 				{
-					if (const bool bShouldBeActive = LayerConfig.LayerNodeDescs[SlotIndex]->LayerProperties.LayerEnabled.GetValue(VariablesOwner))
+					if (const bool bShouldBeActive = NodeDesc.LayerStack->AnimNodeLayerConfig.LayerNodeDescs[SlotIndex]->LayerProperties.LayerEnabled.GetValue(VariablesOwner))
 					{
-						FUAFAnimNodePtr LayerChild = LayerConfig.LayerNodeDescs[SlotIndex]->CreateInstance(Context);
+						FUAFAnimNodePtr LayerChild = NodeDesc.LayerStack->AnimNodeLayerConfig.LayerNodeDescs[SlotIndex]->CreateInstance(Context);
 						SetChildAt(Slot.ChildIndex, LayerChild);
 						Slot.bActive = true;
 						
@@ -165,12 +190,6 @@ namespace UE::UAF::Layering
 			}
 		}
 		return false;
-	}
-
-	void FUAFLayerStackNode::AddReferencedObjects(FUAFAnimNode* This, FReferenceCollector& Collector)
-	{
-		FUAFLayerStackNode* That = static_cast<FUAFLayerStackNode*>(This);
-		Collector.AddPropertyReferencesWithStructARO(FUAFLayerConfig::StaticStruct(), &That->LayerConfig);
 	}
 
 #if DO_CHECK
