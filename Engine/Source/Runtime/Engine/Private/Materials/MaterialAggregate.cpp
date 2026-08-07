@@ -343,8 +343,7 @@ static int32 GetCustomOutputAttributeStartIndex()
 const UMaterialAggregate* Get()
 {
 	static const TObjectPtr<UMaterialAggregate> Instance = [] () {
-		TObjectPtr<UMaterialAggregate> MA = NewObject<UMaterialAggregate>(GetTransientPackage());
-		MA->Rename(TEXT("MaterialAttributes"));
+		TObjectPtr<UMaterialAggregate> MA = NewObject<UMaterialAggregate>(GetTransientPackage(), TEXT("MaterialAttributes"), RF_Transient);
 		MA->AddToRoot();
 
 		for (EMaterialProperty Property : GetMaterialProperties())
