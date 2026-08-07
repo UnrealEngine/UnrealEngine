@@ -12,5 +12,10 @@ public class PlatformWriteMonitor : ModuleRules
 		{
 			"Core",
 		});
+
+		if (Target.Configuration != UnrealTargetConfiguration.Shipping && Target.Type != TargetType.Program)
+		{
+			DynamicallyLoadedModuleNames.Add("PlatformWriteDebug");
+		}
 	}
 }

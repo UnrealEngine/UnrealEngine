@@ -7,6 +7,8 @@
 #include "Modules/ModuleManager.h"
 #include "PlatformWriteMonitorProvider.h"
 
+#define UE_API PLATFORMWRITEMONITOR_API
+
 class IPlatformWriteMonitorProvider;
 
 class IPlatformWriteMonitorModule : public IModuleInterface
@@ -73,4 +75,44 @@ public:
 
 	// Notify write completion. Returns suggested delay ms before next write. AdditionalBytesWritten reports a second distinct write from the same operation (e.g. a journal commit).
 	virtual uint32 EndWrite(const FSubscriberHandle& Handle, uint32 ActualBytesWritten, uint32 AdditionalBytesWritten = 0) = 0;
+
+#if !UE_BUILD_SHIPPING
+
+	struct FSubscriberDebugInfo
+	{
+		FString       Name;
+		EWriteUrgency Urgency           = EWriteUrgency::Normal;
+
+		EWriteUrgency LastUrgency       = EWriteUrgency::Normal;
+		uint32        LastWrittenBytes  = 0;
+		double        LastWriteRate     = 0.0; // bytes/s
+		double        LastOpsRate       = 0.0; // ops/min
+		float         LastWriteSeconds  = 0.0f;
+		int64         NextAllowedCycles = 0;
+		const TCHAR*  DelayReasonMsg    = nullptr;
+	};
+
+
+	struct FDebugInfo
+	{
+		// per-subscriber debug info.
+		TArray<FSubscriberDebugInfo> Subscribers;
+
+		// Time spent in each quota state
+		float ByteQuotaCautionSeconds  = 0.0f;
+		float ByteQuotaExceededSeconds = 0.0f;
+		float OpsQuotaCautionSeconds   = 0.0f;
+		float OpsQuotaExceededSeconds  = 0.0f;
+	};
+
+	// Get a snapshot of the current debug information
+	virtual void GetDebugInfo(FDebugInfo& OutInfo) const = 0;
+
+#endif // !UE_BUILD_SHIPPING
 };
+
+
+UE_API const TCHAR* LexToString(IPlatformWriteMonitorModule::EWriteUrgency Urgency);
+UE_API const TCHAR* LexToString(EPlatformWriteQuota Quota);
+
+#undef UE_API

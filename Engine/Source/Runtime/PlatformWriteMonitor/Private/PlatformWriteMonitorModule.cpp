@@ -4,18 +4,12 @@
 #include "PlatformWriteMonitorProvider.h"
 #include "Features/IModularFeatures.h"
 #include "Misc/CoreDelegates.h"
-#include "Misc/Paths.h"
 #include "Misc/App.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
 #include "Misc/ScopeRWLock.h"
-#include "Misc/StringBuilder.h"
-#include "HAL/FileManager.h"
 #include "HAL/IConsoleManager.h"
-#include "HAL/PlatformFileManager.h"
-#include "HAL/ThreadSafeBool.h"
-#include "Async/Async.h"
-#include "Containers/Ticker.h"
+#include "HAL/PlatformTime.h"
 #include "ProfilingDebugging/CsvProfiler.h"
 #include "ProfilingDebugging/CountersTrace.h"
 
@@ -66,7 +60,6 @@ public:
 		ModularFeatureRegisteredHandle = IModularFeatures::Get().OnModularFeatureRegistered().AddRaw(this, &FPlatformWriteMonitorModule::OnModularFeatureRegistered);
 
 #if !UE_BUILD_SHIPPING
-		OnScreenMessagesHandle = FCoreDelegates::OnGetOnScreenMessages.AddRaw(this, &FPlatformWriteMonitorModule::OnGetOnScreenMessages);
 
 		// initialise debug mock provider if requested
 		int32 ProfileOverride = -1;
@@ -77,6 +70,18 @@ public:
 		if (ProfileOverride >= 0 || FParse::Param(FCommandLine::Get(), TEXT("MockWriteMonitor")))
 		{
 			MockProvider.Reset(MockWriteMonitor::CreateMockProvider());
+		}
+
+		// try to load our debug support module when the engine is ready
+		if (!IS_PROGRAM)
+		{
+			FCoreDelegates::GetOnPostEngineInit().AddLambda([]()
+			{
+				if (!FModuleManager::Get().LoadModule(TEXT("PlatformWriteDebug")))
+				{
+					UE_LOGF(LogPlatformWriteMonitor, Warning, "Failed to load PlatformWriteDebug: debug console commands and on-screen stats will be unavailable.");
+				}
+			});
 		}
 #endif // !UE_BUILD_SHIPPING
 
@@ -89,8 +94,6 @@ public:
 		IModularFeatures::Get().OnModularFeatureRegistered().Remove(ModularFeatureRegisteredHandle);
 
 #if !UE_BUILD_SHIPPING
-		FCoreDelegates::OnGetOnScreenMessages.Remove(OnScreenMessagesHandle);
-
 		MockProvider.Reset();
 #endif // !UE_BUILD_SHIPPING
 	}
@@ -121,6 +124,25 @@ public:
 	virtual void UpdateDemand(const FSubscriberHandle& Handle, EWriteUrgency Urgency) override;
 	virtual FWritePermission TryBeginWrite(const FSubscriberHandle& Handle, uint32 MinBytes, uint32 MaxBytes) override;
 	virtual uint32 EndWrite(const FSubscriberHandle& Handle, uint32 ActualBytesWritten, uint32 AdditionalBytesWritten = 0) override;
+
+#if !UE_BUILD_SHIPPING
+	virtual void GetDebugInfo(FDebugInfo& OutInfo) const override
+	{
+		{
+			FScopeLock Lock(&SubscribersLock);
+			OutInfo.Subscribers.Reset(Subscribers.Num());
+			for (const TPair<FSubscriberHandle, TSharedPtr<FWriteSubscriberState>>& Pair : Subscribers)
+			{
+				OutInfo.Subscribers.Add(Pair.Value->DebugInfo);
+			}
+		}
+		
+		OutInfo.ByteQuotaCautionSeconds  = ByteQuotaCautionSeconds;
+		OutInfo.ByteQuotaExceededSeconds = ByteQuotaExceededSeconds;
+		OutInfo.OpsQuotaCautionSeconds   = OpsQuotaCautionSeconds;
+		OutInfo.OpsQuotaExceededSeconds  = OpsQuotaExceededSeconds;
+	}
+#endif // !UE_BUILD_SHIPPING
 
 private:
 	void OnEndFrame()
@@ -161,6 +183,7 @@ private:
 			}
 
 #if !UE_BUILD_SHIPPING
+			// update quota states
 			const float DeltaSeconds = FApp::GetDeltaTime();
 			if (Info.ByteLimit > 0)
 			{
@@ -220,28 +243,26 @@ private:
 	class FWriteSubscriberState
 	{
 	public:
-		FString                                        Name;
-		IPlatformWriteMonitorModule::FSubscriberConfig Config;
-		IPlatformWriteMonitorModule::EWriteUrgency     Urgency             = IPlatformWriteMonitorModule::EWriteUrgency::Normal;
+		FString           Name;
+		FSubscriberConfig Config;
+		EWriteUrgency     Urgency             = EWriteUrgency::Normal;
 
-		int64                                          NextAllowedCycles   = 0;
-		int64                                          NextLowDemandCycles = 0;
+		int64             NextAllowedCycles   = 0;
+		int64             NextLowDemandCycles = 0;
 
-		uint32                                         LastWrittenBytes    = 0;
-		double                                         LastWriteRate       = 0.0; // bytes/s
-		double                                         LastOpsRate         = 0.0; // ops/min
-		IPlatformWriteMonitorModule::EWriteUrgency     LastUrgency         = IPlatformWriteMonitorModule::EWriteUrgency::Normal;
-		float                                          LastWriteSeconds    = 0.0f;
-		const TCHAR*                                   DelayReasonMsg      = nullptr;
+		double            LastWriteRate       = 0.0; // bytes/s
+		double            LastOpsRate         = 0.0; // ops/min
+
+#if !UE_BUILD_SHIPPING
+		FSubscriberDebugInfo DebugInfo;
+#endif // !UE_BUILD_SHIPPING
 	};
 
-	FCriticalSection SubscribersLock;
+	mutable FCriticalSection SubscribersLock;
 	TMap<FSubscriberHandle, TSharedPtr<FWriteSubscriberState>> Subscribers;
 	int32 NextSubscriberId = 0;
 
 	double ComputeWriteIntervalSeconds(const FPlatformWriteInfo& Info, double WriteRate, double OpsRate, uint32 Ops, uint32 Bytes) const;
-	static const TCHAR* LexToString(IPlatformWriteMonitorModule::EWriteUrgency Urgency);
-	static const TCHAR* LexToString(EPlatformWriteQuota Quota);
 	static double GetCappedDeltaTime();
 	static uint32 GetMaxWaitMs();
 	static uint32 GetMinWaitMs();
@@ -250,18 +271,7 @@ private:
 	// ... debugging support ...
 
 #if !UE_BUILD_SHIPPING
-public:
-	void ToggleInfoDisplay();
-	void ToggleSubscriberDisplay();
-	void StartDebugTest(int32 NumWrites, float MiBPerWrite, float SecondsPerWrite);
-
 private:
-	void OnGetOnScreenMessages(FCoreDelegates::FSeverityMessageMap& OutMessages);
-
-	FDelegateHandle OnScreenMessagesHandle;
-	FThreadSafeBool bTestRunning{false};
-	bool            bShowInfoLines{false};
-	bool            bShowSubscriberLines{false};
 	TUniquePtr<IPlatformWriteMonitorProvider> MockProvider;
 
 	// total time spent at each quota state, for debug display
@@ -286,6 +296,9 @@ IPlatformWriteMonitorModule::FSubscriberHandle FPlatformWriteMonitorModule::Regi
 	TSharedPtr<FWriteSubscriberState> State = MakeShared<FWriteSubscriberState>();
 	State->Name   = Name;
 	State->Config = Config;
+#if !UE_BUILD_SHIPPING
+	State->DebugInfo.Name = Name;
+#endif // !UE_BUILD_SHIPPING
 
 	FScopeLock Lock(&SubscribersLock);
 	const int32 Handle = ++NextSubscriberId;
@@ -316,11 +329,14 @@ void FPlatformWriteMonitorModule::UpdateDemand(const FSubscriberHandle& Handle, 
 	if (State->Urgency != Urgency)
 	{
 		State->Urgency = Urgency;
+#if !UE_BUILD_SHIPPING
+		State->DebugInfo.Urgency = Urgency;
+#endif // !UE_BUILD_SHIPPING
 	}
 }
 
 
-const TCHAR* FPlatformWriteMonitorModule::LexToString(IPlatformWriteMonitorModule::EWriteUrgency Urgency)
+const TCHAR* LexToString(IPlatformWriteMonitorModule::EWriteUrgency Urgency)
 {
 	switch (Urgency)
 	{
@@ -332,7 +348,7 @@ const TCHAR* FPlatformWriteMonitorModule::LexToString(IPlatformWriteMonitorModul
 }
 
 
-const TCHAR* FPlatformWriteMonitorModule::LexToString(EPlatformWriteQuota Quota)
+const TCHAR* LexToString(EPlatformWriteQuota Quota)
 {
 	switch (Quota)
 	{
@@ -447,7 +463,9 @@ IPlatformWriteMonitorModule::FWritePermission FPlatformWriteMonitorModule::TryBe
 	// if we hit the limits then retry later (panic mode)
 	if ((bByteLimited && (Info.BytesRemaining == 0 || WriteRate <= 0.0))  ||  (bOpsLimited && (Info.OpsRemaining == 0 || OpsRate <= 0.0)))
 	{
-		State->DelayReasonMsg = TEXT("panic! platform limit hit");
+#if !UE_BUILD_SHIPPING
+		State->DebugInfo.DelayReasonMsg = TEXT("panic! platform limit hit");
+#endif // !UE_BUILD_SHIPPING
 		Result.DeferMs = GetMaxWaitMs();
 		return Result;
 	}
@@ -455,7 +473,9 @@ IPlatformWriteMonitorModule::FWritePermission FPlatformWriteMonitorModule::TryBe
 	// hard ops gate: don't grant if this write alone would overdraw the remaining budget
 	if (bOpsLimited && EstimatedOps > 0 && EstimatedOps > Info.OpsRemaining)
 	{
-		State->DelayReasonMsg = TEXT("insufficient ops remaining");
+#if !UE_BUILD_SHIPPING
+		State->DebugInfo.DelayReasonMsg = TEXT("insufficient ops remaining");
+#endif // !UE_BUILD_SHIPPING
 		Result.DeferMs = GetMaxWaitMs();
 		return Result;
 	}
@@ -475,7 +495,9 @@ IPlatformWriteMonitorModule::FWritePermission FPlatformWriteMonitorModule::TryBe
 	{
 		if (bOpsLimited && Info.OpsRemaining < uint32(float(Info.OpsLimit) * GIdleTrickleOpsRemainingFraction))
 		{
-			State->DelayReasonMsg = TEXT("saving ops for busier demand");
+#if !UE_BUILD_SHIPPING
+			State->DebugInfo.DelayReasonMsg = TEXT("saving ops for busier demand");
+#endif // !UE_BUILD_SHIPPING
 			Result.DeferMs = GetMaxWaitMs();
 			return Result;
 		}
@@ -484,7 +506,9 @@ IPlatformWriteMonitorModule::FWritePermission FPlatformWriteMonitorModule::TryBe
 		{
 			const int64 RemainingCycles = State->NextLowDemandCycles - Cycles;
 			const double WaitSeconds    = double(RemainingCycles) * FPlatformTime::GetSecondsPerCycle64();
-			State->DelayReasonMsg = TEXT("low urgency, no trickle writes");
+#if !UE_BUILD_SHIPPING
+			State->DebugInfo.DelayReasonMsg = TEXT("low urgency, no trickle writes");
+#endif // !UE_BUILD_SHIPPING
 			Result.DeferMs = uint32(FMath::Clamp(WaitSeconds * 1000.0, double(GetMinWaitMs()), double(GetMaxWaitMs())));
 			return Result;
 		}
@@ -507,7 +531,9 @@ IPlatformWriteMonitorModule::FWritePermission FPlatformWriteMonitorModule::TryBe
 	// early out if there's nothing to write
 	if (WriteAllowance == 0)
 	{
-		State->DelayReasonMsg = TEXT("rate yields zero this interval");
+#if !UE_BUILD_SHIPPING
+		State->DebugInfo.DelayReasonMsg = TEXT("rate yields zero this interval");
+#endif // !UE_BUILD_SHIPPING
 		Result.DeferMs = GetMinWaitMs();
 		return Result;
 	}
@@ -515,7 +541,9 @@ IPlatformWriteMonitorModule::FWritePermission FPlatformWriteMonitorModule::TryBe
 	// if our computed allowance is too small, wait until we will be able to offer more
 	if (MinBytes > 0 && WriteAllowance < MinBytes)
 	{
-		State->DelayReasonMsg = TEXT("below caller min write size");
+#if !UE_BUILD_SHIPPING
+		State->DebugInfo.DelayReasonMsg = TEXT("below caller min write size");
+#endif // !UE_BUILD_SHIPPING
 		Result.DeferMs = uint32(FMath::Clamp(double(MinBytes) / WriteRate * 1000.0, double(GetMinWaitMs()), double(MAX_uint32)));
 		return Result;
 	}
@@ -529,13 +557,19 @@ IPlatformWriteMonitorModule::FWritePermission FPlatformWriteMonitorModule::TryBe
 		State->NextLowDemandCycles = Cycles + int64(FPlatformTime::SecondsToCycles64(GetMaxWaitMs() / 1000.0));
 	}
 	State->NextAllowedCycles = Cycles + int64(FPlatformTime::SecondsToCycles64(WriteIntervalSeconds));
-	State->DelayReasonMsg    = nullptr;
 
 	UE_LOGF(LogPlatformWriteMonitor, Verbose, "TryBeginWrite (%ls). %.2f MiB pending, allowance is %.2f MiB, next write in %.2fs", *State->Name, double(MaxBytes) / MiB, double(WriteAllowance) / MiB, WriteIntervalSeconds);
 	State->LastWriteRate     = WriteRate;
 	State->LastOpsRate       = OpsRate;
-	State->LastUrgency       = State->Urgency;
-	State->LastWriteSeconds  = (float)FPlatformTime::Seconds();
+
+#if !UE_BUILD_SHIPPING
+	State->DebugInfo.DelayReasonMsg    = nullptr;
+	State->DebugInfo.LastWriteRate     = WriteRate;
+	State->DebugInfo.LastOpsRate       = OpsRate;
+	State->DebugInfo.LastUrgency       = State->Urgency;
+	State->DebugInfo.LastWriteSeconds  = (float)FPlatformTime::Seconds();
+	State->DebugInfo.NextAllowedCycles = State->NextAllowedCycles;
+#endif // !UE_BUILD_SHIPPING
 
 	Result.AllowedBytes = WriteAllowance;
 	return Result;
@@ -564,7 +598,9 @@ uint32 FPlatformWriteMonitorModule::EndWrite(const FSubscriberHandle& Handle, ui
 		ActualBytesWritten += AdditionalBytesWritten;
 	}
 
-	State->LastWrittenBytes = ActualBytesWritten;
+#if !UE_BUILD_SHIPPING
+	State->DebugInfo.LastWrittenBytes = ActualBytesWritten;
+#endif // !UE_BUILD_SHIPPING
 
 	const FPlatformWriteInfo Info = GetLatestWriteInfo();
 	const double ActualIntervalSeconds = ComputeWriteIntervalSeconds(Info, State->LastWriteRate, State->LastOpsRate, RevisedEstimatedOps, ActualBytesWritten);
@@ -577,6 +613,9 @@ uint32 FPlatformWriteMonitorModule::EndWrite(const FSubscriberHandle& Handle, ui
 	{
 		const int64 ActualIntervalCycles = int64(FPlatformTime::SecondsToCycles64(ActualIntervalSeconds));
 		State->NextAllowedCycles = FMath::Max(State->NextAllowedCycles, Cycles + ActualIntervalCycles);
+#if !UE_BUILD_SHIPPING
+		State->DebugInfo.NextAllowedCycles = State->NextAllowedCycles;
+#endif // !UE_BUILD_SHIPPING
 	}
 
 	uint32 RemainingMs = 0;
@@ -590,381 +629,6 @@ uint32 FPlatformWriteMonitorModule::EndWrite(const FSubscriberHandle& Handle, ui
 }
 
 
-
-#if !UE_BUILD_SHIPPING
-
-static FAutoConsoleCommand CmdDebugShow(
-	TEXT("PlatformWrite.DebugShow"),
-	TEXT("Toggle on-screen disk write stats."),
-	FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray<FString>& Args)
-	{
-		FPlatformWriteMonitorModule* Module = FModuleManager::LoadModulePtr<FPlatformWriteMonitorModule>("PlatformWriteMonitor");
-		if (Module)
-		{
-			Module->ToggleInfoDisplay();
-		}
-	})
-);
-
-static FAutoConsoleCommand CmdDebugShowSubscribers(
-	TEXT("PlatformWrite.DebugShowSubscribers"),
-	TEXT("Toggle on-screen per-subscriber write budget stats."),
-	FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray<FString>& Args)
-	{
-		FPlatformWriteMonitorModule* Module = FModuleManager::LoadModulePtr<FPlatformWriteMonitorModule>("PlatformWriteMonitor");
-		if (Module)
-		{
-			Module->ToggleSubscriberDisplay();
-		}
-	})
-);
-
-static FAutoConsoleCommand CmdDebugTest(
-	TEXT("PlatformWrite.DebugTest"),
-	TEXT("[NumWrites=10] [MiBPerWrite=0.5] [SecondsPerWrite=2.0] Write test data to exercise disk write stats."),
-	FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray<FString>& Args)
-	{
-		FPlatformWriteMonitorModule* Module = FModuleManager::LoadModulePtr<FPlatformWriteMonitorModule>("PlatformWriteMonitor");
-		if (Module)
-		{
-			const int32 NumWrites       = Args.Num() > 0 ? FMath::Max(1, FCString::Atoi(*Args[0])) : 10;
-			const float MiBPerWrite     = Args.Num() > 1 ? FCString::Atof(*Args[1]) : 0.5f;
-			const float SecondsPerWrite = Args.Num() > 2 ? FMath::Max(0.0f, FCString::Atof(*Args[2])) : 2.0f;
-			Module->StartDebugTest(NumWrites, MiBPerWrite, SecondsPerWrite);
-		}
-	})
-);
-
-static FAutoConsoleCommand CmdDebugExhaustTest(
-	TEXT("PlatformWrite.DebugExhaustTest"),
-	TEXT("[WindowSeconds=<platform window>] Run a write test to exhaust the platform's byte limit."),
-	FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray<FString>& Args)
-	{
-		FPlatformWriteMonitorModule* Module = FModuleManager::LoadModulePtr<FPlatformWriteMonitorModule>("PlatformWriteMonitor");
-		if (Module)
-		{
-			const FPlatformWriteInfo Info = Module->GetLatestWriteInfo();
-			if (Info.ByteLimit > 0)
-			{
-				const float PlatformWindowS = Info.WindowMS / 1000.0f;
-				const float TestWindowS     = Args.Num() > 0 ? FMath::Max(1.0f, FCString::Atof(*Args[0])) : PlatformWindowS;
-				const float WindowScale     = TestWindowS / PlatformWindowS;
-				const float RemainingMiB    = Info.BytesRemaining / (1024.0f * 1024.0f);
-
-				if (Info.OpsLimit > 0)
-				{
-					// ops-constrained: compress ops into the test window but write only the remaining budget
-					const int32 NumWrites       = FMath::Max(1, (int32)(Info.OpsLimit * WindowScale));
-					const float SecondsPerWrite = TestWindowS / NumWrites;
-					const float MiBPerWrite     = RemainingMiB / NumWrites;
-					Module->StartDebugTest(NumWrites, MiBPerWrite, SecondsPerWrite);
-				}
-				else
-				{
-					// bytes-only: spread the remaining budget across the test window; StartDebugTest caps individual writes and scales NumWrites accordingly
-					const float SecondsPerWrite = 2.0f;
-					const int32 NumWrites       = FMath::Max(1, (int32)(TestWindowS / SecondsPerWrite));
-					const float MiBPerWrite     = RemainingMiB / NumWrites;
-					Module->StartDebugTest(NumWrites, MiBPerWrite, SecondsPerWrite);
-				}
-			}
-		}
-	})
-);
-
-// this can be used to confirm the advised rate is correct. As long as nothing else is writing, the advised rate should remain unchanged while the test is running.
-static FAutoConsoleCommand CmdDebugAdvisedTest(
-	TEXT("PlatformWrite.DebugAdvisedTest"),
-	TEXT("[Seconds=30] Write at the current advised rate for the given duration."),
-	FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray<FString>& Args)
-	{
-		FPlatformWriteMonitorModule* Module = FModuleManager::LoadModulePtr<FPlatformWriteMonitorModule>("PlatformWriteMonitor");
-		if (Module)
-		{
-			const FPlatformWriteInfo Info = Module->GetLatestWriteInfo();
-			if (Info.ByteLimit > 0 && Info.AdvisedWriteRate > 0 && Info.AdvisedWriteRate != MAX_uint64)
-			{
-				const float DurationS      = Args.Num() > 0 ? FMath::Max(1.0f, FCString::Atof(*Args[0])) : 30.0f;
-				const float AdvisedMiBPerS = Info.AdvisedWriteRate / (1024.0f * 1024.0f);
-
-				if (Info.AdvisedOpsRate > 0 && Info.AdvisedOpsRate != MAX_uint32)
-				{
-					// ops-constrained: space writes at the advised op rate
-					const int32 NumWrites       = FMath::Max(1, (int32)(DurationS * Info.AdvisedOpsRate / 60.0f));
-					const float SecondsPerWrite = DurationS / NumWrites;
-					const float MiBPerWrite     = AdvisedMiBPerS * SecondsPerWrite;
-					Module->StartDebugTest(NumWrites, MiBPerWrite, SecondsPerWrite);
-				}
-				else
-				{
-					// bytes-only: write at the advised rate once per interval
-					const float SecondsPerWrite = 2.0f;
-					const int32 NumWrites       = FMath::Max(1, (int32)(DurationS / SecondsPerWrite));
-					const float MiBPerWrite     = AdvisedMiBPerS * SecondsPerWrite;
-					Module->StartDebugTest(NumWrites, MiBPerWrite, SecondsPerWrite);
-				}
-			}
-		}
-	})
-);
-
-void FPlatformWriteMonitorModule::ToggleInfoDisplay()
-{
-	bShowInfoLines = !bShowInfoLines;
-}
-
-void FPlatformWriteMonitorModule::ToggleSubscriberDisplay()
-{
-	bShowSubscriberLines = !bShowSubscriberLines;
-}
-
-
-void FPlatformWriteMonitorModule::StartDebugTest(int32 NumWrites, float MiBPerWrite, float SecondsPerWrite)
-{
-	if (bTestRunning)
-	{
-		UE_LOG(LogTemp, Warning, TEXT("DiskWriteTest: a test is already running"));
-		return;
-	}
-
-	struct FTestState
-	{
-		int32         WritesRemaining;
-		float         TimeSinceLastWrite;
-		float         SecondsPerWrite;
-		int64                        BytesPerWrite;
-		TArray<uint8> Buffer;
-		FString       Path;
-		TUniquePtr<IFileHandle>      Handle;
-		FThreadSafeBool              bWriteInProgress{false};
-	};
-
-	// sanitize the parameters so the write size doesn't go over our reasonable buffer size
-	constexpr float MaxMiBPerWrite = 128.0f;
-	const float ActualMiBPerWrite  = FMath::Min(FMath::Max(0.0f, MiBPerWrite), MaxMiBPerWrite);
-	const float WriteScale         = ActualMiBPerWrite > 0.0f ? FMath::Max(1.0f, MiBPerWrite / ActualMiBPerWrite) : 1.0f;
-	const int64 BytesPerWrite      = FMath::Max(1LL, (int64)(ActualMiBPerWrite * 1024 * 1024));
-
-
-	TSharedPtr<FTestState> State = MakeShared<FTestState>();
-	State->WritesRemaining    = FMath::Max(1, (int32)(NumWrites * WriteScale));
-	State->SecondsPerWrite    = SecondsPerWrite / WriteScale;
-	State->TimeSinceLastWrite = State->SecondsPerWrite; // this ensures first write fires immediately
-	State->BytesPerWrite      = BytesPerWrite;
-	State->Buffer.SetNumZeroed(BytesPerWrite);
-	const FString SaveDir = FPaths::HasProjectPersistentDownloadDir() ? FPaths::ProjectPersistentDownloadDir() : FPaths::ProjectSavedDir();
-	State->Path = SaveDir / TEXT("DiskMonTest.tmp");
-	State->Handle = TUniquePtr<IFileHandle>(FPlatformFileManager::Get().GetPlatformFile().OpenWrite(*State->Path));
-	if (!State->Handle)
-	{
-		UE_LOG(LogTemp, Warning, TEXT("DiskWriteTest: failed to open %s"), *State->Path);
-		return;
-	}
-
-	bTestRunning = true;
-	UE_LOG(LogTemp, Log, TEXT("Starting DiskWriteTest: %d x %.2f MiB every %.1fs -> %s"), NumWrites, MiBPerWrite, SecondsPerWrite, *State->Path);
-	auto WriteMonitorTest = [this, State](float DeltaTime)
-	{
-		if (State->WritesRemaining <= 0 && !State->bWriteInProgress)
-		{
-			UE_LOG(LogTemp, Log, TEXT("Finished DiskWriteTest for %s"), *State->Path);
-			State->Handle.Reset(); // closes the file before we delete
-			IFileManager::Get().Delete(*State->Path);
-			bTestRunning = false;
-			return false;
-		}
-
-		State->TimeSinceLastWrite += DeltaTime;
-		if (State->TimeSinceLastWrite >= State->SecondsPerWrite && !State->bWriteInProgress)
-		{
-			State->bWriteInProgress = true;
-			State->TimeSinceLastWrite -= State->SecondsPerWrite;
-			State->WritesRemaining--;
-			Async(EAsyncExecution::ThreadPool, [State]()
-			{
-				UE_LOG(LogTemp, Log, TEXT("DiskWriteTest : writing %lld bytes (%d writes remaining)"), State->BytesPerWrite, State->WritesRemaining);
-				State->Handle->Write(State->Buffer.GetData(), State->BytesPerWrite);
-				State->bWriteInProgress = false;
-			});
-		}
-
-		return true;
-	};
-	FTSTicker::GetCoreTicker().AddTicker(TEXT("WriteMonitorTest"), 0.0f, WriteMonitorTest);
-}
-
-
-void FPlatformWriteMonitorModule::OnGetOnScreenMessages(FCoreDelegates::FSeverityMessageMap& OutMessages)
-{
-	using ESeverity = FCoreDelegates::EOnScreenMessageSeverity;
-
-	auto GetQuotaSeverity = [](EPlatformWriteQuota Quota)
-	{
-		switch (Quota)
-		{
-			case EPlatformWriteQuota::Exceeded: return ESeverity::Error;
-			case EPlatformWriteQuota::Caution:  return ESeverity::Warning;
-			default:                            return ESeverity::Info;
-		}
-	};
-
-	auto AppendQuotaText = [](FStringBuilderBase& Message, float CautionSeconds, float ExceededSeconds, EPlatformWriteQuota CurrentQuota)
-	{
-		if (CautionSeconds <= 0.0f && ExceededSeconds <= 0.0f) // don't show quota state unless we've got anything useful
-		{
-			return;
-		}
-
-		Message.Appendf(TEXT("  [Quota %s:"), LexToString(CurrentQuota));
-		if (CautionSeconds > 0.0f)
-		{
-			Message.Appendf(TEXT("  %.*fs cautioned"), (CautionSeconds < 1.0f ? 1 : 0), CautionSeconds);
-		}
-		if (ExceededSeconds > 0.0f)
-		{
-			Message.Appendf(TEXT("  %.*fs exceeded"), (ExceededSeconds < 1.0f ? 1 : 0), ExceededSeconds);
-		}
-		Message.Append(TEXT("]"));
-	};
-
-	IPlatformWriteMonitorProvider* Provider = GetProvider();
-	const FPlatformWriteInfo Info  = GetLatestWriteInfo();
-
-	if (Provider && Info.ByteLimit > 0)
-	{
-		const float ByteLimitMiB    = Info.ByteLimit / (1024.0f * 1024.0f);
-		const float BytesWrittenMiB = ByteLimitMiB - Info.BytesRemaining / (1024.0f * 1024.0f);
-		const float BytePercent     = BytesWrittenMiB / ByteLimitMiB * 100.0f;
-		const ESeverity Severity    = GetQuotaSeverity(Info.ByteQuota);
-		if (bShowInfoLines || Severity != ESeverity::Info)
-		{
-			TStringBuilder<256> Message;
-			Message.Appendf(TEXT("Platform write: %.1f / %.1f MiB (%.1f%%)  Window: %llumin  Advised: "), BytesWrittenMiB, ByteLimitMiB, BytePercent, Info.WindowMS / 60000);
-
-			if (Info.AdvisedWriteRate == MAX_uint64)
-			{
-				Message.Append(TEXT("unlimited"));
-			}
-			else
-			{
-				Message.Appendf(TEXT("%.3f MiB/s"), Info.AdvisedWriteRate / (1024.0f * 1024.0f));
-			}
-
-			if (Info.MaxWriteRate != Info.AdvisedWriteRate) // don't show Max if it's not relevant
-			{
-				Message.Append(TEXT("  Max: "));
-				if (Info.MaxWriteRate == MAX_uint64)
-				{
-					Message.Append(TEXT("unlimited"));
-				}
-				else
-				{
-					Message.Appendf(TEXT("%.3f MiB/s"), Info.MaxWriteRate / (1024.0f * 1024.0f));
-				}
-			}
-
-			AppendQuotaText(Message, ByteQuotaCautionSeconds, ByteQuotaExceededSeconds, Info.ByteQuota);
-
-			OutMessages.Add(Severity, FText::FromString(Message.ToString()));
-		}
-	}
-
-	if (Provider && Info.OpsLimit > 0)
-	{
-		const uint32 OpsCount    = Info.OpsLimit - FMath::Min(Info.OpsRemaining, Info.OpsLimit);
-		const float OpsPercent   = (float)OpsCount / Info.OpsLimit * 100.0f;
-		const ESeverity Severity = GetQuotaSeverity(Info.OpsQuota);
-		if (bShowInfoLines || Severity != ESeverity::Info)
-		{
-			TStringBuilder<256> Message;
-			Message.Appendf(TEXT("Platform write: %u / %u ops (%.1f%%)  Advised: %u ops/min"), OpsCount, Info.OpsLimit, OpsPercent, Info.AdvisedOpsRate);
-
-			AppendQuotaText(Message, OpsQuotaCautionSeconds, OpsQuotaExceededSeconds, Info.OpsQuota);
-
-			OutMessages.Add(Severity, FText::FromString(Message.ToString()));
-		}
-	}
-
-	if (bShowInfoLines)
-	{
-		if (Provider == nullptr)
-		{
-			OutMessages.Add(ESeverity::Info, FText::FromString(TEXT("Platform write: no registered platform provider")));
-			return;
-		}
-
-		TArray<FString> ExtraLines;
-		Provider->GetDebugLines(ExtraLines);
-		for (const FString& Line : ExtraLines)
-		{
-			OutMessages.Add(ESeverity::Info, FText::FromString(Line));
-		}
-
-		if (bTestRunning)
-		{
-			OutMessages.Add(ESeverity::Warning, FText::FromString(TEXT("Platform write: debug test running...")));
-		}
-	}
-
-	if (bShowSubscriberLines)
-	{
-		static const double MiB = 1024.0 * 1024.0;
-		const int64 NowCycles   = FPlatformTime::Cycles64();
-
-		FScopeLock ScopeLock(&SubscribersLock);
-		for (const TPair<FSubscriberHandle, TSharedPtr<FWriteSubscriberState>>& Pair : Subscribers)
-		{
-			const FWriteSubscriberState* Subscriber = Pair.Value.Get();
-
-			const float LastMiB               = Subscriber->LastWrittenBytes / float(MiB);
-			const float SecondsSinceLastWrite = Subscriber->LastWriteSeconds > 0.0f ? (float)FPlatformTime::Seconds() - Subscriber->LastWriteSeconds : -1.0f;
-			const double NextAllowedSeconds   = (Subscriber->NextAllowedCycles > NowCycles) ? double(Subscriber->NextAllowedCycles - NowCycles) * FPlatformTime::GetSecondsPerCycle64() : 0.0;
-
-			FString RateStr;
-			if (Subscriber->LastWriteRate >= double(MAX_int32))
-			{
-				RateStr = TEXT("unlimited");
-			}
-			else
-			{
-				RateStr = FString::Printf(TEXT("%.3f MiB/s"), Subscriber->LastWriteRate / MiB);
-			}
-
-			FString OpsStr;
-			if (Subscriber->LastOpsRate > 0.0)
-			{
-				OpsStr = FString::Printf(TEXT("  ops=%.0f/min"), Subscriber->LastOpsRate);
-			}
-
-			FString WaitStr;
-			if (NextAllowedSeconds > 0.0)
-			{
-				if (Subscriber->DelayReasonMsg != nullptr)
-				{
-					WaitStr = FString::Printf(TEXT("  waiting %.3fs (%s)"), NextAllowedSeconds, Subscriber->DelayReasonMsg);
-				}
-				else
-				{
-					WaitStr = FString::Printf(TEXT("  waiting %.3fs"), NextAllowedSeconds);
-				}
-			}
-			else if (Subscriber->DelayReasonMsg != nullptr)
-			{
-				WaitStr = FString::Printf(TEXT("  deferred (%s)"), Subscriber->DelayReasonMsg);
-			}
-			else
-			{
-				WaitStr = TEXT("  ready");
-			}
-
-
-			const FString LastWriteStr = (SecondsSinceLastWrite >= 0.0f) ? FString::Printf(TEXT("  %.0fs ago"), SecondsSinceLastWrite) : FString(TEXT(""));
-			OutMessages.Add(ESeverity::Info, FText::FromString(FString::Printf(TEXT("%s write throttler: %s%s  lastwrite=[%.2f MiB%s  %s  %s%s]"), *Subscriber->Name, LexToString(Subscriber->Urgency), *WaitStr, LastMiB, *LastWriteStr, LexToString(Subscriber->LastUrgency), *RateStr, *OpsStr)));
-		}
-	}
-}
-
-#endif // !UE_BUILD_SHIPPING
 
 
 IMPLEMENT_MODULE(FPlatformWriteMonitorModule, PlatformWriteMonitor);
