@@ -12,11 +12,16 @@
 
 #include "Windows/AllowWindowsPlatformTypes.h"
 
+// d3d12.h must precede d3d11.h. Both the AgilitySDK and Windows SDK ship a d3dcommon.h sharing the
+// __d3dcommon_h__ guard, and only the AgilitySDK copy declares the D3D_FORMAT_* enums that d3dx12's
+// property format table needs. d3d11.h exists solely in the Windows SDK, so including it first
+// resolves d3dcommon.h against the Windows SDK and locks the AgilitySDK copy out for good.
+#include <d3d12.h>
+
 #pragma warning(push)
 #pragma warning(disable : 4005) // macro redefinition
 #include <d3d11.h>
 #pragma warning(pop)
-#include <d3d12.h>
 
 THIRD_PARTY_INCLUDES_START
 #include "mfobjects.h"
