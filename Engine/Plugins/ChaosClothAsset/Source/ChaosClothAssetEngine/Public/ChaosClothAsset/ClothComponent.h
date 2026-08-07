@@ -137,8 +137,10 @@ public:
 	virtual const FString& GetRestLengthsMorphTargetName() const override { return ResetRestLengthsMorphTargetName; }
 
 	/** Get currently calculated teleport mode. */
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	UE_DEPRECATED(6.0, "Use GetTeleportMode() instead.")
 	virtual EClothingTeleportMode GetClothTeleportMode() const { return ClothTeleportMode; }
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	/** Part of the IClothComponentAdapter implementation. */
 	virtual EClothingTeleportMode GetTeleportMode() const override { return ClothTeleportMode; }
@@ -266,8 +268,10 @@ public:
 	 * This scale is not applied to distance-based simulation parameters such as MaxDistance.
 	 * This property is currently only read by the cloth solver when creating cloth actors, but may become animatable in the future.
 	 */
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	UE_DEPRECATED(6.0, "Use GetGeometryScale() instead.")
 	virtual float GetClothGeometryScale() const { return ClothGeometryScale; }
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	void SetClothGeometryScale(float Scale) { ClothGeometryScale = Scale; }
 
 	/** Part of the IClothComponentAdapter implementation. */
