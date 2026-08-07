@@ -150,7 +150,6 @@ namespace ModularTestRunnerUICore
 
 	MODULARTESTRUNNERUI_API void BuildParentLogMessages(const TArray<TSharedPtr<FTestItemBase>>& RootItems, const TSet<FModularTestUnresolvedPluginRef>& MountedRefSet, const TMap<FString, FModularTestConfig>& ConfigsByParent, const TMap<FString, FString>& CompanionSkipReasons);
 
-	MODULARTESTRUNNERUI_API int32 CountCheckedRunPaths(const TArray<TSharedPtr<FTestItemBase>>& RootItems, const TFunction<bool(const FTestCaseItem&)>& IsApplicable, const TFunction<bool(const TSharedPtr<FTestItemBase>&)>& IsVisible = {});
 
 	struct FRunConfigCounts
 	{

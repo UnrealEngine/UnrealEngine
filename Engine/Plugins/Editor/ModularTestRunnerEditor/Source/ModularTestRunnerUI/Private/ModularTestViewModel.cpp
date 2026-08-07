@@ -929,6 +929,14 @@ ModularTestRunnerUICore::FRunConfigCounts FModularTestViewModel::ComputeRunConfi
 void FModularTestViewModel::InvalidateRunConfigCounts()
 {
 	CountsCacheFrame = MAX_uint64;
+
+	// The serial and the check revision together are the complete fold-input dirty key; per-tick consumers skip their rebuild when neither has moved.
+	++CountsInvalidationSerial;
+}
+
+uint64 FModularTestViewModel::GetRunConfigCountsDirtySerial() const
+{
+	return CountsInvalidationSerial + FTestItemBase::GetCheckStateRevision();
 }
 
 void FModularTestViewModel::SetVisibilityFilter(TFunction<bool(const TSharedPtr<FTestItemBase>&)> InVisibilityFilter)

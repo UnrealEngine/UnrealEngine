@@ -869,7 +869,7 @@ void UModularTestRunnerUIFilterSpec::Define()
 				return true;
 			};
 
-			const int32 CountUnbound = ModularTestRunnerUICore::CountCheckedRunPaths(Roots, IsApplicable, {});
+			const int32 CountUnbound = ModularTestRunnerUICore::ComputeRunConfigCounts(Roots, EMTFBackend::InProcess, IsApplicable, {}).Checked;
 			const TSet<FString> BuildUnbound = ModularTestRunnerUICore::BuildCheckedRunPaths(TestItemsByBroadcastKey, IsApplicable, {});
 			TEST_ASSERT_EQUAL_INT(TEXT("Unbound visibility counts every checked leaf"), CountUnbound, 3);
 			TEST_ASSERT_EQUAL_INT(TEXT("Unbound visibility keeps dispatch equal to the count"), BuildUnbound.Num(), CountUnbound);
@@ -880,7 +880,7 @@ void UModularTestRunnerUIFilterSpec::Define()
 				return Item.Get() != HiddenLeaf;
 			};
 
-			const int32 CountSubset = ModularTestRunnerUICore::CountCheckedRunPaths(Roots, IsApplicable, HidesSecond);
+			const int32 CountSubset = ModularTestRunnerUICore::ComputeRunConfigCounts(Roots, EMTFBackend::InProcess, IsApplicable, HidesSecond).Checked;
 			const TSet<FString> BuildSubset = ModularTestRunnerUICore::BuildCheckedRunPaths(TestItemsByBroadcastKey, IsApplicable, HidesSecond);
 			TEST_ASSERT_EQUAL_INT(TEXT("Hiding one leaf drops the count by the hidden leaf"), CountSubset, 2);
 			TEST_ASSERT_EQUAL_INT(TEXT("Hiding one leaf keeps dispatch equal to the count"), BuildSubset.Num(), CountSubset);
@@ -890,7 +890,7 @@ void UModularTestRunnerUIFilterSpec::Define()
 				return false;
 			};
 
-			const int32 CountNone = ModularTestRunnerUICore::CountCheckedRunPaths(Roots, IsApplicable, HidesAll);
+			const int32 CountNone = ModularTestRunnerUICore::ComputeRunConfigCounts(Roots, EMTFBackend::InProcess, IsApplicable, HidesAll).Checked;
 			const TSet<FString> BuildNone = ModularTestRunnerUICore::BuildCheckedRunPaths(TestItemsByBroadcastKey, IsApplicable, HidesAll);
 			TEST_ASSERT_EQUAL_INT(TEXT("Hiding every leaf counts zero"), CountNone, 0);
 			TEST_ASSERT_EQUAL_INT(TEXT("Hiding every leaf empties dispatch, still equal to the count"), BuildNone.Num(), CountNone);
@@ -1216,7 +1216,7 @@ void UModularTestRunnerUICheckSpec::Define()
 		});
 	});
 
-	Describe(TEXT("CountCheckedRunPaths"), [this]()
+	Describe(TEXT("ComputeRunConfigCounts applicability"), [this]()
 	{
 		It(TEXT("Count_CountsCheckedApplicableLeaves"), [this]()
 		{
@@ -1231,7 +1231,7 @@ void UModularTestRunnerUICheckSpec::Define()
 			SuiteItem->AddChild(MakeTestCase(Suite, Test, true));
 			SuiteItem->AddChild(MakeTestCase(Suite, Test, false));
 
-			TEST_ASSERT_EQUAL_INT(TEXT("Two checked leaves count 2; the unchecked leaf is excluded"), ModularTestRunnerUICore::CountCheckedRunPaths({ Plugin }, AllLeavesApplicable), 2);
+			TEST_ASSERT_EQUAL_INT(TEXT("Two checked leaves count 2; the unchecked leaf is excluded"), ModularTestRunnerUICore::ComputeRunConfigCounts({ Plugin }, EMTFBackend::InProcess, AllLeavesApplicable).Checked, 2);
 		});
 
 		It(TEXT("Count_LifecyclePairsNeverCounted"), [this]()
@@ -1246,7 +1246,7 @@ void UModularTestRunnerUICheckSpec::Define()
 			SuiteItem->AddChild(MakeTestCase(Suite, Test, true));
 
 			// The executor still dispatches a SuiteSetup/SuiteTeardown pair, but the label promises tests, not paths.
-			TEST_ASSERT_EQUAL_INT(TEXT("A lone checked leaf counts exactly 1"), ModularTestRunnerUICore::CountCheckedRunPaths({ Plugin }, AllLeavesApplicable), 1);
+			TEST_ASSERT_EQUAL_INT(TEXT("A lone checked leaf counts exactly 1"), ModularTestRunnerUICore::ComputeRunConfigCounts({ Plugin }, EMTFBackend::InProcess, AllLeavesApplicable).Checked, 1);
 		});
 
 		It(TEXT("Count_ContextExcludedLeafNotCounted"), [this]()
@@ -1271,7 +1271,7 @@ void UModularTestRunnerUICheckSpec::Define()
 			};
 
 			// The applicable leaf counts 1; the excluded leaf never dispatches, so it is not counted.
-			TEST_ASSERT_EQUAL_INT(TEXT("A context-excluded checked leaf is not counted"), ModularTestRunnerUICore::CountCheckedRunPaths({ Plugin }, ExcludesSecondLeaf), 1);
+			TEST_ASSERT_EQUAL_INT(TEXT("A context-excluded checked leaf is not counted"), ModularTestRunnerUICore::ComputeRunConfigCounts({ Plugin }, EMTFBackend::InProcess, ExcludesSecondLeaf).Checked, 1);
 		});
 
 		It(TEXT("Count_ContextExcludedOnlyLeafCountsZero"), [this]()
@@ -1292,7 +1292,7 @@ void UModularTestRunnerUICheckSpec::Define()
 				return &Leaf != OnlyLeafPtr;
 			};
 
-			TEST_ASSERT_EQUAL_INT(TEXT("Excluding a suite's only checked leaf counts zero"), ModularTestRunnerUICore::CountCheckedRunPaths({ Plugin }, ExcludesOnlyLeaf), 0);
+			TEST_ASSERT_EQUAL_INT(TEXT("Excluding a suite's only checked leaf counts zero"), ModularTestRunnerUICore::ComputeRunConfigCounts({ Plugin }, EMTFBackend::InProcess, ExcludesOnlyLeaf).Checked, 0);
 		});
 	});
 

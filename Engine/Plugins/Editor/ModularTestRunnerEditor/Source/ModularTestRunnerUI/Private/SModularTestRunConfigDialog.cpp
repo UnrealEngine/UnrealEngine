@@ -176,12 +176,12 @@ TSharedRef<SWidget> SModularTestRunConfigDialog::BuildRunCountControl()
 		.WidthOverride(80.f)
 		[
 			SNew(SSpinBox<int32>)
-			.ToolTipText(this, &SModularTestRunConfigDialog::GetRunCountControlToolTip)
+			.ToolTipText(this, &SModularTestRunConfigDialog::GetAdvancedControlToolTip, LOCTEXT("RunCountTooltip", "Repeat the checked tests this many times in one run. Passes execute back to back in the same process; counts and timers accumulate and one summary is reported at the end."))
 			.MinValue(ModularTestRunnerUICore::MinRunCount)
 			.MinSliderValue(ModularTestRunnerUICore::MinRunCount)
 			.MaxValue(ModularTestRunnerUICore::MaxRunCount)
 			.MaxSliderValue(ModularTestRunnerUICore::MaxRunCount)
-			.IsEnabled(this, &SModularTestRunConfigDialog::IsRunCountControlEnabled)
+			.IsEnabled(this, &SModularTestRunConfigDialog::IsAdvancedControlEnabled)
 			.Value(this, &SModularTestRunConfigDialog::GetRunCount)
 			.OnValueChanged(this, &SModularTestRunConfigDialog::OnRunCountChanged)
 			.OnValueCommitted(this, &SModularTestRunConfigDialog::OnRunCountCommitted)
@@ -507,6 +507,15 @@ EColumnSortMode::Type SModularTestRunConfigDialog::GetSuiteRowsSortMode(FName Co
 
 EActiveTimerReturnType SModularTestRunConfigDialog::RefreshSuiteRowsTick(double InCurrentTime, float InDeltaTime)
 {
+	// Re-minting rows on a quiet tick defeats the list view's item-keyed widget reuse, so an unmoved dirty serial skips the rebuild outright.
+	const uint64 DirtySerial = ViewModel->GetRunConfigCountsDirtySerial();
+	if (DirtySerial == LastRefreshedDirtySerial)
+	{
+		return EActiveTimerReturnType::Continue;
+	}
+
+	LastRefreshedDirtySerial = DirtySerial;
+
 	RefreshSuiteRows();
 
 	return EActiveTimerReturnType::Continue;
@@ -516,41 +525,43 @@ FText SModularTestRunConfigDialog::GetCheckedTestsSummary() const
 {
 	const ModularTestRunnerUICore::FRunConfigCounts Counts = ComputeRunConfigCounts();
 
-	FText SummaryText = FText::FormatOrdered(LOCTEXT("CheckedTestsSummary", "{0} {0}|plural(one=test,other=tests) checked"), Counts.Checked);
+	TArray<FText> Clauses;
 
 	if (Counts.SkippedTests > 0)
 	{
-		SummaryText = FText::FormatOrdered(LOCTEXT("CheckedTestsSummaryWithSkips", "{0} - {1} will run - {2} {2}|plural(one=suite,other=suites) ({3} {3}|plural(one=test,other=tests)) will skip"), SummaryText, Counts.WillRun, Counts.SkippedSuites, Counts.SkippedTests);
+		Clauses.Add(FText::FormatOrdered(LOCTEXT("CheckedTestsSummaryWithSkips", "{0} {0}|plural(one=test,other=tests) checked - {1} will run - {2} {2}|plural(one=suite,other=suites) ({3} {3}|plural(one=test,other=tests)) will skip"), Counts.Checked, Counts.WillRun, Counts.SkippedSuites, Counts.SkippedTests));
+	}
+	else
+	{
+		Clauses.Add(FText::FormatOrdered(LOCTEXT("CheckedTestsSummary", "{0} {0}|plural(one=test,other=tests) checked"), Counts.Checked));
 	}
 
 	// Every non-default knob earns a clause on the always-visible line; the controls that set them can be collapsed out of sight.
 	if (ViewModel->GetRunCount() != ModularTestRunnerUICore::MinRunCount)
 	{
-		SummaryText = FText::FormatOrdered(LOCTEXT("CheckedTestsSummaryWithPasses", "{0}, {1} {1}|plural(one=pass,other=passes)"), SummaryText, ViewModel->GetRunCount());
+		Clauses.Add(FText::FormatOrdered(LOCTEXT("CheckedTestsSummaryWithPasses", "{0} {0}|plural(one=pass,other=passes)"), ViewModel->GetRunCount()));
 	}
 
 	if (ViewModel->GetTestDependencies())
 	{
-		SummaryText = FText::FormatOrdered(LOCTEXT("CheckedTestsSummaryWithDeps", "{0}, dependencies first"), SummaryText);
+		Clauses.Add(LOCTEXT("CheckedTestsSummaryWithDeps", "dependencies first"));
 	}
 
 	if (ViewModel->GetSuspendTimeouts())
 	{
-		SummaryText = FText::FormatOrdered(LOCTEXT("CheckedTestsSummaryNoTimeouts", "{0}, timeouts suspended"), SummaryText);
+		Clauses.Add(LOCTEXT("CheckedTestsSummaryNoTimeouts", "timeouts suspended"));
 	}
 	else if (ViewModel->GetTimeoutScaleOverride().IsSet())
 	{
-		SummaryText = FText::FormatOrdered(LOCTEXT("CheckedTestsSummaryTimeoutScale", "{0}, timeout scale {1}"), SummaryText, FText::AsNumber(ViewModel->GetTimeoutScaleOverride().GetValue()));
+		Clauses.Add(FText::FormatOrdered(LOCTEXT("CheckedTestsSummaryTimeoutScale", "timeout scale {0}"), FText::AsNumber(ViewModel->GetTimeoutScaleOverride().GetValue())));
 	}
 
 	if (ViewModel->GetRecycleEnvOverride().IsSet())
 	{
-		SummaryText = ViewModel->GetRecycleEnvOverride().GetValue()
-			? FText::FormatOrdered(LOCTEXT("CheckedTestsSummaryRecycleOn", "{0}, env recycle forced on"), SummaryText)
-			: FText::FormatOrdered(LOCTEXT("CheckedTestsSummaryRecycleOff", "{0}, env recycle forced off"), SummaryText);
+		Clauses.Add(ViewModel->GetRecycleEnvOverride().GetValue() ? LOCTEXT("CheckedTestsSummaryRecycleOn", "env recycle forced on") : LOCTEXT("CheckedTestsSummaryRecycleOff", "env recycle forced off"));
 	}
 
-	return SummaryText;
+	return FText::Join(LOCTEXT("CheckedTestsSummaryClauseSeparator", ", "), Clauses);
 }
 
 FText SModularTestRunConfigDialog::GetCheckedTestsSummaryToolTip() const
@@ -781,29 +792,14 @@ TOptional<FText> SModularTestRunConfigDialog::GetBackendControlDisabledReason() 
 	return GetTransientConfigDisabledReason();
 }
 
-TOptional<FText> SModularTestRunConfigDialog::GetRunCountDisabledReason() const
-{
-	return GetTransientConfigDisabledReason();
-}
-
 bool SModularTestRunConfigDialog::IsBackendControlEnabled() const
 {
 	return !GetBackendControlDisabledReason().IsSet();
 }
 
-bool SModularTestRunConfigDialog::IsRunCountControlEnabled() const
-{
-	return !GetRunCountDisabledReason().IsSet();
-}
-
 FText SModularTestRunConfigDialog::GetBackendControlToolTip() const
 {
 	return GetBackendControlDisabledReason().Get(LOCTEXT("BackendToggleTooltip", "InProcess runs tests inside this editor. MultiProcess spawns worker editor processes; the first MultiProcess run is slower because the worker pool is not prewarmed."));
-}
-
-FText SModularTestRunConfigDialog::GetRunCountControlToolTip() const
-{
-	return GetRunCountDisabledReason().Get(LOCTEXT("RunCountTooltip", "Repeat the checked tests this many times in one run. Passes execute back to back in the same process; counts and timers accumulate and one summary is reported at the end."));
 }
 
 bool SModularTestRunConfigDialog::IsRunEnabled() const

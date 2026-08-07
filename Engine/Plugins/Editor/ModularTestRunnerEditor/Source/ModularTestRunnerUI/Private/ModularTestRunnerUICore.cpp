@@ -403,41 +403,6 @@ namespace ModularTestRunnerUICore
 		}
 	}
 
-	int32 CountCheckedRunPaths(const TArray<TSharedPtr<FTestItemBase>>& RootItems, const TFunction<bool(const FTestCaseItem&)>& IsApplicable, const TFunction<bool(const TSharedPtr<FTestItemBase>&)>& IsVisible)
-	{
-		int32 TotalRunPaths = 0;
-
-		for (const TSharedPtr<FTestItemBase>& Root : RootItems)
-		{
-			if (!Root.IsValid())
-			{
-				continue;
-			}
-
-			for (const TSharedPtr<FTestItemBase>& SuiteItem : Root->GetChildren())
-			{
-				if (!SuiteItem.IsValid())
-				{
-					continue;
-				}
-
-				for (const TSharedPtr<FTestItemBase>& TestItem : SuiteItem->GetChildren())
-				{
-					if (TestItem.IsValid() && TestItem->GetType() == FTestItemBase::Test && TestItem->IsChecked())
-					{
-						// Scope to context-applicable leaves, and to visible leaves when a display filter is bound.
-						if (IsApplicable(static_cast<const FTestCaseItem&>(*TestItem)) && (!IsVisible || IsVisible(TestItem)))
-						{
-							++TotalRunPaths;
-						}
-					}
-				}
-			}
-		}
-
-		return TotalRunPaths;
-	}
-
 	FRunConfigCounts ComputeRunConfigCounts(const TArray<TSharedPtr<FTestItemBase>>& RootItems, EMTFBackend SelectedBackend, const TFunction<bool(const FTestCaseItem&)>& IsApplicable, const TFunction<bool(const TSharedPtr<FTestItemBase>&)>& IsVisible, TArray<FRunConfigSuiteRow>* OutSuiteRows)
 	{
 		FRunConfigCounts Counts;

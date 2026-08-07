@@ -230,6 +230,7 @@ namespace UE::MTF::E2E
 
 		// WireSession's RoleTag-keyed map last-write-wins, so mismatching-guid slots must die before the incoming claim's workers advertise.
 		void DropMismatchingGuidSlots(const FGuid& KeepGuid);
+		void ClearPendingConfigure();
 
 		// Shared Adopt* insertion: Idle (never Spawning, which the stdout-silence reaper would false-kill) and Process-less.
 		bool InsertAdoptedSlot(FName RoleTag, const FMessageAddress& WorkerAddr, EWorkerLifetime Lifetime, const FGuid& ConfigurationGuid);

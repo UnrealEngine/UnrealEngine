@@ -53,8 +53,8 @@ private:
 	EActiveTimerReturnType RefreshSuiteRowsTick(double InCurrentTime, float InDeltaTime);
 	MODULARTESTRUNNERUI_API void RefreshSuiteRows();
 	void SortSuiteRows();
-	MODULARTESTRUNNERUI_API void OnSuiteRowsSortChanged(EColumnSortPriority::Type SortPriority, const FName& ColumnId, EColumnSortMode::Type NewSortMode);
-	MODULARTESTRUNNERUI_API EColumnSortMode::Type GetSuiteRowsSortMode(FName ColumnId) const;
+	void OnSuiteRowsSortChanged(EColumnSortPriority::Type SortPriority, const FName& ColumnId, EColumnSortMode::Type NewSortMode);
+	EColumnSortMode::Type GetSuiteRowsSortMode(FName ColumnId) const;
 
 	MODULARTESTRUNNERUI_API FText GetCheckedTestsSummary() const;
 	MODULARTESTRUNNERUI_API FText GetCheckedTestsSummaryToolTip() const;
@@ -65,22 +65,19 @@ private:
 	MODULARTESTRUNNERUI_API void OnRunCountCommitted(int32 NewRunCount, ETextCommit::Type CommitType);
 	TOptional<FText> GetTransientConfigDisabledReason() const;
 	TOptional<FText> GetBackendControlDisabledReason() const;
-	TOptional<FText> GetRunCountDisabledReason() const;
 	bool IsBackendControlEnabled() const;
-	bool IsRunCountControlEnabled() const;
 	FText GetBackendControlToolTip() const;
-	FText GetRunCountControlToolTip() const;
 
-	MODULARTESTRUNNERUI_API ECheckBoxState GetTestDependenciesCheckState() const;
+	ECheckBoxState GetTestDependenciesCheckState() const;
 	MODULARTESTRUNNERUI_API void OnTestDependenciesChanged(ECheckBoxState NewState);
-	MODULARTESTRUNNERUI_API ECheckBoxState GetSuspendTimeoutsCheckState() const;
+	ECheckBoxState GetSuspendTimeoutsCheckState() const;
 	MODULARTESTRUNNERUI_API void OnSuspendTimeoutsChanged(ECheckBoxState NewState);
-	MODULARTESTRUNNERUI_API ECheckBoxState GetTimeoutScaleEnabledCheckState() const;
+	ECheckBoxState GetTimeoutScaleEnabledCheckState() const;
 	MODULARTESTRUNNERUI_API void OnTimeoutScaleEnabledChanged(ECheckBoxState NewState);
 	MODULARTESTRUNNERUI_API double GetTimeoutScaleValue() const;
-	MODULARTESTRUNNERUI_API void OnTimeoutScaleChanged(double NewScale);
+	void OnTimeoutScaleChanged(double NewScale);
 	MODULARTESTRUNNERUI_API void OnTimeoutScaleCommitted(double NewScale, ETextCommit::Type CommitType);
-	MODULARTESTRUNNERUI_API EMTFEnvRecycleChoice GetRecycleEnvChoice() const;
+	EMTFEnvRecycleChoice GetRecycleEnvChoice() const;
 	MODULARTESTRUNNERUI_API void OnRecycleEnvChanged(EMTFEnvRecycleChoice NewChoice);
 	MODULARTESTRUNNERUI_API bool IsResetAdvancedEnabled() const;
 	MODULARTESTRUNNERUI_API FReply OnClickResetAdvanced();
@@ -102,12 +99,15 @@ private:
 
 	TSharedPtr<FModularTestViewModel> ViewModel;
 
-	// Re-minted from the fold on every timer tick; nothing outside a single tick may hold a row pointer.
+	// Re-minted from the fold only when the dirty serial moves; the pointers persist across quiet ticks so SListView reuses the widgets keyed on them.
 	TArray<TSharedPtr<ModularTestRunnerUICore::FRunConfigSuiteRow>> SuiteRows;
 	TSharedPtr<SListView<TSharedPtr<ModularTestRunnerUICore::FRunConfigSuiteRow>>> SuiteRowsListView;
 
 	FName SuiteRowsSortColumn;
 	EColumnSortMode::Type SuiteRowsSortMode = EColumnSortMode::Descending;
+
+	// MAX_uint64 never matches a live serial, so the first tick always refreshes.
+	uint64 LastRefreshedDirtySerial = MAX_uint64;
 
 	FOnRunRequested OnRunRequested;
 	FOnCancelRequested OnCancelRequested;

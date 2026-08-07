@@ -41,6 +41,9 @@ public:
 	// For mutations the counts cache cannot observe, like the window rebuilding its filter map behind the visibility functor.
 	MODULARTESTRUNNERUI_API void InvalidateRunConfigCounts();
 
+	// Moves whenever a fold input can have changed; per-tick consumers skip their rebuild while it holds still.
+	MODULARTESTRUNNERUI_API uint64 GetRunConfigCountsDirtySerial() const;
+
 	MODULARTESTRUNNERUI_API UObject* GetDetailsObject(const TSharedPtr<FTestItemBase>& Item) const;
 
 	void RunCheckedTests();
@@ -196,6 +199,7 @@ private:
 	// One walk per frame serves every counts consumer; the check revision keeps a same-frame toggle from ever reading stale.
 	mutable uint64 CountsCacheFrame = MAX_uint64;
 	mutable uint64 CountsCacheCheckRevision = 0;
+	uint64 CountsInvalidationSerial = 0;
 	mutable ModularTestRunnerUICore::FRunConfigCounts CachedRunConfigCounts;
 	mutable TArray<ModularTestRunnerUICore::FRunConfigSuiteRow> CachedSuiteRows;
 };

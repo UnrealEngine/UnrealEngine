@@ -455,6 +455,17 @@ namespace UE::MTF::E2E
 		Slots.RemoveAt(SlotIndex);
 	}
 
+	void FMTFE2EWarmPool::ClearPendingConfigure()
+	{
+		PendingConfigureURL.Reset();
+		PendingRoleCVarOverrides.Reset();
+		PendingRoleInitOps.Reset();
+		PendingRoleCleanupOps.Reset();
+		PendingConfigureTargetGuid.Invalidate();
+		bHasPendingConfigure = false;
+		bPendingConfigureWillTravelServer = false;
+	}
+
 	void FMTFE2EWarmPool::DropMismatchingGuidSlots(const FGuid& KeepGuid)
 	{
 		int32 DroppedCount = 0;
@@ -1202,13 +1213,7 @@ namespace UE::MTF::E2E
 			++DetachedCount;
 		}
 
-		PendingConfigureURL.Reset();
-		PendingRoleCVarOverrides.Reset();
-		PendingRoleInitOps.Reset();
-		PendingRoleCleanupOps.Reset();
-		PendingConfigureTargetGuid.Invalidate();
-		bHasPendingConfigure = false;
-		bPendingConfigureWillTravelServer = false;
+		ClearPendingConfigure();
 
 		if (DetachedCount > 0)
 		{
@@ -1371,12 +1376,7 @@ namespace UE::MTF::E2E
 			UE_LOGF(LogMTFE2EProc, Log, "FMTFE2EWarmPool: Release reset %d slot(s), dropped %d additional, dropped %d foreign", ResetCount, DroppedCount, ForeignDropCount);
 		}
 
-		PendingConfigureURL.Reset();
-		PendingRoleCVarOverrides.Reset();
-		PendingRoleInitOps.Reset();
-		PendingRoleCleanupOps.Reset();
-		PendingConfigureTargetGuid.Invalidate();
-		bHasPendingConfigure = false;
+		ClearPendingConfigure();
 	}
 
 	void FMTFE2EWarmPool::ReleaseAndKill()
@@ -1422,12 +1422,7 @@ namespace UE::MTF::E2E
 			UE_LOGF(LogMTFE2EProc, Log, "FMTFE2EWarmPool: ReleaseAndKill - killed %d claimed slot(s)", KilledCount);
 		}
 
-		PendingConfigureURL.Reset();
-		PendingRoleCVarOverrides.Reset();
-		PendingRoleInitOps.Reset();
-		PendingRoleCleanupOps.Reset();
-		PendingConfigureTargetGuid.Invalidate();
-		bHasPendingConfigure = false;
+		ClearPendingConfigure();
 	}
 
 	void FMTFE2EWarmPool::ShutdownAll()
@@ -1445,9 +1440,7 @@ namespace UE::MTF::E2E
 			}
 		}
 		Slots.Reset();
-		PendingConfigureURL.Reset();
-		PendingConfigureTargetGuid.Invalidate();
-		bHasPendingConfigure = false;
+		ClearPendingConfigure();
 
 		if (WireSession.IsValid())
 		{
