@@ -1,0 +1,229 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "DataDrivenShaderPlatformInfo.h"
+#include "GlobalShader.h"
+#include "ShaderParameterStruct.h"
+
+/** Regenerates the per-cell seed layer (type/density/height/color variation) for the current clipmap window. */
+class FGridSampleGrassSeedCS : public FGlobalShader
+{
+public:
+	DECLARE_GLOBAL_SHADER(FGridSampleGrassSeedCS);
+	SHADER_USE_PARAMETER_STRUCT(FGridSampleGrassSeedCS, FGlobalShader);
+
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float4>, SeedTexture)
+		SHADER_PARAMETER(FIntPoint, GridOriginCell)
+		SHADER_PARAMETER(int32, GridResolution)
+		SHADER_PARAMETER(uint32, PlacementSeed)
+		SHADER_PARAMETER(uint32, NumGrassTypes)
+		SHADER_PARAMETER(FVector4f, TypeCumWeights0)
+		SHADER_PARAMETER(FVector4f, TypeCumWeights1)
+	END_SHADER_PARAMETER_STRUCT()
+
+	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
+	{
+		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+		OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZE"), ThreadGroupSize);
+	}
+
+	static constexpr uint32 ThreadGroupSize = 8;
+};
+
+/** Expands gridmap cells into culled, binned, packed grass instance records. */
+class FGridSampleGrassExpandCS : public FGlobalShader
+{
+public:
+	DECLARE_GLOBAL_SHADER(FGridSampleGrassExpandCS);
+	SHADER_USE_PARAMETER_STRUCT(FGridSampleGrassExpandCS, FGlobalShader);
+
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture2D<float4>, SeedTexture)
+		SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture2D<float4>, DeformationTexture)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FGridSampleGrassBinInfo>, BinTable)
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint4>, InstanceData)
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, BinCounts)
+		SHADER_PARAMETER(FIntPoint, GridOriginCell)
+		SHADER_PARAMETER(FUintVector4, GridParams)		// x: grid resolution, y: slots per cell axis, z: placement seed, w: num types
+		SHADER_PARAMETER(FUintVector4, BinParams)		// x: rings in use, y: azimuths, z: forced ring (0xffffffff = off), w: flag bits
+		SHADER_PARAMETER(FVector4f, ViewParams)			// xy: view position cm, z: view height above the plane, w: plane Z cm
+		SHADER_PARAMETER(FVector4f, PlaneRect)			// xy: plane centre cm, zw: plane half extent cm
+		SHADER_PARAMETER(FVector4f, DistanceParams)		// x: cell size cm, y: cull margin cm, z: card band start cm, w: far card ramp start cm
+		SHADER_PARAMETER(FVector4f, RingEndsCm)
+		/** Per-ring placement thinning, with r.GridSampleGrass.DensityScale folded in. */
+		SHADER_PARAMETER(FVector4f, RingPassRateScales)
+		/** Per-ring content code (EGridSampleGrassRingContent) and the first bin index each ring owns. */
+		SHADER_PARAMETER(FUintVector4, RingContents)
+		SHADER_PARAMETER(FUintVector4, RingBinBases)
+		/** Always four. Planes the view does not use are set so the test can never reject. */
+		SHADER_PARAMETER_ARRAY(FVector4f, FrustumPlanes, [4])
+		// Coverage boundary baked from the spline; the branch is uniform so it costs nothing when unset.
+		SHADER_PARAMETER_TEXTURE(Texture2D, SplineMask)
+		SHADER_PARAMETER_SAMPLER(SamplerState, SplineMaskSampler)
+		SHADER_PARAMETER(FVector4f, SplineMaskTransform)	// xy: mask centre cm, zw: 0.5 / mask half extent
+		/** Distance range and 1/feather always multiplied out, so they arrive as one term. 0 = hard edge. */
+		SHADER_PARAMETER(float, SplineFeatherScale)
+		// Artist knobs arrive pre-combined
+		SHADER_PARAMETER(FVector4f, RingParams)			// x: boundary jitter span cm, y: last ring end cm, z: coarse reject distance cm, w: cell density -> scale
+		SHADER_PARAMETER(FVector4f, GeoParams)			// x: handoff start cm, y: 1/handoff range, z: handoff min pass rate, w: 1/geometry shrink fade
+		SHADER_PARAMETER(FVector4f, CardDensityParams)	// x: density at handoff, y: base density, z: far ring factor, w: 1/outer fade
+		SHADER_PARAMETER(FVector4f, CardRampParams)		// x: 1/near ramp, y: 1/far ramp, z: near scale boost, w: far scale boost
+		SHADER_PARAMETER(FVector3f, CardShapeParams)		// x: 1/card shrink fade, y: azimuth dither step, z: yaw jitter
+	END_SHADER_PARAMETER_STRUCT()
+
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
+	{
+		return true;
+	}
+
+	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
+	{
+		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+		OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZE"), ThreadGroupSize);
+	}
+
+	static constexpr uint32 ThreadGroupSize = 64;
+};
+
+/** Converts bin counts into DrawIndexedIndirect argument tuples. */
+class FGridSampleGrassArgsCS : public FGlobalShader
+{
+public:
+	DECLARE_GLOBAL_SHADER(FGridSampleGrassArgsCS);
+	SHADER_USE_PARAMETER_STRUCT(FGridSampleGrassArgsCS, FGlobalShader);
+
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FGridSampleGrassBinInfo>, BinTable)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint>, ArgsBinCounts)
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, IndirectArgs)
+		SHADER_PARAMETER(uint32, NumBins)
+	END_SHADER_PARAMETER_STRUCT()
+
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
+	{
+		return true;
+	}
+
+	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
+	{
+		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+		OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZE"), ThreadGroupSize);
+	}
+
+	static constexpr uint32 ThreadGroupSize = 64;
+};
+
+/** Corner-overlay blit for gridmap/atlas debug views. */
+class FGridSampleGrassDebugBlitVS : public FGlobalShader
+{
+public:
+	DECLARE_GLOBAL_SHADER(FGridSampleGrassDebugBlitVS);
+	SHADER_USE_PARAMETER_STRUCT(FGridSampleGrassDebugBlitVS, FGlobalShader);
+
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+	END_SHADER_PARAMETER_STRUCT()
+};
+
+class FGridSampleGrassDebugBlitPS : public FGlobalShader
+{
+public:
+	DECLARE_GLOBAL_SHADER(FGridSampleGrassDebugBlitPS);
+	SHADER_USE_PARAMETER_STRUCT(FGridSampleGrassDebugBlitPS, FGlobalShader);
+
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, DebugTexture)
+		SHADER_PARAMETER_SAMPLER(SamplerState, DebugSampler)
+	END_SHADER_PARAMETER_STRUCT()
+};
+
+/** Clump capture into the impostor atlas. */
+class FGridSampleGrassCaptureVS : public FGlobalShader
+{
+public:
+	DECLARE_GLOBAL_SHADER(FGridSampleGrassCaptureVS);
+	SHADER_USE_PARAMETER_STRUCT(FGridSampleGrassCaptureVS, FGlobalShader);
+
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER(FMatrix44f, CaptureLocalToClip)
+	END_SHADER_PARAMETER_STRUCT()
+};
+
+class FGridSampleGrassCapturePS : public FGlobalShader
+{
+public:
+	DECLARE_GLOBAL_SHADER(FGridSampleGrassCapturePS);
+	SHADER_USE_PARAMETER_STRUCT(FGridSampleGrassCapturePS, FGlobalShader);
+
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		/** Multiplies the captured albedo; the card is lit by its material at runtime, not here. */
+		SHADER_PARAMETER(FVector3f, CaptureAlbedoTint)
+	END_SHADER_PARAMETER_STRUCT()
+};
+
+/** Bleeds opaque atlas colors into transparent texels. */
+class FGridSampleGrassDilateCS : public FGlobalShader
+{
+public:
+	DECLARE_GLOBAL_SHADER(FGridSampleGrassDilateCS);
+	SHADER_USE_PARAMETER_STRUCT(FGridSampleGrassDilateCS, FGlobalShader);
+
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture2D<float4>, DilateSource)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float4>, DilateTarget)
+		SHADER_PARAMETER(FIntPoint, DilateSize)
+	END_SHADER_PARAMETER_STRUCT()
+
+	/** Mirrored by the numthreads literal in DilateMainCS: the shared .usf cannot take a per-shader define. */
+	static constexpr uint32 ThreadGroupSize = 8;
+};
+
+/** Fits an inset octagon hull to one atlas tile's silhouette. */
+class FGridSampleGrassHullFitCS : public FGlobalShader
+{
+public:
+	DECLARE_GLOBAL_SHADER(FGridSampleGrassHullFitCS);
+	SHADER_USE_PARAMETER_STRUCT(FGridSampleGrassHullFitCS, FGlobalShader);
+
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture2D<float4>, HullAtlas)
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<float>, HullPositions)
+		/** One packed half2 per hull vertex, so cards share the clump UV vertex layout. */
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, HullUVs)
+		SHADER_PARAMETER(FIntPoint, HullTileOrigin)
+		SHADER_PARAMETER(FIntPoint, HullTileSize)
+		SHADER_PARAMETER(FVector2f, HullLocalHalfSizeCm)
+		SHADER_PARAMETER(uint32, HullVertexBase)
+	END_SHADER_PARAMETER_STRUCT()
+};
+
+/** Decays and scroll-shifts the deformation layer, then stamps this frame's interactors. */
+class FGridSampleGrassDeformationCS : public FGlobalShader
+{
+public:
+	DECLARE_GLOBAL_SHADER(FGridSampleGrassDeformationCS);
+	SHADER_USE_PARAMETER_STRUCT(FGridSampleGrassDeformationCS, FGlobalShader);
+
+	static constexpr int32 MaxInteractors = 16;
+
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture2D<float4>, PrevDeformationTexture)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float4>, DeformationTexture)
+		SHADER_PARAMETER(FIntPoint, OriginDeltaTexels)
+		SHADER_PARAMETER(FVector2f, GridOriginWorldCm)
+		SHADER_PARAMETER(float, CellSizeCm)
+		SHADER_PARAMETER(int32, GridResolution)
+		SHADER_PARAMETER(float, DecayAmount)
+		SHADER_PARAMETER(uint32, NumInteractors)
+		SHADER_PARAMETER_ARRAY(FVector4f, Interactors, [MaxInteractors])
+	END_SHADER_PARAMETER_STRUCT()
+
+	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
+	{
+		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+		OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZE"), ThreadGroupSize);
+	}
+
+	static constexpr uint32 ThreadGroupSize = 8;
+};

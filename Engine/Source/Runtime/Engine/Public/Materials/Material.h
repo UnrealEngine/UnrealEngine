@@ -892,6 +892,14 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Usage)
 	uint8 bUsedWithNaniteAssemblies : 1;
 
+	/**
+	 * Indicates that the material and its instances can be used with grid sample grass.
+	 * This will result in the shaders required to support the grass vertex factory being compiled which will increase shader compile time and memory usage.
+	 */
+	UE_DEPRECATED(5.8, "Always use the GetUsageByFlag() accessor.")
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Usage)
+	uint8 bUsedWithGridSampleGrass : 1;
+
 	/** 
 	 * Indicates that the material and its instances with volumetric cloud. Without that flag, it can only be used on volumetric fog.
 	 * This will result in the shaders required to support Volumetric Cloud rendering being compiled which will increase shader compile time and memory usage.

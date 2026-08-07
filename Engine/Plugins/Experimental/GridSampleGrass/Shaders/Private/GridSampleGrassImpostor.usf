@@ -1,0 +1,155 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "/Engine/Private/Common.ush"
+
+float4x4 CaptureLocalToClip;
+float3 CaptureAlbedoTint;
+
+void CaptureMainVS(
+	in float3 InPosition : ATTRIBUTE0,
+	in half4 InColor : ATTRIBUTE1,
+	out float4 OutPosition : SV_POSITION,
+	out half4 OutColor : TEXCOORD0)
+{
+	OutPosition = mul(float4(InPosition, 1.0), CaptureLocalToClip);
+	// It needs the same platform swizzle.
+	OutColor = InColor FCOLOR_COMPONENT_SWIZZLE;
+}
+
+void CaptureMainPS(
+	in float4 InPosition : SV_POSITION,
+	in half4 InColor : TEXCOORD0,
+	out half4 OutColor : SV_Target0)
+{
+	OutColor = half4(InColor.rgb * (half3)CaptureAlbedoTint, 1.0);
+}
+
+Texture2D<float4> DilateSource;
+RWTexture2D<float4> DilateTarget;
+int2 DilateSize;
+
+[numthreads(8, 8, 1)]
+void DilateMainCS(uint3 ThreadId : SV_DispatchThreadID)
+{
+	if (any(ThreadId.xy >= uint2(DilateSize)))
+	{
+		return;
+	}
+
+	float4 Center = DilateSource.Load(int3(ThreadId.xy, 0));
+	if (Center.a > 0.0)
+	{
+		DilateTarget[ThreadId.xy] = Center;
+		return;
+	}
+
+	float3 Sum = 0.0;
+	float Count = 0.0;
+	UNROLL
+	for (int OffsetY = -1; OffsetY <= 1; ++OffsetY)
+	{
+		UNROLL
+		for (int OffsetX = -1; OffsetX <= 1; ++OffsetX)
+		{
+			const int2 Texel = clamp(int2(ThreadId.xy) + int2(OffsetX, OffsetY), int2(0, 0), DilateSize - 1);
+			const float4 Neighbor = DilateSource.Load(int3(Texel, 0));
+			Sum += Neighbor.rgb * Neighbor.a;
+			Count += Neighbor.a;
+		}
+	}
+	DilateTarget[ThreadId.xy] = (Count > 0.0) ? float4(Sum / Count, 0.0) : float4(0.0, 0.0, 0.0, 0.0);
+}
+
+Texture2D<float4> HullAtlas;
+RWBuffer<float> HullPositions;	// 3 floats per vertex
+RWBuffer<uint> HullUVs;			// one uint per vertex: a packed half2, matching the clump UV layout
+int2 HullTileOrigin;
+int2 HullTileSize;
+float2 HullLocalHalfSizeCm;		// x: half width, y: full height of the capture volume
+uint HullVertexBase;			// first output vertex index for this tile
+
+groupshared float GroupMaxDot[8];
+groupshared float2 GroupMaxTexel[8];
+
+[numthreads(64, 1, 1)]
+void HullFitMainCS(uint3 GroupThreadId : SV_GroupThreadID)
+{
+	const uint ThreadIndex = GroupThreadId.x;
+	if (ThreadIndex < 8u)
+	{
+		GroupMaxDot[ThreadIndex] = -1.0e10;
+		GroupMaxTexel[ThreadIndex] = float2(HullTileSize) * 0.5;
+	}
+	GroupMemoryBarrierWithGroupSync();
+
+	float LocalMaxDot[8];
+	float2 LocalMaxTexel[8];
+	UNROLL
+	for (uint Dir = 0u; Dir < 8u; ++Dir)
+	{
+		LocalMaxDot[Dir] = -1.0e10;
+		LocalMaxTexel[Dir] = float2(HullTileSize) * 0.5;
+	}
+
+	for (int Y = (int)ThreadIndex; Y < HullTileSize.y; Y += 64)
+	{
+		for (int X = 0; X < HullTileSize.x; ++X)
+		{
+			const float Alpha = HullAtlas.Load(int3(HullTileOrigin + int2(X, Y), 0)).a;
+			if (Alpha >= 0.5)
+			{
+				const float2 Texel = float2(X, Y);
+				UNROLL
+				for (uint Dir = 0u; Dir < 8u; ++Dir)
+				{
+					const float Angle = (float)Dir * (2.0 * PI / 8.0);
+					const float2 Direction = float2(cos(Angle), sin(Angle));
+					const float DotValue = dot(Direction, Texel);
+					if (DotValue > LocalMaxDot[Dir])
+					{
+						LocalMaxDot[Dir] = DotValue;
+						LocalMaxTexel[Dir] = Texel;
+					}
+				}
+			}
+		}
+	}
+
+	for (uint MergeThread = 0u; MergeThread < 64u; ++MergeThread)
+	{
+		if (ThreadIndex == MergeThread)
+		{
+			UNROLL
+			for (uint Dir = 0u; Dir < 8u; ++Dir)
+			{
+				if (LocalMaxDot[Dir] > GroupMaxDot[Dir])
+				{
+					GroupMaxDot[Dir] = LocalMaxDot[Dir];
+					GroupMaxTexel[Dir] = LocalMaxTexel[Dir];
+				}
+			}
+		}
+		GroupMemoryBarrierWithGroupSync();
+	}
+
+	if (ThreadIndex < 8u)
+	{
+		const float2 TileCenter = float2(HullTileSize) * 0.5;
+		float2 Texel = GroupMaxTexel[ThreadIndex];
+		Texel += normalize(TileCenter - Texel + 0.001) * 1.0;
+
+		// Tile space: x across [0..TileSize.x] -> local [-HalfWidth..+HalfWidth]; y down [0..TileSize.y] -> local z [Height..0].
+		const float LocalX = (Texel.x / (float)HullTileSize.x) * 2.0 * HullLocalHalfSizeCm.x - HullLocalHalfSizeCm.x;
+		const float LocalZ = (1.0 - Texel.y / (float)HullTileSize.y) * HullLocalHalfSizeCm.y;
+
+		const uint VertexIndex = HullVertexBase + ThreadIndex;
+		HullPositions[VertexIndex * 3u + 0u] = LocalX;
+		HullPositions[VertexIndex * 3u + 1u] = 0.0;
+		HullPositions[VertexIndex * 3u + 2u] = LocalZ;
+
+		float2 AtlasSize;
+		HullAtlas.GetDimensions(AtlasSize.x, AtlasSize.y);
+		const float2 AtlasUV = (float2(HullTileOrigin) + Texel) / AtlasSize;
+		HullUVs[VertexIndex] = f32tof16(AtlasUV.x) | (f32tof16(AtlasUV.y) << 16u);
+	}
+}

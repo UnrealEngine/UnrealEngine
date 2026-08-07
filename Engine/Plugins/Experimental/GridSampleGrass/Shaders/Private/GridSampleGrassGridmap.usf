@@ -1,0 +1,107 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "/Engine/Private/Common.ush"
+#include "/Plugin/GridSampleGrass/Private/GridSampleGrassCommon.ush"
+
+RWTexture2D<float4> SeedTexture;
+int2 GridOriginCell;
+int GridResolution;
+uint PlacementSeed;
+uint NumGrassTypes;
+float4 TypeCumWeights0;
+float4 TypeCumWeights1;
+
+[numthreads(THREADGROUP_SIZE, THREADGROUP_SIZE, 1)]
+void SeedMainCS(uint3 ThreadId : SV_DispatchThreadID)
+{
+	if (any(ThreadId.xy >= uint2(GridResolution, GridResolution)))
+	{
+		return;
+	}
+
+	const int2 Cell = GridOriginCell + int2(ThreadId.xy);
+
+	const float TypeRand = GridSampleGrassSlotRand(Cell, 0u, PlacementSeed, 201u);
+	float CumWeights[8] = { TypeCumWeights0.x, TypeCumWeights0.y, TypeCumWeights0.z, TypeCumWeights0.w, TypeCumWeights1.x, TypeCumWeights1.y, TypeCumWeights1.z, TypeCumWeights1.w };
+	uint TypeId = 0u;
+	UNROLL
+	for (uint TypeIndex = 0u; TypeIndex < 8u; ++TypeIndex)
+	{
+		if (TypeIndex < NumGrassTypes && TypeRand >= CumWeights[TypeIndex])
+		{
+			TypeId = TypeIndex + 1u;
+		}
+	}
+	TypeId = min(TypeId, NumGrassTypes - 1u);
+
+	const float2 CellF = float2(Cell);
+	const float PatchLarge = GridSampleGrassValueNoise(CellF, 1.0 / 21.0, PlacementSeed, 301u);
+	const float PatchSmall = GridSampleGrassValueNoise(CellF, 1.0 / 7.0, PlacementSeed, 307u);
+	const float PatchColor = GridSampleGrassValueNoise(CellF, 1.0 / 13.0, PlacementSeed, 311u);
+
+	const float Density = saturate(0.55 + 0.35 * (0.65 * PatchLarge + 0.35 * PatchSmall) + 0.1 * GridSampleGrassSlotRand(Cell, 0u, PlacementSeed, 211u));
+	const float HeightScale = saturate(0.55 + 0.3 * (0.5 * PatchLarge + 0.5 * PatchSmall) + 0.15 * GridSampleGrassSlotRand(Cell, 0u, PlacementSeed, 223u));
+	const float ColorVar = saturate(0.15 + 0.7 * PatchColor + 0.15 * GridSampleGrassSlotRand(Cell, 0u, PlacementSeed, 227u));
+
+	SeedTexture[ThreadId.xy] = float4((float)TypeId / 255.0, Density, HeightScale, ColorVar);
+}
+
+Texture2D<float4> PrevDeformationTexture;
+RWTexture2D<float4> DeformationTexture;
+int2 OriginDeltaTexels;
+float2 GridOriginWorldCm;
+float CellSizeCm;
+float DecayAmount;
+uint NumInteractors;
+float4 Interactors[16];
+
+[numthreads(THREADGROUP_SIZE, THREADGROUP_SIZE, 1)]
+void DeformationMainCS(uint3 ThreadId : SV_DispatchThreadID)
+{
+	if (any(ThreadId.xy >= uint2(GridResolution, GridResolution)))
+	{
+		return;
+	}
+
+	const int2 PrevTexel = int2(ThreadId.xy) + OriginDeltaTexels;
+	// Deformation texel: xy = bend direction, 0.5 biased, z = strength.
+	half4 Prev = half4(0.5, 0.5, 0.0, 0.0);
+	if (all(PrevTexel >= 0) && all(PrevTexel < int2(GridResolution, GridResolution)))
+	{
+		Prev = half4(PrevDeformationTexture.Load(int3(PrevTexel, 0)));
+	}
+
+	half2 BendDir = Prev.xy * half(2.0) - half(1.0);
+	half Strength = max(Prev.z - half(DecayAmount), half(0.0));
+	if (Strength <= half(0.0))
+	{
+		BendDir = half2(0.0, 0.0);
+	}
+
+	const float2 TexelWorldCm = GridOriginWorldCm + (float2(ThreadId.xy) + 0.5) * CellSizeCm;
+	for (uint Index = 0u; Index < NumInteractors; ++Index)
+	{
+		const float2 ToTexel = TexelWorldCm - Interactors[Index].xy;
+		const float Dist = length(ToTexel);
+		const float Radius = Interactors[Index].z;
+		if (Dist < Radius)
+		{
+			const half NewStrength = half(Interactors[Index].w * saturate(1.0 - Dist / Radius));
+			if (NewStrength > Strength)
+			{
+				Strength = NewStrength;
+				// Consumers scale by the bend vector, so the dead-centre texel needs a direction or the strongest stamp shows no deformation.
+				if (Dist > 1.0)
+				{
+					BendDir = half2(ToTexel / Dist);
+				}
+				else if (all(BendDir == half2(0.0, 0.0)))
+				{
+					BendDir = half2(1.0, 0.0);
+				}
+			}
+		}
+	}
+
+	DeformationTexture[ThreadId.xy] = float4(BendDir * half(0.5) + half(0.5), Strength, 0.0);
+}

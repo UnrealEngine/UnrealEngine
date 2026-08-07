@@ -1,0 +1,503 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "GridSampleGrassComponent.h"
+
+#include "Components/SplineComponent.h"
+#include "Engine/Texture2D.h"
+#include "Engine/TextureRenderTarget2D.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "Misc/App.h"
+#include "TextureResource.h"
+#include "GridSampleGrassSettings.h"
+#include "GridSampleGrassRenderer.h"
+#include "GridSampleGrassSceneProxy.h"
+
+DEFINE_LOG_CATEGORY(LogGridSampleGrass);
+
+namespace
+{
+
+/** Edge with its direction precomputed, so the per-texel loops do no redundant work. */
+struct FCoverageEdge
+{
+	FVector2f A;
+	FVector2f B;
+	FVector2f AB;
+	float InvLengthSquared;
+};
+
+/** Signed distance to the outline, positive inside, 0.5 at the boundary; a binary mask would ramp density across a texel. */
+static void RasterizeSignedDistance(
+	TConstArrayView<FVector2f> PolygonCm,
+	const FVector2f& MaskCenterCm,
+	const FVector2f& MaskHalfExtentCm,
+	int32 Resolution,
+	float RangeCm,
+	TArray<uint8>& OutTexels)
+{
+	Resolution = FMath::Max(Resolution, 1);
+	OutTexels.SetNumUninitialized(Resolution * Resolution);
+
+	const int32 NumPoints = PolygonCm.Num();
+	if (NumPoints < 3)
+	{
+		// Fully inside, so a half-authored spline never silently deletes every blade.
+		FMemory::Memset(OutTexels.GetData(), 0xff, OutTexels.Num());
+		return;
+	}
+
+	TArray<FCoverageEdge> Edges;
+	Edges.Reserve(NumPoints);
+	FBox2f OutlineBounds(ForceInit);
+	for (int32 Index = 0, Previous = NumPoints - 1; Index < NumPoints; Previous = Index++)
+	{
+		FCoverageEdge& Edge = Edges.AddDefaulted_GetRef();
+		Edge.A = PolygonCm[Previous];
+		Edge.B = PolygonCm[Index];
+		Edge.AB = Edge.B - Edge.A;
+		const float LengthSquared = Edge.AB.SizeSquared();
+		Edge.InvLengthSquared = (LengthSquared > UE_SMALL_NUMBER) ? 1.0f / LengthSquared : 0.0f;
+		OutlineBounds += Edge.A;
+	}
+
+	const float InvRange = 1.0f / FMath::Max(RangeCm, UE_SMALL_NUMBER);
+	const float InvResolution = 1.0f / (float)Resolution;
+
+	for (int32 Y = 0; Y < Resolution; ++Y)
+	{
+		// Texel centres, U along +X and V along +Y, matching the shader's mask UV derivation.
+		const float WorldY = MaskCenterCm.Y + (((float)Y + 0.5f) * InvResolution * 2.0f - 1.0f) * MaskHalfExtentCm.Y;
+		uint8* Row = OutTexels.GetData() + (SIZE_T)Y * Resolution;
+		const bool bRowFarOut = WorldY < OutlineBounds.Min.Y - RangeCm || WorldY > OutlineBounds.Max.Y + RangeCm;
+
+		for (int32 X = 0; X < Resolution; ++X)
+		{
+			const float WorldX = MaskCenterCm.X + (((float)X + 0.5f) * InvResolution * 2.0f - 1.0f) * MaskHalfExtentCm.X;
+			// Saturated past the range anyway, and this keeps the border ring at zero.
+			if (bRowFarOut || WorldX < OutlineBounds.Min.X - RangeCm || WorldX > OutlineBounds.Max.X + RangeCm)
+			{
+				Row[X] = 0;
+				continue;
+			}
+
+			bool bInside = false;
+			float MinDistanceSquared = TNumericLimits<float>::Max();
+			for (const FCoverageEdge& Edge : Edges)
+			{
+				if (((Edge.B.Y > WorldY) != (Edge.A.Y > WorldY)) &&
+					(WorldX < (Edge.A.X - Edge.B.X) * (WorldY - Edge.B.Y) / (Edge.A.Y - Edge.B.Y) + Edge.B.X))
+				{
+					bInside = !bInside;
+				}
+				const FVector2f ToSample(WorldX - Edge.A.X, WorldY - Edge.A.Y);
+				const float T = FMath::Clamp(FVector2f::DotProduct(ToSample, Edge.AB) * Edge.InvLengthSquared, 0.0f, 1.0f);
+				MinDistanceSquared = FMath::Min(MinDistanceSquared, (ToSample - Edge.AB * T).SizeSquared());
+			}
+
+			const float SignedCm = (bInside ? 1.0f : -1.0f) * FMath::Sqrt(MinDistanceSquared);
+			const float Encoded = 0.5f + 0.5f * FMath::Clamp(SignedCm * InvRange, -1.0f, 1.0f);
+			Row[X] = (uint8)FMath::RoundToInt(Encoded * 255.0f);
+		}
+	}
+}
+
+} // namespace
+
+FGridSampleGrassLodTuning::FGridSampleGrassLodTuning()
+{
+	Rings.Default.Rings.Add({ 400.0f, EGridSampleGrassRingContent::ClumpLod0 });
+	Rings.Default.Rings.Add({ 900.0f, EGridSampleGrassRingContent::ClumpLod1 });
+	Rings.Default.Rings.Add({ 1400.0f, EGridSampleGrassRingContent::ImpostorCards });
+	Rings.Default.Rings.Add({ 1800.0f, EGridSampleGrassRingContent::ImpostorCards });
+}
+
+bool FGridSampleGrassRingSet::Sanitize()
+{
+	bool bChanged = false;
+	if (Rings.Num() > GridSampleGrassMaxRings)
+	{
+		Rings.SetNum(GridSampleGrassMaxRings);
+		bChanged = true;
+	}
+	if (Rings.IsEmpty())
+	{
+		Rings.Add({ 500.0f, EGridSampleGrassRingContent::ClumpLod0 });
+		bChanged = true;
+	}
+	for (int32 Index = 1; Index < Rings.Num(); ++Index)
+	{
+		// The enum is ordered most detailed first, so Content may never drop below the ring inside.
+		if (Rings[Index].EndCm < Rings[Index - 1].EndCm)
+		{
+			Rings[Index].EndCm = Rings[Index - 1].EndCm;
+			bChanged = true;
+		}
+		if (Rings[Index].Content < Rings[Index - 1].Content)
+		{
+			Rings[Index].Content = Rings[Index - 1].Content;
+			bChanged = true;
+		}
+	}
+	return bChanged;
+}
+
+bool FGridSampleGrassRingSet::UsesImpostorCards() const
+{
+	for (const FGridSampleGrassRing& Ring : Rings)
+	{
+		if (Ring.Content == EGridSampleGrassRingContent::ImpostorCards)
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+const FGridSampleGrassRingSet& FGridSampleGrassPerPlatformRings::GetRuntimeValue() const
+{
+	// Exact platform names only: group keys work in the editor but fall back to Default on device.
+	const FGridSampleGrassRingSet* Exact = PerPlatform.Find(FName(FPlatformProperties::IniPlatformName()));
+	return Exact ? *Exact : Default;
+}
+
+bool FGridSampleGrassPerPlatformRings::SanitizeAll()
+{
+	bool bChanged = Default.Sanitize();
+	for (TPair<FName, FGridSampleGrassRingSet>& Pair : PerPlatform)
+	{
+		bChanged |= Pair.Value.Sanitize();
+	}
+	return bChanged;
+}
+
+/** Defaults that make a freshly placed component render out of the box. */
+FGridSampleGrassTuning::FGridSampleGrassTuning()
+{
+	GrassTypes.Add(FGridSampleGrassTypeDesc());
+	BladeMaterial = TSoftObjectPtr<UMaterialInterface>(FSoftObjectPath(TEXT("/GridSampleGrass/M_GridSampleGrassBlade.M_GridSampleGrassBlade")));
+	ImpostorMaterial = TSoftObjectPtr<UMaterialInterface>(FSoftObjectPath(TEXT("/GridSampleGrass/M_GridSampleGrassImpostorMasked.M_GridSampleGrassImpostorMasked")));
+}
+
+UGridSampleGrassComponent::UGridSampleGrassComponent()
+{
+	PrimaryComponentTick.bCanEverTick = false;
+	Mobility = EComponentMobility::Movable;
+	CastShadow = false;
+	SetCollisionEnabled(ECollisionEnabled::NoCollision);
+}
+
+FPrimitiveSceneProxy* UGridSampleGrassComponent::CreateSceneProxy()
+{
+	if (Tuning.GrassTypes.IsEmpty())
+	{
+		return nullptr;
+	}
+	return new FGridSampleGrassSceneProxy(this);
+}
+
+void UGridSampleGrassComponent::OnRegister()
+{
+	Super::OnRegister();
+	if (!FApp::CanEverRender())
+	{
+		return;
+	}
+	FGridSampleGrassSceneRegistry::Get().EnsureViewExtension_GameThread();
+
+	if (!LoadedBladeMaterial)
+	{
+		LoadedBladeMaterial = Tuning.BladeMaterial.LoadSynchronous();
+	}
+	RebuildCoverageMask();
+	// No card ring means nothing to capture into, and the atlas is the largest allocation here.
+	const bool bUsesCards = Tuning.Lod.Rings.GetRuntimeValue().UsesImpostorCards();
+	const int32 AtlasTilePx = GridSampleGrassCVars::GetQualityAnyThread() >= 2 ? Tuning.Impostor.CaptureTileSizePx : Tuning.Impostor.CaptureTileSizePx / 2;
+	const int32 NumTypes = FMath::Clamp(Tuning.GrassTypes.Num(), 1, GridSampleGrassMaxTypes);
+	const FIntPoint RequiredAtlasSize(AtlasTilePx * FMath::Clamp(Tuning.Impostor.AzimuthCount, GridSampleGrassMinAzimuths, GridSampleGrassMaxAzimuths), AtlasTilePx * NumTypes);
+	// One tile per (azimuth, type), so a stale target silently drops every row past its height.
+	if (ImpostorAtlasRT && FIntPoint(ImpostorAtlasRT->SizeX, ImpostorAtlasRT->SizeY) != RequiredAtlasSize)
+	{
+		ImpostorAtlasRT = nullptr;
+		// Its GrassAtlas parameter points at the outgoing target.
+		ImpostorMID = nullptr;
+	}
+	if (bUsesCards && !ImpostorAtlasRT)
+	{
+		ImpostorAtlasRT = NewObject<UTextureRenderTarget2D>(this, NAME_None, RF_Transient);
+		// Transparent: an alpha-tested card discards everything the capture did not draw.
+		ImpostorAtlasRT->ClearColor = FLinearColor(0.0f, 0.0f, 0.0f, 0.0f);
+		// Linear gamma: the capture writes linear-lit colors; sRGB sampling would double-darken them.
+		ImpostorAtlasRT->InitCustomFormat(RequiredAtlasSize.X, RequiredAtlasSize.Y, PF_R8G8B8A8, true);
+	}
+	if (bUsesCards && !ImpostorMID)
+	{
+		if (UMaterialInterface* ImpostorBase = Tuning.ImpostorMaterial.LoadSynchronous())
+		{
+			// Masked, so between-blade texels are discarded and the real terrain shows through.
+			ImpostorMID = UMaterialInstanceDynamic::Create(ImpostorBase, this);
+			ImpostorMID->SetTextureParameterValue(TEXT("GrassAtlas"), ImpostorAtlasRT);
+		}
+	}
+}
+
+#if WITH_EDITOR
+void UGridSampleGrassComponent::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
+{
+	// Fix an illegal ring list in place, so the panel shows what will actually render.
+	Tuning.Lod.Rings.SanitizeAll();
+	if (Tuning.GrassTypes.Num() > GridSampleGrassMaxTypes)
+	{
+		Tuning.GrassTypes.SetNum(GridSampleGrassMaxTypes);
+	}
+	// OnRegister only fills these when null, so a details-panel swap needs them dropped first.
+	LoadedBladeMaterial = nullptr;
+	ImpostorMID = nullptr;
+	RebuildCoverageMask();
+	Super::PostEditChangeProperty(PropertyChangedEvent);
+}
+#endif
+
+void UGridSampleGrassComponent::CreateDefaultCoverageShape()
+{
+	if (!CoverageSpline)
+	{
+		return;
+	}
+
+	const FVector Center = GetComponentLocation();
+	const double HalfX = PlaneHalfExtentCm.X * 0.8;
+	const double HalfY = PlaneHalfExtentCm.Y * 0.8;
+	const FVector Corners[4] = {
+		FVector(Center.X - HalfX, Center.Y - HalfY, Center.Z),
+		FVector(Center.X + HalfX, Center.Y - HalfY, Center.Z),
+		FVector(Center.X + HalfX, Center.Y + HalfY, Center.Z),
+		FVector(Center.X - HalfX, Center.Y + HalfY, Center.Z) };
+
+	CoverageSpline->Modify();
+	CoverageSpline->ClearSplinePoints(false);
+	for (const FVector& Corner : Corners)
+	{
+		CoverageSpline->AddSplinePoint(Corner, ESplineCoordinateSpace::World, false);
+	}
+	CoverageSpline->SetClosedLoop(true, false);
+	CoverageSpline->UpdateSpline();
+	RebuildCoverageMask();
+}
+
+void UGridSampleGrassComponent::ClearCoverageShape()
+{
+	if (CoverageSpline)
+	{
+		CoverageSpline->Modify();
+		CoverageSpline->ClearSplinePoints(true);
+	}
+	// An empty spline is what RebuildCoverageMask treats as "no shape", so this needs no other state.
+	RebuildCoverageMask();
+}
+
+void UGridSampleGrassComponent::RebuildCoverageMask()
+{
+	check(IsInGameThread());
+	const USplineComponent* Spline = CoverageSpline;
+	if (!Spline || Spline->GetNumberOfSplinePoints() < 3)
+	{
+		PreviousSplineMaskTexture = SplineMaskTexture;
+		SplineMaskTexture = nullptr;
+		MarkRenderStateDirty();
+		return;
+	}
+
+	// At load this runs from the root's OnRegister, before the spline child has computed its ComponentToWorld, so refresh it or the bake lands in local space.
+	CoverageSpline->UpdateComponentToWorld();
+
+	const int32 Resolution = FMath::Clamp(Tuning.CoverageSplineResolution, 32, 1024);
+	const int32 SamplesPerSegment = FMath::Clamp(Tuning.CoverageSplineSamplesPerSegment, 1, 32);
+
+	// Walk at a fixed arc-length step, or curved segments collapse to their control points.
+	const int32 NumSegments = Spline->GetNumberOfSplinePoints() * SamplesPerSegment;
+	const float Length = Spline->GetSplineLength();
+	TArray<FVector2f> PolygonCm;
+	PolygonCm.Reserve(NumSegments);
+	for (int32 Index = 0; Index < NumSegments; ++Index)
+	{
+		const float Distance = Length * ((float)Index / (float)NumSegments);
+		const FVector Location = Spline->GetLocationAtDistanceAlongSpline(Distance, ESplineCoordinateSpace::World);
+		PolygonCm.Add(FVector2f((float)Location.X, (float)Location.Y));
+	}
+
+	// Spans the OUTLINE's bounds, not the plane rect, plus a margin so clamped sampling never reads as inside.
+	FBox2f OutlineBounds(ForceInit);
+	for (const FVector2f& Point : PolygonCm)
+	{
+		OutlineBounds += Point;
+	}
+	constexpr float MarginTexels = 4.0f;
+	const float MarginScale = 1.0f / FMath::Max(1.0f - 2.0f * MarginTexels / (float)Resolution, 0.5f);
+	const FVector2f MaskCenterCm = 0.5f * (OutlineBounds.Min + OutlineBounds.Max);
+	const FVector2f MaskHalfExtentCm(
+		FMath::Max(0.5f * (OutlineBounds.Max.X - OutlineBounds.Min.X) * MarginScale, 1.0f),
+		FMath::Max(0.5f * (OutlineBounds.Max.Y - OutlineBounds.Min.Y) * MarginScale, 1.0f));
+	// A few texels either side is enough; further out only the sign matters.
+	const float TexelCm = 2.0f * FMath::Max(MaskHalfExtentCm.X, MaskHalfExtentCm.Y) / (float)Resolution;
+	const float RangeCm = FMath::Max(MarginTexels * TexelCm, 1.0f);
+
+	uint32 CoverageHash = GetTypeHash(MaskCenterCm);
+	CoverageHash = HashCombine(CoverageHash, GetTypeHash(MaskHalfExtentCm));
+	CoverageHash = HashCombine(CoverageHash, (uint32)Resolution);
+	for (const FVector2f& Point : PolygonCm)
+	{
+		CoverageHash = HashCombine(CoverageHash, GetTypeHash(Point));
+	}
+	SplineMaskCenterCm = MaskCenterCm;
+	SplineMaskHalfExtentCm = MaskHalfExtentCm;
+	SplineMaskDistanceRangeCm = RangeCm;
+	if (CoverageHash == BakedCoverageHash && (SplineMaskTexture || bBakedCoverageIsEmpty))
+	{
+		return;
+	}
+	BakedCoverageHash = CoverageHash;
+	bBakedCoverageIsEmpty = false;
+
+	TArray<uint8> Texels;
+	RasterizeSignedDistance(PolygonCm, MaskCenterCm, MaskHalfExtentCm, Resolution, RangeCm, Texels);
+
+	int64 CoveredTexels = 0;
+	for (const uint8 Texel : Texels)
+	{
+		CoveredTexels += (Texel > 127) ? 1 : 0;
+	}
+	UE_LOGF(LogGridSampleGrass, Verbose, "Coverage bake: %d spline points, %.0f cm long, %dx%d mask over +/-(%.0f,%.0f) at (%.0f,%.0f), %.1f cm per texel -> %.1f%% inside",
+		PolygonCm.Num(), Length, Resolution, Resolution, MaskHalfExtentCm.X, MaskHalfExtentCm.Y,
+		MaskCenterCm.X, MaskCenterCm.Y, TexelCm,
+		100.0 * (double)CoveredTexels / (double)FMath::Max(Texels.Num(), 1));
+
+	// Coincident points enclose nothing, and a mask inside nowhere would delete every blade.
+	if (CoveredTexels == 0)
+	{
+		UE_LOGF(LogGridSampleGrass, Warning, "Coverage spline encloses no area; ignoring it. Check that its points are not coincident or collinear.");
+		bBakedCoverageIsEmpty = true;
+		PreviousSplineMaskTexture = SplineMaskTexture;
+		SplineMaskTexture = nullptr;
+		MarkRenderStateDirty();
+		return;
+	}
+
+	// The plane rect is a separate hard clip, so an outline past it is cut by the rect instead.
+	const FVector ComponentLocation = GetComponentLocation();
+	if (FMath::Abs(MaskCenterCm.X - (float)ComponentLocation.X) + MaskHalfExtentCm.X > (float)PlaneHalfExtentCm.X ||
+		FMath::Abs(MaskCenterCm.Y - (float)ComponentLocation.Y) + MaskHalfExtentCm.Y > (float)PlaneHalfExtentCm.Y)
+	{
+		UE_LOGF(LogGridSampleGrass, Warning, "Coverage spline reaches outside the plane rect (+/-(%.0f,%.0f) at (%.0f,%.0f)); the rect clips it. Grow PlaneHalfExtentCm to respect the whole outline.",
+			PlaneHalfExtentCm.X, PlaneHalfExtentCm.Y, ComponentLocation.X, ComponentLocation.Y);
+	}
+
+	// Always a fresh texture: UpdateResource on the live one deletes the FTextureResource the current proxy still binds. PreviousSplineMaskTexture keeps the outgoing one alive; only the next bake replaces it.
+	PreviousSplineMaskTexture = SplineMaskTexture;
+	// BGRA, not G8: a single-channel transient texture does not reliably reach the GPU here.
+	SplineMaskTexture = UTexture2D::CreateTransient(Resolution, Resolution, PF_B8G8R8A8);
+	if (!SplineMaskTexture)
+	{
+		// The proxy must match the now-null mask; the cleared cache state retries the bake on the next call.
+		MarkRenderStateDirty();
+		return;
+	}
+	SplineMaskTexture->SRGB = false;
+	SplineMaskTexture->NeverStream = true;
+	SplineMaskTexture->Filter = TF_Bilinear;
+	SplineMaskTexture->AddressX = TA_Clamp;
+	SplineMaskTexture->AddressY = TA_Clamp;
+	if (FTexturePlatformData* PlatformData = SplineMaskTexture->GetPlatformData())
+	{
+		if (PlatformData->Mips.Num() > 0)
+		{
+			FByteBulkData& BulkData = PlatformData->Mips[0].BulkData;
+			if (void* Destination = BulkData.Lock(LOCK_READ_WRITE))
+			{
+				FColor* Pixels = (FColor*)Destination;
+				for (int32 Index = 0; Index < Texels.Num(); ++Index)
+				{
+					Pixels[Index] = FColor(Texels[Index], Texels[Index], Texels[Index], Texels[Index]);
+				}
+			}
+			BulkData.Unlock();
+		}
+	}
+	SplineMaskTexture->UpdateResource();
+	MarkRenderStateDirty();
+}
+
+FBoxSphereBounds UGridSampleGrassComponent::CalcBounds(const FTransform& LocalToWorld) const
+{
+	float MaxBladeHeightCm = 0.0f;
+	for (const FGridSampleGrassTypeDesc& Type : Tuning.GrassTypes)
+	{
+		// Max of both components: the pair is authored freely, and an inverted pair must not shrink the bounds.
+		MaxBladeHeightCm = FMath::Max3(MaxBladeHeightCm, Type.BladeHeightCm.X, Type.BladeHeightCm.Y);
+	}
+	const float ReachCm = MaxBladeHeightCm * FMath::Max3(Tuning.Lod.InstanceScaleRange.X, Tuning.Lod.InstanceScaleRange.Y, 1.0f) * FMath::Max3(Tuning.Lod.InstanceHeightScaleRange.X, Tuning.Lod.InstanceHeightScaleRange.Y, 1.0f) + 10.0f;
+	const FVector BoxExtent(PlaneHalfExtentCm.X + ReachCm, PlaneHalfExtentCm.Y + ReachCm, FMath::Max(100.0f, ReachCm));
+	// Placement is a world-axis rect in absolute cm that ignores rotation and scale, so the bounds must too or a scaled component culls visible grass.
+	const FVector Center = LocalToWorld.GetLocation();
+	return FBoxSphereBounds(FBox(Center - BoxExtent, Center + BoxExtent));
+}
+
+void UGridSampleGrassComponent::GetUsedMaterials(TArray<UMaterialInterface*>& OutMaterials, bool bGetDebugMaterials) const
+{
+	if (LoadedBladeMaterial)
+	{
+		OutMaterials.Add(LoadedBladeMaterial);
+	}
+	if (ImpostorMID)
+	{
+		OutMaterials.Add(ImpostorMID);
+	}
+}
+
+AGridSampleGrassActor::AGridSampleGrassActor()
+{
+	GrassComponent = CreateDefaultSubobject<UGridSampleGrassComponent>(TEXT("GrassComponent"));
+	RootComponent = GrassComponent;
+
+	// Ships collapsed, so grass covers the whole plane until an artist shapes it.
+	CoverageSpline = CreateDefaultSubobject<USplineComponent>(TEXT("CoverageSpline"));
+	CoverageSpline->SetupAttachment(GrassComponent);
+	CoverageSpline->SetClosedLoop(true);
+	CoverageSpline->ClearSplinePoints();
+	GrassComponent->CoverageSpline = CoverageSpline;
+}
+
+void AGridSampleGrassActor::CreateDefaultCoverageShape()
+{
+	if (GrassComponent)
+	{
+		GrassComponent->CreateDefaultCoverageShape();
+	}
+}
+
+void AGridSampleGrassActor::ClearCoverageShape()
+{
+	if (GrassComponent)
+	{
+		GrassComponent->ClearCoverageShape();
+	}
+}
+
+void AGridSampleGrassActor::RebuildCoverageMask()
+{
+	if (GrassComponent)
+	{
+		GrassComponent->RebuildCoverageMask();
+	}
+}
+
+#if WITH_EDITOR
+void AGridSampleGrassActor::PostEditMove(bool bFinished)
+{
+	Super::PostEditMove(bFinished);
+	// Catches spline point drags as well as moving the actor, both of which change where the mask lands.
+	if (bFinished && GrassComponent)
+	{
+		GrassComponent->RebuildCoverageMask();
+	}
+}
+#endif

@@ -1,0 +1,299 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+/*=============================================================================
+	GridSampleGrassVertexFactory.ush: instance data is the packed 16-byte record
+	from GridSampleGrassExpand.usf, bound as instancing vertex streams.
+=============================================================================*/
+
+#include "/Engine/Private/VertexFactoryCommon.ush"
+
+struct FVertexFactoryInput
+{
+	float4 Position : ATTRIBUTE0;
+	HALF4_TYPE TangentZ : ATTRIBUTE1;
+	HALF4_TYPE VertexColor : ATTRIBUTE2;
+#if NUM_MATERIAL_TEXCOORDS_VERTEX
+	float2 TexCoords0 : ATTRIBUTE3;
+#endif
+
+	float2 InstancePosNorm : ATTRIBUTE8;	// unorm16x2: position inside clipmap
+	HALF4_TYPE InstanceParams0 : ATTRIBUTE9;	// unorm8x4: rotation, scale, height scale, color variation
+	HALF4_TYPE InstanceParams1 : ATTRIBUTE10;	// unorm8x4: bend x, bend y (biased), unused, shrink
+
+	uint InstanceId : SV_InstanceID;
+	VF_MOBILE_MULTI_VIEW_DECLARE_INPUT_BLOCK()
+#if PASS_NEEDS_VERTEX_ID
+	uint VertexId : SV_VertexID;
+#endif
+};
+
+struct FVertexFactoryInterpolantsVSToPS
+{
+	TANGENTTOWORLD_INTERPOLATOR_BLOCK
+
+#if NUM_TEX_COORD_INTERPOLATORS
+	float4 TexCoords[(NUM_TEX_COORD_INTERPOLATORS + 1) / 2] : TEXCOORD0;
+#endif
+
+#if INTERPOLATE_VERTEX_COLOR
+	half4 VertexColor : COLOR0;
+#endif
+};
+
+struct FVertexFactoryIntermediates
+{
+	half4 VertexColor;
+#if NUM_MATERIAL_TEXCOORDS_VERTEX
+	float2 TexCoords[NUM_MATERIAL_TEXCOORDS_VERTEX];
+#endif
+	float3 WorldPosition;
+	half3 WorldNormal;
+	half3x3 TangentToWorld;
+	FSceneDataIntermediates SceneData;
+};
+
+FPrimitiveSceneData GetPrimitiveData(FVertexFactoryIntermediates Intermediates)
+{
+	return Intermediates.SceneData.Primitive;
+}
+
+float3 GridSampleGrassComputeWorldPosition(FVertexFactoryInput Input, out half SinRot, out half CosRot)
+{
+	const float2 InstanceXY = GridSampleGrassVF.ClipmapOriginExtent.xy + Input.InstancePosNorm * GridSampleGrassVF.ClipmapOriginExtent.z;
+	const float InstanceZ = GridSampleGrassVF.ClipmapOriginExtent.w;
+
+	const half Rotation = half(Input.InstanceParams0.x) * half(2.0 * PI);
+	sincos(Rotation, SinRot, CosRot);
+	const half Scale = lerp(half(GridSampleGrassVF.ScaleParams.x), half(GridSampleGrassVF.ScaleParams.y), half(Input.InstanceParams0.y));
+	const half HeightScale = lerp(half(GridSampleGrassVF.ScaleParams.z), half(GridSampleGrassVF.ScaleParams.w), half(Input.InstanceParams0.z));
+	const half Shrink = half(Input.InstanceParams1.w);
+
+	const half3 Local = half3(Input.Position.xyz);
+	const half2 Rotated = half2(Local.x * CosRot - Local.y * SinRot, Local.x * SinRot + Local.y * CosRot);
+	half3 Offset = half3(Rotated * Scale * Shrink, Local.z * Scale * HeightScale * Shrink);
+
+	const half MaxBladeHeight = max(half(GridSampleGrassVF.BladeParams.x), half(1.0));
+	const half HeightFrac = saturate(Local.z / MaxBladeHeight);
+	const half TipWeight = HeightFrac * HeightFrac;
+
+	const half2 Bend = half2(Input.InstanceParams1.xy * 2.0 - 1.0);
+	Offset.xy += Bend * TipWeight * MaxBladeHeight * half(GridSampleGrassVF.BladeParams.y);
+	Offset.z *= half(1.0) - half(GridSampleGrassVF.BladeParams.z) * length(Bend) * TipWeight;
+
+	return float3(InstanceXY, InstanceZ) + Offset;
+}
+
+FVertexFactoryIntermediates GetVertexFactoryIntermediates(FVertexFactoryInput Input)
+{
+	FVertexFactoryIntermediates Intermediates = (FVertexFactoryIntermediates)0;
+	Intermediates.SceneData = VF_GPUSCENE_GET_INTERMEDIATES(Input);
+	Intermediates.VertexColor = Input.VertexColor FCOLOR_COMPONENT_SWIZZLE;
+
+	Intermediates.VertexColor.rgb *= half(1.0) + (half(Input.InstanceParams0.w) - half(0.5)) * half(GridSampleGrassVF.BladeParams.w);
+
+	if (GridSampleGrassVF.DebugParams.x > 0.5)
+	{
+		Intermediates.VertexColor.rgb = half3(GridSampleGrassVF.DebugParams.yzw);
+	}
+
+#if NUM_MATERIAL_TEXCOORDS_VERTEX
+	UNROLL
+	for (int CoordinateIndex = 0; CoordinateIndex < NUM_MATERIAL_TEXCOORDS_VERTEX; CoordinateIndex++)
+	{
+		Intermediates.TexCoords[CoordinateIndex] = Input.TexCoords0;
+	}
+#endif
+
+	half SinRot;
+	half CosRot;
+	Intermediates.WorldPosition = GridSampleGrassComputeWorldPosition(Input, SinRot, CosRot);
+
+	const half3 LocalNormal = half3(TangentBias(Input.TangentZ.xyz));
+	Intermediates.WorldNormal = normalize(half3(LocalNormal.x * CosRot - LocalNormal.y * SinRot, LocalNormal.x * SinRot + LocalNormal.y * CosRot, LocalNormal.z));
+
+	const half3 Up = abs(Intermediates.WorldNormal.z) < half(0.99) ? half3(0.0, 0.0, 1.0) : half3(1.0, 0.0, 0.0);
+	const half3 TangentX = normalize(cross(Up, Intermediates.WorldNormal));
+	const half3 TangentY = cross(Intermediates.WorldNormal, TangentX);
+	Intermediates.TangentToWorld = half3x3(TangentX, TangentY, Intermediates.WorldNormal);
+
+	return Intermediates;
+}
+
+float4 CalcWorldPosition(FVertexFactoryIntermediates Intermediates)
+{
+	const float3 TranslatedWorldPosition = LWCToFloat(LWCAdd(LWCPromote(Intermediates.WorldPosition), ResolvedView.TileOffset.PreViewTranslation));
+	return float4(TranslatedWorldPosition, 1.0);
+}
+
+float3x3 VertexFactoryGetTangentToLocal(FVertexFactoryInput Input, FVertexFactoryIntermediates Intermediates)
+{
+	return Intermediates.TangentToWorld;
+}
+
+float4 VertexFactoryGetWorldPosition(FVertexFactoryInput Input, FVertexFactoryIntermediates Intermediates)
+{
+	return CalcWorldPosition(Intermediates);
+}
+
+float3 VertexFactoryGetInstanceSpacePosition(FVertexFactoryInput Input, FVertexFactoryIntermediates Intermediates)
+{
+	return Input.Position.xyz;
+}
+
+float3 VertexFactoryGetWorldNormal(FVertexFactoryInput Input, FVertexFactoryIntermediates Intermediates)
+{
+	return Intermediates.WorldNormal;
+}
+
+float4 VertexFactoryGetRasterizedWorldPosition(FVertexFactoryInput Input, FVertexFactoryIntermediates Intermediates, float4 InWorldPosition)
+{
+	return InWorldPosition;
+}
+
+float3 VertexFactoryGetPositionForVertexLighting(FVertexFactoryInput Input, FVertexFactoryIntermediates Intermediates, float3 TranslatedWorldPosition)
+{
+	return TranslatedWorldPosition;
+}
+
+/** Converts from vertex factory specific interpolants to a FMaterialPixelParameters, which is used by material inputs. */
+FMaterialPixelParameters GetMaterialPixelParameters(FVertexFactoryInterpolantsVSToPS Interpolants, float4 SvPosition)
+{
+	FMaterialPixelParameters Result = MakeInitializedMaterialPixelParameters();
+
+#if NUM_TEX_COORD_INTERPOLATORS
+	UNROLL
+	for (int CoordinateIndex = 0; CoordinateIndex < NUM_TEX_COORD_INTERPOLATORS / 2; ++CoordinateIndex)
+	{
+		Result.TexCoords[CoordinateIndex * 2] = Interpolants.TexCoords[CoordinateIndex].xy;
+		Result.TexCoords[CoordinateIndex * 2 + 1] = Interpolants.TexCoords[CoordinateIndex].wz;
+	}
+	#if NUM_TEX_COORD_INTERPOLATORS & 1
+		Result.TexCoords[NUM_TEX_COORD_INTERPOLATORS - 1] = Interpolants.TexCoords[NUM_TEX_COORD_INTERPOLATORS / 2].xy;
+	#endif
+#endif
+
+	half3 TangentToWorld0 = Interpolants.TangentToWorld0.xyz;
+	half4 TangentToWorld2 = Interpolants.TangentToWorld2;
+	Result.UnMirrored = TangentToWorld2.w;
+
+#if INTERPOLATE_VERTEX_COLOR
+	Result.VertexColor = Interpolants.VertexColor;
+#else
+	Result.VertexColor = 0;
+#endif
+
+	Result.TangentToWorld = AssembleTangentToWorld(TangentToWorld0, TangentToWorld2);
+	Result.TwoSidedSign = 1;
+
+#if USE_WORLDVERTEXNORMAL_CENTER_INTERPOLATION
+	Result.WorldVertexNormal_Center = Interpolants.TangentToWorld2_Center.xyz;
+#endif
+
+	return Result;
+}
+
+/** Converts from vertex factory specific input to a FMaterialVertexParameters, which is used by vertex shader material inputs. */
+FMaterialVertexParameters GetMaterialVertexParameters(
+	FVertexFactoryInput Input,
+	FVertexFactoryIntermediates Intermediates,
+	float3 WorldPosition,
+	float3x3 TangentToLocal,
+	bool bIsPreviousFrame = false)
+{
+	FMaterialVertexParameters Result = MakeInitializedMaterialVertexParameters();
+	Result.SceneData = Intermediates.SceneData;
+
+	Result.WorldPosition = WorldPosition;
+	Result.PositionInstanceSpace = Input.Position.xyz;
+	Result.PositionPrimitiveSpace = Input.Position.xyz;
+
+	Result.VertexColor = Intermediates.VertexColor;
+	Result.PreSkinnedPosition = Input.Position.xyz;
+	Result.PreSkinnedNormal = TangentBias(Input.TangentZ.xyz);
+
+	Result.TangentToWorld = Intermediates.TangentToWorld;
+	Result.PrevFrameLocalToWorld = GetPrimitiveDataFromUniformBuffer().LocalToWorld;
+
+#if NUM_MATERIAL_TEXCOORDS_VERTEX
+	UNROLL
+	for (int CoordinateIndex = 0; CoordinateIndex < NUM_MATERIAL_TEXCOORDS_VERTEX; CoordinateIndex++)
+	{
+		Result.TexCoords[CoordinateIndex] = Intermediates.TexCoords[CoordinateIndex];
+	}
+#endif
+
+	Result.LWCData = MakeMaterialLWCData(Result);
+
+#if ENABLE_NEW_HLSL_GENERATOR
+	EvaluateVertexMaterialAttributes(Result);
+#endif
+
+	return Result;
+}
+
+void CalcTangentToWorld(FVertexFactoryInput Input, FVertexFactoryIntermediates Intermediates, out float3 TangentToWorld0, out float4 TangentToWorld2)
+{
+	TangentToWorld0 = Intermediates.TangentToWorld[0];
+	TangentToWorld2 = float4(Intermediates.TangentToWorld[2], 1.0);
+}
+
+FVertexFactoryInterpolantsVSToPS VertexFactoryGetInterpolantsVSToPS(FVertexFactoryInput Input, FVertexFactoryIntermediates Intermediates, FMaterialVertexParameters VertexParameters)
+{
+	FVertexFactoryInterpolantsVSToPS Interpolants;
+
+#if NUM_TEX_COORD_INTERPOLATORS
+	Interpolants.TexCoords[(NUM_TEX_COORD_INTERPOLATORS + 1) / 2 - 1] = 0;
+
+	float2 CustomizedUVs[NUM_TEX_COORD_INTERPOLATORS];
+	GetMaterialCustomizedUVs(VertexParameters, CustomizedUVs);
+	GetCustomInterpolators(VertexParameters, CustomizedUVs);
+
+	UNROLL
+	for (int CoordinateIndex = 0; CoordinateIndex < NUM_TEX_COORD_INTERPOLATORS / 2; ++CoordinateIndex)
+	{
+		Interpolants.TexCoords[CoordinateIndex].xy = CustomizedUVs[CoordinateIndex * 2];
+		Interpolants.TexCoords[CoordinateIndex].wz = CustomizedUVs[CoordinateIndex * 2 + 1];
+	}
+	#if NUM_TEX_COORD_INTERPOLATORS & 1
+		Interpolants.TexCoords[NUM_TEX_COORD_INTERPOLATORS / 2].xy = CustomizedUVs[NUM_TEX_COORD_INTERPOLATORS - 1];
+	#endif
+#endif
+
+	Interpolants.TangentToWorld0.w = 0;
+	CalcTangentToWorld(Input, Intermediates, Interpolants.TangentToWorld0.xyz, Interpolants.TangentToWorld2);
+#if USE_WORLDVERTEXNORMAL_CENTER_INTERPOLATION
+	Interpolants.TangentToWorld2_Center = Interpolants.TangentToWorld2;
+#endif
+
+#if INTERPOLATE_VERTEX_COLOR
+	Interpolants.VertexColor = Intermediates.VertexColor;
+#endif
+
+	return Interpolants;
+}
+
+float4 VertexFactoryGetPreviousWorldPosition(FVertexFactoryInput Input, FVertexFactoryIntermediates Intermediates)
+{
+	half PrevSinRot;
+	half PrevCosRot;
+	const float3 PrevWorldPosition = GridSampleGrassComputeWorldPosition(Input, PrevSinRot, PrevCosRot);
+	const float3 PrevTranslatedWorldPosition = LWCToFloat(LWCAdd(LWCPromote(PrevWorldPosition), ResolvedView.TileOffset.PrevPreViewTranslation));
+	return float4(PrevTranslatedWorldPosition, 1.0);
+}
+
+float3 VertexFactoryGetPreviousInstanceSpacePosition(FVertexFactoryInput Input, FVertexFactoryIntermediates Intermediates)
+{
+	return Input.Position.xyz;
+}
+
+float4 VertexFactoryGetTranslatedPrimitiveVolumeBounds(FVertexFactoryInterpolantsVSToPS Interpolants)
+{
+	return 0;
+}
+
+uint VertexFactoryGetPrimitiveId(FVertexFactoryInterpolantsVSToPS Interpolants)
+{
+	return 0;
+}
+
+#include "/Engine/Private/VertexFactoryDefaultInterface.ush"

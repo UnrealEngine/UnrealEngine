@@ -1,0 +1,253 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "/Engine/Private/Common.ush"
+#include "/Plugin/GridSampleGrass/Private/GridSampleGrassCommon.ush"
+
+// Mirrors FGridSampleGrassBinInfo in Source/GridSampleGrass/Private/GridSampleGrassSceneProxy.h.
+struct FGridSampleGrassBinInfo
+{
+	uint BaseInstance;
+	uint Capacity;
+	uint IndexCount;
+	uint StartIndex;
+	uint BaseVertex;
+	uint RingIndex;
+	uint TypeIndex;
+	uint bIsCard;
+};
+
+Texture2D<float4> SeedTexture;
+Texture2D<float4> DeformationTexture;
+StructuredBuffer<FGridSampleGrassBinInfo> BinTable;
+RWBuffer<uint4> InstanceData;
+RWBuffer<uint> BinCounts;
+int2 GridOriginCell;
+// Channel layouts live on FGridSampleGrassExpandCS::FParameters.
+uint4 GridParams;
+uint4 BinParams;
+float4 ViewParams;
+float4 PlaneRect;
+float4 DistanceParams;
+float4 RingEndsCm;
+float4 RingPassRateScales;
+uint4 RingContents;
+uint4 RingBinBases;
+float4 FrustumPlanes[4];
+Texture2D<float4> SplineMask;
+SamplerState SplineMaskSampler;
+float4 SplineMaskTransform;
+float SplineFeatherScale;
+float4 RingParams;
+float4 GeoParams;
+float4 CardDensityParams;
+float4 CardRampParams;
+float3 CardShapeParams;
+
+#define GRIDSAMPLEGRASS_FLAG_SPLINE_MASK 1u
+#define GRIDSAMPLEGRASS_FLAG_DEFORMATION 2u
+
+// Ring content codes, matching EGridSampleGrassRingContent.
+#define GRIDSAMPLEGRASS_RING_CLUMP_LOD0 0u
+#define GRIDSAMPLEGRASS_RING_CLUMP_LOD1 1u
+#define GRIDSAMPLEGRASS_RING_MERGED     2u
+#define GRIDSAMPLEGRASS_RING_CARDS      3u
+
+float GridSampleGrassSelectFloat4(float4 V, uint Index)
+{
+	return (Index == 0u) ? V.x : ((Index == 1u) ? V.y : ((Index == 2u) ? V.z : V.w));
+}
+
+uint GridSampleGrassSelectUint4(uint4 V, uint Index)
+{
+	return (Index == 0u) ? V.x : ((Index == 1u) ? V.y : ((Index == 2u) ? V.z : V.w));
+}
+
+uint PackUnorm8(half Value)
+{
+	return (uint)round(saturate(Value) * half(255.0));
+}
+
+uint PackUnorm16(float Value)
+{
+	return (uint)round(saturate(Value) * 65535.0);
+}
+
+[numthreads(THREADGROUP_SIZE, 1, 1)]
+void ExpandMainCS(uint3 ThreadId : SV_DispatchThreadID)
+{
+	const uint GridRes = GridParams.x;
+	const uint SlotsPerCell = GridParams.y * GridParams.y;
+	if (ThreadId.x >= GridRes * SlotsPerCell || ThreadId.y >= GridRes)
+	{
+		return;
+	}
+
+	const uint TexelX = ThreadId.x / SlotsPerCell;
+	const uint Slot = ThreadId.x - TexelX * SlotsPerCell;
+	const int2 Texel = int2(TexelX, ThreadId.y);
+	const int2 Cell = GridOriginCell + Texel;
+
+	const float LastEnd = RingParams.y;
+	const float2 CellCenterCm = (float2(Cell) + 0.5) * DistanceParams.x;
+	if (length(float3(CellCenterCm - ViewParams.xy, ViewParams.z)) > RingParams.z)
+	{
+		return;
+	}
+
+	const float2 Jitter = GridSampleGrassSlotJitter(Cell, Slot, GridParams.z, GridParams.y);
+	const float2 WorldPosCm = (float2(Cell) + Jitter) * DistanceParams.x;
+
+	if (any(abs(WorldPosCm - PlaneRect.xy) > PlaneRect.zw))
+	{
+		return;
+	}
+
+	const half4 Seed = half4(SeedTexture.Load(int3(Texel, 0)));
+	const uint TypeId = min((uint)round(Seed.x * half(255.0)), GridParams.w - 1u);
+
+	const float Dist = length(float3(WorldPosCm - ViewParams.xy, ViewParams.z));
+
+	const float BoundaryJitterCm = (GridSampleGrassSlotRand(Cell, Slot, GridParams.z, 7u) - 0.5) * RingParams.x;
+	uint Ring = 0xffffffffu;
+	UNROLL
+	for (uint RingIndex = 0; RingIndex < 4u; ++RingIndex)
+	{
+		if (Ring == 0xffffffffu && RingIndex < BinParams.x && Dist < GridSampleGrassSelectFloat4(RingEndsCm, RingIndex) + BoundaryJitterCm)
+		{
+			Ring = RingIndex;
+		}
+	}
+	if (Ring == 0xffffffffu)
+	{
+		return;
+	}
+
+	if (BinParams.z != 0xffffffffu)
+	{
+		Ring = BinParams.z;
+	}
+
+	const uint RingContent = GridSampleGrassSelectUint4(RingContents, Ring);
+	const bool bIsCardRing = RingContent == GRIDSAMPLEGRASS_RING_CARDS;
+
+	half PassRate;
+	half ScaleBoost = 0.0;
+	if (!bIsCardRing)
+	{
+		PassRate = half(lerp(1.0, GeoParams.z, saturate((Dist - GeoParams.x) * GeoParams.y)));
+		ScaleBoost = half((Seed.y - 0.5) * RingParams.w);
+		PassRate *= half(GridSampleGrassSelectFloat4(RingPassRateScales, Ring));
+	}
+	else
+	{
+		const half NearRamp = half(saturate((Dist - DistanceParams.z) * CardRampParams.x));
+		const half FarRamp = half(saturate((Dist - DistanceParams.w) * CardRampParams.y));
+		PassRate = half(saturate((LastEnd + BoundaryJitterCm - Dist) * CardDensityParams.w));
+		PassRate *= lerp(half(CardDensityParams.x), half(CardDensityParams.y), NearRamp);
+		PassRate *= lerp(half(1.0), half(CardDensityParams.z), FarRamp);
+		ScaleBoost = half(CardRampParams.z) * NearRamp + half(CardRampParams.w) * FarRamp;
+	}
+	if ((BinParams.w & GRIDSAMPLEGRASS_FLAG_SPLINE_MASK) != 0u)
+	{
+		const float2 SplineUV = (WorldPosCm - SplineMaskTransform.xy) * SplineMaskTransform.zw + 0.5;
+		const float Inside = SplineMask.SampleLevel(SplineMaskSampler, SplineUV, 0).r - 0.5;
+		if (Inside <= 0.0)
+		{
+			return;
+		}
+		if (SplineFeatherScale > 0.0)
+		{
+			PassRate *= half(saturate(Inside * SplineFeatherScale));
+		}
+	}
+	if (GridSampleGrassSlotRand(Cell, Slot, GridParams.z, 5u) >= float(PassRate))
+	{
+		return;
+	}
+
+	UNROLL
+	for (uint PlaneIndex = 0u; PlaneIndex < 4u; ++PlaneIndex)
+	{
+		const float4 Plane = FrustumPlanes[PlaneIndex];
+		if (dot(Plane.xyz, float3(WorldPosCm, ViewParams.w)) - Plane.w > DistanceParams.y)
+		{
+			return;
+		}
+	}
+
+	half2 Bend = half2(0.0, 0.0);
+	if ((BinParams.w & GRIDSAMPLEGRASS_FLAG_DEFORMATION) != 0u)
+	{
+		const half4 Deformation = half4(DeformationTexture.Load(int3(Texel, 0)));
+		Bend = (Deformation.xy * half(2.0) - half(1.0)) * Deformation.z;
+	}
+
+	const float ClipmapExtentCm = (float)GridRes * DistanceParams.x;
+	const float2 ClipmapOriginCm = float2(GridOriginCell) * DistanceParams.x;
+	const float2 PosNorm = (WorldPosCm - ClipmapOriginCm) / ClipmapExtentCm;
+
+	const float InvShrinkFade = bIsCardRing ? CardShapeParams.x : GeoParams.w;
+	const half Shrink = half(saturate((LastEnd + BoundaryJitterCm - Dist) * InvShrinkFade));
+
+	uint Bin;
+	half RotationNorm = half(GridSampleGrassSlotRand(Cell, Slot, GridParams.z, 11u));
+	half2 BendOut = Bend;
+	const uint RingBinBase = GridSampleGrassSelectUint4(RingBinBases, Ring);
+	if (!bIsCardRing)
+	{
+		Bin = RingBinBase + TypeId;
+	}
+	else
+	{
+		const float2 ToInstance = WorldPosCm - ViewParams.xy;
+		const float ViewAzimuthNorm = frac(atan2(ToInstance.y, ToInstance.x) / (2.0 * PI) + 1.0);
+		const half AzimuthDither = half((GridSampleGrassSlotRand(Cell, Slot, GridParams.z, 23u) - 0.5) * CardShapeParams.y);
+		const uint NumAzimuths = BinParams.y;
+		const uint Azimuth = min((uint)(frac(ViewAzimuthNorm + float(AzimuthDither)) * (float)NumAzimuths), NumAzimuths - 1u);
+		Bin = RingBinBase + TypeId * NumAzimuths + Azimuth;
+		RotationNorm = half(frac(ViewAzimuthNorm + 0.25 + (GridSampleGrassSlotRand(Cell, Slot, GridParams.z, 29u) - 0.5) * CardShapeParams.z));
+		BendOut = half2(0.0, 0.0);
+	}
+
+	// Record: x = position unorm16 x2, y = rotation, scale, height scale, tint unorm8 x4.
+	uint4 Record;
+	Record.x = PackUnorm16(PosNorm.x) | (PackUnorm16(PosNorm.y) << 16u);
+	Record.y = PackUnorm8(RotationNorm)
+		| (PackUnorm8(saturate(half(GridSampleGrassSlotRand(Cell, Slot, GridParams.z, 13u)) + ScaleBoost)) << 8u)
+		| (PackUnorm8(Seed.z) << 16u)
+		| (PackUnorm8(Seed.w) << 24u);
+	// z: bend x, bend y, unused, shrink.
+	Record.z = PackUnorm8(BendOut.x * half(0.5) + half(0.5))
+		| (PackUnorm8(BendOut.y * half(0.5) + half(0.5)) << 8u)
+		| (PackUnorm8(Shrink) << 24u);
+	Record.w = 0u;
+	uint WriteIndex;
+	InterlockedAdd(BinCounts[Bin], 1u, WriteIndex);
+	if (WriteIndex < BinTable[Bin].Capacity)
+	{
+		InstanceData[BinTable[Bin].BaseInstance + WriteIndex] = Record;
+	}
+}
+
+Buffer<uint> ArgsBinCounts;
+RWBuffer<uint> IndirectArgs;
+uint NumBins;
+
+[numthreads(THREADGROUP_SIZE, 1, 1)]
+void ArgsMainCS(uint3 ThreadId : SV_DispatchThreadID)
+{
+	if (ThreadId.x >= NumBins)
+	{
+		return;
+	}
+
+	const FGridSampleGrassBinInfo Bin = BinTable[ThreadId.x];
+	const uint Count = min(ArgsBinCounts[ThreadId.x], Bin.Capacity);
+	const uint Base = ThreadId.x * 5u;
+	// MUST stay zero: GLES reserves base instance; bin offsets live in the vertex stream offsets.
+	IndirectArgs[Base + 0u] = Bin.IndexCount;
+	IndirectArgs[Base + 1u] = Count;
+	IndirectArgs[Base + 2u] = Bin.StartIndex;
+	IndirectArgs[Base + 3u] = 0u;
+	IndirectArgs[Base + 4u] = 0u;
+}

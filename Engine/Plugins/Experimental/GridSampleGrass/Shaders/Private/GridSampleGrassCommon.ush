@@ -1,0 +1,57 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+// Hash and placement helpers.
+
+// PCG hash, nearby inputs give unrelated results and any chunk of the output bits works as a random value, so grid and index inputs are fine.
+// It is white noise, so interpolate it for smooth variation, and do not use it where a secure hash is meant.
+uint GridSampleGrassHash(uint Value)
+{
+	uint State = Value * 747796405u + 2891336453u;
+	uint Word = ((State >> ((State >> 28u) + 4u)) ^ State) * 277803737u;
+	return (Word >> 22u) ^ Word;
+}
+
+// Order-sensitive combine: scaling only B means cell (3,5) differs from (5,3), then one hash round scrambles the mix.
+// 64 input bits into 32 means collisions exist.
+uint GridSampleGrassHashCombine2(uint A, uint B)
+{
+	return GridSampleGrassHash(A ^ (B * 0x9E3779B9u));
+}
+
+uint GridSampleGrassCellSlotSeed(int2 Cell, uint Slot, uint Seed, uint Salt)
+{
+	uint CellHash = GridSampleGrassHashCombine2(asuint(Cell.x), asuint(Cell.y));
+	return GridSampleGrassHash(CellHash ^ GridSampleGrassHash(Slot * 668265263u) ^ GridSampleGrassHash(Seed + Salt));
+}
+
+// [0,1)
+float GridSampleGrassSlotRand(int2 Cell, uint Slot, uint Seed, uint Salt)
+{
+	return (float)(GridSampleGrassCellSlotSeed(Cell, Slot, Seed, Salt) & 0x00FFFFFFu) / 16777216.0;
+}
+
+// Each slot owns one sub-cell of a KxK subdivision and jitters inside it.
+float2 GridSampleGrassSlotJitter(int2 Cell, uint Slot, uint Seed, uint SlotsPerCellAxis)
+{
+	SlotsPerCellAxis = max(SlotsPerCellAxis, 1u);
+	const uint NumSlots = SlotsPerCellAxis * SlotsPerCellAxis;
+	const uint SubCell = (Slot + GridSampleGrassCellSlotSeed(Cell, 0u, Seed, 41u)) % NumSlots;
+	const float2 Raw = float2(GridSampleGrassSlotRand(Cell, Slot, Seed, 17u), GridSampleGrassSlotRand(Cell, Slot, Seed, 31u));
+	return (float2(SubCell % SlotsPerCellAxis, SubCell / SlotsPerCellAxis) + Raw) / (float)SlotsPerCellAxis;
+}
+
+// Smooth value noise over the cell lattice, [0,1]. InvScale = 1 / noise cell size in grid cells.
+float GridSampleGrassValueNoise(float2 PosCells, float InvScale, uint Seed, uint Salt)
+{
+	const float2 P = PosCells * InvScale;
+	const int2 Base = (int2)floor(P);
+	const float2 F = frac(P);
+	const float2 S = F * F * (3.0 - 2.0 * F);
+	const float N00 = GridSampleGrassSlotRand(Base, 0u, Seed, Salt);
+	const float N10 = GridSampleGrassSlotRand(Base + int2(1, 0), 0u, Seed, Salt);
+	const float N01 = GridSampleGrassSlotRand(Base + int2(0, 1), 0u, Seed, Salt);
+	const float N11 = GridSampleGrassSlotRand(Base + int2(1, 1), 0u, Seed, Salt);
+	return lerp(lerp(N00, N10, S.x), lerp(N01, N11, S.x), S.y);
+}

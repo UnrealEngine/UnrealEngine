@@ -1,0 +1,388 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "UObject/PerPlatformProperties.h"
+#include "GridSampleGrassSettings.generated.h"
+
+class UMaterialInterface;
+
+/** Fine detail of the blade shape and its shading. */
+USTRUCT(BlueprintType)
+struct FGridSampleGrassBladeAdvanced
+{
+	GENERATED_BODY()
+
+	/** Blades taper to a point, so this widens them to make up the ground the point loses: 0.12 means 12% wider. */
+	UPROPERTY(EditAnywhere, Category = "Blades", meta = (ClampMin = 0.0, ClampMax = 1.0))
+	float TipWidthFraction = 0.12f;
+
+	/** The least any blade leans, as a fraction of Blade Lean Fraction. Raise it so no blade stands bolt
+	 *  upright, because an upright blade is edge-on from above and hides no ground. */
+	UPROPERTY(EditAnywhere, Category = "Lean", meta = (ClampMin = 0.0, ClampMax = 1.0))
+	float LeanMinFraction = 0.45f;
+
+	/** How much height a fully leaning blade gives up, so it curls over instead of stretching out. */
+	UPROPERTY(EditAnywhere, Category = "Lean", meta = (ClampMin = 0.0, ClampMax = 0.9))
+	float DroopFraction = 0.45f;
+
+	/** Darkening at the root, faking the shade inside the canopy. */
+	UPROPERTY(EditAnywhere, Category = "Color", meta = (ClampMin = 0.0, ClampMax = 1.0))
+	float RootShadeScale = 0.5f;
+
+	/** Tilts the blade's lighting toward straight up. Higher is softer and flatter, lower is contraster. */
+	UPROPERTY(EditAnywhere, Category = "Color", meta = (ClampMin = 0.0, ClampMax = 2.0))
+	float NormalUpBias = 0.35f;
+
+	/** How much merging a Merged Clump band does when it does not set its own: 3 means one clump covers a
+	 *  3x3 patch and nine times fewer are planted. Cheaper, but the blades get visibly wider. */
+	UPROPERTY(EditAnywhere, Category = "LOD", meta = (ClampMin = 1.0, ClampMax = 8.0))
+	float MergedFootprintScale = 3.0f;
+};
+
+/** Blades in a close-up clump; the cheap LODs take half. */
+inline constexpr int32 GridSampleGrassBladesPerClumpLod0 = 16;
+inline constexpr int32 GridSampleGrassBladesPerClumpCheap = GridSampleGrassBladesPerClumpLod0 / 2;
+
+/** One kind of grass: the shape of a clump and how often it gets used. All distances in cm. */
+USTRUCT(BlueprintType)
+struct FGridSampleGrassTypeDesc
+{
+	GENERATED_BODY()
+
+	/** Shortest and tallest blade in cm; every blade lands somewhere in between. */
+	UPROPERTY(EditAnywhere, Category = "Blades", meta = (ClampMin = 0.1))
+	FVector2f BladeHeightCm = FVector2f(7.0f, 13.0f);
+
+	/** How wide a blade is at its root, narrowest and widest, in cm.*/
+	UPROPERTY(EditAnywhere, Category = "Blades", meta = (ClampMin = 0.1))
+	FVector2f BladeWidthCm = FVector2f(1.0f, 1.8f);
+
+	/** How far a blade tips over sideways, as a fraction of its height.*/
+	UPROPERTY(EditAnywhere, Category = "Blades", meta = (ClampMin = 0.0, ClampMax = 2.0))
+	float BladeLeanFraction = 0.9f;
+
+	/** How far a clump spreads out from its center, in cm.*/
+	UPROPERTY(EditAnywhere, Category = "Clump", meta = (ClampMin = 1.0))
+	float ClumpRadiusCm = 10.0f;
+
+	/** Color at the root of the blade. Enter it as linear, NOT sRGB, or the grass renders too bright. */
+	UPROPERTY(EditAnywhere, Category = "Color")
+	FLinearColor BaseColor = FLinearColor(0.02f, 0.085f, 0.012f);
+
+	/** Color at the tip of the blade, blended down to Base Color at the root. Linear, NOT sRGB. */
+	UPROPERTY(EditAnywhere, Category = "Color")
+	FLinearColor TipColor = FLinearColor(0.09f, 0.30f, 0.03f);
+
+	/** How often this type is picked compared to the other types in the list. */
+	UPROPERTY(EditAnywhere, Category = "Clump", meta = (ClampMin = 0.0))
+	float Weight = 1.0f;
+
+	UPROPERTY(EditAnywhere, Category = "Advanced")
+	FGridSampleGrassBladeAdvanced Advanced;
+};
+
+/** Most rings a component may have. Bounded so the expansion shader can hold their distances in a float4. */
+inline constexpr int32 GridSampleGrassMaxRings = 4;
+
+/** Most grass types one component may have. Bounded by the seed shader's two float4s of cumulative weights. */
+inline constexpr int32 GridSampleGrassMaxTypes = 8;
+
+/** Capture directions per grass type. The atlas is one tile column per azimuth, so both bound its width. */
+inline constexpr int32 GridSampleGrassMinAzimuths = 4;
+inline constexpr int32 GridSampleGrassMaxAzimuths = 16;
+
+/** What a band of distance draws, listed most detailed first. A band can never be more detailed than the
+ *  one closer to the camera; the list is corrected automatically if it is. */
+UENUM(BlueprintType)
+enum class EGridSampleGrassRingContent : uint8
+{
+	/** Full detail: the most blades per clump. Use it where the camera gets close. */
+	ClumpLod0,
+	/** Cheaper: half the blades, widened so the ground still looks as covered. */
+	ClumpLod1,
+	/** One big clump stands in for several, with fewer but much wider blades. Cheap, and lit exactly like
+	 *  the near grass, but the wide blades sparkle once they shrink to a pixel or two. */
+	MergedClump,
+	/** Flat cut-out photos of a clump, turned to face the camera. The cheapest to draw, and the real ground
+	 *  shows between the blades, but the see-through gaps cost extra on phones. */
+	ImpostorCards,
+};
+
+/** One LOD ring: how far it reaches and what it draws. */
+USTRUCT(BlueprintType)
+struct FGridSampleGrassRing
+{
+	GENERATED_BODY()
+
+	/** How far from the camera this band reaches, in cm.*/
+	UPROPERTY(EditAnywhere, Category = "Ring", meta = (ClampMin = 50.0))
+	float EndCm = 500.0f;
+
+	/** What this band draws. */
+	UPROPERTY(EditAnywhere, Category = "Ring")
+	EGridSampleGrassRingContent Content = EGridSampleGrassRingContent::ClumpLod0;
+
+	/** Merged Clump bands only: how much merging THIS band does, instead of the grass type's setting (0 uses
+	 *  the type's). Try 1.5 in the middle distance, 4 or more far away where blades are a pixel wide. */
+	UPROPERTY(EditAnywhere, Category = "Ring", meta = (ClampMin = 0.0, ClampMax = 8.0, EditCondition = "Content == EGridSampleGrassRingContent::MergedClump"))
+	float MergedFootprintScale = 0.0f;
+};
+
+/** The full list of distance bands, nearest first. */
+USTRUCT(BlueprintType)
+struct FGridSampleGrassRingSet
+{
+	GENERATED_BODY()
+
+	/** Bands of distance around the camera, nearest first, each never more detailed than the one before it. */
+	UPROPERTY(EditAnywhere, Category = "Rings")
+	TArray<FGridSampleGrassRing> Rings;
+
+	/** Forces a legal shape: at most GridSampleGrassMaxRings, distances never decreasing, detail never
+	 *  increasing. Returns true if it had to change something. */
+	GRIDSAMPLEGRASS_API bool Sanitize();
+
+	/** True if any ring draws cards. When false there is nothing to capture, so the atlas, the hull fit
+	 *  and the card material are all skipped. */
+	GRIDSAMPLEGRASS_API bool UsesImpostorCards() const;
+};
+
+/** Distance bands, with optional per-platform overrides so a phone can use a shorter, cheaper set than a
+ *  PC. Platforms must be named exactly - see the PerPlatform entry below. */
+USTRUCT(BlueprintType)
+struct FGridSampleGrassPerPlatformRings
+#if CPP
+	: public TPerPlatformProperty<FGridSampleGrassPerPlatformRings, FGridSampleGrassRingSet, NAME_StructProperty>
+#endif
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, Category = PerPlatform)
+	FGridSampleGrassRingSet Default;
+
+	/** Overrides for particular platforms. Use the exact platform name (Windows, Android, IOS) */
+	UPROPERTY(EditAnywhere, Category = PerPlatform)
+	TMap<FName, FGridSampleGrassRingSet> PerPlatform;
+
+	/** The ring set this build should use: the exact platform name, then Default. Platform group names are not resolved. */
+	GRIDSAMPLEGRASS_API const FGridSampleGrassRingSet& GetRuntimeValue() const;
+
+	/** Sanitizes Default and every override. Returns true if anything changed. */
+	GRIDSAMPLEGRASS_API bool SanitizeAll();
+};
+
+/** How far each level of detail reaches, and how one blends into the next. */
+USTRUCT(BlueprintType)
+struct FGridSampleGrassLodTuning
+{
+	GENERATED_BODY()
+
+	GRIDSAMPLEGRASS_API FGridSampleGrassLodTuning();
+
+	UPROPERTY(EditAnywhere, Category = "Rings")
+	FGridSampleGrassPerPlatformRings Rings;
+
+	/** Randomly moves each clump's switch-over distance by up to this much, so detail changes mingle across
+	 *  a band instead of snapping along a visible arc on the ground. */
+	UPROPERTY(EditAnywhere, Category = "Rings", AdvancedDisplay, meta = (ClampMin = 0.0))
+	float RingBoundaryJitterCm = 120.0f;
+
+	/** How much real grass is left standing where cut-out cards take over, so the swap is gradual rather
+	 *  than abrupt. 1 keeps every clump, and this only applies when a card band actually follows. */
+	UPROPERTY(EditAnywhere, Category = "Handoff", meta = (ClampMin = 0.0, ClampMax = 1.0))
+	float GeoHandoffMinPassRate = 0.55f;
+
+	/** How far into the last band of real grass that thinning begins, as a fraction of its distance. */
+	UPROPERTY(EditAnywhere, Category = "Handoff", AdvancedDisplay, meta = (ClampMin = 0.0, ClampMax = 1.0))
+	float GeoHandoffStartFraction = 0.7f;
+
+	/** Distance over which the last clumps shrink away. */
+	UPROPERTY(EditAnywhere, Category = "Handoff", AdvancedDisplay, meta = (ClampMin = 1.0))
+	float GeoShrinkFadeCm = 150.0f;
+
+	/** Random size range per clump, smallest to largest, so the field is not rows of identical copies. */
+	UPROPERTY(EditAnywhere, Category = "Variation")
+	FVector2f InstanceScaleRange = FVector2f(0.6f, 1.4f);
+
+	/** Random height range per clump, shortest to tallest. */
+	UPROPERTY(EditAnywhere, Category = "Variation", AdvancedDisplay)
+	FVector2f InstanceHeightScaleRange = FVector2f(0.7f, 1.3f);
+
+	/** How much the built-in noise pattern varies clump SIZE. It never deletes clumps.*/
+	UPROPERTY(EditAnywhere, Category = "Variation", AdvancedDisplay, meta = (ClampMin = 0.0, ClampMax = 1.0))
+	float CellDensityToScale = 0.2f;
+
+	/** Safety margin on the test that skips whole grid cells at once. Too small and clumps flicker in and out
+	 *  along the far edge of the grass. */
+	UPROPERTY(EditAnywhere, Category = "Rings", AdvancedDisplay, meta = (ClampMin = 0.0))
+	float CoarseRejectMarginCm = 400.0f;
+};
+
+/** How grass reacts to things moving through it.*/
+USTRUCT(BlueprintType)
+struct FGridSampleGrassDeformationTuning
+{
+	GENERATED_BODY()
+
+	/** How far a flattened blade's tip is shoved sideways, as a fraction of its height. This is how deep the trail looks. */
+	UPROPERTY(EditAnywhere, Category = "Deformation", meta = (ClampMin = 0.0, ClampMax = 2.0))
+	float BendReach = 0.75f;
+
+	/** Seconds for flattened grass to spring back up. This is how long the trail lasts. */
+	UPROPERTY(EditAnywhere, Category = "Deformation", meta = (ClampMin = 0.1))
+	float RecoverySeconds = 4.0f;
+
+	/** How much shorter a fully flattened blade gets. */
+	UPROPERTY(EditAnywhere, Category = "Deformation", AdvancedDisplay, meta = (ClampMin = 0.0, ClampMax = 1.0))
+	float HeightLoss = 0.4f;
+
+	/** How hard something standing still flattens the grass, and how much more each cm/s of movement adds on top, so a sprinting character leaves a deeper trail than a walking one. */
+	UPROPERTY(EditAnywhere, Category = "Deformation", AdvancedDisplay, meta = (ClampMin = 0.0, ClampMax = 1.0))
+	float BaseStrength = 0.6f;
+
+	UPROPERTY(EditAnywhere, Category = "Deformation", AdvancedDisplay, meta = (ClampMin = 0.0))
+	float SpeedStrengthScale = 0.001f;
+};
+
+/** Impostor Cards. */
+USTRUCT(BlueprintType)
+struct FGridSampleGrassImpostorTuning
+{
+	GENERATED_BODY()
+
+	/** How many cards are planted compared to real clumps, since one card stands in for a whole clump. */
+	UPROPERTY(EditAnywhere, Category = "Density", meta = (ClampMin = 0.01, ClampMax = 2.0))
+	float DensityScale = 0.4f;
+
+	/** Extra cards right where real grass hands over, easing back to normal over Near Ramp Cm. Above 1 keeps the swap from looking thinner than the grass it replaced. */
+	UPROPERTY(EditAnywhere, Category = "Density", AdvancedDisplay, meta = (ClampMin = 0.1, ClampMax = 8.0))
+	float NearBoost = 2.2f;
+
+	UPROPERTY(EditAnywhere, Category = "Density", AdvancedDisplay, meta = (ClampMin = 1.0))
+	float NearRampCm = 300.0f;
+
+	/** Thins out the outermost card band, eased in over Far Ramp Cm. */
+	UPROPERTY(EditAnywhere, Category = "Density", AdvancedDisplay, meta = (ClampMin = 0.05, ClampMax = 1.0))
+	float FarFactor = 0.5f;
+
+	UPROPERTY(EditAnywhere, Category = "Density", AdvancedDisplay, meta = (ClampMin = 1.0))
+	float FarRampCm = 400.0f;
+
+	/** How much bigger cards get to make up for the thinning above, for the near and the far band. */
+	UPROPERTY(EditAnywhere, Category = "Density", AdvancedDisplay, meta = (ClampMin = 0.0, ClampMax = 2.0))
+	float NearScaleBoost = 0.15f;
+
+	UPROPERTY(EditAnywhere, Category = "Density", AdvancedDisplay, meta = (ClampMin = 0.0, ClampMax = 2.0))
+	float FarScaleBoost = 0.55f;
+
+	/** Distance over which the last cards fade away, and the distance over which they shrink away. */
+	UPROPERTY(EditAnywhere, Category = "Density", AdvancedDisplay, meta = (ClampMin = 1.0))
+	float OuterFadeCm = 450.0f;
+
+	UPROPERTY(EditAnywhere, Category = "Density", AdvancedDisplay, meta = (ClampMin = 1.0))
+	float ShrinkFadeCm = 300.0f;
+
+	/** How many directions around the clump get captured. More is smoother as you walk around it, at the cost of a bigger texture and more draw calls. */
+	UPROPERTY(EditAnywhere, Category = "Capture", meta = (ClampMin = 4, ClampMax = 16))
+	int32 AzimuthCount = 8;
+
+	/** Pixel size of each photo. Raise it if cards look blurry; it halves itself on low-end devices, which is why the floor is 64. The atlas is this squared times Azimuth Count times the number of grass types. */
+	UPROPERTY(EditAnywhere, Category = "Capture", meta = (ClampMin = 64, ClampMax = 512))
+	int32 CaptureTileSizePx = 128;
+
+	/** How far above the horizon the photo is taken from. It matches the shallow angle cards are normally seen at, so the photo shows lit blade tips rather than dark roots. */
+	UPROPERTY(EditAnywhere, Category = "Capture", AdvancedDisplay, meta = (ClampMin = 0.0, ClampMax = 60.0))
+	float CapturePitchDegrees = 8.0f;
+
+	/** How many clumps are photographed into one card. A card stands in for a patch of grass, and a single clump fills only about a quarter of the picture, which makes cards look thin and dark. */
+	UPROPERTY(EditAnywhere, Category = "Capture", AdvancedDisplay, meta = (ClampMin = 1, ClampMax = 8))
+	int32 CaptureClumpsPerTile = 4;
+
+	/** How far back the extra clumps in the photo are spread, measured in clump widths. Spreading them fills the picture and hides the near clump's dark roots. */
+	UPROPERTY(EditAnywhere, Category = "Capture", AdvancedDisplay, meta = (ClampMin = 0.0, ClampMax = 4.0))
+	float CaptureClumpSpread = 1.5f;
+
+	/** Tint applied while photographing. Use it to match the cards to the live grass. */
+	UPROPERTY(EditAnywhere, Category = "Capture", AdvancedDisplay)
+	FLinearColor CaptureAlbedoTint = FLinearColor::White;
+
+	/** Lets a card use a photo taken from a slightly different direction, so a crowd of cards is not the same picture repeated. The card itself still faces the camera. */
+	UPROPERTY(EditAnywhere, Category = "Variation", meta = (ClampMin = 0.0, ClampMax = 2.0))
+	float AzimuthDitherFraction = 0.8f;
+
+	/** Small random twist per card, so highlights do not line up in rows. */
+	UPROPERTY(EditAnywhere, Category = "Variation", AdvancedDisplay, meta = (ClampMin = 0.0, ClampMax = 0.25))
+	float CardYawJitter = 0.03f;
+};
+
+/** Every setting for one grass plane. All distances are in cm. */
+USTRUCT(BlueprintType)
+struct FGridSampleGrassTuning
+{
+	GENERATED_BODY()
+
+	GRIDSAMPLEGRASS_API FGridSampleGrassTuning();
+
+	/** The kinds of grass in this field. Each patch of ground picks one at random, biased by its Weight. */
+	UPROPERTY(EditAnywhere, Category = "Grass")
+	TArray<FGridSampleGrassTypeDesc> GrassTypes;
+
+	/** Size of one grid square, in cm. With Max Slots Per Cell this sets how tightly clumps are packed */
+	UPROPERTY(EditAnywhere, Category = "Gridmap", meta = (ClampMin = 10.0))
+	float CellSizeCm = 60.0f;
+
+	/** How many grid squares across, centered on the camera. Grass reaches HALF of this times Cell Size Cm, less two squares (lower quality tiers shrink it further), so that distance has to cover your last band or the band draws nothing. */
+	UPROPERTY(EditAnywhere, Category = "Gridmap", meta = (ClampMin = 16, ClampMax = 512))
+	int32 GridResolution = 64;
+
+	/** Change this for a different, equally valid arrangement of the same grass. */
+	UPROPERTY(EditAnywhere, Category = "Gridmap")
+	int32 PlacementSeed = 1337;
+
+	/** How many clumps fit in one grid square, rounded down to a square number */
+	UPROPERTY(EditAnywhere, Category = "Gridmap", meta = (ClampMin = 1, ClampMax = 64))
+	int32 MaxSlotsPerCell = 16;
+
+	UPROPERTY(EditAnywhere, Category = "LOD", meta = (ShowOnlyInnerProperties))
+	FGridSampleGrassLodTuning Lod;
+
+	UPROPERTY(EditAnywhere, Category = "Deformation", meta = (ShowOnlyInnerProperties))
+	FGridSampleGrassDeformationTuning Deformation;
+
+	UPROPERTY(EditAnywhere, Category = "Impostors", meta = (ShowOnlyInnerProperties))
+	FGridSampleGrassImpostorTuning Impostor;
+
+	/** Random brightness difference from clump to clump, to break up large areas of one flat tone. */
+	UPROPERTY(EditAnywhere, Category = "Look", meta = (ClampMin = 0.0, ClampMax = 1.0))
+	float ClumpTintVariation = 0.45f;
+
+	/** Detail of the mask built from the coverage spline, spread over the OUTLINE's own bounds. */
+	UPROPERTY(EditAnywhere, Category = "Placement", AdvancedDisplay, meta = (ClampMin = 32, ClampMax = 1024))
+	int32 CoverageSplineResolution = 256;
+
+	/** How far inside the spline outline the grass fades in, in cm. 0 cuts exactly at the outline */
+	UPROPERTY(EditAnywhere, Category = "Placement", meta = (ClampMin = 0.0))
+	float CoverageSplineFeatherCm = 0.0f;
+
+	/** How closely the spline's curves are followed. Raise it if tight curves come out as flat corners. */
+	UPROPERTY(EditAnywhere, Category = "Placement", AdvancedDisplay, meta = (ClampMin = 1, ClampMax = 32))
+	int32 CoverageSplineSamplesPerSegment = 8;
+
+	/** Material for real grass blades. It must use vertex colour as its base colour, which is how the root-to-tip gradient gets in. */
+	UPROPERTY(EditAnywhere, Category = "Materials")
+	TSoftObjectPtr<UMaterialInterface> BladeMaterial;
+
+	/** Material for the cut-out cards. It must be Masked and have a GrassAtlas texture parameter, so the gaps between blades are cut away and whatever your real ground is shows through them. */
+	UPROPERTY(EditAnywhere, Category = "Materials")
+	TSoftObjectPtr<UMaterialInterface> ImpostorMaterial;
+
+	/** How many clumps one draw call can hold. Anything past it is dropped, so raise it if dense settings make patches of grass go missing. */
+	UPROPERTY(EditAnywhere, Category = "Budget", meta = (ClampMin = 4096, ClampMax = 1048576))
+	int32 GeoBinCapacity = 16384;
+
+	/** How many impostors one draw call can hold. Anything past it is dropped, so raise it if dense settings make patches of grass go missing. */
+	UPROPERTY(EditAnywhere, Category = "Budget", meta = (ClampMin = 64, ClampMax = 262144))
+	int32 ImpostorBinCapacity = 8192;
+};

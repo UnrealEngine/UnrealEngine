@@ -135,6 +135,8 @@ enum EMaterialUsage : int
 	MATUSAGE_Curves,
 	/** Indicates that the material and its instances can be used with Nanite Assemblies. */
 	MATUSAGE_NaniteAssemblies,
+	/** Indicates that the material and its instances can be used with grid sample grass. */
+	MATUSAGE_GridSampleGrass,
 
 	MATUSAGE_MAX,
 };

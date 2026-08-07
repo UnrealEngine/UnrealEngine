@@ -1,0 +1,24 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "/Engine/Private/Common.ush"
+
+Texture2D<float4> DebugTexture;
+SamplerState DebugSampler;
+
+void DebugBlitMainVS(
+	in uint VertexId : SV_VertexID,
+	out float4 OutPosition : SV_POSITION,
+	out float2 OutUV : TEXCOORD0)
+{
+	OutUV = float2((VertexId << 1u) & 2u, VertexId & 2u);
+	OutPosition = float4(OutUV * float2(2.0, -2.0) + float2(-1.0, 1.0), 0.5, 1.0);
+}
+
+void DebugBlitMainPS(
+	in float4 InPosition : SV_POSITION,
+	in float2 InUV : TEXCOORD0,
+	out float4 OutColor : SV_Target0)
+{
+	const float4 Sample = DebugTexture.SampleLevel(DebugSampler, InUV, 0);
+	OutColor = float4(Sample.rgb, 1.0);
+}

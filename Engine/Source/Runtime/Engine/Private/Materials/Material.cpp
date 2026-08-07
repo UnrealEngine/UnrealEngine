@@ -1517,6 +1517,7 @@ uint32 UMaterial::GetUsageFlags() const
 	UsageFlags |= bUsedWithVoxels ? (1u << MATUSAGE_Voxels) : 0;
 	UsageFlags |= bUsedWithCurves ? (1u << MATUSAGE_Curves) : 0;
 	UsageFlags |= bUsedWithNaniteAssemblies ? (1u << MATUSAGE_NaniteAssemblies) : 0;
+	UsageFlags |= bUsedWithGridSampleGrass ? (1u << MATUSAGE_GridSampleGrass) : 0;
 	UsageFlags |= bUsedWithVolumetricCloud ? (1u << MATUSAGE_VolumetricCloud) : 0;
 	UsageFlags |= bUsedWithHeterogeneousVolumes ? (1u << MATUSAGE_HeterogeneousVolumes) : 0;
 	UsageFlags |= bUsedWithStaticMesh ? (1u << MATUSAGE_StaticMesh) : 0;
@@ -1556,6 +1557,7 @@ bool UMaterial::GetUsageByFlag(EMaterialUsage Usage) const
 		case MATUSAGE_Voxels: UsageValue = bUsedWithVoxels; break;
 		case MATUSAGE_Curves: UsageValue = bUsedWithCurves; break;
 		case MATUSAGE_NaniteAssemblies: UsageValue = bUsedWithNaniteAssemblies; break;
+		case MATUSAGE_GridSampleGrass: UsageValue = bUsedWithGridSampleGrass; break;
 		case MATUSAGE_VolumetricCloud: UsageValue = bUsedWithVolumetricCloud; break;
 		case MATUSAGE_HeterogeneousVolumes: UsageValue = bUsedWithHeterogeneousVolumes; break;
 		case MATUSAGE_StaticMesh: UsageValue = bUsedWithStaticMesh; break;
@@ -1832,6 +1834,10 @@ void UMaterial::SetUsageByFlag(EMaterialUsage Usage, bool NewValue)
 		case MATUSAGE_NaniteAssemblies:
 		{
 			bUsedWithNaniteAssemblies = NewValue; break;
+		}
+		case MATUSAGE_GridSampleGrass:
+		{
+			bUsedWithGridSampleGrass = NewValue; break;
 		}
 		case MATUSAGE_VolumetricCloud:
 		{

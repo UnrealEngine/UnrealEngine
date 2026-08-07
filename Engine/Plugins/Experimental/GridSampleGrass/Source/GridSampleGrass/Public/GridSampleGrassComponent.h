@@ -1,0 +1,133 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "Components/PrimitiveComponent.h"
+#include "CoreMinimal.h"
+#include "GameFramework/Actor.h"
+#include "GridSampleGrassSettings.h"
+#include "GridSampleGrassComponent.generated.h"
+
+GRIDSAMPLEGRASS_API DECLARE_LOG_CATEGORY_EXTERN(LogGridSampleGrass, Log, All);
+
+class UMaterialInstanceDynamic;
+class UMaterialInterface;
+class USplineComponent;
+class UTexture2D;
+class UTextureRenderTarget2D;
+
+/** A flat field of grass, centered on this component and lying at its height. */
+UCLASS(MinimalAPI, ClassGroup = Rendering, meta = (BlueprintSpawnableComponent), HideCategories = (Collision, Physics))
+class UGridSampleGrassComponent : public UPrimitiveComponent
+{
+	GENERATED_BODY()
+
+public:
+	UGridSampleGrassComponent();
+
+	/** All the settings for this field. */
+	UPROPERTY(EditAnywhere, Category = "Grass", meta = (ShowOnlyInnerProperties))
+	FGridSampleGrassTuning Tuning;
+
+	/** Half the width and depth of the grass rectangle in cm, measured out from this component. */
+	UPROPERTY(EditAnywhere, Category = "Grass", meta = (ClampMin = 100.0))
+	FVector2D PlaneHalfExtentCm = FVector2D(1000.0, 1000.0);
+
+	/** Optional closed outline, grass grows inside it. The grass actor re-bakes when a drag ends; press Rebuild Coverage Mask when driving this component from elsewhere. */
+	UPROPERTY(EditAnywhere, Category = "Grass")
+	TObjectPtr<USplineComponent> CoverageSpline;
+
+	UFUNCTION(CallInEditor, BlueprintCallable, Category = "Grass")
+	void CreateDefaultCoverageShape();
+
+	/** Deletes the outline so grass fills the whole rectangle again. */
+	UFUNCTION(CallInEditor, BlueprintCallable, Category = "Grass")
+	void ClearCoverageShape();
+
+	/** Updates the grass to match the outline. The grass actor does this when a drag ends; use it when changing the outline from code. */
+	UFUNCTION(CallInEditor, BlueprintCallable, Category = "Grass")
+	void RebuildCoverageMask();
+
+	//~ Begin UPrimitiveComponent Interface
+	virtual FPrimitiveSceneProxy* CreateSceneProxy() override;
+	virtual FBoxSphereBounds CalcBounds(const FTransform& LocalToWorld) const override;
+	virtual void OnRegister() override;
+	virtual void GetUsedMaterials(TArray<UMaterialInterface*>& OutMaterials, bool bGetDebugMaterials = false) const override;
+#if WITH_EDITOR
+	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+#endif
+	//~ End UPrimitiveComponent Interface
+
+	UMaterialInterface* GetBladeMaterial() const { return LoadedBladeMaterial; }
+	UTexture2D* GetSplineCoverageMask() const { return SplineMaskTexture; }
+	/** The outline's bounds, not the plane rect, plus the cm its 0.5 = boundary encoding spans. */
+	FVector2f GetSplineMaskCenterCm() const { return SplineMaskCenterCm; }
+	FVector2f GetSplineMaskHalfExtentCm() const { return SplineMaskHalfExtentCm; }
+	float GetSplineMaskDistanceRangeCm() const { return SplineMaskDistanceRangeCm; }
+	UMaterialInstanceDynamic* GetImpostorMaterial() const { return ImpostorMID; }
+	UTextureRenderTarget2D* GetImpostorAtlas() const { return ImpostorAtlasRT; }
+
+private:
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInterface> LoadedBladeMaterial;
+
+	/** Mask baked from CoverageSpline; null when no usable spline is assigned. */
+	UPROPERTY(Transient)
+	TObjectPtr<UTexture2D> SplineMaskTexture;
+
+	/** Keeps the outgoing mask alive, the old proxy binds its resource until the render state rebuild. Only the next bake replaces it. */
+	UPROPERTY(Transient)
+	TObjectPtr<UTexture2D> PreviousSplineMaskTexture;
+
+	/** Inputs the cached mask was baked from, so reregistering does not redo the rasterisation. */
+	uint32 BakedCoverageHash = 0;
+
+	/** True when the last bake enclosed no area, so the null-mask outcome is cached instead of re-rasterizing every register. */
+	bool bBakedCoverageIsEmpty = false;
+
+	FVector2f SplineMaskCenterCm = FVector2f::ZeroVector;
+	FVector2f SplineMaskHalfExtentCm = FVector2f(1.0f, 1.0f);
+	float SplineMaskDistanceRangeCm = 1.0f;
+
+	/** Masked card material instance with the runtime capture atlas bound as GrassAtlas. */
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> ImpostorMID;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UTextureRenderTarget2D> ImpostorAtlasRT;
+};
+
+/** Convenience actor wrapping a UGridSampleGrassComponent. */
+UCLASS(MinimalAPI)
+class AGridSampleGrassActor : public AActor
+{
+	GENERATED_BODY()
+
+public:
+	AGridSampleGrassActor();
+
+	UPROPERTY(VisibleAnywhere, Category = "Grass")
+	TObjectPtr<UGridSampleGrassComponent> GrassComponent;
+
+	/** The outline of the grass zone. It starts with no points, so grass fills the whole rectangle until you press Create Default Coverage Shape. */
+	UPROPERTY(VisibleAnywhere, Category = "Grass")
+	TObjectPtr<USplineComponent> CoverageSpline;
+
+	/** Creates a starting rectangle outline just inside the grass rectangle, so there is something to drag in the viewport. */
+	UFUNCTION(CallInEditor, BlueprintCallable, Category = "Grass")
+	void CreateDefaultCoverageShape();
+
+	/** Deletes the outline so grass fills the whole rectangle again. */
+	UFUNCTION(CallInEditor, BlueprintCallable, Category = "Grass")
+	void ClearCoverageShape();
+
+	/** Updates the grass to match the outline. The grass actor does this when a drag ends; use it when changing the outline from code. */
+	UFUNCTION(CallInEditor, BlueprintCallable, Category = "Grass")
+	void RebuildCoverageMask();
+
+#if WITH_EDITOR
+	//~ Begin AActor Interface
+	virtual void PostEditMove(bool bFinished) override;
+	//~ End AActor Interface
+#endif
+};

@@ -2143,6 +2143,11 @@ bool FMaterialResource::IsUsedWithNaniteAssemblies() const
 	return MaterialInstance ? MaterialInstance->GetUsageByFlag(MATUSAGE_NaniteAssemblies) : Material->GetUsageByFlag(MATUSAGE_NaniteAssemblies);
 }
 
+bool FMaterialResource::IsUsedWithGridSampleGrass() const
+{
+	return MaterialInstance ? MaterialInstance->GetUsageByFlag(MATUSAGE_GridSampleGrass) : Material->GetUsageByFlag(MATUSAGE_GridSampleGrass);
+}
+
 bool FMaterialResource::IsUsedWithVolumetricCloud() const
 {
 	return MaterialInstance ? MaterialInstance->GetUsageByFlag(MATUSAGE_VolumetricCloud) : Material->GetUsageByFlag(MATUSAGE_VolumetricCloud);
@@ -6171,6 +6176,7 @@ FMaterialShaderParametersBase::FMaterialShaderParametersBase(const FMaterial* In
 	bIsUsedWithVoxels = InMaterial->IsUsedWithVoxels();
 	bIsUsedWithCurves = InMaterial->IsUsedWithCurves();
 	bIsUsedWithNaniteAssemblies = InMaterial->IsUsedWithNaniteAssemblies();
+	bIsUsedWithGridSampleGrass = InMaterial->IsUsedWithGridSampleGrass();
 	bIsStencilTestEnabled = InMaterial->IsStencilTestEnabled();
 	bIsTranslucencySurface = InMaterial->GetTranslucencyLightingMode() == ETranslucencyLightingMode::TLM_Surface || InMaterial->GetTranslucencyLightingMode() == ETranslucencyLightingMode::TLM_SurfacePerPixelLighting;
 	bShouldDisableDepthTest = InMaterial->ShouldDisableDepthTest();
@@ -7453,6 +7459,7 @@ FString DescribeShaderParameterDifferences(
 	COMPARE_BOOL(bIsUsedWithVoxels);
 	COMPARE_BOOL(bIsUsedWithCurves);
 	COMPARE_BOOL(bIsUsedWithNaniteAssemblies);
+	COMPARE_BOOL(bIsUsedWithGridSampleGrass);
 	COMPARE_BOOL(bIsUsedWithVolumetricCloud);
 	COMPARE_BOOL(bIsUsedWithHeterogeneousVolumes);
 
