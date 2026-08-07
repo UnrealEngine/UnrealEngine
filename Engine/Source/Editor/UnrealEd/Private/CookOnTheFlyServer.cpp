@@ -323,6 +323,8 @@ const FString& GetAssetRegistryFilename()
 
 static void ConditionalWaitOnCommandFile(FStringView GateName, TFunctionRef<void (FStringView)> CommandHandler = [](FStringView){});
 
+static void WritePreContentInitEndSignal();
+
 /**
  * Uses the FMessageLog to log a message
  * 
@@ -11437,6 +11439,7 @@ const UCookOnTheFlyServer::FCookByTheBookStartupOptions& UCookOnTheFlyServer::Bl
 	if (IsCookByTheBookMode() && !IsCookingInEditor())
 	{
 		UE_LOGF(LogCook, Display, "---- Pre Content Initialisation: End ----");
+		WritePreContentInitEndSignal();
 		ConditionalWaitOnCommandFile(TEXTVIEW("Cook"),
 			[this, &CookByTheBookStartupOptions, &ModifiedStartupOptions, &EffectiveStartupOptions, &bOutAbortCook] (FStringView CommandContents)
 		{
@@ -13640,6 +13643,22 @@ void UCookOnTheFlyServer::ReportHiddenDependency(FName Referencer, FName Depende
 	}
 	ReferencerPackageData->AddDiscoveredDependency(EDiscoveredPlatformSet::CopyFromInstigator, DependencyPackageData,
 		EInstigator::Unsolicited);
+}
+
+static void WritePreContentInitEndSignal()
+{
+	FString PreContentInitializationEndSignalPath;
+	if (FParse::Value(FCommandLine::Get(), TEXT("-PreContentInitializationEndSignalPath="), PreContentInitializationEndSignalPath))
+	{
+		if (FFileHelper::SaveStringToFile(FString(), *PreContentInitializationEndSignalPath))
+		{
+			UE_LOG(LogCook, Display, TEXT("Created Pre Content Initialization End Signal: %s"), *PreContentInitializationEndSignalPath);
+		}
+		else
+		{
+			UE_LOG(LogCook, Error, TEXT("Failed to create %s"), *PreContentInitializationEndSignalPath);
+		}
+	}
 }
 
 static
