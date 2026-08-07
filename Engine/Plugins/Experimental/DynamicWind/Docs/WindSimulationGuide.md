@@ -202,15 +202,18 @@ the same authored sway frequency.
 
 | CVar | Default | Notes |
 |---|---|---|
-| `DynamicWind.Default.Trunk.InertiaScale` | `10.0` | Trunks behave like a tall beam in bending — a bigger correction. |
+| `DynamicWind.Default.Trunk.InertiaScale` | `1.0` | No correction by default. Raise it if trunks feel twitchy for their size — a bigger correction. |
 | `DynamicWind.Default.Branch.InertiaScale` | `1.0` | Branches are shorter, closer to a stiff rod — no correction by default. |
 
 **What it actually does:** stiffness is derived as `k = (2πf)²·I`, so raising
 `InertiaScale` raises `I` *and* `k` together. Frequency is unchanged (it cancels),
 but amplitude is `τ/k`, so **bend is inversely proportional to `InertiaScale`** —
-it is effectively an amplitude divider. If a trunk won't bend far enough under wind,
-lowering this is the highest-leverage knob; raising `MaxBend` will do nothing,
-because a trunk at these inertias is nowhere near its clamp.
+it is effectively an amplitude divider.
+
+Both groups now default to `1.0`, i.e. **no modal correction unless you ask for it**.
+Raise it to damp a group that feels twitchy for its size; drop below `1.0` to amplify.
+When a trunk won't bend far enough this is still the highest-leverage knob, because
+raising `MaxBend` does nothing to a trunk that is nowhere near its clamp.
 
 ### 5.2 Flutter wind ramp
 
@@ -696,7 +699,7 @@ picks up.
 ### 12.0 Debug views (`DynamicWind.Debug.*`)
 
 Four in-world visualizations, all off by default, plus a separate editor-only viewer
-(12.0.6). **Start here** — the bone viewer in particular answers the question that
+(12.0.7). **Start here** — the bone viewer in particular answers the question that
 decides which knob to reach for: *is this bone against its clamp or not?*
 
 | Mode | Reach for it when |
@@ -705,6 +708,7 @@ decides which knob to reach for: *is this bone against its clamp or not?*
 | `DynamicWind.Debug.Ring.Enable 1` | You are debugging **promotion / demotion** — which instances own a track. |
 | `DynamicWind.Debug.Bone.Enable 1` | You are debugging **motion**: clamping, and how energy is distributed across the asset. |
 | `DynamicWind.Debug.Body.Enable 1` | You are debugging **the bake**: mass, drag, inertia, thickness. |
+| `DynamicWind.Debug.Tracks 1` | You are debugging **budget**: is the track pool full, which assets are starved, what is memory doing. |
 
 #### 12.0.1 You must promote an instance first
 
@@ -781,7 +785,51 @@ The wind force vector field on a configurable grid: the actual forces reaching f
 including force components and push capsules. Knobs: `Arrow.CellSize`, `Arrow.Scale`,
 `Arrow.MaxForce`. Needs no promotion — it draws the field, not the instances.
 
-#### 12.0.6 Editor viewer — Wind Mass Viewer tab
+#### 12.0.6 Track pool HUD - budget and memory
+
+An on-screen readout rather than an in-world gizmo, and the one view here that needs
+**no promotion and no force**: it reports the pool itself, so it works the moment you
+enable it.
+
+```
+DynamicWind.Debug.Tracks 1     pool occupancy + bone-state map
+DynamicWind.Debug.Tracks 2     the above plus the per-asset table
+```
+
+The first line and bar are slot occupancy - committed tracks against pool capacity.
+When `unmet` is non-zero, instances asked for a track this frame and did not get one,
+so they fell back to the shared cardinal animation and **will look dead no matter what
+you tune on the asset**. That makes this the view that explains a whole class of "the
+wind stopped working" reports, where the Ring view can only show one instance at a time.
+
+The second bar is the bone-state buffer drawn as an **address-space map**: every
+allocation at its real offset, **blue** for cardinal regions and **green** for
+per-instance chunks, with dark gaps being genuinely free space. Because the offsets are
+real, a cardinal region pinned near the top of the buffer draws at the right-hand end
+and its free space shows as an interior hole - which is the difference between
+fragmentation and ordinary headroom.
+
+Below it, `N allocations / N free runs / largest <size>` is the fragmentation reading,
+and it turns amber when free space is split across more than one run. **`largest` is
+the number that matters**: once the biggest single run is smaller than what an asset
+needs, the buffer grows and the watermark ratchets up even while the total free figure
+still looks comfortable.
+
+Tier 2 adds a row per asset - `Committed`, `Min`, `Peak`, `Unmet` and `Bone Mem`.
+`Peak` shows `-` rather than `0` until the first GPU readback of that asset's
+generation lands, which is a different state from idle. Cardinal cost is charged **per
+asset** (8 directionality slices x bone count) and does not vary with instance count,
+so a library of many assets at low density can spend most of the buffer on cardinal
+regions for foliage it is barely instancing - visible here as a mostly blue map.
+
+Knobs: `Tracks.MaxRows` (default `10`; overflow is summarised, not dropped, so the
+totals always reconcile) and `Tracks.SortBy` (`0` unmet descending - worst first, `1`
+committed, `2` name).
+
+The HUD also registers a `DynamicWindTracks` show flag under **Show > Developer**,
+defaulted on, so the CVar stays the single switch; the flag is a per-viewport override.
+
+#### 12.0.7 Editor viewer — Wind Mass Viewer tab
 
 Separate from the CVar views: opening a wind-enabled skeletal mesh auto-opens a **Wind
 Mass Viewer** tab in the Skeletal Mesh Editor, with matching gizmos in the preview

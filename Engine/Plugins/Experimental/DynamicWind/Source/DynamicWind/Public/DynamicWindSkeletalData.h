@@ -181,14 +181,16 @@ struct FDynamicWindSimulationGroupData
 	UPROPERTY(EditAnywhere, Category = "Physics", meta=(InlineEditConditionToggle))
 	bool bOverrideBaseSettlingTime = false;
 
-	/** Seconds for the chain anchor to decay to ~5% after impulse. */
+	/** Seconds for the chain anchor to decay to ~5% after impulse. Authoring both endpoints uses these
+	 *  values as given; otherwise the length frequency ramp scales them. */
 	UPROPERTY(EditAnywhere, Category = "Physics", meta=(EditCondition="bOverrideBaseSettlingTime", ClampMin="0.1", ClampMax="15.0"))
 	float BaseSettlingTime = 1.0f;
 
 	UPROPERTY(EditAnywhere, Category = "Physics", meta=(InlineEditConditionToggle))
 	bool bOverrideTipSettlingTime = false;
 
-	/** Seconds for the chain tip to decay to ~5% after impulse. */
+	/** Seconds for the chain tip to decay to ~5% after impulse. Authoring both endpoints uses these
+	 *  values as given; otherwise the length frequency ramp scales them. */
 	UPROPERTY(EditAnywhere, Category = "Physics", meta=(EditCondition="bOverrideTipSettlingTime", ClampMin="0.1", ClampMax="15.0"))
 	float TipSettlingTime = 1.0f;
 
@@ -259,6 +261,7 @@ struct FDynamicWindBonePhysicsParameters
 	float WindResponseScale = 1.0f;
 	bool  bUseHardBendClamp = true;
 	bool  bFrequencyAuthored = false;
+	bool  bSettlingTimeAuthored = false;
 };
 
 USTRUCT()
