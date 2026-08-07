@@ -65,7 +65,7 @@ public:
 	 * Gets a summary of all AgentSkills in the project.
 	 * @return A dictionary where the key is the Skill path and the value is a description.
 	 */
-	UFUNCTION(meta = (AIRuntimeCallable), Category="Agent Skill")
+	UFUNCTION(meta = (AIRuntimeCallable, AIAccessMode = "Read"), Category="Agent Skill")
 	static UE_API TMap<FString, FString> ListSkills();
 
 	/**
@@ -73,7 +73,7 @@ public:
 	 * @param SkillPaths A list of paths to the AgentSkills to retrieve.
 	 * @return A dictionary where the key is the Skill path and the value is detailed info.
 	 */
-	UFUNCTION(meta = (AIRuntimeCallable), Category = "Agent Skill")
+	UFUNCTION(meta = (AIRuntimeCallable, AIAccessMode = "Read"), Category = "Agent Skill")
 	static UE_API TMap<FString, FAgentSkillDetails> GetSkills(const TArray<FString>& SkillPaths);
 
 	/**
@@ -85,7 +85,7 @@ public:
 	 * @param Details Detailed information about how to use the skill.
 	 * @return The path for the created Skill class. Empty if unsuccessful.
 	 */
-	UFUNCTION(meta = (AICallable), Category = "Agent Skill")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "Agent Skill")
 	static UE_API FString CreateSkill(
 		const FString& FolderPath, const FString& AssetName, const FString& Description, const FAgentSkillDetails& Details);
 
@@ -97,7 +97,7 @@ public:
 	 * @param Details Detailed information about how to use the skill.
 	 * @return True if the skill was updated.
 	 */
-	UFUNCTION(meta = (AICallable), Category = "Agent Skill")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "Agent Skill")
 	static UE_API bool UpdateSkill(
 		const FString& SkillPath, const FString& Description, const FAgentSkillDetails& Details);
 };
