@@ -2968,6 +2968,7 @@ namespace uba
 	{
 		(void)haveSize; // Note: haveSize > 0 does NOT mean this client already registered; incremental table fetches later in a session also carry it, so always register
 		bucket.lastClientId = clientId;
+		bucket.lastFetchedTime = GetSystemTimeAsFileTime() - m_creationTime;
 		SCOPED_FUTEX(m_connectionsLock, lock);
 		auto& conn = m_connections[clientId];
 		if (!conn.usedBuckets.insert(&bucket).second)
@@ -3516,7 +3517,7 @@ namespace uba
 			snap.pathSize = bucket.m_pathTable.GetSize();
 			snap.keyCount = bucket.m_casKeyTable.GetKeyCount();
 			snap.keySize = bucket.m_casKeyTable.GetSize();
-			u64 lastUsed = bucket.lastUsedTime; // file time relative db creation
+			u64 lastUsed = Max(bucket.lastUsedTime.load(), bucket.lastFetchedTime.load()); // file time relative db creation; fetches count as use
 			if (!lastUsed)
 				lastUsed = bucket.lastSavedTime; // loaded but untouched this session; fall back to last save, then db age
 			if (lastUsed && m_creationTime + lastUsed < nowFileTime)

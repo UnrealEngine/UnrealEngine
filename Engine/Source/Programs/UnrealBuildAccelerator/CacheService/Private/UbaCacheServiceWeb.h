@@ -145,7 +145,7 @@ R"UBAHTML(<h2 data-sec="thru">Throughput</h2>
   <thead><tr>
     <th class="chk"><input type="checkbox" id="bucketsall"></th>
     <th class="num sort" data-key="index" title="Bucket number used in the server log (&quot;Bucket 6&quot;)">#</th><th class="num sort" data-key="id" title="Bucket id. The part in parentheses is the client bucket id as it appears in UBT logs (&quot;Cache bucket N used&quot;); high bits are client config flags (case sensitivity, roots, bucket version)">Id</th><th class="num sort" data-key="version" title="Path table format version">Version</th><th class="num sort" data-key="keys" title="Unique cache keys - one per cached command line">Keys</th><th class="num sort" data-key="entries" title="Cache entries - a key can hold several entries with different inputs">Entries</th><th class="num sort" data-key="entrySize" title="Total bytes of cache entry data">Entry size</th>
-    <th class="num sort" data-key="pathCount" title="File paths referenced by the bucket">Paths</th><th class="num sort" data-key="pathSize" title="Byte size of the path table">Path table</th><th class="num sort" data-key="keyCount" title="Cas keys referenced by the bucket">Cas keys</th><th class="num sort" data-key="keySize" title="Byte size of the cas key table">Key table</th><th class="num sort" data-key="lastUsedMs" title="Last time any entry in the bucket was hit or created">Last used</th><th class="num sort" data-key="lastMaintenanceMs" title="Last time this bucket ran maintenance (buckets maintain independently when they reach zero active clients)">Last maintenance</th><th class="num sort" data-key="expirationS" title="Effective expiration used by the last maintenance run. Lower than the configured expiration when the bucket's caskey table is overflowing and maintenance had to expire more to shrink it - a signal the bucket should be split or its max table size raised">Expiration</th><th class="num sort" data-key="used" title="Connected clients currently using the bucket">Active clients</th><th class="num sort" data-key="lastClient" title="Id of the last client that touched the bucket - cross reference with the clients table to see what builds populate it">Last client</th><th class="num sort" data-key="storedBytes" title="Output cas bytes (compressed) published to this bucket since boot - which buckets drive storage growth">Uploaded</th><th class="num sort" data-key="largestEntryBytes" title="Largest single cache entry (sum of its output cas bytes) stored since boot">Largest store</th><th></th><th></th><th></th>
+    <th class="num sort" data-key="pathCount" title="File paths referenced by the bucket">Paths</th><th class="num sort" data-key="pathSize" title="Byte size of the path table">Path table</th><th class="num sort" data-key="keyCount" title="Cas keys referenced by the bucket">Cas keys</th><th class="num sort" data-key="keySize" title="Byte size of the cas key table">Key table</th><th class="num sort" data-key="lastUsedMs" title="Last time a client touched the bucket - entry hits/stores and table/entry fetches">Last used</th><th class="num sort" data-key="lastMaintenanceMs" title="Last time this bucket ran maintenance (buckets maintain independently when they reach zero active clients)">Last maintenance</th><th class="num sort" data-key="expirationS" title="Effective expiration used by the last maintenance run. Lower than the configured expiration when the bucket's caskey table is overflowing and maintenance had to expire more to shrink it - a signal the bucket should be split or its max table size raised">Expiration</th><th class="num sort" data-key="used" title="Connected clients currently using the bucket">Active clients</th><th class="num sort" data-key="lastClient" title="Id of the last client that touched the bucket - cross reference with the clients table to see what builds populate it">Last client</th><th class="num sort" data-key="storedBytes" title="Output cas bytes (compressed) published to this bucket since boot - which buckets drive storage growth">Uploaded</th><th class="num sort" data-key="largestEntryBytes" title="Largest single cache entry (sum of its output cas bytes) stored since boot">Largest store</th><th></th><th></th><th></th>
   </tr></thead>
   <tbody></tbody>
 </table>
@@ -513,12 +513,10 @@ function initSort(tableId, rerender) {
   document.querySelectorAll('#' + tableId + ' th.sort').forEach(th => {
     th.onclick = () => {
       const st = sortState[tableId];
-      if (st.key === th.dataset.key) {
-        st.dir = -st.dir;
-      } else {
+      if (st.key === th.dataset.key)
+        st.dir = -st.dir; // clicking the sorting column flips direction; a new column keeps it
+      else
         st.key = th.dataset.key;
-        st.dir = 1;
-      }
       rerender();
     };
   });

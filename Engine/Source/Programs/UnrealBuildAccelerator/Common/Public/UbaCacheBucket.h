@@ -28,7 +28,8 @@ namespace uba
 
 		// Times are in file time from creation of cache database
 		Atomic<u64> lastSavedTime = 0;
-		Atomic<u64> lastUsedTime = 0;
+		Atomic<u64> lastUsedTime = 0; // last entry hit/store - compared against lastSavedTime to decide saves
+		Atomic<u64> lastFetchedTime = 0; // any client rpc touching the bucket (table/entry fetches too); not persisted, feeds the web "Last used" column without dirtying the bucket
 		u64 oldestUsedTime = 0; 
 
 		u32 index = ~0u;
