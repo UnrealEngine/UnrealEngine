@@ -5,33 +5,35 @@
 =============================================================================*/
 
 #include "SceneView.h"
-#include "Engine/World.h"
-#include "Materials/Material.h"
-#include "Math/InverseRotationMatrix.h"
-#include "Misc/Paths.h"
-#include "Engine/Engine.h"
-#include "SceneInterface.h"
-#include "SceneManagement.h"
-#include "ShaderCore.h"
-#include "EngineModule.h"
+
 #include "BufferVisualizationData.h"
-#include "Engine/TextureCube.h"
-#include "Engine/RendererSettings.h"
-#include "Materials/MaterialInstanceDynamic.h"
-#include "Materials/MaterialRenderProxy.h"
-#include "HighResScreenshot.h"
-#include "Slate/SceneViewport.h"
-#include "RenderUtils.h"
-#include "StereoRenderUtils.h"
-#include "SceneRelativeViewMatrices.h"
 #include "Camera/CameraComponent.h"
 #include "Camera/CameraTypes.h"
-#include "UObject/Interface.h"
-#include "TextureResource.h"
+#include "Engine/Engine.h"
+#include "Engine/RendererSettings.h"
+#include "Engine/TextureCube.h"
+#include "Engine/World.h"
+#include "EngineModule.h"
 #include "HDRHelper.h"
-#include "VT/VirtualTextureScalability.h"
-#include "SceneViewStateSystemMemory.h"
+#include "HighResScreenshot.h"
+#include "IXRTrackingSystem.h"
+#include "Materials/Material.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "Materials/MaterialRenderProxy.h"
+#include "Math/InverseRotationMatrix.h"
+#include "Misc/Paths.h"
 #include "RHIGPUReadback.h"
+#include "RenderUtils.h"
+#include "SceneInterface.h"
+#include "SceneManagement.h"
+#include "SceneRelativeViewMatrices.h"
+#include "SceneViewStateSystemMemory.h"
+#include "ShaderCore.h"
+#include "Slate/SceneViewport.h"
+#include "StereoRenderUtils.h"
+#include "TextureResource.h"
+#include "UObject/Interface.h"
+#include "VT/VirtualTextureScalability.h"
 
 DEFINE_LOG_CATEGORY(LogBufferVisualization);
 DEFINE_LOG_CATEGORY(LogNaniteVisualization);
@@ -820,6 +822,23 @@ void FSceneView::SetupViewFrustum()
 
 		FVector MonoLocation = ViewLocation;
 		FRotator MonoRotation = ViewRotation;
+
+		// ViewLocation/ViewRotation for a stereo eye already include that eye's relative pose.
+		// Recover the head-centered base pose first so eSSE_MONOSCOPIC starts from the mono view,
+		// then let the stereo device apply the monoscopic backward offset and combined projection.
+		if (GEngine->XRSystem.IsValid() && StereoViewIndex != INDEX_NONE)
+		{
+			FQuat EyeOrientation;
+			FVector EyePosition;
+			if (GEngine->XRSystem->GetRelativeEyePose(IXRTrackingSystem::HMDDeviceId, StereoViewIndex, EyeOrientation, EyePosition))
+			{
+				const FQuat BaseViewOrientation = MonoRotation.Quaternion() * EyeOrientation.Inverse();
+				MonoLocation -= BaseViewOrientation.RotateVector(EyePosition);
+				MonoRotation = BaseViewOrientation.Rotator();
+			}
+		}
+
+		const FVector BaseViewLocation = MonoLocation;
 		GEngine->StereoRenderingDevice->CalculateStereoViewOffset(eSSE_MONOSCOPIC, MonoRotation, WorldToMetersScale, MonoLocation);
 		const FMatrix ViewRotationMatrix = FInverseRotationMatrix(MonoRotation) * FMatrix(
 			FPlane(0, 0, 1, 0),
@@ -831,7 +850,8 @@ void FSceneView::SetupViewFrustum()
 
 		if (SceneViewInitOptions.OverrideFarClippingPlaneDistance > 0.0f)
 		{
-			const FPlane FarPlane(ViewMatrices.GetViewOrigin() + GetViewDirection() * SceneViewInitOptions.OverrideFarClippingPlaneDistance, GetViewDirection());
+			const FVector MonoViewDirection = MonoRotation.Vector();
+			const FPlane FarPlane(BaseViewLocation + MonoViewDirection * SceneViewInitOptions.OverrideFarClippingPlaneDistance, MonoViewDirection);
 			// Derive the frustum from the view projection matrix, overriding the far plane
 			GetViewFrustumBounds(*StereoCullingFrustum, ViewProjForCulling, FarPlane, true, false);
 		}

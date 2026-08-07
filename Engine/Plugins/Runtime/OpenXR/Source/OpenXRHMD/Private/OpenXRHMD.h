@@ -2,26 +2,25 @@
 
 #pragma once
 
-#include "OpenXRHMD_Layer.h"
-#include "OpenXRAssetManager.h"
+#include <openxr/openxr.h>
+
 #include "CoreMinimal.h"
-#include "HeadMountedDisplayBase.h"
-#include "XRTrackingSystemBase.h"
-#include "XRRenderTargetManager.h"
-#include "XRRenderBridge.h"
-#include "XRSwapChain.h"
-#include "SceneViewExtension.h"
 #include "DefaultSpectatorScreenController.h"
+#include "DefaultStereoLayers.h"
+#include "HeadMountedDisplayBase.h"
 #include "IHeadMountedDisplayVulkanExtensions.h"
 #include "IOpenXRExtensionPluginDelegates.h"
 #include "IOpenXRHMD.h"
 #include "Misc/EnumClassFlags.h"
-#include "XRCopyTexture.h"
+#include "OpenXRAssetManager.h"
+#include "OpenXRHMD_Layer.h"
+#include "SceneViewExtension.h"
 #include "Slate/SlateViewportProvider.h"
-
-#include <openxr/openxr.h>
-
-#include "DefaultStereoLayers.h"
+#include "XRCopyTexture.h"
+#include "XRRenderBridge.h"
+#include "XRRenderTargetManager.h"
+#include "XRSwapChain.h"
+#include "XRTrackingSystemBase.h"
 
 class APlayerController;
 class FSceneView;
@@ -84,6 +83,12 @@ public:
 	// when the game thread progresses to the next frame while the render thread is still working on the previous frame.
 	struct FPipelinedFrameState
 	{
+		struct FMonoscopicViewInfo
+		{
+			XrPosef Pose{ { 0.0f, 0.0f, 0.0f, 1.0f }, { 0.0f, 0.0f, 0.0f } };
+			XrFovf Fov{ -PI / 4.0f, PI / 4.0f, PI / 4.0f, -PI / 4.0f };
+		};
+
 		XrFrameState FrameState{XR_TYPE_FRAME_STATE};
 		XrViewState ViewState{XR_TYPE_VIEW_STATE};
 		TArray<XrView> Views;
@@ -96,6 +101,7 @@ public:
 		int BeginCount = 0;
 		int EndCount = 0;
 		bool bXrFrameStateUpdated = false;
+		FMonoscopicViewInfo CachedMonoscopicViewInfo;
 	};
 
 	struct FPipelinedFrameStateAccessorReadOnly

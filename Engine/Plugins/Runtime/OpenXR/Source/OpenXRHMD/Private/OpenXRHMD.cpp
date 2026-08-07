@@ -36,6 +36,7 @@
 #include "Slate/SlateViewportProvider.h"
 #include "StereoRenderUtils.h"
 #include "VariableRateShadingImageManager.h"
+#include "XRMathUtils.h"
 
 #if PLATFORM_ANDROID
 #include "Android/AndroidApplication.h"
@@ -194,6 +195,49 @@ static TAutoConsoleVariable<bool> CVarOpenXRSortFaceLockedLayersAboveOtherLayers
 
 namespace {
 	static TSet<XrViewConfigurationType> SupportedViewConfigurations{ XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO, XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO_WITH_FOVEATED_INSET };
+
+	[[nodiscard]] XrFovf ToXrFovf(const UE::XRMath::FFrustumTanBounds& TanBounds)
+	{
+		return XrFovf
+		{
+			FMath::Atan(TanBounds.Left),
+			FMath::Atan(TanBounds.Right),
+			FMath::Atan(TanBounds.Up),
+			FMath::Atan(TanBounds.Down)
+		};
+	}
+	
+	[[nodiscard]] FOpenXRHMD::FPipelinedFrameState::FMonoscopicViewInfo ComputeMonoscopicViewInfo(const FOpenXRHMD::FPipelinedFrameState& FrameState)
+	{
+		FOpenXRHMD::FPipelinedFrameState::FMonoscopicViewInfo Result;
+		const TConstArrayView<XrView> StereoViews(FrameState.Views.GetData(), FMath::Min(2, FrameState.Views.Num()));
+		if (StereoViews.IsEmpty())
+		{
+			return Result;
+		}
+
+		const bool bHasValidOrientation = (FrameState.ViewState.viewStateFlags & XR_VIEW_STATE_ORIENTATION_VALID_BIT) != 0;
+		const bool bHasValidPosition = (FrameState.ViewState.viewStateFlags & XR_VIEW_STATE_POSITION_VALID_BIT) != 0;
+
+		TArray<UE::XRMath::FEyeFrustum> Eyes;
+		Eyes.Reserve(StereoViews.Num());
+
+		for (const XrView& View : StereoViews)
+		{
+			UE::XRMath::FEyeFrustum& Eye = Eyes.AddDefaulted_GetRef();
+			Eye.Orientation = bHasValidOrientation ? ToFQuat(View.pose.orientation) : FQuat::Identity;
+			Eye.Position = bHasValidPosition ? ToFVector(View.pose.position) : FVector::ZeroVector;
+			Eye.TanLeft = FMath::Tan(View.fov.angleLeft);
+			Eye.TanRight = FMath::Tan(View.fov.angleRight);
+			Eye.TanUp = FMath::Tan(View.fov.angleUp);
+			Eye.TanDown = FMath::Tan(View.fov.angleDown);
+		}
+
+		const UE::XRMath::FMonoscopicView MonoView = UE::XRMath::ComputeMonoscopicView(Eyes);
+		Result.Pose = ToXrPose(MonoView.Pose);
+		Result.Fov = ToXrFovf(MonoView.TanBounds.bInitialized ? MonoView.TanBounds : UE::XRMath::GetLegacyCombinedTanBounds(Eyes));
+		return Result;
+	}
 
 	/** Helper function for acquiring the appropriate FSceneViewport */
 	FSceneViewport* FindSceneViewport()
@@ -674,17 +718,15 @@ void FOpenXRHMD::GetFieldOfView(float& OutHFOVInDegrees, float& OutVFOVInDegrees
 {
 	FPipelinedFrameStateAccessorReadOnly LockedPipelineState = GetPipelinedFrameStateForThread();
 	const FPipelinedFrameState& FrameState = LockedPipelineState.GetFrameState();
-
-	XrFovf UnifiedFov = { 0.0f };
-	for (const XrView& View : FrameState.Views)
+	if (FrameState.Views.IsEmpty())
 	{
-		UnifiedFov.angleLeft = FMath::Min(UnifiedFov.angleLeft, View.fov.angleLeft);
-		UnifiedFov.angleRight = FMath::Max(UnifiedFov.angleRight, View.fov.angleRight);
-		UnifiedFov.angleUp = FMath::Max(UnifiedFov.angleUp, View.fov.angleUp);
-		UnifiedFov.angleDown = FMath::Min(UnifiedFov.angleDown, View.fov.angleDown);
+		OutHFOVInDegrees = 0.0f;
+		OutVFOVInDegrees = 0.0f;
+		return;
 	}
-	OutHFOVInDegrees = FMath::RadiansToDegrees(UnifiedFov.angleRight - UnifiedFov.angleLeft);
-	OutVFOVInDegrees = FMath::RadiansToDegrees(UnifiedFov.angleUp - UnifiedFov.angleDown);
+	const FPipelinedFrameState::FMonoscopicViewInfo& MonoViewInfo = FrameState.CachedMonoscopicViewInfo;
+	OutHFOVInDegrees = FMath::RadiansToDegrees(MonoViewInfo.Fov.angleRight - MonoViewInfo.Fov.angleLeft);
+	OutVFOVInDegrees = FMath::RadiansToDegrees(MonoViewInfo.Fov.angleUp - MonoViewInfo.Fov.angleDown);
 }
 
 void FOpenXRHMD::GetFullFOVInformation(TArray<XrFovf>& FovInfos) const
@@ -1303,6 +1345,15 @@ bool FOpenXRHMD::GetRelativeEyePose(int32 InDeviceId, int32 InViewIndex, FQuat& 
 	FPipelinedFrameStateAccessorReadOnly LockedPipelineState = (const_cast<const FOpenXRHMD*>(this))->GetPipelinedFrameStateForThread();
 	const FPipelinedFrameState& FrameState = LockedPipelineState.GetFrameState();
 
+	if (InViewIndex == eSSE_MONOSCOPIC &&
+		(FrameState.ViewState.viewStateFlags & XR_VIEW_STATE_ORIENTATION_VALID_BIT) &&
+		(FrameState.ViewState.viewStateFlags & XR_VIEW_STATE_POSITION_VALID_BIT))
+	{
+		OutOrientation = ToFQuat(FrameState.CachedMonoscopicViewInfo.Pose.orientation);
+		OutPosition = ToFVector(FrameState.CachedMonoscopicViewInfo.Pose.position, GetWorldToMetersScale());
+		return true;
+	}
+
 	if (FrameState.ViewState.viewStateFlags & XR_VIEW_STATE_ORIENTATION_VALID_BIT &&
 		FrameState.ViewState.viewStateFlags & XR_VIEW_STATE_POSITION_VALID_BIT &&
 		FrameState.Views.IsValidIndex(InViewIndex))
@@ -1323,15 +1374,7 @@ FMatrix FOpenXRHMD::GetStereoProjectionMatrix(const int32 ViewIndex) const
 	XrFovf Fov = {};
 	if (ViewIndex == eSSE_MONOSCOPIC)
 	{
-		// The monoscopic projection matrix uses the combined field-of-view of both eyes
-		for (int32 Index = 0; Index < FrameState.Views.Num(); Index++)
-		{
-			const XrFovf& ViewFov = FrameState.Views[Index].fov;
-			Fov.angleUp = FMath::Max(Fov.angleUp, ViewFov.angleUp);
-			Fov.angleDown = FMath::Min(Fov.angleDown, ViewFov.angleDown);
-			Fov.angleLeft = FMath::Min(Fov.angleLeft, ViewFov.angleLeft);
-			Fov.angleRight = FMath::Max(Fov.angleRight, ViewFov.angleRight);
-		}
+		Fov = FrameState.CachedMonoscopicViewInfo.Fov;
 	}
 	else
 	{
@@ -3932,6 +3975,8 @@ void FOpenXRHMD::LocateViews(FPipelinedFrameState& PipelineState, bool ResizeVie
 	}
 	
 	XR_ENSURE(xrLocateViews(Session, &ViewInfo, &PipelineState.ViewState, PipelineState.Views.Num(), &ViewCount, PipelineState.Views.GetData()));
+
+	PipelineState.CachedMonoscopicViewInfo = ComputeMonoscopicViewInfo(PipelineState);
 }
 
 void FOpenXRHMD::OnLateUpdateApplied_RenderThread(FRDGBuilder& GraphBuilder, const FTransform& NewRelativeTransform)

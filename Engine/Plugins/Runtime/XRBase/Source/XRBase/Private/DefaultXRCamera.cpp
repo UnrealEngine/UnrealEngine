@@ -162,9 +162,9 @@ void FDefaultXRCamera::CalculateStereoCameraOffset(const int32 ViewIndex, FRotat
 	{
 		float HFov, VFov;
 		TrackingSystem->GetHMDDevice()->GetFieldOfView(HFov, VFov);
-		if (HFov > 0.0f)
+		if (HFov > UE_SMALL_NUMBER && HFov < 180.0f)
 		{
-			const float CenterOffset = (TrackingSystem->GetHMDDevice()->GetInterpupillaryDistance() / 2.0f) * (1.0f / FMath::Tan(FMath::DegreesToRadians(HFov)));
+			const float CenterOffset = (TrackingSystem->GetHMDDevice()->GetInterpupillaryDistance() / 2.0f) * (1.0f / FMath::Tan(FMath::DegreesToRadians(HFov * 0.5f))) * TrackingSystem->GetWorldToMetersScale();
 			ViewLocation += ViewRotation.Quaternion().RotateVector(FVector(-CenterOffset, 0, 0));
 		}
 	}
