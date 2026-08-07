@@ -50,6 +50,9 @@ void FValidateAssets::SetResults(EDataValidationResult InOverallResult, const FV
 		FValidatorStatistics& Stats = ValidatorStatistics.FindOrAdd(Pair.Key);
 		Stats.AssetsValidated += Pair.Value.AssetsValidated;
 		Stats.AssetsAddedForValidation += Pair.Value.AssetsAddedForValidation;
+		Stats.AssetsInvalid += Pair.Value.AssetsInvalid;
+		Stats.NumErrors += Pair.Value.NumErrors;
+		Stats.NumWarnings += Pair.Value.NumWarnings;
 	}
 }
 

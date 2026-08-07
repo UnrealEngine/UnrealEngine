@@ -96,6 +96,31 @@ struct FValidatorStatistics
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Validation")
 	int32 AssetsAddedForValidation = 0;
 
+	/**
+	 * Number of objects this validator returned EDataValidationResult::Invalid for.
+	 * Counts objects, not assets: a UDataValidationChangelist is counted here when validating a changelist.
+	 * Not comparable to FValidateAssetsResults::NumInvalid, which counts each invalid asset once however many
+	 * validators rejected it, so summing this field across validators can exceed that total.
+	 */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Validation")
+	int32 AssetsInvalid = 0;
+
+	/**
+	 * Number of error messages attributed to this validator, from two distinct sources: messages it added to
+	 * the FDataValidationContext while validating an object, and EMessageSeverity::Error entries it appended
+	 * to FValidateAssetsResults::ValidatorMessages from PostAssetValidation. The latter are run-level and are
+	 * not tied to any object, so they do not affect AssetsValidated or AssetsInvalid.
+	 */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Validation")
+	int32 NumErrors = 0;
+
+	/**
+	 * Number of warning messages attributed to this validator, from the same two sources as NumErrors.
+	 * EMessageSeverity::PerformanceWarning is counted here too, matching FDataValidationContext::AddMessage.
+	 */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Validation")
+	int32 NumWarnings = 0;
+
 	/** Total time (in seconds) that this validator spent validating assets */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Validation")
 	double TotalDurationSeconds = 0.0;

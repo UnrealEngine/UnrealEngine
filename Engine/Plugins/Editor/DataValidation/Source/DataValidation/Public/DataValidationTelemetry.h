@@ -24,6 +24,15 @@ namespace UE::Telemetry::DataValidation
 	{
 		int32 AssetsValidated = 0;
 		int32 AssetsAddedForValidation = 0;
+
+		/** Number of objects this validator returned EDataValidationResult::Invalid for. */
+		int32 AssetsInvalid = 0;
+
+		/** Number of error messages attributed to this validator, from its validation context and from PostAssetValidation. */
+		int32 NumErrors = 0;
+
+		/** Number of warning messages attributed to this validator, from the same two sources as NumErrors. */
+		int32 NumWarnings = 0;
 	};
 
 	// Telemetry for an operation where we validate some assets (or some changelists)

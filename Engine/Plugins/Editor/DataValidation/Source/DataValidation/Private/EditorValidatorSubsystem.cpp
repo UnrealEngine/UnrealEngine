@@ -46,6 +46,13 @@ DEFINE_LOG_CATEGORY(LogContentValidation);
 
 namespace UE::DataValidation
 {
+	// Records issues added to InContext between InNumErrorsBefore/InNumWarningsBefore and now against Stats.
+	static void AccumulateContextIssueDelta(FValidatorStatistics& Stats, const FDataValidationContext& InContext, uint32 InNumErrorsBefore, uint32 InNumWarningsBefore)
+	{
+		Stats.NumErrors += static_cast<int32>(InContext.GetNumErrors() - InNumErrorsBefore);
+		Stats.NumWarnings += static_cast<int32>(InContext.GetNumWarnings() - InNumWarningsBefore);
+	}
+
 	static int32 AssetValidationBatchSize = 50;
 	static FAutoConsoleVariableRef CVarAssetValidationBatchSize(
 		TEXT("EditorValidator.AssetValidationBatchSize"),
@@ -716,6 +723,11 @@ EDataValidationResult UEditorValidatorSubsystem::ValidateObjectInternal(
 			EDataValidationResult NewResult = EDataValidationResult::NotValidated;
 			if (ValidatorStatistics)
 			{
+				// Snapshot the context issue counters so the messages this validator adds can be attributed
+				// to it. The context accumulates across validators, so only the delta belongs to this one.
+				const uint32 NumErrorsBefore = InContext.GetNumErrors();
+				const uint32 NumWarningsBefore = InContext.GetNumWarnings();
+
 				double ValidationDuration = 0.0;
 				{
 					FScopedDurationTimer ValidationTimer(ValidationDuration);
@@ -727,6 +739,11 @@ EDataValidationResult UEditorValidatorSubsystem::ValidateObjectInternal(
 				{
 					ThisValidatorStats.AssetsValidated++;
 				}
+				if (NewResult == EDataValidationResult::Invalid)
+				{
+					ThisValidatorStats.AssetsInvalid++;
+				}
+				UE::DataValidation::AccumulateContextIssueDelta(ThisValidatorStats, InContext, NumErrorsBefore, NumWarningsBefore);
 				ThisValidatorStats.TotalDurationSeconds += ValidationDuration;
 			}
 			else
@@ -1174,9 +1191,27 @@ EDataValidationResult UEditorValidatorSubsystem::ValidateAssetsInternal(
 			ValidationRange.GetNumSkipped(), OutResults.NumChecked, AssetDataList.Num());
 	}
 
+	// Attribute PostAssetValidation findings to the validator that reported them.
+	FDataValidationContext PostValidationIssues(false, InSettings.ValidationUsecase, {}, InSettings.MessageLogName);
 	ForEachEnabledValidator([&](UEditorValidatorBase* Validator)
 	{
+		const int32 NumMessagesBefore = OutResults.ValidatorMessages.Num();
+		const uint32 NumErrorsBefore = PostValidationIssues.GetNumErrors();
+		const uint32 NumWarningsBefore = PostValidationIssues.GetNumWarnings();
+
 		Validator->PostAssetValidation(OutResults.ValidatorMessages);
+
+		for (int32 MessageIndex = NumMessagesBefore; MessageIndex < OutResults.ValidatorMessages.Num(); ++MessageIndex)
+		{
+			PostValidationIssues.AddMessage(OutResults.ValidatorMessages[MessageIndex]);
+		}
+
+		if (PostValidationIssues.GetNumErrors() != NumErrorsBefore || PostValidationIssues.GetNumWarnings() != NumWarningsBefore)
+		{
+			UE::DataValidation::AccumulateContextIssueDelta(
+				OutResults.ValidatorStatistics.FindOrAdd(Validator->GetClass()->GetClassPathName()),
+				PostValidationIssues, NumErrorsBefore, NumWarningsBefore);
+		}
 		return true;
 	});
 
@@ -1189,8 +1224,9 @@ EDataValidationResult UEditorValidatorSubsystem::ValidateAssetsInternal(
 		("ValidatorCount", OutResults.ValidatorStatistics.Num()));
 	for (const TPair<FTopLevelAssetPath, FValidatorStatistics>& Pair : OutResults.ValidatorStatistics)
 	{
-		UE_LOGFMT(LogContentValidation, Log, "  {Validator} : {AssetsValidated}",
-			("Validator", Pair.Key), ("AssetsValidated", Pair.Value.AssetsValidated));
+		UE_LOGFMT(LogContentValidation, Log, "  {Validator} : validated {AssetsValidated}, invalid {AssetsInvalid}, errors {NumErrors}, warnings {NumWarnings}",
+			("Validator", Pair.Key), ("AssetsValidated", Pair.Value.AssetsValidated), ("AssetsInvalid", Pair.Value.AssetsInvalid),
+			("NumErrors", Pair.Value.NumErrors), ("NumWarnings", Pair.Value.NumWarnings));
 	}
 	
 	// Broadcast now that we're complete so other systems can go back to their previous state.
@@ -1486,7 +1522,8 @@ EDataValidationResult UEditorValidatorSubsystem::ValidateChangelistsInternal(
 		FValidateAssetsDetails& Details = OutResults.AssetsDetails.FindOrAdd(Changelist->GetPathName());
 		{
 			FDataValidationContext ValidationContext(false, Settings.ValidationUsecase, {}, Settings.MessageLogName); // No associated objects for changelist
-			Details.Result = IsObjectValidWithContext(Changelist, ValidationContext);
+			FAssetData ChangelistAssetData(Changelist);
+			Details.Result = ValidateObjectInternal(ChangelistAssetData, Changelist, ValidationContext, &OutResults.ValidatorStatistics);
 			UE::DataValidation::AddAssetValidationMessages(DataValidationLog, ValidationContext);
 			ValidationContext.SplitIssues(Details.ValidationWarnings, Details.ValidationErrors);
 		}
