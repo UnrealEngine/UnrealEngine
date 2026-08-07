@@ -139,6 +139,8 @@ namespace HordeAgent.Leases.Handlers
 
 			try
 			{
+				// JobDriver binds DriverSettings from the "Driver" configuration section in DriverApp.
+				environment[$"Driver__{nameof(AgentSettings.EnableAwsEc2Support)}"] = Convert.ToString(_settings.CurrentValue.EnableAwsEc2Support, CultureInfo.InvariantCulture);
 				environment[HordeEnvKeys.HordeUrl] = session.HordeClient.ServerUrl.ToString();
 				environment[HordeEnvKeys.HordeToken] = executeTask.Token;
 				environment["UE_LOG_JSON_TO_STDOUT"] = "1";
@@ -424,4 +426,3 @@ namespace HordeAgent.Leases.Handlers
 			=> new JobHandler(lease, _settings);
 	}
 }
-

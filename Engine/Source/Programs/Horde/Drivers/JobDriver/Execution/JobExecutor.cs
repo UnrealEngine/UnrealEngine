@@ -127,9 +127,14 @@ namespace JobDriver.Execution
 		public IJobStepLoggerFactory? StepLoggerFactory { get; }
 
 		/// <summary>
+		/// Whether to query AWS EC2 instance metadata
+		/// </summary>
+		public bool EnableAwsEc2Support { get; }
+
+		/// <summary>
 		/// Constructor
 		/// </summary>
-		public JobExecutorOptions(IHordeClient hordeClient, DirectoryReference workingDir, IReadOnlyList<ProcessToTerminate>? processesToTerminate, JobId jobId, JobStepBatchId batchId, LeaseId leaseId, AgentId agentId, LogId batchLogId, RpcJobOptions jobOptions, IJobStepLoggerFactory? stepLoggerFactory = null)
+		public JobExecutorOptions(IHordeClient hordeClient, DirectoryReference workingDir, IReadOnlyList<ProcessToTerminate>? processesToTerminate, JobId jobId, JobStepBatchId batchId, LeaseId leaseId, AgentId agentId, LogId batchLogId, RpcJobOptions jobOptions, IJobStepLoggerFactory? stepLoggerFactory = null, bool enableAwsEc2Support = false)
 		{
 			HordeClient = hordeClient;
 			WorkingDir = workingDir;
@@ -141,6 +146,7 @@ namespace JobDriver.Execution
 			BatchLogId = batchLogId;
 			JobOptions = jobOptions;
 			StepLoggerFactory = stepLoggerFactory;
+			EnableAwsEc2Support = enableAwsEc2Support;
 		}
 	}
 
@@ -352,6 +358,10 @@ namespace JobDriver.Execution
 		internal EventWaitHandle? _abortHandle;
 
 		readonly PosixSignalRegistration? _sigTermHandler;
+		readonly bool _enableAwsEc2Support;
+		bool _awsEc2MetadataResolved;
+		string _awsEc2AvailabilityZone = String.Empty;
+		string _awsEc2Region = String.Empty;
 
 		/// <summary>
 		/// Constructor
@@ -367,6 +377,7 @@ namespace JobDriver.Execution
 			BatchLogId = options.BatchLogId;
 			StepLoggerFactory = options.StepLoggerFactory ?? new JobStepLoggerFactory();
 			ProcessesToTerminate = options.ProcessesToTerminate;
+			_enableAwsEc2Support = options.EnableAwsEc2Support;
 
 			Batch = null!; // Set in InitializeAsync()
 
@@ -2210,6 +2221,33 @@ namespace JobDriver.Execution
 			return name;
 		}
 
+		void AddAwsEc2MetadataEnvironmentVariables(IDictionary<string, string> environment, ILogger logger)
+		{
+			if (!_enableAwsEc2Support)
+			{
+				return;
+			}
+
+			if (!_awsEc2MetadataResolved)
+			{
+				_awsEc2MetadataResolved = true;
+				try
+				{
+					_awsEc2AvailabilityZone = Amazon.Util.EC2InstanceMetadata.AvailabilityZone ?? String.Empty;
+					_awsEc2Region = Amazon.Util.EC2InstanceMetadata.Region?.DisplayName ?? String.Empty;
+				}
+				catch (Exception ex)
+				{
+					_awsEc2AvailabilityZone = String.Empty;
+					_awsEc2Region = String.Empty;
+					logger.LogDebug(ex, "Unable to query AWS EC2 instance metadata");
+				}
+			}
+
+			environment[HordeEnvKeys.AvailabilityZone] = _awsEc2AvailabilityZone;
+			environment[HordeEnvKeys.Region] = _awsEc2Region;
+		}
+
 		async Task<int> ExecuteCommandAsync(JobStepInfo step, DirectoryReference workspaceDir, string fileName, string arguments, TelemetrySpan buildGraphSpan, ILogger jobLogger, CancellationToken cancellationToken)
 		{
 			DirectoryReference unrealRootDir = GetUnrealRootDirectoryFromWorkspace(workspaceDir);
@@ -2252,15 +2290,8 @@ namespace JobDriver.Execution
 			FileUtils.ForceDeleteFile(graphUpdateFile);
 			newEnvVars[HordeEnvKeys.GraphUpdatePath] = graphUpdateFile.FullName;
 
-			try
-			{
-				// TODO: These are AWS specific, this should be extended to handle more clouds or for licensees to be able to set these
-				newEnvVars[HordeEnvKeys.AvailabilityZone] = Amazon.Util.EC2InstanceMetadata.AvailabilityZone ?? "";
-				newEnvVars[HordeEnvKeys.Region] = Amazon.Util.EC2InstanceMetadata.Region?.DisplayName ?? "";
-			}
-			catch
-			{
-			}
+			// TODO: These are AWS specific, this should be extended to handle more clouds or for licensees to be able to set these
+			AddAwsEc2MetadataEnvironmentVariables(newEnvVars, jobLogger);
 
 			newEnvVars[HordeEnvKeys.LeaseId] = LeaseId.ToString();
 			newEnvVars[HordeEnvKeys.JobId] = JobId.ToString();
@@ -2736,7 +2767,7 @@ namespace JobDriver.Execution
 			{
 				executeTask.JobOptions.UseWine = true;
 			}
-			JobExecutorOptions options = new (hordeClient, workingDir, driverSettings.ProcessesToTerminate, jobId, batchId, leaseId, agentId, batchLogId, executeTask.JobOptions, stepLoggerFactory);
+			JobExecutorOptions options = new (hordeClient, workingDir, driverSettings.ProcessesToTerminate, jobId, batchId, leaseId, agentId, batchLogId, executeTask.JobOptions, stepLoggerFactory, driverSettings.EnableAwsEc2Support);
 
 			using JobExecutor executor = await executorFactory.CreateExecutorAsync(executeTask.Workspace, executeTask.AutoSdkWorkspace, options, cancellationToken);
 			await executor.ExecuteAsync(logger, cancellationToken);

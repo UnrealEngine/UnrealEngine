@@ -22,6 +22,11 @@ namespace JobDriver
 		public bool UseWine { get; set; } = false;
 
 		/// <summary>
+		/// Whether to query information about the current agent through the AWS EC2 metadata interface
+		/// </summary>
+		public bool EnableAwsEc2Support { get; set; } = false;
+
+		/// <summary>
 		/// Settings for the local executor
 		/// </summary>
 		public LocalExecutorSettings LocalExecutor { get; set; } = new LocalExecutorSettings();
