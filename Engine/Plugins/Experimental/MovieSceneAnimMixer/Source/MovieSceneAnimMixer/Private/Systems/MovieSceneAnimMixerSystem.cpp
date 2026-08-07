@@ -1078,22 +1078,14 @@ namespace UE::MovieScene
 		{
 			MixerSystem->ClearBusStorage();
 
-			// Identify objects with bus targets and mark dirty caches
+			// Identify objects with bus targets. Their topology caches are marked
+			// dirty by the mixer system as bus-target mixers change.
 			TSet<FObjectKey> ObjectsWithBusTargets;
 			for (const auto& MixerPair : *Mixers)
 			{
 				if (MixerPair.Key.Target.GetPtr<FMovieSceneAnimBusTarget>())
 				{
-					FObjectKey ObjKey = MixerPair.Key.BoundObjectKey;
-					ObjectsWithBusTargets.Add(ObjKey);
-
-					if (TSharedPtr<FMovieSceneAnimMixer> Mixer = MixerPair.Value)
-					{
-						if (Mixer->bNeedsResort)
-						{
-							MixerSystem->GetOrCreateBusTopology(ObjKey).bDirty = true;
-						}
-					}
+					ObjectsWithBusTargets.Add(MixerPair.Key.BoundObjectKey);
 				}
 			}
 
@@ -2114,7 +2106,12 @@ void UMovieSceneAnimMixerSystem::OnRun(FSystemTaskPrerequisites& InPrerequisites
 		// Step 4 - Update mixer entities, and remove stale ones. 
 		for (auto It = Mixers.CreateIterator(); It; ++It)
 		{
+			const FMovieSceneAnimMixerKey& MixerKey = It.Key();
 			TSharedPtr<FMovieSceneAnimMixer> Mixer = It.Value();
+
+			// A bus-target mixer contributes to the per-object bus evaluation order,
+			// so adding, resorting, or removing one must rebuild that order.
+			const bool bIsBusTarget = MixerKey.Target.GetPtr<FMovieSceneAnimBusTarget>() != nullptr;
 
 			if (Mixer->bNeedsResort)
 			{
@@ -2131,11 +2128,21 @@ void UMovieSceneAnimMixerSystem::OnRun(FSystemTaskPrerequisites& InPrerequisites
 
 				Algo::Sort(Mixer->WeakEntries, SortPredicate);
 				Mixer->bNeedsResort = false;
+
+				if (bIsBusTarget)
+				{
+					GetOrCreateBusTopology(MixerKey.BoundObjectKey).bDirty = true;
+				}
 			}
 
 			if (Mixer->WeakEntries.IsEmpty())
 			{
 				Mixer->EvaluationProgram = nullptr;
+
+				if (bIsBusTarget)
+				{
+					GetOrCreateBusTopology(MixerKey.BoundObjectKey).bDirty = true;
+				}
 
 				if (Mixer->MixerEntityID)
 				{
