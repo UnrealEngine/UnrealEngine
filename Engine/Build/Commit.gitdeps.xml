@@ -110672,6 +110672,7 @@
     <File Name="Engine/Source/Programs/VerseCLR/TestPackage/EmptyProject/EmptyProject.vproject" Hash="fd95dd228f987dea7323f7ebee3293c13cddbd2b" />
     <File Name="Engine/Source/Programs/VerseCLR/TestPackage/VRCTest/VRCTest.vproject" Hash="59bef2ada986943456ad97a21e182b173f40c27d" />
     <File Name="Engine/Source/Programs/VerseCLR/TestPackage/VRCTestVM/VRCTestVM.vproject" Hash="ff8369ac8651c733423f75cf7e576adc68a3b875" />
+    <File Name="Engine/Source/Programs/VerseCmd/.clang-format" Hash="86fbabfbc8bb706056c74f8a736941da715ed960" />
     <File Name="Engine/Source/Programs/VerseTestScriptCmd/.clang-format" Hash="e0c7c774ae8b322515e61335393d990847e4dfcd" />
     <File Name="Engine/Source/Programs/WebTestsServerPy/.ubtignore" Hash="da39a3ee5e6b4b0d3255bfef95601890afd80709" />
     <File Name="Engine/Source/Programs/WebTestsServerPy/db.sqlite3" Hash="9b90b752b73cbed4c40aa555d2d1971e1e8c4a8d" />
