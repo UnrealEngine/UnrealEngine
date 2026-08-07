@@ -116,17 +116,17 @@ public:
 		return NumResources > 0u;
 	}
 
-	TMap<uint32, uint32> GetAndClearModifiedResources()
+	UE_INTERNAL TMap<uint32, uint32> GetAndClearModifiedResources()
 	{
 		return MoveTemp(ModifiedResources);
 	}
 
-	TSet<uint32> GetAndClearModifiedRayTracingResources()
+	UE_INTERNAL TSet<uint32> GetAndClearModifiedRayTracingResources()
 	{
 		return MoveTemp(ModifiedRayTracingResources);
 	}
 
-	void GetAndClearModifiedPages(TSet<FPageInfo>& OutInstalledPages, TSet<FPageInfo>& OutUninstalledPages)
+	UE_INTERNAL void GetAndClearModifiedPages(TSet<FPageInfo>& OutInstalledPages, TSet<FPageInfo>& OutUninstalledPages)
 	{
 		OutInstalledPages = MoveTemp(InstalledPages);
 		OutUninstalledPages = MoveTemp(UninstalledPages);
@@ -135,8 +135,8 @@ public:
 	ENGINE_API void	PrefetchResource(const FResources* Resource, uint32 NumFramesUntilRender);
 	ENGINE_API void RequestNanitePages(TArray<uint32>&& InRequestStream);
 
-	ENGINE_API void ProcessModifiedClasStatus(FRDGBuilder& GraphBuilder, TConstArrayView<uint32> ResidentGPUPageIndices, TConstArrayView<uint32> EvictedGPUPageIndices);
-	ENGINE_API void UninstallAllClas(FRDGBuilder& GraphBuilder);
+	UE_INTERNAL ENGINE_API void ProcessModifiedClasStatus(FRDGBuilder& GraphBuilder, TConstArrayView<uint32> ResidentGPUPageIndices);
+	UE_INTERNAL ENGINE_API void UninstallAllClas(FRDGBuilder& GraphBuilder);
 
 #if WITH_EDITOR
 	ENGINE_API uint64		GetRequestRecordBuffer(TMap<uint64, uint32>& OutRequestData);

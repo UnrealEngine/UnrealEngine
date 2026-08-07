@@ -2243,6 +2243,25 @@ namespace Nanite
 
 		// Drop all per-page CLAS state and requeue every tracked page for a fresh add + CLAS build.
 
+		FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GetShaderPlatform());
+
+		if (CLASAllocatorBuffer != nullptr)
+		{
+			FRDGBufferRef CLASAllocatorBufferRDG = GraphBuilder.RegisterExternalBuffer(CLASAllocatorBuffer);
+			FRDGBufferUAVRef CLASAllocatorBufferUAV = GraphBuilder.CreateUAV(CLASAllocatorBufferRDG);
+
+			FNaniteRayTracingResetAllocatorCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FNaniteRayTracingResetAllocatorCS::FParameters>();
+			PassParameters->RWAllocator = CLASAllocatorBufferUAV;
+			PassParameters->NumBlocks = CLASPoolNumBlocks;
+
+			FNaniteRayTracingResetAllocatorCS::FPermutationDomain PermutationVector;
+
+			auto ComputeShader = ShaderMap->GetShader<FNaniteRayTracingResetAllocatorCS>(PermutationVector);
+			FIntVector GroupCount = FComputeShaderUtils::GetGroupCountWrapped(CLASPoolNumBlocks, FNaniteRayTracingResetAllocatorCS::ThreadGroupSize);
+
+			FComputeShaderUtils::AddPass(GraphBuilder, RDG_EVENT_NAME("NaniteRayTracing::ResetCLASAllocator"), ComputeShader, PassParameters, GroupCount);
+		}
+
 		if (!PageDataMap.IsEmpty())
 		{
 			Nanite::GStreamingManager.UninstallAllClas(GraphBuilder);
@@ -2330,26 +2349,8 @@ namespace Nanite
 				BufferDesc.Usage = EBufferUsageFlags(BufferDesc.Usage | BUF_SourceCopy);
 				AllocatePooledBuffer(BufferDesc, CLASAllocatorBuffer, TEXT("NaniteRayTracing.CLASAllocator"));
 			}
-
-			{
-				FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GetShaderPlatform());
-
-				FRDGBufferRef CLASAllocatorBufferRDG = GraphBuilder.RegisterExternalBuffer(CLASAllocatorBuffer);
-				FRDGBufferUAVRef CLASAllocatorBufferUAV = GraphBuilder.CreateUAV(CLASAllocatorBufferRDG);
-
-				FNaniteRayTracingResetAllocatorCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FNaniteRayTracingResetAllocatorCS::FParameters>();
-				PassParameters->RWAllocator = CLASAllocatorBufferUAV;
-				PassParameters->NumBlocks = CLASPoolNumBlocks;
-
-				FNaniteRayTracingResetAllocatorCS::FPermutationDomain PermutationVector;
-
-				auto ComputeShader = ShaderMap->GetShader<FNaniteRayTracingResetAllocatorCS>(PermutationVector);
-				FIntVector GroupCount = FComputeShaderUtils::GetGroupCountWrapped(CLASPoolNumBlocks, FNaniteRayTracingResetAllocatorCS::ThreadGroupSize);
-
-				FComputeShaderUtils::AddPass(GraphBuilder, RDG_EVENT_NAME("NaniteRayTracing::ResetCLASAllocator"), ComputeShader, PassParameters, GroupCount);
-
-				ResetPageState(GraphBuilder);
-			}
+			
+			ResetPageState(GraphBuilder);
 
 			SET_MEMORY_STAT(STAT_NaniteRayTracingCLASBufferSize, CLASBuffer->GetSize());
 		}
@@ -2657,6 +2658,9 @@ namespace Nanite
 
 			for (const FPageInfo& PageInfo : Pages)
 			{
+				const uint32 GeometryId = ResourceToRayTracingIdMap.FindChecked(PageInfo.RuntimeResourceID);
+				const FInternalData& Data = *Geometries[GeometryId];
+
 				for (uint32 ClusterIndex = 0; ClusterIndex < PageInfo.NumClusters; ++ClusterIndex)
 				{
 					FClusterStreamOutRequest& Request = StreamOutUploadData[StreamOutIndex];
@@ -2665,14 +2669,7 @@ namespace Nanite
 					Request.VertexBufferOffset = StreamOutIndex * NANITE_MAX_CLUSTER_VERTICES * 3 * sizeof(float);
 					Request.IndexBufferOffset = StreamOutIndex * NANITE_MAX_CLUSTER_TRIANGLES * 3 * sizeof(uint32);
 					Request.GeometryIndexAndFlagsBufferOffset = StreamOutIndex * NANITE_MAX_CLUSTER_TRIANGLES * sizeof(uint32);
-					Request.SegmentMappingOffset = INDEX_NONE;
-
-					const uint32* GeometryId = ResourceToRayTracingIdMap.Find(PageInfo.RuntimeResourceID);
-					if (GeometryId != nullptr)
-					{
-						FInternalData& Data = *Geometries[*GeometryId];
-						Request.SegmentMappingOffset = Data.SegmentMappingOffset;
-					}
+					Request.SegmentMappingOffset = Data.SegmentMappingOffset;
 
 					++StreamOutIndex;
 				}
@@ -2936,13 +2933,13 @@ namespace Nanite
 
 			for (const FPageInfo& PageInfo : PagesPendingRemove)
 			{
-				FPageData& PageData = PageDataMap.FindChecked(PageInfo.GPUPageIndex);
+				const FPageData& PageData = PageDataMap.FindChecked(PageInfo.GPUPageIndex);
 				check(PageData.NumClusters == PageInfo.NumClusters);
 
 				FFreeClustersRequest& Request = UploadData[Index];
 				Request.GPUPageIndex = PageInfo.GPUPageIndex;
 
-				NumUninstalledClusters += PageInfo.NumClusters;
+				NumUninstalledClusters += PageData.NumClusters;
 
 				++Index;
 			}
@@ -3080,52 +3077,55 @@ namespace Nanite
 
 			for (auto It = PagesPendingCLASBuild.CreateIterator(); It; ++It)
 			{
-				if (ResourceToRayTracingIdMap.Contains(It->RuntimeResourceID))
+				if (!ResourceToRayTracingIdMap.Contains(It->RuntimeResourceID))
 				{
-					const FPageInfo PageInfo = *It;
-
-					FPageData& PageData = PageDataMap.FindChecked(PageInfo.GPUPageIndex);
-
-					// CLAS builds are only dispatched when we are able to reserve enough blocks in the CLAS pool to reduce the likelihood of building CLAS and then failing to allocate space for them.
-					// Pages whose block count doesn't fit are deferred for retry next frame when space frees up.
-					// We reserve enough space for the estimated number of blocks based on the results of previous CLAS builds.
-
-					const uint32 EstimatedNumBlocks = PageData.NumRequiredBlocks > 0 ? PageData.NumRequiredBlocks : GetEstimatedNumBlocksForClusters(PageInfo.NumClusters);
-
-					if (EstimatedNumBlocks > CLASPoolNumBlocks)
-					{
-						// The estimate can never fit the pool, so no amount of waiting admits this page.
-						// Dispatch it and let the GPU allocator pack it for real rather than deferring it forever.
-						if (EstimatedNumBlocks > EstimatedPageBlocksHighWaterMark)
-						{
-							UE_LOGF(LogRenderer, Warning,
-								"Nanite Ray Tracing page %u requires up to %u CLAS blocks but the pool only holds %u. Increase r.RayTracing.Nanite.CLASBufferSize.",
-								PageInfo.GPUPageIndex, EstimatedNumBlocks, CLASPoolNumBlocks);
-
-							EstimatedPageBlocksHighWaterMark = EstimatedNumBlocks;
-						}
-					}
-					else if (CLASNumReservedBlocksInFlight + EstimatedNumBlocks > NumFreeBlocks)
-					{
-						// Not enough estimated room this update. The page stays in PagesPendingCLASBuild.
-						++NumPagesDeferredForCLASBudget;
-						MaxDeferredPageBlocks = FMath::Max(MaxDeferredPageBlocks, EstimatedNumBlocks);
-
-						if (PageData.NumRequiredBlocks == 0)
-						{
-							// only add to CLASNumDeferredClusters if not already included in CLASNumRequiredBlocks
-							CLASNumDeferredClusters += PageInfo.NumClusters;
-						}
-						continue;
-					}
-
-					check(PageData.NumReservedBlocks == 0);
-					PageData.NumReservedBlocks = EstimatedNumBlocks;
-					CLASNumReservedBlocksInFlight += EstimatedNumBlocks;
-
-					PagesToBuild.Add(PageInfo);
-					It.RemoveCurrent();
+					continue;
 				}
+
+				const FPageInfo PageInfo = *It;
+
+				FPageData& PageData = PageDataMap.FindChecked(PageInfo.GPUPageIndex);
+				check(PageData.NumClusters == PageInfo.NumClusters);
+
+				// CLAS builds are only dispatched when we are able to reserve enough blocks in the CLAS pool to reduce the likelihood of building CLAS and then failing to allocate space for them.
+				// Pages whose block count doesn't fit are deferred for retry next frame when space frees up.
+				// We reserve enough space for the estimated number of blocks based on the results of previous CLAS builds.
+
+				const uint32 EstimatedNumBlocks = PageData.NumRequiredBlocks > 0 ? PageData.NumRequiredBlocks : GetEstimatedNumBlocksForClusters(PageData.NumClusters);
+
+				if (EstimatedNumBlocks > CLASPoolNumBlocks)
+				{
+					// The estimate can never fit the pool, so no amount of waiting admits this page.
+					// Dispatch it and let the GPU allocator pack it for real rather than deferring it forever.
+					if (EstimatedNumBlocks > EstimatedPageBlocksHighWaterMark)
+					{
+						UE_LOGF(LogRenderer, Warning,
+							"Nanite Ray Tracing page %u requires up to %u CLAS blocks but the pool only holds %u. Increase r.RayTracing.Nanite.CLASBufferSize.",
+							PageInfo.GPUPageIndex, EstimatedNumBlocks, CLASPoolNumBlocks);
+
+						EstimatedPageBlocksHighWaterMark = EstimatedNumBlocks;
+					}
+				}
+				else if (CLASNumReservedBlocksInFlight + EstimatedNumBlocks > NumFreeBlocks)
+				{
+					// Not enough estimated room this update. The page stays in PagesPendingCLASBuild.
+					++NumPagesDeferredForCLASBudget;
+					MaxDeferredPageBlocks = FMath::Max(MaxDeferredPageBlocks, EstimatedNumBlocks);
+
+					if (PageData.NumRequiredBlocks == 0)
+					{
+						// only add to CLASNumDeferredClusters if not already included in CLASNumRequiredBlocks
+						CLASNumDeferredClusters += PageData.NumClusters;
+					}
+					continue;
+				}
+
+				check(PageData.NumReservedBlocks == 0);
+				PageData.NumReservedBlocks = EstimatedNumBlocks;
+				CLASNumReservedBlocksInFlight += EstimatedNumBlocks;
+
+				PagesToBuild.Add(PageInfo);
+				It.RemoveCurrent();
 
 				if ((uint32)PagesToBuild.Num() >= BatchSize)
 				{
@@ -3290,7 +3290,7 @@ namespace Nanite
 
 		if (!GPUPagesWithClasResident.IsEmpty())
 		{
-			Nanite::GStreamingManager.ProcessModifiedClasStatus(GraphBuilder, GPUPagesWithClasResident, {});
+			Nanite::GStreamingManager.ProcessModifiedClasStatus(GraphBuilder, GPUPagesWithClasResident);
 		}
 
 		if (bAnyPageAllocationReadbackConsumed)

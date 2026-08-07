@@ -1370,27 +1370,10 @@ void FStreamingManager::VerifyFixupState()
 	}
 }
 
-void FStreamingManager::ProcessModifiedClasStatus(FRDGBuilder& GraphBuilder, TConstArrayView<uint32> ResidentGPUPageIndices, TConstArrayView<uint32> EvictedGPUPageIndices)
+void FStreamingManager::ProcessModifiedClasStatus(FRDGBuilder& GraphBuilder, TConstArrayView<uint32> ResidentGPUPageIndices)
 {
 	check(IsInRenderingThread());
-	check(!AsyncState.bUpdateActive);	// Must be called outside the BeginAsyncUpdate/EndAsyncUpdate window
-
-	for (uint32 GPUPageIndex : EvictedGPUPageIndices)
-	{
-		if (GPUPageIndex < MaxStreamingPages)
-		{
-			FResidentPage& ResidentPage = ResidentPages[GPUPageIndex];
-			check(ResidentPage.bClasResident);
-			ResidentPage.bClasResident = false;
-		}
-		else
-		{
-			const uint32 RootPageIndex = GPUPageIndex - MaxStreamingPages;
-			FRootPageInfo& RootPageInfo = RootPageInfos[RootPageIndex];
-			check(RootPageInfo.bClasResident);
-			RootPageInfo.bClasResident = false;
-		}
-	}
+	check(!AsyncState.bUpdateActive);
 
 	// Phase 1: mark CLAS-resident and queue for (possibly deferred) ray tracing installation.
 	// We can't activate inline because CLAS completions arrive in GPU order, with no guarantee a parent page is processed before its children.
