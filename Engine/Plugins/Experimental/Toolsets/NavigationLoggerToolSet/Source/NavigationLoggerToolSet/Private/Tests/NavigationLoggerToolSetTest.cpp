@@ -17,7 +17,7 @@ bool FNavLoggerToolSetRegistersTest::RunTest(const FString&)
 }
 #endif
 
-#if WITH_SLATE_DEBUGGING
+#if WITH_SLATE_DEBUGGING && WITH_DEV_AUTOMATION_TESTS
 #include "SlateNavigationRecorder.h"
 #include "Debugging/SlateDebugging.h"
 #include "Widgets/Input/SButton.h"
