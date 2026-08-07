@@ -85,6 +85,9 @@ struct FProgramBuildFilter
 	// When set, the conversion task writes the pre-conversion animation-space root here
 	TSharedPtr<FTransform> CaptureAnimSpaceRoot;
 
+	// When set, the conversion task writes the accumulated/initial-root transform here
+	TSharedPtr<FTransform> CaptureAnimSpaceAccumulated;
+
 	// When true, the program pushes its own reference (bind) base before the
 	// first layer, so it resolves to a self-contained pose without consuming a
 	// base from the stack. Used for bus-target mixers whose programs run inline
@@ -445,6 +448,10 @@ static TSharedPtr<UE::UAF::FEvaluationProgram> BuildProgramFromEntries(
 			{
 				SpaceTask->CaptureAnimSpaceRoot = Filter.CaptureAnimSpaceRoot;
 			}
+			if (Filter.CaptureAnimSpaceAccumulated && SpaceTask.IsSet())
+			{
+				SpaceTask->CaptureAnimSpaceAccumulated = Filter.CaptureAnimSpaceAccumulated;
+			}
 
 			if (SpaceTask.IsSet())
 			{
@@ -651,6 +658,10 @@ static TSharedPtr<UE::UAF::FEvaluationProgram> BuildProgramFromEntries(
 				if (Filter.CaptureAnimSpaceRoot)
 				{
 					SpaceTask->CaptureAnimSpaceRoot = Filter.CaptureAnimSpaceRoot;
+				}
+				if (Filter.CaptureAnimSpaceAccumulated)
+				{
+					SpaceTask->CaptureAnimSpaceAccumulated = Filter.CaptureAnimSpaceAccumulated;
 				}
 				Program->AppendTask(MoveTemp(SpaceTask.GetValue()));
 			}
@@ -1265,6 +1276,7 @@ namespace UE::MovieScene
 				BuildFilter.MaxPriority = BakeTarget->Filter.MaxPriority;
 				BuildFilter.bSkipRootMotionConversion = BakeTarget->Filter.bSkipRootMotionConversion;
 				BuildFilter.CaptureAnimSpaceRoot = BakeTarget->Filter.CaptureAnimSpaceRoot;
+				BuildFilter.CaptureAnimSpaceAccumulated = BakeTarget->Filter.CaptureAnimSpaceAccumulated;
 			}
 
 			// Build program from entries. Gap entries (null EvalTask) are naturally

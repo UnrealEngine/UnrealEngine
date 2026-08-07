@@ -61,6 +61,12 @@ struct FOffsetDragState
 	// Snapshot the current offset channel values at a given time
 	void SnapshotFromDecoration(UMovieSceneRootMotionSettingsDecoration* Decoration, FFrameTime Time);
 
+	// Accumulate a world-space gizmo delta into the running offset, inverting the rotation
+	// the evaluator applies to the offset on its way to world space: the mesh component
+	// rotation, then (world space only) the actor rotation, then the accumulated/initial-root
+	// rotation the offset is keyed relative to. Rotation is authored in world axes for both spaces.
+	void AccumulateWorldDelta(const FVector& WorldDrag, const FRotator& WorldRot, const FTransform& ComponentTransform, const FQuat& ActorRotation, const FQuat& AccumulatedRotation, bool bWorldSpace);
+
 	FVector GetCurrentLocationOffset() const { return DragStartLocationOffset + AccumulatedLocalDrag; }
 	FRotator GetCurrentRotationOffset() const { return DragStartRotationOffset + AccumulatedLocalRot; }
 };
@@ -132,6 +138,16 @@ public:
 		FFrameNumber KeyTime,
 		const bool bShouldAutoKey);
 
+	// The actor-space rotation the evaluator applies to a mesh's root motion, used to map
+	// a world-space gizmo drag into a world-space offset. Reads the live root motion data
+	// so it matches evaluation; falls back to the actor root component's rotation.
+	static FQuat GetRootMotionActorRotation(ISequencer* Sequencer, USkeletalMeshComponent* MeshComp);
+
+	// Rotation of the accumulated/initial-root transform the section's offset is keyed
+	// relative to, from the last cached pose evaluation. Identity if the section has no
+	// cached pose. Used alongside GetRootMotionActorRotation to map a world drag to the offset.
+	FQuat GetCachedAnimSpaceAccumulatedRotation(UMovieSceneSection* Section) const;
+
 private:
 	bool IsSomethingSelected() const;
 	bool IsTrailKeySelected() const;
@@ -163,6 +179,7 @@ private:
 		TArray<FTransform> WorldBoneTransforms;
 		TArray<int32> ParentBoneIndices;
 		FVector RootBoneLocation = FVector::ZeroVector;
+		FTransform AnimSpaceAccumulatedTransform = FTransform::Identity;
 	};
 
 	// Evaluate or retrieve the cached skeleton pose for a section

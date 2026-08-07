@@ -207,18 +207,7 @@ namespace UE::MovieScene
 	// expected on bone[0]. No-op when the destination keeps the root in world space.
 	static FTransform ConvertRootAttributeToComponentSpace(const FTransform& InAttributeValue, const FMovieSceneMixerRootMotionComponentData& InRootMotionData)
 	{
-		if (!InRootMotionData.bComponentSpaceRoot)
-		{
-			return InAttributeValue;
-		}
-
-		FTransform Result = InAttributeValue * InRootMotionData.ActorTransform.Inverse();
-		TOptional<FQuat> InverseMeshToActorRotation = InRootMotionData.GetInverseMeshToActorRotation();
-		if (InverseMeshToActorRotation.IsSet())
-		{
-			Result.SetTranslation(InverseMeshToActorRotation.GetValue().Inverse() * Result.GetTranslation());
-		}
-		return Result;
+		return InRootMotionData.ConvertWorldSpaceRootToComponentSpace(InAttributeValue);
 	}
 
 } // namespace UE::MovieScene
@@ -229,6 +218,22 @@ TOptional<FQuat> FMovieSceneMixerRootMotionComponentData::GetInverseMeshToActorR
 {
 	UE::TReadScopeLock ScopeLock(RootMotionLock);
 	return InverseMeshToActorRotation;
+}
+
+FTransform FMovieSceneMixerRootMotionComponentData::ConvertWorldSpaceRootToComponentSpace(const FTransform& InWorldSpaceRoot) const
+{
+	if (!bComponentSpaceRoot)
+	{
+		return InWorldSpaceRoot;
+	}
+
+	FTransform Result = InWorldSpaceRoot * ActorTransform.Inverse();
+	const TOptional<FQuat> InverseMeshRotation = GetInverseMeshToActorRotation();
+	if (InverseMeshRotation.IsSet())
+	{
+		Result.SetTranslation(InverseMeshRotation.GetValue().Inverse() * Result.GetTranslation());
+	}
+	return Result;
 }
 
 void FMovieSceneMixerRootMotionComponentData::Initialize()
@@ -334,6 +339,10 @@ void FAnimNextConvertRootMotionToWorldSpaceTask::Execute(UE::UAF::FEvaluationVM&
 	{
 		*CaptureAnimSpaceRoot = FTransform::Identity;
 	}
+	if (CaptureAnimSpaceAccumulated)
+	{
+		*CaptureAnimSpaceAccumulated = FTransform::Identity;
+	}
 
 	if (VM.GetActiveNamedSet())
 	{
@@ -390,6 +399,10 @@ void FAnimNextConvertRootMotionToWorldSpaceTask::Execute(UE::UAF::FEvaluationVM&
 	if (CaptureAnimSpaceRoot)
 	{
 		*CaptureAnimSpaceRoot = RelativeTransform;
+	}
+	if (CaptureAnimSpaceAccumulated)
+	{
+		*CaptureAnimSpaceAccumulated = AnimSpaceAccumulatedTransform;
 	}
 
 	if (RootMotionData && EnumHasAnyFlags(Conversions, ESpaceConversions::ComponentToActorRotation))
