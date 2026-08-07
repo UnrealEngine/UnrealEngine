@@ -490,7 +490,7 @@ namespace uba
 
 		virtual bool AllowDetach() const override
 		{
-			return true;
+			return false;
 		}
 
 		virtual bool IsOutputFile(StringView fileName, StringView systemTemp) const override
