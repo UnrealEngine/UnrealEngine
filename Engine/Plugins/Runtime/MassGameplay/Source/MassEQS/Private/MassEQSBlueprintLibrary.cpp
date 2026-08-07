@@ -89,7 +89,7 @@ bool UMassEQSBlueprintLibrary::ContainsEntity(const TArray<FMassEnvQueryEntityIn
 	return false;
 }
 
-TArray<FMassEnvQueryEntityInfoBlueprintWrapper> UMassEQSBlueprintLibrary::GetEnviromentQueryResultAsEntityInfo(const UEnvQueryInstanceBlueprintWrapper* QueryInstance)
+TArray<FMassEnvQueryEntityInfoBlueprintWrapper> UMassEQSBlueprintLibrary::GetEnvironmentQueryResultAsEntityInfo(const UEnvQueryInstanceBlueprintWrapper* QueryInstance)
 {
 	check(QueryInstance);
 

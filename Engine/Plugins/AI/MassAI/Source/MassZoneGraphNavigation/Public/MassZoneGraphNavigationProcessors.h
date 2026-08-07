@@ -2,9 +2,9 @@
 
 #pragma once
 
-#include "MassProcessor.h"
-#include "MassObserverProcessor.h"
-#include "MassEntityQuery.h"
+#include "Mass/Processor.h"
+#include "Mass/ObserverProcessor.h"
+#include "Mass/EntityQuery.h"
 #include "MassZoneGraphNavigationProcessors.generated.h"
 
 #define UE_API MASSZONEGRAPHNAVIGATION_API

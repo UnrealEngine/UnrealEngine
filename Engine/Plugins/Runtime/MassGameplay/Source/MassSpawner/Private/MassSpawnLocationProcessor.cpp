@@ -2,8 +2,8 @@
 
 #include "MassSpawnLocationProcessor.h"
 #include "MassCommonFragments.h"
-#include "MassEntityManager.h"
-#include "MassExecutionContext.h"
+#include "Mass/EntityManager.h"
+#include "Mass/ExecutionContext.h"
 #include "MassSpawnerTypes.h"
 #include "MassCommonUtils.h"
 #include "Engine/World.h"

@@ -3,7 +3,7 @@
 #pragma once
 
 #include "Mass/EntityHandle.h"
-#include "MassEntityView.h"
+#include "Mass/EntityView.h"
 #include "StructUtils/StructView.h"
 #include "Containers/ArrayView.h"
 #include "UObject/ObjectPtr.h"

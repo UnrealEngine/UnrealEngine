@@ -5,7 +5,7 @@
 #include "Mass/EntityFragments.h"
 #include "MassMovementFragments.h"
 #include "MassRepresentationFragments.h"
-#include "MassExecutionContext.h"
+#include "Mass/ExecutionContext.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MassNetClientMovementProcessor)
 

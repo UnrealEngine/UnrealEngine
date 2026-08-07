@@ -3,7 +3,7 @@
 #pragma once
 
 #include "InterfaceInstance.h"
-#include "MassProcessor.h"
+#include "Mass/Processor.h"
 #include "UAF/UAFAssetData.h"
 #include "IEntityModifierImplInterface.h"
 #include "IEntitySkeletonModifierImplInterface.h"

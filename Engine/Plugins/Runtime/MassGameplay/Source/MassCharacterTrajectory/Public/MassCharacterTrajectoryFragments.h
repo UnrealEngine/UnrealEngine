@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "MassEntityTypes.h"
+#include "Mass/ArchetypeCompositionTypes.h"
 #include "Animation/TrajectoryTypes.h"
 #include "MassCharacterTrajectoryFragments.generated.h"
 

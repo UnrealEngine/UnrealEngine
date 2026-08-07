@@ -2,8 +2,8 @@
 
 #include "Translators/MassCapsuleComponentTranslators.h"
 #include "MassCommonTypes.h"
-#include "MassEntityManager.h"
-#include "MassExecutionContext.h"
+#include "Mass/EntityManager.h"
+#include "Mass/ExecutionContext.h"
 #include "Components/CapsuleComponent.h"
 
 

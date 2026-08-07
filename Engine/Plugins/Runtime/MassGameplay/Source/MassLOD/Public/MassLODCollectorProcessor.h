@@ -2,9 +2,9 @@
 
 #pragma once
 
-#include "MassProcessor.h"
+#include "Mass/Processor.h"
 #include "MassLODCollector.h"
-#include "MassEntityQuery.h"
+#include "Mass/EntityQuery.h"
 #include "MassLODCollectorProcessor.generated.h"
 
 

@@ -2,16 +2,16 @@
 
 #pragma once
 
-#include "MassProcessor.h"
-#include "MassObserverProcessor.h"
+#include "Mass/Processor.h"
+#include "Mass/ObserverProcessor.h"
 #include "MassSubsystemBase.h"
 #include "Subsystems/EngineSubsystem.h"
 #include "Subsystems/GameInstanceSubsystem.h"
 #include "Subsystems/LocalPlayerSubsystem.h"
 #include "Mass/ExternalSubsystemTraits.h"
 #include "MassSystem.h"
-#include "MassExecutor.h"
-#include "MassProcessingContext.h"
+#include "Mass/Executor.h"
+#include "Mass/ProcessingContext.h"
 #include "MassProcessingPhaseManager.h"
 #include "MassEntityLLTTypes.h"
 

@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "MassProcessingTypes.h"
+#include "Mass/ProcessingTypes.h"
 #include "IMassDebuggerModule.h"
 #include "Features/IModularFeatures.h"
 

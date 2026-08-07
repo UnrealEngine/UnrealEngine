@@ -2,7 +2,7 @@
 
 #pragma once 
 
-#include "MassProcessingTypes.h"
+#include "Mass/ProcessingTypes.h"
 #include "MassEntityTraitBase.generated.h"
 
 struct FMassEntityTemplateBuildContext;

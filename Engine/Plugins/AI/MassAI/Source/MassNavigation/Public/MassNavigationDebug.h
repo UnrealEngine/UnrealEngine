@@ -3,9 +3,10 @@
 #pragma once
 
 #include "MassCommonTypes.h"
+#include "MassDebuggerWorld.h"
 
 #if WITH_MASSGAMEPLAY_DEBUG
-#include "MassDebugLogging.h"
+#include "Mass/DebugLogging.h"
 #include "Mass/EntityHandle.h"
 
 struct FMassExecutionContext;

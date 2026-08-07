@@ -1,12 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MassArchetypeData.h"
-#include "MassEntityManager.h"
+#include "Mass/EntityManager.h"
 #include "MassEntityTestTypes.h"
-#include "MassExecutionContext.h"
+#include "Mass/ExecutionContext.h"
 #include "Algo/RandomShuffle.h"
-#include "MassExecutor.h"
-#include "MassProcessingContext.h"
+#include "Mass/Executor.h"
+#include "Mass/ProcessingContext.h"
 #include "Algo/Compare.h"
 #include "Algo/RemoveIf.h"
 

@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "MassEntityTypes.h"
+#include "Mass/ArchetypeCompositionTypes.h"
 #include "EntityCommonFragments.generated.h"
 
 namespace verse {

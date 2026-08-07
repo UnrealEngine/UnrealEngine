@@ -1,10 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MassZoneGraphAnnotationFragments.h"
-#include "MassEntityManager.h"
-#include "MassExecutionContext.h"
+#include "Mass/EntityManager.h"
+#include "Mass/ExecutionContext.h"
 #include "MassSimulationLOD.h"
-#include "MassDebugger.h"
+#include "Mass/Debugger.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MassZoneGraphAnnotationFragments)
 

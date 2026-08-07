@@ -3,7 +3,7 @@
 #include "Translators/MassSceneComponentLocationTranslator.h"
 #include "MassCommonTypes.h"
 #include "Components/SceneComponent.h"
-#include "MassExecutionContext.h"
+#include "Mass/ExecutionContext.h"
 
 //----------------------------------------------------------------------//
 //  UMassSceneComponentLocationToMassTranslator

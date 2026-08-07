@@ -4,7 +4,7 @@
 #include "MassCommonTypes.h"
 #include "MassActorTypes.h"
 #include "Engine/World.h"
-#include "MassEntityManager.h"
+#include "Mass/EntityManager.h"
 #include "MassEntitySubsystem.h"
 #include "MassSimulationSubsystem.h"
 #include "VisualLogger/VisualLogger.h"

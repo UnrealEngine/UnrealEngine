@@ -3,8 +3,8 @@
 #include "MassEntityLLTFixture.h"
 #include "MassEntityLLTProcessors.h"
 #include "MassEntityLLTTypes.h"
-#include "MassExecutionContext.h"
-#include "MassObserverProcessor.h"
+#include "Mass/ExecutionContext.h"
+#include "Mass/ObserverProcessor.h"
 
 #include "TestHarness.h"
 

@@ -4,7 +4,7 @@
 
 #include "Mass/EntityHandle.h"
 #include "MassCoreConcepts.h"
-#include "MassEntityTypes.h"
+#include "Mass/ArchetypeCompositionTypes.h"
 #include "StructUtils/InstancedStruct.h"
 #include "StructUtils/StructView.h"
 

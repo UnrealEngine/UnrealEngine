@@ -1,9 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MassReplicationPathHandlers.h"
-#include "MassEntityQuery.h"
+#include "Mass/EntityQuery.h"
 #include "MassCommonFragments.h"
-#include "MassExecutionContext.h"
+#include "Mass/ExecutionContext.h"
 #include "MassSimulationSubsystem.h"
 #include "MassZoneGraphNavigationUtils.h"
 #include "ZoneGraphSubsystem.h"

@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "MassEntityTypes.h"
+#include "Mass/ArchetypeCompositionTypes.h"
 #include "MassStateTreeTypes.h"
 #include "MassLookAtFragments.h"
 #include "MassLookAtTask.generated.h"

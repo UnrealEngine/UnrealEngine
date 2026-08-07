@@ -6,8 +6,8 @@
 #include "DataStorage/Handles.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "Containers/Map.h"
-#include "MassEntityRelations.h"
-#include "MassRelationManager.h"
+#include "Mass/EntityRelations.h"
+#include "Mass/RelationManager.h"
 #include "UObject/StrongObjectPtr.h"
 
 struct FMassEntityManager;

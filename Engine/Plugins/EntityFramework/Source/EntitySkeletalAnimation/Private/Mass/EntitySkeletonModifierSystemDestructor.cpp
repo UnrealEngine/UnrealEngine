@@ -3,7 +3,7 @@
 #include "Mass/EntitySkeletonModifierSystemDestructor.h"
 
 #include "Mass/EntitySkeletonModifierSystemFragment.h"
-#include "MassExecutionContext.h"
+#include "Mass/ExecutionContext.h"
 #include "Module/SystemReference.h"
 
 UEntitySkeletonModifierSystemDestructor::UEntitySkeletonModifierSystemDestructor(const FObjectInitializer& ObjectInitializer)

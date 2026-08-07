@@ -4,11 +4,11 @@
 
 #include "ISystemOutputAdapter.h"
 #include "Mass/EntityElementTypes.h"
-#include "MassProcessor.h"
+#include "Mass/Processor.h"
 #include "MeshEntityComponentImpl.h"
 #include "SkinnedMeshSceneProxyDesc.h"
 #include "Components/ComponentInterfaces.h"
-#include "MassEntityQuery.h"
+#include "Mass/EntityQuery.h"
 #include "Module/UAFWeakSystemReference.h"
 
 #include "MeshEntityComponentImpl_Skinned.generated.h"

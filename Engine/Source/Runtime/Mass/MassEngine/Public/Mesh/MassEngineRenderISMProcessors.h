@@ -3,9 +3,9 @@
 #pragma once
 
 #include "Mesh/MassEngineRenderStaticMeshProcessors.h"
-#include "MassObserverProcessor.h"
+#include "Mass/ObserverProcessor.h"
 #include "MassSignalProcessorBase.h"
-#include "MassArchetypeTypes.h"
+#include "Mass/ArchetypeTypes.h"
 
 #include "MassEngineRenderISMProcessors.generated.h"
 

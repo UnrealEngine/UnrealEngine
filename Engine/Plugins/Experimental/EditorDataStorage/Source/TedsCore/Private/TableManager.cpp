@@ -7,9 +7,9 @@
 #include "DynamicColumnGenerator.h"
 #include "EditorDataStorageSettings.h"
 #include "Elements/Framework/TypedElementQueryContract.h"
-#include "MassEntityManager.h"
-#include "MassEntityRelations.h"
-#include "MassEntityTypes.h"
+#include "Mass/EntityManager.h"
+#include "Mass/EntityRelations.h"
+#include "Mass/ArchetypeCompositionTypes.h"
 #include "TypedElementUtils.h"
 
 namespace UE::Editor::DataStorage

@@ -15,8 +15,8 @@
 #include "StaticMeshResources.h"
 
 #include "MassActorSubsystem.h"
-#include "MassCommands.h"
-#include "MassExecutionContext.h"
+#include "Mass/Commands.h"
+#include "Mass/ExecutionContext.h"
 #include "MassLODSubsystem.h"
 #include "MassLODTypes.h"
 #include "MassRepresentationFragments.h"
@@ -203,7 +203,7 @@ void UInstancedActorsStationaryLODBatchProcessor::Execute(FMassEntityManager& En
 		{
 			// we can end up with "nearly zero" location in two cases:
 			// 1. player's pawn or camera is actually at that location
-			// 2. the player hasn't really started yet so there's no pawn and the camera is in its inital location
+			// 2. the player hasn't really started yet so there's no pawn and the camera is in its initial location
 			// We need to filter out the latter. 
 			// Note that we rely on UMassSubsystem::bUsePlayerPawnLocationInsteadOfCamera being true here. Without it there's no 
 			// reliable way to differentiate the cases - this property is checked in UInstancedActorsSubsystem::Initialize

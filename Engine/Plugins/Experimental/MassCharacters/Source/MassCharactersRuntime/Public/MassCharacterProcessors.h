@@ -3,9 +3,9 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "MassObserverProcessor.h"
-#include "MassProcessor.h"
-#include "MassEntityQuery.h"
+#include "Mass/ObserverProcessor.h"
+#include "Mass/Processor.h"
+#include "Mass/EntityQuery.h"
 #include "MassCharacterProcessors.generated.h"
 
 #define UE_API MASSCHARACTERSRUNTIME_API

@@ -16,7 +16,7 @@
 #include "Engine/Engine.h"
 #include "Engine/Level.h"
 #include "EngineUtils.h"
-#include "MassEntityTypes.h"
+#include "Mass/ArchetypeCompositionTypes.h"
 #include "MassEntitySubsystem.h"
 #include "Misc/ArchiveMD5.h"
 #include "Misc/ReverseIterate.h"

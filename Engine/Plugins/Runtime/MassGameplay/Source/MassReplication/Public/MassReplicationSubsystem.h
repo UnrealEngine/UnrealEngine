@@ -3,7 +3,7 @@
 #pragma once
 
 #include "MassCommonTypes.h"
-#include "MassEntityTypes.h"
+#include "Mass/ArchetypeCompositionTypes.h"
 #include "MassReplicationTypes.h"
 #include "MassSubsystemBase.h"
 #include "Mass/ExternalSubsystemTraits.h"

@@ -2,8 +2,8 @@
 
 #pragma once
 
-#include "MassObserverProcessor.h"
-#include "MassEntityQuery.h"
+#include "Mass/ObserverProcessor.h"
+#include "Mass/EntityQuery.h"
 #include "MassNetworkIDFragmentInitializer.generated.h"
 
 /**

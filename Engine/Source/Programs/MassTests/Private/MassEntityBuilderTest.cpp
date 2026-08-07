@@ -4,11 +4,11 @@
 #include "MassEntityLLTProcessors.h"
 #include "MassEntityLLTTypes.h"
 
-#include "MassEntityBuilder.h"
-#include "MassEntityManager.h"
-#include "MassExecutionContext.h"
-#include "MassExecutor.h"
-#include "MassProcessingContext.h"
+#include "Mass/EntityBuilder.h"
+#include "Mass/EntityManager.h"
+#include "Mass/ExecutionContext.h"
+#include "Mass/Executor.h"
+#include "Mass/ProcessingContext.h"
 
 #include "TestHarness.h"
 #include "TestMacros/Assertions.h"

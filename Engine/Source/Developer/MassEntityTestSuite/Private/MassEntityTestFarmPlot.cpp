@@ -3,9 +3,9 @@
 #include "MassEntityTestFarmPlot.h"
 #include "Components/HierarchicalInstancedStaticMeshComponent.h"
 #include "Engine/CollisionProfile.h"
-#include "MassExecutor.h"
-#include "MassExecutionContext.h"
-#include "MassProcessingContext.h"
+#include "Mass/Executor.h"
+#include "Mass/ExecutionContext.h"
+#include "Mass/ProcessingContext.h"
 
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MassEntityTestFarmPlot)

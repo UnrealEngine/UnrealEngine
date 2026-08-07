@@ -2,12 +2,12 @@
 
 #pragma once
 
-#include "MassProcessor.h"
-#include "MassEntityManager.h"
+#include "Mass/Processor.h"
+#include "Mass/EntityManager.h"
 #include "MassSignalTypes.h"
 #include "Containers/StaticArray.h"
 #include "Misc/TransactionallySafeRWLock.h"
-#include "MassEntityQuery.h"
+#include "Mass/EntityQuery.h"
 #include "MassSignalProcessorBase.generated.h"
 
 #define UE_API MASSSIGNALS_API

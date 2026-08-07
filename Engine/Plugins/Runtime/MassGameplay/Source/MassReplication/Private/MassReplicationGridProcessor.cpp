@@ -5,7 +5,7 @@
 #include "MassReplicationTypes.h"
 #include "MassReplicationFragments.h"
 #include "MassCommonFragments.h"
-#include "MassExecutionContext.h"
+#include "Mass/ExecutionContext.h"
 #include "Engine/World.h"
 
 //----------------------------------------------------------------------//

@@ -8,16 +8,16 @@
 #include "Delegates/Delegate.h"
 #include "MassEntitySubsystem.h"
 #include "MassActorSpawnerSubsystem.h"
-#include "MassCommandBuffer.h"
-#include "MassCommands.h"
-#include "MassEntityView.h"
+#include "Mass/CommandBuffer.h"
+#include "Mass/Commands.h"
+#include "Mass/EntityView.h"
 #include "MassRepresentationTypes.h"
 #include "MassCommonFragments.h"
 #include "MassRepresentationSubsystem.h"
 #include "MassRepresentationFragments.h"
 #include "MassRepresentationProcessor.h"
 #include "MassStationaryISMSwitcherProcessor.h"
-#include "MassDebugger.h"
+#include "Mass/Debugger.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(InstancedActorsRepresentationActorManagement)
 

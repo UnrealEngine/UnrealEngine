@@ -5,7 +5,7 @@
 #include "MassLookAtFragments.h"
 #include "MassCommonFragments.h"
 #include "MassEntityTemplateRegistry.h"
-#include "MassEntityView.h"
+#include "Mass/EntityView.h"
 #include "MassLookAtSettings.h"
 #include "Components/CapsuleComponent.h"
 

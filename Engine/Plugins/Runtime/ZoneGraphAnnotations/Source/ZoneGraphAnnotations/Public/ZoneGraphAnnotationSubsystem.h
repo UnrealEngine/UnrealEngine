@@ -10,7 +10,7 @@
 #include "Subsystems/WorldSubsystem.h"
 #include "Mass/ExternalSubsystemTraits.h"
 #include "MassSystem.h"
-#include "MassTypeManager.h"
+#include "Mass/TypeManager.h"
 #include "ZoneGraphAnnotationSubsystem.generated.h"
 
 #define UE_API ZONEGRAPHANNOTATIONS_API

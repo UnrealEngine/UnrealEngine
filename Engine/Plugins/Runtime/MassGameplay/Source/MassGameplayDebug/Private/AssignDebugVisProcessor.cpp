@@ -5,14 +5,14 @@
 #if WITH_EDITORONLY_DATA
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AssignDebugVisProcessor)
 
-#include "MassEntityTypes.h"
+#include "Mass/ArchetypeCompositionTypes.h"
 #include "MassGameplayDebugTypes.h"
 
 #if WITH_MASSGAMEPLAY_DEBUG
 #include "Mass/EntityFragments.h"
 #include "MassDebugVisualizationComponent.h"
 #include "MassDebuggerSubsystem.h"
-#include "MassExecutionContext.h"
+#include "Mass/ExecutionContext.h"
 #include "Engine/World.h"
 #endif // WITH_MASSGAMEPLAY_DEBUG
 

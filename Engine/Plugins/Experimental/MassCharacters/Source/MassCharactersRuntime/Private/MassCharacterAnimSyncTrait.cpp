@@ -3,7 +3,7 @@
 #include "MassCharacterAnimSyncTrait.h"
 
 #include "MassEntityTemplateRegistry.h"
-#include "MassEntityUtils.h"
+#include "Mass/EntityUtils.h"
 #include "MassWorldUtils.h"
 #include "MassRepresentationFragments.h"
 

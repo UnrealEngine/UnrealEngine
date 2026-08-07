@@ -4,7 +4,7 @@
 
 #include "InstanceData/InstanceDataHelpers.h"
 #include "InstancedStaticMeshComponentHelper.h"
-#include "MassEntityManager.h"
+#include "Mass/EntityManager.h"
 #include "Mesh/MassEngineMeshFragments.h"
 #include "NaniteSceneProxy.h"
 #include "RenderingThread.h"

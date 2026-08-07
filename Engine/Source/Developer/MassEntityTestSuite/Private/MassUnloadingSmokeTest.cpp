@@ -1,9 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AITestsCommon.h"
-#include "MassEntityTypes.h"
-#include "MassProcessor.h"
-#include "MassObserverProcessor.h"
+#include "Mass/ArchetypeCompositionTypes.h"
+#include "Mass/Processor.h"
+#include "Mass/ObserverProcessor.h"
 #include "MassUnloadingTestUtils.h"
 #include "Modules/ModuleManager.h"
 #include "UObject/Class.h"

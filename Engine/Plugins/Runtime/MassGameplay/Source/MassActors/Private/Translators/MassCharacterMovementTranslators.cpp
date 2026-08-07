@@ -4,9 +4,9 @@
 #include "Logging/LogMacros.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "VisualLogger/VisualLogger.h"
-#include "MassEntityManager.h"
+#include "Mass/EntityManager.h"
 #include "MassCommonTypes.h"
-#include "MassExecutionContext.h"
+#include "Mass/ExecutionContext.h"
 #include "MassMovementFragments.h"
 #include "MassSpawnerTypes.h"
 

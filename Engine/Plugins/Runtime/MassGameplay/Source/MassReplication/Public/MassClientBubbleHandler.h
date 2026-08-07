@@ -12,8 +12,8 @@
 #include "MassReplicationTemplates.h"
 #include "Engine/World.h"
 #include "MassEntityTemplate.h"
-#include "MassEntityView.h"
-#include "MassEntityQuery.h"
+#include "Mass/EntityView.h"
+#include "Mass/EntityQuery.h"
 #include "MassClientBubbleHandlerInterface.h"
 
 #include "MassClientBubbleHandler.generated.h"

@@ -2,8 +2,8 @@
 
 #include "MassSubsystemAccess.h"
 #include "MassEntityHooks.h"
-#include "MassEntityManager.h"
-#include "MassTypeManager.h"
+#include "Mass/EntityManager.h"
+#include "Mass/TypeManager.h"
 
 
 namespace UE::Mass::Private

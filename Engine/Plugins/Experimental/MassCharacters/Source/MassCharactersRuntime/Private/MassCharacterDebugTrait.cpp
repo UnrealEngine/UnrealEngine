@@ -3,7 +3,7 @@
 #include "MassCharacterDebugTrait.h"
 
 #include "MassEntityTemplateRegistry.h"
-#include "MassEntityUtils.h"
+#include "Mass/EntityUtils.h"
 #include "MassWorldUtils.h"
 
 void UMassCharacterDebugVisualizationTrait::BuildTemplate(FMassEntityTemplateBuildContext& BuildContext, const UWorld& World) const

@@ -3,7 +3,7 @@
 #pragma once
 
 #include "Subsystems/WorldSubsystem.h"
-#include "MassTypeManager.h"
+#include "Mass/TypeManager.h"
 #include "MassSystem.h"
 #include "Subsystems/SubsystemCollection.h"
 #include "MassCoreConcepts.h"

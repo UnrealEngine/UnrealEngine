@@ -2,7 +2,7 @@
 
 #include "SMassArchetype.h"
 #include "MassDebuggerModel.h"
-#include "MassEntityTypes.h"
+#include "Mass/ArchetypeCompositionTypes.h"
 #include "SMassBitSet.h"
 #include "SMassEntitiesList.h"
 #include "Widgets/Text/SRichTextBlock.h"

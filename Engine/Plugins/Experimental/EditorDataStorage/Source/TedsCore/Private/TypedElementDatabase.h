@@ -4,7 +4,7 @@
 
 #include "Containers/Map.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
-#include "MassArchetypeTypes.h"
+#include "Mass/ArchetypeTypes.h"
 #include "Misc/TVariant.h"
 #include "Processors/QueryCapabilityImplementationForwarder.h"
 #include "Templates/SharedPointer.h"

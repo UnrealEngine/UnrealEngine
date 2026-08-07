@@ -9,7 +9,7 @@
 
 #include "AnimationRuntime.h"
 #include "EntityMassHelper.h"
-#include "MassExecutionContext.h"
+#include "Mass/ExecutionContext.h"
 #include "MeshComponentHelper.h"
 #include "MeshEntityComponent.h"
 #include "MassEngineTypes.h"

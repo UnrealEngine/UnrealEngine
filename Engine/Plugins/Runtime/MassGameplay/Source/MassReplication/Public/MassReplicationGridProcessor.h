@@ -2,9 +2,9 @@
 
 #pragma once
 
-#include "MassProcessor.h"
-#include "MassEntityQuery.h"
-#include "MassObserverProcessor.h"
+#include "Mass/Processor.h"
+#include "Mass/EntityQuery.h"
+#include "Mass/ObserverProcessor.h"
 #include "MassReplicationGridProcessor.generated.h"
 
 #define UE_API MASSREPLICATION_API

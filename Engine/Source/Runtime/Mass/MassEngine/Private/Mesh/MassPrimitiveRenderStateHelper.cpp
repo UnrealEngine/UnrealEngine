@@ -4,7 +4,7 @@
 
 #include "Elements/Framework/TypedElementHandle.h"
 #include "Mass/EntityFragments.h"
-#include "MassEntityManager.h"
+#include "Mass/EntityManager.h"
 #include "Mesh/MassDestroyRenderStateContext.h"
 #include "Mesh/MassEngineMeshFragments.h"
 #include "PrimitiveComponentHelper.h"

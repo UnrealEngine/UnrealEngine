@@ -6,8 +6,8 @@
 #include "InstanceDataTypes.h"
 #include "Iris/ReplicationSystem/NetRefHandle.h"
 #include "MassCharacterTypes.h"
-#include "MassEntityQuery.h"
-#include "MassProcessor.h"
+#include "Mass/EntityQuery.h"
+#include "Mass/Processor.h"
 #include "MassSkinnedMeshRepresentationTypes.h"
 
 #include "MassCharacterFragments.generated.h"

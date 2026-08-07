@@ -9,7 +9,7 @@
 #include "MoverMassTranslators.h"
 #include "GameFramework/Actor.h"
 #include "VisualLogger/VisualLogger.h"
-#include "MassEntityView.h"
+#include "Mass/EntityView.h"
 
 namespace UE::Mass::Mover::Private
 {

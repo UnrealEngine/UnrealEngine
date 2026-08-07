@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "MassProcessingTypes.h"
+#include "Mass/ProcessingTypes.h"
 #include "SequentialID.h"
 #include "MassCommonTypes.generated.h"
 

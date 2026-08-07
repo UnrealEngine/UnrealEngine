@@ -5,7 +5,7 @@
 #include "Editor.h"
 #include "Engine/World.h"
 #include "Kismet/KismetSystemLibrary.h"
-#include "MassDebugger.h"
+#include "Mass/Debugger.h"
 #include "MassEntityConfigAsset.h"
 #include "MassEntityTemplateRegistry.h"
 #include "MassEntityTraitBase.h"

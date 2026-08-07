@@ -8,7 +8,7 @@
 #include "MassNavigationFragments.h"
 #include "MassNavMeshNavigationFragments.h"
 #include "Avoidance/MassAvoidanceFragments.h"
-#include "MassDebugger.h"
+#include "Mass/Debugger.h"
 #include "VisualLogger/VisualLogger.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MassNavMeshNavigationBoundaryProcessor)

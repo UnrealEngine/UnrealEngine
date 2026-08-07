@@ -2,7 +2,7 @@
 
 #include "MassEntityLLTFixture.h"
 #include "Mass/TypeBitSetBuilder.h"
-#include "MassBitSetRegistry.h"
+#include "Mass/BitSetRegistry.h"
 
 
 UE_DISABLE_OPTIMIZATION_SHIP

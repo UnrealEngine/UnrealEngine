@@ -12,7 +12,7 @@
 #include "GameFramework/Actor.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "VisualLogger/VisualLogger.h"
-#include "MassEntityView.h"
+#include "Mass/EntityView.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MassAgentTraits)
 

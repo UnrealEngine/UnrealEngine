@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "MassProcessor.h"
+#include "Mass/Processor.h"
 #include "MassEnvQueryProcessorBase.generated.h"
 
 #define UE_API MASSEQS_API

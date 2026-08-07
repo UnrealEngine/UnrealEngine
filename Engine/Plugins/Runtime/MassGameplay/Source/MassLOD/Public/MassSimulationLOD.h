@@ -2,12 +2,12 @@
 
 #pragma once
 
-#include "MassProcessor.h"
+#include "Mass/Processor.h"
 #include "MassLODCollector.h"
 #include "MassLODCalculator.h"
 #include "MassLODTickRateController.h"
 #include "MassLODLogic.h"
-#include "MassEntityTypes.h"
+#include "Mass/ArchetypeCompositionTypes.h"
 #include "MassLODFragments.h"
 #include "MassSimulationLOD.generated.h"
 

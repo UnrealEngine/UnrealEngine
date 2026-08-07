@@ -3,7 +3,7 @@
 #pragma once
 
 #include "Mass/EntityHandle.h"
-#include "MassEntityTypes.h"
+#include "Mass/ArchetypeCompositionTypes.h"
 #include "Engine/ActorInstanceHandle.h"
 #include "MassCommonFragments.h"
 #include "Misc/MTAccessDetector.h"

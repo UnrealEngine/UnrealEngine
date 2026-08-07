@@ -2,8 +2,8 @@
 
 #pragma once
 
-#include "MassProcessor.h"
-#include "MassEntityQuery.h"
+#include "Mass/Processor.h"
+#include "Mass/EntityQuery.h"
 #include "EntityModifierRelevancyProcessor.generated.h"
 
 /** Processor responsible for tracking modifier relevancy */

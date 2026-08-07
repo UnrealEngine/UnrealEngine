@@ -2,10 +2,10 @@
 
 #include "MassWorldUtils.h"
 #include "MassEntityHooks.h"
-#include "MassEntityUtils.h"
-#include "MassEntityManager.h"
+#include "Mass/EntityUtils.h"
+#include "Mass/EntityManager.h"
 #include "MassEntitySubsystem.h"
-#include "MassTypeManager.h"
+#include "Mass/TypeManager.h"
 #include "Engine/EngineBaseTypes.h"
 #include "Engine/World.h"
 #if WITH_EDITOR
@@ -114,16 +114,30 @@ namespace Private
 	{
 		return DetermineProcessorExecutionFlags(Owner ? Owner->GetWorld() : nullptr, ExecutionFlagsOverride);
 	}
+
+#if WITH_MASSENTITY_DEBUG
+	FString DebugGetOwnerNetModeDescription(const UObject* Owner)
+	{
+		const UWorld* World = Owner ? Owner->GetWorld() : nullptr;
+		return World ? ToString(World->GetNetMode()) : FString(TEXT("None"));
+	}
+#endif // WITH_MASSENTITY_DEBUG
 } // namespace Private
 
 void BindWorldUtilsHooks()
 {
 	DetermineOwnerExecutionFlagsHook.store(&UE::Mass::Utils::Private::DetermineOwnerExecutionFlags, std::memory_order_release);
+#if WITH_MASSENTITY_DEBUG
+	DebugGetOwnerNetModeDescriptionHook.store(&UE::Mass::Utils::Private::DebugGetOwnerNetModeDescription, std::memory_order_release);
+#endif // WITH_MASSENTITY_DEBUG
 }
 
 void UnbindWorldUtilsHooks()
 {
 	DetermineOwnerExecutionFlagsHook.store(nullptr, std::memory_order_release);
+#if WITH_MASSENTITY_DEBUG
+	DebugGetOwnerNetModeDescriptionHook.store(nullptr, std::memory_order_release);
+#endif // WITH_MASSENTITY_DEBUG
 }
 
 } // namespace UE::Mass::Utils

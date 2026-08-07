@@ -2,9 +2,9 @@
 
 #pragma once
 
-#include "MassEntityQuery.h"
-#include "MassObserverProcessor.h"
-#include "MassProcessor.h"
+#include "Mass/EntityQuery.h"
+#include "Mass/ObserverProcessor.h"
+#include "Mass/Processor.h"
 #include "MassPhysicsProcessors.generated.h"
 
 struct FMassEntityManager;

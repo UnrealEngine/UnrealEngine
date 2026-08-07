@@ -4,9 +4,9 @@
 #include "GameFramework/Actor.h"
 #include "Misc/AutomationTest.h"
 #include "Tests/AutomationCommon.h"
-#include "MassProcessor.h"
-#include "MassEntityTypes.h"
-#include "MassEntityQuery.h"
+#include "Mass/Processor.h"
+#include "Mass/ArchetypeCompositionTypes.h"
+#include "Mass/EntityQuery.h"
 #include "EngineRuntimeTests.generated.h"
 
 #define UE_API RUNTIMETESTS_API

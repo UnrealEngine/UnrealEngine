@@ -3,9 +3,9 @@
 #include "MassEntityTemplate.h"
 #include "MassCommonTypes.h"
 #include "VisualLogger/VisualLoggerTypes.h"
-#include "MassDebugger.h"
+#include "Mass/Debugger.h"
 #include "Algo/Find.h"
-#include "MassEntityBuilder.h"
+#include "Mass/EntityBuilder.h"
 
 //----------------------------------------------------------------------//
 //  FMassEntityTemplateID

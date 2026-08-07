@@ -7,7 +7,7 @@
 #include "EntityModifiersUtils.h"
 #include "ExecutionEngine.h"
 #include "IEntityModifierImplInterface.h"
-#include "MassExecutionContext.h"
+#include "Mass/ExecutionContext.h"
 #include "SimulationEntity.h"
 #include "VerseModifierStack.h"
 #include "Mass/MassUtils.h"

@@ -1,13 +1,14 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MassDistanceLODProcessor.h"
+#include "MassDebuggerWorld.h"
 #include "MassRepresentationDebug.h"
-#include "MassExecutionContext.h"
+#include "Mass/ExecutionContext.h"
 #include "MassCommonFragments.h"
-#include "MassDebugger.h"
+#include "Mass/Debugger.h"
 #include "MassLODFragments.h"
 #include "MassLODTypes.h"
-#include "MassEntityQuery.h"
+#include "Mass/EntityQuery.h"
 #include "MassRepresentationFragments.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MassDistanceLODProcessor)

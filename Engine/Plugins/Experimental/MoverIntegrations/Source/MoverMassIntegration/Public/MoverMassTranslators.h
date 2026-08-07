@@ -4,8 +4,8 @@
 
 #include "MassCommonFragments.h"
 #include "MassTranslator.h"
-#include "MassEntityQuery.h"
-#include "MassObserverProcessor.h"
+#include "Mass/EntityQuery.h"
+#include "Mass/ObserverProcessor.h"
 #include "MoverMassTranslators.generated.h"
 
 class UNavMoverComponent;

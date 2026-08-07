@@ -6,7 +6,7 @@
 #include "EnvironmentQuery/EnvQueryTypes.h"
 #include "Items/EnvQueryItemType_MassEntityHandle.h"
 
-#include "MassEntityTypes.h"
+#include "Mass/ArchetypeCompositionTypes.h"
 
 FMassEnvQueryEntityInfo FMassEQSUtils::GetItemAsEntityInfo(const FEnvQueryInstance& QueryInstance, int32 Index)
 {

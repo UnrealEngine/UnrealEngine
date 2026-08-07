@@ -1,12 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "MassEntityManager.h"
+#include "Mass/EntityManager.h"
 #include "MassEntityLLTFixture.h"
 #include "MassEntityLLTTypes.h"
-#include "MassEntityView.h"
-#include "MassExecutionContext.h"
+#include "Mass/EntityView.h"
+#include "Mass/ExecutionContext.h"
 #include "Algo/RandomShuffle.h"
-#include "MassCommandBuffer.h"
+#include "Mass/CommandBuffer.h"
 
 #include "TestHarness.h"
 

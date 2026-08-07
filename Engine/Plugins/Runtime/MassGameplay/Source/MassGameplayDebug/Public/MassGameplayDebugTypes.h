@@ -6,7 +6,7 @@
 #include "Logging/LogMacros.h"
 #include "Engine/DataTable.h"
 #include "Mass/EntityHandle.h"
-#include "MassEntityTypes.h"
+#include "Mass/ArchetypeCompositionTypes.h"
 #include "MassCommonTypes.h"
 #include "MassGameplayDebugTypes.generated.h"
 

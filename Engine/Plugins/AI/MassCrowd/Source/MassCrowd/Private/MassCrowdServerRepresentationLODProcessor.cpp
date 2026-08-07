@@ -1,13 +1,14 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MassCrowdServerRepresentationLODProcessor.h"
+#include "MassDebuggerWorld.h"
 #include "MassCommonTypes.h"
 #include "MassCommonFragments.h"
 #include "MassCrowdFragments.h"
-#include "MassDebugger.h"
-#include "MassExecutionContext.h"
+#include "Mass/Debugger.h"
+#include "Mass/ExecutionContext.h"
 #include "MassRepresentationFragments.h"
-#include "MassEntityManager.h"
+#include "Mass/EntityManager.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MassCrowdServerRepresentationLODProcessor)
 

@@ -1,7 +1,7 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MassStateTreeSchema.h"
-#include "MassEntityTypes.h"
+#include "Mass/ArchetypeCompositionTypes.h"
 #include "MassStateTreeDependency.h"
 #include "MassStateTreeTypes.h"
 #include "StateTree.h"
