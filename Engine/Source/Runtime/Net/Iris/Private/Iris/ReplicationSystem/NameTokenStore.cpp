@@ -56,10 +56,22 @@ FNetTokenDataStore::FNetTokenStoreKey FNameTokenStore::GetOrCreateTokenStoreKey(
 		}
 	}
 
+	// StoredFNames is indexed by StoreKey, so appending to it must be atomic with the key allocation done by GetNextNetTokenStoreKey()
+	UE_IRIS_PARALLEL_EXPR(FScopedNetTokenStoreAccess ScopeAccess(&TokenStore));
+
+	// Take the NameTokenStoreMutex once here to cover both the Find and Add operations
+	UE_IRIS_PARALLEL_EXPR(UE::TRWScopeLock FNameWriteLock(NameTokenStoreMutex, SLT_Write));
+
+	// Another thread may have created the key while we were not holding any lock.
+	if (const FNetTokenStoreKey* ExistingKey = FNameToKey.Find(Name))
+	{
+		return *ExistingKey;
+	}
+
+	// Need to create a key and cache the name
 	const FNetTokenStoreKey NewKey = GetNextNetTokenStoreKey();
 	if (NewKey.IsValid())
 	{
-		UE_IRIS_PARALLEL_EXPR(UE::TRWScopeLock FNameWriteLock(NameTokenStoreMutex, SLT_Write));
 		StoredFNames.Add(Name);
 		FNameToKey.Add(Name, NewKey);
 
