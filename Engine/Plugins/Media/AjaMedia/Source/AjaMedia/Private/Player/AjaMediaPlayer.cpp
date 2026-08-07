@@ -488,8 +488,12 @@ bool FAjaMediaPlayer::OnInputFrameReceived(const AJA::AJAInputFrameData& InInput
 		}
 
 		DecodedTimecode = FAja::ConvertAJATimecode2Timecode(InInputFrame.Timecode, VideoFrameRate);
-		DecodedTimecodeF2 = DecodedTimecode;
-		++DecodedTimecodeF2->Frames;
+
+		// One VideoFrameRate tick on, derived through the frame number rather than ++Frames so the last
+		// frame of a second rolls over; matches FBobDeinterlacer's fallback derivation. A tick is one field
+		// only for a truly interlaced standard; a segmented-frame standard reports a frame rate and still
+		// reaches the deinterlacer (same limitation as the TODO in BlackmagicMediaPlayer.cpp).
+		DecodedTimecodeF2 = FTimecode::FromFrameNumber(DecodedTimecode->ToFrameNumber(VideoFrameRate) + 1, VideoFrameRate, DecodedTimecode->bDropFrameFormat);
 
 		const FFrameNumber ConvertedFrameNumber = DecodedTimecode.GetValue().ToFrameNumber(VideoFrameRate);
 		const double NumberOfSeconds = ConvertedFrameNumber.Value * VideoFrameRate.AsInterval();
@@ -721,6 +725,8 @@ bool FAjaMediaPlayer::OnInputFrameReceived(const AJA::AJAInputFrameData& InInput
 						bAddedSynchronizedSamples = TimeStep->GetSynchronizationState() == ECustomTimeStepSynchronizationState::Synchronized;
 					}
 
+					// Same second-field timecode the field-2 ancillary sample carries, keeping bob's second
+					// sample in line with the ancillary stream; only consumed when StaggerFrames is on.
 					UE::MediaIOCore::FVideoFrame FrameInfo
 					{
 						InVideoFrame.VideoBuffer,
@@ -732,7 +738,8 @@ bool FAjaMediaPlayer::OnInputFrameReceived(const AJA::AJAInputFrameData& InInput
 						DecodedTime,
 						VideoFrameRate,
 						DecodedTimecode,
-						AjaColorSettings
+						AjaColorSettings,
+						DecodedTimecodeF2
 					};
 
 					const TArray<TSharedRef<FMediaIOCoreTextureSampleBase>> DeinterlacedSamples = Deinterlace(FrameInfo);
