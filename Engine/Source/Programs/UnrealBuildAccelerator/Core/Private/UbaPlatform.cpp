@@ -721,6 +721,11 @@ namespace uba
 		SIGSEGV,
 		//SIGTERM 
 	};
+	#if PLATFORM_LINUX
+	static bool g_crashDiagnostics; // UBA_CRASH_DIAG
+	static bool g_coreOnCrash; // UBA_CORE_ON_CRASH
+	#endif
+
 	static void segfault_sigaction(int signal, siginfo_t* info, void* ucontext_v)
 	{
 		// Recursion guard: the first-level path eventually calls UbaAssert, which acquires
@@ -751,56 +756,61 @@ namespace uba
 
 		const char* desc = signal == SIGSEGV ? "ERROR: Segmentation fault" : "ERROR: Unhandled signal";
 
-		#if 0//PLATFORM_LINUX
-		ucontext_t* uc = (ucontext_t*)ucontext_v;
-		void* rip = uc ? (void*)uc->uc_mcontext.gregs[REG_RIP] : nullptr;
-		void* fault_addr = info ? info->si_addr : nullptr;
-		int pid = (int)getpid();
-		int sicode = info ? info->si_code : 0;
-
-		// JVM NPE-style faults look the same as real NULL-derefs from si_info; only post-mortem can distinguish.
-		bool skipLog = false;
-
-		// Per-pid file: detoured children may have stderr redirected away by the parent shell.
-		char path[64];
-		int n = snprintf(path, sizeof(path), "/tmp/uba_crash.%d.log", pid);
-		(void)n;
-		int fd = skipLog ? -1 : open(path, O_WRONLY | O_CREAT | O_APPEND, 0644);
-		if (fd >= 0)
+		#if PLATFORM_LINUX
+		if (g_crashDiagnostics) // UBA_CRASH_DIAG - log fault address, rip, si_code and maps; the callstack alone can't tell which mapping a wild access landed in
 		{
+			ucontext_t* uc = (ucontext_t*)ucontext_v;
+			void* rip = uc ? (void*)uc->uc_mcontext.gregs[REG_RIP] : nullptr;
+			void* fault_addr = info ? info->si_addr : nullptr;
+			int pid = (int)getpid();
+			int sicode = info ? info->si_code : 0;
+
 			char buf[512];
-			int blen = snprintf(buf, sizeof(buf),
-				"[SIGNAL %d] pid=%d tid=%d rip=%p fault_addr=%p si_code=%d\n",
-				signal, pid, tid, rip, fault_addr, sicode);
-			(void)!write(fd, buf, blen);
-			void* frames[40];
-			int n2 = backtrace(frames, 40);
-			for (int i = 0; i < n2; ++i)
+			int blen = snprintf(buf, sizeof(buf), "\n[SIGNAL %d] pid=%d tid=%d rip=%p fault_addr=%p si_code=%d\n", signal, pid, tid, rip, fault_addr, sicode);
+			(void)!write(2, buf, blen);
+
+			// Per-pid file with maps so the fault address and frame addresses can be resolved post-mortem
+			// (ASLR makes raw addresses meaningless without them)
+			char path[64];
+			snprintf(path, sizeof(path), "/tmp/uba_crash.%d.log", pid);
+			int fd = open(path, O_WRONLY | O_CREAT | O_APPEND, 0644);
+			if (fd >= 0)
 			{
-				blen = snprintf(buf, sizeof(buf), "  #%d %p\n", i, frames[i]);
-				(void)!write(fd, buf, blen);
-			}
-			// Dump /proc/self/maps so frame addresses can be resolved post-mortem (ASLR makes
-			// raw addresses meaningless). 8 KB cap covers typical layouts.
-			(void)!write(fd, "[maps]\n", 7);
-			int mapsFd = open("/proc/self/maps", O_RDONLY);
-			if (mapsFd >= 0)
-			{
-				char mbuf[1024];
-				ssize_t r;
-				int written = 0;
-				while ((r = read(mapsFd, mbuf, sizeof(mbuf))) > 0 && written < 8192)
+				(void)!write(fd, buf + 1, blen - 1);
+				void* frames[40];
+				int n2 = backtrace(frames, 40);
+				for (int i = 0; i < n2; ++i)
 				{
-					(void)!write(fd, mbuf, (size_t)r);
-					written += (int)r;
+					blen = snprintf(buf, sizeof(buf), "  #%d %p\n", i, frames[i]);
+					(void)!write(fd, buf, blen);
 				}
-				close(mapsFd);
+				(void)!write(fd, "[maps]\n", 7);
+				int mapsFd = open("/proc/self/maps", O_RDONLY);
+				if (mapsFd >= 0)
+				{
+					char mbuf[1024];
+					ssize_t r;
+					int written = 0;
+					while ((r = read(mapsFd, mbuf, sizeof(mbuf))) > 0 && written < 256*1024)
+					{
+						(void)!write(fd, mbuf, (size_t)r);
+						written += (int)r;
+					}
+					close(mapsFd);
+				}
+				close(fd);
 			}
-			close(fd);
 		}
-		
-		fprintf(stderr, "\n[SIGNAL %d] tid=%d rip=%p fault_addr=%p si_code=%d\n", signal, tid, rip, fault_addr, sicode);
-		fflush(stderr);
+
+		if (g_coreOnCrash) // UBA_CORE_ON_CRASH - restore default action and return; the faulting instruction re-executes and the kernel writes a core with the exact fault context (needs ulimit -c / core_pattern set up)
+		{
+			struct sigaction dfl;
+			memset(&dfl, 0, sizeof(dfl));
+			dfl.sa_handler = SIG_DFL;
+			sigemptyset(&dfl.sa_mask);
+			sigaction(signal, &dfl, nullptr);
+			return;
+		}
 		#endif
 
 		// Pass the kernel-provided ucontext_t to UbaAssert. GetCallstack's RBP walker reads
@@ -816,6 +826,10 @@ namespace uba
 #if PLATFORM_WINDOWS
 		::AddVectoredExceptionHandler(TRUE, UbaExceptionHandler);
 #else
+		#if PLATFORM_LINUX
+		g_crashDiagnostics = getenv("UBA_CRASH_DIAG") != nullptr; // read here; getenv is not async-signal-safe inside the handler
+		g_coreOnCrash = getenv("UBA_CORE_ON_CRASH") != nullptr;
+		#endif
 		struct sigaction sa;
 		memset(&sa, 0, sizeof(struct sigaction));
 		sigemptyset(&sa.sa_mask);
