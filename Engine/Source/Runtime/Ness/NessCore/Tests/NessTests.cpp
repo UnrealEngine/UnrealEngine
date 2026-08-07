@@ -373,7 +373,7 @@ static void RoundtripText(
 
 	// Log text
 	auto Wide = StringCast<TCHAR>(TextView.GetData(), TextView.Len());
-	UE_LOGF(LogNessTests, Log, "Schemas with StableNames:\n%.*ls", Wide.Length(), Wide.Get());
+	UE_LOGF(LogNessTests, Verbose, "Schemas with StableNames:\n%.*ls", Wide.Length(), Wide.Get());
 
 	// Parse text
 	TArray64<uint8> Data;

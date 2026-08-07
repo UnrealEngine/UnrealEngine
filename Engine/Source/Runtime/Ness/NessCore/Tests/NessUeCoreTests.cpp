@@ -290,7 +290,7 @@ static void RoundtripText(const FBatchIds& BatchIds, TConstArrayView<FStructView
 
 	// Log yaml
 	auto Wide = StringCast<TCHAR>(YamlView.GetData(), YamlView.Len());
-	UE_LOGF(LogNessUeCoreTests, Log, "Schemas with %ls:\n%.*ls",
+	UE_LOGF(LogNessUeCoreTests, Verbose, "Schemas with %ls:\n%.*ls",
 		Format == ESchemaFormat::InMemoryNames ? TEXT("InMemoryNames") : TEXT("StableNames"),
 		Wide.Length(), Wide.Get());
 
@@ -335,7 +335,7 @@ static void PrintLoadStruct(const FBatchIds& BatchIds, FStructView StructView, i
 	}
 	FUtf8StringView YamlView = YamlString.ToView();
 	auto Wide = StringCast<TCHAR>(YamlView.GetData(), YamlView.Len());
-	UE_LOGF(LogNessUeCoreTests, Log, "LoadStruct %d:\n%.*ls", LoadIdx, Wide.Length(), Wide.Get());
+	UE_LOGF(LogNessUeCoreTests, Verbose, "LoadStruct %d:\n%.*ls", LoadIdx, Wide.Length(), Wide.Get());
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
