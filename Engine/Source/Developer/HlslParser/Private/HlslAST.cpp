@@ -1064,6 +1064,11 @@ namespace CrossCompiler
 
 		void FExpressionList::Write(FASTWriter& Writer) const
 		{
+			if (Prefix)
+			{
+				Prefix->Write(Writer);
+			}
+
 			switch (Type)
 			{
 			case EType::Braced:			Writer << TEXT("{"); break;

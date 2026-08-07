@@ -539,6 +539,13 @@ namespace CrossCompiler
 
 			EType Type = EType::FreeForm;
 
+			// Optional expression the list qualifies, written ahead of the list whatever its Type. Templated
+			// is the current user, keeping the callee of a templated call: the "Buffer.Load" of
+			// "Buffer.Load<float4>(Offset)".
+			// Not owned, matching FFunctionExpression::Callee; AST nodes are released together with the
+			// allocator that produced them.
+			FExpression* Prefix = nullptr;
+
 			virtual void Write(FASTWriter& Writer) const override;
 		};
 

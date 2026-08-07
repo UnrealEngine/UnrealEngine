@@ -2841,4 +2841,189 @@ float4 main() : SV_Target
 	TEST_TRUE(TEXT("Out parameter is handled"), ShaderCodeString.Contains(TEXT("res = INLINE_res")));
 }
 
+TEST_CASE_NAMED(FShaderParserTemplateArgumentListTest, "Shaders::Parser::TemplateArgumentList", "[EditorContext][EngineFilter]")
+{
+	// A type name after '<' only starts a template argument list when that list parses and is closed by '>'.
+	// Otherwise the '<' is a comparison operator, as in "Base < float3(0.5, 0.5, 0.5)".
+	FString ShaderCodeString(
+		TEXT(R"(
+ByteAddressBuffer Buff;
+float3 BlendOverlay(float3 Base, float3 Blend)
+{
+	const float3 ResultA = Base * Blend * 2.0;
+	const float3 ResultB = 1.0 - (1.0 - Base) * (1.0 - Blend) * 2.0;
+	const bool3 ChoicePerComponent = Base < float3(0.5, 0.5, 0.5);
+	const bool3 ChoicePerSwizzle = Base.rgb < float3(0.25, 0.25, 0.25);
+	const float4 Loaded = Buff.Load<float4>(0);
+	return select(ChoicePerComponent, ResultA, ResultB) * select(ChoicePerSwizzle, ResultA, ResultB) * Loaded.rgb;
+}
+)"));
+
+	FString Result;
+
+	CrossCompiler::FCompilerMessages CompilerMessages;
+	TArray<UE::HlslParser::FScopedDeclarations> ScopedDeclarations;
+	const bool bParsed = CrossCompiler::Parser::Parse(ShaderCodeString, TEXT("shader.hlsl"), CompilerMessages, ScopedDeclarations,
+		[&Result](CrossCompiler::FLinearAllocator* Allocator, CrossCompiler::TLinearArray<CrossCompiler::AST::FNode*>& ASTNodes)
+		{
+			GenerateShaderCode(ASTNodes, Result);
+		});
+
+	for (const CrossCompiler::FCompilerMessages::FMessage& Message : CompilerMessages.MessageList)
+	{
+		if (Message.bIsError)
+		{
+			ADD_ERROR(Message.Message);
+		}
+	}
+	TEST_TRUE(TEXT("Shader parsed"), bParsed);
+
+	TEST_TRUE(TEXT("Comparison against a type constructor is preserved"), Result.Contains(TEXT("Base < float3(0.5, 0.5, 0.5)")));
+	TEST_TRUE(TEXT("Comparison against a type constructor after a swizzle is preserved"), Result.Contains(TEXT("Base.rgb < float3(0.25, 0.25, 0.25)")));
+	TEST_TRUE(TEXT("Templated member function call is preserved"), Result.Contains(TEXT("Buff.Load<float4>(0)")));
+}
+
+TEST_CASE_NAMED(FShaderParserTemplateArgumentListDiagnosticsTest, "Shaders::Parser::TemplateArgumentListDiagnostics", "[EditorContext][EngineFilter]")
+{
+	// "NS" names a type, so the '<' is taken for a template argument list and the qualified name behind it is
+	// resolved. Once ParseGeneralType() has committed that far it describes what is wrong - here that "NS" is
+	// not a namespace - and that error is reported rather than being swallowed by rewinding to the '<'.
+	FString ShaderCodeString(
+		TEXT(R"(
+struct NS
+{
+	float X;
+};
+bool3 Compare(float3 Base)
+{
+	return Base < NS::Make(0.5);
+}
+)"));
+
+	CrossCompiler::FCompilerMessages CompilerMessages;
+	TArray<UE::HlslParser::FScopedDeclarations> ScopedDeclarations;
+	const bool bParsed = CrossCompiler::Parser::Parse(ShaderCodeString, TEXT("shader.hlsl"), CompilerMessages, ScopedDeclarations,
+		[](CrossCompiler::FLinearAllocator* Allocator, CrossCompiler::TLinearArray<CrossCompiler::AST::FNode*>& ASTNodes)
+		{
+		});
+
+	TEST_FALSE(TEXT("Unresolvable qualified name in a template argument list is rejected"), bParsed);
+
+	bool bReportedUnknownNamespace = false;
+	for (const CrossCompiler::FCompilerMessages::FMessage& Message : CompilerMessages.MessageList)
+	{
+		bReportedUnknownNamespace |= Message.bIsError && Message.Message.Contains(TEXT("Unknown namespace 'NS'"));
+	}
+	TEST_TRUE(TEXT("The reason the qualified name failed is reported"), bReportedUnknownNamespace);
+}
+
+TEST_CASE_NAMED(FShaderParserNamespacedTypeNameTest, "Shaders::Parser::NamespacedTypeName", "[EditorContext][EngineFilter]")
+{
+	// ParseGeneralType() builds the qualified name a segment at a time, so the type it resolves to has to
+	// include the trailing segment and not just the "NS::" prefix.
+	FString ShaderCodeString(
+		TEXT(R"(
+namespace NS
+{
+	struct MyType
+	{
+		float X;
+	};
+}
+float GetValue(NS::MyType In)
+{
+	return In.X;
+}
+)"));
+
+	FString Result;
+
+	CrossCompiler::FCompilerMessages CompilerMessages;
+	TArray<UE::HlslParser::FScopedDeclarations> ScopedDeclarations;
+	const bool bParsed = CrossCompiler::Parser::Parse(ShaderCodeString, TEXT("shader.hlsl"), CompilerMessages, ScopedDeclarations,
+		[&Result](CrossCompiler::FLinearAllocator* Allocator, CrossCompiler::TLinearArray<CrossCompiler::AST::FNode*>& ASTNodes)
+		{
+			GenerateShaderCode(ASTNodes, Result);
+		});
+
+	for (const CrossCompiler::FCompilerMessages::FMessage& Message : CompilerMessages.MessageList)
+	{
+		if (Message.bIsError)
+		{
+			ADD_ERROR(Message.Message);
+		}
+	}
+	TEST_TRUE(TEXT("Shader parsed"), bParsed);
+
+	TEST_TRUE(TEXT("Namespaced type name keeps its trailing segment"), Result.Contains(TEXT("NS::MyType In")));
+}
+
+TEST_CASE_NAMED(FShaderParserTruncatedTemplateArgumentListTest, "Shaders::Parser::TruncatedTemplateArgumentList", "[EditorContext][EngineFilter]")
+{
+	// Source that stops inside a would-be template argument list has to fail rather than run off the end of
+	// the token array, whether or not the '<' is the very last token.
+	const TCHAR* TruncatedShaders[] =
+	{
+		TEXT("ByteAddressBuffer Buff;\nfloat4 GetValue()\n{\n\treturn Buff.Load<"),
+		TEXT("ByteAddressBuffer Buff;\nfloat4 GetValue()\n{\n\treturn Buff.Load<float4"),
+		TEXT("ByteAddressBuffer Buff;\nfloat4 GetValue()\n{\n\treturn Buff.Load<float4,"),
+		TEXT("bool Compare(float3 Base)\n{\n\treturn Base <"),
+		TEXT("bool Compare(float3 Base)\n{\n\treturn Base < float3"),
+	};
+
+	for (const TCHAR* TruncatedShader : TruncatedShaders)
+	{
+		FString ShaderCodeString(TruncatedShader);
+
+		CrossCompiler::FCompilerMessages CompilerMessages;
+		TArray<UE::HlslParser::FScopedDeclarations> ScopedDeclarations;
+		const bool bParsed = CrossCompiler::Parser::Parse(ShaderCodeString, TEXT("shader.hlsl"), CompilerMessages, ScopedDeclarations,
+			[](CrossCompiler::FLinearAllocator* Allocator, CrossCompiler::TLinearArray<CrossCompiler::AST::FNode*>& ASTNodes)
+			{
+			});
+
+		TEST_FALSE(FString::Printf(TEXT("Truncated shader is rejected: %s"), TruncatedShader), bParsed);
+	}
+}
+
+TEST_CASE_NAMED(FShaderParserNamespacedTypeNameUnderscoreTest, "Shaders::Parser::NamespacedTypeNameUnderscore", "[EditorContext][EngineFilter]")
+{
+	// The lexer lets an identifier start with '_', so resolving a qualified name has to accept one too.
+	FString ShaderCodeString(
+		TEXT(R"(
+namespace NS
+{
+	struct _MyType
+	{
+		float X;
+	};
+}
+float GetValue(NS::_MyType In)
+{
+	return In.X;
+}
+)"));
+
+	FString Result;
+
+	CrossCompiler::FCompilerMessages CompilerMessages;
+	TArray<UE::HlslParser::FScopedDeclarations> ScopedDeclarations;
+	const bool bParsed = CrossCompiler::Parser::Parse(ShaderCodeString, TEXT("shader.hlsl"), CompilerMessages, ScopedDeclarations,
+		[&Result](CrossCompiler::FLinearAllocator* Allocator, CrossCompiler::TLinearArray<CrossCompiler::AST::FNode*>& ASTNodes)
+		{
+			GenerateShaderCode(ASTNodes, Result);
+		});
+
+	for (const CrossCompiler::FCompilerMessages::FMessage& Message : CompilerMessages.MessageList)
+	{
+		if (Message.bIsError)
+		{
+			ADD_ERROR(Message.Message);
+		}
+	}
+	TEST_TRUE(TEXT("Shader parsed"), bParsed);
+
+	TEST_TRUE(TEXT("Underscore-prefixed namespaced type name is resolved"), Result.Contains(TEXT("NS::_MyType In")));
+}
+
 #endif // WITH_LOW_LEVEL_TESTS

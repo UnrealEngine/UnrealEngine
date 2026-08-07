@@ -576,12 +576,19 @@ namespace CrossCompiler
 			if (Token && Token->Token == EHlslToken::Identifier && Token1 && Token1->Token == EHlslToken::ColonColon && Token2 && Token2->Token == EHlslToken::Identifier && SymbolScope)
 			{
 				auto* Namespace = SymbolScope->GetGlobalScope();
+
+				// The loop consumes each "Identifier ::" as it goes, so bailing out of it has to put those tokens
+				// back before falling through to the unqualified type parse below.
+				const uint32 QualifiedNameTokenIndex = Scanner.GetCurrentTokenIndex();
+
 				do
 				{
 					Token = Scanner.PeekToken();
-					check(Scanner.MatchToken(EHlslToken::Identifier));
+					// verify() rather than check(): the loop advances only through these, and check() drops its
+					// expression when DO_CHECK is off, which would leave the scanner parked on the same tokens.
+					verify(Scanner.MatchToken(EHlslToken::Identifier));
 					auto* OuterNamespace = Token;
-					check(Scanner.MatchToken(EHlslToken::ColonColon));
+					verify(Scanner.MatchToken(EHlslToken::ColonColon));
 					auto* InnerOrType = Scanner.PeekToken();
 					if (!InnerOrType)
 					{
@@ -592,7 +599,7 @@ namespace CrossCompiler
 					Namespace = Namespace->FindNamespace(*OuterNamespace->String);
 					if (!Namespace)
 					{
-						Scanner.SourceError(*FString::Printf(TEXT("Unknown namespace '%s'!"), *TypeString));
+						Scanner.SourceError(*FString::Printf(TEXT("Unknown namespace '%s%s'!"), *TypeString, *OuterNamespace->String));
 						return ParseResultError();
 					}
 					TypeString += OuterNamespace->String;
@@ -604,9 +611,11 @@ namespace CrossCompiler
 					}
 					else
 					{
-						if (InnerOrType && FChar::IsAlpha(InnerOrType->String[0]))
+						// Matches what the lexer accepts as the first character of an identifier.
+						if (InnerOrType && (FChar::IsAlpha(InnerOrType->String[0]) || InnerOrType->String[0] == TEXT('_')))
 						{
 							Scanner.Advance();
+							TypeString += InnerOrType->String;
 							if (FSymbolScope::FindType(Namespace, InnerOrType->String, false))
 							{
 								auto* Type = new(Allocator) AST::FTypeSpecifier(Allocator, Token->SourceInfo);
@@ -620,6 +629,11 @@ namespace CrossCompiler
 								return ParseResultError();
 							}
 						}
+
+						// The trailing segment is not an identifier, e.g. "NS::0". Rewind so the tokens the loop
+						// consumed are seen again by the unqualified type parse below.
+						Scanner.SetCurrentTokenIndex(QualifiedNameTokenIndex);
+						Token = Scanner.PeekToken();
 						break;
 					}
 				}
@@ -1018,13 +1032,20 @@ namespace CrossCompiler
 				if (SymbolScope && SymbolScope->ScopeType == FSymbolScope::EType::Statement)
 				{
 					const FHlslToken* Token1 = Scanner.PeekToken(1);
-					
+
 					AST::FTypeSpecifier* TypeSpecifier = nullptr;
 					if (ParseGeneralTypeFromToken(Token1, ETF_BUILTIN_NUMERIC | ETF_USER_TYPES, 0, SymbolScope, Allocator, &TypeSpecifier) == EParseResult::Matched )
 					{
+						// A type name after '<' is only a template argument list if the list actually parses; otherwise
+						// this is a comparison and the scanner is rewound to '<' so the caller can treat it as one.
+						const uint32 TemplateArgumentListTokenIndex = Scanner.GetCurrentTokenIndex();
+
 						Scanner.Advance();
 						
 						AST::FExpressionList* ExpressionList = new(Allocator) AST::FExpressionList(Allocator, AST::FExpressionList::EType::Templated, Scanner.PeekToken()->SourceInfo);
+
+						// Tracked separately from bFoundAny, which is also set by any suffix operator consumed before the '<'.
+						bool bClosedArgumentList = false;
 
 						while (Scanner.HasMoreTokens())
 						{
@@ -1032,6 +1053,7 @@ namespace CrossCompiler
 							if (CurrentToken->Token == EHlslToken::Greater)
 							{
 								Scanner.Advance();
+								bClosedArgumentList = true;
 								bFoundAny = true;
 								break;
 							}
@@ -1044,23 +1066,35 @@ namespace CrossCompiler
 							{
 								AST::FTypeSpecifier* ElementTypeSpecifier = nullptr;
 								EParseResult InnerResult = ParseGeneralType(Scanner, ETF_BUILTIN_NUMERIC | ETF_USER_TYPES, SymbolScope, Allocator, &ElementTypeSpecifier);
-								if (InnerResult != EParseResult::Matched)
+								if (InnerResult == EParseResult::Error)
 								{
-									Scanner.SourceError(TEXT("Expected numeric or user type!"));
+									// ParseGeneralType() only returns Error once it has committed to a qualified name and
+									// can say what is wrong with it. Report that rather than rewinding, which would put
+									// the '<' back as a comparison and discard the explanation along with it.
 									return ParseResultError();
 								}
 
+								if (InnerResult != EParseResult::Matched)
+								{
+									// Not a template argument list, e.g. "const bool3 C = Base < float3(0.5, 0.5, 0.5);".
+									// Rewind to '<' so ComputeExpr() picks it up as a binary comparison operator.
+									Scanner.SetCurrentTokenIndex(TemplateArgumentListTokenIndex);
+									return bFoundAny ? EParseResult::Matched : EParseResult::NotMatched;
+								}
+
 								AST::FExpression* CurrentExpression = new(Allocator) AST::FExpression(Allocator, AST::EOperators::Identifier, CurrentToken->SourceInfo);
+								CurrentExpression->Identifier = FindOrAddIdentifier(Allocator, SymbolScope, ElementTypeSpecifier->TypeName);
 								ExpressionList->Expressions.Add(CurrentExpression);
 							}
 						}
 
-						if (!bFoundAny)
+						if (!bClosedArgumentList)
 						{
 							Scanner.SourceError(TEXT("Expected >"));
 							return ParseResultError();
 						}
 
+						ExpressionList->Prefix = PrevExpression;
 						PrevExpression = ExpressionList;
 					}
 					else
