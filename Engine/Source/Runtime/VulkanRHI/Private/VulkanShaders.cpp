@@ -103,21 +103,19 @@ ShaderType* FVulkanShaderFactory::CreateShader(TArrayView<const uint8> Code, FVu
 				{
 					Device->GetShaderObjectManager()->CreateShaderObject(*RetShader);
 				}
-				else if (Device->SupportsGraphicPipelineLibraries() && !RetShader->HasSpecializationConstants())
+				else if (Device->SupportsGraphicPipelineLibraries())
 				{
-					// :todo-jn: skipping early init for shaders with SpecializationConstants until we have all the possible permutations
-
 					if constexpr (std::is_same_v<ShaderType, FVulkanVertexShader>)
 					{
-						RetShader->PipelineLibrary = Device->GetPipelineBinaryCacheManager()->CreatePreRasterShaderLibrary(RetShader, VK_SHADER_STAGE_VERTEX_BIT, nullptr);
+						RetShader->PipelineLibrary = Device->GetPipelineBinaryCacheManager()->CreatePreRasterShaderLibrary(RetShader, VK_SHADER_STAGE_VERTEX_BIT);
 					}
 					if constexpr (std::is_same_v<ShaderType, FVulkanMeshShader>)
 					{
-						RetShader->PipelineLibrary = Device->GetPipelineBinaryCacheManager()->CreatePreRasterShaderLibrary(RetShader, VK_SHADER_STAGE_MESH_BIT_EXT, nullptr);
+						RetShader->PipelineLibrary = Device->GetPipelineBinaryCacheManager()->CreatePreRasterShaderLibrary(RetShader, VK_SHADER_STAGE_MESH_BIT_EXT);
 					}
 					if constexpr (std::is_same_v<ShaderType, FVulkanPixelShader>)
 					{
-						RetShader->PipelineLibrary = Device->GetPipelineBinaryCacheManager()->CreatePixelShaderLibrary(RetShader, nullptr);
+						RetShader->PipelineLibrary = Device->GetPipelineBinaryCacheManager()->CreatePixelShaderLibrary(RetShader);
 					}
 				}
 			}

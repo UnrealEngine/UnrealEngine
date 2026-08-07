@@ -55,11 +55,9 @@ public:
 
 	void InitAndLoad();
 
-	VkPipeline CreateGraphicsPipelineLibrary(EVulkanPipelineBinaryCacheType CacheType, const VkGraphicsPipelineCreateInfo& InCreateInfo, FVulkanShader* Shader);
 	VkPipeline LinkGraphicsPipeline(FVulkanGraphicsPipelineState& GraphicsPipelineState);
-
-	VkPipeline CreatePreRasterShaderLibrary(FVulkanShader* Shader, VkShaderStageFlagBits StageFlag, const VkSpecializationInfo* SpecializationInfo);
-	VkPipeline CreatePixelShaderLibrary(FVulkanShader* PixelShader, const VkSpecializationInfo* SpecializationInfo);
+	VkPipeline CreatePreRasterShaderLibrary(FVulkanShader* Shader, VkShaderStageFlagBits StageFlag);
+	VkPipeline CreatePixelShaderLibrary(FVulkanShader* PixelShader);
 
 	// Autosaves dirty caches when the autosave interval has elapsed.
 	void Tick();
@@ -110,6 +108,9 @@ private:
 		FRWLock Lock;
 		std::atomic<bool> bDirty{ false };
 	};
+
+	VkPipeline CreateGraphicsPipelineLibrary(EVulkanPipelineBinaryCacheType CacheType, const VkGraphicsPipelineCreateInfo& InCreateInfo, FVulkanShader* Shader);
+	void CreateSpecializedGraphicsPipelineLibrary(EVulkanPipelineBinaryCacheType CacheType, VkGraphicsPipelineCreateInfo& InCreateInfo, FVulkanShader* Shader);
 
 	VkPipeline CreateFromBinaries(const FCacheEntry& Entry, VkGraphicsPipelineCreateInfo& CreateInfo, TArrayView<FVulkanShader*> ShaderRefs);
 	VkPipeline CreateAndCapture(FCache& Cache, const FPipelineKey& PipelineKey, VkGraphicsPipelineCreateInfo& CreateInfo, VkPipelineCreateFlags2CreateInfo& Flags2CreateInfo, TArrayView<FVulkanShader*> ShaderRefs);

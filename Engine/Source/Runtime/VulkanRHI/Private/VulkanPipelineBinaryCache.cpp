@@ -92,7 +92,6 @@ static_assert(UE_ARRAY_COUNT(GVulkanPipelineBinaryCacheNames) == (int32)EVulkanP
 static constexpr uint32 GVulkanPipelineBinaryCacheMagic = 0x42504B56; // 'VKPB'
 static constexpr uint32 GVulkanPipelineBinaryCacheVersion = 1;
 
-
 FVulkanPipelineBinaryCacheManager::FVulkanPipelineBinaryCacheManager(FVulkanDevice& InDevice)
 	: Device(InDevice)
 {
@@ -1216,7 +1215,50 @@ VkPipeline FVulkanPipelineBinaryCacheManager::FindOrCreateFragmentOutputStateLib
 	return FragmentOutputStatePipelineLibrary;
 }
 
-VkPipeline FVulkanPipelineBinaryCacheManager::CreatePreRasterShaderLibrary(FVulkanShader* Shader, VkShaderStageFlagBits StageFlag, const VkSpecializationInfo* SpecializationInfo)
+void FVulkanPipelineBinaryCacheManager::CreateSpecializedGraphicsPipelineLibrary(EVulkanPipelineBinaryCacheType CacheType, VkGraphicsPipelineCreateInfo& InCreateInfo, FVulkanShader* Shader)
+{
+	checkfSlow(InCreateInfo.stageCount == 1 && InCreateInfo.pStages != nullptr, TEXT("CreateSpecializedGraphicsPipelineLibrary should be called with a single stage to create shader pipeline libraries."));
+	VkPipelineShaderStageCreateInfo* ShaderStageCreateInfo = const_cast<VkPipelineShaderStageCreateInfo*>(InCreateInfo.pStages);
+
+	const FSpecializationConstantData& SpecializationConstantData = Shader->GetCodeHeader().SpecializationConstantData;
+	checkf(SpecializationConstantData.Values.Num() <= GMaxNumSpecializationConstants, TEXT("Too many specialization constants, need to increase GMaxNumSpecializationConstants."));
+
+	// Create a pipeline for every possible combination of values
+	TArray<int32> SpecValues;
+	SpecValues.SetNumZeroed(SpecializationConstantData.Values.Num());
+	const TFunction<void(int32)> ProcessDimension = [&](const int32 DimensionIndex)
+	{
+		for (int32 SpecIndex = 0; SpecIndex < SpecializationConstantData.Values[DimensionIndex].Num(); ++SpecIndex)
+		{
+			SpecValues[DimensionIndex] = SpecializationConstantData.Values[DimensionIndex][SpecIndex];
+
+			if (DimensionIndex < SpecializationConstantData.Values.Num() - 1)
+			{
+				ProcessDimension(DimensionIndex + 1);
+			}
+			else
+			{
+				const VkSpecializationInfo SpecializationInfo = {
+					.mapEntryCount = (uint32)SpecValues.Num(),
+					.pMapEntries = GSpecializationMapEntries.GetData(),
+					.dataSize = SpecValues.NumBytes(),
+					.pData = SpecValues.GetData()
+				};
+				ShaderStageCreateInfo->pSpecializationInfo = &SpecializationInfo;
+
+				const VkPipeline SpecializedPipeline = CreateGraphicsPipelineLibrary(CacheType, InCreateInfo, Shader);
+				const uint32 SpecConstHash = GetArrayHash(SpecValues.GetData(), SpecValues.Num());
+				checkfSlow(!Shader->SpecializedPipelineLibraries.Contains(SpecConstHash), TEXT("Specialization constant hash collision!"));
+				Shader->SpecializedPipelineLibraries.Add(SpecConstHash, SpecializedPipeline);
+			}
+		}
+	};
+	ProcessDimension(0);
+
+	ShaderStageCreateInfo->pSpecializationInfo = nullptr;
+}
+
+VkPipeline FVulkanPipelineBinaryCacheManager::CreatePreRasterShaderLibrary(FVulkanShader* Shader, VkShaderStageFlagBits StageFlag)
 {
 	SCOPE_CYCLE_COUNTER(STAT_VulkanGPLPreRasterTime);
 
@@ -1255,14 +1297,14 @@ VkPipeline FVulkanPipelineBinaryCacheManager::CreatePreRasterShaderLibrary(FVulk
 
 	ANSICHAR EntryPoint[24];
 	Shader->GetEntryPoint(EntryPoint, 24);
-	const VkPipelineShaderStageCreateInfo ShaderStageCreateInfo = {
+	VkPipelineShaderStageCreateInfo ShaderStageCreateInfo = {
 		.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
 		.pNext = &ModuleCreateInfo,
 		.flags = 0,
 		.stage = StageFlag,
 		.module = VK_NULL_HANDLE, // specified in pNext
 		.pName = EntryPoint,
-		.pSpecializationInfo = SpecializationInfo
+		.pSpecializationInfo = nullptr
 	};
 
 	// See table for pre-raster: https://docs.vulkan.org/guide/latest/dynamic_state_map.html
@@ -1298,10 +1340,18 @@ VkPipeline FVulkanPipelineBinaryCacheManager::CreatePreRasterShaderLibrary(FVulk
 	GraphicsPipelineCreateInfo.pDynamicState = &DynamicStateCreateInfo;
 	GraphicsPipelineCreateInfo.pRasterizationState = &RasterizerState;
 
-	return CreateGraphicsPipelineLibrary(EVulkanPipelineBinaryCacheType::PreRasterShaders, GraphicsPipelineCreateInfo, Shader);
+	if (Shader->GetCodeHeader().SpecializationConstantData.Values.IsEmpty())
+	{
+		return CreateGraphicsPipelineLibrary(EVulkanPipelineBinaryCacheType::PreRasterShaders, GraphicsPipelineCreateInfo, Shader);
+	}
+	else
+	{
+		CreateSpecializedGraphicsPipelineLibrary(EVulkanPipelineBinaryCacheType::PreRasterShaders, GraphicsPipelineCreateInfo, Shader);
+		return VK_NULL_HANDLE;
+	}
 }
 
-VkPipeline FVulkanPipelineBinaryCacheManager::CreatePixelShaderLibrary(FVulkanShader* PixelShader, const VkSpecializationInfo* SpecializationInfo)
+VkPipeline FVulkanPipelineBinaryCacheManager::CreatePixelShaderLibrary(FVulkanShader* PixelShader)
 {
 	SCOPE_CYCLE_COUNTER(STAT_VulkanGPLFragmentTime);
 	INC_DWORD_STAT(STAT_VulkanNumPSLibs);
@@ -1339,14 +1389,14 @@ VkPipeline FVulkanPipelineBinaryCacheManager::CreatePixelShaderLibrary(FVulkanSh
 
 	ANSICHAR EntryPoint[24];
 	PixelShader->GetEntryPoint(EntryPoint, 24);
-	const VkPipelineShaderStageCreateInfo ShaderStageCreateInfo = {
+	VkPipelineShaderStageCreateInfo ShaderStageCreateInfo = {
 		.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
 		.pNext = &ModuleCreateInfo,
 		.flags = 0,
 		.stage = VK_SHADER_STAGE_FRAGMENT_BIT,
 		.module = VK_NULL_HANDLE,  // specified in pNext chain
 		.pName = EntryPoint,
-		.pSpecializationInfo = SpecializationInfo
+		.pSpecializationInfo = nullptr
 	};
 
 	// See table for fragment shader: https://docs.vulkan.org/guide/latest/dynamic_state_map.html
@@ -1389,7 +1439,15 @@ VkPipeline FVulkanPipelineBinaryCacheManager::CreatePixelShaderLibrary(FVulkanSh
 	GraphicsPipelineCreateInfo.layout = Device.GetBindlessDescriptorManager()->GetPipelineLayout();
 	GraphicsPipelineCreateInfo.pDynamicState = &DynamicStateCreateInfo;
 
-	return CreateGraphicsPipelineLibrary(EVulkanPipelineBinaryCacheType::FragmentShader, GraphicsPipelineCreateInfo, PixelShader);
+	if (PixelShader->GetCodeHeader().SpecializationConstantData.Values.IsEmpty())
+	{
+		return CreateGraphicsPipelineLibrary(EVulkanPipelineBinaryCacheType::FragmentShader, GraphicsPipelineCreateInfo, PixelShader);
+	}
+	else
+	{
+		CreateSpecializedGraphicsPipelineLibrary(EVulkanPipelineBinaryCacheType::FragmentShader, GraphicsPipelineCreateInfo, PixelShader);
+		return VK_NULL_HANDLE;
+	}
 }
 
 

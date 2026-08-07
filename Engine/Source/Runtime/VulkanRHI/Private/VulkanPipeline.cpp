@@ -207,7 +207,6 @@ static inline FShaderHash GetShaderHashForStage(const FGraphicsPipelineStateInit
 	return Dummy;
 }
 
-static constexpr uint32 GMaxNumSpecializationConstants = 32;
 static constexpr TStaticArray<VkSpecializationMapEntry, GMaxNumSpecializationConstants> GetSpecializationMapEntries()
 {
 	constexpr uint32 SpecializationConstantSize = sizeof(uint32);
@@ -222,7 +221,7 @@ static constexpr TStaticArray<VkSpecializationMapEntry, GMaxNumSpecializationCon
 	}
 	return SpecializationMapEntries;
 }
-static const TStaticArray<VkSpecializationMapEntry, GMaxNumSpecializationConstants> GSpecializationMapEntries = GetSpecializationMapEntries();
+const TStaticArray<VkSpecializationMapEntry, GMaxNumSpecializationConstants> GSpecializationMapEntries = GetSpecializationMapEntries();
 
 
 FVulkanPipeline::FVulkanPipeline(FVulkanDevice* InDevice)
@@ -304,7 +303,6 @@ void FVulkanGraphicsPipelineState::PurgeShaderModules(FVulkanShader*const* Shade
 	}
 }
 
-static FCriticalSection CreateLibraryCS;  // Single lock causes barely any contention with our current levels of spec const support
 VkPipeline FVulkanGraphicsPipelineState::GetPipelineLibrary(ShaderStage::EStage Stage)
 {
 	if (FVulkanShader* Shader = VulkanShaders[Stage])
@@ -313,62 +311,18 @@ VkPipeline FVulkanGraphicsPipelineState::GetPipelineLibrary(ShaderStage::EStage 
 		const uint32 NumSpecConsts = SpecConstValues.Num();
 		if (NumSpecConsts > 0)
 		{
-			checkf(NumSpecConsts <= GMaxNumSpecializationConstants, TEXT("Too many specialization constants, need to increase MaxNumSpecializationConstants."));
-			const VkSpecializationInfo SpecializationInfo = {
-				.mapEntryCount = NumSpecConsts,
-				.pMapEntries = GSpecializationMapEntries.GetData(),
-				.dataSize = SpecConstValues.NumBytes(),
-				.pData = SpecConstValues.GetData()
-			};
-
 			const uint32 SpecConstHash = GetArrayHash(SpecConstValues.GetData(), SpecConstValues.Num());
-
-			// Pipelines with spec consts are created late for now
+			const VkPipeline* PipelineLibrary = Shader->SpecializedPipelineLibraries.Find(SpecConstHash);
+			if (!PipelineLibrary)
 			{
-				FScopeLock Lock(&CreateLibraryCS);
-				if (VkPipeline* PipelineLibrary = Shader->SpecializedPipelineLibraries.Find(SpecConstHash))
-				{
-					return *PipelineLibrary;
-				}
+				UE_LOGF(LogVulkanRHI, Fatal, "Missing specialized pipeline for ShaderKey=0x%llx (%ls)", 
+					ShaderKeys[Stage], Shader->GetDebugName().IsEmpty() ? TEXT("UNKNOWN") : *Shader->GetDebugName());
 			}
-
-			FVulkanPipelineBinaryCacheManager* Mgr = Device->GetPipelineBinaryCacheManager();
-
-			VkPipeline NewPipelineLibrary = VK_NULL_HANDLE;
-			switch (Stage)
-			{
-			case ShaderStage::Vertex:
-				NewPipelineLibrary = Mgr->CreatePreRasterShaderLibrary(Shader, VK_SHADER_STAGE_VERTEX_BIT, NumSpecConsts ? &SpecializationInfo : nullptr);
-				break;
-
-			case ShaderStage::Mesh:
-				NewPipelineLibrary = Mgr->CreatePreRasterShaderLibrary(Shader, VK_SHADER_STAGE_MESH_BIT_EXT, NumSpecConsts ? &SpecializationInfo : nullptr);
-				break;
-
-			case ShaderStage::Pixel:
-				NewPipelineLibrary = Mgr->CreatePixelShaderLibrary(Shader, NumSpecConsts ? &SpecializationInfo : nullptr);
-				break;
-
-			default:
-				checkNoEntry();
-			}
-
-			{
-				FScopeLock Lock(&CreateLibraryCS);
-				if (VkPipeline* ExistingPipelineLibrary = Shader->SpecializedPipelineLibraries.Find(SpecConstHash))
-				{
-					VulkanRHI::vkDestroyPipeline(Device->GetHandle(), NewPipelineLibrary, VULKAN_CPU_ALLOCATOR);
-					return *ExistingPipelineLibrary;
-				}
-				else
-				{
-					Shader->SpecializedPipelineLibraries.Add(SpecConstHash, NewPipelineLibrary);
-					return NewPipelineLibrary;
-				}
-			}
+			return *PipelineLibrary;
 		}
 		else
 		{
+			checkf(Shader->GetCodeHeader().SpecializationConstantData.Values.Num() == 0, TEXT("Specialization Constants for Pipeline and Shader do not match!"));
 			return Shader->PipelineLibrary;
 		}
 	}

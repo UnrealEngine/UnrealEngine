@@ -57,6 +57,10 @@ inline uint64 GetShaderKeyForGfxStage(const FBoundShaderStateInput& BSI, ShaderS
 void GetVulkanGfxShaders(const FBoundShaderStateInput& BSI, FVulkanShader* OutShaders[ShaderStage::NumGraphicsStages]);
 void GetVulkanGfxShaders(FVulkanDevice* Device, const FVulkanGraphicsPipelineState& GfxPipelineState, FVulkanShader* OutShaders[ShaderStage::NumGraphicsStages]);
 
+static constexpr uint32 GMaxNumSpecializationConstants = 32;
+
+// Identity mapping of the first GMaxNumSpecializationConstants constant ids, shared by every VkSpecializationInfo.
+extern const TStaticArray<VkSpecializationMapEntry, GMaxNumSpecializationConstants> GSpecializationMapEntries;
 
 
 struct FVulkanShaderHashes
