@@ -292,31 +292,35 @@ FMaterialSample SampleMaterial(
 {
 #if SIMPLIFIED_MATERIAL_SHADER
 	return Simplified_SampleMaterial(Payload, RandSample);
+#elif 0
+    return Lambert_SampleMaterial(Payload, RandSample);
+#elif 0
+    return Substrate_SampleMaterial(V_World, Payload, RandSample);
 #else
-	switch (Payload.PathTracingShadingModelID)
+    switch (Payload.PathTracingShadingModelID)
 	{
-		case PATH_TRACING_SHADINGMODELID_VOLUMETRIC:
-			return Volumetric_SampleMaterial(V_World, Payload, RandSample);
 		case PATH_TRACING_SHADINGMODELID_BASIC:
 			return Substrate_SampleMaterial(V_World, Payload, RandSample);
-		case PATH_TRACING_SHADINGMODELID_SOLID_GLASS:
-			return SubstrateSolidGlass_SampleMaterial(V_World, Payload, RandSample);
 		case PATH_TRACING_SHADINGMODELID_FOLIAGE:
 			return SubstrateFoliage_SampleMaterial(V_World, Payload, RandSample);
-		case PATH_TRACING_SHADINGMODELID_THIN_GLASS:
-			return SubstrateThinGlass_SampleMaterial(V_World, Payload, RandSample);
 		case PATH_TRACING_SHADINGMODELID_CLEARCOAT:
 			return SubstrateClearCoat_SampleMaterial(V_World, Payload, RandSample);
+		case PATH_TRACING_SHADINGMODELID_SOLID_GLASS:
+			return SubstrateSolidGlass_SampleMaterial(V_World, Payload, RandSample);
+		case PATH_TRACING_SHADINGMODELID_THIN_GLASS:
+			return SubstrateThinGlass_SampleMaterial(V_World, Payload, RandSample);
 		case PATH_TRACING_SHADINGMODELID_EYE:
 			return Eye_SampleMaterial(V_World, Payload, RandSample);
 		case PATH_TRACING_SHADINGMODELID_HAIR:
 			return Hair_SampleMaterial(V_World, Payload, RandSample);
 		case PATH_TRACING_SHADINGMODELID_MEDIUM:
 			return Medium_SampleMaterial(V_World, Payload, RandSample);
-		default:
-			return Lambert_SampleMaterial(Payload, RandSample);
+		case PATH_TRACING_SHADINGMODELID_VOLUMETRIC:
+			return Volumetric_SampleMaterial(V_World, Payload, RandSample);
+        case PATH_TRACING_SHADINGMODELID_LAMBERT:
+            return Lambert_SampleMaterial(Payload, RandSample);
 	}
-	return NullMaterialSample();
+    return NullMaterialSample();
 #endif // SIMPLIFIED_MATERIAL_SHADER
 }
 
@@ -329,30 +333,34 @@ FMaterialEval EvalMaterial(
 {
 #if SIMPLIFIED_MATERIAL_SHADER
 	return Simplified_EvalMaterial(L_World, Payload);
+#elif 0
+    return Lambert_EvalMaterial(L_World, Payload, DiffuseSpecularScale);
+#elif 0
+    return Substrate_EvalMaterial(V_World, L_World, Payload, DiffuseSpecularScale);
 #else
 	switch (Payload.PathTracingShadingModelID)
 	{
-		case PATH_TRACING_SHADINGMODELID_VOLUMETRIC:
-			return Volumetric_EvalMaterial(V_World, L_World, Payload, DiffuseSpecularScale);
 		case PATH_TRACING_SHADINGMODELID_BASIC:
 			return Substrate_EvalMaterial(V_World, L_World, Payload, DiffuseSpecularScale);
-		case PATH_TRACING_SHADINGMODELID_SOLID_GLASS:
-			return SubstrateSolidGlass_EvalMaterial(V_World, L_World, Payload, DiffuseSpecularScale);
 		case PATH_TRACING_SHADINGMODELID_FOLIAGE:
 			return SubstrateFoliage_EvalMaterial(V_World, L_World, Payload, DiffuseSpecularScale);
-		case PATH_TRACING_SHADINGMODELID_THIN_GLASS:
-			return SubstrateThinGlass_EvalMaterial(V_World, L_World, Payload, DiffuseSpecularScale);
 		case PATH_TRACING_SHADINGMODELID_CLEARCOAT:
 			return SubstrateClearCoat_EvalMaterial(V_World, L_World, Payload, DiffuseSpecularScale);
+		case PATH_TRACING_SHADINGMODELID_SOLID_GLASS:
+			return SubstrateSolidGlass_EvalMaterial(V_World, L_World, Payload, DiffuseSpecularScale);
+		case PATH_TRACING_SHADINGMODELID_THIN_GLASS:
+			return SubstrateThinGlass_EvalMaterial(V_World, L_World, Payload, DiffuseSpecularScale);
 		case PATH_TRACING_SHADINGMODELID_EYE:
 			return Eye_EvalMaterial(V_World, L_World, Payload, DiffuseSpecularScale);
 		case PATH_TRACING_SHADINGMODELID_HAIR:
 			return Hair_EvalMaterial(V_World, L_World, Payload, DiffuseSpecularScale);
 		case PATH_TRACING_SHADINGMODELID_MEDIUM:
 			return Medium_EvalMaterial(V_World, L_World, Payload, DiffuseSpecularScale);
-		default:
-			return Lambert_EvalMaterial(L_World, Payload, DiffuseSpecularScale);
+		case PATH_TRACING_SHADINGMODELID_VOLUMETRIC:
+			return Volumetric_EvalMaterial(V_World, L_World, Payload, DiffuseSpecularScale);
+        case PATH_TRACING_SHADINGMODELID_LAMBERT:
+            return Lambert_EvalMaterial(L_World, Payload, DiffuseSpecularScale);
 	}
-	return NullMaterialEval();
+    return NullMaterialEval();
 #endif // SIMPLIFIED_MATERIAL_SHADER
 }
