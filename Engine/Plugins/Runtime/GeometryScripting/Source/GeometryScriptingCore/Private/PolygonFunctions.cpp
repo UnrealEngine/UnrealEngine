@@ -5,6 +5,7 @@
 #include "Curve/GeneralPolygon2.h"
 #include "Curve/PolygonIntersectionUtils.h"
 #include "Curve/PolygonOffsetUtils.h"
+#include "SplineSamplingUtil.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PolygonFunctions)
 
@@ -160,46 +161,15 @@ void UGeometryScriptLibrary_SimplePolygonFunctions::ConvertSplineToPolygon(const
 	{
 		int32 Keep0 = int32(DropAxis == EGeometryScriptAxis::X);
 		int32 Keep1 = 1 + int32(DropAxis != EGeometryScriptAxis::Z);
-		auto ProjDropAxis = [Keep0, Keep1](const FVector& V3D) -> FVector2D
-		{
-			return FVector2D(V3D[Keep0], V3D[Keep1]);
-		};
 
-		bool bIsLoop = Spline->IsClosedLoop();
-		if (SamplingOptions.SampleSpacing == EGeometryScriptSampleSpacing::ErrorTolerance)
-		{
-			TArray<FVector> Path;
-			float SquaredErrorTolerance = FMath::Max(KINDA_SMALL_NUMBER, SamplingOptions.ErrorTolerance * SamplingOptions.ErrorTolerance);
-			Spline->ConvertSplineToPolyLine(SamplingOptions.CoordinateSpace, SquaredErrorTolerance, Path);
-			if (bIsLoop)
-			{
-				Path.Pop(); // delete the duplicate end-point for loops
-			}
+		TArray<FVector> Path;
+		UE::Private::SplineSampling::SampleSplinePositions(Spline, SamplingOptions, Path);
 
-			// Copy to FVector2D array
-			Polygon.Vertices->SetNum(Path.Num());
-			for (int32 Idx = 0; Idx < Path.Num(); ++Idx)
-			{
-				(*Polygon.Vertices)[Idx] = ProjDropAxis(Path[Idx]);
-			}
+		Polygon.Vertices->SetNum(Path.Num());
+		for (int32 Idx = 0; Idx < Path.Num(); ++Idx)
+		{
+			(*Polygon.Vertices)[Idx] = FVector2D(Path[Idx][Keep0], Path[Idx][Keep1]);
 		}
-		else
-		{
-			float Duration = Spline->Duration;
-
-			bool bUseConstantVelocity = SamplingOptions.SampleSpacing == EGeometryScriptSampleSpacing::UniformDistance;
-			int32 UseSamples = FMath::Max(2, SamplingOptions.NumSamples); // Always use at least 2 samples
-			// In non-loops, we adjust DivNum so we exactly sample the end of the spline
-			// In loops we don't sample the endpoint, by convention, as it's the same as the start
-			float DivNum = float(UseSamples - (int32)!bIsLoop);
-			Polygon.Vertices->Reserve(UseSamples);
-			for (int32 Idx = 0; Idx < UseSamples; Idx++)
-			{
-				float Time = Duration * ((float)Idx / DivNum);
-				Polygon.Vertices->Add(ProjDropAxis(Spline->GetLocationAtTime(Time, SamplingOptions.CoordinateSpace, bUseConstantVelocity)));
-			}
-		}
-
 	}
 }
 
