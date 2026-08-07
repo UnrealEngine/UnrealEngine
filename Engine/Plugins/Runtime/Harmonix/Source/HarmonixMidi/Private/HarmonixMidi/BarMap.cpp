@@ -227,7 +227,7 @@ void FBarMap::TickToBarBeatTickIncludingCountIn(int32 InTick, int32& OutBarIndex
 	if (Points.IsEmpty())
 	{
 		// assume 4/4
-		OutBarIndex = InTick / (TicksPerQuarterNote * 4);
+		OutBarIndex = FMath::FloorToInt32(double(InTick) / (TicksPerQuarterNote * 4));
 		InTick -= OutBarIndex * (TicksPerQuarterNote * 4);
 		OutBeatInBar = InTick / TicksPerQuarterNote;
 		OutTickIndexInBeat = InTick - (OutBeatInBar * TicksPerQuarterNote);
@@ -250,7 +250,8 @@ void FBarMap::TickToBarBeatTickIncludingCountIn(int32 InTick, int32& OutBarIndex
 	int32 TicksPerBar = GetTicksInBarAfterPoint(TimeSigIndex);
 	int32 TicksPerBeat = GetTicksInBeatAfterPoint(TimeSigIndex);
 	int32 TicksPast = InTick - Points[TimeSigIndex].StartTick;
-	int32 BarsPassed = TicksPast / TicksPerBar;
+	// Step back to the bar line at or before InTick. This has to floor rather than truncate toward zero
+	int32 BarsPassed = FMath::FloorToInt32(double(TicksPast) / TicksPerBar);
 	OutBarIndex = Points[TimeSigIndex].BarIndex + BarsPassed;
 	TicksPast -= BarsPassed * TicksPerBar;
 	OutBeatInBar = TicksPast / TicksPerBeat;
@@ -313,7 +314,8 @@ FMusicTimestamp FBarMap::TickToMusicTimestamp(float Tick, int32* OutBeatsPerBar)
 	float TicksPassed = Tick - Points[TimeSigIndex].StartTick;
 	if (TicksPassed < 0)
 	{
-		int32 BarsPassed = -int32(TicksPassed) / TicksPerBar + 1;
+		// Step back to the bar line at or before Tick. This has to floor rather than truncate toward zero
+		int32 BarsPassed = -FMath::FloorToInt32(TicksPassed / float(TicksPerBar));
 		TicksPassed += BarsPassed * TicksPerBar;
 		float BeatsPassed = TicksPassed / GetTicksInBeatAfterPoint(TimeSigIndex);
 		Result.Bar = -BarsPassed + StartBar; // already - 1 based
