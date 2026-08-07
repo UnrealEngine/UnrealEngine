@@ -119,21 +119,25 @@ uint   TrackHeaderBaseIndex;
 #define DYNAMIC_WIND_REYNOLDS_AMP            0.2f
 
 // Mode-H flutter attenuation for trunk bones at LOW wind.
-// Trunk flutter is scaled by lerp(this, 1.0, WindRampT) — so this is the
-// floor at WindRampStart, ramping up to full strength at WindRampEnd. Lets
-// trunks stay quiet in a breeze but shake hard in a storm.
-//   1.0  = no attenuation (full flutter on trunks at all wind speeds).
-//   0.0  = trunks never flutter at low wind, ramp to full at high wind.
-//   0.25 = trunks shed at quarter strength at low wind — alive but not buzzy.
+// Trunk flutter is scaled by lerp(this, 1.0, WindRampT) -- the floor at WindRampStart, rising to
+// 1.0 at WindRampEnd. The result is then multiplied by _TRUNK_RATE below, so these describe the
+// ramp only, not the final strength.
+//   1.0  = no wind attenuation (trunks flutter at _TRUNK_RATE at all wind speeds).
+//   0.0  = trunks never flutter at low wind, ramping to _TRUNK_RATE at high wind.
+//   0.25 = trunks shed at a quarter of the ramp at low wind.
 #define DYNAMIC_WIND_FLUTTER_TRUNK_SCALE     0.0f
+
+// Flat mode-H flutter multiplier for trunk bones, applied at ALL wind speeds. Unlike
+// _TRUNK_SCALE above this is not ramped out by wind. Scales the shed torque driving the
+// oscillator, not its frequency and not the bend clamp, so the 1:10 reading holds only
+// while neither mode is clamped. 1.0 = no reduction.
+#define DYNAMIC_WIND_FLUTTER_TRUNK_RATE      0.1f
 
 // Flutter phase controls: 1.0 = 1 cycle/m of radial spatial phase; 0.15 = phase-noise strength.
 // 15 cm = spatial clump size used to give nearby bones a shared phase with mild variation.
 #define DYNAMIC_WIND_FLUTTER_SPATIAL_WAVENUMBER 1.0f
 #define DYNAMIC_WIND_FLUTTER_PHASE_NOISE_AMPLITUDE 0.15f
 #define DYNAMIC_WIND_FLUTTER_SPATIAL_BUCKET_SIZE_CM 15.0f
-
-// Extend the clamp window for flutter so high frequency branch motion doesn't die when clamped.
 
 // ===========================================================================
 
@@ -449,7 +453,7 @@ FOscillatorParams MakeSwayOscillator(FDynamicWindBoneData B, bool bHardClamp)
 	return P;
 }
 
-FOscillatorParams MakeFlutterOscillator(FOscillatorParams Sway, float FreqMult)
+FOscillatorParams MakeFlutterOscillator(FOscillatorParams Sway, float FreqMult, float MaxBendMult)
 {
 	FOscillatorParams P;
 	P.Omega        = Sway.Omega * FreqMult;
@@ -458,7 +462,7 @@ FOscillatorParams MakeFlutterOscillator(FOscillatorParams Sway, float FreqMult)
 	P.Zeta         = 1.0f;   // critically damped (unused by the critical integrator, set for clarity)
 	P.ZetaOmega    = P.Omega;
 	P.OmegaD       = 0.0f;   // unused
-	P.MaxBendAngle = Sway.MaxBendAngle;
+	P.MaxBendAngle = Sway.MaxBendAngle * MaxBendMult;
 	P.bUseHardBendClamp = 0u;
 	return P;
 }
@@ -508,7 +512,7 @@ void IntegrateOscillatorCritical(inout float3 BendDir, inout float3 BendVel, flo
 		BendVel = w * E - P.Omega * yNew;
 	}
 
-	ClampBendMagnitude(BendDir, BendVel, P.MaxBendAngle * DYNAMIC_WIND_FLUTTER_MAX_BEND_MULTIPLIER);
+	ClampBendMagnitude(BendDir, BendVel, P.MaxBendAngle);
 }
 
 // Sample the global vortex-shedding phase bank at frequency f (Hz). Crossfades the two log-spaced
@@ -918,7 +922,8 @@ void IntegrateCS(uint3 GroupId : SV_GroupID, uint GroupThreadIndex : SV_GroupInd
 		// Mode H — high-frequency flutter: always-on, critically damped, driven by vortex-shedding lift.
 		// Frequency and amplitude ramp Start→End with the direction-agnostic total incident energy across
 		// all sources (opposing gusts reinforce, not cancel). Frequency stays a multiple of natural ×
-		// per-group FlutterFrequency; critical damping → tight non-ringing shimmer, hard-clamped to MaxBend.
+		// per-group FlutterFrequency; critical damping -> tight non-ringing shimmer, hard-clamped to
+		// MaxBend for trunks and MaxBend * DYNAMIC_WIND_FLUTTER_MAX_BEND_MULTIPLIER for branches.
 		const float EquivalentSpeed    = sqrt(max(2.0f * Torque.DynamicPressure / 1.225f, 0.0f));
 		const float WindRampT          = saturate((EquivalentSpeed - FlutterWindRampStart) / max(FlutterWindRampEnd - FlutterWindRampStart, 1e-3f));
 		const float WindFrequencyScale = FlutterFrequencyScaleStart * exp2(WindRampT * LogFlutterFrequencyRange);
@@ -941,14 +946,15 @@ void IntegrateCS(uint3 GroupId : SV_GroupID, uint GroupThreadIndex : SV_GroupInd
 		// Trunk bones attenuate flutter at low wind. At typical breeze speeds trunks
 		// don't visibly shed vortices and full-strength flutter reads as buzz. The
 		// attenuation lerps from DYNAMIC_WIND_FLUTTER_TRUNK_SCALE at WindRampStart up
-		// to full strength (1.0) at WindRampEnd, so high winds shake trunks fully but
-		// calm winds keep them quiet. Non-trunks pass through unchanged.
+		// to 1.0 at WindRampEnd, then scales by DYNAMIC_WIND_FLUTTER_TRUNK_RATE, so even
+		// a storm tops out at that fraction. Non-trunks pass through unchanged.
 		const bool bIsTrunkBone = GetBoneIsTrunkBone(BoneData) != 0u;
 		const float TrunkFlutterScale = bIsTrunkBone
-			? lerp(DYNAMIC_WIND_FLUTTER_TRUNK_SCALE, 1.0f, WindRampT)
+			? DYNAMIC_WIND_FLUTTER_TRUNK_RATE * lerp(DYNAMIC_WIND_FLUTTER_TRUNK_SCALE, 1.0f, WindRampT)
 			: 1.0f;
 
-		const FOscillatorParams FlutterParams = MakeFlutterOscillator(SwayParams, SheddingFreq / max(BoneData.NaturalFreqHz, 1e-4f));
+		const float FlutterMaxBendMult = bIsTrunkBone ? 1.0f : DYNAMIC_WIND_FLUTTER_MAX_BEND_MULTIPLIER;
+		const FOscillatorParams FlutterParams = MakeFlutterOscillator(SwayParams, SheddingFreq / max(BoneData.NaturalFreqHz, 1e-4f), FlutterMaxBendMult);
 		IntegrateOscillatorCritical(BendDirH, BendVelH, ShedTorque * WindAmplitudeScale * TrunkFlutterScale, FlutterParams, DeltaTime);
 
 		// Only write the integrator-owned fields. PrevGlobalDelta, PrevGlobalRot, BoneVelocity

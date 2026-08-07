@@ -416,7 +416,7 @@ Both springs run on every bone independently and share no state. Their bends sum
   <div class="card">
     <h4>Per-bone physical quantities</h4>
     <ul>
-      <li><strong>Mass</strong>: from signed volume &times; density</li>
+      <li><strong>Mass</strong>: wood volume &times; <code>Density</code>, plus leaf area &times; <code>LeafArealDensity</code> &mdash; both per-asset, both re-bake</li>
       <li><strong>Drag area</strong>: surface area, scaled to projected</li>
       <li><strong>Inertia</strong>: geometry-derived; uniform-rod approximation may be used for fallback geometry</li>
       <li><strong>Center of mass / pressure</strong>: geometric centroids</li>
@@ -599,11 +599,11 @@ Both springs run on every bone independently and share no state. Their bends sum
 </thead>
 <tbody>
 <tr><td><code>bIsTrunkGroup</code></td><td><code>false</code></td><td><code>true</code></td><td><strong>Set this first.</strong> Switches taper basis (chain ratio for branches; world&#x2011;Z for trunks) and which CVar defaults apply.</td></tr>
-<tr><td><code>Base/TipFrequency</code> (Hz)</td><td><code>2.0 &rarr; 3.0</code></td><td><code>0.45 &rarr; 1.0</code></td><td>Natural sway frequency. Tip &gt; Base = whippier ends. Trunks slow, branches fast.</td></tr>
-<tr><td><code>Base/TipSettlingTime</code> (s)</td><td><code>1.0 &rarr; 1.4</code></td><td><code>4.0 &rarr; 2.0</code></td><td>Time for an impulse to decay to ~5%. Lower = snappier; higher = more ringing.</td></tr>
+<tr><td><code>Base/TipFrequency</code> (Hz)</td><td><code>3.0 &rarr; 4.0</code></td><td><code>5.0 &rarr; 7.0</code></td><td>Natural sway frequency <strong>before</strong> the length gradient divides it down. Tip &gt; Base = whippier ends. Override <strong>both</strong> to bypass the gradient and use the values verbatim.</td></tr>
+<tr><td><code>Base/TipSettlingTime</code> (s)</td><td><code>3.0 &rarr; 2.0</code></td><td><code>4.0 &rarr; 2.0</code></td><td>Time for an impulse to decay to ~5%. Lower = snappier; higher = more ringing.</td></tr>
 <tr><td><code>Base/TipMaxBend</code> (rad chain budget)</td><td><code>2.0</code></td><td><code>0 &rarr; 1.5</code></td><td><strong>Total bend budget for the whole chain, radians end to end</strong> (<code>1.57</code> = 90&deg;) &mdash; not a per-joint angle. Runtime divides it by group path length to produce the per-bone curvature limit (radians per metre). Applies to trunk and branch groups alike. <code>0</code> = rigid.</td></tr>
 <tr><td><code>TipFalloffPower</code></td><td>group property <code>1.5</code>; CVar fallback <code>1.0</code></td><td>group property <code>1.5</code>; CVar fallback <code>1.0</code></td><td>Power curve on every Base&rarr;Tip lerp; <code>1.0</code> is a straight linear ramp. <strong>Counterintuitive name:</strong> <code>&gt;1</code> makes the <em>Base</em> value dominate more of the chain (longer rooted section, late transition near the tip). <code>&lt;1</code> transitions to Tip values earlier.</td></tr>
-<tr><td><code>LengthFrequencyVariation</code></td><td><code>0.5</code></td><td><em>n/a</em></td><td>Branch only. Shorter <strong>branches</strong> sway faster &mdash; keyed on group-scoped branch path length, not segment length. <code>0</code> disables; <code>1.0</code> is physically correct but relies on the frequency clamp.</td></tr>
+<tr><td><code>LengthFrequencyVariation</code></td><td><code>0.5</code></td><td><code>0.8</code></td><td>Shorter structures sway faster &mdash; keyed on group-scoped path length for branches, tree height for trunks, never segment length. <code>0</code> disables it, leaving the un-divided defaults in force (reads far too fast; lower them to match). Skipped when the group authors <strong>both</strong> frequency endpoints.</td></tr>
 <tr><td><code>FlutterFrequency</code></td><td><code>1.0</code></td><td><code>1.0</code></td><td>Multiplier on per-bone natural freq for the flutter spring. <code>&gt;1</code> = fast shimmer above sway. Combines with the project-level flutter ramp (Tier 1).</td></tr>
 <tr><td><code>Influence</code> / <code>bUseDualInfluence</code> / <code>MinInfluence</code> / <code>MaxInfluence</code> / <code>ShiftTop</code></td><td>varies</td><td>varies</td><td>Single influence or dual-influence ramp along the chain.</td></tr>
 <tr><td><code>bUseHardBendClamp</code></td><td><code>true</code></td><td><code>true</code></td><td>Hard-project bend to <code>MaxBend</code> every step. <strong>Disabling enables a soft clamp: only use on trunks.</strong> Soft clamping bleeds energy out of the motion, which reads as desirable subtle damping on a trunk but wrong on branches/leaves.</td></tr>
@@ -650,13 +650,13 @@ Both springs run on every bone independently and share no state. Their bends sum
 
 <table style="font-size:0.82em">
 <tbody>
-<tr><td style="width:18%"><code>0</code></td><td>Length ignored &mdash; short branches noodle.</td></tr>
+<tr><td style="width:18%"><code>0</code></td><td>Length ignored &mdash; every branch runs the raw default, which is sized to be divided down and reads far too fast until you lower it.</td></tr>
 <tr><td><code>0.5</code> <span class="muted">(default)</span></td><td>Moderate separation. Good starting point.</td></tr>
 <tr><td><code>1.0</code></td><td>Physically correct for a tapering beam &mdash; short and long branches bend by the same amount. Leans on the frequency clamp.</td></tr>
 </tbody>
 </table>
 
-<p class="muted">Clamped to the flutter band (<code>0.5&ndash;12&nbsp;Hz</code>). Trunks ignore it. Keyed on <strong>branch path length</strong>, not segment length &mdash; re-boning a chain more finely changes nothing.</p>
+<p class="muted">Bounded by <code>Branch.LengthFrequencyMin</code>/<code>Max</code> (<code>0.5&ndash;6&nbsp;Hz</code>); trunks use the <code>Trunk.*</code> pair (<code>0.5&ndash;5&nbsp;Hz</code>). The bound applies to the <strong>multiplier</strong>, not per bone, so an authored base-to-tip taper keeps its ratio when it clamps. Trunks are <strong>not</strong> exempt &mdash; they run the same term against height, plus <code>Trunk.LengthInertiaVariation</code> (<code>0.8</code>) which grades amplitude without touching rate. Keyed on <strong>path length</strong>, not segment length &mdash; re-boning a chain more finely changes nothing.</p>
 
 <p class="muted"><strong>Two side effects.</strong> Raising frequency lowers the damping ratio, so things can start to ring &mdash; lower <code>SettlingTime</code> to compensate. And pushed too high, motion aliases into buzz; that is what the 12&nbsp;Hz ceiling guards against.</p>
 </div>
@@ -1058,6 +1058,91 @@ On <strong>demotion</strong>, the track enters fade-out after the grace period. 
 
 <section>
 <div class="slide-pad">
+<span class="pill">Visualization</span>
+<h2>Four in-world views &mdash; and the one rule that gates them</h2>
+
+<table style="font-size:0.86em">
+<thead><tr><th style="width:34%">Mode</th><th>Reach for it when</th></tr></thead>
+<tbody>
+<tr><td><code>DynamicWind.Debug.Arrow.Enable 1</code></td><td>You need to know whether force is <em>arriving</em> at all. Draws the force field on a grid; needs no promotion.</td></tr>
+<tr><td><code>DynamicWind.Debug.Ring.Enable 1</code></td><td>Debugging <strong>promotion / demotion</strong> &mdash; which instances own a track.</td></tr>
+<tr><td><code>DynamicWind.Debug.Bone.Enable 1</code></td><td>Debugging <strong>motion</strong>: clamping, and how energy is spread across the asset.</td></tr>
+<tr><td><code>DynamicWind.Debug.Body.Enable 1</code></td><td>Debugging <strong>the bake</strong>: mass, drag, inertia, thickness.</td></tr>
+</tbody>
+</table>
+
+<div class="callout warm" style="margin-top:1em">
+  <strong>The bone and body views only draw promoted instances.</strong> They build their list from live per-instance track slots, so anything still animating from the shared cardinal pool is invisible no matter how you set the CVars. This is the usual reason "the debug view does nothing." Drop a <code>UDynamicWindForceComponent</code> (or push capsule) near the foliage to promote it &mdash; and use the ring view to confirm: no ring means no track.
+</div>
+
+<p class="muted"><code>DynamicWind.Debug.Bone.InstanceCount</code> (default <code>16</code>) caps how many promoted instances draw, for <strong>both</strong> bone and body. On dense scatter drop it to <code>1</code>&ndash;<code>2</code> so you are reading one plant, not a thicket.</p>
+</div>
+</section>
+
+<section>
+<div class="slide-pad">
+<span class="pill">Visualization</span>
+<h2>Ring, bone, body</h2>
+
+<div class="grid-3" style="margin-top:1.2em">
+  <div class="card">
+    <h4>Ring &mdash; promotion lifecycle</h4>
+    <p style="font-size:0.92em; color: var(--ink-dim)">One ring per live track. <strong style="color:#19e533">Green</strong> driven, <strong style="color:#f2d919">yellow</strong> coasting in the grace window, <strong style="color:#e62619">red</strong> fading back to cardinal. The view for "why did this stop reacting" and for watching <code>MaxActiveInstances</code> starve a scatter.</p>
+  </div>
+  <div class="card">
+    <h4>Bone &mdash; clamping &amp; energy</h4>
+    <p style="font-size:0.92em; color: var(--ink-dim)"><strong style="color:#33b3ff">Cyan</strong> sway vector, <strong style="color:#ff8c1a">orange</strong> flutter disc, <strong style="color:#ff0d0d">red</strong> when pinned at the bend limit. Locally red tells you which knob to reach for; globally the relative vector lengths show where the energy actually is.</p>
+  </div>
+  <div class="card">
+    <h4>Body &mdash; what the bake produced</h4>
+    <p style="font-size:0.92em; color: var(--ink-dim)">Physical properties at true world scale, so you can hold them against the mesh silhouette. <code>SectionRing</code> is on by default; area, gyration, mass and frequency-heat are opt-in.</p>
+  </div>
+</div>
+
+<table style="font-size:0.82em; margin-top:1em">
+<tbody>
+<tr><td style="width:26%"><code>Body.SectionRing</code></td><td>Cross-section radius per joint from base-mesh volume. A ring far off the geometry means the bake misread that cluster.</td></tr>
+<tr><td><code>Body.AreaRing</code></td><td>Disc whose <strong>area</strong> equals drag area. The gap against the section ring is sail per unit wood.</td></tr>
+<tr><td><code>Body.Gyration</code></td><td>Radius of gyration <code>sqrt(I/m)</code> at the centre of mass.</td></tr>
+<tr><td><code>Body.MassRing</code></td><td>Sphere of the bone's mass at bake density &mdash; a true length. Position shows where the weight sits.</td></tr>
+<tr><td><code>Body.FrequencyHeat</code></td><td>Colours bones by resolved sway frequency between <code>FrequencyHeatMin</code>/<code>Max</code> (<code>0.5</code>&ndash;<code>6</code> Hz). Legibility aid, not a measurement.</td></tr>
+</tbody>
+</table>
+
+<p class="muted"><code>Debug.Body.UseAggregate</code>: <code>0</code> (default) is the bone's <strong>own</strong> geometry &mdash; what you can check against the mesh. <code>1</code> is the outboard <strong>subtree</strong> &mdash; what the solver integrates. Flip to <code>1</code> for "why does this bend like that"; stay at <code>0</code> for "did the bake measure this joint right".</p>
+</div>
+</section>
+
+<section>
+<div class="slide-pad">
+<span class="pill">Editor &middot; Skeletal Mesh Editor</span>
+<h2>Wind Mass Viewer &mdash; inspect a bake with no force at all</h2>
+
+<p>Opening a wind-enabled skeletal mesh auto-opens a <strong>Wind Mass Viewer</strong> tab with matching gizmos in the preview viewport. It reads the baked data directly, so it needs <strong>no promotion and no force</strong> &mdash; the fastest way to inspect a bake in isolation.</p>
+
+<p class="muted">Select a bone in the Skeleton Tree (or click a gizmo &mdash; selection is shared) and the panel lists mass, drag area, inertia about CoM, bone length, CoM/CoP offsets, cross-section radius, longest path arc length and shedding coefficient, for the bone <em>and</em> its subtree. <strong>Copy Bone Data</strong> puts it all on the clipboard as TSV.</p>
+
+<table style="font-size:0.82em">
+<tbody>
+<tr><td style="width:26%">Show Center of Mass</td><td>Sphere at the bone's centre of mass.</td></tr>
+<tr><td>Show Center of Pressure</td><td>Sphere at the centre of pressure &mdash; the point wind levers against.</td></tr>
+<tr><td>Show Inertia</td><td>Sphere at the CoM with the radius of gyration, at true scale.</td></tr>
+<tr><td>Show Drag Area Disc</td><td>Disc at the CoP whose <strong>area</strong> equals drag area, at true scale.</td></tr>
+<tr><td>Show Section Ring</td><td>Measured cross-section in the bone's own section plane, at true geometric scale.</td></tr>
+<tr><td>Show All Bones</td><td>Every bone, not just the selected one. Non-selected dim only while something is selected.</td></tr>
+<tr><td>Field</td><td><strong>Self</strong> vs <strong>Subtree</strong> &mdash; the editor equivalent of <code>Body.UseAggregate</code>.</td></tr>
+<tr><td>Sphere Scale</td><td>Multiplier on the mass and CoP spheres <em>only</em>.</td></tr>
+</tbody>
+</table>
+
+<div class="callout warm" style="margin-top:1em">
+  <strong>The true-scale gizmos are the useful ones.</strong> Mass and CoP spheres are magnitude-mapped, so their size is arbitrary and only meaningful relative to each other. Inertia, drag-area and section-ring are real lengths you can hold against the mesh.
+</div>
+</div>
+</section>
+
+<section>
+<div class="slide-pad">
 <span class="pill">Debug commands</span>
 <h2>The three commands you'll actually use</h2>
 
@@ -1109,15 +1194,17 @@ DynamicWind.OverrideSpeed     -1   // disable</code></pre>
 <tr><th style="width:34%">CVar</th><th style="width:11%">Branch</th><th style="width:11%">Trunk</th><th>What it does</th></tr>
 </thead>
 <tbody>
-<tr><td><code>DynamicWind.Default.&lt;Group&gt;.BaseFrequency</code></td><td><code>2.0</code></td><td><code>0.45</code></td><td>Natural frequency at chain anchor (Hz).</td></tr>
-<tr><td><code>DynamicWind.Default.&lt;Group&gt;.TipFrequency</code></td><td><code>3.0</code></td><td><code>1.0</code></td><td>At chain tip. Tip &gt; Base = whippier ends.</td></tr>
+<tr><td><code>DynamicWind.Default.&lt;Group&gt;.BaseFrequency</code></td><td><code>3.0</code></td><td><code>5.0</code></td><td>Natural frequency at chain anchor (Hz), before the length gradient.</td></tr>
+<tr><td><code>DynamicWind.Default.&lt;Group&gt;.TipFrequency</code></td><td><code>4.0</code></td><td><code>7.0</code></td><td>At chain tip. Tip &gt; Base = whippier ends.</td></tr>
 <tr><td><code>DynamicWind.Default.&lt;Group&gt;.TipFalloffPower</code></td><td><code>1.0</code></td><td><code>1.0</code></td><td>CVar fallback for Base&rarr;Tip taper power. The per-asset group property defaults to <code>1.5</code>; <code>1.0</code> is a straight linear ramp.</td></tr>
-<tr><td><code>DynamicWind.Default.&lt;Group&gt;.BaseSettlingTime</code></td><td><code>1.0</code></td><td><code>4.0</code></td><td>Seconds for anchor to decay to ~5% after impulse.</td></tr>
-<tr><td><code>DynamicWind.Default.&lt;Group&gt;.TipSettlingTime</code></td><td><code>1.4</code></td><td><code>2.0</code></td><td>Seconds for tip to decay to ~5%.</td></tr>
+<tr><td><code>DynamicWind.Default.&lt;Group&gt;.BaseSettlingTime</code></td><td><code>3.0</code></td><td><code>4.0</code></td><td>Seconds for anchor to decay to ~5% after impulse.</td></tr>
+<tr><td><code>DynamicWind.Default.&lt;Group&gt;.TipSettlingTime</code></td><td><code>2.0</code></td><td><code>2.0</code></td><td>Seconds for tip to decay to ~5%.</td></tr>
 <tr><td><code>DynamicWind.Default.&lt;Group&gt;.BaseMaxBend</code></td><td><code>2.0</code></td><td><code>0.0</code></td><td>Whole-branch bend budget at anchor (radians end to end). <code>0</code> = rigid.</td></tr>
 <tr><td><code>DynamicWind.Default.&lt;Group&gt;.TipMaxBend</code></td><td><code>2.0</code></td><td><code>1.5</code></td><td>Whole-branch bend budget at tip (radians end to end).</td></tr>
-<tr><td><code>DynamicWind.Default.&lt;Group&gt;.InertiaScale</code></td><td><code>1.0</code></td><td><code>10.0</code></td><td>Modal inertia correction (bigger for tall beams).</td></tr>
-<tr><td><code>DynamicWind.Default.Branch.LengthFrequencyVariation</code></td><td><code>0.5</code></td><td><em>n/a</em></td><td>Branch only. Shorter <strong>branches</strong> sway faster, keyed on branch path length.</td></tr>
+<tr><td><code>DynamicWind.Default.&lt;Group&gt;.InertiaScale</code></td><td><code>1.0</code></td><td><code>1.0</code></td><td>Modal inertia correction.</td></tr>
+<tr><td><code>DynamicWind.Default.&lt;Group&gt;.LengthFrequencyVariation</code></td><td><code>0.5</code></td><td><code>0.8</code></td><td>Shorter structures sway faster; branch path length for branches, tree height for trunks.</td></tr>
+<tr><td><code>DynamicWind.&lt;Group&gt;.LengthReference</code> / <code>LengthFrequencyMin</code> / <code>Max</code></td><td colspan="2" style="text-align:center"><code>1.0</code> / <code>0.5</code> / <code>6.0</code> branch, <code>5.0</code> trunk</td><td>Neutral length for the gradient, and the bounds it may taper into.</td></tr>
+<tr><td><code>DynamicWind.Trunk.LengthInertiaVariation</code></td><td colspan="2" style="text-align:center"><code>0.8</code></td><td>Grades trunk bend amplitude by height, independent of sway rate.</td></tr>
 <tr><td><code>DynamicWind.Default.Flutter.Frequency</code></td><td colspan="2" style="text-align:center"><code>1.0</code></td><td>Default per-bone flutter multiplier on natural freq when group doesn't override <code>FlutterFrequency</code>.</td></tr>
 <tr><td><code>DynamicWind.Default.HardBendClamp</code></td><td colspan="2" style="text-align:center"><code>1</code></td><td>Default hard-clamp toggle when group's override is off. Non-zero projects bend to <code>MaxBend</code> every step.</td></tr>
 </tbody>

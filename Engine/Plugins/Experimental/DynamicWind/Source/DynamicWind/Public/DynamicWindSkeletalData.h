@@ -18,7 +18,8 @@ struct FDynamicWindMeshBoneData
 {
 	GENERATED_BODY()
 
-	/** Mass of the bone's vertex cluster (kg). Density * cluster volume. */
+	/** Mass of the bone's vertex cluster (kg). Density * wood volume + LeafArealDensity * leaf area,
+	 *  floored to a thin-rod minimum. */
 	UPROPERTY()
 	float Mass = 0.0f;
 
@@ -26,7 +27,8 @@ struct FDynamicWindMeshBoneData
 	UPROPERTY()
 	float InertiaAboutCenterOfMass = 0.0f;
 
-	/** Surface area of the bone's vertex cluster (m^2). Used as DragArea in the wind drag formula. */
+	/** Projected frontal area of the bone's vertex cluster (m^2): integrated surface area scaled by
+	 *  SurfaceToProjectedAreaScale. Used as DragArea in the wind drag formula. */
 	UPROPERTY()
 	float DragArea = 0.0f;
 
@@ -97,6 +99,9 @@ struct FDynamicWindMeshBoneData
 	 *  bone, so values need not be identical on every shorter sub-branch. */
 	UPROPERTY()
 	float LongestPathArcLength = 0.0f;
+
+	UPROPERTY()
+	float CrossSectionRadius = 0.0f;
 };
 
 FORCEINLINE FArchive& operator<<(FArchive& Ar, FDynamicWindMeshBoneData& B)
@@ -119,6 +124,7 @@ FORCEINLINE FArchive& operator<<(FArchive& Ar, FDynamicWindMeshBoneData& B)
 	Ar << B.IncrementalCenterOfPressureOffset;
 	Ar << B.SheddingCoefficient;
 	Ar << B.LongestPathArcLength;
+	Ar << B.CrossSectionRadius;
 	return Ar;
 }
 
@@ -205,8 +211,11 @@ struct FDynamicWindSimulationGroupData
 	UPROPERTY(EditAnywhere, Category = "Physics", meta=(InlineEditConditionToggle))
 	bool bOverrideLengthFrequencyVariation = false;
 
-	/** How much frequency varies with bone length within the chain. 0 = no variation; >0 makes shorter bones flutter faster. */
-	UPROPERTY(EditAnywhere, Category = "Physics", meta=(EditCondition="bOverrideLengthFrequencyVariation", ClampMin="0.0", ClampMax="1.0"))
+	/** Exponent on frequency vs path length. 0 = no variation; >0 makes shorter structures sway faster.
+	 *  Branches grade along the chain (path length varies per bone); trunks grade across assets by tree
+	 *  height, since an unforked trunk's path length is near-constant along it. Ignored on a group that
+	 *  overrides BOTH base and tip frequency, since a fully authored taper is used as-is. */
+	UPROPERTY(EditAnywhere, Category = "Physics", meta=(EditCondition="bOverrideLengthFrequencyVariation", ClampMin="0.0", ClampMax="3.0"))
 	float LengthFrequencyVariation = 0.5f;
 
 	UPROPERTY(EditAnywhere, Category = "Physics", meta=(InlineEditConditionToggle))
@@ -249,6 +258,7 @@ struct FDynamicWindBonePhysicsParameters
 	float FlutterFrequency = 1.0f;
 	float WindResponseScale = 1.0f;
 	bool  bUseHardBendClamp = true;
+	bool  bFrequencyAuthored = false;
 };
 
 USTRUCT()
@@ -314,6 +324,14 @@ public:
 	/** Resolves assembly-geometry inclusion for the bake: the DynamicWind.Bake.IncludeAssemblyGeometry CVar
 	 *  forces the result when >= 0, otherwise the per-asset bIncludeAssemblyGeometry property is used. */
 	bool ResolveIncludeAssemblyGeometry() const;
+
+	/** Bake: bulk density used to derive wood mass from a bone's enclosed volume (kg/m^3). */
+	UPROPERTY(EditAnywhere, Category = "Skeletal Data|Bake", meta=(ClampMin="1.0", UIMin="300.0", UIMax="1200.0"))
+	float Density = 700.0f;
+
+	/** Bake: leaf mass per unit surface area (kg/m^2). */
+	UPROPERTY(EditAnywhere, Category = "Skeletal Data|Bake", meta=(ClampMin="0.001", UIMin="0.05", UIMax="1.0"))
+	float LeafArealDensity = 0.6f;
 
 	/** Per-mesh override: when true, MaxActiveInstances below is used instead of the
 	 *  DynamicWind.MaxActiveInstances global default. */

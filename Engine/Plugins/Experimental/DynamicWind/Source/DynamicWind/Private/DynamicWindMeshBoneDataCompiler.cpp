@@ -683,6 +683,8 @@ bool FDynamicWindMeshBoneDataAsyncCacheTask::BuildData(const UE::FSharedString& 
 
 	UE::DynamicWind::FMeshAnalyzerSettings Settings;
 	Settings.bIncludeAssemblyGeometry = SkeletalData->ResolveIncludeAssemblyGeometry();
+	Settings.Density = SkeletalData->Density;
+	Settings.LeafArealDensity = SkeletalData->LeafArealDensity;
 	FString Error;
 	if (!UE::DynamicWind::AnalyzeSkeletalMesh(OuterMesh, Settings, *Impl->TargetData, Impl->AssemblySnapshot.Get(), &Error))
 	{

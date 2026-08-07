@@ -16,9 +16,9 @@ namespace UE::DynamicWind
 	/**
 	 * Settings for analyzing a skeletal mesh.
 	 *
-	 * Density and the leaf-thickness fallback are content authoring concerns; surface this as
-	 * a per-asset settings struct in editor UI later. For now, defaults are reasonable for
-	 * generic foliage.
+	 * Density and LeafArealDensity are authored per asset on UDynamicWindSkeletalData and mixed into
+	 * the bake's derived data key, so editing either re-bakes; the bake path supplies those two fields
+	 * and bIncludeAssemblyGeometry, leaving the rest at the defaults below.
 	 */
 	struct FMeshAnalyzerSettings
 	{
@@ -28,11 +28,7 @@ namespace UE::DynamicWind
 		/** Vertex must have at least this skin weight on its dominant bone to count toward that bone's cluster. */
 		float MinDominantWeight = 0.0f;
 
-		/** Flat-sheet thickness (m) used for leaf mass only when LeafArealDensity <= 0. */
-		float LeafThicknessFallback = 0.01f;
-
-		/** Leaf mass per unit surface area (kg/m^2); real foliage ~0.1-0.3. Leaf mass = this x leaf area.
-		 *  Set <= 0 to fall back to Density x LeafThicknessFallback. */
+		/** Leaf mass per unit surface area (kg/m^2). Leaf mass = this x leaf area. */
 		float LeafArealDensity = 0.6f;
 
 		/**
@@ -51,7 +47,8 @@ namespace UE::DynamicWind
 		 * zero inertia and zero stiffness, turning them into free hinges that let their entire child
 		 * sub-chain whip in the wind. The floor treats such a bone as a thin rod of this radius over its
 		 * length (mass = Density * pi * r^2 * BoneLength) so it gets light-twig stiffness. Bones with real
-		 * geometry exceed the floor and are unaffected. 0 disables the floor.
+		 * geometry exceed the floor and are unaffected. 0 disables the floor. Also scales the per-source
+		 * thresholds below which an integrated volume is treated as unreliable.
 		 */
 		float MinBoneCrossSectionRadius = 0.005f;  // 5 mm
 
@@ -128,16 +125,18 @@ namespace UE::DynamicWind
 	 * a bone if at least two of their vertices are dominantly weighted to it. Per-bone mass,
 	 * surface area, and centroids are integrated from those triangles.
 	 *
-	 * The base mesh (trunk/branches) is treated as solid wood: mass comes from signed-volume
-	 * integration. When an assembly snapshot is supplied, each Nanite assembly node's rigid
-	 * geometry is folded into its owner bone's accumulators as thin-sheet leaf mass (area x
-	 * LeafArealDensity) instead -- canopy/card geometry is open and thin, so signed-volume
-	 * integration on it would give near-zero mass (a massless sail) rather than real leaf mass.
-	 * The split is by geometry source (base mesh vs. assembly), not by material slot: assets
-	 * don't name their material slots for classification, so a per-slot lookup never engaged.
+	 * The base mesh (trunk/branches) is treated as solid wood: mass comes from the magnitude of its
+	 * signed-volume integration. Assembly geometry is classified per polygon group, because a single assembly
+	 * typically carries both leaf cards and a woody stem. A section is eligible to be wood only if its
+	 * net-normal-to-area ratio reads as closed and its volume is non-negligible; among those the
+	 * thickest is taken as the structural one and folded in as wood (volume x Density). Everything else
+	 * is folded in as thin sheets (area x LeafArealDensity), since signed-volume integration on open
+	 * cards gives near-zero mass -- a massless sail -- rather than real leaf mass. A recognised material
+	 * slot name can override the geometric verdict to leaf outright, or to wood if the section also
+	 * passed the closed-surface gate.
 	 *
 	 * @param Mesh             The mesh to analyze. Must have source data (Mesh Description) for LOD0.
-	 * @param Settings         Density and clustering thresholds.
+	 * @param Settings         Densities, clustering thresholds, mass floor and assembly toggle.
 	 * @param OutBoneData      Per-bone physics data, sized to RefSkeleton.GetNum().
 	 * @param AssemblySnapshot Optional game-thread snapshot of Nanite assembly geometry (see
 	 *                         GatherAssemblyGeometry). Null or empty bakes the base mesh only.
