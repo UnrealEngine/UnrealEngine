@@ -554,7 +554,7 @@ private:
 	ENGINE_API bool WillRemoveTimerAssert(FTimerHandle Handle) const;
 
 	/** Check for expired timers that are pending destruction, and destroy them */
-	AUTORTFM_DISABLE ENGINE_API void RemoveExpiredTimers();
+	AUTORTFM_DISABLE ENGINE_API void RemoveExpiredTimers(TConstArrayView<FName> ModuleNames);
 
 #if UE_AUTORTFM
 	/**

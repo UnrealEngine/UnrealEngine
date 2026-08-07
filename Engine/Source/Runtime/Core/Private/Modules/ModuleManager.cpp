@@ -903,7 +903,7 @@ void FModuleManager::OnObjectCleanup()
 				AutoRTFM::UnreachableIfClosed();
 
 				// Give various systems a last chance to clean up before removal
-				OnLibraryUnmountCallback.Broadcast();
+				OnLibraryUnmountCallback.Broadcast(LibraryAndModulesIterator.Value());
 
 #if UE_DELEGATE_CHECK_LIFETIME
 				bDelegateLifetimesValid &= FMulticastDelegateTracker::CheckForStaleDelegatesInModules(LibraryAndModulesIterator.Value());

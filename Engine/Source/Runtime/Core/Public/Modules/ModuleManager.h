@@ -563,7 +563,7 @@ public:
 	 *
 	 * @return The delegate.
 	 */
-	TTSMulticastDelegateRegistration<void()>& OnLibraryUnmount()
+	TTSMulticastDelegateRegistration<void(TConstArrayView<FName>)>& OnLibraryUnmount()
 	{
 		return OnLibraryUnmountCallback;
 	}
@@ -777,7 +777,7 @@ private:
 	TMulticastDelegate<void(TConstArrayView<FName>)> OnModulesUnloadCallback;
 
 	/** Multicast delegate called to remove anything left before a library unmounts. */
-	TTSMulticastDelegate<void()> OnLibraryUnmountCallback;
+	TTSMulticastDelegate<void(TConstArrayView<FName>)> OnLibraryUnmountCallback;
 
 	/** Delegate called to check whether any module to delay-unload still has live objects. */
 	TDelegate<bool(TConstArrayView<FName>)> CheckLiveObjectsInModulesCallback;

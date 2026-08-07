@@ -1581,7 +1581,7 @@ bool FTimerManager::WillRemoveTimerAssert(FTimerHandle Handle) const
 	return false;
 }
 
-void FTimerManager::RemoveExpiredTimers()
+void FTimerManager::RemoveExpiredTimers(TConstArrayView<FName> ModuleNames)
 {
 	TArray<FTimerHandle> HandlesToClear;
 

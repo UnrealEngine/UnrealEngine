@@ -122,6 +122,9 @@ static void RemoveCompiledInUObjects(TConstArrayView<FName> InModuleNames);
 /** Can be called to confirm full removal of UObjects in a list of modules */
 static bool CheckLiveObjectsInModules(TConstArrayView<FName> InModuleNames);
 
+/** Call before unmounting merged libraries to clear up cpp struct ops */
+static void RemoveCppStructOps(TConstArrayView<FName> InModuleNames);
+
 /**
  * Constructor used for bootstrapping
  * @param	InClass			possibly NULL, this gives the class of the new object, if known at this time
@@ -931,6 +934,7 @@ void RegisterModularObjectsProcessing()
 		FModuleManager::Get().OnProcessLoadedObjectsCallback().AddStatic(ProcessNewlyLoadedUObjects);
 		FModuleManager::Get().OnModulesUnloaded().AddStatic(RemoveCompiledInUObjects);
 		FModuleManager::Get().OnCheckLiveObjectsInModulesCallback().BindStatic(CheckLiveObjectsInModules);
+		FModuleManager::Get().OnLibraryUnmount().AddStatic(RemoveCppStructOps);
 
 		FCoreUObjectDelegates::GarbageCollectComplete.AddLambda([]()
 		{
@@ -1119,11 +1123,6 @@ static void RemoveObjectsInPackages(TConstArrayView<UPackage*> Packages, TArray<
 		ObjectsToRemove.Add(Package);
 	}
 
-	for (const FName PackageName : PackageNames)
-	{
-		UScriptStruct::RemoveAllDeferredCppStructOps(PackageName);
-	}
-
 	UE::GC::Private::RemoveFromRootForUnload(ObjectsToRemove);
 }
 
@@ -1185,6 +1184,21 @@ static void RemoveCompiledInUObjects(TConstArrayView<FName> InModuleNames)
 	const TArray<UPackage*> Packages = GetScriptPackagesFromModuleNames(InModuleNames, &PackageNames);
 	FCoreUObjectDelegates::CompiledInUObjectsRemovedDelegate.Broadcast(Packages);
 	RemoveObjectsInPackages(Packages, PackageNames);
+}
+
+static void RemoveCppStructOps(TConstArrayView<FName> InModuleNames)
+{
+	LLM_SCOPE(ELLMTag::UObject);
+	LLM_SCOPE_BYTAG(UObject_UObjectBase);
+	DECLARE_SCOPE_CYCLE_COUNTER(TEXT("RemoveCppStructOps"), STAT_RemoveCppStructOps, STATGROUP_ObjectVerbose);
+
+	TArray<FName> PackageNames;
+	GetScriptPackagesFromModuleNames(InModuleNames, &PackageNames);
+
+	for (const FName PackageName : PackageNames)
+	{
+		UScriptStruct::RemoveAllDeferredCppStructOps(PackageName);
+	}
 }
 
 static int32 GVarMaxObjectsNotConsideredByGC;
