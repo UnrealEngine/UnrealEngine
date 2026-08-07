@@ -1,0 +1,80 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "DataStorage/CommonTypes.h"
+#include "Widgets/Pickers/TedsPickerDelegates.h"
+
+#include "Templates/SharedPointer.h"
+#include "Types/SlateEnums.h"
+#include "UObject/NameTypes.h"
+#include "Widgets/SCompoundWidget.h"
+
+class UStruct;
+
+namespace UE::Editor::DataStorage
+{
+	class ICoreProvider;
+} // namespace UE::Editor::DataStorage
+
+namespace UE::Editor::DataStorage::QueryStack
+{
+	class FQueryNode;
+	class FRelationRowNode;
+} // namespace UE::Editor::DataStorage::QueryStack
+
+namespace UE::Editor::AssetData
+{
+	// The Verse-type-picker context: lists the assets referenced by Verse type rows (via the VerseTypeAsset relation),
+	// presenting their Content Browser rows in an STedsAssetPickerView so the standard asset widgets and tooltips apply.
+	// Selection reports the Verse type row, not the asset row.
+	class SVerseTypePickerContext : public SCompoundWidget
+	{
+	public:
+		SLATE_BEGIN_ARGS(SVerseTypePickerContext)
+			: _BaseType(nullptr)
+			, _ShowBaseType(true)
+			, _AutohideSearchBar(false)
+			, _GenerateRowToolTips(true)
+			{}
+			// Lists this type and its subtypes (Verse class hierarchy). Required for any results to show.
+			SLATE_ARGUMENT(UStruct*, BaseType)
+
+			// When false, BaseType itself is excluded from the results (only subtypes are listed).
+			SLATE_ARGUMENT(bool, ShowBaseType)
+
+			// When true, the search bar is hidden and searching is disabled.
+			SLATE_ARGUMENT(bool, AutohideSearchBar)
+
+			// When true, each row builds an SRowToolTip.
+			SLATE_ARGUMENT(bool, GenerateRowToolTips)
+
+			// Stable identity used to persist the picker options per picker instance.
+			SLATE_ARGUMENT(FName, SettingsId)
+
+			// Fired when the selection changes, reporting the selected Verse type row,
+			// or InvalidRowHandle when the selection is cleared or the type row can't be resolved.
+			SLATE_EVENT(FOnSelectionChanged, OnSelectionChanged)
+		SLATE_END_ARGS()
+
+		TEDSASSETDATA_API void Construct(const FArguments& InArgs);
+
+	private:
+		// Translates the selected asset row back to the Verse type row that redirected to it before reporting.
+		void OnAssetPickerSelectionChanged(DataStorage::RowHandle Row, ESelectInfo::Type SelectInfo);
+
+		FOnSelectionChanged OnSelectionChanged;
+
+		// The data storage feature this context was constructed against.
+		DataStorage::ICoreProvider* Storage = nullptr;
+
+		// The Verse type query node, cached so it stays alive for this widget.
+		TSharedPtr<DataStorage::QueryStack::FQueryNode> QueryNode;
+
+		// Replaces each Verse type row with its asset's Content Browser row by following the VerseTypeAsset relation.
+		TSharedPtr<DataStorage::QueryStack::FRelationRowNode> RedirectNode;
+
+		// The relation type followed to find a Verse type row's asset row.
+		DataStorage::RelationTypeHandle VerseTypeAssetRelation = DataStorage::InvalidRelationTypeHandle;
+	};
+} // namespace UE::Editor::AssetData
