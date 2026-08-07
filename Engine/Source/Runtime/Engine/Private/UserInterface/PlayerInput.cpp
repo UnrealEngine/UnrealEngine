@@ -78,6 +78,24 @@ namespace UE
 			default: return TEXT("Unknown");
 			}
 		}
+
+		// Counted rather than a bool so nested scopes on the same thread compose.
+		static thread_local int32 OffGameThreadInputEvaluationAllowedCount = 0;
+
+		FScopedAllowOffGameThreadInputEvaluation::FScopedAllowOffGameThreadInputEvaluation()
+		{
+			++OffGameThreadInputEvaluationAllowedCount;
+		}
+
+		FScopedAllowOffGameThreadInputEvaluation::~FScopedAllowOffGameThreadInputEvaluation()
+		{
+			--OffGameThreadInputEvaluationAllowedCount;
+		}
+
+		bool IsOffGameThreadInputEvaluationAllowed()
+		{
+			return OffGameThreadInputEvaluationAllowedCount > 0;
+		}
 	}
 }
 
@@ -1288,7 +1306,9 @@ void UPlayerInput::ProcessInputStack(const TArray<UInputComponent*>& InputCompon
 	
 	ConditionalBuildKeyMappings();
 
-	static TArray<TPair<FKey, FKeyState*>> KeysWithEvents;
+	// Per-thread: a player input can be evaluated off the game thread (see FScopedAllowOffGameThreadInputEvaluation),
+	// concurrently with the game thread's own input processing. The same applies to the other scratch arrays below.
+	static thread_local TArray<TPair<FKey, FKeyState*>> KeysWithEvents;
 
 	// @todo, if input is coming in asynchronously, we should buffer anything that comes in during playerinput() and not include it
 	// in this processing batch
@@ -1320,8 +1340,9 @@ void UPlayerInput::EvaluateKeyMapState(const float DeltaTime, const bool bGamePa
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UPlayerInput::EvaluateKeyMapState);
 	
-	// Must be called non-recursively on the game thread
-	check(IsInGameThread() && !KeysWithEvents.Num());
+	// Must be called non-recursively, on the game thread unless this player input is evaluated
+	// inside an off-game-thread evaluation scope (see FScopedAllowOffGameThreadInputEvaluation).
+	check((IsInGameThread() || UE::Input::IsOffGameThreadInputEvaluationAllowed()) && !KeysWithEvents.Num());
 	
 	// copy data from accumulators to the real values
 	for (TMap<FKey,FKeyState>::TIterator It(KeyStateMap); It; ++It)
@@ -1435,9 +1456,9 @@ namespace UE::Input
 		}
 	};
 
-	static TArray<FAxisDelegateDetails> AxisDelegates;
-	static TArray<FVectorAxisDelegateDetails> VectorAxisDelegates;
-	static TArray<FDelegateDispatchDetails> NonAxisDelegates;
+	static thread_local TArray<FAxisDelegateDetails> AxisDelegates;
+	static thread_local TArray<FVectorAxisDelegateDetails> VectorAxisDelegates;
+	static thread_local TArray<FDelegateDispatchDetails> NonAxisDelegates;
 	
 	/**
 	* Sorts the AxisDelegates, VectorAxisDelegates, and NonAxisDelegates arrays on the order that they occurred
@@ -1501,8 +1522,9 @@ void UPlayerInput::EvaluateInputDelegates(const TArray<UInputComponent*>& InputC
 
 	PrepareInputDelegatesForEvaluation(InputComponentStack, DeltaTime, bGamePaused, KeysWithEvents);
 	
-	// must be called non-recursively and on the game thread
-	check(IsInGameThread() && !AxisDelegates.Num() && !VectorAxisDelegates.Num() && !NonAxisDelegates.Num() && !EventIndices.Num());
+	// Must be called non-recursively, on the game thread unless this player input is evaluated
+	// inside an off-game-thread evaluation scope (see FScopedAllowOffGameThreadInputEvaluation).
+	check((IsInGameThread() || UE::Input::IsOffGameThreadInputEvaluationAllowed()) && !AxisDelegates.Num() && !VectorAxisDelegates.Num() && !NonAxisDelegates.Num() && !EventIndices.Num());
 
 	int32 StackIndex = InputComponentStack.Num() - 1;
 
@@ -1557,9 +1579,9 @@ bool UPlayerInput::EvaluateInputComponentDelegates(UInputComponent* const IC, co
 
 	using namespace UE::Input;
 
-	static TArray<FKey> KeysToConsume;
-	static TArray<FDelegateDispatchDetails> FoundChords;
-	static TArray<TSharedPtr<FInputActionBinding>> PotentialActions;
+	static thread_local TArray<FKey> KeysToConsume;
+	static thread_local TArray<FDelegateDispatchDetails> FoundChords;
+	static thread_local TArray<TSharedPtr<FInputActionBinding>> PotentialActions;
 	
 	check(!KeysToConsume.Num() && !FoundChords.Num() && !EventIndices.Num() && !PotentialActions.Num());
 

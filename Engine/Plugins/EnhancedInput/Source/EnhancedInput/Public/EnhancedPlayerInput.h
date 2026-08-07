@@ -35,6 +35,17 @@ namespace UE::EnhancedInput
 	ENHANCEDINPUT_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(InputMode_Default);
 };
 
+UENUM()
+enum class EInputMappingRebuildType : uint8
+{
+	// No rebuild required.
+	None,
+	// Standard mapping rebuild. Retains existing triggers and modifiers for actions that were previously mapped.
+	Rebuild,
+	// If you have made changes to the triggers/modifiers associated with a UInputAction that was previously mapped a flush is required to reset the tracked data for that action.
+	RebuildWithFlush,
+};
+
 // ContinuouslyInjectedInputs Map is not managed.
 // Continuous input injections seem to be getting garbage collected and
 // crashing in UObject::ProcessEvent when calling ModifyRaw.
@@ -271,6 +282,40 @@ protected:
 	UE_API FGameplayTagContainer& GetCurrentInputMode();
 
 	/**
+	 * Rebuilds this player input's resolved action mappings from its applied mapping contexts:
+	 * platform mapping-context redirects, input-mode filtering, the player's mapped keys from the
+	 * given user settings, chord blockers, axis-property modifiers, and trigger/modifier state
+	 * transfer from the previous build.
+	 *
+	 * Subsystems reach this through IEnhancedInputSubsystemInterface::RebuildControlMappings,
+	 * which owns rebuild scheduling (the pending-rebuild flags and the rebuilt-this-frame
+	 * notification). A standalone player input with no owning subsystem - e.g. one mirroring
+	 * another player's mappings for evaluation on a different thread - calls this directly after
+	 * changing its applied contexts.
+	 *
+	 * Game thread only, in all cases: rebuilding constructs objects (DuplicateObject) and mutates
+	 * reflected containers. A player input EVALUATED on another thread must still rebuild on the
+	 * game thread, synchronized against its own evaluation (see the experimental PhysicsAsyncInput
+	 * listener for the reference pattern).
+	 *
+	 * @param UserSettings						Provides the active mappable-key profile; null applies default mappings.
+	 * @param RebuildType						RebuildWithFlush resets all tracked action instance data.
+	 * @param bIgnoreAllPressedKeysUntilRelease	Newly-mapped boolean actions whose key is already down don't trigger until released.
+	 * @param OutAppliedContextRedirects		When set, receives the platform context redirects applied by this rebuild.
+	 */
+	UE_API void RebuildControlMappings(
+		UEnhancedInputUserSettings* UserSettings,
+		EInputMappingRebuildType RebuildType,
+		bool bIgnoreAllPressedKeysUntilRelease,
+		TMap<TObjectPtr<const UInputMappingContext>, TObjectPtr<const UInputMappingContext>>* OutAppliedContextRedirects = nullptr);
+
+	/**
+	 * Replaces the set of applied mapping contexts and their priorities. Assignment only - call
+	 * RebuildControlMappings afterwards to resolve the new set into action mappings.
+	 */
+	UE_API void SetAppliedInputContextData(const TMap<TObjectPtr<const UInputMappingContext>, FAppliedInputContextData>& NewContextData);
+
+	/**
 	 * Returns the Enhanced Input subsystem whose continuous/forced input should be re-asserted before this
 	 * player input is consumed, or nullptr if there is none.
 	 *
@@ -335,6 +380,14 @@ private:
 
 	// Perform a first pass run of modifiers on an action instance
 	UE_API void InitializeMappingActionModifiers(const FEnhancedActionKeyMapping& Mapping);
+
+	/** Inserts chord blockers into lower-priority mappings sharing a key with the given chorded mappings (by index into EnhancedActionMappings). */
+	UE_API void InjectChordBlockers(const TArray<int32>& ChordedMappings);
+
+	/** Converts legacy input-settings axis config into modifiers prepended to the given mapping. */
+	UE_API void ApplyAxisPropertyModifiers(FEnhancedActionKeyMapping& Mapping);
+
+	static UE_API bool HasTriggerWith(TFunctionRef<bool(const UInputTrigger*)> TestFn, const TArray<UInputTrigger*>& Triggers);
 
 	UE_API FInputActionValue ApplyModifiers(const TArray<UInputModifier*>& Modifiers, FInputActionValue RawValue, float DeltaTime) const;						// Pre-modified (raw) value
 	UE_API ETriggerEventInternal GetTriggerStateChangeEvent(ETriggerState LastTriggerState, ETriggerState NewTriggerState) const;

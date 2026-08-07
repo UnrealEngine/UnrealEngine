@@ -2,6 +2,7 @@
 
 #include "EnhancedPlayerInput.h"
 
+#include "DeepCopyPtrArray.h"
 #include "Engine/LocalPlayer.h"
 #include "Engine/World.h"
 #include "EnhancedInputComponent.h"
@@ -14,10 +15,40 @@
 #include "GameFramework/WorldSettings.h"
 #include "HAL/IConsoleManager.h"
 #include "InputMappingContext.h"
+#include "InputModifiers.h"
 #include "InputTriggers.h"
+#include "EnhancedInputPlatformSettings.h"
+#include "PlayerMappableKeySettings.h"
 #include "UserSettings/EnhancedInputUserSettings.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(EnhancedPlayerInput)
+
+static constexpr int32 GGlobalAxisConfigMode_Default = 0;
+static constexpr int32 GGlobalAxisConfigMode_All = 1;
+static constexpr int32 GGlobalAxisConfigMode_None = 2;
+
+static int32 GGlobalAxisConfigMode = 0;
+static FAutoConsoleVariableRef GCVarGlobalAxisConfigMode(
+	TEXT("input.GlobalAxisConfigMode"),
+	GGlobalAxisConfigMode,
+	TEXT("Whether or not to apply Global Axis Config settings. 0 = Default (Mouse Only), 1 = All, 2 = None")
+);
+
+static bool bRespectIMCPriorityForTriggers = true;
+static FAutoConsoleVariableRef CVarRespectIMCPriorityForTriggers(
+	TEXT("input.bRespectIMCPriortyForTriggers"),
+	bRespectIMCPriorityForTriggers,
+	TEXT("If true, then when an IMC with the same triggers but a higher priority is added, the triggers on the higher priority IMC will be used.\n")
+		 TEXT("This CVar will be removed in a future release.")
+);
+
+static bool bIgnorePressedKeysPendingSwapOnRebuild = true;
+static FAutoConsoleVariableRef CVarIgnorePressedKeysPendingSwapOnRebuild(
+	TEXT("EnhancedInput.IgnorePressedKeysPendingSwapOnRebuild"),
+	bIgnorePressedKeysPendingSwapOnRebuild,
+	TEXT("If true, FModifyContextOptions::bIgnoreAllPressedKeysUntilRelease also honors keys that were pressed earlier in the same frame that the mapping rebuild runs.\n")
+		TEXT("Those presses are still queued in the key state event accumulator and have not yet set FKeyState::bDown, so checking bDown alone misses them and the held key fires immediately on the next tick (UE-373710). This CVar will be removed in a future release.")
+);
 
 namespace UE::Input
 {
@@ -676,6 +707,488 @@ void UEnhancedPlayerInput::SetOwningInputSubsystem(TScriptInterface<IEnhancedInp
 	WeakOwningInputSubsystem = InOwningInputSubsystem.GetObject();
 }
 
+bool UEnhancedPlayerInput::HasTriggerWith(TFunctionRef<bool(const UInputTrigger*)> TestFn, const TArray<UInputTrigger*>& Triggers)
+{
+	// Tolerate null entries: they occur in practice (unset asset rows) and ReorderMappings already
+	// skips them; predicates passed here dereference unconditionally.
+	for (const UInputTrigger* Trigger : Triggers)
+	{
+		if (Trigger && TestFn(Trigger))
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+void UEnhancedPlayerInput::InjectChordBlockers(const TArray<int32>& ChordedMappings)
+{
+	// Inject chord blockers into all lower priority action mappings with a shared key
+	for (int32 MappingIndex : ChordedMappings)
+	{
+		FEnhancedActionKeyMapping& ChordMapping = EnhancedActionMappings[MappingIndex];
+		for (int32 i = MappingIndex + 1; i < EnhancedActionMappings.Num(); ++i)
+		{
+			FEnhancedActionKeyMapping& Mapping = EnhancedActionMappings[i];
+			if (Mapping.Action && Mapping.Key == ChordMapping.Key)
+			{
+				// If we have no explicit triggers we can't inject an implicit as it may cause us to fire when we shouldn't.
+				auto AnyExplicit = [](const UInputTrigger* Trigger) { return Trigger->GetTriggerType() == ETriggerType::Explicit; };
+				if (!HasTriggerWith(AnyExplicit, Mapping.Triggers) && !HasTriggerWith(AnyExplicit, Mapping.Action->Triggers))
+				{
+					// Insert a down trigger to ensure we have valid rules for triggering when the chord blocker is active.
+					Mapping.Triggers.Add(NewObject<UInputTriggerDown>());
+					Mapping.Triggers.Last()->ActuationThreshold = SMALL_NUMBER;	// TODO: "No trigger" actuates on any non-zero value but Down has a threshold so this is a hack to reproduce no trigger behavior!
+				}
+
+				UInputTriggerChordBlocker* ChordBlocker = NewObject<UInputTriggerChordBlocker>(this);
+				ChordBlocker->ChordAction = ChordMapping.Action;
+				Mapping.Triggers.Add(ChordBlocker);
+
+				// Record the dependency the blocker just introduced so FinalizeMappingOrder's topological
+				// sort can see it. Without this, two unrelated chord chains that share a key can be sorted
+				// such that the blocked mapping is processed before the chord action's mapping, and the
+				// blocker reads the chord action's stale post-reset TriggerStateTracker.
+				//
+				// Flag the entry as blocker-sourced: its {Source = blocked action, Dependant = chord action}
+				// direction is what the topological sort needs, but it must NOT feed the post-tick
+				// "only trigger last action in chord" delegate suppression, whose semantics are inverted for
+				// a blocker (it would cancel the chord action whenever the blocked action also triggered).
+				DependentChordActions.Emplace(
+					UEnhancedPlayerInput::FDependentChordTracker{ Mapping.Action, ChordMapping.Action, /*bIsFromChordBlocker*/ true });
+			}
+		}
+	}
+}
+
+void UEnhancedPlayerInput::ApplyAxisPropertyModifiers(FEnhancedActionKeyMapping& Mapping)
+{
+	// Axis properties are treated as per-key default modifier layouts.
+
+	// TODO: Make this optional? Opt in or out? Per modifier type?
+	//if (!EnhancedInputSettings.bApplyAxisPropertiesAsModifiers)
+	//{
+	//	return;
+	//}
+
+	if (GGlobalAxisConfigMode_None == GGlobalAxisConfigMode)
+	{
+		return;
+	}
+
+	// TODO: This function is causing issues with gamepads, applying a hidden 0.25 deadzone modifier by default. Apply it to mouse inputs only until a better system is in place.
+	if (GGlobalAxisConfigMode_All != GGlobalAxisConfigMode &&
+		!Mapping.Key.IsMouseButton())
+	{
+		return;
+	}
+
+	// Apply applicable axis property modifiers from the old input settings automatically.
+	// TODO: This needs to live at the EnhancedInputSettings level.
+	// TODO: Adopt this approach for all modifiers? Most of these are better done at the action level for most use cases.
+	FInputAxisProperties KeyAxisProperties;
+	if (GetAxisProperties(Mapping.Key, KeyAxisProperties))
+	{
+		TArray<TObjectPtr<UInputModifier>> Modifiers;
+
+		// If a modifier already exists it should override axis properties.
+		auto HasExistingModifier = [&Mapping](UClass* OfType)
+		{
+			auto TypeMatcher = [&OfType](UInputModifier* Modifier) { return Modifier != nullptr && Modifier->IsA(OfType); };
+			return Mapping.Modifiers.ContainsByPredicate(TypeMatcher) || Mapping.Action->Modifiers.ContainsByPredicate(TypeMatcher);
+		};
+
+		// Maintain old input system modification order.
+
+		if (KeyAxisProperties.DeadZone > 0.f &&
+			!HasExistingModifier(UInputModifierDeadZone::StaticClass()))
+		{
+			UInputModifierDeadZone* DeadZone = NewObject<UInputModifierDeadZone>();
+			DeadZone->LowerThreshold = KeyAxisProperties.DeadZone;
+			DeadZone->Type = EDeadZoneType::Axial;
+			Modifiers.Add(DeadZone);
+		}
+
+		if (KeyAxisProperties.Exponent != 1.f &&
+			!HasExistingModifier(UInputModifierResponseCurveExponential::StaticClass()))
+		{
+			UInputModifierResponseCurveExponential* Exponent = NewObject<UInputModifierResponseCurveExponential>();
+			Exponent->CurveExponent = FVector::OneVector * KeyAxisProperties.Exponent;
+			Modifiers.Add(Exponent);
+		}
+
+		// Sensitivity stacks with user defined.
+		// TODO: Unexpected behavior but makes sense for most use cases. E.g. Mouse sensitivity, which is scaled by 0.07 in BaseInput.ini, would be broken by adding a Look action sensitivity.
+		if (KeyAxisProperties.Sensitivity != 1.f /* &&
+			!HasExistingModifier(UInputModifierScalar::StaticClass())*/)
+		{
+			UInputModifierScalar* Sensitivity = NewObject<UInputModifierScalar>();
+			Sensitivity->Scalar = FVector::OneVector * KeyAxisProperties.Sensitivity;
+			Modifiers.Add(Sensitivity);
+		}
+
+		if (KeyAxisProperties.bInvert &&
+			!HasExistingModifier(UInputModifierNegate::StaticClass()))
+		{
+			Modifiers.Add(NewObject<UInputModifierNegate>());
+		}
+
+		// Add to front of modifier list (these modifiers should be executed before any user defined modifiers)
+		Swap(Mapping.Modifiers, Modifiers);
+		Mapping.Modifiers.Append(Modifiers);
+	}
+}
+
+void UEnhancedPlayerInput::SetAppliedInputContextData(const TMap<TObjectPtr<const UInputMappingContext>, FAppliedInputContextData>& NewContextData)
+{
+	AppliedInputContextData = NewContextData;
+}
+
+void UEnhancedPlayerInput::RebuildControlMappings(
+	UEnhancedInputUserSettings* UserSettings,
+	EInputMappingRebuildType RebuildType,
+	bool bIgnoreAllPressedKeysUntilRelease,
+	TMap<TObjectPtr<const UInputMappingContext>, TObjectPtr<const UInputMappingContext>>* OutAppliedContextRedirects /*= nullptr*/)
+{
+	using UE::EnhancedInput::Private::DeepCopyPtrArray;
+
+	const FGameplayTagContainer& CurrentMode = GetCurrentInputMode();
+	const bool bInputModeFilteringEnabled = GetDefault<UEnhancedInputDeveloperSettings>()->bEnableInputModeFiltering;
+
+	// Clear existing mappings, but retain the mapping array for later processing
+	TArray<FEnhancedActionKeyMapping> OldMappings(MoveTemp(EnhancedActionMappings));
+	ClearAllMappings();
+	KeyConsumptionData.Reset();
+	if (OutAppliedContextRedirects)
+	{
+		OutAppliedContextRedirects->Reset();
+	}
+
+	// Order contexts by priority
+	TMap<TObjectPtr<const UInputMappingContext>, FAppliedInputContextData> OrderedInputContexts = AppliedInputContextData;
+
+	// Replace any mapping contexts that may have a redirect on this platform
+	if (UEnhancedInputPlatformSettings* PlatformSettings = UEnhancedInputPlatformSettings::Get())
+	{
+		TMap<TObjectPtr<const UInputMappingContext>, TObjectPtr<const UInputMappingContext>> ContextRedirects;
+		PlatformSettings->GetAllMappingContextRedirects(ContextRedirects);
+		for (const TPair<TObjectPtr<const UInputMappingContext>, TObjectPtr<const UInputMappingContext>>& Pair : ContextRedirects)
+		{
+			if (!Pair.Key || !Pair.Value)
+			{
+				UE_LOGF(LogEnhancedInput, Error, "An invalid Mapping Context Redirect specified in '%ls'", PlatformSettings->GetConfigOverridePlatform());
+				continue;
+			}
+
+			// Replace the existing IMC with the one that it should be redirected to on the PlayerInput
+			if (const FAppliedInputContextData* ExistingIMCData = OrderedInputContexts.Find(Pair.Key))
+			{
+				OrderedInputContexts.Remove(Pair.Key);
+				OrderedInputContexts.Add(Pair.Value, *ExistingIMCData);
+				if (OutAppliedContextRedirects)
+				{
+					OutAppliedContextRedirects->Add(Pair);
+				}
+
+				// Optional logging that may be helpful for debugging purposes
+				if (PlatformSettings->ShouldLogMappingContextRedirects())
+				{
+					UE_LOGF(
+						LogEnhancedInput,
+						Log,
+						"'%ls' Redirecting Mapping Context '%ls' -> '%ls'",
+						PlatformSettings->GetConfigOverridePlatform(), *Pair.Key->GetName(), *Pair.Value->GetName()
+					);
+				}
+			}
+		}
+	}
+
+	// Order contexts by priority
+	OrderedInputContexts.ValueSort([](const FAppliedInputContextData& A, const FAppliedInputContextData& B) { return A.Priority > B.Priority; });
+
+	TSet<FKey> AppliedKeys;
+
+	TArray<int32> ChordedMappings;
+
+	// Reset the tracking of dependant chord actions
+	DependentChordActions.Reset();
+
+	UEnhancedPlayerMappableKeyProfile* PlayerKeyProfile = UserSettings ? UserSettings->GetActiveKeyProfile() : nullptr;
+
+	// An array of keys that are mapped to a given Action.
+	// This is populated by any player mapped keys if they exist, or the default mapping from
+	// an input mapping context.
+	TArray<FKey> MappedKeysToActionName;
+
+	for (const TPair<TObjectPtr<const UInputMappingContext>, FAppliedInputContextData>& ContextPair : OrderedInputContexts)
+	{
+		// Don't apply context specific keys immediately, allowing multiple mappings to the same key within the same context if required.
+		TArray<FKey> ContextAppliedKeys;
+		const UInputMappingContext* MappingContext = ContextPair.Key;
+
+		if (!ensure(IsValid(MappingContext)))
+		{
+			UE_LOGF(LogEnhancedInput, Error, "[%hs] Encountered an invalid mapping context while rebuilding control mappings. Some inputs may be ignored!", __func__);
+			continue;
+		}
+
+		// Check if this mapping context can be applied in our current input mode on the player
+		// If it can't, then we will not process its mappings..
+		if (bInputModeFilteringEnabled &&
+			MappingContext->ShouldFilterMappingByInputMode() &&
+			!MappingContext->GetInputModeQuery().Matches(CurrentMode))
+		{
+			UE_LOGF(LogEnhancedInput, Verbose, "[%hs] Not applying mappings from IMC '%ls' because it does not meet the requirements of the current input mode '%ls'",
+				__func__, *GetNameSafe(MappingContext), *CurrentMode.ToString());
+
+			continue;
+		}
+
+		TArray<FEnhancedActionKeyMapping> OrderedMappings = ReorderMappings(MappingContext->GetMappingsForProfile(PlayerKeyProfile ? PlayerKeyProfile->GetProfileIdString() : TEXT("")), DependentChordActions);
+
+		for (FEnhancedActionKeyMapping& Mapping : OrderedMappings)
+		{
+			// A mapping row with no action (unset in the asset) can contribute nothing to the rebuild.
+			if (Mapping.Action == nullptr)
+			{
+				continue;
+			}
+
+			// Clear out mappings from the previous iteration
+			MappedKeysToActionName.Reset();
+
+			const UPlayerMappableKeySettings* KeySettings = Mapping.GetPlayerMappableKeySettings();
+
+			// If this mapping has specified a specific key profile, and the current profile isn't it, then don't add this key mapping
+			if (KeySettings && PlayerKeyProfile && !KeySettings->SupportedKeyProfileIds.IsEmpty() && !KeySettings->SupportedKeyProfileIds.Contains(PlayerKeyProfile->GetProfileIdString()))
+			{
+				continue;
+			}
+
+			// See if there are any player mapped keys to this action
+			if (PlayerKeyProfile && GetDefault<UEnhancedInputDeveloperSettings>()->bEnableUserSettings)
+			{
+				PlayerKeyProfile->GetPlayerMappedKeysForRebuildControlMappings(Mapping, MappedKeysToActionName);
+			}
+
+			// True if there were any player mapped keys to this mapping and we are using those instead.
+			const bool bIsPlayerMapping = !MappedKeysToActionName.IsEmpty();
+
+			// If there aren't, then just use the default mapping for this action
+			if (!bIsPlayerMapping)
+			{
+				MappedKeysToActionName.Add(Mapping.Key);
+			}
+
+			for (const FKey& PlayerMappedKey : MappedKeysToActionName)
+			{
+				Mapping.Key = PlayerMappedKey;
+
+				if (IEnhancedInputSubsystemInterface::TrackingKeysForAllActionMappings())
+				{
+					// Track all key mappings for each action so that we can check if they've already been consumed before executing their action.
+					FKeyConsumptionOptions& Opts = KeyConsumptionData.FindOrAdd(Mapping.Action);
+					Opts.KeysToConsume.AddUnique(Mapping.Key);
+					if (Mapping.Action->bConsumesActionAndAxisMappings)
+					{
+						Opts.EventsToCauseConsumption |= static_cast<ETriggerEvent>(Mapping.Action->TriggerEventsThatConsumeLegacyKeys);
+					}
+				}
+				else if (Mapping.Action->bConsumesActionAndAxisMappings)
+				{
+					// If this Input Action is flagged to consume input, then mark it's key state as being consumed every tick.
+					// This has the effect where the base UPlayerInput class will not fire any legacy bindings
+					FKeyConsumptionOptions& Opts = KeyConsumptionData.FindOrAdd(Mapping.Action);
+					Opts.KeysToConsume.AddUnique(Mapping.Key);
+					Opts.EventsToCauseConsumption |= static_cast<ETriggerEvent>(Mapping.Action->TriggerEventsThatConsumeLegacyKeys);
+				}
+
+				if (!AppliedKeys.Contains(Mapping.Key))
+				{
+					// TODO: Wasteful query as we've already established chord state within ReorderMappings. Store TOptional bConsumeInput per mapping, allowing override? Query override via delegate?
+					auto IsChord = [](const UInputTrigger* Trigger)
+					{
+						return Cast<const UInputTriggerChordAction>(Trigger) != nullptr;
+					};
+					bool bHasActionChords = HasTriggerWith(IsChord, Mapping.Action->Triggers);
+					bool bHasChords = bHasActionChords || HasTriggerWith(IsChord, Mapping.Triggers);
+
+					// Chorded actions can't consume input or they would hide the action they are chording.
+					if (!bHasChords && Mapping.Action->bConsumeInput)
+					{
+						ContextAppliedKeys.Add(Mapping.Key);
+					}
+
+					int32 NewMappingIndex = AddMapping(Mapping);
+					FEnhancedActionKeyMapping& NewMapping = EnhancedActionMappings[NewMappingIndex];
+
+					// Re-instance modifiers
+					DeepCopyPtrArray<UInputModifier>(Mapping.Modifiers, MutableView(NewMapping.Modifiers));
+
+					ApplyAxisPropertyModifiers(NewMapping);
+
+					// Re-instance triggers
+					DeepCopyPtrArray<UInputTrigger>(Mapping.Triggers, MutableView(NewMapping.Triggers));
+
+					if (bHasChords)
+					{
+						// TODO: Re-prioritize chorded mappings (within same context only?) by number of chorded actions, so Ctrl + Alt + [key] > Ctrl + [key] > [key].
+						// TODO: Above example shouldn't block [key] if only Alt is down, as there is no direct Alt + [key] mapping.y
+						ChordedMappings.Add(NewMappingIndex);
+
+						// Action level chording triggers need to be evaluated at the mapping level to ensure they block early enough.
+						// TODO: Continuing to evaluate these at the action level is redundant.
+						if (bHasActionChords)
+						{
+							for (const UInputTrigger* Trigger : Mapping.Action->Triggers)
+							{
+								if (IsChord(Trigger))
+								{
+									NewMapping.Triggers.Add(DuplicateObject(Trigger, nullptr));
+								}
+							}
+						}
+					}
+				}
+			}
+		}
+
+		AppliedKeys.Append(MoveTemp(ContextAppliedKeys));
+	}
+
+	InjectChordBlockers(ChordedMappings);
+
+	// Final ordering pass: ensure chording-action mappings appear before chorded mappings in the merged
+	// EnhancedActionMappings list, even when they live in different Input Mapping Contexts. The per-IMC
+	// reorder only handles ordering within a single IMC; without this pass, a chord trigger that references
+	// an action in a lower-priority IMC reads the chord action's state before that action has been processed
+	// this tick, sees the post-reset default (None), and the chord never fires.
+	FinalizeMappingOrder();
+
+	ForceRebuildingKeyMaps(false);
+
+	// Clean out invalidated actions
+	if (RebuildType == EInputMappingRebuildType::RebuildWithFlush)
+	{
+		ActionInstanceData.Empty();
+	}
+	else
+	{
+
+		// Remove action instance data for actions that are not referenced in the new action mappings
+		TSet<const UInputAction*> RemovedActions;
+		for (TPair<TObjectPtr<const UInputAction>, FInputActionInstance>& ActionInstance : ActionInstanceData)
+		{
+			RemovedActions.Add(ActionInstance.Key.Get());
+		}
+
+		for (FEnhancedActionKeyMapping& Mapping : EnhancedActionMappings)
+		{
+			RemovedActions.Remove(Mapping.Action);
+
+			// Retain old mapping trigger/modifier state for identical key -> action mappings.
+			TArray<FEnhancedActionKeyMapping>::SizeType Idx = OldMappings.IndexOfByPredicate(
+				[&Mapping](const FEnhancedActionKeyMapping& Other)
+				{
+					// Use Equals() to ignore Triggers' values. We want to keep their values from before remapping to
+					// prevent resets. Otherwise, triggers like UInputTriggerPressed re-trigger when their value is
+					// reset to 0; and time counting triggers, like UInputTriggerHold, restart their time.
+					// But don't ignore Modifier and Trigger types and their order in the comparison. If we did, we'd
+					// replace new mappings for old ones with different Trigger and Modifier settings.
+					return Mapping.Equals(Other);
+				});
+
+			if (Idx != INDEX_NONE)
+			{
+				// REBUILT MAPPING: This mapping existed before the rebuild with the same
+				// Action, Key, and trigger/modifier types, as well as the same Player Mappable
+				// Key settings (SettingBehavior and PlayerMappableKeySettings now participate in
+				// Equals(), so a mapping that overrides its settings is treated as new rather than
+				// being stomped by the old mapping in the MoveTemp below).
+
+				// Fix for UE-270589: Use triggers from the new (potentially higher-priority) IMC,
+				// but transfer runtime state from the old triggers to prevent false transitions.
+				// Equals() ensures triggers match in class and order, so index pairing is safe.
+				if (bRespectIMCPriorityForTriggers)
+				{
+					// Transfer runtime state (LastValue, HeldDuration, etc.) from old triggers
+					// to new ones via OnTriggerReinstanced before replacement. This prevents
+					// Pressed triggers from re-firing (LastValue preserved as "already actuated"),
+					// preserves timed trigger progress, and avoids needing bShouldBeIgnored which
+					// would break continuous triggers like Down. (UE-372464)
+					const int32 NumTriggers = FMath::Min(Mapping.Triggers.Num(), OldMappings[Idx].Triggers.Num());
+					for (int32 TriggerIdx = 0; TriggerIdx < NumTriggers; ++TriggerIdx)
+					{
+						if (Mapping.Triggers[TriggerIdx] && OldMappings[Idx].Triggers[TriggerIdx])
+						{
+							Mapping.Triggers[TriggerIdx]->OnTriggerReinstanced(OldMappings[Idx].Triggers[TriggerIdx]);
+						}
+					}
+
+					// Transfer runtime state from old modifiers to new ones (e.g. smoothing accumulators).
+					const int32 NumModifiers = FMath::Min(Mapping.Modifiers.Num(), OldMappings[Idx].Modifiers.Num());
+					for (int32 ModifierIdx = 0; ModifierIdx < NumModifiers; ++ModifierIdx)
+					{
+						if (Mapping.Modifiers[ModifierIdx] && OldMappings[Idx].Modifiers[ModifierIdx])
+						{
+							Mapping.Modifiers[ModifierIdx]->OnModifierReinstanced(OldMappings[Idx].Modifiers[ModifierIdx]);
+						}
+					}
+
+					OldMappings[Idx].Triggers = MoveTemp(Mapping.Triggers);
+					OldMappings[Idx].Modifiers = MoveTemp(Mapping.Modifiers);
+				}
+
+				Mapping = MoveTemp(OldMappings[Idx]);
+				OldMappings.RemoveAtSwap(Idx);
+			}
+			else
+			{
+				// This is a NEW key mapping that did not exist on the player before. No matching old mapping exists.
+				// If the key is already held, mark it to be ignored until release to prevent
+				// false trigger events on the first evaluation. This only applies to new
+				// mappings. Rebuilt mappings preserve trigger state in the scope above
+				if (bIgnoreAllPressedKeysUntilRelease && Mapping.Action->ValueType == EInputActionValueType::Boolean)
+				{
+					// Honor keys pressed earlier this frame, not just keys already swapped into bDown.
+					// AddMappingContext is commonly called synchronously (bForceImmediately) in response
+					// to the same key press that should be ignored; at that point the IE_Pressed event is
+					// still queued in the accumulator and bDown is false, so a raw bDown check misses it
+					// and the action fires immediately - i.e. the option appears to do nothing (UE-373710).
+					bool bKeyConsideredPressed;
+					if (bIgnorePressedKeysPendingSwapOnRebuild)
+					{
+						bKeyConsideredPressed = IsKeyDownOrPendingPress(Mapping.Key);
+					}
+					else
+					{
+						const FKeyState* MappedKeyState = GetKeyState(Mapping.Key);
+						bKeyConsideredPressed = (MappedKeyState && MappedKeyState->bDown);
+					}
+
+					if (bKeyConsideredPressed)
+					{
+						AddIgnoredKey(Mapping.Key, Mapping.Action);
+					}
+				}
+			}
+		}
+
+		// Actions that are no longer mapped to a key may have been "In progress" by the player
+		// Notify the player input object so that it can reconcile this state and call the "Canceled" event
+		// on the next evaluation of the input.
+		NotifyInputActionsUnmapped(RemovedActions);
+	}
+
+	// Perform a modifier calculation pass on the default data to initialize values correctly.
+	// We do this at the end to ensure ActionInstanceData is accessible without requiring a tick for new/flushed actions.
+	for (FEnhancedActionKeyMapping& Mapping : EnhancedActionMappings)
+	{
+		InitializeMappingActionModifiers(Mapping);
+	}
+}
+
 IEnhancedInputSubsystemInterface* UEnhancedPlayerInput::GetOwningInputSubsystem() const
 {
 	if (const ULocalPlayer* LocalPlayer = GetOwningLocalPlayer())
@@ -1059,8 +1572,10 @@ bool UEnhancedPlayerInput::EvaluateInputComponentDelegates(UInputComponent* cons
 	bool bBlocksInput = false;
 	const bool bCheckConsumedKeys = IEnhancedInputSubsystemInterface::TrackingKeysForAllActionMappings();
 
-	static TArray<FKey> KeysToConsume;
-	static TArray<FKey> KeysToConsumeBeforeLegacy;
+	// Per-thread: evaluation can run off the game thread (see FScopedAllowOffGameThreadInputEvaluation),
+	// concurrently with the game thread's own input processing. Same for the triggered-delegate scratch below.
+	static thread_local TArray<FKey> KeysToConsume;
+	static thread_local TArray<FKey> KeysToConsumeBeforeLegacy;
 
 #if DEV_ONLY_KEY_BINDINGS_AVAILABLE
 	// Cache modifier key states for debug key bindings
@@ -1071,7 +1586,7 @@ bool UEnhancedPlayerInput::EvaluateInputComponentDelegates(UInputComponent* cons
 	if (UEnhancedInputComponent* const IC = Cast<UEnhancedInputComponent>(InputComponent))
 	{
 		// Trigger bound event delegates
-		static TArray<TUniquePtr<FEnhancedInputActionEventBinding>> TriggeredDelegates;
+		static thread_local TArray<TUniquePtr<FEnhancedInputActionEventBinding>> TriggeredDelegates;
 		const bool bShouldCheckForLegacyKeyConsumption = IC->ShouldCheckForLegacyKeyConsumption();
 		for (const TUniquePtr<FEnhancedInputActionEventBinding>& Binding : IC->GetActionEventBindings())
 		{
@@ -1279,7 +1794,7 @@ bool UEnhancedPlayerInput::EvaluateInputComponentDelegates(UInputComponent* cons
 		// No support for the 'Any Key' concept. Explicit key binds only.
 		// They will always fire, and cannot mask each other or action bindings (i.e. no bConsumeInput option)
 		// Chords are supported, but there is no chord masking protection. Exact chord combinations must be met. So a binding of Ctrl + A will not fire if Ctrl + Alt + A is pressed.
-		static TArray<TUniquePtr<FInputDebugKeyBinding>> TriggeredDebugDelegates;
+		static thread_local TArray<TUniquePtr<FInputDebugKeyBinding>> TriggeredDebugDelegates;
 		for (const TUniquePtr<FInputDebugKeyBinding>& KeyBinding : IC->GetDebugKeyBindings())
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(EnhPIS_DebugKeys);

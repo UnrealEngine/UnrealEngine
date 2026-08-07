@@ -343,7 +343,7 @@ void IEnhancedInputSubsystemInterface::ShowMappingContextDebugInfo(UCanvas* Canv
 					Output += Mapping.Key.GetDisplayName().ToString() + (!KeyOwner && RawValue.GetMagnitudeSq() ? " - ( " + RawValue.ToString() + " ) - " : " - ");
 
 					auto AnyChords = [](const UInputTrigger* Trigger) { return Cast<const UInputTriggerChordAction>(Trigger) != nullptr; };
-					bool bHasChords = IEnhancedInputSubsystemInterface::HasTriggerWith(AnyChords, Mapping.Triggers) || IEnhancedInputSubsystemInterface::HasTriggerWith(AnyChords, Mapping.Action->Triggers);
+					bool bHasChords = UEnhancedPlayerInput::HasTriggerWith(AnyChords, Mapping.Triggers) || UEnhancedPlayerInput::HasTriggerWith(AnyChords, Mapping.Action->Triggers);
 					if (KeyOwner)
 					{
 						// Another mapping already owns this key

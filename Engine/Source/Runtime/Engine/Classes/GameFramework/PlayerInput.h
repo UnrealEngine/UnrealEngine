@@ -29,6 +29,30 @@ struct FInputActionBinding;
 struct FInputAxisBinding;
 struct FInputKeyBinding;
 
+namespace UE::Input
+{
+	/**
+	 * RAII scope permitting UPlayerInput evaluation (EvaluateKeyMapState / EvaluateInputDelegates)
+	 * on the current thread when it is not the game thread. The evaluation thread checks exist to
+	 * catch accidental cross-thread use of a player input that the game thread owns; a caller that
+	 * evaluates a DEDICATED player input off the game thread (never touched by game-thread
+	 * evaluation, all access externally serialized - e.g. the PhysicsAsyncInput plugin's
+	 * physics-thread listener) opens this scope around the evaluation instead.
+	 *
+	 * Thread-local and counted, so scopes may nest and other threads are unaffected.
+	 */
+	struct FScopedAllowOffGameThreadInputEvaluation
+	{
+		ENGINE_API FScopedAllowOffGameThreadInputEvaluation();
+		ENGINE_API ~FScopedAllowOffGameThreadInputEvaluation();
+
+		FScopedAllowOffGameThreadInputEvaluation(const FScopedAllowOffGameThreadInputEvaluation&) = delete;
+		FScopedAllowOffGameThreadInputEvaluation& operator=(const FScopedAllowOffGameThreadInputEvaluation&) = delete;
+	};
+
+	/** True while the calling thread is inside a FScopedAllowOffGameThreadInputEvaluation scope. */
+	ENGINE_API bool IsOffGameThreadInputEvaluationAllowed();
+}
 
 /** Struct containing mappings for legacy method of binding keys to exec commands. */
 USTRUCT()
@@ -844,7 +868,7 @@ private:
 	ENGINE_API void GetChordsForAction(const FInputActionBinding& ActionBinding, const bool bGamePaused, TArray<struct FDelegateDispatchDetails>& FoundChords, TArray<FKey>& KeysToConsume);
 
 	/* Helper function for GetChordsForAction to examine each keymapping that belongs to the ActionBinding
-	 * @param KeyMapping - the key mapping to determine whether it occured
+	 * @param KeyMapping - the key mapping to determine whether it occurred
 	 * @param ActionBinding - the action to determine whether it occurred
 	 * @param bGamePaused - whether the game is currently paused
 	 * @param FoundChords - the list of chord/delegate pairs to add to

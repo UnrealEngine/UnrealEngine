@@ -31,17 +31,6 @@ class UEnhancedInputSubsystemInterface : public UInterface
 	GENERATED_BODY()
 };
 
-UENUM()
-enum class EInputMappingRebuildType : uint8
-{
-	// No rebuild required.
-	None,
-	// Standard mapping rebuild. Retains existing triggers and modifiers for actions that were previously mapped.
-	Rebuild,
-	// If you have made changes to the triggers/modifiers associated with a UInputAction that was previously mapped a flush is required to reset the tracked data for that action.
-	RebuildWithFlush,
-};
-
 /** Passed in as params for Adding/Remove input contexts */
 USTRUCT(BlueprintType)
 struct FModifyContextOptions
@@ -440,16 +429,10 @@ private:
 	UE_API void RemoveForcedInput(const UInputAction* Action);
 	UE_API void RemoveForcedInput(FKey Key);
 
-	UE_API void InjectChordBlockers(const TArray<int32>& ChordedMappings);
-	UE_API bool HasTriggerWith(TFunctionRef<bool(const class UInputTrigger*)> TestFn, const TArray<class UInputTrigger*>& Triggers);
-
 	/**
 	 * Reapply all control mappings to players pending a rebuild
 	 */
 	UE_API void RebuildControlMappings();
-
-	/** Convert input settings axis config to modifiers for a given mapping */
-	UE_API void ApplyAxisPropertyModifiers(UEnhancedPlayerInput* PlayerInput, struct FEnhancedActionKeyMapping& Mapping) const;
 
 	TMap<TWeakObjectPtr<const UInputAction>, FInputActionValue> ForcedActions;
 
@@ -483,12 +466,6 @@ private:
 	TMap<FKey, FInjectedKeyData> ForcedKeys;
 
 	/**
-	 * A map of input actions with a Chorded trigger, mapped to the action they are dependent on.
-	 * The Key is the Input Action with the Chorded Trigger, and the value is the action it is dependant on.
-	 */
-	TMap<TObjectPtr<const UInputAction>, TObjectPtr<const UInputAction>> ChordedActionDependencies;
-
-	/**
 	 * A map of the currently applied mapping context redirects. This is populated in RebuildControlMappings
 	 * with any InputMappingContexts that have been redirected on this local player from the platform settings.
 	 */
@@ -503,8 +480,6 @@ private:
 	 * by the new Input context after being until the key is lifted
 	 */
 	bool bIgnoreAllPressedKeysUntilReleaseOnRebuild = true;
-
-	bool bMappingRebuildPending = false;
 
 	/**
 	 * If true then the control mappings have been rebuilt on this frame.
