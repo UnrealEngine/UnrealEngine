@@ -328,6 +328,11 @@ void FRayTracingScene::Update(FRDGBuilder& GraphBuilder, FSceneUniformBuffer& Sc
 				HitGroupContributionsDesc.NumElements = NumNativeInstancesAligned;
 				
 				LayerView.HitGroupContributionsBuffer = GraphBuilder.CreateBuffer(HitGroupContributionsDesc, TEXT("FRayTracingScene::HitGroupContributionsBuffer"));
+
+				// The acceleration structure header stores this buffer's raw GPU address and dereferences it
+				// during traversal, long after the build pass RDG sees. Transient aliasing would hand the
+				// range to another resource while the TLAS still points at it.
+				GraphBuilder.ConvertToExternalBuffer(LayerView.HitGroupContributionsBuffer);
 			}
 
 			// Feedback

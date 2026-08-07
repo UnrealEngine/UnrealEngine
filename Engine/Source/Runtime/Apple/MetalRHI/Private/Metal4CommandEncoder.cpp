@@ -827,7 +827,7 @@ void FMetal4CommandEncoder::EmitImplicitSharedAttachmentBarrier()
 		return;
 	}
 
-	const MTL4::VisibilityOptions Visibility = (MTL4::VisibilityOptions)(MTL4::VisibilityOptionDevice | MTL4::VisibilityOptionResourceAlias);
+	const MTL4::VisibilityOptions Visibility = (MTL4::VisibilityOptions)(MTL4::VisibilityOptionDevice);
 	BarrierAfterQueueStages(MTL::StageFragment, MTL::StageFragment, Visibility);
 }
 
@@ -1394,8 +1394,8 @@ void FMetal4CommandEncoder::EmitBlitWorkBarriers()
 	// can't subsume an identical-masked one needed after it.
 	InvalidateBatchedBarriers();
 
-	BarrierAfterStages(MTL::StageBlit, MTL::StageAll, MTL4::VisibilityOptionDevice | MTL4::VisibilityOptionResourceAlias);
-	SetIntraPassBarrier(MTL::StageBlit, MTL::StageDispatch | MTL::StageBlit, /*bResourceAlias=*/true);
+	BarrierAfterStages(MTL::StageBlit, MTL::StageAll, MTL4::VisibilityOptionDevice);
+	SetIntraPassBarrier(MTL::StageBlit, MTL::StageDispatch | MTL::StageBlit, /*bResourceAlias=*/false);
 }
 
 void FMetal4CommandEncoder::FillBuffer(MTL::Buffer* Buffer, NS::Range Range, uint8 Value)
@@ -1525,7 +1525,7 @@ void FMetal4CommandEncoder::BuildAccelerationStructure(MTL::AccelerationStructur
 	ComputeCommandEncoder->buildAccelerationStructure(AccelerationStructure, (MTL4::AccelerationStructureDescriptor*)Descriptor, Range);
 
 	InvalidateBatchedBarriers();
-	BarrierAfterStages(MTL::StageAccelerationStructure, MTL::StageAll, MTL4::VisibilityOptionDevice | MTL4::VisibilityOptionResourceAlias);
+	BarrierAfterStages(MTL::StageAccelerationStructure, MTL::StageAll, MTL4::VisibilityOptionDevice);
 }
 
 void FMetal4CommandEncoder::RefitAccelerationStructure(MTL::AccelerationStructure* SourceAccelerationStructure, MTL::AccelerationStructureDescriptor* Descriptor, MTL::AccelerationStructure* DestinationAccelerationStructure, MTL::Buffer* ScratchBuffer, NS::UInteger ScratchBufferOffset)
@@ -1539,7 +1539,7 @@ void FMetal4CommandEncoder::RefitAccelerationStructure(MTL::AccelerationStructur
 	ComputeCommandEncoder->refitAccelerationStructure(SourceAccelerationStructure, (MTL4::AccelerationStructureDescriptor*)Descriptor, DestinationAccelerationStructure, Range);
 
 	InvalidateBatchedBarriers();
-	BarrierAfterStages(MTL::StageAccelerationStructure, MTL::StageAll, MTL4::VisibilityOptionDevice | MTL4::VisibilityOptionResourceAlias);
+	BarrierAfterStages(MTL::StageAccelerationStructure, MTL::StageAll, MTL4::VisibilityOptionDevice);
 }
 
 void FMetal4CommandEncoder::BuildAccelerationStructureMTL4(MTL::AccelerationStructure* AccelerationStructure, MTL4::AccelerationStructureDescriptor* Descriptor, MTL::Buffer* ScratchBuffer, NS::UInteger ScratchBufferOffset)
@@ -1553,7 +1553,7 @@ void FMetal4CommandEncoder::BuildAccelerationStructureMTL4(MTL::AccelerationStru
 	ComputeCommandEncoder->buildAccelerationStructure(AccelerationStructure, Descriptor, Range);
 
 	InvalidateBatchedBarriers();
-	BarrierAfterStages(MTL::StageAccelerationStructure, MTL::StageAll, MTL4::VisibilityOptionDevice | MTL4::VisibilityOptionResourceAlias);
+	BarrierAfterStages(MTL::StageAccelerationStructure, MTL::StageAll, MTL4::VisibilityOptionDevice);
 }
 
 void FMetal4CommandEncoder::RefitAccelerationStructureMTL4(MTL::AccelerationStructure* SourceAccelerationStructure, MTL4::AccelerationStructureDescriptor* Descriptor, MTL::AccelerationStructure* DestinationAccelerationStructure, MTL::Buffer* ScratchBuffer, NS::UInteger ScratchBufferOffset)
@@ -1567,7 +1567,7 @@ void FMetal4CommandEncoder::RefitAccelerationStructureMTL4(MTL::AccelerationStru
 	ComputeCommandEncoder->refitAccelerationStructure(SourceAccelerationStructure, Descriptor, DestinationAccelerationStructure, Range);
 
 	InvalidateBatchedBarriers();
-	BarrierAfterStages(MTL::StageAccelerationStructure, MTL::StageAll, MTL4::VisibilityOptionDevice | MTL4::VisibilityOptionResourceAlias);
+	BarrierAfterStages(MTL::StageAccelerationStructure, MTL::StageAll, MTL4::VisibilityOptionDevice);
 }
 
 void FMetal4CommandEncoder::WriteCompactedAccelerationStructureSize(MTL::AccelerationStructure* AccelerationStructure, MTL::Buffer* Buffer, NS::UInteger Offset)
@@ -1594,7 +1594,7 @@ void FMetal4CommandEncoder::CopyAndCompactAccelerationStructure(MTL::Acceleratio
 	ComputeCommandEncoder->copyAndCompactAccelerationStructure(SourceAccelerationStructure, DestinationAccelerationStructure);
 
 	InvalidateBatchedBarriers();
-	BarrierAfterStages(MTL::StageAccelerationStructure, MTL::StageAll, MTL4::VisibilityOptionDevice | MTL4::VisibilityOptionResourceAlias);
+	BarrierAfterStages(MTL::StageAccelerationStructure, MTL::StageAll, MTL4::VisibilityOptionDevice);
 }
 
 #endif // METAL_RHI_RAYTRACING

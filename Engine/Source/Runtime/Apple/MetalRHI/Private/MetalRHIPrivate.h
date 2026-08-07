@@ -143,6 +143,24 @@ FORCEINLINE bool IsMetalBindlessEnabled()
 	return GRHIGlobals.bSupportsBindless;
 }
 
+class FMetalDevice;
+struct FMetalTextureCreateDesc;
+
+// Linear layout of a buffer-backed texture. Shared so a transient heap reservation describes the
+// same allocation FMetalSurface goes on to make.
+struct FMetalTextureBufferLayout
+{
+	bool         bBufferBacked            = false;
+	bool         bTextureArrayWithAtomics = false;
+	NS::UInteger BytesPerRow              = 0;
+	NS::UInteger Length                   = 0;
+	NS::UInteger TextureAlignment         = 0;
+
+	bool IsBufferBacked() const { return bBufferBacked || bTextureArrayWithAtomics; }
+};
+
+FMetalTextureBufferLayout GetMetalTextureBufferLayout(FMetalDevice& Device, FMetalTextureCreateDesc const& CreateDesc);
+
 // Access the underlying surface object from any kind of texture
 FMetalSurface* GetMetalSurfaceFromRHITexture(FRHITexture* Texture);
 

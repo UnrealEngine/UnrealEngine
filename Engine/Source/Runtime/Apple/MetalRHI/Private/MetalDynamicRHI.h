@@ -145,6 +145,8 @@ public:
 	virtual void RHIUpdateResourceCollection(FRHICommandListBase& RHICmdList, FRHIResourceCollection* InResourceCollection, uint32 InStartIndex, TConstArrayView<FRHIResourceCollectionMember> InMemberUpdates) final override;
 #endif
 
+	virtual IRHITransientResourceAllocator* RHICreateTransientResourceAllocator() final override;
+
 	virtual FRHICalcTextureSizeResult RHICalcTexturePlatformSize(FRHITextureDesc const& Desc, uint32 FirstMipIndex) final override;
 	virtual uint64 RHIGetMinimumAlignmentForBufferBackedSRV(EPixelFormat Format) final override;
 	virtual void RHIGetTextureMemoryStats(FTextureMemoryStats& OutStats) final override;
@@ -292,6 +294,11 @@ public:
 private:
 	FMetalDevice* Device;
 	FTextureMemoryStats MemoryStats;
+
+	// Shared by every transient allocator instance; created on first use.
+	class FMetalTransientHeapCache* TransientHeapCache = nullptr;
+	FCriticalSection TransientHeapCacheCS;
+
 	TMap<uint32, FVertexDeclarationRHIRef> VertexDeclarationCache;
 	TLockFreePointerListUnordered<FMetalRHICommandContext, PLATFORM_CACHE_LINE_SIZE> MetalCommandContextPool;
 

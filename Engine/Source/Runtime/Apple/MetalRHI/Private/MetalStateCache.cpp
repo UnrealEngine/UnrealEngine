@@ -1480,12 +1480,11 @@ void FMetalStateCache::CacheHeapResidency(MTL::Heap* InHeap, EMetalShaderStages 
 
 void FMetalStateCache::CacheOrSkipResourceResidencyUpdate(MTL::Resource* InResource, EMetalShaderStages const Frequency, bool bReadOnly, bool bForceUseResource)
 {
-	bool bAlreadyInSet = false;
-	if (!bForceUseResource && bReadOnly && InResource->heap())
+	if (InResource->heap())
 	{
-		HeapsUsedByStage[Frequency].Add(InResource->heap(), &bAlreadyInSet);
+		HeapsUsedByStage[Frequency].Add(InResource->heap());
 	}
-	else
+	if (bForceUseResource || !bReadOnly || !InResource->heap())
 	{
 		TSet<MTL::Resource*>& StageResources = bReadOnly ? ROResourcesByStage[Frequency] : RWResourcesByStage[Frequency];
 

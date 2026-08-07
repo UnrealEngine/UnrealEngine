@@ -102,7 +102,8 @@ public:
 	
 	void SetLabel(const char* Name)
 	{
-		Buffer->setLabel(NS::String::string(Name, NS::UTF8StringEncoding));
+		NS::SharedPtr<NS::String> Label = NS::TransferPtr(NS::String::alloc()->init(Name, NS::UTF8StringEncoding));
+		Buffer->setLabel(Label.get());
 	}
     
 private:
@@ -220,8 +221,8 @@ public:
 	/** 
 	 * Constructor that will create Texture and Color/DepthBuffers as needed
 	 */
-	FMetalSurface(FMetalDevice& Device, FMetalTextureCreateDesc const& CreateDesc);
-	
+	FMetalSurface(FMetalDevice& Device, FMetalTextureCreateDesc const& CreateDesc, MTL::Heap* InPlacementHeap = nullptr, uint64 InPlacementOffset = 0);
+
 	/**
 	 * Destructor
 	 */
@@ -377,10 +378,14 @@ class FMetalRHIBuffer final : public FRHIBuffer, public FMetalViewableResource
 {
 public:
 	FMetalRHIBuffer(FRHICommandListBase& RHICmdList, FMetalDevice& MetalDevice, const FRHIBufferCreateDesc& CreateDesc, FResourceArrayUploadInterface* InResourceArray);
+	FMetalRHIBuffer(FRHICommandListBase& RHICmdList, FMetalDevice& MetalDevice, const FRHIBufferCreateDesc& CreateDesc, MTL::Heap* InPlacementHeap, uint64 InPlacementOffset);
+
 	virtual ~FMetalRHIBuffer();
-	
+
 	bool RequiresTransferBuffer();
-	
+
+	static void GetAllocationSizeAndAlignment(EBufferUsageFlags InUsage, uint32 InSize, uint32& OutAllocSize, uint32& OutAlignment);
+
 	void AllocateBuffer();
 	void ReleaseBuffer();
 	void SwitchBuffer(FRHICommandListBase& RHICmdList);
@@ -452,6 +457,9 @@ public:
 	// Storage mode
 	MTL::StorageMode Mode;
 
+	MTL::Heap* PlacementHeap = nullptr;
+	uint64 PlacementOffset = 0;
+
 	// Current lock mode. RLM_Num indicates this buffer is not locked.
 	EResourceLockMode CurrentLockMode = RLM_Num;
 	
@@ -462,6 +470,9 @@ public:
 #endif
 
 private:
+	FMetalRHIBuffer(FRHICommandListBase& RHICmdList, FMetalDevice& MetalDevice, const FRHIBufferCreateDesc& CreateDesc,
+					FResourceArrayUploadInterface* InResourceArray, MTL::Heap* InPlacementHeap, uint64 InPlacementOffset);
+
 	// Allocate the CPU accessible buffer for data transfer.
 	void AllocTransferBuffer(bool bOnRHIThread, uint32 InSize, EResourceLockMode LockMode);
 };

@@ -513,7 +513,74 @@ FMetalTextureCreateDesc& FMetalTextureCreateDesc::operator =(FMetalTextureCreate
     return *this;
 }
 
-FMetalSurface::FMetalSurface(FMetalDevice& MetalDevice, FMetalTextureCreateDesc const& CreateDesc)
+FMetalTextureBufferLayout GetMetalTextureBufferLayout(FMetalDevice& Device, FMetalTextureCreateDesc const& CreateDesc)
+{
+	FMetalTextureBufferLayout Layout;
+
+	const bool bIsBindless = IsMetalBindlessEnabled();
+	const bool bAtomicCompatible = EnumHasAllFlags(CreateDesc.Flags, TexCreate_AtomicCompatible) || EnumHasAllFlags(CreateDesc.Flags, ETextureCreateFlags::Atomic64Compatible);
+
+	const bool bBufferCompatibleOption = (CreateDesc.Desc->textureType() == MTL::TextureType2D || CreateDesc.Desc->textureType() == MTL::TextureTypeTextureBuffer) &&
+										 CreateDesc.NumMips == 1 && CreateDesc.ArraySize == 1 && CreateDesc.NumSamples == 1 && CreateDesc.Desc->depth() == 1;
+
+	bool bBufferBacked = EnumHasAllFlags(CreateDesc.Flags, TexCreate_UAV | TexCreate_NoTiling);
+	if (bIsBindless)
+	{
+		bBufferBacked = bBufferBacked && !bAtomicCompatible;
+	}
+	else
+	{
+		bBufferBacked = bBufferBacked || bAtomicCompatible;
+	}
+
+	Layout.bBufferBacked = bBufferCompatibleOption && bBufferBacked;
+	Layout.bTextureArrayWithAtomics = !bIsBindless && CreateDesc.Desc->textureType() == MTL::TextureType2DArray && bAtomicCompatible;
+
+	if (Layout.IsBufferBacked())
+	{
+		Layout.TextureAlignment = Device.GetDevice()->minimumLinearTextureAlignmentForPixelFormat(CreateDesc.MTLFormat);
+
+		// The atomics path flattens the array into a single wide 2D texture before creating it.
+		const NS::UInteger Width = Layout.bTextureArrayWithAtomics
+			? CreateDesc.Desc->width() * CreateDesc.Desc->arrayLength()
+			: CreateDesc.Desc->width();
+
+		Layout.BytesPerRow = Align(Width * GPixelFormats[CreateDesc.Format].BlockBytes, Layout.TextureAlignment);
+		Layout.Length = Layout.BytesPerRow * CreateDesc.Desc->height();
+	}
+
+	return Layout;
+}
+
+static FMetalBufferPtr AllocateTextureBackingBuffer(FMetalDevice& Device, FMetalTextureCreateDesc const& CreateDesc, FMetalTextureBufferLayout const& Layout, MTL::Heap* PlacementHeap, uint64 PlacementOffset)
+{
+	if (PlacementHeap)
+	{
+		const NS::UInteger Options = ((NS::UInteger)PlacementHeap->storageMode()) << MTL::ResourceStorageModeShift;
+
+		MTL::Buffer* PlacedBuffer = PlacementHeap->newBuffer(Layout.Length, (MTL::ResourceOptions)Options, PlacementOffset);
+		METAL_FATAL_ASSERT(PlacedBuffer, TEXT("Failed to place a %llu byte texture backing buffer at heap offset %llu."), (uint64)Layout.Length, PlacementOffset);
+
+		// FreePolicy::Owner releases the MTLBuffer object; the memory belongs to the heap.
+		return FMetalBufferPtr(new FMetalBuffer(PlacedBuffer, FMetalBuffer::FreePolicy::Owner));
+	}
+
+	// Backing buffer resource options must match the texture we are going to create from it
+	FMetalPooledBufferArgs Args(&Device, (uint32)Layout.Length, BUF_Dynamic, CreateDesc.Desc->storageMode(), CreateDesc.Desc->cpuCacheMode());
+	return Device.CreatePooledBuffer(Args);
+}
+
+static MTLTexturePtr AllocateTexture(FMetalDevice& Device, FMetalSurface* Surface, FMetalTextureCreateDesc const& CreateDesc, MTL::Heap* PlacementHeap, uint64 PlacementOffset)
+{
+	if (PlacementHeap)
+	{
+		return NS::TransferPtr(PlacementHeap->newTexture(CreateDesc.Desc.get(), PlacementOffset));
+	}
+
+	return Device.CreateTexture(Surface, CreateDesc.Desc.get());
+}
+
+FMetalSurface::FMetalSurface(FMetalDevice& MetalDevice, FMetalTextureCreateDesc const& CreateDesc, MTL::Heap* InPlacementHeap, uint64 InPlacementOffset)
 	: FRHITexture       (CreateDesc)
 	, Device			(MetalDevice)
 	, FormatKey         (CreateDesc.FormatKey)
@@ -538,10 +605,6 @@ FMetalSurface::FMetalSurface(FMetalDevice& MetalDevice, FMetalTextureCreateDesc 
 	if (!Texture)
 	{
 		// Non VR/media texture case (i.e. a regular texture
-		// Create the actual texture resource. Decide if we need to create from buffer backing
-		const bool bBufferCompatibleOption = 	(CreateDesc.Desc->textureType() == MTL::TextureType2D || CreateDesc.Desc->textureType() == MTL::TextureTypeTextureBuffer) &&
-												CreateDesc.NumMips == 1 && CreateDesc.ArraySize == 1 && CreateDesc.NumSamples == 1 && CreateDesc.Desc->depth() == 1;
-
         FMetalTextureCreateDesc NewCreateDesc = CreateDesc;
         
         // If we are attempting to create an MSAA texture the texture cannot be memoryless unless we are creating a depth texture
@@ -561,50 +624,32 @@ FMetalSurface::FMetalSurface(FMetalDevice& MetalDevice, FMetalTextureCreateDesc 
             }
         }
 
-		const bool bAtomicCompatible = EnumHasAllFlags(CreateDesc.Flags, TexCreate_AtomicCompatible) || EnumHasAllFlags(CreateDesc.Flags, ETextureCreateFlags::Atomic64Compatible);
-		
-		bool bBufferBacked = EnumHasAllFlags(CreateDesc.Flags, TexCreate_UAV | TexCreate_NoTiling);
-		if (bIsBindless)
+		// A placed resource's storage mode must match its heap's, or newTexture returns nil.
+		if (InPlacementHeap)
 		{
-			bBufferBacked = bBufferBacked && !bAtomicCompatible;
+			const MTL::StorageMode HeapStorageMode = InPlacementHeap->storageMode();
+			NewCreateDesc.Desc->setStorageMode(HeapStorageMode);
+			NewCreateDesc.Desc->setResourceOptions((MTL::ResourceOptions)(MTL::ResourceCPUCacheModeDefaultCache
+				| ((NS::UInteger)HeapStorageMode << MTL::ResourceStorageModeShift)));
 		}
-		else
+
+		const FMetalTextureBufferLayout Layout = GetMetalTextureBufferLayout(Device, CreateDesc);
+
+		if (Layout.bBufferBacked)
 		{
-			bBufferBacked = bBufferBacked || bAtomicCompatible;
+			BackingBuffer = AllocateTextureBackingBuffer(Device, NewCreateDesc, Layout, InPlacementHeap, InPlacementOffset);
+			Texture = NS::TransferPtr(BackingBuffer->GetMTLBuffer()->newTexture(NewCreateDesc.Desc.get(), BackingBuffer->GetOffset(), Layout.BytesPerRow));
 		}
-		bBufferBacked = bBufferCompatibleOption && bBufferBacked;
-		
-        const bool bTextureArrayWithAtomics = !bIsBindless && NewCreateDesc.Desc->textureType() == MTL::TextureType2DArray && bAtomicCompatible;
-
-		if (bBufferBacked)
-		{
-			MTL::Device* MTLDevice = Device.GetDevice();
-
-			const uint32 MinimumByteAlignment = MTLDevice->minimumLinearTextureAlignmentForPixelFormat(CreateDesc.MTLFormat);
-			const NS::UInteger BytesPerRow = Align(NewCreateDesc.Desc->width() * GPixelFormats[NewCreateDesc.Format].BlockBytes, MinimumByteAlignment);
-
-			// Backing buffer resource options must match the texture we are going to create from it
-			FMetalPooledBufferArgs Args(&Device, BytesPerRow * NewCreateDesc.Desc->height(), BUF_Dynamic, NewCreateDesc.Desc->storageMode(), NewCreateDesc.Desc->cpuCacheMode());
-			BackingBuffer = Device.CreatePooledBuffer(Args);
-			Texture = NS::TransferPtr(BackingBuffer->GetMTLBuffer()->newTexture(NewCreateDesc.Desc.get(), BackingBuffer->GetOffset(), BytesPerRow));
-		}
-        else if (bTextureArrayWithAtomics)
+        else if (Layout.bTextureArrayWithAtomics)
         {
             checkf(GMaxRHIFeatureLevel >= ERHIFeatureLevel::SM5, TEXT("Requested texture array with atomics that is unsupported on this platform"));
-            
-            MTL::Device* MTLDevice = Device.GetDevice();
 
-            const uint32 MinimumByteAlignment = MTLDevice->minimumLinearTextureAlignmentForPixelFormat(CreateDesc.MTLFormat);
-            const NS::UInteger BytesPerRow = Align(NewCreateDesc.Desc->width() * NewCreateDesc.Desc->arrayLength() * GPixelFormats[NewCreateDesc.Format].BlockBytes, MinimumByteAlignment);
-
-            // Backing buffer resource options must match the texture we are going to create from it
-            FMetalPooledBufferArgs Args(&Device, BytesPerRow * NewCreateDesc.Desc->height(), BUF_Dynamic, NewCreateDesc.Desc->storageMode(), NewCreateDesc.Desc->cpuCacheMode());
-			BackingBuffer = Device.CreatePooledBuffer(Args);
+			BackingBuffer = AllocateTextureBackingBuffer(Device, NewCreateDesc, Layout, InPlacementHeap, InPlacementOffset);
 
             NewCreateDesc.Desc->setWidth(NewCreateDesc.Desc->width() * NewCreateDesc.Desc->arrayLength());
             NewCreateDesc.Desc->setArrayLength(1);
             NewCreateDesc.Desc->setTextureType(MTL::TextureType2D);
-            Texture = NS::TransferPtr(BackingBuffer->GetMTLBuffer()->newTexture(NewCreateDesc.Desc.get(), BackingBuffer->GetOffset(), BytesPerRow));
+            Texture = NS::TransferPtr(BackingBuffer->GetMTLBuffer()->newTexture(NewCreateDesc.Desc.get(), BackingBuffer->GetOffset(), Layout.BytesPerRow));
         }
 		else
 		{
@@ -616,7 +661,8 @@ FMetalSurface::FMetalSurface(FMetalDevice& MetalDevice, FMetalTextureCreateDesc 
 			}
 
 			NewCreateDesc.Desc->setUsage(ConvertDescToUsage(CreateDesc));
-			Texture = Device.CreateTexture(this, NewCreateDesc.Desc.get());
+
+			Texture = AllocateTexture(Device, this, NewCreateDesc, InPlacementHeap, InPlacementOffset);
 		}
 		
 		METAL_FATAL_ASSERT(Texture, TEXT("Failed to create texture, desc %s"), *NSStringToFString(CreateDesc.Desc->description()));
@@ -1663,9 +1709,9 @@ static void InternalUpdateTexture2D(FMetalRHICommandContext& Context, FRHITextur
 		// barriers with producer stages derived from the engine's last-known access, not Blit.
 		// Without an explicit producer barrier here, the next reader (Fragment/Dispatch SRV)
 		// races the texture-update Blit writes. Emit a producer barrier on the active blit
-		// encoder: Blit → StageAll queue-wide, with VisibilityOptionDevice|ResourceAlias so
+		// encoder: Blit → StageAll queue-wide, with VisibilityOptionDevice so
 		// device caches are flushed and any future consumer stage sees the update.
-		Context.EmitProducerBarrier(MTL::StageBlit, MTL::StageAll, /*bResourceAlias=*/true);
+		Context.EmitProducerBarrier(MTL::StageBlit, MTL::StageAll, /*bResourceAlias=*/false);
 	}
 	else
 	{
@@ -1774,7 +1820,7 @@ static void InternalUpdateTexture3D(FMetalRHICommandContext& Context, FRHITextur
 		// See InternalUpdateTexture2D above for rationale. Producer barrier on the blit encoder
 		// (Blit → StageAll, cache flush) so subsequent reads see the texture update without
 		// having to rely on the engine knowing a Blit producer ran here.
-		Context.EmitProducerBarrier(MTL::StageBlit, MTL::StageAll, /*bResourceAlias=*/true);
+		Context.EmitProducerBarrier(MTL::StageBlit, MTL::StageAll, /*bResourceAlias=*/false);
 	}
 	else
 	{

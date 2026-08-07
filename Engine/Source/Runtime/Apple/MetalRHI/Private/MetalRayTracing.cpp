@@ -2990,7 +2990,7 @@ void TMetalRHICommandContext<TEnc>::DispatchRays(
 	{
 		BeginBlitEncoder();
 
-		Encoder.EmitConsumerBarrier(MTL::StageAll, MTL::StageBlit, /*bResourceAlias=*/true);
+		Encoder.EmitConsumerBarrier(MTL::StageAll, MTL::StageBlit, /*bResourceAlias=*/false);
 
 		Encoder.PushDebugGroup(FStringToNSString(FString(TEXT("DispatchRays: Upload ArgBuffer"))));
 
@@ -3002,13 +3002,13 @@ void TMetalRHICommandContext<TEnc>::DispatchRays(
 		// above doesn't cover it. CopyFromBufferToBuffer flushes pending intra-pass barriers first.
 		if constexpr (TEnc::bIsMetal4)
 		{
-			Encoder.SetIntraPassBarrier(MTL::StageDispatch, MTL::StageBlit, /*bResourceAlias=*/true);
+			Encoder.SetIntraPassBarrier(MTL::StageDispatch, MTL::StageBlit, /*bResourceAlias=*/false);
 		}
 
 		// Copy GPU computed indirect args to resource
 		CopyFromBufferToBuffer(ArgBuffer, ArgumentOffset, DispatchRayArgs, IndirectArgsOffset, 12);
 
-		Encoder.EmitProducerBarrier(MTL::StageBlit, MTL::StageDispatch, /*bResourceAlias=*/true);
+		Encoder.EmitProducerBarrier(MTL::StageBlit, MTL::StageDispatch, /*bResourceAlias=*/false);
 
 		Encoder.PopDebugGroup();
 
@@ -3203,7 +3203,7 @@ void TMetalRHICommandContext<TEnc>::DispatchRays(
 	// both the prior args-CS dispatch and the blit.
 	if (ArgBuffer != nullptr && TEnc::bIsMetal4)
 	{
-		Encoder.SetIntraPassBarrier(MTL::StageDispatch | MTL::StageBlit, MTL::StageDispatch, /*bResourceAlias=*/true);
+		Encoder.SetIntraPassBarrier(MTL::StageDispatch | MTL::StageBlit, MTL::StageDispatch, /*bResourceAlias=*/false);
 	}
 
 	// Emit transition-staged intra barriers (e.g. TLAS BVHWrite->BVHRead) on both dispatch paths (no-op on Metal 3).

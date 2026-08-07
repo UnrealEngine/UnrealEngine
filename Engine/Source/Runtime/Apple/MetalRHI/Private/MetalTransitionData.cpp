@@ -246,8 +246,8 @@ void FMetalTransitionData::EndResourceTransitions(IRHIComputeContext& Context, T
 	}
 
 	// Transient aliasing: when RDG's transient allocator hands the same heap memory from one
-	// resource to another, Metal needs VisibilityOptionResourceAlias to flush caches between the
-	// aliased lifetimes. Independent of the state barrier — a transition may carry only aliasing info.
+	// resource to another, order the new resource's first use against the prior occupant's work.
+	// Independent of the state barrier - a transition may carry only aliasing info.
 	bool bHasAcquire = false;
 	for (const FRHITransientAliasingInfo& AliasingInfo : AliasingInfos)
 	{
@@ -262,9 +262,9 @@ void FMetalTransitionData::EndResourceTransitions(IRHIComputeContext& Context, T
 	{
 		if (IntraPassStage)
 		{
-			Encoder.SetIntraPassBarrier(IntraPassStage, DstStages, /*bResourceAlias=*/true);
+			Encoder.SetIntraPassBarrier(IntraPassStage, DstStages);
 		}
-		Encoder.EmitConsumerBarrier(MTL::StageAll, DstStages, /*bResourceAlias=*/true);
+		Encoder.EmitConsumerBarrier(MTL::StageAll, DstStages);
 	}
 }
 

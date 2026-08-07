@@ -609,8 +609,8 @@ void FMetalUnorderedAccessView::ClearUAVWithBlitEncoder(TRHICommandList_Recursiv
 
 		// The clear runs as blit-stage work but UAV transitions only gate dispatch stages; order the
 		// copy against prior compute/blit work on the destination ourselves (no-op on Metal 3).
-		Context.SetIntraPassBarrier(MTL::StageDispatch | MTL::StageBlit, MTL::StageBlit, /*bResourceAlias=*/true);
-		Context.EmitConsumerBarrier(MTL::StageAll, MTL::StageBlit, /*bResourceAlias=*/true);
+		Context.SetIntraPassBarrier(MTL::StageDispatch | MTL::StageBlit, MTL::StageBlit, /*bResourceAlias=*/false);
+		Context.EmitConsumerBarrier(MTL::StageAll, MTL::StageBlit, /*bResourceAlias=*/false);
 
 		const uint8 PatternByte = uint8(Pattern & 0xFF);
 		if (Pattern == PatternByte * 0x01010101u)

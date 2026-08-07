@@ -93,7 +93,7 @@ void FMetalBuffer::Release()
 		MetalLLM::LogFreeBufferNative(Buffer);
 		
 		DEC_MEMORY_STAT_BY(STAT_MetalDeviceBufferMemory, GetLength());
-		if (GMetalResourcePurgeOnDelete)
+		if (GMetalResourcePurgeOnDelete && !Buffer->heap())
 		{
 			Buffer->setPurgeableState(MTL::PurgeableStateEmpty);
 		}
@@ -1907,6 +1907,10 @@ void FMetalResourceHeap::ReleaseTexture(FMetalSurface* Surface, MTLTexturePtr Te
 		{
 			FreeBlock(*It);
 			AllocationHandlesLUT.Remove(Texture.get());
+		}
+		else if (Texture->heap())
+		{
+			return;
 		}
 		else if (Texture->usage() & MTL::TextureUsageRenderTarget)
 		{

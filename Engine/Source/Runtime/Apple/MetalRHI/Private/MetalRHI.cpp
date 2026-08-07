@@ -20,6 +20,7 @@
 #include "MetalRHICommandContextT.h"
 #include "MetalRHIPrivate.h"
 #include "MetalCommandBuffer.h"
+#include "MetalTransientResourceAllocator.h"
 #include "Misc/MessageDialog.h"
 #include "Modules/ModuleManager.h"
 #include "RenderUtils.h"
@@ -1132,11 +1133,41 @@ FMetalDynamicRHI::~FMetalDynamicRHI()
 	GIsRHIInitialized = false;
 
 	// Ask all initialized FRenderResources to release their RHI resources.
-	FRenderResource::ReleaseRHIForAllResources();	
-	
+	FRenderResource::ReleaseRHIForAllResources();
+
+	{
+		FScopeLock Lock(&TransientHeapCacheCS);
+		delete TransientHeapCache;
+		TransientHeapCache = nullptr;
+	}
+
 #if METAL_USE_METAL_SHADER_CONVERTER
     IRCompilerDestroy(CompilerInstance);
 #endif
+}
+
+static int32 GMetalUseTransientAllocator = 1;
+static FAutoConsoleVariableRef CVarMetalUseTransientAllocator(
+	TEXT("rhi.Metal.UseTransientAllocator"),
+	GMetalUseTransientAllocator,
+	TEXT("Allow RDG to alias transient resources inside Metal placement heaps (default: 1)."),
+	ECVF_ReadOnly);
+
+IRHITransientResourceAllocator* FMetalDynamicRHI::RHICreateTransientResourceAllocator()
+{
+	if (!GMetalUseTransientAllocator || !Device->IsMetal4Device())
+	{
+		return nullptr;
+	}
+
+	FScopeLock Lock(&TransientHeapCacheCS);
+
+	if (!TransientHeapCache)
+	{
+		TransientHeapCache = FMetalTransientHeapCache::Create(*Device);
+	}
+
+	return new FMetalTransientResourceAllocator(*TransientHeapCache);
 }
 
 FDynamicRHI::FRHICalcTextureSizeResult FMetalDynamicRHI::RHICalcTexturePlatformSize(FRHITextureDesc const& Desc, uint32 FirstMipIndex)
@@ -1178,6 +1209,16 @@ void FMetalDynamicRHI::RHIEndFrame(const FRHIEndFrameArgs& Args)
 	// increment the internal frame counter
 	Device->IncrementFrameRHIThread();
     Device->GarbageCollect();
+
+	// Ages out unused heaps and submits the rhitransientmemory stats. Each RHI ticks its own cache
+	// (D3D12 does it in FD3D12Adapter::EndFrame).
+	{
+		FScopeLock Lock(&TransientHeapCacheCS);
+		if (TransientHeapCache)
+		{
+			TransientHeapCache->GarbageCollect();
+		}
+	}
 
 	// Close the previous frame's timing and start a new one
 	auto Lambda = [this, OldTiming = MoveTemp(CurrentTimingPerQueue)]()

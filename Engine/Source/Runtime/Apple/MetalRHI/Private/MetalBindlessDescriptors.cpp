@@ -409,7 +409,7 @@ void FMetalBindlessDescriptorManager::FlushPendingDescriptorUpdates(FMetalRHICom
 				MTL::StageDispatch | MTL::StageBlit, // beforeEncoderStages: everything after must wait (the consumer)
 				MTL4::VisibilityOptionDevice);
 
-			Encoder.EmitProducerBarrier(MTL::StageDispatch, MTL::StageAll, /*bResourceAlias=*/true);
+			Encoder.EmitProducerBarrier(MTL::StageDispatch, MTL::StageAll, /*bResourceAlias=*/false);
 		}
 		else
 		{
