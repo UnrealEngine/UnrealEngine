@@ -208,10 +208,10 @@ protected:
 	/** Bulk data I/O buffer */
 	FIoBuffer BulkData;
 
-	bool bHighPrioIORequest;
-
 	// Whether an IO error was detected (when files do not exists).
-	bool bFailedOnIOError = false;
+	EIoErrorCode LastIoError = EIoErrorCode::Ok;
+
+	bool bHighPrioIORequest;
 
 	void DoInitiateIO(const FContext& Context);
 

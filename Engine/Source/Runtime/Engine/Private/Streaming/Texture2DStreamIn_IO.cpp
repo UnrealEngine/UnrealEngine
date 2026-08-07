@@ -1,4 +1,4 @@
-// Copyright Epic Games, Inc. All Rights Reserved.
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 /*=============================================================================
 Texture2DStreamIn.cpp: Stream in helper for 2D textures using texture streaming files.
@@ -84,13 +84,13 @@ void FTexture2DStreamIn_IO::SetIORequests(const FContext& Context)
 		}
 		else // Bulk data size can only be 0 when not available, in which case, we need to recache the file state.
 		{
-			bFailedOnIOError = true;
+			LastIoError = EIoErrorCode::NotFound;
 			MarkAsCancelled();
 			break;
 		}
 	}
 
-	if (bFailedOnIOError || Batch.IsEmpty())
+	if (LastIoError != EIoErrorCode::Ok || Batch.IsEmpty())
 	{
 		return;
 	}
@@ -109,14 +109,17 @@ void FTexture2DStreamIn_IO::SetIORequests(const FContext& Context)
 		}
 #endif // !UE_BUILD_SHIPPING
 
-		TaskSynchronization.Decrement();
-
 		if (ErrorCode != EIoErrorCode::Ok && !bIsCancelled)
 		{
-			// If IO requests was cancelled but the streaming request wasn't, this is an IO error.
-			bFailedOnIOError = true;
+			// If IO requests failed but the streaming request wasn't cancelled, this is an IO error.
+			LastIoError = ErrorCode;
 			MarkAsCancelled();
 		}
+
+		// Decrement last: reaching zero releases the update's state machine, so every field it
+		// reads must already be written.
+		TaskSynchronization.Decrement();
+
 #if !UE_BUILD_SHIPPING
 		// On some platforms the IO is too fast to test cancelation requests timing issues.
 		if (FRenderAssetStreamingSettings::ExtraIOLatency > 0 && TaskSynchronization.GetValue() == 0)
@@ -151,15 +154,24 @@ void FTexture2DStreamIn_IO::ClearIORequests(const FContext& Context)
 void FTexture2DStreamIn_IO::ReportIOError(const FContext& Context)
 {
 	// Invalidate the cache state of all initial mips (note that when using FIoChunkId each mip has a different value).
-	if (bFailedOnIOError && Context.Texture)
+	if (LastIoError != EIoErrorCode::Ok && Context.Texture)
 	{
-		IRenderAssetStreamingManager& StreamingManager = IStreamingManager::Get().GetTextureStreamingManager();
-		// Need to start at index 0 because the streamer only gets the hash for the first optional mip (and we don't know which one it is).
-		for (int32 MipIndex = 0; MipIndex < CurrentFirstLODIdx; ++MipIndex)
+		if (UE::RenderAssetStreaming::ShouldInvalidateMountedStateOnIoError(LastIoError))
 		{
-			StreamingManager.MarkMountedStateDirty(Context.Texture->GetMipIoFilenameHash(ResourceState.AssetLODBias + MipIndex));
+			IRenderAssetStreamingManager& StreamingManager = IStreamingManager::Get().GetTextureStreamingManager();
+			// Need to start at index 0 because the streamer only gets the hash for the first optional mip (and we don't know which one it is).
+			for (int32 MipIndex = 0; MipIndex < CurrentFirstLODIdx; ++MipIndex)
+			{
+				StreamingManager.MarkMountedStateDirty(Context.Texture->GetMipIoFilenameHash(ResourceState.AssetLODBias + MipIndex));
+			}
+			UE_LOGF(LogContentStreaming, Warning, "[%ls] Texture stream in request failed due to IO error [%ls] (Mip %d-%d).",
+				*Context.Texture->GetName(), GetIoErrorText(LastIoError), ResourceState.AssetLODBias + PendingFirstLODIdx, ResourceState.AssetLODBias + CurrentFirstLODIdx - 1);
 		}
-		UE_LOGF(LogContentStreaming, Warning, "[%ls] Texture stream in request failed due to IO error (Mip %d-%d).", *Context.Texture->GetName(), ResourceState.AssetLODBias + PendingFirstLODIdx, ResourceState.AssetLODBias + CurrentFirstLODIdx - 1);
+		else
+		{
+			UE_LOGF(LogContentStreaming, Verbose, "[%ls] Texture stream in request failed due to IO error [%ls] (Mip %d-%d).",
+				*Context.Texture->GetName(), GetIoErrorText(LastIoError), ResourceState.AssetLODBias + PendingFirstLODIdx, ResourceState.AssetLODBias + CurrentFirstLODIdx - 1);
+		}
 	}
 }
 

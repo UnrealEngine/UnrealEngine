@@ -422,6 +422,22 @@ protected:
 	int32		NumWantingResourcesCounter;
 };
 
+namespace UE::RenderAssetStreaming
+{
+	/**
+	 * Returns whether a streaming I/O failure should invalidate the cached mounted state of the
+	 * asset's files, via IRenderAssetStreamingManager::MarkMountedStateDirty().
+	 *
+	 * Invalidating makes the streamer re-probe optional mip availability, which lets it reissue the
+	 * read that just failed.
+	 */
+	inline bool ShouldInvalidateMountedStateOnIoError(EIoErrorCode ErrorCode)
+	{
+		// EIoErrorCode::NotInstalled means the chunk has not been downloaded, so retrying only produces the same failure again.
+		return ErrorCode != EIoErrorCode::Ok && ErrorCode != EIoErrorCode::NotInstalled;
+	}
+}
+
 /**
  * Interface to add functions specifically related to texture/mesh streaming
  */

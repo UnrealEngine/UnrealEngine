@@ -81,10 +81,13 @@ private:
 
 	// The asset name, used to log IO errors.
 	FName TextureName;
+
+	// The error the read requests failed with, if any. Anything other than Ok means the
+	// requests did not all succeed, which is what PollMips reports back as failure.
+	EIoErrorCode LastIoError = EIoErrorCode::Ok;
+
 	// Whether async read requests must be created with high priority (executes faster). 
 	bool bPrioritizedIORequest = false;
-	// Whether async read requests where cancelled for any reasons.
-	bool bIORequestCancelled = false;
 	// Whether async read requests were required to abort through AbortPollMips().
 	bool bIORequestAborted = false;
 

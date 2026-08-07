@@ -1,4 +1,4 @@
-// Copyright Epic Games, Inc. All Rights Reserved.
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 /*=============================================================================
 SkeletalMeshUpdate.h: Helpers to stream in and out skeletal mesh LODs.
@@ -222,10 +222,10 @@ protected:
 	/** Bulk data I/O buffer */
 	FIoBuffer BulkData;
 
-	bool bHighPrioIORequest;
-
 	// Whether an IO error was detected (when files do not exists).
-	bool bFailedOnIOError = false;
+	EIoErrorCode LastIoError = EIoErrorCode::Ok;
+
+	bool bHighPrioIORequest;
 
 	void DoInitiateIO(const FContext& Context);
 

@@ -1,4 +1,4 @@
-// Copyright Epic Games, Inc. All Rights Reserved.FTexture2DMipDataProvider_IO
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 /*=============================================================================
 Texture2DMipDataProvider_IO.cpp : Implementation of FTextureMipDataProvider using cooked file IO.
@@ -147,21 +147,30 @@ int32 FTexture2DMipDataProvider_IO::GetMips(
 bool FTexture2DMipDataProvider_IO::PollMips(const FTextureUpdateSyncOptions& SyncOptions)
 {
 	// Notify that some files have possibly been unmounted / missing.
-	if (bIORequestCancelled && !bIORequestAborted)
+	if (LastIoError != EIoErrorCode::Ok && !bIORequestAborted)
 	{
-		IRenderAssetStreamingManager& StreamingManager = IStreamingManager::Get().GetRenderAssetStreamingManager();
-		for (FIORequest& IORequest : IORequests)
+		if (UE::RenderAssetStreaming::ShouldInvalidateMountedStateOnIoError(LastIoError))
 		{
-			StreamingManager.MarkMountedStateDirty(IORequest.FilenameHash);
-		}
+			IRenderAssetStreamingManager& StreamingManager = IStreamingManager::Get().GetRenderAssetStreamingManager();
+			for (FIORequest& IORequest : IORequests)
+			{
+				StreamingManager.MarkMountedStateDirty(IORequest.FilenameHash);
+			}
 
-		UE_LOGF(LogContentStreaming, Warning, "[%ls] Texture stream in request failed due to IO error (Mip %d-%d).", *TextureName.ToString(), ResourceState.AssetLODBias + PendingFirstLODIdx, ResourceState.AssetLODBias + CurrentFirstLODIdx - 1);
+			UE_LOGF(LogContentStreaming, Warning, "[%ls] Texture stream in request failed due to IO error [%ls] (Mip %d-%d).",
+				*TextureName.ToString(), GetIoErrorText(LastIoError), ResourceState.AssetLODBias + PendingFirstLODIdx, ResourceState.AssetLODBias + CurrentFirstLODIdx - 1);
+		}
+		else
+		{
+			UE_LOGF(LogContentStreaming, Verbose, "[%ls] Texture stream in request failed due to IO error [%ls] (Mip %d-%d).",
+				*TextureName.ToString(), GetIoErrorText(LastIoError), ResourceState.AssetLODBias + PendingFirstLODIdx, ResourceState.AssetLODBias + CurrentFirstLODIdx - 1);
+		}
 	}
 
 	ClearIORequests();
 	AdvanceTo(ETickState::Done, ETickThread::None);
 
-	return !bIORequestCancelled;
+	return LastIoError == EIoErrorCode::Ok;
 }
 
 void FTexture2DMipDataProvider_IO::AbortPollMips() 
@@ -201,13 +210,15 @@ void FTexture2DMipDataProvider_IO::SetAsyncFileCallback(const FTextureUpdateSync
 
 	AsyncFileCallBack = [this, Counter, RescheduleCallback](EIoErrorCode ErrorCode)
 	{
-		// At this point task synchronization would hold the number of pending requests.
-		Counter->Decrement();
-
 		if (ErrorCode != EIoErrorCode::Ok)
 		{
-			bIORequestCancelled = true;
+			LastIoError = ErrorCode;
 		}
+
+		// At this point task synchronization would hold the number of pending requests.
+		// Decrement last: reaching zero is what lets PollMips run, so LastIoError must already be
+		// written by the time another request's callback observes the counter hitting zero.
+		Counter->Decrement();
 
 		if (Counter->GetValue() == 0)
 		{
