@@ -4,6 +4,7 @@
 
 #include "Engine/TextureRenderTarget2D.h"
 #include "FX/SlatePostBufferProcessor.h"
+#include "HDRHelper.h"
 #include "Layout/PaintGeometry.h"
 #include "Rendering/RenderingCommon.h"
 #include "Rendering/SlateRenderer.h"
@@ -31,8 +32,8 @@ struct FSlatePostBufferHDRContext
 	FRDGTexture* SDRCompositeUITexture = nullptr;
 
 	/** Paper white level used when compositing the SDR UI into the HDR scene. */
-	float HDRPaperWhiteInNits = 203.f;
-	float HDRMaximumLuminanceInNits = 1000.f;
+	float HDRPaperWhiteInNits = UE_HDR_REFERENCE_WHITE_NITS;
+	float HDRMaximumLuminanceInNits = UE_HDR_DEFAULT_MAX_LUMINANCE_NITS;
 };
 
 /**

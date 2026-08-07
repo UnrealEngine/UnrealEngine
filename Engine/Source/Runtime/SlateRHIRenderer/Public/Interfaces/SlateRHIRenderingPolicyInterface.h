@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "HDRHelper.h"
 #include "ScreenPass.h"
 
 struct FSlatePostProcessSimpleBlurPassInputs
@@ -15,7 +16,7 @@ struct FSlatePostProcessSimpleBlurPassInputs
 	FRDGTexture* SDRCompositeUITexture = nullptr;
 
 	// Paper white level used when compositing the SDR UI into the HDR scene.
-	float HDRPaperWhiteInNits = 203.f;
+	float HDRPaperWhiteInNits = UE_HDR_REFERENCE_WHITE_NITS;
 };
 
 struct FSlatePostProcessSimpleCopyPassInputs
@@ -28,8 +29,8 @@ struct FSlatePostProcessSimpleCopyPassInputs
 	FRDGTexture* SDRCompositeUITexture = nullptr;
 
 	// Paper white level used when compositing the SDR UI into the HDR scene.
-	float HDRPaperWhiteInNits = 203.f;
-	float HDRMaximumLuminanceInNits = 1000.f;
+	float HDRPaperWhiteInNits = UE_HDR_REFERENCE_WHITE_NITS;
+	float HDRMaximumLuminanceInNits = UE_HDR_DEFAULT_MAX_LUMINANCE_NITS;
 };
 
 SLATERHIRENDERER_API void AddSlatePostProcessCopy(FRDGBuilder& GraphBuilder, FScreenPassTexture Input, FScreenPassTexture Output);

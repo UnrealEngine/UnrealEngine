@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "HDRHelper.h"
 #include "Layout/SlateRect.h"
 #include "Layout/Clipping.h"
 #include "ScreenPass.h"
@@ -70,8 +71,8 @@ struct FSlatePostProcessBlurPassInputs
 	float  Strength = 0.0f;
 	uint32 DownsampleAmount = 0;
 	FVector4f CornerRadius = FVector4f::Zero();
-	float HDRPaperWhiteInNits = 203.f;
-	float HDRMaximumLuminanceInNits = 1000.f;
+	float HDRPaperWhiteInNits = UE_HDR_REFERENCE_WHITE_NITS;
+	float HDRMaximumLuminanceInNits = UE_HDR_DEFAULT_MAX_LUMINANCE_NITS;
 
 	// When SDRCompositeUITexture is set, also reset its output rect to transparent ("punch out") on upsample.
 	// Disable this when the composite UI texture must be preserved for later use (e.g. capturing into a post buffer).
@@ -105,8 +106,8 @@ struct FSlateSceneTintComposeInputs
 	// Region, in ElementsTexture space, covered by the material. Both textures are sampled through this rect, so
 	// SceneTexture must share ElementsTexture's extent.
 	FIntRect Rect;
-	float HDRPaperWhiteInNits = 203.f;
-	float HDRMaximumLuminanceInNits = 1000.f;
+	float HDRPaperWhiteInNits = UE_HDR_REFERENCE_WHITE_NITS;
+	float HDRMaximumLuminanceInNits = UE_HDR_DEFAULT_MAX_LUMINANCE_NITS;
 };
 
 /**
@@ -129,9 +130,9 @@ struct FSlateSceneTintWriteBackInputs
 	// How the tint combines with the composited scene (multiply for Modulate, add for Additive).
 	ESlateSceneTintMode BlendMode = ESlateSceneTintMode::Modulate;
 	// UI paper white (nits); the Additive combine uses it to reconcile the scene and tint luminance scales.
-	float HDRPaperWhiteInNits = 203.f;
+	float HDRPaperWhiteInNits = UE_HDR_REFERENCE_WHITE_NITS;
 	// Display peak (nits); clamps the combined result in both blend modes, and the Additive luminance scale.
-	float HDRMaximumLuminanceInNits = 1000.f;
+	float HDRMaximumLuminanceInNits = UE_HDR_DEFAULT_MAX_LUMINANCE_NITS;
 	FIntRect Rect;
 
 	const FSlateClippingOp* ClippingOp = nullptr;

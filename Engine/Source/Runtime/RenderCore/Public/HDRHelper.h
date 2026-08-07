@@ -5,6 +5,14 @@
 #include "CoreMinimal.h"
 #include "ColorManagement/ColorSpace.h"
 
+// Standard luminance anchors (cd/m^2). The scRGB, HDR Reference White, and PQ values must match their
+// counterparts in GammaCorrectionCommon.ush.
+inline constexpr float UE_SCRGB_WHITE_NITS = 80.f;					// scRGB D65 white
+inline constexpr float UE_BT1886_WHITE_NITS = 100.f;				// BT.1886 HDTV reference white; the shader working-unit scale (LinearToNitsScale in TonemapCommon.ush)
+inline constexpr float UE_HDR_REFERENCE_WHITE_NITS = 203.f;			// BT.2408 HDR Reference White: the display-referred luminance of SDR diffuse white in HDR
+inline constexpr float UE_HDR_DEFAULT_MAX_LUMINANCE_NITS = 1000.f;	// default HDR display peak: HGIG Category 2 MaxToneMapLuminance
+inline constexpr float UE_PQ_WHITE_NITS = 10000.f;					// PQ (ST 2084) signal maximum
+
 RENDERCORE_API bool IsHDREnabled();
 RENDERCORE_API bool IsHDRAllowed();
 
@@ -41,9 +49,9 @@ struct FDisplayInformation
 	FIntRect DesktopCoordinates = FIntRect(0, 0, 0, 0);
 	bool bHDRSupported = false;
 	float MinimumLuminanceInNits = 0.f;
-	float MaximumLuminanceInNits = 100.f;
-	float MaximumFullFrameLuminanceInNits = 100.f;
-	float HDRPaperWhiteInNits = 203.f;
+	float MaximumLuminanceInNits = UE_BT1886_WHITE_NITS;
+	float MaximumFullFrameLuminanceInNits = UE_BT1886_WHITE_NITS;
+	float HDRPaperWhiteInNits = UE_HDR_REFERENCE_WHITE_NITS;
 	UE::Color::FColorSpace LimitingColorSpace = UE::Color::FColorSpace::GetSRGB();
 };
 

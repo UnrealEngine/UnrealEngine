@@ -32,7 +32,7 @@ float GetSlateHDRUILevel()
 float GetSlateHDRUILuminance()
 {
 	static auto CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.HDR.UI.Luminance"));
-	return CVar ? CVar->GetFloat() : 203.f;
+	return CVar ? CVar->GetFloat() : UE_HDR_REFERENCE_WHITE_NITS;
 }
 
 int32 GetSlateHDRUILuminanceMode()
@@ -327,8 +327,8 @@ struct FSlatePostProcessUpsampleInputs
 	FRDGTexture* TintTexture = nullptr;
 	ESlateSceneTintMode TintBlendMode = ESlateSceneTintMode::None;
 	// UI luminance / paper white (nits) - used by the Additive tint to reconcile scene (scRGB-white) and tint scales.
-	float UILuminance = 203.f;
-	float MaxLuminanceOver80 = 1000.f / 80.f;
+	float UILuminance = UE_HDR_REFERENCE_WHITE_NITS;
+	float MaxLuminanceOver80 = UE_HDR_DEFAULT_MAX_LUMINANCE_NITS / UE_SCRGB_WHITE_NITS;
 	ERenderTargetLoadAction OutputLoadAction = ERenderTargetLoadAction::ELoad;
 
 	const FSlateClippingOp* ClippingOp = nullptr;
@@ -973,7 +973,7 @@ void AddSlateSceneTintWriteBackPass(FRDGBuilder& GraphBuilder, const FSlateScene
 		? HDRGetDisplayMaximumLuminance()
 		: Inputs.HDRMaximumLuminanceInNits;
 	UpsampleInputs.UILuminance = FMath::Min(UILuminance * UILevel, MaxLuminance);
-	UpsampleInputs.MaxLuminanceOver80 = MaxLuminance / 80.f;
+	UpsampleInputs.MaxLuminanceOver80 = MaxLuminance / UE_SCRGB_WHITE_NITS;
 	UpsampleInputs.OutputTexture = Inputs.OutputTexture;
 	UpsampleInputs.OutputTextureToClear = Inputs.ElementsTexture;
 	UpsampleInputs.OutputRect = Inputs.Rect;

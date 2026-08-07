@@ -416,7 +416,7 @@ TAutoConsoleVariable<int32> CVarHDROutputEnabled(
 
 TAutoConsoleVariable<float> CVarHDRPaperWhite(
 	TEXT("r.HDR.PaperWhite"),
-	203.f,
+	UE_HDR_REFERENCE_WHITE_NITS,
 	TEXT("Luminance in nits to redefine HDR Reference White as specified in BT.2408."),
 	ECVF_RenderThreadSafe
 );
@@ -495,11 +495,11 @@ inline FHDRMetaData HDRGetDefaultMetaData()
 			0.f,
 		.MaximumLuminanceInNits = bHDRSupported ?
 			static_cast<float>(CVarHDRDisplayMaxLuminance.GetValueOnAnyThread()) :
-			100.f,
+			UE_BT1886_WHITE_NITS,
 		.MaximumFullFrameLuminanceInNits = bHDRSupported ?
 			static_cast<float>(CVarHDRDisplayMaxLuminance.GetValueOnAnyThread()) :
-			100.f,
-		.HDRPaperWhiteInNits = 203.f,
+			UE_BT1886_WHITE_NITS,
+		.HDRPaperWhiteInNits = UE_HDR_REFERENCE_WHITE_NITS,
 		.LimitingColorSpace = bHDRSupported ? UE::Color::FColorSpace::GetP3D65() : UE::Color::FColorSpace::GetSRGB(),
 		.bHDRSupported = bHDRSupported,
 	};
@@ -534,11 +534,11 @@ RENDERCORE_API void HDRAddCustomMetaData(void* OSWindow, EDisplayOutputFormat Di
 		0.f,
 	HDRMetaData.MaximumLuminanceInNits = bHDREnabled ?
 		CVarHDRDisplayMaxLuminance.GetValueOnAnyThread() :
-		100.f;
+		UE_BT1886_WHITE_NITS;
 	HDRMetaData.MaximumFullFrameLuminanceInNits = bHDREnabled ?
 		CVarHDRDisplayMaxLuminance.GetValueOnAnyThread() :
-		100.f;
-	HDRMetaData.HDRPaperWhiteInNits = 203.f;
+		UE_BT1886_WHITE_NITS;
+	HDRMetaData.HDRPaperWhiteInNits = UE_HDR_REFERENCE_WHITE_NITS;
 	HDRMetaData.bHDRSupported = bHDREnabled;
 }
 

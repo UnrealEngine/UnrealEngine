@@ -88,7 +88,7 @@ static TAutoConsoleVariable<float> CVarUILevel(
 
 static TAutoConsoleVariable<float> CVarHDRUILuminance(
 	TEXT("r.HDR.UI.Luminance"),
-	203.f,
+	UE_HDR_REFERENCE_WHITE_NITS,
 	TEXT("Base Luminance in nits for UI elements when compositing into HDR framebuffer. Gets multiplied by r.HDR.UI.Level"),
 	ECVF_RenderThreadSafe);
 

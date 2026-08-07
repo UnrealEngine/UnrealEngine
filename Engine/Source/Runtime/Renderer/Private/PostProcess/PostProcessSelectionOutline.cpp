@@ -11,6 +11,7 @@
 #include "Engine/Engine.h"
 #include "GlobalShader.h"
 #include "HairStrands/HairStrandsData.h"
+#include "HDRHelper.h"
 #include "HAL/IConsoleManager.h"
 #include "InstanceCulling/InstanceCullingContext.h"
 #include "Logging/LogMacros.h"
@@ -516,7 +517,7 @@ FScreenPassTexture AddSelectionOutlinePass(
 			}
 		}
 
-		float UILuminance = 203.f;
+		float UILuminance = UE_HDR_REFERENCE_WHITE_NITS;
 		static const auto* const CVarHDRUILuminanceMode = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.HDR.UI.Luminance.Mode"));
 		if (CVarHDRUILuminanceMode && (CVarHDRUILuminanceMode->GetValueOnRenderThread() == 0))
 		{

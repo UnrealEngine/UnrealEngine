@@ -3,6 +3,7 @@
 #include "ACESUtils.h"
 
 #include "GlobalRenderResources.h"
+#include "HDRHelper.h"
 #include "RenderGraphBuilder.h"
 #include "RenderResource.h"
 #include "RHICommandList.h"
@@ -916,7 +917,7 @@ void GetTransformResourcesSDR(FRDGBuilder& GraphBuilder, float InPeakLuminance, 
 {
 	static AcesContext Context;
 	// The inverse transform samples these tables at the peak it inverts: keep the clamp in sync with PostProcessCombineLUTsInner.usf.
-	GetTransformResourcesInternal(GraphBuilder, FMath::Min(203.f, InPeakLuminance), UE::Color::FColorSpace::GetWorking(), Context, OutReachMTable, OutGamutCuspTable, OutUpperHullGammaTable);
+	GetTransformResourcesInternal(GraphBuilder, FMath::Min(UE_HDR_REFERENCE_WHITE_NITS, InPeakLuminance), UE::Color::FColorSpace::GetWorking(), Context, OutReachMTable, OutGamutCuspTable, OutUpperHullGammaTable);
 }
 
 }  // namespace UE::Color::ACES

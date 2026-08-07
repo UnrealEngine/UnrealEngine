@@ -5,6 +5,7 @@
 
 #include "CoreMinimal.h"
 #include "GameTime.h"
+#include "HDRHelper.h"
 #include "RendererInterface.h"
 #include "Rendering/RenderingCommon.h"
 #include "Rendering/SlateRendererTypes.h"
@@ -69,8 +70,8 @@ struct FSlateDrawElementsPassInputs
 	FIntPoint CursorPosition = FIntPoint::ZeroValue;
 	FGameTime Time;
 	EDisplayColorGamut HDRDisplayColorGamut = EDisplayColorGamut::sRGB_D65;
-	float HDRPaperWhiteInNits = 203.f;
-	float HDRMaximumLuminanceInNits = 1000.f;
+	float HDRPaperWhiteInNits = UE_HDR_REFERENCE_WHITE_NITS;
+	float HDRMaximumLuminanceInNits = UE_HDR_DEFAULT_MAX_LUMINANCE_NITS;
 	ESlatePostRT UsedSlatePostBuffers = ESlatePostRT::None;
 	float ViewportScaleUI = 1.0f;
 	bool bWireframe = false;
