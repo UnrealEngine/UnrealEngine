@@ -546,7 +546,7 @@ namespace UE::UAF::Transformers
 			if (OutputMap == nullptr)
 			{
 				const FBoundValueMap::FConstructArgs Args(InputMap->GetTypedSet(), InputMap->GetValueType(), OutputAllocator);
-				OutputMap = MakeBoundValueMap<FTransformAnimationAttribute>(Args);
+				OutputMap = MakeBoundValueMap<FVectorAnimationAttribute>(Args);
 			}
 
 			check(InputMap->GetTypedSet() == OutputMap->GetTypedSet());
