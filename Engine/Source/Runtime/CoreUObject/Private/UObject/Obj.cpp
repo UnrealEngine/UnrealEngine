@@ -113,9 +113,12 @@ namespace
 	static constexpr bool bDoCheckSubobjects = false;
 
 #if DO_CHECK
-	// Some config classes are knowingly accessed before their property chain is linked (e.g. USlateThemeManager,
-	// consulted while bringing up the core Slate style) and reload their config later via ReloadConfig. Such
-	// classes are listed in the Engine ini so LoadConfig skips the check for such access, and no check is fired 
+	// The preferred fix for premature config access is to defer the object's creation to
+	// IModuleInterface::PostStartupModuleUObjects, which runs once the class is linked. This exemption is the
+	// fallback for the cases where that is not good enough: config classes that are knowingly accessed before
+	// their property chain is linked (e.g. USlateThemeManager, whose CDO is consulted while bringing up the core
+	// Slate style, before any module hook could run) and that reload their config later via ReloadConfig. Such
+	// classes are listed in the Engine ini so LoadConfig skips the check for such access, and no check is fired
 	// (as determined by GPrematureConfigLoadErrorLevel). The class can be added to a config section to skip the check:
 	//   [Core.PrematureConfigLoad]
 	//   +ExemptClass=SlateThemeManager
@@ -3488,7 +3491,7 @@ private:
 		if (!ConfigClass->DebugIsPropertyChainReady() && !IsClassExemptFromPrematureConfigLoadCheck(ConfigClass))
 		{
 			FString ErrorMessage = FString::Printf(TEXT("Attempting to load config data for %s before the Class has been registered/linked (likely during module loading or early startup). This will result in ")
-				TEXT("the load silently failing and should be fixed. If this access is intentional and the class reloads its config later, add it to [Core.PrematureConfigLoad] +ExemptClass=%s in an Engine.ini file."), 
+				TEXT("the load silently failing and should be fixed. If the object is created from a module's StartupModule, prefer moving that creation to IModuleInterface::PostStartupModuleUObjects, which runs after the class is linked so config loads correctly (see its contract in ModuleInterface.h - it is not guaranteed to run in every process, so balance any teardown against that). Only if the class must be accessed this early and reloads its config later (via ReloadConfig) should it instead be added to [Core.PrematureConfigLoad] +ExemptClass=%s in an Engine.ini file."),
 				*ActiveObject->GetName(), *ConfigClass->GetName());
 			if (GPrematureConfigLoadErrorLevel == 0)
 			{

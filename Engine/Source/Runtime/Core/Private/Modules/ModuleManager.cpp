@@ -1114,6 +1114,9 @@ IModuleInterface* FModuleManager::LoadModuleWithFailureReason(const FName InModu
 				ModuleInfo->Module->StartupModule();
 			}
 
+			// call or defer PostStartupModuleUObjects
+			NotifyModuleUObjectsReady(ModuleInfo);
+
 			// The module might try to load other dependent modules in StartupModule. In this case, we want those modules shut down AFTER this one because we may still depend on the module at shutdown.
 			ModuleInfo->LoadOrder = FModuleInfo::CurrentLoadOrder++;
 
@@ -1262,6 +1265,9 @@ IModuleInterface* FModuleManager::LoadModuleWithFailureReason(const FName InModu
 #endif // CPUPROFILERTRACE_ENABLED
 								ModuleInfo->Module->StartupModule();
 							}
+
+							// call or defer PostStartupModuleUObjects
+							NotifyModuleUObjectsReady(ModuleInfo);
 
 							// The module might try to load other dependent modules in StartupModule. In this case, we want those modules shut down AFTER this one because we may still depend on the module at shutdown.
 							ModuleInfo->LoadOrder = FModuleInfo::CurrentLoadOrder++;
@@ -2116,8 +2122,85 @@ void FModuleManager::StartProcessingNewlyLoadedObjects()
 {
 	UE_LOGFMT(LogModuleManager, Log, "StartProcessingNewlyLoadedObjects");
 	// Only supposed to be called once
-	ensure( bCanProcessNewlyLoadedObjects == false );	
+	ensure( bCanProcessNewlyLoadedObjects == false );
+
+	// flip the gate before draining below so any reentrant module loads won't queue up, and just immediately call PostStartupModuleUObjects
 	bCanProcessNewlyLoadedObjects = true;
+
+	// Modules loaded before the object system was ready had their PostStartupModuleUObjects deferred. Drain them now that
+	// the gate is open; the dispatch links any classes still unlinked and constructs their CDOs before running each hook.
+	DispatchDeferredPostStartupModuleUObjects();
+}
+
+void FModuleManager::NotifyModuleUObjectsReady(const ModuleInfoRef& ModuleInfo)
+{
+	// module loading is game-thread only, so enforce it (and any future threading solution will be caught, where we will need
+	// thread safety in this code)
+	check(IsInGameThread());
+
+	if (bCanProcessNewlyLoadedObjects)
+	{
+		// If this is a reload of a module still queued from before the gate opened - e.g. a hook running during the
+		// deferred drain reloaded it - claim it out of the queue so the drain loop won't dispatch it a second time.
+		PendingPostStartupUObjectModules.Remove(ModuleInfo);
+
+		// Guard for parity with the deferred drain: both current callers validate the module just before calling this,
+		// so it is always valid on the immediate path, but the guard keeps a future caller from tripping a null deref.
+		if (ModuleInfo->Module.IsValid())
+		{
+			ModuleInfo->Module->PostStartupModuleUObjects();
+		}
+	}
+	else
+	{
+		// UObject usage isn't safe yet (in particular, the Property Chain), so enqueue to be called later
+		// AddUnique: an unload+reload before the drain reuses the same FModuleInfo (UnloadModule leaves the map entry
+		// in place), and running one module's hook twice would double-construct and re-register its settings objects.
+		PendingPostStartupUObjectModules.AddUnique(ModuleInfo);
+	}
+}
+
+void FModuleManager::DispatchDeferredPostStartupModuleUObjects()
+{
+	// Module loading is game-thread-only, so the queue below needs no lock.
+	check(IsInGameThread());
+
+	// return early if nothing to do
+	if (PendingPostStartupUObjectModules.Num() == 0)
+	{
+		return;
+	}
+
+	// A module can load after the engine's initial object drain but before the gate opened here; its classes would
+	// still be unlinked. Now that the gate is open, this broadcast takes the full path and links anything pending.
+	{
+		IStringTableEngineBridge::FScopedDeferFindOrLoad DeferStringTableFindOrLoad;
+		ProcessLoadedObjectsCallback.Broadcast(NAME_None, bCanProcessNewlyLoadedObjects);
+	}
+
+	// Drain from the shared array rather than a moved snapshot: a hook can unload+reload another queued module, which
+	// dispatches inline (the gate is open) and removes itself, so pulling one entry each step - instead of iterating a
+	// snapshot the reload can't reach - keeps that module from being dispatched a second time.
+	for (;;)
+	{
+		TOptional<ModuleInfoRef> ModuleInfo;
+		if (PendingPostStartupUObjectModules.Num() > 0)
+		{
+			ModuleInfo.Emplace(PendingPostStartupUObjectModules[0]);
+			PendingPostStartupUObjectModules.RemoveAt(0, EAllowShrinking::No);
+		}
+
+		if (!ModuleInfo.IsSet())
+		{
+			break;
+		}
+
+		// A queued module can be unloaded between enqueue and now, which resets Module but leaves the entry; skip it.
+		if ((*ModuleInfo)->Module.IsValid())
+		{
+			(*ModuleInfo)->Module->PostStartupModuleUObjects();
+		}
+	}
 }
 
 

@@ -7,26 +7,32 @@
 
 /**
  * Interface class that all module implementations should derive from. This is used to initialize a module after it's
- * been loaded, and also to clean it up before the module is unloaded. Callbacks are invoked at the following times:
+ * been loaded, and also to clean it up before the module is unloaded. Callbacks are invoked at the following times.
+ * PostStartup normally follows StartupModule, but is deferred - and batched - until the object system is ready when the
+ * module loads before that point (see PostStartupModuleUObjects below); when deferred it can also run after
+ * PostLoadCallback, so its column position below is not a firm ordering guarantee. Its "Yes" entries are conditional:
+ * they require a process that readies the object system by calling FModuleManager::StartProcessingNewlyLoadedObjects. A Core-only
+ * program that never brings up CoreUObject gets StartupModule but never PostStartupModuleUObjects, and a module unloaded
+ * or abandoned while its deferred callback is still queued does not receive it unless it is reloaded before the drain.
  *
- * Operation                                         | Startup | PostLoad | PreUnload | Shutdown |
- * --------------------------------------------------|---------|----------|-----------|----------|
- * Engine Startup                                    | Yes     | No       | ----      | ----     |
- * Engine Shutdown                                   | ----    | ----     | Yes       | Yes      |
- * Hot Reload (Legacy)                               | Yes     | Yes      | Yes       | Yes      |
- * Live Coding                                       | No      | No       | No        | No       |
- * CCmd Load                                         | Yes     | Yes      | ----      | ----     |
- * CCmd Unload                                       | ----    | ----     | Yes       | Yes      |
- * CCmd Reload                                       | Yes     | Yes      | Yes       | Yes      |
- * FModuleManager::LoadModule                        | Yes     | No       | ----      | ----     |
- * FModuleManager::LoadModuleChecked                 | Yes     | No       | ----      | ----     |
- * FModuleManager::LoadModuleWithCallback            | Yes     | Yes      | ----      | ----     |
- * FModuleManager::LoadModulePtr                     | Yes     | No       | ----      | ----     |
- * FModuleManager::LoadModuleWithFailureReason       | Yes     | No       | ----      | ----     |
- * FModuleManager::UnloadModule                      | ----    | ----     | No        | Yes      |
- * FModuleManager::UnloadOrAbandonModuleWithCallback | ----    | ----     | Yes       | Yes      |
- * FModuleManager::AbandonModule                     | ----    | ----     | No        | Yes      |
- * FModuleManager::AbandonModuleWithCallback         | ----    | ----     | Yes       | Yes      |
+ * Operation                                         | Startup | PostStartup | PostLoad | PreUnload | Shutdown |
+ * --------------------------------------------------|---------|-------------|----------|-----------|----------|
+ * Engine Startup                                    | Yes     | Yes         | No       | ----      | ----     |
+ * Engine Shutdown                                   | ----    | ----        | ----     | Yes       | Yes      |
+ * Hot Reload (Legacy)                               | Yes     | Yes         | Yes      | Yes       | Yes      |
+ * Live Coding                                       | No      | No          | No       | No        | No       |
+ * CCmd Load                                         | Yes     | Yes         | Yes      | ----      | ----     |
+ * CCmd Unload                                       | ----    | ----        | ----     | Yes       | Yes      |
+ * CCmd Reload                                       | Yes     | Yes         | Yes      | Yes       | Yes      |
+ * FModuleManager::LoadModule                        | Yes     | Yes         | No       | ----      | ----     |
+ * FModuleManager::LoadModuleChecked                 | Yes     | Yes         | No       | ----      | ----     |
+ * FModuleManager::LoadModuleWithCallback            | Yes     | Yes         | Yes      | ----      | ----     |
+ * FModuleManager::LoadModulePtr                     | Yes     | Yes         | No       | ----      | ----     |
+ * FModuleManager::LoadModuleWithFailureReason       | Yes     | Yes         | No       | ----      | ----     |
+ * FModuleManager::UnloadModule                      | ----    | ----        | ----     | No        | Yes      |
+ * FModuleManager::UnloadOrAbandonModuleWithCallback | ----    | ----        | ----     | Yes       | Yes      |
+ * FModuleManager::AbandonModule                     | ----    | ----        | ----     | No        | Yes      |
+ * FModuleManager::AbandonModuleWithCallback         | ----    | ----        | ----     | Yes       | Yes      |
  */
 class AUTORTFM_OVERRIDE_MAY_DISABLE IModuleInterface
 {
@@ -48,6 +54,27 @@ public:
 	 * FModuleManager::Get().LoadModuleChecked(TEXT("HTTP"));
 	 */
 	virtual void StartupModule()
+	{
+	}
+
+	/**
+	 * Similar to StartupModule, but called late enough that the UObject classes defined in this module are safe
+	 * to use, in both modular and monolithic builds. If a message/warning/ensure/check fires in CheckEarlyAccess,
+	 * you may need to move code from StartupModule to PostStartupModuleUObjects.
+	 *
+	 * Not guaranteed to run. It needs a process that readies the object system (calls
+	 * FModuleManager::StartProcessingNewlyLoadedObjects); a Core-only program that never does gets StartupModule but
+	 * not this. A module unloaded or abandoned while its deferred callback is still queued is skipped too, yet
+	 * ShutdownModule still runs - so if you move an acquisition here, guard its release against the case where this
+	 * never ran instead of assuming a balanced pair.
+	 *
+	 * Avoid loading other modules from here. Depending on when the object system became ready, this runs either inline
+	 * right after StartupModule - before this module's load order is assigned and before it is flagged ready for other
+	 * threads - or later in a deferred pass, after both. So don't assume a fixed shutdown order for a module loaded from
+	 * the hook. IsModuleLoaded reports it as loaded on either path (that only tests that StartupModule has run), but on
+	 * the immediate path a cross-thread readiness check will not yet see it.
+	 */
+	virtual void PostStartupModuleUObjects()
 	{
 	}
 

@@ -50,12 +50,10 @@ public:
 
 	// IModuleInterface interface
 
-	virtual void StartupModule() override
+	// Deferred to here so the class is linked and config-driven defaults load
+	virtual void PostStartupModuleUObjects() override
 	{
 		TargetSettings = NewObject<ULinuxTargetSettings>(GetTransientPackage(), "LinuxTargetSettings", RF_Standalone);
-
-		// We need to manually load the config properties here, as this module is loaded before the UObject system is setup to do this
-		GConfig->GetArray(TEXT("/Script/LinuxTargetPlatform.LinuxTargetSettings"), TEXT("TargetedRHIs"), TargetSettings->TargetedRHIs, GEngineIni);
 		TargetSettings->AddToRoot();
 
 		ISettingsModule* SettingsModule = FModuleManager::GetModulePtr<ISettingsModule>("Settings");
@@ -72,21 +70,21 @@ public:
 
 	virtual void ShutdownModule() override
 	{
-		ISettingsModule* SettingsModule = FModuleManager::GetModulePtr<ISettingsModule>("Settings");
-
-		if (SettingsModule != nullptr)
+		// use TargetSettings validity to check if we have run PostStartupModuleUObjects() and created/registered everything
+		if (TargetSettings != nullptr)
 		{
-			SettingsModule->UnregisterSettings("Project", "Platforms", "Linux");
-		}
-
-		if (!GExitPurge)
-		{
-			// If we're in exit purge, this object has already been destroyed
-			TargetSettings->RemoveFromRoot();
-		}
-		else
-		{
-			TargetSettings = NULL;
+			ISettingsModule* SettingsModule = FModuleManager::GetModulePtr<ISettingsModule>("Settings");
+		    if (SettingsModule != nullptr)
+		    {
+			    SettingsModule->UnregisterSettings("Project", "Platforms", "Linux");
+		    }
+    
+		    if (!GExitPurge)
+		    {
+			    // If we're in exit purge, this object has already been destroyed
+			    TargetSettings->RemoveFromRoot();
+		    }
+		    TargetSettings = nullptr;
 		}
 	}
 
@@ -94,7 +92,7 @@ private:
 	TMap<FString, ITargetPlatformSettings*> PlatformNameToPlatformSettings;
 
 	/** Holds the target settings. */
-	ULinuxTargetSettings* TargetSettings;
+	ULinuxTargetSettings* TargetSettings = nullptr;
 };
 
 

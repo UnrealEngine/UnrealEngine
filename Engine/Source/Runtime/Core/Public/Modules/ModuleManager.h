@@ -232,7 +232,10 @@ public:
 
 	/**
 	 * Loads the specified module.
-	 * Calls @ref IModuleInterface::StartupModule. Does not call @ref IModuleInterface::PostLoadCallback.
+	 * On a fresh load, calls @ref IModuleInterface::StartupModule, then @ref IModuleInterface::PostStartupModuleUObjects
+	 * - immediately if the object system is ready, otherwise deferred until it is readied, which a Core-only process may
+	 * never do (see IModuleInterface); an already-loaded module is returned as-is. Does not call
+	 * @ref IModuleInterface::PostLoadCallback.
 	 *
 	 * @param InModuleName The base name of the module file.  Should not include path, extension or platform/configuration info.  This is just the "module name" part of the module file name.  Names should be globally unique.
 	 * @param InLoadModuleFlags Optional flags for module load operation.
@@ -252,7 +255,10 @@ public:
 
 	/**
 	 * Loads a module in memory then calls PostLoad.
-	 * Calls @ref IModuleInterface::StartupModule and @ref IModuleInterface::PostLoadCallback.
+	 * Calls @ref IModuleInterface::StartupModule and @ref IModuleInterface::PostLoadCallback, plus
+	 * @ref IModuleInterface::PostStartupModuleUObjects - immediately if the object system is ready, otherwise deferred
+	 * until it is readied (which a Core-only process may never do; see IModuleInterface), in which case it runs after
+	 * PostLoadCallback rather than before it.
 	 *
 	 * @param InModuleName The name of the module to load.
 	 * @param Ar The archive to receive error messages, if any.
@@ -263,7 +269,10 @@ public:
 
 	/**
 	 * Loads the specified module and returns a result.
-	 * Calls @ref IModuleInterface::StartupModule. Does not call @ref IModuleInterface::PostLoadCallback.
+	 * On a fresh load, calls @ref IModuleInterface::StartupModule, then @ref IModuleInterface::PostStartupModuleUObjects
+	 * - immediately if the object system is ready, otherwise deferred until it is readied, which a Core-only process may
+	 * never do (see IModuleInterface); an already-loaded module is returned as-is. Does not call
+	 * @ref IModuleInterface::PostLoadCallback.
 	 *
 	 * @param InModuleName The base name of the module file.  Should not include path, extension or platform/configuration info.  This is just the "module name" part of the module file name.  Names should be globally unique.
 	 * @param OutFailureReason Will contain the result.
@@ -369,7 +378,10 @@ public:
 
 	/**
 	 * Loads a module by name, checking to ensure it exists.
-	 * Calls @ref IModuleInterface::StartupModule. Does not call @ref IModuleInterface::PostLoadCallback.
+	 * On a fresh load, calls @ref IModuleInterface::StartupModule, then @ref IModuleInterface::PostStartupModuleUObjects
+	 * - immediately if the object system is ready, otherwise deferred until it is readied, which a Core-only process may
+	 * never do (see IModuleInterface); an already-loaded module is returned as-is. Does not call
+	 * @ref IModuleInterface::PostLoadCallback.
 	 *
 	 * This method checks whether the module actually exists. If the module does not exist, an assertion will be triggered.
 	 * If the module was already loaded previously, the existing instance will be returned.
@@ -387,7 +399,10 @@ public:
 
 	/**
 	 * Loads a module by name.
-	 * Calls @ref IModuleInterface::StartupModule. Does not call @ref IModuleInterface::PostLoadCallback.
+	 * On a fresh load, calls @ref IModuleInterface::StartupModule, then @ref IModuleInterface::PostStartupModuleUObjects
+	 * - immediately if the object system is ready, otherwise deferred until it is readied, which a Core-only process may
+	 * never do (see IModuleInterface); an already-loaded module is returned as-is. Does not call
+	 * @ref IModuleInterface::PostLoadCallback.
 	 *
 	 * @param ModuleName The module to find and load.
 	 * @return The interface to the module, or nullptr if the module was not found.
@@ -454,8 +469,10 @@ public:
 	static CORE_API void RegisterStaticallyLinkedModule( const FLazyName InModuleName, FInitializeStaticallyLinkedModuleRaw* InInitializer );
 
 	/**
-	 * Called by the engine at startup to let the Module Manager know that it's now
-	 * safe to process new UObjects discovered by loading C++ modules.
+	 * Called once by the engine at startup, when it is safe to process UObjects discovered by loading C++ modules.
+	 * Opens the gate for that processing. If any module had its @ref IModuleInterface::PostStartupModuleUObjects
+	 * deferred while the gate was closed, first fires a single process-wide pass to link pending classes and construct
+	 * their CDOs, then runs the deferred hook on each such module.
 	 */
 	CORE_API void StartProcessingNewlyLoadedObjects();
 
@@ -742,6 +759,19 @@ private:
 	/** Adds pending module initializer registrations to the StaticallyLinkedModuleInitializers map. */
 	CORE_API void ProcessPendingStaticallyLinkedModuleInitializers() const;
 
+	/**
+	 * Runs a freshly started module's PostStartupModuleUObjects, or defers it if the object system is not ready yet.
+	 * Called from LoadModuleWithFailureReason immediately after StartupModule.
+	 */
+	void NotifyModuleUObjectsReady(const ModuleInfoRef& ModuleInfo);
+
+	/**
+	 * Runs PostStartupModuleUObjects for every module that was deferred while the object system was not ready. When any
+	 * are pending, first fires a process-wide ProcessLoadedObjectsCallback broadcast to link their classes and construct
+	 * CDOs; that global step is skipped when nothing is pending. Call once, from StartProcessingNewlyLoadedObjects.
+	 */
+	void DispatchDeferredPostStartupModuleUObjects();
+
 private:
 	/** Map of all modules.  Maps the case-insensitive module name to information about that module, loaded or not. */
 	FModuleMap Modules;
@@ -772,6 +802,10 @@ private:
 	
 	/** Multicast delegate called to process any new loaded objects. */
 	TMulticastDelegate<void(FName, bool)> ProcessLoadedObjectsCallback;
+
+	/** Modules whose PostStartupModuleUObjects was deferred because they loaded before the object system was ready.
+	    Only touched on the game thread (module loading is game-thread-only), so it needs no lock. */
+	TArray<ModuleInfoRef> PendingPostStartupUObjectModules;
 
 	/** Multicast delegate called to remove any loaded objects for a list of modules. */
 	TMulticastDelegate<void(TConstArrayView<FName>)> OnModulesUnloadCallback;
