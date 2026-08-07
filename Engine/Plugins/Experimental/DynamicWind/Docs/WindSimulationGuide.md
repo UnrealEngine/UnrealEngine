@@ -40,13 +40,14 @@ bones hold bind pose without forces.
 
 | Field | Source | Meaning |
 |---|---|---|
-| `Mass` | signed volume × density | kg per bone cluster |
+| `Mass` | wood volume × `Density`, plus leaf area × `LeafArealDensity` | kg per bone cluster |
 | `InertiaAboutCenterOfMass` | geometry-derived inertia; uniform-rod approximation may be used for fallback geometry | bending inertia |
 | `DragArea` | surface area × `SurfaceToProjectedAreaScale` | m² catching wind |
 | `CenterOfMass` / `CenterOfPressure` | geometric centroids | lever arm origins |
 | `Subtree*` | bottom-up compounding | **every** resolved bone uses its full outboard subtree for drag, CoP, and inertia; serialized incremental/self fields are analysis data, not the active provider source |
 | `LongestPathArcLength` | longest path through the bone, **within its simulation group** | the real branch length that drives the sway length/frequency law and converts the `MaxBend` budget into a curvature |
-| Nanite assembly geometry | assembly parts folded in per node | assembly geometry contributes mass and drag, accumulated as thin sheets at leaf density. Rough approximation; disable per-asset with `bIncludeAssemblyGeometry` or globally with `DynamicWind.Bake.IncludeAssemblyGeometry` |
+| Nanite assembly geometry | assembly parts folded in per node, classified per material section | a section that encloses a volume is folded in as wood (volume × `Density`); everything else as thin sheets (area × `LeafArealDensity`). Disable per-asset with `bIncludeAssemblyGeometry` or globally with `DynamicWind.Bake.IncludeAssemblyGeometry` |
+| `CrossSectionRadius` | base-mesh volume only: `sqrt(V / (pi * L))` | structural width per joint, used by the debug rings. Assembly geometry excluded |
 
 **Implication for you:** the same authored frequency on a small bush and a
 hero tree won't look the same in motion — the *mesh* determines mass, inertia,
@@ -121,24 +122,27 @@ Branch **sway** frequency (not flutter) carries a length term against a fixed 1 
 reference:
 
 ```
-TargetFreqHz *= pow(1m / BranchPathLength, LengthFrequencyVariation)
+TargetFreqHz *= pow(Branch.LengthReference / BranchPathLength, LengthFrequencyVariation)
 ```
 
 `BranchPathLength` is the arc length of the longest path through that bone measured
 **within its own simulation group** — a real branch length, not the bone's own
 segment. Re-boning a chain more finely does not change it.
 
-With `LengthFrequencyVariation > 0` (branch default `0.5`), **shorter branches sway
+This applies to the **CVar default** frequency, not to an authored one: a group that
+overrides *both* `BaseFrequency` and `TipFrequency` is used verbatim and skips the
+gradient entirely. Overriding only one endpoint does **not** skip it.
+
+Trunks have the same term against their own height, with its own default (`0.8`) and
+reference. With `LengthFrequencyVariation > 0` (branch default `0.5`), **shorter branches sway
 faster**, which is the correct cantilever behaviour and what stops short branches
 looking rubbery (amplitude falls as 1/f²). `0` disables the term and makes every
-branch sway at its authored frequency regardless of length. `1.0` is the physically
+branch sway at the raw default regardless of length. `1.0` is the physically
 correct exponent but drives the shortest branches high enough to alias, so the
-result is clamped into the flutter frequency band (`MinFlutterFrequency` to
-`MaxFlutterFrequency`, default 0.5–12 Hz).
+result is bounded by `Branch.LengthFrequencyMin` / `Max` (default 0.5–6 Hz).
 
 This keys off branch length, so **segment length does not affect it** — grading
-segment lengths within a chain does not change sway speed. (Trunks ignore this
-term entirely.)
+segment lengths within a chain does not change sway speed.
 
 ### 3.4 Checklist
 
@@ -291,6 +295,29 @@ Open the asset (it lives as `AssetUserData` on the SkeletalMesh).
 | `bIsEnabled` | Gates the mesh-physics bake. Off = no mass/drag/inertia data, integrator emits zero-stiffness/zero-drag and the bone holds bind pose under any force. Effectively a master switch even in force mode. |
 | `MaxActiveInstances` / `bOverrideMaxActiveInstances` | Cap on simultaneously-active per-instance integrator tracks for this mesh. When exceeded, extra instances fall back to the shared cardinal pool. Tune **up** when every visible copy needs its own response to nearby forces (hero foliage at low draw counts); tune **down** to save GPU budget on assets where shared animation is good enough (dense scatter like grass, weeds). |
 | `SimulationGroups` | The actual tuning surface — see below. |
+| `Density` (kg/m³) | Bulk density used to turn wood volume into mass. Softwood (spruce, pine) ~450–550; hardwood ~700–900. Default `700`. **Changing this re-bakes.** |
+| `LeafArealDensity` (kg/m²) | Leaf mass per unit surface area, for geometry that encloses no volume. Default `0.6`. **Changing this re-bakes.** |
+| `bIncludeAssemblyGeometry` | Whether Nanite assembly parts contribute mass, drag and area at all. |
+
+#### Density and LeafArealDensity
+
+These are the only knobs that change what the *bake* produces, so they are the lever
+for "this asset is too heavy / too floppy" problems that no amount of frequency tuning
+fixes. Both feed the derived data key, so editing either forces a re-bake.
+
+Neither changes how **fast** anything oscillates. Stiffness is derived from the target
+frequency and the baked inertia, so raising `Density` raises mass and inertia together
+and the sway rate stays put — what moves is how far a bone deflects under the same
+wind, and how much its subtree loads the joints above it.
+
+`LeafArealDensity` is the one to reach for on dense canopies. Leaf mass dominates
+branch-tip inertia, so lowering it is what makes tips lively again; raising it settles
+a canopy that flails. It is clamped above zero — zero leaf mass on card geometry gives
+the massless-sail behaviour the wood/leaf split exists to prevent.
+
+> **Ordering:** re-bake before you judge any frequency or amplitude work. Mass feeds
+> inertia, which feeds the stiffness solve, so numbers measured before a density change
+> do not carry over.
 
 > **Cardinal-rotation-only fields:** `bIsGroundCover` and `GustAttenuation`
 > affect the legacy parametric/cardinal rotation used by `DynamicWind.Mode 0`.
@@ -309,11 +336,11 @@ when Base = Tip, i.e. no taper).
 | Field | Branch default | Trunk default | What it controls |
 |---|---|---|---|
 | `bIsTrunkGroup` | `false` | `true` | Switches taper basis (chain ratio for branches; Z/SkeletonHeight for trunks) and which CVar defaults apply. **Set this first.** |
-| `Base/TipFrequency` (Hz) | `2.0 → 3.0` | `0.45 → 1.0` | Natural sway frequency. Tip &gt; Base = whippier ends. |
-| `Base/TipSettlingTime` (s) | `1.0 → 1.4` | `4.0 → 2.0` | Time for an impulse to decay to ~5%. Lower = snappier; higher = more ringing. |
+| `Base/TipFrequency` (Hz) | `3.0 → 4.0` | `5.0 → 7.0` | Natural sway frequency **before** the length gradient divides it down. Tip &gt; Base = whippier ends. Override **both** to bypass the gradient. |
+| `Base/TipSettlingTime` (s) | `3.0 → 2.0` | `4.0 → 2.0` | Time for an impulse to decay to ~5%. Lower = snappier; higher = more ringing. |
 | `Base/TipMaxBend` (rad chain budget) | `2.0` | `0 → 1.5` | **Total bend budget for the whole chain, in radians end to end** (1.57 = 90°) — not a per-joint angle. Runtime divides it by the group path length to produce the per-bone curvature limit (radians per metre). Applies to trunk and branch groups alike. `0` = rigid. Sway and flutter are clamped against the resulting runtime limit. |
 | `TipFalloffPower` | group property `1.5`; CVar fallback `1.0` | group property `1.5`; CVar fallback `1.0` | Power curve on every Base→Tip lerp. **Counterintuitive name:** `>1` makes the *Base* value dominate more of the chain (longer rooted section, late transition near the tip); `<1` transitions to Tip values earlier. `1.0` is a straight linear ramp. |
-| `LengthFrequencyVariation` | `0.5` | *n/a* | Branch-only. `>0` makes shorter **branches** sway faster (see 3.3) — keyed on group-scoped branch path length, not segment length. `0` disables. `1.0` is physically correct but relies on the frequency clamp. |
+| `LengthFrequencyVariation` | `0.5` | `0.8` | `>0` makes shorter structures sway faster (see 3.3) — keyed on group-scoped path length for branches and on tree height for trunks, never on segment length. `0` disables it, which leaves the un-divided defaults in force and reads far too fast; lower them to match. Skipped when the group authors **both** frequency endpoints. |
 | `FlutterFrequency` | `1.0` | `1.0` | Multiplier on per-bone natural frequency for the flutter oscillator. `>1` = fast shimmer above sway; `<1` = slower buffet. Combines with the project-level flutter ramp (Tier 1). |
 | `bUseHardBendClamp` | `true` | `true` | Hard-project bend to `MaxBend` every step. Disabling enables a **soft clamp — only use on trunks.** Soft clamping bleeds energy out of the motion, which reads as desirable subtle damping on a trunk but wrong on branches/leaves. **Rigid bones (`MaxBend < 0.01`) always hard-clamp** regardless. |
 | `WindResponseScale` | `1.0` | `1.0` | **Per-asset intensity knob.** Scales `DragArea` for this group (sway AND flutter together). The asset-level counterpart to global `WindAmplitude` — use to dial individual foliage assets up or down vs. the project baseline. |
@@ -363,7 +390,7 @@ Rather than hand-tuning each group, this scales frequency by the branch's own le
 (see 3.3):
 
 ```
-f = authored * (1m / branchPathLength) ^ LengthFrequencyVariation
+f = default * (Branch.LengthReference / branchPathLength) ^ LengthFrequencyVariation
 ```
 
 Shorter branches get proportionally higher frequency, which is both the correct
@@ -372,14 +399,21 @@ automatically, per branch, instead of as a global compromise.
 
 | Value | Effect |
 |---|---|
-| `0` | Length ignored. Every branch runs at its authored frequency, so short branches noodle. |
+| `0` | Length ignored. Every branch runs at the raw default, which is sized to be divided down and so reads far too fast until you lower it. |
 | `0.5` (default) | Moderate separation. A good starting point. |
 | `1.0` | Physically correct for a tapering beam, and makes curvature **length-invariant** — short and long branches take the same curvature. Drives the shortest branches hard enough that the frequency clamp starts doing real work. |
 | `>1.0` | The shortest branches run away and the clamp does all the work, which flattens the distinction the law exists to create. Not recommended. |
 
-The result is clamped into the flutter frequency band (`MinFlutterFrequency` to
-`MaxFlutterFrequency`, default **0.5–12 Hz**). Trunks ignore the term entirely — they
-are tapered by height instead.
+The result is bounded by `Branch.LengthFrequencyMin` / `Max` (default **0.5–6 Hz**);
+trunks use `Trunk.LengthFrequencyMin` / `Max` (default **0.5–5 Hz**). The bound is
+applied to the **multiplier**, not to each bone, so an authored base-to-tip taper keeps
+its ratio when it clamps instead of collapsing onto the limit. The window also widens
+past a group whose own taper already sits outside it, so the bound restrains the
+gradient rather than overriding you.
+
+Trunks are **not** exempt: they run the same term against tree height, plus
+`Trunk.LengthInertiaVariation` (default `0.8`), which grades bend amplitude by height
+without touching the sway rate.
 
 **Important:** this keys off **branch path length**, not segment length. Re-boning a
 chain more finely will not change it, and grading segment lengths within a chain will
@@ -390,7 +424,7 @@ is genuinely a different *length*.
 
 **It can get ringy.** Damping ratio is derived as `zeta = 3 / (2*pi*f*T)`, so raising
 `f` at a fixed `SettlingTime` *lowers* the damping ratio — the bone oscillates more
-before it settles. There is a floor at `0.05`, but if a group starts ringing after you
+before it settles. There is a floor at `0.005`, but if a group starts ringing after you
 raise its frequency, lower `SettlingTime` to compensate.
 
 **Too high aliases.** The sway integrator is analytically stable and will not blow up,
@@ -661,21 +695,119 @@ picks up.
 
 ### 12.0 Debug views (`DynamicWind.Debug.*`)
 
-Three in-editor visualizations, all off by default. **Start here** — the bone viewer
-in particular answers the question that decides which knob to reach for: *is this
-bone against its clamp or not?*
+Four in-world visualizations, all off by default, plus a separate editor-only viewer
+(12.0.6). **Start here** — the bone viewer in particular answers the question that
+decides which knob to reach for: *is this bone against its clamp or not?*
 
-| CVar | What you see |
+| Mode | Reach for it when |
 |---|---|
-| `DynamicWind.Debug.Bone.Enable 1` | Per-bone oscillator state on the first N promoted instances: a bright **sway** vector along each bone's lean, plus a **flutter** amplitude disc at its tip. Modes at/over their bend limit draw in **red**. |
-| `DynamicWind.Debug.Ring.Enable 1` | A ring at the base of every live per-instance track, coloured by lifecycle: driven / coasting / fading. Shows promotion and demotion as it happens. |
-| `DynamicWind.Debug.Arrow.Enable 1` | The wind force vector field on a configurable grid — the actual forces reaching foliage, including force components and push capsules. |
+| `DynamicWind.Debug.Arrow.Enable 1` | You need to know whether force is *arriving* at all. |
+| `DynamicWind.Debug.Ring.Enable 1` | You are debugging **promotion / demotion** — which instances own a track. |
+| `DynamicWind.Debug.Bone.Enable 1` | You are debugging **motion**: clamping, and how energy is distributed across the asset. |
+| `DynamicWind.Debug.Body.Enable 1` | You are debugging **the bake**: mass, drag, inertia, thickness. |
 
-Supporting knobs: `Bone.InstanceCount` (how many instances to draw),
-`Bone.SwayScale` / `Bone.FlutterScale` (cm per radian — raise to see small motion),
-`Bone.ClampThreshold` (fraction of the limit that counts as clamped, default `0.98`),
-`Ring.Radius` / `Ring.Segments` / `Ring.ActiveSeconds`, and `Arrow.CellSize` /
-`Arrow.Scale` / `Arrow.MaxForce`.
+#### 12.0.1 You must promote an instance first
+
+**The bone and body views only draw instances that own a per-instance track slot.**
+They build their list from live track slots, so anything still animating from the
+shared cardinal pool is invisible to them no matter how the CVars are set. This is the
+single most common reason "the debug view does nothing."
+
+To promote something, put a force on it — drop a `UDynamicWindForceComponent` (or a
+push capsule) near the foliage. That is what moves an instance from the cardinal pool
+to its own track (see section 9). The ring view is the fastest confirmation: if there
+is no ring, there is no track, and bone/body will stay empty.
+
+`DynamicWind.Debug.Bone.InstanceCount` (default `16`) caps how many promoted instances
+get drawn, for **both** the bone and body views. On a dense scatter, drop it to `1`–`2`
+so you are looking at one plant instead of a thicket of overlapping gizmos.
+
+#### 12.0.2 Ring view — promotion lifecycle
+
+One ring at the base of every live track, coloured by lifecycle state:
+
+| Colour | State |
+|---|---|
+| **Green** | Driven — force-touched within `Ring.ActiveSeconds` (default `0.05`) |
+| **Yellow** | Coasting — still owns the track, inside the `DemoteGracePeriod` window |
+| **Red** | Fading — blending back toward the cardinal animation |
+
+This is the view for "why did this instance stop reacting", for watching
+`MaxActiveInstances` starve a dense scatter, and for confirming a force volume actually
+covers what you think it does. Knobs: `Ring.Radius`, `Ring.Segments`,
+`Ring.ActiveSeconds`.
+
+#### 12.0.3 Bone view — clamping and energy distribution
+
+Per-bone oscillator state on the promoted instances: a **cyan** sway vector along each
+bone's lean, and an **orange** flutter amplitude disc at its tip. Either turns **red**
+when that mode is at or past its bend limit.
+
+Read it two ways. *Locally*, red answers which knob to reach for. *Globally*, the
+relative vector lengths across the asset show where the energy actually is — a trunk
+with long vectors and dead tips is a different problem from lively tips on a rigid
+trunk, and the picture tells you which taper is wrong before you touch a number.
+
+Knobs: `Bone.SwayScale` / `Bone.FlutterScale` (cm per radian — raise to see small
+motion), `Bone.Threshold` (hide bones below this bend), `Bone.ClampThreshold`
+(fraction of the limit that counts as clamped, default `0.98`).
+
+#### 12.0.4 Body view — what the bake produced
+
+Draws the *physical properties* the solver is working from, at true world scale, so you
+can compare them against the mesh silhouette. All sub-gizmos require
+`Body.Enable 1`; `SectionRing` is the only one on by default.
+
+| Sub-mode | Colour | Shows |
+|---|---|---|
+| `Body.SectionRing` | hot yellow | Structural cross-section radius at each joint, from base-mesh volume. Compare against the trunk/branch silhouette — a ring far off the geometry means the bake misread that cluster. |
+| `Body.AreaRing` | spring green | A disc whose **area** equals the bone's drag area. The gap against the section ring is how much sail it carries per unit wood. |
+| `Body.Gyration` | violet | Radius of gyration `sqrt(I/m)` at the centre of mass — the lever the geometry implies. |
+| `Body.MassRing` | amber | A sphere of the bone's mass at the bake density, so it reads as a true length. Position shows where the weight sits. |
+| `Body.FrequencyHeat` | ramp | Colours each bone by its resolved sway frequency between `FrequencyHeatMin` / `Max` (default `0.5`–`6` Hz). Not a measurement — it has its own scale and floor so it stays legible. |
+
+`DynamicWind.Debug.Body.UseAggregate` switches what those describe: `0` (default) is the
+bone's **own** geometry, which is what you can check against the mesh; `1` is the whole
+outboard **subtree**, which is what the solver actually integrates. Flip to `1` when the
+question is "why does this bone bend like that", stay at `0` when it is "did the bake
+measure this joint correctly". Section radius is always per-joint either way.
+
+Each sub-gizmo has a `*Scale` multiplier, and `Body.MinRadius` (default `0.5` cm) keeps
+sub-millimetre tips visible.
+
+#### 12.0.5 Arrow view — the force field
+
+The wind force vector field on a configurable grid: the actual forces reaching foliage,
+including force components and push capsules. Knobs: `Arrow.CellSize`, `Arrow.Scale`,
+`Arrow.MaxForce`. Needs no promotion — it draws the field, not the instances.
+
+#### 12.0.6 Editor viewer — Wind Mass Viewer tab
+
+Separate from the CVar views: opening a wind-enabled skeletal mesh auto-opens a **Wind
+Mass Viewer** tab in the Skeletal Mesh Editor, with matching gizmos in the preview
+viewport. It reads the baked data directly, so it needs **no promotion and no force** —
+this is the fastest way to inspect a bake in isolation.
+
+Select a bone in the Skeleton Tree (or click a gizmo — selection is shared) and the
+panel lists that bone's baked values: mass, drag area, inertia about CoM, bone length,
+CoM/CoP offsets, cross-section radius, longest path arc length and shedding
+coefficient, for both the bone itself and its subtree. **Copy Bone Data** puts the lot
+on the clipboard as tab-separated text.
+
+| Toggle | Draws |
+|---|---|
+| Show Center of Mass | Sphere at the bone's centre of mass. |
+| Show Center of Pressure | Sphere at the centre of pressure — the point wind actually levers against. |
+| Show Inertia | Sphere at the CoM whose radius is the radius of gyration, at true scale. |
+| Show Drag Area Disc | Disc at the CoP whose **area** equals the drag area, facing along the bone axis, at true scale. |
+| Show Section Ring | The measured cross-section in the bone's own section plane, at true geometric scale. |
+| Show All Bones | Draws every bone, not just the selected one. Non-selected bones dim only while something is selected. |
+| Field | Switches every gizmo between **Self** (this bone's geometry) and **Subtree** (what the solver integrates) — the editor equivalent of `Body.UseAggregate`. |
+| Sphere Scale | Multiplier on the mass and CoP spheres only. Inertia, drag-area and section-ring gizmos are always true scale. |
+
+**The true-scale ones are the useful ones.** Mass and CoP spheres are magnitude-mapped,
+so their size is arbitrary and only meaningful relative to each other; inertia,
+drag-area and section-ring are real lengths you can hold against the mesh.
 
 **Reading the red:** red means that mode is pinned at its bend limit, so *input*
 knobs (`WindResponseScale`, drag coefficients, wind speed) will do nothing to it —

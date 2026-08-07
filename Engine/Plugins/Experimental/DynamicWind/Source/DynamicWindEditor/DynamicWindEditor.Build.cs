@@ -39,7 +39,13 @@ namespace UnrealBuildTool.Rules
 					"StaticMeshDescription",
 					"SkeletalMeshDescription",
 					"Json",
-					"JsonUtilities"
+					"JsonUtilities",
+					"Persona",
+					"AnimationEditMode",
+					"ApplicationCore",
+					"SkeletalMeshEditor",
+					"WorkspaceMenuStructure",
+					"InputCore"
 				}
 			);
 

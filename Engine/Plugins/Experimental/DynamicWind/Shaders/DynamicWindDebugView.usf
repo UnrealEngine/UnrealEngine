@@ -1,19 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-// Debug visualization for DynamicWind, driven directly by the transform provider.
-//   Arrow pass - one procedural line-list arrow per world-grid node that falls inside a force volume,
-//                oriented along (and heat-ramped by) the summed radial force field from the active
-//                FDynamicWindForce set. Nodes are snapped to whole cells so arrows stay pinned in world.
-//   Ring pass  - one procedural ring per live per-instance track slot, drawn at the instance base
-//                (recovered from GPUScene via the slot's instance key), coloured by lifecycle:
-//                driven (steady), coasting (grace window), or fading back to the cardinal.
-//   Bone pass  - per-bone oscillator state for the first N active instances (sampled stably across the
-//                slot pool, spanning all assets): a sway vector along the bone's lean plus a flutter-
-//                amplitude disc at its tip; bones pinned at their hard-clamp limit are recoloured.
-
-// USE_GLOBAL_GPU_SCENE_DATA / VF_SUPPORTS_PRIMITIVE_SCENE_DATA are set from C++
-// (ModifyCompilationEnvironment) so GetInstanceSceneData resolves for every entry point in this file.
-
 #include "/Engine/Public/Platform.ush"
 #include "/Engine/Private/Common.ush"
 #include "/Engine/Private/SceneData.ush"
@@ -159,8 +145,6 @@ void DebugRingVS(
 
 	const FDynamicWindTrackSlot Slot = TrackSlots[SlotIndex];
 
-	// Cardinals never hold a track slot, so iterating live slots naturally excludes them; skip any
-	// slot that is not alive (empty pool entries and released slots).
 	if ((Slot.Flags & DYNAMIC_WIND_SLOT_FLAG_ALIVE) == 0u || Slot.InstanceKey == 0u)
 	{
 		OutPosition = float4(2.0f, 2.0f, 2.0f, 1.0f);
@@ -168,8 +152,7 @@ void DebugRingVS(
 		return;
 	}
 
-	// InstanceKey is the GPUScene instance id + 1 (see DynamicWindReconcile.usf); recover the base of
-	// the tree straight from GPUScene rather than storing a transform on the slot.
+	// InstanceKey is the GPUScene instance id + 1 (see DynamicWindReconcile.usf);
 	const uint InstanceId = Slot.InstanceKey - 1u;
 	const FInstanceSceneData InstanceData = GetInstanceSceneData(InstanceId);
 	const float3 Base = DFTransformLocalToTranslatedWorld(float3(0.0f, 0.0f, 0.0f), InstanceData.LocalToWorld, ResolvedView.PreViewTranslation).xyz;
@@ -179,22 +162,18 @@ void DebugRingVS(
 	const float Angle = (2.0f * PI) * float(Segment + Endpoint) / float(RingSegments);
 	const float3 Position = Base + float3(cos(Angle), sin(Angle), 0.0f) * RingRadius;
 
-	// Colours track the fade-OUT lifecycle (see DynamicWindSweep.usf: Grace -> Fading -> Demote).
-	// Reconcile resets SecondsSinceLastSeen to 0 the frame an instance is force-driven; it then climbs
-	// while the instance coasts through the grace window, and FADING is set once it starts blending back
-	// to the cardinal. Promotion (cardinal->instance) is instantaneous, so there is no fade-in colour.
 	float3 Color;
 	if ((Slot.Flags & DYNAMIC_WIND_SLOT_FLAG_FADING) != 0u)
 	{
-		Color = DecayColor;          // fading back to the cardinal
+		Color = DecayColor;
 	}
 	else if (Slot.SecondsSinceLastSeen > ActiveSeconds)
 	{
-		Color = TransitioningColor;  // coasting through grace, no longer force-driven
+		Color = TransitioningColor;
 	}
 	else
 	{
-		Color = InstanceColor;       // actively driven this frame
+		Color = InstanceColor;
 	}
 
 	OutPosition = mul(float4(Position, 1.0f), ResolvedView.TranslatedWorldToClip);
@@ -202,9 +181,8 @@ void DebugRingVS(
 }
 
 // ---------------------------------------------------------------------------
-// Bone oscillator pass — first N active instances
-//   Visualizes the per-bone two-mode oscillator state for the first N alive slots in the pool. Slots are
-//   NOT filtered by asset -- a draw can mix assets; each slot's own AssetId resolves its bone data.
+// Bone passes — first N active instances
+//   Visualizes per-bone oscillator state for the first N alive slots.
 //     - Sway (Mode L, PackedBendDir): a bright vector from each bone along its lean direction,
 //       length proportional to the applied segment bend angle (curvature × segment length).
 //     - Flutter (Mode H, PackedBendDirH): an amplitude disc at the sway-vector tip, radius
@@ -216,6 +194,7 @@ void DebugRingVS(
 // ---------------------------------------------------------------------------
 
 ByteAddressBuffer                        BoneDataBuffer;
+ByteAddressBuffer                        DebugBoneDataBuffer;
 StructuredBuffer<FDynamicWindBendState>  BendStateBuffer;
 StructuredBuffer<FDynamicWindWorldState> WorldStateBuffer;
 StructuredBuffer<uint2>                   AssetBoneInfo;   // per AssetId: (NumBones, BoneDataOffset)
@@ -224,20 +203,49 @@ StructuredBuffer<uint2>                   AssetBoneInfo;   // per AssetId: (NumB
 RWStructuredBuffer<uint> RWFocusSlotList;
 StructuredBuffer<uint>   FocusSlotList;
 
-uint   NumAssetInfoEntries;  // size of AssetBoneInfo (bounds Slot.AssetId)
-uint   FocusInstanceCount;   // N — maximum number of slots to collect and draw
-uint   FocusMaxNumBones;     // max NumBones across all assets — the per-instance draw stride
-float  SwayScale;            // world length (cm) per radian of applied segment bend
-float  FlutterScale;         // disc radius (cm) per radian of applied flutter bend angle
-float  OscillatorThreshold;  // hide bones whose curvature (radians per metre) is below this
-float  ClampThreshold;       // bend / MaxBendAngle at or above which a mode is treated as clamped
+uint   NumAssetInfoEntries;
+uint   FocusInstanceCount;
+uint   FocusMaxNumBones;
+float  SwayScale;
+float  FlutterScale;
+float  OscillatorThreshold;
+float  ClampThreshold;
+float  SectionRingScale;
+float  BodyMinRadius;
+float  AreaRingScale;
+float  GyrationScale;
+float  MassRingScale;
+float  FreqHeatMinHz;
+float  FreqHeatMaxHz;
+float  FreqHeatScale;
+float  FreqHeatMinRadius;
 float3 SwayColor;
 float3 FlutterColor;
 float3 ClampColor;
+float3 SectionRingColor;
+float3 AreaRingColor;
+float3 GyrationColor;
+float3 MassColor;
+
+struct FFocusBoneBody
+{
+	float  DragArea;
+	float  Mass;
+	float  Inertia;
+	float  MassRadius;
+	float  NaturalFreqHz;
+	float3 ComOffset;
+	bool   bIsTrunk;
+};
 
 uint DebugGetBoneDataAddress(uint BoneDataOffset, uint BoneIndex)
 {
 	return (BoneDataOffset + BoneIndex) * uint(sizeof(FDynamicWindBoneData));
+}
+
+uint DebugGetDebugBoneDataAddress(uint BoneDataOffset, uint BoneIndex)
+{
+	return (BoneDataOffset + BoneIndex) * uint(sizeof(FDynamicWindDebugBoneData));
 }
 
 float3 DebugRotateVectorByQuat(float4 Q, float3 V)
@@ -245,14 +253,6 @@ float3 DebugRotateVectorByQuat(float4 Q, float3 V)
 	return V + 2.0f * cross(Q.xyz, cross(Q.xyz, V) + Q.w * V);
 }
 
-// Single thread, deterministic ascending scan: collects the first FocusInstanceCount alive slots in pool
-// index order. This is EXACT — nothing is ever dropped while the alive count is <= N, unlike any hash- or
-// atomic-bucket scheme, which can lose an instance to a birthday-paradox collision even well below
-// capacity (5 alive items into 16 buckets already collide ~46% of the time). It is also inherently
-// deterministic (a pure function of which slots are alive; no multi-thread race), so it cannot flicker
-// frame to frame either. If there are MORE than N alive slots the survivors are always the lowest N
-// indices — a single thread looping the whole pool is microseconds even for thousands of slots, so this
-// is not worth parallelizing for a debug view.
 [numthreads(1, 1, 1)]
 void FocusCollectCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 {
@@ -268,15 +268,14 @@ void FocusCollectCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 	}
 }
 
-// Resolves a collected slot (by list index) and the per-bone bend state shared by both draw passes.
-// OutParentRot is the PARENT bone's global (component-space) rotation: the bend rotation-vectors compose
-// as BendRot * LocalRot, so their axis lives in the parent's frame (identity for the root bone).
 bool ResolveFocusBone(uint SlotListIdx, uint BoneIndex,
 	out FInstanceSceneData OutInstance,
 	out float3 OutCompPos, out float3 OutParentCompPos, out float4 OutParentRot,
 	out float3 OutSwayVec, out float3 OutFlutterVec,
-	out float OutMaxBendAngle, out float OutSegmentLengthMeters, out bool OutbHardClamp)
+	out float OutMaxBendAngle, out float OutSegmentLengthMeters, out float OutCrossSectionRadius,
+	out bool OutbHardClamp, out FFocusBoneBody OutBody)
 {
+	OutBody = (FFocusBoneBody)0;
 	OutInstance = (FInstanceSceneData)0;
 	OutCompPos = float3(0, 0, 0);
 	OutParentCompPos = float3(0, 0, 0);
@@ -285,6 +284,7 @@ bool ResolveFocusBone(uint SlotListIdx, uint BoneIndex,
 	OutFlutterVec = float3(0, 0, 0);
 	OutMaxBendAngle = 0.0f;
 	OutSegmentLengthMeters = 0.0f;
+	OutCrossSectionRadius = 0.0f;
 	OutbHardClamp = false;
 
 	if (SlotListIdx >= FocusInstanceCount)
@@ -304,7 +304,6 @@ bool ResolveFocusBone(uint SlotListIdx, uint BoneIndex,
 		return false;
 	}
 
-	// The collected slot can belong to any asset; look up that asset's bone layout.
 	const uint2 AssetInfo = AssetBoneInfo[Slot.AssetId];
 	const uint NumBones = AssetInfo.x;
 	const uint BoneDataOffset = AssetInfo.y;
@@ -324,13 +323,22 @@ bool ResolveFocusBone(uint SlotListIdx, uint BoneIndex,
 		DebugGetBoneDataAddress(BoneDataOffset, BoneIndex));
 
 	OutCompPos = BoneData.BindPosePosition + World.PrevGlobalDelta;
+	const FDynamicWindDebugBoneData DebugData = DebugBoneDataBuffer.Load<FDynamicWindDebugBoneData>(
+		DebugGetDebugBoneDataAddress(BoneDataOffset, BoneIndex));
+
+	OutCrossSectionRadius = DebugData.CrossSectionRadius;
+	OutBody.DragArea   = DebugData.DragArea;
+	OutBody.Mass       = DebugData.Mass;
+	OutBody.Inertia    = DebugData.Inertia;
+	OutBody.MassRadius = DebugData.MassRadius;
+	OutBody.ComOffset  = DebugRotateVectorByQuat(UnpackUnitQuat(World.PackedPrevGlobalRot),
+		GetBoneDebugCenterOfMassOffset(DebugData));
+	OutBody.NaturalFreqHz = BoneData.NaturalFreqHz;
+	OutBody.bIsTrunk = (GetBoneIsTrunkBone(BoneData) != 0u);
 	OutMaxBendAngle = GetBoneMaxBendAngle(BoneData);
-	// Matches the sim: sway hard-clamps only for flagged / rigid bones; MaxBend<=0.01 => rigid.
 	OutbHardClamp = (GetBoneUseHardBendClamp(BoneData) != 0u) || (OutMaxBendAngle <= 0.01f);
 	OutParentCompPos = OutCompPos; // default (root): zero lever, so no lean arrow is drawn
 
-	// Parent bone: its global rotation is the frame the bend vectors live in, and its position gives the
-	// parent->bone lever used to draw the bone's lean (swing) rather than the bend's rotation axis.
 	const uint ParentIndex = GetBoneParentIndex(BoneData);
 	if (ParentIndex != DYNAMIC_WIND_INVALID_BONE_INDEX && ParentIndex < NumBones)
 	{
@@ -347,10 +355,6 @@ bool ResolveFocusBone(uint SlotListIdx, uint BoneIndex,
 	return true;
 }
 
-// Component-space tip of the bone's LEAN: the bend rotation applied to the parent->bone lever, i.e. the
-// direction the bone actually swings (~ along the wind) rather than the bend's rotation axis (which is
-// perpendicular to the motion). Length is proportional to the applied segment angle
-// (curvature × segment length). Shared by the sway arrow and the flutter disc anchor.
 float3 DebugBendLeanComp(float3 CompPos, float3 ParentCompPos, float4 ParentRot, float3 BendVec, float SegmentLengthMeters, float Scale)
 {
 	// BendVec is curvature (rad/m); convert it to the applied segment angle.
@@ -396,8 +400,10 @@ void FocusSwayVS(
 	float4 ParentRot;
 	float MaxBendAngle;
 	float SegmentLengthMeters;
+	float CrossSectionRadius;
 	bool bHardClamp;
-	const bool bValid = ResolveFocusBone(SlotListIdx, BoneIndex, Instance, CompPos, ParentCompPos, ParentRot, SwayVec, FlutterVec, MaxBendAngle, SegmentLengthMeters, bHardClamp);
+	FFocusBoneBody Body;
+	const bool bValid = ResolveFocusBone(SlotListIdx, BoneIndex, Instance, CompPos, ParentCompPos, ParentRot, SwayVec, FlutterVec, MaxBendAngle, SegmentLengthMeters, CrossSectionRadius, bHardClamp, Body);
 
 	const float SwayAngle = length(SwayVec);
 	if (!bValid || SwayAngle < OscillatorThreshold)
@@ -433,6 +439,230 @@ void FocusSwayVS(
 	OutColor = float4(bClamped ? ClampColor : SwayColor, 1.0f);
 }
 
+void FocusJointRingVS(
+	uint VertexId : SV_VertexID,
+	out float4 OutPosition : SV_POSITION,
+	out float4 OutColor : TEXCOORD0)
+{
+	ResolvedView = ResolveView();
+
+	const uint VerticesPerRing = RingSegments * 2u;
+	const uint RingIndex = VertexId / VerticesPerRing;
+	const uint LocalVertex = VertexId % VerticesPerRing;
+	const uint SlotListIdx = FocusMaxNumBones > 0u ? RingIndex / FocusMaxNumBones : 0u;
+	const uint BoneIndex   = FocusMaxNumBones > 0u ? RingIndex % FocusMaxNumBones : 0u;
+
+	FInstanceSceneData Instance;
+	float3 CompPos, ParentCompPos, SwayVec, FlutterVec;
+	float4 ParentRot;
+	float MaxBendAngle;
+	float SegmentLengthMeters;
+	float CrossSectionRadius;
+	bool bHardClamp;
+	FFocusBoneBody Body;
+	const bool bValid = ResolveFocusBone(SlotListIdx, BoneIndex, Instance, CompPos, ParentCompPos, ParentRot, SwayVec, FlutterVec, MaxBendAngle, SegmentLengthMeters, CrossSectionRadius, bHardClamp, Body);
+
+	if (!bValid || CrossSectionRadius <= 0.0f)
+	{
+		OutPosition = float4(2.0f, 2.0f, 2.0f, 1.0f);
+		OutColor = float4(0.0f, 0.0f, 0.0f, 0.0f);
+		return;
+	}
+
+	const float3 Axis = CompPos - ParentCompPos;
+	const float AxisLength = length(Axis);
+	const float3 Normal = AxisLength > 1e-4f ? (Axis / AxisLength) : float3(0.0f, 0.0f, 1.0f);
+	const float3 ReferenceAxis = abs(Normal.z) < 0.99f ? float3(0.0f, 0.0f, 1.0f) : float3(1.0f, 0.0f, 0.0f);
+	const float3 U = normalize(cross(Normal, ReferenceAxis));
+	const float3 V = cross(Normal, U);
+
+	const float RadiusCm = max(CrossSectionRadius * 100.0f * SectionRingScale, BodyMinRadius);
+
+	const uint Segment = LocalVertex / 2u;
+	const uint Endpoint = LocalVertex % 2u;
+	const float Angle = (2.0f * PI) * float(Segment + Endpoint) / float(RingSegments);
+	const float3 PositionComp = CompPos + (cos(Angle) * U + sin(Angle) * V) * RadiusCm;
+	const float3 Position = DFTransformLocalToTranslatedWorld(PositionComp, Instance.LocalToWorld, ResolvedView.PreViewTranslation).xyz;
+
+	OutPosition = mul(float4(Position, 1.0f), ResolvedView.TranslatedWorldToClip);
+	OutColor = float4(SectionRingColor, 1.0f);
+}
+
+// ---------------------------------------------------------------------------
+// Body-property rings - drag area, gyration radius, mass
+// ---------------------------------------------------------------------------
+
+float3 DebugBodyRingPositionComp(float3 CentreComp, float3 AxisComp, float RadiusCm, uint LocalVertex)
+{
+	const float AxisLength = length(AxisComp);
+	const float3 Normal = AxisLength > 1e-4f ? (AxisComp / AxisLength) : float3(0.0f, 0.0f, 1.0f);
+	const float3 ReferenceAxis = abs(Normal.z) < 0.99f ? float3(0.0f, 0.0f, 1.0f) : float3(1.0f, 0.0f, 0.0f);
+	const float3 U = normalize(cross(Normal, ReferenceAxis));
+	const float3 V = cross(Normal, U);
+
+	const uint Segment = LocalVertex / 2u;
+	const uint Endpoint = LocalVertex % 2u;
+	const float Angle = (2.0f * PI) * float(Segment + Endpoint) / float(RingSegments);
+	return CentreComp + (cos(Angle) * U + sin(Angle) * V) * RadiusCm;
+}
+
+void FocusAreaRingVS(
+	uint VertexId : SV_VertexID,
+	out float4 OutPosition : SV_POSITION,
+	out float4 OutColor : TEXCOORD0)
+{
+	ResolvedView = ResolveView();
+
+	const uint VerticesPerRing = RingSegments * 2u;
+	const uint RingIndex = VertexId / VerticesPerRing;
+	const uint LocalVertex = VertexId % VerticesPerRing;
+	const uint SlotListIdx = FocusMaxNumBones > 0u ? RingIndex / FocusMaxNumBones : 0u;
+	const uint BoneIndex   = FocusMaxNumBones > 0u ? RingIndex % FocusMaxNumBones : 0u;
+
+	FInstanceSceneData Instance;
+	float3 CompPos, ParentCompPos, SwayVec, FlutterVec;
+	float4 ParentRot;
+	float MaxBendAngle;
+	float SegmentLengthMeters;
+	float CrossSectionRadius;
+	bool bHardClamp;
+	FFocusBoneBody Body;
+	const bool bValid = ResolveFocusBone(SlotListIdx, BoneIndex, Instance, CompPos, ParentCompPos, ParentRot, SwayVec, FlutterVec, MaxBendAngle, SegmentLengthMeters, CrossSectionRadius, bHardClamp, Body);
+
+	if (!bValid || Body.DragArea <= 0.0f)
+	{
+		OutPosition = float4(2.0f, 2.0f, 2.0f, 1.0f);
+		OutColor = float4(0.0f, 0.0f, 0.0f, 0.0f);
+		return;
+	}
+
+	const float RadiusCm = max(sqrt(Body.DragArea / PI) * 100.0f * AreaRingScale, BodyMinRadius);
+	const float3 PositionComp = DebugBodyRingPositionComp(CompPos, CompPos - ParentCompPos, RadiusCm, LocalVertex);
+	const float3 Position = DFTransformLocalToTranslatedWorld(PositionComp, Instance.LocalToWorld, ResolvedView.PreViewTranslation).xyz;
+
+	OutPosition = mul(float4(Position, 1.0f), ResolvedView.TranslatedWorldToClip);
+	OutColor = float4(AreaRingColor, 1.0f);
+}
+
+void FocusGyrationRingVS(
+	uint VertexId : SV_VertexID,
+	out float4 OutPosition : SV_POSITION,
+	out float4 OutColor : TEXCOORD0)
+{
+	ResolvedView = ResolveView();
+
+	const uint VerticesPerRing = RingSegments * 2u;
+	const uint RingIndex = VertexId / VerticesPerRing;
+	const uint LocalVertex = VertexId % VerticesPerRing;
+	const uint SlotListIdx = FocusMaxNumBones > 0u ? RingIndex / FocusMaxNumBones : 0u;
+	const uint BoneIndex   = FocusMaxNumBones > 0u ? RingIndex % FocusMaxNumBones : 0u;
+
+	FInstanceSceneData Instance;
+	float3 CompPos, ParentCompPos, SwayVec, FlutterVec;
+	float4 ParentRot;
+	float MaxBendAngle;
+	float SegmentLengthMeters;
+	float CrossSectionRadius;
+	bool bHardClamp;
+	FFocusBoneBody Body;
+	const bool bValid = ResolveFocusBone(SlotListIdx, BoneIndex, Instance, CompPos, ParentCompPos, ParentRot, SwayVec, FlutterVec, MaxBendAngle, SegmentLengthMeters, CrossSectionRadius, bHardClamp, Body);
+
+	if (!bValid || Body.Mass <= 1e-6f || Body.Inertia <= 0.0f)
+	{
+		OutPosition = float4(2.0f, 2.0f, 2.0f, 1.0f);
+		OutColor = float4(0.0f, 0.0f, 0.0f, 0.0f);
+		return;
+	}
+
+	const float RadiusCm = max(sqrt(Body.Inertia / Body.Mass) * 100.0f * GyrationScale, BodyMinRadius);
+	const float3 CentreComp = CompPos + Body.ComOffset;
+	const float3 PositionComp = DebugBodyRingPositionComp(CentreComp, CompPos - ParentCompPos, RadiusCm, LocalVertex);
+	const float3 Position = DFTransformLocalToTranslatedWorld(PositionComp, Instance.LocalToWorld, ResolvedView.PreViewTranslation).xyz;
+
+	OutPosition = mul(float4(Position, 1.0f), ResolvedView.TranslatedWorldToClip);
+	OutColor = float4(GyrationColor, 1.0f);
+}
+
+void FocusMassRingVS(
+	uint VertexId : SV_VertexID,
+	out float4 OutPosition : SV_POSITION,
+	out float4 OutColor : TEXCOORD0)
+{
+	ResolvedView = ResolveView();
+
+	const uint VerticesPerRing = RingSegments * 2u;
+	const uint RingIndex = VertexId / VerticesPerRing;
+	const uint LocalVertex = VertexId % VerticesPerRing;
+	const uint SlotListIdx = FocusMaxNumBones > 0u ? RingIndex / FocusMaxNumBones : 0u;
+	const uint BoneIndex   = FocusMaxNumBones > 0u ? RingIndex % FocusMaxNumBones : 0u;
+
+	FInstanceSceneData Instance;
+	float3 CompPos, ParentCompPos, SwayVec, FlutterVec;
+	float4 ParentRot;
+	float MaxBendAngle;
+	float SegmentLengthMeters;
+	float CrossSectionRadius;
+	bool bHardClamp;
+	FFocusBoneBody Body;
+	const bool bValid = ResolveFocusBone(SlotListIdx, BoneIndex, Instance, CompPos, ParentCompPos, ParentRot, SwayVec, FlutterVec, MaxBendAngle, SegmentLengthMeters, CrossSectionRadius, bHardClamp, Body);
+
+	if (!bValid || Body.MassRadius <= 0.0f)
+	{
+		OutPosition = float4(2.0f, 2.0f, 2.0f, 1.0f);
+		OutColor = float4(0.0f, 0.0f, 0.0f, 0.0f);
+		return;
+	}
+
+	const float RadiusCm = max(Body.MassRadius * 100.0f * MassRingScale, BodyMinRadius);
+	const float3 CentreComp = CompPos + Body.ComOffset;
+	const float3 PositionComp = DebugBodyRingPositionComp(CentreComp, CompPos - ParentCompPos, RadiusCm, LocalVertex);
+	const float3 Position = DFTransformLocalToTranslatedWorld(PositionComp, Instance.LocalToWorld, ResolvedView.PreViewTranslation).xyz;
+
+	OutPosition = mul(float4(Position, 1.0f), ResolvedView.TranslatedWorldToClip);
+	OutColor = float4(MassColor, 1.0f);
+}
+
+void FocusFreqHeatVS(
+	uint VertexId : SV_VertexID,
+	out float4 OutPosition : SV_POSITION,
+	out float4 OutColor : TEXCOORD0)
+{
+	ResolvedView = ResolveView();
+
+	const uint VerticesPerRing = RingSegments * 2u;
+	const uint RingIndex = VertexId / VerticesPerRing;
+	const uint LocalVertex = VertexId % VerticesPerRing;
+	const uint SlotListIdx = FocusMaxNumBones > 0u ? RingIndex / FocusMaxNumBones : 0u;
+	const uint BoneIndex   = FocusMaxNumBones > 0u ? RingIndex % FocusMaxNumBones : 0u;
+
+	FInstanceSceneData Instance;
+	float3 CompPos, ParentCompPos, SwayVec, FlutterVec;
+	float4 ParentRot;
+	float MaxBendAngle;
+	float SegmentLengthMeters;
+	float CrossSectionRadius;
+	bool bHardClamp;
+	FFocusBoneBody Body;
+	const bool bValid = ResolveFocusBone(SlotListIdx, BoneIndex, Instance, CompPos, ParentCompPos, ParentRot, SwayVec, FlutterVec, MaxBendAngle, SegmentLengthMeters, CrossSectionRadius, bHardClamp, Body);
+
+	if (!bValid || Body.NaturalFreqHz <= 0.0f)
+	{
+		OutPosition = float4(2.0f, 2.0f, 2.0f, 1.0f);
+		OutColor = float4(0.0f, 0.0f, 0.0f, 0.0f);
+		return;
+	}
+
+	const float Span = max(FreqHeatMaxHz - FreqHeatMinHz, 1e-4f);
+	const float Normalized = saturate((Body.NaturalFreqHz - FreqHeatMinHz) / Span);
+
+	const float RadiusCm = max(CrossSectionRadius * 100.0f * FreqHeatScale, FreqHeatMinRadius);
+	const float3 PositionComp = DebugBodyRingPositionComp(CompPos, CompPos - ParentCompPos, RadiusCm, LocalVertex);
+	const float3 Position = DFTransformLocalToTranslatedWorld(PositionComp, Instance.LocalToWorld, ResolvedView.PreViewTranslation).xyz;
+
+	OutPosition = mul(float4(Position, 1.0f), ResolvedView.TranslatedWorldToClip);
+	OutColor = float4(ColorMapTurbo(Normalized), 1.0f);
+}
+
 void FocusFlutterVS(
 	uint VertexId : SV_VertexID,
 	out float4 OutPosition : SV_POSITION,
@@ -451,8 +681,10 @@ void FocusFlutterVS(
 	float4 ParentRot;
 	float MaxBendAngle;
 	float SegmentLengthMeters;
+	float CrossSectionRadius;
 	bool bHardClamp;
-	const bool bValid = ResolveFocusBone(SlotListIdx, BoneIndex, Instance, CompPos, ParentCompPos, ParentRot, SwayVec, FlutterVec, MaxBendAngle, SegmentLengthMeters, bHardClamp);
+	FFocusBoneBody Body;
+	const bool bValid = ResolveFocusBone(SlotListIdx, BoneIndex, Instance, CompPos, ParentCompPos, ParentRot, SwayVec, FlutterVec, MaxBendAngle, SegmentLengthMeters, CrossSectionRadius, bHardClamp, Body);
 
 	const float FlutterAngle = length(FlutterVec);
 	if (!bValid || FlutterAngle < OscillatorThreshold)
@@ -477,8 +709,9 @@ void FocusFlutterVS(
 	const float Angle = (2.0f * PI) * float(Segment + Endpoint) / float(RingSegments);
 	const float3 Position = Center + (cos(Angle) * Right + sin(Angle) * Up) * Radius;
 
-	// Flutter hard-clamps every frame at the same multiplier used by the critical integrator; recolour when pinned.
-	const bool bClamped = FlutterAngle >= MaxBendAngle * DYNAMIC_WIND_FLUTTER_MAX_BEND_MULTIPLIER * ClampThreshold;
+	// Must track the same expression in DynamicWindEval.usf.
+	const float FlutterMaxBendMult = Body.bIsTrunk ? 1.0f : DYNAMIC_WIND_FLUTTER_MAX_BEND_MULTIPLIER;
+	const bool bClamped = FlutterAngle >= MaxBendAngle * FlutterMaxBendMult * ClampThreshold;
 
 	OutPosition = mul(float4(Position, 1.0f), ResolvedView.TranslatedWorldToClip);
 	OutColor = float4(bClamped ? ClampColor : FlutterColor, 1.0f);

@@ -33,7 +33,7 @@ public:
 private:
 	void RenderForceArrows(FRDGBuilder& GraphBuilder, const FSceneView& View, const struct FScreenPassRenderTarget& Output, const FDynamicWindTransformProvider& Provider);
 	void RenderInstanceRings(FRDGBuilder& GraphBuilder, const FSceneView& View, const struct FScreenPassRenderTarget& Output, const FDynamicWindTransformProvider& Provider);
-	void RenderBoneOscillators(FRDGBuilder& GraphBuilder, const FSceneView& View, const struct FScreenPassRenderTarget& Output, FDynamicWindTransformProvider& Provider);
+	void RenderFocusBoneGizmos(FRDGBuilder& GraphBuilder, const FSceneView& View, const struct FScreenPassRenderTarget& Output, FDynamicWindTransformProvider& Provider);
 
 	inline static TSharedPtr<FDynamicWindDebugViewExtension, ESPMode::ThreadSafe> Instance;
 	FDelegateHandle EnginePreExitHandle;

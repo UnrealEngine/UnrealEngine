@@ -112,7 +112,8 @@ namespace
 			{
 				const FDynamicWindMeshBoneData& M = *R.MeshBone;
 				BoneObj->SetNumberField(TEXT("longest_path_arc_length_m"), M.LongestPathArcLength);
-
+				BoneObj->SetNumberField(TEXT("cross_section_radius_m"),    M.CrossSectionRadius);
+	
 				TSharedRef<FJsonObject> SubtreeObj = MakeShared<FJsonObject>();
 				SubtreeObj->SetNumberField(TEXT("mass_kg"),                M.SubtreeMass);
 				SubtreeObj->SetNumberField(TEXT("drag_area_m2"),           M.SubtreeDragArea);
@@ -198,14 +199,14 @@ TAutoConsoleVariable<float> CVarDynamicWindOverrideSpeed(
 	TEXT("DynamicWind.OverrideSpeed"),
 	-1.0f,
 	TEXT("Overrides the wind speed. If this value is below 0.0f, then use the default wind speed set on the dynamic wind actor."),
-	ECVF_RenderThreadSafe | ECVF_Default
+	ECVF_RenderThreadSafe
 );
 
 TAutoConsoleVariable<float> CVarDynamicWindOverrideAmplitude(
 	TEXT("DynamicWind.OverrideAmplitude"),
 	-1.0f,
 	TEXT("Overrides the wind amplitude. If this value is below 0.0f, then use the default wind amplitude set on the dynamic wind actor."),
-	ECVF_RenderThreadSafe | ECVF_Default
+	ECVF_RenderThreadSafe
 );
 
 TAutoConsoleVariable<float> CVarDynamicWindSpeedRateOfChange(
@@ -213,7 +214,7 @@ TAutoConsoleVariable<float> CVarDynamicWindSpeedRateOfChange(
 	10.0f,
 	TEXT("Slew rate (m/s per second) on wind speed changes. Applies to DynamicWind.OverrideSpeed and to speed ")
 	TEXT("fed through FDynamicWindParameters."),
-	ECVF_RenderThreadSafe | ECVF_Default
+	ECVF_RenderThreadSafe
 );
 
 TAutoConsoleVariable<float> CVarDynamicWindAmplitudeRateOfChange(
@@ -221,14 +222,14 @@ TAutoConsoleVariable<float> CVarDynamicWindAmplitudeRateOfChange(
 	0.5f,
 	TEXT("Slew rate (per second) on wind amplitude changes. Same coverage as DynamicWind.SpeedRateOfChange; ")
 	TEXT("amplitude spans roughly 0-1."),
-	ECVF_RenderThreadSafe | ECVF_Default
+	ECVF_RenderThreadSafe
 );
 
 TAutoConsoleVariable<bool> CVarDynamicWindPreferAsyncCompute(
 	TEXT("DynamicWind.PreferAsyncCompute"),
 	false,
 	TEXT("Run dynamic wind on async compute, if supported."),
-	ECVF_RenderThreadSafe | ECVF_Default
+	ECVF_RenderThreadSafe
 );
 
 TAutoConsoleVariable<int32> CVarDynamicWindMode(
@@ -236,7 +237,7 @@ TAutoConsoleVariable<int32> CVarDynamicWindMode(
 	1,
 	TEXT("0 = parametric (legacy stylized cardinal animation, no force-based simulation)\n")
 	TEXT("1 = force-based wind (drag + integrator, supports per-instance forces)"),
-	ECVF_RenderThreadSafe | ECVF_Default
+	ECVF_RenderThreadSafe
 );
 
 TAutoConsoleVariable<int32> CVarDynamicWindCullUseDeformingHint(
@@ -244,7 +245,7 @@ TAutoConsoleVariable<int32> CVarDynamicWindCullUseDeformingHint(
 	1,
 	TEXT("If non-zero, skip culling/simulating Nanite instances no view is animating this frame "
 	     "(demotes their slot to the shared cardinal slice). Nanite-only."),
-	ECVF_RenderThreadSafe | ECVF_Default
+	ECVF_RenderThreadSafe
 );
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -255,22 +256,83 @@ static const FConsoleVariableDelegate GDynamicWindPhysicsCVarChanged =
 		FGlobalComponentRecreateRenderStateContext Context;
 	});
 
-// Lower bound (m) on the curvature reference length. Caps how much more compliant than the legacy
-// 1 m reference any single bone may become.
-constexpr float GDynamicWindMinReferenceLength = 0.15f;
+#if UE_ENABLE_DEBUG_DRAWING
+TAutoConsoleVariable<bool> CVarDynamicWindDebugBodyUseAggregate(
+	TEXT("DynamicWind.Debug.Body.UseAggregate"),
+	false,
+	TEXT("Which body the Debug.Body gizmos describe. 0 (default) = the bone's own geometry, which is what ")
+	TEXT("you can check against the mesh at that joint. 1 = the whole outboard subtree, which is what the ")
+	TEXT("solver actually integrates -- use it to see why a bone bends as it does. Rebuilds bone data."),
+	GDynamicWindPhysicsCVarChanged,
+	ECVF_RenderThreadSafe);
+#endif
 
-// Dimensionless coefficient converting rotational stiffness into flexural rigidity for the curvature
-// state. 0.243 is the uniform-cantilever first-mode estimate -- a property of the mode shape itself,
-// not something a project retunes.
-constexpr float GDynamicWindModeShapeCoefficient = 0.243f;
+TAutoConsoleVariable<float> CVarDynamicWindBranchLengthReference(
+	TEXT("DynamicWind.Branch.LengthReference"),
+	1.0f,
+	TEXT("Chain length (m) at which a branch keeps its authored frequency. Shorter chains scale up, ")
+	TEXT("longer scale down, by (Reference / ChainLength) ^ LengthFrequencyVariation. At 1 m the term ")
+	TEXT("is a plain reciprocal of arc length; raise it to bias a whole library slower."),
+	GDynamicWindPhysicsCVarChanged,
+	ECVF_RenderThreadSafe
+);
 
-// Floor on the damping ratio. Settling time yields zeta = 3/(2*pi*f*T), which collapses as frequency
-// rises -- at 10 Hz with T=1.4s zeta is only 0.034, i.e. near-undamped ringing.
-constexpr float GDynamicWindMinDampingRatio = 0.05f;
+TAutoConsoleVariable<float> CVarDynamicWindBranchLengthFrequencyMin(
+	TEXT("DynamicWind.Branch.LengthFrequencyMin"),
+	0.5f,
+	TEXT("Lower frequency (Hz) the length gradient may taper a branch to, converted to a multiplier ")
+	TEXT("against the group's own taper, so it restrains the gradient rather than each bone."),
+	GDynamicWindPhysicsCVarChanged,
+	ECVF_RenderThreadSafe
+);
 
-// Chain length (m) at which a branch keeps its authored frequency; shorter chains scale up, longer
-// scale down. Fixed at 1 m so the length term is a plain reciprocal of arc length in metres.
-constexpr float GDynamicWindBranchLengthFrequencyReference = 1.0f;
+TAutoConsoleVariable<float> CVarDynamicWindBranchLengthFrequencyMax(
+	TEXT("DynamicWind.Branch.LengthFrequencyMax"),
+	6.0f,
+	TEXT("Upper frequency (Hz) the length gradient may taper a branch to, converted to a multiplier ")
+	TEXT("against the group's own taper, so it restrains the gradient rather than each bone."),
+	GDynamicWindPhysicsCVarChanged,
+	ECVF_RenderThreadSafe
+);
+
+TAutoConsoleVariable<float> CVarDynamicWindTrunkLengthReference(
+	TEXT("DynamicWind.Trunk.LengthReference"),
+	1.0f,
+	TEXT("Trunk chain length (m) at which both trunk length gradients are neutral. Sets overall gain; ")
+	TEXT("the exponents set the spread between tall and short assets."),
+	GDynamicWindPhysicsCVarChanged,
+	ECVF_RenderThreadSafe
+);
+
+TAutoConsoleVariable<float> CVarDynamicWindTrunkLengthFrequencyMin(
+	TEXT("DynamicWind.Trunk.LengthFrequencyMin"),
+	0.5f,
+	TEXT("Lower frequency (Hz) the length gradient may taper a trunk to, converted to a multiplier ")
+	TEXT("against the group's own taper, so it restrains the gradient rather than each bone."),
+	GDynamicWindPhysicsCVarChanged,
+	ECVF_RenderThreadSafe
+);
+
+TAutoConsoleVariable<float> CVarDynamicWindTrunkLengthFrequencyMax(
+	TEXT("DynamicWind.Trunk.LengthFrequencyMax"),
+	5.0f,
+	TEXT("Upper frequency (Hz) the length gradient may taper a trunk to, converted to a multiplier ")
+	TEXT("against the group's own taper, so it restrains the gradient rather than each bone."),
+	GDynamicWindPhysicsCVarChanged,
+	ECVF_RenderThreadSafe
+);
+
+TAutoConsoleVariable<float> CVarDynamicWindTrunkLengthInertiaVariation(
+	TEXT("DynamicWind.Trunk.LengthInertiaVariation"),
+	0.8f,
+	TEXT("Exponent w relating trunk bend AMPLITUDE to tree height: InertiaScale is multiplied by ")
+	TEXT("(ChainLength / Reference) ^ w, so TALLER trunks stiffen and shorter ones soften. Leaves the ")
+	TEXT("sway rate and damping ratio untouched. Net amplitude gradient is (2v - w). 0 = off. Only ")
+	TEXT("affects the ratio between assets of differing height; on a single asset it is ")
+	TEXT("indistinguishable from a gain."),
+	GDynamicWindPhysicsCVarChanged,
+	ECVF_RenderThreadSafe
+);
 
 TAutoConsoleVariable<float> CVarDynamicWindTrunkDragCoefficient(
 	TEXT("DynamicWind.Trunk.DragCoefficient"),
@@ -278,7 +340,7 @@ TAutoConsoleVariable<float> CVarDynamicWindTrunkDragCoefficient(
 	TEXT("Aerodynamic drag coefficient for trunk bones (dimensionless). ")
 	TEXT("Higher = trunk catches wind more efficiently."),
 	GDynamicWindPhysicsCVarChanged,
-	ECVF_RenderThreadSafe | ECVF_Default
+	ECVF_RenderThreadSafe
 );
 
 TAutoConsoleVariable<float> CVarDynamicWindBranchDragCoefficient(
@@ -287,7 +349,7 @@ TAutoConsoleVariable<float> CVarDynamicWindBranchDragCoefficient(
 	TEXT("Aerodynamic drag coefficient for branch bones (dimensionless). ")
 	TEXT("Higher = branch catches wind more efficiently (broader leaves, denser foliage)."),
 	GDynamicWindPhysicsCVarChanged,
-	ECVF_RenderThreadSafe | ECVF_Default
+	ECVF_RenderThreadSafe
 );
 
 TAutoConsoleVariable<float> CVarDynamicWindDemoteGracePeriod(
@@ -296,7 +358,7 @@ TAutoConsoleVariable<float> CVarDynamicWindDemoteGracePeriod(
 	TEXT("How many seconds a per-instance track survives after the last frame it was touched ")
 	TEXT("by a wind force before being demoted to the shared cardinal slice. Tune to balance ")
 	TEXT("pop-on-demote (low values) vs slot pool pressure (high values)."),
-	ECVF_Default);
+	ECVF_RenderThreadSafe);
 
 TAutoConsoleVariable<float> CVarDynamicWindDemoteFadeDuration(
 	TEXT("DynamicWind.DemoteFadeDuration"),
@@ -305,7 +367,7 @@ TAutoConsoleVariable<float> CVarDynamicWindDemoteFadeDuration(
 	TEXT("before being fully demoted. Higher values reduce pop-at-demote at the cost of ")
 	TEXT("keeping the per-instance slot alive for longer, increasing pool pressure. ")
 	TEXT("Set to 0 for instant demotion (previous behavior)."),
-	ECVF_Default);
+	ECVF_RenderThreadSafe);
 
 TAutoConsoleVariable<int32> CVarDynamicWindFlutterDebugIsolate(
 	TEXT("DynamicWind.Flutter.DebugIsolate"),
@@ -313,7 +375,7 @@ TAutoConsoleVariable<int32> CVarDynamicWindFlutterDebugIsolate(
 	TEXT("Debug visualization: 0 = normal (sway + flutter composed), 1 = flutter mode only ")
 	TEXT("(suppress sway), 2 = sway mode only (suppress flutter). Use 1 to isolate and verify ")
 	TEXT("the flutter oscillator in isolation."),
-	ECVF_Default);
+	ECVF_RenderThreadSafe);
 
 TAutoConsoleVariable<float> CVarDynamicWindDemoteFadeStagger(
 	TEXT("DynamicWind.DemoteFadeStagger"),
@@ -321,7 +383,7 @@ TAutoConsoleVariable<float> CVarDynamicWindDemoteFadeStagger(
 	TEXT("Binary trunk/branch fade duration split: 0 = all bones use the full window. ")
 	TEXT("Higher values make branch bones converge faster than trunk bones. ")
 	TEXT("s=2/3 means branches converge in 1/3 of the fade window; trunk uses the full window."),
-	ECVF_Default);
+	ECVF_RenderThreadSafe);
 
 template <typename TParams>
 static void SetDynamicWindSheddingFlutterParams(TParams* PassParameters, const FDynamicWindParameters& WindParameters, FRDGBufferSRVRef ShedBandPhaseSRV, float ShedBandFmin, float ShedBandFmax)
@@ -381,7 +443,7 @@ static FAutoConsoleVariableRef CVarDynamicWindMaxActiveInstances(
 	     "Read at DataInstance creation time; changes recreate render state so "
 	     "ISKMs pick up the new value immediately."),
 	GDynamicWindPhysicsCVarChanged,
-	ECVF_RenderThreadSafe | ECVF_Default);
+	ECVF_RenderThreadSafe);
 
 int32 GDynamicWindMinActiveInstances = 0;
 static FAutoConsoleVariableRef CVarDynamicWindMinActiveInstances(
@@ -392,7 +454,7 @@ static FAutoConsoleVariableRef CVarDynamicWindMinActiveInstances(
 	     "demand. 0 (default) keeps nothing initially (grow entirely on demand); <0 disables\n"
 	     "elasticity (floor = MaxActiveInstances, static). Changes recreate render state."),
 	GDynamicWindPhysicsCVarChanged,
-	ECVF_RenderThreadSafe | ECVF_Default);
+	ECVF_RenderThreadSafe);
 
 float GDynamicWindTrimDecayTime = 0.0f;
 static FAutoConsoleVariableRef CVarDynamicWindTrimDecayTime(
@@ -401,7 +463,7 @@ static FAutoConsoleVariableRef CVarDynamicWindTrimDecayTime(
 	TEXT("Seconds per-asset demand must stay below the committed pool before the pool shrinks toward\n"
 	     "it. Grow is instant; trim is delayed by this to avoid oscillation. Never shrinks below\n"
 	     "MinActiveInstances; inactive when the pool is static (Min not below Max)."),
-	ECVF_RenderThreadSafe | ECVF_Default);
+	ECVF_RenderThreadSafe);
 
 static bool DynamicWindShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 {
@@ -547,6 +609,9 @@ FDynamicWindTransformProvider* FDynamicWindTransformProvider::FindForScene(const
 FDynamicWindTransformProvider::FDynamicWindTransformProvider(FScene& InScene)
 : Scene(InScene)
 , BoneDataBuffer(1, TEXT("DynamicWind.BoneDataBuffer"))
+#if UE_ENABLE_DEBUG_DRAWING
+, DebugBoneDataBuffer(1, TEXT("DynamicWind.DebugBoneDataBuffer"))
+#endif
 , LeafPathBuffer(1, TEXT("DynamicWind.LeafBonePathBuffer"))
 {}
 
@@ -1219,9 +1284,6 @@ void FDynamicWindTransformProvider::WriteBoneDataForSkeleton(
 	}
 #endif
 
-	// Drag coefficients stay global for now; everything else (frequencies, settling times,
-	// max bend, inertia scale, length-frequency variation) is resolved per-bone via
-	// FDynamicWindBonePhysicsParameters in ResolveBonePhysicsParameters.
 	const float TrunkDragCoefficient   = CVarDynamicWindTrunkDragCoefficient.GetValueOnAnyThread();
 	const float BranchDragCoefficient  = CVarDynamicWindBranchDragCoefficient.GetValueOnAnyThread();
 
@@ -1229,6 +1291,11 @@ void FDynamicWindTransformProvider::WriteBoneDataForSkeleton(
 
 	SkeletonEntry.PendingBoneData.SetNumUninitialized(NumBonesInSkeleton);
 	TArrayView<FDynamicWindBoneData> BoneData = SkeletonEntry.PendingBoneData;
+
+#if UE_ENABLE_DEBUG_DRAWING
+	SkeletonEntry.PendingDebugBoneData.SetNumZeroed(NumBonesInSkeleton);
+	TArrayView<FDynamicWindDebugBoneData> DebugBoneData = SkeletonEntry.PendingDebugBoneData;
+#endif
 
 	for (uint32 BoneIndex = 0; BoneIndex < NumBonesInSkeleton; ++BoneIndex)
 	{
@@ -1282,20 +1349,45 @@ void FDynamicWindTransformProvider::WriteBoneDataForSkeleton(
 		const FDynamicWindMeshBoneData& MeshBone = Data->MeshBoneData[BoneIndex];
 
 		float TargetFreqHz = Params.Frequency;
-		if (!bIsTrunkBone && Params.LengthFrequencyVariation > 0.0f)
+		if (!Params.bFrequencyAuthored && Params.LengthFrequencyVariation > 0.0f)
 		{
-			const float ChainLength = FMath::Max(MeshBone.LongestPathArcLength, 0.01f);
-			TargetFreqHz *= FMath::Pow(GDynamicWindBranchLengthFrequencyReference / ChainLength, Params.LengthFrequencyVariation);
+			const float ReferenceLength = bIsTrunkBone
+				? CVarDynamicWindTrunkLengthReference.GetValueOnAnyThread()
+				: CVarDynamicWindBranchLengthReference.GetValueOnAnyThread();
+			const float MinFreqHz = bIsTrunkBone
+				? CVarDynamicWindTrunkLengthFrequencyMin.GetValueOnAnyThread()
+				: CVarDynamicWindBranchLengthFrequencyMin.GetValueOnAnyThread();
+			const float MaxFreqHz = bIsTrunkBone
+				? CVarDynamicWindTrunkLengthFrequencyMax.GetValueOnAnyThread()
+				: CVarDynamicWindBranchLengthFrequencyMax.GetValueOnAnyThread();
 
-			const float MinFreqHz = FMath::Max(WindParameters.MinFlutterFrequency, 0.01f);
-			const float MaxFreqHz = FMath::Max(WindParameters.MaxFlutterFrequency, MinFreqHz);
-			TargetFreqHz = FMath::Clamp(TargetFreqHz, MinFreqHz, MaxFreqHz);
+			float Multiplier = FMath::Pow(
+				FMath::Max(ReferenceLength, 0.01f) / FMath::Max(MeshBone.LongestPathArcLength, 0.01f),
+				Params.LengthFrequencyVariation);
+
+			// Clamping the multiplier rather than each bone keeps the authored base-to-tip ratio; the window
+			// widens past an authored value so the bound restrains only the gradient.
+			const float FreqAtBase = Data->ResolveBonePhysicsParameters(int32(BoneIndex), 0.0f).Frequency;
+			const float FreqAtTip  = Data->ResolveBonePhysicsParameters(int32(BoneIndex), 1.0f).Frequency;
+			const float FreqLo = FMath::Max(FMath::Min(FreqAtBase, FreqAtTip), 1.0e-4f);
+			const float FreqHi = FMath::Max(FMath::Max(FreqAtBase, FreqAtTip), 1.0e-4f);
+
+			const float MinMultiplier = FMath::Min(MinFreqHz, FreqLo) / FreqLo;
+			const float MaxMultiplier = FMath::Max(MaxFreqHz, FreqHi) / FreqHi;
+			if (MinMultiplier <= MaxMultiplier)
+			{
+				Multiplier = FMath::Clamp(Multiplier, MinMultiplier, MaxMultiplier);
+			}
+
+			TargetFreqHz *= Multiplier;
 		}
-
+		
 		float Damping = (Params.SettlingTime > 1e-3f && TargetFreqHz > 1e-3f)
 			? (3.0f / (2.0f * UE_PI * TargetFreqHz * Params.SettlingTime))
 			: 0.5f;
-		Damping = FMath::Max(Damping, GDynamicWindMinDampingRatio);
+
+		const float MinDampingRatio = 0.005f;
+		Damping = FMath::Max(Damping, MinDampingRatio);
 
 		// Drag, CoP and inertia are the whole outboard subtree, so each bone bends under everything above it.
 		// The result is a per-length curvature; the shader applies it over the segment length.
@@ -1306,16 +1398,32 @@ void FDynamicWindTransformProvider::WriteBoneDataForSkeleton(
 		FVector3f CenterOfPressureOffset = MeshBone.SubtreeCenterOfPressureOffset;
 		float     LocalInertia           = MeshBone.SubtreeInertiaAboutCOM + MeshBone.SubtreeMass * SubtreeDistSqJoint_m;
 
-		const float ModalScale = FMath::Max(Params.InertiaScale, 1.0e-8f);
-		const float Inertia    = ModalScale * FMath::Max(LocalInertia, 1.0e-8f);
+		float ModalScale = Params.InertiaScale;
+		if (bIsTrunkBone)
+		{
+			const float LengthInertiaVariation = CVarDynamicWindTrunkLengthInertiaVariation.GetValueOnAnyThread();
+			if (LengthInertiaVariation > 0.0f)
+			{
+				const float ChainLength = FMath::Max(MeshBone.LongestPathArcLength, 0.01f);
+				const float Reference   = FMath::Max(CVarDynamicWindTrunkLengthReference.GetValueOnAnyThread(), 0.01f);
+				ModalScale *= FMath::Pow(ChainLength / Reference, LengthInertiaVariation);
+			}
+		}
+		// Floored after the gradient, which would otherwise scale the floor away.
+		ModalScale = FMath::Max(ModalScale, 1.0e-8f);
+		const float Inertia    = FMath::Max(ModalScale * FMath::Max(LocalInertia, 1.0e-8f), 1.0e-12f);
 		const float InvInertia = 1.0f / Inertia;
 		const float Omega      = 2.0f * UE_PI * TargetFreqHz;
 		const float RotationalStiffness = Omega * Omega * Inertia;
 
+		// Dimensionless coefficient converting rotational stiffness into flexural rigidity for the curvature
+		// state. 0.243 is the uniform-cantilever first-mode estimate -- a property of the mode shape itself.
+		const float ModeShapeCoefficient = 0.243f;
+		const float MinReferenceLength = 0.15f;
 		const float RefLength = FMath::Max3(
-			GDynamicWindModeShapeCoefficient * MeshBone.LongestPathArcLength,
+			ModeShapeCoefficient * MeshBone.LongestPathArcLength,
 			MeshBone.LengthInMeters,
-			GDynamicWindMinReferenceLength);
+			MinReferenceLength);
 		const float EquilibriumRigidity = RotationalStiffness * RefLength;
 
 		// Damping CVar is authored as damping ratio (ζ, dimensionless).
@@ -1336,6 +1444,22 @@ void FDynamicWindTransformProvider::WriteBoneDataForSkeleton(
 		Out.InvInertia = InvInertia;
 		Out.DragArea   = DragArea;
 		Out.NaturalFreqHz = FMath::Sqrt(FMath::Max(RotationalStiffness * InvInertia, 1.0e-8f)) / (2.0f * UE_PI);
+#if UE_ENABLE_DEBUG_DRAWING
+		FDynamicWindDebugBoneData& DebugOut = DebugBoneData[BoneIndex];
+		DebugOut.CrossSectionRadius = MeshBone.CrossSectionRadius;
+		const bool bDebugUseAggregate = CVarDynamicWindDebugBodyUseAggregate.GetValueOnAnyThread();
+		DebugOut.Mass      = bDebugUseAggregate ? MeshBone.SubtreeMass : MeshBone.Mass;
+		DebugOut.DragArea  = bDebugUseAggregate ? MeshBone.SubtreeDragArea : MeshBone.DragArea;
+		DebugOut.Inertia   = bDebugUseAggregate ? MeshBone.SubtreeInertiaAboutCOM : MeshBone.InertiaAboutCenterOfMass;
+		SetBoneDebugCenterOfMassOffset(DebugOut, bDebugUseAggregate
+			? MeshBone.SubtreeCenterOfMassOffset
+			: MeshBone.CenterOfMassOffset);
+		// Mass is not a length, so give the gizmo a real one: the radius of a sphere of that mass at the
+		// density the bake used. Inverts Mass = Density * Volume, so it is exact for woody bones.
+		const float BakeDensity = FMath::Max(Data->Density, 1.0f);
+		DebugOut.MassRadius = FMath::Pow(
+			(3.0f * (DebugOut.Mass / BakeDensity)) / (4.0f * UE_PI), 1.0f / 3.0f);
+#endif
 		SetBoneBindPoseRotation(Out, BindPoseRotation);
 		SetBoneInfluence(Out, Data->GetBoneInfluence(int32(BoneIndex)));
 		SetBoneDragCoeff(Out, DragCoeff);
@@ -1551,6 +1675,10 @@ void FDynamicWindTransformProvider::FlushPendingUploads(
 	FRDGBufferRef& OutLeafPathBufferRDG)
 {
 	FBoneDataUploader BoneDataUploader;
+#if UE_ENABLE_DEBUG_DRAWING
+	FDebugBoneDataUploader DebugBoneDataUploader;
+	bool bAnyDebugBoneDataDirty = false;
+#endif
 	FLeafPathUploader LeafPathUploader;
 	bool bAnyBoneDataDirty = false;
 	bool bAnyLeafPathDirty = false;
@@ -1579,12 +1707,30 @@ void FDynamicWindTransformProvider::FlushPendingUploads(
 			Entry->PendingBoneData.Empty();
 			bAnyBoneDataDirty = true;
 		}
+
+#if UE_ENABLE_DEBUG_DRAWING
+		if (Entry->PendingDebugBoneData.Num() > 0)
+		{
+			TArrayView<FDynamicWindDebugBoneData> Dst = DebugBoneDataUploader.AddMultiple_GetRef(Entry->Data.BoneDataOffset, Entry->NumBones);
+			check(Dst.Num() == Entry->PendingDebugBoneData.Num());
+			FMemory::Memcpy(Dst.GetData(), Entry->PendingDebugBoneData.GetData(), Entry->PendingDebugBoneData.Num() * sizeof(FDynamicWindDebugBoneData));
+			Entry->PendingDebugBoneData.Empty();
+			bAnyDebugBoneDataDirty = true;
+		}
+#endif
 	}
 	DirtyAssets.Reset();
 
 	OutBoneDataBufferRDG = bAnyBoneDataDirty
 		? BoneDataUploader.ResizeAndUploadTo(GraphBuilder, BoneDataBuffer, BoneDataAllocator.GetMaxSize())
 		: BoneDataBuffer.Register(GraphBuilder);
+
+#if UE_ENABLE_DEBUG_DRAWING
+	if (bAnyDebugBoneDataDirty)
+	{
+		DebugBoneDataUploader.ResizeAndUploadTo(GraphBuilder, DebugBoneDataBuffer, BoneDataAllocator.GetMaxSize());
+	}
+#endif
 
 	OutLeafPathBufferRDG = bAnyLeafPathDirty
 		? LeafPathUploader.ResizeAndUploadTo(GraphBuilder, LeafPathBuffer, LeafPathAllocator.GetMaxSize())

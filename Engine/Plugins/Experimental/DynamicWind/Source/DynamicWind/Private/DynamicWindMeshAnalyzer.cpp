@@ -7,6 +7,7 @@
 
 #include "BoneWeights.h"
 #include "Engine/NaniteAssemblyData.h"
+#include "HAL/IConsoleManager.h"
 #include "Engine/SkeletalMesh.h"
 #include "MeshDescription.h"
 #include "ReferenceSkeleton.h"
@@ -15,6 +16,17 @@
 #include "StaticMeshAttributes.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogDynamicWindMeshAnalyzer, Log, All);
+
+static TAutoConsoleVariable<bool> CVarLogAssemblySections(
+	TEXT("DynamicWind.LogAssemblySections"),
+	false,
+	TEXT("Log per-part, per-section assembly geometry during skeletal mesh analysis: triangles, area, ")
+	TEXT("enclosed volume, and volume/area as an effective thickness. A closed branch tube gives a ")
+	TEXT("thickness near r/2, but only for closed tubes -- open card geometry makes the volume term ")
+	TEXT("an origin-dependent artifact, so the net-normal fraction (netN) is logged alongside it: ")
+	TEXT("that is what classification actually keys off, and it is origin-independent. Diagnostic ")
+	TEXT("only, changes no behaviour."),
+	ECVF_Default);
 
 namespace UE::DynamicWind
 {
@@ -38,7 +50,7 @@ namespace
 	void IntegrateClusterTriangle(
 		const int32 OwnerBone,
 		const FVector3f& P0, const FVector3f& P1, const FVector3f& P2,
-		TArray<float>& SignedVolumeCm3,
+		TArray<float>& BaseMeshVolumeCm3,
 		TArray<float>& SurfaceAreaCm2,
 		TArray<FVector3f>& MassWeightedSumCm,
 		TArray<FVector3f>& AreaWeightedSumCm)
@@ -49,8 +61,8 @@ namespace
 		AreaWeightedSumCm[OwnerBone] += TriCentroid * TriAreaCm2;
 
 		const float TetVolumeCm3 = FVector3f::DotProduct(P0, FVector3f::CrossProduct(P1, P2)) / 6.0f;
-		SignedVolumeCm3[OwnerBone]   += TetVolumeCm3;
 		MassWeightedSumCm[OwnerBone] += (P0 + P1 + P2) * (TetVolumeCm3 / 4.0f);
+		BaseMeshVolumeCm3[OwnerBone] += TetVolumeCm3;
 	}
 }
 
@@ -140,13 +152,19 @@ bool AnalyzeSkeletalMesh(
 	// Volume comes from Mirtich-style tetrahedral integration against the bone's bind pose origin.
 	// For closed clusters this gives true volume; for thin/open clusters it can give a near-zero
 	// signed sweep volume, handled by the mass floor in Pass 3.
-	TArray<float>     SignedVolumeCm3;
 	TArray<float>     SurfaceAreaCm2;
 	TArray<FVector3f> MassWeightedSumCm;
 	TArray<FVector3f> AreaWeightedSumCm;
 	TArray<float>     LeafAreaCm2;
 	TArray<FVector3f> LeafAreaWeightedSumCm;
-	SignedVolumeCm3.Init(0.0f, NumBones);
+	TArray<float>     BaseMeshVolumeCm3;
+	TArray<float>     AssemblyWoodVolumeCm3;
+	TArray<FVector3f> AssemblyWoodMomentCm;
+	TArray<float>     AssemblyWoodAreaCm2;
+	BaseMeshVolumeCm3.Init(0.0f, NumBones);
+	AssemblyWoodVolumeCm3.Init(0.0f, NumBones);
+	AssemblyWoodMomentCm.Init(FVector3f::ZeroVector, NumBones);
+	AssemblyWoodAreaCm2.Init(0.0f, NumBones);
 	SurfaceAreaCm2.Init(0.0f, NumBones);
 	MassWeightedSumCm.Init(FVector3f::ZeroVector, NumBones);
 	AreaWeightedSumCm.Init(FVector3f::ZeroVector, NumBones);
@@ -177,16 +195,61 @@ bool AnalyzeSkeletalMesh(
 		const FVector3f P1 = VertexPositions[V1] - BoneBind;
 		const FVector3f P2 = VertexPositions[V2] - BoneBind;
 
-		IntegrateClusterTriangle(OwnerBone, P0, P1, P2, SignedVolumeCm3, SurfaceAreaCm2, MassWeightedSumCm, AreaWeightedSumCm);
+		IntegrateClusterTriangle(OwnerBone, P0, P1, P2, BaseMeshVolumeCm3, SurfaceAreaCm2, MassWeightedSumCm, AreaWeightedSumCm);
 	}
+
+	// Snapshot before assembly area folds in, so base-mesh-only volume is gated against base-mesh-only area.
+	const TArray<float> BaseMeshAreaCm2 = SurfaceAreaCm2;
 
 	// === Pass 2b: fold in Nanite assembly geometry (deduplicated per unique part). ===
 	if (Settings.bIncludeAssemblyGeometry && AssemblySnapshot)
 	{
+		// Sections are classified in three layers. The signals answer different questions, so they are
+		// ordered rather than allowed to outvote one another.
+		//
+		//  GATE      |N|/A, N being the summed area-weighted normals. N is zero for a closed surface, and
+		//            V(O) = V(0) - (1/3)O.N, so |N|/A bounds how much the signed volume depends on where
+		//            the origin happens to sit. Above the cut the volume means nothing and the section is
+		//            treated as a sheet: area only.
+		//  CLASSIFY  V/A on gated-in sections, an effective half-thickness; the thicker one is wood.
+		//            Relative within the part, so there is no absolute threshold and no scale assumption.
+		//  OVERRIDE  slot name when it says leaf or wood unambiguously. It may reclassify a trusted
+		//            section but can never un-gate one, since a bad volume stays bad however it is named.
+		//
+		// Volume is measured about each section's own area centroid to minimise |O|. Two earlier rules
+		// failed and are worth not retrying: V/A alone INVERTS when the volume is garbage (an open surface
+		// far from the origin reads as hugely thick), and boundary-edge fraction misses closed foliage --
+		// spindle leaves are closed shells at 0.1-6.9% boundary, indistinguishable from bark.
+		constexpr double SheetNetNormalFractionMin = 0.05;
+
+		// -1 leaf, +1 wood, 0 no opinion. Leaf tokens are tested first so "Branch_Leaves" reads as leaf.
+		auto ClassifyBySlotName = [](const FName SlotName) -> int32
+		{
+			const FString Name = SlotName.ToString().ToLower();
+			if (Name.Contains(TEXT("leaf")) || Name.Contains(TEXT("leaves")) || Name.Contains(TEXT("foliage"))
+				|| Name.Contains(TEXT("frond")) || Name.Contains(TEXT("needle")) || Name.Contains(TEXT("petal")))
+			{
+				return -1;
+			}
+			const bool bStem = Name.Contains(TEXT("stem")) && !Name.Contains(TEXT("system"));
+			if (Name.Contains(TEXT("bark")) || Name.Contains(TEXT("wood")) || Name.Contains(TEXT("trunk"))
+				|| Name.Contains(TEXT("branch")) || bStem || Name.Contains(TEXT("twig")))
+			{
+				return 1;
+			}
+			return 0;
+		};
+
 		struct FPartAggregate
 		{
-			double    AreaCm2           = 0.0;
-			FVector3d AreaFirstMomentCm = FVector3d::ZeroVector;
+			// Wood sections are structural, so they contribute enclosed volume as well as area.
+			double    WoodAreaCm2             = 0.0;
+			FVector3d WoodAreaFirstMomentCm   = FVector3d::ZeroVector;
+			double    WoodVolumeCm3           = 0.0;
+			FVector3d WoodVolumeFirstMomentCm = FVector3d::ZeroVector;
+			// Leaf sections are open cards: area only, since their signed volume is meaningless.
+			double    LeafAreaCm2             = 0.0;
+			FVector3d LeafAreaFirstMomentCm   = FVector3d::ZeroVector;
 		};
 
 		// Precompute each unique part's aggregate a single time.
@@ -205,17 +268,168 @@ bool AnalyzeSkeletalMesh(
 				continue;
 			}
 
-			FPartAggregate& Agg = PartAggregates[PartIdx];
+			const TPolygonGroupAttributesConstRef<FName> SlotNames = PartAttributes.GetPolygonGroupMaterialSlotNames();
+			const int32 NumSections = FMath::Max(PartMeshDescription.PolygonGroups().GetArraySize(), 1);
+
+			struct FSectionGeometry
+			{
+				int32     Triangles         = 0;
+				double    AreaCm2           = 0.0;
+				FVector3d AreaFirstMomentCm = FVector3d::ZeroVector;
+				FVector3d NetNormalCm2      = FVector3d::ZeroVector;
+				double    VolumeCm3         = 0.0;
+				FVector3d VolFirstMomentCm  = FVector3d::ZeroVector;
+				FVector3d CentroidCm        = FVector3d::ZeroVector;
+				bool      bTrusted          = false;
+				bool      bWood             = false;
+			};
+			TArray<FSectionGeometry> Sections;
+			Sections.SetNum(NumSections);
+
+			// Pass A: area, area centroid, and the summed area-weighted normal.
 			for (FTriangleID TriID : PartMeshDescription.Triangles().GetElementIDs())
 			{
+				const int32 SectionIdx = PartMeshDescription.GetTrianglePolygonGroup(TriID).GetValue();
+				if (!Sections.IsValidIndex(SectionIdx))
+				{
+					continue;
+				}
+
 				TArrayView<const FVertexInstanceID> VertInstances = PartMeshDescription.GetTriangleVertexInstances(TriID);
 				const FVector3f P0 = PartPositions[PartMeshDescription.GetVertexInstanceVertex(VertInstances[0])];
 				const FVector3f P1 = PartPositions[PartMeshDescription.GetVertexInstanceVertex(VertInstances[1])];
 				const FVector3f P2 = PartPositions[PartMeshDescription.GetVertexInstanceVertex(VertInstances[2])];
 
-				const double TriAreaCm2 = FVector3f::CrossProduct(P1 - P0, P2 - P0).Size() * 0.5;
-				Agg.AreaCm2           += TriAreaCm2;
-				Agg.AreaFirstMomentCm += FVector3d((P0 + P1 + P2) / 3.0f) * TriAreaCm2;
+				const FVector3f Cross      = FVector3f::CrossProduct(P1 - P0, P2 - P0);
+				const double    TriAreaCm2 = Cross.Size() * 0.5;
+
+				FSectionGeometry& Section = Sections[SectionIdx];
+				++Section.Triangles;
+				Section.AreaCm2           += TriAreaCm2;
+				Section.AreaFirstMomentCm += FVector3d((P0 + P1 + P2) / 3.0f) * TriAreaCm2;
+				Section.NetNormalCm2      += FVector3d(Cross) * 0.5;
+			}
+
+			for (FSectionGeometry& Section : Sections)
+			{
+				if (Section.AreaCm2 > UE_KINDA_SMALL_NUMBER)
+				{
+					Section.CentroidCm = Section.AreaFirstMomentCm / Section.AreaCm2;
+				}
+			}
+
+			// Pass B: signed volume about each section's OWN centroid, which minimises the origin term.
+			for (FTriangleID TriID : PartMeshDescription.Triangles().GetElementIDs())
+			{
+				const int32 SectionIdx = PartMeshDescription.GetTrianglePolygonGroup(TriID).GetValue();
+				if (!Sections.IsValidIndex(SectionIdx))
+				{
+					continue;
+				}
+
+				FSectionGeometry& Section = Sections[SectionIdx];
+				TArrayView<const FVertexInstanceID> VertInstances = PartMeshDescription.GetTriangleVertexInstances(TriID);
+				const FVector3d Q0 = FVector3d(PartPositions[PartMeshDescription.GetVertexInstanceVertex(VertInstances[0])]) - Section.CentroidCm;
+				const FVector3d Q1 = FVector3d(PartPositions[PartMeshDescription.GetVertexInstanceVertex(VertInstances[1])]) - Section.CentroidCm;
+				const FVector3d Q2 = FVector3d(PartPositions[PartMeshDescription.GetVertexInstanceVertex(VertInstances[2])]) - Section.CentroidCm;
+
+				const double TetVolumeCm3 = FVector3d::DotProduct(Q0, FVector3d::CrossProduct(Q1, Q2)) / 6.0;
+				Section.VolumeCm3        += TetVolumeCm3;
+				Section.VolFirstMomentCm += (Q0 + Q1 + Q2) * (TetVolumeCm3 / 4.0);
+			}
+
+			// GATE: an open surface makes the volume origin-dependent, so refuse to trust it.
+			for (FSectionGeometry& Section : Sections)
+			{
+				if (Section.Triangles == 0 || Section.AreaCm2 <= UE_KINDA_SMALL_NUMBER)
+				{
+					continue;
+				}
+				Section.bTrusted = ((Section.NetNormalCm2.Size() / Section.AreaCm2) < SheetNetNormalFractionMin)
+					&& (FMath::Abs(Section.VolumeCm3) > UE_KINDA_SMALL_NUMBER);
+			}
+
+			// CLASSIFY: among trusted sections the thickest is the structural one.
+			int32  ThickestSection = INDEX_NONE;
+			double ThickestCm      = -1.0;
+			for (int32 SectionIdx = 0; SectionIdx < Sections.Num(); ++SectionIdx)
+			{
+				const FSectionGeometry& Section = Sections[SectionIdx];
+				if (!Section.bTrusted)
+				{
+					continue;
+				}
+				const double HalfThicknessCm = FMath::Abs(Section.VolumeCm3) / Section.AreaCm2;
+				if (HalfThicknessCm > ThickestCm)
+				{
+					ThickestCm      = HalfThicknessCm;
+					ThickestSection = SectionIdx;
+				}
+			}
+			if (Sections.IsValidIndex(ThickestSection))
+			{
+				Sections[ThickestSection].bWood = true;
+			}
+
+			// OVERRIDE by slot name, and fold each section into the part's wood / leaf buckets.
+			FPartAggregate& Agg = PartAggregates[PartIdx];
+			for (int32 SectionIdx = 0; SectionIdx < Sections.Num(); ++SectionIdx)
+			{
+				FSectionGeometry& Section = Sections[SectionIdx];
+				if (Section.Triangles == 0 || Section.AreaCm2 <= UE_KINDA_SMALL_NUMBER)
+				{
+					continue;
+				}
+
+				const FPolygonGroupID GroupID(SectionIdx);
+				const FName SlotName = (SlotNames.IsValid() && PartMeshDescription.PolygonGroups().IsValid(GroupID))
+					? SlotNames[GroupID] : NAME_None;
+
+				const bool  bGeometrySaidWood = Section.bWood;
+				const int32 NameVerdict       = ClassifyBySlotName(SlotName);
+				if (NameVerdict < 0)
+				{
+					Section.bWood = false;
+				}
+				else if (NameVerdict > 0 && Section.bTrusted)
+				{
+					Section.bWood = true;
+				}
+
+				if (CVarLogAssemblySections.GetValueOnAnyThread())
+				{
+					UE_LOG(LogDynamicWindMeshAnalyzer, Log,
+						TEXT("AssemblySection: part %3d section %d slot '%s' tris %6d area %9.2f cm2 vol %9.2f cm3 ")
+						TEXT("thick %8.5f cm netN %6.2f%% %s -> %s%s"),
+						PartIdx, SectionIdx, *SlotName.ToString(), Section.Triangles, Section.AreaCm2,
+						Section.VolumeCm3, FMath::Abs(Section.VolumeCm3) / Section.AreaCm2,
+						100.0 * Section.NetNormalCm2.Size() / Section.AreaCm2,
+						Section.bTrusted ? TEXT("closed") : TEXT("SHEET "),
+						Section.bWood ? TEXT("WOOD") : TEXT("LEAF"),
+						(bGeometrySaidWood != Section.bWood) ? TEXT(" (name override)") : TEXT(""));
+				}
+
+				if (Section.bWood)
+				{
+					Agg.WoodAreaCm2           += Section.AreaCm2;
+					Agg.WoodAreaFirstMomentCm += Section.CentroidCm * Section.AreaCm2;
+
+					// Moments are centroid-relative, so shift the volume centroid back to part-local space.
+					// Magnitude is taken absolute: a part is a discrete object, so inverted winding should
+					// not subtract from a bone's total.
+					if (FMath::Abs(Section.VolumeCm3) > UE_KINDA_SMALL_NUMBER)
+					{
+						const FVector3d VolCentroidCm = Section.CentroidCm + (Section.VolFirstMomentCm / Section.VolumeCm3);
+						const double    VolumeCm3     = FMath::Abs(Section.VolumeCm3);
+						Agg.WoodVolumeCm3           += VolumeCm3;
+						Agg.WoodVolumeFirstMomentCm += VolCentroidCm * VolumeCm3;
+					}
+				}
+				else
+				{
+					Agg.LeafAreaCm2           += Section.AreaCm2;
+					Agg.LeafAreaFirstMomentCm += Section.CentroidCm * Section.AreaCm2;
+				}
 			}
 		}
 
@@ -238,20 +452,44 @@ bool AnalyzeSkeletalMesh(
 			// Uniform scale s gives det = s^3, so area (s^2) scales by det^(2/3); |det| covers mirroring.
 			// Exact only for similarity transforms: under shear or non-uniform scale the area change depends
 			// on each face's orientation, so no scalar is correct. Assembly placements are rigid or uniform.
-			const float DetL      = PartToComponent.Determinant();
-			const float AreaScale = FMath::Pow(FMath::Abs(DetL), 2.0f / 3.0f);
+			const float DetL        = PartToComponent.Determinant();
+			const float AreaScale   = FMath::Pow(FMath::Abs(DetL), 2.0f / 3.0f);
+			// Volume scales with the determinant directly, not its 2/3 power.
+			const float VolumeScale = FMath::Abs(DetL);
 
 			const FPartAggregate& Agg = PartAggregates[Node.PartIndex];
-			if (Agg.AreaCm2 > UE_KINDA_SMALL_NUMBER)
+
+			if (Agg.WoodAreaCm2 > UE_KINDA_SMALL_NUMBER)
 			{
-				const FVector3f AreaCentroidLocal = FVector3f(Agg.AreaFirstMomentCm / Agg.AreaCm2);
-				const FVector3f AreaCentroidRel   = PartToComponent.TransformPosition(AreaCentroidLocal) - BoneBind;
-				const float     InstanceAreaCm2   = static_cast<float>(Agg.AreaCm2) * AreaScale;
+				const FVector3f CentroidLocal   = FVector3f(Agg.WoodAreaFirstMomentCm / Agg.WoodAreaCm2);
+				const FVector3f CentroidRel     = PartToComponent.TransformPosition(CentroidLocal) - BoneBind;
+				const float     InstanceAreaCm2 = static_cast<float>(Agg.WoodAreaCm2) * AreaScale;
+
+				SurfaceAreaCm2[OwnerBone]      += InstanceAreaCm2;
+				AreaWeightedSumCm[OwnerBone]   += CentroidRel * InstanceAreaCm2;
+				AssemblyWoodAreaCm2[OwnerBone] += InstanceAreaCm2;
+			}
+
+			if (FMath::Abs(Agg.WoodVolumeCm3) > UE_KINDA_SMALL_NUMBER)
+			{
+				const FVector3f CentroidLocal     = FVector3f(Agg.WoodVolumeFirstMomentCm / Agg.WoodVolumeCm3);
+				const FVector3f CentroidRel       = PartToComponent.TransformPosition(CentroidLocal) - BoneBind;
+				const float     InstanceVolumeCm3 = static_cast<float>(Agg.WoodVolumeCm3) * VolumeScale;
+
+				AssemblyWoodVolumeCm3[OwnerBone] += InstanceVolumeCm3;
+				AssemblyWoodMomentCm[OwnerBone]  += CentroidRel * InstanceVolumeCm3;
+			}
+
+			if (Agg.LeafAreaCm2 > UE_KINDA_SMALL_NUMBER)
+			{
+				const FVector3f CentroidLocal   = FVector3f(Agg.LeafAreaFirstMomentCm / Agg.LeafAreaCm2);
+				const FVector3f CentroidRel     = PartToComponent.TransformPosition(CentroidLocal) - BoneBind;
+				const float     InstanceAreaCm2 = static_cast<float>(Agg.LeafAreaCm2) * AreaScale;
 
 				SurfaceAreaCm2[OwnerBone]        += InstanceAreaCm2;
-				AreaWeightedSumCm[OwnerBone]    += AreaCentroidRel * InstanceAreaCm2;
+				AreaWeightedSumCm[OwnerBone]     += CentroidRel * InstanceAreaCm2;
 				LeafAreaCm2[OwnerBone]           += InstanceAreaCm2;
-				LeafAreaWeightedSumCm[OwnerBone] += AreaCentroidRel * InstanceAreaCm2;
+				LeafAreaWeightedSumCm[OwnerBone] += CentroidRel * InstanceAreaCm2;
 			}
 		}
 	}
@@ -269,16 +507,32 @@ bool AnalyzeSkeletalMesh(
 		const float RawSegmentLengthM = (BindPos - ParentBindPos).Size() * 0.01f;
 		Bone.LengthInMeters = FMath::Max(RawSegmentLengthM, 0.01f);
 
-		const float WoodVolumeM3 = FMath::Abs(SignedVolumeCm3[BoneIdx]) * 1.0e-6f;
+		// Per source, so base-mesh and assembly wood cannot cancel each other.
+		const float BaseWoodVolAbsCm3 = FMath::Abs(BaseMeshVolumeCm3[BoneIdx]);
+		const float AsmWoodVolAbsCm3  = FMath::Abs(AssemblyWoodVolumeCm3[BoneIdx]);
+
+		// One threshold per source, each from the area that produced that source's volume.
+		const float MinRadiusCm = Settings.MinBoneCrossSectionRadius * 100.0f;
+		const float BaseVolumeReliableThreshold = FMath::Max(
+			0.1f * 0.5f * BaseMeshAreaCm2[BoneIdx] * MinRadiusCm, UE_KINDA_SMALL_NUMBER);
+		const float AsmVolumeReliableThreshold = FMath::Max(
+			0.1f * 0.5f * AssemblyWoodAreaCm2[BoneIdx] * MinRadiusCm, UE_KINDA_SMALL_NUMBER);
+
+		// Gated once, here. A volume too unreliable to divide by is equally unreliable as mass, and
+		// gating one but not the other would park real mass at a centroid that excluded it.
+		const bool  bBaseVolumeReliable = BaseWoodVolAbsCm3 > BaseVolumeReliableThreshold;
+		const bool  bAsmVolumeReliable  = AsmWoodVolAbsCm3  > AsmVolumeReliableThreshold;
+		const float BaseWoodVolCm3      = bBaseVolumeReliable ? BaseWoodVolAbsCm3 : 0.0f;
+		const float AsmWoodVolCm3       = bAsmVolumeReliable  ? AsmWoodVolAbsCm3  : 0.0f;
+
+		const float WoodVolumeM3 = (BaseWoodVolCm3 + AsmWoodVolCm3) * 1.0e-6f;
 		const float TotalAreaM2  = SurfaceAreaCm2[BoneIdx] * 1.0e-4f;
 		const float LeafAreaM2   = LeafAreaCm2[BoneIdx] * 1.0e-4f;
 
 		Bone.DragArea = TotalAreaM2 * Settings.SurfaceToProjectedAreaScale;
 
 		const float WoodMass = Settings.Density * WoodVolumeM3;
-		const float LeafMass = (Settings.LeafArealDensity > 0.0f)
-			? (Settings.LeafArealDensity * LeafAreaM2)
-			: (Settings.Density * LeafAreaM2 * Settings.LeafThicknessFallback);
+		const float LeafMass = Settings.LeafArealDensity * LeafAreaM2;
 
 		const float GeometryMassKg = WoodMass + LeafMass;
 
@@ -292,13 +546,21 @@ bool AnalyzeSkeletalMesh(
 		const FVector3f LeafCentroid = (LeafAreaCm2[BoneIdx] > UE_KINDA_SMALL_NUMBER)
 			? LeafAreaWeightedSumCm[BoneIdx] / LeafAreaCm2[BoneIdx]
 			: AreaWeightedCentroid;
-		const float MinRadiusCm            = Settings.MinBoneCrossSectionRadius * 100.0f;
-		const float PlausibleVolumeCm3     = 0.5f * SurfaceAreaCm2[BoneIdx] * MinRadiusCm;
-		const float VolumeReliableThreshold = FMath::Max(0.1f * PlausibleVolumeCm3, UE_KINDA_SMALL_NUMBER);
+		// Weighted by the same gated volumes the wood mass was built from.
+		const float TotalWoodVolCm3 = BaseWoodVolCm3 + AsmWoodVolCm3;
 
-		const FVector3f WoodCentroid = (FMath::Abs(SignedVolumeCm3[BoneIdx]) > VolumeReliableThreshold)
-			? MassWeightedSumCm[BoneIdx] / SignedVolumeCm3[BoneIdx]
-			: AreaWeightedCentroid;
+		FVector3f WoodCentroid = AreaWeightedCentroid;
+		if (TotalWoodVolCm3 > UE_KINDA_SMALL_NUMBER)
+		{
+			const FVector3f BaseCentroid = bBaseVolumeReliable
+				? MassWeightedSumCm[BoneIdx] / BaseMeshVolumeCm3[BoneIdx]
+				: FVector3f::ZeroVector;
+			const FVector3f AsmCentroid = bAsmVolumeReliable
+				? AssemblyWoodMomentCm[BoneIdx] / AssemblyWoodVolumeCm3[BoneIdx]
+				: FVector3f::ZeroVector;
+			WoodCentroid = (BaseCentroid * BaseWoodVolCm3 + AsmCentroid * AsmWoodVolCm3)
+				/ TotalWoodVolCm3;
+		}
 
 		Bone.CenterOfMassOffset = (GeometryMassKg > UE_KINDA_SMALL_NUMBER)
 			? (WoodCentroid * WoodMass + LeafCentroid * LeafMass) / GeometryMassKg
@@ -313,9 +575,9 @@ bool AnalyzeSkeletalMesh(
 			* Settings.MinBoneCrossSectionRadius * Bone.LengthInMeters;
 		Bone.Mass = FMath::Max(GeometryMassKg, MinMassKg);
 
-		// Inertia about own COM, uniform-rod approximation: (1/12) M L^2.
 		Bone.InertiaAboutCenterOfMass = (1.0f / 12.0f) * Bone.Mass * Bone.LengthInMeters * Bone.LengthInMeters;
 
+		Bone.CrossSectionRadius = FMath::Sqrt((BaseWoodVolCm3 * 1.0e-6f) / (UE_PI * Bone.LengthInMeters));
 	}
 
 	if (GeometrylessBoneCount > 0)
@@ -552,10 +814,10 @@ bool AnalyzeSkeletalMesh(
 		}
 		else
 		{
+			// LengthInMeters is floored to 1 cm, so LengthSq is a safe divisor. It equals
+			// UE_KINDA_SMALL_NUMBER exactly at that floor, which a guard would reject.
 			const float LengthSq = Bone.LengthInMeters * Bone.LengthInMeters;
-			const float AreaPerLengthSquared = (LengthSq > UE_KINDA_SMALL_NUMBER)
-				? Bone.DragArea / LengthSq
-				: 0.0f;
+			const float AreaPerLengthSquared = Bone.DragArea / LengthSq;
 			Bone.SheddingCoefficient = (AreaPerLengthSquared > 1.0f)
 				? 1.2f   // leafy cluster (high A/L^2): bluff body with sharp edges, sheds hard
 				: 0.5f;  // twig: cylindrical, moderate sharp-edge effects

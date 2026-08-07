@@ -4,6 +4,7 @@
 
 #include "Engine/AssetUserData.h"
 #include "Engine/SkeletalMesh.h"
+#include "EngineDefines.h"
 #include "SkeletalMeshTypes.h"
 #include "HLSLTypeAliases.h"
 #include "Shared/DynamicWindCommon.h"
@@ -80,6 +81,13 @@ public:
 		return BoneDataBuffer.Register(GraphBuilder);
 	}
 
+#if UE_ENABLE_DEBUG_DRAWING
+	FRDGBufferRef RegisterDebugBoneDataBuffer(FRDGBuilder& GraphBuilder)
+	{
+		return DebugBoneDataBuffer.Register(GraphBuilder);
+	}
+#endif
+
 	struct FDebugAssetDesc
 	{
 		uint32 AssetInfoIndex = 0;
@@ -92,6 +100,10 @@ public:
 private:
 	using FBoneDataBuffer = TPersistentByteAddressBuffer<FDynamicWindBoneData>;
 	using FBoneDataUploader = TByteAddressBufferScatterUploader<FDynamicWindBoneData>;
+#if UE_ENABLE_DEBUG_DRAWING
+	using FDebugBoneDataBuffer = TPersistentByteAddressBuffer<FDynamicWindDebugBoneData>;
+	using FDebugBoneDataUploader = TByteAddressBufferScatterUploader<FDynamicWindDebugBoneData>;
+#endif
 	using FLeafPathBuffer = TPersistentByteAddressBuffer<uint32>;
 	using FLeafPathUploader = TByteAddressBufferScatterUploader<uint32>;
 
@@ -134,8 +146,11 @@ private:
 	#endif
 
 		FDynamicWindSkeletonData Data;
-		TArray<FDynamicWindBoneData> PendingBoneData;
-		TArray<uint32>               PendingLeafPathData;
+		TArray<FDynamicWindBoneData>      PendingBoneData;
+		TArray<uint32>                    PendingLeafPathData;
+#if UE_ENABLE_DEBUG_DRAWING
+		TArray<FDynamicWindDebugBoneData> PendingDebugBoneData;
+#endif
 	};
 
 	void ProvideTransforms(FSkinningTransformProvider::FProviderContext& Context);
@@ -174,8 +189,12 @@ private:
 		return AssetLookup.Find(FAssetKey{ AssetUniqueId });
 	}
 
+	// BoneDataAllocator's offsets index both buffers.
 	FSpanAllocator BoneDataAllocator;
 	FBoneDataBuffer BoneDataBuffer;
+#if UE_ENABLE_DEBUG_DRAWING
+	FDebugBoneDataBuffer DebugBoneDataBuffer;
+#endif
 
 	FSpanAllocator LeafPathAllocator;
 	FLeafPathBuffer LeafPathBuffer;

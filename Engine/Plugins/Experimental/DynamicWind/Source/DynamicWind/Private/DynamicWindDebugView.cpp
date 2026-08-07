@@ -59,7 +59,7 @@ namespace DynamicWindDebug
 
 	static TAutoConsoleVariable<int32> CVarRingSegments(
 		TEXT("DynamicWind.Debug.Ring.Segments"), 24,
-		TEXT("Number of line segments used to approximate each ring (also the flutter disc in the bone view)."),
+		TEXT("Number of line segments used to approximate every ring and disc this view draws."),
 		ECVF_RenderThreadSafe);
 
 	static TAutoConsoleVariable<float> CVarRingActiveSeconds(
@@ -100,6 +100,101 @@ namespace DynamicWindDebug
 		TEXT("DynamicWind.Debug.Bone.ClampThreshold"), 0.98f,
 		TEXT("Fraction of the mode's enforced bend limit at/above which a hard-clamped mode is drawn in the clamp colour (red). Exact for ")
 		TEXT("flutter (always hard-clamped) and rigid/hard-clamp sway bones; soft-limited sway bones never clamp."),
+		ECVF_RenderThreadSafe);
+
+	// -- Body property rings - DynamicWind.Debug.Body.* -------------------------------------------
+	static TAutoConsoleVariable<bool> CVarBodyEnable(
+		TEXT("DynamicWind.Debug.Body.Enable"), false,
+		TEXT("Master switch for the per-bone body gizmos (section / area / gyration / mass rings and the ")
+		TEXT("frequency heat ring). Nothing in the Body group draws unless this is on; SectionRing is on ")
+		TEXT("by default so this alone gives you the structural cross-section."),
+		ECVF_RenderThreadSafe);
+
+	static TAutoConsoleVariable<bool> CVarSectionRingEnable(
+		TEXT("DynamicWind.Debug.Body.SectionRing"), true,
+		TEXT("Draw a ring at each joint sized by the analyzer's base-mesh cross-section radius, at true ")
+		TEXT("scale. A gap means that bone's base-mesh cluster integrated no volume."),
+		ECVF_RenderThreadSafe);
+
+	static TAutoConsoleVariable<float> CVarSectionRingScale(
+		TEXT("DynamicWind.Debug.Body.SectionRingScale"), 1.0f,
+		TEXT("Multiplier on the drawn cross-section radius. 1 = true size, matching the base mesh's woody ")
+		TEXT("section. Raise to exaggerate thin tips, or to read against the foliage silhouette."),
+		ECVF_RenderThreadSafe);
+
+	static TAutoConsoleVariable<float> CVarBodyMinRadius(
+		TEXT("DynamicWind.Debug.Body.MinRadius"), 0.5f,
+		TEXT("Floor (cm) on the section, area, gyration and mass rings. Tip radii reach well under a ")
+		TEXT("millimetre, so without this they are sub-pixel on a tall asset. The frequency-heat ring is ")
+		TEXT("not a measurement and uses FrequencyHeatMinRadius instead."),
+		ECVF_RenderThreadSafe);
+
+	static TAutoConsoleVariable<bool> CVarAreaRingEnable(
+		TEXT("DynamicWind.Debug.Body.AreaRing"), false,
+		TEXT("Draw a disc at each joint whose AREA equals the bone's drag area -- its own by default, or ")
+		TEXT("its outboard subtree's when Body.UseAggregate is set. Read it against the joint ring: the ")
+		TEXT("gap between them is how much sail the bone carries per unit wood."),
+		ECVF_RenderThreadSafe);
+
+	static TAutoConsoleVariable<float> CVarAreaRingScale(
+		TEXT("DynamicWind.Debug.Body.AreaRingScale"), 1.0f,
+		TEXT("Multiplier on the equivalent-area disc radius. 1 = true size."),
+		ECVF_RenderThreadSafe);
+
+	static TAutoConsoleVariable<bool> CVarGyrationEnable(
+		TEXT("DynamicWind.Debug.Body.Gyration"), false,
+		TEXT("Draw the radius of gyration sqrt(I/m) at the centre of mass. Purely geometric: the group's ")
+		TEXT("InertiaScale is NOT applied, so this is the lever the geometry implies rather than the one ")
+		TEXT("the solver swings. Uses this bone's own body by default, or its subtree's when ")
+		TEXT("Body.UseAggregate is set."),
+		ECVF_RenderThreadSafe);
+
+	static TAutoConsoleVariable<float> CVarGyrationScale(
+		TEXT("DynamicWind.Debug.Body.GyrationScale"), 1.0f,
+		TEXT("Multiplier on the gyration radius. 1 = true size."),
+		ECVF_RenderThreadSafe);
+
+	static TAutoConsoleVariable<bool> CVarMassRingEnable(
+		TEXT("DynamicWind.Debug.Body.MassRing"), false,
+		TEXT("Draw a ring at the bone's centre of mass, at true scale: the radius of a sphere of that mass ")
+		TEXT("at the asset's bake density. Own mass by default, or the outboard subtree's when ")
+		TEXT("Body.UseAggregate is set. Position shows where the weight sits; size is directly comparable ")
+		TEXT("to the section and area rings."),
+		ECVF_RenderThreadSafe);
+
+	static TAutoConsoleVariable<float> CVarMassRingScale(
+		TEXT("DynamicWind.Debug.Body.MassRingScale"), 1.0f,
+		TEXT("Multiplier on the mass-equivalent sphere radius. 1 = true size."),
+		ECVF_RenderThreadSafe);
+
+	static TAutoConsoleVariable<bool> CVarFreqHeatEnable(
+		TEXT("DynamicWind.Debug.Body.FrequencyHeat"), false,
+		TEXT("Colour each bone by the frequency it actually runs at, using the same Turbo ramp as the force ")
+		TEXT("arrows: cold at FrequencyHeatMin, hot at FrequencyHeatMax. The ring follows the structural ")
+		TEXT("section so the skeleton reads as a heat map. Bones outside the window saturate rather than ")
+		TEXT("disappear, so an all-one-colour tree means the window is too narrow."),
+		ECVF_RenderThreadSafe);
+
+	static TAutoConsoleVariable<float> CVarFreqHeatMin(
+		TEXT("DynamicWind.Debug.Body.FrequencyHeatMin"), 0.5f,
+		TEXT("Frequency (Hz) mapped to the cold end of the heat ramp."),
+		ECVF_RenderThreadSafe);
+
+	static TAutoConsoleVariable<float> CVarFreqHeatMax(
+		TEXT("DynamicWind.Debug.Body.FrequencyHeatMax"), 9.0f,
+		TEXT("Frequency (Hz) mapped to the hot end of the heat ramp."),
+		ECVF_RenderThreadSafe);
+
+	static TAutoConsoleVariable<float> CVarFreqHeatScale(
+		TEXT("DynamicWind.Debug.Body.FrequencyHeatScale"), 4.0f,
+		TEXT("Multiplier on the heat ring radius. Exaggerated by default so the colour is readable; raise ")
+		TEXT("it on a big asset, lower it towards 1 to compare the rings against real section widths."),
+		ECVF_RenderThreadSafe);
+
+	static TAutoConsoleVariable<float> CVarFreqHeatMinRadius(
+		TEXT("DynamicWind.Debug.Body.FrequencyHeatMinRadius"), 5.0f,
+		TEXT("Floor (cm) on the heat ring radius. Tips are a couple of millimetres wide, so without this ")
+		TEXT("the fastest bones on the tree are the ones you cannot see."),
 		ECVF_RenderThreadSafe);
 }
 
@@ -234,9 +329,8 @@ class FDynamicWindFocusCollectCS : public FGlobalShader
 	END_SHADER_PARAMETER_STRUCT()
 };
 
-// Both bone draw passes share this vertex parameter set (the sway and flutter entry points read the
-// same buffers; the flutter pass additionally uses RingSegments / FlutterScale / FlutterColor, which
-// are harmless extra bindings for the sway pass).
+// All bone draw passes share this vertex parameter set; each reads the subset it needs, so any given
+// pass leaves some bindings unused.
 BEGIN_SHADER_PARAMETER_STRUCT(FDynamicWindFocusBoneVSParameters, )
 	SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
 	SHADER_PARAMETER_STRUCT_INCLUDE(FGPUSceneResourceParameters, GPUScene)
@@ -244,6 +338,7 @@ BEGIN_SHADER_PARAMETER_STRUCT(FDynamicWindFocusBoneVSParameters, )
 	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<UE::HLSL::FDynamicWindBendState>, BendStateBuffer)
 	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<UE::HLSL::FDynamicWindWorldState>, WorldStateBuffer)
 	SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, BoneDataBuffer)
+	SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, DebugBoneDataBuffer)
 	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, FocusSlotList)
 	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FUintVector2>, AssetBoneInfo)
 	SHADER_PARAMETER(uint32, NumTrackSlots)
@@ -255,15 +350,49 @@ BEGIN_SHADER_PARAMETER_STRUCT(FDynamicWindFocusBoneVSParameters, )
 	SHADER_PARAMETER(float, FlutterScale)
 	SHADER_PARAMETER(float, OscillatorThreshold)
 	SHADER_PARAMETER(float, ClampThreshold)
+	SHADER_PARAMETER(float, SectionRingScale)
+	SHADER_PARAMETER(float, BodyMinRadius)
+	SHADER_PARAMETER(float, AreaRingScale)
+	SHADER_PARAMETER(float, GyrationScale)
+	SHADER_PARAMETER(float, MassRingScale)
+	SHADER_PARAMETER(float, FreqHeatMinHz)
+	SHADER_PARAMETER(float, FreqHeatMaxHz)
+	SHADER_PARAMETER(float, FreqHeatScale)
+	SHADER_PARAMETER(float, FreqHeatMinRadius)
 	SHADER_PARAMETER(FVector3f, SwayColor)
 	SHADER_PARAMETER(FVector3f, FlutterColor)
 	SHADER_PARAMETER(FVector3f, ClampColor)
+	SHADER_PARAMETER(FVector3f, SectionRingColor)
+	SHADER_PARAMETER(FVector3f, AreaRingColor)
+	SHADER_PARAMETER(FVector3f, GyrationColor)
+	SHADER_PARAMETER(FVector3f, MassColor)
 END_SHADER_PARAMETER_STRUCT()
 
 class FDynamicWindFocusSwayVS : public FGlobalShader
 {
 	DECLARE_GLOBAL_SHADER(FDynamicWindFocusSwayVS);
 	SHADER_USE_PARAMETER_STRUCT(FDynamicWindFocusSwayVS, FGlobalShader);
+
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
+	{
+		return IsFeatureLevelSupported(Parameters.Platform, ERHIFeatureLevel::SM6);
+	}
+
+	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
+	{
+		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+		OutEnvironment.SetDefine(TEXT("USE_GLOBAL_GPU_SCENE_DATA"), 1);
+		OutEnvironment.SetDefine(TEXT("VF_SUPPORTS_PRIMITIVE_SCENE_DATA"), 1);
+		OutEnvironment.CompilerFlags.Add(CFLAG_HLSL2021);
+	}
+
+	using FParameters = FDynamicWindFocusBoneVSParameters;
+};
+
+class FDynamicWindFocusJointRingVS : public FGlobalShader
+{
+	DECLARE_GLOBAL_SHADER(FDynamicWindFocusJointRingVS);
+	SHADER_USE_PARAMETER_STRUCT(FDynamicWindFocusJointRingVS, FGlobalShader);
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
@@ -302,6 +431,33 @@ class FDynamicWindFocusFlutterVS : public FGlobalShader
 	using FParameters = FDynamicWindFocusBoneVSParameters;
 };
 
+#define DYNAMIC_WIND_DECLARE_FOCUS_RING_VS(ClassName)                                                       \
+	class ClassName : public FGlobalShader                                                                  \
+	{                                                                                                       \
+		DECLARE_GLOBAL_SHADER(ClassName);                                                                   \
+		SHADER_USE_PARAMETER_STRUCT(ClassName, FGlobalShader);                                              \
+		static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)           \
+		{                                                                                                   \
+			return IsFeatureLevelSupported(Parameters.Platform, ERHIFeatureLevel::SM6);                      \
+		}                                                                                                   \
+		static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters,       \
+			FShaderCompilerEnvironment& OutEnvironment)                                                      \
+		{                                                                                                   \
+			FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);                         \
+			OutEnvironment.SetDefine(TEXT("USE_GLOBAL_GPU_SCENE_DATA"), 1);                                  \
+			OutEnvironment.SetDefine(TEXT("VF_SUPPORTS_PRIMITIVE_SCENE_DATA"), 1);                           \
+			OutEnvironment.CompilerFlags.Add(CFLAG_HLSL2021);                                                \
+		}                                                                                                   \
+		using FParameters = FDynamicWindFocusBoneVSParameters;                                              \
+	};
+
+DYNAMIC_WIND_DECLARE_FOCUS_RING_VS(FDynamicWindFocusAreaRingVS)
+DYNAMIC_WIND_DECLARE_FOCUS_RING_VS(FDynamicWindFocusGyrationRingVS)
+DYNAMIC_WIND_DECLARE_FOCUS_RING_VS(FDynamicWindFocusMassRingVS)
+DYNAMIC_WIND_DECLARE_FOCUS_RING_VS(FDynamicWindFocusFreqHeatVS)
+
+#undef DYNAMIC_WIND_DECLARE_FOCUS_RING_VS
+
 BEGIN_SHADER_PARAMETER_STRUCT(FDynamicWindFocusBonePassParameters, )
 	SHADER_PARAMETER_STRUCT_INCLUDE(FDynamicWindFocusBoneVSParameters, VS)
 	SHADER_PARAMETER_STRUCT_INCLUDE(FDynamicWindDebugColorPS::FParameters, PS)
@@ -310,6 +466,11 @@ END_SHADER_PARAMETER_STRUCT()
 IMPLEMENT_GLOBAL_SHADER(FDynamicWindFocusCollectCS, "/Plugin/DynamicWind/DynamicWindDebugView.usf", "FocusCollectCS", SF_Compute);
 IMPLEMENT_GLOBAL_SHADER(FDynamicWindFocusSwayVS, "/Plugin/DynamicWind/DynamicWindDebugView.usf", "FocusSwayVS", SF_Vertex);
 IMPLEMENT_GLOBAL_SHADER(FDynamicWindFocusFlutterVS, "/Plugin/DynamicWind/DynamicWindDebugView.usf", "FocusFlutterVS", SF_Vertex);
+IMPLEMENT_GLOBAL_SHADER(FDynamicWindFocusJointRingVS, "/Plugin/DynamicWind/DynamicWindDebugView.usf", "FocusJointRingVS", SF_Vertex);
+IMPLEMENT_GLOBAL_SHADER(FDynamicWindFocusAreaRingVS, "/Plugin/DynamicWind/DynamicWindDebugView.usf", "FocusAreaRingVS", SF_Vertex);
+IMPLEMENT_GLOBAL_SHADER(FDynamicWindFocusGyrationRingVS, "/Plugin/DynamicWind/DynamicWindDebugView.usf", "FocusGyrationRingVS", SF_Vertex);
+IMPLEMENT_GLOBAL_SHADER(FDynamicWindFocusMassRingVS, "/Plugin/DynamicWind/DynamicWindDebugView.usf", "FocusMassRingVS", SF_Vertex);
+IMPLEMENT_GLOBAL_SHADER(FDynamicWindFocusFreqHeatVS, "/Plugin/DynamicWind/DynamicWindDebugView.usf", "FocusFreqHeatVS", SF_Vertex);
 
 FDynamicWindDebugViewExtension::FDynamicWindDebugViewExtension(const FAutoRegister& AutoRegister)
 	: FSceneViewExtensionBase(AutoRegister)
@@ -335,7 +496,8 @@ void FDynamicWindDebugViewExtension::SubscribeToPostProcessingPass(EPostProcessi
 		return;
 	}
 
-	if (DynamicWindDebug::CVarArrowEnable.GetValueOnAnyThread() || DynamicWindDebug::CVarRingEnable.GetValueOnAnyThread() || DynamicWindDebug::CVarBoneEnable.GetValueOnAnyThread())
+	if (DynamicWindDebug::CVarArrowEnable.GetValueOnAnyThread() || DynamicWindDebug::CVarRingEnable.GetValueOnAnyThread()
+		|| DynamicWindDebug::CVarBoneEnable.GetValueOnAnyThread() || DynamicWindDebug::CVarBodyEnable.GetValueOnAnyThread())
 	{
 		InOutPassCallbacks.Add(FAfterPassCallbackDelegate::CreateRaw(this, &FDynamicWindDebugViewExtension::PostProcessPass_RenderThread));
 	}
@@ -379,9 +541,11 @@ FScreenPassTexture FDynamicWindDebugViewExtension::PostProcessPass_RenderThread(
 		RenderInstanceRings(GraphBuilder, View, Output, *Provider);
 	}
 
-	if (DynamicWindDebug::CVarBoneEnable.GetValueOnRenderThread())
+	// The bone view and the body rings share one slot collection and buffer setup, so a single entry
+	// serves both. Body.Enable gates the whole ring family, so new rings need no change here.
+	if (DynamicWindDebug::CVarBoneEnable.GetValueOnRenderThread() || DynamicWindDebug::CVarBodyEnable.GetValueOnRenderThread())
 	{
-		RenderBoneOscillators(GraphBuilder, View, Output, *Provider);
+		RenderFocusBoneGizmos(GraphBuilder, View, Output, *Provider);
 	}
 
 	return MoveTemp(Output);
@@ -584,7 +748,7 @@ void FDynamicWindDebugViewExtension::RenderInstanceRings(FRDGBuilder& GraphBuild
 		});
 }
 
-void FDynamicWindDebugViewExtension::RenderBoneOscillators(FRDGBuilder& GraphBuilder, const FSceneView& View, const FScreenPassRenderTarget& Output, FDynamicWindTransformProvider& Provider)
+void FDynamicWindDebugViewExtension::RenderFocusBoneGizmos(FRDGBuilder& GraphBuilder, const FSceneView& View, const FScreenPassRenderTarget& Output, FDynamicWindTransformProvider& Provider)
 {
 	TArray<FDynamicWindTransformProvider::FDebugAssetDesc> Assets;
 	Provider.GetDebugAssets(Assets);
@@ -645,7 +809,8 @@ void FDynamicWindDebugViewExtension::RenderBoneOscillators(FRDGBuilder& GraphBui
 	FRDGBufferRef BendStateRDG = RegisterExternal(BendStatePooled);
 	FRDGBufferRef WorldStateRDG = RegisterExternal(WorldStatePooled);
 	FRDGBufferRef BoneDataRDG = Provider.RegisterBoneDataBuffer(GraphBuilder);
-	if (BoneDataRDG == nullptr)
+	FRDGBufferRef DebugBoneDataRDG = Provider.RegisterDebugBoneDataBuffer(GraphBuilder);
+	if (BoneDataRDG == nullptr || DebugBoneDataRDG == nullptr)
 	{
 		return;
 	}
@@ -683,11 +848,25 @@ void FDynamicWindDebugViewExtension::RenderBoneOscillators(FRDGBuilder& GraphBui
 
 	TShaderMapRef<FDynamicWindFocusSwayVS> SwayVS(ShaderMap);
 	TShaderMapRef<FDynamicWindFocusFlutterVS> FlutterVS(ShaderMap);
+	TShaderMapRef<FDynamicWindFocusJointRingVS> JointRingVS(ShaderMap);
+	TShaderMapRef<FDynamicWindFocusAreaRingVS> AreaRingVS(ShaderMap);
+	TShaderMapRef<FDynamicWindFocusGyrationRingVS> GyrationRingVS(ShaderMap);
+	TShaderMapRef<FDynamicWindFocusMassRingVS> MassRingVS(ShaderMap);
+	TShaderMapRef<FDynamicWindFocusFreqHeatVS> FreqHeatVS(ShaderMap);
 	TShaderMapRef<FDynamicWindDebugColorPS> PixelShader(ShaderMap);
-	if (SwayVS.IsNull() || FlutterVS.IsNull() || PixelShader.IsNull())
+	if (SwayVS.IsNull() || FlutterVS.IsNull() || JointRingVS.IsNull() || PixelShader.IsNull()
+		|| AreaRingVS.IsNull() || GyrationRingVS.IsNull() || MassRingVS.IsNull() || FreqHeatVS.IsNull())
 	{
 		return;
 	}
+
+	const bool bDrawOscillators = DynamicWindDebug::CVarBoneEnable.GetValueOnRenderThread();
+	const bool bBodyEnabled     = DynamicWindDebug::CVarBodyEnable.GetValueOnRenderThread();
+	const bool bDrawJointRings  = bBodyEnabled && DynamicWindDebug::CVarSectionRingEnable.GetValueOnRenderThread();
+	const bool bDrawAreaRings   = bBodyEnabled && DynamicWindDebug::CVarAreaRingEnable.GetValueOnRenderThread();
+	const bool bDrawGyration    = bBodyEnabled && DynamicWindDebug::CVarGyrationEnable.GetValueOnRenderThread();
+	const bool bDrawMassRings   = bBodyEnabled && DynamicWindDebug::CVarMassRingEnable.GetValueOnRenderThread();
+	const bool bDrawFreqHeat    = bBodyEnabled && DynamicWindDebug::CVarFreqHeatEnable.GetValueOnRenderThread();
 
 	const float SwayScale = DynamicWindDebug::CVarBoneSwayScale.GetValueOnRenderThread();
 	const float FlutterScale = DynamicWindDebug::CVarBoneFlutterScale.GetValueOnRenderThread();
@@ -695,7 +874,7 @@ void FDynamicWindDebugViewExtension::RenderBoneOscillators(FRDGBuilder& GraphBui
 	const uint32 RingSegments = static_cast<uint32>(FMath::Clamp(DynamicWindDebug::CVarRingSegments.GetValueOnRenderThread(), 3, 256));
 	const FIntRect ViewRect = Output.ViewRect;
 
-	// Shared vertex-stage bindings for both bone draw passes.
+	// Shared vertex-stage bindings for every bone draw pass.
 	auto FillVSParameters = [&](FDynamicWindFocusBoneVSParameters& VS)
 	{
 		VS.View = View.ViewUniformBuffer;
@@ -704,6 +883,7 @@ void FDynamicWindDebugViewExtension::RenderBoneOscillators(FRDGBuilder& GraphBui
 		VS.BendStateBuffer = GraphBuilder.CreateSRV(BendStateRDG);
 		VS.WorldStateBuffer = GraphBuilder.CreateSRV(WorldStateRDG);
 		VS.BoneDataBuffer = GraphBuilder.CreateSRV(BoneDataRDG);
+		VS.DebugBoneDataBuffer = GraphBuilder.CreateSRV(DebugBoneDataRDG);
 		VS.FocusSlotList = GraphBuilder.CreateSRV(SlotListBuffer);
 		VS.AssetBoneInfo = GraphBuilder.CreateSRV(AssetBoneInfoRDG);
 		VS.NumTrackSlots = NumTrackSlots;
@@ -715,9 +895,23 @@ void FDynamicWindDebugViewExtension::RenderBoneOscillators(FRDGBuilder& GraphBui
 		VS.FlutterScale = FlutterScale;
 		VS.OscillatorThreshold = Threshold;
 		VS.ClampThreshold = DynamicWindDebug::CVarBoneClampThreshold.GetValueOnRenderThread();
+		VS.SectionRingScale = DynamicWindDebug::CVarSectionRingScale.GetValueOnRenderThread();
+		VS.BodyMinRadius = DynamicWindDebug::CVarBodyMinRadius.GetValueOnRenderThread();
 		VS.SwayColor = FVector3f(0.20f, 0.70f, 1.00f);    // sway — cyan
 		VS.FlutterColor = FVector3f(1.00f, 0.55f, 0.10f); // flutter — orange
 		VS.ClampColor = FVector3f(1.00f, 0.05f, 0.05f);   // clamped — red
+		VS.SectionRingColor = FVector3f(1.80f, 1.60f, 0.10f); // structural cross-section — hot yellow
+		VS.AreaRingScale = DynamicWindDebug::CVarAreaRingScale.GetValueOnRenderThread();
+		VS.GyrationScale = DynamicWindDebug::CVarGyrationScale.GetValueOnRenderThread();
+		VS.MassRingScale = DynamicWindDebug::CVarMassRingScale.GetValueOnRenderThread();
+		// Matched to the editor-side mass viewer so the two read the same way.
+		VS.AreaRingColor = FVector3f(0.10f, 1.70f, 0.45f);  // drag area — spring green
+		VS.GyrationColor = FVector3f(1.50f, 0.00f, 1.70f);  // gyration — violet
+		VS.MassColor = FVector3f(1.60f, 0.45f, 0.00f);      // centre of mass — amber
+		VS.FreqHeatMinHz = DynamicWindDebug::CVarFreqHeatMin.GetValueOnRenderThread();
+		VS.FreqHeatMaxHz = DynamicWindDebug::CVarFreqHeatMax.GetValueOnRenderThread();
+		VS.FreqHeatScale = DynamicWindDebug::CVarFreqHeatScale.GetValueOnRenderThread();
+		VS.FreqHeatMinRadius = DynamicWindDebug::CVarFreqHeatMinRadius.GetValueOnRenderThread();
 	};
 
 	auto AddBoneLinePass = [&](const TCHAR* PassName, auto VertexShader, FDynamicWindFocusBonePassParameters* PassParameters, uint32 LineCount)
@@ -750,6 +944,7 @@ void FDynamicWindDebugViewExtension::RenderBoneOscillators(FRDGBuilder& GraphBui
 	};
 
 	// Sway vectors: one arrow (three line segments) per bone, for each of the N collected instances.
+	if (bDrawOscillators)
 	{
 		FDynamicWindFocusBonePassParameters* PassParameters = GraphBuilder.AllocParameters<FDynamicWindFocusBonePassParameters>();
 		FillVSParameters(PassParameters->VS);
@@ -758,11 +953,55 @@ void FDynamicWindDebugViewExtension::RenderBoneOscillators(FRDGBuilder& GraphBui
 	}
 
 	// Flutter amplitude discs at the sway tips: one ring per bone, for each of the N collected instances.
+	if (bDrawOscillators)
 	{
 		FDynamicWindFocusBonePassParameters* PassParameters = GraphBuilder.AllocParameters<FDynamicWindFocusBonePassParameters>();
 		FillVSParameters(PassParameters->VS);
 		PassParameters->PS.RenderTargets[0] = Output.GetRenderTargetBinding();
 		AddBoneLinePass(TEXT("DynamicWindDebugBoneFlutter"), FlutterVS, PassParameters, FocusInstanceCount * MaxNumBones * RingSegments);
+	}
+
+	// Structural cross-section rings at the joints: one ring per bone, sized by the analyzer's radius.
+	if (bDrawJointRings)
+	{
+		FDynamicWindFocusBonePassParameters* PassParameters = GraphBuilder.AllocParameters<FDynamicWindFocusBonePassParameters>();
+		FillVSParameters(PassParameters->VS);
+		PassParameters->PS.RenderTargets[0] = Output.GetRenderTargetBinding();
+		AddBoneLinePass(TEXT("DynamicWindDebugJointRings"), JointRingVS, PassParameters, FocusInstanceCount * MaxNumBones * RingSegments);
+	}
+
+	// Debug-only body properties, never read by the solver: the bone's own baked geometry, or its
+	// outboard subtree when Body.UseAggregate is set.
+	if (bDrawAreaRings)
+	{
+		FDynamicWindFocusBonePassParameters* PassParameters = GraphBuilder.AllocParameters<FDynamicWindFocusBonePassParameters>();
+		FillVSParameters(PassParameters->VS);
+		PassParameters->PS.RenderTargets[0] = Output.GetRenderTargetBinding();
+		AddBoneLinePass(TEXT("DynamicWindDebugAreaRings"), AreaRingVS, PassParameters, FocusInstanceCount * MaxNumBones * RingSegments);
+	}
+
+	if (bDrawGyration)
+	{
+		FDynamicWindFocusBonePassParameters* PassParameters = GraphBuilder.AllocParameters<FDynamicWindFocusBonePassParameters>();
+		FillVSParameters(PassParameters->VS);
+		PassParameters->PS.RenderTargets[0] = Output.GetRenderTargetBinding();
+		AddBoneLinePass(TEXT("DynamicWindDebugGyrationRings"), GyrationRingVS, PassParameters, FocusInstanceCount * MaxNumBones * RingSegments);
+	}
+
+	if (bDrawMassRings)
+	{
+		FDynamicWindFocusBonePassParameters* PassParameters = GraphBuilder.AllocParameters<FDynamicWindFocusBonePassParameters>();
+		FillVSParameters(PassParameters->VS);
+		PassParameters->PS.RenderTargets[0] = Output.GetRenderTargetBinding();
+		AddBoneLinePass(TEXT("DynamicWindDebugMassRings"), MassRingVS, PassParameters, FocusInstanceCount * MaxNumBones * RingSegments);
+	}
+
+	if (bDrawFreqHeat)
+	{
+		FDynamicWindFocusBonePassParameters* PassParameters = GraphBuilder.AllocParameters<FDynamicWindFocusBonePassParameters>();
+		FillVSParameters(PassParameters->VS);
+		PassParameters->PS.RenderTargets[0] = Output.GetRenderTargetBinding();
+		AddBoneLinePass(TEXT("DynamicWindDebugFreqHeat"), FreqHeatVS, PassParameters, FocusInstanceCount * MaxNumBones * RingSegments);
 	}
 }
 

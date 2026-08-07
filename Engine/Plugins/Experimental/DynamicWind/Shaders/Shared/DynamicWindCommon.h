@@ -6,7 +6,7 @@
 
 #define DYNAMIC_WIND_DIRECTIONALITY_SLICES 8
 
-// Flutter is allowed to overshoot the authored bend ceiling by this factor.
+// Branch flutter is allowed to overshoot the authored bend ceiling by this factor; trunks clamp at 1.0.
 #define DYNAMIC_WIND_FLUTTER_MAX_BEND_MULTIPLIER 1.2f
 
 // Bitmask of all valid cardinal directions (low DYNAMIC_WIND_DIRECTIONALITY_SLICES bits set).
@@ -76,6 +76,17 @@ struct FDynamicWindBoneData
 	float  InvInertia;
 	float  DragArea;
 	float  NaturalFreqHz;
+};
+
+struct FDynamicWindDebugBoneData
+{
+	float CrossSectionRadius;
+	float Mass;
+	float DragArea;
+	float Inertia;
+	uint2 PackedCenterOfMassOffset;
+	float MassRadius;
+	float _Pad0;
 };
 
 struct FDynamicWindForce
@@ -281,6 +292,7 @@ uint GetHashCapacity       (FDynamicWindAssetInfo I) { return I.PackedMaxActiveA
 
 using FDynamicWindSkeletonData         = UE::HLSL::FDynamicWindSkeletonData;
 using FDynamicWindBoneData             = UE::HLSL::FDynamicWindBoneData;
+using FDynamicWindDebugBoneData        = UE::HLSL::FDynamicWindDebugBoneData;
 using FDynamicWindLeafTrackHeader      = UE::HLSL::FDynamicWindLeafTrackHeader;
 using FDynamicWindLeafPathNode         = UE::HLSL::FDynamicWindLeafPathNode;
 using FDynamicWindForce                = UE::HLSL::FDynamicWindForce;
@@ -358,6 +370,12 @@ inline void SetBoneCenterOfPressureOffset(FDynamicWindBoneData& B, FVector3f V)
 	B.PackedCenterOfPressureOffset.Y = PackHalf2_CPU(V.Z, 0.0f);
 }
 
+inline void SetBoneDebugCenterOfMassOffset(FDynamicWindDebugBoneData& B, FVector3f V)
+{
+	B.PackedCenterOfMassOffset.X = PackHalf2_CPU(V.X, V.Y);
+	B.PackedCenterOfMassOffset.Y = PackHalf2_CPU(V.Z, 0.0f);
+}
+
 #else // HLSL accessors for packed fields
 
 uint GetMaxSimulationGroupIndex(FDynamicWindSkeletonData S) { return S.PackedSimGroupAndGroundCover & 0x7FFFFFFFu; }
@@ -389,9 +407,9 @@ uint GetBoneIsTrunkBone(FDynamicWindBoneData B) { return (B.PackedParentAndFlags
 uint GetBoneSimulationGroupIndex(FDynamicWindBoneData B) { return (B.PackedParentAndFlags >> 17) & 0x7Fu; }
 uint GetBoneUseHardBendClamp    (FDynamicWindBoneData B) { return (B.PackedParentAndFlags >> 24) & 1u; }
 
-// FDynamicWindBoneData accessors. The struct keeps frequently-accessed authored values
-// in half-precision packed pairs to fit 64B for cache alignment; these inline accessors
-// hide the unpack ops at call sites.
+// Bone data accessors. FDynamicWindBoneData keeps frequently-accessed authored values in
+// half-precision packed pairs; it totals 64B for cache alignment, which is what the packing exists to
+// preserve. These inline accessors hide the unpack ops at call sites.
 float4 GetBoneBindPoseRotation(FDynamicWindBoneData B)
 {
 	const float4 Q = float4(
@@ -409,6 +427,14 @@ float3 GetBoneCenterOfPressureOffset(FDynamicWindBoneData B)
 		f16tof32(B.PackedCenterOfPressureOffset.x & 0xFFFFu),
 		f16tof32(B.PackedCenterOfPressureOffset.x >> 16),
 		f16tof32(B.PackedCenterOfPressureOffset.y & 0xFFFFu));
+}
+
+float3 GetBoneDebugCenterOfMassOffset(FDynamicWindDebugBoneData B)
+{
+	return float3(
+		f16tof32(B.PackedCenterOfMassOffset.x & 0xFFFFu),
+		f16tof32(B.PackedCenterOfMassOffset.x >> 16),
+		f16tof32(B.PackedCenterOfMassOffset.y & 0xFFFFu));
 }
 
 float GetBoneInfluence(FDynamicWindBoneData B) { return f16tof32(B.PackedAuthored1 & 0xFFFFu); }
