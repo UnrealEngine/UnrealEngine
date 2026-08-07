@@ -858,6 +858,41 @@ void UChaosCache::EvaluateEvents(FPlaybackTickRecord& InTickRecord, TMap<FName, 
 	}
 }
 
+void UChaosCache::SampleParticleTrackUniform(int32 TrackIdx, int32 NumFrames, float FrameInterval, float StartTime, TArray<FTransform>& OutTransforms) const
+{
+	OutTransforms.Reset();
+
+	if (!ParticleTracks.IsValidIndex(TrackIdx) || NumFrames <= 0)
+	{
+		return;
+	}
+
+	OutTransforms.SetNumUninitialized(NumFrames);
+
+	const FParticleTransformTrack& Track = ParticleTracks[TrackIdx].TransformData;
+	for (int32 Frame = 0; Frame < NumFrames; ++Frame)
+	{
+		const float TimeSeconds = StartTime + static_cast<float>(Frame) * FrameInterval;
+		OutTransforms[Frame] = Track.Evaluate(TimeSeconds, /*MassToLocal*/ nullptr, InterpolationMode);
+	}
+}
+
+bool UChaosCache::GetParticleTrackKeyTimeRange(int32 TrackIdx, float& OutFirstKeyTime, float& OutLastKeyTime) const
+{
+	if (!ParticleTracks.IsValidIndex(TrackIdx))
+	{
+		return false;
+	}
+	const TArray<float>& KeyTimestamps = ParticleTracks[TrackIdx].TransformData.KeyTimestamps;
+	if (KeyTimestamps.Num() == 0)
+	{
+		return false;
+	}
+	OutFirstKeyTime = KeyTimestamps[0];
+	OutLastKeyTime = KeyTimestamps.Last();
+	return true;
+}
+
 void UChaosCache::CompressChannelsData(float ErrorThreshold, float SampleRate)
 {
 	for(TPair<FName, FRichCurves>& ChannelData : ChannelsTracks)

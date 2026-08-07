@@ -418,6 +418,20 @@ public:
 	CHAOSCACHING_API void EvaluateCurves(const FPerParticleCacheData& InData, float InTime, TMap<FName, float>& OutCurves) const;
 	CHAOSCACHING_API void EvaluateEvents(FPlaybackTickRecord& InTickRecord, TMap<FName, TArray<FCacheEventHandle>>& OutEvents) const;
 
+	/**
+	 * Uniformly resample a particle transform track into a transformn array using this cache's stored InterpolationMode.
+	 * Frame N is sampled at StartTime + N * FrameInterval seconds
+	 * On out-of-range TrackIdx the output array is cleared. 
+	 * On an empty track the output is NumFrames identity keys.
+	 */
+	CHAOSCACHING_API void SampleParticleTrackUniform(int32 TrackIdx, int32 NumFrames, float FrameInterval, float StartTime, TArray<FTransform>& OutTransforms) const;
+
+	/**
+	 * Retrieve the timestamps of the first and last key of a particle transform track. 
+	 * @return false if TrackIdx is invalid or the track has no keys (the out params are left unchanged in that case)
+	 */
+	CHAOSCACHING_API bool GetParticleTrackKeyTimeRange(int32 TrackIdx, float& OutFirstKeyTime, float& OutLastKeyTime) const;
+
 	CHAOSCACHING_API void CompressChannelsData(float ErrorThreshold, float SampleRate);
 
 	UPROPERTY(VisibleAnywhere, Category = "Caching")
