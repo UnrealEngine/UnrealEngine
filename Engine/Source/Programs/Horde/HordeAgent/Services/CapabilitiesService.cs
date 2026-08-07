@@ -448,7 +448,7 @@ namespace HordeAgent.Services
 			capabilities.Properties.Add($"DotNetFramework={RuntimeInformation.FrameworkDescription}");
 #pragma warning disable CA1308 // Normalize strings to uppercase
 			capabilities.Properties.Add($"ProcessArch={RuntimeInformation.ProcessArchitecture.ToString().ToLowerInvariant()}");
-			capabilities.Properties.Add($"OsArch={RuntimeInformation.OSArchitecture.ToString().ToLowerInvariant()}");
+			capabilities.Properties.Add($"{KnownPropertyNames.OsArch}={RuntimeInformation.OSArchitecture.ToString().ToLowerInvariant()}");
 #pragma warning restore CA1308
 			
 			if (VersionInfo.ToolId != null)

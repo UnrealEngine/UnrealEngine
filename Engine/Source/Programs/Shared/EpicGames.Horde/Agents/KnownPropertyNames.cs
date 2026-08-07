@@ -38,6 +38,11 @@ public static class KnownPropertyNames
 	public const string Cpu = "CPU";
 
 	/// <summary>
+	/// OS architecture (e.g. x64, arm64)
+	/// </summary>
+	public const string OsArch = "OsArch";
+
+	/// <summary>
 	/// Compatible operating system (mainly for Linux WINE agents to advertise Windows support)
 	/// </summary>
 	public const string OsFamilyCompatibility = "OSFamilyCompatibility";
