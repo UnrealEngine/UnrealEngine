@@ -2618,7 +2618,6 @@ public:
 
 	struct TFilteredIdView
 	{
-		const FFilter& Filter;
 		const TDataManager& SceneData;
 
 		const FChunkBitMask* AllocatedMask = nullptr;
@@ -2644,9 +2643,9 @@ public:
 			return AllocatedMask ? FMath::Min(RawUpper, AllocatedMask->Num()) : RawUpper;
 		}
 
-		TFilteredIdView(const FFilter& InFilter, const TDataManager& InSceneData)
-			: Filter(InFilter)
-			, SceneData(InSceneData)
+		// Note: Do not capture a reference to the Filter: It is commonly a temporary built inline in a range-based for, which is destroyed before the loop body runs.
+		TFilteredIdView(const FFilter& Filter, const TDataManager& InSceneData)
+			: SceneData(InSceneData)
 		{
 			AllocatedMask = &SceneData.IdAllocator.AllocatedIdMask;
 			const int32 NumChunks = AllocatedMask->NumChunks();
@@ -2684,7 +2683,7 @@ public:
 				AllSummaries.Add(&SceneData.DirtyState.DeletedMask.GetChunkSummary());
 			}
 
-			for (const typename FFilter::FItem& Item : InFilter.GetAnyItems())
+			for (const typename FFilter::FItem& Item : Filter.GetAnyItems())
 			{
 				if (Item.Mask)
 				{
@@ -2702,7 +2701,7 @@ public:
 				}
 			}
 
-			for (const typename FFilter::FItem& Item : InFilter.GetAllItems())
+			for (const typename FFilter::FItem& Item : Filter.GetAllItems())
 			{
 				if (Item.Mask)
 				{
