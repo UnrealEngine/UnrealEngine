@@ -1,0 +1,110 @@
+<Solution>
+  <Configurations>
+    <BuildType Name="Analyze" />
+    <BuildType Name="Debug" />
+    <BuildType Name="DebugAutoUpdate" />
+    <BuildType Name="Development" />
+    <BuildType Name="Release" />
+    <BuildType Name="ReleaseAutoUpdate" />
+    <Platform Name="Any CPU" />
+    <Platform Name="x64" />
+  </Configurations>
+  <Folder Name="/Shared/">
+    <Project Path="../Shared/EpicGames.Analytics.Telemetry/EpicGames.Analytics.Telemetry.csproj">
+      <BuildType Solution="DebugAutoUpdate|*" Project="Analyze" />
+      <BuildType Solution="ReleaseAutoUpdate|*" Project="Release" />
+    </Project>
+    <Project Path="../Shared/EpicGames.Build/EpicGames.Build.csproj">
+      <BuildType Solution="DebugAutoUpdate|*" Project="Development" />
+      <BuildType Solution="ReleaseAutoUpdate|*" Project="Release" />
+    </Project>
+    <Project Path="../Shared/EpicGames.Core/EpicGames.Core.csproj">
+      <BuildType Solution="DebugAutoUpdate|*" Project="Debug" />
+      <BuildType Solution="ReleaseAutoUpdate|*" Project="Release" />
+    </Project>
+    <Project Path="../Shared/EpicGames.Horde/EpicGames.Horde.csproj">
+      <BuildType Solution="DebugAutoUpdate|*" Project="Debug" />
+      <BuildType Solution="ReleaseAutoUpdate|*" Project="Release" />
+    </Project>
+    <Project Path="../Shared/EpicGames.IoHash/EpicGames.IoHash.csproj">
+      <BuildType Solution="Analyze|x64" Project="Debug" />
+      <BuildType Solution="DebugAutoUpdate|*" Project="Debug" />
+      <BuildType Solution="ReleaseAutoUpdate|*" Project="Release" />
+    </Project>
+    <Project Path="../Shared/EpicGames.MsBuild/EpicGames.MsBuild.csproj">
+      <BuildType Solution="DebugAutoUpdate|*" Project="Development" />
+      <BuildType Solution="ReleaseAutoUpdate|*" Project="Release" />
+    </Project>
+    <Project Path="../Shared/EpicGames.OIDC/EpicGames.OIDC.csproj">
+      <BuildType Solution="Analyze|x64" Project="Debug" />
+      <BuildType Solution="DebugAutoUpdate|*" Project="Debug" />
+      <BuildType Solution="ReleaseAutoUpdate|*" Project="Release" />
+    </Project>
+    <Project Path="../Shared/EpicGames.Oodle/EpicGames.Oodle.csproj">
+      <BuildType Solution="DebugAutoUpdate|*" Project="Debug" />
+      <BuildType Solution="ReleaseAutoUpdate|*" Project="Release" />
+    </Project>
+    <Project Path="../Shared/EpicGames.Perforce/EpicGames.Perforce.csproj">
+      <BuildType Solution="DebugAutoUpdate|*" Project="Debug" />
+      <BuildType Solution="ReleaseAutoUpdate|*" Project="Release" />
+    </Project>
+    <Project Path="../Shared/EpicGames.ProjectStore/EpicGames.ProjectStore.csproj">
+      <BuildType Solution="DebugAutoUpdate|*" Project="Development" />
+      <BuildType Solution="ReleaseAutoUpdate|*" Project="Release" />
+    </Project>
+    <Project Path="../Shared/EpicGames.Serialization/EpicGames.Serialization.csproj">
+      <BuildType Solution="DebugAutoUpdate|*" Project="Debug" />
+      <BuildType Solution="ReleaseAutoUpdate|*" Project="Release" />
+    </Project>
+  </Folder>
+  <Folder Name="/Solution Items/">
+    <File Path=".editorconfig" />
+    <File Path="BuildUGS.xml" />
+    <File Path="Deployment.txt" />
+    <File Path="Directory.Build.props" />
+  </Folder>
+  <Project Path="Installer/Installer.vcxproj">
+    <BuildType Project="Release" />
+    <Build Solution="Analyze|Any CPU" Project="false" />
+    <Build Solution="DebugAutoUpdate|Any CPU" Project="false" />
+    <Build Solution="Debug|Any CPU" Project="false" />
+    <Build Solution="ReleaseAutoUpdate|Any CPU" Project="false" />
+    <Build Solution="Release|Any CPU" Project="false" />
+  </Project>
+  <Project Path="PostBadgeStatus/PostBadgeStatus.csproj">
+    <BuildType Solution="Analyze|*" Project="Release" />
+    <BuildType Solution="DebugAutoUpdate|*" Project="Debug" />
+    <BuildType Solution="Development|*" Project="Debug" />
+    <BuildType Solution="ReleaseAutoUpdate|*" Project="Release" />
+  </Project>
+  <Project Path="UnrealGameSync/UnrealGameSync.csproj">
+    <BuildType Solution="Analyze|x64" Project="Release" />
+    <BuildType Solution="DebugAutoUpdate|x64" Project="Debug" />
+    <BuildType Solution="Development|*" Project="Debug" />
+    <BuildType Solution="ReleaseAutoUpdate|x64" Project="Release" />
+  </Project>
+  <Project Path="UnrealGameSyncAutomation/UnrealGameSyncAutomation.csproj">
+    <BuildType Solution="Analyze|x64" Project="Release" />
+    <BuildType Solution="DebugAutoUpdate|*" Project="Debug" />
+    <BuildType Solution="Development|*" Project="Debug" />
+    <BuildType Solution="ReleaseAutoUpdate|Any CPU" Project="Debug" />
+    <BuildType Solution="ReleaseAutoUpdate|x64" Project="Release" />
+    <BuildType Solution="Release|Any CPU" Project="Debug" />
+  </Project>
+  <Project Path="UnrealGameSyncCmd/UnrealGameSyncCmd.csproj">
+    <BuildType Solution="Analyze|x64" Project="Release" />
+    <BuildType Solution="DebugAutoUpdate|*" Project="Debug" />
+    <BuildType Solution="Development|*" Project="Debug" />
+    <BuildType Solution="ReleaseAutoUpdate|*" Project="Release" />
+  </Project>
+  <Project Path="UnrealGameSyncShared.Tests/UnrealGameSyncShared.Tests.csproj">
+    <BuildType Solution="DebugAutoUpdate|*" Project="Debug" />
+    <BuildType Solution="ReleaseAutoUpdate|*" Project="Release" />
+  </Project>
+  <Project Path="UnrealGameSyncShared/UnrealGameSyncShared.csproj">
+    <BuildType Solution="Analyze|x64" Project="Release" />
+    <BuildType Solution="DebugAutoUpdate|*" Project="Debug" />
+    <BuildType Solution="Development|*" Project="Debug" />
+    <BuildType Solution="ReleaseAutoUpdate|*" Project="Release" />
+  </Project>
+</Solution>
