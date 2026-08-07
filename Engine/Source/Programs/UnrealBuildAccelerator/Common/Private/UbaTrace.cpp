@@ -224,8 +224,10 @@ namespace uba
 		if (namedTrace)
 		{
 			#if !PLATFORM_WINDOWS
+			// posix mappings have no name — publish the handle value; the reader fetches the fd
+			// from our fd socket (FileMapping_DuplicateFromHost)
 			StringBuffer<64> uidName;
-			GetMappingHandleName(uidName, m_memoryHandle.internal);
+			uidName.AppendValue(m_memoryHandle.internal);
 			namedTrace = uidName.data;
 			#endif
 

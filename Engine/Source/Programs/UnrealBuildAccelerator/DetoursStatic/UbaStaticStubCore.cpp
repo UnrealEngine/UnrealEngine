@@ -51,12 +51,6 @@ STUB_STR(s_envPrefix,    "UBA_COMID=");
 STUB_STR(s_envLogPrefix, "UBA_LOGFILE=");
 STUB_STR(s_envCwdPrefix, "UBA_CWD=");
 STUB_STR(s_envRemotePrefix, "UBA_REMOTE=");
-STUB_STR(s_envFileMapDirPrefix, "UBA_FILE_MAPPING_DIR=");
-STUB_STR(s_envMemfdPrefix, "UBA_FILE_MAPPING_MEMFD=");
-
-// Backing the stub attaches through, matching the host. FmBackingDir/FmUseMemfd read these (stub getenv()
-// is a nullptr stub); set by the envp scan before the first FileMapping_MapFromHost.
-namespace uba { const char* g_ubaFileMappingDir = nullptr; bool g_ubaUseMemfd = false; }
 STUB_STR(s_msgNoEnv,    "[uba_stub] no UBA_COMID; pass-through\n");
 STUB_STR(s_msgBadVal,   "[uba_stub] UBA_COMID malformed (expected <uid>+<offset>)\n");
 STUB_STR(s_msgOpenFail, "[uba_stub] shm openat failed\n");
@@ -1705,8 +1699,6 @@ void DetourCore(char** envp)
 		else if (!logPath         && StubStartsWith(*p, s_envLogPrefix))    logPath = *p + sizeof(s_envLogPrefix)    - 1;
 		else if (!cwdPath         && StubStartsWith(*p, s_envCwdPrefix))    cwdPath = *p + sizeof(s_envCwdPrefix)    - 1;
 		else if (!g_runningRemote && StubStartsWith(*p, s_envRemotePrefix)) g_runningRemote = true;
-		else if (!g_ubaFileMappingDir && StubStartsWith(*p, s_envFileMapDirPrefix)) g_ubaFileMappingDir = *p + sizeof(s_envFileMapDirPrefix) - 1;
-		else if (StubStartsWith(*p, s_envMemfdPrefix)) g_ubaUseMemfd = (*p + sizeof(s_envMemfdPrefix) - 1)[0] == '1';
 	}
 
 	// Mirror LD_PRELOAD (UbaDetoursMainPosix.cpp:170): chdir into UBA_CWD so AT_FDCWD-relative paths resolve against the session's intended dir, not parent's.

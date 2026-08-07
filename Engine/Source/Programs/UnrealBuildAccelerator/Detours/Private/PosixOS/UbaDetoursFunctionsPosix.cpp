@@ -11,7 +11,9 @@
 #include "UbaStringBuffer.h"
 #include "UbaTimer.h"
 #include <sys/wait.h>
-#include <dirent.h> 
+#include <sys/socket.h> // fd-transfer socket in UbaFileMapping.inl
+#include <sys/un.h>
+#include <dirent.h>
 #include <glob.h>
 #include <dlfcn.h>
 

@@ -942,15 +942,6 @@ namespace uba
 		strcpy_s(dest + len, destCapacity - len, source);
 	}
 
-	void GetMappingHandleName(StringBufferBase& out, u64 uid)
-	{
-		#if PLATFORM_MAC
-		if (!IsRunningDarling())
-			out.Append(TCV("/tmp"));
-		#endif
-		out.Append(TCV("/uba_")).AppendHex(uid);
-	}
-
 	bool GetPhysicallyInstalledSystemMemory(u64& outKb)
 	{
 	#if PLATFORM_MAC

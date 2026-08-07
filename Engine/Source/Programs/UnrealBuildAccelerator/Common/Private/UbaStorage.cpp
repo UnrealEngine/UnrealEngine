@@ -1089,8 +1089,6 @@ namespace uba
 		return success;
 	}
 
-	char g_fileMappingBackingEnv[512] = {};
-
 	FileMappingBackend& GetFileMappingBackend(const StorageCreateInfo& info, Logger& logger)
 	{
 		#if PLATFORM_WINDOWS
@@ -1138,9 +1136,8 @@ namespace uba
 		m_rootDir.count = GetFullPathNameW(info.rootDir, m_rootDir.capacity, m_rootDir.data, NULL);
 		m_rootDir.Replace('/', PathSeparator).EnsureEndsWithSlash();
 
-		// The mapping backing (memfd/shm/disk) is process-wide (setenv + pidfd + g_fileMappingBackingEnv),
-		// so resolve once even if multiple StorageImpls construct in parallel. 1GB floor below which
-		// /dev/shm can't back the working set.
+		// The mapping backing and its fd-transfer server are process-wide, so resolve once even if
+		// multiple StorageImpls construct in parallel.
 		static Futex s_backingLock;
 		static bool s_backingResolved = false;
 		SCOPED_FUTEX(s_backingLock, backingLock);
@@ -1157,7 +1154,7 @@ namespace uba
 			if (!info.allowMemfd)
 				setenv("UBA_FILE_MAPPING_MEMFD", "0", 1);
 #endif
-			GetFileMappingBackend(info, m_logger).ResolveBacking(m_logger, m_rootDir.data, 1ull*1024*1024*1024, g_fileMappingBackingEnv, sizeof_array(g_fileMappingBackingEnv));
+			GetFileMappingBackend(info, m_logger).ResolveBacking(m_logger, m_rootDir.data, 1ull*1024*1024*1024, nullptr, 0);
 			s_backingResolved = true;
 		}
 		backingLock.Leave();

@@ -12,9 +12,13 @@
 #if !PLATFORM_WINDOWS
 #include <dirent.h>
 #include <sys/file.h>
+#include <sys/socket.h> // fd-transfer socket in UbaFileMapping.inl
+#include <sys/stat.h>
+#include <sys/un.h>
+#include <sys/wait.h>
 #endif
 #if PLATFORM_LINUX
-#include "UbaLinuxRawSyscall.h" // RawSyscallDirect for UBA_USE_MEMFD path in UbaFileMapping.inl
+#include "UbaLinuxRawSyscall.h" // RawSyscallDirect for the raw-syscall paths in UbaFileMapping.inl
 #endif
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

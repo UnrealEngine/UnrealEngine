@@ -288,19 +288,12 @@ namespace uba
 			m_memoryHandle.internal = u64(::OpenFileMappingW(PAGE_READWRITE, false, namedTrace));
 #else
 			u64 traceCapacity = 128 * 1024 * 1024;
-			// Darwin's shm_open rejects O_NOFOLLOW with EINVAL — see matching comment in UbaFileMapping.inl FileMapping_Create.
-			#if PLATFORM_MAC
-			int oflags = O_RDONLY;
-			#else
-			int oflags = O_RDONLY | O_NOFOLLOW;
-			#endif
-			m_memoryHandle.shmFd = shm_open(namedTrace, oflags, S_IRUSR | S_IWUSR);
-			m_memoryHandle.internal = ~0ull;
-
-			// We don't want to unlink
-			//if (m_memoryHandle.shmFd != -1)
-			//	m_memoryHandle.uid = atoi(strchr(namedTrace, '_') + 1);
-			//printf("%s: %i\n", namedTrace, m_memoryHandle.shmFd);
+			// posix "name" is the trace mapping's handle value (see Trace::StartWrite) — the fd is
+			// fetched from the trace host's fd socket
+			u64 handleValue = 0;
+			for (const tchar* p = namedTrace; *p >= '0' && *p <= '9'; ++p)
+				handleValue = handleValue * 10 + u64(*p - '0');
+			m_memoryHandle = FileMapping_DuplicateFromHost(FileMappingHandle::FromU64(handleValue), "NamedTrace");
 #endif
 
 			if (!m_memoryHandle.IsValid())

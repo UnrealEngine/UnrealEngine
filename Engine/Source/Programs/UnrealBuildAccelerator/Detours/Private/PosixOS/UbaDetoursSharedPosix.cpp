@@ -875,25 +875,6 @@ namespace uba
 			for (const char* p = plusIndex + 1; *p >= '0' && *p <= '9'; ++p)
 				comIdOffset = comIdOffset * 10u + (u32)(*p - '0');
 
-			// Inline build of "/uba_<hex_uid>" matching AppendPrefixAndValue (2 hex/byte, stops at 0).
-			char comIdName[64];
-			{
-				const char prefix[] = "/uba_";
-				const char hexChars[] = "0123456789abcdef";
-				u32 idx = 0;
-				for (u32 k = 0; k < sizeof(prefix) - 1; ++k)
-					comIdName[idx++] = prefix[k];
-				u64 v = comIdUid;
-				for (int i = 0; i < 8; ++i)
-				{
-					comIdName[idx++] = hexChars[(v >> 4) & 0xf];
-					comIdName[idx++] = hexChars[v & 0xf];
-					v = v >> 8;
-					if (v == 0)
-						break;
-				}
-				comIdName[idx] = 0;
-			}
 			u8* rptr = FileMapping_MapFromHost(FileMappingHandle::FromU64(comIdUid), CommunicationMemSize, comIdOffset, true, TC("ComHandle"));
 			if (!rptr)
 			{

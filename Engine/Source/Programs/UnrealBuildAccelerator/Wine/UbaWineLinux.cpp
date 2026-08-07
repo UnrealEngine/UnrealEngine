@@ -122,7 +122,6 @@ int UnixKillTcpHogs(unsigned short port)
 #define UBA_ASSERT(...)
 #define UBA_ASSERTF(...)
 #define UBA_FM_STRING_TYPE wchar_t
-#define UBA_USE_MEMFD 0 // Disabled because issues with distros/containers not having ptrace allowed
 
 #include "../Core/Public/UbaFileHandle.h"
 #include "../Core/Public/UbaFileMappingHandle.h"
@@ -131,15 +130,17 @@ int UnixKillTcpHogs(unsigned short port)
 
 namespace uba
 {
-	class Logger { public: void Logf(...) {}
+	class Logger
+	{
+	public:
 		void Info(const char* fmt, ...) { fputs("UbaWine - ", stderr); va_list a; va_start(a, fmt); vfprintf(stderr, fmt, a); va_end(a); fputc('\n', stderr); fflush(stderr); }
-		bool Warning(...) { return false; } bool Error(...) { return false; } };
+		bool Warning(const char* fmt, ...) { fputs("UbaWine - WARNING - ", stderr); va_list a; va_start(a, fmt); vfprintf(stderr, fmt, a); va_end(a); fputc('\n', stderr); fflush(stderr); return false; }
+		bool Error(const char* fmt, ...) { fputs("UbaWine - ERROR - ", stderr); va_list a; va_start(a, fmt); vfprintf(stderr, fmt, a); va_end(a); fputc('\n', stderr); fflush(stderr); return false; }
+	};
 	template<typename Type> using Atomic = std::atomic<Type>;
-	thread_local int t_lastError; // shm_open path (UBA_USE_MEMFD 0) captures mmap errno via Set/GetLastError
+	thread_local int t_lastError;
 	void SetLastError(int err) { t_lastError = err; }
 	int GetLastError() { return t_lastError; }
-	enum LogEntryType : u8 { LogEntryType_Error = 0, LogEntryType_Warning = 1, };
-	void FatalError(u32 code, const tchar* format, ...) { _exit(code); }
 
 	#include "../Core/Public/UbaFileMapping.inl"
 

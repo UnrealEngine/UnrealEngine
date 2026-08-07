@@ -24,7 +24,6 @@ namespace uba
 		u64 internal = 0; // HANDLE on windows, uid or tagged (pid,fd) on posix
 
 		int shmFd = -1; // Unused on windows
-		int lockFd = -1; // Unused on windows
 	};
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////

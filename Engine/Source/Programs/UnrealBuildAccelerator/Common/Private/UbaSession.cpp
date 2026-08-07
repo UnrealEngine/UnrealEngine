@@ -2754,16 +2754,6 @@ namespace uba
 
 		AddEnvironmentVariableNoLock(TCV("UBA_DETOURED"), TCV("1"));
 
-		// ResolveBacking's setenv doesn't reach children (this base env is a snapshot sent to helpers, and
-		// wine has a separate native environ), so inject the backing choice explicitly.
-		if (g_fileMappingBackingEnv[0])
-			if (const char* eq = strchr(g_fileMappingBackingEnv, '='))
-			{
-				StringBuffer<64> name; name.Append(g_fileMappingBackingEnv, u32(eq - g_fileMappingBackingEnv));
-				StringBuffer<512> value; value.Append(eq + 1);
-				AddEnvironmentVariableNoLock(name, value);
-			}
-
 		// io_uring calls not detoured right now
 		AddEnvironmentVariableNoLock(TCV("UV_USE_IO_URING"), TCV("0"));
 

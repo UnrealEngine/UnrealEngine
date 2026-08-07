@@ -3,6 +3,9 @@
 #pragma once
 
 #include "UbaFileMappingHandle.h"
+#if !PLATFORM_WINDOWS
+#include <sys/mman.h> // PROT_READ/WRITE
+#endif
 
 namespace uba
 {
@@ -24,12 +27,6 @@ namespace uba
 	inline constexpr u32 SEC_RESERVE = 0x04000000;
 	inline constexpr u32 PAGE_READONLY = PROT_READ;
 	inline constexpr u32 PAGE_READWRITE = PROT_READ | PROT_WRITE;
-
-#if PLATFORM_MAC
-	inline constexpr u32 SHM_MAX_FILENAME = PSHMNAMLEN;
-#else
-	inline constexpr u32 SHM_MAX_FILENAME = 38;
-#endif
 #endif
 
 	// LazyCopyOnWrite: like CopyOnWrite but on Windows the view is mapped read-only so it does
@@ -56,9 +53,9 @@ namespace uba
 	u8* FileMapping_MapFromHost(FileMappingHandle handle, u64 size, u64 offset, bool writable, const char* hint);
 	u8* FileMapping_MapFromHost2(FileMappingHandle handle, u64 size, u64 offset, MemoryMapType mapType, void* targetAddress, const char* hint);
 
-	// Pick memfd/shm/disk backing once before any mapping is created (Linux). outEnv gets the env var to inject into children.
+	// Pick the anonymous mapping backing (memfd/disk) once before any mapping is created, and start the
+	// SCM_RIGHTS fd server other processes fetch mapping fds through (posix). outEnv is legacy, left empty.
 	bool FileMapping_ResolveBacking(Logger& logger, const fmchar* preferredDir, u64 shmFloorBytes, char* outEnv = nullptr, int outEnvCap = 0);
-	extern char g_fileMappingBackingEnv[512]; // ResolveBacking's choice; the session injects it into children
 
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
