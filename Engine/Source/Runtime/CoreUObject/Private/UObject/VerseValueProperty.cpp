@@ -69,8 +69,35 @@ FVRestValueProperty::~FVRestValueProperty()
 	}
 }
 
+void FVRestValueProperty::Serialize(FArchive& Ar)
+{
+	Super::Serialize(Ar);
+
+	Verse::VCell* ScratchType = nullptr;
+	if (Type)
+	{
+		ScratchType = &Type.Get().StaticCast<Verse::VType>();
+	}
+
+	Ar << ScratchType;
+
+	if (Ar.IsLoading() || Ar.IsModifyingWeakAndStrongReferences())
+	{
+		if (ScratchType)
+		{
+			Verse::FRunningContext Context = Verse::FRunningContextPromise{};
+			Type.Set(Context, ScratchType->StaticCast<Verse::VType>());
+		}
+		else
+		{
+			Type.Reset();
+		}
+	}
+}
+
 void FVRestValueProperty::AddReferencedObjects(FReferenceCollector& Collector)
 {
+	Super::AddReferencedObjects(Collector);
 	Collector.AddReferencedVerseValue(Type);
 }
 

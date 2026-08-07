@@ -204,10 +204,17 @@ public:
 #endif
 
 	COREUOBJECT_API virtual ~FVRestValueProperty();
+
+	// UObject interface
+	COREUOBJECT_API virtual void Serialize(FArchive& Ar) override;
 	COREUOBJECT_API virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
+	// End of UObject interface
+
+	// UField interface
 	COREUOBJECT_API virtual void AddCppProperty(FProperty* Property) override;
 	COREUOBJECT_API virtual FField* GetInnerFieldByName(const FName& InName) override;
 	COREUOBJECT_API virtual void GetInnerFields(TArray<FField*>& OutFields) override;
+	// End of UField interface
 
 	// Defined in VVMNativeConverter.h
 	// TODO(SOL-9134): Consider moving this to FVerseValue so consumers don't need to care about FVRestValueProperty.
