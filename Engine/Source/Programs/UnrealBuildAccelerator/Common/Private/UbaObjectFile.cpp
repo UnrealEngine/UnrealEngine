@@ -14,7 +14,7 @@
 
 namespace uba
 {
-	u8 SymbolFileVersion = 3; // v3: added explicit-exports section (verbatim COFF /EXPORT: names + isData)
+	u8 SymbolFileVersion = 4; // v4: data exports carry st_size + alignment (ELF copy relocations need both)
 
 	ObjectFile* ObjectFile::OpenAndParse(Logger& logger, ObjectFileParseMode parseMode, const tchar* filename)
 	{
@@ -179,7 +179,9 @@ namespace uba
 
 		if (verbose)
 		{
-			// Write all exports
+			// No size/alignment here even at v4: the reader keys this list on the last comma in the line, so extra
+			// comma-separated fields would land inside the key. Verbose is a UBA_DEBUG-only dump that already drops
+			// the symbol name, and merged-modules links resolve names from the import side regardless.
 			for (auto& kv : m_exports)
 			{
 				write(kv.second.symbol.c_str(), kv.second.symbol.size());
@@ -192,12 +194,12 @@ namespace uba
 		else
 		{
 			// Sort exports based on stringkey
-			struct SortedExport { const StringKey* key; u8 isData; };
+			struct SortedExport { const StringKey* key; u8 isData; u64 size; u32 alignment; };
 			Vector<SortedExport> sortedExports;
 			sortedExports.resize(m_exports.size());
 			u32 i = 0;
 			for (auto& kv : m_exports)
-				sortedExports[i++] = { &kv.first, kv.second.isData };
+				sortedExports[i++] = { &kv.first, kv.second.isData, kv.second.size, kv.second.alignment };
 			std::sort(sortedExports.begin(), sortedExports.end(), [](const SortedExport& a, const SortedExport& b) { return *a.key < *b.key; });
 
 			// Write all exports
@@ -207,6 +209,14 @@ namespace uba
 			{
 				write(e.key, sizeof(StringKey));
 				write(&e.isData, 1);
+
+				// Data only - functions resolve through the PLT and are never copy-relocated, so paying 12 bytes on
+				// the (far more numerous) function exports would bloat every .exi for nothing.
+				if (version >= 4 && e.isData)
+				{
+					write(&e.size, sizeof(e.size));
+					write(&e.alignment, sizeof(e.alignment));
+				}
 			}
 		}
 
@@ -230,6 +240,11 @@ namespace uba
 				write(&len, sizeof(len));
 				write(name.data(), len);
 				write(&kv->second.isData, 1);
+				if (version >= 4 && kv->second.isData)
+				{
+					write(&kv->second.size, sizeof(kv->second.size));
+					write(&kv->second.alignment, sizeof(kv->second.alignment));
+				}
 			}
 		}
 		return true;
@@ -379,6 +394,13 @@ namespace uba
 				++readPos;
 				ExportInfo info;
 				info.isData = isData;
+				if (version >= 4 && isData)
+				{
+					info.size = *(u64*)readPos;
+					readPos += sizeof(u64);
+					info.alignment = *(u32*)readPos;
+					readPos += sizeof(u32);
+				}
 				exports.emplace(key, info);
 			}
 		}
@@ -400,6 +422,13 @@ namespace uba
 				ExportInfo info;
 				info.symbol.assign(name, len);
 				info.isData = isData;
+				if (version >= 4 && isData)
+				{
+					info.size = *(u64*)readPos;
+					readPos += sizeof(u64);
+					info.alignment = *(u32*)readPos;
+					readPos += sizeof(u32);
+				}
 				explicitExports.emplace(ToStringKeyRaw(name, len), std::move(info));
 			}
 		}

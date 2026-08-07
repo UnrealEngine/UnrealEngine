@@ -4125,7 +4125,10 @@ namespace uba
 		#if UBA_DEBUG
 		verbose = true;
 		#endif
-		u8 exiVersion = process.m_extractExportsVersion ? process.m_extractExportsVersion : SymbolFileVersion;
+		// Clamp to what this binary can actually write: an agent older than the host would otherwise stamp the
+		// requested version onto a body it wrote in an older layout, and the host's reader would misparse it.
+		u8 requestedExiVersion = process.m_extractExportsVersion ? process.m_extractExportsVersion : SymbolFileVersion;
+		u8 exiVersion = requestedExiVersion > SymbolFileVersion ? SymbolFileVersion : requestedExiVersion;
 		MemoryBlock memoryBlock(TC("ExtractSymbols"), 64*1024*1024); // Seen files that are over 32mb when verbose = true
 		if (!objectFile->WriteImportsAndExports(m_logger, memoryBlock, verbose, exiVersion))
 			return false;
