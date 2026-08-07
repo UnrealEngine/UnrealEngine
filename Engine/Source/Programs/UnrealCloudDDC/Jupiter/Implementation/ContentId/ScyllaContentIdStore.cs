@@ -118,7 +118,7 @@ namespace Jupiter.Implementation
 						executionProfile = DefaultProfile;
 						continue;
 					}
-					catch (Exception e) when (e is QueryExecutionException or TimeoutException)
+					catch (Exception e) when (e is QueryExecutionException or TimeoutException or NoHostAvailableException)
 					{
 						// Other communication issues occurred
 						throw new RemoteServiceException("Error communicating with Scylla", e);
@@ -155,7 +155,7 @@ namespace Jupiter.Implementation
 					// lower content_weight means its a better candidate to resolve to
 					resolvedContentIds = await _mapper.FetchAsync<ScyllaContentId>("WHERE content_id = ? ORDER BY content_weight ASC", new ScyllaBlobIdentifier(contentId));
 				}
-				catch (Exception e) when (e is QueryExecutionException or TimeoutException)
+				catch (Exception e) when (e is QueryExecutionException or TimeoutException or NoHostAvailableException)
 				{
 					throw new RemoteServiceException("Error communicating with Scylla", e);
 				}
@@ -178,7 +178,7 @@ namespace Jupiter.Implementation
 					// lower content_weight means its a better candidate to resolve to
 					resolvedContentIds = await _mapper.FetchAsync<CassandraContentId>("WHERE content_id = ? ORDER BY content_weight ASC", contentId.HashData);
 				}
-				catch (Exception e) when (e is QueryExecutionException or TimeoutException)
+				catch (Exception e) when (e is QueryExecutionException or TimeoutException or NoHostAvailableException)
 				{
 					throw new RemoteServiceException("Error communicating with Scylla", e);
 				}
@@ -212,7 +212,7 @@ namespace Jupiter.Implementation
 					await _mapper.UpdateAsync<CassandraContentId>("SET chunks = ? WHERE content_id = ? AND content_weight = ?", blobIdentifiers.Select(id => id.HashData).ToArray(), contentId.HashData, contentWeight);
 				}
 			}
-			catch (Exception e) when (e is QueryExecutionException or TimeoutException)
+			catch (Exception e) when (e is QueryExecutionException or TimeoutException or NoHostAvailableException)
 			{
 				throw new RemoteServiceException("Error communicating with Scylla", e);
 			}
