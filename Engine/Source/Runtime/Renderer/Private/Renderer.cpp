@@ -441,6 +441,18 @@ TRDGUniformBufferRef<FInstanceCullingGlobalUniforms> FRendererModule::CreateSing
 	return GraphBuilder.CreateUniformBuffer(InstanceCullingGlobalUniforms);
 }
 
+FInstanceCullingDrawParams FRendererModule::CreateSinglePrimitiveInstanceCullingDrawParams(FRDGBuilder& GraphBuilder, FStaticShaderPlatform ShaderPlatform, ERHIFeatureLevel::Type FeatureLevel, FMeshBatch& MeshBatch)
+{
+	FInstanceCullingDrawParams InstanceCullingDrawParams;
+	FInstanceCullingResult InstanceCullingResult;
+	InstanceCullingResult.Parameters.InstanceCulling = CreateSinglePrimitiveInstanceCullingUniformBuffer(GraphBuilder, ShaderPlatform, MeshBatch);
+	InstanceCullingResult.Parameters.Scene = CreateSinglePrimitiveSceneUniformBuffer(GraphBuilder, FeatureLevel, MeshBatch)->GetBuffer(GraphBuilder);
+	InstanceCullingResult.GetDrawParameters(InstanceCullingDrawParams);
+
+	InstanceCullingDrawParams.InstanceIdOffsetBuffer = GSystemTextures.GetDefaultBuffer(GraphBuilder, 4u, 0u);
+	return InstanceCullingDrawParams;
+}
+
 static float GetEmissiveMaxValueForPixelFormat(EPixelFormat PixelFormat)
 {
 	switch (PixelFormat)

@@ -55,6 +55,7 @@ class IStateStreamManager;
 class ISceneRenderBuilder;
 class FPrimitiveSceneProxy;
 class FInstanceCullingGlobalUniforms;
+class FInstanceCullingDrawParams;
 
 namespace Nanite
 {
@@ -284,6 +285,10 @@ public:
 	
 	/** Create a FInstanceCullingGlobalUniforms uniform buffer containing representation for a single primitive. */
 	virtual TRDGUniformBufferRef<FInstanceCullingGlobalUniforms> CreateSinglePrimitiveInstanceCullingUniformBuffer(FRDGBuilder& GraphBuilder, FStaticShaderPlatform ShaderPlatform, FMeshBatch& Mesh) = 0;
+
+
+	/* Create a full initialized FInstanceCullingDrawParams for rendering a single primitive*/
+	virtual FInstanceCullingDrawParams CreateSinglePrimitiveInstanceCullingDrawParams(FRDGBuilder& GraphBuilder, FStaticShaderPlatform ShaderPlatform, ERHIFeatureLevel::Type FeatureLevel, FMeshBatch& MeshBatch) = 0;
 
 	/** Draws a tile mesh element with the specified view. */
 	virtual void DrawTileMesh(FCanvasRenderContext& RenderContext, struct FMeshPassProcessorRenderState& DrawRenderState, const FSceneView& View, FMeshBatch& Mesh, bool bIsHitTesting, const class FHitProxyId& HitProxyId, bool bUse128bitRT = false) = 0;
