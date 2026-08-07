@@ -99,7 +99,8 @@ void UE::Geometry::AppendWarning(TArray<FGeometryScriptDebugMessage>* DebugMessa
 
 void FGeometryScriptSphereCovering::Reset()
 {
-	if (Spheres.IsValid() == false)
+	// Only reuse the covering when nothing else references it, so copies of this struct keep their data
+	if (Spheres.IsUnique() == false)
 	{
 		Spheres = MakeShared<UE::Geometry::FSphereCovering>();
 	}
@@ -109,7 +110,8 @@ void FGeometryScriptSphereCovering::Reset()
 
 void FGeometryScriptGeneralPolygonList::Reset(int32 Num)
 {
-	if (!Polygons.IsValid())
+	// Only reuse the array when nothing else references it, so copies of this struct keep their data
+	if (Polygons.IsUnique() == false)
 	{
 		Polygons = MakeShared<TArray<UE::Geometry::FGeneralPolygon2d>>();
 	}

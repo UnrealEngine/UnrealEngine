@@ -68,15 +68,13 @@ FGeometryScriptPolyPath UGeometryScriptLibrary_PolyPathFunctions::FlattenTo2DOnA
 	if (PolyPath.Path.IsValid())
 	{
 		ToReturn.bClosedLoop = PolyPath.bClosedLoop;
-		ToReturn.Path = PolyPath.Path;
 
 		int32 Keep0 = int32(DropAxis == EGeometryScriptAxis::X);
 		int32 Keep1 = 1 + int32(DropAxis != EGeometryScriptAxis::Z);
-		for (FVector& V : *ToReturn.Path)
+		ToReturn.Path->Reserve(PolyPath.Path->Num());
+		for (const FVector& V : *PolyPath.Path)
 		{
-			V[0] = V[Keep0];
-			V[1] = V[Keep1];
-			V.Z = 0;
+			ToReturn.Path->Emplace(V[Keep0], V[Keep1], 0.0);
 		}
 	}
 	return ToReturn;

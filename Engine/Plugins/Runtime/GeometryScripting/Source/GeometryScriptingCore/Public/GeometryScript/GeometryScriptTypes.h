@@ -345,7 +345,8 @@ public:
 
 	void Reset(EGeometryScriptIndexType TargetIndexType, int32 Num = 0)
 	{
-		if (List.IsValid() == false)
+		// Only reuse the array when nothing else references it, so copies of this struct keep their data
+		if (List.IsUnique() == false)
 		{
 			List = MakeShared<TArray<int>>();
 		}
@@ -388,7 +389,8 @@ public:
 
 	void Reset(int32 Num = 0)
 	{
-		if (List.IsValid() == false)
+		// Only reuse the array when nothing else references it, so copies of this struct keep their data
+		if (List.IsUnique() == false)
 		{
 			List = MakeShared<TArray<FIntVector>>();
 		}
@@ -425,7 +427,8 @@ public:
 
 	void Reset(int32 Num = 0)
 	{
-		if (List.IsValid() == false)
+		// Only reuse the array when nothing else references it, so copies of this struct keep their data
+		if (List.IsUnique() == false)
 		{
 			List = MakeShared<TArray<double>>();
 		}
@@ -463,7 +466,8 @@ public:
 
 	void Reset(int32 Num = 0)
 	{
-		if (List.IsValid() == false)
+		// Only reuse the array when nothing else references it, so copies of this struct keep their data
+		if (List.IsUnique() == false)
 		{
 			List = MakeShared<TArray<FVector>>();
 		}
@@ -500,7 +504,8 @@ public:
 
 	void Reset(int32 Num = 0)
 	{
-		if (List.IsValid() == false)
+		// Only reuse the array when nothing else references it, so copies of this struct keep their data
+		if (List.IsUnique() == false)
 		{
 			List = MakeShared<TArray<FVector2D>>();
 		}
@@ -538,7 +543,8 @@ public:
 
 	void Reset(int32 Num = 0)
 	{
-		if (List.IsValid() == false)
+		// Only reuse the array when nothing else references it, so copies of this struct keep their data
+		if (List.IsUnique() == false)
 		{
 			List = MakeShared<TArray<FLinearColor>>();
 		}
@@ -578,7 +584,8 @@ public:
 
 	void Reset(int32 Num = 0)
 	{
-		if (!Path.IsValid())
+		// Only reuse the array when nothing else references it, so copies of this struct keep their data
+		if (Path.IsUnique() == false)
 		{
 			Path = MakeShared<TArray<FVector>>();
 		}
@@ -615,7 +622,8 @@ public:
 
 	void Reset(int32 Num = 0)
 	{
-		if (Vertices.IsValid() == false)
+		// Only reuse the array when nothing else references it, so copies of this struct keep their data
+		if (Vertices.IsUnique() == false)
 		{
 			Vertices = MakeShared<TArray<FVector2D>>();
 		}
