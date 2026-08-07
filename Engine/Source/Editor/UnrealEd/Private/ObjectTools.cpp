@@ -5637,6 +5637,18 @@ namespace ThumbnailTools
 	{
 		TPromise<FObjectThumbnail> Promise;   // must stay first: the aliased pointer targets it
 		std::atomic<bool> bPollInFlight{ false };
+		std::atomic<bool> bValueSet{ false };
+
+		~FThumbnailReadbackState()
+		{
+			// A TPromise must be fulfilled before it's destroyed. If the owning thumbnail was destroyed
+			// before the readback finished, no poll ever set the value; complete it empty so ~TPromise()
+			// doesn't assert on a broken promise.
+			if (!bValueSet.load())
+			{
+				Promise.SetValue(FObjectThumbnail());
+			}
+		}
 	};
 
 	static FThumbnailReadbackState& GetReadbackState(const TSharedPtr<TPromise<FObjectThumbnail>>& AliasedPromise)
@@ -5729,6 +5741,8 @@ namespace ThumbnailTools
 			TextureReadback->Unlock();
 
 			// Leave bPollInFlight set: the promise is now fulfilled, so no further poll commands run.
+			// Mark set first so the state's destructor won't re-fulfill it.
+			GetReadbackState(ObjectThumbnailPromise).bValueSet.store(true);
 			ObjectThumbnailPromise->SetValue(MoveTemp(ObjectThumbnail));
 		});
 	}
