@@ -19,7 +19,8 @@
 		{
 			"Name" : "ImgMedia",
 			"Type" : "RuntimeNoCommandlet",
-			"LoadingPhase" : "Default"
+			"LoadingPhase" : "Default",
+			"TargetDenyList" : [ "Server" ]
 		},
 		{
 			"Name" : "ImgMediaEditor",
@@ -29,7 +30,8 @@
 		{
 			"Name": "ImgMediaEngine",
 			"Type": "RuntimeNoCommandlet",
-			"LoadingPhase": "PreDefault"
+			"LoadingPhase": "PreDefault",
+			"TargetDenyList" : [ "Server" ]
 		},
 		{
 			"Name" : "ImgMediaFactory",
@@ -39,19 +41,22 @@
 		{
 			"Name" : "ImgMediaFactory",
 			"Type" : "RuntimeNoCommandlet",
-			"LoadingPhase" : "PostEngineInit"
+			"LoadingPhase" : "PostEngineInit",
+			"TargetDenyList" : [ "Server" ]
 		},
 		{
 			"Name" : "OpenExrWrapper",
 			"Type" : "RuntimeNoCommandlet",
 			"LoadingPhase" : "PostEngineInit",
-			"PlatformAllowList" : [ "Mac", "Win64" ]
+			"PlatformAllowList" : [ "Mac", "Win64" ],
+			"TargetDenyList" : [ "Server" ]
 		},
 		{
 			"Name" : "ExrReaderGpu",
 			"Type" : "Runtime",
 			"LoadingPhase" : "PostConfigInit",
-			"PlatformAllowList" : [ "Win64" ]
+			"PlatformAllowList" : [ "Win64" ],
+			"TargetDenyList" : [ "Server" ]
 		}
 	],
 	"Plugins":
