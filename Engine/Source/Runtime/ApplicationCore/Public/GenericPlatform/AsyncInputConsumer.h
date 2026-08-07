@@ -78,6 +78,16 @@ protected:
 	APPLICATIONCORE_API virtual const TCHAR* GetConsumerName() const;
 
 	/**
+	 * Release the drain-thread claim so the NEXT ProcessQueuedEvents/DiscardQueuedEvents call may
+	 * run on a different thread. For consumers whose drains are externally serialized but not
+	 * thread-pinned - e.g. a Chaos sim-step callback, which may execute on a different worker
+	 * thread each step. The caller owns the serialization guarantee: two drains must never
+	 * overlap, and the previous drain must happen-before this call (concurrent Dequeue on the
+	 * MPSC queue is still undefined behavior; this only relaxes WHICH single thread drains).
+	 */
+	APPLICATIONCORE_API void ResetConsumerThreadClaim();
+
+	/**
 	 * When true, ProcessQueuedEvents coalesces controller analog-axis samples: for each
 	 * (axis key, device) it dispatches only the LAST FInputEventControllerAnalog drained this
 	 * call and drops the earlier ones. Everything else (buttons, mouse, touch, …) still dispatches

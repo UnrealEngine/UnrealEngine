@@ -33,6 +33,14 @@ void FAsyncInputConsumer::ClaimConsumerThread()
 	}
 }
 
+void FAsyncInputConsumer::ResetConsumerThreadClaim()
+{
+	// Release-store so the claiming CAS in the next drain (potentially on another thread)
+	// synchronizes-with everything the previous drain wrote. The caller guarantees no drain is
+	// in flight when this is called - see the header contract.
+	ConsumerThreadId.store(0, std::memory_order_release);
+}
+
 void FAsyncInputConsumer::DiscardQueuedEvents()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*FString::Printf(TEXT("%s::DiscardQueuedEvents"), GetConsumerName()));
