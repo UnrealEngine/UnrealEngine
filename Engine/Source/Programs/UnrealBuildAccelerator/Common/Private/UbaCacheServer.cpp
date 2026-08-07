@@ -858,8 +858,40 @@ namespace uba
 			return false;
 		}
 
-		// Inputs whose cas exists in casdb hold a ref too. Record exactly which offsets took a ref so release stays symmetric
-		StackBinaryWriter<256*1024> refWriter;
+		// Validate the entry's shared ranges up front and compute the exact ref output size. Ranges must be
+		// monotonic, non-overlapping and inside the shared offsets the entry was built against; anything else is a
+		// corrupt entry that must be dropped (and an unvalidated range sum could demand an absurd allocation below)
+		u64 refWorstCase = entry.extraInputCasKeyOffsets.size();
+		{
+			BinaryReader r(entry.sharedInputCasKeyOffsetRanges);
+			u64 prevEnd = 0;
+			u64 sharedInputCasKeyOffsetsSize = cacheEntries.sharedInputCasKeyOffsets.size();
+			while (r.GetLeft())
+			{
+				u64 begin = r.Read7BitEncoded();
+				u64 end = r.Read7BitEncoded();
+				if (begin < prevEnd || begin > end || end > sharedInputCasKeyOffsetsSize)
+				{
+					m_logger.Error(TC("Client %u cache entry dropped because its shared input offset ranges are corrupt (%llu-%llu, prev end %llu, shared size %llu)"), clientId, (unsigned long long)begin, (unsigned long long)end, (unsigned long long)prevEnd, (unsigned long long)cacheEntries.sharedInputCasKeyOffsets.size());
+					Vector<CasKey> zeroRefKeys;
+					for (u32 takenOffset : takenOutputs)
+					{
+						CasKey takenKey = GetNormalizedCasKey(bucket, takenOffset);
+						if (m_storage.ReleaseCacheRef(takenKey))
+							zeroRefKeys.push_back(takenKey);
+					}
+					QueueCasDrops(zeroRefKeys);
+					return false;
+				}
+				refWorstCase += end - begin;
+				prevEnd = end;
+			}
+		}
+
+		// Inputs whose cas exists in casdb hold a ref too. Record exactly which offsets took a ref so release stays
+		// symmetric. Offsets are re-emitted with the same encoding they arrive with, so refWorstCase is exact - and
+		// multiple mb for a big link entry, far beyond any stack buffer (BinaryWriter bounds checks compile out in shipping)
+		StackBinaryWriterWithOverflow<256*1024> refWriter(refWorstCase);
 		auto refInputOffset = [&](u32 casKeyOffset)
 			{
 				if (m_storage.AddCacheRef(GetNormalizedCasKey(bucket, casKeyOffset)))
@@ -875,24 +907,6 @@ namespace uba
 		{
 			u64 begin = rangeReader.Read7BitEncoded();
 			u64 end = rangeReader.Read7BitEncoded();
-			if (begin > end || end > cacheEntries.sharedInputCasKeyOffsets.size()) // entry's ranges don't match the shared offsets it was built against; drop instead of reading out of bounds
-			{
-				m_logger.Error(TC("Client %u cache entry dropped because its shared input offsets are out of range (%llu > %llu)"), clientId, (unsigned long long)end, (unsigned long long)cacheEntries.sharedInputCasKeyOffsets.size());
-				Vector<CasKey> zeroRefKeys;
-				auto releaseTaken = [&](u32 takenOffset)
-					{
-						CasKey takenKey = GetNormalizedCasKey(bucket, takenOffset);
-						if (m_storage.ReleaseCacheRef(takenKey))
-							zeroRefKeys.push_back(takenKey);
-					};
-				for (u32 takenOffset : takenOutputs)
-					releaseTaken(takenOffset);
-				BinaryReader takenInputsReader(refWriter.GetData(), 0, refWriter.GetPosition());
-				while (takenInputsReader.GetLeft())
-					releaseTaken(u32(takenInputsReader.Read7BitEncoded()));
-				QueueCasDrops(zeroRefKeys);
-				return false;
-			}
 			BinaryReader inputReader(cacheEntries.sharedInputCasKeyOffsets.data(), begin, end);
 			while (inputReader.GetLeft())
 				refInputOffset(u32(inputReader.Read7BitEncoded()));
