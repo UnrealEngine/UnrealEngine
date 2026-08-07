@@ -482,10 +482,10 @@ namespace UE::UAF
 
 	protected:
 		// Rotation part, a quaternion
-		RegisterType Rotation;
+		TPersistentVectorRegisterType<T> Rotation;
 
 		// Packed translation (XYZ) + scale (W)
-		RegisterType TranslationScale;
+		TPersistentVectorRegisterType<T> TranslationScale;
 	};
 
 	//////////////////////////////////////////////////////////////////////////
@@ -1442,7 +1442,7 @@ namespace UE::UAF
 		const RegisterType VWeightB = VectorSetFloat1(WeightB);
 
 		Rotation = VectorNormalizeQuaternion(VectorLerpQuat(InputA.Rotation, InputB.Rotation, VWeightB));
-		TranslationScale = FMath::Lerp(InputA.TranslationScale, InputB.TranslationScale, VWeightB);
+		TranslationScale = FMath::Lerp<RegisterType>(InputA.TranslationScale, InputB.TranslationScale, VWeightB);
 	}
 
 	template<typename T>

@@ -94,6 +94,11 @@ namespace UE::UAF
 		// We align our values to 16 bytes
 		static constexpr uint32 DEFAULT_VALUE_ALIGNMENT = 16;
 
+		static_assert(alignof(TVQSTransform<float>) == DEFAULT_VALUE_ALIGNMENT, "Transform type must be 16-byte aligned.");
+		static_assert(alignof(TVQSTransform<double>) == DEFAULT_VALUE_ALIGNMENT, "Transform type must be 16-byte aligned.");
+		static_assert(alignof(TVQVTransform<float>) == DEFAULT_VALUE_ALIGNMENT, "Transform type must be 16-byte aligned.");
+		static_assert(alignof(TVQVTransform<double>) == DEFAULT_VALUE_ALIGNMENT, "Transform type must be 16-byte aligned.");
+
 		using FTransformGetterFun = FBoneTransformAnimationAttribute(*)(const TBoundValueMap<FBoneTransformAnimationAttribute>& BoneTransforms, FAttributeSetIndex Index);
 		using FTransformSetterFun = void(*)(TBoundValueMap<FBoneTransformAnimationAttribute>& BoneTransforms, FAttributeSetIndex Index, const FBoneTransformAnimationAttribute& Transform);
 		using FFillTransformsWithValueFun = void(*)(TBoundValueMap<FBoneTransformAnimationAttribute>& BoneTransforms, const FBoneTransformAnimationAttribute& Transform);
