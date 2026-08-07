@@ -3347,9 +3347,7 @@ namespace UE::Geometry::MedialAxis
 				}
 				for (const TPair<int32, FLinkCandidate>& Link : BestLinks)
 				{
-					MedialForest.Union(Link.Value.Edge.A, Link.Value.Edge.B);
-					KeptNbrs[Link.Value.Edge.A].Add(Link.Value.Edge.B);
-					KeptNbrs[Link.Value.Edge.B].Add(Link.Value.Edge.A);
+					TryAddTreeEdge(Link.Value.Edge.A, Link.Value.Edge.B);
 				}
 			}
 		}
