@@ -43,6 +43,77 @@ namespace uba
 		}();
 	u32				DefaultWorkerCount = []() { return GetLogicalProcessorCount() + 4; }();
 
+	// Wraps the log writer chain and keeps the last N warnings/errors in memory for the web ui (/api/errors)
+	class LogHistoryWriter : public LogWriter
+	{
+	public:
+		LogHistoryWriter(LogWriter& inner) : m_inner(inner) {}
+
+		virtual void BeginScope() override { m_inner.BeginScope(); }
+		virtual void EndScope() override { m_inner.EndScope(); }
+
+		virtual void Log(LogEntryType type, const tchar* str, u32 strLen, const tchar* prefix = nullptr, u32 prefixLen = 0) override
+		{
+			m_inner.Log(type, str, strLen, prefix, prefixLen);
+			if (type > LogEntryType_Warning)
+				return;
+			StringBuffer<512> buf;
+			if (prefix && prefixLen)
+				buf.Append(prefix, Min(u64(prefixLen), u64(64))).Append(TCV(" - "));
+			buf.Append(str, Min(u64(strLen), u64(480 - buf.count)));
+			char utf8[sizeof(Entry::text)];
+			if (!buf.Parse(utf8, sizeof_array(utf8)))
+				utf8[0] = 0;
+			SCOPED_FUTEX(m_lock, lock);
+			Entry& e = m_entries[m_count++ % HistorySize];
+			e.time = GetTime();
+			e.isError = type == LogEntryType_Error;
+			memcpy(e.text, utf8, strlen(utf8) + 1);
+		}
+
+		void WriteJson(Vector<char>& out, u32 maxCount)
+		{
+			auto append = [&](const char* s) { out.insert(out.end(), s, s + strlen(s)); };
+			char buf[64];
+			append("{\"errors\":[");
+			u64 now = GetTime();
+			SCOPED_FUTEX(m_lock, lock);
+			u64 count = Min(Min(m_count, u64(HistorySize)), u64(maxCount));
+			for (u64 i = 0; i != count; ++i)
+			{
+				Entry& e = m_entries[(m_count - 1 - i) % HistorySize];
+				snprintf(buf, sizeof(buf), "%s{\"agoMs\":%llu,\"error\":%s,\"text\":\"", i ? "," : "", (unsigned long long)TimeToMs(now - e.time), e.isError ? "true" : "false");
+				append(buf);
+				for (const char* it = e.text; *it; ++it)
+				{
+					char c = *it;
+					if (c == '"' || c == '\\')
+					{
+						out.push_back('\\');
+						out.push_back(c);
+					}
+					else if (u8(c) < 0x20)
+					{
+						snprintf(buf, sizeof(buf), "\\u%04x", u32(u8(c)));
+						append(buf);
+					}
+					else
+						out.push_back(c);
+				}
+				append("\"}");
+			}
+			append("]}");
+		}
+
+	private:
+		static constexpr u32 HistorySize = 100;
+		struct Entry { u64 time = 0; bool isError = false; char text[1536] = { 0 }; };
+		LogWriter& m_inner;
+		Futex m_lock;
+		Entry m_entries[HistorySize];
+		u64 m_count = 0;
+	};
+
 	bool PrintHelp(const tchar* message)
 	{
 		LoggerWithWriter logger(g_consoleLogWriter, TC(""));
@@ -308,7 +379,8 @@ namespace uba
 			}
 		}
 
-		FilteredLogWriter logWriter(g_consoleLogWriter, quiet ? LogEntryType_Info : LogEntryType_Detail);
+		FilteredLogWriter filteredLogWriter(g_consoleLogWriter, quiet ? LogEntryType_Info : LogEntryType_Detail);
+		LogHistoryWriter logWriter(filteredLogWriter); // feeds the web ui warning/error table; forwards everything unchanged
 		LoggerWithWriter logger(logWriter, TC(""));
 
 		g_exitLock->Enter();
@@ -692,7 +764,7 @@ namespace uba
 				settingsUtf8[0] = 0;
 		}
 
-		auto webRequestHandler = [&cacheServer, &storageServer, &logger, settingsUtf8](const char* path, const char* query, HttpServer::Response& response)
+		auto webRequestHandler = [&cacheServer, &storageServer, &logger, &logWriter, settingsUtf8](const char* path, const char* query, HttpServer::Response& response)
 			{
 				auto findCasFile = [&](StringBufferBase& outFile) // tries the key as pasted, then with flipped compression flag
 					{
@@ -762,6 +834,15 @@ namespace uba
 				{
 					response.SetContentType("application/json");
 					response.SetBody(settingsUtf8);
+					return;
+				}
+				if (strcmp(path, "/api/errors") == 0)
+				{
+					u32 maxCount = 100;
+					if (*query)
+						maxCount = Max(1u, Min(100u, u32(strtoul(query, nullptr, 10))));
+					response.SetContentType("application/json");
+					logWriter.WriteJson(response.body, maxCount);
 					return;
 				}
 				if (strcmp(path, "/api/maintenance/run") == 0)

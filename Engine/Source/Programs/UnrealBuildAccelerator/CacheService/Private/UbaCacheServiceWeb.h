@@ -111,12 +111,6 @@ R"UBAHTML(<h2 data-sec="thru">Throughput</h2>
   <canvas id="hitchart"></canvas>
 </div>
 
-<h2 data-sec="rpc">RPC breakdown</h2>
-<table id="rpctable">
-  <thead><tr><th title="Message type as handled by the server">Message</th><th class="num" title="Messages handled since boot">Count</th><th class="num" title="Rate since previous poll">Per second</th></tr></thead>
-  <tbody></tbody>
-</table>
-
 <h2 data-sec="clients">Clients <select id="histcount" class="act" title="How many rows to show. Active clients are always shown; remaining rows fill up with the most recently disconnected"><option value="0">Active only</option><option value="10" selected>Last 10</option><option value="50">Last 50</option><option value="100">Last 100</option><option value="200">Last 200</option></select> <select id="clientsrate" class="act" title="Refresh rate"><option value="1000">1s</option><option value="2000" selected>2s</option><option value="5000">5s</option><option value="10000">10s</option></select> <button id="clientsbulk" class="act" style="display:none">Disconnect/Remove selected</button></h2>
 <table id="clientstable">
   <thead><tr>
@@ -129,6 +123,13 @@ R"UBAHTML(<h2 data-sec="thru">Throughput</h2>
   <tbody></tbody>
 </table>
 <div id="empty">No clients</div>
+
+<h2 data-sec="errors">Warnings &amp; errors <select id="errcount" class="act" title="How many of the most recent warnings/errors to show"><option value="25">Last 25</option><option value="50" selected>Last 50</option><option value="100">Last 100</option></select> <select id="errrate" class="act" title="Refresh rate"><option value="2000">2s</option><option value="5000" selected>5s</option><option value="10000">10s</option><option value="30000">30s</option></select></h2>
+<table id="errtable">
+  <thead><tr><th class="num" title="When the line was logged">When</th><th title="Log level">Type</th><th title="Log line as written to the server log">Message</th></tr></thead>
+  <tbody></tbody>
+</table>
+<div id="errempty">No warnings or errors</div>
 
 <h2 data-sec="maint">Maintenance history <select id="maintcount" class="act"><option value="10">Last 10</option><option value="25">Last 25</option><option value="50">Last 50</option><option value="100">Last 100</option></select> <select id="maintrate" class="act" title="Refresh rate"><option value="1000">1s</option><option value="2000">2s</option><option value="5000">5s</option><option value="10000" selected>10s</option><option value="30000">30s</option></select> <button id="runmaint" class="act">Run maintenance</button> <button id="validatecas" class="act">Validate cas</button> <button id="deletebadcas" class="act" style="display:none">Delete bad cas</button> <button id="downloadcas" class="act">Download cas entry</button> <button id="deletecas" class="act">Delete cas entry</button></h2>
 <table id="mainttable">
@@ -150,6 +151,12 @@ R"UBAHTML(<h2 data-sec="thru">Throughput</h2>
   <tbody></tbody>
 </table>
 <div id="bucketsempty">No buckets</div>
+
+<h2 data-sec="rpc">RPC breakdown</h2>
+<table id="rpctable">
+  <thead><tr><th title="Message type as handled by the server">Message</th><th class="num" title="Messages handled since boot">Count</th><th class="num" title="Rate since previous poll">Per second</th></tr></thead>
+  <tbody></tbody>
+</table>
 
 <h2 data-sec="settings">Settings</h2>
 <table id="settingstable">
@@ -841,6 +848,26 @@ async function pollMaintenance() {
   } catch (e) {}
 }
 $('maintcount').onchange = () => pollMaintenance();
+
+function renderErrors(rows) {
+  const tbody = $('errtable').querySelector('tbody');
+  tbody.innerHTML = '';
+  $('errempty').style.display = rows.length ? 'none' : 'block';
+  for (const r of rows) {
+    const tr = document.createElement('tr');
+    if (r.error) tr.style.color = '#e66';
+    appendCells(tr, [['num', fmtWhen(r.agoMs)], ['', r.error ? 'Error' : 'Warning'], ['', r.text]]);
+    tbody.appendChild(tr);
+  }
+}
+async function pollErrors() {
+  if (!secVisible('errors')) return;
+  try {
+    const j = await (await fetch('/api/errors?' + $('errcount').value)).json();
+    renderErrors(j.errors);
+  } catch (e) {}
+}
+$('errcount').onchange = () => pollErrors();
 $('runmaint').onclick = () => action('/api/maintenance/run', 'Queue maintenance for all buckets? Idle buckets run right away; buckets in use run as soon as their last client disconnects. No clients are disconnected.');
 $('validatecas').onclick = () => action('/api/cas/validate', 'Validate all cas content? Runs in the background on the next poll; clients stay connected. Can take a while on a big cas db. Normalized entries are skipped.');
 $('deletebadcas').onclick = () => action('/api/cas/deletebad', 'Delete the bad cas files found by the last validation? Cache entries referencing them are cleaned up at each bucket\'s next maintenance.');
@@ -899,7 +926,7 @@ tileObserver.observe($('tiles'), { subtree: true, childList: true, characterData
 // Sections collapse by clicking their heading (controls in the heading excluded). Hidden set persists
 // per browser; pollers skip fetching for hidden sections. RPC breakdown, maintenance history and buckets
 // start hidden. RPC server-side collection only happens when the table shows (poll() adds ?rpc)
-const secRefresh = { rpc: () => poll(), clients: () => pollClients(), buckets: () => pollBuckets(), maint: () => pollMaintenance(), thru: () => drawChart(), hit: () => drawHitChart() };
+const secRefresh = { rpc: () => poll(), clients: () => pollClients(), buckets: () => pollBuckets(), maint: () => pollMaintenance(), errors: () => pollErrors(), thru: () => drawChart(), hit: () => drawHitChart() };
 function applySec(h2) {
   const hide = !secVisible(h2.dataset.sec);
   h2.querySelector('.tgl').textContent = hide ? '\u25B8' : '\u25BE'; // right/down triangle
@@ -932,6 +959,7 @@ bindRate('pollrate', poll);
 bindRate('clientsrate', pollClients);
 bindRate('bucketsrate', pollBuckets);
 bindRate('maintrate', pollMaintenance);
+bindRate('errrate', pollErrors);
 pollClients();
 pollBuckets();
 pollMaintenance();
