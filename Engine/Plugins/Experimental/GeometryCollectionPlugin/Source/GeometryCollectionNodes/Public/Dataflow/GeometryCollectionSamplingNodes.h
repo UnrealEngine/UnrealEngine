@@ -9,6 +9,7 @@
 #include "Skeletonization/MeshMedialAxisSampling.h"
 #include "Dataflow/DataflowMedialSkeleton.h"
 #include "Dataflow/DataflowMesh.h"
+#include "Dataflow/DataflowPlane.h"
 #include "Dataflow/DataflowPoints.h"
 
 #include "GeometryCollectionSamplingNodes.generated.h"
@@ -676,6 +677,18 @@ private:
 	UPROPERTY(EditAnywhere, Category = Options, AdvancedDisplay, meta = (DisplayName = "Position Error Weight", DataflowInput, UIMin = .1, ClampMin = .001, ClampMax = 1))
 	float PosErrorWt = .2f;
 
+	// Whether to build the skeleton symmetrically about the Symmetry Plane
+	UPROPERTY(EditAnywhere, Category = Symmetry, meta = (DataflowInput))
+	bool bUseSymmetryPlane = false;
+
+	// Mirror plane to build the skeleton about. Can be computed from the mesh with the FindMeshSymmetryPlane node.
+	UPROPERTY(EditAnywhere, Category = Symmetry, meta = (DataflowInput, EditCondition = "bUseSymmetryPlane"))
+	FDataflowPlane SymmetryPlane;
+
+	// Whether to add symmetric skeleton edges and triangles for symmetric clusters, even if not supported by the source mesh connectivity.
+	UPROPERTY(EditAnywhere, Category = Symmetry, AdvancedDisplay, meta = (DataflowInput, EditCondition = "bUseSymmetryPlane"))
+	bool bSymmetricEdgeClosure = false;
+
 	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
 
 public:
@@ -833,6 +846,10 @@ private:
 	// Position error weight used when re-clustering vertices after thin-triangle edge splits
 	UPROPERTY(EditAnywhere, Category = Options, AdvancedDisplay, meta = (EditCondition = "bSplitThinTriEdges", DataflowInput, ClampMin = 0, ClampMax = 1))
 	float SplitThinTriEdgePosErrorWt = .2f;
+
+	// If true, preserves any usable symmetry stored with the input skeleton. Otherwise, drops any symmetry from the skeleton.
+	UPROPERTY(EditAnywhere, Category = Options, meta = (DataflowInput))
+	bool bPreserveSymmetry = true;
 
 	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
 

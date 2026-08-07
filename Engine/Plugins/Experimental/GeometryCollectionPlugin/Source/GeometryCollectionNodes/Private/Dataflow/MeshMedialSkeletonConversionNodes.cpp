@@ -42,7 +42,8 @@ namespace MeshMedialSkeletonConversionLocals
 		EDataflowMedialSkeletonConversionMergeDisconnectedMethod MergeDisconnectedMethod,
 		EDataflowMedialSkeletonConversionSelectRootMethod SelectRootMethod,
 		const FVector& RootSelectionPoint,
-		const FVector& RootSelectionDirection)
+		const FVector& RootSelectionDirection,
+		bool bAddSymmetricTreeEdges = false)
 	{
 		using namespace UE::Geometry::MedialAxis;
 		switch (EdgeWeightMethod)
@@ -86,6 +87,7 @@ namespace MeshMedialSkeletonConversionLocals
 		}
 		OutOptions.RootSelectionPoint = FVector3d(RootSelectionPoint);
 		OutOptions.RootSelectionDirection = FVector3d(RootSelectionDirection);
+		OutOptions.bAddSymmetricTreeEdges = bAddSymmetricTreeEdges;
 	}
 
 	void SetSkinBindSettings(UE::Geometry::SkinBinding::FBindSettings& OutSettings, EDataflowBindSkeletonMethod BindMethod, float Stiffness, int32 MaxInfluences, int32 VoxelRes)
@@ -371,7 +373,7 @@ void FConvertMedialSkeletonToAnimationSkeletonDataflowNode_v2::Evaluate(UE::Data
 
 		UE::Geometry::MedialAxis::FMedialSkeletonToTreeSkeletonOptions Options;
 		MeshMedialSkeletonConversionLocals::SetSkeletonConversionOptions(Options, EdgeWeightMethod, MergeDisconnectedMethod, SelectRootMethod,
-				GetValue(Context, &RootSelectionPoint), GetValue(Context, &RootSelectionDirection));
+				GetValue(Context, &RootSelectionPoint), GetValue(Context, &RootSelectionDirection), bAddSymmetricTreeEdges);
 		
 		if (GetValue(Context, &bAddCustomAnimationRoot))
 		{
@@ -499,7 +501,7 @@ void FSkinMeshViaMedialSkeleton_v2::Evaluate(UE::Dataflow::FContext& Context, co
 				SkinBinding::FBindMedialSkeletonSettings Settings;
 				Settings.ClusterNeighborSearchRange = GetValue(Context, &ClusterNeighborSearchRange);
 				SetSkeletonConversionOptions(Settings.AnimationSkeletonOptions, EdgeWeightMethod, MergeDisconnectedMethod, SelectRootMethod,
-					GetValue(Context, &RootSelectionPoint), GetValue(Context, &RootSelectionDirection));
+					GetValue(Context, &RootSelectionPoint), GetValue(Context, &RootSelectionDirection), bAddSymmetricTreeEdges);
 				if (GetValue(Context, &bAddCustomAnimationRoot))
 				{
 					Settings.AnimationSkeletonOptions.CustomRootPosition = FVector3d(GetValue(Context, &CustomAnimationRootPosition));

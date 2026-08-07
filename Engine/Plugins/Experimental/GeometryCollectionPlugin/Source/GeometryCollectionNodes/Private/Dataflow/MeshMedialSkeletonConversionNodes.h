@@ -169,6 +169,10 @@ private:
 	UPROPERTY(EditAnywhere, Category = "Options", meta = (DataflowInput, EditCondition = "bAddCustomAnimationRoot"))
 	FVector CustomAnimationRootPosition = FVector::ZeroVector;
 
+	/** If true, add symmetric bone connections (for any known-symmetric bones) to the skeleton even where the medial skeleton has no matching edge. */
+	UPROPERTY(EditAnywhere, Category = "Options")
+	bool bAddSymmetricTreeEdges = false;
+
 	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
 
 
@@ -380,6 +384,10 @@ private:
 	/** The world-space position for the custom root bone. Only used when bAddCustomAnimationRoot is true. */
 	UPROPERTY(EditAnywhere, Category = "Options", meta = (DataflowInput, EditCondition = "bAddCustomAnimationRoot"))
 	FVector CustomAnimationRootPosition = FVector::ZeroVector;
+
+	/** If true, add symmetric bone connections (for any known-symmetric bones) to the skeleton even where the medial skeleton has no matching edge. */
+	UPROPERTY(EditAnywhere, Category = "Options")
+	bool bAddSymmetricTreeEdges = false;
 
 	/** Binding method to use for skin weights */
 	UPROPERTY(EditAnywhere, Category = "Binding")

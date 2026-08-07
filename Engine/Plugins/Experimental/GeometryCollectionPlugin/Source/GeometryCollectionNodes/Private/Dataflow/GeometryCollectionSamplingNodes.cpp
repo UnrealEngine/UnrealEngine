@@ -866,6 +866,9 @@ FMeshMedialSkeletonSamplingDataflowNode_v2::FMeshMedialSkeletonSamplingDataflowN
 	RegisterInputConnection(&bSplitClustersIfEdgesIntersectSurface).SetCanHidePin(true).SetPinIsHidden(true);
 	RegisterInputConnection(&ErrorScaleNearEdgeSurfaceIntersection).SetCanHidePin(true).SetPinIsHidden(true);
 	RegisterInputConnection(&PosErrorWt).SetCanHidePin(true).SetPinIsHidden(true);
+	RegisterInputConnection(&bUseSymmetryPlane).SetCanHidePin(true).SetPinIsHidden(true);
+	RegisterInputConnection(&SymmetryPlane).SetCanHidePin(true).SetPinIsHidden(true);
+	RegisterInputConnection(&bSymmetricEdgeClosure).SetCanHidePin(true).SetPinIsHidden(true);
 
 	RegisterOutputConnection(&MedialSkeleton);
 	RegisterOutputConnection(&MedialSpheres);
@@ -895,7 +898,37 @@ void FMeshMedialSkeletonSamplingDataflowNode_v2::Evaluate(UE::Dataflow::FContext
 				SkelSample.ErrorScaleNearEdgeSurfaceIntersection = GetValue(Context, &ErrorScaleNearEdgeSurfaceIntersection);
 				SkelSample.PosErrorWt = GetValue(Context, &PosErrorWt);
 
+				TOptional<UE::Geometry::FFrame3d> UsePlane;
+				TOptional<UE::Geometry::FExtrinsicPlaneSymmetry> UseSymmetry;
+				if (GetValue(Context, &bUseSymmetryPlane))
+				{
+					const FDataflowPlane InPlane = GetValue(Context, &SymmetryPlane);
+					if (InPlane.GetNormal().IsNearlyZero())
+					{
+						Context.Warning(LOCTEXT("MedialSkeletonSamplingDegenerateSymmetryPlane", "MeshMedialSkeletonSampling: Symmetry plane normal is zero; building the skeleton without symmetry."), this, Out);
+					}
+					else
+					{
+						UsePlane = UE::Geometry::FFrame3d(InPlane.GetPoint(), InPlane.GetNormal());
+						UseSymmetry = UE::Geometry::FExtrinsicPlaneSymmetry(*UsePlane);
+						SkelSample.Symmetry = &UseSymmetry.GetValue();
+						SkelSample.bSymmetricEdgeClosure = GetValue(Context, &bSymmetricEdgeClosure);
+					}
+				}
+
 				Skeleton = SkelSample.ComputeSkeleton(Spatial, 1e-4, &FWTree);
+
+				if (UsePlane.IsSet())
+				{
+					if (Skeleton.ClusterToSymCluster.IsEmpty())
+					{
+						Context.Warning(LOCTEXT("MedialSkeletonSamplingNoSymmetryFound", "MeshMedialSkeletonSampling: Could not match any medial spheres across the symmetry plane; the skeleton will not be symmetric."), this, Out);
+					}
+					else
+					{
+						OutMedialSkeleton.SetSymmetryPlane(*UsePlane);
+					}
+				}
 			}
 		}
 		else
@@ -1006,6 +1039,7 @@ FSimplifyMedialSkeletonDataflowNode_v2::FSimplifyMedialSkeletonDataflowNode_v2(c
 	RegisterInputConnection(&bSplitThinTriEdges).SetCanHidePin(true).SetPinIsHidden(true);
 	RegisterInputConnection(&SplitThinTriEdgeAngleThresholdDeg).SetCanHidePin(true).SetPinIsHidden(true);
 	RegisterInputConnection(&SplitThinTriEdgePosErrorWt).SetCanHidePin(true).SetPinIsHidden(true);
+	RegisterInputConnection(&bPreserveSymmetry).SetCanHidePin(true).SetPinIsHidden(true);
 
 	RegisterOutputConnection(&MedialSkeleton);
 	RegisterOutputConnection(&MedialSpheres);
@@ -1042,6 +1076,18 @@ void FSimplifyMedialSkeletonDataflowNode_v2::Evaluate(UE::Dataflow::FContext& Co
 				Simplifier.bSplitThinTriEdges = GetValue(Context, &bSplitThinTriEdges);
 				Simplifier.SplitThinTriEdgeAngleThresholdDeg = GetValue(Context, &SplitThinTriEdgeAngleThresholdDeg);
 				Simplifier.SplitThinTriEdgePosErrorWt = GetValue(Context, &SplitThinTriEdgePosErrorWt);
+
+				// Without a symmetry the simplifier drops the skeleton's symmetry data, so the plane must go with it
+				TUniquePtr<const UE::Geometry::IMeshSymmetrySource> UseSymmetry;
+				if (GetValue(Context, &bPreserveSymmetry))
+				{
+					UseSymmetry = OutMedialSkeleton.MakeSymmetrySource();
+				}
+				Simplifier.Symmetry = UseSymmetry.Get();
+				if (!UseSymmetry)
+				{
+					OutMedialSkeleton.ClearSymmetry();
+				}
 
 				Simplifier.Simplify(Skeleton, Spatial);
 			}
@@ -1271,6 +1317,11 @@ void FSubdivideMedialSkeletonDataflowNode_v2::Evaluate(UE::Dataflow::FContext& C
 						FWTree.Emplace(&Spatial);
 						FWTreePtr = &FWTree.GetValue();
 					}
+
+					// Only affects where re-projected spheres land; the subdivider maintains the skeleton's symmetry data on its own
+					const TUniquePtr<const UE::Geometry::IMeshSymmetrySource> UseSymmetry = OutMedialSkeleton.MakeSymmetrySource();
+					Subdivider.Symmetry = UseSymmetry.Get();
+
 					Subdivider.Subdivide(Skeleton, Spatial, UE_DOUBLE_KINDA_SMALL_NUMBER, FWTreePtr);
 				}
 			}
