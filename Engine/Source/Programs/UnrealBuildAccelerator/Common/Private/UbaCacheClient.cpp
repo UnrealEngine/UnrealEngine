@@ -1657,21 +1657,32 @@ namespace uba
 		u32 timeOutTimeMs = 20*60*1000; // Must be higher than network timeout
 
 		u64 written = 0;
+		bool contiguous = true;
 		for (Entry& e : entries)
 		{
 			if (!e.done.IsSet(timeOutTimeMs)) // This should not be possible
 				m_logger.Error(TC("FetchCompactTable timed out after 20 minutes getting async message response. This timeout will cause a crash."));
 			if (!e.message.ProcessAsyncResults(e.reader))
 				success = false;
-			written += e.reader.GetLeft();
+
+			// Messages are handled concurrently by different server workers, each snapshotting table size at its
+			// own time while other clients append to the same bucket. A slot can come back partial while a later
+			// slot has data (table grew in between); committing across that gap would publish uninitialized bytes
+			// at the gap and they would never be refetched since the commit point moves past them. Commit only the
+			// contiguous prefix; the caller's fetch loop gets the rest
+			u64 slotWritten = e.reader.GetLeft();
+			if (contiguous)
+				written += slotWritten;
+			if (slotWritten != messageFetchSize)
+				contiguous = false;
 		}
 
 		if (!success)
-			return false;
+			return m_logger.Logf(m_client.IsConnected() ? LogEntryType_Warning : LogEntryType_Detail, TC("Failed to fetch table data (bucket %u, have %u, requested %u, message type %u)"), bucketId, tableSize, requiredTableSize, messageType).ToFalse();
 
 		table.EndCommit(data, written);
 		if (!written) // Server table is smaller than the requested offset; a cache entry references offsets the server can never provide. Fail (cache miss) instead of retrying forever
-			return m_logger.Warning(TC("Cache server returned no table data (have %u, requested %u, message type %u). Cache entry referenced offsets outside server table"), tableSize, requiredTableSize, messageType);
+			return m_logger.Warning(TC("Cache server returned no table data (bucket %u, have %u, requested %u, message type %u). Cache entry referenced offsets outside server table"), bucketId, tableSize, requiredTableSize, messageType);
 		return true;
 	}
 
