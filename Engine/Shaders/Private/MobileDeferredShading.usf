@@ -9,6 +9,16 @@
 #define MOBILE_REFLECTION_ENVIRONMENT_AND_SKY_PASS 0
 #endif
 
+// ENABLE_SKY_LIGHT means a skylight is present and must take part in the reflection composite
+// ENABLE_DYNAMIC_SKY_LIGHT additionally means its diffuse is not baked into lightmaps
+#ifndef ENABLE_SKY_LIGHT
+#define ENABLE_SKY_LIGHT 0
+#endif
+
+#ifndef ENABLE_DYNAMIC_SKY_LIGHT
+#define ENABLE_DYNAMIC_SKY_LIGHT ENABLE_SKY_LIGHT
+#endif
+
 #include "Common.ush"
 #include "SHCommon.ush"
 
@@ -153,7 +163,8 @@ void ReflectionEnvironmentSkyLighting(
 			, GridIndex
 			, DirectLighting);
 
-#if ENABLE_SKY_LIGHT
+	// Diffuse only: a static skylight has its diffuse baked into the lightmaps, but its specular and average brightness are still composited by AccumulateReflection above
+#if ENABLE_DYNAMIC_SKY_LIGHT
 	BRANCH
 	if (DiffuseAlpha > 0.0f)
 	{
@@ -230,12 +241,14 @@ void MobileDirectionalLightPS(
 	float4 ScreenPosition = SvPositionToScreenPosition(float4(SvPosition.xyz, GBuffer.Depth));
 
 	half GatheredAmbientOcclusion = 1;
-#if ENABLE_SKY_LIGHT && ENABLE_AMBIENT_OCCLUSION
+#if ENABLE_AMBIENT_OCCLUSION
 	GatheredAmbientOcclusion = Texture2DSample(MobileBasePass.AmbientOcclusionTexture, MobileBasePass.AmbientOcclusionSampler, UVAndScreenPos.xy).r;
 	#if ALLOW_STATIC_LIGHTING
 		GatheredAmbientOcclusion = lerp(1.0, GatheredAmbientOcclusion, MobileBasePass.AmbientOcclusionStaticFraction);
 	#endif
-	GBuffer.GBufferAO *= GatheredAmbientOcclusion;
+	#if ENABLE_SKY_LIGHT
+		GBuffer.GBufferAO *= GatheredAmbientOcclusion;
+	#endif
 #endif
 
 	// Directional light
@@ -696,12 +709,14 @@ void MobileReflectionEnvironmentSkyLightingPS(
 	uint GridIndex = ComputeLightGridCellIndex(uint2(LocalPosition.x, LocalPosition.y), GBuffer.Depth, EyeIndex);
 
 	half GatheredAmbientOcclusion = 1;
-#if (ENABLE_SKY_LIGHT || DIFFUSE_FROM_CAPTURE) && ENABLE_AMBIENT_OCCLUSION
+#if ENABLE_AMBIENT_OCCLUSION
 	GatheredAmbientOcclusion = Texture2DSample(MobileBasePass.AmbientOcclusionTexture, MobileBasePass.AmbientOcclusionSampler, UVAndScreenPos.xy).r;
 	#if ALLOW_STATIC_LIGHTING
 		GatheredAmbientOcclusion = lerp(1.0, GatheredAmbientOcclusion, MobileBasePass.AmbientOcclusionStaticFraction);
 	#endif
-	GBuffer.GBufferAO *= GatheredAmbientOcclusion;
+	#if ENABLE_SKY_LIGHT || DIFFUSE_FROM_CAPTURE
+		GBuffer.GBufferAO *= GatheredAmbientOcclusion;
+	#endif
 #endif
 	
 	FLightAccumulator DirectLighting = (FLightAccumulator)0;

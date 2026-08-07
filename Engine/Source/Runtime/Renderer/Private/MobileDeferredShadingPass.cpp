@@ -330,15 +330,17 @@ public:
 	class FEnableClustredReflection		: SHADER_PERMUTATION_BOOL("ENABLE_CLUSTERED_REFLECTION");
 	class FEnablePlanarReflection		: SHADER_PERMUTATION_BOOL("ENABLE_PLANAR_REFLECTION");
 	class FEnableSkyLight				: SHADER_PERMUTATION_BOOL("ENABLE_SKY_LIGHT");
+	class FEnableDynamicSkyLight		: SHADER_PERMUTATION_BOOL("ENABLE_DYNAMIC_SKY_LIGHT");
 	class FMobileSSRQuality				: SHADER_PERMUTATION_ENUM_CLASS("MOBILE_SSR_QUALITY", EMobileSSRQuality);
 	class FSkyShadowing					: SHADER_PERMUTATION_BOOL("APPLY_SKY_SHADOWING");
 	class FDiffuseFromCapture			: SHADER_PERMUTATION_BOOL("DIFFUSE_FROM_CAPTURE");
 
 	using FPermutationDomain = TShaderPermutationDomain<
-		FEnableShadingModelSupport, 
-		FEnableClustredReflection, 
+		FEnableShadingModelSupport,
+		FEnableClustredReflection,
 		FEnablePlanarReflection,
 		FEnableSkyLight,
+		FEnableDynamicSkyLight,
 		FMobileSSRQuality,
 		FSkyShadowing,
 		FDiffuseFromCapture
@@ -362,6 +364,11 @@ public:
 
 		FPermutationDomain PermutationVector(Parameters.PermutationId);
 		if (!MobileUsesGBufferCustomData(Parameters.Platform) && PermutationVector.Get<FEnableShadingModelSupport>())
+		{
+			return false;
+		}
+
+		if (PermutationVector.Get<FEnableDynamicSkyLight>() && !PermutationVector.Get<FEnableSkyLight>())
 		{
 			return false;
 		}
@@ -551,10 +558,12 @@ void RenderReflectionEnvironmentSkyLighting(
 {
 	// Skylights with static lighting already had their diffuse contribution baked into lightmaps
 	const bool bDynamicSkyLight = Scene.SkyLight && (!Scene.SkyLight->bHasStaticLighting || !IsStaticLightingAllowed());
-	const bool bEnableSkyLight = bDynamicSkyLight && View.Family->EngineShowFlags.SkyLighting;
+	// A static skylight still takes part in the reflection composite
+	const bool bSkyLight = Scene.SkyLight && (Scene.SkyLight->ProcessedTexture != nullptr || Scene.SkyLight->bRealTimeCaptureEnabled) && View.Family->EngineShowFlags.SkyLighting;
+	const bool bEnableDynamicSkyLight = bSkyLight && bDynamicSkyLight;
 	const bool bClustredReflection = (View.NumBoxReflectionCaptures + View.NumSphereReflectionCaptures) > 0;
 	const bool bPlanarReflection = Scene.GetForwardPassGlobalPlanarReflection() != nullptr;
-	if (!(bEnableSkyLight || bClustredReflection || bPlanarReflection || MobileSSRQuality != EMobileSSRQuality::Disabled))
+	if (!(bSkyLight || bEnableDynamicSkyLight || bClustredReflection || bPlanarReflection || MobileSSRQuality != EMobileSSRQuality::Disabled))
 	{
 		return;
 	}
@@ -615,7 +624,8 @@ void RenderReflectionEnvironmentSkyLighting(
 	PermutationVector.Set<FMobileReflectionEnvironmentSkyLightingPS::FEnableShadingModelSupport>(bEnableShadingModelSupport);
 	PermutationVector.Set<FMobileReflectionEnvironmentSkyLightingPS::FEnableClustredReflection>(bClustredReflection);
 	PermutationVector.Set<FMobileReflectionEnvironmentSkyLightingPS::FEnablePlanarReflection>(bPlanarReflection);
-	PermutationVector.Set<FMobileReflectionEnvironmentSkyLightingPS::FEnableSkyLight>(bEnableSkyLight);
+	PermutationVector.Set<FMobileReflectionEnvironmentSkyLightingPS::FEnableSkyLight>(bSkyLight);
+	PermutationVector.Set<FMobileReflectionEnvironmentSkyLightingPS::FEnableDynamicSkyLight>(bEnableDynamicSkyLight);
 	PermutationVector.Set<FMobileReflectionEnvironmentSkyLightingPS::FMobileSSRQuality>(MobileSSRQuality);
 	extern bool UseDistanceFieldAO();
 	PermutationVector.Set<FMobileReflectionEnvironmentSkyLightingPS::FSkyShadowing>(DynamicBentNormalAOTexture && UseDistanceFieldAO() && IsMobileDistanceFieldAOEnabled(View.GetShaderPlatform()));
