@@ -5,6 +5,7 @@
 #include "HttpServerRequest.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "Misc/Base64.h"
+#include "Misc/Parse.h"
 #include "PlatformHttp.h"
 #include "RCAllowedRemoteFunctionCallUtilities.h"
 #include "RemoteControlSettings.h"
@@ -595,7 +596,10 @@ bool WebRemoteControlInternalUtils::ValidateFunctionCall(const FRCCall& InRCCall
 				for (FString& Command : SplitCommands)
 				{
 					Command.TrimStartAndEndInline();
-					if (Command.StartsWith(TEXT("py ")) || Command.StartsWith(TEXT("python ")))
+
+					// Mirror FPythonScriptPlugin::Exec_Runtime's use of FParse::Command to determine if it's a Python script.
+					const TCHAR* Cmd = *Command;
+					if (FParse::Command(&Cmd, TEXT("py")) || FParse::Command(&Cmd, TEXT("python")))
 					{
 						if (OutErrorText)
 						{
