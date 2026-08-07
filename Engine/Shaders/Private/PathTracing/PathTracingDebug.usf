@@ -44,6 +44,7 @@
 #include "Utilities/PathTracingRIS.ush"
 #include "Light/PathTracingLightSampling.ush"
 #include "Light/PathTracingLightGrid.ush"
+#include "Volume/PathTracingVolumeSampling.ush"
 
 #if PATH_TRACER_USE_SER
 #include "/Engine/Public/NvidiaExtensionsCommon.ush"
@@ -376,12 +377,11 @@ FPackedPathTracingPayload TraceTransparentRay(inout FPathState PathState, int Bo
 			{
 				float3 DenoiserThroughput = PathState.PathThroughput * DenoiserContrib;
 
-				// TEMP: If the material has a valid SSS lobe, just merge it into diffuse for now
-				FSSSRandomWalkInfo SSS = GetMaterialSSSInfo(HitPayload, PathState.Ray.Direction);
-				if (any(SSS.Weight > 0))
-				{
-					HitPayload.DiffuseColor += SSS.Color;
-				}
+                // TEMP: If the material has a valid SSS lobe, just merge it into diffuse for now
+                if (HitPayload.IsSubsurfaceMaterial())
+                {
+                    RemoveMaterialSSS(HitPayload);
+                }
 
 				// Accumulate G-Buffer like data for the denoiser
 				float3 RoughnessData = HitPayload.RoughnessData;
@@ -452,6 +452,455 @@ float LightContribToSelectionWeight(float3 C)
 #endif
 }
 
+struct FProbeResult
+{
+	float HitT;
+	float3 WorldNormal;
+	float3 WorldSmoothNormal;
+	float3 WorldGeoNormal;
+	int FrontFace;
+
+	bool IsMiss() { return HitT <= 0; }
+};
+
+FProbeResult TraceSSSProbeRay(FRayDesc Ray, inout int InterfaceCounter)
+{
+	// Use the technique mentioned in "A Hero Beneath the Surface" (Section 6.3.2)
+	// https://jo.dreggn.org/home/2021_spectral_imaging.pdf
+	// This allows multiple overlapping meshes to be treated as a single "volume" by discarding internal hits until we have
+	// crossed the appropriate number of interfaces
+#define SSS_USE_INTERFACE_COUNTING 1
+
+#if SSS_USE_INTERFACE_COUNTING
+	for (;;)
+#endif
+	{
+		// Trace a short ray to see if we escaped the surface
+		// NOTE: we leave these rays tagged as "camera" because we are interested in getting the same shading normal the camera saw (on the off chance the material does some ray-simplfiication)
+		//      Since the SSS code mostly runs on camera rays, this is a reasonable approximation
+		FPackedPathTracingPayload PackedPayload = InitPathTracingPayload(PATHTRACER_SCATTER_CAMERA, 1.0);
+		// TODO: use smaller payload + flag to skip shading work? (only want smooth+geo normals)
+		//       however supporting blockers would require some shading ...
+		//       
+		const uint RayFlags = RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES; // ignore procedural hair
+		const uint InstanceInclusionMask = PATHTRACER_MASK_SSS_RANDOM_WALK;
+		const uint MissShaderIndex = 0;
+		TraceRay(
+			TLAS,
+			RayFlags,
+			InstanceInclusionMask,
+			RAY_TRACING_SHADER_SLOT_MATERIAL,
+			RAY_TRACING_NUM_SHADER_SLOTS,
+			MissShaderIndex,
+			Ray.GetNativeDesc(),
+			PackedPayload);
+#if NEED_TMIN_WORKAROUND // extra safety - discard hit if not conforming
+		if (PackedPayload.HitT <= Ray.TMin)
+		{
+			PackedPayload.HitT = -1.0;
+		}
+#endif
+		if (PackedPayload.IsMiss())
+		{
+			// we did not hit anything
+			return (FProbeResult)0;
+		}
+
+#if SSS_USE_INTERFACE_COUNTING
+		// update counter
+		InterfaceCounter += PackedPayload.IsFrontFace() ? +1 : -1;
+		if (InterfaceCounter != 0)
+		{
+			// we have not yet crossed the right number of interfaces, so ignore the current hit and try the segment again
+			Ray.TMin = ComputeNewTMin(Ray.Origin, Ray.Direction, PackedPayload.HitT);
+			continue;
+		}
+#endif
+
+		FProbeResult Result;
+		Result.HitT = PackedPayload.HitT;
+		Result.WorldNormal = PackedPayload.UnpackWorldNormal();
+		Result.WorldSmoothNormal = PackedPayload.UnpackWorldSmoothNormal();
+		Result.WorldGeoNormal = PackedPayload.UnpackWorldGeoNormal();
+		Result.FrontFace = PackedPayload.IsFrontFace();
+		return Result;
+	}
+}
+
+#define SSS_MODE     2     // 0: off
+                           // 1: random walk (slowest, but matches reference PT)
+                           // 2: BSSRDF (burley) (fastest, but incorrect on non-planar geometry)
+                           // 3: BSSRDF (gamma-2) + 2-bounce random walk  (fit custom kernel for remaining energy)
+                           // 4: BSSRDF (burley)  + 8-bounce random walk (subtract but keep burley kernel)
+
+#define SSS_BURLEY_SKIP_DISTANCE_TERM 1
+
+#if SSS_MODE == 4
+#define SSS_RANDOM_WALK_BOUNCES 8
+#elif SSS_MODE == 3
+#define SSS_RANDOM_WALK_BOUNCES 2
+#elif SSS_MODE == 2
+#define SSS_RANDOM_WALK_BOUNCES 0
+#else
+#define SSS_RANDOM_WALK_BOUNCES 256
+#endif
+
+float3 BurleyBSSRDF(float R, float3 BurleyRadius)
+{
+    float3 D = R / BurleyRadius;
+#if SSS_BURLEY_SKIP_DISTANCE_TERM == 1
+    // Some implementations ommit the 'r' term in the denominator of the burley profile
+    // This is somewhat justified because the sampled radius and hit radius are almost equal in the pdf and profile evaluation respectively and cancel out
+    // In practice, the difference is quite subtle but this version without the distance term has slightly more energy
+    // Since the areas where the difference is noticeable are areas where the BSSRDF assumptions are not true anyway, the extra energy is usually welcome
+    return (exp(-D) + exp(-D / 3)) / (8 * PI * BurleyRadius);
+#else
+    // This is the correct formula, as given in the original Burley BSSRDF tech report 
+    return (exp(-D) + exp(-D / 3)) / (8 * PI * R * BurleyRadius);
+#endif
+}
+
+bool ProcessSubsurfaceRandomWalk(inout FPathTracingPayload Payload, inout float3 PathThroughput, inout FRandomSequence RandSequence, float3 RayDirection)
+{
+    if (!Payload.IsSubsurfaceMaterial())
+    {
+        // material doesn't have SSS
+        // just return so we can process the rest of the payload's shading
+        return true;
+    }
+
+    FSSSRandomWalkInfo SSS = GetMaterialSSSInfo(Payload, -RayDirection);
+
+
+    if (all(SSS.Radius == 0) || all(SSS.Color == 0))
+    {
+        // if we are running in a context that won't see the SSS directly -- just turn it into diffuse and skip the random walk
+        // we can also skip random walk if the radius or color is 0
+        RemoveMaterialSSS(Payload);
+        return true;
+    }
+	
+    // decide randomly to evaluate the SSS part of the material, or keep shading the current part
+#if SSS_MODE == 3
+    float4 RandSample = RandSequence.Get4D();
+#else
+    float3 RandSample = RandSequence.Get3D();
+#endif
+
+    if (RandSample.x < SSS.Prob)
+    {
+        // do random walk (and adjust throughput to remove energy reflected away by the specular lobe)
+        PathThroughput *= SSS.Weight / SSS.Prob;
+        RandSample.x = RescaleRandomNumber(RandSample.x, 0, SSS.Prob);
+    }
+    else
+    {
+        // skip random walk and shade current point instead
+        PathThroughput *= 1 / (1 - SSS.Prob);
+        return true;
+    }
+
+
+    // Support SSS for mfp smaller than 1mm.
+    // 0.009mm minimum to make sure random walk can move forward and to keep SigmaT finite
+    // Also avoids potential division by 0 in Burley profile mode
+	SSS.Radius = max(SSS.Radius, 0.0009); 
+
+    FRayDesc Ray = (FRayDesc)0;
+
+	// Use the technique detailed in the Hyperion paper (Section 4.4.2)
+	// https://media.disneyanimation.com/uploads/production/publication_asset/177/asset/a.pdf
+	// This avoids overly bright thin regions by applying a bit of internal reflection when the boundary is hit
+    const float Ior = 1.4, F0 = Square((Ior - 1) / (Ior + 1));
+	float3 Albedo = 1 - exp(SSS.Color * (-11.43 + SSS.Color * (15.38 - 13.91 * SSS.Color)));
+
+	// Revisiting Physically Based Shading at Imageworks.
+	// https://blog.selfshadow.com/publications/s2017-shading-course/imageworks/s2017_pbs_imageworks_slides_v2.pdf
+	Albedo /= (1 - SSS.G * (1 - Albedo));
+
+
+#if SSS_MODE >= 2
+    // BSSRDF Based Models - importance sample a kernel over the disk before the (optional) random walk
+#if SSS_MODE == 2 || SSS_MODE == 4
+    // Pick a color channel to use based on the overall contribution color:
+    float3 A = SSS.Color;
+    float2 Cdf = ColorChannelCdf(PathThroughput * A);
+    float3 S = 5.43308f - (3.73213f + Albedo) * Albedo; // custom fit (replacing the derivation for Hyperion paper above)
+    float3 BurleyRadius = SSS.Radius / S;
+    float ScaleFactor = 0;
+    if (RandSample.x < Cdf.x) {
+        RandSample.x = RescaleRandomNumber(RandSample.x, 0, Cdf.x);
+        ScaleFactor = BurleyRadius.x;
+    } else if (RandSample.x < Cdf.y) {
+        RandSample.x = RescaleRandomNumber(RandSample.x, Cdf.x, Cdf.y);
+        ScaleFactor = BurleyRadius.y;
+    } else {
+        RandSample.x = RescaleRandomNumber(RandSample.x, Cdf.y, 1.0);
+        ScaleFactor = BurleyRadius.z;
+    }
+    float3 D = ConcentricDiskSamplingHelper(RandSample.xy);
+
+    // warp disc by Burley BSSRDF kernel
+    // https://zero-radiance.github.io/post/sampling-diffusion/
+    float u = 1 - D.z * D.z;
+    float g3 = pow(1 + 4 * u * (2 * u + sqrt(1 + 4 * u * u)), 1.0 / 3.0);
+    float SampledRadius = 3 * log((1 + rcp(g3) + g3) / (4 * u)) * ScaleFactor;
+    D.xy *= SampledRadius;
+
+    float TraceDistance = max3(BurleyRadius.x, BurleyRadius.y, BurleyRadius.z) * 24;
+#elif SSS_MODE == 3
+    // Pick a color channel to use based on the overall contribution color:
+    float3 A = SSS.Color;
+    float2 Cdf = ColorChannelCdf(PathThroughput * A);
+    // Fit Gamma-2 distribution scale factor
+    float3 S = 1.8709f * sqrt((3.3177f + Albedo * Albedo) * (1.00229f - Albedo)) + 1.25946f;
+    float3 BSSRDFRadius = SSS.Radius / S;
+    float ScaleFactor = 0;
+    if (RandSample.x < Cdf.x) {
+        RandSample.x = RescaleRandomNumber(RandSample.x, 0, Cdf.x);
+        ScaleFactor = BSSRDFRadius.x;
+    } else if (RandSample.x < Cdf.y) {
+        RandSample.x = RescaleRandomNumber(RandSample.x, Cdf.x, Cdf.y);
+        ScaleFactor = BSSRDFRadius.y;
+    } else {
+        RandSample.x = RescaleRandomNumber(RandSample.x, Cdf.y, 1.0);
+        ScaleFactor = BSSRDFRadius.z;
+    }
+
+
+    float Phi = (2 * PI) * RandSample.x;
+    float SampleScale = RandSample.y < .1 ? 1 : 3;
+    RandSample.y = RescaleRandomNumber(RandSample.y, RandSample.y < .1 ? 0 : .1, RandSample.y < .1 ? .1 : 1.0);
+    // importance sample bounce=2 kernel over a disc
+    // Importance sampling the Gamma-2 Distributions can be done by summing two exponentially distributed random variables
+    // We scale by 1 or 3 with 10% probability to account for the sum of two Gamma-2 distributions in the profile
+    float q1 = -log(1 - RandSample.y);
+    float q2 = -log(1 - RandSample.z);
+    float SampledRadius = (q1 + q2) * ScaleFactor * SampleScale;
+    float2 D = SampledRadius * float2(cos(Phi), sin(Phi));
+
+    // multiple-scattering color - 2 bounce albedo (fit with IOR=1.4 + diffuse boundary condition)
+    float3 Weight = A - Albedo * (0.07899865f + Albedo * 0.04926286f);
+
+    float TraceDistance = max3(BSSRDFRadius.x, BSSRDFRadius.y, BSSRDFRadius.z) * 24;
+#endif // SSS_MODE == 3
+    Ray.Origin = Payload.TranslatedWorldPos + TangentToWorld(float3(D.xy, 0.5 * TraceDistance), Payload.WorldNormal);
+    Ray.Direction = -Payload.WorldNormal;
+    Ray.TMin = 0;
+    Ray.TMax = TraceDistance;
+
+#if SSS_MODE == 2 || SSS_MODE == 4
+    FRISContext Ctx = InitRISContext(RandSample.z); // used x,y above for sampling the burley kernel
+#elif SSS_MODE == 3
+    FRISContext Ctx = InitRISContext(RandSample.w); // used x,y,z above for sampling the gamma-2 kernel
+#endif
+    RandSample.xyz = RandSequence.Get3D(); // pick a new sample for the random walk below
+
+    FProbeResult SampledProbeResult = (FProbeResult)0;
+    float3 SampledExitPoint = 0;
+    float3 ExitThroughput = 0;
+    // Find all hits along the probe ray, and pick one via RIS
+	for (;;)
+	{
+		// NOTE: we leave these rays tagged as "camera" because we are interested in getting the same shading normal the camera saw (on the off chance the material does some ray-simplfiication)
+		//      Since the SSS code mostly runs on camera rays, this is a reasonable approximation
+		FPackedPathTracingPayload PackedPayload = InitPathTracingPayload(PATHTRACER_SCATTER_CAMERA, 1.0);
+		const uint RayFlags = RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES; // ignore procedural hair
+		const uint InstanceInclusionMask = PATHTRACER_MASK_SSS_RANDOM_WALK;
+		const uint MissShaderIndex = 0;
+		TraceRay(
+			TLAS,
+			RayFlags,
+			InstanceInclusionMask,
+			RAY_TRACING_SHADER_SLOT_MATERIAL,
+			RAY_TRACING_NUM_SHADER_SLOTS,
+			MissShaderIndex,
+			Ray.GetNativeDesc(),
+			PackedPayload);
+#if NEED_TMIN_WORKAROUND // extra safety - discard hit if not conforming
+		if (PackedPayload.HitT <= Ray.TMin)
+		{
+			PackedPayload.HitT = -1.0;
+		}
+#endif
+		if (PackedPayload.IsMiss())
+		{
+			// we did not hit anything -- done looping
+            break;
+		}
+
+        float3 P = Ray.Origin + PackedPayload.HitT * Ray.Direction;
+        float HitRadius = length(P - Payload.TranslatedWorldPos);
+#if SSS_MODE == 2 || SSS_MODE == 4
+        float3 BurleyProfile = BurleyBSSRDF(HitRadius, BurleyRadius);
+
+    #if SSS_RANDOM_WALK_BOUNCES == 0
+        // Pure burley profile - nothing to subtract
+        const float3 BurleyProfilen = 0;
+    #else
+        // Hybrid model is enabled, model the low-order scatter as another Burley profile
+        // which we subtract from the full profile. This part is not importance sampled, but does not have a large impact on the shape
+        // The fits were done by simulating up to the specified number of bounces, and fitting one equation to the 's' free parameter in the Burley distribution
+        // and another fit for the effective albedo (sum of all throughputs reaching back to the boundary)
+        // In all cases, we use the same boundary conditions as the random walk code below:
+        //   * Diffuse entry
+        //   * IOR=1.4 smooth fresnel reflection on exit
+      #if SSS_RANDOM_WALK_BOUNCES == 2
+        float3 Wn = Albedo * (0.07899865f + Albedo * 0.04926286f);
+        float3 Sn = 5.42609f - (2.82701f - 0.943725f * Albedo) * Albedo;
+      #elif SSS_RANDOM_WALK_BOUNCES == 8
+        float3 Wn = Albedo * -0.40804574f + 1 - sqrt(1 - 0.93237932f * Albedo);
+        float3 Sn = 5.50817f - (4.34173f - Albedo * Albedo * (Albedo - 0.830113f)) * Albedo;
+      #else
+        #error "Fit is not available for configured number of bounces"
+      #endif
+        float3 BurleyProfilen = Wn * BurleyBSSRDF(HitRadius, SSS.Radius / Sn);
+    #endif // SSS_RANDOM_WALK_BOUNCES > 0
+        float3 BurleySamplePdf = BurleyBSSRDF(SampledRadius, BurleyRadius);
+        float3 Throughput = PathThroughput * (SSS.Color * BurleyProfile - BurleyProfilen) / dot(BurleySamplePdf, ColorChannelPdf(Cdf));
+#elif SSS_MODE == 3
+
+        // The idea here was to fit a custom profile against the paths with length 2+
+        // Monte Carlo simulation shows that the resulting profile fits roughly a sum of 2 Gamma-2 distributions:
+        // Gamma2(r) = s^2 * r * exp(-s * r)
+        // Inspired by the Burley profile, we use:
+        // R(r) = (Gamma2(r) + Gamma2(r / 3)) / 10
+        // Which happens to have an exact importance sampling scheme (although it requires 3 random variables)
+        float3 Dp = HitRadius / BSSRDFRadius;
+        float3 Ds = SampledRadius / BSSRDFRadius;
+        float3 ScatterProfile   = (exp(-Dp) + exp(-Dp / 3)) / (20 * PI * BSSRDFRadius * BSSRDFRadius);
+        float3 ScatterSamplePdf = (exp(-Ds) + exp(-Ds / 3)) / (20 * PI * BSSRDFRadius * BSSRDFRadius);
+        float3 Throughput = PathThroughput * Weight * ScatterProfile / dot(ScatterSamplePdf, ColorChannelPdf(Cdf));
+#endif
+        float SelectionWeight = LightContribToSelectionWeight(Throughput);
+        if (Ctx.Accept(SelectionWeight))
+        {
+            ExitThroughput = Throughput / SelectionWeight;
+            SampledExitPoint = Ray.Origin + PackedPayload.HitT * Ray.Direction;
+            SampledProbeResult.HitT = PackedPayload.HitT;
+            SampledProbeResult.WorldNormal = PackedPayload.UnpackWorldNormal();
+            SampledProbeResult.WorldSmoothNormal = PackedPayload.UnpackWorldSmoothNormal();
+            SampledProbeResult.WorldGeoNormal = PackedPayload.UnpackWorldGeoNormal();
+            SampledProbeResult.FrontFace = PackedPayload.IsFrontFace();
+        }
+        Ray.TMin = ComputeNewTMin(Ray.Origin, Ray.Direction, PackedPayload.HitT);
+	}
+#endif // SSS_MODE >= 2
+
+#if SSS_RANDOM_WALK_BOUNCES > 0
+	// create ray to enter the surface (using a diffuse scattering event)
+	Ray.Origin = Payload.TranslatedWorldPos;
+	Ray.Direction = TangentToWorld(-CosineSampleHemisphere(RandSample.xy).xyz, Payload.WorldNormal);
+	Ray.TMin = 0;
+	ApplyRayBias(Ray.Origin, Payload.HitT, -Payload.WorldGeoNormal);
+
+	int InterfaceCounter = Payload.IsFrontFace() ? +1 : -1;
+
+	const float3 SigmaT = rcp(SSS.Radius);
+	const float3 SigmaS = Albedo * SigmaT;
+	for (int i = 0; i < SSS_RANDOM_WALK_BOUNCES; i++)
+	{
+		float3 ColorChannelPdf = PathThroughput * Albedo;
+		Ray.TMax = SampleSpectralTransmittance(RandSample.z, SigmaT, ColorChannelPdf);
+		if (Ray.TMax < 0.0)
+		{
+			// no more energy left in the path
+			break;
+		}
+
+		FProbeResult ProbeResult = TraceSSSProbeRay(Ray, InterfaceCounter);
+
+		RandSample.xyz = RandSequence.Get3D();
+		if (ProbeResult.IsMiss())
+		{
+			// we didn't hit anything, so scatter according to the scattering distribution in the volume and keep tracing
+			Ray.Origin += Ray.TMax * Ray.Direction;
+
+			// importance sample the phase function
+			float4 DirectionAndPhase = ImportanceSampleHenyeyGreensteinPhase(RandSample.xy, SSS.G);
+			Ray.Direction = TangentToWorld(DirectionAndPhase.xyz, Ray.Direction);
+			// NOTE: phase function cancels out since it is being perfectly importance sampled
+			// account for transmittance and scattering up to this point
+			PathThroughput *= SigmaS * EvaluateSpectralTransmittanceHit(Ray.TMax, SigmaT, ColorChannelPdf).xyz;
+			// keep scattering
+			continue;
+		}
+		else
+		{
+			// account for transmittance to the boundary
+			PathThroughput *= EvaluateSpectralTransmittanceMiss(ProbeResult.HitT, SigmaT, ColorChannelPdf).xyz;
+			// our short ray hit the geometry - decide if we should exit or not
+			float3 WorldNormal = ProbeResult.WorldNormal;
+			float CosTheta = abs(dot(Ray.Direction, WorldNormal));
+			float Fresnel = FresnelReflectance(CosTheta, 1.0 / Ior, F0);
+			if (RandSample.x < Fresnel)
+			{
+				// internal reflection occurred -- reflect and keep tracing
+				// NOTE: weight and probability cancel out, so no throughput adjustment is needed
+				Ray.Origin += ProbeResult.HitT * Ray.Direction;
+				Ray.Direction = reflect(Ray.Direction, WorldNormal);
+
+				ApplyRayBias(Ray.Origin, ProbeResult.HitT, ProbeResult.WorldGeoNormal);
+
+				// Reset interface counter as if we had just entered the model (taking into account that we are seeing it from the opposite side now)
+				InterfaceCounter = ProbeResult.FrontFace ? -1 : +1;
+				// keep scattering
+				continue;
+			}
+
+        #if SSS_MODE >= 3
+            // Use RIS to capture random walk hits and mix with the BSSRDF samples taken earlier
+            float SelectionWeight = LightContribToSelectionWeight(PathThroughput);
+            if (Ctx.Accept(SelectionWeight))
+            {
+                ExitThroughput = PathThroughput / SelectionWeight;
+                SampledExitPoint = Ray.Origin + ProbeResult.HitT * Ray.Direction;
+                SampledProbeResult = ProbeResult;
+            }
+            break;
+        #else
+			// we hit the boundary! overwrite the current payload and exit the walk with a diffuse scattering event
+            float SignFlip = (ProbeResult.FrontFace != Payload.IsFrontFace()) ? -1.0 : 1.0;
+			Payload.TranslatedWorldPos = Ray.Origin + ProbeResult.HitT * Ray.Direction;
+			// make sure normal is pointed outward from the object so we capture illumination from the exterior
+			Payload.WorldNormal       = SignFlip * ProbeResult.WorldNormal;
+			Payload.WorldSmoothNormal = SignFlip * ProbeResult.WorldSmoothNormal;
+			Payload.WorldGeoNormal    = SignFlip * ProbeResult.WorldGeoNormal;
+			
+			Payload.PathTracingShadingModelID = PATH_TRACING_SHADINGMODELID_LAMBERT; // diffuse shading
+			Payload.BSDFOpacity = 1;
+			Payload.SetBaseColor(1.0);
+			Payload.TransparencyColor = 0;
+			return true;
+        #endif
+		}
+	}
+#endif // SSS_RANDOM_WALK_BOUNCES
+
+#if SSS_MODE >= 2
+    if (Ctx.HasSample())
+    {
+        PathThroughput = ExitThroughput * Ctx.GetNormalization();
+        // we hit the surface! overwrite the current payload and exit the walk with a diffuse scattering event
+        float SignFlip = (SampledProbeResult.FrontFace != Payload.IsFrontFace()) ? -1.0 : 1.0;
+        Payload.TranslatedWorldPos = SampledExitPoint;
+        // make sure normal is pointed outward from the object so we capture illumination from the exterior
+        Payload.WorldNormal       = SignFlip * SampledProbeResult.WorldNormal;
+        Payload.WorldSmoothNormal = SignFlip * SampledProbeResult.WorldSmoothNormal;
+        Payload.WorldGeoNormal    = SignFlip * SampledProbeResult.WorldGeoNormal;
+			
+        Payload.PathTracingShadingModelID = PATH_TRACING_SHADINGMODELID_LAMBERT; // diffuse shading
+        Payload.BSDFOpacity = 1;
+        Payload.SetBaseColor(1.0);
+        Payload.TransparencyColor = 0;
+        return true;
+    }
+#endif
+	// we did not find a valid exit point - give up
+	return false;
+}
+
+
 bool PathTracingDebugCore(inout FPathState PathState, int Bounce)
 {
 	FPackedPathTracingPayload PackedPayload = TraceTransparentRay(PathState, Bounce);
@@ -462,22 +911,28 @@ bool PathTracingDebugCore(inout FPathState PathState, int Bounce)
 		// We didn't hit anything, done
 		return false;
 	}
-	const float3 TranslatedWorldPos = PathState.Ray.Origin + PackedPayload.HitT * PathState.Ray.Direction;
-	const float3 WorldNormal = PackedPayload.UnpackWorldNormal();
-	const uint PrimitiveLightingChannelMask = PackedPayload.GetPrimitiveLightingChannelMask();
 
 	const bool bLastBounce = Bounce == MaxBounces;
 
-	FLightLoopCount LightLoopCount = LightGridLookup(TranslatedWorldPos);
-
 	// Compute direct lighting
 	FPathTracingPayload Payload = UnpackPathTracingPayload(PackedPayload, PathState.Ray);
-	// TEMP: If the material has a valid SSS lobe, just merge it into diffuse for now
-	FSSSRandomWalkInfo SSS = GetMaterialSSSInfo(Payload, PathState.Ray.Direction);
-	if (any(SSS.Weight > 0))
-	{
-		Payload.DiffuseColor += SSS.Color;
-	}
+#if PATH_TRACER_KERNEL_TYPE == PATH_TRACER_KERNEL_CAMERA && SSS_MODE != 0
+    if (!ProcessSubsurfaceRandomWalk(Payload, PathState.PathThroughput, PathState.RandSequence, PathState.Ray.Direction))
+    {
+        return false;
+    }
+#else
+    if (Payload.IsSubsurfaceMaterial())
+    {
+        RemoveMaterialSSS(Payload);
+    }
+#endif
+
+    const float3 TranslatedWorldPos = Payload.TranslatedWorldPos;
+    const float3 WorldNormal = Payload.WorldNormal;
+    const uint PrimitiveLightingChannelMask = Payload.PrimitiveLightingChannelMask;
+
+    FLightLoopCount LightLoopCount = LightGridLookup(TranslatedWorldPos);
 
 	// Generate main random number for direct+indirect sampling
 	float4 RandSample = PathState.RandSequence.Get4D();
@@ -576,7 +1031,7 @@ bool PathTracingDebugCore(inout FPathState PathState, int Bounce)
             const float PositionBiasSign = Payload.IsMaterialTransmissive() ? sign(dot(Payload.WorldGeoNormal, ShadowRay.Direction)) : 1.0;
             const bool bCastShadows = CastsShadow(LightId);
             const uint MissShaderIndex = GetLightMissShaderIndex(LightId);
-            ApplyRayBias(ShadowRay.Origin, PackedPayload.HitT, PositionBiasSign * PackedPayload.UnpackWorldGeoNormal());
+            ApplyRayBias(ShadowRay.Origin, Payload.HitT, PositionBiasSign * Payload.WorldGeoNormal);
             LightContrib *= TraceShadowRay(ShadowRay, GetAverageRoughness(Payload), PathState.GetPathRoughness(), MissShaderIndex, bCastShadows);
             PathState.AccumulateRadiance(LightContrib);
         }
@@ -630,7 +1085,7 @@ bool PathTracingDebugCore(inout FPathState PathState, int Bounce)
             #if BSDF_SAMPLING_METHOD == 0
             const bool bCastShadows = CastsShadow(LightId);
             const uint MissShaderIndex = GetLightMissShaderIndex(LightId);
-            ApplyRayBias(ShadowRay.Origin, PackedPayload.HitT, MaterialSample.PositionBiasSign * PackedPayload.UnpackWorldGeoNormal());
+            ApplyRayBias(ShadowRay.Origin, Payload.HitT, MaterialSample.PositionBiasSign * Payload.WorldGeoNormal);
             LightContrib *= TraceShadowRay(ShadowRay, MaterialSample.Roughness, PathState.GetPathRoughness(), MissShaderIndex, bCastShadows);
             PathState.AccumulateRadiance(LightContrib);
             #elif BSDF_SAMPLING_METHOD == 1
@@ -655,7 +1110,7 @@ bool PathTracingDebugCore(inout FPathState PathState, int Bounce)
         ShadowRay.Direction = MaterialSample.Direction;
         ShadowRay.TMin = 0;
         ShadowRay.TMax = SampledTMax;
-        ApplyRayBias(ShadowRay.Origin, PackedPayload.HitT, MaterialSample.PositionBiasSign * PackedPayload.UnpackWorldGeoNormal());
+        ApplyRayBias(ShadowRay.Origin, Payload.HitT, MaterialSample.PositionBiasSign * Payload.WorldGeoNormal);
         SampledLightContrib *= TraceShadowRay(ShadowRay, MaterialSample.Roughness, PathState.GetPathRoughness(), MissShaderIndex, bCastShadows);
         PathState.AccumulateRadiance(SampledLightContrib);
     }
@@ -716,7 +1171,7 @@ bool PathTracingDebugCore(inout FPathState PathState, int Bounce)
                 ShadowRay.TMin = 0;
                 ShadowRay.TMax = LightSample.Distance;
                 const float PositionBiasSign = Payload.IsMaterialTransmissive() ? sign(dot(Payload.WorldGeoNormal, ShadowRay.Direction)) : 1.0;
-                ApplyRayBias(ShadowRay.Origin, PackedPayload.HitT, PositionBiasSign * PackedPayload.UnpackWorldGeoNormal());
+                ApplyRayBias(ShadowRay.Origin, Payload.HitT, PositionBiasSign * Payload.WorldGeoNormal);
                 PathState.AccumulateRadiance(LightContrib * TraceShadowRay(ShadowRay, GetAverageRoughness(Payload), PathState.GetPathRoughness(), MissShaderIndex, bCastShadows));
             }
             else
@@ -738,7 +1193,7 @@ bool PathTracingDebugCore(inout FPathState PathState, int Bounce)
             ShadowRay.TMin = 0;
             ShadowRay.TMax = LightSample.Distance;
             const float PositionBiasSign = Payload.IsMaterialTransmissive() ? sign(dot(Payload.WorldGeoNormal, ShadowRay.Direction)) : 1.0;
-            ApplyRayBias(ShadowRay.Origin, PackedPayload.HitT, PositionBiasSign * Payload.WorldGeoNormal);
+            ApplyRayBias(ShadowRay.Origin, Payload.HitT, PositionBiasSign * Payload.WorldGeoNormal);
             PathState.AccumulateRadiance(LightContrib * TraceShadowRay(ShadowRay, GetAverageRoughness(Payload), PathState.GetPathRoughness(), MissShaderIndex, bCastShadows));
     #endif // LIGHT_LOOP_METHOD != 2
         } // LightSample.Pdf > 0
@@ -771,7 +1226,7 @@ bool PathTracingDebugCore(inout FPathState PathState, int Bounce)
             #if  FORCE_TRACE_INFINITE_LIGHTS
                 if (Index < SceneInfiniteLightCount)
                 {
-                    ApplyRayBias(ShadowRay.Origin, PackedPayload.HitT, MaterialSample.PositionBiasSign * PackedPayload.UnpackWorldGeoNormal());
+                    ApplyRayBias(ShadowRay.Origin, Payload.HitT, MaterialSample.PositionBiasSign * Payload.WorldGeoNormal);
                     PathState.AccumulateRadiance(LightContrib * TraceShadowRay(ShadowRay, GetAverageRoughness(Payload), PathState.GetPathRoughness(), MissShaderIndex, bCastShadows));
                 }
                 else
@@ -787,7 +1242,7 @@ bool PathTracingDebugCore(inout FPathState PathState, int Bounce)
                     }
                 }
         #else // LIGHT_LOOP_METHOD != 2
-                ApplyRayBias(ShadowRay.Origin, PackedPayload.HitT, MaterialSample.PositionBiasSign * PackedPayload.UnpackWorldGeoNormal());
+                ApplyRayBias(ShadowRay.Origin, Payload.HitT, MaterialSample.PositionBiasSign * Payload.WorldGeoNormal);
                 PathState.AccumulateRadiance(LightContrib * TraceShadowRay(ShadowRay, MaterialSample.Roughness, PathState.GetPathRoughness(), MissShaderIndex, bCastShadows));
         #endif
             } // if (LightResult.IsHit())
@@ -873,7 +1328,7 @@ bool PathTracingDebugCore(inout FPathState PathState, int Bounce)
     	PathState.Ray.Direction = SampledDirection;
     	PathState.Ray.TMin = 0;
     	PathState.Ray.TMax = RAY_DEFAULT_T_MAX;
-    	ApplyRayBias(PathState.Ray.Origin, PackedPayload.HitT, MaterialSample.PositionBiasSign * PackedPayload.UnpackWorldGeoNormal());
+    	ApplyRayBias(PathState.Ray.Origin, Payload.HitT, MaterialSample.PositionBiasSign * Payload.WorldGeoNormal);
     } while (false);
 
 #if LIGHT_LOOP_METHOD == 2
@@ -893,7 +1348,7 @@ bool PathTracingDebugCore(inout FPathState PathState, int Bounce)
         ShadowRay.TMin = 0;
         ShadowRay.TMax = ShadowRayDirLength.w;
 
-        ApplyRayBias(ShadowRay.Origin, PackedPayload.HitT, PositionBiasSign * PackedPayload.UnpackWorldGeoNormal());
+        ApplyRayBias(ShadowRay.Origin, Payload.HitT, PositionBiasSign * Payload.WorldGeoNormal);
 
         ShadowRayContrib *= TraceSample.GetNormalization();
         PathState.AccumulateRadiance(ShadowRayContrib * TraceShadowRay(ShadowRay, ShadowRayRoughness, PathState.GetPathRoughness(), MissShaderIndex, bCastShadows));

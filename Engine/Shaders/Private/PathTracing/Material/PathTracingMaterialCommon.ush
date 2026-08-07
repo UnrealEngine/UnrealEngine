@@ -77,6 +77,22 @@ float4 LobeSelectionPdf(float3 LobeCdf)
 	return float4(LobeCdf.x, LobeCdf.y - LobeCdf.x, LobeCdf.z - LobeCdf.y, 1.0 - LobeCdf.z);
 }
 
+// Given a Color throughput, design a cdf that will optimally pick among the channels
+float2 ColorChannelCdf(float3 Color)
+{
+	// use MIS routine to robustly compute the ratios even when both are 0, or overflow, etc ...
+	const float ProbXY = MISWeightBalanced(Color.x, Color.y); // x or y
+	const float ProbLR = MISWeightBalanced(Color.x + Color.y, Color.z); // xy or z
+
+	// Now build CDF
+	return float2(ProbXY * ProbLR, ProbLR);
+}
+
+float3 ColorChannelPdf(float2 Cdf)
+{
+    return float3(Cdf.x, Cdf.y - Cdf.x, 1.0 - Cdf.y);
+}
+
 // The following structs are used as return types for the Eval/Sample methods
 
 #define PATHTRACER_SCATTER_CAMERA   0 // this is used to mark camera rays until we have actually scattered
