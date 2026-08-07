@@ -29,7 +29,7 @@ namespace UE::EntityElementLevelEditorCommonActionsCustomizationLocals
 	{
 		TArray<FTypedElementHandle> SurvivingHandles;
 		SurvivingHandles.Reserve(InElementHandles.Num());
-		TArray<const verse::entity*> FailedEntities;
+		TArray<TNotNull<const verse::entity*>> FailedEntities;
 
 		for (const FTypedElementHandle& Handle : InElementHandles)
 		{
@@ -69,7 +69,7 @@ namespace UE::EntityElementLevelEditorCommonActionsCustomizationLocals
 					// At the time of writing this is insufficient because entities do not support ITypedElementHierarchyInterface
 					//  and may only include components (not child entities) even when they do. Hence we use the helper below.
 					.SetChildElementInclusionMethod(ETypedElementChildInclusionMethod::Recursive);
-				UE::SceneGraphEditorUIUtil::DeselectIncludingChildren(*SelectionSet, FailedEntities, SelectionOptions);
+				UE::SceneGraphEditorUtil::DeselectIncludingChildren(*SelectionSet, FailedEntities, SelectionOptions);
 			}
 		}
 		return SurvivingHandles;

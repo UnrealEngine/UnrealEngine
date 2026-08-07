@@ -5,6 +5,7 @@
 #include <SimulationEntity.h>
 
 #include "Algo/AllOf.h"
+#include "Containers/Set.h"
 #include "Entity.h"
 #include "EntityProxyActor.h"
 #include "EntityPrefab.h"
@@ -796,6 +797,94 @@ bool UE::SceneGraphUtil::IsEntityOwnedBy(TNotNull<const verse::entity*> Entity, 
 		}
 	}
 	return false;
+}
+
+void UE::SceneGraphUtil::SplitByHasOwnerInList(
+	TArrayView<const TNotNull<const verse::entity*>> InputToSplit,
+	TArrayView<const TNotNull<const verse::entity*>> ListToCheck,
+	TArray<TNotNull<const verse::entity*>>* OutHasOwnerInSet,
+	TArray<TNotNull<const verse::entity*>>* OutNoOwnerInSet,
+	bool bIncludeSelfAsOwner)
+{
+	if (!OutHasOwnerInSet && !OutNoOwnerInSet)
+	{
+		// nothing to do
+		return;
+	}
+	if (OutHasOwnerInSet)
+	{
+		OutHasOwnerInSet->Reset();
+	}
+	if (OutNoOwnerInSet)
+	{
+		OutNoOwnerInSet->Reset();
+	}
+
+	if (ListToCheck.IsEmpty())
+	{
+		if (OutNoOwnerInSet)
+		{
+			*OutNoOwnerInSet = InputToSplit;
+		}
+		return;
+	}
+	// If we're given the same list for both, we expect that we're looking for top-level elements,
+	//  so we shouldn't be counting ourselves.
+	if (InputToSplit.GetData() == ListToCheck.GetData() && InputToSplit.Num() == ListToCheck.Num()
+		&& !ensure(!bIncludeSelfAsOwner))
+	{
+		// If we are counting ourselves with the same input for some reason, then everything is included
+		if (OutHasOwnerInSet)
+		{
+			*OutHasOwnerInSet = InputToSplit;
+		}
+		return;
+	}
+
+	TSet<TNotNull<const verse::entity*>> KnownIncluded;
+	TSet<TNotNull<const verse::entity*>> KnownExcluded;
+	KnownIncluded.Append(ListToCheck);
+
+	for (TNotNull<const verse::entity*> Entity : InputToSplit)
+	{
+		bool bIncluded = false;
+		TArray<TNotNull<const verse::entity*>> TraversedEntities;
+		// Shouldn't theoretically need this, and could use a set to detect loops if we were actually worried. But paranoid.
+		int32 SanityCheckCount = 0, SanityCheckLimit = 5000;
+
+		for (const verse::entity* CurrentEntity = bIncludeSelfAsOwner ? NotNullGet(Entity) : Entity->GetParentNative();
+			CurrentEntity && ensure(SanityCheckCount++ <= SanityCheckLimit);
+			CurrentEntity = CurrentEntity->GetParentNative())
+		{
+			if (KnownIncluded.Contains(CurrentEntity))
+			{
+				bIncluded = true;
+				break;
+			}
+			else if (KnownExcluded.Contains(CurrentEntity))
+			{
+				break;
+			}
+			TraversedEntities.Add(CurrentEntity);
+		}
+
+		if (bIncluded)
+		{
+			KnownIncluded.Append(TraversedEntities);
+			if (OutHasOwnerInSet)
+			{
+				OutHasOwnerInSet->Add(Entity);
+			}
+		}
+		else
+		{
+			KnownExcluded.Append(TraversedEntities);
+			if (OutNoOwnerInSet)
+			{
+				OutNoOwnerInSet->Add(Entity);
+			}
+		}
+	}
 }
 
 bool UE::SceneGraphUtil::IsPrefabRoot(TNotNull<const verse::entity*> Entity)

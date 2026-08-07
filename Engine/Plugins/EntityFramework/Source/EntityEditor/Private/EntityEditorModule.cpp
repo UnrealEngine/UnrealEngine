@@ -1573,7 +1573,7 @@ void FEntityEditorModule::NotifyEntityExportFailure(FText InExportOperationName)
 {
 	using namespace UE::Editor::DataStorage::Queries;
 	
-	TArray<const verse::entity*> EntitiesFailedExport;
+	TArray<TNotNull<const verse::entity*>> EntitiesFailedExport;
 	TSet<const verse::entity*> SelectedEntities;
 
 	// First grab all the currently selected entities and all selected entities that cannot be exported, separately

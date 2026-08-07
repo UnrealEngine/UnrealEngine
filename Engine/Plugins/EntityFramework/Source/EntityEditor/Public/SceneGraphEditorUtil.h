@@ -12,6 +12,7 @@
 #include "UObject/PropertyVisitor.h"
 
 class AEntityProxyActor;
+struct FTypedElementSelectionOptions;
 class IAssetReferenceFilter;
 class UStaticMesh;
 class UTypedElementSelectionSet;
@@ -236,6 +237,14 @@ namespace UE::SceneGraphEditorUtil
 
 	// Deselect the entity in the level editor
 	ENTITYEDITOR_API void RemoveEntityFromLevelEditorSelection(TNotNull<const verse::entity*> Entity, bool bDeselectChildren);
+
+	/**
+	 * Deselects EntitiesIn from SelectionSet, along with any of their descendants that are currently selected.
+	 */
+	void DeselectIncludingChildren(
+		UTypedElementSelectionSet& SelectionSet,
+		TArrayView<const TNotNull<const verse::entity*>> EntitiesIn,
+		const FTypedElementSelectionOptions& SelectionOptions);
 
 	/**
 	 * Creates a IAssetReferenceFilter for the given entity that can be used to determine if the entity should be allowed to reference another entity or component.

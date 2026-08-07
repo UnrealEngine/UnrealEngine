@@ -39,7 +39,6 @@
 #include "LevelEditor.h" // FLevelEditorModule
 #include "LevelEditorSubsystem.h"
 #include "LevelEntity.h"
-#include "SceneGraphEditorUIUtil.h"
 #include "SceneGraphUtil.h"
 #include "MeshEntityComponent.h"
 #include "Subsystems/AssetEditorSubsystem.h"
@@ -711,9 +710,9 @@ bool UE::SceneGraphEditorUtil::DeleteEntities_UIAction(TArrayView<TNotNull<verse
 		return false;
 	}
 
-	// Needed for a helper further below that is written in terms of raw instead of TNotNull
-	TArray<const verse::entity*> EntitiesConstRaw;
-	EntitiesConstRaw.Append(Entities);
+	// Needed for a helper further below that is written in terms of const entities
+	TArray<TNotNull<const verse::entity*>> EntitiesConst;
+	EntitiesConst.Append(Entities);
 
 	if (UE::SceneGraph::AreEntityProxyActorsEnabled())
 	{
@@ -759,7 +758,7 @@ bool UE::SceneGraphEditorUtil::DeleteEntities_UIAction(TArrayView<TNotNull<verse
 					.SetWarnIfLocked(false)
 					.SetChildElementInclusionMethod(ETypedElementChildInclusionMethod::Recursive);
 
-				UE::SceneGraphEditorUIUtil::DeselectIncludingChildren(*SelectionSet, EntitiesConstRaw, SelectionOptions);
+				UE::SceneGraphEditorUtil::DeselectIncludingChildren(*SelectionSet, EntitiesConst, SelectionOptions);
 			}
 		}
 		return bSuccess;
@@ -780,7 +779,7 @@ bool UE::SceneGraphEditorUtil::DeleteEntities_UIAction(TArrayView<TNotNull<verse
 			//  and may only include components (not child entities) even when they do. Hence we use the helper below.
 			.SetChildElementInclusionMethod(ETypedElementChildInclusionMethod::Recursive);
 
-		UE::SceneGraphEditorUIUtil::DeselectIncludingChildren(*SelectionSet, EntitiesConstRaw, SelectionOptions);
+		UE::SceneGraphEditorUtil::DeselectIncludingChildren(*SelectionSet, EntitiesConst, SelectionOptions);
 	}
 
 	// Batch the reference cleanup for the whole deletion into a single pass: each DestroyEntity
@@ -844,6 +843,42 @@ void UE::SceneGraphEditorUtil::RemoveEntityFromLevelEditorSelection(TNotNull<con
 
 		SelectionSet->DeselectElement(Handle, SelectionOptions);
 	}
+}
+
+void UE::SceneGraphEditorUtil::DeselectIncludingChildren(
+	UTypedElementSelectionSet& SelectionSet,
+	TArrayView<const TNotNull<const verse::entity*>> EntitiesIn,
+	const FTypedElementSelectionOptions& SelectionOptions)
+{
+	if (EntitiesIn.IsEmpty())
+	{
+		return;
+	}
+
+	TArray<TNotNull<const verse::entity*>> SelectedEntities;
+	SelectionSet.ForEachSelectedObject<verse::entity>([&SelectedEntities](verse::entity* Entity)
+	{
+		SelectedEntities.Add(Entity);
+		return true;
+	});
+
+	// These will be the entities in SelectedEntities that are either in EntitiesIn themselves,
+	//  or have an ancestor there.
+	TArray<TNotNull<const verse::entity*>> EntitiesToDeselect;
+
+	UE::SceneGraphUtil::SplitByHasOwnerInList(SelectedEntities, EntitiesIn, &EntitiesToDeselect, /*OutNoOwnerInSet*/ nullptr, /*bIncludeSelfAsOwner*/ true);
+
+	TArray<FTypedElementHandle> HandlesToDeselect;
+	HandlesToDeselect.Reserve(EntitiesToDeselect.Num());
+	for (TNotNull<const verse::entity*> Entity : EntitiesToDeselect)
+	{
+		if (FTypedElementHandle Handle = UE::EntityTypedElementSupport::AcquireTypedElementHandle(Entity, /*bAllowCreate*/ false))
+		{
+			HandlesToDeselect.Add(Handle);
+		}
+	}
+
+	SelectionSet.DeselectElements(HandlesToDeselect, SelectionOptions);
 }
 
 TSharedPtr<IAssetReferenceFilter> UE::SceneGraphEditorUtil::MakeEntityAssetReferenceFilter(TNotNull<const verse::entity*> Entity)

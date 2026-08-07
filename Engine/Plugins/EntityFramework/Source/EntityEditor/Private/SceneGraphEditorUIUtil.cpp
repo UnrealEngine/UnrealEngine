@@ -118,7 +118,7 @@ namespace UE::SceneGraphEditorUIUtilLocals
 	}
 
 	// Filters Input into Output, excluding any entities that are owned by entities in Input.
-	void FilterTopLevelEntities(TArrayView<const verse::entity*> Input, TArray<const verse::entity*>& Output)
+	void FilterTopLevelEntities(TArrayView<const TNotNull<const verse::entity*>> Input, TArray<TNotNull<const verse::entity*>>& Output)
 	{
 		if (Input.Num() <= 1)
 		{
@@ -126,7 +126,7 @@ namespace UE::SceneGraphEditorUIUtilLocals
 			return;
 		}
 
-		UE::SceneGraphEditorUIUtil::SplitByHasOwnerInList(Input, Input, /*HasOwnerInSet*/ nullptr, &Output, /*bIncludeSelfAsOwner*/ false);
+		UE::SceneGraphUtil::SplitByHasOwnerInList(Input, Input, /*HasOwnerInSet*/ nullptr, &Output, /*bIncludeSelfAsOwner*/ false);
 	}
 
 	static void BreakPrefabInstances(TConstArrayView<TNotNull<verse::entity*>> Entities)
@@ -424,7 +424,7 @@ void UE::SceneGraphEditorUIUtil::DisplayEntityErrorNotification(const FText& Not
 	Notification->ExpireAndFadeout();
 }
 
-void UE::SceneGraphEditorUIUtil::NotifyOfFailedExport(const TArrayView<const verse::entity*> InFailedEntities, const FText& InOperationName)
+void UE::SceneGraphEditorUIUtil::NotifyOfFailedExport(TArrayView<const TNotNull<const verse::entity*>> InFailedEntities, const FText& InOperationName)
 {
 	using namespace SceneGraphEditorUIUtilLocals;
 
@@ -436,7 +436,7 @@ void UE::SceneGraphEditorUIUtil::NotifyOfFailedExport(const TArrayView<const ver
 	// Remove any child entities from the list because we only want to report the names of top level entities in the failure notification
 	// Note: this wouldn't be needed everywhere, since we frequently normalize the selection to only include top level entities anyway,
 	//  but we go ahead and do it unconditionally.
-	TArray<const verse::entity*> FilteredFailedEntities;
+	TArray<TNotNull<const verse::entity*>> FilteredFailedEntities;
 	FilterTopLevelEntities(InFailedEntities, FilteredFailedEntities);
 	if (!ensure(!FilteredFailedEntities.IsEmpty()))
 	{
@@ -703,135 +703,6 @@ void UE::SceneGraphEditorUIUtil::AddEntityOverrideOperationsMenuOptions(FToolMen
 			EUserInterfaceActionType::Button
 		);
 	}
-}
-
-void UE::SceneGraphEditorUIUtil::SplitByHasOwnerInList(
-	const TArrayView<const verse::entity*>& InputToSplit,
-	const TArrayView<const verse::entity*>& ListToCheck,
-	TArray<const verse::entity*>* OutHasOwnerInSet,
-	TArray<const verse::entity*>* OutNoOwnerInSet,
-	bool bIncludeSelfAsOwner)
-{
-	if (!OutHasOwnerInSet && !OutNoOwnerInSet)
-	{
-		// nothing to do
-		return;
-	}
-	if (OutHasOwnerInSet)
-	{
-		OutHasOwnerInSet->Reset();
-	}
-	if (OutNoOwnerInSet)
-	{
-		OutNoOwnerInSet->Reset();
-	}
-
-	if (ListToCheck.IsEmpty())
-	{
-		if (OutNoOwnerInSet)
-		{
-			*OutNoOwnerInSet = InputToSplit;
-		}
-		return;
-	}
-	// If we're given the same list for both, we expect that we're looking for top-level elements,
-	//  so we shouldn't be counting ourselves.
-	if (InputToSplit.GetData() == ListToCheck.GetData() && InputToSplit.Num() == ListToCheck.Num()
-		&& !ensure(!bIncludeSelfAsOwner))
-	{
-		// If we are counting ourselves with the same input for some reason, then everything is included
-		if (OutHasOwnerInSet)
-		{
-			*OutHasOwnerInSet = InputToSplit;
-		}
-		return;
-	}
-
-	TSet<const verse::entity*> KnownIncluded;
-	TSet<const verse::entity*> KnownExcluded;
-	KnownIncluded.Append(ListToCheck);
-
-	for (const verse::entity* Entity : InputToSplit)
-	{
-		if (!Entity)
-		{
-			continue;
-		}
-
-		bool bIncluded = false;
-		TArray<const verse::entity*> TraversedEntities;
-		// Shouldn't theoretically need this, and could use a set to detect loops if we were actually worried. But paranoid.
-		int32 SanityCheckCount = 0, SanityCheckLimit = 5000;
-
-		for (const verse::entity* CurrentEntity = bIncludeSelfAsOwner ? Entity : Entity->GetParentNative();
-			CurrentEntity && ensure(SanityCheckCount++ <= SanityCheckLimit);
-			CurrentEntity = CurrentEntity->GetParentNative())
-		{
-			if (KnownIncluded.Contains(CurrentEntity))
-			{
-				bIncluded = true;
-				break;
-			}
-			else if (KnownExcluded.Contains(CurrentEntity))
-			{
-				break;
-			}
-			TraversedEntities.Add(CurrentEntity);
-		}
-
-		if (bIncluded)
-		{
-			KnownIncluded.Append(TraversedEntities);
-			if (OutHasOwnerInSet)
-			{
-				OutHasOwnerInSet->Add(Entity);
-			}
-		}
-		else
-		{
-			KnownExcluded.Append(TraversedEntities);
-			if (OutNoOwnerInSet)
-			{
-				OutNoOwnerInSet->Add(Entity);
-			}
-		}
-	}
-}
-
-void UE::SceneGraphEditorUIUtil::DeselectIncludingChildren(
-	UTypedElementSelectionSet& SelectionSet,
-	const TArrayView<const verse::entity*>& EntitiesIn,
-	const FTypedElementSelectionOptions& SelectionOptions)
-{
-	if (EntitiesIn.IsEmpty())
-	{
-		return;
-	}
-
-	TArray<const verse::entity*> SelectedEntities;
-	SelectionSet.ForEachSelectedObject<verse::entity>([&SelectedEntities](verse::entity* Entity)
-	{
-		SelectedEntities.Add(Entity);
-		return true;
-	});
-
-	// These will be the entities in SelectedEntities that are either in EntitiesIn themselves,
-	//  or have an ancestor there.
-	TArray<const verse::entity*> EntitiesToDeselect;
-
-	SplitByHasOwnerInList(SelectedEntities, EntitiesIn, &EntitiesToDeselect, /*OutNoOwnerInSet*/ nullptr, /*bIncludeSelfAsOwner*/ true);
-
-	TArray<FTypedElementHandle> HandlesToDeselect;
-	HandlesToDeselect.Reserve(EntitiesToDeselect.Num());
-	for (const verse::entity* Entity : EntitiesToDeselect)
-	{
-		if (FTypedElementHandle Handle = UE::EntityTypedElementSupport::AcquireTypedElementHandle(Entity, /*bAllowCreate*/ false))
-		{
-			HandlesToDeselect.Add(Handle);
-		}
-	}
-
-	SelectionSet.DeselectElements(HandlesToDeselect, SelectionOptions);
 }
 
 #undef LOCTEXT_NAMESPACE

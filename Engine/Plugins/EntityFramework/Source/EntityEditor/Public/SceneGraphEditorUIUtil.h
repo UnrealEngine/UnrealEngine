@@ -58,7 +58,7 @@ namespace UE::SceneGraphEditorUIUtil
 	  * @param InOperationName Verb fragment used in the title ("copied", "cut", "duplicated").
 	  */
 	ENTITYEDITOR_API void NotifyOfFailedExport(
-		const TArrayView<const verse::entity*> InFailedEntities,
+		TArrayView<const TNotNull<const verse::entity*>> InFailedEntities,
 		const FText& InOperationName);
 
 	/*
@@ -73,29 +73,4 @@ namespace UE::SceneGraphEditorUIUtil
 	/** Adds override operation menu entries like Reset Prefab to the given section if the selection allows it. */
 	ENTITYEDITOR_API void AddEntityOverrideOperationsMenuOptions(FToolMenuSection& Section, TConstArrayView<TNotNull<verse::entity*>> Selection);
 
-	/**
-	 * Helper that takes a list of entities and splits it based on whether each entry has some owner
-	 *  in the given list. Avoids retraversing hierarchies when possible.
-	 *
-	 * @param InputToSplit The input we're partitioning
-	 * @param ListToCheck The list we're checking against, can be same as InputToSplit if we're looking for top level elements
-	 * @param OutHasOwnerInSet If not null, included items are placed here (function resets it before use)
-	 * @param OutNoOwnerInSet If not null, excluded items are placed here (function resets it before use)
-	 * @param bIncludeSelfAsOwner When true, self is considered an owner to include. You'd use false when
-	 *   looking for top level entities, for example, and true when just getting anything covered by subtrees.
-	 */
-	void SplitByHasOwnerInList(
-		const TArrayView<const verse::entity*>& InputToSplit,
-		const TArrayView<const verse::entity*>& ListToCheck,
-		TArray<const verse::entity*>* OutHasOwnerInSet,
-		TArray<const verse::entity*>* OutNoOwnerInSet,
-		bool bIncludeSelfAsOwner);
-
-	/**
-	 * Deselects EntitiesIn from SelectionSet, along with any of their descendants that are currently selected.
-	 */
-	void DeselectIncludingChildren(
-		UTypedElementSelectionSet& SelectionSet,
-		const TArrayView<const verse::entity*>& EntitiesIn,
-		const FTypedElementSelectionOptions& SelectionOptions);
 }//end UE::SceneGraphEditorUIUtil

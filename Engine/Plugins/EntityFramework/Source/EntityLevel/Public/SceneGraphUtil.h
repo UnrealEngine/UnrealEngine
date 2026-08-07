@@ -292,7 +292,25 @@ namespace UE::SceneGraphUtil
 	ENTITYLEVEL_API TNotNull<verse::entity*> DuplicateEntity(TNotNull<const verse::entity*> InEntity, FName NameOverride = NAME_None);
 
 	ENTITYLEVEL_API bool IsEntityOwnedBy(TNotNull<const verse::entity*> Entity, TNotNull<const verse::entity*> PossibleParent);
-	
+
+	/**
+	 * Helper that takes a list of entities and splits it based on whether each entry has some owner
+	 *  in the given list. Avoids retraversing hierarchies when possible.
+	 *
+	 * @param InputToSplit The input we're partitioning
+	 * @param ListToCheck The list we're checking against, can be same as InputToSplit if we're looking for top level elements
+	 * @param OutHasOwnerInSet If not null, included items are placed here (function resets it before use)
+	 * @param OutNoOwnerInSet If not null, excluded items are placed here (function resets it before use)
+	 * @param bIncludeSelfAsOwner When true, self is considered an owner to include. You'd use false when
+	 *   looking for top level entities, for example, and true when just getting anything covered by subtrees.
+	 */
+	ENTITYLEVEL_API void SplitByHasOwnerInList(
+		TArrayView<const TNotNull<const verse::entity*>> InputToSplit,
+		TArrayView<const TNotNull<const verse::entity*>> ListToCheck,
+		TArray<TNotNull<const verse::entity*>>* OutHasOwnerInSet,
+		TArray<TNotNull<const verse::entity*>>* OutNoOwnerInSet,
+		bool bIncludeSelfAsOwner);
+
 	/** Returns true if the given entity is the root entity in a prefab. */
 	ENTITYLEVEL_API bool IsPrefabRoot(TNotNull<const verse::entity*> Entity);
 	/** Returns true if the given entity is the root entity in a prefab or prefab instance. */
