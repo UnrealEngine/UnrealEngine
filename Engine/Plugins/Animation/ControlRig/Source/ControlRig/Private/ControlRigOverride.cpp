@@ -263,13 +263,6 @@ bool FControlRigOverrideValue::Serialize(FArchive& Ar)
 
 		if(!OwnerStruct || !SetPropertiesFromPath(TempPath.Get(FString()), OwnerStruct))
 		{
-			// Report only the final, post-migration failure; !bEncounteredError avoids a redundant log if
-			// the legacy NumValidProperties branch above already reported. Required by
-			// ControlRig.Modules.OverrideSerialization (Horde 1424171) - verified fail/pass without/with this.
-			if (!bEncounteredError)
-			{
-				ReportError(TempPath.Get(TEXT("Unknown path")), OwnerStruct ? TEXT("Path is not valid.") : TEXT("Owner struct could not be resolved."));
-			}
 			Reset();
 		}
 	}
