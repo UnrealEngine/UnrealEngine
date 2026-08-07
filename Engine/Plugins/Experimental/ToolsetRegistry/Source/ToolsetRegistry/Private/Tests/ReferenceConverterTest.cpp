@@ -643,6 +643,36 @@ void FToolsetReferenceConverterSpec::Define()
 		TestEqual("Same instance reused", First, Second);
 	});
 
+	It("Creates a new instance instead of reusing a foreign object of the same class", [this]()
+	{
+		TObjectPtr<UReferenceConverterTestObject> Outer = NewObject<UReferenceConverterTestObject>();
+		// Foreign has a different outer (transient package), so it is not a subobject of Outer,
+		// even though its class matches the requested refPath class.
+		TObjectPtr<UReferenceConverterTestObject> Foreign = NewObject<UReferenceConverterTestObject>();
+		Foreign->TestValue = 1;
+		Outer->TestInstancedObject = Foreign;
+
+		FProperty* Property = UReferenceConverterTestObject::StaticClass()->FindPropertyByName(TEXT("TestInstancedObject"));
+		if (!TestNotNull("TestInstancedObject property", Property))
+		{
+			return;
+		}
+		void* PropPtr = Property->ContainerPtrToValuePtr<void>(Outer.Get());
+
+		TSharedPtr<FJsonObject> Json = MakeShared<FJsonObject>();
+		Json->SetStringField(TEXT("refPath"), UReferenceConverterTestObject::StaticClass()->GetPathName());
+		Json->SetNumberField(TEXT("testValue"), 9);
+		TestTrue("Import", JsonDataToProperty(MakeShared<FJsonValueObject>(Json), Property, PropPtr, Outer.Get()));
+
+		UObject* NewValue = CastField<FObjectProperty>(Property)->GetObjectPropertyValue(PropPtr);
+		TestFalse("Not the foreign instance", NewValue == static_cast<UObject*>(Foreign.Get()));
+		if (TestNotNull("New instance created", NewValue))
+		{
+			TestTrue("Owned by Outer", NewValue->IsIn(Outer.Get()));
+		}
+		TestEqual("Foreign object untouched", Foreign->TestValue, 1);
+	});
+
 	It("Does not create instance for invalid class path", [this]()
 	{
 		TObjectPtr<UReferenceConverterTestObject> Outer = NewObject<UReferenceConverterTestObject>();
@@ -725,6 +755,31 @@ void FToolsetReferenceConverterSpec::Define()
 		TestTrue("Import", JsonDataToProperty(OutJson, Property, PropPtr, Outer.Get()));
 
 		TestEqual("Same object", Outer->TestInstancedObject.Get(), Sub.Get());
+	});
+
+	It("Applies inline fields when refPath resolves to an existing subobject", [this]()
+	{
+		TObjectPtr<UReferenceConverterTestObject> Outer = NewObject<UReferenceConverterTestObject>();
+		TObjectPtr<UReferenceConverterTestObject> Sub = NewObject<UReferenceConverterTestObject>(Outer.Get());
+		Sub->TestValue = 1;
+		Outer->TestInstancedObject = Sub;
+
+		FProperty* Property = UReferenceConverterTestObject::StaticClass()->FindPropertyByName(TEXT("TestInstancedObject"));
+		if (!TestNotNull("TestInstancedObject property", Property))
+		{
+			return;
+		}
+		void* PropPtr = Property->ContainerPtrToValuePtr<void>(Outer.Get());
+
+		// refPath names the existing subobject directly (as get_properties would return it),
+		// alongside a field to apply -- symmetric with the class-path case.
+		TSharedPtr<FJsonObject> Json = MakeShared<FJsonObject>();
+		Json->SetStringField(TEXT("refPath"), Sub->GetPathName());
+		Json->SetNumberField(TEXT("testValue"), 9);
+		TestTrue("Import", JsonDataToProperty(MakeShared<FJsonValueObject>(Json), Property, PropPtr, Outer.Get()));
+
+		TestEqual("Same instance", Outer->TestInstancedObject.Get(), Sub.Get());
+		TestEqual("Inline field applied", Sub->TestValue, 9);
 	});
 
 	It("Round-trips instanced array element via subobject path", [this]()
@@ -841,6 +896,8 @@ void FToolsetReferenceConverterSpec::Define()
 		TestFalse("Import reports failure", bImportResult);
 		TestTrue("Names the required refPath", Handler.GetException().Contains(TEXT("refPath")));
 		TestTrue("Names the base class", Handler.GetException().Contains(TEXT("ReferenceConverterTestObject")));
+		TestTrue("Mentions there's no existing instance to edit",
+			Handler.GetException().Contains(TEXT("has no existing instance to edit")));
 	});
 
 	It("Allows explicit null for an instanced object property", [this]()
@@ -884,6 +941,92 @@ void FToolsetReferenceConverterSpec::Define()
 		TestEqual("Inline field applied", Sub->TestValue, 9);
 	});
 
+	It("Writes fields through to an existing instanced object with no refPath at all", [this]()
+	{
+		TObjectPtr<UReferenceConverterTestObject> Outer = NewObject<UReferenceConverterTestObject>();
+		TObjectPtr<UReferenceConverterTestObject> Sub = NewObject<UReferenceConverterTestObject>(Outer.Get());
+		Sub->TestValue = 1;
+		Outer->TestInstancedObject = Sub;
+
+		FProperty* Property = UReferenceConverterTestObject::StaticClass()->FindPropertyByName(TEXT("TestInstancedObject"));
+		if (!TestNotNull("TestInstancedObject property", Property))
+		{
+			return;
+		}
+		void* PropPtr = Property->ContainerPtrToValuePtr<void>(Outer.Get());
+
+		TSharedPtr<FJsonObject> Json = MakeShared<FJsonObject>();
+		Json->SetNumberField(TEXT("testValue"), 9);
+		TestTrue("Import", JsonDataToProperty(MakeShared<FJsonValueObject>(Json), Property, PropPtr, Outer.Get()));
+
+		TestEqual("Same instance untouched", Outer->TestInstancedObject.Get(), Sub.Get());
+		TestEqual("Inline field applied", Sub->TestValue, 9);
+	});
+
+	It("Writes fields through to a nested existing instanced object one level deep", [this]()
+	{
+		TObjectPtr<UReferenceConverterTestObject> Outer = NewObject<UReferenceConverterTestObject>();
+		TObjectPtr<UReferenceConverterTestObject> Sub = NewObject<UReferenceConverterTestObject>(Outer.Get());
+		// Foreign has a different outer, so it is not transitively within Sub's or Outer's
+		// hierarchy. This must still succeed: if the check ran here instead of being skipped
+		// one level deep, it would reject Foreign and this test would fail.
+		TObjectPtr<UReferenceConverterTestObject> Foreign = NewObject<UReferenceConverterTestObject>();
+		Foreign->TestValue = 1;
+		Sub->TestInstancedObject = Foreign;
+		Outer->TestInstancedObject = Sub;
+
+		FProperty* Property = UReferenceConverterTestObject::StaticClass()->FindPropertyByName(TEXT("TestInstancedObject"));
+		if (!TestNotNull("TestInstancedObject property", Property))
+		{
+			return;
+		}
+		void* PropPtr = Property->ContainerPtrToValuePtr<void>(Outer.Get());
+
+		TSharedPtr<FJsonObject> NestedJson = MakeShared<FJsonObject>();
+		NestedJson->SetNumberField(TEXT("testValue"), 9);
+		TSharedPtr<FJsonObject> Json = MakeShared<FJsonObject>();
+		Json->SetField(TEXT("testInstancedObject"), MakeShared<FJsonValueObject>(NestedJson));
+		TestTrue("Import", JsonDataToProperty(MakeShared<FJsonValueObject>(Json), Property, PropPtr, Outer.Get()));
+
+		TestEqual("Same nested instance", Sub->TestInstancedObject.Get(), Foreign.Get());
+		TestEqual("Nested field applied", Foreign->TestValue, 9);
+	});
+
+	It("Rejects a no-refPath write through to a foreign existing instance", [this]()
+	{
+		TObjectPtr<UReferenceConverterTestObject> Outer = NewObject<UReferenceConverterTestObject>();
+		// Foreign has a different outer (transient package), so it is not a subobject of Outer.
+		// Directly assigned (bypassing the converter) to simulate a malformed/legacy property
+		// value that was never validated as owned by Outer.
+		TObjectPtr<UReferenceConverterTestObject> Foreign = NewObject<UReferenceConverterTestObject>();
+		Foreign->TestValue = 1;
+		Outer->TestInstancedObject = Foreign;
+
+		FProperty* Property = UReferenceConverterTestObject::StaticClass()->FindPropertyByName(TEXT("TestInstancedObject"));
+		if (!TestNotNull("TestInstancedObject property", Property))
+		{
+			return;
+		}
+		void* PropPtr = Property->ContainerPtrToValuePtr<void>(Outer.Get());
+
+		// A live Context.Outer means the write-through path must reject a foreign object,
+		// same as the refPath-resolved path; with no Context.Outer (nested calls) that
+		// check is skipped instead.
+		TSharedPtr<FJsonObject> Json = MakeShared<FJsonObject>();
+		Json->SetNumberField(TEXT("testValue"), 9);
+
+		UE::ToolsetRegistry::FToolCallExceptionHandler Handler;
+		bool bImportResult = true;
+		Handler.CaptureErrorsIn([&]()
+		{
+			bImportResult = JsonDataToProperty(MakeShared<FJsonValueObject>(Json), Property, PropPtr, Outer.Get());
+		});
+		TestFalse("Import reports failure", bImportResult);
+		TestTrue("Raises subobject validation error",
+			Handler.GetException().Contains(TEXT("is not a subobject of the property owner")));
+		TestEqual("Foreign object untouched", Foreign->TestValue, 1);
+	});
+
 	It("Clears an instanced object from a null-ish refPath with no other fields", [this]()
 	{
 		TObjectPtr<UReferenceConverterTestObject> Outer = NewObject<UReferenceConverterTestObject>();
@@ -903,6 +1046,29 @@ void FToolsetReferenceConverterSpec::Define()
 		TestNull("Cleared to null", Outer->TestInstancedObject.Get());
 	});
 
+	It("Leaves an existing instanced object untouched given a bare object with no refPath", [this]()
+	{
+		TObjectPtr<UReferenceConverterTestObject> Outer = NewObject<UReferenceConverterTestObject>();
+		TObjectPtr<UReferenceConverterTestObject> Sub = NewObject<UReferenceConverterTestObject>(Outer.Get());
+		Sub->TestValue = 1;
+		Outer->TestInstancedObject = Sub;
+
+		FProperty* Property = UReferenceConverterTestObject::StaticClass()->FindPropertyByName(TEXT("TestInstancedObject"));
+		if (!TestNotNull("TestInstancedObject property", Property))
+		{
+			return;
+		}
+		void* PropPtr = Property->ContainerPtrToValuePtr<void>(Outer.Get());
+
+		// A bare {} (no refPath, no fields) expresses no intent about this property at all --
+		// unlike an explicit null-ish refPath, it must not clear the existing instance.
+		TSharedPtr<FJsonObject> Json = MakeShared<FJsonObject>();
+		TestTrue("Import", JsonDataToProperty(MakeShared<FJsonValueObject>(Json), Property, PropPtr, Outer.Get()));
+
+		TestEqual("Same instance untouched", Outer->TestInstancedObject.Get(), Sub.Get());
+		TestEqual("Value unchanged", Sub->TestValue, 1);
+	});
+
 	It("Rejects an instanced object whose null-ish refPath carries fields", [this]()
 	{
 		TObjectPtr<UReferenceConverterTestObject> Outer = NewObject<UReferenceConverterTestObject>();
@@ -913,7 +1079,8 @@ void FToolsetReferenceConverterSpec::Define()
 		}
 		void* PropPtr = Property->ContainerPtrToValuePtr<void>(Outer.Get());
 
-		// Empty refPath (no class) alongside config fields that would be silently dropped.
+		// Explicit null-ish refPath (a clear request) alongside config fields (a configure
+		// request) is contradictory.
 		TSharedPtr<FJsonObject> Json = MakeShared<FJsonObject>();
 		Json->SetStringField(TEXT("refPath"), TEXT(""));
 		Json->SetNumberField(TEXT("testValue"), 42);
@@ -926,8 +1093,75 @@ void FToolsetReferenceConverterSpec::Define()
 		});
 		TestFalse("Import reports failure", bImportResult);
 		TestTrue("Names the required refPath", Handler.GetException().Contains(TEXT("refPath")));
-		TestTrue("Names the base class", Handler.GetException().Contains(TEXT("ReferenceConverterTestObject")));
+		TestTrue("Explains the contradiction", Handler.GetException().Contains(TEXT("contradictory")));
+		TestTrue("Mentions editing the existing instance in place",
+			Handler.GetException().Contains(TEXT("existing instance")));
 		TestNull("No instance created", Outer->TestInstancedObject.Get());
+	});
+
+	It("Rejects a null-ish refPath with fields even when an instance already exists", [this]()
+	{
+		TObjectPtr<UReferenceConverterTestObject> Outer = NewObject<UReferenceConverterTestObject>();
+		TObjectPtr<UReferenceConverterTestObject> Sub = NewObject<UReferenceConverterTestObject>(Outer.Get());
+		Sub->TestValue = 1;
+		Outer->TestInstancedObject = Sub;
+
+		FProperty* Property = UReferenceConverterTestObject::StaticClass()->FindPropertyByName(TEXT("TestInstancedObject"));
+		if (!TestNotNull("TestInstancedObject property", Property))
+		{
+			return;
+		}
+		void* PropPtr = Property->ContainerPtrToValuePtr<void>(Outer.Get());
+
+		// An existing instance doesn't resolve the contradiction: an explicit null-ish
+		// refPath still means "clear", which can't be reconciled with fields to configure.
+		TSharedPtr<FJsonObject> Json = MakeShared<FJsonObject>();
+		Json->SetStringField(TEXT("refPath"), TEXT(""));
+		Json->SetNumberField(TEXT("testValue"), 42);
+
+		UE::ToolsetRegistry::FToolCallExceptionHandler Handler;
+		bool bImportResult = true;
+		Handler.CaptureErrorsIn([&]()
+		{
+			bImportResult = JsonDataToProperty(MakeShared<FJsonValueObject>(Json), Property, PropPtr, Outer.Get());
+		});
+		TestFalse("Import reports failure", bImportResult);
+		TestTrue("Explains the contradiction", Handler.GetException().Contains(TEXT("contradictory")));
+		TestEqual("Existing instance untouched", Outer->TestInstancedObject.Get(), Sub.Get());
+		TestEqual("Field not modified", Sub->TestValue, 1);
+	});
+
+	It("Rejects a JSON null refPath with fields", [this]()
+	{
+		TObjectPtr<UReferenceConverterTestObject> Outer = NewObject<UReferenceConverterTestObject>();
+		TObjectPtr<UReferenceConverterTestObject> Sub = NewObject<UReferenceConverterTestObject>(Outer.Get());
+		Sub->TestValue = 1;
+		Outer->TestInstancedObject = Sub;
+
+		FProperty* Property = UReferenceConverterTestObject::StaticClass()->FindPropertyByName(TEXT("TestInstancedObject"));
+		if (!TestNotNull("TestInstancedObject property", Property))
+		{
+			return;
+		}
+		void* PropPtr = Property->ContainerPtrToValuePtr<void>(Outer.Get());
+
+		// A JSON null value is stored as a valid (present) FJsonValueNull, not an absent
+		// field, so HasField("refPath") must still see it as present here -- same
+		// contradiction as the empty-string form, via a different literal JSON shape.
+		TSharedPtr<FJsonObject> Json = MakeShared<FJsonObject>();
+		Json->SetField(TEXT("refPath"), MakeShared<FJsonValueNull>());
+		Json->SetNumberField(TEXT("testValue"), 42);
+
+		UE::ToolsetRegistry::FToolCallExceptionHandler Handler;
+		bool bImportResult = true;
+		Handler.CaptureErrorsIn([&]()
+		{
+			bImportResult = JsonDataToProperty(MakeShared<FJsonValueObject>(Json), Property, PropPtr, Outer.Get());
+		});
+		TestFalse("Import reports failure", bImportResult);
+		TestTrue("Explains the contradiction", Handler.GetException().Contains(TEXT("contradictory")));
+		TestEqual("Existing instance untouched", Outer->TestInstancedObject.Get(), Sub.Get());
+		TestEqual("Field not modified", Sub->TestValue, 1);
 	});
 
 	It("Can read null default for object reference", [this]()

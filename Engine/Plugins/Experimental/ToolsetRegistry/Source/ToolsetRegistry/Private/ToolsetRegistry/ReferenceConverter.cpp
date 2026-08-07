@@ -27,6 +27,23 @@ namespace
 		return String.IsEmpty() || String.Equals("None", ESearchCase::IgnoreCase) || String.Equals("null", ESearchCase::IgnoreCase);
 	}
 
+	// Property may itself be the FOptionalProperty, or the transient inner value property it
+	// wraps (see GetPropertyDisplayName); check both for the owning param.
+	bool IsRequiredNonNullableParam(const FProperty* Property)
+	{
+		const FOptionalProperty* OptionalProperty = CastField<const FOptionalProperty>(Property);
+		if (!OptionalProperty)
+		{
+			OptionalProperty = CastField<const FOptionalProperty>(Property->Owner.ToField());
+		}
+		if (OptionalProperty)
+		{
+			return false;
+		}
+		const UFunction* OwningFunction = Cast<UFunction>(Property->Owner.ToUObject());
+		return OwningFunction && !UE::ToolsetRegistry::IsBakedParamNullable(OwningFunction, Property->GetFName());
+	}
+
 	// Returns the display name for a property in error messages.
 	// Python optional params (e.g. 'unreal.Class | None') are implemented as an FOptionalProperty
 	// wrapping an inner transient value property named 'TransientPythonProperty'. In that case,
@@ -46,7 +63,7 @@ namespace
 	// Raises a script error with the given message and returns false, so each rejection site
 	// in JsonDataToProperty collapses to `return RejectWith(FString::Printf(...));` instead of
 	// a three-line RaiseScriptError + return pair. Takes a pre-built FString because
-	// FString::Printf's format-string parameter must be a literal — forwarding it through a
+	// FString::Printf's format-string parameter must be a literal; forwarding it through a
 	// template won't compile.
 	bool RejectWith(const FString& Message)
 	{
@@ -277,11 +294,8 @@ namespace UE::ToolsetRegistry
 
 		if (IsNull)
 		{
-			// An instanced object property handed a JSON object that carries config fields but no usable
-			// "refPath" (absent, or an explicit null/empty/"None") is almost always an attempt to author
-			// an inline sub-object without naming its class. Those fields would otherwise fall through as
-			// a silent null-clear, so reject with the shape the converter expects. A bare {} or a lone
-			// null-ish "refPath" with no other fields is left alone as a legitimate null-clear.
+			// refPath's presence, not just its value, carries meaning here: absent means edit
+			// what's already there, present-and-null-ish means clear.
 			if (const FObjectProperty* InstancedProperty = CastField<const FObjectProperty>(Property);
 				InstancedProperty && InstancedProperty->HasAnyPropertyFlags(CPF_PersistentInstance) &&
 				JsonValue->Type == EJson::Object)
@@ -291,33 +305,51 @@ namespace UE::ToolsetRegistry
 					JsonObject->Values.Num() > (JsonObject->HasField(TEXT("refPath")) ? 1 : 0);
 				if (bHasConfigFields)
 				{
+					if (JsonObject->HasField(TEXT("refPath")))
+					{
+						return RejectWith(FString::Printf(
+							TEXT("instanced property '%s' has a null-ish \"refPath\" (clearing it) ")
+							TEXT("alongside other fields to configure it, which is contradictory. Omit ")
+							TEXT("\"refPath\" entirely to edit the existing instance in place, or give a ")
+							TEXT("non-null \"refPath\" naming the class to create."),
+							*GetPropertyDisplayName(Property)));
+					}
+
+					if (UObject* Existing = InstancedProperty->GetObjectPropertyValue(OutValue))
+					{
+						// Patching an already-referenced object needs no Outer, unlike attaching
+						// or constructing one.
+						if (Context.Outer && !Existing->IsIn(Context.Outer))
+						{
+							return RejectWith(FString::Printf(
+								TEXT("instanced property '%s' currently references %s, which is not a ")
+								TEXT("subobject of the property owner; provide a \"refPath\" to repoint ")
+								TEXT("it explicitly."),
+								*GetPropertyDisplayName(Property), *Existing->GetPathName()));
+						}
+						return ToolsetJsonDataToStruct(
+							JsonObject.ToSharedRef(), Existing->GetClass(), Existing, Context.OutDiagnostics);
+					}
+
 					return RejectWith(FString::Printf(
-						TEXT("instanced property '%s' needs a \"refPath\" naming the class to create ")
-						TEXT("(e.g. {\"refPath\": \"/Script/Module.ClassName\", ...}); the given object sets ")
-						TEXT("other fields but has no class to apply them to. Valid classes derive from %s."),
+						TEXT("instanced property '%s' has no existing instance to edit; give it a ")
+						TEXT("\"refPath\" naming the class to create (e.g. {\"refPath\": ")
+						TEXT("\"/Script/Module.ClassName\", ...}). Valid classes derive from %s."),
 						*GetPropertyDisplayName(Property), *InstancedProperty->PropertyClass->GetPathName()));
+				}
+				else if (!JsonObject->HasField(TEXT("refPath")) && !IsRequiredNonNullableParam(Property))
+				{
+					// Required params instead fall through to the rejection below.
+					return true;
 				}
 			}
 
 			// Raise error if null property is a function param and is not either 1) explicitly a
 			// FOptionalProperty, or 2) a reference with a default value of null.
-
-			// For FOptionalProperty, check both the property and its owner: Python optional params work by
-			// generating a transient value property for the value owned by the optional property.
-			const FOptionalProperty* OptionalProperty = CastField<const FOptionalProperty>(Property);
-			if (!OptionalProperty)
+			if (IsRequiredNonNullableParam(Property))
 			{
-				OptionalProperty = CastField<const FOptionalProperty>(Property->Owner.ToField());
-			}
-
-			if (!OptionalProperty)
-			{
-				if (const UFunction* OwningFunction = Cast<UFunction>(Property->Owner.ToUObject());
-					OwningFunction && !IsBakedParamNullable(OwningFunction, Property->GetFName()))
-				{
-					return RejectWith(FString::Printf(TEXT("%s is not valid value for property '%s'"),
-						*RefPath, *GetPropertyDisplayName(Property)));
-				}
+				return RejectWith(FString::Printf(TEXT("%s is not valid value for property '%s'"),
+					*RefPath, *GetPropertyDisplayName(Property)));
 			}
 		}
 		else
@@ -369,7 +401,7 @@ namespace UE::ToolsetRegistry
 				}
 				else
 				{
-					// FSoftClassProperty — fall through to ImportText_Direct
+					// FSoftClassProperty: fall through to ImportText_Direct
 					FStringOutputDevice ImportError;
 					Property->ImportText_Direct(*RefPath, OutValue, nullptr, 0, &ImportError);
 					if (!ImportError.IsEmpty())
@@ -404,6 +436,8 @@ namespace UE::ToolsetRegistry
 					// Back-calculating from GetOffset_ForInternal() is UB for struct member properties
 					// (the offset is relative to the struct, not a UObject), so we never do it.
 					UObject* ImportOuter = Context.Outer;
+					UObject* Target = nullptr;
+					bool bCreateNew = false;
 					if (ResolvedObj)
 					{
 						// Subobject path: verify the resolved object is within the outer's hierarchy.
@@ -415,37 +449,39 @@ namespace UE::ToolsetRegistry
 								TEXT("%s is not a subobject of the property owner for instanced property '%s'"),
 								*RefPath, *GetPropertyDisplayName(Property)));
 						}
-						ObjectProperty->SetObjectPropertyValue(OutValue, ResolvedObj);
-						return true;
+						Target = ResolvedObj;
 					}
-					// Class path -- create a new instance with the correct outer.
-					if (!ImportOuter)
+					else
 					{
-						return RejectWith(FString::Printf(
-							TEXT("no outer provided for instanced property '%s' — cannot create new object"),
-							*GetPropertyDisplayName(Property)));
+						// Class path -- create a new instance with the correct outer.
+						if (!ImportOuter)
+						{
+							return RejectWith(FString::Printf(
+								TEXT("no outer provided for instanced property '%s', cannot create new object"),
+								*GetPropertyDisplayName(Property)));
+						}
+						UObject* Existing = ObjectProperty->GetObjectPropertyValue(OutValue);
+						bCreateNew = !Existing || Existing->GetClass() != SubClass || !Existing->IsIn(ImportOuter);
+						Target = bCreateNew ? NewObject<UObject>(ImportOuter, SubClass) : Existing;
 					}
-					UObject* Existing = ObjectProperty->GetObjectPropertyValue(OutValue);
-					const bool bCreateNew = !Existing || Existing->GetClass() != SubClass;
-					UObject* Target = bCreateNew ? NewObject<UObject>(ImportOuter, SubClass) : Existing;
 
-					// Apply any remaining fields (everything but "refPath") to the instance so callers
-					// can create and configure a sub-object in a single write. "refPath" is the class
-					// selector, not a member, so it is stripped to avoid a spurious unmatched-key error.
-					// This configures one level deep: ToolsetJsonDataToStruct runs with a null outer, so
-					// a nested field that is itself an instanced object needing a new instance cannot be
-					// created here — set such nested sub-objects in a follow-up write.
+					// "refPath" is the selector, not a member, so it's stripped to avoid a spurious
+					// unmatched-key error. Runs with a null outer, so a nested field that's itself
+					// an instanced object needing a new instance can't be created here; set it in a
+					// follow-up write instead.
 					if (JsonValue->Type == EJson::Object)
 					{
 						TSharedRef<FJsonObject> InlineFields = MakeShared<FJsonObject>();
 						InlineFields->Values = JsonValue->AsObject()->Values;
 						InlineFields->Values.Remove(TEXT("refPath"));
 						if (InlineFields->Values.Num() > 0 &&
-							!ToolsetJsonDataToStruct(InlineFields, SubClass, Target, Context.OutDiagnostics))
+							!ToolsetJsonDataToStruct(InlineFields, Target->GetClass(), Target, Context.OutDiagnostics))
 						{
 							// On failure the property is left untouched, so a freshly created instance
-							// is now unreferenced — mark it garbage rather than orphan it under the
-							// outer. A reused instance is the property's live value, so leave it.
+							// is now unreferenced; mark it garbage rather than orphan it under the
+							// outer. A reused or resolved instance isn't ours to destroy: it existed
+							// before this call and stays referenced elsewhere regardless of whether
+							// the property ends up repointed to it.
 							if (bCreateNew)
 							{
 								Target->MarkAsGarbage();
@@ -454,11 +490,7 @@ namespace UE::ToolsetRegistry
 						}
 					}
 
-					// Publish a newly created instance only after its inline fields applied cleanly.
-					if (bCreateNew)
-					{
-						ObjectProperty->SetObjectPropertyValue(OutValue, Target);
-					}
+					ObjectProperty->SetObjectPropertyValue(OutValue, Target);
 					return true;
 				}
 				else
@@ -475,8 +507,8 @@ namespace UE::ToolsetRegistry
 							*GetPropertyDisplayName(Property)));
 					}
 
-					// Set property value directly — bypasses ImportText_Direct's broken
-					// tokenizer which truncates paths at '[' bracket characters.
+					// Set property value directly: bypasses ImportText_Direct's broken
+					// tokenizer, which truncates paths at '[' bracket characters.
 					ObjectProperty->SetObjectPropertyValue(OutValue, Object);
 					return true;
 				}
