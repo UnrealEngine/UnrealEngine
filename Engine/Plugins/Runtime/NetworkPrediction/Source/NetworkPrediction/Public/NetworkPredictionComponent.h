@@ -2,12 +2,17 @@
 
 #pragma once
 #include "Components/ActorComponent.h"
+#include "Engine/TimerHandle.h"
 #include "NetworkPredictionProxy.h"
 #include "NetworkPredictionReplicationProxy.h"
 
 #include "NetworkPredictionComponent.generated.h"
 
 #define UE_API NETWORKPREDICTION_API
+
+class APawn;
+class AController;
+class AGameModeBase;
 
 enum ENetRole : int;
 namespace EEndPlayReason { enum Type : int; }
@@ -64,6 +69,18 @@ protected:
 	FReplicationProxy ReplicationProxy_ServerRPC;
 
 private:
+	// Used to watch for controller changes that indicate the net role may also need to be checked again
+	UFUNCTION()
+	void OnOwnerPawnControllerChanged(APawn* Pawn, AController* OldController, AController* NewController);
+
+	// Syncs AssociatedPlayerController and the logout subscription with the pawn's current controller
+	void UpdateAssociatedPlayerController(APawn* OwnerPawn);
+
+	void SchedulePendingRoleCheck();
+
+	void ServerCheckOwnerRoleChangeNextFrame();
+
+private:
 
 	UPROPERTY(Replicated, transient)
 	FReplicationProxy ReplicationProxy_Autonomous;
@@ -80,6 +97,17 @@ private:
 	/** Iris support: used for reading server RPC parameter bits. */
 	FNetBitReader ServerRPCParamBitReader;
 
+
+	// Engine frame the pending role check was scheduled from, used to detect a same-frame timer fire
+	uint64 PendingRoleCheckFrame = 0;
+	FTimerHandle PendingRoleCheckTimerHandle;
+	
+	// Used by the server to watch for an associated player to drop connection and update net role configuration
+	UFUNCTION()
+	void ServerHandlePlayerRemoved(AGameModeBase* GameMode, AController* ExistingPlayerController);
+
+	UPROPERTY(Transient)
+	TWeakObjectPtr<AController> AssociatedPlayerController = nullptr;
 
 protected:
 

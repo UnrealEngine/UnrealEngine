@@ -3,6 +3,9 @@
 #include "NetworkPredictionComponent.h"
 #include "Engine/NetConnection.h"
 #include "Engine/World.h"
+#include "GameFramework/GameModeBase.h"
+#include "GameFramework/Pawn.h"
+#include "TimerManager.h"
 #include "NetworkPredictionWorldManager.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(NetworkPredictionComponent)
@@ -30,11 +33,36 @@ void UNetworkPredictionComponent::InitializeComponent()
 		InitializeNetworkPredictionProxy();
 
 		CheckOwnerRoleChange();
+
+		if (APawn* OwnerPawn = Cast<APawn>(GetOwner()))
+		{
+			// we rely on PreReplication to catch *most* cases where our owner role changes, but need to rely on this pawn event
+			// to catch a server-side change when the sole remaining player disconnects and leaves a dispossessed pawn. This will
+			// catch that case and allow the server to retake NPP simulation responsibilities over it (e.g. input production) 
+			OwnerPawn->ReceiveControllerChangedDelegate.AddUniqueDynamic(this, &UNetworkPredictionComponent::OnOwnerPawnControllerChanged);
+
+			// The pawn can already be possessed by the time we initialize, in which case no controller change event
+			// follows and we would never start watching for that player's logout.
+			UpdateAssociatedPlayerController(OwnerPawn);
+		}
 	}
 }
 
 void UNetworkPredictionComponent::EndPlay(const EEndPlayReason::Type Reason)
 {
+	if (APawn* OwnerPawn = Cast<APawn>(GetOwner()))
+	{
+		OwnerPawn->ReceiveControllerChangedDelegate.RemoveAll(this);
+	}
+
+	if (UWorld* World = GetWorld())
+	{
+		World->GetTimerManager().ClearTimer(PendingRoleCheckTimerHandle);
+		PendingRoleCheckTimerHandle.Invalidate();
+	}
+
+	FGameModeEvents::GameModeLogoutEvent.RemoveAll(this);
+
 	Super::EndPlay(Reason);
 	NetworkPredictionProxy.EndPlay();
 }
@@ -195,6 +223,79 @@ void UNetworkPredictionComponent::CallServerRPC()
 
 	// Trigger RPC to the server
 	ServerReceiveClientInput(ProxyParameter);
+}
+
+void UNetworkPredictionComponent::OnOwnerPawnControllerChanged(APawn* Pawn, AController* OldController, AController* NewController)
+{
+	// Only the server needs to listen. Clients pick up role changes through PreNetReceive.
+	if (GetOwnerRole() != ROLE_Authority || Pawn != GetOwner())	
+	{
+		return;
+	}
+
+	UpdateAssociatedPlayerController(Pawn);
+
+	// Cue a role check at the next opportunity
+	SchedulePendingRoleCheck();
+}
+
+void UNetworkPredictionComponent::UpdateAssociatedPlayerController(APawn* OwnerPawn)
+{
+	if (GetOwnerRole() != ROLE_Authority)
+	{
+		return;
+	}
+
+	// Clear any previous association first: this runs on possession changes as well as initialization, and
+	// GameModeLogoutEvent is a non-dynamic event with no AddUnique, so removing before adding keeps it idempotent.
+	FGameModeEvents::GameModeLogoutEvent.RemoveAll(this);
+	AssociatedPlayerController = nullptr;
+
+	AController* Controller = OwnerPawn ? OwnerPawn->GetController() : nullptr;
+	if (Controller && Controller->IsPlayerController())
+	{
+		AssociatedPlayerController = Controller;
+
+		// Logout is the only dependable signal that this player dropped. The pawn is not guaranteed to get a
+		// controller change, because APlayerController::PawnLeavingGame can clear the controller's pawn before
+		// AController::Destroyed reaches UnPossess, leaving that notification unsent.
+		FGameModeEvents::GameModeLogoutEvent.AddUObject(this, &UNetworkPredictionComponent::ServerHandlePlayerRemoved);
+	}
+}
+
+void UNetworkPredictionComponent::SchedulePendingRoleCheck()
+{
+	if (!PendingRoleCheckTimerHandle.IsValid())
+	{
+		PendingRoleCheckFrame = GFrameCounter;
+
+		if (UWorld* World = GetWorld())
+		{
+			PendingRoleCheckTimerHandle = World->GetTimerManager().SetTimerForNextTick(this, &UNetworkPredictionComponent::ServerCheckOwnerRoleChangeNextFrame);
+		}
+	}
+}
+
+void UNetworkPredictionComponent::ServerCheckOwnerRoleChangeNextFrame()
+{
+	PendingRoleCheckTimerHandle.Invalidate();
+
+	if (GFrameCounter == PendingRoleCheckFrame)
+	{
+		// The engine frame hasn't actually advanced yet, so reschedule for the next opportunity
+		SchedulePendingRoleCheck();
+		return;
+	}
+
+	CheckOwnerRoleChange();
+}
+
+void UNetworkPredictionComponent::ServerHandlePlayerRemoved(AGameModeBase* GameMode, AController* ExistingPlayerController)
+{
+	if (AssociatedPlayerController.Get() == ExistingPlayerController)
+	{
+		SchedulePendingRoleCheck();
+	}
 }
 
 // --------------------------------------------------------------
