@@ -148,7 +148,7 @@ FInputRayHit ULevelViewportClickSelection::BeginHoverSequenceHitTest(const FInpu
 	LastProxy = GetHitProxy(PressPos);
 	LastPosition = PressPos.ScreenPosition;
 
-	if (LastProxy)
+	if (LastProxy.IsValid())
 	{
 		LastResult = true;
 		return FInputRayHit(0.0);
@@ -165,7 +165,7 @@ void ULevelViewportClickSelection::OnBeginHover(const FInputDeviceRay& DevicePos
 
 bool ULevelViewportClickSelection::OnUpdateHover(const FInputDeviceRay& DevicePos)
 {
-	if (LastProxy)
+	if (LastProxy.IsValid())
 	{
 		const EMouseCursor::Type Cursor = FEditorViewportSelectability::PassesAdditionalObjectSelectablePredicates(LastProxy)
 			? LastProxy->GetMouseCursor()
