@@ -426,7 +426,7 @@ void UChaosOutfitAsset::BeginPostLoadAssetImpl(FSkinnedAssetPostLoadContext& Con
 				{
 					// The DDC key is computed from the count the package holds, so every load misses until a re-save.
 					// A cook has nothing to re-save and its warnings can become errors, so it logs at Display instead.
-					if (!IsRunningCookCommandlet() && !GIsCookerLoadingPackage)
+					if (!IsRunningCookCommandlet())
 					{
 						UE_LOGF(LogChaosOutfitAsset, Warning,
 							"[%ls] PostLoad: reconciled LODInfo from %d to %d entries to match the rebuilt render LODs. The package needs to be re-saved.",

@@ -884,7 +884,7 @@ void UChaosClothAssetBase::CacheDerivedData(FSkinnedAssetCompilationContext* Con
 
 			// The new count only reaches the package on a re-save.
 			// A cook has nothing to re-save and its warnings can become errors, so it logs at Display instead.
-			if (!IsRunningCookCommandlet() && !GIsCookerLoadingPackage)
+			if (!IsRunningCookCommandlet())
 			{
 				UE_LOGF(LogChaosClothAsset, Warning,
 					"[%ls] DDC hit: reconciled LODInfo from %d to %d entries to match the fetched render LODs. The package needs to be re-saved.",
