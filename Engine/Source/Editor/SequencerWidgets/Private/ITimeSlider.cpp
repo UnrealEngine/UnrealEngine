@@ -50,6 +50,54 @@ void ITimeSliderController::SetClampRange(double NewRangeMin, double NewRangeMax
 {
 }
 
+void ITimeSliderController::RescaleViewRange(const double InOldWidth, const double InNewWidth)
+{
+	// Reject non finite widths, they would produce a non finite view range
+	if (!FMath::IsFinite(InOldWidth) || !FMath::IsFinite(InNewWidth))
+	{
+		return;
+	}
+
+	// Skip sub-pixel widths, a collapsed widget cannot rescale meaningfully
+	if (InOldWidth < 1.0 || InNewWidth < 1.0)
+	{
+		return;
+	}
+
+	const TRange<double> OldRange = GetViewRange().GetAnimationTarget();
+	if (!OldRange.HasLowerBound() || !OldRange.HasUpperBound() || OldRange.IsEmpty())
+	{
+		return;
+	}
+
+	const TRange<double> ClampRange = GetClampRange();
+	if (!ClampRange.HasLowerBound() || !ClampRange.HasUpperBound())
+	{
+		return;
+	}
+
+	// Zoom by the difference in horizontal size
+	const double WidthDifference = InNewWidth - InOldWidth;
+	const double NewRangeMin = OldRange.GetLowerBoundValue();
+	const double NewRangeMax = OldRange.GetUpperBoundValue() + (WidthDifference * OldRange.Size<double>() / InOldWidth);
+	// Reject non finite bounds, whether from a non finite stored range or from rescale overflow
+	if (!FMath::IsFinite(NewRangeMin) || !FMath::IsFinite(NewRangeMax))
+	{
+		return;
+	}
+
+	const double ClampRangeMin = ClampRange.GetLowerBoundValue();
+	const double ClampRangeMax = ClampRange.GetUpperBoundValue();
+	if (NewRangeMin < ClampRangeMin || NewRangeMax > ClampRangeMax)
+	{
+		const double NewClampRangeMin = FMath::Min(NewRangeMin, ClampRangeMin);
+		const double NewClampRangeMax = FMath::Max(NewRangeMax, ClampRangeMax);
+		SetClampRange(NewClampRangeMin, NewClampRangeMax);
+	}
+
+	SetViewRange(NewRangeMin, NewRangeMax, EViewRangeInterpolation::Immediate);
+}
+
 void ITimeSliderController::SetPlayRange(FFrameNumber RangeStart, int32 RangeDuration)
 {
 }

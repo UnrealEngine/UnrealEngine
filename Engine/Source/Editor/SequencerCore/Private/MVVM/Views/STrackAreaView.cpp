@@ -310,9 +310,9 @@ int32 STrackAreaView::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedG
 	TViewModelPtr<IOutlinerExtension> DroppedItem = WeakDroppedItem.Pin();
 
 	// Draw drop target
-	if (DroppedItem && TrackSlots.Contains(DroppedItem))
+	TSharedPtr<STrackLane> TrackLane = DroppedItem ? TrackSlots.FindRef(DroppedItem).Pin() : nullptr;
+	if (TrackLane.IsValid())
 	{
-		TSharedPtr<STrackLane> TrackLane = TrackSlots.FindRef(DroppedItem).Pin();
 
 		FSlateColor DashColor = bAllowDrop ? FStyleColors::AccentBlue : FStyleColors::Error;
 
@@ -441,8 +441,17 @@ FReply STrackAreaView::OnMouseButtonDoubleClick(const FGeometry& MyGeometry, con
 
 void STrackAreaView::UpdateHoverStates( const FGeometry& MyGeometry, const FPointerEvent& MouseEvent )
 {
-	TSharedPtr<SOutlinerView>       PinnedOutliner = WeakOutliner.Pin();
-	TSharedPtr<FTrackAreaViewModel> ViewModel      = WeakViewModel.Pin();
+	const TSharedPtr<SOutlinerView> PinnedOutliner = WeakOutliner.Pin();
+	if (!PinnedOutliner.IsValid())
+	{
+		return;
+	}
+
+	const TSharedPtr<FTrackAreaViewModel> ViewModel = WeakViewModel.Pin();
+	if (!ViewModel.IsValid())
+	{
+		return;
+	}
 
 	// Set the node that we are hovering
 	TViewModelPtr<IOutlinerExtension> NewHoveredItem = PinnedOutliner->HitTestNode(MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition()).Y);
@@ -619,14 +628,16 @@ void STrackAreaView::Tick( const FGeometry& AllottedGeometry, const double InCur
 {
 	FVector2D Size = AllottedGeometry.GetLocalSize();
 
-	if (!IsPinned() && SizeLastFrame.IsSet() && Size.X != SizeLastFrame->X)
+	if (!IsPinned() && SizeLastFrame.IsSet() && Size.X >= 1.0 && Size.X != SizeLastFrame->X)
 	{
 		OnResized(SizeLastFrame.GetValue(), Size);
 	}
 
-	SizeLastFrame = AllottedGeometry.GetLocalSize();
-	
-	// TODO: where did "Zoom by the difference" go?
+	// Keep the last usable width so re-expanding after a collapse rescales from the pre collapse width
+	if (Size.X >= 1.0)
+	{
+		SizeLastFrame = Size;
+	}
 
 	for (int32 Index = 0; Index < Children.Num();)
 	{

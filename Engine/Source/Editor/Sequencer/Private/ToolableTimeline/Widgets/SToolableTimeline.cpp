@@ -77,7 +77,7 @@ FVector2D SToolableTimeline::ComputeDesiredSize(float) const
 	return FVector2D(ParentWidget->GetDesiredSize().X, Timeline->GetTimeSliderController()->ComputeHeight());
 }
 
-FReply SToolableTimeline::OnKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent) 
+FReply SToolableTimeline::OnKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent)
 {
 	if (TextInputWidget.IsValid() && InKeyEvent.GetKey() == EKeys::Escape)
 	{
@@ -88,22 +88,26 @@ FReply SToolableTimeline::OnKeyDown(const FGeometry& InGeometry, const FKeyEvent
 
 	if (InKeyEvent.GetKey() == EKeys::Escape)
 	{
-		// @TODO: deselect all visibibly selected keys?
+		// @TODO: deselect all visible selected keys?
 	}
 
-	if (Timeline->GetCommandList()->ProcessCommandBindings(InKeyEvent))
+	const TSharedPtr<FUICommandList> TimelineCommands = Timeline.IsValid()
+		? Timeline->GetCommandList().ToSharedPtr() : nullptr;
+
+	if (TimelineCommands.IsValid() && TimelineCommands->ProcessCommandBindings(InKeyEvent))
 	{
 		return FReply::Handled();
 	}
 
 	// If CanDeleteSelectedKeys() returns false for the local GenericCommands.Delete binding,
 	// do not fall through to Sequencer's global GenericCommands.Delete binding.
+	// Deliberately unconditional, Delete must never reach the global binding even without a valid Timeline.
 	if (InKeyEvent.GetKey() == EKeys::Delete)
 	{
 		return FReply::Handled();
 	}
 
-	if (const TSharedPtr<ISequencer> Sequencer = Timeline->GetSequencer())
+	if (const TSharedPtr<ISequencer> Sequencer = Timeline.IsValid() ? Timeline->GetSequencer() : nullptr)
 	{
 		if (const TSharedPtr<FUICommandList> CommandBindings = Sequencer->GetCommandBindings())
 		{
@@ -135,7 +139,7 @@ void SToolableTimeline::Tick(const FGeometry& InGeometry, const double InCurrent
 {
 	SCompoundWidget::Tick(InGeometry, InCurrentTime, InDeltaTime);
 
-	if (bRequestRecacheChannels)
+	if (bRequestRecacheChannels && Timeline.IsValid())
 	{
 		Timeline->RecacheChannelModels();
 		bRequestRecacheChannels = false;
@@ -143,11 +147,15 @@ void SToolableTimeline::Tick(const FGeometry& InGeometry, const double InCurrent
 
 	// Cache the size of the window and rescale the timeline if the size changes
 	const FVector2D LocalSize = InGeometry.GetLocalSize();
-	if (SizeLastFrame.IsSet() && LocalSize.X != SizeLastFrame->X)
+	if (SizeLastFrame.IsSet() && LocalSize.X >= 1.0 && LocalSize.X != SizeLastFrame->X)
 	{
 		OnResized(SizeLastFrame.GetValue(), LocalSize);
 	}
-	SizeLastFrame = LocalSize;
+	// Keep the last usable width so re-expanding after a collapse rescales from the pre collapse width
+	if (LocalSize.X >= 1.0)
+	{
+		SizeLastFrame = LocalSize;
+	}
 
 	// Make sure we close text input if we no longer have focus
 	if (TextInputWidget.IsValid() && !TextInputWidget->HasKeyboardFocus())
@@ -164,6 +172,11 @@ int32 SToolableTimeline::OnPaint(const FPaintArgs& InArgs
 	, const FWidgetStyle& InWidgetStyle
 	, const bool bInParentEnabled) const
 {
+	if (!Timeline.IsValid())
+	{
+		return InLayerId;
+	}
+
 	const TSharedRef<FToolableTimeSliderController> TimeSliderController = Timeline->GetTimeSliderController();
 
 	// Reassign the time <-> pixel space for this frame
@@ -186,36 +199,23 @@ void SToolableTimeline::OnResized(const FVector2D& InOldSize, const FVector2D& I
 	}
 
 	const TSharedRef<FToolableTimeSliderController> TimeSliderController = Timeline->GetTimeSliderController();
-
-	// Zoom by the difference in horizontal size
-	const float Difference = InNewSize.X - InOldSize.X;
-	const TRange<double> OldRange = TimeSliderController->GetViewRange().GetAnimationTarget();
-
-	const double NewRangeMin = OldRange.GetLowerBoundValue();
-	const double NewRangeMax = OldRange.GetUpperBoundValue() + (Difference * OldRange.Size<double>() / SizeLastFrame->X);
-
-	const TRange<double> ClampRange = TimeSliderController->GetClampRange();
-
-	if (NewRangeMin < ClampRange.GetLowerBoundValue() || NewRangeMax > ClampRange.GetUpperBoundValue())
-	{
-		double NewClampRangeMin = NewRangeMin < ClampRange.GetLowerBoundValue() ? NewRangeMin : ClampRange.GetLowerBoundValue();
-		double NewClampRangeMax = NewRangeMax > ClampRange.GetUpperBoundValue() ? NewRangeMax : ClampRange.GetUpperBoundValue();
-
-		TimeSliderController->SetClampRange(NewClampRangeMin, NewClampRangeMax);
-	}
-
-	TimeSliderController->SetViewRange(NewRangeMin, NewRangeMax, EViewRangeInterpolation::Immediate);
+	TimeSliderController->RescaleViewRange(InOldSize.X, InNewSize.X);
 }
 
 double SToolableTimeline::GetScrubToFrameValue() const
 {
+	if (!Timeline.IsValid())
+	{
+		return 0.0;
+	}
+
 	const TSharedRef<FToolableTimeSliderController> TimeSliderController = Timeline->GetTimeSliderController();
 	return TimeSliderController->GetScrubPosition().GetFrame().Value;
 }
 
 void SToolableTimeline::HandleScrubToFrameCommitted(const double InNewValue, const ETextCommit::Type InTextCommit)
 {
-	if (InTextCommit == ETextCommit::OnEnter)
+	if (Timeline.IsValid() && InTextCommit == ETextCommit::OnEnter)
 	{
 		Timeline->CenterFrameOnScreen(InNewValue, true);
 	}
@@ -225,9 +225,13 @@ void SToolableTimeline::HandleScrubToFrameCommitted(const double InNewValue, con
 
 double SToolableTimeline::GetScrubToFrameDelta() const
 {
+	if (!Timeline.IsValid())
+	{
+		return 0.0;
+	}
+
 	const TSharedRef<FToolableTimeSliderController> TimeSliderController = Timeline->GetTimeSliderController();
-	return TimeSliderController->GetTickResolution().AsDecimal()
-		* TimeSliderController->GetDisplayRate().AsInterval();
+	return TimeSliderController->GetTickResolution().AsDecimal() * TimeSliderController->GetDisplayRate().AsInterval();
 }
 
 void SToolableTimeline::CreateInputPopup(const TSharedRef<SWidget>& InWidget, const FText& InLabel)
@@ -283,6 +287,11 @@ void SToolableTimeline::CreateInputPopup(const TSharedRef<SWidget>& InWidget, co
 
 EVisibility SToolableTimeline::GetLockedAnimationBorderVisibility() const
 {
+	if (!Timeline.IsValid())
+	{
+		return EVisibility::Collapsed;
+	}
+
 	const TSharedPtr<FSequencer> Sequencer = Timeline->GetSequencer();
 	return Sequencer.IsValid() && Sequencer->IsReadOnly() ? EVisibility::HitTestInvisible : EVisibility::Collapsed;
 }
@@ -300,8 +309,17 @@ void SToolableTimeline::CloseInput()
 
 void SToolableTimeline::DoScrubToFrameInput()
 {
+	if (!Timeline.IsValid())
+	{
+		return;
+	}
+
 	const TSharedPtr<ISequencer> Sequencer = Timeline->GetSequencer();
-	
+	if (!Sequencer.IsValid())
+	{
+		return;
+	}
+
 	const FText Label = LOCTEXT("ScrubToFrameLabel", "Scrub To Frame");
 
 	const TSharedRef<SSpinBox<double>> ScrubToFrameSpinBox = SNew(SSpinBox<double>)
