@@ -20,6 +20,7 @@
 struct FPCGContext;
 class UPCGLandscapeSplineData;
 class UPCGPolyLineData;
+class UPCGSpatialData;
 
 /** Create a USplineMeshComponent for each segment along a given spline. */
 UCLASS(MinimalAPI, BlueprintType, ClassGroup = (Procedural))
@@ -83,6 +84,12 @@ public:
 struct FPCGSpawnSplineMeshPerExecutionState
 {
 	AActor* TargetActor = nullptr;
+
+	/** Optional shape coming from the Bounding Shape pin. When set, segments whose center lies outside of it are not spawned. */
+	const UPCGSpatialData* BoundingShape = nullptr;
+
+	/** Cached bounds of BoundingShape, used as a cheap reject before the precise containment test. Can be invalid for unbounded shapes. */
+	FBox BoundingShapeBounds = FBox(EForceInit::ForceInit);
 };
 
 struct FPCGSpawnSplineMeshPerIterationState
@@ -94,6 +101,9 @@ struct FPCGSpawnSplineMeshPerIterationState
 	const UPCGPolyLineData* SplineData = nullptr;
 	const UPCGLandscapeSplineData* LandscapeSplineData = nullptr;
 	int32 ElementIndex = 0;
+
+	/** Number of segments that were skipped because their center was outside of the bounding shape. Reported once the iteration completes. */
+	int32 NumSegmentsCulled = 0;
 };
 
 struct FPCGSpawnSplineMeshContext : public FPCGContext, public IPCGAsyncLoadingContext {};

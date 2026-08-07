@@ -7,6 +7,8 @@
 #include "PCGPin.h"
 #include "PCGSettings.h"
 #include "Data/PCGLandscapeSplineData.h"
+#include "Data/PCGPolyLineData.h"
+#include "Data/PCGSpatialData.h"
 #include "Data/PCGSplineData.h"
 #include "Helpers/PCGActorHelpers.h"
 #include "Helpers/PCGHelpers.h"
@@ -24,6 +26,35 @@
 
 #define LOCTEXT_NAMESPACE "PCGCreateSplineMeshElement"
 
+namespace PCGSpawnSplineMeshConstants
+{
+	const FName BoundingShapeLabel = TEXT("BoundingShape");
+}
+
+namespace PCGSpawnSplineMeshHelpers
+{
+	/**
+	 * Returns true if the center of the given segment lies within InBoundingShape. The center is taken on the spline itself, at half
+	 * the segment length, so that it stays on the mesh even on strongly curved segments.
+	 */
+	bool IsSegmentCenterInBoundingShape(const UPCGPolyLineData* InSplineData, int32 InSegmentIndex, const UPCGSpatialData* InBoundingShape, const FBox& InBoundingShapeBounds)
+	{
+		check(InSplineData && InBoundingShape);
+
+		const FVector Center = InSplineData->GetLocationAtDistance(InSegmentIndex, InSplineData->GetSegmentLength(InSegmentIndex) * 0.5, /*bWorldSpace=*/true);
+
+		// Cheap reject first. The bounds can legitimately be invalid for unbounded shapes, in which case we go straight to the precise test.
+		if (InBoundingShapeBounds.IsValid && !PCGHelpers::IsInsideBounds(InBoundingShapeBounds, Center))
+		{
+			return false;
+		}
+
+		// Zero-extent bounds so this is a pure point-in-shape test rather than an overlap test.
+		FPCGPoint Dummy;
+		return InBoundingShape->SamplePoint(FTransform(Center), FBox(FVector::ZeroVector, FVector::ZeroVector), Dummy, /*OutMetadata=*/nullptr);
+	}
+}
+
 void UPCGSpawnSplineMeshSettings::PostLoad()
 {
 	Super::PostLoad();
@@ -38,7 +69,7 @@ void UPCGSpawnSplineMeshSettings::PostLoad()
 #if WITH_EDITOR
 FText UPCGSpawnSplineMeshSettings::GetNodeTooltipText() const
 {
-	return LOCTEXT("CreateSplineMeshTooltip", "Create a USplineMeshComponent for each segment along a given spline.");
+	return LOCTEXT("CreateSplineMeshTooltip", "Create a USplineMeshComponent for each segment along a given spline. If a Bounding Shape is provided, only the segments whose center lies within that shape will be spawned.");
 }
 #endif
 
@@ -46,6 +77,12 @@ TArray<FPCGPinProperties> UPCGSpawnSplineMeshSettings::InputPinProperties() cons
 {
 	TArray<FPCGPinProperties> PinProperties;
 	PinProperties.Emplace_GetRef(PCGPinConstants::DefaultInputLabel, EPCGDataType::PolyLine).SetRequiredPin();
+
+	// Only one connection/data allowed, to avoid ambiguity. Union or intersect multiple shapes upstream instead.
+	PinProperties.Emplace(PCGSpawnSplineMeshConstants::BoundingShapeLabel, EPCGDataType::Spatial, /*bInAllowMultipleConnections=*/false, /*bAllowMultipleData=*/false, LOCTEXT("BoundingShapePinTooltip",
+		"Optional. Only spline mesh segments whose center lies within this shape will be spawned. Useful to partition a spline across several bounds, "
+		"since each segment center falls in exactly one set of non-overlapping bounds."
+	));
 
 	return PinProperties;
 }
@@ -111,10 +148,28 @@ bool FPCGSpawnSplineMeshElement::PrepareDataInternal(FPCGContext* InContext) con
 				PCGLog::LogErrorOnGraph(LOCTEXT("InvalidTargetActor", "Invalid target actor."), Context);
 				return EPCGTimeSliceInitResult::AbortExecution;
 			}
-			else
+
+			// Grab the Bounding Shape input if there is one. Contrary to the samplers, we deliberately do not fall back on the execution
+			// source's own data here: culling must only happen when the pin is actually connected, otherwise we spawn every segment.
+			bool bUnionWasCreated = false;
+			OutState.BoundingShape = Context->InputData.GetSpatialUnionOfInputsByPin(Context, PCGSpawnSplineMeshConstants::BoundingShapeLabel, bUnionWasCreated);
+
+			if (OutState.BoundingShape)
 			{
-				return EPCGTimeSliceInitResult::Success;
+				if (bUnionWasCreated)
+				{
+					Context->TrackObject(OutState.BoundingShape);
+				}
+
+				OutState.BoundingShapeBounds = OutState.BoundingShape->GetBounds();
 			}
+			else if (!Context->InputData.GetInputsByPin(PCGSpawnSplineMeshConstants::BoundingShapeLabel).IsEmpty())
+			{
+				// Something is connected but no spatial data could be obtained from it. Warn, otherwise we would silently spawn every segment.
+				PCGE_LOG_C(Warning, GraphAndLog, Context, LOCTEXT("InvalidBoundingShape", "No spatial data found on the Bounding Shape pin, so no segment will be culled."));
+			}
+
+			return EPCGTimeSliceInitResult::Success;
 		});
 
 		if (ExecResult == EPCGTimeSliceInitResult::AbortExecution)
@@ -213,6 +268,22 @@ bool FPCGSpawnSplineMeshElement::ExecuteInternal(FPCGContext* InContext) const
 
 		while (IterState.ElementIndex < NumSegments)
 		{
+			// Cull segments lying outside of the optional bounding shape before doing any of the more expensive per-segment work.
+			if (ExecState.BoundingShape && !PCGSpawnSplineMeshHelpers::IsSegmentCenterInBoundingShape(SplineData, IterState.ElementIndex, ExecState.BoundingShape, ExecState.BoundingShapeBounds))
+			{
+				++IterState.NumSegmentsCulled;
+				++IterState.ElementIndex;
+
+				// Unlike the other early-outs in this loop, culling is the common case when partitioning a long spline, so we must
+				// keep honoring the time slice budget instead of potentially spinning over thousands of segments in one frame.
+				if (Context->ShouldStop())
+				{
+					break;
+				}
+
+				continue;
+			}
+
 			if (IterState.DescriptionOverrides.IsValid() && !IterState.DescriptionOverrides.Apply(IterState.ElementIndex))
 			{
 				PCGLog::LogWarningOnGraph(FText::Format(LOCTEXT("FailOverrideDescriptor", "Failed to override descriptor for input {0} element {1}"), IterIndex, IterState.ElementIndex));
@@ -357,7 +428,13 @@ bool FPCGSpawnSplineMeshElement::ExecuteInternal(FPCGContext* InContext) const
 		}
 
 		const bool bDone = IterState.ElementIndex == NumSegments;
-		
+
+		// Report culled segments so that an unexpectedly empty result is not silent.
+		if (bDone && IterState.NumSegmentsCulled > 0)
+		{
+			PCGE_LOG_C(Verbose, LogOnly, Context, FText::Format(LOCTEXT("SegmentsCulled", "Skipped {0} of {1} segment(s) on input {2} because their center was outside of the Bounding Shape."), IterState.NumSegmentsCulled, NumSegments, IterIndex));
+		}
+
 		// Execute PostProcess Functions
 		if (bDone && ExecState.TargetActor)
 		{
