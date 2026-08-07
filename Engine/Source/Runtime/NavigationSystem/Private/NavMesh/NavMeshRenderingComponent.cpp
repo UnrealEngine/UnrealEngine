@@ -1994,7 +1994,7 @@ namespace
 {
 	bool AreAnyViewportsRelevant(const UWorld* World)
 	{
-		FWorldContext* WorldContext = GEngine->GetWorldContextFromWorld(World);
+		FWorldContext* WorldContext = GEngine ? GEngine->GetWorldContextFromWorld(World) : nullptr;
 		if (WorldContext && WorldContext->GameViewport)
 		{
 			return true;
@@ -2024,7 +2024,7 @@ bool UNavMeshRenderingComponent::IsNavigationShowFlagSet(const UWorld* World)
 {
 	bool bShowNavigation = false;
 
-	FWorldContext* WorldContext = GEngine->GetWorldContextFromWorld(World);
+	FWorldContext* WorldContext = GEngine ? GEngine->GetWorldContextFromWorld(World) : nullptr;
 
 #if WITH_EDITOR
 	if (GIsEditor && WorldContext && WorldContext->WorldType != EWorldType::Game)

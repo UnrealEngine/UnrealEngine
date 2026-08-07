@@ -336,7 +336,7 @@ bool ShouldLoadNavigationOnClient(ANavigationData& NavData)
 		const UNavigationSystemV1* NavSys = Cast<UNavigationSystemV1>(World->GetNavigationSystem());
 		return NavSys && NavSys->ShouldLoadNavigationOnClient(&NavData);
 	}
-	else if (GEngine->NavigationSystemClass && GEngine->NavigationSystemClass->IsChildOf<UNavigationSystemV1>())
+	else if (GEngine && GEngine->NavigationSystemClass && GEngine->NavigationSystemClass->IsChildOf<UNavigationSystemV1>())
 	{
 		const UNavigationSystemV1* NavSysCDO = GEngine->NavigationSystemClass->GetDefaultObject<const UNavigationSystemV1>();
 		return NavSysCDO && NavSysCDO->ShouldLoadNavigationOnClient(&NavData);

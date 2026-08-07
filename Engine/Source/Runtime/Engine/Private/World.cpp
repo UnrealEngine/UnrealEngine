@@ -2244,7 +2244,8 @@ void UWorld::RepairWorldSettings()
 
 	// If for some reason we don't have a valid WorldSettings object go ahead and spawn one to avoid crashing.
 	// This will generally happen if a map is being moved from a different project.
-	if (ExistingWorldSettings == nullptr || ExistingWorldSettings->GetClass() != GEngine->WorldSettingsClass)
+	// Without GEngine (minimal headless hosts) there is no WorldSettingsClass to compare against or spawn.
+	if (GEngine && (ExistingWorldSettings == nullptr || ExistingWorldSettings->GetClass() != GEngine->WorldSettingsClass))
 	{
 		// Rename invalid WorldSettings to avoid name collisions
 		if (ExistingWorldSettings)
