@@ -106,6 +106,7 @@ namespace uba
 		u32 dataLen;
 		SendBlock* next;
 		EventSlim sent;
+		u32 ownedLen = 0; // non-zero = handoff block: allocated with its data (caller returned at enqueue), freed by the send thread. Kept as original length since dataLen shrinks during partial sends
 	};
 
 	struct ThreadedSendContext
@@ -116,6 +117,9 @@ namespace uba
 		Futex blockQueueLock;
 		Thread thread;
 		Socket sendWakeupSocket = InvalidSocket;
+		u32 handoffMaxQueuedBytes = 0; // 0 = handoff disabled, callers block until their block is sent
+		Atomic<u64> handoffQueuedBytes;
+		EventSlim handoffDrainEvent;
 		~ThreadedSendContext() { if (sendWakeupSocket != InvalidSocket) SocketClose(sendWakeupSocket); }
 	};
 
@@ -419,9 +423,17 @@ namespace uba
 			return;
 		auto context = new ThreadedSendContext();
 		context->blockQueueEvent.Create(EventResetType_Manual);
+		context->handoffDrainEvent.Create(EventResetType_Manual);
 		context->sendWakeupSocket = SocketCreateWakeupSocket();
 		context->thread.Start([this, connPtr = &conn] { ThreadSend(*connPtr); return 0; }, TC("UbaTcpSnd"));
 		conn.threadedSendContext = context;
+	}
+
+	void NetworkBackendTcp::SetSendHandoff(void* connection, u32 maxQueuedBytes)
+	{
+		auto& conn = *(Connection*)connection;
+		UBA_ASSERT(conn.threadedSendContext);
+		conn.threadedSendContext->handoffMaxQueuedBytes = maxQueuedBytes;
 	}
 
 	void NetworkBackendTcp::SetDisconnectCallback(void* connection, void* context, DisconnectCallback* callback)
@@ -1071,15 +1083,31 @@ namespace uba
 
 		auto& context = *connection.threadedSendContext;
 
+		auto finishBlock = [&](SendBlock* block, bool sentOk)
+			{
+				if (u32 ownedLen = block->ownedLen)
+				{
+					context.handoffQueuedBytes -= ownedLen;
+					context.handoffDrainEvent.Set();
+					block->~SendBlock();
+					delete[] (u8*)block;
+					return;
+				}
+				if (sentOk)
+					block->dataLen = 0; // caller reads dataLen == 0 as send success
+				block->sent.Set();
+			};
+
 		auto closeGuard = MakeGuard([&]()
 			{
-				while (first) { auto cur = first; first = first->next; cur->sent.Set(); }
+				while (first) { auto cur = first; first = first->next; finishBlock(cur, false); }
 				SCOPED_FUTEX(context.blockQueueLock, queueLock);
 				first = context.firstBlock;
 				context.firstBlock = (SendBlock*)~0ull;
 				context.lastBlock = nullptr;
 				queueLock.Leave();
-				while (first) { auto cur = first; first = first->next; cur->sent.Set(); }
+				while (first) { auto cur = first; first = first->next; finishBlock(cur, false); }
+				context.handoffDrainEvent.Set(); // budget waiters wake and see the closed sentinel
 			});
 
 		while (connection.socket != InvalidSocket)
@@ -1134,8 +1162,7 @@ namespace uba
 						bytesSent -= first->dataLen;
 						auto temp = first;
 						first = first->next;
-						temp->dataLen = 0;
-						temp->sent.Set();
+						finishBlock(temp, true);
 					}
 					else
 					{
@@ -1237,6 +1264,41 @@ namespace uba
 
 		if (auto context = connection.threadedSendContext)
 		{
+			if (u32 maxQueued = context->handoffMaxQueuedBytes)
+			{
+				u8* mem = new u8[sizeof(SendBlock) + bufferLen];
+				auto block = new (mem) SendBlock { mem + sizeof(SendBlock), u32(bufferLen), nullptr, {}, u32(bufferLen) };
+				memcpy(mem + sizeof(SendBlock), b, bufferLen);
+				while (true)
+				{
+					SCOPED_FUTEX(context->blockQueueLock, queueLock);
+					if (context->firstBlock == (SendBlock*)~0ull)
+					{
+						queueLock.Leave();
+						block->~SendBlock();
+						delete[] mem;
+						return false;
+					}
+					u64 queued = context->handoffQueuedBytes;
+					if (!queued || queued + bufferLen <= maxQueued) // an empty queue always accepts, so a block larger than the budget still goes through
+					{
+						context->handoffQueuedBytes += bufferLen;
+						if (context->lastBlock)
+							context->lastBlock->next = block;
+						else
+						{
+							context->firstBlock = block;
+							context->blockQueueEvent.Set();
+						}
+						context->lastBlock = block;
+						return true;
+					}
+					context->handoffDrainEvent.Reset();
+					queueLock.Leave();
+					context->handoffDrainEvent.IsSet();
+				}
+			}
+
 			SendBlock newBlock { (const u8*)b, u32(bufferLen), nullptr };
 
 			newBlock.sent.Create(EventResetType_Manual);

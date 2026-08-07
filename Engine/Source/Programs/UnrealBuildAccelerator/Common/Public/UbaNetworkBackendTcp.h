@@ -40,6 +40,7 @@ namespace uba
 		virtual void SetRecvCallbacks(void* connection, void* context, u32 headerSize, RecvHeaderCallback* h, RecvBodyCallback* b, const tchar* recvHint) override;
 		virtual void SetRecvTimeout(void* connection, u32 timeoutMs, void* context, RecvTimeoutCallback* callback) override;
 		virtual void SetThreadedSend(void* connection) override;
+		virtual void SetSendHandoff(void* connection, u32 maxQueuedBytes) override;
 		virtual void SetDisconnectCallback(void* connection, void* context, DisconnectCallback* callback) override;
 		virtual void SetAllowLessThanBodySize(void* connection, bool allow) override;
 		virtual void SetAutoDelete(void* connection) override;

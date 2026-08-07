@@ -100,6 +100,48 @@ namespace uba
 		return true;
 	}
 
+	UBA_TEST(Network, ClientServerSendHandoff)
+	{
+		auto& logWriter = logger.m_writer;
+		NetworkBackendTcp networkBackend(logWriter);
+
+		bool ctorSuccess = true;
+		NetworkServerCreateInfo nsci(logWriter);
+		nsci.useThreadedSend = true;
+		nsci.threadedSendHandoffMaxBytes = 1; // every response except one against an empty queue takes the budget-wait path
+		NetworkServer server(ctorSuccess, nsci);
+		NetworkClient client(ctorSuccess, logWriter);
+
+		constexpr u32 BodySize = 4096;
+		server.RegisterService(1, [&](const ConnectionInfo& connectionInfo, const WorkContext& workContext, MessageInfo& messageInfo, BinaryReader& reader, BinaryWriter& writer)
+			{
+				u32 value = reader.ReadU32();
+				for (u32 i = 0; i != BodySize; ++i)
+					writer.WriteByte(u8(value + i));
+				return true;
+			});
+
+		auto ds = MakeGuard([&]() { networkBackend.StopListen(); server.DisconnectClients(); });
+		CHECK_TRUEF(server.StartListen(networkBackend, 1234), TC("Failed to listen"));
+		Sleep(100);
+		auto dg = MakeGuard([&]() { client.Disconnect(); });
+		CHECK_TRUEF(client.Connect(networkBackend, TC("127.0.0.1"), 1234), TC("Failed to connect"));
+
+		for (u32 i = 0; i != 100; ++i)
+		{
+			StackBinaryWriter<128> writer;
+			NetworkMessage msg(client, 1, SessionMessageType_Ping, writer);
+			writer.WriteU32(i);
+			StackBinaryReader<8192> reader;
+			CHECK_TRUEF(msg.Send(reader), TC("Failed to get message %u"), i);
+			CHECK_TRUEF(reader.GetLeft() == BodySize, TC("Wrong body size %llu for message %u"), reader.GetLeft(), i);
+			for (u32 j = 0; j != BodySize; ++j)
+				if (reader.ReadByte() != u8(i + j))
+					return logger.Error(TC("Corrupt body at %u for message %u"), j, i);
+		}
+		return true;
+	}
+
 	UBA_TEST(Network, ClientServer2)
 	{
 		auto& logWriter = logger.m_writer;

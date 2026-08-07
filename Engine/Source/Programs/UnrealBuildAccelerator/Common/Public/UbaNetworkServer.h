@@ -48,6 +48,7 @@ namespace uba
 		bool useKeepAlive = false;
 		bool useMessagePriority = false;
 		bool useThreadedSend = false;
+		u32 threadedSendHandoffMaxBytes = 0; // >0 (needs useThreadedSend): sends copy + return at enqueue, capped per connection - workers stop being pinned for the wire drain of large responses
 
 		u32 recvBufferSize = 0;
 		u32 sendBufferSize = 0;
@@ -210,6 +211,7 @@ namespace uba
 		bool m_useKeepAlive = false;
 		bool m_useMessagePriority = false;
 		bool m_useThreadedSend = false;
+		u32 m_threadedSendHandoffMaxBytes = 0;
 		bool m_allClientsDisconnected = false;
 
 		Futex m_addConnectionsLock;

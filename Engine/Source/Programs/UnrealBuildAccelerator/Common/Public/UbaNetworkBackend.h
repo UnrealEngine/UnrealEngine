@@ -59,6 +59,11 @@ namespace uba
 		// Change so send is handled in a separate thread instead of directly on calling thread
 		virtual void SetThreadedSend(void* connection) = 0;
 
+		// Add-on to SetThreadedSend: Send copies data and returns at enqueue instead of blocking until transmitted.
+		// A connection can hold at most maxQueuedBytes of copied data; senders over the budget block until it drains,
+		// so one slow receiver pins one sender thread and bounded memory instead of a sender per in-flight response
+		virtual void SetSendHandoff(void* connection, u32 maxQueuedBytes) {}
+
 		// Disconnect callback. This is called as soon as connection is interrupted from send, recv or shutdown.
 		using DisconnectCallback = void(void* context, const Guid& connectionUid, void* connection);
 		virtual void SetDisconnectCallback(void* connection, void* context, DisconnectCallback* callback) = 0;

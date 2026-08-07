@@ -52,9 +52,9 @@ namespace uba
 			logger.Error(TC("%s"), message);
 		}
 		logger.Info(TC(""));
-		logger.Info(TC("-------------------------------------------"));
-		logger.Info(TC("   UbaCacheService v%s (%u)"), Version, CacheNetworkVersion);
-		logger.Info(TC("-------------------------------------------"));
+		logger.Info(TC("--------------------------------------------------------------"));
+		logger.Info(TC("  UbaCacheService v%s (%u)%s"), Version, CacheNetworkVersion, UBA_USE_MIMALLOC?TC(" (MiMalloc)"):TC(""));
+		logger.Info(TC("--------------------------------------------------------------"));
 		logger.Info(TC(""));
 		logger.Info(TC("  -dir=<rootdir>          The directory used to store data. Defaults to \"%s\""), DefaultRootDir);
 		logger.Info(TC("  -port=[<host>:]<port>   The ip/name and port (default: %u) to listen for clients on"), DefaultCachePort);
@@ -69,6 +69,7 @@ namespace uba
 		logger.Info(TC("  -nosignalhandler        Will not hook up signal handler"));
 		logger.Info(TC("  -notips                 Disable printing of tips at startup"));
 		logger.Info(TC("  -maxworkers=<number>    Max number of workers used by cache server. Defaults to \"%u\""), DefaultWorkerCount);
+		logger.Info(TC("  -threadedsend[=<bytes>] Move network sends to a thread per connection. Provide bytes to free workers at enqueue (data copied, max bytes queued per connection)"));
 		logger.Info(TC("  -reportinterval=<sec>   How often the service should report status. Defaults to \"%s\""), TimeToText(MsToTime(DefaultReportIntervalSeconds*1000)).str);
 		logger.Info(TC("  -trace                  Create a trace file that is written out when cache service exits"));
 #if PLATFORM_LINUX
@@ -137,6 +138,8 @@ namespace uba
 		bool requiresCrypto = false;
 		bool writeTrace = false;
 		bool printTips = true;
+		bool threadedSend = false;
+		u32 threadedSendBufferSize = 0;
 		u32 expirationTimeSeconds = DefaultExpiration;
 		u32 maxWorkerCount = DefaultWorkerCount;
 		u32 reportIntervalSeconds = DefaultReportIntervalSeconds;
@@ -261,6 +264,12 @@ namespace uba
 			{
 				if (!value.Parse(maxWorkerCount))
 					return PrintHelp(TC("Invalid value for -maxworkers"));
+			}
+			else if (name.Equals(TCV("-threadedsend")))
+			{
+				threadedSend = true;
+				if (!value.IsEmpty() && !value.Parse(threadedSendBufferSize))
+					return PrintHelp(TC("Invalid value for -threadedsend"));
 			}
 			else if (name.Equals(TCV("-reportinterval")))
 			{
@@ -503,6 +512,11 @@ namespace uba
 
 		NetworkServerCreateInfo nsci(logWriter);
 		nsci.Apply(config);
+		if (threadedSend)
+		{
+			nsci.useThreadedSend = threadedSend;
+			nsci.threadedSendHandoffMaxBytes = threadedSendBufferSize;
+		}
 		nsci.workerCount = maxWorkerCount;
 		nsci.logConnections = false; // Let the cache server report instead
 		nsci.receiveTimeoutSeconds = 2*60*60; // Two hours timeout
@@ -623,6 +637,7 @@ namespace uba
 			add(TC("Save"), onOff(allowSave), TC("Persist database to disk during maintenance and on shutdown"));
 			add(TC("Requires crypto"), onOff(requiresCrypto), TC("Clients must present a registered crypto key to connect"));
 			add(TC("Max workers"), v.Clear().AppendValue(maxWorkerCount).data, TC("Worker threads serving client messages"));
+			add(TC("Threaded send"), !nsci.useThreadedSend ? TC("disabled") : (nsci.threadedSendHandoffMaxBytes ? v.Clear().Appendf(TC("enabled (handoff %s)"), BytesToText(nsci.threadedSendHandoffMaxBytes).str).data : TC("enabled")), TC("Network sends on a thread per connection. With handoff, send data is copied and workers freed at enqueue; the byte value caps queued data per connection"));
 			add(TC("Report interval"), v.Clear().Appendf(TC("%us"), reportIntervalSeconds).data, TC("How often status is written to the log"));
 			add(TC("Trace"), onOff(writeTrace), TC("Write a trace file when the service exits"));
 

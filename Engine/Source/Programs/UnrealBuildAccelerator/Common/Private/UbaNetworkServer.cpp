@@ -26,6 +26,7 @@ namespace uba
 		table.GetValueAsBool(useKeepAlive, TC("UseKeepAlive"));
 		table.GetValueAsBool(useMessagePriority, TC("UseMessagePriority"));
 		table.GetValueAsBool(useThreadedSend, TC("UseThreadedSend"));
+		table.GetValueAsU32(threadedSendHandoffMaxBytes, TC("ThreadedSendHandoffMaxBytes"));
 	}
 
 	struct NetworkServer::Client
@@ -911,6 +912,7 @@ namespace uba
 		m_useKeepAlive = info.useKeepAlive;
 		m_useMessagePriority = info.useMessagePriority;
 		m_useThreadedSend = info.useThreadedSend;
+		m_threadedSendHandoffMaxBytes = info.threadedSendHandoffMaxBytes;
 
 		m_recvBufferSize = info.recvBufferSize;
 		m_sendBufferSize = info.sendBufferSize;
@@ -1799,7 +1801,11 @@ namespace uba
 		}
 
 		if (m_useThreadedSend)
+		{
 			backend.SetThreadedSend(backendConnection);
+			if (m_threadedSendHandoffMaxBytes)
+				backend.SetSendHandoff(backendConnection, m_threadedSendHandoffMaxBytes);
+		}
 
 		m_connections.emplace_back(*this, backend, backendConnection, remoteSocketAddr, requiresCrypto, cryptoKey, m_connectionIdCounter++);
 		m_maxActiveConnections = Max(m_maxActiveConnections, u32(m_connections.size()));
