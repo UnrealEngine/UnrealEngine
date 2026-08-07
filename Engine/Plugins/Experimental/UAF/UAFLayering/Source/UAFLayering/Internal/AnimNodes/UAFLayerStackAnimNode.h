@@ -90,8 +90,7 @@ namespace UE::UAF::Layering
 	class FUAFLayerStackNode : public FUAFAnimNode
 	{
 	public:
-		UE_API FUAFLayerStackNode(FUAFAnimGraphUpdateContext& Context, const FUAFLayerConfig& InLayers);
-		UE_API static void AddReferencedObjects(FUAFAnimNode* This, FReferenceCollector& Collector);
+		UE_API FUAFLayerStackNode(FUAFAnimGraphUpdateContext& Context, const FUAFLayerStackNodeDesc& InLayers);
 		UE_API virtual bool GetChildIsBlendingOut(int32 ChildIndex) const override;
 		
 #if UAF_TRACE_ENABLED
@@ -100,6 +99,8 @@ namespace UE::UAF::Layering
 #endif
 		
 	protected:
+		UE_API void Reinitialize(FUAFAnimGraphUpdateContext& Context);
+		UE_API void Initialize(FUAFAnimGraphUpdateContext& Context);
 		UE_API virtual void PreUpdate(FUAFAnimGraphUpdateContext& Context) override;
 
 #if DO_CHECK
@@ -107,10 +108,14 @@ namespace UE::UAF::Layering
 #endif
 	private:
 		// Shared data for all layers
-		FUAFLayerConfig LayerConfig;
+		const FUAFLayerStackNodeDesc& NodeDesc;
 		
 		// Keeps track of the state of layers so we can prune or re-add them when needed
 		TArray<FUAFLayerSlot> LayerStateTracker;
+		
+#if WITH_EDITOR
+		int CompileCounter = 0;
+#endif
 	};
 }
 
