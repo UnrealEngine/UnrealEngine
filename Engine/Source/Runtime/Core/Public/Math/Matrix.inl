@@ -6,6 +6,8 @@
 
 #pragma once
 
+// IWYU pragma: private, include "Math/Matrix.h"
+
 #include "CoreTypes.h"
 #include "CoreFwd.h"
 
