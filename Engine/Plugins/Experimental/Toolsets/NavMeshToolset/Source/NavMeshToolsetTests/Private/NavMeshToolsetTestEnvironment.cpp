@@ -59,23 +59,34 @@ bool FNavMeshToolsetTestEnvironment::Setup(FAutomationTestBase& Test)
 	}
 
 	// One test agent keeps the build to a single navmesh even in projects with many agents.
-	// The nav system is already world-initialized here, so this logs one expected warning;
-	// overriding through config instead would merge with game ini +SupportedAgents lines.
-	// Register the warning so ElevateLogWarningsToErrors CI runs stay green AND the framework
-	// notices if the engine ever stops (or doubles) warning. Plain, never regex: the message
-	// text must match literally whatever characters it carries. Registered only once the
-	// override is certain to run, or the unmatched expectation would itself fail the test.
-	Test.AddExpectedMessagePlain(
-		TEXT("Trying to override NavigationSystem's SupportedAgents"),
-		ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
+	// OverrideSupportedAgents matches the requested configs against the CDO's agent array by
+	// equivalence, so the override agent must come from the CDO: a live-instance config (or
+	// the fallback agent injected when a project configures no agents) matches nothing and
+	// the override would invalidate every agent. Projects with at most one configured agent
+	// already build a single navmesh, so only multi-agent projects need the override.
+	const UNavigationSystemV1* const NavSysCDO = CreatedNavSys->GetClass()->GetDefaultObject<UNavigationSystemV1>();
+	const TArray<FNavDataConfig>& ConfiguredAgents = NavSysCDO->GetSupportedAgents();
+	if (ConfiguredAgents.Num() > 1)
+	{
+		// The nav system is already world-initialized here, so the override logs one expected
+		// warning; overriding through config instead would merge with game ini +SupportedAgents
+		// lines. Register the warning so ElevateLogWarningsToErrors CI runs stay green AND the
+		// framework notices if the engine ever stops (or doubles) warning. Plain, never regex:
+		// the message text must match literally whatever characters it carries. Registered only
+		// once the override is certain to run, or the unmatched expectation would itself fail
+		// the test.
+		Test.AddExpectedMessagePlain(
+			TEXT("Trying to override NavigationSystem's SupportedAgents"),
+			ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
 
-	TArray<FNavDataConfig> SingleAgent;
-	SingleAgent.Add(ProjectAgents[0]);
-	CreatedNavSys->OverrideSupportedAgents(SingleAgent);
+		TArray<FNavDataConfig> SingleAgent;
+		SingleAgent.Add(ConfiguredAgents[0]);
+		CreatedNavSys->OverrideSupportedAgents(SingleAgent);
+	}
 
-	// The override runs after world init (hence the warning above); prove it actually applied
-	// instead of assuming, since everything downstream expects exactly one navmesh. The override
-	// keeps the full agent array and INVALIDATES the filtered-out configs, so count valid ones.
+	// Prove exactly one valid agent config survives setup instead of assuming, since everything
+	// downstream expects exactly one navmesh. The override keeps the full agent array and
+	// INVALIDATES the filtered-out configs, so count valid ones.
 	int32 ValidAgentCount = 0;
 	for (const FNavDataConfig& Agent : CreatedNavSys->GetSupportedAgents())
 	{
@@ -85,7 +96,7 @@ bool FNavMeshToolsetTestEnvironment::Setup(FAutomationTestBase& Test)
 		}
 	}
 
-	if (!Test.TestEqual(TEXT("Agent override leaves one valid agent config"), ValidAgentCount, 1))
+	if (!Test.TestEqual(TEXT("Setup leaves exactly one valid agent config"), ValidAgentCount, 1))
 	{
 		return false;
 	}
