@@ -347,6 +347,7 @@ void USequencerOutlinerScriptingObject::SetExpansion(const TArray<FSequencerView
 {
 	using namespace UE::Sequencer;
 
+	int32 NumUnresolved = 0;
 	for (const FSequencerViewModelScriptingStruct& Item : InNodes)
 	{
 		TViewModelPtr<IOutlinerExtension> OutlinerItem = Item.WeakViewModel.ImplicitPin();
@@ -354,6 +355,16 @@ void USequencerOutlinerScriptingObject::SetExpansion(const TArray<FSequencerView
 		{
 			OutlinerItem->SetExpansion(bExpanded);
 		}
+		else
+		{
+			++NumUnresolved;
+		}
+	}
+
+	if (NumUnresolved > 0)
+	{
+		FFrame::KismetExecutionMessage(*FText::Format(LOCTEXT("ExpansionNodesNotValid", "Could not resolve {0} of {1} nodes; their expansion was left unchanged."),
+			NumUnresolved, InNodes.Num()).ToString(), ELogVerbosity::Error);
 	}
 }
 
