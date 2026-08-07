@@ -59,7 +59,13 @@ public:
 
 	virtual void ShutdownModule() override
 	{
-		FMassNetSimulationTagRegistry::Get().Unregister(FMassCodeDrivenMovementTag::StaticStruct());
+		// FMassNetSimulationTagRegistry::Unregister logs the tag name via TagType->GetName(), which
+		// dereferences the UScriptStruct. At UnloadModulesAtShutdown the UObject graph has already
+		// been purged, so that reads freed memory; skip it since the registry is going away anyway.
+		if (UObjectInitialized() && !IsEngineExitRequested())
+		{
+			FMassNetSimulationTagRegistry::Get().Unregister(FMassCodeDrivenMovementTag::StaticStruct());
+		}
 
 		using namespace UE::Net;
 		FNetObjectFactoryRegistry::UnregisterFactory(

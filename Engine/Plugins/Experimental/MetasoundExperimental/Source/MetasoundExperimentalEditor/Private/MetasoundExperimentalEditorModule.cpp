@@ -65,7 +65,9 @@ void FMetasoundExperimentalEditorModule::RegisterMenus()
 void FMetasoundExperimentalEditorModule::ShutdownModule()
 {
 	using namespace Metasound::Editor;
-	if (FModuleManager::Get().IsModuleLoaded(IMetasoundEditorModule::ModuleName))
+	// UnloadModulesAtShutdown runs after the UObject graph has been purged, so StaticStruct()
+	// returns a destroyed object and must not be dereferenced here.
+	if (UObjectInitialized() && !IsEngineExitRequested() && FModuleManager::Get().IsModuleLoaded(IMetasoundEditorModule::ModuleName))
 	{
 		IMetasoundEditorModule& MetasoundEditorModule = FModuleManager::GetModuleChecked<IMetasoundEditorModule>(IMetasoundEditorModule::ModuleName);
 		MetasoundEditorModule.UnregisterCustomNodeConfigurationDetailsCustomization(FMetaSoundWidgetExampleNodeConfiguration::StaticStruct()->GetFName());

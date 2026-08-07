@@ -15,6 +15,13 @@ void FNiagaraLightweightEditorModule::StartupModule()
 
 void FNiagaraLightweightEditorModule::ShutdownModule()
 {
+	// UnloadModulesAtShutdown runs after the UObject graph has been purged, so StaticClass() returns
+	// a destroyed object and must not be dereferenced here.
+	if (!UObjectInitialized() || IsEngineExitRequested())
+	{
+		return;
+	}
+
 	if (FPropertyEditorModule* PropertyEditor = FModuleManager::GetModulePtr<FPropertyEditorModule>("PropertyEditor"))
 	{
 		PropertyEditor->UnregisterCustomClassLayout(UNiagaraStatelessModule_SolveVelocitiesAndForcesWithCollision::StaticClass()->GetFName());
