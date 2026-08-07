@@ -1406,7 +1406,8 @@ bool FNiagaraParameterStore::SetParameterData(const uint8* Data, FNiagaraVariabl
 		return SetPositionParameterValue((FVector)Value, Param.GetName(), bAdd);
 	}
 	
-	int32 Offset = IndexOf(Param);
+	const FNiagaraVariableWithOffset* FoundParam = FindParameterVariable(Param);
+	int32 Offset = FoundParam ? FoundParam->Offset : (int32)INDEX_NONE;
 	if (Offset != INDEX_NONE)
 	{
 		checkSlow(!Param.IsDataInterface());
@@ -1423,7 +1424,7 @@ bool FNiagaraParameterStore::SetParameterData(const uint8* Data, FNiagaraVariabl
 				FMemory::Memcpy(Dest, Data, Param.GetSizeInBytes());
 			}
 		}
-		OnParameterChange();
+		OnParameterChange(*FoundParam);
 		return true;
 	}
 	else

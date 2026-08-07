@@ -172,6 +172,7 @@ struct FNiagaraParameterStore
 	
 	DECLARE_MULTICAST_DELEGATE(FOnStructureChanged)
 	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnParameterRenamed, FNiagaraVariable OldVariable, FName NewName)
+	DECLARE_MULTICAST_DELEGATE_OneParam(FOnParameterValueChanged, FNiagaraVariableBase Parameter)
 #endif
 
 	GENERATED_USTRUCT_BODY()
@@ -237,6 +238,7 @@ private:
 	bool bSuppressOnChanged = false;
 	FOnStructureChanged OnStructureChangedDelegate;
 	FOnParameterRenamed OnParameterRenamedDelegate;
+	FOnParameterValueChanged OnParameterValueChangedDelegate;
 #endif
 
 	NIAGARA_API void SetPositionData(const FName& Name, const FVector& Position);
@@ -569,12 +571,13 @@ public:
 			check(HasPositionData(Param.GetName()));
 		}
 #endif
-		int32 Offset = IndexOf(Param);
+		const FNiagaraVariableWithOffset* FoundParam = FindParameterVariable(Param);
+		int32 Offset = FoundParam ? FoundParam->Offset : (int32)INDEX_NONE;
 		if (Offset != INDEX_NONE)
 		{
 			//Until we solve our alignment issues, temporarily just doing a memcpy here.
 			FMemory::Memcpy(GetMutableParameterData_Internal(Offset), &InValue, sizeof(T));
-			OnParameterChange();
+			OnParameterChange(*FoundParam);
 			return true;
 		}
 		else
@@ -632,11 +635,11 @@ public:
 
 	inline void SetUObject(TObjectPtr<UObject> InObject, const FNiagaraVariable& Parameter)
 	{
-		int32 Offset = IndexOf(Parameter);
-		if (Offset != INDEX_NONE)
+		const FNiagaraVariableWithOffset* FoundParam = FindParameterVariable(Parameter);
+		if (FoundParam && FoundParam->Offset != INDEX_NONE)
 		{
-			UObjects[Offset] = InObject;
-			OnUObjectChange();
+			UObjects[FoundParam->Offset] = InObject;
+			OnUObjectChange(*FoundParam);
 		}
 	}
 
@@ -644,13 +647,17 @@ public:
 	NIAGARA_API void SetParameter_InternalUseOnly(const FNiagaraVariableBase& Key, const FNiagaraVariant& Value, bool bAdd=false);
 	NIAGARA_API void GetParameter_InternalUseOnly(const FNiagaraVariableBase& Key, FNiagaraVariant& Value)const;
 
-	inline void OnParameterChange() 
-	{ 
+	inline void OnParameterChange(TOptional<FNiagaraVariableBase> ChangedParam = {})
+	{
 		bParametersDirty = true;
 #if WITH_EDITOR
 		if (bSuppressOnChanged == false)
 		{
 			OnChangedDelegate.Broadcast();
+			if (ChangedParam.IsSet())
+			{
+				OnParameterValueChangedDelegate.Broadcast(*ChangedParam);
+			}
 		}
 #endif
 	}
@@ -666,13 +673,17 @@ public:
 #endif
 	}
 
-	inline void OnUObjectChange()
+	inline void OnUObjectChange(TOptional<FNiagaraVariableBase> ChangedParam = {})
 	{
 		bUObjectsDirty = true;
 #if WITH_EDITOR
 		if (bSuppressOnChanged == false)
 		{
 			OnChangedDelegate.Broadcast();
+			if (ChangedParam.IsSet())
+			{
+				OnParameterValueChangedDelegate.Broadcast(*ChangedParam);
+			}
 		}
 #endif
 	}
@@ -697,6 +708,7 @@ public:
 
 	FOnStructureChanged& OnStructureChanged() { return OnStructureChangedDelegate; }
 	FOnParameterRenamed& OnParameterRenamed() { return OnParameterRenamedDelegate; }
+	FOnParameterValueChanged& OnParameterValueChanged() { return OnParameterValueChangedDelegate; }
 #endif
 
 	void TriggerOnLayoutChanged() { OnLayoutChange(); }
