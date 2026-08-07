@@ -25,6 +25,11 @@ namespace UE::MTF
 		GTimeoutsSuppressedOverride = Override;
 	}
 
+	TOptional<bool> GetTimeoutsSuppressedOverride()
+	{
+		return GTimeoutsSuppressedOverride;
+	}
+
 	bool AreTimeoutsSuppressed()
 	{
 		// The override is absolute: an explicit false beats the debugger check, which otherwise suppresses unconditionally.
@@ -48,6 +53,11 @@ namespace UE::MTF
 		}
 
 		GTimeoutScaleOverride = Override;
+	}
+
+	TOptional<double> GetTimeoutScaleOverride()
+	{
+		return GTimeoutScaleOverride;
 	}
 
 	FGuid FoldTimeoutStateIntoConfigGuid(const FGuid& SuiteConfigGuid)

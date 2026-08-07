@@ -13,11 +13,17 @@ namespace UE::MTF
 	// Game-thread-only runtime override; a set value beats both the cmdline flag and the debugger check, unset restores them.
 	MODULARTESTFRAMEWORK_API void SetTimeoutsSuppressedOverride(TOptional<bool> Override);
 
+	// The raw override state, for callers that save and restore around their own set.
+	MODULARTESTFRAMEWORK_API TOptional<bool> GetTimeoutsSuppressedOverride();
+
 	// Effective scale = max(cmdline -MTF.TimeoutScale=N, UMTFTimeoutSettings::Scale); a set runtime override beats the max.
 	MODULARTESTFRAMEWORK_API double GetEffectiveTimeoutScale();
 
 	// Game-thread-only runtime override; a set value beats the cmdline/settings max, unset restores it. A value <= 0.0 ensures and keeps the prior override.
 	MODULARTESTFRAMEWORK_API void SetTimeoutScaleOverride(TOptional<double> Override);
+
+	// The raw override state, for callers that save and restore around their own set.
+	MODULARTESTFRAMEWORK_API TOptional<double> GetTimeoutScaleOverride();
 
 	// Spawned workers freeze the emitted timeout args, so the claim identity folds in the args a worker spawned now would receive; the default state (no suppression, scale 1.0) returns the guid untouched.
 	MODULARTESTFRAMEWORK_API FGuid FoldTimeoutStateIntoConfigGuid(const FGuid& SuiteConfigGuid);

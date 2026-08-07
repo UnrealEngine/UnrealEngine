@@ -118,6 +118,11 @@ namespace UE::MTF
 		GEnvRecycleOverride = Override;
 	}
 
+	TOptional<bool> GetEnvRecycleOverride()
+	{
+		return GEnvRecycleOverride;
+	}
+
 	bool IsEnvRecycleRequested(const UModularTestSuite& Suite)
 	{
 		// The override is absolute: an explicit false disables recycle even for suites that opt in.

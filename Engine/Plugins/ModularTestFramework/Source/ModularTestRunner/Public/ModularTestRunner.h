@@ -28,6 +28,9 @@ namespace UE::MTF
 	// Game-thread-only runtime override for env recycle between tests; a set value beats both the suite opt-in and the cmdline flag.
 	MODULARTESTRUNNER_API void SetEnvRecycleOverride(TOptional<bool> Override);
 
+	// The raw override state, for callers that save and restore around their own set.
+	MODULARTESTRUNNER_API TOptional<bool> GetEnvRecycleOverride();
+
 	MODULARTESTRUNNER_API bool IsEnvRecycleRequested(const UModularTestSuite& Suite);
 }
 

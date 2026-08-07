@@ -1844,8 +1844,11 @@ void USelfTest_BackendOverride::RunTest_Implementation(UModularTestSuite* Suite)
 
 void USelfTest_TimeoutsSuppressedOverride::RunTest_Implementation(UModularTestSuite* Suite)
 {
-	// The override is process-global; leaking it would poison every later test's timeout behavior.
-	ON_SCOPE_EXIT{ UE::MTF::SetTimeoutsSuppressedOverride(TOptional<bool>()); };
+	// The override is process-global; the host may hold its own value, so the exit restores rather than clears.
+	const TOptional<bool> SavedOverride = UE::MTF::GetTimeoutsSuppressedOverride();
+	ON_SCOPE_EXIT{ UE::MTF::SetTimeoutsSuppressedOverride(SavedOverride); };
+
+	UE::MTF::SetTimeoutsSuppressedOverride(TOptional<bool>());
 
 	// Arm the accessor's static cmdline cache before the first override write so the test proves the override is consulted outside it.
 	const bool bBaseline = UE::MTF::AreTimeoutsSuppressed();
@@ -1862,8 +1865,11 @@ void USelfTest_TimeoutsSuppressedOverride::RunTest_Implementation(UModularTestSu
 
 void USelfTest_TimeoutScaleOverride::RunTest_Implementation(UModularTestSuite* Suite)
 {
-	// The override is process-global; leaking it would poison every later test's timeout behavior.
-	ON_SCOPE_EXIT{ UE::MTF::SetTimeoutScaleOverride(TOptional<double>()); };
+	// The override is process-global; the host may hold its own value, so the exit restores rather than clears.
+	const TOptional<double> SavedOverride = UE::MTF::GetTimeoutScaleOverride();
+	ON_SCOPE_EXIT{ UE::MTF::SetTimeoutScaleOverride(SavedOverride); };
+
+	UE::MTF::SetTimeoutScaleOverride(TOptional<double>());
 
 	// Arm the accessor's static cmdline cache before the first override write so the test proves the override is consulted outside it.
 	const double Baseline = UE::MTF::GetEffectiveTimeoutScale();
@@ -1894,8 +1900,11 @@ bool URecycleOptInSuite::ShouldRecycleEnvBetweenTests_Implementation() const
 
 void USelfTest_EnvRecycleOverride::RunTest_Implementation(UModularTestSuite* Suite)
 {
-	// The override is process-global; leaking it would poison every later test's recycle decision.
-	ON_SCOPE_EXIT{ UE::MTF::SetEnvRecycleOverride(TOptional<bool>()); };
+	// The override is process-global; the host may hold its own value, so the exit restores rather than clears.
+	const TOptional<bool> SavedOverride = UE::MTF::GetEnvRecycleOverride();
+	ON_SCOPE_EXIT{ UE::MTF::SetEnvRecycleOverride(SavedOverride); };
+
+	UE::MTF::SetEnvRecycleOverride(TOptional<bool>());
 
 	const UModularTestSuite* OptInSuite = GetDefault<URecycleOptInSuite>();
 	const UModularTestSuite* DefaultSuite = GetDefault<UDefaultModularTestSuite>();
@@ -1917,11 +1926,13 @@ void USelfTest_EnvRecycleOverride::RunTest_Implementation(UModularTestSuite* Sui
 
 void USelfTest_TimeoutOverrideConfigGuidFold::RunTest_Implementation(UModularTestSuite* Suite)
 {
-	// The overrides are process-global; leaking them would poison every later test's timeouts and claim identity.
+	// The overrides are process-global; the host may hold its own values, so the exit restores rather than clears.
+	const TOptional<bool> SavedSuppressed = UE::MTF::GetTimeoutsSuppressedOverride();
+	const TOptional<double> SavedScale = UE::MTF::GetTimeoutScaleOverride();
 	ON_SCOPE_EXIT
 	{
-		UE::MTF::SetTimeoutsSuppressedOverride(TOptional<bool>());
-		UE::MTF::SetTimeoutScaleOverride(TOptional<double>());
+		UE::MTF::SetTimeoutsSuppressedOverride(SavedSuppressed);
+		UE::MTF::SetTimeoutScaleOverride(SavedScale);
 	};
 
 	// The fold reads the emitted state, which an attached debugger or a cmdline scale would vary; pin it to the default so the baseline is deterministic.

@@ -4042,13 +4042,21 @@ void UModularTestRunnerUIWidgetSpec::Define()
 
 		It(TEXT("Widget_RunConfig_PushedOverridesFollowTheKnobsAndReleaseRestores"), [this]()
 		{
-			// The pushed overrides are process-global; leaking them would poison every later test's timeouts.
+			// The pushed overrides are process-global; a host may hold its own values, so the exit restores rather than clears.
+			const TOptional<bool> SavedSuppressed = UE::MTF::GetTimeoutsSuppressedOverride();
+			const TOptional<double> SavedScale = UE::MTF::GetTimeoutScaleOverride();
+			const TOptional<bool> SavedRecycle = UE::MTF::GetEnvRecycleOverride();
 			ON_SCOPE_EXIT
 			{
-				UE::MTF::SetTimeoutsSuppressedOverride(TOptional<bool>());
-				UE::MTF::SetTimeoutScaleOverride(TOptional<double>());
-				UE::MTF::SetEnvRecycleOverride(TOptional<bool>());
+				UE::MTF::SetTimeoutsSuppressedOverride(SavedSuppressed);
+				UE::MTF::SetTimeoutScaleOverride(SavedScale);
+				UE::MTF::SetEnvRecycleOverride(SavedRecycle);
 			};
+
+			// A host-held override would poison the baseline read below, so the It starts from unset.
+			UE::MTF::SetTimeoutsSuppressedOverride(TOptional<bool>());
+			UE::MTF::SetTimeoutScaleOverride(TOptional<double>());
+			UE::MTF::SetEnvRecycleOverride(TOptional<bool>());
 
 			// The suppression fallthrough reads the debugger live, so the assertions pin the effective scale, which only the overrides move.
 			const double BaselineScale = UE::MTF::GetEffectiveTimeoutScale();
@@ -4091,6 +4099,86 @@ void UModularTestRunnerUIWidgetSpec::Define()
 			TEST_ASSERT_EQUAL_FLOAT(TEXT("A never-pushed viewmodel's release leaves the armed scale standing"), static_cast<float>(UE::MTF::GetEffectiveTimeoutScale()), 4.0f);
 
 			ViewModel->ReleaseAdvancedRunOptionOverrides();
+		});
+
+		It(TEXT("Widget_RunConfig_ForegroundingTheConfigTabHandsTheLiveRunToTheBeacon"), [this]()
+		{
+			TEST_REQUIRE_TRUE(TEXT("FSlateApplication is initialized before hosting the runner window"), FSlateApplication::IsInitialized());
+
+			const TSharedRef<FModularTestViewModel> ViewModel = MakeShared<FModularTestViewModel>();
+			const TSharedRef<SModularTestRunnerWindow> Runner = SNew(SModularTestRunnerWindow).InjectedViewModel(ViewModel);
+			const TSharedRef<SWindow> HostWindow = SNew(SWindow).ClientSize(FVector2D(800.0, 600.0)) [ Runner ];
+			FSlateApplication::Get().AddWindow(HostWindow, false);
+			ON_SCOPE_EXIT
+			{
+				DestroyRunConfigDialog(*Runner);
+				FSlateApplication::Get().DestroyWindowImmediately(HostWindow);
+				FModularTestRunnerWindowTestAccessor::ReleaseViewModel(*Runner);
+			};
+
+			const TSharedPtr<SModularTestRunTabs> Tabs = FModularTestRunnerWindowTestAccessor::GetRunTabs(*Runner);
+			TEST_REQUIRE_TRUE(TEXT("The window hosts the run tabs shell"), Tabs.IsValid());
+
+			ModularTestRunnerUICore::FRunManifest Manifest;
+			Manifest.Rows.Add(MakeManifestRow(TEXT("Plugin"), TEXT("Suite"), TEXT("SoleTest")));
+			Tabs->AddRunTab(FModularTestRunTabConfig(), Manifest);
+
+			FModularTestLiveStatus LiveRun;
+			LiveRun.bRunning = true;
+			LiveRun.RunStartSeconds = 1000.0;
+			LiveRun.CompletedTests = 1;
+			LiveRun.TotalTests = 3;
+			FModularTestRunnerWindowTestAccessor::ApplyLiveStatusSnapshot(*Runner, LiveRun);
+			TEST_REQUIRE_TRUE(TEXT("The live run tab holds the foreground with the beacon yielded"), FModularTestRunnerWindowTestAccessor::GetLiveStatusRowVisibility(*Runner) == EVisibility::Collapsed);
+
+			// The config tab covers the run tab when it opens, so the run's only remaining surface is the beacon row.
+			FModularTestRunnerWindowTestAccessor::OpenRunConfigDialog(*Runner);
+			TEST_REQUIRE_TRUE(TEXT("The tab hosts the run config dialog"), FindRunConfigDialog(*Runner).IsValid());
+			TEST_ASSERT_TRUE(TEXT("Foregrounding the config tab hands the live run to the beacon"), FModularTestRunnerWindowTestAccessor::GetLiveStatusRowVisibility(*Runner) == EVisibility::Visible);
+
+			FModularTestRunConfigDialogTestAccessor::OnClickCancel(*FindRunConfigDialog(*Runner));
+			TEST_ASSERT_TRUE(TEXT("Closing the config tab returns the run to its tab and yields the beacon"), FModularTestRunnerWindowTestAccessor::GetLiveStatusRowVisibility(*Runner) == EVisibility::Collapsed);
+		});
+
+		It(TEXT("Widget_RunConfig_CloseRestoresTheForegroundTabTheUserCameFrom"), [this]()
+		{
+			TEST_REQUIRE_TRUE(TEXT("FSlateApplication is initialized before hosting the runner window"), FSlateApplication::IsInitialized());
+
+			const TSharedRef<FModularTestViewModel> ViewModel = MakeShared<FModularTestViewModel>();
+			const TSharedRef<SModularTestRunnerWindow> Runner = SNew(SModularTestRunnerWindow).InjectedViewModel(ViewModel);
+			const TSharedRef<SWindow> HostWindow = SNew(SWindow).ClientSize(FVector2D(800.0, 600.0)) [ Runner ];
+			FSlateApplication::Get().AddWindow(HostWindow, false);
+			ON_SCOPE_EXIT
+			{
+				DestroyRunConfigDialog(*Runner);
+				FSlateApplication::Get().DestroyWindowImmediately(HostWindow);
+				FModularTestRunnerWindowTestAccessor::ReleaseViewModel(*Runner);
+			};
+
+			const TSharedPtr<SModularTestRunTabs> Tabs = FModularTestRunnerWindowTestAccessor::GetRunTabs(*Runner);
+			TEST_REQUIRE_TRUE(TEXT("The window hosts the run tabs shell"), Tabs.IsValid());
+
+			// The config tab inserts at its layout index AHEAD of the run tabs, so the well's neighbour pick on close lands on the FIRST run tab. Coming from the SECOND is what makes the restore observable.
+			ModularTestRunnerUICore::FRunManifest FirstManifest;
+			FirstManifest.Rows.Add(MakeManifestRow(TEXT("Plugin"), TEXT("SuiteA"), TEXT("SoleTest")));
+			Tabs->AddRunTab(FModularTestRunTabConfig(), FirstManifest);
+
+			ModularTestRunnerUICore::FRunManifest SecondManifest;
+			SecondManifest.Rows.Add(MakeManifestRow(TEXT("Plugin"), TEXT("SuiteB"), TEXT("SoleTest")));
+			Tabs->AddRunTab(FModularTestRunTabConfig(), SecondManifest);
+
+			FModularTestRunTabsTestAccessor::SelectRunTab(*Tabs, 1);
+			TEST_REQUIRE_TRUE(TEXT("The second run tab holds the foreground before the open"), FModularTestRunTabsTestAccessor::IsRunTabForeground(*Tabs, 1));
+
+			FModularTestRunnerWindowTestAccessor::OpenRunConfigDialog(*Runner);
+			TEST_REQUIRE_TRUE(TEXT("The tab hosts the run config dialog"), FindRunConfigDialog(*Runner).IsValid());
+			TEST_REQUIRE_FALSE(TEXT("The config tab takes the foreground from the second run tab"), FModularTestRunTabsTestAccessor::IsRunTabForeground(*Tabs, 1));
+
+			FModularTestRunConfigDialogTestAccessor::OnClickCancel(*FindRunConfigDialog(*Runner));
+
+			TEST_ASSERT_FALSE(TEXT("Cancel closes the config tab"), FModularTestRunnerWindowTestAccessor::GetRunConfigTab(*Runner).IsValid());
+			TEST_ASSERT_TRUE(TEXT("Closing the config tab restores the run tab the user came from"), FModularTestRunTabsTestAccessor::IsRunTabForeground(*Tabs, 1));
+			TEST_ASSERT_FALSE(TEXT("The well's neighbour pick never wins over the restore"), FModularTestRunTabsTestAccessor::IsRunTabForeground(*Tabs, 0));
 		});
 	});
 
