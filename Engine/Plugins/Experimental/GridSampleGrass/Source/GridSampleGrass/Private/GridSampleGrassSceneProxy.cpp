@@ -1018,7 +1018,7 @@ FOutputs AddExpansionPasses(FRDGBuilder& GraphBuilder, FRDGTextureRef SeedTextur
 
 	FRDGBufferRef BinTableBuffer = CreateStructuredBuffer(GraphBuilder, TEXT("GridSampleGrass.BinTable"), sizeof(FGridSampleGrassBinInfo), NumBins, Config.BinTable.GetData(), NumBins * sizeof(FGridSampleGrassBinInfo));
 
-	FRDGBufferDesc InstanceDesc = FRDGBufferDesc::CreateBufferDesc(GridSampleGrassInstanceRecordBytes, TotalInstanceCapacity);
+	FRDGBufferDesc InstanceDesc = FRDGBufferDesc::CreateByteAddressDesc(TotalInstanceCapacity * GridSampleGrassInstanceRecordBytes);
 	InstanceDesc.Usage |= EBufferUsageFlags::VertexBuffer;
 	FRDGBufferRef InstanceBuffer = GraphBuilder.CreateBuffer(InstanceDesc, TEXT("GridSampleGrass.Instances"));
 
@@ -1033,7 +1033,7 @@ FOutputs AddExpansionPasses(FRDGBuilder& GraphBuilder, FRDGTextureRef SeedTextur
 		Parameters->SeedTexture = GraphBuilder.CreateSRV(FRDGTextureSRVDesc::Create(SeedTexture));
 		Parameters->DeformationTexture = GraphBuilder.CreateSRV(FRDGTextureSRVDesc::Create(DeformationTexture));
 		Parameters->BinTable = GraphBuilder.CreateSRV(BinTableBuffer);
-		Parameters->InstanceData = GraphBuilder.CreateUAV(FRDGBufferUAVDesc(InstanceBuffer, PF_R32G32B32A32_UINT));
+		Parameters->InstanceData = GraphBuilder.CreateUAV(InstanceBuffer);
 		Parameters->BinCounts = BinCountsUAV;
 		Parameters->GridOriginCell = Config.GridOriginCell;
 		// Clamped to the rings that exist, so forcing a card ring pre-capture is not a black screen.

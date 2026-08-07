@@ -43,7 +43,7 @@ public:
 		SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture2D<float4>, SeedTexture)
 		SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture2D<float4>, DeformationTexture)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FGridSampleGrassBinInfo>, BinTable)
-		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint4>, InstanceData)
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWByteAddressBuffer, InstanceData)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, BinCounts)
 		SHADER_PARAMETER(FIntPoint, GridOriginCell)
 		SHADER_PARAMETER(FUintVector4, GridParams)		// x: grid resolution, y: slots per cell axis, z: placement seed, w: num types

@@ -19,7 +19,7 @@ struct FGridSampleGrassBinInfo
 Texture2D<float4> SeedTexture;
 Texture2D<float4> DeformationTexture;
 StructuredBuffer<FGridSampleGrassBinInfo> BinTable;
-RWBuffer<uint4> InstanceData;
+RWByteAddressBuffer InstanceData;
 RWBuffer<uint> BinCounts;
 int2 GridOriginCell;
 // Channel layouts live on FGridSampleGrassExpandCS::FParameters.
@@ -225,7 +225,7 @@ void ExpandMainCS(uint3 ThreadId : SV_DispatchThreadID)
 	InterlockedAdd(BinCounts[Bin], 1u, WriteIndex);
 	if (WriteIndex < BinTable[Bin].Capacity)
 	{
-		InstanceData[BinTable[Bin].BaseInstance + WriteIndex] = Record;
+		InstanceData.Store4((BinTable[Bin].BaseInstance + WriteIndex) * 16u, Record);
 	}
 }
 
