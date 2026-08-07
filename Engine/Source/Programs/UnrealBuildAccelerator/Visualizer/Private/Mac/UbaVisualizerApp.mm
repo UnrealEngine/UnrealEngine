@@ -730,7 +730,14 @@ namespace uba
 		{
 			m_newTraceName.Clear().Append(newTrace);
 			m_usingNamed = true;
-			NewTrace(0, false);
+			if (!NewTrace(0, false))
+			{
+				// Attach failed - forget the name so the listen loop re-detects and retries on a later
+				// poll instead of assuming we're attached (which would wedge with nothing rendering).
+				m_newTraceName.Clear();
+				m_usingNamed = false;
+				return;
+			}
 			[m_view startTimer];
 		}
 
@@ -805,42 +812,75 @@ namespace uba
 			TraceChannel channel(m_logger);
 			if (!channel.Init(channelName))
 			{
-				m_logger.Error(TC("TODO"));
+				m_logger.Error(TC("Failed to init trace channel '%s'"), channelName);
 				return false;
 			}
+
+			m_listenChannel.Clear().Append(channelName);
+
+			// Register as an active listener so the build side knows a visualizer is up on this channel.
+			channel.StartListening();
 
 			StringBuffer<> title;
 			PostNewTitle(GetTitlePrefix(title).Appendf("Listening for new sessions on channel '%s'", channelName));
 
 			m_listenTimeout.Create(EventResetType_Auto);
-			
-			TString newTrace;
-			StringBuffer<256> traceName;
+
 			while (!m_listenDone)
 			{
-				traceName.Clear();
-				if (!channel.Read(traceName))
+				Vector<TString> traces;
+				if (!channel.ReadAll(traces))
 				{
-					m_logger.Error(TC("TODO2"));
+					m_logger.Error(TC("Failed to read trace channel '%s'"), channelName);
 					return false;
 				}
-				if (traceName.count)
+
+				// Decide (off the main thread) whether we need to switch trace. The channel can
+				// report the same live trace across many polls, so we must NOT tear down the
+				// current view just because a poll returned no change - only switch when the
+				// trace we are showing is no longer live on the channel.
+				TString nextTrace;
+				bool needSwitch = false;
 				{
-					if (!traceName.Equals(newTrace))
+					SCOPED_FUTEX(m_activeTracesLock, lock);
+					m_activeTraces = std::move(traces);
+
+					bool currentAlive = false;
+					for (auto& trace : m_activeTraces)
+						if (m_newTraceName.Equals(trace.c_str()))
+						{
+							currentAlive = true;
+							break;
+						}
+
+					// Stay on the current trace while its session is alive. When it finishes
+					// (removes itself from the channel) attach to the newest active one; if
+					// none is active the finished view stays up for post-mortem.
+					if (!currentAlive)
 					{
-						newTrace = traceName.ToString();
-						dispatch_sync(dispatch_get_main_queue(), ^{
-							PostNewTrace(newTrace);
-						});
+						m_newTraceName.Clear(); // Forget the dead trace so the same name reappearing later counts as new
+
+						StringBuffer<128> filter;
+						if (!m_config.ShowAllTraces)
+						{
+							OwnerInfo ownerInfo = GetOwnerInfo();
+							if (ownerInfo.pid)
+								filter.Appendf(TC("_%s%u"), ownerInfo.id, ownerInfo.pid);
+						}
+
+						for (auto& trace : m_activeTraces)
+							if (StringView(trace.c_str(), u32(trace.size())).EndsWith(filter.data))
+							{
+								nextTrace = trace;
+								needSwitch = true;
+								break;
+							}
 					}
 				}
-				else if (!newTrace.empty())
-				{
-					dispatch_sync(dispatch_get_main_queue(), ^{
-							PostNewTrace("");
-					});
-					newTrace.clear();
-				}
+
+				if (needSwitch)
+					dispatch_sync(dispatch_get_main_queue(), ^{ PostNewTrace(nextTrace); });
+
 				Sleep(500);
 			}
 			return true;

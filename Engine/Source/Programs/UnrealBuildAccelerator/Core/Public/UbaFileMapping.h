@@ -57,6 +57,11 @@ namespace uba
 	// SCM_RIGHTS fd server other processes fetch mapping fds through (posix). outEnv is legacy, left empty.
 	bool FileMapping_ResolveBacking(Logger& logger, const fmchar* preferredDir, u64 shmFloorBytes, char* outEnv = nullptr, int outEnvCap = 0);
 
+	// Start just the SCM_RIGHTS fd server (posix; idempotent, no backing resolution). Call before publishing
+	// a shareable mapping (e.g. the trace) so readers can fetch its fd immediately instead of racing the
+	// server's later startup during storage init. No-op on Windows.
+	void FileMapping_EnsureFdServer(Logger& logger);
+
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 

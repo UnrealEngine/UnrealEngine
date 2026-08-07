@@ -223,6 +223,11 @@ namespace uba
 
 		if (namedTrace)
 		{
+			// Start the fd server now so readers can fetch this mapping's fd the instant they see it
+			// published below. Otherwise (posix) it isn't started until storage init, leaving a window
+			// where a reader sees the trace name on the channel but gets ENOENT fetching the fd.
+			FileMapping_EnsureFdServer(m_logger);
+
 			#if !PLATFORM_WINDOWS
 			// posix mappings have no name — publish the handle value; the reader fetches the fd
 			// from our fd socket (FileMapping_DuplicateFromHost)

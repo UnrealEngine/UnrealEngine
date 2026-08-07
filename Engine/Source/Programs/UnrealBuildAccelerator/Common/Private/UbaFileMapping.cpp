@@ -11,6 +11,7 @@
 
 #if !PLATFORM_WINDOWS
 #include <dirent.h>
+#include <signal.h> // kill() for reaping stale fd-transfer sockets in UbaFileMapping.inl
 #include <sys/file.h>
 #include <sys/socket.h> // fd-transfer socket in UbaFileMapping.inl
 #include <sys/stat.h>
@@ -43,6 +44,19 @@ namespace uba
 #include "UbaFileMapping.inl"
 }
 #endif
+
+namespace uba
+{
+	void FileMapping_EnsureFdServer(Logger& logger)
+	{
+	#if PLATFORM_WINDOWS
+		(void)logger; // Windows shares mapping handles via DuplicateHandle - no fd server needed
+	#else
+		if (!FmStartFdServer())
+			logger.Warning(TC("Failed to start FileMapping fd server - readers may fail to attach mappings"));
+	#endif
+	}
+}
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 

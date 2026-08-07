@@ -495,10 +495,51 @@ static void InternalDiscard(Logger& logger, u8* mem, u64 size, const tchar* from
 		}
 	}
 
+	// Unlink leftover "/tmp/uba-fm-<pid>" sockets whose owning process is gone. Filesystem sockets (unlike
+	// Linux's abstract ones) don't vanish on process exit, so without this they accumulate across builds.
+	inline void FmSweepStaleFdSockets()
+	{
+		DIR* dir = opendir("/tmp");
+		if (!dir)
+			return;
+		u32 myPid = u32(getpid());
+		while (dirent* e = readdir(dir))
+		{
+			if (strncmp(e->d_name, "uba-fm-", 7) != 0)
+				continue;
+			const char* pidStr = e->d_name + 7;
+			u32 pid = 0;
+			bool valid = *pidStr != 0;
+			for (const char* p = pidStr; *p; ++p)
+			{
+				if (*p < '0' || *p > '9') { valid = false; break; }
+				pid = pid * 10 + u32(*p - '0');
+			}
+			if (!valid || pid == 0 || pid == myPid)
+				continue;
+			// kill(pid,0): 0 or EPERM => process still exists (keep); ESRCH => gone (remove).
+			if (kill((pid_t)pid, 0) == 0 || errno != ESRCH)
+				continue;
+			char path[64];
+			snprintf(path, sizeof(path), "/tmp/uba-fm-%s", pidStr);
+			unlink(path);
+		}
+		closedir(dir);
+	}
+
+	inline char g_fmFdServerSocketPath[108] = { 0 }; // our bound socket path, for graceful unlink at exit
+
+	inline void FmUnlinkOwnFdSocketAtExit()
+	{
+		if (g_fmFdServerSocketPath[0])
+			unlink(g_fmFdServerSocketPath);
+	}
+
 	inline bool FmStartFdServer() // idempotent; serialized by the caller (Storage backing lock)
 	{
 		if (g_fmFdServerListen != -1)
 			return true;
+		FmSweepStaleFdSockets(); // opportunistically reap dead-process sockets so /tmp doesn't fill up
 		int fd = socket(AF_UNIX, SOCK_STREAM, 0);
 		if (fd == -1)
 			return false;
@@ -517,9 +558,13 @@ static void InternalDiscard(Logger& logger, u8* mem, u64 size, const tchar* from
 		{
 			g_fmFdServerListen = -1;
 			close(fd);
+			unlink(sa.sun_path); // don't leave the bound socket behind if the server thread never started
 			return false;
 		}
 		pthread_detach(t);
+		// Remove our socket on a normal exit; the startup sweep is the backstop for crashes/kills.
+		snprintf(g_fmFdServerSocketPath, sizeof(g_fmFdServerSocketPath), "%s", sa.sun_path);
+		atexit(FmUnlinkOwnFdSocketAtExit);
 		return true;
 	}
 
