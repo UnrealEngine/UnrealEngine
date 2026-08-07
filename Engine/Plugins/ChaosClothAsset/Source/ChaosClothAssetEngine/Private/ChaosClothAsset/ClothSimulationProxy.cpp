@@ -696,6 +696,7 @@ namespace UE::Chaos::ClothAsset
 			static const TConsoleVariableData<bool>* const DebugDrawTeleportResetCVar = IConsoleManager::Get().FindTConsoleVariableDataBool(TEXT("p.ChaosCloth.DebugDrawTeleportReset"));
 			static const TConsoleVariableData<bool>* const DebugDrawExtremlyDeformedEdgesCVar = IConsoleManager::Get().FindTConsoleVariableDataBool(TEXT("p.ChaosCloth.DebugDrawExtremlyDeformedEdges"));
 			static const TConsoleVariableData<bool>* const DebugDrawVelocityScaleCVar = IConsoleManager::Get().FindTConsoleVariableDataBool(TEXT("p.ChaosCloth.DebugDrawVelocityScale"));
+			static const TConsoleVariableData<bool>* const DebugDrawAccessoryMeshCVar = IConsoleManager::Get().FindTConsoleVariableDataBool(TEXT("p.ChaosCloth.DebugDrawAccessoryMesh"));
 
 			FClothVisualizationNoGC::FDrawContext DrawContext;
 			DrawContext.Filter.SingleVertex = DebugDrawSingleVertexCVar ? DebugDrawSingleVertexCVar->GetValueOnAnyThread() : INDEX_NONE;
@@ -735,6 +736,7 @@ namespace UE::Chaos::ClothAsset
 			if (DebugDrawTeleportResetCVar && DebugDrawTeleportResetCVar->GetValueOnAnyThread()) { Visualization->DrawTeleportReset(DrawContext); }
 			if (DebugDrawExtremlyDeformedEdgesCVar && DebugDrawExtremlyDeformedEdgesCVar->GetValueOnAnyThread()) { Visualization->DrawExtremlyDeformedEdges(DrawContext); }
 			if (DebugDrawVelocityScaleCVar && DebugDrawVelocityScaleCVar->GetValueOnAnyThread()) { Visualization->DrawVelocityScale(DrawContext); }
+			if (DebugDrawAccessoryMeshCVar && DebugDrawAccessoryMeshCVar->GetValueOnAnyThread()) { Visualization->DrawAccessoryMesh(DrawContext); }
 		}
 #endif  // #if CHAOS_DEBUG_DRAW
 	}

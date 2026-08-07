@@ -101,6 +101,9 @@ namespace Chaos
 		static FString WeightMapName = "";
 		static FAutoConsoleVariableRef CVarClothVizWeightMapName(TEXT("p.ChaosClothVisualization.WeightMapName"), WeightMapName, TEXT("Weight map name to be visualized"));
 
+		static FString AccessoryMeshName = "";
+		static FAutoConsoleVariableRef CVarClothVizAccessoryMeshName(TEXT("p.ChaosClothVisualization.AccessoryMeshName"), AccessoryMeshName, TEXT("Accessory mesh name to be visualized"));
+
 		static bool bDrawInForeground = true;
 		static FAutoConsoleVariableRef CVarClothVizDrawInForeground(TEXT("p.ChaosClothVisualization.DrawInForeground"), bDrawInForeground, TEXT("Draw in foreground when outside the cloth/SKM editor"));
 
@@ -1566,6 +1569,8 @@ namespace Chaos
 
 		static const FLinearColor AccessoryColor = FColor::Turquoise;
 
+		const FName DrawnAccessoryMeshName = !AccessoryMeshName.IsNone() ? AccessoryMeshName : FName(*Private::AccessoryMeshName);
+
 		for (const FClothingSimulationCloth* const Cloth : Solver->GetCloths())
 		{
 			const int32 ParticleRangeId = Cloth->GetParticleRangeId(Solver);
@@ -1573,7 +1578,7 @@ namespace Chaos
 			{
 				continue;
 			}
-			if (!Cloth->AccessoryMeshExists(Solver, AccessoryMeshName))
+			if (!Cloth->AccessoryMeshExists(Solver, DrawnAccessoryMeshName))
 			{
 				continue;
 			}
@@ -1588,7 +1593,7 @@ namespace Chaos
 				};
 
 			const TConstArrayView<TVec3<int32>> Elements = Cloth->GetTriangleMesh(Solver).GetElements();
-			const TConstArrayView<Softs::FSolverVec3> Positions = Cloth->GetAccessoryMeshPositions(Solver, AccessoryMeshName);
+			const TConstArrayView<Softs::FSolverVec3> Positions = Cloth->GetAccessoryMeshPositions(Solver, DrawnAccessoryMeshName);
 
 			for (int32 ElementIndex = 0; ElementIndex < Elements.Num(); ++ElementIndex)
 			{
