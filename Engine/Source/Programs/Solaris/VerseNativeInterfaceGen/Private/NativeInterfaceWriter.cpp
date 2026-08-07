@@ -2804,6 +2804,12 @@ bool FNativeInterfaceWriter::WriteBraceInitializerStr(const uLang::CTypeBase* Ty
 		OutWriter << "{EDefaultConstructNativeType::UnsafeDoNotUse}";
 		return true;
 	}
+	if (NormalType.GetKind() == Cases<ETypeKind::Any, ETypeKind::Comparable>)
+	{
+		// These types map to FVerseValue, which is not default-constructible.
+		OutWriter << "{FVerseValue::EConstruct::UninitializedValue}";
+		return true;
+	}
 	return false;
 }
 
