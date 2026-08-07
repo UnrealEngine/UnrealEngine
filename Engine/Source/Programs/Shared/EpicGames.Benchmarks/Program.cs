@@ -6,8 +6,5 @@ namespace EpicGames.Benchmarks;
 
 internal class Program
 {
-	static void Main(string[] args)
-	{
-		_ = BenchmarkRunner.Run(typeof(Program).Assembly, args: args);
-	}
+	static void Main(string[] args) => _ = BenchmarkRunner.Run(typeof(Program).Assembly, args: args);
 }

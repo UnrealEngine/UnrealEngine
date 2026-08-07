@@ -2,6 +2,7 @@
 
 using System;
 using System.Diagnostics.CodeAnalysis;
+using System.IO.Hashing;
 using BenchmarkDotNet.Attributes;
 using EpicGames.Core;
 using Microsoft.VSDiagnostics;
@@ -13,10 +14,10 @@ namespace EpicGames.Benchmarks;
 [MemoryDiagnoser]
 public class HashBenchmarks
 {
-	[Params(1000, 10_000, 1_000_000)]
+	[Params(1_000, 10_000, 1_000_000)]
 	public int DataLength { get; set; }
 
-	private byte[]? _data;
+	private byte[] _data = [];
 
 	[GlobalSetup]
 	[SuppressMessage("Security", "CA5394:Do not use insecure randomness", Justification = "Using Random for deterministic test data generation")]
@@ -27,26 +28,17 @@ public class HashBenchmarks
 	}
 
 	[Benchmark]
-	public IoHash IOHash()
-	{
-		return IoHash.Compute(_data);
-	}
+	public IoHash IOHash() => IoHash.Compute(_data);
 
 	[Benchmark]
-	public ContentHash ContentHashSHA1()
-	{
-		return ContentHash.SHA1(_data!);
-	}
+	public ContentHash ContentHashSHA1() => ContentHash.SHA1(_data);
 
 	[Benchmark]
-	public ContentHash ContentHashMD5()
-	{
-		return ContentHash.MD5(_data!);
-	}
+	public ContentHash ContentHashMD5() => ContentHash.MD5(_data);
 
 	[Benchmark]
-	public Md5Hash MD5Hash()
-	{
-		return Md5Hash.Compute(_data!);
-	}
+	public Md5Hash MD5Hash() => Md5Hash.Compute(_data);
+
+	[Benchmark]
+	public UInt128 XxHash128ToUInt128() => XxHash128.HashToUInt128(_data);
 }
