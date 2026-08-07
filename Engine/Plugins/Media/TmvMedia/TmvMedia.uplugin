@@ -19,7 +19,8 @@
 		{
 			"Name" : "TmvMedia",
 			"Type" : "Runtime",
-			"LoadingPhase" : "PostEngineInit"
+			"LoadingPhase" : "PostEngineInit",
+			"TargetDenyList" : [ "Server" ]
 		},
 		{
 			"Name" : "TmvMediaEditor",
@@ -29,20 +30,23 @@
 		{
 			"Name" : "TmvMediaShaders",
 			"Type" : "Runtime",
-			"LoadingPhase" : "PostConfigInit"
+			"LoadingPhase" : "PostConfigInit",
+			"TargetDenyList" : [ "Server" ]
 		},
 		{
 			"Name" : "ApvMedia",
 			"Type" : "Runtime",
 			"LoadingPhase" : "PostEngineInit",
 			"PlatformAllowList" : [ "Win64" ],
-			"PlatformArchitectureDenyList": [ "Win64:arm64" ]
+			"PlatformArchitectureDenyList": [ "Win64:arm64" ],
+			"TargetDenyList" : [ "Server" ]
 		},
 		{
 			"Name" : "TmvMediaMp4Utils",
 			"Type" : "Runtime",
 			"LoadingPhase" : "PostEngineInit",
-			"PlatformAllowList" : [ "Win64" ]
+			"PlatformAllowList" : [ "Win64" ],
+			"TargetDenyList" : [ "Server" ]
 		}
 	],
 	"Plugins" :
