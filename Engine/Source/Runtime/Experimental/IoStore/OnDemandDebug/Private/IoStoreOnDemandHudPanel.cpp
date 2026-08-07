@@ -452,7 +452,7 @@ static FVector2D ResolveHudBoxPosition(int32 AnchorPos, float ViewWidth, float V
  * Returns the opacity multiplier applied to the whole HUD this frame. While the cursor is over the box the HUD fades
  * to iax.HudHoverOpacityScale so it stops obscuring the UI behind it; otherwise it returns 1 (no fade).
  */
-static float ComputeHudHoverScale(float BoxX, float BoxY, float BoxWidth, float BoxHeight)
+static float ComputeHudHoverScale(float BoxX, float BoxY, float BoxWidth, float BoxHeight, float DPIScale)
 {
 	bool bMouseOverHud = false;
 	if (GEngine != nullptr && GEngine->GameViewport != nullptr)
@@ -460,6 +460,7 @@ static float ComputeHudHoverScale(float BoxX, float BoxY, float BoxWidth, float 
 		FVector2D MousePosition;
 		if (GEngine->GameViewport->GetMousePosition(MousePosition))
 		{
+			MousePosition /= DPIScale;
 			bMouseOverHud =
 				MousePosition.X >= BoxX && MousePosition.X <= BoxX + BoxWidth &&
 				MousePosition.Y >= BoxY && MousePosition.Y <= BoxY + BoxHeight;
@@ -666,7 +667,7 @@ void FIoStoreOnDemandHudPanel::OnDraw(UCanvas* Canvas)
 
 	// Fade the whole HUD out while the cursor is over it, so it stops obscuring the UI behind it.
 	// HoverScale multiplies every element's alpha (background, border, text, graph) below.
-	const float HoverScale = ComputeHudHoverScale(BoxX, BoxY, BoxWidth, BoxHeight);
+	const float HoverScale = ComputeHudHoverScale(BoxX, BoxY, BoxWidth, BoxHeight, Canvas->GetDPIScale());
 
 	const float DefaultPanelAlpha = 0.82f;
 	const float DefaultGraphBackgroundAlpha = 0.9f;
