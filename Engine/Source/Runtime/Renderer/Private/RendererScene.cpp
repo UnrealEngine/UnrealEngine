@@ -125,7 +125,8 @@
 #include "RayTracing/RayTracingScene.h"
 #include "RayTracing/RayTracingSceneExtension.h"
 #include "RayTracing/RayTracingInstanceMask.h"
-#endif
+#endif // RHI_RAYTRACING
+
 #include "RHIGPUReadback.h"
 #include "ShaderPrint.h"
 
@@ -3984,6 +3985,7 @@ void FScene::UpdateCachedRayTracingState(FPrimitiveSceneProxy* SceneProxy, EPrim
 		}
 
 		const int32 PrimitiveIndex = PrimitiveSceneInfo->GetIndex();
+		const FPersistentPrimitiveIndex PersistentIndex = PrimitiveSceneInfo->GetPersistentIndex();
 		if (PrimitiveIndex != INDEX_NONE)
 		{
 			if (EnumHasAnyFlags(PrimitiveDirtyState, EPrimitiveDirtyRayTracingState::DrawInGame))
@@ -3998,7 +4000,11 @@ void FScene::UpdateCachedRayTracingState(FPrimitiveSceneProxy* SceneProxy, EPrim
 
 			if (EnumHasAnyFlags(PrimitiveDirtyState, EPrimitiveDirtyRayTracingState::MeshCommandsAndInstances))
 			{
-				PrimitiveRayTracingDatas[PrimitiveIndex].bCachedRaytracingDataDirty = true;
+				FRayTracingSceneExtension* RayTracingSceneExtension = GetExtensionPtr<FRayTracingSceneExtension>();
+				if (RayTracingSceneExtension != nullptr)
+				{
+					RayTracingSceneExtension->CachedRayTracingData.MarkDirty(PersistentIndex);
+				}
 			}
 		}
 	}
@@ -5207,6 +5213,9 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 	TArray<FPrimitiveSceneInfo*, SceneRenderingAllocator>& SceneInfosWithStaticDrawListUpdate = *GraphBuilder.AllocObject<TArray<FPrimitiveSceneInfo*, SceneRenderingAllocator>>();
 	SceneInfosWithStaticDrawListUpdate.Reserve(SceneInfosContainerReservedSize);
 
+#if RHI_RAYTRACING
+	FRayTracingSceneExtension* RayTracingSceneExtension = GetExtensionPtr<FRayTracingSceneExtension>();
+#endif // RHI_RAYTRACING
 	FRuntimeVirtualTextureSceneExtension* RuntimeVirtualTextureExtension = GetExtensionPtr<FRuntimeVirtualTextureSceneExtension>();
 	FIndirectLightingSceneExtension* IndirectLightingExtension = GetExtensionPtr<FIndirectLightingSceneExtension>();
 
@@ -5494,7 +5503,6 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 					PrimitiveRayTracingData.bIsVisibleInSceneCaptures = !SceneProxy->IsHiddenInSceneCapture();
 					PrimitiveRayTracingData.bIsVisibleInSceneCapturesOnly = SceneProxy->IsVisibleInSceneCaptureOnly();
 					PrimitiveRayTracingData.LightingChannelMask = SceneProxy->GetLightingChannelMask();
-					PrimitiveRayTracingData.bCachedRaytracingDataDirty = true;
 					PrimitiveRayTracingData.RayTracingGeometryGroupHandle = SceneProxy->GetRayTracingGeometryGroupHandle();
 					PrimitiveRayTracingData.ProxyGeometryType = SceneProxy->GetRayTracingProxyType();
 
@@ -5827,7 +5835,8 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 		for (TConstSetBitIterator<> BitIt(PrimitivesNeedingStaticMeshUpdate); BitIt; ++BitIt)
 		{
 			const int32 Index = BitIt.GetIndex();
-			FPrimitiveSceneInfo* Primitive = PrimitiveData.SceneInfos[PackedToPersistentIndexMap[Index]];
+			const FPersistentPrimitiveIndex PersistentIndex = PackedToPersistentIndexMap[Index];
+			FPrimitiveSceneInfo* Primitive = PrimitiveData.SceneInfos[PersistentIndex];
 
 			Primitive->RemoveCachedMeshDrawCommands();
 			if (NaniteMaterials)
@@ -5836,7 +5845,11 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 			}
 		#if RHI_RAYTRACING
 			Primitive->RemoveCachedRayTracingPrimitives();
-		#endif
+			if (RayTracingSceneExtension != nullptr)
+			{
+				RayTracingSceneExtension->CachedRayTracingData.MarkDirty(PersistentIndex);
+			}
+		#endif // RHI_RAYTRACING
 			SceneInfosWithStaticDrawListUpdate.Emplace(Primitive);
 			PrimitivesNeedingStaticMeshUpdate[Index] = false;
 		}
@@ -5927,15 +5940,39 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 			CacheNaniteMaterialBinsTask = NaniteMaterials->CacheNaniteMaterialBins(
 				GraphBuilder, SceneInfosWithStaticDrawListUpdate, AddStaticMeshesTask, bAsyncCacheMeshDrawCommands);
 		}
+	}
 
 #if RHI_RAYTRACING
-		CacheRayTracingPrimitivesTask = GraphBuilder.AddSetupTask([this, &SceneInfosWithStaticDrawListUpdate]
-		{
-			FPrimitiveSceneInfo::CacheRayTracingPrimitives(this, SceneInfosWithStaticDrawListUpdate);
+	if (RayTracingSceneExtension != nullptr && IsRayTracingEnabled(GetShaderPlatform()))
+	{
+		SceneData::FParameters Params = PrimitiveData.MakeParameters()
+			.Read(RayTracingSceneExtension->CachedRayTracingData)
+			.Read(PrimitiveData.PendingAddStaticMeshes)
+			.Read(PrimitiveData.InstanceDataAllocations)
+			.Read(PrimitiveData.SceneInfos);
 
-		}, AddStaticMeshesTask, UE::Tasks::ETaskPriority::Normal, bAsyncCacheMeshDrawCommands);
-#endif
+		if (IndirectLightingExtension)
+		{
+			// Cached ray tracing mesh commands embed the indirect lighting cache uniform buffer so declare that read like the raster path does.
+			Params.Read(IndirectLightingExtension->GetUniformBuffersArray());
+			Params.Read(IndirectLightingExtension->GetAllocationsArray());
+		}
+
+		CacheRayTracingPrimitivesTask = SceneData::AddProcessingTask(Params,
+			{
+				.Prerequisites = { AddStaticMeshesTask },
+				.bCondition = bAsyncCacheMeshDrawCommands,
+			},
+			[this]
+			{
+				FPrimitiveSceneInfo::UpdateCachedRayTracingData(this);
+			});
 	}
+	else
+	{
+		CacheRayTracingPrimitivesTask = {};
+	}
+#endif // RHI_RAYTRACING
 
 	for (const auto& Item : SceneUpdateChangeSetStorage.PrimitiveUpdates.GetRangeView<FUpdateCustomPrimitiveData>())
 	{

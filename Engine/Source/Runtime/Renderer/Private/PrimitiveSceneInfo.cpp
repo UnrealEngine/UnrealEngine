@@ -49,6 +49,10 @@
 #include "Streaming/SimpleStreamableAssetManager.h"
 #include "Nanite/NaniteMaterialsSceneExtension.h"
 
+#if RHI_RAYTRACING
+#include "RayTracing/RayTracingSceneExtension.h"
+#endif // RHI_RAYTRACING
+
 extern int32 GGPUSceneInstanceClearList;
 
 static int32 GMeshDrawCommandsCacheMultithreaded = 1;
@@ -1041,8 +1045,6 @@ void FPrimitiveSceneInfo::CacheRayTracingPrimitives(FScene* Scene, const TArrayV
 					{
 						checkf(!EnumHasAnyFlags(Flags, ERayTracingPrimitiveFlags::CacheInstances), TEXT("Can't cache ray tracing instance when caching is disabled due to other flags."));
 					}
-
-					PrimitiveRayTracingData.bCachedRaytracingDataDirty = false;
 				},
 				GRayTracingPrimitiveCacheMultithreaded&& FApp::ShouldUseThreadingForPerformance() ? EParallelForFlags::ForceSingleThread : EParallelForFlags::None
 			);
@@ -1577,20 +1579,38 @@ void FPrimitiveSceneInfo::UpdateStaticMeshes(FScene* Scene, TArrayView<FPrimitiv
 }
 
 #if RHI_RAYTRACING
-void FPrimitiveSceneInfo::UpdateCachedRaytracingData(FScene* Scene, const TArrayView<FPrimitiveSceneInfo*>& SceneInfos)
+void FPrimitiveSceneInfo::UpdateCachedRayTracingData(FScene* Scene)
 {
-	if (SceneInfos.Num() > 0)
-	{
-		for (int32 Index = 0; Index < SceneInfos.Num(); Index++)
-		{
-			FPrimitiveSceneInfo* SceneInfo = SceneInfos[Index]; 
-			// should have been marked dirty by calling UpdateCachedRayTracingState on the scene before
-			// scene info is being updated here
-			check(Scene->PrimitiveRayTracingDatas[SceneInfo->GetIndex()].bCachedRaytracingDataDirty);
-		}
+	FRayTracingSceneExtension* RayTracingSceneExtension = Scene->GetExtensionPtr<FRayTracingSceneExtension>();
 
-		CacheRayTracingPrimitives(Scene, SceneInfos);
+	if (RayTracingSceneExtension == nullptr)
+	{
+		return;
 	}
+
+	// Temporary conversion to array of primitive scene infos.
+	TArray<FPrimitiveSceneInfo*, SceneRenderingAllocator> SceneInfos;
+	{
+		auto Filter = Scene->PrimitiveData.MakeFilter()
+			.Dirty(RayTracingSceneExtension->CachedRayTracingData)
+			.Dirty(Scene->PrimitiveData.PendingAddStaticMeshes)
+			.IncludeAdded();
+
+		auto IdView = Scene->PrimitiveData.GetIdView(Filter);
+		SceneInfos.Reserve(IdView.GetUpperBoundCount());
+
+		const auto SceneInfosView = Scene->PrimitiveData.SceneInfos.GetReadView();
+
+		for (FPersistentPrimitiveIndex Id : IdView)
+		{
+			if (FPrimitiveSceneInfo* SceneInfo = SceneInfosView[Id])
+			{
+				SceneInfos.Add(SceneInfo);
+			}
+		}
+	}
+
+	CacheRayTracingPrimitives(Scene, SceneInfos);
 }
 #endif //RHI_RAYTRACING
 

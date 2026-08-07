@@ -4,6 +4,7 @@
 
 #if RHI_RAYTRACING
 
+#include "ScenePrivate.h"
 #include "RayTracingDynamicGeometryUpdateManager.h"
 #include "RenderUtils.h"
 
@@ -11,6 +12,7 @@ IMPLEMENT_SCENE_EXTENSION(FRayTracingSceneExtension);
 
 FRayTracingSceneExtension::FRayTracingSceneExtension(FScene& InScene)
 	: ISceneExtension(InScene)
+	, CachedRayTracingData(InScene.PrimitiveData)
 {
 	DynamicGeometryUpdateManager = MakePimpl<FRayTracingDynamicGeometryUpdateManager>();
 }

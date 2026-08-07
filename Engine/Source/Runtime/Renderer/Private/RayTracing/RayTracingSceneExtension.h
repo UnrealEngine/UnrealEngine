@@ -4,12 +4,13 @@
 
 #include "CoreMinimal.h"
 #include "RHIDefinitions.h"
-#include "Templates/PimplPtr.h"
 
 #if RHI_RAYTRACING
 
 #include "SceneExtensions.h"
+#include "ScenePrimitiveDataRenderer.h"
 #include "RayTracing/RayTracingScene.h"
+#include "Templates/PimplPtr.h"
 
 class FRayTracingDynamicGeometryUpdateManager;
 
@@ -31,6 +32,8 @@ public:
 	{
 		return DynamicGeometryUpdateManager.Get();
 	}
+
+	FScenePrimitiveData::FDataArrayDirty CachedRayTracingData;
 
 private:
 	FRayTracingScene HeterogeneousVolumesRayTracingScene;

@@ -290,7 +290,7 @@ public:
 	RENDERER_API int32 UpdateStaticLightingBuffer();
 
 #if RHI_RAYTRACING
-	static void UpdateCachedRaytracingData(FScene* Scene, const TArrayView<FPrimitiveSceneInfo*>& SceneInfos);
+	static void UpdateCachedRayTracingData(FScene* Scene);
 
 	bool IsCachedRayTracingGeometryValid(int8 LODIndex, int32 InstanceIndex) const;
 

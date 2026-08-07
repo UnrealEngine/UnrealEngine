@@ -39,6 +39,7 @@
 #include "PrimitiveSceneInfo.h"
 #include "PrimitiveSceneProxy.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
+#include "RayTracing/RayTracingSceneExtension.h"
 #include "RayTracing/RayTracingInstanceMask.h"
 #include "RayTracing/RayTracingMaterialHitShaders.h"
 #include "RayTracing/RaytracingOptions.h"
@@ -475,9 +476,6 @@ namespace RayTracing
 		TArray<FRelevantCachedPrimitive> CachedStaticPrimitives;
 
 		TArray<TSet<RayTracing::FGeometryGroupHandle>> ReferencedGeometryGroups;
-
-		// Array of primitives that need their cached ray tracing instance updated via FPrimitiveSceneInfo::UpdateCachedRaytracingData()
-		TArray<FPrimitiveSceneInfo*> DirtyCachedRayTracingPrimitives;
 
 		// This task must complete before accessing StaticPrimitivesIndices/DynamicPrimitivesIndices.
 		UE::Tasks::FTask GatherRelevantPrimitivesTask;
@@ -1332,7 +1330,6 @@ namespace RayTracing
 			{
 				TChunkedArray<int32> StaticPrimitives;
 				TChunkedArray<int32> DynamicPrimitives;
-				TChunkedArray<FPrimitiveSceneInfo*> DirtyCachedRayTracingPrimitives;
 
 				TSet<RayTracing::FGeometryGroupHandle> ReferencedGeometryGroups;
 			};
@@ -1388,13 +1385,6 @@ namespace RayTracing
 					Context.ReferencedGeometryGroups.Add(PrimitiveRayTracingData.RayTracingGeometryGroupHandle);
 				}
 
-				// Is the cached data dirty?
-				// eg: mesh was streamed in/out
-				if (PrimitiveRayTracingData.bCachedRaytracingDataDirty)
-				{
-					Context.DirtyCachedRayTracingPrimitives.AddElement(SceneInfos[Scene.GetPersistentPrimitiveIndex(PrimitiveIndex)]);
-				}
-
 				if (EnumHasAnyFlags(Flags, ERayTracingPrimitiveFlags::Skip))
 				{
 					return;
@@ -1421,18 +1411,15 @@ namespace RayTracing
 
 				int32 NumStaticPrimitives = 0;
 				int32 NumDynamicPrimitives = 0;
-				int32 NumDirtyCachedRayTracingPrimitives = 0;
 
 				for (auto& Context : Contexts)
 				{
 					NumStaticPrimitives += Context.StaticPrimitives.Num();
 					NumDynamicPrimitives += Context.DynamicPrimitives.Num();					
-					NumDirtyCachedRayTracingPrimitives += Context.DirtyCachedRayTracingPrimitives.Num();
 				}
 
 				TaskData.StaticPrimitivesIndices.Reserve(NumStaticPrimitives);
 				TaskData.DynamicPrimitivesIndices.Reserve(NumDynamicPrimitives);				
-				TaskData.DirtyCachedRayTracingPrimitives.Reserve(NumDirtyCachedRayTracingPrimitives);
 
 				TaskData.ReferencedGeometryGroups.Reserve(Contexts.Num());
 
@@ -1440,7 +1427,6 @@ namespace RayTracing
 				{
 					Context.StaticPrimitives.CopyToLinearArray(TaskData.StaticPrimitivesIndices);
 					Context.DynamicPrimitives.CopyToLinearArray(TaskData.DynamicPrimitivesIndices);
-					Context.DirtyCachedRayTracingPrimitives.CopyToLinearArray(TaskData.DirtyCachedRayTracingPrimitives);
 
 					TaskData.ReferencedGeometryGroups.Add(MoveTemp(Context.ReferencedGeometryGroups));
 				}
@@ -1469,6 +1455,8 @@ namespace RayTracing
 #endif
 		};
 
+		// TODO: Check that all dirty cached data has been updated
+
 		TArray<FRelevantStaticPrimitivesContext> Contexts;
 		const auto PrimitiveSceneProxies = TaskData.Scene.PrimitiveData.PrimitiveSceneProxies.GetReadView();
 		const auto SceneInfos = TaskData.Scene.PrimitiveData.SceneInfos.GetReadView();
@@ -1487,8 +1475,6 @@ namespace RayTracing
 				const FPrimitiveSceneInfo* SceneInfo = SceneInfos[ScenePrimitiveId];
 				const ERayTracingPrimitiveFlags Flags = Scene.PrimitiveRayTracingFlags[PrimitiveIndex];
 				const FScene::FPrimitiveRayTracingData& PrimitiveRayTracingData = Scene.PrimitiveRayTracingDatas[PrimitiveIndex];
-
-				ensureMsgf(!PrimitiveRayTracingData.bCachedRaytracingDataDirty, TEXT("Cached ray tracing instances must be up-to-date at this point"));
 
 				const bool bUsingNaniteRayTracing = (Nanite::GetRayTracingMode() != Nanite::ERayTracingMode::Fallback) && SceneProxy->IsNaniteMesh();
 
@@ -1587,8 +1573,6 @@ namespace RayTracing
 						checkSlow(NumBindings <= RTInstanceData.SBTAllocation->GetSegmentCount());
 					}
 				}
-				// - DirtyCachedRayTracingPrimitives are only processed after StaticPrimitiveIndices is filled
-				// so we can end up with primitives that should be skipped here
 				// - once we update flags of primitive with dirty raytracing state before `GatherRayTracingRelevantPrimitives_Parallel`
 				// we should replace this condition with an assert instead
 				else if (!EnumHasAnyFlags(Flags, ERayTracingPrimitiveFlags::Skip))
@@ -2012,11 +1996,6 @@ namespace RayTracing
 		const float LODScaleCVarValue = ICVarStaticMeshLODDistanceScale->GetFloat();
 		const int32 ForcedLODLevel = GetCVarForceLOD();
 
-		const bool bMultiView = TaskData.Views.Num() > 1;
-
-		// When there are multiple views, we use a set to avoid duplicate updates of cached ray tracing primitives
-		TSet<FPrimitiveSceneInfo*>* UpdatedDirtyCachedRayTracingPrimitives = bMultiView ? TaskData.Allocator.Create<TSet<FPrimitiveSceneInfo*>>() : nullptr;
-
 		// Use high priority tasks to reduce stalls on the critical path.
 		const UE::Tasks::ETaskPriority TaskPriority = UE::Tasks::ETaskPriority::High;
 
@@ -2034,7 +2013,7 @@ namespace RayTracing
 
 			// Finalize logic can't run in parallel so a pipe is used to serialize work.
 			ViewTaskData.FinalizeGatherRelevantPrimitivesTask = TaskData.FinalizeGatherRelevantPrimitivesPipe.Launch(UE_SOURCE_LOCATION,
-				[&ViewTaskData, UpdatedDirtyCachedRayTracingPrimitives, bMultiView]
+				[&ViewTaskData]
 				{
 					FTaskTagScope Scope(ETaskTag::EParallelRenderingThread);
 					TRACE_CPUPROFILER_EVENT_SCOPE(FinalizeGatherRelevantPrimitives);
@@ -2043,33 +2022,6 @@ namespace RayTracing
 					{
 						((FRayTracingGeometryManager*)GRayTracingGeometryManager)->AddReferencedGeometryGroups(ReferencedGeometryGroups);
 					}
-
-					if (bMultiView)
-					{
-						if (UpdatedDirtyCachedRayTracingPrimitives->IsEmpty())
-						{
-							// First view simply add DirtyCachedRayTracingPrimitives
-							UpdatedDirtyCachedRayTracingPrimitives->Append(ViewTaskData.DirtyCachedRayTracingPrimitives);
-						}
-						else
-						{
-							// Then need to filter DirtyCachedRayTracingPrimitives to avoid duplicate updates
-							TArray<FPrimitiveSceneInfo*> DirtyCachedRayTracingPrimitives = MoveTemp(ViewTaskData.DirtyCachedRayTracingPrimitives);
-							ViewTaskData.DirtyCachedRayTracingPrimitives.Empty(DirtyCachedRayTracingPrimitives.Num());
-
-							for (FPrimitiveSceneInfo* SceneInfo : DirtyCachedRayTracingPrimitives)
-							{
-								if (!UpdatedDirtyCachedRayTracingPrimitives->Contains(SceneInfo))
-								{
-									UpdatedDirtyCachedRayTracingPrimitives->Add(SceneInfo);
-
-									ViewTaskData.DirtyCachedRayTracingPrimitives.Add(SceneInfo);
-								}
-							}
-						}
-					}
-
-					FPrimitiveSceneInfo::UpdateCachedRaytracingData(&ViewTaskData.Scene, ViewTaskData.DirtyCachedRayTracingPrimitives);
 				}, ViewTaskData.GatherRelevantPrimitivesTask);
 
 			ViewTaskData.GatherRelevantStaticPrimitivesTask = UE::Tasks::Launch(UE_SOURCE_LOCATION, [&ViewTaskData, LODScaleCVarValue, ForcedLODLevel, bUsingReferenceBasedResidency]
