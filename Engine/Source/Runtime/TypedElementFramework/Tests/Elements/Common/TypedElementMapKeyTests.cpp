@@ -145,6 +145,28 @@ namespace UE::Editor::DataStorage::Tests::Private
 		}
 
 		//
+		// Hashing
+		//
+
+		SECTION("Hash key (float)")
+		{
+			CHECK_MESSAGE(TEXT("Positive and negative zero don't compare equal"), FMapKey(0.0f) == FMapKey(-0.0f));
+			CHECK_MESSAGE(TEXT("Positive and negative zero don't hash the same"), FMapKey(0.0f).CalculateHash() == FMapKey(-0.0f).CalculateHash());
+			CHECK_MESSAGE(TEXT("Negative value hashed to zero"), FMapKey(-42.0f).CalculateHash() != 0);
+			CHECK_MESSAGE(TEXT("Negative value hashed the same as its positive counterpart"), FMapKey(-42.0f).CalculateHash() != FMapKey(42.0f).CalculateHash());
+			CHECK_MESSAGE(TEXT("Fractional values hashed the same"), FMapKey(0.25f).CalculateHash() != FMapKey(0.75f).CalculateHash());
+		}
+
+		SECTION("Hash key (double)")
+		{
+			CHECK_MESSAGE(TEXT("Positive and negative zero don't compare equal"), FMapKey(0.0) == FMapKey(-0.0));
+			CHECK_MESSAGE(TEXT("Positive and negative zero don't hash the same"), FMapKey(0.0).CalculateHash() == FMapKey(-0.0).CalculateHash());
+			CHECK_MESSAGE(TEXT("Negative value hashed to zero"), FMapKey(-42.0).CalculateHash() != 0);
+			CHECK_MESSAGE(TEXT("Negative value hashed the same as its positive counterpart"), FMapKey(-42.0).CalculateHash() != FMapKey(42.0).CalculateHash());
+			CHECK_MESSAGE(TEXT("Fractional values hashed the same"), FMapKey(0.25).CalculateHash() != FMapKey(0.75).CalculateHash());
+		}
+
+		//
 		// Copy
 		//
 

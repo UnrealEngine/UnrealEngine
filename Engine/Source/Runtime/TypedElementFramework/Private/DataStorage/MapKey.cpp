@@ -2,6 +2,8 @@
 
 #include "DataStorage/MapKey.h"
 
+#include "Templates/TypeCompatibleBytes.h"
+
 namespace UE::Editor::DataStorage
 {
 	struct FHasher
@@ -11,8 +13,9 @@ namespace UE::Editor::DataStorage
 		uint64 operator()(const UObject* Value) { return reinterpret_cast<uint64>(Value); }
 		uint64 operator()(int64 Value)			{ return static_cast<uint64>(Value); }
 		uint64 operator()(uint64 Value)			{ return static_cast<uint64>(Value); }
-		uint64 operator()(float Value)			{ return static_cast<uint64>(Value); }
-		uint64 operator()(double Value)			{ return static_cast<uint64>(Value); }
+		// Hash the bit pattern and normalize zero first so -0.0 hashes the same as 0.0, which it compares equal to.
+		uint64 operator()(float Value)			{ return BitCast<uint32>(Value != 0.0f ? Value : 0.0f); }
+		uint64 operator()(double Value)			{ return BitCast<uint64>(Value != 0.0 ? Value : 0.0); }
 		uint64 operator()(const FString& Value)
 		{
 			return CityHash64(reinterpret_cast<const char*>(*Value), Value.Len() * sizeof(**Value));
