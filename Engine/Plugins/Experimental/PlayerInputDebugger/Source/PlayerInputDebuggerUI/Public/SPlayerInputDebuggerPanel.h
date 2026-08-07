@@ -17,6 +17,7 @@ class SEditableTextBox;
 class SEnhancedInputTab;
 class SGlobalInputInfoSection;
 class SInputDevicesTab;
+class SInputReplayTab;
 class SPlayerInputEventsTab;
 
 /**
@@ -26,7 +27,7 @@ class SPlayerInputEventsTab;
  * PlayerInputDebugger program. Owns instance discovery and the active
  * IInputDebugSession: a connection bar lists every reachable instance (this
  * process, other editors, cooked clients) and the rest of the panel — player
- * controller selector, global info section and three dockable sub-tabs —
+ * controller selector, global info section and four dockable sub-tabs —
  * renders whatever the attached session streams in.
  */
 class SPlayerInputDebuggerPanel : public SCompoundWidget
@@ -117,6 +118,7 @@ private:
 	TSharedPtr<SPlayerInputEventsTab> PlayerInputEventsTab;
 	TSharedPtr<SInputDevicesTab> DevicesTab;
 	TSharedPtr<SEnhancedInputTab> EnhancedInputTab;
+	TSharedPtr<SInputReplayTab> ReplayTab;
 	TSharedPtr<SGlobalInputInfoSection> GlobalInfoSection;
 
 	TSharedPtr<FTabManager> TabManager;

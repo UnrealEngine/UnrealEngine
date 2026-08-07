@@ -31,6 +31,12 @@
 			"TargetConfigurationDenyList": [ "Shipping" ]
 		},
 		{
+			"Name": "PlayerInputDebuggerReplay",
+			"Type": "Runtime",
+			"LoadingPhase": "PostEngineInit",
+			"TargetConfigurationDenyList": [ "Shipping" ]
+		},
+		{
 			"Name": "PlayerInputDebuggerUI",
 			"Type": "EditorAndProgram",
 			"LoadingPhase": "PostEngineInit",

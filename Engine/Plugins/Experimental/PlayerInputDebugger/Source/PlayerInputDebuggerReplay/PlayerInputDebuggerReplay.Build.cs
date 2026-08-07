@@ -1,0 +1,24 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+using UnrealBuildTool;
+
+public class PlayerInputDebuggerReplay : ModuleRules
+{
+	public PlayerInputDebuggerReplay(ReadOnlyTargetRules Target) : base(Target)
+	{
+		PrivateDependencyModuleNames.AddRange(
+			new string[]
+			{
+				"ApplicationCore",
+				"Core",
+				"CoreUObject",
+				"Engine",
+				"Json",
+				"Messaging",
+				"MessagingCommon",
+				"PlayerInputDebuggerMessages",
+				"Slate",
+				"SlateCore",
+			});
+	}
+}

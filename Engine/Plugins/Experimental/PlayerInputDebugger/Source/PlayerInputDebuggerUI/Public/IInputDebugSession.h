@@ -61,6 +61,51 @@ public:
 	/** Runs a console command on the captured instance. No-op unless connected. */
 	virtual void ExecuteConsoleCommand(const FString& Command) = 0;
 
+	/**
+	 * Input replay control. Commands run on the attached instance's replay
+	 * endpoint; file names are resolved on that instance's disk (bare names go
+	 * to its Saved/InputRecordings). Results arrive via GetReplayStatus /
+	 * GetLastReplayResultText. No-ops unless connected.
+	 */
+	virtual void StartReplayRecording(const FString& OptionalFileName, float DelaySeconds = 0.0f, float DurationSeconds = 0.0f) = 0;
+
+	/**
+	 * Records with the target streaming events back to THIS machine, which
+	 * writes the .jsonl locally (the Unreal-Insights model). Use for targets
+	 * whose disk is not writable (console devkits). The written path is reported
+	 * via GetLastReplayResultText when the stream ends.
+	 */
+	virtual void StartReplayRecordingToDesktop(const FString& SuggestedFileName, float DelaySeconds = 0.0f, float DurationSeconds = 0.0f) = 0;
+
+	virtual void StopReplayRecording() = 0;
+	virtual void StartReplayPlayback(const FString& FileName, float DelaySeconds = 0.0f) = 0;
+	virtual void StopReplayPlayback() = 0;
+
+	/**
+	 * Reads a recording file on THIS machine and streams it to the connected
+	 * instance, which plays it directly from memory - never written to the
+	 * target's disk - so a local file can be replayed on a remote target (e.g. a
+	 * console devkit whose disk is read-only) without copying it there first.
+	 */
+	virtual void UploadAndPlayReplay(const FString& LocalFilePath, float DelaySeconds = 0.0f) = 0;
+
+	/** Latest replay status polled from the instance; default-constructed (bAvailable false) until the first response arrives. */
+	virtual const FPlayerInputDebuggerReplayStatusResponse& GetReplayStatus() const = 0;
+
+	/**
+	 * Live per-event feed lines ("[REC] ..." / "[PLAY] ...") streamed while the
+	 * instance records or plays back, newest last, ring-buffered. Compare
+	 * GetReplayEventFeedVersion to detect changes cheaply from UI polling.
+	 */
+	virtual const TArray<TSharedPtr<FString>>& GetReplayEventFeed() const = 0;
+	virtual uint32 GetReplayEventFeedVersion() const = 0;
+
+	/** Clears the local feed ring buffer (a view-side reset; the target keeps streaming). */
+	virtual void ClearReplayEventFeed() = 0;
+
+	/** Human-readable result of the most recent replay command (resolved file path or failure reason); empty until one completes. */
+	virtual FText GetLastReplayResultText() const = 0;
+
 	DECLARE_EVENT_OneParam(IInputDebugSession, FOnEventRecords, TArrayView<const FInputDebugEventRecord>);
 	virtual FOnEventRecords& OnEventRecords() = 0;
 
@@ -69,6 +114,7 @@ public:
 	virtual FSimpleMulticastDelegate& OnEnhancedInputChanged() = 0;
 	virtual FSimpleMulticastDelegate& OnGlobalInfoChanged() = 0;
 	virtual FSimpleMulticastDelegate& OnPlayerControllersChanged() = 0;
+	virtual FSimpleMulticastDelegate& OnReplayStatusChanged() = 0;
 };
 
 namespace UE::PlayerInputDebugger

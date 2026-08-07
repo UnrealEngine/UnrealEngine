@@ -6,6 +6,7 @@
 #include "Misc/Paths.h"
 #include "Styling/SlateStyleMacros.h"
 #include "Styling/SlateStyleRegistry.h"
+#include "Styling/StyleColors.h"
 
 TUniquePtr<FPlayerInputDebuggerUIStyle> FPlayerInputDebuggerUIStyle::Singleton;
 
@@ -40,6 +41,16 @@ FPlayerInputDebuggerUIStyle::FPlayerInputDebuggerUIStyle()
 	Set("PlayerInputDebugger.Device.Touch", new IMAGE_BRUSH_SVG("Icons/DeviceTouch", Icon16));
 	Set("PlayerInputDebugger.Device.Instrument", new IMAGE_BRUSH_SVG("Icons/DeviceInstrument", Icon16));
 	Set("PlayerInputDebugger.Device.Simulated", new IMAGE_BRUSH_SVG("Icons/DeviceSimulated", Icon16));
+
+	// Replay transport icons: copies of the editor's play/stop/record SVGs
+	// (Starship/Common, Sequencer PlaybackControls) under our own names, so
+	// core/editor style churn never restyles this tool.
+	const FVector2D Icon20(20.f, 20.f);
+	Set("PlayerInputDebugger.Replay.Play", new IMAGE_BRUSH_SVG("Icons/ReplayPlay", Icon20, FStyleColors::AccentGreen));
+	Set("PlayerInputDebugger.Replay.Stop", new IMAGE_BRUSH_SVG("Icons/ReplayStop", Icon20, FStyleColors::AccentRed));
+	Set("PlayerInputDebugger.Replay.Record", new IMAGE_BRUSH_SVG("Icons/ReplayRecord", Icon20, FStyleColors::AccentRed));
+	Set("PlayerInputDebugger.Replay.FolderOpen", new IMAGE_BRUSH_SVG("Icons/ReplayFolderOpen", Icon16));
+	Set("PlayerInputDebugger.Replay.DelayClock", new IMAGE_BRUSH_SVG("Icons/ReplayDelayClock", Icon16));
 
 	FSlateStyleRegistry::RegisterSlateStyle(*this);
 }

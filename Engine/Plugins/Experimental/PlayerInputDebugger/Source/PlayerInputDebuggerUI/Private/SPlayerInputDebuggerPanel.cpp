@@ -7,6 +7,7 @@
 #include "SEnhancedInputTab.h"
 #include "SGlobalInputInfoSection.h"
 #include "SInputDevicesTab.h"
+#include "SInputReplayTab.h"
 #include "SPlayerInputEventsTab.h"
 
 #include "Framework/Application/SlateApplication.h"
@@ -39,6 +40,7 @@ namespace PlayerInputDebuggerTabs
 	static const FName InputEvents   ("PlayerInputDebugger.InputEvents");
 	static const FName InputDevices  ("PlayerInputDebugger.InputDevices");
 	static const FName EnhancedInput ("PlayerInputDebugger.EnhancedInput");
+	static const FName InputReplay   ("PlayerInputDebugger.InputReplay");
 }
 
 namespace PlayerInputDebuggerEndpoint
@@ -73,11 +75,12 @@ void SPlayerInputDebuggerPanel::Construct(const FArguments& InArgs)
 	Extensions = InArgs._Extensions;
 	bAutoConnectToLocalInstance = InArgs._bAutoConnectToLocalInstance;
 
-	// Build the three tab content widgets up front so we can pass them into
+	// Build the tab content widgets up front so we can pass them into
 	// the spawner lambdas and connect/disconnect sessions on all of them.
 	SAssignNew(PlayerInputEventsTab, SPlayerInputEventsTab).Extensions(Extensions);
 	SAssignNew(DevicesTab,           SInputDevicesTab).Extensions(Extensions);
 	SAssignNew(EnhancedInputTab,     SEnhancedInputTab).Extensions(Extensions);
+	SAssignNew(ReplayTab,            SInputReplayTab).Extensions(Extensions);
 	SAssignNew(GlobalInfoSection,    SGlobalInputInfoSection);
 
 	TSharedPtr<SDockTab> ParentTab = InArgs._ParentTab;
@@ -148,6 +151,15 @@ void SPlayerInputDebuggerPanel::Construct(const FArguments& InArgs)
 					FExecuteAction::CreateLambda([WeakTabManager, ToggleTab]()  { ToggleTab(WeakTabManager, PlayerInputDebuggerTabs::EnhancedInput); }),
 					FCanExecuteAction(),
 					FIsActionChecked::CreateLambda([WeakTabManager, IsTabVisible]() { return IsTabVisible(WeakTabManager, PlayerInputDebuggerTabs::EnhancedInput); })
+				), NAME_None, EUserInterfaceActionType::ToggleButton);
+
+			Builder.AddMenuEntry(
+				LOCTEXT("TabInputReplay", "Record / Playback"),
+				FText::GetEmpty(), FSlateIcon(),
+				FUIAction(
+					FExecuteAction::CreateLambda([WeakTabManager, ToggleTab]()  { ToggleTab(WeakTabManager, PlayerInputDebuggerTabs::InputReplay); }),
+					FCanExecuteAction(),
+					FIsActionChecked::CreateLambda([WeakTabManager, IsTabVisible]() { return IsTabVisible(WeakTabManager, PlayerInputDebuggerTabs::InputReplay); })
 				), NAME_None, EUserInterfaceActionType::ToggleButton);
 		})
 	);
@@ -318,9 +330,23 @@ void SPlayerInputDebuggerPanel::RegisterSubTabs(const TSharedPtr<SDockTab>& Pare
 			}))
 			.SetDisplayName(LOCTEXT("TabEnhancedInput", "Enhanced Input"));
 	}
+	{
+		TSharedRef<SInputReplayTab> Content = ReplayTab.ToSharedRef();
+		TabManager->RegisterTabSpawner(PlayerInputDebuggerTabs::InputReplay,
+			FOnSpawnTab::CreateLambda([Content](const FSpawnTabArgs&) -> TSharedRef<SDockTab>
+			{
+				return SNew(SDockTab)
+					.TabRole(ETabRole::PanelTab)
+					.Label(LOCTEXT("TabInputReplay", "Record / Playback"))
+					[ Content ];
+			}))
+			.SetDisplayName(LOCTEXT("TabInputReplay", "Record / Playback"));
+	}
 
-	// Default layout: all three tabs in a single stack, Enhanced Input foregrounded.
-	TabLayout = FTabManager::NewLayout("Standalone_PlayerInputDebugger_Layout_v1")
+	// Default layout: all four tabs in a single stack, Enhanced Input
+	// foregrounded. The layout name is versioned so persisted layouts from
+	// before a tab was added fall back to this default and show the new tab.
+	TabLayout = FTabManager::NewLayout("Standalone_PlayerInputDebugger_Layout_v2")
 		->AddArea
 		(
 			FTabManager::NewPrimaryArea()
@@ -331,6 +357,7 @@ void SPlayerInputDebuggerPanel::RegisterSubTabs(const TSharedPtr<SDockTab>& Pare
 				->AddTab(PlayerInputDebuggerTabs::InputEvents,   ETabState::OpenedTab)
 				->AddTab(PlayerInputDebuggerTabs::InputDevices,  ETabState::OpenedTab)
 				->AddTab(PlayerInputDebuggerTabs::EnhancedInput, ETabState::OpenedTab)
+				->AddTab(PlayerInputDebuggerTabs::InputReplay,   ETabState::OpenedTab)
 				->SetForegroundTab(PlayerInputDebuggerTabs::EnhancedInput)
 			)
 		);
@@ -584,14 +611,22 @@ void SPlayerInputDebuggerPanel::OnDiscoveredInstancesChanged()
 		Option->Info = Entry.Info;
 		Option->ServiceAddress = Entry.ServiceAddress;
 		Option->bIsThisProcess = Entry.IsThisProcess();
+
+		// Platform, config, and target type (target type omitted for older
+		// instances that predate the TargetType field).
+		FString Details = Entry.Info.PlatformName + TEXT(", ") + Entry.Info.BuildConfiguration;
+		if (!Entry.Info.TargetType.IsEmpty())
+		{
+			Details += TEXT(", ") + Entry.Info.TargetType;
+		}
+
 		Option->DisplayName = FText::Format(
 			Option->bIsThisProcess
-				? LOCTEXT("InstanceEntryLocalFmt", "{0} — {1} ({2}, {3}) [this process]")
-				: LOCTEXT("InstanceEntryFmt", "{0} — {1} ({2}, {3})"),
+				? LOCTEXT("InstanceEntryLocalFmt", "{0} — {1} ({2}) [this process]")
+				: LOCTEXT("InstanceEntryFmt", "{0} — {1} ({2})"),
 			FText::FromString(Entry.Info.InstanceName),
 			FText::FromString(Entry.Info.ProjectName),
-			FText::FromString(Entry.Info.PlatformName),
-			FText::FromString(Entry.Info.BuildConfiguration));
+			FText::FromString(Details));
 		InstanceOptions.Add(MoveTemp(Option));
 	}
 
@@ -626,6 +661,7 @@ void SPlayerInputDebuggerPanel::ConnectToInstance(const FInstanceOption& Option)
 	PlayerInputEventsTab->SetSession(Session);
 	DevicesTab->SetSession(Session);
 	EnhancedInputTab->SetSession(Session);
+	ReplayTab->SetSession(Session);
 	GlobalInfoSection->SetSession(Session);
 
 	Session->Connect();
@@ -654,6 +690,10 @@ void SPlayerInputDebuggerPanel::DisconnectSession()
 	if (EnhancedInputTab.IsValid())
 	{
 		EnhancedInputTab->SetSession(nullptr);
+	}
+	if (ReplayTab.IsValid())
+	{
+		ReplayTab->SetSession(nullptr);
 	}
 	if (GlobalInfoSection.IsValid())
 	{

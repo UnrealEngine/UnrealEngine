@@ -92537,6 +92537,11 @@
     <File Name="Engine/Plugins/Experimental/PlayerInputDebugger/Resources/Icons/DeviceKeyboardMouse.svg" Hash="057fc58207195f463d8e223fe6bc8f23fcb96712" />
     <File Name="Engine/Plugins/Experimental/PlayerInputDebugger/Resources/Icons/DeviceSimulated.svg" Hash="62b289132ce130d548924335ef202f1c3864a653" />
     <File Name="Engine/Plugins/Experimental/PlayerInputDebugger/Resources/Icons/DeviceTouch.svg" Hash="755e029be5d1b43471bedcf6059296e60a02072c" />
+    <File Name="Engine/Plugins/Experimental/PlayerInputDebugger/Resources/Icons/ReplayDelayClock.svg" Hash="6dc8bf98d3ecbc8b82ffc2308e82b28ea8b271a5" />
+    <File Name="Engine/Plugins/Experimental/PlayerInputDebugger/Resources/Icons/ReplayFolderOpen.svg" Hash="fad1eebf00811feff723f0bc5fc1bff4bc7cea65" />
+    <File Name="Engine/Plugins/Experimental/PlayerInputDebugger/Resources/Icons/ReplayPlay.svg" Hash="72d5a639dffe0168755aade9feb338cb58d08944" />
+    <File Name="Engine/Plugins/Experimental/PlayerInputDebugger/Resources/Icons/ReplayRecord.svg" Hash="4ae7b3cffeaf55d240a51067a0946f9b6f840eec" />
+    <File Name="Engine/Plugins/Experimental/PlayerInputDebugger/Resources/Icons/ReplayStop.svg" Hash="a7567d63dd6700801dee9a7ce9c96087efbb1dbb" />
     <File Name="Engine/Plugins/Experimental/PostProcessMaterialChainGraph/Resources/Icon128.png" Hash="6ea57bacfdde1725a7d1a30cfff45c96ad158d81" />
     <File Name="Engine/Plugins/Experimental/ProceduralVegetationEditor/Content/DefaultAssets/PCG/SeedPointScatter.uasset" Hash="6889b777d69f0a101ebae2b3c1988b6a9a1c8523" />
     <File Name="Engine/Plugins/Experimental/ProceduralVegetationEditor/Content/DefaultAssets/PCG/SeedPointScatter_Inst.uasset" Hash="9535efc5c13a88e96615d85eefcb24116d5e7b6a" />
