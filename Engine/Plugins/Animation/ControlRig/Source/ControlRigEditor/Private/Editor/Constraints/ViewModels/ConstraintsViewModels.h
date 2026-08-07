@@ -19,6 +19,7 @@ class FConstraintsAutoModeViewModel;
 class FConstraintsDetailsViewModel;
 class FConstraintsDisplayModeViewModel;
 class FConstraintsListViewModel;
+class FConstraintsViewportSelectionViewModel;
 class FConstraintsVisualizationInteropViewModel;
 class FConstraintTargetAutoPickerModel;
 class FConstraintVisualizationManager;
@@ -50,6 +51,9 @@ struct FConstraintsViewModels : public FGCObject
 
 	/** Drives the list of active constraints. */
 	const TSharedRef<FConstraintsListViewModel> ListViewModel;
+
+	/** Selects a constraint's targets in the viewport, and its child whenever that constraint is selected. Declared after the list view model, whose selection it follows. */
+	const TSharedRef<FConstraintsViewportSelectionViewModel> ViewportSelectionViewModel;
 
 	/** Holds the constraints to bake and the bake settings. The list view pushes its selection in as the items to bake. */
 	const TSharedRef<FBakeConstraintsViewModel> BakeViewModel;

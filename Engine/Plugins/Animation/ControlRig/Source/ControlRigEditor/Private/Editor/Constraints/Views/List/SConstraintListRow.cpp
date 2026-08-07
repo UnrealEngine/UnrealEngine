@@ -31,11 +31,13 @@ TSharedRef<FConstraintListItemDragDropOp> FConstraintListItemDragDropOp::New(con
 
 void SConstraintListRow::Construct(
 	const FArguments& InArgs, const TSharedRef<STableViewBase>& InOwnerTable,
-	const TSharedPtr<FConstraintListItem>& InItem, const TSharedPtr<FConstraintsListViewModel>& InViewModel
+	const TSharedPtr<FConstraintListItem>& InItem, const TSharedPtr<FConstraintsListViewModel>& InViewModel,
+	const TSharedPtr<FConstraintsViewportSelectionViewModel>& InViewportSelectionViewModel
 	)
 {
 	Item = InItem;
 	ViewModel = InViewModel;
+	ViewportSelectionViewModel = InViewportSelectionViewModel;
 	IsSelected = InArgs._IsSelected;
 	OnDeleteItem = InArgs._OnDeleteItem;
 
@@ -81,7 +83,7 @@ TSharedRef<SWidget> SConstraintListRow::MakeRowContent(const FArguments& InArgs)
 		.HAlign(HAlign_Left)
 		.Padding(2.f)
 		[
-			SNew(SClickableConstraintRelationship, Item, ViewModel)
+			SNew(SClickableConstraintRelationship, Item, ViewportSelectionViewModel)
 			.IsSelected(IsSelected)
 		]
 

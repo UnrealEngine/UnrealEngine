@@ -19,6 +19,7 @@ class FBakeConstraintsViewModel;
 class FConstraintListItem;
 class FConstraintsDetailsViewModel;
 class FConstraintsListViewModel;
+class FConstraintsViewportSelectionViewModel;
 enum class EShowConstraints;
 
 /** View for displaying the list of constraints active. */
@@ -35,7 +36,8 @@ public:
 		const FArguments& InArgs,
 		const TSharedRef<FConstraintsListViewModel>& InListViewModel,
 		const TSharedRef<FConstraintsDetailsViewModel>& InDetailsViewModel,
-		const TSharedRef<FBakeConstraintsViewModel>& InBakeViewModel
+		const TSharedRef<FBakeConstraintsViewModel>& InBakeViewModel,
+		const TSharedRef<FConstraintsViewportSelectionViewModel>& InViewportSelectionViewModel
 		);
 
 	//~ Begin SWidget interface
@@ -51,6 +53,9 @@ private:
 
 	/** Holds the constraints to bake and the bake settings; fed by this list's selection. */
 	TSharedPtr<FBakeConstraintsViewModel> BakeViewModel;
+
+	/** Selects a constraint's targets in the viewport; handed to the rows, whose labels do so when clicked. */
+	TSharedPtr<FConstraintsViewportSelectionViewModel> ViewportSelectionViewModel;
 
 	/** List view displaying the constraints exposed by the view model. */
 	TSharedPtr<SListView<TSharedPtr<FConstraintListItem>>> ListView;

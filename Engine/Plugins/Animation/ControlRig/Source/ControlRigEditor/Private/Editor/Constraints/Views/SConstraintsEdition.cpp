@@ -165,7 +165,7 @@ void SConstraintsEdition::Construct(const FArguments& InArgs, const FConstraints
 				SNew(SBox)
 				.Padding(4.f)
 				[
-					SNew(SConstraintList, InViewModels.ListViewModel, InViewModels.DetailsViewModel, InViewModels.BakeViewModel)
+					SNew(SConstraintList, InViewModels.ListViewModel, InViewModels.DetailsViewModel, InViewModels.BakeViewModel, InViewModels.ViewportSelectionViewModel)
 					.OnRequestShow(this, &SConstraintsEdition::OnRequestShowListArea)
 				]
 			]

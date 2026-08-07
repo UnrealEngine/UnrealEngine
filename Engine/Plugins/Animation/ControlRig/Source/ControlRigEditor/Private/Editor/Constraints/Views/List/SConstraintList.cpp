@@ -83,7 +83,8 @@ void SConstraintList::Construct(
 	const FArguments& InArgs,
 	const TSharedRef<FConstraintsListViewModel>& InListViewModel,
 	const TSharedRef<FConstraintsDetailsViewModel>& InDetailsViewModel,
-	const TSharedRef<FBakeConstraintsViewModel>& InBakeViewModel
+	const TSharedRef<FBakeConstraintsViewModel>& InBakeViewModel,
+	const TSharedRef<FConstraintsViewportSelectionViewModel>& InViewportSelectionViewModel
 	)
 {
 	ListViewModel = InListViewModel;
@@ -93,6 +94,8 @@ void SConstraintList::Construct(
 	DetailsViewModel->OnDetailsViewObjectsChanged().AddSP(this, &SConstraintList::OnEditedObjectsChanged);
 
 	BakeViewModel = InBakeViewModel;
+
+	ViewportSelectionViewModel = InViewportSelectionViewModel;
 
 	OnRequestShowDelegate = InArgs._OnRequestShow;
 
@@ -360,7 +363,7 @@ FText SConstraintList::GetBakeToolTipText() const
 
 TSharedRef<ITableRow> SConstraintList::OnGenerateRow(TSharedPtr<FConstraintListItem> InItem, const TSharedRef<STableViewBase>& OwnerTable)
 {
-	return SNew(SConstraintListRow, OwnerTable, InItem, ListViewModel)
+	return SNew(SConstraintListRow, OwnerTable, InItem, ListViewModel, ViewportSelectionViewModel)
 		.IsSelected_Lambda([this, InItem]()
 		{
 			return ListView.IsValid() && ListView->IsItemSelected(InItem);

@@ -5,7 +5,7 @@
 #include "ControlRigEditorStyle.h"
 #include "DetailLayoutBuilder.h"
 #include "Editor/Constraints/SConstraintsWidget.h"
-#include "Editor/Constraints/ViewModels/List/ConstraintsListViewModel.h"
+#include "Editor/Constraints/ViewModels/Viewport/ConstraintsViewportSelectionViewModel.h"
 #include "Editor/Constraints/Views/SClickableLabel.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Widgets/Images/SImage.h"
@@ -16,10 +16,10 @@
 
 namespace UE::ControlRigEditor
 {
-void SClickableConstraintRelationship::Construct(const FArguments& InArgs, const TSharedPtr<FConstraintListItem>& InItem, const TSharedPtr<FConstraintsListViewModel>& InViewModel)
+void SClickableConstraintRelationship::Construct(const FArguments& InArgs, const TSharedPtr<FConstraintListItem>& InItem, const TSharedPtr<FConstraintsViewportSelectionViewModel>& InViewportSelectionViewModel)
 {
 	Item = InItem;
-	ViewModel = InViewModel;
+	ViewportSelectionViewModel = InViewportSelectionViewModel;
 	IsSelected = InArgs._IsSelected;
 
 	ChildSlot
@@ -152,21 +152,21 @@ FText SClickableConstraintRelationship::GetParentLabelTooltip() const
 
 void SClickableConstraintRelationship::SelectChildInViewport() const
 {
-	if (Item.IsValid() && ViewModel.IsValid())
+	if (Item.IsValid() && ViewportSelectionViewModel.IsValid())
 	{
 		// Shift adds to the current selection, mirroring shift-clicking in the viewport.
 		const bool bAddToSelection = FSlateApplication::Get().GetModifierKeys().IsShiftDown();
-		ViewModel->SelectChildInViewport(Item.ToSharedRef(), bAddToSelection);
+		ViewportSelectionViewModel->SelectChildInViewport(Item->Constraint.Get(), bAddToSelection);
 	}
 }
 
 void SClickableConstraintRelationship::SelectParentInViewport() const
 {
-	if (Item.IsValid() && ViewModel.IsValid())
+	if (Item.IsValid() && ViewportSelectionViewModel.IsValid())
 	{
 		// Shift adds to the current selection, mirroring shift-clicking in the viewport.
 		const bool bAddToSelection = FSlateApplication::Get().GetModifierKeys().IsShiftDown();
-		ViewModel->SelectParentInViewport(Item.ToSharedRef(), bAddToSelection);
+		ViewportSelectionViewModel->SelectParentInViewport(Item->Constraint.Get(), bAddToSelection);
 	}
 }
 }
