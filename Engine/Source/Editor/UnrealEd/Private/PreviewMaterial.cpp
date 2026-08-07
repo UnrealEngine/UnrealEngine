@@ -951,6 +951,8 @@ void UMaterialEditorInstanceConstant::CopyToSourceInstance(const bool bForceStat
 			}
 		}
 
+		SourceInstance->Description = Description;
+
 		// Copy phys material back to source instance
 		SourceInstance->PhysMaterial = PhysMaterial;
 		SourceInstance->bOverridePhysMaterial = bOverridePhysMaterial;
@@ -1127,6 +1129,8 @@ void UMaterialEditorInstanceConstant::UpdateSourceInstanceParent()
 
 void UMaterialEditorInstanceConstant::CopyBasePropertiesFromParent()
 {
+	Description = SourceInstance->Description;
+
 	BasePropertyOverrides = SourceInstance->BasePropertyOverrides;
 	// Copy the overrides (if not yet overridden), so they match their true values in the UI
 	if (!BasePropertyOverrides.bOverride_OpacityMaskClipValue)

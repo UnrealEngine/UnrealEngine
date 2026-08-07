@@ -6499,12 +6499,12 @@ bool UMaterial::UpdateLightmassTextureTracking()
 
 FExpressionInput* UMaterial::GetExpressionInputForProperty(EMaterialProperty InProperty)
 {
-	FMaterialInputDescription Description;
-	if (GetExpressionInputDescription(InProperty, Description))
+	FMaterialInputDescription InputDescription;
+	if (GetExpressionInputDescription(InProperty, InputDescription))
 	{
-		if (!Description.bHidden)
+		if (!InputDescription.bHidden)
 		{
-			return Description.Input;
+			return InputDescription.Input;
 		}
 	}
 	return nullptr;

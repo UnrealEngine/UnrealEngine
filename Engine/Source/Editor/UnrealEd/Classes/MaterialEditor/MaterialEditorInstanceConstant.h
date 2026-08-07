@@ -306,6 +306,9 @@ class UMaterialEditorInstanceConstant : public UMaterialEditorParameters
 {
 private:
 	GENERATED_UCLASS_BODY()
+	UPROPERTY(EditAnywhere, Category = MaterialEditorInstanceConstant)
+	FString Description;
+
 	/** Physical material to use for this graphics material. Used for sounds, effects etc.*/
 	UPROPERTY(EditAnywhere, Category=MaterialEditorInstanceConstant)
 	TObjectPtr<class UPhysicalMaterial> PhysMaterial;

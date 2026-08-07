@@ -26,6 +26,9 @@ class UMaterialInstanceConstant : public UMaterialInstance
 	 *  Updated on changes in the editor to allow those changes to be detected */
 	UPROPERTY()
 	FGuid ParameterStateId;
+
+	UPROPERTY(EditAnywhere, Category = Material, AssetRegistrySearchable)
+	FString Description;
 #endif
 
 	virtual ENGINE_API void PostLoad() override;

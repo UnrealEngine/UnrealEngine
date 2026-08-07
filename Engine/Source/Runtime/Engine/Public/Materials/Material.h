@@ -460,7 +460,10 @@ class UMaterial : public UMaterialInterface
 
 	virtual UMaterialEditorOnlyData* GetEditorOnlyData() override { return CastChecked<UMaterialEditorOnlyData>(Super::GetEditorOnlyData(), ECastCheckedType::NullAllowed); }
 	virtual const UMaterialEditorOnlyData* GetEditorOnlyData() const override { return CastChecked<UMaterialEditorOnlyData>(Super::GetEditorOnlyData(), ECastCheckedType::NullAllowed); }
-#endif // WITH_EDITORONLY_DATA
+
+	UPROPERTY(EditAnywhere, Category = Material, AssetRegistrySearchable)
+	FString Description;
+#endif
 
 	// Physics.
 	

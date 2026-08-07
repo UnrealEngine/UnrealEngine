@@ -128,6 +128,9 @@ void FMaterialInstanceParameterDetails::CustomizeDetails(IDetailLayoutBuilder& D
 	CreateGroupsWidget(ParameterGroupsProperty, GroupsCategory);
 	CreateParameterCollectionOverrideCategory(ParameterGroupsProperty, DetailLayout);
 
+	const FName DescriptionPropName = GET_MEMBER_NAME_CHECKED(UMaterialEditorInstanceConstant, Description);
+	DetailLayout.HideProperty(DescriptionPropName);
+
 	// Create default category for class properties
 	const FName DefaultCategoryName = NAME_None;
 	IDetailCategoryBuilder& DefaultCategory = DetailLayout.EditCategory(DefaultCategoryName);
@@ -260,6 +263,9 @@ void FMaterialInstanceParameterDetails::CustomizeDetails(IDetailLayoutBuilder& D
 					.OverrideResetToDefault(ResetPhysMatPropertyOverride);
 			}
 		}
+
+		TSharedRef<IPropertyHandle> DescriptionPropHandle = DetailLayout.GetProperty(DescriptionPropName);
+		DefaultCategory.AddProperty(DescriptionPropHandle);
 
 		// Add/hide other properties
 		DetailLayout.HideProperty("LightmassSettings");
