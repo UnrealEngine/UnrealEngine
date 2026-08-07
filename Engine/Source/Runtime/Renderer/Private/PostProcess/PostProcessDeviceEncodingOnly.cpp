@@ -16,6 +16,7 @@
 #include "HDRHelper.h"
 #include "ACESUtils.h"
 #include "SceneRendering.h"
+#include "SceneViewState.h"
 
 namespace
 {
@@ -237,10 +238,16 @@ FScreenPassTexture AddDeviceEncodingOnlyPass(FRDGBuilder& GraphBuilder, const FV
 	GetACESTonemapParameters(CommonParameters.ACESTonemapParameters);
 	const UE::Color::FColorSpace& LimitingColorSpace = ViewFamily.RenderTarget->GetLimitingColorSpace();
 	CommonParameters.ACESTonemapParameters.bScaleWhite = !DoesGamutWhitePointMatch(CommonParameters.OutputDevice.OutputGamut, LimitingColorSpace);
+	// Sharing the cache with the combine-LUT bake satisfies the same-graph parameter-agreement contract
+	// (see ACESUtils.h) by construction: this pass replaces the tonemapper in its chain, so the two callers
+	// never record into the same graph for a view.
+	UE::Color::ACES::FTransformContexts* TransformContexts =
+		View.ViewState ? View.ViewState->GetACESTransformContexts() : nullptr;
 	UE::Color::ACES::GetTransformResources(
 		GraphBuilder,
 		CommonParameters.OutputDevice.OutputMaxLuminance,
 		LimitingColorSpace,
+		TransformContexts,
 		CommonParameters.ACESTonemapParameters.ACESReachTable,
 		CommonParameters.ACESTonemapParameters.ACESGamutTable,
 		CommonParameters.ACESTonemapParameters.ACESGammaTable

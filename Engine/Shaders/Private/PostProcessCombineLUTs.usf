@@ -27,22 +27,6 @@ DECLARE_SCALAR_ARRAY(float, LUTWeights, 5);
 half3 ColorScale;
 half4 OverlayColor;
 
-float3 LimitingRgbToXYZ0;
-float3 LimitingRgbToXYZ1;
-float3 LimitingRgbToXYZ2;
-float3x3 GetLimitingRgbToXYZ()
-{
-	return float3x3(LimitingRgbToXYZ0, LimitingRgbToXYZ1, LimitingRgbToXYZ2);
-}
-
-float3 LimitingXYZToRgb0;
-float3 LimitingXYZToRgb1;
-float3 LimitingXYZToRgb2;
-float3x3 GetLimitingXYZToRgb()
-{
-	return float3x3(LimitingXYZToRgb0, LimitingXYZToRgb1, LimitingXYZToRgb2);
-}
-
 uint bIsTemperatureWhiteBalance;
 
 float LUTInvMax;

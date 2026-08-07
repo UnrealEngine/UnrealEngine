@@ -4,8 +4,11 @@
 
 #include "GlobalRenderResources.h"
 #include "HDRHelper.h"
+#include "LogRenderer.h"
 #include "RenderGraphBuilder.h"
 #include "RenderResource.h"
+#include "RHI.h"
+#include "Templates/PimplPtr.h"
 #include "RHICommandList.h"
 #include "RHIStaticStates.h"
 
@@ -703,6 +706,9 @@ public:
 
 	virtual void InitRHI(FRHICommandListBase& RHICmdList) override
 	{
+		// A newly created texture is unpopulated regardless of what the flag held before.
+		bContentsValid = false;
+
 		const FRHITextureCreateDesc Desc = FRHITextureCreateDesc::Create2D(*DebugName, GetSizeX(), GetSizeY(), GetPixelFormat())
 			.SetFlags(ETextureCreateFlags::ShaderResource);
 
@@ -717,13 +723,36 @@ public:
 		ShaderResourceViewRHI = RHICmdList.CreateShaderResourceView(TextureRHI, FRHIViewDesc::CreateTextureSRV().SetDimensionFromTexture(TextureRHI));
 	}
 
+	virtual void ReleaseRHI() override
+	{
+		bContentsValid = false;
+		FTextureWithSRV::ReleaseRHI();
+	}
+
 	/* Update the texture table resource given a display-limiting color space & a peak luminance. */
-	virtual void Update(FRHICommandListImmediate& RHICmdList, const FColorSpace& InLimitingColorSpace, float InPeakLuminance) = 0;
+	void Update(FRHICommandListImmediate& RHICmdList, const FColorSpace& InLimitingColorSpace, float InPeakLuminance)
+	{
+		UpdateContents(RHICmdList, InLimitingColorSpace, InPeakLuminance);
+		bContentsValid = true;
+	}
+
+	/* Whether Update has populated the current texture; cleared whenever the RHI texture is released or created,
+	   so cached parameters cannot validate a never-populated texture. */
+	bool HasValidContents() const
+	{
+		return bContentsValid;
+	}
 
 	/* Get the texture resource pixel format. */
 	virtual EPixelFormat GetPixelFormat() const = 0;
 
+protected:
+	/* Write the table data into the current texture. */
+	virtual void UpdateContents(FRHICommandListImmediate& RHICmdList, const FColorSpace& InLimitingColorSpace, float InPeakLuminance) = 0;
+
 private:
+	bool bContentsValid = false;
+
 	/* Resource debug name */
 	FString DebugName;
 };
@@ -739,7 +768,8 @@ public:
 
 	virtual ~FReachMTable() = default;
 
-	virtual void Update(FRHICommandListImmediate& RHICmdList, const FColorSpace& InLimitingColorSpace, float InPeakLuminance) override
+protected:
+	virtual void UpdateContents(FRHICommandListImmediate& RHICmdList, const FColorSpace& InLimitingColorSpace, float InPeakLuminance) override
 	{
 		Table1D ReachTableData = MakeReachMTable(InPeakLuminance);
 		check(GetSizeX() == ReachTableData.Size);
@@ -749,6 +779,7 @@ public:
 		RHICmdList.UpdateTexture2D(TextureRHI, 0, Region, DataSize, (const uint8*)ReachTableData.Data);
 	}
 
+public:
 	virtual uint32 GetSizeX() const override
 	{
 		return TABLE_SIZE;
@@ -771,7 +802,8 @@ public:
 
 	virtual ~FGamutCuspTable() = default;
 
-	virtual void Update(FRHICommandListImmediate& RHICmdList, const FColorSpace& InLimitingColorSpace, float InPeakLuminance) override
+protected:
+	virtual void UpdateContents(FRHICommandListImmediate& RHICmdList, const FColorSpace& InLimitingColorSpace, float InPeakLuminance) override
 	{
 		Table3D GamutCuspTable = MakeGamutTable(InLimitingColorSpace, InPeakLuminance);
 		check(GetSizeY() == GamutCuspTable.TotalSize);
@@ -780,6 +812,7 @@ public:
 		RHICmdList.UpdateTexture2D(TextureRHI, 0, Region, sizeof(FVector3f), (const uint8*)GamutCuspTable.Data);
 	}
 
+public:
 	virtual uint32 GetSizeX() const override
 	{
 		// Store JMh channels to separate texels.
@@ -808,7 +841,8 @@ public:
 
 	virtual ~FUpperHullGammaTable() = default;
 
-	virtual void Update(FRHICommandListImmediate& RHICmdList, const FColorSpace& InLimitingColorSpace, float InPeakLuminance) override
+protected:
+	virtual void UpdateContents(FRHICommandListImmediate& RHICmdList, const FColorSpace& InLimitingColorSpace, float InPeakLuminance) override
 	{
 		static const FColorSpace ColorSpaceAP0 = FColorSpace(EColorSpace::ACESAP0);
 
@@ -844,6 +878,7 @@ public:
 		RHICmdList.UpdateTexture2D(TextureRHI, 0, Region, DataSize, (const uint8*)UpperHullGammaTable.Data);
 	}
 
+public:
 	virtual uint32 GetSizeX() const override
 	{
 		return TABLE_TotalSize;
@@ -855,47 +890,150 @@ public:
 	}
 };
 
+// Non-owning aggregate: copies alias the same tables. Per-view tables are deleted only by FTransformContexts
+// (noncopyable); the shared contexts leak theirs deliberately.
 struct AcesContext
 {
-	FTextureLookupBase* ReachMTable = new TGlobalResource<FReachMTable>;
-	FTextureLookupBase* GamutCuspTable = new TGlobalResource<FGamutCuspTable>;
-	FTextureLookupBase* UpperHullGammaTable = new TGlobalResource<FUpperHullGammaTable>;
+	FTextureLookupBase* ReachMTable = nullptr;
+	FTextureLookupBase* GamutCuspTable = nullptr;
+	FTextureLookupBase* UpperHullGammaTable = nullptr;
 	float CachedPeakLuminance = 0.0f;
 	UE::Color::FColorSpace CachedLimitingColorSpace;
 };
+
+// Shared fallback contexts leak deliberately. Once constructed (on first cache-less use), registration as
+// TGlobalResources ties the tables' init and release to the RHI's lifetime; the on-demand creation loop in
+// GetTransformResourcesInternal additionally covers use between an engine-wide release and the re-init walk.
+static AcesContext MakeSharedAcesContext()
+{
+	AcesContext Context;
+	Context.ReachMTable = new TGlobalResource<FReachMTable>;
+	Context.GamutCuspTable = new TGlobalResource<FGamutCuspTable>;
+	Context.UpperHullGammaTable = new TGlobalResource<FUpperHullGammaTable>;
+	return Context;
+}
+
+struct FTransformContexts
+{
+	UE_NONCOPYABLE(FTransformContexts)
+
+	AcesContext Context;
+	AcesContext ContextSDR;
+
+	FTransformContexts()
+	{
+		Context.ReachMTable = new FReachMTable;
+		Context.GamutCuspTable = new FGamutCuspTable;
+		Context.UpperHullGammaTable = new FUpperHullGammaTable;
+		ContextSDR.ReachMTable = new FReachMTable;
+		ContextSDR.GamutCuspTable = new FGamutCuspTable;
+		ContextSDR.UpperHullGammaTable = new FUpperHullGammaTable;
+	}
+
+	~FTransformContexts()
+	{
+		for (AcesContext* TableContext : { &Context, &ContextSDR })
+		{
+			for (FTextureLookupBase* Table : { TableContext->ReachMTable, TableContext->GamutCuspTable, TableContext->UpperHullGammaTable })
+			{
+				delete Table;
+			}
+		}
+	}
+
+	// Releases the tables' GPU state; content validity is tracked on the tables themselves, so the next use
+	// re-initializes and rebuilds. The tables are never registered in the global render-resource list, so this
+	// is safe inside the engine-wide release walk.
+	void ReleaseRHI()
+	{
+		for (AcesContext* TableContext : { &Context, &ContextSDR })
+		{
+			for (FTextureLookupBase* Table : { TableContext->ReachMTable, TableContext->GamutCuspTable, TableContext->UpperHullGammaTable })
+			{
+				Table->ReleaseRHI();
+			}
+		}
+	}
+};
+
+void ReleaseTransformContextsRHI(FTransformContexts& Contexts)
+{
+	Contexts.ReleaseRHI();
+}
+
+uint64 GetTransformContextsGPUSizeBytes(const FTransformContexts& Contexts, bool bLogSizes)
+{
+	uint64 TotalSize = 0;
+	for (const AcesContext* TableContext : { &Contexts.Context, &Contexts.ContextSDR })
+	{
+		for (const FTextureLookupBase* Table : { TableContext->ReachMTable, TableContext->GamutCuspTable, TableContext->UpperHullGammaTable })
+		{
+			if (Table->TextureRHI.IsValid())
+			{
+				const uint64 Size = RHIComputeMemorySize(Table->TextureRHI);
+				if (bLogSizes && Size)
+				{
+					UE_LOGF(LogRenderer, Log, "LogSizes\tACESTransformTable\t0x%p\t%ls\t%llu", Table, *Table->TextureRHI->GetName().ToString(), Size);
+				}
+				TotalSize += Size;
+			}
+		}
+	}
+
+	return TotalSize;
+}
+
+TPimplPtr<FTransformContexts> CreateTransformContexts()
+{
+	return MakePimpl<FTransformContexts>();
+}
 
 static void GetTransformResourcesInternal(
 	FRDGBuilder& GraphBuilder,
 	float InPeakLuminance,
 	const UE::Color::FColorSpace& LimitingColorSpace,
-	AcesContext& Context,
+	AcesContext* Context,
 	FRHIShaderResourceView*& OutReachMTable,
 	FRHIShaderResourceView*& OutGamutCuspTable,
 	FRHIShaderResourceView*& OutUpperHullGammaTable)
 {
-	static const auto CVarAcesVersion = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.HDR.Aces.Version"));
-	
-	if (CVarAcesVersion->GetValueOnRenderThread() > 1)
+	// A non-null context means ACES 2.0 is active; null means ACES 1.3, which binds placeholders.
+	if (Context)
 	{
-		// ACES 2.0
+		// On-demand (re)creation of each table whose texture is missing. Per-view tables are created only here:
+		// they are parent-driven and never registered (InitResource would mutate the global resource list from
+		// inside release walks). The shared TGlobalResource tables normally arrive valid via registration, but can
+		// also pass through after an engine-wide release; the potential double-create against the engine's init
+		// walk is benign: creation clears the content validity that gates the rebuild below, the out SRVs are
+		// re-fetched here before every use, and the init walk runs only during RHI initialization - never between
+		// a graph's record and execute - so no recorded pass can observe the replacement.
+		for (FTextureLookupBase* Table : { Context->ReachMTable, Context->GamutCuspTable, Context->UpperHullGammaTable })
+		{
+			if (!Table->TextureRHI.IsValid())
+			{
+				Table->InitRHI(GraphBuilder.RHICmdList);
+			}
+		}
 
-		if (!FMath::IsNearlyEqual(Context.CachedPeakLuminance, InPeakLuminance) ||
-			(Context.CachedLimitingColorSpace != LimitingColorSpace))
+		if (!Context->ReachMTable->HasValidContents() ||
+			!Context->GamutCuspTable->HasValidContents() ||
+			!Context->UpperHullGammaTable->HasValidContents() ||
+			!FMath::IsNearlyEqual(Context->CachedPeakLuminance, InPeakLuminance) ||
+			(Context->CachedLimitingColorSpace != LimitingColorSpace))
 		{
 			FRHICommandListImmediate& RHICmdListImmediate = GraphBuilder.RHICmdList.GetAsImmediate();
 
-			Context.ReachMTable->Update(RHICmdListImmediate, LimitingColorSpace, InPeakLuminance);
-			Context.GamutCuspTable->Update(RHICmdListImmediate, LimitingColorSpace, InPeakLuminance);
-			Context.UpperHullGammaTable->Update(RHICmdListImmediate, LimitingColorSpace, InPeakLuminance);
+			Context->ReachMTable->Update(RHICmdListImmediate, LimitingColorSpace, InPeakLuminance);
+			Context->GamutCuspTable->Update(RHICmdListImmediate, LimitingColorSpace, InPeakLuminance);
+			Context->UpperHullGammaTable->Update(RHICmdListImmediate, LimitingColorSpace, InPeakLuminance);
 
-			// Update static cached info.
-			Context.CachedPeakLuminance = InPeakLuminance;
-			Context.CachedLimitingColorSpace = LimitingColorSpace;
+			Context->CachedPeakLuminance = InPeakLuminance;
+			Context->CachedLimitingColorSpace = LimitingColorSpace;
 		}
 
-		OutReachMTable = Context.ReachMTable->ShaderResourceViewRHI;
-		OutGamutCuspTable = Context.GamutCuspTable->ShaderResourceViewRHI;
-		OutUpperHullGammaTable = Context.UpperHullGammaTable->ShaderResourceViewRHI;
+		OutReachMTable = Context->ReachMTable->ShaderResourceViewRHI;
+		OutGamutCuspTable = Context->GamutCuspTable->ShaderResourceViewRHI;
+		OutUpperHullGammaTable = Context->UpperHullGammaTable->ShaderResourceViewRHI;
 	}
 	else
 	{
@@ -907,15 +1045,37 @@ static void GetTransformResourcesInternal(
 	}
 }
 
-void GetTransformResources(FRDGBuilder& GraphBuilder, float InPeakLuminance, const UE::Color::FColorSpace& LimitingColorSpace, FRHIShaderResourceView*& OutReachMTable, FRHIShaderResourceView*& OutGamutCuspTable, FRHIShaderResourceView*& OutUpperHullGammaTable)
+void GetTransformResources(FRDGBuilder& GraphBuilder, float InPeakLuminance, const UE::Color::FColorSpace& LimitingColorSpace, FTransformContexts* Contexts, FRHIShaderResourceView*& OutReachMTable, FRHIShaderResourceView*& OutGamutCuspTable, FRHIShaderResourceView*& OutUpperHullGammaTable)
 {
-	static AcesContext Context;
+	static const auto CVarAcesVersion = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.HDR.Aces.Version"));
+	AcesContext* Context = nullptr;
+	if (CVarAcesVersion->GetValueOnRenderThread() > 1)
+	{
+		Context = Contexts ? &Contexts->Context : nullptr;
+		if (Context == nullptr)
+		{
+			// Constructed only if the ACES 2.0 path is ever taken without a per-view cache; the 1.3 path needs no tables.
+			static AcesContext SharedContext = MakeSharedAcesContext();
+			Context = &SharedContext;
+		}
+	}
 	GetTransformResourcesInternal(GraphBuilder, InPeakLuminance, LimitingColorSpace, Context, OutReachMTable, OutGamutCuspTable, OutUpperHullGammaTable);
 }
 
-void GetTransformResourcesSDR(FRDGBuilder& GraphBuilder, float InPeakLuminance, FRHIShaderResourceView*& OutReachMTable, FRHIShaderResourceView*& OutGamutCuspTable, FRHIShaderResourceView*& OutUpperHullGammaTable)
+void GetTransformResourcesSDR(FRDGBuilder& GraphBuilder, float InPeakLuminance, FTransformContexts* Contexts, FRHIShaderResourceView*& OutReachMTable, FRHIShaderResourceView*& OutGamutCuspTable, FRHIShaderResourceView*& OutUpperHullGammaTable)
 {
-	static AcesContext Context;
+	static const auto CVarAcesVersion = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.HDR.Aces.Version"));
+	AcesContext* Context = nullptr;
+	if (CVarAcesVersion->GetValueOnRenderThread() > 1)
+	{
+		Context = Contexts ? &Contexts->ContextSDR : nullptr;
+		if (Context == nullptr)
+		{
+			// Constructed only if the ACES 2.0 path is ever taken without a per-view cache; the 1.3 path needs no tables.
+			static AcesContext SharedContext = MakeSharedAcesContext();
+			Context = &SharedContext;
+		}
+	}
 	// The inverse transform samples these tables at the peak it inverts: keep the clamp in sync with PostProcessCombineLUTsInner.usf.
 	GetTransformResourcesInternal(GraphBuilder, FMath::Min(UE_HDR_REFERENCE_WHITE_NITS, InPeakLuminance), UE::Color::FColorSpace::GetWorking(), Context, OutReachMTable, OutGamutCuspTable, OutUpperHullGammaTable);
 }

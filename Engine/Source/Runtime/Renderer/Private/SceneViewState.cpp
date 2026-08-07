@@ -8,6 +8,7 @@
 #include "Lumen/LumenSceneData.h"
 #include "Lumen/LumenSceneExtension.h"
 #include "LogRenderer.h"
+#include "PostProcess/ACESUtils.h"
 #include "ScenePrivate.h"
 #include "LightComponentId.h"
 #include "SceneViewStateSystemMemory.h"
@@ -480,6 +481,11 @@ uint64 FSceneViewState::GetGPUSizeBytes(bool bLogSizes) const
 	TotalSize += PersistentSkyAtmosphereData.GetGPUSizeBytes(bLogSizes);
 	TotalSize += EyeAdaptationManager.GetGPUSizeBytes(bLogSizes);
 	TotalSize += GetRenderTargetGPUSizeBytes(CombinedLUTRenderTarget, bLogSizes);
+	TotalSize += GetRenderTargetGPUSizeBytes(InnerLUTRenderTarget, bLogSizes);
+	if (ACESTransformContexts.IsValid())
+	{
+		TotalSize += UE::Color::ACES::GetTransformContextsGPUSizeBytes(*ACESTransformContexts, bLogSizes);
+	}
 	TotalSize += PrevFrameViewInfo.GetGPUSizeBytes(bLogSizes);
 	TotalSize += LightShaftOcclusionHistory.GetGPUSizeBytes(bLogSizes);
 	for (const TPair<FLightComponentId, TUniquePtr<FTemporalAAHistory>>& LightShaftBloomIt : LightShaftBloomHistoryRTs)

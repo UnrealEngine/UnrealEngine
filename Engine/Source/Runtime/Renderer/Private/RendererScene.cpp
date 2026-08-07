@@ -7,6 +7,7 @@
 #include "CoreMinimal.h"
 #include "Engine/Level.h"
 #include "Engine/TextureLightProfile.h"
+#include "PostProcess/ACESUtils.h"
 #include "ShadowDepthCaptureView.h"
 #include "Shadows/CSMSceneExtension.h"
 #include "HAL/ThreadSafeCounter.h"
@@ -462,10 +463,28 @@ void FSceneViewState::ReleaseRHI()
 	FRDGBuilder::WaitForAsyncExecuteTask();
 
 	HZBOcclusionTests.ReleaseRHI();
-	EyeAdaptationManager.SafeRelease(); 
+	EyeAdaptationManager.SafeRelease();
 	SubstrateViewDebugData.SafeRelease();
 	OcclusionFeedback.ReleaseResource();
+	if (ACESTransformContexts.IsValid())
+	{
+		UE::Color::ACES::ReleaseTransformContextsRHI(*ACESTransformContexts);
+	}
+	CombineLUTSettingsCache.Reset();
+	CombinedLUTRenderTarget.SafeRelease();
+	InnerLUTRenderTarget.SafeRelease();
+	bValidTonemappingLUT = false;
 	bValidEyeAdaptationBuffer = false;
+}
+
+UE::Color::ACES::FTransformContexts* FSceneViewState::GetACESTransformContexts()
+{
+	if (!ACESTransformContexts.IsValid())
+	{
+		ACESTransformContexts = UE::Color::ACES::CreateTransformContexts();
+	}
+
+	return ACESTransformContexts.Get();
 }
 
 

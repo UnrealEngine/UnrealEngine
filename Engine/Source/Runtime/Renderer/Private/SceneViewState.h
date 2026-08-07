@@ -51,6 +51,13 @@ class FViewInfo;
 class FReferenceCollector;
 struct FSceneViewStateSystemMemoryMirror;
 
+namespace UE::Color::ACES
+{
+	struct FTransformContexts;
+}
+
+struct FCombineLUTSettingsCache;
+
 /**
  * The scene manager's private implementation of persistent view state.
  * This class is associated with a particular camera across multiple frames by the game thread.
@@ -255,6 +262,14 @@ private:
 
 	// The inner LUT used by the LUT used by tonemapping.
 	TRefCountPtr<IPooledRenderTarget> InnerLUTRenderTarget;
+
+	// ACES 2.0 transform table cache for this view, allocated on the first request; GPU state released in ReleaseRHI.
+	TPimplPtr<UE::Color::ACES::FTransformContexts> ACESTransformContexts;
+
+	// Cached combine-LUT bake settings for this view, allocated on the first request; the LUTs rebake when they change.
+	// Destroyed in ReleaseRHI with the rest of the LUT state, so an RHI release always rebakes and no RHI handle
+	// cached here survives the release.
+	TPimplPtr<FCombineLUTSettingsCache> CombineLUTSettingsCache;
 
 	// LUT is only valid after it has been computed, not on allocation of the RT
 	bool bValidTonemappingLUT = false;
@@ -676,15 +691,23 @@ public:
 	// Returns a reference to the render target used for the inner LUT. Allocated on the first request.
 	IPooledRenderTarget* GetInnerTonemappingLUT(FRHICommandList& RHICmdList, const int32 LUTSize, const bool bNeedFloatOutput);
 
+	// Returns this view's ACES 2.0 transform table cache. Allocated on the first request.
+	UE::Color::ACES::FTransformContexts* GetACESTransformContexts();
+
+	// Returns this view's combine-LUT settings cache. Allocated on the first request; destroyed in ReleaseRHI.
+	FCombineLUTSettingsCache* GetCombineLUTSettingsCache();
+
 	IPooledRenderTarget* GetTonemappingLUT() const
 	{
 		return CombinedLUTRenderTarget.GetReference();
 	}
 
-	void ClearInnerTonemappingLUT()
-	{
-		InnerLUTRenderTarget.SafeRelease();
-	}
+	// Releases the inner LUT. If the cached settings still describe a configuration that needs it, they are
+	// invalidated in place, forcing a full rebake on the next pass. In-place because this is callable from inside
+	// the bake, which holds references into the cache - unlike ReleaseRHI, which never runs mid-bake and may
+	// destroy it. The bake's own not-needed path stays cache-neutral (it clears on every bake, so invalidating
+	// there would rebake forever).
+	void ClearInnerTonemappingLUT();
 
 	FSubstrateViewDebugData& GetSubstrateViewDebugData()
 	{

@@ -12,6 +12,8 @@
 #include "SceneViewState.h"
 #include "RenderTargetPool.h"
 #include "LogRenderer.h"
+#include "Misc/Optional.h"
+#include "Templates/PimplPtr.h"
 
 namespace
 {
@@ -218,12 +220,6 @@ BEGIN_SHADER_PARAMETER_STRUCT(FCombineLUTParameters, )
 	SHADER_PARAMETER_SAMPLER_ARRAY(SamplerState, Samplers, [GMaxLUTBlendCount])
 	SHADER_PARAMETER_SCALAR_ARRAY(float, LUTWeights, [GMaxLUTBlendCount])
 	SHADER_PARAMETER_STRUCT_REF(FWorkingColorSpaceShaderParameters, WorkingColorSpace)
-	SHADER_PARAMETER(FVector3f, LimitingRgbToXYZ0)
-	SHADER_PARAMETER(FVector3f, LimitingRgbToXYZ1)
-	SHADER_PARAMETER(FVector3f, LimitingRgbToXYZ2)
-	SHADER_PARAMETER(FVector3f, LimitingXYZToRgb0)
-	SHADER_PARAMETER(FVector3f, LimitingXYZToRgb1)
-	SHADER_PARAMETER(FVector3f, LimitingXYZToRgb2)
 	SHADER_PARAMETER(FVector4f, OverlayColor)
 	SHADER_PARAMETER(FVector3f, ColorScale)
 	SHADER_PARAMETER(FVector4f, ColorSaturation)
@@ -348,14 +344,19 @@ struct FCachedLUTSettings
 	FCombineLUTParameters Parameters;
 	FWorkingColorSpaceShaderParameters WorkingColorSpaceShaderParameters;
 	int32 AcesVersion = 0;
+	// Cached because a change reallocates the persistent render target: the fresh, unwritten LUT must not be
+	// validated by an otherwise-unchanged cache. (The other reallocation input, the LUT size, is already tracked
+	// through Parameters.LUTSize.)
+	bool bUseFloatOutput = false;
 
-	bool UpdateCachedValues(FRDGBuilder& GraphBuilder, const FViewInfo& View, const FPostProcessSettings& Settings, const FTexture* const* Textures, const float* Weights, uint32 BlendCount)
+	bool UpdateCachedValues(FRDGBuilder& GraphBuilder, const FViewInfo& View, const FPostProcessSettings& Settings, const FTexture* const* Textures, const float* Weights, uint32 BlendCount, bool bInUseFloatOutput)
 	{
 		bool bHasChanged = false;
 		UPDATE_CACHE_SETTINGS(TonemappingMethod, GetTonemappingMethod(Settings), bHasChanged);
 		GetCombineLUTParameters(GraphBuilder, View, Settings, Textures, Weights, BlendCount, bHasChanged);
 		UPDATE_CACHE_SETTINGS(UniqueID, View.State ? View.State->GetViewKey() : 0, bHasChanged);
 		UPDATE_CACHE_SETTINGS(ShaderPlatform, View.GetShaderPlatform(), bHasChanged);
+		UPDATE_CACHE_SETTINGS(bUseFloatOutput, bInUseFloatOutput, bHasChanged);
 		static const auto CVarAcesVersion = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.HDR.Aces.Version"));
 		UPDATE_CACHE_SETTINGS(AcesVersion, CVarAcesVersion->GetValueOnRenderThread(), bHasChanged);
 
@@ -543,8 +544,11 @@ struct FCachedInnerLUTSettings
 	bool bUseCompute = false;
 	int32 AcesVersion = 0;
 	int32 InnerLUTSize = 0;
+	// Cached because a change reallocates the persistent render target: the fresh, unwritten LUT must not be
+	// validated by an otherwise-unchanged cache.
+	bool bUseFloatOutput = false;
 
-	bool UpdateCachedValues(FRDGBuilder& GraphBuilder, const FViewInfo& View, int32 InInnerLUTSize, const FTexture* const* Textures, const float* Weights, uint32 BlendCount)
+	bool UpdateCachedValues(FRDGBuilder& GraphBuilder, const FViewInfo& View, int32 InInnerLUTSize, const FTexture* const* Textures, const float* Weights, uint32 BlendCount, bool bInUseFloatOutput)
 	{
 		bool bHasChanged = false;
 		GetInnerLUTParameters(GraphBuilder, View, bHasChanged);
@@ -554,6 +558,7 @@ struct FCachedInnerLUTSettings
 		static const auto CVarAcesVersion = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.HDR.Aces.Version"));
 		UPDATE_CACHE_SETTINGS(AcesVersion, CVarAcesVersion->GetValueOnRenderThread(), bHasChanged);
 		UPDATE_CACHE_SETTINGS(InnerLUTSize, InInnerLUTSize, bHasChanged);
+		UPDATE_CACHE_SETTINGS(bUseFloatOutput, bInUseFloatOutput, bHasChanged);
 
 		const FWorkingColorSpaceShaderParameters* InWorkingColorSpaceShaderParameters = reinterpret_cast<const FWorkingColorSpaceShaderParameters*>(GDefaultWorkingColorSpaceUniformBuffer.GetContents());
 		if (InWorkingColorSpaceShaderParameters)
@@ -611,10 +616,14 @@ struct FCachedInnerLUTSettings
 		UPDATE_CACHE_SETTINGS(Parameters.ACESTonemapParameters.ACESGamutCompression, TonemapperParams.ACESGamutCompression, bHasChanged);
 		UPDATE_CACHE_SETTINGS(Parameters.ACESTonemapParameters.bScaleWhite, !DoesGamutWhitePointMatch(TonemapperOutputDeviceParameters.OutputGamut, LimitingColorSpace), bHasChanged);
 		UPDATE_CACHE_SETTINGS(Parameters.ACESTonemapParameters.bScaleWhiteSDR, !DoesGamutWhitePointMatch(TonemapperOutputDeviceParameters.OutputGamut, UE::Color::FColorSpace::GetWorking()), bHasChanged);
+		// Once allocated the per-view table cache lives as long as the view state, with its GPU state released in ReleaseRHI.
+		UE::Color::ACES::FTransformContexts* TransformContexts =
+			View.ViewState ? View.ViewState->GetACESTransformContexts() : nullptr;
 		UE::Color::ACES::GetTransformResources(
 			GraphBuilder,
 			TonemapperOutputDeviceParameters.OutputMaxLuminance,
 			LimitingColorSpace,
+			TransformContexts,
 			Parameters.ACESTonemapParameters.ACESReachTable,
 			Parameters.ACESTonemapParameters.ACESGamutTable,
 			Parameters.ACESTonemapParameters.ACESGammaTable
@@ -622,6 +631,7 @@ struct FCachedInnerLUTSettings
 		UE::Color::ACES::GetTransformResourcesSDR(
 			GraphBuilder,
 			TonemapperOutputDeviceParameters.OutputMaxLuminance,
+			TransformContexts,
 			Parameters.ACESTonemapParameters.ACESReachTableSDR,
 			Parameters.ACESTonemapParameters.ACESGamutTableSDR,
 			Parameters.ACESTonemapParameters.ACESGammaTableSDR
@@ -633,6 +643,52 @@ struct FCachedInnerLUTSettings
 		UPDATE_CACHE_SETTINGS(Parameters.TonemappingMethod, static_cast<uint32>(GetTonemappingMethod(Settings)), bHasChanged);
 	}
 };
+
+// Both LUT settings caches for one view; see FSceneViewState::GetCombineLUTSettingsCache.
+struct FCombineLUTSettingsCache
+{
+	FCombineLUTSettingsCache()
+	{
+		// Shader parameter structs do not initialize their members: the slots the bake never writes (index 0,
+		// indices beyond the blend count) must be null when copied into pass parameters, and the cached working
+		// color space is compared before it is first written.
+		FMemory::Memzero(LUT.Parameters);
+		FMemory::Memzero(LUT.WorkingColorSpaceShaderParameters);
+		FMemory::Memzero(InnerLUT.Parameters);
+		FMemory::Memzero(InnerLUT.WorkingColorSpaceShaderParameters);
+	}
+
+	FCachedLUTSettings LUT;
+	FCachedInnerLUTSettings InnerLUT;
+};
+
+static bool NeedsInnerTonemappingLUT(const FCachedInnerLUTSettings& InnerLUTSettings)
+{
+	const ETonemappingMethod TonemappingMethod = static_cast<ETonemappingMethod>(InnerLUTSettings.Parameters.TonemappingMethod);
+	return (TonemappingMethod == ETonemappingMethod::StandardACES) ||
+		((TonemappingMethod == ETonemappingMethod::Filmic) && InnerLUTSettings.Parameters.OutputDevice.bOutputDeviceIsHDR != 0);
+}
+
+FCombineLUTSettingsCache* FSceneViewState::GetCombineLUTSettingsCache()
+{
+	if (!CombineLUTSettingsCache.IsValid())
+	{
+		CombineLUTSettingsCache = MakePimpl<FCombineLUTSettingsCache>();
+	}
+
+	return CombineLUTSettingsCache.Get();
+}
+
+void FSceneViewState::ClearInnerTonemappingLUT()
+{
+	if (CombineLUTSettingsCache.IsValid() && NeedsInnerTonemappingLUT(CombineLUTSettingsCache->InnerLUT))
+	{
+		// Invalidate in place rather than destroying the cache: the bake path holds references into it.
+		CombineLUTSettingsCache->InnerLUT.InnerLUTSize = INDEX_NONE;
+	}
+
+	InnerLUTRenderTarget.SafeRelease();
+}
 
 uint32 GenerateFinalTable(const FFinalPostProcessSettings& Settings, const FTexture* OutTextures[], float OutWeights[], uint32 MaxCount)
 {
@@ -735,8 +791,16 @@ uint32 GenerateFinalTable(const FFinalPostProcessSettings& Settings, const FText
 
 FRDGTextureRef AddCombineLUTPass(FRDGBuilder& GraphBuilder, const FViewInfo& View)
 {
-	static FCachedLUTSettings CachedLUTSettings;
-	static FCachedInnerLUTSettings CachedInnerLUTSettings;
+	// Views without persistent state compare against a transient cache. The short-circuit below excludes them
+	// through its persistent-LUT null terms, not through the cache comparison.
+	TOptional<FCombineLUTSettingsCache> LocalSettingsCache;
+	if (!View.ViewState)
+	{
+		LocalSettingsCache.Emplace();
+	}
+	FCombineLUTSettingsCache& SettingsCache = View.ViewState ? *View.ViewState->GetCombineLUTSettingsCache() : *LocalSettingsCache;
+	FCachedLUTSettings& CachedLUTSettings = SettingsCache.LUT;
+	FCachedInnerLUTSettings& CachedInnerLUTSettings = SettingsCache.InnerLUT;
 
 	const FSceneViewFamily& ViewFamily = *(View.Family);
 	const FTexture* LocalTextures[GMaxLUTBlendCount];
@@ -769,8 +833,8 @@ FRDGTextureRef AddCombineLUTPass(FRDGBuilder& GraphBuilder, const FViewInfo& Vie
 		: FPostProcessSettings::GetDefault();
 
 	const int32 InnerLUTSize = CVarLUTInnerSize->GetInt();
-	const bool bHasInnerChanged = CachedInnerLUTSettings.UpdateCachedValues(GraphBuilder, View, InnerLUTSize, LocalTextures, LocalWeights, LocalCount);
-	const bool bHasChanged = CachedLUTSettings.UpdateCachedValues(GraphBuilder, View, Settings, LocalTextures, LocalWeights, LocalCount);
+	const bool bHasInnerChanged = CachedInnerLUTSettings.UpdateCachedValues(GraphBuilder, View, InnerLUTSize, LocalTextures, LocalWeights, LocalCount, bUseFloatOutput);
+	const bool bHasChanged = CachedLUTSettings.UpdateCachedValues(GraphBuilder, View, Settings, LocalTextures, LocalWeights, LocalCount, bUseFloatOutput);
 	// Only take the cache short-circuit if the ViewState has actually computed the LUT at least once. View.GetTonemappingLUT() returns nullptr until SetValidTonemappingLUT() has fired.
 	if (!bHasInnerChanged && !bHasChanged && OutputTexture && View.GetTonemappingLUT() != nullptr && CVarLUTUpdateEveryFrame.GetValueOnRenderThread() == 0)
 	{
@@ -790,10 +854,7 @@ FRDGTextureRef AddCombineLUTPass(FRDGBuilder& GraphBuilder, const FViewInfo& Vie
 	const bool bOutputDeviceSRGB = (CachedLUTSettings.Parameters.OutputDevice.OutputDevice == (uint32)EDisplayOutputFormat::SDR_sRGB);
 	FRDGTextureRef InnerTexture;
 
-	const ETonemappingMethod TonemappingMethod = static_cast<ETonemappingMethod>(CachedInnerLUTSettings.Parameters.TonemappingMethod);
-	const bool bNeedsInnerTonemappingLUT =
-		(TonemappingMethod == ETonemappingMethod::StandardACES) ||
-		((TonemappingMethod == ETonemappingMethod::Filmic) && CachedInnerLUTSettings.Parameters.OutputDevice.bOutputDeviceIsHDR != 0);
+	const bool bNeedsInnerTonemappingLUT = NeedsInnerTonemappingLUT(CachedInnerLUTSettings);
 	if (bNeedsInnerTonemappingLUT)
 	{
 		InnerTexture = TryRegisterExternalTexture(GraphBuilder,

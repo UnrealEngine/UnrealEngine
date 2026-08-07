@@ -181,7 +181,7 @@ bool FACESOutputTransformTest::RunTest(const FString& Parameters)
 			FRHIShaderResourceView* ReachTableSRV = nullptr;
 			FRHIShaderResourceView* GamutTableSRV = nullptr;
 			FRHIShaderResourceView* GammaTableSRV = nullptr;
-			UE::Color::ACES::GetTransformResources(GraphBuilder, SDRPeakLuminance, LimitingColorSpace,
+			UE::Color::ACES::GetTransformResources(GraphBuilder, SDRPeakLuminance, LimitingColorSpace, /*Contexts=*/ nullptr,
 				ReachTableSRV, GamutTableSRV, GammaTableSRV);
 
 			// Input buffer (created + uploaded in one call).
