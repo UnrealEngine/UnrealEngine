@@ -5,6 +5,7 @@
 #include "Asset/UAFAnimGraphAssetData.h"
 #include "Modules/ModuleInterface.h"
 #include "Modules/ModuleManager.h"
+#include "RigVMCore/RigVMRegistry.h"
 #include "UAF/UAFAssetData.h"
 
 #include "UAF/AnimNodeCore/UAFAnimNodeFactory.h"
@@ -25,6 +26,13 @@ public:
 
 	virtual void StartupModule() override
 	{
+		static TPair<UClass*, FRigVMRegistry::ERegisterObjectOperation> const AllowedObjectTypes[] =
+		{
+			{ UUAFAnimTree::StaticClass(), FRigVMRegistry::ERegisterObjectOperation::Class }
+		};
+
+		FRigVMRegistry::Get().RegisterObjectTypes(AllowedObjectTypes);
+
 		SequencePath = FUAFAnimNodeFactory::RegisterAsset(UAnimSequence::StaticClass(),
 			[](UObject* Object, FUAFAnimGraphUpdateContext& Context)
 				{
