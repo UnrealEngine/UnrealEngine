@@ -7,6 +7,8 @@
 #include "Containers/Array.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/DataDrivenPlatformInfoRegistry.h"
+#include "Misc/ScopeRWLock.h"
+#include "Misc/TransactionallySafeRWLock.h"
 #include "Templates/Tuple.h"
 
 // LightWeightRWLock
@@ -169,59 +171,6 @@ FIgnoreScope::~FIgnoreScope()
 namespace Private
 {
 
-
-// Simple lock class used, copied from ObjectHandleTracking.cpp. TODO: Replace with ParkingLot's lightweight RWLock
-struct FLightweightRWLock
-{
-	static const int32 Unlocked = 0;
-	static const int32 LockedOffset = 0x7fffffff;		// Subtracted for write lock, producing a large negative number
-
-	std::atomic_int32_t Mutex = 0;
-};
-
-class FLightweightReadScopeLock
-{
-public:
-	FLightweightReadScopeLock(FLightweightRWLock& InLock)
-		: Lock(InLock)
-	{
-		int32 LockValue = Lock.Mutex.fetch_add(1, std::memory_order_acquire);
-		while (LockValue < 0)
-		{
-			FPlatformProcess::Yield();
-			LockValue = Lock.Mutex.load(std::memory_order_acquire);
-		}
-	}
-	~FLightweightReadScopeLock()
-	{
-		Lock.Mutex.fetch_sub(1, std::memory_order_release);
-	}
-
-private:
-	FLightweightRWLock& Lock;
-};
-
-class FLightweightWriteScopeLock
-{
-public:
-	FLightweightWriteScopeLock(FLightweightRWLock& InLock)
-		: Lock(InLock)
-	{
-		int32 ExpectedUnlocked = FLightweightRWLock::Unlocked;
-		while (!InLock.Mutex.compare_exchange_weak(ExpectedUnlocked, -FLightweightRWLock::LockedOffset, std::memory_order_acquire))
-		{
-			FPlatformProcess::Yield();
-			ExpectedUnlocked = FLightweightRWLock::Unlocked;
-		}
-	}
-	~FLightweightWriteScopeLock()
-	{
-		Lock.Mutex.fetch_add(FLightweightRWLock::LockedOffset, std::memory_order_release);
-	}
-private:
-	FLightweightRWLock& Lock;
-};
-
 std::atomic<int32> ConfigValueReadCallbackQuantity;
 
 struct FConfigReadCallbacks
@@ -235,7 +184,7 @@ struct FConfigReadCallbacks
 	void OnConfigValueRead(UE::ConfigAccessTracking::FSection* Section, FMinimalName ValueName,
 		const FConfigValue& ConfigValue)
 	{
-		FLightweightReadScopeLock _(HandleLock);
+		UE::TReadScopeLock _(HandleLock);
 		for (auto& Pair : ConfigValueReadCallbacks)
 		{
 			Pair.Value(Section, ValueName, ConfigValue);
@@ -245,24 +194,38 @@ struct FConfigReadCallbacks
 	FConfigValueReadCallbackId AddConfigValueReadCallback(FConfigValueReadCallbackFunc Func)
 	{
 		FConfigValueReadCallbackId Result;
-		FLightweightWriteScopeLock _(HandleLock);
+		UE::TWriteScopeLock _(HandleLock);
 		NextHandleId++;
 		ConfigValueReadCallbacks.Add({ NextHandleId, Func });
-		++ConfigValueReadCallbackQuantity;
+		UE_AUTORTFM_OPEN
+		{
+			++ConfigValueReadCallbackQuantity;
+		};
+		UE_AUTORTFM_ONABORT()
+		{
+			--ConfigValueReadCallbackQuantity;
+		};
 		Result = FConfigValueReadCallbackId{ NextHandleId };
 		return Result;
 	}
 
 	void RemoveConfigValueReadCallback(FConfigValueReadCallbackId Handle)
 	{
-		FLightweightWriteScopeLock _(HandleLock);
+		UE::TWriteScopeLock _(HandleLock);
 		for (int32 i = ConfigValueReadCallbacks.Num() - 1; i >= 0; --i)
 		{
 			auto& Pair = ConfigValueReadCallbacks[i];
 			if (Pair.Key == Handle.Id)
 			{
 				ConfigValueReadCallbacks.RemoveAt(i);
-				--ConfigValueReadCallbackQuantity;
+				UE_AUTORTFM_OPEN
+				{
+					--ConfigValueReadCallbackQuantity;
+				};
+				UE_AUTORTFM_ONABORT()
+				{
+					++ConfigValueReadCallbackQuantity;
+				};
 			}
 		}
 	}
@@ -270,7 +233,7 @@ struct FConfigReadCallbacks
 private:
 	int32 NextHandleId = 0;
 	TArray<TTuple<int32, FConfigValueReadCallbackFunc>> ConfigValueReadCallbacks;
-	FLightweightRWLock HandleLock;
+	FTransactionallySafeRWLock HandleLock;
 };
 
 void OnConfigValueReadInternal(UE::ConfigAccessTracking::FSection* Section, FMinimalName ValueName,
