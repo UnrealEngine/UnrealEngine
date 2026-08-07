@@ -4,6 +4,7 @@
 #include "Mass/ArchetypeCompositionTypes.h"
 #include "Mass/ArchetypeTypes.h"
 #include "Mass/EntityManager.h"
+#include "Modules/ModuleManager.h"
 
 namespace UE::Mass::Utils
 {
@@ -30,8 +31,12 @@ EProcessorExecutionFlags DetermineProcessorExecutionFlagsForOwner(const UObject*
 	}
 	// The fallback answers All (matching the old no-world, non-editor behavior), which is the most
 	// permissive value - a pipeline built against it gets too many processors, not too few. That's not
-	// a state to reach silently.
-	ensureMsgf(false, TEXT("%hs called with DetermineOwnerExecutionFlagsHook unbound (before MassEntity module startup"
+	// a state to reach silently when the module binding the hook is expected around. Standalone
+	// MassCore-only binaries have no MassEntity module and legitimately run on the fallback; ModuleExists
+	// supplies that presence bit (discoverability, not startup completion - same trade as the load-order
+	// guard in FMassEntityManager::Initialize).
+	static const bool bMassEntityModulePresent = FModuleManager::Get().ModuleExists(TEXT("MassEntity"));
+	ensureMsgf(!bMassEntityModulePresent, TEXT("%hs called with DetermineOwnerExecutionFlagsHook unbound (before MassEntity module startup"
 		" or after its shutdown); falling back to the override or EProcessorExecutionFlags::All"), __FUNCTION__);
 	return ExecutionFlagsOverride != EProcessorExecutionFlags::None
 		? ExecutionFlagsOverride

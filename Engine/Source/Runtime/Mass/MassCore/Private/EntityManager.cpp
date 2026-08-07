@@ -198,27 +198,20 @@ void FMassEntityManager::Initialize(const FMassEntityManagerStorageInitParams& I
 
 	LLM_SCOPE_BYNAME(TEXT("Mass/EntityManager"));
 
-	// Self-healing load-order fallback: the MassEntity module's startup publishes the settings-configured
-	// chunk memory size (read below) and binds the world-utils/system-access hooks, and normally does so
-	// before any manager gets here. That's not guaranteed, though - UMassEntitySubsystem in particular is
-	// discovered and initialized via generic UWorldSubsystem RTTI scanning, which has no dependency on
-	// FModuleManager's module-load order, so this can run before StartupModule does, leaving all of the
-	// above unpublished/unbound. LoadModule is idempotent (a no-op if already loaded), so this is a cheap
-	// check in the common case where the module already started. Standalone MassCore-only binaries have no
-	// MassEntity module and legitimately run on the cvar/compiled-in defaults - ModuleExists supplies that
-	// presence bit for both the heal and the diagnostic.
+	// Load-order diagnostic: a configuration-owning module (MassEntity today) publishes the settings-configured
+	// chunk memory size to the console variable read below and then raises the flag; a manager initialized
+	// before that would silently cache the compiled-in default for its whole lifetime and run with unbound
+	// hooks. Healing that ordering is the manager OWNER's job - Engine-side creation sites load the MassEntity
+	// module before initializing their manager (see UMassEntitySubsystem::Initialize) - because forcing a
+	// module load from here would drag the Engine-dependent MassEntity module into processes that deliberately
+	// run MassCore alone. Those standalone binaries legitimately run on the cvar/compiled-in defaults;
+	// ModuleExists supplies that presence bit passively (discoverability, not startup completion, so a binary
+	// that stages the module without loading it trips this once - ensure-only, evaluated once per process).
 	static const bool bMassEntityModulePresent = FModuleManager::Get().ModuleExists(TEXT("MassEntity"));
-	if (bMassEntityModulePresent)
-	{
-		// The self-heal is not guaranteed to take: LoadModule declines to load off the game thread, and a
-		// failed module load leaves the defaults unpublished too. In either case this manager would silently
-		// cache the compiled-in default below and run with unbound hooks, so keep the diagnostic armed for
-		// whatever the fallback couldn't fix.
-		FModuleManager::Get().LoadModule(TEXT("MassEntity"));
-	}
 	ensureMsgf(UE::Mass::Private::bModuleDefaultsPublished.load(std::memory_order_acquire) || !bMassEntityModulePresent
-		, TEXT("%hs: MassEntity module startup still pending after the LoadModule fallback")
-			TEXT(" - the cached default chunk memory size may not reflect settings"), __FUNCTION__);
+		, TEXT("%hs called before the MassEntity module published its configured defaults - the cached default")
+			TEXT(" chunk memory size may not reflect settings and hooks may be unbound; the manager's creation site")
+			TEXT(" should load the MassEntity module first"), __FUNCTION__);
 
 	// Fixed for the manager's lifetime from here on, so that this manager's archetypes stay consistent in
 	// behavior and memory layout regardless of subsequent changes to the console variable.

@@ -3,6 +3,7 @@
 #include "MassEntitySubsystem.h"
 #include "HAL/IConsoleManager.h"
 #include "Engine/World.h"
+#include "Modules/ModuleManager.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MassEntitySubsystem)
 
@@ -57,6 +58,14 @@ void UMassEntitySubsystem::GetResourceSizeEx(FResourceSizeEx& CumulativeResource
 void UMassEntitySubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
 	Super::Initialize(Collection);
+
+	// Subsystems are discovered and initialized via generic UWorldSubsystem RTTI scanning, which has no
+	// dependency on FModuleManager's module-load order, so this can run before FMassEntityModule::StartupModule
+	// has published the configured defaults and bound the MassCore hooks. Loading the module here (idempotent,
+	// a no-op once started) pins the ordering before the entity manager caches configuration at Initialize.
+	// This deliberately lives at the Engine-side creation site rather than in FMassEntityManager itself, so
+	// MassCore never force-loads the Engine-dependent MassEntity module.
+	FModuleManager::Get().LoadModule(TEXT("MassEntity"));
 
 	FMassEntityManagerStorageInitParams InitializationParams;
 #if WITH_MASS_CONCURRENT_RESERVE

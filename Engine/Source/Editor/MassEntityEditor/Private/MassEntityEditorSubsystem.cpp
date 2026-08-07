@@ -3,6 +3,7 @@
 #include "MassEntityEditorSubsystem.h"
 #include "Mass/EntityManager.h"
 #include "MassEntitySettings.h"
+#include "Modules/ModuleManager.h"
 #include "TickableEditorObject.h"
 #include "Engine/Engine.h"
 
@@ -95,6 +96,12 @@ UMassEntityEditorSubsystem* UMassEntityEditorSubsystem::Get()
 
 void UMassEntityEditorSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
+	// Engine subsystems initialize via RTTI scanning with no dependency on FModuleManager's module-load
+	// order, so make sure FMassEntityModule::StartupModule has published the configured defaults and bound
+	// the MassCore hooks before the entity manager below caches configuration (idempotent, a no-op once
+	// the module already started).
+	FModuleManager::Get().LoadModule(TEXT("MassEntity"));
+
 	UMassEntitySettings* Settings = GetMutableDefault<UMassEntitySettings>();
 	check(Settings);
 	if (Settings->IsInitialized2())
