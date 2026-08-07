@@ -2340,35 +2340,6 @@ void UMovieSceneAnimMixerSystem::OnCleanTaggedGarbage()
 	.Iterate_PerEntity(&Linker->EntityManager,
 		[this](FObjectComponent MeshComponent, const TInstancedStruct<FMovieSceneMixedAnimationTarget>& Target)
 		{
-			// Clear the evaluation task the target registered on the bound object so a
-			// torn-down mixer stops driving it.
-			UObject* BoundObject = MeshComponent.GetObject();
-			if (const FMovieSceneAnimBlueprintTarget* BlueprintTarget = Target.GetPtr<FMovieSceneAnimBlueprintTarget>())
-			{
-				if (USkeletalMeshComponent* SkeletalMeshComponent = Cast<USkeletalMeshComponent>(BoundObject))
-				{
-					if (UAnimInstance* AnimInstance = SkeletalMeshComponent->GetAnimInstance())
-					{
-						if (FAnimSubsystem_SequencerMixer* MixerSubsystem = AnimInstance->FindSubsystem<FAnimSubsystem_SequencerMixer>())
-						{
-							// A null task makes the mixer target node pass its input pose through.
-							MixerSubsystem->RegisterEvalTask(BlueprintTarget->BlueprintNodeName, nullptr);
-						}
-					}
-				}
-			}
-			else if (Target.GetPtr<FMovieSceneAnimInstanceTarget>())
-			{
-				if (USkeletalMeshComponent* SkeletalMeshComponent = Cast<USkeletalMeshComponent>(BoundObject))
-				{
-					if (USequencerMixedAnimInstance* SequencerInstance = Cast<USequencerMixedAnimInstance>(SkeletalMeshComponent->GetAnimInstance()))
-					{
-						// With no task, the instance passes its source pose through instead.
-						SequencerInstance->SetMixerTask(nullptr);
-					}
-				}
-			}
-
 			RootMotionByObject.Remove(MeshComponent.GetObject());
 			Mixers.Remove(FMovieSceneAnimMixerKey({ MeshComponent.GetObject(), Target }));
 		}
