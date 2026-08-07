@@ -229,8 +229,21 @@ namespace BlackmagicMediaPlayerHelpers
 					}
 
 					DecodedTimecode = FTimecode(InFrameInfo.Timecode.Hours, InFrameInfo.Timecode.Minutes, InFrameInfo.Timecode.Seconds, InFrameInfo.Timecode.Frames, InFrameInfo.Timecode.bIsDropFrame);
-					DecodedTimecodeF2 = DecodedTimecode;
-					++DecodedTimecodeF2->Frames;
+
+					// One VideoFrameRate tick on, derived through the frame number rather than ++Frames so
+					// the last frame of a second rolls over; matches FBobDeinterlacer's fallback derivation.
+					// A tick is one field only for FieldDominance == Interlaced, where the SDK reports the
+					// field rate (verified on 1080i60: 60000/1000, field-linear timecode); other dominances
+					// report a frame rate.
+					//
+					// TODO: ProgressiveSegmentedFrame reports a frame rate but still reaches FBobDeinterlacer
+					// (bIsProgressivePicture is true only for Progressive), so its second sample gets a
+					// timecode duplicating the next frame's, on top of the pre-existing whole-frame time
+					// offset. Gating here would not help - the deinterlacer derives the same value when
+					// TimecodeF2 is unset. A fix needs FVideoFrame to carry the field dominance, and PsF
+					// arrives as two field interrupts (see AjaCustomTimeStep.cpp), so whether to deinterlace
+					// it at all is a design question.
+					DecodedTimecodeF2 = FTimecode::FromFrameNumber(DecodedTimecode->ToFrameNumber(MediaPlayer->VideoFrameRate) + 1, MediaPlayer->VideoFrameRate, DecodedTimecode->bDropFrameFormat);
 
 					const FFrameNumber ConvertedFrameNumber = DecodedTimecode.GetValue().ToFrameNumber(MediaPlayer->VideoFrameRate);
 					const double NumberOfSeconds = ConvertedFrameNumber.Value * MediaPlayer->VideoFrameRate.AsInterval();
@@ -414,6 +427,7 @@ namespace BlackmagicMediaPlayerHelpers
 					}
 					else
 					{
+						// Second-field timecode for bob's second sample; only consumed when StaggerFrames is on.
 						UE::MediaIOCore::FVideoFrame FrameInfo
 						{
 							InFrameInfo.VideoBuffer,
@@ -425,7 +439,8 @@ namespace BlackmagicMediaPlayerHelpers
 							DecodedTime,
 							MediaPlayer->VideoFrameRate,
 							DecodedTimecode,
-							MediaPlayer->BlackmagicColorSettings
+							MediaPlayer->BlackmagicColorSettings,
+							DecodedTimecodeF2
 						};
 
 						const TArray<TSharedRef<FMediaIOCoreTextureSampleBase>> DeinterlacedSamples = MediaPlayer->Deinterlace(FrameInfo);
