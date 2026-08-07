@@ -129,11 +129,12 @@ FPCGGPUGraphTestRunner::~FPCGGPUGraphTestRunner()
 		CollectGarbage(RF_NoFlags, true);
 
 		// Tick render resource pools to release reserved-resource allocations (e.g. GPUScene buffers, render targets). Without a real frame pump these pools never tick, so reserved VA builds up
-		// across test runs and trips the rhi.ReservedResources.VirtualSizeWarningGB budget. FRDGBufferPool::kFramesUntilRelease = 30, so 31 ticks are required to release GPUScene's
-		// 4 x 2 GB reserved buffers that are allocated per-scene. GRenderTargetPool only needs 3 (releases when UnusedForNFrames > 2).
+		// across test runs and trips the rhi.ReservedResources.VirtualSizeWarningGB budget. The buffer pool holds elements for FRDGBuilder::kPoolFramesUntilRelease ticks, so one more
+		// tick than that is required to release GPUScene's 4 x 2 GB reserved buffers that are allocated per-scene. GRenderTargetPool releases sooner (kUnusedFrameThreshold).
 		ENQUEUE_RENDER_COMMAND(PCGGPUTest_TickRenderPools)([](FRHICommandListImmediate& RHICmdList)
 		{
-			for (int32 i = 0; i < 31; ++i)
+			const uint32 NumTicks = 1u + FMath::Max<uint32>(FRenderTargetPool::kUnusedFrameThreshold, FRDGBuilder::kPoolFramesUntilRelease);
+			for (uint32 i = 0; i < NumTicks; ++i)
 			{
 				GRenderTargetPool.TickPoolElements();
 				FRDGBuilder::TickPoolElements();

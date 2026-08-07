@@ -2,6 +2,7 @@
 
 #include "RenderGraphResourcePool.h"
 #include "RHICommandList.h"
+#include "RenderGraphBuilder.h"
 #include "RenderGraphResources.h"
 #include "RHITransientResourceAllocator.h"
 #include "Trace/Trace.inl"
@@ -218,8 +219,6 @@ void FRDGBufferPool::ReleaseRHI()
 
 void FRDGBufferPool::TickPoolElements()
 {
-	const uint32 kFramesUntilRelease = 30;
-
 	int32 BufferIndex = 0;
 	int32 NumReleasedBuffers = 0;
 	int64 NumReleasedBufferBytes = 0;
@@ -232,7 +231,7 @@ void FRDGBufferPool::TickPoolElements()
 
 		const bool bIsUnused = Buffer.GetRefCount() == 1;
 
-		const bool bNotRequestedRecently = (FrameCounter - Buffer->LastUsedFrame) > kFramesUntilRelease;
+		const bool bNotRequestedRecently = (FrameCounter - Buffer->LastUsedFrame) > FRDGBuilder::kPoolFramesUntilRelease;
 
 		if (bIsUnused && bNotRequestedRecently)
 		{

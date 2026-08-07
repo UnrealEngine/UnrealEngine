@@ -98,6 +98,9 @@ private:
 class FRenderTargetPool : public FRenderResource
 {
 public:
+	/** Targets unused for more than this many frames count as unused and may be released when the pool is over budget. */
+	static constexpr uint32 kUnusedFrameThreshold = 2;
+
 	FRenderTargetPool() = default;
 
 	RENDERCORE_API TRefCountPtr<IPooledRenderTarget> FindFreeElement(FRHICommandListBase& RHICmdList, FRHITextureCreateInfo Desc, const TCHAR* Name);

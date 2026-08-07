@@ -414,6 +414,9 @@ public:
 	/** Per-frame update of the render graph resource pool. */
 	static RENDERCORE_API void TickPoolElements();
 
+	/** Pooled buffers unused for more than this many TickPoolElements calls are released. */
+	static constexpr uint32 kPoolFramesUntilRelease = 30u;
+
 	/** Whether RDG is running in immediate mode. */
 	static RENDERCORE_API bool IsImmediateMode();
 

@@ -386,7 +386,7 @@ void FRenderTargetPool::TickPoolElements()
 		if (Element)
 		{
 			Element->OnFrameStart();
-			if (Element->UnusedForNFrames > 2)
+			if (Element->UnusedForNFrames > kUnusedFrameThreshold)
 			{
 				UnusedAllocationLevelInKB += ComputeSizeInKB(*Element);
 			}
@@ -409,7 +409,7 @@ void FRenderTargetPool::TickPoolElements()
 		{
 			FPooledRenderTarget* Element = PooledRenderTargets[i];
 
-			if (Element && Element->UnusedForNFrames > 2)
+			if (Element && Element->UnusedForNFrames > kUnusedFrameThreshold)
 			{
 				if (OldestElementIndex != -1)
 				{
@@ -606,7 +606,7 @@ void FRenderTargetPool::DumpMemoryUsage(FOutputDevice& OutputDevice)
 	OutputDevice.Logf(TEXT("Pooled Render Targets:"));
 	for (FRenderTargetWithSize& SortedRenderTarget : SortedRenderTargets)
 	{
-		if (SortedRenderTarget.RenderTarget->UnusedForNFrames > 2)
+		if (SortedRenderTarget.RenderTarget->UnusedForNFrames > kUnusedFrameThreshold)
 		{
 			UnusedAllocationInKB += SortedRenderTarget.SizeInKB;
 		}
