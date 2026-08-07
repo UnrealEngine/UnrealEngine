@@ -196,6 +196,11 @@ namespace AutomationScripts.Oplog
 
 			string normalizedCookDir = cookDir.Replace('/', '\\').TrimEnd('\\');
 
+			// ---- Emit GameFeatureVersePaths.bin during pak ----
+			FileReference versePathsBin = new FileReference($"{normalizedCookDir}/{ProjectFile.GetFileNameWithoutAnyExtensions()}/GameFeatureVersePaths.bin");
+			assigner.WriteGameFeatureVersePaths(Receipt, TargetPlatform, jsonPath: null, binPath: versePathsBin);
+			Logger.LogInformation("OplogChunkAssigner: requested GameFeatureVersePaths.bin at {Path} (no-op if the assigner does not override it).", versePathsBin.FullName);
+
 			// ---- Stamp per-file packaging flags (compress / encrypt / rehydrate) ----
 			{
 				EncryptionAndSigning.CryptoSettings cryptoSettings =

@@ -5,6 +5,7 @@
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/AssetRegistryState.h"
 #include "Async/ParallelFor.h"
+#include "Containers/StringConv.h"
 #include "CoreGlobals.h"
 #include "Engine/AssetManager.h"
 #include "GameFeatureData.h"
@@ -13,12 +14,12 @@
 #include "GameFeaturesSubsystemSettings.h"
 #include "IO/IoDispatcherInternal.h"
 #include "Misc/App.h"
+#include "Misc/Compression.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "Misc/PathViews.h"
 #include "Misc/TVariant.h"
-#include "Serialization/MemoryReader.h"
 #include "Serialization/MemoryWriter.h"
 #include "String/Split.h"
 #include "HAL/FileManager.h"
@@ -649,9 +650,12 @@ namespace GameFeatureVersePathMapper
 			});
 	}
 
-	static constexpr uint32 VerseLookupBinaryMagic   = 0x50564647; // 'G','F','V','P'
-	static constexpr uint32 VerseLookupBinaryVersion = 1;
-
+	// =========================================================================================
+	//  GameFeatureVersePaths.bin format
+	// -----------------------------------------------------------------------------------------
+	//  JSON is the single format. The .bin is simply the exact UTF-8 bytes of the .json,
+	//  standard-gzip compressed
+	// =========================================================================================
 	FString GetVerseLookupBinaryPath(FStringView PlatformName)
 	{
 		if (PlatformName.IsEmpty())
@@ -663,26 +667,234 @@ namespace GameFeatureVersePathMapper
 			FApp::GetProjectName(), TEXT("GameFeatureVersePaths.bin"));
 	}
 
-	bool SerializeLookupBinary(FArchive& Ar, FGameFeatureVersePathLookup& Lookup)
+	// Parses the canonical JSON document into the lookup — the reverse of the JSON writer in
+	// UGameFeatureVersePathMapperCommandlet::Main. GfpVersePathMap is stored gfpName -> versePath, but the
+	// lookup keys on versePath (VersePathToGfpMap), so the map is inverted here. Verse-path keys are added
+	// verbatim to the case-sensitive map, preserving casing (e.g. mixed-case V_ virtual nodes).
+	static bool TryParseLookupFromJson(const FString& JsonText, FGameFeatureVersePathLookup& Lookup)
 	{
-		uint32 Magic = VerseLookupBinaryMagic;
-		Ar << Magic;
-		if (Ar.IsLoading() && Magic != VerseLookupBinaryMagic)
+		TSharedPtr<FJsonObject> Root;
+		TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(JsonText);
+		if (!FJsonSerializer::Deserialize(Reader, Root) || !Root.IsValid())
 		{
-			UE_LOGFMT(LogGameFeatureVersePathMapper, Error, "Binary lookup: unexpected magic {Magic}", Magic);
+			UE_LOGFMT(LogGameFeatureVersePathMapper, Error, "JSON lookup: failed to parse JSON document");
 			return false;
 		}
 
-		uint32 Version = VerseLookupBinaryVersion;
-		Ar << Version;
-		if (Ar.IsLoading() && Version != VerseLookupBinaryVersion)
+		Lookup.VersePathToGfpMap.Empty();
+		Lookup.GfpInfoMap.Empty();
+
+		const TSharedPtr<FJsonObject>* VersePathMap = nullptr;
+		if (Root->TryGetObjectField(TEXT("GfpVersePathMap"), VersePathMap) && VersePathMap)
 		{
-			UE_LOGFMT(LogGameFeatureVersePathMapper, Error, "Binary lookup: unsupported version {Version}", Version);
+			for (const auto& Pair : (*VersePathMap)->Values)
+			{
+				FString VersePath;
+				if (Pair.Value.IsValid() && Pair.Value->TryGetString(VersePath))
+				{
+					Lookup.VersePathToGfpMap.Add(MoveTemp(VersePath), FName(*Pair.Key));
+				}
+			}
+		}
+
+		const TSharedPtr<FJsonObject>* InfoMap = nullptr;
+		if (Root->TryGetObjectField(TEXT("GfpInfoMap"), InfoMap) && InfoMap)
+		{
+			for (const auto& Pair : (*InfoMap)->Values)
+			{
+				const TSharedPtr<FJsonObject>* InfoObj = nullptr;
+				if (!Pair.Value.IsValid() || !Pair.Value->TryGetObject(InfoObj) || !InfoObj)
+				{
+					continue;
+				}
+
+				FGameFeaturePluginInfo Info;
+				(*InfoObj)->TryGetStringField(TEXT("GfpUri"), Info.GfpUri);
+
+				const TArray<TSharedPtr<FJsonValue>>* Deps = nullptr;
+				if ((*InfoObj)->TryGetArrayField(TEXT("Dependencies"), Deps) && Deps)
+				{
+					Info.Dependencies.Reserve(Deps->Num());
+					for (const TSharedPtr<FJsonValue>& Dep : *Deps)
+					{
+						FString DepStr;
+						if (Dep.IsValid() && Dep->TryGetString(DepStr))
+						{
+							Info.Dependencies.Emplace(*DepStr);
+						}
+					}
+				}
+
+				const TArray<TSharedPtr<FJsonValue>>* ImplicitDeps = nullptr;
+				if ((*InfoObj)->TryGetArrayField(TEXT("ImplicitDependencies"), ImplicitDeps) && ImplicitDeps)
+				{
+					Info.ImplicitDependencies.Reserve(ImplicitDeps->Num());
+					for (const TSharedPtr<FJsonValue>& Impl : *ImplicitDeps)
+					{
+						FString ImplStr;
+						if (Impl.IsValid() && Impl->TryGetString(ImplStr))
+						{
+							Info.ImplicitDependencies.Emplace(*ImplStr);
+						}
+					}
+				}
+
+				Lookup.GfpInfoMap.Add(FName(*Pair.Key), MoveTemp(Info));
+			}
+		}
+
+		return true;
+	}
+
+	// Builds the canonical JSON document object from the lookup, mirroring the writer in Main (same schema
+	// and FDepthFirstGameFeatureSorter reverse-topological ordering). Used by the SaveLookupBinary save
+	// path to produce the exact JSON text that is then gzip-compressed into the .bin.
+	static TSharedRef<FJsonObject> BuildLookupJsonObject(const FGameFeatureVersePathLookup& Lookup)
+	{
+		TSharedRef<FJsonObject> OutJsonObject = MakeShared<FJsonObject>();
+
+		{
+			// Reversing the VersePathToGfpMap makes it more natural for the registration API.
+			TMap<FName, TSharedRef<FJsonValueString>> TempGfpVersePathMap;
+			TempGfpVersePathMap.Reserve(Lookup.VersePathToGfpMap.Num());
+			for (const TPair<FString, FName>& Pair : Lookup.VersePathToGfpMap)
+			{
+				TempGfpVersePathMap.Emplace(Pair.Value, MakeShared<FJsonValueString>(Pair.Key));
+			}
+
+			TSharedRef<FJsonObject> GfpVersePathMap = MakeShared<FJsonObject>();
+			FDepthFirstGameFeatureSorter Sorter(Lookup.GfpInfoMap, true /*bIncludeVirtualNodes*/);
+			Sorter.Sort(
+				[It = TempGfpVersePathMap.CreateConstIterator()]() mutable -> FName
+				{
+					if (!It)
+					{
+						return {};
+					}
+					FName Plugin = It.Key();
+					++It;
+					return Plugin;
+				},
+				[&TempGfpVersePathMap, GfpVersePathMap](FName OutPlugin, const FString& OutGfpUri)
+				{
+					GfpVersePathMap->SetField(OutPlugin.ToString(), TempGfpVersePathMap.FindChecked(OutPlugin));
+				});
+
+			OutJsonObject->SetField(TEXT("GfpVersePathMap"), MakeShared<FJsonValueObject>(GfpVersePathMap));
+		}
+
+		{
+			TSharedRef<FJsonObject> GfpInfoMap = MakeShared<FJsonObject>();
+			for (const TPair<FName, FGameFeaturePluginInfo>& Pair : Lookup.GfpInfoMap)
+			{
+				TSharedRef<FJsonObject> GfpInfo = MakeShared<FJsonObject>();
+				GfpInfo->SetField(TEXT("GfpUri"), MakeShared<FJsonValueString>(Pair.Value.GfpUri));
+
+				TArray<TSharedPtr<FJsonValue>> Dependencies;
+				Dependencies.Reserve(Pair.Value.Dependencies.Num());
+				Algo::Transform(Pair.Value.Dependencies, Dependencies, [](FName Name) { return MakeShared<FJsonValueString>(Name.ToString()); });
+				GfpInfo->SetField(TEXT("Dependencies"), MakeShared<FJsonValueArray>(MoveTemp(Dependencies)));
+
+				TArray<TSharedPtr<FJsonValue>> ImplicitDependencies;
+				ImplicitDependencies.Reserve(Pair.Value.ImplicitDependencies.Num());
+				Algo::Transform(Pair.Value.ImplicitDependencies, ImplicitDependencies, [](FName Name) { return MakeShared<FJsonValueString>(Name.ToString()); });
+				GfpInfo->SetField(TEXT("ImplicitDependencies"), MakeShared<FJsonValueArray>(MoveTemp(ImplicitDependencies)));
+
+				GfpInfoMap->SetField(Pair.Key.ToString(), MakeShared<FJsonValueObject>(GfpInfo));
+			}
+			OutJsonObject->SetField(TEXT("GfpInfoMap"), MakeShared<FJsonValueObject>(GfpInfoMap));
+		}
+
+		return OutJsonObject;
+	}
+
+	bool LoadLookupFromFile(const FString& FilePath, FGameFeatureVersePathLookup& OutLookup)
+	{
+		if (FPaths::GetExtension(FilePath).Equals(TEXT("json"), ESearchCase::IgnoreCase))
+		{
+			FString JsonText;
+			if (!FFileHelper::LoadFileToString(JsonText, *FilePath))
+			{
+				UE_LOGFMT(LogGameFeatureVersePathMapper, Error, "Lookup load: failed to read JSON file '{Path}'", FilePath);
+				return false;
+			}
+			if (!TryParseLookupFromJson(JsonText, OutLookup))
+			{
+				UE_LOGFMT(LogGameFeatureVersePathMapper, Error, "Lookup load: failed to parse JSON file '{Path}'", FilePath);
+				return false;
+			}
+			return true;
+		}
+
+		// Treated as the gzip-compressed .bin.
+		TArray<uint8> Bytes;
+		if (!FFileHelper::LoadFileToArray(Bytes, *FilePath))
+		{
+			UE_LOGFMT(LogGameFeatureVersePathMapper, Error, "Lookup load: failed to read binary file '{Path}'", FilePath);
 			return false;
 		}
 
-		Ar << Lookup.VersePathToGfpMap;
-		Ar << Lookup.GfpInfoMap;
+		// gzip (RFC 1952) must begin with 0x1F 0x8B. This is a format check on a .bin (not json-vs-bin
+		// auto-detection): a .bin that is not gzip is corrupt/wrong, so we fail rather than guess.
+		if (Bytes.Num() < 4 || Bytes[0] != 0x1F || Bytes[1] != 0x8B)
+		{
+			UE_LOGFMT(LogGameFeatureVersePathMapper, Error, "Lookup load: '{Path}' is not gzip-compressed (expected gzip-compressed .bin)", FilePath);
+			return false;
+		}
+
+		// Size the output from the gzip ISIZE trailer (last 4 bytes, little-endian = uncompressed size mod
+		// 2^32; our JSON is well under 4GB).
+		const int64 NumBytes = Bytes.Num();
+		const uint32 UncompressedSize =
+			  static_cast<uint32>(Bytes[NumBytes - 4])
+			| (static_cast<uint32>(Bytes[NumBytes - 3]) << 8)
+			| (static_cast<uint32>(Bytes[NumBytes - 2]) << 16)
+			| (static_cast<uint32>(Bytes[NumBytes - 1]) << 24);
+
+		TArray<uint8> JsonUtf8;
+		JsonUtf8.SetNumUninitialized(static_cast<int64>(UncompressedSize));
+		if (!FCompression::UncompressMemory(NAME_Gzip, JsonUtf8.GetData(), static_cast<int64>(UncompressedSize), Bytes.GetData(), NumBytes))
+		{
+			UE_LOGFMT(LogGameFeatureVersePathMapper, Error, "Lookup load: gzip decompression failed for '{Path}' (expected {Size} bytes)", ("Path", FilePath), ("Size", UncompressedSize));
+			return false;
+		}
+
+		const FString JsonText(FUTF8ToTCHAR(FUtf8StringView(reinterpret_cast<const UTF8CHAR*>(JsonUtf8.GetData()), static_cast<int32>(UncompressedSize))));
+		if (!TryParseLookupFromJson(JsonText, OutLookup))
+		{
+			UE_LOGFMT(LogGameFeatureVersePathMapper, Error, "Lookup load: failed to parse decompressed JSON from '{Path}'", FilePath);
+			return false;
+		}
+		return true;
+	}
+
+	bool SaveLookupBinary(FArchive& Ar, const FGameFeatureVersePathLookup& Lookup)
+	{
+		// Save path: serialize the canonical JSON to UTF-8, then write it standard-gzip compressed
+		// (byte-for-byte what the C# writer emits, and what `gunzip` yields back as the JSON).
+		TSharedRef<FJsonObject> JsonObject = BuildLookupJsonObject(Lookup);
+		TArray<uint8> JsonUtf8;
+		{
+			FMemoryWriter JsonBytesWriter(JsonUtf8);
+			TSharedRef<TJsonWriter<UTF8CHAR>> JsonWriter = TJsonWriterFactory<UTF8CHAR>::Create(&JsonBytesWriter);
+			if (!FJsonSerializer::Serialize(JsonObject, JsonWriter))
+			{
+				UE_LOGFMT(LogGameFeatureVersePathMapper, Error, "Binary lookup: failed to serialize JSON for compression");
+				return false;
+			}
+		}
+
+		int32 CompressedBound = FCompression::CompressMemoryBound(NAME_Gzip, JsonUtf8.Num());
+		TArray<uint8> Compressed;
+		Compressed.SetNumUninitialized(CompressedBound);
+		int64 CompressedSize = CompressedBound;
+		if (!FCompression::CompressMemory(NAME_Gzip, Compressed.GetData(), CompressedSize, JsonUtf8.GetData(), JsonUtf8.Num()))
+		{
+			UE_LOGFMT(LogGameFeatureVersePathMapper, Error, "Binary lookup: gzip compression failed");
+			return false;
+		}
+		Compressed.SetNum(static_cast<int32>(CompressedSize));
+		Ar.Serialize(Compressed.GetData(), CompressedSize);
 		return !Ar.IsError();
 	}
 
@@ -705,18 +917,15 @@ namespace GameFeatureVersePathMapper
 		{
 			FGameFeatureVersePathLookup BinaryLookup;
 			const FString BinaryPath = GetVerseLookupBinaryPath();
-			TArray<uint8> FileData;
-			if (FFileHelper::LoadFileToArray(FileData, *BinaryPath, FILEREAD_Silent))
+			// BinaryPath ends in .bin, so this takes the gzip branch. A load failure here is not fatal:
+			// the runtime falls back to an AR scan below (that resilience is separate from format dispatch).
+			if (LoadLookupFromFile(BinaryPath, BinaryLookup))
 			{
-				FMemoryReader MemoryReader(FileData, true);
-				if (SerializeLookupBinary(MemoryReader, BinaryLookup))
-				{
-					UE_LOGFMT(LogGameFeatureVersePathMapper, Log, "BuildLookup: loaded from binary '{Path}'", BinaryPath);
-				}
-				else
-				{
-					UE_LOGFMT(LogGameFeatureVersePathMapper, Log, "BuildLookup: failed to deserialize binary '{Path}', falling back to AR scan", BinaryPath);
-				}
+				UE_LOGFMT(LogGameFeatureVersePathMapper, Log, "BuildLookup: loaded from binary '{Path}'", BinaryPath);
+			}
+			else
+			{
+				UE_LOGFMT(LogGameFeatureVersePathMapper, Log, "BuildLookup: failed to load binary '{Path}', falling back to AR scan", BinaryPath);
 			}
 			if (BinaryLookup.GfpInfoMap.Num() > 0)
 			{
@@ -1073,7 +1282,7 @@ int32 UGameFeatureVersePathMapperCommandlet::Main(const FString& CmdLineParams)
 
 		TArray<uint8> Data;
 		FMemoryWriter MemoryWriter(Data, true);
-		if (!GameFeatureVersePathMapper::SerializeLookupBinary(MemoryWriter, Lookup))
+		if (!GameFeatureVersePathMapper::SaveLookupBinary(MemoryWriter, Lookup))
 		{
 			UE_LOGFMT(LogGameFeatureVersePathMapper, Error, "Failed to serialize binary lookup to {Path}", BinaryOutputPath);
 			return 1;
@@ -1160,11 +1369,4 @@ int32 UGameFeatureVersePathMapperCommandlet::Main(const FString& CmdLineParams)
 /*static*/ FString UGameFeatureVersePathMapperCommandlet::GetGameFeatureRootVersePath()
 {
 	return FPaths::Combine(GameFeatureVersePathMapper::GetVerseAppDomain(), TEXTVIEW("GameFeatures"));
-}
-
-bool FGameFeaturePluginInfo::Serialize(FArchive& Ar)
-{
-	UScriptStruct* Struct = FGameFeaturePluginInfo::StaticStruct();
-	Struct->SerializeTaggedProperties(Ar, reinterpret_cast<uint8*>(this), Struct, nullptr);
-	return true;
 }

@@ -46,6 +46,37 @@ namespace AutomationScripts.Oplog
 		public abstract ChunkAssignments AssignChunks(IReadOnlyList<OplogEntry> OplogEntries, UnrealTargetPlatform TargetPlatform, TargetReceipt Receipt);
 
 		/// <summary>
+		/// Returns the plugin → <see cref="PluginPackaging"/> map (chunk id + pakchunk name + install-bundle
+		/// name) this assigner would use for the given build. It is the single source of truth for
+		/// plugin→chunk/pakchunk resolution: <see cref="AssignChunks"/> consumes the same map internally, so
+		/// the in-cook and standalone invocation paths cannot diverge.
+		/// <para>
+		/// Precondition: <see cref="Configure"/> was already called (supplies the project file + engine/game
+		/// ini). The mapping must be computable purely from the <paramref name="receipt"/> (BuildPlugins),
+		/// the plugin hierarchy (<c>.uplugin</c>), and engine/game/install-bundle ini — it must NOT read the
+		/// <c>OplogEntries</c>, a <c>PackageGraph</c>, the cooked Asset Registry, or live GFP/UObject state.
+		/// </para>
+		/// <para>
+		/// The base implementation throws <see cref="NotSupportedException"/>; assigners that support a
+		/// standalone packaging map (Fort/EVO) override it.
+		/// </para>
+		/// </summary>
+		public virtual IReadOnlyDictionary<string, PluginPackaging> GetPluginPackagingMap(TargetReceipt receipt, UnrealTargetPlatform targetPlatform)
+		{
+			throw new NotSupportedException($"{GetType().Name} does not support standalone plugin packaging map");
+		}
+
+		/// <summary>
+		/// Optionally writes the GameFeature verse-path lookup (the <c>GameFeatureVersePaths</c> .json and/or .bin)
+		/// for the given build.
+		/// <para>
+		/// A null <paramref name="jsonPath"/> or <paramref name="binPath"/> suppresses writing that artifact
+		/// (e.g. during pak only the .bin is requested).
+		/// </para>
+		/// </summary>
+		public virtual void WriteGameFeatureVersePaths(TargetReceipt receipt, UnrealTargetPlatform targetPlatform, FileReference? jsonPath, FileReference? binPath) { }
+
+		/// <summary>
 		/// Called by <see cref="CreateFromConfig"/> after instantiation to supply the project file and
 		/// game config. Override to receive either or both
 		/// (e.g. <see cref="PrimaryAssetChunkAssigner"/> needs <paramref name="gameIni"/>;
@@ -116,6 +147,14 @@ namespace AutomationScripts.Oplog
 		// ---- Registry (built once, lazily) ----
 		internal static Dictionary<string, Type>? s_registry;
 	}
+
+	/// <summary>
+	/// Packaging destination for a single plugin, produced by <see cref="ChunkAssigner.GetPluginPackagingMap"/>:
+	/// the chunk id it resolves to, the pakchunk container name (<c>pakchunk&lt;token&gt;</c>), and the
+	/// InstallBundle it lands in. An empty <see cref="InstallBundleName"/> means the plugin ships via the
+	/// file protocol (no bundle).
+	/// </summary>
+	public sealed record PluginPackaging(int ChunkId, string PakChunkName, string InstallBundleName);
 
 	/// <summary>
 	/// Attribute used to register a <see cref="ChunkAssigner"/> subclass by name.

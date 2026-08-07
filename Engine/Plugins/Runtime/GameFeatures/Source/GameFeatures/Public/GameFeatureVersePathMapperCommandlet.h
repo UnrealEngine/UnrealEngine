@@ -25,15 +25,6 @@ struct FGameFeaturePluginInfo
 
 	UPROPERTY()
 	TArray<FName> ImplicitDependencies;
-
-	/** Serialize natively */
-	bool Serialize(FArchive& Ar);
-
-	friend FArchive& operator<<(FArchive& Ar, FGameFeaturePluginInfo& GameFeaturePluginInfo)
-	{
-		GameFeaturePluginInfo.Serialize(Ar);
-		return Ar;
-	}
 };
 
 namespace GameFeatureVersePathMapper
@@ -162,10 +153,15 @@ namespace GameFeatureVersePathMapper
 	GAMEFEATURES_API FString GetVerseLookupBinaryPath(FStringView PlatformName = FStringView());
 
 	/**
-	 * Binary serialize or deserialize a FGameFeatureVersePathLookup.
-	 * Direction is determined by Ar.IsLoading(). Returns false on magic/version mismatch or archive error.
+	 * Attempts to load the GameFeatureVersePaths in the .json or .bin inspecting the file extension for how it should be loaded.
 	 */
-	GAMEFEATURES_API bool SerializeLookupBinary(FArchive& Ar, FGameFeatureVersePathLookup& Lookup);
+	GAMEFEATURES_API bool LoadLookupFromFile(const FString& FilePath, FGameFeatureVersePathLookup& OutLookup);
+
+	/**
+	 * Saves a FGameFeatureVersePathLookup to the archive as the canonical JSON, standard-gzip compressed (the
+	 * ".bin" format). Returns false on a JSON serialization, compression, or archive error.
+	 */
+	GAMEFEATURES_API bool SaveLookupBinary(FArchive& Ar, const FGameFeatureVersePathLookup& Lookup);
 }
 
 UCLASS(config = Editor)
