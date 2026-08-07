@@ -644,14 +644,14 @@ void TestUniqueIdRepl(UWorld* InWorld)
 #define CHECK_REPL_EQUALITY(IdOne, IdTwo, TheBool) \
 	if (!IdOne.IsValid() || !IdTwo.IsValid() || (IdOne != IdTwo) || (*IdOne != *IdTwo.GetUniqueNetId())) \
 	{ \
-		UE_LOG(LogNet, Warning, TEXT(#IdOne) TEXT(" input %s != ") TEXT(#IdTwo) TEXT(" output %s"), *IdOne.ToString(), *IdTwo.ToString()); \
+		UE_LOGF(LogNet, Warning, #IdOne " input %ls != " #IdTwo " output %ls", *IdOne.ToString(), *IdTwo.ToString()); \
 		TheBool = false; \
 	} 
 
 #define CHECK_REPL_VALIDITY(IdOne, TheBool) \
 	if (!IdOne.IsValid()) \
 	{ \
-		UE_LOG(LogNet, Warning, TEXT(#IdOne) TEXT(" is not valid")); \
+		UE_LOGF(LogNet, Warning, #IdOne " is not valid"); \
 		TheBool = false; \
 	} 
 

@@ -381,9 +381,9 @@ void FChaosSimModuleManager::ParallelUpdateVehicles()
 {
 	if (AsyncCallback == nullptr || AsyncCallback->GetSolver() == nullptr)
 	{
-		UE_LOG(LogModularVehicleSim, Warning,
-			TEXT("ParallelUpdateVehicles: skipping update because %s is null"),
-			(AsyncCallback == nullptr) ? TEXT("AsyncCallback") : TEXT("AsyncCallback->GetSolver()"));
+		UE_LOGF(LogModularVehicleSim, Warning,
+			"ParallelUpdateVehicles: skipping update because %s is null",
+			(AsyncCallback == nullptr) ? "AsyncCallback" : "AsyncCallback->GetSolver()");
 		return;
 	}
 

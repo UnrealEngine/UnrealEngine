@@ -38,17 +38,17 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AutomatedTestResults)
 
 // these strings are parsed by Gauntlet (AutomationLogParser) so make sure changes are replicated there!
-#define AutomationTestStarting		TEXT("Test Started. Name={%s} Path={%s}")
+#define AutomationTestStarting		"Test Started. Name={%ls} Path={%ls}"
 #define AutomationStateFormat		TEXT("Test Completed. Result={%s} Name={%s} Path={%s}")
 
-#define BeginEventsFormat			TEXT("BeginEvents: %s")
-#define EndEventsFormat				TEXT("EndEvents: %s")
+#define BeginEventsFormat			"BeginEvents: %ls"
+#define EndEventsFormat				"EndEvents: %ls"
 
 DEFINE_LOG_CATEGORY_STATIC(LogAutomationController, Log, All)
 
 void FAutomationResultEmitter::EmitTestStarted(const FString& Name, const FString& Path)
 {
-	UE_LOG(LogAutomationController, Display, AutomationTestStarting, *Name, *Path);
+	UE_LOGF(LogAutomationController, Display, AutomationTestStarting, *Name, *Path);
 }
 
 void FAutomationResultEmitter::EmitTestCompleted(const FString& State, const FString& Name, const FString& Path)
@@ -58,12 +58,12 @@ void FAutomationResultEmitter::EmitTestCompleted(const FString& State, const FSt
 
 void FAutomationResultEmitter::EmitBeginEvents(const FString& Path)
 {
-	UE_LOG(LogAutomationController, Log, BeginEventsFormat, *Path);
+	UE_LOGF(LogAutomationController, Log, BeginEventsFormat, *Path);
 }
 
 void FAutomationResultEmitter::EmitEndEvents(const FString& Path)
 {
-	UE_LOG(LogAutomationController, Log, EndEventsFormat, *Path);
+	UE_LOGF(LogAutomationController, Log, EndEventsFormat, *Path);
 }
 
 void FAutomationResultEmitter::EmitEntry(const FAutomationExecutionEntry& Entry)
@@ -71,13 +71,13 @@ void FAutomationResultEmitter::EmitEntry(const FAutomationExecutionEntry& Entry)
 	switch (Entry.Event.Type)
 	{
 	case EAutomationEventType::Error:
-		UE_LOG(LogAutomationController, Error, TEXT("%s"), *Entry.ToString());
+		UE_LOGF(LogAutomationController, Error, "%ls", *Entry.ToString());
 		break;
 	case EAutomationEventType::Warning:
-		UE_LOG(LogAutomationController, Warning, TEXT("%s"), *Entry.ToString());
+		UE_LOGF(LogAutomationController, Warning, "%ls", *Entry.ToString());
 		break;
 	default:
-		UE_LOG(LogAutomationController, Log, TEXT("%s"), *Entry.ToString());
+		UE_LOGF(LogAutomationController, Log, "%ls", *Entry.ToString());
 		break;
 	}
 }
@@ -931,7 +931,7 @@ void FAutomationControllerManager::ExecuteNextTask( int32 ClusterIndex, OUT bool
 							TestRunningArray.Add(FTestRunningInfo(DeviceAddress, DeviceInfo.Instance));
 						}
 
-						UE_LOG(LogAutomationController, Display, AutomationTestStarting, *NextTest->GetDisplayName(), *NextTest->GetFullTestPath());
+						UE_LOGF(LogAutomationController, Display, AutomationTestStarting, *NextTest->GetDisplayName(), *NextTest->GetFullTestPath());
 
 						if (JsonTestPassResults.IsRequired)
 						{
@@ -1696,7 +1696,7 @@ void FAutomationControllerManager::ReportAutomationResult(const TSharedPtr<IAuto
 	}
 
 	// bracket these for easy parsing
-	UE_LOG(LogAutomationController, Log, BeginEventsFormat, *InReport->GetFullTestPath());
+	UE_LOGF(LogAutomationController, Log, BeginEventsFormat, *InReport->GetFullTestPath());
 
 	for (const FAutomationExecutionEntry& Entry : Results.GetEntries())
 	{
@@ -1726,7 +1726,7 @@ void FAutomationControllerManager::ReportAutomationResult(const TSharedPtr<IAuto
 		}
 	}
 
-	UE_LOG(LogAutomationController, Log, EndEventsFormat, *InReport->GetFullTestPath());
+	UE_LOGF(LogAutomationController, Log, EndEventsFormat, *InReport->GetFullTestPath());
 
 	#undef AutomationSuccessFormat
 	#undef AutomationFailureFormat

@@ -55,7 +55,7 @@ ITargetPlatform* UNiagaraSystemScalabilityViewModel::ResolvePreviewTargetPlatfor
 	ITargetPlatform* Platform = GetTargetPlatformManager()->FindTargetPlatform(DeviceType);
 	if (!Platform)
 	{
-		UE_LOG(LogNiagaraEditor, Warning, TEXT("NiagaraScalability: could not resolve ITargetPlatform for DeviceType '%s' — cook-pruning preview will be skipped"), *DeviceType);
+		UE_LOGF(LogNiagaraEditor, Warning, UTF8TEXT("NiagaraScalability: could not resolve ITargetPlatform for DeviceType '%ls' — cook-pruning preview will be skipped"), *DeviceType);
 	}
 	return Platform;
 }

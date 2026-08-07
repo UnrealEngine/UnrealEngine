@@ -16,12 +16,12 @@ TSharedPtr<FMassNetReplicationProfile> FMassNetProfileBuilder::BuildFromComposit
 	TArray<const UScriptStruct*> FragmentTypes;
 	FragmentBits.ExportTypes(FragmentTypes);
 
-	UE_LOG(LogMassIrisReplication, Log
-		, TEXT("[ProfileBuilder] BuildFromComposition: %d fragment types in archetype"), FragmentTypes.Num());
+	UE_LOGF(LogMassIrisReplication, Log
+		, "[ProfileBuilder] BuildFromComposition: %d fragment types in archetype", FragmentTypes.Num());
 
 	if (FragmentTypes.IsEmpty())
 	{
-		UE_LOG(LogMassIrisReplication, Warning, TEXT("[ProfileBuilder] No fragment types found in composition."));
+		UE_LOGF(LogMassIrisReplication, Warning, "[ProfileBuilder] No fragment types found in composition.");
 		return nullptr;
 	}
 
@@ -37,8 +37,8 @@ TSharedPtr<FMassNetReplicationProfile> FMassNetProfileBuilder::BuildFromComposit
 		// from the no-UPROPERTY-fields path below so the two reasons are not conflated.
 		if (Exclusions.IsFragmentExcluded(FragmentType))
 		{
-			UE_LOG(LogMassIrisReplication, Log
-				, TEXT("[ProfileBuilder]   Fragment '%s': excluded by INI (whole-fragment exclusion)")
+			UE_LOGF(LogMassIrisReplication, Log
+				, "[ProfileBuilder]   Fragment '%ls': excluded by INI (whole-fragment exclusion)"
 				, *FragmentType->GetName());
 			continue;
 		}
@@ -59,16 +59,16 @@ TSharedPtr<FMassNetReplicationProfile> FMassNetProfileBuilder::BuildFromComposit
 			// (FMassNetReplicationFragment, FMassNetSchemaFragment) and any author USTRUCT that
 			// the author may have meant to add UPROPERTYs to. Tags live in FMassTagBitSet and
 			// never reach this loop, so this branch is not noise from a tag-heavy archetype.
-			UE_LOG(LogMassIrisReplication, Log
-				, TEXT("[ProfileBuilder]   Fragment '%s': contributes no UPROPERTY fields to the wire")
+			UE_LOGF(LogMassIrisReplication, Log
+				, "[ProfileBuilder]   Fragment '%ls': contributes no UPROPERTY fields to the wire"
 				, *FragmentType->GetName());
 		}
 	}
 
 	if (ReplicatedFragments.IsEmpty())
 	{
-		UE_LOG(LogMassIrisReplication, Warning
-			, TEXT("[ProfileBuilder] No fragments with replicated properties found. Profile is empty."));
+		UE_LOGF(LogMassIrisReplication, Warning
+			, "[ProfileBuilder] No fragments with replicated properties found. Profile is empty.");
 		return nullptr;
 	}
 
@@ -93,16 +93,16 @@ TSharedPtr<FMassNetReplicationProfile> FMassNetProfileBuilder::BuildFromComposit
 	// "this archetype does not replicate", surfaced loudly here.
 	if (Profile->InitialOnlySize > UE::MassNetWireLimits::MaxInitialBlobBytes)
 	{
-		UE_LOG(LogMassIrisReplication, Error
-			, TEXT("[ProfileBuilder] Profile SchemaId=0x%08X has %u bytes of ReplicateOnce (initial-only) fields, "
+		UE_LOGF(LogMassIrisReplication, Error
+			, "[ProfileBuilder] Profile SchemaId=0x%08X has %u bytes of ReplicateOnce (initial-only) fields, "
 				 "exceeding the wire cap of %u. Profile rejected - reduce the ReplicateOnceProperties set for this "
-				 "archetype. No entity of this archetype will replicate.")
+				 "archetype. No entity of this archetype will replicate."
 			, Profile->SchemaId, Profile->InitialOnlySize, UE::MassNetWireLimits::MaxInitialBlobBytes);
 		return nullptr;
 	}
 
-	UE_LOG(LogMassIrisReplication, Log
-		, TEXT("[ProfileBuilder] Built profile: SchemaId=0x%08X, %d fragments, SlotSize=%u bytes, TotalReplicatedSize=%u bytes")
+	UE_LOGF(LogMassIrisReplication, Log
+		, "[ProfileBuilder] Built profile: SchemaId=0x%08X, %d fragments, SlotSize=%u bytes, TotalReplicatedSize=%u bytes"
 		, Profile->SchemaId, Profile->Fragments.Num(), Profile->SlotSize, Profile->TotalReplicatedSize);
 
 	return Profile;
@@ -127,8 +127,8 @@ FMassNetFragmentFieldDesc FMassNetProfileBuilder::ScanFragment(const UScriptStru
 	{
 		Desc.Serializer = CustomSerializer;
 		Desc.TotalFieldSize = CustomSerializer->GetSlotSize();
-		UE_LOG(LogMassIrisReplication, Log
-			, TEXT("[ProfileBuilder]     Fragment '%s' uses custom serializer (slot=%u bytes, version=%s).")
+		UE_LOGF(LogMassIrisReplication, Log
+			, "[ProfileBuilder]     Fragment '%ls' uses custom serializer (slot=%u bytes, version=%ls)."
 			, *FragmentType->GetName(), Desc.TotalFieldSize, *CustomSerializer->GetVersionTag().ToString());
 
 		// Per-property INI lists do not apply to a custom-serialized fragment - its slot is opaque,
@@ -138,10 +138,10 @@ FMassNetFragmentFieldDesc FMassNetProfileBuilder::ScanFragment(const UScriptStru
 		if (Exclusions.ExcludedPropsByFragment.Contains(FragmentType->GetFName())
 			|| Exclusions.ReplicateOnceByFragment.Contains(FragmentType->GetFName()))
 		{
-			UE_LOG(LogMassIrisReplication, Warning
-				, TEXT("[ProfileBuilder]     Fragment '%s' has a custom serializer; per-property INI exclusion / "
+			UE_LOGF(LogMassIrisReplication, Warning
+				, "[ProfileBuilder]     Fragment '%ls' has a custom serializer; per-property INI exclusion / "
 					 "ReplicateOnce entries for it are ignored (the serialized slot is opaque). Use whole-fragment "
-					 "exclusion (ExcludedFragments) if you want to drop it entirely.")
+					 "exclusion (ExcludedFragments) if you want to drop it entirely."
 				, *FragmentType->GetName());
 		}
 		return Desc;
@@ -155,8 +155,8 @@ FMassNetFragmentFieldDesc FMassNetProfileBuilder::ScanFragment(const UScriptStru
 
 		if (Property->HasAllPropertyFlags(CPF_RepSkip))
 		{
-			UE_LOG(LogMassIrisReplication, Verbose
-				, TEXT("[ProfileBuilder]     Property '%s::%s' has CPF_RepSkip - excluded")
+			UE_LOGF(LogMassIrisReplication, Verbose
+				, "[ProfileBuilder]     Property '%ls::%ls' has CPF_RepSkip - excluded"
 				, *FragmentType->GetName(), *Property->GetName());
 			continue;
 		}
@@ -167,8 +167,8 @@ FMassNetFragmentFieldDesc FMassNetProfileBuilder::ScanFragment(const UScriptStru
 		// across build configurations.
 		if (Property->IsEditorOnlyProperty())
 		{
-			UE_LOG(LogMassIrisReplication, Verbose
-				, TEXT("[ProfileBuilder]     Property '%s::%s' is editor-only - excluded")
+			UE_LOGF(LogMassIrisReplication, Verbose
+				, "[ProfileBuilder]     Property '%ls::%ls' is editor-only - excluded"
 				, *FragmentType->GetName(), *Property->GetName());
 			continue;
 		}
@@ -178,8 +178,8 @@ FMassNetFragmentFieldDesc FMassNetProfileBuilder::ScanFragment(const UScriptStru
 		// same exclusions snapshot, so dropping the same property keeps the SchemaId in agreement.
 		if (Exclusions.IsPropertyExcluded(FragmentType, Property))
 		{
-			UE_LOG(LogMassIrisReplication, Verbose
-				, TEXT("[ProfileBuilder]     Property '%s::%s' excluded (INI)")
+			UE_LOGF(LogMassIrisReplication, Verbose
+				, "[ProfileBuilder]     Property '%ls::%ls' excluded (INI)"
 				, *FragmentType->GetName(), *Property->GetName());
 			continue;
 		}
@@ -191,9 +191,9 @@ FMassNetFragmentFieldDesc FMassNetProfileBuilder::ScanFragment(const UScriptStru
 		// that corrupt when binary-copied between staging buffers.
 		if (!Property->HasAllPropertyFlags(CPF_IsPlainOldData))
 		{
-			UE_LOG(LogMassIrisReplication, Warning
-				, TEXT("[ProfileBuilder]     Property '%s::%s' is NOT plain-old-data (type: %s) - excluded from replication. "
-					"Mark UPROPERTY(NotReplicated) to suppress this warning.")
+			UE_LOGF(LogMassIrisReplication, Warning
+				, "[ProfileBuilder]     Property '%ls::%ls' is NOT plain-old-data (type: %ls) - excluded from replication. "
+					"Mark UPROPERTY(NotReplicated) to suppress this warning."
 				, *FragmentType->GetName(), *Property->GetName(), *Property->GetCPPType());
 			continue;
 		}
@@ -206,10 +206,10 @@ FMassNetFragmentFieldDesc FMassNetProfileBuilder::ScanFragment(const UScriptStru
 		// a custom IMassNetFragmentSerializer for that fragment.
 		if (Property->IsA<FNameProperty>())
 		{
-			UE_LOG(LogMassIrisReplication, Warning
-				, TEXT("[ProfileBuilder]     Property '%s::%s' is an FName - excluded from replication. "
+			UE_LOGF(LogMassIrisReplication, Warning
+				, "[ProfileBuilder]     Property '%ls::%ls' is an FName - excluded from replication. "
 					"FName is a per-process name-table index that resolves to garbage after a raw copy; "
-					"provide a custom IMassNetFragmentSerializer to replicate a name.")
+					"provide a custom IMassNetFragmentSerializer to replicate a name."
 				, *FragmentType->GetName(), *Property->GetName());
 			continue;
 		}
@@ -222,16 +222,16 @@ FMassNetFragmentFieldDesc FMassNetProfileBuilder::ScanFragment(const UScriptStru
 		{
 			Desc.InitialOnlyProperties.Add(Property);
 			Desc.InitialOnlyFieldSize += static_cast<uint32>(Property->GetSize());
-			UE_LOG(LogMassIrisReplication, Verbose
-				, TEXT("[ProfileBuilder]     Property '%s::%s' size=%d - INITIAL-ONLY (ReplicateOnce, creation header)")
+			UE_LOGF(LogMassIrisReplication, Verbose
+				, "[ProfileBuilder]     Property '%ls::%ls' size=%d - INITIAL-ONLY (ReplicateOnce, creation header)"
 				, *FragmentType->GetName(), *Property->GetName(), Property->GetSize());
 		}
 		else
 		{
 			Desc.Properties.Add(Property);
 			FieldSizeAccum += static_cast<uint32>(Property->GetSize());
-			UE_LOG(LogMassIrisReplication, Verbose
-				, TEXT("[ProfileBuilder]     Property '%s::%s' size=%d - INCLUDED (POD)")
+			UE_LOGF(LogMassIrisReplication, Verbose
+				, "[ProfileBuilder]     Property '%ls::%ls' size=%d - INCLUDED (POD)"
 				, *FragmentType->GetName(), *Property->GetName(), Property->GetSize());
 		}
 	}
@@ -385,8 +385,8 @@ void FMassNetProfileBuilder::LogReplicatedFragmentSummary(
 
 	if (Desc.Serializer)
 	{
-		UE_LOG(LogMassIrisReplication, Log
-			, TEXT("[%s]   Fragment '%s': custom serializer, slot=%u bytes, version=%s")
+		UE_LOGF(LogMassIrisReplication, Log
+			, "[%ls]   Fragment '%ls': custom serializer, slot=%u bytes, version=%ls"
 			, Label
 			, *FragmentType->GetName()
 			, Desc.TotalFieldSize
@@ -428,13 +428,13 @@ void FMassNetProfileBuilder::LogReplicatedFragmentSummary(
 			, Property->GetSize());
 	}
 
-	UE_LOG(LogMassIrisReplication, Log
-		, TEXT("[%s]   Fragment '%s': %d UPROPERTY%s on the wire = { %s%s }, total %u bytes (+%u initial-only). "
-			 "Mark fields UPROPERTY(NotReplicated) to exclude (UE struct-replication convention).")
+	UE_LOGF(LogMassIrisReplication, Log
+		, "[%ls]   Fragment '%ls': %d UPROPERTY%s on the wire = { %ls%ls }, total %u bytes (+%u initial-only). "
+			 "Mark fields UPROPERTY(NotReplicated) to exclude (UE struct-replication convention)."
 		, Label
 		, *FragmentType->GetName()
 		, Desc.Properties.Num()
-		, Desc.Properties.Num() == 1 ? TEXT("") : TEXT("s")
+		, Desc.Properties.Num() == 1 ? "" : "s"
 		, *PropertyList
 		, *InitialOnlyList
 		, Desc.TotalFieldSize

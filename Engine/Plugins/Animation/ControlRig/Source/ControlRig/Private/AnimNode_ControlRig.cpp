@@ -292,8 +292,8 @@ bool FAnimNode_ControlRig::UpdateControlRigIfNeeded(const UAnimInstance* InAnimI
 
 				auto ReportErrorAndSwitchToDefaultRig = [this, InAnimInstance, InRequiredBones, RigSource](const FString& InMessage) -> bool
 				{
-					static constexpr TCHAR Format[] =  TEXT("[%s] Cannot switch to runtime rig class '%s' - reverting to default. %s");
-					UE_LOG(LogControlRig, Warning, Format, *InAnimInstance->GetPathName(), *RigSource.GetPathName(), *InMessage);
+					static constexpr ANSICHAR Format[] =  "[%ls] Cannot switch to runtime rig class '%ls' - reverting to default. %ls";
+					UE_LOGF(LogControlRig, Warning, Format, *InAnimInstance->GetPathName(), *RigSource.GetPathName(), *InMessage);
 
 					// mark the class to be known - and nullptr - indicating that it is not supported.
 					ControlRigPerClass.FindOrAdd(RigSource, nullptr);

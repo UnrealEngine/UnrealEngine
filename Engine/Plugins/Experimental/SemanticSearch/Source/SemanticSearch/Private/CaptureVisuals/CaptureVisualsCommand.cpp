@@ -55,14 +55,14 @@ void SaveCaptureResults(
 		const FString FilePath = FPaths::Combine(SaveDir, FileName);
 		if (FFileHelper::SaveArrayToFile(Results[i].Media.Data, *FilePath))
 		{
-			UE_LOG(LogSemanticSearchCapture, Display,
-				TEXT("CaptureVisuals: saved %s"), *FilePath);
+			UE_LOGF(LogSemanticSearchCapture, Display,
+				"CaptureVisuals: saved %ls", *FilePath);
 			OutFilenames.Add(FileName);
 		}
 		else
 		{
-			UE_LOG(LogSemanticSearchCapture, Warning,
-				TEXT("CaptureVisuals: failed to save %s"), *FilePath);
+			UE_LOGF(LogSemanticSearchCapture, Warning,
+				"CaptureVisuals: failed to save %ls", *FilePath);
 		}
 	}
 }
@@ -86,8 +86,8 @@ void RunCaptureOnly(
 		UObject* Asset = LoadObject<UObject>(nullptr, *ObjectPaths[AssetIdx]);
 		if (!Asset)
 		{
-			UE_LOG(LogSemanticSearchCapture, Warning,
-				TEXT("CaptureVisuals: could not load '%s' — skipping."), *ObjectPaths[AssetIdx]);
+			UE_LOGF(LogSemanticSearchCapture, Warning,
+				UTF8TEXT("CaptureVisuals: could not load '%ls' — skipping."), *ObjectPaths[AssetIdx]);
 			continue;
 		}
 
@@ -102,8 +102,8 @@ void RunCaptureOnly(
 		{
 			if (!Error.IsEmpty())
 			{
-				UE_LOG(LogSemanticSearchCapture, Warning,
-					TEXT("CaptureVisuals: %s capture failed: %s"), *AssetName, *Error);
+				UE_LOGF(LogSemanticSearchCapture, Warning,
+					"CaptureVisuals: %ls capture failed: %ls", *AssetName, *Error);
 			}
 			else
 			{
@@ -129,8 +129,8 @@ void RunCaptureOnly(
 			USkeletalMesh* PreviewMesh = Skel ? Skel->GetPreviewMesh() : nullptr;
 			if (!PreviewMesh)
 			{
-				UE_LOG(LogSemanticSearchCapture, Warning,
-					TEXT("CaptureVisuals: %s has no preview mesh — skipping."), *AssetName);
+				UE_LOGF(LogSemanticSearchCapture, Warning,
+					UTF8TEXT("CaptureVisuals: %ls has no preview mesh — skipping."), *AssetName);
 				continue;
 			}
 			OutPendingAssets->Increment();
@@ -140,8 +140,8 @@ void RunCaptureOnly(
 			{
 				if (!Error.IsEmpty())
 				{
-					UE_LOG(LogSemanticSearchCapture, Warning,
-						TEXT("CaptureVisuals: %s animation capture failed: %s"), *AssetName, *Error);
+					UE_LOGF(LogSemanticSearchCapture, Warning,
+						"CaptureVisuals: %ls animation capture failed: %ls", *AssetName, *Error);
 				}
 				else
 				{
@@ -220,13 +220,13 @@ void RunCaptureWithCaptions(
 		const FString JsonPath = FPaths::Combine(S->SaveDir, TEXT("metadata.json"));
 		if (FFileHelper::SaveStringToFile(JsonStr, *JsonPath))
 		{
-			UE_LOG(LogSemanticSearchCapture, Display,
-				TEXT("CaptureVisuals: saved %s"), *JsonPath);
+			UE_LOGF(LogSemanticSearchCapture, Display,
+				"CaptureVisuals: saved %ls", *JsonPath);
 		}
 		else
 		{
-			UE_LOG(LogSemanticSearchCapture, Warning,
-				TEXT("CaptureVisuals: failed to write %s (disk full, path too long, or permission denied)"),
+			UE_LOGF(LogSemanticSearchCapture, Warning,
+				"CaptureVisuals: failed to write %ls (disk full, path too long, or permission denied)",
 				*JsonPath);
 		}
 	};
@@ -260,16 +260,16 @@ void RunCaptureWithCaptions(
 			{
 				if (!CaptionResponse.ErrorMessage.IsEmpty())
 				{
-					UE_LOG(LogSemanticSearchCapture, Warning,
-						TEXT("CaptureVisuals: %s caption failed: %s"),
+					UE_LOGF(LogSemanticSearchCapture, Warning,
+						"CaptureVisuals: %ls caption failed: %ls",
 						*S->AssetName, *CaptionResponse.ErrorMessage);
 					SaveMetadataJson(S, {}, {}, {}, {});
 					OnDone();
 					return;
 				}
 
-				UE_LOG(LogSemanticSearchCapture, Display,
-					TEXT("CaptureVisuals: %s caption: %s"),
+				UE_LOGF(LogSemanticSearchCapture, Display,
+					"CaptureVisuals: %ls caption: %ls",
 					*S->AssetName, *CaptionResponse.Caption);
 
 				FString Caption          = MoveTemp(CaptionResponse.Caption);
@@ -283,16 +283,16 @@ void RunCaptureWithCaptions(
 					{
 						if (!EmbeddingResponse.ErrorMessage.IsEmpty())
 						{
-							UE_LOG(LogSemanticSearchCapture, Warning,
-								TEXT("CaptureVisuals: %s embedding failed: %s"),
+							UE_LOGF(LogSemanticSearchCapture, Warning,
+								"CaptureVisuals: %ls embedding failed: %ls",
 								*S->AssetName, *EmbeddingResponse.ErrorMessage);
 							SaveMetadataJson(S, Caption, Keywords, {}, {});
 							OnDone();
 							return;
 						}
 
-						UE_LOG(LogSemanticSearchCapture, Display,
-							TEXT("CaptureVisuals: %s embedding %d dims, model=%s"),
+						UE_LOGF(LogSemanticSearchCapture, Display,
+							"CaptureVisuals: %ls embedding %d dims, model=%ls",
 							*S->AssetName,
 							EmbeddingResponse.Embedding.Num(),
 							*EmbeddingResponse.ModelVersion);
@@ -311,8 +311,8 @@ void RunCaptureWithCaptions(
 		UObject* Asset = LoadObject<UObject>(nullptr, *ObjectPaths[AssetIdx]);
 		if (!Asset)
 		{
-			UE_LOG(LogSemanticSearchCapture, Warning,
-				TEXT("CaptureVisuals: could not load '%s' — skipping."),
+			UE_LOGF(LogSemanticSearchCapture, Warning,
+				UTF8TEXT("CaptureVisuals: could not load '%ls' — skipping."),
 				*ObjectPaths[AssetIdx]);
 			continue;
 		}
@@ -355,8 +355,8 @@ void RunCaptureWithCaptions(
 				}
 				else
 				{
-					UE_LOG(LogSemanticSearchCapture, Verbose,
-						TEXT("CaptureVisuals: %s package thumbnail unavailable: %s"),
+					UE_LOGF(LogSemanticSearchCapture, Verbose,
+						"CaptureVisuals: %ls package thumbnail unavailable: %ls",
 						*AssetName, *PkgError);
 				}
 			}
@@ -370,8 +370,8 @@ void RunCaptureWithCaptions(
 				{
 					if (!InError.IsEmpty())
 					{
-						UE_LOG(LogSemanticSearchCapture, Warning,
-							TEXT("CaptureVisuals: %s rendered thumbnail failed: %s"),
+						UE_LOGF(LogSemanticSearchCapture, Warning,
+							"CaptureVisuals: %ls rendered thumbnail failed: %ls",
 							*S->AssetName, *InError);
 						// Even when both the rendered thumbnail failed AND there is no
 						// package thumbnail fallback, still drive RunCaptionChain with
@@ -420,8 +420,8 @@ void RunCaptureWithCaptions(
 			AnimPreviewMesh = Skel ? Skel->GetPreviewMesh() : nullptr;
 			if (!AnimPreviewMesh)
 			{
-				UE_LOG(LogSemanticSearchCapture, Warning,
-					TEXT("CaptureVisuals: %s skeleton has no preview mesh — animation capture skipped."),
+				UE_LOGF(LogSemanticSearchCapture, Warning,
+					UTF8TEXT("CaptureVisuals: %ls skeleton has no preview mesh — animation capture skipped."),
 					*AssetName);
 			}
 		}
@@ -444,8 +444,8 @@ void RunCaptureWithCaptions(
 
 				if (!OrbitAsset || (bIsAnimation && !AnimMesh))
 				{
-					UE_LOG(LogSemanticSearchCapture, Warning,
-						TEXT("CaptureVisuals: orbit/anim asset GC'd before chain start — skipping."));
+					UE_LOGF(LogSemanticSearchCapture, Warning,
+						UTF8TEXT("CaptureVisuals: orbit/anim asset GC'd before chain start — skipping."));
 					OutPendingAssets->Decrement();
 					return;
 				}
@@ -462,8 +462,8 @@ void RunCaptureWithCaptions(
 				{
 					if (!InError.IsEmpty())
 					{
-						UE_LOG(LogSemanticSearchCapture, Warning,
-							TEXT("CaptureVisuals: %s orbit failed: %s"),
+						UE_LOGF(LogSemanticSearchCapture, Warning,
+							"CaptureVisuals: %ls orbit failed: %ls",
 							*S->AssetName, *InError);
 						OutPendingAssets->Decrement();
 						return;
@@ -511,8 +511,8 @@ void RunCaptureWithCaptions(
 
 			if (!bThumbOk)
 			{
-				UE_LOG(LogSemanticSearchCapture, Warning,
-					TEXT("CaptureVisuals: %s package thumbnail unavailable: %s"),
+				UE_LOGF(LogSemanticSearchCapture, Warning,
+					"CaptureVisuals: %ls package thumbnail unavailable: %ls",
 					*S->AssetName, ThumbError.IsEmpty() ? TEXT("No thumbnail available") : *ThumbError);
 				// No package thumbnail, but still run the orbit/anim chain.
 				if (StartOrbit)
@@ -629,8 +629,8 @@ static FAutoConsoleCommand GRunCaptureCmd(
 					}
 					else
 					{
-						UE_LOG(LogSemanticSearchCapture, Warning,
-							TEXT("CaptureVisuals: --Assets entry '%s' not found in AssetRegistry."), *Path);
+						UE_LOGF(LogSemanticSearchCapture, Warning,
+							"CaptureVisuals: --Assets entry '%ls' not found in AssetRegistry.", *Path);
 					}
 				}
 			}
@@ -641,8 +641,8 @@ static FAutoConsoleCommand GRunCaptureCmd(
 			}
 			if (SelectedAssets.IsEmpty())
 			{
-				UE_LOG(LogSemanticSearchCapture, Warning,
-					TEXT("CaptureVisuals: no assets selected (Content Browser empty and no --Assets= flag)."));
+				UE_LOGF(LogSemanticSearchCapture, Warning,
+					"CaptureVisuals: no assets selected (Content Browser empty and no --Assets= flag).");
 				return;
 			}
 
@@ -658,19 +658,19 @@ static FAutoConsoleCommand GRunCaptureCmd(
 				IFileManager::Get().MakeDirectory(*FPaths::GetPath(AssetListPath), /*Tree=*/true);
 				if (!FFileHelper::SaveStringToFile(FString::Join(Lines, TEXT("\n")), *AssetListPath))
 				{
-					UE_LOG(LogSemanticSearchCapture, Error,
-						TEXT("CaptureVisuals: failed to write asset list to %s"), *AssetListPath);
+					UE_LOGF(LogSemanticSearchCapture, Error,
+						"CaptureVisuals: failed to write asset list to %ls", *AssetListPath);
 					return;
 				}
-				UE_LOG(LogSemanticSearchCapture, Display,
-					TEXT("CaptureVisuals: wrote %d asset(s) to %s"), Lines.Num(), *AssetListPath);
+				UE_LOGF(LogSemanticSearchCapture, Display,
+					"CaptureVisuals: wrote %d asset(s) to %ls", Lines.Num(), *AssetListPath);
 
 				FString ExePath = FPlatformProcess::ExecutablePath();
 				ExePath.ReplaceInline(TEXT("UnrealEditor"), TEXT("UnrealEditor-Cmd"), ESearchCase::CaseSensitive);
 				if (!FPaths::FileExists(ExePath))
 				{
-					UE_LOG(LogSemanticSearchCapture, Warning,
-						TEXT("CaptureVisuals: UnrealEditor-Cmd not found at %s, using current executable."), *ExePath);
+					UE_LOGF(LogSemanticSearchCapture, Warning,
+						"CaptureVisuals: UnrealEditor-Cmd not found at %ls, using current executable.", *ExePath);
 					ExePath = FPlatformProcess::ExecutablePath();
 				}
 
@@ -679,8 +679,8 @@ static FAutoConsoleCommand GRunCaptureCmd(
 
 				const FString Timestamp = FDateTime::Now().ToString(TEXT("%Y-%m-%d_%H-%M-%S"));
 				const FString OutputDir = FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("SemanticSearchCapture"), Timestamp);
-				UE_LOG(LogSemanticSearchCapture, Display,
-					TEXT("CaptureVisuals: images will be stored in %s"), *OutputDir);
+				UE_LOGF(LogSemanticSearchCapture, Display,
+					"CaptureVisuals: images will be stored in %ls", *OutputDir);
 
 				FString ExtraCmds;
 				if (const IConsoleVariable* CV = IConsoleManager::Get().FindConsoleVariable(TEXT("SemanticSearch.CaptureVisuals.Debug")))
@@ -696,8 +696,8 @@ static FAutoConsoleCommand GRunCaptureCmd(
 					TEXT("\"%s\" -run=SemanticSearchCapture -AssetList=\"%s\"%s%s -OrbitNumShots=%d -Timestamp=%s -AllowCommandletRendering -stdout -fullstdoutlogoutput%s"),
 					*ProjectPath, *AbsAssetListPath, *CaptionFlag, *ThumbnailFlag, OrbitNumShots, *Timestamp, *ExtraCmds);
 
-				UE_LOG(LogSemanticSearchCapture, Display,
-					TEXT("CaptureVisuals: launching %s %s"), *ExePath, *CmdArgs);
+				UE_LOGF(LogSemanticSearchCapture, Display,
+					"CaptureVisuals: launching %ls %ls", *ExePath, *CmdArgs);
 
 				uint32 ProcessID = 0;
 				FProcHandle Handle = FPlatformProcess::CreateProc(
@@ -707,14 +707,14 @@ static FAutoConsoleCommand GRunCaptureCmd(
 
 				if (Handle.IsValid())
 				{
-					UE_LOG(LogSemanticSearchCapture, Display,
-						TEXT("CaptureVisuals: commandlet started (PID=%u)."), ProcessID);
+					UE_LOGF(LogSemanticSearchCapture, Display,
+						"CaptureVisuals: commandlet started (PID=%u).", ProcessID);
 					FPlatformProcess::CloseProc(Handle);
 				}
 				else
 				{
-					UE_LOG(LogSemanticSearchCapture, Error,
-						TEXT("CaptureVisuals: failed to launch commandlet. Run manually:\n  %s %s"),
+					UE_LOGF(LogSemanticSearchCapture, Error,
+						"CaptureVisuals: failed to launch commandlet. Run manually:\n  %ls %ls",
 						*ExePath, *CmdArgs);
 				}
 				return;
@@ -730,8 +730,8 @@ static FAutoConsoleCommand GRunCaptureCmd(
 				FPaths::ProjectSavedDir(), TEXT("SemanticSearchCapture"), Timestamp);
 			IFileManager::Get().MakeDirectory(*BaseDir, /*Tree=*/true);
 
-			UE_LOG(LogSemanticSearchCapture, Display,
-				TEXT("CaptureVisuals: saving results to %s"), *BaseDir);
+			UE_LOGF(LogSemanticSearchCapture, Display,
+				"CaptureVisuals: saving results to %ls", *BaseDir);
 
 			TSharedRef<FThreadSafeCounter> Ignored = MakeShared<FThreadSafeCounter>();
 			if (bWithCaption)
@@ -740,8 +740,8 @@ static FAutoConsoleCommand GRunCaptureCmd(
 					UE::SemanticSearch::ISemanticSearchModule::Get().GetEmbeddingProvider();
 				if (!Provider.IsValid())
 				{
-					UE_LOG(LogSemanticSearchCapture, Warning,
-						TEXT("CaptureVisuals: no embedding provider — caption and embedding will be skipped."));
+					UE_LOGF(LogSemanticSearchCapture, Warning,
+						UTF8TEXT("CaptureVisuals: no embedding provider — caption and embedding will be skipped."));
 				}
 				RunCaptureWithCaptions(ObjectPaths, BaseDir, Provider, Ignored, OrbitNumShots, bOnlyThumbnail);
 			}

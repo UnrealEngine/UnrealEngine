@@ -96,8 +96,8 @@ void FOpenXRRenderModelModule::EnsureParentMaterialLoaded()
 	UMaterialInterface* Loaded = LoadObject<UMaterialInterface>(nullptr, Path);
 	if (Loaded == nullptr)
 	{
-		UE_LOG(LogOpenXRRenderModel, Warning,
-			TEXT("Failed to load parent PBR material at %s — meshes will fall back to the engine default material."), Path);
+		UE_LOGF(LogOpenXRRenderModel, Warning,
+			UTF8TEXT("Failed to load parent PBR material at %ls — meshes will fall back to the engine default material."), Path);
 		return;
 	}
 	ParentPbrMaterial = Loaded;
@@ -128,7 +128,7 @@ void FOpenXRRenderModelModule::ResolveAllPfns(XrInstance InInstance)
 	#define RESOLVE_PFN(Name) \
 		do { \
 			const XrResult R = xrGetInstanceProcAddr(InInstance, #Name, (PFN_xrVoidFunction*)&Pfns.Name); \
-			if (XR_FAILED(R) || !Pfns.Name) { UE_LOG(LogOpenXRRenderModel, Verbose, TEXT("PFN missing: %s"), TEXT(#Name)); } \
+			if (XR_FAILED(R) || !Pfns.Name) { UE_LOGF(LogOpenXRRenderModel, Verbose, "PFN missing: %s", #Name); } \
 		} while(0)
 
 	RESOLVE_PFN(xrCreateRenderModelEXT);
@@ -171,17 +171,17 @@ void FOpenXRRenderModelModule::PostCreateInstance(XrInstance InInstance)
 	}
 	if (!bRenderModel || !bInteractionRenderModel)
 	{
-		UE_LOG(LogOpenXRRenderModel, Display,
-			TEXT("Render-model plugin disabled. render_model=%s interaction_render_model=%s"),
-			bRenderModel ? TEXT("yes") : TEXT("no"),
-			bInteractionRenderModel ? TEXT("yes") : TEXT("no"));
+		UE_LOGF(LogOpenXRRenderModel, Display,
+			"Render-model plugin disabled. render_model=%s interaction_render_model=%s",
+			bRenderModel ? "yes" : "no",
+			bInteractionRenderModel ? "yes" : "no");
 		return;
 	}
 
 	ResolveAllPfns(InInstance);
 	if (!Pfns.AllResolved())
 	{
-		UE_LOG(LogOpenXRRenderModel, Display, TEXT("Render-model plugin disabled - at least one PFN failed to resolve."));
+		UE_LOGF(LogOpenXRRenderModel, Display, "Render-model plugin disabled - at least one PFN failed to resolve.");
 		return;
 	}
 
@@ -451,12 +451,12 @@ UPrimitiveComponent* FOpenXRRenderModelModule::CreateControllerModelComponent(
 		// otherwise compose two unrelated controller frames into the offset.
 		if (bSourceMapsToHand && SourceHand != TargetHand)
 		{
-			UE_LOG(LogOpenXRRenderModel, Warning,
-				TEXT("MC '%s' MotionSource '%s' maps to %s hand but device is %s — bake aborted."),
+			UE_LOGF(LogOpenXRRenderModel, Warning,
+				UTF8TEXT("MC '%ls' MotionSource '%ls' maps to %s hand but device is %s — bake aborted."),
 				TargetMC ? *TargetMC->GetName() : TEXT("<none>"),
 				*TargetMotionSource.ToString(),
-				SourceHand   == EControllerHand::Left ? TEXT("Left") : TEXT("Right"),
-				TargetHand   == EControllerHand::Left ? TEXT("Left") : TEXT("Right"));
+				SourceHand   == EControllerHand::Left ? "Left" : "Right",
+				TargetHand   == EControllerHand::Left ? "Left" : "Right");
 		}
 		else if (QueryMotionSourcePose(TargetMotionSource, WorldToMeters, MCInTracking_Ue))
 		{
@@ -505,11 +505,11 @@ UPrimitiveComponent* FOpenXRRenderModelModule::CreateControllerModelComponent(
 		DestroyAssetHandles(Assets);
 		if (AlreadyBroadcastForKey.Contains(Key))
 		{
-			UE_LOG(LogOpenXRRenderModel, Warning,
-				TEXT("Render model for dev=%llx still can't resolve offsets after device became tracked (MC='%s', poseValid=%s). Giving up — check the Owner has a UMotionControllerComponent for this hand with a MotionSource OpenXR understands."),
+			UE_LOGF(LogOpenXRRenderModel, Warning,
+				UTF8TEXT("Render model for dev=%llx still can't resolve offsets after device became tracked (MC='%ls', poseValid=%s). Giving up — check the Owner has a UMotionControllerComponent for this hand with a MotionSource OpenXR understands."),
 				uint64(DevicePath),
 				TargetMC ? *TargetMC->GetName() : TEXT("<none>"),
-				bHaveMCPose ? TEXT("yes") : TEXT("no"));
+				bHaveMCPose ? "yes" : "no");
 		}
 		else
 		{
@@ -543,8 +543,8 @@ UPrimitiveComponent* FOpenXRRenderModelModule::CreateControllerModelComponent(
 		const int32 Count = FMath::Min(SMs.Num(), MaterialDescs.Num());
 		if (SMs.Num() != MaterialDescs.Num())
 		{
-			UE_LOG(LogOpenXRRenderModel, Warning,
-				TEXT("Material descriptor count (%d) != StaticMaterials slot count (%d) for '%s'. Binding the first %d slots only."),
+			UE_LOGF(LogOpenXRRenderModel, Warning,
+				"Material descriptor count (%d) != StaticMaterials slot count (%d) for '%ls'. Binding the first %d slots only.",
 				MaterialDescs.Num(), SMs.Num(), *CompositeDebugName, Count);
 		}
 		for (int32 i = 0; i < Count; ++i)
@@ -576,8 +576,8 @@ UPrimitiveComponent* FOpenXRRenderModelModule::CreateControllerModelComponent(
 						TArray64<uint8> RawBgra;
 						if (!DecodeImageBytesToBgra(BytesCopy, W, H, RawBgra))
 						{
-							UE_LOG(LogOpenXRRenderModel, Warning,
-								TEXT("Base-color decode failed for slot '%s'"), *SlotNameCopy);
+							UE_LOGF(LogOpenXRRenderModel, Warning,
+								"Base-color decode failed for slot '%ls'", *SlotNameCopy);
 							return;
 						}
 						AsyncTask(ENamedThreads::GameThread,

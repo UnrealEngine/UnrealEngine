@@ -1197,24 +1197,24 @@ void UCookOnTheFlyServer::EvaluateGarbageCollectionResults(bool bWasDueToOOM, bo
 	}
 	else if (DisplayLevel == EDisplayLevel::Simple)
 	{
-		UE_LOG(LogCook, Display, TEXT("%s\n")
-			TEXT("\tType: %s\n")
-			TEXT("\tDuration: %.3fs\n")
-			TEXT("\tNumObjects:\n")
-			TEXT("\t\tCapacity:         %10lld\n")
-			TEXT("\t\tBefore GC:        %10lld\n")
-			TEXT("\t\tAfter GC:         %10lld\n")
-			TEXT("\t\tFreed by GC:      %10.1f%%\n")
-			TEXT("\tNumPackages:\n")
-			TEXT("\t\tBefore GC:        %10lld\n")
-			TEXT("\t\tAfter GC:         %10lld\n")
-			TEXT("\t\tFreed by GC:      %10.1f%%\n")
-			TEXT("\tVirtual Memory:\n")
-			TEXT("\t\tBefore GC:        %10" INT64_FMT " MB\n")
-			TEXT("\t\tAfter GC:         %10" INT64_FMT " MB\n")
-			TEXT("\t\tFreed by GC:      %10.1f%%"),
+		UE_LOGF(LogCook, Display, "%ls\n"
+			"\tType: %s\n"
+			"\tDuration: %.3fs\n"
+			"\tNumObjects:\n"
+			"\t\tCapacity:         %10lld\n"
+			"\t\tBefore GC:        %10lld\n"
+			"\t\tAfter GC:         %10lld\n"
+			"\t\tFreed by GC:      %10.1f%%\n"
+			"\tNumPackages:\n"
+			"\t\tBefore GC:        %10lld\n"
+			"\t\tAfter GC:         %10lld\n"
+			"\t\tFreed by GC:      %10.1f%%\n"
+			"\tVirtual Memory:\n"
+			"\t\tBefore GC:        %10" INT64_FMT " MB\n"
+			"\t\tAfter GC:         %10" INT64_FMT " MB\n"
+			"\t\tFreed by GC:      %10.1f%%",
 			*HeaderMessage,
-			(bWasSoftGC ? TEXT("Soft") : (bWasPartialGC ? TEXT("Partial") : TEXT("Full"))),
+			(bWasSoftGC ? "Soft" : (bWasPartialGC ? "Partial" : "Full")),
 			GCDurationSeconds,
 			NumObjectsCapacity, (int64)NumObjectsBeforeGC, (int64)NumObjectsAfterGC,
 			100.f * ((float)NumObjectsFreed)/NumObjectsBeforeGC,
@@ -1233,31 +1233,31 @@ void UCookOnTheFlyServer::EvaluateGarbageCollectionResults(bool bWasDueToOOM, bo
 			"\tDuration: %.3fs",
 			(bWasSoftGC ? TEXT("Soft") : (bWasPartialGC ? TEXT("Partial") : TEXT("Full"))),
 			GCDurationSeconds);
-		UE_LOG(LogCook, Display, TEXT("\tMemoryAnalysis: NumObjects:\n")
-			TEXT("\t\tCapacity:         %10" INT64_FMT "\n")
-			TEXT("\t\tProcess Min:      %10" INT64_FMT "\n")
-			TEXT("\t\tProcess Max:      %10" INT64_FMT "\n")
-			TEXT("\t\tBefore GC:        %10" INT64_FMT "\n")
-			TEXT("\t\tAfter GC:         %10" INT64_FMT "\n")
-			TEXT("\t\tFreed by GC:      %10.1f%%"),
+		UE_LOGF(LogCook, Display, "\tMemoryAnalysis: NumObjects:\n"
+			"\t\tCapacity:         %10" INT64_FMT "\n"
+			"\t\tProcess Min:      %10" INT64_FMT "\n"
+			"\t\tProcess Max:      %10" INT64_FMT "\n"
+			"\t\tBefore GC:        %10" INT64_FMT "\n"
+			"\t\tAfter GC:         %10" INT64_FMT "\n"
+			"\t\tFreed by GC:      %10.1f%%",
 			NumObjectsCapacity, NumObjectsMin, NumObjectsMax,
 			(int64)NumObjectsBeforeGC, (int64)NumObjectsAfterGC,
 			100.f * ((float)NumObjectsFreed)/NumObjectsBeforeGC);
-		UE_LOG(LogCook, Display, TEXT("\tMemoryAnalysis: NumPackages:\n")
-			TEXT("\t\tProcess Min:      %10" INT64_FMT "\n")
-			TEXT("\t\tProcess Max:      %10" INT64_FMT "\n")
-			TEXT("\t\tBefore GC:        %10" INT64_FMT "\n")
-			TEXT("\t\tAfter GC:         %10" INT64_FMT "\n")
-			TEXT("\t\tFreed by GC:      %10.1f%%"),
+		UE_LOGF(LogCook, Display, "\tMemoryAnalysis: NumPackages:\n"
+			"\t\tProcess Min:      %10" INT64_FMT "\n"
+			"\t\tProcess Max:      %10" INT64_FMT "\n"
+			"\t\tBefore GC:        %10" INT64_FMT "\n"
+			"\t\tAfter GC:         %10" INT64_FMT "\n"
+			"\t\tFreed by GC:      %10.1f%%",
 			NumPackagesMin, NumPackagesMax,
 			(int64)NumPackagesBeforeGC, (int64)NumPackagesAfterGC,
 			100.f * ((float)NumPackagesFreed)/NumPackagesBeforeGC);
-		UE_LOG(LogCook, Display, TEXT("\tMemoryAnalysis: Virtual Memory:\n")
-			TEXT("\t\tProcess Min:      %10" INT64_FMT " MB\n")
-			TEXT("\t\tProcess Max:      %10" INT64_FMT " MB\n")
-			TEXT("\t\tBefore GC:        %10" INT64_FMT " MB\n")
-			TEXT("\t\tAfter GC:         %10" INT64_FMT " MB\n")
-			TEXT("\t\tFreed by GC:      %10.1f%%"),
+		UE_LOGF(LogCook, Display, "\tMemoryAnalysis: Virtual Memory:\n"
+			"\t\tProcess Min:      %10" INT64_FMT " MB\n"
+			"\t\tProcess Max:      %10" INT64_FMT " MB\n"
+			"\t\tBefore GC:        %10" INT64_FMT " MB\n"
+			"\t\tAfter GC:         %10" INT64_FMT " MB\n"
+			"\t\tFreed by GC:      %10.1f%%",
 			VirtualMemMin / BytesPerMeg, VirtualMemMax / BytesPerMeg,
 			VirtualMemBeforeGC / BytesPerMeg, VirtualMemAfterGC / BytesPerMeg,
 			100.f * ((float)VirtualMemFreed)/VirtualMemBeforeGC);

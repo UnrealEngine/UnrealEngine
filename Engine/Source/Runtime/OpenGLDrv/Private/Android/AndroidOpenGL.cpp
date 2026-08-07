@@ -538,8 +538,8 @@ void FPlatformOpenGLDevice::LoadEXT()
 	UE_LOGF(LogRHI, Log, "Extension %ls %ls", TEXT("eglGetFrameTimestampsSupportedANDROID"), eglGetFrameTimestampsSupportedANDROID_p ? Present : NotAvailable);
 
 	UE_LOGF(LogRHI, Log, "Extension %ls %ls", TEXT("eglGetNativeClientBufferANDROID"), eglGetNativeClientBufferANDROID_p ? Present : NotAvailable);
-	UE_LOG(LogRHI, Log, TEXT("Extension %s %s"), TEXT("eglCreateImageKHR"), eglCreateImageKHR_p ? Present : NotAvailable);
-	UE_LOG(LogRHI, Log, TEXT("Extension %s %s"), TEXT("eglCreateImageKHR"), eglCreateImageKHR_p ? Present : NotAvailable);
+	UE_LOGF(LogRHI, Log, "Extension %s %ls", "eglCreateImageKHR", eglCreateImageKHR_p ? Present : NotAvailable);
+	UE_LOGF(LogRHI, Log, "Extension %s %ls", "eglCreateImageKHR", eglCreateImageKHR_p ? Present : NotAvailable);
 	UE_LOGF(LogRHI, Log, "Extension %ls %ls", TEXT("glEGLImageTargetTexture2DOES"), glEGLImageTargetTexture2DOES_p ? Present : NotAvailable);
 
 	glDebugMessageControlKHR = (PFNGLDEBUGMESSAGECONTROLKHRPROC)((void*)eglGetProcAddress("glDebugMessageControlKHR"));
@@ -763,7 +763,7 @@ void FAndroidOpenGL::ProcessExtensions(const FString& ExtensionsString)
 	if (bIsPoverVRBased)
 	{
 		bHasHardwareHiddenSurfaceRemoval = true;
-		UE_LOG(LogRHI, Log, TEXT("Enabling support for Hidden Surface Removal on PowerVR"));
+		UE_LOGF(LogRHI, Log, "Enabling support for Hidden Surface Removal on PowerVR");
 	}
 
 	if (bIsAdrenoBased)

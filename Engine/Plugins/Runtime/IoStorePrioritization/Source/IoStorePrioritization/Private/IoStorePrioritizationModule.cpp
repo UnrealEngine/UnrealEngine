@@ -81,10 +81,10 @@ void FIoStorePrioritizationModule::StartupModule()
 	}
 	else
 	{
-		UE_LOG(LogIoStorePrioritization, Log,
-			TEXT("IoStorePrioritization dormant: [ConsoleVariables] IoStore.PrioritizationEnabled=0 in ")
-			TEXT("GEngineIni (or unset; C++ default is 0). Console-set `IoStore.PrioritizationEnabled 1` ")
-			TEXT("at runtime to lazily activate."));
+		UE_LOGF(LogIoStorePrioritization, Log,
+			"IoStorePrioritization dormant: [ConsoleVariables] IoStore.PrioritizationEnabled=0 in "
+			"GEngineIni (or unset; C++ default is 0). Console-set `IoStore.PrioritizationEnabled 1` "
+			"at runtime to lazily activate.");
 	}
 }
 
@@ -120,11 +120,11 @@ void FIoStorePrioritizationModule::OnEnabledCVarChanged(IConsoleVariable* Var)
 
 	if (bWantEnabled && !PrioritizationSystem)
 	{
-		UE_LOG(LogIoStorePrioritization, Display,
-			TEXT("IoStore.PrioritizationEnabled 0→1: lazily activating the prioritization plugin. ")
-			TEXT("In-flight HTTP requests will not be re-prioritized — they keep whatever priority ")
-			TEXT("they were issued with — but newly-issued requests and streaming-hook registrations ")
-			TEXT("will flow through the prioritizer normally."));
+		UE_LOGF(LogIoStorePrioritization, Display,
+			UTF8TEXT("IoStore.PrioritizationEnabled 0→1: lazily activating the prioritization plugin. ")
+			UTF8TEXT("In-flight HTTP requests will not be re-prioritized — they keep whatever priority ")
+			UTF8TEXT("they were issued with — but newly-issued requests and streaming-hook registrations ")
+			UTF8TEXT("will flow through the prioritizer normally."));
 		Activate();
 	}
 	else if (!bWantEnabled && PrioritizationSystem)
@@ -136,10 +136,10 @@ void FIoStorePrioritizationModule::OnEnabledCVarChanged(IConsoleVariable* Var)
 		// would crash on a stale pointer. A safe tear-down needs the sink
 		// global converted to a TSharedPtr (the same fix HttpIoDispatcher
 		// already applied to its prioritizer global). Until then: refuse.
-		UE_LOG(LogIoStorePrioritization, Warning,
-			TEXT("IoStore.PrioritizationEnabled 1→0 at runtime is not supported — the system stays ")
-			TEXT("active for the lifetime of the process. Restart with IoStore.PrioritizationEnabled=0 ")
-			TEXT("in platform/project config to disable. CVar value will read 0 but the system is active."));
+		UE_LOGF(LogIoStorePrioritization, Warning,
+			UTF8TEXT("IoStore.PrioritizationEnabled 1→0 at runtime is not supported — the system stays ")
+			UTF8TEXT("active for the lifetime of the process. Restart with IoStore.PrioritizationEnabled=0 ")
+			UTF8TEXT("in platform/project config to disable. CVar value will read 0 but the system is active."));
 	}
 }
 

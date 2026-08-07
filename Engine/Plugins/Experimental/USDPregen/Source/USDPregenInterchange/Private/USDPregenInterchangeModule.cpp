@@ -383,7 +383,7 @@ namespace UE::USDPregenInterchange::Private
 		UE::FSdfLayer SessionLayer = Stage.GetSessionLayer();
 		if (!SessionLayer)
 		{
-			UE_LOG(LogUSDPregenInterchange, Error, TEXT("Stage has no session layer; cannot apply permutation overlay '%s'"), *PermutationLayerPath);
+			UE_LOGF(LogUSDPregenInterchange, Error, "Stage has no session layer; cannot apply permutation overlay '%ls'", *PermutationLayerPath);
 			return false;
 		}
 
@@ -473,7 +473,7 @@ void FUSDPregenInterchangeModule::ImportFile(
 	const FString& FilePath = ImportOptions.SourceFilePath;
 	if (FilePath.IsEmpty())
 	{
-		UE_LOG(LogUSDPregenInterchange, Error, TEXT("Pregen import has no source file path"));
+		UE_LOGF(LogUSDPregenInterchange, Error, "Pregen import has no source file path");
 
 		NotifyFailedImport();
 
@@ -482,7 +482,7 @@ void FUSDPregenInterchangeModule::ImportFile(
 
 	if (!ImportOptions.Title.IsEmpty())
 	{
-		UE_LOG(LogUSDPregenInterchange, Log, TEXT("Pregen import: %s (%s)"), *ImportOptions.Title, *FilePath);
+		UE_LOGF(LogUSDPregenInterchange, Log, "Pregen import: %ls (%ls)", *ImportOptions.Title, *FilePath);
 	}
 
 	const TArray<UE::FUsdStage> StagesBeforeOpen = UnrealUSDWrapper::GetAllStagesFromCache();
@@ -493,7 +493,7 @@ void FUSDPregenInterchangeModule::ImportFile(
 	UE::FUsdStage EntryStage = UnrealUSDWrapper::OpenStage(*FilePath, InitialLoadSet, bUseStageCache, bForceReloadLayersFromDisk);
 	if (!EntryStage)
 	{
-		UE_LOG(LogUSDPregenInterchange, Error, TEXT("Failed to open USD stage: %s"), *FilePath);
+		UE_LOGF(LogUSDPregenInterchange, Error, "Failed to open USD stage: %ls", *FilePath);
 
 		NotifyFailedImport();
 
@@ -505,10 +505,10 @@ void FUSDPregenInterchangeModule::ImportFile(
 	// this without breaking that other consumer, so just warn and continue.
 	if (StagesBeforeOpen.Contains(EntryStage))
 	{
-		UE_LOG(
+		UE_LOGF(
 			LogUSDPregenInterchange,
 			Warning,
-			TEXT("Pregen import: stage for '%s' was already opened in the USD utils stage cache, and may be affected as the layers were reloaded from disk."),
+			"Pregen import: stage for '%ls' was already opened in the USD utils stage cache, and may be affected as the layers were reloaded from disk.",
 			*FilePath
 		);
 	}
@@ -524,7 +524,7 @@ void FUSDPregenInterchangeModule::ImportFile(
 	UE::UsdPregen::FStoragePlugin Storage = UE::UsdPregen::FStoragePluginRegistry::GetInstance().Create(StorageOptions);
 	if (!Storage.IsValid())
 	{
-		UE_LOG(LogUSDPregenInterchange, Error, TEXT("Failed to create storage plugin: %s"), *StorageOptions.StoragePluginName);
+		UE_LOGF(LogUSDPregenInterchange, Error, "Failed to create storage plugin: %ls", *StorageOptions.StoragePluginName);
 
 		NotifyFailedImport();
 
@@ -534,7 +534,7 @@ void FUSDPregenInterchangeModule::ImportFile(
 	TSharedRef<FScopedStorageInit> ScopedStorage = MakeShared<FScopedStorageInit>(MoveTemp(Storage));
 	if (!ScopedStorage->Initialize())
 	{
-		UE_LOG(LogUSDPregenInterchange, Error, TEXT("Failed to initialize storage plugin: %s"), *StorageOptions.StoragePluginName);
+		UE_LOGF(LogUSDPregenInterchange, Error, "Failed to initialize storage plugin: %ls", *StorageOptions.StoragePluginName);
 
 		NotifyFailedImport();
 
@@ -555,7 +555,7 @@ void FUSDPregenInterchangeModule::ImportFile(
 	UInterchangeManager& InterchangeManager = UInterchangeManager::GetInterchangeManager();
 	if (!InterchangeManager.CanTranslateSourceData(SourceData))
 	{
-		UE_LOG(LogUSDPregenInterchange, Error, TEXT("Interchange cannot translate source data: %s"), *FilePath);
+		UE_LOGF(LogUSDPregenInterchange, Error, "Interchange cannot translate source data: %ls", *FilePath);
 
 		NotifyFailedImport();
 
@@ -630,10 +630,10 @@ void FUSDPregenInterchangeModule::ImportFile(
 			FString PrimPath = GetPrimPathFromAsset(Asset);
 			if (PrimPath.IsEmpty())
 			{
-				UE_LOG(
+				UE_LOGF(
 					LogUSDPregenInterchange,
 					Warning,
-					TEXT("Pregen: Could not determine prim path for imported asset '%s'"),
+					"Pregen: Could not determine prim path for imported asset '%ls'",
 					*Asset->GetPathName()
 				);
 				return;
@@ -697,10 +697,10 @@ void FUSDPregenInterchangeModule::ImportFile(
 				if (!TargetData)
 				{
 					AccumulatedManifests->Remove(TargetUidStr);
-					UE_LOG(
+					UE_LOGF(
 						LogUSDPregenInterchange,
 						Warning,
-						TEXT("Pregen: No target data available from traversal for target '%s' - skipping product '%s'"),
+						"Pregen: No target data available from traversal for target '%ls' - skipping product '%ls'",
 						*TargetUidStr,
 						*Asset->GetPathName()
 					);
@@ -725,10 +725,10 @@ void FUSDPregenInterchangeModule::ImportFile(
 			NewProduct.UsdPrimType = UsdPrimType;
 			Manifest.AddProduct(NewProduct);
 
-			UE_LOG(
+			UE_LOGF(
 				LogUSDPregenInterchange,
 				Verbose,
-				TEXT("Pregen: Accumulated product '%s' for target '%s' (prim: %s)"),
+				"Pregen: Accumulated product '%ls' for target '%ls' (prim: %ls)",
 				*Asset->GetPathName(),
 				*TargetUidStr,
 				*PrimPath
@@ -756,7 +756,7 @@ void FUSDPregenInterchangeModule::ImportFile(
 			if (ImportContentPath.IsEmpty())
 			{
 				*bSuccess = false;
-				UE_LOG(LogUSDPregenInterchange, Warning, TEXT("Pregen ImportContentPath is empty; skipping auto-save of packages for %s"), *FilePath);
+				UE_LOGF(LogUSDPregenInterchange, Warning, "Pregen ImportContentPath is empty; skipping auto-save of packages for %ls", *FilePath);
 				return;
 			}
 			if (!ImportContentPath.EndsWith(TEXT("/")))
@@ -810,7 +810,7 @@ void FUSDPregenInterchangeModule::ImportFile(
 			if (!UEditorLoadingAndSavingUtils::SavePackages(DirtyPackages, bOnlyDirty))
 			{
 				*bSuccess = false;
-				UE_LOG(LogUSDPregenInterchange, Error, TEXT("Failed to save one or more packages while processing file %s"), *FilePath);
+				UE_LOGF(LogUSDPregenInterchange, Error, "Failed to save one or more packages while processing file %ls", *FilePath);
 				return;
 			}
 
@@ -854,10 +854,10 @@ void FUSDPregenInterchangeModule::ImportFile(
 
 				if (!Manifest.IsValid())
 				{
-					UE_LOG(
+					UE_LOGF(
 						LogUSDPregenInterchange,
 						Warning,
-						TEXT("Pregen: Skipping invalid manifest for target '%s'"),
+						"Pregen: Skipping invalid manifest for target '%ls'",
 						*TargetUidStr
 					);
 					continue;
@@ -870,10 +870,10 @@ void FUSDPregenInterchangeModule::ImportFile(
 
 				if (StoreResult.Status == UE::UsdPregen::EManifestSaveStatus::Saved)
 				{
-					UE_LOG(
+					UE_LOGF(
 						LogUSDPregenInterchange,
 						Verbose,
-						TEXT("Pregen: Stored manifest for target '%s' with %d product(s)"),
+						"Pregen: Stored manifest for target '%ls' with %d product(s)",
 						*TargetUidStr,
 						Manifest.GetProducts().Num()
 					);
@@ -881,20 +881,20 @@ void FUSDPregenInterchangeModule::ImportFile(
 				}
 				else if (StoreResult.Status == UE::UsdPregen::EManifestSaveStatus::NotSaved)
 				{
-					UE_LOG(
+					UE_LOGF(
 						LogUSDPregenInterchange,
 						Verbose,
-						TEXT("Pregen: Manifest for target '%s' already exists, skipping: %s"),
+						"Pregen: Manifest for target '%ls' already exists, skipping: %ls",
 						*TargetUidStr,
 						*StoreResult.Message
 					);
 				}
 				else
 				{
-					UE_LOG(
+					UE_LOGF(
 						LogUSDPregenInterchange,
 						Warning,
-						TEXT("Pregen: Failed to store manifest for target '%s': %s"),
+						"Pregen: Failed to store manifest for target '%ls': %ls",
 						*TargetUidStr,
 						*StoreResult.Message
 					);
@@ -912,10 +912,10 @@ void FUSDPregenInterchangeModule::ImportFile(
 					UE::UsdPregen::FManifestSaveResult PersistResult = ScopedStorage->Storage.PersistManifestPayload(TargetUid);
 					if (PersistResult.Status == UE::UsdPregen::EManifestSaveStatus::Error)
 					{
-						UE_LOG(
+						UE_LOGF(
 							LogUSDPregenInterchange,
 							Warning,
-							TEXT("Pregen: Failed to persist manifest for target '%s': %s"),
+							"Pregen: Failed to persist manifest for target '%ls': %ls",
 							*TargetUid.GetString(),
 							*PersistResult.Message
 						);
@@ -929,8 +929,8 @@ void FUSDPregenInterchangeModule::ImportFile(
 				CVar->Set(bPreviousInstancingValue);
 			}
 
-			UE_LOG(LogUSDPregenInterchange, Log, TEXT("Pregen import completed (success=%s, saved=%d)"),
-				*bSuccess ? TEXT("true") : TEXT("false"),
+			UE_LOGF(LogUSDPregenInterchange, Log, "Pregen import completed (success=%s, saved=%d)",
+				*bSuccess ? "true" : "false",
 				SavedPackageFilePaths->Num()
 			);
 

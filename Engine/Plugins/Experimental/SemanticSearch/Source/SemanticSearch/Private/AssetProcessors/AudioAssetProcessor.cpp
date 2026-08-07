@@ -185,7 +185,7 @@ void FAudioAssetProcessor::GenerateCaptionRequest(
 		DerivedData::FRequestBarrier WorkerBarrier(RequestOwner);
 		if (!Snapshot.RejectReason.IsEmpty())
 		{
-			UE_LOG(LogSemanticSearch, Warning, TEXT("SlowPath (SoundWave): no live UObject for %s, aborting"),
+			UE_LOGF(LogSemanticSearch, Warning, "SlowPath (SoundWave): no live UObject for %ls, aborting",
 				*InAsset->GetObjectPathString());
 			(*SharedOnComplete)(false, FCaptionRequest(), TEXT("Failed to load SoundWave"), EAssetIndexFailureReason::PreProcessor);
 			return;
@@ -211,7 +211,7 @@ void FAudioAssetProcessor::GenerateCaptionRequest(
 		FString PreLoadError;
 		if (!CanLoadAsset(*InAsset, PreLoadError))
 		{
-			UE_LOG(LogSemanticSearch, Log, TEXT("SlowPath (SoundWave): skipping %s — %s"),
+			UE_LOGF(LogSemanticSearch, Log, UTF8TEXT("SlowPath (SoundWave): skipping %ls — %ls"),
 				*InAsset->GetObjectPathString(), *PreLoadError);
 			(*SharedOnComplete)(false, FCaptionRequest(),
 				PreLoadError.IsEmpty() ? FString(TEXT("Slow path: SoundWave rejected by pre-load check")) : MoveTemp(PreLoadError),

@@ -1639,18 +1639,18 @@ void FOnDemandContentInstaller::ProcessDownloadedChunk(
 		}
 	}
 
-	static constexpr const TCHAR LogFmt[] = TEXT("ProcessDownloadedChunk: ChunkHash=%s, RequestId=%u, DownloadResult=%s");
+	static constexpr const ANSICHAR LogFmt[] = "ProcessDownloadedChunk: ChunkHash=%ls, RequestId=%u, DownloadResult=%ls";
 	if (ChunkRequest.bChunkCanceled)
 	{
-		UE_LOG(LogIoStoreOnDemand, Verbose, LogFmt, *LexToString(ChunkHash), ChunkRequest.RequestId, TEXT("Cancelled"));
+		UE_LOGF(LogIoStoreOnDemand, Verbose, LogFmt, *LexToString(ChunkHash), ChunkRequest.RequestId, TEXT("Cancelled"));
 	}
 	else if (Result.HasError())
 	{
-		UE_LOG(LogIoStoreOnDemand, Warning, LogFmt, *LexToString(ChunkHash), ChunkRequest.RequestId, *Result.GetError().GetErrorMessage(true).ToString());
+		UE_LOGF(LogIoStoreOnDemand, Warning, LogFmt, *LexToString(ChunkHash), ChunkRequest.RequestId, *Result.GetError().GetErrorMessage(true).ToString());
 	}
 	else
 	{
-		UE_LOG(LogIoStoreOnDemand, VeryVerbose, LogFmt, *LexToString(ChunkHash), ChunkRequest.RequestId, TEXT("OK"));
+		UE_LOGF(LogIoStoreOnDemand, VeryVerbose, LogFmt, *LexToString(ChunkHash), ChunkRequest.RequestId, TEXT("OK"));
 	}
 
 	while (FChunkHttpRequestHandle* ChunkHttpRequestHandle = ChunkRequest.ChunkRequestHttpHandles.PopHead())
@@ -1714,17 +1714,17 @@ void FOnDemandContentInstaller::OnProcessDownloadedChunkNotifyRequest(
 		}
 	}
 
-	static constexpr const TCHAR LogFmt[] = TEXT("Install progress %.2lf/%.2lf MiB, SeqNo=%u, Priority=%d, ContentHandle=(%s), ChunkId='%s', ChunkSize=%.2lf KiB, DownloadResult=%s");
+	static constexpr const ANSICHAR LogFmt[] = "Install progress %.2lf/%.2lf MiB, SeqNo=%u, Priority=%d, ContentHandle=(%ls), ChunkId='%ls', ChunkSize=%.2lf KiB, DownloadResult=%ls";
 	if (bChunkCancelled)
 	{
-		UE_LOG(LogIoStoreOnDemand, VeryVerbose, LogFmt,
+		UE_LOGF(LogIoStoreOnDemand, VeryVerbose, LogFmt,
 			double(InstallRequest.Progress.CurrentInstallSize) / 1024.0 / 1024.0, double(InstallRequest.Progress.TotalInstallSize) / 1024.0 / 1024.0,
 			Request.SeqNo, Request.Priority, *LexToString(InstallRequest.Args.ContentHandle), *LexToString(ChunkId), double(ChunkEntry.GetDiskSize()) / 1024.0,
 			TEXT("Cancelled"));
 	}
 	else if (ChunkDownloadResult.HasError())
 	{
-		UE_LOG(LogIoStoreOnDemand, Warning, LogFmt,
+		UE_LOGF(LogIoStoreOnDemand, Warning, LogFmt,
 			double(InstallRequest.Progress.CurrentInstallSize) / 1024.0 / 1024.0, double(InstallRequest.Progress.TotalInstallSize) / 1024.0 / 1024.0,
 			Request.SeqNo, Request.Priority, *LexToString(InstallRequest.Args.ContentHandle), *LexToString(ChunkId), double(ChunkEntry.GetDiskSize()) / 1024.0,
 			*ChunkDownloadResult.GetError().GetErrorMessage(true).ToString());
@@ -1733,7 +1733,7 @@ void FOnDemandContentInstaller::OnProcessDownloadedChunkNotifyRequest(
 	{
 		InstallRequest.Progress.CurrentInstallSize += ChunkEntry.GetDiskSize();
 
-		UE_LOG(LogIoStoreOnDemand, Verbose, LogFmt,
+		UE_LOGF(LogIoStoreOnDemand, Verbose, LogFmt,
 			double(InstallRequest.Progress.CurrentInstallSize) / 1024.0 / 1024.0, double(InstallRequest.Progress.TotalInstallSize) / 1024.0 / 1024.0,
 			Request.SeqNo, Request.Priority, *LexToString(InstallRequest.Args.ContentHandle), *LexToString(ChunkId), double(ChunkEntry.GetDiskSize()) / 1024.0,
 			TEXT("OK"));
@@ -2127,14 +2127,14 @@ void FOnDemandContentInstaller::CompleteFlushLastAccessRequest(FRequest& Request
 {
 	const double DurationInSeconds = FPlatformTime::ToSeconds64(FPlatformTime::Cycles64() - Request.StartTimeCycles);
 
-	static constexpr const TCHAR FmtStr[] = TEXT("Flush last access request completed, Result='%s', Duration=%d ms");
+	static constexpr const ANSICHAR FmtStr[] = "Flush last access request completed, Result='%ls', Duration=%d ms";
 	if (Request.Result.HasError())
 	{
-		UE_LOG(LogIoStoreOnDemand, Error, FmtStr, *Request.GetErrorString(), Private::SecondsToMillicseconds(DurationInSeconds));
+		UE_LOGF(LogIoStoreOnDemand, Error, FmtStr, *Request.GetErrorString(), Private::SecondsToMillicseconds(DurationInSeconds));
 	}
 	else
 	{
-		UE_LOG(LogIoStoreOnDemand, VeryVerbose, FmtStr, *Request.GetErrorString(), Private::SecondsToMillicseconds(DurationInSeconds));
+		UE_LOGF(LogIoStoreOnDemand, VeryVerbose, FmtStr, *Request.GetErrorString(), Private::SecondsToMillicseconds(DurationInSeconds));
 	}
 
 	FOnDemandFlushLastAccessResult FlushResult;

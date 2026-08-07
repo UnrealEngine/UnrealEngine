@@ -709,8 +709,8 @@ void WriteToFile(const FString& Filename, const uint8* InDataPtr, int64 InDataSi
 			{
 				FileManager.Delete(*Filename);
 
-				UE_LOG(LogSavePackage, Fatal, TEXT("Could not save to %s! Tried to write %" INT64_FMT " bytes but resultant size was %" INT64_FMT ".%s"),
-					*Filename, InDataSize, ActualSize, bArchiveError ? TEXT(" Ar->Serialize failed.") : TEXT(""));
+				UE_LOGF(LogSavePackage, Fatal, "Could not save to %ls! Tried to write %" INT64_FMT " bytes but resultant size was %" INT64_FMT ".%s",
+					*Filename, InDataSize, ActualSize, bArchiveError ? " Ar->Serialize failed." : "");
 			}
 			return;
 		}

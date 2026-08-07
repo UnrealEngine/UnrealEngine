@@ -221,10 +221,10 @@ void FSkeletalMeshUnifiedBoneIndices::RemapVertex(TConstArrayView<uint16> BoneMa
 		const int32 LocalBoneIndex = Vertex.InfluenceBones[InfluenceIndex];
 		if (LocalBoneIndex >= BoneMap.Num())
 		{
-			UE_LOG(LogSkeletalMesh, Error,
-				TEXT("RemapVertex: LocalBoneIndex %d >= BoneMap.Num() %d (influence %d, weight %d). "
-					 "Vertex references a BoneMap slot that doesn't exist — likely bone reduction "
-					 "shrunk the BoneMap without remapping all vertex indices."),
+			UE_LOGF(LogSkeletalMesh, Error,
+				UTF8TEXT("RemapVertex: LocalBoneIndex %d >= BoneMap.Num() %d (influence %d, weight %d). ")
+					 UTF8TEXT("Vertex references a BoneMap slot that doesn't exist — likely bone reduction ")
+					 UTF8TEXT("shrunk the BoneMap without remapping all vertex indices."),
 				LocalBoneIndex, BoneMap.Num(), InfluenceIndex, (int32)Vertex.InfluenceWeights[InfluenceIndex]);
 			Vertex.InfluenceBones[InfluenceIndex] = 0;
 			Vertex.InfluenceWeights[InfluenceIndex] = 0;
@@ -234,8 +234,8 @@ void FSkeletalMeshUnifiedBoneIndices::RemapVertex(TConstArrayView<uint16> BoneMa
 		const int32 SkeletonBoneIndex = BoneMap[LocalBoneIndex];
 		if (SkeletonBoneIndex >= SkeletonToUnifiedBoneIndex.Num())
 		{
-			UE_LOG(LogSkeletalMesh, Error,
-				TEXT("RemapVertex: SkeletonBoneIndex %d >= SkeletonToUnifiedBoneIndex.Num() %d"),
+			UE_LOGF(LogSkeletalMesh, Error,
+				"RemapVertex: SkeletonBoneIndex %d >= SkeletonToUnifiedBoneIndex.Num() %d",
 				SkeletonBoneIndex, SkeletonToUnifiedBoneIndex.Num());
 			Vertex.InfluenceBones[InfluenceIndex] = 0;
 			Vertex.InfluenceWeights[InfluenceIndex] = 0;
@@ -245,9 +245,9 @@ void FSkeletalMeshUnifiedBoneIndices::RemapVertex(TConstArrayView<uint16> BoneMa
 		const uint16 UnifiedIndex = SkeletonToUnifiedBoneIndex[SkeletonBoneIndex];
 		if (UnifiedIndex == 0xFFFF && Vertex.InfluenceWeights[InfluenceIndex] != 0)
 		{
-			UE_LOG(LogSkeletalMesh, Error,
-				TEXT("RemapVertex: skeleton bone %d (from BoneMap[%d]) has no unified mapping "
-					 "but vertex has non-zero weight %d — vertex references a bone not in the unified map."),
+			UE_LOGF(LogSkeletalMesh, Error,
+				UTF8TEXT("RemapVertex: skeleton bone %d (from BoneMap[%d]) has no unified mapping ")
+					 UTF8TEXT("but vertex has non-zero weight %d — vertex references a bone not in the unified map."),
 				SkeletonBoneIndex, LocalBoneIndex, (int32)Vertex.InfluenceWeights[InfluenceIndex]);
 			Vertex.InfluenceBones[InfluenceIndex] = 0;
 			Vertex.InfluenceWeights[InfluenceIndex] = 0;

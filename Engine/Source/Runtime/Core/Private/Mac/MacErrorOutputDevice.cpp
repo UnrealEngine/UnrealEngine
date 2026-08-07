@@ -95,7 +95,7 @@ void FMacErrorOutputDevice::HandleError()
 	GErrorHist[UE_ARRAY_COUNT(GErrorHist)-1]=0;
 
 	// Dump the error and flush the log.
-	UE_LOG(LogMac, Log, TEXT("=== Critical error: ===") LINE_TERMINATOR TEXT("%s") LINE_TERMINATOR, GErrorExceptionDescription);
+	UE_LOGF(LogMac, Log, "=== Critical error: ===" LINE_TERMINATOR_ANSI "%ls" LINE_TERMINATOR_ANSI, GErrorExceptionDescription);
 	UE_LOGF(LogMac, Log, "%ls", GErrorHist);
     
     GLog->Panic();

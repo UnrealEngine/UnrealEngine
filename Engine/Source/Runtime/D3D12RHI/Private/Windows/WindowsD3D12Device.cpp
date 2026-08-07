@@ -1450,13 +1450,13 @@ static void RegisterASDApplication()
 	const FString InstallerName = FString::Printf(TEXT("%s_D3D12RHI"), *AppDesc.AppName);
 	if (!Registration->Initialize(InstallerName))
 	{
-		UE_LOG(LogD3D12RHI, Warning, TEXT("ASD auto-registration: FShaderCacheRegistration::Initialize failed; skipping PSDB registration"));
+		UE_LOGF(LogD3D12RHI, Warning, "ASD auto-registration: FShaderCacheRegistration::Initialize failed; skipping PSDB registration");
 		return;
 	}
 
 	const bool bRegistered = Registration->RegisterApplicationForBoot(AppDesc, PSDBDir);
-	UE_LOG(LogD3D12RHI, Log, TEXT("ASD auto-registration: %s (app='%s', engine='%s', engine-version=%llu)"),
-		bRegistered ? TEXT("succeeded") : TEXT("no PSDBs registered"),
+	UE_LOGF(LogD3D12RHI, Log, "ASD auto-registration: %s (app='%ls', engine='%ls', engine-version=%llu)",
+		bRegistered ? "succeeded" : "no PSDBs registered",
 		*AppDesc.AppName, *AppDesc.EngineName, static_cast<unsigned long long>(AppDesc.EngineVersion));
 #endif // D3D12RHI_USE_ASD
 }

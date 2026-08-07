@@ -48,8 +48,8 @@ namespace
 		const XrResult Result = xrGetInstanceProcAddr(Instance, Name, &Raw);
 		if (XR_FAILED(Result) || Raw == nullptr)
 		{
-			UE_LOG(LogOpenXRSpatialEntities, Warning,
-				TEXT("xrGetInstanceProcAddr(\"%hs\") failed (XrResult=%d); spatial-entity feature requiring this entry point will be disabled."),
+			UE_LOGF(LogOpenXRSpatialEntities, Warning,
+				"xrGetInstanceProcAddr(\"%s\") failed (XrResult=%d); spatial-entity feature requiring this entry point will be disabled.",
 				Name, static_cast<int32>(Result));
 			return false;
 		}
@@ -105,13 +105,13 @@ void FOpenXRSpatialEntities::PostCreateInstance(XrInstance InInstance)
 	{
 		FuturePump.Initialize(InInstance, xrPollFutureEXT, xrCancelFutureEXT);
 
-		UE_LOG(LogOpenXRSpatialEntities, Log,
-			TEXT("PostCreateInstance: resolved required spatial-entity entry points; awaiting capability gate."));
+		UE_LOGF(LogOpenXRSpatialEntities, Log,
+			"PostCreateInstance: resolved required spatial-entity entry points; awaiting capability gate.");
 	}
 	else
 	{
-		UE_LOG(LogOpenXRSpatialEntities, Warning,
-			TEXT("PostCreateInstance: failed to resolve one or more required entry points; plugin will no-op for this instance."));
+		UE_LOGF(LogOpenXRSpatialEntities, Warning,
+			"PostCreateInstance: failed to resolve one or more required entry points; plugin will no-op for this instance.");
 	}
 }
 
@@ -168,8 +168,8 @@ void FOpenXRSpatialEntities::OnDestroySession(XrSession InSession)
 				const XrResult Result = xrDestroySpatialEntityEXT(EntityHandle);
 				if (XR_FAILED(Result))
 				{
-					UE_LOG(LogOpenXRSpatialEntities, Verbose,
-						TEXT("xrDestroySpatialEntityEXT in OnDestroySession returned XrResult=%d for handle %llu; continuing."),
+					UE_LOGF(LogOpenXRSpatialEntities, Verbose,
+						"xrDestroySpatialEntityEXT in OnDestroySession returned XrResult=%d for handle %llu; continuing.",
 						static_cast<int32>(Result), HandleAsAtom);
 				}
 			}
@@ -229,8 +229,8 @@ void FOpenXRSpatialEntities::OnEvent(XrSession InSession, const XrEventDataBaseH
 		// the BP layer doesn't yet poll on this signal.
 		const XrEventDataSpatialDiscoveryRecommendedEXT* Event =
 			reinterpret_cast<const XrEventDataSpatialDiscoveryRecommendedEXT*>(InHeader);
-		UE_LOG(LogOpenXRSpatialEntities, Verbose,
-			TEXT("Runtime recommends re-discovery for spatial context %p."),
+		UE_LOGF(LogOpenXRSpatialEntities, Verbose,
+			"Runtime recommends re-discovery for spatial context %p.",
 			Event->spatialContext);
 	}
 }
@@ -257,8 +257,8 @@ void FOpenXRSpatialEntities::EnumerateAndGateCapabilities(XrInstance InInstance,
 	XrResult Result = xrEnumerateSpatialCapabilitiesEXT(InInstance, InSystem, 0, &Count, nullptr);
 	if (XR_FAILED(Result))
 	{
-		UE_LOG(LogOpenXRSpatialEntities, Warning,
-			TEXT("xrEnumerateSpatialCapabilitiesEXT(count) failed (XrResult=%d); plugin will no-op."),
+		UE_LOGF(LogOpenXRSpatialEntities, Warning,
+			"xrEnumerateSpatialCapabilitiesEXT(count) failed (XrResult=%d); plugin will no-op.",
 			static_cast<int32>(Result));
 		bIsSupported = false;
 		return;
@@ -266,8 +266,8 @@ void FOpenXRSpatialEntities::EnumerateAndGateCapabilities(XrInstance InInstance,
 
 	if (Count == 0)
 	{
-		UE_LOG(LogOpenXRSpatialEntities, Log,
-			TEXT("Runtime advertised the spatial-entity extension strings but reported zero capabilities; plugin will no-op."));
+		UE_LOGF(LogOpenXRSpatialEntities, Log,
+			"Runtime advertised the spatial-entity extension strings but reported zero capabilities; plugin will no-op.");
 		bIsSupported = false;
 		return;
 	}
@@ -277,8 +277,8 @@ void FOpenXRSpatialEntities::EnumerateAndGateCapabilities(XrInstance InInstance,
 	Result = xrEnumerateSpatialCapabilitiesEXT(InInstance, InSystem, Count, &Count, Capabilities.GetData());
 	if (XR_FAILED(Result))
 	{
-		UE_LOG(LogOpenXRSpatialEntities, Warning,
-			TEXT("xrEnumerateSpatialCapabilitiesEXT(populate) failed (XrResult=%d); plugin will no-op."),
+		UE_LOGF(LogOpenXRSpatialEntities, Warning,
+			"xrEnumerateSpatialCapabilitiesEXT(populate) failed (XrResult=%d); plugin will no-op.",
 			static_cast<int32>(Result));
 		bIsSupported = false;
 		return;
@@ -299,8 +299,8 @@ void FOpenXRSpatialEntities::EnumerateAndGateCapabilities(XrInstance InInstance,
 				// raw value so unsupported runtimes are easy to diagnose.
 				break;
 		}
-		UE_LOG(LogOpenXRSpatialEntities, Log,
-			TEXT("Runtime advertises spatial capability %d (%s)."),
+		UE_LOGF(LogOpenXRSpatialEntities, Log,
+			"Runtime advertises spatial capability %d (%ls).",
 			static_cast<int32>(Capability), HumanName);
 	}
 
@@ -308,8 +308,8 @@ void FOpenXRSpatialEntities::EnumerateAndGateCapabilities(XrInstance InInstance,
 	bIsSupported = bAnchorCapabilityAdvertised;
 	if (bIsSupported)
 	{
-		UE_LOG(LogOpenXRSpatialEntities, Log,
-			TEXT("Spatial-entity capability gate passed: anchor capability is available."));
+		UE_LOGF(LogOpenXRSpatialEntities, Log,
+			"Spatial-entity capability gate passed: anchor capability is available.");
 
 		// Bootstrap the persistence context if the gate just flipped
 		// true after PostCreateSession had already declined to do so
@@ -320,15 +320,15 @@ void FOpenXRSpatialEntities::EnumerateAndGateCapabilities(XrInstance InInstance,
 			&& Session != XR_NULL_HANDLE
 			&& !bPersistenceContextRequested)
 		{
-			UE_LOG(LogOpenXRSpatialEntities, Log,
-				TEXT("Deferred bootstrap: capability gate flipped after session was created; starting persistence-context create now."));
+			UE_LOGF(LogOpenXRSpatialEntities, Log,
+				"Deferred bootstrap: capability gate flipped after session was created; starting persistence-context create now.");
 			BeginCreatePersistenceContext();
 		}
 	}
 	else
 	{
-		UE_LOG(LogOpenXRSpatialEntities, Warning,
-			TEXT("Spatial-entity capability gate failed: runtime did not advertise XR_SPATIAL_CAPABILITY_ANCHOR_EXT; plugin will no-op."));
+		UE_LOGF(LogOpenXRSpatialEntities, Warning,
+			"Spatial-entity capability gate failed: runtime did not advertise XR_SPATIAL_CAPABILITY_ANCHOR_EXT; plugin will no-op.");
 	}
 }
 
@@ -461,13 +461,13 @@ void FOpenXRSpatialEntities::BeginCreateSpatialContext()
 	CreateInfo.next                  = bPersistenceChained ? &PersistenceConfig : nullptr;
 	CreateInfo.capabilityConfigCount = UE_ARRAY_COUNT(ConfigPtrs);
 	CreateInfo.capabilityConfigs     = ConfigPtrs;
-	UE_LOG(LogOpenXRSpatialEntities, Log,
-		TEXT("BeginCreateSpatialContext: requesting capabilityConfigCount=%u, persistenceChained=%s, persistenceContextCount=%u"),
+	UE_LOGF(LogOpenXRSpatialEntities, Log,
+		"BeginCreateSpatialContext: requesting capabilityConfigCount=%u, persistenceChained=%s, persistenceContextCount=%u",
 		CreateInfo.capabilityConfigCount,
-		bPersistenceChained ? TEXT("yes") : TEXT("no"),
+		bPersistenceChained ? "yes" : "no",
 		bPersistenceChained ? PersistenceConfig.persistenceContextCount : 0u);
-	UE_LOG(LogOpenXRSpatialEntities, Log,
-		TEXT("BeginCreateSpatialContext:   config[0] capability=XR_SPATIAL_CAPABILITY_ANCHOR_EXT (%d), enabledComponentCount=%u, components={XR_SPATIAL_COMPONENT_TYPE_ANCHOR_EXT (%d), XR_SPATIAL_COMPONENT_TYPE_PERSISTENCE_EXT (%d)}"),
+	UE_LOGF(LogOpenXRSpatialEntities, Log,
+		"BeginCreateSpatialContext:   config[0] capability=XR_SPATIAL_CAPABILITY_ANCHOR_EXT (%d), enabledComponentCount=%u, components={XR_SPATIAL_COMPONENT_TYPE_ANCHOR_EXT (%d), XR_SPATIAL_COMPONENT_TYPE_PERSISTENCE_EXT (%d)}",
 		static_cast<int32>(AnchorConfig.capability),
 		AnchorConfig.enabledComponentCount,
 		static_cast<int32>(XR_SPATIAL_COMPONENT_TYPE_ANCHOR_EXT),
@@ -477,16 +477,16 @@ void FOpenXRSpatialEntities::BeginCreateSpatialContext()
 	const XrResult Result = xrCreateSpatialContextAsyncEXT(Session, &CreateInfo, &Future);
 	if (XR_FAILED(Result) || Future == XR_NULL_FUTURE_EXT)
 	{
-		UE_LOG(LogOpenXRSpatialEntities, Warning,
-			TEXT("xrCreateSpatialContextAsyncEXT failed (XrResult=%d) with capabilityConfigCount=%u, persistenceChained=%s; spatial-entity plugin will be inactive for this session."),
+		UE_LOGF(LogOpenXRSpatialEntities, Warning,
+			"xrCreateSpatialContextAsyncEXT failed (XrResult=%d) with capabilityConfigCount=%u, persistenceChained=%s; spatial-entity plugin will be inactive for this session.",
 			static_cast<int32>(Result),
 			CreateInfo.capabilityConfigCount,
-			bPersistenceChained ? TEXT("yes") : TEXT("no"));
+			bPersistenceChained ? "yes" : "no");
 		return;
 	}
 
-	UE_LOG(LogOpenXRSpatialEntities, Log,
-		TEXT("xrCreateSpatialContextAsyncEXT submitted (future=%llu); awaiting completion."),
+	UE_LOGF(LogOpenXRSpatialEntities, Log,
+		"xrCreateSpatialContextAsyncEXT submitted (future=%llu); awaiting completion.",
 		FutureToAtom(Future));
 
 	// Capture by value so OnDestroySession racing the future cannot make the
@@ -499,8 +499,8 @@ void FOpenXRSpatialEntities::BeginCreateSpatialContext()
 		check(IsInGameThread());
 		if (bWasCancelled)
 		{
-			UE_LOG(LogOpenXRSpatialEntities, Log,
-				TEXT("xrCreateSpatialContextCompleteEXT cancelled (future=%llu); session likely tore down before completion."),
+			UE_LOGF(LogOpenXRSpatialEntities, Log,
+				"xrCreateSpatialContextCompleteEXT cancelled (future=%llu); session likely tore down before completion.",
 				FutureToAtom(InFuture));
 			return;
 		}
@@ -512,22 +512,22 @@ void FOpenXRSpatialEntities::BeginCreateSpatialContext()
 		// Latch and wait for NotifyPermissionsGranted() rather than self-disable.
 		if (Completion.futureResult == XR_ERROR_PERMISSION_INSUFFICIENT)
 		{
-			UE_LOG(LogOpenXRSpatialEntities, Warning,
-				TEXT("xrCreateSpatialContextCompleteEXT returned XR_ERROR_PERMISSION_INSUFFICIENT; deferring retry until NotifyPermissionsGranted() is called."));
+			UE_LOGF(LogOpenXRSpatialEntities, Warning,
+				"xrCreateSpatialContextCompleteEXT returned XR_ERROR_PERMISSION_INSUFFICIENT; deferring retry until NotifyPermissionsGranted() is called.");
 			bSpatialContextDeferredOnPermission = true;
 			return;
 		}
 		if (XR_FAILED(CompleteResult) || XR_FAILED(Completion.futureResult))
 		{
-			UE_LOG(LogOpenXRSpatialEntities, Warning,
-				TEXT("xrCreateSpatialContextCompleteEXT failed (CompleteResult=%d, futureResult=%d); plugin will no-op."),
+			UE_LOGF(LogOpenXRSpatialEntities, Warning,
+				"xrCreateSpatialContextCompleteEXT failed (CompleteResult=%d, futureResult=%d); plugin will no-op.",
 				static_cast<int32>(CompleteResult), static_cast<int32>(Completion.futureResult));
 			return;
 		}
 
 		SpatialContext = Completion.spatialContext;
-		UE_LOG(LogOpenXRSpatialEntities, Log,
-			TEXT("xrCreateSpatialContextCompleteEXT succeeded; spatial context is ready (handle=%p)."),
+		UE_LOGF(LogOpenXRSpatialEntities, Log,
+			"xrCreateSpatialContextCompleteEXT succeeded; spatial context is ready (handle=%p).",
 			SpatialContext);
 	}, /*TimeoutSeconds=*/30.0, FString(TEXT("xrCreateSpatialContextAsyncEXT (anchor capability, persistence chained)")));
 }
@@ -551,16 +551,16 @@ void FOpenXRSpatialEntities::BeginCreatePersistenceContext()
 	const XrResult Result = xrCreateSpatialPersistenceContextAsyncEXT(Session, &CreateInfo, &Future);
 	if (XR_FAILED(Result) || Future == XR_NULL_FUTURE_EXT)
 	{
-		UE_LOG(LogOpenXRSpatialEntities, Warning,
-			TEXT("xrCreateSpatialPersistenceContextAsyncEXT failed synchronously (XrResult=%d); proceeding without persistence."),
+		UE_LOGF(LogOpenXRSpatialEntities, Warning,
+			"xrCreateSpatialPersistenceContextAsyncEXT failed synchronously (XrResult=%d); proceeding without persistence.",
 			static_cast<int32>(Result));
 		// In-session anchors still need a spatial context.
 		BeginCreateSpatialContext();
 		return;
 	}
 
-	UE_LOG(LogOpenXRSpatialEntities, Log,
-		TEXT("xrCreateSpatialPersistenceContextAsyncEXT submitted (future=%llu); awaiting completion."),
+	UE_LOGF(LogOpenXRSpatialEntities, Log,
+		"xrCreateSpatialPersistenceContextAsyncEXT submitted (future=%llu); awaiting completion.",
 		FutureToAtom(Future));
 
 	const XrSession CapturedSession = Session;
@@ -571,8 +571,8 @@ void FOpenXRSpatialEntities::BeginCreatePersistenceContext()
 		check(IsInGameThread());
 		if (bWasCancelled)
 		{
-			UE_LOG(LogOpenXRSpatialEntities, Log,
-				TEXT("xrCreateSpatialPersistenceContextCompleteEXT cancelled (future=%llu); checking whether to retry spatial context creation."),
+			UE_LOGF(LogOpenXRSpatialEntities, Log,
+				"xrCreateSpatialPersistenceContextCompleteEXT cancelled (future=%llu); checking whether to retry spatial context creation.",
 				FutureToAtom(InFuture));
 
 			// If the session is still alive (some non-teardown CancelAll),
@@ -591,8 +591,8 @@ void FOpenXRSpatialEntities::BeginCreatePersistenceContext()
 		if (XR_FAILED(CompleteResult) || XR_FAILED(Completion.futureResult)
 			|| Completion.createResult != XR_SPATIAL_PERSISTENCE_CONTEXT_RESULT_SUCCESS_EXT)
 		{
-			UE_LOG(LogOpenXRSpatialEntities, Warning,
-				TEXT("xrCreateSpatialPersistenceContextCompleteEXT failed (CompleteResult=%d, futureResult=%d, createResult=%d); proceeding without persistence."),
+			UE_LOGF(LogOpenXRSpatialEntities, Warning,
+				"xrCreateSpatialPersistenceContextCompleteEXT failed (CompleteResult=%d, futureResult=%d, createResult=%d); proceeding without persistence.",
 				static_cast<int32>(CompleteResult),
 				static_cast<int32>(Completion.futureResult),
 				static_cast<int32>(Completion.createResult));
@@ -601,8 +601,8 @@ void FOpenXRSpatialEntities::BeginCreatePersistenceContext()
 		else
 		{
 			PersistenceContext = Completion.persistenceContext;
-			UE_LOG(LogOpenXRSpatialEntities, Log,
-				TEXT("xrCreateSpatialPersistenceContextCompleteEXT succeeded; persistence context is ready (handle=%p)."),
+			UE_LOGF(LogOpenXRSpatialEntities, Log,
+				"xrCreateSpatialPersistenceContextCompleteEXT succeeded; persistence context is ready (handle=%p).",
 				PersistenceContext);
 		}
 
@@ -616,21 +616,21 @@ void FOpenXRSpatialEntities::PersistAnchor(UOpenXRSpatialAnchor* Anchor, FPersis
 
 	if (Anchor == nullptr || !Anchor->IsValidAnchor())
 	{
-		UE_LOG(LogOpenXRSpatialEntities, Warning,
-			TEXT("PersistAnchor early-out: Anchor is %s; reporting Failed without calling the runtime."),
-			(Anchor == nullptr) ? TEXT("nullptr") : TEXT("orphaned (IsValidAnchor=false)"));
+		UE_LOGF(LogOpenXRSpatialEntities, Warning,
+			"PersistAnchor early-out: Anchor is %s; reporting Failed without calling the runtime.",
+			(Anchor == nullptr) ? "nullptr" : "orphaned (IsValidAnchor=false)");
 		OnComplete(EOpenXRSpatialPersistResult::Failed, EmptyUuid);
 		return;
 	}
 	if (PersistenceContext == XR_NULL_HANDLE || SpatialContext == XR_NULL_HANDLE
 		|| xrPersistSpatialEntityAsyncEXT == nullptr || xrPersistSpatialEntityCompleteEXT == nullptr)
 	{
-		UE_LOG(LogOpenXRSpatialEntities, Warning,
-			TEXT("PersistAnchor early-out: preconditions not ready (PersistenceContext=%s, SpatialContext=%s, xrPersistSpatialEntityAsyncEXT=%s, xrPersistSpatialEntityCompleteEXT=%s); reporting Failed without calling the runtime."),
-			(PersistenceContext == XR_NULL_HANDLE) ? TEXT("NULL") : TEXT("ok"),
-			(SpatialContext == XR_NULL_HANDLE) ? TEXT("NULL") : TEXT("ok"),
-			(xrPersistSpatialEntityAsyncEXT == nullptr) ? TEXT("NULL") : TEXT("ok"),
-			(xrPersistSpatialEntityCompleteEXT == nullptr) ? TEXT("NULL") : TEXT("ok"));
+		UE_LOGF(LogOpenXRSpatialEntities, Warning,
+			"PersistAnchor early-out: preconditions not ready (PersistenceContext=%s, SpatialContext=%s, xrPersistSpatialEntityAsyncEXT=%s, xrPersistSpatialEntityCompleteEXT=%s); reporting Failed without calling the runtime.",
+			(PersistenceContext == XR_NULL_HANDLE) ? "NULL" : "ok",
+			(SpatialContext == XR_NULL_HANDLE) ? "NULL" : "ok",
+			(xrPersistSpatialEntityAsyncEXT == nullptr) ? "NULL" : "ok",
+			(xrPersistSpatialEntityCompleteEXT == nullptr) ? "NULL" : "ok");
 		OnComplete(EOpenXRSpatialPersistResult::Failed, EmptyUuid);
 		return;
 	}
@@ -645,15 +645,15 @@ void FOpenXRSpatialEntities::PersistAnchor(UOpenXRSpatialAnchor* Anchor, FPersis
 	const XrResult Result = xrPersistSpatialEntityAsyncEXT(PersistenceContext, &PersistInfo, &Future);
 	if (XR_FAILED(Result) || Future == XR_NULL_FUTURE_EXT)
 	{
-		UE_LOG(LogOpenXRSpatialEntities, Warning,
-			TEXT("xrPersistSpatialEntityAsyncEXT failed (XrResult=%d); reporting Failed to caller."),
+		UE_LOGF(LogOpenXRSpatialEntities, Warning,
+			"xrPersistSpatialEntityAsyncEXT failed (XrResult=%d); reporting Failed to caller.",
 			static_cast<int32>(Result));
 		OnComplete(EOpenXRSpatialPersistResult::Failed, EmptyUuid);
 		return;
 	}
 
-	UE_LOG(LogOpenXRSpatialEntities, Log,
-		TEXT("xrPersistSpatialEntityAsyncEXT submitted (future=%llu, spatialEntityId=%llu); awaiting completion."),
+	UE_LOGF(LogOpenXRSpatialEntities, Log,
+		"xrPersistSpatialEntityAsyncEXT submitted (future=%llu, spatialEntityId=%llu); awaiting completion.",
 		FutureToAtom(Future),
 		static_cast<uint64>(PersistInfo.spatialEntityId));
 
@@ -684,8 +684,8 @@ void FOpenXRSpatialEntities::PersistAnchor(UOpenXRSpatialAnchor* Anchor, FPersis
 
 			if (Mapped != EOpenXRSpatialPersistResult::Success)
 			{
-				UE_LOG(LogOpenXRSpatialEntities, Warning,
-					TEXT("PersistAnchor failed: completeResult=%d, futureResult=%d, persistResult=%d -> %s"),
+				UE_LOGF(LogOpenXRSpatialEntities, Warning,
+					"PersistAnchor failed: completeResult=%d, futureResult=%d, persistResult=%d -> %ls",
 					static_cast<int32>(CompleteResult),
 					static_cast<int32>(Completion.futureResult),
 					static_cast<int32>(Completion.persistResult),
@@ -695,8 +695,8 @@ void FOpenXRSpatialEntities::PersistAnchor(UOpenXRSpatialAnchor* Anchor, FPersis
 			if (Mapped == EOpenXRSpatialPersistResult::Success)
 			{
 				const FOpenXRSpatialUuid NewUuid = UuidFromXrUuid(Completion.persistUuid);
-				UE_LOG(LogOpenXRSpatialEntities, Log,
-					TEXT("PersistAnchor succeeded: runtime committed uuid=%s"),
+				UE_LOGF(LogOpenXRSpatialEntities, Log,
+					"PersistAnchor succeeded: runtime committed uuid=%ls",
 					*NewUuid.Guid.ToString(EGuidFormats::DigitsWithHyphens));
 				if (UOpenXRSpatialAnchor* PinnedAnchor = WeakAnchor.Get())
 				{
@@ -741,8 +741,8 @@ void FOpenXRSpatialEntities::UnpersistAnchor(const FOpenXRSpatialUuid& Uuid, FUn
 	const XrResult Result = xrUnpersistSpatialEntityAsyncEXT(PersistenceContext, &UnpersistInfo, &Future);
 	if (XR_FAILED(Result) || Future == XR_NULL_FUTURE_EXT)
 	{
-		UE_LOG(LogOpenXRSpatialEntities, Warning,
-			TEXT("xrUnpersistSpatialEntityAsyncEXT failed (XrResult=%d); reporting Failed."),
+		UE_LOGF(LogOpenXRSpatialEntities, Warning,
+			"xrUnpersistSpatialEntityAsyncEXT failed (XrResult=%d); reporting Failed.",
 			static_cast<int32>(Result));
 		OnComplete(EOpenXRSpatialPersistResult::Failed);
 		return;
@@ -772,8 +772,8 @@ void FOpenXRSpatialEntities::UnpersistAnchor(const FOpenXRSpatialUuid& Uuid, FUn
 
 			if (Mapped != EOpenXRSpatialPersistResult::Success)
 			{
-				UE_LOG(LogOpenXRSpatialEntities, Warning,
-					TEXT("UnpersistAnchor failed: completeResult=%d, futureResult=%d, unpersistResult=%d -> %s"),
+				UE_LOGF(LogOpenXRSpatialEntities, Warning,
+					"UnpersistAnchor failed: completeResult=%d, futureResult=%d, unpersistResult=%d -> %ls",
 					static_cast<int32>(CompleteResult),
 					static_cast<int32>(Completion.futureResult),
 					static_cast<int32>(Completion.unpersistResult),
@@ -807,14 +807,14 @@ UOpenXRSpatialAnchor* FOpenXRSpatialEntities::CreateAnchor(UObject* Outer, const
 {
 	if (!IsContextReady())
 	{
-		UE_LOG(LogOpenXRSpatialEntities, Warning,
-			TEXT("CreateAnchor called before spatial context was ready; returning nullptr."));
+		UE_LOGF(LogOpenXRSpatialEntities, Warning,
+			"CreateAnchor called before spatial context was ready; returning nullptr.");
 		return nullptr;
 	}
 	if (LastTrackingSpace == XR_NULL_HANDLE || LastDisplayTime == 0)
 	{
-		UE_LOG(LogOpenXRSpatialEntities, Warning,
-			TEXT("CreateAnchor called before any UpdateDeviceLocations frame produced a tracking space + display time; returning nullptr."));
+		UE_LOGF(LogOpenXRSpatialEntities, Warning,
+			"CreateAnchor called before any UpdateDeviceLocations frame produced a tracking space + display time; returning nullptr.");
 		return nullptr;
 	}
 	check(xrCreateSpatialAnchorEXT != nullptr);
@@ -822,8 +822,8 @@ UOpenXRSpatialAnchor* FOpenXRSpatialEntities::CreateAnchor(UObject* Outer, const
 	FXRTrackingFrame TrackingFrame;
 	if (!TryGetTrackingFrame(TrackingFrame))
 	{
-		UE_LOG(LogOpenXRSpatialEntities, Warning,
-			TEXT("CreateAnchor failed: no XR tracking system is currently active."));
+		UE_LOGF(LogOpenXRSpatialEntities, Warning,
+			"CreateAnchor failed: no XR tracking system is currently active.");
 		return nullptr;
 	}
 
@@ -843,8 +843,8 @@ UOpenXRSpatialAnchor* FOpenXRSpatialEntities::CreateAnchor(UObject* Outer, const
 	const XrResult Result = xrCreateSpatialAnchorEXT(SpatialContext, &CreateInfo, &EntityId, &EntityHandle);
 	if (XR_FAILED(Result) || EntityHandle == XR_NULL_HANDLE)
 	{
-		UE_LOG(LogOpenXRSpatialEntities, Warning,
-			TEXT("xrCreateSpatialAnchorEXT failed (XrResult=%d); returning nullptr."),
+		UE_LOGF(LogOpenXRSpatialEntities, Warning,
+			"xrCreateSpatialAnchorEXT failed (XrResult=%d); returning nullptr.",
 			static_cast<int32>(Result));
 		return nullptr;
 	}
@@ -857,8 +857,8 @@ UOpenXRSpatialAnchor* FOpenXRSpatialEntities::CreateAnchor(UObject* Outer, const
 
 	TrackedAnchors.Add(Anchor);
 
-	UE_LOG(LogOpenXRSpatialEntities, Verbose,
-		TEXT("Created spatial anchor (entityId=%llu, handle=%p)."),
+	UE_LOGF(LogOpenXRSpatialEntities, Verbose,
+		"Created spatial anchor (entityId=%llu, handle=%p).",
 		static_cast<uint64>(EntityId), EntityHandle);
 	return Anchor;
 }
@@ -877,8 +877,8 @@ void FOpenXRSpatialEntities::DestroyAnchor(UOpenXRSpatialAnchor* Anchor)
 		const XrResult Result = xrDestroySpatialEntityEXT(EntityHandle);
 		if (XR_FAILED(Result))
 		{
-			UE_LOG(LogOpenXRSpatialEntities, Warning,
-				TEXT("xrDestroySpatialEntityEXT failed (XrResult=%d); orphaning UObject anyway."),
+			UE_LOGF(LogOpenXRSpatialEntities, Warning,
+				"xrDestroySpatialEntityEXT failed (XrResult=%d); orphaning UObject anyway.",
 				static_cast<int32>(Result));
 		}
 	}
@@ -957,8 +957,8 @@ void FOpenXRSpatialEntities::LoadPersistedAnchor(UObject* Outer, const FOpenXRSp
 	const XrResult Result = xrCreateSpatialDiscoverySnapshotAsyncEXT(SpatialContext, &CreateInfo, &Future);
 	if (XR_FAILED(Result) || Future == XR_NULL_FUTURE_EXT)
 	{
-		UE_LOG(LogOpenXRSpatialEntities, Warning,
-			TEXT("xrCreateSpatialDiscoverySnapshotAsyncEXT failed (XrResult=%d) for LoadPersistedAnchor; reporting Failed."),
+		UE_LOGF(LogOpenXRSpatialEntities, Warning,
+			"xrCreateSpatialDiscoverySnapshotAsyncEXT failed (XrResult=%d) for LoadPersistedAnchor; reporting Failed.",
 			static_cast<int32>(Result));
 		OnComplete(EOpenXRSpatialPersistResult::Failed, nullptr);
 		return;
@@ -1000,8 +1000,8 @@ void FOpenXRSpatialEntities::LoadPersistedAnchor(UObject* Outer, const FOpenXRSp
 			{
 				const XrResult EffectiveResult = XR_FAILED(CompleteResult) ? CompleteResult : Completion.futureResult;
 				const EOpenXRSpatialPersistResult Mapped = MapXrResultToPersistResult(EffectiveResult);
-				UE_LOG(LogOpenXRSpatialEntities, Warning,
-					TEXT("LoadPersistedAnchor: xrCreateSpatialDiscoverySnapshotCompleteEXT failed (completeResult=%d, futureResult=%d) -> %s"),
+				UE_LOGF(LogOpenXRSpatialEntities, Warning,
+					"LoadPersistedAnchor: xrCreateSpatialDiscoverySnapshotCompleteEXT failed (completeResult=%d, futureResult=%d) -> %ls",
 					static_cast<int32>(CompleteResult), static_cast<int32>(Completion.futureResult),
 					*UEnum::GetValueAsString(Mapped));
 				OnComplete(Mapped, nullptr);
@@ -1025,16 +1025,16 @@ void FOpenXRSpatialEntities::LoadPersistedAnchor(UObject* Outer, const FOpenXRSp
 			if (XR_FAILED(LocalResult))
 			{
 				const EOpenXRSpatialPersistResult Mapped = MapXrResultToPersistResult(LocalResult);
-				UE_LOG(LogOpenXRSpatialEntities, Warning,
-					TEXT("LoadPersistedAnchor: xrQuerySpatialComponentDataEXT (count) failed (%d) -> %s"),
+				UE_LOGF(LogOpenXRSpatialEntities, Warning,
+					"LoadPersistedAnchor: xrQuerySpatialComponentDataEXT (count) failed (%d) -> %ls",
 					static_cast<int32>(LocalResult), *UEnum::GetValueAsString(Mapped));
 				OnComplete(Mapped, nullptr);
 				return;
 			}
 			if (CountResult.entityIdCountOutput == 0)
 			{
-				UE_LOG(LogOpenXRSpatialEntities, Warning,
-					TEXT("LoadPersistedAnchor: runtime returned 0 entities for uuid=%s; the runtime does not advertise this UUID in the persistence store."),
+				UE_LOGF(LogOpenXRSpatialEntities, Warning,
+					"LoadPersistedAnchor: runtime returned 0 entities for uuid=%ls; the runtime does not advertise this UUID in the persistence store.",
 					*TargetUuid.Guid.ToString(EGuidFormats::DigitsWithHyphens));
 				OnComplete(EOpenXRSpatialPersistResult::UuidNotFound, nullptr);
 				return;
@@ -1066,8 +1066,8 @@ void FOpenXRSpatialEntities::LoadPersistedAnchor(UObject* Outer, const FOpenXRSp
 			if (XR_FAILED(LocalResult))
 			{
 				const EOpenXRSpatialPersistResult Mapped = MapXrResultToPersistResult(LocalResult);
-				UE_LOG(LogOpenXRSpatialEntities, Warning,
-					TEXT("LoadPersistedAnchor: xrQuerySpatialComponentDataEXT (populate) failed (%d) -> %s"),
+				UE_LOGF(LogOpenXRSpatialEntities, Warning,
+					"LoadPersistedAnchor: xrQuerySpatialComponentDataEXT (populate) failed (%d) -> %ls",
 					static_cast<int32>(LocalResult), *UEnum::GetValueAsString(Mapped));
 				OnComplete(Mapped, nullptr);
 				return;
@@ -1103,8 +1103,8 @@ void FOpenXRSpatialEntities::LoadPersistedAnchor(UObject* Outer, const FOpenXRSp
 						static_cast<int32>(PersistenceData[i].persistState),
 						static_cast<uint64>(EntityIds[i]));
 				}
-				UE_LOG(LogOpenXRSpatialEntities, Warning,
-					TEXT("LoadPersistedAnchor: requested uuid=%s, runtime returned %d entries but none matched + LOADED. Returned: %s"),
+				UE_LOGF(LogOpenXRSpatialEntities, Warning,
+					"LoadPersistedAnchor: requested uuid=%ls, runtime returned %d entries but none matched + LOADED. Returned: %ls",
 					*TargetUuid.Guid.ToString(EGuidFormats::DigitsWithHyphens),
 					ResultCount,
 					*ReturnedSummary);
@@ -1122,8 +1122,8 @@ void FOpenXRSpatialEntities::LoadPersistedAnchor(UObject* Outer, const FOpenXRSp
 			if (XR_FAILED(LocalResult) || EntityHandle == XR_NULL_HANDLE)
 			{
 				const EOpenXRSpatialPersistResult Mapped = MapXrResultToPersistResult(LocalResult);
-				UE_LOG(LogOpenXRSpatialEntities, Warning,
-					TEXT("LoadPersistedAnchor: xrCreateSpatialEntityFromIdEXT failed (%d) -> %s"),
+				UE_LOGF(LogOpenXRSpatialEntities, Warning,
+					"LoadPersistedAnchor: xrCreateSpatialEntityFromIdEXT failed (%d) -> %ls",
 					static_cast<int32>(LocalResult), *UEnum::GetValueAsString(Mapped));
 				OnComplete(Mapped, nullptr);
 				return;
@@ -1208,8 +1208,8 @@ void FOpenXRSpatialEntities::EnumeratePersistedAnchors(FEnumerateAnchorsCallback
 			{
 				const XrResult EffectiveResult = XR_FAILED(LocalResult) ? LocalResult : Completion.futureResult;
 				const EOpenXRSpatialPersistResult Mapped = MapXrResultToPersistResult(EffectiveResult);
-				UE_LOG(LogOpenXRSpatialEntities, Warning,
-					TEXT("EnumeratePersistedAnchors: xrCreateSpatialDiscoverySnapshotCompleteEXT failed (completeResult=%d, futureResult=%d) -> %s"),
+				UE_LOGF(LogOpenXRSpatialEntities, Warning,
+					"EnumeratePersistedAnchors: xrCreateSpatialDiscoverySnapshotCompleteEXT failed (completeResult=%d, futureResult=%d) -> %ls",
 					static_cast<int32>(LocalResult), static_cast<int32>(Completion.futureResult),
 					*UEnum::GetValueAsString(Mapped));
 				OnComplete(Mapped, Empty);
@@ -1233,8 +1233,8 @@ void FOpenXRSpatialEntities::EnumeratePersistedAnchors(FEnumerateAnchorsCallback
 			if (XR_FAILED(LocalResult))
 			{
 				const EOpenXRSpatialPersistResult Mapped = MapXrResultToPersistResult(LocalResult);
-				UE_LOG(LogOpenXRSpatialEntities, Warning,
-					TEXT("EnumeratePersistedAnchors: xrQuerySpatialComponentDataEXT (count) failed (%d) -> %s"),
+				UE_LOGF(LogOpenXRSpatialEntities, Warning,
+					"EnumeratePersistedAnchors: xrQuerySpatialComponentDataEXT (count) failed (%d) -> %ls",
 					static_cast<int32>(LocalResult), *UEnum::GetValueAsString(Mapped));
 				OnComplete(Mapped, Empty);
 				return;
@@ -1272,8 +1272,8 @@ void FOpenXRSpatialEntities::EnumeratePersistedAnchors(FEnumerateAnchorsCallback
 			if (XR_FAILED(LocalResult))
 			{
 				const EOpenXRSpatialPersistResult Mapped = MapXrResultToPersistResult(LocalResult);
-				UE_LOG(LogOpenXRSpatialEntities, Warning,
-					TEXT("EnumeratePersistedAnchors: xrQuerySpatialComponentDataEXT (populate) failed (%d) -> %s"),
+				UE_LOGF(LogOpenXRSpatialEntities, Warning,
+					"EnumeratePersistedAnchors: xrQuerySpatialComponentDataEXT (populate) failed (%d) -> %ls",
 					static_cast<int32>(LocalResult), *UEnum::GetValueAsString(Mapped));
 				OnComplete(Mapped, Empty);
 				return;
@@ -1307,8 +1307,8 @@ void FOpenXRSpatialEntities::NotifyPermissionsGranted()
 		return;
 	}
 	bSpatialContextDeferredOnPermission = false;
-	UE_LOG(LogOpenXRSpatialEntities, Log,
-		TEXT("Retrying BeginCreateSpatialContext after NotifyPermissionsGranted()."));
+	UE_LOGF(LogOpenXRSpatialEntities, Log,
+		"Retrying BeginCreateSpatialContext after NotifyPermissionsGranted().");
 	BeginCreateSpatialContext();
 }
 
@@ -1369,8 +1369,8 @@ void FOpenXRSpatialEntities::UpdateAnchorPoses(XrTime DisplayTime, XrSpace Track
 	XrResult Result = xrCreateSpatialUpdateSnapshotEXT(SpatialContext, &SnapshotInfo, &Snapshot);
 	if (XR_FAILED(Result) || Snapshot == XR_NULL_HANDLE)
 	{
-		UE_LOG(LogOpenXRSpatialEntities, Verbose,
-			TEXT("xrCreateSpatialUpdateSnapshotEXT failed (XrResult=%d); skipping anchor pose update this frame."),
+		UE_LOGF(LogOpenXRSpatialEntities, Verbose,
+			"xrCreateSpatialUpdateSnapshotEXT failed (XrResult=%d); skipping anchor pose update this frame.",
 			static_cast<int32>(Result));
 		return;
 	}
@@ -1391,8 +1391,8 @@ void FOpenXRSpatialEntities::UpdateAnchorPoses(XrTime DisplayTime, XrSpace Track
 	Result = xrQuerySpatialComponentDataEXT(SnapshotGuard.Snapshot, &QueryCondition, &CountResult);
 	if (XR_FAILED(Result))
 	{
-		UE_LOG(LogOpenXRSpatialEntities, Verbose,
-			TEXT("xrQuerySpatialComponentDataEXT (count) failed (XrResult=%d); skipping pose update this frame."),
+		UE_LOGF(LogOpenXRSpatialEntities, Verbose,
+			"xrQuerySpatialComponentDataEXT (count) failed (XrResult=%d); skipping pose update this frame.",
 			static_cast<int32>(Result));
 		return;
 	}
@@ -1453,8 +1453,8 @@ void FOpenXRSpatialEntities::UpdateAnchorPoses(XrTime DisplayTime, XrSpace Track
 					ReturnedIds.IsEmpty() ? TEXT("") : TEXT(","),
 					static_cast<uint64>(EntityIds[i]));
 			}
-			UE_LOG(LogOpenXRSpatialEntities, Log,
-				TEXT("UpdateAnchorPoses: first snapshot for %s storedId=%llu storedHandle=%llu tracked=%d queryEntityIdCountOutput=%u returnedIds=[%s]"),
+			UE_LOGF(LogOpenXRSpatialEntities, Log,
+				"UpdateAnchorPoses: first snapshot for %ls storedId=%llu storedHandle=%llu tracked=%d queryEntityIdCountOutput=%u returnedIds=[%ls]",
 				*Candidate->GetName(),
 				Candidate->NativeGetEntityId(),
 				Candidate->NativeGetEntityHandleAsAtom(),
@@ -1499,8 +1499,8 @@ void FOpenXRSpatialEntities::UpdateAnchorPoses(XrTime DisplayTime, XrSpace Track
 	}
 	else
 	{
-		UE_LOG(LogOpenXRSpatialEntities, Verbose,
-			TEXT("xrQuerySpatialComponentDataEXT failed (XrResult=%d); skipping pose update this frame."),
+		UE_LOGF(LogOpenXRSpatialEntities, Verbose,
+			"xrQuerySpatialComponentDataEXT failed (XrResult=%d); skipping pose update this frame.",
 			static_cast<int32>(Result));
 	}
 }

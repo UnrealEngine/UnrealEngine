@@ -317,8 +317,8 @@ static FAutoConsoleCommandWithOutputDevice GTogglegtPsysLODCommand(
 	FConsoleCommandWithOutputDeviceDelegate::CreateStatic([](FOutputDevice& Ar)
 	{
 		GbEnableGameThreadLODCalculation = !GbEnableGameThreadLODCalculation;
-		UE_LOG(LogParticles, Warning, TEXT("Particle LOD determination is now on the %s thread!"),
-			GbEnableGameThreadLODCalculation ? TEXT("GAME") : TEXT("RENDER"));
+		UE_LOGF(LogParticles, Warning, "Particle LOD determination is now on the %s thread!",
+			GbEnableGameThreadLODCalculation ? "GAME" : "RENDER");
 	}));
 
 static FAutoConsoleCommandWithArgsAndOutputDevice GTrackParticleRenderingStatsCommand(

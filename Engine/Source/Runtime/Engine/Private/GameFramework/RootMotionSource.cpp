@@ -1238,9 +1238,9 @@ void FRootMotionSource_JumpForce::PrepareRootMotion
 			const FVector DestinationLocation = CurrentLocation + (GetRelativeLocation(1.0f) - CurrentRelativeLocation);
 			DrawDebugCapsule(Character.GetWorld(), DestinationLocation + LocDiff, Character.GetSimpleCollisionHalfHeight(), Character.GetSimpleCollisionRadius(), FQuat::Identity, FColor::White, true, DebugLifetime);
 
-			UE_LOG(LogRootMotion, VeryVerbose, TEXT("RootMotionJumpForce %s %s preparing from %f to %f from (%s) to (%s) resulting force %s"), 
-				Character.GetLocalRole() == ROLE_AutonomousProxy ? TEXT("AUTONOMOUS") : TEXT("AUTHORITY"),
-				Character.bClientUpdating ? TEXT("UPD") : TEXT("NOR"),
+			UE_LOGF(LogRootMotion, VeryVerbose, "RootMotionJumpForce %s %s preparing from %f to %f from (%ls) to (%ls) resulting force %ls", 
+				Character.GetLocalRole() == ROLE_AutonomousProxy ? "AUTONOMOUS" : "AUTHORITY",
+				Character.bClientUpdating ? "UPD" : "NOR",
 				GetTime(), GetTime() + SimulationTime, 
 				*CurrentLocation.ToString(), *CurrentTargetLocation.ToString(), 
 				*Force.ToString());

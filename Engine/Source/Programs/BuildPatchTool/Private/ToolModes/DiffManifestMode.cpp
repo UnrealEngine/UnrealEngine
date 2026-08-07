@@ -73,7 +73,7 @@ private:
 #define _PARSE_REQUIRED_SWITCH(Switch, bExpect) \
 		if (PARSE_SWITCH(Switch) != bExpect) \
 		{ \
-			UE_LOG(LogBuildPatchTool, Error, #Switch SENTENCE_END); \
+			UE_LOGF(LogBuildPatchTool, Error, #Switch SENTENCE_END); \
 			bParametersOk = false; \
 		}
 #define PARSE_REQUIRED_SWITCH(Switch) _PARSE_REQUIRED_SWITCH(Switch, true)
@@ -90,16 +90,16 @@ private:
 
 		// local variables to check for unexpected parameters
 		FString BuildVersionA, BuildVersionB, ClientId, OrganizationId, ProductId;
-#define SENTENCE_END TEXT(" is a required parameter for offline mode.")
+#define SENTENCE_END " is a required parameter for offline mode."
 		bool bParametersOk = true;
 		PARSE_REQUIRED_SWITCH(ManifestA);
 		PARSE_REQUIRED_SWITCH(ManifestB);
 #undef SENTENCE_END
-#define SENTENCE_END TEXT(" should only be used when uploading to Epic services.")
+#define SENTENCE_END " should only be used when uploading to Epic services."
 		PARSE_UNEXPECTED_SWITCH(BuildVersionA);
 		PARSE_UNEXPECTED_SWITCH(BuildVersionB);
 #undef SENTENCE_END
-#define SENTENCE_END TEXT(" is only supported when Epic services are available. Download an official build from Epic to enable this functionality.")
+#define SENTENCE_END " is only supported when Epic services are available. Download an official build from Epic to enable this functionality."
 		PARSE_UNEXPECTED_SWITCH(ClientId);
 		PARSE_UNEXPECTED_SWITCH(OrganizationId);
 		PARSE_UNEXPECTED_SWITCH(ProductId);

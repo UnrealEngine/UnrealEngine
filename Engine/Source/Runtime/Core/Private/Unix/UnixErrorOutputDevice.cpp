@@ -105,7 +105,7 @@ void FUnixErrorOutputDevice::HandleError()
 		GErrorHist[UE_ARRAY_COUNT(GErrorHist)-1] = 0;
 
 		// Dump the error and flush the log.
-		UE_LOG(LogCore, Log, TEXT("=== Critical error: ===") LINE_TERMINATOR TEXT("%s") LINE_TERMINATOR, GErrorExceptionDescription);
+		UE_LOGF(LogCore, Log, "=== Critical error: ===" LINE_TERMINATOR_ANSI "%ls" LINE_TERMINATOR_ANSI, GErrorExceptionDescription);
 		UE_LOGF(LogCore, Log, "%ls", GErrorHist);
 
 		GLog->Panic();

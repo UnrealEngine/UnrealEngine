@@ -739,33 +739,33 @@ private:
 			UE_LOGF(LogDerivedDataBuildRemoteExecutor, Display, "");
 			UE_LOGF(LogDerivedDataBuildRemoteExecutor, Display, "DDC Remote Execution Stats");
 			UE_LOGF(LogDerivedDataBuildRemoteExecutor, Display, "==========================");
-			UE_LOG(LogDerivedDataBuildRemoteExecutor, Display, TEXT("%-36s=%10") UINT64_FMT, TEXT("Total remote builds"), TotalRemoteBuilds.load());
-			UE_LOG(LogDerivedDataBuildRemoteExecutor, Display, TEXT("%-36s=%10") UINT64_FMT, TEXT("Successful remote builds"), TotalSuccessfulRemoteBuilds.load());
-			UE_LOG(LogDerivedDataBuildRemoteExecutor, Display, TEXT("%-36s=%10") UINT64_FMT, TEXT("Timed out remote builds"), TotalTimedOutRemoteBuilds.load());
-			UE_LOG(LogDerivedDataBuildRemoteExecutor, Display, TEXT("%-36s=%10") UINT64_FMT, TEXT("Errored remote builds"), TotalErroredRemoteBuilds.load());
-			UE_LOG(LogDerivedDataBuildRemoteExecutor, Display, TEXT("%-36s=%10") UINT64_FMT, TEXT("Cancelled remote builds"), TotalCancelledRemoteBuilds.load());
+			UE_LOGF(LogDerivedDataBuildRemoteExecutor, Display, "%-36s=%10" UINT64_FMT, "Total remote builds", TotalRemoteBuilds.load());
+			UE_LOGF(LogDerivedDataBuildRemoteExecutor, Display, "%-36s=%10" UINT64_FMT, "Successful remote builds", TotalSuccessfulRemoteBuilds.load());
+			UE_LOGF(LogDerivedDataBuildRemoteExecutor, Display, "%-36s=%10" UINT64_FMT, "Timed out remote builds", TotalTimedOutRemoteBuilds.load());
+			UE_LOGF(LogDerivedDataBuildRemoteExecutor, Display, "%-36s=%10" UINT64_FMT, "Errored remote builds", TotalErroredRemoteBuilds.load());
+			UE_LOGF(LogDerivedDataBuildRemoteExecutor, Display, "%-36s=%10" UINT64_FMT, "Cancelled remote builds", TotalCancelledRemoteBuilds.load());
 
-			UE_LOG(LogDerivedDataBuildRemoteExecutor, Display, TEXT("%-36s=%10") UINT64_FMT, TEXT("Uploaded worker objects (quantity)"), TotalWorkerObjectsUploaded.Quantity.load());
-			UE_LOG(LogDerivedDataBuildRemoteExecutor, Display, TEXT("%-36s=%10") UINT64_FMT, TEXT("Uploaded worker objects (KB)"), TotalWorkerObjectsUploaded.Bytes.load()/1024);
-			UE_LOG(LogDerivedDataBuildRemoteExecutor, Display, TEXT("%-36s=%10") UINT64_FMT, TEXT("Uploaded worker packages (quantity)"), TotalWorkerPackagesUploaded.Quantity.load());
-			UE_LOG(LogDerivedDataBuildRemoteExecutor, Display, TEXT("%-36s=%10") UINT64_FMT, TEXT("Uploaded worker packages (KB)"), TotalWorkerPackagesUploaded.Bytes.load() / 1024);
+			UE_LOGF(LogDerivedDataBuildRemoteExecutor, Display, "%-36s=%10" UINT64_FMT, "Uploaded worker objects (quantity)", TotalWorkerObjectsUploaded.Quantity.load());
+			UE_LOGF(LogDerivedDataBuildRemoteExecutor, Display, "%-36s=%10" UINT64_FMT, "Uploaded worker objects (KB)", TotalWorkerObjectsUploaded.Bytes.load()/1024);
+			UE_LOGF(LogDerivedDataBuildRemoteExecutor, Display, "%-36s=%10" UINT64_FMT, "Uploaded worker packages (quantity)", TotalWorkerPackagesUploaded.Quantity.load());
+			UE_LOGF(LogDerivedDataBuildRemoteExecutor, Display, "%-36s=%10" UINT64_FMT, "Uploaded worker packages (KB)", TotalWorkerPackagesUploaded.Bytes.load() / 1024);
 
-			UE_LOG(LogDerivedDataBuildRemoteExecutor, Display, TEXT("%-36s=%10") UINT64_FMT, TEXT("Uploaded action objects (quantity)"), TotalActionObjectsUploaded.Quantity.load());
-			UE_LOG(LogDerivedDataBuildRemoteExecutor, Display, TEXT("%-36s=%10") UINT64_FMT, TEXT("Uploaded action objects (KB)"), TotalActionObjectsUploaded.Bytes.load() / 1024);
-			UE_LOG(LogDerivedDataBuildRemoteExecutor, Display, TEXT("%-36s=%10") UINT64_FMT, TEXT("Uploaded action packages (quantity)"), TotalActionPackagesUploaded.Quantity.load());
-			UE_LOG(LogDerivedDataBuildRemoteExecutor, Display, TEXT("%-36s=%10") UINT64_FMT, TEXT("Uploaded action packages (KB)"), TotalActionPackagesUploaded.Bytes.load() / 1024);
+			UE_LOGF(LogDerivedDataBuildRemoteExecutor, Display, "%-36s=%10" UINT64_FMT, "Uploaded action objects (quantity)", TotalActionObjectsUploaded.Quantity.load());
+			UE_LOGF(LogDerivedDataBuildRemoteExecutor, Display, "%-36s=%10" UINT64_FMT, "Uploaded action objects (KB)", TotalActionObjectsUploaded.Bytes.load() / 1024);
+			UE_LOGF(LogDerivedDataBuildRemoteExecutor, Display, "%-36s=%10" UINT64_FMT, "Uploaded action packages (quantity)", TotalActionPackagesUploaded.Quantity.load());
+			UE_LOGF(LogDerivedDataBuildRemoteExecutor, Display, "%-36s=%10" UINT64_FMT, "Uploaded action packages (KB)", TotalActionPackagesUploaded.Bytes.load() / 1024);
 
-			UE_LOG(LogDerivedDataBuildRemoteExecutor, Display, TEXT("%-36s=%10") UINT64_FMT, TEXT("Downloaded packages (quantity)"), TotalPackagesDownloaded.Quantity.load());
-			UE_LOG(LogDerivedDataBuildRemoteExecutor, Display, TEXT("%-36s=%10") UINT64_FMT, TEXT("Downloaded packages (KB)"), TotalPackagesDownloaded.Bytes.load() / 1024);
+			UE_LOGF(LogDerivedDataBuildRemoteExecutor, Display, "%-36s=%10" UINT64_FMT, "Downloaded packages (quantity)", TotalPackagesDownloaded.Quantity.load());
+			UE_LOGF(LogDerivedDataBuildRemoteExecutor, Display, "%-36s=%10" UINT64_FMT, "Downloaded packages (KB)", TotalPackagesDownloaded.Bytes.load() / 1024);
 
 			if (TotalQueueCreates.load() > 0)
 			{
-				UE_LOG(LogDerivedDataBuildRemoteExecutor, Display, TEXT("%-36s=%10") UINT64_FMT, TEXT("Queue creates"), TotalQueueCreates.load());
-				UE_LOG(LogDerivedDataBuildRemoteExecutor, Display, TEXT("%-36s=%10") UINT64_FMT, TEXT("Queue expiries observed"), TotalQueueExpiries.load());
-				UE_LOG(LogDerivedDataBuildRemoteExecutor, Display, TEXT("%-36s=%10") UINT64_FMT, TEXT("Completed polls"), TotalCompletedPolls.load());
-				UE_LOG(LogDerivedDataBuildRemoteExecutor, Display, TEXT("%-36s=%10") UINT64_FMT, TEXT("LSNs completed"), TotalLsnsCompleted.load());
-				UE_LOG(LogDerivedDataBuildRemoteExecutor, Display, TEXT("%-36s=%10") UINT64_FMT, TEXT("Submit failures"), TotalSubmitFailures.load());
-				UE_LOG(LogDerivedDataBuildRemoteExecutor, Display, TEXT("%-36s=%10") UINT64_FMT, TEXT("Queue timeouts"), TotalQueueTimeouts.load());
+				UE_LOGF(LogDerivedDataBuildRemoteExecutor, Display, "%-36s=%10" UINT64_FMT, "Queue creates", TotalQueueCreates.load());
+				UE_LOGF(LogDerivedDataBuildRemoteExecutor, Display, "%-36s=%10" UINT64_FMT, "Queue expiries observed", TotalQueueExpiries.load());
+				UE_LOGF(LogDerivedDataBuildRemoteExecutor, Display, "%-36s=%10" UINT64_FMT, "Completed polls", TotalCompletedPolls.load());
+				UE_LOGF(LogDerivedDataBuildRemoteExecutor, Display, "%-36s=%10" UINT64_FMT, "LSNs completed", TotalLsnsCompleted.load());
+				UE_LOGF(LogDerivedDataBuildRemoteExecutor, Display, "%-36s=%10" UINT64_FMT, "Submit failures", TotalSubmitFailures.load());
+				UE_LOGF(LogDerivedDataBuildRemoteExecutor, Display, "%-36s=%10" UINT64_FMT, "Queue timeouts", TotalQueueTimeouts.load());
 			}
 		}
 	};

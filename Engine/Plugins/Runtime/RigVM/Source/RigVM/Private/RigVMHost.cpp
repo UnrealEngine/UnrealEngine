@@ -854,13 +854,13 @@ bool URigVMHost::Execute_Internal(const FName& InEventName)
 
 	FRigVMExtendedExecuteContext& ExtendedExecuteContext = GetRigVMExtendedExecuteContext();
 
-	static constexpr TCHAR InvalidatedVMFormat[] = TEXT("%s: Invalidated VM - aborting execution.");
+	static constexpr ANSICHAR InvalidatedVMFormat[] = "%ls: Invalidated VM - aborting execution.";
 	if(VM->IsNativized())
 	{
 		if(!IsValidLowLevel() ||
 			!VM->IsValidLowLevel())
 		{
-			UE_LOG(LogRigVM, Warning, InvalidatedVMFormat, *GetClass()->GetName());
+			UE_LOGF(LogRigVM, Warning, InvalidatedVMFormat, *GetClass()->GetName());
 			return false;
 		}
 	}
@@ -872,7 +872,7 @@ bool URigVMHost::Execute_Internal(const FName& InEventName)
 			|| !VM->IsValidLowLevel()
 		)
 		{
-			UE_LOG(LogRigVM, Warning, InvalidatedVMFormat, *GetClass()->GetName());
+			UE_LOGF(LogRigVM, Warning, InvalidatedVMFormat, *GetClass()->GetName());
 			return false;
 		}
 	}

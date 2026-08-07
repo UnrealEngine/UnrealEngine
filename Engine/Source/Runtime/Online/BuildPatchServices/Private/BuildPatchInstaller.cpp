@@ -1002,7 +1002,7 @@ namespace BuildPatchServices
 			{
 				if (Configuration.CloudDirectories.IsEmpty())
 				{
-					UE_LOG(LogBuildPatchServices, Error, TEXT("Installer configuration: Cloud Directories is empty."));
+					UE_LOGF(LogBuildPatchServices, Error, "Installer configuration: Cloud Directories is empty.");
 					InstallerError->SetError(EBuildPatchInstallError::InitializationError, InitializationErrorCodes::EmptyCloudDirectories);
 					bInstallerInitSuccess = false;
 					break;
@@ -1044,7 +1044,7 @@ namespace BuildPatchServices
 				else
 				{
 					const bool bGotOptimizedDelta = InstallerAction.TryGetSharedInstallManifest() != OptimisedDeltaResult.GetValue();
-					UE_LOG(LogBuildPatchServices, Display, TEXT("InstallAction %d %s"), InstallActionIndex, bGotOptimizedDelta ? TEXT("HAS optimized delta") : TEXT("DOES NOT HAVE optimized delta"));
+					UE_LOGF(LogBuildPatchServices, Display, "InstallAction %d %s", InstallActionIndex, bGotOptimizedDelta ? "HAS optimized delta" : "DOES NOT HAVE optimized delta");
 					InstallerAction.SetDeltaManifest(OptimisedDeltaResult.GetValue().ToSharedRef());
 				}
 				// Report delta manifest use and response code to analytics.
@@ -1727,7 +1727,7 @@ namespace BuildPatchServices
 
 		if (!FilesToConstruct.IsEmpty() && Configuration.CloudDirectories.IsEmpty())
 		{
-			UE_LOG(LogBuildPatchServices, Error, TEXT("Installer configuration: Cloud Directories is empty."));
+			UE_LOGF(LogBuildPatchServices, Error, "Installer configuration: Cloud Directories is empty.");
 			InstallerError->SetError(EBuildPatchInstallError::InitializationError, InitializationErrorCodes::EmptyCloudDirectories);
 			return false;
 		}
@@ -2195,7 +2195,7 @@ namespace BuildPatchServices
 
 			if (!InitialDownloadChunks.IsEmpty() && Configuration.CloudDirectories.IsEmpty())
 			{
-				UE_LOG(LogBuildPatchServices, Error, TEXT("Installer configuration: Cloud Directories is empty."));
+				UE_LOGF(LogBuildPatchServices, Error, "Installer configuration: Cloud Directories is empty.");
 				InstallerError->SetError(EBuildPatchInstallError::InitializationError, InitializationErrorCodes::EmptyCloudDirectories);
 				return false;
 			}

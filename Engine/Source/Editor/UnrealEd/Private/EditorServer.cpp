@@ -2527,14 +2527,14 @@ bool UEditorEngine::Map_Load(const TCHAR* Str, FOutputDevice& Ar)
 							check(ExistingWorld != NewWorld);
 
 							FReferenceChainSearch RefChainSearch(ExistingWorld, EReferenceChainSearchMode::Shortest | EReferenceChainSearchMode::PrintResults);
-							UE_LOG(LogEditorServer, Error, TEXT("Old world %s not cleaned up by garbage collection while loading new map! Referenced by:") LINE_TERMINATOR TEXT("%s"), *ExistingWorld->GetPathName(), *RefChainSearch.GetRootPath());
+							UE_LOGF(LogEditorServer, Error, "Old world %ls not cleaned up by garbage collection while loading new map! Referenced by:" LINE_TERMINATOR_ANSI "%ls", *ExistingWorld->GetPathName(), *RefChainSearch.GetRootPath());
 							++NumFailedToCleanup;
 						}
 
 						if (ExistingPackage)
 						{
 							FReferenceChainSearch RefChainSearch(ExistingPackage, EReferenceChainSearchMode::Shortest | EReferenceChainSearchMode::PrintResults);
-							UE_LOG(LogEditorServer, Error, TEXT("Old level package %s not cleaned up by garbage collection while loading new map! Referenced by:") LINE_TERMINATOR TEXT("%s"), *ExistingPackage->GetPathName(), *RefChainSearch.GetRootPath());
+							UE_LOGF(LogEditorServer, Error, "Old level package %ls not cleaned up by garbage collection while loading new map! Referenced by:" LINE_TERMINATOR_ANSI "%ls", *ExistingPackage->GetPathName(), *RefChainSearch.GetRootPath());
 							++NumFailedToCleanup;
 						}
 
@@ -2649,7 +2649,7 @@ bool UEditorEngine::Map_Load(const TCHAR* Str, FOutputDevice& Ar)
 					FMessageDialog::Open(EAppMsgType::Ok, Message);
 
 					FReferenceChainSearch RefChainSearch(WorldPackage, EReferenceChainSearchMode::Shortest | EReferenceChainSearchMode::PrintResults);
-					UE_LOG(LogEditorServer, Warning, TEXT("Failed to find the world in already loaded world package %s! Referenced by:") LINE_TERMINATOR TEXT("%s"), *WorldPackage->GetPathName(), *RefChainSearch.GetRootPath());
+					UE_LOGF(LogEditorServer, Warning, "Failed to find the world in already loaded world package %ls! Referenced by:" LINE_TERMINATOR_ANSI "%ls", *WorldPackage->GetPathName(), *RefChainSearch.GetRootPath());
 					return false;
 				}
 

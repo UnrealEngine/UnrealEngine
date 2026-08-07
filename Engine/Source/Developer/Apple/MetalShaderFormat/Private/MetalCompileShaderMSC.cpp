@@ -664,8 +664,8 @@ static FSpecializationConstantData ProcessMSCSpecializationConstantsWithExclusio
 	// those constants will have no _DEFAULT define override and exclusions may be incomplete.
 	if (ConstIndexToDefaultDefine.Num() != NumSpecConstants)
 	{
-		UE_LOG(LogShaders, Warning,
-			TEXT("ProcessMSCSpecializationConstantsWithExclusions: found %d function-constant cbuffers but expected %d spec constants — exclusions may be incomplete."),
+		UE_LOGF(LogShaders, Warning,
+			UTF8TEXT("ProcessMSCSpecializationConstantsWithExclusions: found %d function-constant cbuffers but expected %d spec constants — exclusions may be incomplete."),
 			ConstIndexToDefaultDefine.Num(), NumSpecConstants);
 	}
 

@@ -248,8 +248,8 @@ void FAssetPreviewScene::SetupLighting()
 		}
 		else
 		{
-			UE_LOG(LogSemanticSearchCapture, Warning,
-				TEXT("[CaptureVisuals] DaylightAmbientCubemap not found — SkyLight will contribute zero ambient."));
+			UE_LOGF(LogSemanticSearchCapture, Warning,
+				UTF8TEXT("[CaptureVisuals] DaylightAmbientCubemap not found — SkyLight will contribute zero ambient."));
 		}
 		Sky->Intensity               = 4.0f * SkyScale;
 		Sky->bLowerHemisphereIsBlack = false;
@@ -277,8 +277,8 @@ void FAssetPreviewScene::SetupLighting()
 		}
 		else
 		{
-			UE_LOG(LogSemanticSearchCapture, Warning,
-				TEXT("[CaptureVisuals] SM_SkySphere not found — sky dome will render without geometry."));
+			UE_LOGF(LogSemanticSearchCapture, Warning,
+				UTF8TEXT("[CaptureVisuals] SM_SkySphere not found — sky dome will render without geometry."));
 		}
 		if (UMaterialInterface* SkyMat = LoadObject<UMaterialInterface>(
 				nullptr, TEXT("/Engine/EngineSky/M_SimpleSkyDome")))
@@ -287,8 +287,8 @@ void FAssetPreviewScene::SetupLighting()
 		}
 		else
 		{
-			UE_LOG(LogSemanticSearchCapture, Warning,
-				TEXT("[CaptureVisuals] M_SimpleSkyDome not found — sky dome will render without material."));
+			UE_LOGF(LogSemanticSearchCapture, Warning,
+				UTF8TEXT("[CaptureVisuals] M_SimpleSkyDome not found — sky dome will render without material."));
 		}
 		SkySphere->SetWorldScale3D(FVector(400.f));
 		SkySphere->bVisibleInRayTracing = false;

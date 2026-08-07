@@ -491,7 +491,7 @@ static FAutoConsoleCommand CmdRunCommandlet(
 			PRIVATE_GRunningCommandletClass = nullptr;
 
 			double CommandletExecutionTime = FPlatformTime::Seconds() - CommandletExecutionStartTime;
-			UE_LOG(LogInit, Display, LINE_TERMINATOR TEXT("Commandlet returned %d. Execution time:  %.2f seconds"), ErrorLevel, CommandletExecutionTime);
+			UE_LOGF(LogInit, Display, LINE_TERMINATOR_ANSI "Commandlet returned %d. Execution time:  %.2f seconds", ErrorLevel, CommandletExecutionTime);
 		})
 	);
 #endif
@@ -4369,7 +4369,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			uint64 PeakVirtMemoryMB = static_cast<uint64>(Stats.PeakUsedVirtual) / (1024 * 1024);
 			if (CommandletExecutionTime <= 60)
 			{
-				UE_LOG(LogInit, Display, LINE_TERMINATOR TEXT("Execution of commandlet took:  %.2f seconds, PeakPhysMemoryMB=%llu MB, PeakVirtMemoryMB=%llu MB"), 
+				UE_LOGF(LogInit, Display, LINE_TERMINATOR_ANSI "Execution of commandlet took:  %.2f seconds, PeakPhysMemoryMB=%llu MB, PeakVirtMemoryMB=%llu MB", 
 					CommandletExecutionTime, PeakPhysMemoryMB, PeakVirtMemoryMB);
 			}
 			else
@@ -4382,12 +4382,12 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				// seconds in so that it's easy to subtract between multiple runs.
 				if (Hours)
 				{
-					UE_LOG(LogInit, Display, LINE_TERMINATOR TEXT("Execution of commandlet took:  %dh %dm %ds (%.2f seconds), PeakPhysMemoryMB=%llu MB, PeakVirtMemoryMB=%llu MB"), Hours, Minutes, Seconds, CommandletExecutionTime,
+					UE_LOGF(LogInit, Display, LINE_TERMINATOR_ANSI "Execution of commandlet took:  %dh %dm %ds (%.2f seconds), PeakPhysMemoryMB=%llu MB, PeakVirtMemoryMB=%llu MB", Hours, Minutes, Seconds, CommandletExecutionTime,
 						PeakPhysMemoryMB, PeakVirtMemoryMB);
 				}
 				else
 				{
-					UE_LOG(LogInit, Display, LINE_TERMINATOR TEXT("Execution of commandlet took:  %dm %ds (%.2f seconds), PeakPhysMemoryMB=%llu MB, PeakVirtMemoryMB=%llu MB"), Minutes, Seconds, CommandletExecutionTime,
+					UE_LOGF(LogInit, Display, LINE_TERMINATOR_ANSI "Execution of commandlet took:  %dm %ds (%.2f seconds), PeakPhysMemoryMB=%llu MB, PeakVirtMemoryMB=%llu MB", Minutes, Seconds, CommandletExecutionTime,
 						PeakPhysMemoryMB, PeakVirtMemoryMB);
 				}
 			}

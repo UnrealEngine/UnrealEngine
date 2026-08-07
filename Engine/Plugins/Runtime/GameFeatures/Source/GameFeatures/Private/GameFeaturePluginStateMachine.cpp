@@ -5292,10 +5292,10 @@ void UGameFeaturesSubsystem::UpdateStateMachine(UGameFeaturePluginStateMachine* 
 		{
 			if (!StateStatus.TransitionResult.HasValue())
 			{
-				constexpr static const TCHAR ErrLogFmt[] = TEXT("Game feature '%s' transition failed. Ending state: %s [%s, %s]. Result: %s");
+				constexpr static const ANSICHAR ErrLogFmt[] = "Game feature '%ls' transition failed. Ending state: %ls [%ls, %ls]. Result: %ls";
 				if (StateStatus.bSuppressErrorLog)
 				{
-					UE_LOG(LogGameFeatures, Display, ErrLogFmt,
+					UE_LOGF(LogGameFeatures, Display, ErrLogFmt,
 						*GetGameFeatureName(This),
 						*UE::GameFeatures::ToString(CurrentState),
 						*UE::GameFeatures::ToString(This->StateProperties.Destination.MinState),
@@ -5304,7 +5304,7 @@ void UGameFeaturesSubsystem::UpdateStateMachine(UGameFeaturePluginStateMachine* 
 				}
 				else
 				{
-					UE_LOG(LogGameFeatures, Error, ErrLogFmt,
+					UE_LOGF(LogGameFeatures, Error, ErrLogFmt,
 						*GetGameFeatureName(This),
 						*UE::GameFeatures::ToString(CurrentState),
 						*UE::GameFeatures::ToString(This->StateProperties.Destination.MinState),

@@ -47,7 +47,7 @@ void FGraphAssetProcessorBase::GenerateCaptionRequest(
 
 		if (!GraphJson.IsValid() || GraphJson->Values.Num() == 0)
 		{
-			UE_LOG(LogSemanticSearch, Warning, TEXT("Slow path: Graph asset processor failed to produce graph JSON for asset %s"), *InAsset->GetObjectPathString());
+			UE_LOGF(LogSemanticSearch, Warning, "Slow path: Graph asset processor failed to produce graph JSON for asset %ls", *InAsset->GetObjectPathString());
 			(*SharedOnComplete)(false, FCaptionRequest(), FString(TEXT("Graph produced no structural JSON")), EAssetIndexFailureReason::PreProcessor);
 			return;
 		}
@@ -56,7 +56,7 @@ void FGraphAssetProcessorBase::GenerateCaptionRequest(
 		TSharedRef<TJsonWriter<TCHAR>> Writer = TJsonWriterFactory<TCHAR>::Create(&JsonString);
 		if (!FJsonSerializer::Serialize(GraphJson.ToSharedRef(), Writer))
 		{
-			UE_LOG(LogSemanticSearch, Warning, TEXT("Slow path:Graph asset processor failed to serialize graph JSON for asset %s"), *InAsset->GetObjectPathString());
+			UE_LOGF(LogSemanticSearch, Warning, "Slow path:Graph asset processor failed to serialize graph JSON for asset %ls", *InAsset->GetObjectPathString());
 			(*SharedOnComplete)(false, FCaptionRequest(), FString(TEXT("Failed to serialize graph JSON")), EAssetIndexFailureReason::PreProcessor);
 			return;
 		}
@@ -80,7 +80,7 @@ void FGraphAssetProcessorBase::GenerateCaptionRequest(
 		FString PreLoadError;
 		if (!CanLoadAsset(*InAsset, PreLoadError))
 		{
-			UE_LOG(LogSemanticSearch, Log, TEXT("SlowPath (Graph asset): skipping %s — %s"),
+			UE_LOGF(LogSemanticSearch, Log, UTF8TEXT("SlowPath (Graph asset): skipping %ls — %ls"),
 				*InAsset->GetObjectPathString(), *PreLoadError);
 			(*SharedOnComplete)(false, FCaptionRequest(),
 				PreLoadError.IsEmpty() ? FString(TEXT("Slow path: Graph asset rejected by pre-load check")) : MoveTemp(PreLoadError),

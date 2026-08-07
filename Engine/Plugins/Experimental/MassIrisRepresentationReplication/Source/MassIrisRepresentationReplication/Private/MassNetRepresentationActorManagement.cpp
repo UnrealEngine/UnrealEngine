@@ -39,8 +39,8 @@ AActor* UMassNetRepresentationActorManagement::GetOrSpawnActor(
 		{
 			AgentNetID = AgentComp->GetNetID().IsValid() ? AgentComp->GetNetID().GetValue() : 0;
 		}
-		UE_LOG(LogMassIrisReplication, Verbose
-			, TEXT("[ActorMgmt] GetOrSpawnActor: Actor=%s Entity=[%s] HasAuth=%d IsReplicated=%d AgentNetID=%u")
+		UE_LOGF(LogMassIrisReplication, Verbose
+			, "[ActorMgmt] GetOrSpawnActor: Actor=%ls Entity=[%ls] HasAuth=%d IsReplicated=%d AgentNetID=%u"
 			, *Actor->GetName(), *MassAgent.DebugGetDescription()
 			, Actor->HasAuthority(), Actor->GetIsReplicated(), AgentNetID);
 	}
@@ -58,9 +58,9 @@ void UMassNetRepresentationActorManagement::SetActorEnabled(
 	// Specifically: don't disable/destroy actors that the server manages.
 	if (!Actor.HasAuthority())
 	{
-		UE_LOG(LogMassIrisReplication, Verbose
-			, TEXT("UMassNetRepresentationActorManagement::SetActorEnabled: Skipped %s on non-authoritative actor %s")
-			, EnabledType == EMassActorEnabledType::Disabled ? TEXT("Disable") : TEXT("Enable")
+		UE_LOGF(LogMassIrisReplication, Verbose
+			, "UMassNetRepresentationActorManagement::SetActorEnabled: Skipped %s on non-authoritative actor %ls"
+			, EnabledType == EMassActorEnabledType::Disabled ? "Disable" : "Enable"
 			, *Actor.GetName());
 		return;
 	}
@@ -97,8 +97,8 @@ EMassActorSpawnRequestAction UMassNetRepresentationActorManagement::OnPostActorS
 		if (!SpawnedActor->GetIsReplicated())
 		{
 			SpawnedActor->SetReplicates(true);
-			UE_LOG(LogMassIrisReplication, Log
-				, TEXT("[ActorMgmt] OnPostActorSpawn: Enabled replication on %s for entity [%s]")
+			UE_LOGF(LogMassIrisReplication, Log
+				, "[ActorMgmt] OnPostActorSpawn: Enabled replication on %ls for entity [%ls]"
 				, *SpawnedActor->GetName(), *Request.MassAgent.DebugGetDescription());
 		}
 

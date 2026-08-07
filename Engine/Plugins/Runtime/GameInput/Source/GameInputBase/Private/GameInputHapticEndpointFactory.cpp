@@ -183,8 +183,8 @@ void FGameInputHapticEndpointFactory::InitializeDevice(const APP_LOCAL_DEVICE_ID
 		Device->Initialize(AudioEndpointId, HapticLocations);
 	}
 
-	UE_LOG(LogGameInput, Log,
-		TEXT("FGameInputHapticEndpointFactory::InitializeDevice — endpoint='%s', locations=%d, devicesInitialized=%d"),
+	UE_LOGF(LogGameInput, Log,
+		UTF8TEXT("FGameInputHapticEndpointFactory::InitializeDevice — endpoint='%ls', locations=%d, devicesInitialized=%d"),
 		*AudioEndpointId, HapticLocations.Num(), DevicesToInitialize.Num());
 }
 

@@ -1299,7 +1299,7 @@ FString USocialUser::GetPlatformIconMarkupTag(EPlatformIconDisplayRule DisplayRu
 		}
 		return MarkupTag;
 	case EPlatformIconDisplayRule::Never:
-		UE_LOG(LogOnline, VeryVerbose, TEXT("    %s - User: %s - Returning nothing due to NEVER"), ANSI_TO_TCHAR(__FUNCTION__), *GetDisplayName());
+		UE_LOGF(LogOnline, VeryVerbose, "    %s - User: %ls - Returning nothing due to NEVER", __FUNCTION__, *GetDisplayName());
 		OutLegacyString = TEXT("");
 		return TEXT("");
 	}

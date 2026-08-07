@@ -360,7 +360,7 @@ static bool TranslateMaterialToHLSL_MIR(FTranslateMaterialParams const& Params, 
 
 	if (bVerbose)
 	{
-		UE_LOG(LogMaterial, Display, TEXT("[MIR-DDC] TranslateMaterialToHLSL_MIR ENTER material=%s bDisableDDC=%d MIR_DDCKeyHash=%s"),
+		UE_LOGF(LogMaterial, Display, "[MIR-DDC] TranslateMaterialToHLSL_MIR ENTER material=%ls bDisableDDC=%d MIR_DDCKeyHash=%ls",
 			*MaterialInterface->GetName(), bDisableDDC ? 1 : 0, *LexToString(DDCKeyHash));
 	}
 
@@ -440,7 +440,7 @@ static bool TranslateMaterialToHLSL_MIR(FTranslateMaterialParams const& Params, 
 
 		if (bVerbose)
 		{
-			UE_LOG(LogMaterial, Display, TEXT("[MIR-DDC] MIR DDC %s for %s"), bDDCHit ? TEXT("HIT") : TEXT("MISS"), *MaterialInterface->GetName());
+			UE_LOGF(LogMaterial, Display, "[MIR-DDC] MIR DDC %s for %ls", bDDCHit ? "HIT" : "MISS", *MaterialInterface->GetName());
 		}
 
 		if (bDDCHit)

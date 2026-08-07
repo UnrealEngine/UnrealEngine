@@ -237,7 +237,7 @@ namespace UE::RivermaxMedia
 						}
 						else
 						{
-							UE_LOG(LogRivermaxMedia, Warning, TEXT("Failed to initialize ANC input stream."));
+							UE_LOGF(LogRivermaxMedia, Warning, "Failed to initialize ANC input stream.");
 						}
 					}
 				}
@@ -1110,15 +1110,15 @@ namespace UE::RivermaxMedia
 				}
 			}
 
-			UE_LOG(LogRivermaxMedia, VeryVerbose, TEXT("ANC Timecode ts=%u: %02d:%02d:%02d:%02d%s"), AncSample->RTPTimestamp,
+			UE_LOGF(LogRivermaxMedia, VeryVerbose, "ANC Timecode ts=%u: %02d:%02d:%02d:%02d%s", AncSample->RTPTimestamp,
 				DecodedTimecode.Hours, DecodedTimecode.Minutes, DecodedTimecode.Seconds, DecodedTimecode.Frames,
-				DecodedTimecode.bDropFrameFormat ? TEXT(";") : TEXT(":"));
+				DecodedTimecode.bDropFrameFormat ? ";" : ":");
 		}
 	}
 
 	void FRivermaxMediaPlayer::HandleAncFrameReceptionError()
 	{
-		UE_LOG(LogRivermaxMedia, Verbose, TEXT("ANC frame reception error."));
+		UE_LOGF(LogRivermaxMedia, Verbose, "ANC frame reception error.");
 	}
 
 	bool FRivermaxMediaPlayer::IsReadyToPlay() const

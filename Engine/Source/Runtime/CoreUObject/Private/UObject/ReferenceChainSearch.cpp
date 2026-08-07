@@ -2034,7 +2034,7 @@ TArray<FString> FReferenceChainSearch::FindAndPrintStaleReferencesToObjects(TCon
 #endif
 			if (Verbosity == ELogVerbosity::Fatal)
 			{
-				UE_LOG(LogLoad, Fatal, TEXT("Old %s not cleaned up by GC! %s:") LINE_TERMINATOR TEXT("%s"),
+				UE_LOGF(LogLoad, Fatal, "Old %ls not cleaned up by GC! %ls:" LINE_TERMINATOR_ANSI "%ls",
 					*ObjectToFindReferencesTo->GetFullName(),
 					*GarbageErrorMessage,
 					*PathToCulprit);
@@ -2053,11 +2053,11 @@ TArray<FString> FReferenceChainSearch::FindAndPrintStaleReferencesToObjects(TCon
 		// If you change the format of this string, update the corresponding AutomationUtils/Matcher/WorldLeakEventMatcher.cs
 		
 		// Emit an error and then a fatal error since Gauntlet can truncate Fatal Error messages.
-		UE_LOG(LogLoad, Error, 
-			TEXT("====Fatal World Leaks====") LINE_TERMINATOR
-			TEXT("Logging first error, check logs for additional information") LINE_TERMINATOR 
-			TEXT("%s")
-			TEXT("====End Fatal World Leaks====") LINE_TERMINATOR,
+		UE_LOGF(LogLoad, Error,
+			"====Fatal World Leaks====" LINE_TERMINATOR_ANSI
+			"Logging first error, check logs for additional information" LINE_TERMINATOR_ANSI
+			"%ls"
+			"====End Fatal World Leaks====" LINE_TERMINATOR_ANSI,
 			Paths.Num() ? *Paths[0] : TEXT("No paths to leaked objects found!"));
 		UE_LOGF(LogLoad, Fatal, "Crashing due to uobject leaks (world leaks). See log above for details.");
 	}

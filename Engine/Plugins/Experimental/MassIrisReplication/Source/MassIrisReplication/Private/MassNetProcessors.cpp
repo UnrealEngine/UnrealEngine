@@ -55,8 +55,8 @@ void UMassNetRegistrationProcessor::ConfigureQueries(const TSharedRef<FMassEntit
 	// (the registration processor will use defaults).
 	RegistrationQuery.RegisterWithProcessor(*this);
 
-	UE_LOG(LogMassIrisReplication, Log, TEXT("[RegProc] ConfigureQueries: query configured ")
-		TEXT("(FMassNetReplicationFragment RW + FMassNetReplicatedTag + FMassNetSchemaFragment)"));
+	UE_LOGF(LogMassIrisReplication, Log, "[RegProc] ConfigureQueries: query configured "
+		"(FMassNetReplicationFragment RW + FMassNetReplicatedTag + FMassNetSchemaFragment)");
 }
 
 void UMassNetRegistrationProcessor::InitializeInternal(UObject& Owner, const TSharedRef<FMassEntityManager>& /*EntityManager*/)
@@ -74,8 +74,8 @@ void UMassNetRegistrationProcessor::Execute(FMassEntityManager& EntityManager, F
 		// "once per 300 frames" claim accurate per-processor-instance.
 		if ((NullSubsystemLogCounter++ % 300) == 0)
 		{
-			UE_LOG(LogMassIrisReplication, Warning
-				, TEXT("[RegProc] Execute: NetSubsystem is NULL - skipping. (logged every 300 frames)"));
+			UE_LOGF(LogMassIrisReplication, Warning
+				, "[RegProc] Execute: NetSubsystem is NULL - skipping. (logged every 300 frames)");
 		}
 		return;
 	}
@@ -119,9 +119,9 @@ void UMassNetRegistrationProcessor::Execute(FMassEntityManager& EntityManager, F
 							// types, no replicated properties, or an over-cap initial-only blob) and logs
 							// the specific cause itself. Don't assert a single cause here - defer to that
 							// preceding [ProfileBuilder] log.
-							UE_LOG(LogMassIrisReplication, Warning
-								, TEXT("[RegProc] No usable replication profile for archetype (see preceding "
-									 "[ProfileBuilder] log for the reason). Skipping chunk of %d entities.")
+							UE_LOGF(LogMassIrisReplication, Warning
+								, "[RegProc] No usable replication profile for archetype (see preceding "
+									 "[ProfileBuilder] log for the reason). Skipping chunk of %d entities."
 								, NumEntities);
 							return;
 						}
@@ -154,9 +154,9 @@ void UMassNetRegistrationProcessor::Execute(FMassEntityManager& EntityManager, F
 						// leaving the chunk cache invalid lets a fresh (InvalidMassNetSchemaId) entity
 						// later in this same chunk trigger a real rebuild rather than inheriting the
 						// dead id via the stamp in the branch above.
-						UE_LOG(LogMassIrisReplication, Warning
-							, TEXT("[RegProc] Execute: SchemaId=0x%08X on entity %s has no matching profile "
-								 "in the registry; clearing it to force a rebuild on a later tick.")
+						UE_LOGF(LogMassIrisReplication, Warning
+							, "[RegProc] Execute: SchemaId=0x%08X on entity %ls has no matching profile "
+								 "in the registry; clearing it to force a rebuild on a later tick."
 							, RepFragment.SchemaId, *Context.GetEntity(i).DebugGetDescription());
 						RepFragment.SchemaId = InvalidMassNetSchemaId;
 					}
@@ -202,13 +202,13 @@ void UMassNetRegistrationProcessor::Execute(FMassEntityManager& EntityManager, F
 							{
 								Proxy->TemplateConfigGuid = SchemaFrag->TemplateConfigGuid;
 								Proxy->TemplateFlavorHash = SchemaFrag->TemplateFlavorHash;
-								UE_LOG(LogMassIrisReplication, Verbose
-									, TEXT("[RegProc] Set template GUID on proxy: %s FlavorHash=%u")
+								UE_LOGF(LogMassIrisReplication, Verbose
+									, "[RegProc] Set template GUID on proxy: %ls FlavorHash=%u"
 									, *Proxy->TemplateConfigGuid.ToString(), Proxy->TemplateFlavorHash);
 							}
 							Proxy->ReplicationConfig = SchemaFrag->ReplicationConfig;
-							UE_LOG(LogMassIrisReplication, Log
-								, TEXT("[RegProc] Proxy ReplicationConfig populated: CullDistance=%.1f StaticPriority=%.3f PrioritizerProfile=%s")
+							UE_LOGF(LogMassIrisReplication, Log
+								, "[RegProc] Proxy ReplicationConfig populated: CullDistance=%.1f StaticPriority=%.3f PrioritizerProfile=%ls"
 								, Proxy->ReplicationConfig.CullDistance, Proxy->ReplicationConfig.StaticPriority
 								, *Proxy->ReplicationConfig.PrioritizerProfile.ToString());
 						}
@@ -283,9 +283,9 @@ void UMassNetRegistrationProcessor::Execute(FMassEntityManager& EntityManager, F
 									}
 									else
 									{
-										UE_LOG(LogMassIrisReplication, Warning
-											, TEXT("[RegProc] PrioritizerProfile '%s' not found in NetObjectPrioritizerDefinitions; ")
-											TEXT("falling through to class-config default for entity %s.")
+										UE_LOGF(LogMassIrisReplication, Warning
+											, "[RegProc] PrioritizerProfile '%ls' not found in NetObjectPrioritizerDefinitions; "
+											"falling through to class-config default for entity %ls."
 											, *Cfg.PrioritizerProfile.ToString(), *Context.GetEntity(i).DebugGetDescription());
 									}
 								}
@@ -312,17 +312,17 @@ void UMassNetRegistrationProcessor::Execute(FMassEntityManager& EntityManager, F
 		|| TotalIrisRegistered > 0 || TotalIrisFailed > 0;
 	if (bAnyActivity)
 	{
-		UE_LOG(LogMassIrisReplication, Log
-			, TEXT("[RegProc] Execute summary: Entities=%d, ProfilesBuilt=%d, ProxiesAllocated=%d, IrisRegistered=%d, IrisFailed=%d, Bridge=%s")
+		UE_LOGF(LogMassIrisReplication, Log
+			, "[RegProc] Execute summary: Entities=%d, ProfilesBuilt=%d, ProxiesAllocated=%d, IrisRegistered=%d, IrisFailed=%d, Bridge=%s"
 			, TotalEntitiesProcessed, TotalProfilesBuilt, TotalProxiesAllocated
 			, TotalIrisRegistered, TotalIrisFailed
-			, Bridge ? TEXT("VALID") : TEXT("NULL"));
+			, Bridge ? "VALID" : "NULL");
 	}
 	else if (TotalEntitiesProcessed > 0)
 	{
-		UE_LOG(LogMassIrisReplication, Verbose
-			, TEXT("[RegProc] Execute summary: Entities=%d (steady state, no changes), Bridge=%s")
-			, TotalEntitiesProcessed, Bridge ? TEXT("VALID") : TEXT("NULL"));
+		UE_LOGF(LogMassIrisReplication, Verbose
+			, "[RegProc] Execute summary: Entities=%d (steady state, no changes), Bridge=%s"
+			, TotalEntitiesProcessed, Bridge ? "VALID" : "NULL");
 	}
 }
 
@@ -361,9 +361,9 @@ void UMassNetProxySyncProcessor::InitializeInternal(UObject& Owner, const TShare
 {
 	UWorld* World = Owner.GetWorld();
 	NetSubsystem = UWorld::GetSubsystem<UMassNetServerSubsystem>(World);
-	UE_LOG(LogMassIrisReplication, Log
-		, TEXT("[SyncProc] InitializeInternal: NetSubsystem=%s")
-		, NetSubsystem ? TEXT("VALID") : TEXT("NULL"));
+	UE_LOGF(LogMassIrisReplication, Log
+		, "[SyncProc] InitializeInternal: NetSubsystem=%s"
+		, NetSubsystem ? "VALID" : "NULL");
 }
 
 void UMassNetProxySyncProcessor::Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context)
@@ -429,9 +429,9 @@ void UMassNetProxySyncProcessor::Execute(FMassEntityManager& EntityManager, FMas
 						// offset bump needs the same overrun guard as the present-fragment writes below.
 						if (BufferOffset + FragDesc.TotalFieldSize > static_cast<uint32>(StateBufferSize))
 						{
-							UE_LOG(LogMassIrisReplication, Warning
-								, TEXT("[SyncProc] Absent-fragment buffer overrun at offset %u (slot %u, buffer %d). "
-									 "SchemaId=0x%08X entity=%s. Aborting sync for this proxy.")
+							UE_LOGF(LogMassIrisReplication, Warning
+								, "[SyncProc] Absent-fragment buffer overrun at offset %u (slot %u, buffer %d). "
+									 "SchemaId=0x%08X entity=%ls. Aborting sync for this proxy."
 								, BufferOffset, FragDesc.TotalFieldSize, StateBufferSize
 								, Profile.SchemaId, *Entity.DebugGetDescription());
 							bAbortPack = true;
@@ -445,9 +445,9 @@ void UMassNetProxySyncProcessor::Execute(FMassEntityManager& EntityManager, FMas
 					{
 						if (BufferOffset + FragDesc.TotalFieldSize > static_cast<uint32>(StateBufferSize))
 						{
-							UE_LOG(LogMassIrisReplication, Warning
-								, TEXT("[SyncProc] Custom-serializer buffer overrun at offset %u (slot %u, buffer %d). "
-									 "SchemaId=0x%08X entity=%s. Aborting sync for this proxy.")
+							UE_LOGF(LogMassIrisReplication, Warning
+								, "[SyncProc] Custom-serializer buffer overrun at offset %u (slot %u, buffer %d). "
+									 "SchemaId=0x%08X entity=%ls. Aborting sync for this proxy."
 								, BufferOffset, FragDesc.TotalFieldSize, StateBufferSize
 								, Profile.SchemaId, *Entity.DebugGetDescription());
 							// break exits the outer fragment loop directly; the POD overrun path
@@ -468,9 +468,9 @@ void UMassNetProxySyncProcessor::Execute(FMassEntityManager& EntityManager, FMas
 						{
 							if (BufferOffset + Prop->GetSize() > static_cast<uint32>(StateBufferSize))
 							{
-								UE_LOG(LogMassIrisReplication, Warning
-									, TEXT("[SyncProc] POD buffer overrun at offset %u (prop %s size %d, buffer %d). "
-										 "SchemaId=0x%08X entity=%s. Aborting sync for this proxy.")
+								UE_LOGF(LogMassIrisReplication, Warning
+									, "[SyncProc] POD buffer overrun at offset %u (prop %ls size %d, buffer %d). "
+										 "SchemaId=0x%08X entity=%ls. Aborting sync for this proxy."
 									, BufferOffset, *Prop->GetName(), Prop->GetSize(), StateBufferSize
 									, Profile.SchemaId, *Entity.DebugGetDescription());
 								bAbortPack = true;
@@ -509,8 +509,8 @@ void UMassNetProxySyncProcessor::Execute(FMassEntityManager& EntityManager, FMas
 	// instances and PIE worlds.
 	if ((SyncLogCounter++ % 60) == 0 && (TotalSynced > 0 || TotalSkipped > 0))
 	{
-		UE_LOG(LogMassIrisReplication, Log
-			, TEXT("[SyncProc] Execute summary: Synced=%d, Dirty=%d, Skipped=%d")
+		UE_LOGF(LogMassIrisReplication, Log
+			, "[SyncProc] Execute summary: Synced=%d, Dirty=%d, Skipped=%d"
 			, TotalSynced, TotalDirty, TotalSkipped);
 	}
 }
@@ -541,17 +541,17 @@ UMassNetClientApplyProcessor::UMassNetClientApplyProcessor()
 void UMassNetClientApplyProcessor::ConfigureQueries(const TSharedRef<FMassEntityManager>& /*EntityManager*/)
 {
 	// No entity queries - this processor iterates client proxies via the subsystem.
-	UE_LOG(LogMassIrisReplication, Log
-		, TEXT("[ClientApplyProc] ConfigureQueries: No entity queries (proxy-driven)"));
+	UE_LOGF(LogMassIrisReplication, Log
+		, "[ClientApplyProc] ConfigureQueries: No entity queries (proxy-driven)");
 }
 
 void UMassNetClientApplyProcessor::InitializeInternal(UObject& Owner, const TSharedRef<FMassEntityManager>& /*EntityManager*/)
 {
 	UWorld* World = Owner.GetWorld();
 	NetSubsystem = UWorld::GetSubsystem<UMassNetClientSubsystem>(World);
-	UE_LOG(LogMassIrisReplication, Log
-		, TEXT("[ClientApplyProc] InitializeInternal: NetSubsystem=%s")
-		, NetSubsystem ? TEXT("VALID") : TEXT("NULL"));
+	UE_LOGF(LogMassIrisReplication, Log
+		, "[ClientApplyProc] InitializeInternal: NetSubsystem=%s"
+		, NetSubsystem ? "VALID" : "NULL");
 }
 
 void UMassNetClientApplyProcessor::Execute(FMassEntityManager& /*EntityManager*/, FMassExecutionContext& /*Context*/)
@@ -607,8 +607,8 @@ void UMassNetDeregistrationObserver::Execute(FMassEntityManager& EntityManager, 
 				const FMassNetReplicationFragment& RepFragment = RepFragments[i];
 				if (RepFragment.ProxyPoolIndex != INDEX_NONE)
 				{
-					UE_LOG(LogMassIrisReplication, Log
-						, TEXT("[DeregObserver] Entity removed: PoolIndex=%d bRegistered=%d")
+					UE_LOGF(LogMassIrisReplication, Log
+						, "[DeregObserver] Entity removed: PoolIndex=%d bRegistered=%d"
 						, RepFragment.ProxyPoolIndex, RepFragment.bRegisteredWithIris);
 
 					if (Bridge && RepFragment.bRegisteredWithIris && RepFragment.IrisHandle.IsValid())
@@ -626,9 +626,9 @@ void UMassNetDeregistrationObserver::Execute(FMassEntityManager& EntityManager, 
 						// a live Iris. Freeing the proxy without StopReplicating is therefore safe here.
 						// The log fires only on this unexpected combination so a future invariant break
 						// (a still-registered handle with no bridge during normal operation) surfaces.
-						UE_LOG(LogMassIrisReplication, Warning
-							, TEXT("[DeregObserver] Registered handle but no bridge for PoolIndex=%d - ")
-							TEXT("expected only during replication-system teardown. Freeing proxy without StopReplicating.")
+						UE_LOGF(LogMassIrisReplication, Warning
+							, "[DeregObserver] Registered handle but no bridge for PoolIndex=%d - "
+							"expected only during replication-system teardown. Freeing proxy without StopReplicating."
 							, RepFragment.ProxyPoolIndex);
 					}
 

@@ -148,9 +148,9 @@ public:
 		// Mixed types never equal - log warning to help catch mistakes
 		if ((IsNumber(Lhs) && IsIdentifier(Rhs)) || (IsIdentifier(Lhs) && IsNumber(Rhs)))
 		{
-			UE_LOG(LogCore, Warning, TEXT("IoStore Priority Expression: Type mismatch in == comparison. Left=%s, Right=%s (will always be false)"),
-				IsNumber(Lhs) ? TEXT("Number") : TEXT("String"),
-				IsNumber(Rhs) ? TEXT("Number") : TEXT("String"));
+			UE_LOGF(LogCore, Warning, "IoStore Priority Expression: Type mismatch in == comparison. Left=%s, Right=%s (will always be false)",
+				IsNumber(Lhs) ? "Number" : "String",
+				IsNumber(Rhs) ? "Number" : "String");
 		}
 
 		return false;
@@ -165,9 +165,9 @@ public:
 		if (!IsNumber(Lhs) || !IsNumber(Rhs))
 		{
 			// Log error for type mismatch
-			UE_LOG(LogCore, Error, TEXT("IoStore Priority Expression: Type mismatch in < comparison. Left=%s, Right=%s"),
-				IsNumber(Lhs) ? TEXT("Number") : (IsIdentifier(Lhs) ? TEXT("String") : TEXT("Empty")),
-				IsNumber(Rhs) ? TEXT("Number") : (IsIdentifier(Rhs) ? TEXT("String") : TEXT("Empty")));
+			UE_LOGF(LogCore, Error, "IoStore Priority Expression: Type mismatch in < comparison. Left=%s, Right=%s",
+				IsNumber(Lhs) ? "Number" : (IsIdentifier(Lhs) ? "String" : "Empty"),
+				IsNumber(Rhs) ? "Number" : (IsIdentifier(Rhs) ? "String" : "Empty"));
 			return false;
 		}
 

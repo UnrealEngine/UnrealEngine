@@ -933,7 +933,7 @@ bool FRigVMRegistry_NoLock::OnPluginLoaded_NoLock(IPlugin& InPlugin)
 {
 	const TArray<FString> ModulePrefixes = GetPluginModulePrefixes(InPlugin);
 
-	UE_LOG(LogRigVM, Verbose, TEXT("OnPluginLoaded_NoLock: plugin='%s' bIsGlobalRegistry=%d NumDormantFunctions=%d NumDormantFactories=%d"),
+	UE_LOGF(LogRigVM, Verbose, "OnPluginLoaded_NoLock: plugin='%ls' bIsGlobalRegistry=%d NumDormantFunctions=%d NumDormantFactories=%d",
 		*InPlugin.GetName(),
 		bIsGlobalRegistry ? 1 : 0,
 		DormantFunctions.Num(),
@@ -981,7 +981,7 @@ bool FRigVMRegistry_NoLock::OnPluginLoaded_NoLock(IPlugin& InPlugin)
 			const int32 Index = Dormant.Index;
 			if(!Functions.IsValidIndex(Index))
 			{
-				UE_LOG(LogRigVM, Warning, TEXT("OnPluginLoaded_NoLock: dormant entry name='%s' has invalid Index=%d (Functions.Num=%d) - dropping"),
+				UE_LOGF(LogRigVM, Warning, "OnPluginLoaded_NoLock: dormant entry name='%ls' has invalid Index=%d (Functions.Num=%d) - dropping",
 					*Name.ToString(),
 					Index,
 					Functions.Num());
@@ -990,7 +990,7 @@ bool FRigVMRegistry_NoLock::OnPluginLoaded_NoLock(IPlugin& InPlugin)
 			if(Functions[Index].IsValid())
 			{
 				// Slot was repopulated by another path (e.g. static init re-fired). Honour that and drop our copy.
-				UE_LOG(LogRigVM, Verbose, TEXT("OnPluginLoaded_NoLock: dormant entry name='%s' already re-registered at idx=%d by another path - dropping dormant copy"),
+				UE_LOGF(LogRigVM, Verbose, "OnPluginLoaded_NoLock: dormant entry name='%ls' already re-registered at idx=%d by another path - dropping dormant copy",
 					*Name.ToString(),
 					Index);
 				continue;
@@ -1003,11 +1003,11 @@ bool FRigVMRegistry_NoLock::OnPluginLoaded_NoLock(IPlugin& InPlugin)
 			PreviousFunctionNameToIndex.Remove(Name);
 			bRevivedAny = true;
 
-			UE_LOG(LogRigVM, Display, TEXT("OnPluginLoaded_NoLock: REVIVED name='%s' struct='%s' idx=%d FunctionPtr=%s"),
+			UE_LOGF(LogRigVM, Display, "OnPluginLoaded_NoLock: REVIVED name='%ls' struct='%ls' idx=%d FunctionPtr=%s",
 				*Name.ToString(),
 				Functions[Index].Struct ? *Functions[Index].Struct->GetPathName() : TEXT("<no-struct>"),
 				Index,
-				Functions[Index].FunctionPtr ? TEXT("valid") : TEXT("NULL"));
+				Functions[Index].FunctionPtr ? "valid" : "NULL");
 		}
 	}
 
@@ -1059,13 +1059,13 @@ bool FRigVMRegistry_NoLock::OnPluginLoaded_NoLock(IPlugin& InPlugin)
 			if(NewFactory != nullptr)
 			{
 				bRevivedAnyFactory = true;
-				UE_LOG(LogRigVM, Display, TEXT("OnPluginLoaded_NoLock: REVIVED FACTORY name='%s' struct='%s'"),
+				UE_LOGF(LogRigVM, Display, "OnPluginLoaded_NoLock: REVIVED FACTORY name='%ls' struct='%ls'",
 					*Name.ToString(),
 					*DormantStruct->GetPathName());
 			}
 			else
 			{
-				UE_LOG(LogRigVM, Warning, TEXT("OnPluginLoaded_NoLock: factory revival via RegisterFactory_NoLock returned nullptr for name='%s' struct='%s' - dropping dormant entry"),
+				UE_LOGF(LogRigVM, Warning, "OnPluginLoaded_NoLock: factory revival via RegisterFactory_NoLock returned nullptr for name='%ls' struct='%ls' - dropping dormant entry",
 					*Name.ToString(),
 					*DormantStruct->GetPathName());
 			}
@@ -1074,7 +1074,7 @@ bool FRigVMRegistry_NoLock::OnPluginLoaded_NoLock(IPlugin& InPlugin)
 
 	const bool bRefreshChanged = RefreshFunctionsAndDispatches_NoLock();
 	const bool bResult = bRevivedAny || bRevivedAnyFactory || bRefreshChanged;
-	UE_LOG(LogRigVM, Verbose, TEXT("OnPluginLoaded_NoLock done: plugin='%s' bRevivedAny=%d bRevivedAnyFactory=%d RefreshFunctionsAndDispatches_NoLock returned %d"),
+	UE_LOGF(LogRigVM, Verbose, "OnPluginLoaded_NoLock done: plugin='%ls' bRevivedAny=%d bRevivedAnyFactory=%d RefreshFunctionsAndDispatches_NoLock returned %d",
 		*InPlugin.GetName(),
 		bRevivedAny ? 1 : 0,
 		bRevivedAnyFactory ? 1 : 0,
@@ -1116,7 +1116,7 @@ bool FRigVMRegistry_NoLock::IsWithinPlugin(const TArray<FString>& InModulePrefix
 bool FRigVMRegistry_NoLock::OnPluginUnloaded_NoLock(IPlugin& InPlugin)
 {
 	const TArray<FString> ModulePrefixes = GetPluginModulePrefixes(InPlugin);
-	UE_LOG(LogRigVM, Verbose, TEXT("OnPluginUnloaded_NoLock: plugin='%s' bIsGlobalRegistry=%d"),
+	UE_LOGF(LogRigVM, Verbose, "OnPluginUnloaded_NoLock: plugin='%ls' bIsGlobalRegistry=%d",
 		*InPlugin.GetName(),
 		bIsGlobalRegistry ? 1 : 0);
 	return OnModulesUnloadedInternal(ModulePrefixes);
@@ -1160,7 +1160,7 @@ bool FRigVMRegistry_NoLock::OnModulesUnloadedInternal(const TArray<FString>& Mod
 
 	TRACE_CPUPROFILER_EVENT_SCOPE(FRigVMRegistry_NoLock::OnModulesUnloadedInternal);
 
-	UE_LOG(LogRigVM, Verbose, TEXT("OnModulesUnloadedInternal: bIsGlobalRegistry=%d NumPrefixes=%d NumFunctionsInRegistry=%d"),
+	UE_LOGF(LogRigVM, Verbose, "OnModulesUnloadedInternal: bIsGlobalRegistry=%d NumPrefixes=%d NumFunctionsInRegistry=%d",
 		bIsGlobalRegistry ? 1 : 0,
 		ModulePrefixes.Num(),
 		Functions.Num());
@@ -1348,9 +1348,9 @@ void FRigVMRegistry_NoLock::RegisterNativizedCallable_NoLock(uint32 InCallableHa
 		}
 
 		// Same hash, different function — conflict; warn but don't overwrite
-		UE_LOG(LogRigVM, Warning,
-			TEXT("RegisterNativizedCallable: callable hash 0x%08X is already mapped to function index %d; "
-				 "ignoring conflicting registration for function index %d."),
+		UE_LOGF(LogRigVM, Warning,
+			"RegisterNativizedCallable: callable hash 0x%08X is already mapped to function index %d; "
+				 "ignoring conflicting registration for function index %d.",
 			InCallableHash, *ExistingIndex, InFunctionIndex);
 		return;
 	}
@@ -1402,8 +1402,8 @@ int32 FRigVMRegistry_NoLock::RegisterNativizedCallables_NoLock()
 		RegisterNativizedCallable_NoLock(CallableHash, FunctionIndex);
 		++Count;
 
-		UE_LOG(LogRigVM, Display,
-			TEXT("RegisterNativizedCallables: '%s' hash 0x%08X -> function index %d"),
+		UE_LOGF(LogRigVM, Display,
+			"RegisterNativizedCallables: '%ls' hash 0x%08X -> function index %d",
 			*Function.Name, CallableHash, FunctionIndex);
 	}
 
@@ -2606,14 +2606,14 @@ void FRigVMRegistry_NoLock::Register_NoLock(const TCHAR* InName, FRigVMFunctionP
 	// and the dormant copy is discarded. This matters in modular dev when a DLL reload re-runs static
 	// initializers — the new FunctionPtr address from the reloaded DLL must replace the stale dormant one.
 	const bool bWasDormant = DormantFunctions.Remove(FunctionName) > 0;
-	UE_LOG(LogRigVM, Verbose, TEXT("Register_NoLock: name='%s' struct='%s' idx=%d bIsReRegistration=%d bWasDormant=%d bIsGlobalRegistry=%d FunctionPtr=%s"),
+	UE_LOGF(LogRigVM, Verbose, "Register_NoLock: name='%ls' struct='%ls' idx=%d bIsReRegistration=%d bWasDormant=%d bIsGlobalRegistry=%d FunctionPtr=%s",
 		InName,
 		*InStruct->GetPathName(),
 		FunctionIndex,
 		bIsReRegistration ? 1 : 0,
 		bWasDormant ? 1 : 0,
 		bIsGlobalRegistry ? 1 : 0,
-		InFunctionPtr ? TEXT("valid") : TEXT("NULL"));
+		InFunctionPtr ? "valid" : "NULL");
 
 	const FRigVMFunction Function(InName, InFunctionPtr, InStruct, FunctionIndex, InArguments);
 	check(Function.Index == FunctionIndex);
@@ -2739,7 +2739,7 @@ bool FRigVMRegistry_NoLock::RemoveFunction_NoLock(int32 InFunctionIndex)
 	
 	const FName PermutationName = *Functions[InFunctionIndex].GetName();
 	const FString StructPath = Functions[InFunctionIndex].Struct ? Functions[InFunctionIndex].Struct->GetPathName() : TEXT("<no-struct>");
-	UE_LOG(LogRigVM, Verbose, TEXT("RemoveFunction_NoLock: idx=%d name='%s' struct='%s' bIsGlobalRegistry=%d (stashing in DormantFunctions)"),
+	UE_LOGF(LogRigVM, Verbose, "RemoveFunction_NoLock: idx=%d name='%ls' struct='%ls' bIsGlobalRegistry=%d (stashing in DormantFunctions)",
 		InFunctionIndex,
 		*PermutationName.ToString(),
 		*StructPath,
@@ -2827,7 +2827,7 @@ bool FRigVMRegistry_NoLock::RemoveFactory_NoLock(UScriptStruct* InFactoryStruct)
 	}
 
 	const FName FactoryName = Factories[FactoryIndex]->GetFactoryName();
-	UE_LOG(LogRigVM, Verbose, TEXT("RemoveFactory_NoLock: name='%s' struct='%s' bIsGlobalRegistry=%d (stashing UScriptStruct in DormantFactoryStructs)"),
+	UE_LOGF(LogRigVM, Verbose, "RemoveFactory_NoLock: name='%ls' struct='%ls' bIsGlobalRegistry=%d (stashing UScriptStruct in DormantFactoryStructs)",
 		*FactoryName.ToString(),
 		*InFactoryStruct->GetPathName(),
 		bIsGlobalRegistry ? 1 : 0);

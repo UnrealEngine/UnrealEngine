@@ -233,7 +233,7 @@ bool FHairCardGeneratorUtils::GenerateCardsClumps(const TObjectPtr<const UHairCa
 		}
 		if (!CardGenController->SaveClumpData(FilterIndex, OutClumpData))
 		{
-			UE_LOG(LogHairCardGenerator, Warning, TEXT("Failed to save clump data for settings group %d."), FilterIndex);
+			UE_LOGF(LogHairCardGenerator, Warning, "Failed to save clump data for settings group %d.", FilterIndex);
 		}
 	}
 	return true;
@@ -255,7 +255,7 @@ bool FHairCardGeneratorUtils::GenerateCardsGeometry(const TObjectPtr<const UHair
 		}
 		if (!CardGenController->SaveCardData(FilterIndex, OutGeomData, OutMeshData, OutCardCount))
 		{
-			UE_LOG(LogHairCardGenerator, Warning, TEXT("Failed to save card data for settings group %d."), FilterIndex);
+			UE_LOGF(LogHairCardGenerator, Warning, "Failed to save card data for settings group %d.", FilterIndex);
 		}
 	}
 	return true;
@@ -276,7 +276,7 @@ bool FHairCardGeneratorUtils::GenerateCardsTexturesClusters(const TObjectPtr<con
 		int32 CardCount = 0;
 		if (!CardGenController->LoadCardData(FilterIndex, GeomData, MeshData, CardCount))
 		{
-			UE_LOG(LogHairCardGenerator, Error, TEXT("Failed to load card data for settings group %d."), FilterIndex);
+			UE_LOGF(LogHairCardGenerator, Error, "Failed to load card data for settings group %d.", FilterIndex);
 			return false;
 		}
 
@@ -287,7 +287,7 @@ bool FHairCardGeneratorUtils::GenerateCardsTexturesClusters(const TObjectPtr<con
 		}
 		if (!CardGenController->SaveTextureClusterData(FilterIndex, OutClusterData))
 		{
-			UE_LOG(LogHairCardGenerator, Warning, TEXT("Failed to save texture cluster data for settings group %d."), FilterIndex);
+			UE_LOGF(LogHairCardGenerator, Warning, "Failed to save texture cluster data for settings group %d.", FilterIndex);
 		}
 	}
 	return true;
@@ -314,12 +314,12 @@ bool FHairCardGeneratorUtils::GenerateTexturesLayoutAndAtlases(const TObjectPtr<
 	{
 		if (!CardGenController->LoadCardData(i, AllGeom[i], AllMesh[i], AllCardCount[i]))
 		{
-			UE_LOG(LogHairCardGenerator, Error, TEXT("Failed to load card data for group %d in texture layout step."), i);
+			UE_LOGF(LogHairCardGenerator, Error, "Failed to load card data for group %d in texture layout step.", i);
 			return false;
 		}
 		if (!CardGenController->LoadTextureClusterData(i, AllCluster[i]))
 		{
-			UE_LOG(LogHairCardGenerator, Error, TEXT("Failed to load texture cluster data for group %d in texture layout step."), i);
+			UE_LOGF(LogHairCardGenerator, Error, "Failed to load texture cluster data for group %d in texture layout step.", i);
 			return false;
 		}
 	}
@@ -347,7 +347,7 @@ bool FHairCardGeneratorUtils::GenerateTexturesLayoutAndAtlases(const TObjectPtr<
 		FHairCardAtlasBinpackData BinpackData;
 		if (!CardGenController->LoadAtlasBinpackData(BinpackData))
 		{
-			UE_LOG(LogHairCardGenerator, Error, TEXT("Failed to load atlas binpack data for texture rendering step."));
+			UE_LOGF(LogHairCardGenerator, Error, "Failed to load atlas binpack data for texture rendering step.");
 			return false;
 		}
 		if (!CardGenController->GenerateTextureAtlases(AllGeom, AllMesh, AllCluster, OutLayoutData, BinpackData, -1.0f))
@@ -574,7 +574,7 @@ bool FHairCardGeneratorUtils::BuildCardsAssets(UGroomAsset* NewGroomAsset, FHair
 			if (!CardGenController->LoadCardData(i, MeshAllGeom[i], MeshAllMesh[i], MeshAllCardCount[i]) ||
 			    !CardGenController->LoadTextureClusterData(i, MeshAllCluster[i]))
 			{
-				UE_LOG(LogHairCardGenerator, Error, TEXT("Failed to load stage data for group %d in mesh generation step."), i);
+				UE_LOGF(LogHairCardGenerator, Error, "Failed to load stage data for group %d in mesh generation step.", i);
 				HairCardGeneratorEditor_Impl::CreateFinishNotification(false, LOCTEXT("HairCardGen.FailedMeshGen", "Mesh generation failed. See log for details."));
 				return false;
 			}
@@ -582,7 +582,7 @@ bool FHairCardGeneratorUtils::BuildCardsAssets(UGroomAsset* NewGroomAsset, FHair
 		FHairCardAtlasLayoutData MeshLayoutData;
 		if (!CardGenController->LoadAtlasLayoutData(MeshLayoutData))
 		{
-			UE_LOG(LogHairCardGenerator, Error, TEXT("Failed to load atlas layout data in mesh generation step."));
+			UE_LOGF(LogHairCardGenerator, Error, "Failed to load atlas layout data in mesh generation step.");
 			HairCardGeneratorEditor_Impl::CreateFinishNotification(false, LOCTEXT("HairCardGen.FailedMeshGen", "Mesh generation failed. See log for details."));
 			return false;
 		}
@@ -735,7 +735,7 @@ static bool HairCardGeneratorEditor_Impl::GenerateCardsGeometry(TObjectPtr<const
 	FHairCardClumpData ClumpData;
 	if (!CardGenController->LoadClumpData(index, ClumpData))
 	{
-		UE_LOG(LogHairCardGenerator, Error, TEXT("Failed to load clump data for settings group %d. Check the log for details."), index);
+		UE_LOGF(LogHairCardGenerator, Error, "Failed to load clump data for settings group %d. Check the log for details.", index);
 		SlowTask.EnterProgressFrame(9);
 		return false;
 	}
@@ -757,7 +757,7 @@ static bool HairCardGeneratorEditor_Impl::GenerateCardsGeometry(TObjectPtr<const
 	// downstream LoadCardData succeeds unconditionally for all groups.
 	if (NumCards.IsEmpty() || TotalNumCards == 0)
 	{
-		UE_LOG(LogHairCardGenerator, Warning, TEXT("Settings group %d produced no cards — saving empty geometry data and continuing."), index);
+		UE_LOGF(LogHairCardGenerator, Warning, UTF8TEXT("Settings group %d produced no cards — saving empty geometry data and continuing."), index);
 		SlowTask.EnterProgressFrame(9);
 		OutCardCount = 0;
 		return true;

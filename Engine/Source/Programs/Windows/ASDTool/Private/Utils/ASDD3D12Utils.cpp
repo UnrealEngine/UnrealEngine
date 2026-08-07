@@ -267,7 +267,7 @@ struct FPSOParserAdapter : public ID3DX12PipelineParserCallbacks
 	// Error callbacks -- log and stop
 	void ErrorUnknownSubobject(UINT UnknownTypeValue) override
 	{
-		UE_LOG(LogASDTool, Warning, TEXT("ForEachPSOSubobject: unknown subobject type %u -- stopping."), UnknownTypeValue);
+		UE_LOGF(LogASDTool, Warning, "ForEachPSOSubobject: unknown subobject type %u -- stopping.", UnknownTypeValue);
 		bStopped = true;
 	}
 };
@@ -349,8 +349,8 @@ bool ReadBackGraphicsPSOState(const TArray<uint8>& StreamBuffer, FD3D12GraphicsP
 	if (!bFoundBlend || !bFoundRasterizer || !bFoundDepthStencil || !bFoundRTFormats ||
 		!bFoundDSVFormat || !bFoundSampleDesc || !bFoundSampleMask || !bFoundPrimTopology)
 	{
-		UE_LOG(LogASDTool, Warning,
-			TEXT("ReadBackGraphicsPSOState: incomplete -- Blend=%d Raster=%d DS=%d RTF=%d DSV=%d SD=%d SM=%d PT=%d"),
+		UE_LOGF(LogASDTool, Warning,
+			"ReadBackGraphicsPSOState: incomplete -- Blend=%d Raster=%d DS=%d RTF=%d DSV=%d SD=%d SM=%d PT=%d",
 			(int32)bFoundBlend, (int32)bFoundRasterizer, (int32)bFoundDepthStencil, (int32)bFoundRTFormats,
 			(int32)bFoundDSVFormat, (int32)bFoundSampleDesc, (int32)bFoundSampleMask, (int32)bFoundPrimTopology);
 		return false;
@@ -377,14 +377,14 @@ bool FPSODebugCompiler::Init()
 	D3D12Module = LoadLibrary(TEXT("d3d12.dll"));
 	if (!D3D12Module)
 	{
-		UE_LOG(LogASDTool, Error, TEXT("FPSODebugCompiler::Init: Failed to load d3d12.dll"));
+		UE_LOGF(LogASDTool, Error, "FPSODebugCompiler::Init: Failed to load d3d12.dll");
 		return false;
 	}
 
 	DXGIModule = LoadLibrary(TEXT("dxgi.dll"));
 	if (!DXGIModule)
 	{
-		UE_LOG(LogASDTool, Error, TEXT("FPSODebugCompiler::Init: Failed to load dxgi.dll"));
+		UE_LOGF(LogASDTool, Error, "FPSODebugCompiler::Init: Failed to load dxgi.dll");
 		Shutdown();
 		return false;
 	}
@@ -398,7 +398,7 @@ bool FPSODebugCompiler::Init()
 
 	if (!D3D12CreateDeviceFn || !CreateDXGIFactory2Fn)
 	{
-		UE_LOG(LogASDTool, Error, TEXT("FPSODebugCompiler::Init: Failed to get required function pointers from d3d12.dll/dxgi.dll"));
+		UE_LOGF(LogASDTool, Error, "FPSODebugCompiler::Init: Failed to get required function pointers from d3d12.dll/dxgi.dll");
 		Shutdown();
 		return false;
 	}
@@ -411,7 +411,7 @@ bool FPSODebugCompiler::Init()
 		{
 			DebugInterface->EnableDebugLayer();
 			DebugInterface->Release();
-			UE_LOG(LogASDTool, Display, TEXT("FPSODebugCompiler: D3D12 debug layer enabled."));
+			UE_LOGF(LogASDTool, Display, "FPSODebugCompiler: D3D12 debug layer enabled.");
 		}
 	}
 
@@ -421,7 +421,7 @@ bool FPSODebugCompiler::Init()
 	{
 		if (FAILED(CreateDXGIFactory2Fn(0, IID_PPV_ARGS(&Factory))) || !Factory)
 		{
-			UE_LOG(LogASDTool, Error, TEXT("FPSODebugCompiler::Init: Failed to create DXGI factory."));
+			UE_LOGF(LogASDTool, Error, "FPSODebugCompiler::Init: Failed to create DXGI factory.");
 			Shutdown();
 			return false;
 		}
@@ -442,7 +442,7 @@ bool FPSODebugCompiler::Init()
 		if (!(Desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE))
 		{
 			Adapter = TryAdapter;
-			UE_LOG(LogASDTool, Display, TEXT("FPSODebugCompiler: Using adapter: %s"), WCHAR_TO_TCHAR(Desc.Description));
+			UE_LOGF(LogASDTool, Display, "FPSODebugCompiler: Using adapter: %ls", WCHAR_TO_TCHAR(Desc.Description));
 			break;
 		}
 		TryAdapter->Release();
@@ -451,7 +451,7 @@ bool FPSODebugCompiler::Init()
 
 	if (!Adapter)
 	{
-		UE_LOG(LogASDTool, Error, TEXT("FPSODebugCompiler::Init: No suitable D3D12 hardware adapter found."));
+		UE_LOGF(LogASDTool, Error, "FPSODebugCompiler::Init: No suitable D3D12 hardware adapter found.");
 		Shutdown();
 		return false;
 	}
@@ -461,7 +461,7 @@ bool FPSODebugCompiler::Init()
 
 	if (FAILED(hr) || !Device)
 	{
-		UE_LOG(LogASDTool, Error, TEXT("FPSODebugCompiler::Init: D3D12CreateDevice failed: 0x%08X"), hr);
+		UE_LOGF(LogASDTool, Error, "FPSODebugCompiler::Init: D3D12CreateDevice failed: 0x%08X", hr);
 		Shutdown();
 		return false;
 	}
@@ -473,7 +473,7 @@ bool FPSODebugCompiler::Init()
 		InfoQueue->SetBreakOnSeverity(D3D12_MESSAGE_SEVERITY_ERROR, 0);
 	}
 
-	UE_LOG(LogASDTool, Display, TEXT("FPSODebugCompiler: Initialized successfully."));
+	UE_LOGF(LogASDTool, Display, "FPSODebugCompiler: Initialized successfully.");
 	return true;
 }
 
@@ -541,11 +541,11 @@ void FPSODebugCompiler::FlushInfoQueue(const FString& Label)
 		case D3D12_MESSAGE_SEVERITY_MESSAGE:    SeverityStr = TEXT("MESSAGE");    break;
 		}
 
-		UE_LOG(LogASDTool, Display, TEXT("FPSODebugCompiler [%s] D3D12 %s (ID=%d): %s"),
+		UE_LOGF(LogASDTool, Display, "FPSODebugCompiler [%ls] D3D12 %ls (ID=%d): %s",
 			*Label,
 			SeverityStr,
 			(int32)Message->ID,
-			Message->pDescription ? UTF8_TO_TCHAR(Message->pDescription) : TEXT("(no description)"));
+			Message->pDescription ? Message->pDescription : "(no description)");
 	}
 
 	InfoQueue->ClearStoredMessages();
@@ -555,13 +555,13 @@ bool FPSODebugCompiler::Compile(const TArray<uint8>& StreamBuffer, const FString
 {
 	if (!Device)
 	{
-		UE_LOG(LogASDTool, Error, TEXT("FPSODebugCompiler::Compile: Not initialized. Call Init() first."));
+		UE_LOGF(LogASDTool, Error, "FPSODebugCompiler::Compile: Not initialized. Call Init() first.");
 		return false;
 	}
 
 	if (StreamBuffer.IsEmpty())
 	{
-		UE_LOG(LogASDTool, Warning, TEXT("FPSODebugCompiler::Compile [%s]: Empty stream buffer."), *Label);
+		UE_LOGF(LogASDTool, Warning, "FPSODebugCompiler::Compile [%ls]: Empty stream buffer.", *Label);
 		return false;
 	}
 
@@ -600,7 +600,7 @@ bool FPSODebugCompiler::Compile(const TArray<uint8>& StreamBuffer, const FString
 			IID_PPV_ARGS(RootSig.GetInitReference()));
 		if (FAILED(hr) || !RootSig)
 		{
-			UE_LOG(LogASDTool, Error, TEXT("FPSODebugCompiler::Compile [%s]: CreateRootSignature failed: 0x%08X"), *Label, hr);
+			UE_LOGF(LogASDTool, Error, "FPSODebugCompiler::Compile [%ls]: CreateRootSignature failed: 0x%08X", *Label, hr);
 			FlushInfoQueue(Label);
 			return false;
 		}

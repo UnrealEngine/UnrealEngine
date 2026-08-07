@@ -192,9 +192,9 @@ struct FOptionalVulkanDeviceExtensionProperties& FVulkanDeviceExtension::GetDevi
 
 #define VERIFYVULKANRESULT_INIT(VkFunction)	{ const VkResult ScopedResult = VkFunction; \
 												if (ScopedResult == VK_ERROR_INITIALIZATION_FAILED) { \
-													UE_LOG(LogVulkanRHI, Error, \
-													TEXT("%s failed\n at %s:%u\nThis typically means Vulkan is not properly set up in your system; try running vulkaninfo from the Vulkan SDK."), \
-													ANSI_TO_TCHAR(#VkFunction), ANSI_TO_TCHAR(__FILE__), __LINE__); } \
+													UE_LOGF(LogVulkanRHI, Error, \
+													"%s failed\n at %s:%u\nThis typically means Vulkan is not properly set up in your system; try running vulkaninfo from the Vulkan SDK.", \
+													#VkFunction, __FILE__, __LINE__); } \
 												else if (ScopedResult < VK_SUCCESS) { \
 													VulkanRHI::VerifyVulkanResult(ScopedResult, #VkFunction, __FILE__, __LINE__); }}
 

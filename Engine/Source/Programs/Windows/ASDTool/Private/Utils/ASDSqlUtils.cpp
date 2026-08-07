@@ -28,8 +28,8 @@ bool SqlExec(sqlite3* DB, const char* SQL)
 	const int32 Rc = sqlite3_exec(DB, SQL, nullptr, nullptr, &ErrMsg);
 	if (Rc != SQLITE_OK)
 	{
-		UE_LOG(LogASDTool, Error, TEXT("SQL error (rc=%d): %s | SQL: %s"),
-			Rc, UTF8_TO_TCHAR(ErrMsg ? ErrMsg : "(null)"), UTF8_TO_TCHAR(SQL));
+		UE_LOGF(LogASDTool, Error, "SQL error (rc=%d): %s | SQL: %s",
+			Rc, ErrMsg ? ErrMsg : "(null)", SQL);
 		sqlite3_free(ErrMsg);
 		return false;
 	}
@@ -40,8 +40,8 @@ bool SqlPrepare(sqlite3* DB, const char* SQL, sqlite3_stmt** OutStmt)
 {
 	if (sqlite3_prepare_v2(DB, SQL, -1, OutStmt, nullptr) != SQLITE_OK)
 	{
-		UE_LOG(LogASDTool, Error, TEXT("SQL prepare failed: %s | SQL: %s"),
-			UTF8_TO_TCHAR(sqlite3_errmsg(DB)), UTF8_TO_TCHAR(SQL));
+		UE_LOGF(LogASDTool, Error, "SQL prepare failed: %s | SQL: %s",
+			sqlite3_errmsg(DB), SQL);
 		if (OutStmt)
 		{
 			*OutStmt = nullptr;
@@ -85,7 +85,7 @@ static bool InsertShaderBytecode(sqlite3_stmt* Stmt, const TArray<uint8>& DXBCDa
 	// INSERT OR IGNORE -- SQLITE_DONE = inserted, SQLITE_CONSTRAINT = duplicate (both fine)
 	if (StepResult != SQLITE_DONE && StepResult != SQLITE_CONSTRAINT)
 	{
-		UE_LOG(LogASDTool, Warning, TEXT("InsertShaderBytecode: unexpected sqlite3_step result %d for type %s"), StepResult, UTF8_TO_TCHAR(TypeStr));
+		UE_LOGF(LogASDTool, Warning, "InsertShaderBytecode: unexpected sqlite3_step result %d for type %s", StepResult, TypeStr);
 	}
 	return true;
 }
@@ -97,7 +97,7 @@ static bool ExecInsert(sqlite3_stmt* Stmt, const char* ContextName)
 	sqlite3_reset(Stmt);
 	if (Result != SQLITE_DONE && Result != SQLITE_CONSTRAINT)
 	{
-		UE_LOG(LogASDTool, Warning, TEXT("SQLite INSERT failed (%d) for %s"), Result, UTF8_TO_TCHAR(ContextName));
+		UE_LOGF(LogASDTool, Warning, "SQLite INSERT failed (%d) for %s", Result, ContextName);
 		return false;
 	}
 	return true;
@@ -510,7 +510,7 @@ bool FSqlSODBFile::Open(const FString& Path, ESODBOpenMode Mode)
 		int32 Result = sqlite3_open(TCHAR_TO_UTF8(*Path), &DB);
 		if (Result != SQLITE_OK || !DB)
 		{
-			UE_LOG(LogASDTool, Error, TEXT("Failed to open SQLite database '%s': %s"), *Path, UTF8_TO_TCHAR(sqlite3_errmsg(DB)));
+			UE_LOGF(LogASDTool, Error, "Failed to open SQLite database '%ls': %s", *Path, sqlite3_errmsg(DB));
 			if (DB)
 			{
 				sqlite3_close(DB);
@@ -527,7 +527,7 @@ bool FSqlSODBFile::Open(const FString& Path, ESODBOpenMode Mode)
 		// Create all tables matching the official SODB schema
 		if (!CreateSchema())
 		{
-			UE_LOG(LogASDTool, Error, TEXT("FSqlSODBFile::Open: schema creation failed -- SODB file will be unusable"));
+			UE_LOGF(LogASDTool, Error, "FSqlSODBFile::Open: schema creation failed -- SODB file will be unusable");
 			Close();
 			return false;
 		}
@@ -535,7 +535,7 @@ bool FSqlSODBFile::Open(const FString& Path, ESODBOpenMode Mode)
 		// Begin single transaction for all inserts
 		if (!SqlExec(DB, "BEGIN TRANSACTION"))
 		{
-			UE_LOG(LogASDTool, Error, TEXT("FSqlSODBFile::Open: BEGIN TRANSACTION failed"));
+			UE_LOGF(LogASDTool, Error, "FSqlSODBFile::Open: BEGIN TRANSACTION failed");
 			Close();
 			return false;
 		}
@@ -609,7 +609,7 @@ bool FSqlSODBFile::Open(const FString& Path, ESODBOpenMode Mode)
 
 		if (!bAllStmtsOK)
 		{
-			UE_LOG(LogASDTool, Error, TEXT("Failed to prepare one or more SQLite statements"));
+			UE_LOGF(LogASDTool, Error, "Failed to prepare one or more SQLite statements");
 			Close();
 			return false;
 		}
@@ -627,8 +627,8 @@ bool FSqlSODBFile::Open(const FString& Path, ESODBOpenMode Mode)
 			SQLITE_OPEN_READONLY | SQLITE_OPEN_URI, nullptr);
 		if (Result != SQLITE_OK || !DB)
 		{
-			UE_LOG(LogASDTool, Error, TEXT("Failed to open SQLite database '%s' for reading: %s"),
-				*Path, UTF8_TO_TCHAR(sqlite3_errmsg(DB)));
+			UE_LOGF(LogASDTool, Error, "Failed to open SQLite database '%ls' for reading: %s",
+				*Path, sqlite3_errmsg(DB));
 			if (DB)
 			{
 				sqlite3_close(DB);
@@ -668,7 +668,7 @@ bool FSqlSODBFile::WriteEntries(const TArray<FSODBEntry>& Entries)
 			// INSERT OR IGNORE -- SQLITE_DONE = inserted, SQLITE_CONSTRAINT = duplicate (both fine)
 			if (RootSigResult != SQLITE_DONE && RootSigResult != SQLITE_CONSTRAINT)
 			{
-				UE_LOG(LogASDTool, Warning, TEXT("Failed to insert root signature (sqlite3_step: %d)"), RootSigResult);
+				UE_LOGF(LogASDTool, Warning, "Failed to insert root signature (sqlite3_step: %d)", RootSigResult);
 			}
 		}
 		else if (Entry.RootSigData.Num() > 0)
@@ -681,7 +681,7 @@ bool FSqlSODBFile::WriteEntries(const TArray<FSODBEntry>& Entries)
 			sqlite3_reset(StmtRootSig);
 			if (RootSigResult != SQLITE_DONE && RootSigResult != SQLITE_CONSTRAINT)
 			{
-				UE_LOG(LogASDTool, Warning, TEXT("Failed to insert root signature (RootSigData fallback, sqlite3_step: %d)"), RootSigResult);
+				UE_LOGF(LogASDTool, Warning, "Failed to insert root signature (RootSigData fallback, sqlite3_step: %d)", RootSigResult);
 			}
 		}
 
@@ -755,7 +755,7 @@ bool FSqlSODBFile::WriteEntries(const TArray<FSODBEntry>& Entries)
 			sqlite3_reset(StmtBytecode);
 			if (BytecodeResult != SQLITE_DONE)
 			{
-				UE_LOG(LogASDTool, Warning, TEXT("Failed to insert shader bytecode"));
+				UE_LOGF(LogASDTool, Warning, "Failed to insert shader bytecode");
 			}
 
 			sqlite3_bind_blob(StmtPSO, 1, FinalPSOKey,    16, SQLITE_STATIC);
@@ -767,7 +767,7 @@ bool FSqlSODBFile::WriteEntries(const TArray<FSODBEntry>& Entries)
 
 		if (StepResult != SQLITE_DONE)
 		{
-			UE_LOG(LogASDTool, Warning, TEXT("Failed to insert pipeline state"));
+			UE_LOGF(LogASDTool, Warning, "Failed to insert pipeline state");
 		}
 
 		// Insert group entry -- Key is 8-byte FXxHash64 (routing), PSOKey FK is 16-byte
@@ -777,7 +777,7 @@ bool FSqlSODBFile::WriteEntries(const TArray<FSODBEntry>& Entries)
 		sqlite3_reset(StmtGroup);
 		if (StepResult != SQLITE_DONE)
 		{
-			UE_LOG(LogASDTool, Warning, TEXT("Failed to insert group entry"));
+			UE_LOGF(LogASDTool, Warning, "Failed to insert group entry");
 		}
 	}
 
@@ -1157,7 +1157,7 @@ bool FSqlSODBFile::ReadEntries(TArray<FSODBEntry>& OutEntries)
 		if (E.bIsGraphics) { ++NumGraphics; }
 		else               { ++NumCompute; }
 	}
-	UE_LOG(LogASDTool, Display, TEXT("  Read %d PSO entries from SODB (SQLite): %d compute, %d graphics -- %s"),
+	UE_LOGF(LogASDTool, Display, "  Read %d PSO entries from SODB (SQLite): %d compute, %d graphics -- %ls",
 		OutEntries.Num(), NumCompute, NumGraphics, *FPaths::GetCleanFilename(FilePath));
 	return true;
 }
@@ -1204,14 +1204,14 @@ void FSqlSODBFile::Close()
 			const int32 AppIdResult = sqlite3_step(AppStmt);
 			if (AppIdResult != SQLITE_DONE)
 			{
-				UE_LOG(LogASDTool, Warning, TEXT("Failed to insert app_id (sqlite3_step: %d)"), AppIdResult);
+				UE_LOGF(LogASDTool, Warning, "Failed to insert app_id (sqlite3_step: %d)", AppIdResult);
 			}
 			sqlite3_finalize(AppStmt);
 		}
 
 		if (!SqlExec(DB, "COMMIT"))
 		{
-			UE_LOG(LogASDTool, Error, TEXT("FSqlSODBFile::Close: COMMIT failed -- rolling back SODB write"));
+			UE_LOGF(LogASDTool, Error, "FSqlSODBFile::Close: COMMIT failed -- rolling back SODB write");
 			SqlExec(DB, "ROLLBACK");
 		}
 	}

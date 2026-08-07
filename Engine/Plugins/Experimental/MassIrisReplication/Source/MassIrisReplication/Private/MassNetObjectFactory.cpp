@@ -108,8 +108,8 @@ TUniquePtr<UE::Net::FNetObjectCreationHeader> UMassNetObjectFactory::CreateAndFi
 	// PostInstantiation) - a null Bridge here would otherwise crash on GetReplicatedObject.
 	if (!Bridge)
 	{
-		UE_LOG(LogMassIrisReplication, Error
-			, TEXT("UMassNetObjectFactory::CreateAndFillHeader: null Bridge for handle %s")
+		UE_LOGF(LogMassIrisReplication, Error
+			, "UMassNetObjectFactory::CreateAndFillHeader: null Bridge for handle %ls"
 			, *Handle.ToString());
 		return nullptr;
 	}
@@ -119,8 +119,8 @@ TUniquePtr<UE::Net::FNetObjectCreationHeader> UMassNetObjectFactory::CreateAndFi
 
 	if (!Proxy)
 	{
-		UE_LOG(LogMassIrisReplication, Error
-			, TEXT("UMassNetObjectFactory::CreateAndFillHeader: No proxy for handle %s")
+		UE_LOGF(LogMassIrisReplication, Error
+			, "UMassNetObjectFactory::CreateAndFillHeader: No proxy for handle %ls"
 			, *Handle.ToString());
 		return nullptr;
 	}
@@ -204,8 +204,8 @@ TUniquePtr<UE::Net::FNetObjectCreationHeader> UMassNetObjectFactory::CreateAndFi
 					const uint32 Size = static_cast<uint32>(Prop->GetSize());
 					if (BlobOffset + Size > Proxy->Profile->InitialOnlySize)
 					{
-						UE_LOG(LogMassIrisReplication, Warning
-							, TEXT("[Factory] CreateAndFillHeader: initial-blob overrun at %u (size %u, blob %u). Aborting pack.")
+						UE_LOGF(LogMassIrisReplication, Warning
+							, "[Factory] CreateAndFillHeader: initial-blob overrun at %u (size %u, blob %u). Aborting pack."
 							, BlobOffset, Size, Proxy->Profile->InitialOnlySize);
 						bAbortPack = true;
 						break;
@@ -231,8 +231,8 @@ TUniquePtr<UE::Net::FNetObjectCreationHeader> UMassNetObjectFactory::CreateAndFi
 		}
 		else
 		{
-			UE_LOG(LogMassIrisReplication, Warning
-				, TEXT("[Factory] CreateAndFillHeader: entity %s invalid; shipping zeroed initial blob.")
+			UE_LOGF(LogMassIrisReplication, Warning
+				, "[Factory] CreateAndFillHeader: entity %ls invalid; shipping zeroed initial blob."
 				, *Proxy->EntityHandle.DebugGetDescription());
 		}
 	}
@@ -326,9 +326,9 @@ TUniquePtr<UE::Net::FNetObjectCreationHeader> UMassNetObjectFactory::CreateAndDe
 	const uint32 ReceivedProtocolVersion = Reader->ReadBits(32);
 	if (ReceivedProtocolVersion != MassNetProtocolVersion)
 	{
-		UE_LOG(LogMassIrisReplication, Warning
-			, TEXT("[Factory] Header rejected: ProtocolVersion mismatch - received=%u expected=%u. "
-				 "Server and client must run the same MassIrisReplication wire-format version.")
+		UE_LOGF(LogMassIrisReplication, Warning
+			, "[Factory] Header rejected: ProtocolVersion mismatch - received=%u expected=%u. "
+				 "Server and client must run the same MassIrisReplication wire-format version."
 			, ReceivedProtocolVersion, MassNetProtocolVersion);
 		return nullptr;
 	}
@@ -356,8 +356,8 @@ TUniquePtr<UE::Net::FNetObjectCreationHeader> UMassNetObjectFactory::CreateAndDe
 	const uint32 NumFragmentTypes = Reader->ReadBits(16);
 	if (NumFragmentTypes > UE::MassNetWireLimits::MaxFragmentTypesPerHeader)
 	{
-		UE_LOG(LogMassIrisReplication, Warning
-			, TEXT("[Factory] Header rejected: NumFragmentTypes=%u exceeds cap %u - likely corrupt or hostile peer.")
+		UE_LOGF(LogMassIrisReplication, Warning
+			, "[Factory] Header rejected: NumFragmentTypes=%u exceeds cap %u - likely corrupt or hostile peer."
 			, NumFragmentTypes, UE::MassNetWireLimits::MaxFragmentTypesPerHeader);
 		return nullptr;
 	}
@@ -367,8 +367,8 @@ TUniquePtr<UE::Net::FNetObjectCreationHeader> UMassNetObjectFactory::CreateAndDe
 		const uint32 Len = Reader->ReadBits(16);
 		if (Len > UE::MassNetWireLimits::MaxFragmentTypePathBytes)
 		{
-			UE_LOG(LogMassIrisReplication, Warning
-				, TEXT("[Factory] Header rejected: fragment-type path Len=%u (entry %u/%u) exceeds cap %u.")
+			UE_LOGF(LogMassIrisReplication, Warning
+				, "[Factory] Header rejected: fragment-type path Len=%u (entry %u/%u) exceeds cap %u."
 				, Len, FragIdx, NumFragmentTypes, UE::MassNetWireLimits::MaxFragmentTypePathBytes);
 			return nullptr;
 		}
@@ -388,8 +388,8 @@ TUniquePtr<UE::Net::FNetObjectCreationHeader> UMassNetObjectFactory::CreateAndDe
 	const uint32 BlobLen = Reader->ReadBits(32);
 	if (BlobLen > UE::MassNetWireLimits::MaxInitialBlobBytes)
 	{
-		UE_LOG(LogMassIrisReplication, Warning
-			, TEXT("[Factory] Header rejected: InitialFieldBlob len=%u exceeds cap %u.")
+		UE_LOGF(LogMassIrisReplication, Warning
+			, "[Factory] Header rejected: InitialFieldBlob len=%u exceeds cap %u."
 			, BlobLen, UE::MassNetWireLimits::MaxInitialBlobBytes);
 		return nullptr;
 	}
@@ -437,10 +437,10 @@ UNetObjectFactory::FInstantiateResult UMassNetObjectFactory::InstantiateReplicat
 			// Bridge is not a UEngineReplicationBridge (different bridge subclass): the net-driver
 			// world-resolution path above is unavailable, so we fall through to GetWorld() below.
 			// Log it so the fallback is visible - a null GetWorld() then silently returns empty.
-			UE_LOG(LogMassIrisReplication, Warning
-				, TEXT("UMassNetObjectFactory::InstantiateReplicatedObjectFromHeader: "
-					 "Bridge is not a UEngineReplicationBridge (Bridge=%s) - falling back to GetWorld() "
-					 "for world resolution.")
+			UE_LOGF(LogMassIrisReplication, Warning
+				, "UMassNetObjectFactory::InstantiateReplicatedObjectFromHeader: "
+					 "Bridge is not a UEngineReplicationBridge (Bridge=%ls) - falling back to GetWorld() "
+					 "for world resolution."
 				, *GetNameSafe(Bridge));
 		}
 		if (!World)
@@ -450,19 +450,19 @@ UNetObjectFactory::FInstantiateResult UMassNetObjectFactory::InstantiateReplicat
 		if (World)
 		{
 			ClientSubsystem = UWorld::GetSubsystem<UMassNetClientSubsystem>(World);
-			UE_LOG(LogMassIrisReplication, Log
-				, TEXT("UMassNetObjectFactory::InstantiateReplicatedObjectFromHeader: "
-					 "Resolved ClientSubsystem from World=%s NetSubsystem=%s")
-				, *World->GetName(), ClientSubsystem ? TEXT("VALID") : TEXT("NULL"));
+			UE_LOGF(LogMassIrisReplication, Log
+				, "UMassNetObjectFactory::InstantiateReplicatedObjectFromHeader: "
+					 "Resolved ClientSubsystem from World=%ls NetSubsystem=%s"
+				, *World->GetName(), ClientSubsystem ? "VALID" : "NULL");
 		}
 	}
 
 	if (!ClientSubsystem)
 	{
-		UE_LOG(LogMassIrisReplication, Error
-			, TEXT("UMassNetObjectFactory::InstantiateReplicatedObjectFromHeader: "
-				 "No UMassNetClientSubsystem available. Bridge=%s")
-			, Bridge ? TEXT("VALID") : TEXT("NULL"));
+		UE_LOGF(LogMassIrisReplication, Error
+			, "UMassNetObjectFactory::InstantiateReplicatedObjectFromHeader: "
+				 "No UMassNetClientSubsystem available. Bridge=%s"
+			, Bridge ? "VALID" : "NULL");
 		return FInstantiateResult();
 	}
 
@@ -476,10 +476,10 @@ UNetObjectFactory::FInstantiateResult UMassNetObjectFactory::InstantiateReplicat
 	if (!Profile.IsValid() && MassHeader->FragmentTypePaths.Num() > 0)
 	{
 		Profile = ClientSubsystem->BuildClientProfile(MassHeader->SchemaId, MassHeader->FragmentTypePaths);
-		UE_LOG(LogMassIrisReplication, Log
-			, TEXT("UMassNetObjectFactory: Built client profile from header FragmentTypes=%d SchemaId=0x%08X => %s")
+		UE_LOGF(LogMassIrisReplication, Log
+			, "UMassNetObjectFactory: Built client profile from header FragmentTypes=%d SchemaId=0x%08X => %s"
 			, MassHeader->FragmentTypePaths.Num(), MassHeader->SchemaId
-			, Profile.IsValid() ? TEXT("SUCCESS") : TEXT("FAILED (rejected)"));
+			, Profile.IsValid() ? "SUCCESS" : "FAILED (rejected)");
 	}
 
 	// Hard reject: server sent fragment paths but we couldn't build a matching profile.
@@ -534,9 +534,9 @@ UNetObjectFactory::FInstantiateResult UMassNetObjectFactory::InstantiateReplicat
 	UMassNetGenericProxy* Proxy = NewObject<UMassNetGenericProxy>(ClientSubsystem);
 	if (!Proxy)
 	{
-		UE_LOG(LogMassIrisReplication, Error
-			, TEXT("UMassNetObjectFactory::InstantiateReplicatedObjectFromHeader: "
-				 "Failed to create proxy for TemplateId=%u SchemaId=%u")
+		UE_LOGF(LogMassIrisReplication, Error
+			, "UMassNetObjectFactory::InstantiateReplicatedObjectFromHeader: "
+				 "Failed to create proxy for TemplateId=%u SchemaId=%u"
 			, MassHeader->TemplateId, MassHeader->SchemaId);
 		return FInstantiateResult();
 	}
@@ -549,9 +549,9 @@ UNetObjectFactory::FInstantiateResult UMassNetObjectFactory::InstantiateReplicat
 	Proxy->EntityNetID = MassHeader->EntityNetID;
 	Proxy->InitialFieldBlob = MassHeader->InitialFieldBlob;
 
-	UE_LOG(LogMassIrisReplication, Verbose
-		, TEXT("UMassNetObjectFactory: Created client proxy for Handle=%s "
-			 "TemplateId=%u SchemaId=%u")
+	UE_LOGF(LogMassIrisReplication, Verbose
+		, "UMassNetObjectFactory: Created client proxy for Handle=%ls "
+			 "TemplateId=%u SchemaId=%u"
 		, *Context.Handle.ToString(), MassHeader->TemplateId
 		, MassHeader->SchemaId);
 
@@ -571,9 +571,9 @@ void UMassNetObjectFactory::PostInstantiation(const FPostInstantiationContext& C
 
 	if (!Proxy->Profile.IsValid())
 	{
-		UE_LOG(LogMassIrisReplication, Warning
-			, TEXT("UMassNetObjectFactory::PostInstantiation: "
-				 "Profile is not valid for TemplateId=%u - cannot spawn client entity.")
+		UE_LOGF(LogMassIrisReplication, Warning
+			, "UMassNetObjectFactory::PostInstantiation: "
+				 "Profile is not valid for TemplateId=%u - cannot spawn client entity."
 			, Proxy->TemplateId);
 		return;
 	}
@@ -650,37 +650,37 @@ void UMassNetObjectFactory::PostInstantiation(const FPostInstantiationContext& C
 							}
 						}
 
-						UE_LOG(LogMassIrisReplication, Log
-							, TEXT("UMassNetObjectFactory::PostInstantiation: "
+						UE_LOGF(LogMassIrisReplication, Log
+							, "UMassNetObjectFactory::PostInstantiation: "
 								 "Spawned client entity FROM TEMPLATE Index=%d Serial=%d "
-								 "TemplateId=%u SchemaId=0x%08X TemplateGuid=%s")
+								 "TemplateId=%u SchemaId=0x%08X TemplateGuid=%ls"
 							, Proxy->ClientEntityHandle.Index, Proxy->ClientEntityHandle.SerialNumber
 							, Proxy->TemplateId, Proxy->Profile->SchemaId
 							, *Proxy->TemplateConfigGuid.ToString());
 					}
 					else
 					{
-						UE_LOG(LogMassIrisReplication, Warning
-							, TEXT("UMassNetObjectFactory::PostInstantiation: "
-								 "SpawnEntities returned 0 entities for TemplateGuid=%s")
+						UE_LOGF(LogMassIrisReplication, Warning
+							, "UMassNetObjectFactory::PostInstantiation: "
+								 "SpawnEntities returned 0 entities for TemplateGuid=%ls"
 							, *Proxy->TemplateConfigGuid.ToString());
 					}
 				}
 				else
 				{
-					UE_LOG(LogMassIrisReplication, Warning
-						, TEXT("UMassNetObjectFactory::PostInstantiation: "
-							 "Template not found in registry for TemplateGuid=%s "
-							 "- falling back to profile-based spawning.")
+					UE_LOGF(LogMassIrisReplication, Warning
+						, "UMassNetObjectFactory::PostInstantiation: "
+							 "Template not found in registry for TemplateGuid=%ls "
+							 "- falling back to profile-based spawning."
 						, *Proxy->TemplateConfigGuid.ToString());
 				}
 			}
 		}
 		else
 		{
-			UE_LOG(LogMassIrisReplication, Log
-				, TEXT("UMassNetObjectFactory::PostInstantiation: "
-					 "UMassSpawnerSubsystem not available - falling back to profile-based spawning."));
+			UE_LOGF(LogMassIrisReplication, Log
+				, "UMassNetObjectFactory::PostInstantiation: "
+					 "UMassSpawnerSubsystem not available - falling back to profile-based spawning.");
 		}
 	}
 
@@ -694,10 +694,10 @@ void UMassNetObjectFactory::PostInstantiation(const FPostInstantiationContext& C
 
 		if (Proxy->ClientEntityHandle.IsValid())
 		{
-			UE_LOG(LogMassIrisReplication, Log
-				, TEXT("UMassNetObjectFactory::PostInstantiation: "
+			UE_LOGF(LogMassIrisReplication, Log
+				, "UMassNetObjectFactory::PostInstantiation: "
 					 "Spawned client entity FROM PROFILE (fallback) Index=%d Serial=%d "
-					 "TemplateId=%u SchemaId=0x%08X")
+					 "TemplateId=%u SchemaId=0x%08X"
 				, Proxy->ClientEntityHandle.Index, Proxy->ClientEntityHandle.SerialNumber
 				, Proxy->TemplateId, Proxy->Profile->SchemaId);
 		}
@@ -727,9 +727,9 @@ void UMassNetObjectFactory::PostInstantiation(const FPostInstantiationContext& C
 				// and any other size disagreement. Applying a partial blob would leave initial-only
 				// fields half-written, so reject the whole apply. The per-property bounds check below
 				// stays as defense in depth.
-				UE_LOG(LogMassIrisReplication, Warning
-					, TEXT("[Factory] PostInstantiation: initial-blob size mismatch - blob %d bytes, profile expects %u. "
-						 "Skipping initial-only apply for TemplateId=%u SchemaId=0x%08X.")
+				UE_LOGF(LogMassIrisReplication, Warning
+					, "[Factory] PostInstantiation: initial-blob size mismatch - blob %d bytes, profile expects %u. "
+						 "Skipping initial-only apply for TemplateId=%u SchemaId=0x%08X."
 					, Proxy->InitialFieldBlob.Num(), Proxy->Profile->InitialOnlySize
 					, Proxy->TemplateId, Proxy->Profile->SchemaId);
 			}
@@ -761,8 +761,8 @@ void UMassNetObjectFactory::PostInstantiation(const FPostInstantiationContext& C
 							const uint32 Size = static_cast<uint32>(Prop->GetSize());
 							if (BlobOffset + Size > static_cast<uint32>(BlobNum))
 							{
-								UE_LOG(LogMassIrisReplication, Warning
-									, TEXT("[Factory] PostInstantiation: initial-blob overrun at %u (size %u, blob %d). Aborting apply.")
+								UE_LOGF(LogMassIrisReplication, Warning
+									, "[Factory] PostInstantiation: initial-blob overrun at %u (size %u, blob %d). Aborting apply."
 									, BlobOffset, Size, BlobNum);
 								bAbortApply = true;
 								break;
@@ -793,9 +793,9 @@ void UMassNetObjectFactory::PostInstantiation(const FPostInstantiationContext& C
 	}
 	else
 	{
-		UE_LOG(LogMassIrisReplication, Warning
-			, TEXT("UMassNetObjectFactory::PostInstantiation: "
-				 "Failed to spawn client entity for TemplateId=%u SchemaId=0x%08X")
+		UE_LOGF(LogMassIrisReplication, Warning
+			, "UMassNetObjectFactory::PostInstantiation: "
+				 "Failed to spawn client entity for TemplateId=%u SchemaId=0x%08X"
 			, Proxy->TemplateId, Proxy->Profile->SchemaId);
 	}
 }
@@ -816,11 +816,11 @@ void UMassNetObjectFactory::DetachedFromReplication(
 		return;
 	}
 
-	UE_LOG(LogMassIrisReplication, Log
-		, TEXT("UMassNetObjectFactory::DetachedFromReplication: "
-			 "Proxy=%s Reason=%s ClientEntity=%s NetID=%u")
+	UE_LOGF(LogMassIrisReplication, Log
+		, "UMassNetObjectFactory::DetachedFromReplication: "
+			 "Proxy=%ls Reason=%ls ClientEntity=%s NetID=%u"
 		, *GetNameSafe(Proxy), LexToString(Context.Reason)
-		, Proxy->ClientEntityHandle.IsValid() ? TEXT("VALID") : TEXT("NONE")
+		, Proxy->ClientEntityHandle.IsValid() ? "VALID" : "NONE"
 		, Proxy->EntityNetID.IsValid() ? Proxy->EntityNetID.GetValue() : 0);
 
 	// Clean up MassReplicationSubsystem registration BEFORE destroying entity. The companion
@@ -871,8 +871,8 @@ TOptional<UNetObjectFactory::FWorldInfoData> UMassNetObjectFactory::GetWorldInfo
 		? TraitCullDistance
 		: GetDefault<UNetObjectGridFilterConfig>()->DefaultCullDistance;
 
-	UE_LOG(LogMassIrisReplication, VeryVerbose
-		, TEXT("[Factory::GetWorldInfo] Proxy=%s Loc=%s CullDistance=%.1f")
+	UE_LOGF(LogMassIrisReplication, VeryVerbose
+		, "[Factory::GetWorldInfo] Proxy=%ls Loc=%ls CullDistance=%.1f"
 		, *GetNameSafe(Proxy), *Data.WorldLocation.ToCompactString(), Data.CullDistance);
 
 	return Data;
@@ -994,9 +994,9 @@ void UMassNetObjectFactory::FillRootObjectReplicationParams(
 	{
 		// This factory only ever manages UMassNetGenericProxy instances; a different type here means
 		// a registration mismatch. Fall through with the spatial defaults above, but surface it.
-		UE_LOG(LogMassIrisReplication, Warning
-			, TEXT("[Factory] FillRootObjectReplicationParams: object %s is not a UMassNetGenericProxy; "
-				 "applying default proxy-per-entity params without per-trait static priority.")
+		UE_LOGF(LogMassIrisReplication, Warning
+			, "[Factory] FillRootObjectReplicationParams: object %ls is not a UMassNetGenericProxy; "
+				 "applying default proxy-per-entity params without per-trait static priority."
 			, *GetNameSafe(Context.Object));
 	}
 }

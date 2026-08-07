@@ -37,8 +37,8 @@ int32 USemanticSearchCaptureCommandlet::Main(const FString& Params)
 	FString AssetListPath;
 	if (!FParse::Value(*Params, TEXT("-AssetList="), AssetListPath))
 	{
-		UE_LOG(LogSemanticSearchCaptureCommandlet, Error,
-			TEXT("Missing required argument: -AssetList=<path/to/assets.txt>"));
+		UE_LOGF(LogSemanticSearchCaptureCommandlet, Error,
+			"Missing required argument: -AssetList=<path/to/assets.txt>");
 		return 1;
 	}
 
@@ -50,8 +50,8 @@ int32 USemanticSearchCaptureCommandlet::Main(const FString& Params)
 	FParse::Value(*Params, TEXT("-Timeout="), TimeoutSeconds);
 	if (TimeoutSeconds <= 0)
 	{
-		UE_LOG(LogSemanticSearchCaptureCommandlet, Warning,
-			TEXT("-Timeout=%d is non-positive; clamping to 1 second."), TimeoutSeconds);
+		UE_LOGF(LogSemanticSearchCaptureCommandlet, Warning,
+			"-Timeout=%d is non-positive; clamping to 1 second.", TimeoutSeconds);
 		TimeoutSeconds = 1;
 	}
 
@@ -70,8 +70,8 @@ int32 USemanticSearchCaptureCommandlet::Main(const FString& Params)
 	FString FileContent;
 	if (!FFileHelper::LoadFileToString(FileContent, *AssetListPath))
 	{
-		UE_LOG(LogSemanticSearchCaptureCommandlet, Error,
-			TEXT("Could not read asset list file: %s"), *AssetListPath);
+		UE_LOGF(LogSemanticSearchCaptureCommandlet, Error,
+			"Could not read asset list file: %ls", *AssetListPath);
 		return 1;
 	}
 
@@ -79,16 +79,16 @@ int32 USemanticSearchCaptureCommandlet::Main(const FString& Params)
 	FileContent.ParseIntoArrayLines(ObjectPaths, /*bCullEmpty=*/true);
 	if (ObjectPaths.IsEmpty())
 	{
-		UE_LOG(LogSemanticSearchCaptureCommandlet, Error,
-			TEXT("Asset list is empty: %s"), *AssetListPath);
+		UE_LOGF(LogSemanticSearchCaptureCommandlet, Error,
+			"Asset list is empty: %ls", *AssetListPath);
 		return 1;
 	}
 
-	UE_LOG(LogSemanticSearchCaptureCommandlet, Log,
-		TEXT("SemanticSearchCapture: %d asset(s), timeout=%ds, WithCaption=%s, OnlyThumbnail=%s, OrbitNumShots=%d"),
+	UE_LOGF(LogSemanticSearchCaptureCommandlet, Log,
+		"SemanticSearchCapture: %d asset(s), timeout=%ds, WithCaption=%s, OnlyThumbnail=%s, OrbitNumShots=%d",
 		ObjectPaths.Num(), TimeoutSeconds,
-		bWithCaption   ? TEXT("true") : TEXT("false"),
-		bOnlyThumbnail ? TEXT("true") : TEXT("false"),
+		bWithCaption   ? "true" : "false",
+		bOnlyThumbnail ? "true" : "false",
 		OrbitNumShots);
 
 	// Output directory — use timestamp passed from the in-editor spawner if available so both sides agree on the path.
@@ -99,7 +99,7 @@ int32 USemanticSearchCaptureCommandlet::Main(const FString& Params)
 	}
 	const FString BaseDir = FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("SemanticSearchCapture"), Timestamp);
 	IFileManager::Get().MakeDirectory(*BaseDir, /*Tree=*/true);
-	UE_LOG(LogSemanticSearchCaptureCommandlet, Log, TEXT("Output: %s"), *BaseDir);
+	UE_LOGF(LogSemanticSearchCaptureCommandlet, Log, "Output: %ls", *BaseDir);
 
 	TSharedRef<FThreadSafeCounter> Pending = MakeShared<FThreadSafeCounter>();
 
@@ -109,8 +109,8 @@ int32 USemanticSearchCaptureCommandlet::Main(const FString& Params)
 			UE::SemanticSearch::ISemanticSearchModule::Get().GetEmbeddingProvider();
 		if (!Provider.IsValid())
 		{
-			UE_LOG(LogSemanticSearchCaptureCommandlet, Warning,
-				TEXT("No embedding provider available — caption and embedding will be skipped."));
+			UE_LOGF(LogSemanticSearchCaptureCommandlet, Warning,
+				UTF8TEXT("No embedding provider available — caption and embedding will be skipped."));
 		}
 		RunCaptureWithCaptions(ObjectPaths, BaseDir, Provider, Pending, OrbitNumShots, bOnlyThumbnail);
 	}
@@ -122,13 +122,13 @@ int32 USemanticSearchCaptureCommandlet::Main(const FString& Params)
 	const int32 Dispatched = Pending->GetValue();
 	if (Dispatched == 0)
 	{
-		UE_LOG(LogSemanticSearchCaptureCommandlet, Warning,
-			TEXT("No assets dispatched — all paths failed to load or were unsupported types."));
+		UE_LOGF(LogSemanticSearchCaptureCommandlet, Warning,
+			UTF8TEXT("No assets dispatched — all paths failed to load or were unsupported types."));
 		return 1;
 	}
 
-	UE_LOG(LogSemanticSearchCaptureCommandlet, Log,
-		TEXT("%d asset(s) dispatched, pumping engine..."), Dispatched);
+	UE_LOGF(LogSemanticSearchCaptureCommandlet, Log,
+		"%d asset(s) dispatched, pumping engine...", Dispatched);
 
 	const double StartTime = FPlatformTime::Seconds();
 	const float  DeltaTime = 0.05f;
@@ -138,8 +138,8 @@ int32 USemanticSearchCaptureCommandlet::Main(const FString& Params)
 		const double Elapsed = FPlatformTime::Seconds() - StartTime;
 		if (Elapsed > static_cast<double>(TimeoutSeconds))
 		{
-			UE_LOG(LogSemanticSearchCaptureCommandlet, Error,
-				TEXT("Timed out after %ds with %d asset(s) still pending."),
+			UE_LOGF(LogSemanticSearchCaptureCommandlet, Error,
+				"Timed out after %ds with %d asset(s) still pending.",
 				TimeoutSeconds, Pending->GetValue());
 			return 1;
 		}
@@ -152,8 +152,8 @@ int32 USemanticSearchCaptureCommandlet::Main(const FString& Params)
 		FPlatformProcess::Sleep(DeltaTime);
 	}
 
-	UE_LOG(LogSemanticSearchCaptureCommandlet, Log,
-		TEXT("All %d asset(s) complete in %.1fs."),
+	UE_LOGF(LogSemanticSearchCaptureCommandlet, Log,
+		"All %d asset(s) complete in %.1fs.",
 		Dispatched, FPlatformTime::Seconds() - StartTime);
 	return 0;
 }

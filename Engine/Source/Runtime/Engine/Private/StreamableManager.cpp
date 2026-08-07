@@ -2532,27 +2532,27 @@ void FStreamableManager::AsyncLoadCallback(FSoftObjectPath TargetName, UPackage*
 		{
 			// Async load failed to find the object
 			Existing->bLoadFailed = true;
-			constexpr static const TCHAR LogFmt[] = TEXT("    Failed async load for %s");
+			constexpr static const ANSICHAR LogFmt[] = "    Failed async load for %ls";
 			if (GStreamableLogAsyncLoadErrorsAsErrors)
 			{
-				UE_LOG(LogStreamableManager, Error, LogFmt, *TargetName.ToString());
+				UE_LOGF(LogStreamableManager, Error, LogFmt, *TargetName.ToString());
 			}
 			else
 			{
-				UE_LOG(LogStreamableManager, Verbose, LogFmt, *TargetName.ToString());
+				UE_LOGF(LogStreamableManager, Verbose, LogFmt, *TargetName.ToString());
 			}
 		}
 
 		if (AsyncLoadError)
 		{
-			constexpr static const TCHAR LogFmt[] = TEXT("    Encountered error while async loading %s: %s");
+			constexpr static const ANSICHAR LogFmt[] = "    Encountered error while async loading %ls: %ls";
 			if (GStreamableLogAsyncLoadErrorsAsErrors)
 			{
-				UE_LOG(LogStreamableManager, Error, LogFmt, *TargetName.ToString(), *AsyncLoadError->GetErrorMessage(true).ToString());
+				UE_LOGF(LogStreamableManager, Error, LogFmt, *TargetName.ToString(), *AsyncLoadError->GetErrorMessage(true).ToString());
 			}
 			else
 			{
-				UE_LOG(LogStreamableManager, Verbose, LogFmt, *TargetName.ToString(), *AsyncLoadError->GetErrorMessage(true).ToString());
+				UE_LOGF(LogStreamableManager, Verbose, LogFmt, *TargetName.ToString(), *AsyncLoadError->GetErrorMessage(true).ToString());
 			}
 
 			for (const TSharedRef<FStreamableHandle>& Handle : Existing->LoadingHandles)

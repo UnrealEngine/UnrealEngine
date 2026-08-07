@@ -60,8 +60,8 @@ void UOpenXRSpatialAnchorComponent::SetBoundAnchor(UOpenXRSpatialAnchor* InAncho
 
 	BoundAnchor = InAnchor;
 	bHasLoggedFirstPose = false;
-	UE_LOG(LogOpenXRSpatialAnchorComponent, Log,
-		TEXT("SetBoundAnchor: bound=%s"),
+	UE_LOGF(LogOpenXRSpatialAnchorComponent, Log,
+		"SetBoundAnchor: bound=%ls",
 		BoundAnchor != nullptr ? *BoundAnchor->GetName() : TEXT("null"));
 
 	if (BoundAnchor != nullptr)
@@ -78,8 +78,8 @@ void UOpenXRSpatialAnchorComponent::HandleAnchorPoseUpdated(FTransform WorldTran
 	{
 		bHasLoggedFirstPose = true;
 		const FVector Loc = WorldTransform.GetLocation();
-		UE_LOG(LogOpenXRSpatialAnchorComponent, Log,
-			TEXT("First pose update: state=%s loc=(%.2f, %.2f, %.2f)"),
+		UE_LOGF(LogOpenXRSpatialAnchorComponent, Log,
+			"First pose update: state=%ls loc=(%.2f, %.2f, %.2f)",
 			*UEnum::GetValueAsString(NewState), Loc.X, Loc.Y, Loc.Z);
 	}
 
@@ -152,16 +152,16 @@ bool UOpenXRSpatialAnchorComponent::CreateAnchor()
 
 void UOpenXRSpatialAnchorComponent::LoadAnchor(const FOpenXRSpatialUuid& Uuid)
 {
-	UE_LOG(LogOpenXRSpatialAnchorComponent, Log,
-		TEXT("LoadAnchor entered: uuid=%s alreadyBound=%s"),
+	UE_LOGF(LogOpenXRSpatialAnchorComponent, Log,
+		"LoadAnchor entered: uuid=%ls alreadyBound=%s",
 		*Uuid.Guid.ToString(EGuidFormats::DigitsWithHyphens),
-		BoundAnchor != nullptr ? TEXT("yes") : TEXT("no"));
+		BoundAnchor != nullptr ? "yes" : "no");
 
 	// Refuse rather than race two concurrent loads onto the same component.
 	if (BoundAnchor != nullptr)
 	{
-		UE_LOG(LogOpenXRSpatialAnchorComponent, Warning,
-			TEXT("LoadAnchor refused: an anchor is already bound to this component."));
+		UE_LOGF(LogOpenXRSpatialAnchorComponent, Warning,
+			"LoadAnchor refused: an anchor is already bound to this component.");
 		OnAnchorLoaded.Broadcast(this, false);
 		return;
 	}
@@ -169,10 +169,10 @@ void UOpenXRSpatialAnchorComponent::LoadAnchor(const FOpenXRSpatialUuid& Uuid)
 	UOpenXRSpatialEntitiesSubsystem* Subsystem = GetSpatialSubsystem();
 	if (Subsystem == nullptr || !Uuid.IsValid())
 	{
-		UE_LOG(LogOpenXRSpatialAnchorComponent, Warning,
-			TEXT("LoadAnchor refused: subsystem=%s uuidValid=%s"),
-			Subsystem != nullptr ? TEXT("ok") : TEXT("null"),
-			Uuid.IsValid() ? TEXT("yes") : TEXT("no"));
+		UE_LOGF(LogOpenXRSpatialAnchorComponent, Warning,
+			"LoadAnchor refused: subsystem=%s uuidValid=%s",
+			Subsystem != nullptr ? "ok" : "null",
+			Uuid.IsValid() ? "yes" : "no");
 		OnAnchorLoaded.Broadcast(this, false);
 		return;
 	}
@@ -240,11 +240,11 @@ FOpenXRSpatialUuid UOpenXRSpatialAnchorComponent::GetPersistedUuid() const
 void UOpenXRSpatialAnchorComponent::HandleLoadComplete(EOpenXRSpatialPersistResult Result, UOpenXRSpatialAnchor* OutAnchor)
 {
 	const bool bSuccess = (Result == EOpenXRSpatialPersistResult::Success) && OutAnchor != nullptr;
-	UE_LOG(LogOpenXRSpatialAnchorComponent, Log,
-		TEXT("HandleLoadComplete: result=%s anchor=%s -> bSuccess=%s"),
+	UE_LOGF(LogOpenXRSpatialAnchorComponent, Log,
+		"HandleLoadComplete: result=%ls anchor=%ls -> bSuccess=%s",
 		*UEnum::GetValueAsString(Result),
 		OutAnchor != nullptr ? *OutAnchor->GetName() : TEXT("null"),
-		bSuccess ? TEXT("yes") : TEXT("no"));
+		bSuccess ? "yes" : "no");
 	if (bSuccess)
 	{
 		SetBoundAnchor(OutAnchor);

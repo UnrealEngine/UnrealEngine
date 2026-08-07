@@ -295,7 +295,7 @@ void FGDKPlatformDLC::AsyncInitDLC(const XPackageDetails& Details, bool bMount, 
 		return;
 	}
 
-	UE_LOG(LogPlatformDLC, Log, TEXT("Downloaded package %hs for DLC %s"), Details.packageIdentifier, *Package->DLCName.ToString() );
+	UE_LOGF(LogPlatformDLC, Log, "Downloaded package %s for DLC %ls", Details.packageIdentifier, *Package->DLCName.ToString() );
 	{
 		FScopeLock Lock(&PackageDataLock);
 		Package->OnDownloaded(Details);
@@ -371,7 +371,7 @@ void FGDKPlatformDLC::AsyncQueryingProducts_GameThread()
 	if (FAILED(hResult))
 	{
 		ProcessingState = EProcessingState::Idle;
-		UE_LOG(LogPlatformDLC, Error, TEXT("Failed to start querying DLC products: 0x%X"), hResult);
+		UE_LOGF(LogPlatformDLC, Error, "Failed to start querying DLC products: 0x%X", hResult);
 	}
 }
 
@@ -465,7 +465,7 @@ void FGDKPlatformDLC::Purchase_AsyncShowPurchaseUI_GameThread( TSharedPtr<FPacka
 			{
 				Package->LicenseState = ELicenseState::Unlicensed;
 				ProcessingState = EProcessingState::Purchase_Completed;
-				UE_LOG(LogPlatformDLC, Error, TEXT("Failed to purchase DLC %s : 0x%X"), *Package->DLCName.ToString(), hResult);
+				UE_LOGF(LogPlatformDLC, Error, "Failed to purchase DLC %ls : 0x%X", *Package->DLCName.ToString(), hResult);
 			}
 		}
 	);
@@ -475,7 +475,7 @@ void FGDKPlatformDLC::Purchase_AsyncShowPurchaseUI_GameThread( TSharedPtr<FPacka
 	{
 		Package->LicenseState = ELicenseState::Unlicensed;
 		ProcessingState = EProcessingState::Purchase_Completed;
-		UE_LOG(LogPlatformDLC, Error, TEXT("Failed to open store UI page for DLC %s : 0x%X"), *Package->DLCName.ToString(), hResult);
+		UE_LOGF(LogPlatformDLC, Error, "Failed to open store UI page for DLC %ls : 0x%X", *Package->DLCName.ToString(), hResult);
 	}
 }
 
@@ -513,7 +513,7 @@ void FGDKPlatformDLC::Purchase_AsyncQueryingProduct_GameThread( TSharedPtr<FPack
 			if (!Package->bIsPurchased)
 			{
 				PostNotification(Package->DLCName, ENotification::Entitlement, false);
-				UE_LOG(LogPlatformDLC, Error, TEXT("DLC %s not in user collection after purchase"), *Package->DLCName.ToString());
+				UE_LOGF(LogPlatformDLC, Error, "DLC %ls not in user collection after purchase", *Package->DLCName.ToString());
 				ProcessingState = EProcessingState::Purchase_Completed;
 				return;
 			}
@@ -538,7 +538,7 @@ void FGDKPlatformDLC::Purchase_AsyncQueryingProduct_GameThread( TSharedPtr<FPack
 	if (FAILED(hResult))
 	{
 		ProcessingState = EProcessingState::Purchase_Completed;
-		UE_LOG(LogPlatformDLC, Error, TEXT("Failed to start querying DLC product for %s: 0x%X"), *Package->DLCName.ToString(), hResult);
+		UE_LOGF(LogPlatformDLC, Error, "Failed to start querying DLC product for %ls: 0x%X", *Package->DLCName.ToString(), hResult);
 	}
 }
 
@@ -1079,7 +1079,7 @@ bool FGDKPlatformDLC::ProcessQueryProductsResult(XAsyncBlock* Block)
 	HRESULT hResult = XStoreQueryProductsResult(Block, &QueryHandle);
 	if (FAILED(hResult))
 	{
-		UE_LOG(LogPlatformDLC, Error, TEXT("Failed to query DLC products: 0x%X"), hResult);
+		UE_LOGF(LogPlatformDLC, Error, "Failed to query DLC products: 0x%X", hResult);
 		return false;
 	}
 
@@ -1091,7 +1091,7 @@ bool FGDKPlatformDLC::ProcessQueryProductsResult(XAsyncBlock* Block)
 		if (Package.IsValid())
 		{
 			Package->bIsPurchased = Product->isInUserCollection; // @todo: do we need to enumerate Product->skus ?
-			UE_LOG(LogPlatformDLC, Log, TEXT("found available DLC product %-32hs %18hs : %s"), Product->title, Product->storeId, Product->isInUserCollection?TEXT("owned"):TEXT("not owned"));
+			UE_LOGF(LogPlatformDLC, Log, "found available DLC product %-32s %18s : %s", Product->title, Product->storeId, Product->isInUserCollection?"owned":"not owned");
 		}
 		return true;
 	};
@@ -1100,7 +1100,7 @@ bool FGDKPlatformDLC::ProcessQueryProductsResult(XAsyncBlock* Block)
 	XStoreCloseProductsQueryHandle(QueryHandle);
 	if (FAILED(hResult))
 	{
-		UE_LOG(LogPlatformDLC, Error, TEXT("Failed to enumerate DLC products: 0x%X"), hResult);
+		UE_LOGF(LogPlatformDLC, Error, "Failed to enumerate DLC products: 0x%X", hResult);
 		return false;
 	}
 

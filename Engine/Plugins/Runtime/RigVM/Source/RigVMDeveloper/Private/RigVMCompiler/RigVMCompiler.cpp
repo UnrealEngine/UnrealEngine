@@ -1376,8 +1376,8 @@ bool URigVMCompiler::Compile(const FRigVMCompileSettings& InSettings, TArray<URi
 							{
 								FunctionData->CompilationData = PersistedCompilationData;
 
-								UE_LOG(LogRigVM, Display,
-									TEXT("Could not recompile rig function '%s' referenced by '%s' during cook - using its persisted compilation data instead."),
+								UE_LOGF(LogRigVM, Display,
+									"Could not recompile rig function '%ls' referenced by '%ls' during cook - using its persisted compilation data instead.",
 									*FunctionData->Header.Name.ToString(),
 									*ReferenceNode->GetNodePath());
 							}
@@ -1431,21 +1431,21 @@ bool URigVMCompiler::Compile(const FRigVMCompileSettings& InSettings, TArray<URi
 								bFunctionPresentInHostByName ? TEXT("host has a function with this name but under a different identity (Guid/path mismatch)") :
 								TEXT("host is loaded but does not contain this function");
 
-							UE_LOG(LogRigVM, Error,
-								TEXT("Could not find graph function data for function reference '%s' (function '%s'). ")
-								TEXT("Likely cause: %s. ")
-								TEXT("Identity Guid=%s (valid=%s). Host='%s' (loaded=%s, exists=%s). LibraryNode='%s'. ")
-								TEXT("FunctionPresentInHostByName=%s. DeterministicIdentitySource='%s'."),
+							UE_LOGF(LogRigVM, Error,
+								"Could not find graph function data for function reference '%ls' (function '%ls'). "
+								"Likely cause: %ls. "
+								"Identity Guid=%ls (valid=%s). Host='%ls' (loaded=%s, exists=%s). LibraryNode='%ls'. "
+								"FunctionPresentInHostByName=%s. DeterministicIdentitySource='%ls'.",
 								*ReferenceNode->GetNodePath(),
 								*FailedHeader.Name.ToString(),
 								Diagnosis,
 								*FailedId.GetGuid().ToString(),
-								FailedId.GetGuid().IsValid() ? TEXT("true") : TEXT("false"),
+								FailedId.GetGuid().IsValid() ? "true" : "false",
 								*FailedId.GetHostPath().ToString(),
-								bHostLoaded ? TEXT("true") : TEXT("false"),
-								bHostExists ? TEXT("true") : TEXT("false"),
+								bHostLoaded ? "true" : "false",
+								bHostExists ? "true" : "false",
 								*FailedId.GetLibraryNodePathString(),
-								bFunctionPresentInHostByName ? TEXT("true") : TEXT("false"),
+								bFunctionPresentInHostByName ? "true" : "false",
 								*FailedId.GetDeterministicGuidSourceString());
 						}
 						static const FString FunctionCompilationErrorMessage = TEXT("Could not find graph function data for node @@.");
@@ -2828,7 +2828,7 @@ bool URigVMCompiler::Compile(const FRigVMCompileSettings& InSettings, TArray<URi
 		// function compilation data never contains nativized CallExtern ops.
 		if (!WorkData.NativizableCallables.IsEmpty() && !WorkData.bAllowNativization)
 		{
-			UE_LOG(LogRigVM, Display, TEXT("Found %d nativizable callable(s). Recompiling with nativization enabled (pass 2)."),
+			UE_LOGF(LogRigVM, Display, "Found %d nativizable callable(s). Recompiling with nativization enabled (pass 2).",
 				WorkData.NativizableCallables.Num());
 
 			// Store the canonical hash (from pass 1, no nativization) before
@@ -4556,8 +4556,8 @@ bool URigVMCompiler::TraverseNativizedCallableFunction(const FRigVMInlineFunctio
 					continue;
 				}
 
-				UE_LOG(LogRigVM, Warning,
-					TEXT("TraverseNativizedCallableFunction: cannot find expression or allocated register for argument '%s' on nativized function '%s'. Falling back to inline path."),
+				UE_LOGF(LogRigVM, Warning,
+					"TraverseNativizedCallableFunction: cannot find expression or allocated register for argument '%ls' on nativized function '%ls'. Falling back to inline path.",
 					Argument.Name, *InFunction->GetName());
 				return false;
 			}
@@ -4580,8 +4580,8 @@ bool URigVMCompiler::TraverseNativizedCallableFunction(const FRigVMInlineFunctio
 			{
 				// Expression not mapped to an operand (e.g. execute context on
 				// inline functions). Fall back to the inline path.
-				UE_LOG(LogRigVM, Warning,
-					TEXT("TraverseNativizedCallableFunction: argument '%s' expression not in ExprToOperand for nativized function '%s'. Falling back to inline path."),
+				UE_LOGF(LogRigVM, Warning,
+					"TraverseNativizedCallableFunction: argument '%ls' expression not in ExprToOperand for nativized function '%ls'. Falling back to inline path.",
 					Argument.Name, *InFunction->GetName());
 				return false;
 			}

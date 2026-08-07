@@ -115,14 +115,14 @@ void FThumbnailBaseAssetProcessor::GenerateCaptionRequest(const TSharedRef<const
 
 		const FString ObjectPath = InAsset->GetObjectPathString();
 		const FString AssetClassPathStr = InAsset->AssetClassPath.ToString();
-		UE_LOG(LogSemanticSearch, Log, TEXT("SlowPath: entering for %s (class=%s)"), *ObjectPath, *AssetClassPathStr);
+		UE_LOGF(LogSemanticSearch, Log, "SlowPath: entering for %ls (class=%ls)", *ObjectPath, *AssetClassPathStr);
 
 		// Pre-load gate: lets subclasses reject assets that would fatally crash inside LoadObject
 		// (e.g., Blueprints whose parent class can't be resolved).
 		FString PreLoadError;
 		if (!CanLoadAsset(*InAsset, PreLoadError))
 		{
-			UE_LOG(LogSemanticSearch, Log, TEXT("SlowPath: skipping %s — %s"),
+			UE_LOGF(LogSemanticSearch, Log, UTF8TEXT("SlowPath: skipping %ls — %ls"),
 				*ObjectPath, *PreLoadError);
 			(*SharedOnComplete)(false, FCaptionRequest(),
 				PreLoadError.IsEmpty() ? FString::Printf(TEXT("Slow path: asset rejected by pre-load check (%s)"), *ObjectPath) : MoveTemp(PreLoadError),
@@ -158,7 +158,7 @@ void FThumbnailBaseAssetProcessor::GenerateCaptionRequest(const TSharedRef<const
 				FString FailMsg = Error.IsEmpty()
 					? FString(TEXT("CaptureVisuals returned no images"))
 					: Error;
-				UE_LOG(LogSemanticSearch, Log, TEXT("SlowPath: capture failed for %s: %s"),
+				UE_LOGF(LogSemanticSearch, Log, "SlowPath: capture failed for %ls: %ls",
 					*InAsset->GetObjectPathString(), *FailMsg);
 				(*SharedOnComplete)(false, FCaptionRequest(), MoveTemp(FailMsg),
 					EAssetIndexFailureReason::PreProcessor);
@@ -174,7 +174,7 @@ void FThumbnailBaseAssetProcessor::GenerateCaptionRequest(const TSharedRef<const
 			{
 				Req.AssetMedia.Add(MoveTemp(R.Media));
 			}
-			UE_LOG(LogSemanticSearch, Log, TEXT("SlowPath: capture OK for %s (%d image(s))"),
+			UE_LOGF(LogSemanticSearch, Log, "SlowPath: capture OK for %ls (%d image(s))",
 				*Req.AssetPath, Req.AssetMedia.Num());
 			(*SharedOnComplete)(true, MoveTemp(Req), FString(),
 				EAssetIndexFailureReason::None);

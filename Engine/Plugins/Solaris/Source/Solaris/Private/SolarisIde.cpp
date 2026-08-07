@@ -1022,7 +1022,7 @@ bool FVerseSymbolIndexSourceInjection::Ingest(
 		}
 	}
 	SourcePackagesCaptured += SourceCount;
-	UE_LOG(LogSolarisIde, Log, TEXT("VerseSymbolIndex injection [pass %d]: %d source, %d external packages, %d total paths captured"),
+	UE_LOGF(LogSolarisIde, Log, "VerseSymbolIndex injection [pass %d]: %d source, %d external packages, %d total paths captured",
 		IngestCount, SourceCount, ExternalCount, DefSourcePaths.Num());
 	// Write the accumulated path map to disk so the commandlet can read it.
 	if (!OutputPath.IsEmpty() && DefSourcePaths.Num() > 0)
@@ -1039,11 +1039,11 @@ bool FVerseSymbolIndexSourceInjection::Ingest(
 		}
 		if (FFileHelper::SaveStringToFile(Content, *OutputPath))
 		{
-			UE_LOG(LogSolarisIde, Log, TEXT("VerseSymbolIndex: wrote %d path entries to %s"), DefSourcePaths.Num(), *OutputPath);
+			UE_LOGF(LogSolarisIde, Log, "VerseSymbolIndex: wrote %d path entries to %ls", DefSourcePaths.Num(), *OutputPath);
 		}
 		else
 		{
-			UE_LOG(LogSolarisIde, Error, TEXT("VerseSymbolIndex: failed to write %d path entries to %s"), DefSourcePaths.Num(), *OutputPath);
+			UE_LOGF(LogSolarisIde, Error, "VerseSymbolIndex: failed to write %d path entries to %ls", DefSourcePaths.Num(), *OutputPath);
 		}
 	}
 	return false;
@@ -1258,7 +1258,7 @@ FSolarisIde::FSolarisIde(const FSolIdeConfig& InConfig, TSharedRef<FSolarisRunti
 			{
 				SymbolIndexInjection.GetValue()->OutputPath = FPaths::ProjectIntermediateDir() / TEXT("VerseSymbolIndex") / TEXT("source_paths.tsv");
 			}
-			UE_LOG(LogSolarisIde, Log, TEXT("VerseSymbolIndex injection enabled — output: %s"), *SymbolIndexInjection.GetValue()->OutputPath);
+			UE_LOGF(LogSolarisIde, Log, UTF8TEXT("VerseSymbolIndex injection enabled — output: %ls"), *SymbolIndexInjection.GetValue()->OutputPath);
 		}
 	}
 

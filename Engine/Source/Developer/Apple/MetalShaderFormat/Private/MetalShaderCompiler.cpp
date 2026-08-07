@@ -675,8 +675,8 @@ void BuildMetalShaderOutput(
 				{
 					// The resource was present in the unspecialized DXIL but DCE removed it from all
 					// variants and it never made it into ParameterMap — exclusion data is unusable.
-					UE_LOG(LogShaders, Warning,
-						TEXT("BuildMetalShaderOutput: spec const exclusion resource '%s' not found in ParameterMap — exclusion will be lost"),
+					UE_LOGF(LogShaders, Warning,
+						UTF8TEXT("BuildMetalShaderOutput: spec const exclusion resource '%ls' not found in ParameterMap — exclusion will be lost"),
 						*Pair.Key);
 				}
 			}

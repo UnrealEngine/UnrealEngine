@@ -54,9 +54,9 @@ void UMassNetServerSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 #if WITH_HOT_RELOAD || WITH_LIVE_CODING
 void UMassNetServerSubsystem::OnReloadComplete(EReloadCompleteReason /*Reason*/)
 {
-	UE_LOG(LogMassIrisReplication, Warning
-		, TEXT("[ServerSubsystem] OnReloadComplete: flushing %d profile(s). Existing proxies still "
-			 "hold the stale layout; a server restart is required for full correctness.")
+	UE_LOGF(LogMassIrisReplication, Warning
+		, "[ServerSubsystem] OnReloadComplete: flushing %d profile(s). Existing proxies still "
+			 "hold the stale layout; a server restart is required for full correctness."
 		, ProfileRegistry.Num());
 	ProfileRegistry.Empty();
 }
@@ -88,8 +88,8 @@ UE::Net::FNetObjectFactoryId UMassNetServerSubsystem::GetFactoryId()
 
 void UMassNetServerSubsystem::Deinitialize()
 {
-	UE_LOG(LogMassIrisReplication, Log
-		, TEXT("[ServerSubsystem] Deinitialize: ProxyPool=%d, Profiles=%d")
+	UE_LOGF(LogMassIrisReplication, Log
+		, "[ServerSubsystem] Deinitialize: ProxyPool=%d, Profiles=%d"
 		, ProxyPool.Num(), ProfileRegistry.Num());
 
 #if WITH_HOT_RELOAD || WITH_LIVE_CODING
@@ -149,8 +149,8 @@ int32 UMassNetServerSubsystem::AllocateProxy(TSharedPtr<const FMassNetReplicatio
 	check(Proxy);
 	Proxy->InitForSchema(Profile, TemplateId);
 
-	UE_LOG(LogMassIrisReplication, Verbose
-		, TEXT("[ServerSubsystem] AllocateProxy: Index=%d SchemaId=0x%08X TemplateId=%u SlotSize=%u")
+	UE_LOGF(LogMassIrisReplication, Verbose
+		, "[ServerSubsystem] AllocateProxy: Index=%d SchemaId=0x%08X TemplateId=%u SlotSize=%u"
 		, Index, Profile.IsValid() ? Profile->SchemaId : InvalidMassNetSchemaId, TemplateId, Profile.IsValid() ? Profile->SlotSize : 0);
 
 	return Index;
@@ -165,8 +165,8 @@ void UMassNetServerSubsystem::FreeProxy(int32 PoolIndex)
 		// cross-contaminate their replicated state. Bail if this slot is already free.
 		if (ProxyFreeList.Contains(PoolIndex))
 		{
-			UE_LOG(LogMassIrisReplication, Warning
-				, TEXT("[ServerSubsystem] FreeProxy: Index=%d already free - ignoring double-free."), PoolIndex);
+			UE_LOGF(LogMassIrisReplication, Warning
+				, "[ServerSubsystem] FreeProxy: Index=%d already free - ignoring double-free.", PoolIndex);
 			return;
 		}
 
@@ -189,8 +189,8 @@ void UMassNetServerSubsystem::FreeProxy(int32 PoolIndex)
 			Proxy->Reset();
 		}
 		ProxyFreeList.Add(PoolIndex);
-		UE_LOG(LogMassIrisReplication, Verbose
-			, TEXT("[ServerSubsystem] FreeProxy: Index=%d"), PoolIndex);
+		UE_LOGF(LogMassIrisReplication, Verbose
+			, "[ServerSubsystem] FreeProxy: Index=%d", PoolIndex);
 	}
 }
 

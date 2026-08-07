@@ -249,7 +249,7 @@ void FDataAssetProcessor::GenerateCaptionRequest(
 
 		if (!Snapshot)
 		{
-			UE_LOG(LogSemanticSearch, Warning, TEXT("SlowPath (DataAsset): no live UObject for %s, aborting"),
+			UE_LOGF(LogSemanticSearch, Warning, "SlowPath (DataAsset): no live UObject for %ls, aborting",
 				*InAsset->GetObjectPathString());
 			(*SharedOnComplete)(false, FCaptionRequest(), TEXT("Failed to load DataAsset"), EAssetIndexFailureReason::PreProcessor);
 			return;
@@ -289,7 +289,7 @@ void FDataAssetProcessor::GenerateCaptionRequest(
 		TEXT("1. 'Translate' technical key-value pairs into user-friendly, functional language. Do not just list the attributes; explain what they *mean* in practice.\n")
 		TEXT("2. Deduce the object's core purpose based on its constraints, states, and capabilities.\n");
 
-		UE_LOG(LogSemanticSearch, Log, TEXT("SlowPath (DataAsset): serialized %s (%d JSON bytes)"),
+		UE_LOGF(LogSemanticSearch, Log, "SlowPath (DataAsset): serialized %ls (%d JSON bytes)",
 			*CaptionRequest.AssetPath, JsonBytes);
 
 		(*SharedOnComplete)(true, MoveTemp(CaptionRequest), FString(), EAssetIndexFailureReason::None);
@@ -300,7 +300,7 @@ void FDataAssetProcessor::GenerateCaptionRequest(
 		FString PreLoadError;
 		if (!CanLoadAsset(*InAsset, PreLoadError))
 		{
-			UE_LOG(LogSemanticSearch, Log, TEXT("SlowPath (DataAsset): skipping %s — %s"),
+			UE_LOGF(LogSemanticSearch, Log, UTF8TEXT("SlowPath (DataAsset): skipping %ls — %ls"),
 				*InAsset->GetObjectPathString(), *PreLoadError);
 			(*SharedOnComplete)(false, FCaptionRequest(),
 				PreLoadError.IsEmpty() ? FString(TEXT("Slow path: DataAsset rejected by pre-load check")) : MoveTemp(PreLoadError),
@@ -315,7 +315,7 @@ void FDataAssetProcessor::GenerateCaptionRequest(
 		}
 		else
 		{
-			UE_LOG(LogSemanticSearch, Warning, TEXT("SlowPath (DataAsset): GetAsset failed or non-UDataAsset for %s"),
+			UE_LOGF(LogSemanticSearch, Warning, "SlowPath (DataAsset): GetAsset failed or non-UDataAsset for %ls",
 				*InAsset->GetObjectPathString());
 		}
 

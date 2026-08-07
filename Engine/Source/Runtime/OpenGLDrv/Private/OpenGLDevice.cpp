@@ -712,9 +712,9 @@ static void InitRHICapabilitiesForGL()
 
 	// GL vendor and version information.
 #if !defined(__GNUC__) && !defined(__clang__) && !defined(__INTEL_COMPILER) && !(defined(_MSC_VER) && _MSC_VER >= 1900)
-	#define LOG_GL_STRING(StringEnum) UE_LOG(LogRHI, Log, TEXT("  ") ## TEXT(#StringEnum) ## TEXT(": %s"), ANSI_TO_TCHAR((const ANSICHAR*)glGetString(StringEnum)))
+	#define LOG_GL_STRING(StringEnum) UE_LOGF(LogRHI, Log, "  " ## #StringEnum ## ": %s", (const ANSICHAR*)glGetString(StringEnum))
 #else
-	#define LOG_GL_STRING(StringEnum) UE_LOG(LogRHI, Log, TEXT("  " #StringEnum ": %s"), ANSI_TO_TCHAR((const ANSICHAR*)glGetString(StringEnum)))
+	#define LOG_GL_STRING(StringEnum) UE_LOGF(LogRHI, Log, "  " #StringEnum ": %s", (const ANSICHAR*)glGetString(StringEnum))
 #endif
 	UE_LOGF(LogRHI, Log, "Initializing OpenGL RHI");
 	LOG_GL_STRING(GL_VENDOR);
@@ -789,9 +789,9 @@ static void InitRHICapabilitiesForGL()
 
 	// Log and get various limits.
 #if !defined(__GNUC__) && !defined(__clang__) && !defined(__INTEL_COMPILER) && !(defined(_MSC_VER) && _MSC_VER >= 1900)
-#define LOG_AND_GET_GL_INT_TEMP(IntEnum,Default) GLint Value_##IntEnum = Default; if (IntEnum) {glGetIntegerv(IntEnum, &Value_##IntEnum); glGetError();} else {Value_##IntEnum = Default;} UE_LOG(LogRHI, Log, TEXT("  ") ## TEXT(#IntEnum) ## TEXT(": %d"), Value_##IntEnum)
+#define LOG_AND_GET_GL_INT_TEMP(IntEnum,Default) GLint Value_##IntEnum = Default; if (IntEnum) {glGetIntegerv(IntEnum, &Value_##IntEnum); glGetError();} else {Value_##IntEnum = Default;} UE_LOGF(LogRHI, Log, "  " ## #IntEnum ## ": %d", Value_##IntEnum)
 #else
-#define LOG_AND_GET_GL_INT_TEMP(IntEnum,Default) GLint Value_##IntEnum = Default; if (IntEnum) {glGetIntegerv(IntEnum, &Value_##IntEnum); glGetError();} else {Value_##IntEnum = Default;} UE_LOG(LogRHI, Log, TEXT("  " #IntEnum ": %d"), Value_##IntEnum)
+#define LOG_AND_GET_GL_INT_TEMP(IntEnum,Default) GLint Value_##IntEnum = Default; if (IntEnum) {glGetIntegerv(IntEnum, &Value_##IntEnum); glGetError();} else {Value_##IntEnum = Default;} UE_LOGF(LogRHI, Log, "  " #IntEnum ": %d", Value_##IntEnum)
 #endif
 	LOG_AND_GET_GL_INT_TEMP(GL_MAX_TEXTURE_SIZE, 0);
 #if defined(GL_MAX_TEXTURE_BUFFER_SIZE)

@@ -18,7 +18,7 @@
 DEFINE_LOG_CATEGORY(LogCineCapture);
 
 #define CINE_CAMERA_INVALID_PARENT_WARNING "Cine Capture requires to be parented to Cine Camera Component. Cine Capture {0} on Actor \"{1}\" will be disabled until it is parented to Cine Camera Actor."
-#define CINE_CAMERA_INVALID_PARENT_WARNING_FMT "Cine Capture requires to be parented to Cine Camera Component. Cine Capture %s on Actor \"%s\" will be disabled until it is parented to Cine Camera Actor."
+#define CINE_CAMERA_INVALID_PARENT_WARNING_FMT "Cine Capture requires to be parented to Cine Camera Component. Cine Capture %ls on Actor \"%ls\" will be disabled until it is parented to Cine Camera Actor."
 
 // This extension is only registered onto the scene capture 2d component, and therefore runs locally.
 class FCineCameraCaptureSceneViewExtension : public ISceneViewExtension, public TSharedFromThis<FCineCameraCaptureSceneViewExtension, ESPMode::ThreadSafe>
@@ -298,7 +298,7 @@ void UCineCaptureComponent2D::ValidateCineCameraComponent()
 
 		FSlateNotificationManager::Get().AddNotification(Info);
 #endif
-		UE_LOG(LogCineCapture, Warning, TEXT(CINE_CAMERA_INVALID_PARENT_WARNING_FMT), *GetName(), *GetOuter()->GetName());
+		UE_LOGF(LogCineCapture, Warning, CINE_CAMERA_INVALID_PARENT_WARNING_FMT, *GetName(), *GetOuter()->GetName());
 	}
 }
 

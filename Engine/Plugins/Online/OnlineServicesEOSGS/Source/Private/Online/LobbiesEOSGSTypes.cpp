@@ -166,7 +166,7 @@ FLobbyBucketIdTranslator<ELobbyTranslationType::FromService>::FLobbyBucketIdTran
 	else
 	{
 		// Unexpected separator count (malformed or mismatched-client bucket); leave BucketId invalid.
-		UE_LOG(LogOnlineServices, Warning, TEXT("[FLobbyBucketIdTranslator::FromService] Malformed BucketId, leaving invalid: %s"), *BucketString);
+		UE_LOGF(LogOnlineServices, Warning, "[FLobbyBucketIdTranslator::FromService] Malformed BucketId, leaving invalid: %ls", *BucketString);
 	}
 }
 
@@ -329,7 +329,7 @@ bool FLobbyDetailsEOS::IsBucketCompatible() const
 	// A custom bucket replaces the default ProductName|BuildId gate, so it is always join-compatible
 	if (BucketId.IsCustom())
 	{
-		UE_LOG(LogOnlineServices, Verbose, TEXT("[FLobbyDetailsEOS::IsBucketCompatible] Succeeded: BucketId[%s]"), *ToLogString(BucketId));
+		UE_LOGF(LogOnlineServices, Verbose, "[FLobbyDetailsEOS::IsBucketCompatible] Succeeded: BucketId[%ls]", *ToLogString(BucketId));
 		return true;
 	}
 	else
@@ -574,15 +574,15 @@ TFuture<EOS_EResult> FLobbyDetailsEOS::ApplyLobbyDataUpdateFromLocalChanges(FAcc
 
 			if (EOSResult != EOS_EResult::EOS_Success)
 			{
-				UE_LOG(LogOnlineServices, Warning, TEXT("[FLobbyDetailsEOS::ApplyLobbyDataUpdateFromLocalChanges] EOS_LobbyModification_SetBucketId Failed: BucketId[%s], Lobby[%s], Result[%s]")
-					, *BucketIdString, UTF8_TO_TCHAR(GetInfo()->GetLobbyIdEOS()), *LexToString(EOSResult));
+				UE_LOGF(LogOnlineServices, Warning, "[FLobbyDetailsEOS::ApplyLobbyDataUpdateFromLocalChanges] EOS_LobbyModification_SetBucketId Failed: BucketId[%ls], Lobby[%s], Result[%ls]"
+					, *BucketIdString, GetInfo()->GetLobbyIdEOS(), *LexToString(EOSResult));
 
 				return MakeFulfilledPromise<EOS_EResult>(EOSResult).GetFuture();
 			}
 		}
 		else
 		{
-			UE_LOG(LogOnlineServices, Warning, TEXT("[FLobbyDetailsEOS::ApplyLobbyDataUpdateFromLocalChanges] EOSGS_BUCKET_ID_ATTRIBUTE_KEY must be a string."));
+			UE_LOGF(LogOnlineServices, Warning, "[FLobbyDetailsEOS::ApplyLobbyDataUpdateFromLocalChanges] EOSGS_BUCKET_ID_ATTRIBUTE_KEY must be a string.");
 		}
 	}
 
@@ -1146,13 +1146,13 @@ TFuture<TDefaultErrorResultInternal<TSharedRef<FLobbySearchEOS>>> FLobbySearchEO
 					// EOS BucketId search is always exact-match; any non-Equals comparison on the bucket filter is ignored.
 					if (Filter.ComparisonOp != ESchemaAttributeComparisonOp::Equals)
 					{
-						UE_LOG(LogOnlineServices, Verbose, TEXT("[FLobbySearchEOS::Create] BucketId search is exact-match only; ignoring non-Equals ComparisonOp."));
+						UE_LOGF(LogOnlineServices, Verbose, "[FLobbySearchEOS::Create] BucketId search is exact-match only; ignoring non-Equals ComparisonOp.");
 					}
 					SearchBucketId = FLobbyBucketIdEOS(Filter.ComparisonValue.GetString());
 				}
 				else
 				{
-					UE_LOG(LogOnlineServices, Warning, TEXT("[FLobbySearchEOS::Create] EOSGS_BUCKET_ID_ATTRIBUTE_KEY filter must be a non-empty string; using default BucketId."));
+					UE_LOGF(LogOnlineServices, Warning, "[FLobbySearchEOS::Create] EOSGS_BUCKET_ID_ATTRIBUTE_KEY filter must be a non-empty string; using default BucketId.");
 				}
 				break;
 			}

@@ -2245,8 +2245,8 @@ void FSceneViewport::UpdateViewportRHI(bool bDestroyed, uint32 NewSizeX, uint32 
 				CSV_METADATA(TEXT("HDR"), bHDRViewport ? TEXT("1") : TEXT("0"));
 				FGenericCrashContext::SetEngineData(TEXT("RHI.HDREnabled"), bHDRViewport ? TEXT("true") : TEXT("false"));
 
-				UE_LOG(LogViewport, Log, TEXT("HDR output %s: displayMaxLuminance=%d, paperWhite=%d"),
-					bHDRViewport ? TEXT("enabled") : TEXT("disabled"),
+				UE_LOGF(LogViewport, Log, "HDR output %s: displayMaxLuminance=%d, paperWhite=%d",
+					bHDRViewport ? "enabled" : "disabled",
 					FMath::RoundToInt32(MaximumLuminanceInNits),
 					FMath::RoundToInt32(HDRPaperWhiteInNits));
 			}

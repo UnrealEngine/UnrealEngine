@@ -1416,11 +1416,11 @@ void FAnimSequenceTransformProvider::ProvideTransforms(FSkinningTransformProvide
 			if (!bLoggedLODFloorMismatch)
 			{
 				bLoggedLODFloorMismatch = true;
-				UE_LOG(LogRenderer, Warning,
-					TEXT("FAnimSequenceTransformProvider: ExtensionProxy->GetLOD() (%u) is below ProxyUserData.MinLODLevel (%u) for asset '%s'. ")
-					TEXT("This indicates the renderer is requesting a lower LOD than the provider built tables for — ")
-					TEXT("likely a streaming-floor or DynamicData->LODIndex update that bypassed proxy re-registration. ")
-					TEXT("Clamping to MinLODLevel. Logging once."),
+				UE_LOGF(LogRenderer, Warning,
+					UTF8TEXT("FAnimSequenceTransformProvider: ExtensionProxy->GetLOD() (%u) is below ProxyUserData.MinLODLevel (%u) for asset '%ls'. ")
+					UTF8TEXT("This indicates the renderer is requesting a lower LOD than the provider built tables for — ")
+					UTF8TEXT("likely a streaming-floor or DynamicData->LODIndex update that bypassed proxy re-registration. ")
+					UTF8TEXT("Clamping to MinLODLevel. Logging once."),
 					LODIndex, ProxyUserData.MinLODLevel,
 					*ExtensionProxy->GetSkinnedAsset()->GetPathName());
 			}

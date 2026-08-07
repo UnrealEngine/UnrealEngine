@@ -94,7 +94,7 @@ void FIoStorePrioritizationSystem::Initialize(const TArray<FIoStorePriorityRule>
 {
 	if (bInitialized)
 	{
-		UE_LOG(LogIoStorePrioritization, Warning, TEXT("IoStorePrioritizationSystem already initialized. Call Shutdown() first."));
+		UE_LOGF(LogIoStorePrioritization, Warning, "IoStorePrioritizationSystem already initialized. Call Shutdown() first.");
 		return;
 	}
 
@@ -134,15 +134,15 @@ void FIoStorePrioritizationSystem::Initialize(const TArray<FIoStorePriorityRule>
 	OnScreenRulesDisplayHandle = FCoreDelegates::OnGetOnScreenMessages.AddRaw(this, &FIoStorePrioritizationSystem::DisplayRules);
 #endif
 
-	UE_LOG(LogIoStorePrioritization, Log, TEXT("IoStorePrioritizationSystem initialized with %d rules, 2 default providers (auto-ticking every %.2fs) - %s"),
-		Rules.Num(), Config.UpdateInterval, bEnabled ? TEXT("ENABLED") : TEXT("DISABLED"));
+	UE_LOGF(LogIoStorePrioritization, Log, "IoStorePrioritizationSystem initialized with %d rules, 2 default providers (auto-ticking every %.2fs) - %s",
+		Rules.Num(), Config.UpdateInterval, bEnabled ? "ENABLED" : "DISABLED");
 
 	if (!bEnabled)
 	{
-		UE_LOG(LogIoStorePrioritization, Warning,
-			TEXT("Prioritization system was constructed with FIoStorePrioritizationConfig::bEnabled=false — ")
-			TEXT("rule evaluation in GetPriority is short-circuited. Construct with bEnabled=true (the default) ")
-			TEXT("to evaluate rules."));
+		UE_LOGF(LogIoStorePrioritization, Warning,
+			UTF8TEXT("Prioritization system was constructed with FIoStorePrioritizationConfig::bEnabled=false — "
+			"rule evaluation in GetPriority is short-circuited. Construct with bEnabled=true (the default) "
+			"to evaluate rules."));
 	}
 }
 
@@ -155,7 +155,7 @@ void FIoStorePrioritizationSystem::Initialize(const FIoStorePrioritizationConfig
 
 	if (LoadedRules.Num() == 0)
 	{
-		UE_LOG(LogIoStorePrioritization, Log, TEXT("No rules loaded from [DefaultPrioritizationRules] config section"));
+		UE_LOGF(LogIoStorePrioritization, Log, "No rules loaded from [DefaultPrioritizationRules] config section");
 	}
 
 	// Call the main initialize function with loaded rules
@@ -168,14 +168,14 @@ TArray<FIoStorePriorityRule> FIoStorePrioritizationSystem::LoadPrioritizationRul
 
 	if (!GConfig)
 	{
-		UE_LOG(LogIoStorePrioritization, Error, TEXT("GConfig is not available"));
+		UE_LOGF(LogIoStorePrioritization, Error, "GConfig is not available");
 		return LoadedRules;
 	}
 
 	FConfigBranch* ConfigBranch = GConfig->FindBranch(TEXT("IoStorePrioritization"), FString());
 	if (!ConfigBranch)
 	{
-		UE_LOG(LogIoStorePrioritization, Log, TEXT("Unable to find config for IoStorePrioritization"));
+		UE_LOGF(LogIoStorePrioritization, Log, "Unable to find config for IoStorePrioritization");
 		return LoadedRules;
 	}
 
@@ -183,7 +183,7 @@ TArray<FIoStorePriorityRule> FIoStorePrioritizationSystem::LoadPrioritizationRul
 	TArray<FString> RuleStrings;
 	GConfig->GetArray(*ConfigSection, TEXT("Rules"), RuleStrings, ConfigBranch->IniPath);
 
-	UE_LOG(LogIoStorePrioritization, Log, TEXT("Loading rules from config section [%s]: found %d entries"), *ConfigSection, RuleStrings.Num());
+	UE_LOGF(LogIoStorePrioritization, Log, "Loading rules from config section [%ls]: found %d entries", *ConfigSection, RuleStrings.Num());
 
 	// Parse each rule entry using hand-rolled ImportTextItem.
 	// (USTRUCT-based parsing crashed at PostConfigInit loading phase because the
@@ -193,29 +193,29 @@ TArray<FIoStorePriorityRule> FIoStorePrioritizationSystem::LoadPrioritizationRul
 		const TCHAR* Buffer = *RuleStrings[i];
 		FIoStorePriorityRule Rule;
 
-		UE_LOG(LogIoStorePrioritization, VeryVerbose, TEXT("Parsing rule %d: %s"), i, *RuleStrings[i]);
+		UE_LOGF(LogIoStorePrioritization, VeryVerbose, "Parsing rule %d: %ls", i, *RuleStrings[i]);
 
 		if (!Rule.ImportTextItem(Buffer, 0, nullptr, nullptr))
 		{
-			UE_LOG(LogIoStorePrioritization, Warning, TEXT("Failed to parse rule entry %d: %s"), i, *RuleStrings[i]);
+			UE_LOGF(LogIoStorePrioritization, Warning, "Failed to parse rule entry %d: %ls", i, *RuleStrings[i]);
 			continue;
 		}
 
 		// Validate required fields
 		if (Rule.RuleName.IsEmpty() || Rule.Expression.IsEmpty())
 		{
-			UE_LOG(LogIoStorePrioritization, Warning, TEXT("Skipping invalid rule entry %d: RuleName and Expression are required (RuleName='%s', Expression='%s'). Raw config string: %s"),
+			UE_LOGF(LogIoStorePrioritization, Warning, "Skipping invalid rule entry %d: RuleName and Expression are required (RuleName='%ls', Expression='%ls'). Raw config string: %ls",
 				i, *Rule.RuleName, *Rule.Expression, *RuleStrings[i]);
 			continue;
 		}
 
 		LoadedRules.Add(Rule);
 
-		UE_LOG(LogIoStorePrioritization, Verbose, TEXT("  Loaded rule [%d]: '%s' | Expression: '%s' | Priority: %d+%d | Order: %d | Enabled: %s"),
-			i, *Rule.RuleName, *Rule.Expression, Rule.BasePriority, Rule.PriorityBoost, Rule.Order, Rule.bEnabled ? TEXT("Yes") : TEXT("No"));
+		UE_LOGF(LogIoStorePrioritization, Verbose, "  Loaded rule [%d]: '%ls' | Expression: '%ls' | Priority: %d+%d | Order: %d | Enabled: %s",
+			i, *Rule.RuleName, *Rule.Expression, Rule.BasePriority, Rule.PriorityBoost, Rule.Order, Rule.bEnabled ? "Yes" : "No");
 	}
 
-	UE_LOG(LogIoStorePrioritization, Log, TEXT("Successfully loaded %d rules from [%s]"), LoadedRules.Num(), *ConfigSection);
+	UE_LOGF(LogIoStorePrioritization, Log, "Successfully loaded %d rules from [%ls]", LoadedRules.Num(), *ConfigSection);
 
 	return LoadedRules;
 }
@@ -250,7 +250,7 @@ void FIoStorePrioritizationSystem::Shutdown()
 
 	bInitialized = false;
 
-	UE_LOG(LogIoStorePrioritization, Log, TEXT("IoStorePrioritizationSystem shut down"));
+	UE_LOGF(LogIoStorePrioritization, Log, "IoStorePrioritizationSystem shut down");
 }
 
 void FIoStorePrioritizationSystem::AddChunkMetadata(const FIoChunkId& ChunkId, TConstArrayView<FChunkMetadataEntry> Metadata)
@@ -321,7 +321,7 @@ void FIoStorePrioritizationSystem::ReloadRules(const TArray<FIoStorePriorityRule
 {
 	LoadRules(RuleRows);
 
-	UE_LOG(LogIoStorePrioritization, Log, TEXT("Reloaded %d rules"), Rules.Num());
+	UE_LOGF(LogIoStorePrioritization, Log, "Reloaded %d rules", Rules.Num());
 
 	// Ask the dispatcher to re-evaluate priorities now that rules have changed.
 	if (bInitialized)
@@ -333,7 +333,7 @@ void FIoStorePrioritizationSystem::ReloadRules(const TArray<FIoStorePriorityRule
 void FIoStorePrioritizationSystem::UpdateConfig(const FIoStorePrioritizationConfig& NewConfig)
 {
 	Config = NewConfig;
-	UE_LOG(LogIoStorePrioritization, Log, TEXT("Configuration updated"));
+	UE_LOGF(LogIoStorePrioritization, Log, "Configuration updated");
 }
 
 void FIoStorePrioritizationSystem::SetMetadataProvider(TSharedPtr<IIoStoreMetadataProvider> Provider)
@@ -343,7 +343,7 @@ void FIoStorePrioritizationSystem::SetMetadataProvider(TSharedPtr<IIoStoreMetada
 	// Invalidate cached metadata so it gets refreshed on next update
 	MetadataCache.LastUpdateTime = 0.0;
 
-	UE_LOG(LogIoStorePrioritization, Log, TEXT("Metadata provider %s"), Provider.IsValid() ? TEXT("set") : TEXT("cleared"));
+	UE_LOGF(LogIoStorePrioritization, Log, "Metadata provider %s", Provider.IsValid() ? "set" : "cleared");
 }
 
 void FIoStorePrioritizationSystem::AddMetadataProvider(TSharedPtr<IIoStoreMetadataProvider> Provider)
@@ -352,7 +352,7 @@ void FIoStorePrioritizationSystem::AddMetadataProvider(TSharedPtr<IIoStoreMetada
 
 	if (!Provider.IsValid())
 	{
-		UE_LOG(LogIoStorePrioritization, Warning, TEXT("Attempted to add null metadata provider"));
+		UE_LOGF(LogIoStorePrioritization, Warning, "Attempted to add null metadata provider");
 		return;
 	}
 
@@ -372,7 +372,7 @@ void FIoStorePrioritizationSystem::AddMetadataProvider(TSharedPtr<IIoStoreMetada
 		if (MetadataProvider.IsValid())
 		{
 			Composite->AddProvider(MetadataProvider);
-			UE_LOG(LogIoStorePrioritization, Log, TEXT("Created composite provider and migrated existing provider"));
+			UE_LOGF(LogIoStorePrioritization, Log, "Created composite provider and migrated existing provider");
 		}
 
 		MetadataProvider = Composite;
@@ -384,7 +384,7 @@ void FIoStorePrioritizationSystem::AddMetadataProvider(TSharedPtr<IIoStoreMetada
 	// Invalidate cached metadata so it gets refreshed on next update
 	MetadataCache.LastUpdateTime = 0.0;
 
-	UE_LOG(LogIoStorePrioritization, Log, TEXT("Added metadata provider to composite"));
+	UE_LOGF(LogIoStorePrioritization, Log, "Added metadata provider to composite");
 }
 
 bool FIoStorePrioritizationSystem::Tick(float DeltaTime)
@@ -445,34 +445,34 @@ FIoStorePriorityStats FIoStorePrioritizationSystem::GetStats() const
 
 void FIoStorePrioritizationSystem::DumpDebugInfo() const
 {
-	UE_LOG(LogIoStorePrioritization, Display, TEXT("=== IoStore Prioritization System Debug Info ==="));
-	UE_LOG(LogIoStorePrioritization, Display, TEXT("Enabled: %s"), bEnabled ? TEXT("Yes") : TEXT("No"));
-	UE_LOG(LogIoStorePrioritization, Display, TEXT("Initialized: %s"), bInitialized ? TEXT("Yes") : TEXT("No"));
-	UE_LOG(LogIoStorePrioritization, Display, TEXT("Total Rules: %d"), Rules.Num());
+	UE_LOGF(LogIoStorePrioritization, Display, "=== IoStore Prioritization System Debug Info ===");
+	UE_LOGF(LogIoStorePrioritization, Display, "Enabled: %s", bEnabled ? "Yes" : "No");
+	UE_LOGF(LogIoStorePrioritization, Display, "Initialized: %s", bInitialized ? "Yes" : "No");
+	UE_LOGF(LogIoStorePrioritization, Display, "Total Rules: %d", Rules.Num());
 
-	UE_LOG(LogIoStorePrioritization, Display, TEXT(""));
-	UE_LOG(LogIoStorePrioritization, Display, TEXT("Configuration:"));
-	UE_LOG(LogIoStorePrioritization, Display, TEXT("  Update Interval: %.3f sec"), Config.UpdateInterval);
-	UE_LOG(LogIoStorePrioritization, Display, TEXT("  Debug Logging: %s"), Config.bEnableDebugLogging ? TEXT("On") : TEXT("Off"));
+	UE_LOGF(LogIoStorePrioritization, Display, "");
+	UE_LOGF(LogIoStorePrioritization, Display, "Configuration:");
+	UE_LOGF(LogIoStorePrioritization, Display, "  Update Interval: %.3f sec", Config.UpdateInterval);
+	UE_LOGF(LogIoStorePrioritization, Display, "  Debug Logging: %s", Config.bEnableDebugLogging ? "On" : "Off");
 
-	UE_LOG(LogIoStorePrioritization, Display, TEXT(""));
-	UE_LOG(LogIoStorePrioritization, Display, TEXT("Rules (in evaluation order):"));
+	UE_LOGF(LogIoStorePrioritization, Display, "");
+	UE_LOGF(LogIoStorePrioritization, Display, "Rules (in evaluation order):");
 
 	FScopeLock Lock(&RulesMutex);
 	for (int32 i = 0; i < Rules.Num(); ++i)
 	{
 		const FIoStoreCompiledPriorityRule& Rule = Rules[i];
-		UE_LOG(LogIoStorePrioritization, Display, TEXT("  [%d] %s (Priority: %d)"), i + 1, *Rule.Name, Rule.BasePriority);
-		UE_LOG(LogIoStorePrioritization, Display, TEXT("      Expression: %s"), *Rule.Expression);
-		UE_LOG(LogIoStorePrioritization, Display, TEXT("      Enabled: %s | Order: %d | Boost: %d"),
-			Rule.bEnabled ? TEXT("Yes") : TEXT("No"), Rule.Order, Rule.PriorityBoost);
+		UE_LOGF(LogIoStorePrioritization, Display, "  [%d] %ls (Priority: %d)", i + 1, *Rule.Name, Rule.BasePriority);
+		UE_LOGF(LogIoStorePrioritization, Display, "      Expression: %ls", *Rule.Expression);
+		UE_LOGF(LogIoStorePrioritization, Display, "      Enabled: %s | Order: %d | Boost: %d",
+			Rule.bEnabled ? "Yes" : "No", Rule.Order, Rule.PriorityBoost);
 		if (!Rule.Category.IsEmpty())
 		{
-			UE_LOG(LogIoStorePrioritization, Display, TEXT("      Category: %s"), *Rule.Category);
+			UE_LOGF(LogIoStorePrioritization, Display, "      Category: %ls", *Rule.Category);
 		}
 		if (!Rule.Description.IsEmpty())
 		{
-			UE_LOG(LogIoStorePrioritization, Display, TEXT("      Description: %s"), *Rule.Description);
+			UE_LOGF(LogIoStorePrioritization, Display, "      Description: %ls", *Rule.Description);
 		}
 		if (Rule.RequiredMetadataKeys.Num() > 0)
 		{
@@ -482,38 +482,38 @@ void FIoStorePrioritizationSystem::DumpDebugInfo() const
 				if (k > 0) RequiredKeys += TEXT(", ");
 				RequiredKeys += Rule.RequiredMetadataKeys[k].ToString();
 			}
-			UE_LOG(LogIoStorePrioritization, Display, TEXT("      Required Metadata: %s"), *RequiredKeys);
+			UE_LOGF(LogIoStorePrioritization, Display, "      Required Metadata: %ls", *RequiredKeys);
 		}
-		UE_LOG(LogIoStorePrioritization, Display, TEXT("      Match Count: %d | Skipped (Missing Metadata): %d"),
+		UE_LOGF(LogIoStorePrioritization, Display, "      Match Count: %d | Skipped (Missing Metadata): %d",
 			Rule.MatchCount, Rule.SkippedDueToMissingMetadata);
 		if (Rule.MatchCount > 0)
 		{
-			UE_LOG(LogIoStorePrioritization, Display, TEXT("      Avg Eval Time: %.4f ms"),
+			UE_LOGF(LogIoStorePrioritization, Display, "      Avg Eval Time: %.4f ms",
 				(Rule.TotalEvaluationTime / Rule.MatchCount) * 1000.0);
 		}
 	}
 
 	FIoStorePriorityStats Stats = GetStats();
-	UE_LOG(LogIoStorePrioritization, Display, TEXT(""));
-	UE_LOG(LogIoStorePrioritization, Display, TEXT("Statistics:"));
-	UE_LOG(LogIoStorePrioritization, Display, TEXT("  Priority Updates/sec: %d"), Stats.PriorityUpdatesPerSecond);
-	UE_LOG(LogIoStorePrioritization, Display, TEXT("  Rule Evaluations/sec: %d"), Stats.RuleEvaluationsPerSecond);
-	UE_LOG(LogIoStorePrioritization, Display, TEXT("  Average Eval Time: %.4f ms"), Stats.AverageEvaluationTimeMs);
+	UE_LOGF(LogIoStorePrioritization, Display, "");
+	UE_LOGF(LogIoStorePrioritization, Display, "Statistics:");
+	UE_LOGF(LogIoStorePrioritization, Display, "  Priority Updates/sec: %d", Stats.PriorityUpdatesPerSecond);
+	UE_LOGF(LogIoStorePrioritization, Display, "  Rule Evaluations/sec: %d", Stats.RuleEvaluationsPerSecond);
+	UE_LOGF(LogIoStorePrioritization, Display, "  Average Eval Time: %.4f ms", Stats.AverageEvaluationTimeMs);
 
-	UE_LOG(LogIoStorePrioritization, Display, TEXT(""));
-	UE_LOG(LogIoStorePrioritization, Display, TEXT("Asset Metadata Registry:"));
+	UE_LOGF(LogIoStorePrioritization, Display, "");
+	UE_LOGF(LogIoStorePrioritization, Display, "Asset Metadata Registry:");
 	int32 RegistryEntryCount = FIoStoreAssetMetadataRegistry::Get().GetEntryCount();
-	UE_LOG(LogIoStorePrioritization, Display, TEXT("  Total Registered Chunks: %d"), RegistryEntryCount);
+	UE_LOGF(LogIoStorePrioritization, Display, "  Total Registered Chunks: %d", RegistryEntryCount);
 
 	if (RegistryEntryCount == 0)
 	{
-		UE_LOG(LogIoStorePrioritization, Warning, TEXT("  WARNING: Asset metadata registry is EMPTY!"));
-		UE_LOG(LogIoStorePrioritization, Warning, TEXT("  Asset.Type and Asset.SizeKB will be unavailable for prioritization rules."));
-		UE_LOG(LogIoStorePrioritization, Warning, TEXT("  Enable 'Log LogContentStreaming VeryVerbose' to see if chunks are being registered."));
+		UE_LOGF(LogIoStorePrioritization, Warning, "  WARNING: Asset metadata registry is EMPTY!");
+		UE_LOGF(LogIoStorePrioritization, Warning, "  Asset.Type and Asset.SizeKB will be unavailable for prioritization rules.");
+		UE_LOGF(LogIoStorePrioritization, Warning, "  Enable 'Log LogContentStreaming VeryVerbose' to see if chunks are being registered.");
 	}
 
-	UE_LOG(LogIoStorePrioritization, Display, TEXT(""));
-	UE_LOG(LogIoStorePrioritization, Display, TEXT("================================================"));
+	UE_LOGF(LogIoStorePrioritization, Display, "");
+	UE_LOGF(LogIoStorePrioritization, Display, "================================================");
 }
 
 #if !UE_BUILD_SHIPPING
@@ -616,7 +616,7 @@ int32 FIoStorePrioritizationSystem::GetPriority(const FIoChunkId& ChunkId, int32
 
 				if (Config.bEnableDebugLogging)
 				{
-					UE_LOG(LogIoStorePrioritization, VeryVerbose, TEXT("Rule '%s' skipped - missing required metadata: %s"),
+					UE_LOGF(LogIoStorePrioritization, VeryVerbose, "Rule '%ls' skipped - missing required metadata: %ls",
 						*Rule.Name, *RequiredKey.ToString());
 				}
 				break;
@@ -635,7 +635,7 @@ int32 FIoStorePrioritizationSystem::GetPriority(const FIoChunkId& ChunkId, int32
 
 		if (!ErrorText.IsEmpty())
 		{
-			UE_LOG(LogIoStorePrioritization, Warning, TEXT("Rule '%s' evaluation error: %s"),
+			UE_LOGF(LogIoStorePrioritization, Warning, "Rule '%ls' evaluation error: %ls",
 				*Rule.Name, *ErrorText.ToString());
 			continue;
 		}
@@ -660,8 +660,8 @@ int32 FIoStorePrioritizationSystem::GetPriority(const FIoChunkId& ChunkId, int32
 
 			if (Config.bEnableDebugLogging)
 			{
-				UE_LOG(LogIoStorePrioritization, Verbose, TEXT("Rule '%s' matched - Priority: %d, Continue: %s"),
-					*Rule.Name, FinalPriority, Rule.bContinueRules ? TEXT("Yes") : TEXT("No"));
+				UE_LOGF(LogIoStorePrioritization, Verbose, "Rule '%ls' matched - Priority: %d, Continue: %s",
+					*Rule.Name, FinalPriority, Rule.bContinueRules ? "Yes" : "No");
 			}
 
 			if (!Rule.bContinueRules)
@@ -747,7 +747,7 @@ void FIoStorePrioritizationSystem::LoadRules(const TArray<FIoStorePriorityRule>&
 
 		if (!CompiledCondition.GetErrorText().IsEmpty())
 		{
-			UE_LOG(LogIoStorePrioritization, Error, TEXT("Failed to compile rule '%s': %s"),
+			UE_LOGF(LogIoStorePrioritization, Error, "Failed to compile rule '%ls': %ls",
 				*Row.RuleName, *CompiledCondition.GetErrorText().ToString());
 			continue;
 		}
@@ -783,7 +783,7 @@ void FIoStorePrioritizationSystem::LoadRules(const TArray<FIoStorePriorityRule>&
 
 		Rules.Add(MoveTemp(CompiledRule));
 
-		UE_LOG(LogIoStorePrioritization, Verbose, TEXT("Loaded rule '%s': %s"),
+		UE_LOGF(LogIoStorePrioritization, Verbose, "Loaded rule '%ls': %ls",
 			*Row.RuleName, *Row.Expression);
 	}
 
@@ -791,7 +791,7 @@ void FIoStorePrioritizationSystem::LoadRules(const TArray<FIoStorePriorityRule>&
 		return A.Order < B.Order;
 	});
 
-	UE_LOG(LogIoStorePrioritization, Log, TEXT("Loaded %d rules"), Rules.Num());
+	UE_LOGF(LogIoStorePrioritization, Log, "Loaded %d rules", Rules.Num());
 }
 
 void FIoStorePrioritizationSystem::UpdateAnalytics()
@@ -831,7 +831,7 @@ static FAutoConsoleCommand GIoStoreReloadRulesCmd(
 		TSharedPtr<IIoDispatcherPrioritizer> Interface = UE::FHttpIoDispatcher::GetPrioritizer();
 		if (!Interface)
 		{
-			UE_LOG(LogIoStorePrioritization, Warning, TEXT("IoStore.ReloadRules: no prioritization system is registered"));
+			UE_LOGF(LogIoStorePrioritization, Warning, "IoStore.ReloadRules: no prioritization system is registered");
 			return;
 		}
 
@@ -841,17 +841,17 @@ static FAutoConsoleCommand GIoStoreReloadRulesCmd(
 		TArray<FIoStorePriorityRule> NewRules = System->LoadPrioritizationRulesFromConfig(SectionName);
 		if (NewRules.Num() == 0)
 		{
-			UE_LOG(LogIoStorePrioritization, Warning,
-				TEXT("IoStore.ReloadRules: section [%s] yielded 0 rules — keeping existing rule set. ")
-				TEXT("To run with no rules, restart with an empty section in config (runtime 1→0 disable ")
-				TEXT("of IoStore.PrioritizationEnabled is not supported)."),
+			UE_LOGF(LogIoStorePrioritization, Warning,
+				UTF8TEXT("IoStore.ReloadRules: section [%ls] yielded 0 rules — keeping existing rule set. "
+				"To run with no rules, restart with an empty section in config (runtime 1→0 disable "
+				"of IoStore.PrioritizationEnabled is not supported)."),
 				*SectionName);
 			return;
 		}
 
 		System->ReloadRules(NewRules);
-		UE_LOG(LogIoStorePrioritization, Display,
-			TEXT("IoStore.ReloadRules: loaded %d rules from [%s]"),
+		UE_LOGF(LogIoStorePrioritization, Display,
+			"IoStore.ReloadRules: loaded %d rules from [%ls]",
 			NewRules.Num(), *SectionName);
 	}));
 #endif // !UE_BUILD_SHIPPING

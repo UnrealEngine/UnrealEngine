@@ -46,8 +46,8 @@ void URigVMGraph::PostLoad()
 		URigVMPin* TargetPin = Link->GetTargetPin();
 		if ((SourcePin == nullptr) != (TargetPin == nullptr))
 		{
-			static constexpr TCHAR Format[] = TEXT("Cannot add link %s in package %s.");
-			UE_LOG(LogRigVMDeveloper, Warning, Format, *Link->GetPinPathRepresentation(), *GetPackage()->GetPathName());
+			static constexpr ANSICHAR Format[] = "Cannot add link %ls in package %ls.";
+			UE_LOGF(LogRigVMDeveloper, Warning, Format, *Link->GetPinPathRepresentation(), *GetPackage()->GetPathName());
 		}
 		
 		if(SourcePin)
@@ -263,8 +263,8 @@ URigVMNode* URigVMGraph::FindNode(const FString& InNodePath) const
 		}
 		else
 		{
-			static constexpr TCHAR Format[] = TEXT("Collapse Node '%s' does not contain a subgraph.");
-			UE_LOG(LogRigVMDeveloper, Warning, Format, *CollapseNode->GetPathName());
+			static constexpr ANSICHAR Format[] = "Collapse Node '%ls' does not contain a subgraph.";
+			UE_LOGF(LogRigVMDeveloper, Warning, Format, *CollapseNode->GetPathName());
 		}
 	}
 

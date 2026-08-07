@@ -66,15 +66,15 @@ namespace UE::GameFeatures::Private
 			// a different-cased entry would slip past and resolve back to the new plugin.
 			if (ParentName.IsEmpty())
 			{
-				UE_LOG(LogGameFeatures, Warning,
-					TEXT("DefaultParentPlugins for plugin '%s' contains an empty entry — skipping. Check the template config."),
+				UE_LOGF(LogGameFeatures, Warning,
+					UTF8TEXT("DefaultParentPlugins for plugin '%ls' contains an empty entry — skipping. Check the template config."),
 					*NewPluginName);
 				continue;
 			}
 			if (ParentName.Equals(NewPluginName, ESearchCase::IgnoreCase))
 			{
-				UE_LOG(LogGameFeatures, Warning,
-					TEXT("DefaultParentPlugins for plugin '%s' contains a self-reference — skipping. Check the template config."),
+				UE_LOGF(LogGameFeatures, Warning,
+					UTF8TEXT("DefaultParentPlugins for plugin '%ls' contains a self-reference — skipping. Check the template config."),
 					*NewPluginName);
 				continue;
 			}

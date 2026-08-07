@@ -281,9 +281,9 @@ bool FD3D12SODBFile::WriteEntries(const TArray<FSODBEntry>& Entries)
 		if (FAILED(hr))
 		{
 			bAllSucceeded = false;
-			UE_LOG(LogASDTool, Warning, TEXT("StorePipelineStateDesc failed (hr=0x%08X) for %s PSO key=%s"),
+			UE_LOGF(LogASDTool, Warning, "StorePipelineStateDesc failed (hr=0x%08X) for %s PSO key=%ls",
 				hr,
-				Entry.bIsGraphics ? TEXT("graphics") : TEXT("compute"),
+				Entry.bIsGraphics ? "graphics" : "compute",
 				*FString::FromHexBlob(Entry.Key.GetData(), Entry.Key.Num()));
 		}
 	}
@@ -392,12 +392,12 @@ bool FD3D12SODBFile::ReadEntries(TArray<FSODBEntry>& OutEntries)
 				&Entry);
 		}
 
-		UE_LOG(LogASDTool, Display, TEXT("  Read %d PSO entries from SODB (via manifest): %s"), OutEntries.Num(), *FPaths::GetCleanFilename(FilePath));
+		UE_LOGF(LogASDTool, Display, "  Read %d PSO entries from SODB (via manifest): %ls", OutEntries.Num(), *FPaths::GetCleanFilename(FilePath));
 		return true;
 	}
 
 	// No manifest file -- treat SODB as empty
-	UE_LOG(LogASDTool, Warning, TEXT("No key manifest found for SODB: %s (no .keys file)"), *FPaths::GetCleanFilename(FilePath));
+	UE_LOGF(LogASDTool, Warning, "No key manifest found for SODB: %ls (no .keys file)", *FPaths::GetCleanFilename(FilePath));
 	return true;
 }
 

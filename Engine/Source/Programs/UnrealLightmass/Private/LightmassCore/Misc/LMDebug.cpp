@@ -42,7 +42,7 @@ void appHandleCriticalError()
 		GCrashReporterURL.Empty();
 
 		// Dump the error and flush the log.
-		UE_LOG(LogLightmass, Error, TEXT("=== Critical error: === %s") LINE_TERMINATOR TEXT("%s"), GErrorExceptionDescription, GErrorHist);
+		UE_LOGF(LogLightmass, Error, "=== Critical error: === %ls" LINE_TERMINATOR_ANSI "%ls", GErrorExceptionDescription, GErrorHist);
 		GLog->Flush();
 
 	// Create an AutoReporter report.

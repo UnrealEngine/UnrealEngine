@@ -58,30 +58,30 @@ namespace UE::RigLogic::ConvertLegacyDNA
 
 	static void PrintHelp()
 	{
-		UE_LOG(LogConvertLegacyDNA, Display, TEXT(""));
-		UE_LOG(LogConvertLegacyDNA, Display, TEXT("ConvertLegacyDNAAssets - Convert legacy UDNAAsset user-data on SkeletalMeshes"));
-		UE_LOG(LogConvertLegacyDNA, Display, TEXT("                          into standalone UDNA assets."));
-		UE_LOG(LogConvertLegacyDNA, Display, TEXT(""));
-		UE_LOG(LogConvertLegacyDNA, Display, TEXT("Usage:"));
-		UE_LOG(LogConvertLegacyDNA, Display, TEXT("  UnrealEditor-Cmd.exe <Project>.uproject -run=ConvertLegacyDNAAssets [options]"));
-		UE_LOG(LogConvertLegacyDNA, Display, TEXT(""));
-		UE_LOG(LogConvertLegacyDNA, Display, TEXT("Options:"));
-		UE_LOG(LogConvertLegacyDNA, Display, TEXT("  -PathFilter=<MountedPath>   Limit scan to this content path (default: /Game)."));
-		UE_LOG(LogConvertLegacyDNA, Display, TEXT("                              Example: -PathFilter=/Game/MetaHumans"));
-		UE_LOG(LogConvertLegacyDNA, Display, TEXT("  -DryRun                     Report what would change but do not save."));
-		UE_LOG(LogConvertLegacyDNA, Display, TEXT("  -NoSCC                      Do not check files out from source control."));
-		UE_LOG(LogConvertLegacyDNA, Display, TEXT("  -ReimportFromSource         Re-import each mesh's original .dna file (when"));
-		UE_LOG(LogConvertLegacyDNA, Display, TEXT("                              available) instead of converting in place."));
-		UE_LOG(LogConvertLegacyDNA, Display, TEXT("  -Verbose                    Verbose per-asset logging."));
-		UE_LOG(LogConvertLegacyDNA, Display, TEXT("  -ResaveDNA                  Phase 2: also load and resave every UDNA / orphan"));
-		UE_LOG(LogConvertLegacyDNA, Display, TEXT("                              UDNAAsset under the path filter so the on-disk"));
-		UE_LOG(LogConvertLegacyDNA, Display, TEXT("                              FDNAAssetCustomVersion is bumped to LatestVersion."));
-		UE_LOG(LogConvertLegacyDNA, Display, TEXT("                              Equivalent to running -run=ResavePackages afterwards."));
-		UE_LOG(LogConvertLegacyDNA, Display, TEXT("  -help                       Print this help and exit."));
-		UE_LOG(LogConvertLegacyDNA, Display, TEXT(""));
-		UE_LOG(LogConvertLegacyDNA, Display, TEXT("If you do not pass -ResaveDNA, follow up with -run=ResavePackages instead:"));
-		UE_LOG(LogConvertLegacyDNA, Display, TEXT("  -run=ResavePackages -PackageFolder=/Game/MetaHumans -AutoCheckOut -AutoCheckIn"));
-		UE_LOG(LogConvertLegacyDNA, Display, TEXT(""));
+		UE_LOGF(LogConvertLegacyDNA, Display, "");
+		UE_LOGF(LogConvertLegacyDNA, Display, "ConvertLegacyDNAAssets - Convert legacy UDNAAsset user-data on SkeletalMeshes");
+		UE_LOGF(LogConvertLegacyDNA, Display, "                          into standalone UDNA assets.");
+		UE_LOGF(LogConvertLegacyDNA, Display, "");
+		UE_LOGF(LogConvertLegacyDNA, Display, "Usage:");
+		UE_LOGF(LogConvertLegacyDNA, Display, "  UnrealEditor-Cmd.exe <Project>.uproject -run=ConvertLegacyDNAAssets [options]");
+		UE_LOGF(LogConvertLegacyDNA, Display, "");
+		UE_LOGF(LogConvertLegacyDNA, Display, "Options:");
+		UE_LOGF(LogConvertLegacyDNA, Display, "  -PathFilter=<MountedPath>   Limit scan to this content path (default: /Game).");
+		UE_LOGF(LogConvertLegacyDNA, Display, "                              Example: -PathFilter=/Game/MetaHumans");
+		UE_LOGF(LogConvertLegacyDNA, Display, "  -DryRun                     Report what would change but do not save.");
+		UE_LOGF(LogConvertLegacyDNA, Display, "  -NoSCC                      Do not check files out from source control.");
+		UE_LOGF(LogConvertLegacyDNA, Display, "  -ReimportFromSource         Re-import each mesh's original .dna file (when");
+		UE_LOGF(LogConvertLegacyDNA, Display, "                              available) instead of converting in place.");
+		UE_LOGF(LogConvertLegacyDNA, Display, "  -Verbose                    Verbose per-asset logging.");
+		UE_LOGF(LogConvertLegacyDNA, Display, "  -ResaveDNA                  Phase 2: also load and resave every UDNA / orphan");
+		UE_LOGF(LogConvertLegacyDNA, Display, "                              UDNAAsset under the path filter so the on-disk");
+		UE_LOGF(LogConvertLegacyDNA, Display, "                              FDNAAssetCustomVersion is bumped to LatestVersion.");
+		UE_LOGF(LogConvertLegacyDNA, Display, "                              Equivalent to running -run=ResavePackages afterwards.");
+		UE_LOGF(LogConvertLegacyDNA, Display, "  -help                       Print this help and exit.");
+		UE_LOGF(LogConvertLegacyDNA, Display, "");
+		UE_LOGF(LogConvertLegacyDNA, Display, "If you do not pass -ResaveDNA, follow up with -run=ResavePackages instead:");
+		UE_LOGF(LogConvertLegacyDNA, Display, "  -run=ResavePackages -PackageFolder=/Game/MetaHumans -AutoCheckOut -AutoCheckIn");
+		UE_LOGF(LogConvertLegacyDNA, Display, "");
 	}
 
 	static bool TrySavePackage(UPackage* Package, bool bUseSCC)
@@ -95,7 +95,7 @@ namespace UE::RigLogic::ConvertLegacyDNA
 		FString Filename;
 		if (!FPackageName::TryConvertLongPackageNameToFilename(PackageName, Filename, FPackageName::GetAssetPackageExtension()))
 		{
-			UE_LOG(LogConvertLegacyDNA, Error, TEXT("Failed to resolve filename for package %s"), *PackageName);
+			UE_LOGF(LogConvertLegacyDNA, Error, "Failed to resolve filename for package %ls", *PackageName);
 			return false;
 		}
 
@@ -113,7 +113,7 @@ namespace UE::RigLogic::ConvertLegacyDNA
 			{
 				if (!USourceControlHelpers::CheckOutOrAddFile(Filename, /*bSilent=*/true))
 				{
-					UE_LOG(LogConvertLegacyDNA, Warning, TEXT("Source control check-out failed for %s; attempting save anyway."), *Filename);
+					UE_LOGF(LogConvertLegacyDNA, Warning, "Source control check-out failed for %ls; attempting save anyway.", *Filename);
 				}
 			}
 			// Newly-created packages will be added by the source control provider on next submit.
@@ -132,7 +132,7 @@ namespace UE::RigLogic::ConvertLegacyDNA
 		const bool bSaved = UPackage::SavePackage(Package, /*Asset=*/nullptr, *Filename, SaveArgs);
 		if (!bSaved)
 		{
-			UE_LOG(LogConvertLegacyDNA, Error, TEXT("SavePackage failed for %s"), *PackageName);
+			UE_LOGF(LogConvertLegacyDNA, Error, "SavePackage failed for %ls", *PackageName);
 		}
 		return bSaved;
 	}
@@ -166,12 +166,12 @@ int32 UConvertLegacyDNAAssetsCommandlet::Main(const FString& Params)
 	const bool    bResaveDNA        = ParseSwitch(Params, TEXT("ResaveDNA"));
 	const bool    bUseSCC           = !bNoSCC;
 
-	UE_LOG(LogConvertLegacyDNA, Display, TEXT("ConvertLegacyDNAAssets starting"));
-	UE_LOG(LogConvertLegacyDNA, Display, TEXT("  PathFilter         : %s"), *PathFilter);
-	UE_LOG(LogConvertLegacyDNA, Display, TEXT("  DryRun             : %s"), bDryRun ? TEXT("true") : TEXT("false"));
-	UE_LOG(LogConvertLegacyDNA, Display, TEXT("  SourceControl      : %s"), bUseSCC ? TEXT("on") : TEXT("off"));
-	UE_LOG(LogConvertLegacyDNA, Display, TEXT("  ReimportFromSource : %s"), bReimportFromSrc ? TEXT("true") : TEXT("false"));
-	UE_LOG(LogConvertLegacyDNA, Display, TEXT("  ResaveDNA          : %s"), bResaveDNA ? TEXT("true") : TEXT("false"));
+	UE_LOGF(LogConvertLegacyDNA, Display, "ConvertLegacyDNAAssets starting");
+	UE_LOGF(LogConvertLegacyDNA, Display, "  PathFilter         : %ls", *PathFilter);
+	UE_LOGF(LogConvertLegacyDNA, Display, "  DryRun             : %s", bDryRun ? "true" : "false");
+	UE_LOGF(LogConvertLegacyDNA, Display, "  SourceControl      : %s", bUseSCC ? "on" : "off");
+	UE_LOGF(LogConvertLegacyDNA, Display, "  ReimportFromSource : %s", bReimportFromSrc ? "true" : "false");
+	UE_LOGF(LogConvertLegacyDNA, Display, "  ResaveDNA          : %s", bResaveDNA ? "true" : "false");
 
 	// Wait for the asset registry to finish discovering everything under the path filter.
 	FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry");
@@ -193,7 +193,7 @@ int32 UConvertLegacyDNAAssetsCommandlet::Main(const FString& Params)
 	TArray<FAssetData> SkeletalMeshes;
 	AssetRegistry.GetAssets(Filter, SkeletalMeshes);
 
-	UE_LOG(LogConvertLegacyDNA, Display, TEXT("Discovered %d SkeletalMesh asset(s) under '%s'"), SkeletalMeshes.Num(), *PathFilter);
+	UE_LOGF(LogConvertLegacyDNA, Display, "Discovered %d SkeletalMesh asset(s) under '%ls'", SkeletalMeshes.Num(), *PathFilter);
 
 	int32 NumScanned         = 0;
 	int32 NumConverted       = 0;
@@ -217,13 +217,13 @@ int32 UConvertLegacyDNAAssetsCommandlet::Main(const FString& Params)
 
 		if (bVerbose)
 		{
-			UE_LOG(LogConvertLegacyDNA, Verbose, TEXT("[%d/%d] %s"), Index + 1, SkeletalMeshes.Num(), *AssetData.GetObjectPathString());
+			UE_LOGF(LogConvertLegacyDNA, Verbose, "[%d/%d] %ls", Index + 1, SkeletalMeshes.Num(), *AssetData.GetObjectPathString());
 		}
 
 		USkeletalMesh* SkeletalMesh = Cast<USkeletalMesh>(AssetData.GetAsset());
 		if (!SkeletalMesh)
 		{
-			UE_LOG(LogConvertLegacyDNA, Warning, TEXT("Failed to load %s; skipping"), *AssetData.GetObjectPathString());
+			UE_LOGF(LogConvertLegacyDNA, Warning, "Failed to load %ls; skipping", *AssetData.GetObjectPathString());
 			++NumFailed;
 			continue;
 		}
@@ -233,7 +233,7 @@ int32 UConvertLegacyDNAAssetsCommandlet::Main(const FString& Params)
 		{
 			// Idempotent: nothing to do for meshes that already use UDNAAssetUserData
 			// (or that simply have no DNA data at all).
-			UE_LOG(LogConvertLegacyDNA, Verbose, TEXT("No UDNAAsset in %s; skipping"), *AssetData.GetObjectPathString());
+			UE_LOGF(LogConvertLegacyDNA, Verbose, "No UDNAAsset in %ls; skipping", *AssetData.GetObjectPathString());
 			++NumSkipped;
 			continue;
 		}
@@ -248,7 +248,7 @@ int32 UConvertLegacyDNAAssetsCommandlet::Main(const FString& Params)
 		const FAssetData ExistingTargetDNA = AssetRegistry.GetAssetByObjectPath(TargetDNAObjectPath);
 		if (ExistingTargetDNA.IsValid() && !bReimportFromSrc)
 		{
-			UE_LOG(LogConvertLegacyDNA, Display, TEXT("Skipping %s: target asset %s already exists. Re-run with -ReimportFromSource to rebuild."), *MeshPath, *TargetDNAPackagePath);
+			UE_LOGF(LogConvertLegacyDNA, Display, "Skipping %ls: target asset %ls already exists. Re-run with -ReimportFromSource to rebuild.", *MeshPath, *TargetDNAPackagePath);
 			++NumAlreadyMigrated;
 			continue;
 		}
@@ -276,7 +276,7 @@ int32 UConvertLegacyDNAAssetsCommandlet::Main(const FString& Params)
 
 				if (bDryRun)
 				{
-					UE_LOG(LogConvertLegacyDNA, Display, TEXT("[DryRun] Would re-import DNA for %s from %s"), *MeshPath, *SourceFile);
+					UE_LOGF(LogConvertLegacyDNA, Display, "[DryRun] Would re-import DNA for %ls from %ls", *MeshPath, *SourceFile);
 					++NumReimported;
 					continue;
 				}
@@ -285,7 +285,7 @@ int32 UConvertLegacyDNAAssetsCommandlet::Main(const FString& Params)
 				const bool bReimportOK = Reimporter->ImportDNAAutomated(SourceFile, SkeletalMesh, /*bReplaceExisting=*/true);
 				if (!bReimportOK)
 				{
-					UE_LOG(LogConvertLegacyDNA, Error, TEXT("ImportDNAAutomated failed for %s (source: %s); skipping."), *MeshPath, *SourceFile);
+					UE_LOGF(LogConvertLegacyDNA, Error, "ImportDNAAutomated failed for %ls (source: %ls); skipping.", *MeshPath, *SourceFile);
 					++NumFailed;
 					continue;
 				}
@@ -301,7 +301,7 @@ int32 UConvertLegacyDNAAssetsCommandlet::Main(const FString& Params)
 
 				if (!bConvertedThisMesh)
 				{
-					UE_LOG(LogConvertLegacyDNA, Error, TEXT("ImportDNAAutomated did not produce a UDNAAssetUserData on %s; skipping."), *MeshPath);
+					UE_LOGF(LogConvertLegacyDNA, Error, "ImportDNAAutomated did not produce a UDNAAssetUserData on %ls; skipping.", *MeshPath);
 					++NumFailed;
 					continue;
 				}
@@ -310,7 +310,7 @@ int32 UConvertLegacyDNAAssetsCommandlet::Main(const FString& Params)
 			}
 			else
 			{
-				UE_LOG(LogConvertLegacyDNA, Warning, TEXT("Source .dna not available for %s (legacy import path: '%s'); falling back to in-place conversion."), *MeshPath, *SourceFile);
+				UE_LOGF(LogConvertLegacyDNA, Warning, "Source .dna not available for %ls (legacy import path: '%ls'); falling back to in-place conversion.", *MeshPath, *SourceFile);
 				// Fall through to Path B below.
 			}
 		}
@@ -326,10 +326,10 @@ int32 UConvertLegacyDNAAssetsCommandlet::Main(const FString& Params)
 			// stored on the standalone UDNA.
 			if (ExistingTargetDNA.IsValid())
 			{
-				UE_LOG(LogConvertLegacyDNA, Warning,
-					TEXT("Skipping %s: -ReimportFromSource was requested but the source .dna is unavailable, "
-						 "and target %s already exists. Refusing to overwrite via in-place conversion. "
-						 "Restore the source .dna or delete the existing target and re-run."),
+				UE_LOGF(LogConvertLegacyDNA, Warning,
+					"Skipping %ls: -ReimportFromSource was requested but the source .dna is unavailable, "
+						 "and target %ls already exists. Refusing to overwrite via in-place conversion. "
+						 "Restore the source .dna or delete the existing target and re-run.",
 					*MeshPath, *TargetDNAPackagePath);
 				++NumAlreadyMigrated;
 				continue;
@@ -337,7 +337,7 @@ int32 UConvertLegacyDNAAssetsCommandlet::Main(const FString& Params)
 
 			if (bDryRun)
 			{
-				UE_LOG(LogConvertLegacyDNA, Display, TEXT("[DryRun] Would convert legacy DNA on %s -> %s"), *MeshPath, *TargetDNAPackagePath);
+				UE_LOGF(LogConvertLegacyDNA, Display, "[DryRun] Would convert legacy DNA on %ls -> %ls", *MeshPath, *TargetDNAPackagePath);
 				++NumConverted;
 				continue;
 			}
@@ -346,7 +346,7 @@ int32 UConvertLegacyDNAAssetsCommandlet::Main(const FString& Params)
 			const bool bConvertOK = Importer->ConvertFromLegacyAssetUserData(SkeletalMesh);
 			if (!bConvertOK)
 			{
-				UE_LOG(LogConvertLegacyDNA, Error, TEXT("ConvertFromLegacyAssetUserData failed for %s"), *MeshPath);
+				UE_LOGF(LogConvertLegacyDNA, Error, "ConvertFromLegacyAssetUserData failed for %ls", *MeshPath);
 				++NumFailed;
 				continue;
 			}
@@ -362,7 +362,7 @@ int32 UConvertLegacyDNAAssetsCommandlet::Main(const FString& Params)
 
 			if (!bConvertedThisMesh)
 			{
-				UE_LOG(LogConvertLegacyDNA, Error, TEXT("ConvertFromLegacyAssetUserData succeeded but no UDNAAssetUserData found on %s"), *MeshPath);
+				UE_LOGF(LogConvertLegacyDNA, Error, "ConvertFromLegacyAssetUserData succeeded but no UDNAAssetUserData found on %ls", *MeshPath);
 				++NumFailed;
 				continue;
 			}
@@ -372,7 +372,7 @@ int32 UConvertLegacyDNAAssetsCommandlet::Main(const FString& Params)
 
 		if (bVerbose)
 		{
-			UE_LOG(LogConvertLegacyDNA, Verbose, TEXT("Converted %s"), *MeshPath);
+			UE_LOGF(LogConvertLegacyDNA, Verbose, "Converted %ls", *MeshPath);
 		}
 
 		// Save inline so we never hold UPackage* across a CollectGarbage() call.
@@ -437,8 +437,8 @@ int32 UConvertLegacyDNAAssetsCommandlet::Main(const FString& Params)
 
 	if (bResaveDNA)
 	{
-		UE_LOG(LogConvertLegacyDNA, Display, TEXT(""));
-		UE_LOG(LogConvertLegacyDNA, Display, TEXT("Phase 2: resaving DNA-bearing packages under '%s'"), *PathFilter);
+		UE_LOGF(LogConvertLegacyDNA, Display, "");
+		UE_LOGF(LogConvertLegacyDNA, Display, "Phase 2: resaving DNA-bearing packages under '%ls'", *PathFilter);
 
 		// UDNA assets are top-level so the registry lists them directly. Legacy
 		// UDNAAsset is a UAssetUserData subobject of a USkeletalMesh package, so it
@@ -454,7 +454,7 @@ int32 UConvertLegacyDNAAssetsCommandlet::Main(const FString& Params)
 		TArray<FAssetData> DNAAssets;
 		AssetRegistry.GetAssets(DNAFilter, DNAAssets);
 
-		UE_LOG(LogConvertLegacyDNA, Display, TEXT("Discovered %d UDNA / SkeletalMesh asset(s) to inspect"), DNAAssets.Num());
+		UE_LOGF(LogConvertLegacyDNA, Display, "Discovered %d UDNA / SkeletalMesh asset(s) to inspect", DNAAssets.Num());
 
 		int32 ResaveSinceGC = 0;
 		for (int32 Index = 0; Index < DNAAssets.Num(); ++Index)
@@ -464,13 +464,13 @@ int32 UConvertLegacyDNAAssetsCommandlet::Main(const FString& Params)
 
 			if (bVerbose)
 			{
-				UE_LOG(LogConvertLegacyDNA, Verbose, TEXT("[Resave %d/%d] %s"), Index + 1, DNAAssets.Num(), *AssetData.GetObjectPathString());
+				UE_LOGF(LogConvertLegacyDNA, Verbose, "[Resave %d/%d] %ls", Index + 1, DNAAssets.Num(), *AssetData.GetObjectPathString());
 			}
 
 			UObject* Asset = AssetData.GetAsset();
 			if (!Asset)
 			{
-				UE_LOG(LogConvertLegacyDNA, Warning, TEXT("Failed to load %s; skipping"), *AssetData.GetObjectPathString());
+				UE_LOGF(LogConvertLegacyDNA, Warning, "Failed to load %ls; skipping", *AssetData.GetObjectPathString());
 				++NumResaveFailed;
 				continue;
 			}
@@ -489,7 +489,7 @@ int32 UConvertLegacyDNAAssetsCommandlet::Main(const FString& Params)
 			TStrongObjectPtr<UPackage> Package(Asset->GetOutermost());
 			if (!Package.IsValid())
 			{
-				UE_LOG(LogConvertLegacyDNA, Warning, TEXT("Asset %s has no outer package; skipping"),
+				UE_LOGF(LogConvertLegacyDNA, Warning, "Asset %ls has no outer package; skipping",
 					*AssetData.GetObjectPathString());
 				++NumResaveFailed;
 				continue;
@@ -498,8 +498,8 @@ int32 UConvertLegacyDNAAssetsCommandlet::Main(const FString& Params)
 			// Skip packages already saved by Phase 1 to avoid a redundant write.
 			if (SavedPackageNames.Contains(Package->GetFName()))
 			{
-				UE_LOG(LogConvertLegacyDNA, Verbose,
-					TEXT("Skipping %s: already saved by Phase 1"), *Package->GetName());
+				UE_LOGF(LogConvertLegacyDNA, Verbose,
+					"Skipping %ls: already saved by Phase 1", *Package->GetName());
 				++NumResaveAlreadySaved;
 				continue;
 			}
@@ -510,7 +510,7 @@ int32 UConvertLegacyDNAAssetsCommandlet::Main(const FString& Params)
 
 			if (bDryRun)
 			{
-				UE_LOG(LogConvertLegacyDNA, Display, TEXT("[DryRun] Would resave %s"), *Package->GetName());
+				UE_LOGF(LogConvertLegacyDNA, Display, "[DryRun] Would resave %ls", *Package->GetName());
 				++NumResaveDryRun;
 			}
 			else if (TrySavePackage(Package.Get(), bUseSCC))
@@ -539,30 +539,30 @@ int32 UConvertLegacyDNAAssetsCommandlet::Main(const FString& Params)
 		}
 	}
 
-	UE_LOG(LogConvertLegacyDNA, Display, TEXT(""));
-	UE_LOG(LogConvertLegacyDNA, Display, TEXT("ConvertLegacyDNAAssets summary"));
-	UE_LOG(LogConvertLegacyDNA, Display, TEXT("Mode: %s"), bDryRun ? TEXT("DRY RUN") : TEXT("APPLIED"));
-	UE_LOG(LogConvertLegacyDNA, Display, TEXT(""));
-	UE_LOG(LogConvertLegacyDNA, Display, TEXT("Phase 1 (Convert)"));
-	UE_LOG(LogConvertLegacyDNA, Display, TEXT("  Scanned                : %d"), NumScanned);
-	UE_LOG(LogConvertLegacyDNA, Display, TEXT("  Converted in place     : %d"), NumConverted);
-	UE_LOG(LogConvertLegacyDNA, Display, TEXT("  Reimported from source : %d"), NumReimported);
-	UE_LOG(LogConvertLegacyDNA, Display, TEXT("  Already migrated       : %d"), NumAlreadyMigrated);
-	UE_LOG(LogConvertLegacyDNA, Display, TEXT("  Skipped (no legacy)    : %d"), NumSkipped);
-	UE_LOG(LogConvertLegacyDNA, Display, TEXT("  Failed                 : %d"), NumFailed);
-	UE_LOG(LogConvertLegacyDNA, Display, TEXT("  Packages saved         : %d"), NumSaved);
-	UE_LOG(LogConvertLegacyDNA, Display, TEXT("  Save failures          : %d"), NumSaveFailed);
+	UE_LOGF(LogConvertLegacyDNA, Display, "");
+	UE_LOGF(LogConvertLegacyDNA, Display, "ConvertLegacyDNAAssets summary");
+	UE_LOGF(LogConvertLegacyDNA, Display, "Mode: %s", bDryRun ? "DRY RUN" : "APPLIED");
+	UE_LOGF(LogConvertLegacyDNA, Display, "");
+	UE_LOGF(LogConvertLegacyDNA, Display, "Phase 1 (Convert)");
+	UE_LOGF(LogConvertLegacyDNA, Display, "  Scanned                : %d", NumScanned);
+	UE_LOGF(LogConvertLegacyDNA, Display, "  Converted in place     : %d", NumConverted);
+	UE_LOGF(LogConvertLegacyDNA, Display, "  Reimported from source : %d", NumReimported);
+	UE_LOGF(LogConvertLegacyDNA, Display, "  Already migrated       : %d", NumAlreadyMigrated);
+	UE_LOGF(LogConvertLegacyDNA, Display, "  Skipped (no legacy)    : %d", NumSkipped);
+	UE_LOGF(LogConvertLegacyDNA, Display, "  Failed                 : %d", NumFailed);
+	UE_LOGF(LogConvertLegacyDNA, Display, "  Packages saved         : %d", NumSaved);
+	UE_LOGF(LogConvertLegacyDNA, Display, "  Save failures          : %d", NumSaveFailed);
 	if (bResaveDNA)
 	{
-		UE_LOG(LogConvertLegacyDNA, Display, TEXT(""));
-		UE_LOG(LogConvertLegacyDNA, Display, TEXT("Phase 2 (Resave)"));
-		UE_LOG(LogConvertLegacyDNA, Display, TEXT("  Scanned                  : %d"), NumResaveScanned);
-		UE_LOG(LogConvertLegacyDNA, Display, TEXT("  Packages saved           : %d"), NumResaveSaved);
-		UE_LOG(LogConvertLegacyDNA, Display, TEXT("  Would-save (DryRun)      : %d"), NumResaveDryRun);
-		UE_LOG(LogConvertLegacyDNA, Display, TEXT("  Skipped (saved by Ph.1)  : %d"), NumResaveAlreadySaved);
-		UE_LOG(LogConvertLegacyDNA, Display, TEXT("  Skipped (no legacy DNA)  : %d"), NumResaveSkippedNoLegacy);
-		UE_LOG(LogConvertLegacyDNA, Display, TEXT("  Save failures            : %d"), NumResaveSaveFailed);
-		UE_LOG(LogConvertLegacyDNA, Display, TEXT("  Load failures            : %d"), NumResaveFailed);
+		UE_LOGF(LogConvertLegacyDNA, Display, "");
+		UE_LOGF(LogConvertLegacyDNA, Display, "Phase 2 (Resave)");
+		UE_LOGF(LogConvertLegacyDNA, Display, "  Scanned                  : %d", NumResaveScanned);
+		UE_LOGF(LogConvertLegacyDNA, Display, "  Packages saved           : %d", NumResaveSaved);
+		UE_LOGF(LogConvertLegacyDNA, Display, "  Would-save (DryRun)      : %d", NumResaveDryRun);
+		UE_LOGF(LogConvertLegacyDNA, Display, "  Skipped (saved by Ph.1)  : %d", NumResaveAlreadySaved);
+		UE_LOGF(LogConvertLegacyDNA, Display, "  Skipped (no legacy DNA)  : %d", NumResaveSkippedNoLegacy);
+		UE_LOGF(LogConvertLegacyDNA, Display, "  Save failures            : %d", NumResaveSaveFailed);
+		UE_LOGF(LogConvertLegacyDNA, Display, "  Load failures            : %d", NumResaveFailed);
 	}
 
 	const bool bAnyFailure = (NumFailed > 0) || (NumSaveFailed > 0) || (NumResaveFailed > 0) || (NumResaveSaveFailed > 0);
