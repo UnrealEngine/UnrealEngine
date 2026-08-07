@@ -25,4 +25,7 @@ public:
 
 	/** Requires the landscape editor mode, if active, to invalidate all of its thumbnails */
 	virtual void RegenerateLayerThumbnails() = 0;
+
+	/** Snaps all existing foliage instances to the landscapes in the editor world */
+	virtual void SnapFoliageInstances() = 0;
 };

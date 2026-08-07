@@ -7535,7 +7535,7 @@ uint32 ALandscape::UpdateCollisionAndClients(const TArrayView<FLandscapeEditLaye
 				bDoUpdateClient = CollisionComp->RecreateCollision();
 			}
 		}
-
+		
 		if (bDoUpdateClient && IsUpdateFlagEnabledForModes(ELandscapeComponentUpdateFlag::Component_Update_Client, ComponentReadbackResult.UpdateModes))
 		{
 			if (!GUndo)
@@ -7543,10 +7543,17 @@ uint32 ALandscape::UpdateCollisionAndClients(const TArrayView<FLandscapeEditLaye
 				if (ULandscapeHeightfieldCollisionComponent* CollisionComp = LandscapeComponent->GetCollisionComponent())
 				{
 					FNavigationSystem::UpdateComponentData(*CollisionComp);
-					if (!GetDefault<ULandscapeSettings>()->ShouldUseLegacyFoliageSnapUpdates())
+
+					ULandscapeHeightfieldCollisionComponent::ESnapFoliageInstancesFlags Flags = ULandscapeHeightfieldCollisionComponent::ESnapFoliageInstancesFlags::None;
+					switch (GetDefault<ULandscapeSettings>()->GetFoliageLandscapeSnappingMode())
 					{
-						CollisionComp->SnapFoliageInstances();
+					case EFoliageLandscapeSnappingMode::DontSnap: Flags = ULandscapeHeightfieldCollisionComponent::ESnapFoliageInstancesFlags::ClearPendingBoxesOnly; break;
+					case EFoliageLandscapeSnappingMode::SnapUnderBrushOnly: Flags = ULandscapeHeightfieldCollisionComponent::ESnapFoliageInstancesFlags::MarkedAreasOnly; break;
+					case EFoliageLandscapeSnappingMode::SnapEverywhere: Flags = ULandscapeHeightfieldCollisionComponent::ESnapFoliageInstancesFlags::ForceAll; break;
+					default: checkNoEntry();
 					}
+					
+					CollisionComp->SnapFoliageInstances(Flags);
 				}
 			}
 			else

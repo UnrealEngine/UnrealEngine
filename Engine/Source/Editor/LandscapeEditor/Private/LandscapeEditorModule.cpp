@@ -18,6 +18,7 @@
 #include "LandscapeProxy.h"
 #include "LandscapeEdMode.h"
 #include "Landscape.h"
+#include "LandscapeHeightfieldCollisionComponent.h"
 #include "LandscapeUtils.h"
 #include "LandscapeEditorCommands.h"
 #include "Classes/ActorFactoryLandscape.h"
@@ -27,6 +28,7 @@
 #include "LandscapeEditTypes.h"
 #include "LandscapeImageFileCache.h"
 #include "LandscapeSettings.h"
+#include "ScopedTransaction.h"
 #include "SLandscapeLayerListDialog.h"
 #include "Engine/DeveloperSettings.h"
 
@@ -454,6 +456,7 @@ public:
 	virtual int32 GetOrCreateEditLayer(FName InEditLayerName, ALandscape* InTargetLandscape, const TSubclassOf<ULandscapeEditLayerBase>& InEditLayerClass) override;
 	virtual void RefreshDetailPanel() override;
 	virtual void RegenerateLayerThumbnails() override;
+	virtual void SnapFoliageInstances() override;
 
 private:
 	TSharedRef<FPropertySection> RegisterPropertySection(FPropertyEditorModule& PropertyModule, FName ClassName, FName SectionName, FText DisplayName);
@@ -752,6 +755,18 @@ void FLandscapeEditorModule::RegenerateLayerThumbnails()
 	if (FEdModeLandscape* LandscapeMode = (FEdModeLandscape*)GLevelEditorModeTools().GetActiveMode(FBuiltinEditorModes::EM_Landscape))
 	{
 		LandscapeMode->RegenerateLayerThumbnails();
+	}
+}
+
+void FLandscapeEditorModule::SnapFoliageInstances()
+{
+	FScopedTransaction Transaction(LOCTEXT("Landscape_SnapFoliageInstances", "Snap Foliage Instances"));
+	for (TObjectIterator<ULandscapeHeightfieldCollisionComponent> It(/*AdditionalExclusionFlags = */RF_ClassDefaultObject, /*InInternalExclusionFlags = */EInternalObjectFlags::Garbage); It; ++It)
+	{
+		if (UWorld* World = It->GetWorld(); (World != nullptr) && World->IsEditorWorld())
+		{
+			It->SnapFoliageInstances(ULandscapeHeightfieldCollisionComponent::ESnapFoliageInstancesFlags::ForceAll);
+		}
 	}
 }
 

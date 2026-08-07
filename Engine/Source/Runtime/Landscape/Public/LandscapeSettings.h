@@ -30,6 +30,18 @@ enum class ELandscapeDirtyingMode : uint8
 	InLandscapeModeAndUserTriggeredChanges
 };
 
+UENUM()
+enum class EFoliageLandscapeSnappingMode : uint8
+{
+	/** Foliage will not ever be snapped to the landscape */
+	DontSnap,
+	/** Foliage will only be snapped on areas where the landscape sculpt brush tool was used. This doesn't include procedural changes (e.g. water brush) or global updates (e.g. deactivating a layer, resizing, etc.) */
+	SnapUnderBrushOnly,
+	/** Foliage will be snapped onto the entire landscape upon update. This includes procedural changes (e.g. water brush) or global updates (e.g. deactivating a layer) */
+	SnapEverywhere
+};
+
+
 UCLASS(config = Engine, defaultconfig, meta = (DisplayName = "Landscape"), MinimalAPI)
 class ULandscapeSettings : public UDeveloperSettings
 {
@@ -66,7 +78,7 @@ public:
 
 	bool GetShouldUpdateEditLayersDuringInteractiveChanges() const { return bShouldUpdateEditLayersDuringInteractiveChanges; }
 
-	bool ShouldUseLegacyFoliageSnapUpdates() const { return bUseLegacyFoliageSnapUpdates; }
+	EFoliageLandscapeSnappingMode GetFoliageLandscapeSnappingMode() const { return FoliageLandscapeSnappingMode; }
  
 	bool ShouldDisplayTargetLayerThumbnails() const { return bDisplayTargetLayerThumbnails; }
 
@@ -134,13 +146,8 @@ protected:
 	UPROPERTY(EditAnywhere, config, Category = "Edit Layers", AdvancedDisplay, meta = (DisplayName = "Landscape Edit Layer Update Delay (ms)", ClampMin = "0", UIMax = "2000"))
 	int32 LandscapeEditLayerUpdateDebounceTimeMs = 500;
 
-	/**
-	 * When enabled, foliage snapping uses the legacy non-edit layer behavior: snapping is performed
-	 * synchronously during the sculpt stroke, limited to the brush affected collision component
-	 * bounds. The per-landscape component snap that normally runs during the edit layers merge is disabled.
-	 */
 	UPROPERTY(EditAnywhere, config, Category = "Edit Layers")
-	bool bUseLegacyFoliageSnapUpdates = false;
+	EFoliageLandscapeSnappingMode FoliageLandscapeSnappingMode = EFoliageLandscapeSnappingMode::DontSnap;
 
 	UPROPERTY(transient)
 	bool bRestrictiveMode = false;
