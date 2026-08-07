@@ -14,7 +14,6 @@
 #include "ModularTestScheduler.h"
 #include "ModularTestExecutor.h"
 #include "MTFAutomationShim.h"
-#include "MTFScopedSuspendErrorCapture.h"
 #include "MTFTimeoutSettings.h"
 #include "MTFTimeoutTypes.h"
 #include "ControlFlow.h"
@@ -36,6 +35,7 @@
 #include "Modules/ModuleManager.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
+#include "Tests/EnsureScope.h"
 #include "Misc/CoreDelegates.h"
 #include "Misc/ConfigCacheIni.h"
 #include "ModularTestSuite.h"
@@ -1878,9 +1878,8 @@ void USelfTest_TimeoutScaleOverride::RunTest_Implementation(UModularTestSuite* S
 	AssertEqual_Float(TEXT("Override beats the cmdline/settings max"), UE::MTF::GetEffectiveTimeoutScale(), 4.0f);
 
 	{
-		// The rejected sets fire a real ensure; its raw log lines (header, callstack) match no expected pattern, so the whole window suspends.
-		AddExpectedError(TEXT("Ensure failed: Override"), -1);
-		[[maybe_unused]] FMTFScopedSuspendErrorCapture Suppress;
+		// Swallows the guard ensure before it reaches the log; the raw header and callstack would otherwise trip CI log scrapers. Non-matching ensures still report.
+		FEnsureScope EnsureScope([](const FEnsureHandlerArgs& Args) { return FCStringAnsi::Strstr(Args.Expression, "Override.GetValue()") != nullptr; });
 
 		UE::MTF::SetTimeoutScaleOverride(0.0);
 		AssertEqual_Float(TEXT("A zero scale is rejected and the prior override stands"), UE::MTF::GetEffectiveTimeoutScale(), 4.0f);
@@ -1922,6 +1921,66 @@ void USelfTest_EnvRecycleOverride::RunTest_Implementation(UModularTestSuite* Sui
 	UE::MTF::SetEnvRecycleOverride(TOptional<bool>());
 	AssertTrue(TEXT("Clearing the override restores the suite opt-in"), UE::MTF::IsEnvRecycleRequested(*OptInSuite));
 	AssertTrue(TEXT("Clearing the override restores the default suite's fallback"), UE::MTF::IsEnvRecycleRequested(*DefaultSuite) == bDefaultBaseline);
+}
+
+void USelfTest_RunOverridesLifecycle::RunTest_Implementation(UModularTestSuite* Suite)
+{
+	// The overrides are process-global; the host may hold its own values, so the exit restores rather than clears.
+	const TOptional<bool> SavedSuppressed = UE::MTF::GetTimeoutsSuppressedOverride();
+	const TOptional<double> SavedScale = UE::MTF::GetTimeoutScaleOverride();
+	const TOptional<bool> SavedRecycle = UE::MTF::GetEnvRecycleOverride();
+	const bool bSavedApplied = UE::MTF::AreRunOverridesApplied();
+	ON_SCOPE_EXIT
+	{
+		if (bSavedApplied && !UE::MTF::AreRunOverridesApplied())
+		{
+			// Re-apply first so the enclosing run's release still finds its flag set; the setters below restore the exact values.
+			UE::MTF::ApplyRunOverrides(FModularTestRunOverrides{ SavedSuppressed, SavedScale, SavedRecycle });
+		}
+
+		UE::MTF::SetTimeoutsSuppressedOverride(SavedSuppressed);
+		UE::MTF::SetTimeoutScaleOverride(SavedScale);
+		UE::MTF::SetEnvRecycleOverride(SavedRecycle);
+	};
+
+	UE::MTF::SetTimeoutsSuppressedOverride(TOptional<bool>());
+	UE::MTF::SetTimeoutScaleOverride(TOptional<double>());
+	UE::MTF::SetEnvRecycleOverride(TOptional<bool>());
+
+	// The scale assertions pin the override values directly; the effective max would go vacuous under a cmdline scale that matches them.
+	const double BaselineScale = UE::MTF::GetEffectiveTimeoutScale();
+
+	FModularTestRunOverrides Overrides;
+	Overrides.TimeoutScale = 4.0;
+	Overrides.RecycleEnv = false;
+	UE::MTF::ApplyRunOverrides(Overrides);
+
+	AssertTrue(TEXT("Apply marks the run overrides applied"), UE::MTF::AreRunOverridesApplied());
+	AssertTrue(TEXT("Apply pushes the carried scale"), UE::MTF::GetTimeoutScaleOverride().IsSet() && UE::MTF::GetTimeoutScaleOverride().GetValue() == 4.0);
+	AssertTrue(TEXT("Apply pushes the carried recycle as an engaged false"), UE::MTF::GetEnvRecycleOverride().IsSet() && !UE::MTF::GetEnvRecycleOverride().GetValue());
+
+	UE::MTF::ReleaseAppliedRunOverrides();
+	AssertFalse(TEXT("Release clears the applied flag"), UE::MTF::AreRunOverridesApplied());
+	AssertFalse(TEXT("Release restores the scale to unset"), UE::MTF::GetTimeoutScaleOverride().IsSet());
+	AssertEqual_Float(TEXT("The released scale reads the baseline again"), static_cast<float>(UE::MTF::GetEffectiveTimeoutScale()), static_cast<float>(BaselineScale));
+
+	// An all-unset set means the run carries no overrides, so a later release must not clear another owner's pushes.
+	UE::MTF::SetTimeoutScaleOverride(2.0);
+	UE::MTF::ApplyRunOverrides(FModularTestRunOverrides());
+	AssertFalse(TEXT("An all-unset apply does not mark applied"), UE::MTF::AreRunOverridesApplied());
+
+	UE::MTF::ReleaseAppliedRunOverrides();
+	AssertTrue(TEXT("A release that never applied leaves foreign overrides standing"), UE::MTF::GetTimeoutScaleOverride().IsSet() && UE::MTF::GetTimeoutScaleOverride().GetValue() == 2.0);
+	UE::MTF::SetTimeoutScaleOverride(TOptional<double>());
+
+	// Suspension makes the scale irrelevant, so apply pushes it unset rather than as a stale value.
+	Overrides.SuspendTimeouts = true;
+	Overrides.TimeoutScale = 4.0;
+	UE::MTF::ApplyRunOverrides(Overrides);
+	AssertTrue(TEXT("Apply pushes suppression"), UE::MTF::AreTimeoutsSuppressed());
+	AssertFalse(TEXT("Suppression applies the scale unset"), UE::MTF::GetTimeoutScaleOverride().IsSet());
+
+	UE::MTF::ReleaseAppliedRunOverrides();
 }
 
 void USelfTest_TimeoutOverrideConfigGuidFold::RunTest_Implementation(UModularTestSuite* Suite)

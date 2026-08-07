@@ -696,6 +696,15 @@ public:
 	void RunTest_Implementation(UModularTestSuite* Suite) override;
 };
 
+// Proves the run-carried overrides apply at registration, release back to baseline, and skip the applied flag when all-unset.
+UCLASS()
+class USelfTest_RunOverridesLifecycle : public UModularTest
+{
+	GENERATED_BODY()
+public:
+	void RunTest_Implementation(UModularTestSuite* Suite) override;
+};
+
 // Proves the claim identity fold tracks the emitted timeout args: untouched at the default state, distinct and deterministic per emitted value.
 UCLASS()
 class USelfTest_TimeoutOverrideConfigGuidFold : public UModularTest
