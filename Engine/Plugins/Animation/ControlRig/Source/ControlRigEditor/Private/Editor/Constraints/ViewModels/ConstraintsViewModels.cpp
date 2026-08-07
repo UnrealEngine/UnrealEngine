@@ -12,6 +12,7 @@
 #include "Editor/Constraints/Data/ConstraintCreationMainOptionsObject.h"
 #include "Editor/Constraints/Models/ConstrainableShapeActorRebindModel.h"
 #include "List/ConstraintsListViewModel.h"
+#include "Viewport/ConstraintsViewportSelectionViewModel.h"
 #include "Visualization/ConstraintsVisualizationInteropViewModel.h"
 
 namespace UE::ControlRigEditor
@@ -29,7 +30,8 @@ FConstraintsViewModels::FConstraintsViewModels(
 	, AutoModeViewModel(MakeShared<FConstraintsAutoModeViewModel>())
 	, TargetAutoPicker(MakeShared<FConstraintTargetAutoPickerModel>(OptionsObject, AutoModeViewModel, SelectionOrderViewModel))
 	, ShapeActorRebindModel(MakeShared<FConstrainableShapeActorRebindModel>(OptionsObject))
-	, ListViewModel(MakeShared<FConstraintsListViewModel>(InEditMode, SelectionViewModel))
+	, ListViewModel(MakeShared<FConstraintsListViewModel>(SelectionViewModel))
+	, ViewportSelectionViewModel(MakeShared<FConstraintsViewportSelectionViewModel>(InEditMode, ListViewModel))
 	, BakeViewModel(MakeShared<FBakeConstraintsViewModel>())
 	, DetailsViewModel(MakeShared<FConstraintsDetailsViewModel>(CreationViewModel))
 	, VisualizationInteropViewModel(MakeShared<FConstraintsVisualizationInteropViewModel>(InVisualizationManager, ListViewModel))

@@ -11,7 +11,6 @@
 #include "Templates/UnrealTemplate.h"
 
 class AActor;
-class FControlRigEditMode;
 class UControlRig;
 class UObject;
 class UTickableConstraint;
@@ -44,7 +43,7 @@ public:
 	/** Broadcast whenever the set of selected constraints changes. */
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnSelectionChanged, TConstArrayView<TWeakObjectPtr<UTickableConstraint>>);
 
-	FConstraintsListViewModel(FControlRigEditMode& InEditMode UE_LIFETIMEBOUND, const TSharedRef<FRigSelectionViewModel>& InSelectionViewModel);
+	explicit FConstraintsListViewModel(const TSharedRef<FRigSelectionViewModel>& InSelectionViewModel);
 	~FConstraintsListViewModel();
 	void OnConstraintsManagerNotify(EConstraintsManagerNotifyType InNotifyType, UObject* InObject);
 
@@ -88,11 +87,6 @@ public:
 	/** Removes the constraint backing InItem from the constraints manager. */
 	void DeleteConstraints(TConstArrayView<TSharedPtr<FConstraintListItem>> InItems);
 
-	/** Selects the constraint's child (constrained) target in the level editor viewport. Adds to the selection if bAddToSelection, otherwise replaces it. */
-	void SelectChildInViewport(const TSharedRef<FConstraintListItem>& InItem, bool bAddToSelection = false) const;
-	/** Selects the constraint's parent (constraining) target in the level editor viewport. Adds to the selection if bAddToSelection, otherwise replaces it. */
-	void SelectParentInViewport(const TSharedRef<FConstraintListItem>& InItem, bool bAddToSelection = false) const;
-	
 	/** Whether AddToggleConstraintKey is valid to call. */
 	bool CanAddToggleConstraintKey() const;
 	/** Adds an active key if needed and does the compensation when switching. */
@@ -124,9 +118,6 @@ public:
 	FText GetShowConstraintsTooltip() const { return GetShowConstraintsTooltip(ShowConstraints); }
 
 private:
-
-	/** The edit mode that owns this UI. Used to clear the rig control selection when selecting a constraint target in the viewport. */
-	FControlRigEditMode& EditMode;
 
 	/** The viewport control selection, shared with the rest of the edit mode UI. Listened to so ShowSelected stays current. */
 	const TSharedRef<FRigSelectionViewModel> SelectionViewModel;

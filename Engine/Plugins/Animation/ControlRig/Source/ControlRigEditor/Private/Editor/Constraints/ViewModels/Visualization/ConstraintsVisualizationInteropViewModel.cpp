@@ -69,7 +69,13 @@ void FConstraintsVisualizationInteropViewModel::OnHighlightedItemsChanged()
 	}
 
 	const TGuardValue<bool> Guard(bIsUpdatingHighlights, true);
-	ListViewModel->SelectItems(VisualizationManager.GetVisualizationModel().GetHighlightedConstraints());
+
+	const TArray<TWeakObjectPtr<UTickableConstraint>>& Highlighted = VisualizationManager.GetVisualizationModel().GetHighlightedConstraints();
+	ListViewModel->SelectItems(Highlighted);
+
+	// The list applies a view-model-driven selection silently, so report it here: clicking a visualization is a user
+	// selecting a constraint, and listeners (e.g. the viewport child selection) should see it as one.
+	ListViewModel->NotifySelectionChange(Highlighted);
 }
 
 void FConstraintsVisualizationInteropViewModel::OnListSelectionChanged(TConstArrayView<TWeakObjectPtr<UTickableConstraint>> InSelectedConstraints)

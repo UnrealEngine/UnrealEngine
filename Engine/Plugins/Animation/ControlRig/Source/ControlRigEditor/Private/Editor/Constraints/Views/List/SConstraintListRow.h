@@ -29,6 +29,7 @@ private:
 };
 
 class FConstraintsListViewModel;
+class FConstraintsViewportSelectionViewModel;
 
 /** Fired when the row's delete button is pressed; carries the item to delete. */
 DECLARE_DELEGATE_OneParam(FOnDeleteConstraintListItem, const TSharedPtr<FConstraintListItem>& /*InItem*/);
@@ -51,7 +52,8 @@ public:
 
 	void Construct(
 		const FArguments& InArgs, const TSharedRef<STableViewBase>& InOwnerTable,
-		const TSharedPtr<FConstraintListItem>& InItem, const TSharedPtr<FConstraintsListViewModel>& InViewModel
+		const TSharedPtr<FConstraintListItem>& InItem, const TSharedPtr<FConstraintsListViewModel>& InViewModel,
+		const TSharedPtr<FConstraintsViewportSelectionViewModel>& InViewportSelectionViewModel
 		);
 
 private:
@@ -59,6 +61,9 @@ private:
 	/** The item this row displays. */
 	TSharedPtr<FConstraintListItem> Item;
 	TSharedPtr<FConstraintsListViewModel> ViewModel;
+
+	/** Selects the constraint's targets in the viewport; forwarded to the relationship widget, whose labels do so when clicked. */
+	TSharedPtr<FConstraintsViewportSelectionViewModel> ViewportSelectionViewModel;
 
 	/** Whether this row is selected; forwarded to the relationship widget. */
 	TAttribute<bool> IsSelected;

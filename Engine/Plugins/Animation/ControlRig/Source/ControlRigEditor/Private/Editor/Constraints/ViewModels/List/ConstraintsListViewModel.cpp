@@ -2,18 +2,13 @@
 
 #include "ConstraintsListViewModel.h"
 
-#include "Components/SceneComponent.h"
 #include "ConstraintChannel.h"
 #include "ConstraintListItem.h"
-#include "Constraints/ControlRigTransformableHandle.h"
 #include "Constraints/MovieSceneConstraintChannelHelper.h"
 #include "Constraints/TransformConstraintChannelInterface.h"
 #include "ConstraintsActor.h"
 #include "ConstraintsManager.h"
-#include "ControlRig.h"
-#include "EditMode/ControlRigEditMode.h"
 #include "EditMode/Models/RigSelectionViewModel.h"
-#include "Editor.h"
 #include "Editor/Constraints/ConstraintsUtils.h"
 #include "Editor/Constraints/SConstraintsWidget.h"
 #include "GameFramework/Actor.h"
@@ -24,8 +19,6 @@
 #include "Modules/ModuleManager.h"
 #include "MovieScene.h"
 #include "MovieSceneSequence.h"
-#include "Rigs/RigHierarchy.h"
-#include "Rigs/RigHierarchyController.h"
 #include "ScopedTransaction.h"
 #include "Sections/MovieSceneConstrainedSection.h"
 #include "Sequencer/EditModeAnimationUtil.h"
@@ -116,10 +109,14 @@ static TArray<TWeakObjectPtr<UTickableConstraint>> GatherConstraintsForMode(ESho
 	return {};
 }
 
-/** Rebuilds the given item list from the supplied constraints. */
-static void BuildListItems(TArray<TSharedPtr<FConstraintListItem>>& OutListItems, const TArray<TWeakObjectPtr<UTickableConstraint>>& InConstraints)
+/**
+ * Rebuilds the given item list from the supplied constraints, keeping the item a constraint already had. The view keys
+ * its selection on the item itself, so handing it a fresh item for a constraint that is still listed would drop that
+ * row's selection - and with it the details it drives - on every rebuild.
+ */
+static void BuildListItems(TArray<TSharedPtr<FConstraintListItem>>& InOutListItems, const TArray<TWeakObjectPtr<UTickableConstraint>>& InConstraints)
 {
-	OutListItems.Reset();
+	const TArray<TSharedPtr<FConstraintListItem>> PreviousItems = MoveTemp(InOutListItems);
 
 	for (const TWeakObjectPtr<UTickableConstraint>& Constraint : InConstraints)
 	{
@@ -128,70 +125,20 @@ static void BuildListItems(TArray<TSharedPtr<FConstraintListItem>>& OutListItems
 			continue;
 		}
 
+		const TSharedPtr<FConstraintListItem>* PreviousItem = PreviousItems.FindByPredicate(
+			[&Constraint](const TSharedPtr<FConstraintListItem>& InPreviousItem)
+			{
+				return InPreviousItem.IsValid() && InPreviousItem->Constraint == Constraint;
+			});
+		if (PreviousItem)
+		{
+			InOutListItems.Emplace(*PreviousItem);
+			continue;
+		}
+
 		const int8 Type = FConstraintInfo::GetType(Constraint->GetClass());
-		OutListItems.Emplace(FConstraintListItem::Make(Constraint.Get(), static_cast<ETransformConstraintType>(Type)));
+		InOutListItems.Emplace(FConstraintListItem::Make(Constraint.Get(), static_cast<ETransformConstraintType>(Type)));
 	}
-}
-
-/**
- * Selects the control InHandle points at through the rig hierarchy. Adds to the rig's current selection when
- * bAddToSelection, otherwise replaces it. Returns false (so the caller can fall back to actor selection) when InHandle
- * is not a control handle or its control rig is unresolved.
- */
-static bool SelectControlForHandle(const UTransformableHandle* InHandle, bool bAddToSelection)
-{
-	const UTransformableControlHandle* ControlHandle = Cast<UTransformableControlHandle>(InHandle);
-	UControlRig* ControlRig = ControlHandle ? ControlHandle->ControlRig.Get() : nullptr;
-	URigHierarchy* Hierarchy = ControlRig ? ControlRig->GetHierarchy() : nullptr;
-	URigHierarchyController* Controller = Hierarchy ? Hierarchy->GetController() : nullptr;
-	if (!Controller)
-	{
-		return false;
-	}
-
-	const FRigElementKey ControlKey(ControlHandle->ControlName, ERigElementType::Control);
-	constexpr bool bSelect = true;
-	Controller->SelectElement(ControlKey, bSelect, /*bClearSelection*/!bAddToSelection);
-	return true;
-}
-
-/** Selects the actor owning the component InHandle points at. Adds to the viewport selection when bAddToSelection, otherwise replaces it. */
-static void SelectActorForHandle(const UTransformableHandle* InHandle, bool bAddToSelection)
-{
-	const USceneComponent* Component = Cast<USceneComponent>(InHandle->GetTarget().Get());
-	AActor* Owner = Component ? Component->GetOwner() : nullptr;
-	if (!Owner || !GEditor)
-	{
-		return;
-	}
-	
-	constexpr bool bInSelected = true, bNotify = true, bSelectEvenIfHidden = true;
-	GEditor->SelectActor(Owner, bInSelected, bNotify, bSelectEvenIfHidden);
-}
-
-/**
- * Selects the target InHandle points at, adding to (bAddToSelection) or replacing the current selection. Control rig
- * controls are not actors, so they are selected through the rig hierarchy; any other handle resolves to a scene
- * component whose owning actor is selected.
- */
-static void SelectHandleTargetInViewport(FControlRigEditMode& InEditMode, const UTransformableHandle* InHandle, bool bAddToSelection)
-{
-	const FScopedTransaction Transaction(LOCTEXT("SelectConstraint", "Select Constraint"));
-	
-	if (!bAddToSelection)
-	{
-		constexpr bool bNoteSelectionChange = false, bDeselectBSPSurfs = true;
-		GEditor->SelectNone(bNoteSelectionChange, bDeselectBSPSurfs);
-		// Control rig controls are not affected by SelectNone 
-		InEditMode.ClearRigElementSelection(FControlRigEditMode::ValidControlTypeMask());
-	}
-
-	if (!InHandle || SelectControlForHandle(InHandle, bAddToSelection))
-	{
-		return;
-	}
-
-	SelectActorForHandle(InHandle, bAddToSelection);
 }
 
 /** The transform constraint backing InItem when compensation applies to it, nullptr otherwise. */
@@ -223,9 +170,8 @@ static void CompensateItems(
 }
 }
 
-FConstraintsListViewModel::FConstraintsListViewModel(FControlRigEditMode& InEditMode, const TSharedRef<FRigSelectionViewModel>& InSelectionViewModel)
-	: EditMode(InEditMode)
-	, SelectionViewModel(InSelectionViewModel)
+FConstraintsListViewModel::FConstraintsListViewModel(const TSharedRef<FRigSelectionViewModel>& InSelectionViewModel)
+	: SelectionViewModel(InSelectionViewModel)
 {
 	FConstraintsManagerController::GetNotifyDelegate().AddRaw(this, &FConstraintsListViewModel::OnConstraintsManagerNotify);
 
@@ -454,18 +400,6 @@ void FConstraintsListViewModel::DeleteConstraints(TConstArrayView<TSharedPtr<FCo
 		// RemoveConstraint broadcasts a ConstraintRemoved notification, which schedules the list refresh.
 		FConstraintsManagerController::Get(World).RemoveConstraint(Constraint);
 	}
-}
-
-void FConstraintsListViewModel::SelectChildInViewport(const TSharedRef<FConstraintListItem>& InItem, bool bAddToSelection) const
-{
-	const UTickableTransformConstraint* Constraint = Cast<UTickableTransformConstraint>(InItem->Constraint.Get());
-	Private::SelectHandleTargetInViewport(EditMode, Constraint ? Constraint->ChildTRSHandle : nullptr, bAddToSelection);
-}
-
-void FConstraintsListViewModel::SelectParentInViewport(const TSharedRef<FConstraintListItem>& InItem, bool bAddToSelection) const
-{
-	const UTickableTransformConstraint* Constraint = Cast<UTickableTransformConstraint>(InItem->Constraint.Get());
-	Private::SelectHandleTargetInViewport(EditMode, Constraint ? Constraint->ParentTRSHandle : nullptr, bAddToSelection);
 }
 
 bool FConstraintsListViewModel::CanAddToggleConstraintKey() const

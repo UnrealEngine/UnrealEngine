@@ -11,7 +11,7 @@
 
 namespace UE::ControlRigEditor
 {
-class FConstraintsListViewModel;
+class FConstraintsViewportSelectionViewModel;
 
 /**
  * Visual summary of a constraint (type icon, child label, an arrow, parent label) whose child and parent labels are
@@ -28,7 +28,7 @@ public:
 		SLATE_ATTRIBUTE(bool, IsSelected)
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs, const TSharedPtr<FConstraintListItem>& InItem, const TSharedPtr<FConstraintsListViewModel>& InViewModel);
+	void Construct(const FArguments& InArgs, const TSharedPtr<FConstraintListItem>& InItem, const TSharedPtr<FConstraintsViewportSelectionViewModel>& InViewportSelectionViewModel);
 
 private:
 
@@ -36,7 +36,7 @@ private:
 	TSharedPtr<FConstraintListItem> Item;
 
 	/** Used to select the child / parent actor in the viewport when its label is clicked. */
-	TSharedPtr<FConstraintsListViewModel> ViewModel;
+	TSharedPtr<FConstraintsViewportSelectionViewModel> ViewportSelectionViewModel;
 
 	/** Whether the hosting row is selected. */
 	TAttribute<bool> IsSelected;
