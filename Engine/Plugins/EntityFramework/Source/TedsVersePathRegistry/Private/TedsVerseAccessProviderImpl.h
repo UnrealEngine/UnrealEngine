@@ -60,14 +60,71 @@ private:
 		RowHandle FieldRow,
 		EAccessVerb Verb) const;
 
-	// Phase 1: per-field access specifier authored on the FieldRow itself. Binary -- returns
-	// Full or Hidden only. Missing access column defaults to Internal (Read/Write) or Public
-	// (Construct, via the column's default value). Write verb additionally requires FVerseIsVarTag.
+	// Phase 1: per-field access specifier for FieldRow. Binary: returns Full or Hidden only. The
+	// level is not necessarily read off FieldRow. An absent access column means the row never
+	// overrode the verb, so resolution walks the archetype chain (see FindFieldAccessSource) and
+	// only an exhausted chain falls back to Public, the declared default of all three access columns.
+	// Write verb additionally requires FVerseIsVarTag, checked on FieldRow before any resolution.
 	EAccessResult CheckFieldAccess(
 		ICoreProvider& Storage,
 		RowHandle ScopeRow,
 		RowHandle FieldRow,
 		EAccessVerb Verb) const;
+
+	/**
+	 * Where a Field row's access level for one verb comes from. At most one of these is set: Row when
+	 * some Field row in the chain overrode the verb, Object/ObjectSpecifier when no Field row did but
+	 * an archetype object's serialized specifier had a value, neither when nothing overrode the verb.
+	 *
+	 * Two sources exist because a Field row is editor-session state while the specifier on the value
+	 * object is what gets serialized. An archetype that has been touched this session has a Field row
+	 * and that row is authoritative; a cold-loaded archetype has no compatibility row and therefore
+	 * no Field row, and only its serialized specifier survives.
+	 */
+	struct FFieldAccessSource
+	{
+		// A Field row in the chain that has the verb's access column; read the level off its column.
+		RowHandle Row = UE::Editor::DataStorage::InvalidRowHandle;
+		// The archetype object whose serialized specifier supplied the level, used only when that archetype has no Field row.
+		const UObject* Object = nullptr;
+		// That archetype's full serialized specifier. Only the level (GetAccess()) is consumed today;
+		// ScopeModulePaths is retained but not yet resolved.
+		FVerseAccessSpecifier ObjectSpecifier;
+	};
+
+	/**
+	 * The source of the access level FieldRow should be judged by, for one verb.
+	 *
+	 * A Field row that has never had its access overridden has no access column for that verb at
+	 * all, so the column's presence IS the override marker. An unoverridden row therefore does not
+	 * decide its own access: the value object's archetype does, recursively. That is what makes
+	 * editing a prefab take effect on already placed instances with no propagation step to run and
+	 * no cache to invalidate.
+	 *
+	 * The walk is over archetype OBJECTS, not over Field rows, so it survives an archetype that TEDS
+	 * has never seen. At each hop the archetype's Field row wins when it has the verb's column; when
+	 * the archetype has no Field row at all the serialized specifier on the object is consulted
+	 * instead, which is the cold-load case (a level opened without ever opening its prefab asset).
+	 * An archetype whose Field row exists but has no column, or whose specifier is unset, is not an
+	 * override and the walk continues to the next archetype.
+	 *
+	 * The object step answers the Read verb only. UBaseVerseSubobject holds a single specifier and
+	 * both the seed and ApplyAccess treat it as the read specifier, so using it for write or
+	 * construct would invent an override out of a value that means something else.
+	 *
+	 * Returns a source naming FieldRow itself when FieldRow has the column, otherwise the nearest
+	 * override up the archetype chain, otherwise an unset source when nothing overrode this verb
+	 * (CheckFieldAccess then applies its Public fallback). The chain is bounded by
+	 * VersePathMaxAncestorDepth and stops on a null or self archetype, so a class-default chain
+	 * cannot spin.
+	 */
+	FFieldAccessSource FindFieldAccessSource(
+		ICoreProvider& Storage,
+		RowHandle FieldRow,
+		EAccessVerb Verb) const;
+
+	// Does Row have the Field-row access column belonging to Verb?
+	static bool HasFieldAccessColumnForVerb(const ICoreProvider& Storage, RowHandle Row, EAccessVerb Verb);
 
 	// Phase 2: access to the field's declared type. Contractually binary: Full or Hidden, NEVER
 	// Partial, and it never sets VisibleTypeRow or VisibleClass. NOT IMPLEMENTED; stub returns Full.

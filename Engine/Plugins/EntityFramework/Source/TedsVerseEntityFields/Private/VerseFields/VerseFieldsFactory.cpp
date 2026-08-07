@@ -15,8 +15,6 @@ void UVerseEntityFieldsFactory::RegisterTables(UE::Editor::DataStorage::ICorePro
 	FieldTable = DataStorage.RegisterTable(
 		{
 			FTedsDynamicFieldTag::StaticStruct(),
-			FVerseReadAccessColumn::StaticStruct(),
-			FVerseWriteAccessColumn::StaticStruct(),
 			FObjectValueMementoColumn::StaticStruct() // For reinstancing workflow before verse::entity holds data
 		},
 		FieldTableName);
