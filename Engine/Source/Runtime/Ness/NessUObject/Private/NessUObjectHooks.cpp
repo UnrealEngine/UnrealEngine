@@ -75,7 +75,13 @@ bool FLoadingHooks::SerializeImpl(UObject* Object)
 	const FObjectExport& Export = LinkerLoad->ExportMap[ExportIndex];
 	check(Export.Object == Object);
 
-	return BatchLoader.Load(Object, ExportIndex);
+	const bool bLoaded = BatchLoader.Load(Object, ExportIndex);
+	if (!bLoaded)
+	{
+		// {,,UnrealEditor-NessUObject.dll}UE::Ness::FLoadingHooks::SkippedCount
+		SkippedCount.fetch_add(1, std::memory_order_relaxed);
+	}
+	return bLoaded;
 }
 
 bool FLoadingHooks::OnSerializeProperties(FArchive& Archive, UObject* Object)
@@ -143,9 +149,10 @@ void HooksSystemInit()
 		[] (FCoreDelegates::FSeverityMessageMap& Out)
 		{
 			FString Line = FString::Printf(
-				TEXT("Ness: pkgs:%-7d objs:%-7d"),
+				TEXT("Ness: pkgs:%-7d objs:%-7d skip:%-7d"),
 				FLoadingHooks::PackageCount.load(std::memory_order_relaxed),
-				FLoadingHooks::ObjectCount.load(std::memory_order_relaxed)
+				FLoadingHooks::ObjectCount.load(std::memory_order_relaxed),
+				FLoadingHooks::SkippedCount.load(std::memory_order_relaxed)
 			);
 
 			auto Info = FCoreDelegates::EOnScreenMessageSeverity::Info;
