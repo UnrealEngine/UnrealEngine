@@ -231,6 +231,7 @@ protected:
 	bool							bUsesBindless = false;
 
 	VkPipeline						PipelineLibrary = VK_NULL_HANDLE;
+	TMap<uint32, VkPipeline>		SpecializedPipelineLibraries;
 	VkShaderEXT						ShaderObject = VK_NULL_HANDLE;
 	FGraphEventRef					AsyncCompileTask;
 
@@ -263,8 +264,10 @@ protected:
 
 	friend class FVulkanCommandListContext;
 	friend class FVulkanPipelineStateCacheManager;
+	friend class FVulkanPipelineBinaryCacheManager;
 	friend class FVulkanComputeShaderState;
 	friend class FVulkanComputePipeline;
+	friend class FVulkanGraphicsPipelineState;
 	friend class FVulkanShaderFactory;
 	friend class FVulkanShaderObjectManager;
 	friend class FVulkanGenericPlatform;

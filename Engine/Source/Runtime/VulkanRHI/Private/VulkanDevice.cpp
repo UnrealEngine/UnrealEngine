@@ -20,6 +20,7 @@
 #include "VulkanRayTracing.h"
 #include "VulkanDescriptorSets.h"
 #include "VulkanChunkedPipelineCache.h"
+#include "VulkanPipelineBinaryCache.h"
 #include "VulkanBindlessDescriptorManager.h"
 #include "VulkanShaderObjectManager.h"
 
@@ -1487,6 +1488,9 @@ void FVulkanDevice::InitGPU()
 			});
 	}
 
+	PipelineBinaryCacheManager = new FVulkanPipelineBinaryCacheManager(*this);
+	PipelineBinaryCacheManager->InitAndLoad();
+
 	PipelineStateCache = new FVulkanPipelineStateCacheManager(this);
 
 	TArray<FString> CacheFilenames = FVulkanPlatform::GetPSOCacheFilenames();
@@ -1512,6 +1516,10 @@ void FVulkanDevice::InitGPU()
 		check(RayTracingCompactionRequestHandler == nullptr);
 		RayTracingCompactionRequestHandler = new FVulkanRayTracingCompactionRequestHandler(*this);
 	}
+
+	UE_LOGF(LogVulkanRHI, Display, "Vulkan Graphic Pipeline Libraries are %s. (FastLink=%s)", 
+		SupportsGraphicPipelineLibraries() ? "ENABLED" : "DISABLED",
+		GetOptionalExtensionProperties().GraphicsPipelineLibraryProperties.graphicsPipelineLibraryFastLinking ? "TRUE" : "FALSE");
 
 	FVulkanPlatform::PostInitGPU(*this);
 }
@@ -1570,6 +1578,10 @@ void FVulkanDevice::Destroy()
 
 	delete PipelineStateCache;
 	PipelineStateCache = nullptr;
+
+	delete PipelineBinaryCacheManager;
+	PipelineBinaryCacheManager = nullptr;
+
 	StagingManager.Deinit();
 
 	DeferredDeletionQueue.Clear();

@@ -513,6 +513,11 @@ public:
 
 	VkResult CreateRayTracingPipeline(const VkRayTracingPipelineCreateInfoKHR& CreateInfo, bool bIsPartial, VkPipeline& OutPipeline);
 
+	static void FillDynamicRenderingCreateInfo(
+		const FGfxPipelineDesc::FRenderTargets& InRenderTargets,
+		VkPipelineRenderingCreateInfo& OutPipelineRenderingCreateInfo,
+		TStaticArray<VkFormat, MaxSimultaneousRenderTargets>& OutColorAttachmentFormats);
+
 private:
 	class FPipelineCache;
 
@@ -529,18 +534,7 @@ private:
 	FVulkanComputePipeline* RHICreateComputePipelineState(const FComputePipelineStateInitializer& Initializer);
 	void NotifyDeletedGraphicsPSO(FRHIGraphicsPipelineState* PSO);
 	bool CreateGfxPipelineFromEntry(FVulkanGraphicsPipelineState* PSO, FVulkanShader* Shaders[ShaderStage::NumGraphicsStages], FGraphicsPipelineStateInitializer::EPSOPrecacheCompileType PSOCompileType);
-	bool CreateGfxPipelineFromLibrary(FVulkanGraphicsPipelineState& GraphicsPipelineState, FVulkanShader* Shaders[ShaderStage::NumGraphicsStages], FGraphicsPipelineStateInitializer::EPSOPrecacheCompileType PSOCompileType);
-
-	void CreateVertexInputLibraries();
-	VkPipeline VertexInputPipelineLibraryVS = VK_NULL_HANDLE;
-	VkPipeline VertexInputPipelineLibraryMS = VK_NULL_HANDLE;
-
-	void CreateEmptyFragmentStageLibrary();
-	VkPipeline EmptyFragmentStageLibrary = VK_NULL_HANDLE;
-
-	VkPipeline FindOrCreateFragmentOutputStateLibrary(const FVulkanGraphicsPipelineState& GraphicsPipelineState);
-	TMap<uint32, VkPipeline> FragmentOutputStatePipelineLibraries;
-	FCriticalSection FragmentOutputStateCS;
+	bool CreateGfxPipelineFromLibrary(FVulkanGraphicsPipelineState& GraphicsPipelineState, FGraphicsPipelineStateInitializer::EPSOPrecacheCompileType PSOCompileType);
 
 	VkResult CreateVKPipeline(FVulkanGraphicsPipelineState* PSO, FVulkanShader* Shaders[ShaderStage::NumGraphicsStages], const VkGraphicsPipelineCreateInfo& PipelineInfo, FGraphicsPipelineStateInitializer::EPSOPrecacheCompileType PSOCompileType);
 
@@ -644,9 +638,6 @@ private:
 		void Save(FArchive& Ar);
 		bool Load(FArchive& Ar);
 	};
-
-	static constexpr uint32 MaxNumSpecializationConstants = 32;
-	TStaticArray<VkSpecializationMapEntry, MaxNumSpecializationConstants> SpecializationMapEntries;
 };
 
 struct VulkanResourceFrameCounter
@@ -776,7 +767,7 @@ public:
 
 	VkPipeline GetVulkanPipeline() const
 	{
-		return VulkanPipeline;
+		return PipelineHandle.load(std::memory_order_relaxed);
 	}
 
 	FRHIGraphicsShader* GetShader(EShaderFrequency Frequency) const override
@@ -796,6 +787,18 @@ public:
 		}
 	}
 
+	TStaticArray<FVulkanShader*,ShaderStage::NumGraphicsStages> GetShaderArray() const
+	{
+		TStaticArray<FVulkanShader*, ShaderStage::NumGraphicsStages> TempArray;
+		for (int32 ShaderIndex = 0; ShaderIndex < ShaderStage::NumGraphicsStages; ++ShaderIndex)
+		{
+			TempArray[ShaderIndex] = VulkanShaders[ShaderIndex];
+		}
+		return TempArray;
+	}
+
+	VkPipeline GetPipelineLibrary(ShaderStage::EStage Stage);
+	void SetOptimizedPipeline(VkPipeline FastLinkedPipeline, VkPipeline OptimizedPipeline);
 	void DeleteVkPipeline(bool bImmediate);
 	void GetOrCreateShaderModules(TRefCountPtr<FVulkanShaderModule>(&ShaderModulesOUT)[ShaderStage::NumGraphicsStages], FVulkanShader* const* Shaders);
 	FVulkanShader::FSpirvCode GetPatchedSpirvCode(FVulkanShader* Shader);
@@ -808,14 +811,16 @@ public:
 
 
 	bool								bHasInputAttachments = false;
-	bool								bIsRegistered;
+	bool								bIsRegistered = false;
 	bool								bUsesBindless = false;
+	uint8								MultiViewCount = 0;
+
 
 	uint64								ShaderKeys[ShaderStage::NumGraphicsStages];
 	TEnumAsByte<EPrimitiveType>			PrimitiveType;
 
 
-	VkPipeline VulkanPipeline;
+	std::atomic<VkPipeline> PipelineHandle;
 	FVulkanVertexInputStateInfo VertexInputState;
 	FVulkanLayout* Layout;
 	FVulkanDevice* Device;
@@ -830,22 +835,14 @@ public:
 	uint32 LRUFrame = UINT32_MAX;
 	uint32 PipelineCacheSize = UINT32_MAX;
 	uint64	PrecacheKey;// hash of elements relevant to the PSO cache
-	FVulkanPSOKey							VulkanKey;
+	FVulkanPSOKey VulkanKey;
 
 	VulkanResourceFrameCounter FrameCounter;
 
 #if VULKAN_PSO_CACHE_DEBUG
-	FPixelShaderRHIRef					PixelShaderRHI;
-	FVertexShaderRHIRef					VertexShaderRHI;
-	FVertexDeclarationRHIRef			VertexDeclarationRHI;
-
-#if PLATFORM_SUPPORTS_GEOMETRY_SHADERS
-	FGeometryShaderRHIRef				GeometryShaderRHI;
+	FVertexDeclarationRHIRef VertexDeclarationRHI;
+	FGraphicsPipelineStateInitializer PSOInitializer;
 #endif
-
-	FGraphicsPipelineStateInitializer		PSOInitializer;
-#endif
-
 };
 
 // Returns a structure with all input attachments pre-configured

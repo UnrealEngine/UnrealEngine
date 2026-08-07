@@ -14,9 +14,7 @@
 #include "RHICoreShader.h"
 #include "VulkanBindlessDescriptorManager.h"
 #include "VulkanShaderObjectManager.h"
-
-
-extern int32 GVulkanGraphicPipelineLibraryLinkingMode;
+#include "VulkanPipelineBinaryCache.h"
 
 
 static int32 GVulkanCompressSPIRV = 0;
@@ -55,197 +53,6 @@ static void ReadShaderOptionalData(FShaderCodeReader& ShaderCode, ShaderType* RH
 	RHIShader->Debug.ShaderName = ShaderCode.FindOptionalData(FShaderCodeName::Key);
 	UE::RHICore::SetupShaderCodeValidationData(RHIShader, ShaderCode);
 #endif
-}
-
-static VkPipeline CreatePreRasterShaderLibrary(FVulkanDevice* Device, FVulkanShader* Shader, VkShaderStageFlagBits StageFlag)
-{
-	if (StageFlag == VK_SHADER_STAGE_VERTEX_BIT)
-	{
-		INC_DWORD_STAT(STAT_VulkanNumVSLibs);
-	}
-	else if (StageFlag == VK_SHADER_STAGE_MESH_BIT_EXT)
-	{
-		INC_DWORD_STAT(STAT_VulkanNumMSLibs);
-	}
-	else
-	{
-		checkNoEntry();
-	}
-
-#if VULKAN_ENABLE_AGGRESSIVE_STATS
-	TRACE_CPUPROFILER_EVENT_SCOPE_CONDITIONAL(VulkanVSLibTime, (StageFlag == VK_SHADER_STAGE_VERTEX_BIT));
-	TRACE_CPUPROFILER_EVENT_SCOPE_CONDITIONAL(VulkanMSLibTime, (StageFlag == VK_SHADER_STAGE_MESH_BIT_EXT));
-#endif
-
-	const VkGraphicsPipelineLibraryCreateInfoEXT LibraryInfo = {
-		.sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_LIBRARY_CREATE_INFO_EXT,
-		.pNext = nullptr,
-		.flags = VK_GRAPHICS_PIPELINE_LIBRARY_PRE_RASTERIZATION_SHADERS_BIT_EXT
-	};
-
-	FVulkanShader::FSpirvCode SpirvCode = Shader->GetSpirvCode();
-	const VkShaderModuleCreateInfo ModuleCreateInfo = {
-		.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO,
-		.pNext = nullptr,
-		.flags = 0,
-		.codeSize = (size_t)SpirvCode.GetCodeSizeInBytes(),
-		.pCode = SpirvCode.GetCodeView().GetData()
-	};
-
-	ANSICHAR EntryPoint[24];
-	Shader->GetEntryPoint(EntryPoint, 24);
-	const VkPipelineShaderStageCreateInfo ShaderStageCreateInfo = {
-		.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
-		.pNext = &ModuleCreateInfo,
-		.flags = 0,
-		.stage = StageFlag,
-		.module = VK_NULL_HANDLE, // specified in pNext
-		.pName = EntryPoint,
-		.pSpecializationInfo = nullptr // :todo: create every specialization
-	};
-
-	// See table for pre-raster: https://docs.vulkan.org/guide/latest/dynamic_state_map.html
-	const VkDynamicState PreRasterDynamicStates[] = {
-		VK_DYNAMIC_STATE_DEPTH_BIAS,
-		VK_DYNAMIC_STATE_CULL_MODE, // ext1
-		VK_DYNAMIC_STATE_VIEWPORT_WITH_COUNT_EXT, // ext1
-		VK_DYNAMIC_STATE_SCISSOR_WITH_COUNT_EXT, // ext1
-		VK_DYNAMIC_STATE_DEPTH_BIAS_ENABLE,  // ext2
-		VK_DYNAMIC_STATE_POLYGON_MODE_EXT  // ext3
-	};
-
-	const VkPipelineDynamicStateCreateInfo DynamicStateCreateInfo = {
-		.sType = VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO,
-		.pNext = nullptr,
-		.flags = 0,
-		.dynamicStateCount = UE_ARRAY_COUNT(PreRasterDynamicStates),
-		.pDynamicStates = PreRasterDynamicStates
-	};
-
-	// These struct's important fields are dynamic, set the rest to the default
-	VkPipelineRasterizationStateCreateInfo RasterizerState;
-	FVulkanRasterizerState::ResetCreateInfo(RasterizerState);
-
-	const VkPipelineCreateFlags2CreateInfo Flags2CreateInfo = {
-		.sType = VK_STRUCTURE_TYPE_PIPELINE_CREATE_FLAGS_2_CREATE_INFO,
-		.pNext = &LibraryInfo,
-		.flags = VK_PIPELINE_CREATE_2_LIBRARY_BIT_KHR | 
-				 Device->GetBindlessDescriptorManager()->GetPipelineCreateFlag() |
-				 (GVulkanGraphicPipelineLibraryLinkingMode == 1 ? VK_PIPELINE_CREATE_2_RETAIN_LINK_TIME_OPTIMIZATION_INFO_BIT_EXT : 0)
-	};
-
-	VkGraphicsPipelineCreateInfo GraphicsPipelineCreateInfo;
-	ZeroVulkanStruct(GraphicsPipelineCreateInfo, VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO);
-	GraphicsPipelineCreateInfo.sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO;
-	GraphicsPipelineCreateInfo.pNext = &Flags2CreateInfo;
-	GraphicsPipelineCreateInfo.flags = 0; // using VkPipelineCreateFlags2CreateInfo
-	GraphicsPipelineCreateInfo.stageCount = 1;
-	GraphicsPipelineCreateInfo.pStages = &ShaderStageCreateInfo;
-	GraphicsPipelineCreateInfo.layout = Device->GetBindlessDescriptorManager()->GetPipelineLayout();
-	GraphicsPipelineCreateInfo.pDynamicState = &DynamicStateCreateInfo;
-	GraphicsPipelineCreateInfo.pRasterizationState = &RasterizerState;
-
-	VkPipeline PipelineLibrary = VK_NULL_HANDLE;
-	VERIFYVULKANRESULT(VulkanRHI::vkCreateGraphicsPipelines(Device->GetHandle(), VK_NULL_HANDLE, 1, &GraphicsPipelineCreateInfo, VULKAN_CPU_ALLOCATOR, &PipelineLibrary));
-	return PipelineLibrary;
-}
-
-static VkPipeline CreatePixelShaderLibrary(FVulkanDevice* Device, FVulkanShader* PixelShader)
-{
-	INC_DWORD_STAT(STAT_VulkanNumPSLibs);
-
-#if VULKAN_ENABLE_AGGRESSIVE_STATS
-	TRACE_CPUPROFILER_EVENT_SCOPE(VulkanPSLibTime);
-#endif
-
-	const VkPipelineRenderingCreateInfo RenderingCreateInfo = {
-		.sType = VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO,
-		.pNext = nullptr,
-		.viewMask = 0,  // :todo-jn: fill viewMask for multiview
-		.colorAttachmentCount = 0, // not used
-		.pColorAttachmentFormats = nullptr, // not used
-		.depthAttachmentFormat = VK_FORMAT_UNDEFINED, // not used
-		.stencilAttachmentFormat = VK_FORMAT_UNDEFINED // not used
-	};
-
-	const VkGraphicsPipelineLibraryCreateInfoEXT LibraryInfo = {
-		.sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_LIBRARY_CREATE_INFO_EXT,
-		.pNext = &RenderingCreateInfo,
-		.flags = VK_GRAPHICS_PIPELINE_LIBRARY_FRAGMENT_SHADER_BIT_EXT
-	};
-
-	FVulkanShader::FSpirvCode SpirvCode = PixelShader->GetSpirvCode();
-	const VkShaderModuleCreateInfo ModuleCreateInfo = {
-		.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO,
-		.pNext = nullptr,
-		.flags = 0,
-		.codeSize = (size_t)SpirvCode.GetCodeSizeInBytes(),
-		.pCode = SpirvCode.GetCodeView().GetData()
-	};
-
-	ANSICHAR EntryPoint[24];
-	PixelShader->GetEntryPoint(EntryPoint, 24);
-	const VkPipelineShaderStageCreateInfo ShaderStageCreateInfo = {
-		.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
-		.pNext = &ModuleCreateInfo,
-		.flags = 0,
-		.stage = VK_SHADER_STAGE_FRAGMENT_BIT,
-		.module = VK_NULL_HANDLE,  // specified in pNext chain
-		.pName = EntryPoint,
-		.pSpecializationInfo = nullptr // :todo: create every specialization
-	};
-
-	// See table for fragment shader: https://docs.vulkan.org/guide/latest/dynamic_state_map.html
-	const VkDynamicState FragmentShaderDynamicStates[] = {
-		VK_DYNAMIC_STATE_STENCIL_REFERENCE,
-		VK_DYNAMIC_STATE_DEPTH_BOUNDS,
-		VK_DYNAMIC_STATE_STENCIL_TEST_ENABLE, // ext1
-		VK_DYNAMIC_STATE_STENCIL_OP, // ext1
-		VK_DYNAMIC_STATE_DEPTH_COMPARE_OP, // ext1
-		VK_DYNAMIC_STATE_DEPTH_TEST_ENABLE, // ext1
-		VK_DYNAMIC_STATE_DEPTH_BOUNDS_TEST_ENABLE, // ext1
-		VK_DYNAMIC_STATE_DEPTH_WRITE_ENABLE, // ext1
-		VK_DYNAMIC_STATE_RASTERIZATION_SAMPLES_EXT, // ext3
-		VK_DYNAMIC_STATE_ALPHA_TO_COVERAGE_ENABLE_EXT // ext3
-	};
-
-	const VkPipelineDynamicStateCreateInfo DynamicStateCreateInfo = {
-		.sType = VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO,
-		.pNext = nullptr,
-		.flags = 0,
-		.dynamicStateCount = UE_ARRAY_COUNT(FragmentShaderDynamicStates),
-		.pDynamicStates = FragmentShaderDynamicStates
-	};
-
-	// These struct's important fields are dynamic, set the rest to the default
-	VkPipelineMultisampleStateCreateInfo MultisampleStateCreateInfo;
-	ZeroVulkanStruct(MultisampleStateCreateInfo, VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO);
-	VkPipelineDepthStencilStateCreateInfo DepthStencilStateCreateInfo;
-	ZeroVulkanStruct(DepthStencilStateCreateInfo, VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO);
-
-	const VkPipelineCreateFlags2CreateInfo Flags2CreateInfo = {
-		.sType = VK_STRUCTURE_TYPE_PIPELINE_CREATE_FLAGS_2_CREATE_INFO,
-		.pNext = &LibraryInfo,
-		.flags = VK_PIPELINE_CREATE_2_LIBRARY_BIT_KHR |
-				 Device->GetBindlessDescriptorManager()->GetPipelineCreateFlag() |
-				 (GVulkanGraphicPipelineLibraryLinkingMode == 1 ? VK_PIPELINE_CREATE_2_RETAIN_LINK_TIME_OPTIMIZATION_INFO_BIT_EXT : 0)
-	};
-
-	VkGraphicsPipelineCreateInfo GraphicsPipelineCreateInfo;
-	ZeroVulkanStruct(GraphicsPipelineCreateInfo, VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO);
-	GraphicsPipelineCreateInfo.sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO;
-	GraphicsPipelineCreateInfo.pNext = &Flags2CreateInfo;
-	GraphicsPipelineCreateInfo.flags = 0; // using VkPipelineCreateFlags2CreateInfo
-	GraphicsPipelineCreateInfo.stageCount = 1;
-	GraphicsPipelineCreateInfo.pStages = &ShaderStageCreateInfo;
-	GraphicsPipelineCreateInfo.pMultisampleState = &MultisampleStateCreateInfo;
-	GraphicsPipelineCreateInfo.pDepthStencilState = &DepthStencilStateCreateInfo;
-	GraphicsPipelineCreateInfo.layout = Device->GetBindlessDescriptorManager()->GetPipelineLayout();
-	GraphicsPipelineCreateInfo.pDynamicState = &DynamicStateCreateInfo;
-
-	VkPipeline PipelineLibrary = VK_NULL_HANDLE;
-	VERIFYVULKANRESULT(VulkanRHI::vkCreateGraphicsPipelines(Device->GetHandle(), VK_NULL_HANDLE, 1, &GraphicsPipelineCreateInfo, VULKAN_CPU_ALLOCATOR, &PipelineLibrary));
-	return PipelineLibrary;
 }
 
 template <typename ShaderType> 
@@ -296,19 +103,21 @@ ShaderType* FVulkanShaderFactory::CreateShader(TArrayView<const uint8> Code, FVu
 				{
 					Device->GetShaderObjectManager()->CreateShaderObject(*RetShader);
 				}
-				else if (Device->SupportsGraphicPipelineLibraries())
+				else if (Device->SupportsGraphicPipelineLibraries() && !RetShader->HasSpecializationConstants())
 				{
+					// :todo-jn: skipping early init for shaders with SpecializationConstants until we have all the possible permutations
+
 					if constexpr (std::is_same_v<ShaderType, FVulkanVertexShader>)
 					{
-						RetShader->PipelineLibrary = CreatePreRasterShaderLibrary(Device, RetShader, VK_SHADER_STAGE_VERTEX_BIT);
+						RetShader->PipelineLibrary = Device->GetPipelineBinaryCacheManager()->CreatePreRasterShaderLibrary(RetShader, VK_SHADER_STAGE_VERTEX_BIT, nullptr);
 					}
 					if constexpr (std::is_same_v<ShaderType, FVulkanMeshShader>)
 					{
-						RetShader->PipelineLibrary = CreatePreRasterShaderLibrary(Device, RetShader, VK_SHADER_STAGE_MESH_BIT_EXT);
+						RetShader->PipelineLibrary = Device->GetPipelineBinaryCacheManager()->CreatePreRasterShaderLibrary(RetShader, VK_SHADER_STAGE_MESH_BIT_EXT, nullptr);
 					}
 					if constexpr (std::is_same_v<ShaderType, FVulkanPixelShader>)
 					{
-						RetShader->PipelineLibrary = CreatePixelShaderLibrary(Device, RetShader);
+						RetShader->PipelineLibrary = Device->GetPipelineBinaryCacheManager()->CreatePixelShaderLibrary(RetShader, nullptr);
 					}
 				}
 			}
@@ -815,6 +624,12 @@ FVulkanShader::~FVulkanShader()
 			DEC_DWORD_STAT(STAT_VulkanNumPSLibs);
 		}
 	}
+
+	for (auto& Pair : SpecializedPipelineLibraries)
+	{
+		Device->GetDeferredDeletionQueue().EnqueueResource(FVulkanDeferredDeletionQueue::EType::Pipeline, Pair.Value);
+	}
+	SpecializedPipelineLibraries.Empty();
 }
 
 void FVulkanShader::PurgeShaderModules()

@@ -1,0 +1,152 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+/*=============================================================================
+	VulkanPipelineBinaryCache.h: VK_KHR_pipeline_binary based cache for the
+	graphics pipeline library code paths.
+=============================================================================*/
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "VulkanThirdParty.h"
+
+#include <atomic>
+
+class FVulkanDevice;
+class FVulkanGraphicsPipelineState;
+class FVulkanShader;
+
+enum class EVulkanPipelineBinaryCacheType : uint8
+{
+	// VertexInput: there are only two created on startup, not worth caching
+	PreRasterShaders,
+	FragmentShader,
+	// FragmentOutput: low counts and fast to create, will not be cached
+	OptimizedPipeline,
+	Count
+};
+
+enum class EVulkanPipelineBinaryCacheMode : uint8
+{
+	Disabled,               // Use graphics pipeline libraries without any caching
+	CacheAll,               // Cache everything: libraries and optimized pipelines
+	ShaderLibrariesOnly,    // Only cache the shader pipeline libraries
+	OptimizedPipelinesOnly, // Only caches the fully optimized pipelines
+	Count
+};
+
+// Disk backed cache of VK_KHR_pipeline_binary blobs for the graphics pipeline library paths.
+// Keeps one cache per library part plus one for link time optimized executable pipelines,
+// with per-entry LRU tracking and a single global size budget that triggers eviction.
+class FVulkanPipelineBinaryCacheManager
+{
+public:
+	FVulkanPipelineBinaryCacheManager(FVulkanDevice& InDevice);
+	~FVulkanPipelineBinaryCacheManager();
+
+	inline bool IsEnabled() const
+	{
+		return bEnabled;
+	}
+
+	// Per cache type toggle driven by r.Vulkan.PipelineBinaryCache.Mode. Files of
+	// disabled types are neither loaded nor deleted, switching modes keeps their data.
+	bool IsCacheTypeEnabled(EVulkanPipelineBinaryCacheType CacheType) const;
+
+	void InitAndLoad();
+
+	VkPipeline CreateGraphicsPipelineLibrary(EVulkanPipelineBinaryCacheType CacheType, const VkGraphicsPipelineCreateInfo& InCreateInfo, FVulkanShader* Shader);
+	VkPipeline LinkGraphicsPipeline(FVulkanGraphicsPipelineState& GraphicsPipelineState);
+
+	VkPipeline CreatePreRasterShaderLibrary(FVulkanShader* Shader, VkShaderStageFlagBits StageFlag, const VkSpecializationInfo* SpecializationInfo);
+	VkPipeline CreatePixelShaderLibrary(FVulkanShader* PixelShader, const VkSpecializationInfo* SpecializationInfo);
+
+	// Autosaves dirty caches when the autosave interval has elapsed.
+	void Tick();
+
+	// Saves all dirty caches to disk.
+	void Save();
+
+private:
+	struct FPipelineKey
+	{
+		uint32 KeySize = 0;
+		uint8 Key[VK_MAX_PIPELINE_BINARY_KEY_SIZE_KHR] = {};
+
+		FPipelineKey() = default;
+		FPipelineKey(const VkPipelineBinaryKeyKHR& InKey)
+			: KeySize(FMath::Min<uint32>(InKey.keySize, VK_MAX_PIPELINE_BINARY_KEY_SIZE_KHR))
+		{
+			FMemory::Memcpy(Key, InKey.key, KeySize);
+		}
+
+		bool operator==(const FPipelineKey& Other) const
+		{
+			return (KeySize == Other.KeySize) && (FMemory::Memcmp(Key, Other.Key, KeySize) == 0);
+		}
+
+		friend uint32 GetTypeHash(const FPipelineKey& In)
+		{
+			return FCrc::MemCrc32(In.Key, In.KeySize);
+		}
+	};
+
+	struct FBinaryBlob
+	{
+		FPipelineKey BinaryKey;
+		TArray<uint8> Data;
+	};
+
+	struct FCacheEntry
+	{
+		TArray<FBinaryBlob> Binaries;
+		std::atomic<uint64> LastUsedTicks{ 0 };
+		uint64 TotalSize = 0;
+	};
+
+	struct FCache
+	{
+		TMap<FPipelineKey, TUniquePtr<FCacheEntry>> Entries;
+		FRWLock Lock;
+		std::atomic<bool> bDirty{ false };
+	};
+
+	VkPipeline CreateFromBinaries(const FCacheEntry& Entry, VkGraphicsPipelineCreateInfo& CreateInfo, TArrayView<FVulkanShader*> ShaderRefs);
+	VkPipeline CreateAndCapture(FCache& Cache, const FPipelineKey& PipelineKey, VkGraphicsPipelineCreateInfo& CreateInfo, VkPipelineCreateFlags2CreateInfo& Flags2CreateInfo, TArrayView<FVulkanShader*> ShaderRefs);
+	VkPipeline FindPipeline(EVulkanPipelineBinaryCacheType CacheType, VkGraphicsPipelineCreateInfo& CreateInfo, const FPipelineKey& PipelineKey, TArrayView<FVulkanShader*> ShaderRefs);
+	void DispatchReplacementTask(FVulkanGraphicsPipelineState& GraphicsPipelineState, const VkPipeline FastLinkedPipeline, const FPipelineKey& PipelineKey);
+
+	// Adds a crash context to vkCreateGraphicsPipelines with shader hashes
+	VkPipeline WrappedCreateGraphicsPipelines(VkGraphicsPipelineCreateInfo& CreateInfo, TArrayView<FVulkanShader*> ShaderRefs);
+
+	FString GetCacheFilename(EVulkanPipelineBinaryCacheType CacheType) const;
+	void PruneStaleCacheFiles();
+	void LoadCacheFile(EVulkanPipelineBinaryCacheType CacheType);
+	void SaveCacheFile(EVulkanPipelineBinaryCacheType CacheType);
+	void EvictLeastRecentlyUsed();
+
+	FVulkanDevice& Device;
+	FCache Caches[(int32)EVulkanPipelineBinaryCacheType::Count];
+	std::atomic<uint64> TotalCacheSize{ 0 };
+	FPipelineKey GlobalKey;
+	FString CacheFolder;
+	double LastSaveTime = 0.0;
+	bool bEnabled = false;
+	int32 GraphicPipelineLibraryLinkingMode = 1;
+
+	FCriticalSection PipelineTaskCS;
+	FGraphEventRef LastOptimizedPipelineTask;
+
+	void CreateVertexInputLibraries();
+	VkPipeline VertexInputPipelineLibraryVS = VK_NULL_HANDLE;
+	VkPipeline VertexInputPipelineLibraryMS = VK_NULL_HANDLE;
+
+	void CreateEmptyFragmentStageLibrary();
+	VkPipeline EmptyFragmentStageLibrary = VK_NULL_HANDLE;
+
+	VkPipeline FindOrCreateFragmentOutputStateLibrary(const FVulkanGraphicsPipelineState& GraphicsPipelineState);
+	TMap<uint32, VkPipeline> FragmentOutputStatePipelineLibraries;
+	FCriticalSection FragmentOutputStateCS;
+
+	friend struct FLinkedGraphicsPipelineCreateInfo;
+};

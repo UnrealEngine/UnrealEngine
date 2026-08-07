@@ -19,6 +19,7 @@
 #include "VulkanLLM.h"
 #include "Misc/ScopeRWLock.h"
 #include "VulkanChunkedPipelineCache.h"
+#include "VulkanPipelineBinaryCache.h"
 #include "VulkanRenderTargetLayout.h"
 #include "VulkanRenderpass.h"
 #include "VulkanBindlessDescriptorManager.h"
@@ -115,7 +116,7 @@ static FAutoConsoleVariableRef GEnablePipelineCacheCompressionCvar(
 	ECVF_Default | ECVF_RenderThreadSafe
 );
 
-static bool GEnableGfxPipelineCrashContext = !PLATFORM_ANDROID;
+bool GEnableGfxPipelineCrashContext = !PLATFORM_ANDROID;
 static FAutoConsoleVariableRef GEnableGfxPipelineCrashContextCvar(
 	TEXT("r.Vulkan.EnableGfxPipelineCrashContext"),
 	GEnableGfxPipelineCrashContext,
@@ -171,17 +172,6 @@ static FAutoConsoleVariableRef GVulkanReleaseShaderModuleWhenEvictingPSOCVar(
 );
 
 
-int32 GVulkanGraphicPipelineLibraryLinkingMode = 0;
-static TAutoConsoleVariable<int32> GVulkanGraphicPipelineLibraryLinkingModeCvar(
-	TEXT("r.Vulkan.GraphicPipelineLibraryLinkingMode"),
-	0,
-	TEXT("0 to disable link time optimization (faster on CPU, slower on GPU).\n")
-	TEXT("1 to enable link time optimization (slower on CPU, faster on GPU).\n")
-);  // :todo-jn: Add "2": create unoptimized pipeline on first draw, but replace it eventually with optimized pipeline.
-
-
-
-
 template <typename TRHIType, typename TVulkanType>
 static inline FShaderHash GetShaderHash(TRHIType* RHIShader)
 {
@@ -216,6 +206,24 @@ static inline FShaderHash GetShaderHashForStage(const FGraphicsPipelineStateInit
 	FShaderHash Dummy;
 	return Dummy;
 }
+
+static constexpr uint32 GMaxNumSpecializationConstants = 32;
+static constexpr TStaticArray<VkSpecializationMapEntry, GMaxNumSpecializationConstants> GetSpecializationMapEntries()
+{
+	constexpr uint32 SpecializationConstantSize = sizeof(uint32);
+	TStaticArray<VkSpecializationMapEntry, GMaxNumSpecializationConstants> SpecializationMapEntries;
+	for (uint32 MapEntryIndex = 0; MapEntryIndex < GMaxNumSpecializationConstants; ++MapEntryIndex)
+	{
+		SpecializationMapEntries[MapEntryIndex] = {
+			.constantID = MapEntryIndex,
+			.offset = MapEntryIndex * SpecializationConstantSize,
+			.size = SpecializationConstantSize
+		};
+	}
+	return SpecializationMapEntries;
+}
+static const TStaticArray<VkSpecializationMapEntry, GMaxNumSpecializationConstants> GSpecializationMapEntries = GetSpecializationMapEntries();
+
 
 FVulkanPipeline::FVulkanPipeline(FVulkanDevice* InDevice)
 	: Device(InDevice)
@@ -296,6 +304,78 @@ void FVulkanGraphicsPipelineState::PurgeShaderModules(FVulkanShader*const* Shade
 	}
 }
 
+static FCriticalSection CreateLibraryCS;  // Single lock causes barely any contention with our current levels of spec const support
+VkPipeline FVulkanGraphicsPipelineState::GetPipelineLibrary(ShaderStage::EStage Stage)
+{
+	if (FVulkanShader* Shader = VulkanShaders[Stage])
+	{
+		const FSpecializationContainerType& SpecConstValues = SpecializationConstants[Stage];
+		const uint32 NumSpecConsts = SpecConstValues.Num();
+		if (NumSpecConsts > 0)
+		{
+			checkf(NumSpecConsts <= GMaxNumSpecializationConstants, TEXT("Too many specialization constants, need to increase MaxNumSpecializationConstants."));
+			const VkSpecializationInfo SpecializationInfo = {
+				.mapEntryCount = NumSpecConsts,
+				.pMapEntries = GSpecializationMapEntries.GetData(),
+				.dataSize = SpecConstValues.NumBytes(),
+				.pData = SpecConstValues.GetData()
+			};
+
+			const uint32 SpecConstHash = GetArrayHash(SpecConstValues.GetData(), SpecConstValues.Num());
+
+			// Pipelines with spec consts are created late for now
+			{
+				FScopeLock Lock(&CreateLibraryCS);
+				if (VkPipeline* PipelineLibrary = Shader->SpecializedPipelineLibraries.Find(SpecConstHash))
+				{
+					return *PipelineLibrary;
+				}
+			}
+
+			FVulkanPipelineBinaryCacheManager* Mgr = Device->GetPipelineBinaryCacheManager();
+
+			VkPipeline NewPipelineLibrary = VK_NULL_HANDLE;
+			switch (Stage)
+			{
+			case ShaderStage::Vertex:
+				NewPipelineLibrary = Mgr->CreatePreRasterShaderLibrary(Shader, VK_SHADER_STAGE_VERTEX_BIT, NumSpecConsts ? &SpecializationInfo : nullptr);
+				break;
+
+			case ShaderStage::Mesh:
+				NewPipelineLibrary = Mgr->CreatePreRasterShaderLibrary(Shader, VK_SHADER_STAGE_MESH_BIT_EXT, NumSpecConsts ? &SpecializationInfo : nullptr);
+				break;
+
+			case ShaderStage::Pixel:
+				NewPipelineLibrary = Mgr->CreatePixelShaderLibrary(Shader, NumSpecConsts ? &SpecializationInfo : nullptr);
+				break;
+
+			default:
+				checkNoEntry();
+			}
+
+			{
+				FScopeLock Lock(&CreateLibraryCS);
+				if (VkPipeline* ExistingPipelineLibrary = Shader->SpecializedPipelineLibraries.Find(SpecConstHash))
+				{
+					VulkanRHI::vkDestroyPipeline(Device->GetHandle(), NewPipelineLibrary, VULKAN_CPU_ALLOCATOR);
+					return *ExistingPipelineLibrary;
+				}
+				else
+				{
+					Shader->SpecializedPipelineLibraries.Add(SpecConstHash, NewPipelineLibrary);
+					return NewPipelineLibrary;
+				}
+			}
+		}
+		else
+		{
+			return Shader->PipelineLibrary;
+		}
+	}
+	return VK_NULL_HANDLE;
+}
+
+
 FVulkanPipelineStateCacheManager::FVulkanPipelineStateCacheManager(FVulkanDevice* InDevice)
 	: Device(InDevice)
 	, bEvictImmediately(false)
@@ -303,22 +383,6 @@ FVulkanPipelineStateCacheManager::FVulkanPipelineStateCacheManager(FVulkanDevice
 {
 	bUseLRU = (int32)CVarEnableLRU.GetValueOnAnyThread() != 0;
 	LRUUsedPipelineMax = CVarLRUPipelineCapacity.GetValueOnAnyThread();
-
-	if (InDevice->SupportsGraphicPipelineLibraries())
-	{
-		CreateVertexInputLibraries();
-		CreateEmptyFragmentStageLibrary();
-	}
-
-	constexpr uint32 SpecializationConstantSize = sizeof(uint32);
-	for (uint32 MapEntryIndex = 0; MapEntryIndex < MaxNumSpecializationConstants; ++MapEntryIndex)
-	{
-		SpecializationMapEntries[MapEntryIndex] = {
-			.constantID = MapEntryIndex,
-			.offset = MapEntryIndex * SpecializationConstantSize,
-			.size = SpecializationConstantSize
-		};
-	}
 }
 
 
@@ -334,28 +398,6 @@ FVulkanPipelineStateCacheManager::~FVulkanPipelineStateCacheManager()
 		FShaderPipelineCache::GetPrecompilationCompleteDelegate().Remove(OnShaderPipelineCachePrecompilationCompleteDelegate);
 	}
 	DestroyCache();
-
-
-	if (VertexInputPipelineLibraryVS)
-	{
-		VulkanRHI::vkDestroyPipeline(Device->GetHandle(), VertexInputPipelineLibraryVS, VULKAN_CPU_ALLOCATOR);
-		VertexInputPipelineLibraryVS = VK_NULL_HANDLE;
-	}
-	if (VertexInputPipelineLibraryMS)
-	{
-		VulkanRHI::vkDestroyPipeline(Device->GetHandle(), VertexInputPipelineLibraryMS, VULKAN_CPU_ALLOCATOR);
-		VertexInputPipelineLibraryMS = VK_NULL_HANDLE;
-	}
-	if (EmptyFragmentStageLibrary)
-	{
-		VulkanRHI::vkDestroyPipeline(Device->GetHandle(), EmptyFragmentStageLibrary, VULKAN_CPU_ALLOCATOR);
-		EmptyFragmentStageLibrary = VK_NULL_HANDLE;
-	}
-	for (auto& Pair : FragmentOutputStatePipelineLibraries)
-	{
-		VulkanRHI::vkDestroyPipeline(Device->GetHandle(), Pair.Value, VULKAN_CPU_ALLOCATOR);
-	}
-	FragmentOutputStatePipelineLibraries.Empty();
 
 	// Only destroy layouts when quitting
 	for (auto& Pair : LayoutMap)
@@ -1469,178 +1511,7 @@ static TArray<VkDynamicState> FillDynamicStates(const FVulkanDevice& Device, con
 	return DynamicStates;
 }
 
-
-void FVulkanPipelineStateCacheManager::CreateVertexInputLibraries()
-{
-	INC_DWORD_STAT(STAT_VulkanNumVertexInputLibs);
-#if VULKAN_ENABLE_AGGRESSIVE_STATS
-	TRACE_CPUPROFILER_EVENT_SCOPE(VulkanVertexInputLibTime);
-#endif
-
-	VkGraphicsPipelineLibraryCreateInfoEXT LibraryInfo;
-	ZeroVulkanStruct(LibraryInfo, VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_LIBRARY_CREATE_INFO_EXT);
-	LibraryInfo.flags = VK_GRAPHICS_PIPELINE_LIBRARY_VERTEX_INPUT_INTERFACE_BIT_EXT;
-
-	// Set default values for unused states
-	VkPipelineVertexInputStateCreateInfo VertexInputStateCreateInfo;
-	ZeroVulkanStruct(VertexInputStateCreateInfo, VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO);
-	VkPipelineInputAssemblyStateCreateInfo InputAssemblyStateCreateInfo;
-	ZeroVulkanStruct(InputAssemblyStateCreateInfo, VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO);
-
-	// See table for vertex input: https://docs.vulkan.org/guide/latest/dynamic_state_map.html
-	const VkDynamicState VertexInputDynamicStates[] = {
-		VK_DYNAMIC_STATE_PRIMITIVE_TOPOLOGY,
-		VK_DYNAMIC_STATE_VERTEX_INPUT_EXT
-	};
-
-	VkPipelineDynamicStateCreateInfo DynamicStateCreateInfo;
-	ZeroVulkanStruct(DynamicStateCreateInfo, VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO);
-	DynamicStateCreateInfo.dynamicStateCount = UE_ARRAY_COUNT(VertexInputDynamicStates);
-	DynamicStateCreateInfo.pDynamicStates = VertexInputDynamicStates;
-
-	const VkPipelineCreateFlags2CreateInfo Flags2CreateInfo = {
-		.sType = VK_STRUCTURE_TYPE_PIPELINE_CREATE_FLAGS_2_CREATE_INFO,
-		.pNext = &LibraryInfo,
-		.flags = VK_PIPELINE_CREATE_2_LIBRARY_BIT_KHR |
-				 Device->GetBindlessDescriptorManager()->GetPipelineCreateFlag() |
-				 (GVulkanGraphicPipelineLibraryLinkingMode == 1 ? VK_PIPELINE_CREATE_2_RETAIN_LINK_TIME_OPTIMIZATION_INFO_BIT_EXT : 0ull)
-	};
-
-	VkGraphicsPipelineCreateInfo GraphicsPipelineCreateInfo;
-	ZeroVulkanStruct(GraphicsPipelineCreateInfo, VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO);
-	GraphicsPipelineCreateInfo.sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO;
-	GraphicsPipelineCreateInfo.pNext = &Flags2CreateInfo;
-	GraphicsPipelineCreateInfo.flags = 0; // using VkPipelineCreateFlags2CreateInfo
-	GraphicsPipelineCreateInfo.layout = Device->GetBindlessDescriptorManager()->GetPipelineLayout();
-	GraphicsPipelineCreateInfo.pVertexInputState = &VertexInputStateCreateInfo;
-	GraphicsPipelineCreateInfo.pInputAssemblyState = &InputAssemblyStateCreateInfo;
-	GraphicsPipelineCreateInfo.pDynamicState = &DynamicStateCreateInfo;
-
-	VERIFYVULKANRESULT(VulkanRHI::vkCreateGraphicsPipelines(Device->GetHandle(), VK_NULL_HANDLE, 1, &GraphicsPipelineCreateInfo, VULKAN_CPU_ALLOCATOR, &VertexInputPipelineLibraryVS));
-
-	if (Device->GetOptionalExtensions().HasEXTMeshShader)
-	{
-		// Mesh shader is the same, but without the dynamic states (no topology, no vertex input)
-		DynamicStateCreateInfo.dynamicStateCount = 0;
-		DynamicStateCreateInfo.pDynamicStates = nullptr;
-
-		VERIFYVULKANRESULT(VulkanRHI::vkCreateGraphicsPipelines(Device->GetHandle(), VK_NULL_HANDLE, 1, &GraphicsPipelineCreateInfo, VULKAN_CPU_ALLOCATOR, &VertexInputPipelineLibraryMS));
-	}
-}
-
-void FVulkanPipelineStateCacheManager::CreateEmptyFragmentStageLibrary()
-{
-	INC_DWORD_STAT(STAT_VulkanNumPSLibs);
-#if VULKAN_ENABLE_AGGRESSIVE_STATS
-	TRACE_CPUPROFILER_EVENT_SCOPE(VulkanPSLibTime);
-#endif
-
-	VkGraphicsPipelineLibraryCreateInfoEXT LibraryInfo;
-	ZeroVulkanStruct(LibraryInfo, VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_LIBRARY_CREATE_INFO_EXT);
-	LibraryInfo.flags = VK_GRAPHICS_PIPELINE_LIBRARY_FRAGMENT_SHADER_BIT_EXT;
-
-	VkPipelineRenderingCreateInfo RenderingCreateInfo;
-	ZeroVulkanStruct(RenderingCreateInfo, VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO);
-	RenderingCreateInfo.viewMask = 0;  // :todo-jn: fill viewMask for multiview
-	LibraryInfo.pNext = &RenderingCreateInfo;
-
-	// See table for fragment shader: https://docs.vulkan.org/guide/latest/dynamic_state_map.html
-	const VkDynamicState FragmentShaderDynamicStates[] = {
-		VK_DYNAMIC_STATE_STENCIL_REFERENCE,
-		VK_DYNAMIC_STATE_DEPTH_BOUNDS,
-		VK_DYNAMIC_STATE_STENCIL_TEST_ENABLE, // ext1
-		VK_DYNAMIC_STATE_STENCIL_OP, // ext1
-		VK_DYNAMIC_STATE_DEPTH_COMPARE_OP, // ext1
-		VK_DYNAMIC_STATE_DEPTH_TEST_ENABLE, // ext1
-		VK_DYNAMIC_STATE_DEPTH_BOUNDS_TEST_ENABLE, // ext1
-		VK_DYNAMIC_STATE_DEPTH_WRITE_ENABLE, // ext1
-		VK_DYNAMIC_STATE_RASTERIZATION_SAMPLES_EXT, // ext3
-		VK_DYNAMIC_STATE_ALPHA_TO_COVERAGE_ENABLE_EXT // ext3
-	};
-
-	VkPipelineDynamicStateCreateInfo DynamicStateCreateInfo;
-	ZeroVulkanStruct(DynamicStateCreateInfo, VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO);
-	DynamicStateCreateInfo.dynamicStateCount = UE_ARRAY_COUNT(FragmentShaderDynamicStates);
-	DynamicStateCreateInfo.pDynamicStates = FragmentShaderDynamicStates;
-
-	// These struct's important fields are dynamic, set the rest to the default
-	VkPipelineMultisampleStateCreateInfo MultisampleStateCreateInfo;
-	ZeroVulkanStruct(MultisampleStateCreateInfo, VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO);
-	VkPipelineDepthStencilStateCreateInfo DepthStencilStateCreateInfo;
-	ZeroVulkanStruct(DepthStencilStateCreateInfo, VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO);
-
-	const VkPipelineCreateFlags2CreateInfo Flags2CreateInfo = {
-		.sType = VK_STRUCTURE_TYPE_PIPELINE_CREATE_FLAGS_2_CREATE_INFO,
-		.pNext = &LibraryInfo,
-		.flags = VK_PIPELINE_CREATE_2_LIBRARY_BIT_KHR | 
-				 Device->GetBindlessDescriptorManager()->GetPipelineCreateFlag() |
-				 (GVulkanGraphicPipelineLibraryLinkingMode == 1 ? VK_PIPELINE_CREATE_2_RETAIN_LINK_TIME_OPTIMIZATION_INFO_BIT_EXT : 0ull)
-	};
-
-	VkGraphicsPipelineCreateInfo GraphicsPipelineCreateInfo;
-	ZeroVulkanStruct(GraphicsPipelineCreateInfo, VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO);
-	GraphicsPipelineCreateInfo.sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO;
-	GraphicsPipelineCreateInfo.pNext = &Flags2CreateInfo;
-	GraphicsPipelineCreateInfo.flags = 0; // using VkPipelineCreateFlags2CreateInfo
-	GraphicsPipelineCreateInfo.pMultisampleState = &MultisampleStateCreateInfo;
-	GraphicsPipelineCreateInfo.pDepthStencilState = &DepthStencilStateCreateInfo;
-	GraphicsPipelineCreateInfo.layout = Device->GetBindlessDescriptorManager()->GetPipelineLayout();
-	GraphicsPipelineCreateInfo.pDynamicState = &DynamicStateCreateInfo;
-
-	// Add the NullPS for platforms that don't allow a null pixel stage
-	VkShaderModuleCreateInfo ModuleCreateInfo;
-	VkPipelineShaderStageCreateInfo ShaderStageCreateInfo;
-	TArrayView<uint32> SpirvCode;
-	ANSICHAR EntryPoint[24];
-	VkShaderDescriptorSetAndBindingMappingInfoEXT BindingMappingInfo;
-	if (!FVulkanPlatform::SupportsNullPixelShader())
-	{
-		ZeroVulkanStruct(ModuleCreateInfo, VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO);
-		ZeroVulkanStruct(ShaderStageCreateInfo, VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO);
-
-		FVulkanPixelShader* PixelShader = ResourceCast(TShaderMapRef<FNULLPS>(GetGlobalShaderMap(GMaxRHIShaderPlatform)).GetPixelShader());
-
-		SpirvCode = PixelShader->GetSpirvCode().GetCodeView();
-		PixelShader->GetEntryPoint(EntryPoint, 24);
-
-		ModuleCreateInfo = {
-			.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO,
-			.pNext = nullptr,
-			.flags = 0,
-			.codeSize = SpirvCode.Num() * sizeof(uint32),
-			.pCode = SpirvCode.GetData()
-		};
-
-		ShaderStageCreateInfo = {
-			.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
-			.pNext = &ModuleCreateInfo,
-			.flags = 0,
-			.stage = VK_SHADER_STAGE_FRAGMENT_BIT,
-			.module = VK_NULL_HANDLE,
-			.pName = EntryPoint,
-			.pSpecializationInfo = nullptr // :todo:
-		};
-
-		GraphicsPipelineCreateInfo.pStages = &ShaderStageCreateInfo;
-
-		if (Device->GetBindlessDescriptorManager()->UseDescriptorHeaps())
-		{
-			TConstArrayView<VkDescriptorSetAndBindingMappingEXT> BindingMappings = Device->GetBindlessDescriptorManager()->GetBindingMappings(SF_Pixel, false);
-			BindingMappingInfo = {
-				.sType = VK_STRUCTURE_TYPE_SHADER_DESCRIPTOR_SET_AND_BINDING_MAPPING_INFO_EXT,
-				.pNext = nullptr,
-				.mappingCount = (uint32)BindingMappings.Num(),
-				.pMappings = BindingMappings.GetData()
-			};
-
-			AddToPNext(ShaderStageCreateInfo, BindingMappingInfo);
-		}
-	}
-
-	VERIFYVULKANRESULT(VulkanRHI::vkCreateGraphicsPipelines(Device->GetHandle(), VK_NULL_HANDLE, 1, &GraphicsPipelineCreateInfo, VULKAN_CPU_ALLOCATOR, &EmptyFragmentStageLibrary));
-}
-
-void FillDynamicRenderingCreateInfo(
+void FVulkanPipelineStateCacheManager::FillDynamicRenderingCreateInfo(
 	const FGfxPipelineDesc::FRenderTargets& InRenderTargets, 
 	VkPipelineRenderingCreateInfo& OutPipelineRenderingCreateInfo,
 	TStaticArray<VkFormat, MaxSimultaneousRenderTargets>& OutColorAttachmentFormats)
@@ -1672,87 +1543,10 @@ void FillDynamicRenderingCreateInfo(
 	}
 }
 
-VkPipeline FVulkanPipelineStateCacheManager::FindOrCreateFragmentOutputStateLibrary(const FVulkanGraphicsPipelineState& GraphicsPipelineState)
-{
-	TStaticArray<VkFormat, MaxSimultaneousRenderTargets> ColorAttachmentFormats;
-	VkPipelineRenderingCreateInfo PipelineRenderingCreateInfo;
-	ZeroVulkanStruct(PipelineRenderingCreateInfo, VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO);
-	FillDynamicRenderingCreateInfo(GraphicsPipelineState.Desc.RenderTargets, PipelineRenderingCreateInfo, ColorAttachmentFormats);
-
-	uint32 LibraryCRC = FCrc::MemCrc32(PipelineRenderingCreateInfo.pColorAttachmentFormats, PipelineRenderingCreateInfo.colorAttachmentCount * sizeof(VkFormat));
-	LibraryCRC = FCrc::MemCrc32(&PipelineRenderingCreateInfo.depthAttachmentFormat, sizeof(VkFormat), LibraryCRC);
-	LibraryCRC = FCrc::MemCrc32(&PipelineRenderingCreateInfo.stencilAttachmentFormat, sizeof(VkFormat), LibraryCRC);
-
-	FScopeLock Lock(&FragmentOutputStateCS);
-	if (VkPipeline* ExistingPipelineLibrary = FragmentOutputStatePipelineLibraries.Find(LibraryCRC))
-	{
-		return *ExistingPipelineLibrary;
-	}
-
-	INC_DWORD_STAT(STAT_VulkanNumFragOutputStateLibs);
-#if VULKAN_ENABLE_AGGRESSIVE_STATS
-	TRACE_CPUPROFILER_EVENT_SCOPE(VulkanFragOutputStateLibTime);
-#endif
-
-	VkGraphicsPipelineLibraryCreateInfoEXT LibraryInfo;
-	ZeroVulkanStruct(LibraryInfo, VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_LIBRARY_CREATE_INFO_EXT);
-	LibraryInfo.flags = VK_GRAPHICS_PIPELINE_LIBRARY_FRAGMENT_OUTPUT_INTERFACE_BIT_EXT;
-	LibraryInfo.pNext = &PipelineRenderingCreateInfo;
-
-	// Set default values for unused states
-	VkPipelineColorBlendStateCreateInfo ColorBlendStateCreateInfo;
-	ZeroVulkanStruct(ColorBlendStateCreateInfo, VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO);
-	ColorBlendStateCreateInfo.blendConstants[0] = 1.0f;
-	ColorBlendStateCreateInfo.blendConstants[1] = 1.0f;
-	ColorBlendStateCreateInfo.blendConstants[2] = 1.0f;
-	ColorBlendStateCreateInfo.blendConstants[3] = 1.0f;
-
-	VkPipelineMultisampleStateCreateInfo MultisampleStateCreateInfo;
-	ZeroVulkanStruct(MultisampleStateCreateInfo, VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO);
-
-	// See table for fragment output state: https://docs.vulkan.org/guide/latest/dynamic_state_map.html
-	const VkDynamicState FragmentOutputStateDynamicStates[] = {
-		VK_DYNAMIC_STATE_RASTERIZATION_SAMPLES_EXT,
-		VK_DYNAMIC_STATE_ALPHA_TO_COVERAGE_ENABLE_EXT,
-		VK_DYNAMIC_STATE_COLOR_BLEND_ENABLE_EXT,
-		VK_DYNAMIC_STATE_COLOR_WRITE_MASK_EXT,
-		VK_DYNAMIC_STATE_COLOR_BLEND_EQUATION_EXT
-	};
-
-	VkPipelineDynamicStateCreateInfo DynamicStateCreateInfo;
-	ZeroVulkanStruct(DynamicStateCreateInfo, VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO);
-	DynamicStateCreateInfo.dynamicStateCount = UE_ARRAY_COUNT(FragmentOutputStateDynamicStates);
-	DynamicStateCreateInfo.pDynamicStates = FragmentOutputStateDynamicStates;
-
-	const VkPipelineCreateFlags2CreateInfo Flags2CreateInfo = {
-		.sType = VK_STRUCTURE_TYPE_PIPELINE_CREATE_FLAGS_2_CREATE_INFO,
-		.pNext = &LibraryInfo,
-		.flags = VK_PIPELINE_CREATE_2_LIBRARY_BIT_KHR | 
-				 Device->GetBindlessDescriptorManager()->GetPipelineCreateFlag() |
-				 (GVulkanGraphicPipelineLibraryLinkingMode == 1 ? VK_PIPELINE_CREATE_2_RETAIN_LINK_TIME_OPTIMIZATION_INFO_BIT_EXT : 0ull)
-	};
-
-	VkGraphicsPipelineCreateInfo GraphicsPipelineCreateInfo;
-	ZeroVulkanStruct(GraphicsPipelineCreateInfo, VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO);
-	GraphicsPipelineCreateInfo.sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO;
-	GraphicsPipelineCreateInfo.pNext = &Flags2CreateInfo;
-	GraphicsPipelineCreateInfo.flags = 0; // using VkPipelineCreateFlags2CreateInfo
-	GraphicsPipelineCreateInfo.layout = Device->GetBindlessDescriptorManager()->GetPipelineLayout();
-	GraphicsPipelineCreateInfo.pColorBlendState = &ColorBlendStateCreateInfo;
-	GraphicsPipelineCreateInfo.pMultisampleState = &MultisampleStateCreateInfo;
-	GraphicsPipelineCreateInfo.pDynamicState = &DynamicStateCreateInfo;
-
-	VkPipeline FragmentOutputStatePipelineLibrary = VK_NULL_HANDLE;
-	VERIFYVULKANRESULT(VulkanRHI::vkCreateGraphicsPipelines(Device->GetHandle(), VK_NULL_HANDLE, 1, &GraphicsPipelineCreateInfo, VULKAN_CPU_ALLOCATOR, &FragmentOutputStatePipelineLibrary));
-	FragmentOutputStatePipelineLibraries.Add(LibraryCRC, FragmentOutputStatePipelineLibrary);
-	return FragmentOutputStatePipelineLibrary;
-}
-
-
-bool FVulkanPipelineStateCacheManager::CreateGfxPipelineFromLibrary(FVulkanGraphicsPipelineState& GraphicsPipelineState, FVulkanShader* Shaders[ShaderStage::NumGraphicsStages], FGraphicsPipelineStateInitializer::EPSOPrecacheCompileType PSOCompileType)
+bool FVulkanPipelineStateCacheManager::CreateGfxPipelineFromLibrary(FVulkanGraphicsPipelineState& GraphicsPipelineState, FGraphicsPipelineStateInitializer::EPSOPrecacheCompileType PSOCompileType)
 {
 	// Only tackle the most common case for now, use regular pipelines for the rest
-	if (Shaders[ShaderStage::Task] || Shaders[ShaderStage::Geometry])
+	if (GraphicsPipelineState.VulkanShaders[ShaderStage::Task] || GraphicsPipelineState.VulkanShaders[ShaderStage::Geometry] || (GraphicsPipelineState.MultiViewCount > 0))
 	{
 		return false;
 	}
@@ -1761,39 +1555,8 @@ bool FVulkanPipelineStateCacheManager::CreateGfxPipelineFromLibrary(FVulkanGraph
 	TRACE_CPUPROFILER_EVENT_SCOPE(VulkanLibPSOCompileTime);
 #endif
 
-	FVulkanShader* VertexShader = Shaders[ShaderStage::Vertex];
-	FVulkanShader* PixelShader = Shaders[ShaderStage::Pixel];
-	FVulkanShader* MeshShader = Shaders[ShaderStage::Mesh];
-
-	TStaticArray<VkPipeline, 4> Libraries;
-	Libraries[0] = MeshShader ? VertexInputPipelineLibraryMS : VertexInputPipelineLibraryVS;
-	Libraries[1] = MeshShader ? MeshShader->PipelineLibrary : VertexShader->PipelineLibrary;
-	Libraries[2] = PixelShader ? PixelShader->PipelineLibrary : EmptyFragmentStageLibrary;
-	Libraries[3] = FindOrCreateFragmentOutputStateLibrary(GraphicsPipelineState);
-
-	const VkPipelineLibraryCreateInfoKHR LibraryCreateInfo = {
-		.sType = VK_STRUCTURE_TYPE_PIPELINE_LIBRARY_CREATE_INFO_KHR,
-		.pNext = nullptr,
-		.libraryCount = Libraries.Num(),
-		.pLibraries = Libraries.GetData()
-	};
-
-	const VkPipelineCreateFlags2CreateInfo Flags2CreateInfo = {
-		.sType = VK_STRUCTURE_TYPE_PIPELINE_CREATE_FLAGS_2_CREATE_INFO,
-		.pNext = &LibraryCreateInfo,
-		.flags = Device->GetBindlessDescriptorManager()->GetPipelineCreateFlag() |
-				 (GVulkanGraphicPipelineLibraryLinkingMode == 1 ? VK_PIPELINE_CREATE_2_LINK_TIME_OPTIMIZATION_BIT_EXT : 0)
-	};
-
-	VkGraphicsPipelineCreateInfo ExecutablePipelineCreateInfo;
-	ZeroVulkanStruct(ExecutablePipelineCreateInfo, VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO);
-	ExecutablePipelineCreateInfo.pNext = &Flags2CreateInfo;
-	ExecutablePipelineCreateInfo.flags = 0;  // using VkPipelineCreateFlags2CreateInfo
-	ExecutablePipelineCreateInfo.layout = Device->GetBindlessDescriptorManager()->GetPipelineLayout();
-
-	const VkResult Result = VulkanRHI::vkCreateGraphicsPipelines(Device->GetHandle(), nullptr, 1, &ExecutablePipelineCreateInfo, VULKAN_CPU_ALLOCATOR, &GraphicsPipelineState.VulkanPipeline);
-	VERIFYVULKANRESULT(Result);
-	return (Result == VK_SUCCESS);
+	GraphicsPipelineState.PipelineHandle = Device->GetPipelineBinaryCacheManager()->LinkGraphicsPipeline(GraphicsPipelineState);
+	return true;
 }
 
 bool FVulkanPipelineStateCacheManager::CreateGfxPipelineFromEntry(FVulkanGraphicsPipelineState* PSO, FVulkanShader* Shaders[ShaderStage::NumGraphicsStages], FGraphicsPipelineStateInitializer::EPSOPrecacheCompileType PSOCompileType)
@@ -1805,7 +1568,7 @@ bool FVulkanPipelineStateCacheManager::CreateGfxPipelineFromEntry(FVulkanGraphic
 	}
 
 	// See if it can be created from a pipeline library first
-	if (Device->SupportsGraphicPipelineLibraries() && CreateGfxPipelineFromLibrary(*PSO, Shaders, PSOCompileType))
+	if (Device->SupportsGraphicPipelineLibraries() && CreateGfxPipelineFromLibrary(*PSO, PSOCompileType))
 	{
 		INC_DWORD_STAT(STAT_VulkanLibPSOCompileCount);
 		return true;
@@ -1816,7 +1579,6 @@ bool FVulkanPipelineStateCacheManager::CreateGfxPipelineFromEntry(FVulkanGraphic
 	TRACE_CPUPROFILER_EVENT_SCOPE(VulkanRegPSOCompileTime);
 #endif
 
-	VkPipeline* Pipeline = &PSO->VulkanPipeline;
 	const FGfxPipelineDesc* GfxEntry = &PSO->Desc;
 	if (Shaders[ShaderStage::Pixel] == nullptr && !FVulkanPlatform::SupportsNullPixelShader())
 	{
@@ -1916,12 +1678,12 @@ bool FVulkanPipelineStateCacheManager::CreateGfxPipelineFromEntry(FVulkanGraphic
 		}
 
 		const uint32 NumSpecConsts = PSO->SpecializationConstants[ShaderStage].Num();
-		checkf(NumSpecConsts < MaxNumSpecializationConstants, TEXT("Exceeded maximum number of specialization constants!  Raise FVulkanPipelineStateCacheManager::MaxNumSpecializationConstants."));
+		checkf(NumSpecConsts < GMaxNumSpecializationConstants, TEXT("Exceeded maximum number of specialization constants!  Raise GMaxNumSpecializationConstants."));
 		if (NumSpecConsts)
 		{
 			SpecializationInfo[ShaderStage] = {
 				.mapEntryCount = NumSpecConsts,
-				.pMapEntries = SpecializationMapEntries.GetData(),
+				.pMapEntries = GSpecializationMapEntries.GetData(),
 				.dataSize = PSO->SpecializationConstants[ShaderStage].NumBytes(),
 				.pData = PSO->SpecializationConstants[ShaderStage].GetData()
 			};
@@ -2173,7 +1935,7 @@ VkResult FVulkanPipelineStateCacheManager::CreateVKPipeline(FVulkanGraphicsPipel
 				VkPipelineCache& PipelineCache = Params.DestPipelineCache;
 				FVulkanChunkedPipelineCacheManager::EPSOOperation PSOOperation = Params.PSOOperation;
 				
-				check(PSO->VulkanPipeline == 0);
+				check(PSO->GetVulkanPipeline() == VK_NULL_HANDLE);
 				check(PSOOperation == FVulkanChunkedPipelineCacheManager::EPSOOperation::CreateAndStorePSO || PSOOperation == FVulkanChunkedPipelineCacheManager::EPSOOperation::CreateIfPresent);
 				VkResult Result = VK_ERROR_UNKNOWN;
 
@@ -2186,7 +1948,10 @@ VkResult FVulkanPipelineStateCacheManager::CreateVKPipeline(FVulkanGraphicsPipel
 						FRWScopeLock Lock(Params.DestPipelineCacheLock, SLT_ReadOnly);
 						VkGraphicsPipelineCreateInfo TestPipelineInfo = PipelineInfo;
 						TestPipelineInfo.flags |= VK_PIPELINE_CREATE_FAIL_ON_PIPELINE_COMPILE_REQUIRED_BIT_EXT;
-						Result = VulkanRHI::vkCreateGraphicsPipelines(Device->GetHandle(), PipelineCache, 1, &TestPipelineInfo, VULKAN_CPU_ALLOCATOR, &PSO->VulkanPipeline);
+
+						VkPipeline PipelineHandle = VK_NULL_HANDLE;
+						Result = VulkanRHI::vkCreateGraphicsPipelines(Device->GetHandle(), PipelineCache, 1, &TestPipelineInfo, VULKAN_CPU_ALLOCATOR, &PipelineHandle);
+						PSO->PipelineHandle = PipelineHandle;
 					}
 					else
 					{
@@ -2209,13 +1974,13 @@ VkResult FVulkanPipelineStateCacheManager::CreateVKPipeline(FVulkanGraphicsPipel
 				{
 					QUICK_SCOPE_CYCLE_COUNTER(STAT_Vulkan_RHICreateGraphicsPipelineState_vkCreate);
 					FRWScopeLock Lock(Params.DestPipelineCacheLock, SLT_ReadOnly);
-					Result = VulkanRHI::vkCreateGraphicsPipelines(Device->GetHandle(), PipelineCache, 1, &PipelineInfo, VULKAN_CPU_ALLOCATOR, &PSO->VulkanPipeline);
+					VkPipeline PipelineHandle = VK_NULL_HANDLE;
+					Result = VulkanRHI::vkCreateGraphicsPipelines(Device->GetHandle(), PipelineCache, 1, &PipelineInfo, VULKAN_CPU_ALLOCATOR, &PipelineHandle);
+					PSO->PipelineHandle = PipelineHandle;
 				}
 				return Result;
 			}));
 	}
-
-	VkPipeline* Pipeline = &PSO->VulkanPipeline;
 
 	FPipelineCache& Cache = bIsPrecompileJob ? CurrentPrecompilingPSOCache : GlobalPSOCache;
 
@@ -2260,7 +2025,7 @@ VkResult FVulkanPipelineStateCacheManager::CreateVKPipeline(FVulkanGraphicsPipel
 
 		if (ensure(LocalPipelineCache != VK_NULL_HANDLE))
 		{
-			Pipeline[0] = VK_NULL_HANDLE;
+			PSO->PipelineHandle = VK_NULL_HANDLE;
 			Result = VK_SUCCESS;
 
 			// enable bValidateServicePSO to compare PSOService result against engine's result.
@@ -2289,6 +2054,7 @@ VkResult FVulkanPipelineStateCacheManager::CreateVKPipeline(FVulkanGraphicsPipel
 	// The precompile code above can set Result to success on Android platforms.
 	if(Result != VK_SUCCESS)  //-V547
 	{
+		VkPipeline PipelineHandle = VK_NULL_HANDLE;
 		if (bWantPSOSize)
 		{
 			QUICK_SCOPE_CYCLE_COUNTER(STAT_VulkanPSOCreationTimeLRU);
@@ -2298,7 +2064,7 @@ VkResult FVulkanPipelineStateCacheManager::CreateVKPipeline(FVulkanGraphicsPipel
 			VkPipelineCacheCreateInfo PipelineCacheInfo;
 			ZeroVulkanStruct(PipelineCacheInfo, VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO);
 			VERIFYVULKANRESULT(VulkanRHI::vkCreatePipelineCache(Device->GetHandle(), &PipelineCacheInfo, VULKAN_CPU_ALLOCATOR, &LocalPipelineCache));
-			Result = VulkanRHI::vkCreateGraphicsPipelines(Device->GetHandle(), LocalPipelineCache, 1, &PipelineInfo, VULKAN_CPU_ALLOCATOR, Pipeline);
+			Result = VulkanRHI::vkCreateGraphicsPipelines(Device->GetHandle(), LocalPipelineCache, 1, &PipelineInfo, VULKAN_CPU_ALLOCATOR, &PipelineHandle);
 			if (bValidateServicePSO)
 			{
 				size_t Diff = 0;
@@ -2313,8 +2079,9 @@ VkResult FVulkanPipelineStateCacheManager::CreateVKPipeline(FVulkanGraphicsPipel
 		{
 			SCOPE_CYCLE_COUNTER(STAT_VulkanPSOVulkanCreationTime);
 			FScopedPipelineCache PipelineCacheShared = Cache.Get(EPipelineCacheAccess::Shared);
-			Result = VulkanRHI::vkCreateGraphicsPipelines(Device->GetHandle(), PipelineCacheShared.Get(), 1, &PipelineInfo, VULKAN_CPU_ALLOCATOR, Pipeline);
+			Result = VulkanRHI::vkCreateGraphicsPipelines(Device->GetHandle(), PipelineCacheShared.Get(), 1, &PipelineInfo, VULKAN_CPU_ALLOCATOR, &PipelineHandle);
 		}
+		PSO->PipelineHandle = PipelineHandle;
 	}
 
 	if (LocalPipelineCache != VK_NULL_HANDLE)
@@ -2699,9 +2466,9 @@ void FVulkanPipelineStateCacheManager::CreateGfxEntry(const FGraphicsPipelineSta
 
 
 FVulkanGraphicsPipelineState::FVulkanGraphicsPipelineState(FVulkanDevice* InDevice, const FGraphicsPipelineStateInitializer& PSOInitializer_, const FGfxPipelineDesc& InDesc, FVulkanPSOKey* VulkanKey)
-	: bIsRegistered(false)
+	: MultiViewCount(PSOInitializer_.MultiViewCount)
 	, PrimitiveType(PSOInitializer_.PrimitiveType)
-	, VulkanPipeline(0)
+	, PipelineHandle(VK_NULL_HANDLE)
 	, Device(InDevice)
 	, Desc(InDesc)
 	, VulkanKey(VulkanKey->CopyDeep())
@@ -2742,16 +2509,10 @@ FVulkanGraphicsPipelineState::FVulkanGraphicsPipelineState(FVulkanDevice* InDevi
 	bUsesBindless = (BindlessShaderCount != 0);
 
 #if VULKAN_PSO_CACHE_DEBUG
-	PixelShaderRHI = PSOInitializer_.BoundShaderState.PixelShaderRHI;
-	VertexShaderRHI = PSOInitializer_.BoundShaderState.VertexShaderRHI;
 	VertexDeclarationRHI = PSOInitializer_.BoundShaderState.VertexDeclarationRHI;
-
-#if PLATFORM_SUPPORTS_GEOMETRY_SHADERS
-	GeometryShaderRHI = PSOInitializer_.BoundShaderState.GeometryShaderRHI;
-#endif
-
 	PSOInitializer = PSOInitializer_;
 #endif
+
 	INC_DWORD_STAT(STAT_VulkanNumGraphicsPSOs);
 	INC_DWORD_STAT_BY(STAT_VulkanPSOKeyMemory, this->VulkanKey.GetDataRef().Num());
 }
@@ -2828,22 +2589,22 @@ FGraphicsPipelineStateRHIRef FVulkanPipelineStateCacheManager::RHICreateGraphics
 	{
 		FGraphEventRef InitializingEvent;
 
-		{
-			SCOPE_CYCLE_COUNTER(STAT_VulkanPSOLookupTime);
-			FScopeLock Lock(&GraphicsPSOLockedCS);
+	{
+		SCOPE_CYCLE_COUNTER(STAT_VulkanPSOLookupTime);
+		FScopeLock Lock(&GraphicsPSOLockedCS);
 
 			FVulkanGraphicsPipelineState** PSO = GraphicsPSOLockedMap.Find(Key);
-			if (PSO)
+			if(PSO)
 			{
 				check(*PSO);
 				if (!(*PSO)->InitializingEvent.IsValid() || (*PSO)->InitializingEvent->IsComplete())
 				{
-					if (!bIsPrecache)
-					{
-						LRUTouch(*PSO);
-					}
-					return *PSO;
+				if(!bIsPrecache)
+				{
+					LRUTouch(*PSO);
 				}
+				return *PSO;
+			}
 
 				InitializingEvent = (*PSO)->InitializingEvent;
 			}
@@ -2855,8 +2616,8 @@ FGraphicsPipelineStateRHIRef FVulkanPipelineStateCacheManager::RHICreateGraphics
 
 				// A new entry needs to be created, exit the loop (skip the wait)
 				break;
-			}
 		}
+	}
 
 		// Entry is still being initialized by another thread; wait and re-examine.
 		InitializingEvent->Wait();
@@ -2914,7 +2675,7 @@ FGraphicsPipelineStateRHIRef FVulkanPipelineStateCacheManager::RHICreateGraphics
 			
 				QUICK_SCOPE_CYCLE_COUNTER(STAT_Vulkan_RHICreateGraphicsPipelineState_CREATE_PART0);
 
-				if (!CreateGfxPipelineFromEntry(NewPSO, VulkanShaders, Initializer.GetPSOPrecacheCompileType()))
+				if(!CreateGfxPipelineFromEntry(NewPSO, VulkanShaders, Initializer.GetPSOPrecacheCompileType()))
 				{
 					FScopeLock Lock(&GraphicsPSOLockedCS);
 					GraphicsPSOLockedMap.Remove(NewPSO->VulkanKey);
@@ -2929,6 +2690,7 @@ FGraphicsPipelineStateRHIRef FVulkanPipelineStateCacheManager::RHICreateGraphics
 
 					return nullptr;
 				}
+
 				// Recover if we failed to create the pipeline.
 				double EndTime = FPlatformTime::Seconds();
 				double Delta = EndTime - BeginTime;
@@ -2939,32 +2701,32 @@ FGraphicsPipelineStateRHIRef FVulkanPipelineStateCacheManager::RHICreateGraphics
 			}
 
 			// Release anyone waiting on completion, and drop the event for future lookups
-			FScopeLock Lock(&GraphicsPSOLockedCS);
+			FScopeLock Lock(&GraphicsPSOLockedCS); 
 			NewPSO->InitializingEvent->DispatchSubsequents();
 			NewPSO->InitializingEvent = nullptr;
 
 			if (bUseLRU && NewPSO->GetVulkanPipeline() != VK_NULL_HANDLE)
-			{
-				QUICK_SCOPE_CYCLE_COUNTER(STAT_Vulkan_RHICreateGraphicsPipelineState_LRU_PSOLock);
-				// we add only created pipelines to the LRU
-				FScopeLock LockRU(&LRUCS);
-				NewPSO->bIsRegistered = true;
-				LRUTrim(NewPSO->PipelineCacheSize);
-				LRUAdd(NewPSO);
-				if (bIsPrecache)
 				{
-					// immediately evict precache PSOs from the LRU.
-					// precache PSOs can saturate the LRU. precache PSOs can end up being trimmed/evicted in the same frame which LRUTrim does not expect.
-					// This means we are LRU-ing rendered PSOs only.
-					LRURemove(NewPSO);
+					QUICK_SCOPE_CYCLE_COUNTER(STAT_Vulkan_RHICreateGraphicsPipelineState_LRU_PSOLock);
+					// we add only created pipelines to the LRU
+					FScopeLock LockRU(&LRUCS);
+					NewPSO->bIsRegistered = true;
+					LRUTrim(NewPSO->PipelineCacheSize);
+					LRUAdd(NewPSO);
+					if(bIsPrecache)
+					{
+						// immediately evict precache PSOs from the LRU.
+						// precache PSOs can saturate the LRU. precache PSOs can end up being trimmed/evicted in the same frame which LRUTrim does not expect.
+						// This means we are LRU-ing rendered PSOs only.
+						LRURemove(NewPSO);
+					}
+				}
+				else
+				{
+					NewPSO->bIsRegistered = true;
 				}
 			}
-			else
-			{
-				NewPSO->bIsRegistered = true;
-			}
 		}
-	}
 	return NewPSO;
 }
 
@@ -3083,10 +2845,10 @@ FVulkanComputePipeline* FVulkanPipelineStateCacheManager::CreateComputePipeline(
 	VkSpecializationInfo SpecializationInfo;
 	if (SpecializationConstants.Num())
 	{
-		checkf(SpecializationConstants.Num() < MaxNumSpecializationConstants, TEXT("Exceeded maximum number of specialization constants!  Raise FVulkanPipelineStateCacheManager::MaxNumSpecializationConstants."));
+		checkf(SpecializationConstants.Num() < GMaxNumSpecializationConstants, TEXT("Exceeded maximum number of specialization constants!  Raise GMaxNumSpecializationConstants."));
 		SpecializationInfo = {
 			.mapEntryCount = (uint32)SpecializationConstants.Num(),
-			.pMapEntries = SpecializationMapEntries.GetData(),
+			.pMapEntries = GSpecializationMapEntries.GetData(),
 			.dataSize = SpecializationConstants.NumBytes(),
 			.pData = SpecializationConstants.GetData()
 		};
@@ -3304,6 +3066,8 @@ void FVulkanPipelineStateCacheManager::TickLRU()
 		FVulkanChunkedPipelineCacheManager::Get().Tick();
 	}
 
+	Device->GetPipelineBinaryCacheManager()->Tick();
+
 	if (!bUseLRU || GVulkanPSOLRUEvictAfterUnusedFrames == 0)
 	{
 		return;
@@ -3476,20 +3240,36 @@ void FVulkanPipelineStateCacheManager::LRUTouch(FVulkanGraphicsPipelineState* PS
 
 void FVulkanGraphicsPipelineState::DeleteVkPipeline(bool bImmediate)
 {
-	if (VulkanPipeline != VK_NULL_HANDLE)
+	VkPipeline CurrentPipeline = PipelineHandle.exchange(VK_NULL_HANDLE);
+	if (CurrentPipeline != VK_NULL_HANDLE)
 	{
 		if (bImmediate)
 		{
-			VulkanRHI::vkDestroyPipeline(Device->GetHandle(), VulkanPipeline, VULKAN_CPU_ALLOCATOR);
+			VulkanRHI::vkDestroyPipeline(Device->GetHandle(), CurrentPipeline, VULKAN_CPU_ALLOCATOR);
 		}
 		else
 		{
-			Device->GetDeferredDeletionQueue().EnqueueResource(FVulkanDeferredDeletionQueue::EType::Pipeline, VulkanPipeline);
+			Device->GetDeferredDeletionQueue().EnqueueResource(FVulkanDeferredDeletionQueue::EType::Pipeline, CurrentPipeline);
 		}
-		VulkanPipeline = VK_NULL_HANDLE;
 	}
 
 	Device->PipelineStateCache->LRUCheckNotInside(this);
+}
+
+void FVulkanGraphicsPipelineState::SetOptimizedPipeline(VkPipeline FastLinkedPipeline, VkPipeline OptimizedPipeline)
+{
+	// Only swap if the fast linked pipeline is still installed: eviction or replacement means
+	// the optimized pipeline is only kept as binaries in the cache.
+	VkPipeline ExpectedPipeline = FastLinkedPipeline;
+	if (PipelineHandle.compare_exchange_strong(ExpectedPipeline, OptimizedPipeline))
+	{
+		INC_DWORD_STAT(STAT_VulkanNumPSOs);
+		Device->GetDeferredDeletionQueue().EnqueueResource(FVulkanDeferredDeletionQueue::EType::Pipeline, FastLinkedPipeline);
+	}
+	else
+	{
+		VulkanRHI::vkDestroyPipeline(Device->GetHandle(), OptimizedPipeline, VULKAN_CPU_ALLOCATOR);
+	}
 }
 
 void FVulkanGraphicsPipelineState::Bind(FVulkanCommandBuffer& CommandBuffer)
@@ -3500,7 +3280,7 @@ void FVulkanGraphicsPipelineState::Bind(FVulkanCommandBuffer& CommandBuffer)
 	}
 	else
 	{
-		CommandBuffer.BindPipeline(VK_PIPELINE_BIND_POINT_GRAPHICS, VulkanPipeline, UsesBindless());
+		CommandBuffer.BindPipeline(VK_PIPELINE_BIND_POINT_GRAPHICS, GetVulkanPipeline(), UsesBindless());
 	}
 }
 
@@ -3557,7 +3337,7 @@ void FVulkanPipelineStateCacheManager::LRURemove(FVulkanGraphicsPipelineState* P
 		{
 	        for (int ShaderStageIndex = 0; ShaderStageIndex < ShaderStage::NumGraphicsStages; ShaderStageIndex++)
 	        {
-				if (PSO->VulkanShaders[ShaderStageIndex] != nullptr)
+				if (PSO->VulkanShaders[ShaderStageIndex].IsValid())
 				{
 					PSO->VulkanShaders[ShaderStageIndex]->PurgeShaderModules();
 				}

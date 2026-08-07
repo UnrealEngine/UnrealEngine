@@ -32,6 +32,7 @@
 #include "VulkanExtensions.h"
 #include "VulkanRayTracing.h"
 #include "VulkanChunkedPipelineCache.h"
+#include "VulkanPipelineBinaryCache.h"
 #include "VulkanBindlessDescriptorManager.h"
 #if PLATFORM_ANDROID
 #include "Android/AndroidPlatformMisc.h"
@@ -1172,6 +1173,8 @@ void FVulkanDynamicRHI::InitInstance()
 		UE_LOGF(LogVulkanRHI, Log, "Integrated GPU (iGPU): %s", GRHIDeviceIsIntegrated ? "true" : "false");
 #endif
 
+		UE_LOGF(LogVulkanRHI, Log, "Dynamic Rendering is %s.", Device->GetOptionalExtensions().HasKHRDynamicRendering ? "ENABLED" : "DISABLED");
+
 		InitializeSubmissionPipe();
 
 		FRenderResource::InitPreRHIResources();
@@ -1830,6 +1833,8 @@ void FVulkanDynamicRHI::SavePipelineCache()
 	FString CacheFile = VulkanRHI::GetPipelineCacheFilename();
 
 	GVulkanRHI->Device->PipelineStateCache->Save(CacheFile);
+
+	GVulkanRHI->Device->GetPipelineBinaryCacheManager()->Save();
 }
 
 void FVulkanDynamicRHI::RebuildPipelineCache()

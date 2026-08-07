@@ -2244,6 +2244,7 @@ public:
 };
 
 // ***** VK_KHR_pipeline_binary
+extern int32 GVulkanPipelineBinaryCacheMode;
 class FVulkanKHRPipelineBinaryExtension : public FVulkanDeviceExtension
 {
 public:
@@ -2251,6 +2252,7 @@ public:
 	FVulkanKHRPipelineBinaryExtension(FVulkanDevice* InDevice)
 		: FVulkanDeviceExtension(InDevice, VK_KHR_PIPELINE_BINARY_EXTENSION_NAME, VULKAN_EXTENSION_ENABLED)
 	{
+		bEnabledInCode = bEnabledInCode && (GVulkanPipelineBinaryCacheMode != 0);
 	}
 
 	virtual void PrePhysicalDeviceFeatures(VkPhysicalDeviceFeatures2KHR& PhysicalDeviceFeatures2) override final
@@ -2262,7 +2264,6 @@ public:
 	virtual void PostPhysicalDeviceFeatures(FOptionalVulkanDeviceExtensions& ExtensionFlags) override final
 	{
 		bRequirementsPassed = (PipelineBinaryFeatures.pipelineBinaries == VK_TRUE);
-		ExtensionFlags.HasKHRPipelineBinary = bRequirementsPassed;
 	}
 
 	virtual void PrePhysicalDeviceProperties(VkPhysicalDeviceProperties2KHR& PhysicalDeviceProperties2) override final
@@ -2275,15 +2276,39 @@ public:
 		}
 	}
 
+	virtual void PostPhysicalDeviceProperties(FOptionalVulkanDeviceExtensions& ExtensionFlags) override final
+	{
+		const VkPhysicalDevicePipelineBinaryPropertiesKHR& PipelineBinaryProperties = GetDeviceExtensionProperties().PipelineBinaryProperties;
+		bRequirementsPassed = bRequirementsPassed && 
+			(PipelineBinaryProperties.pipelineBinaryPrefersInternalCache == VK_FALSE) &&
+			(PipelineBinaryProperties.pipelineBinaryInternalCacheControl == VK_TRUE);
+		if (bRequirementsPassed)
+		{
+			ExtensionFlags.HasKHRPipelineBinary = bRequirementsPassed;
+		}
+	}
+
 	virtual void PreCreateDevice(VkDeviceCreateInfo& DeviceCreateInfo) override final
 	{
 		if (bRequirementsPassed)
 		{
 			AddToPNext(DeviceCreateInfo, PipelineBinaryFeatures);
+
+			// The pipeline binary cache stores the binaries itself, don't duplicate them in the driver's internal cache
+			if (Device->SupportsGraphicPipelineLibraries())
+			{
+				InternalCacheControl = {
+					.sType = VK_STRUCTURE_TYPE_DEVICE_PIPELINE_BINARY_INTERNAL_CACHE_CONTROL_KHR,
+					.pNext = nullptr,
+					.disableInternalCache = VK_TRUE
+				};
+				AddToPNext(DeviceCreateInfo, InternalCacheControl);
+			}
 		}
 	}
 
 	VkPhysicalDevicePipelineBinaryFeaturesKHR PipelineBinaryFeatures;
+	VkDevicePipelineBinaryInternalCacheControlKHR InternalCacheControl;
 };
 
 // ***** VK_EXT_mutable_descriptor_type
@@ -3020,7 +3045,6 @@ FVulkanDeviceExtensionArray FVulkanDeviceExtension::GetUESupportedDeviceExtensio
 	ADD_CUSTOM_EXTENSION(FVulkanEXTMeshShaderExtension);
 	ADD_CUSTOM_EXTENSION(FVulkanEXTImageCompressionControlExtension);
 	ADD_CUSTOM_EXTENSION(FVulkanEXTGraphicsPipelineLibraryExtension);
-	ADD_CUSTOM_EXTENSION(FVulkanKHRPipelineBinaryExtension);
 	ADD_CUSTOM_EXTENSION(FVulkanEXTMutableDescriptorTypeExtension);
 	ADD_CUSTOM_EXTENSION(FVulkanKHRDynamicRenderingExtension);			// must be kept BEFORE DynamicRenderingLocalRead!
 	ADD_CUSTOM_EXTENSION(FVulkanKHRDynamicRenderingLocalReadExtension);	// must be kept AFTER DynamicRendering!
@@ -3035,6 +3059,7 @@ FVulkanDeviceExtensionArray FVulkanDeviceExtension::GetUESupportedDeviceExtensio
 	ADD_CUSTOM_EXTENSION(FVulkanEXTRobustness2Extension);
 	ADD_CUSTOM_EXTENSION(FVulkanKHRShaderUntypedPointersExtension);
 	ADD_CUSTOM_EXTENSION(FVulkanEXTDescriptorHeapExtension);
+	ADD_CUSTOM_EXTENSION(FVulkanKHRPipelineBinaryExtension);  // must be placed AFTER all the requirements for GraphicsPiplineLibraries (see FVulkanDevice::SupportsGraphicPipelineLibraries)
 
 	// Needed for Raytracing
 	ADD_CUSTOM_EXTENSION(FVulkanKHRBufferDeviceAddressExtension);
