@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "DynamicWindProvider.h"
+#include "DynamicWindTracksHUD.h"
 #include "DynamicWindData.h"
 #include "DynamicWindSkeletalData.h"
 #include "DynamicWindLog.h"
@@ -16,6 +17,7 @@
 #include "RenderGraphBuilder.h"
 #include "RenderGraphResources.h"
 #include "RenderGraphUtils.h"
+#include "Engine/SkinnedAsset.h"
 #include "Rendering/SkeletalMeshRenderData.h"
 #include "RenderingThread.h"
 #include "RenderUtils.h"
@@ -266,6 +268,26 @@ TAutoConsoleVariable<bool> CVarDynamicWindDebugBodyUseAggregate(
 	GDynamicWindPhysicsCVarChanged,
 	ECVF_RenderThreadSafe);
 #endif
+
+TAutoConsoleVariable<float> CVarDynamicWindMaxSettlingTime(
+	TEXT("DynamicWind.MaxSettlingTime"),
+	6.0f,
+	TEXT("Ceiling (s) on the settling time the solver will use, matching the authored ClampMax. Bounds ")
+	TEXT("both unclamped Default.*SettlingTime cvars and the inflation SettlingTimeRampExponent applies to ")
+	TEXT("long chains, whose ramp multiplier is below 1."),
+	GDynamicWindPhysicsCVarChanged,
+	ECVF_RenderThreadSafe);
+
+TAutoConsoleVariable<float> CVarDynamicWindSettlingTimeRampExponent(
+	TEXT("DynamicWind.SettlingTimeRampExponent"),
+	0.2f,
+	TEXT("Exponent on the length frequency multiplier before it divides settling time. Damping ratio is ")
+	TEXT("3/(2*pi*f*SettlingTime), so raising f alone leaves more visible oscillations (f*SettlingTime of ")
+	TEXT("them). At 1 the settle tracks the ramp and the oscillation count holds; at 0 the multiplier ")
+	TEXT("becomes 1 and settling time is untouched, which is the earlier behaviour. Skipped where a group ")
+	TEXT("authors both settling endpoints."),
+	GDynamicWindPhysicsCVarChanged,
+	ECVF_RenderThreadSafe);
 
 TAutoConsoleVariable<float> CVarDynamicWindBranchLengthReference(
 	TEXT("DynamicWind.Branch.LengthReference"),
@@ -947,6 +969,94 @@ void FDynamicWindTransformProvider::ProcessPendingOverrideRemovals()
 	}
 }
 
+void FDynamicWindTransformProvider::PublishTracksSnapshot()
+{
+#if UE_ENABLE_DEBUG_DRAWING
+	check(IsInRenderingThread());
+
+	if (!DynamicWindTracksHUD::IsEnabled())
+	{
+		return;
+	}
+
+	FDynamicWindTracksSnapshot Snapshot;
+	Snapshot.Capacity = uint32(State.SlotPoolAllocator.GetMaxSize());
+	Snapshot.BoneStateUsed      = uint32(BoneStateAllocator.GetSparselyAllocatedSize());
+	Snapshot.BoneStateWatermark = uint32(BoneStateAllocator.GetMaxSize());
+	Snapshot.BoneStateBytesPerElement =
+		uint32(sizeof(FDynamicWindBendState) + sizeof(FDynamicWindWorldState));
+
+	for (const TPair<FAssetKey, FAssetEntry>& Pair : AssetLookup)
+	{
+		Snapshot.BoneStateCardinal += Pair.Value.CardinalStateCount;
+
+		if (Pair.Value.CardinalStateBase != ~uint32(0) && Pair.Value.CardinalStateCount > 0u)
+		{
+			Snapshot.BoneStateSpans.Add({ Pair.Value.CardinalStateBase, Pair.Value.CardinalStateCount, true });
+		}
+	}
+
+	Snapshot.Rows.Reserve(State.AssetStateEntries.Num());
+
+	for (const FState::FAssetStateEntry& Entry : State.AssetStateEntries)
+	{
+		FDynamicWindTracksAssetRow& Row = Snapshot.Rows.AddDefaulted_GetRef();
+		Row.AssetName    = Entry.DebugAssetName;
+		Row.AssetId      = Entry.AssetKey.AssetUniqueId;
+		Row.Committed    = Entry.Info.NumCommittedSlots;
+		Row.MinCommitted = Entry.MinCommittedSlots;
+		Row.Peak         = Entry.HighWater;
+		Row.Unmet        = Entry.DemandUnmet;
+
+		constexpr uint64 BytesPerElement = sizeof(FDynamicWindBendState) + sizeof(FDynamicWindWorldState);
+		uint64 Elements = 0;
+		for (const FState::FBoneStateChunk& Chunk : Entry.BoneStateChunks)
+		{
+			Elements += Chunk.NumElements;
+			if (Chunk.NumElements > 0u)
+			{
+				Snapshot.BoneStateSpans.Add({ Chunk.BoneStateOffset, Chunk.NumElements, false });
+			}
+		}
+		Row.BoneStateBytes = Elements * BytesPerElement;
+
+		Snapshot.TotalCommitted += Row.Committed;
+		Snapshot.TotalUnmet     += Row.Unmet;
+	}
+
+	Snapshot.BoneStateSpans.Sort([](const FDynamicWindTracksSpan& A, const FDynamicWindTracksSpan& B)
+		{ return A.Offset < B.Offset; });
+
+	{
+		uint32 Cursor = 0;
+		auto AccountFreeRun = [&Snapshot](uint32 RunSize)
+		{
+			if (RunSize > 0u)
+			{
+				++Snapshot.BoneStateFreeRunCount;
+				Snapshot.BoneStateLargestFreeRun = FMath::Max(Snapshot.BoneStateLargestFreeRun, RunSize);
+			}
+		};
+
+		for (const FDynamicWindTracksSpan& Span : Snapshot.BoneStateSpans)
+		{
+			if (Span.Offset > Cursor)
+			{
+				AccountFreeRun(Span.Offset - Cursor);
+			}
+			Cursor = FMath::Max(Cursor, Span.Offset + Span.Size);
+		}
+
+		if (Snapshot.BoneStateWatermark > Cursor)
+		{
+			AccountFreeRun(Snapshot.BoneStateWatermark - Cursor);
+		}
+	}
+
+	DynamicWindTracksHUD::Publish(MoveTemp(Snapshot));
+#endif
+}
+
 void FDynamicWindTransformProvider::PerAssetDemandDrainReadbacks()
 {
 	while (!PendingDemandReadbacks.IsEmpty() && PendingDemandReadbacks[0].Readback->IsReady())
@@ -1258,6 +1368,12 @@ void FDynamicWindTransformProvider::RegisterProxy(
 		Entry.Generation        = ++State.NextGeneration;
 		Entry.MinCommittedSlots = ActiveInstances.Min;
 		Entry.BatchKey          = ExtensionProxy->GetBatchKey();
+#if UE_ENABLE_DEBUG_DRAWING
+		if (const USkinnedAsset* NamedAsset = ExtensionProxy->GetSkinnedAsset())
+		{
+			Entry.DebugAssetName = NamedAsset->GetFName();
+		}
+#endif
 
 		UserData->AssetEntryIndex = State.AssetStateEntries.Add(Entry);
 		State.AssetKeyToIndex.Add(AssetKey, UserData->AssetEntryIndex);
@@ -1348,7 +1464,13 @@ void FDynamicWindTransformProvider::WriteBoneDataForSkeleton(
 
 		const FDynamicWindMeshBoneData& MeshBone = Data->MeshBoneData[BoneIndex];
 
-		float TargetFreqHz = Params.Frequency;
+		const FDynamicWindBonePhysicsParameters ParamsAtBase =
+			Data->ResolveBonePhysicsParameters(int32(BoneIndex), 0.0f);
+		const FDynamicWindBonePhysicsParameters ParamsAtTip =
+			Data->ResolveBonePhysicsParameters(int32(BoneIndex), 1.0f);
+
+		float TargetFreqHz  = Params.Frequency;
+		float SettlingScale = 1.0f;
 		if (!Params.bFrequencyAuthored && Params.LengthFrequencyVariation > 0.0f)
 		{
 			const float ReferenceLength = bIsTrunkBone
@@ -1367,10 +1489,8 @@ void FDynamicWindTransformProvider::WriteBoneDataForSkeleton(
 
 			// Clamping the multiplier rather than each bone keeps the authored base-to-tip ratio; the window
 			// widens past an authored value so the bound restrains only the gradient.
-			const float FreqAtBase = Data->ResolveBonePhysicsParameters(int32(BoneIndex), 0.0f).Frequency;
-			const float FreqAtTip  = Data->ResolveBonePhysicsParameters(int32(BoneIndex), 1.0f).Frequency;
-			const float FreqLo = FMath::Max(FMath::Min(FreqAtBase, FreqAtTip), 1.0e-4f);
-			const float FreqHi = FMath::Max(FMath::Max(FreqAtBase, FreqAtTip), 1.0e-4f);
+			const float FreqLo = FMath::Max(FMath::Min(ParamsAtBase.Frequency, ParamsAtTip.Frequency), 1.0e-4f);
+			const float FreqHi = FMath::Max(FMath::Max(ParamsAtBase.Frequency, ParamsAtTip.Frequency), 1.0e-4f);
 
 			const float MinMultiplier = FMath::Min(MinFreqHz, FreqLo) / FreqLo;
 			const float MaxMultiplier = FMath::Max(MaxFreqHz, FreqHi) / FreqHi;
@@ -1380,10 +1500,41 @@ void FDynamicWindTransformProvider::WriteBoneDataForSkeleton(
 			}
 
 			TargetFreqHz *= Multiplier;
+
+			// Shortening the settle by the factor the frequency rose holds f*SettlingTime, and so the
+			// damping ratio, fixed along the ramp. Authored endpoints are taken as given instead.
+			if (!Params.bSettlingTimeAuthored)
+			{
+				const float RampExponent = FMath::Clamp(
+					CVarDynamicWindSettlingTimeRampExponent.GetValueOnAnyThread(), 0.0f, 1.0f);
+				SettlingScale = 1.0f / FMath::Max(FMath::Pow(Multiplier, RampExponent), 1.0e-4f);
+			}
 		}
+
+		// Bound the scale by the endpoints, so the whole ramp shifts together and the authored base-to-tip
+		// ratio survives. Clamping each bone's seconds would pin an over-long ramp flat against the ceiling.
+		{
+			const float MinSettlingTime = 0.1f;
+			const float MaxSettlingTime = FMath::Max(
+				CVarDynamicWindMaxSettlingTime.GetValueOnAnyThread(), MinSettlingTime);
+
+			const float SettleLo = FMath::Max(
+				FMath::Min(ParamsAtBase.SettlingTime, ParamsAtTip.SettlingTime), 1.0e-4f);
+			const float SettleHi = FMath::Max(
+				FMath::Max(ParamsAtBase.SettlingTime, ParamsAtTip.SettlingTime), 1.0e-4f);
+
+			const float MinScale = FMath::Min(MinSettlingTime, SettleLo) / SettleLo;
+			const float MaxScale = FMath::Max(MaxSettlingTime, SettleHi) / SettleHi;
+			if (MinScale <= MaxScale)
+			{
+				SettlingScale = FMath::Clamp(SettlingScale, MinScale, MaxScale);
+			}
+		}
+
+		const float SettlingTime = Params.SettlingTime * SettlingScale;
 		
-		float Damping = (Params.SettlingTime > 1e-3f && TargetFreqHz > 1e-3f)
-			? (3.0f / (2.0f * UE_PI * TargetFreqHz * Params.SettlingTime))
+		float Damping = (SettlingTime > 1e-3f && TargetFreqHz > 1e-3f)
+			? (3.0f / (2.0f * UE_PI * TargetFreqHz * SettlingTime))
 			: 0.5f;
 
 		const float MinDampingRatio = 0.005f;
@@ -1995,6 +2146,7 @@ void FDynamicWindTransformProvider::ProvideTransforms(FSkinningTransformProvider
 	DYNAMICWIND_STATS_DRAIN(StatsState);
 
 	PerAssetDemandDrainReadbacks();
+	PublishTracksSnapshot();
 	ProcessPendingOverrideRemovals();
 
 	// ============================================================

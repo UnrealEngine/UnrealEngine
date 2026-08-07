@@ -281,6 +281,7 @@ FDynamicWindBonePhysicsParameters UDynamicWindSkeletalData::ResolveBonePhysicsPa
 	Out.Frequency    = FMath::Lerp(BaseFrequency,    TipFrequency,    CurveT);
 	Out.bFrequencyAuthored = Overrides && Overrides->bOverrideBaseFrequency && Overrides->bOverrideTipFrequency;
 	Out.SettlingTime = FMath::Lerp(BaseSettlingTime, TipSettlingTime, CurveT);
+	Out.bSettlingTimeAuthored = Overrides && Overrides->bOverrideBaseSettlingTime && Overrides->bOverrideTipSettlingTime;
 	Out.MaxBend      = FMath::Lerp(BaseMaxBend,      TipMaxBend,      CurveT);
 	Out.LengthFrequencyVariation = (Overrides && Overrides->bOverrideLengthFrequencyVariation)
 		? Overrides->LengthFrequencyVariation

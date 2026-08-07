@@ -232,6 +232,11 @@ private:
 			uint32 Generation = 0;
 			float  TimeBelowTrim = 0.f;
 			FSkinningAssetBatchKey BatchKey;
+#if UE_ENABLE_DEBUG_DRAWING
+			// Only so the tracks HUD can name a row. FAssetKey is a bare uint32, and the mesh is reachable
+			// solely at registration, so the name has to be captured there or not at all.
+			FName DebugAssetName;
+#endif
 		};
 
 		TSparseArray<FAssetStateEntry> AssetStateEntries;
@@ -279,6 +284,10 @@ private:
 	TArray<FPendingDemandReadback> PendingDemandReadbacks;
 
 	void PerAssetDemandDrainReadbacks();
+
+	/** Copies pool occupancy and per-asset demand into an immutable snapshot for the on-screen readout.
+	 *  Render thread; the HUD draws it on the game thread a frame later. No-ops when the HUD is off. */
+	void PublishTracksSnapshot();
 	void ProcessPendingOverrideRemovals();
 
 	void AllocCommittedChunks(FState::FAssetStateEntry& Entry, uint32 FromCommitted, uint32 ToCommitted, uint32 NumBones);
