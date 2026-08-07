@@ -1174,7 +1174,6 @@ class FVolumetricFogLightScatteringCS : public FGlobalShader
 		SHADER_PARAMETER(FMatrix44f, CloudShadowmapTranslatedWorldToLightClipMatrix)
 		SHADER_PARAMETER(FVector3f, MobileDirectionalLightColor)
 		SHADER_PARAMETER(FVector3f, MobileDirectionalLightDirection)
-		SHADER_PARAMETER(FVector2f, PrevConservativeDepthTextureSize)
 		SHADER_PARAMETER(FVector2f, UseHeightFogColors)
 		SHADER_PARAMETER(FVector2f, LightScatteringHistoryPreExposureAndInv)
 		SHADER_PARAMETER(float, StaticLightingScatteringIntensity)
@@ -1636,10 +1635,12 @@ void FSceneRenderer::ComputeVolumetricFog(FRDGBuilder& GraphBuilder,
 		if (GVolumetricFogConservativeDepth > 0)
 		{
 			RDG_EVENT_SCOPE(GraphBuilder, "VolumetricFog::ConservativeDepth");
-			FIntPoint ConservativeDepthTextureSize = FIntPoint(VolumetricFogViewGridSize.X, VolumetricFogViewGridSize.Y);
+			// Allocate at the resource (max) grid size so the texture do not get re-allocated
+			FIntPoint ConservativeDepthTextureSize = FIntPoint(VolumetricFogResourceGridSize.X, VolumetricFogResourceGridSize.Y);
+			FIntPoint ConservativeDepthFillSize = FIntPoint(VolumetricFogViewGridSize.X, VolumetricFogViewGridSize.Y);
 			ConservativeDepthTexture = GraphBuilder.CreateTexture(FRDGTextureDesc::Create2D(ConservativeDepthTextureSize, PF_R16F,
 				FClearValueBinding::Black, TexCreate_RenderTargetable | TexCreate_ShaderResource | TexCreate_UAV), TEXT("VolumetricFog.ConservativeDepthTexture"));
-			AddGenerateConservativeDepthBufferPass(View, GraphBuilder, ConservativeDepthTexture, GetVolumetricFogGridPixelSize());
+			AddGenerateConservativeDepthBufferPass(View, GraphBuilder, ConservativeDepthTexture, ConservativeDepthFillSize, GetVolumetricFogGridPixelSize());
 		}
 		else
 		{
@@ -1800,13 +1801,10 @@ void FSceneRenderer::ComputeVolumetricFog(FRDGBuilder& GraphBuilder,
 			if (GVolumetricFogConservativeDepth > 0 && bUseTemporalReprojection && View.ViewState->PrevLightScatteringConservativeDepthTexture.IsValid())
 			{
 				PassParameters->PrevConservativeDepthTexture = GraphBuilder.RegisterExternalTexture(View.ViewState->PrevLightScatteringConservativeDepthTexture);
-				FIntVector TextureSize = View.ViewState->PrevLightScatteringConservativeDepthTexture->GetDesc().GetSize();
-				PassParameters->PrevConservativeDepthTextureSize = FVector2f(TextureSize.X, TextureSize.Y);
 			}
 			else
 			{
 				PassParameters->PrevConservativeDepthTexture = BlackDummyTexture;
-				PassParameters->PrevConservativeDepthTextureSize = FVector2f::UnitVector;
 			}
 
 			PassParameters->DirectionalLightFunctionTranslatedWorldToShadow = DirectionalLightFunctionTranslatedWorldToShadow;
