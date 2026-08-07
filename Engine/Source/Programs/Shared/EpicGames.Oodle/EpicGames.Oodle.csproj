@@ -11,10 +11,14 @@
     <None Include="$(OodleVersion)\runtimes\**"
           Link="runtimes\%(RecursiveDir)%(Filename)%(Extension)"
           CopyToOutputDirectory="PreserveNewest" />
+    <!-- Also copy the build host's own library next to the application, where it is found without a deps.json entry. -->
+    <None Include="$(OodleVersion)\runtimes\$(NETCoreSdkPortableRuntimeIdentifier)\native\*"
+          Link="%(Filename)%(Extension)"
+          CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
   <ItemGroup Condition="'$(RuntimeIdentifier)' != ''">
     <None Include="$(OodleVersion)\runtimes\$(RuntimeIdentifier)\native\*"
-          Link="runtimes\$(RuntimeIdentifier)\native\%(Filename)%(Extension)"
+          Link="%(Filename)%(Extension)"
           CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>
