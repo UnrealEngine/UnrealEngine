@@ -7,6 +7,8 @@
 #include "EntityPrefab.h"
 #include "EditorViewportCommands.h"
 #include "EntityPrefabToolkit.h"
+#include "DataStorage/Scope/EditorDataScope.h"
+#include "DataStorage/Scope/EditorDataScopeWidgetMetaData.h"
 #include "Elements/Framework/TypedElementRegistry.h"
 #include "Elements/Interfaces/TypedElementWorldInterface.h"
 #include "Framework/Application/SlateApplication.h"
@@ -38,26 +40,41 @@ void FEntityPrefabEditorContextMenu::SummonMenuInViewport(TSharedRef<FEntityPref
 	ContextObject->ClickInfo = ClickInfo;
 	FToolMenuContext Context(Toolkit->GetToolkitCommands(), TSharedPtr<FExtender>(), ContextObject);
 
+	// The viewport widget carries its editing scope as slate metadata
+	TSharedPtr<SEditorViewport> ViewportWidget;
+	if (ClickInfo)
+	{
+		if (const FEditorViewportClient* ViewportClient = static_cast<FEditorViewportClient*>(ClickInfo->GetViewportClient()))
+		{
+			ViewportWidget = ViewportClient->GetEditorViewportWidget();
+		}
+	}
+
+	UE::Editor::DataStorage::RowHandle EditingScopeRow = UE::Editor::DataStorage::InvalidRowHandle;
+	if (ViewportWidget.IsValid())
+	{
+		EditingScopeRow = UE::Editor::DataStorage::GetWidgetScopeRow(*ViewportWidget);
+	}
+
+	// Publish it while the menu is generated so the Add Entity extension can resolve it
+	UE::Editor::DataStorage::Scope::FPushScopeGuard ScopeGuard(EditingScopeRow, UE::Editor::DataStorage::Scope::EPushScope::OnlyIfValid);
+
 	// Create the menu
 	UToolMenu* Menu = UToolMenus::Get()->GenerateMenu(GetContextMenuName(), Context);
 	TSharedPtr<SWidget> MenuWidget = UToolMenus::Get()->GenerateWidget(Menu);
 	MenuWidget->AddMetadata<FTagMetaData>(MakeShared<FTagMetaData>(GetContextMenuName()));
 
 	// Show the menu
-	if (ClickInfo && ClickInfo->GetViewportClient())
+	if (MenuWidget.IsValid() && ViewportWidget.IsValid())
 	{
-		TSharedPtr<SEditorViewport> ViewportWidget = static_cast<FEditorViewportClient*>(ClickInfo->GetViewportClient())->GetEditorViewportWidget();
-		if (MenuWidget.IsValid() && ViewportWidget.IsValid())
-		{
-			const FVector2d MouseCursorLocation = FSlateApplication::Get().GetCursorPos();
+		const FVector2d MouseCursorLocation = FSlateApplication::Get().GetCursorPos();
 
-			FSlateApplication::Get().PushMenu(
-				ViewportWidget.ToSharedRef(),
-				FWidgetPath(),
-				MenuWidget.ToSharedRef(),
-				MouseCursorLocation,
-				FPopupTransitionEffect(FPopupTransitionEffect::ContextMenu));
-		}
+		FSlateApplication::Get().PushMenu(
+			ViewportWidget.ToSharedRef(),
+			FWidgetPath(),
+			MenuWidget.ToSharedRef(),
+			MouseCursorLocation,
+			FPopupTransitionEffect(FPopupTransitionEffect::ContextMenu));
 	}
 }
 
@@ -93,12 +110,15 @@ void FEntityPrefabEditorContextMenu::RegisterMenuIfNeeded()
 		// Currently we handle the addition of entities to a single selected item or to none (in which case we pick root)
 		if (Selection.Num() < 2)
 		{
+			// Snapshot the ambient scope now; the submenu is built on hover, after the scope push has unwound
+			const UE::Editor::DataStorage::RowHandle EditingScopeRow = UE::Editor::DataStorage::Scope::GetCurrentScope();
+
 			EntitySection.AddSubMenu(
 				"AddEntityMenu",
 				LOCTEXT("AddEntityMenu_Title", "Add Entity"),
 				LOCTEXT("AddEntityMenu_Tooltip", "Add a new child owned entity to the selected entity,"),
 				FNewToolMenuDelegate::CreateLambda(
-					[ToolkitWeak](UToolMenu* InMenu)
+					[ToolkitWeak, EditingScopeRow](UToolMenu* InMenu)
 					{
 						if(const TSharedPtr<FEntityPrefabToolkit> Toolkit = ToolkitWeak.Pin())
 						{
@@ -117,7 +137,7 @@ void FEntityPrefabEditorContextMenu::RegisterMenuIfNeeded()
 											Toolkit->SelectEntity(NewEntity, FEntityPrefabToolkit::ESelectionType::Replace);
 										}
 									}
-								});
+								}, EditingScopeRow);
 							}
 						}
 					}),

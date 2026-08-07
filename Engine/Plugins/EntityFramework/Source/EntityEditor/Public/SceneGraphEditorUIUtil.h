@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Component.h"
+#include "DataStorage/Handles.h"
 #include "ToolMenus.h"
 
 namespace verse
@@ -24,11 +25,14 @@ namespace UE::SceneGraphEditorUIUtil
 	/*
 	 * Populate the given InMenu with entries to create a new entity from all the available types (including prefabs)
 	 * When an item is selected, a new entity of that type is created with OwningEntity as the parent.
-	 * 
+	 *
 	 * @param OnEntityCreated Callback to run after creating an entity via the menu.
+	 * @param EditingScopeRow The surface's verse editing scope row. The menu resolves construct access against it. 
+	 *        Pass InvalidRowHandle to skip verse gating.
 	 */
-	ENTITYEDITOR_API void FillAddEntityMenu(UToolMenu* InMenu, verse::entity* OwningEntity, 
-		const TFunction<void(verse::entity* CreatedEntity)>& OnEntityCreated = TFunction<void(verse::entity*)>());
+	ENTITYEDITOR_API void FillAddEntityMenu(UToolMenu* InMenu, verse::entity* OwningEntity,
+		const TFunction<void(verse::entity* CreatedEntity)>& OnEntityCreated = TFunction<void(verse::entity*)>(),
+		UE::Editor::DataStorage::RowHandle EditingScopeRow = UE::Editor::DataStorage::InvalidRowHandle);
 
 	/*
 	 * Util function to add a command that has not been implemented yet to a menu section. This automatically disables

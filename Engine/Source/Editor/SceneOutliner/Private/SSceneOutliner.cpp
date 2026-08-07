@@ -1172,6 +1172,10 @@ void SSceneOutliner::GetSelectedFolders(TArray<FFolderTreeItem*>& OutFolders) co
 
 TSharedPtr<SWidget> SSceneOutliner::OnOpenContextMenu()
 {
+	using namespace UE::Editor::DataStorage;
+
+	// Push our scope before any context menu is built so scope-aware extensions can access it
+	Scope::FPushScopeGuard ScopeGuard(ScopeRow, Scope::EPushScope::OnlyIfValid);
 	return Mode->CreateContextMenu();
 }
 	

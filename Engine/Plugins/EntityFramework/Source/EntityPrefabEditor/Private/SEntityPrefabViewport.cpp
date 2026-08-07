@@ -4,6 +4,7 @@
 
 #include "DataStorage/Features.h"
 #include "DataStorage/Scope/EditorDataScope.h"
+#include "DataStorage/Scope/EditorDataScopeWidgetMetaData.h"
 #include "DragAndDrop/Widgets/ViewportDropHandler.h"
 #include "EditorViewportCommands.h"
 #include "Elements/Interfaces/TypedElementDataStorageCompatibilityInterface.h"
@@ -76,10 +77,12 @@ void SEntityPrefabViewport::Construct(const FArguments& InArgs, const FAssetEdit
 	if (ICoreProvider* Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName))
 	{
 		ScopeRow = Storage->AddScopeRow(TEXT("Prefab Editor Viewport"));
-		if (TSharedPtr<FEntityPrefabToolkit> Toolkit = AssetEditorToolkitPtr.Pin())
-		{
-			Storage->SetParentScope(ScopeRow, Toolkit->GetPrefabEditorScopeRow());
-		}
+
+		// Parent the viewport to the ambient scope. Expected that the Prefab Editor toolkit pushed its scope prior to this call
+		Storage->SetParentScope(ScopeRow, Scope::GetCurrentScope());
+
+		// Store our scope at construction time so it can be queried later
+		AddMetadata(MakeWidgetScopeMetaData(ScopeRow));
 	}
 }
 

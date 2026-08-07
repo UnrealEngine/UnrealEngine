@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Entity.h"
+#include "DataStorage/Handles.h"
 
 class UToolMenu;
 struct FToolMenuSection;
@@ -22,5 +23,5 @@ public:
 private:
 	void FillMenu(UToolMenu* InMenu);
 	bool GetSelectionData(UToolMenu* InMenu, TArray<TNotNull<verse::entity*>>& OutSelectedEntities, bool& bOutOnlySelectedEntities);
-	void CreateAddEntitySubmenu(UToolMenu* InMenu, verse::entity* SelectedEntity);
+	void CreateAddEntitySubmenu(UToolMenu* InMenu, verse::entity* SelectedEntity, UE::Editor::DataStorage::RowHandle EditingScopeRow);
 };

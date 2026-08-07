@@ -12,12 +12,14 @@
 #include "Elements/Columns/TypedElementCompatibilityColumns.h" // FTypedElementWorldColumn
 #include "Elements/Framework/TypedElementQueryContext.h"
 #include "Elements/Framework/TypedElementSelectionSet.h"
+#include "Elements/Interfaces/TypedElementDataStorageCompatibilityInterface.h"
 #include "Entity.h"
 #include "EntityEditorModule.h"
 #include "EntityTypedElementSupport.h"
 #include "EntityTypeRegistry.h"
 #include "Factories/TedsEditorHierarchyFactory.h"
 #include "Framework/Application/SlateApplication.h"
+#include "IVerseAccessSpecifierProvider.h"
 #include "SceneGraphEditorUtil.h"
 #include "SceneGraphUtil.h"
 #include "ScopedTransaction.h"
@@ -162,9 +164,12 @@ static UClass* FindClassOfPrefab(TNotNull<const verse::entity*> Entity)
 	return nullptr;
 }
 
-void UE::SceneGraphEditorUIUtil::FillAddEntityMenu(UToolMenu* InMenu, verse::entity* OwningEntity, 
-	const TFunction<void(verse::entity* CreatedEntity)>& OnEntityCreated)
+void UE::SceneGraphEditorUIUtil::FillAddEntityMenu(UToolMenu* InMenu, verse::entity* OwningEntity,
+	const TFunction<void(verse::entity* CreatedEntity)>& OnEntityCreated,
+	UE::Editor::DataStorage::RowHandle EditingScopeRow)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(SceneGraphEditorUIUtil::FillAddEntityMenu);
+
 	if(!OwningEntity)
 	{
 		return; // We need a parent entity
@@ -176,24 +181,52 @@ void UE::SceneGraphEditorUIUtil::FillAddEntityMenu(UToolMenu* InMenu, verse::ent
 	FEntityTypeRegistry& PrefabClassRegistry = FEntityTypeRegistry::Get();
 	PrefabClassRegistry.SubscribeToVerseClassList(VerseClassList);
 
-	TArray<FVerseClassComboEntryPtr> FilteredVerseClassList = *VerseClassList;
+	using namespace UE::Editor::DataStorage;
+	ICoreProvider* Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
+
+	RowHandle ScopeVerseRow = InvalidRowHandle;
+	// Verse access path of the current editing scope, shown in the disabled tooltip
+	FString ScopeVersePath;
+
+	// Store the construct-access for each entry to be displayed later when building the menu
+	struct FAddEntityEntry
+	{
+		FVerseClassComboEntryPtr ComboEntry;
+		bool bCanConstruct = true;
+	};
+
+	TArray<FAddEntityEntry> FilteredVerseClassList;
+
 	{
 		TSharedPtr<IAssetReferenceFilter> AssetReferenceFilter = UE::SceneGraphEditorUtil::MakeEntityAssetReferenceFilter(TNotNull<const verse::entity*>(OwningEntity));
 
 		FEntityEditorModule& EntityEditorModule = FModuleManager::GetModuleChecked<FEntityEditorModule>("EntityEditor");
 		const bool bShouldFilterEpicInternalClasses = EntityEditorModule.ShouldFilterEpicInternalClasses();
 
-		FilteredVerseClassList.RemoveAll([&AssetReferenceFilter, bShouldFilterEpicInternalClasses, &EntityEditorModule](const FVerseClassComboEntryPtr& VerseClassComboEntry)
+		const ICompatibilityProvider* Compatibility = GetDataStorageFeature<ICompatibilityProvider>(CompatibilityFeatureName);
+
+		if (Storage != nullptr && Compatibility != nullptr && EditingScopeRow != InvalidRowHandle)
+		{
+			// Query the scope based on the selected entity. This returns elevated scopes based on the entities relationship to the scope's root row
+			const RowHandle OwningEntityRow = Compatibility->FindRowWithCompatibleObject(OwningEntity);
+			ScopeVerseRow = UE::SceneGraphEditorUtil::ResolveEditingScopeVerseRow(*Storage, EditingScopeRow, OwningEntityRow);
+			ScopeVersePath = UE::SceneGraphEditorUtil::ResolveEditingScopeVersePath(*Storage, EditingScopeRow, OwningEntityRow);
+		}
+
+		FilteredVerseClassList.Reserve(VerseClassList->Num());
+
+		for (const FVerseClassComboEntryPtr& VerseClassComboEntry : *VerseClassList)
 		{
 			if (VerseClassComboEntry->IsHeading())
 			{
-				return false;
+				FilteredVerseClassList.Add(FAddEntityEntry{VerseClassComboEntry});
+				continue;
 			}
 
 			// We don't create new verse classes from here for now
 			if (VerseClassComboEntry->GetVerseClassCreateAction() == EVerseClassCreateAction::CreateNewVerseClass)
 			{
-				return true;
+				continue;
 			}
 
 			if (bShouldFilterEpicInternalClasses)
@@ -202,50 +235,71 @@ void UE::SceneGraphEditorUIUtil::FillAddEntityMenu(UToolMenu* InMenu, verse::ent
 				{
 					if (VerseClass->IsEpicInternal() && !EntityEditorModule.IsClassExemptFromInternalFilters(VerseClass))
 					{
-						return true;
+						continue;
 					}
 				}
 			}
 
-			if (VerseClassComboEntry->IsClass())
+			if (!VerseClassComboEntry->IsClass())
 			{
-				if (VerseClassComboEntry->IsIncludedInFilter() && AssetReferenceFilter.IsValid())
-				{
-					const UClass* VerseClass = VerseClassComboEntry->GetVerseClass();
-					if (VerseClass != nullptr)
-					{
-						return !AssetReferenceFilter->PassesFilter(FAssetData(VerseClass));
-					}
-
-					FAssetData AssetData = IAssetRegistry::GetChecked().GetAssetByObjectPath(VerseClassComboEntry->GetVerseClassPath());
-					return !AssetData.IsValid() || !AssetReferenceFilter->PassesFilter(AssetData);
-				}
-
-				return false;
+				continue;
 			}
 
-			return true;
-		});
+			const UClass* VerseClass = VerseClassComboEntry->GetVerseClass();
+
+			// Read access hides the type; construct access only disables it
+			bool bCanConstruct = true;
+			if (Storage != nullptr && ScopeVerseRow != InvalidRowHandle && VerseClass != nullptr)
+			{
+				if (!UE::SceneGraphEditorUtil::CanReadComponentClassFromScope(*Storage, ScopeVerseRow, VerseClass))
+				{
+					continue;
+				}
+				bCanConstruct = UE::SceneGraphEditorUtil::CanConstructClassFromScope(*Storage, ScopeVerseRow, VerseClass, EAccessResult::Full);
+			}
+
+			if (VerseClassComboEntry->IsIncludedInFilter() && AssetReferenceFilter.IsValid())
+			{
+				if (VerseClass != nullptr)
+				{
+					if (!AssetReferenceFilter->PassesFilter(FAssetData(VerseClass)))
+					{
+						continue;
+					}
+				}
+				else
+				{
+					FAssetData AssetData = IAssetRegistry::GetChecked().GetAssetByObjectPath(VerseClassComboEntry->GetVerseClassPath());
+					if (!AssetData.IsValid() || !AssetReferenceFilter->PassesFilter(AssetData))
+					{
+						continue;
+					}
+				}
+			}
+
+			FilteredVerseClassList.Add(FAddEntityEntry{VerseClassComboEntry, bCanConstruct});
+		}
 	}
 
 	// Gather all the heading we need after we've removed entries from the list.
 	TSet<FString> HeadingsNeeded;
-	for (const FVerseClassComboEntryPtr& Entry : FilteredVerseClassList)
+	for (const FAddEntityEntry& FilteredEntry : FilteredVerseClassList)
 	{
-		if (Entry->IsClass())
+		if (FilteredEntry.ComboEntry->IsClass())
 		{
-			HeadingsNeeded.Add(Entry->GetHeadingText());
+			HeadingsNeeded.Add(FilteredEntry.ComboEntry->GetHeadingText());
 		}
 	}
 
-	FToolMenuSection& EmptySection = InMenu->AddSection(NAME_None);
+	// Create the unnamed section first so headingless entries sort to the top
+	InMenu->AddSection(NAME_None);
 
 	// Go through the class list and create sections for all the headings - done as a second pass to preserve the order of the headings
-	for (const FVerseClassComboEntryPtr& Entry : FilteredVerseClassList)
+	for (const FAddEntityEntry& FilteredEntry : FilteredVerseClassList)
 	{
-		if (Entry->IsHeading() && HeadingsNeeded.Contains(Entry->GetHeadingText()))
+		if (FilteredEntry.ComboEntry->IsHeading() && HeadingsNeeded.Contains(FilteredEntry.ComboEntry->GetHeadingText()))
 		{
-			InMenu->AddSection(FName(Entry->GetHeadingText()), FText::FromString(Entry->GetHeadingText()));
+			InMenu->AddSection(FName(FilteredEntry.ComboEntry->GetHeadingText()), FText::FromString(FilteredEntry.ComboEntry->GetHeadingText()));
 		}
 	}
 
@@ -253,8 +307,9 @@ void UE::SceneGraphEditorUIUtil::FillAddEntityMenu(UToolMenu* InMenu, verse::ent
 	UClass* PrefabClass = FindClassOfPrefab(OwningEntity);
 	FAssetIdentifier PrefabAsset = PrefabClass ? FAssetIdentifier(PrefabClass->GetClassPathName().GetPackageName(), PrefabClass->GetFName()) : FAssetIdentifier();
 
-	for (const FVerseClassComboEntryPtr& Entry : FilteredVerseClassList)
+	for (const FAddEntityEntry& FilteredEntry : FilteredVerseClassList)
 	{
+		const FVerseClassComboEntryPtr& Entry = FilteredEntry.ComboEntry;
 		if(Entry->IsClass())
 		{
 			// Skip if this entry is a prefab that's already in the prefab chain.
@@ -279,46 +334,43 @@ void UE::SceneGraphEditorUIUtil::FillAddEntityMenu(UToolMenu* InMenu, verse::ent
 			// Find the section to add this to by looking up the heading text
 			FToolMenuSection* CurrentSection = InMenu->FindSection(FName(Entry->GetHeadingText()));
 
-			// If this entry doesn't have a heading, just add it to the empty section at the top
+			// If this entry doesn't have a heading, add it to the un-headed section at the top
 			if(!CurrentSection)
 			{
-				CurrentSection = &EmptySection;
+				CurrentSection = &InMenu->FindOrAddSection(NAME_None);
 			}
 			
 			FSlateIcon Icon = FSlateIconFinder::FindIconForClass(Entry->GetIconOverrideBrushName() == NAME_None ? Entry->GetIconClass() : nullptr, Entry->GetIconOverrideBrushName());
 
 			FText DisplayName = UE::SceneGraphEditorUtil::GetVerseClassDisplayNameText(Entry->GetFullClassName(), Entry->GetVerseClass());
 
-			FToolMenuEntry& NewMenu = CurrentSection->AddMenuEntry(
+			CurrentSection->AddMenuEntry(
 				Entry->GetFullClassName(),
 				DisplayName,
 				bHasCircularDependencies
-					? FText::Format(LOCTEXT("Add_EntityTooltipDisabled", "A instance of {0} can't be added as it would create a circular dependency."), DisplayName)
-					: FText::Format(LOCTEXT("Add_EntityTooltip", "Create a new instance of {0}."), DisplayName),
+					? FText::Format(LOCTEXT("Add_EntityTooltipDisabled", "An instance of {0} can't be added as it would create a circular dependency."), DisplayName)
+					: !FilteredEntry.bCanConstruct
+						? FText::Format(LOCTEXT("Add_EntityTooltipNoConstructAccess", "An instance of {0} can't be constructed within the current Verse access path '{1}'."), DisplayName, FText::FromString(ScopeVersePath))
+						: FText::Format(LOCTEXT("Add_EntityTooltip", "Create a new instance of {0}."), DisplayName),
 				Icon,
-				bHasCircularDependencies
+				bHasCircularDependencies || !FilteredEntry.bCanConstruct
 					? FUIAction(FExecuteAction(), FCanExecuteAction::CreateLambda([]() { return false; }))
-					: FUIAction(
-						FExecuteAction::CreateLambda([Entry, OwningEntity, OnEntityCreated]()
+					: FUIAction(FExecuteAction::CreateLambda([Entry, OwningEntity, OnEntityCreated]()
+					{
+						GEditor->BeginTransaction(LOCTEXT("AddEntityTransactionName", "Add Entity"));
+						const TSubclassOf<verse::entity>& EntityType = Entry->LoadVerseClass();
+						const TSubclassOf<verse::entity> EntityClass = EntityType.Get() ? EntityType.Get() : verse::entity::StaticClass();
+						FString EntityClassName = EntityClass->GetName();
+						EntityClassName.RemoveFromEnd(TEXT("_C"));
+						FName DuplicateIncrementedName = UE::EntityNameHelpers::MakeIncrementedEntityName(OwningEntity, EntityClassName);
+						TNotNull<verse::entity*> NewEntity = UE::SceneGraphAPI::CreateEntity(OwningEntity, EntityType, DuplicateIncrementedName);
+						UE::SceneGraphUtil::AddChildEntityComponents(NewEntity);
+						if (OnEntityCreated)
 						{
-							GEditor->BeginTransaction(LOCTEXT("AddEntityTransactionName", "Add Entity"));
-							const TSubclassOf<verse::entity>& EntityType = Entry->LoadVerseClass();
-							const TSubclassOf<verse::entity> EntityClass = EntityType.Get() ? EntityType.Get() : verse::entity::StaticClass();
-							FString EntityClassName = EntityClass->GetName();
-							EntityClassName.RemoveFromEnd(TEXT("_C"));
-							FName DuplicateIncrementedName = UE::EntityNameHelpers::MakeIncrementedEntityName(OwningEntity, EntityClassName);
-
-							TNotNull<verse::entity*> NewEntity = UE::SceneGraphAPI::CreateEntity(OwningEntity, EntityType, DuplicateIncrementedName);
-
-
-							UE::SceneGraphUtil::AddChildEntityComponents(NewEntity);
-							if (OnEntityCreated)
-							{
-								OnEntityCreated(NewEntity);
-							}
-
-							GEditor->EndTransaction();
-						})),
+							OnEntityCreated(NewEntity);
+						}
+						GEditor->EndTransaction();
+					})),
 				EUserInterfaceActionType::Button,
 				*FString::Printf(TEXT("EntityContextMenu_AddEntity:%s"), *Entry->GetFullClassName().ToString())
 			);

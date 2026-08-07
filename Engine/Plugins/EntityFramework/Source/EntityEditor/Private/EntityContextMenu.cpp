@@ -21,6 +21,7 @@
 #include "EntityPrefab.h"
 #include "SVerseClassCombo.h"
 #include "DataStorage/Features.h"
+#include "DataStorage/Scope/EditorDataScope.h"
 #include "Elements/Framework/TypedElementSelectionSet.h"
 #include "Styling/SlateIconFinder.h"
 #include "Prefabs/EntityPrefabEditorMode.h"
@@ -317,11 +318,15 @@ void FEntityContextMenu::FillMenu(UToolMenu* InMenu)
 	if(SelectedEntities.Num() == 1)
 	{
 		TNotNull<verse::entity*> SelectedEntity = SelectedEntities[0];
+
+		// Snapshot the ambient scope now since the submenu is built on hover, after the push has unwound
+		const UE::Editor::DataStorage::RowHandle EditingScopeRow = UE::Editor::DataStorage::Scope::GetCurrentScope();
+
 		EntitySection.AddSubMenu(
 		"AddEntityMenu",
 		LOCTEXT("AddEntityMenu_Title", "Add Entity"),
 		LOCTEXT("AddEntityMenu_Tooltip", "Create a new child entity or prefab instance."),
-		FNewToolMenuDelegate::CreateRaw(this, &FEntityContextMenu::CreateAddEntitySubmenu, static_cast<verse::entity*>(SelectedEntity)),
+		FNewToolMenuDelegate::CreateRaw(this, &FEntityContextMenu::CreateAddEntitySubmenu, static_cast<verse::entity*>(SelectedEntity), EditingScopeRow),
 		false, // bInOpenSubMenuOnClick
 		TAttribute<FSlateIcon>(), 
 		true, // bShouldCloseWindowAfterMenuSelection
@@ -572,10 +577,10 @@ void FEntityContextMenu::FillMenu(UToolMenu* InMenu)
 	UE::SceneGraphEditorUIUtil::AddEntityOverrideOperationsMenuOptions(PrefabSection, SelectedEntities);
 }
 
-void FEntityContextMenu::CreateAddEntitySubmenu(UToolMenu* InMenu, verse::entity* SelectedEntity)
+void FEntityContextMenu::CreateAddEntitySubmenu(UToolMenu* InMenu, verse::entity* SelectedEntity, UE::Editor::DataStorage::RowHandle EditingScopeRow)
 {
-	UE::SceneGraphEditorUIUtil::FillAddEntityMenu(InMenu, SelectedEntity, 
-		EntityContextMenuLocals::CreatePostAddEntityCallback(InMenu, SelectedEntity));
+	UE::SceneGraphEditorUIUtil::FillAddEntityMenu(InMenu, SelectedEntity,
+		EntityContextMenuLocals::CreatePostAddEntityCallback(InMenu, SelectedEntity), EditingScopeRow);
 }
 
 bool FEntityContextMenu::GetSelectionData(UToolMenu* InMenu, TArray<TNotNull<verse::entity*>>& OutSelectedEntities, bool& bOutOnlySelectedEntities)

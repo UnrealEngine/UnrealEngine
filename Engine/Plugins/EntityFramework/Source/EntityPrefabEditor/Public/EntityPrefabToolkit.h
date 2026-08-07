@@ -139,9 +139,6 @@ public:
 		return SelectionSetName;
 	}
 
-	/** @return The Editor Scope Tree row carrying this prefab editor's editing verse scope. */
-	UE_INTERNAL UE::Editor::DataStorage::RowHandle GetPrefabEditorScopeRow() const { return PrefabEditorScopeRow; }
-
 	/** @return true if InEntity is the root entity of the prefab being edited */
 	UE_API bool IsRootEntity(verse::entity* InEntity) const;
 
