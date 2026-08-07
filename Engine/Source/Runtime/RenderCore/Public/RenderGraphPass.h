@@ -641,6 +641,7 @@ class TRDGLambdaPass
 		using TRHICommandList = typename TLambdaTraits<ExecuteLambdaType>::TRHICommandList;
 
 		static constexpr bool bIsCommandListImmediate = std::is_same_v<TRHICommandList, FRHICommandListImmediate>;
+		static constexpr bool bIsCommandListGraphics = std::is_base_of_v<FRHICommandList, TRHICommandList>;
 		static constexpr bool bIsPassArgValid = !std::is_same_v<typename TLambdaTraits<ExecuteLambdaType>::TRDGPass, void>;
 		static constexpr ERDGPassTaskMode TaskMode = bIsCommandListImmediate
 			? ERDGPassTaskMode::Inline
@@ -652,6 +653,8 @@ class TRDGLambdaPass
 	};
 
 public:
+	static constexpr bool bGraphicsCommandList = ExecuteLambdaTraits::bIsCommandListGraphics;
+
 	TRDGLambdaPass(
 		FRDGEventName&& InName,
 		const FShaderParametersMetadata* InParameterMetadata,
@@ -716,6 +719,8 @@ class FRDGDispatchPass
 	: public FRDGPass
 {
 public:
+	static constexpr bool bGraphicsCommandList = true;
+
 	FRDGDispatchPass(FRDGEventName&& InName, FRDGParameterStruct InParameterStruct, ERDGPassFlags InFlags)
 		: FRDGPass(MoveTemp(InName), InParameterStruct, InFlags, ERDGPassTaskMode::Async)
 	{

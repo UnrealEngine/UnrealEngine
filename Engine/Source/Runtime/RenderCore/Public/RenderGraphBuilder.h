@@ -477,7 +477,7 @@ private:
 	/** Tracks dispatch passes that need to launch tasks. */
 	TArray<FRDGDispatchPass*, FRDGArrayAllocator> DispatchPasses;
 
-	RENDERCORE_API ERDGPassFlags OverridePassFlags(const TCHAR* PassName, ERDGPassFlags Flags) const;
+	RENDERCORE_API ERDGPassFlags OverridePassFlags(const TCHAR* PassName, ERDGPassFlags Flags, bool bGraphicsCommandList) const;
 
 	inline FRDGPass* GetProloguePass() const
 	{

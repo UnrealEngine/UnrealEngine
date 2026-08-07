@@ -261,7 +261,7 @@ FRDGPass* FRDGBuilder::AddPassInternal(
 		Forward<FRDGEventName&&>(Name),
 		ParametersMetadata,
 		ParameterStruct,
-		OverridePassFlags(NameString, Flags),
+		OverridePassFlags(NameString, Flags, LambdaPassType::bGraphicsCommandList),
 		Forward<ExecuteLambdaType&&>(ExecuteLambda));
 
 	IF_RDG_ENABLE_DEBUG(ClobberPassOutputs(Pass));
@@ -348,7 +348,7 @@ FRDGPass* FRDGBuilder::AddDispatchPass(
 		Forward<FRDGEventName&&>(Name),
 		ParametersMetadata,
 		ParameterStruct,
-		OverridePassFlags(NameString, Flags),
+		OverridePassFlags(NameString, Flags, DispatchPassType::bGraphicsCommandList),
 		Forward<LaunchLambdaType&&>(LaunchLambda));
 
 	IF_RDG_ENABLE_DEBUG(ClobberPassOutputs(Pass));
