@@ -3,7 +3,6 @@
 #include "Abilities/Tasks/AbilityTask_PlayAnimAndWait.h"
 #include "GameFramework/Character.h"
 #include "AbilitySystemComponent.h"
-#include "AbilitySystemGlobals.h"
 #include "Animation/AnimMontage.h"
 #include "Animation/AnimSequence.h"
 #include "AbilitySystemLog.h"
@@ -124,9 +123,9 @@ void UAbilityTask_PlayAnimAndWait::Activate()
 		if (AnimInstance != nullptr)
 		{
 			UAnimMontage* NewDynamicMontage = ASC->PlaySlotAnimationAsDynamicMontage_WithFractionalLoops(Ability, Ability->GetCurrentActivationInfo(), AnimSequenceToPlay, SlotName, BlendInTime, BlendOutTime, PlayRate, StartTimeSeconds, PlayCount);
-			if (NewDynamicMontage)
+
+			if (NewDynamicMontage && AnimInstance->Montage_IsPlaying(NewDynamicMontage))
 			{
-				
 				// Playing a montage could potentially fire off a callback into game code which could kill this ability! Early out if we are  pending kill.
 				if (ShouldBroadcastAbilityTaskDelegates() == false)
 				{

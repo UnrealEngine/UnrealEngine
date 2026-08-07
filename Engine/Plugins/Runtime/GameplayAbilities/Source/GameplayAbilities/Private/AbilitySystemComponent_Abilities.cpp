@@ -3111,7 +3111,7 @@ float UAbilitySystemComponent::PlayMontageInternal(UGameplayAbility* InAnimating
 				{
 					check(!NewAnimMontage->SlotAnimTracks.IsEmpty());
 					MutableRepAnimMontageInfo.SlotName = NewAnimMontage->SlotAnimTracks[0].SlotName;
-					MutableRepAnimMontageInfo.BlendOutTime = NewAnimMontage->GetDefaultBlendInTime();
+					MutableRepAnimMontageInfo.BlendOutTime = NewAnimMontage->GetDefaultBlendOutTime();
 				}
 
 				// Give the caller the opportunity to modify the rep info for this montage, used by "slot animation as dynamic montage" to replicate play count parameter
