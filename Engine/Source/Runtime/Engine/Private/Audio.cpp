@@ -193,9 +193,8 @@ bool IsSpatializationCVarEnabled()
 
 float FWaveInstance::GetEffectiveModulationValue(const EModulationDestination InDestination) const
 {
-	FSoundModulationDestinationSettings Settings;
-	float OutValue;
-	CalculateInheritedModulationSettingsAndValue(InDestination, Settings, OutValue);
+	float OutValue = 0.0f;
+	CalculateInheritedModulationSettingsAndValue(InDestination, nullptr, OutValue);
 
 	return OutValue;
 }
@@ -203,8 +202,8 @@ float FWaveInstance::GetEffectiveModulationValue(const EModulationDestination In
 FSoundModulationDestinationSettings FWaveInstance::GetEffectiveModulationSettings(const EModulationDestination InDestination) const
 {
 	FSoundModulationDestinationSettings Settings;
-	float OutValue;
-	CalculateInheritedModulationSettingsAndValue(InDestination, Settings, OutValue);
+	float OutValue = 0.0f;
+	CalculateInheritedModulationSettingsAndValue(InDestination, &Settings, OutValue);
 
 	return Settings;
 }
@@ -243,7 +242,7 @@ Audio::FModulationParameter FWaveInstance::GetParameterBasedOnDestination(const 
 	return Audio::GetDefaultModulationParameter();
 }
 
-void FWaveInstance::CalculateInheritedModulationSettingsAndValue(const EModulationDestination InDestination, FSoundModulationDestinationSettings& InOutSettings, float& OutValue) const
+void FWaveInstance::CalculateInheritedModulationSettingsAndValue(const EModulationDestination InDestination, FSoundModulationDestinationSettings* OutSettings, float& OutValue) const
 {
 	const Audio::FModulationParameter& InParam = GetParameterBasedOnDestination(InDestination);
 	
@@ -273,36 +272,47 @@ void FWaveInstance::CalculateInheritedModulationSettingsAndValue(const EModulati
 		}
 	};
 	
-	auto UnionSoundClassSettings = [&](FSoundModulationDestinationSettings& Settings)
+	auto UnionSoundClassSettings = [EffectiveSoundClass, InDestination, OutSettings, &OutValue, &MixInRoutedValue](float InBaseValue)
 		{
 			if (EffectiveSoundClass)
 			{
 				const FSoundModulationDestinationSettings& ClassSettings = EffectiveSoundClass->Properties.ModulationSettings.GetSettingsForDestination(InDestination);
-				OutValue = Settings.Value;
+				OutValue = InBaseValue;
 				MixInRoutedValue(OutValue, ClassSettings.Value);
-				Settings.Modulators = Settings.Modulators.Union(ClassSettings.Modulators);
+				if (OutSettings)
+				{
+					OutSettings->Modulators = OutSettings->Modulators.Union(ClassSettings.Modulators);
+				}
 			}
 		};
 
+	// Modulator set copies/unions are skipped when OutSettings is null so the value-only path never allocates
 	switch (InActiveSound.ModulationRouting.GetRoutingForDestination(InDestination))
 	{
 	case EModulationRouting::Union:
 	{
-		FSoundModulationDestinationSettings UnionSettings = InActiveSound.ModulationRouting.GetSettingsForDestination(InDestination);
+		const FSoundModulationDestinationSettings& UnionSettings = InActiveSound.ModulationRouting.GetSettingsForDestination(InDestination);
+		if (OutSettings)
+		{
+			*OutSettings = UnionSettings;
+		}
 		switch (InWaveRouting)
 		{
 		case EModulationRouting::Union:
 		{
 			OutValue = UnionSettings.Value;
 			MixInRoutedValue(OutValue, InWaveSettings.Value);
-			UnionSettings.Modulators = UnionSettings.Modulators.Union(InWaveSettings.Modulators);
-			UnionSoundClassSettings(UnionSettings);
+			if (OutSettings)
+			{
+				OutSettings->Modulators = OutSettings->Modulators.Union(InWaveSettings.Modulators);
+			}
+			UnionSoundClassSettings(UnionSettings.Value);
 		}
 		break;
 
 		case EModulationRouting::Inherit:
 		{
-			UnionSoundClassSettings(UnionSettings);
+			UnionSoundClassSettings(UnionSettings.Value);
 		}
 		break;
 
@@ -310,7 +320,10 @@ void FWaveInstance::CalculateInheritedModulationSettingsAndValue(const EModulati
 		{
 			OutValue = UnionSettings.Value;
 			MixInRoutedValue(OutValue, InWaveSettings.Value);
-			UnionSettings.Modulators = UnionSettings.Modulators.Union(InWaveSettings.Modulators);
+			if (OutSettings)
+			{
+				OutSettings->Modulators = OutSettings->Modulators.Union(InWaveSettings.Modulators);
+			}
 		}
 		break;
 
@@ -319,7 +332,6 @@ void FWaveInstance::CalculateInheritedModulationSettingsAndValue(const EModulati
 			break;
 		}
 
-		InOutSettings = UnionSettings;
 		OutValue = UnionSettings.Value;
 		return;
 	}
@@ -330,10 +342,12 @@ void FWaveInstance::CalculateInheritedModulationSettingsAndValue(const EModulati
 		{
 		case EModulationRouting::Union:
 		{
-			FSoundModulationDestinationSettings UnionSettings = InWaveSettings;
-			UnionSoundClassSettings(UnionSettings);
-			InOutSettings = UnionSettings;
-			OutValue = UnionSettings.Value;
+			if (OutSettings)
+			{
+				*OutSettings = InWaveSettings;
+			}
+			UnionSoundClassSettings(InWaveSettings.Value);
+			OutValue = InWaveSettings.Value;
 		}
 		break;
 
@@ -341,8 +355,11 @@ void FWaveInstance::CalculateInheritedModulationSettingsAndValue(const EModulati
 		{
 			if (EffectiveSoundClass)
 			{
-				FSoundModulationDestinationSettings InheritSettings = EffectiveSoundClass->Properties.ModulationSettings.GetSettingsForDestination(InDestination);
-				InOutSettings = InheritSettings;
+				const FSoundModulationDestinationSettings& InheritSettings = EffectiveSoundClass->Properties.ModulationSettings.GetSettingsForDestination(InDestination);
+				if (OutSettings)
+				{
+					*OutSettings = InheritSettings;
+				}
 				OutValue = InheritSettings.Value;
 			}
 		}
@@ -350,7 +367,10 @@ void FWaveInstance::CalculateInheritedModulationSettingsAndValue(const EModulati
 
 		case EModulationRouting::Override:
 		{
-			InOutSettings = InWaveSettings;
+			if (OutSettings)
+			{
+				*OutSettings = InWaveSettings;
+			}
 			OutValue = InWaveSettings.Value;
 		}
 
@@ -363,8 +383,11 @@ void FWaveInstance::CalculateInheritedModulationSettingsAndValue(const EModulati
 
 	case EModulationRouting::Override:
 	{
-		FSoundModulationDestinationSettings OverrideSettings = InActiveSound.ModulationRouting.GetSettingsForDestination(InDestination);
-		InOutSettings = OverrideSettings;
+		const FSoundModulationDestinationSettings& OverrideSettings = InActiveSound.ModulationRouting.GetSettingsForDestination(InDestination);
+		if (OutSettings)
+		{
+			*OutSettings = OverrideSettings;
+		}
 		OutValue = OverrideSettings.Value;	
 	}
 	break;

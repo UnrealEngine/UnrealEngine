@@ -531,8 +531,9 @@ private:
 	static Audio::FModulationParameter GetParameterBasedOnDestination(const EModulationDestination InDestination);
 
 	/** This function calculates the effective modulation settings and current value, based on the currently configured modulation routing settings
-	 * (e.g. it will use inherited modulators if that destination's routing is set to Inherit). */
-	void CalculateInheritedModulationSettingsAndValue(const EModulationDestination InDestination, FSoundModulationDestinationSettings& InOutSettings, float& OutValue) const;
+	 * (e.g. it will use inherited modulators if that destination's routing is set to Inherit).
+	 * OutSettings is optional; when null, the modulator set copies/unions are skipped to avoid allocations. */
+	void CalculateInheritedModulationSettingsAndValue(const EModulationDestination InDestination, FSoundModulationDestinationSettings* OutSettings, float& OutValue) const;
 };
 
 /*-----------------------------------------------------------------------------
