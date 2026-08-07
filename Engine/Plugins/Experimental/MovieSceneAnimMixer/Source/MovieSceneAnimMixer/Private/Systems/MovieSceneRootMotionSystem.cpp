@@ -289,6 +289,27 @@ void FMovieSceneMixerRootMotionComponentData::Initialize()
 		|| (RootDestination == EMovieSceneRootMotionDestination::Component && RootComponent != Target);
 }
 
+void FMovieSceneMixerRootMotionComponentData::UpdateActorTransformBaseline()
+{
+	// Only destinations that drive a scene component (Actor, Component) can re-apply root motion
+	// on top of a manual key. Target is null for RootBone/Discard/Attribute, where nothing moves a
+	// component and there is no baseline to re-base.
+	USceneComponent* TargetComponent = Target.Get();
+	if (!TargetComponent)
+	{
+		return;
+	}
+
+	// AppliedRootMotionOffset maps from ActorTransform space to the transform applied to the target,
+	// so inverting it and applying to the target's current transform recovers the baseline in
+	// ActorTransform space. This holds whether the target is the root component or an offset
+	// skeletal mesh component, since that offset is already baked into AppliedRootMotionOffset.
+	// bActorTransformSet keeps this baseline until the next evaluation cycle recaptures it.
+	const FTransform CurrentTransform = TargetComponent->GetRelativeTransform();
+	ActorTransform = AppliedRootMotionOffset.Inverse() * CurrentTransform;
+	bActorTransformSet = true;
+}
+
 FAnimNextConvertRootMotionToWorldSpaceTask::FAnimNextConvertRootMotionToWorldSpaceTask(const TSharedPtr<FMovieSceneMixerRootMotionComponentData>& InRootMotionData, const FTransform& InTransformOrigin, const FTransform& InRootTransform, const FVector& InRootOffsetOrigin, ESpaceConversions InConversions)
 	: WeakRootMotionData(InRootMotionData)
 	, RootTransform(InRootTransform)

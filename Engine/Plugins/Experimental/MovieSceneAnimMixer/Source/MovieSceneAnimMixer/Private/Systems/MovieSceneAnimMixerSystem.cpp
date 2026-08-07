@@ -1658,6 +1658,27 @@ TSharedPtr<FMovieSceneMixerRootMotionComponentData> UMovieSceneAnimMixerSystem::
 	return nullptr;
 }
 
+void UMovieSceneAnimMixerSystem::UpdateRootMotionOffset(UObject* InObject)
+{
+	TSharedPtr<FMovieSceneMixerRootMotionComponentData> RootMotion = FindRootMotion(FObjectKey(InObject));
+	if (!RootMotion)
+	{
+		// FindRootMotion is keyed by component, so resolve an actor down to its root component.
+		if (const AActor* Actor = Cast<AActor>(InObject))
+		{
+			if (USceneComponent* RootComponent = Actor->GetRootComponent())
+			{
+				RootMotion = FindRootMotion(FObjectKey(RootComponent));
+			}
+		}
+	}
+
+	if (RootMotion)
+	{
+		RootMotion->UpdateActorTransformBaseline();
+	}
+}
+
 TSharedPtr<FMovieSceneAnimMixer> UMovieSceneAnimMixerSystem::FindMixer(const FMovieSceneAnimMixerKey& InKey) const
 {
 	return Mixers.FindRef(InKey);
