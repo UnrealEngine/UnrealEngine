@@ -2971,14 +2971,21 @@ namespace uba
 		bucket.lastFetchedTime = GetSystemTimeAsFileTime() - m_creationTime;
 		SCOPED_FUTEX(m_connectionsLock, lock);
 		auto& conn = m_connections[clientId];
-		if (!conn.usedBuckets.insert(&bucket).second)
-			return;
-		++bucket.activeUseCount; // Registered before leaving connections lock so a disconnect always decrements symmetrically
+		if (conn.usedBuckets.insert(&bucket).second)
+			++bucket.activeUseCount; // Registered before leaving connections lock so a disconnect always decrements symmetrically
 		lock.Leave();
 
 		// Stall here (without holding the connections lock!) until any running maintenance on this bucket finishes.
-		// The count being already incremented is fine; maintenance rechecks the count under the write lock before starting.
+		// Registration only prevents maintenance from STARTING (rechecked under the write lock); maintenance that
+		// already held the lock exclusively when this connection first touched the bucket must be waited out by
+		// EVERY message, not just the registering one - the tables are being rewritten and swapped while it runs.
+		// Note this parks the message handler with no response; a stall past the client message timeout (10 min)
+		// makes the client time out and drop its cache connection for good, so log stalls to make that visible
+		u64 stallStart = GetTime();
 		SCOPED_READ_LOCK(bucket.activeUseLock, lock2);
+		u64 stallTime = GetTime() - stallStart;
+		if (TimeToMs(stallTime) > 1000)
+			m_logger.Info(TC("Client %u message stalled %s behind maintenance on bucket %u"), clientId, TimeToText(stallTime).str, bucket.index);
 	}
 
 	u32 CacheServer::GetBucketWorkerCount()
@@ -3931,8 +3938,11 @@ namespace uba
 
 	// haveSize > size cannot come from a well-behaved client (tables never shrink while a client is connected).
 	// haveSize == size means the client caught up yet still asks for more: it holds a cache entry referencing
-	// offsets this table never had (historical corruption). Both make old clients retry forever on an empty
-	// response, so fail the message (which disconnects the client)
+	// offsets this table never had (e.g. decoded from a corrupt local table copy). Both make old clients retry
+	// forever on an empty response, so disconnect the client. Note DisconnectClient and not just returning false:
+	// a failed message only raises the connection's disconnect flag, which silently swallows all further messages
+	// while the socket stays open - the client is never notified and hangs the full 10 min message timeout on its
+	// next sync message while still showing as connected on the web ui
 	bool CacheServer::CheckFetchTableRequest(Bucket& bucket, u32 clientId, u32 haveSize, u32 size, const tchar* tableName)
 	{
 		if (haveSize < size)
@@ -3941,7 +3951,7 @@ namespace uba
 			return true; // fresh bucket; nothing to send but nothing corrupt either
 		StringBuffer<256> reason;
 		reason.Appendf(TC("Fetched %s table offsets outside server table (%u/%u) in bucket %u"), tableName, haveSize, size, bucket.index);
-		m_server.SetClientDisconnectReason(clientId, reason.data);
+		m_server.DisconnectClient(clientId, reason.data);
 		return m_logger.Warning(TC("Client %u requested %s table data past end (%u/%u) in bucket %u. Corrupt cache entry reference; disconnecting client"), clientId, tableName, haveSize, size, bucket.index);
 	}
 
