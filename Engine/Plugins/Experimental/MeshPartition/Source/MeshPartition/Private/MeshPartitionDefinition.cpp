@@ -185,7 +185,62 @@ void UMeshPartitionDefinition::PostEditChangeProperty(FPropertyChangedEvent& InP
 {
 	Super::PostEditChangeProperty(InPropertyChangedEvent);
 
+	if (InPropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(UMeshPartitionDefinition, ModifierTypePriorities))
+	{
+		// Unspecified is included because scripted property access (e.g. Python set_editor_property)
+		// notifies with the default change type rather than ValueSet.
+		constexpr uint32 NameAffectingChangeTypes = EPropertyChangeType::ValueSet | EPropertyChangeType::ArrayAdd | EPropertyChangeType::Duplicate | EPropertyChangeType::Unspecified;
+		if ((InPropertyChangedEvent.ChangeType & NameAffectingChangeTypes) != 0)
+		{
+			EnforceUniqueModifierTypePriorities(InPropertyChangedEvent.GetArrayIndex(GET_MEMBER_NAME_STRING_CHECKED(UMeshPartitionDefinition, ModifierTypePriorities)));
+		}
+	}
+
 	OnDefinitionModified.Broadcast(InPropertyChangedEvent.GetMemberPropertyName(), InPropertyChangedEvent.GetPropertyName());
+}
+
+void UMeshPartitionDefinition::EnforceUniqueModifierTypePriorities(const int32 InChangedIndex)
+{
+	const auto UniquifyEntry = [this](const int32 InLayerIndex, const int32 InCheckCount)
+	{
+		const auto IsNameInUse = [this, InLayerIndex, InCheckCount](const FName& InCandidateName)
+		{
+			for (int32 LayerIndex = 0; LayerIndex < InCheckCount; ++LayerIndex)
+			{
+				if ((LayerIndex != InLayerIndex) && (ModifierTypePriorities[LayerIndex] == InCandidateName))
+				{
+					return true;
+				}
+			}
+			return false;
+		};
+
+		FName CandidateName = ModifierTypePriorities[InLayerIndex];
+		if (CandidateName.IsNone())
+		{
+			return;
+		}
+
+		while (IsNameInUse(CandidateName))
+		{
+			CandidateName = FName(CandidateName, CandidateName.GetNumber() + 1);
+		}
+		ModifierTypePriorities[InLayerIndex] = CandidateName;
+	};
+
+	if (ModifierTypePriorities.IsValidIndex(InChangedIndex))
+	{
+		UniquifyEntry(InChangedIndex, ModifierTypePriorities.Num());
+	}
+	else
+	{
+		// No element index means the whole array was just assigned in one go (e.g. editor scripting
+		// setting the property value), so uniquify everything
+		for (int32 LayerIndex = 1; LayerIndex < ModifierTypePriorities.Num(); ++LayerIndex)
+		{
+			UniquifyEntry(LayerIndex, LayerIndex);
+		}
+	}
 }
 
 const MeshPartition::FCompiledSectionBuildVariant& UMeshPartitionDefinition::GetCompiledSectionBuildVariantByName(const FName& BuildVariantName) const

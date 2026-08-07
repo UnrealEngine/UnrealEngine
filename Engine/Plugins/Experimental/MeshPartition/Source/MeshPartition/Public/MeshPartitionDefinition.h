@@ -229,6 +229,14 @@ private:
 	
 	UE_API void OnObjectModified(UObject* InObject);
 
+	// Renames duplicate entries in ModifierTypePriorities so every layer name is unique. None entries are
+	// ignored and may remain duplicated. If InChangedIndex is a valid index, only that entry is renamed;
+	// otherwise (e.g. INDEX_NONE when the whole array was assigned) later duplicates are renamed, keeping
+	// the first occurrence of each name.
+	// Deliberately not run on load: pre-existing duplicates in saved assets are tolerated (benign, since
+	// lookups resolve to the first match) rather than dirtying packages on open.
+	void EnforceUniqueModifierTypePriorities(int32 InChangedIndex);
+
 #endif // WITH_EDITOR
 
 
