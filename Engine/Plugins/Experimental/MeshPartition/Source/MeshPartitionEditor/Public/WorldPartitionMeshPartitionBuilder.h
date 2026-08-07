@@ -95,9 +95,9 @@ class UWorldPartitionMeshPartitionBuilder : public UWorldPartitionBuilder
 		// Results
 		ETaskResult							Result = ETaskResult::None;
 
-		TArray<MeshPartition::ACompiledSection*>		CompiledSections;
+		MeshPartition::ACompiledSection*			CompiledSection = nullptr;
 
-		TArray<FGuid>						ReuseCompiledSectionActorDescGuids;
+		FGuid							ReuseCompiledSectionActorDescGuid;
 
 		// internal intermediate state
 		ETaskState							State = ETaskState::Invalid;

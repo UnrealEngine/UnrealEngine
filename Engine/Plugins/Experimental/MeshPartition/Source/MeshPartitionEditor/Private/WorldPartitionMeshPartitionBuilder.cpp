@@ -475,12 +475,8 @@ bool UWorldPartitionMeshPartitionBuilder::BuildMeshPartition(const AMeshPartitio
 				break;
 			case ETaskResult::ReuseExisting:
 				ReusedCompiledSections++;
-				check(!ModifierGroupTask.ReuseCompiledSectionActorDescGuids.IsEmpty());
-
-				for (const FGuid& Guid : ModifierGroupTask.ReuseCompiledSectionActorDescGuids)
-				{
-					CompiledSectionActorDescGuidsToKeep.Add(Guid);
-				}
+				check(ModifierGroupTask.ReuseCompiledSectionActorDescGuid.IsValid());
+				CompiledSectionActorDescGuidsToKeep.Add(ModifierGroupTask.ReuseCompiledSectionActorDescGuid);
 				break;
 			default:
 				FailedCompiledSections++;
@@ -738,7 +734,7 @@ void UWorldPartitionMeshPartitionBuilder::ExecuteModifierGroupTasks(TIndirectArr
 				case ETaskState::Ready:
 					if (NumTasksInFlight < MaxTasksInFlight && !FWorldPartitionHelpers::HasExceededMaxMemory())
 					{
-						Task.ReuseCompiledSectionActorDescGuids.Empty();
+						Task.ReuseCompiledSectionActorDescGuid.Invalidate();
 
 						// TODO [chris.tchou] : this DOES NOT include GUIDs from modifiers inside level instances...	so it doesn't detect adding a new instance inside a level instance.
 						Task.BuildInfo.ModifierSetHash = Task.ModifierGroup.ComputeModifierSetHash();
@@ -746,11 +742,11 @@ void UWorldPartitionMeshPartitionBuilder::ExecuteModifierGroupTasks(TIndirectArr
 						// try to reuse by package hashes (which doesn't require loading any modifiers, so we can early out if this works)
 						if ((ReuseMode == EMeshPartitionReuseMode::ByPackageHash) || (ReuseMode == EMeshPartitionReuseMode::ValidateHashes))
 						{
-							Task.ReuseCompiledSectionActorDescGuids = FindMatchingCompiledSectionsFromPackageHashes(Task.OldCompiledSectionDescriptors, Task.BuildInfo, AssetRegistry);
+							Task.ReuseCompiledSectionActorDescGuid = FindMatchingCompiledSectionFromPackageHashes(Task.OldCompiledSectionDescriptors, Task.BuildInfo, AssetRegistry);
 						}
 
 						// if we're not early out (or if we're in validate mode)
-						if (Task.ReuseCompiledSectionActorDescGuids.IsEmpty() || (ReuseMode == EMeshPartitionReuseMode::ValidateHashes))
+						if (!Task.ReuseCompiledSectionActorDescGuid.IsValid() || (ReuseMode == EMeshPartitionReuseMode::ValidateHashes))
 						{
 							// load the modifiers, including all modifiers within level instances
 							LoadActors(InMeshPartition, Task);
@@ -761,38 +757,34 @@ void UWorldPartitionMeshPartitionBuilder::ExecuteModifierGroupTasks(TIndirectArr
 
 							if (ReuseMode == EMeshPartitionReuseMode::ByModifierHash)
 							{
-								Task.ReuseCompiledSectionActorDescGuids = FindMatchingCompiledSectionsFromModifierHash(Task.OldCompiledSectionDescriptors, Task.BuildInfo);
+								Task.ReuseCompiledSectionActorDescGuid = FindMatchingCompiledSectionFromModifierHash(Task.OldCompiledSectionDescriptors, Task.BuildInfo);
 							}
 							else if (ReuseMode == EMeshPartitionReuseMode::ValidateHashes)
 							{
-								TArray<FGuid> ModifierHashReuseGuids = FindMatchingCompiledSectionsFromModifierHash(Task.OldCompiledSectionDescriptors, Task.BuildInfo);
+								const FGuid ModifierHashReuseGuid = FindMatchingCompiledSectionFromModifierHash(Task.OldCompiledSectionDescriptors, Task.BuildInfo);
 
 								// ModifierHash may find a match when PackageHash does not, that is expected.
 								// But we can check:
 
-								// Sort both for set comparison (order may differ between search paths)
-								Task.ReuseCompiledSectionActorDescGuids.Sort();
-								ModifierHashReuseGuids.Sort();
-
-								// if PackageHash finds matches, then modifier hash should agree
-								if (!Task.ReuseCompiledSectionActorDescGuids.IsEmpty())
+								// if PackageHash finds a match, then modifier hash should agree
+								if (Task.ReuseCompiledSectionActorDescGuid.IsValid())
 								{
 									// (if not we have a bug in our hash/dependency calculations)
-									check(Task.ReuseCompiledSectionActorDescGuids == ModifierHashReuseGuids);
+									check(Task.ReuseCompiledSectionActorDescGuid == ModifierHashReuseGuid);
 								}
 
 								// if ModifierHash finds NO match, then PackageHash should agree
-								if (ModifierHashReuseGuids.IsEmpty())
+								if (!ModifierHashReuseGuid.IsValid())
 								{
 									// (if not we have a bug in our hash/dependency calculations)
-									check(Task.ReuseCompiledSectionActorDescGuids.Num() == 0);
+									check(!Task.ReuseCompiledSectionActorDescGuid.IsValid());
 								}
 
 								// TODO: if we record PackageHash and/or ModifierHash per Package/Modifier, then we can provide better info on which is causing the issue here
 							}
 						}
 
-						if (!Task.ReuseCompiledSectionActorDescGuids.IsEmpty())
+						if (Task.ReuseCompiledSectionActorDescGuid.IsValid())
 						{
 							Task.Result = ETaskResult::ReuseExisting;
 							Task.State = ETaskState::Completed;
@@ -864,12 +856,12 @@ void UWorldPartitionMeshPartitionBuilder::ExecuteModifierGroupTasks(TIndirectArr
 							break;
 						}
 
-						FPrepareCompiledSectionsParams CompiledSectionsParams;
-						Task.CompiledSections = Task.MeshPartitionEditorComponent->PrepareCompiledSections(Task.BuildInfo, CompiledSectionsParams);
+						const FPrepareCompiledSectionParams CompiledSectionParams;
+						Task.CompiledSection = Task.MeshPartitionEditorComponent->PrepareCompiledSection(Task.BuildInfo, CompiledSectionParams);
 
-						if (Task.CompiledSections.IsEmpty())
+						if (Task.CompiledSection == nullptr)
 						{
-							UE_LOGF(LogMegaMeshEditor, Error, "PrepareCompiledSections produced no section. Skipping.");
+							UE_LOGF(LogMegaMeshEditor, Error, "PrepareCompiledSection produced no section. Skipping.");
 							Task.Result = ETaskResult::BuildFail;
 							Task.State = ETaskState::Completed;
 							NumTasksInFlight--;
@@ -877,28 +869,22 @@ void UWorldPartitionMeshPartitionBuilder::ExecuteModifierGroupTasks(TIndirectArr
 						}
 
 						TArray<TWeakObjectPtr<MeshPartition::UModifierComponent>> ModifierPtrs = Task.ModifierGroup.AllResolvedModifierPtrs();
-						TArray<MeshPartition::FTransformerUnit> InitialUnits;
-						InitialUnits.Reserve(Task.CompiledSections.Num());
 
 						TSharedPtr<const MeshPartition::FSectionChannels> SectionChannel = Task.BuilderTask.GetTask()->GetSectionChannels();
 
 						MeshPartition::UMeshPartitionDefinition* Definition = Task.MeshPartitionEditorComponent->GetMegaMeshDefinition();
 
-						for (int32 CompiledSectionIndex = 0; CompiledSectionIndex < Task.CompiledSections.Num(); ++CompiledSectionIndex)
+						if (Task.BuildVariant.bBuildChannelResources)
 						{
-							MeshPartition::ACompiledSection* Section = Task.CompiledSections[CompiledSectionIndex];
-
-							if (Task.BuildVariant.bBuildChannelResources)
-							{
-								// The section is saved to disk, so the section must take ownership of the channel texture.
-								constexpr bool bClaimTextureOwnership = true;
-								MeshPartition::ApplyChannels(Section, *SectionChannel, Definition->GetMaterialCacheTexelSize(), bClaimTextureOwnership);
-							}
-
-							Task.MeshPartitionEditorComponent->PostBuildSectionMesh(Section, FullMesh, ModifierPtrs);
-
-							InitialUnits.Add(MeshPartition::MakeTransformerUnit(Section, MakeShared<const MeshPartition::FMeshData>(MoveTemp(FullMesh))));
+							// The section is saved to disk, so the section must take ownership of the channel texture.
+							constexpr bool bClaimTextureOwnership = true;
+							MeshPartition::ApplyChannels(Task.CompiledSection, *SectionChannel, Definition->GetMaterialCacheTexelSize(), bClaimTextureOwnership);
 						}
+
+						Task.MeshPartitionEditorComponent->PostBuildSectionMesh(Task.CompiledSection, FullMesh, ModifierPtrs);
+
+						TArray<MeshPartition::FTransformerUnit> InitialUnits;
+						InitialUnits.Add(MeshPartition::MakeTransformerUnit(Task.CompiledSection, MakeShared<const MeshPartition::FMeshData>(MoveTemp(FullMesh))));
 
 						Task.TransformerContext = Task.MeshPartitionEditorComponent->LaunchTransformers(MoveTemp(InitialUnits), Definition, Task.BuildVariant);
 					}
@@ -926,12 +912,9 @@ void UWorldPartitionMeshPartitionBuilder::ExecuteModifierGroupTasks(TIndirectArr
 					{
 						TArray<TWeakObjectPtr<MeshPartition::UModifierComponent>> ModifierPtrs = Task.ModifierGroup.AllResolvedModifierPtrs();
 
-						for (MeshPartition::ACompiledSection* CellSection : Task.CompiledSections)
-						{
-							Task.ModifiedPackages.Emplace(CellSection->GetPackage());
-							Task.MeshPartitionEditorComponent->PostProcessSection(CellSection, ModifierPtrs);
-							AssignSectionToPlatformDataLayers(CellSection);
-						}
+						Task.ModifiedPackages.Emplace(Task.CompiledSection->GetPackage());
+						Task.MeshPartitionEditorComponent->PostProcessSection(Task.CompiledSection, ModifierPtrs);
+						AssignSectionToPlatformDataLayers(Task.CompiledSection);
 					}
 
 					// save and reclaim memory
@@ -1032,9 +1015,9 @@ void UWorldPartitionMeshPartitionBuilder::SaveAndCollectGarbage(UWorld* InWorld,
 
 	TArray<UObject*> ObjectsToFinish;
 
-	for (MeshPartition::ACompiledSection* Section : InModifierGroupTask.CompiledSections)
+	if (InModifierGroupTask.CompiledSection != nullptr)
 	{
-		ForEachObjectWithOuter(Section, [&ObjectsToFinish](UObject* Object)
+		ForEachObjectWithOuter(InModifierGroupTask.CompiledSection, [&ObjectsToFinish](UObject* Object)
 		{
 			if (const IInterface_AsyncCompilation* AsyncCompilationIF = Cast<IInterface_AsyncCompilation>(Object))
 			{
@@ -1055,14 +1038,14 @@ void UWorldPartitionMeshPartitionBuilder::SaveAndCollectGarbage(UWorld* InWorld,
 		SavePackages(InModifierGroupTask.ModifiedPackages, InSourceControlHelper);
 	}
 
-	// Destroy all newly created compiled sections _after_ the save so they can be fully unloaded by the next GC.
-	for (MeshPartition::ACompiledSection* Section : InModifierGroupTask.CompiledSections)
+	// Destroy the newly created compiled section _after_ the save so it can be fully unloaded by the next GC.
+	if (InModifierGroupTask.CompiledSection != nullptr)
 	{
-		InWorld->DestroyActor(Section);
+		InWorld->DestroyActor(InModifierGroupTask.CompiledSection);
 	}
 
 	// clear out pointers, since the objects may be going away in the garbage collection
-	InModifierGroupTask.CompiledSections.Reset();
+	InModifierGroupTask.CompiledSection = nullptr;
 	InModifierGroupTask.ModifiedPackages.Empty();
 	InModifierGroupTask.ModifierOwners.Empty();
 	InModifierGroupTask.ActorRefs.Empty();

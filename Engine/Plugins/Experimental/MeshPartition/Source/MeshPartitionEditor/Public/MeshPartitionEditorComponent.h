@@ -57,13 +57,13 @@ struct FPreviewSectionBuildContext
 	TArray<MeshPartition::FBuildTaskHandle> BuildTasks;
 };
 
-/** Parameters for PrepareCompiledSections. */
-struct FPrepareCompiledSectionsParams
+/** Parameters for PrepareCompiledSection. */
+struct FPrepareCompiledSectionParams
 {
 	// Existing section actor to reuse instead of spawning a new one.
 	MeshPartition::ACompiledSection* ReuseSection = nullptr;
 
-	// Mobility for spawned actors.
+	// Mobility for the spawned actor.
 	bool bUseStaticMobility = true;
 };
 
@@ -114,11 +114,11 @@ public:
 
 	/**
 	 * Spawns or reuses the ACompiledSection actor described by InBuildInfo and initializes its material/build metadata.
-	 * @return Array containing the spawned/reused section; empty on failure.
+	 * @return The spawned/reused section, or nullptr on failure.
 	 */
-	UE_API TArray<MeshPartition::ACompiledSection*> PrepareCompiledSections(
+	UE_API MeshPartition::ACompiledSection* PrepareCompiledSection(
 		const MeshPartition::FCompiledSectionBuildInfo& InBuildInfo,
-		MeshPartition::FPrepareCompiledSectionsParams& InParams) const;
+		const MeshPartition::FPrepareCompiledSectionParams& InParams) const;
 
 	/**
 	 * Launches transformers associated with this build variant, seeding the pipeline with the provided initial units.
@@ -179,7 +179,7 @@ public:
 
 	/**
 	 * Runs the full synchronous post-build pipeline on a compiled section:
-	 * PrepareCompiledSections → ApplyChannels → PostBuildSectionMesh → Transformers (wait) → PostProcessSection.
+	 * PrepareCompiledSection → ApplyChannels → PostBuildSectionMesh → Transformers (wait) → PostProcessSection.
 	 * Resolves Definition and BuildVariant from the section's BuildInfo internally.
 	 * Callers must ensure the section's BuildInfo is up-to-date before calling.
 	 * @param InSection The section to finalize.

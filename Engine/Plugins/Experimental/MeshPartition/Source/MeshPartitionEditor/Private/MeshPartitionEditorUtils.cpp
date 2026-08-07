@@ -170,13 +170,11 @@ namespace UE::MeshPartition::EditorUtils
 		return (BuildInfo.ClassHash == ComputedClassHash);
 	}
 
-	TArray<FGuid> FindMatchingCompiledSectionsFromPackageHashes(
+	FGuid FindMatchingCompiledSectionFromPackageHashes(
 		TArrayView<const FCompiledSectionDescriptor> CompiledSectionDescriptorsToSearch,
 		const MeshPartition::FCompiledSectionBuildInfo& BuildInfo,
 		IAssetRegistry& AssetRegistry)
 	{
-		TArray<FGuid> MatchingGuids;
-
 		for (const FCompiledSectionDescriptor& Desc : CompiledSectionDescriptorsToSearch)
 		{
 			if (Desc.Info.TargetsSameCompiledSectionAs(BuildInfo) &&			// ensures we are targeting the same compiled section
@@ -186,19 +184,17 @@ namespace UE::MeshPartition::EditorUtils
 				if (PackageHashIsUpToDate(Desc.Info, AssetRegistry) &&			// all used packages are unmodified on disk
 					ClassHashIsUpToDate(Desc.Info))								// all used classes have the same MegaMeshClassVersion
 				{
-					MatchingGuids.Add(Desc.ActorDescGuid);
+					return Desc.ActorDescGuid;
 				}
 			}
 		}
-		return MatchingGuids;
+		return FGuid();
 	}
 
-	TArray<FGuid> FindMatchingCompiledSectionsFromModifierHash(
+	FGuid FindMatchingCompiledSectionFromModifierHash(
 		TArrayView<const FCompiledSectionDescriptor> CompiledSectionDescriptorsToSearch,
 		const MeshPartition::FCompiledSectionBuildInfo& BuildInfo)
 	{
-		TArray<FGuid> MatchingGuids;
-
 		for (const FCompiledSectionDescriptor& Desc : CompiledSectionDescriptorsToSearch)
 		{
 			check(Desc.Info.MegaMeshPath == BuildInfo.MegaMeshPath);				// we should have filtered out mismatches by this point
@@ -208,10 +204,10 @@ namespace UE::MeshPartition::EditorUtils
 				Desc.Info.TargetsSameCompiledSectionAs(BuildInfo))					// ensures we are targetting the same compiled section
 				// Desc.Info.ModifierSetHash == BuildInfo.ModifierSetHash			// not necessary: is a subset of changes covered by ModifiersHash
 			{
-				MatchingGuids.Add(Desc.ActorDescGuid);
+				return Desc.ActorDescGuid;
 			}
 		}
-		return MatchingGuids;
+		return FGuid();
 	}
 
 	bool ValidateObjectsAreUnloaded(TConstArrayView<TWeakObjectPtr<AActor>> InActorsToValidate)

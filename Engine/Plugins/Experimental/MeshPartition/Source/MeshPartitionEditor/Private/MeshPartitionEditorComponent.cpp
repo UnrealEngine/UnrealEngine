@@ -488,27 +488,26 @@ void UMeshPartitionEditorComponent::BuildMegaMeshPreviewSections(TConstArrayView
 	}
 }
 
-TArray<MeshPartition::ACompiledSection*> UMeshPartitionEditorComponent::PrepareCompiledSections(const MeshPartition::FCompiledSectionBuildInfo&		InBuildInfo,
-																								MeshPartition::FPrepareCompiledSectionsParams&		InOutParams) const
+MeshPartition::ACompiledSection* UMeshPartitionEditorComponent::PrepareCompiledSection(const MeshPartition::FCompiledSectionBuildInfo&		InBuildInfo,
+																					   const MeshPartition::FPrepareCompiledSectionParams&	InParams) const
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(UMeshPartitionEditorComponent::PrepareCompiledSections);
+	TRACE_CPUPROFILER_EVENT_SCOPE(UMeshPartitionEditorComponent::PrepareCompiledSection);
 
 	UWorld* World = GetWorld();
 	const AMeshPartition* MeshPartition = GetOwner<const AMeshPartition>();
 
 	if (!ensure(World != nullptr))
 	{
-		UE_LOGF(LogMegaMeshEditor, Error, "PrepareCompiledSections: Cannot get World.");
-		return {};
+		UE_LOGF(LogMegaMeshEditor, Error, "PrepareCompiledSection: Cannot get World.");
+		return nullptr;
 	}
 
 	if (!ensure(MeshPartition != nullptr))
 	{
-		UE_LOGF(LogMegaMeshEditor, Error, "PrepareCompiledSections: Cannot get MeshPartition.");
-		return {};
+		UE_LOGF(LogMegaMeshEditor, Error, "PrepareCompiledSection: Cannot get MeshPartition.");
+		return nullptr;
 	}
 
-	// Resolve the base material once for all sections.
 	UMaterialInterface* BaseMaterial = const_cast<UMaterialInterface*>(GetDefinitionMaterial());
 
 	if (!IsValid(BaseMaterial))
@@ -516,55 +515,39 @@ TArray<MeshPartition::ACompiledSection*> UMeshPartitionEditorComponent::PrepareC
 		BaseMaterial = UMaterial::GetDefaultMaterial(MD_Surface);
 	}
 
-	// Spawns or reuses a single ACompiledSection with material setup and build info.
-	auto PrepareSection = [&](const MeshPartition::FCompiledSectionBuildInfo&	InSectionBuildInfo,
-							  MeshPartition::ACompiledSection*					InReuseSection = nullptr,
-							  bool												bInStaticMobility = true) -> MeshPartition::ACompiledSection*
+	MeshPartition::ACompiledSection* Section = InParams.ReuseSection;
+
+	if (Section == nullptr)
 	{
-		MeshPartition::ACompiledSection* Section = InReuseSection;
+		Section = World->SpawnActor<MeshPartition::ACompiledSection>(MeshPartition::ACompiledSection::StaticClass(), FTransform::Identity);
 
 		if (Section == nullptr)
 		{
-			FString BaseName = TEXT("CompiledSection_") + InSectionBuildInfo.BuildVariantName.ToString();
-			Section = World->SpawnActor<MeshPartition::ACompiledSection>(MeshPartition::ACompiledSection::StaticClass(), FTransform::Identity);
-
-			if (Section == nullptr)
-			{
-				UE_LOGF(LogMegaMeshEditor, Error, "Failed to spawn ACompiledSection for variant '%ls'", *InSectionBuildInfo.BuildVariantName.ToString());
-				return nullptr;
-			}
-
-			Section->SetActorLabel(BaseName);
+			UE_LOGF(LogMegaMeshEditor, Error, "Failed to spawn ACompiledSection for variant '%ls'", *InBuildInfo.BuildVariantName.ToString());
+			return nullptr;
 		}
 
-		Section->SetParent(Cast<AMeshPartition>(GetOwner()));
-
-		if (Section->GetRootComponent())
-		{
-			Section->GetRootComponent()->SetMobility(bInStaticMobility ? EComponentMobility::Static : EComponentMobility::Stationary);
-		}
-
-		Section->SetBuildInfo(InSectionBuildInfo);
-
-		// NOTE: the unique-name scope must match the NewObject outer (the actor's package). Scoping it to the
-		// actor instead only works with one-actor-per-package (OFPA editor worlds); in PIE all sections share the
-		// level package, so per-actor names collide and NewObject silently replaces the previous section's MIC,
-		// aliasing one MaterialInstance across every section (last SetChannelTexture wins for all of them).
-		UMaterialInstanceConstant* MIC = NewObject<UMaterialInstanceConstant>(Section->GetPackage(), MakeUniqueObjectName(Section->GetPackage(), UMaterialInstanceConstant::StaticClass(), TEXT("CompiledSectionMIC")));
-		MIC->SetParentEditorOnly(BaseMaterial);
-		Section->SetMaterialInstance(MIC);
-
-		return Section;
-	};
-
-	TArray<MeshPartition::ACompiledSection*> Sections;
-
-	if (MeshPartition::ACompiledSection* Section = PrepareSection(InBuildInfo, InOutParams.ReuseSection, InOutParams.bUseStaticMobility))
-	{
-		Sections.Add(Section);
+		Section->SetActorLabel(TEXT("CompiledSection_") + InBuildInfo.BuildVariantName.ToString());
 	}
 
-	return Sections;
+	Section->SetParent(Cast<AMeshPartition>(GetOwner()));
+
+	if (Section->GetRootComponent())
+	{
+		Section->GetRootComponent()->SetMobility(InParams.bUseStaticMobility ? EComponentMobility::Static : EComponentMobility::Stationary);
+	}
+
+	Section->SetBuildInfo(InBuildInfo);
+
+	// NOTE: the unique-name scope must match the NewObject outer (the actor's package). Scoping it to the
+	// actor instead only works with one-actor-per-package (OFPA editor worlds); in PIE all sections share the
+	// level package, so per-actor names collide and NewObject silently replaces the previous section's MIC,
+	// aliasing one MaterialInstance across every section (last SetChannelTexture wins for all of them).
+	UMaterialInstanceConstant* MIC = NewObject<UMaterialInstanceConstant>(Section->GetPackage(), MakeUniqueObjectName(Section->GetPackage(), UMaterialInstanceConstant::StaticClass(), TEXT("CompiledSectionMIC")));
+	MIC->SetParentEditorOnly(BaseMaterial);
+	Section->SetMaterialInstance(MIC);
+
+	return Section;
 }
 
 TUniquePtr<MeshPartition::FTransformerContext> UMeshPartitionEditorComponent::LaunchTransformers(TArray<MeshPartition::FTransformerUnit>&& InTransformerUnits, const MeshPartition::UMeshPartitionDefinition* InDefinition, const MeshPartition::FCommonBuildVariant& InBuildVariant)
@@ -786,16 +769,16 @@ void UMeshPartitionEditorComponent::ApplyBuiltMeshToSection(MeshPartition::AComp
 	const MeshPartition::FCompiledSectionBuildVariant& BuildVariant = Definition->GetCompiledSectionBuildVariantByName(BuildInfo.BuildVariantName);
 
 	// Prepare section (material, build info, reuse existing placeholder actor)
-	MeshPartition::FPrepareCompiledSectionsParams Params{.ReuseSection = InSection, .bUseStaticMobility = true};
-	TArray<MeshPartition::ACompiledSection*> PreparedSections = PrepareCompiledSections(BuildInfo, Params);
+	const MeshPartition::FPrepareCompiledSectionParams Params{.ReuseSection = InSection, .bUseStaticMobility = true};
+	MeshPartition::ACompiledSection* PreparedSection = PrepareCompiledSection(BuildInfo, Params);
 
-	if (!ensure(!PreparedSections.IsEmpty()))
+	if (!ensure(PreparedSection != nullptr))
 	{
-		UE_LOGF(LogMegaMeshEditor, Error, "ApplyBuiltMeshToSection: PrepareCompiledSections returned no sections — skipping.");
+		UE_LOGF(LogMegaMeshEditor, Error, "ApplyBuiltMeshToSection: PrepareCompiledSection returned no section — skipping.");
 		return;
 	}
 
-	ensureMsgf(PreparedSections[0] == InSection, TEXT("PrepareCompiledSections did not reuse the provided section actor."));
+	ensureMsgf(PreparedSection == InSection, TEXT("PrepareCompiledSection did not reuse the provided section actor."));
 
 	if (BuildVariant.bBuildChannelResources && InChannels.IsValid())
 	{

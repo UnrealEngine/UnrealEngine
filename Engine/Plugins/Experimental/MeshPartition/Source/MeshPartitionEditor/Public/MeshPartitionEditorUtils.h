@@ -53,20 +53,20 @@ namespace UE::MeshPartition::EditorUtils
 	bool ClassHashIsUpToDate(const MeshPartition::FCompiledSectionBuildInfo& BuildInfo);
 
 	/**
-	 * Find all pre-existing compiled sections that match BuildInfo by identity, BuildVariantHash, ModifierSetHash,
-	 * PackageHash, and ClassHash. Returns GUIDs for all matching siblings (e.g. N grid-split sections from the same group).
-	 * Empty result means no reuse is possible. Does not require loading modifiers.
+	 * Find a pre-existing compiled section that matches BuildInfo by identity, BuildVariantHash, ModifierSetHash,
+	 * PackageHash, and ClassHash.
+	 * An invalid GUID means no reuse is possible. Does not require loading modifiers.
 	 */
-	TArray<FGuid> FindMatchingCompiledSectionsFromPackageHashes(
+	FGuid FindMatchingCompiledSectionFromPackageHashes(
 		TArrayView<const FCompiledSectionDescriptor> CompiledSectionDescriptorsToSearch,
 		const MeshPartition::FCompiledSectionBuildInfo& BuildInfo,
 		IAssetRegistry& AssetRegistry);
 
 	/**
-	 * Find all pre-existing compiled sections that match BuildInfo by identity, BuildVariantHash, and ModifiersHash.
-	 * Returns GUIDs for all matching siblings. Empty result means no reuse is possible.
+	 * Find a pre-existing compiled section that matches BuildInfo by identity, BuildVariantHash, and ModifiersHash.
+	 * An invalid GUID means no reuse is possible.
 	 */
-	TArray<FGuid> FindMatchingCompiledSectionsFromModifierHash(
+	FGuid FindMatchingCompiledSectionFromModifierHash(
 		TArrayView<const FCompiledSectionDescriptor> CompiledSectionDescriptorsToSearch,
 		const MeshPartition::FCompiledSectionBuildInfo& BuildInfo);
 
