@@ -205,8 +205,14 @@ struct FReplicationReader::FDispatchObjectInfo
 {
 	FInternalNetRefIndex InternalIndex = InvalidInternalNetRefIndex;
 	FChangeMaskStorageOrPointer ChangeMaskOrPointer;
+
+	/** Is this payload the initial state of a brand new replicated object */
 	bool bIsInitialState : 1 = false;
+
+	/** Does this payload include replicated property state */
 	bool bHasState : 1 = false;
+
+	/** Does this payload include attachments (e.g. rpc's) */
 	bool bHasAttachments : 1 = false;
 
 	/** When true we will call EndReplication on the object after reading all the bunch */
@@ -1362,12 +1368,13 @@ void FReplicationReader::ReadObjectInBatch(FNetSerializationContext& Context, FN
 
 		// SubObject data for initial state
 		FNetRefHandle RootObjectOfSubObject;
+		FInternalNetRefIndex RootObjectInternalIndex = InvalidInternalNetRefIndex;
 		if (bIsSubObject)
 		{
 			// The owner is the same as the Batch owner
 			const FNetRefHandle IncompleteOwnerHandle = BatchHandle;
-
-			FInternalNetRefIndex RootObjectInternalIndex = NetRefHandleManager->GetInternalIndex(IncompleteOwnerHandle);
+			RootObjectInternalIndex = NetRefHandleManager->GetInternalIndex(IncompleteOwnerHandle);
+			
 			if (Reader.IsOverflown() || RootObjectInternalIndex == InvalidInternalNetRefIndex)
 			{
 				UE_LOGF(LogIris, Error, "FReplicationReader::ReadObject Invalid subobjectowner handle. %ls", ToCStr(IncompleteOwnerHandle.ToString()));
@@ -1987,7 +1994,7 @@ void FReplicationReader::ResolveAndDispatchUnresolvedReferencesForObject(FNetSer
 	}
 
 	const bool bObjectHasAttachments = ReplicationInfo->bHasAttachments;
-	const bool bObjectHasReferences = ReplicationInfo->bHasUnresolvedInitialReferences | ReplicationInfo->bHasUnresolvedReferences;
+	const bool bObjectHasReferences = ReplicationInfo->bHasUnresolvedInitialReferences || ReplicationInfo->bHasUnresolvedReferences;
 
 	ENetObjectAttachmentDispatchFlags AttachmentDispatchedFlags = ENetObjectAttachmentDispatchFlags::None;
 	if (bObjectHasReferences)
@@ -2130,9 +2137,11 @@ void FReplicationReader::DispatchStateData(FNetSerializationContext& Context)
 	FPostDispatchObjectInfo* PostDispatchObjectInfos = new (TempLinearAllocator) FPostDispatchObjectInfo[ObjectsToDispatchArray->Num()];
 	uint32 NumObjectsPendingPostDistpatch = 0U;
 
-	// Function to flush all objects pending post dispatch
-	auto FlushPostDispatchForBatch = [PostDispatchObjectInfos, &NumObjectsPendingPostDistpatch, this, &Context]()
+	// Function to finalize callbacks for a root object and it's sub-objects when it's data has all been processed.
+	auto FlushDataForRootObjectBatch = [PostDispatchObjectInfos, &NumObjectsPendingPostDistpatch, this, &Context](FInternalNetRefIndex RootInternalIndex)
 	{
+		UE_LOGF(LogIris, VeryVerbose, "FlushDataForRootObjectBatch: %ls", *NetRefHandleManager->PrintObjectFromIndex(RootInternalIndex));
+
 		// Dispatch replicated subobject destroy here to behave as close as possible to subobject replication in ActorChannel.
 		// Added to solve issues with assumptions made by blueprint logic when replacing a component with another of the same type
 		for (FPostDispatchObjectInfo& PostDispatchObjectInfo : MakeArrayView(PostDispatchObjectInfos, NumObjectsPendingPostDistpatch))
@@ -2144,39 +2153,64 @@ void FReplicationReader::DispatchStateData(FNetSerializationContext& Context)
 			}
 		}
 
-		// When all received states have been applied we invoke PostReplicate and RepNotifies
+		// When all received states have been applied we invoke PostNetReceive and RepNotifies
 		for (FPostDispatchObjectInfo& PostDispatchObjectInfo : MakeArrayView(PostDispatchObjectInfos, NumObjectsPendingPostDistpatch))
 		{
 			FDispatchObjectInfo& Info = *PostDispatchObjectInfo.Info;
 
-			// Execute legacy post replicate functions
 			if (Info.bHasState && PostDispatchObjectInfo.DequantizeAndApplyContext)
 			{
 				Context.SetIsInitState(Info.bIsInitialState);
-				FDequantizeAndApplyHelper::CallLegacyPostApplyFunctions(PostDispatchObjectInfo.DequantizeAndApplyContext, Context);
+				FDequantizeAndApplyHelper::CallPostNetReceive(PostDispatchObjectInfo.DequantizeAndApplyContext, Context);
+				FDequantizeAndApplyHelper::CallRepNotifies(PostDispatchObjectInfo.DequantizeAndApplyContext, Context);
+
+				//TODO: Reset Context.SetIsInitState ?
 			}
 		}
 
-		// In the last pass, RPC's and cleanup cached data
+		// Keeps track of subobjects that are net-initialized
+		TArray<FInternalNetRefIndex, TInlineAllocator<16>> InitializedSubObjectIndexes;
+
+		// In the last pass, find new subobjects and call NetInit followed by RPCs
 		for (FPostDispatchObjectInfo& PostDispatchObjectInfo : MakeArrayView(PostDispatchObjectInfos, NumObjectsPendingPostDistpatch))
 		{
 			FDispatchObjectInfo& Info = *PostDispatchObjectInfo.Info;
 
-			// If the object was created this frame it's initial state is now applied
+			// Track new subobjects
+			if (Info.bHasState && Info.bIsInitialState)
+			{
+				const FNetRefHandleManager::FReplicatedObjectData& ObjectData = NetRefHandleManager->GetReplicatedObjectDataNoCheck(Info.InternalIndex);
+
+				if (ObjectData.IsSubObject())
+				{
+					InitializedSubObjectIndexes.Add(Info.InternalIndex);
+				}
+			}
+
+			// Call NetInit
 			if (Info.bHasState && Info.bIsInitialState)
 			{
 				FBridgeSerialization::PostApplyInitialState(ReplicationBridge, Info.InternalIndex);
 			}
 
-			// Dispatch attachment and enqueue for later resolving
+			// Dispatch RPC's here. The RPCs that have unresolvable references will be enqueued for later resolving
 			if (Info.bHasAttachments)
 			{
 				// If we haven't dispatched reliable attachments for this object then do so now in addition to unreliable attachments.
 				const ENetObjectAttachmentDispatchFlags AttachmentDispatchFlags = ENetObjectAttachmentDispatchFlags::Unreliable | (PostDispatchObjectInfo.AttachmentDispatchedFlags ^ ENetObjectAttachmentDispatchFlags::Reliable);
+				Context.SetIsInitState(Info.bIsInitialState);
 				ResolveAndDispatchAttachments(Context, PostDispatchObjectInfo.ReplicationInfo, AttachmentDispatchFlags);
 			}
+		}
 
-			// Cleanup temporary state data
+		if (!InitializedSubObjectIndexes.IsEmpty())
+		{
+			FBridgeSerialization::PostNetInitializedSubObjects(ReplicationBridge, RootInternalIndex, MakeArrayView(InitializedSubObjectIndexes));
+		}
+
+		// Cleanup temporary state data
+		for (const FPostDispatchObjectInfo& PostDispatchObjectInfo : MakeArrayView(PostDispatchObjectInfos, NumObjectsPendingPostDistpatch))
+		{
 			if (PostDispatchObjectInfo.DequantizeAndApplyContext)
 			{
 				FDequantizeAndApplyHelper::Deinitialize(PostDispatchObjectInfo.DequantizeAndApplyContext);
@@ -2198,11 +2232,11 @@ void FReplicationReader::DispatchStateData(FNetSerializationContext& Context)
 		const FInternalNetRefIndex RootInternalIndex = ObjectData.SubObjectRootIndex == InvalidInternalNetRefIndex ? Info.InternalIndex : ObjectData.SubObjectRootIndex;
 		if (RootInternalIndex != LastDispatchedRootInternalIndex && NumObjectsPendingPostDistpatch)
 		{
-			FlushPostDispatchForBatch();
+			FlushDataForRootObjectBatch(LastDispatchedRootInternalIndex);
 		}
 		LastDispatchedRootInternalIndex = RootInternalIndex;
 		
-		// This must be done after FlushPostDispatchForBatch as ReplicatedObjects could be modified
+		// This must be done after FlushDataForRootObjectBatch as ReplicatedObjects could be modified
 		FReplicatedObjectInfo* ReplicationInfo = GetReplicatedObjectInfo(Info.InternalIndex);
 		CA_ASSUME(ReplicationInfo != nullptr);
 
@@ -2212,16 +2246,19 @@ void FReplicationReader::DispatchStateData(FNetSerializationContext& Context)
 		PostDispatchObjectInfo.DequantizeAndApplyContext = nullptr;
 		PostDispatchObjectInfo.AttachmentDispatchedFlags = ENetObjectAttachmentDispatchFlags::None;
 
-		// For SubObjects we call this method after applying state data for the owner, in order to remain backwards compatible.
 		if (Info.bShouldCallSubObjectCreatedFromReplication)
 		{
+			// Tell the root object that a sub-object was added to it. 
+			// The root object's initial data will have been applied, but the subobject will be in default state (not net-initialized) so none of it's replicated properties will be set yet
 			if (ObjectData.SubObjectRootIndex != InvalidInternalNetRefIndex)
 			{
 				FBridgeSerialization::SubObjectCreatedFromReplication(ReplicationBridge, ObjectData.SubObjectRootIndex, ObjectData.RefHandle);
 			}
 		}
 
-		// If we are running in backwards compatibility mode, execute Reliable RPC`s before applying state data unless object is already created.
+		// $IRIS TODO: The call order behavior of 'reliable RPC before replicated data' should be a per-object trait
+
+		// Execute Reliable RPC's before applying received state data when the object is already replicating.
 		if (Info.bHasAttachments && bExecuteReliableRPCsBeforeApplyState && !Info.bIsInitialState)
 		{
 			PostDispatchObjectInfo.AttachmentDispatchedFlags |= ENetObjectAttachmentDispatchFlags::Reliable;
@@ -2233,7 +2270,6 @@ void FReplicationReader::DispatchStateData(FNetSerializationContext& Context)
 		// If we have any object references we want to update any unresolved ones, including previously unresolved references
 		if (Info.bHasState)
 		{
-
 			const uint32 ChangeMaskBitCount = ReplicationInfo->ChangeMaskBitCount;
 
 			FNetBitArrayView ChangeMask = FChangeMaskUtil::MakeChangeMask(Info.ChangeMaskOrPointer, ChangeMaskBitCount);
@@ -2325,7 +2361,7 @@ void FReplicationReader::DispatchStateData(FNetSerializationContext& Context)
 
 				// Dequantize state data, call PreReplicate and apply received state
 				PostDispatchObjectInfo.DequantizeAndApplyContext = FDequantizeAndApplyHelper::Initialize(Context, Params);
-				FDequantizeAndApplyHelper::ApplyAndCallLegacyPreApplyFunction(PostDispatchObjectInfo.DequantizeAndApplyContext, Context);
+				FDequantizeAndApplyHelper::ApplyReplicatedState(PostDispatchObjectInfo.DequantizeAndApplyContext, Context);
 			}
 			else
 			{
@@ -2339,7 +2375,7 @@ void FReplicationReader::DispatchStateData(FNetSerializationContext& Context)
 		PostDispatchObjectInfos[NumObjectsPendingPostDistpatch++] = PostDispatchObjectInfo;
 	}
 
-	FlushPostDispatchForBatch();
+	FlushDataForRootObjectBatch(LastDispatchedRootInternalIndex);
 }
 
 void FReplicationReader::ResolveAndDispatchUnresolvedReferences()

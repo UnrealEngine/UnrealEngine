@@ -165,6 +165,7 @@ public:
 	struct FInstantiateContext;
 	struct FPostInstantiationContext;
 	struct FPostInitContext;
+	struct FPostInitSubObjectsContext;
 	struct FDestroyedContext;
 	struct FDetachContext;
 	struct FSubObjectDetachContext;
@@ -216,6 +217,12 @@ public:
 	 * @param Context Gives you access to the new object.
 	 */
 	virtual void PostInit(const FPostInitContext& Context) {}
+
+	/** 
+	 * Optional callback telling a root object of all the subobjects that have been created in the root object's data bunch
+	 * This is called after all subobjects (and the root objects) had their latest replicated state applied, after OnReps and RPCs have also been executed. 
+	 */
+	virtual void PostInitSubObjects(const FPostInitSubObjectsContext& Context) {}
 
 	UE_DEPRECATED(5.8, "FDestroyedContext struct has been deprecated and replaced with the FDetachContext")
 	virtual void DetachedFromReplication(const FDestroyedContext& Context) {}
@@ -316,6 +323,21 @@ public:
 		UObject* Instance = nullptr;
 		/** The handle of the object */
 		UE::Net::FNetRefHandle Handle;
+	};
+
+	/** 
+	 * Contextual information about all the subobjects that were initialized by this root object's data bunch 
+	 */
+	struct FPostInitSubObjectsContext
+	{
+		/** The root object instance that owns the subobjects */
+		UObject* RootObjectInstance = nullptr;
+
+		/** The root object handle that owns the subobjects */
+		UE::Net::FNetRefHandle RootObjectHandle;
+
+		/** The list of subobjects that were net-initialized. */
+		TArray<FPostInitContext> NetInitSubObjects;
 	};
 
 	/** Contextual information for the destroy callbacks */

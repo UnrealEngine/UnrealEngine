@@ -213,14 +213,17 @@ void FDequantizeAndApplyHelper::Deinitialize(FDequantizeAndApplyHelper::FContext
 	}
 }
 
-void FDequantizeAndApplyHelper::ApplyAndCallLegacyPreApplyFunction(FContext* Context, FNetSerializationContext& NetSerializationContext)
+void FDequantizeAndApplyHelper::ApplyReplicatedState(FContext* Context, FNetSerializationContext& NetSerializationContext)
 {
-	IRIS_PROFILER_SCOPE(FDequantizeAndApplyHelper_Apply);
-
 	checkSlow(Context);
 
+	IRIS_PROFILER_SCOPE(FDequantizeAndApplyHelper_ApplyReplicatedState);
+
 	// Call PreNetReceive (if needed)
-	CallLegacyFunctionForEachOwner(*Context, [](UObject* Object) { Object->PreNetReceive(); });
+	CallLegacyFunctionForEachOwner(*Context, [](UObject* Object)
+	{
+		Object->PreNetReceive();
+	});
 
 	// Apply the state
 	for (const FContext::FStateData& StateData : MakeArrayView(Context->CachedStateData, Context->CachedStateCount))
@@ -237,25 +240,35 @@ void FDequantizeAndApplyHelper::ApplyAndCallLegacyPreApplyFunction(FContext* Con
 	}
 }
 
-void FDequantizeAndApplyHelper::ApplyAndCallLegacyFunctions(FContext* Context, FNetSerializationContext& NetSerializationContext)
+void FDequantizeAndApplyHelper::ApplyReplicatedStateAndTriggerCallbacks(FContext* Context, FNetSerializationContext& NetSerializationContext)
 {
-	IRIS_PROFILER_SCOPE(FDequantizeAndApplyHelper_ApplyAndCallLegacyFunctions);
-
-	ApplyAndCallLegacyPreApplyFunction(Context, NetSerializationContext);
-	CallLegacyPostApplyFunctions(Context, NetSerializationContext);
+	ApplyReplicatedState(Context, NetSerializationContext);
+	CallPostNetReceive(Context, NetSerializationContext);
+	CallRepNotifies(Context, NetSerializationContext);
 }
 
-void FDequantizeAndApplyHelper::CallLegacyPostApplyFunctions(FContext* Context, FNetSerializationContext& NetSerializationContext)
+void FDequantizeAndApplyHelper::CallPostNetReceive(FContext* Context, FNetSerializationContext& NetSerializationContext)
 {
-	IRIS_PROFILER_SCOPE(FDequantizeAndApplyHelper_CallLegacyPostApplyFunctions);
-	CSV_SCOPED_TIMING_STAT_EXCLUSIVE(RepNotifies);
-
 	checkSlow(Context);
 
-	// Call PostNetReceive (if needed)
-	CallLegacyFunctionForEachOwner(*Context, [](UObject* Object) { Object->PostNetReceive(); });
+	IRIS_PROFILER_SCOPE(FDequantizeAndApplyHelper_CallPostNetReceive);
+	CSV_SCOPED_TIMING_STAT_EXCLUSIVE(PostNetReceive);
 
-	// CallRepNotifies
+	// Call PostNetReceive (if needed)
+	CallLegacyFunctionForEachOwner(*Context, [](UObject* Object)
+	{
+		Object->PostNetReceive();
+	});
+}
+
+void FDequantizeAndApplyHelper::CallRepNotifies(FContext* Context, FNetSerializationContext& NetSerializationContext)
+{
+	checkSlow(Context);
+	
+	IRIS_PROFILER_SCOPE(FDequantizeAndApplyHelper_CallOnReps);	
+	CSV_SCOPED_TIMING_STAT_EXCLUSIVE(RepNotifies);
+
+	// Call RepNotifies
 	if (NetSerializationContext.GetInternalContext()->bAllowExecuteRepNotify)
 	{
 		if (Context->bNeedsLegacyCallbacks)
@@ -278,7 +291,10 @@ void FDequantizeAndApplyHelper::CallLegacyPostApplyFunctions(FContext* Context, 
 	}
 
 	// Call PostRepNotifies
-	CallLegacyFunctionForEachOwner(*Context, [](UObject* Object) { Object->PostRepNotifies(); });
+	CallLegacyFunctionForEachOwner(*Context, [](UObject* Object)
+	{ 
+		Object->PostRepNotifies();
+	});
 }
 
 }

@@ -44,8 +44,15 @@ public:
 	virtual void OnSubObjectCreated(UObject* SubObject) {}
 	virtual void OnSubObjectDestroyed(UObject* SubObject) {}
 
+	/** Called when this object was reported to its root object's factory as a net-initialized subobject. */
+	virtual void OnPostInitSubObjects() {}
+
 	/** Cached NetRefHandle to simplify testing. DO NOT use this for multi-system tests. */
 	UE::Net::FNetRefHandle NetRefHandle;
+
+	/** Client-only value. Set when the factory attaches(replicates) the object  */
+	UPROPERTY(Transient)
+	TObjectPtr<UObjectReplicationBridge> ClientOwningBridge = nullptr;
 
 	/** If this is set to true, this instance will fail to instantiate on remote end. */
 	bool bForceFailToInstantiateOnRemote = false;
@@ -359,6 +366,58 @@ public:
 
 	// Network data only for test
 	TArray<UE::Net::FReplicationFragment*> ReplicationFragments;
+};
+
+/**
+ * A UTestReplicatedIrisObject used by the PostInitSubObjects tests. It records the state it was in when its root object's factory
+ * was told about it, and can end its own replication from a callback triggered while its own data bunch is still being processed,
+ * either from PostNetReceive or from a client RPC that was sent in the same bunch as the object's creation.
+ * bSelfDestructInPostNetReceive is replicated so it is already applied by the time PostNetReceive runs on the client instance.
+ */
+UCLASS()
+class UTestReplicatedIrisSelfDestructingObject : public UTestReplicatedIrisObject
+{
+	GENERATED_BODY()
+
+public:
+
+	virtual void OnPostInitSubObjects() override;
+
+	/** Number of times this object was reported to its root object's factory as a net-initialized subobject. */
+	int32 NumTimesNetInitializedAsSubObject = 0;
+
+	// Replicated state as it was when this object was reported net-initialized to its root object's factory.
+	int32 IntAWhenNetInitialized = 0;
+	bool bHitOnRepWhenNetInitialized = false;
+
+	/** When true the client instance ends its own replication from PostNetReceive. */
+	UPROPERTY(Transient, Replicated)
+	bool bSelfDestructInPostNetReceive;
+
+	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
+
+	virtual void PostNetReceive() override;
+
+	UFUNCTION(Reliable, Client)
+	void ClientRPC_SelfDestruct();
+
+	virtual int32 GetFunctionCallspace(UFunction* Function, FFrame* Stack) override;
+	virtual bool CallRemoteFunction(UFunction* Function, void* Parameters, FOutParmRec* OutParms, FFrame* Stack) override;
+
+	/** Make the client object immediately stop replication. */
+	void ClientSelfDestruct();
+
+	/** Set on the server instance so it can send ClientRPC_SelfDestruct. */
+	UPROPERTY(Transient)
+	TObjectPtr<UReplicationSystem> ReplicationSystem = nullptr;
+	
+	UPROPERTY(Transient)
+	TObjectPtr<UReplicatedTestObject> RootObject = nullptr;
+
+	bool bIsServerObject = false;
+
+	/** Set when this instance asked to stop replicating. */
+	bool bSelfDestructed = false;
 };
 
 /**
@@ -681,6 +740,8 @@ public:
 
 	// For testing we expose some things that normally are not accessible
 	const UE::Net::FReplicationInstanceProtocol* GetReplicationInstanceProtocol(FNetRefHandle Handle) const;
+
+	UReplicatedTestObjectFactory* GetTestObjectFactory() const { return TestObjectFactory; }
 
 	void SetExternalWorldLocationUpdateFunctor(TFunction<void(FNetRefHandle NetHandle, const UObject* ReplicatedObject, FVector& OutLocation, float& OutCullDistance)> LocUpdateFunctor);
 

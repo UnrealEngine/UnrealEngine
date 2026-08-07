@@ -53,6 +53,8 @@ public:
 
 	virtual void SubObjectCreatedFromReplication(UE::Net::FNetRefHandle RootObject, UE::Net::FNetRefHandle SubObjectCreated) override;
 
+	virtual void PostInitSubObjects(const FPostInitSubObjectsContext& Context) override;
+
 	virtual void SubObjectDetachedFromReplication(const FDetachContext& Context, const FSubObjectDetachContext& SubObjectContext) override;
 
 	virtual void FillRootObjectReplicationParams(const UE::Net::FRootObjectReplicationParamsContext& Context, UE::Net::FRootObjectReplicationParams& OutParams);
@@ -75,8 +77,26 @@ public:
 	void AddRootObjectReplicationParams(const UObject*, const UE::Net::FRootObjectReplicationParams& Params);
 
 public:
+	//------------------------------------------------------------------------
 
-	TArray<TStrongObjectPtr<UObject>>* CreatedObjectsOnNode = nullptr;
+	/** Opt in to recording PostInitSubObjectsCalls. Off by default so tests that don't inspect the callback pay nothing for it. */
+	void SetRecordPostInitSubObjectsCalls(bool bEnable)
+	{
+		bRecordPostInitSubObjectsCalls = bEnable;
+	}
+
+	/** A single PostInitSubObjects callback. Per subobject state is snapshotted by the instance itself. */
+	struct FPostInitSubObjectsCall
+	{
+		UE::Net::FNetRefHandle RootObjectHandle;
+		FWeakObjectPtr RootObjectInstance;
+
+		TArray<UE::Net::FNetRefHandle> SubObjectHandles;
+		TArray<FWeakObjectPtr> SubObjectInstances;
+	};
+
+	/** Every PostInitSubObjects callback this factory received, in call order. Only recorded after SetRecordPostInitSubObjectsCalls. */
+	TArray<FPostInitSubObjectsCall> PostInitSubObjectsCalls;
 
 protected:
 
@@ -87,8 +107,12 @@ protected:
 	virtual TUniquePtr<UE::Net::FNetObjectCreationHeader> CreateAndDeserializeHeader(const UE::Net::FCreationHeaderContext& Context) override;
 
 private:
+
+	TArray<TStrongObjectPtr<UObject>>* CreatedObjectsOnNode = nullptr;
 	
 	TFunction<void(UE::Net::FNetRefHandle, const UObject*, FVector&, float&)> GetInstanceWorldObjectInfoFunction;
+
+	bool bRecordPostInitSubObjectsCalls = false;
 
 private:
 	// Helper for the cases where we actually provide instance specific replication parameters. This is far from ideal but good enough for testing purposes.

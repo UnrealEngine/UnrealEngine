@@ -33,9 +33,14 @@ struct FDequantizeAndApplyHelper
 	struct FContext;
 
 	static FContext* Initialize(FNetSerializationContext& NetSerializationContext, const FDequantizeAndApplyParameters& Parameters);
-	static void ApplyAndCallLegacyFunctions(FContext* Context, FNetSerializationContext& NetSerializationContext);
-	static void CallLegacyPostApplyFunctions(FContext* Context, FNetSerializationContext& NetSerializationContext);
-	static void ApplyAndCallLegacyPreApplyFunction(FContext* Context, FNetSerializationContext& NetSerializationContext);
+
+	static void ApplyReplicatedStateAndTriggerCallbacks(FContext* Context, FNetSerializationContext& NetSerializationContext);
+	
+	static void ApplyReplicatedState(FContext* Context, FNetSerializationContext& NetSerializationContext);
+
+	static void CallPostNetReceive(FContext* Context, FNetSerializationContext& NetSerializationContext);
+	static void CallRepNotifies(FContext* Context, FNetSerializationContext& NetSerializationContext);
+
 	static void Deinitialize(FContext* Context);
 };
 

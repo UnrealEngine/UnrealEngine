@@ -820,7 +820,7 @@ void FReplicationInstanceOperations::DequantizeAndApply(FNetSerializationContext
 
 	FDequantizeAndApplyHelper::FContext* Context = FDequantizeAndApplyHelper::Initialize(NetSerializationContext, Parameters);
 
-	FDequantizeAndApplyHelper::ApplyAndCallLegacyFunctions(Context, NetSerializationContext);
+	FDequantizeAndApplyHelper::ApplyReplicatedStateAndTriggerCallbacks(Context, NetSerializationContext);
 
 	// We need to destruct temporary states (as properties might have allocated memory outside of our temporary allocator)
 	FDequantizeAndApplyHelper::Deinitialize(Context);

@@ -606,6 +606,12 @@ private:
 	/** Invoked right before we apply the state for a new received subobject but after we have applied state on the root object. */
 	void SubObjectCreatedFromReplication(UE::Net::FInternalNetRefIndex RootObjectIndex, FNetRefHandle SubObjectCreated);
 
+	/** 
+	 * Callback telling a root object all the subobjects that have been created in the root object data bunch
+	 * This is called after all subobjects (and the root objects) had their latest replicated state applied, after OnReps and RPCs have also been executed. 
+	 */
+	void PostNetInitializedSubObjects(UE::Net::FInternalNetRefIndex RootObjectIndex, TConstArrayView<UE::Net::FInternalNetRefIndex> SubObjects);
+
 	/** Gets the bReplicateTransactionally flag from the ReplicationSystem */
 	bool IsReplicatingTransactionally() const;
 
@@ -826,12 +832,17 @@ private:
 
 	static void PostApplyInitialState(UObjectReplicationBridge* Bridge,  FInternalNetRefIndex InternalObjectIndex)
 	{
-		return Bridge->PostApplyInitialState(InternalObjectIndex);
+		Bridge->PostApplyInitialState(InternalObjectIndex);
+	}
+
+	static void PostNetInitializedSubObjects(UObjectReplicationBridge* Bridge, FInternalNetRefIndex RootObjectIndex, TConstArrayView<FInternalNetRefIndex> SubObjects)
+	{
+		Bridge->PostNetInitializedSubObjects(RootObjectIndex, SubObjects);
 	}
 
 	static void SubObjectCreatedFromReplication(UObjectReplicationBridge* Bridge, UE::Net::FInternalNetRefIndex RootObjectIndex, FNetRefHandle SubObjectCreated)
 	{
-		return Bridge->SubObjectCreatedFromReplication(RootObjectIndex, SubObjectCreated);
+		Bridge->SubObjectCreatedFromReplication(RootObjectIndex, SubObjectCreated);
 	}
 
 	static bool IsReplicatingTransactionally(const UObjectReplicationBridge* Bridge)

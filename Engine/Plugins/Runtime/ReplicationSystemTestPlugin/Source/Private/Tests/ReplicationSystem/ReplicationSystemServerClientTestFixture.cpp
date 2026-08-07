@@ -477,10 +477,16 @@ void FReplicationSystemTestNode::RecvUpdate(uint32 ConnectionId, FNetSerializati
 {
 	FConnectionInfo& Connection = GetConnectionInfo(ConnectionId);
 
+	// Bracket the read the way UNetDriver::InternalTickDispatch does, so requests made from inside the receive path are deferred here too.
+	// PreReceiveUpdate is what raises the flag PostReceiveUpdate checks for, and the flag StopReplicatingNetRefHandle tests to decide whether to queue the request.
+	ReplicationSystem->PreReceiveUpdate();
+
 	Connection.DataStreamManager->ReadData(Context);
 
 	ensure(!Context.HasErrorOrOverflow());
 	ensure(Context.GetBitStreamReader()->GetBitsLeft() == 0U);
+
+	ReplicationSystem->PostReceiveUpdate();
 }
 
 uint32 FReplicationSystemTestNode::GetReplicationSystemId() const

@@ -195,6 +195,7 @@ UNetObjectFactory::FInstantiateResult UReplicatedTestObjectFactory::InstantiateR
 		if (UReplicatedTestObject* BaseTestObject = Cast<UReplicatedTestObject>(Object))
 		{
 			BaseTestObject->bIsSubObject = bIsSubObject;
+			BaseTestObject->ClientOwningBridge = Bridge;
 		}
 
 		FInstantiateResult InstantiateResult;
@@ -223,6 +224,7 @@ UNetObjectFactory::FInstantiateResult UReplicatedTestObjectFactory::InstantiateR
 		if (UReplicatedTestObject* BaseTestObject = Cast<UReplicatedTestObject>(CreatedObject))
 		{
 			BaseTestObject->bIsSubObject = bIsSubObject;
+			BaseTestObject->ClientOwningBridge = Bridge;
 		}
 	
 		if (UTestReplicatedIrisObject* CreatedTestObject = Cast<UTestReplicatedIrisObject>(CreatedObject))
@@ -313,6 +315,30 @@ void UReplicatedTestObjectFactory::SubObjectCreatedFromReplication(UE::Net::FNet
 	{
 		UObject* SubObject = Bridge->GetReplicatedObject(SubObjectCreated);
 		RootInstance->OnSubObjectCreated(SubObject);
+	}
+}
+
+void UReplicatedTestObjectFactory::PostInitSubObjects(const FPostInitSubObjectsContext& Context)
+{
+	for (const FPostInitContext& SubObjectContext : Context.NetInitSubObjects)
+	{
+		if (UReplicatedTestObject* TestSubObject = Cast<UReplicatedTestObject>(SubObjectContext.Instance))
+		{
+			TestSubObject->OnPostInitSubObjects();
+		}
+	}
+
+	if (bRecordPostInitSubObjectsCalls)
+	{
+		FPostInitSubObjectsCall& Call = PostInitSubObjectsCalls.AddDefaulted_GetRef();
+		Call.RootObjectHandle = Context.RootObjectHandle;
+		Call.RootObjectInstance = Context.RootObjectInstance;
+
+		for (const FPostInitContext& SubObjectContext : Context.NetInitSubObjects)
+		{
+			Call.SubObjectHandles.Add(SubObjectContext.Handle);
+			Call.SubObjectInstances.Add(SubObjectContext.Instance);
+		}
 	}
 }
 

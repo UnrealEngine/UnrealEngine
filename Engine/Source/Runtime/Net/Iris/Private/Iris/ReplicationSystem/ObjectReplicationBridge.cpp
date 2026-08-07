@@ -1555,7 +1555,7 @@ void UObjectReplicationBridge::RegisterRemoteInstance(FNetRefHandle RefHandle, U
 	constexpr bool bBindInstanceProtocol = false;
 	InternalAttachInstanceToNetRefHandle(RefHandle, bBindInstanceProtocol, InstanceProtocol, Instance, FNetHandle());
 
-	UE_LOG_OBJECTREPLICATIONBRIDGE(Verbose, TEXT("RegisterRemoteInstance %s %s with ProtocolId:0x%x"), *PrintObjectFromNetRefHandle(RefHandle), ToCStr(Instance->GetName()), Protocol->ProtocolIdentifier);
+	UE_LOG_OBJECTREPLICATIONBRIDGE(Verbose, TEXT("RegisterRemoteInstance: %s (0x%p) bound to handle: %s | Using protocol: %s (ProtocolId:0x%x)"), *GetNameSafe(Instance), Instance, *RefHandle.ToString(), ToCStr(Protocol->DebugName), Protocol->ProtocolIdentifier);
 }
 
 FReplicationBridgeCreateNetRefHandleResult UObjectReplicationBridge::CreateNetRefHandleFromRemote(FNetRefHandle RootObjectOfSubObject, FNetRefHandle WantedNetHandle, FReplicationBridgeSerializationContext& Context)
@@ -1877,6 +1877,35 @@ void UObjectReplicationBridge::PostApplyInitialState(UE::Net::FInternalNetRefInd
 			OnSubObjectPostInit.Broadcast(Context.Handle, Context.Instance, RootObjectHandle, RootObject, FactoryId);
 		}
 	}
+}
+
+
+void UObjectReplicationBridge::PostNetInitializedSubObjects(UE::Net::FInternalNetRefIndex RootObjectIndex, TConstArrayView<UE::Net::FInternalNetRefIndex> SubObjects)
+{
+	using namespace UE::Net;
+	using namespace UE::Net::Private;
+
+	const FNetRefHandleManager::FReplicatedObjectData& RootObjectData = NetRefHandleManager->GetReplicatedObjectDataNoCheck(RootObjectIndex);
+	const FNetObjectFactoryId FactoryId = RootObjectData.NetFactoryId;
+	UNetObjectFactory* Factory = GetNetFactory(FactoryId);
+	check(Factory);
+	UNetObjectFactory::FPostInitSubObjectsContext Context 
+	{ 
+		.RootObjectInstance = NetRefHandleManager->GetReplicatedObjectInstance(RootObjectIndex),
+		.RootObjectHandle = NetRefHandleManager->GetNetRefHandleFromInternalIndex(RootObjectIndex)
+	};
+	Context.NetInitSubObjects.Reserve(SubObjects.Num());
+
+	for (FInternalNetRefIndex SubObjectIndex : SubObjects)
+	{
+		Context.NetInitSubObjects.Emplace(UNetObjectFactory::FPostInitContext
+		{
+			.Instance = NetRefHandleManager->GetReplicatedObjectInstance(SubObjectIndex),
+			.Handle = NetRefHandleManager->GetNetRefHandleFromInternalIndex(SubObjectIndex)
+		});
+	}
+
+	Factory->PostInitSubObjects(Context);
 }
 
 void UObjectReplicationBridge::PreSendUpdateSingleHandle(FNetRefHandle RefHandle)

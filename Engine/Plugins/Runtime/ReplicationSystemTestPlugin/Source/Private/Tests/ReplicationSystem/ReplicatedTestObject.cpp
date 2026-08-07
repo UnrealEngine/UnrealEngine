@@ -632,6 +632,72 @@ void UTestReplicatedIrisObjectWithDynamicCondition::SetDynamicConditionCustomCon
 }
 
 //////////////////////////////////////////////////////////////////////////
+// Implementation for UTestReplicatedIrisSelfDestructingObject
+//////////////////////////////////////////////////////////////////////////
+
+void UTestReplicatedIrisSelfDestructingObject::OnPostInitSubObjects()
+{
+	++NumTimesNetInitializedAsSubObject;
+
+	IntAWhenNetInitialized = IntA;
+	bHitOnRepWhenNetInitialized = bIntDHitOnRep;
+}
+
+void UTestReplicatedIrisSelfDestructingObject::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
+{
+	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
+
+	FDoRepLifetimeParams Params;
+	Params.bIsPushBased = false;
+	Params.Condition = COND_None;
+
+	DOREPLIFETIME_WITH_PARAMS_FAST(ThisClass, bSelfDestructInPostNetReceive, Params);
+}
+
+void UTestReplicatedIrisSelfDestructingObject::PostNetReceive()
+{
+	Super::PostNetReceive();
+
+	if (bSelfDestructInPostNetReceive && !bSelfDestructed)
+	{
+		ClientSelfDestruct();
+	}
+}
+
+void UTestReplicatedIrisSelfDestructingObject::ClientRPC_SelfDestruct_Implementation()
+{
+	if (!bSelfDestructed)
+	{
+		ClientSelfDestruct();
+	}
+}
+
+int32 UTestReplicatedIrisSelfDestructingObject::GetFunctionCallspace(UFunction* Function, FFrame* Stack)
+{
+	return bIsServerObject ? FunctionCallspace::Remote : FunctionCallspace::Local;
+}
+
+bool UTestReplicatedIrisSelfDestructingObject::CallRemoteFunction(UFunction* Function, void* Parameters, FOutParmRec* OutParms, FFrame* Stack)
+{
+	return ReplicationSystem->SendRPC(RootObject ? RootObject : this, RootObject ? this : nullptr, Function, Parameters);
+}
+
+void UTestReplicatedIrisSelfDestructingObject::ClientSelfDestruct()
+{
+	bSelfDestructed = true;
+
+	// The cached NetRefHandle is only assigned in the factory's PostInit, which runs after PostNetReceive, so look the handle up from the bridge directly
+	if (ClientOwningBridge)
+	{
+		const UE::Net::FNetRefHandle Handle = ClientOwningBridge->GetReplicatedRefHandle(this);
+		if (Handle.IsValid())
+		{
+			ClientOwningBridge->StopReplicatingNetRefHandle(Handle, EEndReplicationFlags::Destroy);
+		}
+	}
+}
+
+//////////////////////////////////////////////////////////////////////////
 // THIS SECTION WILL BE GENERATED FROM UHT
 //////////////////////////////////////////////////////////////////////////
 
