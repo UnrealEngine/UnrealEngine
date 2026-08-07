@@ -1187,6 +1187,20 @@ bool UMaterialInstance::GetParameterValue(EMaterialParameterType Type, const FMe
 	GetMaterialInheritanceChain(InstanceChain);
 
 	bool bResult = false;
+	int32 ParamIndex = INDEX_NONE;
+	
+	// We always look through Base Material Values for properties, even if overriden
+	if (EnumHasAnyFlags(Flags, EMaterialGetParameterValueFlags::CheckNonOverrides))
+	{
+		const FMaterialCachedExpressionData& UsedExpressionData = InstanceChain.GetCachedExpressionData();
+		ParamIndex = UsedExpressionData.FindParameterIndex(Type, ParameterInfo);
+		if (ParamIndex != INDEX_NONE)
+		{
+			UsedExpressionData.FillParameterPropertiesByIndex(Type, ParamIndex, OutResult);
+		}
+	}
+
+
 	const bool bCheckInstanceOverrides = EnumHasAnyFlags(Flags, EMaterialGetParameterValueFlags::CheckInstanceOverrides);
 	FMemoryImageMaterialParameterInfo CurrentParameterInfo = ParameterInfo;
 	bool bHasValidParameter = true;
@@ -1218,10 +1232,12 @@ bool UMaterialInstance::GetParameterValue(EMaterialParameterType Type, const FMe
 		ParentIndex++;
 	}
 
-	// Look through the default values if we have not found an override
-	if (!bResult && EnumHasAnyFlags(Flags, EMaterialGetParameterValueFlags::CheckNonOverrides))
+	if (!bResult && EnumHasAnyFlags(Flags, EMaterialGetParameterValueFlags::CheckNonOverrides) && ParamIndex != INDEX_NONE)
 	{
-		bResult = InstanceChain.GetCachedExpressionData().GetParameterValue(Type, ParameterInfo, OutResult);
+		// We already have properties. Get value.
+		const FMaterialCachedExpressionData& UsedExpressionData = InstanceChain.GetCachedExpressionData();
+		UsedExpressionData.FillParameterValueByIndex(Type, ParamIndex, OutResult);
+		bResult = true;
 	}
 
 	return bResult;
