@@ -395,6 +395,10 @@ struct FDrawDebugSkeletonSettings
 	/** Color of the root bone when drawn */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Draw Debug Library", meta = (EditCondition = "bDrawRoot", HideEditConditionToggle))
 	FLinearColor RootBoneColor = FLinearColor::Red;
+
+	/** If to draw the links from bones whose parent is a top-level root bone. Disable to hide the long link a skeleton with a floor level root bone draws down to the origin */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Draw Debug Library")
+	bool bDrawRootLinks = true;
 };
 
 /** Settings for debug drawing strings */

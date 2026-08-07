@@ -3012,9 +3012,12 @@ void UDrawDebugLibrary::DrawDebugSkeletonFromSkinnedMeshComponent(
 			const FName ParentName = SkinnedMeshComponent->GetParentBone(BoneName);
 			if (ParentName != NAME_None)
 			{
-				const FVector ParentLocation = SkinnedMeshComponent->GetBoneLocation(ParentName, EBoneSpaces::WorldSpace);
+				if (Settings.bDrawRootLinks || SkinnedMeshComponent->GetParentBone(ParentName) != NAME_None)
+				{
+					const FVector ParentLocation = SkinnedMeshComponent->GetBoneLocation(ParentName, EBoneSpaces::WorldSpace);
 
-				LineSegments.Add({ BoneLocation, ParentLocation });
+					LineSegments.Add({ BoneLocation, ParentLocation });
+				}
 			}
 			else if (Settings.bDrawRoot && !(RootTransform.GetLocation() - BoneLocation).IsNearlyZero())
 			{
@@ -3036,9 +3039,12 @@ void UDrawDebugLibrary::DrawDebugSkeletonFromSkinnedMeshComponent(
 			const FName ParentName = SkinnedMeshComponent->GetParentBone(BoneName);
 			if (ParentName != NAME_None)
 			{
-				const FTransform ParentTransform = SkinnedMeshComponent->GetBoneTransform(ParentName, ERelativeTransformSpace::RTS_World);
+				if (Settings.bDrawRootLinks || SkinnedMeshComponent->GetParentBone(ParentName) != NAME_None)
+				{
+					const FTransform ParentTransform = SkinnedMeshComponent->GetBoneTransform(ParentName, ERelativeTransformSpace::RTS_World);
 
-				DrawDebugBoneLink(Drawer, BoneTransform.GetLocation(), ParentTransform.GetLocation(), ParentTransform.GetRotation().Rotator(), Color, bDepthTest, Settings.BoneRadius);
+					DrawDebugBoneLink(Drawer, BoneTransform.GetLocation(), ParentTransform.GetLocation(), ParentTransform.GetRotation().Rotator(), Color, bDepthTest, Settings.BoneRadius);
+				}
 			}
 			else if (Settings.bDrawRoot && !(RootTransform.GetLocation() - BoneTransform.GetLocation()).IsNearlyZero())
 			{
@@ -3076,7 +3082,10 @@ void UDrawDebugLibrary::DrawDebugSkeletonArrayView(
 
 			if (ParentIdx != INDEX_NONE)
 			{
-				LineSegments.Add({ BoneLocations[BoneIdx], BoneLocations[ParentIdx] });
+				if (Settings.bDrawRootLinks || BoneParents[ParentIdx] != INDEX_NONE)
+				{
+					LineSegments.Add({ BoneLocations[BoneIdx], BoneLocations[ParentIdx] });
+				}
 			}
 			else if (Settings.bDrawRoot && !(RootLocation - BoneLocations[BoneIdx]).IsNearlyZero())
 			{
@@ -3097,7 +3106,10 @@ void UDrawDebugLibrary::DrawDebugSkeletonArrayView(
 
 			if (ParentIdx != INDEX_NONE)
 			{
-				DrawDebugBoneLink(Drawer, BoneLocations[BoneIdx], BoneLocations[ParentIdx], (FRotator)BoneRotations[ParentIdx].Rotator(), Color, bDepthTest, Settings.BoneRadius);
+				if (Settings.bDrawRootLinks || BoneParents[ParentIdx] != INDEX_NONE)
+				{
+					DrawDebugBoneLink(Drawer, BoneLocations[BoneIdx], BoneLocations[ParentIdx], (FRotator)BoneRotations[ParentIdx].Rotator(), Color, bDepthTest, Settings.BoneRadius);
+				}
 			}
 			else if (Settings.bDrawRoot && !(RootLocation - BoneLocations[BoneIdx]).IsNearlyZero())
 			{
