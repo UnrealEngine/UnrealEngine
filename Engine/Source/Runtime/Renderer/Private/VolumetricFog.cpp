@@ -285,6 +285,25 @@ float GetVolumetricFogLightSoftFading()
 	return FMath::Max(0.0f, CVarVolumetricFogLightSoftFading.GetValueOnAnyThread());
 }
 
+
+static int32 GetVolumetricFogHistoryMissSupersampleCount()
+{
+	if (GVolumetricFogHistoryMissSupersampleCount <= 1)
+	{
+		return 1;
+	}
+	else if (GVolumetricFogHistoryMissSupersampleCount <= 4)
+	{
+		return 4;
+	}
+	else if (GVolumetricFogHistoryMissSupersampleCount <= 8)
+	{
+		return 8;
+	}
+
+	return 16;
+}
+
 void SetupVolumetricFogIntegrationParameters(
 	FVolumetricFogIntegrationParameters& Out,
 	FViewInfo& View,
@@ -305,11 +324,9 @@ void SetupVolumetricFogIntegrationParameters(
 		Out.FrameJitterOffsets[i] = IntegrationData.FrameJitterOffsetValues.GetData()[i];
 	}
 
-	extern float GVolumetricFogHistoryWeight;
 	Out.HistoryWeight = IntegrationData.bTemporalHistoryIsValid ? GVolumetricFogHistoryWeight : 0.0f;
 
-	extern int32 GVolumetricFogHistoryMissSupersampleCount;
-	Out.HistoryMissSuperSampleCount = FMath::Clamp(GVolumetricFogHistoryMissSupersampleCount, 1, 16);
+	Out.HistoryMissSuperSampleCount = GetVolumetricFogHistoryMissSupersampleCount();
 
 	Out.GridCenterOffsetFromDepthBuffer = CVarVolumetricFogGridCenterOffsetFromDepthBuffer.GetValueOnRenderThread();
 	Out.GridCenterOffsetThresholdToAcceptDepthBufferOffset = CVarVolumetricFogOffsetThresholdToAcceptDepthBufferOffset.GetValueOnRenderThread();
@@ -1189,24 +1206,6 @@ class FVolumetricFogLightScatteringCS : public FGlobalShader
 		return FIntVector(4, 4, 4);
 	}
 
-	static int32 GetSuperSampleCount(int32 InSampleCount)
-	{
-		if (InSampleCount <= 1)
-		{
-			return 1;
-		}
-		else if (InSampleCount <= 4)
-		{
-			return 4;
-		}
-		else if (InSampleCount <= 8)
-		{
-			return 8;
-		}
-		
-		return 16;
-	}
-
 	static FPermutationDomain RemapPermutation(FPermutationDomain PermutationVector, EShaderPlatform ShaderPlatform)
 	{
 
@@ -1302,8 +1301,8 @@ class FVolumetricFogLightScatteringCS : public FGlobalShader
 			return EShaderPermutationPrecacheRequest::NotUsed;
 		}
 
-		const int32 SuperSampleCount = FVolumetricFogLightScatteringCS::GetSuperSampleCount(GVolumetricFogHistoryMissSupersampleCount);
-		if (PermutationVector.Get<FSuperSampling>() != bool(SuperSampleCount > 1))
+		const int32 HistoryMissSupersampleCount = GetVolumetricFogHistoryMissSupersampleCount();
+		if (PermutationVector.Get<FSuperSampling>() != bool(HistoryMissSupersampleCount > 1))
 		{
 			return EShaderPermutationPrecacheRequest::NotUsed;
 		}
@@ -1505,6 +1504,7 @@ void FSceneRenderer::ComputeVolumetricFog(FRDGBuilder& GraphBuilder,
 	}
 	
 	const FExponentialHeightFogSceneInfo& FogInfo = Scene->ExponentialFogs[0];
+	const int32 HistoryMissSupersampleCount = GetVolumetricFogHistoryMissSupersampleCount();
 
 	TRACE_CPUPROFILER_EVENT_SCOPE(FSceneRenderer::ComputeVolumetricFog);
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_VolumetricFog);
@@ -1608,7 +1608,7 @@ void FSceneRenderer::ComputeVolumetricFog(FRDGBuilder& GraphBuilder,
 		IntegrationData.FrameJitterOffsetValues.AddZeroed(16);
 		IntegrationData.FrameJitterOffsetValues[0] = VolumetricFogTemporalRandom(View.Family->FrameNumber);
 
-		for (int32 FrameOffsetIndex = 1; FrameOffsetIndex < GVolumetricFogHistoryMissSupersampleCount; FrameOffsetIndex++)
+		for (int32 FrameOffsetIndex = 1; FrameOffsetIndex < HistoryMissSupersampleCount; FrameOffsetIndex++)
 		{
 			IntegrationData.FrameJitterOffsetValues[FrameOffsetIndex] = VolumetricFogTemporalRandom(View.Family->FrameNumber - FrameOffsetIndex);
 		}
@@ -1941,8 +1941,7 @@ void FSceneRenderer::ComputeVolumetricFog(FRDGBuilder& GraphBuilder,
 				&& Views.Num() == 1
 				&& View.IsPerspectiveProjection();
 
-			const int32 SuperSampleCount = FVolumetricFogLightScatteringCS::GetSuperSampleCount(GVolumetricFogHistoryMissSupersampleCount);
-			check(PassParameters->VolumetricFogParameters.HistoryMissSuperSampleCount == SuperSampleCount);
+			check(PassParameters->VolumetricFogParameters.HistoryMissSuperSampleCount == HistoryMissSupersampleCount);
 
 			// Ubershader "dynamic-if" parameters
 			PassParameters->bUseTemporalReprojection = bUseTemporalReprojection;
@@ -1953,7 +1952,7 @@ void FSceneRenderer::ComputeVolumetricFog(FRDGBuilder& GraphBuilder,
 			PassParameters->bUseLightFunctionAtlas = bUseLightFunctionAtlasEnabledAndSupported;
 			PassParameters->bUseMegaLights = bUseMegaLights;
 			PassParameters->bUseLightSoftFading = GetVolumetricFogLightSoftFading() > 0.0f;
-			PassParameters->bUseSuperSampling = SuperSampleCount > 1;
+			PassParameters->bUseSuperSampling = HistoryMissSupersampleCount > 1;
 
 			FVolumetricFogLightScatteringCS::FPermutationDomain PermutationVector;
 			PermutationVector.Set< FVolumetricFogLightScatteringCS::FTemporalReprojection >(PassParameters->bUseTemporalReprojection > 0);
@@ -1984,7 +1983,7 @@ void FSceneRenderer::ComputeVolumetricFog(FRDGBuilder& GraphBuilder,
 					VolumetricFogViewGridSize.X,
 					VolumetricFogViewGridSize.Y,
 					VolumetricFogViewGridSize.Z,
-					SuperSampleCount,
+					HistoryMissSupersampleCount,
 					bUseDistanceFieldSkyOcclusion ? TEXT("DFAO") : TEXT(""),
 					PassParameters->DirectionalLightLightFunctionTexture ? TEXT("LF") : TEXT(""),
 					bUseLumenGI ? TEXT("Lumen") : TEXT("")),
