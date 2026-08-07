@@ -88,6 +88,13 @@ static FAutoConsoleVariableRef CVarStripUnusedParameters(
 	GShouldStripUnusedParameters,
 	TEXT("If enabled, unused parameters will be discarded at cook time.\n"),
 	ECVF_ReadOnly);
+
+static int32 GLogCookParameterStripDiagnostics = 0;
+static FAutoConsoleVariableRef CVarLogCookParameterStripDiagnostics(
+	TEXT("r.Material.LogCookParameterStripDiagnostics"),
+	GLogCookParameterStripDiagnostics,
+	TEXT("Diagnostic: when set, logs the inputs to the CleanUpUnusedParameters strip gate for each material instance at cook-save, to root-cause non-deterministic parameter stripping.\n"),
+	ECVF_Default);
 #endif
 
 DECLARE_CYCLE_STAT(TEXT("MaterialInstance CopyMatInstParams"), STAT_MaterialInstance_CopyMatInstParams, STATGROUP_Shaders);
@@ -3351,6 +3358,22 @@ void UMaterialInstance::Serialize(FArchive& Ar)
 
 		if (GShouldStripUnusedParameters && !Ar.IsObjectReferenceCollector())
 		{
+			// Temporary diagnostic: the strip below races on cook-order/async-compile state
+			// (GetCookedCacheMaterialResources() can be empty for some cooks but not others),
+			// producing non-deterministic cooked headers. Log the gate inputs so a farm run
+			// can pinpoint which condition flips between the diff double-save passes.
+			if (GLogCookParameterStripDiagnostics)
+			{
+				const int32 CookedResourceCount = GetCookedCacheMaterialResources().Num();
+				const bool bWillStrip = bHasStaticPermutationResource && CookedResourceCount > 0;
+				UE_LOG(LogMaterial, Display, TEXT("[MICStripDiag] %s Package=%s bHasStaticPermutationResource=%d CookedResources=%d CachedCookedPlatformDataLoaded=%d WillStrip=%d"),
+					*GetFullName(),
+					*GetOutermost()->GetName(),
+					bHasStaticPermutationResource ? 1 : 0,
+					CookedResourceCount,
+					IsCachedCookedPlatformDataLoaded(Ar.CookingTarget()) ? 1 : 0,
+					bWillStrip ? 1 : 0);
+			}
 			CleanUpUnusedParameters();
 		}
 	}
