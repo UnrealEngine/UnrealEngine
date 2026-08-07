@@ -153,6 +153,8 @@ namespace uba
 	void CompactCasKeyTable::TraverseOffsets(const CasKey& casKey, const Func& func) const
 	{
 		SCOPED_FUTEX_READ(m_lock, lock); // excludes Add (hashmap rehash + Value union promotion); traverses can run concurrently
+		if (!m_offsets.IsInitialized()) // the lookup is lazily created by the first Add/ReadMem; a bucket that has never stored anything has none (Find on it is a null deref)
+			return;
 		const Value* valuePtr = m_offsets.Find(casKey);
 		if (!valuePtr)
 			return;

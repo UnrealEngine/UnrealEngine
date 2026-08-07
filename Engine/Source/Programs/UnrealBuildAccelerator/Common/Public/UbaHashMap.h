@@ -50,7 +50,7 @@ namespace uba
 			InternalInit(reserveCount, lookupCount, hint);
 		}
 
-		bool IsInitialized()
+		bool IsInitialized() const
 		{
 			return m_memory != nullptr;
 		}
@@ -152,7 +152,7 @@ namespace uba
 
 		u32 Size()
 		{
-			return m_nextAvailableEntry - 1;
+			return m_nextAvailableEntry ? m_nextAvailableEntry - 1 : 0; // 0 when never initialized (entry 0 is the sentinel once Init has run)
 		}
 
 		void Erase(const Key& key)

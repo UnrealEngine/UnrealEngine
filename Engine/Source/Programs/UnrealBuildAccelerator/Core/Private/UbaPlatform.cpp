@@ -257,12 +257,16 @@ namespace uba
 		return true;
 	}
 
+	#if !PLATFORM_WINDOWS
+	thread_local int t_assertSignal; // set by segfault_sigaction; the context pointer is a ucontext_t*, NOT an int* - its first field is uc_flags (constantly 7 on linux x64), so reading it as the signal number printed "SIGNAL: 7" for every signal and made SIGSEGV masquerade as SIGBUS
+	#endif
+
 	void WriteAssertInfo(StringBufferBase& out, const tchar* text, const char* file, u32 line, const char* expr, void* context)
 	{
 		int signal = 0;
 		#if !PLATFORM_WINDOWS
 		if (context)
-			signal = *(int*)context;
+			signal = t_assertSignal;
 		#endif
 
 		if (!context)
@@ -754,7 +758,8 @@ namespace uba
 		}
 		s_inHandler = 1;
 
-		const char* desc = signal == SIGSEGV ? "ERROR: Segmentation fault" : "ERROR: Unhandled signal";
+		const char* desc = signal == SIGSEGV ? "ERROR: Segmentation fault" : signal == SIGBUS ? "ERROR: Bus error" : signal == SIGILL ? "ERROR: Illegal instruction" : "ERROR: Unhandled signal";
+		t_assertSignal = signal; // WriteAssertInfo prints this; it can't read the signal out of the ucontext
 
 		#if PLATFORM_LINUX
 		if (g_crashDiagnostics) // UBA_CRASH_DIAG - log fault address, rip, si_code and maps; the callstack alone can't tell which mapping a wild access landed in
