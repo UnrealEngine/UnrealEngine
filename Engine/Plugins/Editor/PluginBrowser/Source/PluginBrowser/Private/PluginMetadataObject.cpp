@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "PluginMetadataObject.h"
+#include "Containers/StringView.h"
 #include "Misc/Paths.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/Text/STextBlock.h"
@@ -170,7 +171,41 @@ TArray<FString> UPluginMetadataObject::GetAvailablePluginDependencies() const
 
 	const FString MyName = SourcePlugin.Pin()->GetName();
 
-	// This lists all plugins that don't directly depend on the plugin being edited (so a multi-hop chain would still cause a problem)
+	// Map each plugin to the plugins that directly reference it.
+	TMap<FStringView, TArray<FStringView>> DirectDependents;
+	DirectDependents.Reserve(AllPlugins.Num());
+	for (const TSharedRef<IPlugin>& Plugin : AllPlugins)
+	{
+		for (const FPluginReferenceDescriptor& Dependency : Plugin->GetDescriptor().Plugins)
+		{
+			DirectDependents.FindOrAdd(FStringView(Dependency.Name)).Add(FStringView(Plugin->GetName()));
+		}
+	}
+
+	// Follow those edges outwards from the plugin being edited to collect everything that depends on it at any depth.
+	// Taking a dependency on any of them would close a loop. Membership in DependsOnMe doubles as the visited marker,
+	// so a cycle that already exists between other plugins cannot make this walk revisit a node.
+	TSet<FStringView> DependsOnMe;
+	TArray<FStringView> NamesToVisit;
+	NamesToVisit.Add(MyName);
+	while (!NamesToVisit.IsEmpty())
+	{
+		const FStringView Name = NamesToVisit.Pop(EAllowShrinking::No);
+		if (const TArray<FStringView>* Dependents = DirectDependents.Find(Name))
+		{
+			for (const FStringView& Dependent : *Dependents)
+			{
+				bool bAlreadyVisited = false;
+				DependsOnMe.Add(Dependent, &bAlreadyVisited);
+				if (!bAlreadyVisited)
+				{
+					NamesToVisit.Add(Dependent);
+				}
+			}
+		}
+	}
+
+	// This lists all plugins that don't depend on the plugin being edited, directly or through a chain of other plugins.
 	for (const TSharedRef<IPlugin>& Plugin : AllPlugins)
 	{
 		if (Plugin == SourcePlugin)
@@ -194,21 +229,13 @@ TArray<FString> UPluginMetadataObject::GetAvailablePluginDependencies() const
 			}
 		}
 
-		bool bDependsOnMe = false;
-		for (const FPluginReferenceDescriptor& Dependency : Plugin->GetDescriptor().Plugins)
-		{
-			if (Dependency.Name == MyName)
-			{
-				bDependsOnMe = true;
-				break;
-			}
-		}
-
-		if (!bDependsOnMe && !bDependencyDisallowed)
+		if (!DependsOnMe.Contains(Plugin->GetName()) && !bDependencyDisallowed)
 		{
 			Result.Add(Plugin->GetName());
 		}
 	}
+
+	Result.Sort();
 
 	return Result;
 }
