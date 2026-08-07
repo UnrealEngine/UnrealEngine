@@ -13,6 +13,8 @@
 #include "Templates/UniquePtr.h"
 #include "UObject/ObjectMacros.h"
 
+#define UE_API NESSUOBJECT_API
+
 class FArrayProperty;
 class FField;
 class FInterfaceProperty;
@@ -347,7 +349,7 @@ class FStringBindings
 	const FRangeBinding& SelectBinding(uint64 CastFlags) const;
 
 	// todo: temporary friend until function removal
-	friend const ILeafRangeBinding& GetVerseStringLeafBinding();
+	friend UE_INTERNAL UE_API const ILeafRangeBinding& GetVerseStringLeafBinding();
 public:
 	FStringBindings();
 
@@ -400,3 +402,5 @@ struct FPropertyBindingFactories
 };
 
 } // namespace UE::Ness
+
+#undef UE_API
