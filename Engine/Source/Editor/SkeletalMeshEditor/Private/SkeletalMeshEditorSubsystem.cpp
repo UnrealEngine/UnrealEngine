@@ -1447,8 +1447,10 @@ bool USkeletalMeshEditorSubsystem::AddClothingData(
 		return false;
 	}
 
+	const bool bCanOverrideName = (!ClothingDataName.IsNone() && ClothingData->GetFName() != ClothingDataName);
+
 	// If the caller specified an explicit name, refuse (rather than uniquify) on collision so the script gets exactly the name it asked for or a clear failure.
-	if (!ClothingDataName.IsNone() && StaticFindObjectFast(nullptr, SkeletalMesh, ClothingDataName) != nullptr)
+	if (bCanOverrideName && StaticFindObjectFast(nullptr, SkeletalMesh, ClothingDataName) != nullptr)
 	{
 		OutErrorMessage = FString::Printf(TEXT("Cannot add clothing data '%s': an object with that name already exists on SkeletalMesh '%s'."),
 			*ClothingDataName.ToString(),
@@ -1462,7 +1464,7 @@ bool USkeletalMeshEditorSubsystem::AddClothingData(
 	SkeletalMesh->Modify();
 
 	// Honor an explicit name override. Collision was already rejected above, so this only changes the clothing data's default name to the caller's choice.
-	if (!ClothingDataName.IsNone() && ClothingData->GetFName() != ClothingDataName)
+	if (bCanOverrideName)
 	{
 		if (!ClothingData->Rename(*ClothingDataName.ToString(), SkeletalMesh, REN_DontCreateRedirectors))
 		{
