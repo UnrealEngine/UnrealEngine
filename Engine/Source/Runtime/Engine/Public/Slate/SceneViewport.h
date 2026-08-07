@@ -135,7 +135,14 @@ public:
 	ENGINE_API virtual void GetUnboundedMousePos(FIntPoint& OutUnboundedMousePosition, const bool bLocalPosition = true) override;
 
 	/**
-	 * Not implemented                   
+	 * Last pointer event position for the primary platform user, or any SetMouse position, and the frame it was captured on.
+	 * Call once input polling has finished for the frame (FSlateApplication::FinishedInputThisFrame) for a stable value.
+	 * Not bounds-checked against the viewport; compare OutFrameCounter with GFrameCounter to reject a stale position.
+	 */
+	ENGINE_API virtual bool GetLastPointerEventCursorPos(FIntPoint& OutPosition, uint64& OutFrameCounter) const override;
+
+	/**
+	 * Warps the cursor to the given position in local viewport pixels and updates the cached cursor positions.
 	 */
 	ENGINE_API virtual void SetMouse( int32 X, int32 Y ) override;
 
@@ -411,6 +418,10 @@ private:
 	 * Valid while a mouse button is pressed - useful e.g. for drag operations hiding the mouse cursor
 	 */
 	TOptional<FIntPoint> CachedUnboundedCursorPos;
+	/** Primary platform user's last pointer event position, or any SetMouse position; not cleared on mouse leave or touch end like CachedCursorPos. */
+	TOptional<FIntPoint> LastPointerEventCursorPos;
+	/** GFrameCounter when LastPointerEventCursorPos was captured. */
+	uint64 LastPointerEventFrameCounter = 0;
 	/** The last known geometry info */
 	FGeometry CachedGeometry;
 	/** Mouse position before the latest capture */

@@ -501,6 +501,13 @@ public:
 	virtual int32 GetMouseY() const = 0;
 	virtual void GetMousePos(FIntPoint& MousePosition, const bool bLocalPosition = true) = 0;
 	virtual void GetUnboundedMousePos(FIntPoint& OutUnboundedMousePosition, const bool bLocalPosition = true) {}
+	/**
+	 * Local-space cursor position captured from the last pointer event or programmatic cursor move, and the
+	 * GFrameCounter it was captured on. Out params are written only on true. A true return does not imply a
+	 * current-frame or in-viewport position: implementations may track only some platform users, need not
+	 * bounds-check the position, and need not ever clear it, so compare OutFrameCounter with GFrameCounter.
+	 */
+	virtual bool GetLastPointerEventCursorPos(FIntPoint& OutPosition, uint64& OutFrameCounter) const { return false; }
 	virtual float GetTabletPressure() { return 0.f; }
 	virtual bool IsPenActive() { return false; }
 	virtual void SetMouse(int32 x, int32 y) = 0;

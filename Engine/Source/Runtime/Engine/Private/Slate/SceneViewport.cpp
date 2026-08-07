@@ -276,12 +276,28 @@ void FSceneViewport::GetUnboundedMousePos(FIntPoint& OutUnboundedMousePosition, 
 	}
 }
 
+bool FSceneViewport::GetLastPointerEventCursorPos(FIntPoint& OutPosition, uint64& OutFrameCounter) const
+{
+	if (const FIntPoint* CapturedPosition = LastPointerEventCursorPos.GetPtrOrNull())
+	{
+		OutPosition = *CapturedPosition;
+		OutFrameCounter = LastPointerEventFrameCounter;
+		return true;
+	}
+
+	return false;
+}
+
 void FSceneViewport::SetMouse( int32 X, int32 Y )
 {
 	const FVector2D NormalizedLocalMousePosition = FVector2D(X, Y) / GetSizeXY();
 	FVector2D AbsolutePos = CachedGeometry.LocalToAbsolute(NormalizedLocalMousePosition * CachedGeometry.GetLocalSize());
 	FSlateApplication::Get().SetCursorPos( AbsolutePos.RoundToVector() );
 	CachedUnboundedCursorPos = CachedCursorPos = FIntPoint(X, Y);
+
+	// Keep the captured pointer position in sync with programmatic warps.
+	LastPointerEventCursorPos = CachedCursorPos;
+	LastPointerEventFrameCounter = GFrameCounter;
 }
 
 void FSceneViewport::ProcessInput( float DeltaTime )
@@ -308,7 +324,11 @@ void FSceneViewport::UpdateCachedCursorPos( const FGeometry& InGeometry, const F
 		const int32 PixelHeight = FMath::RoundToInt32(FMath::Clamp(InGeometry.Size.Y * ToViewportPixelScale.Y, (double)TNumericLimits<int32>::Min(), (double)TNumericLimits<int32>::Max()));
 		
 		CachedCursorPos = NewPos;
-		
+
+		// Kept separately because mouse leave and touch end reset CachedCursorPos to -1,-1.
+		LastPointerEventCursorPos = NewPos;
+		LastPointerEventFrameCounter = GFrameCounter;
+
 		if (CachedUnboundedCursorPos.IsSet())
 		{
 			if (NewPos.X > 0 && NewPos.X < PixelWidth - 1 && NewPos.Y > 0 && NewPos.Y < PixelHeight - 1)
