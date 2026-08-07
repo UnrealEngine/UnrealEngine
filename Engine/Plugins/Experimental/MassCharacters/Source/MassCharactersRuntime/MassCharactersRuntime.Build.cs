@@ -35,11 +35,13 @@ public class MassCharactersRuntime : ModuleRules
 		PrivateDependencyModuleNames.AddRange(
 			new string[]
 			{
+				"AnimationCore",
 				"AnimToTexture",
 				"CoreUObject",
 				"Chooser",
 				"DataRegistry",
 				"Projects",
+				"RenderCore",
 			}
 		);
 		
