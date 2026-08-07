@@ -134,8 +134,8 @@ void FShallowWaterRiverDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBui
 				[
 					SNew(SButton)
 					.OnClicked(this, &FShallowWaterRiverDetails::OnBakeSelectedSystem)
-					.IsEnabled(this, &FShallowWaterRiverDetails::IsNotPainting)
-					.ToolTipText(LOCTEXT("BakeSystemButtonTooltip", "Bakes the river system. Disabled while painting inputs."))
+					.IsEnabled(this, &FShallowWaterRiverDetails::CanBake)
+					.ToolTipText(LOCTEXT("BakeSystemButtonTooltip", "Bakes the river system. Requires the Live Sim render state. Disabled while painting inputs."))
 					.HAlign(HAlign_Center)
 					[
 						SNew(STextBlock)
@@ -191,6 +191,15 @@ bool FShallowWaterRiverDetails::IsNotPainting() const
 	// is the true "are we painting" signal regardless of which river the tool latched onto.
 	static const FEditorModeID WaterInputPaintModeId = TEXT("EM_WaterInputPaint");
 	return !GLevelEditorModeTools().IsModeActive(WaterInputPaintModeId);
+}
+
+bool FShallowWaterRiverDetails::CanBake() const
+{
+	// Stays permissive when the component can't be resolved: a wrongly-greyed button is worse than an enabled
+	// one, and Bake() rejects a non-LiveSim river itself regardless of what the UI allows.
+	const UShallowWaterRiverComponent* RiverComponent = Component.Get();
+	return IsNotPainting()
+		&& (RiverComponent == nullptr || RiverComponent->RenderState == EShallowWaterRenderState::LiveSim);
 }
 
 FReply FShallowWaterRiverDetails::OnResetSelectedSystem()

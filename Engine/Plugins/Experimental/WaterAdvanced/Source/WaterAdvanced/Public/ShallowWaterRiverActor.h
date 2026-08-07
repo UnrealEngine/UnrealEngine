@@ -394,7 +394,7 @@ public:
 	UFUNCTION()
 	UE_API void OnWaterInfoTextureArrayCreated(const UTextureRenderTarget2DArray* InWaterInfoTexture);
 
-	bool ShouldDisableCPUThrottling() { return true; }
+	bool ShouldDisableCPUThrottling() const { return bDisableCPUThrottling; }
 #endif // WITH_EDITOR
 
 	UFUNCTION(BlueprintCallable, Category = "Shallow Water River")
@@ -444,8 +444,7 @@ protected:
 	UE_API void ConvertToVirtualTextures();
 
 private:
-	bool bIsInitialized;	
-	bool bTickInitialize;
+	bool bIsInitialized;
 	bool bRenderStateTickInitialize;
 	bool bCollisionBuiltThisSession;
 
@@ -492,11 +491,14 @@ private:
 
 	FDelegateHandle ShouldDisableCPUThrottlingDelegateHandle;
 
-	// Find/create the level set renderer singleton actor as required. Return whether the found or created actor.
+	// Get the normal RT from the FFT ocean subsystem
 	TObjectPtr<UTextureRenderTarget2D> GetSharedFFTOceanPatchNormalRTFromSubsystem(UWorld* World);
 
 #if WITH_EDITOR
-	FBoxSphereBounds InitializeCaptureDI(const FName &DIName, TArray<AActor*> RawActorPtrArray, bool bExclusionMode = false);
+	/** Configure one bottom-contour scene capture. Resolution is passed in rather than derived from
+	 *  ResolutionMaxAxis so a capture with nothing to draw can be allocated at 1x1: it renders an empty depth
+	 *  buffer, which is a uniform far-plane value that one texel represents exactly as well as millions. */
+	FBoxSphereBounds InitializeCaptureDI(const FName& DIName, const TArray<AActor*>& RawActorPtrArray, FIntPoint Resolution, bool bExclusionMode = false);
 
 	/** (Re)bind the preview material + params on the cached water bodies for the current preview channel. */
 	void ApplyInputPaintPreview();

@@ -34,6 +34,9 @@ protected:
 	 *  can't make it report the wrong river; see the implementation. */
 	bool IsNotPainting() const;
 
+	/** Bake() reads back the running simulation and self-rejects outside LiveSim; this greys the button to match. */
+	bool CanBake() const;
+
 	/** "Paint Inputs" when idle, "Stop Painting" while the paint mode is active. */
 	FText GetPaintButtonText() const;
 	

@@ -75,7 +75,6 @@ UShallowWaterRiverComponent::UShallowWaterRiverComponent(const FObjectInitialize
 	PrimaryComponentTick.bCanEverTick = true;	
 
 	bIsInitialized = false;
-	bTickInitialize = false;
 	bRenderStateTickInitialize = false;
 
 	bCollisionBuiltThisSession = false;
@@ -129,11 +128,11 @@ TObjectPtr<UTextureRenderTarget2D> UShallowWaterRiverComponent::GetSharedFFTOcea
 }
 
 #if WITH_EDITOR
-FBoxSphereBounds UShallowWaterRiverComponent::InitializeCaptureDI(const FName& DIName, TArray<AActor*> RawActorPtrArray, bool bExclusionMode)
+FBoxSphereBounds UShallowWaterRiverComponent::InitializeCaptureDI(const FName& DIName, const TArray<AActor*>& RawActorPtrArray, FIntPoint Resolution, bool bExclusionMode)
 {
 	UNiagaraFunctionLibrary::SetSceneCapture2DDataInterfaceManagedMode(RiverSimSystem, DIName,
 				ESceneCaptureSource::SCS_SceneDepth,
-				FIntPoint(ResolutionMaxAxis, ResolutionMaxAxis),
+				Resolution,
 				ETextureRenderTargetFormat::RTF_R32f,
 				ECameraProjectionMode::Orthographic,
 				90.0f,
@@ -176,7 +175,13 @@ void UShallowWaterRiverComponent::ConvertToVirtualTextures()
 	if (BakedWaterSurfaceTexture != NULL && !BakedWaterSurfaceTexture->VirtualTextureStreaming && bUseVirtualTextures)
 	{	
 		SimRes = FVector2D(BakedWaterSurfaceTexture->Source.GetSizeX(), BakedWaterSurfaceTexture->Source.GetSizeY());
-		RiverSimSystem->SetVariableVec2(FName("SimRes"), SimRes);
+
+		// Runs from PostLoad, before anything builds a system, and WaterComponent rivers legitimately have none
+		// at all - Rebuild() re-pushes SimRes when it next builds one.
+		if (RiverSimSystem != nullptr)
+		{
+			RiverSimSystem->SetVariableVec2(FName("SimRes"), SimRes);
+		}
 
 		InitializeVirtualTexture(BakedWaterSurfaceTexture);
 		UE_LOGF(LogShallowWater, Warning, "Baked water surface texture was not virtual- converting.  Recommended resave.");
@@ -296,7 +301,6 @@ void UShallowWaterRiverComponent::PostLoad()
 	{
 	#if WITH_EDITOR
 		bIsInitialized = false;
-		bTickInitialize = false;
 
 		Rebuild();
 	#endif
@@ -326,10 +330,11 @@ void UShallowWaterRiverComponent::TickComponent(float DeltaTime, ELevelTick Tick
 	}
 
 #if WITH_EDITOR
-	// lots of tick ordering issues, so we try to initialize on the first tick too
-	if (!bTickInitialize && (RiverSimSystem == nullptr || (RenderState == EShallowWaterRenderState::LiveSim && !bIsInitialized)))
+	// lots of tick ordering issues, so we try to initialize on the first tick too. Rebuild() bails cheaply and
+	// retries next tick while the world or the ocean patch subsystem is still coming up, so this keeps firing
+	// until the system exists.
+	if (RiverSimSystem == nullptr || (RenderState == EShallowWaterRenderState::LiveSim && !bIsInitialized))
 	{
-		bTickInitialize = true;
 		Rebuild();
 	}
 	else if (bIsInitialized)
@@ -503,7 +508,6 @@ void UShallowWaterRiverComponent::PostEditChangeProperty(FPropertyChangedEvent& 
 	else
 	{
 		bIsInitialized = false;
-		bTickInitialize = false;
 	}
 
 	bRenderStateTickInitialize = false;
@@ -599,7 +603,14 @@ bool UShallowWaterRiverComponent::ComputeSimTransform(FVector& OutOrigin, FVecto
 void UShallowWaterRiverComponent::Rebuild()
 {	
 	bIsInitialized = false;
-	bTickInitialize = false;
+
+	// This bail is routine, not exceptional: the tick path retries every frame until the sim exists, so during
+	// the async-load window after a level opens it would fire once per frame at Warning.
+	if (!GetWorld() || !GetWorld()->bIsWorldInitialized)
+	{
+		UE_LOGF(LogShallowWater, Verbose, "UShallowWaterRiverComponent::Rebuild() - World not initialized");
+		return;
+	}
 
 	if (NiagaraRiverSimulation == nullptr)
 	{
@@ -611,13 +622,6 @@ void UShallowWaterRiverComponent::Rebuild()
 		OceanPatchSystem = LoadObject<UNiagaraSystem>(nullptr, TEXT("/WaterAdvanced/Niagara/Systems/Grid2D_OceanPatch.Grid2D_OceanPatch"));
 	}
 
-	if (RiverSimSystem != nullptr)
-	{
-		RiverSimSystem->SetActive(false);
-		RiverSimSystem->DestroyComponent();
-		RiverSimSystem = nullptr;
-	}
-	
 	if (ResolutionMaxAxis <= 0)
 	{
 		UE_LOGF(LogShallowWater, Warning, "UShallowWaterRiverComponent::Rebuild() - resolution must be greater than 0");
@@ -689,7 +693,10 @@ void UShallowWaterRiverComponent::Rebuild()
 
 	// flush all debug draw lines
 #if ENABLE_DRAW_DEBUG
-	FlushPersistentDebugLines(GetWorld());
+	if (bShallowWaterRiverDebugVisualize)
+	{
+		FlushPersistentDebugLines(GetWorld());
+	}
 #endif
 
 	if (!HasValidSinks)
@@ -721,6 +728,15 @@ void UShallowWaterRiverComponent::Rebuild()
 		return;
 	}
 
+	// Only needed to bind NormalDetailRT on the system built below, but checked here so that - like every other
+	// bail in this function - it happens before anything is allocated or the running simulation is touched.
+	TObjectPtr<UTextureRenderTarget2D> OceanPatchNormalRT = GetSharedFFTOceanPatchNormalRTFromSubsystem(GetWorld());
+	if (OceanPatchNormalRT == nullptr)
+	{
+		UE_LOGF(LogShallowWater, Verbose, "UShallowWaterRiverComponent::Rebuild() - ocean patch normal RT is not initialized");
+		return;
+	}
+
 	// Derive the sim region (origin, world size, resolution) from ComputeSimTransform so the grid sizing math
 	// lives in one place. CombinedBounds is still used below for the source box Z extent (FinalSourceHeight).
 	FIntPoint SimResolution(ResolutionMaxAxis, ResolutionMaxAxis);
@@ -738,133 +754,21 @@ void UShallowWaterRiverComponent::Rebuild()
 		UE_LOGF(LogShallowWater, Warning, "UShallowWaterRiverComponent::Rebuild() - Simulation grid has (0,0) size.");
 		return;
 	}
-
+	
 	// Keep painted strokes fixed in world space across a bbox-changing rebuild (no-op when the domain is
 	// unchanged or nothing is painted).
 	ResampleInputPaintForNewDomain(OldSystemPos, OldWorldGridSize, SystemPos, WorldGridSize, SimResolution);
 
+	// Everything that can fail has been checked, so tearing down and rebuilding is atomic from here: a bail
+	// above this point leaves the running simulation untouched rather than killing it on a streaming hiccup.
+	if (RiverSimSystem != nullptr)
+	{
+		RiverSimSystem->SetActive(false);
+		RiverSimSystem->DestroyComponent();
+		RiverSimSystem = nullptr;
+	}
+
 	RiverSimSystem = NewObject<UNiagaraComponent>(this, NAME_None, RF_Public);
-	RiverSimSystem->bUseAttachParentBound = false;
-	RiverSimSystem->SetWorldLocation(SystemPos);
-
-	bool bReadBakedSim = RenderState == EShallowWaterRenderState::BakedSim || RenderState == EShallowWaterRenderState::WaterComponentWithBakedSim || RenderState == EShallowWaterRenderState::WaterComponent;
-
-	if (GetWorld() && GetWorld()->bIsWorldInitialized)
-	{
-		if (!RiverSimSystem->IsRegistered())
-		{
-			RiverSimSystem->RegisterComponentWithWorld(GetWorld());
-		}
-
-		RiverSimSystem->SetVisibleFlag(true);
-		RiverSimSystem->SetAsset(NiagaraRiverSimulation);
-							
-		// convert to raw ptr array for function library
-		if (!bReadBakedSim && bUseCapture)
-		{
-			// Landscape capture is always ShowOnly/inclusive
-			TArray<AActor*> LandscapeBottomContourActorsRawPtr;
-			LandscapeBottomContourActorsRawPtr.Add(nullptr);
-			for (TSoftObjectPtr<AActor> CurrLandscapeActor : BottomContourLandscapeActors)
-			{
-				// only accept Landscapes and LandscapeStreamingProxies
-				if (!Cast<ALandscape>(CurrLandscapeActor.Get()) && !Cast<ALandscapeStreamingProxy>(CurrLandscapeActor.Get()))
-				{
-					UE_LOGF(LogShallowWater, Warning, "UShallowWaterRiverComponent::Rebuild() - Landscape bottom contour actors can only be ALandscape actors or ALandscapeStreamingProxy actors");
-					continue;
-				}
-
-				LandscapeBottomContourActorsRawPtr.Add(CurrLandscapeActor.Get());
-			}
-			FBoxSphereBounds LandscapeBottomContourBounds = InitializeCaptureDI("User.LandscapeBottomCapture", LandscapeBottomContourActorsRawPtr);
-		
-			// Dilated captures are always ShowOnly/inclusive
-			TArray<AActor*> DilatedBottomContourActorsRawPtr;
-			DilatedBottomContourActorsRawPtr.Add(nullptr);
-			AddActorsToRawArray(DilatedBottomContourActors, DilatedBottomContourActorsRawPtr);
-			AddTaggedActorsToArray(DilatedBottomContourTags, DilatedBottomContourActorsRawPtr);
-
-			FBoxSphereBounds DilatedCombinedBottomContourBounds = InitializeCaptureDI("User.DilatedBottomCapture", DilatedBottomContourActorsRawPtr);
-			FBoxSphereBounds DilatedCombinedBottomContourBoundsUnder = InitializeCaptureDI("User.DilatedBottomCaptureUnder", DilatedBottomContourActorsRawPtr);
-
-			FBoxSphereBounds CombinedBottomContourBounds;
-			FBoxSphereBounds CombinedBottomContourBoundsUnder;
-
-			if (bBottomContourExclusionMode)
-			{
-				// Exclusion mode for bottom contour: capture full scene minus water bodies, landscapes, dilated actors, and explicit exclusions.
-				// Water bodies, landscapes, and dilated actors are always excluded — they are handled by their own dedicated capture passes.
-				TArray<AActor*> ActorsToExcludeArray;
-				for (const TSoftObjectPtr<AWaterBody>& WaterBody : AllWaterBodies)
-				{
-					if (AActor* WaterActor = WaterBody.Get())
-					{
-						ActorsToExcludeArray.Add(WaterActor);
-					}
-				}
-				for (const TSoftObjectPtr<AActor>& LandscapeActor : BottomContourLandscapeActors)
-				{
-					if (AActor* Actor = LandscapeActor.Get())
-					{
-						ActorsToExcludeArray.AddUnique(Actor);
-					}
-				}
-				for (AActor* DilatedActor : DilatedBottomContourActorsRawPtr)
-				{
-					if (DilatedActor != nullptr)
-					{
-						ActorsToExcludeArray.AddUnique(DilatedActor);
-					}
-				}
-				for (const TSoftObjectPtr<AActor>& ExcludedActor : ExcludedCaptureActors)
-				{
-					if (AActor* Actor = ExcludedActor.Get())
-					{
-						ActorsToExcludeArray.AddUnique(Actor);
-					}
-				}
-
-				FBoxSphereBounds TmpUnused = InitializeCaptureDI("User.BottomCapture", ActorsToExcludeArray, /*bExclusionMode=*/ true);
-				FBoxSphereBounds TmpUnusedUnder = InitializeCaptureDI("User.BottomCaptureUnder", ActorsToExcludeArray, /*bExclusionMode=*/ true);
-
-				// override the combined bottom contour bounds to be that of the landscapes and water bodies since we don't have anything useful for excluded actors
-				CombinedBottomContourBounds = LandscapeBottomContourBounds + CombinedBounds;
-				CombinedBottomContourBoundsUnder = CombinedBottomContourBounds;
-
-			}
-			else
-			{
-				// ShowOnly mode for bottom contour: capture only specified actors
-				TArray<AActor*> BottomContourActorsRawPtr;
-				BottomContourActorsRawPtr.Add(nullptr);
-				AddActorsToRawArray(BottomContourActors, BottomContourActorsRawPtr);
-				AddTaggedActorsToArray(BottomContourTags, BottomContourActorsRawPtr);
-				CombinedBottomContourBounds = InitializeCaptureDI("User.BottomCapture", BottomContourActorsRawPtr);
-				CombinedBottomContourBoundsUnder = InitializeCaptureDI("User.BottomCaptureUnder", BottomContourActorsRawPtr);
-			}
-
-			// reinitialize and set variables on the system
-			RiverSimSystem->ReinitializeSystem();
-
-			RiverSimSystem->SetVariableFloat(FName("LandscapeCaptureOffset"), LandscapeBottomContourBounds.Origin.Z + LandscapeBottomContourBounds.BoxExtent.Z + BottomContourCaptureOffset);			
-
-			RiverSimSystem->SetVariableFloat(FName("CaptureOffset"), CombinedBottomContourBounds.Origin.Z + CombinedBottomContourBounds.BoxExtent.Z + BottomContourCaptureOffset);
-			RiverSimSystem->SetVariableFloat(FName("DilatedCaptureOffset"), DilatedCombinedBottomContourBounds.Origin.Z + DilatedCombinedBottomContourBounds.BoxExtent.Z + BottomContourCaptureOffset);
-
-			RiverSimSystem->SetVariableFloat(FName("CaptureOffsetUnder"), CombinedBottomContourBoundsUnder.Origin.Z - CombinedBottomContourBoundsUnder.BoxExtent.Z - BottomContourCaptureOffset);
-			RiverSimSystem->SetVariableFloat(FName("DilatedCaptureOffsetUnder"), DilatedCombinedBottomContourBounds.Origin.Z - DilatedCombinedBottomContourBounds.BoxExtent.Z - BottomContourCaptureOffset);
-		}
-		else
-		{
-			RiverSimSystem->ReinitializeSystem();
-		}
-	}
-	else
-	{
-		UE_LOGF(LogShallowWater, Warning, "UShallowWaterRiverComponent::Rebuild() - World not initialized");
-		return;
-	}
-	
 
 	if (RiverSimSystem == nullptr)
 	{
@@ -872,34 +776,170 @@ void UShallowWaterRiverComponent::Rebuild()
 		return;
 	}
 
+	RiverSimSystem->bUseAttachParentBound = false;
+	RiverSimSystem->SetWorldLocation(SystemPos);
+
+	bool bReadBakedSim = RenderState == EShallowWaterRenderState::BakedSim || RenderState == EShallowWaterRenderState::WaterComponentWithBakedSim || RenderState == EShallowWaterRenderState::WaterComponent;
+
+	if (!RiverSimSystem->IsRegistered())
+	{
+		RiverSimSystem->RegisterComponentWithWorld(GetWorld());
+	}
+
+	RiverSimSystem->SetVisibleFlag(true);
+	RiverSimSystem->SetAsset(NiagaraRiverSimulation);
+
+	// convert to raw ptr array for function library
+	if (!bReadBakedSim && bUseCapture)
+	{
+		// Landscape capture is always ShowOnly/inclusive
+		TArray<AActor*> LandscapeBottomContourActorsRawPtr;
+		LandscapeBottomContourActorsRawPtr.Add(nullptr);
+		for (TSoftObjectPtr<AActor> CurrLandscapeActor : BottomContourLandscapeActors)
+		{
+			// only accept Landscapes and LandscapeStreamingProxies
+			if (!Cast<ALandscape>(CurrLandscapeActor.Get()) && !Cast<ALandscapeStreamingProxy>(CurrLandscapeActor.Get()))
+			{
+				UE_LOGF(LogShallowWater, Warning, "UShallowWaterRiverComponent::Rebuild() - Landscape bottom contour actors can only be ALandscape actors or ALandscapeStreamingProxy actors");
+				continue;
+			}
+
+			LandscapeBottomContourActorsRawPtr.Add(CurrLandscapeActor.Get());
+		}
+
+		// A ShowOnly array always holds a leading null sentinel - that entry is what forces PRM_UseShowOnlyList, so
+		// an actor-less capture draws nothing instead of the whole scene. More than one entry means real actors.
+		// With nothing to draw the depth buffer stays at its far-plane clear value, which is uniform, so 1x1 holds
+		// exactly the same information as ResolutionMaxAxis squared. The capture must still be created: an
+		// unconfigured data interface falls back to GWhiteTexture, which reads as 1cm rather than far away.
+		auto CaptureResolutionFor = [this](const TArray<AActor*>& ShowOnlyActors)
+		{
+			return ShowOnlyActors.Num() > 1 ? FIntPoint(ResolutionMaxAxis, ResolutionMaxAxis) : FIntPoint(1, 1);
+		};
+
+		FBoxSphereBounds LandscapeBottomContourBounds = InitializeCaptureDI("User.LandscapeBottomCapture", LandscapeBottomContourActorsRawPtr,
+			CaptureResolutionFor(LandscapeBottomContourActorsRawPtr));
+
+		// Dilated captures are always ShowOnly/inclusive
+		TArray<AActor*> DilatedBottomContourActorsRawPtr;
+		DilatedBottomContourActorsRawPtr.Add(nullptr);
+		AddActorsToRawArray(DilatedBottomContourActors, DilatedBottomContourActorsRawPtr);
+		AddTaggedActorsToArray(DilatedBottomContourTags, DilatedBottomContourActorsRawPtr);
+
+		const FIntPoint DilatedCaptureResolution = CaptureResolutionFor(DilatedBottomContourActorsRawPtr);
+		FBoxSphereBounds DilatedCombinedBottomContourBounds = InitializeCaptureDI("User.DilatedBottomCapture", DilatedBottomContourActorsRawPtr, DilatedCaptureResolution);
+		FBoxSphereBounds DilatedCombinedBottomContourBoundsUnder = InitializeCaptureDI("User.DilatedBottomCaptureUnder", DilatedBottomContourActorsRawPtr, DilatedCaptureResolution);
+
+		FBoxSphereBounds CombinedBottomContourBounds(ForceInit);
+		FBoxSphereBounds CombinedBottomContourBoundsUnder(ForceInit);
+
+		if (bBottomContourExclusionMode)
+		{
+			// Exclusion mode for bottom contour: capture full scene minus water bodies, landscapes, dilated actors, and explicit exclusions.
+			// Water bodies, landscapes, and dilated actors are always excluded — they are handled by their own dedicated capture passes.
+			TArray<AActor*> ActorsToExcludeArray;
+			for (const TSoftObjectPtr<AWaterBody>& WaterBody : AllWaterBodies)
+			{
+				if (AActor* WaterActor = WaterBody.Get())
+				{
+					ActorsToExcludeArray.Add(WaterActor);
+				}
+			}
+			for (const TSoftObjectPtr<AActor>& LandscapeActor : BottomContourLandscapeActors)
+			{
+				if (AActor* Actor = LandscapeActor.Get())
+				{
+					ActorsToExcludeArray.AddUnique(Actor);
+				}
+			}
+			for (AActor* DilatedActor : DilatedBottomContourActorsRawPtr)
+			{
+				if (DilatedActor != nullptr)
+				{
+					ActorsToExcludeArray.AddUnique(DilatedActor);
+				}
+			}
+			for (const TSoftObjectPtr<AActor>& ExcludedActor : ExcludedCaptureActors)
+			{
+				if (AActor* Actor = ExcludedActor.Get())
+				{
+					ActorsToExcludeArray.AddUnique(Actor);
+				}
+			}
+
+			// Full resolution regardless of count: an exclusion list has no sentinel, and an empty one means
+			// "capture everything", which is the opposite of the ShowOnly case - there is always scene to draw.
+			const FIntPoint ExclusionCaptureResolution(ResolutionMaxAxis, ResolutionMaxAxis);
+			FBoxSphereBounds TmpUnused = InitializeCaptureDI("User.BottomCapture", ActorsToExcludeArray, ExclusionCaptureResolution, /*bExclusionMode=*/ true);
+			FBoxSphereBounds TmpUnusedUnder = InitializeCaptureDI("User.BottomCaptureUnder", ActorsToExcludeArray, ExclusionCaptureResolution, /*bExclusionMode=*/ true);
+
+			// override the combined bottom contour bounds to be that of the landscapes and water bodies since we don't have anything useful for excluded actors
+			CombinedBottomContourBounds = LandscapeBottomContourBounds + CombinedBounds;
+			CombinedBottomContourBoundsUnder = CombinedBottomContourBounds;
+
+		}
+		else
+		{
+			// ShowOnly mode for bottom contour: capture only specified actors
+			TArray<AActor*> BottomContourActorsRawPtr;
+			BottomContourActorsRawPtr.Add(nullptr);
+			AddActorsToRawArray(BottomContourActors, BottomContourActorsRawPtr);
+			AddTaggedActorsToArray(BottomContourTags, BottomContourActorsRawPtr);
+			
+			const FIntPoint BottomCaptureResolution = CaptureResolutionFor(BottomContourActorsRawPtr);
+			CombinedBottomContourBounds = InitializeCaptureDI("User.BottomCapture", BottomContourActorsRawPtr, BottomCaptureResolution);
+			CombinedBottomContourBoundsUnder = InitializeCaptureDI("User.BottomCaptureUnder", BottomContourActorsRawPtr, BottomCaptureResolution);
+		}
+
+		// reinitialize and set variables on the system
+		RiverSimSystem->ReinitializeSystem();
+
+		RiverSimSystem->SetVariableFloat(FName("LandscapeCaptureOffset"), LandscapeBottomContourBounds.Origin.Z + LandscapeBottomContourBounds.BoxExtent.Z + BottomContourCaptureOffset);
+
+		RiverSimSystem->SetVariableFloat(FName("CaptureOffset"), CombinedBottomContourBounds.Origin.Z + CombinedBottomContourBounds.BoxExtent.Z + BottomContourCaptureOffset);
+		RiverSimSystem->SetVariableFloat(FName("DilatedCaptureOffset"), DilatedCombinedBottomContourBounds.Origin.Z + DilatedCombinedBottomContourBounds.BoxExtent.Z + BottomContourCaptureOffset);
+
+		RiverSimSystem->SetVariableFloat(FName("CaptureOffsetUnder"), CombinedBottomContourBoundsUnder.Origin.Z - CombinedBottomContourBoundsUnder.BoxExtent.Z - BottomContourCaptureOffset);
+		RiverSimSystem->SetVariableFloat(FName("DilatedCaptureOffsetUnder"), DilatedCombinedBottomContourBounds.Origin.Z - DilatedCombinedBottomContourBounds.BoxExtent.Z - BottomContourCaptureOffset);
+	}
+	else
+	{
+		RiverSimSystem->ReinitializeSystem();
+	}
+
 	// look for the water info texture
 	for (TSoftObjectPtr<AWaterBody > CurrWaterBody : AllWaterBodies)
 	{
-		if (AWaterZone* WaterZone = CurrWaterBody->GetWaterBodyComponent()->GetWaterZone())
-		{			
-			const TObjectPtr<UTextureRenderTarget2DArray> NewWaterInfoTexture = WaterZone->WaterInfoTextureArray;
-			if (NewWaterInfoTexture == nullptr)
-			{
-				WaterZone->GetOnWaterInfoTextureArrayCreated().RemoveDynamic(this, &UShallowWaterRiverComponent::OnWaterInfoTextureArrayCreated);
-				WaterZone->GetOnWaterInfoTextureArrayCreated().AddDynamic(this, &UShallowWaterRiverComponent::OnWaterInfoTextureArrayCreated);
-			}
-			else
-			{
-				OnWaterInfoTextureArrayCreated(NewWaterInfoTexture);
-			}			
+		TObjectPtr<UWaterBodyComponent> CurrWaterBodyComponent = CurrWaterBody->GetWaterBodyComponent();
 
-			const int32 PlayerIndex = 0;
-			FVector ZoneLocation;
-			WaterZone->GetDynamicWaterInfoCenter(PlayerIndex, ZoneLocation);
-			const FVector2D ZoneExtent = FVector2D(WaterZone->GetDynamicWaterInfoExtent());
-			const FVector2D WaterHeightExtents = FVector2D(WaterZone->GetWaterHeightExtents());
-			const float GroundZMin = WaterZone->GetGroundZMin();
+		if (CurrWaterBodyComponent != nullptr)
+		{
+			if (AWaterZone* WaterZone = CurrWaterBodyComponent->GetWaterZone())
+			{			
+				const TObjectPtr<UTextureRenderTarget2DArray> NewWaterInfoTexture = WaterZone->WaterInfoTextureArray;
+				if (NewWaterInfoTexture == nullptr)
+				{
+					WaterZone->GetOnWaterInfoTextureArrayCreated().RemoveDynamic(this, &UShallowWaterRiverComponent::OnWaterInfoTextureArrayCreated);
+					WaterZone->GetOnWaterInfoTextureArrayCreated().AddDynamic(this, &UShallowWaterRiverComponent::OnWaterInfoTextureArrayCreated);
+				}
+				else
+				{
+					OnWaterInfoTextureArrayCreated(NewWaterInfoTexture);
+				}			
 
-			RiverSimSystem->SetVariableVec2(FName("WaterZoneLocation"), FVector2D(ZoneLocation));
-			RiverSimSystem->SetVariableVec2(FName("WaterZoneExtent"), ZoneExtent);
-			RiverSimSystem->SetVariableInt(FName("WaterZoneIdx"), WaterZone->GetWaterZoneIndex());
+				const int32 PlayerIndex = 0;
+				FVector ZoneLocation;
+				WaterZone->GetDynamicWaterInfoCenter(PlayerIndex, ZoneLocation);
+				const FVector2D ZoneExtent = FVector2D(WaterZone->GetDynamicWaterInfoExtent());
+				const FVector2D WaterHeightExtents = FVector2D(WaterZone->GetWaterHeightExtents());
+				const float GroundZMin = WaterZone->GetGroundZMin();
+
+				RiverSimSystem->SetVariableVec2(FName("WaterZoneLocation"), FVector2D(ZoneLocation));
+				RiverSimSystem->SetVariableVec2(FName("WaterZoneExtent"), ZoneExtent);
+				RiverSimSystem->SetVariableInt(FName("WaterZoneIdx"), WaterZone->GetWaterZoneIndex());
 			
-			break;
+				break;
+			}
 		}
 	}
 
@@ -1036,14 +1076,35 @@ void UShallowWaterRiverComponent::Rebuild()
 	}
 #endif
 	
+	// Released and recreated rather than reused: Niagara's Grid2D data interface only re-inits a bound target
+	// when its size or format changes (UpdateTargetTexture), so handing back an existing target whose resource
+	// was released would leave the simulation writing to nothing. Fresh 1x1 targets force the re-init.
+	if (BakedWaterSurfaceRT != nullptr)
+	{
+		BakedWaterSurfaceRT->ReleaseResource();
+		BakedWaterSurfaceRT = nullptr;
+	}
+
 	BakedWaterSurfaceRT = NewObject<UTextureRenderTarget2D>(this, NAME_None, RF_Transient);
 	BakedWaterSurfaceRT->InitAutoFormat(1, 1);
 	RiverSimSystem->SetVariableTextureRenderTarget(FName("SimGridRT"), BakedWaterSurfaceRT);
-	
+
+	if (BakedFoamRT != nullptr)
+	{
+		BakedFoamRT->ReleaseResource();
+		BakedFoamRT = nullptr;
+	}
+
 	BakedFoamRT = NewObject<UTextureRenderTarget2D>(this, NAME_None, RF_Transient);
 	BakedFoamRT->InitAutoFormat(1, 1);
 	RiverSimSystem->SetVariableTextureRenderTarget(FName("FoamRT"), BakedFoamRT);
-	
+
+	if (BakedWaterSurfaceNormalRT != nullptr)
+	{
+		BakedWaterSurfaceNormalRT->ReleaseResource();
+		BakedWaterSurfaceNormalRT = nullptr;
+	}
+
 	BakedWaterSurfaceNormalRT = NewObject<UTextureRenderTarget2D>(this, NAME_None, RF_Transient);
 	BakedWaterSurfaceNormalRT->InitAutoFormat(1, 1);
 	RiverSimSystem->SetVariableTextureRenderTarget(FName("NormalRT"), BakedWaterSurfaceNormalRT);
@@ -1070,30 +1131,31 @@ void UShallowWaterRiverComponent::Rebuild()
 		RiverSimSystem->SetVariableFloat(FName("BakedWaterVelocityMaxSpeed"), BakedVelocityMaxSpeed);
 	}
 
-	TObjectPtr<UTextureRenderTarget2D>  OceanPatchNormalRT = GetSharedFFTOceanPatchNormalRTFromSubsystem(GetWorld());
-
-	if (OceanPatchNormalRT == nullptr)
-	{
-		UE_LOGF(LogShallowWater, Warning, "UShallowWaterRiverComponent::Rebuild() - ocean patch normal RT is not initialized");
-		return;
-	}
-
 	NormalDetailRT = OceanPatchNormalRT;
 	RiverSimSystem->SetVariableTextureRenderTarget(FName("NormalDetailRT"), NormalDetailRT);
 
 #if WITH_EDITOR
-	// run the live sim and make sure that we enable/disable cpu throttling	
-	if (!bReadBakedSim)
-	{		
-		GEditor->ShouldDisableCPUThrottlingDelegates.Add(UEditorEngine::FShouldDisableCPUThrottling::CreateUObject(this, &UShallowWaterRiverComponent::ShouldDisableCPUThrottling));
-		ShouldDisableCPUThrottlingDelegateHandle = GEditor->ShouldDisableCPUThrottlingDelegates.Last().GetHandle();
-	}
-	else
+	// run the live sim and make sure that we enable/disable cpu throttling.
+	// Always drop our previous entry first: only the newest handle is tracked, so adding without removing left
+	// every earlier registration in the list permanently - and each one kept answering "don't throttle", so after
+	// two live-sim rebuilds the editor stopped idle-throttling for the rest of the session.
+	// GEditor is null under commandlets, which PostLoad() - and so this function - still runs beneath.
+	if (GEditor != nullptr)
 	{
 		GEditor->ShouldDisableCPUThrottlingDelegates.RemoveAll([this](const UEditorEngine::FShouldDisableCPUThrottling& Delegate)
 		{
 			return Delegate.GetHandle() == ShouldDisableCPUThrottlingDelegateHandle;
 		});
+
+		// Only the !bReadBakedSim path below reassigns this, so clear it here or the baked path keeps a handle
+		// to a delegate that no longer exists.
+		ShouldDisableCPUThrottlingDelegateHandle.Reset();
+
+		if (!bReadBakedSim)
+		{
+			GEditor->ShouldDisableCPUThrottlingDelegates.Add(UEditorEngine::FShouldDisableCPUThrottling::CreateUObject(this, &UShallowWaterRiverComponent::ShouldDisableCPUThrottling));
+			ShouldDisableCPUThrottlingDelegateHandle = GEditor->ShouldDisableCPUThrottlingDelegates.Last().GetHandle();
+		}
 	}
 #endif
 
@@ -2977,14 +3039,16 @@ void UShallowWaterRiverComponent::SetBakedWaterSimTextureSampleParametersOnMID(U
 
 void UShallowWaterRiverComponent::UpdateRenderState()
 {
-	TObjectPtr<UTextureRenderTarget2D>  OceanPatchNormalRT = GetSharedFFTOceanPatchNormalRTFromSubsystem(GetWorld());
+	TObjectPtr<UTextureRenderTarget2D> OceanPatchNormalRT = GetSharedFFTOceanPatchNormalRTFromSubsystem(GetWorld());
 
 	if (OceanPatchNormalRT == nullptr)
 	{
-		UE_LOGF(LogShallowWater, Warning, "UShallowWaterRiverComponent::Rebuild() - ocean patch normal RT is not initialized");
+		// Same routine-bail reasoning as Rebuild(): this return leaves bRenderStateTickInitialize false, so the
+		// tick path re-enters here every frame until the ocean patch subsystem has streamed its system in.
+		UE_LOGF(LogShallowWater, Verbose, "UShallowWaterRiverComponent::UpdateRenderState() - ocean patch normal RT is not initialized");
 		return;
 	}
-	
+
 	NormalDetailRT = OceanPatchNormalRT;
 
 	if (BakedSimMaterial == nullptr)
@@ -3034,7 +3098,7 @@ void UShallowWaterRiverComponent::UpdateRenderState()
 		RenderState == EShallowWaterRenderState::BakedSim || RenderState == EShallowWaterRenderState::LiveSim;
 
 	if (RiverSimSystem != nullptr)
-	{		
+	{
 		RiverSimSystem->SetVariableVec2(FName("SimRes"), SimRes);
 
 		RiverSimSystem->SetVariableBool(FName("RenderWaterSurface"), !RenderWaterBody);
@@ -3084,7 +3148,7 @@ void UShallowWaterRiverComponent::UpdateRenderState()
 				CurrWaterBodyComponent->SetOceanTransitionMaterial(BakedSimRiverToOceanTransitionMaterial);
 				UMaterialInstanceDynamic* WaterOceanTransitionMID = CurrWaterBodyComponent->GetRiverToOceanTransitionMaterialInstance();
 				SetWaterMIDParameters(WaterOceanTransitionMID);
-												
+				
 				UMaterialInstanceDynamic* WaterInfoMID = CurrWaterBodyComponent->GetWaterInfoMaterialInstance();
 				if (WaterInfoMID)
 				{
@@ -3103,8 +3167,11 @@ void UShallowWaterRiverComponent::UpdateRenderState()
 				}
 				else
 				{
-					UE_LOGF(LogShallowWater, Warning, "UShallowWaterRiverComponent::UpdateRenderState() - Water Component Water Info MID is null");
-					return;
+					// Not a timing problem, so there is nothing to wait for: GetWaterInfoMaterialInstance() builds the
+					// MID on demand and only returns null when the water body's Water Info material is unset. Retrying
+					// would never converge, and would re-run the ReinitializeSystem() above - recycling the whole
+					// system instance - every frame for the rest of the session.
+					UE_LOGF(LogShallowWater, Warning, "UShallowWaterRiverComponent::UpdateRenderState() - '%ls' has no Water Info material, leaving its baked sim textures unbound", *GetNameSafe(CurrWaterBody.Get()));
 				}
 			}
 			else if (RenderState == EShallowWaterRenderState::WaterComponent)
