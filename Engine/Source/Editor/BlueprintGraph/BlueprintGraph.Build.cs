@@ -76,5 +76,8 @@ public class BlueprintGraph : ModuleRules
 				"LevelEditor",
 			]
 		);
+		
+		// This module needs AutoRTFM so disable the auto-disable since its an editor module.
+		bDisableAutoRTFMInstrumentation = false;
 	}
 }
