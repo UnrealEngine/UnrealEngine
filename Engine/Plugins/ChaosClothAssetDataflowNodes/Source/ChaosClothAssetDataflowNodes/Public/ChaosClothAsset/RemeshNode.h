@@ -24,6 +24,15 @@ enum class EChaosClothAssetRemeshSelectionSource : uint8
 	DensityMapInput UMETA(DisplayName = "From DensityMap Input (With Threshold)"),
 };
 
+UENUM()
+enum class EChaosClothAssetRemeshSelectionGranularity : uint8
+{
+	/** Remesh a triangle only when all three of its vertices are selected. */
+	Triangle,
+	/** Remesh a triangle when any of its vertices is selected. Unselected vertices stay put, and edges joining two unselected vertices are preserved. */
+	Edge,
+};
+
 /** Remesh the cloth surface(s) to get the specified mesh resolution(s).
  *  NOTE: Accessory Meshes, Weight Maps, Skinning Data, Self Collision Spheres, and Long Range Attachment Constraints will be reconstructed on the output mesh, however all other Selections will be removed
  */
@@ -51,9 +60,13 @@ private:
 	UPROPERTY(EditAnywhere, Category = "Sim Mesh", Meta = (EditCondition = "bRemeshSim"))
 	EChaosClothAssetRemeshSelectionSource SelectionSourceSim = EChaosClothAssetRemeshSelectionSource::DensityMapInput;
 
+	/** Whether the sim selection is applied per triangle or per edge */
+	UPROPERTY(EditAnywhere, Category = "Sim Mesh", Meta = (EditCondition = "bRemeshSim"))
+	EChaosClothAssetRemeshSelectionGranularity SelectionGranularitySim = EChaosClothAssetRemeshSelectionGranularity::Triangle;
+
 	/** 
 	* Optional sim mesh triangle selection to use for remeshing 
-	* the selection defines what triangles will can remeshed, the one not in the selection will remain unchanged
+	* The selection defines what remeshing can modify; the rest of the mesh remains unchanged
 	*/
 	UPROPERTY(EditAnywhere, Category = "Sim Mesh", Meta = (EditCondition = "bRemeshSim && SelectionSourceSim == EChaosClothAssetRemeshSelectionSource::SelectionInput"))
 	FChaosClothAssetConnectableIStringValue TriangleSelectionSim;
@@ -67,7 +80,7 @@ private:
 
 	/** 
 	* Threshold used to define how to convert the sim mesh density into a selection map 
-	* Triangles with all their vertices above or equal to the threshold will remain untouched
+	* Vertices below the threshold will be selected for remeshing, with the affected region controlled by SelectionGranularitySim
 	*/
 	UPROPERTY(EditAnywhere, Category = "Sim Mesh", meta = (UIMin = "0.0", UIMax = "1.0", ClampMin = "0.0", ClampMax = "1.0", EditCondition = "bRemeshSim && SelectionSourceSim == EChaosClothAssetRemeshSelectionSource::DensityMapInput"))
 	float DensityMapThresholdSim = 1.0f;
@@ -99,11 +112,15 @@ private:
 	UPROPERTY(EditAnywhere, Category = "Render Mesh", Meta = (EditCondition = "bRemeshRender"))
 	EChaosClothAssetRemeshSelectionSource SelectionSourceRender = EChaosClothAssetRemeshSelectionSource::DensityMapInput;
 
+	/** Whether the render selection is applied per triangle or per edge */
+	UPROPERTY(EditAnywhere, Category = "Render Mesh", Meta = (EditCondition = "bRemeshRender"))
+	EChaosClothAssetRemeshSelectionGranularity SelectionGranularityRender = EChaosClothAssetRemeshSelectionGranularity::Triangle;
+
 	/**
 	* Optional render mesh triangle selection to use for remeshing
-	* The selection defines what traingles will can remeshed, the one not in teh selection will remain unchanged
+	* The selection defines what remeshing can modify; the rest of the mesh remains unchanged
 	*/
-	UPROPERTY(EditAnywhere, Category = "Render Mesh", Meta = (EditCondition = "bRemeshRender && && SelectionSourceRender == EChaosClothAssetRemeshSelectionSource::SelectionInput"))
+	UPROPERTY(EditAnywhere, Category = "Render Mesh", Meta = (EditCondition = "bRemeshRender && SelectionSourceRender == EChaosClothAssetRemeshSelectionSource::SelectionInput"))
 	FChaosClothAssetConnectableIStringValue TriangleSelectionRender;
 
 	/**
@@ -115,7 +132,7 @@ private:
 
 	/**
 	* Threshold used to define how to convert the render mesh density into a selection map
-	* Triangles with all their vertices above or equal to the threshold will remain untouched
+	* Vertices below the threshold will be selected for remeshing, with the affected region controlled by SelectionGranularityRender
 	*/
 	UPROPERTY(EditAnywhere, Category = "Render Mesh", meta = (UIMin = "0.0", UIMax = "1.0", ClampMin = "0.0", ClampMax = "1.0", EditCondition = "bRemeshRender && SelectionSourceRender == EChaosClothAssetRemeshSelectionSource::DensityMapInput"))
 	float DensityMapThresholdRender = 1.0f;
@@ -152,15 +169,17 @@ private:
 
 	/**
 	 * Find the sim faces that remeshing is allowed to modify
+	 * @param OutLockedVertices Sim 2D vertices that must not move or be deleted. Only filled in when SelectionGranularitySim is Edge and the selection is per-vertex.
 	 * @return true if a selection source was found
 	 */
-	bool GetSimSelectionFromContext(UE::Dataflow::FContext& Context, const TSharedRef<FManagedArrayCollection>& Collection, const FString& SimDensityMap,  TSet<int32>& OutSelection) const;
+	bool GetSimSelectionFromContext(UE::Dataflow::FContext& Context, const TSharedRef<FManagedArrayCollection>& Collection, const FString& SimDensityMap,  TSet<int32>& OutSelection, TSet<int32>& OutLockedVertices) const;
 
 	/**
 	 * Find the render faces that remeshing is allowed to modify
+	 * @param OutLockedVertices Render vertices that must not move or be deleted. Only filled in when SelectionGranularityRender is Edge and the selection is per-vertex.
 	 * @return true if a selection source was found
 	 */
-	bool GetRenderSelectionFromContext(UE::Dataflow::FContext& Context, const TSharedRef<FManagedArrayCollection>& Collection, const FString& RenderDensityMap, TSet<int32>& OutSelection) const;
+	bool GetRenderSelectionFromContext(UE::Dataflow::FContext& Context, const TSharedRef<FManagedArrayCollection>& Collection, const FString& RenderDensityMap, TSet<int32>& OutSelection, TSet<int32>& OutLockedVertices) const;
 };
 
 

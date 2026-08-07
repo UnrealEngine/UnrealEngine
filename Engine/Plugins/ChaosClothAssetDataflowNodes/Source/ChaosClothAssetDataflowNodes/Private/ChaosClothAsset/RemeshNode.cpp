@@ -110,7 +110,7 @@ namespace UE::Chaos::ClothAsset::Private
 		return (CosAngle < CosAngleThreshold);
 	}
 
-	static FSeamCollapseParameters GetSeamEdgeCollapseParameters(int32 SeamID, int32 StitchID, const UE::Geometry::FDynamicMesh3& Mesh, const TArray<TArray<FIntVector2>>& Seams, double CosAngleCornerTheshold = 0.5)
+	static FSeamCollapseParameters GetSeamEdgeCollapseParameters(int32 SeamID, int32 StitchID, const UE::Geometry::FDynamicMesh3& Mesh, const TArray<TArray<FIntVector2>>& Seams, const TSet<int32>& LockedVertices, double CosAngleCornerTheshold = 0.5)
 	{
 		using namespace UE::Geometry;
 
@@ -236,6 +236,12 @@ namespace UE::Chaos::ClothAsset::Private
 			}
 		}
 
+		for (int32 Side = 0; Side < 2; ++Side)
+		{
+			bStitchIsConstrained = bStitchIsConstrained || LockedVertices.Contains(SeamEdge.Stitches[0][Side]);
+			bNextStitchIsConstrained = bNextStitchIsConstrained || LockedVertices.Contains(SeamEdge.Stitches[1][Side]);
+		}
+
 		if (bStitchIsConstrained && bNextStitchIsConstrained)
 		{
 			FSeamCollapseParameters Constraints;
@@ -284,13 +290,21 @@ namespace UE::Chaos::ClothAsset::Private
 		return Constraints;
 	}
 
-	static bool CanSplitSeamEdge(int32 SeamID, int32 StitchID, const TArray<TArray<FIntVector2>>& Seams)
+	static bool CanSplitSeamEdge(int32 SeamID, int32 StitchID, const TArray<TArray<FIntVector2>>& Seams, const TSet<int32>& LockedVertices)
 	{
 		using namespace UE::Geometry;
 
 		bool bCanSplit = true;
 
 		const FSeamEdge SeamEdge(Seams[SeamID][StitchID], Seams[SeamID][StitchID + 1]);
+
+		for (int32 Side = 0; Side < 2; ++Side)
+		{
+			if (LockedVertices.Contains(SeamEdge.Stitches[0][Side]) && LockedVertices.Contains(SeamEdge.Stitches[1][Side]))
+			{
+				return false;
+			}
+		}
 
 		// Check if any vertex exists in another stitch somewhere. For now we will skip these operations
 		// TODO: We could probably enable splits if we are very careful about handling mesh edges that are in more than one seam
@@ -463,7 +477,8 @@ namespace UE::Chaos::ClothAsset::Private
 		double TargetEdgeLength, 
 		const UE::Geometry::FDynamicMeshWeightAttribute* const DensityMapLayer,
 		const FVector2f& DensityLowHigh,
-		TSet<int32>* InOutSelectedTriangles)
+		TSet<int32>* InOutSelectedTriangles,
+		const TSet<int32>& LockedVertices)
 	{
 		using namespace UE::Geometry;
 
@@ -552,7 +567,7 @@ namespace UE::Chaos::ClothAsset::Private
 					// Collapse
 					//
 
-					const FSeamCollapseParameters CollapseConstraints = GetSeamEdgeCollapseParameters(SeamID, StitchID, Mesh, Seams);
+					const FSeamCollapseParameters CollapseConstraints = GetSeamEdgeCollapseParameters(SeamID, StitchID, Mesh, Seams, LockedVertices);
 					
 					if (!CollapseConstraints.bCanCollapse)
 					{
@@ -584,7 +599,7 @@ namespace UE::Chaos::ClothAsset::Private
 					//
 
 
-					const bool bCanSplit = CanSplitSeamEdge(SeamID, StitchID, Seams);
+					const bool bCanSplit = CanSplitSeamEdge(SeamID, StitchID, Seams, LockedVertices);
 
 					if (!bCanSplit)
 					{
@@ -631,7 +646,7 @@ namespace UE::Chaos::ClothAsset::Private
 		double NewPositionEdgeParameter = 0.5;
 	};
 
-	static FEdgeCollapseParameters GetBoundaryEdgeCollapseParameters(const UE::Geometry::FDynamicMesh3& Mesh, const TArray<TArray<FIntVector2>>& Seams, const UE::Geometry::FIndex2i& EdgeVerts, double CosAngleThreshold = 0.5)
+	static FEdgeCollapseParameters GetBoundaryEdgeCollapseParameters(const UE::Geometry::FDynamicMesh3& Mesh, const TArray<TArray<FIntVector2>>& Seams, const UE::Geometry::FIndex2i& EdgeVerts, const TSet<int32>& LockedVertices, double CosAngleThreshold = 0.5)
 	{
 		using namespace UE::Geometry;
 
@@ -715,6 +730,9 @@ namespace UE::Chaos::ClothAsset::Private
 			bNextVertexIsConstrained = IsSharpCorner(A, B, C, CosAngleThreshold);
 		}
 
+		bVertexIsConstrained = bVertexIsConstrained || LockedVertices.Contains(VertexA);
+		bNextVertexIsConstrained = bNextVertexIsConstrained || LockedVertices.Contains(VertexB);
+
 		if (bVertexIsConstrained && bNextVertexIsConstrained)
 		{
 			FEdgeCollapseParameters Constraints;
@@ -754,7 +772,8 @@ namespace UE::Chaos::ClothAsset::Private
 		double TargetEdgeLength, 
 		const UE::Geometry::FDynamicMeshWeightAttribute* const DensityMapLayer,
 		const FVector2f& DensityLowHigh, 
-		TSet<int32>* InOutSelectedTriangles)
+		TSet<int32>* InOutSelectedTriangles,
+		const TSet<int32>& LockedVertices)
 	{
 		using namespace UE::Geometry;
 
@@ -839,7 +858,7 @@ namespace UE::Chaos::ClothAsset::Private
 
 			if (EdgeLength < MinLength)
 			{
-				const UE::Chaos::ClothAsset::Private::FEdgeCollapseParameters CollapseParams = Private::GetBoundaryEdgeCollapseParameters(Mesh, Seams, EdgeVerts);
+				const UE::Chaos::ClothAsset::Private::FEdgeCollapseParameters CollapseParams = Private::GetBoundaryEdgeCollapseParameters(Mesh, Seams, EdgeVerts, LockedVertices);
 
 				if (CollapseParams.bCanCollapse)
 				{
@@ -853,6 +872,11 @@ namespace UE::Chaos::ClothAsset::Private
 			}
 			else if (EdgeLength > MaxLength)
 			{
+				if (LockedVertices.Contains(EdgeVerts[0]) && LockedVertices.Contains(EdgeVerts[1]))
+				{
+					continue;
+				}
+
 				FDynamicMesh3::FEdgeSplitInfo SplitInfo;
 				EMeshResult SplitResult = Mesh.SplitEdge(EdgeVerts[0], EdgeVerts[1], SplitInfo);
 				if (SplitResult == EMeshResult::Ok)
@@ -939,6 +963,8 @@ namespace UE::Chaos::ClothAsset::Private
 		bool bUniformSmoothing = true;
 		double MinAngleFlipThresholdDeg = 0.0;
 		const TSet<int32>* FaceSelection = nullptr;
+		/** Mesh vertices that must neither move nor be deleted. Edges with both vertices in this set are fully constrained. */
+		TSet<int32> LockedVertices;
 		FString DensityMapName;
 		FVector2f DensityLowHigh = FVector2f(0,1);
 		UE::Geometry::FCompactMaps* CompactMaps = nullptr;
@@ -1117,6 +1143,34 @@ namespace UE::Chaos::ClothAsset::Private
 				}
 			}
 		}
+
+		// Pin the locked vertices, and fully constrain any edge whose two vertices are both locked so that it survives remeshing intact.
+		{
+			constexpr bool bCannotDelete = true;
+			constexpr bool bCanMove = false;
+			const FVertexConstraint LockedVertexConstraint(bCannotDelete, bCanMove);
+
+			for (const int32 VertexID : Params.LockedVertices)
+			{
+				if (!SourceMesh->IsVertex(VertexID))
+				{
+					continue;
+				}
+
+				Constraints.SetOrCombineVertexConstraint(VertexID, LockedVertexConstraint);
+
+				for (const int32 EdgeID : SourceMesh->VtxEdgesItr(VertexID))
+				{
+					const FIndex2i EdgeVerts = SourceMesh->GetEdgeV(EdgeID);
+					const int32 OtherVertexID = (EdgeVerts[0] == VertexID) ? EdgeVerts[1] : EdgeVerts[0];
+					if (Params.LockedVertices.Contains(OtherVertexID))
+					{
+						Constraints.SetOrUpdateEdgeConstraint(EdgeID, FEdgeConstraint(EEdgeRefineFlags::FullyConstrained));
+					}
+				}
+			}
+		}
+
 		RemeshOp.SetUserSpecifiedConstraints(Constraints);
 
 		constexpr FProgressCancel* Progress = nullptr;		// Don't allow cancel or report progress for now
@@ -1224,6 +1278,21 @@ namespace UE::Chaos::ClothAsset::Private
 		}
 
 		return true;
+	}
+
+	/** Select the faces with at least one unlocked vertex, which can be remeshed when SelectionGranularity is 'Edge' */
+	static void SelectPartiallyUnlockedFaces(const TConstArrayView<FIntVector3>& Indices, const TSet<int32>& LockedVertices, TSet<int32>& OutSelection)
+	{
+		OutSelection.Reset();
+
+		for (int32 FaceIndex = 0; FaceIndex < Indices.Num(); ++FaceIndex)
+		{
+			const FIntVector3& Index = Indices[FaceIndex];
+			if (!LockedVertices.Contains(Index[0]) || !LockedVertices.Contains(Index[1]) || !LockedVertices.Contains(Index[2]))
+			{
+				OutSelection.Add(FaceIndex);
+			}
+		}
 	}
 
 	static void EmptySimSelections(const TSharedRef<FManagedArrayCollection>& ClothCollection)
@@ -1439,6 +1508,28 @@ namespace UE::Chaos::ClothAsset::Private
 		}
 	}
 
+	/** Translate cloth vertex indices into the vertex IDs of a DynamicMesh converted from that same cloth collection */
+	static void GetDynamicMeshVertexIDs(const UE::Geometry::FDynamicMesh3& Mesh, const TSet<int32>& ClothVertexIndices, TSet<int32>& OutVertexIDs)
+	{
+		OutVertexIDs.Reset();
+
+		if (ClothVertexIndices.IsEmpty())
+		{
+			return;
+		}
+
+		const FClothPatternToDynamicMeshMappingSupport MappingSupport(Mesh);
+		OutVertexIDs.Reserve(ClothVertexIndices.Num());
+
+		for (const int32 VertexID : Mesh.VertexIndicesItr())
+		{
+			if (ClothVertexIndices.Contains(MappingSupport.GetOriginalVertexID(VertexID)))
+			{
+				OutVertexIDs.Add(VertexID);
+			}
+		}
+	}
+
 	struct FRemeshSimMeshParams
 	{
 		int32 Iterations = 10;
@@ -1446,6 +1537,8 @@ namespace UE::Chaos::ClothAsset::Private
 		double MinTriangleAngleDeg = 0.0;
 		/** Sim faces remeshing may modify, or nullptr to remesh the whole mesh */
 		const TSet<int32>* FaceSelection = nullptr;
+		/** Sim 2D vertices that must neither move nor be deleted */
+		TSet<int32> LockedVertices;
 		FString DensityMapName;
 		FVector2f DensityLowHigh = { 0,1 };
 	};
@@ -1665,20 +1758,23 @@ namespace UE::Chaos::ClothAsset::Private
 			ActiveSelection = &SelectedTriangles;
 		}
 
+		TSet<int32> LockedVertexIDs;
+		Private::GetDynamicMeshVertexIDs(Mesh2D, Params.LockedVertices, LockedVertexIDs);
+
 		// Remesh seams
 
 		const double TargetEdgeLength = TMeshQueries<FDynamicMesh3>::AverageEdgeLength(Mesh2D);
 
 		for (int32 ResampleIter = 0; ResampleIter < Params.Iterations; ++ResampleIter)
 		{
-			UE::Chaos::ClothAsset::Private::RemeshSeams(Mesh2D, Seams, TargetEdgeLength, DensityMapLayer, Params.DensityLowHigh, ActiveSelection);
+			UE::Chaos::ClothAsset::Private::RemeshSeams(Mesh2D, Seams, TargetEdgeLength, DensityMapLayer, Params.DensityLowHigh, ActiveSelection, LockedVertexIDs);
 		}
 
 		// Remesh boundaries
 
 		for (int32 ResampleIter = 0; ResampleIter < Params.Iterations; ++ResampleIter)
 		{
-			UE::Chaos::ClothAsset::Private::RemeshBoundaries(Mesh2D, Seams, TargetEdgeLength, DensityMapLayer, Params.DensityLowHigh, ActiveSelection);
+			UE::Chaos::ClothAsset::Private::RemeshBoundaries(Mesh2D, Seams, TargetEdgeLength, DensityMapLayer, Params.DensityLowHigh, ActiveSelection, LockedVertexIDs);
 		}
 
 		// Do the remeshing of the rest of the mesh
@@ -1696,6 +1792,7 @@ namespace UE::Chaos::ClothAsset::Private
 		RemeshParams.DensityLowHigh = Params.DensityLowHigh;
 		RemeshParams.CompactMaps = &CompactMaps;
 		RemeshParams.FaceSelection = ActiveSelection;
+		RemeshParams.LockedVertices = MoveTemp(LockedVertexIDs);
 
 		UE::Chaos::ClothAsset::Private::Remesh(Mesh2D, RemeshParams, Seams);
 
@@ -1903,6 +2000,8 @@ namespace UE::Chaos::ClothAsset::Private
 		double Smoothing = 0.25;
 		/** Render faces remeshing may modify, or nullptr to remesh the whole mesh */
 		const TSet<int32>* FaceSelection = nullptr;
+		/** Render vertices that must neither move nor be deleted */
+		TSet<int32> LockedVertices;
 		FString DensityMapName;
 		FVector2f DensityLowHigh;
 		int32 TargetPercent = 100;
@@ -1941,6 +2040,9 @@ namespace UE::Chaos::ClothAsset::Private
 			ActiveSelection = &SelectedTriangles;
 		}
 
+		TSet<int32> LockedVertexIDs;
+		Private::GetDynamicMeshVertexIDs(DynamicMesh, Params.LockedVertices, LockedVertexIDs);
+
 		TArray<TArray<FIntVector2>> Seams;
 
 		if (Params.bRemeshSeams)
@@ -1968,13 +2070,13 @@ namespace UE::Chaos::ClothAsset::Private
 
 			for (int RemeshPass = 0; RemeshPass < Params.SeamRemeshIterations; ++RemeshPass)
 			{
-				UE::Chaos::ClothAsset::Private::RemeshSeams(DynamicMesh, Seams, TargetEdgeLength, DensityMapLayer, Params.DensityLowHigh, ActiveSelection);
+				UE::Chaos::ClothAsset::Private::RemeshSeams(DynamicMesh, Seams, TargetEdgeLength, DensityMapLayer, Params.DensityLowHigh, ActiveSelection, LockedVertexIDs);
 			}
 
 			// Also remesh the open boundaries that are not constrained by seams
 			for (int RemeshPass = 0; RemeshPass < Params.SeamRemeshIterations; ++RemeshPass)
 			{
-				UE::Chaos::ClothAsset::Private::RemeshBoundaries(DynamicMesh, Seams, TargetEdgeLength, DensityMapLayer, Params.DensityLowHigh, ActiveSelection);
+				UE::Chaos::ClothAsset::Private::RemeshBoundaries(DynamicMesh, Seams, TargetEdgeLength, DensityMapLayer, Params.DensityLowHigh, ActiveSelection, LockedVertexIDs);
 			}
 		}
 
@@ -1993,6 +2095,7 @@ namespace UE::Chaos::ClothAsset::Private
 			RemeshParams.DensityLowHigh = Params.DensityLowHigh;
 			RemeshParams.CompactMaps = &CompactMaps;
 			RemeshParams.FaceSelection = ActiveSelection;
+			RemeshParams.LockedVertices = MoveTemp(LockedVertexIDs);
 
 			const bool bSuccess = UE::Chaos::ClothAsset::Private::Remesh(DynamicMesh, RemeshParams, Seams);
 			check(bSuccess);
@@ -2315,18 +2418,50 @@ FChaosClothAssetRemeshNode_v2::FChaosClothAssetRemeshNode_v2(const UE::Dataflow:
 	RegisterOutputConnection(&Collection, &Collection);
 }
 
-bool FChaosClothAssetRemeshNode_v2::GetSimSelectionFromContext(UE::Dataflow::FContext& Context, const TSharedRef<FManagedArrayCollection>& ClothCollection, const FString& SimDensityMap, TSet<int32>& OutSelection) const
+bool FChaosClothAssetRemeshNode_v2::GetSimSelectionFromContext(UE::Dataflow::FContext& Context, const TSharedRef<FManagedArrayCollection>& ClothCollection, const FString& SimDensityMap, TSet<int32>& OutSelection, TSet<int32>& OutLockedVertices) const
 {
 	using namespace UE::Chaos::ClothAsset;
 
 	OutSelection.Reset();
+	OutLockedVertices.Reset();
+
+	const bool bLockEdgesOnly = (SelectionGranularitySim == EChaosClothAssetRemeshSelectionGranularity::Edge);
 
 	switch (SelectionSourceSim)
 	{
 	case EChaosClothAssetRemeshSelectionSource::SelectionInput:
 	{
 		const FName SimTriangleSelectionName = FName(*GetValue(Context, &TriangleSelectionSim.StringValue));
-		if (!FClothGeometryTools::ConvertSelectionToNewGroupType(ClothCollection, SimTriangleSelectionName, ClothCollectionGroup::SimFaces, OutSelection))
+
+		// Only set up per-vertex locking if in edge mode and we have a per-vertex selection
+		bool bNeedPerVertexLocking = false;
+		if (bLockEdgesOnly)
+		{
+			const FCollectionClothSelectionConstFacade SelectionFacade(ClothCollection);
+			if (SelectionFacade.IsValid() && SelectionFacade.HasSelection(SimTriangleSelectionName))
+			{
+				const FName SelectionGroup = SelectionFacade.GetSelectionGroup(SimTriangleSelectionName);
+				bNeedPerVertexLocking = (SelectionGroup == ClothCollectionGroup::SimVertices2D || SelectionGroup == ClothCollectionGroup::SimVertices3D);
+			}
+		}
+
+		TSet<int32> SelectedVertices2D;
+		if (bNeedPerVertexLocking && FClothGeometryTools::ConvertSelectionToNewGroupType(ClothCollection, SimTriangleSelectionName, ClothCollectionGroup::SimVertices2D, SelectedVertices2D))
+		{
+			// lock the unselected vertices
+			const FCollectionClothConstFacade ClothFacade(ClothCollection);
+			const int32 NumSimVertices2D = ClothFacade.GetNumSimVertices2D();
+			for (int32 VertexIndex = 0; VertexIndex < NumSimVertices2D; ++VertexIndex)
+			{
+				if (!SelectedVertices2D.Contains(VertexIndex))
+				{
+					OutLockedVertices.Add(VertexIndex);
+				}
+			}
+
+			Private::SelectPartiallyUnlockedFaces(ClothFacade.GetSimIndices2D(), OutLockedVertices, OutSelection);
+		}
+		else if (!FClothGeometryTools::ConvertSelectionToNewGroupType(ClothCollection, SimTriangleSelectionName, ClothCollectionGroup::SimFaces, OutSelection))
 		{
 			Context.Warning(
 				FText::Format(LOCTEXT("SimSelection_NotFound", "Invalid input sim mesh selection \"{0}\" "),
@@ -2344,16 +2479,34 @@ bool FChaosClothAssetRemeshNode_v2::GetSimSelectionFromContext(UE::Dataflow::FCo
 		{
 			TConstArrayView<float> WeightMap = ClothFacade.GetWeightMap(SimDensityMapName);
 
-			const TConstArrayView<FIntVector3> SimIndices3D = ClothFacade.GetSimIndices3D();
-			// Select a face if all 3 vertices density values are below the threshold
-			for (int32 FaceIndex = 0; FaceIndex < SimIndices3D.Num(); ++FaceIndex)
+			if (bLockEdgesOnly)
 			{
-				const FIntVector3& Index = SimIndices3D[FaceIndex];
-				if (WeightMap[Index[0]] < DensityMapThresholdSim &&
-					WeightMap[Index[1]] < DensityMapThresholdSim &&
-					WeightMap[Index[2]] < DensityMapThresholdSim)
+				// The density map is stored per 3D sim vertex, but the mesh that gets remeshed is the 2D one
+				const TConstArrayView<int32> SimVertex3DLookup = ClothFacade.GetSimVertex3DLookup();
+				for (int32 VertexIndex = 0; VertexIndex < SimVertex3DLookup.Num(); ++VertexIndex)
 				{
-					OutSelection.Add(FaceIndex);
+					const int32 Vertex3DIndex = SimVertex3DLookup[VertexIndex];
+					if (WeightMap.IsValidIndex(Vertex3DIndex) && WeightMap[Vertex3DIndex] >= DensityMapThresholdSim)
+					{
+						OutLockedVertices.Add(VertexIndex);
+					}
+				}
+
+				Private::SelectPartiallyUnlockedFaces(ClothFacade.GetSimIndices2D(), OutLockedVertices, OutSelection);
+			}
+			else
+			{
+				const TConstArrayView<FIntVector3> SimIndices3D = ClothFacade.GetSimIndices3D();
+				// Select a face if all 3 vertices density values are below the threshold
+				for (int32 FaceIndex = 0; FaceIndex < SimIndices3D.Num(); ++FaceIndex)
+				{
+					const FIntVector3& Index = SimIndices3D[FaceIndex];
+					if (WeightMap[Index[0]] < DensityMapThresholdSim &&
+						WeightMap[Index[1]] < DensityMapThresholdSim &&
+						WeightMap[Index[2]] < DensityMapThresholdSim)
+					{
+						OutSelection.Add(FaceIndex);
+					}
 				}
 			}
 
@@ -2366,18 +2519,46 @@ bool FChaosClothAssetRemeshNode_v2::GetSimSelectionFromContext(UE::Dataflow::FCo
 	return false;
 }
 
-bool FChaosClothAssetRemeshNode_v2::GetRenderSelectionFromContext(UE::Dataflow::FContext& Context, const TSharedRef<FManagedArrayCollection>& ClothCollection, const FString& RenderDensityMap, TSet<int32>& OutSelection) const
+bool FChaosClothAssetRemeshNode_v2::GetRenderSelectionFromContext(UE::Dataflow::FContext& Context, const TSharedRef<FManagedArrayCollection>& ClothCollection, const FString& RenderDensityMap, TSet<int32>& OutSelection, TSet<int32>& OutLockedVertices) const
 {
 	using namespace UE::Chaos::ClothAsset;
 
 	OutSelection.Reset();
+	OutLockedVertices.Reset();
+
+	const bool bLockEdgesOnly = (SelectionGranularityRender == EChaosClothAssetRemeshSelectionGranularity::Edge);
 
 	switch (SelectionSourceRender)
 	{
 	case EChaosClothAssetRemeshSelectionSource::SelectionInput:
 	{
 		const FName RenderTriangleSelectionName = FName(*GetValue(Context, &TriangleSelectionRender.StringValue));
-		if (!FClothGeometryTools::ConvertSelectionToNewGroupType(ClothCollection, RenderTriangleSelectionName, ClothCollectionGroup::RenderFaces, OutSelection))
+
+		// Only set up per-vertex locking if in edge mode and we have a per-vertex selection
+		bool bNeedPerVertexLocking = false;
+		if (bLockEdgesOnly)
+		{
+			const FCollectionClothSelectionConstFacade SelectionFacade(ClothCollection);
+			bNeedPerVertexLocking = SelectionFacade.IsValid() && SelectionFacade.HasSelection(RenderTriangleSelectionName) &&
+				SelectionFacade.GetSelectionGroup(RenderTriangleSelectionName) == ClothCollectionGroup::RenderVertices;
+		}
+
+		TSet<int32> SelectedVertices;
+		if (bNeedPerVertexLocking && FClothGeometryTools::ConvertSelectionToNewGroupType(ClothCollection, RenderTriangleSelectionName, ClothCollectionGroup::RenderVertices, SelectedVertices))
+		{
+			const FCollectionClothConstFacade ClothFacade(ClothCollection);
+			const int32 NumRenderVertices = ClothFacade.GetNumRenderVertices();
+			for (int32 VertexIndex = 0; VertexIndex < NumRenderVertices; ++VertexIndex)
+			{
+				if (!SelectedVertices.Contains(VertexIndex))
+				{
+					OutLockedVertices.Add(VertexIndex);
+				}
+			}
+
+			Private::SelectPartiallyUnlockedFaces(ClothFacade.GetRenderIndices(), OutLockedVertices, OutSelection);
+		}
+		else if (!FClothGeometryTools::ConvertSelectionToNewGroupType(ClothCollection, RenderTriangleSelectionName, ClothCollectionGroup::RenderFaces, OutSelection))
 		{
 			Context.Warning(
 				FText::Format(LOCTEXT("RenderSelection_NotFound", "Invalid input render mesh selection \"{0}\" "),
@@ -2391,20 +2572,36 @@ bool FChaosClothAssetRemeshNode_v2::GetRenderSelectionFromContext(UE::Dataflow::
 	{
 		FCollectionClothConstFacade ClothFacade(ClothCollection);
 		const FName RenderDensityMapName(RenderDensityMap);
-		if (RenderDensityMapName != NAME_None && ClothFacade.HasWeightMap(RenderDensityMapName))
+		if (RenderDensityMapName != NAME_None && ClothFacade.HasUserDefinedAttribute<float>(RenderDensityMapName, ClothCollectionGroup::RenderVertices))
 		{
-			TConstArrayView<float> WeightMap = ClothFacade.GetWeightMap(RenderDensityMapName);
+			TConstArrayView<float> WeightMap = ClothFacade.GetUserDefinedAttribute<float>(RenderDensityMapName, ClothCollectionGroup::RenderVertices);
 
-			const TConstArrayView<FIntVector3> SimIndices3D = ClothFacade.GetRenderIndices();
-			// Select a face if all 3 vertices density values are below the threshold
-			for (int32 FaceIndex = 0; FaceIndex < SimIndices3D.Num(); ++FaceIndex)
+			const TConstArrayView<FIntVector3> RenderIndices = ClothFacade.GetRenderIndices();
+
+			if (bLockEdgesOnly)
 			{
-				const FIntVector3& Index = SimIndices3D[FaceIndex];
-				if (WeightMap[Index[0]] < DensityMapThresholdRender &&
-					WeightMap[Index[1]] < DensityMapThresholdRender &&
-					WeightMap[Index[2]] < DensityMapThresholdRender)
+				for (int32 VertexIndex = 0; VertexIndex < WeightMap.Num(); ++VertexIndex)
 				{
-					OutSelection.Add(FaceIndex);
+					if (WeightMap[VertexIndex] >= DensityMapThresholdRender)
+					{
+						OutLockedVertices.Add(VertexIndex);
+					}
+				}
+
+				Private::SelectPartiallyUnlockedFaces(RenderIndices, OutLockedVertices, OutSelection);
+			}
+			else
+			{
+				// Select a face if all 3 vertices density values are below the threshold
+				for (int32 FaceIndex = 0; FaceIndex < RenderIndices.Num(); ++FaceIndex)
+				{
+					const FIntVector3& Index = RenderIndices[FaceIndex];
+					if (WeightMap[Index[0]] < DensityMapThresholdRender &&
+						WeightMap[Index[1]] < DensityMapThresholdRender &&
+						WeightMap[Index[2]] < DensityMapThresholdRender)
+					{
+						OutSelection.Add(FaceIndex);
+					}
 				}
 			}
 
@@ -2484,7 +2681,8 @@ void FChaosClothAssetRemeshNode_v2::Evaluate(UE::Dataflow::FContext& Context, co
 					Private::EmptySimSelections(OutputClothCollection);
 
 					TSet<int32> SimFaceSelection;
-					const bool bHasSimFaceSelection = GetSimSelectionFromContext(Context, ClothCollection, SimDensityMapName, SimFaceSelection);
+					TSet<int32> SimLockedVertices;
+					const bool bHasSimFaceSelection = GetSimSelectionFromContext(Context, ClothCollection, SimDensityMapName, SimFaceSelection, SimLockedVertices);
 
 					Private::FRemeshSimMeshParams Params;
 					Params.Iterations = IterationsSim;
@@ -2493,6 +2691,7 @@ void FChaosClothAssetRemeshNode_v2::Evaluate(UE::Dataflow::FContext& Context, co
 					Params.DensityMapName = SimDensityMapName;
 					Params.DensityLowHigh = FVector2f(DensityMapSim.Low / 100.0f, DensityMapSim.High / 100.0f);
 					Params.FaceSelection = bHasSimFaceSelection ? &SimFaceSelection : nullptr;
+					Params.LockedVertices = MoveTemp(SimLockedVertices);
 
 					TOptional<FText> WarningMsg;
 					Private::RemeshSimMesh(ClothCollection, Params, OutputClothCollection, WarningMsg);
@@ -2509,7 +2708,8 @@ void FChaosClothAssetRemeshNode_v2::Evaluate(UE::Dataflow::FContext& Context, co
 				Private::EmptyRenderSelections(OutputClothCollection);
 
 				TSet<int32> RenderFaceSelection;
-				const bool bHasRenderFaceSelection = GetRenderSelectionFromContext(Context, ClothCollection, RenderDensityMapName, RenderFaceSelection);
+				TSet<int32> RenderLockedVertices;
+				const bool bHasRenderFaceSelection = GetRenderSelectionFromContext(Context, ClothCollection, RenderDensityMapName, RenderFaceSelection, RenderLockedVertices);
 
 				Private::FRemeshRenderMeshParams Params;
 				Params.RemeshMethod = RemeshMethodRender;
@@ -2521,6 +2721,7 @@ void FChaosClothAssetRemeshNode_v2::Evaluate(UE::Dataflow::FContext& Context, co
 				Params.DensityLowHigh = FVector2f(DensityMapRender.Low / 100.0f, DensityMapRender.High / 100.0f);
 				Params.TargetPercent = TargetPercentRender;
 				Params.FaceSelection = bHasRenderFaceSelection ? &RenderFaceSelection : nullptr;
+				Params.LockedVertices = MoveTemp(RenderLockedVertices);
 
 				Private::RemeshRenderMesh(ClothCollection, Params, OutputClothCollection);
 			}
@@ -2637,6 +2838,8 @@ namespace UE::Chaos::ClothAsset::RemeshNodeV1::Private
 		const double MinLength = 0.66 * TargetEdgeLength;
 		const double MaxLength = 1.33 * TargetEdgeLength;
 
+		const TSet<int32> NoLockedVertices;
+
 		for (int32 SeamID = 0; SeamID < Seams.Num(); ++SeamID)
 		{
 			TArray<FIntVector2>& Seam = Seams[SeamID];
@@ -2689,7 +2892,7 @@ namespace UE::Chaos::ClothAsset::RemeshNodeV1::Private
 					// Collapse
 					//
 
-					const FSeamCollapseParameters CollapseConstraints = GetSeamEdgeCollapseParameters(SeamID, StitchID, Mesh, Seams);
+					const FSeamCollapseParameters CollapseConstraints = GetSeamEdgeCollapseParameters(SeamID, StitchID, Mesh, Seams, NoLockedVertices);
 
 					if (!CollapseConstraints.bCanCollapse)
 					{
@@ -2718,7 +2921,7 @@ namespace UE::Chaos::ClothAsset::RemeshNodeV1::Private
 					//
 
 
-					const bool bCanSplit = CanSplitSeamEdge(SeamID, StitchID, Seams);
+					const bool bCanSplit = CanSplitSeamEdge(SeamID, StitchID, Seams, NoLockedVertices);
 
 					if (!bCanSplit)
 					{
@@ -2757,6 +2960,8 @@ namespace UE::Chaos::ClothAsset::RemeshNodeV1::Private
 	static void RemeshBoundaries(UE::Geometry::FDynamicMesh3& Mesh, const TArray<TArray<FIntVector2>>& Seams, double TargetEdgeLength, const UE::Geometry::FDynamicMeshWeightAttribute* const DensityMapLayer)
 	{
 		using namespace UE::Geometry;
+
+		const TSet<int32> NoLockedVertices;
 
 		auto IsSeamEdge = [](const TArray<TArray<FIntVector2>>& Seams, int EdgeVertexA, int EdgeVertexB)
 			{
@@ -2825,7 +3030,7 @@ namespace UE::Chaos::ClothAsset::RemeshNodeV1::Private
 
 			if (EdgeLength < MinLength)
 			{
-				const FEdgeCollapseParameters CollapseParams = GetBoundaryEdgeCollapseParameters(Mesh, Seams, EdgeVerts);
+				const FEdgeCollapseParameters CollapseParams = GetBoundaryEdgeCollapseParameters(Mesh, Seams, EdgeVerts, NoLockedVertices);
 
 				if (CollapseParams.bCanCollapse)
 				{
