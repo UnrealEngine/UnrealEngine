@@ -236,6 +236,12 @@ namespace UE::Learning
 		/** Creates a new frame range set with both the start and the end of all ranges trimmed by the given numbers of frames */
 		UE_API void Trim(FFrameRangeSet& Out, const FFrameRangeSet& FrameRangeSet, const int32 TrimStartFrameNum, const int32 TrimEndFrameNum);
 
+		/** Creates a new frame range set containing only those ranges which are shorter than the given number of frames */
+		UE_API void ShorterThan(FFrameRangeSet& Out, const FFrameRangeSet& FrameRangeSet, const int32 FrameNum);
+
+		/** Creates a new frame range set containing only those ranges which are longer than the given number of frames */
+		UE_API void LongerThan(FFrameRangeSet& Out, const FFrameRangeSet& FrameRangeSet, const int32 FrameNum);
+
 		/** Creates a new frame range set with the start of all ranges padded by the given number of frames */
 		UE_API void PadStart(FFrameRangeSet& Out, const FFrameRangeSet& FrameRangeSet, const int32 PadFrameNum);
 

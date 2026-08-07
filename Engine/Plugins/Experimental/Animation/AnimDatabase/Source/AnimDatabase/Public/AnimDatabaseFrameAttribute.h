@@ -1774,6 +1774,14 @@ public:
 	UFUNCTION(BlueprintPure, Category = "AnimDatabase", meta = (CompactNodeTitle = "=="))
 	static UE_API FAnimDatabaseFrameAttribute FrameAttributeEqualTransform(const FAnimDatabaseFrameAttribute& TransformFrameAttribute, const FTransform& Transform);
 
+	/** Compares if one float frame attribute is greater than another on each frame and returns a bool frame attribute */
+	UFUNCTION(BlueprintPure, Category = "AnimDatabase", meta = (CompactNodeTitle = ">"))
+	static UE_API FAnimDatabaseFrameAttribute FrameAttributeGreaterThan(const FAnimDatabaseFrameAttribute& A, const FAnimDatabaseFrameAttribute& B);
+
+	/** Compares if one float frame attribute is less than another on each frame and returns a bool frame attribute */
+	UFUNCTION(BlueprintPure, Category = "AnimDatabase", meta = (CompactNodeTitle = "<"))
+	static UE_API FAnimDatabaseFrameAttribute FrameAttributeLessThan(const FAnimDatabaseFrameAttribute& A, const FAnimDatabaseFrameAttribute& B);
+
 	/** Compares if a float frame attribute is greater than the given threshold and returns a bool frame attribute */
 	UFUNCTION(BlueprintPure, Category = "AnimDatabase", meta = (CompactNodeTitle = ">"))
 	static UE_API FAnimDatabaseFrameAttribute FrameAttributeGreaterThanFloat(const FAnimDatabaseFrameAttribute& FloatFrameAttribute, const float Threshold);

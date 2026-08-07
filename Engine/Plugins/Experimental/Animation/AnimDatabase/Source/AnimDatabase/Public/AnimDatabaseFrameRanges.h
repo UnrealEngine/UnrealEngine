@@ -745,6 +745,14 @@ public:
 	UFUNCTION(BlueprintPure, Category = "AnimDatabase", meta = (CompactNodeTitle = "TRIM END"))
 	static UE_API FAnimDatabaseFrameRanges FrameRangesTrimEnd(const FAnimDatabaseFrameRanges& A, const int32 TrimFrames);
 
+	/** Returns only the frame ranges which are shorter than the given number of frames. */
+	UFUNCTION(BlueprintPure, Category = "AnimDatabase", meta = (CompactNodeTitle = "SHORTER THAN"))
+	static UE_API FAnimDatabaseFrameRanges FrameRangesShorterThan(const FAnimDatabaseFrameRanges& A, const int32 FrameNum);
+
+	/** Returns only the frame ranges which are longer than the given number of frames. */
+	UFUNCTION(BlueprintPure, Category = "AnimDatabase", meta = (CompactNodeTitle = "LONGER THAN"))
+	static UE_API FAnimDatabaseFrameRanges FrameRangesLongerThan(const FAnimDatabaseFrameRanges& A, const int32 FrameNum);
+
 	/** Return a set of frame ranges with the given amount of frames added to either end. Will merge ranges if this causes overlaps. */
 	UFUNCTION(BlueprintPure, Category = "AnimDatabase", meta = (CompactNodeTitle = "PAD"))
 	static UE_API FAnimDatabaseFrameRanges FrameRangesPad(const FAnimDatabaseFrameRanges& A, const int32 PadStartFrames, const int32 PadEndFrames);
@@ -1511,6 +1519,46 @@ public:
 	/** Number of frames to trim from the end of the frame ranges */
 	UPROPERTY(EditAnywhere, Category = "Settings", meta = (ClampMin = "0", UIMin = "0"))
 	int32 TrimEnd = 0;
+
+public:
+
+	UE_API virtual FAnimDatabaseFrameRanges MakeFrameRanges_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const override;
+};
+
+/** Returns only those of the given frame ranges which are shorter than the given number of frames */
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Shorter Than Frame Ranges"))
+class UAnimDatabaseFrameRangesFunction_ShorterThan : public UAnimDatabaseFrameRangesFunction
+{
+	GENERATED_BODY()
+
+public:
+
+	UPROPERTY(EditAnywhere, Instanced, Category = "Settings")
+	TObjectPtr<UAnimDatabaseFrameRangesFunction> Function;
+
+	/** Only frame ranges shorter than this number of frames will be kept */
+	UPROPERTY(EditAnywhere, Category = "Settings", meta = (ClampMin = "0", UIMin = "0"))
+	int32 FrameNum = 0;
+
+public:
+
+	UE_API virtual FAnimDatabaseFrameRanges MakeFrameRanges_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const override;
+};
+
+/** Returns only those of the given frame ranges which are longer than the given number of frames */
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Longer Than Frame Ranges"))
+class UAnimDatabaseFrameRangesFunction_LongerThan : public UAnimDatabaseFrameRangesFunction
+{
+	GENERATED_BODY()
+
+public:
+
+	UPROPERTY(EditAnywhere, Instanced, Category = "Settings")
+	TObjectPtr<UAnimDatabaseFrameRangesFunction> Function;
+
+	/** Only frame ranges longer than this number of frames will be kept */
+	UPROPERTY(EditAnywhere, Category = "Settings", meta = (ClampMin = "0", UIMin = "0"))
+	int32 FrameNum = 0;
 
 public:
 

@@ -3544,6 +3544,74 @@ namespace UE::Learning
 			Out.Check();
 		}
 
+		void ShorterThan(FFrameRangeSet& Out, const FFrameRangeSet& FrameRangeSet, const int32 FrameNum)
+		{
+			FrameRangeSet.Check();
+
+			const int32 EntryNum = FrameRangeSet.GetEntryNum();
+
+			Out.Empty();
+
+			TArray<int32, TInlineAllocator<64>> RangeStartsAdded;
+			TArray<int32, TInlineAllocator<64>> RangeLengthsAdded;
+
+			for (int32 EntryIdx = 0; EntryIdx < EntryNum; EntryIdx++)
+			{
+				const int32 Sequence = FrameRangeSet.GetEntrySequence(EntryIdx);
+				const int32 RangeNum = FrameRangeSet.GetEntryRangeNum(EntryIdx);
+
+				RangeStartsAdded.Reset();
+				RangeLengthsAdded.Reset();
+				for (int32 RangeIdx = 0; RangeIdx < RangeNum; RangeIdx++)
+				{
+					const int32 RangeLength = FrameRangeSet.GetEntryRangeLength(EntryIdx, RangeIdx);
+					if (RangeLength < FrameNum)
+					{
+						RangeStartsAdded.Add(FrameRangeSet.GetEntryRangeStart(EntryIdx, RangeIdx));
+						RangeLengthsAdded.Add(RangeLength);
+					}
+				}
+
+				Out.AddEntry(Sequence, RangeStartsAdded, RangeLengthsAdded);
+			}
+
+			Out.Check();
+		}
+
+		void LongerThan(FFrameRangeSet& Out, const FFrameRangeSet& FrameRangeSet, const int32 FrameNum)
+		{
+			FrameRangeSet.Check();
+
+			const int32 EntryNum = FrameRangeSet.GetEntryNum();
+
+			Out.Empty();
+
+			TArray<int32, TInlineAllocator<64>> RangeStartsAdded;
+			TArray<int32, TInlineAllocator<64>> RangeLengthsAdded;
+
+			for (int32 EntryIdx = 0; EntryIdx < EntryNum; EntryIdx++)
+			{
+				const int32 Sequence = FrameRangeSet.GetEntrySequence(EntryIdx);
+				const int32 RangeNum = FrameRangeSet.GetEntryRangeNum(EntryIdx);
+
+				RangeStartsAdded.Reset();
+				RangeLengthsAdded.Reset();
+				for (int32 RangeIdx = 0; RangeIdx < RangeNum; RangeIdx++)
+				{
+					const int32 RangeLength = FrameRangeSet.GetEntryRangeLength(EntryIdx, RangeIdx);
+					if (RangeLength > FrameNum)
+					{
+						RangeStartsAdded.Add(FrameRangeSet.GetEntryRangeStart(EntryIdx, RangeIdx));
+						RangeLengthsAdded.Add(RangeLength);
+					}
+				}
+
+				Out.AddEntry(Sequence, RangeStartsAdded, RangeLengthsAdded);
+			}
+
+			Out.Check();
+		}
+
 		void PadStart(FFrameRangeSet& Out, const FFrameRangeSet& FrameRangeSet, const int32 PadFrameNum)
 		{
 			Pad(Out, FrameRangeSet, PadFrameNum, 0);

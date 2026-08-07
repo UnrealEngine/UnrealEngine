@@ -9128,6 +9128,50 @@ FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::FrameAttributeEq
 	return Out;
 }
 
+FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::FrameAttributeGreaterThan(const FAnimDatabaseFrameAttribute& A, const FAnimDatabaseFrameAttribute& B)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(UAnimDatabaseFrameAttributeLibrary::FrameAttributeGreaterThan);
+
+	if (!A.IsValid() || !B.IsValid())
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeGreaterThan: Invalid FrameAttribute.");
+		return FAnimDatabaseFrameAttribute();
+	}
+
+	if (A.Type != EAnimDatabaseAttributeType::Float || B.Type != EAnimDatabaseAttributeType::Float)
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeGreaterThan: FrameAttribute Types don't match. Got {Type0} and {Type1}. Expected Float.", AttributeTypeNameInternal(A.Type), AttributeTypeNameInternal(B.Type));
+		return FAnimDatabaseFrameAttribute();
+	}
+
+	FAnimDatabaseFrameAttribute Out = MakeEmptyFrameAttribute();
+	Out.Type = EAnimDatabaseAttributeType::Bool;
+	UE::Learning::FrameAttribute::Gt(*Out.FrameAttribute, *A.FrameAttribute, *B.FrameAttribute);
+	return Out;
+}
+
+FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::FrameAttributeLessThan(const FAnimDatabaseFrameAttribute& A, const FAnimDatabaseFrameAttribute& B)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(UAnimDatabaseFrameAttributeLibrary::FrameAttributeLessThan);
+
+	if (!A.IsValid() || !B.IsValid())
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeLessThan: Invalid FrameAttribute.");
+		return FAnimDatabaseFrameAttribute();
+	}
+
+	if (A.Type != EAnimDatabaseAttributeType::Float || B.Type != EAnimDatabaseAttributeType::Float)
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeLessThan: FrameAttribute Types don't match. Got {Type0} and {Type1}. Expected Float.", AttributeTypeNameInternal(A.Type), AttributeTypeNameInternal(B.Type));
+		return FAnimDatabaseFrameAttribute();
+	}
+
+	FAnimDatabaseFrameAttribute Out = MakeEmptyFrameAttribute();
+	Out.Type = EAnimDatabaseAttributeType::Bool;
+	UE::Learning::FrameAttribute::Lt(*Out.FrameAttribute, *A.FrameAttribute, *B.FrameAttribute);
+	return Out;
+}
+
 FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::FrameAttributeGreaterThanFloat(const FAnimDatabaseFrameAttribute& FloatFrameAttribute, const float Threshold)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UAnimDatabaseFrameAttributeLibrary::FrameAttributeGreaterThanFloat);

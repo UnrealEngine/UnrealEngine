@@ -2642,6 +2642,34 @@ FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesLibrary::FrameRangesTrimEnd(con
 	return Out;
 }
 
+FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesLibrary::FrameRangesShorterThan(const FAnimDatabaseFrameRanges& A, const int32 FrameNum)
+{
+	if (!A.IsValid())
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameRangesShorterThan: Invalid FrameRanges.");
+		return FAnimDatabaseFrameRanges();
+	}
+
+	FAnimDatabaseFrameRanges Out = MakeEmptyFrameRanges();
+	UE::Learning::FrameRangeSet::ShorterThan(*Out.FrameRangeSet, *A.FrameRangeSet, FrameNum);
+	Out.FrameRangeSet->Check();
+	return Out;
+}
+
+FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesLibrary::FrameRangesLongerThan(const FAnimDatabaseFrameRanges& A, const int32 FrameNum)
+{
+	if (!A.IsValid())
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameRangesLongerThan: Invalid FrameRanges.");
+		return FAnimDatabaseFrameRanges();
+	}
+
+	FAnimDatabaseFrameRanges Out = MakeEmptyFrameRanges();
+	UE::Learning::FrameRangeSet::LongerThan(*Out.FrameRangeSet, *A.FrameRangeSet, FrameNum);
+	Out.FrameRangeSet->Check();
+	return Out;
+}
+
 FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesLibrary::FrameRangesPad(const FAnimDatabaseFrameRanges& A, const int32 PadStartFrames, const int32 PadEndFrames)
 {
 	if (!A.IsValid())
@@ -3584,6 +3612,16 @@ FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesFunction_IntersectsFrames::Make
 FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesFunction_Trim::MakeFrameRanges_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const
 {
 	return UAnimDatabaseFrameRangesLibrary::FrameRangesTrim(UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromFunction(Database, FrameRanges, Function), TrimStart, TrimEnd);
+}
+
+FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesFunction_ShorterThan::MakeFrameRanges_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const
+{
+	return UAnimDatabaseFrameRangesLibrary::FrameRangesShorterThan(UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromFunction(Database, FrameRanges, Function), FrameNum);
+}
+
+FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesFunction_LongerThan::MakeFrameRanges_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const
+{
+	return UAnimDatabaseFrameRangesLibrary::FrameRangesLongerThan(UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromFunction(Database, FrameRanges, Function), FrameNum);
 }
 
 FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesFunction_Pad::MakeFrameRanges_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const
