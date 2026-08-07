@@ -2320,7 +2320,7 @@ SIZE_T FControlRigSceneProxy::GetTypeHash() const
 
 void FControlRigSceneProxy::GetDynamicMeshElements(const TArray<const FSceneView*>& Views, const FSceneViewFamily& ViewFamily, uint32 VisibilityMap, FMeshElementCollector& Collector) const
 {
-	if (ControlRigComponent->ControlRig == nullptr)
+	if (!IsValid(ControlRigComponent->ControlRig) || !IsValid(ControlRigComponent->ControlRig->GetHierarchy()))
 	{
 		return;
 	}
