@@ -406,7 +406,7 @@ nginx:
     successThreshold: 1
     failureThreshold: 5
   startupProbe:
-    enabled: false
+    enabled: true
     initialDelaySeconds: 5
     periodSeconds: 10
     timeoutSeconds: 5
