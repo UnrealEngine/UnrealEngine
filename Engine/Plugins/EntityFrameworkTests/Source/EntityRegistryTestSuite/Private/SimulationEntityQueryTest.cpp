@@ -299,6 +299,97 @@ namespace FSimulationEntityQueryTest
 			});
 		});
 
+		// The component-type index in UEntityContainer registers an entity under every class in a
+		// component's chain, so entities share bucket entries for common base types. These cover the
+		// eviction side of that: removing one component must not drop the owning entity from buckets
+		// that its other live components still satisfy.
+		Describe("SimulationEntity_FindComponents_AfterComponentRemoval", [this]()
+		{
+			It("Finds a subclass component when queried by its base type", [this]()
+			{
+				verse::entity_registry_derived_test_component* Derived = FEntityAutomationAccess::CreateComponent<verse::entity_registry_derived_test_component>(AA);
+				ENTITY_TEST_NOT_NULL(TEXT("Failed to create the derived component"), Derived);
+
+				const TArray<TNonNullPtr<verse::component>> Found = verse::SceneGraph::operator_U_2eFindDescendantComponents_U(SimulationEntity, verse::entity_registry_base_test_component::StaticClass());
+				const TSet<TNonNullPtr<verse::component>> FoundSet(Found);
+
+				ENTITY_TEST_TRUE(TEXT("A component queried by its base type was not found through the registry"),
+					FoundSet.Contains(TNonNullPtr<verse::component>(Derived)));
+			});
+
+			It("Stops returning an entity's components once it leaves the scene", [this]()
+			{
+				verse::entity_registry_test_component* Component = FEntityAutomationAccess::CreateComponent<verse::entity_registry_test_component>(AAA);
+				ENTITY_TEST_NOT_NULL(TEXT("Failed to create the component"), Component);
+
+				// Precondition: the component is reachable while the entity is in the scene, so a hit after
+				// removal below is a leaked registration rather than a component that was never registered.
+				{
+					const TArray<TNonNullPtr<verse::component>> FoundBefore = verse::SceneGraph::operator_U_2eFindDescendantComponents_U(SimulationEntity, verse::component::StaticClass());
+					const TSet<TNonNullPtr<verse::component>> FoundBeforeSet(FoundBefore);
+					ENTITY_TEST_TRUE(TEXT("Expecting the component to be found while its entity is in the scene"),
+						FoundBeforeSet.Contains(TNonNullPtr<verse::component>(Component)));
+				}
+
+				AAA->RemoveFromParent();
+
+				const TArray<TNonNullPtr<verse::component>> Found = verse::SceneGraph::operator_U_2eFindDescendantComponents_U(SimulationEntity, verse::component::StaticClass());
+				const TSet<TNonNullPtr<verse::component>> FoundSet(Found);
+
+				ENTITY_TEST_FALSE(TEXT("An entity that left the scene is still registered for its component types"),
+					FoundSet.Contains(TNonNullPtr<verse::component>(Component)));
+			});
+
+			It("Finds an entity's remaining components after another component is removed", [this]()
+			{
+				verse::entity_registry_test_component* Removed = FEntityAutomationAccess::CreateComponent<verse::entity_registry_test_component>(AA);
+				verse::entity_registry_other_test_component* Kept = FEntityAutomationAccess::CreateComponent<verse::entity_registry_other_test_component>(AA);
+				ENTITY_TEST_NOT_NULL(TEXT("Failed to create the component to be removed"), Removed);
+				ENTITY_TEST_NOT_NULL(TEXT("Failed to create the component to be kept"), Kept);
+
+				ENTITY_TEST_TRUE(TEXT("Failed to remove the component"), FEntityAutomationAccess::RemoveComponent(AA, Removed));
+
+				// Precondition: the kept component is still on the entity, so a miss below is an index defect
+				// rather than a broken setup.
+				ENTITY_TEST_EQUAL(TEXT("Expecting the kept component to still be on the entity"),
+					static_cast<verse::component*>(AA->GetComponentByType<verse::entity_registry_other_test_component>()),
+					static_cast<verse::component*>(Kept));
+
+				const TArray<TNonNullPtr<verse::component>> Found = verse::SceneGraph::operator_U_2eFindDescendantComponents_U(SimulationEntity, verse::component::StaticClass());
+				const TSet<TNonNullPtr<verse::component>> FoundSet(Found);
+
+				ENTITY_TEST_TRUE(TEXT("Removing one component hid the entity's remaining components from the registry"),
+					FoundSet.Contains(TNonNullPtr<verse::component>(Kept)));
+			});
+
+			It("Finds a replacement subclass component when the replaced base component removal was queued", [this]()
+			{
+				ENTITY_TEST_NOT_NULL(TEXT("Failed to create the base component"),
+					FEntityAutomationAccess::CreateComponent<verse::entity_registry_base_test_component>(AA));
+
+				// Adding this component performs the replace from inside its own AddedToScene notification,
+				// mirroring the archetype mutator: the base removal is queued while the subclass addition
+				// notifies immediately, so the subclass registers before the base unregisters.
+				ENTITY_TEST_NOT_NULL(TEXT("Failed to create the replacing component"),
+					FEntityAutomationAccess::CreateComponent<verse::entity_registry_replacing_test_component>(AA));
+
+				verse::entity_registry_derived_test_component* Derived = AA->GetComponentByType<verse::entity_registry_derived_test_component>();
+				ENTITY_TEST_NOT_NULL(TEXT("The replace did not leave a derived component on the entity"), Derived);
+
+				// Precondition: the derived component is the entity's only base-typed component, so a miss
+				// below is an index defect rather than a broken replace.
+				ENTITY_TEST_EQUAL(TEXT("Expecting the derived component to be the entity's only base-typed component"),
+					static_cast<verse::component*>(AA->GetComponentByType<verse::entity_registry_base_test_component>()),
+					static_cast<verse::component*>(Derived));
+
+				const TArray<TNonNullPtr<verse::component>> Found = verse::SceneGraph::operator_U_2eFindDescendantComponents_U(SimulationEntity, verse::entity_registry_base_test_component::StaticClass());
+				const TSet<TNonNullPtr<verse::component>> FoundSet(Found);
+
+				ENTITY_TEST_TRUE(TEXT("The registry did not find the replacement subclass component queried by its base type"),
+					FoundSet.Contains(TNonNullPtr<verse::component>(Derived)));
+			});
+		});
+
 		Describe("OtherSimulationEntity_FindEntities", [this]()
 		{
 			It("Finds all entities", [this]()

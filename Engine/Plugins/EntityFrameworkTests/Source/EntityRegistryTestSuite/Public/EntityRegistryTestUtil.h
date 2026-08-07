@@ -11,6 +11,9 @@
 #include "EntityRegistryTestSuite.entity_registry_test_component.gen.h"
 #include "EntityRegistryTestSuite.entity_registry_other_test_component.gen.h"
 #include "EntityRegistryTestSuite.entity_registry_unused_test_component.gen.h"
+#include "EntityRegistryTestSuite.entity_registry_base_test_component.gen.h"
+#include "EntityRegistryTestSuite.entity_registry_derived_test_component.gen.h"
+#include "EntityRegistryTestSuite.entity_registry_replacing_test_component.gen.h"
 
 
 namespace verse 
@@ -39,6 +42,29 @@ class entity_registry_other_test_component : public component
 class entity_registry_unused_test_component : public component
 {
 	ENTITY_REGISTRY_UNUSED_TEST_COMPONENT_DEF()
+};
+
+class entity_registry_base_test_component : public component
+{
+	ENTITY_REGISTRY_BASE_TEST_COMPONENT_DEF()
+};
+
+class entity_registry_derived_test_component : public entity_registry_base_test_component
+{
+	ENTITY_REGISTRY_DERIVED_TEST_COMPONENT_DEF()
+};
+
+class entity_registry_replacing_test_component : public component
+{
+	ENTITY_REGISTRY_REPLACING_TEST_COMPONENT_DEF()
+
+public:
+	/**
+	 * Removes entity_registry_base_test_component from the owning entity and adds
+	 * entity_registry_derived_test_component in its place. Runs while the owning entity is mid-operation,
+	 * so the removal is queued and the addition notifies immediately - the ordering UE-386696 depends on.
+	 */
+	virtual void OnAddedToSceneInternal() override;
 };
 
 } // namespace verse 

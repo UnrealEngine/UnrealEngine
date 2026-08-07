@@ -5,6 +5,7 @@
 #include "Entity.h"
 #include "EntityContainer.h"
 #include "EntityQueryIterator.h"
+#include "EntityRegistryLogging.h"
 #include "EntityRegistryUtil.h"
 #include "UObject/UObjectGlobals.h"
 
@@ -130,7 +131,16 @@ TArray<TNonNullPtr<component>> entity_registry_component::FindComponents(TNonNul
 	{
 		for (entity* E : FoundEntities)
 		{
-			Results.Emplace(E->GetComponentByType(ComponentType));
+			if (component* Component = E->GetComponentByType(ComponentType))
+			{
+				Results.Emplace(Component);
+			}
+			else
+			{
+				// Results is handed to Verse as a collection of non-null components, so skip rather than
+				// emplace the null. Reaching this means the container disagrees with the entity itself.
+				ENTITYREGISTRY_LOG(Warning, TEXT("Entity %s is registered for component type %s but has no component of that type."), *E->GetName(), *ComponentType->GetName());
+			}
 		}
 	}
 

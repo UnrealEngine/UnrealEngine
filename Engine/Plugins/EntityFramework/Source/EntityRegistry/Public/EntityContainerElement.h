@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "Containers/Set.h"
+#include "Containers/Map.h"
 #include "Templates/NonNullPointer.h" // IWYU pragma: keep
 
 class FEntityContainerElement;
@@ -19,7 +19,13 @@ private:
 	int64 ChangeCount = 0;
 };
 
-using FEntityContainerElementEntities = TSet<TNonNullPtr<verse::entity>>;
+/**
+ * An entity is registered here once per component whose class chain includes this element's type, so the
+ * same entity is counted several times for shared base types (every component contributes to the
+ * verse::component bucket). The count is what makes removal safe: dropping one component must not evict an
+ * entity that its other live components still keep in this bucket.
+ */
+using FEntityContainerElementEntities = TMap<TNonNullPtr<verse::entity>, int32>;
 
 class FEntityContainerElement
 {

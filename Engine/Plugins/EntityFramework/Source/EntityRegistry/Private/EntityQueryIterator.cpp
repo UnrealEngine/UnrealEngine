@@ -31,7 +31,7 @@ TOptional<TNonNullPtr<verse::entity>> verse::entity_query_iterator::NextValue()
 			Source = nullptr;
 			return {};
 		}
-		TNonNullPtr<verse::entity> ReturnValue = *It;
+		TNonNullPtr<verse::entity> ReturnValue = It.Key();
 		++It;
 		return { ReturnValue };
 	}

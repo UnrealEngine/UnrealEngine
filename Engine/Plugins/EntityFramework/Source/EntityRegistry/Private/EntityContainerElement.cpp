@@ -3,22 +3,38 @@
 #include "EntityContainerElement.h"
 #include "Entity.h" // IWYU pragma: keep
 #include "EntityQueryIterator.h"
+#include "EntityRegistryLogging.h"
 #include "Misc/DateTime.h"
 
 FEntityContainerElement::~FEntityContainerElement() = default;
 
 void FEntityContainerElement::AddEntity(TNotNull<verse::entity*> Entity)
 {
-	Entities.Add(Entity);
-
-	UpdateWatermark();
+	// Only a transition into the element changes what iterators would produce, so repeat registrations
+	// leave existing iterators valid.
+	if (++Entities.FindOrAdd(Entity, 0) == 1)
+	{
+		UpdateWatermark();
+	}
 }
 
 void FEntityContainerElement::RemoveEntity(TNotNull<verse::entity*> Entity)
 {
-	UpdateWatermark();
-	
-	Entities.Remove(Entity);
+	int32* ReferenceCount = Entities.Find(Entity);
+	if (ReferenceCount == nullptr)
+	{
+		// Reachable when a component is unregistered from a container that never registered it, for
+		// instance when its entity was reparented across a registry boundary between the two calls.
+		ENTITYREGISTRY_LOG(Verbose, TEXT("Entity %s was not registered in this element, nothing to remove."), *Entity->GetName());
+		return;
+	}
+
+	if (--(*ReferenceCount) <= 0)
+	{
+		UpdateWatermark();
+
+		Entities.Remove(Entity);
+	}
 }
 
 bool FEntityContainerElement::IsEmpty() const
@@ -53,12 +69,14 @@ bool FEntityContainerElement::IsIteratorValid(const verse::entity_query_iterator
 
 FEntityContainerElementEntities::TConstIterator FEntityContainerElement::CreateIterator() const
 {
-	return FEntityContainerElementEntities::TConstIterator(Entities);
+	return Entities.CreateConstIterator();
 }
 
 TArray<TNonNullPtr<verse::entity>> FEntityContainerElement::GetEntitiesCopy() const
 {
-	return Entities.Array();
+	TArray<TNonNullPtr<verse::entity>> EntitiesCopy;
+	Entities.GenerateKeyArray(EntitiesCopy);
+	return EntitiesCopy;
 }
 
 void FEntityContainerElement::UpdateWatermark()
