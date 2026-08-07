@@ -50,4 +50,10 @@ namespace UE::MTF
 		TFunction<void(TMap<FModularTestUnresolvedPluginRef, TSharedRef<IModularTestResolvedPluginHandle>>)> OnComplete,
 		TFunction<bool()> IsCancelled = {},
 		const TCHAR* InLogContextPrefix = TEXT("[ModularTestRunner.Worker]"));
+
+	MODULARTESTFRAMEWORK_API void UnmountTestCompanions(
+		const TArray<TSharedRef<IModularTestResolvedPluginHandle>>& PluginsToUnload,
+		TFunction<void(TArray<FString>, TArray<FModularTestUnloadPluginResult>)> OnComplete,
+		TFunction<bool()> IsCancelled = {},
+		const TCHAR* InLogContextPrefix = TEXT("[ModularTestRunner.Worker]"));
 }

@@ -307,7 +307,7 @@ namespace UE::MTF
 				{
 					if (!Result.HandleOrError.HasValue())
 					{
-						UE_LOGF(LogModularTest, Error, "%ls Resolver returned error for '%ls': %ls", *LogPrefix, *Result.UnresolvedName.ToString(), *Result.HandleOrError.GetError().ToString());
+						UE_LOGF(LogModularTest, Error, "%ls Resolver returned an error for '%ls': %ls", *LogPrefix, *Result.UnresolvedName.ToString(), *Result.HandleOrError.GetError().ToString());
 						continue;
 					}
 
@@ -354,4 +354,158 @@ namespace UE::MTF
 			},
 			MoveTemp(IsCancelled));
 	}
-}
+
+	namespace Private
+	{
+		struct FUnmountTestCompanionsState
+		{
+			TArray<TTuple<TSharedRef<IModularTestResolver>, TArray<TSharedRef<IModularTestResolvedPluginHandle>>>> PluginsToUnloadPerResolver;
+			TArray<FModularTestUnloadPluginResult> AllResults;
+			TFunction<void(TArray<FModularTestUnloadPluginResult>)> OnComplete;
+			TFunction<bool()> IsCancelled;
+			TUniquePtr<FAsyncTaskNotification> Notification;
+			int32 CurrentIndex = 0;
+			int32 NumPending = 0;
+		};
+
+		void AdvanceUnmountTestCompanions(TSharedRef<FUnmountTestCompanionsState> State)
+		{
+			if (State->IsCancelled && State->IsCancelled())
+			{
+				if (State->Notification)
+				{
+					State->Notification->SetProgressText(NSLOCTEXT("ModularTestFramework", "UnmountTestCompanions.Canceled", "Canceled"));
+					State->Notification->SetComplete(false);
+				}
+				State->OnComplete(MoveTemp(State->AllResults));
+				return;
+			}
+
+			if (State->CurrentIndex >= State->PluginsToUnloadPerResolver.Num())
+			{
+				if (State->Notification)
+				{
+					State->Notification->SetProgressText(FText::Format(NSLOCTEXT("ModularTestFramework", "UnmountTestCompanions.Complete", "{0} {0}|plural(one=module,other=modules) unloaded"), State->AllResults.Num()));
+					State->Notification->SetComplete(true);
+				}
+				State->OnComplete(MoveTemp(State->AllResults));
+				return;
+			}
+
+			if (State->Notification)
+			{
+				State->Notification->SetProgressText(FText::Format(NSLOCTEXT("ModularTestFramework", "UnmountTestCompanions.PendingModules", "{0} {0}|plural(one=module,other=modules) unloaded, {1} pending..."), State->AllResults.Num(), State->NumPending));
+			}
+
+			const TTuple<TSharedRef<IModularTestResolver>, TArray<TSharedRef<IModularTestResolvedPluginHandle>>>& PluginsToUnloadForResolver = State->PluginsToUnloadPerResolver[State->CurrentIndex];
+			PluginsToUnloadForResolver.Key->UnloadPlugins(PluginsToUnloadForResolver.Value,
+				[State](TArray<FModularTestUnloadPluginResult> Results) mutable
+				{
+					State->AllResults.Append(MoveTemp(Results));
+					State->NumPending -= State->PluginsToUnloadPerResolver[State->CurrentIndex].Value.Num();
+					State->CurrentIndex++;
+					AdvanceUnmountTestCompanions(State);
+				});
+		}
+	} // namespace Private
+
+	void UnmountTestCompanions(
+		const TArray<TSharedRef<IModularTestResolvedPluginHandle>>& PluginsToUnload,
+		TFunction<void(TArray<FString>, TArray<FModularTestUnloadPluginResult>)> OnComplete,
+		TFunction<bool()> IsCancelled,
+		const TCHAR* InLogContextPrefix)
+	{
+		if (PluginsToUnload.IsEmpty())
+		{
+			OnComplete({}, {});
+			return;
+		}
+
+		// Batch the plugins to unload by their resolvers
+		// Note: This isn't strictly needed as they'd ignore unsolicited inputs, but it saves passing data to a resolver that we know it cannot handle
+		TMap<TSharedRef<IModularTestResolver>, TArray<TSharedRef<IModularTestResolvedPluginHandle>>> PluginsToUnloadPerResolver;
+		TArray<FModularTestUnloadPluginResult> LocalResults;
+		for (const TSharedRef<IModularTestResolvedPluginHandle>& PluginToUnload : PluginsToUnload)
+		{
+			if (TSharedPtr<IModularTestResolver> Resolver = PluginToUnload->GetResolver())
+			{
+				PluginsToUnloadPerResolver.FindOrAdd(Resolver.ToSharedRef()).Add(PluginToUnload);
+			}
+			else
+			{
+				UE_LOGF(LogModularTest, Error, "%ls Failed to unload TestCompanion '%ls' as its resolver has become invalid.", InLogContextPrefix, *PluginToUnload->GetResolvedName());
+				LocalResults.Add({ PluginToUnload, MakeError(NSLOCTEXT("ModularTestFramework", "UnmountTestCompanions.Error.NullResolver", "The resolver has become invalid.")) });
+			}
+		}
+
+		// Sort the resolvers by priority, so that we query the highest-priority resolvers first
+		PluginsToUnloadPerResolver.KeySort([](const TSharedRef<IModularTestResolver>& One, const TSharedRef<IModularTestResolver>& Two) { return One->GetPriority() > Two->GetPriority(); });
+
+		// Build the async processing state and start the process
+		TSharedRef<Private::FUnmountTestCompanionsState> State = MakeShared<Private::FUnmountTestCompanionsState>();
+		State->IsCancelled = MoveTemp(IsCancelled);
+
+		State->PluginsToUnloadPerResolver.Reserve(PluginsToUnloadPerResolver.Num());
+		for (TTuple<TSharedRef<IModularTestResolver>, TArray<TSharedRef<IModularTestResolvedPluginHandle>>> PluginsToUnloadPerResolverPair : PluginsToUnloadPerResolver)
+		{
+			State->NumPending += PluginsToUnloadPerResolverPair.Value.Num();
+			State->PluginsToUnloadPerResolver.Emplace(MoveTemp(PluginsToUnloadPerResolverPair.Key), MoveTemp(PluginsToUnloadPerResolverPair.Value));
+		}
+
+		State->OnComplete =
+			[RequestedPlugins = PluginsToUnload, LogPrefix = FString(InLogContextPrefix), LocalResults = MoveTemp(LocalResults), OnComplete = MoveTemp(OnComplete)](TArray<FModularTestUnloadPluginResult> UnloadResults) mutable
+			{
+				IPluginManager& PM = IPluginManager::Get();
+				TArray<FString> UnloadedPluginNames;
+
+				for (FModularTestUnloadPluginResult& Result : UnloadResults)
+				{
+					if (!Result.UnloadedNameOrError.HasValue())
+					{
+						UE_LOGF(LogModularTest, Error, "%ls Resolver returned an error while unloading plugin '%ls': %ls", *LogPrefix, *Result.Handle->GetResolvedName(), *Result.UnloadedNameOrError.GetError().ToString());
+						continue;
+					}
+
+					const FString& UnloadedPluginName = Result.UnloadedNameOrError.GetValue();
+
+					if (TSharedPtr<IPlugin> Plugin = PM.FindPlugin(UnloadedPluginName);
+						Plugin && Plugin->IsMounted())
+					{
+						UE_LOGF(LogModularTest, Error, "%ls Resolver claimed unload success for '%ls' but plugin is still mounted.", *LogPrefix, *UnloadedPluginName);
+						Result.UnloadedNameOrError = MakeError(NSLOCTEXT("ModularTestFramework", "UnmountTestCompanions.Error.StillMounted", "A resolver claimed it had unloaded this plugin, but it is still mounted."));
+						continue;
+					}
+
+					UE_LOGF(LogModularTest, Display, "%ls Successfully unloaded TestCompanion '%ls'.", *LogPrefix, *UnloadedPluginName);
+					UnloadedPluginNames.Add(UnloadedPluginName);
+				}
+
+				// Append any results from null resolvers
+				UnloadResults.Append(MoveTemp(LocalResults));
+
+				// Log companions that no resolver could handle
+				for (const TSharedRef<IModularTestResolvedPluginHandle>& PluginHandle : RequestedPlugins)
+				{
+					const bool bWasResolved = UnloadResults.ContainsByPredicate([&PluginHandle](const FModularTestUnloadPluginResult& R) { return R.Handle == PluginHandle; });
+					if (bWasResolved)
+					{
+						continue;
+					}
+
+					UE_LOGF(LogModularTest, Error, "%ls Failed to unload TestCompanion '%ls' as no resolver accepted it. A resolver is likely missing its UnloadPlugins override.", *LogPrefix, *PluginHandle->GetResolvedName());
+					UnloadResults.Add({ PluginHandle, MakeError(NSLOCTEXT("ModularTestFramework", "UnmountTestCompanions.Error.NoResolverAccepted", "No resolver accepted this plugin. A resolver is likely missing its UnloadPlugins override.")) });
+				}
+
+				OnComplete(MoveTemp(UnloadedPluginNames), MoveTemp(UnloadResults));
+			};
+
+		{
+			FAsyncTaskNotificationConfig NotificationConfig;
+			NotificationConfig.TitleText = NSLOCTEXT("ModularTestFramework", "UnmountTestCompanions.Title", "Unloading Test Plugins");
+			NotificationConfig.bKeepOpenOnFailure = true;
+			State->Notification = MakeUnique<FAsyncTaskNotification>(NotificationConfig);
+		}
+
+		Private::AdvanceUnmountTestCompanions(State);
+	}
+} // namespace UE::MTF

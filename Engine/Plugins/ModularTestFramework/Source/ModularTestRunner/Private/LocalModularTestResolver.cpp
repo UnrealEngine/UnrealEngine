@@ -339,4 +339,48 @@ void FLocalModularTestResolver::ResolvePlugins(TConstArrayView<FModularTestUnres
 	LocalModularTestResolver::DeliverOrDefer(MoveTemp(Results), MoveTemp(OnComplete));
 }
 
+void FLocalModularTestResolver::UnloadPlugins(TConstArrayView<TSharedRef<IModularTestResolvedPluginHandle>> PluginsToUnload, TFunction<void(TArray<FModularTestUnloadPluginResult>)> OnComplete)
+{
+	if (PluginsToUnload.IsEmpty())
+	{
+		LocalModularTestResolver::DeliverOrDefer<FModularTestUnloadPluginResult>({}, MoveTemp(OnComplete));
+		return;
+	}
+
+	IPluginManager& PM = IPluginManager::Get();
+
+	TArray<FModularTestUnloadPluginResult> Results;
+	Results.Reserve(PluginsToUnload.Num());
+
+	for (const TSharedRef<IModularTestResolvedPluginHandle>& PluginToUnload : PluginsToUnload)
+	{
+		if (PluginToUnload->GetResolver().Get() != this)
+		{
+			continue;
+		}
+
+		const FString& ResolvedName = PluginToUnload->GetResolvedName();
+
+		if (TSharedPtr<IPlugin> Plugin = PM.FindPlugin(ResolvedName);
+			!Plugin || !Plugin->IsMounted())
+		{
+			// If we get here then the plugin was already unloaded or removed, so just mark the unload as a success
+			Results.Add({ PluginToUnload, MakeValue(PluginToUnload->GetResolvedName()) });
+			continue;
+		}
+
+		FText FailReason;
+		if (PM.UnmountExplicitlyLoadedPlugin(ResolvedName, &FailReason, /*bAllowUnloadCode=*/false))
+		{
+			Results.Add({ PluginToUnload, MakeValue(ResolvedName) });
+		}
+		else
+		{
+			Results.Add({ PluginToUnload, MakeError(MoveTemp(FailReason)) });
+		}
+	}
+
+	LocalModularTestResolver::DeliverOrDefer(MoveTemp(Results), MoveTemp(OnComplete));
+}
+
 #endif // WITH_MODULAR_TEST_RUNNER

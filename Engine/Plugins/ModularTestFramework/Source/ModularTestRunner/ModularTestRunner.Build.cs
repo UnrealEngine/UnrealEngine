@@ -24,6 +24,7 @@ public class ModularTestRunner : ModuleRules
 
 			PrivateDependencyModuleNames.AddRange(new string[]
 			{
+				"GameFeatures",
 				"Json",
 				"JsonUtilities",
 				"Projects",

@@ -217,7 +217,7 @@ void USelfTest_UnmountPlanContract_Spec::Define()
 			TEST_ASSERT_TRUE(TEXT("Remaining is P1"), Plan.RemainingUnion.Contains(FModularTestUnresolvedPluginRef(TEXT("P1"))));
 
 			TEST_REQUIRE_EQUAL_INT(TEXT("One attribution entry"), Plan.ParentResultIndicesByCompanion.Num(), 1);
-			const TArray<int32>* OwnerIndices = Plan.ParentResultIndicesByCompanion.Find(TEXT("C2"));
+			const TArray<int32>* OwnerIndices = Plan.ParentResultIndicesByCompanion.Find(FModularTestUnresolvedPluginRef(TEXT("C2")));
 			TEST_REQUIRE_TRUE(TEXT("C2 attribution present"), OwnerIndices != nullptr);
 			TEST_REQUIRE_EQUAL_INT(TEXT("One owner"), OwnerIndices->Num(), 1);
 			TEST_ASSERT_EQUAL_INT(TEXT("Attributed to P2's result"), (*OwnerIndices)[0], 1);

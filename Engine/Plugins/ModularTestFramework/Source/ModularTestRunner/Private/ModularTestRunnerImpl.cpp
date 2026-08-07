@@ -24,6 +24,7 @@
 #include "IModularTestResolver.h"
 #include "IModularTestDiscoveryProvider.h"
 #include "Engine/Engine.h"
+#include "GameFeaturesSubsystem.h"
 #include "Interfaces/IPluginManager.h"
 #include "ModuleDescriptor.h"
 #include "Modules/ModuleManager.h"
@@ -896,15 +897,20 @@ FModularTestUnmountPlan FModularTestRunner::ComputeUnmountPlan(const TArray<FMod
 	{
 		const FModularTestUnmountPluginFacts Facts = GetCompanionFacts(Companion);
 
-		if (Facts.bKnown && Facts.bCanContainVerse)
+		if (!Facts.bKnown)
+		{
+			continue;
+		}
+
+		if (Facts.bCanContainVerse && !Facts.bIsGameFeature)
 		{
 			ViolationsByCompanion.Add(Companion, FString::Printf(TEXT("Companion '%s' contains Verse (unmount refused)"), *Companion.ToString()));
 		}
-		else if (Facts.bKnown && !Facts.NonReloadableModule.IsEmpty())
+		else if (!Facts.NonReloadableModule.IsEmpty())
 		{
 			ViolationsByCompanion.Add(Companion, FString::Printf(TEXT("Companion '%s' module '%s' does not support unloading"), *Companion.ToString(), *Facts.NonReloadableModule));
 		}
-		else if (Facts.bKnown && !Facts.bExplicitlyLoaded)
+		else if (!Facts.bExplicitlyLoaded)
 		{
 			ViolationsByCompanion.Add(Companion, FString::Printf(TEXT("Companion '%s' is not ExplicitlyLoaded"), *Companion.ToString()));
 		}
@@ -960,7 +966,7 @@ FModularTestUnmountPlan FModularTestRunner::ComputeUnmountPlan(const TArray<FMod
 		{
 			if (Plan.DroppableCompanions.Contains(Companion))
 			{
-				Plan.ParentResultIndicesByCompanion.FindOrAdd(Companion.ToString()).Add(MatchedResultIndices[MatchIndex]);
+				Plan.ParentResultIndicesByCompanion.FindOrAdd(Companion).Add(MatchedResultIndices[MatchIndex]);
 			}
 		}
 	}
@@ -1165,12 +1171,6 @@ void FModularTestRunner::UnmountPlugins(TArray<FModularTestUnresolvedPluginRef> 
 
 	const TMap<FModularTestUnresolvedPluginRef, TSharedRef<IModularTestResolvedPluginHandle>> ActiveHandles = UE::MTF::GetActiveTestCompanionPluginHandles();
 
-	TArray<FModularTestUnresolvedPluginRef> ActiveCompanionRefs;
-	ActiveHandles.GetKeys(ActiveCompanionRefs);
-
-	FModularTestConfigRegistry::Get().EnsureBuilt();
-	const TMap<FString, FModularTestConfig> ConfigsByParent = FModularTestConfigRegistry::Get().AllByParent();
-
 	auto GatherCompanionFacts = [&ActiveHandles](const FModularTestUnresolvedPluginRef& CompanionRef)
 	{
 		FModularTestUnmountPluginFacts Facts;
@@ -1190,6 +1190,10 @@ void FModularTestRunner::UnmountPlugins(TArray<FModularTestUnresolvedPluginRef> 
 		Facts.bKnown = true;
 		Facts.bExplicitlyLoaded = Plugin->GetDescriptor().bExplicitlyLoaded;
 		Facts.bCanContainVerse = Plugin->CanContainVerse();
+		{
+			FString UnusedPluginUrl;
+			Facts.bIsGameFeature = UGameFeaturesSubsystem::Get().GetPluginURLByName(Plugin->GetName(), UnusedPluginUrl);
+		}
 
 		FModuleManager& ModuleManager = FModuleManager::Get();
 		for (const FModuleDescriptor& Module : Plugin->GetDescriptor().Modules)
@@ -1205,16 +1209,23 @@ void FModularTestRunner::UnmountPlugins(TArray<FModularTestUnresolvedPluginRef> 
 		return Facts;
 	};
 
-	FModularTestUnmountPlan Plan = ComputeUnmountPlan(ParentRefs, UE::MTF::Private::GRegisteredParentRecords, ConfigsByParent, ActiveCompanionRefs, GatherCompanionFacts);
+	FModularTestUnmountPlan Plan;
+	{
+		TArray<FModularTestUnresolvedPluginRef> ActiveCompanionRefs;
+		ActiveHandles.GetKeys(ActiveCompanionRefs);
+
+		FModularTestConfigRegistry::Get().EnsureBuilt();
+		Plan = ComputeUnmountPlan(ParentRefs, UE::MTF::Private::GRegisteredParentRecords, FModularTestConfigRegistry::Get().AllByParent(), ActiveCompanionRefs, GatherCompanionFacts);
+	}
 
 	// Retain the droppable companions' handles: both re-register and teardown destroy the active map's refs
 	// before the unmount below runs, and an early release may unpin installed content under a mounted plugin.
-	TMap<FString, TSharedRef<IModularTestResolvedPluginHandle>> RetainedHandles;
+	TMap<FModularTestUnresolvedPluginRef, TSharedRef<IModularTestResolvedPluginHandle>> RetainedHandles;
 	for (const FModularTestUnresolvedPluginRef& Companion : Plan.DroppableCompanions)
 	{
 		if (const TSharedRef<IModularTestResolvedPluginHandle>* Handle = ActiveHandles.Find(Companion))
 		{
-			RetainedHandles.Add(Companion.ToString(), *Handle);
+			RetainedHandles.Add(Companion, *Handle);
 		}
 	}
 
@@ -1222,47 +1233,53 @@ void FModularTestRunner::UnmountPlugins(TArray<FModularTestUnresolvedPluginRef> 
 
 	auto UnmountDroppedAndReport = [SharedPlan, RetainedHandles = MoveTemp(RetainedHandles), OnComplete = MoveTemp(OnComplete)](TArray<FString> RegisteredParents) mutable
 	{
-		IPluginManager& PluginManager = IPluginManager::Get();
-
+		TArray<TSharedRef<IModularTestResolvedPluginHandle>> CompanionsToUnmount;
+		TMap<FString, FModularTestUnresolvedPluginRef> ResolvedToUnresolvedNames;
 		for (const FModularTestUnresolvedPluginRef& Companion : SharedPlan->DroppableCompanions)
 		{
-			const TSharedRef<IModularTestResolvedPluginHandle>* Handle = RetainedHandles.Find(Companion.ToString());
-			if (!Handle)
+			if (const TSharedRef<IModularTestResolvedPluginHandle>* Handle = RetainedHandles.Find(Companion))
 			{
-				continue;
+				CompanionsToUnmount.Add(*Handle);
+				ResolvedToUnresolvedNames.Emplace((*Handle)->GetResolvedName(), Companion);
 			}
+		}
 
-			const FString ResolvedName = (*Handle)->GetResolvedName();
-
-			FText FailReason;
-			if (PluginManager.UnmountExplicitlyLoadedPlugin(ResolvedName, &FailReason, /*bAllowUnloadCode=*/false))
+		UE::MTF::UnmountTestCompanions(CompanionsToUnmount,
+			[SharedPlan, RegisteredParents = MoveTemp(RegisteredParents), RetainedHandles = MoveTemp(RetainedHandles), ResolvedToUnresolvedNames = MoveTemp(ResolvedToUnresolvedNames), OnComplete = MoveTemp(OnComplete)](TArray<FString> HandledPlugins, TArray<FModularTestUnloadPluginResult> RawUnloadResults) mutable
 			{
-				UE_LOGF(LogModularTest, Display, "[ModularTestRunner] Unmounted companion '%ls'.", *ResolvedName);
-				continue;
-			}
-
-			UE_LOGF(LogModularTest, Error, "[ModularTestRunner] Unmount failed for companion '%ls': %ls", *ResolvedName, *FailReason.ToString());
-
-			if (const TArray<int32>* OwnerIndices = SharedPlan->ParentResultIndicesByCompanion.Find(Companion.ToString()))
-			{
-				for (const int32 OwnerIndex : *OwnerIndices)
+				// Store any error information in the result data
+				// Note: Logging the error/success happened within UnmountTestCompanions
+				for (const FModularTestUnloadPluginResult& UnloadResult : RawUnloadResults)
 				{
-					SharedPlan->ParentResults[OwnerIndex].Outcome = EModularTestUnmountOutcome::UnmountFailed;
-					SharedPlan->ParentResults[OwnerIndex].Reason = FailReason.ToString();
+					if (UnloadResult.UnloadedNameOrError.HasError())
+					{
+						if (const FModularTestUnresolvedPluginRef* Companion = ResolvedToUnresolvedNames.Find(UnloadResult.Handle->GetResolvedName()))
+						{
+							if (const TArray<int32>* OwnerIndices = SharedPlan->ParentResultIndicesByCompanion.Find(*Companion))
+							{
+								for (const int32 OwnerIndex : *OwnerIndices)
+								{
+									SharedPlan->ParentResults[OwnerIndex].Outcome = EModularTestUnmountOutcome::UnmountFailed;
+									SharedPlan->ParentResults[OwnerIndex].Reason = UnloadResult.UnloadedNameOrError.GetError().ToString();
+								}
+							}
+						}
+					}
 				}
-			}
-		}
 
-		RetainedHandles.Reset();
+				RetainedHandles.Reset();
 
-		FModularTestUnmountResult Result;
-		Result.ParentResults = MoveTemp(SharedPlan->ParentResults);
-		Result.RegisteredParents = MoveTemp(RegisteredParents);
+				FModularTestUnmountResult Result;
+				Result.ParentResults = MoveTemp(SharedPlan->ParentResults);
+				Result.RegisteredParents = MoveTemp(RegisteredParents);
 
-		if (OnComplete)
-		{
-			OnComplete(MoveTemp(Result));
-		}
+				if (OnComplete)
+				{
+					OnComplete(MoveTemp(Result));
+				}
+			},
+			{},
+			TEXT("[ModularTestRunner]"));
 	};
 
 	if (SharedPlan->RemainingUnion.IsEmpty())

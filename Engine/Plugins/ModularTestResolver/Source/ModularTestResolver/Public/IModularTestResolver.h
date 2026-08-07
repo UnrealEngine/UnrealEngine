@@ -65,6 +65,15 @@ public:
 };
 using FModularTestResolvedConfigResult = TModularTestResolutionResult<IModularTestResolvedConfigHandle>;
 
+struct FModularTestUnloadPluginResult
+{
+	/** The plugin handle that was requested to be unloaded. */
+	TSharedRef<IModularTestResolvedPluginHandle> Handle;
+
+	/** The plugin name that was unloaded on success, or error information on failure. */
+	TValueOrError<FString, FText> UnloadedNameOrError;
+};
+
 /**
  * Extension point for plugin resolvers.
  *
@@ -105,12 +114,13 @@ public:
 	 * Async implementations must copy PluginsToResolve before returning, as TConstArrayView does not extend the lifetime of its source.
 	 *
 	 * @param PluginsToResolve Plugins to resolve (may be Verse paths or plugin names).
-	 * @param OnComplete Called with one handle/error per-resolved input; unhandled inputs are omitted.
+	 * @param OnComplete Called with one handle/error per-handled input; unhandled inputs are omitted.
 	 */
 	virtual void ResolvePluginTestConfigs(TConstArrayView<FModularTestUnresolvedPluginRef> PluginsToResolve, TFunction<void(TArray<FModularTestResolvedConfigResult>)> OnComplete) { OnComplete({}); }
 
 	/**
 	 * Resolve and fully load a set of plugins (identified by Verse path or plugin name).
+	 * @note If you override this function you MUST also override UnloadPlugins (even if a lower-priority resolver could handle the unload) as UnloadPlugins implementations ignore handles created by a different resolver.
 	 *
 	 * On success, GetResolvedName() on the returned handle resolves via IPluginManager::FindPlugin() and the plugin is already loaded and enabled.
 	 * Inputs that cannot be handled by this resolver should be omitted from the result array (not returned as errors) so that lower-priority resolvers get a chance to handle them.
@@ -118,9 +128,22 @@ public:
 	 * Async implementations must copy PluginsToResolve before returning, as TConstArrayView does not extend the lifetime of its source.
 	 *
 	 * @param PluginsToResolve Plugins to resolve (may be Verse paths or plugin names).
-	 * @param OnComplete Called with one handle/error per-resolved input; unhandled inputs are omitted.
+	 * @param OnComplete Called with one handle/error per-handled input; unhandled inputs are omitted.
 	 */
 	virtual void ResolvePlugins(TConstArrayView<FModularTestUnresolvedPluginRef> PluginsToResolve, TFunction<void(TArray<FModularTestResolvedPluginResult>)> OnComplete) { OnComplete({}); }
+
+	/**
+	 * Unload a set of plugins that were previously resolved by ResolvePlugins.
+	 * 
+	 * On success, the plugin will be fully unmounted and will require re-resolution to be used again. Any existing handles to it are effectively stale, but not invalidated.
+	 * Inputs that were created by a different resolver should be omitted from the result array (not returned as errors).
+	 * OnComplete is called exactly once, either synchronously before this function returns or asynchronously on the game thread.
+	 * Async implementations must copy PluginsToUnload before returning, as TConstArrayView does not extend the lifetime of its source.
+	 * 
+	 * @param PluginsToUnload Plugin handles to unload (if created by this resolver).
+	 * @param OnComplete Called with one plugin name/error per-handled input; inputs created by a different resolver are omitted.
+	 */
+	virtual void UnloadPlugins(TConstArrayView<TSharedRef<IModularTestResolvedPluginHandle>> PluginsToUnload, TFunction<void(TArray<FModularTestUnloadPluginResult>)> OnComplete) { OnComplete({}); }
 };
 
 #undef UE_API

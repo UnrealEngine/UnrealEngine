@@ -117,6 +117,11 @@ void FModularTestRunner::LoadTestCompanions(const TArray<FModularTestUnresolvedP
 			{
 				InOutResolvedNameCache.AddResolvedName(Pair.Key, Pair.Value->GetResolvedName());
 			}
+			if (LoadedCompanions.Num() > 0)
+			{
+				// We may have installed new plugins, so need to invalidate the config registry here (as IPluginManager doesn't have a hook for this)
+				FModularTestConfigRegistry::Get().Invalidate();
+			}
 			OnComplete(MoveTemp(LoadedCompanions));
 		},
 		MoveTemp(IsCancelled),

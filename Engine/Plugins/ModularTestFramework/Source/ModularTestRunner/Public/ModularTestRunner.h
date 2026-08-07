@@ -150,6 +150,7 @@ struct FModularTestUnmountPluginFacts
 	bool bKnown = false;
 	bool bExplicitlyLoaded = false;
 	bool bCanContainVerse = false;
+	bool bIsGameFeature = false;
 	FString NonReloadableModule;
 };
 
@@ -158,7 +159,7 @@ struct FModularTestUnmountPlan
 	TArray<FModularTestUnmountParentResult> ParentResults;
 	TArray<FModularTestUnresolvedPluginRef> RemainingUnion;
 	TArray<FModularTestUnresolvedPluginRef> DroppableCompanions;
-	TMap<FString, TArray<int32>> ParentResultIndicesByCompanion;
+	TMap<FModularTestUnresolvedPluginRef, TArray<int32>> ParentResultIndicesByCompanion;
 };
 
 struct FModularTestUnmountResult
