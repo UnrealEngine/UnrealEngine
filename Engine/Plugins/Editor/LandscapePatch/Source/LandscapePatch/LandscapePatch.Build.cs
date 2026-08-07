@@ -40,9 +40,13 @@ public class LandscapePatch : ModuleRules
 				"RenderCore",
 				"RHI",
 				"Projects", // IPluginManager
-				"Renderer",
 			}
 			);
+
+			if (Target.Type != TargetType.Server)
+			{
+				PrivateDependencyModuleNames.Add("Renderer");
+			}
 			
 		if (Target.bBuildEditor)
         {
