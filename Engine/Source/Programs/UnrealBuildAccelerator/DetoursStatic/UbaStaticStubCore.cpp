@@ -1731,7 +1731,7 @@ void DetourCore(char** envp)
 	++cursor; // past '+'
 	if (!ParseU64Dec(&cursor, &offset))                 { StubWrite(2, s_msgBadVal, sizeof(s_msgBadVal) - 1); return; }
 
-	// Comm shm attach via the shared FileMapping_MapFromHost (memfd path: pidfd_open + pidfd_getfd + mmap via RawSyscallDirect — see UbaFileMapping.inl).
+	// Comm shm attach via the shared FileMapping_MapFromHost (memfd path: creator's AF_UNIX fd socket via SCM_RIGHTS, then mmap — all RawSyscallDirect, see UbaFileMapping.inl).
 	u8* rptr = FileMapping_MapFromHost(FileMappingHandle::FromU64(uid), UBA_COMM_MEM_SIZE, offset, /*writable*/true, "Communication");
 	if (!rptr) { StubWrite(2, s_msgMapFail, sizeof(s_msgMapFail) - 1); return; }
 

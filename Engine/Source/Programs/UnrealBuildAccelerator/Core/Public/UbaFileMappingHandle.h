@@ -33,8 +33,9 @@ namespace uba
 	inline HANDLE AsHANDLE(FileMappingHandle h) { return (HANDLE)h.internal; }
 	#else
 	// Linux memfd handles are (creatorPid<<32)|creatorFd plus this tag, so attach-side code can pick
-	// the pidfd path per handle instead of trusting process-wide env (which can disagree with the
-	// creator's mode, e.g. stale UBA_FILE_MAPPING_MEMFD in a container image).
+	// the memfd fetch path per handle instead of trusting process-wide env (which can disagree with the
+	// creator's mode, e.g. stale UBA_FILE_MAPPING_MEMFD in a container image). Fetch is the creator's
+	// abstract AF_UNIX socket "\0uba-fm-<creatorPid>" (SCM_RIGHTS).
 	// Bit 63 is taken: SharedMemoryAllocator's external-mapping flag is added on top of ToU64().
 	inline constexpr u64 FileMappingMemfdFlag = 1ull << 62;
 	inline bool IsMemfdHandle(FileMappingHandle h) { return h.internal != ~0ull && (h.internal & FileMappingMemfdFlag) != 0; } // ~0ull = caller-owned-fd sentinel

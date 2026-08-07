@@ -84,10 +84,17 @@ static void InternalDiscard(Logger& logger, u8* mem, u64 size, const tchar* from
 		#define UBA_NR_FORK         57
 		#define UBA_NR_WAIT4        61
 		#define UBA_NR_EXIT_GROUP   231
-		#define UBA_NR_PRCTL        157
 		#define UBA_NR_MEMFD_CREATE 319
-		#define UBA_NR_PIDFD_OPEN   434
-		#define UBA_NR_PIDFD_GETFD  438
+		#define UBA_NR_GETUID       102
+		#define UBA_NR_SOCKET       41
+		#define UBA_NR_CONNECT      42
+		#define UBA_NR_BIND         49
+		#define UBA_NR_LISTEN       50
+		#define UBA_NR_ACCEPT4      288
+		#define UBA_NR_SENDMSG      46
+		#define UBA_NR_RECVMSG      47
+		#define UBA_NR_SETSOCKOPT   54
+		#define UBA_NR_GETSOCKOPT   55
 	#elif defined(__aarch64__)
 		#define UBA_NR_UNLINKAT     35
 		#define UBA_NR_FCNTL        25
@@ -99,13 +106,20 @@ static void InternalDiscard(Logger& logger, u8* mem, u64 size, const tchar* from
 		#define UBA_NR_CLONE        220
 		#define UBA_NR_WAIT4        260
 		#define UBA_NR_EXIT_GROUP   94
-		#define UBA_NR_PRCTL        167
 		#define UBA_NR_GETPID       172
 		#define UBA_NR_MUNMAP       215
 		#define UBA_NR_MMAP         222
 		#define UBA_NR_MEMFD_CREATE 279
-		#define UBA_NR_PIDFD_OPEN   434
-		#define UBA_NR_PIDFD_GETFD  438
+		#define UBA_NR_GETUID       174
+		#define UBA_NR_SOCKET       198
+		#define UBA_NR_CONNECT      203
+		#define UBA_NR_BIND         200
+		#define UBA_NR_LISTEN       201
+		#define UBA_NR_ACCEPT4      242
+		#define UBA_NR_SENDMSG      211
+		#define UBA_NR_RECVMSG      212
+		#define UBA_NR_SETSOCKOPT   208
+		#define UBA_NR_GETSOCKOPT   209
 	#else
 		#error "UbaFileMapping.inl: unsupported Linux architecture"
 	#endif
@@ -124,8 +138,83 @@ static void InternalDiscard(Logger& logger, u8* mem, u64 size, const tchar* from
 	#define UBA_O_CLOEXEC            0x80000
 	#define UBA_F_SETFD              2
 	#define UBA_FD_CLOEXEC           1
+	#define UBA_AF_UNIX              1
+	#define UBA_SOCK_STREAM          1
+	#define UBA_SOCK_CLOEXEC         0x80000
+	#define UBA_SOL_SOCKET           1
+	#define UBA_SCM_RIGHTS           1
+	#define UBA_SO_PEERCRED          17
+	#define UBA_SO_RCVTIMEO          20
+	#define UBA_SO_SNDTIMEO          21
+	#define UBA_MSG_CMSG_CLOEXEC     0x40000000
+	#define UBA_EINTR                4
+	#define UBA_EPROTO               71
 	// mmap-style return: r1 in [-4095, -1] is -errno, anything else is the mapped address.
 	inline bool UbaSyscallIsErr(long r) { return (unsigned long)r > (unsigned long)-4096L; }
+
+	// Kernel UAPI layouts, hand-rolled — no includes in this file, and the stub has no libc headers.
+	struct UbaSockaddrUn { unsigned short family; char path[108]; };
+	struct UbaIovec { void* base; unsigned long len; };
+	struct UbaMsghdr { void* name; unsigned int namelen; UbaIovec* iov; unsigned long iovlen; void* control; unsigned long controllen; unsigned int flags; };
+	struct UbaCmsghdr { unsigned long len; int level; int type; }; // fd payload follows, 8-aligned total
+
+	// The memfd fd-transfer socket: the creator listens on abstract AF_UNIX "\0uba-fm-<pid>" and hands
+	// out its mapping fds via SCM_RIGHTS. The address derives from the creatorPid baked into every
+	// memfd handle, so no env var or wire-protocol change is needed.
+	inline int FmFillFdSockAddr(UbaSockaddrUn& sa, u32 creatorPid) // returns addrlen for bind/connect
+	{
+		sa.family = UBA_AF_UNIX;
+		sa.path[0] = 0; // abstract namespace — vanishes with the creator
+		int i = 1;
+		for (const char* p = "uba-fm-"; *p;) sa.path[i++] = *p++;
+		char digits[10]; int n = 0;
+		do { digits[n++] = char('0' + creatorPid % 10); creatorPid /= 10; } while (creatorPid);
+		while (n) sa.path[i++] = digits[--n];
+		return 2 /*family*/ + i;
+	}
+
+	// Fetch the fd behind a memfd-tagged handle. Wire: 8-byte handle.internal request; reply 8-byte
+	// status (0 ok, else errno) + SCM_RIGHTS fd. Raw syscalls only (stub/wine safe). Returns fd or -errno.
+	inline long FmFetchFdViaSocket(u64 handleInternal)
+	{
+		u32 creatorPid = u32((handleInternal & ~FileMappingMemfdFlag) >> 32);
+		long res = -UBA_EINTR;
+		for (int attempt = 0; attempt < 2 && res == -UBA_EINTR; ++attempt) // one retry if a signal lands mid-exchange
+		{
+			auto rs = RawSyscallDirect(UBA_NR_SOCKET, UBA_AF_UNIX, UBA_SOCK_STREAM | UBA_SOCK_CLOEXEC, 0);
+			if (UbaSyscallIsErr(rs.r1))
+				return rs.r1;
+			int s = (int)rs.r1;
+			UbaSockaddrUn sa;
+			int saLen = FmFillFdSockAddr(sa, creatorPid);
+			res = RawSyscallDirect(UBA_NR_CONNECT, s, (long)&sa, saLen).r1;
+			if (!UbaSyscallIsErr(res))
+			{
+				u64 req = handleInternal;
+				UbaIovec iov { &req, sizeof(req) };
+				UbaMsghdr mh = {}; mh.iov = &iov; mh.iovlen = 1;
+				do { res = RawSyscallDirect(UBA_NR_SENDMSG, s, (long)&mh, 0).r1; } while (res == -UBA_EINTR);
+				if (!UbaSyscallIsErr(res))
+				{
+					u64 status = 0;
+					UbaIovec riov { &status, sizeof(status) };
+					alignas(8) char ctrl[sizeof(UbaCmsghdr) + 8] = {};
+					UbaMsghdr rmh = {}; rmh.iov = &riov; rmh.iovlen = 1; rmh.control = ctrl; rmh.controllen = sizeof(ctrl);
+					do { res = RawSyscallDirect(UBA_NR_RECVMSG, s, (long)&rmh, UBA_MSG_CMSG_CLOEXEC).r1; } while (res == -UBA_EINTR);
+					if (!UbaSyscallIsErr(res))
+					{
+						auto* cm = (const UbaCmsghdr*)ctrl;
+						if (res == sizeof(status) && status == 0 && rmh.controllen >= sizeof(UbaCmsghdr) + sizeof(int) && cm->level == UBA_SOL_SOCKET && cm->type == UBA_SCM_RIGHTS)
+							res = *(const int*)(cm + 1);
+						else
+							res = status ? -(long)status : -UBA_EPROTO;
+					}
+				}
+			}
+			RawSyscallDirect(UBA_NR_CLOSE, s, 0, 0);
+		}
+		return res;
+	}
 
 	// UBA_FILE_MAPPING_DIR => disk files under it; else /dev/shm. Once ResolveBacking has run, its choice is
 	// cached here - a getenv on every call would race ResolveBacking's setenv (environ can be reallocated
@@ -168,36 +257,136 @@ static void InternalDiscard(Logger& logger, u8* mem, u64 size, const tchar* from
 		return RawSyscallDirect(UBA_NR_CLONE, 17 /*SIGCHLD*/, 0, 0, 0, 0).r1;
 	#endif
 	}
-	// memfd works only if a child can pidfd_getfd back to us — fork a child that tries it. PR_SET_PTRACER_ANY
-	// lifts yama scope=1 (some LSMs still reject). outWhy gets the failing step+errno on false.
-	inline bool FmMemfdProbe(char* outWhy, int whyCap)
-	{
-		// Config can force memfd off (the host's detoured children can't attach memfd mappings).
-		if (const char* m = getenv("UBA_FILE_MAPPING_MEMFD"); m && *m == '0') { snprintf(outWhy, whyCap, "not allowed by config"); return false; }
+	inline int g_fmFdServerListen = -1; // creator-side SCM_RIGHTS server listen fd
 
-		RawSyscallDirect(UBA_NR_PRCTL, 0x59616d61 /*PR_SET_PTRACER*/, -1L /*PR_SET_PTRACER_ANY*/, 0, 0, 0);
+	inline void* FmFdServerThread(void*)
+	{
+		long myUid = RawSyscallDirect(UBA_NR_GETUID, 0, 0, 0).r1;
+		long myPid = RawSyscallDirect(UBA_NR_GETPID, 0, 0, 0).r1;
+		while (true)
+		{
+			auto ra = RawSyscallDirect(UBA_NR_ACCEPT4, g_fmFdServerListen, 0, 0, UBA_SOCK_CLOEXEC);
+			if (UbaSyscallIsErr(ra.r1))
+			{
+				if (-ra.r1 == UBA_EINTR)
+					continue;
+				return nullptr; // listen fd gone — process teardown
+			}
+			int c = (int)ra.r1;
+			struct { long sec; long usec; } tv { 5, 0 }; // bounded IO so a wedged client can't stall the server
+			RawSyscallDirect(UBA_NR_SETSOCKOPT, c, UBA_SOL_SOCKET, UBA_SO_RCVTIMEO, (long)&tv, sizeof(tv));
+			RawSyscallDirect(UBA_NR_SETSOCKOPT, c, UBA_SOL_SOCKET, UBA_SO_SNDTIMEO, (long)&tv, sizeof(tv));
+
+			u64 req = 0;
+			UbaIovec iov { &req, sizeof(req) };
+			UbaMsghdr mh = {}; mh.iov = &iov; mh.iovlen = 1;
+			long rr;
+			do { rr = RawSyscallDirect(UBA_NR_RECVMSG, c, (long)&mh, 0).r1; } while (rr == -UBA_EINTR);
+
+			// Only serve fds that are (a) requested by the same uid, (b) tagged as ours, (c) actually
+			// one of our memfds — never arbitrary fd numbers (sockets, files).
+			u64 status = 1; // EPERM
+			struct { int pid; unsigned uid; unsigned gid; } cred = { 0, ~0u, ~0u };
+			int credLen = sizeof(cred);
+			RawSyscallDirect(UBA_NR_GETSOCKOPT, c, UBA_SOL_SOCKET, UBA_SO_PEERCRED, (long)&cred, (long)&credLen);
+			int reqFd = -1;
+			if (rr == sizeof(req) && cred.uid == (unsigned)myUid && (req & FileMappingMemfdFlag) && u32((req & ~FileMappingMemfdFlag) >> 32) == u32(myPid))
+			{
+				char linkPath[64], linkTarget[64];
+				snprintf(linkPath, sizeof(linkPath), "/proc/self/fd/%u", u32(req & 0xffffffffu));
+				long linkLen = RawReadlinkat(linkPath, linkTarget, sizeof(linkTarget) - 1);
+				if (linkLen > 0)
+				{
+					linkTarget[linkLen] = 0;
+					if (strncmp(linkTarget, "/memfd:", 7) == 0)
+					{
+						reqFd = int(req & 0xffffffffu);
+						status = 0;
+					}
+					else
+						status = 1; // EPERM — real fd but not a memfd
+				}
+				else
+					status = 9; // EBADF — creator already closed it (request raced FileMapping_Close)
+			}
+
+			UbaIovec riov { &status, sizeof(status) };
+			UbaMsghdr rmh = {}; rmh.iov = &riov; rmh.iovlen = 1;
+			alignas(8) char ctrl[sizeof(UbaCmsghdr) + 8] = {};
+			if (status == 0)
+			{
+				auto* cm = (UbaCmsghdr*)ctrl;
+				cm->len = sizeof(UbaCmsghdr) + sizeof(int);
+				cm->level = UBA_SOL_SOCKET;
+				cm->type = UBA_SCM_RIGHTS;
+				*(int*)(cm + 1) = reqFd;
+				rmh.control = ctrl;
+				rmh.controllen = sizeof(ctrl);
+			}
+			long sr;
+			do { sr = RawSyscallDirect(UBA_NR_SENDMSG, c, (long)&rmh, 0).r1; } while (sr == -UBA_EINTR);
+			RawSyscallDirect(UBA_NR_CLOSE, c, 0, 0);
+		}
+	}
+
+	inline bool FmStartFdServer() // idempotent; serialized by the caller (Storage backing lock)
+	{
+		if (g_fmFdServerListen != -1)
+			return true;
+		auto rs = RawSyscallDirect(UBA_NR_SOCKET, UBA_AF_UNIX, UBA_SOCK_STREAM | UBA_SOCK_CLOEXEC, 0);
+		if (UbaSyscallIsErr(rs.r1))
+			return false;
+		int fd = (int)rs.r1;
+		UbaSockaddrUn sa;
+		int saLen = FmFillFdSockAddr(sa, u32(RawSyscallDirect(UBA_NR_GETPID, 0, 0, 0).r1));
+		if (UbaSyscallIsErr(RawSyscallDirect(UBA_NR_BIND, fd, (long)&sa, saLen).r1) ||
+			UbaSyscallIsErr(RawSyscallDirect(UBA_NR_LISTEN, fd, 128, 0).r1))
+		{
+			RawSyscallDirect(UBA_NR_CLOSE, fd, 0, 0);
+			return false;
+		}
+		g_fmFdServerListen = fd;
+		pthread_t t;
+		if (pthread_create(&t, nullptr, FmFdServerThread, nullptr) != 0)
+		{
+			g_fmFdServerListen = -1;
+			RawSyscallDirect(UBA_NR_CLOSE, fd, 0, 0);
+			return false;
+		}
+		pthread_detach(t);
+		return true;
+	}
+
+	// memfd works only if a child can fetch fds over the socket — fork a child that does exactly
+	// what detoured processes do at attach. Server must be listening. outWhy gets step+errno on false.
+	inline bool FmFdSockProbe(char* outWhy, int whyCap)
+	{
 		long probeFd = RawSyscallDirect(UBA_NR_MEMFD_CREATE, (long)"ubaprobe", UBA_MFD_CLOEXEC, 0).r1;
 		if (UbaSyscallIsErr(probeFd)) { snprintf(outWhy, whyCap, "memfd_create errno=%ld", -probeFd); return false; }
 		long myPid = RawSyscallDirect(UBA_NR_GETPID, 0, 0, 0).r1;
 		long child = FmRawFork();
 		if (child == 0)
 		{ // child: raw syscalls only — glibc/wine state is unsafe after a raw fork. Exit code carries the errno.
-			long pidfd = RawSyscallDirect(UBA_NR_PIDFD_OPEN, myPid, 0, 0).r1;
-			if (UbaSyscallIsErr(pidfd)) RawSyscallDirect(UBA_NR_EXIT_GROUP, 50 + (-pidfd & 0x3f), 0, 0);
-			long got = RawSyscallDirect(UBA_NR_PIDFD_GETFD, pidfd, probeFd, 0).r1;
-			RawSyscallDirect(UBA_NR_EXIT_GROUP, UbaSyscallIsErr(got) ? 128 + (-got & 0x7f) : 0, 0, 0);
+			long got = FmFetchFdViaSocket(FileMappingMemfdFlag | (u64(u32(myPid)) << 32) | u64(u32(probeFd)));
+			RawSyscallDirect(UBA_NR_EXIT_GROUP, got < 0 ? 128 + (-got & 0x7f) : 0, 0, 0);
 			__builtin_unreachable();
 		}
 		if (child < 0) { RawSyscallDirect(UBA_NR_CLOSE, probeFd, 0, 0); snprintf(outWhy, whyCap, "fork errno=%ld", -child); return false; }
 		long status = 0;
 		long w = RawSyscallDirect(UBA_NR_WAIT4, child, (long)&status, 0, 0).r1;
-		RawSyscallDirect(UBA_NR_CLOSE, probeFd, 0, 0); // only after the child has grabbed it — closing earlier races pidfd_getfd -> EBADF
+		RawSyscallDirect(UBA_NR_CLOSE, probeFd, 0, 0); // only after the child has fetched it
 		if (UbaSyscallIsErr(w)) { snprintf(outWhy, whyCap, "wait4 errno=%ld", -w); return false; }
 		if ((status & 0x7f) != 0) { snprintf(outWhy, whyCap, "killed sig %ld", status & 0x7f); return false; }
 		int code = (int)((status >> 8) & 0xff);
-		if (code >= 128) { snprintf(outWhy, whyCap, "pidfd_getfd errno=%d", code - 128); return false; }
-		if (code >= 50) { snprintf(outWhy, whyCap, "pidfd_open errno=%d", code - 50); return false; }
+		if (code >= 128) { snprintf(outWhy, whyCap, "sendfd errno=%d", code - 128); return false; }
 		return true;
+	}
+
+	inline bool FmMemfdUsable(char* outWhy, int whyCap)
+	{
+		if (const char* m = getenv("UBA_FILE_MAPPING_MEMFD"); m && *m == '0') { snprintf(outWhy, whyCap, "not allowed by config"); return false; }
+		if (!FmStartFdServer()) { snprintf(outWhy, whyCap, "fd server start failed"); return false; }
+		return FmFdSockProbe(outWhy, whyCap);
 	}
 #endif
 	// "<dir>/uba_NNNN" (disk) or "/dev/shm/uba_NNNN" (shm). Returns true if disk-backed.
@@ -471,18 +660,18 @@ bool FileMapping_ResolveBackingUnix(Logger& logger, const char* preferredDirUnix
 			g_fmBackingResolved = true;
 		};
 
-	char why[48] = ""; // memfd-unavailable reason, folded into the shm/disk decision line
+	char why[64] = ""; // memfd-unavailable reason, folded into the shm/disk decision line
 
 	// Inherited memfd decision from a parent? Verify it still works from this process before honoring —
 	// a stale UBA_FILE_MAPPING_MEMFD=1 (baked into a container image or CI env) would otherwise make
 	// every mapping created here unattachable ("Failed to attach comm mapping").
 	if (const char* m = getenv("UBA_FILE_MAPPING_MEMFD"); m && *m == '1')
 	{
-		if (FmMemfdProbe(why, sizeof(why)))
+		if (FmMemfdUsable(why, sizeof(why)))
 		{
 			setResolved(nullptr);
 			if (outEnv) snprintf(outEnv, outEnvCap, "UBA_FILE_MAPPING_MEMFD=1");
-			logger.Info("FileMapping backing: memfd (inherited)");
+			logger.Info("FileMapping backing: memfd (inherited, fd via socket)");
 			return true;
 		}
 		setenv("UBA_FILE_MAPPING_MEMFD", "0", 1); // sanitize environ so children don't inherit the stale choice
@@ -496,19 +685,14 @@ bool FileMapping_ResolveBackingUnix(Logger& logger, const char* preferredDirUnix
 		return true; // operator (or a parent) already chose disk-backed
 	}
 
-	if (!why[0] && FmMemfdProbe(why, sizeof(why))) // memfd first — anonymous RAM, no /dev/shm or disk limits
+	if (!why[0] && FmMemfdUsable(why, sizeof(why))) // memfd first — anonymous RAM, no /dev/shm or disk limits
 	{
 		setResolved(nullptr);
 		setenv("UBA_FILE_MAPPING_MEMFD", "1", 1);
 		if (outEnv) snprintf(outEnv, outEnvCap, "UBA_FILE_MAPPING_MEMFD=1");
-		logger.Info("FileMapping backing: memfd");
+		logger.Info("FileMapping backing: memfd (fd via socket)");
 		return true;
 	}
-	// pidfd_getfd EPERM without a blocking config is the container signature (default docker/podman
-	// seccomp gates it behind CAP_SYS_PTRACE) — tell the container owner how to get fast backing back.
-	const char* containerHint = strstr(why, "pidfd_getfd errno=1")
-		? " Container? memfd needs CAP_SYS_PTRACE (or a seccomp profile allowing pidfd_getfd); alternatively raise --shm-size to use /dev/shm."
-		: "";
 
 	// raw statfs avoids needing <sys/vfs.h> across the many .inl includers
 	struct { u64 w[16]; } sf; // kernel struct statfs: all fields 64-bit on x86_64/aarch64
@@ -524,7 +708,7 @@ bool FileMapping_ResolveBackingUnix(Logger& logger, const char* preferredDirUnix
 	if (!preferredDirUnix || !*preferredDirUnix)
 	{
 		setResolved(nullptr);
-		logger.Warning("FileMapping backing: /dev/shm (%lluMB < floor %lluMB, no fallback dir; memfd: %s) - mappings may fail with ENOSPC under load.%s", total >> 20, shmFloorBytes >> 20, why, containerHint);
+		logger.Warning("FileMapping backing: /dev/shm (%lluMB < floor %lluMB, no fallback dir; memfd: %s) - mappings may fail with ENOSPC under load.", total >> 20, shmFloorBytes >> 20, why);
 		return false;
 	}
 
@@ -539,7 +723,7 @@ bool FileMapping_ResolveBackingUnix(Logger& logger, const char* preferredDirUnix
 	setResolved(dir);
 	setenv("UBA_FILE_MAPPING_DIR", dir, 1);
 	if (outEnv) snprintf(outEnv, outEnvCap, "UBA_FILE_MAPPING_DIR=%s", dir);
-	logger.Info("FileMapping backing: disk %s (/dev/shm %lluMB < floor %lluMB; memfd: %s) - this works but is slower.%s", dir, total >> 20, shmFloorBytes >> 20, why, containerHint);
+	logger.Info("FileMapping backing: disk %s (/dev/shm %lluMB < floor %lluMB; memfd: %s) - this works but is slower.", dir, total >> 20, shmFloorBytes >> 20, why);
 	return true;
 #else
 	(void)logger; (void)preferredDirUnix; (void)shmFloorBytes;
@@ -597,7 +781,7 @@ FileMappingHandle FileMapping_Create(Logger& logger, u32 flProtect, u64 maxSize,
 	SetLastError(0);
 	int myPid = (int)RawSyscallDirect(UBA_NR_GETPID, 0, 0, 0).r1;
 	FileMappingHandle h;
-	h.internal = FileMappingMemfdFlag | (u64(u32(myPid)) << 32) | u64(u32(shmFd)); // tagged (creatorPid, creatorFd) — recipient does pidfd_open+pidfd_getfd
+	h.internal = FileMappingMemfdFlag | (u64(u32(myPid)) << 32) | u64(u32(shmFd)); // tagged (creatorPid, creatorFd) — recipient fetches via our fd socket
 	h.shmFd = shmFd;
 	h.lockFd = -1;
 	return h;
@@ -1082,27 +1266,15 @@ FileMappingHandle FileMapping_DuplicateFromHost(FileMappingHandle handle, const 
 	#if PLATFORM_LINUX
 	if (IsMemfdHandle(handle)) // per-handle, not FmUseMemfd(): creator's mode travels with the handle
 	{
-	u32 creatorPid = u32((handle.internal & ~FileMappingMemfdFlag) >> 32);
-	u32 creatorFd  = u32(handle.internal & 0xffffffffu);
-	auto rp = RawSyscallDirect(UBA_NR_PIDFD_OPEN, (long)creatorPid, 0, 0);
-	int pidfd = (int)rp.r1;
-	if (pidfd < 0)
+	long r = FmFetchFdViaSocket(handle.internal);
+	if (r < 0)
 	{
-		SetLastError(-pidfd);
-		UBA_ASSERTF(false, "pidfd_open(%u) failed for %s (errno %d)", creatorPid, hint, -pidfd);
-		return {};
-	}
-	auto rg = RawSyscallDirect(UBA_NR_PIDFD_GETFD, pidfd, (long)creatorFd, 0);
-	int shmFd = (int)rg.r1;
-	RawSyscallDirect(UBA_NR_CLOSE, pidfd, 0, 0);
-	if (shmFd < 0)
-	{
-		SetLastError(-shmFd);
-		UBA_ASSERTF(false, "pidfd_getfd(pid=%u fd=%u) failed for %s (errno %d)", creatorPid, creatorFd, hint, -shmFd);
+		SetLastError((int)-r);
+		UBA_ASSERTF(false, "memfd fetch (pid=%u fd=%u) failed for %s (errno %d)", u32((handle.internal & ~FileMappingMemfdFlag) >> 32), u32(handle.internal & 0xffffffffu), hint, (int)-r);
 		return {};
 	}
 	FileMappingHandle newHandle = handle;
-	newHandle.shmFd = shmFd;
+	newHandle.shmFd = (int)r;
 	return newHandle;
 	}
 	#endif // PLATFORM_LINUX
@@ -1151,25 +1323,14 @@ u8* FileMapping_MapFromHost2(FileMappingHandle handle, u64 size, u64 offset, Mem
 	#if PLATFORM_LINUX
 	if (IsMemfdHandle(handle)) // per-handle, not FmUseMemfd(): creator's mode travels with the handle
 	{
-	u32 creatorPid = u32((handle.internal & ~FileMappingMemfdFlag) >> 32);
-	u32 creatorFd  = u32(handle.internal & 0xffffffffu);
-	auto rp = RawSyscallDirect(UBA_NR_PIDFD_OPEN, (long)creatorPid, 0, 0);
-	int pidfd = (int)rp.r1;
-	if (pidfd < 0)
+	long r = FmFetchFdViaSocket(handle.internal);
+	if (r < 0)
 	{
-		SetLastError(-pidfd);
-		UBA_ASSERTF(false, "pidfd_open(%u) failed for %s (errno %d)", creatorPid, hint, -pidfd);
+		SetLastError((int)-r);
+		UBA_ASSERTF(false, "memfd fetch (pid=%u fd=%u) failed for %s (errno %d)", u32((handle.internal & ~FileMappingMemfdFlag) >> 32), u32(handle.internal & 0xffffffffu), hint, (int)-r);
 		return nullptr;
 	}
-	auto rg = RawSyscallDirect(UBA_NR_PIDFD_GETFD, pidfd, (long)creatorFd, 0);
-	int shmFd = (int)rg.r1;
-	RawSyscallDirect(UBA_NR_CLOSE, pidfd, 0, 0);
-	if (shmFd < 0)
-	{
-		SetLastError(-shmFd);
-		UBA_ASSERTF(false, "pidfd_getfd(pid=%u fd=%u) failed for %s (errno %d)", creatorPid, creatorFd, hint, -shmFd);
-		return nullptr;
-	}
+	int shmFd = (int)r;
 	int prot = UBA_PROT_READ;
 	if (mapType == MemoryMapType_ReadWrite || mapType == MemoryMapType_CopyOnWrite)
 		prot |= UBA_PROT_WRITE;

@@ -121,7 +121,9 @@ static void __attribute__((constructor(102))) PreInitCtor()
 		u32 err = GetLastError();
 		const char* hint = "";
 		if (IsMemfdHandle(FileMappingHandle::FromU64(comIdUid)) && err == 1) // EPERM
-			hint = " - pidfd_getfd blocked (container seccomp?); give the container CAP_SYS_PTRACE or run the host with UBA_FILE_MAPPING_MEMFD=0";
+			hint = " - memfd fetch denied by host fd socket (uid mismatch or not a memfd); run the host with UBA_FILE_MAPPING_MEMFD=0 to use shm/disk backing";
+		else if (IsMemfdHandle(FileMappingHandle::FromU64(comIdUid)) && err == 111) // ECONNREFUSED
+			hint = " - host fd socket unreachable (host died, or different network namespace?)";
 		else if (err == 2) // ENOENT
 			hint = " - shm file missing; host and this process disagree on UBA_FILE_MAPPING_DIR/UBA_FILE_MAPPING_MEMFD";
 		fprintf(stderr, "UbaDetours[%d]: Failed to attach comm mapping uid=%llu (err %u)%s\n", getpid(), comIdUid, err, hint);
