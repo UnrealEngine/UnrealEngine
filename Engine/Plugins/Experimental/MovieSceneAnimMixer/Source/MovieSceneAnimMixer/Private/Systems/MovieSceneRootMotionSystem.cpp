@@ -391,7 +391,17 @@ void FAnimNextConvertRootMotionToWorldSpaceTask::Execute(UE::UAF::FEvaluationVM&
 
 	if (EnumHasAnyFlags(Conversions, ESpaceConversions::WorldSpaceComponentTransformCompensation) && RootMotionData)
 	{
-		RelativeTransform = RootMotionData->ComponentToActorTransform * RelativeTransform;
+		if (RootMotionData->bComponentSpaceRoot)
+		{
+			// Cancel out the mesh's offset from the actor root so the root motion lands at the
+			// authored transform regardless of how the mesh sits within the actor.
+			RelativeTransform = RelativeTransform * RootMotionData->ActorTransform.Inverse()
+				* RootMotionData->ComponentToActorTransform * RootMotionData->ActorTransform;
+		}
+		else
+		{
+			RelativeTransform = RootMotionData->ComponentToActorTransform * RelativeTransform;
+		}
 	}
 
 	RootMotionAttribute->Value = RelativeTransform;
