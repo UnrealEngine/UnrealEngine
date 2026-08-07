@@ -40,7 +40,9 @@ namespace UnrealBuildTool.Rules
 			PrivateDependencyModuleNames.AddRange(
 				new string[]
 				{
-					"AssetDefinition"
+					"AssetDefinition",
+					"ContentBrowser",
+					"ToolWidgets",
 				});
 
 			SetupModulePhysicsSupport(Target);
