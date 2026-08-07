@@ -812,20 +812,29 @@ namespace ThumbnailTools
 	UNREALED_API void RenderThumbnail( UObject* InObject, const uint32 InImageWidth, const uint32 InImageHeight, EThumbnailTextureFlushMode::Type InFlushMode,
 									   FTextureRenderTargetResource* InRenderTargetResource = NULL, FObjectThumbnail* OutThumbnail = NULL );
 
+	struct FThumbnailReadbackState;
+
 	/**
-	 * Async process to get a texture copied to an object thumbnail
-	 * 1. Wait for the TextureReadback to be ready
-	 * 2. Once TextureReadback is ready, enqueue a render command to copy its data to the object thumbnail
-	 * 3. Once the render command completes, ObjectThumbnail can be read
+	 * Async process to copy a rendered texture into an FObjectThumbnail. The (non-thread-safe)
+	 * FRHIGPUTextureReadback is only ever polled/read on the render thread; the game thread never
+	 * accesses its fence or staging buffer while a poll may be in flight (UE-385497). The game thread
+	 * may still run the readback's destructor, but only once the last reference is dropped - by which
+	 * point no poll command is outstanding, so that destruction can never race render-thread access.
+	 *
+	 * 1. Call EnqueueReadbackDataCopy() once per game-thread tick. It enqueues a single render-thread
+	 *    command, throttled so at most one is ever in flight at a time.
+	 * 2. That command polls the readback on the render thread: if the GPU isn't done yet it does
+	 *    nothing and clears the throttle so the next tick re-polls; once the readback is ready it
+	 *    copies the data into the thumbnail and fulfils it.
+	 * 3. When IsObjectThumbnailReady() returns true the thumbnail can be consumed.
 	 */
 	struct FAsyncObjectThumbnail
 	{
 		explicit FAsyncObjectThumbnail(int32 InWidth, int32 InHeight, TSharedRef<FRHIGPUTextureReadback> InTextureReadback);
 
-		// Checks if the texture data is available to be readback
-		bool IsTextureReadbackReady() const;
-
-		// Enqueues a render command to copy the texture readback data to the ObjectThumbnail
+		// Game thread, call once per tick: kicks (or advances) the render-thread readback poll. Idempotent -
+		// at most one poll command is in flight at a time. The command copies the readback into the thumbnail
+		// once the GPU reports it ready; until then it does nothing and the next tick re-polls.
 		void EnqueueReadbackDataCopy();
 
 		// ObjectThumbnail is available
@@ -841,7 +850,7 @@ namespace ThumbnailTools
 		int32 ImageWidth, ImageHeight;
 
 		TSharedRef<FRHIGPUTextureReadback> TextureReadback;
-		TSharedPtr<TPromise<FObjectThumbnail>> ObjectThumbnailPromise;
+		TSharedPtr<FThumbnailReadbackState> ReadbackState;
 		TOptional<TFuture<FObjectThumbnail>> ObjectThumbnailFuture;
 	};
 

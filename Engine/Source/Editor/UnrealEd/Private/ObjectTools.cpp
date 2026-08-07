@@ -123,6 +123,8 @@
 #include "Engine/DataTable.h"
 #include "RHIGPUReadback.h"
 
+#include <atomic>
+
 DEFINE_LOG_CATEGORY_STATIC(LogObjectTools, Log, All);
 
 #define LOCTEXT_NAMESPACE "ObjectTools"
@@ -5657,59 +5659,103 @@ namespace ThumbnailTools
 	, TextureReadback(InTextureReadback)
 	{}
 
-	bool FAsyncObjectThumbnail::IsTextureReadbackReady() const { return TextureReadback->IsReady() && !ObjectThumbnailFuture.IsSet(); }
+	// Shared state for an in-flight thumbnail readback. Co-owned by the game-thread FAsyncObjectThumbnail and by
+	// whichever render-thread poll command is currently in flight. Holds the promise the render thread fulfills once
+	// the GPU readback is ready. FRHIGPUTextureReadback is not thread-safe, so its fence is only ever polled on the
+	// render thread - the game thread never polls it while a poll command may be in flight.
+	struct FThumbnailReadbackState
+	{
+		TPromise<FObjectThumbnail> Promise;
+		std::atomic<bool> bPollInFlight{ false };
+		std::atomic<bool> bValueSet{ false };
+
+		~FThumbnailReadbackState()
+		{
+			// A TPromise must be fulfilled before it's destroyed. If the owning thumbnail was destroyed
+			// before the readback finished, no poll ever set the value; complete it empty so ~TPromise()
+			// doesn't assert on a broken promise.
+			if (!bValueSet.load())
+			{
+				Promise.SetValue(FObjectThumbnail());
+			}
+		}
+	};
+
 	bool FAsyncObjectThumbnail::IsObjectThumbnailReady() const { return ObjectThumbnailFuture.IsSet() && ObjectThumbnailFuture->IsReady(); }
 
 	void FAsyncObjectThumbnail::EnqueueReadbackDataCopy()
 	{
-		check(TextureReadback->IsReady());
+		if (IsObjectThumbnailReady())
 		{
-			ObjectThumbnailPromise = MakeShared<TPromise<FObjectThumbnail>>();
-			ObjectThumbnailFuture = ObjectThumbnailPromise->GetFuture();
+			return;
+		}
 
-			ENQUEUE_RENDER_COMMAND(CopyReadbackDataToThumbnailRTCommand)(
-			[ObjectThumbnailPromise = this->ObjectThumbnailPromise, ImageWidth = this->ImageWidth, ImageHeight = this->ImageHeight, TextureReadback = this->TextureReadback]
-			(FRHICommandListImmediate& RHICmdList)
+		if (!ReadbackState.IsValid())
+		{
+			// First poll for this thumbnail: create the shared state and hand its future to the game thread.
+			ReadbackState = MakeShared<FThumbnailReadbackState>();
+			ObjectThumbnailFuture = ReadbackState->Promise.GetFuture();
+		}
+
+		// Keep at most one poll command in flight.
+		bool bExpected = false;
+		if (!ReadbackState->bPollInFlight.compare_exchange_strong(bExpected, true))
+		{
+			return;
+		}
+
+		ENQUEUE_RENDER_COMMAND(PollThumbnailReadbackRTCommand)(
+		[ReadbackState = this->ReadbackState, TextureReadback = this->TextureReadback, ImageWidth = this->ImageWidth, ImageHeight = this->ImageHeight]
+		(FRHICommandListImmediate& RHICmdList)
+		{
+			// GPU copy may not be done yet; retry on a later tick.
+			if (!TextureReadback->IsReady())
 			{
-				FObjectThumbnail ObjectThumbnail;
-				ObjectThumbnail.SetImageSize(ImageWidth, ImageHeight);
+				ReadbackState->bPollInFlight.store(false);
+				return;
+			}
 
-				int32 ReadbackWidth = 0, ReadbackHeight = 0;
-				void* ReadbackBuffer = TextureReadback->Lock(ReadbackWidth, &ReadbackHeight);
+			FObjectThumbnail ObjectThumbnail;
+			ObjectThumbnail.SetImageSize(ImageWidth, ImageHeight);
 
-				if (ReadbackBuffer)
+			int32 ReadbackWidth = 0, ReadbackHeight = 0;
+			void* ReadbackBuffer = TextureReadback->Lock(ReadbackWidth, &ReadbackHeight);
+
+			if (ReadbackBuffer)
+			{
+				TArray<uint8>& ImageData = ObjectThumbnail.AccessImageData();
+				ImageData.Empty();
+				ImageData.AddUninitialized(ObjectThumbnail.GetImageWidth() * ObjectThumbnail.GetImageHeight() * sizeof(FColor));
+
+				check(ReadbackBuffer && ObjectThumbnail.GetImageWidth() <= ReadbackWidth && ObjectThumbnail.GetImageHeight() <= ReadbackHeight);
+
+				if (ObjectThumbnail.GetImageWidth() == ReadbackWidth && ObjectThumbnail.GetImageHeight() == ReadbackHeight)
 				{
-					TArray<uint8>& ImageData = ObjectThumbnail.AccessImageData();
-					ImageData.Empty();
-					ImageData.AddUninitialized(ObjectThumbnail.GetImageWidth() * ObjectThumbnail.GetImageHeight() * sizeof(FColor));
+					FMemory::Memcpy( (void*)ImageData.GetData(), ReadbackBuffer, ObjectThumbnail.GetImageWidth() * ObjectThumbnail.GetImageHeight() * sizeof(FColor) );
+				}
+				else // Copy one line at a time
+				{
+					int32 SrcPitchElem = ReadbackWidth;
+					int32 DstPitchElem = ObjectThumbnail.GetImageWidth();
 
-					check(ReadbackBuffer && ObjectThumbnail.GetImageWidth() <= ReadbackWidth && ObjectThumbnail.GetImageHeight() <= ReadbackHeight);
+					const uint8* SrcColorData = reinterpret_cast<const uint8*>(ReadbackBuffer);
 
-					if (ObjectThumbnail.GetImageWidth() == ReadbackWidth && ObjectThumbnail.GetImageHeight() == ReadbackHeight)
+					for (int32 RowIndex = 0; RowIndex < ObjectThumbnail.GetImageHeight(); RowIndex++)
 					{
-						FMemory::Memcpy( (void*)ImageData.GetData(), ReadbackBuffer, ObjectThumbnail.GetImageWidth() * ObjectThumbnail.GetImageHeight() * sizeof(FColor) );
-					}
-					else // Copy one line at a time
-					{
-						int32 SrcPitchElem = ReadbackWidth;
-						int32 DstPitchElem = ObjectThumbnail.GetImageWidth();
-
-						const uint8* SrcColorData = reinterpret_cast<const uint8*>(ReadbackBuffer);
-
-						for (int32 RowIndex = 0; RowIndex < ObjectThumbnail.GetImageHeight(); RowIndex++)
-						{
-							const void* SrcPtr = SrcColorData + RowIndex * SrcPitchElem * sizeof(FColor);
-							void* DstPtr = ImageData.GetData() + RowIndex * DstPitchElem * sizeof(FColor);
-							FMemory::Memcpy(DstPtr, SrcPtr, DstPitchElem * sizeof(FColor));
-						}
+						const void* SrcPtr = SrcColorData + RowIndex * SrcPitchElem * sizeof(FColor);
+						void* DstPtr = ImageData.GetData() + RowIndex * DstPitchElem * sizeof(FColor);
+						FMemory::Memcpy(DstPtr, SrcPtr, DstPitchElem * sizeof(FColor));
 					}
 				}
+			}
 
-				TextureReadback->Unlock();
+			TextureReadback->Unlock();
 
-				ObjectThumbnailPromise->SetValue(MoveTemp(ObjectThumbnail));
-			});
-		}
+			// Leave bPollInFlight set: the promise is now fulfilled, so no further poll commands run.
+			// Mark set first so the state's destructor won't re-fulfill it.
+			ReadbackState->bValueSet.store(true);
+			ReadbackState->Promise.SetValue(MoveTemp(ObjectThumbnail));
+		});
 	}
 
 	void ReadbackThumbnail(FTextureRenderTargetResource* RenderTargetResource, FObjectThumbnail& OutThumbnail)
