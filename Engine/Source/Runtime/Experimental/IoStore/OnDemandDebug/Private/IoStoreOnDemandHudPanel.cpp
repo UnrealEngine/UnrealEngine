@@ -658,8 +658,8 @@ void FIoStoreOnDemandHudPanel::OnDraw(UCanvas* Canvas)
 		? Padding + TotalTextHeight + GraphGap + LabelHeight + LabelGap + GraphHeight + Padding
 		: Padding + TotalTextHeight + Padding;
 
-	const float ViewW = float(Canvas->SizeX);
-	const float ViewH = float(Canvas->SizeY);
+	const float ViewW = float(Canvas->ClipX);
+	const float ViewH = float(Canvas->ClipY);
 	const FVector2D BoxPosition = ResolveHudBoxPosition(GIaxHudPos, ViewW, ViewH, BoxWidth, BoxHeight, Margin);
 	const float BoxX = float(BoxPosition.X);
 	const float BoxY = float(BoxPosition.Y);
