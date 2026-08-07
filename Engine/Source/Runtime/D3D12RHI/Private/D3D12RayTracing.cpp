@@ -605,7 +605,8 @@ static TRefCountPtr<ID3D12StateObject> CreateRayTracingStateObject(
 	const TArrayView<ID3D12RootSignature*>& LocalRootSignatures,
 	const TArrayView<uint32>& LocalRootSignatureAssociations, // indices into LocalRootSignatures, one per export (may be empty, which assumes single root signature used for everything)
 	const TArrayView<D3D12_EXISTING_COLLECTION_DESC>& ExistingCollections,
-	D3D12_STATE_OBJECT_TYPE StateObjectType // Full RTPSO or a Collection
+	D3D12_STATE_OBJECT_TYPE StateObjectType, // Full RTPSO or a Collection
+	const TCHAR* DebugName
 )
 {
 	checkf((LocalRootSignatureAssociations.Num() == 0 && LocalRootSignatures.Num() == 1)
@@ -760,7 +761,11 @@ static TRefCountPtr<ID3D12StateObject> CreateRayTracingStateObject(
 	{
 		// Failed state objects are not fatal if it's coming from partial/non-required RTPSO 
 		// Will be fatal when it's actually needed for rendering
-		UE_LOGF(LogD3D12RHI, Warning, "Failed to create raytracing RTPSO - add '-d3ddebug' to the command line to get more info on RTPSO compilation errors from the debug device");
+		UE_LOGF(LogD3D12RHI, Warning, 
+			"Failed to create raytracing %ls for %ls. "
+			"Add '-d3ddebug' to the command line to get more info on compilation errors from the debug device.",
+			StateObjectType == D3D12_STATE_OBJECT_TYPE_COLLECTION ? TEXT("collection") : TEXT("pipeline state object"),
+			DebugName);
 
 		// Catch GPU crashes explicitly.
 		if (hr == DXGI_ERROR_DEVICE_REMOVED || hr == DXGI_ERROR_DEVICE_HUNG)
@@ -784,6 +789,13 @@ static TRefCountPtr<ID3D12StateObject> CreateRayTracingStateObject(
 	return Result;
 }
 
+// Returns a human-readable name for a ray tracing shader, for diagnostics only.
+// Shader debug names are compiled out in Test and Shipping, so fall back to the DXIL entry point, which is always present because RTPSO creation requires it.
+inline const TCHAR* GetRayTracingShaderDebugName(const FD3D12RayTracingShader* Shader)
+{
+	return Shader->HasShaderName() ? Shader->GetShaderName() : *(Shader->EntryPoint);
+}
+
 inline uint64 GetShaderHash64(FRHIRayTracingShader* ShaderRHI)
 {
 	return ShaderRHI->GetHash().Hash;
@@ -791,16 +803,13 @@ inline uint64 GetShaderHash64(FRHIRayTracingShader* ShaderRHI)
 
 // Generates a stable symbol name for a ray tracing shader, used for RT PSO creation.
 
-inline FString GenerateShaderName(const TCHAR* Prefix, uint64 Hash)
+inline FString GenerateShaderName(const TCHAR* Prefix, const TCHAR* EntryPoint, uint64 Hash)
 {
-	return FString::Printf(TEXT("%s_%016llx"), Prefix, Hash);
-}
-
-inline FString GenerateShaderName(FRHIRayTracingShader* ShaderRHI)
-{
-	const FD3D12RayTracingShader* Shader = FD3D12DynamicRHI::ResourceCast(ShaderRHI);
-	uint64 ShaderHash = GetShaderHash64(ShaderRHI);
-	return GenerateShaderName(*(Shader->EntryPoint), ShaderHash);
+#if UE_BUILD_SHIPPING
+	return FString::Printf(TEXT("%s_%016llX"), Prefix, Hash);
+#else
+	return FString::Printf(TEXT("%s_%s_%016llX"), Prefix, EntryPoint, Hash);
+#endif
 }
 
 static FD3D12ShaderIdentifier GetShaderIdentifier(ID3D12StateObjectProperties* PipelineProperties, const TCHAR* ExportName)
@@ -1077,7 +1086,7 @@ public:
 
 		const TCHAR* GetPrimaryExportNameChars()
 		{
-			checkf(ExportNames.Num()!=0, TEXT("This ray tracing shader collection does not export any symbols."));
+			checkf(ExportNames.Num() != 0, TEXT("This ray tracing shader collection does not export any symbols."));
 			return *(ExportNames[0]);
 		}
 
@@ -1172,7 +1181,7 @@ public:
 				HitGroupDesc.Type = Shader->IntersectionEntryPoint.IsEmpty() ? D3D12_HIT_GROUP_TYPE_TRIANGLES : D3D12_HIT_GROUP_TYPE_PROCEDURAL_PRIMITIVE;
 
 				{
-					const FString& ExportName = Entry.ExportNames.Add_GetRef(GenerateShaderName(TEXT("CHS"), ShaderHash));
+					const FString& ExportName = Entry.ExportNames.Add_GetRef(GenerateShaderName(TEXT("CHS"), *(Shader->EntryPoint), ShaderHash));
 
 					HitGroupDesc.ClosestHitShaderImport = *ExportName;
 
@@ -1182,7 +1191,7 @@ public:
 
 				if (!Shader->AnyHitEntryPoint.IsEmpty())
 				{
-					const FString& ExportName = Entry.ExportNames.Add_GetRef(GenerateShaderName(TEXT("AHS"), ShaderHash));
+					const FString& ExportName = Entry.ExportNames.Add_GetRef(GenerateShaderName(TEXT("AHS"), *(Shader->AnyHitEntryPoint), ShaderHash));
 
 					HitGroupDesc.AnyHitShaderImport = *ExportName;
 
@@ -1192,7 +1201,7 @@ public:
 
 				if (!Shader->IntersectionEntryPoint.IsEmpty())
 				{
-					const FString& ExportName = Entry.ExportNames.Add_GetRef(GenerateShaderName(TEXT("IS"), ShaderHash));
+					const FString& ExportName = Entry.ExportNames.Add_GetRef(GenerateShaderName(TEXT("IS"), *(Shader->IntersectionEntryPoint), ShaderHash));
 
 					HitGroupDesc.IntersectionShaderImport = *ExportName;
 
@@ -1229,10 +1238,13 @@ public:
 				MakeArrayView(&LocalRootSignature, 1),
 				{}, // LocalRootSignatureAssociations (single RS will be used for all exports since this is null)
 				{}, // ExistingCollections
-				D3D12_STATE_OBJECT_TYPE_COLLECTION);
+				D3D12_STATE_OBJECT_TYPE_COLLECTION,
+				GetRayTracingShaderDebugName(Shader));
 
 			if (Entry.StateObject)
 			{
+				SetD3D12ObjectName(Entry.StateObject, Entry.GetPrimaryExportNameChars());
+
 				Device->GetRayTracingPipelineInfo(Entry.StateObject, &Entry.PipelineInfo);
 
 				// Retrieve the identifier from the library
@@ -1240,7 +1252,7 @@ public:
 			}
 			else if (bRequired)
 			{
-				UE_LOGF(LogD3D12RHI, Fatal, "Failed to create a required RTPSO pipeline state collection");
+				UE_LOGF(LogD3D12RHI, Fatal, "Failed to create a required RTPSO pipeline state collection for %ls.", GetRayTracingShaderDebugName(Shader));
 			}
 			
 			CompileTimeCycles += FPlatformTime::Cycles64();
@@ -1346,7 +1358,7 @@ public:
 			else
 			{
 				// Generate primary export name, which is immediately required on the PSO creation thread.
-				Entry.ExportNames.Add(GenerateShaderName(GetCollectionTypeName(CollectionType), ShaderHash));
+				Entry.ExportNames.Add(GenerateShaderName(GetCollectionTypeName(CollectionType), *(Shader->EntryPoint), ShaderHash));
 				checkf(Entry.ExportNames.Num() == 1, TEXT("Primary export name must always be first."));
 
 				// Defer actual compilation to another task, as there may be many shaders that may be compiled in parallel.
@@ -1374,7 +1386,9 @@ public:
 			// RTPSO collection and wasn't fatal during precaching, but did fill the cache)
 			if (bRequired && FindResult->StateObject == nullptr)
 			{
-				UE_LOGF(LogD3D12RHI, Fatal, "Failed to create a required RTPSO collection");
+				UE_LOGF(LogD3D12RHI, Fatal, "Failed to create a required RTPSO collection for %ls shader '%ls'",
+					GetCollectionTypeName(CollectionType),
+					GetRayTracingShaderDebugName(Shader));
 			}
 		}
 
@@ -2904,6 +2918,8 @@ static void CreateSpecializedStateObjects(
 			OutSpecializationIndices[Specialization.ShaderIndex] = SpecializationIndex;
 		}
 
+		const TCHAR* DebugName = TEXT("SpecializedPSO");
+
 		TRefCountPtr<ID3D12StateObject> SpecializedPSO = CreateRayTracingStateObject(
 			RayTracingDevice,
 			{}, // Libraries,
@@ -2916,7 +2932,13 @@ static void CreateSpecializedStateObjects(
 			{}, // LocalRootSignatures
 			{}, // LocalRootSignatureAssociations,
 			ShaderCollectionDescs,
-			D3D12_STATE_OBJECT_TYPE_RAYTRACING_PIPELINE);
+			D3D12_STATE_OBJECT_TYPE_RAYTRACING_PIPELINE,
+			DebugName);
+
+		if (SpecializedPSO)
+		{
+			SetD3D12ObjectName(SpecializedPSO, DebugName);
+		}
 
 		OutSpecializedStateObjects.Add(SpecializedPSO);
 
@@ -3187,6 +3209,8 @@ FD3D12RayTracingPipelineState::FD3D12RayTracingPipelineState(FD3D12Device* Devic
 	}
 	else
 	{
+		const TCHAR* DebugName = TEXT("Linked RTPSO");
+
 		StateObject = CreateRayTracingStateObject(
 			RayTracingDevice,
 			{}, // Libraries,
@@ -3199,11 +3223,16 @@ FD3D12RayTracingPipelineState::FD3D12RayTracingPipelineState(FD3D12Device* Devic
 			{}, // LocalRootSignatures
 			{}, // LocalRootSignatureAssociations,
 			UniqueShaderCollectionDescs,
-			D3D12_STATE_OBJECT_TYPE_RAYTRACING_PIPELINE);
+			D3D12_STATE_OBJECT_TYPE_RAYTRACING_PIPELINE,
+			DebugName);
 
 		if (StateObject == nullptr)
 		{
-			UE_LOGF(LogD3D12RHI, Fatal, "Failed to a create raytracing pipeline state");
+			UE_LOGF(LogD3D12RHI, Fatal, "Failed to create a ray tracing pipeline state object for %ls", DebugName);
+		}
+		else
+		{
+			SetD3D12ObjectName(StateObject, DebugName);
 		}
 	}
 
