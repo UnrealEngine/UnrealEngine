@@ -450,8 +450,8 @@ void FRigDispatch_FromString::Execute(FRigVMExtendedExecuteContext& InContext, F
 				ObjectPath = InContext.GetVM()->GetName();
 			}
 			
-			static constexpr TCHAR ErrorLogFormat[] = TEXT("%s: [%04d] %s");
-			UE_LOG(LogRigVM, Error, ErrorLogFormat, *ObjectPath, InContext.GetPublicData<>().GetInstructionIndex(), *Error);
+			static constexpr ANSICHAR ErrorLogFormat[] = "%ls: [%04d] %ls";
+			UE_LOGF(LogRigVM, Error, ErrorLogFormat, *ObjectPath, InContext.GetPublicData<>().GetInstructionIndex(), *Error);
 		}
 	}
 }

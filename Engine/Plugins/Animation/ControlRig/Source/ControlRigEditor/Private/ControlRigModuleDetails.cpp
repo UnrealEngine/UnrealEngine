@@ -645,7 +645,7 @@ void FRigModuleInstanceDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBui
 							uint8* ModuleVariablesMemory = ModuleRig ? ModuleRig->GetVariablesMemory() : nullptr;
 							if (!ModuleVariablesStruct || !ModuleVariablesMemory)
 							{
-								UE_LOG(LogControlRig, Verbose, TEXT("FRigModuleInstanceDetails: skipping module '%s' — no variables struct/memory (likely a BP-based rig falling through the BPI branch)."),
+								UE_LOGF(LogControlRig, Verbose, UTF8TEXT("FRigModuleInstanceDetails: skipping module '%ls' — no variables struct/memory (likely a BP-based rig falling through the BPI branch)."),
 									*Info.ModuleName.ToString());
 								continue;
 							}
@@ -695,7 +695,7 @@ void FRigModuleInstanceDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBui
 									// Asset variable list and the modules' actual VariablesStruct have diverged
 									// (e.g., hot-reload, asset re-cook, stale instance). Edit-row missing rather
 									// than a crash — log so it's traceable from the panel.
-									UE_LOG(LogControlRig, Verbose, TEXT("FRigModuleInstanceDetails: variable '%s' from asset external-variable list not present on every module's wrapper class — row omitted."),
+									UE_LOGF(LogControlRig, Verbose, UTF8TEXT("FRigModuleInstanceDetails: variable '%ls' from asset external-variable list not present on every module's wrapper class — row omitted."),
 										*Name.ToString());
 								}
 							}

@@ -470,17 +470,17 @@ void UControlRig::OnAddShapeLibrary(const FControlRigExecuteContext* InContext, 
 #if WITH_EDITOR
 	if(bLogResults)
 	{
-		static constexpr TCHAR MapFormat[] = TEXT("Control Rig '%s': Shape Library Name Map: '%s' -> '%s'");
-		static constexpr TCHAR LibraryFormat[] = TEXT("Control Rig '%s': Shape Library '%s' uses asset '%s'");
-		static constexpr TCHAR DefaultShapeFormat[] = TEXT("Control Rig '%s': Shape Library '%s' has default shape '%s'");
-		static constexpr TCHAR ShapeFormat[] = TEXT("Control Rig '%s': Shape Library '%s' contains shape %03d: '%s'");
-		static constexpr TCHAR ResolvedShapeFormat[] = TEXT("Control Rig '%s': ShapeName '%s' resolved to '%s.%s'");
+		static constexpr ANSICHAR MapFormat[] = "Control Rig '%ls': Shape Library Name Map: '%ls' -> '%ls'";
+		static constexpr ANSICHAR LibraryFormat[] = "Control Rig '%ls': Shape Library '%ls' uses asset '%ls'";
+		static constexpr ANSICHAR DefaultShapeFormat[] = "Control Rig '%ls': Shape Library '%ls' has default shape '%ls'";
+		static constexpr ANSICHAR ShapeFormat[] = "Control Rig '%ls': Shape Library '%ls' contains shape %03d: '%ls'";
+		static constexpr ANSICHAR ResolvedShapeFormat[] = "Control Rig '%ls': ShapeName '%ls' resolved to '%ls.%ls'";
 
 		const FString PathName = GetPathName();
 
 		for(const TPair<FString, FString>& Pair: ShapeLibraryNameMap)
 		{
-			UE_LOG(LogControlRig, Display, MapFormat, *PathName, *Pair.Key, *Pair.Value);
+			UE_LOGF(LogControlRig, Display, MapFormat, *PathName, *Pair.Key, *Pair.Value);
 		}
 
 		const int32 NumShapeLibraries = ShapeLibraries.Num();
@@ -494,16 +494,16 @@ void UControlRig::OnAddShapeLibrary(const FControlRigExecuteContext* InContext, 
 				continue;
 			}
 
-			UE_LOG(LogControlRig, Display, LibraryFormat, *PathName, *ShapeLibrary->GetName(), *ShapeLibrary->GetPathName());
+			UE_LOGF(LogControlRig, Display, LibraryFormat, *PathName, *ShapeLibrary->GetName(), *ShapeLibrary->GetPathName());
 
 			const bool bUseNameSpace = ShapeLibraries.Num() > 1;
 			const FString DefaultShapeName = UControlRigShapeLibrary::GetShapeName(ShapeLibrary.Get(), bUseNameSpace, ShapeLibraryNameMap, ShapeLibrary->DefaultShape);
-			UE_LOG(LogControlRig, Display, DefaultShapeFormat, *PathName, *ShapeLibrary->GetName(), *DefaultShapeName);
+			UE_LOGF(LogControlRig, Display, DefaultShapeFormat, *PathName, *ShapeLibrary->GetName(), *DefaultShapeName);
 
 			for(int32 ShapeIndex = 0; ShapeIndex < ShapeLibrary->Shapes.Num(); ShapeIndex++)
 			{
 				const FString ShapeName = UControlRigShapeLibrary::GetShapeName(ShapeLibrary.Get(), bUseNameSpace, ShapeLibraryNameMap, ShapeLibrary->Shapes[ShapeIndex]);
-				UE_LOG(LogControlRig, Display, ShapeFormat, *PathName, *ShapeLibrary->GetName(), ShapeIndex, *ShapeName);
+				UE_LOGF(LogControlRig, Display, ShapeFormat, *PathName, *ShapeLibrary->GetName(), ShapeIndex, *ShapeName);
 				ShapeNameToShapeLibrary.FindOrAdd(ShapeName, nullptr) = ShapeLibrary.Get();
 			}
 		}
@@ -512,7 +512,7 @@ void UControlRig::OnAddShapeLibrary(const FControlRigExecuteContext* InContext, 
 		{
 			FString Left, Right = Pair.Key;
 			(void)Pair.Key.Split(TEXT("."), &Left, &Right, ESearchCase::CaseSensitive, ESearchDir::FromEnd);
-			UE_LOG(LogControlRig, Display, ResolvedShapeFormat, *PathName, *Pair.Key, *Pair.Value->GetName(), *Right);
+			UE_LOGF(LogControlRig, Display, ResolvedShapeFormat, *PathName, *Pair.Key, *Pair.Value->GetName(), *Right);
 		}
 	}
 #endif
@@ -1849,13 +1849,13 @@ bool UControlRig::Execute_Internal(const FName& InEventName)
 	{
 		FRigVMExtendedExecuteContext& Context = GetRigVMExtendedExecuteContext();
 
-		static constexpr TCHAR InvalidatedVMFormat[] = TEXT("%s: Invalidated VM - aborting execution.");
+		static constexpr ANSICHAR InvalidatedVMFormat[] = "%ls: Invalidated VM - aborting execution.";
 		if(VM->IsNativized())
 		{
 			if(!IsValidLowLevel() ||
 				!VM->IsValidLowLevel())
 			{
-				UE_LOG(LogControlRig, Warning, InvalidatedVMFormat, *GetClass()->GetName());
+				UE_LOGF(LogControlRig, Warning, InvalidatedVMFormat, *GetClass()->GetName());
 				return false;
 			}
 		}
@@ -1867,7 +1867,7 @@ bool UControlRig::Execute_Internal(const FName& InEventName)
 				|| !VM->IsValidLowLevel()
 			)
 			{
-				UE_LOG(LogControlRig, Warning, InvalidatedVMFormat, *GetClass()->GetName());
+				UE_LOGF(LogControlRig, Warning, InvalidatedVMFormat, *GetClass()->GetName());
 				return false;
 			}
 		}

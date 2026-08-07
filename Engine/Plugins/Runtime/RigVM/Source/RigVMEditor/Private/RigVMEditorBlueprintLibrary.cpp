@@ -162,8 +162,8 @@ TArray<URigVMBlueprint*> URigVMEditorBlueprintLibrary::LoadAssetsWithAssetDataAn
 			const FAssetData& AssetData = AssetDataList[Index];
 			LoadAssetsTask.EnterProgressFrame(1, FText::FromName(AssetData.PackageName));		
 
-			static constexpr TCHAR Format[] = TEXT("[%d/%d]: %s -> %s");
-			UE_LOG(LogRigVM, Display, Format, Index, NumAssets, *AssetData.AssetName.ToString(), *AssetData.PackageName.ToString())
+			static constexpr ANSICHAR Format[] = "[%d/%d]: %ls -> %ls";
+			UE_LOGF(LogRigVM, Display, Format, Index, NumAssets, *AssetData.AssetName.ToString(), *AssetData.PackageName.ToString())
 
 			// completely ignore exceptions during this scope
 			FScopedScriptExceptionHandler ScopedScriptExceptionHandler([](ELogVerbosity::Type Verbosity, const TCHAR* ErrorMessage, const TCHAR* StackMessage)

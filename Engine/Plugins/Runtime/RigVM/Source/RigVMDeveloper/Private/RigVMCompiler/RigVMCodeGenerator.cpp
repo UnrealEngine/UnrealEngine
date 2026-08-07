@@ -206,7 +206,7 @@ FAutoConsoleCommand FCmdRigVMRegisterNativizedCallables
 			const auto& Functions = FRigVMRegistry::Get().GetFunctions();
 			int32 Count = 0;
 
-			UE_LOG(LogRigVMDeveloper, Display, TEXT("=== Nativized Callable Scan (dry run) ==="));
+			UE_LOGF(LogRigVMDeveloper, Display, "=== Nativized Callable Scan (dry run) ===");
 			for (int32 Idx = 0; Idx < Functions.Num(); ++Idx)
 			{
 				const FRigVMFunction& Function = Functions[Idx];
@@ -221,20 +221,20 @@ FAutoConsoleCommand FCmdRigVMRegisterNativizedCallables
 				}
 				const uint32 Hash = static_cast<uint32>(FCString::Strtoui64(*HashStr, nullptr, 10));
 				const FRigVMFunction* Existing = FRigVMRegistry::Get().FindFunctionByCallableHash(Hash);
-				UE_LOG(LogRigVMDeveloper, Display,
-					TEXT("  [%d] %s  hash=0x%08X  struct=%s  %s"),
+				UE_LOGF(LogRigVMDeveloper, Display,
+					"  [%d] %ls  hash=0x%08X  struct=%ls  %s",
 					Idx, *Function.Name, Hash, *Function.Struct->GetName(),
-					Existing ? TEXT("(already registered)") : TEXT("(not yet registered)"));
+					Existing ? "(already registered)" : "(not yet registered)");
 				++Count;
 			}
-			UE_LOG(LogRigVMDeveloper, Display, TEXT("=== Found %d nativized callable(s) ==="), Count);
+			UE_LOGF(LogRigVMDeveloper, Display, "=== Found %d nativized callable(s) ===", Count);
 		}
 		else
 		{
 			// Full registration.
 			const int32 Count = FRigVMRegistry::Get().RegisterNativizedCallables();
-			UE_LOG(LogRigVMDeveloper, Display,
-				TEXT("RegisterNativizedCallables: registered %d nativized callable(s)."), Count);
+			UE_LOGF(LogRigVMDeveloper, Display,
+				"RegisterNativizedCallables: registered %d nativized callable(s).", Count);
 		}
 	})
 );
@@ -365,8 +365,8 @@ TArray<TSharedPtr<FRigVMCodeOutput>> FRigVMCodeGenerator::GenerateSharedFunction
 	const TSharedPtr<FRigVMCodeTemplate>& BodyTemplate = GetTemplate(TEXT("SharedFnBody"));
 	if (!HeaderTemplate.IsValid() || !BodyTemplate.IsValid())
 	{
-		UE_LOG(LogRigVMDeveloper, Warning,
-			TEXT("SharedFnHeader or SharedFnBody template not found — skipping shared function generation."));
+		UE_LOGF(LogRigVMDeveloper, Warning,
+			UTF8TEXT("SharedFnHeader or SharedFnBody template not found — skipping shared function generation."));
 		return Outputs;
 	}
 
@@ -431,14 +431,14 @@ TArray<TSharedPtr<FRigVMCodeOutput>> FRigVMCodeGenerator::GenerateSharedFunction
 
 		const FString Message = FString::Printf(
 			TEXT("Generating shared function '%s' (hash 0x%08X)..."), *UniqueShortName, FunctionHash);
-		UE_LOG(LogRigVMDeveloper, Display, TEXT("%s"), *Message);
+		UE_LOGF(LogRigVMDeveloper, Display, "%ls", *Message);
 		SlowTask.EnterProgressFrame(0.f, FText::FromString(Message));
 
 		// Skip if this hash was already generated earlier in this session (lazy generation).
 		if (GeneratedCallableMap.Contains(FunctionHash))
 		{
-			UE_LOG(LogRigVMDeveloper, Display,
-				TEXT("  Skipping — already generated as '%s'."), *GeneratedCallableMap[FunctionHash]);
+			UE_LOGF(LogRigVMDeveloper, Display,
+				UTF8TEXT("  Skipping — already generated as '%ls'."), *GeneratedCallableMap[FunctionHash]);
 			SlowTask.EnterProgressFrame(1.f);
 			continue;
 		}
@@ -594,8 +594,8 @@ TArray<TSharedPtr<FRigVMCodeOutput>> FRigVMCodeGenerator::GenerateSharedFunction
 			{
 				Output->ErrorMessage = FRigVMCodeConverter::FromJson(e.message);
 				Output->Content.Reset();
-				UE_LOG(LogRigVMDeveloper, Error,
-					TEXT("Render error in shared function '%s' (%s): '%s', line %d, column %d"),
+				UE_LOGF(LogRigVMDeveloper, Error,
+					"Render error in shared function '%ls' (%ls): '%ls', line %d, column %d",
 					*UniqueShortName, *InFileExtension, *Output->ErrorMessage,
 					static_cast<int32>(e.location.line), static_cast<int32>(e.location.column));
 			}
@@ -603,8 +603,8 @@ TArray<TSharedPtr<FRigVMCodeOutput>> FRigVMCodeGenerator::GenerateSharedFunction
 			{
 				Output->ErrorMessage = FRigVMCodeConverter::FromJson(e.message);
 				Output->Content.Reset();
-				UE_LOG(LogRigVMDeveloper, Error,
-					TEXT("Template error in shared function '%s' (%s): '%s'"),
+				UE_LOGF(LogRigVMDeveloper, Error,
+					"Template error in shared function '%ls' (%ls): '%ls'",
 					*UniqueShortName, *InFileExtension, *Output->ErrorMessage);
 			}
 #endif
@@ -615,7 +615,7 @@ TArray<TSharedPtr<FRigVMCodeOutput>> FRigVMCodeGenerator::GenerateSharedFunction
 				Output->bSaved = Output->Save();
 				if (!Output->bSaved)
 				{
-					UE_LOG(LogRigVMDeveloper, Error, TEXT("Cannot write file '%s'"), *Output->FilePath);
+					UE_LOGF(LogRigVMDeveloper, Error, "Cannot write file '%ls'", *Output->FilePath);
 				}
 			}
 

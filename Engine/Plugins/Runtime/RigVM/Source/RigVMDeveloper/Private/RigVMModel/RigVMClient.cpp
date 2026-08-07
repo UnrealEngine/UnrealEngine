@@ -1672,9 +1672,9 @@ void FRigVMClient::PostTransacted(const FTransactionObjectEvent& TransactionEven
 					}
 					if (RenamedModel == nullptr)
 					{
-						UE_LOG(LogRigVMDeveloper, Warning,
-							TEXT("FRigVMClient::PostTransacted: failed to locate root graph by SourceName='%s' or TargetName='%s' under outer '%s' during %s; skipping repair."),
-							*SourceNameStr, *TargetNameStr, *GetNameSafe(OuterObject), bUndo ? TEXT("undo") : TEXT("redo"));
+						UE_LOGF(LogRigVMDeveloper, Warning,
+							"FRigVMClient::PostTransacted: failed to locate root graph by SourceName='%ls' or TargetName='%ls' under outer '%ls' during %s; skipping repair.",
+							*SourceNameStr, *TargetNameStr, *GetNameSafe(OuterObject), bUndo ? "undo" : "redo");
 						break;
 					}
 
@@ -2157,7 +2157,7 @@ void FRigVMClient::PatchFunctionReferencesOnLoad()
 					const FString FuncName = LibraryPointer.GetFunctionFName().ToString();
 					const FString HostPath = LibraryPointer.GetHostPath().ToString();
 					const FString ContainerAsset = FunctionReferenceNode->GetOutermost()->GetName();
-					UE_LOG(LogRigVMDeveloper, Display, TEXT("Repaired corrupted function reference '%s' in asset '%s': referenced-function host '%s' and stored library-node path '%s' named different assets (asset moved/duplicated without remapping the library-node path)."), *FuncName, *ContainerAsset, *HostPath, *CorruptNodePath);
+					UE_LOGF(LogRigVMDeveloper, Display, "Repaired corrupted function reference '%ls' in asset '%ls': referenced-function host '%ls' and stored library-node path '%ls' named different assets (asset moved/duplicated without remapping the library-node path).", *FuncName, *ContainerAsset, *HostPath, *CorruptNodePath);
 				}
 
 				for (URigVMPin* Pin : FunctionReferenceNode->GetPins())
@@ -2198,7 +2198,7 @@ void FRigVMClient::PatchFunctionReferencesOnLoad()
 					const FString LiveHost = HostData->Header.LibraryPointer.GetStoredHostPath().ToString();
 					if (!StoredHost.Equals(LiveHost, ESearchCase::IgnoreCase))
 					{
-						UE_LOG(LogRigVMDeveloper, Display, TEXT("Function reference '%s' followed renamed host '%s' -> '%s' on load."),
+						UE_LOGF(LogRigVMDeveloper, Display, "Function reference '%ls' followed renamed host '%ls' -> '%ls' on load.",
 							*FunctionReferenceNode->GetPathName(), *StoredHost, *LiveHost);
 					}
 					FunctionReferenceNode->UpdateFunctionHeaderFromHost();
@@ -2389,7 +2389,7 @@ void FRigVMClient::PreSave(FObjectPreSaveContext ObjectSaveContext)
 								FString CorruptNodePath;
 								if (RefPointer.RepairInconsistentSavedPaths(&CorruptNodePath))
 								{
-									UE_LOG(LogRigVMDeveloper, Display, TEXT("Repaired corrupted function reference '%s' in asset '%s' on save: referenced-function host '%s' and stored library-node path '%s' named different assets. Persisting the fix."), *RefPointer.GetFunctionFName().ToString(), *RefNode->GetOutermost()->GetName(), *RefPointer.GetHostPath().ToString(), *CorruptNodePath);
+									UE_LOGF(LogRigVMDeveloper, Display, "Repaired corrupted function reference '%ls' in asset '%ls' on save: referenced-function host '%ls' and stored library-node path '%ls' named different assets. Persisting the fix.", *RefPointer.GetFunctionFName().ToString(), *RefNode->GetOutermost()->GetName(), *RefPointer.GetHostPath().ToString(), *CorruptNodePath);
 								}
 							}
 							if (URigVMCollapseNode* CollapseNode = Cast<URigVMCollapseNode>(AllNodes[NodeIndex]))

@@ -59,7 +59,7 @@ void FRigVMGraphFunctionStore::RepairInconsistentSavedPaths()
 				const FString FuncName = LibraryPointer.GetFunctionFName().ToString();
 				const FString HostPath = LibraryPointer.GetHostPath().ToString();
 				// Display, not Error/Warning: self-heals, so a louder verbosity would fail cook, automation, and commandlets for an in-memory fix. RE-SAVE to persist.
-				UE_LOG(LogRigVM, Display, TEXT("Repaired corrupted function definition '%s' in '%s': its library-node path named a different asset than the host (asset moved/duplicated without remapping the path). Repaired in memory — RE-SAVE the asset to persist the fix."), *FuncName, *HostPath);
+				UE_LOGF(LogRigVM, Display, UTF8TEXT("Repaired corrupted function definition '%ls' in '%ls': its library-node path named a different asset than the host (asset moved/duplicated without remapping the path). Repaired in memory — RE-SAVE the asset to persist the fix."), *FuncName, *HostPath);
 			}
 		}
 	};
