@@ -31,9 +31,13 @@ namespace
 	void SetupUAFTests()
 	{
 		InitAll(/*bAllowLogging=*/false, /*bMultithreaded=*/false);
+
+		FModuleManager::Get().LoadModule("UAFTests");
 	}
 	void TeardownUAFTests()
 	{
+		FModuleManager::Get().UnloadModule("UAFTests");
+
 		CleanupAll();
 	}
 	struct FUAFTestsGlobalSetup
