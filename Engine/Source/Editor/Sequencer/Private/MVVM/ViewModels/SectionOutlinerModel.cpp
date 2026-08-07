@@ -67,8 +67,6 @@ FSectionOutlinerModel::FSectionOutlinerModel(UMovieSceneSection* InSection, TSha
 
 FSectionOutlinerModel::~FSectionOutlinerModel()
 {
-	SectionEventHandler.Unlink();
-	UE::MovieScene::TIntrusiveEventHandler<UE::MovieScene::ISignedObjectEventHandler>::Unlink();
 }
 
 void FSectionOutlinerModel::OnConstruct()
