@@ -35,9 +35,9 @@ FConstraintsCommandBinder::FConstraintsCommandBinder(const FConstraintsViewModel
 	CommandList->MapAction(Commands.PickParentFromSelection,
 		FExecuteAction::CreateSP(ActorPickingViewModel, &FActorPickingViewModel::PickParentFromSelection)
 		);
-	CommandList->MapAction(Commands.QuickBake,
-		FExecuteAction::CreateSP(BakeViewModel, &FBakeConstraintsViewModel::QuickBake),
-		FCanExecuteAction::CreateSP(BakeViewModel, &FBakeConstraintsViewModel::CanQuickBake)
+	CommandList->MapAction(Commands.Bake,
+		FExecuteAction::CreateSP(BakeViewModel, &FBakeConstraintsViewModel::Bake),
+		FCanExecuteAction::CreateSP(BakeViewModel, &FBakeConstraintsViewModel::CanBake)
 		);
 
 	static_assert(static_cast<int32>(EConstraintSelectionAutoMode::Count) == 2,

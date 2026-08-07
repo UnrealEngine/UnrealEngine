@@ -3,7 +3,6 @@
 #include "SConstraintList.h"
 
 #include "ControlRigEditorStyle.h"
-#include "Editor.h"
 #include "Editor/Constraints/Commands/CommandTooltipUtils.h"
 #include "Editor/Constraints/Commands/ControlRigConstraintsCommands.h"
 #include "Editor/Constraints/ViewModels/BakeConstraintsViewModel.h"
@@ -11,41 +10,69 @@
 #include "Editor/Constraints/ViewModels/List/ConstraintListItem.h"
 #include "Editor/Constraints/ViewModels/List/ConstraintsListViewModel.h"
 #include "Editor/Constraints/Views/Bake/BakeViewUtils.h"
-#include "Editor/Constraints/Views/Bake/SBakeConstraintsView.h"
 #include "Transform/TransformConstraint.h"
-#include "Framework/Application/SlateApplication.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Input/DragAndDrop.h"
 #include "SConstraintListRow.h"
 #include "Styling/AppStyle.h"
 #include "Templates/UnrealTemplate.h"
+#include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SComboButton.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Layout/SSplitter.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/SToolTip.h"
-#include "Widgets/SWindow.h"
 #include "Widgets/Text/STextBlock.h"
 
 #define LOCTEXT_NAMESPACE "SConstraintList"
 
 namespace UE::ControlRigEditor::ConstraintListDetail
 {
-/**
- * Label for one of the bake row's buttons. The shared content height makes every button in the row equally tall, and the
- * overflow policy trades the tail of the label for an ellipsis once the row is too narrow to show them all in full.
- */
+/** The overflow policy trades the tail of the label for an ellipsis once the row is too narrow to show them all in full. */
+static TSharedRef<SWidget> MakeLabelText(const FText& InLabel, ETextOverflowPolicy InPolicy)
+{
+	return SNew(STextBlock)
+		.Font(FAppStyle::GetFontStyle("PropertyWindow.NormalFont"))
+		.OverflowPolicy(InPolicy)
+		.Text(InLabel);
+}
+
+/** Label for one of the bake row's buttons. The shared content height makes every button in the row equally tall. */
 static TSharedRef<SWidget> MakeButtonLabel(const FText& InLabel, ETextOverflowPolicy InPolicy = ETextOverflowPolicy::Ellipsis)
 {
 	return SNew(SBox)
 		.HeightOverride(FControlRigEditorStyle::Get().GetFloat("ControlRig.Constraints.BakeButtonContentHeight"))
 		.VAlign(VAlign_Center)
 		[
-			SNew(STextBlock)
-			.Font(FAppStyle::GetFontStyle("PropertyWindow.NormalFont"))
-			.OverflowPolicy(InPolicy)
-			.Text(InLabel)
+			MakeLabelText(InLabel, InPolicy)
+		];
+}
+
+/** As MakeButtonLabel, with the bake icon ahead of the label so the row's primary action is recognisable at a glance. */
+static TSharedRef<SWidget> MakeBakeButtonLabel(const FText& InLabel)
+{
+	return SNew(SBox)
+		.HeightOverride(FControlRigEditorStyle::Get().GetFloat("ControlRig.Constraints.BakeButtonContentHeight"))
+		.VAlign(VAlign_Center)
+		[
+			SNew(SHorizontalBox)
+
+			+SHorizontalBox::Slot()
+			.AutoWidth()
+			.VAlign(VAlign_Center)
+			.Padding(0.f, 0.f, 4.f, 0.f)
+			[
+				SNew(SImage)
+				.Image(FAppStyle::GetBrush("Sequencer.Bake"))
+				.ColorAndOpacity(FSlateColor::UseForeground())
+			]
+
+			+SHorizontalBox::Slot()
+			.VAlign(VAlign_Center)
+			[
+				MakeLabelText(InLabel, ETextOverflowPolicy::Ellipsis)
+			]
 		];
 }
 }
@@ -216,14 +243,7 @@ TSharedRef<SWidget> SConstraintList::CreateButtonRow()
 		.FillContentWidth(1.f)
 		.Padding(4.f, 0.f, 0.f, 0.f)
 		[
-			CreateQuickBakeButtons()
-		]
-
-		+ SHorizontalBox::Slot()
-		.FillContentWidth(1.f)
-		.Padding(4.f, 0.f, 0.f, 0.f)
-		[
-			CreateBakeButton()
+			CreateBakeButtons()
 		];
 }
 
@@ -263,10 +283,10 @@ TSharedRef<SWidget> SConstraintList::CreateCompensateAllKeysButton()
 		];
 }
 
-TSharedRef<SWidget> SConstraintList::CreateQuickBakeButtons()
+TSharedRef<SWidget> SConstraintList::CreateBakeButtons()
 {
-	const TSharedPtr<FUICommandInfo> QuickBakeCommand = FControlRigConstraintsCommands::Get().QuickBake;
-	const TAttribute<FText> QuickBakeToolTipText(this, &SConstraintList::GetQuickBakeToolTipText);
+	const TSharedPtr<FUICommandInfo> BakeCommand = FControlRigConstraintsCommands::Get().Bake;
+	const TAttribute<FText> BakeToolTipText(this, &SConstraintList::GetBakeToolTipText);
 
 	// The two halves share an edge: the button's style rounds its left corners only, the combo's style its right ones.
 	return SNew(SHorizontalBox)
@@ -275,18 +295,19 @@ TSharedRef<SWidget> SConstraintList::CreateQuickBakeButtons()
 		.FillContentWidth(1.f)
 		[
 			SNew(SButton)
-			.ButtonStyle(&FControlRigEditorStyle::Get().GetWidgetStyle<FButtonStyle>("ControlRig.Constraints.QuickBakeButton"))
+			.ButtonStyle(&FControlRigEditorStyle::Get().GetWidgetStyle<FButtonStyle>("ControlRig.Constraints.BakeSplitButton"))
+			// The style already pads the label; adding the button's default padding on top would make the row taller.
 			.ContentPadding(FMargin(0.f))
-			// Surfaces the Quick Bake shortcut on the button performing the same action.
-			.ToolTip(CreateToolTip(QuickBakeToolTipText, QuickBakeCommand))
-			.IsEnabled_Lambda([this]{ return BakeViewModel->CanQuickBake(); })
+			// Surfaces the Bake shortcut on the button performing the same action.
+			.ToolTip(CreateToolTip(BakeToolTipText, BakeCommand))
+			.IsEnabled_Lambda([this]{ return BakeViewModel->CanBake(); })
 			.OnClicked_Lambda([this]
 			{
-				BakeViewModel->QuickBake();
+				BakeViewModel->Bake();
 				return FReply::Handled();
 			})
 			[
-				ConstraintListDetail::MakeButtonLabel(QuickBakeCommand->GetLabel())
+				ConstraintListDetail::MakeBakeButtonLabel(BakeCommand->GetLabel())
 			]
 		]
 
@@ -295,26 +316,9 @@ TSharedRef<SWidget> SConstraintList::CreateQuickBakeButtons()
 		.AutoWidth()
 		[
 			SNew(SComboButton)
-			.ComboButtonStyle(&FControlRigEditorStyle::Get().GetWidgetStyle<FComboButtonStyle>("ControlRig.Constraints.QuickBakeSettingsComboButton"))
-			.ToolTipText(LOCTEXT("QuickBakeSettingsTooltip", "Edit the settings the quick bake uses."))
-			.OnGetMenuContent(FOnGetContent::CreateSPLambda(this, [this]{ return CreateQuickBakeMenu(BakeViewModel.ToSharedRef()); }))
-		];
-}
-
-TSharedRef<SWidget> SConstraintList::CreateBakeButton()
-{
-	return SNew(SButton)
-		.ButtonStyle(&FControlRigEditorStyle::Get().GetWidgetStyle<FButtonStyle>("ControlRig.Constraints.BakeButton"))
-		.ContentPadding(FMargin(0.f))
-		.ToolTipText(this, &SConstraintList::GetBakeToolTipText)
-		.IsEnabled_Lambda([this]{ return BakeViewModel->CanBake(); })
-		.OnClicked_Lambda([this]
-		{
-			OpenBakeDialog();
-			return FReply::Handled();
-		})
-		[
-			ConstraintListDetail::MakeButtonLabel(LOCTEXT("Bake", "Bake..."))
+			.ComboButtonStyle(&FControlRigEditorStyle::Get().GetWidgetStyle<FComboButtonStyle>("ControlRig.Constraints.BakeSettingsComboButton"))
+			.ToolTipText(LOCTEXT("BakeSettingsTooltip", "Edit the settings the bake uses."))
+			.OnGetMenuContent(FOnGetContent::CreateSPLambda(this, [this]{ return CreateBakeSettingsMenu(BakeViewModel.ToSharedRef()); }))
 		];
 }
 
@@ -347,53 +351,11 @@ FText SConstraintList::GetCompensateAllKeysToolTipText() const
 		: LOCTEXT("CompensateAllKeysUnavailableTooltip", "Select one or more constraints with a dynamic offset to compensate first.");
 }
 
-FText SConstraintList::GetQuickBakeToolTipText() const
-{
-	return BakeViewModel->CanQuickBake()
-		? LOCTEXT("QuickBakeTooltip", "Bake the selected constraints into the level sequence using the quick bake settings.")
-		: LOCTEXT("QuickBakeNoSelectionTooltip", "Select one or more constraints to bake first.");
-}
-
 FText SConstraintList::GetBakeToolTipText() const
 {
 	return BakeViewModel->CanBake()
-		? LOCTEXT("BakeTooltip", "Bake the selected constraints into the level sequence.")
+		? LOCTEXT("BakeTooltip", "Bake the selected constraints into the level sequence using the bake settings.")
 		: LOCTEXT("BakeNoSelectionTooltip", "Select one or more constraints to bake first.");
-}
-
-void SConstraintList::OpenBakeDialog()
-{
-	// Place the window near the cursor, but adjusted so it stays within the cursor's monitor work area.
-	// The same size used to init the window drives the fit calculation, so the two stay in sync.
-	const FVector2f WindowSize(400.f, 450.f);
-	const FVector2D CursorPos = FSlateApplication::Get().GetCursorPos();
-	const FSlateRect Anchor(static_cast<float>(CursorPos.X), static_cast<float>(CursorPos.Y), static_cast<float>(CursorPos.X), static_cast<float>(CursorPos.Y));
-	const FVector2D WindowPos = FSlateApplication::Get().CalculatePopupWindowPosition(Anchor, WindowSize, true, FVector2f::ZeroVector, Orient_Vertical);
-
-	TSharedRef<SWindow> Window = SNew(SWindow)
-		.Title(LOCTEXT("BakeConstraintsTitle", "Bake Constraints"))
-		.CreateTitleBar(true)
-		.Type(EWindowType::Normal)
-		.SizingRule(ESizingRule::Autosized)
-		.ClientSize(WindowSize)
-		.ScreenPosition(WindowPos)
-		.FocusWhenFirstShown(true)
-		.ActivationPolicy(EWindowActivationPolicy::FirstShown);
-
-	const TWeakPtr<SWindow> WeakWindow = Window;
-	Window->SetContent(
-		SNew(SBakeConstraintsView, BakeViewModel.ToSharedRef())
-		.OnRequestClose_Lambda([WeakWindow]()
-		{
-			if (const TSharedPtr<SWindow> Window = WeakWindow.Pin())
-			{
-				Window->RequestDestroyWindow();
-			}
-		})
-	);
-
-	Window->MoveWindowTo(WindowPos);
-	GEditor->EditorAddModalWindow(Window);
 }
 
 TSharedRef<ITableRow> SConstraintList::OnGenerateRow(TSharedPtr<FConstraintListItem> InItem, const TSharedRef<STableViewBase>& OwnerTable)

@@ -3,6 +3,7 @@
 #include "BakeViewUtils.h"
 
 #include "DetailsViewArgs.h"
+#include "Editor/Constraints/Customizations/ConstraintBakeSettingsCustomization.h"
 #include "Editor/Constraints/ViewModels/BakeConstraintsViewModel.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "IDetailsView.h"
@@ -16,22 +17,22 @@
 
 namespace UE::ControlRigEditor
 {
-TSharedRef<SWidget> CreateQuickBakeMenu(const TSharedRef<FBakeConstraintsViewModel>& InViewModel)
+TSharedRef<SWidget> CreateBakeSettingsMenu(const TSharedRef<FBakeConstraintsViewModel>& InViewModel)
 {
 	constexpr bool bCloseAfterSelection = true;
 	FMenuBuilder MenuBuilder(bCloseAfterSelection, nullptr);
 
-	MenuBuilder.BeginSection("QuickBakeSettings", LOCTEXT("QuickBakeSettingsHeader", "Quick Bake Settings"));
+	MenuBuilder.BeginSection("BakeSettings", LOCTEXT("BakeSettingsHeader", "Bake Settings"));
 	{
 		constexpr bool bNoIndent = true;
-		MenuBuilder.AddWidget(CreateQuickBakeSettingsView(InViewModel), FText::GetEmpty(), bNoIndent);
+		MenuBuilder.AddWidget(CreateBakeSettingsView(InViewModel), FText::GetEmpty(), bNoIndent);
 	}
 	MenuBuilder.EndSection();
 
 	return MenuBuilder.MakeWidget();
 }
 
-TSharedRef<SWidget> CreateQuickBakeSettingsView(const TSharedRef<FBakeConstraintsViewModel>& InViewModel)
+TSharedRef<SWidget> CreateBakeSettingsView(const TSharedRef<FBakeConstraintsViewModel>& InViewModel)
 {
 	FStructureDetailsViewArgs StructureViewArgs;
 	StructureViewArgs.bShowObjects = true;
@@ -55,17 +56,12 @@ TSharedRef<SWidget> CreateQuickBakeSettingsView(const TSharedRef<FBakeConstraint
 			FOnGetPropertyTypeCustomizationInstance::CreateSP(Sequencer.ToSharedRef(), &ISequencer::MakeFrameNumberDetailsCustomization));
 	}
 
-	// Quick Bake always spans the full sequence range, so the start / end frame fields don't apply here.
-	DetailsView->GetDetailsView()->SetIsPropertyVisibleDelegate(FIsPropertyVisible::CreateLambda(
-		[](const FPropertyAndParent& InPropertyAndParent)
-		{
-			const FName PropertyName = InPropertyAndParent.Property.GetFName();
-			const FName StartFrameName = GET_MEMBER_NAME_CHECKED(FBakingAnimationKeySettings, StartFrame);
-			const FName EndFrameName = GET_MEMBER_NAME_CHECKED(FBakingAnimationKeySettings, EndFrame);
-			return PropertyName != StartFrameName && PropertyName != EndFrameName;
-		}));
+	// Orders the settings and hides the frame range unless the user asked for a custom one. This is the generic layout
+	// delegate rather than a layout registered for the struct, since only UClasses are queried for those.
+	DetailsView->GetDetailsView()->SetGenericLayoutDetailsDelegate(
+		FOnGetDetailCustomizationInstance::CreateStatic(&FConstraintBakeSettingsCustomization::MakeInstance, InViewModel));
 
-	DetailsView->SetStructureData(InViewModel->GetQuickBakeSettings());
+	DetailsView->SetStructureData(InViewModel->GetBakeSettings());
 
 	// Give the menu a consistent width; a details view left to its own devices reports a narrow width on the first frame.
 	return SNew(SBox).WidthOverride(480.f)[ DetailsView->GetWidget().ToSharedRef() ];

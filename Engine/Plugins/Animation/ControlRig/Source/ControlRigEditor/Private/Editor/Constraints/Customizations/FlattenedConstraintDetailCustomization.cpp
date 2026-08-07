@@ -9,7 +9,7 @@
 #include "Transform/TransformConstraint.h"
 #include "Editor/Constraints/SConstraintsWidget.h"
 #include "Editor/Constraints/ViewModels/ConstraintsDetailsViewModel.h"
-#include "Editor/Constraints/Views/Bake/SConstraintRelationship.h"
+#include "Editor/Constraints/Views/SConstraintRelationship.h"
 #include "UObject/UnrealType.h"
 #include "UObject/WeakObjectPtr.h"
 

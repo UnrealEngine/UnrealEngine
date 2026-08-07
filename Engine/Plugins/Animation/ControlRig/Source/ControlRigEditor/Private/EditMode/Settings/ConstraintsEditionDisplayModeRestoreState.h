@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "BakingAnimationKeySettings.h"
+#include "Editor/Constraints/Data/ConstraintBakeSettings.h"
 #include "Editor/Constraints/Data/EConstraintSelectionAutoMode.h"
 #include "ConstraintsEditionDisplayModeRestoreState.generated.h"
 
@@ -16,13 +16,9 @@ struct FControlRig_ConstraintsEditionRestoreState
 	UPROPERTY()
 	EControlRigEditor_ConstraintSelectionAutoMode LastAutoMode = EControlRigEditor_ConstraintSelectionAutoMode::None;
 
-	/** The bake settings the user last used in the bake constraints dialog. */
+	/** The bake settings the user last baked constraints with. */
 	UPROPERTY()
-	FBakingAnimationKeySettings BakeSettings;
-
-	/** The bake settings the user last used for a quick bake from the constraint list context menu. */
-	UPROPERTY()
-	FBakingAnimationKeySettings QuickBakeSettings;
+	FControlRig_ConstraintBakeSettings BakeSettings;
 
 	/** Fraction of the constraints edition widget's height the creation form took up last. */
 	UPROPERTY()
