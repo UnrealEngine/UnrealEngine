@@ -4351,6 +4351,8 @@ namespace ObjectTools
 			}
 		}
 
+		TArray<UObjectRedirector*, TInlineAllocator<8>> CompatibleRedirectors;
+
 		if ( !bMoveFailed )
 		{
 			// Make sure that a target package exists.
@@ -4420,8 +4422,33 @@ namespace ObjectTools
 					// We can rename on top of an object redirection (basically destroy the redirection and put us in its place).
 					UPackage* NewPackage = CreatePackage( *FullPackageName );
 
-					bool bFoundCompatibleRedirector = false;
-					UObjectRedirector* Redirector = nullptr;
+					const auto TryMoveRedirector = [&CompatibleRedirectors, NewPackage](FStringView ObjectName, UObject *DstObject) -> bool {
+						// If we found a redirector, check that the object it points to is of the same class.
+						UObjectRedirector *Redirector = 
+							Cast<UObjectRedirector>(StaticFindObject(UObjectRedirector::StaticClass(), NewPackage, ObjectName));
+
+						if (Redirector
+							&& Redirector->DestinationObject
+							&& Redirector->DestinationObject->GetClass() == DstObject->GetClass())
+						{
+							// Test renaming the redirector into a dummy package.
+							if (Redirector->Rename(*Redirector->GetName(), CreatePackage(TEXT("/Temp/TempRedirectors")), 
+									REN_Test))
+							{
+								// Actually rename the redirector here so it doesn't get in the way of the rename below.
+								Redirector->Rename(*Redirector->GetName(), CreatePackage(TEXT("/Temp/TempRedirectors")),
+									REN_DontCreateRedirectors | REN_DoNotDirty);
+
+								CompatibleRedirectors.Add(Redirector);
+								return false;
+							} 
+							else
+							{
+								return true;
+							}
+						}
+						return false;
+					};
 
 					UPackage* OldPackage = Object->GetPackage();
 					if (NewPackage != OldPackage)
@@ -4454,26 +4481,42 @@ namespace ObjectTools
 							NewPackage->SetWorldTileInfo(MakeUnique<FWorldTileInfo>(*OldPackage->GetWorldTileInfo()));
 						}
 
-						Redirector = Cast<UObjectRedirector>(StaticFindObject(UObjectRedirector::StaticClass(), NewPackage, *NewObjectName));
-						// If we found a redirector, check that the object it points to is of the same class.
-						if (Redirector
-							&& Redirector->DestinationObject
-							&& Redirector->DestinationObject->GetClass() == Object->GetClass())
-						{
-							// Test renaming the redirector into a dummy package.
-							if (Redirector->Rename(*Redirector->GetName(), CreatePackage(TEXT("/Temp/TempRedirectors")), REN_Test))
-							{
-								// Actually rename the redirector here so it doesn't get in the way of the rename below.
-								Redirector->Rename(*Redirector->GetName(), CreatePackage(TEXT("/Temp/TempRedirectors")), REN_DontCreateRedirectors);
+						bMoveRedirectorFailed |= TryMoveRedirector(NewObjectName, Object);
 
-								bFoundCompatibleRedirector = true;
-							}
-							else
+						if (UBlueprint *Blueprint = Cast<UBlueprint>(Object))
+						{
+							FName NewSkelClassName;
+							FName NewGenClassName;
+							Blueprint->GetBlueprintClassNames(NewGenClassName, NewSkelClassName, FName(NewObjectName));
+
+							if (Blueprint->GeneratedClass)
 							{
-								bMoveFailed = true;
-								bMoveRedirectorFailed = true;
+								bMoveRedirectorFailed |= TryMoveRedirector(
+									NewGenClassName.ToString(), 
+									Blueprint->GeneratedClass
+								);
+								bMoveRedirectorFailed |= TryMoveRedirector(
+									FString::Printf(TEXT("%s%s"), DEFAULT_OBJECT_PREFIX, *NewGenClassName.ToString()),
+									Blueprint->GeneratedClass->GetDefaultObject()
+								);
+								
+							}
+
+							if (Blueprint->SkeletonGeneratedClass && 
+								Blueprint->SkeletonGeneratedClass != Blueprint->GeneratedClass) 
+							{
+								bMoveRedirectorFailed |= TryMoveRedirector(
+									NewSkelClassName.ToString(), 
+									Blueprint->SkeletonGeneratedClass
+								);
+								bMoveRedirectorFailed |= TryMoveRedirector(
+									FString::Printf(TEXT("%s%s"), DEFAULT_OBJECT_PREFIX, *NewSkelClassName.ToString()),
+									Blueprint->SkeletonGeneratedClass->GetDefaultObject()
+								);
 							}
 						}
+
+						bMoveFailed = bMoveRedirectorFailed;
 					}
 					else
 					{
@@ -4501,7 +4544,7 @@ namespace ObjectTools
 								Path = FPaths::Combine(*FPaths::ProjectDir(), TEXT("Content"), TEXT("Sounds"), *LanguageExt, *(FPackageName::GetLongPackageAssetName(NewPackageName) + FPackageName::GetAssetPackageExtension()));
 
 								// Move the package into the correct file location by saving it
-								GEditor->Exec( NULL, *FString::Printf(TEXT("OBJ SAVEPACKAGE PACKAGE=\"%s\" FILE=\"%s\""), *NewPackageName, *Path) );
+								GEditor->Exec(nullptr, *FString::Printf(TEXT("OBJ SAVEPACKAGE PACKAGE=\"%s\" FILE=\"%s\""), *NewPackageName, *Path) );
 							}
 						}
 						else
@@ -4512,22 +4555,33 @@ namespace ObjectTools
 						}
 					}
 
-					if (bFoundCompatibleRedirector)
+					if (!CompatibleRedirectors.IsEmpty())
 					{
 						// Rename the redirector back since we are just testing
 						UPackage* DestinationPackage = FindPackage(NULL, *FullPackageName);
 
 						if ( ensure(DestinationPackage) )
 						{
-							if ( Redirector->Rename(*Redirector->GetName(), DestinationPackage, REN_Test) )
+							for (int32 i = 0; i < CompatibleRedirectors.Num(); ++i)
 							{
-								Redirector->Rename(*Redirector->GetName(), DestinationPackage, REN_DontCreateRedirectors);
-							}
-							else
-							{
-								UE_LOGF(LogObjectTools, Warning, "RenameObjectsInternal failed to return a redirector '%ls' to its original location. This was because there was already an asset in the way. Deleting redirector.", *Redirector->GetName());
-								DeleteRedirector(Redirector);
-								Redirector = NULL;
+								UObjectRedirector *Redirector = CompatibleRedirectors[i];
+								if (Redirector->Rename(*Redirector->GetName(), DestinationPackage, REN_Test))
+								{
+									Redirector->Rename(*Redirector->GetName(), DestinationPackage, 
+										REN_DontCreateRedirectors | REN_DoNotDirty);
+								}
+								else
+								{
+									DeleteRedirector(Redirector);
+									CompatibleRedirectors[i] = nullptr;
+
+									// If the above rename failed, then something is now occupying a spot
+									// required by the object
+									bMoveFailed = true;
+									ErrorMessage += FText::Format( NSLOCTEXT("UnrealEd", "Error_CouldntRestoreRedirector", 
+										"Failed to return redirector '{0}' to its original location, deleting.\n"), 
+										FText::FromString(Redirector->GetName())).ToString();
+								}
 							}
 						}
 					}
@@ -4544,15 +4598,14 @@ namespace ObjectTools
 			const FString& ObjName = MoveInfo.NewObjName;
 			const FString FullObjectPath = FString::Printf(TEXT("%s.%s"), *PkgName, *ObjName);
 
-			// We can rename on top of an object redirection (basically destroy the redirection and put us in its place).
-			UObjectRedirector* Redirector = Cast<UObjectRedirector>( StaticFindObject(UObjectRedirector::StaticClass(), NULL, *FullObjectPath) );
-			// If we found a redirector, check that the object it points to is of the same class.
-			if ( Redirector
-				&& Redirector->DestinationObject
-				&& Redirector->DestinationObject->GetClass() == Object->GetClass() )
+			// Delete any redirectors for this object. By this point, they will have been moved back to their 
+			// original locations. For non UBlueprints, this should only be a single redirector if it exists.
+			for (UObjectRedirector *Redirector : CompatibleRedirectors)
 			{
-				DeleteRedirector(Redirector);
-				Redirector = NULL;
+				if (Redirector) 
+				{
+					DeleteRedirector(Redirector);
+				}
 			}
 
 			UPackage* OldPackage = Object->GetOutermost();
