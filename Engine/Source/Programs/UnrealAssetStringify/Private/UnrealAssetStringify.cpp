@@ -79,20 +79,27 @@ Options:
 	                   per-command "OutputJson". Command-line --save / --force apply
 	                   to every command and combine with the JSON "Options".
 	--daemon           Long-lived mode: read stringify requests from stdin (one per
-	                   line) and stream results to stdout, never touching disk. FILE
-	                   is not required. For each request a one-line JSON result header
-	                   is written first, followed -- only on success -- by exactly
-	                   "Bytes" UTF-8 bytes of the asset JSON and a newline separator.
+	                   line) and answer on stdout. FILE is not required. For each
+	                   request a one-line JSON result header is written first,
+	                   followed -- on success, when not saving -- by exactly "Bytes"
+	                   UTF-8 bytes of the asset JSON and a newline separator. Saving
+	                   works like the other modes: command-line --save / --force
+	                   apply to every request, and a per-request "OutputJson" names
+	                   an explicit output file (and implies saving). Saved results
+	                   report their path in the header and carry no payload.
 	                   EOF on stdin shuts the daemon down.
 
 Daemon request format (one per line on stdin):
 	A bare path:        D:\foo\bar.uasset
-	or a JSON object:   {"InputAsset": "D:\\foo\\bar.uasset", "Id": "optional-token"}
+	or a JSON object:   {"InputAsset": "D:\\foo\\bar.uasset", "Id": "optional-token",
+	                     "OutputJson": "optional-explicit-output-path"}
 
 Daemon result header (one line of compact JSON, newline terminated):
 	{"Status":"Ok","InputAsset":"D:\\foo\\bar.uasset","Package":"/Game/Bar","Code":0,"Bytes":1234}
 	Status is "Ok" (payload follows) or "Error" (no payload; the "Error" field
-	carries a machine-readable tag). "Id" is echoed back when the request
+	carries a machine-readable tag). When the result was saved to a file the
+	header instead carries "Saved" (the written path), no payload follows, and
+	"Bytes" is the byte count written. "Id" is echoed back when the request
 	supplied one.
 
 Batch file format:
@@ -159,8 +166,11 @@ namespace UE::Private
 	// Emits one daemon result header on stdout: a single line of compact JSON, newline
 	// terminated. This always precedes the (optional) payload so the consumer learns the
 	// outcome and the exact payload length before reading any bytes.
-	//   Status : "Ok" (payload follows) | "Error" (no payload)
-	//   Bytes  : exact UTF-8 byte length of the payload that follows (0 if none)
+	//   Status : "Ok" (payload follows, unless "Saved" is present) | "Error" (no payload)
+	//   Bytes  : exact UTF-8 byte length of the payload (0 if none). When the result was
+	//            saved to disk instead of streamed, this is the byte count written.
+	//   Saved  : present only when the result was written to a file (its path); no
+	//            payload follows in that case.
 	//   The newline that separates the payload from the next record is NOT counted.
 	static void WriteResultHeader(
 		FUtf8StringView Status,
@@ -169,7 +179,22 @@ namespace UE::Private
 		int32 Code,
 		int32 PayloadBytes,
 		FUtf8StringView ErrorTag,
-		const FString& Id);
+		const FString& Id,
+		const FString& SavedPath = FString());
+
+	// Writes stringified asset JSON to a file -- the one save implementation shared by
+	// single-file, batch, and daemon modes so every mode derives identical output paths.
+	// ExplicitPath names the output file directly; when empty the default path is
+	// derived from the loaded package's recorded name and the asset's on-disk location
+	// (see the implementation). OutDestinationFile reports the path that was written
+	// (or would have been, on failure).
+	EReturnCodes SaveStringifiedJson(
+		const FUtf8String& Json,
+		const UPackage* Package,
+		FStringView Filename,
+		const FString& ExplicitPath,
+		bool bForce,
+		FString& OutDestinationFile);
 }
 
 // Returns a best guess package name given a filename that may or may not be
@@ -521,6 +546,77 @@ void UE::Private::IsolateAndCleanupCreatedObjects(const FUASObjectCreationCollec
 	}
 }
 
+UE::Private::EReturnCodes UE::Private::SaveStringifiedJson(
+	const FUtf8String& Json,
+	const UPackage* Package,
+	FStringView Filename,
+	const FString& ExplicitPath,
+	bool bForce,
+	FString& OutDestinationFile)
+{
+	if(!ExplicitPath.IsEmpty())
+	{
+		// Explicit path supplied via --save=PATH / -s=PATH or a per-command OutputJson
+		OutDestinationFile = ExplicitPath;
+		FPaths::NormalizeFilename(OutDestinationFile);
+	}
+	else
+	{
+		// Default path: Saved/<package-path>_uas.json
+		// _uas is a fingerprint for UnrealAssetStringify, .json is the extension
+		//
+		// The package was renamed during load to the name recorded inside the asset
+		// (Linker->Summary.PackageName), which can be stale if the file was moved
+		// on disk after its last save - use TryGetContentRelativeSubPath to get
+		// a file based name and avoid contention on a filename:
+		FString DestPackagePath = Package->GetPathName();
+		FString OnDiskSubPath;
+		if(UE::Private::TryGetContentRelativeSubPath(Filename, OnDiskSubPath))
+		{
+			// Mount root = leading "/Root" of the recorded package name.
+			FString MountRoot = DestPackagePath;
+			int32 SecondSlashIndex = INDEX_NONE;
+			if(DestPackagePath.Len() > 1 &&
+				DestPackagePath.RightChop(1).FindChar(TEXT('/'), SecondSlashIndex))
+			{
+				MountRoot = DestPackagePath.Left(SecondSlashIndex + 1);
+			}
+			DestPackagePath = MountRoot / OnDiskSubPath;
+		}
+
+		OutDestinationFile =
+			FPaths::ProjectSavedDir() +
+			DestPackagePath +
+			FString(TEXT("_uas.json"));
+	}
+
+	if(IFileManager::Get().FileExists(*OutDestinationFile) && !bForce)
+	{
+		UE_LOGFMT(LogUnrealAssetStringify, Error,
+			"Output file already exists: {0} (use --force / -f to overwrite)", OutDestinationFile);
+		return EReturnCodes::FileAlreadyExists;
+	}
+
+	TUniquePtr<FArchive> FileArchive(IFileManager::Get().CreateDebugFileWriter(*OutDestinationFile));
+	if(!FileArchive) // failed to create a file
+	{
+		UE_LOGFMT(LogUnrealAssetStringify, Error,
+			"Failed to create result file {0}", OutDestinationFile);
+		return EReturnCodes::CouldNotCreateResultFile;
+	}
+
+	FileArchive->Serialize((void*)Json.GetCharArray().GetData(), Json.GetCharArray().Num() - 1);
+	if(FileArchive->IsError()) // error during writing, likely disk space
+	{
+		UE_LOGFMT(LogUnrealAssetStringify, Error,
+			"Failed to write result file {0}", OutDestinationFile);
+		return EReturnCodes::CouldNotWriteResultFile;
+	}
+	UE_LOGFMT(LogUnrealAssetStringify, Display,
+		"Wrote result file: {0}", OutDestinationFile);
+	return EReturnCodes::Success;
+}
+
 int32 FUnrealAssetStringifyArgs::StringifyFile(FStringView Filename, const FUnrealAssetStringifyArgs& InArgs)
 {
 	UPackage* Package = nullptr;
@@ -537,72 +633,12 @@ int32 FUnrealAssetStringifyArgs::StringifyFile(FStringView Filename, const FUnre
 	{
 		// Emit the JSON on stdout only; diagnostics are routed to stderr.
 		WriteJsonToStdout(Json);
+		return (int32)UE::Private::EReturnCodes::Success;
 	}
-	else
-	{
-		FString DestinationFile;
-		if(!InArgs.SavePath.IsEmpty())
-		{
-			// Explicit path supplied via --save=PATH or -s=PATH
-			DestinationFile = InArgs.SavePath;
-			FPaths::NormalizeFilename(DestinationFile);
-		}
-		else
-		{
-			// Default path: Saved/<package-path>_uas.json
-			// _uas is a fingerprint for UnrealAssetStringify, .json is the extension
-			//
-			// The package was renamed above to the name recorded inside the asset
-			// (Linker->Summary.PackageName), which can be stale if the file was moved
-			// on disk after its last save - use TryGetContentRelativeSubPath to get
-			// a file based name and avoid contention on a filename:
-			FString DestPackagePath = Package->GetPathName();
-			FString OnDiskSubPath;
-			if(UE::Private::TryGetContentRelativeSubPath(Filename, OnDiskSubPath))
-			{
-				// Mount root = leading "/Root" of the recorded package name.
-				FString MountRoot = DestPackagePath;
-				int32 SecondSlashIndex = INDEX_NONE;
-				if(DestPackagePath.Len() > 1 &&
-					DestPackagePath.RightChop(1).FindChar(TEXT('/'), SecondSlashIndex))
-				{
-					MountRoot = DestPackagePath.Left(SecondSlashIndex + 1);
-				}
-				DestPackagePath = MountRoot / OnDiskSubPath;
-			}
 
-			DestinationFile =
-				FPaths::ProjectSavedDir() +
-				DestPackagePath +
-				FString(TEXT("_uas.json"));
-		}
-
-		if(IFileManager::Get().FileExists(*DestinationFile) && !InArgs.bForce)
-		{
-			UE_LOGFMT(LogUnrealAssetStringify, Error,
-				"Output file already exists: {0} (use --force / -f to overwrite)", DestinationFile);
-			return (int32)UE::Private::EReturnCodes::FileAlreadyExists;
-		}
-
-		TUniquePtr<FArchive> FileArchive(IFileManager::Get().CreateDebugFileWriter(*DestinationFile));
-		if(!FileArchive) // failed to create a file
-		{
-			UE_LOGFMT(LogUnrealAssetStringify, Error,
-				"Failed to create result file {0}", DestinationFile);
-			return (int32)UE::Private::EReturnCodes::CouldNotCreateResultFile;
-		}
-
-		FileArchive->Serialize((void*)Json.GetCharArray().GetData(), Json.GetCharArray().Num() - 1);
-		if(FileArchive->IsError()) // error during writing, likely disk space
-		{
-			UE_LOGFMT(LogUnrealAssetStringify, Error,
-				"Failed to write result file {0}", DestinationFile);
-			return (int32)UE::Private::EReturnCodes::CouldNotWriteResultFile;
-		}
-		UE_LOGFMT(LogUnrealAssetStringify, Display,
-			"Wrote result file: {0}", DestinationFile);
-	}
-	return (int32)UE::Private::EReturnCodes::Success;
+	FString DestinationFile;
+	return (int32)UE::Private::SaveStringifiedJson(
+		Json, Package, Filename, InArgs.SavePath, InArgs.bForce, DestinationFile);
 }
 
 int32 FUnrealAssetStringifyArgs::RunBatch(const FUnrealAssetStringifyArgs& InArgs)
@@ -721,7 +757,8 @@ void UE::Private::WriteResultHeader(
 	int32 Code,
 	int32 PayloadBytes,
 	FUtf8StringView ErrorTag,
-	const FString& Id)
+	const FString& Id,
+	const FString& SavedPath)
 {
 	// Serialize directly into a UTF-8 buffer: the writer is templated on UTF8CHAR,
 	// so the header is built in the same encoding as the payload and is emitted with
@@ -745,6 +782,10 @@ void UE::Private::WriteResultHeader(
 	{
 		Writer->WriteValue(UTF8TEXT("Error"), ErrorTag);
 	}
+	if(!SavedPath.IsEmpty())
+	{
+		Writer->WriteValue(UTF8TEXT("Saved"), SavedPath);
+	}
 	if(!Id.IsEmpty())
 	{
 		Writer->WriteValue(UTF8TEXT("Id"), Id);
@@ -761,21 +802,25 @@ void UE::Private::WriteResultHeader(
 	fputc('\n', stdout);
 }
 
-// Daemon mode: a long-lived process that stringifies assets named on stdin and streams
-// the results to stdout (never to disk), so an indexing service can walk a whole project
-// without materializing a _uas.json per asset.
+// Daemon mode: a long-lived process that stringifies assets named on stdin and answers
+// on stdout, so a driver can walk a whole project without paying an engine boot per
+// asset. Results stream back as payloads by default, or are saved to disk exactly like
+// a --save invocation when saving is enabled (command-line --save/--force, or a
+// per-request OutputJson naming an explicit output file).
 //
 // Write one request per line, then close stdin to shut the daemon down. A request is
-// either a bare path to a .uasset or a JSON object carrying an optional Id that is echoed
-// back so asynchronous callers can correlate responses:
+// either a bare path to a .uasset or a JSON object carrying an optional Id (echoed back
+// so asynchronous callers can correlate responses) and an optional OutputJson:
 //   D:\Project\Content\Foo.uasset
 //   {"InputAsset":"D:\\Project\\Content\\Foo.uasset","Id":"42"}
 //
 // Each request produces a one-line JSON header. On success it reports the payload length
-// and is immediately followed by that many bytes of asset JSON; otherwise it carries an
-// error tag and no payload:
+// and is immediately followed by that many bytes of asset JSON; a saved result instead
+// reports the written path in "Saved" and carries no payload; an error carries a tag and
+// no payload:
 //   {"Status":"Ok","InputAsset":"...","Package":"/Game/Foo","Code":0,"Bytes":1234,"Id":"42"}
 //   <1234 bytes of asset JSON>
+//   {"Status":"Ok","InputAsset":"...","Package":"/Game/Foo","Code":0,"Bytes":1234,"Saved":"D:\\...\\Foo_uas.json","Id":"42"}
 //   {"Status":"Error","InputAsset":"...","Code":3,"Error":"BadAsset","Id":"42"}
 int32 FUnrealAssetStringifyArgs::RunDaemon(const FUnrealAssetStringifyArgs& InArgs)
 {
@@ -830,9 +875,10 @@ int32 FUnrealAssetStringifyArgs::RunDaemon(const FUnrealAssetStringifyArgs& InAr
 			continue; // ignore blank lines
 		}
 
-		// A request is either a bare path or a JSON object with InputAsset/Id.
+		// A request is either a bare path or a JSON object with InputAsset/Id/OutputJson.
 		FString InputAsset;
 		FString Id;
+		FString OutputJson;
 		if(Line.StartsWith(TEXT("{")))
 		{
 			TSharedPtr<FJsonObject> ReqObj;
@@ -849,11 +895,18 @@ int32 FUnrealAssetStringifyArgs::RunDaemon(const FUnrealAssetStringifyArgs& InAr
 				continue;
 			}
 			ReqObj->TryGetStringField(TEXT("Id"), Id);
+			// OutputJson mirrors the batch command field: an explicit save path for this
+			// request, implying saving even when --save wasn't on the command line.
+			ReqObj->TryGetStringField(TEXT("OutputJson"), OutputJson);
 		}
 		else
 		{
 			InputAsset = Line;
 		}
+
+		// Save this request if saving is enabled globally, or it names its own path --
+		// the same rule batch commands follow.
+		const bool bSaveThis = InArgs.bSave || !OutputJson.IsEmpty();
 
 		// Track every UObject created during this asset's load so we can move them aside
 		// afterwards -- identical to the batch loop.
@@ -872,6 +925,28 @@ int32 FUnrealAssetStringifyArgs::RunDaemon(const FUnrealAssetStringifyArgs& InAr
 			// Failure: header only, no payload. The error tag identifies the cause and the
 			// consumer keeps reading.
 			WriteResultHeader(UTF8TEXT("Error"), InputAsset, PackageName, (int32)Ret, 0, LexToString(Ret), Id);
+		}
+		else if(bSaveThis)
+		{
+			// Save to disk exactly like a --save invocation would, and report the written
+			// path in the header instead of streaming a payload. A save failure is a soft
+			// error for this request; the daemon keeps serving.
+			FString DestinationFile;
+			const EReturnCodes SaveRet = UE::Private::SaveStringifiedJson(
+				Json, Package, InputAsset, OutputJson, InArgs.bForce, DestinationFile);
+			if(SaveRet == EReturnCodes::Success)
+			{
+				const int32 WrittenBytes = Json.GetCharArray().Num() > 1 ? Json.GetCharArray().Num() - 1 : 0;
+				// Default-derived paths are engine-relative; report an absolute path so
+				// consumers need not know the daemon's working directory.
+				WriteResultHeader(UTF8TEXT("Ok"), InputAsset, PackageName, (int32)SaveRet, WrittenBytes,
+					FUtf8StringView(), Id, FPaths::ConvertRelativePathToFull(DestinationFile));
+			}
+			else
+			{
+				WriteResultHeader(UTF8TEXT("Error"), InputAsset, PackageName, (int32)SaveRet, 0,
+					LexToString(SaveRet), Id);
+			}
 		}
 		else
 		{
@@ -1077,7 +1152,20 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 		UE_LOGFMT(LogUnrealAssetStringify, Display,
 			"Re-injected {0} CoreRedirect entries into the bootstrap cache for deterministic resolution",
 			Restored);
-		GConfig->SaveCurrentStateForBootstrap(*GetIniBootstrapFilename());
+		// Concurrently launched processes can all reach here (each found no cache at
+		// startup), so write to a process-unique temp file and rename it into place --
+		// the cache can then never be observed torn. A loser's rename fails harmlessly
+		// and its temp copy is deleted.
+		const FString BootstrapFilename = GetIniBootstrapFilename();
+		const FString BootstrapTempFilename = FString::Printf(
+			TEXT("%s.tmp-%u"), *BootstrapFilename, FPlatformProcess::GetCurrentProcessId());
+		GConfig->SaveCurrentStateForBootstrap(*BootstrapTempFilename);
+		if(!IFileManager::Get().Move(
+			*BootstrapFilename, *BootstrapTempFilename,
+			/*Replace*/ true, /*EvenIfReadOnly*/ false, /*Attributes*/ false, /*bDoNotRetryOrError*/ true))
+		{
+			IFileManager::Get().Delete(*BootstrapTempFilename, /*RequireExists*/ false, /*EvenIfReadOnly*/ false, /*Quiet*/ true);
+		}
 	}
 
 	FUnrealAssetStringifyArgs Args;
