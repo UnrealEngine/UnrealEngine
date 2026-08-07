@@ -232,13 +232,14 @@ class FBatchLoader
 public:
 	static inline int32 NumMetaBound = 0;
 	static inline int32 NumLoaded = 0;
+	static inline int32 NumSkipped = 0;
 	static inline int32 NumPropertyBags = 0;
 	static inline int32 NumPlansUpdated = 0;
 
 	// Packet must outlive this loader: the decoded Objects/DefaultInstanceViews are byte views into it.
 	FBatchLoader(FCustomBindings& InCustoms, FUObjectBatch&& InBatch, const FUObjectPacket& Packet);
 	~FBatchLoader();
-	void Load(UObject* Dst, int32 ObjectIndex);
+	[[nodiscard]] bool Load(UObject* Dst, int32 ObjectIndex);
 
 private:
 	using FMetaIndicesArray = TArray<int32, TInlineAllocator<16>>;

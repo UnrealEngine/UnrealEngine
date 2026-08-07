@@ -13,7 +13,9 @@
 #include "UObject/UnrealType.h"
 #include "UObject/SparseDelegate.h"
 #include "UObject/OverridableManager.h"
+#include "Algo/Transform.h"
 #include "Containers/StringFwd.h"
+#include "Templates/Function.h"
 #include "StructUtils/InstancedStruct.h"
 #include "StructUtils/InstancedStructContainer.h"
 #include "StructUtils/PropertyBag.h"
@@ -967,12 +969,11 @@ static bool DiffOverrides(const FOverriddenPropertySet* A, const FOverriddenProp
 struct FPackageReferenceProcessor : public FSimpleReferenceProcessorBase
 {
 	const UObject* Root;
-	int32 InstanceNumber;
-	TMap<FString, const UObject*>& OutObjects;
 	TSet<const UObject*>& Visited;
+	TFunctionRef<void(UObject*)> VisitObject;
 
-	FPackageReferenceProcessor(const UObject* InRoot, int32 InInstanceNumber, TMap<FString, const UObject*>& InOutObjects, TSet<const UObject*>& InVisited)
-	: Root(InRoot), InstanceNumber(InInstanceNumber), OutObjects(InOutObjects), Visited(InVisited)
+	FPackageReferenceProcessor(const UObject* InRoot, TSet<const UObject*>& InVisited, TFunctionRef<void(UObject*)> InVisitObject)
+	: Root(InRoot), Visited(InVisited), VisitObject(InVisitObject)
 	{}
 
 	FORCEINLINE void HandleTokenStreamObjectReference(FWorkerContext& Context, UObject* ReferencingObject, UObject*& Object, FMemberId, EOrigin, bool)
@@ -987,7 +988,8 @@ struct FPackageReferenceProcessor : public FSimpleReferenceProcessorBase
 		{
 			return;
 		}
-		OutObjects.Emplace(GetSanitizedPathName(Object, Root, InstanceNumber), Object);
+
+		VisitObject(Object);
 		Context.ObjectsToSerialize.Add<Options>(Object);
 	}
 };
@@ -997,26 +999,37 @@ bool DiffObjects(FDiffObjectContext& Ctx)
 	TMap<FString, const UObject*> ObjectsA;
 	TMap<FString, const UObject*> ObjectsB;
 
-	auto FillObjectMap = [](const UObject* Root, int32 InstanceNumber, TMap<FString, const UObject*>& OutObjects)
+	TSet<FString> SkippedPathNames;
+	if (Ctx.SkippedObjects)
 	{
-		OutObjects.Reserve(256);
-		ForEachObjectWithOuter(Root, [&OutObjects, Root, InstanceNumber](UObject* Obj)
-		{
-			OutObjects.Emplace(GetSanitizedPathName(Obj, Root, InstanceNumber), Obj);
-			return true;
-		});
-	};
-	auto FillObjectMapFromRoots = [](const UObject* Root, int32 InstanceNumber, TMap<FString, const UObject*>& OutObjects)
+		// The skip set spans all packages; only objects under RootB can match, so filter before
+		// paying for the sanitized path name.
+		Algo::TransformIf(*Ctx.SkippedObjects, SkippedPathNames,
+			[&Ctx](const UObject* SkippedObject) { return SkippedObject->IsIn(Ctx.RootB); },
+			[&Ctx](const UObject* SkippedObject) { return GetSanitizedPathName(SkippedObject, Ctx.RootB, Ctx.InstanceNumberB); });
+	}
+
+	auto FillObjectMapFromRoots = [&SkippedPathNames](const UObject* Root, int32 InstanceNumber, TMap<FString, const UObject*>& OutObjects)
 	{
 		OutObjects.Reserve(256);
 		TSet<const UObject*> Visited;
 		TArray<UObject*> InitialObjects;
-		ForEachObjectWithOuter(Root, [&InitialObjects, &OutObjects, &Visited, Root, InstanceNumber](UObject* Obj)
+
+		auto VisitObject = [&OutObjects, Root, InstanceNumber, &SkippedPathNames](UObject* Object)
+		{
+			const FString SanitizedPathName = GetSanitizedPathName(Object, Root, InstanceNumber);
+			if (!SkippedPathNames.Contains(SanitizedPathName))
+			{
+				OutObjects.Emplace(SanitizedPathName, Object);
+			}
+		};
+
+		ForEachObjectWithOuter(Root, [&InitialObjects, &Visited, &VisitObject](UObject* Obj)
 		{
 			if (Obj->HasAnyFlags(RF_Standalone|RF_HasExternalPackage))
 			{
 				InitialObjects.Add(Obj);
-				OutObjects.Emplace(GetSanitizedPathName(Obj, Root, InstanceNumber), Obj);
+				VisitObject(Obj);
 				Visited.Add(Obj);
 			}
 		});
@@ -1026,7 +1039,7 @@ bool DiffObjects(FDiffObjectContext& Ctx)
 			return;
 		}
 
-		FPackageReferenceProcessor Processor(Root, InstanceNumber, OutObjects, Visited);
+		FPackageReferenceProcessor Processor(Root, Visited, VisitObject);
 		FSimpleReferenceProcessorBase::FWorkerContext WorkerCtx;
 		WorkerCtx.SetInitialObjectsUnpadded(InitialObjects);
 		CollectReferences(Processor, WorkerCtx);

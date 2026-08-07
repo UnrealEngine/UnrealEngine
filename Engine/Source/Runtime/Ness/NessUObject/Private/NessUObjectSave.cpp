@@ -220,6 +220,11 @@ void FBatchSaver::WriteStableNames(TArray64<uint8>& Out, TConstArrayView<FNameId
 
 TArray64<uint8>	FBatchSaver::Write(TArray<FStructId>* OutRuntimeIds) const
 {
+	if (SavedObjects.Num() == 0)
+	{
+		return {};
+	}
+
 	ESchemaFormat Format = OutRuntimeIds ? ESchemaFormat::InMemoryNames : ESchemaFormat::StableNames;
 
 	// Build partial schemas

@@ -439,8 +439,14 @@ void FBatchLoader::LoadAndBindPropertyBags(FByteReader& It)
 	}
 }
 
-void FBatchLoader::Load(UObject* Dst, int32 ObjectIndex)
+bool FBatchLoader::Load(UObject* Dst, int32 ObjectIndex)
 {
+	if (ObjectMap[ObjectIndex] == ~0u)
+	{
+		++NumSkipped;
+		return false;
+	}
+
 	if (UStruct* Struct = Cast<UStruct>(Dst))
 	{
 		LoadStructMeta(Struct, ObjectIndex);
@@ -453,6 +459,8 @@ void FBatchLoader::Load(UObject* Dst, int32 ObjectIndex)
 	{
 		LoadObject(Dst, ObjectIndex);
 	}
+
+	return true;
 }
 
 void FBatchLoader::LoadObject(UObject* Dst, FStructView In)

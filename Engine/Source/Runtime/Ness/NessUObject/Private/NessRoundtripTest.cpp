@@ -946,6 +946,103 @@ bool UseObjectOverride(UObject* Object, FArchive& Ar)
 	return false;
 }
 
+////////////////////////////////////////////////////////////////////////////////
+bool					IsUnsupportedStruct(FBindId Id);
+bool					IsStrictSave();
+const TSet<FBindId>*	FindUnsupportedStructs(FBindId Id);
+FBindId					IndexEffectiveStructBindId(const UStruct*);
+
+// Strict save mode (-strictsave) report of the objects skipped during save because their class reaches a
+// custom-serialize struct with no explicit Ness binding.
+struct FStrictSaveReport
+{
+	// Distinct unsupported struct bind id -> number of skipped objects that referenced it.
+	TMap<FBindId, int32>				StructObjectCounts;
+	// Distinct unsupported struct bind id -> path of one example object that referenced it.
+	TMap<FBindId, FString>				StructExampleOwners;
+	// Total number of objects skipped during save because of an unsupported struct binding.
+	int32								NumSkippedObjects = 0;
+};
+
+static void ReportStrictSaveSkip(FBindId Id, const UObject* Object, FStrictSaveReport& Report)
+{
+	++Report.NumSkippedObjects;
+
+	if (const TSet<FBindId>* UnsupportedStructs = FindUnsupportedStructs(Id))
+	{
+		for (FBindId Struct : *UnsupportedStructs)
+		{
+			int32& Count = Report.StructObjectCounts.FindOrAdd(Struct);
+			if (Count == 0)
+			{
+				Report.StructExampleOwners.Add(Struct, Object->GetPathName());
+			}
+			++Count;
+		}
+	}
+}
+
+// Mirrors the CreateUObjectPacket export loop, but only records which exports strict save will skip.
+static void ReportStrictSaveSkips(const FLinkerSave& LinkerSave, FStrictSaveReport& Report)
+{
+	if (!IsStrictSave())
+	{
+		return;
+	}
+
+	for (const FObjectExport& Export : LinkerSave.ExportMap)
+	{
+		if (UField* Field = Cast<UField>(Export.Object))
+		{
+			FBindId Id = GUE.Names.IndexBindId(IndexMetaType(Field));
+			if (GUE.Customs.FindStruct(Id))
+			{
+				continue;
+			}
+		}
+
+		FBindId Id = IndexEffectiveStructBindId(Export.Object->GetClass());
+		if (IsUnsupportedStruct(Id))
+		{
+			ReportStrictSaveSkip(Id, Export.Object, Report);
+		}
+	}
+}
+
+static void PrintStrictSaveReport(const FStrictSaveReport& Report)
+{
+	if (!IsStrictSave())
+	{
+		return;
+	}
+
+	if (Report.StructObjectCounts.Num())
+	{
+		// Report each distinct unsupported struct once, most-blocking first.
+		TArray<FBindId> UnsupportedStructs;
+		Report.StructObjectCounts.GetKeys(UnsupportedStructs);
+		Algo::Sort(UnsupportedStructs, [&Report](FBindId A, FBindId B)
+		{
+			return Report.StructObjectCounts[A] > Report.StructObjectCounts[B];
+		});
+
+		UE_LOGFMT(LogNessUObject, Display, "");
+		UE_LOGFMT(LogNessUObject, Display, "----------------------------------------");
+		UE_LOGFMT(LogNessUObject, Display, "Unsupported Ness struct bindings ({Num})", UnsupportedStructs.Num());
+		UE_LOGFMT(LogNessUObject, Display, "----------------------------------------");
+		for (FBindId Struct : UnsupportedStructs)
+		{
+			UE_LOGFMT(LogNessUObject, Display, "  {Struct} - skipped {Count} object(s), e.g. {Example}",
+				GUE.Debug.Print(Struct), Report.StructObjectCounts[Struct], Report.StructExampleOwners[Struct]);
+		}
+	}
+
+	UE_LOGFMT(LogNessUObject, Display, "Strict save skipped {NumSkipped} object(s) ({NumStructs} unsupported struct bindings)",
+		Report.NumSkippedObjects, Report.StructObjectCounts.Num());
+}
+
+////////////////////////////////////////////////////////////////////////////////
+
 class FLinkerSandbox
 {
 public:
@@ -980,6 +1077,7 @@ private:
 		FName OriginalName;
 		FName CloneName;
 		TUniquePtr<FLoadingHooks> Hooks;
+		bool bInitialized = false;
 	};
 
 	FMountedBatch* EnsureBegin(UObject* Object);
@@ -988,11 +1086,14 @@ private:
 	bool bAllAssets = false;
 	ERoundtrip SaveOptions = ERoundtrip::None;
 	uint32 NumExcludedPackages = 0;
+	uint32 NumSkippedPackages = 0;
 	TArray<FName> PackageNames;
 	TArray<UPackage*> SavedPackages;
 	TMap<FName, FMountedBatch*> BatchByOriginalName;
 	TMap<FName, FPackagePath> MountedBaselinePackages;
 	TMap<FName, TUniquePtr<FMountedBatch>> MountedPlainpropsPackages;
+	TSet<const UObject*> SkippedObjects;
+	FStrictSaveReport StrictSaveReport;
 };
 
 void FLinkerSandbox::SaveNess(FLinkerSave& LinkerSave)
@@ -1001,7 +1102,13 @@ void FLinkerSandbox::SaveNess(FLinkerSave& LinkerSave)
 	FName PackageName = LinkerSave.LinkerRoot->GetFName();
 
 	UE_LOGFMT(LogNessUObject, Log, " Saving Ness for {PackageName}...", PackageName);
+	ReportStrictSaveSkips(LinkerSave, StrictSaveReport);
 	FUObjectPacket Packet = CreateUObjectPacket(LinkerSave);
+	if (!Packet.IsValid())
+	{
+		// Every export was skipped; write no packet so the package loads via its legacy stream.
+		return;
+	}
 	WriteUObjectPacket(LinkerSave, Packet);
 
 	if (EnumHasAnyFlags(SaveOptions, ERoundtrip::TextMemory | ERoundtrip::TextStable))
@@ -1082,17 +1189,25 @@ FLinkerSandbox::FMountedBatch* FLinkerSandbox::EnsureBegin(UObject* Object)
 		return nullptr;
 	}
 	FMountedBatch& Batch = **BatchPtr;
-	if (!Batch.Hooks)
+	if (!Batch.bInitialized)
 	{
+		Batch.bInitialized = true;
 		FLinkerLoad& LinkerLoad = *static_cast<FLinkerLoad*>(Object->GetLinker());
-
-		TPair<FSensitiveName, FSensitiveName> RemapPackageName(FSensitiveName(Batch.OriginalName), FSensitiveName(Batch.CloneName));
-		FLoadingHooks::FState State = {
-			.LinkerLoad = LinkerLoad,
-			.NameRemap = RemapPackageName,
-		};
-		Batch.Hooks = MakeUnique<FLoadingHooks>(LinkerLoad, MoveTemp(State));
-		check(Batch.Hooks->GetPacket().IsValid());
+		if (const int64 PacketOffset = FindUObjectPacket(LinkerLoad); PacketOffset > 0)
+		{
+			TPair<FSensitiveName, FSensitiveName> RemapPackageName(FSensitiveName(Batch.OriginalName), FSensitiveName(Batch.CloneName));
+			FLoadingHooks::FState State = {
+				.LinkerLoad = LinkerLoad,
+				.NameRemap = RemapPackageName,
+			};
+			Batch.Hooks = MakeUnique<FLoadingHooks>(LinkerLoad, MoveTemp(State), PacketOffset);
+			check(Batch.Hooks->GetPacket().IsValid());
+		}
+		else
+		{
+			// No packet means every export was skipped at save; count the package as skipped
+			++NumSkippedPackages;
+		}
 	}
 	return &Batch;
 }
@@ -1114,10 +1229,13 @@ bool FLinkerSandbox::LoadObject(const FSerializeOverrideContext& Context)
 	{
 		return false;
 	}
+	check(Batch->bInitialized);
 
 	FLinkerLoad* Linker = Object->GetLinker();
 	check(Linker != nullptr);
-	return Batch->Hooks->OnSerializeObject(*Linker, Object);
+
+	// do not track SkippedObjects here, returning false will end up in LoadProperties anyways
+	return Batch->Hooks && Batch->Hooks->OnSerializeObject(*Linker, Object);
 }
 
 // see SerializeProperties in NessUObjectHooks
@@ -1144,8 +1262,15 @@ bool FLinkerSandbox::LoadProperties(const FSerializeOverrideContext& Context)
 	{
 		return false;
 	}
+	check(Batch->bInitialized);
 
-	return Batch->Hooks->OnSerializeProperties(*Archive, Object);
+	const bool bLoaded = Batch->Hooks && Batch->Hooks->OnSerializeProperties(*Archive, Object);
+	if (!bLoaded)
+	{
+		SkippedObjects.Add(Object);
+	}
+
+	return bLoaded;
 }
 
 #endif
@@ -1794,6 +1919,9 @@ int32 FLinkerSandbox::LoadAndDiff(const FLinkerDiffSettings& DiffSettings, FDrop
 	// Roundtrip Ness and diff against baseline (TPS or UPS)
 	if (EnumHasAnyFlags(SaveOptions, ERoundtrip::Ness))
 	{
+		// Fresh skip set for this pass; the Ness load below fills it (per-object and whole-package skips).
+		SkippedObjects.Reset();
+
 		TBitArray<> InstancedSet;
 		InstancedSet.Reserve(NumPackages);
 		{
@@ -1859,6 +1987,8 @@ int32 FLinkerSandbox::LoadAndDiff(const FLinkerDiffSettings& DiffSettings, FDrop
 			DropPackages(CopyTemp(BaselinePackages), DropPackagesFunc, FLinkerSandbox::BaseNumber);
 		}
 
+		PrintStrictSaveReport(StrictSaveReport);
+
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(DiffPackages);
 			UE_LOGFMT(LogNessUObject, Display, "Diffing {Num} packages...", NumPackages);
@@ -1866,7 +1996,7 @@ int32 FLinkerSandbox::LoadAndDiff(const FLinkerDiffSettings& DiffSettings, FDrop
 			EParallelForFlags Flags = EParallelForFlags::Unbalanced;
 			Flags |= FPlatformMisc::IsDebuggerPresent() ? EParallelForFlags::ForceSingleThread : EParallelForFlags::None;
 
-			FDiffObjectFilter Filter = 
+			FDiffObjectFilter Filter =
 			{
 				DiffSettings.BypassNativeIdenticalStructs,
 				DiffSettings.IgnoreStructs,
@@ -1886,6 +2016,7 @@ int32 FLinkerSandbox::LoadAndDiff(const FLinkerDiffSettings& DiffSettings, FDrop
 				[this, &NumDiffs, &NumIgnored, &BaselinePackages, &NessPackages, &Filter, &DiffSettings](int32 I)
 			{
 				FDiffObjectContext Ctx = CreateDefaultDiffObjectContext(BaselinePackages[I], NessPackages[I], Filter, DiffSettings.DiffFunctions, FLinkerSandbox::BaseNumber, FLinkerSandbox::NessNumber);
+				Ctx.SkippedObjects = SkippedObjects.Num() ? &SkippedObjects : nullptr;
 				{
 					TRACE_CPUPROFILER_EVENT_SCOPE(DiffObjects);
 					DiffObjects(Ctx);
@@ -1957,7 +2088,9 @@ int32 FLinkerSandbox::LoadAndDiff(const FLinkerDiffSettings& DiffSettings, FDrop
 	UE_LOGFMT(LogNessUObject, Display, "----------------------------------------");
 	UE_LOGFMT(LogNessUObject, Display, "Loaded packages:      {Num}", PackageNames.Num());
 	UE_LOGFMT(LogNessUObject, Display, "Excluded packages:    {NumExcludedPackages}", NumExcludedPackages);
+	UE_LOGFMT(LogNessUObject, Display, "Skipped packages:     {NumSkippedPackages}", NumSkippedPackages);
 	UE_LOGFMT(LogNessUObject, Display, "Loaded exports:       {NumLoaded}", FBatchLoader::NumLoaded);
+	UE_LOGFMT(LogNessUObject, Display, "Skipped exports:      {NumSkipped}", FBatchLoader::NumSkipped);
 	UE_LOGFMT(LogNessUObject, Display, "Loaded property bags: {NumPropertyBags}", FBatchLoader::NumPropertyBags);
 	UE_LOGFMT(LogNessUObject, Display, "Bound meta schemas:   {NumMetaBound}", FBatchLoader::NumMetaBound);
 	UE_LOGFMT(LogNessUObject, Display, "Updated load plans:   {NumPlansUpdated}", FBatchLoader::NumPlansUpdated);

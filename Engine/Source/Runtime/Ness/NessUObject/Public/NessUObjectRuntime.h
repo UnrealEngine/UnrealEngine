@@ -264,6 +264,7 @@ private:
 };
 
 struct FPropertyBindingFactories;
+struct FStructSupport;
 
 struct FGlobals
 {
@@ -288,6 +289,7 @@ struct FGlobals
 	FDebugIds					Debug;
 
 	TUniquePtr<FPropertyBindingFactories>	Factories;
+	TUniquePtr<FStructSupport>				StructSupport;
 };
 UE_API extern FGlobals GUE;
 

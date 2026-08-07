@@ -59,7 +59,7 @@ FLoadingHooks::FLoadingHooks(FUObjectPacket&& InPacket, FUObjectBatch&& InBatch,
 	Num = 0;
 }
 
-void FLoadingHooks::SerializeImpl(UObject* Object)
+bool FLoadingHooks::SerializeImpl(UObject* Object)
 {
 	// {,,UnrealEditor-NessUObject.dll}UE::Ness::FLoadingHooks::ObjectCount
 	ObjectCount.fetch_add(1, std::memory_order_relaxed);
@@ -75,12 +75,15 @@ void FLoadingHooks::SerializeImpl(UObject* Object)
 	const FObjectExport& Export = LinkerLoad->ExportMap[ExportIndex];
 	check(Export.Object == Object);
 
-	BatchLoader.Load(Object, ExportIndex);
+	return BatchLoader.Load(Object, ExportIndex);
 }
 
 bool FLoadingHooks::OnSerializeProperties(FArchive& Archive, UObject* Object)
 {
-	SerializeImpl(Object);
+	if (!SerializeImpl(Object))
+	{
+		return false;
+	}
 
 #if WITH_EDITOR
 	FLinkerLoad* LinkerLoad = Object->GetLinker();
@@ -120,7 +123,8 @@ bool FLoadingHooks::OnSerializeObject(FArchive& Archive, UObject* Object)
 		return false;
 	}
 
-	SerializeImpl(Object);
+	const bool bLoaded = SerializeImpl(Object);
+	check(bLoaded);
 	return true;
 }
 

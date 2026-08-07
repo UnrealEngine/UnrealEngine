@@ -83,6 +83,7 @@ struct FDiffObjectContext
 	const TMap<UScriptStruct*, FDiffStructFunction> DiffStructFunctions;
 	int32 InstanceNumberA = NAME_NO_NUMBER;
 	int32 InstanceNumberB = NAME_NO_NUMBER;
+	const TSet<const UObject*>* SkippedObjects = nullptr;
 
 	// temporary data structures	
 	TSet<TPair<const UObject*, const UObject*>> Visited;

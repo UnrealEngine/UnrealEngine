@@ -49,7 +49,7 @@ public:
 	const FUObjectPacket&	GetPacket() const { return Packet; }
 
 private:
-	void					SerializeImpl(UObject* Object);
+	bool					SerializeImpl(UObject* Object);
 	FUObjectPacket			Packet;
 	FLinkerPropertyBatch	Properties;
 	FLinkerPropertyBindings	Customs;

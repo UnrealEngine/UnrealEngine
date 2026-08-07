@@ -17,6 +17,8 @@ namespace UE::Ness
 FType			IndexType(const UField*);
 FType			IndexMetaType(const UField*);
 const UStruct*	SkipEmptyBases(const UStruct*);
+bool			IsStrictSave();
+bool			IsUnsupportedStruct(FBindId Id);
 
 
 
@@ -28,6 +30,12 @@ enum ENessMarker : uint32
 };
 
 static const FPackageOffsetTable::FFourCc PacketSpotFourCc("ness");
+
+FBindId IndexEffectiveStructBindId(const UStruct* Struct)
+{
+	const UStruct* EffectiveStruct = SkipEmptyBases(Struct);
+	return GUE.Names.IndexBindId(IndexType(EffectiveStruct));
+}
 
 ////////////////////////////////////////////////////////////////////////////////
 FUObjectPacket CreateUObjectPacket(const FLinkerSave& LinkerSave)
@@ -60,9 +68,13 @@ FUObjectPacket CreateUObjectPacket(const FLinkerSave& LinkerSave)
 			}
 		}
 
-		const UStruct* Struct = SkipEmptyBases(Export.Object->GetClass());
-		FBindId Id = GUE.Names.IndexBindId(IndexType(Struct));
-		if (const FOverriddenPropertySet* Overriddes = FOverridableManager::Get().GetOverriddenProperties(Export.Object))
+		FBindId Id = IndexEffectiveStructBindId(Export.Object->GetClass());
+		if (IsStrictSave() && IsUnsupportedStruct(Id))
+		{
+			// The unsupported type will save and load via its legacy stream
+			BatchSaver.Skip(Id, Export.Object);
+		}
+		else if (const FOverriddenPropertySet* Overriddes = FOverridableManager::Get().GetOverriddenProperties(Export.Object))
 		{
 			BatchSaver.SaveObjectWithOverrides(Id, Export.Object, *Overriddes, Export.Object->GetArchetype());
 		}
@@ -87,6 +99,8 @@ FUObjectPacket CreateUObjectPacket(const FLinkerSave& LinkerSave)
 ////////////////////////////////////////////////////////////////////////////////
 void WriteUObjectPacket(FArchive& Archive, const FUObjectPacket& Packet)
 {
+	check(Packet.IsValid());
+
 	FMemoryView View(Packet);
 
 	uint32 Markers[] = { ENessMarker::Open, ENessMarker::Close };
@@ -102,6 +116,8 @@ void WriteUObjectPacket(FArchive& Archive, const FUObjectPacket& Packet)
 ////////////////////////////////////////////////////////////////////////////////
 void WriteUObjectPacket(FLinkerSave& Linker, const FUObjectPacket& Packet)
 {
+	check(Packet.IsValid());
+
 	FArchive* Saver = Linker.Saver;
 	check(Saver != nullptr);
 
