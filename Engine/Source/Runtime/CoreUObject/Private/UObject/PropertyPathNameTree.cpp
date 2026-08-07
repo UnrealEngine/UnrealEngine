@@ -5,6 +5,7 @@
 #include "Hash/Blake3.h"
 #include "Misc/StringBuilder.h"
 #include "Templates/TypeHash.h"
+#include "UObject/UObjectThreadContext.h"
 
 namespace UE
 {
@@ -97,9 +98,26 @@ void FPropertyPathNameTree::FNode::SetTag(const FPropertyTag& Tag)
 		}
 		else
 		{
-			ensureMsgf(LocalValue->Tag.GetType() == Tag.GetType(),
-				TEXT("Tag mismatch in property path name tree for property %s of type %s."),
-				*WriteToString<32>(Tag.Name), *WriteToString<64>(Tag.GetType()));
+#if UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
+			// Speculative probes of binary payloads (see FStructProperty::LoadTypeName)
+			// parse bytes that were never tagged data, so two probes can record the
+			// same garbage path with different types. The probe's failure is detected
+			// and recovered from later, by FPropertyTag::SerializeTaggedProperty -
+			// a mismatch here is expected noise in that mode, not data loss.
+			const FUObjectSerializeContext* SerializeContext = FUObjectThreadContext::Get().GetSerializeContext();
+			if (SerializeContext && SerializeContext->bIsLoadingToUnknownPropertyTree)
+			{
+				UE_CLOG(LocalValue->Tag.GetType() != Tag.GetType(),
+					LogCore, Verbose, TEXT("Tag mismatch in property path name tree during speculative load for property %s of type %s."),
+					*WriteToString<32>(Tag.Name), *WriteToString<64>(Tag.GetType()));
+			}
+			else
+#endif // UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
+			{
+				ensureMsgf(LocalValue->Tag.GetType() == Tag.GetType(),
+					TEXT("Tag mismatch in property path name tree for property %s of type %s."),
+					*WriteToString<32>(Tag.Name), *WriteToString<64>(Tag.GetType()));
+			}
 		}
 	}
 }

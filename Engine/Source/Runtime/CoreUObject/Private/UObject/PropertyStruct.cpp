@@ -572,6 +572,22 @@ bool FStructProperty::LoadTypeName(UE::FPropertyTypeName Type, const FPropertyTa
 		SetMetaData(UE::NAME_OriginalType, *WriteToString<256>(TypePath));
 		return true;
 	}
+#if UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
+	// A tag is marked BinaryOrNative whenever the struct's native type declares a custom
+	// serializer (WithSerializer), but a custom Serialize that returns false falls back to
+	// tagged serialization at save time (e.g. Verse SpatialMath's vector3, whose serializer
+	// exists only to version a component-handedness fixup), so the payload is often still
+	// fully tagged. Optimistically load these through the fallback struct as well: if the
+	// payload really is a native/binary stream the tagged parse fails and
+	// SerializeTaggedProperty's bounded recovery (UE_INTERNAL_LINKER_BOUNDS) skips the value
+	// cleanly - no worse than refusing here, and tagged payloads survive into the IDO.
+	if (Tag && Tag->SerializeType == EPropertyTagSerializeType::BinaryOrNative)
+	{
+		Struct = GetFallbackStruct();
+		SetMetaData(UE::NAME_OriginalType, *WriteToString<256>(TypePath));
+		return true;
+	}
+#endif // UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
 #endif // WITH_EDITORONLY_DATA
 
 	return false;

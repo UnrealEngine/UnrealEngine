@@ -9,6 +9,7 @@
 #include "String/Split.h"
 #include "UObject/BlueprintsObjectVersion.h"
 #include "UObject/DebugSerializationFlags.h"
+#include "UObject/InstanceDataObjectUtils.h"
 #include "UObject/OverriddenPropertySet.h"
 #include "UObject/OverriddenObjectsExternalHandler.h"
 #include "UObject/Package.h"
@@ -576,7 +577,34 @@ void FPropertyTag::SerializeTaggedProperty(FStructuredArchive::FSlot Slot, FProp
 #endif//UE_INTERNAL_LINKER_BOUNDS
 	)
 	{
-		UE_LOG(LogClass, Error, TEXT("Failed loading tagged %s. Read %" INT64_FMT "B, expected %dB. Package: %s"), *GetFullNameSafe(Property), EndOfProperty - StartOfProperty, Size, *UnderlyingArchive.GetArchiveName());
+#if UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
+		// In the universal placeholder environment, speculative loads into the unknown
+		// property tree, and loads of loose (unknown) properties into an
+		// InstanceDataObject, probe payloads that were saved with a native serializer
+		// and are not tagged data; failure there is expected and fully recovered below,
+		// so don't report it as an error.
+		if (FUObjectThreadContext::Get().GetSerializeContext()->bIsLoadingToUnknownPropertyTree
+			|| UE::IsPropertyLoose(Property))
+		{
+			UE_LOG(LogClass, Verbose, TEXT("Skipped speculative load of tagged %s. Read %" INT64_FMT "B, expected %dB. Package: %s"), *GetFullNameSafe(Property), EndOfProperty - StartOfProperty, Size, *UnderlyingArchive.GetArchiveName());
+		}
+		else
+#endif // UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
+		{
+			UE_LOG(LogClass, Error, TEXT("Failed loading tagged %s. Read %" INT64_FMT "B, expected %dB. Package: %s"), *GetFullNameSafe(Property), EndOfProperty - StartOfProperty, Size, *UnderlyingArchive.GetArchiveName());
+		}
+#if UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
+		// Size itself can be garbage when this tag was speculatively read from a payload
+		// that wasn't tagged data (best-effort loose property loads). If it doesn't even
+		// land within the archive we can't recover here: keep the critical error set so
+		// the enclosing scope recovers at its own trusted size.
+		if (Size < 0 || StartOfProperty + Size > UnderlyingArchive.TotalSize())
+		{
+			UnderlyingArchive.SetCriticalError();
+			Property->ClearValue(Value);
+			return;
+		}
+#endif // UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
 		UnderlyingArchive.Seek(StartOfProperty + Size);
 		Property->ClearValue(Value);
 #if UE_INTERNAL_LINKER_BOUNDS

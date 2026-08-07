@@ -438,6 +438,18 @@ namespace UE::StructUtils::Private
 						KeyDesc.ValueTypeObject = Desc.KeyTypeObject;
 						KeyDesc.Name = Desc.Name;
 						MapProperty->KeyProp = CreatePropertyFromDesc(KeyDesc, PropertyOwner);
+#if UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
+						// The key fails to create when its type object cannot be resolved
+						// (e.g. it resolved to a universal placeholder instead of the real
+						// UEnum/UScriptStruct/UClass). A map property with a null KeyProp
+						// crashes at link time - drop the whole desc instead, matching how
+						// an unresolved non-container desc degrades.
+						if (!MapProperty->KeyProp)
+						{
+							delete Prop;
+							return nullptr;
+						}
+#endif // UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
 						break;
 					}
 				default:
@@ -450,7 +462,20 @@ namespace UE::StructUtils::Private
 			FPropertyBagPropertyDesc InnerDesc = Desc;
 			InnerDesc.ContainerTypes.Reset();
 			*ValuePropertyPtr = CreatePropertyFromDesc(InnerDesc, PropertyOwner);
-				
+#if UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
+			// The tail fails to create when its type object cannot be resolved (e.g. it
+			// resolved to a universal placeholder instead of the real
+			// UEnum/UScriptStruct/UClass). A container property with a null inner
+			// crashes at link time - drop the whole desc instead, matching how an
+			// unresolved non-container desc degrades. The container destructors
+			// cascade, deleting whatever part of the chain was built.
+			if (!*ValuePropertyPtr)
+			{
+				delete Prop;
+				return nullptr;
+			}
+#endif // UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
+
 			return Prop;
 		}
 		

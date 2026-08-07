@@ -351,15 +351,44 @@ FArchive& operator<<(FArchive& Ar, FPropertyTypeName& TypeName)
 	if (Ar.IsLoading())
 	{
 		TArray<FPropertyTypeNameNode, TInlineAllocator<16>> Nodes;
-		int32 Remaining = 1;
+		// 64-bit so that garbage InnerCount values cannot wrap the count and
+		// terminate the loop with fewer nodes than the InnerCounts claim.
+		int64 Remaining = 1;
 		do
 		{
 			FPropertyTypeNameNode& Node = Nodes.AddDefaulted_GetRef();
 			Ar << Node;
+#if UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
+			// Speculative probes of binary payloads (see FStructProperty::LoadTypeName)
+			// can feed garbage through this path. A node claiming a negative parameter
+			// count is impossible in well-formed data and would end this loop before
+			// its siblings' nodes were read, interning an inconsistent tree that walks
+			// out of bounds when its parameters are visited.
+			if (Node.InnerCount < 0)
+			{
+				Ar.SetCriticalError();
+			}
+			if (Ar.IsCriticalError())
+			{
+				break;
+			}
+#endif // UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
 			Remaining += Node.InnerCount - 1;
 		}
 		while (Remaining > 0);
-		TypeName.Index = GPropertyTypeNameTable.FindOrAddByName(Nodes.GetData());
+#if UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
+		if (Ar.IsCriticalError())
+		{
+			// Don't intern a partially read node list: its InnerCounts promise more
+			// nodes than were read, and FindOrAddByName walks the array by those
+			// counts - straight past the end of it.
+			TypeName.Reset();
+		}
+		else
+#endif // UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
+		{
+			TypeName.Index = GPropertyTypeNameTable.FindOrAddByName(Nodes.GetData());
+		}
 	}
 	else
 	{
@@ -398,11 +427,24 @@ void operator<<(FStructuredArchiveSlot Slot, FPropertyTypeName& TypeName)
 		{
 			FStructuredArchiveStream Stream = Slot.EnterStream();
 			TArray<FPropertyTypeNameNode, TInlineAllocator<16>> Nodes;
-			int32 Remaining = 1;
+			// 64-bit so that garbage InnerCount values cannot wrap the count and
+			// terminate the loop with fewer nodes than the InnerCounts claim.
+			int64 Remaining = 1;
 			do
 			{
 				FPropertyTypeNameNode& Node = Nodes.AddDefaulted_GetRef();
 				Stream.EnterElement() << Node;
+#if UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
+				// Speculative probes of binary payloads (see FStructProperty::LoadTypeName)
+				// can feed garbage through this path. A node claiming a negative parameter
+				// count is impossible in well-formed data and would end this loop before
+				// its siblings' nodes were read, interning an inconsistent tree that walks
+				// out of bounds when its parameters are visited.
+				if (Node.InnerCount < 0)
+				{
+					Slot.GetUnderlyingArchive().SetCriticalError();
+				}
+#endif // UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
 				Remaining += Node.InnerCount - 1;
 
 				if (State.IsCriticalError())
@@ -411,7 +453,19 @@ void operator<<(FStructuredArchiveSlot Slot, FPropertyTypeName& TypeName)
 				}
 			}
 			while (Remaining > 0);
-			TypeName.Index = GPropertyTypeNameTable.FindOrAddByName(Nodes.GetData());
+#if UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
+			if (State.IsCriticalError())
+			{
+				// Don't intern a partially read node list: its InnerCounts promise more
+				// nodes than were read, and FindOrAddByName walks the array by those
+				// counts - straight past the end of it.
+				TypeName.Reset();
+			}
+			else
+#endif // UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
+			{
+				TypeName.Index = GPropertyTypeNameTable.FindOrAddByName(Nodes.GetData());
+			}
 		}
 	}
 	else

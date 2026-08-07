@@ -6824,6 +6824,19 @@ UObject* FLinkerLoad::CreateImport( int32 Index )
 // Map an import/export index to an object; all errors here are fatal.
 UObject* FLinkerLoad::IndexToObject( FPackageIndex Index )
 {
+#if UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
+	// Object indices can be read from untrusted payloads during best-effort loose
+	// property loads (payloads that were saved with a native serializer and are not
+	// tagged data). Treat an out-of-range index as a recoverable read error - like
+	// BadNameIndexError - rather than fatal corruption.
+	if ((Index.IsExport() && !ExportMap.IsValidIndex(Index.ToExport())) ||
+		(Index.IsImport() && !ImportMap.IsValidIndex(Index.ToImport())))
+	{
+		BadPackageIndexError(Index);
+		SetCriticalError();
+		return nullptr;
+	}
+#endif // UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
 	if( Index.IsExport() )
 	{
 		#if PLATFORM_DESKTOP
@@ -7247,8 +7260,48 @@ void FLinkerLoad::BadSoftObjectPathError(int32 SoftObjIndex)
 		SoftObjIndex, SoftObjectPathList.Num());
 }
 
+#if UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
+void FLinkerLoad::BadPackageIndexError(FPackageIndex Index)
+{
+	const int32 RawIndex = Index.IsExport() ? Index.ToExport() : Index.ToImport();
+	const TCHAR* Kind = Index.IsExport() ? TEXT("export") : TEXT("import");
+	const int32 MapNum = Index.IsExport() ? ExportMap.Num() : ImportMap.Num();
+	// See BadNameIndexError: bad indices read while probing possibly-untagged payloads
+	// in the universal placeholder environment are expected and recovered from; don't
+	// report them as errors.
+	const FProperty* CurrentSerializedProperty = GetSerializedProperty();
+	if (FUObjectThreadContext::Get().GetSerializeContext()->bIsLoadingToUnknownPropertyTree ||
+		(CurrentSerializedProperty && UE::IsPropertyLoose(CurrentSerializedProperty)))
+	{
+		UE_ASSET_LOG(LogLinker, Verbose, PackagePath,
+			TEXT("Speculative tagged-data probe read an %s object index with value %i, outside of the valid range [0, %i)."),
+			Kind, RawIndex, MapNum);
+		return;
+	}
+	UE_ASSET_LOG(LogLinker, Error, PackagePath,
+		TEXT("Serialization error - object references are serialized as an index into the package's %s table, the current deserialized index has value %i, outside of the valid range [0, %i)."),
+		Kind, RawIndex, MapNum);
+}
+#endif // UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
+
 void FLinkerLoad::BadNameIndexError(int32 NameIndex)
 {
+#if UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
+	// In the universal placeholder environment, best-effort loads into the unknown
+	// property tree, and loads of loose (unknown) properties into an InstanceDataObject,
+	// probe payloads that may not be tagged data at all (e.g. structs saved with a
+	// native serializer). A bad index there is an expected, recovered-from outcome -
+	// not package corruption - so don't report it as an error.
+	const FProperty* CurrentSerializedProperty = GetSerializedProperty();
+	if (FUObjectThreadContext::Get().GetSerializeContext()->bIsLoadingToUnknownPropertyTree ||
+		(CurrentSerializedProperty && UE::IsPropertyLoose(CurrentSerializedProperty)))
+	{
+		UE_ASSET_LOG(LogLinker, Verbose, PackagePath,
+			TEXT("Speculative tagged-data probe read an FName index with value %i, outside of the valid range [0, %i)."),
+			NameIndex, NameMap.Num());
+		return;
+	}
+#endif // UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
 	UE_ASSET_LOG(LogLinker, Error, PackagePath,
 		TEXT("Serialization error - FName are serialized as an index recorded in the package header, the current deserialized index has value %i, outside of the valid range [0, %i)."),
 		NameIndex, NameMap.Num());

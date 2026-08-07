@@ -1117,7 +1117,13 @@ private:
 #if UE_INTERNAL_LINKER_BOUNDS
 		else if (UNLIKELY(bOutOfBounds))
 		{
+#if UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
+			// Length can come from untrusted data (e.g. a speculatively read tag), so the
+			// skip-ahead itself must be clamped - the loader asserts on seeks past EOF:
+			Loader->Seek(FMath::Min(Tell() + Length, Loader->TotalSize()));
+#else
 			Loader->Seek(Tell() + Length);
+#endif // UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
 			if(bOutOfBounds)
 			{
 				SetCriticalError(); // report misread to FPropertyTag so we can skip bad data
@@ -1146,6 +1152,9 @@ private:
 
 	void BadSoftObjectPathError(int32 SoftObjIndex);
 	void BadNameIndexError(int32 NameIndex);
+#if UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
+	void BadPackageIndexError(FPackageIndex Index);
+#endif // UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
 
 	inline virtual FArchive& operator<<(FName& Name) override
 	{

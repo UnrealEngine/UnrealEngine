@@ -1741,6 +1741,19 @@ void UStruct::SerializeVersionedTaggedProperties(FStructuredArchive::FSlot Slot,
 				#if WITH_EDITORONLY_DATA
 					if (SerializeContext->bTrackInitializedProperties && Property && (Tag.OverrideOperation != EOverriddenPropertyOperation::SubObjectsShadowing))
 					{
+#if UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
+						// Tag.ArrayIndex can be garbage when this tag was speculatively read
+						// from a payload that wasn't tagged data (best-effort loose property
+						// loads). Skipped tags bypass the array-index validation done before
+						// values are serialized, and CalculatePropertyIndex asserts on an
+						// index the property doesn't have - report a critical error instead
+						// and let the enclosing scope recover at its own trusted size.
+						if (Tag.ArrayIndex < 0 || Tag.ArrayIndex >= Property->ArrayDim)
+						{
+							UnderlyingArchive.SetCriticalError();
+							continue;
+						}
+#endif // UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
 						UE::FInitializedPropertyValueState(this, Data).Set(Property, Tag.ArrayIndex);
 					}
 				#endif
@@ -1881,7 +1894,18 @@ void UStruct::SerializeVersionedTaggedProperties(FStructuredArchive::FSlot Slot,
 						}
 					}
 
-					if (UnknownPropertyTree)
+#if UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
+					// A critical error while reading the tag (e.g. a speculative probe of a
+					// binary payload hitting a bad name index) leaves Tag holding garbage -
+					// recording it would pollute the unknown property tree with paths and
+					// types that were never in the asset, and trip the tag-mismatch ensure
+					// when the same garbage path recurs with a different type. The bounded
+					// recovery in the epilogue rewinds the value; skip the bookkeeping too.
+					const bool bTagReadFailed = UnderlyingArchive.IsCriticalError();
+#else
+					constexpr bool bTagReadFailed = false;
+#endif // UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
+					if (UnknownPropertyTree && !bTagReadFailed)
 					{
 						UnknownPropertyTree->Add(SerializeContext->SerializedPropertyPath).SetTag(Tag);
 
@@ -1925,6 +1949,19 @@ void UStruct::SerializeVersionedTaggedProperties(FStructuredArchive::FSlot Slot,
 
 				if (bAdvanceProperty)
 				{
+#if UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
+					// Tag.Size can be garbage when this tag was speculatively read from a
+					// payload that wasn't tagged data (best-effort loose property loads): the
+					// value load can succeed while consuming a byte count the tag doesn't
+					// corroborate. The loaded value cannot be trusted - report a critical
+					// error (ending the tag loop) instead of asserting, and let the enclosing
+					// scope recover at its own trusted size.
+					if (Tag.Size != Loaded)
+					{
+						UnderlyingArchive.SetCriticalError();
+						continue;
+					}
+#endif // UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
 					checkf(Tag.Size == Loaded,
 						TEXT("Size mismatch in %s of %s of type %s. Loaded %" INT64_FMT " bytes but expected %d. Package: %s. Property: '%s'. Type: '%s'."),
 						*Tag.Name.ToString(), *GetName(), *WriteToString<64>(Tag.GetType()), Loaded, Tag.Size, *UnderlyingArchive.GetArchiveName(),
@@ -1960,10 +1997,25 @@ void UStruct::SerializeVersionedTaggedProperties(FStructuredArchive::FSlot Slot,
 					if(!UnderlyingArchive.IsCriticalError())
 #endif // UE_INTERNAL_LINKER_BOUNDS
 					{
-						checkf(Tag.Size > 0, TEXT("Invalid property tag size %d in %s of %s of type %s. Package: %s. Property: '%s'. Type: '%s'."),
-							Tag.Size, *Tag.Name.ToString(), *GetName(), *WriteToString<64>(Tag.GetType()), *UnderlyingArchive.GetArchiveName(),
-							Property ? *Property->GetName() : TEXT(""), *GetFullName());
-						UnderlyingArchive.Seek(StartOfProperty + Tag.Size);
+#if UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
+						// Tag.Size itself can be garbage when this tag was speculatively read
+						// from a payload that wasn't tagged data (best-effort loose property
+						// loads). Never seek from an untrusted size - report a critical error
+						// instead and let the enclosing scope recover at its own trusted size.
+						// Size 0 is included: it would fail the checkf below, and a tag whose
+						// value loaded more bytes than the tag claims is garbage regardless.
+						if (Tag.Size <= 0 || StartOfProperty + Tag.Size > UnderlyingArchive.TotalSize())
+						{
+							UnderlyingArchive.SetCriticalError();
+						}
+						else
+#endif // UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
+						{
+							checkf(Tag.Size > 0, TEXT("Invalid property tag size %d in %s of %s of type %s. Package: %s. Property: '%s'. Type: '%s'."),
+								Tag.Size, *Tag.Name.ToString(), *GetName(), *WriteToString<64>(Tag.GetType()), *UnderlyingArchive.GetArchiveName(),
+								Property ? *Property->GetName() : TEXT(""), *GetFullName());
+							UnderlyingArchive.Seek(StartOfProperty + Tag.Size);
+						}
 					}
 				}
 			}
@@ -3800,6 +3852,18 @@ uint32 UScriptStruct::GetStructTypeHash(const void* Src) const
 	// FMapProperty::ConvertFromType).
 
 	UScriptStruct::ICppStructOps* TheCppStructOps = GetCppStructOps();
+#if UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
+	// In the universal placeholder environment a struct type can resolve to a
+	// placeholder with no CppStructOps even though the saved reflection data
+	// correctly claims hashability for its real type (e.g. a hashable native struct
+	// nested in a user defined struct that is used as a TMap key). Degrade to a
+	// constant hash: containers remain functionally correct through key equality,
+	// only their bucket distribution suffers.
+	if (!TheCppStructOps)
+	{
+		return 0;
+	}
+#endif // UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
 	return TheCppStructOps->GetStructTypeHash(Src);
 }
 
