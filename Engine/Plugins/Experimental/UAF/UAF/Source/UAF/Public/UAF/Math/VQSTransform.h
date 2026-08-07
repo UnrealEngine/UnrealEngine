@@ -35,7 +35,7 @@ namespace UE::UAF
 	 * Example: LocalToWorld = (LocalToWorld * DeltaRotation) will change rotation in world space by DeltaRotation.
 	 */
 	template<typename T>
-	class TVQSTransform
+	class alignas(16) TVQSTransform
 	{
 	public:
 		// Can't have a UE_REQUIRES in the declaration because of the forward declarations, so check for allowed types here.
@@ -481,6 +481,8 @@ namespace UE::UAF
 		void DiagnosticCheck_IsValid() const;
 
 	protected:
+		static_assert(alignof(TPersistentVectorRegisterType<T>) <= 16, "Alignment must be smaller or equal to 16");
+
 		// Rotation part, a quaternion
 		TPersistentVectorRegisterType<T> Rotation;
 
