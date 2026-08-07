@@ -1666,7 +1666,7 @@ namespace UE::BulkData::Private
  */
 static FBulkDataIoCompletionCallback MakeLegacyCallbackAdapter(FBulkDataIORequestCallBack* CompleteCallback)
 {
-	if (CompleteCallback == nullptr)
+	if (CompleteCallback == nullptr || !(*CompleteCallback))
 	{
 		return FBulkDataIoCompletionCallback();
 	}
