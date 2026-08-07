@@ -8,6 +8,7 @@
 #include "SceneProxies/SkyLightSceneProxy.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "LumenSceneData.h"
+#include "LumenSceneExtension.h"
 #include "RayTracedTranslucency.h"
 #include "RenderUtils.h"
 #include "Substrate/Substrate.h"
@@ -237,7 +238,7 @@ bool Lumen::ShouldHandleSkyLight(const FScene* Scene, const FSceneViewFamily& Vi
 bool ShouldRenderLumenForViewFamily(const FScene* Scene, const FSceneViewFamily& ViewFamily, bool bSkipProjectCheck)
 {
 	return Scene
-		&& Scene->DefaultLumenSceneData != nullptr
+		&& Scene->GetExtension<FLumenSceneExtension>().DefaultLumenSceneData != nullptr
 		&& (ViewFamily.Views.Num() <= LUMEN_MAX_VIEWS || ViewFamily.Views[0]->bIsSceneCaptureCube)
 		&& DoesPlatformSupportLumenGI(Scene->GetShaderPlatform(), bSkipProjectCheck);
 }

@@ -2409,14 +2409,7 @@ void FGPUScene::AllocateGPUSceneInstances()
 		// Mark for upload
 		Scene.PrimitiveData.GPUSceneDirty.MarkDirty(Id);
 
-		// TODO: Move out of here! Change to scene extension & use dirty flag
-		// Force a primitive update in the Lumen scene(s)
-		FPrimitiveSceneInfo* PrimitiveSceneInfo = Scene.GetPrimitiveSceneInfo(Id);
-		check(InstanceDataAllocation.bInstanceDataIsGPUOnly == PrimitiveSceneInfo->Proxy->IsInstanceDataGPUOnly());
-		for (FLumenSceneDataIterator LumenSceneData = Scene.GetLumenSceneDataIterator(); LumenSceneData; ++LumenSceneData)
-		{
-			LumenSceneData->UpdatePrimitiveInstanceOffset(PrimitiveSceneInfo->GetIndex());
-		}
+		check(InstanceDataAllocation.bInstanceDataIsGPUOnly == Scene.GetPrimitiveSceneInfo(Id)->Proxy->IsInstanceDataGPUOnly());
 	}
 	// TODO: Deprecate (should use dirty flags)
 	FPrimitiveSceneInfo::OnGPUSceneInstancesAllocated.Broadcast();

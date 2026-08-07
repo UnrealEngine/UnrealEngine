@@ -208,14 +208,6 @@ static FAutoConsoleVariableRef CVarSafeCullDistanceUpdate(
 	ECVF_RenderThreadSafe
 );
 
-static TAutoConsoleVariable<int32> CVarLumenSceneSurfaceCacheAllowPersistOnVisibilityChange(
-	TEXT("r.LumenScene.SurfaceCache.AllowPersistOnVisibilityChange"),
-	1,
-	TEXT("Whether to allow primitives that affect indirect lighting while hidden to persist their surface cache on visibility change.\n")
-	TEXT("Only supported through FScene::UpdatePrimitivesIsDrawn_RenderThread currently."),
-	ECVF_RenderThreadSafe
-);
-
 DECLARE_CYCLE_STAT(TEXT("DeferredShadingSceneRenderer MotionBlurStartFrame"), STAT_FDeferredShadingSceneRenderer_MotionBlurStartFrame, STATGROUP_SceneRendering);
 
 IMPLEMENT_GLOBAL_SHADER_PARAMETER_STRUCT(FDistanceCullFadeUniformShaderParameters, "PrimitiveFade");
@@ -483,17 +475,6 @@ inline FScene::FPrimitiveSceneProxyType::FPrimitiveSceneProxyType(const FPrimiti
 {
 }
 
-void FScene::RemoveViewLumenSceneData_RenderThread(FSceneViewStateInterface* ViewState)
-{
-	FLumenSceneDataKey ByViewKey = { ViewState->GetViewKey(), (uint32)INDEX_NONE };
-	FLumenSceneData* const* Found = PerViewOrGPULumenSceneData.Find(ByViewKey);
-	if (Found)
-	{
-		delete* Found;
-		PerViewOrGPULumenSceneData.Remove(ByViewKey);
-	}
-}
-
 void FScene::RemoveViewState_RenderThread(FSceneViewStateInterface* ViewState)
 {
 	for (int32 ViewStateIndex = 0; ViewStateIndex < ViewStates.Num(); ViewStateIndex++)
@@ -505,7 +486,7 @@ void FScene::RemoveViewState_RenderThread(FSceneViewStateInterface* ViewState)
 		}
 	}
 
-	RemoveViewLumenSceneData_RenderThread(ViewState);
+	GetExtension<FLumenSceneExtension>().RemoveViewLumenSceneData_RenderThread(ViewState);
 
 #if RHI_RAYTRACING
 	{
@@ -773,28 +754,6 @@ void FScene::SetFXSystem( class FFXSystemInterface* InFXSystem )
 FFXSystemInterface* FScene::GetFXSystem()
 {
 	return FXSystem;
-}
-
-FLumenSceneData* FScene::FindLumenSceneData(uint32 ViewKey, uint32 GPUIndex) const
-{
-	// First search by ViewKey
-	FLumenSceneDataKey ByViewKey = { ViewKey, (uint32)INDEX_NONE };
-	FLumenSceneData* const* Found = PerViewOrGPULumenSceneData.Find(ByViewKey);
-	if (Found)
-	{
-		return *Found;
-	}
-
-	// Then search by GPU
-	FLumenSceneDataKey ByGPUIndex = { 0, GPUIndex };
-	Found = PerViewOrGPULumenSceneData.Find(ByGPUIndex);
-	if (Found)
-	{
-		return *Found;
-	}
-
-	// If both fail, return default
-	return DefaultLumenSceneData;
 }
 
 uint32 FScene::GetShareOriginViewKey(const FSceneViewState& ViewState)
@@ -1162,7 +1121,6 @@ FScene::FScene(UWorld* InWorld, bool bInRequiresHitProxies, bool bInIsEditorScen
 ,	VolumetricLightmapSceneData(this)
 ,	GPUScene(*this)
 ,	DistanceFieldSceneData(GetShaderPlatform())
-,	DefaultLumenSceneData(nullptr)
 ,	PreshadowCacheLayout(0, 0, 0, 0, false)
 ,	SkyAtmosphere(NULL)
 ,	CachedTransmittanceAndMultiScatteringLUTsVersion(0)
@@ -1244,8 +1202,6 @@ FScene::FScene(UWorld* InWorld, bool bInRequiresHitProxies, bool bInIsEditorScen
 
 	UpdateEarlyZPassMode();
 
-	DefaultLumenSceneData = new FLumenSceneData(GetShaderPlatform(), World->WorldType, World->AllowLumenPrimitiveTrackingInPreviewWorld());
-
 	SceneLightInfoUpdates = new FSceneLightInfoUpdates;
 
 	// Make sure we initialize the SceneRenderExtensions last, when the rest of the scene is initialized
@@ -1280,18 +1236,6 @@ FScene::~FScene()
 		ViewState->Scene = nullptr;
 	}
 	ViewStates.Empty();
-
-	if (DefaultLumenSceneData)
-	{
-		delete DefaultLumenSceneData;
-		DefaultLumenSceneData = nullptr;
-	}
-
-	for (FLumenSceneDataMap::TConstIterator LumenSceneData(PerViewOrGPULumenSceneData); LumenSceneData; ++LumenSceneData)
-	{
-		delete LumenSceneData.Value();
-	}
-	PerViewOrGPULumenSceneData.Empty();
 
 	DistanceFieldSceneData.Release();
 
@@ -1805,15 +1749,6 @@ void FScene::UpdatePrimitiveInstancesFromCompute(FPrimitiveSceneDesc* Primitive,
 	UpdatePrimitiveInternal(SceneProxy, MoveTemp(UpdateCommand));
 }
 
-static bool AllowPersistSurfaceCacheOnVisibilityChange(const FPrimitiveSceneProxy* PrimitiveSceneProxy)
-{
-	return CVarLumenSceneSurfaceCacheAllowPersistOnVisibilityChange.GetValueOnRenderThread() != 0
-		&& PrimitiveSceneProxy->AffectsIndirectLightingWhileHidden()
-		// It doesn't seem useful to persist emissive light source surface cache as most lighting comes from the material
-		// emissive property instead of bounce lighting
-		&& !PrimitiveSceneProxy->IsEmissiveLightSource();
-}
-
 void FScene::UpdatePrimitivesIsDrawn_RenderThread(TArrayView<FPrimitiveSceneProxy*> InPrimitiveSceneProxies, bool bInIsDrawn)
 {
 	check(IsInRenderingThread());
@@ -1823,19 +1758,12 @@ void FScene::UpdatePrimitivesIsDrawn_RenderThread(TArrayView<FPrimitiveSceneProx
 		if ((PrimitiveSceneProxy->IsDrawnInGame() != PrimitiveSceneProxy->IsDrawnInEditor()) || (PrimitiveSceneProxy->IsDrawnInGame() != bInIsDrawn))
 		{
 			FPrimitiveSceneInfo* PrimitiveSceneInfo = PrimitiveSceneProxy->GetPrimitiveSceneInfo();
-			const int32 PrimitiveIndex = PrimitiveSceneInfo->GetIndex();
 			const bool bPrimitiveIndexValid = PrimitiveSceneInfo->IsIndexValid();
 			check(bPrimitiveIndexValid);
-			const bool bPersistSurfaceCache = AllowPersistSurfaceCacheOnVisibilityChange(PrimitiveSceneProxy);
 
 			if (!bInIsDrawn && bPrimitiveIndexValid)
 			{
 				DistanceFieldSceneData.RemovePrimitive(PrimitiveSceneInfo);
-
-				if (!bPersistSurfaceCache)
-				{
-					LumenRemovePrimitive(PrimitiveSceneInfo, PrimitiveIndex);
-				}
 			}
 
 			PrimitiveSceneProxy->SetIsDrawn_RenderThread(bInIsDrawn);
@@ -1848,13 +1776,6 @@ void FScene::UpdatePrimitivesIsDrawn_RenderThread(TArrayView<FPrimitiveSceneProx
 			if (bInIsDrawn && bPrimitiveIndexValid)
 			{
 				DistanceFieldSceneData.AddPrimitive(PrimitiveSceneInfo);
-				// 5.6.1 Temporary Fix
-				// IsDrawInGame() is not sufficient to know if primitive wasn't already added in Lumen (see UpdateVisibleInLumenScene).
-				// Validate that proxy was not already added.
-				if (PrimitiveSceneProxy->IsVisibleInLumenScene() && PrimitiveSceneInfo->LumenPrimitiveGroupIndices.IsEmpty())
-				{
-					LumenAddPrimitive(PrimitiveSceneInfo);
-				}
 			}
 				
 #if RHI_RAYTRACING
@@ -3093,7 +3014,7 @@ void FScene::InvalidateLumenSurfaceCache_GameThread(UPrimitiveComponent* Compone
 		{
 			if (PrimitiveSceneProxy && PrimitiveSceneProxy->GetPrimitiveSceneInfo())
 			{
-				LumenInvalidateSurfaceCacheForPrimitive(PrimitiveSceneProxy->GetPrimitiveSceneInfo());
+				GetExtension<FLumenSceneExtension>().InvalidateSurfaceCacheForPrimitive(PrimitiveSceneProxy->GetPrimitiveSceneInfo());
 			}
 		});
 	}
@@ -5092,8 +5013,6 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 	RemovedLocalPrimitiveSceneInfos.Sort(FPrimitiveArraySortKey());
 	
 	AddedLocalPrimitiveSceneInfos.Sort(FPrimitiveArraySortKey());
-	TArray<int32> RemovedPrimitiveIndices;
-	RemovedPrimitiveIndices.SetNumUninitialized(RemovedLocalPrimitiveSceneInfos.Num());
 
 	PrimitiveData.UnlockAllocations();
 
@@ -5199,12 +5118,10 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 				FPrimitiveSceneInfo* PrimitiveSceneInfo = RemovedLocalPrimitiveSceneInfos[RemoveIndex];
 				checkf(RemovedLocalPrimitiveSceneInfos[RemoveIndex]->PackedIndex >= PackedToPersistentIndexMap.Num() - RemovedLocalPrimitiveSceneInfos.Num(), TEXT("Removed item should be at the end"));
 
-				// Store the previous index for use later, and set the PackedIndex member to invalid.
-				// FPrimitiveOctreeSemantics::SetOctreeNodeIndex will attempt to remove the node index from the 
+				// Set the PackedIndex member to invalid.
+				// FPrimitiveOctreeSemantics::SetOctreeNodeIndex will attempt to remove the node index from the
 				// PrimitiveOctreeIndex.  Since the elements have already been swapped, this will cause an invalid change to PrimitiveOctreeIndex.
-				// Setting the packed index to INDEX_NONE prevents this from happening, but we also need to keep track of the old
-				// index for use below.
-				RemovedPrimitiveIndices[RemoveIndex] = RemovedLocalPrimitiveSceneInfos[RemoveIndex]->PackedIndex;
+				// Setting the packed index to INDEX_NONE prevents this from happening.
 				PrimitiveSceneInfo->PackedIndex = INDEX_NONE;
 			}
 
@@ -5230,17 +5147,12 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 				FPrimitiveSceneProxy* SceneProxy = PrimitiveSceneInfo->Proxy;
 				FScopeCycleCounter Context(SceneProxy->GetStatId());
 
-				// The removed items PrimitiveIndex has already been invalidated, but a backup is kept in RemovedPrimitiveIndices
-				int32 PrimitiveIndex = RemovedPrimitiveIndices[RemoveIndex];
-
-
 				PrimitiveComponentIdToInfoMap.Remove(PrimitiveSceneInfo->PrimitiveComponentId);
 
 				// Remove the primitive from the scene.
 				PrimitiveSceneInfo->RemoveFromScene(true);
 
 				DistanceFieldSceneData.RemovePrimitive(PrimitiveSceneInfo);
-				LumenRemovePrimitive(PrimitiveSceneInfo, PrimitiveIndex);
 
 #if RHI_RAYTRACING
 				ensureMsgf(PrimitiveSceneInfo->bHasRayTracingRepresentation == SceneProxy->HasRayTracingRepresentation(),
@@ -5533,7 +5445,6 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 
 
 				DistanceFieldSceneData.AddPrimitive(PrimitiveSceneInfo);
-				LumenAddPrimitive(PrimitiveSceneInfo);
 
 #if RHI_RAYTRACING
 				PrimitiveSceneInfo->bHasRayTracingRepresentation = SceneProxy->HasRayTracingRepresentation();
@@ -5659,7 +5570,6 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 
 			// TODO: Implement as dependency on PrimitiveTransforms.Dirty when that is done.
 			DistanceFieldSceneData.UpdatePrimitive(PrimitiveSceneInfo);
-			LumenUpdatePrimitive(PrimitiveSceneInfo);
 
 			// If the primitive has static mesh elements, it should have returned true from ShouldRecreateProxyOnUpdateTransform!
 			check(!(bUpdateStaticDrawLists && PrimitiveSceneInfo->StaticMeshes.Num()));
@@ -5722,9 +5632,6 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 			{
 				DistanceFieldSceneData.RemovePrimitive(PrimitiveSceneInfo);
 				DistanceFieldSceneData.AddPrimitive(PrimitiveSceneInfo);
-
-				LumenRemovePrimitive(PrimitiveSceneInfo, PrimitiveSceneInfo->GetIndex());
-				LumenAddPrimitive(PrimitiveSceneInfo);
 			}
 			else
 			{
@@ -5732,7 +5639,6 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 				GPUScene.AddPrimitiveToUpdate(PrimitiveSceneInfo->GetPersistentIndex(), EPrimitiveDirtyState::ChangedAll);
 
 				DistanceFieldSceneData.UpdatePrimitive(PrimitiveSceneInfo);
-				LumenUpdatePrimitive(PrimitiveSceneInfo);
 			}
 
 #if RHI_RAYTRACING

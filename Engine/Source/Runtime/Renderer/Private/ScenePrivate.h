@@ -70,6 +70,7 @@
 #include "LightFunctionAtlas.h"
 #include "SpanAllocator.h"
 #include "SceneExtensions.h"
+#include "Lumen/LumenSceneExtension.h"
 #include "VirtualTextureEnum.h"
 #include "ProfilingDebugging/CsvProfiler.h"
 #include "PathTracingOutputInvalidateReason.h"
@@ -747,41 +748,6 @@ enum class ERayTracingType : uint8;
 
 #endif
 
-struct FLumenSceneDataKey
-{
-	uint32 ViewUniqueId;		// Zero if not view specific
-	uint32 GPUIndex;			// INDEX_NONE if not GPU specific
-
-	friend FORCEINLINE bool operator == (const FLumenSceneDataKey& A, const FLumenSceneDataKey& B)
-	{
-		return A.ViewUniqueId == B.ViewUniqueId && A.GPUIndex == B.GPUIndex;
-	}
-
-	friend FORCEINLINE uint32 GetTypeHash(const FLumenSceneDataKey& Key)
-	{
-		return HashCombine(GetTypeHash(Key.ViewUniqueId), GetTypeHash(Key.GPUIndex));
-	}
-};
-
-typedef TMap<FLumenSceneDataKey, FLumenSceneData*> FLumenSceneDataMap;
-
-class FLumenSceneDataIterator
-{
-public:
-	FLumenSceneDataIterator(const FScene* InScene);
-	FLumenSceneDataIterator& operator++();
-
-	FORCEINLINE explicit operator bool() const { return LumenSceneData != nullptr; }
-	FORCEINLINE bool operator !() const { return LumenSceneData == nullptr; }
-	FORCEINLINE FLumenSceneData* operator->() const { return LumenSceneData; }
-	FORCEINLINE FLumenSceneData& operator*() const { return *LumenSceneData; }
-
-private:
-	const FScene* Scene;
-	FLumenSceneData* LumenSceneData;
-	FLumenSceneDataMap::TConstIterator NextSceneData;
-};
-
 /**
  * Definitions for light scene updates.
  */
@@ -1174,12 +1140,6 @@ public:
 	/** Distance field object scene data. */
 	FDistanceFieldSceneData DistanceFieldSceneData;
 
-	FLumenSceneData* DefaultLumenSceneData;
-	FLumenSceneDataMap PerViewOrGPULumenSceneData;
-
-	/** Maps regular landscape component IDs to their Nanite proxies. */
-	TMap<FPrimitiveComponentId, FPrimitiveSceneInfo*> LandscapeToNaniteProxyMap;
-
 	/** Atlas HZB textures from the previous render. */
 	TArray<TRefCountPtr<IPooledRenderTarget>>	PrevAtlasHZBs;
 	TArray<TRefCountPtr<IPooledRenderTarget>>	PrevAtlasCompleteHZBs;
@@ -1480,7 +1440,10 @@ public:
 
 	FVirtualShadowMapArrayCacheManager* GetVirtualShadowMapCache();
 
-	FLumenSceneData* FindLumenSceneData(uint32 ViewKey, uint32 GPUIndex) const;
+	FLumenSceneData* FindLumenSceneData(uint32 ViewKey, uint32 GPUIndex) const
+	{
+		return GetExtension<FLumenSceneExtension>().FindLumenSceneData(ViewKey, GPUIndex);
+	}
 	static uint32 GetShareOriginViewKey(const FSceneViewState& View);
 	inline FLumenSceneData* GetLumenSceneData(const FViewInfo& View) const
 	{
@@ -1749,11 +1712,6 @@ public:
 		return bForceNoPrecomputedLighting;
 	}
 
-	FLumenSceneDataIterator GetLumenSceneDataIterator() const
-	{
-		return FLumenSceneDataIterator(this);
-	}
-
 	void WaitForCreateLightPrimitiveInteractionsTask()
 	{
 		CSV_SCOPED_SET_WAIT_STAT(LightPrimitiveInteractions);
@@ -1811,11 +1769,6 @@ public:
 		return CacheRayTracingPrimitivesTask;
 	}
 #endif
-
-	void LumenAddPrimitive(FPrimitiveSceneInfo* InPrimitive);
-	void LumenUpdatePrimitive(FPrimitiveSceneInfo* InPrimitive);
-	void LumenInvalidateSurfaceCacheForPrimitive(FPrimitiveSceneInfo* InPrimitive);
-	void LumenRemovePrimitive(FPrimitiveSceneInfo* InPrimitive, int32 PrimitiveIndex);
 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 	void DebugRender(TArrayView<FViewInfo> Views);
@@ -1893,7 +1846,6 @@ private:
 	[[nodiscard]] virtual IPrimitiveTransformUpdater* CreatePrimitiveTransformUpdater(int32 MaxPrimitives) override;
 	virtual void UpdatePrimitiveTransforms(IPrimitiveTransformUpdater* PrimitiveTransformUpdater) override;
 	
-	void RemoveViewLumenSceneData_RenderThread(FSceneViewStateInterface* ViewState);
 	void RemoveViewState_RenderThread(FSceneViewStateInterface*);
 
 	/**

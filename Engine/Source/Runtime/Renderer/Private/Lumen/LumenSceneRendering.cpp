@@ -14,6 +14,7 @@
 #include "PixelShaderUtils.h"
 #include "Lumen.h"
 #include "LumenMeshCards.h"
+#include "LumenSceneExtension.h"
 #include "LumenSurfaceCacheFeedback.h"
 #include "LumenSceneLighting.h"
 #include "LumenSceneCardCapture.h"
@@ -2174,17 +2175,18 @@ void FDeferredShadingSceneRenderer::BeginUpdateLumenSceneTasks(FRDGBuilder& Grap
 			else if (View.GPUMask.GetFirstIndex() != 0)
 			{
 				// Otherwise, if this view is on a different GPU, we need to allocate GPU specific scene data (if not already allocated)
-				if (View.ViewLumenSceneData == Scene->DefaultLumenSceneData)
+				FLumenSceneExtension& LumenSceneExtension = Scene->GetExtension<FLumenSceneExtension>();
+				if (View.ViewLumenSceneData == LumenSceneExtension.DefaultLumenSceneData)
 				{
-					View.ViewLumenSceneData = new FLumenSceneData(Scene->DefaultLumenSceneData->bTrackAllPrimitives);
+					View.ViewLumenSceneData = new FLumenSceneData(*Scene, LumenSceneExtension.DefaultLumenSceneData->bTrackAllPrimitives);
 
-					View.ViewLumenSceneData->CopyInitialData(*Scene->DefaultLumenSceneData);
+					View.ViewLumenSceneData->CopyInitialData(*LumenSceneExtension.DefaultLumenSceneData);
 
 					// Key shouldn't already exist in Scene, because "FindLumenSceneData" above should have found it
 					FLumenSceneDataKey ByGPUIndex = { 0, View.GPUMask.GetFirstIndex() };
-					check(Scene->PerViewOrGPULumenSceneData.Find(ByGPUIndex) == nullptr);
+					check(LumenSceneExtension.PerViewOrGPULumenSceneData.Find(ByGPUIndex) == nullptr);
 
-					Scene->PerViewOrGPULumenSceneData.Emplace(ByGPUIndex, View.ViewLumenSceneData);
+					LumenSceneExtension.PerViewOrGPULumenSceneData.Emplace(ByGPUIndex, View.ViewLumenSceneData);
 				}
 			}
 #endif  // WITH_MGPU
@@ -2256,7 +2258,17 @@ void FDeferredShadingSceneRenderer::BeginUpdateLumenSceneTasks(FRDGBuilder& Grap
 		}
 	}
 
-	FrameTemporaries.UpdateSceneTask = GraphBuilder.AddSetupTask([this, GPUMask, &LumenSceneData, bReallocateAtlas = FrameTemporaries.bReallocateAtlas, SurfaceCacheFeedbackData, SceneAddOpsReadbackData, SceneRemoveOpsReadbackData, bHasOrthographicView]
+	auto Parameters = Scene->PrimitiveData.MakeParameters()
+		.Read(Scene->PrimitiveData.InstanceDataAllocations)
+		.Read(Scene->PrimitiveData.InstanceData)
+		.Read(Scene->PrimitiveData.Transforms)
+		.Read(Scene->PrimitiveData.PrimitiveBounds)
+		.Read(Scene->GetExtension<Nanite::FMaterialsSceneExtension>().GetPrimitiveBins())
+		.Write(Scene->GetExtension<FLumenSceneExtension>().PrimitiveGroupIndices);
+
+	FrameTemporaries.UpdateSceneTask = SceneData::AddSetupTask(GraphBuilder, Parameters,
+		{ .Prerequisites = { Scene->GetCacheMeshDrawCommandsTask(), Scene->GetCacheNaniteMaterialBinsTask() }, .Priority = UE::Tasks::ETaskPriority::High },
+		[this, GPUMask, &LumenSceneData, bReallocateAtlas = FrameTemporaries.bReallocateAtlas, SurfaceCacheFeedbackData, SceneAddOpsReadbackData, SceneRemoveOpsReadbackData, bHasOrthographicView]
 	{
 		SCOPED_NAMED_EVENT(FDeferredShadingSceneRenderer_BeginUpdateLumenSceneTasks, FColor::Emerald);
 		QUICK_SCOPE_CYCLE_COUNTER(BeginUpdateLumenSceneTasks);
@@ -2407,7 +2419,7 @@ void FDeferredShadingSceneRenderer::BeginUpdateLumenSceneTasks(FRDGBuilder& Grap
 			}
 		}
 
-	}, MakeArrayView({ Scene->GetCacheMeshDrawCommandsTask(), Scene->GetCacheNaniteMaterialBinsTask() }), UE::Tasks::ETaskPriority::High);
+	});
 }
 
 IMPLEMENT_GLOBAL_SHADER_PARAMETER_STRUCT(FLumenCardScene, "LumenCardScene");
@@ -2785,6 +2797,8 @@ void FDeferredShadingSceneRenderer::UpdateLumenScene(FRDGBuilder& GraphBuilder, 
 
 		Lumen::UpdateCardSceneBuffer(GraphBuilder, UploadBuilder, FrameTemporaries, ViewFamily, Scene);
 
+		// Explicit wait for the update task (already actually done above in FrameTemporaries.UpdateSceneTask - this lets the scene data deps know).
+		SceneData::Wait(Scene->PrimitiveData.MakeParameters().Read(Scene->GetExtension<FLumenSceneExtension>().PrimitiveGroupIndices));
 		UploadBuilder.Execute(GraphBuilder);
 
 		if (LumenScene::UseGPUDrivenUpdate())
@@ -3217,12 +3231,12 @@ void FDeferredShadingSceneRenderer::UpdateLumenScene(FRDGBuilder& GraphBuilder, 
 
 	// Refresh LumenScene if some updates were ignored due to Lumen being inactive
 	// For scene captures, don't trigger a reupload unless the scene capture has view specific LumenSceneData (not the default data)
-	if (!bAnyLumenActive && (!Views[0].bIsSceneCapture || &LumenSceneData != Scene->DefaultLumenSceneData))
+	if (!bAnyLumenActive && (!Views[0].bIsSceneCapture || &LumenSceneData != Scene->GetExtension<FLumenSceneExtension>().DefaultLumenSceneData))
 	{
 		if (LumenSceneData.CardIndicesToUpdateInBuffer.Num() > 0
 			|| LumenSceneData.MeshCardsIndicesToUpdateInBuffer.Num() > 0
 			|| LumenSceneData.HeightfieldIndicesToUpdateInBuffer.Num() > 0
-			|| LumenSceneData.PrimitivesToUpdateMeshCards.Num() > 0
+			|| !LumenSceneData.PrimitivesToUpdateMeshCards.IsEmpty()
 			|| LumenSceneData.PrimitiveGroupIndicesToUpdateInBuffer.Num() > 0
 			|| LumenSceneData.PageTableIndicesToUpdateInBuffer.Num() > 0)
 		{
@@ -3237,7 +3251,7 @@ void FDeferredShadingSceneRenderer::UpdateLumenScene(FRDGBuilder& GraphBuilder, 
 		LumenSceneData.CardIndicesToUpdateInBuffer.Empty(LumenSlack);
 		LumenSceneData.MeshCardsIndicesToUpdateInBuffer.Empty(LumenSlack);
 		LumenSceneData.HeightfieldIndicesToUpdateInBuffer.Empty(LumenSlack);
-		LumenSceneData.PrimitivesToUpdateMeshCards.Empty(LumenSlack);
+		LumenSceneData.PrimitivesToUpdateMeshCards.Reset(LumenSlack);
 		LumenSceneData.PrimitiveGroupIndicesToUpdateInBuffer.Empty(bGPUDrivenUpdate ? LumenSlack : 0);
 		LumenSceneData.PageTableIndicesToUpdateInBuffer.Empty(LumenSlack);
 	});

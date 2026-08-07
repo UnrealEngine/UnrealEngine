@@ -18,6 +18,7 @@
 #include "Lumen.h"
 #include "Lumen/LumenTracingUtils.h"
 #include "Lumen/LumenSceneData.h"
+#include "Lumen/LumenSceneExtension.h"
 
 static TAutoConsoleVariable<float> GLumenSceneSurfaceCacheMeshTargetScreenSize(
 	TEXT("r.LumenScene.SurfaceCache.MeshTargetScreenSize"),
@@ -785,6 +786,8 @@ void LumenScene::AddCardCaptureDraws(
 	}
 	CardPageRenderData.InstanceRuns.Reserve(2 * MaxVisibleMeshDrawCommands);
 
+	const FLumenSceneExtension& LumenSceneExtension = Scene->GetExtension<FLumenSceneExtension>();
+
 	for (const FPrimitiveSceneInfo* PrimitiveSceneInfo : SceneInfoPrimitives)
 	{
 		if (PrimitiveSceneInfo
@@ -796,7 +799,7 @@ void LumenScene::AddCardCaptureDraws(
 			if (PrimitiveGroup.IsLandscape())
 			{
 				// Capture using the Nanite proxy if there is matching one
-				FPrimitiveSceneInfo const* const* Found = Scene->LandscapeToNaniteProxyMap.Find(PrimitiveSceneInfo->PrimitiveComponentId);
+				FPrimitiveSceneInfo const* const* Found = LumenSceneExtension.LandscapeToNaniteProxyMap.Find(PrimitiveSceneInfo->PrimitiveComponentId);
 				if (Found)
 				{
 					SourceLandscapeComponentId = PrimitiveSceneInfo->PrimitiveComponentId;

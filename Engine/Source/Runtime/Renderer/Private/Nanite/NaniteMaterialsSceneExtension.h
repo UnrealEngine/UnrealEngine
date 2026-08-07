@@ -128,6 +128,7 @@ public:
 
 	TConstArrayView<FNaniteShadingBin> GetNaniteShadingBins(FPersistentPrimitiveIndex PersistentIndex, ENaniteMeshPass::Type MeshPass) const;
 	auto GetPrimitiveBinsWriteView() { return PrimitiveBins.GetWriteView(); }
+	const auto& GetPrimitiveBins() const { return PrimitiveBins; }
 	bool ContainsPrimitiveBins(FPersistentPrimitiveIndex PersistentIndex) const { return PrimitiveBins.Contains(PersistentIndex); }
 	void RefreshNaniteRasterBins(FMaterialsPrimitiveBins& Bins, FPersistentPrimitiveIndex PersistentIndex, bool bShouldRenderCustomDepth);
 	bool GetNaniteRasterBinsRenderCustomDepth(FPersistentPrimitiveIndex PersistentIndex) const;

@@ -7,6 +7,7 @@
 #include "MeshCardBuild.h"
 #include "InstanceDataSceneProxy.h"
 #include "Lumen/LumenSceneData.h"
+#include "Lumen/LumenSceneExtension.h"
 #include "RenderGraphBuilder.h"
 #include "ScenePrivate.h"
 #include "ScenePrimitiveDataRenderer.h"
@@ -461,11 +462,12 @@ void UpdateLumenMeshCards(FRDGBuilder& GraphBuilder, FRDGScatterUploadBuilder& U
 
 		if (LumenSceneData.bReuploadSceneRequest)
 		{
-			LumenSceneData.PrimitivesToUpdateMeshCards.Reset();
+			LumenSceneData.PrimitivesToUpdateMeshCards.Reset(Scene.PrimitiveData.GetMaxId());
+			LumenSceneData.PrimitivesToUpdateMeshCards.PadToNum(Scene.PrimitiveData.GetMaxId());
 
-			for (int32 PrimitiveIndex = 0; PrimitiveIndex < Scene.GetNumPrimitives(); ++PrimitiveIndex)
+			for (FPersistentPrimitiveIndex PrimitiveIndex : Scene.PrimitiveData.GetIdView())
 			{
-				LumenSceneData.PrimitivesToUpdateMeshCards.Add(PrimitiveIndex);
+				LumenSceneData.PrimitivesToUpdateMeshCards.Set(PrimitiveIndex);
 			}
 		}
 
@@ -478,12 +480,11 @@ void UpdateLumenMeshCards(FRDGBuilder& GraphBuilder, FRDGScatterUploadBuilder& U
 		uint32 NumIndexUploads = 0;
 		{
 			auto InstanceDataAllocations = Scene.PrimitiveData.InstanceDataAllocations.GetReadView();
-			for (int32 PrimitiveIndex : LumenSceneData.PrimitivesToUpdateMeshCards)
+			for (FPersistentPrimitiveIndex ScenePrimitiveId : LumenSceneData.PrimitivesToUpdateMeshCards)
 			{
-				if (Scene.IsValidPackedPrimitiveIndex(PrimitiveIndex))
+				if (Scene.PrimitiveData.IsValidIndex(ScenePrimitiveId))
 				{
-					FPersistentPrimitiveIndex Id = Scene.GetPersistentPrimitiveIndex(PrimitiveIndex);
-					const FInstanceDataAllocation& InstanceDataAllocation = InstanceDataAllocations[Id];
+					const FInstanceDataAllocation& InstanceDataAllocation = InstanceDataAllocations[ScenePrimitiveId];
 					NumIndexUploads += InstanceDataAllocation.NumInstanceSceneDataEntries;
 				}
 			}
@@ -500,20 +501,19 @@ void UpdateLumenMeshCards(FRDGBuilder& GraphBuilder, FRDGScatterUploadBuilder& U
 				[&LumenSceneData, &Scene, NumIndices] (FRDGScatterUploader& Uploader)
 			{
 				auto InstanceDataAllocations = Scene.PrimitiveData.InstanceDataAllocations.GetReadView();
-				const auto SceneInfos = Scene.PrimitiveData.SceneInfos.GetReadView();
+				const FLumenSceneExtension& LumenSceneExtension = Scene.GetExtension<FLumenSceneExtension>();
 
-				for (int32 PrimitiveIndex : LumenSceneData.PrimitivesToUpdateMeshCards)
+				for (FPersistentPrimitiveIndex ScenePrimitiveId : LumenSceneData.PrimitivesToUpdateMeshCards)
 				{
-					if (Scene.IsValidPackedPrimitiveIndex(PrimitiveIndex))
+					if (Scene.PrimitiveData.IsValidIndex(ScenePrimitiveId))
 					{
-						FPersistentPrimitiveIndex Id = Scene.GetPersistentPrimitiveIndex(PrimitiveIndex);
-						const FInstanceDataAllocation& InstanceDataAllocation = InstanceDataAllocations[Id];
+						const FInstanceDataAllocation& InstanceDataAllocation = InstanceDataAllocations[ScenePrimitiveId];
 						const int32 NumInstances = InstanceDataAllocation.NumInstanceSceneDataEntries;
 						const int32 InstanceDataOffset = InstanceDataAllocation.InstanceSceneDataOffset;
-						FPrimitiveSceneInfo* PrimitiveSceneInfo = SceneInfos[Id];
+						const TConstArrayView<int32> PrimitiveGroupIndices = LumenSceneExtension.GetPrimitiveGroupIndices(ScenePrimitiveId);
 						for (int32 InstanceIndex = 0; InstanceIndex < NumInstances; ++InstanceIndex)
 						{
-							const int32 MeshCardsIndex = LumenSceneData.GetMeshCardsIndex(PrimitiveSceneInfo, InstanceIndex);
+							const int32 MeshCardsIndex = LumenSceneData.GetMeshCardsIndex(PrimitiveGroupIndices, InstanceIndex);
 
 							int32 DestIndex = InstanceDataOffset + InstanceIndex;
 							if (DestIndex < NumIndices)
@@ -608,12 +608,12 @@ void Lumen::UpdateCardSceneBuffer(FRDGBuilder& GraphBuilder, FRDGScatterUploadBu
 	LumenSceneData.bReuploadSceneRequest = false;
 }
 
-int32 FLumenSceneData::GetMeshCardsIndex(const FPrimitiveSceneInfo* PrimitiveSceneInfo, int32 InstanceIndex) const
+int32 FLumenSceneData::GetMeshCardsIndex(TConstArrayView<int32> InPrimitiveGroupIndices, int32 InstanceIndex) const
 {
-	if (PrimitiveSceneInfo->LumenPrimitiveGroupIndices.Num() > 0)
+	if (InPrimitiveGroupIndices.Num() > 0)
 	{
-		const int32 IndexInArray = FMath::Min(InstanceIndex, PrimitiveSceneInfo->LumenPrimitiveGroupIndices.Num() - 1);
-		const int32 PrimitiveGroupIndex = PrimitiveSceneInfo->LumenPrimitiveGroupIndices[IndexInArray];
+		const int32 IndexInArray = FMath::Min(InstanceIndex, InPrimitiveGroupIndices.Num() - 1);
+		const int32 PrimitiveGroupIndex = InPrimitiveGroupIndices[IndexInArray];
 		const FLumenPrimitiveGroup& PrimitiveGroup = PrimitiveGroups[PrimitiveGroupIndex];
 
 		return PrimitiveGroup.MeshCardsIndex;
@@ -938,18 +938,17 @@ void FLumenSceneData::AddMeshCards(int32 PrimitiveGroupIndex)
 
 		if (PrimitiveGroup.MeshCardsIndex >= 0)
 		{
-			// Copy ScenePrimitive->GetIndex() in order to prevent from deferencing possibly deleted ScenePrimitive*
 			FLumenMeshCards& MeshCardsInstance = MeshCards[PrimitiveGroup.MeshCardsIndex];
 
 			MeshCardsInstance.ScenePrimitiveIndices.Reset();
 			MeshCardsInstance.ScenePrimitiveIndices.Reserve(PrimitiveGroup.GetPrimitives().Num());
-
+			PrimitivesToUpdateMeshCards.PadToNum(Scene.PrimitiveData.GetMaxId());
 			for (const FPrimitiveSceneInfo* ScenePrimitive : PrimitiveGroup.GetPrimitives())
 			{
 				if (ScenePrimitive->IsIndexValid())
 				{
-					MeshCardsInstance.ScenePrimitiveIndices.Add(ScenePrimitive->GetIndex());
-					PrimitivesToUpdateMeshCards.Add(ScenePrimitive->GetIndex());
+					MeshCardsInstance.ScenePrimitiveIndices.Add(ScenePrimitive->GetPersistentIndex());
+					PrimitivesToUpdateMeshCards.Set(ScenePrimitive->GetPersistentIndex());
 				}
 			}
 
@@ -1123,9 +1122,9 @@ void FLumenSceneData::RemoveMeshCards(int32 PrimitiveGroupIndex, bool bUpdateCul
 		}
 
 		// Update surface cache mapping
-		for (int32 ScenePrimitiveIndex : MeshCardsInstance.ScenePrimitiveIndices)
+		for (FPersistentPrimitiveIndex ScenePrimitiveIndex : MeshCardsInstance.ScenePrimitiveIndices)
 		{
-			PrimitivesToUpdateMeshCards.Add(ScenePrimitiveIndex);
+			PrimitivesToUpdateMeshCards.SetAndPad(ScenePrimitiveIndex, Scene.PrimitiveData.GetMaxId());
 		}
 		MeshCardsInstance.ScenePrimitiveIndices.Reset();
 

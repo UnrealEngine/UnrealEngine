@@ -23,6 +23,7 @@
 #include "Lumen/Lumen.h"
 #include "Lumen/LumenMeshCards.h"
 #include "Lumen/LumenSceneData.h"
+#include "Lumen/LumenSceneExtension.h"
 #include "Lumen/LumenSceneGPUDrivenUpdate.h"
 #include "Lumen/LumenSparseSpanArray.h"
 #include "Lumen/LumenSurfaceCacheFeedback.h"
@@ -369,10 +370,9 @@ static FIntPoint GetDesiredPhysicalAtlasSize(float SurfaceCacheResolution)
 	return GetDesiredPhysicalAtlasSizeInPages(SurfaceCacheResolution) * Lumen::PhysicalPageSize;
 }
 
-FLumenPrimitiveGroupRemoveInfo::FLumenPrimitiveGroupRemoveInfo(const FPrimitiveSceneInfo* InPrimitive, int32 InPrimitiveIndex)
+FLumenPrimitiveGroupRemoveInfo::FLumenPrimitiveGroupRemoveInfo(const FPrimitiveSceneInfo* InPrimitive, TConstArrayView<int32> InPrimitiveGroupIndices)
 	: Primitive(InPrimitive)
-	, PrimitiveIndex(InPrimitiveIndex)
-	, LumenPrimitiveGroupIndices(InPrimitive->LumenPrimitiveGroupIndices)
+	, LumenPrimitiveGroupIndices(InPrimitiveGroupIndices)
 {
 }
 
@@ -836,8 +836,9 @@ void FLumenSceneData::UploadPageTable(FRDGBuilder& GraphBuilder, FRDGScatterUplo
 	}
 }
 
-FLumenSceneData::FLumenSceneData(EShaderPlatform ShaderPlatform, EWorldType::Type WorldType, bool bAllowTrackAllPrimitivesInPreviewWorld) :
-	bFinalLightingAtlasContentsValid(false)
+FLumenSceneData::FLumenSceneData(FScene& InScene, EShaderPlatform ShaderPlatform, EWorldType::Type WorldType, bool bAllowTrackAllPrimitivesInPreviewWorld) 
+	: bFinalLightingAtlasContentsValid(false)
+	, Scene(InScene)
 {
 	static const auto MeshCardCVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.MeshCardRepresentation"));
 
@@ -846,8 +847,9 @@ FLumenSceneData::FLumenSceneData(EShaderPlatform ShaderPlatform, EWorldType::Typ
 		&& ((WorldType != EWorldType::EditorPreview) || bAllowTrackAllPrimitivesInPreviewWorld);
 }
 
-FLumenSceneData::FLumenSceneData(bool bInTrackAllPrimitives) :
-	bFinalLightingAtlasContentsValid(false)
+FLumenSceneData::FLumenSceneData(FScene& InScene, bool bInTrackAllPrimitives) 
+	: bFinalLightingAtlasContentsValid(false)
+	, Scene(InScene)
 {
 	bTrackAllPrimitives = bInTrackAllPrimitives;
 }
@@ -880,8 +882,7 @@ bool TrackPrimitiveInstanceForLumenScene(const FMatrix& LocalToWorld, const FBox
 	return LargestFaceArea > MinFaceSurfaceArea;
 }
 
-// Add function is a member of FScene, because it needs to add the primitive to all FLumenSceneData at once
-void FScene::LumenAddPrimitive(FPrimitiveSceneInfo* InPrimitive)
+void FLumenSceneExtension::AddPrimitive(FPrimitiveSceneInfo* InPrimitive)
 {
 	LLM_SCOPE_BYTAG(Lumen);
 
@@ -894,13 +895,13 @@ void FScene::LumenAddPrimitive(FPrimitiveSceneInfo* InPrimitive)
 			// We copy this flag over when creating per-view lumen scene data, validate that it's still the same
 			check(LumenSceneData->bTrackAllPrimitives == DefaultLumenSceneData->bTrackAllPrimitives);
 
-			LumenSceneData->PrimitivesToUpdateMeshCards.Add(InPrimitive->GetIndex());
+			LumenSceneData->PrimitivesToUpdateMeshCards.SetAndPad(InPrimitive->GetPersistentIndex(), Scene.PrimitiveData.GetMaxId());
 
 			if (Proxy->IsVisibleInLumenScene())
 			{
 				ensure(!LumenSceneData->PendingAddOperations.Contains(InPrimitive));
 				ensure(!LumenSceneData->PendingUpdateOperations.Contains(InPrimitive));
-				ensure(InPrimitive->LumenPrimitiveGroupIndices.Num() == 0);
+				ensure(GetPrimitiveGroupIndices(InPrimitive->GetPersistentIndex()).Num() == 0);
 				LumenSceneData->PendingAddOperations.Add(InPrimitive);
 			}
 		}
@@ -918,14 +919,13 @@ void FScene::LumenAddPrimitive(FPrimitiveSceneInfo* InPrimitive)
 	}
 }
 
-// Update function is a member of FScene, because it needs to update the primitive for all FLumenSceneData at once
-void FScene::LumenUpdatePrimitive(FPrimitiveSceneInfo* InPrimitive)
+void FLumenSceneExtension::UpdatePrimitive(FPrimitiveSceneInfo* InPrimitive)
 {
 	LLM_SCOPE_BYTAG(Lumen);
 
 	if (DefaultLumenSceneData->bTrackAllPrimitives
 		&& InPrimitive->Proxy->IsVisibleInLumenScene()
-		&& InPrimitive->LumenPrimitiveGroupIndices.Num() > 0)
+		&& GetPrimitiveGroupIndices(InPrimitive->GetPersistentIndex()).Num() > 0)
 	{
 		for (FLumenSceneDataIterator LumenSceneData = GetLumenSceneDataIterator(); LumenSceneData; ++LumenSceneData)
 		{
@@ -938,14 +938,13 @@ void FScene::LumenUpdatePrimitive(FPrimitiveSceneInfo* InPrimitive)
 	}
 }
 
-// Update function is a member of FScene, because it needs to update the primitive for all FLumenSceneData at once
-void FScene::LumenInvalidateSurfaceCacheForPrimitive(FPrimitiveSceneInfo* InPrimitive)
+void FLumenSceneExtension::InvalidateSurfaceCacheForPrimitive(FPrimitiveSceneInfo* InPrimitive)
 {
 	LLM_SCOPE_BYTAG(Lumen);
 
 	if (DefaultLumenSceneData->bTrackAllPrimitives
 		&& InPrimitive->Proxy->IsVisibleInLumenScene()
-		&& InPrimitive->LumenPrimitiveGroupIndices.Num() > 0)
+		&& GetPrimitiveGroupIndices(InPrimitive->GetPersistentIndex()).Num() > 0)
 	{
 		for (FLumenSceneDataIterator LumenSceneData = GetLumenSceneDataIterator(); LumenSceneData; ++LumenSceneData)
 		{
@@ -957,27 +956,30 @@ void FScene::LumenInvalidateSurfaceCacheForPrimitive(FPrimitiveSceneInfo* InPrim
 	}
 }
 
-// Remove function is a member of FScene, because it needs to remove the primitive from all FLumenSceneData at once, mainly due to
-// the FLumenPrimitiveGroupRemoveInfo constructor needing access to LumenPrimitiveGroupIndices from FPrimitiveSceneInfo, before it
-// gets reset.
-void FScene::LumenRemovePrimitive(FPrimitiveSceneInfo* InPrimitive, int32 PrimitiveIndex)
+void FLumenSceneExtension::RemovePrimitive(FPrimitiveSceneInfo* InPrimitive, FScenePrimitiveDataRenderer::TWriteViewSparse<FPrimitiveGroupIndexArray>& PrimitiveGroupIndicesRW)
 {
 	LLM_SCOPE_BYTAG(Lumen);
 
 	const FPrimitiveSceneProxy* Proxy = InPrimitive->Proxy;
 
 	if (DefaultLumenSceneData->bTrackAllPrimitives
-		&& InPrimitive->Proxy->IsVisibleInLumenScene())
+		&& Proxy->IsVisibleInLumenScene())
 	{
+		const FPersistentPrimitiveIndex ScenePrimitiveId = InPrimitive->GetPersistentIndex();
+		const TConstArrayView<int32> RemovedGroupIndices = GetPrimitiveGroupIndices(ScenePrimitiveId);
+
 		for (FLumenSceneDataIterator LumenSceneData = GetLumenSceneDataIterator(); LumenSceneData; ++LumenSceneData)
 		{
 			LumenSceneData->PendingAddOperations.Remove(InPrimitive);
 			LumenSceneData->PendingUpdateOperations.Remove(InPrimitive);
 			LumenSceneData->PendingSurfaceCacheInvalidationOperations.Remove(InPrimitive);
-			LumenSceneData->PendingRemoveOperations.Add(FLumenPrimitiveGroupRemoveInfo(InPrimitive, PrimitiveIndex));
+			LumenSceneData->PendingRemoveOperations.Add(FLumenPrimitiveGroupRemoveInfo(InPrimitive, RemovedGroupIndices));
 		}
 
-		InPrimitive->LumenPrimitiveGroupIndices.Reset();
+		if (RemovedGroupIndices.Num() > 0)
+		{
+			PrimitiveGroupIndicesRW[ScenePrimitiveId].Reset();
+		}
 	}
 
 	if (DefaultLumenSceneData->bTrackAllPrimitives && Proxy->IsLandscapeNaniteProxy())
@@ -996,15 +998,14 @@ void FScene::LumenRemovePrimitive(FPrimitiveSceneInfo* InPrimitive, int32 Primit
 	}
 }
 
-FLumenSceneDataIterator::FLumenSceneDataIterator(const FScene* InScene)
-	: NextSceneData(InScene->PerViewOrGPULumenSceneData)
+FLumenSceneDataIterator::FLumenSceneDataIterator(const FLumenSceneExtension& InLumenSceneExtension)
+	: NextSceneData(InLumenSceneExtension.PerViewOrGPULumenSceneData)
 {
-	Scene = InScene;
 	LumenSceneData = nullptr;
 
-	if (InScene->DefaultLumenSceneData)
+	if (InLumenSceneExtension.DefaultLumenSceneData)
 	{
-		LumenSceneData = InScene->DefaultLumenSceneData;
+		LumenSceneData = InLumenSceneExtension.DefaultLumenSceneData;
 	}
 	else
 	{
@@ -1048,22 +1049,16 @@ void FLumenSceneData::ResetAndConsolidate()
 	PageTable.Consolidate();
 }
 
-void FLumenSceneData::UpdatePrimitiveInstanceOffset(int32 PrimitiveIndex)
-{
-	if (bTrackAllPrimitives)
-	{
-		PrimitivesToUpdateMeshCards.Add(PrimitiveIndex);
-	}
-}
-
 void UpdateLumenScenePrimitives(FRHIGPUMask GPUMask, FScene* Scene)
 {
 	LLM_SCOPE_BYTAG(Lumen);
 	TRACE_CPUPROFILER_EVENT_SCOPE(UpdateLumenScenePrimitives);
 	QUICK_SCOPE_CYCLE_COUNTER(UpdateLumenScenePrimitives);
 
+	FLumenSceneExtension& LumenSceneExtension = Scene->GetExtension<FLumenSceneExtension>();
+
 	// Remove primitives
-	for (FLumenSceneDataIterator LumenSceneData = Scene->GetLumenSceneDataIterator(); LumenSceneData; ++LumenSceneData)
+	for (FLumenSceneDataIterator LumenSceneData = LumenSceneExtension.GetLumenSceneDataIterator(); LumenSceneData; ++LumenSceneData)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(RemoveLumenPrimitives);
 		QUICK_SCOPE_CYCLE_COUNTER(RemoveLumenPrimitives);
@@ -1095,7 +1090,7 @@ void UpdateLumenScenePrimitives(FRHIGPUMask GPUMask, FScene* Scene)
 						}
 					}
 
-					// FPrimitiveSceneInfo::LumenPrimitiveGroupIndices may have primitive group indices from different Lumen scenes
+					// The primitive's group indices may come from different Lumen scenes
 					// (e.g. a default one and another one for split screen) so make sure this primitive group actually contain the
 					// primitive being removed before removing the group
 					if (bPrimitiveRemoved)
@@ -1149,28 +1144,38 @@ void UpdateLumenScenePrimitives(FRHIGPUMask GPUMask, FScene* Scene)
 		}
 	}
 
+	{
+		auto PrimitiveGroupIndicesRW = LumenSceneExtension.PrimitiveGroupIndices.GetWriteView();
+		auto InstanceDataAllocations = Scene->PrimitiveData.InstanceDataAllocations.GetReadView();
+		auto InstanceDatas = Scene->PrimitiveData.InstanceData.GetReadView();
+		auto PrimitiveTransforms = Scene->PrimitiveData.Transforms.GetReadView();
+		auto PrimitiveBounds = Scene->PrimitiveData.PrimitiveBounds.GetReadView();
+
+		
 	// Add primitives
-	for (FLumenSceneDataIterator LumenSceneData = Scene->GetLumenSceneDataIterator(); LumenSceneData; ++LumenSceneData)
+	for (FLumenSceneDataIterator LumenSceneData = LumenSceneExtension.GetLumenSceneDataIterator(); LumenSceneData; ++LumenSceneData)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(AddLumenPrimitives);
 		QUICK_SCOPE_CYCLE_COUNTER(AddLumenPrimitives);
 
 		for (FPrimitiveSceneInfo* ScenePrimitiveInfo : LumenSceneData->PendingAddOperations)
 		{
-			FPrimitiveSceneProxy* SceneProxy = ScenePrimitiveInfo->Proxy;
-
-			const int32 NumInstances = ScenePrimitiveInfo->GetNumInstanceSceneDataEntries();
-			const FInstanceSceneDataBuffers *InstanceData = ScenePrimitiveInfo->GetInstanceSceneDataBuffers();
-
+			FPersistentPrimitiveIndex ScenePrimitiveId = ScenePrimitiveInfo->GetPersistentIndex();
+			FInstanceDataAllocation InstanceDataAllocation = InstanceDataAllocations[ScenePrimitiveId];
+			const int32 NumInstances = InstanceDataAllocation.NumInstanceSceneDataEntries;
+			const FInstanceSceneDataBuffers* InstanceData = FPrimitiveInstanceData::GetDataBuffers(InstanceDatas, ScenePrimitiveId);
+			check(!InstanceData || NumInstances == InstanceData->GetNumInstances());
 			// Instance data must be available on CPU.
-			check(!InstanceData || !InstanceData->IsInstanceDataGPUOnly());
+			check(!InstanceData || !InstanceDataAllocation.bInstanceDataIsGPUOnly);
 
+			FPrimitiveSceneProxy* SceneProxy = ScenePrimitiveInfo->Proxy;
 			bool bAnyInstanceValid = false;
 			{
-				const FMatrix& PrimitiveToWorld = SceneProxy->GetLocalToWorld();
+				const FMatrix& PrimitiveToWorld = PrimitiveTransforms[ScenePrimitiveId];
 
 				for (int32 InstanceIndex = 0; InstanceIndex < NumInstances; ++InstanceIndex)
 				{
+					// TODO: get local bounds out of proxy
 					FBox LocalBoundingBox = SceneProxy->GetLocalBounds().GetBox();
 					FMatrix LocalToWorld = PrimitiveToWorld;
 
@@ -1188,11 +1193,13 @@ void UpdateLumenScenePrimitives(FRHIGPUMask GPUMask, FScene* Scene)
 				}
 			}
 
-			LumenSceneData->PrimitivesToUpdateMeshCards.Add(ScenePrimitiveInfo->GetIndex());
+			LumenSceneData->PrimitivesToUpdateMeshCards.SetAndPad(ScenePrimitiveInfo->GetPersistentIndex(), Scene->PrimitiveData.GetMaxId());
 
 			if (bAnyInstanceValid)
 			{
-				auto GetCustomId = [ScenePrimitiveInfo, SceneProxy, Scene]()
+				FLumenSceneExtension::FPrimitiveGroupIndexArray& PrimitiveGroupIndices = PrimitiveGroupIndicesRW[ScenePrimitiveId];
+
+				auto GetCustomId = [ScenePrimitiveId, SceneProxy, Scene]()
 				{
 					uint32 CustomId = UINT32_MAX;
 					if (SceneProxy->IsCompatibleWithLumenCardSharing())
@@ -1205,7 +1212,7 @@ void UpdateLumenScenePrimitives(FRHIGPUMask GPUMask, FScene* Scene)
 						check(RuntimeResourceID != INDEX_NONE);
 
 						Hasher.Update(&RuntimeResourceID, sizeof(RuntimeResourceID));
-						for (const FNaniteShadingBin& ShadingBin : Scene->GetExtension<Nanite::FMaterialsSceneExtension>().GetNaniteShadingBins(ScenePrimitiveInfo->GetPersistentIndex(), ENaniteMeshPass::LumenCardCapture))
+						for (const FNaniteShadingBin& ShadingBin : Scene->GetExtension<Nanite::FMaterialsSceneExtension>().GetNaniteShadingBins(ScenePrimitiveId, ENaniteMeshPass::LumenCardCapture))
 						{
 							Hasher.Update(&ShadingBin, sizeof(ShadingBin));
 						}
@@ -1228,7 +1235,7 @@ void UpdateLumenScenePrimitives(FRHIGPUMask GPUMask, FScene* Scene)
 
 					if (PrimitiveGroupIndex >= 0)
 					{
-						ScenePrimitiveInfo->LumenPrimitiveGroupIndices.Add(PrimitiveGroupIndex);
+						PrimitiveGroupIndices.Add(PrimitiveGroupIndex);
 
 						FLumenPrimitiveGroup& PrimitiveGroup = LumenSceneData->PrimitiveGroups[PrimitiveGroupIndex];
 						ensure(PrimitiveGroup.RayTracingGroupMapElementId == RayTracingGroupMapElementId && PrimitiveGroup.CustomId == UINT32_MAX);
@@ -1237,12 +1244,12 @@ void UpdateLumenScenePrimitives(FRHIGPUMask GPUMask, FScene* Scene)
 						PrimitiveGroup.SetHasValidMeshCards(true);
 						PrimitiveGroup.AddPrimitive(ScenePrimitiveInfo);
 
-						LumenSceneData->UpdatePrimitiveGroupCullingInfo(PrimitiveGroup, SceneProxy->GetBounds().GetBox(), false /*bForcePrimitiveLevel*/, true /*bAdditive*/);
+						LumenSceneData->UpdatePrimitiveGroupCullingInfo(PrimitiveGroup, PrimitiveBounds[ScenePrimitiveId].BoxSphereBounds.GetBox(), false /*bForcePrimitiveLevel*/, true /*bAdditive*/);
 					}
 					else
 					{
 						PrimitiveGroupIndex = LumenSceneData->PrimitiveGroups.AddDefaulted();
-						ScenePrimitiveInfo->LumenPrimitiveGroupIndices.Add(PrimitiveGroupIndex);
+						PrimitiveGroupIndices.Add(PrimitiveGroupIndex);
 						LumenSceneData->UpdatePrimitiveGroupGPUBufferEntry(PrimitiveGroupIndex);
 
 						FLumenPrimitiveGroup& PrimitiveGroup = LumenSceneData->PrimitiveGroups[PrimitiveGroupIndex];
@@ -1257,7 +1264,7 @@ void UpdateLumenScenePrimitives(FRHIGPUMask GPUMask, FScene* Scene)
 						PrimitiveGroup.SetLightingChannelMask(SceneProxy->GetLightingChannelMask());
 						PrimitiveGroup.AddPrimitive(ScenePrimitiveInfo);
 
-						const FRenderBounds WorldSpaceBoundingBox = SceneProxy->GetBounds().GetBox();
+						const FRenderBounds WorldSpaceBoundingBox = PrimitiveBounds[ScenePrimitiveId].BoxSphereBounds.GetBox();
 						const FSparseArrayAllocationInfo AllocInfo = LumenSceneData->PrimitiveCullingInfos.AddUninitialized();
 						PrimitiveGroup.PrimitiveCullingInfoIndex = AllocInfo.Index;
 						new (AllocInfo.Pointer) FLumenPrimitiveGroupCullingInfo(WorldSpaceBoundingBox, PrimitiveGroup, PrimitiveGroupIndex);
@@ -1265,7 +1272,7 @@ void UpdateLumenScenePrimitives(FRHIGPUMask GPUMask, FScene* Scene)
 				}
 				else
 				{
-					const FMatrix& LocalToWorld = SceneProxy->GetLocalToWorld();
+					const FMatrix& LocalToWorld = PrimitiveTransforms[ScenePrimitiveId];
 
 					bool bMergedInstances = false;
 
@@ -1275,8 +1282,7 @@ void UpdateLumenScenePrimitives(FRHIGPUMask GPUMask, FScene* Scene)
 						extern int32 GLumenMeshCardsMergeInstances;
 						extern float GLumenMeshCardsMergedMaxWorldSize;
 
-						const FBox PrimitiveBox = SceneProxy->GetBounds().GetBox();
-						const FRenderBounds PrimitiveBounds = FRenderBounds(PrimitiveBox);
+						const FBox PrimitiveBox = PrimitiveBounds[ScenePrimitiveId].BoxSphereBounds.GetBox();
 
 						if (GLumenMeshCardsMergeInstances
 							&& NumInstances > 1
@@ -1302,7 +1308,7 @@ void UpdateLumenScenePrimitives(FRHIGPUMask GPUMask, FScene* Scene)
 							if (SurfaceAreaRatio < GLumenMeshCardsMergeInstancesMaxSurfaceAreaRatio)
 							{
 								const int32 PrimitiveGroupIndex = LumenSceneData->PrimitiveGroups.AddDefaulted();
-								ScenePrimitiveInfo->LumenPrimitiveGroupIndices.Add(PrimitiveGroupIndex);
+								PrimitiveGroupIndices.Add(PrimitiveGroupIndex);
 								LumenSceneData->UpdatePrimitiveGroupGPUBufferEntry(PrimitiveGroupIndex);
 
 								FLumenPrimitiveGroup& PrimitiveGroup = LumenSceneData->PrimitiveGroups[PrimitiveGroupIndex];
@@ -1346,13 +1352,13 @@ void UpdateLumenScenePrimitives(FRHIGPUMask GPUMask, FScene* Scene)
 							const int32 PrimitiveCullingInfoIndex = AllocInfo.Index;
 							FRenderBounds WorldSpaceBoundingBox;
 
-							const uint32 PrimitiveGroupOffset = ScenePrimitiveInfo->LumenPrimitiveGroupIndices.AddDefaulted(NumInstances);
+							const uint32 PrimitiveGroupOffset = PrimitiveGroupIndices.AddDefaulted(NumInstances);
 							const uint32 CustomId = GetCustomId();
 
 							for (int32 InstanceIndex = 0; InstanceIndex < NumInstances; ++InstanceIndex)
 							{
 								const int32 PrimitiveGroupIndex = LumenSceneData->PrimitiveGroups.AddDefaulted();
-								ScenePrimitiveInfo->LumenPrimitiveGroupIndices[PrimitiveGroupOffset + InstanceIndex] = PrimitiveGroupIndex;
+								PrimitiveGroupIndices[PrimitiveGroupOffset + InstanceIndex] = PrimitiveGroupIndex;
 								LumenSceneData->UpdatePrimitiveGroupGPUBufferEntry(PrimitiveGroupIndex);
 
 								FLumenPrimitiveGroup& PrimitiveGroup = LumenSceneData->PrimitiveGroups[PrimitiveGroupIndex];
@@ -1382,7 +1388,7 @@ void UpdateLumenScenePrimitives(FRHIGPUMask GPUMask, FScene* Scene)
 					else
 					{
 						const int32 PrimitiveGroupIndex = LumenSceneData->PrimitiveGroups.AddDefaulted();
-						ScenePrimitiveInfo->LumenPrimitiveGroupIndices.Add(PrimitiveGroupIndex);
+						PrimitiveGroupIndices.Add(PrimitiveGroupIndex);
 						LumenSceneData->UpdatePrimitiveGroupGPUBufferEntry(PrimitiveGroupIndex);
 
 						FLumenPrimitiveGroup& PrimitiveGroup = LumenSceneData->PrimitiveGroups[PrimitiveGroupIndex];
@@ -1400,7 +1406,7 @@ void UpdateLumenScenePrimitives(FRHIGPUMask GPUMask, FScene* Scene)
 						PrimitiveGroup.AddPrimitive(ScenePrimitiveInfo);
 						PrimitiveGroup.CustomId = GetCustomId();
 
-						const FRenderBounds WorldSpaceBoundingBox = SceneProxy->GetBounds().GetBox();
+						const FRenderBounds WorldSpaceBoundingBox = PrimitiveBounds[ScenePrimitiveId].BoxSphereBounds.GetBox();
 						const FSparseArrayAllocationInfo AllocInfo = LumenSceneData->PrimitiveCullingInfos.AddUninitialized();
 						PrimitiveGroup.PrimitiveCullingInfoIndex = AllocInfo.Index;
 						new (AllocInfo.Pointer) FLumenPrimitiveGroupCullingInfo(WorldSpaceBoundingBox, PrimitiveGroup, PrimitiveGroupIndex);
@@ -1414,17 +1420,19 @@ void UpdateLumenScenePrimitives(FRHIGPUMask GPUMask, FScene* Scene)
 			}
 		}
 	}
+	}
 
 	// UpdateLumenPrimitives
-	for (FLumenSceneDataIterator LumenSceneData = Scene->GetLumenSceneDataIterator(); LumenSceneData; ++LumenSceneData)
+	for (FLumenSceneDataIterator LumenSceneData = LumenSceneExtension.GetLumenSceneDataIterator(); LumenSceneData; ++LumenSceneData)
 	{
 		QUICK_SCOPE_CYCLE_COUNTER(UpdateLumenPrimitives);
 
 		for (TSet<FPrimitiveSceneInfo*>::TIterator It(LumenSceneData->PendingUpdateOperations); It; ++It)
 		{
 			FPrimitiveSceneInfo* PrimitiveSceneInfo = *It;
+			const TConstArrayView<int32> PrimitiveGroupIndices = LumenSceneExtension.GetPrimitiveGroupIndices(PrimitiveSceneInfo->GetPersistentIndex());
 
-			if (PrimitiveSceneInfo->LumenPrimitiveGroupIndices.Num() > 0)
+			if (PrimitiveGroupIndices.Num() > 0)
 			{
 				const FCardRepresentationData* CardRepresentationData = PrimitiveSceneInfo->Proxy->GetMeshCardRepresentation();
 				const FMatrix& PrimitiveToWorld = PrimitiveSceneInfo->Proxy->GetLocalToWorld();
@@ -1438,7 +1446,7 @@ void UpdateLumenScenePrimitives(FRHIGPUMask GPUMask, FScene* Scene)
 				// Instance data must be available on CPU.
 				check(!InstanceData || !InstanceData->IsInstanceDataGPUOnly());
 
-				for (int32 PrimitiveGroupIndex : PrimitiveSceneInfo->LumenPrimitiveGroupIndices)
+				for (int32 PrimitiveGroupIndex : PrimitiveGroupIndices)
 				{
 					if (LumenSceneData->PrimitiveGroups.IsAllocated(PrimitiveGroupIndex))
 					{
@@ -1488,7 +1496,7 @@ void UpdateLumenScenePrimitives(FRHIGPUMask GPUMask, FScene* Scene)
 	}
 
 	// InvalidateLumenSurfaceCacheForPrimitives
-	for (FLumenSceneDataIterator LumenSceneData = Scene->GetLumenSceneDataIterator(); LumenSceneData; ++LumenSceneData)
+	for (FLumenSceneDataIterator LumenSceneData = LumenSceneExtension.GetLumenSceneDataIterator(); LumenSceneData; ++LumenSceneData)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(InvalidateLumenSurfaceCacheForPrimitives);
 		QUICK_SCOPE_CYCLE_COUNTER(InvalidateLumenSurfaceCacheForPrimitives);
@@ -1496,13 +1504,14 @@ void UpdateLumenScenePrimitives(FRHIGPUMask GPUMask, FScene* Scene)
 		for (TSet<FPrimitiveSceneInfo*>::TIterator It(LumenSceneData->PendingSurfaceCacheInvalidationOperations); It; ++It)
 		{
 			FPrimitiveSceneInfo* PrimitiveSceneInfo = *It;
+			const TConstArrayView<int32> PrimitiveGroupIndices = LumenSceneExtension.GetPrimitiveGroupIndices(PrimitiveSceneInfo->GetPersistentIndex());
 
-			if (PrimitiveSceneInfo->LumenPrimitiveGroupIndices.Num() > 0)
+			if (PrimitiveGroupIndices.Num() > 0)
 			{
 				const FCardRepresentationData* CardRepresentationData = PrimitiveSceneInfo->Proxy->GetMeshCardRepresentation();
 				const FMatrix& PrimitiveToWorld = PrimitiveSceneInfo->Proxy->GetLocalToWorld();
 
-				for (int32 PrimitiveGroupIndex : PrimitiveSceneInfo->LumenPrimitiveGroupIndices)
+				for (int32 PrimitiveGroupIndex : PrimitiveGroupIndices)
 				{
 					const FLumenPrimitiveGroup& PrimitiveGroup = LumenSceneData->PrimitiveGroups[PrimitiveGroupIndex];
 					if (PrimitiveGroup.MeshCardsIndex >= 0)
@@ -1514,7 +1523,7 @@ void UpdateLumenScenePrimitives(FRHIGPUMask GPUMask, FScene* Scene)
 		}
 	}
 
-	for (FLumenSceneDataIterator LumenSceneData = Scene->GetLumenSceneDataIterator(); LumenSceneData; ++LumenSceneData)
+	for (FLumenSceneDataIterator LumenSceneData = LumenSceneExtension.GetLumenSceneDataIterator(); LumenSceneData; ++LumenSceneData)
 	{
 		LumenSceneData->ResetAndConsolidate();
 	}

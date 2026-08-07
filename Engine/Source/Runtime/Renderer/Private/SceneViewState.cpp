@@ -6,6 +6,7 @@
 
 #include "SceneViewState.h"
 #include "Lumen/LumenSceneData.h"
+#include "Lumen/LumenSceneExtension.h"
 #include "LogRenderer.h"
 #include "ScenePrivate.h"
 #include "LightComponentId.h"
@@ -515,11 +516,11 @@ uint64 FSceneViewState::GetGPUSizeBytes(bool bLogSizes) const
 	TotalSize += GetBufferGPUSizeBytes(ShaderPrintStateData.EntryBuffer, bLogSizes);
 	TotalSize += GetBufferGPUSizeBytes(ShaderPrintStateData.StateBuffer, bLogSizes);
 
-	// Per-view Lumen scene data is stored in a map in the FScene
+	// Per-view Lumen scene data is stored in a map in the Lumen scene extension
 	if (Scene && bLumenSceneDataAdded)
 	{
 		FLumenSceneDataKey ByViewKey = { GetViewKey(), (uint32)INDEX_NONE };
-		FLumenSceneData** SceneData = Scene->PerViewOrGPULumenSceneData.Find(ByViewKey);
+		FLumenSceneData** SceneData = Scene->GetExtension<FLumenSceneExtension>().PerViewOrGPULumenSceneData.Find(ByViewKey);
 
 		if (SceneData)
 		{
@@ -545,7 +546,8 @@ void FSceneViewState::AddLumenSceneData(FSceneInterface* InScene, float InSurfac
 			});
 	}
 
-	if (Scene == InScene && Scene->DefaultLumenSceneData)
+	FLumenSceneData* DefaultLumenSceneData = Scene->GetExtension<FLumenSceneExtension>().DefaultLumenSceneData;
+	if (Scene == InScene && DefaultLumenSceneData)
 	{
 		// Don't allocate if one already exists
 		if (!bLumenSceneDataAdded)
@@ -553,7 +555,7 @@ void FSceneViewState::AddLumenSceneData(FSceneInterface* InScene, float InSurfac
 			bLumenSceneDataAdded = true;
 			LumenSurfaceCacheResolution = InSurfaceCacheResolution;
 
-			FLumenSceneData* SceneData = new FLumenSceneData(Scene->DefaultLumenSceneData->bTrackAllPrimitives);
+			FLumenSceneData* SceneData = new FLumenSceneData(*Scene, DefaultLumenSceneData->bTrackAllPrimitives);
 			SceneData->bViewSpecific = true;
 			SceneData->SurfaceCacheResolution = FMath::Clamp(InSurfaceCacheResolution, 0.5f, 1.0f);
 
@@ -561,13 +563,14 @@ void FSceneViewState::AddLumenSceneData(FSceneInterface* InScene, float InSurfac
 			ENQUEUE_RENDER_COMMAND(LinkLumenSceneData)(
 				[this, SceneData](FRHICommandListBase&)
 				{
-					SceneData->CopyInitialData(*Scene->DefaultLumenSceneData);
+					FLumenSceneExtension& LumenSceneExtension = Scene->GetExtension<FLumenSceneExtension>();
+					SceneData->CopyInitialData(*LumenSceneExtension.DefaultLumenSceneData);
 
-					// Key shouldn't already exist in Scene, because the bLumenSceneDataAdded flag should only allow it to be added once.
+					// Key shouldn't already exist, because the bLumenSceneDataAdded flag should only allow it to be added once.
 					FLumenSceneDataKey ByViewKey = { GetViewKey(), (uint32)INDEX_NONE };
-					check(Scene->PerViewOrGPULumenSceneData.Find(ByViewKey) == nullptr);
+					check(LumenSceneExtension.PerViewOrGPULumenSceneData.Find(ByViewKey) == nullptr);
 
-					Scene->PerViewOrGPULumenSceneData.Emplace(ByViewKey, SceneData);
+					LumenSceneExtension.PerViewOrGPULumenSceneData.Emplace(ByViewKey, SceneData);
 				});
 		}
 		else if (LumenSurfaceCacheResolution != InSurfaceCacheResolution)
@@ -578,7 +581,7 @@ void FSceneViewState::AddLumenSceneData(FSceneInterface* InScene, float InSurfac
 				[this, InSurfaceCacheResolution](FRHICommandListBase&)
 				{
 					FLumenSceneDataKey ByViewKey = { GetViewKey(), (uint32)INDEX_NONE };
-					FLumenSceneData** SceneData = Scene->PerViewOrGPULumenSceneData.Find(ByViewKey);
+					FLumenSceneData** SceneData = Scene->GetExtension<FLumenSceneExtension>().PerViewOrGPULumenSceneData.Find(ByViewKey);
 
 					check(SceneData);
 
@@ -598,13 +601,14 @@ void FSceneViewState::RemoveLumenSceneData(FSceneInterface* InScene)
 		ENQUEUE_RENDER_COMMAND(RemoveLumenSceneData)(
 			[this](FRHICommandListBase&)
 			{
+				FLumenSceneExtension& LumenSceneExtension = Scene->GetExtension<FLumenSceneExtension>();
 				FLumenSceneDataKey ByViewKey = { GetViewKey(), (uint32)INDEX_NONE };
-				FLumenSceneData** SceneData = Scene->PerViewOrGPULumenSceneData.Find(ByViewKey);
+				FLumenSceneData** SceneData = LumenSceneExtension.PerViewOrGPULumenSceneData.Find(ByViewKey);
 
 				check(SceneData);
 				delete* SceneData;
 
-				Scene->PerViewOrGPULumenSceneData.Remove(ByViewKey);
+				LumenSceneExtension.PerViewOrGPULumenSceneData.Remove(ByViewKey);
 			});
 	}
 }

@@ -20,6 +20,7 @@
 #include "UnifiedBuffer.h"
 #include "Tasks/Task.h"
 #include "Math/DoubleFloat.h"
+#include "ScenePrivateBase.h"
 
 enum class ELumenReflectionPass
 {
@@ -418,14 +419,13 @@ private:
 class FLumenPrimitiveGroupRemoveInfo
 {
 public:
-	FLumenPrimitiveGroupRemoveInfo(const FPrimitiveSceneInfo* InPrimitive, int32 InPrimitiveIndex);
+	FLumenPrimitiveGroupRemoveInfo(const FPrimitiveSceneInfo* InPrimitive, TConstArrayView<int32> InPrimitiveGroupIndices);
 
 	// Must not be dereferenced after creation, the primitive was removed from the scene and deleted
 	// Value of the pointer is still useful for map lookups
 	const FPrimitiveSceneInfo* Primitive;
 
 	// Need to copy by value as this is a deferred remove and Primitive may be already destroyed
-	int32 PrimitiveIndex;
 	TArray<int32, TInlineAllocator<1>> LumenPrimitiveGroupIndices;
 };
 
@@ -1144,7 +1144,7 @@ public:
 	FRDGAsyncScatterUploadBuffer PageTableUploadBuffer;
 
 	// GPUScene instance index to MeshCards mapping
-	FUniqueIndexList PrimitivesToUpdateMeshCards;
+	FScenePrimitiveDirtyArray PrimitivesToUpdateMeshCards;
 	TRefCountPtr<FRDGPooledBuffer> SceneInstanceIndexToMeshCardsIndexBuffer;
 	FRDGAsyncScatterUploadBuffer SceneInstanceIndexToMeshCardsIndexUploadBuffer;
 
@@ -1212,11 +1212,10 @@ public:
 	FRHIGPUMask ViewSpecificMask;
 #endif
 
-	FLumenSceneData(EShaderPlatform ShaderPlatform, EWorldType::Type WorldType, bool bAllowTrackAllPrimitivesInPreviewWorld);
-	FLumenSceneData(bool bInTrackAllPrimitives);
+	FLumenSceneData(FScene& InScene, EShaderPlatform ShaderPlatform, EWorldType::Type WorldType, bool bAllowTrackAllPrimitivesInPreviewWorld);
+	FLumenSceneData(FScene& InScene, bool bInTrackAllPrimitives);
 	~FLumenSceneData();
 
-	void UpdatePrimitiveInstanceOffset(int32 PrimitiveIndex);
 	void ResetAndConsolidate();
 
 	void AddMeshCards(int32 PrimitiveGroupIndex);
@@ -1284,7 +1283,7 @@ public:
 		FRHIGPUMask GPUMask,
 		const TArray<FSurfaceCacheRequest, SceneRenderingAllocator>& SurfaceCacheRequests);
 
-	int32 GetMeshCardsIndex(const FPrimitiveSceneInfo* PrimitiveSceneInfo, int32 InstanceIndex) const;
+	int32 GetMeshCardsIndex(TConstArrayView<int32> InPrimitiveGroupIndices, int32 InstanceIndex) const;
 
 	void UpdatePrimitiveGroupGPUBufferEntry(int32 PrimitiveGroupIndex);
 	FLumenPrimitiveGroupCullingInfo& GetPrimitiveGroupCullingInfo(const FLumenPrimitiveGroup& PrimitiveGroup, bool bForcePrimitiveLevel = false);
@@ -1312,6 +1311,8 @@ private:
 
 	// Called per frame right after we are done querying CardSharingInfoMap
 	void FlushPendingCardSharingInfos();
+
+	FScene& Scene;
 
 	// Frame index used to time-splice various surface cache update operations
 	// 0 is a special value, and means that surface contains default data

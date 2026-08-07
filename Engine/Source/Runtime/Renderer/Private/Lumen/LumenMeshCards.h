@@ -6,6 +6,7 @@
 #include "RenderResource.h"
 #include "MeshCardRepresentation.h"
 #include "LumenSparseSpanArray.h"
+#include "PersistentPrimitiveIndex.h"
 
 class FLumenCard;
 class FLumenPrimitiveGroup;
@@ -62,7 +63,7 @@ public:
 	uint32 NumCards = 0;
 	uint32 CardLookup[Lumen::NumAxisAlignedDirections];
 
-	TArray<int32, TInlineAllocator<1>> ScenePrimitiveIndices;
+	TArray<FPersistentPrimitiveIndex, TInlineAllocator<1>> ScenePrimitiveIndices;
 };
 
 namespace LumenMeshCards

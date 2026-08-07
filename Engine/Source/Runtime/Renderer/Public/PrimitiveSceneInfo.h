@@ -175,9 +175,6 @@ public:
 	 * Used by FPrimitiveRemoveInfo since it's not safe to dereference the FDistanceFieldVolumeData pointer at removal time. */
 	uint64 DistanceFieldDataId = 0;
 
-	/** Mapping from instance index in this primitive to index in the LumenPrimitiveGroup array. */
-	TArray<int32, TInlineAllocator<1>> LumenPrimitiveGroupIndices;
-
 	static const uint32 MaxCachedReflectionCaptureProxies = 3;
 	UE_DEPRECATED(5.8, "CachedReflectionCaptureProxies is no longer initialized, and will be removed in a future release.  Use CachedReflectionCaptureProxy.")
 	const FReflectionCaptureProxy* CachedReflectionCaptureProxies[MaxCachedReflectionCaptureProxies];
