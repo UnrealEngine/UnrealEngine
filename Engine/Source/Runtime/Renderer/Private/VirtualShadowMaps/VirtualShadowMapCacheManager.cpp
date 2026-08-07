@@ -619,6 +619,9 @@ FVirtualShadowMapArrayCacheManager::FVirtualShadowMapArrayCacheManager(FScene& I
 
 void FVirtualShadowMapArrayCacheManager::InitExtension(FScene& InScene)
 {
+	// Make sure we can access the previous value in PostUpdate - this should be automatically inferred by the compute graph in the future.
+	InScene.PrimitiveData.InstanceDataAllocations.EnableCopyOnWrite();
+
 	// Handle message with status sent back from GPU
 	StatusFeedbackSocket = GPUMessage::RegisterHandler(TEXT("Shadow.Virtual.StatusFeedback"), [this](GPUMessage::FReader Message)
 	{
@@ -1969,9 +1972,6 @@ void FVirtualShadowMapInvalidationSceneUpdater::PreSceneUpdate(FRDGBuilder& Grap
 		}
 
 		// Note: skips added as they are not fully defined at this point (not primitive ID allocated, 
-		// Make sure we can access the previous value in PostUpdate - this should be automatically inferred by the compute graph in the future.
-		Scene.PrimitiveData.InstanceDataAllocations.EnableCopyOnWrite();
-
 		auto View = Scene.PrimitiveData.GetIdView(Scene.PrimitiveData.MakeFilter().OnlyDeleted());
 		for (FPersistentPrimitiveIndex Id : View)
 		{

@@ -2718,6 +2718,12 @@ ISceneExtensionRenderer* FSceneCulling::CreateRenderer(FSceneRendererBase& InSce
 	return new FSceneCullingRenderer(InSceneRenderer, *this); 
 }
 
+void FSceneCulling::InitExtension(FScene& InScene)
+{
+	// Request for use in update where we need both old and new values.
+	InScene.PrimitiveData.InstanceDataAllocations.EnableCopyOnWrite();
+}
+
 FSceneCulling::FUpdater::~FUpdater()
 {
 }
@@ -2785,9 +2791,6 @@ void FSceneCulling::FUpdater::PreSceneUpdate(FRDGBuilder& GraphBuilder, const FS
 	if (SceneCulling.BeginUpdate(GraphBuilder, bAnySceneUpdatesQueued))
 	{
 		SC_DETAILED_LOGGING_SCOPE(SceneCulling.ActiveUpdaterImplementation.Get());
-
-		// Request for use in update where we need both old and new values.
-		SceneCulling.Scene.PrimitiveData.InstanceDataAllocations.EnableCopyOnWrite();
 
 		// Handle all removed primitives
 		// Step 1. Mark all removed instances

@@ -1025,11 +1025,13 @@ public:
 	}
 
 	/**
-	 * Enable Copy-on-write for this data array, use in e.g., PreSceneUpdate for data arrays your extension will need previous data for.
+	 * Enable Copy-on-write for this data array, such that values from before modification can be accessed (via GetPreviousValue).
+	 * Off by default, The toggle is one-way and stays enabled for the lifetime of the data array.
+	 * Must only be called during registration phase, e.g., ISceneExtension::InitExtension.
 	 */
 	void EnableCopyOnWrite()
 	{
-		check(IsInRenderingThread());
+		checkf(!DataManager.GetDependencyManager().IsRegistrationFinalized(), TEXT("EnableCopyOnWrite must be called before FinalizeRegistration, e.g. from ISceneExtension::InitExtension."));
 		bEnableCopyOnWrite = true;
 	}
 
@@ -2155,6 +2157,9 @@ public:
 	}
 
 	int32 GetNumResourceIds() const { return NumResourceIds; }
+
+	/** True once the domain is closed for registration; setup-time declarations must happen before this. */
+	bool IsRegistrationFinalized() const { return bResourceIdsFinalized; }
 
 	/** Called by data managers when they attach to this dependency manager (shared sync domain). */
 	void OnManagerAttached(FBaseDataManager& Manager)

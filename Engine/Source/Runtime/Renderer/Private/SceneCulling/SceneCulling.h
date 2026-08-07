@@ -102,9 +102,9 @@ public:
 	};
 	// ISceneExtension API
 	static bool ShouldCreateExtension(FScene& Scene);
-	virtual ISceneExtensionUpdater* CreateUpdater();
-	virtual ISceneExtensionRenderer* CreateRenderer(FSceneRendererBase& InSceneRenderer, const FEngineShowFlags& EngineShowFlags);
-
+	virtual ISceneExtensionUpdater* CreateUpdater() override;
+	virtual ISceneExtensionRenderer* CreateRenderer(FSceneRendererBase& InSceneRenderer, const FEngineShowFlags& EngineShowFlags) override;
+	virtual void InitExtension(FScene& InScene) override;
 	// end ISceneExtension
 
 	/**
