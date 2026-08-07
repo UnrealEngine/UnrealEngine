@@ -28,20 +28,70 @@ static TOptional<TRange<FFrameNumber>> GetSequencePlaybackRange(const TSharedPtr
 	}
 	return MovieScene->GetPlaybackRange();
 }
+
+/** @return The key settings to hand the baker: the edited ones, with the range resolved when it isn't user-authored. */
+static FBakingAnimationKeySettings MakeEffectiveKeySettings(const FControlRig_ConstraintBakeSettings& InSettings, const TSharedPtr<ISequencer>& InSequencer)
+{
+	FBakingAnimationKeySettings KeySettings = InSettings;
+	if (InSettings.bCustomRange)
+	{
+		return KeySettings;
+	}
+
+	// Without a custom range the bake spans the whole sequence, so the (hidden) start / end frame fields don't apply.
+	if (const TOptional<TRange<FFrameNumber>> Range = GetSequencePlaybackRange(InSequencer))
+	{
+		KeySettings.StartFrame = Range->GetLowerBoundValue();
+		KeySettings.EndFrame = Range->GetUpperBoundValue();
+	}
+	return KeySettings;
+}
+
+static TArray<UTickableTransformConstraint*> GetTransformConstraints(const TArray<TSharedPtr<FConstraintListItem>>& InItems)
+{
+	TArray<UTickableTransformConstraint*> Constraints;
+	Constraints.Reserve(InItems.Num());
+	for (const TSharedPtr<FConstraintListItem>& Item : InItems)
+	{
+		if (UTickableTransformConstraint* TransformConstraint = Item.IsValid() ? Cast<UTickableTransformConstraint>(Item->Constraint.Get()) : nullptr)
+		{
+			Constraints.Add(TransformConstraint);
+		}
+	}
+	return Constraints;
+}
+
+/** @return Whether InSettings' custom range spans at least the focused sequence's playback range. */
+static bool CoversSequencePlaybackRange(const FControlRig_ConstraintBakeSettings& InSettings, const TSharedPtr<ISequencer>& InSequencer)
+{
+	const TOptional<TRange<FFrameNumber>> Range = GetSequencePlaybackRange(InSequencer);
+	if (!Range)
+	{
+		return false;
+	}
+
+	return InSettings.StartFrame <= Range->GetLowerBoundValue() && InSettings.EndFrame >= Range->GetUpperBoundValue();
+}
+
+static void RemoveConstraints(UWorld& InWorld, const TArray<UTickableTransformConstraint*>& InConstraints)
+{
+	FConstraintsManagerController& Controller = FConstraintsManagerController::Get(&InWorld);
+	for (UTickableTransformConstraint* Constraint : InConstraints)
+	{
+		Controller.RemoveConstraint(Constraint);
+	}
+}
 }
 
 namespace UE::ControlRigEditor
 {
 FBakeConstraintsViewModel::FBakeConstraintsViewModel()
 {
-	// Restore the bake / quick-bake settings the user last used (persisted across sessions via the edit mode settings).
+	// Restore the bake settings the user last used (persisted across sessions via the edit mode settings).
 	const FControlRig_ConstraintsEditionRestoreState& RestoreState = UControlRigEditModeSettings::Get()->LastUIStates.ConstraintsEditionState;
 
-	Settings = MakeShared<TStructOnScope<FBakingAnimationKeySettings>>();
-	Settings->InitializeAs<FBakingAnimationKeySettings>(RestoreState.BakeSettings);
-
-	QuickBakeSettings = MakeShared<TStructOnScope<FBakingAnimationKeySettings>>();
-	QuickBakeSettings->InitializeAs<FBakingAnimationKeySettings>(RestoreState.QuickBakeSettings);
+	Settings = MakeShared<TStructOnScope<FControlRig_ConstraintBakeSettings>>();
+	Settings->InitializeAs<FControlRig_ConstraintBakeSettings>(RestoreState.BakeSettings);
 }
 
 FBakeConstraintsViewModel::~FBakeConstraintsViewModel() = default;
@@ -49,7 +99,6 @@ FBakeConstraintsViewModel::~FBakeConstraintsViewModel() = default;
 void FBakeConstraintsViewModel::SetItemsToBake(TArray<TSharedPtr<FConstraintListItem>> InItemsToBake)
 {
 	ListItems = MoveTemp(InItemsToBake);
-	OnListChangedDelegate.Broadcast();
 }
 
 TWeakPtr<ISequencer> FBakeConstraintsViewModel::GetSequencer() const
@@ -59,113 +108,66 @@ TWeakPtr<ISequencer> FBakeConstraintsViewModel::GetSequencer() const
 
 bool FBakeConstraintsViewModel::CanBake() const
 {
-	return !ListItems.IsEmpty() && Settings.IsValid();
+	return !ListItems.IsEmpty() && Settings.IsValid() && GetSequencer().IsValid();
 }
 
-bool FBakeConstraintsViewModel::CanQuickBake() const
-{
-	return !ListItems.IsEmpty() && QuickBakeSettings.IsValid() && GetSequencer().IsValid();
-}
-
-void FBakeConstraintsViewModel::BakeSelected()
+void FBakeConstraintsViewModel::Bake()
 {
 	if (!CanBake())
 	{
 		return;
 	}
 
-	TArray<UTickableTransformConstraint*> Constraints;
-	Constraints.Reserve(ListItems.Num());
-	for (const TSharedPtr<FConstraintListItem>& Item : ListItems)
+	UWorld* World = ConstraintsUtils::GetCurrentWorld();
+	if (!World)
 	{
-		if (UTickableTransformConstraint* TransformConstraint = Item.IsValid() ? Cast<UTickableTransformConstraint>(Item->Constraint.Get()) : nullptr)
-		{
-			Constraints.Add(TransformConstraint);
-		}
+		return;
 	}
 
+	TArray<UTickableTransformConstraint*> Constraints = BakeDetail::GetTransformConstraints(ListItems);
 	if (Constraints.IsEmpty())
 	{
 		return;
 	}
 
-	FBakingAnimationKeySettings* BakeSettings = Settings->Get();
-
-	const FScopedTransaction Transaction(LOCTEXT("BakeConstraints", "Bake Constraints"));
-	FConstraintBaker::BakeMultiple(ConstraintsUtils::GetCurrentWorld(), Constraints, GetSequencer().Pin(), *BakeSettings);
-
-	// Persist these settings so they are restored the next time a bake dialog is opened (including across sessions).
-	UControlRigEditModeSettings* EditModeSettings = UControlRigEditModeSettings::Get();
-	EditModeSettings->LastUIStates.ConstraintsEditionState.BakeSettings = *BakeSettings;
-	EditModeSettings->SaveConfig();
-}
-
-void FBakeConstraintsViewModel::BakeAndDelete()
-{
-	if (!CanBake())
-	{
-		return;
-	}
-
-	UWorld* World = ConstraintsUtils::GetCurrentWorld();
-	if (!World)
-	{
-		return;
-	}
-
-	const FScopedTransaction Transaction(LOCTEXT("BakeAndDeleteConstraints", "Bake And Delete Constraints"));
-
-	BakeSelected();
-
-	// Remove the constraints now that their effect has been baked into keys.
-	FConstraintsManagerController& Controller = FConstraintsManagerController::Get(World);
-	for (const TSharedPtr<FConstraintListItem>& Item : ListItems)
-	{
-		if (UTickableConstraint* Constraint = Item.IsValid() ? Item->Constraint.Get() : nullptr)
-		{
-			Controller.RemoveConstraint(Constraint);
-		}
-	}
-}
-
-void FBakeConstraintsViewModel::QuickBake()
-{
+	const FControlRig_ConstraintBakeSettings& BakeSettings = *Settings->Get();
 	const TSharedPtr<ISequencer> Sequencer = GetSequencer().Pin();
-	if (!Sequencer || !QuickBakeSettings.IsValid())
+	const FBakingAnimationKeySettings KeySettings = BakeDetail::MakeEffectiveKeySettings(BakeSettings, Sequencer);
+
+	// A custom range short of the sequence leaves frames unbaked, where deleting the constraint would lose its animation.
+	const bool bDeleteConstraints = BakeSettings.bDeleteConstraintOnBake
+		&& (!BakeSettings.bCustomRange || BakeDetail::CoversSequencePlaybackRange(BakeSettings, Sequencer));
+
+	const FText TransactionText = bDeleteConstraints
+		? LOCTEXT("BakeAndDeleteConstraints", "Bake And Delete Constraints")
+		: LOCTEXT("BakeConstraints", "Bake Constraints");
+	const FScopedTransaction Transaction(TransactionText);
+
+	FConstraintBaker::BakeMultiple(World, Constraints, Sequencer, KeySettings);
+
+	// The constraints' effect is now in the keys, so keeping them would apply it a second time.
+	if (bDeleteConstraints)
 	{
-		return;
+		BakeDetail::RemoveConstraints(*World, Constraints);
 	}
 
-	UWorld* World = ConstraintsUtils::GetCurrentWorld();
-	if (!World)
-	{
-		return;
-	}
-
-	// Quick Bake always spans the whole sequence, so bake against a copy whose range is the focused sequence's full
-	// playback range rather than the (hidden) start / end frame fields.
-	const FBakingAnimationKeySettings& QuickSettings = *QuickBakeSettings->Get();
-	FBakingAnimationKeySettings BakeSettings = QuickSettings;
-	if (const TOptional<TRange<FFrameNumber>> Range = BakeDetail::GetSequencePlaybackRange(Sequencer))
-	{
-		BakeSettings.StartFrame = Range->GetLowerBoundValue();
-		BakeSettings.EndFrame = Range->GetUpperBoundValue();
-	}
-
-	const FScopedTransaction Transaction(LOCTEXT("QuickBakeConstraints", "Bake Constraints"));
-	for (const TSharedPtr<FConstraintListItem>& Item : ListItems)
-	{
-		if (UTickableTransformConstraint* TransformConstraint = Item.IsValid() ? Cast<UTickableTransformConstraint>(Item->Constraint.Get()) : nullptr)
-		{
-			FConstraintBaker::Bake(World, TransformConstraint, Sequencer, BakeSettings, TOptional<TArray<FFrameNumber>>());
-		}
-	}
-
-	// Persist the user-edited settings (not the auto-range copy, which is recomputed on every bake) so they are restored
-	// the next time a quick bake is performed (including across sessions).
+	// Persist these settings so they are restored the next time a bake is performed (including across sessions).
 	UControlRigEditModeSettings* EditModeSettings = UControlRigEditModeSettings::Get();
-	EditModeSettings->LastUIStates.ConstraintsEditionState.QuickBakeSettings = QuickSettings;
+	EditModeSettings->LastUIStates.ConstraintsEditionState.BakeSettings = BakeSettings;
 	EditModeSettings->SaveConfig();
+}
+
+void FBakeConstraintsViewModel::ResetRangeToSequencePlaybackRange()
+{
+	const TOptional<TRange<FFrameNumber>> Range = BakeDetail::GetSequencePlaybackRange(GetSequencer().Pin());
+	if (!Settings.IsValid() || !Range)
+	{
+		return;
+	}
+
+	FControlRig_ConstraintBakeSettings& BakeSettings = *Settings->Get();
+	BakeSettings.StartFrame = Range->GetLowerBoundValue();
+	BakeSettings.EndFrame = Range->GetUpperBoundValue();
 }
 }
 

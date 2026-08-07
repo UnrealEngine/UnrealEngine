@@ -69,16 +69,14 @@ private:
 	/** Builds the list view that displays the active constraints. */
 	TSharedRef<SWidget> CreateConstraintListView();
 
-	/** Builds the row hosting the compensate buttons, the Quick Bake split control and the Bake button. */
+	/** Builds the row hosting the compensate buttons and the Bake split control. */
 	TSharedRef<SWidget> CreateButtonRow();
 	/** Builds the button compensating the selected constraints' key at the current time. */
 	TSharedRef<SWidget> CreateCompensateKeyButton();
 	/** Builds the button compensating all of the selected constraints' keys. */
 	TSharedRef<SWidget> CreateCompensateAllKeysButton();
-	/** Builds the Quick Bake button together with the combo that edits the settings it bakes with. */
-	TSharedRef<SWidget> CreateQuickBakeButtons();
-	/** Builds the Bake button, which opens the bake dialog. */
-	TSharedRef<SWidget> CreateBakeButton();
+	/** Builds the Bake button together with the combo that edits the settings it bakes with. */
+	TSharedRef<SWidget> CreateBakeButtons();
 
 	/** Whether any of the selected constraints can be compensated. */
 	bool CanCompensate() const;
@@ -91,12 +89,8 @@ private:
 	FText GetCompensateKeyToolTipText() const;
 	FText GetCompensateAllKeysToolTipText() const;
 
-	/** Tooltip for the Quick Bake / Bake buttons: describes the action, or why it is unavailable. */
-	FText GetQuickBakeToolTipText() const;
+	/** Tooltip for the Bake button: describes the action, or why it is unavailable. */
 	FText GetBakeToolTipText() const;
-
-	/** Opens the bake dialog for the currently selected constraints. */
-	void OpenBakeDialog();
 
 	/** Generates a row widget for a single constraint item. */
 	TSharedRef<ITableRow> OnGenerateRow(TSharedPtr<FConstraintListItem> InItem, const TSharedRef<STableViewBase>& OwnerTable);

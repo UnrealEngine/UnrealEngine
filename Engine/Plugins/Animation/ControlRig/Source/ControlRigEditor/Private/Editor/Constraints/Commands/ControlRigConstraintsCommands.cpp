@@ -37,8 +37,8 @@ void FControlRigConstraintsCommands::RegisterCommands()
 		EUserInterfaceActionType::Button,
 		FInputChord(EModifierKey::Control | EModifierKey::Alt | EModifierKey::Shift, EKeys::Two));
 
-	UI_COMMAND(QuickBake, "Quick Bake",
-		"Bake the selected constraints into keys over the whole sequence, using the quick bake settings.",
+	UI_COMMAND(Bake, "Bake",
+		"Bake the selected constraints into keys, using the bake settings.",
 		EUserInterfaceActionType::Button,
 		FInputChord(EModifierKey::Control | EModifierKey::Alt | EModifierKey::Shift, EKeys::B));
 

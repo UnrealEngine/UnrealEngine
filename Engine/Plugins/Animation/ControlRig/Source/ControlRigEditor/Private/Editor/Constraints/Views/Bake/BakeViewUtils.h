@@ -10,9 +10,9 @@ namespace UE::ControlRigEditor
 {
 class FBakeConstraintsViewModel;
 
-/** Builds the menu shown by the Quick Bake button's dropdown: the quick-bake settings, wrapped in menu chrome. */
-TSharedRef<SWidget> CreateQuickBakeMenu(const TSharedRef<FBakeConstraintsViewModel>& InViewModel);
+/** Builds the menu shown by the Bake button's dropdown: the bake settings, wrapped in menu chrome. */
+TSharedRef<SWidget> CreateBakeSettingsMenu(const TSharedRef<FBakeConstraintsViewModel>& InViewModel);
 
-/** Builds the details view editing InViewModel's quick-bake settings. */
-TSharedRef<SWidget> CreateQuickBakeSettingsView(const TSharedRef<FBakeConstraintsViewModel>& InViewModel);
+/** Builds the details view editing InViewModel's bake settings. */
+TSharedRef<SWidget> CreateBakeSettingsView(const TSharedRef<FBakeConstraintsViewModel>& InViewModel);
 }

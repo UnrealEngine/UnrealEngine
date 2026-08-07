@@ -322,17 +322,17 @@ public:
 			constexpr float ContentHeight = 16.f;
 			Set("ControlRig.Constraints.BakeButtonContentHeight", ContentHeight);
 
-			// Standalone buttons of the bake row (Compensate Key / Compensate All / Bake...).
+			// Standalone buttons of the bake row (Compensate Key / Compensate All).
 			Set("ControlRig.Constraints.BakeButton", MakeOutlinedButtonStyle(CalloutToolBarStyle.ButtonStyle, AllCorners));
 
-			// Quick Bake is a split control: this button is its left half, the settings combo below is its right half.
-			Set("ControlRig.Constraints.QuickBakeButton", MakeOutlinedButtonStyle(CalloutToolBarStyle.SettingsButtonStyle, LeftCorners));
+			// Bake is a split control: this button is its left half, the settings combo below is its right half.
+			Set("ControlRig.Constraints.BakeSplitButton", MakeOutlinedButtonStyle(CalloutToolBarStyle.SettingsButtonStyle, LeftCorners));
 
 			// The vertical ellipsis is authored for a 20px toolbar row, so bring it down to the shared content height.
-			FComboButtonStyle QuickBakeSettingsComboButtonStyle = FComboButtonStyle(CalloutToolBarStyle.SettingsComboButton)
+			FComboButtonStyle BakeSettingsComboButtonStyle = FComboButtonStyle(CalloutToolBarStyle.SettingsComboButton)
 				.SetButtonStyle(MakeOutlinedButtonStyle(CalloutToolBarStyle.SettingsComboButton.ButtonStyle, RightCorners));
-			QuickBakeSettingsComboButtonStyle.DownArrowImage.SetImageSize(FVector2f(6.f, ContentHeight));
-			Set("ControlRig.Constraints.QuickBakeSettingsComboButton", QuickBakeSettingsComboButtonStyle);
+			BakeSettingsComboButtonStyle.DownArrowImage.SetImageSize(FVector2f(6.f, ContentHeight));
+			Set("ControlRig.Constraints.BakeSettingsComboButton", BakeSettingsComboButtonStyle);
 
 			// Rounded panel behind each constraint list row: gray fill with a light-gray outline.
 			Set("ControlRig.Constraints.RowBackground", new FSlateRoundedBoxBrush(FStyleColors::Panel, 4.0f, FStyleColors::Secondary, 1.0f));
