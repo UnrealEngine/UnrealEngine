@@ -932,20 +932,6 @@ bool STextPropertyEditableTextBox::IsTextLocalizable() const
 	return true;
 }
 
-void STextPropertyEditableTextBox::GetDesiredWidth(float& OutMinDesiredWidth, float& OutMaxDesiredWidth)
-{
-	if (bIsMultiLine)
-	{
-		OutMinDesiredWidth = 250.0f;
-	}
-	else
-	{
-		OutMinDesiredWidth = 125.0f;
-	}
-
-	OutMaxDesiredWidth = 600.0f;
-}
-
 bool STextPropertyEditableTextBox::SupportsKeyboardFocus() const
 {
 	return PrimaryWidget.IsValid() && PrimaryWidget->SupportsKeyboardFocus();

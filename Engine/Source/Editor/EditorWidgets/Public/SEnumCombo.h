@@ -21,6 +21,14 @@ class SWidget;
 class UEnum;
 struct FButtonStyle;
 
+class SEnumComboBox;
+
+template <>
+struct TWidgetTypeTraits<SEnumComboBox>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 class SEnumComboBox : public SComboButton
 {
 public:
@@ -53,9 +61,9 @@ public:
 	UE_API void Construct(const FArguments& InArgs, const UEnum* InEnum);
 
 private:
-	UE_API FText GetCurrentValueText() const;
-	UE_API FText GetCurrentValueTooltip() const;
-	UE_API TSharedRef<SWidget> OnGetMenuContent();
+	FText GetCurrentValueText() const;
+	FText GetCurrentValueTooltip() const;
+	TSharedRef<SWidget> OnGetMenuContent();
 
 private:
 
@@ -76,12 +84,9 @@ private:
 
 	TAttribute<int32> CurrentValue;
 
-	TAttribute<FSlateFontInfo> Font;
 	TAttribute<FText> OverrideNoFlagsSetText;
 
 	TArray<FEnumInfo> VisibleEnums;
-
-	bool bUpdatingSelectionInternally;
 
 	bool bIsBitflagsEnum;
 	

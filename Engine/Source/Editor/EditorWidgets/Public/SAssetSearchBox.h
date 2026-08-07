@@ -63,12 +63,19 @@ DECLARE_DELEGATE_ThreeParams(FOnAssetSearchBoxSuggestionFilter, const FText& /*S
 /** A delegate for a callback when a suggestion entry is chosen during an asset search, to allow custom compositing behavior of the suggestion into the search text */
 DECLARE_DELEGATE_RetVal_TwoParams(FText, FOnAssetSearchBoxSuggestionChosen, const FText& /*SearchText*/, const FString& /*Suggestion*/);
 
+class SAssetSearchBox;
+
+template <>
+struct TWidgetTypeTraits<SAssetSearchBox>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 /**
  * A widget to provide a search box with a filtered dropdown menu.
  * Also provides the functionality to show search history optionally, and a button/delegate to save a search via
  * SetOnSaveSearchHandler
  */
-
 class SAssetSearchBox : public SCompoundWidget
 {
 public:
@@ -168,40 +175,40 @@ private:
 	};
 
 	/** First chance handler for key down events to the editable text widget */
-	UE_API FReply HandleKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent);
+	FReply HandleKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent);
 
 	/** Handler for when text in the editable text box changed */
-	UE_API void HandleTextChanged(const FText& NewText);
+	void HandleTextChanged(const FText& NewText);
 
 	/** Handler for when text in the editable text box changed */
-	UE_API void HandleTextCommitted(const FText& NewText, ETextCommit::Type CommitType);
+	void HandleTextCommitted(const FText& NewText, ETextCommit::Type CommitType);
 
 	/** Called by SListView when the selection changes in the suggestion list */
-	UE_API void OnSelectionChanged( TSharedPtr<FSuggestionListEntry> NewValue, ESelectInfo::Type SelectInfo );
+	void OnSelectionChanged( TSharedPtr<FSuggestionListEntry> NewValue, ESelectInfo::Type SelectInfo );
 
 	/** Makes the widget for a suggestion message in the list view */
-	UE_API TSharedRef<ITableRow> MakeSuggestionListItemWidget(TSharedPtr<FSuggestionListEntry> Suggestion, const TSharedRef<STableViewBase>& OwnerTable);
+	TSharedRef<ITableRow> MakeSuggestionListItemWidget(TSharedPtr<FSuggestionListEntry> Suggestion, const TSharedRef<STableViewBase>& OwnerTable);
 
 	/** Gets the text to highlight in the suggestion list */
-	UE_API FText GetHighlightText() const;
+	FText GetHighlightText() const;
 
 	/** Updates and shows or hides the suggestion list */
-	UE_API void UpdateSuggestionList();
+	void UpdateSuggestionList();
 
 	/** Sets the focus to the InputText box */
-	UE_API void FocusEditBox();
+	void FocusEditBox();
 
 	/** Returns the currently selected suggestion */
-	UE_API TSharedPtr<FSuggestionListEntry> GetSelectedSuggestion() const;
+	TSharedPtr<FSuggestionListEntry> GetSelectedSuggestion() const;
 
 	/** Default implementation of OnAssetSearchBoxSuggestionFilter, if no external implementation is provided */
-	static UE_API void DefaultSuggestionFilterImpl(const FText& SearchText, TArray<FAssetSearchBoxSuggestion>& PossibleSuggestions, FText& SuggestionHighlightText);
+	static void DefaultSuggestionFilterImpl(const FText& SearchText, TArray<FAssetSearchBoxSuggestion>& PossibleSuggestions, FText& SuggestionHighlightText);
 
 	/** Default implementation of OnAssetSearchBoxSuggestionChosen, if no external implementation is provided */
-	static UE_API FText DefaultSuggestionChosenImpl(const FText& SearchText, const FString& Suggestion);
+	static FText DefaultSuggestionChosenImpl(const FText& SearchText, const FString& Suggestion);
 
 	/** Returns the width for the suggestion list */
-	UE_API FOptionalSize GetSuggestionListWidth() const;
+	FOptionalSize GetSuggestionListWidth() const;
 
 	/** The editable text field */
 	TSharedPtr< SFilterSearchBox > InputText;

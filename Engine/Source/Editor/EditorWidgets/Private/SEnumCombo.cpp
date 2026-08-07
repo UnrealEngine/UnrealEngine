@@ -30,9 +30,7 @@ void SEnumComboBox::Construct(const FArguments& InArgs, const UEnum* InEnum)
 	check(CurrentValue.IsBound());
 	OnEnumSelectionChangedDelegate = InArgs._OnEnumSelectionChanged;
 	OnGetToolTipForValue = InArgs._OnGetToolTipForValue;
-	Font = InArgs._Font;
 	OverrideNoFlagsSetText = InArgs._OverrideNoFlagsSetText;
-	bUpdatingSelectionInternally = false;
 	bIsBitflagsEnum = InArgs._bForceBitFlags || Enum->HasMetaData(TEXT("Bitflags"));
 
 	TArray<int32> EnumValueSubset = InArgs._EnumValueSubset;
@@ -108,7 +106,7 @@ void SEnumComboBox::Construct(const FArguments& InArgs, const UEnum* InEnum)
 		[
 			SNew(STextBlock)
 			.TextStyle(InArgs._TextStyle)
-			.Font(Font)
+			.Font(InArgs._Font)
 			.Text(this, &SEnumComboBox::GetCurrentValueText)
 			.ToolTipText(this, &SEnumComboBox::GetCurrentValueTooltip)
 		]);
