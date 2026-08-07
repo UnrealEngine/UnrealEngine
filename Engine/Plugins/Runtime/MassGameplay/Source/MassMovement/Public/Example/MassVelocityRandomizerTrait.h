@@ -2,9 +2,9 @@
 
 #pragma once
 
-#include "MassEntityQuery.h"
+#include "Mass/EntityQuery.h"
 #include "MassEntityTraitBase.h"
-#include "MassObserverProcessor.h"
+#include "Mass/ObserverProcessor.h"
 #include "MassVelocityRandomizerTrait.generated.h"
 
 #define UE_API MASSMOVEMENT_API

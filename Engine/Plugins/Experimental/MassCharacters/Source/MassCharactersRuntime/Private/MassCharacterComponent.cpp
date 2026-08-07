@@ -10,7 +10,7 @@
 #include "MassCharacterFragments.h"
 #include "MassCharacterPawnConfigRegistry.h"
 #include "MassCharacterSubsystem.h"
-#include "MassEntityManager.h"
+#include "Mass/EntityManager.h"
 #include "MassEntitySubsystem.h"
 #include "MassReplicationFragments.h"
 #include "MassReplicationTypes.h"

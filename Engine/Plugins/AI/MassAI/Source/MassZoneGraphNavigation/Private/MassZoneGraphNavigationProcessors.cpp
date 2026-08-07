@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MassZoneGraphNavigationProcessors.h"
+#include "MassDebuggerWorld.h"
 #include "MassZoneGraphNavigationFragments.h"
 #include "MassNavigationTypes.h"
 #include "MassNavigationFragments.h"
@@ -8,14 +9,14 @@
 #include "Avoidance/MassAvoidanceFragments.h"
 #include "Avoidance/MassAvoidanceProcessors.h"
 #include "MassCommonFragments.h"
-#include "MassExecutionContext.h"
+#include "Mass/ExecutionContext.h"
 #include "MassSignalSubsystem.h"
 #include "ZoneGraphSubsystem.h"
 #include "ZoneGraphQuery.h"
 #include "VisualLogger/VisualLogger.h"
 #include "MassSimulationLOD.h"
 #include "Engine/World.h"
-#include "MassDebugger.h"
+#include "Mass/Debugger.h"
 #include "MassNavigationDebug.h"
 #include <limits>
 

@@ -5,7 +5,7 @@
 #include "MassEntityTemplateRegistry.h"
 #include "EditorSubsystem.h"
 #include "MassEntitySubsystem.h"
-#include "MassDebugger.h"
+#include "Mass/Debugger.h"
 #include "MassTraitRepository.generated.h"
 
 class UMassEntityTraitBase;

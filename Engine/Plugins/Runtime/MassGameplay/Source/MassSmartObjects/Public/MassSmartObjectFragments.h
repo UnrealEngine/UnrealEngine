@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "MassEntityTypes.h"
+#include "Mass/ArchetypeCompositionTypes.h"
 #include "MassSmartObjectTypes.h"
 #include "SmartObjectRuntime.h"
 #include "MassSmartObjectFragments.generated.h"

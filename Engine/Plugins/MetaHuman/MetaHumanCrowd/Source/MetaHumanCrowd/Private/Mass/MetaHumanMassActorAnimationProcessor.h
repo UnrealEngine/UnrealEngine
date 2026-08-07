@@ -2,8 +2,8 @@
 
 #pragma once
 
-#include "MassEntityQuery.h"
-#include "MassProcessor.h"
+#include "Mass/EntityQuery.h"
+#include "Mass/Processor.h"
 #include "MetaHumanMassActorAnimationProcessor.generated.h"
 
 #define UE_API METAHUMANCROWD_API

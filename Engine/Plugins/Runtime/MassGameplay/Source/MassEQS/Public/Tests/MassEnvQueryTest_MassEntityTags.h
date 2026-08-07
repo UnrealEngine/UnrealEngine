@@ -41,7 +41,7 @@ protected:
 	UPROPERTY(EditAnywhere, Category = "MassEntityTagsTest")
 	EMassEntityTagsTestMode TagTestMode = EMassEntityTagsTestMode::All;
 
-	UPROPERTY(EditAnywhere, Category = "MassEntityTagsTest", meta = (BaseStruct = "/Script/MassEntity.MassTag", ExcludeBaseStruct))
+	UPROPERTY(EditAnywhere, Category = "MassEntityTagsTest", meta = (BaseStruct = "/Script/MassCore.MassTag", ExcludeBaseStruct))
 	TArray<FInstancedStruct> Tags;
 };
 

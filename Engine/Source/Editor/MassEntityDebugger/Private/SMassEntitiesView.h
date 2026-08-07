@@ -4,8 +4,8 @@
 #include "SMassDebuggerViewBase.h"
 #include "Widgets/Views/SListView.h"
 #include "Mass/EntityHandle.h"
-#include "MassArchetypeTypes.h"
-#include "MassEntityQuery.h"
+#include "Mass/ArchetypeTypes.h"
+#include "Mass/EntityQuery.h"
 
 class SMassEntitiesList;
 class SCheckBox;

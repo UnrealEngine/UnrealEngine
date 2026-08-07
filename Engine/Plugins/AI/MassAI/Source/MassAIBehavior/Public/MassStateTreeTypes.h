@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "MassProcessingTypes.h"
+#include "Mass/ProcessingTypes.h"
 #include "StateTreeConditionBase.h"
 #include "StateTreeEvaluatorBase.h"
 #include "StateTreePropertyFunctionBase.h"

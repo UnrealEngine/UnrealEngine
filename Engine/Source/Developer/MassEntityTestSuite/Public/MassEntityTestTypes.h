@@ -4,11 +4,11 @@
 
 #include <atomic>
 
-#include "MassProcessor.h"
-#include "MassObserverProcessor.h"
-#include "MassEntityQuery.h"
-#include "MassEntityTypes.h"
-#include "MassEntityManager.h"
+#include "Mass/Processor.h"
+#include "Mass/ObserverProcessor.h"
+#include "Mass/EntityQuery.h"
+#include "Mass/ArchetypeCompositionTypes.h"
+#include "Mass/EntityManager.h"
 #include "AITestsCommon.h"
 #include "Math/RandomStream.h"
 #include "Subsystems/EngineSubsystem.h"

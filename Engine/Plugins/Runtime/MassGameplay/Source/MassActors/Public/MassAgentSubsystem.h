@@ -3,8 +3,8 @@
 #pragma once
 
 #include "MassCommonTypes.h"
-#include "MassEntityTypes.h"
-#include "MassProcessingTypes.h"
+#include "Mass/ArchetypeCompositionTypes.h"
+#include "Mass/ProcessingTypes.h"
 #include "MassEntityTemplate.h"
 #include "MassSubsystemBase.h"
 #include "MassAgentSubsystem.generated.h"

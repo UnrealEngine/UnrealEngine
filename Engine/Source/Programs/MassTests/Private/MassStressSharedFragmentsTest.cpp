@@ -2,13 +2,13 @@
 
 #include "MassEntityLLTFixture.h"
 #include "MassEntityLLTTypes.h"
-#include "MassEntityManager.h"
-#include "MassEntityTypes.h"
+#include "Mass/EntityManager.h"
+#include "Mass/ArchetypeCompositionTypes.h"
 #include "MassArchetypeData.h"
-#include "MassArchetypeTypes.h"
-#include "MassEntityView.h"
+#include "Mass/ArchetypeTypes.h"
+#include "Mass/EntityView.h"
 #include "Algo/RandomShuffle.h"
-#include "MassObserverNotificationTypes.h"
+#include "Mass/ObserverNotificationTypes.h"
 
 #include "TestHarness.h"
 

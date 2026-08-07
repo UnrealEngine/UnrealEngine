@@ -4,7 +4,7 @@
 
 #if WITH_MASSGAMEPLAY_DEBUG
 
-#include "MassDebugger.h"
+#include "Mass/Debugger.h"
 #include "VisualLogger/VisualLogger.h"
 #include "DrawDebugHelpers.h"
 

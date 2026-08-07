@@ -2,15 +2,15 @@
 
 #include "MassNavigationProcessors.h"
 #include "MassCommonUtils.h"
-#include "MassCommandBuffer.h"
+#include "Mass/CommandBuffer.h"
 #include "MassCommonFragments.h"
 #include "MassNavigationFragments.h"
 #include "MassNavigationSubsystem.h"
 #include "MassSimulationLOD.h"
 #include "MassMovementTypes.h"
 #include "MassMovementFragments.h"
-#include "MassEntityView.h"
-#include "MassExecutionContext.h"
+#include "Mass/EntityView.h"
+#include "Mass/ExecutionContext.h"
 #include "Engine/World.h"
 
 

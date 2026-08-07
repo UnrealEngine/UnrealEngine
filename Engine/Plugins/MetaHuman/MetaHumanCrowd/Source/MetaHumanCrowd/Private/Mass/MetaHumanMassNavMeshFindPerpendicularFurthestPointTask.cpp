@@ -7,7 +7,7 @@
 #include "MassStateTreeExecutionContext.h"
 #include "NavigationSystem.h"
 #include "StateTreeLinker.h"
-#include "MassDebugger.h"
+#include "Mass/Debugger.h"
 #include "NavFilters/NavigationQueryFilter.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MetaHumanMassNavMeshFindPerpendicularFurthestPointTask)

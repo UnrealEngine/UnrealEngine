@@ -3,14 +3,14 @@
 #include "MassSmartObjectHandler.h"
 #include "MassSmartObjectBehaviorDefinition.h"
 #include "MassCommonTypes.h"
-#include "MassExecutionContext.h"
+#include "Mass/ExecutionContext.h"
 #include "SmartObjectSubsystem.h"
 #include "VisualLogger/VisualLogger.h"
-#include "MassCommandBuffer.h"
+#include "Mass/CommandBuffer.h"
 #include "MassSignalSubsystem.h"
 #include "MassSmartObjectFragments.h"
 #include "Engine/World.h"
-#include "MassDebugger.h"
+#include "Mass/Debugger.h"
 
 
 namespace UE::Mass::SmartObject

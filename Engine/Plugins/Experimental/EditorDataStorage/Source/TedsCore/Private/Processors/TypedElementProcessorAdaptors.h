@@ -4,9 +4,9 @@
 
 #include "Containers/ArrayView.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
-#include "MassExecutionContext.h"
-#include "MassObserverProcessor.h"
-#include "MassProcessor.h"
+#include "Mass/ExecutionContext.h"
+#include "Mass/ObserverProcessor.h"
+#include "Mass/Processor.h"
 #include "Queries/TypedElementExtendedQueryStore.h"
 #include "UObject/ObjectMacros.h"
 

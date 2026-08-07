@@ -2,13 +2,13 @@
 
 #include "AITestsCommon.h"
 #include "MassArchetypeData.h"
-#include "MassEntityBuilder.h"
-#include "MassEntityManager.h"
+#include "Mass/EntityBuilder.h"
+#include "Mass/EntityManager.h"
 #include "Mass/EntityMacros.h"
 #include "MassEntityTestTypes.h"
-#include "MassEntityView.h"
-#include "MassExecutionContext.h"
-#include "MassExecutor.h"
+#include "Mass/EntityView.h"
+#include "Mass/ExecutionContext.h"
+#include "Mass/Executor.h"
 
 #define LOCTEXT_NAMESPACE "MassTest"
 

@@ -4,7 +4,7 @@
 #include "Widgets/SCompoundWidget.h"
 #include "Widgets/Views/STableRow.h"
 #include "Widgets/Views/STreeView.h"
-#include "MassDebugger.h"
+#include "Mass/Debugger.h"
 #include "MassDebuggerModel.h"
 
 class IDetailTreeNode;

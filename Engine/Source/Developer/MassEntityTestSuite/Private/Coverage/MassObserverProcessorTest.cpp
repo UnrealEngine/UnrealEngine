@@ -1,10 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AITestsCommon.h"
-#include "MassEntityManager.h"
+#include "Mass/EntityManager.h"
 #include "MassEntityTestTypes.h"
-#include "MassExecutionContext.h"
-#include "MassObserverProcessor.h"
+#include "Mass/ExecutionContext.h"
+#include "Mass/ObserverProcessor.h"
 
 #define LOCTEXT_NAMESPACE "MassTest"
 

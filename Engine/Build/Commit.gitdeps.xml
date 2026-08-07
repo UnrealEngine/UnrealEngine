@@ -110757,7 +110757,7 @@
     <File Name="Engine/Source/Runtime/Launch/Resources/Mac/Info.plist" Hash="ee6c1751ca88c91a43c339fb73f9e5e0c32d8bc5" />
     <File Name="Engine/Source/Runtime/Launch/Resources/Mac/UProject.icns" Hash="3d450ac352bbf8f2af2eced65b019c56acc29bde" />
     <File Name="Engine/Source/Runtime/Launch/Resources/Mac/UnrealEngine.icns" Hash="3e7fae786cc22585f806a5755df1fc53be30afe8" />
-    <File Name="Engine/Source/Runtime/MassEntity/MassEntity.natvis" Hash="a5e8350a3a133cc56c476d187d1b007d38dac0ba" />
+    <File Name="Engine/Source/Runtime/Mass/MassCore/MassCore.natvis" Hash="a5e8350a3a133cc56c476d187d1b007d38dac0ba" />
     <File Name="Engine/Source/Runtime/MovieScene/MovieScene.natvis" Hash="3445de0da8c0fd59370389ecf64bcc53b1acf310" />
     <File Name="Engine/Source/Runtime/NNE/NNE.natvis" Hash="c99fecfc4a860b8a8a938ab809be0c7e30cb5490" />
     <File Name="Engine/Source/Runtime/Navmesh/RecastDemo/Bin/DroidSans.ttf" Hash="68c63f287d7a7c132a1e3b1139ec22482efacdf0" />

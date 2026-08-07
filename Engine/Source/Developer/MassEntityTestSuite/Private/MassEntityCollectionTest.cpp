@@ -1,10 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 //#include "MassArchetypeData.h"
-#include "MassEntityManager.h"
+#include "Mass/EntityManager.h"
 #include "MassEntityTestTypes.h"
 #include "Algo/Compare.h"
-#include "MassEntityCollection.h"
+#include "Mass/EntityCollection.h"
 
 #define LOCTEXT_NAMESPACE "MassTest"
 

@@ -2,7 +2,7 @@
 
 #include "MassEntityLLTFixture.h"
 #include "MassEntityLLTTypes.h"
-#include "MassEntityTypes.h"
+#include "Mass/ArchetypeCompositionTypes.h"
 
 #include "TestHarness.h"
 

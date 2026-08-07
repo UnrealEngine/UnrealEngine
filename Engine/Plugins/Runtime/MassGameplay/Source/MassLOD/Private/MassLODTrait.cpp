@@ -4,7 +4,7 @@
 #include "MassEntityTemplateRegistry.h"
 #include "MassCommonFragments.h"
 #include "MassLODFragments.h"
-#include "MassEntityUtils.h"
+#include "Mass/EntityUtils.h"
 #include "MassWorldUtils.h"
 #include "MassLODCollectorProcessor.h"
 #include "MassLODDistanceCollectorProcessor.h"

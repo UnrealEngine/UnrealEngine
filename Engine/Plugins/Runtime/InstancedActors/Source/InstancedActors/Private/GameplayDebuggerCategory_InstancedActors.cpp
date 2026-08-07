@@ -14,10 +14,10 @@
 #include "HAL/IConsoleManager.h"
 #include "MassActorSubsystem.h"
 #include "MassAgentComponent.h"
-#include "MassDebugger.h"
+#include "Mass/Debugger.h"
 #include "MassDebuggerSubsystem.h"
 #include "MassEntitySubsystem.h"
-#include "MassEntityView.h"
+#include "Mass/EntityView.h"
 #include "Engine/World.h"
 
 

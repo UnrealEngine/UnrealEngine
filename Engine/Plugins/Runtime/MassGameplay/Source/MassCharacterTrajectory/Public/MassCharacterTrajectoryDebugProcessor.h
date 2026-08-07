@@ -2,8 +2,8 @@
 #pragma once
 
 #include "EngineDefines.h"
-#include "MassEntityQuery.h"
-#include "MassProcessor.h"
+#include "Mass/EntityQuery.h"
+#include "Mass/Processor.h"
 
 #include "MassCharacterTrajectoryDebugProcessor.generated.h"
 

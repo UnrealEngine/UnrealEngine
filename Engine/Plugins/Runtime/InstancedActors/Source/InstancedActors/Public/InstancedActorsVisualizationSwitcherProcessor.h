@@ -2,10 +2,10 @@
 
 #pragma once
 
-#include "MassProcessor.h"
+#include "Mass/Processor.h"
 #include "MassRepresentationTypes.h"
 #include "MassSkinnedMeshRepresentationTypes.h"
-#include "MassEntityQuery.h"
+#include "Mass/EntityQuery.h"
 #include "InstancedActorsVisualizationSwitcherProcessor.generated.h"
 
 

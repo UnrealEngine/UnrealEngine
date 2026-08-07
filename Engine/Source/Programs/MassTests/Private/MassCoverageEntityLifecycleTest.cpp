@@ -2,8 +2,8 @@
 
 #include "MassEntityLLTFixture.h"
 #include "MassEntityLLTTypes.h"
-#include "MassEntityManager.h"
-#include "MassEntityView.h"
+#include "Mass/EntityManager.h"
+#include "Mass/EntityView.h"
 
 #include "TestHarness.h"
 

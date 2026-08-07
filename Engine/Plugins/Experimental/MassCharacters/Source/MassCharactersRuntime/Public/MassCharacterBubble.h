@@ -5,7 +5,7 @@
 #include "MassReplicationTransformHandlers.h"
 #include "MassClientBubbleHandler.h"
 #include "MassClientBubbleInfoBase.h"
-#include "MassEntityView.h"
+#include "Mass/EntityView.h"
 #include "MassCharacterReplicator.h"
 
 #include "MassCharacterBubble.generated.h"

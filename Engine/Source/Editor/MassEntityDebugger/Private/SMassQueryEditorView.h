@@ -2,7 +2,7 @@
 #pragma once
 
 #include "SMassDebuggerViewBase.h"
-#include "MassEntityQuery.h"
+#include "Mass/EntityQuery.h"
 #include "SMassQueryEditor.h"
 #include "Widgets/Views/SListView.h"
 #include "Widgets/Views/STableRow.h"

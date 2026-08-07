@@ -3,7 +3,7 @@
 #include "MassNetworkIDFragmentInitializer.h"
 #include "MassNetworkFragments.h"
 #include "MassNetworkSubsystem.h"
-#include "MassExecutionContext.h"
+#include "Mass/ExecutionContext.h"
 #include "Engine/World.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MassNetworkIDFragmentInitializer)

@@ -3,6 +3,9 @@
 #include "MassLogging.h"
 #include "Misc/AssertionMacros.h"
 
+DEFINE_LOG_CATEGORY(LogMass);
+DEFINE_STAT(STAT_Mass_Total);
+
 namespace UE::Mass::Logging
 {
 

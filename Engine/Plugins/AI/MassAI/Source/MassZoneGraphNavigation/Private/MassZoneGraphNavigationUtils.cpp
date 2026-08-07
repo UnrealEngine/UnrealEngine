@@ -6,7 +6,7 @@
 #include "MassZoneGraphNavigationFragments.h"
 #include "ZoneGraphSubsystem.h"
 #include "VisualLogger/VisualLogger.h"
-#include "MassDebugger.h"
+#include "Mass/Debugger.h"
 
 namespace UE::MassNavigation
 {

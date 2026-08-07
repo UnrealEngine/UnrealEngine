@@ -4,14 +4,14 @@
 
 #if WITH_GAMEPLAY_DEBUGGER && WITH_MASSGAMEPLAY_DEBUG
 #include "MassGameplayDebugTypes.h"
-#include "MassExecutionContext.h"
+#include "Mass/ExecutionContext.h"
 #include "GameplayDebuggerConfig.h"
 #include "GameplayDebuggerCategoryReplicator.h"
 #include "MassDebuggerSubsystem.h"
 #include "MassActorSubsystem.h"
 #include "GameFramework/PlayerController.h"
 #include "MassAgentComponent.h"
-#include "MassEntityManager.h"
+#include "Mass/EntityManager.h"
 #include "MassEntitySubsystem.h"
 #include "MassNavigationFragments.h"
 #include "Steering/MassSteeringFragments.h"
@@ -27,7 +27,7 @@
 #include "MassSimulationLOD.h"
 #include "CanvasItem.h"
 #include "Engine/World.h"
-#include "MassDebugger.h"
+#include "Mass/Debugger.h"
 #include "MassLODSubsystem.h"
 #include "MassMovementFragments.h"
 

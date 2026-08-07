@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "MassEntityTypes.h"
+#include "Mass/ArchetypeCompositionTypes.h"
 #include "MassComponentHitTypes.h"
 #include "MassSubsystemBase.h"
 #include "MassSystem.h"

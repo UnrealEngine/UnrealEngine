@@ -3,8 +3,8 @@
 #pragma once
 
 #include "MassCommonTypes.h"
-#include "MassProcessor.h"
-#include "MassEntityQuery.h"
+#include "Mass/Processor.h"
+#include "Mass/EntityQuery.h"
 #include "DebugVisLocationProcessor.generated.h"
 
 #define UE_API MASSGAMEPLAYDEBUG_API

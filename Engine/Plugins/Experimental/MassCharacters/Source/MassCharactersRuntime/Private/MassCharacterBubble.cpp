@@ -8,7 +8,7 @@
 #include "MassRepresentationFragments.h"
 #include "MassSkinnedMeshRepresentationTypes.h"
 #include "Net/UnrealNetwork.h"
-#include "MassExecutionContext.h"
+#include "Mass/ExecutionContext.h"
 
 #if UE_REPLICATION_COMPILE_CLIENT_CODE
 void FMassCharacterClientBubbleHandler::PostReplicatedAdd(const TArrayView<int32> AddedIndices, int32 FinalSize)

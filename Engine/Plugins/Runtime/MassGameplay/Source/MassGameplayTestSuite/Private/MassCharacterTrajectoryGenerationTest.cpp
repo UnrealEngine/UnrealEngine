@@ -2,9 +2,9 @@
 
 #include "MassEntityTestTypes.h"
 #include "MassCommonFragments.h"
-#include "MassEntityBuilder.h"
+#include "Mass/EntityBuilder.h"
 #include "MassMovementFragments.h"
-#include "MassProcessingContext.h"
+#include "Mass/ProcessingContext.h"
 #include "MassSpringMovementFragments.h"
 #include "MassCharacterTrajectoryFragments.h"
 #include "MassCharacterTrajectoryGenerationProcessors.h"
@@ -12,8 +12,8 @@
 #include "MassSpringMovementProcessors.h"
 #include "Movement/MassMovementProcessors.h"
 #include "MassLODFragments.h"
-#include "MassObserverManager.h"
-#include "MassExecutor.h"
+#include "Mass/ObserverManager.h"
+#include "Mass/Executor.h"
 #include "PoseSearch/PoseSearchTrajectoryLibrary.h"
 
 #define LOCTEXT_NAMESPACE "MassTest"

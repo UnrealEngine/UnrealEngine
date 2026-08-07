@@ -3,7 +3,7 @@
 #include "MassCharacterReplicator.h"
 #include "MassCharacterBubble.h"
 #include "MassCharacterFragments.h"
-#include "MassExecutionContext.h"
+#include "Mass/ExecutionContext.h"
 #include "MassMovementFragments.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MassCharacterReplicator)

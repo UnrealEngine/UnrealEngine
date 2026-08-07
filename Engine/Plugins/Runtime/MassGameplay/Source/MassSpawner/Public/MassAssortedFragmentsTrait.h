@@ -18,9 +18,9 @@ protected:
 
 	MASSSPAWNER_API virtual void BuildTemplate(FMassEntityTemplateBuildContext& BuildContext, const UWorld& World) const override;
 
-	UPROPERTY(Category="Mass", EditAnywhere, meta = (BaseStruct = "/Script/MassEntity.MassFragment", ExcludeBaseStruct))
+	UPROPERTY(Category="Mass", EditAnywhere, meta = (BaseStruct = "/Script/MassCore.MassFragment", ExcludeBaseStruct))
 	TArray<FInstancedStruct> Fragments;
 
-	UPROPERTY(Category="Mass", EditAnywhere, meta = (BaseStruct = "/Script/MassEntity.MassTag", ExcludeBaseStruct))
+	UPROPERTY(Category="Mass", EditAnywhere, meta = (BaseStruct = "/Script/MassCore.MassTag", ExcludeBaseStruct))
 	TArray<FInstancedStruct> Tags;
 };

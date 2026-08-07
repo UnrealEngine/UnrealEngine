@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "MassObserverProcessor.h"
+#include "Mass/ObserverProcessor.h"
 #include "MassSignalProcessorBase.h"
 
 #include "MassEngineRenderStaticMeshProcessors.generated.h"

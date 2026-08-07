@@ -1,12 +1,13 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MassCrowdVisualizationLODProcessor.h"
+#include "MassDebuggerWorld.h"
 #include "MassCommonFragments.h"
 #include "MassCommonTypes.h"
-#include "MassExecutionContext.h"
+#include "Mass/ExecutionContext.h"
 #include "MassCrowdFragments.h"
-#include "MassDebugger.h"
-#include "MassEntityManager.h"
+#include "Mass/Debugger.h"
+#include "Mass/EntityManager.h"
 #include "MassRepresentationFragments.h"
 #include "MassRepresentationTypes.h"
 

@@ -2,8 +2,8 @@
 
 #pragma once
 
-#include "MassProcessor.h"
-#include "MassEntityQuery.h"
+#include "Mass/Processor.h"
+#include "Mass/EntityQuery.h"
 #include "MassAvoidanceProcessors.generated.h"
 
 #define UE_API MASSNAVIGATION_API

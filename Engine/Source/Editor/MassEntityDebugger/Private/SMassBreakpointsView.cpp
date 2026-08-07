@@ -1,9 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SMassBreakpointsView.h"
-#include "MassDebugger.h"
+#include "Mass/Debugger.h"
 #include "MassDebuggerModel.h"
-#include "MassProcessor.h"
+#include "Mass/Processor.h"
 #include "HAL/PlatformApplicationMisc.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Text/STextBlock.h"

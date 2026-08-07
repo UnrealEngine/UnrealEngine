@@ -4,9 +4,9 @@
 
 #include "InstancedActorsDebug.h"
 #if WITH_INSTANCEDACTORS_DEBUG || UE_INSTANCEDACTORS_FORCE_DEBUG_DRAWING
-#include "MassEntityQuery.h"
+#include "Mass/EntityQuery.h"
 #endif
-#include "MassProcessor.h"
+#include "Mass/Processor.h"
 #include "InstancedActorsDebugProcessor.generated.h"
 
 

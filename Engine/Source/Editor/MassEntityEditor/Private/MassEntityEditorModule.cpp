@@ -14,7 +14,7 @@
 #if WITH_UNREAL_DEVELOPER_TOOLS
 #include "Engine/World.h"
 #include "Logging/MessageLog.h"
-#include "MassDebugger.h"
+#include "Mass/Debugger.h"
 #include "MassEntityEditor.h"
 #include "MessageLogModule.h"
 #endif // WITH_UNREAL_DEVELOPER_TOOLS

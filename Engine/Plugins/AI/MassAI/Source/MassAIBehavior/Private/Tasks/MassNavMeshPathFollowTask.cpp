@@ -4,7 +4,7 @@
 
 #include "MassAIBehaviorTypes.h"
 #include "MassCommonFragments.h"
-#include "MassDebugger.h"
+#include "Mass/Debugger.h"
 #include "MassMovementFragments.h"
 #include "MassNavigationFragments.h"
 #include "MassStateTreeExecutionContext.h"

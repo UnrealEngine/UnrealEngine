@@ -4,11 +4,11 @@
 
 #include "GameFramework/Actor.h"
 #include "Engine/DataTable.h"
-#include "MassEntityTypes.h"
-#include "MassEntityManager.h"
-#include "MassEntityQuery.h"
-#include "MassCommandBuffer.h"
-#include "MassProcessor.h"
+#include "Mass/ArchetypeCompositionTypes.h"
+#include "Mass/EntityManager.h"
+#include "Mass/EntityQuery.h"
+#include "Mass/CommandBuffer.h"
+#include "Mass/Processor.h"
 #include "MassEntityTestFarmPlot.generated.h"
 
 class UStaticMesh;

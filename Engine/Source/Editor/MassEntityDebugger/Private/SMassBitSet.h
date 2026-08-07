@@ -10,7 +10,7 @@
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/SBoxPanel.h"
-#include "MassDebugger.h"
+#include "Mass/Debugger.h"
 #include "MassDebuggerModel.h"
 
 #define LOCTEXT_NAMESPACE "SMassDebugger"

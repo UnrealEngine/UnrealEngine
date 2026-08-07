@@ -2,9 +2,9 @@
 
 #include "Movement/MassMovementProcessors.h"
 #include "MassCommonUtils.h"
-#include "MassCommandBuffer.h"
+#include "Mass/CommandBuffer.h"
 #include "MassCommonFragments.h"
-#include "MassExecutionContext.h"
+#include "Mass/ExecutionContext.h"
 #include "MassMovementFragments.h"
 #include "Math/UnrealMathUtility.h"
 #include "MassSimulationLOD.h"

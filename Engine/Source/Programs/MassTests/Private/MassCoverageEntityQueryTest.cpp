@@ -2,9 +2,9 @@
 
 #include "MassEntityLLTFixture.h"
 #include "MassEntityLLTTypes.h"
-#include "MassExecutionContext.h"
-#include "MassEntityQuery.h"
-#include "MassArchetypeTypes.h"
+#include "Mass/ExecutionContext.h"
+#include "Mass/EntityQuery.h"
+#include "Mass/ArchetypeTypes.h"
 
 #include "TestHarness.h"
 

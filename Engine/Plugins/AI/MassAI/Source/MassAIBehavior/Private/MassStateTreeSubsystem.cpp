@@ -2,9 +2,9 @@
 
 #include "MassStateTreeSubsystem.h"
 #include "MassAIBehaviorTypes.h"
-#include "MassEntityQuery.h"
+#include "Mass/EntityQuery.h"
 #include "MassEntitySubsystem.h"
-#include "MassProcessorDependencySolver.h"
+#include "Mass/ProcessorDependencySolver.h"
 #include "MassSimulationSubsystem.h"
 #include "MassStateTreeSchema.h"
 #include "StateTree.h"

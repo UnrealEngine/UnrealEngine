@@ -3,7 +3,7 @@
 #include "Mesh/MassStaticMeshRenderStateHelper.h"
 
 #include "Engine/StaticMesh.h"
-#include "MassEntityManager.h"
+#include "Mass/EntityManager.h"
 #include "Mesh/MassEngineMeshFragments.h"
 #include "Physics/MassEnginePhysicsFragments.h"
 #include "Rendering/NaniteResourcesHelper.h"

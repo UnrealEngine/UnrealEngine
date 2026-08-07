@@ -2,8 +2,8 @@
 
 #include "SMassEntitiesList.h"
 #include "MassDebuggerModel.h"
-#include "MassEntityTypes.h"
-#include "MassEntityView.h"
+#include "Mass/ArchetypeCompositionTypes.h"
+#include "Mass/EntityView.h"
 #include "SMassBitSet.h"
 #include "Widgets/Text/SRichTextBlock.h"
 #include "Styling/AppStyle.h"

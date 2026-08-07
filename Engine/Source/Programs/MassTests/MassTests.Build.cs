@@ -32,7 +32,7 @@ public class MassTests : TestModuleRules
 		);
 
 		// Access to Internal headers (MassArchetypeData.h etc.) for low-level testing
-		PrivateIncludePaths.Add(System.IO.Path.Combine(ModuleDirectory, "../../Runtime/MassEntity/Internal"));
+		PrivateIncludePaths.Add(System.IO.Path.Combine(ModuleDirectory, "../../Runtime/Mass/MassCore/Internal"));
 
 	}
 }

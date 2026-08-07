@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "MassProcessor.h"
+#include "Mass/Processor.h"
 #include "MassNetClientMovementProcessor.generated.h"
 
 #define UE_API MASSIRISREPRESENTATIONREPLICATION_API

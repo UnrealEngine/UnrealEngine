@@ -2,7 +2,7 @@
 
 #include "InstancedActorsCommands.h"
 #include "InstancedActorsDebug.h"
-#include "MassEntityTypes.h"
+#include "Mass/ArchetypeCompositionTypes.h"
 #include "MassLODFragments.h"
 #include "MassDistanceLODProcessor.h"
 #include "MassStationaryISMSwitcherProcessor.h"

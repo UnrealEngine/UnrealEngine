@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MassSignalTypes.h"
-#include "MassEntityManager.h"
+#include "Mass/EntityManager.h"
 
 uint64 FMassSignalNameLookup::GetOrAddSignalName(const FName SignalName)
 {

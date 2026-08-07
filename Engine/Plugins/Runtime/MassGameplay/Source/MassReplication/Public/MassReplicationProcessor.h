@@ -3,7 +3,7 @@
 #pragma once
 
 #include "Engine/World.h"
-#include "MassProcessor.h"
+#include "Mass/Processor.h"
 #include "MassSimulationLOD.h"
 #include "MassReplicationTypes.h"
 #include "MassReplicationFragments.h"

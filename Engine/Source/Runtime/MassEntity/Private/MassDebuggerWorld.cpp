@@ -1,11 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "MassDebugger.h"
-#include "MassExecutionContext.h"
+#include "MassDebuggerWorld.h"
+#include "Mass/Debugger.h"
+#include "Mass/ExecutionContext.h"
 
 #if WITH_MASSENTITY_DEBUG
 
-#include "MassEntityManager.h"
+#include "Mass/EntityManager.h"
 #include "MassEntitySubsystem.h"
 #include "MassWorldUtils.h"
 #include "Engine/World.h"

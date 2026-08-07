@@ -2,29 +2,18 @@
 
 #pragma once
 
-#include <atomic>
-
 /**
  * Module-internal startup/shutdown plumbing: bind/unbind entry points for the hooks connecting the
- * Engine-free Mass types to their world-aware implementations, plus the module-lifecycle state those
- * hooks' consumers rely on. Everything here is driven by the MassEntity module's startup/shutdown.
+ * Engine-free Mass types to their world-aware implementations. Everything here is driven by the
+ * MassEntity module's startup/shutdown.
  */
 
 namespace UE::Mass
 {
-	namespace Private
-	{
-		/**
-		 * True from the point the MassEntity module's startup has published the module-configured defaults
-		 * (the UMassEntitySettings-driven mass.DefaultChunkMemorySize push) until module shutdown. Read by
-		 * load-order diagnostics (see FMassEntityManager::Initialize).
-		 */
-		extern std::atomic<bool> bModuleDefaultsPublished;
-	} // namespace Private
 
 	/**
 	 * Binds/unbinds the world-aware system-instance resolution behind UE::Mass::ResolveSystemInstanceHook
-	 * (see MassSystemAccess.h). Implemented in MassSubsystemAccess.cpp.
+	 * (see Mass/SystemAccess.h). Implemented in MassSubsystemAccess.cpp.
 	 */
 	void BindSystemAccessHooks();
 	void UnbindSystemAccessHooks();

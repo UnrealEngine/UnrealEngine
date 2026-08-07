@@ -2,10 +2,10 @@
 
 #pragma once
 
-#include "MassEntityQuery.h"
-#include "MassEntityTypes.h"
+#include "Mass/EntityQuery.h"
+#include "Mass/ArchetypeCompositionTypes.h"
 #include "MassEntityTraitBase.h"
-#include "MassProcessor.h"
+#include "Mass/Processor.h"
 #include "MassSimpleMovementTrait.generated.h"
 
 #define UE_API MASSMOVEMENT_API

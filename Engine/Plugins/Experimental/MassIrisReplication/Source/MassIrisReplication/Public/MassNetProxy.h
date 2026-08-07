@@ -4,7 +4,7 @@
 
 #include "MassNetProfile.h"
 #include "MassCommonTypes.h"
-#include "MassEntityTypes.h"
+#include "Mass/ArchetypeCompositionTypes.h"
 #include "Mass/EntityHandle.h"
 #include "Misc/Guid.h"
 #include "Net/Core/PushModel/PushModelMacros.h"

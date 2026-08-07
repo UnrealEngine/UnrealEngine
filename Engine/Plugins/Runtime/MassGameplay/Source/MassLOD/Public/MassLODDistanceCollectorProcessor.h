@@ -2,10 +2,10 @@
 
 #pragma once
 
-#include "MassProcessor.h"
+#include "Mass/Processor.h"
 #include "MassLODCollector.h"
 #include "MassLODLogic.h"
-#include "MassEntityQuery.h"
+#include "Mass/EntityQuery.h"
 #include "MassLODDistanceCollectorProcessor.generated.h"
 
 /*

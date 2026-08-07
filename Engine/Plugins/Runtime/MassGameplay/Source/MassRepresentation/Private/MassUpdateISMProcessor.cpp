@@ -3,10 +3,10 @@
 #include "MassUpdateISMProcessor.h"
 #include "MassVisualizationComponent.h"
 #include "MassRepresentationSubsystem.h"
-#include "MassEntityManager.h"
+#include "Mass/EntityManager.h"
 #include "MassRepresentationFragments.h"
 #include "MassCommonFragments.h"
-#include "MassExecutionContext.h"
+#include "Mass/ExecutionContext.h"
 #include "MassLODFragments.h"
 #include "Engine/World.h"
 

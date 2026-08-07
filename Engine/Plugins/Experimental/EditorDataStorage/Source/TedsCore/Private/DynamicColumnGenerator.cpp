@@ -10,7 +10,7 @@
 #include "Queries/TypedElementExtendedQueryStore.h"
 #include "UObject/MetaData.h"
 #include "UObject/Package.h"
-#include "MassEntityManager.h"
+#include "Mass/EntityManager.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(DynamicColumnGenerator)
 

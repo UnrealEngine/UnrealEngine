@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "MassEntityTypes.h"
+#include "Mass/ArchetypeCompositionTypes.h"
 #include "Mass/ExternalSubsystemTraits.h"
 #include "MassUnloadingTestTypes.generated.h"
 

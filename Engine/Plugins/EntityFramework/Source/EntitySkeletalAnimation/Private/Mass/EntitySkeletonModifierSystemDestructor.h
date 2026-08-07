@@ -2,8 +2,8 @@
 
 #pragma once
 
-#include "MassObserverProcessor.h"
-#include "MassEntityQuery.h"
+#include "Mass/ObserverProcessor.h"
+#include "Mass/EntityQuery.h"
 #include "EntitySkeletonModifierSystemDestructor.generated.h"
 
 // Observer that tears a modifier's owning UAF systems down when its entity is destroyed (or its system fragment is removed).

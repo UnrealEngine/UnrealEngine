@@ -3,7 +3,7 @@
 
 #include "Component.h"
 #include "Engine/EngineTypes.h"
-#include "MassEntityTypes.h"
+#include "Mass/ArchetypeCompositionTypes.h"
 #include "Collision/CollisionQuery.h"
 #include "Physics/VerseRigidBody.h"
 #include "RigidPhysicsCoreFwd.h"

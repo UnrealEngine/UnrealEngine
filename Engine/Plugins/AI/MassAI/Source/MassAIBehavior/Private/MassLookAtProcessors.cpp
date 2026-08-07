@@ -5,7 +5,7 @@
 #include "Curves/BezierUtilities.h"
 #include "MassAIBehaviorTypes.h"
 #include "MassCommonFragments.h"
-#include "MassDebugger.h"
+#include "Mass/Debugger.h"
 #include "MassLODFragments.h"
 #include "MassLookAtFragments.h"
 #include "MassLookAtSubsystem.h"

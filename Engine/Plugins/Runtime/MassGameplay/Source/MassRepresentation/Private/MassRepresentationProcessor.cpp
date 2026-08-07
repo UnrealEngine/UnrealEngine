@@ -1,20 +1,21 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MassRepresentationProcessor.h"
+#include "MassDebuggerWorld.h"
 #include "MassRepresentationDebug.h"
 #include "MassRepresentationSubsystem.h"
 #include "MassRepresentationUtils.h"
 #include "MassActorSubsystem.h"
 #include "MassCommonFragments.h"
-#include "MassCommandBuffer.h"
-#include "MassEntityManager.h"
-#include "MassEntityView.h"
+#include "Mass/CommandBuffer.h"
+#include "Mass/EntityManager.h"
+#include "Mass/EntityView.h"
 #include "Engine/World.h"
 #include "MassRepresentationActorManagement.h"
 #include "MassCommonUtils.h"
-#include "MassDebugger.h"
-#include "MassEntityUtils.h"
-#include "MassExecutionContext.h"
+#include "Mass/Debugger.h"
+#include "Mass/EntityUtils.h"
+#include "Mass/ExecutionContext.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MassRepresentationProcessor)
 

@@ -3,9 +3,9 @@
 #include "MassEntityLLTFixture.h"
 #include "MassEntityLLTProcessors.h"
 #include "MassEntityLLTTypes.h"
-#include "MassExecutionContext.h"
-#include "MassEntityQuery.h"
-#include "MassExecutor.h"
+#include "Mass/ExecutionContext.h"
+#include "Mass/EntityQuery.h"
+#include "Mass/Executor.h"
 #include "Misc/SpinLock.h"
 #include "TestMacros/Assertions.h"
 

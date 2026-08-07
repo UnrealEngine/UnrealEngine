@@ -6,8 +6,8 @@
 #include "Widgets/Input/SComboBox.h"
 #include "Widgets/Input/SCheckBox.h"
 #include "Widgets/Input/SSearchableComboBox.h"
-#include "MassDebugger.h"
-#include "MassDebuggerBreakpoints.h"
+#include "Mass/Debugger.h"
+#include "Mass/DebuggerBreakpoints.h"
 
 class SSearchableComboBox;
 struct FMassDebuggerModel;
