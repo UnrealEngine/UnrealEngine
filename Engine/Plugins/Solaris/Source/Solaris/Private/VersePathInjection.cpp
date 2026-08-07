@@ -167,13 +167,13 @@ void FVersePathVisitor::VisitElement(uLang::CAstNode& AstNode)
 	}
 }
 
-FString FVersePathVisitor::ProcessModule(const uLang::CModule* Module)
+UE::Core::FWeakVersePath FVersePathVisitor::ProcessModule(const uLang::CModule* Module)
 {
 	using namespace UE::VersePathRegistry;
 	using namespace uLang;
 	check(Module);
 
-	FString ScopePath = FULangConversionUtils::ULangStrToFString(Module->GetScopePath('/', CScope::EPathMode::PrefixSeparator));
+	UE::Core::FStrongVersePath ScopePath(FULangConversionUtils::ULangStrToFUtf8StringView(Module->GetScopePath('/', CScope::EPathMode::PrefixSeparator)));
 	if (RegistryBuilder.Contains(ScopePath))
 	{
 		return ScopePath;
@@ -183,11 +183,11 @@ FString FVersePathVisitor::ProcessModule(const uLang::CModule* Module)
 	SetAccessLevel(Module->DerivedAccessLevel(), PathDesc.ReadAccess, PathDesc.ReadScopeAccessPaths);
 	PathDesc.Path = MoveTemp(ScopePath);
 	PathDesc.Kind = EPathKind::Module;
-	PathDesc.ClassSuper.Empty();
+	PathDesc.ClassSuper.Reset();
 	PathDesc.Flags = EFlags::None;
 
 	CScope* EnclosingScope = &Module->_EnclosingScope;
-	PathDesc.Parent = GetEnclosingScopePath(EnclosingScope);
+	PathDesc.Parent = UE::Core::FStrongVersePath(GetEnclosingScopePath(EnclosingScope));
 
 	bool bResult = RegistryBuilder.RegisterPath(PathDesc);
 	check(bResult);
@@ -195,7 +195,7 @@ FString FVersePathVisitor::ProcessModule(const uLang::CModule* Module)
 	return PathDesc.Path;
 }
 
-FString FVersePathVisitor::ProcessClass(const uLang::CClass* Class)
+UE::Core::FWeakVersePath FVersePathVisitor::ProcessClass(const uLang::CClass* Class)
 {
 	using namespace UE::VersePathRegistry;
 	using namespace uLang;
@@ -203,13 +203,13 @@ FString FVersePathVisitor::ProcessClass(const uLang::CClass* Class)
 
 	const bool bIsInterface = Class->IsInterface();
 	const CClass* ClassDefinition = Class->_Generalized;
-	FString ScopePath = FULangConversionUtils::ULangStrToFString(Class->GetScopePath('/', CScope::EPathMode::PrefixSeparator));
+	UE::Core::FStrongVersePath ScopePath(FULangConversionUtils::ULangStrToFUtf8StringView(Class->GetScopePath('/', CScope::EPathMode::PrefixSeparator)));
 	if (RegistryBuilder.Contains(ScopePath) || !IsDefinitionFromPackage(*VisitedPackage, *ClassDefinition))
 	{
 		return ScopePath;
 	}
 
-	::TArray<FString> SuperInterfacePaths;
+	::TArray<UE::Core::FStrongVersePath> SuperInterfacePaths;
 	for (const CClass* SuperInterface : Class->_SuperInterfaces)
 	{
 		const CAstNode* SuperInterfaceNode = SuperInterface->GetAstNode();
@@ -222,12 +222,12 @@ FString FVersePathVisitor::ProcessClass(const uLang::CClass* Class)
 
 		// Since verse lets users define types in any order, 
 		// we can't be certain if we have seen the type yet
-		FString SuperInterfacePath = ProcessClass(SuperInterface);
-		check(!SuperInterfacePath.IsEmpty());
-		SuperInterfacePaths.Add(SuperInterfacePath);
+		UE::Core::FWeakVersePath SuperInterfacePath = ProcessClass(SuperInterface);
+		check(SuperInterfacePath.IsValidHandle());
+		SuperInterfacePaths.Add(UE::Core::FStrongVersePath(SuperInterfacePath));
 	}
 
-	FString SuperPath;
+	UE::Core::FWeakVersePath SuperPath = UE::Core::InvalidVersePathHandle;
 	if (Class->_Superclass)
 	{
 		const CAstNode* SuperNode = Class->_Superclass->Definition()->GetAstNode();
@@ -240,7 +240,7 @@ FString FVersePathVisitor::ProcessClass(const uLang::CClass* Class)
 		// Since verse lets users define types in any order, 
 		// we can't be certain if we have seen the type yet
 		SuperPath = ProcessClass(Class->_Superclass);
-		check(!SuperPath.IsEmpty());
+		check(SuperPath.IsValidHandle());
 	}
 
 	FRegistryBuilder::FPathDesc PathDesc;
@@ -251,15 +251,15 @@ FString FVersePathVisitor::ProcessClass(const uLang::CClass* Class)
 	}
 	PathDesc.Path = MoveTemp(ScopePath);
 	PathDesc.Kind = bIsInterface ? EPathKind::Interface : EPathKind::Class;
-	PathDesc.ClassSuper = SuperPath;
+	PathDesc.ClassSuper = UE::Core::FStrongVersePath(SuperPath);
 	PathDesc.Interfaces = MoveTemp(SuperInterfacePaths);
 	PathDesc.Flags = EFlags::None;
 	if (!bIsInterface && Class->IsAbstract())
 	{
 		PathDesc.Flags |= EFlags::Abstract;
 	}
-	PathDesc.Parent = GetEnclosingDefinitionPath(ClassDefinition);
-	check(!PathDesc.Parent.IsEmpty());
+	PathDesc.Parent = UE::Core::FStrongVersePath(GetEnclosingDefinitionPath(ClassDefinition));
+	check(PathDesc.Parent.IsValidHandle());
 
 	bool bResult = RegistryBuilder.RegisterPath(PathDesc);
 	check(bResult);
@@ -273,7 +273,7 @@ FString FVersePathVisitor::ProcessClass(const uLang::CClass* Class)
 			// We only care about generated classes since these will likely be prefabs
 			if (MaybeImportPath->ToStringView().EndsWith("_C"))
 			{
-				::TPair<FString, FString> ImportPair{ PathDesc.Path, FULangConversionUtils::ULangStrToFString(*MaybeImportPath) };
+				::TPair<FString, FString> ImportPair{ PathDesc.Path.ToString(), FULangConversionUtils::ULangStrToFString(*MaybeImportPath)};
 				const uint32 Hash = GetTypeHash(ImportPair);
 				if (!ClassToImportedClassPath.ContainsByHash(Hash, ImportPair))
 				{
@@ -286,7 +286,7 @@ FString FVersePathVisitor::ProcessClass(const uLang::CClass* Class)
 	return PathDesc.Path;
 }
 
-FString FVersePathVisitor::ProcessFunction(const uLang::CFunction* Function)
+UE::Core::FWeakVersePath FVersePathVisitor::ProcessFunction(const uLang::CFunction* Function)
 {
 	using namespace UE::VersePathRegistry;
 	using namespace uLang;
@@ -299,35 +299,17 @@ FString FVersePathVisitor::ProcessFunction(const uLang::CFunction* Function)
 		(Function->_Qualifier._Type == SQualifier::EType::Unknown && Function->_EnclosingScope.GetScopeOfKind(CScope::EKind::Function) != nullptr);
 	if (bIsLocalDefinition)
 	{
-		return {};
+		return UE::Core::InvalidVersePathHandle;
 	}
 
-	FString FunctionParent = GetEnclosingDefinitionPath(Function);
-	if (FunctionParent.IsEmpty())
+	UE::Core::FWeakVersePath FunctionParent = GetEnclosingDefinitionPath(Function);
+	if (!FunctionParent.IsValidHandle())
 	{
-		return {};
+		return UE::Core::InvalidVersePathHandle;
 	}
 
-	// Hack: To work around issues with function paths overlapping overloads as well as other types (in the case of loose functions)
-	// we capture the fully qualified decorated name and use that in the registry as our path key.
-	//FString ScopePath = FULangConversionUtils::ULangStrToFString(*Function->GetScopePath('/', CScope::EPathMode::PrefixSeparator));
-
-	// Hack: if the function is async, GetDecoratedName doesn't append the path for the type (solaris internal impl detail) so we do that here first
-	TStringBuilder<256> StringBuilder;
-	bool bIsAsync = (Function->_Signature.GetFunctionType() != nullptr) && Function->_Signature.GetEffects()[EEffect::suspends];
-	if (bIsAsync)
-	{
-		StringBuilder.Append(FULangConversionUtils::ULangStrToFString(*Function->GetScopePath('/', CScope::EPathMode::PrefixSeparator)));
-		int32 SlashPos = INDEX_NONE;
-		StringBuilder.ToView().FindLastChar(TEXT('/'), SlashPos);
-		if(SlashPos != INDEX_NONE)
-		{
-			// -1 to preserve the last slash separator
-			StringBuilder.RemoveSuffix((StringBuilder.Len() - SlashPos) - 1);
-		}
-	}
-	StringBuilder.Append(FULangConversionUtils::ULangStrToFString(Function->GetDecoratedName(uint16_t(EFunctionStringFlag::QualifiedVersion2))));
-	FString ScopePath = StringBuilder.ToString();
+	CUTF8String FunctionPath = Function->GetScopePath('/', CScope::EPathMode::PrefixSeparator);
+	UE::Core::FStrongVersePath ScopePath(FULangConversionUtils::ULangStrToFUtf8StringView(FunctionPath));
 	if (RegistryBuilder.Contains(ScopePath) || !IsDefinitionFromPackage(*VisitedPackage, *Function))
 	{
 		return ScopePath;
@@ -338,23 +320,36 @@ FString FVersePathVisitor::ProcessFunction(const uLang::CFunction* Function)
 	PathDesc.Path = MoveTemp(ScopePath);
 	PathDesc.Kind = EPathKind::Function;
 	PathDesc.Flags = EFlags::None;
-	PathDesc.ClassSuper.Empty();
-	PathDesc.Parent = MoveTemp(FunctionParent);
-	check(!PathDesc.Parent.IsEmpty());
+	PathDesc.ClassSuper.Reset();
+	PathDesc.Parent = UE::Core::FStrongVersePath(FunctionParent);
+	check(PathDesc.Parent.IsValidHandle());
 
 	bool bResult = RegistryBuilder.RegisterPath(PathDesc);
 	check(bResult);
-
 	return PathDesc.Path;
 }
 
-FString FVersePathVisitor::ProcessData(const uLang::CDataDefinition* DataDefinition)
+UE::Core::FWeakVersePath FVersePathVisitor::ProcessData(const uLang::CDataDefinition* DataDefinition)
 {
 	using namespace UE::VersePathRegistry;
 	using namespace uLang;
 	check(DataDefinition);
 
-	FString ScopePath = FULangConversionUtils::ULangStrToFString(DataDefinition->GetScopePath('/', CScope::EPathMode::PrefixSeparator));
+	// CDataDefinition::GetScopePath has a hardcoded `.` for the data member delimiter, which isn't 
+	// a valid verse path. We cannot change this without breaking persistence data so we generate 
+	// a grammar conforming path here until we can move FStrongVersePath into the compiler properly
+	CUTF8StringBuilder PathBuilder;
+	DataDefinition->_EnclosingScope.GetScopePath(PathBuilder, '/', CScope::EPathMode::PrefixSeparator);
+	if (PathBuilder.IsEmpty())
+	{
+		PathBuilder.AppendFormat("%s", DataDefinition->AsNameCString());
+	}
+	else
+	{
+		PathBuilder.AppendFormat("/%s", DataDefinition->AsNameCString());
+	}
+
+	UE::Core::FStrongVersePath ScopePath(FULangConversionUtils::ULangStringViewToFUtf8StringView(PathBuilder.ToStringView()));
 	if (RegistryBuilder.Contains(ScopePath) || !IsDefinitionFromPackage(*VisitedPackage, *DataDefinition))
 	{
 		return ScopePath;
@@ -364,15 +359,15 @@ FString FVersePathVisitor::ProcessData(const uLang::CDataDefinition* DataDefinit
 	PathDesc.Path = MoveTemp(ScopePath);
 	PathDesc.Kind = EPathKind::Data;
 	PathDesc.Flags = EFlags::None;
-	PathDesc.ClassSuper.Empty();
+	PathDesc.ClassSuper.Reset();
 	SetAccessLevel(DataDefinition->DerivedAccessLevel(), PathDesc.ReadAccess, PathDesc.ReadScopeAccessPaths);
 	if (DataDefinition->IsVar())
 	{
 		PathDesc.Flags |= EFlags::Var;
 		SetAccessLevel(DataDefinition->DerivedVarAccessLevel(), PathDesc.WriteAccess, PathDesc.WriteScopeAccessPaths);
 	}
-	PathDesc.Parent = GetEnclosingDefinitionPath(DataDefinition);
-	check(!PathDesc.Parent.IsEmpty());
+	PathDesc.Parent = UE::Core::FStrongVersePath(GetEnclosingDefinitionPath(DataDefinition));
+	check(PathDesc.Parent.IsValidHandle());
 	
 	bool bResult = RegistryBuilder.RegisterPath(PathDesc);
 	check(bResult);
@@ -380,7 +375,7 @@ FString FVersePathVisitor::ProcessData(const uLang::CDataDefinition* DataDefinit
 	return PathDesc.Path;
 }
 
-FString FVersePathVisitor::ProcessTypeAlias(const uLang::CTypeAlias* TypeAlias)
+UE::Core::FWeakVersePath FVersePathVisitor::ProcessTypeAlias(const uLang::CTypeAlias* TypeAlias)
 {
 	using namespace UE::VersePathRegistry;
 	using namespace uLang;
@@ -391,28 +386,28 @@ FString FVersePathVisitor::ProcessTypeAlias(const uLang::CTypeAlias* TypeAlias)
 	const CNormalType& ConcreteType = PositiveType->GetNormalType();
 	if (ConcreteType.GetKind() != uLang::ETypeKind::Class)
 	{
-		return {};
+		return UE::Core::InvalidVersePathHandle;
 	}
 
 	const CTypeAlias& TypeDefinition = PositiveType->AsAliasType()->GetDefinition();
-	FString ScopePath = FULangConversionUtils::ULangStrToFString(TypeDefinition.GetPath(UTF8Char('/'), EPathMode::PrefixSeparator));
+	UE::Core::FStrongVersePath ScopePath(FULangConversionUtils::ULangStrToFUtf8StringView(TypeDefinition.GetPath(UTF8Char('/'), EPathMode::PrefixSeparator)));
 	if (RegistryBuilder.Contains(ScopePath) || !IsDefinitionFromPackage(*VisitedPackage, TypeDefinition))
 	{
 		return ScopePath;
 	}
 
 	const uLang::CClass* TargetClass = static_cast<const uLang::CClass*>(&ConcreteType);
-	FString TargetPath = ProcessClass(TargetClass);
-	check(!TargetPath.IsEmpty());
+	UE::Core::FWeakVersePath TargetPath = ProcessClass(TargetClass);
+	check(TargetPath.IsValidHandle());
 
 	FRegistryBuilder::FPathDesc PathDesc;
 	SetAccessLevel(TypeDefinition.DerivedAccessLevel(), PathDesc.ReadAccess, PathDesc.ReadScopeAccessPaths);
 	PathDesc.Path = MoveTemp(ScopePath);
 	PathDesc.Kind = EPathKind::Alias;
-	PathDesc.TypeAliasTarget = TargetPath;
+	PathDesc.TypeAliasTarget = UE::Core::FStrongVersePath(TargetPath);
 	PathDesc.Flags = EFlags::None;
-	PathDesc.Parent = GetEnclosingDefinitionPath(TypeAlias);
-	check(!PathDesc.Parent.IsEmpty());
+	PathDesc.Parent = UE::Core::FStrongVersePath(GetEnclosingDefinitionPath(TypeAlias));
+	check(PathDesc.Parent.IsValidHandle());
 	
 	bool bResult = RegistryBuilder.RegisterPath(PathDesc);
 	check(bResult);
@@ -420,7 +415,7 @@ FString FVersePathVisitor::ProcessTypeAlias(const uLang::CTypeAlias* TypeAlias)
 	return PathDesc.Path;
 }
 
-FString FVersePathVisitor::GetEnclosingScopePath(const uLang::CScope* Scope)
+UE::Core::FWeakVersePath FVersePathVisitor::GetEnclosingScopePath(const uLang::CScope* Scope)
 {
 	using namespace UE::VersePathRegistry;
 	using namespace uLang;
@@ -442,14 +437,14 @@ FString FVersePathVisitor::GetEnclosingScopePath(const uLang::CScope* Scope)
 
 	if (!Scope)
 	{
-		return {};
+		return UE::Core::InvalidVersePathHandle;
 	}
 
 	// Data are only defined in classes but we need to skip over snippets if there are any
 	const CLogicalScope* EnclosingDefinition = GetDataScope(Scope);
 	if (!EnclosingDefinition)
 	{
-		return {};
+		return UE::Core::InvalidVersePathHandle;
 	}
 
 	check(EnclosingDefinition->GetKind() == CScope::EKind::Class || EnclosingDefinition->GetKind() == CScope::EKind::Module || EnclosingDefinition->GetKind() == CScope::EKind::ModulePart);
@@ -471,7 +466,7 @@ FString FVersePathVisitor::GetEnclosingScopePath(const uLang::CScope* Scope)
 	return ProcessModule(Module);
 }
 
-FString FVersePathVisitor::GetEnclosingDefinitionPath(const uLang::CDefinition* Definition)
+UE::Core::FWeakVersePath FVersePathVisitor::GetEnclosingDefinitionPath(const uLang::CDefinition* Definition)
 {
 	using namespace UE::VersePathRegistry;
 	using namespace uLang;
@@ -501,10 +496,10 @@ FString FVersePathVisitor::GetEnclosingDefinitionPath(const uLang::CDefinition* 
 			}
 		}
 	}
-	return {};
+	return UE::Core::InvalidVersePathHandle;
 }
 
-void FVersePathVisitor::SetAccessLevel(const uLang::SAccessLevel& AccessLevel, EVerseAccessLevel& OutAccess, ::TArray<FString>& OutScopeAccessPaths)
+void FVersePathVisitor::SetAccessLevel(const uLang::SAccessLevel& AccessLevel, EVerseAccessLevel& OutAccess, ::TArray<UE::Core::FStrongVersePath>& OutScopeAccessPaths)
 {
 	using namespace UE::VersePathRegistry;
 	using namespace uLang;
@@ -531,9 +526,9 @@ void FVersePathVisitor::SetAccessLevel(const uLang::SAccessLevel& AccessLevel, E
 			OutAccess = EVerseAccessLevel::Scoped;
 			for (const CScope* Scope : AccessLevel._Scopes)
 			{
-				FString ScopePath = GetEnclosingScopePath(Scope);
-				check(!ScopePath.IsEmpty());
-				OutScopeAccessPaths.Add(ScopePath);
+				UE::Core::FWeakVersePath ScopePath = GetEnclosingScopePath(Scope);
+				check(ScopePath.IsValidHandle());
+				OutScopeAccessPaths.Emplace(ScopePath);
 			}
 			break;
 		}
@@ -612,11 +607,13 @@ bool FVersePathInjection::PopulatePrefabRegistry(UE::VersePathRegistry::FRegistr
 				UObject* Entity = InnerProperty->GetObjectPropertyValue(ArrayHelper.GetRawPtr(Index));
 				VersePathBuilder.RemoveSuffix(VersePathBuilder.Len() - BasePathLen);
 				VersePathBuilder.AppendChar(TEXT('/'));
+				VersePathBuilder.Appendf(TEXT("generated_'"));
 				VersePathBuilder.Append(*Entity->GetName());
+				VersePathBuilder.AppendChar(TEXT('\''));
 
 				FRegistryBuilder::FPathDesc EntityFieldDesc;
-				EntityFieldDesc.Path = VersePathBuilder.ToView();
-				EntityFieldDesc.Parent = ClassScopePath;
+				EntityFieldDesc.Path = UE::Core::FStrongVersePath(VersePathBuilder.ToView());
+				EntityFieldDesc.Parent = UE::Core::FStrongVersePath(ClassScopePath);
 				EntityFieldDesc.Kind = EPathKind::Data;
 				EntityFieldDesc.ReadAccess = EVerseAccessLevel::Internal; // Default. Need to look up tags for the actual permissions if any
 				EntityFieldDesc.Flags = EFlags::None;
@@ -634,11 +631,15 @@ bool FVersePathInjection::PopulatePrefabRegistry(UE::VersePathRegistry::FRegistr
 				UObject* Component = InnerProperty->GetObjectPropertyValue(ArrayHelper.GetRawPtr(Index));
 				VersePathBuilder.RemoveSuffix(VersePathBuilder.Len() - BasePathLen);
 				VersePathBuilder.AppendChar(TEXT('/'));
+				// Todo: We need to determine what the correct path for entity component fields should be.
+				// The class name is not a proper verse path unless given a prefix and wrapped in single quotes
+				VersePathBuilder.Appendf(TEXT("generated_'"));
 				VersePathBuilder.Append(*Component->GetClass()->GetName());
+				VersePathBuilder.AppendChar(TEXT('\''));
 
 				FRegistryBuilder::FPathDesc ComponentFieldDesc;
-				ComponentFieldDesc.Path = VersePathBuilder.ToView();
-				ComponentFieldDesc.Parent = ClassScopePath;
+				ComponentFieldDesc.Path = UE::Core::FStrongVersePath(VersePathBuilder.ToView());
+				ComponentFieldDesc.Parent = UE::Core::FStrongVersePath(ClassScopePath);
 				ComponentFieldDesc.Kind = EPathKind::Data;
 				ComponentFieldDesc.ReadAccess = EVerseAccessLevel::Internal; // Default. Need to look up tags for the actual permissions if any
 				ComponentFieldDesc.Flags = EFlags::None;
@@ -663,9 +664,12 @@ bool FVersePathInjection::Ingest(const uLang::TSRef<uLang::CSemanticProgram>& Se
 	FVersePathRegistry& Registry = FVersePathRegistry::Get();
 	for (const uLang::CUTF8String& EpicInternalModulePrefix : SemanticProgram->_EpicInternalModulePrefixes)
 	{
-		FString DomainRoot = FULangConversionUtils::ULangStrToFString(EpicInternalModulePrefix);
-		DomainRoot.RemoveFromEnd(TEXT("/"));
-		Registry.DeclareEpicInternalCapableRoot(DomainRoot);
+		CUTF8StringView DomainRoot = EpicInternalModulePrefix.ToStringView();
+		if (DomainRoot.EndsWith("/"))
+		{
+			DomainRoot = DomainRoot.SubViewTrimEnd(1);
+		}
+		Registry.DeclareEpicInternalCapableRoot(UE::Core::FStrongVersePath(FULangConversionUtils::ULangStringViewToFUtf8StringView(DomainRoot)));
 	}
 
 	TRACE_CPUPROFILER_EVENT_SCOPE(FVersePathInjection::Ingest);
@@ -680,7 +684,7 @@ bool FVersePathInjection::Ingest(const uLang::TSRef<uLang::CSemanticProgram>& Se
 					Package->_Name.AsCString(), static_cast<EVersePackageScope>(Package->_VerseScope))
 				&& !(Package->_Role == uLang::ConstraintPackageRole))
 			{
-				Registry.DeclareEpicInternalCapableRoot(FULangConversionUtils::ULangStrToFString(Package->_VersePath));
+				Registry.DeclareEpicInternalCapableRoot(UE::Core::FStrongVersePath(FULangConversionUtils::ULangStrToFUtf8StringView(Package->_VersePath)));
 			}
 
 			// With fingerprints we only rebuild based on package granularity, so capture registry information per source package

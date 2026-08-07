@@ -50,7 +50,7 @@ namespace
 			UE::VersePathRegistry::FPathData PathData;
 			if (UE::VersePathRegistry::FVersePathRegistry::Get().TryGetPathData(Handle, PathData))
 			{
-				return NormalizeVersePathForLookup(PathData.Path);
+				return FString(PathData.Path.ToString());
 			}
 		}
 

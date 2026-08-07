@@ -2,6 +2,7 @@
 #pragma once
 
 #include "AutoRTFM/Defines.h"
+#include "Misc/VersePath.h"
 #include "Verse/VersePathRegistry.h"
 #include "uLang/CompilerPasses/ApiLayerInjections.h"
 
@@ -18,16 +19,16 @@ struct AUTORTFM_DISABLE FVersePathVisitor : public uLang::SAstVisitor
 	virtual void VisitElement(uLang::CAstNode& AstNode) override;
 	//~ End SAstVisitor interface
 
-	FString ProcessModule(const uLang::CModule* Module);
-	FString ProcessClass(const uLang::CClass* Class);
-	FString ProcessFunction(const uLang::CFunction* Function);
-	FString ProcessData(const uLang::CDataDefinition* DataDefinition);
-	FString ProcessTypeAlias(const uLang::CTypeAlias* TypeAlias);
+	UE::Core::FWeakVersePath ProcessModule(const uLang::CModule* Module);
+	UE::Core::FWeakVersePath ProcessClass(const uLang::CClass* Class);
+	UE::Core::FWeakVersePath ProcessFunction(const uLang::CFunction* Function);
+	UE::Core::FWeakVersePath ProcessData(const uLang::CDataDefinition* DataDefinition);
+	UE::Core::FWeakVersePath ProcessTypeAlias(const uLang::CTypeAlias* TypeAlias);
 	
-	FString GetEnclosingScopePath(const uLang::CScope* Scope);
-	FString GetEnclosingDefinitionPath(const uLang::CDefinition* Definition);
+	UE::Core::FWeakVersePath GetEnclosingScopePath(const uLang::CScope* Scope);
+	UE::Core::FWeakVersePath GetEnclosingDefinitionPath(const uLang::CDefinition* Definition);
 
-	void SetAccessLevel(const uLang::SAccessLevel& AccessLevel, EVerseAccessLevel& OutAccess, ::TArray<FString>& OutScopeAccessPaths);
+	void SetAccessLevel(const uLang::SAccessLevel& AccessLevel, EVerseAccessLevel& OutAccess, ::TArray<UE::Core::FStrongVersePath>& OutScopeAccessPaths);
 	void SetPackage(const uLang::CAstPackage* Package);
 
 private:

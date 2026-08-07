@@ -13,6 +13,7 @@
 #include "Logging/LogMacros.h"
 #include "Misc/ScopeRWLock.h"
 #include "Misc/TransactionallySafeRWLock.h"
+#include "Misc/VersePath.h"
 #include "Templates/Function.h"
 #include "VerseVM/VVMVerseAccessSpecifier.h"
 
@@ -54,7 +55,6 @@ enum class UE_INTERNAL EFlags : uint8
 ENUM_CLASS_FLAGS(EFlags);
 ASSETREGISTRY_API const TCHAR* LexToString(EFlags Flags);
 
-// To consider: We can likely remove this / convert it into an interned FVersePath type
 struct UE_INTERNAL FPathHandle
 {
 	// Todo: Pack path type in the generation
@@ -86,7 +86,7 @@ struct UE_INTERNAL FPathHandle
 // to consider: Since handles <-> pathdata are immutable we can likely embed a decent bit of info into the handle and avoid PathDatas queries
 struct UE_INTERNAL FPathData
 {
-	FString Path; // Move to interned handle
+	UE::Core::FWeakVersePath Path;
 	TArray<FPathHandle> ReadScopeAccessPaths;
 	TArray<FPathHandle> WriteScopeAccessPaths;
 	TArray<FPathHandle> ConstructorScopeAccessPaths;
@@ -114,7 +114,7 @@ private:
 struct UE_INTERNAL FRegistryEvents
 {
 	// Maps the old handle removed from the registry to the path string the old handle was registered to
-	TMap<FPathHandle, FString> RemovedPaths;
+	TMap<FPathHandle, UE::Core::FStrongVersePath> RemovedPaths;
 
 	// Holds all new handles added to the registry. The added path strings can be looked up in the registry using these handles.
 	TArray<FPathHandle> AddedPaths;
@@ -170,7 +170,7 @@ public:
 	* Determines if the type at the target path is constructable from within the context path.
 	* If either the context or target are not registered, false is returned.
 	*/
-	[[nodiscard]] ASSETREGISTRY_API bool CanConstruct(const FStringView ContextVersePath, const FStringView TargetVersePath) const;
+	[[nodiscard]] ASSETREGISTRY_API bool CanConstruct(const UE::Core::FWeakVersePath ContextVersePath, const UE::Core::FWeakVersePath TargetVersePath) const;
 
 	/**
 	* Determines if the type at the target path is constructable from within the context path.
@@ -182,8 +182,7 @@ public:
 	* Determines if the target path is readable from the context path.
 	* If either the context or target are not registered, false is returned.
 	*/
-	[[nodiscard]] ASSETREGISTRY_API bool CanRead(const FStringView ContextVersePath, const FStringView TargetVersePath) const;
-
+	[[nodiscard]] ASSETREGISTRY_API bool CanRead(const UE::Core::FWeakVersePath ContextVersePath, const UE::Core::FWeakVersePath TargetVersePath) const;
 	/**
 	* Determines if the target path is readable from the context path.
 	* If either the context or target handles are invalid, false is returned.
@@ -194,7 +193,7 @@ public:
 	* Determines if the target path is writable from the context path. 
 	* If either the context or target are not registered, false is returned.
 	*/
-	[[nodiscard]] ASSETREGISTRY_API bool CanWrite(const FStringView ContextVersePath, const FStringView TargetVersePath) const;
+	[[nodiscard]] ASSETREGISTRY_API bool CanWrite(const UE::Core::FWeakVersePath ContextVersePath, const UE::Core::FWeakVersePath TargetVersePath) const;
 
 	/**
 	* Determines if the target path is writable from the context path.
@@ -203,13 +202,13 @@ public:
 	[[nodiscard]] ASSETREGISTRY_API bool CanWrite(const FPathHandle ContextHandle, const FPathHandle TargetHandle) const;
 
 	/** Returns a copy of the registered FPathData for the provided path. If the path is not registered, false is returned. */
-	ASSETREGISTRY_API bool TryGetPathData(const FStringView VersePath, FPathData& OutPathData) const;
+	ASSETREGISTRY_API bool TryGetPathData(const UE::Core::FWeakVersePath VersePath, FPathData& OutPathData) const;
 
 	/** Returns a copy of the registered FPathData for the provided handle. If the handle is not valid, false is returned. */
 	ASSETREGISTRY_API bool TryGetPathData(const FPathHandle Handle, FPathData& OutPathData) const;
 
 	/** Returns handle for the provided verse path. Otherwise FPathHandle::Null is returned. */
-	[[nodiscard]] ASSETREGISTRY_API FPathHandle FindPath(const FStringView VersePath) const;
+	[[nodiscard]] ASSETREGISTRY_API FPathHandle FindPath(const UE::Core::FWeakVersePath VersePath) const;
 
 	/** Returns whether the provided handle is valid for use in the registry. */
 	[[nodiscard]] bool IsValidHandle(FPathHandle Handle) const;
@@ -238,7 +237,7 @@ public:
 	* Paths registered at or under the root get EFlags::EpicInternalScope.
 	* Declare roots before registering their paths.
 	*/
-	ASSETREGISTRY_API void DeclareEpicInternalCapableRoot(const FStringView RootPath);
+	ASSETREGISTRY_API void DeclareEpicInternalCapableRoot(UE::Core::FStrongVersePath RootPath);
 
 private:
 	friend class ::FSolarisIde;
@@ -257,21 +256,15 @@ private:
 	// in the FRegistryEvents as well.
 	ASSETREGISTRY_API void Append(FRegistryBuilder& Builder, FRegistryEvents* OutEvents = nullptr);
 
-	/** Finds or adds a handle for the provided verse path. */
-	ASSETREGISTRY_API FPathHandle FindOrAddPath(const FStringView Path, bool* bAlreadyExisted = nullptr);
 	// End registry writing methods
 	/////////////////////////////////
-	
 
-	/** Normalizes provided paths to ensure they meet the expectations of the registry's path to path handle mapping. */
-	template<typename CharType>
-	void NormalizeVersePath(TStringBuilderBase<CharType>& Builder, const FStringView VersePath) const;
 
 	// Methods below are expected to have thread safety handled by the caller
 	//////////////////////////////////////////////////////////////////////////
 
 	/** Converts verse paths to their FPathHandle index if the paths are valid. If either path is invalid, returns false, otherwise true. */
-	const bool TryGetContextAndTargetIndicesNoLock(const FStringView ContextVersePath, const FStringView TargetVersePath,
+	const bool TryGetContextAndTargetIndicesNoLock(const UE::Core::FWeakVersePath ContextVersePath, const UE::Core::FWeakVersePath TargetVersePath,
 		uint32& OutContextIndex, uint32& OutTargetIndex) const;
 
 
@@ -325,7 +318,7 @@ private:
 	void FreeHandleNoLock(const uint32 Index);
 
 	/** Returns the handle for the provided verse path. Thread-safety must be handled by the caller. */
-	[[nodiscard]] FPathHandle FindPathNoLock(const FStringView VersePath) const;
+	[[nodiscard]] FPathHandle FindPathNoLock(const UE::Core::FWeakVersePath VersePath) const;
 
 	/** When adding paths from a builder, any internal references via path string are set to the equivalent handle reference from the registry. */
 	void FixupAddedPathInternalReferencesNoLock(const FRegistryBuilder& Builder, FPathHandle AddedHandle);
@@ -337,7 +330,7 @@ private:
 	// to the registry. If provided, all new paths are added to the OutEvents.AddedPaths list, and paths that were removed knowing they will later be 
 	// added are added as the pair key in the PathToUpdateHandles map. Returns the index of the newly added root of the subtree (which is not necessarily a registry root)
 	uint32 AddSubtreeNoLock(const FRegistryBuilder& Builder, const FSetElementId BuilderParentId,
-		TMap<FString, TPair<FPathHandle, FPathHandle>>& PathToUpdatedHandles, TArray<FPathHandle>& AddedHandles);
+		TMap<UE::Core::FWeakVersePath, TPair<FPathHandle, FPathHandle>>& PathToUpdatedHandles, TArray<FPathHandle>& AddedHandles);
 
 	/**
 	* Removes the path at index Parent and all paths that have a FPathData.Parent chain that leads back to Parent from the registry. 
@@ -345,7 +338,7 @@ private:
 	* we know will be removed and later replaced will be added as the pair key in the PathToUpdateHandles map.
 	* Returns true when the Parent was removed.
 	*/
-	bool RemoveSubtreeNoLock(const uint32 Parent, TMap<FString, TPair<FPathHandle, FPathHandle>>& PathToUpdatedHandles, TMap<FPathHandle, FString>& RemovedHandlesToPath);
+	bool RemoveSubtreeNoLock(const uint32 Parent, TMap<UE::Core::FWeakVersePath, TPair<FPathHandle, FPathHandle>>& PathToUpdatedHandles, TMap<FPathHandle, UE::Core::FStrongVersePath>& RemovedHandlesToPath);
 
 	/**
 	* Collects all modules and all roots of non-module sub-trees (e.g. a class but not its data members).
@@ -357,8 +350,7 @@ private:
 
 	FOnVersePathRegistryUpdated OnRegistryUpdatedEvent;
 
-	// Todo: Replace with FString with proper interned FVersePath type
-	TMap<FString, uint32> PathToPathDataIndex;
+	TMap<UE::Core::FStrongVersePath, uint32> PathToPathDataIndex;
 	TArray<FPathData> PathDatas;
 	TArray<uint32> FreeList;
 
@@ -366,11 +358,12 @@ private:
 	TSet<uint32> Roots;
 	TMap<uint32, TSet<uint32>> ParentToChildren;
 
-	// Used for package maintenance
-	TMap<FString, int32> ModuleToRefCount;
+	// Used for package maintenance, any path here will be in PathToPathDataIndex
+	TMap<UE::Core::FWeakVersePath, int32> ModuleToRefCount;
 	TMap<FString, TSet<uint32>> PackageToRoots;
 	
-	TSet<FString> EpicInternalCapableRoots;
+	// These paths may be unique to what's in PathToPathDataIndex so we keep a strong reference
+	TSet<UE::Core::FStrongVersePath> EpicInternalCapableRoots;
 };
 
 /**
@@ -381,18 +374,19 @@ class UE_INTERNAL FRegistryBuilder
 public:
 	struct FPathDesc
 	{
-		FString Path;
-		FString Parent;
+		UE::Core::FStrongVersePath Path;
+		UE::Core::FStrongVersePath Parent;
 		EPathKind Kind = EPathKind::Unknown;
 		EVerseAccessLevel ReadAccess = EVerseAccessLevel::Private;
 		EVerseAccessLevel WriteAccess = EVerseAccessLevel::Private;
 		EVerseAccessLevel ConstructorAccess = EVerseAccessLevel::Private;
-		TArray<FString> ReadScopeAccessPaths;
-		TArray<FString> WriteScopeAccessPaths;
-		TArray<FString> ConstructorScopeAccessPaths;
-		FString ClassSuper;
-		FString TypeAliasTarget;
-		TArray<FString> Interfaces;
+		// Scope paths can be arbitrary, never before seen paths, so we take a strong reference 
+		TArray<UE::Core::FStrongVersePath> ReadScopeAccessPaths;
+		TArray<UE::Core::FStrongVersePath> WriteScopeAccessPaths;
+		TArray<UE::Core::FStrongVersePath> ConstructorScopeAccessPaths;
+		UE::Core::FStrongVersePath ClassSuper;
+		UE::Core::FStrongVersePath TypeAliasTarget;
+		TArray<UE::Core::FStrongVersePath> Interfaces;
 		EFlags Flags;
 	};
 
@@ -403,13 +397,13 @@ public:
 	ASSETREGISTRY_API bool RegisterPath(const FPathDesc& PathDesc);
 
 	/** Returns true and populates OutPathDesc if the provided verse path has been registered. */
-	bool Find(const FStringView VersePath, FPathDesc& OutPathDesc) const;
+	bool Find(const UE::Core::FWeakVersePath VersePath, FPathDesc& OutPathDesc) const;
 
 	/** Returns the FPathDesc for the provided verse path. The path must exist. */
-	[[nodiscard]] const FPathDesc& FindChecked(const FStringView VersePath) const;
+	[[nodiscard]] const FPathDesc& FindChecked(const UE::Core::FWeakVersePath VersePath) const;
 
 	/** Returns true if the provided verse path has been registered with the builder. Returns false otherwise. */
-	[[nodiscard]] bool Contains(const FStringView VersePath) const;
+	[[nodiscard]] bool Contains(const UE::Core::FWeakVersePath VersePath) const;
 
 	void Reserve(const int32 Num);
 
@@ -434,29 +428,19 @@ private:
 	friend class FVersePathRegistry;
 	friend class ::FVersePathRegistryTestsBase;
 	
-	struct FPathDescKeyFuncs : BaseKeyFuncs<FPathDesc, FString, /*bInAllowDuplicateKeys*/false>
+	struct FPathDescKeyFuncs : BaseKeyFuncs<FPathDesc, UE::Core::FStrongVersePath, /*bInAllowDuplicateKeys*/false>
 	{
-		static const FString& GetSetKey(const FPathDesc& Element)
+		static const UE::Core::FStrongVersePath& GetSetKey(const FPathDesc& Element)
 		{
 			return Element.Path;
 		}
 
-		static bool Matches(const FString& A, const FString& B)
+		static bool Matches(const UE::Core::FWeakVersePath A, const UE::Core::FWeakVersePath B)
 		{
-			return A.Equals(B, ESearchCase::CaseSensitive);
+			return A == B;
 		}
 
-		static bool Matches(const FString& A, const FStringView B)
-		{
-			return B.Equals(A, ESearchCase::CaseSensitive);
-		}
-
-		static uint32 GetKeyHash(const FString& Key)
-		{
-			return GetTypeHash(Key);
-		}
-
-		static uint32 GetKeyHash(const FStringView Key)
+		static uint32 GetKeyHash(const UE::Core::FWeakVersePath Key)
 		{
 			return GetTypeHash(Key);
 		}
@@ -539,13 +523,12 @@ inline int32 FVersePathRegistry::Num() const
 	return PathToPathDataIndex.Num();
 }
 
-inline FPathHandle FVersePathRegistry::FindPathNoLock(const FStringView VersePath) const
+inline FPathHandle FVersePathRegistry::FindPathNoLock(const UE::Core::FWeakVersePath VersePath) const
 {
-	const uint32 Hash = GetTypeHash(VersePath);
-	const uint32* Index = PathToPathDataIndex.FindByHash(Hash, VersePath);
+	const uint32* Index = PathToPathDataIndex.FindByHash(GetTypeHash(VersePath), VersePath);
 	if (Index)
 	{
-		return { *Index, PathDatas[*Index].Generation};
+		return { *Index, PathDatas[*Index].Generation };
 	}
 	return FPathHandle::Null;
 }
@@ -605,10 +588,9 @@ inline bool FVersePathRegistry::IsValidHandle(FPathHandle Handle) const
 	return IsValidHandleNoLock(Handle);
 }
 
-inline bool FRegistryBuilder::Find(const FStringView VersePath, FPathDesc& OutPathDesc) const
+inline bool FRegistryBuilder::Find(const UE::Core::FWeakVersePath VersePath, FPathDesc& OutPathDesc) const
 {
-	const uint32 Hash = GetTypeHash(VersePath);
-	if (const FPathDesc* PathDesc = PathDescs.FindByHash(Hash, VersePath))
+	if (const FPathDesc* PathDesc = PathDescs.FindByHash(GetTypeHash(VersePath), VersePath))
 	{
 		OutPathDesc = *PathDesc;
 		return true;
@@ -616,14 +598,14 @@ inline bool FRegistryBuilder::Find(const FStringView VersePath, FPathDesc& OutPa
 	return false;
 }
 
-inline const FRegistryBuilder::FPathDesc& FRegistryBuilder::FindChecked(const FStringView VersePath) const
+inline const FRegistryBuilder::FPathDesc& FRegistryBuilder::FindChecked(const UE::Core::FWeakVersePath VersePath) const
 {
 	const FPathDesc* PathDesc = PathDescs.FindByHash(GetTypeHash(VersePath), VersePath);
 	check(PathDesc);
 	return *PathDesc;
 }
 
-inline bool FRegistryBuilder::Contains(const FStringView VersePath) const
+inline bool FRegistryBuilder::Contains(const UE::Core::FWeakVersePath VersePath) const
 {
 	return PathDescs.ContainsByHash(GetTypeHash(VersePath), VersePath);
 }

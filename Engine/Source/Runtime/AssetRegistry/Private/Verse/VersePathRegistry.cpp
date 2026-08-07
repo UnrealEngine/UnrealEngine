@@ -75,25 +75,26 @@ FAutoConsoleCommand StaticVersePathRegistryCanAccess(
 	FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray<FString>& Args)
 		{
 			using namespace UE::VersePathRegistry;
+			using namespace UE::Core;
 
 			if (Args.Num() < 2)
 			{
 				UE_LOGF(LogVersePathRegistry, Error, "Two path arguments are expected to VersePathRegistry.CanAccess: <ContextPath> <TargetPath>");
 				return;
 			}
-			const FString& ContextPath = Args[0];
-			const FString& TargetPath = Args[1];
+			const FStrongVersePath ContextPath(Args[0]);
+			const FStrongVersePath TargetPath(Args[1]);
 			FVersePathRegistry& Registry = FVersePathRegistry::Get();
 
 			if (Registry.FindPath(ContextPath).IsNull())
 			{
-				UE_LOGFMT(LogVersePathRegistry, Error, "ContextPath path {ContextPath} isn't registered.", *ContextPath);
+				UE_LOGFMT(LogVersePathRegistry, Error, "ContextPath path {ContextPath} isn't registered.", *ContextPath.ToString());
 				return;
 			}
 			FPathData TargetData;
 			if (!Registry.TryGetPathData(TargetPath, TargetData))
 			{
-				UE_LOGFMT(LogVersePathRegistry, Error, "TargetPath path {TargetPath} isn't registered.", *TargetPath);
+				UE_LOGFMT(LogVersePathRegistry, Error, "TargetPath path {TargetPath} isn't registered.", *TargetPath.ToString());
 				return;
 			}
 
@@ -161,25 +162,14 @@ FVersePathRegistry::~FVersePathRegistry()
 {
 }
 
-const bool FVersePathRegistry::TryGetContextAndTargetIndicesNoLock(const FStringView ContextVersePath, const FStringView TargetVersePath, 
+const bool FVersePathRegistry::TryGetContextAndTargetIndicesNoLock(const UE::Core::FWeakVersePath ContextVersePath, const UE::Core::FWeakVersePath TargetVersePath,
 	uint32& OutContextIndex, uint32& OutTargetIndex) const
 {
-	// to consider: we could refactor to hoist the normalization and hashing outside of the read lock
-	TStringBuilder<256> ContextBuilder;
-	NormalizeVersePath(ContextBuilder, ContextVersePath);
-	const FStringView NormalizedContextVersePath = ContextBuilder.ToView();
-	const uint32 ContextHash = GetTypeHash(NormalizedContextVersePath);
-
-	TStringBuilder<256> TargetBuilder;
-	NormalizeVersePath(TargetBuilder, TargetVersePath);
-	const FStringView NormalizedTargetVersePath = TargetBuilder.ToView();
-	const uint32 TargetHash = GetTypeHash(NormalizedTargetVersePath);
-
-	const uint32* ContextIndex = PathToPathDataIndex.FindByHash(ContextHash, NormalizedContextVersePath);
-	const uint32* TargetIndex = PathToPathDataIndex.FindByHash(TargetHash, NormalizedTargetVersePath);
+	const uint32* ContextIndex = PathToPathDataIndex.FindByHash(GetTypeHash(ContextVersePath), ContextVersePath);
+	const uint32* TargetIndex = PathToPathDataIndex.FindByHash(GetTypeHash(TargetVersePath), TargetVersePath);
 	if (!ContextIndex)
 	{
-		UE_LOGFMT(LogVersePathRegistry, Warning, "Context path {VersePath} does not exist in the Verse Path Registry.", ContextVersePath);
+		UE_LOGFMT(LogVersePathRegistry, Warning, "Context path {VersePath} does not exist in the Verse Path Registry.", ContextVersePath.ToString());
 		return false;
 	}
 	if (!TargetIndex)
@@ -189,7 +179,7 @@ const bool FVersePathRegistry::TryGetContextAndTargetIndicesNoLock(const FString
 		// we could avoid storing some paths (e.g. private paths) in the registry and resolve access checks by walking path
 		// chains inside of CanAccess. This would mean we don't want to warn here since it's expected to be passed paths to things
 		// that might exist but the registry doesn't know about (but can deduce the access is simply Private by its non-existence)
-		UE_LOGFMT(LogVersePathRegistry, Warning, "Target path {VersePath} does not exist in the Verse Path Registry.", TargetVersePath);
+		UE_LOGFMT(LogVersePathRegistry, Warning, "Target path {VersePath} does not exist in the Verse Path Registry.", TargetVersePath.ToString());
 		return false;
 	}
 
@@ -198,7 +188,7 @@ const bool FVersePathRegistry::TryGetContextAndTargetIndicesNoLock(const FString
 	return true;
 }
 
-bool FVersePathRegistry::CanConstruct(const FStringView ContextVersePath, const FStringView TargetVersePath) const
+bool FVersePathRegistry::CanConstruct(const UE::Core::FWeakVersePath ContextVersePath, const UE::Core::FWeakVersePath TargetVersePath) const
 {
 	uint32 ContextIndex;
 	uint32 TargetIndex;
@@ -220,7 +210,7 @@ bool FVersePathRegistry::CanConstruct(const FPathHandle ContextHandle, const FPa
 	return CanAccessNoLock(ContextHandle.Index, TargetHandle.Index, EAccessType::Construct);
 }
 
-bool FVersePathRegistry::CanWrite(const FStringView ContextVersePath, const FStringView TargetVersePath) const
+bool FVersePathRegistry::CanWrite(const UE::Core::FWeakVersePath ContextVersePath, const UE::Core::FWeakVersePath TargetVersePath) const
 {
 	uint32 ContextIndex;
 	uint32 TargetIndex;
@@ -242,7 +232,7 @@ bool FVersePathRegistry::CanWrite(const FPathHandle ContextHandle, const FPathHa
 	return CanAccessNoLock(ContextHandle.Index, TargetHandle.Index, EAccessType::Write);
 }
 
-bool FVersePathRegistry::CanRead(const FStringView ContextVersePath, const FStringView TargetVersePath) const
+bool FVersePathRegistry::CanRead(const UE::Core::FWeakVersePath ContextVersePath, const UE::Core::FWeakVersePath TargetVersePath) const
 {
 	uint32 ContextIndex;
 	uint32 TargetIndex;
@@ -566,69 +556,10 @@ bool FVersePathRegistry::IsModuleSameOrChildOfNoLock(const uint32 ContextIndex, 
 	return false;
 }
 
-template<typename CharType>
-void FVersePathRegistry::NormalizeVersePath(TStringBuilderBase<CharType>& Builder, const FStringView VersePath) const
+bool FVersePathRegistry::TryGetPathData(const UE::Core::FWeakVersePath VersePath, FPathData& OutPathData) const
 {
-	// noop currently
-	Builder.Append(VersePath);
-}
-
-FPathHandle FVersePathRegistry::FindOrAddPath(const FStringView VersePath, bool* bAlreadyExisted)
-{
-	// todo: change this to be conditional on a new method IsFullyQualifiedVersePath() so we can avoid a 
-	// copy if the user keeps paths in a form the registry expects (whatever that ends up being).
-	// Might moot once we intern the paths and defer the responsibility to the pathing impl. 
-	TStringBuilder<256> Builder;
-	NormalizeVersePath(Builder, VersePath);
-	const FStringView NormalizedVersePath = Builder.ToView();
-	const uint32 Hash = GetTypeHash(NormalizedVersePath);
-
-	const auto FindByHash = [this](const uint32 Hash, const FStringView VersePath, bool* bAlreadyExisted) -> FPathHandle
-		{
-			const uint32* Index = PathToPathDataIndex.FindByHash(Hash, VersePath);
-			if (bAlreadyExisted)
-			{
-				*bAlreadyExisted = !!Index;
-			}
-
-			if (Index)
-			{
-				return { *Index, PathDatas[*Index].Generation };
-			}
-			return FPathHandle::Null;
-		};
-
-	{
-		UE::TReadScopeLock _(Lock);
-		const FPathHandle Handle = FindByHash(Hash, NormalizedVersePath, bAlreadyExisted);
-		if (!Handle.IsNull())
-		{
-			return Handle;
-		}
-	}
-
-	// Failed to find, take a write lock and try again, allocating if we fail again
-	UE::TWriteScopeLock _(Lock);
-	FPathHandle Handle = FindByHash(Hash, NormalizedVersePath, bAlreadyExisted);
-	if (!Handle.IsNull())
-	{
-		return Handle;
-	}
-	Handle = AllocateHandleNoLock();
-	check(Handle.Index);
-	PathToPathDataIndex.EmplaceByHash(Hash, NormalizedVersePath, Handle.Index);
-	return Handle;
-}
-
-bool FVersePathRegistry::TryGetPathData(const FStringView VersePath, FPathData& OutPathData) const
-{
-	TStringBuilder<256> Builder;
-	NormalizeVersePath(Builder, VersePath);
-	const FStringView NormalizedVersePath = Builder.ToView();
-	const uint32 Hash = GetTypeHash(NormalizedVersePath);
-
 	UE::TReadScopeLock _(Lock);
-	const uint32* Index = PathToPathDataIndex.FindByHash(Hash, NormalizedVersePath);
+	const uint32* Index = PathToPathDataIndex.FindByHash(GetTypeHash(VersePath), VersePath);
 	if (!Index)
 	{
 		return false;
@@ -649,27 +580,26 @@ bool FVersePathRegistry::TryGetPathData(const FPathHandle Handle, FPathData& Out
 	return true;
 }
 
-FPathHandle FVersePathRegistry::FindPath(const FStringView VersePath) const
+FPathHandle FVersePathRegistry::FindPath(const UE::Core::FWeakVersePath VersePath) const
 {
-	TStringBuilder<256> Builder;
-	NormalizeVersePath(Builder, VersePath);
-	const FStringView NormalizedVersePath = Builder.ToView();
-
 	UE::TReadScopeLock _(Lock);
-	return FindPathNoLock(NormalizedVersePath);
+	return FindPathNoLock(VersePath);
 }
+
 void FVersePathRegistry::FixupAddedPathInternalReferencesNoLock(const FRegistryBuilder& Builder, FPathHandle AddedHandle)
 {
+	using namespace UE::Core;
+
 	FPathData& PathDataToFixup = PathDatas[AddedHandle.Index];
 	const FRegistryBuilder::FPathDesc& PathDesc = Builder.FindChecked(PathDataToFixup.Path);
 
-	if (!PathDesc.Parent.IsEmpty())
+	if (PathDesc.Parent.IsValidHandle())
 	{
 		PathDataToFixup.Parent = FindPathNoLock(PathDesc.Parent);
 		if (PathDataToFixup.Parent.IsNull())
 		{
-			UE_LOGF(LogVersePathRegistry, Warning, "Verse path '%ls' has Parent path '%ls' that is not registered. Nulling out.",
-				*PathDesc.Path, *PathDesc.Parent);
+			UE_LOGF(LogVersePathRegistry, Warning, "Verse path '%s' has Parent path '%s' that is not registered. Nulling out.",
+				*PathDesc.Path.ToString(), *PathDesc.Parent.ToString());
 		}
 		else
 		{
@@ -680,20 +610,20 @@ void FVersePathRegistry::FixupAddedPathInternalReferencesNoLock(const FRegistryB
 	}
 
 	PathDataToFixup.ClassSuper = FindPathNoLock(PathDesc.ClassSuper);
-	if (PathDataToFixup.ClassSuper.IsNull() && !PathDesc.ClassSuper.IsEmpty())
+	if (PathDataToFixup.ClassSuper.IsNull() && PathDesc.ClassSuper)
 	{
-		UE_LOGF(LogVersePathRegistry, Warning, "Verse path '%ls' has ClassSuper path '%ls' that is not registered. Nulling out.",
-			*PathDesc.Path, *PathDesc.ClassSuper);
+		UE_LOGF(LogVersePathRegistry, Warning, "Verse path '%s' has ClassSuper path '%s' that is not registered. Nulling out.",
+			*PathDesc.Path.ToString(), *PathDesc.ClassSuper.ToString());
 	}
 
 	PathDataToFixup.Interfaces.Reset();
-	for (const FString& Path : PathDesc.Interfaces)
+	for (const FStrongVersePath& Path : PathDesc.Interfaces)
 	{
 		FPathHandle Handle = FindPathNoLock(Path);
 		if (Handle.IsNull())
 		{
-			UE_LOGF(LogVersePathRegistry, Warning, "Verse path '%ls' has Interface path '%ls' that is not registered. Nulling out.",
-				*PathDesc.Path, *Path);
+			UE_LOGF(LogVersePathRegistry, Warning, "Verse path '%s' has Interface path '%s' that is not registered. Nulling out.",
+				*PathDesc.Path.ToString(), *Path.ToString());
 		}
 		else
 		{
@@ -703,13 +633,13 @@ void FVersePathRegistry::FixupAddedPathInternalReferencesNoLock(const FRegistryB
 	PathDataToFixup.Interfaces.Shrink();
 
 	PathDataToFixup.ReadScopeAccessPaths.Reset();
-	for (const FString& Path : PathDesc.ReadScopeAccessPaths)
+	for (const FStrongVersePath& Path : PathDesc.ReadScopeAccessPaths)
 	{
 		FPathHandle Handle = FindPathNoLock(Path);
 		if (Handle.IsNull())
 		{
-			UE_LOGF(LogVersePathRegistry, Warning, "Verse path '%ls' has ReadScopeAccess path '%ls' that is not registered. Nulling out.",
-				*PathDesc.Path, *Path);
+			UE_LOGF(LogVersePathRegistry, Warning, "Verse path '%s' has ReadScopeAccess path '%s' that is not registered. Nulling out.",
+				*PathDesc.Path.ToString(), *Path.ToString());
 		}
 		else
 		{
@@ -719,13 +649,13 @@ void FVersePathRegistry::FixupAddedPathInternalReferencesNoLock(const FRegistryB
 	PathDataToFixup.ReadScopeAccessPaths.Shrink();
 
 	PathDataToFixup.WriteScopeAccessPaths.Reset();
-	for (const FString& Path : PathDesc.WriteScopeAccessPaths)
+	for (const FStrongVersePath& Path : PathDesc.WriteScopeAccessPaths)
 	{
 		FPathHandle Handle = FindPathNoLock(Path);
 		if (Handle.IsNull())
 		{
-			UE_LOGF(LogVersePathRegistry, Warning, "Verse path '%ls' has WriteScopeAccess path '%ls' that is not registered. Nulling out.",
-				*PathDesc.Path, *Path);
+			UE_LOGF(LogVersePathRegistry, Warning, "Verse path '%s' has WriteScopeAccess path '%s' that is not registered. Nulling out.",
+				*PathDesc.Path.ToString(), *Path.ToString());
 		}
 		else
 		{
@@ -735,13 +665,13 @@ void FVersePathRegistry::FixupAddedPathInternalReferencesNoLock(const FRegistryB
 	PathDataToFixup.WriteScopeAccessPaths.Shrink();
 
 	PathDataToFixup.ConstructorScopeAccessPaths.Reset();
-	for (const FString& Path : PathDesc.ConstructorScopeAccessPaths)
+	for (const FStrongVersePath& Path : PathDesc.ConstructorScopeAccessPaths)
 	{
 		FPathHandle Handle = FindPathNoLock(Path);
 		if (Handle.IsNull())
 		{
-			UE_LOGF(LogVersePathRegistry, Warning, "Verse path '%ls' has ConstructorScopeAccess path '%ls' that is not registered. Nulling out.",
-				*PathDesc.Path, *Path);
+			UE_LOGF(LogVersePathRegistry, Warning, "Verse path '%s' has ConstructorScopeAccess path '%s' that is not registered. Nulling out.",
+				*PathDesc.Path.ToString(), *Path.ToString());
 		}
 		else
 		{
@@ -776,11 +706,11 @@ void FVersePathRegistry::FixupInternalReferencesNoLock(const uint32 IndexToFixup
 }
 
 bool FVersePathRegistry::RemoveSubtreeNoLock(const uint32 Parent, 
-	TMap<FString, TPair<FPathHandle, FPathHandle>>& PathToUpdatedHandles, TMap<FPathHandle, FString>& RemovedHandlesToPath)
+	TMap<UE::Core::FWeakVersePath, TPair<FPathHandle, FPathHandle>>& PathToUpdatedHandles, TMap<FPathHandle, UE::Core::FStrongVersePath>& RemovedHandlesToPath)
 {
 	bool bRemovePath = true;
 	FPathData& ParentData = PathDatas[Parent];
-	FString& ParentPath = ParentData.Path;
+	UE::Core::FWeakVersePath ParentPath = ParentData.Path;
 	const bool bPathIsBeingUpdated = PathToUpdatedHandles.Contains(ParentPath);
 
 	// Don't change the ref-count for modules being updated
@@ -812,16 +742,17 @@ bool FVersePathRegistry::RemoveSubtreeNoLock(const uint32 Parent,
 		return false;
 	}
 
-	PathToPathDataIndex.Remove(ParentPath);
+	// Add the ParentPath to RemovedHandlesToPath before removing from PathToPathDataIndex so any FWeakVersePath's
+	// to the parent can remain valid if PathToPathDataIndex holds the last strong reference
 	if (!bPathIsBeingUpdated)
 	{
 		const FPathHandle ParentHandle = { Parent, PathDatas[Parent].Generation };
-		const uint32 Hash = GetTypeHash(ParentHandle);
-		if (!RemovedHandlesToPath.ContainsByHash(Hash, ParentHandle))
+		if (!RemovedHandlesToPath.Contains(ParentHandle))
 		{
-			RemovedHandlesToPath.AddByHash(Hash, ParentHandle, MoveTemp(ParentPath));
+			RemovedHandlesToPath.Add(ParentHandle, UE::Core::FStrongVersePath(ParentPath));
 		}
 	}
+	PathToPathDataIndex.RemoveByHash(GetTypeHash(ParentPath), ParentPath);
 	FreeHandleNoLock(Parent);
 
 	// Take a copy as we will be mutating ParentToChildren as we recurse
@@ -841,7 +772,7 @@ bool FVersePathRegistry::RemoveSubtreeNoLock(const uint32 Parent,
 }
 
 uint32 FVersePathRegistry::AddSubtreeNoLock(const FRegistryBuilder& Builder, const FSetElementId BuilderParentId,
-	TMap<FString, TPair<FPathHandle, FPathHandle>>& PathToUpdatedHandles, TArray<FPathHandle>& AddedHandles)
+	TMap<UE::Core::FWeakVersePath, TPair<FPathHandle, FPathHandle>>& PathToUpdatedHandles, TArray<FPathHandle>& AddedHandles)
 {
 	const FRegistryBuilder::FPathDesc& SrcParentData = Builder.PathDescs.Get(BuilderParentId);
 	TPair<FPathHandle, FPathHandle>* UpdatePair = PathToUpdatedHandles.Find(SrcParentData.Path);
@@ -903,7 +834,7 @@ uint32 FVersePathRegistry::AddSubtreeNoLock(const FRegistryBuilder& Builder, con
 		// Parents are added before children, so checking the parent row covers the whole subtree
 		DestParentData.Flags = SrcParentData.Flags & ~EFlags::EpicInternalScope;
 		bool bEpicInternalScope = EpicInternalCapableRoots.Contains(SrcParentData.Path);
-		if (!bEpicInternalScope && !SrcParentData.Parent.IsEmpty())
+		if (!bEpicInternalScope && SrcParentData.Parent)
 		{
 			const FPathHandle ParentHandle = FindPathNoLock(SrcParentData.Parent);
 			bEpicInternalScope = !ParentHandle.IsNull() && EnumHasAnyFlags(PathDatas[ParentHandle.Index].Flags, EFlags::EpicInternalScope);
@@ -916,7 +847,7 @@ uint32 FVersePathRegistry::AddSubtreeNoLock(const FRegistryBuilder& Builder, con
 		// We don't know the parent handle yet but we don't want to signal this is a root path either
 		// if the current Parent is Null, so set Parent to an invalid handle (0 index but > 0 generation).
 		// In append we will determine if the parent is Null or not to determine if this is a root.
-		DestParentData.Parent = SrcParentData.Parent.IsEmpty() ? FPathHandle::Null : FPathHandle{0, 1};
+		DestParentData.Parent = !SrcParentData.Parent ? FPathHandle::Null : FPathHandle{0, 1};
 
 		PathToPathDataIndex.Add(SrcParentData.Path, DestParentIndex);
 	}
@@ -984,10 +915,15 @@ void FVersePathRegistry::CollectPackageRoots(const FRegistryBuilder& Builder, TS
 	OutPackageRoots.Shrink();
 }
 
-void FVersePathRegistry::DeclareEpicInternalCapableRoot(const FStringView RootPath)
+void FVersePathRegistry::DeclareEpicInternalCapableRoot(UE::Core::FStrongVersePath RootPath)
 {
+	if (!RootPath)
+	{
+		return;
+	}
+
 	UE::TWriteScopeLock _(Lock);
-	EpicInternalCapableRoots.Emplace(FString(RootPath));
+	EpicInternalCapableRoots.Emplace(MoveTemp(RootPath));
 }
 
 void FVersePathRegistry::Append(FRegistryBuilder& Builder, FRegistryEvents* OutEvents)
@@ -1001,14 +937,14 @@ void FVersePathRegistry::Append(FRegistryBuilder& Builder, FRegistryEvents* OutE
 	FRegistryEvents* Events = OutEvents ? OutEvents : &LocalEvents;
 
 	TArray<FPathHandle> AddedHandles;
-	TMap<FPathHandle, FString> RemovedHandlesToPath;
+	TMap<FPathHandle, UE::Core::FStrongVersePath> RemovedHandlesToPath;
 	TMap<FPathHandle, FPathHandle> UpdatedHandles;
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(FVersePathRegistry::Append);
 		Builder.BuildHierarchy();
 
 		UE::TWriteScopeLock _(Lock);
-		TMap<FString, TPair<FPathHandle, FPathHandle>> PathToUpdatedHandles;
+		TMap<UE::Core::FWeakVersePath, TPair<FPathHandle, FPathHandle>> PathToUpdatedHandles;
 		AddedHandles.Reserve(Builder.Roots.Num());
 
 		// Determine which paths are being updated (i.e. exist in the builder and the registry)
@@ -1100,7 +1036,7 @@ void FVersePathRegistry::Append(FRegistryBuilder& Builder, FRegistryEvents* OutE
 		}
 
 		UpdatedHandles.Reserve(PathToUpdatedHandles.Num());
-		for (const TPair<FString, TPair<FPathHandle, FPathHandle>>& Pair : PathToUpdatedHandles)
+		for (const TPair<UE::Core::FWeakVersePath, TPair<FPathHandle, FPathHandle>>& Pair : PathToUpdatedHandles)
 		{
 			const TPair<FPathHandle, FPathHandle>& OldToNewHandles = Pair.Value;
 			UpdatedHandles.Add(OldToNewHandles.Key, OldToNewHandles.Value);
@@ -1133,7 +1069,7 @@ void FVersePathRegistry::Append(FRegistryBuilder& Builder, FRegistryEvents* OutE
 					return;
 				}
 
-				TPair<FString, uint32>& Pair = PathToPathDataIndex.Get(Id);
+				TPair<UE::Core::FStrongVersePath, uint32>& Pair = PathToPathDataIndex.Get(Id);
 				const uint32 PathDataIndex = Pair.Value;
 				FixupInternalReferencesNoLock(PathDataIndex, UpdatedHandles);
 			}, PFFlags);
@@ -1156,7 +1092,7 @@ void FVersePathRegistry::Append(FRegistryBuilder& Builder, FRegistryEvents* OutE
 void FVersePathRegistry::ForEachPath(TFunctionRef<void(FPathHandle, const FPathData&)> Visitor) const
 {
 	UE::TReadScopeLock _(Lock);
-	for (const TPair<FString, uint32>& Pair : PathToPathDataIndex)
+	for (const TPair<UE::Core::FStrongVersePath, uint32>& Pair : PathToPathDataIndex)
 	{
 		const uint32 Index = Pair.Value;
 		const FPathData& Data = PathDatas[Index];
@@ -1166,12 +1102,12 @@ void FVersePathRegistry::ForEachPath(TFunctionRef<void(FPathHandle, const FPathD
 
 void FVersePathRegistry::Dump(const FStringView DumpPath, bool bPrintChildren, TUniquePtr<FArchive> Ar) const
 {
-	TStringBuilder<1024> Builder;
-	Builder.AppendChar(TEXT('\n'));
+	TUtf8StringBuilder<1024> Builder;
+	Builder.AppendChar('\n');
 
-	auto AppendFlags = [](TStringBuilderBase<TCHAR>& Builder, EFlags Flags) 
+	auto AppendFlags = [](TStringBuilderBase<UTF8CHAR>& Builder, EFlags Flags) 
 		{
-			Builder.Append(TEXT("Flags: "));
+			Builder.Append("Flags: ");
 			if (Flags == EFlags::None)
 			{
 				Builder.Append(LexToString(Flags));
@@ -1183,84 +1119,84 @@ void FVersePathRegistry::Dump(const FStringView DumpPath, bool bPrintChildren, T
 			{
 				if ((uint8)Flags & ToPrint)
 				{
-					Builder.Appendf(TEXT("%s|"), LexToString((EFlags)ToPrint));
+					Builder.Appendf("%ls|", LexToString((EFlags)ToPrint));
 				}
 				ToPrint <<= 1;
 			} while ((uint8)Flags >= ToPrint);
 			Builder.RemoveSuffix(1);
 		};
-	auto AppendAccess = [this](TStringBuilderBase<TCHAR>& Builder, const FPathData& PathData) 
+	auto AppendAccess = [this](TStringBuilderBase<UTF8CHAR>& Builder, const FPathData& PathData)
 		{
 			if (PathData.ReadAccess != EVerseAccessLevel::Scoped)
 			{
-				Builder.Appendf(TEXT("ReadAccess: %s"), *LexToString(PathData.ReadAccess));
+				Builder.Appendf("ReadAccess: %ls", *LexToString(PathData.ReadAccess));
 			}
 			else
 			{
-				Builder.Append(TEXT("ScopeReadAccess: ["));
+				Builder.Append("ScopeReadAccess: [");
 				for (const FPathHandle ScopeHandle : PathData.ReadScopeAccessPaths)
 				{
 					const FPathData& ScopeData = PathDatas[ScopeHandle.Index];
-					Builder.Appendf(TEXT("%s, "), *ScopeData.Path);
+					Builder.Appendf("%s, ", *ScopeData.Path.ToString());
 				}
 				Builder.RemoveSuffix(2);
-				Builder.Append(TEXT("]"));
+				Builder.Append("]");
 			}
 
 			if (PathData.IsVar())
 			{
-				Builder.Append(TEXT(", "));
+				Builder.Append(", ");
 				if (PathData.WriteAccess != EVerseAccessLevel::Scoped)
 				{
-					Builder.Appendf(TEXT("WriteAccess: %s"), *LexToString(PathData.WriteAccess));
+					Builder.Appendf("WriteAccess: %ls", *LexToString(PathData.WriteAccess));
 				}
 				else
 				{
-					Builder.Append(TEXT("ScopeWriteAccess: ["));
+					Builder.Append("ScopeWriteAccess: [");
 					for (const FPathHandle ScopeHandle : PathData.WriteScopeAccessPaths)
 					{
 						const FPathData& ScopeData = PathDatas[ScopeHandle.Index];
-						Builder.Appendf(TEXT("%s, "), *ScopeData.Path);
+						Builder.Appendf("%s, ", *ScopeData.Path.ToString());
 					}
 					Builder.RemoveSuffix(2);
-					Builder.Append(TEXT("]"));
+					Builder.Append("]");
 				}
 			}
 			else if (PathData.Kind == EPathKind::Class)
 			{
-				Builder.Append(TEXT(", "));
+				Builder.Append(", ");
 				if (PathData.ConstructorAccess != EVerseAccessLevel::Scoped)
 				{
-					Builder.Appendf(TEXT("ConstructorAccess: %s"), *LexToString(PathData.ConstructorAccess));
+					Builder.Appendf("ConstructorAccess: %ls", *LexToString(PathData.ConstructorAccess));
 				}
 				else
 				{
-					Builder.Append(TEXT("ScopeConstructorAccess: ["));
+					Builder.Append("ScopeConstructorAccess: [");
 					for (const FPathHandle ScopeHandle : PathData.ConstructorScopeAccessPaths)
 					{
 						const FPathData& ScopeData = PathDatas[ScopeHandle.Index];
-						Builder.Appendf(TEXT("%s, "), *ScopeData.Path);
+						Builder.Appendf("%s, ", *ScopeData.Path.ToString());
 					}
 					Builder.RemoveSuffix(2);
-					Builder.Append(TEXT("]"));
+					Builder.Append("]");
 				}
 			}
 		};
 
-	auto AppendPathData = [this, &AppendAccess, &AppendFlags](TStringBuilderBase<TCHAR>& Builder, const FPathData& PathData)
+	auto AppendPathData = [this, &AppendAccess, &AppendFlags](TStringBuilderBase<UTF8CHAR>& Builder, const FPathData& PathData)
 		{
-			Builder.Appendf(TEXT("%ls"), *PathData.Path);
-			Builder.Appendf(TEXT(" (Kind: %s"), LexToString(PathData.Kind));
-			Builder.Append(TEXT(", "));
+			Builder.Appendf("%s", *PathData.Path.ToString());
+			Builder.Appendf(" (Kind: %ls", LexToString(PathData.Kind));
+			Builder.Append(", ");
 			AppendFlags(Builder, PathData.Flags);
-			Builder.Append(TEXT(", "));
+			Builder.Append(", ");
 			AppendAccess(Builder, PathData);
-			Builder.Append(TEXT(")"));
+			Builder.Append(")");
 
 			if (!PathData.Parent.IsNull())
 			{
 				const FPathData& ParentData = PathDatas[PathData.Parent.Index];
-				Builder.Appendf(TEXT(" - Parent: %s"), *ParentData.Path);
+				Builder.Appendf(" - Parent: %s", *ParentData.Path.ToString());
 			}
 
 			if (PathData.Kind == EPathKind::Class || PathData.Kind == EPathKind::Interface)
@@ -1269,31 +1205,31 @@ void FVersePathRegistry::Dump(const FStringView DumpPath, bool bPrintChildren, T
 				{
 					check(PathData.Kind == EPathKind::Class);
 					const FPathData& SuperData = PathDatas[PathData.ClassSuper.Index];
-					Builder.Appendf(TEXT(" - SuperClass: %s"), *SuperData.Path);
+					Builder.Appendf(" - SuperClass: %s", *SuperData.Path.ToString());
 				}
 
 				if (PathData.Interfaces.Num())
 				{
-					Builder.Append(TEXT(" - Interfaces: ["));
+					Builder.Append(" - Interfaces: [");
 					for (FPathHandle InterfaceHandle : PathData.Interfaces)
 					{
 						const FPathData& InterfaceData = PathDatas[InterfaceHandle.Index];
-						check(!InterfaceData.Path.IsEmpty());
-						Builder.Appendf(TEXT("%s, "), *InterfaceData.Path);
+						check(InterfaceData.Path.IsValidHandle());
+						Builder.Appendf("%s, ", *InterfaceData.Path.ToString());
 					}
 					Builder.RemoveSuffix(2);
-					Builder.Append(TEXT("]"));
+					Builder.Append("]");
 				}
 			}
 
-			Builder.Append(TEXT("\n"));
+			Builder.Append("\n");
 		};
 
-	auto DumpChildren = [this, &AppendPathData](TStringBuilderBase<TCHAR>& Builder, uint32 Root, int32 Indent, auto&& DumpChildren) -> void
+	auto DumpChildren = [this, &AppendPathData](TStringBuilderBase<UTF8CHAR>& Builder, uint32 Root, int32 Indent, auto&& DumpChildren) -> void
 		{
 			for (int32 i = 0; i < Indent; ++i)
 			{
-				Builder.AppendChar(TEXT('\t'));
+				Builder.AppendChar('\t');
 			}
 			const FPathData& PathData = PathDatas[Root];
 			AppendPathData(Builder, PathData);
@@ -1308,7 +1244,7 @@ void FVersePathRegistry::Dump(const FStringView DumpPath, bool bPrintChildren, T
 				}
 				SortedChildren.Sort([this](const int32& Lhs, const int32& Rhs)
 					{
-						return PathDatas[Lhs].Path < PathDatas[Rhs].Path;
+						return PathDatas[Lhs].Path.ToString() < PathDatas[Rhs].Path.ToString();
 					});
 
 
@@ -1333,7 +1269,7 @@ void FVersePathRegistry::Dump(const FStringView DumpPath, bool bPrintChildren, T
 		}
 		SortedRoots.Sort([this](const int32& Lhs, const int32& Rhs)
 			{
-				return PathDatas[Lhs].Path < PathDatas[Rhs].Path;
+				return PathDatas[Lhs].Path.ToString() < PathDatas[Rhs].Path.ToString();
 			});
 
 		for (uint32 Root : SortedRoots)
@@ -1341,12 +1277,12 @@ void FVersePathRegistry::Dump(const FStringView DumpPath, bool bPrintChildren, T
 			DumpChildren(Builder, Root, 0, DumpChildren);
 		}
 	}
-	else 
+	else if (UE::Core::FStrongVersePath StrongDumpPath = UE::Core::FStrongVersePath(DumpPath))
 	{
-		FPathHandle PathHandle = FindPathNoLock(DumpPath);
+		FPathHandle PathHandle = FindPathNoLock(StrongDumpPath);
 		if (PathHandle.IsNull())
 		{
-			UE_LOGFMT(LogVersePathRegistry, Error, "Path '{DumpPath}' is not in the registry.", DumpPath);
+			UE_LOGFMT(LogVersePathRegistry, Error, "Path '{StrongDumpPath}' is not in the registry.", DumpPath);
 		}
 		else if (bPrintChildren)
 		{
@@ -1358,14 +1294,18 @@ void FVersePathRegistry::Dump(const FStringView DumpPath, bool bPrintChildren, T
 			AppendPathData(Builder, PathData);
 		}
 	}
+	else
+	{
+		UE_LOGFMT(LogVersePathRegistry, Error, "Path '{DumpPath}' is not a valid verse path. Aborting dump request.", DumpPath);
+	}
 
 	if (Ar)
 	{
-		Ar->Logf(TEXT("%s"), Builder.ToString());
+		Ar->Logf(TEXT("%hs"), Builder.ToString());
 	}
 	else
 	{
-		UE_LOGF(LogVersePathRegistry, Display, "\n\n%ls", Builder.ToString());
+		UE_LOGF(LogVersePathRegistry, Display, "\n\n%s", Builder.ToString());
 	}
 }
 
@@ -1412,12 +1352,10 @@ FRegistryBuilder::FRegistryBuilder(const FStringView InPackageName)
 
 bool FRegistryBuilder::ValidatePath(const FPathDesc& PathDesc)
 {
-	constexpr auto VerifyPath = [](const FString& Path)
+	using namespace UE::Core;
+	constexpr auto VerifyPath = [](const FWeakVersePath Path)
 		{
-			if (Path.IsEmpty() || 
-				// We allow decorated names starting with '(' for functions until 
-				// Verse has a proper fix for identifying overloaded functions
-				(Path[0] != TEXT('/') && Path[0] != TEXT('(')))
+			if (!Path)
 			{
 				return false;
 			}
@@ -1426,16 +1364,16 @@ bool FRegistryBuilder::ValidatePath(const FPathDesc& PathDesc)
 
 	if (!VerifyPath(PathDesc.Path))
 	{
-		UE_LOGF(LogVersePathRegistry, Warning, "Failed to register invalid Verse path '%ls'", *PathDesc.Path);
+		UE_LOGF(LogVersePathRegistry, Warning, "Failed to register invalid Verse path '%s'", *PathDesc.Path.ToString());
 		return false;
 	}
 
-	if (!PathDesc.Parent.IsEmpty())
+	if (PathDesc.Parent)
 	{
 		if (!VerifyPath(PathDesc.Parent))
 		{
 			UE_LOGF(LogVersePathRegistry, Warning,
-				"Failed to register Verse path '%ls' with invalid Parent Verse path '%ls'", *PathDesc.Path, *PathDesc.Parent);
+				"Failed to register Verse path '%s' with invalid Parent Verse path '%s'", *PathDesc.Path.ToString(), *PathDesc.Parent.ToString());
 			return false;
 		}
 	}
@@ -1443,24 +1381,24 @@ bool FRegistryBuilder::ValidatePath(const FPathDesc& PathDesc)
 	if (PathDesc.Kind == EPathKind::Unknown || ((uint8)PathDesc.Kind >= (uint8)EPathKind::Count))
 	{
 		UE_LOGF(LogVersePathRegistry, Warning,
-			"Failed to register Verse Path '%ls' with invalid EPathKind '%ls'", *PathDesc.Path, LexToString(PathDesc.Kind));
+			"Failed to register Verse Path '%s' with invalid EPathKind '%ls'", *PathDesc.Path.ToString(), LexToString(PathDesc.Kind));
 		return false;
 	}
 
-	if (!PathDesc.ClassSuper.IsEmpty())
+	if (PathDesc.ClassSuper)
 	{
 		if (PathDesc.Kind != EPathKind::Class)
 		{
 			UE_LOGF(LogVersePathRegistry, Warning,
-				"Failed to register Verse path '%ls' as EPathKind '%ls' with ClassSuper '%ls'. Only EPathKind::Class may have a ClassSuper",
-				*PathDesc.Path, LexToString(PathDesc.Kind), *PathDesc.ClassSuper);
+				"Failed to register Verse path '%s' as EPathKind '%ls' with ClassSuper '%s'. Only EPathKind::Class may have a ClassSuper",
+				*PathDesc.Path.ToString(), LexToString(PathDesc.Kind), *PathDesc.ClassSuper.ToString());
 			return false;
 		}
 
 		if (!VerifyPath(PathDesc.ClassSuper))
 		{
 			UE_LOGF(LogVersePathRegistry, Warning,
-				"Failed to register Verse path '%ls' with invalid ClassSuper Verse path '%ls'", *PathDesc.Path, *PathDesc.ClassSuper);
+				"Failed to register Verse path '%s' with invalid ClassSuper Verse path '%s'", *PathDesc.Path.ToString(), *PathDesc.ClassSuper.ToString());
 			return false;
 		}
 	}
@@ -1470,28 +1408,28 @@ bool FRegistryBuilder::ValidatePath(const FPathDesc& PathDesc)
 		if (PathDesc.Kind != EPathKind::Class && PathDesc.Kind != EPathKind::Interface)
 		{
 			UE_LOGF(LogVersePathRegistry, Warning,
-				"Failed to register Verse path '%ls'. This path has Interfaces defined and thus must be a Class or Interface but is EPathKind '%ls'",
-				*PathDesc.Path, LexToString(PathDesc.Kind));
+				"Failed to register Verse path '%s'. This path has Interfaces defined and thus must be a Class or Interface but is EPathKind '%ls'",
+				*PathDesc.Path.ToString(), LexToString(PathDesc.Kind));
 			return false;
 		}
 
-		for (const FString& InterfacePath : PathDesc.Interfaces)
+		for (const FStrongVersePath& InterfacePath : PathDesc.Interfaces)
 		{
 			if (!VerifyPath(InterfacePath))
 			{
 				UE_LOGF(LogVersePathRegistry, Warning,
-					"Failed to register Verse path '%ls' with invalid Interface Verse path '%ls'", *PathDesc.Path, *InterfacePath);
+					"Failed to register Verse path '%s' with invalid Interface Verse path '%s'", *PathDesc.Path.ToString(), *InterfacePath.ToString());
 				return false;
 			}
 		}
 	}
 
-	for (const FString& ScopeAccessPath : PathDesc.ReadScopeAccessPaths)
+	for (const FStrongVersePath& ScopeAccessPath : PathDesc.ReadScopeAccessPaths)
 	{
 		if (!VerifyPath(ScopeAccessPath))
 		{
 			UE_LOGF(LogVersePathRegistry, Warning,
-				"Failed to register Verse path '%ls' with invalid ReadScopeAccess Verse path '%ls'", *PathDesc.Path, *ScopeAccessPath);
+				"Failed to register Verse path '%s' with invalid ReadScopeAccess Verse path '%s'", *PathDesc.Path.ToString(), *ScopeAccessPath.ToString());
 			return false;
 		}
 
@@ -1501,8 +1439,8 @@ bool FRegistryBuilder::ValidatePath(const FPathDesc& PathDesc)
 			if (ScopeAccessDesc->Kind != EPathKind::Module)
 			{
 				UE_LOGF(LogVersePathRegistry, Warning,
-					"Failed to register Verse path '%ls'. ReadScopeAccess Verse path '%ls' should be a Module but is instead a %ls ",
-					*PathDesc.Path, *ScopeAccessPath, LexToString(ScopeAccessDesc->Kind));
+					"Failed to register Verse path '%s'. ReadScopeAccess Verse path '%s' should be a Module but is instead a %ls ",
+					*PathDesc.Path.ToString(), *ScopeAccessPath.ToString(), LexToString(ScopeAccessDesc->Kind));
 				return false;
 			}
 		}
@@ -1512,17 +1450,17 @@ bool FRegistryBuilder::ValidatePath(const FPathDesc& PathDesc)
 		if (PathDesc.Kind != EPathKind::Data || !EnumHasAnyFlags(PathDesc.Flags, EFlags::Var))
 		{
 			UE_LOGF(LogVersePathRegistry, Warning,
-				"Failed to register Verse path '%ls'. Paths with WriteScopeAccessPaths must be EPathKind Data and be flagged as Var. EPathKind=%ls, Flags=%02x",
-				*PathDesc.Path, LexToString(PathDesc.Kind), (uint8)PathDesc.Flags);
+				"Failed to register Verse path '%s'. Paths with WriteScopeAccessPaths must be EPathKind Data and be flagged as Var. EPathKind=%ls, Flags=%02x",
+				*PathDesc.Path.ToString(), LexToString(PathDesc.Kind), (uint8)PathDesc.Flags);
 			return false;
 		}
 
-		for (const FString& ScopeAccessPath : PathDesc.WriteScopeAccessPaths)
+		for (const FStrongVersePath& ScopeAccessPath : PathDesc.WriteScopeAccessPaths)
 		{
 			if (!VerifyPath(ScopeAccessPath))
 			{
 				UE_LOGF(LogVersePathRegistry, Warning,
-					"Failed to register Verse path '%ls' with invalid WriteScopeAccess Verse path '%ls'", *PathDesc.Path, *ScopeAccessPath);
+					"Failed to register Verse path '%s' with invalid WriteScopeAccess Verse path '%s'", *PathDesc.Path.ToString(), *ScopeAccessPath.ToString());
 				return false;
 			}
 
@@ -1532,8 +1470,8 @@ bool FRegistryBuilder::ValidatePath(const FPathDesc& PathDesc)
 				if (ScopeAccessDesc->Kind != EPathKind::Module)
 				{
 					UE_LOGF(LogVersePathRegistry, Warning,
-						"Failed to register Verse path '%ls'. WriteScopeAccess Verse path '%ls' should be a Module but is instead a %ls ",
-						*PathDesc.Path, *ScopeAccessPath, LexToString(ScopeAccessDesc->Kind));
+						"Failed to register Verse path '%s'. WriteScopeAccess Verse path '%s' should be a Module but is instead a %ls",
+						*PathDesc.Path.ToString(), *ScopeAccessPath.ToString(), LexToString(ScopeAccessDesc->Kind));
 					return false;
 				}
 			}
@@ -1545,17 +1483,17 @@ bool FRegistryBuilder::ValidatePath(const FPathDesc& PathDesc)
 		if (PathDesc.Kind != EPathKind::Function && PathDesc.Kind != EPathKind::Class)
 		{
 			UE_LOGF(LogVersePathRegistry, Warning,
-				"Failed to register Verse path '%ls'. Paths with ConstructorScopeAccessPaths must be either Class or Function but is EPathKind '%ls'",
-				*PathDesc.Path, LexToString(PathDesc.Kind));
+				"Failed to register Verse path '%s'. Paths with ConstructorScopeAccessPaths must be either Class or Function but is EPathKind '%ls'",
+				*PathDesc.Path.ToString(), LexToString(PathDesc.Kind));
 			return false;
 		}
 
-		for (const FString& ScopeAccessPath : PathDesc.ConstructorScopeAccessPaths)
+		for (const FStrongVersePath& ScopeAccessPath : PathDesc.ConstructorScopeAccessPaths)
 		{
 			if (!VerifyPath(ScopeAccessPath))
 			{
 				UE_LOGF(LogVersePathRegistry, Warning,
-					"Failed to register Verse path '%ls' with invalid ConstructorScopeAccess Verse path '%ls'", *PathDesc.Path, *ScopeAccessPath);
+					"Failed to register Verse path '%s' with invalid ConstructorScopeAccess Verse path '%s'", *PathDesc.Path.ToString(), *ScopeAccessPath.ToString());
 				return false;
 			}
 
@@ -1565,8 +1503,8 @@ bool FRegistryBuilder::ValidatePath(const FPathDesc& PathDesc)
 				if (ScopeAccessDesc->Kind != EPathKind::Module)
 				{
 					UE_LOGF(LogVersePathRegistry, Warning,
-						"Failed to register Verse path '%ls'. ConstructorScopeAccess Verse path '%ls' should be a Module but is instead a %ls ",
-						*PathDesc.Path, *ScopeAccessPath, LexToString(ScopeAccessDesc->Kind));
+						"Failed to register Verse path '%s'. ConstructorScopeAccess Verse path '%s' should be a Module but is instead a %ls ",
+						*PathDesc.Path.ToString(), *ScopeAccessPath.ToString(), LexToString(ScopeAccessDesc->Kind));
 					return false;
 				}
 			}

@@ -49,7 +49,7 @@ struct FWeakVersePath
 	 * @return An empty string if the path handle is invalid or stale; otherwise, the string representation of the path.
 	 */
 	[[nodiscard]]
-	FUtf8String ToString() const;
+	CORE_API FUtf8String ToString() const;
 
 	/**
 	 * Appends the string representation of the path to the provided Builder.
@@ -58,7 +58,7 @@ struct FWeakVersePath
 	 * @param Builder: The StringBuilder to which the string representation of the path is appended
 	 * @return Builder, the reference to the StringBuilder that was passed in
 	 */
-	FUtf8StringBuilderBase& ToString(FUtf8StringBuilderBase& Builder) const;
+	CORE_API FUtf8StringBuilderBase& ToString(FUtf8StringBuilderBase& Builder) const;
 
 	/**
 	 * Returns a handle to the parent ("up one level") of the path.
@@ -71,7 +71,7 @@ struct FWeakVersePath
 	 *   "/"              -> <invalid handle>
 	 */
 	[[nodiscard]]
-	FWeakVersePath GetParent() const;
+	CORE_API FWeakVersePath GetParent() const;
 
 	/**
 	 * Returns a handle to the terminal path element's nested (referenced) path if applicable.
@@ -82,7 +82,7 @@ struct FWeakVersePath
 	 *   "/example.com/B"                -> <invalid handle>
 	 */
 	[[nodiscard]]
-	FWeakVersePath GetNested() const;
+	CORE_API FWeakVersePath GetNested() const;
 
 	/**
 	 * Returns the identifier for the last element of the path.
@@ -95,7 +95,7 @@ struct FWeakVersePath
 	 *   "/"                             -> ""
 	 */
 	[[nodiscard]]
-	FUtf8StringView GetElementID() const;
+	CORE_API FUtf8StringView GetElementID() const;
 
 	static constexpr uint32 InvalidIndex = ~uint32(0);
 	uint32 Index;
@@ -122,7 +122,7 @@ public:
 	 * 
 	 * @param Weak: A weak handle to a path
 	 */
-	explicit FStrongVersePath(FWeakVersePath Weak);
+	CORE_API explicit FStrongVersePath(FWeakVersePath Weak);
 
 	/**
 	 * Constructs a handle referencing indicated path.
@@ -130,7 +130,7 @@ public:
 	 * 
 	 * @param Path: A UTF-8 string representation of a Verse path
 	 */
-	explicit FStrongVersePath(FUtf8StringView Path);
+	CORE_API explicit FStrongVersePath(FUtf8StringView Path);
 
 	/**
 	 * Converts Path to UTF-8, then delegates to the FUtf8StringView constructor.
@@ -138,37 +138,19 @@ public:
 	 * @param Path: A wide character string representation of a Verse path
 	 * @see FStrongVersePath(FUtf8StringView)
 	 */
-	explicit FStrongVersePath(FWideStringView Path);
-
-	/**
-	 * Constructs a handle referencing a direct child path of Parent, with the indicated terminal nested (referenced) path (if
-	 * any) and identifier.
-	 * Constructs an invalid handle if Parent is an invalid handle, or if Parent or Nested is stale, or if TerminalElement is not a valid identifier,
-	 * or if Parent is GlobalVersePathRootHandle and Nested is a valid handle, or if Nested is GlobalVersePathRootHandle.
-	 * 
-	 * Examples:
-	 *   FStrongVersePath(GlobalVersePathRootHandle, InvalidVersePathHandle, u8"verse.org") -> "/verse.org"
-	 *   FStrongVersePath(FStrongVersePath(u8"/example.com"), FStrongVersePath(u8"/verse.org/A"), u8"B") -> "/example.com/(/verse.org/A:)B"
-	 * 
-	 * @param Parent: A handle to the direct parent of the constructed path.
-	 *   Parent may not be an invalid handle; use GlobalVersePathRootHandle as the parent to construct top-level paths, e.g., "/verse.org".
-	 * @param Nested: A handle to the nested (referenced) path, if any.
-	 *   Nested may be an invalid handle, in which case the resulting path will have no terminal nested (referenced) path.
-	 * @param TerminalElement: A string representation of the terminal element identifier.
-	 */
-	explicit FStrongVersePath(FWeakVersePath Parent, FWeakVersePath Nested, FUtf8StringView TerminalElement);
+	CORE_API explicit FStrongVersePath(FWideStringView Path);
 
 	/**
 	 * Constructs a strong path handle by acquiring an additional reference to the path referenced by Other.
 	 * Constructs an invalid handle if Other is invalid.
 	 */
-	FStrongVersePath(const FStrongVersePath& Other);
+	CORE_API FStrongVersePath(const FStrongVersePath& Other);
 
 	/**
 	 * Constructs a strong path handle by assuming control of the reference belonging to Other, if any. Other becomes an invalid handle.
 	 * Constructs an invalid handle if Other is invalid.
 	 */
-	FStrongVersePath(FStrongVersePath&& Other)
+	FStrongVersePath(FStrongVersePath&& Other) noexcept
 		: Handle(Other.Release())
 	{
 	}
@@ -184,13 +166,13 @@ public:
 	/**
 	 * Acquires an additional reference to the path referenced by Other, if any, and releases the previously held reference, if any.
 	 */
-	FStrongVersePath& operator =(const FStrongVersePath& Other);
+	CORE_API FStrongVersePath& operator =(const FStrongVersePath& Other);
 
 	/**
 	 * Assumes control of the reference belonging to Other, if any, and releases the previously held reference, if any.
 	 * Other becomes an invalid handle.
 	 */
-	FStrongVersePath& operator =(FStrongVersePath&& Other)
+	FStrongVersePath& operator =(FStrongVersePath&& Other) noexcept
 	{
 		Reset(Other.Release());
 		return *this;
@@ -329,7 +311,7 @@ private:
 		return Tmp;
 	}
 
-	void Reset(FWeakVersePath H);
+	CORE_API void Reset(FWeakVersePath H);
 
 	FWeakVersePath Handle = InvalidVersePathHandle;
 };

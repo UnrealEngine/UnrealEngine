@@ -8,6 +8,7 @@
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "HAL/IConsoleManager.h"
 #include "IVerseAccessSpecifierProvider.h"
+#include "Misc/VersePath.h"
 #include "Verse/VersePathRegistry.h"
 #include "VersePathRowUtils.h"
 #include "VerseVM/VVMVerseAccessSpecifier.h"
@@ -83,7 +84,7 @@ RowHandle UTedsVersePathRegistryFactory::FWriterImpl::CreateOrGetRow(
 	const FPathData& PathData,
 	FPathHandle Handle)
 {
-	const FString VersePath = NormalizeVersePath(PathData.Path);
+	const FString VersePath(PathData.Path.ToString());
 	RowHandle Row = Storage.LookupMappedRow(VersePathMappingDomain, FMapKeyView(VersePath));
 	if (Row == InvalidRowHandle)
 	{
@@ -91,8 +92,8 @@ RowHandle UTedsVersePathRegistryFactory::FWriterImpl::CreateOrGetRow(
 		if (GTedsVprLogPathInterning != 0)
 		{
 			UE_LOG(LogTedsVersePathSync, Log,
-				TEXT("Intern[CreateOrGetRow]: path='%s' raw='%s' len=%d kind=%d"),
-				*VersePath, *PathData.Path, VersePath.Len(), static_cast<int32>(PathData.Kind));
+				TEXT("Intern[CreateOrGetRow]: path='%s' raw='%hs' len=%d kind=%d"),
+				*VersePath, *PathData.Path.ToString(), VersePath.Len(), static_cast<int32>(PathData.Kind));
 		}
 		Storage.MapRow(VersePathMappingDomain, FMapKey(VersePath), Row);
 	}
@@ -150,7 +151,7 @@ void UTedsVersePathRegistryFactory::FWriterImpl::PopulateRowColumns(
 {
 	if (FVersePathNameSegmentColumn* Col = Storage.GetColumn<FVersePathNameSegmentColumn>(Row))
 	{
-		Col->NameSegment = FName(VersePathRowUtils::GetVersePathLastSegment(PathData.Path));
+		Col->NameSegment = FName(PathData.Path.GetElementID());
 	}
 
 	if (FVersePathRegistryHandleColumn* Col = Storage.GetColumn<FVersePathRegistryHandleColumn>(Row))
@@ -198,7 +199,7 @@ void UTedsVersePathRegistryFactory::FWriterImpl::RebuildRelations(
 		FPathData ParentData;
 		if (FVersePathRegistry::Get().TryGetPathData(PathData.ClassSuper, ParentData))
 		{
-			const RowHandle ParentRow = Storage.LookupMappedRow(VersePathMappingDomain, FMapKeyView(NormalizeVersePath(ParentData.Path)));
+			const RowHandle ParentRow = Storage.LookupMappedRow(VersePathMappingDomain, FMapKeyView(FString(ParentData.Path.ToString())));
 			if (ParentRow != InvalidRowHandle)
 			{
 				VersePathRowUtils::DestroyThenCreateExclusiveRelation(Storage, VersePathSubClassRelation, Row, ParentRow);
@@ -224,7 +225,7 @@ void UTedsVersePathRegistryFactory::FWriterImpl::RebuildRelations(
 			{
 				continue;
 			}
-			const RowHandle GranteeRow = Storage.LookupMappedRow(VersePathMappingDomain, FMapKeyView(NormalizeVersePath(GranteeData.Path)));
+			const RowHandle GranteeRow = Storage.LookupMappedRow(VersePathMappingDomain, FMapKeyView(FString(GranteeData.Path.ToString())));
 			if (GranteeRow == InvalidRowHandle)
 			{
 				continue;
@@ -247,7 +248,7 @@ void UTedsVersePathRegistryFactory::FWriterImpl::RebuildRelations(
 			{
 				continue;
 			}
-			const RowHandle GranteeRow = Storage.LookupMappedRow(VersePathMappingDomain, FMapKeyView(NormalizeVersePath(GranteeData.Path)));
+			const RowHandle GranteeRow = Storage.LookupMappedRow(VersePathMappingDomain, FMapKeyView(FString(GranteeData.Path.ToString())));
 			if (GranteeRow == InvalidRowHandle)
 			{
 				continue;
@@ -272,7 +273,7 @@ void UTedsVersePathRegistryFactory::FWriterImpl::RebuildRelations(
 			{
 				continue;
 			}
-			const RowHandle GranteeRow = Storage.LookupMappedRow(VersePathMappingDomain, FMapKeyView(NormalizeVersePath(GranteeData.Path)));
+			const RowHandle GranteeRow = Storage.LookupMappedRow(VersePathMappingDomain, FMapKeyView(FString(GranteeData.Path.ToString())));
 			if (GranteeRow == InvalidRowHandle)
 			{
 				continue;
@@ -301,7 +302,7 @@ void UTedsVersePathRegistryFactory::FWriterImpl::EnsureVersePathChildOfRelations
 		}
 
 		// Normalize before slicing so every ancestor stub inherits the canonical key form.
-		const FString LeafPath = NormalizeVersePath(Pair.Value.Path);
+		const FString LeafPath(Pair.Value.Path.ToString());
 		VersePathRowUtils::EnsureAncestorChain(
 			Storage, VersePathDomainTable, VersePathChildOfRelation, LeafPath, LeafRow);
 	}
@@ -336,12 +337,12 @@ void UTedsVersePathRegistryFactory::FWriterImpl::PerformInitialSync(ICoreProvide
 			// Kind tag is provided by the per-kind table's schema; AddRow stamps it.
 			const TableHandle TargetTable = TableForKind(PathData.Kind);
 			const RowHandle Row = Storage.AddRow(TargetTable);
-			const FString NormalizedPath = NormalizeVersePath(PathData.Path);
+			const FString NormalizedPath(PathData.Path.ToString());
 			if (GTedsVprLogPathInterning != 0)
 			{
 				UE_LOG(LogTedsVersePathSync, Log,
-					TEXT("Intern[InitialSync]: path='%s' raw='%s' len=%d kind=%d"),
-					*NormalizedPath, *PathData.Path, NormalizedPath.Len(), static_cast<int32>(PathData.Kind));
+					TEXT("Intern[InitialSync]: path='%s' raw='%hs' len=%d kind=%d"),
+					*NormalizedPath, *PathData.Path.ToString(), NormalizedPath.Len(), static_cast<int32>(PathData.Kind));
 			}
 			Storage.MapRow(VersePathMappingDomain, FMapKey(NormalizedPath), Row);
 
@@ -406,8 +407,8 @@ void UTedsVersePathRegistryFactory::FWriterImpl::OnVprAppended(
 			if (VPR.TryGetPathData(Handle, PathData))
 			{
 				UE_LOG(LogTedsVersePathSync, Log,
-					TEXT("  Added: path='%s' len=%d kind=%d"),
-					*PathData.Path, PathData.Path.Len(), static_cast<int32>(PathData.Kind));
+					TEXT("  Added: path='%hs' kind=%d"),
+					*PathData.Path.ToString(), static_cast<int32>(PathData.Kind));
 			}
 		}
 		for (const TPair<FPathHandle, FPathHandle>& Pair : Events.UpdatedPaths)
@@ -416,15 +417,15 @@ void UTedsVersePathRegistryFactory::FWriterImpl::OnVprAppended(
 			if (VPR.TryGetPathData(Pair.Value, PathData))
 			{
 				UE_LOG(LogTedsVersePathSync, Log,
-					TEXT("  Updated: path='%s' len=%d kind=%d"),
-					*PathData.Path, PathData.Path.Len(), static_cast<int32>(PathData.Kind));
+					TEXT("  Updated: path='%hs' kind=%d"),
+					*PathData.Path.ToString(), static_cast<int32>(PathData.Kind));
 			}
 		}
-		for (const TPair<FPathHandle, FString>& RemovedPair : Events.RemovedPaths)
+		for (const TPair<FPathHandle, UE::Core::FStrongVersePath>& RemovedPair : Events.RemovedPaths)
 		{
 			UE_LOG(LogTedsVersePathSync, Log,
-				TEXT("  Removed: path='%s' len=%d"),
-				*RemovedPair.Value, RemovedPair.Value.Len());
+				TEXT("  Removed: path='%hs'"),
+				*RemovedPair.Value.ToString());
 		}
 	}
 
@@ -434,7 +435,7 @@ void UTedsVersePathRegistryFactory::FWriterImpl::OnVprAppended(
 		FPathData PathData;
 		if (VPR.TryGetPathData(Handle, PathData))
 		{
-			SurvivingPaths.Add(NormalizeVersePath(PathData.Path));
+			SurvivingPaths.Add(FString(PathData.Path.ToString()));
 		}
 	}
 	for (const TPair<FPathHandle, FPathHandle>& Pair : Events.UpdatedPaths)
@@ -442,13 +443,13 @@ void UTedsVersePathRegistryFactory::FWriterImpl::OnVprAppended(
 		FPathData PD;
 		if (VPR.TryGetPathData(Pair.Value, PD))
 		{
-			SurvivingPaths.Add(NormalizeVersePath(PD.Path));
+			SurvivingPaths.Add(FString(PD.Path.ToString()));
 		}
 	}
 
-	for (const TPair<FPathHandle, FString>& RemovedPair : Events.RemovedPaths)
+	for (const TPair<FPathHandle, UE::Core::FStrongVersePath>& RemovedPair : Events.RemovedPaths)
 	{
-		const FString Path = NormalizeVersePath(RemovedPair.Value);
+		const FString Path = NormalizeVersePath(FString(RemovedPair.Value.ToString()));
 		if (SurvivingPaths.Contains(Path))
 		{
 			continue;
