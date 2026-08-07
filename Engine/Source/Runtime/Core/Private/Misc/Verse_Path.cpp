@@ -928,6 +928,29 @@ public:
 	}
 
 	[[nodiscard]]
+	FWeakVersePath AddRef(FWeakVersePath Parent, FWeakVersePath Nested, FUtf8StringView TerminalElement)
+	{
+		if (ValidatePathComponents(Parent, Nested, TerminalElement))
+		{
+			FWriteScopeLock WriteLock(Lock);
+			if (const FPathRecord* ParentRecord = GetRecord(Parent);
+				ParentRecord && (!Nested || GetRecord(Nested)))
+			{
+				FUtf8StringView ElementID = TerminalElement;
+				TUtf8StringBuilder<128> Canonicalized;
+				if (!ParentRecord->Parent)
+				{
+					ElementID = ToLower(Canonicalized, TerminalElement).ToView();
+				}
+				FPathRecord& Record = FindOrAddRecord(Parent, Nested, ElementID);
+				IncrChecked(Record.RefCount);
+				return Record.Handle;
+			}
+		}
+		return InvalidVersePathHandle;
+	}
+
+	[[nodiscard]]
 	FWeakVersePath AddRef(FWeakVersePath Handle)
 	{
 		if (Handle)
@@ -1542,6 +1565,11 @@ FStrongVersePath::FStrongVersePath(FUtf8StringView Path)
 
 FStrongVersePath::FStrongVersePath(FWideStringView Path)
 	: FStrongVersePath(ConvertToUTF8(Path).ToView())
+{
+}
+
+FStrongVersePath::FStrongVersePath(FWeakVersePath Parent, FWeakVersePath Nested, FUtf8StringView TerminalElement)
+	: Handle(GetGlobalVersePathTable().AddRef(Parent, Nested, TerminalElement))
 {
 }
 

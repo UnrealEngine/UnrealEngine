@@ -141,6 +141,26 @@ public:
 	CORE_API explicit FStrongVersePath(FWideStringView Path);
 
 	/**
+	 * Constructs a handle referencing a direct child path of Parent, with the indicated terminal nested (referenced) path (if
+	 * any) and identifier.
+	 * Constructs an invalid handle if Parent is an invalid handle, or if Parent or Nested is stale, or if TerminalElement is not a valid identifier,
+	 * or if Parent is GlobalVersePathRootHandle and Nested is a valid handle, or if Nested is GlobalVersePathRootHandle.
+	 *
+	 * Examples:
+	 *   FStrongVersePath(GlobalVersePathRootHandle, InvalidVersePathHandle, u8"verse.org") -> "/verse.org"
+	 *   FStrongVersePath(FStrongVersePath(u8"/example.com"), FStrongVersePath(u8"/verse.org/A"), u8"B") -> "/example.com/(/verse.org/A:)B"
+	 *
+	 * @param Parent: A handle to the direct parent of the constructed path.
+	 *   Parent may not be an invalid handle; use GlobalVersePathRootHandle as the parent to construct top-level paths, e.g., "/verse.org".
+	 * @param Nested: A handle to the nested (referenced) path, if any.
+	 *   Nested may be an invalid handle, in which case the resulting path will have no terminal nested (referenced) path.
+	 * @param TerminalElement: A string representation of the terminal element identifier.
+	 * 
+	 * Note, intentionally not exported
+	 */
+	explicit FStrongVersePath(FWeakVersePath Parent, FWeakVersePath Nested, FUtf8StringView TerminalElement);
+
+	/**
 	 * Constructs a strong path handle by acquiring an additional reference to the path referenced by Other.
 	 * Constructs an invalid handle if Other is invalid.
 	 */
