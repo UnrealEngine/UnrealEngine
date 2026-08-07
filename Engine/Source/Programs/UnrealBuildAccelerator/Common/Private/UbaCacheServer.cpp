@@ -384,6 +384,7 @@ namespace uba
 					if (bucket.Load(m_logger, reader, bucketVersion, stats))
 						if (!validateBuckets || bucket.Validate(m_logger, m_server))
 						{
+							bucket.lastCompactedCasKeyTableSize = bucket.m_casKeyTable.GetSize(); // saved buckets were compacted in the same exclusive pass
 							RebuildBucketCasRefs(bucket);
 							return;
 						}
@@ -1011,7 +1012,15 @@ namespace uba
 		++m_bucketsInMaintenance;
 		auto runningGuard = MakeGuard([&]() { bucket.isRunningMaintenance = false; --m_bucketsInMaintenance; });
 
-		bool exclusive = false;
+		// Claim the bucket exclusively up front when it is idle - this is the zero-clients-compact guarantee.
+		// Deciding only at the end of the delete pass loses the race against reconnecting clients every time on
+		// a hot bucket, and compaction never runs. Clients arriving during the run wait in RegisterBucketUse
+		bool exclusive = bucket.activeUseLock.TryEnter();
+		if (exclusive && bucket.activeUseCount != 0)
+		{
+			bucket.activeUseLock.Leave();
+			exclusive = false;
+		}
 		auto exclusiveGuard = MakeGuard([&]() { if (exclusive) bucket.activeUseLock.Leave(); });
 
 		u64 startTime = GetTime();
@@ -1136,10 +1145,15 @@ namespace uba
 					entryLists.push_back({kv.first, &kv.second});
 			}
 
-			// Tighten expiration when caskey table is overflowing so this pass frees table space (recomputed each iteration from updated oldestUsedTime)
+			// Tighten expiration when the caskey table is overflowing with LIVE data so this pass frees table space
+			// (recomputed each iteration from updated oldestUsedTime). Two gates keep entries safe:
+			// - lastCompactedCasKeyTableSize, not raw size: raw counts dead offsets that compaction alone removes,
+			//   and sacrificing entries for those turned a hot bucket into a 3d->4s expiration death ratchet
+			// - exclusive: without compaction following in the same run the table cannot shrink, so tightening
+			//   would delete entries and buy nothing
 			u64 bucketExpirationTimeSeconds = m_expirationTimeSeconds;
 			u64 lastUseTimeLimit = 0; // Relative to creation of cache database
-			if (m_bucketCasTableMaxSize && bucket.oldestUsedTime && bucket.m_casKeyTable.GetSize() >= m_bucketCasTableMaxSize)
+			if (exclusive && m_bucketCasTableMaxSize && bucket.oldestUsedTime && bucket.lastCompactedCasKeyTableSize >= m_bucketCasTableMaxSize)
 			{
 				u64 longestUnusedSeconds = GetFileTimeAsSeconds(now - m_creationTime - bucket.oldestUsedTime);
 				bucketExpirationTimeSeconds = Min(longestUnusedSeconds, bucketExpirationTimeSeconds);
@@ -1516,6 +1530,7 @@ namespace uba
 					});
 					casKeyTable.Swap(newCasKeyTable);
 				}
+				bucket.lastCompactedCasKeyTableSize = bucket.m_casKeyTable.GetSize();
 				m_logger.Detail(TC("    Bucket %u Recreated caskey table. %s -> %s (%s)"), bucket.index, BytesToText(oldSize).str, BytesToText(bucket.m_casKeyTable.GetSize()).str, TimeToText(GetTime() - recreateCasKeyTableStart).str);
 
 				if (oldToNewCasKeyOffset.Size() > 0)
