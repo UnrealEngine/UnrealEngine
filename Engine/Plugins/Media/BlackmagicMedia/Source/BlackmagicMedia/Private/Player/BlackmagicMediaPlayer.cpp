@@ -87,14 +87,18 @@ namespace BlackmagicMediaPlayerHelpers
 
 		void Uninitialize()
 		{
-			FScopeLock Lock(&CallbackLock);
-			MediaPlayer = nullptr;
-
-			if (BlackmagicIdendifier.IsValid())
+			// Release() can drop the last reference and delete this, which destroys CallbackLock,
+			// so it has to run after the scope lock has been released rather than inside it.
 			{
-				MediaState = EMediaState::Stopped;
-				BlackmagicDesign::UnregisterCallbackForChannel(ChannelInfo, BlackmagicIdendifier);
-				BlackmagicIdendifier = BlackmagicDesign::FUniqueIdentifier();
+				FScopeLock Lock(&CallbackLock);
+				MediaPlayer = nullptr;
+
+				if (BlackmagicIdendifier.IsValid())
+				{
+					MediaState = EMediaState::Stopped;
+					BlackmagicDesign::UnregisterCallbackForChannel(ChannelInfo, BlackmagicIdendifier);
+					BlackmagicIdendifier = BlackmagicDesign::FUniqueIdentifier();
+				}
 			}
 
 			Release();
@@ -109,8 +113,11 @@ namespace BlackmagicMediaPlayerHelpers
 			OutAudioTrackFormat.SampleRate = LastSampleRate;
 		}
 
+		// Game thread only: MediaPlayer is nulled only by Uninitialize(), whose two callers both null EventCallback on the next line, so reaching this through a live EventCallback implies a live MediaPlayer.
 		void VerifyFrameDropCount_GameThread(const FString& InUrl)
 		{
+			check(MediaPlayer);
+
 			if (MediaPlayer->bVerifyFrameDropCount)
 			{
 				const int32 CurrentAudioDropCount = MediaPlayer->Samples->GetAudioFrameDropCount();
@@ -152,8 +159,7 @@ namespace BlackmagicMediaPlayerHelpers
 
 		virtual void Release() override
 		{
-			--RefCounter;
-			if (RefCounter == 0)
+			if (--RefCounter == 0)
 			{
 				delete this;
 			}
@@ -457,13 +463,20 @@ namespace BlackmagicMediaPlayerHelpers
 
 		virtual void OnFrameFormatChanged(const BlackmagicDesign::FFormatInfo& NewFormat) override
 		{
+			FScopeLock Lock(&CallbackLock);
+
+			if (MediaPlayer == nullptr)
+			{
+				return;
+			}
+
 			if (MediaPlayer->bAutoDetect)
 			{
 				MediaPlayer->VideoFrameRate = FFrameRate(NewFormat.FrameRateNumerator, NewFormat.FrameRateDenominator);
 				MediaPlayer->BaseSettings.FrameRate = MediaPlayer->VideoFrameRate;
 
 				MediaPlayer->VideoTrackFormat.Dim = FIntPoint(NewFormat.Width, NewFormat.Height);
-				MediaPlayer->VideoTrackFormat.FrameRate = NewFormat.FrameRateNumerator / NewFormat.FrameRateDenominator;
+				MediaPlayer->VideoTrackFormat.FrameRate = MediaPlayer->VideoFrameRate.AsDecimal();
 
 				MediaPlayer->SetupSampleChannels();
 
@@ -475,7 +488,7 @@ namespace BlackmagicMediaPlayerHelpers
 			}
 			else
 			{
-				UE_LOGF(LogBlackmagicMedia, Error, "The video format changed for '%ls'.", MediaPlayer ? *MediaPlayer->GetUrl() : TEXT("<Invalid>"));
+				UE_LOGF(LogBlackmagicMedia, Error, "The video format changed for '%ls'.", *MediaPlayer->GetUrl());
 				MediaState = EMediaState::Error;
 			}
 		}
