@@ -765,7 +765,11 @@ namespace uba
 		if (g_crashDiagnostics) // UBA_CRASH_DIAG - log fault address, rip, si_code and maps; the callstack alone can't tell which mapping a wild access landed in
 		{
 			ucontext_t* uc = (ucontext_t*)ucontext_v;
+			#if PLATFORM_CPU_ARM_FAMILY
+			void* rip = uc ? (void*)uc->uc_mcontext.pc : nullptr;
+			#else
 			void* rip = uc ? (void*)uc->uc_mcontext.gregs[REG_RIP] : nullptr;
+			#endif
 			void* fault_addr = info ? info->si_addr : nullptr;
 			int pid = (int)getpid();
 			int sicode = info ? info->si_code : 0;
