@@ -1017,6 +1017,14 @@ public:
 	bool IsBuildingRestrictedToActiveTiles() const { return bRestrictBuildingToActiveTiles; }
 	NAVIGATIONSYSTEM_API bool IsInActiveSet(const FIntPoint& Tile) const;
 
+#if WITH_EDITOR
+	/** Recompute BakingVolumeTileSet from the ANavigationBakingVolume actors. Game thread only. In a game world,
+	 *  including PIE, it clears the set and reads no volumes, so cooked and PIE behavior match. */
+	NAVIGATIONSYSTEM_API void RefreshBakingVolumeTileSet();
+
+	bool IsBakingVolumeTile(const FIntPoint& Tile) const { return BakingVolumeTileSet.Contains(Tile); }
+#endif // WITH_EDITOR
+
 	bool ShouldPreserveExistingTiles() const
 	{
 		return bPreserveExistingTiles;
@@ -1167,6 +1175,12 @@ protected:
 
 	/** ExistingTileSet tiles with pending dirty areas while passive; rebuilt when an invoker re-activates them. */
 	TSet<FIntPoint> DeferredDirtyTileSet;
+
+#if WITH_EDITOR
+	/** Tiles covered by ANavigationBakingVolume actors. Editor builds treat these as buildable while building is
+	 *  restricted to active tiles, where nothing would otherwise be built. */
+	TSet<FIntPoint> BakingVolumeTileSet;
+#endif // WITH_EDITOR
 
 	/** */
 	FRecastNavMeshCachedData AdditionalCachedData;

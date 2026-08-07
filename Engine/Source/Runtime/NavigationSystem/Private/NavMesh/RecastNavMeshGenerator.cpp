@@ -9,6 +9,7 @@
 #include "AI/Navigation/NavRelevantInterface.h"
 #include "Compression/OodleDataCompression.h"
 #include "Engine/Level.h"
+#include "EngineUtils.h"
 #include "GameFramework/Pawn.h"
 #include "HAL/FileManager.h"
 #include "Misc/Paths.h"
@@ -25,6 +26,7 @@
 
 #include "Chaos/HeightField.h"
 #include "Chaos/TriangleMeshImplicitObject.h"
+#include "NavMesh/NavigationBakingVolume.h"
 #include "NavMesh/PImplRecastNavMesh.h"
 #include "NavMesh/RecastGeometryExport.h"
 #include "VisualLogger/VisualLogger.h"
@@ -107,6 +109,10 @@ namespace UE::NavMesh::Private
 	 *  two cannot drift apart. */
 	static constexpr float DirtyBaseBuildPriority = 1.f;
 	static constexpr float CoveragePriority = 0.5f * DirtyBaseBuildPriority;
+
+	/** Tiles one ANavigationBakingVolume may cover before it is treated as a mis-scaled brush rather than an authored
+	 *  region. 128x128 tiles is about 1.5km per side at a 1200uu tile. */
+	static constexpr int64 MaxBakingVolumeTiles = 128 * 128;
 
 	int PointInPoly(const FVector::FReal* verts, int nv, const FVector::FReal* p)
 	{
@@ -6293,8 +6299,16 @@ void FRecastNavMeshGenerator::RunCoverageScan()
 		return;
 	}
 
-	// Coverage needs invoker mode + preserve. Latch inactive to avoid per-tick logging; a navigation rebuild clears the
-	// latch (via ResetCoverageScanState) so coverage resumes if preserve is turned on later.
+	// Runtime only: the scan below grows the navmesh outward by one ring of tiles per tick. In the editor it would
+	// spread from the tiles a baking volume built until it covered the whole map.
+	const UWorld* World = GetWorld();
+	if (World == nullptr || !World->IsGameWorld())
+	{
+		return;
+	}
+
+	// Coverage needs bPreserveExistingTiles, which RestrictBuildingToActiveTiles sets from the navigation system.
+	// Keep coverage off until the next navigation rebuild (ResetCoverageScanState clears the flag) so this logs once.
 	if (!ShouldPreserveExistingTiles())
 	{
 		UE_LOGF(LogNavigation, Log, "%ls: progressive build is on without bPreserveTilesOutsideInvokerRadius; "
@@ -6358,8 +6372,8 @@ void FRecastNavMeshGenerator::RunCoverageScan()
 	TArray<FIntPoint>& Queue = DestNavMesh->CoverageFrontierQueue;
 	int32& ReadIndex = DestNavMesh->CoverageFrontierQueueReadIndex;
 
-	// Snapshot: AddToCoverageFrontier calls from SetTileBuildState (fired by ProcessTileTasksAndGetUpdatedTiles after
-	// this function returns) append beyond ScanLimit, so they are naturally left for the next tick.
+	// Capture the length now: AddToCoverageFrontier calls from SetTileBuildState (fired by ProcessTileTasksAndGetUpdatedTiles
+	// after this function returns) append past ScanLimit, so they are left for the next tick.
 	const int32 ScanLimit = Queue.Num();
 
 	int32 Injected = 0;
@@ -6654,6 +6668,11 @@ bool FRecastNavMeshGenerator::RebuildAll()
 		// can populate it as tiles rebuild. Without this, those writes silently no-op.
 		UpdateNavMeshTileStateGridExtent();
 
+#if WITH_EDITOR
+		// Pick up volumes added, moved or deleted since the last build, so MarkNavBoundsDirty below sees the current set.
+		RefreshBakingVolumeTileSet();
+#endif // WITH_EDITOR
+
 		MarkNavBoundsDirty();
 		RebuildAllStartTime = FPlatformTime::Seconds();
 	}
@@ -6911,6 +6930,11 @@ void FRecastNavMeshGenerator::RestrictBuildingToActiveTiles(bool InRestrictBuild
 				DeferredDirtyTileSet.Reset();
 			}
 
+#if WITH_EDITOR
+			// Read the volumes now so IsInActiveSet and the MarkDirtyTiles gate honor them for this activation.
+			RefreshBakingVolumeTileSet();
+#endif // WITH_EDITOR
+
 			// gather non-empty tiles and add them to ActiveTileSet
 			const dtNavMesh* DetourMesh = DestNavMesh->GetRecastNavMeshImpl()->GetRecastMesh();
 
@@ -6945,8 +6969,95 @@ void FRecastNavMeshGenerator::RestrictBuildingToActiveTiles(bool InRestrictBuild
 
 bool FRecastNavMeshGenerator::IsInActiveSet(const FIntPoint& Tile) const
 {
-	return bRestrictBuildingToActiveTiles == false || ActiveTileSet.Contains(Tile);
+	if (bRestrictBuildingToActiveTiles == false || ActiveTileSet.Contains(Tile))
+	{
+		return true;
+	}
+
+#if WITH_EDITOR
+	// Baking volumes only make tiles buildable in the editor. RefreshBakingVolumeTileSet leaves BakingVolumeTileSet
+	// empty in game worlds, including PIE, so cooked behavior is unchanged.
+	return BakingVolumeTileSet.Contains(Tile);
+#else
+	return false;
+#endif // WITH_EDITOR
 }
+
+#if WITH_EDITOR
+void FRecastNavMeshGenerator::RefreshBakingVolumeTileSet()
+{
+	check(IsInGameThread());
+
+	BakingVolumeTileSet.Reset();
+
+	if (DestNavMesh == nullptr)
+	{
+		return;
+	}
+
+	// Editor worlds only: the volumes are stripped from cooked builds, and PIE must match cooked behavior.
+	const UWorld* World = GetWorld();
+	if (World == nullptr || World->IsGameWorld())
+	{
+		return;
+	}
+
+	const FVector::FReal TileSizeInWorldUnits = Config.GetTileSizeUU();
+	if (TileSizeInWorldUnits <= 0.)
+	{
+		return;
+	}
+
+	for (TActorIterator<ANavigationBakingVolume> It(World); It; ++It)
+	{
+		const ANavigationBakingVolume* Volume = *It;
+		if (!IsValid(Volume) || !Volume->SupportedAgents.Contains(Config.AgentIndex))
+		{
+			continue;
+		}
+
+		// FRcTileBox asserts on NaN, so a brush with a bad transform would take the editor down inside its constructor.
+		const FBox VolumeBounds = Volume->GetComponentsBoundingBox(/*bNonColliding=*/true);
+		if (!ensureMsgf(VolumeBounds.IsValid && !VolumeBounds.ContainsNaN(),
+			TEXT("%hs: skipping %s, its bounds are unusable: %s"),
+			__FUNCTION__, *Volume->GetName(), *VolumeBounds.ToString()))
+		{
+			continue;
+		}
+
+		// Tile coordinates come from the bounds and the tile grid, so no navmesh has to exist yet.
+		const FRcTileBox TileBox(VolumeBounds, RcNavMeshOrigin, TileSizeInWorldUnits);
+
+		// Count before adding: the span grows with the square of the brush size and every coordinate becomes a full
+		// geometry build, so a mis-scaled brush is worth catching before the loop below expands it.
+		const int64 SpanX = FMath::Max(static_cast<int64>(TileBox.XMax) - TileBox.XMin + 1, (int64)0);
+		const int64 SpanY = FMath::Max(static_cast<int64>(TileBox.YMax) - TileBox.YMin + 1, (int64)0);
+		constexpr int64 MaxTiles = UE::NavMesh::Private::MaxBakingVolumeTiles;
+
+		// Each side is tested before the product. A clamped FRcTileBox gives spans of 2^32, whose product overflows
+		// int64 back to 0 and passes; testing the sides first leaves the product no larger than MaxTiles squared.
+		if (SpanX > MaxTiles || SpanY > MaxTiles || SpanX * SpanY > MaxTiles)
+		{
+			UE_LOGF(LogNavigation, Warning, "%ls: ignoring baking volume %ls - it covers %lld x %lld tiles at %.0f uu "
+				"per tile, which reads as a mis-scaled brush. Scale it down to the region you meant to build.",
+				*DestNavMesh->GetName(), *Volume->GetName(), SpanX, SpanY, (float)TileSizeInWorldUnits);
+			continue;
+		}
+
+		// FRcTileBox clamps to int32, so an int32 counter would overflow rather than pass a TileBox at MAX_int32.
+		for (int64 TileY = TileBox.YMin; TileY <= TileBox.YMax; ++TileY)
+		{
+			for (int64 TileX = TileBox.XMin; TileX <= TileBox.XMax; ++TileX)
+			{
+				BakingVolumeTileSet.Add(FIntPoint(static_cast<int32>(TileX), static_cast<int32>(TileY)));
+			}
+		}
+	}
+
+	UE_CLOGF(BakingVolumeTileSet.Num() > 0, LogNavigation, Log, "%ls: %d tile(s) opened for building by navigation baking volumes.",
+		*DestNavMesh->GetName(), BakingVolumeTileSet.Num());
+}
+#endif // WITH_EDITOR
 
 void FRecastNavMeshGenerator::ResetTimeSlicedTileGeneratorSync()
 {
@@ -7800,7 +7911,16 @@ void FRecastNavMeshGenerator::MarkDirtyTiles(const TArray<FNavigationDirtyArea>&
 	TMap<FPendingTileElement, TArray<FNavigationDirtyAreaPerTileDebugInformation>> DirtyAreasDebugging;
 #endif
 
-	if (!bRestrictBuildingToActiveTiles || !ActiveTileSet.IsEmpty() || (bPreserveExistingTiles && !ExistingTileSet.IsEmpty()))
+	bool bHasBuildableTiles = !bRestrictBuildingToActiveTiles || !ActiveTileSet.IsEmpty()
+		|| (bPreserveExistingTiles && !ExistingTileSet.IsEmpty());
+
+#if WITH_EDITOR
+	// An editor build restricted to active tiles has none of the sets above, so the tiles a baking volume
+	// covers are the only ones left to build.
+	bHasBuildableTiles |= !BakingVolumeTileSet.IsEmpty();
+#endif // WITH_EDITOR
+
+	if (bHasBuildableTiles)
 	{
 		for (const FNavigationDirtyArea& DirtyArea : DirtyAreas)
 		{

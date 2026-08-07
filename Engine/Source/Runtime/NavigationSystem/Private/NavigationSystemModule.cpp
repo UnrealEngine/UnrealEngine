@@ -7,6 +7,7 @@
 #include "Templates/SubclassOf.h"
 #include "Engine/World.h"
 #include "NavLinkCustomInterface.h"
+#include "NavMesh/NavigationBakingVolume.h"
 #include "NavMesh/NavMeshBoundsVolume.h"
 #include "Modules/ModuleManager.h"
 
@@ -57,6 +58,7 @@ void FNavigationSystemModule::ShutdownModule()
 #if WITH_EDITOR
 	FCoreDelegates::GetOnPostEngineInit().Remove(OnPostEngineInitHandle);
 	FWorldDelegates::OnPreWorldInitialization.Remove(OnPreWorldInitializationHandle);
+	ANavigationBakingVolume::CancelPendingNavigationRefresh();
 #endif
 }
 

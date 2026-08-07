@@ -5300,16 +5300,22 @@ void ARecastNavMesh::UpdateActiveTiles(const TArray<FNavigationInvokerRaw>& Invo
 		{
 			if (!TilesInMaxDistance.Contains(*TileIt))
 			{
-				if (bPreserveExisting && ExistingSet.Contains(*TileIt))
+				bool bKeepInNavmesh = bPreserveExisting && ExistingSet.Contains(*TileIt);
+
+#if WITH_EDITOR
+				// Keep tiles covered by a baking volume, so an editor build is not undone by the lack of invokers.
+				bKeepInNavmesh |= MyGenerator->IsBakingVolumeTile(*TileIt);
+#endif // WITH_EDITOR
+
+				if (bKeepInNavmesh)
 				{
-					// Pre-existing tile: keep in navmesh. Already absent from ActiveTileSet
-					// (reset earlier; only in-range tiles are re-added).
+					// Keep in navmesh. Already absent from ActiveTileSet (reset earlier; only in-range tiles are re-added).
 					++NumPassiveTiles;
 					TileIt.RemoveCurrent();
 				}
 				else
 				{
-					// Non-pre-existing tile: remove from navmesh entirely
+					// Nothing keeps this tile: no invoker in range, not preserved, not covered by a baking volume.
 					TilesToRemove.Add(*TileIt);
 					TileIt.RemoveCurrent();
 				}
@@ -5454,6 +5460,77 @@ void ARecastNavMesh::DirtyTilesInBounds(const FBox& Bounds)
 		RebuildTile(Tiles);
 	}
 }
+
+#if WITH_EDITOR
+void ARecastNavMesh::RefreshBakingVolumeTiles()
+{
+	if (HasValidNavmesh() == false)
+	{
+		return;
+	}
+
+	FRecastNavMeshGenerator* MyGenerator = static_cast<FRecastNavMeshGenerator*>(GetGenerator());
+
+	// This only matters while building is restricted to active tiles, since a normal build covers everything.
+	if (MyGenerator == nullptr || !MyGenerator->IsBuildingRestrictedToActiveTiles())
+	{
+		return;
+	}
+
+	const TSet<FIntPoint> PreviousTiles = MyGenerator->BakingVolumeTileSet;
+	MyGenerator->RefreshBakingVolumeTileSet();
+	const TSet<FIntPoint>& CurrentTiles = MyGenerator->BakingVolumeTileSet;
+
+	// Collect the tiles the volumes no longer cover. A volume dropped over an already-built region adopts those
+	// tiles, so moving it off them removes them, even when ExistingTileSet would otherwise keep them.
+	TSet<FIntPoint>& ActiveTiles = GetActiveTileSet();
+	TArray<FIntPoint> TilesToRemove;
+	for (const FIntPoint& Coord : PreviousTiles)
+	{
+		if (!CurrentTiles.Contains(Coord))
+		{
+			TilesToRemove.Add(Coord);
+
+			// RemoveTiles below does not clear ActiveTileSet.
+			ActiveTiles.Remove(Coord);
+		}
+	}
+
+	// Queue the tiles the volumes now cover but did not before. ReAddTiles ignores the active set, and VeryLow
+	// keeps its InvokerWeight at 0 so these rank below the DirtyBaseBuildPriority baseline (1.f).
+	TArray<FNavMeshDirtyTileElement> TilesToBuild;
+	for (const FIntPoint& Coord : CurrentTiles)
+	{
+		if (!PreviousTiles.Contains(Coord))
+		{
+			TilesToBuild.Add(FNavMeshDirtyTileElement{ Coord, TNumericLimits<FVector::FReal>::Max(), ENavigationInvokerPriority::VeryLow });
+		}
+	}
+
+	if (TilesToRemove.IsEmpty() && TilesToBuild.IsEmpty())
+	{
+		return;
+	}
+
+	UE_LOGF(LogNavigation, Log, "%ls: navigation baking volumes changed - building %d tile(s), removing %d tile(s).",
+		*GetName(), TilesToBuild.Num(), TilesToRemove.Num());
+
+	RemoveTiles(TilesToRemove);
+	RebuildTile(TilesToBuild);
+
+	// Any queued tile, ours or from other work, ends with the generator calling OnNavMeshGenerationFinished once
+	// its task count reaches zero. Only redraw here so the tiles removed above leave the view now.
+	if (MyGenerator->GetNumRemaningBuildTasks() > 0)
+	{
+		UpdateNavMeshDrawing();
+		return;
+	}
+
+	// RemoveTiles is synchronous and queues nothing, so with no task left the count never falls to zero and the
+	// generator never calls this. Skipping it leaves the level's saved tiles as they were, so they come back.
+	OnNavMeshGenerationFinished();
+}
+#endif // WITH_EDITOR
 
 #if RECAST_INTERNAL_DEBUG_DATA
 const TMap<FIntPoint, struct FRecastInternalDebugData>* ARecastNavMesh::GetDebugDataMap() const

@@ -793,8 +793,8 @@ class ARecastNavMesh : public ANavigationData
 	UPROPERTY(EditAnywhere, Category=Generation, config, AdvancedDisplay)
 	uint32 bEnableProgressiveBuild:1;
 
-	/** Experimental background coverage scan: max coverage tile injections per tick (0 disables injection). Active only when
-	 *  bEnableProgressiveBuild is on together with invoker mode and bPreserveTilesOutsideInvokerRadius. Default 16. */
+	/** Experimental background coverage scan: max coverage tile injections per tick (0 disables injection). Active only in
+	 *  game worlds, with bEnableProgressiveBuild, invoker mode and bPreserveTilesOutsideInvokerRadius all on. Default 16. */
 	UPROPERTY(EditAnywhere, Category=Generation, config, AdvancedDisplay, meta=(ClampMin="0", ClampMax="1024"))
 	int32 MaxCoverageTilesPerTick = 16;
 
@@ -1719,6 +1719,12 @@ public:
 	NAVIGATIONSYSTEM_API void RebuildTile(const TArray<FNavMeshDirtyTileElement>& Tiles);
 	
 	NAVIGATIONSYSTEM_API void DirtyTilesInBounds(const FBox& Bounds);
+
+#if WITH_EDITOR
+	/** Re-read the baking volumes, then build the tiles they now cover and drop the ones they no longer cover.
+	 *  Does nothing without a valid navmesh, or when building is unrestricted, since then every tile is built. */
+	NAVIGATIONSYSTEM_API void RefreshBakingVolumeTiles();
+#endif // WITH_EDITOR
 
 #if RECAST_INTERNAL_DEBUG_DATA
 	NAVIGATIONSYSTEM_API const TMap<FIntPoint, struct FRecastInternalDebugData>* GetDebugDataMap() const;
