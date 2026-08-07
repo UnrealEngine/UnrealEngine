@@ -56,13 +56,16 @@ void FOffsetDragState::SnapshotFromDecoration(UMovieSceneRootMotionSettingsDecor
 	if (Decoration->Rotation[2].Evaluate(Time, Val)) { DragStartRotationOffset.Yaw = Val; }
 }
 
-void FOffsetDragState::AccumulateWorldDelta(const FVector& WorldDrag, const FRotator& WorldRot, const FTransform& ComponentTransform, const FQuat& ActorRotation, const FQuat& AccumulatedRotation, bool bWorldSpace)
+void FOffsetDragState::AccumulateWorldDelta(const FVector& WorldDrag, const FRotator& WorldRot, const FTransform& ComponentTransform, const FQuat& AccumulatedRotation, bool bWorldSpace)
 {
-	FVector LocalDrag = ComponentTransform.InverseTransformVector(WorldDrag);
-	if (bWorldSpace)
-	{
-		LocalDrag = ActorRotation.RotateVector(LocalDrag);
-	}
+	// In world space the mesh component transform cancels out of the conversion: the
+	// compensation divides by it and the skeleton renders the root bone back through it, and
+	// the actor transform it is conjugated by cancels against the store. That leaves the
+	// accumulated frame alone, so a world drag needs no component-space mapping at all. In
+	// animation space the root bone still renders through the mesh, so unwind that whole
+	// transform - scale included - there.
+	FVector LocalDrag = bWorldSpace ? WorldDrag : ComponentTransform.InverseTransformVector(WorldDrag);
+
 	LocalDrag = AccumulatedRotation.UnrotateVector(LocalDrag);
 	AccumulatedLocalDrag += LocalDrag;
 	AccumulatedLocalRot += WorldRot;
@@ -654,14 +657,12 @@ bool UAnimationMixerTrackEditMode::InputDelta(FEditorViewportClient* InViewportC
 				const bool bWorldSpace = (EMovieSceneRootMotionSpace)Data.Decoration->RootMotionSpace.GetDefault().Get(
 					(uint8)EMovieSceneRootMotionSpace::AnimationSpace) == EMovieSceneRootMotionSpace::WorldSpace;
 
-				const FQuat ActorRotation = GetRootMotionActorRotation(Sequencer.Get(), Data.MeshComp.Get());
 				const FQuat AccumulatedRotation = GetCachedAnimSpaceAccumulatedRotation(Data.Section.Get());
 
 				DragState.AccumulateWorldDelta(
 					bDoTranslation ? InDrag : FVector::ZeroVector,
 					bDoRotation ? InRot : FRotator::ZeroRotator,
 					ComponentTransform,
-					ActorRotation,
 					AccumulatedRotation,
 					bWorldSpace);
 
@@ -846,33 +847,6 @@ void UAnimationMixerTrackEditMode::KeyOffsetChannels(
 	{
 		Decoration->TransformMode.SetDefault((uint8)EMovieSceneRootMotionTransformMode::Offset);
 	}
-}
-
-FQuat UAnimationMixerTrackEditMode::GetRootMotionActorRotation(ISequencer* Sequencer, USkeletalMeshComponent* MeshComp)
-{
-	if (Sequencer && MeshComp)
-	{
-		if (UMovieSceneEntitySystemLinker* Linker = Sequencer->GetEvaluationTemplate().GetEntitySystemLinker())
-		{
-			if (UMovieSceneAnimMixerSystem* AnimMixerSystem = Linker->FindSystem<UMovieSceneAnimMixerSystem>())
-			{
-				if (TSharedPtr<FMovieSceneMixerRootMotionComponentData> RootMotionData =
-						AnimMixerSystem->FindRootMotion(FObjectKey(MeshComp)))
-				{
-					return RootMotionData->ActorTransform.GetRotation();
-				}
-			}
-		}
-
-		if (AActor* Owner = MeshComp->GetOwner())
-		{
-			if (USceneComponent* Root = Owner->GetRootComponent())
-			{
-				return Root->GetRelativeTransform().GetRotation();
-			}
-		}
-	}
-	return FQuat::Identity;
 }
 
 FQuat UAnimationMixerTrackEditMode::GetCachedAnimSpaceAccumulatedRotation(UMovieSceneSection* Section) const
