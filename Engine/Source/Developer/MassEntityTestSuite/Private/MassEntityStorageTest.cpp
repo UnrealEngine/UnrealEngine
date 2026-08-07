@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AITestsCommon.h"
-#include "Mass/EntityManager.h"
+#include "MassEntityManager.h"
 
 // not point in "parity testing" if there's only sequential Mass storage available
 #if WITH_MASS_CONCURRENT_RESERVE

@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "Mass/ArchetypeCompositionTypes.h"
+#include "MassEntityTypes.h"
 #include "Mass/EntityHandle.h"
 #include "Mass/ExternalSubsystemTraits.h"
 #include "MassAvoidanceFragments.generated.h"

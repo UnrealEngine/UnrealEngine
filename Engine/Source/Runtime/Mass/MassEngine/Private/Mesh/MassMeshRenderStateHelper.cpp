@@ -2,7 +2,7 @@
 
 #include "Mesh/MassMeshRenderStateHelper.h"
 
-#include "Mass/EntityManager.h"
+#include "MassEntityManager.h"
 #include "Mesh/MassEngineMeshFragments.h"
 #include "MeshComponentHelper.h"
 

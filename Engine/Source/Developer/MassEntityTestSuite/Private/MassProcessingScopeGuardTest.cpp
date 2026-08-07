@@ -1,14 +1,14 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Mass/CommandBuffer.h"
-#include "Mass/EntityManager.h"
+#include "MassCommandBuffer.h"
+#include "MassEntityManager.h"
 #include "MassEntityTestTypes.h"
-#include "Mass/ArchetypeCompositionTypes.h"
-#include "Mass/ExecutionContext.h"
-#include "Mass/Executor.h"
-#include "Mass/ObserverManager.h"
-#include "Mass/ObserverNotificationTypes.h"
-#include "Mass/ProcessingContext.h"
+#include "MassEntityTypes.h"
+#include "MassExecutionContext.h"
+#include "MassExecutor.h"
+#include "MassObserverManager.h"
+#include "MassObserverNotificationTypes.h"
+#include "MassProcessingContext.h"
 #include "Tasks/Task.h"
 
 #define LOCTEXT_NAMESPACE "MassTest"

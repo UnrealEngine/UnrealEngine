@@ -3,7 +3,7 @@
 #pragma once
 
 #include "MassCommonTypes.h"
-#include "Mass/ArchetypeCompositionTypes.h"
+#include "MassEntityTypes.h"
 #include "MassMovementTypes.h"
 #include "RandomSequence.h"
 #include "MassMovementFragments.generated.h"

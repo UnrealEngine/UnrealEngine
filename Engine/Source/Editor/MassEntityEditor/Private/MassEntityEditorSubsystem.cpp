@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MassEntityEditorSubsystem.h"
-#include "Mass/EntityManager.h"
+#include "MassEntityManager.h"
 #include "MassEntitySettings.h"
 #include "TickableEditorObject.h"
 #include "Engine/Engine.h"

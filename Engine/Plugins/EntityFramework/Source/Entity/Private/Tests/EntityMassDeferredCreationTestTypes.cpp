@@ -5,7 +5,7 @@
 #include "Entity.h"
 #include "EntityCommonFragments.h"
 #include "EntityMassHelper.h"
-#include "Mass/ExecutionContext.h"
+#include "MassExecutionContext.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(EntityMassDeferredCreationTestTypes)
 

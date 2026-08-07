@@ -3,7 +3,7 @@
 #include "Mass/MassUtils.h"
 
 #include "EntityModifiersUtils.h"
-#include "Mass/CommandBuffer.h"
+#include "MassCommandBuffer.h"
 #include "MassEntitySubsystem.h"
 #include "Engine/World.h"
 

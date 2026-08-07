@@ -6,7 +6,7 @@
 #include "AI/Navigation/NavigationElement.h"
 #endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
 #include "MassCommonTypes.h"
-#include "Mass/ArchetypeCompositionTypes.h"
+#include "MassEntityTypes.h"
 #include "MassNavigationSubsystem.h"
 #include "MassNavigationTypes.h"
 #include "MassNavigationFragments.generated.h"

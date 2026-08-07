@@ -2,9 +2,9 @@
 
 #include "MassAgentSubsystem.h"
 #include "MassWorldUtils.h"
-#include "Mass/CommandBuffer.h"
+#include "MassCommandBuffer.h"
 #include "Engine/World.h"
-#include "Mass/EntityManager.h"
+#include "MassEntityManager.h"
 #include "MassCommonTypes.h"
 #include "MassSimulationSubsystem.h"
 #include "MassSpawnerSubsystem.h"
@@ -12,7 +12,7 @@
 #include "MassAgentComponent.h"
 #include "MassEntityTemplateRegistry.h"
 #include "VisualLogger/VisualLogger.h"
-#include "Mass/EntityView.h"
+#include "MassEntityView.h"
 #include "MassNetworkSubsystem.h"
 #include "MassNetworkTypes.h"
 

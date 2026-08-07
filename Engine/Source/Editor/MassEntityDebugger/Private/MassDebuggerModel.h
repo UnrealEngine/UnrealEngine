@@ -1,13 +1,13 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
-#include "Mass/ArchetypeTypes.h"
-#include "Mass/EntityQuery.h"
-#include "Mass/ProcessorDependencySolver.h"
-#include "Mass/ProcessingTypes.h"
-#include "Mass/Processor.h"
+#include "MassArchetypeTypes.h"
+#include "MassEntityQuery.h"
+#include "MassProcessorDependencySolver.h"
+#include "MassProcessingTypes.h"
+#include "MassProcessor.h"
 #include "Types/SlateEnums.h"
-#include "Mass/Debugger.h"
+#include "MassDebugger.h"
 
 
 class FJsonObject;

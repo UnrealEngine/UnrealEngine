@@ -3,8 +3,8 @@
 #include "MassRepresentationActorManagement.h"
 #include "MassRepresentationSubsystem.h"
 #include "MassRepresentationFragments.h"
-#include "Mass/CommandBuffer.h"
-#include "Mass/EntityView.h"
+#include "MassCommandBuffer.h"
+#include "MassEntityView.h"
 #include "MassActorSubsystem.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MassRepresentationActorManagement)

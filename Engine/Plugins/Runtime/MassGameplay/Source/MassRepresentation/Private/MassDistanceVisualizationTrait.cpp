@@ -9,7 +9,7 @@
 #include "Engine/World.h"
 #include "MassLODFragments.h"
 #include "MassActorSubsystem.h"
-#include "Mass/EntityUtils.h"
+#include "MassEntityUtils.h"
 #include "MassWorldUtils.h"
 #include "MassDistanceLODProcessor.h"
 #include "MassRepresentationProcessor.h"

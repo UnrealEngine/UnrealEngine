@@ -1,15 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MassCoreTypes.h"
-#include "MassCoreModuleState.h"
 #include "HAL/IConsoleManager.h"
 
 namespace UE::Mass
 {
 	namespace Private
 	{
-		std::atomic<bool> bModuleDefaultsPublished = false;
-
 		int32 DefaultChunkMemorySize = DefaultChunkMemorySizeFallback;
 		FAutoConsoleVariableRef CVarDefaultChunkMemorySize(TEXT("mass.DefaultChunkMemorySize"), DefaultChunkMemorySize
 			, TEXT("Chunk memory size (in bytes) used for archetypes created without an explicit chunk memory size. ")

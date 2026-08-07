@@ -4,10 +4,10 @@
 
 #include "Component/AnimNextComponent.h"
 #include "Fragments/MassUAFComponentFragment.h"
-#include "Mass/DebugLogging.h"
+#include "MassDebugLogging.h"
 #include "MassWorldUtils.h"
 #include "MassEntityTemplateRegistry.h"
-#include "Mass/EntityView.h"
+#include "MassEntityView.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(CharacterTrajectoryUAFTrait)
 

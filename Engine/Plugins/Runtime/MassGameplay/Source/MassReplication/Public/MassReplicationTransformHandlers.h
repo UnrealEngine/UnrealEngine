@@ -3,7 +3,7 @@
 #pragma once
 
 #include "MassReplicationTypes.h"
-#include "Mass/EntityView.h"
+#include "MassEntityView.h"
 #include "MassClientBubbleHandler.h"
 #include "MassCommonFragments.h"
 #include "MassReplicationTransformHandlers.generated.h"

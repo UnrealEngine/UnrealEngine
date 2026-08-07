@@ -3,7 +3,7 @@
 #pragma once
 
 #include "Logging/LogMacros.h"
-#include "Mass/EntityManager.h"
+#include "MassEntityManager.h"
 
 DECLARE_LOG_CATEGORY_EXTERN(LogMassSignals, Log, All)
 

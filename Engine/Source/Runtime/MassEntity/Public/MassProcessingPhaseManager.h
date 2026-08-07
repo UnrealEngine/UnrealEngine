@@ -6,10 +6,10 @@
 #include "UObject/GCObject.h"
 #include "Containers/MpscQueue.h"
 #include "Engine/EngineBaseTypes.h"
-#include "Mass/ProcessingTypes.h"
-#include "Mass/Processor.h"
-#include "Mass/ProcessorDependencySolver.h"
-#include "Mass/ProcessingQueue.h"
+#include "MassProcessingTypes.h"
+#include "MassProcessor.h"
+#include "MassProcessorDependencySolver.h"
+#include "MassProcessingQueue.h"
 #include "MassProcessingPhaseManager.generated.h"
 
 

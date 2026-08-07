@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MassEntityLLTFixture.h"
-#include "Mass/EntityView.h"
+#include "MassEntityView.h"
 
 
 UE_DISABLE_OPTIMIZATION_SHIP

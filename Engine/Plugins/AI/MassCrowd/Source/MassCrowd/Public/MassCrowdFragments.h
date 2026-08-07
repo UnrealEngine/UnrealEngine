@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "Mass/ArchetypeCompositionTypes.h"
+#include "MassEntityTypes.h"
 #include "ZoneGraphTypes.h"
 #include "ZoneGraphAnnotationTypes.h"
 #include "MassCrowdFragments.generated.h"

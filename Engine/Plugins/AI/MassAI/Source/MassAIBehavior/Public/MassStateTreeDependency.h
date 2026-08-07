@@ -3,7 +3,7 @@
 #pragma once
 
 #include "MassCoreConcepts.h"
-#include "Mass/Requirements.h"
+#include "MassRequirements.h"
 #include "Misc/NotNull.h"
 #include "MassStateTreeDependency.generated.h"
 

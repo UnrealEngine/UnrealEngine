@@ -6,7 +6,7 @@
 #include "Components/ComponentInterfaces.h"
 #include "Bounded.h"
 #include "Engine/EngineTypes.h"
-#include "Mass/ArchetypeCompositionTypes.h"
+#include "MassEntityTypes.h"
 #include "MeshDrawCommandStatsDefines.h"
 #include "RenderCommandFence.h"
 #include "Collision/CollisionQuery.h"

@@ -3,9 +3,9 @@
 #include "MassEntityLLTFixture.h"
 #include "MassEntityLLTProcessors.h"
 #include "MassEntityLLTTypes.h"
-#include "Mass/ExecutionContext.h"
-#include "Mass/Executor.h"
-#include "Mass/ProcessingContext.h"
+#include "MassExecutionContext.h"
+#include "MassExecutor.h"
+#include "MassProcessingContext.h"
 
 #include "TestHarness.h"
 

@@ -2,8 +2,8 @@
 
 #pragma once
 
-#include "Mass/Processor.h"
-#include "Mass/EntityQuery.h"
+#include "MassProcessor.h"
+#include "MassEntityQuery.h"
 #include "EntityTimerProcessor.generated.h"
 
 /** Processor responsible for timers - just polls the time delta and fires an OnTimerCompleted callback when completed */

@@ -3,7 +3,7 @@
 #pragma once
 
 #include "InstancedActorsManager.h"
-#include "Mass/Commands.h"
+#include "MassCommands.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 
 namespace UE::InstancedActors

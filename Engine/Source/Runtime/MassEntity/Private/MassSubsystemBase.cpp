@@ -3,7 +3,7 @@
 #include "MassSubsystemBase.h"
 #include "HAL/IConsoleManager.h"
 #include "Engine/World.h"
-#include "Mass/EntityManager.h"
+#include "MassEntityManager.h"
 #include "MassEntitySubsystem.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MassSubsystemBase)

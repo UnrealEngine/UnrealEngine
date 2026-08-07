@@ -3,7 +3,7 @@
 #pragma once
 
 #include "MassLODTypes.h"
-#include "Mass/ArchetypeCompositionTypes.h"
+#include "MassEntityTypes.h"
 #include "MassActorSpawnerSubsystem.h"
 #include "MassRepresentationTypes.h"
 #include "MassSkinnedMeshRepresentationTypes.h"
@@ -372,7 +372,7 @@ struct FMassVisualizationLODParameters : public FMassConstSharedFragment
 	float DistanceToFrustumHysteresis = 0.0f;
 
 	/** Filter these settings with specified tag */
-	UPROPERTY(EditAnywhere, Category = "Mass|LOD", meta = (BaseStruct = "/Script/MassCore.MassTag"))
+	UPROPERTY(EditAnywhere, Category = "Mass|LOD", meta = (BaseStruct = "/Script/MassEntity.MassTag"))
 	TObjectPtr<UScriptStruct> FilterTag = nullptr;
 };
 
@@ -410,7 +410,7 @@ struct FMassDistanceLODParameters : public FMassConstSharedFragment
 	float BufferHysteresisOnDistancePercentage = 10.0f;
 
 	/** Filter these settings with specified tag */
-	UPROPERTY(EditAnywhere, Category = "Mass|LOD", meta = (BaseStruct = "/Script/MassCore.MassTag"))
+	UPROPERTY(EditAnywhere, Category = "Mass|LOD", meta = (BaseStruct = "/Script/MassEntity.MassTag"))
 	TObjectPtr<UScriptStruct> FilterTag = nullptr;
 };
 

@@ -7,9 +7,9 @@
 #include "Widgets/Layout/SScrollBox.h"
 #include "Widgets/Views/SListView.h"
 #include "Widgets/SBoxPanel.h"
-#include "Mass/Debugger.h"
+#include "MassDebugger.h"
 #include "MassDebuggerModel.h"
-#include "Mass/EntityQuery.h"
+#include "MassEntityQuery.h"
 #include "SMassEntitiesList.h"
 
 #define LOCTEXT_NAMESPACE "SMassDebugger"

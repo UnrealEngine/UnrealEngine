@@ -2,7 +2,7 @@
 
 #include "MassCharacterTrajectoryMovementProcessor.h"
 #include "MassMovementFragments.h"
-#include "Mass/ExecutionContext.h"
+#include "MassExecutionContext.h"
 #include "MassCommonTypes.h"
 #include "MassCharacterTrajectoryTypes.h"
 #include "Animation/TrajectoryTypes.h"

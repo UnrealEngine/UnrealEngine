@@ -7,8 +7,8 @@
 #include "InstancedActorsData.h"
 
 #include "MassCommonFragments.h"
-#include "Mass/ExecutionContext.h"
-#include "Mass/EntityQuery.h"
+#include "MassExecutionContext.h"
+#include "MassEntityQuery.h"
 #include "MassActorSubsystem.h"
 #include "MassSignalSubsystem.h"
 

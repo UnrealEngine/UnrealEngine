@@ -11,7 +11,7 @@
 #include "Elements/Framework/TypedElementQueryContext.h"
 #include "Elements/Framework/TypedElementQueryFunctions.h"
 #include "Elements/Framework/TypedElementRowHandleArrayView.h"
-#include "Mass/ArchetypeTypes.h"
+#include "MassArchetypeTypes.h"
 #include "UObject/NameTypes.h"
 
 #include "TableManager.generated.h"

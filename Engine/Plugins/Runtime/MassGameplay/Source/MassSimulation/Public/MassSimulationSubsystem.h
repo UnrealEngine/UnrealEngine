@@ -3,7 +3,7 @@
 #pragma once
 
 #include "Delegates/IDelegateInstance.h"
-#include "Mass/ProcessingTypes.h"
+#include "MassProcessingTypes.h"
 #include "MassProcessingPhaseManager.h"
 #include "MassSubsystemBase.h"
 #include "MassSimulationSubsystem.generated.h"

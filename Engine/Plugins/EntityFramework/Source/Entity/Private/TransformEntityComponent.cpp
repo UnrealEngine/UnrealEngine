@@ -8,7 +8,7 @@
 #include "MassEngineTypes.h"
 #include "MassCommonFragments.h"
 #include "EntityMassHelper.h"
-#include "Mass/EntityView.h"
+#include "MassEntityView.h"
 #include "Net/UnrealNetwork.h"
 #include "ReplicationEntityComponent.h"
 #include "SceneGraphNetAPI.h"

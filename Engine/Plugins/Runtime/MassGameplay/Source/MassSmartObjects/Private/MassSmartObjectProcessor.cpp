@@ -1,10 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MassSmartObjectProcessor.h"
-#include "Mass/CommandBuffer.h"
+#include "MassCommandBuffer.h"
 #include "MassCommonTypes.h"
-#include "Mass/Debugger.h"
-#include "Mass/ExecutionContext.h"
+#include "MassDebugger.h"
+#include "MassExecutionContext.h"
 #include "MassSignalSubsystem.h"
 #include "MassSmartObjectBehaviorDefinition.h"
 #include "MassSmartObjectFragments.h"

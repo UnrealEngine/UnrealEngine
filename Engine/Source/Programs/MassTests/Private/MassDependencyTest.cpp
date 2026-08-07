@@ -3,9 +3,9 @@
 #include "MassEntityLLTFixture.h"
 #include "MassEntityLLTProcessors.h"
 #include "MassEntityLLTTypes.h"
-#include "Mass/ProcessorDependencySolver.h"
+#include "MassProcessorDependencySolver.h"
 #include "Mass/EntityLinkFragments.h"
-#include "Mass/TypeManager.h"
+#include "MassTypeManager.h"
 #include "Logging/LogScopedVerbosityOverride.h"
 
 #include "TestHarness.h"

@@ -1,7 +1,7 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MassVerseEntityProcessor.h"
-#include "Mass/ExecutionContext.h"
+#include "MassExecutionContext.h"
 #include "EntityCommonFragments.h"
 #include "Entity.h"
 #include "EntityVerseAnalyticsSubsystem.h"

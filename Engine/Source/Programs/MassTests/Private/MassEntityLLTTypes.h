@@ -4,7 +4,7 @@
 
 #include <atomic>
 
-#include "Mass/ArchetypeCompositionTypes.h"
+#include "MassEntityTypes.h"
 #include "Mass/ExternalSubsystemTraits.h"
 #include "Mass/EntityHandle.h"
 #include "StructUtils/InstancedStruct.h"

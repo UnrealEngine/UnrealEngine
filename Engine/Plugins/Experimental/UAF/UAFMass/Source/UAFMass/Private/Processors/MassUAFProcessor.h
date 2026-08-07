@@ -2,9 +2,9 @@
 
 #pragma once
 
-#include "Mass/EntityQuery.h"
-#include "Mass/Processor.h"
-#include "Mass/ObserverProcessor.h"
+#include "MassEntityQuery.h"
+#include "MassProcessor.h"
+#include "MassObserverProcessor.h"
 
 #include "MassUAFProcessor.generated.h"
 

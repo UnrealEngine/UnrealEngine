@@ -3,7 +3,7 @@
 #include "MassActorEditorSubsystem.h"
 #include "Subsystems/SubsystemCollection.h"
 #include "MassActorSubsystem.h"
-#include "Mass/EntityManager.h"
+#include "MassEntityManager.h"
 #include "MassEntityEditorSubsystem.h"
 
 

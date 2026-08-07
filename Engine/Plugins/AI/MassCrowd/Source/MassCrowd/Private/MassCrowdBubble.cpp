@@ -1,9 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MassCrowdBubble.h"
-#include "Mass/EntityManager.h"
+#include "MassEntityManager.h"
 #include "Net/UnrealNetwork.h"
-#include "Mass/ExecutionContext.h"
+#include "MassExecutionContext.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MassCrowdBubble)
 

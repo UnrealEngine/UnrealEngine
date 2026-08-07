@@ -2,8 +2,8 @@
 
 #pragma once
 
-#include "Mass/Processor.h"
-#include "Mass/EntityQuery.h"
+#include "MassProcessor.h"
+#include "MassEntityQuery.h"
 #include "EntitySkeletonEasingModifierUAFProcessor.generated.h"
 
 /** Processor responsible for writing to UAF for easing_modifier(skeleton) */

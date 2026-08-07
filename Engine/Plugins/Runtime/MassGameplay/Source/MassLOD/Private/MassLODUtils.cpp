@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MassLODUtils.h"
-#include "Mass/CommandBuffer.h"
+#include "MassCommandBuffer.h"
 #include "HAL/IConsoleManager.h"
 
 DEFINE_LOG_CATEGORY(LogMassLOD);

@@ -5,7 +5,7 @@
 #include "Containers/ArrayView.h"
 #include "InstancedActorsTypes.h"
 #include "InstancedActorsIndex.h"
-#include "Mass/EntityQuery.h"
+#include "MassEntityQuery.h"
 #include "ActorPartition/PartitionActor.h"
 #include "Containers/BitArray.h"
 #include "Templates/SharedPointer.h"

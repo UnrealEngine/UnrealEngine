@@ -6,8 +6,8 @@
 #include "Relations/EditorDataStorageRelationColumns.h"
 #include "Elements/Framework/TypedElementQueryBuilder.h"
 #include "Elements/Framework/TypedElementRowHandleArray.h"
-#include "Mass/EntityManager.h"
-#include "Mass/TypeManager.h"
+#include "MassEntityManager.h"
+#include "MassTypeManager.h"
 #include "UObject/Package.h"
 #include "UObject/UObjectGlobals.h"
 

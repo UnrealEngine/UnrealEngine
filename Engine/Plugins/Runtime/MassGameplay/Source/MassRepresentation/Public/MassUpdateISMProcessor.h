@@ -2,8 +2,8 @@
 
 #pragma once
 
-#include "Mass/EntityQuery.h"
-#include "Mass/Processor.h"
+#include "MassEntityQuery.h"
+#include "MassProcessor.h"
 #include "MassUpdateISMProcessor.generated.h"
 
 #define UE_API MASSREPRESENTATION_API

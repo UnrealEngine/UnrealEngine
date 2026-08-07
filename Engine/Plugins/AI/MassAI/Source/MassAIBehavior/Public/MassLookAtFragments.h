@@ -3,7 +3,7 @@
 #pragma once
 
 #include "Mass/EntityHandle.h"
-#include "Mass/ArchetypeCompositionTypes.h"
+#include "MassEntityTypes.h"
 #include "MassCommonTypes.h"
 #include "MassLookAtTypes.h"
 #include "ZoneGraphTypes.h"

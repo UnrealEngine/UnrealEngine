@@ -2,8 +2,8 @@
 
 #pragma once
 
-#include "Mass/EntityQuery.h"
-#include "Mass/ObserverProcessor.h"
+#include "MassEntityQuery.h"
+#include "MassObserverProcessor.h"
 #include "EntityMassDeferredCreationTestTypes.generated.h"
 
 namespace verse

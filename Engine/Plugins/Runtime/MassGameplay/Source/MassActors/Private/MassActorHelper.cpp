@@ -3,7 +3,7 @@
 #include "MassActorHelper.h"
 #include "MassActorTypes.h"
 #include "MassActorSubsystem.h"
-#include "Mass/EntityManager.h"
+#include "MassEntityManager.h"
 #include "MassEntitySubsystem.h"
 #include "Engine/World.h"
 

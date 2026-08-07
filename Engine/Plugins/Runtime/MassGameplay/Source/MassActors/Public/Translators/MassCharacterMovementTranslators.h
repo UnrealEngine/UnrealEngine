@@ -2,10 +2,10 @@
 
 #pragma once
 
-#include "Mass/EntityQuery.h"
+#include "MassEntityQuery.h"
 #include "MassCommonFragments.h"
 #include "MassTranslator.h"
-#include "Mass/ObserverProcessor.h"
+#include "MassObserverProcessor.h"
 #include "MassCharacterMovementTranslators.generated.h"
 
 #define UE_API MASSACTORS_API

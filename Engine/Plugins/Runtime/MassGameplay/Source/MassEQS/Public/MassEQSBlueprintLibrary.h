@@ -3,7 +3,7 @@
 #pragma once
 
 #include "Kismet/BlueprintFunctionLibrary.h"
-#include "Mass/ArchetypeCompositionTypes.h"
+#include "MassEntityTypes.h"
 #include "MassEQSTypes.h"
 #include "MassEQSUtils.h"
 #include "MassEQSBlueprintLibrary.generated.h"
@@ -75,7 +75,7 @@ public:
 
 	/** Outputs an array filled with resulting EntityInfos. Note that it makes sense only if ItemType is a EnvQueryItemType_MassEntityHandle-derived type. */
 	UFUNCTION(BlueprintCallable, Category = "AI|EQS")
-	static TArray<FMassEnvQueryEntityInfoBlueprintWrapper> GetEnvironmentQueryResultAsEntityInfo(const UEnvQueryInstanceBlueprintWrapper* QueryInstance);
+	static TArray<FMassEnvQueryEntityInfoBlueprintWrapper> GetEnviromentQueryResultAsEntityInfo(const UEnvQueryInstanceBlueprintWrapper* QueryInstance);
 
 private:
 	/** Get result and immediately convert to EntityInfoBlueprintWrapper to skip an extra copy step */

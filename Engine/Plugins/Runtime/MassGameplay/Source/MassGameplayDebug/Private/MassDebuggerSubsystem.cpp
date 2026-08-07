@@ -2,10 +2,10 @@
 
 #include "MassDebuggerSubsystem.h"
 #include "EngineUtils.h"
-#include "Mass/Debugger.h"
+#include "MassDebugger.h"
 #include "MassDebugVisualizationComponent.h"
 #include "MassDebugVisualizer.h"
-#include "Mass/EntityManager.h"
+#include "MassEntityManager.h"
 #include "MassSimulationSubsystem.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MassDebuggerSubsystem)

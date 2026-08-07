@@ -4,9 +4,9 @@
 
 #include "CoreMinimal.h"
 #include "MassCommonTypes.h"
-#include "Mass/EntityQuery.h"
-#include "Mass/ArchetypeCompositionTypes.h"
-#include "Mass/Processor.h"
+#include "MassEntityQuery.h"
+#include "MassEntityTypes.h"
+#include "MassProcessor.h"
 
 #include "MassCharacterDebug.generated.h"
 

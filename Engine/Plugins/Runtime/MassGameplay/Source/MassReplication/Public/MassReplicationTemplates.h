@@ -2,11 +2,11 @@
 
 #pragma once
 
-#include "Mass/EntityView.h"
-#include "Mass/ExecutionContext.h"
+#include "MassEntityView.h"
+#include "MassExecutionContext.h"
 #include "MassReplicationTypes.h"
 #include "MassClientBubbleHandlerInterface.h"
-#include "Mass/EntityQuery.h"
+#include "MassEntityQuery.h"
 #include "MassReplicationFragments.h"
 #include <tuple>
 

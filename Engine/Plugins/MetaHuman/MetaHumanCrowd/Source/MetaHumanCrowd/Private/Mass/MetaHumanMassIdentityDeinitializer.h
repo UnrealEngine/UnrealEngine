@@ -2,8 +2,8 @@
 
 #pragma once
 
-#include "Mass/EntityQuery.h"
-#include "Mass/ObserverProcessor.h"
+#include "MassEntityQuery.h"
+#include "MassObserverProcessor.h"
 #include "MetaHumanMassIdentityDeinitializer.generated.h"
 
 #define UE_API METAHUMANCROWD_API

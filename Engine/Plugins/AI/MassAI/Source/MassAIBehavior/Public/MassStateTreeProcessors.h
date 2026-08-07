@@ -3,8 +3,8 @@
 #pragma once
 
 #include "MassSignalProcessorBase.h"
-#include "Mass/ObserverProcessor.h"
-#include "Mass/ProcessorDependencySolver.h"
+#include "MassObserverProcessor.h"
+#include "MassProcessorDependencySolver.h"
 #include "MassStateTreeProcessors.generated.h"
 
 struct FMassStateTreeExecutionContext;

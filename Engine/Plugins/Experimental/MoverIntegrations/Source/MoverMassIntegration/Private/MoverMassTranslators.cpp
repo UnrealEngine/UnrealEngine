@@ -3,12 +3,12 @@
 #include "MoverMassTranslators.h"
 #include "DefaultMovementSet/NavMoverComponent.h"
 #include "VisualLogger/VisualLogger.h"
-#include "Mass/EntityManager.h"
+#include "MassEntityManager.h"
 #include "MassCommonTypes.h"
-#include "Mass/ExecutionContext.h"
+#include "MassExecutionContext.h"
 #include "MassMovementFragments.h"
 #include "MassSpawnerTypes.h"
-#include "Mass/Debugger.h"
+#include "MassDebugger.h"
 
 DECLARE_LOG_CATEGORY_EXTERN(LogMassMoverTranslator, Log, All);
 DEFINE_LOG_CATEGORY(LogMassMoverTranslator);

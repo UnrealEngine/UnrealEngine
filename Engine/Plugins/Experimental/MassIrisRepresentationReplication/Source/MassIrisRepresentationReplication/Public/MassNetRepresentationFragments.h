@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "Mass/ArchetypeCompositionTypes.h"
+#include "MassEntityTypes.h"
 #include "MassNetRepresentationFragments.generated.h"
 
 /**

@@ -2,8 +2,8 @@
 
 #include "MassEntityLLTFixture.h"
 #include "MassArchetypeData.h"
-#include "Mass/ArchetypeTypes.h"
-#include "Mass/ObserverNotificationTypes.h"
+#include "MassArchetypeTypes.h"
+#include "MassObserverNotificationTypes.h"
 #include "StructUtils/StructUtilsTypes.h"
 #include "Algo/RandomShuffle.h"
 

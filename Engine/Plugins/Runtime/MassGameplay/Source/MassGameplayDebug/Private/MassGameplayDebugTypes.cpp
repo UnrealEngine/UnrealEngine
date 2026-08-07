@@ -3,11 +3,11 @@
 #include "MassGameplayDebugTypes.h"
 #include "MassCommonTypes.h"
 #include "MassCommonFragments.h"
-#include "Mass/EntityManager.h"
+#include "MassEntityManager.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MassGameplayDebugTypes)
 #if WITH_MASSGAMEPLAY_DEBUG
-#include "Mass/Debugger.h"
+#include "MassDebugger.h"
 
 
 namespace UE::Mass::Debug

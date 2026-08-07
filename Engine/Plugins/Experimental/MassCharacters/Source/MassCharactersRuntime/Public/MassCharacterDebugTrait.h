@@ -5,7 +5,7 @@
 #include "CoreMinimal.h"
 #include "MassCommonTypes.h"
 #include "MassEntityTraitBase.h"
-#include "Mass/ArchetypeCompositionTypes.h"
+#include "MassEntityTypes.h"
 
 #include "MassCharacterDebugTrait.generated.h"
 

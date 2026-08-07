@@ -4,8 +4,8 @@
 
 #include "Engine/World.h"
 #include "MassCommonFragments.h"
-#include "Mass/EntityManager.h"
-#include "Mass/ExecutionContext.h"
+#include "MassEntityManager.h"
+#include "MassExecutionContext.h"
 #include "MassLODFragments.h"
 #include "MassRepresentationFragments.h"
 #include "MassRepresentationSubsystem.h"

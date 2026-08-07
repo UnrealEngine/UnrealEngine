@@ -1,11 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Mass/EntityManager.h"
+#include "MassEntityManager.h"
 #include "MassEntityTestTypes.h"
-#include "Mass/EntityView.h"
-#include "Mass/ExecutionContext.h"
+#include "MassEntityView.h"
+#include "MassExecutionContext.h"
 #include "Algo/RandomShuffle.h"
-#include "Mass/CommandBuffer.h"
+#include "MassCommandBuffer.h"
 
 #define LOCTEXT_NAMESPACE "MassTest"
 

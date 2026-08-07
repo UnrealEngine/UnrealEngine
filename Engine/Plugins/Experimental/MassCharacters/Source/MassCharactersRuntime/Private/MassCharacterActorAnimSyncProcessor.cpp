@@ -10,7 +10,7 @@
 #include "MassCharacterProcessors.h"
 #include "MassCharacterSubsystem.h"
 #include "MassCharacterTypes.h"
-#include "Mass/ExecutionContext.h"
+#include "MassExecutionContext.h"
 #include "MassNetworkFragments.h"
 #include "MassRepresentationFragments.h"
 #include "MassRepresentationTypes.h"

@@ -1,9 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Processors/MassEnvQueryGeneratorProcessor_MassEntityHandles.h"
-#include "Mass/ExecutionContext.h"
+#include "MassExecutionContext.h"
 #include "MassCommonFragments.h"
-#include "Mass/ObserverRegistry.h"
+#include "MassObserverRegistry.h"
 #include "MassEQSUtils.h"
 #include "MassEQSSubsystem.h"
 #include "Generators/MassEnvQueryGenerator_MassEntityHandles.h"

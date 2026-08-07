@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "Mass/ArchetypeCompositionTypes.h"
+#include "MassEntityTypes.h"
 #include "MassNetTypes.h"
 #include "Misc/Guid.h"
 #include "Iris/ReplicationSystem/NetRefHandle.h"

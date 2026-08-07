@@ -3,9 +3,9 @@
 #include "Mesh/MassRenderStateHelper.h"
 
 #include "Engine/World.h"
-#include "Mass/CommandBuffer.h"
+#include "MassCommandBuffer.h"
 #include "MassEngineTypes.h"
-#include "Mass/EntityManager.h"
+#include "MassEntityManager.h"
 #include "MassSignalSubsystem.h"
 #include "Mesh/MassEngineMeshFragments.h"
 

@@ -24,7 +24,7 @@
 #include "HasCollisionInterface.h"
 #include "HasDynamicsInterface.h"
 #include "HasUEPhysicsProperties.h"
-#include "Mass/EntityView.h"
+#include "MassEntityView.h"
 #include "MeshEntityComponent.h"
 #include "MeshPart.h"
 #include "Physics/MassEnginePhysicsFragments.h"

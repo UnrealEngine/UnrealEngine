@@ -2,7 +2,7 @@
 
 #include "MassNetRepresentationActorManagement.h"
 #include "MassNetTypes.h"
-#include "Mass/EntityManager.h"
+#include "MassEntityManager.h"
 #include "MassRepresentationTypes.h"
 #include "MassActorSpawnerSubsystem.h"
 #include "MassAgentComponent.h"

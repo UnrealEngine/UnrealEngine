@@ -4,7 +4,7 @@
 
 #include "Containers/StaticArray.h"
 #include "Mass/EntityHandle.h"
-#include "Mass/ArchetypeCompositionTypes.h"
+#include "MassEntityTypes.h"
 #include "MassSmartObjectTypes.h"
 #include "SmartObjectRequestTypes.h"
 #include "ZoneGraphTypes.h"

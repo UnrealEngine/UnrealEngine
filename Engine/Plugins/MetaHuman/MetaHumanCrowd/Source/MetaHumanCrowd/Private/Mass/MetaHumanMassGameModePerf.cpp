@@ -3,9 +3,9 @@
 #include "MetaHumanMassGameModePerf.h"
 
 #include "Engine/World.h"
-#include "Mass/EntityManager.h"
+#include "MassEntityManager.h"
 #include "MassEntitySubsystem.h"
-#include "Mass/ExecutionContext.h"
+#include "MassExecutionContext.h"
 #include "MassSpawner.h"
 #include "Kismet/GameplayStatics.h"
 #include "Misc/NotNull.h"

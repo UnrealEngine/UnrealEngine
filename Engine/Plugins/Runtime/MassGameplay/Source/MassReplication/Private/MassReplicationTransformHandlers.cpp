@@ -1,9 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MassReplicationTransformHandlers.h"
-#include "Mass/EntityQuery.h"
+#include "MassEntityQuery.h"
 #include "MassCommonFragments.h"
-#include "Mass/ExecutionContext.h"
+#include "MassExecutionContext.h"
 #include "AIHelpers.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MassReplicationTransformHandlers)

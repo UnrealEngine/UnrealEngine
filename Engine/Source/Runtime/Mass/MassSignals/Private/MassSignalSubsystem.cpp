@@ -1,9 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MassSignalSubsystem.h"
-#include "Mass/EntityManager.h"
-#include "Mass/ExecutionContext.h"
-#include "Mass/CommandBuffer.h"
+#include "MassEntityManager.h"
+#include "MassExecutionContext.h"
+#include "MassCommandBuffer.h"
 #include "MassSignalTypes.h"
 #include "VisualLogger/VisualLogger.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"

@@ -2,8 +2,8 @@
 
 #pragma once
 
-#include "Mass/EntityQuery.h"
-#include "Mass/Processor.h"
+#include "MassEntityQuery.h"
+#include "MassProcessor.h"
 #include "InstancedActorsTypes.h"
 #include "StructUtils/SharedStruct.h"
 #include "InstancedActorsStationaryLODBatchProcessor.generated.h"

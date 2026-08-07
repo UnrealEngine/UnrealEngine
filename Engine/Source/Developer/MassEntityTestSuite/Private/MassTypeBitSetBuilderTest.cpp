@@ -3,7 +3,7 @@
 #include "AITestsCommon.h"
 #include "MassEntityTestTypes.h"
 #include "Mass/TypeBitSetBuilder.h"
-#include "Mass/BitSetRegistry.h"
+#include "MassBitSetRegistry.h"
 
 #define LOCTEXT_NAMESPACE "MassTest"
 

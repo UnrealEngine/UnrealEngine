@@ -10,7 +10,7 @@
 #include "MassZoneGraphNavigationUtils.h"
 #include "ZoneGraphSubsystem.h"
 #include "StateTreeLinker.h"
-#include "Mass/Debugger.h"
+#include "MassDebugger.h"
 #include "MassStateTreeDependency.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MassZoneGraphPathFollowTask)

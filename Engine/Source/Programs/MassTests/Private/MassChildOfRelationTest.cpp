@@ -4,11 +4,11 @@
 #include "MassEntityLLTProcessors.h"
 #include "MassEntityLLTTypes.h"
 
-#include "Mass/EntityBuilder.h"
-#include "Mass/RelationCommands.h"
-#include "Mass/ExecutionContext.h"
+#include "MassEntityBuilder.h"
+#include "MassRelationCommands.h"
+#include "MassExecutionContext.h"
 #include "Algo/Compare.h"
-#include "Mass/Relations/ChildOf.h"
+#include "Relations/MassChildOf.h"
 
 #include "TestHarness.h"
 

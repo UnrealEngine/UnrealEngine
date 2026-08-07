@@ -3,7 +3,7 @@
 #pragma once
 
 #include "Mass/EntityHandle.h"
-#include "Mass/ExecutionContext.h"
+#include "MassExecutionContext.h"
 #include "StateTreeExecutionContext.h"
 #include "MassStateTreeExecutionContext.generated.h"
 

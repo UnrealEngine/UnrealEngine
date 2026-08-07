@@ -1,13 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Steering/MassSteeringProcessors.h"
-#include "MassDebuggerWorld.h"
 #include "MassCommonUtils.h"
-#include "Mass/CommandBuffer.h"
-#include "Mass/DebugLogging.h"
+#include "MassCommandBuffer.h"
+#include "MassDebugLogging.h"
 #include "MassCommonFragments.h"
-#include "Mass/Debugger.h"
-#include "Mass/ExecutionContext.h"
+#include "MassDebugger.h"
+#include "MassExecutionContext.h"
 #include "MassMovementFragments.h"
 #include "MassNavigationFragments.h"
 #include "Steering/MassSteeringFragments.h"

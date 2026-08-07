@@ -10,7 +10,7 @@
 #include "ZoneGraphBuilder.h"
 #endif
 #include "MassSystem.h"
-#include "Mass/TypeManager.h"
+#include "MassTypeManager.h"
 #include "ZoneGraphSubsystem.generated.h"
 
 class UWorld;

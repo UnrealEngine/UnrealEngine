@@ -2,9 +2,9 @@
 
 #pragma once
 
-#include "Mass/ObserverProcessor.h"
-#include "Mass/Processor.h"
-#include "Mass/EntityQuery.h"
+#include "MassObserverProcessor.h"
+#include "MassProcessor.h"
+#include "MassEntityQuery.h"
 #include "MassSmartObjectProcessor.generated.h"
 
 #define UE_API MASSSMARTOBJECTS_API

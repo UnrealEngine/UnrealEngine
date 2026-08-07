@@ -2,10 +2,10 @@
 
 #pragma once
 
-#include "Mass/ObserverProcessor.h"
+#include "MassObserverProcessor.h"
 #include "MassSignalProcessorBase.h"
 #include "SmartObjectTypes.h"
-#include "Mass/EntityQuery.h"
+#include "MassEntityQuery.h"
 #include "MassSmartObjectRegistration.generated.h"
 
 class USmartObjectDefinition;

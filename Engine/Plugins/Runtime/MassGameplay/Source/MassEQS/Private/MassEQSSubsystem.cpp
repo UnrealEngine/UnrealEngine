@@ -2,7 +2,7 @@
 
 #include "MassEQSSubsystem.h"
 
-#include "Mass/CommandBuffer.h"
+#include "MassCommandBuffer.h"
 #include "MassEntitySubsystem.h"
 #include "MassEQS.h"
 

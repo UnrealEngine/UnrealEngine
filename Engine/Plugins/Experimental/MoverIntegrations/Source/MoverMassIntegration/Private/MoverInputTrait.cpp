@@ -3,7 +3,7 @@
 #include "MoverInputTrait.h"
 
 #include "MassEntityTemplateRegistry.h"
-#include "Mass/EntityView.h"
+#include "MassEntityView.h"
 #include "MassMovementFragments.h"
 #include "MassMoverInputComponent.h"
 #include "MassMoverInputTranslator.h"

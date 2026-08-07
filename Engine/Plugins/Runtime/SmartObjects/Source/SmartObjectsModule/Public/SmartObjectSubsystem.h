@@ -21,7 +21,7 @@
 #endif
 
 #include "MassSystem.h"
-#include "Mass/TypeManager.h"
+#include "MassTypeManager.h"
 #include "SmartObjectSubsystem.generated.h"
 
 struct FSmartObjectRequest;

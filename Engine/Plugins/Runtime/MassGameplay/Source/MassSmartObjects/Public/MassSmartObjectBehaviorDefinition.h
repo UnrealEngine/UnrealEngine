@@ -2,8 +2,8 @@
 
 #pragma once
 
-#include "Mass/ArchetypeCompositionTypes.h"
-#include "Mass/EntityView.h"
+#include "MassEntityTypes.h"
+#include "MassEntityView.h"
 #include "SmartObjectDefinition.h"
 #include "MassSmartObjectBehaviorDefinition.generated.h"
 

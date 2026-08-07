@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "Mass/ArchetypeCompositionTypes.h"
+#include "MassEntityTypes.h"
 #include "CharacterTrajectoryUAFFragments.generated.h"
 
 // Variable name references used by UCharacterTrajectoryToUAFProcessor to write

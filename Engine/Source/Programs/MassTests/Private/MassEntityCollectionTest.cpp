@@ -2,8 +2,8 @@
 
 #include "MassEntityLLTFixture.h"
 #include "Algo/Compare.h"
-#include "Mass/EntityCollection.h"
-#include "Mass/EntityUtils.h"
+#include "MassEntityCollection.h"
+#include "MassEntityUtils.h"
 #include "TestMacros/Assertions.h"
 
 

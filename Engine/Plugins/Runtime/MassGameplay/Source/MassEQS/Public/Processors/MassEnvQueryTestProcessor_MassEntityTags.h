@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "Mass/EntityQuery.h"
+#include "MassEntityQuery.h"
 #include "Processors/MassEnvQueryProcessorBase.h"
 #include "MassEnvQueryTestProcessor_MassEntityTags.generated.h"
 

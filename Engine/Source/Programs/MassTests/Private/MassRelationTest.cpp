@@ -3,8 +3,8 @@
 #include "MassEntityLLTFixture.h"
 #include "MassEntityLLTProcessors.h"
 #include "MassEntityLLTTypes.h"
-#include "Mass/EntityBuilder.h"
-#include "Mass/RelationManager.h"
+#include "MassEntityBuilder.h"
+#include "MassRelationManager.h"
 
 #include "TestHarness.h"
 #include "TestMacros/Assertions.h"

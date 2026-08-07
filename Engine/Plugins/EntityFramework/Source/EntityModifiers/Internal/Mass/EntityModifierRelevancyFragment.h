@@ -6,7 +6,7 @@
 #include "Mass/EntityElementTypes.h"
 #include "UObject/ObjectKey.h"
 #include "EntityModifierBase.h"
-#include "Mass/ArchetypeCompositionTypes.h"
+#include "MassEntityTypes.h"
 #include "EntityModifierRelevancyFragment.generated.h"
 
 #define UE_API ENTITYMODIFIERS_API

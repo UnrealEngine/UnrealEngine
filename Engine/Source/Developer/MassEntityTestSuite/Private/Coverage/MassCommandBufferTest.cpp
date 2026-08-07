@@ -2,12 +2,12 @@
 
 #include "AITestsCommon.h"
 #include "Async/ParallelFor.h"
-#include "Mass/EntityManager.h"
+#include "MassEntityManager.h"
 #include "MassEntityTestTypes.h"
-#include "Mass/CommandBuffer.h"
-#include "Mass/CommandBufferPool.h"
-#include "Mass/Commands.h"
-#include "Mass/EntityView.h"
+#include "MassCommandBuffer.h"
+#include "MassCommandBufferPool.h"
+#include "MassCommands.h"
+#include "MassEntityView.h"
 
 #define LOCTEXT_NAMESPACE "MassTest"
 

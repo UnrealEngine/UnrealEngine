@@ -1,11 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MassVisualizationLODProcessor.h"
-#include "MassDebuggerWorld.h"
 #include "MassCommonFragments.h"
-#include "Mass/Debugger.h"
+#include "MassDebugger.h"
 #include "MassRepresentationDebug.h"
-#include "Mass/ExecutionContext.h"
+#include "MassExecutionContext.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MassVisualizationLODProcessor)
 

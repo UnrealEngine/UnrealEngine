@@ -2,9 +2,9 @@
 
 #pragma once
 
-#include "Mass/Processor.h"
+#include "MassProcessor.h"
 #include "MassCommonTypes.h" // For WITH_MASSGAMEPLAY_DEBUG
-#include "Mass/EntityQuery.h"
+#include "MassEntityQuery.h"
 #include "MassMovementProcessors.generated.h"
 
 #define UE_API MASSMOVEMENT_API

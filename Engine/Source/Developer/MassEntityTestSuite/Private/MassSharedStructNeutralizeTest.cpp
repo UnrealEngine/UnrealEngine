@@ -2,7 +2,7 @@
 
 #include "AITestsCommon.h"
 #include "MassEntityTestTypes.h"
-#include "Mass/ArchetypeCompositionTypes.h"
+#include "MassEntityTypes.h"
 #include "Misc/AssertionMacros.h"
 #include "StructUtils/SharedStruct.h"
 #include "StructUtils/StructUtilsMacros.h"

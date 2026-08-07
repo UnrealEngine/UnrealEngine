@@ -1,13 +1,13 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MassSmartObjectRegistration.h"
-#include "Engine/World.h"
 
 #include "MassActorSubsystem.h"
 #include "MassCommonFragments.h"
-#include "Mass/ExecutionContext.h"
+#include "MassExecutionContext.h"
 #include "MassSignalSubsystem.h"
 #include "SmartObjectSubsystem.h"
+#include "Engine/World.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MassSmartObjectRegistration)
 

@@ -3,10 +3,10 @@
 #include "MassCharacterTrajectoryTrait.h"
 #include "MassWorldUtils.h"
 
-#include "Mass/DebugLogging.h"
+#include "MassDebugLogging.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "MassEntityTemplateRegistry.h"
-#include "Mass/EntityView.h"
+#include "MassEntityView.h"
 #include "MassMovementFragments.h"
 #include "MassCharacterTrajectoryFragments.h"
 

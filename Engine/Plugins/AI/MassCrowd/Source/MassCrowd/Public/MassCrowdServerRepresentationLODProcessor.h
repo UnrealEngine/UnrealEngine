@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "Mass/Processor.h"
+#include "MassProcessor.h"
 #include "MassLODCalculator.h"
 #include "MassLODTickRateController.h"
 

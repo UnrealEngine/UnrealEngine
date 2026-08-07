@@ -6,8 +6,8 @@
 #include "MassStateTreeFragments.h"
 #include "MassCommonFragments.h"
 #include "MassCommonTypes.h"
-#include "Mass/Debugger.h"
-#include "Mass/ExecutionContext.h"
+#include "MassDebugger.h"
+#include "MassExecutionContext.h"
 #include "VisualLogger/VisualLogger.h"
 #include "Engine/World.h"
 

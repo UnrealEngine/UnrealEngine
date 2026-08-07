@@ -5,7 +5,7 @@
 #include "MassLODFragments.h"
 #include "MassRepresentationFragments.h"
 #include "MassActorSpawnerSubsystem.h"
-#include "Mass/ObserverProcessor.h"
+#include "MassObserverProcessor.h"
 #include "MassRepresentationProcessor.generated.h"
 
 #define UE_API MASSREPRESENTATION_API

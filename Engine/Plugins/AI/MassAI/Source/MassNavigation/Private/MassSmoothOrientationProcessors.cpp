@@ -2,9 +2,9 @@
 
 #include "SmoothOrientation/MassSmoothOrientationProcessors.h"
 #include "SmoothOrientation/MassSmoothOrientationFragments.h"
-#include "Mass/CommandBuffer.h"
+#include "MassCommandBuffer.h"
 #include "MassCommonFragments.h"
-#include "Mass/ExecutionContext.h"
+#include "MassExecutionContext.h"
 #include "MassNavigationFragments.h"
 #include "MassMovementFragments.h"
 #include "Math/UnrealMathUtility.h"

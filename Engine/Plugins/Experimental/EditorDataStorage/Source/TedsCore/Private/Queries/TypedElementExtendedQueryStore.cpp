@@ -5,7 +5,7 @@
 #include "DataStorage/Debug/Log.h"
 #include "DataStorage/Queries/Conditions.h"
 #include "MassProcessingPhaseManager.h"
-#include "Mass/Processor.h"
+#include "MassProcessor.h"
 #include "Misc/OutputDevice.h"
 #include "Processors/TypedElementProcessorAdaptors.h"
 #include "Subsystems/Subsystem.h"

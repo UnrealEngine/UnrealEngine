@@ -1,10 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Mass/EntityManager.h"
-#include "Mass/ProcessingTypes.h"
+#include "MassEntityManager.h"
+#include "MassProcessingTypes.h"
 #include "MassEntityTestTypes.h"
-#include "Mass/Executor.h"
-#include "Mass/EntityView.h"
+#include "MassExecutor.h"
+#include "MassEntityView.h"
 #include "Serialization/MemoryWriter.h"
 #include "Serialization/MemoryReader.h"
 

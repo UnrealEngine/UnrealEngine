@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "Mass/EntityManager.h"
+#include "MassEntityManager.h"
 #include "MassSubsystemBase.h"
 #include "MassEntityTemplateRegistry.h"
 #include "MassSpawnerSubsystem.generated.h"

@@ -14,7 +14,6 @@ public class MassGameplayToolset : ModuleRules
 		{
 			"CoreUObject",
 			"Engine",
-			"MassCore",
 			"MassEntity",
 			"MassSpawner",
 			"ToolsetRegistry",

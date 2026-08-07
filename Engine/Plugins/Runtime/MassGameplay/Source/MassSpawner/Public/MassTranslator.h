@@ -2,8 +2,8 @@
 
 #pragma once
 
-#include "Mass/Processor.h"
-#include "Mass/ArchetypeCompositionTypes.h"
+#include "MassProcessor.h"
+#include "MassEntityTypes.h"
 #include "MassTranslator.generated.h"
 
 #define UE_API MASSSPAWNER_API

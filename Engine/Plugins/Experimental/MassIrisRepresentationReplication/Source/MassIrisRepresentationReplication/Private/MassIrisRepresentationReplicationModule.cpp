@@ -6,7 +6,7 @@
 #include "MassNetProxy.h"
 #include "MassNetExampleTransformSerializer.h"
 #include "MassNetTypes.h"
-#include "Mass/EntityManager.h"
+#include "MassEntityManager.h"
 #include "MassEntitySubsystem.h"
 // Include the neutral MassNetwork header directly so this companion compiles without a
 // MassReplication dependency in its build graph.

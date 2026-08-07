@@ -4,7 +4,7 @@
 #include "MassIrisReplicationSettings.h"
 #include "MassNetTypes.h"
 #include "MassNetFragmentSerializer.h"
-#include "Mass/ArchetypeCompositionTypes.h"
+#include "MassEntityTypes.h"
 #include "UObject/UnrealType.h"
 
 TSharedPtr<FMassNetReplicationProfile> FMassNetProfileBuilder::BuildFromComposition(

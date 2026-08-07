@@ -6,7 +6,7 @@
 #include "MassNavigationFragments.h"
 #include "MassZoneGraphNavigationFragments.h"
 #include "Engine/World.h"
-#include "Mass/EntityUtils.h"
+#include "MassEntityUtils.h"
 #include "MassWorldUtils.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MassZoneGraphNavigationTrait)

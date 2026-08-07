@@ -2,8 +2,8 @@
 
 #include "Queries/QueryContextCapabilities/TableCapabilities.h"
 
-#include "Mass/ArchetypeTypes.h"
-#include "Mass/ExecutionContext.h"
+#include "MassArchetypeTypes.h"
+#include "MassExecutionContext.h"
 #include "Queries/DirectContextEnvironment.h"
 #include "Queries/ProcessorContextEnvironment.h"
 #include "TypedElementDatabaseEnvironment.h"

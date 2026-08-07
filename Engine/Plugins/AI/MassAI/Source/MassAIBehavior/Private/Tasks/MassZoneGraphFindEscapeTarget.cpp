@@ -10,7 +10,7 @@
 #include "MassStateTreeExecutionContext.h"
 #include "ZoneGraphSettings.h"
 #include "StateTreeLinker.h"
-#include "Mass/Debugger.h"
+#include "MassDebugger.h"
 #include "MassStateTreeDependency.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MassZoneGraphFindEscapeTarget)

@@ -2,7 +2,7 @@
 
 #include "TypedElementDatabaseEnvironment.h"
 
-#include "Mass/CommandBuffer.h"
+#include "MassCommandBuffer.h"
 #include "Templates/UnrealTemplate.h"
 #include "TypedElementDatabase.h"
 

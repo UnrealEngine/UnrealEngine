@@ -3,7 +3,7 @@
 #pragma once
 
 #include "MassSignalProcessorBase.h"
-#include "Mass/ObserverProcessor.h"
+#include "MassObserverProcessor.h"
 #include "MassZoneGraphAnnotationProcessors.generated.h"
 
 #define UE_API MASSAIBEHAVIOR_API

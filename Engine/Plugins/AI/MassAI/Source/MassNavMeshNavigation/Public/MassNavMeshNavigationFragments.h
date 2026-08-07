@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "Mass/ArchetypeCompositionTypes.h"
+#include "MassEntityTypes.h"
 #include "MassCommonTypes.h"
 #include "MassNavigationTypes.h"
 #include "AI/Navigation/NavigationTypes.h"
@@ -90,7 +90,7 @@ struct FMassNavMeshShortPathFragment : public FMassFragment
 	/** True when path follow is completed. */
 	uint8 bDone : 1 = false;
 
-	/** True when the path has been initialized. */
+	/** True when the path has been initalized. */
 	uint8 bInitialized : 1 = false;
 };
 

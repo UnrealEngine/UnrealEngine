@@ -24,7 +24,7 @@
 #include "MassCommonFragments.h"
 #include "MassEntityConfigAsset.h"
 #include "MassEntityTemplate.h"
-#include "Mass/EntityView.h"
+#include "MassEntityView.h"
 #include "MassLODFragments.h"
 #include "MassLODTrait.h"
 #include "MassRepresentationProcessor.h"

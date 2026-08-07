@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "Mass/EntityQuery.h"
+#include "MassEntityQuery.h"
 #include "MassTranslator.h"
 #include "MassCommonFragments.h"
 #include "MassTranslators_BehaviorTree.generated.h"

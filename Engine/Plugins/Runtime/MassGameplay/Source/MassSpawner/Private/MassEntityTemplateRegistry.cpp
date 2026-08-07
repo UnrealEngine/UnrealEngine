@@ -4,15 +4,15 @@
 #include "MassWorldUtils.h"
 #include "MassCommonTypes.h"
 #include "MassSpawnerTypes.h"
-#include "Mass/EntityManager.h"
+#include "MassEntityManager.h"
 #include "Engine/World.h"
 #include "VisualLogger/VisualLogger.h"
-#include "Mass/ArchetypeCompositionTypes.h"
+#include "MassEntityTypes.h"
 #include "MassEntityTraitBase.h"
 
 #if WITH_EDITOR
 #include "Editor.h"
-#include "Mass/Debugger.h"
+#include "MassDebugger.h"
 #include "MassEntityEditor.h"
 #endif
 

@@ -6,7 +6,7 @@
 #include "MassNetTypes.h"
 #include "MassNetProfile.h"
 #include "MassNetProfileRegistry.h"
-#include "Mass/ArchetypeCompositionTypes.h"
+#include "MassEntityTypes.h"
 #include "Mass/EntityHandle.h"
 #include "Delegates/Delegate.h"
 #include "UObject/UObjectGlobals.h"

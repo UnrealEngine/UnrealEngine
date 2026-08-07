@@ -3,7 +3,7 @@
 #pragma once
 
 #include "MassSubsystemBase.h"
-#include "Mass/EntityManager.h"
+#include "MassEntityManager.h"
 #include "MassEntitySubsystem.generated.h"
 
 #define UE_API MASSENTITY_API

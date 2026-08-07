@@ -1,15 +1,14 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MassSimulationLOD.h"
-#include "MassDebuggerWorld.h"
 
 #include "MassCommonFragments.h"
-#include "Mass/ExecutionContext.h"
+#include "MassExecutionContext.h"
 #include "GameFramework/PlayerController.h"
 #include "Engine/World.h"
 #include "VisualLogger/VisualLogger.h"
 #include "MassLODUtils.h"
-#include "Mass/Debugger.h"
+#include "MassDebugger.h"
 
 //-----------------------------------------------------------------------------
 // FMassSimulationLODParameters

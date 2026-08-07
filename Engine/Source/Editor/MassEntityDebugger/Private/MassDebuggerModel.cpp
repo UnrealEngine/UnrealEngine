@@ -1,12 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MassDebuggerModel.h"
-#include "Mass/Processor.h"
-#include "Mass/EntityManager.h"
-#include "Mass/EntityQuery.h"
+#include "MassProcessor.h"
+#include "MassEntityManager.h"
+#include "MassEntityQuery.h"
 #include "MassProcessingPhaseManager.h"
 #include "Engine/Engine.h"
-#include "Mass/Debugger.h"
+#include "MassDebugger.h"
 #include "MassDebuggerSettings.h"
 #include "UObject/UObjectIterator.h"
 #include "Containers/UnrealString.h"

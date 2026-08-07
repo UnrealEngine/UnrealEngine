@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "Mass/EntityQuery.h"
+#include "MassEntityQuery.h"
 #include "MassCommonFragments.h"
 #include "MassTranslator.h"
 #include "MassSceneComponentLocationTranslator.generated.h"

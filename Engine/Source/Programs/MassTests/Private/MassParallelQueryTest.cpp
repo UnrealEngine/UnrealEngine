@@ -1,9 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MassEntityLLTFixture.h"
-#include "Mass/ExecutionContext.h"
+#include "MassExecutionContext.h"
 #include "MassArchetypeData.h"
-#include "Mass/Commands.h"
+#include "MassCommands.h"
 
 #include <atomic>
 

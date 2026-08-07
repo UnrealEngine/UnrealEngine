@@ -1,8 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "DebugVisLocationProcessor.h"
-#include "MassDebuggerWorld.h"
-#include "Mass/Debugger.h"
+#include "MassDebugger.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(DebugVisLocationProcessor)
 
@@ -11,8 +10,8 @@
 #include "MassDebugVisualizationComponent.h"
 #include "MassCommonFragments.h"
 #include "Components/InstancedStaticMeshComponent.h"
-#include "Mass/EntityManager.h"
-#include "Mass/ExecutionContext.h"
+#include "MassEntityManager.h"
+#include "MassExecutionContext.h"
 #include "MassMovementFragments.h"
 #include "MassDebugDrawHelpers.h"
 

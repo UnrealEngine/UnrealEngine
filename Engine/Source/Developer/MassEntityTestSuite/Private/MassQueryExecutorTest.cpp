@@ -1,14 +1,14 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AITestsCommon.h"
-#include "Mass/EntityManager.h"
-#include "Mass/ProcessingTypes.h"
+#include "MassEntityManager.h"
+#include "MassProcessingTypes.h"
 #include "MassEntityTestTypes.h"
-#include "Mass/EntityUtils.h"
-#include "Mass/Executor.h"
-#include "Mass/ExecutionContext.h"
-#include "Mass/ProcessingContext.h"
-#include "Mass/QueryExecutor.h"
+#include "MassEntityUtils.h"
+#include "MassExecutor.h"
+#include "MassExecutionContext.h"
+#include "MassProcessingContext.h"
+#include "MassQueryExecutor.h"
 #include "HAL/PlatformTime.h"
 
 

@@ -3,7 +3,7 @@
 #include "MassEntityLLTFixture.h"
 #include "MassEntityLLTProcessors.h"
 #include "MassEntityLLTTypes.h"
-#include "Mass/TypeManager.h"
+#include "MassTypeManager.h"
 
 #include "TestHarness.h"
 

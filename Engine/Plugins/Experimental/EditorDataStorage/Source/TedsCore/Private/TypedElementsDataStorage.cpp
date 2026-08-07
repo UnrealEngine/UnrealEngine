@@ -10,7 +10,7 @@
 #include "Elements/Interfaces/TypedElementDataStorageFactory.h"
 #include "Features/IModularFeatures.h"
 #include "ISettingsModule.h"
-#include "Mass/ArchetypeCompositionTypes.h"
+#include "MassEntityTypes.h"
 #include "Misc/CoreDelegates.h"
 #include "Templates/IsPolymorphic.h"
 #include "TypedElementDatabase.h"

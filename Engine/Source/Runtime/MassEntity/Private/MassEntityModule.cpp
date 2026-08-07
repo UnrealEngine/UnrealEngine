@@ -1,22 +1,26 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Features/IModularFeatures.h"
-#include "Mass/Debugger.h"
+#include "MassDebugger.h"
 #include "Mass/Element.h"
 #include "MassEntityHooks.h"
 #include "MassEntitySettings.h"
-#include "MassCoreModuleState.h"
-#include "Mass/ArchetypeCompositionTypes.h"
+#include "MassEntityTypes.h"
 #include "MassLogging.h"
-#include "Mass/ProcessingTypes.h"
+#include "MassProcessingTypes.h"
 #include "VisualLogger/VisualLogger.h"
 #include "Modules/ModuleInterface.h"
 #include "Modules/ModuleManager.h"
-#include "Mass/Relations/ChildOf.h"
+#include "Relations/MassChildOf.h"
 #include "RewindDebuggerRuntimeInterface/IRewindDebuggerRuntimeExtension.h"
 #include "Trace/MassRewindDebuggerIntegration.h"
 
 #define LOCTEXT_NAMESPACE "Mass"
+
+namespace UE::Mass::Private
+{
+	std::atomic<bool> bModuleDefaultsPublished = false;
+} // namespace UE::Mass::Private
 
 // UE_MASS_RECORDING_ENABLED hand-mirrors the shape of UE_DEBUG_RECORDING_ENABLED (see MassLogging.h);
 // catch the mirrors drifting apart in the direction that would silently stop Mass recording.

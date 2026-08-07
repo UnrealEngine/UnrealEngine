@@ -4,8 +4,8 @@
 #include "InstancedStaticMeshComponentHelper.h"
 #include "InstancedStaticMeshSceneProxyDesc.h"
 #include "Mass/EntityFragments.h"
-#include "Mass/ExecutionContext.h"
-#include "Mass/ObserverProcessor.h"
+#include "MassExecutionContext.h"
+#include "MassObserverProcessor.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "StaticMeshSceneProxyDesc.h"
 

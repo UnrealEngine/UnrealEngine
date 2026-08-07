@@ -4,7 +4,7 @@
 
 #include "Async/Mutex.h"
 #include "DynamicColumnGenerator.h"
-#include "Mass/EntityManager.h"
+#include "MassEntityManager.h"
 #include "MassProcessingPhaseManager.h"
 #include "TableManager.h"
 #include "Templates/SharedPointer.h"

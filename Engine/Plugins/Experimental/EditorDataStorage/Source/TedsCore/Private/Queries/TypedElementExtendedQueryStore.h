@@ -3,8 +3,8 @@
 #pragma once
 
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
-#include "Mass/EntityQuery.h"
-#include "Mass/Requirements.h"
+#include "MassEntityQuery.h"
+#include "MassRequirements.h"
 #include "TypedElementHandleStore.h"
 
 struct FMassEntityManager;

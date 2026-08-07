@@ -3,7 +3,7 @@
 #pragma once
 
 #include "MassRepresentationFragments.h"
-#include "Mass/Processor.h"
+#include "MassProcessor.h"
 #include "MassVisualizationLODProcessor.generated.h"
 
 

@@ -1,15 +1,15 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AITestsCommon.h"
-#include "Mass/DebuggerBreakpoints.h"
+#include "MassDebuggerBreakpoints.h"
 
 #if WITH_MASSENTITY_DEBUG
 
-#include "Mass/EntityManager.h"
+#include "MassEntityManager.h"
 #include "MassEntityTestTypes.h"
-#include "Mass/CommandBuffer.h"
-#include "Mass/Debugger.h"
-#include "Mass/ArchetypeCompositionTypes.h"
+#include "MassCommandBuffer.h"
+#include "MassDebugger.h"
+#include "MassEntityTypes.h"
 #include "Mass/TestableEnsures.h"
 
 #define LOCTEXT_NAMESPACE "MassTest"

@@ -2,10 +2,10 @@
 
 #pragma once
 
-#include "Mass/EntityManager.h"
-#include "Mass/ArchetypeCompositionTypes.h"
-#include "Mass/TypeManager.h"
-#include "Mass/ArchetypeTypes.h"
+#include "MassEntityManager.h"
+#include "MassEntityTypes.h"
+#include "MassTypeManager.h"
+#include "MassArchetypeTypes.h"
 #include "MassProcessingPhaseManager.h"
 #include "MassEntityLLTTypes.h"
 #include "MassEntityLLTProcessors.h"

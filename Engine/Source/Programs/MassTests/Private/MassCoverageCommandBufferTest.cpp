@@ -3,10 +3,10 @@
 #include "Async/ParallelFor.h"
 #include "MassEntityLLTFixture.h"
 #include "MassEntityLLTTypes.h"
-#include "Mass/CommandBuffer.h"
-#include "Mass/CommandBufferPool.h"
-#include "Mass/Commands.h"
-#include "Mass/EntityView.h"
+#include "MassCommandBuffer.h"
+#include "MassCommandBufferPool.h"
+#include "MassCommands.h"
+#include "MassEntityView.h"
 
 #include "TestHarness.h"
 

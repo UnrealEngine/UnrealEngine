@@ -1,12 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MassCrowdServerRepresentationTrait.h"
-#include "Mass/EntityManager.h"
+#include "MassEntityManager.h"
 #include "MassEntityTemplateRegistry.h"
 #include "MassCrowdRepresentationSubsystem.h"
 #include "MassCrowdRepresentationActorManagement.h"
 #include "MassActorSubsystem.h"
-#include "Mass/EntityUtils.h"
+#include "MassEntityUtils.h"
 #include "MassWorldUtils.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MassCrowdServerRepresentationTrait)

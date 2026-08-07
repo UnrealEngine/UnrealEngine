@@ -2,7 +2,7 @@
 
 #include "MassTranslator.h"
 #include "MassCommonTypes.h"
-#include "Mass/EntityQuery.h"
+#include "MassEntityQuery.h"
 
 //----------------------------------------------------------------------//
 //  UMassTranslator

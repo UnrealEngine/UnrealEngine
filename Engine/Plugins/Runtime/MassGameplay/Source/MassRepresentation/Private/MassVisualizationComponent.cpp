@@ -3,7 +3,7 @@
 #include "MassVisualizationComponent.h"
 #include "CoreGlobals.h"
 #include "Logging/LogMacros.h"
-#include "Mass/ArchetypeCompositionTypes.h"
+#include "MassEntityTypes.h"
 #include "MassVisualizer.h"
 #include "MassRepresentationTypes.h"
 #include "Components/InstancedStaticMeshComponent.h"

@@ -5,7 +5,7 @@
 #include "EntityModifierBase.h"
 #include "EntityModifiersUtils.h"
 #include "IEntityModifierRelevancyTarget.h"
-#include "Mass/ExecutionContext.h"
+#include "MassExecutionContext.h"
 #include "Engine/World.h"
 #include "Mass/EntityModifierRelevancyFragment.h"
 #include "Verse.Verse.gen.h"

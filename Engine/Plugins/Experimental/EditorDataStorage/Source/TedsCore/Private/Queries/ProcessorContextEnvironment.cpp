@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Queries/ProcessorContextEnvironment.h"
-#include "Mass/ExecutionContext.h"
+#include "MassExecutionContext.h"
 #include "TypedElementUtils.h"
 
 namespace UE::Editor::DataStorage::Queries

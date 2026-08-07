@@ -2,7 +2,7 @@
 
 #include "SMassQuery.h"
 #include "SMassBitSet.h"
-#include "Mass/ArchetypeCompositionTypes.h"
+#include "MassEntityTypes.h"
 #include "MassDebuggerModel.h"
 #include "Widgets/Text/SRichTextBlock.h"
 #include "Styling/AppStyle.h"

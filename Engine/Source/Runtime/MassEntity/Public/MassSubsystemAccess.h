@@ -2,9 +2,9 @@
 
 #pragma once
 
-#include "Mass/SystemAccess.h"
-#include "Mass/ArchetypeCompositionTypes.h"
-#include "Mass/Requirements.h"
+#include "MassSystemAccess.h"
+#include "MassEntityTypes.h"
+#include "MassRequirements.h"
 #include "MassSystem.h"
 #include "Subsystems/EngineSubsystem.h"
 #include "Subsystems/GameInstanceSubsystem.h"
@@ -181,18 +181,3 @@ struct FMassSubsystemAccess : UE::Mass::FSystemAccess
 protected:
 	MASSENTITY_API UWorld* GetWorld() const;
 };
-//-----------------------------------------------------------------------------
-// FMassExecutionContext::SubsystemAccess - defined here (not in MassCore) because the deprecated return
-// type is the Engine-side FMassSubsystemAccess. The member is the base type; the derived type adds no data
-// nor virtual functions, so exposing it as the derived type is safe - guarded by the static_assert.
-//-----------------------------------------------------------------------------
-#include "Mass/ExecutionContext.h"
-
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-inline FMassSubsystemAccess& FMassExecutionContext::SubsystemAccess()
-{
-	static_assert(sizeof(FMassSubsystemAccess) == sizeof(UE::Mass::FSystemAccess)
-		, "FMassSubsystemAccess must not add data members - FMassExecutionContext::SubsystemAccess relies on it");
-	return static_cast<FMassSubsystemAccess&>(GetSystemAccess());
-}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS

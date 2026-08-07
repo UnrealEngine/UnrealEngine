@@ -1,10 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MassEntityLLTProcessors.h"
-#include "Mass/EntityManager.h"
-#include "Mass/Executor.h"
-#include "Mass/ExecutionContext.h"
-#include "Mass/ProcessingContext.h"
+#include "MassEntityManager.h"
+#include "MassExecutor.h"
+#include "MassExecutionContext.h"
+#include "MassProcessingContext.h"
 
 UE_DISABLE_OPTIMIZATION_SHIP
 

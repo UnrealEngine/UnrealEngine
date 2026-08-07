@@ -4,7 +4,7 @@
 
 // Needed for the EProcessorExecutionFlags::None default argument below; the enumerator isn't available
 // through an opaque enum declaration.
-#include "Mass/ProcessingTypes.h"
+#include "MassProcessingTypes.h"
 #include "Templates/SharedPointerFwd.h"
 
 #define UE_API MASSENTITY_API

@@ -2,10 +2,10 @@
 
 #include "MassStateTreeExecutionContext.h"
 #include "MassStateTreeTypes.h"
-#include "Mass/EntityManager.h"
-#include "Mass/ExecutionContext.h"
+#include "MassEntityManager.h"
+#include "MassExecutionContext.h"
 #include "MassSignalSubsystem.h"
-#include "Mass/EntityView.h"
+#include "MassEntityView.h"
 #include "Engine/World.h"
 #include "ProfilingDebugging/CsvProfiler.h"
 

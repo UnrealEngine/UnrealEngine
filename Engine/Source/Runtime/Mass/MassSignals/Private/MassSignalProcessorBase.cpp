@@ -2,8 +2,8 @@
 
 #include "MassSignalProcessorBase.h"
 #include "MassSignalSubsystem.h"
-#include "Mass/ArchetypeTypes.h"
-#include "Mass/ExecutionContext.h"
+#include "MassArchetypeTypes.h"
+#include "MassExecutionContext.h"
 #include "Engine/World.h"
 #include "Misc/ScopeLock.h"
 #include "Misc/ScopeRWLock.h"

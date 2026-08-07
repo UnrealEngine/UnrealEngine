@@ -2,11 +2,11 @@
 
 #include "AITestsCommon.h"
 #include "Engine/Engine.h"
-#include "Mass/ProcessorDependencySolver.h"
+#include "MassProcessorDependencySolver.h"
 #include "MassEntityTestTypes.h"
 #include "MassSubsystemAccess.h"
-#include "Mass/SystemAccess.h"
-#include "Mass/ExecutionContext.h"
+#include "MassSystemAccess.h"
+#include "MassExecutionContext.h"
 
 #define LOCTEXT_NAMESPACE "MassTest"
 

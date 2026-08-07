@@ -6,8 +6,8 @@
 
 #if WITH_EDITORONLY_DATA
 #include "MassCommonTypes.h"
-#include "Mass/EntityQuery.h"
-#include "Mass/ObserverProcessor.h"
+#include "MassEntityQuery.h"
+#include "MassObserverProcessor.h"
 #include "AssignDebugVisProcessor.generated.h"
 
 #define UE_API MASSGAMEPLAYDEBUG_API

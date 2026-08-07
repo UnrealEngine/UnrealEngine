@@ -3,7 +3,7 @@
 #pragma once
 
 #include "MassCommonFragments.h"
-#include "Mass/EntityQuery.h"
+#include "MassEntityQuery.h"
 #include "MassTranslator.h"
 
 #include "MassMoverInputTranslator.generated.h"

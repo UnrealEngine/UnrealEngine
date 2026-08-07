@@ -2,12 +2,12 @@
 
 #include "AITestsCommon.h"
 #include "Engine/World.h"
-#include "Mass/EntityManager.h"
-#include "Mass/ProcessingContext.h"
+#include "MassEntityManager.h"
+#include "MassProcessingContext.h"
 #include "MassEntityTestTypes.h"
-#include "Mass/Executor.h"
-#include "Mass/ExecutionContext.h"
-#include "Mass/TypeManager.h"
+#include "MassExecutor.h"
+#include "MassExecutionContext.h"
+#include "MassTypeManager.h"
 #include "Mass/EntityLinkFragments.h"
 #include "Algo/Compare.h"
 

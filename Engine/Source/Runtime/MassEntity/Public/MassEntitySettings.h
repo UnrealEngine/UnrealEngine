@@ -4,7 +4,7 @@
 
 #include "MassSettings.h"
 #include "MassProcessingPhaseManager.h"
-#include "Mass/Processor.h"
+#include "MassProcessor.h"
 #include "MassEntitySettings.generated.h"
 
 #define GET_MASS_CONFIG_VALUE(a) \

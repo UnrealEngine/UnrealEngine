@@ -12,7 +12,7 @@
 #include "IEntityModifierImplInterface.h"
 #include "IEntityModifierRelevancyTarget.h"
 #include "IEntityTimerInterface.h"
-#include "Mass/ExecutionContext.h"
+#include "MassExecutionContext.h"
 #include "SimulationEntity.h"
 #include "VerseModifierStack.h"
 #include "Mass/EntityEasingModifierFragment.h"

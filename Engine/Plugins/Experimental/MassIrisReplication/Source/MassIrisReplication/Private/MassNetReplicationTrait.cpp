@@ -4,7 +4,7 @@
 #include "MassNetFragments.h"
 #include "MassEntityTemplate.h"
 #include "MassEntityTemplateRegistry.h"
-#include "Mass/EntityUtils.h"
+#include "MassEntityUtils.h"
 #include "MassWorldUtils.h"
 #include "Mass/EntityFragments.h"
 #include "Engine/World.h"

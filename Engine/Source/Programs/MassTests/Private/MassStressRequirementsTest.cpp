@@ -1,10 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Mass/EntityManager.h"
+#include "MassEntityManager.h"
 #include "MassEntityLLTFixture.h"
 #include "MassEntityLLTTypes.h"
-#include "Mass/Requirements.h"
-#include "Mass/ArchetypeTypes.h"
+#include "MassRequirements.h"
+#include "MassArchetypeTypes.h"
 
 #include "TestHarness.h"
 

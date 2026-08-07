@@ -11,13 +11,13 @@
 #include "MassSimulationSettings.h"
 #include "MassAgentComponent.h"
 #include "MassAgentSubsystem.h"
-#include "Mass/EntityManager.h"
+#include "MassEntityManager.h"
 #include "MassRepresentationFragments.h"
 #include "MassRepresentationActorManagement.h"
-#include "Mass/EntityView.h"
+#include "MassEntityView.h"
 #include "WorldPartition/WorldPartitionSubsystem.h"
 #include "WorldPartition/WorldPartitionRuntimeCell.h"
-#include "Mass/EntityUtils.h"
+#include "MassEntityUtils.h"
 #include "MassWorldUtils.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MassRepresentationSubsystem)

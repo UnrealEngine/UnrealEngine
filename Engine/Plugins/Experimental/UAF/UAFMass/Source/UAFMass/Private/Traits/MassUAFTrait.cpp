@@ -4,7 +4,7 @@
 
 #include "Fragments/MassUAFFragment.h"
 #include "MassEntityTemplateRegistry.h"
-#include "Mass/EntityView.h"
+#include "MassEntityView.h"
 #include "MassTranslator.h"
 #include "Component/AnimNextComponent.h"
 #include "UAF/UAFAssetFactory.h"

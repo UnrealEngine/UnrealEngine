@@ -3,7 +3,7 @@
 #include "TypedElementDatabaseCommandBuffer.h"
 
 #include "HAL/UnrealMemory.h"
-#include "Mass/EntityManager.h"
+#include "MassEntityManager.h"
 #include "TypedElementDatabaseEnvironment.h"
 #include "TypedElementDataStorageSharedColumn.h"
 

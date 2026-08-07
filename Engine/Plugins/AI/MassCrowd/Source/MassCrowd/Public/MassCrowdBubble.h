@@ -7,7 +7,7 @@
 #include "MassCrowdReplicatedAgent.h"
 #include "MassClientBubbleHandler.h"
 #include "MassClientBubbleInfoBase.h"
-#include "Mass/EntityView.h"
+#include "MassEntityView.h"
 #include "MassCrowdBubble.generated.h"
 
 #define UE_API MASSCROWD_API

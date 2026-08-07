@@ -3,7 +3,7 @@
 
 #include "Widgets/Docking/SDockTab.h"
 #include "Framework/Commands/Commands.h"
-#include "Mass/Debugger.h"
+#include "MassDebugger.h"
 
 struct FMassDebuggerEnvironment;
 struct FMassDebuggerModel;

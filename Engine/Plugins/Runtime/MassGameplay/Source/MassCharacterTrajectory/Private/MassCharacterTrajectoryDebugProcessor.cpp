@@ -3,8 +3,8 @@
 #include "MassCharacterTrajectoryDebugProcessor.h"
 
 #include "DrawDebugHelpers.h"
-#include "Mass/DebugLogging.h"
-#include "Mass/ExecutionContext.h"
+#include "MassDebugLogging.h"
+#include "MassExecutionContext.h"
 #include "MassCharacterTrajectoryTypes.h"
 #include "MassCharacterTrajectoryFragments.h"
 #include "PoseSearch/PoseSearchTrajectoryLibrary.h"

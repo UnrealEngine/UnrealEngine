@@ -4,7 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "Widgets/SCompoundWidget.h"
-#include "Mass/Requirements.h"
+#include "MassRequirements.h"
 #include "MassDebuggerModel.h"
 #include "Widgets/Views/SListView.h"
 #include "Widgets/Views/STableRow.h"

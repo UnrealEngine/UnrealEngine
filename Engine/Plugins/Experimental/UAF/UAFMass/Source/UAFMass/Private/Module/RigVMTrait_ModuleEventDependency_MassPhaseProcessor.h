@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "Mass/ProcessingTypes.h"
+#include "MassProcessingTypes.h"
 #include "Module/RigVMTrait_ModuleEventDependency.h"
 #include "RigVMTrait_ModuleEventDependency_MassPhaseProcessor.generated.h"
 

@@ -4,9 +4,9 @@
 
 #include "DataStorage/Debug/Log.h"
 #include "DataStorage/Queries/Types.h"
-#include "Mass/ArchetypeCompositionTypes.h"
-#include "Mass/EntityView.h"
-#include "Mass/ExecutionContext.h"
+#include "MassEntityTypes.h"
+#include "MassEntityView.h"
+#include "MassExecutionContext.h"
 #include "Misc/EnumClassFlags.h"
 #include "Queries/TypedElementExtendedQueryStore.h"
 #include "Queries/ProcessorContextEnvironment.h"

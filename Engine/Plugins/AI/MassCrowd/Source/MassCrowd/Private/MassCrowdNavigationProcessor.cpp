@@ -2,11 +2,11 @@
 
 #include "MassCrowdNavigationProcessor.h"
 #include "MassCommonFragments.h"
-#include "Mass/ExecutionContext.h"
+#include "MassExecutionContext.h"
 #include "MassAIBehaviorTypes.h"
 #include "MassCrowdSubsystem.h"
 #include "MassCrowdFragments.h"
-#include "Mass/EntityManager.h"
+#include "MassEntityManager.h"
 #include "MassMovementFragments.h"
 #include "MassCrowdSettings.h"
 #include "ZoneGraphAnnotationSubsystem.h"
