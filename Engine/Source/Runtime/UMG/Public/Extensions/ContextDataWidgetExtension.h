@@ -49,7 +49,6 @@ public:
 
 	void SetContextWidget(const UUserWidget* Widget)
 	{
-		ensure(!ContextWidget);
 		ContextWidget = Widget;
 	}
 
