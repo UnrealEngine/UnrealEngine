@@ -8,6 +8,7 @@
 #include "Styling/SlateBrush.h"
 #include "Blueprint/WidgetBlueprintGeneratedClass.h"
 #include "Blueprint/WidgetTree.h"
+#include "Components/RetainerBox.h"
 #include "Components/Widget.h"
 #include "Fonts/SlateFontInfo.h"
 
@@ -101,6 +102,40 @@ template<> struct TMaterialStructType<FFontOutlineSettings>
 	}
 };
 
+// The retainer box effect material is a plain object property rather than a material-bearing
+// struct, so the handle stores the widget itself and gets/sets through the effect material API.
+template<> struct TMaterialStructType<URetainerBox>
+{
+	static FName GetTypeName()
+	{
+		static const FName TypeName = "RetainerBoxEffectMaterial";
+		return TypeName;
+	}
+
+	static FName GetMemberPropertyName()
+	{
+		static const FName PropertyName = "EffectMaterial";
+		return PropertyName;
+	}
+
+	static FString GetPropertyName()
+	{
+		return NSLOCTEXT("WidgetMaterialTrackUtilities", "EffectMaterialName", "Material").ToString();
+	}
+
+	static UMaterialInterface* GetMaterial(void* Data)
+	{
+		URetainerBox* RetainerBox = static_cast<URetainerBox*>(Data);
+		return const_cast<UMaterialInterface*>(RetainerBox->GetEffectMaterialInterface());
+	}
+
+	static void SetMaterial(void* Data, UMaterialInterface* Material)
+	{
+		URetainerBox* RetainerBox = static_cast<URetainerBox*>(Data);
+		RetainerBox->SetEffectMaterial(Material);
+	}
+};
+
 UMaterialInterface* FWidgetMaterialHandle::GetMaterial() const
 {
 	if(TypeName == TMaterialStructType<FSlateFontInfo>::GetTypeName())
@@ -114,6 +149,10 @@ UMaterialInterface* FWidgetMaterialHandle::GetMaterial() const
 	else if(TypeName == TMaterialStructType<FFontOutlineSettings>::GetTypeName())
 	{
 		return TMaterialStructType<FFontOutlineSettings>::GetMaterial(Data);
+	}
+	else if(TypeName == TMaterialStructType<URetainerBox>::GetTypeName())
+	{
+		return TMaterialStructType<URetainerBox>::GetMaterial(Data);
 	}
 	else
 	{
@@ -134,6 +173,10 @@ void FWidgetMaterialHandle::SetMaterial(UMaterialInterface* InMaterial, UWidget*
 	else if(TypeName == TMaterialStructType<FFontOutlineSettings>::GetTypeName())
 	{
 		TMaterialStructType<FFontOutlineSettings>::SetMaterial(Data, InMaterial);
+	}
+	else if(TypeName == TMaterialStructType<URetainerBox>::GetTypeName())
+	{
+		TMaterialStructType<URetainerBox>::SetMaterial(Data, InMaterial);
 	}
 
 	TSharedPtr<SWidget> RawWidget = OwnerWidget->GetCachedWidget();
@@ -157,6 +200,18 @@ FWidgetMaterialHandle GetPropertyValueByPath(void* DataObject, UStruct* Property
 				FStructProperty* StructProperty = CastField<FStructProperty>( Property );
 				if ( StructProperty == nullptr )
 				{
+					// DataObject is only safe to treat as a UObject when the property source is a class.
+					if ( PathIndex == PropertyPath.Num() - 1 && Cast<UClass>( PropertySource ) != nullptr )
+					{
+						if ( URetainerBox* RetainerBox = Cast<URetainerBox>( static_cast<UObject*>( DataObject ) ) )
+						{
+							if ( Property->GetFName() == TMaterialStructType<URetainerBox>::GetMemberPropertyName() )
+							{
+								return FWidgetMaterialHandle( TMaterialStructType<URetainerBox>::GetTypeName(), RetainerBox );
+							}
+						}
+					}
+
 					if ( bTraverseWidgetBoundaries )
 					{
 						if (const FObjectProperty* ObjProp = CastField<FObjectProperty>( Property ) )
@@ -171,10 +226,8 @@ FWidgetMaterialHandle GetPropertyValueByPath(void* DataObject, UStruct* Property
 									}
 
 #if WITH_EDITOR
-									// Null at design/compile time: PreCompile template instances have
-									// no BindWidget pointers initialized. Editor-only: the returned
-									// handle wraps archetype FSlateBrush memory; SetMaterial through it
-									// would corrupt the asset. Live instances always take the branch above.
+									// PreCompile templates have null BindWidget pointers, so resolve against the archetype
+									// tree. The handle targets archetype data; SetMaterial through it would edit the asset.
 									if ( const UWidgetBlueprintGeneratedClass* WBGClass = Cast<UWidgetBlueprintGeneratedClass>( PropertySource ) )
 									{
 										if ( const UWidgetTree* ArchetypeTree = WBGClass->GetWidgetTreeArchetype() )
@@ -284,6 +337,19 @@ void WidgetMaterialTrackUtilities::GetMaterialBrushPropertyPaths( UWidget* Widge
 {
 	TArray<FProperty*> PropertyPath;
 	GetMaterialBrushPropertyPathsRecursive( Widget, Widget->GetClass(), PropertyPath, MaterialBrushPropertyPaths );
+
+	if ( URetainerBox* RetainerBox = Cast<URetainerBox>( Widget ) )
+	{
+		if ( RetainerBox->GetEffectMaterialInterface() != nullptr )
+		{
+			if ( FProperty* EffectMaterialProperty = URetainerBox::StaticClass()->FindPropertyByName( TMaterialStructType<URetainerBox>::GetMemberPropertyName() ) )
+			{
+				PropertyPath.Reset();
+				PropertyPath.Add( EffectMaterialProperty );
+				MaterialBrushPropertyPaths.Emplace( PropertyPath, TMaterialStructType<URetainerBox>::GetPropertyName() );
+			}
+		}
+	}
 }
 
 FName WidgetMaterialTrackUtilities::GetTrackNameFromPropertyNamePath( TArrayView<const FName> PropertyNamePath )
