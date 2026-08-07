@@ -177,21 +177,16 @@ bool DeserializeCall(const FHttpServerRequest& InRequest, FRCCall& OutCall, cons
 
 		// If some parameters were provided, deserialize them
 		const FBlockDelimiters& ParametersDelimiters = CallRequest.GetStructParameters().FindChecked(FRCCallRequest::ParametersLabel());
-		if (ParametersDelimiters.BlockStart > 0)
+		if (ParametersDelimiters.GetBlockSize() > 0
+			&& CallRequest.TCHARBody.IsValidIndex(ParametersDelimiters.BlockStart)
+			&& CallRequest.TCHARBody.IsValidIndex(ParametersDelimiters.BlockEnd - 1))
 		{
 			FMemoryReader Reader(CallRequest.TCHARBody);
 			Reader.Seek(ParametersDelimiters.BlockStart);
 			Reader.SetLimitSize(ParametersDelimiters.BlockEnd);
 
 			FRCJsonStructDeserializerBackend Backend(Reader);
-			if (FStructDeserializer::Deserialize((void*)OutCall.ParamStruct.GetStructMemory(), *const_cast<UStruct*>(OutCall.ParamStruct.GetStruct()), Backend, FStructDeserializerPolicies()))
-			{
-				if (!WebRemoteControlInternalUtils::ValidateFunctionCall(OutCall, &ErrorText))
-				{
-					bSuccess = false;
-				}
-			}
-			else
+			if (!FStructDeserializer::Deserialize((void*)OutCall.ParamStruct.GetStructMemory(), *const_cast<UStruct*>(OutCall.ParamStruct.GetStruct()), Backend, FStructDeserializerPolicies()))
 			{
 				ErrorText = TEXT("Parameters object improperly formatted.");
 				bSuccess = false;
@@ -202,6 +197,8 @@ bool DeserializeCall(const FHttpServerRequest& InRequest, FRCCall& OutCall, cons
 	{
 		bSuccess = false;
 	}
+
+	bSuccess = bSuccess && WebRemoteControlInternalUtils::ValidateFunctionCall(OutCall, &ErrorText);
 
 	if (!bSuccess)
 	{
