@@ -393,8 +393,8 @@ void FMetalViewport::CreateNativeLayer(int32 NewNativeLayer, void* NativeViewHan
 		
 		DrawLayers.Add(NewNativeLayer, DrawLayer
 	    {
-			.Drawable = nullptr,
 			.BackBuffer = {nullptr, nullptr},
+			.Drawable = nullptr,
 			.View = View
 		});
 		
