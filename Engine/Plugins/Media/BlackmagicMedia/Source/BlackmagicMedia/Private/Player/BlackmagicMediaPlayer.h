@@ -112,16 +112,17 @@ public:
 
 public:
 
-	/** Process pending audio and video frames, and forward them to the sinks. */
-	void ProcessFrame();
-
-	/** Verify if we lost some frames since last Tick. */
-	void VerifyFrameDropCount();
-
 	/** Is Hardware initialized */
 	virtual bool IsHardwareReady() const override;
 
 protected:
+
+	/** Process pending audio and video frames, and forward them to the sinks. Game thread only, and requires EventCallback, so call it behind IsHardwareReady(). */
+	void ProcessFrame();
+
+	/** Verify if we lost some frames since last Tick. Game thread only, and requires EventCallback, so call it behind IsHardwareReady(). */
+	void VerifyFrameDropCount();
+
 	//~ Begin FMediaIOCorePlayerBase interface
 	virtual void SetupSampleChannels() override;
 	virtual uint32 GetNumVideoFrameBuffers() const override 
