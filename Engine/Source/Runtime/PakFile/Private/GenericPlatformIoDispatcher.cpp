@@ -5,6 +5,7 @@
 #include "Async/AsyncFileHandle.h"
 #include "HAL/Event.h"
 #include "HAL/PlatformFileManager.h"
+#include "HAL/PlatformProcess.h"
 #include "HAL/RunnableThread.h"
 #include "HAL/IConsoleManager.h"
 #include "Misc/ScopeLock.h"
@@ -18,6 +19,29 @@ static FAutoConsoleVariableRef CVar_IoDispatcherCullCancelledReadRequests(
 	TEXT("Process cancelled file read requests before starting I/O.")
 	TEXT("This can prevent the I/O dispatcher thread to stall due to the request queue getting too big.")
 );
+
+#if !UE_BUILD_SHIPPING
+// Consoles and mobile take far longer to pull cooked content off storage than a PC SSD does, which is where
+// most content-timing bugs surface. These emulate that on any platform by stalling the I/O thread. This impl
+// is the one that serves cooked reads on platforms with no I/O dispatcher module of their own (Windows among
+// them), so it is where a stall is actually observable. Stalling here rather than through an IPlatformFile
+// wrapper because OpenContainer only goes through the FPlatformFileManager chain when
+// UE::IsUsingZenPakFileStreaming() is true; otherwise it opens via IPlatformFile::GetPlatformPhysical(), which
+// a wrapper would never see. Applying it at this level covers both paths.
+float GIoDispatcherSimulatedReadLatencyMS = 0.0f;
+static FAutoConsoleVariableRef CVar_IoDispatcherSimulatedReadLatencyMS(
+	TEXT("s.IoDispatcherSimulatedReadLatencyMS"),
+	GIoDispatcherSimulatedReadLatencyMS,
+	TEXT("Test only. Stalls the I/O thread for this long before each cooked block read, to emulate the seek latency of slower storage. Rounded up to the OS sleep granularity, so small values overshoot. 0 disables.")
+);
+
+float GIoDispatcherSimulatedReadThroughputMBPerSec = 0.0f;
+static FAutoConsoleVariableRef CVar_IoDispatcherSimulatedReadThroughputMBPerSec(
+	TEXT("s.IoDispatcherSimulatedReadThroughputMBPerSec"),
+	GIoDispatcherSimulatedReadThroughputMBPerSec,
+	TEXT("Test only. Caps emulated read bandwidth by stalling the I/O thread in proportion to each block's size. 0 disables.")
+);
+#endif // !UE_BUILD_SHIPPING
 
 TRACE_DECLARE_INT_COUNTER_EXTERN(IoDispatcherFileBackendSequentialReads);
 TRACE_DECLARE_INT_COUNTER_EXTERN(IoDispatcherFileBackendForwardSeeks);
@@ -144,6 +168,26 @@ bool FGenericFileIoStoreImpl::StartRequests(FFileIoStoreRequestQueue& RequestQue
 	{
 		IFileHandle* FileHandle = reinterpret_cast<IFileHandle*>(static_cast<UPTRINT>(NextRequest->ContainerFilePartition->FileHandle));
 		 
+#if !UE_BUILD_SHIPPING
+		// Emulate slower storage. Stalling before OnFilesystemReadStarted keeps the delay outside the stats
+		// window, so reported read times stay honest about what the disk actually did.
+		if (GIoDispatcherSimulatedReadLatencyMS > 0.0f || GIoDispatcherSimulatedReadThroughputMBPerSec > 0.0f)
+		{
+			float StallSeconds = GIoDispatcherSimulatedReadLatencyMS / 1000.0f;
+			if (GIoDispatcherSimulatedReadThroughputMBPerSec > 0.0f)
+			{
+				const float BlockSizeMB = float(NextRequest->Size) / (1024.0f * 1024.0f);
+				StallSeconds += BlockSizeMB / GIoDispatcherSimulatedReadThroughputMBPerSec;
+			}
+
+			if (StallSeconds > 0.0f)
+			{
+				TRACE_CPUPROFILER_EVENT_SCOPE(SimulatedReadLatency);
+				FPlatformProcess::Sleep(StallSeconds);
+			}
+		}
+#endif // !UE_BUILD_SHIPPING
+
 		Stats->OnFilesystemReadStarted(NextRequest);
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(ReadBlockFromFile);
