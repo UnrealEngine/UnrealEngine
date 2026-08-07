@@ -134,6 +134,49 @@ namespace UE::MTF
 		return Suite.ShouldRecycleEnvBetweenTests() || IsEnvRecycleForcedByCommandLine();
 	}
 
+	static bool GRunOverridesApplied = false;
+
+	void ApplyRunOverrides(const FModularTestRunOverrides& Overrides)
+	{
+		check(IsInGameThread());
+
+		// All-unset means the run carries no overrides; skipping keeps hosts that push the setters directly untouched.
+		if (!Overrides.SuspendTimeouts.IsSet() && !Overrides.TimeoutScale.IsSet() && !Overrides.RecycleEnv.IsSet())
+		{
+			return;
+		}
+
+		// Suppression makes the scale irrelevant, so it applies unset rather than as a stale value.
+		SetTimeoutsSuppressedOverride(Overrides.SuspendTimeouts);
+		SetTimeoutScaleOverride(Overrides.SuspendTimeouts.Get(false) ? TOptional<double>() : Overrides.TimeoutScale);
+		SetEnvRecycleOverride(Overrides.RecycleEnv);
+
+		GRunOverridesApplied = true;
+	}
+
+	void ReleaseAppliedRunOverrides()
+	{
+		check(IsInGameThread());
+
+		if (!GRunOverridesApplied)
+		{
+			return;
+		}
+
+		GRunOverridesApplied = false;
+
+		SetTimeoutsSuppressedOverride(TOptional<bool>());
+		SetTimeoutScaleOverride(TOptional<double>());
+		SetEnvRecycleOverride(TOptional<bool>());
+	}
+
+	bool AreRunOverridesApplied()
+	{
+		check(IsInGameThread());
+
+		return GRunOverridesApplied;
+	}
+
 	EModularTestPhaseOutcome MapSuiteSetupOutcome(bool bGateSkipped, bool bTimedOut, bool bHasErrors, bool bShouldSkipTests)
 	{
 		if (bGateSkipped)
@@ -755,6 +798,12 @@ void FModularTestExecutor::ExecuteTest(const FString& FullTestPath, FOnExecutorT
 	TestStartTime = FPlatformTime::Seconds();
 	if (!bRunStarted)
 	{
+		// A tally here means a dispatch bypassed the runner and is backing out the prior run's deferred close, knob release included.
+		if (bTallyEmitted)
+		{
+			UE::MTF::ReleaseAppliedRunOverrides();
+		}
+
 		bRunStarted = true;
 		bTallyEmitted = false;
 		bTallyFromControllerDisable = false;
@@ -1233,6 +1282,9 @@ void FModularTestExecutor::Cleanup()
 	// This run is closed, so a later dispatch on this executor must re-enter the run-start block instead of inheriting a cancelled run's ticker and toast.
 	bRunStarted = false;
 	bFinalTeardownPending = false;
+
+	// Cleanup runs after the deferred teardown report on every ending - completion, cancel, destruction - so the run's knobs cover all its work.
+	UE::MTF::ReleaseAppliedRunOverrides();
 
 	UnbindOnTestsComplete();
 }
@@ -2192,6 +2244,9 @@ void FModularTestExecutor::EmitFinalReportAndExit()
 	{
 		return;
 	}
+
+	// The deferred suite teardown above ran under the run's knobs, and the executor outlives the run for re-dispatch.
+	UE::MTF::ReleaseAppliedRunOverrides();
 
 	FTSTicker::RemoveTicker(LiveTickerHandle);
 	LiveTickerHandle.Reset();

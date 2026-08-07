@@ -9,6 +9,7 @@
 #include "HAL/PlatformProcess.h"
 #include "HAL/ThreadSafeCounter.h"
 #include "ModularTest.h"
+#include "MTFTimeoutTypes.h"
 #include "Misc/CommandLine.h"
 #include "Misc/PackageName.h"
 #include "Misc/Parse.h"
@@ -176,20 +177,7 @@ namespace UE::MTF::E2E
 		const FString GuidStr = SessionGuid.ToString(EGuidFormats::Digits);
 		const uint32 ParentPid = FPlatformProcess::GetCurrentProcessId();
 
-		// Propagate either the explicit scale or the suppression flag to the worker process.
-		FString TimeoutArg;
-		if (UE::MTF::AreTimeoutsSuppressed())
-		{
-			TimeoutArg = TEXT(" -MTF.NoTimeouts");
-		}
-		else
-		{
-			const double Scale = UE::MTF::GetEffectiveTimeoutScale();
-			if (Scale != 1.0)
-			{
-				TimeoutArg = FString::Printf(TEXT(" -MTF.TimeoutScale=%.4f"), Scale);
-			}
-		}
+		const FString TimeoutArg = UE::MTF::BuildWorkerTimeoutArgs();
 
 		TArray<FString> Companions;
 		for (const FModularTestUnresolvedPluginRef& Ref : UE::MTF::GetActiveTestCompanionPlugins())
@@ -280,20 +268,7 @@ namespace UE::MTF::E2E
 		const FString GuidStr = SessionGuid.ToString(EGuidFormats::Digits);
 		const uint32 ParentPid = FPlatformProcess::GetCurrentProcessId();
 
-		// Propagate either the explicit scale or the suppression flag to the worker process.
-		FString TimeoutArg;
-		if (UE::MTF::AreTimeoutsSuppressed())
-		{
-			TimeoutArg = TEXT(" -MTF.NoTimeouts");
-		}
-		else
-		{
-			const double Scale = UE::MTF::GetEffectiveTimeoutScale();
-			if (Scale != 1.0)
-			{
-				TimeoutArg = FString::Printf(TEXT(" -MTF.TimeoutScale=%.4f"), Scale);
-			}
-		}
+		const FString TimeoutArg = UE::MTF::BuildWorkerTimeoutArgs();
 
 		// Route each prewarmed worker to its own per-role log file; the node harvests these into the CI artifacts.
 		const FString RoleName = bServer ? NAME_Server.ToString() : ClientRoleName(ClientIndex).ToString();

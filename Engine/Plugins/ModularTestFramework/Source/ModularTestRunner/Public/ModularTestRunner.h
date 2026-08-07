@@ -23,6 +23,18 @@ struct FModularTestFilterCandidate
 
 using FModularTestFilter = TDelegateFilter<const FModularTestFilterCandidate&>;
 
+/** The knob overrides one run carries. Unset members leave the cmdline/settings/suite behavior in place. */
+struct FModularTestRunOverrides
+{
+	/** Engaged values are absolute: true suppresses timeouts, false enforces them even under a debugger or -MTF.NoTimeouts. */
+	TOptional<bool> SuspendTimeouts;
+
+	/** Beats the cmdline/settings max; must be > 0.0 when engaged. Not applied while SuspendTimeouts applies true. */
+	TOptional<double> TimeoutScale;
+
+	TOptional<bool> RecycleEnv;
+};
+
 namespace UE::MTF
 {
 	// Game-thread-only runtime override for env recycle between tests; a set value beats both the suite opt-in and the cmdline flag.
@@ -32,6 +44,11 @@ namespace UE::MTF
 	MODULARTESTRUNNER_API TOptional<bool> GetEnvRecycleOverride();
 
 	MODULARTESTRUNNER_API bool IsEnvRecycleRequested(const UModularTestSuite& Suite);
+
+	// Run-override lifecycle: registration applies the overrides its params carry and the run boundary releases them. Exported for the framework self-tests.
+	MODULARTESTRUNNER_API void ApplyRunOverrides(const FModularTestRunOverrides& Overrides);
+	MODULARTESTRUNNER_API void ReleaseAppliedRunOverrides();
+	MODULARTESTRUNNER_API bool AreRunOverridesApplied();
 }
 
 /**
@@ -100,6 +117,10 @@ struct FModularTestRunParams
 	/** Per-run tag filter expression. Composes with the global -TagFilter=
 	 *  cmdline value (read from Automation.TestTagGlobalFilter CVar) via AND. Empty = no per-run filter. */
 	FString TagFilter;
+
+	/** Knob overrides applied for exactly this run: pushed at registration, before discovery evaluates
+	 *  opt-out gates, and released when the run ends - completion, cancel, refusal, or replacement. */
+	FModularTestRunOverrides Overrides;
 };
 
 /** One registered parent, paired with the caller ref that produced it. Refs stay in the caller's unresolved space. */

@@ -257,6 +257,11 @@ void FModularTestRunner::CancelTests()
 		UE_LOGF(LogModularTest, Display, "[ModularTestRunner] Cancelling executor test run.");
 		UE::MTF::Private::GRegisteredExecutor->CancelCurrentRun();
 	}
+	else
+	{
+		// With no executor, no teardown will release the knobs the cancelled registration applied.
+		UE::MTF::ReleaseAppliedRunOverrides();
+	}
 }
 
 void FModularTestRunner::ListLoadedTests()
@@ -982,6 +987,8 @@ void FModularTestRunner::RunTests(FModularTestRunParams Params)
 		// the empty-set exit-on-Unattended path internally.
 		if (!UE::MTF::Private::GRegisteredExecutor.IsValid())
 		{
+			// A refused run has no executor teardown to release the knobs its registration applied.
+			UE::MTF::ReleaseAppliedRunOverrides();
 			return;
 		}
 
@@ -1059,6 +1066,12 @@ void FModularTestRunner::RegisterWithAutomation(FModularTestRunParams Params, TF
 		UE_LOGF(LogModularTest, Display, "[ModularTestRunner] Cancelling in-flight discovery for new RegisterWithAutomation call.");
 		UE::MTF::Private::GActiveDiscovery->bCancelled = true;
 	}
+
+	// A cancelled or replaced registration can leave knobs applied with no executor teardown to release them.
+	UE::MTF::ReleaseAppliedRunOverrides();
+
+	// Applied before discovery so the opt-out gates and the warm-pool claim identity see this run's knobs; browsing params carry none.
+	UE::MTF::ApplyRunOverrides(Params.Overrides);
 
 	// Once per run, not per mount batch: dependency expansion re-enters LoadTestCompanions, and a per-batch
 	// reset would wipe the skips this run's empty-set classification depends on.

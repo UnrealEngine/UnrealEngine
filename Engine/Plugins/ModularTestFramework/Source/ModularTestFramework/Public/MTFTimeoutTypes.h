@@ -25,6 +25,9 @@ namespace UE::MTF
 	// The raw override state, for callers that save and restore around their own set.
 	MODULARTESTFRAMEWORK_API TOptional<double> GetTimeoutScaleOverride();
 
+	// The one encoding of a spawned worker's timeout args; the claim identity folds this same string, so equal identity means equal emitted args.
+	MODULARTESTFRAMEWORK_API FString BuildWorkerTimeoutArgs();
+
 	// Spawned workers freeze the emitted timeout args, so the claim identity folds in the args a worker spawned now would receive; the default state (no suppression, scale 1.0) returns the guid untouched.
 	MODULARTESTFRAMEWORK_API FGuid FoldTimeoutStateIntoConfigGuid(const FGuid& SuiteConfigGuid);
 }

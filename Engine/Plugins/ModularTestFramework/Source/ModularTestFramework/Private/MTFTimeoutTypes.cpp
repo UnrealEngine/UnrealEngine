@@ -60,21 +60,31 @@ namespace UE::MTF
 		return GTimeoutScaleOverride;
 	}
 
-	FGuid FoldTimeoutStateIntoConfigGuid(const FGuid& SuiteConfigGuid)
+	FString BuildWorkerTimeoutArgs()
 	{
-		// Mirrors the worker spawn emitters: suppression is emitted alone, the scale is emitted only when it is not 1.0, so equal identity always means equal emitted args.
 		if (AreTimeoutsSuppressed())
 		{
-			return FGuid::NewDeterministicGuid(FString::Printf(TEXT("%ls|NoTimeouts"), *SuiteConfigGuid.ToString(EGuidFormats::DigitsWithHyphens)));
+			return TEXT(" -MTF.NoTimeouts");
 		}
 
 		const double Scale = GetEffectiveTimeoutScale();
 		if (Scale != 1.0)
 		{
-			return FGuid::NewDeterministicGuid(FString::Printf(TEXT("%ls|TimeoutScale=%.4f"), *SuiteConfigGuid.ToString(EGuidFormats::DigitsWithHyphens), Scale));
+			return FString::Printf(TEXT(" -MTF.TimeoutScale=%.4f"), Scale);
 		}
 
-		return SuiteConfigGuid;
+		return FString();
+	}
+
+	FGuid FoldTimeoutStateIntoConfigGuid(const FGuid& SuiteConfigGuid)
+	{
+		const FString WorkerTimeoutArgs = BuildWorkerTimeoutArgs();
+		if (WorkerTimeoutArgs.IsEmpty())
+		{
+			return SuiteConfigGuid;
+		}
+
+		return FGuid::NewDeterministicGuid(FString::Printf(TEXT("%ls|%ls"), *SuiteConfigGuid.ToString(EGuidFormats::DigitsWithHyphens), *WorkerTimeoutArgs));
 	}
 
 	double GetEffectiveTimeoutScale()
