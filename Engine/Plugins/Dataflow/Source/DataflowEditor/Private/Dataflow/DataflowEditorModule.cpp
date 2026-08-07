@@ -206,7 +206,6 @@ namespace UE::Dataflow::Private
 			const FSlateBrush* DataflowAssetIconBrush = FSlateIcon(FAppStyle::GetAppStyleSetName(), "GraphEditor.EventGraph_16x").GetIcon();
 
 			// Wrap the icon in an outer background layer to improve visibility on light thumbnails
-			constexpr float Padding = 4.f;
 			constexpr float OuterBoxSize = 16.f;
 			TSharedRef<SWidget> BorderWidget = SNew(SBorder)
 				.BorderImage(FAppStyle::GetBrush("AssetThumbnail", ".AssetThumbnailStatusBar"))
@@ -246,7 +245,6 @@ namespace UE::Dataflow::Private
 				};
 
 			return SNew(SBox)
-				.Padding(Padding, Padding, Padding, Padding)
 				.Visibility_Lambda(MoveTemp(VisibilityBasedOnSizeLambda))
 				[
 					BorderWidget

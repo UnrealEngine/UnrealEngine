@@ -245,7 +245,6 @@ TSharedRef<SWidget> FFabBrowser::OnFabAssetIconGenerate(const FAssetData& AssetD
 	}
 
 	return SNew(SBox)
-		.Padding(4.0f, 4.0f, 0.0f, 0.0f)
 		.IsEnabled(FabImage != nullptr)
 		[
 			SNew(SImage)

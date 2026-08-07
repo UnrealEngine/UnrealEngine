@@ -766,13 +766,19 @@ TSharedRef<SWidget> SAssetViewItem::GenerateExtraStateIconWidget(TAttribute<floa
 			{
 				if (Generator.IconGenerator.IsBound())
 				{
-					Content->AddSlot()
-						.HAlign(HAlign_Left)
-						.AutoWidth()
-						.MaxWidth(InMaxExtraStateIconWidth)
-						[
-							Generator.IconGenerator.Execute(ItemAssetData)
-						];
+					TSharedRef<SWidget> WidgetIcon = Generator.IconGenerator.Execute(ItemAssetData);
+
+					if (WidgetIcon != SNullWidget::NullWidget)
+					{
+						Content->AddSlot()
+							.HAlign(HAlign_Left)
+							.AutoWidth()
+							.MaxWidth(InMaxExtraStateIconWidth)
+							.Padding(4.f,4.f,0.f,0.f)
+							[
+								WidgetIcon
+							];
+					}
 				}
 			}
 			return Content.ToSharedRef();
