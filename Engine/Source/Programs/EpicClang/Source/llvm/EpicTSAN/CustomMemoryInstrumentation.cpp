@@ -483,6 +483,11 @@ bool CustomMemoryInstrumentationPass::isInstrumentedAtomicRMW(Function &F) {
          Name.starts_with("CompareExchange_int");
 }
 
+bool CustomMemoryInstrumentationPass::isInstrumentedAtomicStore(Function &F) {
+  llvm::StringRef Name = F.getName();
+  return Name.starts_with("__Instrument_AtomicStore_");
+}
+
 void CustomMemoryInstrumentationPass::cacheInstrumentationFunctions(Module &M) {
   IRBuilder Builder(M.getContext());
 

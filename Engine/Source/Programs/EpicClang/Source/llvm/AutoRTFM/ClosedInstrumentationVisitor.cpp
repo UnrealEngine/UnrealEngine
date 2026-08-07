@@ -713,6 +713,21 @@ void ClosedInstrumentationVisitor::visitCallBase(CallBase& Call)
 			return;
 		}
 
+		// TODO(SOL-5884): We record writes for atomic stores without EpicTSAN, so
+		// we need to mimic this (questionable) behavior here.
+		if (CustomMemoryInstrumentationPass::isInstrumentedAtomicStore(*CalledF))
+		{
+			IRBuilder<> Builder(&Call);
+
+			Value* const Ptr = Call.getArgOperand(0);
+			Value* const Value = Call.getArgOperand(1);
+			uint64_t const SizeInBytes = DL.getTypeStoreSize(Value->getType());
+			llvm::Constant* const Size = llvm::ConstantInt::get(llvm::Type::getInt64Ty(C), SizeInBytes);
+			CallInst* const RecordWriteCI = Builder.CreateCall(Import.RecordWrite(), { Ptr, Size }, GetFuncletBundle(Call));
+			ForceFixupCall(RecordWriteCI);
+			return;
+		}
+
 		const StringRef Name = CalledF->getName();
 
 		// begin_mode markers are handled by ConvertModeMarkers later.

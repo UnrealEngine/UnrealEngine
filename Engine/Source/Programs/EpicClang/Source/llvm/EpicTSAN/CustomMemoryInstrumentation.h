@@ -157,6 +157,9 @@ public:
   // Returns true if F is an instrumented atomic read-modify-write.
   static bool isInstrumentedAtomicRMW(Function &F);
 
+  // Returns true if F is an instrumented atomic store.
+  static bool isInstrumentedAtomicStore(Function &F);
+
 private:
   bool instrumentModule(Module &M);
   bool shouldInstrumentAddr(Value* Addr);

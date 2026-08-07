@@ -10,21 +10,23 @@ workflow, which are documented in [EpicClang.md](EpicClang.md).
 
 ## Table of Contents
 
-- [Overview](#overview)
-- [Enabling EpicTSAN](#enabling-epictsan)
-- [Compilation Model](#compilation-model)
-- [Instrumented Operations](#instrumented-operations)
-- [The Instrumentation Pass](#the-instrumentation-pass)
-  - [MSVC std::atomic Pre-Pass](#msvc-stdatomic-pre-pass)
-  - [Main Pass](#main-pass)
-  - [VPtr / TBAA Detection](#vptr--tbaa-detection)
-  - [Stack Optimization](#stack-optimization)
-- [Supporting CodeGen Changes](#supporting-codegen-changes)
-- [AutoRTFM Integration](#autortfm-integration)
-- [The Runtime](#the-runtime)
-- [Out-of-Tree Sources](#out-of-tree-sources)
-- [Platform Support](#platform-support)
-- [Building and Testing](#building-and-testing)
+- [EpicTSAN Compiler Design](#epictsan-compiler-design)
+  - [Table of Contents](#table-of-contents)
+  - [Overview](#overview)
+  - [Enabling EpicTSAN](#enabling-epictsan)
+  - [Compilation Model](#compilation-model)
+  - [Instrumented Operations](#instrumented-operations)
+  - [The Instrumentation Pass](#the-instrumentation-pass)
+    - [MSVC std::atomic Pre-Pass](#msvc-stdatomic-pre-pass)
+    - [Main Pass](#main-pass)
+    - [VPtr / TBAA Detection](#vptr--tbaa-detection)
+    - [Stack Optimization](#stack-optimization)
+  - [Supporting CodeGen Changes](#supporting-codegen-changes)
+  - [AutoRTFM Integration](#autortfm-integration)
+  - [The Runtime](#the-runtime)
+  - [Out-of-Tree Sources](#out-of-tree-sources)
+  - [Platform Support](#platform-support)
+  - [Building and Testing](#building-and-testing)
 
 ---
 
@@ -262,12 +264,3 @@ rules. EpicTSAN adds `0004-EpicTSAN.patch` to that series.
 
 The lit tests under `Engine/Source/Programs/EpicClang/Lit/EpicTSAN/` run with the rest
 of the suite (`build.bat test`):
-
-| Test | Covers |
-|------|--------|
-| `BasicLoad.cpp` / `BasicStore.cpp` | Heap loads/stores instrumented; non-captured stack accesses skipped |
-| `AtomicOps.cpp` | MSVC `std::atomic` member-call instrumentation |
-| `MemTransfer.cpp` | `memcpy` / `memmove` / `memset` range instrumentation |
-| `FuncEntryExit.cpp` | `__Instrument_FuncEntry` / `__Instrument_FuncExit` placement |
-| `Disabled.cpp` | Functions opted out of instrumentation |
-| `AutoRTFMInternal.cpp` | `__Instrument_*` marked `autortfm_mode_internal` under AutoRTFM |
