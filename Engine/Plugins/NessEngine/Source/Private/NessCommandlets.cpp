@@ -81,6 +81,7 @@ static const UE::Ness::FLinkerDiffSettings& GetLinkerDiffSettings()
 												// requires GeometryCore binding for TMultiSpline
 			"UniversalObjectLocator",			// FUniversalObjectLocator in Engine,
 												// requires Engine binding for FUniversalObjectLocatorFragment
+			"RigVMByteCode",					// URigVM::ByteCodeStorage; custom-serialized byte code
 		},
 		.IgnorePropertiesForStructs
 		{
