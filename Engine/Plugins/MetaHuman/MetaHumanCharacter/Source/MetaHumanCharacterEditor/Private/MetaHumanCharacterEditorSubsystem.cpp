@@ -305,7 +305,7 @@ namespace UE::MetaHuman
 			FTaskGraphInterface::Get().ProcessThreadUntilIdle(ENamedThreads::GameThread);
 
 			// Update tickers and delegates
-			FTSTicker::GetCoreTicker().Tick(DeltaTime);
+			FTSBackgroundableTicker::GetCoreTicker().Tick(DeltaTime);
 
 			// Waits a little bit to give time for background tasks to finish
 			FPlatformProcess::Sleep(DeltaTime);
