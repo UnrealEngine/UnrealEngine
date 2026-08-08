@@ -24,12 +24,12 @@ namespace UE::Dataflow
 			DynamicMeshToSource
 		};
 
-		void Init(const UE::Geometry::FDynamicMesh3& Mesh);
-		void Reset();
+		UE_API void Init(const UE::Geometry::FDynamicMesh3& Mesh);
+		UE_API void Reset();
 
 		const TArray<int32>& GetMappedSourceVertices() const { return DynamicMeshToSource; }
 
-		void RemapVertices(const TSet<int32>& InVertices, TSet<int32>& OutVertices, ERemapDirection Direction) const;
+		UE_API void RemapVertices(const TSet<int32>& InVertices, TSet<int32>& OutVertices, ERemapDirection Direction) const;
 
 	private:
 		/** true if the source mesh was non manifold and the dynamic mesh stores a mapping */

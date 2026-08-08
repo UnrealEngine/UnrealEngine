@@ -88,6 +88,7 @@ private:
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
 class UDataflowContextObject;
+class UDataflowBaseContent;
 
 namespace UE::Dataflow
 {
@@ -99,7 +100,15 @@ class UDataflowMeshSelectionToolBuilder : public UInteractiveToolWithToolTargets
 {
 	GENERATED_BODY()
 
-private:
+protected:
+	/**
+	 * Construct and bind the data provider that couples the selection tool to the selected Dataflow node.
+	 * Subclasses that back a different node type override this to return their own provider implementation.
+	 * Returning null leaves the tool with no data provider (the tool will not read/write any node state).
+	 */
+	UE_API virtual TScriptInterface<IDataflowMeshSelectionToolDataProviderInterface> MakeDataProvider(UDataflowMeshSelectionTool* SelectionTool, UDataflowBaseContent* ContextObject) const;
+
+protected:
 	// IDataflowEditorToolBuilder
 	UE_API virtual void GetSupportedConstructionViewModes(const UDataflowContextObject& ContextObject, TArray<const UE::Dataflow::IDataflowConstructionViewMode*>& Modes) const override;
 	UE_API virtual bool CanSceneStateChange(const UInteractiveTool* ActiveTool, const FToolBuilderState& SceneState) const override;

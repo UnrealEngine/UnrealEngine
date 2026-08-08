@@ -122,20 +122,8 @@ void UDataflowMeshSelectionToolBuilder::SceneStateChanged(UInteractiveTool* Acti
 		check(Target->IsValid());
 		SelectionTool->SetTarget(Target);
 		check(SelectionTool->GetTargetWorld() == SceneState.World);
-		if (UDataflowSelectionToolNodeDataProvider* DataProvider = NewObject<UDataflowSelectionToolNodeDataProvider>(SelectionTool))
-		{
-			if (UDataflowBaseContent* ContextObject = SceneState.ToolManager->GetContextObjectStore()->FindContext<UDataflowBaseContent>())
-			{
-				if (FDataflowSelectionToolNode* Node = ContextObject->GetSelectedNodeOfType<FDataflowSelectionToolNode>())
-				{
-					if (TSharedPtr<UE::Dataflow::FEngineContext> DataflowContext = ContextObject->GetDataflowContext())
-					{
-						DataProvider->BindToNode(*Node, DataflowContext);
-						SelectionTool->DataProvider = DataProvider;
-					}
-				}
-			}
-		}
+		UDataflowBaseContent* ContextObject = SceneState.ToolManager->GetContextObjectStore()->FindContext<UDataflowBaseContent>();
+		SelectionTool->DataProvider = MakeDataProvider(SelectionTool, ContextObject);
 		SelectionTool->NotifyTargetChanged();
 
 		// These are likely to be empty functions but are called here for completeness (see UInteractiveToolManager::ActivateToolInternal())
@@ -143,6 +131,30 @@ void UDataflowMeshSelectionToolBuilder::SceneStateChanged(UInteractiveTool* Acti
 		PostSetupTool(ActiveTool, SceneState);
 	}
 
+}
+
+TScriptInterface<IDataflowMeshSelectionToolDataProviderInterface> UDataflowMeshSelectionToolBuilder::MakeDataProvider(UDataflowMeshSelectionTool* SelectionTool, UDataflowBaseContent* ContextObject) const
+{
+	if (!SelectionTool || !ContextObject)
+	{
+		return nullptr;
+	}
+
+	FDataflowSelectionToolNode* const Node = ContextObject->GetSelectedNodeOfType<FDataflowSelectionToolNode>();
+	if (!Node)
+	{
+		return nullptr;
+	}
+
+	const TSharedPtr<UE::Dataflow::FEngineContext> DataflowContext = ContextObject->GetDataflowContext();
+	if (!DataflowContext)
+	{
+		return nullptr;
+	}
+
+	UDataflowSelectionToolNodeDataProvider* const DataProvider = NewObject<UDataflowSelectionToolNodeDataProvider>(SelectionTool);
+	DataProvider->BindToNode(*Node, DataflowContext);
+	return DataProvider;
 }
 
 const FToolTargetTypeRequirements& UDataflowMeshSelectionToolBuilder::GetTargetRequirements() const
@@ -175,29 +187,8 @@ UInteractiveTool* UDataflowMeshSelectionToolBuilder::BuildTool(const FToolBuilde
 	SelectionTool->SetTarget(Target);
 	SelectionTool->SetWorld(SceneState.World);
 
-	if (UDataflowSelectionToolNodeDataProvider* DataProvider = NewObject<UDataflowSelectionToolNodeDataProvider>(SelectionTool))
-	{
-		if (UDataflowBaseContent* ContextObject = SceneState.ToolManager->GetContextObjectStore()->FindContext<UDataflowBaseContent>())
-		{
-			if (FDataflowSelectionToolNode* Node = ContextObject->GetSelectedNodeOfType<FDataflowSelectionToolNode>())
-			{
-				if (TSharedPtr<UE::Dataflow::FEngineContext> DataflowContext = ContextObject->GetDataflowContext())
-				{
-					DataProvider->BindToNode(*Node, DataflowContext);
-					SelectionTool->DataProvider = DataProvider;
-				}
-			}
-		}
-	}
-
-	//if (UDataflowContextObject* const DataflowContextObject = SceneState.ToolManager->GetContextObjectStore()->FindContext<UDataflowContextObject>())
-	//{
-	//	NewTool->SetDataflowContextObject(DataflowContextObject);
-	//}
-
-	// TODO : need to set instanciate and set the data provider 
-	// the data provider holder a weak ref to the node and contains various cached data 
-	// it can also liste to node changes if needed 
+	UDataflowBaseContent* const ContextObject = SceneState.ToolManager->GetContextObjectStore()->FindContext<UDataflowBaseContent>();
+	SelectionTool->DataProvider = MakeDataProvider(SelectionTool, ContextObject);
 
 	return SelectionTool;
 }
