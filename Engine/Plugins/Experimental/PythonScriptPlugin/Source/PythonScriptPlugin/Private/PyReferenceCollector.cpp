@@ -112,36 +112,6 @@ void FPyReferenceCollector::PurgeUnrealGeneratedTypesInternal(FStringView PathFi
 			return PackageName.ToView().StartsWith(PathFilter, ESearchCase::IgnoreCase);
 		};
 
-#if WITH_EDITOR
-	// Only do the reference cleaning when the editor is not shutting down to avoid wasting time.
-	if (!IsEngineExitRequested())
-	{
-		// Preclean to only grab the object that are referenced by other systems
-		CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
-
-		TArray<UObject*> PythonObjectInstances;
-		ForEachObjectOfClass(UPythonGeneratedClass::StaticClass(), 
-			[&PythonObjectInstances, &DoesTypePassFilter](UObject* InObject)
-			{
-				UPythonGeneratedClass* PythonGeneratedClass = CastChecked<UPythonGeneratedClass>(InObject);
-				if (DoesTypePassFilter(PythonGeneratedClass))
-				{
-					ForEachObjectOfClass(PythonGeneratedClass, 
-						[&PythonObjectInstances](UObject* InInnerObject)
-						{
-							PythonObjectInstances.Add(InInnerObject);
-						}, false, RF_ClassDefaultObject, EInternalObjectFlags::Native);
-				}
-			}, false, RF_ClassDefaultObject, EInternalObjectFlags::Native);
-
-		if (!PythonObjectInstances.IsEmpty())
-		{
-			ObjectTools::ForceReplaceReferences(nullptr, PythonObjectInstances);
-			CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
-		}
-	}
-#endif //WITH_EDITOR
-
 	FPurgingReferenceCollector PurgingReferenceCollector;
 	TArray<FWeakObjectPtr> WeakReferencesToPurgedObjects;
 
@@ -186,8 +156,11 @@ void FPyReferenceCollector::PurgeUnrealGeneratedTypesInternal(FStringView PathFi
 
 	// Clean-up Python generated class types and instances
 	// The class types are instances of UPythonGeneratedClass
+#if WITH_EDITOR
+	TArray<UObject*> PythonObjectInstancesToReplaceWithNull;
+#endif	// WITH_EDITOR
 	{
-		ForEachObjectOfClass(UPythonGeneratedClass::StaticClass(), [&FlagObjectForPurge, &DoesTypePassFilter](UObject* InObject)
+		ForEachObjectOfClass(UPythonGeneratedClass::StaticClass(), [&FlagObjectForPurge, &DoesTypePassFilter, &PythonObjectInstancesToReplaceWithNull](UObject* InObject)
 		{
 			UPythonGeneratedClass* PythonGeneratedClass = CastChecked<UPythonGeneratedClass>(InObject);
 			if (DoesTypePassFilter(PythonGeneratedClass))
@@ -197,8 +170,14 @@ void FPyReferenceCollector::PurgeUnrealGeneratedTypesInternal(FStringView PathFi
 
 				FlagObjectForPurge(InObject, /*bMarkPendingKill*/false);
 				ForEachObjectOfClass(PythonGeneratedClass, 
-					[&FlagObjectForPurge](UObject* InInnerObject)
+					[&FlagObjectForPurge, &PythonObjectInstancesToReplaceWithNull](UObject* InInnerObject)
 					{
+#if WITH_EDITOR
+						if (!InInnerObject->HasAnyFlags(RF_ClassDefaultObject))
+						{
+							PythonObjectInstancesToReplaceWithNull.Add(InInnerObject);
+						}
+#endif	// WITH_EDITOR
 						FlagObjectForPurge(InInnerObject, /*bMarkPendingKill*/true);
 					}, false, RF_NoFlags, EInternalObjectFlags::Native);
 			}
@@ -269,6 +248,13 @@ void FPyReferenceCollector::PurgeUnrealGeneratedTypesInternal(FStringView PathFi
 
 	if (PurgingReferenceCollector.HasObjectToPurge())
 	{
+#if WITH_EDITOR
+		// Only do the reference cleaning when the editor is not shutting down to avoid wasting time.
+		if (!PythonObjectInstancesToReplaceWithNull.IsEmpty() && !IsEngineExitRequested())
+		{
+			ObjectTools::ForceReplaceReferences(nullptr, PythonObjectInstancesToReplaceWithNull);
+		}
+#endif	// WITH_EDITOR
 		AddReferencedObjects(PurgingReferenceCollector);
 		CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
 
