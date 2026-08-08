@@ -1187,13 +1187,14 @@ void FRelativeBodyBakeUtils::SampleFramePairVerts(
 
 void FRelativeBodyBakeUtils::TemporalSmoothFrameSamples(FBakeSampleData& OutSmoothedData, const FBakeSampleData& InSampleData, int32 SmoothRadius)
 {
-	OutSmoothedData.SampleTimes = InSampleData.SampleTimes;
-	OutSmoothedData.PairSamples.SetNum(InSampleData.PairSamples.Num());
 	int32 NumSamples = InSampleData.PairSamples.Num();
-	if (NumSamples == 0)
+	if (NumSamples == 0 || SmoothRadius <= 0)
 	{
 		return;
 	}
+	
+	OutSmoothedData.SampleTimes = InSampleData.SampleTimes;
+	OutSmoothedData.PairSamples.SetNum(InSampleData.PairSamples.Num());
 	
 	// TODO: Can do better smoothing or re-interp if we want, but just assume all equal-sampled framerates for now
 	int32 NumEgdeNodes = InSampleData.PairSamples[0].LocalPairPts.Num();
@@ -1213,7 +1214,7 @@ void FRelativeBodyBakeUtils::TemporalSmoothFrameSamples(FBakeSampleData& OutSmoo
 				const TArray<FVector3f>& Points = InSampleData.PairSamples[ConvFrameIdx].LocalPairPts;
 				
 				const float Sigma = 0.25f * static_cast<float>(SmoothRadius);
-				const float SmoothDist = static_cast<float>(ConvFrameIdx) - FrameIdx;
+				const float SmoothDist = static_cast<float>(ConvFrameIdx - FrameIdx);
 				const float SmoothWeight = FMath::Exp(-0.5f * (SmoothDist * SmoothDist) / (Sigma * Sigma));
 				
 				SmoothedPoints[BodyIdx] += SmoothWeight * Points[BodyIdx];

@@ -52,6 +52,10 @@ void URelativeGraphAnimModifier::OnApply_Implementation(UAnimSequence* InAnimati
 	
 	FBakeSampleData SmoothedSampleData;
 	FRelativeBodyBakeUtils::TemporalSmoothFrameSamples(SmoothedSampleData, SampleData, TemporalSmoothingRadius);
+	if (SmoothedSampleData.PairSamples.IsEmpty())
+	{
+		return;
+	}
 	
 	// TODO: Possibly set this to crc32, but maybe also just use passed-in montage data (avoids reset across internal sequences)
 	// Make UID from anim seq path/name
