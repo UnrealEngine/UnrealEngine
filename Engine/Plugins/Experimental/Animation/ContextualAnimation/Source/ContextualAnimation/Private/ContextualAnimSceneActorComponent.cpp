@@ -860,7 +860,7 @@ void UContextualAnimSceneActorComponent::OnRep_RepTransitionSingleActor()
 
 			if (bAlreadyPredicted)
 			{
-				UE_LOG(LogContextualAnim, Verbose, TEXT("%-21s UContextualAnimSceneActorComponent::OnRep_RepTransitionSingleActor Skipping transition (already predicted). Actor: %s SectionIdx: %d AnimSetIdx: %d"),
+				UE_LOGF(LogContextualAnim, Verbose, "%-21ls UContextualAnimSceneActorComponent::OnRep_RepTransitionSingleActor Skipping transition (already predicted). Actor: %ls SectionIdx: %d AnimSetIdx: %d",
 					*UEnum::GetValueAsString(TEXT("Engine.ENetRole"), GetOwner()->GetLocalRole()), *GetNameSafe(GetOwner()), RepBinding->GetSectionIdx(), RepBinding->GetAnimSetIdx());
 			}
 			else
@@ -1104,7 +1104,7 @@ void UContextualAnimSceneActorComponent::ServerStartContextualAnimScene_Implemen
 
 void UContextualAnimSceneActorComponent::ServerStartContextualAnimScene_WithPrediction_Implementation(const FContextualAnimSceneBindings& InBindings, const TArray<FContextualAnimWarpPoint>& WarpPoints, const TArray<FContextualAnimWarpTarget>& ExternalWarpTargets, float IdealStartTime, const TScriptInterface<IContextualAnimOverrideInterface>& OverrideProvider)
 {
-	UE_LOG(LogContextualAnim, Verbose, TEXT("%-21s UContextualAnimSceneActorComponent::ServerStartContextualAnimScene_WithPrediction Actor: %s Bindings Id: %d"),
+	UE_LOGF(LogContextualAnim, Verbose, "%-21ls UContextualAnimSceneActorComponent::ServerStartContextualAnimScene_WithPrediction Actor: %ls Bindings Id: %d",
 		*UEnum::GetValueAsString(TEXT("Engine.ENetRole"), GetOwner()->GetLocalRole()), *GetNameSafe(GetOwner()), InBindings.GetID());
 
 	// @TODO: Minimal validation for now. We should also validate warp points and external warp targets using the data from the scene asset
@@ -1176,7 +1176,7 @@ void UContextualAnimSceneActorComponent::ServerStartContextualAnimScene_WithPred
 
 void UContextualAnimSceneActorComponent::ClientUndoPredictedContextualAnimScene_Implementation()
 {
-	UE_LOG(LogContextualAnim, Warning, TEXT("%-21s UContextualAnimSceneActorComponent::ClientUndoPredictedContextualAnimScene Server rejected predicted scene. Actor: %s"),
+	UE_LOGF(LogContextualAnim, Warning, "%-21ls UContextualAnimSceneActorComponent::ClientUndoPredictedContextualAnimScene Server rejected predicted scene. Actor: %ls",
 		*UEnum::GetValueAsString(TEXT("Engine.ENetRole"), GetOwner()->GetLocalRole()), *GetNameSafe(GetOwner()));
 
 	if (IsInActiveScene())
@@ -1187,7 +1187,7 @@ void UContextualAnimSceneActorComponent::ClientUndoPredictedContextualAnimScene_
 
 void UContextualAnimSceneActorComponent::ServerTransitionContextualAnimScene_WithPrediction_Implementation(FName SectionName, int32 AnimSetIdx, const TArray<FContextualAnimWarpPoint>& WarpPoints, const TArray<FContextualAnimWarpTarget>& ExternalWarpTargets)
 {
-	UE_LOG(LogContextualAnim, Verbose, TEXT("%-21s UContextualAnimSceneActorComponent::ServerTransitionContextualAnimScene_WithPrediction Actor: %s SectionName: %s AnimSetIdx: %d"),
+	UE_LOGF(LogContextualAnim, Verbose, "%-21ls UContextualAnimSceneActorComponent::ServerTransitionContextualAnimScene_WithPrediction Actor: %ls SectionName: %ls AnimSetIdx: %d",
 		*UEnum::GetValueAsString(TEXT("Engine.ENetRole"), GetOwner()->GetLocalRole()), *GetNameSafe(GetOwner()), *SectionName.ToString(), AnimSetIdx);
 
 	if (!Bindings.IsValid())
@@ -1234,7 +1234,7 @@ void UContextualAnimSceneActorComponent::ServerTransitionContextualAnimScene_Wit
 
 void UContextualAnimSceneActorComponent::ServerTransitionSingleActor_WithPrediction_Implementation(int32 SectionIdx, int32 AnimSetIdx, const TArray<FContextualAnimWarpPoint>& WarpPoints, const TArray<FContextualAnimWarpTarget>& ExternalWarpTargets)
 {
-	UE_LOG(LogContextualAnim, Verbose, TEXT("%-21s UContextualAnimSceneActorComponent::ServerTransitionSingleActor_WithPrediction Actor: %s SectionIdx: %d AnimSetIdx: %d"),
+	UE_LOGF(LogContextualAnim, Verbose, "%-21ls UContextualAnimSceneActorComponent::ServerTransitionSingleActor_WithPrediction Actor: %ls SectionIdx: %d AnimSetIdx: %d",
 		*UEnum::GetValueAsString(TEXT("Engine.ENetRole"), GetOwner()->GetLocalRole()), *GetNameSafe(GetOwner()), SectionIdx, AnimSetIdx);
 
 	if (!Bindings.IsValid())
@@ -1373,7 +1373,7 @@ void UContextualAnimSceneActorComponent::OnRep_TransitionData()
 
 	if (bAlreadyPredicted)
 	{
-		UE_LOG(LogContextualAnim, Verbose, TEXT("%-21s UContextualAnimSceneActorComponent::OnRep_TransitionData Skipping transition (already predicted). Actor: %s SectionIdx: %d AnimSetIdx: %d"),
+		UE_LOGF(LogContextualAnim, Verbose, "%-21ls UContextualAnimSceneActorComponent::OnRep_TransitionData Skipping transition (already predicted). Actor: %ls SectionIdx: %d AnimSetIdx: %d",
 			*UEnum::GetValueAsString(TEXT("Engine.ENetRole"), GetOwner()->GetLocalRole()), *GetNameSafe(GetOwner()),
 			RepBinding->GetSectionIdx(), RepBinding->GetAnimSetIdx());
 	}
@@ -1410,7 +1410,7 @@ void UContextualAnimSceneActorComponent::OnRep_Bindings()
 
 			if (bAlreadyPredicted)
 			{
-				UE_LOG(LogContextualAnim, Verbose, TEXT("%-21s UContextualAnimSceneActorComponent::OnRep_Bindings Skipping JoinScene (already predicted). Actor: %s Bindings Id: %d"),
+				UE_LOGF(LogContextualAnim, Verbose, "%-21ls UContextualAnimSceneActorComponent::OnRep_Bindings Skipping JoinScene (already predicted). Actor: %ls Bindings Id: %d",
 					*UEnum::GetValueAsString(TEXT("Engine.ENetRole"), GetOwner()->GetLocalRole()), *GetNameSafe(GetOwner()), RepBindings.Bindings.GetID());
 			}
 			else
@@ -2280,7 +2280,7 @@ float UContextualAnimSceneActorComponent::CalculatePredictionCatchUpPlayRate(flo
 
 	const float CatchUpRate = RemainingAnimDuration / AdjustedDuration;
 
-	UE_LOG(LogContextualAnim, Verbose, TEXT("CalculatePredictionCatchUpPlayRate: Rate: %.3f Ping: %.1fms RemainingDuration: %.3fs Actor: %s"),
+	UE_LOGF(LogContextualAnim, Verbose, "CalculatePredictionCatchUpPlayRate: Rate: %.3f Ping: %.1fms RemainingDuration: %.3fs Actor: %ls",
 		CatchUpRate, PingSeconds * 1000.f, RemainingAnimDuration, *GetNameSafe(GetOwner()));
 
 	return FMath::Clamp(CatchUpRate, 1.f, ContextualAnimSceneActorComponentCVars::MaxPredictionCatchUpPlayRate);

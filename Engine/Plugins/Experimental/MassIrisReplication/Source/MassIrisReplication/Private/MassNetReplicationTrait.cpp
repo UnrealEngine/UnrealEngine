@@ -50,10 +50,10 @@ void UMassNetReplicationTrait::BuildTemplate(FMassEntityTemplateBuildContext& Bu
 	// variable-rate ticking may keep them at Off LOD indefinitely.
 	if (World.IsNetMode(NM_DedicatedServer))
 	{
-		UE_LOG(LogMassIrisReplication, Log
-			, TEXT("[ReplicationTrait] BuildTemplate on DedicatedServer - distance LOD requires "
+		UE_LOGF(LogMassIrisReplication, Log
+			, "[ReplicationTrait] BuildTemplate on DedicatedServer - distance LOD requires "
 				 "FMassDistanceLODProcessorTag (from a visualization trait with "
-				 "bAllowServerSideVisualization=true). Without it, entities may remain at Off LOD."));
+				 "bAllowServerSideVisualization=true). Without it, entities may remain at Off LOD.");
 	}
 
 	// - Const shared fragment (replication config) -
@@ -64,8 +64,8 @@ void UMassNetReplicationTrait::BuildTemplate(FMassEntityTemplateBuildContext& Bu
 	FMassNetSchemaFragment SchemaConfig;
 	SchemaConfig.ReplicationConfig = ReplicationConfig;
 
-	UE_LOG(LogMassIrisReplication, Log
-		, TEXT("[ReplicationTrait::BuildTemplate] Cfg: CullDistance=%.1f StaticPriority=%.3f PrioritizerProfile=%s (trait=%s)")
+	UE_LOGF(LogMassIrisReplication, Log
+		, "[ReplicationTrait::BuildTemplate] Cfg: CullDistance=%.1f StaticPriority=%.3f PrioritizerProfile=%ls (trait=%ls)"
 		, ReplicationConfig.CullDistance, ReplicationConfig.StaticPriority
 		, *ReplicationConfig.PrioritizerProfile.ToString(), *GetFullName());
 
@@ -80,8 +80,8 @@ void UMassNetReplicationTrait::BuildTemplate(FMassEntityTemplateBuildContext& Bu
 		SchemaConfig.TemplateConfigGuid = TemplateID.GetConfigGuid();
 		SchemaConfig.TemplateFlavorHash = TemplateID.GetFlavorHash();
 
-		UE_LOG(LogMassIrisReplication, Log
-			, TEXT("UMassNetReplicationTrait::BuildTemplate: TemplateID=%s ConfigGuid=%s FlavorHash=%u")
+		UE_LOGF(LogMassIrisReplication, Log
+			, "UMassNetReplicationTrait::BuildTemplate: TemplateID=%ls ConfigGuid=%ls FlavorHash=%u"
 			, *TemplateID.ToString(), *SchemaConfig.TemplateConfigGuid.ToString(), SchemaConfig.TemplateFlavorHash);
 	}
 

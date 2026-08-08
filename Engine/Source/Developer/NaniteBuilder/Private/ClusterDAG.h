@@ -14,7 +14,7 @@
 #endif
 
 #if NANITE_LOG_BUILD_CRC
-	#define LOG_CRC( Array ) UE_LOG( LogStaticMesh, Log, TEXT(#Array " CRC %u"), FCrc::MemCrc32( Array.GetData(), Array.Num() * Array.GetTypeSize() ) )
+	#define LOG_CRC( Array ) UE_LOGF( LogStaticMesh, Log, #Array " CRC %u", FCrc::MemCrc32( Array.GetData(), Array.Num() * Array.GetTypeSize() ) )
 #else
 	#define LOG_CRC( Array )
 #endif

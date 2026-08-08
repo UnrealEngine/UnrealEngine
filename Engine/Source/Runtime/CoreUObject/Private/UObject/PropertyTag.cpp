@@ -586,12 +586,12 @@ void FPropertyTag::SerializeTaggedProperty(FStructuredArchive::FSlot Slot, FProp
 		if (FUObjectThreadContext::Get().GetSerializeContext()->bIsLoadingToUnknownPropertyTree
 			|| UE::IsPropertyLoose(Property))
 		{
-			UE_LOG(LogClass, Verbose, TEXT("Skipped speculative load of tagged %s. Read %" INT64_FMT "B, expected %dB. Package: %s"), *GetFullNameSafe(Property), EndOfProperty - StartOfProperty, Size, *UnderlyingArchive.GetArchiveName());
+			UE_LOGF(LogClass, Verbose, "Skipped speculative load of tagged %ls. Read %" INT64_FMT "B, expected %dB. Package: %ls", *GetFullNameSafe(Property), EndOfProperty - StartOfProperty, Size, *UnderlyingArchive.GetArchiveName());
 		}
 		else
 #endif // UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
 		{
-			UE_LOG(LogClass, Error, TEXT("Failed loading tagged %s. Read %" INT64_FMT "B, expected %dB. Package: %s"), *GetFullNameSafe(Property), EndOfProperty - StartOfProperty, Size, *UnderlyingArchive.GetArchiveName());
+			UE_LOGF(LogClass, Error, "Failed loading tagged %ls. Read %" INT64_FMT "B, expected %dB. Package: %ls", *GetFullNameSafe(Property), EndOfProperty - StartOfProperty, Size, *UnderlyingArchive.GetArchiveName());
 		}
 #if UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
 		// Size itself can be garbage when this tag was speculatively read from a payload

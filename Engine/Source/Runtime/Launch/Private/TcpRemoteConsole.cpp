@@ -198,23 +198,23 @@ static bool OnConnectionAccepted(FSocket* ClientSocket, const FIPv4Endpoint& Rem
 		const double RemainingSeconds = PeekDeadline - FPlatformTime::Seconds();
 		if (RemainingSeconds <= 0.0)
 		{
-			UE_LOG(LogTcpRemoteConsole, Verbose,
-				TEXT("Client %s: handshake read timed out, dropping."), *RemoteEndpoint.ToString());
+			UE_LOGF(LogTcpRemoteConsole, Verbose,
+				"Client %ls: handshake read timed out, dropping.", *RemoteEndpoint.ToString());
 			return false;
 		}
 		const FTimespan WaitTime = FTimespan::FromSeconds(RemainingSeconds);
 		if (!ClientSocket->Wait(ESocketWaitConditions::WaitForRead, WaitTime))
 		{
-			UE_LOG(LogTcpRemoteConsole, Verbose,
-				TEXT("Client %s: handshake wait failed, dropping."), *RemoteEndpoint.ToString());
+			UE_LOGF(LogTcpRemoteConsole, Verbose,
+				"Client %ls: handshake wait failed, dropping.", *RemoteEndpoint.ToString());
 			return false;
 		}
 
 		int32 Got = 0;
 		if (!ClientSocket->Recv(PeekBuf + PeekedBytes, sizeof(PeekBuf) - PeekedBytes, Got) || Got <= 0)
 		{
-			UE_LOG(LogTcpRemoteConsole, Verbose,
-				TEXT("Client %s: empty/failed handshake read, dropping."), *RemoteEndpoint.ToString());
+			UE_LOGF(LogTcpRemoteConsole, Verbose,
+				"Client %ls: empty/failed handshake read, dropping.", *RemoteEndpoint.ToString());
 			return false;
 		}
 
@@ -235,8 +235,8 @@ static bool OnConnectionAccepted(FSocket* ClientSocket, const FIPv4Endpoint& Rem
 
 	if (!bSawNewline)
 	{
-		UE_LOG(LogTcpRemoteConsole, Verbose,
-			TEXT("Client %s: handshake exceeded %d bytes without newline, dropping."),
+		UE_LOGF(LogTcpRemoteConsole, Verbose,
+			"Client %ls: handshake exceeded %d bytes without newline, dropping.",
 			*RemoteEndpoint.ToString(), GHandshakeReadBufferSize);
 		return false;
 	}
@@ -244,8 +244,8 @@ static bool OnConnectionAccepted(FSocket* ClientSocket, const FIPv4Endpoint& Rem
 	FAnsiStringView PeekView(reinterpret_cast<const char*>(PeekBuf), PeekedBytes);
 	if (!FRemoteConsoleServer::IsHandshake(PeekView))
 	{
-		UE_LOG(LogTcpRemoteConsole, Verbose,
-			TEXT("Client %s: not a JSON handshake, dropping."), *RemoteEndpoint.ToString());
+		UE_LOGF(LogTcpRemoteConsole, Verbose,
+			"Client %ls: not a JSON handshake, dropping.", *RemoteEndpoint.ToString());
 		return false;
 	}
 
@@ -264,8 +264,8 @@ static bool OnConnectionAccepted(FSocket* ClientSocket, const FIPv4Endpoint& Rem
 			RunRemoteConsoleConnection(ClientSocket, MoveTemp(InitialData));
 		});
 
-	UE_LOG(LogTcpRemoteConsole, Log,
-		TEXT("Bidirectional remote console client connected from %s."), *RemoteEndpoint.ToString());
+	UE_LOGF(LogTcpRemoteConsole, Log,
+		"Bidirectional remote console client connected from %ls.", *RemoteEndpoint.ToString());
 
 	return true; // We own the socket now.
 }
@@ -286,8 +286,8 @@ static void StartListener()
 			}
 			else if (!FIPv4Address::Parse(IPArg, BindAddress))
 			{
-				UE_LOG(LogTcpRemoteConsole, Warning,
-					TEXT("-RemoteConsoleIP=%s is not a valid IPv4 address; not starting."), *IPArg);
+				UE_LOGF(LogTcpRemoteConsole, Warning,
+					"-RemoteConsoleIP=%ls is not a valid IPv4 address; not starting.", *IPArg);
 				return;
 			}
 
@@ -300,8 +300,8 @@ static void StartListener()
 
 	if (!FRemoteConsoleServer::IsEnabled())
 	{
-		UE_LOG(LogTcpRemoteConsole, Verbose,
-			TEXT("Disabled (RemoteConsole.Enable=false; pass -RemoteConsoleIP=<addr> to enable)."));
+		UE_LOGF(LogTcpRemoteConsole, Verbose,
+			"Disabled (RemoteConsole.Enable=false; pass -RemoteConsoleIP=<addr> to enable).");
 		return;
 	}
 
@@ -320,8 +320,8 @@ static void StartListener()
 
 	if (GTcpListener->GetSocket() == nullptr)
 	{
-		UE_LOG(LogTcpRemoteConsole, Warning,
-			TEXT("Failed to bind remote console listener on %s:%u (port in use?)."),
+		UE_LOGF(LogTcpRemoteConsole, Warning,
+			"Failed to bind remote console listener on %ls:%u (port in use?).",
 			*BindAddress.ToString(), Port);
 		delete GTcpListener;
 		GTcpListener = nullptr;
@@ -329,15 +329,15 @@ static void StartListener()
 	}
 	GTcpListener->OnConnectionAccepted().BindStatic(&OnConnectionAccepted);
 
-	UE_LOG(LogTcpRemoteConsole, Log,
-		TEXT("Listening on %s:%u (-RemoteConsoleIP=<addr|all> to bind elsewhere, -RemoteConsolePort=N to override)."),
+	UE_LOGF(LogTcpRemoteConsole, Log,
+		"Listening on %ls:%u (-RemoteConsoleIP=<addr|all> to bind elsewhere, -RemoteConsolePort=N to override).",
 		*BindAddress.ToString(), Port);
 
 #if PLATFORM_ANDROID || PLATFORM_IOS
 	if (BindAddress == FIPv4Address(127, 0, 0, 1))
 	{
-		UE_LOG(LogTcpRemoteConsole, Log,
-			TEXT("Loopback bind: forward the port from the host over USB (Android: 'adb forward tcp:%u tcp:%u'; iOS: 'iproxy %u %u')."),
+		UE_LOGF(LogTcpRemoteConsole, Log,
+			"Loopback bind: forward the port from the host over USB (Android: 'adb forward tcp:%u tcp:%u'; iOS: 'iproxy %u %u').",
 			Port, Port, Port, Port);
 	}
 #endif
@@ -361,8 +361,8 @@ static void StopListener()
 	const int32 Stragglers = GActiveWorkerCount.GetValue();
 	if (Stragglers > 0)
 	{
-		UE_LOG(LogTcpRemoteConsole, Warning,
-			TEXT("%d remote console worker(s) still active after %.1fs drain timeout."),
+		UE_LOGF(LogTcpRemoteConsole, Warning,
+			"%d remote console worker(s) still active after %.1fs drain timeout.",
 			Stragglers, GWorkerDrainTimeoutSeconds);
 	}
 }

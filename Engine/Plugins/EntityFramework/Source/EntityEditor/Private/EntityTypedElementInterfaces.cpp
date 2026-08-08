@@ -851,7 +851,7 @@ void FEntityElementEditorPasteImporter::Import(FContext& InContext)
 			FText ErrorForLog;
 			if (!UE::SceneGraphUtil::CanParent(DestinationEntity, Record.ImportedEntity, &ErrorForLog))
 			{
-				UE_LOG(LogSceneGraph, Warning, TEXT("Unable to paste entity: %s"), *ErrorForLog.ToString());
+				UE_LOGF(LogSceneGraph, Warning, "Unable to paste entity: %ls", *ErrorForLog.ToString());
 				Record.ImportedEntity->EditorDestroy(ReferenceCleanup);
 				Record.ImportedEntity = nullptr;
 				continue;

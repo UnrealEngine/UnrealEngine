@@ -37,7 +37,7 @@ namespace UE::Subsonic
 			}
 			else if (!DispatchSubscriber->ExecuteWithCycleGuard(InExecutor, *ResolvedEventName))
 			{
-				UE_LOG(LogSubsonic, Warning, TEXT("Cycle detected: delayed execution of event '%s' caused re-entrant dispatch. Skipping execution."), *ResolvedEventName->ToString());
+				UE_LOGF(LogSubsonic, Warning, "Cycle detected: delayed execution of event '%ls' caused re-entrant dispatch. Skipping execution.", *ResolvedEventName->ToString());
 			}
 		}
 	}

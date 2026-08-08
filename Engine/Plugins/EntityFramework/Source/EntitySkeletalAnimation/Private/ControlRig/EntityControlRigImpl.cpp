@@ -76,7 +76,7 @@ void UEntityControlRigBaseImpl::OnModifierDestroy(TInterfaceInstance<verse::modi
 {
 	using namespace verse::Modifiers;
 	
-	UE_LOG(LogEntitySkeletalAnimation, Verbose, TEXT("%s: UEntityControlRigBaseImpl::OnModifierDestroy: Destroying UAF graph."), *verse::Modifiers::NetModeToString(InModifier.GetObject()));
+	UE_LOGF(LogEntitySkeletalAnimation, Verbose, "%ls: UEntityControlRigBaseImpl::OnModifierDestroy: Destroying UAF graph.", *verse::Modifiers::NetModeToString(InModifier.GetObject()));
 
 	TNonNullPtr<verse::skeletal_animation> SkeletalAnimation = CastChecked<verse::skeletal_animation>(InModifier.GetObject().Get());
 	verse::Easing::MassUtils::DestroyEntity(SkeletalAnimation, SkeletalAnimation->GetMassEntityHandle());

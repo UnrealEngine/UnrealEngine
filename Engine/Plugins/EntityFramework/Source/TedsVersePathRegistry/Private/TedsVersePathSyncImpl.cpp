@@ -91,8 +91,8 @@ RowHandle UTedsVersePathRegistryFactory::FWriterImpl::CreateOrGetRow(
 		Row = Storage.AddRow(TableForKind(PathData.Kind));
 		if (GTedsVprLogPathInterning != 0)
 		{
-			UE_LOG(LogTedsVersePathSync, Log,
-				TEXT("Intern[CreateOrGetRow]: path='%s' raw='%hs' len=%d kind=%d"),
+			UE_LOGF(LogTedsVersePathSync, Log,
+				"Intern[CreateOrGetRow]: path='%ls' raw='%s' len=%d kind=%d",
 				*VersePath, *PathData.Path.ToString(), VersePath.Len(), static_cast<int32>(PathData.Kind));
 		}
 		Storage.MapRow(VersePathMappingDomain, FMapKey(VersePath), Row);
@@ -340,8 +340,8 @@ void UTedsVersePathRegistryFactory::FWriterImpl::PerformInitialSync(ICoreProvide
 			const FString NormalizedPath(PathData.Path.ToString());
 			if (GTedsVprLogPathInterning != 0)
 			{
-				UE_LOG(LogTedsVersePathSync, Log,
-					TEXT("Intern[InitialSync]: path='%s' raw='%hs' len=%d kind=%d"),
+				UE_LOGF(LogTedsVersePathSync, Log,
+					"Intern[InitialSync]: path='%ls' raw='%s' len=%d kind=%d",
 					*NormalizedPath, *PathData.Path.ToString(), NormalizedPath.Len(), static_cast<int32>(PathData.Kind));
 			}
 			Storage.MapRow(VersePathMappingDomain, FMapKey(NormalizedPath), Row);
@@ -394,8 +394,8 @@ void UTedsVersePathRegistryFactory::FWriterImpl::OnVprAppended(
 
 	if (GTedsVprLogPathInterning != 0)
 	{
-		UE_LOG(LogTedsVersePathSync, Log,
-			TEXT("OnVprAppended[#%d]: added=%d updated=%d removed=%d"),
+		UE_LOGF(LogTedsVersePathSync, Log,
+			"OnVprAppended[#%d]: added=%d updated=%d removed=%d",
 			OnVprAppendedCallCount, Events.AddedPaths.Num(), Events.UpdatedPaths.Num(), Events.RemovedPaths.Num());
 
 		// Log each incoming path as VPR delivers it, BEFORE any normalization or row interning.
@@ -406,8 +406,8 @@ void UTedsVersePathRegistryFactory::FWriterImpl::OnVprAppended(
 			FPathData PathData;
 			if (VPR.TryGetPathData(Handle, PathData))
 			{
-				UE_LOG(LogTedsVersePathSync, Log,
-					TEXT("  Added: path='%hs' kind=%d"),
+				UE_LOGF(LogTedsVersePathSync, Log,
+					"  Added: path='%s' kind=%d",
 					*PathData.Path.ToString(), static_cast<int32>(PathData.Kind));
 			}
 		}
@@ -416,15 +416,15 @@ void UTedsVersePathRegistryFactory::FWriterImpl::OnVprAppended(
 			FPathData PathData;
 			if (VPR.TryGetPathData(Pair.Value, PathData))
 			{
-				UE_LOG(LogTedsVersePathSync, Log,
-					TEXT("  Updated: path='%hs' kind=%d"),
+				UE_LOGF(LogTedsVersePathSync, Log,
+					"  Updated: path='%s' kind=%d",
 					*PathData.Path.ToString(), static_cast<int32>(PathData.Kind));
 			}
 		}
 		for (const TPair<FPathHandle, UE::Core::FStrongVersePath>& RemovedPair : Events.RemovedPaths)
 		{
-			UE_LOG(LogTedsVersePathSync, Log,
-				TEXT("  Removed: path='%hs'"),
+			UE_LOGF(LogTedsVersePathSync, Log,
+				"  Removed: path='%s'",
 				*RemovedPair.Value.ToString());
 		}
 	}

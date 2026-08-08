@@ -332,13 +332,13 @@ bool UTedsVersePathRegistryFactory::FAccessProviderImpl::ResolveScopedAccess(
 
 	if (bLog)
 	{
-		UE_LOG(LogTedsVerseAccess, Log,
-			TEXT("ResolveScopedAccess verb=%s level=%s scope='%s' subject='%s' -> %s"),
+		UE_LOGF(LogTedsVerseAccess, Log,
+			"ResolveScopedAccess verb=%ls level=%ls scope='%ls' subject='%ls' -> %s",
 			VerbStr,
 			*LexToString(Level),
 			*ScopeRowPath,
 			*TargetRowPath,
-			bGranted ? TEXT("true") : TEXT("false"));
+			bGranted ? "true" : "false");
 	}
 
 	return bGranted;
@@ -541,8 +541,8 @@ UTedsVersePathRegistryFactory::FAccessProviderImpl::FindFieldAccessSource(
 		Current = Archetype;
 	}
 
-	UE_LOG(LogTedsVerseAccess, Warning,
-		TEXT("FindFieldAccessSource: archetype chain from Field row %" UINT64_FMT " exceeded %d links; treating the verb as unoverridden."),
+	UE_LOGF(LogTedsVerseAccess, Warning,
+		"FindFieldAccessSource: archetype chain from Field row %" UINT64_FMT " exceeded %d links; treating the verb as unoverridden.",
 		FieldRow, VersePathMaxAncestorDepth);
 	return FFieldAccessSource{};
 }
@@ -607,20 +607,20 @@ EAccessResult UTedsVersePathRegistryFactory::FAccessProviderImpl::CheckFieldAcce
 	{
 		if (Source.Row != InvalidRowHandle)
 		{
-			UE_LOG(LogTedsVerseAccess, Log,
-				TEXT("CheckFieldAccess: Field row %" UINT64_FMT " has no access column for this verb; level %s taken from archetype Field row %" UINT64_FMT "."),
+			UE_LOGF(LogTedsVerseAccess, Log,
+				"CheckFieldAccess: Field row %" UINT64_FMT " has no access column for this verb; level %ls taken from archetype Field row %" UINT64_FMT ".",
 				FieldRow, *LexToString(Level), Source.Row);
 		}
 		else if (Source.Object != nullptr)
 		{
-			UE_LOG(LogTedsVerseAccess, Log,
-				TEXT("CheckFieldAccess: Field row %" UINT64_FMT " has no access column for this verb and its archetype has no Field row; level %s taken from the serialized specifier on %s."),
+			UE_LOGF(LogTedsVerseAccess, Log,
+				"CheckFieldAccess: Field row %" UINT64_FMT " has no access column for this verb and its archetype has no Field row; level %ls taken from the serialized specifier on %ls.",
 				FieldRow, *LexToString(Level), *GetPathNameSafe(Source.Object));
 		}
 		else
 		{
-			UE_LOG(LogTedsVerseAccess, Log,
-				TEXT("CheckFieldAccess: nothing in Field row %" UINT64_FMT "'s archetype chain overrode this verb; falling back to %s."),
+			UE_LOGF(LogTedsVerseAccess, Log,
+				"CheckFieldAccess: nothing in Field row %" UINT64_FMT "'s archetype chain overrode this verb; falling back to %ls.",
 				FieldRow, *LexToString(Level));
 		}
 	}
@@ -693,15 +693,15 @@ RowHandle UTedsVersePathRegistryFactory::FAccessProviderImpl::ResolveVersePathFo
 	const FTypeInfoVersePathColumn* VersePathColumn = Storage.GetColumn<FTypeInfoVersePathColumn>(TypeInfoRow);
 	if (!VersePathColumn)
 	{
-		UE_LOG(LogTedsVerseAccess, Warning,
-			TEXT("%s: TypeInfo row %" UINT64_FMT " is missing FTypeInfoVersePathColumn; type-composition will only attempt ancestor walk."),
+		UE_LOGF(LogTedsVerseAccess, Warning,
+			"%ls: TypeInfo row %" UINT64_FMT " is missing FTypeInfoVersePathColumn; type-composition will only attempt ancestor walk.",
 			DebugContext, TypeInfoRow);
 		return InvalidRowHandle;
 	}
 	if (VersePathColumn->VersePath.IsEmpty())
 	{
-		UE_LOG(LogTedsVerseAccess, Warning,
-			TEXT("%s: TypeInfo row %" UINT64_FMT " has empty FTypeInfoVersePathColumn; type-composition will only attempt ancestor walk."),
+		UE_LOGF(LogTedsVerseAccess, Warning,
+			"%ls: TypeInfo row %" UINT64_FMT " has empty FTypeInfoVersePathColumn; type-composition will only attempt ancestor walk.",
 			DebugContext, TypeInfoRow);
 		return InvalidRowHandle;
 	}
@@ -804,8 +804,8 @@ FVerseAccessResult UTedsVersePathRegistryFactory::FAccessProviderImpl::CheckType
 		}
 		if (!bHasExpectedColumn)
 		{
-			UE_LOG(LogTedsVerseAccess, Warning,
-				TEXT("CheckTypeComposed: %s row %" UINT64_FMT " (verse path '%s') is missing the verb-specific FVersePath*AccessColumn; access check will fail open at this row."),
+			UE_LOGF(LogTedsVerseAccess, Warning,
+				"CheckTypeComposed: %ls row %" UINT64_FMT " (verse path '%ls') is missing the verb-specific FVersePath*AccessColumn; access check will fail open at this row.",
 				RowDescriptor,
 				Row,
 				*DebugGetVersePathForRow(Storage, Row, VersePathChildOfRelation));
@@ -838,8 +838,8 @@ FVerseAccessResult UTedsVersePathRegistryFactory::FAccessProviderImpl::CheckType
 		const FTypeInfoVersePathColumn* AncestorVersePathColumn = Storage.GetColumn<FTypeInfoVersePathColumn>(Ancestor);
 		if (!AncestorVersePathColumn || AncestorVersePathColumn->VersePath.IsEmpty())
 		{
-			UE_LOG(LogTedsVerseAccess, Warning,
-				TEXT("CheckTypeComposed: ancestor TypeInfo row %" UINT64_FMT " is missing FTypeInfoVersePathColumn or has an empty path; cannot resolve VersePath row for ancestor check."),
+			UE_LOGF(LogTedsVerseAccess, Warning,
+				"CheckTypeComposed: ancestor TypeInfo row %" UINT64_FMT " is missing FTypeInfoVersePathColumn or has an empty path; cannot resolve VersePath row for ancestor check.",
 				Ancestor);
 			continue;
 		}
@@ -848,8 +848,8 @@ FVerseAccessResult UTedsVersePathRegistryFactory::FAccessProviderImpl::CheckType
 			VersePathMappingDomain, FMapKeyView(AncestorVersePathStr));
 		if (AncestorVersePathRow == InvalidRowHandle)
 		{
-			UE_LOG(LogTedsVerseAccess, Warning,
-				TEXT("CheckTypeComposed: ancestor verse path '%s' is not registered in VersePathMappingDomain; cannot perform ancestor access check."),
+			UE_LOGF(LogTedsVerseAccess, Warning,
+				"CheckTypeComposed: ancestor verse path '%ls' is not registered in VersePathMappingDomain; cannot perform ancestor access check.",
 				*AncestorVersePathStr);
 			continue;
 		}
@@ -880,8 +880,8 @@ FVerseAccessResult UTedsVersePathRegistryFactory::FAccessProviderImpl::Dispatch(
 		case EAccessVerb::Write: VerbStr = TEXT("Write"); break;
 		case EAccessVerb::Construct: VerbStr = TEXT("Construct"); break;
 		}
-		UE_LOG(LogTedsVerseAccess, Log,
-			TEXT("Dispatch verb=%s scope='%s' (row=%" UINT64_FMT ") target='%s' (row=%" UINT64_FMT ")"),
+		UE_LOGF(LogTedsVerseAccess, Log,
+			"Dispatch verb=%ls scope='%ls' (row=%" UINT64_FMT ") target='%ls' (row=%" UINT64_FMT ")",
 			VerbStr,
 			*DebugGetVersePathForRow(Storage, ScopeRow, VersePathChildOfRelation),
 			ScopeRow,
@@ -895,12 +895,12 @@ FVerseAccessResult UTedsVersePathRegistryFactory::FAccessProviderImpl::Dispatch(
 	{
 		if (bLog)
 		{
-			UE_LOG(LogTedsVerseAccess, Log, TEXT("Dispatch branch=Field"));
+			UE_LOGF(LogTedsVerseAccess, Log, "Dispatch branch=Field");
 		}
 		const FVerseAccessResult Result = CheckField(Storage, ScopeRow, TargetRow, Verb);
 		if (bLog)
 		{
-			UE_LOG(LogTedsVerseAccess, Log, TEXT("Dispatch result=%s"), ResultToString(Result.Result));
+			UE_LOGF(LogTedsVerseAccess, Log, "Dispatch result=%ls", ResultToString(Result.Result));
 		}
 		return Result;
 	}
@@ -910,14 +910,14 @@ FVerseAccessResult UTedsVersePathRegistryFactory::FAccessProviderImpl::Dispatch(
 	{
 		if (bLog)
 		{
-			UE_LOG(LogTedsVerseAccess, Log, TEXT("Dispatch branch=TypeComposed"));
+			UE_LOGF(LogTedsVerseAccess, Log, "Dispatch branch=TypeComposed");
 		}
 
 		const RowHandle VersePathRow = ResolveVersePathForTypeInfo(Storage, TargetRow, TEXT("Dispatch"));
 		const FVerseAccessResult Result = CheckTypeComposed(Storage, ScopeRow, TargetRow, VersePathRow, Verb);
 		if (bLog)
 		{
-			UE_LOG(LogTedsVerseAccess, Log, TEXT("Dispatch result=%s"), ResultToString(Result.Result));
+			UE_LOGF(LogTedsVerseAccess, Log, "Dispatch result=%ls", ResultToString(Result.Result));
 		}
 		return Result;
 	}
@@ -938,7 +938,7 @@ FVerseAccessResult UTedsVersePathRegistryFactory::FAccessProviderImpl::Dispatch(
 	{
 		if (bLog)
 		{
-			UE_LOG(LogTedsVerseAccess, Log, TEXT("Dispatch branch=VprRow"));
+			UE_LOGF(LogTedsVerseAccess, Log, "Dispatch branch=VprRow");
 		}
 		// TargetRow is a VersePath row, not a TypeInfo row 
 		// FVerseAccessResult::VisibleTypeRow + VisibleClass are deliberately default here.
@@ -946,14 +946,14 @@ FVerseAccessResult UTedsVersePathRegistryFactory::FAccessProviderImpl::Dispatch(
 			? EAccessResult::Full : EAccessResult::Hidden };
 		if (bLog)
 		{
-			UE_LOG(LogTedsVerseAccess, Log, TEXT("Dispatch result=%s"), ResultToString(Result.Result));
+			UE_LOGF(LogTedsVerseAccess, Log, "Dispatch result=%ls", ResultToString(Result.Result));
 		}
 		return Result;
 	}
 
 	if (bLog)
 	{
-		UE_LOG(LogTedsVerseAccess, Log, TEXT("Dispatch no-matching-branch -> Hidden"));
+		UE_LOGF(LogTedsVerseAccess, Log, "Dispatch no-matching-branch -> Hidden");
 	}
 	return FVerseAccessResult{};
 }

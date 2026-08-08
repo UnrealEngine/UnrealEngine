@@ -114,10 +114,10 @@ namespace verse
 		CollisionSettingsFragment.CollisionType = VerseRigidBody.GetCollisionEnabled();
 		CollisionSettingsFragment.bCanAffectNavigation = VerseRigidBody.GetCanAffectNavigation();
 
-		UE_LOG(LogMassEngine, Verbose, TEXT("Updating collision settings for '%s' with collision type '%s', can affect navigation '%s'")
+		UE_LOGF(LogMassEngine, Verbose, "Updating collision settings for '%ls' with collision type '%ls', can affect navigation '%s'"
 			, *GetNameSafe(VerseRigidBody.GetOwner()->GetEntity())
 			, *UEnum::GetValueAsString(CollisionSettingsFragment.CollisionType)
-			, CollisionSettingsFragment.bCanAffectNavigation ? TEXT("true") : TEXT("false"));
+			, CollisionSettingsFragment.bCanAffectNavigation ? "true" : "false");
 
 		UE::SceneGraphAPI::Mass::SwapConstFragmentToShare(Entity, FInstancedStruct::Make(MoveTemp(CollisionSettingsFragment)));
 	}

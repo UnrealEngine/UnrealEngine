@@ -848,19 +848,19 @@ namespace BuildPatchServices
 
 			if (!HeaderPeek.Guid.IsValid())
 			{
-				UE_LOG(LogChunkData, Display, TEXT("Load failed: corrupt header (invalid Guid)."));
+				UE_LOGF(LogChunkData, Display, "Load failed: corrupt header (invalid Guid).");
 				OutLoadResult = EChunkLoadResult::CorruptHeader;
 				return nullptr;
 			}
 			if (HeaderPeek.HashType == EChunkHashFlags::None)
 			{
-				UE_LOG(LogChunkData, Display, TEXT("Load failed: missing hash info for chunk %s."), *HeaderPeek.Guid.ToString());
+				UE_LOGF(LogChunkData, Display, "Load failed: missing hash info for chunk %ls.", *HeaderPeek.Guid.ToString());
 				OutLoadResult = EChunkLoadResult::MissingHashInfo;
 				return nullptr;
 			}
 			if ((HeaderPeek.HeaderSize + HeaderPeek.DataSizeCompressed) > AvailableSize)
 			{
-				UE_LOG(LogChunkData, Display, TEXT("Load failed: incorrect file size for chunk %s. Expected %lld, available %lld."),
+				UE_LOGF(LogChunkData, Display, "Load failed: incorrect file size for chunk %ls. Expected %lld, available %lld.",
 					*HeaderPeek.Guid.ToString(), (int64)(HeaderPeek.HeaderSize + HeaderPeek.DataSizeCompressed), AvailableSize);
 				OutLoadResult = EChunkLoadResult::IncorrectFileSize;
 				return nullptr;
@@ -869,7 +869,7 @@ namespace BuildPatchServices
 			constexpr EChunkStorageFlags AllSupportedStorage = EChunkStorageFlags::RawData | EChunkStorageFlags::Compressed | EChunkStorageFlags::Encrypted;
 			if ((HeaderPeek.StoredAs & AllSupportedStorage) != HeaderPeek.StoredAs)
 			{
-				UE_LOG(LogChunkData, Display, TEXT("Load failed: unsupported storage flags 0x%02X for chunk %s."), (uint8)HeaderPeek.StoredAs, *HeaderPeek.Guid.ToString());
+				UE_LOGF(LogChunkData, Display, "Load failed: unsupported storage flags 0x%02X for chunk %ls.", (uint8)HeaderPeek.StoredAs, *HeaderPeek.Guid.ToString());
 				OutLoadResult = EChunkLoadResult::UnsupportedStorage;
 				return nullptr;
 			}
@@ -900,7 +900,7 @@ namespace BuildPatchServices
 			if (EnumHasAllFlags(ChunkHeader->StoredAs, EChunkStorageFlags::Encrypted) &&
 				Config.EncryptionSecrets.Find(ChunkHeader->EncryptionSecretId) == nullptr)
 			{
-				UE_LOG(LogChunkData, Verbose, TEXT("The security key is not ready for chunk: %s (EncryptionSecretId=\"%s\")."),
+				UE_LOGF(LogChunkData, Verbose, "The security key is not ready for chunk: %ls (EncryptionSecretId=\"%ls\").",
 					*ChunkHeader->Guid.ToString(), *ChunkHeader->EncryptionSecretId.ToString());
 				OutLoadResult = EChunkLoadResult::MissingSecretKey;
 				TUniquePtr<FChunkDataAccess> EncryptedChunkData = MakeUnique<FChunkDataAccess>(MoveTemp(CompressedBuffer), *ChunkHeader);
