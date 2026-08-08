@@ -147,7 +147,17 @@ namespace uba
 				clientId = c->id;
 			StringBuffer<64> addr;
 			conn.AppendRemoteAddr(addr);
-			conn.m_server.m_logger.Warning(TC("Connection %u (Client %u, %s) timed out after %u seconds (%s%s)"), conn.m_id, clientId, addr.data, timeoutMs/1000, recvHint, hint);
+			if (timeoutMs)
+				conn.m_server.m_logger.Warning(TC("Connection %u (Client %u, %s) timed out after %u seconds (%s%s)"), conn.m_id, clientId, addr.data, timeoutMs/1000, recvHint, hint);
+			else
+			{
+				// timeoutMs 0 = the tcp layer gave up retransmitting (kernel ETIMEDOUT); peer dead or path black-holed
+				StringBuffer<128> detail;
+				TcpSocketInfo ti;
+				if (conn.m_backend.GetTcpSocketInfo(conn.m_backendConnection, ti))
+					detail.Appendf(TC(" (rtt %ums, retrans %llu)"), ti.rttUs/1000, (unsigned long long)ti.totalRetrans);
+				conn.m_server.m_logger.Warning(TC("Connection %u (Client %u, %s) tcp timed out - peer stopped acking%s (%s%s)"), conn.m_id, clientId, addr.data, detail.data, recvHint, hint);
+			}
 			++conn.m_server.m_timeoutCount;
 			conn.SetDisconnectReason(TC("Recv timeout"));
 			return false;
@@ -378,6 +388,8 @@ namespace uba
 
 		static bool KeepAliveRecvTimeout(void* context, u32 timeoutMs, const tchar* recvHint, const tchar* hint)
 		{
+			if (!timeoutMs) // tcp gave up retransmitting; not an idle probe situation
+				return DefaultRecvTimeout(context, 0, recvHint, hint);
 			auto& conn = *(Connection*)context;
 			++conn.m_recvTimeoutCount;
 			if (!conn.SendKeepAlive())

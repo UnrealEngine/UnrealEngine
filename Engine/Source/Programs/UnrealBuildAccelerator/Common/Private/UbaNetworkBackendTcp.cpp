@@ -1590,7 +1590,13 @@ namespace uba
 
 			#if !PLATFORM_WINDOWS
 			if (!isFirstCall && errno != ECONNRESET)
-				return connection.logger.Warning(TC("RecvSocket - recv err-or on socket %llu and connection %s: %s (%s%s)"), socket.internal, GuidToString(connection.uid).str, strerror(errno), connection.recvHint, hint);
+			{
+				if (errno == ETIMEDOUT && connection.recvTimeoutCallback)
+					connection.recvTimeoutCallback(connection.recvTimeoutContext, 0, connection.recvHint, hint); // timeoutMs 0 = the tcp layer gave up retransmitting (kernel ETIMEDOUT), not the idle recv timeout
+				else
+					connection.logger.Warning(TC("RecvSocket - recv err-or on socket %llu and connection %s: %s (%s%s)"), socket.internal, GuidToString(connection.uid).str, strerror(errno), connection.recvHint, hint);
+				return false;
+			}
 			#endif
 
 			#if UBA_LOG_SOCKET_ERRORS
