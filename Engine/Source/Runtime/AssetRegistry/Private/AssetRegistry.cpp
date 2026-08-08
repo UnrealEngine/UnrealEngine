@@ -5940,8 +5940,8 @@ void FAssetRegistryImpl::TickGatherPackage(UE::AssetRegistry::FInterfaceWriteSco
 			bIsInGameThread ? EDeferFlag::CanExecuteGameThread : EDeferFlag::RetryLater);
 		if (DeferredPackageAssetsMap.Num())
 		{
-			UE_LOG(LogAssetRegistry, Warning, TEXT("Attempted to add package '%s' to the registry before its UClass was available. \
-Could not execute PostLoadAssetRegistryTags. We will try again later. Until then, dependency data will also be unavailable."),
+			UE_LOGF(LogAssetRegistry, Warning, "Attempted to add package '%ls' to the registry before its UClass was available. \
+Could not execute PostLoadAssetRegistryTags. We will try again later. Until then, dependency data will also be unavailable.",
 				*PackageName);
 			FDebug::DumpStackTraceToLog(ELogVerbosity::Warning);
 			DeferredAssetsForGameThread.Append(MoveTemp(DeferredPackageAssetsMap));
@@ -6541,8 +6541,8 @@ SIZE_T UAssetRegistryImpl::GetAllocatedSize(bool bLogDetailed) const
 
 	if (bLogDetailed)
 	{
-		UE_LOG(LogAssetRegistry, Log, TEXT("AssetRegistry Static Size: %" SIZE_T_FMT "k"), StaticSize / 1024);
-		UE_LOG(LogAssetRegistry, Log, TEXT("AssetRegistry Search Size: %" SIZE_T_FMT "k"), SearchSize / 1024);
+		UE_LOGF(LogAssetRegistry, Log, "AssetRegistry Static Size: %" SIZE_T_FMT "k", StaticSize / 1024);
+		UE_LOGF(LogAssetRegistry, Log, "AssetRegistry Search Size: %" SIZE_T_FMT "k", SearchSize / 1024);
 	}
 
 	return StateSize + StaticSize + SearchSize;
@@ -6557,12 +6557,12 @@ void FAssetRegistryImpl::GetAllocatedSize(bool bLogDetailed, SIZE_T& StateSize, 
 
 	if (bLogDetailed)
 	{
-		UE_LOG(LogAssetRegistry, Log, TEXT("AssetRegistry CachedEmptyPackages Size: %" SIZE_T_FMT "k"), CachedEmptyPackages.GetAllocatedSize() / 1024);
-		UE_LOG(LogAssetRegistry, Log, TEXT("AssetRegistry CachedBPInheritanceMap Size: %" SIZE_T_FMT "k"), CachedBPInheritanceMap.GetAllocatedSize() / 1024);
-		UE_LOG(LogAssetRegistry, Log, TEXT("AssetRegistry ClassGeneratorNames Size: %" SIZE_T_FMT "k"), ClassGeneratorNames.GetAllocatedSize() / 1024);
-		UE_LOG(LogAssetRegistry, Log, TEXT("AssetRegistry BackgroundResults Size: %" SIZE_T_FMT "k"), BackgroundResults.GetAllocatedSize() / 1024);
-		UE_LOG(LogAssetRegistry, Log, TEXT("AssetRegistry CachedPathTree Size: %" SIZE_T_FMT "k"), CachedPathTree.GetAllocatedSize() / 1024);
-		UE_LOG(LogAssetRegistry, Log, TEXT("AssetRegistry CachedParsedFilterRules Size: %" SIZE_T_FMT "k"), CachedParsedFilterRules.GetAllocatedSize() / 1024);
+		UE_LOGF(LogAssetRegistry, Log, "AssetRegistry CachedEmptyPackages Size: %" SIZE_T_FMT "k", CachedEmptyPackages.GetAllocatedSize() / 1024);
+		UE_LOGF(LogAssetRegistry, Log, "AssetRegistry CachedBPInheritanceMap Size: %" SIZE_T_FMT "k", CachedBPInheritanceMap.GetAllocatedSize() / 1024);
+		UE_LOGF(LogAssetRegistry, Log, "AssetRegistry ClassGeneratorNames Size: %" SIZE_T_FMT "k", ClassGeneratorNames.GetAllocatedSize() / 1024);
+		UE_LOGF(LogAssetRegistry, Log, "AssetRegistry BackgroundResults Size: %" SIZE_T_FMT "k", BackgroundResults.GetAllocatedSize() / 1024);
+		UE_LOGF(LogAssetRegistry, Log, "AssetRegistry CachedPathTree Size: %" SIZE_T_FMT "k", CachedPathTree.GetAllocatedSize() / 1024);
+		UE_LOGF(LogAssetRegistry, Log, "AssetRegistry CachedParsedFilterRules Size: %" SIZE_T_FMT "k", CachedParsedFilterRules.GetAllocatedSize() / 1024);
 	}
 	StaticSize = CachedEmptyPackages.GetAllocatedSize() + CachedBPInheritanceMap.GetAllocatedSize() + ClassGeneratorNames.GetAllocatedSize();
 	SearchSize = BackgroundResults.GetAllocatedSize() + CachedPathTree.GetAllocatedSize() + CachedParsedFilterRules.GetAllocatedSize();
@@ -6581,7 +6581,7 @@ void FAssetRegistryImpl::GetAllocatedSize(bool bLogDetailed, SIZE_T& StateSize, 
 		
 		if (bLogDetailed)
 		{
-			UE_LOG(LogAssetRegistry, Log, TEXT("AssetRegistry GlobalGatherer Size: %" SIZE_T_FMT "k"), GlobalGatherer->GetAllocatedSize() / 1024);
+			UE_LOGF(LogAssetRegistry, Log, "AssetRegistry GlobalGatherer Size: %" SIZE_T_FMT "k", GlobalGatherer->GetAllocatedSize() / 1024);
 		}
 	}
 

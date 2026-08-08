@@ -1576,8 +1576,8 @@ void SConsoleVariablesEditorList::PasteNameAndValue()
 		FString Value;
 		if (!TrimmedLine.Split(TEXT(" "), &CommandName, &Value))
 		{
-			UE_LOG(LogConsoleVariablesEditor, Error,
-				TEXT("Paste Name and Value: Failed to parse '%s' as a console variable command. Expected format: 'VariableName Value'"),
+			UE_LOGF(LogConsoleVariablesEditor, Error,
+				"Paste Name and Value: Failed to parse '%ls' as a console variable command. Expected format: 'VariableName Value'",
 				*TrimmedLine);
 			continue;
 		}
@@ -1587,8 +1587,8 @@ void SConsoleVariablesEditorList::PasteNameAndValue()
 
 		if (CommandName.IsEmpty() || Value.IsEmpty())
 		{
-			UE_LOG(LogConsoleVariablesEditor, Error,
-				TEXT("Paste Name and Value: Failed to parse '%s' as a console variable command. Expected format: 'VariableName Value'"),
+			UE_LOGF(LogConsoleVariablesEditor, Error,
+				"Paste Name and Value: Failed to parse '%ls' as a console variable command. Expected format: 'VariableName Value'",
 				*TrimmedLine);
 			continue;
 		}
@@ -1598,8 +1598,8 @@ void SConsoleVariablesEditorList::PasteNameAndValue()
 
 		if (!CommandInfo.IsValid())
 		{
-			UE_LOG(LogConsoleVariablesEditor, Error,
-				TEXT("Paste Name and Value: Console variable '%s' not found."),
+			UE_LOGF(LogConsoleVariablesEditor, Error,
+				"Paste Name and Value: Console variable '%ls' not found.",
 				*CommandName);
 			continue;
 		}

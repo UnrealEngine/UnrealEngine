@@ -374,13 +374,13 @@ TArray<FProperty*> PCGToolsetLibrary::Graph::GetNodePropertiesFromSettings(TSubc
 
 			if (IsPrimitiveInternalParam(Property))
 			{
-				UE_LOG(LogPCGToolset, Log, TEXT("Skipping internal primitive param %s"), *Property->GetFName().ToString());
+				UE_LOGF(LogPCGToolset, Log, "Skipping internal primitive param %ls", *Property->GetFName().ToString());
 				continue;
 			}
 
 			if (!Property->HasAnyPropertyFlags(CPF_Edit) || Property->HasAnyPropertyFlags(CPF_AdvancedDisplay) || Property->GetFName() == GET_MEMBER_NAME_CHECKED(UPCGSettings, Seed))
 			{
-				UE_LOG(LogPCGToolset, Log, TEXT("Skipping property %s for node settings %s"), *Property->GetFName().ToString(), *InSettingsClass->GetAuthoredName())
+				UE_LOGF(LogPCGToolset, Log, "Skipping property %ls for node settings %ls", *Property->GetFName().ToString(), *InSettingsClass->GetAuthoredName())
 				continue;
 			}
 

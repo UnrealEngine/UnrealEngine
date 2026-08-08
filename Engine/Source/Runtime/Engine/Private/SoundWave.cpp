@@ -1020,7 +1020,7 @@ void USoundWave::PropagateSubtitleReferenceToLocalizedVariants()
 
 	if (NumUpdated > 0)
 	{
-		UE_LOG(LogAudio, Display, TEXT("Propagated subtitle reference from source SoundWave '%s' to %d localized variant(s)."), *SourcePackageName, NumUpdated);
+		UE_LOGF(LogAudio, Display, "Propagated subtitle reference from source SoundWave '%ls' to %d localized variant(s).", *SourcePackageName, NumUpdated);
 	}
 }
 
@@ -5201,7 +5201,7 @@ const FWaveTransformUObjectConfiguration& USoundWave::UpdateTransformations()
 
 	if (TotalSamples == 0)
 	{
-		UE_LOG(LogAudio, Warning, TEXT("Found %" SIZE_T_FMT " total samples when updating transformations on soundwave %s"), size_t(TotalSamples), *GetNameSafe(this));
+		UE_LOGF(LogAudio, Warning, "Found %" SIZE_T_FMT " total samples when updating transformations on soundwave %ls", size_t(TotalSamples), *GetNameSafe(this));
 		UE_LOGF(LogAudio, Warning, "Consider reimporting the asset, transformations might not work correctly");
 		return TransformationChainConfig;
 	}
@@ -5544,7 +5544,7 @@ void FSoundWaveProxy::InitializeFromWave(USoundWave& InWave)
 	// can be used. 
 	if (!InWave.InitAudioResource(InWave.GetRuntimeFormat()) && !bIsStreaming)
 	{
-		UE_LOG(LogAudio, Warning, TEXT("FSoundWaveProxy failed to InitAudioResource: %s, format %s"), *InWave.GetName(), *WriteToString<64>(InWave.GetRuntimeFormat()));
+		UE_LOGF(LogAudio, Warning, "FSoundWaveProxy failed to InitAudioResource: %ls, format %ls", *InWave.GetName(), *WriteToString<64>(InWave.GetRuntimeFormat()));
 	}
 
 	// We must either be able to stream data, or have the data already.

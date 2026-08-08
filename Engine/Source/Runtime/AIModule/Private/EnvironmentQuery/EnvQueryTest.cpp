@@ -208,8 +208,8 @@ void UEnvQueryTest::PostLoad()
 			if (ScoringFactor.IsDynamic() == false)
 			{
 				ScoringFactor.DefaultValue *= -1;
-				UE_LOG(LogEQS, Verbose, TEXT("%s using a ScoringFactor. Due to a bug-fix the effect will be flipped so the\
-					value\'s sign has been flipped for this EQS Test asset instance.")
+				UE_LOGF(LogEQS, Verbose, "%ls using a ScoringFactor. Due to a bug-fix the effect will be flipped so the\
+					value\'s sign has been flipped for this EQS Test asset instance."
 					, *GetPathName());
 			}
 			else if (ScoringEquation == EEnvTestScoreEquation::Linear)

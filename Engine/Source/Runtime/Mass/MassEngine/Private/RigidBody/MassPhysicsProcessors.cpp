@@ -218,7 +218,7 @@ void UMassPhysicsBodyInstancesBatcher::Execute(FMassEntityManager& EntityManager
 				}
 				else
 				{
-					UE_LOG(LogMassEngine, Warning, TEXT("Skipped instance: BodyInstanceOwnerObject is no longer valid. Removing stale fragment."));
+					UE_LOGF(LogMassEngine, Warning, "Skipped instance: BodyInstanceOwnerObject is no longer valid. Removing stale fragment.");
 					Context.Defer().RemoveFragment<FMassPhysicsBodyInstanceFragment>(Context.GetEntity(*EntityIt));
 				}
 

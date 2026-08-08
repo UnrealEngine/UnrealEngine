@@ -39,13 +39,13 @@ static const FStringTemplate* GetVisualizerTemplate()
 		FString Source;
 		if (!FFileHelper::LoadFileToString(Source, *Path))
 		{
-			UE_LOG(LogMaterial, Warning, TEXT("MIR Visualizer: failed to load template '%s'"), *Path);
+			UE_LOGF(LogMaterial, Warning, "MIR Visualizer: failed to load template '%ls'", *Path);
 			return Result;
 		}
 		FStringTemplate::FErrorInfo ErrorInfo;
 		if (!Result.Template.Load(MoveTemp(Source), ErrorInfo))
 		{
-			UE_LOG(LogMaterial, Warning, TEXT("MIR Visualizer: template parse error at line %d offset %d: %.*s"),
+			UE_LOGF(LogMaterial, Warning, "MIR Visualizer: template parse error at line %d offset %d: %.*ls",
 				ErrorInfo.Line, ErrorInfo.Offset, ErrorInfo.Message.Len(), ErrorInfo.Message.GetData());
 			return Result;
 		}

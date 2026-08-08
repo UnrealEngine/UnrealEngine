@@ -968,7 +968,7 @@ bool FShaderRuntimeGroupCompressionDXIL::CompressInPlace(FShaderRuntimeGroup& Gr
 		// Scan the DXBC-container
 		if (!Shader.DXBCScan.Scan(Shader.Chunks.ShaderChunk.GetData(), Shader.Chunks.ShaderChunk.Num()))
 		{
-			UE_LOG(LogShaderRuntime, Error, TEXT("Failed to compress, malformed DXBC chunks"));
+			UE_LOGF(LogShaderRuntime, Error, "Failed to compress, malformed DXBC chunks");
 			return false;
 		}
 
@@ -976,7 +976,7 @@ bool FShaderRuntimeGroupCompressionDXIL::CompressInPlace(FShaderRuntimeGroup& Gr
 		DXBCPhysicalBlock* DXILBlock = Shader.DXBCScan.GetPhysicalBlock(DXBCPhysicalBlockType::DXIL);
 		if (!DXILBlock)
 		{
-			UE_LOG(LogShaderRuntime, Error, TEXT("Failed to compress, no DXIL block"));
+			UE_LOGF(LogShaderRuntime, Error, "Failed to compress, no DXIL block");
 			return false;
 		}
 
@@ -984,7 +984,7 @@ bool FShaderRuntimeGroupCompressionDXIL::CompressInPlace(FShaderRuntimeGroup& Gr
 		Shader.Scan.SetRecordByteAlignment(Info.bSourceByteAlignedRecords);
 		if (!Shader.Scan.Scan(DXILBlock->ptr, DXILBlock->length))
 		{
-			UE_LOG(LogShaderRuntime, Error, TEXT("Failed to compress, malformed LLVM module"));
+			UE_LOGF(LogShaderRuntime, Error, "Failed to compress, malformed LLVM module");
 			return false;
 		}
 
@@ -1038,7 +1038,7 @@ bool FShaderRuntimeGroupCompressionDXIL::CompressInPlace(FShaderRuntimeGroup& Gr
 	// Build all candidates
 	if (!FinalizeECLATCandidates(Info, ECLAT))
 	{
-		UE_LOG(LogShaderRuntime, Verbose, TEXT("No ECLAT candidates found"));
+		UE_LOGF(LogShaderRuntime, Verbose, "No ECLAT candidates found");
 		return false;
 	}
 
@@ -1136,7 +1136,7 @@ bool FShaderRuntimeGroupCompressionDXIL::CompressInPlace(FShaderRuntimeGroup& Gr
 		DXBCPhysicalBlock* DXILBlock = Shader.DXBCScan.GetPhysicalBlock(DXBCPhysicalBlockType::DXIL);
 		if (!DXILBlock)
 		{
-			UE_LOG(LogShaderRuntime, Error, TEXT("Failed to compress, no DXIL block"));
+			UE_LOGF(LogShaderRuntime, Error, "Failed to compress, no DXIL block");
 			return false;
 		}
 
@@ -1148,7 +1148,7 @@ bool FShaderRuntimeGroupCompressionDXIL::CompressInPlace(FShaderRuntimeGroup& Gr
 		DXStream Stream;
 		if (!Shader.DXBCScan.Stitch(Stream, true))
 		{
-			UE_LOG(LogShaderRuntime, Error, TEXT("Failed to compress, malformed DXBC container"));
+			UE_LOGF(LogShaderRuntime, Error, "Failed to compress, malformed DXBC container");
 			return false;
 		}
 

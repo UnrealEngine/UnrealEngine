@@ -2224,8 +2224,8 @@ bool TrySavePackage(UPackage* Package)
 		}
 		if (TotalAttachmentSize != FileSize)
 		{
-			UE_LOG(LogEditorDomain, Warning,
-				TEXT("Could not save %s to EditorDomain due to TrySavePackage bug: size of all segments %" UINT64_FMT " is not equal to FileSize in metadata %" UINT64_FMT "."),
+			UE_LOGF(LogEditorDomain, Warning,
+				"Could not save %ls to EditorDomain due to TrySavePackage bug: size of all segments %" UINT64_FMT " is not equal to FileSize in metadata %" UINT64_FMT ".",
 				*Package->GetName(), TotalAttachmentSize, FileSize);
 			return false;
 		}
@@ -2307,7 +2307,7 @@ void ValidateEditorDomainDeterminism(FName PackageName, bool bStorageResultValid
 			if (PreviousBytes[ByteIndex] != CurrentBytes[ByteIndex])
 			{
 				LogHeaderWarning();
-				UE_LOG(LogEditorDomain, Display, TEXT("\tBytes differ in Segment %d, Offset %" UINT64_FMT ". Previous: %d, Current: %d"),
+				UE_LOGF(LogEditorDomain, Display, "\tBytes differ in Segment %d, Offset %" UINT64_FMT ". Previous: %d, Current: %d",
 					SegmentIndex, ByteIndex, PreviousBytes[ByteIndex], CurrentBytes[ByteIndex]);
 				return;
 			}
@@ -2315,7 +2315,7 @@ void ValidateEditorDomainDeterminism(FName PackageName, bool bStorageResultValid
 		if (MinNumBytes < PreviousValue.GetSize() || MinNumBytes < CurrentValue.GetSize())
 		{
 			LogHeaderWarning();
-			UE_LOG(LogEditorDomain, Display, TEXT("\tSegment sizes differ in Segment %d. Previous: %" UINT64_FMT ", Current: %" UINT64_FMT "."),
+			UE_LOGF(LogEditorDomain, Display, "\tSegment sizes differ in Segment %d. Previous: %" UINT64_FMT ", Current: %" UINT64_FMT ".",
 				SegmentIndex, PreviousValue.GetSize(), CurrentValue.GetSize());
 			return;
 		}

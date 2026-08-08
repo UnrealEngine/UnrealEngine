@@ -1522,7 +1522,7 @@ bool IAudioStreamingManager::RequestChunk(const TSharedRef<const FSoundWaveData>
 	static bool bDidWarn = false;
 	if (!bDidWarn)
 	{
-		UE_LOG(LogContentStreaming, Warning, TEXT("This virtual function must be overridden, and will be pure virtual in a future release."));
+		UE_LOGF(LogContentStreaming, Warning, "This virtual function must be overridden, and will be pure virtual in a future release.");
 		bDidWarn = true;
 	}
 	
@@ -1536,7 +1536,7 @@ FAudioChunkHandle IAudioStreamingManager::GetLoadedChunk(const TSharedRef<const 
 	static bool bDidWarn = false;
 	if (!bDidWarn)
 	{
-		UE_LOG(LogContentStreaming, Warning, TEXT("This virtual function must be overridden, and will be pure virtual in a future release."));
+		UE_LOGF(LogContentStreaming, Warning, "This virtual function must be overridden, and will be pure virtual in a future release.");
 		bDidWarn = true;
 	}
 	

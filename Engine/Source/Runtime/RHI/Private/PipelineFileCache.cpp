@@ -1766,7 +1766,7 @@ struct FPipelineCacheFileFormatTOC
 		for (TMap<uint32, FPipelineCacheFileFormatPSOMetaData>::TConstIterator It(MetaData); It; ++It)
 		{
 			const FPipelineCacheFileFormatPSOMetaData& dat = It.Value();
-			UE_LOG(LogRHI, VeryVerbose, TEXT("PSO hash %u - guid (%s), stats(FF %" INT64_FMT ", LF %" INT64_FMT ", bind %" INT64_FMT ")"), It.Key(), *dat.FileGuid.ToString(), dat.Stats.FirstFrameUsed, dat.Stats.LastFrameUsed, dat.Stats.TotalBindCount)
+			UE_LOGF(LogRHI, VeryVerbose, "PSO hash %u - guid (%ls), stats(FF %" INT64_FMT ", LF %" INT64_FMT ", bind %" INT64_FMT ")", It.Key(), *dat.FileGuid.ToString(), dat.Stats.FirstFrameUsed, dat.Stats.LastFrameUsed, dat.Stats.TotalBindCount)
 		}
 		UE_LOGF(LogRHI, VeryVerbose, "Total PSOs %d", MetaData.Num());
 	}
@@ -2468,12 +2468,12 @@ public:
 									IAsyncReadRequest* Request = PipelineFile->AsyncFileHandle->ReadRequest(0, FileSize, AIOP_Normal, nullptr, Bytes.GetData());
 									Request->WaitCompletion();
 									delete Request;
-									UE_LOG(LogRHI, VeryVerbose, TEXT("1 Opening %s as guid %s, size %" INT64_FMT), *PipelineFile->FilePath, *PipelineFile->GetFileGuid().ToString(), FileSize);
+									UE_LOGF(LogRHI, VeryVerbose, "1 Opening %ls as guid %ls, size %" INT64_FMT, *PipelineFile->FilePath, *PipelineFile->GetFileGuid().ToString(), FileSize);
 								}
 								else
 								{
 									bool bReadOK = FFileHelper::LoadFileToArray(Bytes, *PipelineFile->FilePath);
-									UE_LOG(LogRHI, VeryVerbose, TEXT("2 Opening %s as guid %s, size %" INT64_FMT), *PipelineFile->FilePath, *PipelineFile->GetFileGuid().ToString(), FileSize);
+									UE_LOGF(LogRHI, VeryVerbose, "2 Opening %ls as guid %ls, size %" INT64_FMT, *PipelineFile->FilePath, *PipelineFile->GetFileGuid().ToString(), FileSize);
 									UE_CLOGF(!bReadOK, LogRHI, Warning, "Failed to read %lld bytes from %ls while re-saving the PipelineFileCache!", FileSize, *PipelineFile->FilePath);
 								}
 								Reader = MakeUnique<FMemoryReader>(Bytes);
@@ -2699,7 +2699,7 @@ public:
 										FMemoryReader* Reader = GetFileCacheReaderFromGuid(It->Value.FileGuid);
 										if (Reader)
 										{
-											UE_LOG(LogRHI, VeryVerbose, TEXT("reading PSO (%u) from guid %s, Off %" UINT64_FMT " // %" INT64_FMT), It->Key, *It->Value.FileGuid.ToString(), (It->Value.FileOffset), Reader->TotalSize());
+											UE_LOGF(LogRHI, VeryVerbose, "reading PSO (%u) from guid %ls, Off %" UINT64_FMT " // %" INT64_FMT, It->Key, *It->Value.FileGuid.ToString(), (It->Value.FileOffset), Reader->TotalSize());
 											check(It->Value.FileOffset < (uint32)Reader->TotalSize());
 											Reader->Seek(It->Value.FileOffset);
 
@@ -2712,8 +2712,8 @@ public:
 										{
 											FString GameGuids;
 											Algo::ForEach(FPipelineFileCacheManager::FileCacheMap, [&GameGuids](auto& MapPair) { GameGuids += FString::Printf(TEXT("[%s - %s]"), *MapPair.Value->Name, *MapPair.Value->FileGuid.ToString()); });
-											UE_LOG(LogRHI, Display, \
-												TEXT("Trying to reconcile from unknown file GUID: %s but bound log file is: %s user file is: %s and the currently known game files are: %s - this means you have stale entries in a local cache file or the relevant game content file is yet to be mounted."), \
+											UE_LOGF(LogRHI, Display, \
+												"Trying to reconcile from unknown file GUID: %ls but bound log file is: %ls user file is: %ls and the currently known game files are: %ls - this means you have stale entries in a local cache file or the relevant game content file is yet to be mounted.", \
 												*(It->Value.FileGuid.ToString()), *(Header.Guid.ToString()), *(FileGuid.ToString()), *(GameGuids));
 
 											RemovedEntries++;
@@ -4411,7 +4411,7 @@ bool FPipelineFileCacheManager::MergePipelineFileCaches(FString const& PathA, FS
     }
     else
     {
-        UE_LOG(LogRHI, Error, TEXT("Incompatible file headers: %" UINT64_FMT " vs. %" UINT64_FMT ": expected %" UINT64_FMT "."), A.Header.Magic, B.Header.Magic, FPipelineCacheFileFormatMagic);
+        UE_LOGF(LogRHI, Error, "Incompatible file headers: %" UINT64_FMT " vs. %" UINT64_FMT ": expected %" UINT64_FMT ".", A.Header.Magic, B.Header.Magic, FPipelineCacheFileFormatMagic);
     }
 	return bOK;
 }

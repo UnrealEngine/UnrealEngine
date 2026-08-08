@@ -756,12 +756,12 @@ namespace Chaos
 #if !UE_BUILD_SHIPPING
 				if (Cluster->IsGravityOverrideSet())
 				{
-					UE_LOG(LogChaos, VeryVerbose, TEXT("[CU-GGI] Cluster %s has gravity group override set to %d and so will NOT inherit Gravity Group Index %d from 0th particle : %s"),
+					UE_LOGF(LogChaos, VeryVerbose, "[CU-GGI] Cluster %ls has gravity group override set to %d and so will NOT inherit Gravity Group Index %d from 0th particle : %ls",
 						*Cluster->InternalCluster->GetDebugName(), Cluster->ClusterUnionParameters.GravityGroupOverride, ParticlePropertySource->GravityGroupIndex(), *ParticlePropertySource->GetDebugName());
 				}
 				else
 				{
-					UE_LOG(LogChaos, VeryVerbose, TEXT("[CU-GGI] Cluster %s inherits Gravity Group Index %d from 0th particle : %s"),
+					UE_LOGF(LogChaos, VeryVerbose, "[CU-GGI] Cluster %ls inherits Gravity Group Index %d from 0th particle : %ls",
 						*Cluster->InternalCluster->GetDebugName(), ParticlePropertySource->GravityGroupIndex(), *ParticlePropertySource->GetDebugName());
 				}
 #endif

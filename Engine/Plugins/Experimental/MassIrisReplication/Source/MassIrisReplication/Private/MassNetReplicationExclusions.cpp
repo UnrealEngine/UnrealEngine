@@ -125,10 +125,10 @@ namespace UE::MassNetExclusions::Private
 				return;
 			}
 		}
-		UE_LOG(LogMassIrisReplication, Warning
-			, TEXT("[Exclusions] %s entry fragment '%s' resolves to no loaded fragment type at parse time - "
+		UE_LOGF(LogMassIrisReplication, Warning
+			, "[Exclusions] %ls entry fragment '%ls' resolves to no loaded fragment type at parse time - "
 				 "check the name (both the C++ 'FFoo' and reflection 'Foo' forms are accepted). Entry has no "
-				 "effect unless the type loads later.")
+				 "effect unless the type loads later."
 			, ListName, *AuthoredFragment);
 	}
 }
@@ -191,9 +191,9 @@ FMassNetReplicationExclusions FMassNetReplicationExclusions::Parse(const UMassIr
 		{
 			// A blank/unset picker row resolves to no struct. Warn instead of silently dropping it so
 			// the author notices a row they left empty (or one whose type failed to load at config import).
-			UE_LOG(LogMassIrisReplication, Warning
-				, TEXT("[Exclusions] An ExcludedFragments entry is unset (no fragment type chosen) - ignored. "
-					 "Remove the blank row or pick a fragment type."));
+			UE_LOGF(LogMassIrisReplication, Warning
+				, "[Exclusions] An ExcludedFragments entry is unset (no fragment type chosen) - ignored. "
+					 "Remove the blank row or pick a fragment type.");
 		}
 	}
 
@@ -203,8 +203,8 @@ FMassNetReplicationExclusions FMassNetReplicationExclusions::Parse(const UMassIr
 		FName Prop;
 		if (!SplitQualified(Entry, FragRaw, Prop))
 		{
-			UE_LOG(LogMassIrisReplication, Warning
-				, TEXT("[Exclusions] ExcludedProperties entry '%s' is malformed (expected 'FragmentType::Property'). Ignored.")
+			UE_LOGF(LogMassIrisReplication, Warning
+				, "[Exclusions] ExcludedProperties entry '%ls' is malformed (expected 'FragmentType::Property'). Ignored."
 				, *Entry);
 			continue;
 		}
@@ -223,8 +223,8 @@ FMassNetReplicationExclusions FMassNetReplicationExclusions::Parse(const UMassIr
 		FName Prop;
 		if (!SplitQualified(Entry, FragRaw, Prop))
 		{
-			UE_LOG(LogMassIrisReplication, Warning
-				, TEXT("[Exclusions] ReplicateOnceProperties entry '%s' is malformed (expected 'FragmentType::Property'). Ignored.")
+			UE_LOGF(LogMassIrisReplication, Warning
+				, "[Exclusions] ReplicateOnceProperties entry '%ls' is malformed (expected 'FragmentType::Property'). Ignored."
 				, *Entry);
 			continue;
 		}
@@ -266,9 +266,9 @@ FMassNetReplicationExclusions FMassNetReplicationExclusions::Parse(const UMassIr
 				continue;
 			}
 			WarnedConflicts.Add(ConflictKey);
-			UE_LOG(LogMassIrisReplication, Warning
-				, TEXT("[Exclusions] '%s::%s' is in BOTH ExcludedProperties and ReplicateOnceProperties; "
-					 "exclusion wins, so the ReplicateOnce entry is ignored.")
+			UE_LOGF(LogMassIrisReplication, Warning
+				, "[Exclusions] '%ls::%ls' is in BOTH ExcludedProperties and ReplicateOnceProperties; "
+					 "exclusion wins, so the ReplicateOnce entry is ignored."
 				, *CanonicalFragment.ToString(), *PropName.ToString());
 		}
 	}

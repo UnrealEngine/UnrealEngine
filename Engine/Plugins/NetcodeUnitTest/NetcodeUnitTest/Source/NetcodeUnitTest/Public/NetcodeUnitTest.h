@@ -52,9 +52,9 @@ DECLARE_LOG_CATEGORY_EXTERN(NetCodeTestNone, Log, All);
 #define UNIT_ASSERT(Condition) \
 	if (!(Condition)) \
 	{ \
-		UE_LOG(LogUnitTest, Error, TEXT(UE_STRINGIZE(__FILE__)) TEXT(": Line: ") TEXT(UE_STRINGIZE(__LINE__)) \
-				TEXT(":")); \
-		UE_LOG(LogUnitTest, Error, TEXT("Condition '(") TEXT(UE_STRINGIZE(Condition)) TEXT(")' failed")); \
+		UE_LOGF(LogUnitTest, Error, UE_STRINGIZE(__FILE__) ": Line: " UE_STRINGIZE(__LINE__) \
+				":"); \
+		UE_LOGF(LogUnitTest, Error, "Condition '(" UE_STRINGIZE(Condition) ")' failed"); \
 		check(false); /* Try to get a meaningful stack trace. */ \
 		FPlatformMisc::RequestExit(true); \
 		CA_ASSUME(false); \

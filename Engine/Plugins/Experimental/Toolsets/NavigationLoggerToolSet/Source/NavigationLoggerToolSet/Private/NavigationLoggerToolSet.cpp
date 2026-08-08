@@ -19,9 +19,9 @@ void UNavigationLoggerToolSet::StartFocusRecording(bool bCaptureCallstack, bool 
 	Cfg.bCaptureCommonUIIntent = bCaptureCommonUIIntent;
 	Cfg.BufferSize = BufferSize;
 	FSlateNavigationRecorder::Get().Start(Cfg);
-	UE_LOG(LogSlateNav, Log, TEXT("Focus recording started (buffer=%d)"), BufferSize);
+	UE_LOGF(LogSlateNav, Log, "Focus recording started (buffer=%d)", BufferSize);
 #else
-	UE_LOG(LogSlateNav, Warning, TEXT("SlateNav unavailable: WITH_SLATE_DEBUGGING is off in this build."));
+	UE_LOGF(LogSlateNav, Warning, "SlateNav unavailable: WITH_SLATE_DEBUGGING is off in this build.");
 #endif
 }
 

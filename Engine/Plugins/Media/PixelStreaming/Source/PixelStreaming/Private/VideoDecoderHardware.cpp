@@ -88,7 +88,7 @@ namespace UE::PixelStreaming
 			return WEBRTC_VIDEO_CODEC_OK_REQUEST_KEYFRAME;
 		}
 
-		UE_LOG(LogTemp, Error, TEXT("FVideoDecoderHardware::Decode ERROR"));
+		UE_LOGF(LogTemp, Error, "FVideoDecoderHardware::Decode ERROR");
 
 		return WEBRTC_VIDEO_CODEC_ERROR;
 	}

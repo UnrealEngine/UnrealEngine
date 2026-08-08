@@ -47,7 +47,7 @@ public:
 				constexpr IndexSizeType MaxValue = TNumericLimits<IndexSizeType>::Max();
 				if (NewArrayCount >= MaxValue)
 				{
-					UE_LOG(LogSerialization, Fatal, TEXT("TMemoryWriter with IndexSize=%d does not support data larger than %" INT64_FMT " bytes. Archive name: %s."), IndexSize, (int64)MaxValue, *ArchiveName.ToString());
+					UE_LOGF(LogSerialization, Fatal, "TMemoryWriter with IndexSize=%d does not support data larger than %" INT64_FMT " bytes. Archive name: %ls.", IndexSize, (int64)MaxValue, *ArchiveName.ToString());
 				}
 			}
 

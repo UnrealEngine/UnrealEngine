@@ -36,14 +36,14 @@ namespace UE::RivermaxCore::Private
 
 	void FRivermaxInputAncStream::LogStreamDescriptionOnCreation() const
 	{
-		UE_LOG(LogRivermax, Display, TEXT("ANC Input stream started listening to %s:%d on interface %s"),
+		UE_LOGF(LogRivermax, Display, "ANC Input stream started listening to %ls:%d on interface %ls",
 			*Options.StreamAddress, Options.Port, *Options.InterfaceAddress);
 	}
 
 	void FRivermaxInputAncStream::PrintStats()
 	{
-		UE_LOG(LogRivermax, Verbose,
-			TEXT("ANC Input stream %d (%s:%u): Packets=%llu, AncOK=%llu, Bytes=%llu, ChecksumErr=%llu, ParseErr=%llu, InvalidHdr=%llu, EmptyCompl=%llu"),
+		UE_LOGF(LogRivermax, Verbose,
+			"ANC Input stream %d (%ls:%u): Packets=%llu, AncOK=%llu, Bytes=%llu, ChecksumErr=%llu, ParseErr=%llu, InvalidHdr=%llu, EmptyCompl=%llu",
 			StreamId,
 			*Options.StreamAddress,
 			Options.Port,

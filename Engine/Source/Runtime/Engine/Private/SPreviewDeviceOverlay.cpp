@@ -242,7 +242,7 @@ namespace
 			bSafeZonesEnabled = bInApplySafeZones;
 			bActive = true;
 
-			UE_LOG(LogDevicePreviewOverlay, Display, TEXT("Activated: orientation=%d res=%dx%d corners=%d cutouts=%d overlay=%d safezones=%d"), Orientation, Geometry.ResolutionX, Geometry.ResolutionY, Geometry.RoundedCorners.Num(), Geometry.Cutouts.Num(), bShowGeometry ? 1 : 0, bSafeZonesEnabled ? 1 : 0);
+			UE_LOGF(LogDevicePreviewOverlay, Display, "Activated: orientation=%d res=%dx%d corners=%d cutouts=%d overlay=%d safezones=%d", Orientation, Geometry.ResolutionX, Geometry.ResolutionY, Geometry.RoundedCorners.Num(), Geometry.Cutouts.Num(), bShowGeometry ? 1 : 0, bSafeZonesEnabled ? 1 : 0);
 
 			ViewportCreatedHandle = UGameViewportClient::OnViewportCreated().AddRaw(this, &FPreviewDeviceOverlayBootstrap::OnViewportCreated);
 			FCoreDelegates::OnEnginePreExit.AddRaw(this, &FPreviewDeviceOverlayBootstrap::Shutdown);
@@ -268,7 +268,7 @@ namespace
 			FPreviewDeviceScreenGeometry ParsedGeometry;
 			if (!ParsePreviewDeviceGeometryJson(JsonPath, ParsedGeometry) || !ParsedGeometry.IsSet())
 			{
-				UE_LOG(LogDevicePreviewOverlay, Warning, TEXT("No usable geometry in Json '%s'"), *JsonPath);
+				UE_LOGF(LogDevicePreviewOverlay, Warning, "No usable geometry in Json '%ls'", *JsonPath);
 				return;
 			}
 
@@ -332,7 +332,7 @@ namespace
 					.ScreenOrientation(Orientation)
 					.DrawSafeZoneOutline(bSafeZonesEnabled);
 				GEngine->GameViewport->AddViewportWidgetContent(Overlay, 30000);
-				UE_LOG(LogDevicePreviewOverlay, Display, TEXT("Overlay added to game viewport"));
+				UE_LOGF(LogDevicePreviewOverlay, Display, "Overlay added to game viewport");
 			}
 			bAppliedToViewport = true;
 		}
@@ -379,7 +379,7 @@ namespace
 			// SetCustomSafeZone does not notify widgets; SSafeZone only recomputes its margin on this event.
 			FCoreDelegates::OnSafeFrameChangedEvent.Broadcast();
 
-			UE_LOG(LogDevicePreviewOverlay, Display, TEXT("Safe zones applied: margins L=%.3f T=%.3f R=%.3f B=%.3f"), SafeZone.Left, SafeZone.Top, SafeZone.Right, SafeZone.Bottom);
+			UE_LOGF(LogDevicePreviewOverlay, Display, "Safe zones applied: margins L=%.3f T=%.3f R=%.3f B=%.3f", SafeZone.Left, SafeZone.Top, SafeZone.Right, SafeZone.Bottom);
 			return true;
 		}
 

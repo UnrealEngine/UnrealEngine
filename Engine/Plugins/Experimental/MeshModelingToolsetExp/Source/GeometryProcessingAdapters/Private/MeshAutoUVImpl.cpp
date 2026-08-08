@@ -180,7 +180,7 @@ void FMeshAutoUVImpl::GenerateUVs(FMeshDescription& InOutMesh, const IGeometryPr
 
 		if (NumSkippedTriangles > 0)
 		{
-			UE_LOG(LogMeshAutoUV, Warning, TEXT("GenerateUVs: %d triangle(s) were not processed by UV generation (coincident duplicates or degenerates) and were assigned UVs from coincident or neighboring triangles."), NumSkippedTriangles);
+			UE_LOGF(LogMeshAutoUV, Warning, "GenerateUVs: %d triangle(s) were not processed by UV generation (coincident duplicates or degenerates) and were assigned UVs from coincident or neighboring triangles.", NumSkippedTriangles);
 		}
 
 		ResultsOut.ResultCode = IGeometryProcessing_MeshAutoUV::EResultCode::Success;

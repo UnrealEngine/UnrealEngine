@@ -350,7 +350,7 @@ void ULiveLinkOBSDevice::RunConvertAndUploadTake(const UIngestCapability_Process
 
             if (!This.IsValid())
             {
-                UE_LOG(LogLiveLinkOBSDevice, Warning, TEXT("Failed to ingest take, the device has been destroyed"));
+                UE_LOGF(LogLiveLinkOBSDevice, Warning, "Failed to ingest take, the device has been destroyed");
                 return;
             }
 

@@ -1811,8 +1811,8 @@ FAssetHeaderPatcher::EResult FAssetHeaderPatcherInner::PatchHeader_Deserialize()
 			// When writing the file, we use validity of Size to decide whether we write or skip the
 			// AssetRegistryDependencyData section, but in the earlier AssetRegistryData section we write the DependencyOffset
 			// based on whether the offset is valid. To prevent corruption, we need the validity of each to match. 
-			UE_LOG(LogAssetHeaderPatcher, Error,
-				TEXT("Failed to deserialize asset registry data for %s. DependencyDataOffset (%" INT64_FMT ") != -1 does not match AssetRegistryDependencyDataSize (%" INT64_FMT ") != 0."),
+			UE_LOGF(LogAssetHeaderPatcher, Error,
+				"Failed to deserialize asset registry data for %ls. DependencyDataOffset (%" INT64_FMT ") != -1 does not match AssetRegistryDependencyDataSize (%" INT64_FMT ") != 0.",
 				*DstAsset, AssetRegistryData.PkgData.DependencyDataOffset, DependenciesArgs.AssetRegistryDependencyDataSize);
 			return EResult::ErrorFailedToOpenDestinationFile;
 		}
@@ -3228,7 +3228,7 @@ FAssetHeaderPatcher::EResult FAssetHeaderPatcherInner::PatchHeader_WriteDestinat
 		// Verify sections are ordered as expected
 		if (SourceSection.Offset < 0 || (SourceSection.bRequired && (SourceSection.Offset < PrevSection.Offset)))
 		{
-			UE_LOG(LogAssetHeaderPatcher, Error, TEXT("Unexpected section order for %s (%d %" INT64_FMT " < %" INT64_FMT ") "),
+			UE_LOGF(LogAssetHeaderPatcher, Error, "Unexpected section order for %ls (%d %" INT64_FMT " < %" INT64_FMT ") ",
 				*SrcAsset, SectionIdx, SourceSection.Offset, PrevSection.Offset);
 			return EResult::ErrorUnexpectedSectionOrder;
 		}

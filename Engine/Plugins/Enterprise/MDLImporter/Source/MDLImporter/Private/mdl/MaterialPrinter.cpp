@@ -1091,8 +1091,8 @@ namespace Mdl
 		{
 			if (bKeepCompiledStructure && TraversalStage == ETraveralStage::Parameters)
 			{
-				UE_LOG(LogMDLImporter, Error, TEXT("[MaterialPrinter]The compiled material defines a \
-					parameter of type '%s' ', which results in the printing of invalid mdl code."),
+				UE_LOGF(LogMDLImporter, Error, "[MaterialPrinter]The compiled material defines a \
+					parameter of type '%ls' ', which results in the printing of invalid mdl code.",
 				       *Symbol.Mid(2));
 			}
 

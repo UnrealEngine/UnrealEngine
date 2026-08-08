@@ -259,7 +259,7 @@ namespace SelectiveTessellateLocals
 
 					if (BufferNumVertices > MaxNewElements)
 					{
-						UE_LOG(LogGeometry, Error, TEXT("FTessellationData::InitEdgeVertexBuffers: tessellated edge vertex count exceeds the SelectiveTessellate.MaxNewElements safety limit (%lld). Aborting tessellation."), MaxNewElements);
+						UE_LOGF(LogGeometry, Error, "FTessellationData::InitEdgeVertexBuffers: tessellated edge vertex count exceeds the SelectiveTessellate.MaxNewElements safety limit (%lld). Aborting tessellation.", MaxNewElements);
 						return false;
 					}
 				}
@@ -298,7 +298,7 @@ namespace SelectiveTessellateLocals
 
 						if (BufferNumVertices > MaxNewElements)
 						{
-							UE_LOG(LogGeometry, Error, TEXT("FTessellationData::InitTriVertexBuffers: tessellated inner vertex count exceeds the SelectiveTessellate.MaxNewElements safety limit (%lld). Aborting tessellation."), MaxNewElements);
+							UE_LOGF(LogGeometry, Error, "FTessellationData::InitTriVertexBuffers: tessellated inner vertex count exceeds the SelectiveTessellate.MaxNewElements safety limit (%lld). Aborting tessellation.", MaxNewElements);
 							return false;
 						}
 					}
@@ -341,7 +341,7 @@ namespace SelectiveTessellateLocals
 
 						if (BufferNumTriangles > MaxNewElements)
 						{
-							UE_LOG(LogGeometry, Error, TEXT("FTessellationData::InitTrianglesBuffers: tessellated triangle count exceeds the SelectiveTessellate.MaxNewElements safety limit (%lld). Aborting tessellation."), MaxNewElements);
+							UE_LOGF(LogGeometry, Error, "FTessellationData::InitTrianglesBuffers: tessellated triangle count exceeds the SelectiveTessellate.MaxNewElements safety limit (%lld). Aborting tessellation.", MaxNewElements);
 							return false;
 						}
 					}
@@ -445,7 +445,7 @@ namespace SelectiveTessellateLocals
 
 					if (CoordBufferSize > MaxNewElements || VIDBufferSize > MaxNewElements)
 					{
-						UE_LOG(LogGeometry, Error, TEXT("FOverlayTessellationData::InitEdgeVertexBuffers: tessellated edge element count exceeds the SelectiveTessellate.MaxNewElements safety limit (%lld). Aborting tessellation."), MaxNewElements);
+						UE_LOGF(LogGeometry, Error, "FOverlayTessellationData::InitEdgeVertexBuffers: tessellated edge element count exceeds the SelectiveTessellate.MaxNewElements safety limit (%lld). Aborting tessellation.", MaxNewElements);
 						return false;
 					}
 				}

@@ -1317,7 +1317,7 @@ MTLTexturePtr FMetalSurface::GetDrawableTexture()
 			FMetalTextureCreateDesc MetalFallbackDesc(Device, FallbackCreateDesc);
 			Texture = NS::TransferPtr(Device.GetDevice()->newTexture(MetalFallbackDesc.Desc.get()));
 
-			UE_LOG(LogMetal, Warning, TEXT("Failed to acquire a drawable texture for the viewport back buffer; rendering this frame into a transient substitute texture."));
+			UE_LOGF(LogMetal, Warning, "Failed to acquire a drawable texture for the viewport back buffer; rendering this frame into a transient substitute texture.");
 		}
 
 #if PLATFORM_SUPPORTS_BINDLESS_RENDERING

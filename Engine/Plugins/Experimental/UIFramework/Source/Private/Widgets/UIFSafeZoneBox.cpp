@@ -95,7 +95,7 @@ void UUIFrameworkSafeZoneBox::LocalAddChild(FUIFrameworkWidgetId ChildId)
 	}
 	else
 	{
-		UE_LOG(LogUIFramework, Verbose, TEXT("The widget '%" INT64_FMT "' was not found in the Safe Zone Box Slots."), ChildId.GetKey());
+		UE_LOGF(LogUIFramework, Verbose, "The widget '%" INT64_FMT "' was not found in the Safe Zone Box Slots.", ChildId.GetKey());
 		Super::LocalAddChild(ChildId);
 	}
 }

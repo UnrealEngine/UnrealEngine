@@ -1168,7 +1168,7 @@ TEST_CLASS(FUAFNotifyHandlerPipelineTests, "Animation.UAF.NotifyHandler.Pipeline
 
 				const FString PerTickStr = FString::JoinBy(FireCountPerTick, TEXT(","), [](int32 V){ return FString::FromInt(V); });
 				const FString WeightsStr = FString::JoinBy(UUAFRecordingPointTestHandler::Weights, TEXT(","), [](float V){ return FString::SanitizeFloat(V); });
-				UE_LOG(LogTemp, Display, TEXT("[Issue2] FireCountBeforeToggle=%d  FireCountPerTick=[%s]  Weights=[%s]"),
+				UE_LOGF(LogTemp, Display, "[Issue2] FireCountBeforeToggle=%d  FireCountPerTick=[%ls]  Weights=[%ls]",
 					FireCountBeforeToggle, *PerTickStr, *WeightsStr);
 
 				// Every recorded fire is the target's (FalseSeq carries no notify), so a fire proves the
@@ -1269,7 +1269,7 @@ TEST_CLASS(FUAFNotifyHandlerPipelineTests, "Animation.UAF.NotifyHandler.Pipeline
 
 				const FString BeginStr = FString::JoinBy(BeginPerTick, TEXT(","), [](int32 V){ return FString::FromInt(V); });
 				const FString TickStr  = FString::JoinBy(TickPerTick,  TEXT(","), [](int32 V){ return FString::FromInt(V); });
-				UE_LOG(LogTemp, Display, TEXT("[Issue2-State] BeginBeforeToggle=%d  BeginPerTick=[%s]  TickPerTick=[%s]"),
+				UE_LOGF(LogTemp, Display, "[Issue2-State] BeginBeforeToggle=%d  BeginPerTick=[%ls]  TickPerTick=[%ls]",
 					BeginBeforeToggle, *BeginStr, *TickStr);
 
 				ASSERT_THAT(IsTrue(BeginPerTick.Num() > 0));

@@ -1723,7 +1723,7 @@ int64 PutDerivedDataInCache(FTexturePlatformData* DerivedData, const FString& De
 	GetCache().PutValue({{{TextureName}, ConvertLegacyCacheKey(DerivedDataKey), MoveTemp(Value), Policy}}, AsyncOwner);
 	AsyncOwner.KeepAlive();
 
-	UE_LOG(LogTexture, Verbose, TEXT("%s  Derived Data: %" INT64_FMT " bytes"), *LogString, RawDerivedDataSize);
+	UE_LOGF(LogTexture, Verbose, "%ls  Derived Data: %" INT64_FMT " bytes", *LogString, RawDerivedDataSize);
 	return TotalBytesPut;
 }
 
@@ -2157,8 +2157,8 @@ static void CheckMipSize(FTexture2DMipMap& Mip, EPixelFormat PixelFormat, int64 
 	// Only volume can have SizeZ != 1
 	if (MipSize != Mip.SizeZ * CalcTextureMipMapSize(Mip.SizeX, Mip.SizeY, PixelFormat, 0))
 	{
-		UE_LOG(LogTexture, Warning,
-			TEXT("%dx%d mip of %s texture has invalid data in the DDC. Got %" INT64_FMT " bytes, expected %" SIZE_T_FMT ". Key=%s"),
+		UE_LOGF(LogTexture, Warning,
+			"%dx%d mip of %ls texture has invalid data in the DDC. Got %" INT64_FMT " bytes, expected %" SIZE_T_FMT ". Key=%ls",
 			Mip.SizeX,
 			Mip.SizeY,
 			GPixelFormats[PixelFormat].Name,
@@ -2640,7 +2640,7 @@ bool FTexturePlatformData::TryLoadMipsWithSizes(int32 FirstMipToLoad, void** Out
 		for (int32 MipIndex = FirstMipToLoad; MipIndex < LoadableMips; ++MipIndex)
 		{
 			FTexture2DMipMap& Mip = Mips[MipIndex];
-			UE_LOG(LogTexture, Verbose, TEXT("  Mip %d, BulkDataSize: %" INT64_FMT),
+			UE_LOGF(LogTexture, Verbose, "  Mip %d, BulkDataSize: %" INT64_FMT,
 				MipIndex,
 				Mip.BulkData.GetBulkDataSize());
 

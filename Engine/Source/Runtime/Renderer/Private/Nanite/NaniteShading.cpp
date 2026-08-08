@@ -2768,8 +2768,8 @@ void FNaniteRasterPipelines::ReloadFixedFunctionBins()
 			// is intended to identify the culprit). Skip the reload for this bin rather than
 			// crashing; the stored FFixedFunctionBin.RasterBin is now stale and will not
 			// resolve at draw time, but that's preferable to a hard crash for end users.
-			UE_LOG(LogRenderer, Warning,
-				TEXT("FNaniteRasterPipelines::ReloadFixedFunctionBins: FF entry for BinMask=0x%02x missing from PipelineMap (UE-306466). Skipping reload."),
+			UE_LOGF(LogRenderer, Warning,
+				"FNaniteRasterPipelines::ReloadFixedFunctionBins: FF entry for BinMask=0x%02x missing from PipelineMap (UE-306466). Skipping reload.",
 				FixedFunctionBin.BinMask);
 			continue;
 		}

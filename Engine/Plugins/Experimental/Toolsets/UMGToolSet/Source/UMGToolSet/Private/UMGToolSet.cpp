@@ -302,7 +302,7 @@ FString ExportPropertyValue(const FProperty* InProperty, const UObject* Containe
 
 	if (!bExported)
 	{
-		UE_LOG(LogUMGToolSet, Verbose, TEXT("GetWidgetDescription: ExportText returned false for %s on %s"),
+		UE_LOGF(LogUMGToolSet, Verbose, "GetWidgetDescription: ExportText returned false for %ls on %ls",
 			*InProperty->GetName(), *Container->GetPathName());
 
 		return FString();
@@ -1253,7 +1253,7 @@ FWidgetReplacementReport UUMGToolSet::ReplaceWidgetWithTemplate(UWidgetBlueprint
 			FText::AsNumber(Report.UnmatchedReferencedProperties.Num() + Report.UnmatchedReferencedFunctions.Num()),
 			FText::FromString(FString::Join(Lines, TEXT("\n"))));
 
-		UE_LOG(LogUMGToolSet, Warning, TEXT("%s"), *Report.MissingReferencesWarning.ToString());
+		UE_LOGF(LogUMGToolSet, Warning, "%ls", *Report.MissingReferencesWarning.ToString());
 	}
 
 	FText ReplaceError;
@@ -1689,7 +1689,7 @@ FUMGWidgetDescriptionResult UUMGToolSet::GetWidgetDescription(const UWidgetBluep
 
 	if (MaxDepth < -1)
 	{
-		UE_LOG(LogUMGToolSet, Warning, TEXT("GetWidgetDescription: MaxDepth %d clamped to -1 (no limit)."), MaxDepth);
+		UE_LOGF(LogUMGToolSet, Warning, "GetWidgetDescription: MaxDepth %d clamped to -1 (no limit).", MaxDepth);
 		MaxDepth = -1;
 	}
 

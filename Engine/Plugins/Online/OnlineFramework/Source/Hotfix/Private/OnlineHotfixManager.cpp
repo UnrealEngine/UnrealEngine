@@ -2419,7 +2419,7 @@ void UOnlineHotfixManager::HotfixRowUpdate(
 								NumProp->SetIntPropertyValue(RowData, NewPropertyValue);
 								OnHotfixTableValueInt64WithSource(*Asset, RowName, ColumnName, OldPropertyValue, NewPropertyValue, SourceTag);
 								bWasDataTableChanged = true;
-								UE_LOG(LogHotfixManager, VeryVerbose, TEXT("Data table %s row %s updated column %s from %" INT64_FMT " to %" INT64_FMT "."), *AssetPath, *RowName, *ColumnName, OldPropertyValue, NewPropertyValue);
+								UE_LOGF(LogHotfixManager, VeryVerbose, "Data table %ls row %ls updated column %ls from %" INT64_FMT " to %" INT64_FMT ".", *AssetPath, *RowName, *ColumnName, OldPropertyValue, NewPropertyValue);
 							}
 							// Float
 							else

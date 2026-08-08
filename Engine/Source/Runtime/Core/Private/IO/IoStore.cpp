@@ -306,9 +306,9 @@ static FIoHash FindSourceHashInternal(const T& Toc, const FIoChunkId& ChunkId, c
 	static std::atomic_bool bHasReportedMissingSourceHash = false;
 	if (!bHasReportedMissingSourceHash.exchange(true))
 	{
-		UE_LOG(LogIoStore, Warning,
-			TEXT("Chunk '%s' is flagged as having a source hash but the container has no entry for it. ")
-			TEXT("Chunks built after cooking will be treated as having no distinct source, disabling reference chunk and DDC reuse for them."),
+		UE_LOGF(LogIoStore, Warning,
+			"Chunk '%ls' is flagged as having a source hash but the container has no entry for it. "
+			"Chunks built after cooking will be treated as having no distinct source, disabling reference chunk and DDC reuse for them.",
 			*LexToString(ChunkId));
 	}
 
@@ -939,7 +939,7 @@ public:
 
 			if (bReadSucceeded == false)
 			{
-				UE_LOG(LogIoStore, Error, TEXT("Read from container %s failed (partition %d, offset %" INT64_FMT ", size %" UINT64_FMT ")"), *ContainerPath, PartitionIndex, PartitionOffset, TotalAlignedSize);
+				UE_LOGF(LogIoStore, Error, "Read from container %ls failed (partition %d, offset %" INT64_FMT ", size %" UINT64_FMT ")", *ContainerPath, PartitionIndex, PartitionOffset, TotalAlignedSize);
 				return FIoStoreCompressedReadResult();
 			}
 		}

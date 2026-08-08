@@ -7201,8 +7201,8 @@ FString CustomExpressionSceneTextureInputFixup(
 	{
 		if (Ref.bForceNeedsSceneTextures)
 		{
-			UE_LOG(LogMaterial, Warning,
-				TEXT("Custom HLSL expression '%s' calls a scene-texture function with a SceneTextureId that could not be resolved statically (dynamic index). Forcing NEEDS_SCENE_TEXTURES, but scene-texture validation and UsedSceneTextures binding are skipped and results may be incorrect. Use a literal or 'const int' PPI_* index, or wire a SceneTexture node."),
+			UE_LOGF(LogMaterial, Warning,
+				"Custom HLSL expression '%ls' calls a scene-texture function with a SceneTextureId that could not be resolved statically (dynamic index). Forcing NEEDS_SCENE_TEXTURES, but scene-texture validation and UsedSceneTextures binding are skipped and results may be incorrect. Use a literal or 'const int' PPI_* index, or wire a SceneTexture node.",
 				Custom ? *Custom->Description : TEXT("<unknown>"));
 			break;
 		}

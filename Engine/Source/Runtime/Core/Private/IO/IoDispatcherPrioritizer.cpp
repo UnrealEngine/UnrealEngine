@@ -67,8 +67,8 @@ void IIoChunkMetadataSink::Set(IIoChunkMetadataSink* InSink)
 			Expected, InSink,
 			std::memory_order_release, std::memory_order_acquire))
 		{
-			UE_LOG(LogIoDispatcher, Warning,
-				TEXT("IIoChunkMetadataSink::Set() called but an instance is already registered. Keeping the existing instance."));
+			UE_LOGF(LogIoDispatcher, Warning,
+				"IIoChunkMetadataSink::Set() called but an instance is already registered. Keeping the existing instance.");
 		}
 	}
 	else
@@ -139,8 +139,8 @@ void IIoChunkLifecycleSink::Set(IIoChunkLifecycleSink* InSink)
 			Expected, InSink,
 			std::memory_order_release, std::memory_order_acquire))
 		{
-			UE_LOG(LogIoDispatcher, Warning,
-				TEXT("IIoChunkLifecycleSink::Set() called but an instance is already registered. Keeping the existing instance."));
+			UE_LOGF(LogIoDispatcher, Warning,
+				"IIoChunkLifecycleSink::Set() called but an instance is already registered. Keeping the existing instance.");
 		}
 	}
 	else

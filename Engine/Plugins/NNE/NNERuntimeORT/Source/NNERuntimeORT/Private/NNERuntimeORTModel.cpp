@@ -420,13 +420,13 @@ typename ModelInterface::ERunSyncStatus FModelInstanceORTRunSync<ModelInterface,
 
 			if (!Binding.Data && Binding.SizeInBytes != 0)
 			{
-				UE_LOG(LogNNERuntimeORT, Error, TEXT("Binding input tensor %d is not set but given size is non-zero %" UINT64_FMT "."), i, Binding.SizeInBytes);
+				UE_LOGF(LogNNERuntimeORT, Error, "Binding input tensor %d is not set but given size is non-zero %" UINT64_FMT ".", i, Binding.SizeInBytes);
 				return ModelInterface::ERunSyncStatus::Fail;
 			}
 
 			if (Binding.SizeInBytes != Tensor.GetDataSize())
 			{
-				UE_LOG(LogNNERuntimeORT, Error, TEXT("Binding input tensor %d size does not match size given by tensor descriptor (got %" UINT64_FMT ", expected %" UINT64_FMT ")."), i, Binding.SizeInBytes, Tensor.GetDataSize());
+				UE_LOGF(LogNNERuntimeORT, Error, "Binding input tensor %d size does not match size given by tensor descriptor (got %" UINT64_FMT ", expected %" UINT64_FMT ").", i, Binding.SizeInBytes, Tensor.GetDataSize());
 				return ModelInterface::ERunSyncStatus::Fail;
 			}
 
@@ -1049,7 +1049,7 @@ FModelInstanceORTDmlRDG::EEnqueueRDGStatus FModelInstanceORTDmlRDG::EnqueueRDG(F
 		const NNE::FTensorBindingRDG& Binding = Inputs[i];
 		if (!Binding.Buffer && InputTensors[i].GetDataSize() != 0)
 		{
-			UE_LOG(LogNNERuntimeORT, Error, TEXT("Binding input tensor %d is not set but given size by tensor descriptor is non-zero %" UINT64_FMT "."), i, InputTensors[i].GetDataSize());
+			UE_LOGF(LogNNERuntimeORT, Error, "Binding input tensor %d is not set but given size by tensor descriptor is non-zero %" UINT64_FMT ".", i, InputTensors[i].GetDataSize());
 			return EEnqueueRDGStatus::Fail;
 		}
 
@@ -1114,7 +1114,7 @@ FModelInstanceORTDmlRDG::EEnqueueRDGStatus FModelInstanceORTDmlRDG::EnqueueRDG(F
 						const uint64 DmlImpliedSizeBytes = CalcRDGBufferSizeForDirectML(InputTensors[i].GetDataSize());
 						if (InputBuffers[i] && InputBuffers[i]->GetDesc().Size < DmlImpliedSizeBytes)
 						{
-							UE_LOG(LogNNERuntimeORT, Error, TEXT("Binding input tensor %d size does not match tensor buffer size required by DirectML (got %d, expected %" UINT64_FMT ", data size was %" UINT64_FMT ")."), i, InputBuffers[i]->GetDesc().Size, DmlImpliedSizeBytes, InputTensors[i].GetDataSize());
+							UE_LOGF(LogNNERuntimeORT, Error, "Binding input tensor %d size does not match tensor buffer size required by DirectML (got %d, expected %" UINT64_FMT ", data size was %" UINT64_FMT ").", i, InputBuffers[i]->GetDesc().Size, DmlImpliedSizeBytes, InputTensors[i].GetDataSize());
 							return;
 						}
 						
@@ -1125,7 +1125,7 @@ FModelInstanceORTDmlRDG::EEnqueueRDGStatus FModelInstanceORTDmlRDG::EnqueueRDG(F
 						const uint64 DmlImpliedSizeBytes = CalcRDGBufferSizeForDirectML(Proxy->OutputTensors[i].GetDataSize());
 						if (OutputBuffers[i] && OutputBuffers[i]->GetDesc().Size < DmlImpliedSizeBytes)
 						{
-							UE_LOG(LogNNERuntimeORT, Error, TEXT("Binding output tensor %d size does not match tensor buffer size required by DirectML (got %d, expected %" UINT64_FMT ", data size was %" UINT64_FMT ")."), i, OutputBuffers[i]->GetDesc().Size, DmlImpliedSizeBytes, Proxy->OutputTensors[i].GetDataSize());
+							UE_LOGF(LogNNERuntimeORT, Error, "Binding output tensor %d size does not match tensor buffer size required by DirectML (got %d, expected %" UINT64_FMT ", data size was %" UINT64_FMT ").", i, OutputBuffers[i]->GetDesc().Size, DmlImpliedSizeBytes, Proxy->OutputTensors[i].GetDataSize());
 							return;
 						}
 

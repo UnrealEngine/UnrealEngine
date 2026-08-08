@@ -13,7 +13,7 @@ namespace UE::Core::Private
 {
 	[[noreturn]] FORCENOINLINE void OnInvalidMemoryImageAllocatorNum(int32 NewNum, SIZE_T NumBytesPerElement)
 	{
-		UE_LOG(LogCore, Fatal, TEXT("Trying to resize TMemoryImageAllocator to an invalid size of %d with element size %" SIZE_T_FMT), NewNum, NumBytesPerElement);
+		UE_LOGF(LogCore, Fatal, "Trying to resize TMemoryImageAllocator to an invalid size of %d with element size %" SIZE_T_FMT, NewNum, NumBytesPerElement);
 		for (;;);
 	}
 }

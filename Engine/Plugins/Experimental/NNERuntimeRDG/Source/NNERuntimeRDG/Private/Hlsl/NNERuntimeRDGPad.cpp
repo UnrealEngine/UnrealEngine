@@ -92,8 +92,8 @@ namespace UE::NNERuntimeRDG::Private::Hlsl
 
 					if (RelativePads.Num() != Axes.Num() * 2)
 					{
-						UE_LOG(LogNNERuntimeRDGHlsl, Warning, TEXT("Pad: Input 'axes' (name: %s) has to have a size that is twice the size \
-													  of pad input 'pads' (name: %s), but they have size %i and %i respectively."), 
+						UE_LOGF(LogNNERuntimeRDGHlsl, Warning, "Pad: Input 'axes' (name: %ls) has to have a size that is twice the size \
+													  of pad input 'pads' (name: %ls), but they have size %i and %i respectively.", 
 												*AxesTensor->GetName(), *PadsTensor->GetName(), Axes.Num(), RelativePads.Num());
 						return -1;
 					}
@@ -104,8 +104,8 @@ namespace UE::NNERuntimeRDG::Private::Hlsl
 						int32 Axis = Axes[AxesIndex];
 						if (Axis < -Rank || Axis >= Rank)
 						{
-							UE_LOG(LogNNERuntimeRDGHlsl, Warning, TEXT("Pad: Input value at index %i of the 'axes' (name: %s) tensor \
-														  needs to be in the range [-Rank, Rank - 1], but value is %i with a rank of %i."), 
+							UE_LOGF(LogNNERuntimeRDGHlsl, Warning, "Pad: Input value at index %i of the 'axes' (name: %ls) tensor \
+														  needs to be in the range [-Rank, Rank - 1], but value is %i with a rank of %i.", 
 													AxesIndex, *AxesTensor->GetName(), Axis, Rank);
 							return -1;
 						}

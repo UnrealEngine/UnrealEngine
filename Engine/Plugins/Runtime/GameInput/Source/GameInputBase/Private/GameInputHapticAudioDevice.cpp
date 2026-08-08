@@ -107,7 +107,7 @@ bool FGameInputHapticAudioDevice::Initialize(const FString& AudioEndpointId, TAr
 	SampleReadyEvent = ::CreateEventEx(nullptr, nullptr, 0, EVENT_ALL_ACCESS);
 	if (!SampleReadyEvent)
 	{
-		UE_LOG(LogGameInput, Warning, TEXT("FGameInputHapticAudioDevice: CreateEventEx failed"));
+		UE_LOGF(LogGameInput, Warning, "FGameInputHapticAudioDevice: CreateEventEx failed");
 		return false;
 	}
 
@@ -146,7 +146,7 @@ bool FGameInputHapticAudioDevice::Initialize(const FString& AudioEndpointId, TAr
 
 	if (!RenderThread.IsValid())
 	{
-		UE_LOG(LogGameInput, Warning, TEXT("FGameInputHapticAudioDevice: Failed to create render thread"));
+		UE_LOGF(LogGameInput, Warning, "FGameInputHapticAudioDevice: Failed to create render thread");
 		RenderRunnable.Reset();
 		AudioQueue.Reset();
 		ShutdownInternal();
@@ -156,8 +156,8 @@ bool FGameInputHapticAudioDevice::Initialize(const FString& AudioEndpointId, TAr
 
 	bIsSetup.store(true, std::memory_order_release);
 
-	UE_LOG(LogGameInput, Log,
-		TEXT("FGameInputHapticAudioDevice: Initialized (endpoint='%s', locations=%d, channels=%d, rate=%u)"),
+	UE_LOGF(LogGameInput, Log,
+		"FGameInputHapticAudioDevice: Initialized (endpoint='%ls', locations=%d, channels=%d, rate=%u)",
 		*AudioEndpointId, HapticLocations.Num(), NumChannels, SampleRate);
 
 	return true;
@@ -173,21 +173,21 @@ bool FGameInputHapticAudioDevice::InitializeInternal()
 	HRESULT hr = ::CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_ALL, IID_PPV_ARGS(&Enumerator));
 	if (FAILED(hr) || !Enumerator)
 	{
-		UE_LOG(LogGameInput, Warning, TEXT("FGameInputHapticAudioDevice: CoCreateInstance(MMDeviceEnumerator) failed (hr=0x%X)"), hr);
+		UE_LOGF(LogGameInput, Warning, "FGameInputHapticAudioDevice: CoCreateInstance(MMDeviceEnumerator) failed (hr=0x%X)", hr);
 		return false;
 	}
 
 	hr = Enumerator->GetDevice(*EndpointId, &MMDevice);
 	if (FAILED(hr) || !MMDevice)
 	{
-		UE_LOG(LogGameInput, Warning, TEXT("FGameInputHapticAudioDevice: Enumerator->GetDevice('%s') failed (hr=0x%X)"), *EndpointId, hr);
+		UE_LOGF(LogGameInput, Warning, "FGameInputHapticAudioDevice: Enumerator->GetDevice('%ls') failed (hr=0x%X)", *EndpointId, hr);
 		return false;
 	}
 
 	hr = MMDevice->Activate(__uuidof(IAudioClient2), CLSCTX_ALL, nullptr, IID_PPV_ARGS_Helper(&AudioClient));
 	if (FAILED(hr) || !AudioClient)
 	{
-		UE_LOG(LogGameInput, Warning, TEXT("FGameInputHapticAudioDevice: IMMDevice->Activate failed (hr=0x%X)"), hr);
+		UE_LOGF(LogGameInput, Warning, "FGameInputHapticAudioDevice: IMMDevice->Activate failed (hr=0x%X)", hr);
 		return false;
 	}
 
@@ -225,7 +225,7 @@ bool FGameInputHapticAudioDevice::InitializeInternal()
 	hr = AudioClient->GetMixFormat(&DeviceMixFormat);
 	if (FAILED(hr) || !DeviceMixFormat)
 	{
-		UE_LOG(LogGameInput, Warning, TEXT("FGameInputHapticAudioDevice: GetMixFormat failed (hr=0x%X)"), hr);
+		UE_LOGF(LogGameInput, Warning, "FGameInputHapticAudioDevice: GetMixFormat failed (hr=0x%X)", hr);
 		return false;
 	}
 	const uint32 DeviceSampleRate = DeviceMixFormat->nSamplesPerSec;
@@ -236,7 +236,7 @@ bool FGameInputHapticAudioDevice::InitializeInternal()
 	WAVEFORMATEXTENSIBLE* Wfx = static_cast<WAVEFORMATEXTENSIBLE*>(::CoTaskMemAlloc(sizeof(WAVEFORMATEXTENSIBLE)));
 	if (!Wfx)
 	{
-		UE_LOG(LogGameInput, Warning, TEXT("FGameInputHapticAudioDevice: CoTaskMemAlloc(WAVEFORMATEXTENSIBLE) failed"));
+		UE_LOGF(LogGameInput, Warning, "FGameInputHapticAudioDevice: CoTaskMemAlloc(WAVEFORMATEXTENSIBLE) failed");
 		return false;
 	}
 	FMemory::Memzero(Wfx, sizeof(WAVEFORMATEXTENSIBLE));
@@ -262,7 +262,7 @@ bool FGameInputHapticAudioDevice::InitializeInternal()
 	hr = AudioClient->Initialize(AUDCLNT_SHAREMODE_SHARED, Flags, 0, 0, MixFormat, nullptr);
 	if (FAILED(hr))
 	{
-		UE_LOG(LogGameInput, Warning, TEXT("FGameInputHapticAudioDevice: IAudioClient::Initialize failed (hr=0x%X)"), hr);
+		UE_LOGF(LogGameInput, Warning, "FGameInputHapticAudioDevice: IAudioClient::Initialize failed (hr=0x%X)", hr);
 		return false;
 	}
 
@@ -277,21 +277,21 @@ bool FGameInputHapticAudioDevice::InitializeInternal()
 	hr = AudioClient->GetBufferSize(&BufferFrames);
 	if (FAILED(hr))
 	{
-		UE_LOG(LogGameInput, Warning, TEXT("FGameInputHapticAudioDevice: GetBufferSize failed (hr=0x%X)"), hr);
+		UE_LOGF(LogGameInput, Warning, "FGameInputHapticAudioDevice: GetBufferSize failed (hr=0x%X)", hr);
 		return false;
 	}
 
 	hr = AudioClient->GetService(__uuidof(IAudioRenderClient), IID_PPV_ARGS_Helper(&RenderClient));
 	if (FAILED(hr) || !RenderClient)
 	{
-		UE_LOG(LogGameInput, Warning, TEXT("FGameInputHapticAudioDevice: GetService(IAudioRenderClient) failed (hr=0x%X)"), hr);
+		UE_LOGF(LogGameInput, Warning, "FGameInputHapticAudioDevice: GetService(IAudioRenderClient) failed (hr=0x%X)", hr);
 		return false;
 	}
 
 	hr = AudioClient->SetEventHandle(SampleReadyEvent);
 	if (FAILED(hr))
 	{
-		UE_LOG(LogGameInput, Warning, TEXT("FGameInputHapticAudioDevice: SetEventHandle failed (hr=0x%X)"), hr);
+		UE_LOGF(LogGameInput, Warning, "FGameInputHapticAudioDevice: SetEventHandle failed (hr=0x%X)", hr);
 		return false;
 	}
 
@@ -312,7 +312,7 @@ bool FGameInputHapticAudioDevice::InitializeInternal()
 	hr = AudioClient->Start();
 	if (FAILED(hr))
 	{
-		UE_LOG(LogGameInput, Warning, TEXT("FGameInputHapticAudioDevice: AudioClient->Start failed (hr=0x%X)"), hr);
+		UE_LOGF(LogGameInput, Warning, "FGameInputHapticAudioDevice: AudioClient->Start failed (hr=0x%X)", hr);
 		return false;
 	}
 
@@ -358,7 +358,7 @@ void FGameInputHapticAudioDevice::Teardown()
 		SampleReadyEvent = nullptr;
 	}
 
-	UE_LOG(LogGameInput, Log, TEXT("FGameInputHapticAudioDevice: Torn down"));
+	UE_LOGF(LogGameInput, Log, "FGameInputHapticAudioDevice: Torn down");
 }
 
 void FGameInputHapticAudioDevice::ShutdownInternal()
@@ -491,12 +491,12 @@ void FGameInputHapticAudioDevice::RecoverFromInvalidation()
 		return;
 	}
 
-	UE_LOG(LogGameInput, Warning, TEXT("FGameInputHapticAudioDevice: Recovering from device invalidation"));
+	UE_LOGF(LogGameInput, Warning, "FGameInputHapticAudioDevice: Recovering from device invalidation");
 	ShutdownInternal();
 
 	if (!InitializeInternal())
 	{
-		UE_LOG(LogGameInput, Warning, TEXT("FGameInputHapticAudioDevice: Recovery InitializeInternal failed"));
+		UE_LOGF(LogGameInput, Warning, "FGameInputHapticAudioDevice: Recovery InitializeInternal failed");
 		// Next ServiceRenderCallback guards on null AudioClient and returns S_OK,
 		// so the render loop idles on its 1s wait timeout until Teardown fires.
 	}

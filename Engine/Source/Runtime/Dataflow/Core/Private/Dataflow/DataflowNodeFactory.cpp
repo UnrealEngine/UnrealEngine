@@ -132,27 +132,27 @@ namespace UE::Dataflow
 		{
 			if (ParametersMap[NewParameters.TypeName].DisplayName.IsEqual(NewParameters.DisplayName))
 			{
-				UE_LOG(LogDataflowFactory, Warning,
-					TEXT("Warning : Dataflow node registration mismatch with type(%s).The \
-						nodes have inconsistent display names(%s) vs(%s).There are two nodes \
-						with the same type being registered."), *NewParameters.TypeName.ToString(),
+				UE_LOGF(LogDataflowFactory, Warning,
+					"Warning : Dataflow node registration mismatch with type(%ls).The \
+						nodes have inconsistent display names(%ls) vs(%ls).There are two nodes \
+						with the same type being registered.", *NewParameters.TypeName.ToString(),
 					*ParametersMap[NewParameters.TypeName].DisplayName.ToString(),
 					*NewParameters.DisplayName.ToString());
 			}
 			if (ParametersMap[NewParameters.TypeName].Category.IsEqual(NewParameters.Category))
 			{
-				UE_LOG(LogDataflowFactory, Warning,
-					TEXT("Warning : Dataflow node registration mismatch with type (%s). The nodes \
-						have inconsistent categories names (%s) vs (%s). There are two different nodes \
-						with the same type being registered. "), *NewParameters.TypeName.ToString(),
+				UE_LOGF(LogDataflowFactory, Warning,
+					"Warning : Dataflow node registration mismatch with type (%ls). The nodes \
+						have inconsistent categories names (%ls) vs (%ls). There are two different nodes \
+						with the same type being registered. ", *NewParameters.TypeName.ToString(),
 					*ParametersMap[NewParameters.TypeName].DisplayName.ToString(),
 					*NewParameters.DisplayName.ToString());
 			}
 			if (!ClassMap.Contains(NewParameters.TypeName))
 			{
-				UE_LOG(LogDataflowFactory, Warning,
-					TEXT("Warning: Attempted to register node type(%s) with display name (%s) \
-						that conflicts with an existing nodes display name (%s)."),
+				UE_LOGF(LogDataflowFactory, Warning,
+					"Warning: Attempted to register node type(%ls) with display name (%ls) \
+						that conflicts with an existing nodes display name (%ls).",
 					*NewParameters.TypeName.ToString(), *NewParameters.DisplayName.ToString(),
 					*ParametersMap[NewParameters.TypeName].DisplayName.ToString());
 			}

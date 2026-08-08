@@ -462,7 +462,7 @@ int32 FPropertyChangedEvent::GetArrayIndex(const FPropertyChangeEventContainerKe
 			}
 			else if (Key.GetContainerType().IsEmpty())
 			{
-				UE_LOG(LogType, Warning, TEXT("FPropertyChangedEvent::GetArrayIndex was called using a key without a container type. This is both slow and bug prone. Pass an FProperty* instead."))
+				UE_LOGF(LogType, Warning, "FPropertyChangedEvent::GetArrayIndex was called using a key without a container type. This is both slow and bug prone. Pass an FProperty* instead.")
 				// the map keys may have container types but the provided key doens't have a type. linear search for one matching the name
 				for (const TPair<FPropertyChangeEventContainerKey, int32>& Element : ArrayIndicesPerObject[ObjectIteratorIndex])
 				{

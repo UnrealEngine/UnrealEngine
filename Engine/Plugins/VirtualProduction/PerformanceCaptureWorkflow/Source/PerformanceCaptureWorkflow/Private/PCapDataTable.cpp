@@ -122,13 +122,13 @@ DEFINE_FUNCTION(UPCapDataTable::execUpdateTableRow)
 				P_THIS->RowStruct->CopyScriptStruct(ExistingRow, RowData);
 				P_THIS->HandleDataTableChanged(RowName);
 				bSuccess = true;
-				UE_LOG(LogPCap, Display, TEXT("Update table row %s in table %s"), *RowName.ToString(), *RowType->GetFName().ToString());
+				UE_LOGF(LogPCap, Display, "Update table row %ls in table %ls", *RowName.ToString(), *RowType->GetFName().ToString());
 			}
 			else
 			{
 				P_THIS->AddRow(RowName, RowData, RowType); //We do not call HandleDataTableChanged explicitly here as it is handled by AddRow on the parent class
 				bSuccess = true;
-				UE_LOG(LogPCap, Display, TEXT("Added table row %s in table %s"), *RowName.ToString(), *RowType->GetFName().ToString());
+				UE_LOGF(LogPCap, Display, "Added table row %ls in table %ls", *RowName.ToString(), *RowType->GetFName().ToString());
 			}
 			P_NATIVE_END;
 		}

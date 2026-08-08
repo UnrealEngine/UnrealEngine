@@ -175,7 +175,7 @@ void UUIFrameworkPlayerComponent::AddWidget(FUIFrameworkGameLayerSlot InEntry)
 	}
 	else
 	{
-		UE_LOG(LogUIFramework, VeryVerbose, TEXT("Attempting to add widget '%" INT64_FMT "' on the server."), InEntry.AuthorityGetWidget()->GetWidgetId().GetKey());
+		UE_LOGF(LogUIFramework, VeryVerbose, "Attempting to add widget '%" INT64_FMT "' on the server.", InEntry.AuthorityGetWidget()->GetWidgetId().GetKey());
 		// Reset the widget to make sure the id is set and it may have been duplicated during the attach
 		InEntry.AuthoritySetWidget(FUIFrameworkModule::AuthorityAttachWidget(this, InEntry.AuthorityGetWidget()));
 		RootList.AddEntry(InEntry);
@@ -199,7 +199,7 @@ void UUIFrameworkPlayerComponent::RemoveWidget(UUIFrameworkWidget* Widget)
 		}
 		else
 		{
-			UE_LOG(LogUIFramework, VeryVerbose, TEXT("Attempting to remove widget '%" INT64_FMT "' on the server."), Widget->GetWidgetId().GetKey());
+			UE_LOGF(LogUIFramework, VeryVerbose, "Attempting to remove widget '%" INT64_FMT "' on the server.", Widget->GetWidgetId().GetKey());
 
 			if (RootList.RemoveEntry(Widget))
 			{
@@ -241,7 +241,7 @@ void UUIFrameworkPlayerComponent::HandleAddPending()
 	{
 		if (FUIFrameworkWidgetTreeEntry* Entry = WidgetTree.LocalGetEntryByReplicationId(ReplicationId))
 		{
-			UE_LOG(LogUIFramework, VeryVerbose, TEXT("Attempting to add pending widget '%" INT64_FMT "'."), Entry->ChildId.GetKey());
+			UE_LOGF(LogUIFramework, VeryVerbose, "Attempting to add pending widget '%" INT64_FMT "'.", Entry->ChildId.GetKey());
 			if (ensure(Entry->IsParentValid() && Entry->IsChildValid()))
 			{
 				if (Entry->ParentId.IsRoot())
@@ -340,7 +340,7 @@ void UUIFrameworkPlayerComponent::LocalWidgetWasAddedToTree(const FUIFrameworkWi
 		TSoftClassPtr<UWidget> WidgetClass = Entry.Child->GetUMGWidgetClass();
 		if (WidgetClass.IsLoaded())
 		{
-			UE_LOG(LogUIFramework, VeryVerbose, TEXT("Widget %s with ID  '%" INT64_FMT "' is ready to be created on the client."), *WidgetClass->GetName(), Entry.ChildId.GetKey());
+			UE_LOGF(LogUIFramework, VeryVerbose, "Widget %ls with ID  '%" INT64_FMT "' is ready to be created on the client.", *WidgetClass->GetName(), Entry.ChildId.GetKey());
 			if (Entry.IsParentValid() && Entry.IsChildValid())
 			{
 				bool bDidCreateWidget = false;
@@ -358,7 +358,7 @@ void UUIFrameworkPlayerComponent::LocalWidgetWasAddedToTree(const FUIFrameworkWi
 		}
 		else if (!WidgetClass.IsNull() && WidgetClass.IsPending())
 		{
-			UE_LOG(LogUIFramework, VeryVerbose, TEXT("The widget '%" INT64_FMT "' needs to load its WidgetClass soft pointer."), Entry.ChildId.GetKey());
+			UE_LOGF(LogUIFramework, VeryVerbose, "The widget '%" INT64_FMT "' needs to load its WidgetClass soft pointer.", Entry.ChildId.GetKey());
 
 			if (FWidgetClassToLoad* FoundWidgetClassToLoad = ClassesToLoad.Find(WidgetClass))
 			{
@@ -392,7 +392,7 @@ void UUIFrameworkPlayerComponent::LocalWidgetWasAddedToTree(const FUIFrameworkWi
 	}
 	else
 	{
-		UE_LOG(LogUIFramework, VeryVerbose, TEXT("Widget '%" INT64_FMT "' is not ready for replication yet."), Entry.ChildId.GetKey());
+		UE_LOGF(LogUIFramework, VeryVerbose, "Widget '%" INT64_FMT "' is not ready for replication yet.", Entry.ChildId.GetKey());
 
 		NetReplicationPending.Add(Entry.ReplicationID);
 	}
@@ -408,7 +408,7 @@ void UUIFrameworkPlayerComponent::LocalWidgetRemovedFromTree(const FUIFrameworkW
 
 	NetReplicationPending.Remove(Entry.ReplicationID);
 	AddPending.Remove(Entry.ReplicationID);
-	UE_LOG(LogUIFramework, VeryVerbose, TEXT("Removed Widget '%" INT64_FMT "' from the widget tree locally."), Entry.ChildId.GetKey());
+	UE_LOGF(LogUIFramework, VeryVerbose, "Removed Widget '%" INT64_FMT "' from the widget tree locally.", Entry.ChildId.GetKey());
 
 	PrimaryComponentTick.SetTickFunctionEnable(NetReplicationPending.Num() > 0 || AddPending.Num() > 0 || ClassesToLoad.Num() > 0);
 }
@@ -502,7 +502,7 @@ void UUIFrameworkPlayerComponent::LocalAddChild(FUIFrameworkWidgetId WidgetId)
 		}
 		else
 		{
-			UE_LOG(LogUIFramework, Log, TEXT("The widget '%" INT64_FMT "' doesn't exist in the WidgetTree."), WidgetId.GetKey());
+			UE_LOGF(LogUIFramework, Log, "The widget '%" INT64_FMT "' doesn't exist in the WidgetTree.", WidgetId.GetKey());
 		}
 	}
 	else
@@ -511,7 +511,7 @@ void UUIFrameworkPlayerComponent::LocalAddChild(FUIFrameworkWidgetId WidgetId)
 		{
 			Widget->LocalGetUMGWidget()->RemoveFromParent();
 		}
-		UE_LOG(LogUIFramework, Verbose, TEXT("The widget '%" INT64_FMT "' was not found in the RootList."), WidgetId.GetKey());
+		UE_LOGF(LogUIFramework, Verbose, "The widget '%" INT64_FMT "' was not found in the RootList.", WidgetId.GetKey());
 	}
 }
 

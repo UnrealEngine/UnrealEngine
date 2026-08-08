@@ -192,7 +192,7 @@ bool FPCGBakeStaticMeshAttributesElement::ExecuteInternal(FPCGContext* InContext
 		// CPU-known total of vertex+index buffer sizes; zero means buffers aren't actually loaded for this LOD.
 		if (LOD.GetNumVertices() == 0 || LOD.BuffersSize == 0)
 		{
-			UE_LOG(LogPCG, Error, TEXT("Static mesh '%s' LOD0 buffers are not resident (NumVerts=%d, BuffersSize=%d). Likely streamed-out or stripped."), *Context->LoadedMesh->GetName(), LOD.GetNumVertices(), LOD.BuffersSize);
+			UE_LOGF(LogPCG, Error, "Static mesh '%ls' LOD0 buffers are not resident (NumVerts=%d, BuffersSize=%d). Likely streamed-out or stripped.", *Context->LoadedMesh->GetName(), LOD.GetNumVertices(), LOD.BuffersSize);
 			return true;
 		}
 	}

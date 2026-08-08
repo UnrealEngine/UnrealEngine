@@ -270,7 +270,7 @@ FPacketIdRange UQueuedActorChannel::InternalSendBunches(FBunchQueueEntry& QueueE
 
 		if (UE_LOG_ACTIVE(LogNetPartialBunch,Verbose) && (PartialCount > 1)) // Don't want to call CRC unless we need to
 		{
-			UE_LOG(LogNetPartialBunch, Verbose, TEXT("	Bunch[%d]: Bytes: %" INT64_FMT " Bits: %" INT64_FMT " ChSequence: %d NetGUIDs: %d CustomExports: %d 0x%X"), PartialNum, ThisOutBunch->GetNumBytes(), ThisOutBunch->GetNumBits(), ThisOutBunch->ChSequence, ThisOutBunch->bHasPackageMapExports, ThisOutBunch->bPartialCustomExportsFinal, FCrc::MemCrc_DEPRECATED(ThisOutBunch->GetData(), ThisOutBunch->GetNumBytes()));
+			UE_LOGF(LogNetPartialBunch, Verbose, "	Bunch[%d]: Bytes: %" INT64_FMT " Bits: %" INT64_FMT " ChSequence: %d NetGUIDs: %d CustomExports: %d 0x%X", PartialNum, ThisOutBunch->GetNumBytes(), ThisOutBunch->GetNumBits(), ThisOutBunch->ChSequence, ThisOutBunch->bHasPackageMapExports, ThisOutBunch->bPartialCustomExportsFinal, FCrc::MemCrc_DEPRECATED(ThisOutBunch->GetData(), ThisOutBunch->GetNumBytes()));
 			UE_LOGF(LogNetPartialBunch, VeryVerbose, "	 %ls", *ThisOutBunch->GetDebugString());
 		}
 

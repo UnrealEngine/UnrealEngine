@@ -45,7 +45,7 @@ static FAutoConsoleCommand GAssetReadLoggerSweepAndFlushCmd(
 		}
 		else
 		{
-			UE_LOG(LogAssetReadLogger, Warning, TEXT("AssetReadLogger is not enabled. Use -LogAssetReads to enable."));
+			UE_LOGF(LogAssetReadLogger, Warning, "AssetReadLogger is not enabled. Use -LogAssetReads to enable.");
 		}
 	})
 );
@@ -64,7 +64,7 @@ static FAutoConsoleCommand GAssetReadLoggerAppendCsvMetadataCmd(
 		}
 		else
 		{
-			UE_LOG(LogAssetReadLogger, Warning, TEXT("AssetReadLogger is not enabled. Use -LogAssetReads to enable."));
+			UE_LOGF(LogAssetReadLogger, Warning, "AssetReadLogger is not enabled. Use -LogAssetReads to enable.");
 		}
 	})
 );
@@ -180,7 +180,7 @@ bool FAssetReadLogger::Initialize()
 	{
 		if (!IFileManager::Get().MakeDirectory(*OutputDir, true))
 		{
-			UE_LOG(LogAssetReadLogger, Error, TEXT("Failed to create output directory: %s"), *OutputDir);
+			UE_LOGF(LogAssetReadLogger, Error, "Failed to create output directory: %ls", *OutputDir);
 			return false;
 		}
 	}
@@ -191,7 +191,7 @@ bool FAssetReadLogger::Initialize()
 	OutputFileArchive = TUniquePtr<FArchive>(IFileManager::Get().CreateFileWriter(*OutputFilePath));
 	if (!OutputFileArchive)
 	{
-		UE_LOG(LogAssetReadLogger, Error, TEXT("Failed to create output file: %s"), *OutputFilePath);
+		UE_LOGF(LogAssetReadLogger, Error, "Failed to create output file: %ls", *OutputFilePath);
 		return false;
 	}
 
@@ -206,8 +206,8 @@ bool FAssetReadLogger::Initialize()
 	bIsEnabled.store(true);
 	RegisterAssetLoadingHooks();
 
-	UE_LOG(LogAssetReadLogger, Log, TEXT("Asset read logging enabled. Output: %s"), *OutputFilePath);
-	UE_LOG(LogAssetReadLogger, Log, TEXT("Tracking: Pak, IoStore (IAD/IAS), and Loose files"));
+	UE_LOGF(LogAssetReadLogger, Log, "Asset read logging enabled. Output: %ls", *OutputFilePath);
+	UE_LOGF(LogAssetReadLogger, Log, "Tracking: Pak, IoStore (IAD/IAS), and Loose files");
 
 	// Backfill must wait until GPackageResourceManager is initialized (late in FEngineLoop::Init).
 	// DetectAssetContainer() -> FPackageName::DoesPackageExist() would crash before that.
@@ -295,7 +295,7 @@ void FAssetReadLogger::Shutdown()
 		return;
 	}
 
-	UE_LOG(LogAssetReadLogger, Log, TEXT("Shutting down asset read logger..."));
+	UE_LOGF(LogAssetReadLogger, Log, "Shutting down asset read logger...");
 
 	// Final sweep to catch any packages missed by delegate hooks.
 	if (IsInGameThread())
@@ -312,15 +312,15 @@ void FAssetReadLogger::Shutdown()
 	// Unregister so no further package-load callbacks fire during teardown.
 	UnregisterAssetLoadingHooks();
 
-	UE_LOG(LogAssetReadLogger, Log, TEXT("Total read attempts: %lld"), TotalReadsAttempted.load());
-	UE_LOG(LogAssetReadLogger, Log, TEXT("Unique assets logged: %lld"), UniqueReadsLogged.load());
+	UE_LOGF(LogAssetReadLogger, Log, "Total read attempts: %lld", TotalReadsAttempted.load());
+	UE_LOGF(LogAssetReadLogger, Log, "Unique assets logged: %lld", UniqueReadsLogged.load());
 
 	if (IsInGameThread())
 	{
 		int32 TrackableCount = CountLoadedPackages();
 		int64 CapturedCount = UniqueReadsLogged.load();
 		float CoveragePercent = TrackableCount > 0 ? (float)CapturedCount / (float)TrackableCount * 100.0f : 0.0f;
-		UE_LOG(LogAssetReadLogger, Log, TEXT("Final coverage: %lld captured / %d trackable packages (%.1f%%)"),
+		UE_LOGF(LogAssetReadLogger, Log, "Final coverage: %lld captured / %d trackable packages (%.1f%%)",
 			CapturedCount, TrackableCount, CoveragePercent);
 	}
 
@@ -333,7 +333,7 @@ void FAssetReadLogger::Shutdown()
 			OutputFileArchive->Flush();
 			OutputFileArchive->Close();
 			OutputFileArchive.Reset();
-			UE_LOG(LogAssetReadLogger, Log, TEXT("Asset read log saved to: %s"), *OutputFilePath);
+			UE_LOGF(LogAssetReadLogger, Log, "Asset read log saved to: %ls", *OutputFilePath);
 		}
 	}
 
@@ -348,17 +348,17 @@ void FAssetReadLogger::SweepAndFlushToFile()
 		return;
 	}
 
-	UE_LOG(LogAssetReadLogger, Log, TEXT("Flushing asset read logs to file..."));
+	UE_LOGF(LogAssetReadLogger, Log, "Flushing asset read logs to file...");
 
 	SweepForMissedPackages();
 
-	UE_LOG(LogAssetReadLogger, Log, TEXT("Total read attempts: %lld"), TotalReadsAttempted.load());
-	UE_LOG(LogAssetReadLogger, Log, TEXT("Unique assets logged: %lld"), UniqueReadsLogged.load());
+	UE_LOGF(LogAssetReadLogger, Log, "Total read attempts: %lld", TotalReadsAttempted.load());
+	UE_LOGF(LogAssetReadLogger, Log, "Unique assets logged: %lld", UniqueReadsLogged.load());
 
 	int32 TrackableCount = CountLoadedPackages();
 	int64 CapturedCount = UniqueReadsLogged.load();
 	float CoveragePercent = TrackableCount > 0 ? (float)CapturedCount / (float)TrackableCount * 100.0f : 0.0f;
-	UE_LOG(LogAssetReadLogger, Log, TEXT("Coverage: %lld captured / %d trackable packages in memory (%.1f%%)"),
+	UE_LOGF(LogAssetReadLogger, Log, "Coverage: %lld captured / %d trackable packages in memory (%.1f%%)",
 		CapturedCount, TrackableCount, CoveragePercent);
 
 	PrintContainerStatistics();
@@ -372,7 +372,7 @@ void FAssetReadLogger::SweepAndFlushToFile()
 		}
 	}
 
-	UE_LOG(LogAssetReadLogger, Log, TEXT("Flush complete. Logger still active."));
+	UE_LOGF(LogAssetReadLogger, Log, "Flush complete. Logger still active.");
 }
 
 int64 FAssetReadLogger::GetUniqueAssetCount() const
@@ -442,14 +442,14 @@ void FAssetReadLogger::AppendCSVMetadataStats() const
 
 	if (TotalAssets == 0)
 	{
-		UE_LOG(LogAssetReadLogger, Log, TEXT("AppendCSVMetadataStats: no tracked reads, skipping CsvProfiler metadata push."));
+		UE_LOGF(LogAssetReadLogger, Log, "AppendCSVMetadataStats: no tracked reads, skipping CsvProfiler metadata push.");
 		return;
 	}
 
 	FCsvProfiler* const CsvProfiler = FCsvProfiler::Get();
 	if (!CsvProfiler)
 	{
-		UE_LOG(LogAssetReadLogger, Warning, TEXT("AppendCSVMetadataStats: CSV Profiler is null. Skipping..."));
+		UE_LOGF(LogAssetReadLogger, Warning, "AppendCSVMetadataStats: CSV Profiler is null. Skipping...");
 		return;
 	}
 
@@ -536,11 +536,11 @@ void FAssetReadLogger::AppendCSVMetadataStats() const
 		SetStr(TEXT("topChunks"), TopChunks);
 	}
 
-	UE_LOG(LogAssetReadLogger, Log,
-		TEXT("AppendCSVMetadataStats: pushed assets=%lld totalMB=%.1f containers=%d chunks=%d to CsvProfiler"),
+	UE_LOGF(LogAssetReadLogger, Log,
+		"AppendCSVMetadataStats: pushed assets=%lld totalMB=%.1f containers=%d chunks=%d to CsvProfiler",
 		TotalAssets, BytesToMB(TotalBytes), UniqueContainerNames.Num(), UniqueChunkIDs.Num());
 #else
-	UE_LOG(LogAssetReadLogger, Warning, TEXT("AppendCSVMetadataStats: CsvProfiler disabled."));
+	UE_LOGF(LogAssetReadLogger, Warning, "AppendCSVMetadataStats: CsvProfiler disabled.");
 #endif // CSV_PROFILER
 }
 
@@ -575,7 +575,7 @@ void FAssetReadLogger::RegisterAssetLoadingHooks()
 				OnPakFileMounted(*PakInfo.PakFile);
 			}
 		}
-		UE_LOG(LogAssetReadLogger, Log, TEXT("Cached package mappings from %d already-mounted paks"), MountedPaks.Num());
+		UE_LOGF(LogAssetReadLogger, Log, "Cached package mappings from %d already-mounted paks", MountedPaks.Num());
 	}
 }
 
@@ -727,7 +727,7 @@ void FAssetReadLogger::OnSyncLoadPackageStarted(const FString& PackageName)
 		PendingSyncLoadPackages.Add(PackageName);
 	}
 
-	UE_LOG(LogAssetReadLogger, Verbose, TEXT("Sync load started: %s"), *PackageName);
+	UE_LOGF(LogAssetReadLogger, Verbose, "Sync load started: %ls", *PackageName);
 }
 
 // Determines how a package was loaded: Pak, IoStore (IAD/IAS/Local), or LooseFile.
@@ -1145,7 +1145,7 @@ void FAssetReadLogger::WriteMetadataBlock()
 	OutputFileArchive->Serialize(const_cast<ANSICHAR*>(MetadataUtf8.Get()), MetadataUtf8.Length());
 	OutputFileArchive->Flush();
 
-	UE_LOG(LogAssetReadLogger, Log, TEXT("Platform metadata: platform=%s engine=%s config=%s"),
+	UE_LOGF(LogAssetReadLogger, Log, "Platform metadata: platform=%ls engine=%ls config=%ls",
 		*PlatformName, *EngineVersion, BuildConfig);
 }
 
@@ -1195,8 +1195,8 @@ FString FAssetReadLogger::GetCurrentThreadName()
 
 void FAssetReadLogger::PrintContainerStatistics() const
 {
-	UE_LOG(LogAssetReadLogger, Log, TEXT(""));
-	UE_LOG(LogAssetReadLogger, Log, TEXT("Assets by container type:"));
+	UE_LOGF(LogAssetReadLogger, Log, "");
+	UE_LOGF(LogAssetReadLogger, Log, "Assets by container type:");
 
 	FRWScopeLock ReadLock(AssetReadLock, SLT_ReadOnly);
 
@@ -1205,7 +1205,7 @@ void FAssetReadLogger::PrintContainerStatistics() const
 		const TCHAR* TypeName = LexToString(Pair.Key);
 		const FAssetContainerStats& Stats = Pair.Value;
 
-		UE_LOG(LogAssetReadLogger, Log, TEXT("  %s: %d assets, %.2f MB"),
+		UE_LOGF(LogAssetReadLogger, Log, "  %ls: %d assets, %.2f MB",
 			TypeName,
 			Stats.Count,
 			(double)Stats.TotalSize / (1024.0 * 1024.0));
@@ -1256,7 +1256,7 @@ void FAssetReadLogger::BackfillLoadedPackages()
 		return;
 	}
 
-	UE_LOG(LogAssetReadLogger, Log, TEXT("Backfilling already-loaded packages..."));
+	UE_LOGF(LogAssetReadLogger, Log, "Backfilling already-loaded packages...");
 
 	TArray<FPackageLoadSnapshot> Snapshots;
 	int32 SkippedCount = 0;
@@ -1273,8 +1273,8 @@ void FAssetReadLogger::BackfillLoadedPackages()
 		Snapshots.Add(MoveTemp(Snap));
 	});
 
-	UE_LOG(LogAssetReadLogger, Log,
-		TEXT("Backfill: processing %d packages (%d skipped)"),
+	UE_LOGF(LogAssetReadLogger, Log,
+		"Backfill: processing %d packages (%d skipped)",
 		Snapshots.Num(), SkippedCount);
 
 	ProcessSnapshots(MoveTemp(Snapshots));
@@ -1291,7 +1291,7 @@ void FAssetReadLogger::SweepForMissedPackages()
 		return;
 	}
 
-	UE_LOG(LogAssetReadLogger, Log, TEXT("Sweeping for missed packages..."));
+	UE_LOGF(LogAssetReadLogger, Log, "Sweeping for missed packages...");
 
 	TArray<FPackageLoadSnapshot> Snapshots;
 	int32 AlreadyTrackedCount = 0;
@@ -1322,8 +1322,8 @@ void FAssetReadLogger::SweepForMissedPackages()
 		Snapshots.Add(MoveTemp(Snap));
 	});
 
-	UE_LOG(LogAssetReadLogger, Log,
-		TEXT("Sweep: processing %d new packages, %d already tracked"),
+	UE_LOGF(LogAssetReadLogger, Log,
+		"Sweep: processing %d new packages, %d already tracked",
 		Snapshots.Num(), AlreadyTrackedCount);
 
 	ProcessSnapshots(MoveTemp(Snapshots));
@@ -1348,7 +1348,7 @@ int32 FAssetReadLogger::CountLoadedPackages() const
 		}
 	});
 
-	UE_LOG(LogAssetReadLogger, Log, TEXT("Total UPackage objects in memory: %d (%d trackable)"),
+	UE_LOGF(LogAssetReadLogger, Log, "Total UPackage objects in memory: %d (%d trackable)",
 		TotalCount, TrackableCount);
 
 	return TrackableCount;
@@ -1387,12 +1387,12 @@ void FAssetReadLogger::OnPakFileMounted(const IPakFile& PakFile)
 			if (EnumHasAnyFlags(Flags, EIoContainerFlags::OnDemand))
 			{
 				ContainerType = EAssetContainerType::IoStoreOnDemand;
-				UE_LOG(LogAssetReadLogger, Log, TEXT("Container %s has OnDemand flag - marking as IAD"), *ContainerName);
+				UE_LOGF(LogAssetReadLogger, Log, "Container %ls has OnDemand flag - marking as IAD", *ContainerName);
 			}
 		}
 	}
 
-	UE_LOG(LogAssetReadLogger, Verbose, TEXT("Caching package mappings for pak: %s (Chunk %d, Mount: %s)"),
+	UE_LOGF(LogAssetReadLogger, Verbose, "Caching package mappings for pak: %ls (Chunk %d, Mount: %ls)",
 		*PakBaseName, ChunkID, *MountPoint);
 
 	FCachedContainerInfo CachedInfo;
@@ -1442,7 +1442,7 @@ void FAssetReadLogger::OnPakFileMounted(const IPakFile& PakFile)
 
 	PakFile.PakVisitPrunedFilenames(Visitor);
 
-	UE_LOG(LogAssetReadLogger, Log, TEXT("Cached %d package mappings from pak: %s"), CachedCount, *PakBaseName);
+	UE_LOGF(LogAssetReadLogger, Log, "Cached %d package mappings from pak: %ls", CachedCount, *PakBaseName);
 }
 
 FAssetContainerInfo FAssetReadLogger::LookupCachedContainerInfo(const FString& PackageName) const

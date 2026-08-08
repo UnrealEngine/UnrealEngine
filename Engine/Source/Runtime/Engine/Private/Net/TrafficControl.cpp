@@ -55,8 +55,8 @@ bool FNetworkCongestionControl::IsReadyToSend(double Timestamp) const
 	double CongestionWindow = GetCongestionWindow();
 	if (BytesInFlight >= CongestionWindow || PacketsInFlight >= MaxPacketsAllowedInFlight)
 	{
-		UE_LOG(LogNetTraffic, Verbose,
-			TEXT("%" UINT64_FMT ": Not ready to send, BytesInFlight: %d, PacketsInFlight: %d, CongestionWindow: %f, MinRTT: %f"),
+		UE_LOGF(LogNetTraffic, Verbose,
+			"%" UINT64_FMT ": Not ready to send, BytesInFlight: %d, PacketsInFlight: %d, CongestionWindow: %f, MinRTT: %f",
 			GFrameCounter, BytesInFlight, PacketsInFlight, CongestionWindow, GetMinRTT());
 		return false;
 	}

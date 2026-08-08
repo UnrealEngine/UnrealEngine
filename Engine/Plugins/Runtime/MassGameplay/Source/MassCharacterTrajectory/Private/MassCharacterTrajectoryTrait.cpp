@@ -67,7 +67,7 @@ bool UCharacterTrajectoryMovementTrait::ValidateTemplate(const FMassEntityTempla
 {
 	if (!BuildContext.HasFragment<FCharacterTrajectoryFragment>())
 	{
-		UE_LOG(LogMass, Error, TEXT("%s: CharacterTrajectoryMovement requires a Trajectory Generation trait (FCharacterTrajectoryFragment missing)"), *GetName());
+		UE_LOGF(LogMass, Error, "%ls: CharacterTrajectoryMovement requires a Trajectory Generation trait (FCharacterTrajectoryFragment missing)", *GetName());
 		return false;
 	}
 

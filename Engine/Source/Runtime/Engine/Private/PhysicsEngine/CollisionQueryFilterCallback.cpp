@@ -132,7 +132,7 @@ ECollisionQueryHitType FCollisionQueryFilterCallback::PreFilterImp(const FQueryF
 	{
 		if(BodyInstance && BodyInstance->OwnerComponent.IsValid())
 		{
-			UE_LOG(LogCollision, Warning, TEXT("[PREFILTER] against %s[%s] : About to check "),
+			UE_LOGF(LogCollision, Warning, "[PREFILTER] against %ls[%ls] : About to check ",
 				(BodyInstance->OwnerComponent.Get()->GetOwner()) ? *BodyInstance->OwnerComponent.Get()->GetOwner()->GetName() : TEXT("NO OWNER"),
 				*BodyInstance->OwnerComponent.Get()->GetName());
 		}

@@ -59,7 +59,7 @@ static FIoHash HashFileBytes(const FString& FilePath)
 	TArray<uint8> FileBytes;
 	if (!FFileHelper::LoadFileToArray(FileBytes, *FilePath))
 	{
-		UE_LOG(LogASDTool, Warning, TEXT("ASDCacheKey: failed to load '%ls' for hashing"), *FilePath);
+		UE_LOGF(LogASDTool, Warning, "ASDCacheKey: failed to load '%ls' for hashing", *FilePath);
 		return FIoHash();
 	}
 
@@ -144,7 +144,7 @@ FIoHash ComputeGlobalInputHash(const ASDCore::FASDCompileJobItem&   Job)
 	// Hash DLL bytes, not paths -- same path can host different content after a re-sync.
 	if (Job.PluginDLL.IsEmpty())
 	{
-		UE_LOG(LogASDTool, Warning, TEXT("ASDCacheKey: Job.PluginDLL is empty"));
+		UE_LOGF(LogASDTool, Warning, "ASDCacheKey: Job.PluginDLL is empty");
 		return FIoHash();
 	}
 	const FIoHash PluginDllHash = HashFileBytes(Job.PluginDLL);
@@ -157,7 +157,7 @@ FIoHash ComputeGlobalInputHash(const ASDCore::FASDCompileJobItem&   Job)
 	const FString CompilerDll = FindAgilitySDKFile(TEXT("D3D12StateObjectCompiler.dll"));
 	if (CompilerDll.IsEmpty())
 	{
-		UE_LOG(LogASDTool, Warning, TEXT("ASDCacheKey: D3D12StateObjectCompiler.dll not found"));
+		UE_LOGF(LogASDTool, Warning, "ASDCacheKey: D3D12StateObjectCompiler.dll not found");
 		return FIoHash();
 	}
 	const FIoHash CompilerDllHash = HashFileBytes(CompilerDll);
@@ -242,15 +242,15 @@ bool DecodeCacheRecord(
 	const FCbObject& Meta = Record.GetMeta();
 	if (!Meta)
 	{
-		UE_LOG(LogASDTool, Warning, TEXT("DecodeCacheRecord: missing meta"));
+		UE_LOGF(LogASDTool, Warning, "DecodeCacheRecord: missing meta");
 		return false;
 	}
 
 	const uint64 FormatVersion = Meta["FormatVersion"].AsUInt64(0);
 	if (FormatVersion != kASDCacheFormatVersion)
 	{
-		UE_LOG(LogASDTool, Warning,
-			TEXT("DecodeCacheRecord: FormatVersion mismatch (stored=%llu, current=%u) -- treating as miss"),
+		UE_LOGF(LogASDTool, Warning,
+			"DecodeCacheRecord: FormatVersion mismatch (stored=%llu, current=%u) -- treating as miss",
 			FormatVersion, kASDCacheFormatVersion);
 		return false;
 	}
@@ -281,19 +281,19 @@ bool DecodeCacheRecord(
 	{
 		if (!V.HasData())
 		{
-			UE_LOG(LogASDTool, Warning, TEXT("DecodeCacheRecord: value has no data (fetched with SkipData?)"));
+			UE_LOGF(LogASDTool, Warning, "DecodeCacheRecord: value has no data (fetched with SkipData?)");
 			return false;
 		}
 		FSharedBuffer Raw = V.GetData().Decompress();
 		if (Raw.GetSize() == 0)
 		{
-			UE_LOG(LogASDTool, Warning, TEXT("DecodeCacheRecord: value decompressed to zero bytes (corrupt data?) -- treating as miss"));
+			UE_LOGF(LogASDTool, Warning, "DecodeCacheRecord: value decompressed to zero bytes (corrupt data?) -- treating as miss");
 			return false;
 		}
 		if (Raw.GetSize() > (uint64)MAX_int32)
 		{
-			UE_LOG(LogASDTool, Warning,
-				TEXT("DecodeCacheRecord: value too large for a TArray (%llu bytes) -- treating as miss"),
+			UE_LOGF(LogASDTool, Warning,
+				"DecodeCacheRecord: value too large for a TArray (%llu bytes) -- treating as miss",
 				(unsigned long long)Raw.GetSize());
 			return false;
 		}
@@ -304,8 +304,8 @@ bool DecodeCacheRecord(
 
 	if (OutPso.ValueKeys.Num() != OutPso.Types.Num() || OutPso.Types.Num() != OutPso.Values.Num())
 	{
-		UE_LOG(LogASDTool, Warning,
-			TEXT("DecodeCacheRecord: array length mismatch (vk=%d types=%d values=%d)"),
+		UE_LOGF(LogASDTool, Warning,
+			"DecodeCacheRecord: array length mismatch (vk=%d types=%d values=%d)",
 			OutPso.ValueKeys.Num(), OutPso.Types.Num(), OutPso.Values.Num());
 		return false;
 	}

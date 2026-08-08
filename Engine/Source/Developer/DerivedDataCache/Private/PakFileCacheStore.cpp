@@ -294,7 +294,7 @@ FPakFileCacheStoreData::FPakFileCacheStoreData(const TCHAR* InCachePath, const b
 		}
 		else
 		{
-			UE_LOG(LogDerivedDataCache, Display, TEXT("%s: Opened pak cache for reading. (%" INT64_FMT " MiB)"),
+			UE_LOGF(LogDerivedDataCache, Display, "%ls: Opened pak cache for reading. (%" INT64_FMT " MiB)",
 				*CachePath, FileHandle->Size() / 1024 / 1024);
 		}
 	}
@@ -531,9 +531,9 @@ void FPakFileCacheStoreData::PutCachedData(const TCHAR* CacheKey, TArrayView<con
 					return;
 				}
 
-				UE_LOG(LogDerivedDataCache, Warning,
-					TEXT("%s: Repeated put of %s with different sized contents. Multiple contents will be in the file, "
-					     "but only the last will be in the index. This has wasted %" INT64_FMT " bytes in the file."),
+				UE_LOGF(LogDerivedDataCache, Warning,
+					"%ls: Repeated put of %ls with different sized contents. Multiple contents will be in the file, "
+					     "but only the last will be in the index. This has wasted %" INT64_FMT " bytes in the file.",
 					*CachePath, CacheKey, Item->Size);
 				CacheItems.Remove(Key);
 			}
@@ -1658,8 +1658,8 @@ bool FPakFileCacheStoreData::SaveFile(
 		if (const int64 EndOffset = FileHandle->Tell(); EndOffset >= Offset && !Ar.IsError())
 		{
 			FCacheValue& Item = CacheItems.Emplace(Path, FCacheValue(Offset, EndOffset - Offset, HashAr.GetHash()));
-			UE_LOG(LogDerivedDataCache, VeryVerbose,
-				TEXT("%s: File %.*s from '%.*s' written with offset %" INT64_FMT ", size %" INT64_FMT", CRC 0x%08x."),
+			UE_LOGF(LogDerivedDataCache, VeryVerbose,
+				"%ls: File %.*ls from '%.*ls' written with offset %" INT64_FMT ", size %" INT64_FMT", CRC 0x%08x.",
 				*CachePath, Path.Len(), Path.GetData(), DebugName.Len(), DebugName.GetData(), Item.Offset, Item.Size, Item.Crc);
 			Stats.PhysicalWriteSize += uint64(Item.Size);
 			return true;
@@ -1690,8 +1690,8 @@ FSharedBuffer FPakFileCacheStoreData::LoadFile(const FStringView Path, const FSt
 			HashAr.Serialize(MutableBuffer.GetData(), Item->Size);
 			if (Ar.IsError())
 			{
-				UE_LOG(LogDerivedDataCache, Display,
-					TEXT("%s: File %.*s from '%.*s' failed to read %" INT64_FMT " bytes."),
+				UE_LOGF(LogDerivedDataCache, Display,
+					"%ls: File %.*ls from '%.*ls' failed to read %" INT64_FMT " bytes.",
 					*CachePath, Path.Len(), Path.GetData(), DebugName.Len(), DebugName.GetData(), Item->Size);
 			}
 			else if (const uint32 TestCrc = HashAr.GetHash(); TestCrc != Item->Crc)

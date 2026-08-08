@@ -629,7 +629,7 @@ FAudioChunkHandle FCachedAudioStreamingManager::GetLoadedChunk(const TSharedRef<
 			const uint64 LookupIDForNextChunk = Cache->AddOrTouchChunk(NextChunkKey, SoundWaveData, [](EAudioChunkLoadResult) {}, ENamedThreads::AnyThread, bForImmediatePlayback); 
 			if (LookupIDForNextChunk == InvalidAudioStreamCacheLookupID)
 			{
-				UE_LOG(LogAudioStreamCaching, Warning, TEXT("Failed to add follow-up chunk for %s. This should not happen with our current TrimMemory() logic"), *SoundWaveData->GetFName().ToString());
+				UE_LOGF(LogAudioStreamCaching, Warning, "Failed to add follow-up chunk for %ls. This should not happen with our current TrimMemory() logic", *SoundWaveData->GetFName().ToString());
 			}
 			else
 			{
@@ -1275,7 +1275,7 @@ uint64 FAudioChunkCache::TrimMemory(uint64 BytesToFree, bool bInAllowRetainedChu
 	// If we have run out of non-retained and in-flight load audio chunks to trim, eat into the 
 	if (bInAllowRetainedChunkTrimming && EnableTrimmingRetainedAudioCVar > 0 && BytesFreed < BytesToFree)
 	{
-		UE_LOG(LogAudioStreamCaching, Verbose, TEXT("TrimMemory: Num Non-Retained Elements Evicted: %d. Non-Retained Bytes Freed: %" UINT64_FMT), NumElementsEvicted, BytesFreed);
+		UE_LOGF(LogAudioStreamCaching, Verbose, "TrimMemory: Num Non-Retained Elements Evicted: %d. Non-Retained Bytes Freed: %" UINT64_FMT, NumElementsEvicted, BytesFreed);
 
 		CurrentElement = LeastRecentElement;
 		ElementToStopAt = MostRecentElement->LessRecentElement;
@@ -1315,10 +1315,10 @@ uint64 FAudioChunkCache::TrimMemory(uint64 BytesToFree, bool bInAllowRetainedChu
 			CurrentElement = CurrentElement->MoreRecentElement;
 		}
 
-		UE_LOG(LogAudioStreamCaching, Verbose, TEXT("TrimMemory: Num Retained Elements Evicted: %d. Retained Bytes Freed: %" UINT64_FMT), NumRetainedElementsEvicted, RetainedBytesFreed);
+		UE_LOGF(LogAudioStreamCaching, Verbose, "TrimMemory: Num Retained Elements Evicted: %d. Retained Bytes Freed: %" UINT64_FMT, NumRetainedElementsEvicted, RetainedBytesFreed);
 	}
 
-	UE_LOG(LogAudioStreamCaching, Verbose, TEXT("TrimMemory: Total Num Elements Evicted: %d. Total Bytes Freed: %" UINT64_FMT), NumElementsEvicted, BytesFreed);
+	UE_LOGF(LogAudioStreamCaching, Verbose, "TrimMemory: Total Num Elements Evicted: %d. Total Bytes Freed: %" UINT64_FMT, NumElementsEvicted, BytesFreed);
 
 	return BytesFreed;
 }
@@ -1494,7 +1494,7 @@ FAudioChunkCache::FCacheElement* FAudioChunkCache::FindElementForKey(const FChun
 			return &CachePool[CacheOffset];
 		}
 
-		UE_LOG(LogAudioStreamCaching, Verbose, TEXT("Cache Miss for soundwave: %s. (Cache Lookup ID [%" UINT64_FMT "] currently stores chunk for Soundwave: %s"),
+		UE_LOGF(LogAudioStreamCaching, Verbose, "Cache Miss for soundwave: %ls. (Cache Lookup ID [%" UINT64_FMT "] currently stores chunk for Soundwave: %ls",
 			*InKey.SoundWaveName.ToString(), CacheOffset, *CachePool[CacheOffset].Key.SoundWaveName.ToString());
 	}
 
@@ -2145,7 +2145,7 @@ void FAudioChunkCache::HandleStarvation(
 		
 		return;
 	}
-	UE_LOG(LogAudioTiming, Verbose, TEXT("Decoder Starving waiting for Wave:%s, Chunk:%d (not in cache!)"), *InSoundWaveData->GetFName().ToString(), ChunkIndex)
+	UE_LOGF(LogAudioTiming, Verbose, "Decoder Starving waiting for Wave:%ls, Chunk:%d (not in cache!)", *InSoundWaveData->GetFName().ToString(), ChunkIndex)
 }
 
 int32 FCachedAudioStreamingManager::RenderStatAudioStreaming(UWorld* World, FViewport* Viewport, FCanvas* Canvas, int32 X, int32 Y, const FVector* ViewLocation, const FRotator* ViewRotation)

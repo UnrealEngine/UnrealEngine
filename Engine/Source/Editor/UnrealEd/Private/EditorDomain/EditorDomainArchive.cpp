@@ -110,7 +110,7 @@ bool FEditorDomainPackageSegments::Serialize(void* V, int64 Length, bool bIsErro
 	int64 End = Pos + Length;
 	if (Pos < 0)
 	{
-		UE_LOG(LogEditorDomain, Error, TEXT("Invalid negative Pos %" INT64_FMT " (file = %s)"), Pos,
+		UE_LOGF(LogEditorDomain, Error, "Invalid negative Pos %" INT64_FMT " (file = %ls)", Pos,
 			*PackagePath.GetDebugName());
 		return false;
 	}

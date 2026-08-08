@@ -74,7 +74,7 @@ void FGenericPlatformDLC::EndInitializeInternal()
 		ExecuteOnGameThread(UE_SOURCE_LOCATION, MoveTemp(InitCallback));
 	}
 
-	UE_LOG(LogPlatformDLC, Log, TEXT("Initialization complete"));
+	UE_LOGF(LogPlatformDLC, Log, "Initialization complete");
 }
 
 

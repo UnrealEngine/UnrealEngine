@@ -241,7 +241,7 @@ void UUIFrameworkWidget::LocalCreateUMGWidget(IUIFrameworkWidgetTreeOwner* InOwn
 		}
 		else
 		{ 
-			UE_LOG(LogUIFramework, VeryVerbose, TEXT("No UMG Widget object was created for widget ID  '%" INT64_FMT "'."), Id.GetKey());
+			UE_LOGF(LogUIFramework, VeryVerbose, "No UMG Widget object was created for widget ID  '%" INT64_FMT "'.", Id.GetKey());
 		}
 
 	}

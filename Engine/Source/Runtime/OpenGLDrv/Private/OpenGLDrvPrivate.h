@@ -36,7 +36,7 @@
 			glGetIntegerv(IntEnum, &Dest); \
 			GDisableOpenGLDebugOutput = false; \
 			\
-			UE_LOG(LogRHI, Log, TEXT("  ") ## TEXT(#IntEnum) ## TEXT(": %d"), Dest); \
+			UE_LOGF(LogRHI, Log, "  " ## #IntEnum ## ": %d", Dest); \
 		} \
 		while (0)
 #else
@@ -48,7 +48,7 @@
 			GDisableOpenGLDebugOutput = true; \
 			glGetIntegerv(IntEnum, &Dest); \
 			GDisableOpenGLDebugOutput = false; \
-			UE_LOG(LogRHI, Log, TEXT("  " #IntEnum ": %d"), Dest); \
+			UE_LOGF(LogRHI, Log, "  " #IntEnum ": %d", Dest); \
 		} \
 		while (0)
 #endif

@@ -674,8 +674,8 @@ FRHITransientTexture* FRHITransientResourceHeapAllocator::CreateTextureInternal(
 
 	if (!Texture)
 	{
-		UE_LOG(LogRHICore, Fatal,
-			TEXT("Transient allocator failed to allocate Texture %s. Extent: (%u, %u), Depth: %u, ArraySize: %u, NumMips: %u. Allocation Size: %" UINT64_FMT ", Allocation Alignment %u."),
+		UE_LOGF(LogRHICore, Fatal,
+			"Transient allocator failed to allocate Texture %ls. Extent: (%u, %u), Depth: %u, ArraySize: %u, NumMips: %u. Allocation Size: %" UINT64_FMT ", Allocation Alignment %u.",
 			DebugName, CreateInfo.Extent.X, CreateInfo.Extent.Y, CreateInfo.Depth, CreateInfo.ArraySize, CreateInfo.NumMips, TextureSize, TextureAlignment);
 	}
 

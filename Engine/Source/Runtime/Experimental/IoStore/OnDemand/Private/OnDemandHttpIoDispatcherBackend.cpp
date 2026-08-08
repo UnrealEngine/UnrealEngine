@@ -461,7 +461,7 @@ void FHttpIoDispatcherBackend::LogRequest(FResolvedRequest& ResolvedRequest, FIo
 	const FIoOffsetAndLength& ChunkRange	= ResolvedRequest.ChunkRange;
 	const uint64 ChunkSize					= ChunkInfo.ChunkEntry().GetDiskSize();
 
-	UE_LOG(LogIas, VeryVerbose, TEXT("%s: %5" UINT64_FMT "ms %5" UINT64_FMT "KiB[%8" UINT64_FMT "] % s: % s | Range: %" UINT64_FMT "-%" UINT64_FMT "/%" UINT64_FMT " (%.2f%%) | Prio: %s"),
+	UE_LOGF(LogIas, VeryVerbose, "%ls: %5" UINT64_FMT "ms %5" UINT64_FMT "KiB[%8" UINT64_FMT "] % ls: % ls | Range: %" UINT64_FMT "-%" UINT64_FMT "/%" UINT64_FMT " (%.2f%%) | Prio: %ls",
 		Prefix,
 		DurationMs,
 		UncompressedSize >> 10,

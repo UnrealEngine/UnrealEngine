@@ -700,7 +700,7 @@ bool FVirtualizationManager::PushData(TArrayView<FPushRequest> Requests, EStorag
 
 		if ((int64)Request.GetPayloadSize() < MinPayloadLength)
 		{
-			UE_LOG(	LogVirtualization, Verbose, TEXT("Pushing payload (id: %s) with context ('%s') was prevented as it is smaller (%" UINT64_FMT ") than the MinPayloadLength (%" INT64_FMT ")"),
+			UE_LOGF(	LogVirtualization, Verbose, "Pushing payload (id: %ls) with context ('%ls') was prevented as it is smaller (%" UINT64_FMT ") than the MinPayloadLength (%" INT64_FMT ")",
 					*LexToString(Request.GetIdentifier()),
 					*Request.GetContext(),
 					Request.GetPayloadSize(),
@@ -1109,7 +1109,7 @@ void FVirtualizationManager::ApplySettingsFromConfigFiles(const FConfigFile& Con
 			ConfigFile.GetInt64(ConfigSection, TEXT("MinPayloadLength"), MinPayloadLength);
 		}
 
-		UE_LOG(LogVirtualization, Display, TEXT("\tMinPayloadLength : %" INT64_FMT), MinPayloadLength);
+		UE_LOGF(LogVirtualization, Display, "\tMinPayloadLength : %" INT64_FMT, MinPayloadLength);
 	}
 
 	{

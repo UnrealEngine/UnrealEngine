@@ -32,7 +32,7 @@ bool UE::AIE::FBakeTimeRange::UpdateIfNeeded(const TRange<FFrameNumber>& InRange
 		//an open bound has no value that we can read
 		if (InRange.HasLowerBound() == false || InRange.HasUpperBound() == false)
 		{
-			UE_LOG(LogMovieScene, Warning, TEXT("Sequencer Baker: the sequence range is unbounded, nothing will be baked."));
+			UE_LOGF(LogMovieScene, Warning, "Sequencer Baker: the sequence range is unbounded, nothing will be baked.");
 			StartFrame = FFrameNumber(0);
 			EndFrame = FFrameNumber(0);
 			NumFrames = 0;
@@ -45,7 +45,7 @@ bool UE::AIE::FBakeTimeRange::UpdateIfNeeded(const TRange<FFrameNumber>& InRange
 		//hit some sort of overflow
 		if(NumFrames < 0)
 		{
-			UE_LOG(LogMovieScene, Warning, TEXT("Sequencer Baker: frame %d to frame %d at %s is not a range that can be baked, nothing will be baked."),
+			UE_LOGF(LogMovieScene, Warning, "Sequencer Baker: frame %d to frame %d at %ls is not a range that can be baked, nothing will be baked.",
 				StartFrame.Value, EndFrame.Value, *InDisplayRate.ToPrettyText().ToString());
 			EndFrame = StartFrame;
 			NumFrames = 0;

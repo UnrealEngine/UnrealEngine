@@ -694,7 +694,7 @@ FPlatformMemory::FSharedMemoryRegion* FWindowsPlatformMemory::MapNamedSharedMemo
 	if (Ptr == NULL)
 	{
 		DWORD ErrNo = GetLastError();
-		UE_LOG(LogHAL, Warning, TEXT("MapViewOfFile(mapping=0x%" UPTRINT_x_FMT ", access=0x%x, OffsetHigh=0, OffsetLow=0, NumBytes=%" SIZE_T_FMT ") failed with GetLastError() = %d"), 
+		UE_LOGF(LogHAL, Warning, "MapViewOfFile(mapping=0x%" UPTRINT_x_FMT ", access=0x%x, OffsetHigh=0, OffsetLow=0, NumBytes=%" SIZE_T_FMT ") failed with GetLastError() = %d", 
 			Mapping, OpenMappingAccess, Size,
 			ErrNo
 			);
@@ -730,7 +730,7 @@ bool FWindowsPlatformMemory::UnmapNamedSharedMemoryRegion(FSharedMemoryRegion * 
 			bAllSucceeded = false;
 
 			int ErrNo = GetLastError();
-			UE_LOG(LogHAL, Warning, TEXT("CloseHandle(handle=0x%" UPTRINT_x_FMT ") failed with GetLastError() = %d"), 
+			UE_LOGF(LogHAL, Warning, "CloseHandle(handle=0x%" UPTRINT_x_FMT ") failed with GetLastError() = %d", 
 				WindowsRegion->GetMapping(),
 				ErrNo
 				);

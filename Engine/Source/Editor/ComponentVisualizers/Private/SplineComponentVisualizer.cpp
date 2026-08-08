@@ -1658,7 +1658,7 @@ bool FSplineComponentVisualizer::HandleInputDelta(FEditorViewportClient* Viewpor
 		else if (bHasLastKey != bHasSelectedKeys)
 		{
 			// One half of the selection is set, the other isn't. Reconcile -- TransformSelectedKeys would assert.
-			UE_LOG(LogSplineComponentVisualizer, Log, TEXT("Stale selection drift at TransformSelectedKeys gate -- clearing"));
+			UE_LOGF(LogSplineComponentVisualizer, Log, "Stale selection drift at TransformSelectedKeys gate -- clearing");
 			ChangeSelectionState(INDEX_NONE, false);
 		}
 	}

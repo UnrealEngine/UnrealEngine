@@ -362,7 +362,7 @@ void GenericApplication::AddExternalInputDevice(TSharedPtr<IInputDevice> InputDe
 			NumRegisteredDevices = ExternalInputDevices.Num();
 		}
 
-		UE_LOG(LogGenericApplication, Log, TEXT("Registered external input device (%d external input device(s) now registered)."), NumRegisteredDevices);
+		UE_LOGF(LogGenericApplication, Log, "Registered external input device (%d external input device(s) now registered).", NumRegisteredDevices);
 	}
 }
 
@@ -417,7 +417,7 @@ void GenericApplication::InitializeInputProcessing()
 	// SetPlatformApplication (while the thread is suspended), so the thread is never "running" yet.
 	InputMessageHandlerProxy = MakeShared<FMultiThreadedInputMessageHandler>(RealHandler);
 
-	UE_LOG(LogGenericApplication, Log, TEXT("Input pipeline initialized (game-thread consumer registered; proxy created idle)."));
+	UE_LOGF(LogGenericApplication, Log, "Input pipeline initialized (game-thread consumer registered; proxy created idle).");
 }
 
 void GenericApplication::SetInputProxyEnabled(bool bEnabled)
@@ -477,7 +477,7 @@ void GenericApplication::ShutdownInputProcessing()
 		PlatformInputEventConsumer.Reset();
 	}
 
-	UE_LOG(LogGenericApplication, Log, TEXT("Multi-threaded input pipeline shut down (proxy removed, real handler restored)."));
+	UE_LOGF(LogGenericApplication, Log, "Multi-threaded input pipeline shut down (proxy removed, real handler restored).");
 }
 
 void GenericApplication::ProcessPlatformInputEvents()

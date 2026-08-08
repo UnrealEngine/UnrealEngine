@@ -65,14 +65,14 @@ bool DecodePNGToBGRA(TArrayView<const uint8> Encoded, FFrameBuffer& OutBuffer, c
 	TSharedPtr<IImageWrapper> Wrapper = ImageWrapperModule.CreateImageWrapper(EImageFormat::PNG);
 	if (!Wrapper.IsValid() || !Wrapper->SetCompressed(Encoded.GetData(), Encoded.Num()))
 	{
-		UE_LOG(LogSemanticSearchCapture, Warning, TEXT("SequenceToVideo: failed to decode PNG (%s)"), DebugLabel);
+		UE_LOGF(LogSemanticSearchCapture, Warning, "SequenceToVideo: failed to decode PNG (%ls)", DebugLabel);
 		return false;
 	}
 
 	TArray<uint8> Raw;
 	if (!Wrapper->GetRaw(ERGBFormat::BGRA, 8, Raw))
 	{
-		UE_LOG(LogSemanticSearchCapture, Warning, TEXT("SequenceToVideo: GetRaw BGRA failed (%s)"), DebugLabel);
+		UE_LOGF(LogSemanticSearchCapture, Warning, "SequenceToVideo: GetRaw BGRA failed (%ls)", DebugLabel);
 		return false;
 	}
 
@@ -87,7 +87,7 @@ bool LoadPNGToBGRA(const FString& Path, FFrameBuffer& OutBuffer)
 	TArray<uint8> Encoded;
 	if (!FFileHelper::LoadFileToArray(Encoded, *Path))
 	{
-		UE_LOG(LogSemanticSearchCapture, Warning, TEXT("SequenceToVideo: failed to read %s"), *Path);
+		UE_LOGF(LogSemanticSearchCapture, Warning, "SequenceToVideo: failed to read %ls", *Path);
 		return false;
 	}
 	return DecodePNGToBGRA(Encoded, OutBuffer, *Path);
@@ -110,8 +110,8 @@ public:
 		constexpr int32 DefaultFPS = 30;
 		if (InFPS <= 0)
 		{
-			UE_LOG(LogSemanticSearchCapture, Warning,
-				TEXT("FMP4Writer::Initialize: invalid FPS %d, clamping to %d."),
+			UE_LOGF(LogSemanticSearchCapture, Warning,
+				"FMP4Writer::Initialize: invalid FPS %d, clamping to %d.",
 				InFPS, DefaultFPS);
 			InFPS = DefaultFPS;
 		}
@@ -125,8 +125,8 @@ public:
 		constexpr int32 MaxDim = 16384; // generous upper bound; well past 8K
 		if (InWidth <= 0 || InHeight <= 0 || InWidth > MaxDim || InHeight > MaxDim)
 		{
-			UE_LOG(LogSemanticSearchCapture, Error,
-				TEXT("FMP4Writer::Initialize: invalid dimensions %dx%d (must be 1..%d)."),
+			UE_LOGF(LogSemanticSearchCapture, Error,
+				"FMP4Writer::Initialize: invalid dimensions %dx%d (must be 1..%d).",
 				InWidth, InHeight, MaxDim);
 			return false;
 		}
@@ -188,7 +188,7 @@ public:
 		if (!SinkWriter) return false;
 		if ((uint32)BGRA.Num() != FrameBytes)
 		{
-			UE_LOG(LogSemanticSearchCapture, Warning, TEXT("SequenceToVideo: frame byte size mismatch (got %d, expected %u)"), BGRA.Num(), FrameBytes);
+			UE_LOGF(LogSemanticSearchCapture, Warning, "SequenceToVideo: frame byte size mismatch (got %d, expected %u)", BGRA.Num(), FrameBytes);
 			return false;
 		}
 
@@ -256,7 +256,7 @@ public:
 private:
 	static void LogHR(const TCHAR* Label, HRESULT HR)
 	{
-		UE_LOG(LogSemanticSearchCapture, Warning, TEXT("SequenceToVideo: %s failed (HRESULT 0x%08X)"), Label, (uint32)HR);
+		UE_LOGF(LogSemanticSearchCapture, Warning, "SequenceToVideo: %ls failed (HRESULT 0x%08X)", Label, (uint32)HR);
 	}
 
 	IMFSinkWriter* SinkWriter = nullptr;
@@ -275,13 +275,13 @@ private:
 bool EncodeImageSequenceToMP4(const FString& InDir, const FString& OutPath, int32 FPS)
 {
 #if !PLATFORM_WINDOWS
-	UE_LOG(LogSemanticSearchCapture, Error, TEXT("SequenceToVideo: only implemented on Windows"));
+	UE_LOGF(LogSemanticSearchCapture, Error, "SequenceToVideo: only implemented on Windows");
 	return false;
 #else
 	const TArray<FString> Files = CollectNumberedPNGs(InDir);
 	if (Files.IsEmpty())
 	{
-		UE_LOG(LogSemanticSearchCapture, Warning, TEXT("SequenceToVideo: no image_*.png found in %s"), *InDir);
+		UE_LOGF(LogSemanticSearchCapture, Warning, "SequenceToVideo: no image_*.png found in %ls", *InDir);
 		return false;
 	}
 
@@ -313,7 +313,7 @@ bool EncodeImageSequenceToMP4(const FString& InDir, const FString& OutPath, int3
 		}
 		if (Frame.Width != First.Width || Frame.Height != First.Height)
 		{
-			UE_LOG(LogSemanticSearchCapture, Warning, TEXT("SequenceToVideo: frame %d size %dx%d differs from first %dx%d"),
+			UE_LOGF(LogSemanticSearchCapture, Warning, "SequenceToVideo: frame %d size %dx%d differs from first %dx%d",
 				i, Frame.Width, Frame.Height, First.Width, First.Height);
 			Writer.Finalize();
 			return false;
@@ -328,7 +328,7 @@ bool EncodeImageSequenceToMP4(const FString& InDir, const FString& OutPath, int3
 	const bool bOK = Writer.Finalize();
 	if (bOK)
 	{
-		UE_LOG(LogSemanticSearchCapture, Display, TEXT("SequenceToVideo: wrote %d frames at %d fps -> %s"),
+		UE_LOGF(LogSemanticSearchCapture, Display, "SequenceToVideo: wrote %d frames at %d fps -> %ls",
 			Files.Num(), FPS, *OutPath);
 	}
 	return bOK;
@@ -338,12 +338,12 @@ bool EncodeImageSequenceToMP4(const FString& InDir, const FString& OutPath, int3
 bool EncodeCaptureResultsToMP4(TConstArrayView<FCaptureResult> Results, const FString& OutPath, int32 FPS)
 {
 #if !PLATFORM_WINDOWS
-	UE_LOG(LogSemanticSearchCapture, Error, TEXT("SequenceToVideo: only implemented on Windows"));
+	UE_LOGF(LogSemanticSearchCapture, Error, "SequenceToVideo: only implemented on Windows");
 	return false;
 #else
 	if (Results.IsEmpty())
 	{
-		UE_LOG(LogSemanticSearchCapture, Warning, TEXT("SequenceToVideo: empty results, nothing to encode"));
+		UE_LOGF(LogSemanticSearchCapture, Warning, "SequenceToVideo: empty results, nothing to encode");
 		return false;
 	}
 
@@ -376,7 +376,7 @@ bool EncodeCaptureResultsToMP4(TConstArrayView<FCaptureResult> Results, const FS
 		}
 		if (Frame.Width != First.Width || Frame.Height != First.Height)
 		{
-			UE_LOG(LogSemanticSearchCapture, Warning, TEXT("SequenceToVideo: frame %d size %dx%d differs from first %dx%d"),
+			UE_LOGF(LogSemanticSearchCapture, Warning, "SequenceToVideo: frame %d size %dx%d differs from first %dx%d",
 				i, Frame.Width, Frame.Height, First.Width, First.Height);
 			Writer.Finalize();
 			return false;
@@ -391,7 +391,7 @@ bool EncodeCaptureResultsToMP4(TConstArrayView<FCaptureResult> Results, const FS
 	const bool bOK = Writer.Finalize();
 	if (bOK)
 	{
-		UE_LOG(LogSemanticSearchCapture, Display, TEXT("SequenceToVideo: encoded %d frames at %d fps -> %s"),
+		UE_LOGF(LogSemanticSearchCapture, Display, "SequenceToVideo: encoded %d frames at %d fps -> %ls",
 			Results.Num(), FPS, *OutPath);
 	}
 	return bOK;
@@ -411,13 +411,13 @@ static FAutoConsoleCommand GSequenceToVideoCmd(
 		{
 			if (Args.IsEmpty())
 			{
-				UE_LOG(LogSemanticSearchCapture, Warning, TEXT("SequenceToVideo: missing <inDir> argument"));
+				UE_LOGF(LogSemanticSearchCapture, Warning, "SequenceToVideo: missing <inDir> argument");
 				return;
 			}
 			const FString InDir   = Args[0];
 			const FString OutPath = Args.IsValidIndex(1) ? Args[1] : (InDir / TEXT("sequence.mp4"));
 			const int32   FPS     = Args.IsValidIndex(2) ? FMath::Max(1, FCString::Atoi(*Args[2])) : 30;
 
-			UE_LOG(LogSemanticSearchCapture, Display, TEXT("SequenceToVideo: encoding %s -> %s @ %d fps"), *InDir, *OutPath, FPS);
+			UE_LOGF(LogSemanticSearchCapture, Display, "SequenceToVideo: encoding %ls -> %ls @ %d fps", *InDir, *OutPath, FPS);
 			EncodeImageSequenceToMP4(InDir, OutPath, FPS);
 		}));

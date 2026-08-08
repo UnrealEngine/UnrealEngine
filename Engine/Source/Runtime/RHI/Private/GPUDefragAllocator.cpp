@@ -191,7 +191,7 @@ void* FGPUDefragAllocator::Allocate(int64 AllocationSize, int32 Alignment, TStat
 		{
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 			DumpAllocs();
-			UE_LOG(LogRHI, Fatal, TEXT("Ran out of memory for allocation in best-fit allocator of size %" INT64_FMT " KByte"), AllocationSize / 1024);
+			UE_LOGF(LogRHI, Fatal, "Ran out of memory for allocation in best-fit allocator of size %" INT64_FMT " KByte", AllocationSize / 1024);
 #endif
 		}
 		return nullptr;

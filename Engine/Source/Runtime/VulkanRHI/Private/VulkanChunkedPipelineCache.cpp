@@ -350,7 +350,7 @@ public:
 		}
 		else
 		{
-			UE_LOG(LogVulkanRHI, Log, TEXT("FVulkanChunkedPipelineCacheManager: deleted oversized cache (%" INT64_FMT ", %d)"), Stats.FileSize , (UE::Vulkan::GMaxTotalCacheSizeMb * 1024 * 1024));
+			UE_LOGF(LogVulkanRHI, Log, "FVulkanChunkedPipelineCacheManager: deleted oversized cache (%" INT64_FMT ", %d)", Stats.FileSize , (UE::Vulkan::GMaxTotalCacheSizeMb * 1024 * 1024));
 		}
 
 		// prepare the output handle.

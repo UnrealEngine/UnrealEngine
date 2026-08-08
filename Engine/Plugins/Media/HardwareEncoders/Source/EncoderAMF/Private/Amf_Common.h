@@ -39,7 +39,7 @@ namespace amf {
 	AMF_RESULT Res = AMF_call;\
 	if (!(Res== AMF_OK || Res==AMF_ALREADY_INITIALIZED))\
 	{\
-		UE_LOG(LogEncoderAMF, Error, TEXT("`" #AMF_call "` failed with error code: %d"), Res);\
+		UE_LOGF(LogEncoderAMF, Error, "`" #AMF_call "` failed with error code: %d", Res);\
 		return;\
 	}\
 }

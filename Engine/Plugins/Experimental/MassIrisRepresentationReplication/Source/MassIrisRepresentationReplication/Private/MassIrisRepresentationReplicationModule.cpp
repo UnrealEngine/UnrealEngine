@@ -217,11 +217,11 @@ private:
 		FMassNetworkIDFragment* NetIDFrag = EM.GetFragmentDataPtr<FMassNetworkIDFragment>(Proxy->ClientEntityHandle);
 		if (!NetIDFrag)
 		{
-			UE_LOG(LogMassIrisReplication, Warning
-				, TEXT("[ActorRepModule] OnClientProxyAttached: Client entity %d has no "
+			UE_LOGF(LogMassIrisReplication, Warning
+				, "[ActorRepModule] OnClientProxyAttached: Client entity %d has no "
 					 "FMassNetworkIDFragment (template lacks UMassNetActorReplicationTrait?). "
 					 "Skipping MassIrisReplication NetID registration for NetID=%u - actor binding via "
-					 "UMassAgentComponent::OnRep_NetID will not resolve.")
+					 "UMassAgentComponent::OnRep_NetID will not resolve."
 				, Proxy->ClientEntityHandle.Index, Proxy->EntityNetID.GetValue());
 			return;
 		}
@@ -233,9 +233,9 @@ private:
 		// NotifyEntityBound through the neutral UMassNetworkSubsystem coordinator.
 		ClientSub->BindEntityToNetID(Proxy->EntityNetID, Proxy->ClientEntityHandle);
 
-		UE_LOG(LogMassIrisReplication, Log
-			, TEXT("[ActorRepModule] OnClientProxyAttached: Bound client entity %d via MassIrisReplication client "
-				 "subsystem NetID=%u BindingGen=%d")
+		UE_LOGF(LogMassIrisReplication, Log
+			, "[ActorRepModule] OnClientProxyAttached: Bound client entity %d via MassIrisReplication client "
+				 "subsystem NetID=%u BindingGen=%d"
 			, Proxy->ClientEntityHandle.Index
 			, Proxy->EntityNetID.GetValue()
 			, Proxy->BindingGeneration);
@@ -258,8 +258,8 @@ private:
 		// Pass the proxy's ClientEntityHandle so UnbindNetID can gate against a delayed detach
 		// for an earlier proxy clobbering a re-bind to a fresh entity with the same NetID.
 		ClientSub->UnbindNetID(Proxy->EntityNetID, Proxy->ClientEntityHandle);
-		UE_LOG(LogMassIrisReplication, Log
-			, TEXT("[ActorRepModule] OnClientProxyDetached: Unbound NetID=%u BindingGen=%d")
+		UE_LOGF(LogMassIrisReplication, Log
+			, "[ActorRepModule] OnClientProxyDetached: Unbound NetID=%u BindingGen=%d"
 			, Proxy->EntityNetID.GetValue(), Proxy->BindingGeneration);
 	}
 

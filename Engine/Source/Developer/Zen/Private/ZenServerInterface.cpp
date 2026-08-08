@@ -2455,7 +2455,7 @@ GetLocalServiceInstallPath()
 		ZenEnvPath = Dir / (TEXT("zenserver") + Ext);
 
 		static bool bOnce = [&] {
-			UE_LOG(LogZenServiceInstance, Display, TEXT("Using server path from UE_ZEN_BINARY_PATH: '%s'"), *ZenEnvPath);
+			UE_LOGF(LogZenServiceInstance, Display, "Using server path from UE_ZEN_BINARY_PATH: '%ls'", *ZenEnvPath);
 			return true;
 		}();
 
@@ -2481,7 +2481,7 @@ GetLocalInstallUtilityPath()
 	{
 		// The convention is that UE_ZEN_BINARY_PATH points at the zen CLI executable
 		static bool bOnce = [&] {
-			UE_LOG(LogZenServiceInstance, Display, TEXT("Using utility path from UE_ZEN_BINARY_PATH: '%s'"), *ZenEnvPath);
+			UE_LOGF(LogZenServiceInstance, Display, "Using utility path from UE_ZEN_BINARY_PATH: '%ls'", *ZenEnvPath);
 			return true;
 		}();
 

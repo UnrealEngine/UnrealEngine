@@ -537,9 +537,9 @@ bool ULensFile::EvaluateDistortionForSTMaps(float InFocus, float InZoom, FVector
 	
 	if (((LensInfo.SensorDimensions.X + UE_DOUBLE_KINDA_SMALL_NUMBER) < InFilmback.X) || ((LensInfo.SensorDimensions.Y + UE_DOUBLE_KINDA_SMALL_NUMBER) < InFilmback.Y))
 	{
-		UE_LOG(LogCameraCalibrationCore, Verbose
-			, TEXT("Can't evaluate LensFile '%s' - The filmback used to generate the calibrated ST Maps is smaller than" \
-				"the filmback of the camera that distortion is being applied to. There is not enough distortion information available in the ST Maps.")
+		UE_LOGF(LogCameraCalibrationCore, Verbose
+			, "Can't evaluate LensFile '%ls' - The filmback used to generate the calibrated ST Maps is smaller than" \
+				"the filmback of the camera that distortion is being applied to. There is not enough distortion information available in the ST Maps."
 			, *GetName());
 		SetupNoDistortionOutput(InLensHandler);
 		return false;

@@ -2212,7 +2212,7 @@ namespace UE_DATASMITHWIRETRANSLATOR_NAMESPACE
 			{
 				static const bool bIsDisplay = []() -> bool
 					{
-						UE_LOG(LogWireInterface, Warning, TEXT(WRONG_VERSION_TEXT));
+						UE_LOGF(LogWireInterface, Warning, WRONG_VERSION_TEXT);
 						return true;
 					}();
 				return;

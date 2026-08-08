@@ -111,8 +111,8 @@ bool FPVCarveElement::ExecuteInternal(FPCGContext* InContext) const
 
 			if (InvalidBranchIndex != INDEX_NONE)
 			{
-				UE_LOG(LogProceduralVegetation, Error,
-					TEXT("Carve hit a branch with a mismatched source bud number (see ensure above). %s | CarveBasis=%d | upstream nodes: %s"),
+				UE_LOGF(LogProceduralVegetation, Error,
+					"Carve hit a branch with a mismatched source bud number (see ensure above). %ls | CarveBasis=%d | upstream nodes: %ls",
 					*DescribeCarveBranch(SourceCollection, InvalidBranchIndex), static_cast<int32>(CarveBasis),
 					*PV::Diagnostic::GetUpstreamNodeChain(InContext->Node));
 			}

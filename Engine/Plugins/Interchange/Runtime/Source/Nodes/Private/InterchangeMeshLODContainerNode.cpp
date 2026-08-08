@@ -253,7 +253,7 @@ void UInterchangeMeshLODContainerNode::SetSkeletonDependencyUidFromContent(const
 				{
 					bFoundMisMatch = true;
 
-					UE_LOG(LogInterchangeMeshLODContainerNode, Warning, TEXT("Miss-Matching SkeletonDependencies in MeshLODContainerNode[%s]."), *MeshLODContainerDisplayLabel);
+					UE_LOGF(LogInterchangeMeshLODContainerNode, Warning, "Miss-Matching SkeletonDependencies in MeshLODContainerNode[%ls].", *MeshLODContainerDisplayLabel);
 
 					break;
 				}
@@ -270,7 +270,7 @@ void UInterchangeMeshLODContainerNode::SetSkeletonDependencyUidFromContent(const
 					{
 						bFoundMisMatch = true;
 
-						UE_LOG(LogInterchangeMeshLODContainerNode, Warning, TEXT("Miss-Matching SkeletonDependencies in MeshLODContainerNode[%s]."), *MeshLODContainerDisplayLabel);
+						UE_LOGF(LogInterchangeMeshLODContainerNode, Warning, "Miss-Matching SkeletonDependencies in MeshLODContainerNode[%ls].", *MeshLODContainerDisplayLabel);
 						break;
 					}
 				}

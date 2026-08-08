@@ -11,7 +11,7 @@
 TScriptInterface<IMusicSource> FMusicSourceSettings::CreateSource(UObject* Outer) const
 {
 	checkNoEntry(); // Base class — subclasses must override. Stripped in shipping.
-	UE_LOG(LogTemp, Warning, TEXT("FMusicSourceSettings::CreateSource called on base type. Use a concrete settings subclass."));
+	UE_LOGF(LogTemp, Warning, "FMusicSourceSettings::CreateSource called on base type. Use a concrete settings subclass.");
 	return {};
 }
 

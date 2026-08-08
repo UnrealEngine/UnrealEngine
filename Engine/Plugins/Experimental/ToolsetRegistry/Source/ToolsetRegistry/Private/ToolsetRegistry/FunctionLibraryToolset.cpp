@@ -147,8 +147,8 @@ namespace UE::ToolsetRegistry
 			UFunction* Function = Toolset->FindFunctionByName(Pair.Key);
 			if (!Function)
 			{
-				UE_LOG(LogToolsetRegistry, Warning,
-					TEXT("Baked manifest references UFunction '%ls' on toolset '%ls' but the class does not have it. Skipping."),
+				UE_LOGF(LogToolsetRegistry, Warning,
+					"Baked manifest references UFunction '%ls' on toolset '%ls' but the class does not have it. Skipping.",
 					*Pair.Key.ToString(), *ToolsetName);
 				continue;
 			}

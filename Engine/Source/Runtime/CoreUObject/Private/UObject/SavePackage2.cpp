@@ -2406,7 +2406,7 @@ ESavePackageResult SetSummaryTotalHeaderSize(FSaveContext& SaveContext, int64 To
 	}
 	else
 	{
-		UE_LOG(LogSavePackage, Error, TEXT("Package header for '%s' is too large (%" UINT64_FMT " bytes), some package file summary offsets will be truncated when stored as a int32"),
+		UE_LOGF(LogSavePackage, Error, "Package header for '%ls' is too large (%" UINT64_FMT " bytes), some package file summary offsets will be truncated when stored as a int32",
 			*SaveContext.GetPackage()->GetName(), TotalHeaderSize);
 
 		return ESavePackageResult::Error;
@@ -3335,8 +3335,8 @@ static bool TryCalculateSavedHashAndWriteItBackToMemoryWriter(FLargeMemoryWriter
 	if (SavedHashOffset < 0
 		|| SavedHashOffset + static_cast<int64>(sizeof(FIoHash)) > Writer->TotalSize())
 	{
-		UE_LOG(LogSavePackage, Error,
-			TEXT("Error writing PackageSaveHash for '%.*s': GetSavedHashRelativeOffset out of range: %" INT64_FMT " not in (0, %" INT64_FMT ")."),
+		UE_LOGF(LogSavePackage, Error,
+			"Error writing PackageSaveHash for '%.*ls': GetSavedHashRelativeOffset out of range: %" INT64_FMT " not in (0, %" INT64_FMT ").",
 			PackageDebugName.Len(), PackageDebugName.GetData(), SavedHashOffset, Writer->TotalSize());
 		return false;
 	}
@@ -3383,8 +3383,8 @@ static bool TryCalculateSavedHashAndWriteItBackToFile(const FString& Filename,
 	if (SavedHashOffset < 0
 		|| SavedHashOffset + static_cast<int64>(sizeof(FIoHash)) > ReopenedFile->TotalSize())
 	{
-		UE_LOG(LogSavePackage, Error,
-			TEXT("Error writing PackageSaveHash for '%.*s': GetSavedHashRelativeOffset out of range: %" INT64_FMT " not in (0, %" INT64_FMT ")."),
+		UE_LOGF(LogSavePackage, Error,
+			"Error writing PackageSaveHash for '%.*ls': GetSavedHashRelativeOffset out of range: %" INT64_FMT " not in (0, %" INT64_FMT ").",
 			PackageDebugName.Len(), PackageDebugName.GetData(), SavedHashOffset, ReopenedFile->TotalSize());
 		return false;
 	}

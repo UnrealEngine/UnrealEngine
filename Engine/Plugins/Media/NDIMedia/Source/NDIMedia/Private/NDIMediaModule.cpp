@@ -118,7 +118,7 @@ void FNDIMediaModule::StartupModule()
 
 	if (!LoadModuleDependencies())
 	{
-		UE_LOG(LogNDIMedia, Error, TEXT("Unable to load \"" NDILIB_LIBRARY_NAME "\" from the specified location(s)."));
+		UE_LOGF(LogNDIMedia, Error, "Unable to load \"" NDILIB_LIBRARY_NAME "\" from the specified location(s).");
 		return;
 	}
 

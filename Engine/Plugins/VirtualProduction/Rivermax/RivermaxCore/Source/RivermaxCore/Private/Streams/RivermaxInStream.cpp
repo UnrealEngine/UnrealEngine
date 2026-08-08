@@ -34,7 +34,7 @@ namespace UE::RivermaxCore::Private
 		IRivermaxCoreModule& RivermaxModule = FModuleManager::LoadModuleChecked<IRivermaxCoreModule>(TEXT("RivermaxCore"));
 		if (RivermaxModule.GetRivermaxManager()->ValidateLibraryIsLoaded() == false)
 		{
-			UE_LOG(LogRivermax, Warning, TEXT("Can't create Rivermax Input Stream. Library isn't initialized."));
+			UE_LOGF(LogRivermax, Warning, "Can't create Rivermax Input Stream. Library isn't initialized.");
 			return false;
 		}
 
@@ -77,7 +77,7 @@ namespace UE::RivermaxCore::Private
 			}
 			else
 			{
-				UE_LOG(LogRivermax, Warning, TEXT("%s"), *ErrorMessage);
+				UE_LOGF(LogRivermax, Warning, "%ls", *ErrorMessage);
 				DeallocateBuffers();
 			}
 
@@ -107,7 +107,7 @@ namespace UE::RivermaxCore::Private
 			RivermaxThread->Kill(true);
 			delete RivermaxThread;
 			RivermaxThread = nullptr;
-			UE_LOG(LogRivermax, Log, TEXT("Rivermax Input stream has shutdown"));
+			UE_LOGF(LogRivermax, Log, "Rivermax Input stream has shutdown");
 		}
 
 		OnPostThreadStop();
@@ -133,11 +133,11 @@ namespace UE::RivermaxCore::Private
 			++ConsecutiveChunkFailures;
 			if (ConsecutiveChunkFailures == 1)
 			{
-				UE_LOG(LogRivermax, Warning, TEXT("Input stream failed to get next chunk. Status: %d"), Status);
+				UE_LOGF(LogRivermax, Warning, "Input stream failed to get next chunk. Status: %d", Status);
 			}
 			else if (ConsecutiveChunkFailures >= MaxConsecutiveChunkFailures)
 			{
-				UE_LOG(LogRivermax, Error, TEXT("Input stream has failed to get next chunk for %u consecutive attempts (Status: %d). Stopping."), ConsecutiveChunkFailures, Status);
+				UE_LOGF(LogRivermax, Error, "Input stream has failed to get next chunk for %u consecutive attempts (Status: %d). Stopping.", ConsecutiveChunkFailures, Status);
 				bIsActive = false;
 				Listener->OnStreamError();
 				return;
@@ -166,13 +166,13 @@ namespace UE::RivermaxCore::Private
 			rmx_status Status = CachedAPI->rmx_input_detach_flow(StreamId, &FlowAttribute);
 			if (Status != RMX_OK)
 			{
-				UE_LOG(LogRivermax, Warning, TEXT("Failed to detach flow from input stream %d. Status: %d"), StreamId, Status);
+				UE_LOGF(LogRivermax, Warning, "Failed to detach flow from input stream %d. Status: %d", StreamId, Status);
 			}
 
 			Status = CachedAPI->rmx_input_destroy_stream(StreamId);
 			if (Status != RMX_OK)
 			{
-				UE_LOG(LogRivermax, Warning, TEXT("Failed to destroy input stream %d. Status: %d"), StreamId, Status);
+				UE_LOGF(LogRivermax, Warning, "Failed to destroy input stream %d. Status: %d", StreamId, Status);
 			}
 		}
 
@@ -240,7 +240,7 @@ namespace UE::RivermaxCore::Private
 			const rmx_status DestroyStatus = CachedAPI->rmx_input_destroy_stream(StreamId);
 			if (DestroyStatus != RMX_OK)
 			{
-				UE_LOG(LogRivermax, Warning, TEXT("Failed to destroy input stream %d after completion moderation failure. Status: %d"), StreamId, DestroyStatus);
+				UE_LOGF(LogRivermax, Warning, "Failed to destroy input stream %d after completion moderation failure. Status: %d", StreamId, DestroyStatus);
 			}
 			return false;
 		}
@@ -266,7 +266,7 @@ namespace UE::RivermaxCore::Private
 			const rmx_status DestroyStatus = CachedAPI->rmx_input_destroy_stream(StreamId);
 			if (DestroyStatus != RMX_OK)
 			{
-				UE_LOG(LogRivermax, Warning, TEXT("Failed to destroy input stream %d after flow attach failure. Status: %d"), StreamId, DestroyStatus);
+				UE_LOGF(LogRivermax, Warning, "Failed to destroy input stream %d after flow attach failure. Status: %d", StreamId, DestroyStatus);
 			}
 			return false;
 		}

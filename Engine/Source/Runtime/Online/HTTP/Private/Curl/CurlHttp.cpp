@@ -745,7 +745,7 @@ size_t FCurlHttpRequest::DebugCallback(CURL * Handle, curl_infotype DebugInfoTyp
 			break;
 
 		case CURLINFO_HEADER_IN:
-			UE_LOG(LogHttp, VeryVerbose, TEXT("%p: Received header (%" SIZE_T_FMT " bytes)"), this, DebugInfoSize);
+			UE_LOGF(LogHttp, VeryVerbose, "%p: Received header (%" SIZE_T_FMT " bytes)", this, DebugInfoSize);
 			break;
 
 		case CURLINFO_HEADER_OUT:
@@ -800,23 +800,23 @@ size_t FCurlHttpRequest::DebugCallback(CURL * Handle, curl_infotype DebugInfoTyp
 			break;
 
 		case CURLINFO_DATA_IN:
-			UE_LOG(LogHttp, VeryVerbose, TEXT("%p: Received data (%" SIZE_T_FMT " bytes)"), this, DebugInfoSize);
+			UE_LOGF(LogHttp, VeryVerbose, "%p: Received data (%" SIZE_T_FMT " bytes)", this, DebugInfoSize);
 			break;
 
 		case CURLINFO_DATA_OUT:
-			UE_LOG(LogHttp, VeryVerbose, TEXT("%p: Sent data (%" SIZE_T_FMT " bytes)"), this, DebugInfoSize);
+			UE_LOGF(LogHttp, VeryVerbose, "%p: Sent data (%" SIZE_T_FMT " bytes)", this, DebugInfoSize);
 			break;
 
 		case CURLINFO_SSL_DATA_IN:
-			UE_LOG(LogHttp, VeryVerbose, TEXT("%p: Received SSL data (%" SIZE_T_FMT " bytes)"), this, DebugInfoSize);
+			UE_LOGF(LogHttp, VeryVerbose, "%p: Received SSL data (%" SIZE_T_FMT " bytes)", this, DebugInfoSize);
 			break;
 
 		case CURLINFO_SSL_DATA_OUT:
-			UE_LOG(LogHttp, VeryVerbose, TEXT("%p: Sent SSL data (%" SIZE_T_FMT " bytes)"), this, DebugInfoSize);
+			UE_LOGF(LogHttp, VeryVerbose, "%p: Sent SSL data (%" SIZE_T_FMT " bytes)", this, DebugInfoSize);
 			break;
 
 		default:
-			UE_LOG(LogHttp, VeryVerbose, TEXT("%p: DebugCallback: Unknown DebugInfoType=%d (DebugInfoSize: %" SIZE_T_FMT " bytes)"), this, (int32)DebugInfoType, DebugInfoSize);
+			UE_LOGF(LogHttp, VeryVerbose, "%p: DebugCallback: Unknown DebugInfoType=%d (DebugInfoSize: %" SIZE_T_FMT " bytes)", this, (int32)DebugInfoType, DebugInfoSize);
 			break;
 	}
 #endif // CURL_ENABLE_DEBUG_CALLBACK

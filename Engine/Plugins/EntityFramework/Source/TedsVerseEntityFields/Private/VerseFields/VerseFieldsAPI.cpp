@@ -63,8 +63,8 @@ namespace UE::EntityEditor::VerseFields::Private
 
 		if (MatchCount > 1)
 		{
-			UE_LOG(LogTemp, Warning,
-				TEXT("[VerseFields] Found %d candidate Field rows for parent row %llu memento '%s'; adopting oldest (%llu)."),
+			UE_LOGF(LogTemp, Warning,
+				"[VerseFields] Found %d candidate Field rows for parent row %llu memento '%ls'; adopting oldest (%llu).",
 				MatchCount, (uint64)ParentRow, *MementoFName.ToString(), (uint64)Oldest);
 		}
 		return Oldest;

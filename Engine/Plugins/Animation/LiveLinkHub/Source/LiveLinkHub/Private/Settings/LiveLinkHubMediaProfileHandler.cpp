@@ -90,7 +90,7 @@ void FLiveLinkHubMediaProfileHandler::OnExtraDataSessionSaving(ULiveLinkHubSessi
 			}
 			else
 			{
-				UE_LOG(LogLiveLinkHubMediaProfile, Warning, TEXT("Failed to duplicate media source at index %d for session save."), i);
+				UE_LOGF(LogLiveLinkHubMediaProfile, Warning, "Failed to duplicate media source at index %d for session save.", i);
 			}
 		}
 	}
@@ -108,7 +108,7 @@ void FLiveLinkHubMediaProfileHandler::OnExtraDataSessionSaving(ULiveLinkHubSessi
 			}
 			else
 			{
-				UE_LOG(LogLiveLinkHubMediaProfile, Warning, TEXT("Failed to duplicate media output at index %d for session save."), i);
+				UE_LOGF(LogLiveLinkHubMediaProfile, Warning, "Failed to duplicate media output at index %d for session save.", i);
 			}
 		}
 	}
@@ -129,7 +129,7 @@ void FLiveLinkHubMediaProfileHandler::OnExtraDataSessionSaving(ULiveLinkHubSessi
 	Preset.bOverrideTimecodeProvider = Profile->bOverrideTimecodeProvider;
 	Preset.bOverrideCustomTimeStep = Profile->bOverrideCustomTimeStep;
 
-	UE_LOG(LogLiveLinkHubMediaProfile, Log, TEXT("Saved media profile: %d sources, %d outputs, TC override=%d, CTS override=%d"),
+	UE_LOGF(LogLiveLinkHubMediaProfile, Log, "Saved media profile: %d sources, %d outputs, TC override=%d, CTS override=%d",
 		Preset.MediaSources.Num(), Preset.MediaOutputs.Num(),
 		Preset.bOverrideTimecodeProvider, Preset.bOverrideCustomTimeStep);
 }
@@ -203,7 +203,7 @@ void FLiveLinkHubMediaProfileHandler::OnExtraDataSessionLoaded(const ULiveLinkHu
 			}
 			else
 			{
-				UE_LOG(LogLiveLinkHubMediaProfile, Warning, TEXT("Failed to duplicate media source '%s' during session restore."), *Source->GetName());
+				UE_LOGF(LogLiveLinkHubMediaProfile, Warning, "Failed to duplicate media source '%ls' during session restore.", *Source->GetName());
 			}
 		}
 	}
@@ -226,7 +226,7 @@ void FLiveLinkHubMediaProfileHandler::OnExtraDataSessionLoaded(const ULiveLinkHu
 			}
 			else
 			{
-				UE_LOG(LogLiveLinkHubMediaProfile, Warning, TEXT("Failed to duplicate media output '%s' during session restore."), *Output->GetName());
+				UE_LOGF(LogLiveLinkHubMediaProfile, Warning, "Failed to duplicate media output '%ls' during session restore.", *Output->GetName());
 			}
 		}
 	}
@@ -256,7 +256,7 @@ void FLiveLinkHubMediaProfileHandler::OnExtraDataSessionLoaded(const ULiveLinkHu
 	// Set as the current media profile - this calls Apply().
 	IMediaProfileManager::Get().SetCurrentMediaProfile(Profile);
 
-	UE_LOG(LogLiveLinkHubMediaProfile, Log, TEXT("Restored media profile: %d sources, %d outputs"),
+	UE_LOGF(LogLiveLinkHubMediaProfile, Log, "Restored media profile: %d sources, %d outputs",
 		Profile->NumMediaSources(), Profile->NumMediaOutputs());
 
 	// If an editor was open for the previous profile (closed during clear), reopen for the new one.

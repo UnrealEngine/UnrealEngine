@@ -3083,7 +3083,7 @@ SIZE_T FAssetRegistryState::GetAllocatedSize(bool bLogDetailed) const
 
 	if (bLogDetailed)
 	{
-		UE_LOG(LogAssetRegistry, Log, TEXT("Index Size: %" SIZE_T_FMT "k"), MapMemory / 1024);
+		UE_LOGF(LogAssetRegistry, Log, "Index Size: %" SIZE_T_FMT "k", MapMemory / 1024);
 	}
 
 	SIZE_T AssetDataSize = 0;
@@ -3126,15 +3126,15 @@ SIZE_T FAssetRegistryState::GetAllocatedSize(bool bLogDetailed) const
 	if (bLogDetailed)
 	{
 		UE_LOGF(LogAssetRegistry, Log, "AssetData Count: %d", CachedAssets.Num());
-		UE_LOG(LogAssetRegistry, Log, TEXT("AssetData Static Size: %" SIZE_T_FMT "k"), AssetDataSize / 1024);
-		UE_LOG(LogAssetRegistry, Log, TEXT("Loose Tags: %" SIZE_T_FMT "k"), TagMemoryUsage.GetLooseSize() / 1024);
+		UE_LOGF(LogAssetRegistry, Log, "AssetData Static Size: %" SIZE_T_FMT "k", AssetDataSize / 1024);
+		UE_LOGF(LogAssetRegistry, Log, "Loose Tags: %" SIZE_T_FMT "k", TagMemoryUsage.GetLooseSize() / 1024);
 		TagMemoryUsage.ReportFixedStoreBreakdown();
-		UE_LOG(LogAssetRegistry, Log, TEXT("Fixed Tags: %" SIZE_T_FMT "k"), TagMemoryUsage.GetFixedSize() / 1024);
-		UE_LOG(LogAssetRegistry, Log, TEXT("TArray<FAssetData*>: %" SIZE_T_FMT "k"), MapArrayMemory / 1024);
-		UE_LOG(LogAssetRegistry, Log, TEXT("AssetBundle Count: %" SIZE_T_FMT ), NumAssetBundles);
-		UE_LOG(LogAssetRegistry, Log, TEXT("AssetBundle Size: %" SIZE_T_FMT "k"), AssetBundlesSize / 1024);
-		UE_LOG(LogAssetRegistry, Log, TEXT("AssetBundle FSoftObjectPath Count: %" SIZE_T_FMT), NumSoftObjectPaths);
-		UE_LOG(LogAssetRegistry, Log, TEXT("AssetBundle FTopLevelAssetPath Count: %" SIZE_T_FMT), NumTopLevelAssetPaths);
+		UE_LOGF(LogAssetRegistry, Log, "Fixed Tags: %" SIZE_T_FMT "k", TagMemoryUsage.GetFixedSize() / 1024);
+		UE_LOGF(LogAssetRegistry, Log, "TArray<FAssetData*>: %" SIZE_T_FMT "k", MapArrayMemory / 1024);
+		UE_LOGF(LogAssetRegistry, Log, "AssetBundle Count: %" SIZE_T_FMT, NumAssetBundles);
+		UE_LOGF(LogAssetRegistry, Log, "AssetBundle Size: %" SIZE_T_FMT "k", AssetBundlesSize / 1024);
+		UE_LOGF(LogAssetRegistry, Log, "AssetBundle FSoftObjectPath Count: %" SIZE_T_FMT, NumSoftObjectPaths);
+		UE_LOGF(LogAssetRegistry, Log, "AssetBundle FTopLevelAssetPath Count: %" SIZE_T_FMT, NumTopLevelAssetPaths);
 	}
 
 	SIZE_T DependNodesSize = 0, DependenciesSize = 0;
@@ -3150,8 +3150,8 @@ SIZE_T FAssetRegistryState::GetAllocatedSize(bool bLogDetailed) const
 	if (bLogDetailed)
 	{
 		UE_LOGF(LogAssetRegistry, Log, "Dependency Node Count: %d", CachedDependsNodes.Num());
-		UE_LOG(LogAssetRegistry, Log, TEXT("Dependency Node Static Size: %" SIZE_T_FMT "k"), DependNodesSize / 1024);
-		UE_LOG(LogAssetRegistry, Log, TEXT("Dependency Arrays Size: %" SIZE_T_FMT "k"), DependenciesSize / 1024);
+		UE_LOGF(LogAssetRegistry, Log, "Dependency Node Static Size: %" SIZE_T_FMT "k", DependNodesSize / 1024);
+		UE_LOGF(LogAssetRegistry, Log, "Dependency Arrays Size: %" SIZE_T_FMT "k", DependenciesSize / 1024);
 	}
 
 	SIZE_T PackageDataSize = CachedPackageData.Num() * (sizeof(FAssetPackageData) + sizeof(FAssetPackageData*));
@@ -3166,8 +3166,8 @@ SIZE_T FAssetRegistryState::GetAllocatedSize(bool bLogDetailed) const
 	if (bLogDetailed)
 	{
 		UE_LOGF(LogAssetRegistry, Log, "PackageData Count: %d", CachedPackageData.Num());
-		UE_LOG(LogAssetRegistry, Log, TEXT("PackageData Static Size: %" SIZE_T_FMT "k"), PackageDataSize / 1024);
-		UE_LOG(LogAssetRegistry, Log, TEXT("Total State Size: %" SIZE_T_FMT "k"), TotalBytes / 1024);
+		UE_LOGF(LogAssetRegistry, Log, "PackageData Static Size: %" SIZE_T_FMT "k", PackageDataSize / 1024);
+		UE_LOGF(LogAssetRegistry, Log, "Total State Size: %" SIZE_T_FMT "k", TotalBytes / 1024);
 	}
 
 	return TotalBytes;

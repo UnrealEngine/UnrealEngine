@@ -31,7 +31,7 @@ void FShaderRuntimeRegistry::Dump(bool bDetailed)
 {
 	for (auto&& [Key, Runtime] : Runtimes)
 	{
-		UE_LOG(LogShaderRuntime, Display, TEXT("%s"), *ShaderPlatformToPlatformName(Key).ToString());
+		UE_LOGF(LogShaderRuntime, Display, "%ls", *ShaderPlatformToPlatformName(Key).ToString());
 		
 		if (IShaderRuntimeMaterializer* Materializer = Runtime->GetMaterializer())
 		{

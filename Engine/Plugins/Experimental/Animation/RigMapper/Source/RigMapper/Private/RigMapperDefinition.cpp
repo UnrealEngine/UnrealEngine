@@ -28,7 +28,7 @@ bool FRigMapperFeature::IsValid(const TArray<FString>& InputNames, bool bWarn, F
 		}
 		else
 		{
-			UE_LOG(LogRigMapper, Warning, TEXT("%s"), *Message)
+			UE_LOGF(LogRigMapper, Warning, "%ls", *Message)
 		}
 		bValid = false;
 	}
@@ -47,7 +47,7 @@ bool FRigMapperFeature::IsValid(const TArray<FString>& InputNames, bool bWarn, F
 			}
 			else
 			{
-				UE_LOG(LogRigMapper, Warning, TEXT("%s"), *Message)
+				UE_LOGF(LogRigMapper, Warning, "%ls", *Message)
 			}
 			bValid = false;
 		}
@@ -61,7 +61,7 @@ bool FRigMapperFeature::IsValid(const TArray<FString>& InputNames, bool bWarn, F
 			}
 			else
 			{
-				UE_LOG(LogRigMapper, Warning, TEXT("%s"), *Message)
+				UE_LOGF(LogRigMapper, Warning, "%ls", *Message)
 			}
 			bValid = false;
 		}
@@ -81,7 +81,7 @@ bool FRigMapperFeature::IsValid(const TArray<FString>& InputNames, bool bWarn, F
 				}
 				else
 				{
-					UE_LOG(LogRigMapper, Warning, TEXT("%s"), *Message)
+					UE_LOGF(LogRigMapper, Warning, "%ls", *Message)
 				}
 				bValid = false;
 			}
@@ -144,7 +144,7 @@ bool FRigMapperMultiplyFeature::IsValid(const TArray<FString>& InputNames, bool 
 		}
 		else
 		{
-			UE_LOG(LogRigMapper, Warning, TEXT("%s"), *Message)
+			UE_LOGF(LogRigMapper, Warning, "%ls", *Message)
 		}
 		return false;
 	}
@@ -211,7 +211,7 @@ bool FRigMapperWsFeature::IsValid(const TArray<FString>& InputNames, bool bWarn,
 		}
 		else
 		{
-			UE_LOG(LogRigMapper, Warning, TEXT("%s"), *Message)
+			UE_LOGF(LogRigMapper, Warning, "%ls", *Message)
 		}
 	}
 	if (bWarn && !Range.bHasLowerBound && TotalWeight < -1.000001f)
@@ -223,7 +223,7 @@ bool FRigMapperWsFeature::IsValid(const TArray<FString>& InputNames, bool bWarn,
 		}
 		else
 		{
-			UE_LOG(LogRigMapper, Warning, TEXT("%s"), *Message)
+			UE_LOGF(LogRigMapper, Warning, "%ls", *Message)
 		}
 	}
 	if (bWarn && !Range.bHasUpperBound && TotalWeight > 1.000001f)
@@ -235,7 +235,7 @@ bool FRigMapperWsFeature::IsValid(const TArray<FString>& InputNames, bool bWarn,
 		}
 		else
 		{
-			UE_LOG(LogRigMapper, Warning, TEXT("%s"), *Message)
+			UE_LOGF(LogRigMapper, Warning, "%ls", *Message)
 		}
 	}
 	if (Range.bHasLowerBound && Range.bHasUpperBound && Range.LowerBound > Range.UpperBound)
@@ -247,7 +247,7 @@ bool FRigMapperWsFeature::IsValid(const TArray<FString>& InputNames, bool bWarn,
 		}
 		else
 		{
-			UE_LOG(LogRigMapper, Warning, TEXT("%s"), *Message)
+			UE_LOGF(LogRigMapper, Warning, "%ls", *Message)
 		}
 		bValid = false;
 	}
@@ -317,7 +317,7 @@ bool FRigMapperSdkFeature::IsValid(const TArray<FString>& InputNames, bool bWarn
 		}
 		else
 		{
-			UE_LOG(LogRigMapper, Warning, TEXT("%s"), *Message)
+			UE_LOGF(LogRigMapper, Warning, "%ls", *Message)
 		}
 		bValid = false;
 	}
@@ -412,7 +412,7 @@ bool FRigMapperMathFeature::IsValid(const TArray<FString>& InputNames, bool bWar
 		}
 		else
 		{
-			UE_LOG(LogRigMapper, Warning, TEXT("%s"), *Message)
+			UE_LOGF(LogRigMapper, Warning, "%ls", *Message)
 		}
 		bValid = false;
 	}
@@ -425,7 +425,7 @@ bool FRigMapperMathFeature::IsValid(const TArray<FString>& InputNames, bool bWar
 		}
 		else if (bWarn)
 		{
-			UE_LOG(LogRigMapper, Warning, TEXT("%s"), *Message)
+			UE_LOGF(LogRigMapper, Warning, "%ls", *Message)
 		}
 	}
 	return bValid;
@@ -572,7 +572,7 @@ bool FRigMapperFeatureDefinitions::IsValid(const TArray<FString>& InputNames, bo
 			}
 			else
 			{
-				UE_LOG(LogRigMapper, Warning, TEXT("%s"), *Message)
+				UE_LOGF(LogRigMapper, Warning, "%ls", *Message)
 			}
 			bValid = false;
 		}
@@ -587,7 +587,7 @@ bool FRigMapperFeatureDefinitions::IsValid(const TArray<FString>& InputNames, bo
 				}
 				else
 				{
-					UE_LOG(LogRigMapper, Warning, TEXT("%s"), *Message)
+					UE_LOGF(LogRigMapper, Warning, "%ls", *Message)
 				}
 				bValid = false;
 			}
@@ -1067,7 +1067,7 @@ bool URigMapperDefinition::IsDefinitionValid(FRigMapperValidationContext* OutCon
 		}
 		else
 		{
-			UE_LOG(LogRigMapper, Warning, TEXT("%s"), *Message)
+			UE_LOGF(LogRigMapper, Warning, "%ls", *Message)
 		}
 		bValid = false;
 	}
@@ -1080,7 +1080,7 @@ bool URigMapperDefinition::IsDefinitionValid(FRigMapperValidationContext* OutCon
 		}
 		else
 		{
-			UE_LOG(LogRigMapper, Warning, TEXT("%s"), *Message)
+			UE_LOGF(LogRigMapper, Warning, "%ls", *Message)
 		}
 		bValid = false;
 	}
@@ -1099,7 +1099,7 @@ bool URigMapperDefinition::IsDefinitionValid(FRigMapperValidationContext* OutCon
 			}
 			else
 			{
-				UE_LOG(LogRigMapper, Warning, TEXT("%s"), *Message)
+				UE_LOGF(LogRigMapper, Warning, "%ls", *Message)
 			}
 			bValid = false;
 		}
@@ -1122,7 +1122,7 @@ bool URigMapperDefinition::IsDefinitionValid(FRigMapperValidationContext* OutCon
 			}
 			else
 			{
-				UE_LOG(LogRigMapper, Warning, TEXT("%s"), *Message)
+				UE_LOGF(LogRigMapper, Warning, "%ls", *Message)
 			}
 			bValid = false;
 		}
@@ -1145,7 +1145,7 @@ bool URigMapperDefinition::IsDefinitionValid(FRigMapperValidationContext* OutCon
 			}
 			else
 			{
-				UE_LOG(LogRigMapper, Warning, TEXT("%s"), *Message)
+				UE_LOGF(LogRigMapper, Warning, "%ls", *Message)
 			}
 			bValid = false;
 		}
@@ -1158,7 +1158,7 @@ bool URigMapperDefinition::IsDefinitionValid(FRigMapperValidationContext* OutCon
 			}
 			else
 			{
-				UE_LOG(LogRigMapper, Warning, TEXT("%s"), *Message)
+				UE_LOGF(LogRigMapper, Warning, "%ls", *Message)
 			}
 			bValid = false;
 		}
@@ -1246,7 +1246,7 @@ bool URigMapperLinkedDefinitions::GetBakedInputRec(const FString& InputName, con
 					}
 					else
 					{
-						UE_LOG(LogRigMapper, Warning, TEXT("%s"), *Message)
+						UE_LOGF(LogRigMapper, Warning, "%ls", *Message)
 					}
 
 					// Pass-through: trace back to the earliest definition that has this as an input
@@ -1293,7 +1293,7 @@ bool URigMapperLinkedDefinitions::GetBakedInputRec(const FString& InputName, con
 	}
 	else
 	{
-		UE_LOG(LogRigMapper, Warning, TEXT("%s"), *Message)
+		UE_LOGF(LogRigMapper, Warning, "%ls", *Message)
 	}
 	return false;
 }
@@ -1572,7 +1572,7 @@ bool URigMapperLinkedDefinitions::BakeDefinitions(FRigMapperValidationContext* O
 		}
 		else
 		{
-			UE_LOG(LogRigMapper, Warning, TEXT("%s"), *Message)
+			UE_LOGF(LogRigMapper, Warning, "%ls", *Message)
 		}
 		return false;
 	}
@@ -1585,7 +1585,7 @@ bool URigMapperLinkedDefinitions::BakeDefinitions(FRigMapperValidationContext* O
 		}
 		else
 		{
-			UE_LOG(LogRigMapper, Warning, TEXT("%s"), *Message)
+			UE_LOGF(LogRigMapper, Warning, "%ls", *Message)
 		}
 		return false;
 	}
@@ -1600,7 +1600,7 @@ bool URigMapperLinkedDefinitions::BakeDefinitions(FRigMapperValidationContext* O
 			}
 			else
 			{
-				UE_LOG(LogRigMapper, Warning, TEXT("%s"), *Message)
+				UE_LOGF(LogRigMapper, Warning, "%ls", *Message)
 			}
 			return false;
 		}
@@ -1631,7 +1631,7 @@ bool URigMapperLinkedDefinitions::BakeDefinitions(FRigMapperValidationContext* O
 			}
 			else
 			{
-				UE_LOG(LogRigMapper, Warning, TEXT("%s"), *Message)
+				UE_LOGF(LogRigMapper, Warning, "%ls", *Message)
 			}
 		}
 	}
@@ -1691,7 +1691,7 @@ bool URigMapperLinkedDefinitions::AreLinkedDefinitionsValid(FRigMapperValidation
 			}
 			else
 			{
-				UE_LOG(LogRigMapper, Warning, TEXT("%s"), *Message)
+				UE_LOGF(LogRigMapper, Warning, "%ls", *Message)
 			}
 			bOk = false;
 			continue;
@@ -1705,7 +1705,7 @@ bool URigMapperLinkedDefinitions::AreLinkedDefinitionsValid(FRigMapperValidation
 			}
 			else
 			{
-				UE_LOG(LogRigMapper, Warning, TEXT("%s"), *Message)
+				UE_LOGF(LogRigMapper, Warning, "%ls", *Message)
 			}
 			bOk = false;
 		}
@@ -1722,7 +1722,7 @@ bool URigMapperLinkedDefinitions::AreLinkedDefinitionsValid(FRigMapperValidation
 					}
 					else
 					{
-						UE_LOG(LogRigMapper, Warning, TEXT("%s"), *Message)
+						UE_LOGF(LogRigMapper, Warning, "%ls", *Message)
 					}
 				}
 			}
@@ -1737,7 +1737,7 @@ bool URigMapperLinkedDefinitions::AreLinkedDefinitionsValid(FRigMapperValidation
 					}
 					else
 					{
-						UE_LOG(LogRigMapper, Warning, TEXT("%s"), *Message)
+						UE_LOGF(LogRigMapper, Warning, "%ls", *Message)
 					}
 				}
 			}
@@ -1785,7 +1785,7 @@ bool URigMapperLinkedDefinitions::AreLinkedDefinitionsValid(FRigMapperValidation
 						}
 						else
 						{
-							UE_LOG(LogRigMapper, Warning, TEXT("%s"), *Message)
+							UE_LOGF(LogRigMapper, Warning, "%ls", *Message)
 						}
 					}
 				}

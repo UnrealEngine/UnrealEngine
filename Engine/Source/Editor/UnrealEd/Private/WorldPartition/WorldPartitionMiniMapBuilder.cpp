@@ -68,7 +68,7 @@ bool UWorldPartitionMiniMapBuilder::PreRun(UWorld* World, FPackageSourceControlH
 	const FVector WorldSize = IterativeWorldBounds.GetSize();
 	if (WorldSize.X >= (WORLD_MAX - 1) || WorldSize.Y >= (WORLD_MAX - 1) || WorldSize.Z >= (WORLD_MAX - 1))
 	{
-		UE_LOG(LogWorldPartitionMiniMapBuilder, Warning, TEXT("The World BoundingBox is huge %s. Consider adding a AWorldPartitionMiniMapVolume to the level and set it to cover the surface expected to be part of the minimap."), *IterativeWorldBounds.ToString());
+		UE_LOGF(LogWorldPartitionMiniMapBuilder, Warning, "The World BoundingBox is huge %ls. Consider adding a AWorldPartitionMiniMapVolume to the level and set it to cover the surface expected to be part of the minimap.", *IterativeWorldBounds.ToString());
 	}
 
 	// Compute minimap resolution

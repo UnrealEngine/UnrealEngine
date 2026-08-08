@@ -7420,8 +7420,8 @@ void FLLMCsvWriter::WriteHeader(FLLMGlobals& LLMRef, const FTagData* OverrideTra
 	int64 ColumnTitleTotalSize = Archive->Tell();
 	if (ColumnTitleTotalSize >= HeaderMaxSize)
 	{
-		UE_LOG(LogHAL, Error,
-			TEXT("LLM column titles have overflowed, LLM CSM data will be corrupted. Increase CVarLLMHeaderMaxSize > %" INT64_FMT),
+		UE_LOGF(LogHAL, Error,
+			"LLM column titles have overflowed, LLM CSM data will be corrupted. Increase CVarLLMHeaderMaxSize > %" INT64_FMT,
 			ColumnTitleTotalSize);
 	}
 

@@ -1622,8 +1622,8 @@ namespace
 		case PlayMode_InMobilePreview:
 		case PlayMode_InVR:
 		case PlayMode_QuickLaunch:
-			UE_LOG(LogEditorToolset, Warning, TEXT("Requested play mode is out-of-process and incompatible with ")
-				TEXT("this tool (the watcher needs in-process PIE). Falling back to Play In Viewport."));
+			UE_LOGF(LogEditorToolset, Warning, "Requested play mode is out-of-process and incompatible with "
+				"this tool (the watcher needs in-process PIE). Falling back to Play In Viewport.");
 			// fall through to attach to viewport
 		default:
 			if (ActiveLevelViewport.IsValid())

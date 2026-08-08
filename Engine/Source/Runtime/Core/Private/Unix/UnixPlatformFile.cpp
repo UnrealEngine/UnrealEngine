@@ -764,7 +764,7 @@ public:
 
 					if (NumDirMatches > 1 && Cache->Find(PrefixKey) == nullptr)
 					{
-						UE_LOG(LogUnixPlatformFile, Log, TEXT("Found multiple matching directories during case resolution: '%s'"), *NewBaseDir);
+						UE_LOGF(LogUnixPlatformFile, Log, "Found multiple matching directories during case resolution: '%ls'", *NewBaseDir);
 					}
 
 					Cache->AddEntry(PrefixKey, NewBaseDir, bCumulativeAmbiguous);

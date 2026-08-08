@@ -780,7 +780,7 @@ void FPlayFabPartyManager::Login(const uint64 XboxUserId)
 {
 	check(LocalUserLoginState == EPlayFabPartyLoginState::NeedLogin);
 
-	UE_LOG(LogPlayFabParty, Log, TEXT("Logging into PlayFabParty for user %" UINT64_FMT), XboxUserId);
+	UE_LOGF(LogPlayFabParty, Log, "Logging into PlayFabParty for user %" UINT64_FMT, XboxUserId);
 
 	const PartyError CreateXboxLocalChatUserError = Party::PartyXblManager::GetSingleton().CreateLocalChatUser(XboxUserId, nullptr, &PartyXboxLocalChatUser);
 	if (PARTY_FAILED(CreateXboxLocalChatUserError))
@@ -1383,13 +1383,13 @@ void FPlayFabPartyManager::HandleLocalPlayerCreationWithEntityToken(const Party:
 		}
 		else
 		{
-			UE_LOG(LogPlayFabParty, Log, TEXT("Successfully refreshed login token for %") UINT64_FMT, LocalUserXuid);
+			UE_LOGF(LogPlayFabParty, Log, "Successfully refreshed login token for %" UINT64_FMT, LocalUserXuid);
 		}
 	}
 	else if (LocalUserLoginState == EPlayFabPartyLoginState::InProgress)
 	{
 		// New Login
-		UE_LOG(LogPlayFabParty, Log, TEXT("Successfully logged into PlayFabParty for %") UINT64_FMT, LocalUserXuid);
+		UE_LOGF(LogPlayFabParty, Log, "Successfully logged into PlayFabParty for %" UINT64_FMT, LocalUserXuid);
 
 		const PartyError CreateLocalUserError = Party::PartyManager::GetSingleton().CreateLocalUser(StateChange->entityId, StateChange->titlePlayerEntityToken, &PartyLocalUser);
 		if (PARTY_FAILED(CreateLocalUserError))
@@ -1413,7 +1413,7 @@ void FPlayFabPartyManager::HandleLocalPlayerCreationWithEntityHandle()
 	if (LocalUserLoginState == EPlayFabPartyLoginState::InProgress)
 	{
 		// New Login
-		UE_LOG(LogPlayFabParty, Log, TEXT("Successfully logged into PlayFabParty for %") UINT64_FMT, LocalUserXuid);
+		UE_LOGF(LogPlayFabParty, Log, "Successfully logged into PlayFabParty for %" UINT64_FMT, LocalUserXuid);
 
 		HRESULT CreateLocalUserResult = AsyncGDKTask(
 			[weakThis = this->AsWeak()](XAsyncBlock* PFCoreLoginAsyncBlock) -> HRESULT

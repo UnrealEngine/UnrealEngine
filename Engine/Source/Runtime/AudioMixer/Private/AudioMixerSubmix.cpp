@@ -2446,7 +2446,7 @@ namespace Audio
 			const int32 DeviceSampleRate = GetSampleRate();
 			if (DeviceSampleRate <= 0)
 			{
-				UE_LOG(LogAudioMixer, Warning, TEXT("FMixerSubmix::StartEnvelopeFollowing: Invalid SampleRate (%d). Skipping."), DeviceSampleRate);
+				UE_LOGF(LogAudioMixer, Warning, "FMixerSubmix::StartEnvelopeFollowing: Invalid SampleRate (%d). Skipping.", DeviceSampleRate);
 				EnvelopeFollowerRequestsRefCount.Decrement();
 
 				return;

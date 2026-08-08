@@ -23,9 +23,9 @@ static FString CreateCurveName(const FString& NameToSplit, const FString& Format
 	FString ObjectName, AttributeName;
 	if (!NameToSplit.Split(".", &ObjectName, &AttributeName))
 	{
-		UE_LOG(LogDNA, Warning,
-			TEXT("CreateCurveName: DNA name '%s' is not in '<obj>.<attr>' form; control will be skipped. ")
-			TEXT("This typically indicates a malformed raw-control or animated-map name in the DNA."),
+		UE_LOGF(LogDNA, Warning,
+			"CreateCurveName: DNA name '%ls' is not in '<obj>.<attr>' form; control will be skipped. "
+			"This typically indicates a malformed raw-control or animated-map name in the DNA.",
 			*NameToSplit);
 		return TEXT("");
 	}

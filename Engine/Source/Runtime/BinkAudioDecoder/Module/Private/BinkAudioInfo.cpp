@@ -33,7 +33,7 @@ namespace BinkAudioInfo
 		static std::atomic<bool> bLogHeader = true;
 		if (bLogHeader.exchange(false))
 		{
-			UE_LOG(LogBinkAudioDecoder, Log, TEXT("FBinkAudioInfo::ParseHeader: BEGIN LOG HEADER"));
+			UE_LOGF(LogBinkAudioDecoder, Log, "FBinkAudioInfo::ParseHeader: BEGIN LOG HEADER");
 			UE_LOGF(LogBinkAudioDecoder, Log, "Header.tag = %d", Header.tag);
 			UE_LOGF(LogBinkAudioDecoder, Log, "Header.version = %d", Header.version);
 			UE_LOGF(LogBinkAudioDecoder, Log, "Header.channels = %d", Header.channels);
@@ -44,7 +44,7 @@ namespace BinkAudioInfo
 			UE_LOGF(LogBinkAudioDecoder, Log, "Header.flags = %d", Header.flags);
 			UE_LOGF(LogBinkAudioDecoder, Log, "Header.output_file_size = %d", Header.seek_table_entry_count);
 			UE_LOGF(LogBinkAudioDecoder, Log, "Header.blocks_per_seek_table_entry = %d", Header.blocks_per_seek_table_entry);
-			UE_LOG(LogBinkAudioDecoder, Log, TEXT("FBinkAudioInfo::ParseHeader: END LOG HEADER"));
+			UE_LOGF(LogBinkAudioDecoder, Log, "FBinkAudioInfo::ParseHeader: END LOG HEADER");
 		}
 	}
 }
@@ -554,7 +554,7 @@ FDecodeResult FBinkAudioInfo::Decode(const uint8* CompressedData, const int32 Co
 			size_t BlockSize = BlockEnd - BlockBase;
 			if (BlockSize > MaxCompSpaceNeeded + 8) // +8 for max block header size
 			{
-				UE_LOG(LogBinkAudioDecoder, Error, TEXT("BAD! Validated block exceeds header max block size (%" SIZE_T_FMT " vs %d)"), BlockSize, MaxCompSpaceNeeded);
+				UE_LOGF(LogBinkAudioDecoder, Error, "BAD! Validated block exceeds header max block size (%" SIZE_T_FMT " vs %d)", BlockSize, MaxCompSpaceNeeded);
 				bErrorStateLatch = true;
 				break;
 			}

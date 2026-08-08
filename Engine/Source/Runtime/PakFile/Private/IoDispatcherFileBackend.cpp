@@ -2161,7 +2161,7 @@ TIoStatusOr<FIoMappedRegion> FFileIoStore::OpenMapped(const FIoChunkId& ChunkId,
 			else
 			{
 				const FString& FilePath = Reader->GetContainerFile()->FilePath;
-				UE_LOG(LogIoDispatcher, Error, TEXT("MapRegion failed on: %s (0x%016" INT64_x_FMT ", size: %" UINT64_FMT ")"), *FilePath, MappingOffset, ResolvedSize);
+				UE_LOGF(LogIoDispatcher, Error, "MapRegion failed on: %ls (0x%016" INT64_x_FMT ", size: %" UINT64_FMT ")", *FilePath, MappingOffset, ResolvedSize);
 				return FIoStatus(EIoErrorCode::ReadError);
 			}
 		}

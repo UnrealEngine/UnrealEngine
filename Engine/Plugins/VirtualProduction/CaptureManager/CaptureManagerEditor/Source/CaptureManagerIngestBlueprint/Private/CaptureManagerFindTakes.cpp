@@ -102,8 +102,8 @@ static FCaptureManagerTakeDirectoryInfo InventoryDirectory(const FString& InDire
 
 	if (CptakeCount > 1)
 	{
-		UE_LOG(LogCaptureManagerFindTakes, Warning,
-			TEXT("Directory '%s' contains %d .cptake files; only single-archive directories are supported. Skipping."),
+		UE_LOGF(LogCaptureManagerFindTakes, Warning,
+			"Directory '%ls' contains %d .cptake files; only single-archive directories are supported. Skipping.",
 			*InDirectoryPath, CptakeCount);
 	}
 
@@ -142,8 +142,8 @@ static void FindTakesRecursive(const FString& InDirectory, TArray<FCaptureManage
 {
 	if (Depth >= MaxRecursionDepth)
 	{
-		UE_LOG(LogCaptureManagerFindTakes, Warning,
-			TEXT("FindTakeDirectories: maximum recursion depth (%d) reached at '%s'. Subdirectories will not be scanned."),
+		UE_LOGF(LogCaptureManagerFindTakes, Warning,
+			"FindTakeDirectories: maximum recursion depth (%d) reached at '%ls'. Subdirectories will not be scanned.",
 			MaxRecursionDepth, *InDirectory
 		);
 		return;

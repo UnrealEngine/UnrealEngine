@@ -161,24 +161,24 @@ bool FInputThread::ShouldCreateInputThread()
 	// Only certain platforms can opt into multi-threaded input for now
 	if (!FPlatformMisc::AllowInputThread())
 	{
-		UE_LOG(LogInputThread, Log, TEXT("InputThread disabled: platform has not opted in via FPlatformMisc::AllowInputThread."));
+		UE_LOGF(LogInputThread, Log, "InputThread disabled: platform has not opted in via FPlatformMisc::AllowInputThread.");
 		return false;
 	}
 	
 	// Skip apps that can't render or otherwise can't provide input
 	if (!FApp::CanEverRender())
 	{
-		UE_LOG(LogInputThread, Log, TEXT("InputThread disabled: app cannot render (headless)."));
+		UE_LOGF(LogInputThread, Log, "InputThread disabled: app cannot render (headless).");
 		return false;
 	}
 	if (IsRunningCommandlet())
 	{
-		UE_LOG(LogInputThread, Log, TEXT("InputThread disabled: running as a commandlet."));
+		UE_LOGF(LogInputThread, Log, "InputThread disabled: running as a commandlet.");
 		return false;
 	}
 	if (FApp::IsUnattended() && !FApp::AllowUnattendedInput())
 	{
-		UE_LOG(LogInputThread, Log, TEXT("InputThread disabled: app is unattended and unattended input is not allowed."));
+		UE_LOGF(LogInputThread, Log, "InputThread disabled: app is unattended and unattended input is not allowed.");
 		return false;
 	}
 	return true;
@@ -210,7 +210,7 @@ void FInputThread::StartThreadIfWanted()
 
 	if (!IsUsingInputThread())
 	{
-		UE_LOG(LogInputThread, Log, TEXT("InputThread not started: input.UseInputThread is 0."));
+		UE_LOGF(LogInputThread, Log, "InputThread not started: input.UseInputThread is 0.");
 		return;
 	}
 
@@ -221,7 +221,7 @@ void FInputThread::StartThreadIfWanted()
 	
 	UE::InputThread::Private::GInputThreadRunning.store(true, std::memory_order_release);
 	UE::InputThread::Private::GInputThread = MakeUnique<UE::InputThread::Private::FInputThreadRunnable>();
-	UE_LOG(LogInputThread, Log, TEXT("InputThread started. Tick rate: %d Hz (CVar input.Thread.Hz)."),
+	UE_LOGF(LogInputThread, Log, "InputThread started. Tick rate: %d Hz (CVar input.Thread.Hz).",
 		CVarInputThreadHz.GetValueOnGameThread());
 }
 
@@ -235,7 +235,7 @@ void FInputThread::StopThread()
 	}
 	
 	UE::InputThread::Private::GInputThreadRunning.store(false, std::memory_order_release);
-	UE_LOG(LogInputThread, Log, TEXT("InputThread stopping."));
+	UE_LOGF(LogInputThread, Log, "InputThread stopping.");
 	UE::InputThread::Private::GInputThread.Reset();
 }
 
@@ -279,7 +279,7 @@ void FInputThread::OnUseInputThreadChanged(IConsoleVariable* /*Variable*/)
 
 	if (!IsInGameThread())
 	{
-		UE_LOG(LogInputThread, Warning, TEXT("input.UseInputThread changed off the game thread; pipeline not reconciled this change."));
+		UE_LOGF(LogInputThread, Warning, "input.UseInputThread changed off the game thread; pipeline not reconciled this change.");
 		return;
 	}
 

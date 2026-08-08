@@ -600,7 +600,7 @@ void FFinishBuildMorphTargetData::ApplyEditorData(USkeletalMesh * SkeletalMesh, 
 	// During async loading, GC is always inactive so concerns above do not apply. Also, objects aren't yet visible to the game thread so everything should be safe.
 	if (!IsInGameThread() && !IsInAsyncLoadingThread() && !IsRunningCookCommandlet())
 	{
-		UE_LOG(LogSkeletalMesh, Log, TEXT("Calling function FFinishBuildMorphTargetData::ApplyEditorData outside of the game thread is not safe and can deadlock or crash."));
+		UE_LOGF(LogSkeletalMesh, Log, "Calling function FFinishBuildMorphTargetData::ApplyEditorData outside of the game thread is not safe and can deadlock or crash.");
 	}
 	
 	//GC should not be active during the build since we force finish the skinned asset compilation during the pre garbage delegate

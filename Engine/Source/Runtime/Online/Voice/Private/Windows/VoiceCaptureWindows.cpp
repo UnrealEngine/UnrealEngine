@@ -840,8 +840,8 @@ void FVoiceCaptureWindows::DumpState() const
 		extern FString PrintMSGUID(LPGUID Guid);
 		UE_LOGF(LogVoiceCapture, Display, "Device %ls", *PrintMSGUID(&CV->VoiceCaptureDeviceGuid));
 
-		UE_LOG(LogVoiceCapture, Display, TEXT("CaptureDev: 0x%08" UPTRINT_x_FMT), CV->VoiceCaptureDev);
-		UE_LOG(LogVoiceCapture, Display, TEXT("CaptureBuffer: 0x%08" UPTRINT_x_FMT), CV->VoiceCaptureBuffer8);
+		UE_LOGF(LogVoiceCapture, Display, "CaptureDev: 0x%08" UPTRINT_x_FMT, CV->VoiceCaptureDev);
+		UE_LOGF(LogVoiceCapture, Display, "CaptureBuffer: 0x%08" UPTRINT_x_FMT, CV->VoiceCaptureBuffer8);
 
 		UE_LOGF(LogVoiceCapture, Display, "Capture Format");
 		UE_LOGF(LogVoiceCapture, Display, "- Tag: %d", CV->WavFormat.wFormatTag);
@@ -854,7 +854,7 @@ void FVoiceCaptureWindows::DumpState() const
 		UE_LOGF(LogVoiceCapture, Display, "Capture Buffer");
 		UE_LOGF(LogVoiceCapture, Display, "- Flags: 0x%08x", CV->VoiceCaptureBufferDesc.dwFlags);
 		UE_LOGF(LogVoiceCapture, Display, "- BufferBytes: %d", CV->VoiceCaptureBufferDesc.dwBufferBytes);
-		UE_LOG(LogVoiceCapture, Display, TEXT("- Format: 0x%08" UPTRINT_x_FMT), CV->VoiceCaptureBufferDesc.lpwfxFormat);
+		UE_LOGF(LogVoiceCapture, Display, "- Format: 0x%08" UPTRINT_x_FMT, CV->VoiceCaptureBufferDesc.lpwfxFormat);
 
 		UE_LOGF(LogVoiceCapture, Display, "Device Caps");
 		UE_LOGF(LogVoiceCapture, Display, "- Size: %d", CV->VoiceCaptureDevCaps.dwSize);

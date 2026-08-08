@@ -145,7 +145,7 @@ private:
 			LexFromString(OutputEncoding, *OutputEncodingString);
 			if (OutputEncoding == EMetadataOutputEncoding::InvalidOrMax)
 			{
-				UE_LOG(LogBuildPatchTool, Error, TEXT("Invalid arg: -OutputEncoding=%s. OutputEncoding was provided, but not recognized."), *OutputEncodingString);
+				UE_LOGF(LogBuildPatchTool, Error, "Invalid arg: -OutputEncoding=%ls. OutputEncoding was provided, but not recognized.", *OutputEncodingString);
 				return false;
 			}
 		}

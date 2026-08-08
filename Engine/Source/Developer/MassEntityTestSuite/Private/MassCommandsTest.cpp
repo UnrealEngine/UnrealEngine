@@ -1800,7 +1800,7 @@ struct FBench_AddElements_SeparateVsMixed : FEntityTestBase
 		const double SeparateAvg = SeparateTotal / BenchIterations;
 		const double MixedAvg = MixedTotal / BenchIterations;
 		const double DeltaPct = SeparateAvg > 0.0 ? ((MixedAvg - SeparateAvg) / SeparateAvg) * 100.0 : 0.0;
-		UE_LOG(LogMassCommandsBench, Log, TEXT("AddElements: separate %.3f ms, mixed %.3f ms, delta: %+.1f%%"), SeparateAvg, MixedAvg, DeltaPct);
+		UE_LOGF(LogMassCommandsBench, Log, "AddElements: separate %.3f ms, mixed %.3f ms, delta: %+.1f%%", SeparateAvg, MixedAvg, DeltaPct);
 
 		// Validate once
 		{
@@ -1860,7 +1860,7 @@ struct FBench_AddFragmentInstances_SeparateVsMixed : FEntityTestBase
 		const double SeparateAvg = SeparateTotal / BenchIterations;
 		const double MixedAvg = MixedTotal / BenchIterations;
 		const double DeltaPct = SeparateAvg > 0.0 ? ((MixedAvg - SeparateAvg) / SeparateAvg) * 100.0 : 0.0;
-		UE_LOG(LogMassCommandsBench, Log, TEXT("AddFragmentInstances: separate %.3f ms, mixed %.3f ms, delta: %+.1f%%"), SeparateAvg, MixedAvg, DeltaPct);
+		UE_LOGF(LogMassCommandsBench, Log, "AddFragmentInstances: separate %.3f ms, mixed %.3f ms, delta: %+.1f%%", SeparateAvg, MixedAvg, DeltaPct);
 
 		// Validate once
 		{
@@ -1933,7 +1933,7 @@ struct FBench_AddFragmentInstancesWithShared_DeferredVsMixed : FEntityTestBase
 		const double SeparateAvg = SeparateTotal / BenchIterations;
 		const double MixedAvg = MixedTotal / BenchIterations;
 		const double DeltaPct = SeparateAvg > 0.0 ? ((MixedAvg - SeparateAvg) / SeparateAvg) * 100.0 : 0.0;
-		UE_LOG(LogMassCommandsBench, Log, TEXT("AddFragmentInstances+Shared: separate %.3f ms, mixed %.3f ms, delta: %+.1f%%"), SeparateAvg, MixedAvg, DeltaPct);
+		UE_LOGF(LogMassCommandsBench, Log, "AddFragmentInstances+Shared: separate %.3f ms, mixed %.3f ms, delta: %+.1f%%", SeparateAvg, MixedAvg, DeltaPct);
 
 		// Validate once
 		{
@@ -2002,7 +2002,7 @@ struct FBench_BuildEntity_SeparateVsMixed : FEntityTestBase
 		const double SeparateAvg = SeparateTotal / BenchIterations;
 		const double MixedAvg = MixedTotal / BenchIterations;
 		const double DeltaPct = SeparateAvg > 0.0 ? ((MixedAvg - SeparateAvg) / SeparateAvg) * 100.0 : 0.0;
-		UE_LOG(LogMassCommandsBench, Log, TEXT("BuildEntity: separate %.3f ms, mixed %.3f ms, delta: %+.1f%%"), SeparateAvg, MixedAvg, DeltaPct);
+		UE_LOGF(LogMassCommandsBench, Log, "BuildEntity: separate %.3f ms, mixed %.3f ms, delta: %+.1f%%", SeparateAvg, MixedAvg, DeltaPct);
 
 		// Validate once
 		{
@@ -2081,7 +2081,7 @@ struct FBench_AddElements_SingleVsMultiType : FEntityTestBase
 		const double SingleAvg = SingleTotal / BenchIterations;
 		const double MultiAvg = MultiTotal / BenchIterations;
 		const double OverheadPct = SingleAvg > 0.0 ? ((MultiAvg - SingleAvg) / SingleAvg) * 100.0 : 0.0;
-		UE_LOG(LogMassCommandsBench, Log, TEXT("AddElements parity: single-type %.3f ms, multi-type %.3f ms, overhead: %+.1f%%"), SingleAvg, MultiAvg, OverheadPct);
+		UE_LOGF(LogMassCommandsBench, Log, "AddElements parity: single-type %.3f ms, multi-type %.3f ms, overhead: %+.1f%%", SingleAvg, MultiAvg, OverheadPct);
 
 		// Validate once
 		{
@@ -2141,7 +2141,7 @@ struct FBench_RemoveElements_SingleVsMultiType : FEntityTestBase
 		const double SingleAvg = SingleTotal / BenchIterations;
 		const double MultiAvg = MultiTotal / BenchIterations;
 		const double OverheadPct = SingleAvg > 0.0 ? ((MultiAvg - SingleAvg) / SingleAvg) * 100.0 : 0.0;
-		UE_LOG(LogMassCommandsBench, Log, TEXT("RemoveElements parity: single-type %.3f ms, multi-type %.3f ms, overhead: %+.1f%%"), SingleAvg, MultiAvg, OverheadPct);
+		UE_LOGF(LogMassCommandsBench, Log, "RemoveElements parity: single-type %.3f ms, multi-type %.3f ms, overhead: %+.1f%%", SingleAvg, MultiAvg, OverheadPct);
 
 		// Validate once
 		{
@@ -2214,7 +2214,7 @@ struct FBench_AddFragmentInstances_SingleVsMultiType : FEntityTestBase
 		const double SingleAvg = SingleTotal / BenchIterations;
 		const double MultiAvg = MultiTotal / BenchIterations;
 		const double OverheadPct = SingleAvg > 0.0 ? ((MultiAvg - SingleAvg) / SingleAvg) * 100.0 : 0.0;
-		UE_LOG(LogMassCommandsBench, Log, TEXT("AddFragmentInstances parity: single-type %.3f ms, multi-type %.3f ms, overhead: %+.1f%%"), SingleAvg, MultiAvg, OverheadPct);
+		UE_LOGF(LogMassCommandsBench, Log, "AddFragmentInstances parity: single-type %.3f ms, multi-type %.3f ms, overhead: %+.1f%%", SingleAvg, MultiAvg, OverheadPct);
 
 		// Validate once
 		{
@@ -2283,7 +2283,7 @@ struct FBench_BuildEntity_SingleVsMultiType : FEntityTestBase
 		const double SingleAvg = SingleTotal / BenchIterations;
 		const double MultiAvg = MultiTotal / BenchIterations;
 		const double OverheadPct = SingleAvg > 0.0 ? ((MultiAvg - SingleAvg) / SingleAvg) * 100.0 : 0.0;
-		UE_LOG(LogMassCommandsBench, Log, TEXT("BuildEntity parity: single-type %.3f ms, multi-type %.3f ms, overhead: %+.1f%%"), SingleAvg, MultiAvg, OverheadPct);
+		UE_LOGF(LogMassCommandsBench, Log, "BuildEntity parity: single-type %.3f ms, multi-type %.3f ms, overhead: %+.1f%%", SingleAvg, MultiAvg, OverheadPct);
 
 		// Validate once
 		{

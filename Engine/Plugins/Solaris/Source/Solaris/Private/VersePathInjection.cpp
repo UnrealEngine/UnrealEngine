@@ -568,7 +568,7 @@ bool FVersePathInjection::PopulatePrefabRegistry(UE::VersePathRegistry::FRegistr
 		UStruct* Struct = FindObject<UStruct>(nullptr, ImportedClassPath);
 		if (!Struct)
 		{
-			UE_LOG(LogTemp, Warning, TEXT("Expected imported class '%s' to be loaded during VPR population, but FindObject returned null. Skipping."), *ImportedClassPath);
+			UE_LOGF(LogTemp, Warning, "Expected imported class '%ls' to be loaded during VPR population, but FindObject returned null. Skipping.", *ImportedClassPath);
 			continue;
 		}
 
@@ -579,7 +579,7 @@ bool FVersePathInjection::PopulatePrefabRegistry(UE::VersePathRegistry::FRegistr
 		}
 		if (ClassScopePath != AsClass->GetVersePath().ToString())
 		{
-			UE_LOG(LogTemp, Warning, TEXT("VersePath mismatch for '%s': expected '%s', got '%s'. Skipping."), *ImportedClassPath, *ClassScopePath, *AsClass->GetVersePath().ToString());
+			UE_LOGF(LogTemp, Warning, "VersePath mismatch for '%ls': expected '%ls', got '%ls'. Skipping.", *ImportedClassPath, *ClassScopePath, *AsClass->GetVersePath().ToString());
 			continue;
 		}
 

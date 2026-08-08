@@ -220,7 +220,7 @@ void FBitWriter::SetOverflowed(int32 LengthBits)
 {
 	if (!bAllowOverflow)
 	{
-		UE_LOG(LogNetSerialization, Error, TEXT("FBitWriter overflowed! (WriteLen: %X, Remaining: %" INT64_X_FMT ", Max: %" INT64_X_FMT ")"),
+		UE_LOGF(LogNetSerialization, Error, "FBitWriter overflowed! (WriteLen: %X, Remaining: %" INT64_X_FMT ", Max: %" INT64_X_FMT ")",
 				LengthBits, (Max-Num), Max);
 	}
 

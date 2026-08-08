@@ -768,8 +768,8 @@ namespace Audio
 
 		const double AvgUtil = LifetimeAudioSeconds > 0.0 ? LifetimeCPUSeconds / LifetimeAudioSeconds : 0.0;
 		const double AvgRRC = LifetimeRenderCost / (double)LifetimeRenderBlocks;
-		UE_LOG(LogAudioRenderCost, Display,
-			TEXT("Asset=%s SourceId=%d AvgUtil=%.6f AvgRRC=%.4f UtilPerRRCUnit=%s Blocks=%lld"),
+		UE_LOGF(LogAudioRenderCost, Display,
+			"Asset=%ls SourceId=%d AvgUtil=%.6f AvgRRC=%.4f UtilPerRRCUnit=%ls Blocks=%lld",
 			*WaveName.ToString(), InSourceId, AvgUtil, AvgRRC,
 			AvgRRC > UE_SMALL_NUMBER ? *FString::Printf(TEXT("%.6f"), AvgUtil / AvgRRC) : TEXT("undefined"),
 			LifetimeRenderBlocks);

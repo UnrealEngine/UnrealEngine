@@ -17,19 +17,19 @@ static FAutoConsoleCommand GDumpIoStoreRegistryCmd(
 		using namespace UE::IoStore;
 		FIoStoreAssetMetadataRegistry& Registry = FIoStoreAssetMetadataRegistry::Get();
 		const int32 Count = Registry.GetEntryCount();
-		UE_LOG(LogIoStoreRegistry, Display, TEXT("=== IoStore Asset Metadata Registry ==="));
-		UE_LOG(LogIoStoreRegistry, Display, TEXT("Total entries: %d"), Count);
+		UE_LOGF(LogIoStoreRegistry, Display, "=== IoStore Asset Metadata Registry ===");
+		UE_LOGF(LogIoStoreRegistry, Display, "Total entries: %d", Count);
 
 		if (Count == 0)
 		{
-			UE_LOG(LogIoStoreRegistry, Display, TEXT("Registry is empty - no chunks registered yet"));
+			UE_LOGF(LogIoStoreRegistry, Display, "Registry is empty - no chunks registered yet");
 			return;
 		}
 
 		TArray<FIoStoreAssetMetadataRegistry::FRecentEntry> Entries = Registry.GetRecentEntries(20);
 
-		UE_LOG(LogIoStoreRegistry, Display, TEXT(""));
-		UE_LOG(LogIoStoreRegistry, Display, TEXT("Recent Entries (top %d):"), Entries.Num());
+		UE_LOGF(LogIoStoreRegistry, Display, "");
+		UE_LOGF(LogIoStoreRegistry, Display, "Recent Entries (top %d):", Entries.Num());
 		for (int32 i = 0; i < Entries.Num(); ++i)
 		{
 			const FIoStoreAssetMetadataRegistry::FRecentEntry& Entry = Entries[i];
@@ -46,7 +46,7 @@ static FAutoConsoleCommand GDumpIoStoreRegistryCmd(
 					Line.Appendf(TEXT(" %s=%s"), *KV.Key.ToString(), *Name->ToString());
 				}
 			}
-			UE_LOG(LogIoStoreRegistry, Display, TEXT("%s"), Line.ToString());
+			UE_LOGF(LogIoStoreRegistry, Display, "%ls", Line.ToString());
 		}
 	})
 );
@@ -123,7 +123,7 @@ int32 FIoStoreAssetMetadataRegistry::PurgeStaleEntries(double MaxAgeSeconds)
 	}
 	if (NumPurged > 0)
 	{
-		UE_LOG(LogIoStoreRegistry, Log, TEXT("Purged %d stale entries from registry"), NumPurged);
+		UE_LOGF(LogIoStoreRegistry, Log, "Purged %d stale entries from registry", NumPurged);
 	}
 	return NumPurged;
 }

@@ -1606,8 +1606,8 @@ bool FS3CacheStore::LoadFile(
 	const double ReadDuration = FPlatformTime::Seconds() - StartTime;
 	const double ReadSpeed = ReadDuration > 0.001 ? ((double)ReadSize / ReadDuration) / (1024.0 * 1024.0) : 0.0;
 
-	UE_LOG(LogDerivedDataCache, VeryVerbose,
-		TEXT("%s: Loaded %s from '%.*s' (%" INT64_FMT " bytes, %.02f secs, %.2f MiB/s)"),
+	UE_LOGF(LogDerivedDataCache, VeryVerbose,
+		"%ls: Loaded %ls from '%.*ls' (%" INT64_FMT " bytes, %.02f secs, %.2f MiB/s)",
 		*GetName(), *Path, DebugName.Len(), DebugName.GetData(), ReadSize, ReadDuration, ReadSpeed);
 
 	if (ReadSize > 0)

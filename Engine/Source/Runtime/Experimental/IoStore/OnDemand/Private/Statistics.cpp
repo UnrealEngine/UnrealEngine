@@ -2298,7 +2298,7 @@ void FOnDemandIoBackendStats::OnCSVProfileEndRequested()
 void FOnDemandContentInstallerStats::OnInstallPressureChanged(EOnDemandInstallPressure NewPressure)
 {
 	GInstallPressure.store(NewPressure, std::memory_order_relaxed);
-	UE_LOG(LogIoStoreOnDemand, Log, TEXT("[IoStore] InstallPressure -> %s"), LexToString(NewPressure));
+	UE_LOGF(LogIoStoreOnDemand, Log, "[IoStore] InstallPressure -> %ls", LexToString(NewPressure));
 }
 
 void FOnDemandContentInstallerStats::OnPendingDownloadBytesChanged(uint64 NewPendingDownloadBytes)

@@ -472,7 +472,7 @@ namespace UE::GC
 		{
 			const float Percent = 100.f * Pair.Value / TotalCount;
 			const FString PercentString = (TotalCount > 0) ? FString::Printf(TEXT("%6.2f%%"), Percent) : FString("  N/A  ");
-			UE_LOG(LogGarbage, Log, TEXT("%5" UINT64_FMT "[% s] % s Class % s"), Pair.Value, *PercentString, LogText, *Pair.Key.ToString() ); 
+			UE_LOGF(LogGarbage, Log, "%5" UINT64_FMT "[% ls] % ls Class % ls", Pair.Value, *PercentString, LogText, *Pair.Key.ToString() ); 
 		}
 
 		// Empty the map for the next run.
@@ -1083,7 +1083,7 @@ void FContextPoolScope::Cleanup()
 		checkf(Context->WeakReferences.Num() == 0, TEXT("Cleaning up with active weak references"));
 		FreedMemory += Context->GetAllocatedSize();
 	}
-	UE_LOG(LogGarbage, Log, TEXT("Freed %" SIZE_T_FMT "b from %d GC contexts"), FreedMemory, Pool.Reusable.Num());
+	UE_LOGF(LogGarbage, Log, "Freed %" SIZE_T_FMT "b from %d GC contexts", FreedMemory, Pool.Reusable.Num());
 
 	Pool.Reusable.Empty();
 }

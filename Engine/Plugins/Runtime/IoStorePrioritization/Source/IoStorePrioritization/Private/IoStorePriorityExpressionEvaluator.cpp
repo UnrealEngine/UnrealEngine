@@ -293,7 +293,7 @@ FIoStorePriorityExpressionEvaluator::FIoStorePriorityExpressionEvaluator()
 	JumpTable.MapPreUnary<ExpressionParser::FMinus>([](FIoStorePriorityValue Value) {
 		if (!IsNumber(Value))
 		{
-			UE_LOG(LogCore, Error, TEXT("Priority expression: attempt to negate non-number '%s'"), *GetValueLogString(Value));
+			UE_LOGF(LogCore, Error, "Priority expression: attempt to negate non-number '%ls'", *GetValueLogString(Value));
 			return MakePriorityValueEmpty();
 		}
 		return MakePriorityValueNumber(-GetNumber(Value));
@@ -321,7 +321,7 @@ FIoStorePriorityExpressionEvaluator::FIoStorePriorityExpressionEvaluator()
 			{
 				return MakePriorityValueNumber(GetNumber(Lhs) / RhsNum);
 			}
-			UE_LOG(LogCore, Error, TEXT("Priority expression: division by zero!"));
+			UE_LOGF(LogCore, Error, "Priority expression: division by zero!");
 		}
 		return MakePriorityValueEmpty();
 	});
@@ -362,7 +362,7 @@ FIoStoreCompiledExpression FIoStorePriorityExpressionEvaluator::Compile(const FS
 	if (!LexResult.IsValid())
 	{
 		FText ErrorText = LexResult.GetError().Text;
-		UE_LOG(LogCore, Error, TEXT("Failed to lex priority expression '%s': %s"), *Expression, *ErrorText.ToString());
+		UE_LOGF(LogCore, Error, "Failed to lex priority expression '%ls': %ls", *Expression, *ErrorText.ToString());
 		return FIoStoreCompiledExpression(TArray<FCompiledToken>(), MoveTemp(ErrorText));
 	}
 
@@ -371,7 +371,7 @@ FIoStoreCompiledExpression FIoStorePriorityExpressionEvaluator::Compile(const FS
 	if (!CompileResult.IsValid())
 	{
 		FText ErrorText = CompileResult.GetError().Text;
-		UE_LOG(LogCore, Error, TEXT("Failed to compile priority expression '%s': %s"), *Expression, *ErrorText.ToString());
+		UE_LOGF(LogCore, Error, "Failed to compile priority expression '%ls': %ls", *Expression, *ErrorText.ToString());
 		return FIoStoreCompiledExpression(TArray<FCompiledToken>(), MoveTemp(ErrorText));
 	}
 

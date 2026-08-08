@@ -687,7 +687,7 @@ FResult FCasJournal::Replay(const FString& JournalFile, FEntryHandler&& Handler)
 		}
 	}
 
-	UE_LOG(LogIoStoreOnDemand, Log, TEXT("Replaying %" INT64_FMT " CAS journal entries of total %.2lf KiB from '%s'"),
+	UE_LOGF(LogIoStoreOnDemand, Log, "Replaying %" INT64_FMT " CAS journal entries of total %.2lf KiB from '%ls'",
 		EntryCount, ToKiB(FEntry::Size() * EntryCount), *JournalFile);
 
 	for (const FEntry& Entry : Entries)
@@ -2322,7 +2322,7 @@ FCas::FBlockFileSizes FCas::FindAllBlockFiles() const
 
 			if (BlockId.IsValid() == false || StatData.FileSize < 0)
 			{
-				UE_LOG(LogIoStoreOnDemand, Warning, TEXT("Found invalid CAS block '%s', FileSize=%" INT64_FMT),
+				UE_LOGF(LogIoStoreOnDemand, Warning, "Found invalid CAS block '%ls', FileSize=%" INT64_FMT,
 					FilenameOrDirectory, StatData.FileSize);
 				return true;
 			}
@@ -3697,7 +3697,7 @@ bool FOnDemandInstallCache::ResolveFromCas(FCacheState& CacheState, FIoRequestIm
 				const int64 CasBlockOffset = CasLoc.BlockOffset + ChunkRequest.ChunkRange.GetOffset();
 				if (Request->IsCancelled())
 				{
-					UE_LOG(LogIoStoreOnDemand, Verbose, TEXT("Cancelled request - skipped seek to offset %" INT64_FMT " in CAS block '%s' in CAS %s"), 
+					UE_LOGF(LogIoStoreOnDemand, Verbose, "Cancelled request - skipped seek to offset %" INT64_FMT " in CAS block '%ls' in CAS %ls", 
 						CasBlockOffset, *Filename, LexToString(CacheState.Cas.GetType()));
 				}
 				else if (FileHandle->Seek(CasBlockOffset))
@@ -3709,13 +3709,13 @@ bool FOnDemandInstallCache::ResolveFromCas(FCacheState& CacheState, FIoRequestIm
 					}
 					else
 					{
-						UE_LOG(LogIoStoreOnDemand, Error, TEXT("Failed to read %" UINT64_FMT " bytes at offset %" INT64_FMT " in CAS block '%s' in CAS %s"),
+						UE_LOGF(LogIoStoreOnDemand, Error, "Failed to read %" UINT64_FMT " bytes at offset %" INT64_FMT " in CAS block '%ls' in CAS %ls",
 							ChunkRequest.EncodedChunk.GetSize(), CasBlockOffset, *Filename, LexToString(CacheState.Cas.GetType()));
 					}
 				}
 				else
 				{
-					UE_LOG(LogIoStoreOnDemand, Error, TEXT("Failed to seek to offset %" INT64_FMT " in CAS block '%s' in CAS %s"), 
+					UE_LOGF(LogIoStoreOnDemand, Error, "Failed to seek to offset %" INT64_FMT " in CAS block '%ls' in CAS %ls", 
 						CasBlockOffset, *Filename, LexToString(CacheState.Cas.GetType()));
 				}
 			}
@@ -4722,7 +4722,7 @@ FResult FOnDemandInstallCache::Verify()
 
 			if (FileHandle->Seek(int64(ChunkLocation.Location.BlockOffset)) == false)
 			{
-				UE_LOG(LogIoStoreOnDemand, Error, TEXT("Chunk %d/%d SEEK FAILED, Container='%s', ChunkId='%s', ChunkSize=%" INT64_FMT ", Hash='%s', Block=%u, BlockOffset=%u"),
+				UE_LOGF(LogIoStoreOnDemand, Error, "Chunk %d/%d SEEK FAILED, Container='%ls', ChunkId='%ls', ChunkSize=%" INT64_FMT ", Hash='%ls', Block=%u, BlockOffset=%u",
 					ChunkIndex + 1, ChunkCount, *Container->Name(), *LexToString(ChunkId), ChunkSize, *LexToString(ChunkEntry.Hash),
 					ChunkLocation.Location.BlockId.Id, ChunkLocation.Location.BlockOffset);
 
@@ -4733,7 +4733,7 @@ FResult FOnDemandInstallCache::Verify()
 
 			if (FileHandle->Read(reinterpret_cast<uint8*>(Chunk.GetData()), ChunkSize) == false)
 			{
-				UE_LOG(LogIoStoreOnDemand, Error, TEXT("Chunk %d/%d READ FAILED, Container='%s', ChunkId='%s', ChunkSize=%" INT64_FMT ", Hash='%s', Block=%u, BlockOffset=%u"),
+				UE_LOGF(LogIoStoreOnDemand, Error, "Chunk %d/%d READ FAILED, Container='%ls', ChunkId='%ls', ChunkSize=%" INT64_FMT ", Hash='%ls', Block=%u, BlockOffset=%u",
 					ChunkIndex + 1, ChunkCount, *Container->Name(), *LexToString(ChunkId), ChunkSize, *LexToString(ChunkEntry.Hash),
 					ChunkLocation.Location.BlockId.Id, ChunkLocation.Location.BlockOffset);
 
@@ -4746,13 +4746,13 @@ FResult FOnDemandInstallCache::Verify()
 
 			if (ChunkHash == ChunkEntry.Hash)
 			{
-				UE_LOG(LogIoStoreOnDemand, VeryVerbose, TEXT("Chunk %d/%d OK, Container='%s', ChunkId='%s', ChunkSize=%" INT64_FMT ", Hash='%s', Block=%u, BlockOffset=%u"),
+				UE_LOGF(LogIoStoreOnDemand, VeryVerbose, "Chunk %d/%d OK, Container='%ls', ChunkId='%ls', ChunkSize=%" INT64_FMT ", Hash='%ls', Block=%u, BlockOffset=%u",
 					ChunkIndex + 1, ChunkCount, *Container->Name(), *LexToString(ChunkId), ChunkSize, *LexToString(ChunkEntry.Hash),
 					ChunkLocation.Location.BlockId.Id, ChunkLocation.Location.BlockOffset);
 			}
 			else
 			{
-				UE_LOG(LogIoStoreOnDemand, Error, TEXT("Chunk %d/%d CORRUPT, Container='%s', ChunkId='%s', ChunkSize=%" INT64_FMT ", Hash='%s', ActualHash='%s', Block=%u, BlockOffset=%u"),
+				UE_LOGF(LogIoStoreOnDemand, Error, "Chunk %d/%d CORRUPT, Container='%ls', ChunkId='%ls', ChunkSize=%" INT64_FMT ", Hash='%ls', ActualHash='%ls', Block=%u, BlockOffset=%u",
 					ChunkIndex + 1, ChunkCount, *Container->Name(), *LexToString(ChunkId), ChunkSize, *LexToString(ChunkEntry.Hash), *LexToString(ChunkHash),
 					ChunkLocation.Location.BlockId.Id, ChunkLocation.Location.BlockOffset);
 
@@ -5397,7 +5397,7 @@ FResult FOnDemandInstallCache::Defrag(
 		SkipLock = nullptr;
 	}	
 
-	UE_LOG(LogIoStoreOnDemand, Display, TEXT("Defrag found %" UINT64_FMT " fragmented bytes of %" UINT64_FMT " total bytes in %i blocks."), 
+	UE_LOGF(LogIoStoreOnDemand, Display, "Defrag found %" UINT64_FMT " fragmented bytes of %" UINT64_FMT " total bytes in %i blocks.", 
 		BlocksToDefragFragmentedSize, BlocksToDefragTotalSize, BlocksToDefrag.Num()); 
 
 	if (TotalCachedBytes > CacheState.MaxCacheSize)
@@ -5657,7 +5657,7 @@ FResult FOnDemandInstallCache::Defrag(
 		}
 	}
 
-	UE_LOG(LogIoStoreOnDemand, Display, TEXT("Defrag removed %" UINT64_FMT " fragmented bytes of %" UINT64_FMT " total bytes in %i blocks from CAS %s."),
+	UE_LOGF(LogIoStoreOnDemand, Display, "Defrag removed %" UINT64_FMT " fragmented bytes of %" UINT64_FMT " total bytes in %i blocks from CAS %ls.",
 		BlocksToDefragFragmentedSize, BlocksToDefragTotalSize, BlocksToDefrag.Num(), LexToString(CacheState.Cas.GetType()));
 
 	if (OutTotalFreedBytes)

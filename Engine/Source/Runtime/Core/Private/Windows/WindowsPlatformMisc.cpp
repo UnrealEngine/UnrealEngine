@@ -1082,7 +1082,7 @@ void FWindowsPlatformMisc::PlatformInit()
 
 	// Get CPU info.
 	const FPlatformMemoryConstants& MemoryConstants = FPlatformMemory::GetConstants();
-	UE_LOG(LogInit, Log, TEXT("CPU Page size=%" SIZE_T_FMT ", Cores=%i"), MemoryConstants.PageSize, FPlatformMisc::NumberOfCores() );
+	UE_LOGF(LogInit, Log, "CPU Page size=%" SIZE_T_FMT ", Cores=%i", MemoryConstants.PageSize, FPlatformMisc::NumberOfCores() );
 
 	// Timer resolution.
 	UE_LOGF(LogInit, Log, "High frequency timer resolution =%f MHz", 0.000001 / FPlatformTime::GetSecondsPerCycle() );

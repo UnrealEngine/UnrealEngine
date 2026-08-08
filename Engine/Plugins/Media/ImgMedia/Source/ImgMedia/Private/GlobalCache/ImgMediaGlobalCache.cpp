@@ -119,7 +119,7 @@ void FImgMediaGlobalCache::AddFrame(const FString& FileName, const FName& Sequen
 	}
 	else
 	{
-		UE_LOG(LogImgMedia, Warning, TEXT("Global cache size %" SIZE_T_FMT " is smaller than frame size %" SIZE_T_FMT "."), MaxSize, FrameSize);
+		UE_LOGF(LogImgMedia, Warning, "Global cache size %" SIZE_T_FMT " is smaller than frame size %" SIZE_T_FMT ".", MaxSize, FrameSize);
 	}
 }
 

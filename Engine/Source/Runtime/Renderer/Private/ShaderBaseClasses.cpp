@@ -212,14 +212,14 @@ void FMaterialShader::VerifyExpressionAndShaderMaps(const FMaterialRenderProxy* 
 		const FString ProxyName = *MaterialRenderProxy->GetFriendlyName();
 		const FString MaterialName = *Material.GetFriendlyName();
 		const TCHAR* ShaderMapDesc = ShaderMap->GetDebugDescription();
-		UE_LOG(
+		UE_LOGF(
 			LogShaders,
 			Warning,//Fatal,
-			TEXT("%s shader uniform expression set mismatch for material %s/%s.\n")
-			TEXT("Shader compilation info:                %s\n")
-			TEXT("Material render proxy compilation info: %s\n")
-			TEXT("Shader uniform expression set:   %u preshaders, %u 2D textures, %u cube textures, %u array textures, %u 3D textures, %u virtual textures, shader map %p\n")
-			TEXT("Material uniform expression set: %u preshaders, %u 2D textures, %u cube textures, %u array textures, %u 3D textures, %u virtual textures, shader map %p\n"),
+			"%ls shader uniform expression set mismatch for material %ls/%ls.\n"
+			"Shader compilation info:                %ls\n"
+			"Material render proxy compilation info: %ls\n"
+			"Shader uniform expression set:   %u preshaders, %u 2D textures, %u cube textures, %u array textures, %u 3D textures, %u virtual textures, shader map %p\n"
+			"Material uniform expression set: %u preshaders, %u 2D textures, %u cube textures, %u array textures, %u 3D textures, %u virtual textures, shader map %p\n",
 			ShaderType->GetName(),
 			*ProxyName,
 			*MaterialName,

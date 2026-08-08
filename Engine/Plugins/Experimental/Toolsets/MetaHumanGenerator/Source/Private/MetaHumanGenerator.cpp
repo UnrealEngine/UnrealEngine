@@ -17,27 +17,27 @@ void UMetaHumanGeneratorSubsystemWrapper::ResetNeckToBody(UMetaHumanCharacter *I
 {
 	if (!InCharacter)
 	{
-		UE_LOG(LogMetaHumanGenerator, Error, TEXT("ResetNeckToBody: Invalid character (nullptr)"));
+		UE_LOGF(LogMetaHumanGenerator, Error, "ResetNeckToBody: Invalid character (nullptr)");
 		return;
 	}
 
 	if (!GEditor)
 	{
-		UE_LOG(LogMetaHumanGenerator, Error, TEXT("ResetNeckToBody: Editor is not available"));
+		UE_LOGF(LogMetaHumanGenerator, Error, "ResetNeckToBody: Editor is not available");
 		return;
 	}
 
 	UMetaHumanCharacterEditorSubsystem *Subsystem = GEditor->GetEditorSubsystem<UMetaHumanCharacterEditorSubsystem>();
 	if (!Subsystem)
 	{
-		UE_LOG(LogMetaHumanGenerator, Error, TEXT("ResetNeckToBody: MetaHumanCharacterEditorSubsystem not available"));
+		UE_LOGF(LogMetaHumanGenerator, Error, "ResetNeckToBody: MetaHumanCharacterEditorSubsystem not available");
 		return;
 	}
 
 	TSharedPtr<FMetaHumanCharacterIdentity::FState> NewState = Subsystem->CopyFaceState(InCharacter);
 	if (!NewState)
 	{
-		UE_LOG(LogMetaHumanGenerator, Error, TEXT("ResetNeckToBody: Failed to copy face state for character %s"), *InCharacter->GetName());
+		UE_LOGF(LogMetaHumanGenerator, Error, "ResetNeckToBody: Failed to copy face state for character %ls", *InCharacter->GetName());
 		return;
 	}
 

@@ -52,7 +52,7 @@ static bool ExtractCustomBucketId(TMap<FSchemaAttributeId, FSchemaVariant>& InOu
 	}
 	else
 	{
-		UE_LOG(LogOnlineServices, Warning, TEXT("[FLobbiesEOSGS] EOSGS_BUCKET_ID_ATTRIBUTE_KEY must be a non-empty string; ignoring custom BucketId."));
+		UE_LOGF(LogOnlineServices, Warning, "[FLobbiesEOSGS] EOSGS_BUCKET_ID_ATTRIBUTE_KEY must be a non-empty string; ignoring custom BucketId.");
 	}
 
 	InOutAttributes.Remove(EOSGS_BUCKET_ID_ATTRIBUTE_KEY);
@@ -197,7 +197,7 @@ TOnlineAsyncOpHandle<FCreateLobby> FLobbiesEOSGS::CreateLobby(FCreateLobby::Para
 			BucketId = FLobbyBucketIdEOS(CustomBucketString);
 		}
 		const FLobbyBucketIdTranslator<ELobbyTranslationType::ToService> BucketTranslator(BucketId);
-		UE_LOG(LogOnlineServices, Verbose, TEXT("[FLobbiesEOSGS::CreateLobby] Using BucketId: %s"), *ToLogString(BucketId));
+		UE_LOGF(LogOnlineServices, Verbose, "[FLobbiesEOSGS::CreateLobby] Using BucketId: %ls", *ToLogString(BucketId));
 
 		EOS_Lobby_CreateLobbyOptions CreateLobbyOptions = {};
 		CreateLobbyOptions.ApiVersion = 10;
@@ -1203,7 +1203,7 @@ TOnlineAsyncOpHandle<FModifyLobbyAttributes> FLobbiesEOSGS::ModifyLobbyAttribute
 
 		if (FilteredRemovedAttributes.Remove(EOSGS_BUCKET_ID_ATTRIBUTE_KEY) > 0)
 		{
-			UE_LOG(LogOnlineServices, Verbose, TEXT("[FLobbiesEOSGS::ModifyLobbyAttributes] BucketId removal is not supported; ignoring."));
+			UE_LOGF(LogOnlineServices, Verbose, "[FLobbiesEOSGS::ModifyLobbyAttributes] BucketId removal is not supported; ignoring.");
 		}
 
 		FLobbyClientDataPrepareClientChanges::Params PrepareParams;

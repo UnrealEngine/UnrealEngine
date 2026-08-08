@@ -127,7 +127,7 @@ static bool CompressBufferImpl(
 
 	if (CompressedSize <= 0)
 	{
-		UE_LOG(LogASDCore, Error, TEXT("Kraken compression failed for: %s"), DiagnosticName);
+		UE_LOGF(LogASDCore, Error, "Kraken compression failed for: %ls", DiagnosticName);
 		return false;
 	}
 
@@ -144,7 +144,7 @@ static bool CompressBufferImpl(
 	const double CompressSeconds = FPlatformTime::Seconds() - CompressStart;
 	const double Ratio           = (double)UncompressedSize / (double)CompressedSize;
 	const double EncodeMBps      = (UncompressedSize / (1024.0 * 1024.0)) / FMath::Max(CompressSeconds, 0.001);
-	UE_LOG(LogASDCore, Display, TEXT("  Compressed: %s (%.1f MB -> %.1f MB, %.1f:1, %.1fs, %.1f MB/s, chunk=%lld MB)"),
+	UE_LOGF(LogASDCore, Display, "  Compressed: %ls (%.1f MB -> %.1f MB, %.1f:1, %.1fs, %.1f MB/s, chunk=%lld MB)",
 		DiagnosticName,
 		UncompressedSize / (1024.0 * 1024.0),
 		CompressedSize   / (1024.0 * 1024.0),
@@ -162,7 +162,7 @@ static bool DecompressBufferImpl(
 {
 	if (CompressedFile.Num() < (int64)sizeof(FCompressedHeader))
 	{
-		UE_LOG(LogASDCore, Error, TEXT("Compressed file too small: %s"), DiagnosticName);
+		UE_LOGF(LogASDCore, Error, "Compressed file too small: %ls", DiagnosticName);
 		return false;
 	}
 
@@ -171,13 +171,13 @@ static bool DecompressBufferImpl(
 
 	if (Header.Magic != ExpectedMagic)
 	{
-		UE_LOG(LogASDCore, Error, TEXT("Invalid compressed file magic in: %s"), DiagnosticName);
+		UE_LOGF(LogASDCore, Error, "Invalid compressed file magic in: %ls", DiagnosticName);
 		return false;
 	}
 
 	if (Header.Version != ASDCompressedVersion)
 	{
-		UE_LOG(LogASDCore, Error, TEXT("Unsupported compressed file version %u (expected %u) in: %s"),
+		UE_LOGF(LogASDCore, Error, "Unsupported compressed file version %u (expected %u) in: %ls",
 			Header.Version, ASDCompressedVersion, DiagnosticName);
 		return false;
 	}
@@ -189,13 +189,13 @@ static bool DecompressBufferImpl(
 	// Subtraction form to avoid signed overflow in the equivalent addition.
 	if (CompressedSize <= 0 || CompressedSize > CompressedFile.Num() - int64(sizeof(FCompressedHeader)))
 	{
-		UE_LOG(LogASDCore, Error, TEXT("Invalid compressed size in: %s"), DiagnosticName);
+		UE_LOGF(LogASDCore, Error, "Invalid compressed size in: %ls", DiagnosticName);
 		return false;
 	}
 
 	if (UncompressedSize <= 0 || UncompressedSize > MAX_UNCOMPRESSED_SIZE)
 	{
-		UE_LOG(LogASDCore, Error, TEXT("Invalid uncompressed size (%lld) in: %s"), UncompressedSize, DiagnosticName);
+		UE_LOGF(LogASDCore, Error, "Invalid uncompressed size (%lld) in: %ls", UncompressedSize, DiagnosticName);
 		return false;
 	}
 
@@ -205,11 +205,11 @@ static bool DecompressBufferImpl(
 		OutBytes.GetData(), UncompressedSize,
 		CompressedData, CompressedSize))
 	{
-		UE_LOG(LogASDCore, Error, TEXT("Kraken decompression failed for: %s"), DiagnosticName);
+		UE_LOGF(LogASDCore, Error, "Kraken decompression failed for: %ls", DiagnosticName);
 		return false;
 	}
 
-	UE_LOG(LogASDCore, Display, TEXT("  Decompressed: %s (%.1f MB -> %.1f MB)"),
+	UE_LOGF(LogASDCore, Display, "  Decompressed: %ls (%.1f MB -> %.1f MB)",
 		DiagnosticName,
 		CompressedSize   / (1024.0 * 1024.0),
 		UncompressedSize / (1024.0 * 1024.0));
@@ -225,7 +225,7 @@ static bool ReplaceFileAtomically(const FString& FilePath, TArrayView<const uint
 	const FString TempPath = FilePath + TEXT(".compress.tmp");
 	if (!FFileHelper::SaveArrayToFile(MakeArrayView(Bytes.GetData(), Bytes.Num()), *TempPath))
 	{
-		UE_LOG(LogASDCore, Error, TEXT("Failed to write temp file for in-place replacement: %s (target: %s)"), *TempPath, DiagnosticName);
+		UE_LOGF(LogASDCore, Error, "Failed to write temp file for in-place replacement: %ls (target: %ls)", *TempPath, DiagnosticName);
 		IFileManager::Get().Delete(*TempPath, /*RequireExists=*/false, /*EvenReadOnly=*/false, /*Quiet=*/true);
 		return false;
 	}
@@ -242,7 +242,7 @@ static bool ReplaceFileAtomically(const FString& FilePath, TArrayView<const uint
 	// rather than mask it by force-replacing.
 	if (!IFileManager::Get().Move(*FilePath, *TempPath, /*Replace=*/true, /*EvenIfReadOnly=*/false, /*Attributes=*/false, /*bDoNotRetryOrError=*/false))
 	{
-		UE_LOG(LogASDCore, Error, TEXT("Failed to atomically replace file with temp: %s (target: %s)"), *TempPath, DiagnosticName);
+		UE_LOGF(LogASDCore, Error, "Failed to atomically replace file with temp: %ls (target: %ls)", *TempPath, DiagnosticName);
 		IFileManager::Get().Delete(*TempPath, /*RequireExists=*/false, /*EvenReadOnly=*/false, /*Quiet=*/true);
 		return false;
 	}
@@ -258,7 +258,7 @@ bool CompressFileInPlace(const FString& FilePath, uint32 Magic, int64 MinChunkSi
 	TArray64<uint8> UncompressedData;
 	if (!FFileHelper::LoadFileToArray(UncompressedData, *FilePath))
 	{
-		UE_LOG(LogASDCore, Error, TEXT("Failed to read file for compression: %s"), *FilePath);
+		UE_LOGF(LogASDCore, Error, "Failed to read file for compression: %ls", *FilePath);
 		return false;
 	}
 
@@ -283,7 +283,7 @@ bool DecompressFileInPlace(const FString& FilePath, uint32 ExpectedMagic)
 	const EProbeResult Probe = ProbeCompressedFile(FilePath, ExpectedMagic, ActualMagic);
 	if (Probe == EProbeResult::NotCompressed)
 	{
-		UE_LOG(LogASDCore, Verbose, TEXT("DecompressFileInPlace: no-op (already uncompressed): %s"), *FilePath);
+		UE_LOGF(LogASDCore, Verbose, "DecompressFileInPlace: no-op (already uncompressed): %ls", *FilePath);
 		return true;
 	}
 	if (Probe == EProbeResult::CompressedWrongMagic)
@@ -292,8 +292,8 @@ bool DecompressFileInPlace(const FString& FilePath, uint32 ExpectedMagic)
 		// This is a routing bug somewhere upstream (e.g. PSDB landed in an SODB slot); silently
 		// no-op'ing would let downstream readers crash on opaque bytes. Fail loudly here so
 		// the offending caller surfaces in the log.
-		UE_LOG(LogASDCore, Error,
-			TEXT("DecompressFileInPlace: %s is ASD-compressed with magic '%s' but caller expected '%s' -- upstream routing bug"),
+		UE_LOGF(LogASDCore, Error,
+			"DecompressFileInPlace: %ls is ASD-compressed with magic '%ls' but caller expected '%ls' -- upstream routing bug",
 			*FilePath, *FormatMagic(ActualMagic), *FormatMagic(ExpectedMagic));
 		return false;
 	}
@@ -301,7 +301,7 @@ bool DecompressFileInPlace(const FString& FilePath, uint32 ExpectedMagic)
 	TArray64<uint8> FileData;
 	if (!FFileHelper::LoadFileToArray(FileData, *FilePath))
 	{
-		UE_LOG(LogASDCore, Error, TEXT("Failed to read file for in-place decompression: %s"), *FilePath);
+		UE_LOGF(LogASDCore, Error, "Failed to read file for in-place decompression: %ls", *FilePath);
 		return false;
 	}
 

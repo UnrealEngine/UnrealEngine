@@ -818,7 +818,7 @@ bool FIoStoreShaderLibraryProcessor::ConvertToIoStoreShaderLibrary(FContainerTar
 		const int32 NumShaders = SourceSerializedShaders.ShaderEntries.Num();
 		const int64 OriginalSize = SourceSerializedShaders.GetTotalShaderCodeSize();
 		
-		UE_LOG(LogIoStore, Display, TEXT("Dematerializing %d shaders for '%s'"), NumShaders, *LibraryNameInfo.GetLibraryName());
+		UE_LOGF(LogIoStore, Display, "Dematerializing %d shaders for '%ls'", NumShaders, *LibraryNameInfo.GetLibraryName());
 		
 		// Demat against shipping table (frozen or local)
 		DematerializeArchiveShaders(Ctx->Materializer, Ctx->CanonicalTable, SourceSerializedShaders, SerializedShaders);
@@ -835,8 +835,8 @@ bool FIoStoreShaderLibraryProcessor::ConvertToIoStoreShaderLibrary(FContainerTar
 			const float LocalRatio  = OriginalSize > 0 ? 100.0f * static_cast<float>(LocalSize) / OriginalSize : 100.0f;
 			const float Staleness   = LocalSize > 0 ? static_cast<float>(ShippingSize) / LocalSize : 1.0f;
 			
-			UE_LOG(
-				LogIoStore, Display, TEXT("  '%s' Comparison: Original=%lldKB, Frozen=%lldKB (%.1f%%), Local=%lldKB (%.1f%%)"),
+			UE_LOGF(
+				LogIoStore, Display, "  '%ls' Comparison: Original=%lldKB, Frozen=%lldKB (%.1f%%), Local=%lldKB (%.1f%%)",
 				*LibraryNameInfo.GetLibraryName(),
 				OriginalSize / 1024, 
 				ShippingSize / 1024, 
@@ -847,8 +847,8 @@ bool FIoStoreShaderLibraryProcessor::ConvertToIoStoreShaderLibrary(FContainerTar
 			
 			if (Staleness > CVarShaderLibraryFrozenCanonicalTableStaleRatio->GetFloat())
 			{
-				UE_LOG(
-					LogIoStore, Warning, TEXT("  Frozen canonical table is stale for '%s', frozen is %.1f%% larger than local survey & dematerialization. Consider regenerating."),
+				UE_LOGF(
+					LogIoStore, Warning, "  Frozen canonical table is stale for '%ls', frozen is %.1f%% larger than local survey & dematerialization. Consider regenerating.",
 					*LibraryNameInfo.GetLibraryName(), (Staleness - 1.0f) * 100.0f
 				);
 			}
@@ -856,8 +856,8 @@ bool FIoStoreShaderLibraryProcessor::ConvertToIoStoreShaderLibrary(FContainerTar
 		else
 		{
 			const float Ratio = OriginalSize > 0 ? 100.0f * static_cast<float>(ShippingSize) / OriginalSize : 100.0f;
-			UE_LOG(
-				LogIoStore, Display, TEXT("  '%s' Comparison: Original=%lldKB, Dematerialized=%lldKB (%.1f%%)"),
+			UE_LOGF(
+				LogIoStore, Display, "  '%ls' Comparison: Original=%lldKB, Dematerialized=%lldKB (%.1f%%)",
 				*LibraryNameInfo.GetLibraryName(), OriginalSize / 1024, ShippingSize / 1024, Ratio
 			);
 		}
@@ -897,7 +897,7 @@ bool FIoStoreShaderLibraryProcessor::ConvertToIoStoreShaderLibrary(FContainerTar
 		{
 			if ((RuntimeGroupCompression = ShaderRuntime->GetGroupCompression()))
 			{
-				UE_LOG(LogIoStore, Display, TEXT("Shader runtime group compression enabled"));
+				UE_LOGF(LogIoStore, Display, "Shader runtime group compression enabled");
 			}
 		}
 	}
@@ -968,9 +968,9 @@ bool FIoStoreShaderLibraryProcessor::ConvertToIoStoreShaderLibrary(FContainerTar
 	// Debug stats
 	if (RuntimeGroupCompression)
 	{
-		UE_LOG(
+		UE_LOGF(
 			LogIoStore, Display,
-			TEXT("Shader runtime group compression: %llu -> %llu bytes (%.1f%%)"),
+			"Shader runtime group compression: %llu -> %llu bytes (%.1f%%)",
 			RuntimeStats.AccumulatedOriginal.load(), RuntimeStats.AccumulatedRGC.load(),
 			static_cast<float>(RuntimeStats.AccumulatedRGC.load()) / static_cast<float>(RuntimeStats.AccumulatedOriginal.load()) * 100.0f
 		);
@@ -1497,7 +1497,7 @@ void FIoStoreShaderLibraryProcessor::BuildSharedMaterializationCanonicalTables(F
 			continue;
 		}
 
-		UE_LOG(LogIoStore, Display, TEXT("Surveying all archives for platform %d with %d workers"), static_cast<int32>(Platform), NumWorkers);
+		UE_LOGF(LogIoStore, Display, "Surveying all archives for platform %d with %d workers", static_cast<int32>(Platform), NumWorkers);
 		
 		TArray<FShaderRuntimeCanonicalTable*> WorkerTables;
 		WorkerTables.SetNum(NumWorkers);
@@ -1527,7 +1527,7 @@ void FIoStoreShaderLibraryProcessor::BuildSharedMaterializationCanonicalTables(F
 #if WITH_EDITORONLY_DATA
 			if (TUniquePtr<FSerializedShaderArchiveBuffer> const* Assigned = AllAssignedSerializedShaders.Find(&TargetFile))
 			{
-				UE_LOG(LogIoStore, Display, TEXT("  Surveying pre-assigned '%s': %d shaders"), *TargetFile.NormalizedSourcePath, (*Assigned)->ShaderEntries.Num());
+				UE_LOGF(LogIoStore, Display, "  Surveying pre-assigned '%ls': %d shaders", *TargetFile.NormalizedSourcePath, (*Assigned)->ShaderEntries.Num());
 				DematerializeSurveyArchive(Materializer, **Assigned, WorkerTables, NumWorkers);
 				return;
 			}
@@ -1538,7 +1538,7 @@ void FIoStoreShaderLibraryProcessor::BuildSharedMaterializationCanonicalTables(F
 			FSerializedShaderArchiveBuffer SerializedShaders;
 			if (LoadSerializedShaders(TargetFile, SerializedShaders, false, &FileNameInfo))
 			{
-				UE_LOG(LogIoStore, Display, TEXT("  Surveying '%s': %d shaders"), *TargetFile.NormalizedSourcePath, SerializedShaders.ShaderEntries.Num());
+				UE_LOGF(LogIoStore, Display, "  Surveying '%ls': %d shaders", *TargetFile.NormalizedSourcePath, SerializedShaders.ShaderEntries.Num());
 				DematerializeSurveyArchive(Materializer, SerializedShaders, WorkerTables, NumWorkers);
 			}
 		});
@@ -1580,14 +1580,14 @@ void FIoStoreShaderLibraryProcessor::BuildSharedMaterializationCanonicalTables(F
 				Context.CanonicalTable = FrozenTable;
 				Context.bUsingFrozenTable = true;
 				
-				UE_LOG(LogIoStore, Display, TEXT("Loaded frozen canonical table from '%s'"), *FrozenTablePath);
+				UE_LOGF(LogIoStore, Display, "Loaded frozen canonical table from '%ls'", *FrozenTablePath);
 			}
 		}
 		
 		if (!Context.bUsingFrozenTable)
 		{
 			Context.CanonicalTable = CanonicalTable;
-			UE_LOG(LogIoStore, Display, TEXT("No frozen canonical table found at '%s', using local"), *FrozenTablePath);
+			UE_LOGF(LogIoStore, Display, "No frozen canonical table found at '%ls', using local", *FrozenTablePath);
 		}
 		
 		// Serialize the shipping table (frozen or local)
@@ -1601,9 +1601,9 @@ void FIoStoreShaderLibraryProcessor::BuildSharedMaterializationCanonicalTables(F
 		Context.TableChunk.LoadOrderFactor = 0;
 
 		// Diagnostic
-		UE_LOG(
+		UE_LOGF(
 			LogIoStore, Display, 
-			TEXT("Canonical table for platform %d packaged as IoChunk '%s' (%s, %d bytes)"),
+			"Canonical table for platform %d packaged as IoChunk '%ls' (%ls, %d bytes)",
 			static_cast<int32>(Platform), *LexToString(Context.TableChunk.ChunkId), *PlatformName.ToString(), TableData.Num()
 		);
 
@@ -1619,7 +1619,7 @@ void FIoStoreShaderLibraryProcessor::BuildSharedMaterializationCanonicalTables(F
 			if (ArtifactAr)
 			{
 				ArtifactAr->Serialize(TableData.GetData(), TableData.Num());
-				UE_LOG(LogIoStore, Display, TEXT("Canonical table artifact written to '%s'"), *ArtifactPath);
+				UE_LOGF(LogIoStore, Display, "Canonical table artifact written to '%ls'", *ArtifactPath);
 			}
 		}
 	}
@@ -1925,7 +1925,7 @@ void FIoStoreShaderLibraryProcessor::ProcessShaderLibraries(const FIoStoreArgume
 			FIoWriteOptions WriteOptions;
 			WriteOptions.DebugName = TEXT("MaterializationCanonicalTable");
 			GlobalIoStoreWriter->Append(Ctx.TableChunk.ChunkId, MoveTemp(Ctx.TableChunk.CodeIoBuffer), WriteOptions);
-			UE_LOG(LogIoStore, Display, TEXT("Appended canonical table IoChunk '%s' to global container"), *LexToString(Ctx.TableChunk.ChunkId));
+			UE_LOGF(LogIoStore, Display, "Appended canonical table IoChunk '%ls' to global container", *LexToString(Ctx.TableChunk.ChunkId));
 		}
 
 		// Discard local table (if separate from shipping table)

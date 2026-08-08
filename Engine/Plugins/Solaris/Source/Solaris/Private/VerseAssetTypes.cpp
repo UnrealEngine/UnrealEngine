@@ -1120,7 +1120,7 @@ uLang::CUTF8String FKnownAssetTypesImpl::GenerateAssetManifest(
 				}
 			}
 
-			UE_LOG(LogSolaris, Verbose, TEXT("AssetManifest DDC [%hs]: %d/%d hits"),
+			UE_LOGF(LogSolaris, Verbose, "AssetManifest DDC [%s]: %d/%d hits",
 				PackageName.AsCString(), CachedPayloads.Num(), Ctx.AssetDDCKeys.Num());
 		}
 	}

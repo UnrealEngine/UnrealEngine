@@ -1724,7 +1724,7 @@ public:
 		check(HasPackage());
 		if (PublicExportMap.Remove(ExportHash))
 		{
-			UE_LOG(LogStreaming, VeryVerbose, TEXT("Package %s got its export %" UINT64_X_FMT " removed %s"), *GetPackage()->GetPathName(), ExportHash, *ObjectName.ToString());
+			UE_LOGF(LogStreaming, VeryVerbose, "Package %ls got its export %" UINT64_X_FMT " removed %ls", *GetPackage()->GetPathName(), ExportHash, *ObjectName.ToString());
 			bAreAllPublicExportsLoaded = false;
 		}
 	}
@@ -10596,7 +10596,7 @@ void FAsyncLoadingThread2::CleanupSyncLoadContext(FAsyncLoadingThreadState2& Thr
 			}
 
 			// Request is fulfilled, release it
-			UE_LOG(LogStreaming, VeryVerbose, TEXT("Popping ALT SyncLoadContext %" UINT64_FMT), SyncLoadContext->ContextId);
+			UE_LOGF(LogStreaming, VeryVerbose, "Popping ALT SyncLoadContext %" UINT64_FMT, SyncLoadContext->ContextId);
 			SyncLoadContext->DoneEvent.Notify();
 			SyncLoadContext->ReleaseRef();
 			ThreadState.SyncLoadContextStack.Pop();
@@ -10619,7 +10619,7 @@ void FAsyncLoadingThread2::UpdateSyncLoadContext(FAsyncLoadingThreadState2& Thre
 			ThreadState.SyncLoadContextStack.Push(CreatedOnOtherThread);
 
 			bRequiresSecondCleanup = true;
-			UE_LOG(LogStreaming, VeryVerbose, TEXT("Pushing ALT SyncLoadContext %" UINT64_FMT), CreatedOnOtherThread->ContextId);
+			UE_LOGF(LogStreaming, VeryVerbose, "Pushing ALT SyncLoadContext %" UINT64_FMT, CreatedOnOtherThread->ContextId);
 		}
 
 		// Retire newly pushed complete/invalid contexts for which we aren't loading any requests
@@ -12927,7 +12927,7 @@ void FAsyncLoadingThread2::FlushLoadingFromParallelLoadingThread(FAsyncLoadingTh
 
 	FAsyncLoadingSyncLoadContext* SyncLoadContext = new FAsyncLoadingSyncLoadContext(RequestIDs, FAsyncPackage2::GetCurrentlyExecutingPackage(ThreadState));
 
-	UE_LOG(LogStreaming, VeryVerbose, TEXT("Pushing ALT Worker SyncLoadContext %" UINT64_FMT), SyncLoadContext->ContextId);
+	UE_LOGF(LogStreaming, VeryVerbose, "Pushing ALT Worker SyncLoadContext %" UINT64_FMT, SyncLoadContext->ContextId);
 	ThreadState.SyncLoadContextStack.Push(SyncLoadContext);
 
 	SyncLoadContext->AddRef();
@@ -12939,7 +12939,7 @@ void FAsyncLoadingThread2::FlushLoadingFromParallelLoadingThread(FAsyncLoadingTh
 	check(!ContainsAnyRequestID(SyncLoadContext->RequestIDs));
 
 	check(ThreadState.SyncLoadContextStack.Top() == SyncLoadContext);
-	UE_LOG(LogStreaming, VeryVerbose, TEXT("Popping ALT Worker SyncLoadContext %" UINT64_FMT), ThreadState.SyncLoadContextStack.Top()->ContextId);
+	UE_LOGF(LogStreaming, VeryVerbose, "Popping ALT Worker SyncLoadContext %" UINT64_FMT, ThreadState.SyncLoadContextStack.Top()->ContextId);
 	ThreadState.SyncLoadContextStack.Pop();
 	SyncLoadContext->ReleaseRef();
 	AltZenaphore.NotifyOne();
@@ -12956,7 +12956,7 @@ void FAsyncLoadingThread2::FlushLoadingFromLoadingThread(FAsyncLoadingThreadStat
 
 	FAsyncLoadingSyncLoadContext* SyncLoadContext = new FAsyncLoadingSyncLoadContext(RequestIDs, FAsyncPackage2::GetCurrentlyExecutingPackage(ThreadState));
 
-	UE_LOG(LogStreaming, VeryVerbose, TEXT("Pushing ALT SyncLoadContext %" UINT64_FMT), SyncLoadContext->ContextId);
+	UE_LOGF(LogStreaming, VeryVerbose, "Pushing ALT SyncLoadContext %" UINT64_FMT, SyncLoadContext->ContextId);
 	AsyncLoadingThreadState->SyncLoadContextStack.Push(SyncLoadContext);
 
 	// We handle the context push/pop manually since we don't interact with the main thread during this time.
@@ -12988,7 +12988,7 @@ void FAsyncLoadingThread2::FlushLoadingFromLoadingThread(FAsyncLoadingThreadStat
 	}
 
 	check(AsyncLoadingThreadState->SyncLoadContextStack.Top() == SyncLoadContext);
-	UE_LOG(LogStreaming, VeryVerbose, TEXT("Popping ALT SyncLoadContext %" UINT64_FMT), AsyncLoadingThreadState->SyncLoadContextStack.Top()->ContextId);
+	UE_LOGF(LogStreaming, VeryVerbose, "Popping ALT SyncLoadContext %" UINT64_FMT, AsyncLoadingThreadState->SyncLoadContextStack.Top()->ContextId);
 	AsyncLoadingThreadState->SyncLoadContextStack.Pop();
 	delete SyncLoadContext;
 }
@@ -13103,7 +13103,7 @@ void FAsyncLoadingThread2::FlushLoading(TConstArrayView<int32> RequestIDs)
 		{
 			SyncLoadContext = new FAsyncLoadingSyncLoadContext(RequestIDs, CurrentlyExecutingPackage);
 
-			UE_LOG(LogStreaming, VeryVerbose, TEXT("Pushing GT SyncLoadContext %" UINT64_FMT), SyncLoadContext->ContextId);
+			UE_LOGF(LogStreaming, VeryVerbose, "Pushing GT SyncLoadContext %" UINT64_FMT, SyncLoadContext->ContextId);
 
 			GameThreadState->SyncLoadContextStack.Push(SyncLoadContext);
 			if (AsyncLoadingThreadState)
@@ -13253,7 +13253,7 @@ void FAsyncLoadingThread2::FlushLoading(TConstArrayView<int32> RequestIDs)
 		{
 			check(GameThreadState->SyncLoadContextStack.Top() == SyncLoadContext);
 
-			UE_LOG(LogStreaming, VeryVerbose, TEXT("Popping GT SyncLoadContext %" UINT64_FMT), SyncLoadContext->ContextId);
+			UE_LOGF(LogStreaming, VeryVerbose, "Popping GT SyncLoadContext %" UINT64_FMT, SyncLoadContext->ContextId);
 
 			SyncLoadContext->ReleaseRef();
 			GameThreadState->SyncLoadContextStack.Pop();

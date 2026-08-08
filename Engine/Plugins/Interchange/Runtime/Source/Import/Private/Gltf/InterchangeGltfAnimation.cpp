@@ -825,7 +825,7 @@ namespace UE::Interchange::Gltf::Private
 
 						if (FrameRate != FAnimationTimes::DefaultFrameRate)
 						{
-							UE_LOG(LogInterchangeImport, Display, TEXT("Animation [%s] FrameRate identified as %.3f"), *AnimationName, FrameRate);
+							UE_LOGF(LogInterchangeImport, Display, "Animation [%ls] FrameRate identified as %.3f", *AnimationName, FrameRate);
 						}
 						return;
 					}
@@ -834,7 +834,7 @@ namespace UE::Interchange::Gltf::Private
 				
 				FrameRate = FAnimationTimes::DefaultFrameRate;
 				AtLeast1FrameLong();
-				UE_LOG(LogInterchangeImport, Display, TEXT("Animation [%s] FrameRate could not be identified. Using default %f."), *AnimationName, FrameRate);
+				UE_LOGF(LogInterchangeImport, Display, "Animation [%ls] FrameRate could not be identified. Using default %f.", *AnimationName, FrameRate);
 			}
 
 			void AcquireJointsWithBindPose(int32 CurrentIndex, TSet<int32>& Joints)

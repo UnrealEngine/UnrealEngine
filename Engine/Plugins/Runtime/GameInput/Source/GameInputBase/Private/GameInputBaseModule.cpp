@@ -257,7 +257,7 @@ void FGameInputBaseModule::InitializeHapticAudioFactory()
 	if (GetDefault<UGameInputDeveloperSettings>()->IsHapticSupportEnabled()
 		&& FGenericPlatformMisc::IsPreferredInputDevice(TEXT("GameInput")))
 	{
-		UE_LOG(LogGameInput, Log, TEXT("GameInputBase: creating haptic endpoint factory (Vibration Output)"));
+		UE_LOGF(LogGameInput, Log, "GameInputBase: creating haptic endpoint factory (Vibration Output)");
 		
 		HapticAudioFactory = MakeUnique<FGameInputHapticEndpointFactory>();
 	}

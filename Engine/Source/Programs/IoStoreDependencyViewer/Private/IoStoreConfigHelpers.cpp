@@ -395,7 +395,7 @@ namespace IoStoreConfig
 
 		if (OutConfig.Namespace.IsEmpty() || OutConfig.BucketId.IsEmpty() || OutConfig.BuildId.IsEmpty())
 		{
-			UE_LOG(LogIoStoreConfig, Error, TEXT("download.ini missing required fields (Namespace, BucketId, BuildId): %s"), *IniPath);
+			UE_LOGF(LogIoStoreConfig, Error, "download.ini missing required fields (Namespace, BucketId, BuildId): %ls", *IniPath);
 			return false;
 		}
 

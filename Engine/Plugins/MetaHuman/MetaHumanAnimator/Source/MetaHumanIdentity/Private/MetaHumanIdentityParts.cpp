@@ -1590,7 +1590,7 @@ bool UMetaHumanIdentityFace::GetPredictiveSolversTaskConfig(FPredictiveSolversTa
 	}
 	else
 	{
-		UE_LOG(LogMetaHumanIdentity, Warning, TEXT("PredictiveSolver not available. Skipping predictive solver training data."));
+		UE_LOGF(LogMetaHumanIdentity, Warning, "PredictiveSolver not available. Skipping predictive solver training data.");
 		return false;
 	}
 
@@ -1713,7 +1713,7 @@ void UMetaHumanIdentityFace::LoadDefaultFaceFittingSolvers()
 		// so that DDC fill and other non-interactive workflows can proceed.
 		if (!DefaultSolver->PredictiveSolver)
 		{
-			UE_LOG(LogMetaHumanIdentity, Warning, TEXT("PredictiveSolver not available. Predictive solver training will be unavailable."));
+			UE_LOGF(LogMetaHumanIdentity, Warning, "PredictiveSolver not available. Predictive solver training will be unavailable.");
 		}
 	}
 

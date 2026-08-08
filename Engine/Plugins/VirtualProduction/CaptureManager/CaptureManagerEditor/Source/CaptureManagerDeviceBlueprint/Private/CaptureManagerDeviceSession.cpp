@@ -291,7 +291,7 @@ void UCaptureManagerDeviceSession::Disconnect()
 		LocalImpl->Device->CancelAllExports();
 		if (!LocalImpl->OperationGate.WaitForAll(FTimespan::FromSeconds(CVarDisconnectTimeoutSeconds.GetValueOnAnyThread())))
 		{
-			UE_LOG(LogCaptureManagerDevice, Error, TEXT("Timed out waiting for operations to complete during disconnect"));
+			UE_LOGF(LogCaptureManagerDevice, Error, "Timed out waiting for operations to complete during disconnect");
 		}
 		LocalImpl->Device->Stop();
 	}
@@ -330,7 +330,7 @@ bool UCaptureManagerDeviceSession::FetchTakes(TArray<FCaptureManagerDeviceTakeIn
 		Info.TakeNumber = Take.TakeNumber;
 		if (!FDateTime::ParseIso8601(*Take.DateTime, Info.DateTime))
 		{
-			UE_LOG(LogCaptureManagerDevice, Warning, TEXT("Failed to parse DateTime '%s' for take '%s'"), *Take.DateTime, *Take.Name);
+			UE_LOGF(LogCaptureManagerDevice, Warning, "Failed to parse DateTime '%ls' for take '%ls'", *Take.DateTime, *Take.Name);
 		}
 		int64 TotalSize = 0;
 		for (const FGetTakeMetadataResponse::FFileObject& File : Take.Files)
@@ -403,7 +403,7 @@ bool UCaptureManagerDeviceSession::DownloadTake(const FString& TakeName, const F
 
 	if (IFileManager::Get().DirectoryExists(*TakeDirectory))
 	{
-		UE_LOG(LogCaptureManagerDevice, Log, TEXT("Replacing existing take directory: %s"), *TakeDirectory);
+		UE_LOGF(LogCaptureManagerDevice, Log, "Replacing existing take directory: %ls", *TakeDirectory);
 		if (!IFileManager::Get().DeleteDirectory(*TakeDirectory, false, true))
 		{
 			OutErrorCode = ECaptureManagerDeviceError::DownloadFailed;

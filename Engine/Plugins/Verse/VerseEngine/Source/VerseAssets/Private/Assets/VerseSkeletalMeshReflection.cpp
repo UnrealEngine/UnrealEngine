@@ -239,8 +239,8 @@ bool SkeletalMeshInstancedReflection::GetVersePropertiesFromObjectProperties(con
 					if (!AnimDecl.IsFilled())
 					{
 						// The runtime seeding path resolves classes directly and still works when this digest-side lookup fails, so a silent skip here would be confusing.
-						UE_LOG(LogVerseAssets, Warning,
-							TEXT("SkeletalMeshReflection: '%s': default modifier animation '%s' does not resolve to a Verse asset declaration and will NOT be seeded in the asset digest. Is the animation inside Verse-enabled content reachable from this module?"),
+						UE_LOGF(LogVerseAssets, Warning,
+							"SkeletalMeshReflection: '%ls': default modifier animation '%ls' does not resolve to a Verse asset declaration and will NOT be seeded in the asset digest. Is the animation inside Verse-enabled content reachable from this module?",
 							*Input.AssetData->AssetName.ToString(), *AnimPath->ToString());
 						continue;
 					}
@@ -344,7 +344,7 @@ bool SkeletalMeshInstancedReflection::GetVersePropertiesFromObjectProperties(con
 
 				if (BoneNameSet.Contains(VerseName))
 				{
-					UE_LOG(LogVerseAssets, Warning, TEXT("SkeletalMeshReflection: bone/socket name collision '%s' on '%s' - skipping duplicate."), *MangledStr, *Input.AssetData->AssetName.ToString());
+					UE_LOGF(LogVerseAssets, Warning, "SkeletalMeshReflection: bone/socket name collision '%ls' on '%ls' - skipping duplicate.", *MangledStr, *Input.AssetData->AssetName.ToString());
 					return;
 				}
 				BoneNameSet.Add(VerseName);

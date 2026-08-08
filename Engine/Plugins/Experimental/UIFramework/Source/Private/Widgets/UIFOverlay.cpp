@@ -188,19 +188,19 @@ void UUIFrameworkOverlay::LocalAddChild(FUIFrameworkWidgetId ChildId)
 			}
 			else
 			{
-				UE_LOG(LogUIFramework, Log, TEXT("The widget '%" INT64_FMT "' doesn't exist in the WidgetTree."), ChildId.GetKey());
+				UE_LOGF(LogUIFramework, Log, "The widget '%" INT64_FMT "' doesn't exist in the WidgetTree.", ChildId.GetKey());
 				Super::LocalAddChild(ChildId);
 			}
 		}
 		else
 		{
-			UE_LOG(LogUIFramework, Log, TEXT("The widget '%" INT64_FMT "' doesn't exist in the WidgetTree."), ChildId.GetKey());
+			UE_LOGF(LogUIFramework, Log, "The widget '%" INT64_FMT "' doesn't exist in the WidgetTree.", ChildId.GetKey());
 			Super::LocalAddChild(ChildId);
 		}
 	}
 	else
 	{
-		UE_LOG(LogUIFramework, Verbose, TEXT("The widget '%" INT64_FMT "' was not found in the Overlay Slots."), ChildId.GetKey());
+		UE_LOGF(LogUIFramework, Verbose, "The widget '%" INT64_FMT "' was not found in the Overlay Slots.", ChildId.GetKey());
 		Super::LocalAddChild(ChildId);
 	}
 }

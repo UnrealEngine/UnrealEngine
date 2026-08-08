@@ -64,18 +64,18 @@ int32 USemanticSearchIndexCommandlet::Main(const FString& Params)
 		}
 		else if (!SlowPathArg.Equals(TEXT("off"), ESearchCase::IgnoreCase))
 		{
-			UE_LOG(LogSemanticSearchCommandlet, Warning, TEXT("Unrecognised -SlowPath=%s; defaulting to off"), *SlowPathArg);
+			UE_LOGF(LogSemanticSearchCommandlet, Warning, "Unrecognised -SlowPath=%ls; defaulting to off", *SlowPathArg);
 		}
 	}
 
-	UE_LOG(LogSemanticSearchCommandlet, Log, TEXT("SemanticSearchIndex commandlet starting (timeout=%ds, slowPath=%s)"),
+	UE_LOGF(LogSemanticSearchCommandlet, Log, "SemanticSearchIndex commandlet starting (timeout=%ds, slowPath=%ls)",
 		TimeoutSeconds, SlowPathLabel);
 
 	// 1. Wait for asset registry to finish scanning
-	UE_LOG(LogSemanticSearchCommandlet, Log, TEXT("Waiting for asset registry..."));
+	UE_LOGF(LogSemanticSearchCommandlet, Log, "Waiting for asset registry...");
 	IAssetRegistry& AssetRegistry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry")).Get();
 	AssetRegistry.SearchAllAssets(/*bSynchronousSearch=*/true);
-	UE_LOG(LogSemanticSearchCommandlet, Log, TEXT("Asset registry loaded"));
+	UE_LOGF(LogSemanticSearchCommandlet, Log, "Asset registry loaded");
 
 	FAssetProcessorManager::Get().SetSlowPathMode(SlowPathMode);
 
@@ -87,14 +87,14 @@ int32 USemanticSearchIndexCommandlet::Main(const FString& Params)
 	const double StartTime = FPlatformTime::Seconds();
 	const float DeltaTime = 0.05f;
 
-	UE_LOG(LogSemanticSearchCommandlet, Log, TEXT("Indexing in progress, pumping engine systems..."));
+	UE_LOGF(LogSemanticSearchCommandlet, Log, "Indexing in progress, pumping engine systems...");
 
 	while (Module.IsIndexingInProgress())
 	{
 		const double Elapsed = FPlatformTime::Seconds() - StartTime;
 		if (Elapsed > static_cast<double>(TimeoutSeconds))
 		{
-			UE_LOG(LogSemanticSearchCommandlet, Error, TEXT("Indexing timed out after %d seconds"), TimeoutSeconds);
+			UE_LOGF(LogSemanticSearchCommandlet, Error, "Indexing timed out after %d seconds", TimeoutSeconds);
 			Module.CancelIndexing();
 			FHybridSearchIndex::Get().StopCommandQueue();
 			return 1;
@@ -126,7 +126,7 @@ int32 USemanticSearchIndexCommandlet::Main(const FString& Params)
 
 	// Log final stats
 	FSemanticSearchIndexStats Stats = FHybridSearchIndex::Get().GetCachedIndexStats();
-	UE_LOG(LogSemanticSearchCommandlet, Log, TEXT("Indexing complete in %.1fs (vector: %d, BM25: %d, failed: %d, preprocessor-rejected: %d)"),
+	UE_LOGF(LogSemanticSearchCommandlet, Log, "Indexing complete in %.1fs (vector: %d, BM25: %d, failed: %d, preprocessor-rejected: %d)",
 		ElapsedTotal, Stats.VectorCount, Stats.BM25Count, Stats.FailedCount, Stats.PreProcessorFailedCount);
 
 	// 4. Drain the command queue and shut down

@@ -3636,7 +3636,7 @@ void UPCGComponent::ResetIgnoredChangeOrigins(bool bLogIfAnyPresent)
 
 	if (bLogIfAnyPresent && !IgnoredChangeOriginsToCounters.IsEmpty())
 	{
-		UE_LOG(LogPCG, Warning, TEXT("[%s/%s] ResetIgnoredChangeOrigins: IgnoredChangeOrigins should be empty but %d found, purged."),
+		UE_LOGF(LogPCG, Warning, "[%ls/%ls] ResetIgnoredChangeOrigins: IgnoredChangeOrigins should be empty but %d found, purged.",
 			GetOwner() ? *GetOwner()->GetName() : TEXT("MISSINGACTOR"),
 			*GetName(),
 			IgnoredChangeOriginsToCounters.Num());

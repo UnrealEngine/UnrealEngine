@@ -320,7 +320,7 @@ void FPhysicsReplicationCacheAsync::ProcessAsyncInputs()
 #if !UE_BUILD_SHIPPING
 				if (ReplicationCacheCvars::LogTeleportSequence != 0)
 				{
-					UE_LOG(LogPhysics, Log, TEXT("[TeleportSeq] Cache GT-drain: OutboundTeleportSeq=%u for PhysicsObject=%p"), CacheData.OutboundTeleportSeq & 0x07, PhysicsObject);
+					UE_LOGF(LogPhysics, Log, "[TeleportSeq] Cache GT-drain: OutboundTeleportSeq=%u for PhysicsObject=%p", CacheData.OutboundTeleportSeq & 0x07, PhysicsObject);
 				}
 #endif
 			}
@@ -431,7 +431,7 @@ void FPhysicsReplicationCacheAsync::RegisterTeleport_Internal(Chaos::FConstPhysi
 #if !UE_BUILD_SHIPPING
 	if (ReplicationCacheCvars::LogTeleportSequence != 0)
 	{
-		UE_LOG(LogPhysics, Log, TEXT("[TeleportSeq] Cache PT-direct: OutboundTeleportSeq=%u for PhysicsObject=%p"), CacheData.OutboundTeleportSeq & 0x07, Handle);
+		UE_LOGF(LogPhysics, Log, "[TeleportSeq] Cache PT-direct: OutboundTeleportSeq=%u for PhysicsObject=%p", CacheData.OutboundTeleportSeq & 0x07, Handle);
 	}
 #endif
 }

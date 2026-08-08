@@ -210,10 +210,10 @@ struct TConvertIntToEnumProperty
 		{
 			if constexpr (std::is_unsigned_v<OldIntType>)
 			{
-				UE_LOG(
+				UE_LOGF(
 					LogClass,
 					Warning,
-					TEXT("Failed to find valid enum value '%" UINT64_FMT "' for enum type '%s' when converting property '%s' during property loading - setting to '%s'"),
+					"Failed to find valid enum value '%" UINT64_FMT "' for enum type '%ls' when converting property '%ls' during property loading - setting to '%ls'",
 					(uint64)OldValue,
 					*Enum->GetName(),
 					*Property->GetName(),
@@ -222,10 +222,10 @@ struct TConvertIntToEnumProperty
 			}
 			else
 			{
-				UE_LOG(
+				UE_LOGF(
 					LogClass,
 					Warning,
-					TEXT("Failed to find valid enum value '%" INT64_FMT "' for enum type '%s' when converting property '%s' during property loading - setting to '%s'"),
+					"Failed to find valid enum value '%" INT64_FMT "' for enum type '%ls' when converting property '%ls' during property loading - setting to '%ls'",
 					(int64)OldValue,
 					*Enum->GetName(),
 					*Property->GetName(),

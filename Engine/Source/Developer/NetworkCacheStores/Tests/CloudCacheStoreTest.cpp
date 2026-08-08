@@ -182,12 +182,12 @@ protected:
 
 			if (TotalRequests)
 			{
-				UE_LOG(LogDerivedDataCache, Display, TEXT("RPS: %" UINT64_FMT ", AvgLatency: %.02f ms, MaxLatency: %.02f s"),
+				UE_LOGF(LogDerivedDataCache, Display, "RPS: %" UINT64_FMT ", AvgLatency: %.02f ms, MaxLatency: %.02f s",
 					Requests.exchange(0), FPlatformTime::ToMilliseconds64(TotalCycles) / double(TotalRequests), FPlatformTime::ToSeconds64(MaxLatency));
 			}
 			else
 			{
-				UE_LOG(LogDerivedDataCache, Display, TEXT("RPS: %" UINT64_FMT ", AvgLatency: N/A, MaxLatency: %.02f s"),
+				UE_LOGF(LogDerivedDataCache, Display, "RPS: %" UINT64_FMT ", AvgLatency: N/A, MaxLatency: %.02f s",
 					Requests.exchange(0), FPlatformTime::ToSeconds64(MaxLatency));
 			}
 		}

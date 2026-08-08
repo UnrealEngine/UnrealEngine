@@ -2433,7 +2433,7 @@ namespace UE::RHI::GPUProfiler
 			}
 			if (!bHasGraphicsQueue0)
 			{
-				UE_LOG(LogRHI, Warning, TEXT("SetProfileCaptureCallback: no Graphics queue at index 0 exists; callback will never fire."));
+				UE_LOGF(LogRHI, Warning, "SetProfileCaptureCallback: no Graphics queue at index 0 exists; callback will never fire.");
 			}
 		}
 	}

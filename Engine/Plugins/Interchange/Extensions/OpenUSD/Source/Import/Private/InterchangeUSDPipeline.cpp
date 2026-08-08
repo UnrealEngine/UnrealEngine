@@ -528,10 +528,10 @@ namespace UE::InterchangeUsdPipeline::Private
 				}
 				else
 				{
-					UE_LOG(
+					UE_LOGF(
 						LogInterchangeUSDPipeline,
 						Warning,
-						TEXT("Multiple mesh prims have %s applied when collapsing into a single static mesh. Using settings from the first prim encountered."),
+						"Multiple mesh prims have %ls applied when collapsing into a single static mesh. Using settings from the first prim encountered.",
 						SchemaDisplayName
 					);
 					return FoundNode;

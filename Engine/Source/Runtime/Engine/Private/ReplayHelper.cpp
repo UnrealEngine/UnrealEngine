@@ -2080,7 +2080,7 @@ const FReplayHelper::EReadPacketState FReplayHelper::ReadPacket(FArchive& Archiv
 
 	else if (UNLIKELY(BufferSize > FReplayHelper::MAX_DEMO_READ_WRITE_BUFFER))
 	{
-		UE_LOG(LogDemo, Error, TEXT("FReplayHelper::ReadPacket: OutBufferSize > MAX_DEMO_READ_WRITE_BUFFER"));
+		UE_LOGF(LogDemo, Error, "FReplayHelper::ReadPacket: OutBufferSize > MAX_DEMO_READ_WRITE_BUFFER");
 		return EReadPacketState::Error;
 	}
 	else if (UNLIKELY(BufferSize < 0))

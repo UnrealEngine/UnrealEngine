@@ -598,7 +598,7 @@ void FClusterDAG::AddCurves(
 	}
 
 	uint32 LeavesTime = FPlatformTime::Cycles();
-	UE_LOG( LogStaticMesh, Log, TEXT("Leaves [%.2fs]"), FPlatformTime::ToMilliseconds( LeavesTime - ClusterTime ) / 1000.0f );
+	UE_LOGF( LogStaticMesh, Log, "Leaves [%.2fs]", FPlatformTime::ToMilliseconds( LeavesTime - ClusterTime ) / 1000.0f );
 }
 
 uint32 FClusterDAG::FindAdjacentClusters( 

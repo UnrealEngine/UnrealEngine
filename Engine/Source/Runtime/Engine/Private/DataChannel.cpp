@@ -828,7 +828,7 @@ bool UChannel::ReceivedNextBunch( FInBunch & Bunch, bool & bOutSkipAck )
 					// If we're an extensions bunch, we're not byte aligned
 					if ( !Bunch.bPartialCustomExportsFinal && Bunch.GetBitsLeft() % 8 != 0 )
 					{
-						UE_LOG(LogNetPartialBunch, Warning, TEXT("Corrupt partial bunch. Initial partial bunches are expected to be byte-aligned. BitsLeft = %" INT64_FMT ". %s"), Bunch.GetBitsLeft(), *Describe());
+						UE_LOGF(LogNetPartialBunch, Warning, "Corrupt partial bunch. Initial partial bunches are expected to be byte-aligned. BitsLeft = %" INT64_FMT ". %ls", Bunch.GetBitsLeft(), *Describe());
 
 						Bunch.SetError();
 						AddToChainResultPtr(Bunch.ExtendedError, ENetCloseResult::PartialInitialNonByteAligned);
@@ -869,7 +869,7 @@ bool UChannel::ReceivedNextBunch( FInBunch & Bunch, bool & bOutSkipAck )
 			if ( InPartialBunch && !InPartialBunch->bPartialFinal && bSequenceMatches && InPartialBunch->bReliable == Bunch.bReliable )
 			{
 				// Merge.
-				UE_LOG(LogNetPartialBunch, Verbose, TEXT("Merging Partial Bunch: %" INT64_FMT " Bits."), Bunch.GetBitsLeft() );
+				UE_LOGF(LogNetPartialBunch, Verbose, "Merging Partial Bunch: %" INT64_FMT " Bits.", Bunch.GetBitsLeft() );
 				UE_LOGF(LogNetPartialBunch, VeryVerbose, " %ls", *Bunch.ToString() );
 
 				if ( !Bunch.bHasPackageMapExports && Bunch.GetBitsLeft() > 0 )
@@ -881,7 +881,7 @@ bool UChannel::ReceivedNextBunch( FInBunch & Bunch, bool & bOutSkipAck )
 				// This is to ensure fast copies/appending of partial bunches. The final partial bunch may be non byte aligned.
 				if (!Bunch.bHasPackageMapExports && !Bunch.bPartialCustomExportsFinal && !Bunch.bPartialFinal && (Bunch.GetBitsLeft() % 8 != 0))
 				{
-					UE_LOG(LogNetPartialBunch, Warning, TEXT("Corrupt partial bunch. Non-final partial bunches are expected to be byte-aligned. bHasPackageMapExports = %d, bPartialFinal = %d, BitsLeft = %" INT64_FMT ". %s"),
+					UE_LOGF(LogNetPartialBunch, Warning, "Corrupt partial bunch. Non-final partial bunches are expected to be byte-aligned. bHasPackageMapExports = %d, bPartialFinal = %d, BitsLeft = %" INT64_FMT ". %ls",
 						Bunch.bHasPackageMapExports ? 1 : 0, Bunch.bPartialFinal ? 1 : 0, Bunch.GetBitsLeft(), *Describe());
 
 					Bunch.SetError();
@@ -972,7 +972,7 @@ bool UChannel::ReceivedNextBunch( FInBunch & Bunch, bool & bOutSkipAck )
 
 		if (InPartialBunch && IsBunchTooLarge(Connection, InPartialBunch))
 		{
-			UE_LOG(LogNetPartialBunch, Error, TEXT("Received a partial bunch exceeding max allowed size. BunchSize=%" INT64_FMT ", MaximumSize=%d Channel: %s"), InPartialBunch->GetNumBytes(), NetMaxConstructedPartialBunchSizeBytes, *Describe());
+			UE_LOGF(LogNetPartialBunch, Error, "Received a partial bunch exceeding max allowed size. BunchSize=%" INT64_FMT ", MaximumSize=%d Channel: %ls", InPartialBunch->GetNumBytes(), NetMaxConstructedPartialBunchSizeBytes, *Describe());
 
 			Bunch.SetError();
 			AddToChainResultPtr(Bunch.ExtendedError, ENetCloseResult::PartialTooLarge);
@@ -1302,7 +1302,7 @@ FPacketIdRange UChannel::SendBunch( FOutBunch* Bunch, bool bMerge )
 
 	if (!ensureMsgf(!IsBunchTooLarge(Connection, Bunch), TEXT("Attempted to send bunch exceeding max allowed size. BunchSize=%" INT64_FMT ", MaximumSize=%d Channel: %s"), Bunch->GetNumBytes(), NetMaxConstructedPartialBunchSizeBytes, *Describe()))
 	{
-		UE_LOG(LogNetPartialBunch, Error, TEXT("Attempted to send bunch exceeding max allowed size. BunchSize=%" INT64_FMT ", MaximumSize=%d Channel: %s"), Bunch->GetNumBytes(), NetMaxConstructedPartialBunchSizeBytes, *Describe());
+		UE_LOGF(LogNetPartialBunch, Error, "Attempted to send bunch exceeding max allowed size. BunchSize=%" INT64_FMT ", MaximumSize=%d Channel: %ls", Bunch->GetNumBytes(), NetMaxConstructedPartialBunchSizeBytes, *Describe());
 		Bunch->SetError();
 		return FPacketIdRange(INDEX_NONE);
 	}
@@ -1477,7 +1477,7 @@ FPacketIdRange UChannel::SendBunch( FOutBunch* Bunch, bool bMerge )
 
 		if (UE_LOG_ACTIVE(LogNetPartialBunch,Verbose) && (OutgoingBunches.Num() > 1)) // Don't want to call CRC unless we need to
 		{
-			UE_LOG(LogNetPartialBunch, Verbose, TEXT("	Bunch[%d]: Bytes: %" INT64_FMT " Bits: %" INT64_FMT " ChSequence: %d NetGUIDs: %d CustomExports: %d 0x%X"), PartialNum, ThisOutBunch->GetNumBytes(), ThisOutBunch->GetNumBits(), ThisOutBunch->ChSequence, ThisOutBunch->bHasPackageMapExports, ThisOutBunch->bPartialCustomExportsFinal, FCrc::MemCrc_DEPRECATED(ThisOutBunch->GetData(), ThisOutBunch->GetNumBytes()));
+			UE_LOGF(LogNetPartialBunch, Verbose, "	Bunch[%d]: Bytes: %" INT64_FMT " Bits: %" INT64_FMT " ChSequence: %d NetGUIDs: %d CustomExports: %d 0x%X", PartialNum, ThisOutBunch->GetNumBytes(), ThisOutBunch->GetNumBits(), ThisOutBunch->ChSequence, ThisOutBunch->bHasPackageMapExports, ThisOutBunch->bPartialCustomExportsFinal, FCrc::MemCrc_DEPRECATED(ThisOutBunch->GetData(), ThisOutBunch->GetNumBytes()));
 			UE_LOGF(LogNetPartialBunch, VeryVerbose, "	 %ls", *ThisOutBunch->GetDebugString());
 		}
 
@@ -2303,8 +2303,8 @@ int64 UControlChannel::SendDestructionInfo(FActorDestructionInfo* DestructionInf
 
 			Connection->PackageMap->WriteObject(InfoBunch, ObjOuter, DestructionInfo->NetGUID, DestructionInfo->PathName);
 
-			UE_LOG(LogNetTraffic, Log, TEXT("SendDestructionInfo: NetGUID <%s> Path: %s. Bits: %" INT64_FMT), *DestructionInfo->NetGUID.ToString(), *DestructionInfo->PathName, InfoBunch.GetNumBits());
-			UE_LOG(LogNetDormancy, Verbose, TEXT("SendDestructionInfo: NetGUID <%s> Path: %s. Bits: %" INT64_FMT), *DestructionInfo->NetGUID.ToString(), *DestructionInfo->PathName, InfoBunch.GetNumBits());
+			UE_LOGF(LogNetTraffic, Log, "SendDestructionInfo: NetGUID <%ls> Path: %ls. Bits: %" INT64_FMT, *DestructionInfo->NetGUID.ToString(), *DestructionInfo->PathName, InfoBunch.GetNumBits());
+			UE_LOGF(LogNetDormancy, Verbose, "SendDestructionInfo: NetGUID <%ls> Path: %ls. Bits: %" INT64_FMT, *DestructionInfo->NetGUID.ToString(), *DestructionInfo->PathName, InfoBunch.GetNumBits());
 
 			SendBunch(&InfoBunch, false);
 

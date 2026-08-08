@@ -114,7 +114,7 @@ public:
 
 		if (Results.GetSize() <= sizeof(FVirtualTextureChunkHeader))
 		{
-			UE_LOG(LogVTDiskCache, Error, TEXT("VT DDC data is too small %" UINT64_FMT " (key: %s)"), Results.GetSize(), *Chunk->DerivedDataKey);
+			UE_LOGF(LogVTDiskCache, Error, "VT DDC data is too small %" UINT64_FMT " (key: %ls)", Results.GetSize(), *Chunk->DerivedDataKey);
 			return;
 		}
 

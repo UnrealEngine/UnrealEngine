@@ -482,7 +482,7 @@ void SSwitchDetailPanel::PerformAnalysis()
 {
 	if (SwitchIndex == INDEX_NONE)
 	{
-		UE_LOG(LogMaterialValidation, Warning, TEXT("SSwitchDetailPanel: Switch '%s' not found in material."), *SwitchName.ToString());
+		UE_LOGF(LogMaterialValidation, Warning, "SSwitchDetailPanel: Switch '%ls' not found in material.", *SwitchName.ToString());
 		return;
 	}
 
@@ -776,7 +776,7 @@ bool SSwitchDetailPanel::LoadMaterial()
 		
 		if (!LoadedMaterial.IsValid())
 		{
-			UE_LOG(LogMaterialValidation, Warning, TEXT("SSwitchDetailPanel: Failed to load material: %s"), *MaterialPathSoft.ToString());
+			UE_LOGF(LogMaterialValidation, Warning, "SSwitchDetailPanel: Failed to load material: %ls", *MaterialPathSoft.ToString());
 			return false;
 		}
 	}

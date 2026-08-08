@@ -79,14 +79,14 @@ namespace PCGUnwrapMesh
 	{
 		if (!Params.PositionBufferRHI || !Params.TexCoordBufferRHI || !Params.IndexBufferRHI)
 		{
-			UE_LOG(LogPCGUnwrapMesh, Error, TEXT("ValidateParams: RHI buffer ref null."));
+			UE_LOGF(LogPCGUnwrapMesh, Error, "ValidateParams: RHI buffer ref null.");
 			return false;
 		}
 
 		// FRHIBuffer can exist with zero-size GPU storage (streamed-out LOD or CPU-data-discarded mesh).
 		if (Params.PositionBufferRHI->GetSize() == 0 || Params.TexCoordBufferRHI->GetSize() == 0 || Params.IndexBufferRHI->GetSize() == 0)
 		{
-			UE_LOG(LogPCGUnwrapMesh, Error, TEXT("ValidateParams: GPU storage zero-sized."));
+			UE_LOGF(LogPCGUnwrapMesh, Error, "ValidateParams: GPU storage zero-sized.");
 			return false;
 		}
 
@@ -97,21 +97,21 @@ namespace PCGUnwrapMesh
 	{
 		if (!Params.PositionBufferRHI || !Params.TexCoordBufferRHI || !Params.IndexBufferRHI || Params.NumTris == 0)
 		{
-			UE_LOG(LogPCGUnwrapMesh, Error,
-				TEXT("PCGUnwrapMesh::AddUnwrapMeshPass: invalid params (Position=%p, TexCoord=%p, Index=%p, NumTris=%u)"),
+			UE_LOGF(LogPCGUnwrapMesh, Error,
+				"PCGUnwrapMesh::AddUnwrapMeshPass: invalid params (Position=%p, TexCoord=%p, Index=%p, NumTris=%u)",
 				Params.PositionBufferRHI.GetReference(), Params.TexCoordBufferRHI.GetReference(), Params.IndexBufferRHI.GetReference(), Params.NumTris);
 			return false;
 		}
 
 		if (Params.Resolution.X <= 0 || Params.Resolution.Y <= 0)
 		{
-			UE_LOG(LogPCGUnwrapMesh, Error, TEXT("PCGUnwrapMesh::AddUnwrapMeshPass: invalid Resolution=%dx%d"), Params.Resolution.X, Params.Resolution.Y);
+			UE_LOGF(LogPCGUnwrapMesh, Error, "PCGUnwrapMesh::AddUnwrapMeshPass: invalid Resolution=%dx%d", Params.Resolution.X, Params.Resolution.Y);
 			return false;
 		}
 
 		if (static_cast<uint8>(Params.Attribute) >= static_cast<uint8>(EMeshAttribute::Num))
 		{
-			UE_LOG(LogPCGUnwrapMesh, Error, TEXT("PCGUnwrapMesh::AddUnwrapMeshPass: invalid Attribute=%u (Num=%u)"), static_cast<uint8>(Params.Attribute), static_cast<uint8>(EMeshAttribute::Num));
+			UE_LOGF(LogPCGUnwrapMesh, Error, "PCGUnwrapMesh::AddUnwrapMeshPass: invalid Attribute=%u (Num=%u)", static_cast<uint8>(Params.Attribute), static_cast<uint8>(EMeshAttribute::Num));
 			return false;
 		}
 

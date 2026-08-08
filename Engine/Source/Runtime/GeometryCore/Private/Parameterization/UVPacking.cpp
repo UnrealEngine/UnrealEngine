@@ -848,8 +848,8 @@ bool FUVPacker::StandardPack(IUVMeshView* Mesh, int NumIslands, TFunctionRef<voi
 	const int32 ClampedResolution = FMath::Clamp(this->TextureResolution, 2, MaxTextureResolution);
 	if (ClampedResolution != this->TextureResolution)
 	{
-		UE_LOG(LogGeometry, Warning,
-			TEXT("FUVPacker::StandardPack: TextureResolution %d out of supported range [2, %d]; clamping to %d."),
+		UE_LOGF(LogGeometry, Warning,
+			"FUVPacker::StandardPack: TextureResolution %d out of supported range [2, %d]; clamping to %d.",
 			this->TextureResolution, MaxTextureResolution, ClampedResolution);
 	}
 	Packer.TextureResolution = ClampedResolution;

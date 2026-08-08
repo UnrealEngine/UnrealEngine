@@ -1635,7 +1635,7 @@ void FPhysicsReplicationAsync::UpdateAsyncTarget(const FPhysicsRepAsyncInputData
 #if !UE_BUILD_SHIPPING
 				if (PhysicsReplicationCVars::LogTeleportSequence != 0)
 				{
-					UE_LOG(LogPhysics, Log, TEXT("[TeleportSeq] advance %u -> %u on ServerFrame=%d RepMode=%d"),
+					UE_LOGF(LogPhysics, Log, "[TeleportSeq] advance %u -> %u on ServerFrame=%d RepMode=%d",
 						LastSeq, IncomingSeq, Input.ServerFrame, (int32)Input.RepMode);
 				}
 #endif
@@ -1672,7 +1672,7 @@ void FPhysicsReplicationAsync::UpdateAsyncTarget(const FPhysicsRepAsyncInputData
 #if !UE_BUILD_SHIPPING
 						if (PhysicsReplicationCVars::LogTeleportSequence != 0)
 						{
-							UE_LOG(LogPhysics, Log, TEXT("[TeleportSeq] stamped TeleportLocalFrame=%d"), LocalFrameOfTeleport);
+							UE_LOGF(LogPhysics, Log, "[TeleportSeq] stamped TeleportLocalFrame=%d", LocalFrameOfTeleport);
 						}
 #endif
 					}

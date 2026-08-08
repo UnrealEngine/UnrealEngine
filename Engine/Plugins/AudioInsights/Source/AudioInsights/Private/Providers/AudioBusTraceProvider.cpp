@@ -342,7 +342,7 @@ namespace UE::Audio::Insights
 		const TObjectPtr<UAudioBus> AudioBus = ResolveAudioBusFromPath(InAssetPath);
 		if (AudioBus == nullptr)
 		{
-			UE_LOG(LogAudioInsights, Verbose, TEXT("HandleOnAudioBusAssetAdded: failed to resolve UAudioBus from path '%s'"), *InAssetPath);
+			UE_LOGF(LogAudioInsights, Verbose, "HandleOnAudioBusAssetAdded: failed to resolve UAudioBus from path '%ls'", *InAssetPath);
 			return;
 		}
 
@@ -422,7 +422,7 @@ namespace UE::Audio::Insights
 			const TObjectPtr<UAudioBus> AudioBus = ResolveAudioBusFromPath(AssetPath);
 			if (AudioBus == nullptr)
 			{
-				UE_LOG(LogAudioInsights, Verbose, TEXT("HandleOnAudioBusAssetListUpdated: failed to resolve UAudioBus from path '%s'"), *AssetPath);
+				UE_LOGF(LogAudioInsights, Verbose, "HandleOnAudioBusAssetListUpdated: failed to resolve UAudioBus from path '%ls'", *AssetPath);
 				continue;
 			}
 

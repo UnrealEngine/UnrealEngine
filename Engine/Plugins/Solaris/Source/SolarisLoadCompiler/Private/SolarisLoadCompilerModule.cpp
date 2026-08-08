@@ -289,9 +289,9 @@ void FSolarisLoadCompilerModule::StartupModule()
 	if (Verse::CVarUseExportMetadata.GetValueOnAnyThread())
 	{
 		IdeFlags |= ESolIdeFlags::WithVerseExportMetadata;
-		UE_LOG(LogVerseExportMetadata, Display,
-			TEXT("[VerseExportMetadataInjection] Enabled at startup via Verse.UseExportMetadata. ")
-			TEXT("Set the CVar to false and restart to disable."));
+		UE_LOGF(LogVerseExportMetadata, Display,
+			"[VerseExportMetadataInjection] Enabled at startup via Verse.UseExportMetadata. "
+			"Set the CVar to false and restart to disable.");
 	}
 	EditorIde = ISolarisModule::Get().MakeDevEnvironment({ IdeFlags });
 

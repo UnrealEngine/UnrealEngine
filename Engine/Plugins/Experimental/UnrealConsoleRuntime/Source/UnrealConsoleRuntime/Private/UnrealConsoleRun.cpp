@@ -1145,7 +1145,7 @@ int FUnrealConsole::RunCommandletFromCmdLine(const FString& CmdLine, TArray<FStr
 	FString CommandletName;
 	if (!FParse::Value(*CmdLine, TEXT("-run="), CommandletName))
 	{
-		UE_LOG(LogUnrealConsole, Error, TEXT("Request missing -run=<Commandlet>"));
+		UE_LOGF(LogUnrealConsole, Error, "Request missing -run=<Commandlet>");
 		return 1;
 	}
 	if (!CommandletName.EndsWith(TEXT("Commandlet")))
@@ -1265,7 +1265,7 @@ int FUnrealConsole::RunDaemon(const FString& StartupCmdLine)
 		.Build();
 	if (!Listener)
 	{
-		UE_LOG(LogUnrealConsole, Error, TEXT("Failed to create daemon TCP listener"));
+		UE_LOGF(LogUnrealConsole, Error, "Failed to create daemon TCP listener");
 		return 1;
 	}
 

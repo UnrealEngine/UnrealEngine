@@ -850,7 +850,7 @@ void FShaderRuntimeMaterializerDXIL::Merge(FShaderRuntimeCanonicalTable* Dest, T
 	/**
 	 * Merge a set of canonical tables by their identities, and re-write the referencing within
 	 */
-	UE_LOG(LogShaderRuntime, Display, TEXT("Merging %u canonical tables"), Tables.Num());
+	UE_LOGF(LogShaderRuntime, Display, "Merging %u canonical tables", Tables.Num());
 	
 	// Just merge them serially
 	for (int32 i = 0; i < Tables.Num(); i++)
@@ -858,7 +858,7 @@ void FShaderRuntimeMaterializerDXIL::Merge(FShaderRuntimeCanonicalTable* Dest, T
 		// Diagnostic
 		if (!(i % FMath::Max(1, Tables.Num() / 10)))
 		{
-			UE_LOG(LogShaderRuntime, Display, TEXT("\tMerging %u/%u"), i, Tables.Num());
+			UE_LOGF(LogShaderRuntime, Display, "\tMerging %u/%u", i, Tables.Num());
 		}
 		
 		Merge(
@@ -890,7 +890,7 @@ bool FShaderRuntimeMaterializerDXIL::Dematerialize(const TConstArrayView<uint8>&
 	DXBCPhysicalBlockScan DXBCScan(FMemStack::Get());
 	if (!DXBCScan.Scan(Chunks.ShaderChunk.GetData(), Chunks.ShaderChunk.Num()))
 	{
-		UE_LOG(LogShaderRuntime, Error, TEXT("Failed to dematerialize, malformed DXBC chunks"));
+		UE_LOGF(LogShaderRuntime, Error, "Failed to dematerialize, malformed DXBC chunks");
 		return false;
 	}
 
@@ -898,7 +898,7 @@ bool FShaderRuntimeMaterializerDXIL::Dematerialize(const TConstArrayView<uint8>&
 	DXBCPhysicalBlock* DXILBlock = DXBCScan.GetPhysicalBlock(DXBCPhysicalBlockType::DXIL);
 	if (!DXILBlock)
 	{
-		UE_LOG(LogShaderRuntime, Error, TEXT("Failed to dematerialize, no DXIL block"));
+		UE_LOGF(LogShaderRuntime, Error, "Failed to dematerialize, no DXIL block");
 		return false;
 	}
 
@@ -907,7 +907,7 @@ bool FShaderRuntimeMaterializerDXIL::Dematerialize(const TConstArrayView<uint8>&
 	Scan.SetRecordByteAlignment(Info.bSourceByteAlignedRecords);
 	if (!Scan.Scan(DXILBlock->ptr, DXILBlock->length))
 	{
-		UE_LOG(LogShaderRuntime, Error, TEXT("Failed to dematerialize, malformed LLVM module"));
+		UE_LOGF(LogShaderRuntime, Error, "Failed to dematerialize, malformed LLVM module");
 		return false;
 	}
 
@@ -1045,7 +1045,7 @@ bool FShaderRuntimeMaterializerDXIL::Dematerialize(const TConstArrayView<uint8>&
 	// Signing is irrelevant here
 	if (!DXBCScan.Stitch(Stream, false))
 	{
-		UE_LOG(LogShaderRuntime, Error, TEXT("Failed to dematerialize, malformed DXBC container"));
+		UE_LOGF(LogShaderRuntime, Error, "Failed to dematerialize, malformed DXBC container");
 		return false;
 	}
 	
@@ -1080,7 +1080,7 @@ bool FShaderRuntimeMaterializerDXIL::Materialize(const TConstArrayView<uint8>& S
 	DXBCPhysicalBlockScan DXBCScan(FMemStack::Get());
 	if (!DXBCScan.Scan(Chunks.ShaderChunk.GetData(), Chunks.ShaderChunk.Num()))
 	{
-		UE_LOG(LogShaderRuntime, Error, TEXT("Failed to materialize, malformed DXBC chunks"));
+		UE_LOGF(LogShaderRuntime, Error, "Failed to materialize, malformed DXBC chunks");
 		return false;
 	}
 
@@ -1088,7 +1088,7 @@ bool FShaderRuntimeMaterializerDXIL::Materialize(const TConstArrayView<uint8>& S
 	DXBCPhysicalBlock* DXILBlock = DXBCScan.GetPhysicalBlock(DXBCPhysicalBlockType::DXIL);
 	if (!DXILBlock)
 	{
-		UE_LOG(LogShaderRuntime, Error, TEXT("Failed to materialize, no DXIL block"));
+		UE_LOGF(LogShaderRuntime, Error, "Failed to materialize, no DXIL block");
 		return false;
 	}
 	
@@ -1099,7 +1099,7 @@ bool FShaderRuntimeMaterializerDXIL::Materialize(const TConstArrayView<uint8>& S
 	Scan.SetRecordByteAlignment(Info.bSourceByteAlignedRecords);
 	if (!Scan.Scan(DXILBlock->ptr, DXILBlock->length))
 	{
-		UE_LOG(LogShaderRuntime, Error, TEXT("Failed to materialize, malformed LLVM module"));
+		UE_LOGF(LogShaderRuntime, Error, "Failed to materialize, malformed LLVM module");
 		return false;
 	}
 
@@ -1380,7 +1380,7 @@ bool FShaderRuntimeMaterializerDXIL::Materialize(const TConstArrayView<uint8>& S
 	// Stitch the DXBC container, sign it requested
 	if (!DXBCScan.Stitch(Stream, Info.bSign))
 	{
-		UE_LOG(LogShaderRuntime, Error, TEXT("Failed to materialize, malformed DXBC container"));
+		UE_LOGF(LogShaderRuntime, Error, "Failed to materialize, malformed DXBC container");
 		return false;
 	}
 
@@ -1450,7 +1450,7 @@ void FShaderRuntimeMaterializerDXIL::Serialize(FShaderRuntimeCanonicalTable* Opa
 		ArCompressed << DecompressedSize;
 		ArCompressed << Compressed;
 	
-		UE_LOG(LogShaderRuntime, Display, TEXT("Materialization map compressed from %ub to %ub"), Data.Num(), CompressedSize);
+		UE_LOGF(LogShaderRuntime, Display, "Materialization map compressed from %ub to %ub", Data.Num(), CompressedSize);
 	}
 }
 
@@ -1541,7 +1541,7 @@ void FShaderRuntimeMaterializerDXIL::Dump(FShaderRuntimeCanonicalTable* OpaqueTa
 		}
 	}
 	
-	UE_LOG(LogShaderRuntime, Display, TEXT("\tMaterialization Details:\n%s"), Builder.ToString());
+	UE_LOGF(LogShaderRuntime, Display, "\tMaterialization Details:\n%ls", Builder.ToString());
 }
 
 void FShaderRuntimeMaterializerDXIL::Dump(bool bVerbose)
@@ -1714,16 +1714,16 @@ void FShaderRuntimeMaterializerDXIL::Prune(FShaderRuntimeCanonicalTable* DestOpa
 		LocalStats.AcceptedCount++;
 	}
 
-	UE_LOG(
+	UE_LOGF(
 		LogShaderRuntime, Display, 
-		TEXT("Prune: budget %.1fMB, accepted %d entries (%.1fKB), evicted %d entries, %.2fMB inlined back, %.2fMB saved"),
+		"Prune: budget %.1fMB, accepted %d entries (%.1fKB), evicted %d entries, %.2fMB inlined back, %.2fMB saved",
 		BudgetMB, LocalStats.AcceptedCount, UsedBytes / 1024.0f, LocalStats.EvictedCount, LocalStats.InlinedBytes / (1024.0f * 1024.0f), LocalStats.SavedBytes / (1024.0f * 1024.0f)
 	);
 }
 
 void FShaderRuntimeMaterializerDXIL::Commit(FShaderRuntimeCanonicalTable* OpaqueTable)
 {
-	UE_LOG(LogShaderRuntime, Display, TEXT("Committing canonical table"));
+	UE_LOGF(LogShaderRuntime, Display, "Committing canonical table");
 	
 	// Mark as committed
 	auto* Table = static_cast<FCanonicalTable*>(OpaqueTable);
@@ -4311,7 +4311,7 @@ void FShaderRuntimeMaterializerDXIL::Merge(FCanonicalTable* Dest, FCanonicalTabl
 	{
 		if (double Now = FPlatformTime::Seconds(); Now - Last >= 1.0)
 		{
-			UE_LOG(LogShaderRuntime, Display, TEXT("\tMerge %s: %d/%d"), Label, i, Total);
+			UE_LOGF(LogShaderRuntime, Display, "\tMerge %ls: %d/%d", Label, i, Total);
 			Last = Now;
 		}
 	};

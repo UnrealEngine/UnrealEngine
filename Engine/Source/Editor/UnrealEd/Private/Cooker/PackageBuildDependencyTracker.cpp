@@ -157,7 +157,7 @@ void FPackageBuildDependencyTracker::StaticOnClassLoadFailed(FTopLevelAssetPath 
 
 	if (AccumulatedScopeData->OpName == PackageAccessTrackingOps::NAME_NoAccessExpected)
 	{
-		UE_LOG(LogPackageBuildDependencyTracker, Warning, TEXT("Object %s is referencing class %s inside of a NAME_NoAccessExpected scope. Programmer should narrow the scope or debug the reference."),
+		UE_LOGF(LogPackageBuildDependencyTracker, Warning, "Object %ls is referencing class %ls inside of a NAME_NoAccessExpected scope. Programmer should narrow the scope or debug the reference.",
 			*Referencer.ToString(), *ClassPath.GetPackageName().ToString());
 	}
 

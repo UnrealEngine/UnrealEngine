@@ -2898,7 +2898,7 @@ bool FOpenXRHMD::AllocateRenderTargetTextures(FRHICommandListBase& RHICmdList, u
 			}
 			else if (CurrentPluginFormat != PluginFormat)
 			{
-				UE_LOG(LogHMD, Warning, TEXT("Extension %s requested swapchain format %s via GetPreferredSwapchainFormat, but we are already using format %s requested by extension %s."), 
+				UE_LOGF(LogHMD, Warning, "Extension %ls requested swapchain format %ls via GetPreferredSwapchainFormat, but we are already using format %ls requested by extension %ls.", 
 					*Plugin->GetDisplayName(),
 					GetPixelFormatString(static_cast<EPixelFormat>(CurrentPluginFormat)),
 					GetPixelFormatString(static_cast<EPixelFormat>(PluginFormat)),
@@ -2908,7 +2908,7 @@ bool FOpenXRHMD::AllocateRenderTargetTextures(FRHICommandListBase& RHICmdList, u
 
 		else if (CurrentPluginFormat >= PF_MAX)
 		{
-			UE_LOG(LogHMD, Warning, TEXT("Extension %s requested invalid swapchain format %d via GetPreferredSwapchainFormat."), *Plugin->GetDisplayName(), CurrentPluginFormat);
+			UE_LOGF(LogHMD, Warning, "Extension %ls requested invalid swapchain format %d via GetPreferredSwapchainFormat.", *Plugin->GetDisplayName(), CurrentPluginFormat);
 		}
 	}
 

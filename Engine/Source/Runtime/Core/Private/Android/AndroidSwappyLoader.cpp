@@ -93,7 +93,7 @@ void LoadSwappy()
 	#define LOAD_SWAPPY_FPTR(func) \
 			fp##func = (FPTR_##func) dlsym(SwappyLibHandle, #func); \
 			if (!fp##func) { \
-				UE_LOG(LogAndroid, Log, TEXT("Failed to load Swappy function " #func)); \
+				UE_LOGF(LogAndroid, Log, "Failed to load Swappy function " #func); \
 			}
 
 	APPLY_SWAPPY_FUNCTIONS(LOAD_SWAPPY_FPTR)

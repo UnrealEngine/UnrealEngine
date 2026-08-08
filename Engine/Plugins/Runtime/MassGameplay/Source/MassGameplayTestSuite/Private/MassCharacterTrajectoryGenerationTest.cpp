@@ -629,10 +629,10 @@ struct FCharacterTrajectoryTest_MovementBenchmark : FExecutionTestBase
 		const double Ratio = (VanillaPerFrameMs > 0.0) ? (SpringPerFrameMs / VanillaPerFrameMs) : 0.0;
 
 		// Log results
-		UE_LOG(LogTemp, Display, TEXT("=== Movement Benchmark: %d entities, %d frames ==="), EntityCount, BenchmarkFrames);
-		UE_LOG(LogTemp, Display, TEXT("Vanilla (UMassApplyMovementProcessor):                          %.4f ms/frame (total: %.2f ms)"), VanillaPerFrameMs, VanillaTotalMs);
-		UE_LOG(LogTemp, Display, TEXT("Spring  (USpringUpdateProcessor + USpringApplyMovementProcessor): %.4f ms/frame (total: %.2f ms)"), SpringPerFrameMs, SpringTotalMs);
-		UE_LOG(LogTemp, Display, TEXT("Delta: %.4f ms/frame | Ratio: %.2fx"), DeltaMs, Ratio);
+		UE_LOGF(LogTemp, Display, "=== Movement Benchmark: %d entities, %d frames ===", EntityCount, BenchmarkFrames);
+		UE_LOGF(LogTemp, Display, "Vanilla (UMassApplyMovementProcessor):                          %.4f ms/frame (total: %.2f ms)", VanillaPerFrameMs, VanillaTotalMs);
+		UE_LOGF(LogTemp, Display, "Spring  (USpringUpdateProcessor + USpringApplyMovementProcessor): %.4f ms/frame (total: %.2f ms)", SpringPerFrameMs, SpringTotalMs);
+		UE_LOGF(LogTemp, Display, "Delta: %.4f ms/frame | Ratio: %.2fx", DeltaMs, Ratio);
 
 		// Correctness assertions - verify processors actually ran
 		{

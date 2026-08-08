@@ -675,7 +675,7 @@ TIoStatusOr<uint64> FZenStoreHttpClient::AppendOp(FCbPackage OpEntry)
 			Writer.Save(SerializedPackage);
 		}
 
-		UE_LOG(LogZenStore, Verbose, TEXT("Package size: %" UINT64_FMT), SerializedPackage.TotalSize());
+		UE_LOGF(LogZenStore, Verbose, "Package size: %" UINT64_FMT, SerializedPackage.TotalSize());
 
 		TStringBuilder<64> NewOpPostUri;
 		NewOpPostUri << OplogNewEntryPath;

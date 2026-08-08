@@ -66,7 +66,7 @@ bool UGameFeatureAction_AddWorldPartitionContent::ShouldActivateExternalDataLaye
 	const IConsoleVariable* RequiredCVarPtr = IConsoleManager::Get().FindConsoleVariable(*RequiredCVar.ToString());
 	if (!RequiredCVarPtr)
 	{
-		UE_LOG(LogGameFeatures, Display, TEXT("[%ls] RequiredCVarName '%ls' could not be found; treating ExternalDataLayer as inactive."),
+		UE_LOGF(LogGameFeatures, Display, "[%ls] RequiredCVarName '%ls' could not be found; treating ExternalDataLayer as inactive.",
 			*GetFullName(), *RequiredCVar.ToString());
 		return false;
 	}

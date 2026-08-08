@@ -1118,8 +1118,8 @@ void FGraphSchemaSearchTextDebugInfo::Print(const TArray<FString>& SearchForKeyw
 	FString Description = CombineStrings(Action.GetMenuDescriptionArray());
 	FString Category = CombineStrings(Action.GetSearchCategoryArray());
 
-	UE_LOG(LogTemp, Log, TEXT("Searching for \"%s\" in [LocTitle:\"%s\" LocKeywords:\"%s\" LocDescription:\"%s\" LocCategory:\"%s\" Title:\"%s\" Keywords:\"%s\" Description:\"%s\" Category:\"%s\"] \
-TotalWeight: %.2f | NodeTitleWeight: %.2f | KeywordWeight: %.2f | CategoryWeight: %.2f | PercentMatchWeight: %.2f | ShorterMatchWeight: %.2f"),
+	UE_LOGF(LogTemp, Log, "Searching for \"%ls\" in [LocTitle:\"%ls\" LocKeywords:\"%ls\" LocDescription:\"%ls\" LocCategory:\"%ls\" Title:\"%ls\" Keywords:\"%ls\" Description:\"%ls\" Category:\"%ls\"] \
+TotalWeight: %.2f | NodeTitleWeight: %.2f | KeywordWeight: %.2f | CategoryWeight: %.2f | PercentMatchWeight: %.2f | ShorterMatchWeight: %.2f",
 		*SearchText, *LocalizedTitle, *LocalizedKeywords, *LocalizedDescription, *LocalizedCategory, *Title, *Keywords, *Description, *Category, 
 		TotalWeight, NodeTitleWeight, KeywordWeight, CategoryWeight, PercentMatchWeight, ShorterMatchWeight);
 }

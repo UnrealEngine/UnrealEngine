@@ -1559,7 +1559,7 @@ public:
 				CrashClientInitThread = CreateThread(NULL, 0, CrashReportClientInitThreadProc, Params, 0, nullptr);
 				if (!CrashClientInitThread)
 				{
-					UE_LOG(LogWindows, Error, TEXT("CrashReportClient: Failed to create initialization thread, falling back to synchronous init"));
+					UE_LOGF(LogWindows, Error, "CrashReportClient: Failed to create initialization thread, falling back to synchronous init");
 
 					CrashClientHandle = LaunchCrashReportClient_AnyThread(&CrashMonitorWritePipe, &CrashMonitorReadPipe, &CrashMonitorPid);
 					if (CrashClientInitEvent)

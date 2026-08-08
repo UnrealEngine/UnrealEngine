@@ -2109,7 +2109,7 @@ void UNetConnection::ValidateSendBuffer()
 {
 	if ( SendBuffer.IsError() )
 	{
-		UE_LOG( LogNetTraffic, Fatal, TEXT( "UNetConnection::ValidateSendBuffer: Out.IsError() == true. NumBits: %" INT64_FMT ", NumBytes: %" INT64_FMT ", MaxBits: %" INT64_FMT ), SendBuffer.GetNumBits(), SendBuffer.GetNumBytes(), SendBuffer.GetMaxBits() );
+		UE_LOGF( LogNetTraffic, Fatal, "UNetConnection::ValidateSendBuffer: Out.IsError() == true. NumBits: %" INT64_FMT ", NumBytes: %" INT64_FMT ", MaxBits: %" INT64_FMT, SendBuffer.GetNumBits(), SendBuffer.GetNumBytes(), SendBuffer.GetMaxBits() );
 	}
 }
 
@@ -3418,7 +3418,7 @@ void UNetConnection::ReceivedPacket( FBitReader& Reader, bool bIsReinjectedPacke
 				if (((Reader.GetPosBits() - BitsReadPreJitterClock) != NetConnectionHelper::NumBitsForJitterClockTimeInHeader) &&
 					((CurrentReceiveTimeInS - LastJitterLogTime) > 5.0))
 				{
-					UE_LOG(LogNet, Warning, TEXT("JitterClockTime did not read the expected nb of bits. Read %" INT64_FMT ", Expected %d"),
+					UE_LOGF(LogNet, Warning, "JitterClockTime did not read the expected nb of bits. Read %" INT64_FMT ", Expected %d",
 							Reader.GetPosBits() - BitsReadPreJitterClock, NetConnectionHelper::NumBitsForJitterClockTimeInHeader);
 
 					LastJitterLogTime = CurrentReceiveTimeInS;
@@ -3953,7 +3953,7 @@ void UNetConnection::DispatchPacket( FBitReader& Reader, int32 PacketId, bool& b
 			if (Reader.IsError())
 			{
 				// Bunch claims it's larger than the enclosing packet.
-				UE_LOG(LogNet, Warning, TEXT("Bunch data overflowed (%i %i+%i/%" INT64_FMT ")"), IncomingStartPos, HeaderPos, BunchDataBits,
+				UE_LOGF(LogNet, Warning, "Bunch data overflowed (%i %i+%i/%" INT64_FMT ")", IncomingStartPos, HeaderPos, BunchDataBits,
 						Reader.GetNumBits());
 
 				HandleNetResultOrClose(ENetCloseResult::BunchDataOverflow);
@@ -4724,7 +4724,7 @@ int32 UNetConnection::SendRawBunch(FOutBunch& Bunch, bool InAllowMerge, const FN
 	// Track channels that wrote data to this packet.
 	FChannelRecordImpl::PushChannelRecord(ChannelRecord, Bunch.PacketId, Bunch.ChIndex);
 
-	UE_LOG(LogNetTraffic, Verbose, TEXT("UNetConnection::SendRawBunch. ChIndex: %d. Bits: %" INT64_FMT ". PacketId: %d"), Bunch.ChIndex, Bunch.GetNumBits(), Bunch.PacketId);
+	UE_LOGF(LogNetTraffic, Verbose, "UNetConnection::SendRawBunch. ChIndex: %d. Bits: %" INT64_FMT ". PacketId: %d", Bunch.ChIndex, Bunch.GetNumBits(), Bunch.PacketId);
 
 	if (PackageMap && (Bunch.bHasPackageMapExports || Bunch.bPartialCustomExportsFinal))
 	{

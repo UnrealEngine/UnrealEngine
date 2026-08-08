@@ -484,8 +484,8 @@ void EmitIncompatibleShaderParameterFatalError(const TShaderRef<FShader>& Shader
 
 	const TCHAR* ShaderClassName = Shader.GetType()->GetName();
 
-	UE_LOG(LogShaders, Fatal,
-		TEXT("%s's required shader parameter %s::%s is not compatible with shader stage."),
+	UE_LOGF(LogShaders, Fatal,
+		"%ls's required shader parameter %ls::%ls is not compatible with shader stage.",
 		ShaderClassName,
 		ParametersMetadata->GetStructTypeName(),
 		*MemberName);

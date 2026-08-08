@@ -32,7 +32,7 @@ void PrintHelp()
 	UE_LOGF(LogZenOplogDiffTool, Display, "\t-output-directory=<path> - Base directory to download to (optional)");
 	UE_LOGF(LogZenOplogDiffTool, Display, "\t-as-json - Download the manifest as json (optional)");
 	UE_LOGF(LogZenOplogDiffTool, Display, "\t-snapshot-json=<path> - Path to an exported zen snapshot descriptor (from horde)");
-	UE_LOG(LogZenOplogDiffTool, Display, TEXT("\t\tOR"));
+	UE_LOGF(LogZenOplogDiffTool, Display, "\t\tOR");
 	UE_LOGF(LogZenOplogDiffTool, Display, "\t-project=<name> - Project Name");
 	UE_LOGF(LogZenOplogDiffTool, Display, "\t-stream=<name> - Stream Name");
 	UE_LOGF(LogZenOplogDiffTool, Display, "\t-platform=<name> - Platform name");

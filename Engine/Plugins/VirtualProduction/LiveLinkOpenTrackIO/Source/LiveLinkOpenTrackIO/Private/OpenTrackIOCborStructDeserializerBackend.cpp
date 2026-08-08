@@ -403,7 +403,7 @@ bool FOpenTrackIOCborStructDeserializerBackend::ReadProperty(FProperty* Property
 
 		if (!bWasSet)
 		{
-			UE_LOG(LogLiveLinkOpenTrackIO, Verbose, TEXT("Unsigned integer field %s with value '%" UINT64_FMT "' is not supported in FProperty type %s (%s)"),
+			UE_LOGF(LogLiveLinkOpenTrackIO, Verbose, "Unsigned integer field %ls with value '%" UINT64_FMT "' is not supported in FProperty type %ls (%ls)",
 				*Property->GetFName().ToString(), LastContext.AsUInt(), *Property->GetClass()->GetName(), *GetDebugString());
 		}
 
@@ -417,7 +417,7 @@ bool FOpenTrackIOCborStructDeserializerBackend::ReadProperty(FProperty* Property
 
 		if (!bWasSet)
 		{
-			UE_LOG(LogLiveLinkOpenTrackIO, Verbose, TEXT("Integer field %s with value '%" UINT64_FMT "' is not supported in FProperty type %s (%s)"),
+			UE_LOGF(LogLiveLinkOpenTrackIO, Verbose, "Integer field %ls with value '%" UINT64_FMT "' is not supported in FProperty type %ls (%ls)",
 				*Property->GetFName().ToString(), LastContext.AsUInt(), *Property->GetClass()->GetName(), *GetDebugString());
 		}
 

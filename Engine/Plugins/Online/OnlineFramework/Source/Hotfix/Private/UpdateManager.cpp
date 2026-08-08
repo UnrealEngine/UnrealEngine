@@ -454,7 +454,7 @@ void UUpdateManager::StartHotfixCheck()
 
 void UUpdateManager::OnHotfixProgress(uint32 NumDownloaded, uint32 TotalFiles, uint64 NumBytes, uint64 TotalBytes)
 {
-	UE_LOG(LogHotfixManager, VeryVerbose, TEXT("OnHotfixProgress %d/%d [%" UINT64_FMT "/%" UINT64_FMT "]"), NumDownloaded, TotalFiles, NumBytes, TotalBytes);
+	UE_LOGF(LogHotfixManager, VeryVerbose, "OnHotfixProgress %d/%d [%" UINT64_FMT "/%" UINT64_FMT "]", NumDownloaded, TotalFiles, NumBytes, TotalBytes);
 	OnUpdateHotfixProgress().Broadcast(NumDownloaded, TotalFiles, NumBytes, TotalBytes);
 }
 

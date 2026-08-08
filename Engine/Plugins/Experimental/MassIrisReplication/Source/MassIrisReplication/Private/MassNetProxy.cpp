@@ -45,8 +45,8 @@ void UMassNetGenericProxy::InitForSchema(TSharedPtr<const FMassNetReplicationPro
 	// snapshot would otherwise Memcmp-equal and silently skip frame 1.
 	bForceDirty = true;
 
-	UE_LOG(LogMassIrisReplication, Verbose
-		, TEXT("[Proxy] InitForSchema: SchemaId=0x%08X SlotSize=%d TemplateId=%u")
+	UE_LOGF(LogMassIrisReplication, Verbose
+		, "[Proxy] InitForSchema: SchemaId=0x%08X SlotSize=%d TemplateId=%u"
 		, InProfile->SchemaId, SlotSize, InTemplateId);
 }
 
@@ -117,8 +117,8 @@ void UMassNetGenericProxy::CommitStateForReplication()
 		MARK_PROPERTY_DIRTY_FROM_NAME(UMassNetGenericProxy, ReplicatedStateBuffer, this);
 		bStateDirty = true;
 
-		UE_LOG(LogMassIrisReplication, Verbose
-			, TEXT("[Proxy] CommitStateForReplication: DIRTY (SlotSize=%u) Entity=%d")
+		UE_LOGF(LogMassIrisReplication, Verbose
+			, "[Proxy] CommitStateForReplication: DIRTY (SlotSize=%u) Entity=%d"
 			, SlotSize, EntityHandle.Index);
 	}
 	else

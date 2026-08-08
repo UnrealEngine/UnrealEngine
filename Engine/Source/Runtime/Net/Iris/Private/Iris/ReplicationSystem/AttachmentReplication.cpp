@@ -232,7 +232,7 @@ bool FNetObjectAttachmentSendQueue::Enqueue(TArrayView<const TRefCountPtr<FNetBl
 		const SIZE_T TotalCountNeeded = UnreliableQueue.Count() + Attachments.Num();
 		if (TotalCountNeeded > MaxUnreliableCount)
 		{
-			UE_LOG(LogIris, Verbose, TEXT("Dropping old RPCs due to too many unreliable attachments: %" SIZE_T_FMT " max: %u"), UnreliableQueue.Count(), MaxUnreliableCount);
+			UE_LOGF(LogIris, Verbose, "Dropping old RPCs due to too many unreliable attachments: %" SIZE_T_FMT " max: %u", UnreliableQueue.Count(), MaxUnreliableCount);
 			const SIZE_T PopCount = FPlatformMath::Min(TotalCountNeeded - MaxUnreliableCount, UnreliableQueue.Count());
 			UnreliableQueue.Pop(PopCount);
 		}
@@ -325,7 +325,7 @@ void FNetObjectAttachmentSendQueue::SetUnreliableQueueCapacity(uint32 QueueCapac
 	}
 
 	const SIZE_T DropCount = UnreliableCount - QueueCapacity;
-	UE_LOG(LogIris, Warning, TEXT("Dropping %" SIZE_T_FMT " attachments due to change in unreliable queue capacity to %u"), DropCount, QueueCapacity);
+	UE_LOGF(LogIris, Warning, "Dropping %" SIZE_T_FMT " attachments due to change in unreliable queue capacity to %u", DropCount, QueueCapacity);
 	UnreliableQueue.Pop(DropCount);
 }
 
@@ -849,7 +849,7 @@ public:
 	{
 		const SIZE_T QueueCount = Queue.Count();
 		const SIZE_T DropCount = QueueCount - QueueCapacity;
-		UE_LOG(LogIris, Warning, TEXT("Dropping %" SIZE_T_FMT " attachments to due to change in unreliable queue capacity to %u"), DropCount, QueueCapacity);
+		UE_LOGF(LogIris, Warning, "Dropping %" SIZE_T_FMT " attachments to due to change in unreliable queue capacity to %u", DropCount, QueueCapacity);
 		Queue.Pop(DropCount);
 	}
 

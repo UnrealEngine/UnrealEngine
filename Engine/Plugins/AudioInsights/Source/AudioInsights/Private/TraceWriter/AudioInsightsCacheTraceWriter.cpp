@@ -182,7 +182,7 @@ namespace UE::Audio::Insights
 				}
 			}
 
-			UE_LOG(LogAudioInsights, Log, TEXT("Audio events written: %u, unhandled message types: %d"), TotalMessagesWritten, UnhandledMessageTypes.Num());
+			UE_LOGF(LogAudioInsights, Log, "Audio events written: %u, unhandled message types: %d", TotalMessagesWritten, UnhandledMessageTypes.Num());
 		}
 	} // namespace FAudioInsightsCacheTraceWriterPrivate
 
@@ -195,7 +195,7 @@ namespace UE::Audio::Insights
 
 		if (!DataStream.Open(*InFilePath))
 		{
-			UE_LOG(LogAudioInsights, Warning, TEXT("Failed to open file for cache trace writing: %s"), *InFilePath);
+			UE_LOGF(LogAudioInsights, Warning, "Failed to open file for cache trace writing: %ls", *InFilePath);
 			return false;
 		}
 
@@ -218,7 +218,7 @@ namespace UE::Audio::Insights
 
 		if (Handlers.IsEmpty())
 		{
-			UE_LOG(LogAudioInsights, Warning, TEXT("No messages registered cache write handlers. Nothing to write."));
+			UE_LOGF(LogAudioInsights, Warning, "No messages registered cache write handlers. Nothing to write.");
 			Writer.End();
 
 			return false;
@@ -231,7 +231,7 @@ namespace UE::Audio::Insights
 
 		Writer.End();
 
-		UE_LOG(LogAudioInsights, Log, TEXT("Cache trace written to %s"), *InFilePath);
+		UE_LOGF(LogAudioInsights, Log, "Cache trace written to %ls", *InFilePath);
 
 		return true;
 	}

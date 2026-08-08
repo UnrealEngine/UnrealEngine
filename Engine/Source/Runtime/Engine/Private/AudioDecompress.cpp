@@ -328,7 +328,7 @@ bool ICompressedAudioInfo::HasError() const
 
 bool ICompressedAudioInfo::StreamCompressedInfoInternal(const TSharedRef<const FSoundWaveData>& InWaveData, struct FSoundQualityInfo* QualityInfo)
 {
-	UE_LOG(LogAudio, Error, TEXT("This virtual function must be overriden, and will become pure virtual in a future release"));
+	UE_LOGF(LogAudio, Error, "This virtual function must be overriden, and will become pure virtual in a future release");
 	
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	TSharedPtr<const FSoundWaveProxy> WaveProxy = FSoundWaveProxy::CreateNonUpdatingCopy(InWaveData).ToSharedPtr();

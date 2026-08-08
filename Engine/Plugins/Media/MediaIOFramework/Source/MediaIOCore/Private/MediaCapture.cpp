@@ -1992,8 +1992,8 @@ namespace MediaCaptureDetails
 	{
 		if (CaptureToBeValidated->GetState() != EMediaCaptureState::Capturing && CaptureToBeValidated->GetState() != EMediaCaptureState::Preparing)
 		{
-			UE_LOG(LogMediaIOCore, Error, TEXT("Can not update the capture. There is no capture currently.\
-			Only use UpdateSceneViewport or UpdateTextureRenderTarget2D when the state is Capturing or Preparing"));
+			UE_LOGF(LogMediaIOCore, Error, "Can not update the capture. There is no capture currently.\
+			Only use UpdateSceneViewport or UpdateTextureRenderTarget2D when the state is Capturing or Preparing");
 			return false;
 		}
 

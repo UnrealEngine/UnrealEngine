@@ -47,9 +47,9 @@ void UMassNetClientSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 #if WITH_HOT_RELOAD || WITH_LIVE_CODING
 void UMassNetClientSubsystem::OnReloadComplete(EReloadCompleteReason /*Reason*/)
 {
-	UE_LOG(LogMassIrisReplication, Warning
-		, TEXT("[ClientSubsystem] OnReloadComplete: flushing %d profile(s). Existing proxies still "
-			 "hold the stale layout; a client restart is required for full correctness.")
+	UE_LOGF(LogMassIrisReplication, Warning
+		, "[ClientSubsystem] OnReloadComplete: flushing %d profile(s). Existing proxies still "
+			 "hold the stale layout; a client restart is required for full correctness."
 		, ProfileRegistry.Num());
 	ProfileRegistry.Empty();
 }
@@ -57,8 +57,8 @@ void UMassNetClientSubsystem::OnReloadComplete(EReloadCompleteReason /*Reason*/)
 
 void UMassNetClientSubsystem::Deinitialize()
 {
-	UE_LOG(LogMassIrisReplication, Log
-		, TEXT("[ClientSubsystem] Deinitialize: ClientProxies=%d, Profiles=%d, NetIDBindings=%d")
+	UE_LOGF(LogMassIrisReplication, Log
+		, "[ClientSubsystem] Deinitialize: ClientProxies=%d, Profiles=%d, NetIDBindings=%d"
 		, ClientProxies.Num(), ProfileRegistry.Num(), NetIDToEntity.Num());
 
 #if WITH_HOT_RELOAD || WITH_LIVE_CODING
@@ -127,8 +127,8 @@ void UMassNetClientSubsystem::BindEntityToNetID(FMassNetworkID NetID, FMassEntit
 	{
 		NetworkSub->NotifyEntityBound(NetID, Entity);
 	}
-	UE_LOG(LogMassIrisReplication, Log
-		, TEXT("[ClientSubsystem] BindEntityToNetID: NetID=%u Entity=[%d:%d]")
+	UE_LOGF(LogMassIrisReplication, Log
+		, "[ClientSubsystem] BindEntityToNetID: NetID=%u Entity=[%d:%d]"
 		, NetID.GetValue(), Entity.Index, Entity.SerialNumber);
 }
 
@@ -151,9 +151,9 @@ void UMassNetClientSubsystem::UnbindNetID(FMassNetworkID NetID, FMassEntityHandl
 	}
 	if (ExpectedEntity.IsSet() && *Found != ExpectedEntity)
 	{
-		UE_LOG(LogMassIrisReplication, Log
-			, TEXT("[ClientSubsystem] UnbindNetID: NetID=%u - stored Entity=[%d:%d] != Expected=[%d:%d]; "
-				 "skipping (stale detach against re-bound entity)")
+		UE_LOGF(LogMassIrisReplication, Log
+			, "[ClientSubsystem] UnbindNetID: NetID=%u - stored Entity=[%d:%d] != Expected=[%d:%d]; "
+				 "skipping (stale detach against re-bound entity)"
 			, NetID.GetValue()
 			, Found->Index, Found->SerialNumber
 			, ExpectedEntity.Index, ExpectedEntity.SerialNumber);
@@ -169,8 +169,8 @@ void UMassNetClientSubsystem::UnbindNetID(FMassNetworkID NetID, FMassEntityHandl
 		{
 			NetworkSub->NotifyEntityUnbound(NetID, Removed);
 		}
-		UE_LOG(LogMassIrisReplication, Log
-			, TEXT("[ClientSubsystem] UnbindNetID: NetID=%u Entity=[%d:%d]")
+		UE_LOGF(LogMassIrisReplication, Log
+			, "[ClientSubsystem] UnbindNetID: NetID=%u Entity=[%d:%d]"
 			, NetID.GetValue(), Removed.Index, Removed.SerialNumber);
 	}
 }
@@ -188,8 +188,8 @@ TSharedPtr<const FMassNetReplicationProfile> UMassNetClientSubsystem::BuildClien
 
 	if (FragmentTypePaths.IsEmpty())
 	{
-		UE_LOG(LogMassIrisReplication, Warning
-			, TEXT("[ClientSubsystem] BuildClientProfile: No fragment type paths for SchemaId=0x%08X")
+		UE_LOGF(LogMassIrisReplication, Warning
+			, "[ClientSubsystem] BuildClientProfile: No fragment type paths for SchemaId=0x%08X"
 			, SchemaId);
 		return nullptr;
 	}
@@ -214,25 +214,25 @@ TSharedPtr<const FMassNetReplicationProfile> UMassNetClientSubsystem::BuildClien
 			// or compromised server could otherwise force arbitrary package loads on the GT net-receive
 			// path. Fragment UScriptStructs are native and always resident, so a miss here means a bad
 			// or hostile header - leave FragmentType null and let the rejection below handle it.
-			UE_LOG(LogMassIrisReplication, Warning
-				, TEXT("[ClientSubsystem] BuildClientProfile: Fragment type '%s' not resident; LoadObject "
-					 "fallback is disabled on shipping clients - rejecting profile for SchemaId=0x%08X.")
+			UE_LOGF(LogMassIrisReplication, Warning
+				, "[ClientSubsystem] BuildClientProfile: Fragment type '%ls' not resident; LoadObject "
+					 "fallback is disabled on shipping clients - rejecting profile for SchemaId=0x%08X."
 				, *Path, SchemaId);
 #else
 			// Non-shipping: the package isn't already loaded, so LoadObject is a synchronous disk load
 			// on the GT net-receive path. If the package isn't resident this stalls the frame. Log it
 			// loudly so the hitch is attributable. Kept for dev/content-iteration convenience only.
-			UE_LOG(LogMassIrisReplication, Warning
-				, TEXT("[ClientSubsystem] BuildClientProfile: Fragment type '%s' not resident; falling back to "
-					 "synchronous LoadObject on the net-receive path (may stall the frame).")
+			UE_LOGF(LogMassIrisReplication, Warning
+				, "[ClientSubsystem] BuildClientProfile: Fragment type '%ls' not resident; falling back to "
+					 "synchronous LoadObject on the net-receive path (may stall the frame)."
 				, *Path);
 			FragmentType = LoadObject<UScriptStruct>(nullptr, *Path);
 #endif
 		}
 		if (!FragmentType)
 		{
-			UE_LOG(LogMassIrisReplication, Warning
-				, TEXT("[ClientSubsystem] BuildClientProfile: Failed to resolve fragment type '%s'")
+			UE_LOGF(LogMassIrisReplication, Warning
+				, "[ClientSubsystem] BuildClientProfile: Failed to resolve fragment type '%ls'"
 				, *Path);
 			continue;
 		}
@@ -248,9 +248,9 @@ TSharedPtr<const FMassNetReplicationProfile> UMassNetClientSubsystem::BuildClien
 		// fragment could never match the server's SchemaId anyway, so there is nothing to salvage.
 		if (!FragmentType->IsChildOf(FMassFragment::StaticStruct()))
 		{
-			UE_LOG(LogMassIrisReplication, Warning
-				, TEXT("[ClientSubsystem] BuildClientProfile: resolved type '%s' is not a FMassFragment - "
-					 "rejecting profile for SchemaId=0x%08X.")
+			UE_LOGF(LogMassIrisReplication, Warning
+				, "[ClientSubsystem] BuildClientProfile: resolved type '%ls' is not a FMassFragment - "
+					 "rejecting profile for SchemaId=0x%08X."
 				, *Path, SchemaId);
 			return nullptr;
 		}
@@ -269,8 +269,8 @@ TSharedPtr<const FMassNetReplicationProfile> UMassNetClientSubsystem::BuildClien
 
 	if (ReplicatedFragments.IsEmpty())
 	{
-		UE_LOG(LogMassIrisReplication, Warning
-			, TEXT("[ClientSubsystem] BuildClientProfile: No replicated fragments resolved for SchemaId=0x%08X")
+		UE_LOGF(LogMassIrisReplication, Warning
+			, "[ClientSubsystem] BuildClientProfile: No replicated fragments resolved for SchemaId=0x%08X"
 			, SchemaId);
 		return nullptr;
 	}
@@ -286,11 +286,11 @@ TSharedPtr<const FMassNetReplicationProfile> UMassNetClientSubsystem::BuildClien
 	// would silently corrupt state. Refuse to build instead of warn-and-fall-through.
 	if (Profile->SchemaId != SchemaId)
 	{
-		UE_LOG(LogMassIrisReplication, Error
-			, TEXT("[ClientSubsystem] BuildClientProfile: SchemaId mismatch - server=0x%08X client=0x%08X. "
+		UE_LOGF(LogMassIrisReplication, Error
+			, "[ClientSubsystem] BuildClientProfile: SchemaId mismatch - server=0x%08X client=0x%08X. "
 				 "Refusing to build profile; client and server have incompatible fragment layouts "
 				 "(or one or more fragment types failed to resolve on this client - see preceding "
-				 "'Failed to resolve fragment type' warnings).")
+				 "'Failed to resolve fragment type' warnings)."
 			, SchemaId, Profile->SchemaId);
 		return nullptr;
 	}
@@ -307,8 +307,8 @@ TSharedPtr<const FMassNetReplicationProfile> UMassNetClientSubsystem::BuildClien
 
 	RegisterProfile(Profile);
 
-	UE_LOG(LogMassIrisReplication, Log
-		, TEXT("[ClientSubsystem] BuildClientProfile: Built client profile SchemaId=0x%08X, %d fragments, SlotSize=%u")
+	UE_LOGF(LogMassIrisReplication, Log
+		, "[ClientSubsystem] BuildClientProfile: Built client profile SchemaId=0x%08X, %d fragments, SlotSize=%u"
 		, Profile->SchemaId, Profile->Fragments.Num(), Profile->SlotSize);
 
 	return Profile;
@@ -320,8 +320,8 @@ FMassEntityHandle UMassNetClientSubsystem::SpawnClientEntity(const FMassNetRepli
 	UMassEntitySubsystem* MassSub = World ? World->GetSubsystem<UMassEntitySubsystem>() : nullptr;
 	if (!MassSub)
 	{
-		UE_LOG(LogMassIrisReplication, Error
-			, TEXT("[ClientSubsystem] SpawnClientEntity: UMassEntitySubsystem not available"));
+		UE_LOGF(LogMassIrisReplication, Error
+			, "[ClientSubsystem] SpawnClientEntity: UMassEntitySubsystem not available");
 		return FMassEntityHandle();
 	}
 
@@ -340,16 +340,16 @@ FMassEntityHandle UMassNetClientSubsystem::SpawnClientEntity(const FMassNetRepli
 
 	if (FragmentTypes.IsEmpty())
 	{
-		UE_LOG(LogMassIrisReplication, Warning
-			, TEXT("[ClientSubsystem] SpawnClientEntity: No fragment types in profile SchemaId=0x%08X")
+		UE_LOGF(LogMassIrisReplication, Warning
+			, "[ClientSubsystem] SpawnClientEntity: No fragment types in profile SchemaId=0x%08X"
 			, Profile.SchemaId);
 		return FMassEntityHandle();
 	}
 
 	for (const UScriptStruct* FragType : FragmentTypes)
 	{
-		UE_LOG(LogMassIrisReplication, Verbose
-			, TEXT("[ClientSubsystem] SpawnClientEntity: Archetype fragment type: %s")
+		UE_LOGF(LogMassIrisReplication, Verbose
+			, "[ClientSubsystem] SpawnClientEntity: Archetype fragment type: %ls"
 			, *FragType->GetName());
 	}
 
@@ -362,16 +362,16 @@ FMassEntityHandle UMassNetClientSubsystem::SpawnClientEntity(const FMassNetRepli
 	FMassArchetypeHandle Archetype = EM.CreateArchetype(FragmentTypes);
 	if (!Archetype.IsValid())
 	{
-		UE_LOG(LogMassIrisReplication, Error
-			, TEXT("[ClientSubsystem] SpawnClientEntity: CreateArchetype returned INVALID handle for SchemaId=0x%08X")
+		UE_LOGF(LogMassIrisReplication, Error
+			, "[ClientSubsystem] SpawnClientEntity: CreateArchetype returned INVALID handle for SchemaId=0x%08X"
 			, Profile.SchemaId);
 		return FMassEntityHandle();
 	}
 
 	FMassEntityHandle Entity = EM.CreateEntity(Archetype);
 
-	UE_LOG(LogMassIrisReplication, Verbose
-		, TEXT("[ClientSubsystem] SpawnClientEntity: Entity Index=%d Serial=%d SchemaId=0x%08X")
+	UE_LOGF(LogMassIrisReplication, Verbose
+		, "[ClientSubsystem] SpawnClientEntity: Entity Index=%d Serial=%d SchemaId=0x%08X"
 		, Entity.Index, Entity.SerialNumber, Profile.SchemaId);
 
 	return Entity;
@@ -387,8 +387,8 @@ void UMassNetClientSubsystem::DestroyClientEntity(FMassEntityHandle Entity)
 	UMassEntitySubsystem* MassSub = GetWorld() ? GetWorld()->GetSubsystem<UMassEntitySubsystem>() : nullptr;
 	if (!MassSub)
 	{
-		UE_LOG(LogMassIrisReplication, Warning
-			, TEXT("[ClientSubsystem] DestroyClientEntity: UMassEntitySubsystem not available"));
+		UE_LOGF(LogMassIrisReplication, Warning
+			, "[ClientSubsystem] DestroyClientEntity: UMassEntitySubsystem not available");
 		return;
 	}
 
@@ -396,15 +396,15 @@ void UMassNetClientSubsystem::DestroyClientEntity(FMassEntityHandle Entity)
 
 	if (EM.IsEntityValid(Entity))
 	{
-		UE_LOG(LogMassIrisReplication, Log
-			, TEXT("[ClientSubsystem] DestroyClientEntity: Destroying entity Index=%d Serial=%d")
+		UE_LOGF(LogMassIrisReplication, Log
+			, "[ClientSubsystem] DestroyClientEntity: Destroying entity Index=%d Serial=%d"
 			, Entity.Index, Entity.SerialNumber);
 		EM.DestroyEntity(Entity);
 	}
 	else
 	{
-		UE_LOG(LogMassIrisReplication, Warning
-			, TEXT("[ClientSubsystem] DestroyClientEntity: Entity Index=%d Serial=%d is not valid (already destroyed?)")
+		UE_LOGF(LogMassIrisReplication, Warning
+			, "[ClientSubsystem] DestroyClientEntity: Entity Index=%d Serial=%d is not valid (already destroyed?)"
 			, Entity.Index, Entity.SerialNumber);
 	}
 }
@@ -446,9 +446,9 @@ bool UMassNetClientSubsystem::ApplyProxyStateToEntity(
 	// cleanly with no partial apply instead.
 	if (SourceBuffer.Num() != static_cast<int32>(Profile.SlotSize))
 	{
-		UE_LOG(LogMassIrisReplication, Warning
-			, TEXT("[ClientSubsystem] ApplyProxyStateToEntity: Buffer size mismatch (buffer %d != SlotSize %u). "
-				 "Aborting with no partial apply.")
+		UE_LOGF(LogMassIrisReplication, Warning
+			, "[ClientSubsystem] ApplyProxyStateToEntity: Buffer size mismatch (buffer %d != SlotSize %u). "
+				 "Aborting with no partial apply."
 			, SourceBuffer.Num(), Profile.SlotSize);
 		return false;
 	}
@@ -466,8 +466,8 @@ bool UMassNetClientSubsystem::ApplyProxyStateToEntity(
 			// buffer end means the wire layout disagrees with the profile, so abort.
 			if (BufferOffset + FragDesc.TotalFieldSize > static_cast<uint32>(SourceBuffer.Num()))
 			{
-				UE_LOG(LogMassIrisReplication, Warning
-					, TEXT("[ClientSubsystem] ApplyProxyStateToEntity: Absent-fragment skip overrun at offset %u (slot %u, buffer %d). Aborting.")
+				UE_LOGF(LogMassIrisReplication, Warning
+					, "[ClientSubsystem] ApplyProxyStateToEntity: Absent-fragment skip overrun at offset %u (slot %u, buffer %d). Aborting."
 					, BufferOffset, FragDesc.TotalFieldSize, SourceBuffer.Num());
 				return false;
 			}
@@ -479,8 +479,8 @@ bool UMassNetClientSubsystem::ApplyProxyStateToEntity(
 		{
 			if (BufferOffset + FragDesc.TotalFieldSize > static_cast<uint32>(SourceBuffer.Num()))
 			{
-				UE_LOG(LogMassIrisReplication, Warning
-					, TEXT("[ClientSubsystem] ApplyProxyStateToEntity: Custom-serializer buffer overrun at offset %u (slot %u, buffer %d). Aborting.")
+				UE_LOGF(LogMassIrisReplication, Warning
+					, "[ClientSubsystem] ApplyProxyStateToEntity: Custom-serializer buffer overrun at offset %u (slot %u, buffer %d). Aborting."
 					, BufferOffset, FragDesc.TotalFieldSize, SourceBuffer.Num());
 				return false;
 			}
@@ -494,8 +494,8 @@ bool UMassNetClientSubsystem::ApplyProxyStateToEntity(
 			{
 				if (BufferOffset + Prop->GetSize() > static_cast<uint32>(SourceBuffer.Num()))
 				{
-					UE_LOG(LogMassIrisReplication, Warning
-						, TEXT("[ClientSubsystem] ApplyProxyStateToEntity: Buffer overrun at offset %u (buffer size %d). Aborting.")
+					UE_LOGF(LogMassIrisReplication, Warning
+						, "[ClientSubsystem] ApplyProxyStateToEntity: Buffer overrun at offset %u (buffer size %d). Aborting."
 						, BufferOffset, SourceBuffer.Num());
 					return false;
 				}
@@ -516,8 +516,8 @@ void UMassNetClientSubsystem::RegisterClientProxy(UMassNetGenericProxy* Proxy)
 	if (Proxy && !ClientProxies.Contains(Proxy))
 	{
 		ClientProxies.Add(Proxy);
-		UE_LOG(LogMassIrisReplication, Log
-			, TEXT("[ClientSubsystem] RegisterClientProxy: Proxy=%s, TotalClientProxies=%d")
+		UE_LOGF(LogMassIrisReplication, Log
+			, "[ClientSubsystem] RegisterClientProxy: Proxy=%ls, TotalClientProxies=%d"
 			, *GetNameSafe(Proxy), ClientProxies.Num());
 	}
 }
@@ -527,8 +527,8 @@ void UMassNetClientSubsystem::UnregisterClientProxy(UMassNetGenericProxy* Proxy)
 	const int32 Removed = ClientProxies.RemoveSingle(Proxy);
 	if (Removed > 0)
 	{
-		UE_LOG(LogMassIrisReplication, Log
-			, TEXT("[ClientSubsystem] UnregisterClientProxy: Proxy=%s, TotalClientProxies=%d")
+		UE_LOGF(LogMassIrisReplication, Log
+			, "[ClientSubsystem] UnregisterClientProxy: Proxy=%ls, TotalClientProxies=%d"
 			, *GetNameSafe(Proxy), ClientProxies.Num());
 	}
 }

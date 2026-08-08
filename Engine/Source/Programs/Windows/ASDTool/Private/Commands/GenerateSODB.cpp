@@ -90,33 +90,33 @@ struct FGenerateSODBStats
 
 static void PrintGenerateSODBUsage()
 {
-	UE_LOG(LogASDTool, Display, TEXT("GenerateSODB: generate State Object Database (.sodb) files for compute and graphics shaders"));
-	UE_LOG(LogASDTool, Display, TEXT("  Extracts shader DXBC bytecode from cooked shader archives and writes"));
-	UE_LOG(LogASDTool, Display, TEXT("  them into SODB files for DirectX Advanced Shader Delivery."));
-	UE_LOG(LogASDTool, Display, TEXT(""));
-	UE_LOG(LogASDTool, Display, TEXT("Required flags:"));
-	UE_LOG(LogASDTool, Display, TEXT("    -ShaderCodeDir=<dir>: directory where the .ushaderbytecode files are located"));
-	UE_LOG(LogASDTool, Display, TEXT("    -OutputDir=<dir>: directory where the .sodb files will be created"));
-	UE_LOG(LogASDTool, Display, TEXT("    -Name=<string>: application name (e.g. MyGame)"));
-	UE_LOG(LogASDTool, Display, TEXT("    -ExeFilename=<string>: application exe filename (e.g. MyGame-Win64-Test.exe)"));
-	UE_LOG(LogASDTool, Display, TEXT("At least one collection source (required):"));
-	UE_LOG(LogASDTool, Display, TEXT("    -AllCompute: collect all compute shaders from bytecode archives"));
-	UE_LOG(LogASDTool, Display, TEXT("    -BundleDir=<dir>: directory of .upipelinecache files (graphics + compute PSOs)"));
-	UE_LOG(LogASDTool, Display, TEXT("Optional grouping:"));
-	UE_LOG(LogASDTool, Display, TEXT("    -ShkDir=<dir>: directory of SHK files -- routes compute shaders into named groups"));
-	UE_LOG(LogASDTool, Display, TEXT("Optional filtering flags:"));
-	UE_LOG(LogASDTool, Display, TEXT("    -ShaderType=<type1,type2,...>: only include specific shader types (e.g. FLumenCardCS,Global)"));
-	UE_LOG(LogASDTool, Display, TEXT("Optional misc flags:"));
-	UE_LOG(LogASDTool, Display, TEXT("    -OneThread: don't parallelize extraction"));
-	UE_LOG(LogASDTool, Display, TEXT("    -Clean: delete existing .sodb files in the output directory before generating"));
-	UE_LOG(LogASDTool, Display, TEXT("    -D3D12Write: write SODB via D3D12 API instead of direct SQLite (known-broken for graphics PSOs, avoid)"));
-	UE_LOG(LogASDTool, Display, TEXT("    -SplitSODB: create separate SODB files per shader type (default: single file)"));
-	UE_LOG(LogASDTool, Display, TEXT("    -ValidatePSOs: compile all collected PSOs via D3D12 debug device (detailed error messages)"));
-	UE_LOG(LogASDTool, Display, TEXT("    -Engine=<string>: engine name override (default: derived from current engine version, e.g. UnrealEngine5.9)"));
-	UE_LOG(LogASDTool, Display, TEXT("    -NoCompress: do not Kraken-compress the output SODB(s); compression is on by default and writes the compressed payload back to the .sodb file in place"));
+	UE_LOGF(LogASDTool, Display, "GenerateSODB: generate State Object Database (.sodb) files for compute and graphics shaders");
+	UE_LOGF(LogASDTool, Display, "  Extracts shader DXBC bytecode from cooked shader archives and writes");
+	UE_LOGF(LogASDTool, Display, "  them into SODB files for DirectX Advanced Shader Delivery.");
+	UE_LOGF(LogASDTool, Display, "");
+	UE_LOGF(LogASDTool, Display, "Required flags:");
+	UE_LOGF(LogASDTool, Display, "    -ShaderCodeDir=<dir>: directory where the .ushaderbytecode files are located");
+	UE_LOGF(LogASDTool, Display, "    -OutputDir=<dir>: directory where the .sodb files will be created");
+	UE_LOGF(LogASDTool, Display, "    -Name=<string>: application name (e.g. MyGame)");
+	UE_LOGF(LogASDTool, Display, "    -ExeFilename=<string>: application exe filename (e.g. MyGame-Win64-Test.exe)");
+	UE_LOGF(LogASDTool, Display, "At least one collection source (required):");
+	UE_LOGF(LogASDTool, Display, "    -AllCompute: collect all compute shaders from bytecode archives");
+	UE_LOGF(LogASDTool, Display, "    -BundleDir=<dir>: directory of .upipelinecache files (graphics + compute PSOs)");
+	UE_LOGF(LogASDTool, Display, "Optional grouping:");
+	UE_LOGF(LogASDTool, Display, "    -ShkDir=<dir>: directory of SHK files -- routes compute shaders into named groups");
+	UE_LOGF(LogASDTool, Display, "Optional filtering flags:");
+	UE_LOGF(LogASDTool, Display, "    -ShaderType=<type1,type2,...>: only include specific shader types (e.g. FLumenCardCS,Global)");
+	UE_LOGF(LogASDTool, Display, "Optional misc flags:");
+	UE_LOGF(LogASDTool, Display, "    -OneThread: don't parallelize extraction");
+	UE_LOGF(LogASDTool, Display, "    -Clean: delete existing .sodb files in the output directory before generating");
+	UE_LOGF(LogASDTool, Display, "    -D3D12Write: write SODB via D3D12 API instead of direct SQLite (known-broken for graphics PSOs, avoid)");
+	UE_LOGF(LogASDTool, Display, "    -SplitSODB: create separate SODB files per shader type (default: single file)");
+	UE_LOGF(LogASDTool, Display, "    -ValidatePSOs: compile all collected PSOs via D3D12 debug device (detailed error messages)");
+	UE_LOGF(LogASDTool, Display, "    -Engine=<string>: engine name override (default: derived from current engine version, e.g. UnrealEngine5.9)");
+	UE_LOGF(LogASDTool, Display, "    -NoCompress: do not Kraken-compress the output SODB(s); compression is on by default and writes the compressed payload back to the .sodb file in place");
 	UE_LOGF(LogASDTool, Display, "    -CompressChunkSize=<MB>: MinChunkSize forwarded to FOodleDataCompression::CompressParallel (default %d, range [%d, %d]). Bigger = better ratio + less parallelism.",
 		ASDCore::DefaultCompressChunkSizeMB, ASDCore::MinCompressChunkSizeMB, ASDCore::MaxCompressChunkSizeMB);
-	UE_LOG(LogASDTool, Display, TEXT("    -Help: print this help message"));
+	UE_LOGF(LogASDTool, Display, "    -Help: print this help message");
 }
 
 static bool ParseGenerateSODBArgs(FGenerateSODBArgs& OutArgs)
@@ -581,7 +581,7 @@ static bool LookupShaderDXBC(
 	const FCachedShaderEntry* Entry = ShaderCache.Find(Hash);
 	if (!Entry || Entry->DXBCData.IsEmpty())
 	{
-		UE_LOG(LogASDTool, Verbose, TEXT("  Shader not found in cache: %s"), *Hash.ToString());
+		UE_LOGF(LogASDTool, Verbose, "  Shader not found in cache: %ls", *Hash.ToString());
 		return false;
 	}
 	uint32 EntryDXBCMagic = 0;
@@ -592,7 +592,7 @@ static bool LookupShaderDXBC(
 	// 0x43425844 == 'DXBC' FourCC (little-endian)
 	if (Entry->DXBCData.Num() >= 4 && EntryDXBCMagic != 0x43425844)
 	{
-		UE_LOG(LogASDTool, Warning, TEXT("  Shader has invalid DXBC magic: %s"), *Hash.ToString());
+		UE_LOGF(LogASDTool, Warning, "  Shader has invalid DXBC magic: %ls", *Hash.ToString());
 		return false;
 	}
 	OutDXBC     = Entry->DXBCData;
@@ -637,7 +637,7 @@ static int32 ProcessGraphicsPSO(
 	// Translate RHI state directly into the entry.
 	if (!TranslateGraphicsDescToD3D12(GD, Entry.GraphicsState, Entry.InputElements))
 	{
-		UE_LOG(LogASDTool, Warning, TEXT("  Failed to translate graphics PSO state (key=%s)"), *PSOKeyHash.ToString());
+		UE_LOGF(LogASDTool, Warning, "  Failed to translate graphics PSO state (key=%ls)", *PSOKeyHash.ToString());
 		return -1;
 	}
 
@@ -645,13 +645,13 @@ static int32 ProcessGraphicsPSO(
 	TRefCountPtr<ID3DBlob> RootSigBlob;
 	if (!BuildGraphicsShaderRootSignature(StageBlob, D3D12_RESOURCE_BINDING_TIER_3, !Entry.InputElements.IsEmpty(), RootSigBlob))
 	{
-		UE_LOG(LogASDTool, Warning, TEXT("  Root sig build failed for graphics PSO (key=%s)"), *PSOKeyHash.ToString());
+		UE_LOGF(LogASDTool, Warning, "  Root sig build failed for graphics PSO (key=%ls)", *PSOKeyHash.ToString());
 		return -1;
 	}
 
 	if (!BuildGraphicsEntryStream(Entry, RootSigBlob.GetReference()))
 	{
-		UE_LOG(LogASDTool, Warning, TEXT("  Failed to build pipeline state stream for graphics PSO (key=%s)"), *PSOKeyHash.ToString());
+		UE_LOGF(LogASDTool, Warning, "  Failed to build pipeline state stream for graphics PSO (key=%ls)", *PSOKeyHash.ToString());
 		return -1;
 	}
 
@@ -835,7 +835,7 @@ static void ValidateCollectedPSOs(const TMap<FString, TUniquePtr<FSODBGroup>>& G
 	FPSODebugCompiler Compiler;
 	if (!Compiler.Init())
 	{
-		UE_LOG(LogASDTool, Warning, TEXT("  PSO validation skipped -- D3D12 debug device init failed."));
+		UE_LOGF(LogASDTool, Warning, "  PSO validation skipped -- D3D12 debug device init failed.");
 		return;
 	}
 
@@ -859,7 +859,7 @@ static void ValidateCollectedPSOs(const TMap<FString, TUniquePtr<FSODBGroup>>& G
 		}
 	}
 
-	UE_LOG(LogASDTool, Display, TEXT("  PSO validation: %d/%d passed (%d failed)"),
+	UE_LOGF(LogASDTool, Display, "  PSO validation: %d/%d passed (%d failed)",
 		TotalValidated - TotalFailed, TotalValidated, TotalFailed);
 }
 

@@ -97,19 +97,19 @@ TUniquePtr<FSoundWaveProxyReader> FSoundWaveProxyReader::Create(FSoundWaveDataRe
 {
 	if (InWaveDataRef->GetSampleRate() <= 0.f)
 	{
-		UE_LOG(LogAudio, Warning, TEXT("Cannot create FSoundWaveProxyReader due to invalid sample rate (%f). Package: %s"), InWaveDataRef->GetSampleRate(), *InWaveDataRef->GetPackageName().ToString());
+		UE_LOGF(LogAudio, Warning, "Cannot create FSoundWaveProxyReader due to invalid sample rate (%f). Package: %ls", InWaveDataRef->GetSampleRate(), *InWaveDataRef->GetPackageName().ToString());
 		return TUniquePtr<FSoundWaveProxyReader>();
 	}
 
 	if (InWaveDataRef->GetNumChannels() <= 0)
 	{
-		UE_LOG(LogAudio, Warning, TEXT("Cannot create FSoundWaveProxyReader due to invalid num channels (%d). Package: %s"), InWaveDataRef->GetNumChannels(), *InWaveDataRef->GetPackageName().ToString());
+		UE_LOGF(LogAudio, Warning, "Cannot create FSoundWaveProxyReader due to invalid num channels (%d). Package: %ls", InWaveDataRef->GetNumChannels(), *InWaveDataRef->GetPackageName().ToString());
 		return TUniquePtr<FSoundWaveProxyReader>();
 	}
 
 	if (InWaveDataRef->GetNumFrames() <= 0)
 	{
-		UE_LOG(LogAudio, Warning, TEXT("Cannot create FSoundWaveProxyReader due to invalid num frames (%d). Package: %s"), InWaveDataRef->GetNumFrames(), *InWaveDataRef->GetPackageName().ToString());
+		UE_LOGF(LogAudio, Warning, "Cannot create FSoundWaveProxyReader due to invalid num frames (%d). Package: %ls", InWaveDataRef->GetNumFrames(), *InWaveDataRef->GetPackageName().ToString());
 		return TUniquePtr<FSoundWaveProxyReader>();
 	}
 

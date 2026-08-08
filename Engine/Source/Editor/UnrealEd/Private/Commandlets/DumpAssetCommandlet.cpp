@@ -494,8 +494,8 @@ int32 UDumpAssetCommandlet::Main(const FString& Params)
 	if (!FParse::Value(Cmd, TEXT("AssetPath="), AssetArg)
 		&& !FParse::Value(Cmd, TEXT("Asset="), AssetArg))
 	{
-		UE_LOG(LogDumpAssetCommandlet, Error,
-			TEXT("Missing -AssetPath=<filesystem path to .uasset or /Game/... package path>"));
+		UE_LOGF(LogDumpAssetCommandlet, Error,
+			"Missing -AssetPath=<filesystem path to .uasset or /Game/... package path>");
 		return 1;
 	}
 
@@ -579,7 +579,7 @@ int32 UDumpAssetCommandlet::Main(const FString& Params)
 		WholeJson.ParseIntoArrayLines(Lines, /*CullEmpty*/ false);
 		for (const FString& Line : Lines)
 		{
-			UE_LOG(LogDumpAssetCommandlet, Display, TEXT("%s"), *Line);
+			UE_LOGF(LogDumpAssetCommandlet, Display, "%ls", *Line);
 		}
 		return 0;
 	}

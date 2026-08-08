@@ -344,8 +344,8 @@ bool FBulkMetaData::FromSerialized(FArchive& Ar, int64 ElementSize, FBulkMetaDat
 			// need to fatal error to prevent the process from continuing to use the corrupted package.
 			Ar.SetError();
 
-			UE_LOG(LogSerialization, Fatal,
-				TEXT("Bulkdata error when serializing '%s', ElementCount (%" INT64_FMT ") and ElementSize (%" INT64_FMT ") would cause an int64 overflow"),
+			UE_LOGF(LogSerialization, Fatal,
+				"Bulkdata error when serializing '%ls', ElementCount (%" INT64_FMT ") and ElementSize (%" INT64_FMT ") would cause an int64 overflow",
 				*GetDebugNameFromArchive(Ar),
 				Resource.ElementCount,
 				ElementSize);

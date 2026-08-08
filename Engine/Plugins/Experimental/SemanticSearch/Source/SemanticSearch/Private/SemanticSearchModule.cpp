@@ -47,11 +47,11 @@ static void SetCVarInt(const TCHAR* Name, int32 Value)
 	if (IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(Name))
 	{
 		CVar->Set(Value, ECVF_SetByCode);
-		UE_LOG(LogSemanticSearch, Log, TEXT("  %s = %d"), Name, Value);
+		UE_LOGF(LogSemanticSearch, Log, "  %ls = %d", Name, Value);
 	}
 	else
 	{
-		UE_LOG(LogSemanticSearch, Log, TEXT("  CVar %s not found"), Name);
+		UE_LOGF(LogSemanticSearch, Log, "  CVar %ls not found", Name);
 	}
 }
 
@@ -1077,7 +1077,7 @@ void FSemanticSearchModule::CancelIndexing()
 
 	bIndexingInProgress.store(false, std::memory_order_release);
 
-	UE_LOG(LogSemanticSearch, Log, TEXT("CancelIndexing: Canceled all tasks (IndexId=%u)"),
+	UE_LOGF(LogSemanticSearch, Log, "CancelIndexing: Canceled all tasks (IndexId=%u)",
 		FHybridSearchIndex::Get().GetIndexId());
 }
 
@@ -1433,13 +1433,13 @@ void FSemanticSearchModule::IndexAssetsBatch(TArray<FAssetData> AssetsToIndex, b
 						{
 							if (IsPreProcessorFailure(Reason))
 							{
-								UE_LOG(LogSemanticSearch, Verbose, TEXT("Indexing failed for %s: %s"),
+								UE_LOGF(LogSemanticSearch, Verbose, "Indexing failed for %ls: %ls",
 									*Asset.GetObjectPathString(),
 									Error.IsEmpty() ? TEXT("empty embedding") : *Error);
 							}
 							else
 							{
-								UE_LOG(LogSemanticSearch, Warning, TEXT("Indexing failed for %s: %s"),
+								UE_LOGF(LogSemanticSearch, Warning, "Indexing failed for %ls: %ls",
 									*Asset.GetObjectPathString(),
 									Error.IsEmpty() ? TEXT("empty embedding") : *Error);
 							}

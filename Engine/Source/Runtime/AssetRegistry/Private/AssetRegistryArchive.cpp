@@ -236,8 +236,8 @@ FAssetRegistryWriter::~FAssetRegistryWriter()
 	// Body does not need to be aligned because we copy all the data out rather than pointing to a memory-mapped position
 	StateBodyArchive.CopyToArchive(TargetAr, 0, BodySize);
 
-	UE_LOG(LogAssetRegistry, Verbose,
-		TEXT("FAssetRegistryWriter scratch: %lld uncompressed bytes across %d chunks of %lld bytes each, %lld bytes resident (compressed inactive chunks + uncompressed active chunk)."),
+	UE_LOGF(LogAssetRegistry, Verbose,
+		"FAssetRegistryWriter scratch: %lld uncompressed bytes across %d chunks of %lld bytes each, %lld bytes resident (compressed inactive chunks + uncompressed active chunk).",
 		StateBodyArchive.TotalSize(),
 		StateBodyArchive.GetNumChunks(),
 		StateBodyArchive.GetChunkSizeBytes(),

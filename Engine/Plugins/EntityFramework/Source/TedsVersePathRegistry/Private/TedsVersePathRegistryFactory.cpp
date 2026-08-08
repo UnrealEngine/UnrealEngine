@@ -287,16 +287,16 @@ namespace
 			{
 				if (Args.IsEmpty())
 				{
-					UE_LOG(LogTedsVersePathRegistry, Warning,
-						TEXT("TVPR.PrintPath: expected 1 argument (VersePath)"));
+					UE_LOGF(LogTedsVersePathRegistry, Warning,
+						"TVPR.PrintPath: expected 1 argument (VersePath)");
 					return;
 				}
 
 				ICoreProvider* Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
 				if (!Storage)
 				{
-					UE_LOG(LogTedsVersePathRegistry, Warning,
-						TEXT("TVPR.PrintPath: TEDS storage not available"));
+					UE_LOGF(LogTedsVersePathRegistry, Warning,
+						"TVPR.PrintPath: TEDS storage not available");
 					return;
 				}
 
@@ -305,8 +305,8 @@ namespace
 				const RowHandle Row = Storage->LookupMappedRow(VersePathMappingDomain, FMapKeyView(Path));
 				if (Row == InvalidRowHandle)
 				{
-					UE_LOG(LogTedsVersePathRegistry, Log,
-						TEXT("TVPR.PrintPath: '%s' not found in TEDS Verse Path table"), *Path);
+					UE_LOGF(LogTedsVersePathRegistry, Log,
+						"TVPR.PrintPath: '%ls' not found in TEDS Verse Path table", *Path);
 					return;
 				}
 
@@ -325,8 +325,8 @@ namespace
 				Algo::Reverse(Chain);
 
 				FString RunningPath;
-				UE_LOG(LogTedsVersePathRegistry, Log,
-					TEXT("TVPR.PrintPath '%s' (%d rows):"), *Path, Chain.Num());
+				UE_LOGF(LogTedsVersePathRegistry, Log,
+					"TVPR.PrintPath '%ls' (%d rows):", *Path, Chain.Num());
 
 				for (RowHandle R : Chain)
 				{
@@ -334,7 +334,7 @@ namespace
 					RunningPath += TEXT("/");
 					RunningPath += Seg ? Seg->NameSegment.ToString() : TEXT("?");
 
-					UE_LOG(LogTedsVersePathRegistry, Log, TEXT("  row=%-20llu  %-50s  %s"),
+					UE_LOGF(LogTedsVersePathRegistry, Log, "  row=%-20llu  %-50ls  %ls",
 						R, *RunningPath, *FormatVersePathRowColumns(*Storage, R));
 				}
 			})
@@ -348,8 +348,8 @@ namespace
 			{
 				if (Args.Num() < 2)
 				{
-					UE_LOG(LogTedsVerseAccessProvider, Warning,
-						TEXT("TVPR.CanRead: expected 2 arguments (ContextVersePath TargetVersePath)"));
+					UE_LOGF(LogTedsVerseAccessProvider, Warning,
+						"TVPR.CanRead: expected 2 arguments (ContextVersePath TargetVersePath)");
 					return;
 				}
 
@@ -357,8 +357,8 @@ namespace
 				IVerseAccessSpecifierProvider* Provider = GetVerseAccessSpecifierProvider();
 				if (!Storage || !Provider)
 				{
-					UE_LOG(LogTedsVerseAccessProvider, Warning,
-						TEXT("TVPR.CanRead: TEDS storage or provider not available"));
+					UE_LOGF(LogTedsVerseAccessProvider, Warning,
+						"TVPR.CanRead: TEDS storage or provider not available");
 					return;
 				}
 
@@ -370,7 +370,7 @@ namespace
 				const EAccessResult Result = Provider->CanRead(*Storage, ScopeRow, TargetRow).Result;
 				const TCHAR* ResultStr =
 					Result == EAccessResult::Full ? TEXT("Full") : Result == EAccessResult::Partial ? TEXT("Partial") : TEXT("Hidden");
-				UE_LOG(LogTedsVerseAccessProvider, Log, TEXT("TVPR.CanRead('%s', '%s') = %s"),
+				UE_LOGF(LogTedsVerseAccessProvider, Log, "TVPR.CanRead('%ls', '%ls') = %ls",
 					*Args[0], *Args[1], ResultStr);
 			})
 	);

@@ -108,6 +108,6 @@ FRDGAllocatorScope::~FRDGAllocatorScope()
 
 FORCENOINLINE void UE::RenderCore::Private::OnInvalidRDGAllocatorNum(int32 NewNum, SIZE_T NumBytesPerElement)
 {
-	UE_LOG(LogRendererCore, Fatal, TEXT("Trying to resize TRDGArrayAllocator to an invalid size of %d with element size %" SIZE_T_FMT), NewNum, NumBytesPerElement);
+	UE_LOGF(LogRendererCore, Fatal, "Trying to resize TRDGArrayAllocator to an invalid size of %d with element size %" SIZE_T_FMT, NewNum, NumBytesPerElement);
 	for (;;);
 }

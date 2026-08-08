@@ -4815,14 +4815,14 @@ inline void ValidateGraphicsPipelineStateInitializer(const FGraphicsPipelineStat
 	{
 		if (!Initializer.BoundShaderState.VertexShaderRHI && !Initializer.BoundShaderState.GetMeshShader())
 		{
-			UE_LOG(LogRHI, Warning, TEXT("GraphicsPipelineState must include a vertex or mesh shader"));
+			UE_LOGF(LogRHI, Warning, "GraphicsPipelineState must include a vertex or mesh shader");
 		}
 	}
 	else
 	{
 		if (!Initializer.BoundShaderState.VertexShaderRHI)
 		{
-			UE_LOG(LogRHI, Warning, TEXT("GraphicsPipelineState must include a vertex shader"));
+			UE_LOGF(LogRHI, Warning, "GraphicsPipelineState must include a vertex shader");
 		}
 	}
 

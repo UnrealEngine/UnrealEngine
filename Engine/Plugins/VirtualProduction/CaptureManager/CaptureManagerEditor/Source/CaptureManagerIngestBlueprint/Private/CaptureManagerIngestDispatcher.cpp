@@ -95,7 +95,7 @@ bool FCaptureManagerIngestDispatcher::CancelIngest(int32 InIngestId)
 
 	if (bFoundInQueue)
 	{
-		UE_LOG(LogCaptureManagerIngest, Display, TEXT("Ingest canceled from queue (IngestId=%d, %s)"),
+		UE_LOGF(LogCaptureManagerIngest, Display, "Ingest canceled from queue (IngestId=%d, %ls)",
 			CanceledIngest.IngestId, *UEnum::GetValueAsString(CanceledIngest.IngestType));
 
 		FTSTicker::GetCoreTicker().AddTicker(
@@ -114,7 +114,7 @@ bool FCaptureManagerIngestDispatcher::CancelIngest(int32 InIngestId)
 	}
 	else if (bCanceled)
 	{
-		UE_LOG(LogCaptureManagerIngest, Display, TEXT("Ingest cancellation requested (IngestId=%d, running)"), InIngestId);
+		UE_LOGF(LogCaptureManagerIngest, Display, "Ingest cancellation requested (IngestId=%d, running)", InIngestId);
 	}
 
 	return bCanceled;
@@ -146,12 +146,12 @@ void FCaptureManagerIngestDispatcher::TryLaunchNext()
 
 				if (FootageCaptureData)
 				{
-					UE_LOG(LogCaptureManagerIngest, Display, TEXT("Ingest complete (IngestId=%d, %s): Success"),
+					UE_LOGF(LogCaptureManagerIngest, Display, "Ingest complete (IngestId=%d, %ls): Success",
 						Pending.IngestId, *UEnum::GetValueAsString(IngestType));
 				}
 				else
 				{
-					UE_LOG(LogCaptureManagerIngest, Error, TEXT("Ingest failed (IngestId=%d, %s): %s"),
+					UE_LOGF(LogCaptureManagerIngest, Error, "Ingest failed (IngestId=%d, %ls): %ls",
 						Pending.IngestId, *UEnum::GetValueAsString(IngestType), *ErrorMessage.ToString());
 				}
 

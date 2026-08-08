@@ -47,9 +47,9 @@ namespace EPCGElementLogMode
 };
 
 #define PCGE_LOG_BASE(Verbosity, CustomContext, Message) \
-	UE_LOG(LogPCG, \
+	UE_LOGF(LogPCG, \
 		Verbosity, \
-		TEXT("[%s - %s]: %s"), \
+		"[%ls - %ls]: %ls", \
 		(CustomContext) ? *((CustomContext)->GetExecutionSourceName()) : TEXT("UnknownSource"), \
 		(CustomContext) ? *((CustomContext)->GetTaskName()) : TEXT("UnknownTask"), \
 		*Message.ToString())

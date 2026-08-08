@@ -38,7 +38,7 @@ namespace PCGDilate
 
 		if (!OutputTexture)
 		{
-			UE_LOG(LogPCGDilate, Error, TEXT("PCGDilate::AddDilatePass: OutputTexture is null."));
+			UE_LOGF(LogPCGDilate, Error, "PCGDilate::AddDilatePass: OutputTexture is null.");
 			return false;
 		}
 

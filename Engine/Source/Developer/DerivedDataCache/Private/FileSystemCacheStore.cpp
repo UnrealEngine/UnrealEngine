@@ -439,9 +439,9 @@ void FFileSystemCacheStoreMaintainer::Loop()
 		bIgnoreScanRate = false;
 		const FDateTime ScanEnd = FDateTime::Now();
 
-		UE_LOG(LogDerivedDataCache, Log,
-			TEXT("%s: Maintenance finished in %s and deleted %u files with total size %" UINT64_FMT " MiB "
-				 "and %u empty folders. Scanned %u files in %u folders with total size %" UINT64_FMT " MiB."),
+		UE_LOGF(LogDerivedDataCache, Log,
+			"%ls: Maintenance finished in %ls and deleted %u files with total size %" UINT64_FMT " MiB "
+				 "and %u empty folders. Scanned %u files in %u folders with total size %" UINT64_FMT " MiB.",
 			*CachePath, *(ScanEnd - ScanStart).ToString(), DeleteFileCount, DeleteSize / 1024 / 1024,
 			DeleteFolderCount, FileCount, FolderCount, ScannedSize / 1024 / 1024);
 
@@ -2784,9 +2784,9 @@ bool FFileSystemCacheStore::SaveFile(
 
 	if (!Ar->Close() || WriteSize == 0 || WriteSize != IFileManager::Get().FileSize(*TempPath))
 	{
-		UE_LOG(LogDerivedDataCache, Warning,
-			TEXT("%s: Failed to write to temp file %s when saving %s from '%.*s'. Error 0x%08x. "
-			"File is %" INT64_FMT " bytes when %" INT64_FMT " bytes are expected."),
+		UE_LOGF(LogDerivedDataCache, Warning,
+			"%ls: Failed to write to temp file %ls when saving %ls from '%.*ls'. Error 0x%08x. "
+			"File is %" INT64_FMT " bytes when %" INT64_FMT " bytes are expected.",
 			*CachePath, *TempPath, *Path, DebugName.Len(), DebugName.GetData(), FPlatformMisc::GetLastError(),
 			IFileManager::Get().FileSize(*TempPath), WriteSize);
 		IFileManager::Get().Delete(*TempPath, /*bRequireExists*/ false, /*bEvenReadOnly*/ false, /*bQuiet*/ true);
@@ -2803,8 +2803,8 @@ bool FFileSystemCacheStore::SaveFile(
 
 	const double WriteDuration = FPlatformTime::Seconds() - StartTime;
 	const double WriteSpeed = WriteDuration > 0.001 ? (double(WriteSize) / WriteDuration) / (1024.0 * 1024.0) : 0.0;
-	UE_LOG(LogDerivedDataCache, VeryVerbose,
-		TEXT("%s: Saved %s from '%.*s' (%" INT64_FMT " bytes, %.02f secs, %.2f MiB/s)"),
+	UE_LOGF(LogDerivedDataCache, VeryVerbose,
+		"%ls: Saved %ls from '%.*ls' (%" INT64_FMT " bytes, %.02f secs, %.2f MiB/s)",
 		*CachePath, *Path, DebugName.Len(), DebugName.GetData(), WriteSize, WriteDuration, WriteSpeed);
 
 	if (WriteSize > 0)
@@ -2849,8 +2849,8 @@ bool FFileSystemCacheStore::LoadFile(
 		const double ReadDuration = FPlatformTime::Seconds() - StartTime;
 		const double ReadSpeed = ReadDuration > 0.001 ? (double(ReadSize) / ReadDuration) / (1024.0 * 1024.0) : 0.0;
 
-		UE_LOG(LogDerivedDataCache, VeryVerbose,
-			TEXT("%s: Loaded %s from '%.*s' (%" INT64_FMT " bytes, %.02f secs, %.2f MiB/s)"),
+		UE_LOGF(LogDerivedDataCache, VeryVerbose,
+			"%ls: Loaded %ls from '%.*ls' (%" INT64_FMT " bytes, %.02f secs, %.2f MiB/s)",
 			*CachePath, *Path, DebugName.Len(), DebugName.GetData(), ReadSize, ReadDuration, ReadSpeed);
 
 		if (!GIsBuildMachine && ReadDuration > 5.0)

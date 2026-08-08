@@ -1205,7 +1205,7 @@ void entity::AddEntities(TArray<TNonNullPtr<entity>> const& NewChildEntities)
 			}
 			else
 			{
-				UE_LOG(LogEntity, Warning, TEXT("%hs: '%s(0x%p)' is attempting to add the entity %s(0x%p) that is restricted and cannot be moved. Will be skipped.'"), __FUNCTION__, *GetName(), this, *NewChild->GetName(), NewChild.Get());
+				UE_LOGF(LogEntity, Warning, "%s: '%ls(0x%p)' is attempting to add the entity %ls(0x%p) that is restricted and cannot be moved. Will be skipped.'", __FUNCTION__, *GetName(), this, *NewChild->GetName(), NewChild.Get());
 			}
 
 			continue;
@@ -4964,7 +4964,7 @@ UPackage* UE::EntityPackage::CreateEntityPackage(const FString& EntityPackageNam
 		// ensure pacakge is empty
 		ForEachObjectWithPackage(EntityPackage, [&EntityPackageName, &bPackageIsEmpty](UObject* InObject)
 		{
-			UE_LOG(LogEntity, Error, TEXT("Newly created Entity package: %s already contains object %s, should have been empty"), *EntityPackageName, *InObject->GetFullName());
+			UE_LOGF(LogEntity, Error, "Newly created Entity package: %ls already contains object %ls, should have been empty", *EntityPackageName, *InObject->GetFullName());
 			bPackageIsEmpty = false;
 			return true;
 		}, EGetObjectsFlags::None);

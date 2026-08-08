@@ -109,17 +109,17 @@ bool ExportClipboardData(UMVVMBlueprintView* BlueprintView, const TArray<TShared
 		}
 		case FBindingEntry::ERowType::BindingParameter:
 		{
-			UE_LOG(LogMVVM, Warning, TEXT("Failed to copy %s. Parameter Copy/Paste not supported."), *Entry->GetBindingParameterId().ToString());
+			UE_LOGF(LogMVVM, Warning, "Failed to copy %ls. Parameter Copy/Paste not supported.", *Entry->GetBindingParameterId().ToString());
 			break;
 		}
 		case FBindingEntry::ERowType::EventParameter:
 		{
-			UE_LOG(LogMVVM, Warning, TEXT("Failed to copy %s. Parameter Copy/Paste not supported."), *Entry->GetEventParameterId().ToString());
+			UE_LOGF(LogMVVM, Warning, "Failed to copy %ls. Parameter Copy/Paste not supported.", *Entry->GetEventParameterId().ToString());
 			break;
 		}
 		case FBindingEntry::ERowType::ConditionParameter:
 		{
-			UE_LOG(LogMVVM, Warning, TEXT("Failed to copy %s. Parameter Copy/Paste not supported."), *Entry->GetConditionParameterId().ToString());
+			UE_LOGF(LogMVVM, Warning, "Failed to copy %ls. Parameter Copy/Paste not supported.", *Entry->GetConditionParameterId().ToString());
 			break;
 		}
 		default:
@@ -173,7 +173,7 @@ bool ImportClipboardData(UMVVMBlueprintView* BlueprintView, FMVVMBindingClipboar
 			}
 			else
 			{				
-				UE_LOG(LogMVVM, Warning, TEXT("Failed to import binding %s from clipboard"), *(NewObject->GetFName().ToString()));
+				UE_LOGF(LogMVVM, Warning, "Failed to import binding %ls from clipboard", *(NewObject->GetFName().ToString()));
 			}
 		}
 	private:
@@ -307,7 +307,7 @@ FMVVMBlueprintPropertyPath TryGetCommonPropertyPath(UWidgetBlueprint* WidgetBlue
 	}
 	case EMVVMBlueprintFieldPathSource::ViewModel:
 	{
-		UE_LOG(LogMVVM, Error, TEXT("MVVM: View Bindings does not support ViewModel properties as destination bindings"));
+		UE_LOGF(LogMVVM, Error, "MVVM: View Bindings does not support ViewModel properties as destination bindings");
 		break;
 	}
 	default:
@@ -360,7 +360,7 @@ FMVVMBlueprintPropertyPath MigratePropertyPathSource(const UMVVMBlueprintView* T
 			const FMVVMBlueprintViewModelContext* SourceViewModel = SourceBlueprintView->FindViewModel(SourcePropertyPath.GetViewModelId());
 			if (SourceViewModel == nullptr)
 			{
-				UE_LOG(LogMVVM, Warning, TEXT("MVVM: Failed to find source viewmodel for source property path %s"), *(SourcePropertyPath.ToString(SourceWidgetBlueprint, true, false)));
+				UE_LOGF(LogMVVM, Warning, "MVVM: Failed to find source viewmodel for source property path %ls", *(SourcePropertyPath.ToString(SourceWidgetBlueprint, true, false)));
 				return TargetPath;
 			}
 
@@ -636,7 +636,7 @@ void FRowHelper::CopyEntries(UWidgetBlueprint* WidgetBlueprint, UMVVMBlueprintVi
 
 		if (Output.IsEmpty())
 		{
-			UE_LOG(LogMVVM, Warning, TEXT("Failed to export mvvm view for copy"));
+			UE_LOGF(LogMVVM, Warning, "Failed to export mvvm view for copy");
 		}
 		else
 		{
@@ -721,17 +721,17 @@ void FRowHelper::CopyEntries(UWidgetBlueprint* WidgetBlueprint, UMVVMBlueprintVi
 			if (Item.IsType<FMVVMBlueprintViewBinding>())
 			{
 				const FMVVMBlueprintViewBinding& Binding = Item.Get<FMVVMBlueprintViewBinding>();
-				UE_LOG(LogMVVM, Warning, TEXT("Failed to export binding %s for copy"), *(Binding.GetDisplayNameString(WidgetBlueprint, true)));
+				UE_LOGF(LogMVVM, Warning, "Failed to export binding %ls for copy", *(Binding.GetDisplayNameString(WidgetBlueprint, true)));
 			}
 			else if (Item.IsType<UMVVMBlueprintViewCondition*>())
 			{
 				UMVVMBlueprintViewCondition* Condition = Item.Get<UMVVMBlueprintViewCondition*>();
-				UE_LOG(LogMVVM, Warning, TEXT("Failed to export condition %s for copy"), *(Condition->GetDisplayName(true).ToString()));
+				UE_LOGF(LogMVVM, Warning, "Failed to export condition %ls for copy", *(Condition->GetDisplayName(true).ToString()));
 			}
 			else if (Item.IsType<UMVVMBlueprintViewEvent*>())
 			{
 				UMVVMBlueprintViewEvent* Event = Item.Get<UMVVMBlueprintViewEvent*>();
-				UE_LOG(LogMVVM, Warning, TEXT("Failed to export event %s for copy"), *(Event->GetDisplayName(true).ToString()));
+				UE_LOGF(LogMVVM, Warning, "Failed to export event %ls for copy", *(Event->GetDisplayName(true).ToString()));
 			}
 		}
 	}
@@ -808,7 +808,7 @@ void FRowHelper::PasteEntries(UWidgetBlueprint* WidgetBlueprint, UMVVMBlueprintV
 
 	if (Entries.Num() != 1 || ClipboardData.Items.Num() != 1)
 	{
-		UE_LOG(LogMVVM, Warning, TEXT("Copy/Pasting into multiple entries is not supported."));
+		UE_LOGF(LogMVVM, Warning, "Copy/Pasting into multiple entries is not supported.");
 		return;
 	}
 
@@ -820,7 +820,7 @@ void FRowHelper::PasteEntries(UWidgetBlueprint* WidgetBlueprint, UMVVMBlueprintV
 	{
 		if (Entry->GetRowType() != FBindingEntry::ERowType::Binding)
 		{
-			UE_LOG(LogMVVM, Error, TEXT("Failed to paste into Property Binding, mismatched types."));
+			UE_LOGF(LogMVVM, Error, "Failed to paste into Property Binding, mismatched types.");
 			return;
 		}
 
@@ -863,7 +863,7 @@ void FRowHelper::PasteEntries(UWidgetBlueprint* WidgetBlueprint, UMVVMBlueprintV
 	{
 		if (Entry->GetRowType() != FBindingEntry::ERowType::Condition)
 		{
-			UE_LOG(LogMVVM, Error, TEXT("Failed to paste into Condition, mismatched types."));
+			UE_LOGF(LogMVVM, Error, "Failed to paste into Condition, mismatched types.");
 			return;
 		}
 
@@ -888,7 +888,7 @@ void FRowHelper::PasteEntries(UWidgetBlueprint* WidgetBlueprint, UMVVMBlueprintV
 	{
 		if (Entry->GetRowType() != FBindingEntry::ERowType::Event)
 		{
-			UE_LOG(LogMVVM, Error, TEXT("Failed to paste into Event, mismatched types."));
+			UE_LOGF(LogMVVM, Error, "Failed to paste into Event, mismatched types.");
 			return;
 		}
 

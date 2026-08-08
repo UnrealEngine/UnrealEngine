@@ -112,7 +112,7 @@ void UTakeRecorderMicrophoneAudioManager::StartRecording(int32 InChannelCount)
 		UE_LOGF(LogTakesCore, Error, "Microphone Audio Source could not start. Please check that the AudioCapture plugin is enabled");
 	}
 #else // WITH_EDITOR
-	UE_LOG(LogTakesCore, Warning, TEXT("Microphone Audio Source is not currently supported in Cooked/Runtime builds. No microphone audio will be recorded."))
+	UE_LOGF(LogTakesCore, Warning, "Microphone Audio Source is not currently supported in Cooked/Runtime builds. No microphone audio will be recorded.")
 #endif // WITH_EDITOR
 }
 

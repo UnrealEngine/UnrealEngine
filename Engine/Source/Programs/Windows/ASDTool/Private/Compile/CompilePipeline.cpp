@@ -414,7 +414,7 @@ static UE::Tasks::TTask<TArray<FPSDBEntry>> LaunchFetch(const FCompilePlan& Plan
 			// -- it will be absent from the output PSDB until the next invocation (not "next run"
 			// in the same session). Known issue: a proper fix feeds evicted indices back into a
 			// supplementary CompileLocal call in MergeAndWriteJob. Deferred to a follow-up CL.
-			UE_LOG(LogASDTool, Warning, TEXT("DDC: Get failed for a confirmed hit (TOCTOU eviction); entry will be absent from this PSDB"));
+			UE_LOGF(LogASDTool, Warning, "DDC: Get failed for a confirmed hit (TOCTOU eviction); entry will be absent from this PSDB");
 			return;
 		}
 		FPSDBEntry Pso;
@@ -447,7 +447,7 @@ static UE::Tasks::TTask<TArray<FPSDBEntry>> LaunchFetch(const FCompilePlan& Plan
 		{
 			// Deadline elapsed before all requests completed -- cancel and drain so callbacks
 			// don't fire into a freed State after this thread exits.
-			UE_LOG(LogASDTool, Error, TEXT("DDC fetch timed out after %.0f s -- cancelling and continuing with partial results"), FetchTimeoutSec);
+			UE_LOGF(LogASDTool, Error, "DDC fetch timed out after %.0f s -- cancelling and continuing with partial results", FetchTimeoutSec);
 			Owner->Cancel();
 			Owner->Wait();
 		}

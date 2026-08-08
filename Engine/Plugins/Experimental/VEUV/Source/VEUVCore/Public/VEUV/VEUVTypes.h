@@ -368,7 +368,7 @@ namespace VEUV
 
 		void Log() const
 		{
-			UE_LOG(LogTemp, Display, TEXT("%s"), *ToString());
+			UE_LOGF(LogTemp, Display, "%ls", *ToString());
 		}
 	};
 

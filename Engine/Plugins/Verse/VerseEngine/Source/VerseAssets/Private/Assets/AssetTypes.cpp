@@ -849,7 +849,7 @@ void verse::material::BeginDestroy()
 	{
 		if (!NestedMaterialLinks.IsEmpty())
 		{
-			UE_LOG(LogVerseAssets, Warning, TEXT("Material %s still has nested replication links before destroying itself. Some objects failed to remove their replication link to this material."), *GetNameSafe(this));
+			UE_LOGF(LogVerseAssets, Warning, "Material %ls still has nested replication links before destroying itself. Some objects failed to remove their replication link to this material.", *GetNameSafe(this));
 		}
 
 		RemoveNestedMaterialLinks();

@@ -1123,7 +1123,7 @@ void FFabBrowser::OpenURL(const FString& InURL)
 		{
 			if (!FabBrowserTabContext->WebBrowserWindow.IsValid())
 			{
-				UE_LOG(LogFab, Warning, TEXT("OpenURL: Active tab '%s' has no valid WebBrowserWindow (browser may still be attaching). URL not loaded: %s"), *ActiveFabTabId.ToString(), *InURL);
+				UE_LOGF(LogFab, Warning, "OpenURL: Active tab '%ls' has no valid WebBrowserWindow (browser may still be attaching). URL not loaded: %ls", *ActiveFabTabId.ToString(), *InURL);
 				return;
 			}
 			FModuleManager::GetModuleChecked<FLevelEditorModule>("LevelEditor").GetLevelEditorTabManager()->TryInvokeTab(FabBrowserTabContext->TabId);

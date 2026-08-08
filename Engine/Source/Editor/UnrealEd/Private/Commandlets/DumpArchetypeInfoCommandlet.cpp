@@ -47,8 +47,8 @@ static void SnapshotClasses(const FString& Label)
 }
 static void PrintUsage()
 {
-	UE_LOG(LogTemp, Error, TEXT("<project> -run=\"DumpArchetypeInfo\" <label> - Dumps snapshots of all loaded archetype objets to the folder specified by label, e.g. \
-		<project_dir>/Saved/Temp/<label>/<archetype_path>"));
+	UE_LOGF(LogTemp, Error, "<project> -run=\"DumpArchetypeInfo\" <label> - Dumps snapshots of all loaded archetype objets to the folder specified by label, e.g. \
+		<project_dir>/Saved/Temp/<label>/<archetype_path>");
 }
 }
 

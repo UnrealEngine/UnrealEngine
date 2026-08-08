@@ -1355,7 +1355,7 @@ void FD3D12Adapter::InitializeDevices(EStaticRootSignatureMode InStaticRootSigna
 							}
 							else
 							{
-								UE_LOG(LogD3D12RHI, Log, TEXT("Opacity Micromaps are disabled: device reports DXR Tier %u.%u, but Tier 1.2 is required."),
+								UE_LOGF(LogD3D12RHI, Log, "Opacity Micromaps are disabled: device reports DXR Tier %u.%u, but Tier 1.2 is required.",
 									uint32(D3D12Caps5.RaytracingTier) / 10,
 									uint32(D3D12Caps5.RaytracingTier) % 10);
 							}

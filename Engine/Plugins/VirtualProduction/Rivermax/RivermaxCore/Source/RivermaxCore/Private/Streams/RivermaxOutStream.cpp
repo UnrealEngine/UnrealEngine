@@ -1038,7 +1038,7 @@ namespace UE::RivermaxCore::Private
 					if (CurrentFrame && CurrentFrame->bCaughtTimingIssue)
 					{
 						NextFrameNumber = StreamData.NextAlignmentPointFrameNumber + 2;
-						UE_LOG(LogRivermax, Warning, TEXT("Timing issue detected during frame %llu. Skipping frame %llu to keep sync."), StreamData.NextAlignmentPointFrameNumber, StreamData.NextAlignmentPointFrameNumber + 1);
+						UE_LOGF(LogRivermax, Warning, "Timing issue detected during frame %llu. Skipping frame %llu to keep sync.", StreamData.NextAlignmentPointFrameNumber, StreamData.NextAlignmentPointFrameNumber + 1);
 					}
 					else
 					{

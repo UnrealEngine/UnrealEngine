@@ -423,9 +423,9 @@ static bool ReadReplayFromArchive(ICacheReplayReader& Reader, FArchive& Ar, FUni
 		FCbFieldView Field = LoadAndValidateCompactBinaryView(Ar, Alloc, ValidateMode);
 		if (!Field)
 		{
-			UE_LOG(LogDerivedDataCache, Error,
-				TEXT("Replay: Failed to load compact binary at offset %" INT64_FMT ". "
-					 "Archive is at offset %" INT64_FMT " and has total size %" INT64_FMT "."),
+			UE_LOGF(LogDerivedDataCache, Error,
+				"Replay: Failed to load compact binary at offset %" INT64_FMT ". "
+					 "Archive is at offset %" INT64_FMT " and has total size %" INT64_FMT ".",
 				Offset, Ar.Tell(), Ar.TotalSize());
 			return false;
 		}
@@ -436,9 +436,9 @@ static bool ReadReplayFromArchive(ICacheReplayReader& Reader, FArchive& Ar, FUni
 			FCompressedBuffer CompressedBuffer = FCompressedBuffer::FromCompressed(FSharedBuffer::MakeView(Field.AsBinaryView()));
 			if (!CompressedBuffer)
 			{
-				UE_LOG(LogDerivedDataCache, Warning,
-					TEXT("Replay: Failed to load compressed buffer from binary field at offset %" INT64_FMT ". "
-						 "Archive is at offset %" INT64_FMT " and has total size %" INT64_FMT "."),
+				UE_LOGF(LogDerivedDataCache, Warning,
+					"Replay: Failed to load compressed buffer from binary field at offset %" INT64_FMT ". "
+						 "Archive is at offset %" INT64_FMT " and has total size %" INT64_FMT ".",
 					Offset, Ar.Tell(), Ar.TotalSize());
 				bOk = false;
 				continue;
@@ -458,9 +458,9 @@ static bool ReadReplayFromArchive(ICacheReplayReader& Reader, FArchive& Ar, FUni
 			const FMutableMemoryView RawBlockView = BlockScratch.GetView().Left(RawBlockSize);
 			if (!CompressedBuffer.TryDecompressTo(RawBlockView))
 			{
-				UE_LOG(LogDerivedDataCache, Warning,
-					TEXT("Replay: Failed to decompress compressed buffer from binary field at offset %" INT64_FMT ". "
-						 "Archive is at offset %" INT64_FMT " and has total size %" INT64_FMT "."),
+				UE_LOGF(LogDerivedDataCache, Warning,
+					"Replay: Failed to decompress compressed buffer from binary field at offset %" INT64_FMT ". "
+						 "Archive is at offset %" INT64_FMT " and has total size %" INT64_FMT ".",
 					Offset, Ar.Tell(), Ar.TotalSize());
 				bOk = false;
 				continue;
@@ -490,9 +490,9 @@ static bool ReadReplayFromArchive(ICacheReplayReader& Reader, FArchive& Ar, FUni
 		// An object field is used to store one batch of cache requests.
 		if (Field.IsObject() && !Reader.SerializeBatch(Field.AsObjectView()))
 		{
-			UE_LOG(LogDerivedDataCache, Warning,
-				TEXT("Replay: Failed to load cache request from object field at offset %" INT64_FMT ". "
-					 "Archive is at offset %" INT64_FMT " and has total size %" INT64_FMT "."),
+			UE_LOGF(LogDerivedDataCache, Warning,
+				"Replay: Failed to load cache request from object field at offset %" INT64_FMT ". "
+					 "Archive is at offset %" INT64_FMT " and has total size %" INT64_FMT ".",
 				Offset, Ar.Tell(), Ar.TotalSize());
 			bOk = false;
 			continue;

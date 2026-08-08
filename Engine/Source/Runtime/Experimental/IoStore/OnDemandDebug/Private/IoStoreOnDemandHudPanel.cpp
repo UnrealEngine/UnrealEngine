@@ -579,8 +579,8 @@ FIoStoreOnDemandHudPanel::FThroughputReadout FIoStoreOnDemandHudPanel::UpdateThr
 
 		if (Delta > RecoverableCount)
 		{
-			UE_LOG(LogIas, Warning,
-				TEXT("IAX debug hud sampled too late. %u buckets elapsed since the last poll but only %u are still in the ring. %u bucket(s) could not be recovered."),
+			UE_LOGF(LogIas, Warning,
+				"IAX debug hud sampled too late. %u buckets elapsed since the last poll but only %u are still in the ring. %u bucket(s) could not be recovered.",
 				Delta, RecoverableCount, Delta - RecoverableCount);
 		}
 	}

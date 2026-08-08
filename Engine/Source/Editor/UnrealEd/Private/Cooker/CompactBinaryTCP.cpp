@@ -195,7 +195,7 @@ bool FCompactBinaryTCPImpl::TryCreatePayload(TArray<FMarshalledMessage>& Pending
 		{
 			if (NumMessagesTaken == 1)
 			{
-				UE_LOG(LogSockets, Error, TEXT("Could not WritePacket to Socket. A single message with Guid %s is larger than MaxPacketSize %" UINT64_FMT "."),
+				UE_LOGF(LogSockets, Error, "Could not WritePacket to Socket. A single message with Guid %ls is larger than MaxPacketSize %" UINT64_FMT ".",
 					*PendingMessages[0].MessageType.ToString(), MaxPacketSize);
 				return false;
 			}

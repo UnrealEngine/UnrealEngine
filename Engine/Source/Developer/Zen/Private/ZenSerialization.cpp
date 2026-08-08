@@ -283,7 +283,7 @@ bool TryLoadCbPackage(FCbPackage& Package, FArchive& Ar, FCbBufferAllocator Allo
 	Ar.Serialize(AttachmentEntries.GetData(), (Hdr.AttachmentCount + 1) * sizeof(CbAttachmentEntry));
 	if (Ar.IsError())
 	{
-		UE_LOG(LogZenSerialization, Warning, TEXT("Package invalid, unable to read %" UINT64_FMT " bytes for attachment header entries"), (Hdr.AttachmentCount + 1) * sizeof(CbAttachmentEntry));
+		UE_LOGF(LogZenSerialization, Warning, "Package invalid, unable to read %" UINT64_FMT " bytes for attachment header entries", (Hdr.AttachmentCount + 1) * sizeof(CbAttachmentEntry));
 		return false;
 	}
 
@@ -295,7 +295,7 @@ bool TryLoadCbPackage(FCbPackage& Package, FArchive& Ar, FCbBufferAllocator Allo
 		Ar.Serialize(AttachmentData.GetData(), AttachmentData.GetSize());
 		if (Ar.IsError())
 		{
-			UE_LOG(LogZenSerialization, Warning, TEXT("Package invalid, unable to read %" UINT64_FMT " bytes of attachment data"), Entry.AttachmentSize);
+			UE_LOGF(LogZenSerialization, Warning, "Package invalid, unable to read %" UINT64_FMT " bytes of attachment data", Entry.AttachmentSize);
 			return false;
 		}
 
@@ -306,7 +306,7 @@ bool TryLoadCbPackage(FCbPackage& Package, FArchive& Ar, FCbBufferAllocator Allo
 			if (AttachmentData.GetSize() < sizeof(CbAttachmentReferenceHeader))
 			{
 				// We did not get the full package data - treat it as a malformed package
-				UE_LOG(LogZenSerialization, Warning, TEXT("Package payload is not large enough while trying to read local ref header, need %" UINT64_FMT " bytes, but only %" UINT64_FMT " available."), sizeof(CbAttachmentReferenceHeader), AttachmentData.GetSize());
+				UE_LOGF(LogZenSerialization, Warning, "Package payload is not large enough while trying to read local ref header, need %" UINT64_FMT " bytes, but only %" UINT64_FMT " available.", sizeof(CbAttachmentReferenceHeader), AttachmentData.GetSize());
 				Ar.SetError();
 				return false;
 			}
@@ -326,7 +326,7 @@ bool TryLoadCbPackage(FCbPackage& Package, FArchive& Ar, FCbBufferAllocator Allo
 			if (AttachmentData.GetSize() < ExpectedHeaderSize)
 			{
 				// We did not get the full package data - treat it as a malformed package
-				UE_LOG(LogZenSerialization, Warning, TEXT("Package payload is not large enough while trying to read local ref path, need %" UINT64_FMT " bytes, but only %" UINT64_FMT " available."), ExpectedHeaderSize, AttachmentData.GetSize());
+				UE_LOGF(LogZenSerialization, Warning, "Package payload is not large enough while trying to read local ref path, need %" UINT64_FMT " bytes, but only %" UINT64_FMT " available.", ExpectedHeaderSize, AttachmentData.GetSize());
 				Ar.SetError();
 				return false;
 			}
@@ -350,7 +350,7 @@ bool TryLoadCbPackage(FCbPackage& Package, FArchive& Ar, FCbBufferAllocator Allo
 					BOOL OK = GetFileSizeEx(Handle, &FileSize);
 					if (!OK)
 					{
-						UE_LOG(LogZenSerialization, Warning, TEXT("Unable to read local file via handle '%" UINT64_FMT "', treating it as a missing attachment"), HandleNum);
+						UE_LOGF(LogZenSerialization, Warning, "Unable to read local file via handle '%" UINT64_FMT "', treating it as a missing attachment", HandleNum);
 						++Index;
 						continue;
 					}
@@ -368,7 +368,7 @@ bool TryLoadCbPackage(FCbPackage& Package, FArchive& Ar, FCbBufferAllocator Allo
 						if (!Success)
 						{
 							DWORD LastError = GetLastError();
-							UE_LOG(LogZenSerialization, Warning, TEXT("Unable to read local file via handle '%" UINT64_FMT "', error: %u, treating it as a missing attachment"), HandleNum, LastError);
+							UE_LOGF(LogZenSerialization, Warning, "Unable to read local file via handle '%" UINT64_FMT "', error: %u, treating it as a missing attachment", HandleNum, LastError);
 							break;
 						}
 						Offset += Length;

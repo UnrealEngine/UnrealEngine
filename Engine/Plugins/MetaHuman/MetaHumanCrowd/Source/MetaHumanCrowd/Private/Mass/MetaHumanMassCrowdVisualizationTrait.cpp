@@ -74,7 +74,7 @@ void UMetaHumanMassCrowdVisualizationTrait::BuildTemplate(FMassEntityTemplateBui
 	UMetaHumanMassRepresentationSubsystem* RepresentationSubsystem = Cast<UMetaHumanMassRepresentationSubsystem>(World.GetSubsystemBase(RepresentationSubsystemClass));
 	if (RepresentationSubsystem == nullptr && !BuildContext.IsInspectingData())
 	{
-		UE_LOG(LogMetaHumanMassRepresentation, Error, TEXT("Expecting a valid class for the representation subsystem"));
+		UE_LOGF(LogMetaHumanMassRepresentation, Error, "Expecting a valid class for the representation subsystem");
 		RepresentationSubsystem = UWorld::GetSubsystem<UMetaHumanMassRepresentationSubsystem>(&World);
 		check(RepresentationSubsystem);
 	}

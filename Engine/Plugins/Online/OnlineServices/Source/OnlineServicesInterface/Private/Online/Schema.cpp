@@ -82,7 +82,7 @@ void LogSchemaDefinition(const FSchemaDefinition& Definition)
 		const FString SchemaName = Definition.Id.ToString();
 		const FString ParentSchema = GetParentString(Definition);
 		UE_LOGF(LogOnlineSchema, Verbose, "[SchemaDefinition] SchemaName: [%ls]", *SchemaName);
-		UE_LOG(LogOnlineSchema, Verbose, TEXT("[SchemaDefinition][%s] CompatabilityId: [0x%08" INT64_X_FMT "]"), *SchemaName, Definition.CompatibilityId);
+		UE_LOGF(LogOnlineSchema, Verbose, "[SchemaDefinition][%ls] CompatabilityId: [0x%08" INT64_X_FMT "]", *SchemaName, Definition.CompatibilityId);
 		if (!ParentSchema.IsEmpty())
 		{
 			UE_LOGF(LogOnlineSchema, Verbose, "[SchemaDefinition][%ls] Parent: [%ls]", *SchemaName, *ParentSchema);
@@ -817,7 +817,7 @@ bool FSchemaRegistry::ParseConfig(const FSchemaRegistryDescriptorConfig& Config)
 
 			ParsedSchemaDefinitionsByCompatibilityId.Add(SchemaDefinition->CompatibilityId, SchemaDefinition);
 
-			UE_LOG(LogOnlineSchema, Log, TEXT("Parsed Schema definition: SchemaId: [%s], SchemaCompatabilityId: [0x%08" INT64_X_FMT "]"),
+			UE_LOGF(LogOnlineSchema, Log, "Parsed Schema definition: SchemaId: [%ls], SchemaCompatabilityId: [0x%08" INT64_X_FMT "]",
 				*SchemaDefinition->Id.ToString(), SchemaDefinition->CompatibilityId);
 
 			LogSchemaDefinition(*SchemaDefinition);
@@ -1202,7 +1202,7 @@ TOnlineResult<FSchemaCategoryInstancePrepareServiceSnapshot> FSchemaCategoryInst
 		}
 		else
 		{
-			UE_LOG(LogOnlineSchema, Warning, TEXT("[PrepareServiceSnapshot] %s.%s.%s: Failed to find valid definition for SchemaCompatibilityId 0x%08" INT64_X_FMT "."),
+			UE_LOGF(LogOnlineSchema, Warning, "[PrepareServiceSnapshot] %ls.%ls.%ls: Failed to find valid definition for SchemaCompatibilityId 0x%08" INT64_X_FMT ".",
 				*SchemaDefinition->Id.ToString(),
 				*SchemaCategoryDefinition->Id.ToString(),
 				*SchemaCategoryDefinition->SchemaCompatibilityServiceAttributeId.ToString(),
@@ -1273,7 +1273,7 @@ TOnlineResult<FSchemaCategoryInstancePrepareServiceSnapshot> FSchemaCategoryInst
 				// Schema changes are handled by surfacing a new schema id in the result object. Don't return SchemaCompatibilityId as an attribute to the client.
 				if (EnumHasAnyFlags(SchemaAttributeDefinition->Flags, ESchemaAttributeFlags::SchemaCompatibilityId))
 				{
-					UE_LOG(LogOnlineSchema, Verbose, TEXT("[PrepareServiceSnapshot] %s.%s.%s: Consuming SchemaCompatibility attribute: 0x%08" INT64_X_FMT "."),
+					UE_LOGF(LogOnlineSchema, Verbose, "[PrepareServiceSnapshot] %ls.%ls.%ls: Consuming SchemaCompatibility attribute: 0x%08" INT64_X_FMT ".",
 						*SchemaDefinition->Id.ToString(),
 						*SchemaCategoryDefinition->Id.ToString(),
 						*SchemaAttributeDefinition->Id.ToString(),
@@ -1459,7 +1459,7 @@ bool FSchemaCategoryInstanceBase::InitializeSchemaDefinition(
 	}
 	else
 	{
-		UE_LOG(LogOnlineSchema, Error, TEXT("[InitializeSchemaDefinition] init error: Unable to find definition for SchemaCompatibilityId 0x%08" INT64_X_FMT "."),
+		UE_LOGF(LogOnlineSchema, Error, "[InitializeSchemaDefinition] init error: Unable to find definition for SchemaCompatibilityId 0x%08" INT64_X_FMT ".",
 			SchemaCompatibilityId);
 		return false;
 	}

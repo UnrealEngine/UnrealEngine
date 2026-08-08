@@ -1427,7 +1427,7 @@ namespace Audio
 				for (const TPair<UPTRINT, FWaveInstance*>& WaveInstancePair : ActiveSound->GetWaveInstances())
 				{
 					const FWaveInstance* WaveInstance = WaveInstancePair.Value;
-					UE_LOG(LogAudio, Display, TEXT("   %s (%.3g) (%" SIZE_T_FMT ") - %.3g"),
+					UE_LOGF(LogAudio, Display, "   %ls (%.3g) (%" SIZE_T_FMT ") - %.3g",
 						*WaveInstance->GetName(), WaveInstance->WaveData->GetDuration(),
 						WaveInstance->WaveData->GetResourceSizeBytes(EResourceSizeMode::EstimatedTotal),
 						WaveInstance->GetVolumeWithDistanceAndOcclusionAttenuation() * WaveInstance->GetDynamicVolume());

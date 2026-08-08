@@ -12,12 +12,12 @@ void FCompositeMetadataProvider::AddProvider(TSharedPtr<IIoStoreMetadataProvider
 {
 	if (!Provider.IsValid())
 	{
-		UE_LOG(LogIoStoreCompositeProvider, Warning, TEXT("Attempted to add invalid provider"));
+		UE_LOGF(LogIoStoreCompositeProvider, Warning, "Attempted to add invalid provider");
 		return;
 	}
 
 	Providers.Add(Provider);
-	UE_LOG(LogIoStoreCompositeProvider, Log, TEXT("Added provider (total: %d)"), Providers.Num());
+	UE_LOGF(LogIoStoreCompositeProvider, Log, "Added provider (total: %d)", Providers.Num());
 }
 
 bool FCompositeMetadataProvider::RemoveProvider(TSharedPtr<IIoStoreMetadataProvider> Provider)
@@ -26,7 +26,7 @@ bool FCompositeMetadataProvider::RemoveProvider(TSharedPtr<IIoStoreMetadataProvi
 
 	if (NumRemoved > 0)
 	{
-		UE_LOG(LogIoStoreCompositeProvider, Log, TEXT("Removed provider (remaining: %d)"), Providers.Num());
+		UE_LOGF(LogIoStoreCompositeProvider, Log, "Removed provider (remaining: %d)", Providers.Num());
 		return true;
 	}
 
@@ -37,7 +37,7 @@ void FCompositeMetadataProvider::ClearProviders()
 {
 	const int32 NumCleared = Providers.Num();
 	Providers.Empty();
-	UE_LOG(LogIoStoreCompositeProvider, Log, TEXT("Cleared %d providers"), NumCleared);
+	UE_LOGF(LogIoStoreCompositeProvider, Log, "Cleared %d providers", NumCleared);
 }
 
 TMap<FName, FIoStorePriorityValue> FCompositeMetadataProvider::GetPlayerContext() const

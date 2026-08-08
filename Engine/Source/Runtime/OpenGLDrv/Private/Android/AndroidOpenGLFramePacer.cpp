@@ -294,7 +294,7 @@ bool FAndroidOpenGLFramePacer::SwapBuffers(FPlatformOpenGLSurfaceContext* Surfac
 		if (CachedSyncInterval != 0)
 		{
 			// Multiple of sync interval, use swappy directly
-			UE_LOG(LogRHI, Verbose, TEXT("Setting swappy to interval of %" PRId64 " (%d fps)"), (int64)(1000000000L) / (int64)CurrentFramePace, CurrentFramePace);
+			UE_LOGF(LogRHI, Verbose, "Setting swappy to interval of %" PRId64 " (%d fps)", (int64)(1000000000L) / (int64)CurrentFramePace, CurrentFramePace);
 			SwappyGL_setSwapIntervalNS((1000000000L) / (int64)CurrentFramePace);
 		}
 		else

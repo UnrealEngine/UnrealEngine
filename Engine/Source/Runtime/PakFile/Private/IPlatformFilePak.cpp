@@ -4274,7 +4274,7 @@ public:
 
 			if (CompressedBlockSize > UncompressedBlockSize)
 			{
-				UE_LOG(LogPakFile, Verbose, TEXT("Bigger compressed? Block[%d]: %" INT64_FMT " -> %" INT64_FMT " > %" INT64_FMT " [%" INT64_FMT " min %d]"), CompressionBlockIndex, Block.CompressedStart, Block.CompressedEnd, UncompressedBlockSize, PakEntry.UncompressedSize - Pos, PakEntry.CompressionBlockSize);
+				UE_LOGF(LogPakFile, Verbose, "Bigger compressed? Block[%d]: %" INT64_FMT " -> %" INT64_FMT " > %" INT64_FMT " [%" INT64_FMT " min %d]", CompressionBlockIndex, Block.CompressedStart, Block.CompressedEnd, UncompressedBlockSize, PakEntry.UncompressedSize - Pos, PakEntry.CompressionBlockSize);
 			}
 
 
@@ -6966,7 +6966,7 @@ static void AsyncFileTest(const TArray<FString>& Args)
 		SizeRequest.Reset();
 		if (Offset + Size > TotalSize)
 		{
-			UE_LOG(LogPakFile, Error, TEXT("pak.AsyncFileTest: Requested size offset is out of range for %s. Size=%" INT64_FMT", Offset=%" INT64_FMT ", End=%" INT64_FMT ", Available Size = %" INT64_FMT "."),
+			UE_LOGF(LogPakFile, Error, "pak.AsyncFileTest: Requested size offset is out of range for %ls. Size=%" INT64_FMT", Offset=%" INT64_FMT ", End=%" INT64_FMT ", Available Size = %" INT64_FMT ".",
 				*TestFile, Size, Offset, Size + Offset, TotalSize);
 			return;
 		}
@@ -6974,7 +6974,7 @@ static void AsyncFileTest(const TArray<FString>& Args)
 		TUniquePtr<IAsyncReadRequest> ReadRequest(FileHandle->ReadRequest(Offset, Size));
 		if (!ReadRequest)
 		{
-			UE_LOG(LogPakFile, Error, TEXT("pak.AsyncFileTest: ReadRequest failed for %s size %" INT64_FMT " offset %" INT64_FMT "."), *TestFile, Size, Offset);
+			UE_LOGF(LogPakFile, Error, "pak.AsyncFileTest: ReadRequest failed for %ls size %" INT64_FMT " offset %" INT64_FMT ".", *TestFile, Size, Offset);
 			return;
 		}
 
@@ -6983,7 +6983,7 @@ static void AsyncFileTest(const TArray<FString>& Args)
 	}
 	FileHandle.Reset();
 
-	UE_LOG(LogPakFile, Display, TEXT("pak.AsyncFileTest: ReadRequest succeeded with no errors for %s size %" INT64_FMT " offset %" INT64_FMT "."), *TestFile, Size, Offset);
+	UE_LOGF(LogPakFile, Display, "pak.AsyncFileTest: ReadRequest succeeded with no errors for %ls size %" INT64_FMT " offset %" INT64_FMT ".", *TestFile, Size, Offset);
 }
 
 static FAutoConsoleCommand AsyncFileTestCmd(

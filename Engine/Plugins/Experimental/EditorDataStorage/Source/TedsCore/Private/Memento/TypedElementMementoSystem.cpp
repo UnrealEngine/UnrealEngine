@@ -132,8 +132,8 @@ namespace UE::Editor::DataStorage
 					if (!ColumnList.IsEmpty()) { ColumnList += TEXT(", "); }
 					ColumnList += Column.GetName();
 				});
-				UE_LOG(LogEditorDataStorage, Warning,
-					TEXT("DestroyMemento: row %llu columns: [%s]"), MementoRow, *ColumnList);
+				UE_LOGF(LogEditorDataStorage, Warning,
+					"DestroyMemento: row %llu columns: [%ls]", MementoRow, *ColumnList);
 			}
 			return;
 		}

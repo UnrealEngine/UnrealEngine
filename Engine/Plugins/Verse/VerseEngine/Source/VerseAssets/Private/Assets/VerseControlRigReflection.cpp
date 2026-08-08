@@ -523,7 +523,7 @@ namespace verse::ControlRigReflection
 
 			if (!UE::Core::FVersePath::IsValidIdent(*AssetVariable.GetName().ToString()))
 			{
-				UE_LOG(LogAnimation, Display, TEXT("Could not reflect control rig variable %s of type %s for asset %s due to incorrect ident"),
+				UE_LOGF(LogAnimation, Display, "Could not reflect control rig variable %ls of type %ls for asset %ls due to incorrect ident",
 					   *AssetVariable.GetName().ToString(),
 					   *AssetVariable.GetBaseCPPType().ToString(),
 					   *Input.Asset.GetAssetName());
@@ -633,7 +633,7 @@ namespace verse::ControlRigReflection
 			}
 			else
 			{
-				UE_LOG(LogAnimation, Display, TEXT("Could not reflect control rig variable %s of type %s for asset %s"),
+				UE_LOGF(LogAnimation, Display, "Could not reflect control rig variable %ls of type %ls for asset %ls",
 					*AssetVariable.GetName().ToString(),
 					*AssetVariable.GetBaseCPPType().ToString(),
 					*Input.Asset.GetAssetName());

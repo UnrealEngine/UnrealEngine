@@ -49,7 +49,7 @@ inline const FString GetComErrorDescription(HRESULT Res)
 		HRESULT Res = COM_call;\
 		if (FAILED(Res))\
 		{\
-			UE_LOG(WMF, Error, TEXT("`" #COM_call "` failed: 0x%X - %s"), Res, *GetComErrorDescription(Res));\
+			UE_LOGF(WMF, Error, "`" #COM_call "` failed: 0x%X - %ls", Res, *GetComErrorDescription(Res));\
 			return false;\
 		}\
 	}
@@ -60,7 +60,7 @@ inline const FString GetComErrorDescription(HRESULT Res)
 		HRESULT Res = COM_call;\
 		if (FAILED(Res))\
 		{\
-			UE_LOG(WMF, Error, TEXT("`" #COM_call "` failed: 0x%X - %s"), Res, *GetComErrorDescription(Res));\
+			UE_LOGF(WMF, Error, "`" #COM_call "` failed: 0x%X - %ls", Res, *GetComErrorDescription(Res));\
 			return Res;\
 		}\
 	}
@@ -71,7 +71,7 @@ inline const FString GetComErrorDescription(HRESULT Res)
 		HRESULT Res = COM_call;\
 		if (FAILED(Res))\
 		{\
-			UE_LOG(WMF, Error, TEXT("`" #COM_call "` failed: 0x%X - %s"), Res, *GetComErrorDescription(Res));\
+			UE_LOGF(WMF, Error, "`" #COM_call "` failed: 0x%X - %ls", Res, *GetComErrorDescription(Res));\
 			return;\
 		}\
 	}
@@ -83,7 +83,7 @@ inline const FString GetComErrorDescription(HRESULT Res)
 		HRESULT Res = COM_call;\
 		if (FAILED(Res))\
 		{\
-			UE_LOG(WMF, Error, TEXT("`" #COM_call "` failed: 0x%X - %s"), Res, *GetComErrorDescription(Res));\
+			UE_LOGF(WMF, Error, "`" #COM_call "` failed: 0x%X - %ls", Res, *GetComErrorDescription(Res));\
 			return {};\
 		}\
 	}

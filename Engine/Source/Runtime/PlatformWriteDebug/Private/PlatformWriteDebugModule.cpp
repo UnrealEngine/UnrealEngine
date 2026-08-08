@@ -178,7 +178,7 @@ void FPlatformWriteDebugModule::StartDebugTest(int32 NumWrites, float MiBPerWrit
 {
 	if (bTestRunning)
 	{
-		UE_LOG(LogTemp, Warning, TEXT("DiskWriteTest: a test is already running"));
+		UE_LOGF(LogTemp, Warning, "DiskWriteTest: a test is already running");
 		return;
 	}
 
@@ -212,17 +212,17 @@ void FPlatformWriteDebugModule::StartDebugTest(int32 NumWrites, float MiBPerWrit
 	State->Handle = TUniquePtr<IFileHandle>(FPlatformFileManager::Get().GetPlatformFile().OpenWrite(*State->Path));
 	if (!State->Handle)
 	{
-		UE_LOG(LogTemp, Warning, TEXT("DiskWriteTest: failed to open %s"), *State->Path);
+		UE_LOGF(LogTemp, Warning, "DiskWriteTest: failed to open %ls", *State->Path);
 		return;
 	}
 
 	bTestRunning = true;
-	UE_LOG(LogTemp, Log, TEXT("Starting DiskWriteTest: %d x %.2f MiB every %.1fs -> %s"), NumWrites, MiBPerWrite, SecondsPerWrite, *State->Path);
+	UE_LOGF(LogTemp, Log, "Starting DiskWriteTest: %d x %.2f MiB every %.1fs -> %ls", NumWrites, MiBPerWrite, SecondsPerWrite, *State->Path);
 	auto WriteMonitorTest = [this, State](float DeltaTime)
 	{
 		if (State->WritesRemaining <= 0 && !State->bWriteInProgress)
 		{
-			UE_LOG(LogTemp, Log, TEXT("Finished DiskWriteTest for %s"), *State->Path);
+			UE_LOGF(LogTemp, Log, "Finished DiskWriteTest for %ls", *State->Path);
 			State->Handle.Reset(); // closes the file before we delete
 			IFileManager::Get().Delete(*State->Path);
 			bTestRunning = false;
@@ -237,7 +237,7 @@ void FPlatformWriteDebugModule::StartDebugTest(int32 NumWrites, float MiBPerWrit
 			State->WritesRemaining--;
 			Async(EAsyncExecution::ThreadPool, [State]()
 			{
-				UE_LOG(LogTemp, Log, TEXT("DiskWriteTest : writing %lld bytes (%d writes remaining)"), State->BytesPerWrite, State->WritesRemaining);
+				UE_LOGF(LogTemp, Log, "DiskWriteTest : writing %lld bytes (%d writes remaining)", State->BytesPerWrite, State->WritesRemaining);
 				State->Handle->Write(State->Buffer.GetData(), State->BytesPerWrite);
 				State->bWriteInProgress = false;
 			});

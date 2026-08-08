@@ -114,7 +114,7 @@ void FLiveLinkXROpenXRExtension::PostCreateInstance(XrInstance InInstance)
 	if (!XR_ENSURE(xrGetInstanceProcAddr(Instance, "xrConvertWin32PerformanceCounterToTimeKHR",
 		reinterpret_cast<PFN_xrVoidFunction*>(&PfnXrConvertWin32PerformanceCounterToTimeKHR))))
 	{
-		UE_LOG(LogLiveLinkXROpenXRExt, Error, TEXT("Couldn't resolve xrConvertWin32PerformanceCounterToTimeKHR"));
+		UE_LOGF(LogLiveLinkXROpenXRExt, Error, "Couldn't resolve xrConvertWin32PerformanceCounterToTimeKHR");
 		return;
 	}
 

@@ -374,7 +374,7 @@ FReply SNiagaraSpriteCutoutEditor::OnPasteVertices()
 	const TCHAR* Result = ArrayProp->ImportText_Direct(*PasteStr, &Parsed, Props, PPF_None);
 	if (Result == nullptr || (Parsed.Num() != 4 && Parsed.Num() != 8))
 	{
-		UE_LOG(LogTemp, Warning, TEXT("Cutout paste rejected: clipboard payload is not a 4 or 8-element FVector2f array."));
+		UE_LOGF(LogTemp, Warning, "Cutout paste rejected: clipboard payload is not a 4 or 8-element FVector2f array.");
 		return FReply::Handled();
 	}
 

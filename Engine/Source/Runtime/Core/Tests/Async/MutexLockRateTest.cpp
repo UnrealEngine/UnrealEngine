@@ -140,7 +140,7 @@ static void TestLockRate(LockType& Mutex, int32 LockTarget, int32 IterationCount
 				return FMath::Square(FMath::Abs(ThreadLockRate - LockCountMean));
 			}, int64(0))) / ThreadCount));
 
-		UE_LOG(LogCore, Display, TEXT("%-8d %12" INT64_FMT " %12" INT64_FMT " %12" INT64_FMT), ThreadCount, LockRate, LockCountMean, LockCountStdDev);
+		UE_LOGF(LogCore, Display, "%-8d %12" INT64_FMT " %12" INT64_FMT " %12" INT64_FMT, ThreadCount, LockRate, LockCountMean, LockCountStdDev);
 	}
 }
 

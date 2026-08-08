@@ -14,8 +14,8 @@ void FMassNetFragmentSerializerRegistry::Register(const UScriptStruct* FragmentT
 {
 	if (FragmentType == nullptr || Serializer == nullptr)
 	{
-		UE_LOG(LogMassIrisReplication, Warning
-			, TEXT("[Registry] Register: null FragmentType or Serializer - ignored."));
+		UE_LOGF(LogMassIrisReplication, Warning
+			, "[Registry] Register: null FragmentType or Serializer - ignored.");
 		return;
 	}
 
@@ -23,16 +23,16 @@ void FMassNetFragmentSerializerRegistry::Register(const UScriptStruct* FragmentT
 	{
 		if (*Existing != Serializer)
 		{
-			UE_LOG(LogMassIrisReplication, Warning
-				, TEXT("[Registry] Re-registering serializer for fragment '%s' (was %p, now %p). Last writer wins.")
+			UE_LOGF(LogMassIrisReplication, Warning
+				, "[Registry] Re-registering serializer for fragment '%ls' (was %p, now %p). Last writer wins."
 				, *FragmentType->GetName(), *Existing, Serializer);
 		}
 	}
 
 	Serializers.Add(FragmentType, Serializer);
 
-	UE_LOG(LogMassIrisReplication, Log
-		, TEXT("[Registry] Registered custom serializer for fragment '%s' (slot=%u bytes, version=%s).")
+	UE_LOGF(LogMassIrisReplication, Log
+		, "[Registry] Registered custom serializer for fragment '%ls' (slot=%u bytes, version=%ls)."
 		, *FragmentType->GetName(), Serializer->GetSlotSize(), *Serializer->GetVersionTag().ToString());
 }
 
@@ -40,8 +40,8 @@ void FMassNetFragmentSerializerRegistry::Unregister(const UScriptStruct* Fragmen
 {
 	if (FragmentType && Serializers.Remove(FragmentType) > 0)
 	{
-		UE_LOG(LogMassIrisReplication, Log
-			, TEXT("[Registry] Unregistered custom serializer for fragment '%s'.")
+		UE_LOGF(LogMassIrisReplication, Log
+			, "[Registry] Unregistered custom serializer for fragment '%ls'."
 			, *FragmentType->GetName());
 	}
 }

@@ -1607,7 +1607,7 @@ UObject* FVisualLogger::FindRedirectionInternal(const UObject* Object) const
 		Parent = NextParent;
 	}
 
-	UE_LOG(LogVisual, Warning, TEXT("FindRedirectionInternal aborted after %d hops, suspected cycle in ChildToOwnerMap starting from %s."),
+	UE_LOGF(LogVisual, Warning, "FindRedirectionInternal aborted after %d hops, suspected cycle in ChildToOwnerMap starting from %ls.",
 		MaxRedirectHops, *GetNameSafe(ResolvedObject));
 	bContainsInvalidRedirects = true;
 	return const_cast<UObject*>(Current);

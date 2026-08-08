@@ -1208,7 +1208,7 @@ namespace UE { namespace TasksTests
 
 		if (!bTestExecuted)
 		{
-			UE_LOG(LogTemp, Warning, TEXT("UnmapViewShadowCleanup: Could not reclaim VA after %d attempts - test inconclusive"), MaxAttempts);
+			UE_LOGF(LogTemp, Warning, "UnmapViewShadowCleanup: Could not reclaim VA after %d attempts - test inconclusive", MaxAttempts);
 		}
 	}
 	

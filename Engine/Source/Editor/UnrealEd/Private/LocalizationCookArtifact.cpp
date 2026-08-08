@@ -97,7 +97,7 @@ void FLocalizationCookArtifact::StoreDataInOplog(UE::Cook::Artifact::FStoreDataI
 	LocFiles.Sort();
 	LocFiles.SetNum(Algo::Unique(LocFiles), EAllowShrinking::No);
 
-	UE_LOG(LogLocalizationCookArtifact, Log, TEXT("Cook.Localization: found %d files."), LocFiles.Num());
+	UE_LOGF(LogLocalizationCookArtifact, Log, "Cook.Localization: found %d files.", LocFiles.Num());
 
 	// ---- Write oplog op ----
 	FCbWriter Writer;

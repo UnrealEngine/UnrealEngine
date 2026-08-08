@@ -248,9 +248,9 @@ void FPhysicsAssetSimulationUtil::BuildParams(const UObject* Caller, const AActo
 					AnalyticShapeGroup->Add(SphereXf, new Chaos::FSphere(Chaos::FVec3(0), Radius1));
 				}
 
-				UE_LOG(USkeletalMeshSimulationComponentLogging, Log,
-					TEXT("USkeletalMeshSimulationComponent::OnCreatePhysicsState() - Caller: %p Actor: '%s' - "
-						"ADDED TAPERED CYLINDER"), Caller, &OwningActor->GetName()[0]);
+				UE_LOGF(USkeletalMeshSimulationComponentLogging, Log,
+					"USkeletalMeshSimulationComponent::OnCreatePhysicsState() - Caller: %p Actor: '%ls' - "
+						"ADDED TAPERED CYLINDER", Caller, &OwningActor->GetName()[0]);
 			}
 		}
 		// Convex hull

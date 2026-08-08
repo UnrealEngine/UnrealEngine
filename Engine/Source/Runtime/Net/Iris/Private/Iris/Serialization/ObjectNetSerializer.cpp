@@ -493,7 +493,7 @@ UClass* FObjectNetSerializerBase<T>::GetValidatedRawPtrValue(UClass* Value, cons
 {
 	if (PropertyClass && Value && !Value->IsChildOf(PropertyClass))
 	{
-		UE_LOG(LogIris, Warning, TEXT("FClassNetSerializer: Forged class reference. Got %s, expecting child of %s"), *Value->GetFullName(), *PropertyClass->GetFullName());
+		UE_LOGF(LogIris, Warning, "FClassNetSerializer: Forged class reference. Got %ls, expecting child of %ls", *Value->GetFullName(), *PropertyClass->GetFullName());
 		return nullptr;
 	}
 	
@@ -609,7 +609,7 @@ void FClassNetSerializer::Dequantize(FNetSerializationContext& Context, const FN
 	
 	if (!Source.IsNetReference())
 	{
-		UE_LOG(LogIris, Error, TEXT("FClassNetSerializer::Dequantize: Unexpected remote reference"));
+		UE_LOGF(LogIris, Error, "FClassNetSerializer::Dequantize: Unexpected remote reference");
 		Context.SetError(GNetError_InvalidNetHandle);
 		Target = nullptr;
 		return;
@@ -631,7 +631,7 @@ bool FClassNetSerializer::Validate(FNetSerializationContext& Context, const FNet
 
 	if (!GetValidatedRawPtrValue(Source, Config.PropertyClass))
 	{
-		UE_LOG(LogIris, Warning, TEXT("FClassNetSerializer::Validate: Class %s is not a child of expected %s"), *Source->GetFullName(), *Config.PropertyClass->GetFullName());
+		UE_LOGF(LogIris, Warning, "FClassNetSerializer::Validate: Class %ls is not a child of expected %ls", *Source->GetFullName(), *Config.PropertyClass->GetFullName());
 		return false;
 	}
 

@@ -105,7 +105,7 @@ void FPerceptionListener::RegisterStimulus(AActor* Source, const FAIStimulus& St
 	// never drains and would resurface against a later registration of the same component.
 	if (IsPendingRemoval())
 	{
-		UE_LOG(LogAIPerception, VeryVerbose, TEXT("FPerceptionListener::RegisterStimulus: dropping stimulus for listener '%s' - pending deferred removal."), *GetBodyActorName().ToString());
+		UE_LOGF(LogAIPerception, VeryVerbose, "FPerceptionListener::RegisterStimulus: dropping stimulus for listener '%ls' - pending deferred removal.", *GetBodyActorName().ToString());
 		return;
 	}
 

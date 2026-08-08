@@ -98,7 +98,7 @@ static void HandlePASAssertionFailure(const char* Filename, int Line, const char
 #else
 	if (MaybeExtra)
 	{
-		UE_LOG(LogVerseGC, Fatal, TEXT("Assertion failed: %hs [File:%hs] [Line: %i] \nlibpas assert in %hs failed with extra detail %" PRIu64 "\n"), Expression, Filename, Line, Function, *MaybeExtra);
+		UE_LOGF(LogVerseGC, Fatal, "Assertion failed: %s [File:%s] [Line: %i] \nlibpas assert in %s failed with extra detail %" PRIu64 "\n", Expression, Filename, Line, Function, *MaybeExtra);
 	}
 	else
 	{

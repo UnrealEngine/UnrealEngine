@@ -28,7 +28,7 @@ FString PGO_GetOutputDirectory()
 	DefaultPGODir = IFileManager::Get().ConvertToAbsolutePathForExternalAppForWrite(*DefaultPGODir);
 	IFileManager::Get().MakeDirectory(*DefaultPGODir, true);
 	
-	UE_LOG(LogPGO, Warning, TEXT("No PGO output destination path specifed, defaulting to %s"), *DefaultPGODir);
+	UE_LOGF(LogPGO, Warning, "No PGO output destination path specifed, defaulting to %ls", *DefaultPGODir);
 	return DefaultPGODir;
 }
 
@@ -36,7 +36,7 @@ static void PGO_ResetCounters()
 {
 	// Reset all counters, essentially restarting the profile run.
 
-	UE_LOG(LogPGO, Log, TEXT("Resetting PGO counters."));
+	UE_LOGF(LogPGO, Log, "Resetting PGO counters.");
 	__llvm_profile_reset_counters();
 }
 
@@ -45,18 +45,18 @@ void PGO_WriteFile()
 	static const FString OutputDirectory = PGO_GetOutputDirectory();
 	FString OutputFileName = FPaths::Combine(OutputDirectory, FString::Printf(TEXT("%" UINT64_FMT ".profraw"), ++PGOFileCounter));
 
-	UE_LOG(LogPGO, Log, TEXT("Writing out PGO results file: \"%s\"."), *OutputFileName);
+	UE_LOGF(LogPGO, Log, "Writing out PGO results file: \"%ls\".", *OutputFileName);
 	FPlatformMisc::LowLevelOutputDebugStringf(TEXT("Writing out PGO results file: \"%s\""), *OutputFileName);
 
 	__llvm_profile_set_filename(TCHAR_TO_ANSI(*OutputFileName));
 
 	if (__llvm_profile_write_file() != 0)
 	{
-		UE_LOG(LogPGO, Error, TEXT("Failed to write PGO output file."));
+		UE_LOGF(LogPGO, Error, "Failed to write PGO output file.");
 	}
 	else
 	{
-		UE_LOG(LogPGO, Log, TEXT("PGO results file written successfully."));
+		UE_LOGF(LogPGO, Log, "PGO results file written successfully.");
 	}
 
 	// Reset counters after writing a file so we don't count the

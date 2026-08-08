@@ -779,7 +779,7 @@ bool FGroomAssetNaniteBuilder::Build(TPimplPtr<Nanite::FResources>& OutNaniteRes
 {
 	if (!InHairDescription.IsValid())
 	{
-		UE_LOG(LogHairStrands, Error, TEXT("Failed to build groom asset. Invalid Hair Description"));
+		UE_LOGF(LogHairStrands, Error, "Failed to build groom asset. Invalid Hair Description");
 		return false;
 	}
 
@@ -788,7 +788,7 @@ bool FGroomAssetNaniteBuilder::Build(TPimplPtr<Nanite::FResources>& OutNaniteRes
 	const bool bBuildSuccess = BuildNanite(*OutNaniteResourcesPtr.Get(), OutGuideData, InHairDescription);
 	if (!bBuildSuccess)
 	{
-		UE_LOG(LogHairStrands, Error, TEXT("Failed to build Nanite for groom asset. See previous line(s) for details."));
+		UE_LOGF(LogHairStrands, Error, "Failed to build Nanite for groom asset. See previous line(s) for details.");
 	}
 
 	return bBuildSuccess;

@@ -279,7 +279,7 @@ void UMetasoundMusicSource::RefreshFromHistory()
 
 		if (FMath::Abs(ErrorTracker.Min()) > MaxErrorSecondsBeforeJump)
 		{
-			UE_LOG(LogMetasoundMusicSource, Verbose, TEXT("======== MASSIVE ERROR (%f) - SEEKING ==========="), static_cast<float>(Error));
+			UE_LOGF(LogMetasoundMusicSource, Verbose, "======== MASSIVE ERROR (%f) - SEEKING ===========", static_cast<float>(Error));
 			RenderStartSampleCount = LastRenderPosSampleCount;
 			RenderStartWallClockTimeSeconds = CurrentWallClockSeconds - static_cast<double>(RenderStartSampleCount) / static_cast<double>(ClockHistory->SampleRate);
 			ExpectedRenderedSeconds = RenderedSeconds;
@@ -316,7 +316,7 @@ void UMetasoundMusicSource::RefreshFromHistory()
 			if (RenderSmoothingLagSeconds < 0.250f)
 			{
 				RenderSmoothingLagSeconds += 0.005f;
-				UE_LOG(LogMetasoundMusicSource, Verbose, TEXT("Bumping smoothing lag to %f"), RenderSmoothingLagSeconds);
+				UE_LOGF(LogMetasoundMusicSource, Verbose, "Bumping smoothing lag to %f", RenderSmoothingLagSeconds);
 			}
 		}
 		return;
@@ -584,7 +584,7 @@ void UMetasoundMusicSource::OnGeneratorAttached()
 	SetClockHistory(UMidiClockUpdateSubsystem::GetOrCreateClockHistory(MidiSongPosAnalyzerAddress));
 	if (!ClockHistory)
 	{
-		UE_LOG(LogMetasoundMusicSource, Warning, TEXT("OnGeneratorAttached: Failed to create clock history for address '%s'"), *MidiSongPosAnalyzerAddress.ToString());
+		UE_LOGF(LogMetasoundMusicSource, Warning, "OnGeneratorAttached: Failed to create clock history for address '%ls'", *MidiSongPosAnalyzerAddress.ToString());
 		return;
 	}
 	SmoothedClockHistoryCursor = ClockHistory->CreateReadCursor();
@@ -599,7 +599,7 @@ void UMetasoundMusicSource::OnGraphSet()
 	SetClockHistory(UMidiClockUpdateSubsystem::GetOrCreateClockHistory(MidiSongPosAnalyzerAddress));
 	if (!ClockHistory)
 	{
-		UE_LOG(LogMetasoundMusicSource, Warning, TEXT("OnGraphSet: Failed to create clock history for address '%s'"), *MidiSongPosAnalyzerAddress.ToString());
+		UE_LOGF(LogMetasoundMusicSource, Warning, "OnGraphSet: Failed to create clock history for address '%ls'", *MidiSongPosAnalyzerAddress.ToString());
 		return;
 	}
 	SmoothedClockHistoryCursor = ClockHistory->CreateReadCursor();
@@ -612,7 +612,7 @@ void UMetasoundMusicSource::OnGeneratorIOUpdatedWithChanges(const TArray<Metasou
 		SetClockHistory(UMidiClockUpdateSubsystem::GetOrCreateClockHistory(MidiSongPosAnalyzerAddress));
 		if (!ClockHistory)
 		{
-			UE_LOG(LogMetasoundMusicSource, Warning, TEXT("OnGeneratorIOUpdatedWithChanges: Failed to create clock history for address '%s'"), *MidiSongPosAnalyzerAddress.ToString());
+			UE_LOGF(LogMetasoundMusicSource, Warning, "OnGeneratorIOUpdatedWithChanges: Failed to create clock history for address '%ls'", *MidiSongPosAnalyzerAddress.ToString());
 			return;
 		}
 		SmoothedClockHistoryCursor = ClockHistory->CreateReadCursor();

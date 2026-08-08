@@ -244,7 +244,7 @@ void UMassCharacterActorAnimSyncProcessor::Execute(FMassEntityManager& EntityMan
 				if (!WarnedClasses.Contains(EntityActor->GetClass()))
 				{
 					WarnedClasses.Add(EntityActor->GetClass());
-					UE_LOG(LogMassCharacters, Warning, TEXT("AnimSync: Actor %s (class %s) does not implement IMassCharacterAnimSyncInterface."),
+					UE_LOGF(LogMassCharacters, Warning, "AnimSync: Actor %ls (class %ls) does not implement IMassCharacterAnimSyncInterface.",
 						*GetNameSafe(EntityActor), *GetNameSafe(EntityActor->GetClass()));
 				}
 #endif

@@ -191,7 +191,7 @@ void FSlateNavigationRecorder::OnFocusEvent(const FSlateDebuggingFocusEventArgs&
 		}
 	}
 
-	UE_LOG(LogSlateNav, Verbose, TEXT("%s"), *NavLogLine::FormatLogLine(R));
+	UE_LOGF(LogSlateNav, Verbose, "%ls", *NavLogLine::FormatLogLine(R));
 	Buffer.Add(MoveTemp(R));
 }
 
@@ -250,7 +250,7 @@ void FSlateNavigationRecorder::OnAttemptNavigation(const FSlateDebuggingNavigati
 		R.NavCandidates = MoveTemp(PendingCandidates.Candidates);
 	}
 	PendingCandidates = FPendingCandidates{};   // reset either way so stale candidates never leak
-	UE_LOG(LogSlateNav, Verbose, TEXT("%s"), *NavLogLine::FormatLogLine(R));
+	UE_LOGF(LogSlateNav, Verbose, "%ls", *NavLogLine::FormatLogLine(R));
 	Buffer.Add(MoveTemp(R));
 }
 
@@ -287,7 +287,7 @@ void FSlateNavigationRecorder::OnInputEvent(ESlateDebuggingInputEvent InputEvent
 	R.InputEventName = EnumToDisplay(StaticEnum<ESlateDebuggingInputEvent>(), (int64)InputEventType);
 	R.KeyName = PendingKeyName;
 	R.HandlerWidget = NavLogTypes::MakeWidgetRef(HandlerWidget.Get());
-	UE_LOG(LogSlateNav, Verbose, TEXT("%s"), *NavLogLine::FormatLogLine(R));
+	UE_LOGF(LogSlateNav, Verbose, "%ls", *NavLogLine::FormatLogLine(R));
 	Buffer.Add(MoveTemp(R));
 }
 

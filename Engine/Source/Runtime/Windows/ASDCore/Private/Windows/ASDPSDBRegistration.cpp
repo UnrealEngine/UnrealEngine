@@ -78,15 +78,15 @@ public:
 	// contract.
 	virtual HRESULT STDMETHODCALLTYPE HandleDriverUpdate(ID3DShaderCacheInstaller* pInstaller) override
 	{
-		UE_LOG(LogASDCore, Display, TEXT("Driver update notification received"));
+		UE_LOGF(LogASDCore, Display, "Driver update notification received");
 		if (!Owner)
 		{
 			return S_OK;
 		}
 		if (pInstaller != Owner->Installer)
 		{
-			UE_LOG(LogASDCore, Warning,
-				TEXT("Driver-update callback for unexpected installer (got %p, owner has %p) -- suppressing broadcast"),
+			UE_LOGF(LogASDCore, Warning,
+				"Driver-update callback for unexpected installer (got %p, owner has %p) -- suppressing broadcast",
 				pInstaller, Owner->Installer);
 			return S_OK;
 		}
@@ -115,7 +115,7 @@ bool FShaderCacheRegistration::Initialize(const FString& InstallerName)
 {
 	if (IsInitialized())
 	{
-		UE_LOG(LogASDCore, Warning, TEXT("Initialize called on already-initialized registration; ignoring"));
+		UE_LOGF(LogASDCore, Warning, "Initialize called on already-initialized registration; ignoring");
 		return true;
 	}
 
@@ -126,11 +126,11 @@ bool FShaderCacheRegistration::Initialize(const FString& InstallerName)
 	HRESULT hr = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
 	if (hr == RPC_E_CHANGED_MODE)
 	{
-		UE_LOG(LogASDCore, Verbose, TEXT("COM already initialized with different apartment model (RPC_E_CHANGED_MODE) -- continuing"));
+		UE_LOGF(LogASDCore, Verbose, "COM already initialized with different apartment model (RPC_E_CHANGED_MODE) -- continuing");
 	}
 	else if (FAILED(hr))
 	{
-		UE_LOG(LogASDCore, Error, TEXT("Failed to initialize COM: 0x%08X"), hr);
+		UE_LOGF(LogASDCore, Error, "Failed to initialize COM: 0x%08X", hr);
 		return false;
 	}
 	else
@@ -147,7 +147,7 @@ bool FShaderCacheRegistration::Initialize(const FString& InstallerName)
 	void* D3D12DllHandle = FPlatformProcess::GetDllHandle(TEXT("d3d12.dll"));
 	if (!D3D12DllHandle)
 	{
-		UE_LOG(LogASDCore, Error, TEXT("Failed to get handle to d3d12.dll"));
+		UE_LOGF(LogASDCore, Error, "Failed to get handle to d3d12.dll");
 		Shutdown();
 		return false;
 	}
@@ -156,7 +156,7 @@ bool FShaderCacheRegistration::Initialize(const FString& InstallerName)
 	FD3D12GetInterface D3D12GetInterfaceFnPtr = reinterpret_cast<FD3D12GetInterface>(FPlatformProcess::GetDllExport(D3D12DllHandle, TEXT("D3D12GetInterface")));
 	if (!D3D12GetInterfaceFnPtr)
 	{
-		UE_LOG(LogASDCore, Error, TEXT("D3D12GetInterface not found in d3d12.dll"));
+		UE_LOGF(LogASDCore, Error, "D3D12GetInterface not found in d3d12.dll");
 		Shutdown();
 		return false;
 	}
@@ -164,7 +164,7 @@ bool FShaderCacheRegistration::Initialize(const FString& InstallerName)
 	hr = D3D12GetInterfaceFnPtr(CLSID_D3DShaderCacheInstallerFactory, IID_PPV_ARGS(&Factory));
 	if (FAILED(hr) || !Factory)
 	{
-		UE_LOG(LogASDCore, Error, TEXT("Failed to get D3DShaderCacheInstallerFactory: 0x%08X"), hr);
+		UE_LOGF(LogASDCore, Error, "Failed to get D3DShaderCacheInstallerFactory: 0x%08X", hr);
 		Shutdown();
 		return false;
 	}
@@ -172,12 +172,12 @@ bool FShaderCacheRegistration::Initialize(const FString& InstallerName)
 	hr = Factory->CreateInstaller(OwnedClient.Get(), IID_PPV_ARGS(&Installer));
 	if (FAILED(hr) || !Installer)
 	{
-		UE_LOG(LogASDCore, Error, TEXT("Failed to create shader cache installer: 0x%08X"), hr);
+		UE_LOGF(LogASDCore, Error, "Failed to create shader cache installer: 0x%08X", hr);
 		Shutdown();
 		return false;
 	}
 
-	UE_LOG(LogASDCore, Display, TEXT("Shader cache installer initialized"));
+	UE_LOGF(LogASDCore, Display, "Shader cache installer initialized");
 
 
 	return true;
@@ -220,13 +220,13 @@ bool FShaderCacheRegistration::RegisterApplication(const FApplicationDesc& Desc)
 	HRESULT hr = Installer->RegisterApplication(*Desc.ExePath, &AppDesc, IID_PPV_ARGS(&Application));
 	if (FAILED(hr) || !Application)
 	{
-		UE_LOG(LogASDCore, Error, TEXT("Failed to register application: 0x%08X"), hr);
+		UE_LOGF(LogASDCore, Error, "Failed to register application: 0x%08X", hr);
 		return false;
 	}
 
-	UE_LOG(LogASDCore, Display, TEXT("Application registered: %s"), *Desc.AppName);
-	UE_LOG(LogASDCore, Display, TEXT("  Exe:  %s"), *Desc.ExeFilename);
-	UE_LOG(LogASDCore, Display, TEXT("  Path: %s"), *Desc.ExePath);
+	UE_LOGF(LogASDCore, Display, "Application registered: %ls", *Desc.AppName);
+	UE_LOGF(LogASDCore, Display, "  Exe:  %ls", *Desc.ExeFilename);
+	UE_LOGF(LogASDCore, Display, "  Path: %ls", *Desc.ExePath);
 	return true;
 }
 
@@ -259,15 +259,15 @@ bool FShaderCacheRegistration::RegisterComponent(const FString& ComponentName,
 
 	if (FAILED(hr))
 	{
-		UE_LOG(LogASDCore, Error, TEXT("Failed to register component '%s': 0x%08X"), *ComponentName, hr);
+		UE_LOGF(LogASDCore, Error, "Failed to register component '%ls': 0x%08X", *ComponentName, hr);
 		return false;
 	}
 
-	UE_LOG(LogASDCore, Display, TEXT("Component registered: %s"), *ComponentName);
-	UE_LOG(LogASDCore, Display, TEXT("  SODB: %s"), *SODBPath);
+	UE_LOGF(LogASDCore, Display, "Component registered: %ls", *ComponentName);
+	UE_LOGF(LogASDCore, Display, "  SODB: %ls", *SODBPath);
 	for (const FPSDBEntry& Entry : Entries)
 	{
-		UE_LOG(LogASDCore, Display, TEXT("  PSDB [%s]: %s"), *Entry.AdapterFamily, *Entry.PSDBPath);
+		UE_LOGF(LogASDCore, Display, "  PSDB [%ls]: %ls", *Entry.AdapterFamily, *Entry.PSDBPath);
 	}
 
 	if (Component) { Component->Release(); }
@@ -328,7 +328,7 @@ bool FShaderCacheRegistration::QueryPrecompileTargets(const FApplicationDesc& De
 	const uint32 MaxCount = Installer->GetMaxPrecompileTargetCount();
 	if (MaxCount == 0)
 	{
-		UE_LOG(LogASDCore, Display, TEXT("No precompile targets available"));
+		UE_LOGF(LogASDCore, Display, "No precompile targets available");
 		return true;
 	}
 
@@ -349,20 +349,20 @@ bool FShaderCacheRegistration::QueryPrecompileTargets(const FApplicationDesc& De
 
 	if (FAILED(hr))
 	{
-		UE_LOG(LogASDCore, Error, TEXT("Failed to get precompile targets: 0x%08X"), hr);
+		UE_LOGF(LogASDCore, Error, "Failed to get precompile targets: 0x%08X", hr);
 		return false;
 	}
 
-	UE_LOG(LogASDCore, Display, TEXT(""));
-	UE_LOG(LogASDCore, Display, TEXT("=== Available Precompile Targets ==="));
+	UE_LOGF(LogASDCore, Display, "");
+	UE_LOGF(LogASDCore, Display, "=== Available Precompile Targets ===");
 	for (uint32 i = 0; i < TargetCount; ++i)
 	{
-		UE_LOG(LogASDCore, Display, TEXT("  Target %d:"), i);
-		UE_LOG(LogASDCore, Display, TEXT("    Adapter Family: %s"), Targets[i].szAdapterFamily);
-		UE_LOG(LogASDCore, Display, TEXT("    ABI Support: %llu - %llu"),
+		UE_LOGF(LogASDCore, Display, "  Target %d:", i);
+		UE_LOGF(LogASDCore, Display, "    Adapter Family: %ls", Targets[i].szAdapterFamily);
+		UE_LOGF(LogASDCore, Display, "    ABI Support: %llu - %llu",
 			Targets[i].MinimumABISupportVersion, Targets[i].MaximumABISupportVersion);
-		UE_LOG(LogASDCore, Display, TEXT("    Compiler Version: 0x%016llX"), Targets[i].CompilerVersion.Version);
-		UE_LOG(LogASDCore, Display, TEXT("    App Profile Version: 0x%016llX"), Targets[i].ApplicationProfileVersion.Version);
+		UE_LOGF(LogASDCore, Display, "    Compiler Version: 0x%016llX", Targets[i].CompilerVersion.Version);
+		UE_LOGF(LogASDCore, Display, "    App Profile Version: 0x%016llX", Targets[i].ApplicationProfileVersion.Version);
 	}
 
 	return true;
@@ -376,8 +376,8 @@ bool FShaderCacheRegistration::ListRegistrations()
 	}
 
 	const uint32 AppCount = Installer->GetApplicationCount();
-	UE_LOG(LogASDCore, Display, TEXT(""));
-	UE_LOG(LogASDCore, Display, TEXT("=== Registered Applications: %d ==="), AppCount);
+	UE_LOGF(LogASDCore, Display, "");
+	UE_LOGF(LogASDCore, Display, "=== Registered Applications: %d ===", AppCount);
 
 	for (uint32 i = 0; i < AppCount; ++i)
 	{
@@ -394,11 +394,11 @@ bool FShaderCacheRegistration::ListRegistrations()
 		D3D_SHADER_CACHE_APPLICATION_DESC Desc = {};
 		App->GetDesc(&Desc);
 
-		UE_LOG(LogASDCore, Display, TEXT(""));
-		UE_LOG(LogASDCore, Display, TEXT("  [%d] %s"), i, Desc.pName ? Desc.pName : TEXT("(null)"));
-		UE_LOG(LogASDCore, Display, TEXT("      Exe:    %s"), Desc.pExeFilename ? Desc.pExeFilename : TEXT("(null)"));
-		UE_LOG(LogASDCore, Display, TEXT("      Path:   %s"), ExePath ? ExePath : TEXT("(null)"));
-		UE_LOG(LogASDCore, Display, TEXT("      Engine: %s"), Desc.pEngineName ? Desc.pEngineName : TEXT("(null)"));
+		UE_LOGF(LogASDCore, Display, "");
+		UE_LOGF(LogASDCore, Display, "  [%d] %ls", i, Desc.pName ? Desc.pName : TEXT("(null)"));
+		UE_LOGF(LogASDCore, Display, "      Exe:    %ls", Desc.pExeFilename ? Desc.pExeFilename : TEXT("(null)"));
+		UE_LOGF(LogASDCore, Display, "      Path:   %ls", ExePath ? ExePath : TEXT("(null)"));
+		UE_LOGF(LogASDCore, Display, "      Engine: %ls", Desc.pEngineName ? Desc.pEngineName : TEXT("(null)"));
 
 		const uint32 CompCount = App->GetComponentCount();
 		for (uint32 j = 0; j < CompCount; ++j)
@@ -416,8 +416,8 @@ bool FShaderCacheRegistration::ListRegistrations()
 			const wchar_t* SODBPath = nullptr;
 			Comp->GetStateObjectDatabasePath(&SODBPath);
 
-			UE_LOG(LogASDCore, Display, TEXT("      Component [%d]: %s"), j, CompName ? CompName : TEXT("(null)"));
-			UE_LOG(LogASDCore, Display, TEXT("        SODB: %s"), SODBPath ? SODBPath : TEXT("(null)"));
+			UE_LOGF(LogASDCore, Display, "      Component [%d]: %ls", j, CompName ? CompName : TEXT("(null)"));
+			UE_LOGF(LogASDCore, Display, "        SODB: %ls", SODBPath ? SODBPath : TEXT("(null)"));
 
 			const uint32 PSDBCount = Comp->GetPrecompiledShaderDatabaseCount();
 			if (PSDBCount > 0)
@@ -428,7 +428,7 @@ bool FShaderCacheRegistration::ListRegistrations()
 				{
 					for (uint32 k = 0; k < PSDBCount; ++k)
 					{
-						UE_LOG(LogASDCore, Display, TEXT("        PSDB [%s]: %s"),
+						UE_LOGF(LogASDCore, Display, "        PSDB [%ls]: %ls",
 							PSDBProps[k].pAdapterFamily ? PSDBProps[k].pAdapterFamily : TEXT("(null)"),
 							PSDBProps[k].pPsdbPath     ? PSDBProps[k].pPsdbPath     : TEXT("(null)"));
 					}
@@ -454,11 +454,11 @@ bool FShaderCacheRegistration::ClearAll()
 	HRESULT hr = Installer->ClearAllState();
 	if (FAILED(hr))
 	{
-		UE_LOG(LogASDCore, Error, TEXT("Failed to clear all registrations: 0x%08X"), hr);
+		UE_LOGF(LogASDCore, Error, "Failed to clear all registrations: 0x%08X", hr);
 		return false;
 	}
 
-	UE_LOG(LogASDCore, Display, TEXT("All shader cache registrations cleared"));
+	UE_LOGF(LogASDCore, Display, "All shader cache registrations cleared");
 	return true;
 }
 
@@ -506,13 +506,13 @@ int32 FShaderCacheRegistration::UnregisterAllByAppName(const FString& AppName)
 		}
 		else
 		{
-			UE_LOG(LogASDCore, Warning, TEXT("Failed to remove registration for '%s': 0x%08X"), *AppName, hr);
+			UE_LOGF(LogASDCore, Warning, "Failed to remove registration for '%ls': 0x%08X", *AppName, hr);
 		}
 	}
 
 	if (NumRemoved > 0)
 	{
-		UE_LOG(LogASDCore, Display, TEXT("Removed %d prior registration(s) for AppName '%s'"), NumRemoved, *AppName);
+		UE_LOGF(LogASDCore, Display, "Removed %d prior registration(s) for AppName '%ls'", NumRemoved, *AppName);
 	}
 	return NumRemoved;
 }
@@ -522,20 +522,20 @@ bool FShaderCacheRegistration::RegisterApplicationForBoot(const FApplicationDesc
 {
 	if (!Installer)
 	{
-		UE_LOG(LogASDCore, Error, TEXT("RegisterApplicationForBoot called on uninitialized registration"));
+		UE_LOGF(LogASDCore, Error, "RegisterApplicationForBoot called on uninitialized registration");
 		return false;
 	}
 
 	if (Desc.AppName.IsEmpty())
 	{
-		UE_LOG(LogASDCore, Error, TEXT("RegisterApplicationForBoot: AppName is empty"));
+		UE_LOGF(LogASDCore, Error, "RegisterApplicationForBoot: AppName is empty");
 		return false;
 	}
 
 	const FString ResolvedDir = PSDBDir.IsEmpty() ? GetDefaultPSDBDirectory() : PSDBDir;
 	if (ResolvedDir.IsEmpty())
 	{
-		UE_LOG(LogASDCore, Warning, TEXT("RegisterApplicationForBoot: no PSDB directory available (HasProjectPersistentDownloadDir returned false?)"));
+		UE_LOGF(LogASDCore, Warning, "RegisterApplicationForBoot: no PSDB directory available (HasProjectPersistentDownloadDir returned false?)");
 		return false;
 	}
 
@@ -549,7 +549,7 @@ bool FShaderCacheRegistration::RegisterApplicationForBoot(const FApplicationDesc
 	IFileManager::Get().FindFiles(PSDBFiles, *(ResolvedDir / TEXT("*.psdb")), /*Files*/ true, /*Directories*/ false);
 	if (PSDBFiles.Num() == 0)
 	{
-		UE_LOG(LogASDCore, Display, TEXT("RegisterApplicationForBoot: no .psdb files in %s"), *ResolvedDir);
+		UE_LOGF(LogASDCore, Display, "RegisterApplicationForBoot: no .psdb files in %ls", *ResolvedDir);
 		return false;
 	}
 
@@ -557,7 +557,7 @@ bool FShaderCacheRegistration::RegisterApplicationForBoot(const FApplicationDesc
 	FLocalAdapterInfo LocalInfo;
 	if (!GetLocalAdapter(Desc, LocalInfo))
 	{
-		UE_LOG(LogASDCore, Warning, TEXT("RegisterApplicationForBoot: failed to detect local adapter family; skipping registration"));
+		UE_LOGF(LogASDCore, Warning, "RegisterApplicationForBoot: failed to detect local adapter family; skipping registration");
 		return false;
 	}
 
@@ -586,7 +586,7 @@ bool FShaderCacheRegistration::RegisterApplicationForBoot(const FApplicationDesc
 		return false;
 	}
 
-	UE_LOG(LogASDCore, Display, TEXT("RegisterApplicationForBoot: registered %d PSDB(s) for '%s' from %s"),
+	UE_LOGF(LogASDCore, Display, "RegisterApplicationForBoot: registered %d PSDB(s) for '%ls' from %ls",
 		Entries.Num(), *Desc.AppName, *ResolvedDir);
 	return true;
 }

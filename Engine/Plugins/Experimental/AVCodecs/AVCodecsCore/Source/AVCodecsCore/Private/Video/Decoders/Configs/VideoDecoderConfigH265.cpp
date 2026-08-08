@@ -66,7 +66,7 @@ FAVResult FVideoDecoderConfigH265::Parse(FVideoPacket const& Packet, TArray<UE::
 				break;
 			case ENaluType::IDR_W_RADL:
 			case ENaluType::IDR_N_LP:
-				UE_LOG(LogTemp, Verbose, TEXT("H256 Parsing: Recieved IDR"));
+				UE_LOGF(LogTemp, Verbose, "H256 Parsing: Recieved IDR");
 			case ENaluType::BLA_W_LP:
 			case ENaluType::BLA_W_RADL:
 			case ENaluType::BLA_N_LP:

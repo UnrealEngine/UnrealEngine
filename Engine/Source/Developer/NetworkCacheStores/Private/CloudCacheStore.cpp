@@ -2077,8 +2077,8 @@ void FCloudCacheStore::TExistsBatchOp<RequestType>::EndExists(FHttpOperation& Op
 
 	if (Results.Num() != Requests.Num())
 	{
-		UE_LOG(LogDerivedDataCache, Log,
-			TEXT("%s: Cache exists returned unexpected quantity of results (expected %d, got %" UINT64_FMT ")."),
+		UE_LOGF(LogDerivedDataCache, Log,
+			"%ls: Cache exists returned unexpected quantity of results (expected %d, got %" UINT64_FMT ").",
 			*CacheStore.NodeName, Requests.Num(), Results.Num());
 		for (const RequestType& Request : Requests)
 		{

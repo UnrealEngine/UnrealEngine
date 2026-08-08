@@ -44,8 +44,8 @@ void USandboxedEditingSettings::PostEditChangeProperty(FPropertyChangedEvent& Pr
 			FString ContentDir;
 			if (UE::SandboxedEditing::Private::DoesPathOverlapProjectContent(CustomSandboxStorageDirectory.Path, ContentDir))
 			{
-				UE_LOG(LogSandboxedEditing, Warning,
-					TEXT("Rejected custom sandbox storage directory '%s' because it overlaps with the project content directory '%s'."),
+				UE_LOGF(LogSandboxedEditing, Warning,
+					"Rejected custom sandbox storage directory '%ls' because it overlaps with the project content directory '%ls'.",
 					*CustomSandboxStorageDirectory.Path, *ContentDir);
 
 				FMessageDialog::Open(

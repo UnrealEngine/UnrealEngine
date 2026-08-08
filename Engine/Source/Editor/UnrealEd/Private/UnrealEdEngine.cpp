@@ -839,7 +839,7 @@ bool CanCookForPlatformInThisProcess( const FString& PlatformName )
 	const bool CurrentRSetting = IsMobileHDR();
 	if ( CurrentRSetting != ConfigSetting )
 	{
-		UE_LOG(LogUnrealEdEngine, Warning, TEXT("Unable to use cook in editor because r.MobileHDR from Engine ini doesn't match console value r.MobileHDR"));
+		UE_LOGF(LogUnrealEdEngine, Warning, "Unable to use cook in editor because r.MobileHDR from Engine ini doesn't match console value r.MobileHDR");
 		return false;
 	}
 	////////////////////////////////////////

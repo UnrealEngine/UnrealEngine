@@ -685,8 +685,8 @@ void UExpandTool::CreateNewBaseModifiers()
 	if (!ResolvedMegaMeshActor)
 	{
 		// The target MegaMesh was destroyed while the tool was open; nothing to commit to.
-		UE_LOG(LogMegaMeshModelingToolset, Warning,
-			TEXT("UExpandTool: target AMeshPartition was destroyed while the tool was open; discarding tool changes."));
+		UE_LOGF(LogMegaMeshModelingToolset, Warning,
+			"UExpandTool: target AMeshPartition was destroyed while the tool was open; discarding tool changes.");
 		return;
 	}
 

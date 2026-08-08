@@ -441,7 +441,7 @@ namespace AVEncoder
 				if (AmfEncoder->SetProperty(AMF_VIDEO_ENCODER_FILLER_DATA_ENABLE, CurrentConfig.FillData) != AMF_OK)
 				PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				{
-					UE_LOG(LogEncoderAMF, Error, TEXT("Amf failed to enable filler data to maintain CBR"));
+					UE_LOGF(LogEncoderAMF, Error, "Amf failed to enable filler data to maintain CBR");
 				}
 			}
 

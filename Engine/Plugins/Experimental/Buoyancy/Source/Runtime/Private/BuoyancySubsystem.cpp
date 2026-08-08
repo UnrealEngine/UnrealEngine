@@ -701,7 +701,7 @@ void UBuoyancySubsystem::RegisterExternalWaterCollision(FBodyInstance* InBodyIns
 	ExternalWaterCollisions.Add({ InBodyInstance, WaterBodyComponent, Owner });
 	bWaterObjectsChanged = true;
 
-	UE_LOG(LogBuoyancySubsystem, Log, TEXT("Registered external water collision for %s"),
+	UE_LOGF(LogBuoyancySubsystem, Log, "Registered external water collision for %ls",
 		WaterBodyComponent->GetOwner() ? *WaterBodyComponent->GetOwner()->GetActorNameOrLabel() : TEXT("(no owner)"));
 }
 
@@ -720,7 +720,7 @@ void UBuoyancySubsystem::UnregisterExternalWaterCollision(FBodyInstance* InBodyI
 	});
 	bWaterObjectsChanged = true;
 
-	UE_LOG(LogBuoyancySubsystem, Log, TEXT("Unregistered external water collision"));
+	UE_LOGF(LogBuoyancySubsystem, Log, "Unregistered external water collision");
 }
 
 void UBuoyancySubsystem::UpdateBuoyancySettings()

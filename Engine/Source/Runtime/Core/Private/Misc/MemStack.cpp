@@ -393,6 +393,6 @@ UE_DEFINE_THREAD_SINGLETON_TLS(FMemStack, CORE_API)
 
 FORCENOINLINE void UE::Core::Private::OnInvalidMemStackAllocatorNum(int32 NewNum, SIZE_T NumBytesPerElement)
 {
-	UE_LOG(LogCore, Fatal, TEXT("Trying to resize TMemStackAllocator to an invalid size of %d with element size %" SIZE_T_FMT), NewNum, NumBytesPerElement);
+	UE_LOGF(LogCore, Fatal, "Trying to resize TMemStackAllocator to an invalid size of %d with element size %" SIZE_T_FMT, NewNum, NumBytesPerElement);
 	for (;;);
 }

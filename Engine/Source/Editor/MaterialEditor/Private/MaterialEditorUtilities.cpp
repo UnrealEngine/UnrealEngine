@@ -602,8 +602,8 @@ bool FMaterialEditorUtilities::GetStaticSwitchExpressionValue(UMaterialInstance*
 		// Warn about unhandled expression types feeding a static switch condition, and return the result value as
 		// indeterminate, telling the caller to treat both branches as reachable, erring on the side of showing all
 		// potentially-relevant parameters.
-		UE_LOG(LogMaterialEditorUtilities, Warning,
-			TEXT("GetStaticSwitchExpressionValue: unhandled expression type '%s' feeding a static switch condition (material instance '%s'). Treating both switch branches as reachable."),
+		UE_LOGF(LogMaterialEditorUtilities, Warning,
+			"GetStaticSwitchExpressionValue: unhandled expression type '%ls' feeding a static switch condition (material instance '%ls'). Treating both switch branches as reachable.",
 			*TracedExpression->GetClass()->GetName(),
 			*GetNameSafe(MaterialInstance));
 

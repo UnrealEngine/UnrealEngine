@@ -104,7 +104,7 @@ public:
 	Self->Name = (Name##Ptr)FPlatformProcess::GetDllExport(InDllHandle, TEXT(#Name)); \
 	if (Self->Name == nullptr) \
 	{ \
-		UE_LOG(LogNVDECElectraDecoder, Error, TEXT("Failed to get dll export function: " #Name)); \
+		UE_LOGF(LogNVDECElectraDecoder, Error, "Failed to get dll export function: " #Name); \
 		return false; \
 	}
 
@@ -112,7 +112,7 @@ public:
 	Self->Name = (Name##Ptr)FPlatformProcess::GetDllExport(InDllHandle, TEXT(#Name) "64"); \
 	if (Self->Name == nullptr) \
 	{ \
-		UE_LOG(LogNVDECElectraDecoder, Error, TEXT("Failed to get dll export function: " #Name)); \
+		UE_LOGF(LogNVDECElectraDecoder, Error, "Failed to get dll export function: " #Name); \
 		return false; \
 	}
 

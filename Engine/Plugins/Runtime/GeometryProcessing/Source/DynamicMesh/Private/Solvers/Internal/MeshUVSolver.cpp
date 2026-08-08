@@ -550,8 +550,8 @@ bool FSpectralConformalMeshUVSolver::SolveParameterization(const FSparseMatrixD&
 		if (SolveStatus == FPowerMethod::ESolveStatus::NotConverged)
 		{
 			checkSlow(false);
-			UE_LOG(LogTemp, Error, TEXT("Spectral Conformal UV Solver failed to converge. Resulting parametarization \
-										 might be invalid. You alternatively can try the default Conformal solve instead."));
+			UE_LOGF(LogTemp, Error, "Spectral Conformal UV Solver failed to converge. Resulting parametarization \
+										 might be invalid. You alternatively can try the default Conformal solve instead.");
 		} 
 		
 		return true;

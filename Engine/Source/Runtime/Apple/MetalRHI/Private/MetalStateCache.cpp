@@ -566,7 +566,7 @@ bool FMetalStateCache::SetRenderPassInfo(FRHIRenderPassInfo const& InRenderTarge
 				if (Surface.Texture.get() == nullptr)
 				{
 #if PLATFORM_MAC
-					UE_LOG(LogMetal, Warning, TEXT("Failed to acquire backbuffer drawable texture for color render target %u; skipping render-pass setup for this frame."), RenderTargetIndex);
+					UE_LOGF(LogMetal, Warning, "Failed to acquire backbuffer drawable texture for color render target %u; skipping render-pass setup for this frame.", RenderTargetIndex);
 #endif
 					SampleCount = OldCount;
 					return true;

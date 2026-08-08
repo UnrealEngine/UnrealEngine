@@ -186,18 +186,18 @@ void UImgMediaSource::AddTargetObject(AActor* InActor)
 	// Runtime breadcrumb for unmigrated external callers - the deprecation marker is easy to
 	// miss and the function silently does nothing, so a tile-visibility regression would
 	// otherwise surface only as degraded mip selection at playback time.
-	UE_LOG(LogImgMedia, Warning,
-		TEXT("UImgMediaSource::AddTargetObject is deprecated and is now a no-op. ")
-		TEXT("Tile-visibility consumers should register through FMediaTextureTracker. Actor: %s"),
+	UE_LOGF(LogImgMedia, Warning,
+		"UImgMediaSource::AddTargetObject is deprecated and is now a no-op. "
+		"Tile-visibility consumers should register through FMediaTextureTracker. Actor: %ls",
 		*GetNameSafe(InActor));
 }
 
 
 void UImgMediaSource::RemoveTargetObject(AActor* InActor)
 {
-	UE_LOG(LogImgMedia, Warning,
-		TEXT("UImgMediaSource::RemoveTargetObject is deprecated and is now a no-op. ")
-		TEXT("Tile-visibility consumers should register through FMediaTextureTracker. Actor: %s"),
+	UE_LOGF(LogImgMedia, Warning,
+		"UImgMediaSource::RemoveTargetObject is deprecated and is now a no-op. "
+		"Tile-visibility consumers should register through FMediaTextureTracker. Actor: %ls",
 		*GetNameSafe(InActor));
 }
 

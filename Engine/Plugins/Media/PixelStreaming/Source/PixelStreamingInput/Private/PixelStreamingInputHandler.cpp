@@ -678,7 +678,7 @@ namespace UE::PixelStreamingInput
 		}
 
 		bIsMouseActive = true;
-		UE_LOG(LogPixelStreamingInputHandler, Verbose, TEXT("MOUSE_ENTER"));
+		UE_LOGF(LogPixelStreamingInputHandler, Verbose, "MOUSE_ENTER");
 	}
 
 	void FPixelStreamingInputHandler::HandleOnMouseLeave(FMemoryReader Ar)

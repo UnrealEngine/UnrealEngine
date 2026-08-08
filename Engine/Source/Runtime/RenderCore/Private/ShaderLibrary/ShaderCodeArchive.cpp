@@ -621,7 +621,7 @@ namespace
 		bool bSucceed = FCompression::UncompressMemory(NAME_Oodle, OutDecompressedShader, UncompressedSize, CompressedShaderCode, CompressedSize);
 		if (!bSucceed)
 		{
-			UE_LOG(LogShaderLibrary, Fatal, TEXT("DecompressShaderWithOodleAndExtraLogging(): Could not decompress shader group with Oodle. Group Index: %d Group IoStoreHash:%s Group NumShaders: %d Shader Index: %d Shader In-group Index: %" UINT64_FMT " Shader Hash: %s. %s"),
+			UE_LOGF(LogShaderLibrary, Fatal, "DecompressShaderWithOodleAndExtraLogging(): Could not decompress shader group with Oodle. Group Index: %d Group IoStoreHash:%ls Group NumShaders: %d Shader Index: %d Shader In-group Index: %" UINT64_FMT " Shader Hash: %ls. %ls",
 				GroupIndex,
 				*LexToString(GroupHash),
 				Entry.NumShaders,
@@ -2569,7 +2569,7 @@ FIoStoreShaderCodeArchive* FIoStoreShaderCodeArchive::Create(EShaderPlatform InP
 			// Try to load table, may not exist
 			if ((Library->MaterializationTableRef = FShaderMaterializationTableRegistry::Get().FindOrLoadTable(InPlatform, InIoDispatcher)))
 			{
-				UE_LOG(LogShaderLibrary, Display, TEXT("Using shared canonical table for shader library '%s'"), *InLibraryName);
+				UE_LOGF(LogShaderLibrary, Display, "Using shared canonical table for shader library '%ls'", *InLibraryName);
 			}
 
 			UE_LOGF(LogShaderLibrary, Display, "Using IoDispatcher for shader code library %ls. Total %d unique shaders.", *InLibraryName, Library->Header.ShaderEntries.Num());
@@ -3226,7 +3226,7 @@ TRefCountPtr<FRHIShader> FIoStoreShaderCodeArchive::CreateShader(int32 ShaderInd
 		))
 		{
 			// Any failure is a total failure
-			UE_LOG(LogShaderLibrary, Fatal, TEXT("Failed to materialize shader %d"), ShaderIndex);
+			UE_LOGF(LogShaderLibrary, Fatal, "Failed to materialize shader %d", ShaderIndex);
 		}
 		
 		ShaderCode = MaterializedData.GetData();

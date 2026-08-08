@@ -95,7 +95,7 @@ void UWaterInputPaintTool::Setup()
 
 		if (!Comp->EnsureInputPaintCanvases())
 		{
-			UE_LOG(LogWaterAdvancedEditor, Warning, TEXT("Failed to allocate paint canvases for %s (no valid water bodies?)"), *Comp->GetName());
+			UE_LOGF(LogWaterAdvancedEditor, Warning, "Failed to allocate paint canvases for %ls (no valid water bodies?)", *Comp->GetName());
 		}
 
 		// Swap the water bodies to the live preview material for the starting channel.
@@ -104,7 +104,7 @@ void UWaterInputPaintTool::Setup()
 	}
 	else
 	{
-		UE_LOG(LogWaterAdvancedEditor, Warning, TEXT("Tool Setup with no target component (is a ShallowWaterRiver selected?)"));
+		UE_LOGF(LogWaterAdvancedEditor, Warning, "Tool Setup with no target component (is a ShallowWaterRiver selected?)");
 	}
 }
 

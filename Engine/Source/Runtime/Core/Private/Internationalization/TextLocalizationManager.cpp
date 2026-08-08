@@ -731,11 +731,11 @@ void FTextLocalizationManager::DumpMemoryInfo() const
 {
 	{
 		FReadScopeLock ScopeLock(DisplayStringTableRW);
-		UE_LOG(LogTextLocalizationManager, Log, TEXT("DisplayStringLookupTable.GetAllocatedSize()=%" SIZE_T_FMT " elems=%d"), DisplayStringLookupTable.GetAllocatedSize(), DisplayStringLookupTable.Num());
+		UE_LOGF(LogTextLocalizationManager, Log, "DisplayStringLookupTable.GetAllocatedSize()=%" SIZE_T_FMT " elems=%d", DisplayStringLookupTable.GetAllocatedSize(), DisplayStringLookupTable.Num());
 	}
 	{
 		FReadScopeLock ScopeLock(TextRevisionRW);
-		UE_LOG(LogTextLocalizationManager, Log, TEXT("LocalTextRevisions.GetAllocatedSize()=%" SIZE_T_FMT " elems=%d"), LocalTextRevisions.GetAllocatedSize(), LocalTextRevisions.Num());
+		UE_LOGF(LogTextLocalizationManager, Log, "LocalTextRevisions.GetAllocatedSize()=%" SIZE_T_FMT " elems=%d", LocalTextRevisions.GetAllocatedSize(), LocalTextRevisions.Num());
 	}
 }
 

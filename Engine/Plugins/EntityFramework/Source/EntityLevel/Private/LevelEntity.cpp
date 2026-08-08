@@ -870,7 +870,7 @@ void ALevelEntity::SyncProxyForEntity(TNotNull<verse::entity*> Entity, const AEn
 		if (!Proxy)
 		{
 			// Entity proxy may not be available during editor content loading
-			UE_LOG(LogEntityLevel, Verbose, TEXT("Unable to create proxy for %s"), *GetNameSafe(Entity));
+			UE_LOGF(LogEntityLevel, Verbose, "Unable to create proxy for %ls", *GetNameSafe(Entity));
 		}
 		else
 		{

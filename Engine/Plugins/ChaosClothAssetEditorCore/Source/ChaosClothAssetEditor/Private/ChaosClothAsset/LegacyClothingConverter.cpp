@@ -637,8 +637,8 @@ namespace UE::Chaos::ClothAsset
 			}
 			if (FoundSectionIndex == INDEX_NONE)
 			{
-				UE_LOG(LogChaosClothAssetLegacyClothingConverter, Warning,
-					TEXT("Could not find a SkeletalMesh section bound to legacy clothing asset '%s' (guid %s); SkeletalMeshImport node will keep its template defaults and may import the wrong render section."),
+				UE_LOGF(LogChaosClothAssetLegacyClothingConverter, Warning,
+					"Could not find a SkeletalMesh section bound to legacy clothing asset '%ls' (guid %ls); SkeletalMeshImport node will keep its template defaults and may import the wrong render section.",
 					*Ctx.SourceAsset->GetName(), *LegacyAssetGuid.ToString());
 				return;
 			}
@@ -815,8 +815,8 @@ namespace UE::Chaos::ClothAsset
 				{
 					if (MaskName != TEXT("TetherEndsMask"))
 					{
-						UE_LOG(LogChaosClothAssetLegacyClothingConverter, Warning,
-							TEXT("Legacy mask '%s' has no consumer node in the converted asset's template; skipping its WeightMap node creation."),
+						UE_LOGF(LogChaosClothAssetLegacyClothingConverter, Warning,
+							"Legacy mask '%ls' has no consumer node in the converted asset's template; skipping its WeightMap node creation.",
 							*MaskName);
 					}
 					continue;
@@ -849,8 +849,8 @@ namespace UE::Chaos::ClothAsset
 						// `radius` units). Disable the Backstop config node entirely and skip the
 						// orphan WeightMap node creation -- Step 9's missing-mask path only catches
 						// the absent-mask case, not this length-mismatch case.
-						UE_LOG(LogChaosClothAssetLegacyClothingConverter, Warning,
-							TEXT("bUseLegacyBackstop is true but BackstopRadius mask is missing or has mismatched length (%d vs %d); cannot translate legacy BackstopDistance into the new distance-to-surface form. Disabling the Backstop config node -- set it up manually if backstop behavior is required."),
+						UE_LOGF(LogChaosClothAssetLegacyClothingConverter, Warning,
+							"bUseLegacyBackstop is true but BackstopRadius mask is missing or has mismatched length (%d vs %d); cannot translate legacy BackstopDistance into the new distance-to-surface form. Disabling the Backstop config node -- set it up manually if backstop behavior is required.",
 							RadiusMap ? RadiusMap->Values.Num() : 0, Map.Values.Num());
 						if (const TSharedPtr<FDataflowNode> BackstopNode = FindNodeByType<FChaosClothAssetSimulationBackstopConfigNode>(Dataflow))
 						{
@@ -874,8 +874,8 @@ namespace UE::Chaos::ClothAsset
 
 				if (!NewEdNode)
 				{
-					UE_LOG(LogChaosClothAssetLegacyClothingConverter, Warning,
-						TEXT("Failed to create WeightMap node for legacy mask '%s' (target id %u)."),
+					UE_LOGF(LogChaosClothAssetLegacyClothingConverter, Warning,
+						"Failed to create WeightMap node for legacy mask '%ls' (target id %u).",
 						*MaskName, TargetID);
 					continue;
 				}
@@ -1206,8 +1206,8 @@ namespace UE::Chaos::ClothAsset
 					}
 					else if (bEdgeOff && !bAreaOff)
 					{
-						UE_LOG(LogChaosClothAssetLegacyClothingConverter, Warning,
-							TEXT("Legacy UChaosClothConfig has EdgeStiffness disabled but AreaStiffness enabled; the new SimulationStretchConfig node cannot represent area-only stretch, so the converted asset will simulate edge stretch at the legacy stiffness values. Manual adjustment required if edge-off behavior must be preserved."));
+						UE_LOGF(LogChaosClothAssetLegacyClothingConverter, Warning,
+							"Legacy UChaosClothConfig has EdgeStiffness disabled but AreaStiffness enabled; the new SimulationStretchConfig node cannot represent area-only stretch, so the converted asset will simulate edge stretch at the legacy stiffness values. Manual adjustment required if edge-off behavior must be preserved.");
 					}
 				}
 
@@ -1247,43 +1247,43 @@ namespace UE::Chaos::ClothAsset
 			{
 				if (Ctx.PerCloth->VolumeStiffness != 0.f)
 				{
-					UE_LOG(LogChaosClothAssetLegacyClothingConverter, Warning,
-						TEXT("Legacy UChaosClothConfig::VolumeStiffness=%f is non-default but has no equivalent in the new ChaosClothAsset; behavior will differ."),
+					UE_LOGF(LogChaosClothAssetLegacyClothingConverter, Warning,
+						"Legacy UChaosClothConfig::VolumeStiffness=%f is non-default but has no equivalent in the new ChaosClothAsset; behavior will differ.",
 						Ctx.PerCloth->VolumeStiffness);
 				}
 				if (Ctx.PerCloth->ShapeTargetStiffness != 0.f)
 				{
-					UE_LOG(LogChaosClothAssetLegacyClothingConverter, Warning,
-						TEXT("Legacy UChaosClothConfig::ShapeTargetStiffness=%f is non-default but has no equivalent in the new ChaosClothAsset; behavior will differ."),
+					UE_LOGF(LogChaosClothAssetLegacyClothingConverter, Warning,
+						"Legacy UChaosClothConfig::ShapeTargetStiffness=%f is non-default but has no equivalent in the new ChaosClothAsset; behavior will differ.",
 						Ctx.PerCloth->ShapeTargetStiffness);
 				}
 				if (Ctx.PerCloth->bUseTetrahedralConstraints)
 				{
-					UE_LOG(LogChaosClothAssetLegacyClothingConverter, Warning,
-						TEXT("Legacy UChaosClothConfig::bUseTetrahedralConstraints=true has no equivalent in the new ChaosClothAsset; tetrahedral constraints will not be applied."));
+					UE_LOGF(LogChaosClothAssetLegacyClothingConverter, Warning,
+						"Legacy UChaosClothConfig::bUseTetrahedralConstraints=true has no equivalent in the new ChaosClothAsset; tetrahedral constraints will not be applied.");
 				}
 				if (Ctx.PerCloth->bUseThinShellVolumeConstraints)
 				{
-					UE_LOG(LogChaosClothAssetLegacyClothingConverter, Warning,
-						TEXT("Legacy UChaosClothConfig::bUseThinShellVolumeConstraints=true has no equivalent in the new ChaosClothAsset; thin-shell volume constraints will not be applied."));
+					UE_LOGF(LogChaosClothAssetLegacyClothingConverter, Warning,
+						"Legacy UChaosClothConfig::bUseThinShellVolumeConstraints=true has no equivalent in the new ChaosClothAsset; thin-shell volume constraints will not be applied.");
 				}
 				if (Ctx.PerCloth->bUseContinuousCollisionDetection)
 				{
-					UE_LOG(LogChaosClothAssetLegacyClothingConverter, Warning,
-						TEXT("Legacy UChaosClothConfig::bUseContinuousCollisionDetection=true has no equivalent in the new ChaosClothAsset; use SimulationCollisionConfig::bUseCCD on the converted asset instead."));
+					UE_LOGF(LogChaosClothAssetLegacyClothingConverter, Warning,
+						"Legacy UChaosClothConfig::bUseContinuousCollisionDetection=true has no equivalent in the new ChaosClothAsset; use SimulationCollisionConfig::bUseCCD on the converted asset instead.");
 				}
 			}
 			if (Ctx.Shared)
 			{
 				if (!Ctx.Shared->bUseLocalSpaceSimulation)
 				{
-					UE_LOG(LogChaosClothAssetLegacyClothingConverter, Warning,
-						TEXT("Legacy UChaosClothSharedSimConfig::bUseLocalSpaceSimulation=false is unsupported in the new ChaosClothAsset (local-space simulation is always enabled); converted asset will use local-space, which may cause jitter behavior to differ for distant-from-origin characters."));
+					UE_LOGF(LogChaosClothAssetLegacyClothingConverter, Warning,
+						"Legacy UChaosClothSharedSimConfig::bUseLocalSpaceSimulation=false is unsupported in the new ChaosClothAsset (local-space simulation is always enabled); converted asset will use local-space, which may cause jitter behavior to differ for distant-from-origin characters.");
 				}
 				if (Ctx.Shared->bUseXPBDConstraints)
 				{
-					UE_LOG(LogChaosClothAssetLegacyClothingConverter, Warning,
-						TEXT("Legacy UChaosClothSharedSimConfig::bUseXPBDConstraints=true conversion is unsupported. Manual conversion of SimulationStretchConfig and SimulationBendConfig is required."));
+					UE_LOGF(LogChaosClothAssetLegacyClothingConverter, Warning,
+						"Legacy UChaosClothSharedSimConfig::bUseXPBDConstraints=true conversion is unsupported. Manual conversion of SimulationStretchConfig and SimulationBendConfig is required.");
 				}
 			}
 		}

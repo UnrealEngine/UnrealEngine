@@ -186,25 +186,25 @@ void UUIFrameworkUserWidget::LocalAddChild(FUIFrameworkWidgetId ChildId)
 				}
 				else
 				{
-					UE_LOG(LogUIFramework, Error, TEXT("The widget '%" INT64_FMT "' is invalid."), ChildId.GetKey());
+					UE_LOGF(LogUIFramework, Error, "The widget '%" INT64_FMT "' is invalid.", ChildId.GetKey());
 					Super::LocalAddChild(ChildId);
 				}
 			}
 			else
 			{
-				UE_LOG(LogUIFramework, Log, TEXT("The widget '%" INT64_FMT "' doesn't exist in the WidgetTree."), ChildId.GetKey());
+				UE_LOGF(LogUIFramework, Log, "The widget '%" INT64_FMT "' doesn't exist in the WidgetTree.", ChildId.GetKey());
 				Super::LocalAddChild(ChildId);
 			}
 		}
 		else
 		{
-			UE_LOG(LogUIFramework, Log, TEXT("The widget '%" INT64_FMT "' doesn't exist in the WidgetTree."), ChildId.GetKey());
+			UE_LOGF(LogUIFramework, Log, "The widget '%" INT64_FMT "' doesn't exist in the WidgetTree.", ChildId.GetKey());
 			Super::LocalAddChild(ChildId);
 		}
 	}
 	else
 	{
-		UE_LOG(LogUIFramework, Verbose, TEXT("The widget '%" INT64_FMT "' was not found in the Canvas Slots."), ChildId.GetKey());
+		UE_LOGF(LogUIFramework, Verbose, "The widget '%" INT64_FMT "' was not found in the Canvas Slots.", ChildId.GetKey());
 		Super::LocalAddChild(ChildId);
 	}
 }

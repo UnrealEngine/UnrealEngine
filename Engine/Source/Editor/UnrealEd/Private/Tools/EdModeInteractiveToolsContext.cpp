@@ -1212,7 +1212,7 @@ bool UModeManagerInteractiveToolsContext::InputKey(FEditorViewportClient* Viewpo
 bool UModeManagerInteractiveToolsContext::MouseEnter(FEditorViewportClient* ViewportClient, FViewport* Viewport, int32 x, int32 y)
 {
 #ifdef ENABLE_DEBUG_PRINTING
-	UE_LOG(LogInteractiveToolsContext, Warning, TEXT("MOUSE ENTER"));
+	UE_LOGF(LogInteractiveToolsContext, Warning, "MOUSE ENTER");
 #endif
 
 	if (!bIsTrackingMouse)

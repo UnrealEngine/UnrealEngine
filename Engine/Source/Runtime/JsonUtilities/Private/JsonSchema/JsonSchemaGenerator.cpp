@@ -559,11 +559,11 @@ private:
 				*Property.GetName(), *Property.GetCPPType());
 			if (!EnumHasAnyFlags(Flags, EVisitorStackElementFlags::RequireAllProperties))
 			{
-				UE_LOG(LogJson, Warning, TEXT("%s"), *Message);
+				UE_LOGF(LogJson, Warning, "%ls", *Message);
 			}
 			else
 			{
-				UE_LOG(LogJson, Error, TEXT("%s"), *Message);
+				UE_LOGF(LogJson, Error, "%ls", *Message);
 				return false;
 			}
 		}

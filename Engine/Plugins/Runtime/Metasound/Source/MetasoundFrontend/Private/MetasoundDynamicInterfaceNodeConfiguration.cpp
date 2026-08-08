@@ -19,7 +19,7 @@ TInstancedStruct<FMetasoundFrontendClassInterface> FMetaSoundDynamicInterfaceNod
 
 	if (!bFound)
 	{
-		UE_LOG(LogMetaSound, Error, TEXT("Failed to find interface for node class %s while attempting to configure interface."), *NodeClassKey.ToString());
+		UE_LOGF(LogMetaSound, Error, "Failed to find interface for node class %ls while attempting to configure interface.", *NodeClassKey.ToString());
 		return {};
 	}
 
@@ -32,7 +32,7 @@ TInstancedStruct<FMetasoundFrontendClassInterface> FMetaSoundDynamicInterfaceNod
 	// If we get here, a FMetaSoundDynamicInterfaceNodeConfiguration is attached to a node
 	// whose FClassInterface has no sub-interfaces or variants. This is a
 	// configuration mismatch.
-	UE_LOG(LogMetaSound, Warning, TEXT("FMetaSoundDynamicInterfaceNodeConfiguration attached to node class %s which has no sub-interfaces or variants. Configuration will have no effect."), *NodeClassKey.ToString());
+	UE_LOGF(LogMetaSound, Warning, "FMetaSoundDynamicInterfaceNodeConfiguration attached to node class %ls which has no sub-interfaces or variants. Configuration will have no effect.", *NodeClassKey.ToString());
 	return {};
 }
 

@@ -122,7 +122,7 @@ void ULevelInstancePropertyOverrideContainer::Initialize(const FInitializeParams
 		{
 			PropertyOverrideDesc->ActorDescsPerContainer.Remove(StalePath);
 		}
-		UE_LOG(LogWorldPartition, Verbose, TEXT("[%s] Healed %d stale path(s)."), *PropertyOverrideDesc->GetContainerName(), StalePaths.Num());
+		UE_LOGF(LogWorldPartition, Verbose, "[%ls] Healed %d stale path(s).", *PropertyOverrideDesc->GetContainerName(), StalePaths.Num());
 	}
 
 	auto UpdateActorToWorld = [this, &OverrideDescToBaseContainer](const FGuid& InActorGuid, const FActorContainerPath& InContainerPath)

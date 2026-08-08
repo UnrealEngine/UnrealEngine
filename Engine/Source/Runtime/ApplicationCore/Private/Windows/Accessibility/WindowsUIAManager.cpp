@@ -321,11 +321,11 @@ void FWindowsUIAManager::DumpAccessibilityStats() const
 	UE_LOGF(LogAccessibility, Log, "Dumping Windows accessibility stats:");
 	UE_LOGF(LogAccessibility, Log, "Number of Widget Providers: %i", NumWidgetProviders);
 	UE_LOGF(LogAccessibility, Log, "Number of non-Widget Providers: %i", NumControlProviders);
-	UE_LOG(LogAccessibility, Log, TEXT("Size of FWindowsUIAWidgetProvider: %" SIZE_T_FMT), SizeOfWidgetProvider);
-	UE_LOG(LogAccessibility, Log, TEXT("Size of FWindowsUIAControlProvider: %" SIZE_T_FMT), SizeOfControlProvider);
-	UE_LOG(LogAccessibility, Log, TEXT("Size of WidgetProvider* map: %" SIZE_T_FMT), SizeOfCachedWidgetProviders);
-	UE_LOG(LogAccessibility, Log, TEXT("Size of all Provider* set: %" SIZE_T_FMT), SizeOfProviderList);
-	UE_LOG(LogAccessibility, Log, TEXT("Memory stored in cache: %" SIZE_T_FMT " kb"), CacheSize / 1000);
+	UE_LOGF(LogAccessibility, Log, "Size of FWindowsUIAWidgetProvider: %" SIZE_T_FMT, SizeOfWidgetProvider);
+	UE_LOGF(LogAccessibility, Log, "Size of FWindowsUIAControlProvider: %" SIZE_T_FMT, SizeOfControlProvider);
+	UE_LOGF(LogAccessibility, Log, "Size of WidgetProvider* map: %" SIZE_T_FMT, SizeOfCachedWidgetProviders);
+	UE_LOGF(LogAccessibility, Log, "Size of all Provider* set: %" SIZE_T_FMT, SizeOfProviderList);
+	UE_LOGF(LogAccessibility, Log, "Memory stored in cache: %" SIZE_T_FMT " kb", CacheSize / 1000);
 }
 #endif
 

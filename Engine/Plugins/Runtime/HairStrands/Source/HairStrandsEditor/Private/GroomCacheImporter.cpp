@@ -186,8 +186,8 @@ TArray<UGroomCache*> FGroomCacheImporter::ImportGroomCache(const FString& Source
 						if (!bCurveCountMatch || !bPointCountMatch)
 						{
 							bSuccess = false;
-							UE_LOG(LogGroomCacheImporter, Warning, TEXT("GroomCache frame %d does not have the same number of curves (%u) \
-								or vertices (%u) for the strands as the static groom (%u and %u respectively). Aborting GroomCache import."),
+							UE_LOGF(LogGroomCacheImporter, Warning, "GroomCache frame %d does not have the same number of curves (%u) \
+								or vertices (%u) for the strands as the static groom (%u and %u respectively). Aborting GroomCache import.",
 								FrameIndex, CacheInputDatas[GroupIndex].Strands.GetNumCurves(), CacheInputDatas[GroupIndex].Strands.GetNumPoints(),
 								GroupPlatformData[GroupIndex].Strands.BulkData.GetNumCurves(), GroupPlatformData[GroupIndex].Strands.BulkData.GetNumPoints());
 							break;
@@ -210,8 +210,8 @@ TArray<UGroomCache*> FGroomCacheImporter::ImportGroomCache(const FString& Source
 						if (!bCurveCountMatch || !bPointCountMatch)
 						{
 							bSuccess = false;
-							UE_LOG(LogGroomCacheImporter, Warning, TEXT("GroomCache frame %d does not have the same number of curves (%u) \
-								or vertices (%u) for the guides as the static groom (%u and %u respectively). Aborting GroomCache import."),
+							UE_LOGF(LogGroomCacheImporter, Warning, "GroomCache frame %d does not have the same number of curves (%u) \
+								or vertices (%u) for the guides as the static groom (%u and %u respectively). Aborting GroomCache import.",
 								FrameIndex, CacheInputDatas[GroupIndex].Guides.GetNumCurves(), CacheInputDatas[GroupIndex].Guides.GetNumPoints(),
 								GroupPlatformData[GroupIndex].Guides.BulkData.GetNumCurves(), GroupPlatformData[GroupIndex].Guides.BulkData.GetNumPoints());
 							break;

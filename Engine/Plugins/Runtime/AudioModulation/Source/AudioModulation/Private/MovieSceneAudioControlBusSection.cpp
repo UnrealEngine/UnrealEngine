@@ -40,7 +40,7 @@ EMovieSceneChannelProxyType UMovieSceneAudioControlBusSection::CacheChannelProxy
 	}
 	else
 	{
-		UE_LOG(LogMovieScene, Warning, TEXT("The control bus for section %s does not have a parameter."), *GetFName().ToString());
+		UE_LOGF(LogMovieScene, Warning, "The control bus for section %ls does not have a parameter.", *GetFName().ToString());
 	}
 
 	Data.PropertyMetaData.Add(TEXT("ClampMin"), FString::SanitizeFloat(MinValue));

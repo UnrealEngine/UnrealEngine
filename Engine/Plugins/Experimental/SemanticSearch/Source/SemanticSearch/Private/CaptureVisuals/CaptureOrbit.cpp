@@ -170,9 +170,9 @@ struct FOrbitCaptureState : TSharedFromThis<FOrbitCaptureState>
 		const float YawStep   = FMath::Max(InAngleGrid.Yaw.Step,   MinAngleStep);
 		if (InAngleGrid.Pitch.Step < MinAngleStep || InAngleGrid.Yaw.Step < MinAngleStep)
 		{
-			UE_LOG(LogSemanticSearchCapture, Warning,
-				TEXT("OrbitCapture: AngleGrid.Step below minimum %.3f (Pitch=%.3f Yaw=%.3f); clamping. "
-				     "Steps must be positive and at least %.3f or candidate-angle generation cannot make progress."),
+			UE_LOGF(LogSemanticSearchCapture, Warning,
+				"OrbitCapture: AngleGrid.Step below minimum %.3f (Pitch=%.3f Yaw=%.3f); clamping. "
+				     "Steps must be positive and at least %.3f or candidate-angle generation cannot make progress.",
 				MinAngleStep, InAngleGrid.Pitch.Step, InAngleGrid.Yaw.Step, MinAngleStep);
 		}
 

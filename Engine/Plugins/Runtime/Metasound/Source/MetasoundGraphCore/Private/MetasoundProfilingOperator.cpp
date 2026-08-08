@@ -123,12 +123,12 @@ namespace Metasound
 		const double AvgDeclared = AccumRenderCost / (double)AccumBlocks;
 		if (AvgDeclared > UE_SMALL_NUMBER)
 		{
-			UE_LOG(LogMetasoundProfiling, Display, TEXT("Function=%s AvgUtil=%.6f AvgDeclared=%.4f UtilPerRRCUnit=%.6f Blocks=%lld"),
+			UE_LOGF(LogMetasoundProfiling, Display, "Function=%ls AvgUtil=%.6f AvgDeclared=%.4f UtilPerRRCUnit=%.6f Blocks=%lld",
 				*InsightsExecuteEventName, AvgUtil, AvgDeclared, AvgUtil / AvgDeclared, AccumBlocks);
 		}
 		else
 		{
-			UE_LOG(LogMetasoundProfiling, Display, TEXT("Function=%s AvgUtil=%.6f AvgDeclared=%.4f UtilPerRRCUnit=undefined Blocks=%lld"),
+			UE_LOGF(LogMetasoundProfiling, Display, "Function=%ls AvgUtil=%.6f AvgDeclared=%.4f UtilPerRRCUnit=undefined Blocks=%lld",
 				*InsightsExecuteEventName, AvgUtil, AvgDeclared, AccumBlocks);
 		}
 

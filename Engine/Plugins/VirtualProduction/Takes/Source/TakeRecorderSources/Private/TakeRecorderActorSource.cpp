@@ -667,11 +667,11 @@ TArray<UTakeRecorderSource*> UTakeRecorderActorSource::PreRecording(ULevelSequen
 
 		if (Target.IsLoaded())
 		{
-			UE_LOG(LogTakesCore, Warning, TEXT("Take Recorder: Actor source target '%s' was invalid (likely a Sequencer spawnable replaced when the recording sequence was opened). Recovered successfully."), *CachedActorLabel);
+			UE_LOGF(LogTakesCore, Warning, "Take Recorder: Actor source target '%ls' was invalid (likely a Sequencer spawnable replaced when the recording sequence was opened). Recovered successfully.", *CachedActorLabel);
 		}
 		else
 		{
-			UE_LOG(LogTakesCore, Warning, TEXT("Take Recorder: Actor source target '%s' was invalid and could not be recovered. This source will be skipped."), *CachedActorLabel);
+			UE_LOGF(LogTakesCore, Warning, "Take Recorder: Actor source target '%ls' was invalid and could not be recovered. This source will be skipped.", *CachedActorLabel);
 			return TArray<UTakeRecorderSource*>();
 		}
 	}

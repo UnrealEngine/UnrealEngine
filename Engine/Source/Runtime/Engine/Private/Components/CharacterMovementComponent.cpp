@@ -11276,7 +11276,7 @@ void UCharacterMovementComponent::ClientAdjustPosition_Implementation
 			}
 		}
 
-		UE_LOG(LogNetPlayerMovement, Verbose, TEXT("ClientAdjustPosition_Implementation: Ignoring server correction. bClientIgnoreMovementCorrections is set. TimeStamp: %f"), TimeStamp);
+		UE_LOGF(LogNetPlayerMovement, Verbose, "ClientAdjustPosition_Implementation: Ignoring server correction. bClientIgnoreMovementCorrections is set. TimeStamp: %f", TimeStamp);
 
 		return;
 	}

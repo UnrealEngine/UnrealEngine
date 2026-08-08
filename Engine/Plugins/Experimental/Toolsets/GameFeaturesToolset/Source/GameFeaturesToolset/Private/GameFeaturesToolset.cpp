@@ -351,8 +351,8 @@ bool UGameFeaturesToolset::RequestActivateGameFeature(const FString& PluginName)
 			{
 				if (Result.HasError())
 				{
-					UE_LOG(LogGameFeaturesToolset, Error,
-						TEXT("Activate GFP '%s' failed: %s"),
+					UE_LOGF(LogGameFeaturesToolset, Error,
+						"Activate GFP '%ls' failed: %ls",
 						*PluginName,
 						*Result.GetError());
 				}
@@ -382,8 +382,8 @@ bool UGameFeaturesToolset::RequestDeactivateGameFeature(
 			{
 				if (Result.HasError())
 				{
-					UE_LOG(LogGameFeaturesToolset, Error,
-						TEXT("Deactivate GFP '%s' failed: %s"),
+					UE_LOGF(LogGameFeaturesToolset, Error,
+						"Deactivate GFP '%ls' failed: %ls",
 						*PluginName,
 						*Result.GetError());
 				}

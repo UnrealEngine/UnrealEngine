@@ -1258,7 +1258,7 @@ void FRenderTraceAnalyzer::ProcessProcessSubmissionQueueEnter(const FEventData& 
 #define ADD_SUBMIT_EVENT(Name, ...)\
 	if (PendingSubmissionBatchID == INVALID_EVENT_ID)\
 	{\
-		UE_LOG(LogRenderTrace, Warning, TEXT("Got " #Name " submission event with no open batch, ignoring."));\
+		UE_LOGF(LogRenderTrace, Warning, "Got " #Name " submission event with no open batch, ignoring.");\
 		return;\
 	}\
 	FSubmissionBatch& Batch = Provider.EditSubmissionBatch(PendingSubmissionBatchID);\

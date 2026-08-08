@@ -9353,7 +9353,7 @@ FString MakeSafeDestEntry(const FString& NormalizedDestRoot, const FString& Entr
 		uint64 EntryHash = FXxHash64::HashBuffer(*EntryPath, EntryPath.Len() * sizeof(TCHAR)).Hash;
 		FString HashDir = FString::Printf(TEXT("%016llx"), EntryHash);
 		FString SafeDestFilename = FPaths::ConvertRelativePathToFull(NormalizedDestRoot / HashDir / FPaths::GetCleanFilename(EntryFileName));
-		UE_LOG(LogPakFile, Display, TEXT("Fixup extract path for \"%s\": from \"%s\" to \"%s\""),
+		UE_LOGF(LogPakFile, Display, "Fixup extract path for \"%ls\": from \"%ls\" to \"%ls\"",
 				*EntryFileName, *DestFilename, *SafeDestFilename);
 		DestFilename = SafeDestFilename;
 	}

@@ -3099,10 +3099,10 @@ TWeakObjectPtr<UNetObjectFilter> FReplicationFiltering::CreateFilter(const FNetO
 {
 	if (DynamicFilterInfos.Num() >= InvalidDynamicFilterIndex)
 	{
-		UE_LOG(
+		UE_LOGF(
 			LogIrisFilterConfig,
 			Error,
-			TEXT("Cannot create filter %s: maximum number of filters reached (%" PRId32 ")"),
+			"Cannot create filter %ls: maximum number of filters reached (%" PRId32 ")",
 			*FilterDefinition.FilterName.ToString(),
 			DynamicFilterInfos.Num());
 		return nullptr;
@@ -3180,10 +3180,10 @@ void FReplicationFiltering::DestroyFilter(const FName Name)
 		if (const FNetBitArray AssignedObjects = CloneBitArray(Filter.GetFilteredObjects());
 			AssignedObjects.IsAnyBitSet())
 		{
-			UE_LOG(
+			UE_LOGF(
 				LogIrisFiltering,
 				Log,
-				TEXT("Orphaning %" PRIu32 " objects assigned to filter %s at filter destruction"),
+				"Orphaning %" PRIu32 " objects assigned to filter %ls at filter destruction",
 				AssignedObjects.CountSetBits(),
 				*Filter.GetName());
 

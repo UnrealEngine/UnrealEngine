@@ -483,7 +483,7 @@ PFN_xrGetInstanceProcAddr FOpenXRHMDModule::GetDefaultLoader()
 	OutGetProcAddr(XR_NULL_HANDLE, "xrInitializeLoaderKHR", (PFN_xrVoidFunction*)&xrInitializeLoaderKHR);
 	if (xrInitializeLoaderKHR == nullptr)
 	{
-		UE_LOG(LogHMD, Error, TEXT("Unable to load OpenXR Android xrInitializeLoaderKHR"));
+		UE_LOGF(LogHMD, Error, "Unable to load OpenXR Android xrInitializeLoaderKHR");
 		return nullptr;
 	}
 
@@ -706,7 +706,7 @@ bool FOpenXRHMDModule::InitInstance()
 #if PLATFORM_ANDROID
 	if (AndroidThunkCpp_IsOculusMobileApplication())
 	{
-		UE_LOG(LogHMD, Log, TEXT("OpenXRHMDModule: App is packaged for Oculus/Meta Mobile OpenXR"));
+		UE_LOGF(LogHMD, Log, "OpenXRHMDModule: App is packaged for Oculus/Meta Mobile OpenXR");
 	}
 	else if (AndroidThunkCpp_IsXRImmersiveHMDApplication())
 	{

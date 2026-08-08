@@ -574,8 +574,8 @@ void FSkeletalMeshLODRenderData::BuildFromLODModel(
 			const TArray<FBoneIndexType>& SectionBoneMap = RenderSections[SectionIndex].BoneMap;
 			if (SectionBoneMap.Num() != ReferenceBoneMap.Num())
 			{
-				UE_LOG(LogSkeletalMesh, Error,
-					TEXT("Unified BoneMap invariant violated: section %d has BoneMap size %d but section 0 has size %d"),
+				UE_LOGF(LogSkeletalMesh, Error,
+					"Unified BoneMap invariant violated: section %d has BoneMap size %d but section 0 has size %d",
 					SectionIndex, SectionBoneMap.Num(), ReferenceBoneMap.Num());
 				continue;
 			}
@@ -584,8 +584,8 @@ void FSkeletalMeshLODRenderData::BuildFromLODModel(
 			{
 				if (SectionBoneMap[BoneMapIndex] != ReferenceBoneMap[BoneMapIndex])
 				{
-					UE_LOG(LogSkeletalMesh, Error,
-						TEXT("Unified BoneMap invariant violated: section %d BoneMap[%d] = %u, but section 0 BoneMap[%d] = %u"),
+					UE_LOGF(LogSkeletalMesh, Error,
+						"Unified BoneMap invariant violated: section %d BoneMap[%d] = %u, but section 0 BoneMap[%d] = %u",
 						SectionIndex, BoneMapIndex, SectionBoneMap[BoneMapIndex],
 						BoneMapIndex, ReferenceBoneMap[BoneMapIndex]);
 					break; // One error per section is enough.

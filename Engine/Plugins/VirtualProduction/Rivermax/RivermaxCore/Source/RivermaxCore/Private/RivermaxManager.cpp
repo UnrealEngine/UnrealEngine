@@ -486,7 +486,7 @@ namespace UE::RivermaxCore::Private
 			bIsGPUDirectSupported = true;
 		}
 #else
-		UE_LOG(LogRivermax, Log, TEXT("GPUDirect is not supported on this platform."));
+		UE_LOGF(LogRivermax, Log, "GPUDirect is not supported on this platform.");
 #endif // PLATFORM_WINDOWS
 	}
 
@@ -648,7 +648,7 @@ namespace UE::RivermaxCore::Private
 		}
 		else
 		{
-			UE_LOG(LogRivermax, Warning, TEXT("mlx5_core kernel module is not loaded. Verify Mellanox/NVIDIA OFED driver installation."));
+			UE_LOGF(LogRivermax, Warning, "mlx5_core kernel module is not loaded. Verify Mellanox/NVIDIA OFED driver installation.");
 		}
 #endif // PLATFORM_WINDOWS
 

@@ -417,7 +417,7 @@ void FAppleControllerInterface::CaptureControllerState(const GCController* Contr
 		}
 
 		default:
-			UE_LOG(LogAppleController, Warning, TEXT("UNSUPPORTED CONTROLLER"));
+			UE_LOGF(LogAppleController, Warning, "UNSUPPORTED CONTROLLER");
 			break;
 	}
 }

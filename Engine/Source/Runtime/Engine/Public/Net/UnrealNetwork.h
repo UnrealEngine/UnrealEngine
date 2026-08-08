@@ -519,12 +519,12 @@ ENGINE_API void ResetReplicatedLifetimeProperty(
 #define RPC_VALIDATE( expression )			\
 	if ( !( expression ) )					\
 	{										\
-		UE_LOG( LogNet, Warning,			\
-		TEXT("RPC_VALIDATE Failed: ")		\
-		TEXT( UE_STRINGIZE( expression ) )	\
-		TEXT(" File: ")						\
-		TEXT( UE_STRINGIZE( __FILE__ ) )	\
-		TEXT(" Line: ")						\
-		TEXT( UE_STRINGIZE( __LINE__ ) ) );	\
+		UE_LOGF( LogNet, Warning,			\
+		"RPC_VALIDATE Failed: "		\
+		UE_STRINGIZE( expression )	\
+		" File: "						\
+		UE_STRINGIZE( __FILE__ )	\
+		" Line: "						\
+		UE_STRINGIZE( __LINE__ ) );	\
 		return false;						\
 	}

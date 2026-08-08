@@ -282,7 +282,7 @@ void UNetObjectParentRelevancyGridFilter::Filter(FNetObjectFilteringParams& Para
 			{
 				if (!FilteredInObjects.IsBitSet(ParentNetIndex))
 				{
-					UE_LOG(LogIris, Display, TEXT("ParentRelevancyGridFilter is forcing parent: %s to be relevant because child: %s was relevant."), *Params.NetRefIndexManager.PrintObjectFromIndex(ParentNetIndex), *Params.NetRefIndexManager.PrintObjectFromIndex(ObjectIndex));
+					UE_LOGF(LogIris, Display, "ParentRelevancyGridFilter is forcing parent: %ls to be relevant because child: %ls was relevant.", *Params.NetRefIndexManager.PrintObjectFromIndex(ParentNetIndex), *Params.NetRefIndexManager.PrintObjectFromIndex(ObjectIndex));
 				}
 			}
 #endif

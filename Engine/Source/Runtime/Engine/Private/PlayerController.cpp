@@ -3313,7 +3313,7 @@ bool APlayerController::ServerRestartPlayer_Validate()
 
 void APlayerController::ServerRestartPlayer_Implementation()
 {
-	UE_LOG(LogPlayerController, Verbose, TEXT("SERVER RESTART PLAYER"));
+	UE_LOGF(LogPlayerController, Verbose, "SERVER RESTART PLAYER");
 	if ( GetNetMode() == NM_Client )
 	{
 		return;

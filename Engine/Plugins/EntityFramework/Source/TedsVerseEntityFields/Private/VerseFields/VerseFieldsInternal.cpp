@@ -83,7 +83,7 @@ namespace UE::EntityEditor::VerseFields
 		if (ExistingFieldRow != InvalidRowHandle && ExistingFieldRow != FieldRow)
 		{
 			// A different Field row was already pending for this new row. Retire the stale one.
-			UE_LOG(LogTemp, Warning, TEXT("[VerseFields] Double-registration for pending NewRow %llu; retiring stale FieldRow %llu."), (uint64)NewRow, (uint64)ExistingFieldRow);
+			UE_LOGF(LogTemp, Warning, "[VerseFields] Double-registration for pending NewRow %llu; retiring stale FieldRow %llu.", (uint64)NewRow, (uint64)ExistingFieldRow);
 			Storage.RemoveRowMapping(VerseFieldPendingDomain, FMapKeyView(NewRow));
 			DestroyFieldRowAndItsRelations(Storage, ExistingFieldRow);
 		}

@@ -2184,7 +2184,7 @@ void FAssetDataTagMapSharedView::FMemoryCounter::ReportFixedStoreBreakdown() con
 	{
 		uint32 Idx = 0;
 		VisitViews(FixedTagPrivate::GStores[StoreIndex], [StoreIndex, &Idx] (auto& View) {
-			UE_LOG(LogAssetDataTags, Log, TEXT("Store[%d]:View[%d]: Num=%d Size=%" SIZE_T_FMT "k"), StoreIndex, Idx++, View.Num(), View.Num() * View.GetTypeSize() / 1024);
+			UE_LOGF(LogAssetDataTags, Log, "Store[%d]:View[%d]: Num=%d Size=%" SIZE_T_FMT "k", StoreIndex, Idx++, View.Num(), View.Num() * View.GetTypeSize() / 1024);
 		});
 	}
 }

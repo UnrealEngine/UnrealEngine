@@ -73,7 +73,7 @@ namespace
 				// Warn so the contract violation is visible; behavior is "last writer wins".
 				if (CachedSink != nullptr && CachedSink != static_cast<IDebugDrawShapeSink*>(Feature))
 				{
-					UE_LOG(LogCore, Warning, TEXT("FDebugDrawShapeSinkCache: a second IDebugDrawShapeSink was registered; the previous sink will be shadowed."));
+					UE_LOGF(LogCore, Warning, "FDebugDrawShapeSinkCache: a second IDebugDrawShapeSink was registered; the previous sink will be shadowed.");
 				}
 				CachedSink = static_cast<IDebugDrawShapeSink*>(Feature);
 			}

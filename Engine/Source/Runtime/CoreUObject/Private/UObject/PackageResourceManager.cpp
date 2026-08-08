@@ -249,9 +249,9 @@ bool IPackageResourceManager::TryTakePreloadableArchive(const FPackagePath& Pack
 			// registers the Archives should not register it in those cases. But we have seen this case come up
 			// once. So check for invalid data and log a warning, and avoid a followup serialization error by returning 
 			// false.
-			UE_LOG(LogPackageResourceManager, Warning,
-				TEXT("Registered PreloadableArchive for package %s does not have valid data; this should be impossible. We will ignore the registered archive and load without preloading.")
-				TEXT("\n\tIsInitialized = %s, Size = %" INT64_FMT "."),
+			UE_LOGF(LogPackageResourceManager, Warning,
+				"Registered PreloadableArchive for package %ls does not have valid data; this should be impossible. We will ignore the registered archive and load without preloading."
+				"\n\tIsInitialized = %ls, Size = %" INT64_FMT ".",
 				*PackageName.ToString(), *LexToString(PreloadableArchive->IsInitialized()), PreloadableArchive->TotalSize());
 			OutResult = FOpenPackageResult();
 			return false;

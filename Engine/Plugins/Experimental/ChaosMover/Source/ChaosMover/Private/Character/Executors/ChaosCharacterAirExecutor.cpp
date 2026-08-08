@@ -110,21 +110,21 @@ void UChaosCharacterAirExecutor::ExecuteMove_Async(const FSimulationTickParams& 
 
 	if (!Simulation)
 	{
-		UE_LOG(LogChaosMover, Warning, TEXT("UChaosCharacterAirExecutor (%s): No Simulation set. Check you have a Chaos Backend."), *GetName());
+		UE_LOGF(LogChaosMover, Warning, "UChaosCharacterAirExecutor (%ls): No Simulation set. Check you have a Chaos Backend.", *GetName());
 		return;
 	}
 
 	const FChaosMoverSimulationDefaultInputs* DefaultSimInputs = Simulation->GetLocalSimInput().FindDataByType<FChaosMoverSimulationDefaultInputs>();
 	if (!DefaultSimInputs)
 	{
-		UE_LOG(LogChaosMover, Warning, TEXT("UChaosCharacterAirExecutor (%s): Requires FChaosMoverSimulationDefaultInputs."), *GetName());
+		UE_LOGF(LogChaosMover, Warning, "UChaosCharacterAirExecutor (%ls): Requires FChaosMoverSimulationDefaultInputs.", *GetName());
 		return;
 	}
 
 	const FMoverDefaultSyncState* StartingSyncState = Params.StartState.SyncState.SyncStateCollection.FindDataByType<FMoverDefaultSyncState>();
 	if (!StartingSyncState)
 	{
-		UE_LOG(LogChaosMover, Warning, TEXT("UChaosCharacterAirExecutor (%s): Requires FMoverDefaultSyncState in the sync state collection."), *GetName());
+		UE_LOGF(LogChaosMover, Warning, "UChaosCharacterAirExecutor (%ls): Requires FMoverDefaultSyncState in the sync state collection.", *GetName());
 		return;
 	}
 

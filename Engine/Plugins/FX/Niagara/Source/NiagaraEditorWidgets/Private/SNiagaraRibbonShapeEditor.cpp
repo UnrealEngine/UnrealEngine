@@ -1140,7 +1140,7 @@ FReply SNiagaraRibbonShapeEditor::OnPasteVertices()
 	const TCHAR* Result = ArrayProp->ImportText_Direct(*PasteStr, &Parsed, Props, PPF_None);
 	if (Result == nullptr || Parsed.Num() < 2)
 	{
-		UE_LOG(LogTemp, Warning, TEXT("Ribbon shape paste rejected: clipboard is not an array of at least 2 cross-section vertices."));
+		UE_LOGF(LogTemp, Warning, "Ribbon shape paste rejected: clipboard is not an array of at least 2 cross-section vertices.");
 		return FReply::Handled();
 	}
 

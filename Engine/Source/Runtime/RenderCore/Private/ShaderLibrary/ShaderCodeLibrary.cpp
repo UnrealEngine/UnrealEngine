@@ -1625,8 +1625,8 @@ public:
 					bOutRanOutOfRoom |= bRanOutOfRoom;
 					if (bRanOutOfRoom && TransferCode.IsEmpty() && RemainingSize == MaxShaderSize)
 					{
-						UE_LOG(LogShaderLibrary, Error,
-							TEXT("MaxShaderSize %" INT64_FMT " is too small to read even a single shader. We will ignore it and allow uncapped size, which will possibly cause an overflow in the caller."),
+						UE_LOGF(LogShaderLibrary, Error,
+							"MaxShaderSize %" INT64_FMT " is too small to read even a single shader. We will ignore it and allow uncapped size, which will possibly cause an overflow in the caller.",
 							MaxShaderSize);
 						MaxShaderSizeThisCall = -1;
 						MaxShaderCount = 1;

@@ -102,7 +102,7 @@ static void DebugLeakTest()
 
 		if (GFrameCounter == 300)
 		{
-			UE_LOG(LogTemp, Warning, TEXT("Stat_ReallocTest: %" SIZE_T_FMT " / %i"), Array.GetAllocatedSize(), Initial);
+			UE_LOGF(LogTemp, Warning, "Stat_ReallocTest: %" SIZE_T_FMT " / %i", Array.GetAllocatedSize(), Initial);
 		}
 
 		// General memory leak.

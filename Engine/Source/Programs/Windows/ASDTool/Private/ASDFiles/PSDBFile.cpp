@@ -67,7 +67,7 @@ static bool WritePSDBMetadataRowsSql(sqlite3* DB, const FPSDBMetadata& Meta)
 		sqlite3_finalize(Stmt);
 		if (Rc != SQLITE_DONE)
 		{
-			UE_LOG(LogASDTool, Error, TEXT("WritePSDBEntries(Sql): failed to insert compiler_id (rc=%d)"), Rc);
+			UE_LOGF(LogASDTool, Error, "WritePSDBEntries(Sql): failed to insert compiler_id (rc=%d)", Rc);
 			return false;
 		}
 	}
@@ -96,7 +96,7 @@ static bool WritePSDBMetadataRowsSql(sqlite3* DB, const FPSDBMetadata& Meta)
 		sqlite3_finalize(Stmt);
 		if (Rc != SQLITE_DONE)
 		{
-			UE_LOG(LogASDTool, Error, TEXT("WritePSDBEntries(Sql): failed to insert app_id (rc=%d)"), Rc);
+			UE_LOGF(LogASDTool, Error, "WritePSDBEntries(Sql): failed to insert app_id (rc=%d)", Rc);
 			return false;
 		}
 	}
@@ -122,7 +122,7 @@ static bool WritePSDBEntriesSql(
 	sqlite3* DB = nullptr;
 	if (sqlite3_open(TCHAR_TO_UTF8(*Path), &DB) != SQLITE_OK || !DB)
 	{
-		UE_LOG(LogASDTool, Error, TEXT("WritePSDBEntries(Sql): sqlite3_open failed for write: %ls"), *Path);
+		UE_LOGF(LogASDTool, Error, "WritePSDBEntries(Sql): sqlite3_open failed for write: %ls", *Path);
 		if (DB) { sqlite3_close(DB); }
 		return false;
 	}
@@ -158,7 +158,7 @@ static bool WritePSDBEntriesSql(
 	// by content key. ~7.5x faster than the IHV API write path on the testbed.
 	if (!SqlExec(DB, "BEGIN TRANSACTION"))
 	{
-		UE_LOG(LogASDTool, Error, TEXT("WritePSDBEntries(Sql): BEGIN TRANSACTION failed for %ls"), *Path);
+		UE_LOGF(LogASDTool, Error, "WritePSDBEntries(Sql): BEGIN TRANSACTION failed for %ls", *Path);
 		return false;
 	}
 
@@ -237,7 +237,7 @@ static bool WritePSDBEntriesSql(
 				else
 				{
 					// INSERT OR IGNORE should guarantee the key exists; no row here means a DB error.
-					UE_LOG(LogASDTool, Error, TEXT("WritePSDBEntries: SELECT after INSERT returned no row -- DB may be corrupt"));
+					UE_LOGF(LogASDTool, Error, "WritePSDBEntries: SELECT after INSERT returned no row -- DB may be corrupt");
 					bOk = false;
 				}
 				ValueKeyIds.Add(KeyId);
@@ -276,7 +276,7 @@ static bool WritePSDBEntriesSql(
 			else
 			{
 				// INSERT OR IGNORE should guarantee the groupkey exists; no row here means a DB error.
-				UE_LOG(LogASDTool, Error, TEXT("WritePSDBEntries: SELECT after INSERT on groupkeys returned no row -- DB may be corrupt"));
+				UE_LOGF(LogASDTool, Error, "WritePSDBEntries: SELECT after INSERT on groupkeys returned no row -- DB may be corrupt");
 				bOk = false;
 			}
 
@@ -305,12 +305,12 @@ static bool WritePSDBEntriesSql(
 	// despite bOk -- surface it and fail so the caller doesn't trust an empty/partial PSDB.
 	if (!SqlExec(DB, bOk ? "COMMIT" : "ROLLBACK") && bOk)
 	{
-		UE_LOG(LogASDTool, Error, TEXT("WritePSDBEntries(Sql): COMMIT failed for %ls"), *Path);
+		UE_LOGF(LogASDTool, Error, "WritePSDBEntries(Sql): COMMIT failed for %ls", *Path);
 		bOk = false;
 	}
 
 	const double Elapsed = FPlatformTime::Seconds() - T0;
-	UE_LOG(LogASDTool, Display, TEXT("WritePSDBEntries(Sql): wrote %d PSO(s) in %.2fs to %ls"),
+	UE_LOGF(LogASDTool, Display, "WritePSDBEntries(Sql): wrote %d PSO(s) in %.2fs to %ls",
 		Entries.Num(), Elapsed, *FPaths::GetCleanFilename(Path));
 	return bOk;
 }
@@ -379,7 +379,7 @@ static bool ReadPSDBEntriesSql(
 	sqlite3* DB = nullptr;
 	if (sqlite3_open_v2(TCHAR_TO_UTF8(*Path), &DB, SQLITE_OPEN_READONLY, nullptr) != SQLITE_OK || !DB)
 	{
-		UE_LOG(LogASDTool, Error, TEXT("ReadPSDBEntries(Sql): sqlite3_open_v2 (RO) failed: %ls"), *Path);
+		UE_LOGF(LogASDTool, Error, "ReadPSDBEntries(Sql): sqlite3_open_v2 (RO) failed: %ls", *Path);
 		if (DB) { sqlite3_close(DB); }
 		return false;
 	}
@@ -389,7 +389,7 @@ static bool ReadPSDBEntriesSql(
 	{
 		// Non-fatal: entries are still read below. Shard merges treat job metadata as canonical,
 		// but a missing compiler_id/app_id row is worth surfacing.
-		UE_LOG(LogASDTool, Warning, TEXT("ReadPSDBEntries(Sql): incomplete metadata in %ls"), *Path);
+		UE_LOGF(LogASDTool, Warning, "ReadPSDBEntries(Sql): incomplete metadata in %ls", *Path);
 	}
 
 	const double T0 = FPlatformTime::Seconds();
@@ -457,7 +457,7 @@ static bool ReadPSDBEntriesSql(
 	sqlite3_finalize(Stmt);
 
 	const double Elapsed = FPlatformTime::Seconds() - T0;
-	UE_LOG(LogASDTool, Verbose, TEXT("ReadPSDBEntries(Sql): read %d PSO(s) in %.2fs from %ls"),
+	UE_LOGF(LogASDTool, Verbose, "ReadPSDBEntries(Sql): read %d PSO(s) in %.2fs from %ls",
 		OutEntries.Num(), Elapsed, *FPaths::GetCleanFilename(Path));
 	return true;
 }
@@ -489,7 +489,7 @@ static bool WritePSDBEntriesD3D12(
 	HMODULE Module = LoadLibrary(*Cfg.CompilerDllPath);
 	if (!Module)
 	{
-		UE_LOG(LogASDTool, Error, TEXT("WritePSDBEntries(D3D12): LoadLibrary failed: %ls"), *Cfg.CompilerDllPath);
+		UE_LOGF(LogASDTool, Error, "WritePSDBEntries(D3D12): LoadLibrary failed: %ls", *Cfg.CompilerDllPath);
 		return false;
 	}
 	ON_SCOPE_EXIT { FreeLibrary(Module); };
@@ -498,7 +498,7 @@ static bool WritePSDBEntriesD3D12(
 		reinterpret_cast<void*>(GetProcAddress(Module, "D3D12CompilerCreateFactory")));
 	if (!CreateFn)
 	{
-		UE_LOG(LogASDTool, Error, TEXT("WritePSDBEntries(D3D12): D3D12CompilerCreateFactory not exported"));
+		UE_LOGF(LogASDTool, Error, "WritePSDBEntries(D3D12): D3D12CompilerCreateFactory not exported");
 		return false;
 	}
 
@@ -506,7 +506,7 @@ static bool WritePSDBEntriesD3D12(
 	HRESULT Hr = CreateFn(*Cfg.PluginDllPath, IID_PPV_ARGS(&Factory));
 	if (FAILED(Hr) || !Factory)
 	{
-		UE_LOG(LogASDTool, Error, TEXT("WritePSDBEntries(D3D12): CreateFactory failed: 0x%08X"), Hr);
+		UE_LOGF(LogASDTool, Error, "WritePSDBEntries(D3D12): CreateFactory failed: 0x%08X", Hr);
 		return false;
 	}
 	ON_SCOPE_EXIT { Factory->Release(); };
@@ -527,7 +527,7 @@ static bool WritePSDBEntriesD3D12(
 	}
 	if (FamilyIndex == UINT_MAX)
 	{
-		UE_LOG(LogASDTool, Error, TEXT("WritePSDBEntries(D3D12): adapter family '%ls' not found in plugin '%ls'"),
+		UE_LOGF(LogASDTool, Error, "WritePSDBEntries(D3D12): adapter family '%ls' not found in plugin '%ls'",
 			*Cfg.AdapterFamilyName, *Cfg.PluginDllPath);
 		return false;
 	}
@@ -544,7 +544,7 @@ static bool WritePSDBEntriesD3D12(
 	Hr = Factory->CreateCompilerCacheSession(&DbPath, /*NumPaths=*/1, &Target, &Cfg.AppDesc, IID_PPV_ARGS(&Session));
 	if (FAILED(Hr) || !Session)
 	{
-		UE_LOG(LogASDTool, Error, TEXT("WritePSDBEntries(D3D12): CreateCompilerCacheSession failed: 0x%08X (%ls)"),
+		UE_LOGF(LogASDTool, Error, "WritePSDBEntries(D3D12): CreateCompilerCacheSession failed: 0x%08X (%ls)",
 			Hr, *Path);
 		return false;
 	}
@@ -572,7 +572,7 @@ static bool WritePSDBEntriesD3D12(
 			Hr = Session->StoreValue(&VK, &Typed, /*NumTypedValues=*/1);
 			if (FAILED(Hr))
 			{
-				UE_LOG(LogASDTool, Warning, TEXT("WritePSDBEntries(D3D12): StoreValue failed: 0x%08X"), Hr);
+				UE_LOGF(LogASDTool, Warning, "WritePSDBEntries(D3D12): StoreValue failed: 0x%08X", Hr);
 				bAllStored = false;
 			}
 		}
@@ -594,13 +594,13 @@ static bool WritePSDBEntriesD3D12(
 		Hr = Session->StoreGroupValueKeys(&GK, Pso.GroupVersion, VKArr.GetData(), VKArr.Num());
 		if (FAILED(Hr))
 		{
-			UE_LOG(LogASDTool, Warning, TEXT("WritePSDBEntries(D3D12): StoreGroupValueKeys failed: 0x%08X"), Hr);
+			UE_LOGF(LogASDTool, Warning, "WritePSDBEntries(D3D12): StoreGroupValueKeys failed: 0x%08X", Hr);
 			bAllStored = false;
 		}
 	}
 
 	const double Elapsed = FPlatformTime::Seconds() - T0;
-	UE_LOG(LogASDTool, Display, TEXT("WritePSDBEntries(D3D12): wrote %d PSO(s) in %.2fs to %ls"),
+	UE_LOGF(LogASDTool, Display, "WritePSDBEntries(D3D12): wrote %d PSO(s) in %.2fs to %ls",
 		Entries.Num(), Elapsed, *FPaths::GetCleanFilename(Path));
 	return bAllStored;
 }
@@ -624,7 +624,7 @@ bool WritePSDBEntries(
 	case EPSDBBackend::D3D12:
 		if (!D3D12Config)
 		{
-			UE_LOG(LogASDTool, Error, TEXT("WritePSDBEntries: Backend=D3D12 requires a non-null FPSDBD3D12Config."));
+			UE_LOGF(LogASDTool, Error, "WritePSDBEntries: Backend=D3D12 requires a non-null FPSDBD3D12Config.");
 			return false;
 		}
 		return WritePSDBEntriesD3D12(Path, Meta, Entries, *D3D12Config);
@@ -648,9 +648,9 @@ bool ReadPSDBEntries(
 	case EPSDBBackend::D3D12:
 		// IHV API has no group enumeration. Callers that need to read PSDB contents must pass
 		// Backend=Sql.
-		UE_LOG(LogASDTool, Warning,
-			TEXT("ReadPSDBEntries: Backend=D3D12 is not supported (IHV API has no group enumeration). "
-			     "Pass Backend=Sql for read operations. (%ls)"),
+		UE_LOGF(LogASDTool, Warning,
+			"ReadPSDBEntries: Backend=D3D12 is not supported (IHV API has no group enumeration). "
+			     "Pass Backend=Sql for read operations. (%ls)",
 			*Path);
 		return false;
 	}

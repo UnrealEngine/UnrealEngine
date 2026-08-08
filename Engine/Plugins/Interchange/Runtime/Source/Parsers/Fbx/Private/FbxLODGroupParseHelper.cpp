@@ -55,7 +55,7 @@ namespace UE::Interchange
 
 		if (bFoundMisMatch)
 		{
-			UE_LOG(LogInterchangeFbxLODGroupParseHelper, Warning, TEXT("Mismatching SkeletonDependencies in MeshLODContainerNode[%s]."), *InstantiatingNode->GetDisplayLabel());
+			UE_LOGF(LogInterchangeFbxLODGroupParseHelper, Warning, "Mismatching SkeletonDependencies in MeshLODContainerNode[%ls].", *InstantiatingNode->GetDisplayLabel());
 			return;
 		}
 

@@ -70,8 +70,8 @@ void FOpenXRSpatialFuturePump::Pump()
 		const XrResult Result = PollPfn(Instance, &PollInfo, &PollResult);
 		if (XR_FAILED(Result))
 		{
-			UE_LOG(LogOpenXRSpatialFutures, Warning,
-				TEXT("xrPollFutureEXT failed (XrResult=%d) for future %llu (%s); dropping the entry."),
+			UE_LOGF(LogOpenXRSpatialFutures, Warning,
+				"xrPollFutureEXT failed (XrResult=%d) for future %llu (%ls); dropping the entry.",
 				static_cast<int32>(Result), FuturePumpAtomOf(Entry.Future),
 				Entry.OperationLabel.IsEmpty() ? TEXT("no label") : *Entry.OperationLabel);
 
@@ -95,8 +95,8 @@ void FOpenXRSpatialFuturePump::Pump()
 		// Android XR. Best-effort cancel + fire OnReady so callers unhang.
 		if (Entry.DeadlineSeconds > 0.0 && Now >= Entry.DeadlineSeconds)
 		{
-			UE_LOG(LogOpenXRSpatialFutures, Warning,
-				TEXT("Watchdog: future %llu did not reach XR_FUTURE_STATE_READY_EXT within its budget; the runtime appears to have accepted the submission but never marked it complete. Operation: %s. Resolving the closure with bWasCancelled=true so the caller's promise unblocks."),
+			UE_LOGF(LogOpenXRSpatialFutures, Warning,
+				"Watchdog: future %llu did not reach XR_FUTURE_STATE_READY_EXT within its budget; the runtime appears to have accepted the submission but never marked it complete. Operation: %ls. Resolving the closure with bWasCancelled=true so the caller's promise unblocks.",
 				FuturePumpAtomOf(Entry.Future),
 				Entry.OperationLabel.IsEmpty() ? TEXT("(no label supplied)") : *Entry.OperationLabel);
 
@@ -107,8 +107,8 @@ void FOpenXRSpatialFuturePump::Pump()
 				if (XR_FAILED(CancelResult))
 				{
 					// Cancel may fail if the runtime considers it already complete; the OnReady still fires.
-					UE_LOG(LogOpenXRSpatialFutures, Verbose,
-						TEXT("Watchdog: xrCancelFutureEXT(future=%llu) returned XrResult=%d; treating as already-cancelled."),
+					UE_LOGF(LogOpenXRSpatialFutures, Verbose,
+						"Watchdog: xrCancelFutureEXT(future=%llu) returned XrResult=%d; treating as already-cancelled.",
 						FuturePumpAtomOf(Entry.Future), static_cast<int32>(CancelResult));
 				}
 			}
@@ -134,8 +134,8 @@ void FOpenXRSpatialFuturePump::CancelAll()
 			const XrResult Result = CancelPfn(Instance, &CancelInfo);
 			if (XR_FAILED(Result))
 			{
-				UE_LOG(LogOpenXRSpatialFutures, Verbose,
-					TEXT("xrCancelFutureEXT(future=%llu) returned XrResult=%d; treating as already-cancelled."),
+				UE_LOGF(LogOpenXRSpatialFutures, Verbose,
+					"xrCancelFutureEXT(future=%llu) returned XrResult=%d; treating as already-cancelled.",
 					FuturePumpAtomOf(Entry.Future), static_cast<int32>(Result));
 			}
 		}

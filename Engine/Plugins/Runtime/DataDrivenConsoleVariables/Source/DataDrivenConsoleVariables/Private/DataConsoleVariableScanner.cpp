@@ -21,7 +21,7 @@ namespace DataDrivenConsoleVariables
 		TArray<FAssetData> Assets;
 		AssetRegistry.GetAssetsByClass(UDataConsoleVariableAsset::StaticClass()->GetClassPathName(), Assets, /*bSearchSubClasses=*/true);
 
-		UE_LOG(LogDataDrivenConsoleVariables, Log, TEXT("Found %d console variable data asset(s) to register."), Assets.Num());
+		UE_LOGF(LogDataDrivenConsoleVariables, Log, "Found %d console variable data asset(s) to register.", Assets.Num());
 
 		SyncAssetsByData(Assets);
 	}

@@ -41,14 +41,14 @@ void UMassNetworkSubsystem::RegisterProvider(TScriptInterface<IMassNetEntityProv
 {
 	if (Provider.GetInterface() == nullptr)
 	{
-		UE_LOG(LogMassNetwork, Warning, TEXT("RegisterProvider rejected null / non-IMassNetEntityProvider object %s")
+		UE_LOGF(LogMassNetwork, Warning, "RegisterProvider rejected null / non-IMassNetEntityProvider object %ls"
 			, *GetNameSafe(Provider.GetObject()));
 		return;
 	}
 	if (!RegisteredProviders.Contains(Provider))
 	{
 		RegisteredProviders.Add(Provider);
-		UE_LOG(LogMassNetwork, Log, TEXT("RegisterProvider: %s (now %d providers)")
+		UE_LOGF(LogMassNetwork, Log, "RegisterProvider: %ls (now %d providers)"
 			, *GetNameSafe(Provider.GetObject()), RegisteredProviders.Num());
 	}
 }
@@ -58,7 +58,7 @@ void UMassNetworkSubsystem::UnregisterProvider(TScriptInterface<IMassNetEntityPr
 	const int32 Removed = RegisteredProviders.RemoveSingle(Provider);
 	if (Removed > 0)
 	{
-		UE_LOG(LogMassNetwork, Log, TEXT("UnregisterProvider: %s (now %d providers)")
+		UE_LOGF(LogMassNetwork, Log, "UnregisterProvider: %ls (now %d providers)"
 			, *GetNameSafe(Provider.GetObject()), RegisteredProviders.Num());
 	}
 }

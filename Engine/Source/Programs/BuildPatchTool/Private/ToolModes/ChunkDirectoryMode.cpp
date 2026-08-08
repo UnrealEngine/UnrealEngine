@@ -620,7 +620,7 @@ void FChunkDirectoryToolMode::StoreMetadata(const IBuildManifest& Manifest) cons
 
 		if (!FMetadataSerialiser::SerialiseMetadata(Manifest, MetadataOutput, OutputFormat, FMetadataSerialiser::GetOutputEncodingFromString(MetadataEncoding)))
 		{
-			UE_LOG(LogBuildPatchTool, Error, TEXT("Failed to create metadata output file: %s"), *MetadataOutput);
+			UE_LOGF(LogBuildPatchTool, Error, "Failed to create metadata output file: %ls", *MetadataOutput);
 		}
 	}
 }

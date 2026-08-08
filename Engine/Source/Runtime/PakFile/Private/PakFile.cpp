@@ -709,9 +709,9 @@ bool FPakFile::LoadIndexInternal(FArchive& Reader, FDirectoryIndex& OutDirectory
 #endif
 	}
 
-	UE_LOG(LogPakFile, Verbose, TEXT("PakFile PrimaryIndexSize=%" INT64_FMT), Info.IndexSize);
-	UE_LOG(LogPakFile, Verbose, TEXT("PakFile PathHashIndexSize=%" INT64_FMT), PathHashIndexSize);
-	UE_LOG(LogPakFile, Verbose, TEXT("PakFile FullDirectoryIndexSize=%" INT64_FMT), FullDirectoryIndexSize);
+	UE_LOGF(LogPakFile, Verbose, "PakFile PrimaryIndexSize=%" INT64_FMT, Info.IndexSize);
+	UE_LOGF(LogPakFile, Verbose, "PakFile PathHashIndexSize=%" INT64_FMT, PathHashIndexSize);
+	UE_LOGF(LogPakFile, Verbose, "PakFile FullDirectoryIndexSize=%" INT64_FMT, FullDirectoryIndexSize);
 
 	check(bHasFullDirectoryIndex || bHasPathHashIndex);
 	return true;

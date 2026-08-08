@@ -92,7 +92,7 @@ public:
 				{
 					UE_CALL_ONCE([]
 					{
-						UE_LOG(LogComposite, Warning, TEXT("Composite distortion pass requires the Lens Component's Distortion Rendering Mode to be TemporalSuperResolution."));
+						UE_LOGF(LogComposite, Warning, "Composite distortion pass requires the Lens Component's Distortion Rendering Mode to be TemporalSuperResolution.");
 					});
 				}
 

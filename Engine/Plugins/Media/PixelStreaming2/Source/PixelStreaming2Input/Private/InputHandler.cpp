@@ -549,7 +549,7 @@ namespace UE::PixelStreaming2Input
 		}
 
 		bIsMouseActive = true;
-		UE_LOG(LogPixelStreaming2Input, Verbose, TEXT("MOUSE_ENTER"));
+		UE_LOGF(LogPixelStreaming2Input, Verbose, "MOUSE_ENTER");
 		return true;
 	}
 

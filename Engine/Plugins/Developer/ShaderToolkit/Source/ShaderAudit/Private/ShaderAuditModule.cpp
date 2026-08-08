@@ -55,7 +55,7 @@ namespace UE::ShaderAudit::Editor
 				UMaterialInterface* LoadedInterface = UE::ShaderAudit::Utils::ResolveMaterialPath(AssetPath, &ResolveError);
 				if (!LoadedInterface)
 				{
-					UE_LOG(LogShaderAudit, Warning, TEXT("FindSimilarInstances: failed to resolve '%s': %s"), *AssetPath, *ResolveError);
+					UE_LOGF(LogShaderAudit, Warning, "FindSimilarInstances: failed to resolve '%ls': %ls", *AssetPath, *ResolveError);
 					return;
 				}
 				Module->OpenSimilarityBrowser(*LoadedInterface);

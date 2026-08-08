@@ -62,10 +62,10 @@ bool UMassNetActorReplicationTrait::ValidateTemplate(const FMassEntityTemplateBu
 	const FMassRepresentationParameters* Params = BuildContext.GetConstSharedFragment<FMassRepresentationParameters>();
 	if (!Params)
 	{
-		UE_LOG(LogMassIrisReplication, Error
-			, TEXT("[NetActorReplicationTrait] FMassRepresentationParameters not found. Add a "
+		UE_LOGF(LogMassIrisReplication, Error
+			, "[NetActorReplicationTrait] FMassRepresentationParameters not found. Add a "
 				 "visualization trait (e.g. UMassDistanceVisualizationTrait) BEFORE "
-				 "UMassNetActorReplicationTrait in the entity config."));
+				 "UMassNetActorReplicationTrait in the entity config.");
 		return false;
 	}
 
@@ -78,11 +78,11 @@ bool UMassNetActorReplicationTrait::ValidateTemplate(const FMassEntityTemplateBu
 	const UClass* MgmtClass = Params->RepresentationActorManagementClass;
 	if (!MgmtClass || !MgmtClass->IsChildOf(UMassNetRepresentationActorManagement::StaticClass()))
 	{
-		UE_LOG(LogMassIrisReplication, Error
-			, TEXT("[NetActorReplicationTrait] FMassRepresentationParameters."
+		UE_LOGF(LogMassIrisReplication, Error
+			, "[NetActorReplicationTrait] FMassRepresentationParameters."
 				 "RepresentationActorManagementClass must be UMassNetRepresentationActorManagement "
-				 "(or a subclass). Got: %s. Set this on the visualization trait that contributes "
-				 "FMassRepresentationParameters.")
+				 "(or a subclass). Got: %ls. Set this on the visualization trait that contributes "
+				 "FMassRepresentationParameters."
 			, MgmtClass ? *MgmtClass->GetName() : TEXT("null"));
 		return false;
 	}
@@ -99,11 +99,11 @@ bool UMassNetActorReplicationTrait::ValidateTemplate(const FMassEntityTemplateBu
 	{
 		if (!Params->bForceActorRepresentationForExternalActors)
 		{
-			UE_LOG(LogMassIrisReplication, Error
-				, TEXT("[NetActorReplicationTrait] On NM_Client, "
+			UE_LOGF(LogMassIrisReplication, Error
+				, "[NetActorReplicationTrait] On NM_Client, "
 					 "FMassRepresentationParameters.bForceActorRepresentationForExternalActors "
 					 "must be true so replicated actors override the ISM LOD when they bind via "
-					 "UMassAgentComponent. Set this on the visualization trait."));
+					 "UMassAgentComponent. Set this on the visualization trait.");
 			return false;
 		}
 
@@ -123,10 +123,10 @@ bool UMassNetActorReplicationTrait::ValidateTemplate(const FMassEntityTemplateBu
 		{
 			if (Params->LODRepresentation[Entry.LOD] != Entry.Required)
 			{
-				UE_LOG(LogMassIrisReplication, Error
-					, TEXT("[NetActorReplicationTrait] On NM_Client, "
-						 "FMassRepresentationParameters.LODRepresentation[%d] must be %s; got %s. "
-						 "Set this on the visualization trait.")
+				UE_LOGF(LogMassIrisReplication, Error
+					, "[NetActorReplicationTrait] On NM_Client, "
+						 "FMassRepresentationParameters.LODRepresentation[%d] must be %ls; got %ls. "
+						 "Set this on the visualization trait."
 					, static_cast<int32>(Entry.LOD)
 					, *UEnum::GetValueAsString(Entry.Required)
 					, *UEnum::GetValueAsString(Params->LODRepresentation[Entry.LOD]));

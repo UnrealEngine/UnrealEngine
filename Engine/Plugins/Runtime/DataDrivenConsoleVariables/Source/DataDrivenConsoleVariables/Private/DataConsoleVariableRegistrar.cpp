@@ -24,7 +24,7 @@ void FDataConsoleVariableRegistrar::SyncAsset(const UDataConsoleVariableAsset& A
 	{
 		if (!Definition.IsValid())
 		{
-			UE_LOG(LogDataDrivenConsoleVariables, Warning, TEXT("Skipping console variable with an empty name in asset '%s'."), *Asset.GetPathName());
+			UE_LOGF(LogDataDrivenConsoleVariables, Warning, "Skipping console variable with an empty name in asset '%ls'.", *Asset.GetPathName());
 			continue;
 		}
 
@@ -33,13 +33,13 @@ void FDataConsoleVariableRegistrar::SyncAsset(const UDataConsoleVariableAsset& A
 
 		if (OwnedNames.Contains(VariableKey))
 		{
-			UE_LOG(LogDataDrivenConsoleVariables, Warning, TEXT("Console variable '%s' from asset '%s' is already defined by another data asset; skipping."), *VariableName, *Asset.GetPathName());
+			UE_LOGF(LogDataDrivenConsoleVariables, Warning, "Console variable '%ls' from asset '%ls' is already defined by another data asset; skipping.", *VariableName, *Asset.GetPathName());
 			continue;
 		}
 
 		if (ConsoleManager.FindConsoleObject(*VariableName) != nullptr)
 		{
-			UE_LOG(LogDataDrivenConsoleVariables, Warning, TEXT("Console variable '%s' from asset '%s' already exists in the console manager; skipping."), *VariableName, *Asset.GetPathName());
+			UE_LOGF(LogDataDrivenConsoleVariables, Warning, "Console variable '%ls' from asset '%ls' already exists in the console manager; skipping.", *VariableName, *Asset.GetPathName());
 			continue;
 		}
 
@@ -65,14 +65,14 @@ void FDataConsoleVariableRegistrar::SyncAsset(const UDataConsoleVariableAsset& A
 
 		if (Variable == nullptr)
 		{
-			UE_LOG(LogDataDrivenConsoleVariables, Warning, TEXT("Failed to register console variable '%s' from asset '%s'."), *VariableName, *Asset.GetPathName());
+			UE_LOGF(LogDataDrivenConsoleVariables, Warning, "Failed to register console variable '%ls' from asset '%ls'.", *VariableName, *Asset.GetPathName());
 			continue;
 		}
 
 		NewEntry.Variables.Add(FOwnedVariable{ VariableKey, Variable });
 		OwnedNames.Add(VariableKey);
 
-		UE_LOG(LogDataDrivenConsoleVariables, Verbose, TEXT("Registered console variable '%s' from asset '%s'."), *VariableName, *Asset.GetPathName());
+		UE_LOGF(LogDataDrivenConsoleVariables, Verbose, "Registered console variable '%ls' from asset '%ls'.", *VariableName, *Asset.GetPathName());
 	}
 
 	if (NewEntry.Variables.Num() > 0)

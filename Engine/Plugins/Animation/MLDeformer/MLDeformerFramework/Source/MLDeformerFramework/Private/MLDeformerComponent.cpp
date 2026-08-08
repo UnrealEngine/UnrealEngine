@@ -93,10 +93,10 @@ void UMLDeformerComponent::SetupComponent(UMLDeformerAsset* InDeformerAsset, USk
 		const FString DefaultGraph = ModelInstance->GetModel()->GetDefaultDeformerGraphAssetPath();
 		if (!DefaultGraph.IsEmpty() && !SkelMeshComponent->HasMeshDeformer())
 		{
-			UE_LOG(LogMLDeformer,
+			UE_LOGF(LogMLDeformer,
 				Warning, 
-				TEXT("ML Deformer Asset '%s' used with skel mesh component '%s' on actor '%s' uses model type '%s', which requires a deformer graph (default='%s'). " \
-					"No Mesh Deformer has been set on the mesh or skel mesh component, so linear skinning will be used."),
+				"ML Deformer Asset '%ls' used with skel mesh component '%ls' on actor '%ls' uses model type '%ls', which requires a deformer graph (default='%ls'). " \
+					"No Mesh Deformer has been set on the mesh or skel mesh component, so linear skinning will be used.",
 					*DeformerAsset->GetName(),
 					*SkelMeshComponent->GetName(),
 					*SkelMeshComponent->GetOuter()->GetName(),

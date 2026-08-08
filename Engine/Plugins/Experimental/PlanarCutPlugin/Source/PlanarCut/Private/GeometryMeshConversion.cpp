@@ -689,8 +689,8 @@ namespace AugmentedDynamicMesh
 		if (MinSpacing > Spacing)
 		{
 			UseSpacing = MinSpacing;
-			UE_LOG(LogPlanarCut, Warning,
-				TEXT("Collision sample spacing of %g is too small for this geometry (would generate an excessive number of vertices); clamping to %g."),
+			UE_LOGF(LogPlanarCut, Warning,
+				"Collision sample spacing of %g is too small for this geometry (would generate an excessive number of vertices); clamping to %g.",
 				Spacing, UseSpacing);
 		}
 

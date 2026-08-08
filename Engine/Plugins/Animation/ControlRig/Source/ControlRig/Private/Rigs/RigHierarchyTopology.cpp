@@ -207,7 +207,7 @@ void FRigHierarchyTopology::Initialize(const FRigHierarchyElementsInfo& InRigHie
 
 	TRACE_CPUPROFILER_EVENT_SCOPE(FRigHierarchyTopology::Initialize);
 	LLM_SCOPE_BYTAG(ControlRig_Hierarchy_Topology);
-	UE_LOG(LogHierarchy, Verbose, TEXT("FRigHierarchyTopology::Initialize -- %d elements (Bones: %d, Controls: %d, Nulls: %d, Curves: %d)"),
+	UE_LOGF(LogHierarchy, Verbose, "FRigHierarchyTopology::Initialize -- %d elements (Bones: %d, Controls: %d, Nulls: %d, Curves: %d)",
 		InRigHierarchyElementsInfo.GetNumElements(), InRigHierarchyElementsInfo.GetNumBones(),
 		InRigHierarchyElementsInfo.GetNumControls(), InRigHierarchyElementsInfo.GetNumNulls(),
 		InRigHierarchyElementsInfo.GetNumCurves());

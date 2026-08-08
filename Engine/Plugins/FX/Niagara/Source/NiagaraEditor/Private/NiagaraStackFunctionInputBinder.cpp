@@ -260,7 +260,7 @@ TArray<uint8> FNiagaraStackFunctionInputBinder::GetData() const
 		}
 		else
 		{
-			UE_LOG(LogNiagaraEditor, Warning, TEXT("FNiagaraStackFunctionInputBinder::GetData - PinToNiagaraVariable returned null data for input '%s'"), *InputName.ToString());
+			UE_LOGF(LogNiagaraEditor, Warning, "FNiagaraStackFunctionInputBinder::GetData - PinToNiagaraVariable returned null data for input '%ls'", *InputName.ToString());
 			FMemory::Memzero(Data.GetData(), InputType.GetSize());
 		}
 	}

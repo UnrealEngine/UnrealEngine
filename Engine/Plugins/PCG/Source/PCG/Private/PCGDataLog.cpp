@@ -593,7 +593,7 @@ void LogLinesLocked(const TArray<FString>& InLines)
 	PCG::TScopeLock<PCG::FLock> ScopeLock(GetLogLock());
 	for (const FString& Line : InLines)
 	{
-		UE_LOG(LogPCG, Display, TEXT("%s"), *Line);
+		UE_LOGF(LogPCG, Display, "%ls", *Line);
 	}
 }
 

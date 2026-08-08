@@ -120,8 +120,8 @@ static void RestoreGrants(
 			VersePathMappingDomain, FMapKeyView(FStringView(TargetKey)));
 		if (!Storage.IsRowAvailable(TargetRow))
 		{
-			UE_LOG(LogEntity, Warning,
-				TEXT("EntityPrefab access undo: grant target '%s' has no TEDS row; skipping."), *Path);
+			UE_LOGF(LogEntity, Warning,
+				"EntityPrefab access undo: grant target '%ls' has no TEDS row; skipping.", *Path);
 			continue;
 		}
 		if (!Storage.HasRelation(Relation, PrefabRow, TargetRow))

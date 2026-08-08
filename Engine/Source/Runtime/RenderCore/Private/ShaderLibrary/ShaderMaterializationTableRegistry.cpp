@@ -13,7 +13,7 @@ FShaderMaterializationTable::~FShaderMaterializationTable()
 {
 	if (CanonicalTable)
 	{
-		UE_LOG(LogShaderLibrary, Display, TEXT("FShaderMaterializationTableRegistry: Unloading canonical table"));
+		UE_LOGF(LogShaderLibrary, Display, "FShaderMaterializationTableRegistry: Unloading canonical table");
 		Materializer->Discard(CanonicalTable);
 		CanonicalTable = nullptr;
 	}
@@ -60,7 +60,7 @@ TSharedPtr<FShaderMaterializationTable> FShaderMaterializationTableRegistry::Fin
 	FIoChunkId MatChunkId = ShaderCodeArchive::GetCanonicalTableChunkId(PlatformName);
 	if (!IoDispatcher.DoesChunkExist(MatChunkId))
 	{
-		UE_LOG(LogShaderLibrary, Display, TEXT("FShaderMaterializationTableRegistry: Canonical table chunk not found for platform %d '%s'"), static_cast<int32>(Platform), *PlatformName.ToString());
+		UE_LOGF(LogShaderLibrary, Display, "FShaderMaterializationTableRegistry: Canonical table chunk not found for platform %d '%ls'", static_cast<int32>(Platform), *PlatformName.ToString());
 		return nullptr;
 	}
 
@@ -87,9 +87,9 @@ TSharedPtr<FShaderMaterializationTable> FShaderMaterializationTableRegistry::Fin
 	// Keep track
 	Tables.Add(Platform, Table);
 
-	UE_LOG(
+	UE_LOGF(
 		LogShaderLibrary, Display, 
-		TEXT("FShaderMaterializationTableRegistry: Loaded canonical table for platform %d (%llu bytes)"),
+		"FShaderMaterializationTableRegistry: Loaded canonical table for platform %d (%llu bytes)",
 		static_cast<int32>(Platform), Buffer.DataSize()
 	);
 

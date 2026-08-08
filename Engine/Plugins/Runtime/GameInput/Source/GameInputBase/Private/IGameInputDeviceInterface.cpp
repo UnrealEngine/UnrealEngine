@@ -525,8 +525,8 @@ void IGameInputDeviceInterface::HandleHapticsReady_Impl(IGameInputDevice* Device
 	// locations[i] occupies output channel i.
 	const TArrayView<const GUID> HapticLocations(HapticInfo.locations, NumLocations);
 
-	UE_LOG(LogGameInput, Log,
-		TEXT("HandleHapticsReady_Impl: setting up haptic audio for endpoint='%s', locations=%d"),
+	UE_LOGF(LogGameInput, Log,
+		"HandleHapticsReady_Impl: setting up haptic audio for endpoint='%ls', locations=%d",
 		*AudioEndpointId, NumLocations);
 
 	HapticFactory->InitializeDevice(DeviceId, AudioEndpointId, HapticLocations);

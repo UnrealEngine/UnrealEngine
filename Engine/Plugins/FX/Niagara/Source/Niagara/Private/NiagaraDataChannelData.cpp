@@ -763,10 +763,10 @@ FNiagaraDataBufferRef FNiagaraDataChannelDataProxy::PrepareForWriteAccess(FRDGBu
 			if(!bWarnedAboutSameStageRW)
 			{
 				bWarnedAboutSameStageRW = true;
-				UE_LOG(LogNiagara, Warning, TEXT("Attempting to write to a Niagara Data Channel in the same stage in which it's being read. {%s}\n\
+				UE_LOGF(LogNiagara, Warning, "Attempting to write to a Niagara Data Channel in the same stage in which it's being read. {%ls}\n\
 				This is most often caused by an NDC reading the current frame data and the same NDC being written to in PostRenderOpaque.\n\
 				A possible fix is to read the previous frames data rather than the current frame.\n\
-				Another is to ensure writes to the NDC are done earlier. Things such as Depth/GBuffer reads can make the writing system tick late in the frame."), *DebugName);
+				Another is to ensure writes to the NDC are done earlier. Things such as Depth/GBuffer reads can make the writing system tick late in the frame.", *DebugName);
 			}
 #endif
 			return nullptr;
@@ -813,10 +813,10 @@ FNiagaraDataBufferRef FNiagaraDataChannelDataProxy::PrepareForReadAccess(FRDGBui
 				if (!bWarnedAboutSameStageRW)
 				{
 					bWarnedAboutSameStageRW = true;
-					UE_LOG(LogNiagara, Warning, TEXT("Attempting to read from a Niagara Data Channel in the same stage in which it's being written. {%s}\n\
+					UE_LOGF(LogNiagara, Warning, "Attempting to read from a Niagara Data Channel in the same stage in which it's being written. {%ls}\n\
 					This is most often caused by an NDC reading the current frame data and the same NDC being written to in PostRenderOpaque.\n\
 					A possible fix is to read the previous frame data rather than the current frame.\n\
-					Another is to ensure writes to the NDC are done earlier. Things such as Depth/GBuffer reads can make the writing system tick late in the frame."), *DebugName);
+					Another is to ensure writes to the NDC are done earlier. Things such as Depth/GBuffer reads can make the writing system tick late in the frame.", *DebugName);
 				}
 #endif
 				return nullptr;

@@ -302,8 +302,8 @@ namespace
 	{
 		if (GltfBuffer.IsEmpty())
 		{
-			UE_LOG(LogOpenXRRenderModelGltfToMesh, Warning,
-				TEXT("AppendGlbToDescriptions: empty buffer for '%s'"), *DebugName);
+			UE_LOGF(LogOpenXRRenderModelGltfToMesh, Warning,
+				"AppendGlbToDescriptions: empty buffer for '%ls'", *DebugName);
 			return false;
 		}
 
@@ -316,15 +316,15 @@ namespace
 			Asset);
 		if (!bParsed)
 		{
-			UE_LOG(LogOpenXRRenderModelGltfToMesh, Warning,
-				TEXT("AppendGlbToDescriptions: GLTFCore parse failed for '%s' (size=%d bytes)"),
+			UE_LOGF(LogOpenXRRenderModelGltfToMesh, Warning,
+				"AppendGlbToDescriptions: GLTFCore parse failed for '%ls' (size=%d bytes)",
 				*DebugName, GltfBuffer.Num());
 			return false;
 		}
 		if (Asset.Meshes.Num() == 0)
 		{
-			UE_LOG(LogOpenXRRenderModelGltfToMesh, Warning,
-				TEXT("AppendGlbToDescriptions: asset '%s' has no meshes"), *DebugName);
+			UE_LOGF(LogOpenXRRenderModelGltfToMesh, Warning,
+				"AppendGlbToDescriptions: asset '%ls' has no meshes", *DebugName);
 			return false;
 		}
 
@@ -359,8 +359,8 @@ namespace
 			Asset.GetRootNodes(Roots);
 			if (Roots.Num() == 0)
 			{
-				UE_LOG(LogOpenXRRenderModelGltfToMesh, Verbose,
-					TEXT("AppendGlbToDescriptions: '%s' has no scene tree; walking all nodes at identity."), *DebugName);
+				UE_LOGF(LogOpenXRRenderModelGltfToMesh, Verbose,
+					"AppendGlbToDescriptions: '%ls' has no scene tree; walking all nodes at identity.", *DebugName);
 				for (int32 i = 0; i < Asset.Nodes.Num(); ++i)
 				{
 					WalkNode(Ctx, Asset, i, Identity, DebugName, 0);
@@ -378,8 +378,8 @@ namespace
 		const int32 VertexCount = Desc.Vertices().Num();
 		if (VertexCount == 0)
 		{
-			UE_LOG(LogOpenXRRenderModelGltfToMesh, Warning,
-				TEXT("AppendGlbToDescriptions: '%s' produced zero vertices after scene walk"), *DebugName);
+			UE_LOGF(LogOpenXRRenderModelGltfToMesh, Warning,
+				"AppendGlbToDescriptions: '%ls' produced zero vertices after scene walk", *DebugName);
 			OutDescriptions.Pop(EAllowShrinking::No);
 			return false;
 		}
@@ -393,8 +393,8 @@ namespace
 	{
 		if (Descriptions.Num() == 0)
 		{
-			UE_LOG(LogOpenXRRenderModelGltfToMesh, Warning,
-				TEXT("BuildFromDescriptions: '%s' produced no usable mesh descriptions"), *DebugName);
+			UE_LOGF(LogOpenXRRenderModelGltfToMesh, Warning,
+				"BuildFromDescriptions: '%ls' produced no usable mesh descriptions", *DebugName);
 			return nullptr;
 		}
 
@@ -427,8 +427,8 @@ namespace
 
 		if (!Built->BuildFromMeshDescriptions(DescriptionPtrs, Params))
 		{
-			UE_LOG(LogOpenXRRenderModelGltfToMesh, Warning,
-				TEXT("BuildFromDescriptions: BuildFromMeshDescriptions failed for '%s'"), *DebugName);
+			UE_LOGF(LogOpenXRRenderModelGltfToMesh, Warning,
+				"BuildFromDescriptions: BuildFromMeshDescriptions failed for '%ls'", *DebugName);
 			return nullptr;
 		}
 
@@ -453,8 +453,8 @@ UStaticMesh* OpenXRRenderModel::BuildCompositeTransientStaticMesh(
 {
 	if (Inputs.IsEmpty())
 	{
-		UE_LOG(LogOpenXRRenderModelGltfToMesh, Warning,
-			TEXT("BuildCompositeTransientStaticMesh: '%s' got zero inputs"), *CompositeDebugName);
+		UE_LOGF(LogOpenXRRenderModelGltfToMesh, Warning,
+			"BuildCompositeTransientStaticMesh: '%ls' got zero inputs", *CompositeDebugName);
 		return nullptr;
 	}
 
@@ -480,8 +480,8 @@ UStaticMesh* OpenXRRenderModel::BuildCompositeTransientStaticMesh(
 
 	if (FailCount > 0)
 	{
-		UE_LOG(LogOpenXRRenderModelGltfToMesh, Warning,
-			TEXT("BuildCompositeTransientStaticMesh '%s': %d/%d inputs failed to parse."),
+		UE_LOGF(LogOpenXRRenderModelGltfToMesh, Warning,
+			"BuildCompositeTransientStaticMesh '%ls': %d/%d inputs failed to parse.",
 			*CompositeDebugName, FailCount, Inputs.Num());
 	}
 

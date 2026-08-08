@@ -1649,14 +1649,14 @@ static void LogGlobalBarrier(
 #define ENUM_STRING_AND_VALUE(EnumVal) \
 	*ConvertToString(EnumVal), static_cast<uint32>(EnumVal)
 
-	UE_LOG(LogD3D12RHI, Log,
-TEXT(R"(
+	UE_LOGF(LogD3D12RHI, Log,
+R"(
 D3D12 Global Barrier
-  |      SyncBefore: %s (0x%08x)
-  |       SyncAfter: %s (0x%08x)
-  |    AccessBefore: %s (0x%08x)
-  |     AccessAfter: %s (0x%08x)
-)"),
+  |      SyncBefore: %ls (0x%08x)
+  |       SyncAfter: %ls (0x%08x)
+  |    AccessBefore: %ls (0x%08x)
+  |     AccessAfter: %ls (0x%08x)
+)",
 	ENUM_STRING_AND_VALUE(SyncBefore),
 	ENUM_STRING_AND_VALUE(SyncAfter),
 	ENUM_STRING_AND_VALUE(AccessBefore),
@@ -1725,19 +1725,19 @@ static void LogTextureBarrier(
 #define ENUM_STRING_AND_VALUE(EnumVal) \
 	*ConvertToString(EnumVal), static_cast<uint32>(EnumVal)
 
-	UE_LOG(LogD3D12RHI, Log,
-TEXT(R"(
+	UE_LOGF(LogD3D12RHI, Log,
+R"(
 D3D12 Texture Barrier
-  |        Resource: %s (0x%p)
-  |      SyncBefore: %s (0x%08x)
-  |       SyncAfter: %s (0x%08x)
-  |    AccessBefore: %s (0x%08x)
-  |     AccessAfter: %s (0x%08x)
-  |    LayoutBefore: %s (0x%08x)
-  |     LayoutAfter: %s (0x%08x)
-  |     Subresource: %s
+  |        Resource: %ls (0x%p)
+  |      SyncBefore: %ls (0x%08x)
+  |       SyncAfter: %ls (0x%08x)
+  |    AccessBefore: %ls (0x%08x)
+  |     AccessAfter: %ls (0x%08x)
+  |    LayoutBefore: %ls (0x%08x)
+  |     LayoutAfter: %ls (0x%08x)
+  |     Subresource: %ls
   |         Discard: %u
-)"),
+)",
 	*ResourceName, GetID3D12ResourcePtr(pResource),
 	ENUM_STRING_AND_VALUE(SyncBefore),
 	ENUM_STRING_AND_VALUE(SyncAfter),
@@ -1768,15 +1768,15 @@ static void LogBufferBarrier(
 #define ENUM_STRING_AND_VALUE(EnumVal) \
 	*ConvertToString(EnumVal), static_cast<uint32>(EnumVal)
 
-	UE_LOG(LogD3D12RHI, Log,
-TEXT(R"(
+	UE_LOGF(LogD3D12RHI, Log,
+R"(
 D3D12 Buffer Barrier
-  |        Resource: %s (0x%p)
-  |      SyncBefore: %s (0x%08x)
-  |       SyncAfter: %s (0x%08x)
-  |    AccessBefore: %s (0x%08x)
-  |     AccessAfter: %s (0x%08x)
-)"),
+  |        Resource: %ls (0x%p)
+  |      SyncBefore: %ls (0x%08x)
+  |       SyncAfter: %ls (0x%08x)
+  |    AccessBefore: %ls (0x%08x)
+  |     AccessAfter: %ls (0x%08x)
+)",
 	*ResourceName, GetID3D12ResourcePtr(pResource),
 	ENUM_STRING_AND_VALUE(SyncBefore),
 	ENUM_STRING_AND_VALUE(SyncAfter),

@@ -960,7 +960,7 @@ void FWidgetBlueprintOperationUtils::FixupWidgetBlueprintReferences(UWidgetBluep
 					}
 					else
 					{
-						UE_LOG(LogUMGEditor, Warning, TEXT("Invalid Widget Blueprint Reference: Function '%s' on node '%s' has no compatible counterpart on class '%s': %s"),
+						UE_LOGF(LogUMGEditor, Warning, "Invalid Widget Blueprint Reference: Function '%ls' on node '%ls' has no compatible counterpart on class '%ls': %ls",
 							*CallNode->FunctionReference.GetMemberName().ToString(),
 							*CallNode->GetNodeTitle(ENodeTitleType::ListView).ToString(),
 							*NewWidgetClass->GetName(),
@@ -982,7 +982,7 @@ void FWidgetBlueprintOperationUtils::FixupWidgetBlueprintReferences(UWidgetBluep
 					}
 					else
 					{
-						UE_LOG(LogUMGEditor, Warning, TEXT("Invalid Widget Blueprint Reference: Delegate '%s' on node '%s' has no compatible counterpart on class '%s': %s"),
+						UE_LOGF(LogUMGEditor, Warning, "Invalid Widget Blueprint Reference: Delegate '%ls' on node '%ls' has no compatible counterpart on class '%ls': %ls",
 							*DelegateNode->DelegateReference.GetMemberName().ToString(),
 							*DelegateNode->GetNodeTitle(ENodeTitleType::ListView).ToString(),
 							*NewWidgetClass->GetName(),
@@ -1003,7 +1003,7 @@ void FWidgetBlueprintOperationUtils::FixupWidgetBlueprintReferences(UWidgetBluep
 					}
 					else
 					{
-						UE_LOG(LogUMGEditor, Warning, TEXT("Invalid Widget Blueprint Reference: Property '%s' on node '%s' has no compatible counterpart on class '%s': %s"),
+						UE_LOGF(LogUMGEditor, Warning, "Invalid Widget Blueprint Reference: Property '%ls' on node '%ls' has no compatible counterpart on class '%ls': %ls",
 							*VarNode->VariableReference.GetMemberName().ToString(),
 							*VarNode->GetNodeTitle(ENodeTitleType::ListView).ToString(),
 							*NewWidgetClass->GetName(),
@@ -1030,7 +1030,7 @@ void FWidgetBlueprintOperationUtils::FixupWidgetBlueprintReferences(UWidgetBluep
 						}
 						else
 						{
-							UE_LOG(LogUMGEditor, Warning, TEXT("Invalid Widget Blueprint Reference: Bound-event delegate '%s' on node '%s' has no compatible counterpart on class '%s': %s"),
+							UE_LOGF(LogUMGEditor, Warning, "Invalid Widget Blueprint Reference: Bound-event delegate '%ls' on node '%ls' has no compatible counterpart on class '%ls': %ls",
 								*EventNode->DelegatePropertyName.ToString(),
 								*EventNode->GetNodeTitle(ENodeTitleType::ListView).ToString(),
 								*NewWidgetClass->GetName(),
@@ -1053,7 +1053,7 @@ void FWidgetBlueprintOperationUtils::FixupWidgetBlueprintReferences(UWidgetBluep
 						}
 						else
 						{
-							UE_LOG(LogUMGEditor, Warning, TEXT("Invalid Widget Blueprint Reference: Function '%s' on node '%s' has no compatible counterpart on class '%s': %s"),
+							UE_LOGF(LogUMGEditor, Warning, "Invalid Widget Blueprint Reference: Function '%ls' on node '%ls' has no compatible counterpart on class '%ls': %ls",
 								*MemberCallNode->FunctionReference.GetMemberName().ToString(),
 								*MemberCallNode->GetNodeTitle(ENodeTitleType::ListView).ToString(),
 								*NewWidgetClass->GetName(),

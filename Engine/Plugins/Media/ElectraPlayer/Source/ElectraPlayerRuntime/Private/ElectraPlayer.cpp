@@ -2366,11 +2366,11 @@ void FElectraPlayer::LogStatistics()
 		AudioSegsPercentage += FString::Printf(TEXT("%d/%d: %d%%\n"), Idx++, It.Key, It.Value);
 	}
 
-	UE_LOG(LogElectraPlayer, Verbose, TEXT(
+	UE_LOGF(LogElectraPlayer, Verbose,
 		"[%u] Electra player statistics:\n"\
-		"OS: %s\n"\
-		"GPU Adapter: %s\n"
-		"URL: %s\n"\
+		"OS: %ls\n"\
+		"GPU Adapter: %ls\n"
+		"URL: %ls\n"\
 		"Time after main playlist loaded: %.3fs\n"\
 		"Time after stream playlists loaded: %.3fs\n"\
 		"Time for initial buffering: %.3fs\n"\
@@ -2400,20 +2400,20 @@ void FElectraPlayer::LogStatistics()
 		"Number of audio drastic downswitches: %d\n"\
 		"Bytes of video data streamed: %lld from %lld segments\n"\
 		"Bytes of audio data streamed: %lld from %lld segments\n"\
-		"Video quality percentage:\n%s"\
-		"Audio quality percentage:\n%s"\
+		"Video quality percentage:\n%ls"\
+		"Audio quality percentage:\n%ls"\
 		"Video frames dropped: %lld of %lld total, %u avg (%u max) per %u ms interval (drops in %.1f%% of all intervals)\n"\
-		"Currently active playlist URL: %s\n"\
+		"Currently active playlist URL: %ls\n"\
 		"Currently active resolution: %d * %d\n" \
-		"Current state: %s\n" \
+		"Current state: %ls\n" \
 		"404 errors: %u\n" \
 		"4xx errors: %u\n" \
 		"5xx errors: %u\n" \
 		"Timeouts: %u\n" \
 		"Connection failures: %u\n" \
 		"Other failures: %u\n" \
-		"Last issue: %s\n"
-	),
+		"Last issue: %ls\n"
+	,
 		PlayerUniqueID,
 		*FString::Printf(TEXT("%s"), *AnalyticsOSVersion),
 		*AnalyticsGPUType,

@@ -98,10 +98,10 @@ void UInterchangeChaosClothAssetFactory::CreatePayloadTasks(const FImportAssetOb
 	const IInterchangeGenericPayloadInterface* ChaosClothPayloadInterface = Cast<IInterchangeGenericPayloadInterface>(Arguments.Translator);
 	if (!ChaosClothPayloadInterface)
 	{
-		UE_LOG(
+		UE_LOGF(
 			LogInterchangeChaosClothAssetImport,
 			Error,
-			TEXT("Cannot import ChaosCloth asset. The translator does not implement IInterchangeGenericPayloadInterface.")
+			"Cannot import ChaosCloth asset. The translator does not implement IInterchangeGenericPayloadInterface."
 		);
 		return;
 	}
@@ -109,10 +109,10 @@ void UInterchangeChaosClothAssetFactory::CreatePayloadTasks(const FImportAssetOb
 	const IInterchangeMeshPayloadInterface* MeshTranslatorPayloadInterface = Cast<IInterchangeMeshPayloadInterface>(Arguments.Translator);
 	if (!MeshTranslatorPayloadInterface)
 	{
-		UE_LOG(
+		UE_LOGF(
 			LogInterchangeChaosClothAssetImport,
 			Error,
-			TEXT("Cannot import ChaosCloth asset. The translator does not implement IInterchangeMeshPayloadInterface.")
+			"Cannot import ChaosCloth asset. The translator does not implement IInterchangeMeshPayloadInterface."
 		);
 		return;
 	}

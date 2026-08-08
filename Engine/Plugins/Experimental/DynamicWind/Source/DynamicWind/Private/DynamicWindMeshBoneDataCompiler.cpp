@@ -688,8 +688,8 @@ bool FDynamicWindMeshBoneDataAsyncCacheTask::BuildData(const UE::FSharedString& 
 	FString Error;
 	if (!UE::DynamicWind::AnalyzeSkeletalMesh(OuterMesh, Settings, *Impl->TargetData, Impl->AssemblySnapshot.Get(), &Error))
 	{
-		UE_LOG(LogDynamicWindMeshBoneDataCompiler, Warning,
-		       TEXT("Failed to analyze %s: %s"), *OuterMesh->GetName(), *Error);
+		UE_LOGF(LogDynamicWindMeshBoneDataCompiler, Warning,
+		       "Failed to analyze %ls: %ls", *OuterMesh->GetName(), *Error);
 		Impl->TargetData->Reset();
 		return false;
 	}

@@ -81,7 +81,7 @@ void FOutputDeviceAnsiError::HandleError()
 	if (GLog)
 	{
 		// print to log and flush it
-		UE_LOG( LogHAL, Log, TEXT( "=== Critical error: ===" LINE_TERMINATOR_ANSI LINE_TERMINATOR_ANSI "%s" LINE_TERMINATOR_ANSI), GErrorExceptionDescription );
+		UE_LOGF( LogHAL, Log, "=== Critical error: ===" LINE_TERMINATOR_ANSI LINE_TERMINATOR_ANSI "%ls" LINE_TERMINATOR_ANSI, GErrorExceptionDescription );
 		UE_LOGF(LogHAL, Log, "%ls", GErrorHist);
 
 		GLog->Panic();

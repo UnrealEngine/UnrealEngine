@@ -2730,7 +2730,7 @@ namespace ObjectTools
 
 				if (SourceControlProvider.Execute(RevertOperation, SCCFilesToRevert) == ECommandResult::Failed)
 				{
-					UE_LOG(LogObjectTools, Warning, TEXT("SCC failed to revert the selected files before deletion."));
+					UE_LOGF(LogObjectTools, Warning, "SCC failed to revert the selected files before deletion.");
 				}
 			}
 

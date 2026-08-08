@@ -20,7 +20,7 @@ static managed_with_net_relevancy* SomeManagedObjectWithNetRelevancy_Server;
 
 void managed_with_net_relevancy::Crash()
 {
-    UE_LOG(LogTemp, Fatal, TEXT("managed_with_net_relevancy::Crash called - shouldn't get here"));
+    UE_LOGF(LogTemp, Fatal, "managed_with_net_relevancy::Crash called - shouldn't get here");
 }
 
 void managed_with_net_relevancy::SetNetRelevantForClient(bool bRelevant, int64 ClientID)

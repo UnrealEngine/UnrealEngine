@@ -52,8 +52,8 @@ void UModelessToolPaletteContextObject::AddTab(FName Key, UE::ModelessTools::FMo
 	{
 		if (EntryId.IsNone())
 		{
-			UE_LOG(LogModelessTools, Error,
-				TEXT("UModelessToolPaletteContextObject::AddTab('%s'): rejected -- one or more palette entries have an empty Id."),
+			UE_LOGF(LogModelessTools, Error,
+				"UModelessToolPaletteContextObject::AddTab('%ls'): rejected -- one or more palette entries have an empty Id.",
 				*Key.ToString());
 			return;
 		}
@@ -68,8 +68,8 @@ void UModelessToolPaletteContextObject::AddTab(FName Key, UE::ModelessTools::FMo
 			SeenWithinTab.Add(EntryId, &bAlreadyInSet);
 			if (bAlreadyInSet)
 			{
-				UE_LOG(LogModelessTools, Error,
-					TEXT("UModelessToolPaletteContextObject::AddTab('%s'): rejected -- duplicate Entry.Id '%s' within this tab."),
+				UE_LOGF(LogModelessTools, Error,
+					"UModelessToolPaletteContextObject::AddTab('%ls'): rejected -- duplicate Entry.Id '%ls' within this tab.",
 					*Key.ToString(), *EntryId.ToString());
 				return;
 			}
@@ -102,8 +102,8 @@ void UModelessToolPaletteContextObject::AddTab(FName Key, UE::ModelessTools::FMo
 		{
 			if (ExistingEntryIds.Contains(EntryId))
 			{
-				UE_LOG(LogModelessTools, Error,
-					TEXT("UModelessToolPaletteContextObject::AddTab('%s'): rejected -- Entry.Id '%s' collides with an entry already registered on this palette context."),
+				UE_LOGF(LogModelessTools, Error,
+					"UModelessToolPaletteContextObject::AddTab('%ls'): rejected -- Entry.Id '%ls' collides with an entry already registered on this palette context.",
 					*Key.ToString(), *EntryId.ToString());
 				return;
 			}

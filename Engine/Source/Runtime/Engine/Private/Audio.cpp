@@ -1931,7 +1931,7 @@ bool FWaveModInfo::ReadWaveInfo( const uint8* WaveData, int32 WaveDataSize, FStr
 	{
 		if ((uint8*)SampleDataEnd > (uint8*)WaveDataEnd)
 		{
-			UE_LOG(LogAudio, Warning, TEXT("Wave data chunk exceeds end of wave file by %" SIZE_T_FMT " bytes, truncating"), (SampleDataEnd - WaveDataEnd));
+			UE_LOGF(LogAudio, Warning, "Wave data chunk exceeds end of wave file by %" SIZE_T_FMT " bytes, truncating", (SampleDataEnd - WaveDataEnd));
 
 			// Fix it up by clamping data chunk.
 			SampleDataEnd = (uint8*)WaveDataEnd;
@@ -2011,7 +2011,7 @@ bool FWaveModInfo::ReadWaveInfo( const uint8* WaveData, int32 WaveDataSize, FStr
 
 		if (SafeNumCuePoints != CueChunk->NumCuePoints)
 		{
-			UE_LOG(LogAudio, Warning, TEXT("FWaveModInfo::ReadWaveInfo: WAV cue chunk NumCuePoints (%u) exceeds available data; clamping to %u. File may be malformed."),
+			UE_LOGF(LogAudio, Warning, "FWaveModInfo::ReadWaveInfo: WAV cue chunk NumCuePoints (%u) exceeds available data; clamping to %u. File may be malformed.",
 				CueChunk->NumCuePoints, SafeNumCuePoints);
 		}
 

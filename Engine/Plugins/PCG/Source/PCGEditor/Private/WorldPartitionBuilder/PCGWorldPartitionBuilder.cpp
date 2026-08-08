@@ -1441,12 +1441,12 @@ FPCGTaskId FPCGWorldPartitionBuilder::GenerateComponent(UPCGComponent* InCompone
 
 void FPCGWorldPartitionBuilder::WaitForAllAsyncEditorProcesses(UWorld* InWorld)
 {
-	UE_LOG(LogPCGWorldPartitionBuilder, Display, TEXT("Waiting for all async editor processes..."));
-	UE_LOG(LogPCGWorldPartitionBuilder, Display, TEXT("Waiting for level streaming to be done..."));
+	UE_LOGF(LogPCGWorldPartitionBuilder, Display, "Waiting for all async editor processes...");
+	UE_LOGF(LogPCGWorldPartitionBuilder, Display, "Waiting for level streaming to be done...");
 	InWorld->BlockTillLevelStreamingCompleted();
 	
 	// Quite a lot of activity can happen here..
-	UE_LOG(LogPCGWorldPartitionBuilder, Display, TEXT("Waiting for single engine tick post-streaming..."));
+	UE_LOGF(LogPCGWorldPartitionBuilder, Display, "Waiting for single engine tick post-streaming...");
 	FWorldPartitionHelpers::FakeEngineTick(InWorld);
 
 	// Make sure all actor changes are out of the way, as we are sensitive to these.
@@ -1454,7 +1454,7 @@ void FPCGWorldPartitionBuilder::WaitForAllAsyncEditorProcesses(UWorld* InWorld)
 	FDelegateHandle ActorAddedHandle = GEngine->OnLevelActorAdded().AddLambda([&bActorsStable](AActor* InActor) { bActorsStable = false; });
 	FDelegateHandle ActorDeletedHandle = GEngine->OnLevelActorDeleted().AddLambda([&bActorsStable](AActor* InActor) { bActorsStable = false; });
 
-	UE_LOG(LogPCGWorldPartitionBuilder, Display, TEXT("Waiting for actors to be stable..."));
+	UE_LOGF(LogPCGWorldPartitionBuilder, Display, "Waiting for actors to be stable...");
 	while (!bActorsStable)
 	{
 		bActorsStable = true;
@@ -1466,14 +1466,14 @@ void FPCGWorldPartitionBuilder::WaitForAllAsyncEditorProcesses(UWorld* InWorld)
 
 	// Finalize asset compilation before we potentially use them during generation. Example: static mesh collision depends on built SMs.
 	// Done before every generation to ensure everything up until now is compiled/built.
-	UE_LOG(LogPCGWorldPartitionBuilder, Display, TEXT("Waiting for asset compilation..."));
+	UE_LOGF(LogPCGWorldPartitionBuilder, Display, "Waiting for asset compilation...");
 	FAssetCompilingManager::Get().FinishAllCompilation();
 
 	// This may execute pending construction scripts.
-	UE_LOG(LogPCGWorldPartitionBuilder, Display, TEXT("Waiting for async tasks..."));
+	UE_LOGF(LogPCGWorldPartitionBuilder, Display, "Waiting for async tasks...");
 	FAssetCompilingManager::Get().ProcessAsyncTasks();
 
-	UE_LOG(LogPCGWorldPartitionBuilder, Display, TEXT("Done waiting for all async editor processes."));
+	UE_LOGF(LogPCGWorldPartitionBuilder, Display, "Done waiting for all async editor processes.");
 }
 
 void FPCGWorldPartitionBuilder::SetDisablePartitionActorCreationForWorld(UWorld* InWorld, bool bDisable)

@@ -10060,7 +10060,7 @@ bool UEngine::HandleObjCommand( const TCHAR* Cmd, FOutputDevice& Ar )
 			{
 				if (FRemoteObjectId(Subobject).IsAsset())
 				{
-					UE_LOG(LogEngine, Warning, TEXT("Subobject '%s' of MigratingAsset '%s' has an asset remote id"),
+					UE_LOGF(LogEngine, Warning, "Subobject '%ls' of MigratingAsset '%ls' has an asset remote id",
 						*FRemoteObjectId(Subobject).ToString(ERemoteIdToStringVerbosity::PathName),
 						*FRemoteObjectId(Object).ToString(ERemoteIdToStringVerbosity::PathName));
 					++NumWarnings;

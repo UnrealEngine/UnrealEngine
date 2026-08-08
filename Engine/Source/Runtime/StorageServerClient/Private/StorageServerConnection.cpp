@@ -1269,7 +1269,7 @@ TIoStatusOr<FIoBuffer> FStorageServerConnection::ReadChunkRequestProcessHttpResu
 	EStorageServerContentType MimeType = ResultTuple.ContentType;
 	if (!Result.IsOk())
 	{
-		UE_LOG(LogStorageServerConnection, Warning, TEXT("Failed read chunk from storage server. '%s'  Offset:%" UINT64_FMT "  Size:%" UINT64_FMT), *Result.Status().ToString(), Offset, Size);
+		UE_LOGF(LogStorageServerConnection, Warning, "Failed read chunk from storage server. '%ls'  Offset:%" UINT64_FMT "  Size:%" UINT64_FMT, *Result.Status().ToString(), Offset, Size);
 		return Result.Status();
 	}
 

@@ -741,7 +741,7 @@ void UMetaHumanCrowdEditorPipeline::BuildCollection(const FBuildCollectionParams
 
 				if (SlotArray.Num() >= CrowdBodyMerge::UnclaimedSlotIndex)
 				{
-					UE_LOG(LogMetaHumanCrowdEditor, Warning, TEXT("CrowdBodyMerge: Too many clothing slots (max %d). Extra slots will be ignored."), CrowdBodyMerge::UnclaimedSlotIndex - 1);
+					UE_LOGF(LogMetaHumanCrowdEditor, Warning, "CrowdBodyMerge: Too many clothing slots (max %d). Extra slots will be ignored.", CrowdBodyMerge::UnclaimedSlotIndex - 1);
 					break;
 				}
 			}

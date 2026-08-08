@@ -239,7 +239,7 @@ void FUdpSerializeMessageTask::DoTask(ENamedThreads::Type CurrentThread, const F
 		// Once serialized if the size of the message is bigger than the maximum allow mark it as invalid and log an error
 		else if (SerializedMessage->TotalSize() > ProtocolMaxMessageSize)
 		{
-			UE_LOG(LogUdpMessaging, Error, TEXT("Serialized Message total size '%" INT64_FMT "' is over the allowed maximum '%" INT64_FMT "', discarding..."), SerializedMessage->TotalSize(), ProtocolMaxMessageSize);
+			UE_LOGF(LogUdpMessaging, Error, "Serialized Message total size '%" INT64_FMT "' is over the allowed maximum '%" INT64_FMT "', discarding...", SerializedMessage->TotalSize(), ProtocolMaxMessageSize);
 			SerializedMessage->UpdateState(EUdpSerializedMessageState::Invalid);
 		}
 		else
@@ -256,7 +256,7 @@ void FUdpSerializeMessageTask::DoTask(ENamedThreads::Type CurrentThread, const F
 	TraceMetadata.SerializationEndTime = FUdpMessagingTime::Now();
 #endif
 
-	UE_LOG(LogUdpMessaging, Verbose, TEXT("Serialized %s from %s to %" INT64_FMT " bytes"), *MessageContext->GetMessageTypePathName().ToString(), *MessageContext->GetSender().ToString(), SerializedMessage->TotalSize());
+	UE_LOGF(LogUdpMessaging, Verbose, "Serialized %ls from %ls to %" INT64_FMT " bytes", *MessageContext->GetMessageTypePathName().ToString(), *MessageContext->GetSender().ToString(), SerializedMessage->TotalSize());
 
 	// signal task completion
 	TSharedPtr<FEvent, ESPMode::ThreadSafe> CompletionEvent = CompletionEventPtr.Pin();

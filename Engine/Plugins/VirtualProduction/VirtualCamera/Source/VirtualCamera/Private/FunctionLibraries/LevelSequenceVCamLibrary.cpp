@@ -171,7 +171,7 @@ int32 ULevelSequenceVCamLibrary::ClearVCamConstraintBakeTracks(ULevelSequence* S
 #if WITH_EDITOR
 	if (!Sequence)
 	{
-		UE_LOG(LogVirtualCamera, Warning, TEXT("ClearVCamConstraintBakeTracks: Sequence is null."));
+		UE_LOGF(LogVirtualCamera, Warning, "ClearVCamConstraintBakeTracks: Sequence is null.");
 		return 0;
 	}
 
@@ -243,12 +243,12 @@ int32 ULevelSequenceVCamLibrary::ClearVCamConstraintBakeTracks(ULevelSequence* S
 					const EMovieSceneTransformChannel DrivenMask = GetDrivenChannelMask(ParentConstraint);
 					TransformSection->SetMask(FMovieSceneTransformMask{ DrivenMask });
 					ClearUndrivenChannelKeys(TransformSection, DrivenMask);
-					UE_LOG(LogVirtualCamera, Verbose, TEXT("ClearVCamConstraintBakeTracks: Set mask 0x%X on '%s'"), (uint32)DrivenMask, *BindingName);
+					UE_LOGF(LogVirtualCamera, Verbose, "ClearVCamConstraintBakeTracks: Set mask 0x%X on '%ls'", (uint32)DrivenMask, *BindingName);
 				}
 				else
 				{
 					TransformSection->SetMask(FMovieSceneTransformMask{ EMovieSceneTransformChannel::None });
-					UE_LOG(LogVirtualCamera, Verbose, TEXT("ClearVCamConstraintBakeTracks: Set mask None on '%s'"), *BindingName);
+					UE_LOGF(LogVirtualCamera, Verbose, "ClearVCamConstraintBakeTracks: Set mask None on '%ls'", *BindingName);
 				}
 
 				++SectionsCleared;
@@ -258,7 +258,7 @@ int32 ULevelSequenceVCamLibrary::ClearVCamConstraintBakeTracks(ULevelSequence* S
 
 	if (SectionsCleared == 0)
 	{
-		UE_LOG(LogVirtualCamera, Warning, TEXT("ClearVCamConstraintBakeTracks: No baked transform sections found."));
+		UE_LOGF(LogVirtualCamera, Warning, "ClearVCamConstraintBakeTracks: No baked transform sections found.");
 	}
 
 	return SectionsCleared;

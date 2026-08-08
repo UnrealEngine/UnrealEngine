@@ -43,7 +43,7 @@ TUniquePtr<UE::RivermaxCore::IRivermaxInputStream> FRivermaxCoreModule::CreateIn
 		return MakeUnique<FRivermaxInputAncStream>();
 	case UE::RivermaxCore::ERivermaxStreamType::ST2110_30:
 	default:
-		UE_LOG(LogRivermax, Warning, TEXT("CreateInputStream: Stream type %d is not supported."), (int32)StreamType);
+		UE_LOGF(LogRivermax, Warning, "CreateInputStream: Stream type %d is not supported.", (int32)StreamType);
 		return nullptr;
 	}
 }

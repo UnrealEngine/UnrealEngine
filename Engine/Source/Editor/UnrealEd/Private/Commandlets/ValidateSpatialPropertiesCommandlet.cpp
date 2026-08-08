@@ -537,7 +537,7 @@ int32 UValidateSpatialPropertiesCommandlet::Main(const FString& Params)
 
 				if (bVerbose)
 				{
-					UE_LOG(LogValidateSpatialProperties, Verbose, TEXT("  [ENUM] %s::%s (%s)"),
+					UE_LOGF(LogValidateSpatialProperties, Verbose, "  [ENUM] %ls::%ls (%ls)",
 						*DeclaringStructName, *PropName, *Entry.ModuleName);
 				}
 			}
@@ -546,7 +546,7 @@ int32 UValidateSpatialPropertiesCommandlet::Main(const FString& Params)
 		DurationTimer.Stop();
 	}
 
-	UE_LOG(LogValidateSpatialProperties, Display, TEXT("Pass 1: %d FVector properties enumerated in %.2fs"),
+	UE_LOGF(LogValidateSpatialProperties, Display, "Pass 1: %d FVector properties enumerated in %.2fs",
 		AllFVector.Num(), Duration);
 
 	TArray<FPropertyDiagnostic> Flagged;
@@ -557,7 +557,7 @@ int32 UValidateSpatialPropertiesCommandlet::Main(const FString& Params)
 		{
 			if (bVerbose)
 			{
-				UE_LOG(LogValidateSpatialProperties, Verbose, TEXT("  [SKIP] %s::%s - already has Spatial"), *Entry.ClassName, *Entry.PropertyName);
+				UE_LOGF(LogValidateSpatialProperties, Verbose, "  [SKIP] %ls::%ls - already has Spatial", *Entry.ClassName, *Entry.PropertyName);
 			}
 			continue;
 		}
@@ -566,7 +566,7 @@ int32 UValidateSpatialPropertiesCommandlet::Main(const FString& Params)
 		{
 			if (bVerbose)
 			{
-				UE_LOG(LogValidateSpatialProperties, Verbose, TEXT("  [SKIP] %s::%s - matches exclude keyword"), *Entry.ClassName, *Entry.PropertyName);
+				UE_LOGF(LogValidateSpatialProperties, Verbose, "  [SKIP] %ls::%ls - matches exclude keyword", *Entry.ClassName, *Entry.PropertyName);
 			}
 			continue;
 		}
@@ -620,7 +620,7 @@ int32 UValidateSpatialPropertiesCommandlet::Main(const FString& Params)
 			}
 		}
 
-		UE_LOG(LogValidateSpatialProperties, Display, TEXT("Source locations resolved for %d properties (%d files loaded)"),
+		UE_LOGF(LogValidateSpatialProperties, Display, "Source locations resolved for %d properties (%d files loaded)",
 			AllFVector.Num(), Resolver.GetFilesLoadedCount());
 	}
 
@@ -634,11 +634,11 @@ int32 UValidateSpatialPropertiesCommandlet::Main(const FString& Params)
 	WriteCsv(CsvPath, AllFVector, Flagged);
 	WriteHtml(HtmlPath, AllFVector, Flagged, Duration);
 
-	UE_LOG(LogValidateSpatialProperties, Display,
-		TEXT("ValidateSpatialProperties: Scanned %d FVector (%d flagged). Duration: %.2fs"),
+	UE_LOGF(LogValidateSpatialProperties, Display,
+		"ValidateSpatialProperties: Scanned %d FVector (%d flagged). Duration: %.2fs",
 		AllFVector.Num(), Flagged.Num(), Duration);
-	UE_LOG(LogValidateSpatialProperties, Display, TEXT("  CSV:  %s"), *CsvPath);
-	UE_LOG(LogValidateSpatialProperties, Display, TEXT("  HTML: %s"), *HtmlPath);
+	UE_LOGF(LogValidateSpatialProperties, Display, "  CSV:  %ls", *CsvPath);
+	UE_LOGF(LogValidateSpatialProperties, Display, "  HTML: %ls", *HtmlPath);
 
 	return 0;
 }

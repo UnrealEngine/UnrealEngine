@@ -274,7 +274,7 @@ void FBitReader::SetOverflowed(int64 LengthBits)
 
 	if (GLogFatalOnOverflow)
 	{
-		UE_LOG(LogNetSerialization, Fatal, TEXT("FBitReader::SetOverflowed() called! (ReadLen: %" INT64_X_FMT ", Remaining: %" INT64_X_FMT ", Max: %" INT64_X_FMT ")"),
+		UE_LOGF(LogNetSerialization, Fatal, "FBitReader::SetOverflowed() called! (ReadLen: %" INT64_X_FMT ", Remaining: %" INT64_X_FMT ", Max: %" INT64_X_FMT ")",
 				LengthBits, (Num - Pos), Num);
 	}
 	else if (GEnsureOnOverflow)
@@ -284,7 +284,7 @@ void FBitReader::SetOverflowed(int64 LengthBits)
 	}
 	else
 	{
-		UE_LOG(LogNetSerialization, Error, TEXT("FBitReader::SetOverflowed() called! (ReadLen: %" INT64_X_FMT ", Remaining: %" INT64_X_FMT ", Max: %" INT64_X_FMT ")"),
+		UE_LOGF(LogNetSerialization, Error, "FBitReader::SetOverflowed() called! (ReadLen: %" INT64_X_FMT ", Remaining: %" INT64_X_FMT ", Max: %" INT64_X_FMT ")",
 				LengthBits, (Num - Pos), Num);
 	}
 

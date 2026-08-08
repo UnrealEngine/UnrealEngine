@@ -34,13 +34,13 @@ void FIOSPlatformMemory::OnOutOfMemory(uint64 Size, uint32 Alignment)
 			LLM_IF_ENABLED(FLowLevelMemTracker::Get().OnLowLevelFree(ELLMTracker::Default, BackupOOMMemoryPool));
 		}
     
-		UE_LOG(LogMemory, Warning, TEXT("MemoryStats:")\
-			   TEXT("\n\tAvailablePhysical %llu")\
-			   TEXT("\n\t AvailableVirtual %llu")\
-			   TEXT("\n\t     UsedPhysical %llu")\
-			   TEXT("\n\t PeakUsedPhysical %llu")\
-			   TEXT("\n\t      UsedVirtual %llu")\
-			   TEXT("\n\t  PeakUsedVirtual %llu"),
+		UE_LOGF(LogMemory, Warning, "MemoryStats:"\
+			   "\n\tAvailablePhysical %llu"\
+			   "\n\t AvailableVirtual %llu"\
+			   "\n\t     UsedPhysical %llu"\
+			   "\n\t PeakUsedPhysical %llu"\
+			   "\n\t      UsedVirtual %llu"\
+			   "\n\t  PeakUsedVirtual %llu",
 			   (uint64)PlatformMemoryStats.AvailablePhysical,
 			   (uint64)PlatformMemoryStats.AvailableVirtual,
 			   (uint64)PlatformMemoryStats.UsedPhysical,

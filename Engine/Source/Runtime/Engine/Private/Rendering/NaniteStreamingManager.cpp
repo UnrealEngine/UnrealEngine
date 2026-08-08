@@ -600,8 +600,8 @@ void FStreamingManager::UpdatePageConfiguration()
 	{
 		if(NumInitialRootPages != PrevNumInitialRootPages || MaxStreamingPages != OldMaxStreamingPages)
 		{
-			UE_LOG(LogNaniteStreaming, Log, TEXT("r.Nanite.Streaming.NumInitialRootPages clamped from %d to %d.\n"
-				"Graphics hardware max buffer size: %dMB, Streaming pool size: %dMB, Max root pool size: %" UINT64_FMT "MB (%d pages)."),
+			UE_LOGF(LogNaniteStreaming, Log, "r.Nanite.Streaming.NumInitialRootPages clamped from %d to %d.\n"
+				"Graphics hardware max buffer size: %dMB, Streaming pool size: %dMB, Max root pool size: %" UINT64_FMT "MB (%d pages).",
 				NumInitialRootPages, MaxRootPages,
 				MaxPoolSizeInMB, StreamingPoolSizeInMB, MaxRootPoolSizeInMB, MaxRootPages);
 		}

@@ -464,9 +464,9 @@ namespace Metasound
 
 			check(*OutIndex != INDEX_NONE);
 #if WITH_METASOUND_DEBUG_ENVIRONMENT
-			UE_LOG(LogMetaSound, VeryVerbose, TEXT("Array Random Get Execute Next: \
-				Index chosen: %u, Graph: '%s', NumRepeats: %d, Array Size: %u, Seed: %d, Type: %s\
-				 Node Id: %s, Shared State Enabled: %u, Shared State Behavior: %s, Shared State Id: %s"), \
+			UE_LOGF(LogMetaSound, VeryVerbose, "Array Random Get Execute Next: \
+				Index chosen: %u, Graph: '%ls', NumRepeats: %d, Array Size: %u, Seed: %d, Type: %ls\
+				 Node Id: %ls, Shared State Enabled: %u, Shared State Behavior: %ls, Shared State Id: %ls", \
 				*OutIndex, *GraphName, *NoRepeatOrder, InputArrayRef.Num(), *SeedValue, *Metasound::GetMetasoundDataTypeString<ElementType>(), \
 				*NodeId.ToString(), *bEnableSharedState, *DebugSharedStateBehaviorString, *SharedStateId.ToString());
 #endif // WITH_METASOUND_DEBUG_ENVIRONMENT

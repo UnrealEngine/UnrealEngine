@@ -146,7 +146,7 @@ UObject* UDataflowEditorBlueprintLibrary::CreateDataflowDerivedAsset(UObject* So
 {
 	if (!SourceAsset)
 	{
-		UE_LOG(LogDataflowEditor, Error, TEXT("CreateDataflowDerivedAsset: SourceAsset is null."));
+		UE_LOGF(LogDataflowEditor, Error, "CreateDataflowDerivedAsset: SourceAsset is null.");
 		return nullptr;
 	}
 
@@ -155,7 +155,7 @@ UObject* UDataflowEditorBlueprintLibrary::CreateDataflowDerivedAsset(UObject* So
 	FText ValidationError;
 	if (!FPackageName::IsValidLongPackageName(NewPackageName, /*bIncludeReadOnlyRoots*/ false, &ValidationError))
 	{
-		UE_LOG(LogDataflowEditor, Error, TEXT("CreateDataflowDerivedAsset: '%s' is not a valid destination package path: %s"),
+		UE_LOGF(LogDataflowEditor, Error, "CreateDataflowDerivedAsset: '%ls' is not a valid destination package path: %ls",
 			*DestinationPackagePath, *ValidationError.ToString());
 		return nullptr;
 	}
@@ -163,14 +163,14 @@ UObject* UDataflowEditorBlueprintLibrary::CreateDataflowDerivedAsset(UObject* So
 	// Refuse to clobber an existing asset (matches the interactive Save-As dialog's Disallow policy).
 	if (FindPackage(nullptr, *NewPackageName) || FPackageName::DoesPackageExist(NewPackageName))
 	{
-		UE_LOG(LogDataflowEditor, Error, TEXT("CreateDataflowDerivedAsset: package '%s' already exists."), *NewPackageName);
+		UE_LOGF(LogDataflowEditor, Error, "CreateDataflowDerivedAsset: package '%ls' already exists.", *NewPackageName);
 		return nullptr;
 	}
 
 	UPackage* const NewPackage = CreatePackage(*NewPackageName);
 	if (!NewPackage)
 	{
-		UE_LOG(LogDataflowEditor, Error, TEXT("CreateDataflowDerivedAsset: failed to create package '%s'."), *NewPackageName);
+		UE_LOGF(LogDataflowEditor, Error, "CreateDataflowDerivedAsset: failed to create package '%ls'.", *NewPackageName);
 		return nullptr;
 	}
 
@@ -178,7 +178,7 @@ UObject* UDataflowEditorBlueprintLibrary::CreateDataflowDerivedAsset(UObject* So
 	UObject* const NewAsset = UE::DataflowAssetDefinitionHelpers::CreateDerivedAsset(SourceAsset, NewPackage, NewAssetName);
 	if (!NewAsset)
 	{
-		UE_LOG(LogDataflowEditor, Error, TEXT("CreateDataflowDerivedAsset: %s is not the reference asset of its attached Dataflow, or duplication failed."),
+		UE_LOGF(LogDataflowEditor, Error, "CreateDataflowDerivedAsset: %ls is not the reference asset of its attached Dataflow, or duplication failed.",
 			*SourceAsset->GetPathName());
 	}
 	return NewAsset;
@@ -188,13 +188,13 @@ bool UDataflowEditorBlueprintLibrary::SetAsDataflowReferenceAsset(UObject* Asset
 {
 	if (!Asset)
 	{
-		UE_LOG(LogDataflowEditor, Error, TEXT("SetAsDataflowReferenceAsset: Asset is null."));
+		UE_LOGF(LogDataflowEditor, Error, "SetAsDataflowReferenceAsset: Asset is null.");
 		return false;
 	}
 
 	if (!UE::DataflowAssetDefinitionHelpers::SetAsDataflowReferenceAsset(Asset))
 	{
-		UE_LOG(LogDataflowEditor, Error, TEXT("SetAsDataflowReferenceAsset: %s has no Dataflow assigned."), *Asset->GetPathName());
+		UE_LOGF(LogDataflowEditor, Error, "SetAsDataflowReferenceAsset: %ls has no Dataflow assigned.", *Asset->GetPathName());
 		return false;
 	}
 	return true;

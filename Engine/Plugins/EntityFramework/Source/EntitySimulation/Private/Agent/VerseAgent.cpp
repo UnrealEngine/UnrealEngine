@@ -123,7 +123,7 @@ void agent::RemoveFromParent()
 		}
 		else
 		{
-			UE_LOG(LogAgent, Warning, TEXT("agent subclasses cannot be removed from their parent from user verse code."));
+			UE_LOGF(LogAgent, Warning, "agent subclasses cannot be removed from their parent from user verse code.");
 		}
 
 		return;
@@ -137,7 +137,7 @@ void agent::AddEntities(TArray<TNonNullPtr<entity>> const& NewChildEntities)
 	// Allow the operation through on clients so replication can rebuild the graph.
 	if (bAgentIsRestrictedEntity && GetWorld() && !GetWorld()->IsNetMode(NM_Client))
 	{
-		UE_LOG(LogAgent, Warning, TEXT("agent subclasses cannot add entities to itself from user verse code."));
+		UE_LOGF(LogAgent, Warning, "agent subclasses cannot add entities to itself from user verse code.");
 		return;
 	}
 
@@ -149,7 +149,7 @@ void agent::AddComponents(TArray<TNonNullPtr<component>> const& NewComponents)
 	// Allow the operation through on clients so replication can rebuild the graph.
 	if (bAgentIsRestrictedEntity && GetWorld() && !GetWorld()->IsNetMode(NM_Client))
 	{
-		UE_LOG(LogAgent, Warning, TEXT("Cannot add components to an agent from user verse code."));
+		UE_LOGF(LogAgent, Warning, "Cannot add components to an agent from user verse code.");
 		return;
 	}
 
@@ -161,7 +161,7 @@ void agent::RemoveComponents(TArray<TNonNullPtr<component>> const& ComponentsToR
 	// Allow the operation through on clients so replication can rebuild the graph.
 	if (bAgentIsRestrictedEntity && GetWorld() && !GetWorld()->IsNetMode(NM_Client))
 	{
-		UE_LOG(LogAgent, Warning, TEXT("Cannot remove components from an agent from user verse code."));
+		UE_LOGF(LogAgent, Warning, "Cannot remove components from an agent from user verse code.");
 		return;
 	}
 

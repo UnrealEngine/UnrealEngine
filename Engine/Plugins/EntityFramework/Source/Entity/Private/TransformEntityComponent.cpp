@@ -605,7 +605,7 @@ void transform_component::ReevaluateOriginAndUpdateTransform(EOriginChangedTrans
 
 	if (!IsInitialized())
 	{
-		UE_LOG(LogEntity, Verbose, TEXT("Component is not initialized. Skipping Reevaluate Origin and Update Transform, as it sets some important properties that should only be on initialized entities. .  %s(0x%p)"), *GetName(), this);
+		UE_LOGF(LogEntity, Verbose, "Component is not initialized. Skipping Reevaluate Origin and Update Transform, as it sets some important properties that should only be on initialized entities. .  %ls(0x%p)", *GetName(), this);
 		return;
 	}
 

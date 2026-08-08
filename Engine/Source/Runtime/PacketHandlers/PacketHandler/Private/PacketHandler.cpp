@@ -802,7 +802,7 @@ const ProcessedPacket PacketHandler::Outgoing_Internal(uint8* Packet, int32 Coun
 					{
 						OutgoingPacket.SetError();
 
-						UE_LOG(PacketHandlerLog, Error, TEXT("Packet exceeded HandlerComponents 'MaxOutgoingBits' value: %" INT64_FMT " vs %i"),
+						UE_LOGF(PacketHandlerLog, Error, "Packet exceeded HandlerComponents 'MaxOutgoingBits' value: %" INT64_FMT " vs %i",
 								OutgoingPacket.GetNumBits(), CurComponent.MaxOutgoingBits);
 
 						break;
@@ -1006,7 +1006,7 @@ void PacketHandler::SendHandlerPacket(HandlerComponent* InComponent, FBitWriter&
 				{
 					Writer.SetError();
 
-					UE_LOG(PacketHandlerLog, Error, TEXT("Handler packet exceeded HandlerComponents 'MaxOutgoingBits' value: %" INT64_FMT " vs %i"),
+					UE_LOGF(PacketHandlerLog, Error, "Handler packet exceeded HandlerComponents 'MaxOutgoingBits' value: %" INT64_FMT " vs %i",
 							Writer.GetNumBits(), CurComponent.MaxOutgoingBits);
 
 					break;

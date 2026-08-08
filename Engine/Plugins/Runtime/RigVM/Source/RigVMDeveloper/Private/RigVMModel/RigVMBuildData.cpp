@@ -568,7 +568,7 @@ void URigVMBuildData::RegisterPublicFunction(const FRigVMGraphFunctionIdentifier
 		const FString IncomingOwner = InFunction.GetDeterministicGuidSourceString();
 		if (!ExistingOwner.IsEmpty() && ExistingOwner != IncomingOwner)
 		{
-			UE_LOG(LogRigVMDeveloper, Display, TEXT("RegisterPublicFunction: kept existing entry '%s', refused '%s' (same Guid, different source)."), *ExistingOwner, *IncomingOwner);
+			UE_LOGF(LogRigVMDeveloper, Display, "RegisterPublicFunction: kept existing entry '%ls', refused '%ls' (same Guid, different source).", *ExistingOwner, *IncomingOwner);
 			return;
 		}
 	}

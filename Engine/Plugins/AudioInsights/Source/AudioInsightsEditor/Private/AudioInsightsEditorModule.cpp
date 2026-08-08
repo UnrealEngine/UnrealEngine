@@ -87,7 +87,7 @@ namespace UE::Audio::Insights
 		}
 		else
 		{
-			UE_LOG(LogAudioInsightsEditor, Warning, TEXT("AudioInsights plugin not found, plugin template for new dashboards will not be registered."));
+			UE_LOGF(LogAudioInsightsEditor, Warning, "AudioInsights plugin not found, plugin template for new dashboards will not be registered.");
 		}
 	}
 

@@ -288,7 +288,7 @@ namespace BuildPatchServices
 			// Save header for successfully queued chunks even if the last chunk failed.
 			if (bHeaderDirty)
 			{
-				UE_LOG(LogChunkDatabaseWriter, Log, TEXT("Saving header: bSuccess=%d bShouldCancel=%d bHeaderDirty=%d"), bSuccess, (bool)bShouldCancel, bHeaderDirty);
+				UE_LOGF(LogChunkDatabaseWriter, Log, "Saving header: bSuccess=%d bShouldCancel=%d bHeaderDirty=%d", bSuccess, (bool)bShouldCancel, bHeaderDirty);
 				SendHeaderMessage();
 			}
 
@@ -371,7 +371,7 @@ namespace BuildPatchServices
 					const bool bIsHeaderWrite = DataMessage->DataInfo == 0;
 					if (bIsHeaderWrite && bProcessingComplete)
 					{
-						UE_LOG(LogChunkDatabaseWriter, Log , TEXT("Header update written to %s, error=%d"), *CurrentFile->GetArchiveName(), CurrentFile->IsError());
+						UE_LOGF(LogChunkDatabaseWriter, Log , "Header update written to %ls, error=%d", *CurrentFile->GetArchiveName(), CurrentFile->IsError());
 					}
 					ProcessedNumChunksFloat += 1.0f;
 					HandleProgress(ProcessedNumChunksFloat / TotalNumChunksFloat);

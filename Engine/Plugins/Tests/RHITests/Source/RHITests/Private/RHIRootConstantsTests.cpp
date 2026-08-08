@@ -93,8 +93,8 @@ static bool ReadbackAndVerifyRootConstants(
 	bool bResult = true;
 	if (*OutputData != ExpectedValue)
 	{
-		UE_LOG(LogRHIUnitTestCommandlet, Error,
-			TEXT("Test failed. \"%s\"\n\nExpected: (%u, %u, %u, %u); Actual: (%u, %u, %u, %u)"),
+		UE_LOGF(LogRHIUnitTestCommandlet, Error,
+			"Test failed. \"%ls\"\n\nExpected: (%u, %u, %u, %u); Actual: (%u, %u, %u, %u)",
 			TestName,
 			ExpectedValue.X, ExpectedValue.Y, ExpectedValue.Z, ExpectedValue.W,
 			OutputData->X, OutputData->Y, OutputData->Z, OutputData->W);
@@ -105,7 +105,7 @@ static bool ReadbackAndVerifyRootConstants(
 
 	if (bResult)
 	{
-		UE_LOG(LogRHIUnitTestCommandlet, Display, TEXT("Test passed. \"%s\""), TestName);
+		UE_LOGF(LogRHIUnitTestCommandlet, Display, "Test passed. \"%ls\"", TestName);
 	}
 
 	return bResult;

@@ -90,16 +90,16 @@ namespace Metasound
 
 		void LogUnboundVariantFallback(const FNodeClassMetadata& InMetadata, FName InFallbackType)
 		{
-			UE_LOG(LogMetaSound, Verbose,
-				TEXT("TVariantNodeFacade for '%s': no variant data type bound on the instance interface; falling back to first-declared type '%s'."),
+			UE_LOGF(LogMetaSound, Verbose,
+				"TVariantNodeFacade for '%ls': no variant data type bound on the instance interface; falling back to first-declared type '%ls'.",
 				*InMetadata.ClassName.ToString(),
 				*InFallbackType.ToString());
 		}
 
 		void LogVariantTypeNotInList(const FNodeClassMetadata& InMetadata, FName InChosenType)
 		{
-			UE_LOG(LogMetaSound, Warning,
-				TEXT("TVariantNodeFacade for '%s': bound variant data type '%s' is not in the facade's declared variant list; returning null operator."),
+			UE_LOGF(LogMetaSound, Warning,
+				"TVariantNodeFacade for '%ls': bound variant data type '%ls' is not in the facade's declared variant list; returning null operator.",
 				*InMetadata.ClassName.ToString(),
 				*InChosenType.ToString());
 		}

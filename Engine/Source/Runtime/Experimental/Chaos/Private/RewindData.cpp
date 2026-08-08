@@ -2154,7 +2154,7 @@ void FRewindData::AccumulateErrorIfNecessary(FGeometryParticleHandle& Obj, const
 		if (IsFrameWithinRewindHistory(Info->TeleportLocalFrame))
 		{
 #if !UE_BUILD_SHIPPING
-			UE_LOG(LogChaos, Verbose, TEXT("[TeleportSeq] AccumulateErrorIfNecessary: skipping + flushing render-interp error, TeleportLocalFrame=%d CurFrame=%d FramesSaved=%d"),
+			UE_LOGF(LogChaos, Verbose, "[TeleportSeq] AccumulateErrorIfNecessary: skipping + flushing render-interp error, TeleportLocalFrame=%d CurFrame=%d FramesSaved=%d",
 				Info->TeleportLocalFrame, CurFrame, FramesSaved);
 #endif
 

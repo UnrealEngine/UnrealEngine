@@ -36,7 +36,7 @@ FLiveLinkXRSource::FLiveLinkXRSource(const FLiveLinkXRConnectionSettings& InConn
 
 	if (GEngine->XRSystem->GetSystemName() != FName(TEXT("OpenXR")))
 	{
-		UE_LOG(LogLiveLinkXR, Error, TEXT("LiveLinkXRSource: Couldn't find a compatible XR System - LiveLinkXR is only compatible with OpenXR"));
+		UE_LOGF(LogLiveLinkXR, Error, "LiveLinkXRSource: Couldn't find a compatible XR System - LiveLinkXR is only compatible with OpenXR");
 		return;
 	}
 

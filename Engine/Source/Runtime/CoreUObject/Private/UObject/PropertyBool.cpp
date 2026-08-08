@@ -265,11 +265,11 @@ void LoadFromType(FBoolProperty* Property, const FPropertyTag& Tag, FStructuredA
 		{
 			if constexpr (std::is_unsigned_v<T>)
 			{
-				UE_LOG(LogClass, Log, TEXT("Loading %s property (%s) that is now a bool - value '%" UINT64_FMT "', expecting 0 or 1. Value set to true."), *Tag.Type.ToString(), *Property->GetPathName(), (uint64)IntValue);
+				UE_LOGF(LogClass, Log, "Loading %ls property (%ls) that is now a bool - value '%" UINT64_FMT "', expecting 0 or 1. Value set to true.", *Tag.Type.ToString(), *Property->GetPathName(), (uint64)IntValue);
 			}
 			else
 			{
-				UE_LOG(LogClass, Log, TEXT("Loading %s property (%s) that is now a bool - value '%" INT64_FMT "', expecting 0 or 1. Value set to true."), *Tag.Type.ToString(), *Property->GetPathName(), (int64)IntValue);
+				UE_LOGF(LogClass, Log, "Loading %ls property (%ls) that is now a bool - value '%" INT64_FMT "', expecting 0 or 1. Value set to true.", *Tag.Type.ToString(), *Property->GetPathName(), (int64)IntValue);
 			}
 		}
 #endif

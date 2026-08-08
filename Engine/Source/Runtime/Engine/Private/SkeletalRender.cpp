@@ -395,9 +395,9 @@ void UpdateRefToLocalMatricesInner(
 {
 	if (!InSkeletalMeshRenderData->LODRenderData.IsValidIndex(LODIndex))
 	{
-		UE_LOG(LogSkeletalMesh, Error,
-			TEXT("Mesh %s : Invalid LODIndex [count %d, index %d], streaming[Ready(%d), F(%d), P(%d)], \
-			ExtraRequiredBoneIndices is (%d), and total number is (%d)"), *GetNameSafe(SkinnedAsset),
+		UE_LOGF(LogSkeletalMesh, Error,
+			"Mesh %ls : Invalid LODIndex [count %d, index %d], streaming[Ready(%d), F(%d), P(%d)], \
+			ExtraRequiredBoneIndices is (%d), and total number is (%d)", *GetNameSafe(SkinnedAsset),
 			InSkeletalMeshRenderData->LODRenderData.Num(), LODIndex, InSkeletalMeshRenderData->bReadyForStreaming,
 			InSkeletalMeshRenderData->CurrentFirstLODIdx, InSkeletalMeshRenderData->PendingFirstLODIdx,
 			(ExtraRequiredBoneIndices) ? 1 : 0, (ExtraRequiredBoneIndices) ? ExtraRequiredBoneIndices->Num() : 0);

@@ -593,8 +593,8 @@ FRigVMCodeConverter::FRigVMCodeConverter(IRigVMEditorAssetInterface* InEditorAss
 						if (!IsExtracted[InnerIndex])
 						{
 							IsExtracted[CallableIndex] = false;
-							UE_LOG(LogRigVMDeveloper, Warning,
-								TEXT("Callable '%s' cannot be extracted: inner callable '%s' (index %d) is not extracted."),
+							UE_LOGF(LogRigVMDeveloper, Warning,
+								"Callable '%ls' cannot be extracted: inner callable '%ls' (index %d) is not extracted.",
 								*UniqueShortNames[CallableIndex],
 								*UniqueShortNames[InnerIndex],
 								InnerIndex);

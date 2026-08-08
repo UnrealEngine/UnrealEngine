@@ -79,11 +79,11 @@ XrResult FOpenXRRenderModelLoader::ResolveAndLoadGltfsForDevice(
 		// Session-not-running is the expected path during shutdown/teardown; demote to Verbose.
 		if (R == XR_ERROR_SESSION_NOT_RUNNING)
 		{
-			UE_LOG(LogOpenXRRenderModelLoader, Verbose, TEXT("xrEnumerateInteractionRenderModelIdsEXT(size) failed: %d"), int32(R));
+			UE_LOGF(LogOpenXRRenderModelLoader, Verbose, "xrEnumerateInteractionRenderModelIdsEXT(size) failed: %d", int32(R));
 		}
 		else
 		{
-			UE_LOG(LogOpenXRRenderModelLoader, Warning, TEXT("xrEnumerateInteractionRenderModelIdsEXT(size) failed: %d"), int32(R));
+			UE_LOGF(LogOpenXRRenderModelLoader, Warning, "xrEnumerateInteractionRenderModelIdsEXT(size) failed: %d", int32(R));
 		}
 		return R;
 	}
@@ -105,7 +105,7 @@ XrResult FOpenXRRenderModelLoader::ResolveAndLoadGltfsForDevice(
 	}
 	if (XR_FAILED(FetchR))
 	{
-		UE_LOG(LogOpenXRRenderModelLoader, Warning, TEXT("xrEnumerateInteractionRenderModelIdsEXT(fetch) failed: %d"), int32(FetchR));
+		UE_LOGF(LogOpenXRRenderModelLoader, Warning, "xrEnumerateInteractionRenderModelIdsEXT(fetch) failed: %d", int32(FetchR));
 		return FetchR;
 	}
 
@@ -131,11 +131,11 @@ XrResult FOpenXRRenderModelLoader::ResolveAndLoadGltfsForDevice(
 		{
 			if (IsTransient(CreateR))
 			{
-				UE_LOG(LogOpenXRRenderModelLoader, Verbose, TEXT("xrCreateRenderModelEXT transient failure: %d (id=%llu)"), int32(CreateR), uint64(ModelId));
+				UE_LOGF(LogOpenXRRenderModelLoader, Verbose, "xrCreateRenderModelEXT transient failure: %d (id=%llu)", int32(CreateR), uint64(ModelId));
 			}
 			else
 			{
-				UE_LOG(LogOpenXRRenderModelLoader, Warning, TEXT("xrCreateRenderModelEXT failed: %d (id=%llu)"), int32(CreateR), uint64(ModelId));
+				UE_LOGF(LogOpenXRRenderModelLoader, Warning, "xrCreateRenderModelEXT failed: %d (id=%llu)", int32(CreateR), uint64(ModelId));
 			}
 			continue;
 		}
@@ -149,7 +149,7 @@ XrResult FOpenXRRenderModelLoader::ResolveAndLoadGltfsForDevice(
 		const XrResult MatchR = Pfns.xrGetRenderModelPoseTopLevelUserPathEXT(Model, &GetInfo, &MatchedPath);
 		if (XR_FAILED(MatchR))
 		{
-			UE_LOG(LogOpenXRRenderModelLoader, Warning, TEXT("xrGetRenderModelPoseTopLevelUserPathEXT failed: %d"), int32(MatchR));
+			UE_LOGF(LogOpenXRRenderModelLoader, Warning, "xrGetRenderModelPoseTopLevelUserPathEXT failed: %d", int32(MatchR));
 			Pfns.xrDestroyRenderModelEXT(Model);
 			continue;
 		}
@@ -165,7 +165,7 @@ XrResult FOpenXRRenderModelLoader::ResolveAndLoadGltfsForDevice(
 		Props.type = XR_TYPE_RENDER_MODEL_PROPERTIES_EXT;
 		if (const XrResult R = Pfns.xrGetRenderModelPropertiesEXT(Model, &PropsGetInfo, &Props); XR_FAILED(R))
 		{
-			UE_LOG(LogOpenXRRenderModelLoader, Warning, TEXT("xrGetRenderModelPropertiesEXT failed: %d (id=%llu)"), int32(R), uint64(ModelId));
+			UE_LOGF(LogOpenXRRenderModelLoader, Warning, "xrGetRenderModelPropertiesEXT failed: %d (id=%llu)", int32(R), uint64(ModelId));
 			Pfns.xrDestroyRenderModelEXT(Model);
 			continue;
 		}
@@ -198,16 +198,16 @@ XrResult FOpenXRRenderModelLoader::ResolveAndLoadGltfsForDevice(
 		{
 			if (IsTransient(LoadR))
 			{
-				UE_LOG(LogOpenXRRenderModelLoader, Verbose, TEXT("LoadOneAsset transient: %d (candidate %d/%d)"), int32(LoadR), i + 1, Candidates.Num());
+				UE_LOGF(LogOpenXRRenderModelLoader, Verbose, "LoadOneAsset transient: %d (candidate %d/%d)", int32(LoadR), i + 1, Candidates.Num());
 			}
 			else if (LoadR == XR_ERROR_RENDER_MODEL_GLTF_EXTENSION_REQUIRED_EXT)
 			{
-				UE_LOG(LogOpenXRRenderModelLoader, Warning,
-					TEXT("LoadOneAsset: glTF declares a required extension we do not support (candidate %d/%d)"), i + 1, Candidates.Num());
+				UE_LOGF(LogOpenXRRenderModelLoader, Warning,
+					"LoadOneAsset: glTF declares a required extension we do not support (candidate %d/%d)", i + 1, Candidates.Num());
 			}
 			else
 			{
-				UE_LOG(LogOpenXRRenderModelLoader, Warning, TEXT("LoadOneAsset failed: %d (candidate %d/%d)"), int32(LoadR), i + 1, Candidates.Num());
+				UE_LOGF(LogOpenXRRenderModelLoader, Warning, "LoadOneAsset failed: %d (candidate %d/%d)", int32(LoadR), i + 1, Candidates.Num());
 			}
 			LastFailure = LoadR;
 			++FailCount;
@@ -221,8 +221,8 @@ XrResult FOpenXRRenderModelLoader::ResolveAndLoadGltfsForDevice(
 		const XrResult SpaceR = Pfns.xrCreateRenderModelSpaceEXT(Session, &SpaceCreate, &ModelSpace);
 		if (XR_FAILED(SpaceR) || ModelSpace == XR_NULL_HANDLE)
 		{
-			UE_LOG(LogOpenXRRenderModelLoader, Warning,
-				TEXT("xrCreateRenderModelSpaceEXT failed: %d (candidate %d/%d)"), int32(SpaceR), i + 1, Candidates.Num());
+			UE_LOGF(LogOpenXRRenderModelLoader, Warning,
+				"xrCreateRenderModelSpaceEXT failed: %d (candidate %d/%d)", int32(SpaceR), i + 1, Candidates.Num());
 			LastFailure = SpaceR;
 			++FailCount;
 			continue;
@@ -250,14 +250,14 @@ XrResult FOpenXRRenderModelLoader::ResolveAndLoadGltfsForDevice(
 	// Promote to Display only when something failed; routine cache misses log at Verbose.
 	if (FailCount > 0)
 	{
-		UE_LOG(LogOpenXRRenderModelLoader, Display,
-			TEXT("ResolveAndLoadGltfsForDevice(dev=%llx, prof=%llx): enumerated %d ids, %d matched, loaded %d, failed %d"),
+		UE_LOGF(LogOpenXRRenderModelLoader, Display,
+			"ResolveAndLoadGltfsForDevice(dev=%llx, prof=%llx): enumerated %d ids, %d matched, loaded %d, failed %d",
 			uint64(DevicePath), uint64(InteractionProfile), AllIds.Num(), Candidates.Num(), SuccessCount, FailCount);
 	}
 	else
 	{
-		UE_LOG(LogOpenXRRenderModelLoader, Verbose,
-			TEXT("ResolveAndLoadGltfsForDevice(dev=%llx, prof=%llx): enumerated %d ids, %d matched, loaded %d, failed %d"),
+		UE_LOGF(LogOpenXRRenderModelLoader, Verbose,
+			"ResolveAndLoadGltfsForDevice(dev=%llx, prof=%llx): enumerated %d ids, %d matched, loaded %d, failed %d",
 			uint64(DevicePath), uint64(InteractionProfile), AllIds.Num(), Candidates.Num(), SuccessCount, FailCount);
 	}
 

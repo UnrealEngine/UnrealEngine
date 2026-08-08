@@ -604,7 +604,7 @@ int32 UCaptureManagerIngestBlueprintLibrary::IngestTakeArchive(
 		[Path = MoveTemp(InTakeArchivePath), Params = MoveTemp(InParams)]
 		(FText& OutError, int32 IngestId, const UE::CaptureManager::FStopToken& StopToken)
 		{
-			UE_LOG(LogCaptureManagerIngest, Display, TEXT("Ingesting as TakeArchive (IngestId=%d): %s"), IngestId, *Path);
+			UE_LOGF(LogCaptureManagerIngest, Display, "Ingesting as TakeArchive (IngestId=%d): %ls", IngestId, *Path);
 			return IngestTakeArchive_Internal(Path, Params, OutError, StopToken);
 		},
 		MoveTemp(OnSuccess),
@@ -640,7 +640,7 @@ int32 UCaptureManagerIngestBlueprintLibrary::IngestMonoVideo(
 		 Slate = MoveTemp(InSlate), TakeNumber = InTakeNumber, Params = MoveTemp(InParams)]
 		(FText& OutError, int32 IngestId, const UE::CaptureManager::FStopToken& StopToken)
 		{
-			UE_LOG(LogCaptureManagerIngest, Display, TEXT("Ingesting as MonoVideo (IngestId=%d): %s"), IngestId, *VideoPath);
+			UE_LOGF(LogCaptureManagerIngest, Display, "Ingesting as MonoVideo (IngestId=%d): %ls", IngestId, *VideoPath);
 			return IngestMonoVideo_Internal(VideoPath, AudioPath, Slate, TakeNumber, Params, OutError, StopToken);
 		},
 		MoveTemp(OnSuccess),
@@ -682,7 +682,7 @@ int32 UCaptureManagerIngestBlueprintLibrary::IngestStereoVideo(
 		 TakeNumber = InTakeNumber, Params = MoveTemp(InParams)]
 		(FText& OutError, int32 IngestId, const UE::CaptureManager::FStopToken& StopToken)
 		{
-			UE_LOG(LogCaptureManagerIngest, Display, TEXT("Ingesting as StereoVideo (IngestId=%d): A=%s, B=%s"), IngestId, *VideoA, *VideoB);
+			UE_LOGF(LogCaptureManagerIngest, Display, "Ingesting as StereoVideo (IngestId=%d): A=%ls, B=%ls", IngestId, *VideoA, *VideoB);
 			return IngestStereoVideo_Internal(VideoA, VideoB, Audio, Calibration, Slate, TakeNumber, Params, OutError, StopToken);
 		},
 		MoveTemp(OnSuccess),
@@ -711,7 +711,7 @@ int32 UCaptureManagerIngestBlueprintLibrary::IngestLiveLinkFace(
 		[Path = MoveTemp(InTakeDirectoryPath), Params = MoveTemp(InParams)]
 		(FText& OutError, int32 IngestId, const UE::CaptureManager::FStopToken& StopToken)
 		{
-			UE_LOG(LogCaptureManagerIngest, Display, TEXT("Ingesting as LiveLinkFace (IngestId=%d): %s"), IngestId, *Path);
+			UE_LOGF(LogCaptureManagerIngest, Display, "Ingesting as LiveLinkFace (IngestId=%d): %ls", IngestId, *Path);
 			return IngestLiveLinkFace_Internal(Path, Params, OutError, StopToken);
 		},
 		MoveTemp(OnSuccess),
@@ -740,7 +740,7 @@ int32 UCaptureManagerIngestBlueprintLibrary::IngestCalibration(
 		[CalibPath = MoveTemp(InCalibrationFilePath), CalibName = MoveTemp(InCalibrationName)]
 		(FText& OutError, int32 IngestId, const UE::CaptureManager::FStopToken& StopToken)
 		{
-			UE_LOG(LogCaptureManagerIngest, Display, TEXT("Ingesting calibration (IngestId=%d): %s"), IngestId, *CalibPath);
+			UE_LOGF(LogCaptureManagerIngest, Display, "Ingesting calibration (IngestId=%d): %ls", IngestId, *CalibPath);
 			return IngestCalibration_Internal(CalibPath, CalibName, OutError, StopToken);
 		},
 		MoveTemp(OnSuccess),

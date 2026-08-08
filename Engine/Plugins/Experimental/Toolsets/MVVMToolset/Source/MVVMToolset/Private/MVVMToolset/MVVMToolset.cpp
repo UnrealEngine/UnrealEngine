@@ -604,7 +604,7 @@ void UMVVMToolset::SetWidgetViewConfig(UWidgetBlueprint* WidgetBlueprint, const 
 	const bool bClampedInitializeBindings = Configuration.bInitializeBindingsOnConstruct && Configuration.bInitializeSourcesOnConstruct;
 	if (bClampedInitializeBindings != Configuration.bInitializeBindingsOnConstruct)
 	{
-		UE_LOG(LogTemp, Warning, TEXT("SetWidgetViewConfig on '%s': bInitializeBindingsOnConstruct forced to false because bInitializeSourcesOnConstruct is false."), *WidgetBlueprint->GetPathName());
+		UE_LOGF(LogTemp, Warning, "SetWidgetViewConfig on '%ls': bInitializeBindingsOnConstruct forced to false because bInitializeSourcesOnConstruct is false.", *WidgetBlueprint->GetPathName());
 	}
 
 	WidgetBlueprint->Modify();

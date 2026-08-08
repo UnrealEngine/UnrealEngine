@@ -1328,7 +1328,7 @@ namespace UE::Mutable::Private
 
 				// We failed to free enough memory. Log this, but try to continue anyway.
 				// This is a good place to insert a breakpoint to detect callstacks with memory peaks
-				UE_LOG(LogMutableCore, Log, TEXT("Failed to keep memory budget. Budget: %" INT64_FMT ", Current: %" INT64_FMT ", New: %" UINT64_FMT),
+				UE_LOGF(LogMutableCore, Log, "Failed to keep memory budget. Budget: %" INT64_FMT ", Current: %" INT64_FMT ", New: %" UINT64_FMT,
 					BudgetBytes / 1024, (TotalBytes - AdditionalMemory) / 1024, AdditionalMemory / 1024);
 				
 				if (bEnableDetailedMemoryBudgetExceededLogging)

@@ -214,8 +214,8 @@ static FDelayedAutoRegisterHelper GExampleTransformSerializerReg(
 		{
 			FMassNetFragmentSerializerRegistry::Get().Register(
 				FTransformFragment::StaticStruct(), &GExampleTransformSerializer);
-			UE_LOG(LogMassIrisReplication, Log,
-				TEXT("[ExampleXform] Registered example transform serializer (opt-in ON, process-wide)."));
+			UE_LOGF(LogMassIrisReplication, Log,
+				"[ExampleXform] Registered example transform serializer (opt-in ON, process-wide).");
 		}
 	},
 	/*bRerunOnLiveCodingReload=*/ true);

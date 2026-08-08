@@ -232,7 +232,7 @@ void UVisualizerTool::Setup()
 
 			if (HoverOwner != BestSelector)
 			{
-				UE_LOG(LogVisualizerTool, Verbose, TEXT("Hover transition: %p -> %p"),
+				UE_LOGF(LogVisualizerTool, Verbose, "Hover transition: %p -> %p",
 					HoverOwner, BestSelector);
 				if (HoverOwner)
 				{
@@ -273,7 +273,7 @@ void UVisualizerTool::Setup()
 	{
 		if (HoverOwner)
 		{
-			UE_LOG(LogVisualizerTool, Verbose, TEXT("Hover end: clearing owner=%p"), HoverOwner);
+			UE_LOGF(LogVisualizerTool, Verbose, "Hover end: clearing owner=%p", HoverOwner);
 			HoverOwner->OnHoverExit();
 			HoverOwner = nullptr;
 		}
@@ -409,7 +409,7 @@ FInputRayHit UVisualizerTool::IsHitByClick(const FInputDeviceRay& InClickPos)
 		}
 	});
 
-	UE_LOG(LogVisualizerTool, Verbose, TEXT("IsHitByClick: hitter=%p"), HittingSelector);
+	UE_LOGF(LogVisualizerTool, Verbose, "IsHitByClick: hitter=%p", HittingSelector);
 	return HittingSelector ? FInputRayHit(0.0) : FInputRayHit();
 }
 
@@ -446,7 +446,7 @@ void UVisualizerTool::OnClickUp(const FInputDeviceRay& InClickPos)
 
 	GetToolManager()->EndUndoTransaction();
 
-	UE_LOG(LogVisualizerTool, Verbose, TEXT("OnClickUp: handler=%p"), HandlingSelector);
+	UE_LOGF(LogVisualizerTool, Verbose, "OnClickUp: handler=%p", HandlingSelector);
 
 	if (HandlingSelector)
 	{

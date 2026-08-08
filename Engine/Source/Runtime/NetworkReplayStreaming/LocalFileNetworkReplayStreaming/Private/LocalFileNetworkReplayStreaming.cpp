@@ -144,7 +144,7 @@ void FLocalFileStreamFArchive::Serialize(void* V, int64 Length)
 	{
 		if ((Length < 0) || (ArchivePos + Length) > Buffer.Num())
 		{
-			UE_LOG(LogLocalFileReplay, Error, TEXT("FLocalFileStreamFArchive::Serialize: Attempted to serialize past end of archive: Position = %" INT64_FMT ", Size=%i, Requested = %" INT64_FMT), ArchivePos, Buffer.Num(), Length);
+			UE_LOGF(LogLocalFileReplay, Error, "FLocalFileStreamFArchive::Serialize: Attempted to serialize past end of archive: Position = %" INT64_FMT ", Size=%i, Requested = %" INT64_FMT, ArchivePos, Buffer.Num(), Length);
 			SetError();
 			return;
 		}
@@ -1928,7 +1928,7 @@ void FLocalFileNetworkReplayStreamer::FlushStream(const uint32 TimeInMS)
 	const int32 TotalLengthInMS = CurrentReplayInfo.LengthInMS;
 
 	// Save any newly streamed data to disk
-	UE_LOG(LogLocalFileReplay, Verbose, TEXT("FLocalFileNetworkReplayStreamer::FlushStream. StreamChunkIndex: %i, Size: %" INT64_FMT), StreamChunkIndex, StreamAr.TotalSize());
+	UE_LOGF(LogLocalFileReplay, Verbose, "FLocalFileNetworkReplayStreamer::FlushStream. StreamChunkIndex: %i, Size: %" INT64_FMT, StreamChunkIndex, StreamAr.TotalSize());
 
 	AddGenericRequestToQueue<ELocalFileReplayResult>(EQueuedLocalFileRequestType::WritingStream,
 		[this, StreamChunkStartMS, StreamChunkEndMS, TotalLengthInMS, StreamData = MoveTemp(StreamAr.Buffer)](ELocalFileReplayResult& ReplayResult) mutable
@@ -2462,7 +2462,7 @@ void FLocalFileNetworkReplayStreamer::GotoCheckpointIndex(const int32 Checkpoint
 			// If we want to fast forward past the end of a stream (and we set a new chunk to stream), clamp to the checkpoint
 			if (LastGotoTimeInMS >= 0 && StreamChunkIndex >= CurrentReplayInfo.DataChunks.Num() && !bIsDataAvailableForTimeRange)
 			{
-				UE_LOG(LogLocalFileReplay, Warning, TEXT("FLocalFileNetworkReplayStreamer::GotoCheckpointIndexDelta. Clamped to checkpoint: %" INT64_FMT), LastGotoTimeInMS);
+				UE_LOGF(LogLocalFileReplay, Warning, "FLocalFileNetworkReplayStreamer::GotoCheckpointIndexDelta. Clamped to checkpoint: %" INT64_FMT, LastGotoTimeInMS);
 
 				StreamTimeRange = TInterval<uint32>(CurrentReplayInfo.Checkpoints[CheckpointIndex].Time1, CurrentReplayInfo.Checkpoints[CheckpointIndex].Time1);
 				LastGotoTimeInMS = -1;
@@ -2629,7 +2629,7 @@ void FLocalFileNetworkReplayStreamer::GotoCheckpointIndex(const int32 Checkpoint
 			}
 			else if (LastGotoTimeInMS >= 0)
 			{
-				UE_LOG(LogLocalFileReplay, Warning, TEXT("FLocalFileNetworkReplayStreamer::GotoCheckpointIndex. Clamped to checkpoint: %" INT64_FMT), LastGotoTimeInMS);
+				UE_LOGF(LogLocalFileReplay, Warning, "FLocalFileNetworkReplayStreamer::GotoCheckpointIndex. Clamped to checkpoint: %" INT64_FMT, LastGotoTimeInMS);
 
 				// If we want to fast forward past the end of a stream, clamp to the checkpoint
 				StreamTimeRange = TInterval<uint32>(Checkpoint.Time1, Checkpoint.Time1);

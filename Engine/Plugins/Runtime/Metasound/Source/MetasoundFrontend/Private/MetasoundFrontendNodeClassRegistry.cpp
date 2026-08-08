@@ -1033,7 +1033,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		if (ensureMsgf(IsCustomNodeUpdateTransformWellFormed(ClassName, MajorVersion, InTransform),
 			TEXT("MetaSound custom major node update transform for class name %s version %i could not be registered. Transform already already exists and or is invalid (does not transform to an entirely new node class or the next major version increment of the same node class)."), *ClassName.ToString(), MajorVersion))
 		{
-			UE_LOG(LogMetaSound, Verbose, TEXT("Registering custom node update transform for %s v%d"), *ClassName.ToString(), MajorVersion);
+			UE_LOGF(LogMetaSound, Verbose, "Registering custom node update transform for %ls v%d", *ClassName.ToString(), MajorVersion);
 			const FMajorNodeUpdateTransformKey TransformKey(ClassName, MajorVersion);
 			UE::TScopeLock Lock(RegistryMapsCriticalSection);
 			CustomNodeUpdateTransforms.Add(TransformKey, InTransform);
@@ -1054,7 +1054,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	bool FNodeClassRegistry::UnregisterCustomNodeUpdateTransform(const FMetasoundFrontendClassName& ClassName, int32 MajorVersion)
 	{
-		UE_LOG(LogMetaSound, Verbose, TEXT("Unregistering custom node update transform for %s v%d"), *ClassName.ToString(), MajorVersion);
+		UE_LOGF(LogMetaSound, Verbose, "Unregistering custom node update transform for %ls v%d", *ClassName.ToString(), MajorVersion);
 		const FMajorNodeUpdateTransformKey TransformKey(ClassName, MajorVersion);
 		UE::TScopeLock Lock(RegistryMapsCriticalSection);
 		return CustomNodeUpdateTransforms.Remove(TransformKey) > 0;

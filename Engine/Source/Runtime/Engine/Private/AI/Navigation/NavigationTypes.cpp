@@ -446,7 +446,7 @@ FNavLinkId FNavLinkId::GenerateUniqueId()
 {
 	// Apply NavLinkIdBitMask to differentiate Legacy Ids (that do not have the mask set).
 	const uint64 UniqueId = UE::Navigation::NavLinkIdHelpers::Private::MakeIdFromGUID(FGuid::NewGuid()) | NavLinkIdBitMask;
-	UE_LOG(LogNavLink, VeryVerbose, TEXT("%hs id: %" UINT64_FMT "."), __FUNCTION__, UniqueId);
+	UE_LOGF(LogNavLink, VeryVerbose, "%s id: %" UINT64_FMT ".", __FUNCTION__, UniqueId);
 	return FNavLinkId(UniqueId);
 }
 
@@ -455,7 +455,7 @@ FNavLinkId FNavLinkId::GenerateUniqueId(FNavLinkAuxiliaryId AuxiliaryId, FGuid A
 	// Apply NavLinkIdBitMask to differentiate Legacy Ids (that do not have the mask set).
 	const uint64 UniqueId = UE::Navigation::NavLinkIdHelpers::Private::MakeIdFromGUID(AuxiliaryId, ActorInstanceGuid) | NavLinkIdBitMask;
 
-	UE_LOG(LogNavLink, VeryVerbose, TEXT("%hs id: %" UINT64_FMT "."), __FUNCTION__, UniqueId);
+	UE_LOGF(LogNavLink, VeryVerbose, "%s id: %" UINT64_FMT ".", __FUNCTION__, UniqueId);
 
 	return FNavLinkId(UniqueId);
 }

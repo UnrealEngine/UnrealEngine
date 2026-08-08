@@ -1678,10 +1678,10 @@ void FCompressedAnimSequence::SerializeCompressedData(FArchive& Ar, bool bDDCDat
 			if (!bHasWarnedMissingCompressedData)
 			{
 				bHasWarnedMissingCompressedData = true;
-				UE_LOG(LogAnimation, Error,
-					TEXT("Failed to serialize bone data on load for AnimSequence '%s'; returning ref pose. ")
-					TEXT("Likely cause: a memory-mapped bulk-data chunk failed to install (IoStore On-Demand). ")
-					TEXT("Subsequent occurrences this session will be suppressed."),
+				UE_LOGF(LogAnimation, Error,
+					"Failed to serialize bone data on load for AnimSequence '%ls'; returning ref pose. "
+					"Likely cause: a memory-mapped bulk-data chunk failed to install (IoStore On-Demand). "
+					"Subsequent occurrences this session will be suppressed.",
 					*DataOwner->GetPathName());
 			}
 #endif
@@ -2043,7 +2043,7 @@ FGuid GenerateGuidFromRawAnimData(const TArray<FRawAnimSequenceTrack>& RawAnimat
 
 FORCENOINLINE void UE::Animation::Private::OnInvalidMaybeMappedAllocatorNum(int32 NewNum, SIZE_T NumBytesPerElement)
 {
-	UE_LOG(LogAnimation, Fatal, TEXT("Trying to resize TMaybeMappedAllocator to an invalid size of %d with element size %" SIZE_T_FMT), NewNum, NumBytesPerElement);
+	UE_LOGF(LogAnimation, Fatal, "Trying to resize TMaybeMappedAllocator to an invalid size of %d with element size %" SIZE_T_FMT, NewNum, NumBytesPerElement);
 	for (;;);
 }
 

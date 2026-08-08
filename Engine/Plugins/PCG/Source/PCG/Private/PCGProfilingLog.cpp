@@ -148,7 +148,7 @@ void PCGProfilingLog::LogProfilingData(IPCGGraphExecutionSource* InExecutionSour
     const FString TitleContent = FString::Printf(TEXT(" %ls [%ls]%ls "), *SourceName, *GraphName, *GridStr);
     const FString TitleLine = FString(TEXT("  ")) + FString::ChrN(TitleStart - 2, '-') + TitleContent + FString::ChrN(FMath::Max(0, TableWidth - TitleStart - TitleContent.Len()), '-');
 
-    UE_LOG(LogPCG, Log, TEXT(" "));
+    UE_LOGF(LogPCG, Log, " ");
     UE_LOGF(LogPCG, Log, "%ls", *TitleLine);
     UE_LOGF(LogPCG, Log, "  %-40s  %6s  %13s  %13s  %13s  %9s  %13s  %13s", "Node", "Calls", "CPU Prep (ms)", "CPU Exec (ms)", "CPU Post (ms)", "GPU (ms)", "CPU data (MB)", "GPU data (MB)");
     UE_LOGF(LogPCG, Log, "%ls", *Sep);

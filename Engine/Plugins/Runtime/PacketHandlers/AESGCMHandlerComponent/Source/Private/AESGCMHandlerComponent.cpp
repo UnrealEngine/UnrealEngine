@@ -260,7 +260,7 @@ void FAESGCMHandlerComponent::Outgoing(FBitWriter& Packet, FOutPacketTraits& Tra
 			// Set how many valid bits there are in the new packet
 			Packet.SetNumBits(NewPacketByteCount * 8);
 
-			UE_LOG(PacketHandlerLog, VeryVerbose, TEXT("  AESGCM packet handler sending %" INT64_FMT " bytes after encryption."), Packet.GetNumBytes());
+			UE_LOGF(PacketHandlerLog, VeryVerbose, "  AESGCM packet handler sending %" INT64_FMT " bytes after encryption.", Packet.GetNumBytes());
 		}
 		else
 		{

@@ -2713,13 +2713,13 @@ void FEditorModeTools::InitializeModelessToolsContext()
 			using namespace UE::Editor::DataStorage;
 			if (Tool == nullptr)
 			{
-				UE_LOG(LogEditorModes, Verbose, TEXT("ReconcilePropertySetRows: null tool, skipping"));
+				UE_LOGF(LogEditorModes, Verbose, "ReconcilePropertySetRows: null tool, skipping");
 				return;
 			}
 			ICoreProvider* Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
 			if (Storage == nullptr)
 			{
-				UE_LOG(LogEditorModes, Verbose, TEXT("ReconcilePropertySetRows: no ICoreProvider, skipping"));
+				UE_LOGF(LogEditorModes, Verbose, "ReconcilePropertySetRows: no ICoreProvider, skipping");
 				return;
 			}
 			const TableHandle Table = GetOrRegisterModelessPropertySetTable(*Storage);
@@ -2735,7 +2735,7 @@ void FEditorModeTools::InitializeModelessToolsContext()
 				}
 			}
 
-			UE_LOG(LogEditorModes, Verbose, TEXT("ReconcilePropertySetRows: tool=%s  current=%d  tracked=%d"),
+			UE_LOGF(LogEditorModes, Verbose, "ReconcilePropertySetRows: tool=%ls  current=%d  tracked=%d",
 				*GetNameSafe(Tool), CurrentPropertySets.Num(), ToolPropertySetRows->Num());
 
 			/** Remove rows whose property set is no longer in the tool's enabled list. */
@@ -2744,7 +2744,7 @@ void FEditorModeTools::InitializeModelessToolsContext()
 			{
 				if (!CurrentSet.Contains(It->Key))
 				{
-					UE_LOG(LogEditorModes, Verbose, TEXT("ReconcilePropertySetRows: -row  set=%s  row=%llu"),
+					UE_LOGF(LogEditorModes, Verbose, "ReconcilePropertySetRows: -row  set=%ls  row=%llu",
 						*GetNameSafe(It->Key.Get()), (uint64)It->Value);
 					Storage->RemoveRow(It->Value);
 					It.RemoveCurrent();
@@ -2763,19 +2763,19 @@ void FEditorModeTools::InitializeModelessToolsContext()
 				const RowHandle Row = Storage->AddRow(Table);
 				if (Row == InvalidRowHandle)
 				{
-					UE_LOG(LogEditorModes, Warning, TEXT("ReconcilePropertySetRows: AddRow failed for set=%s class=%s"),
+					UE_LOGF(LogEditorModes, Warning, "ReconcilePropertySetRows: AddRow failed for set=%ls class=%ls",
 						*GetNameSafe(PropertySet), *GetNameSafe(PropertySet->GetClass()));
 					continue;
 				}
 				/** Synchronous column population -- writes UObject column, QS list, override map, and tag (last). */
 				UE::ModelessTools::PopulatePropertySetRow(*Storage, Row, PropertySet, Tool);
 				ToolPropertySetRows->Add(PropertySet, Row);
-				UE_LOG(LogEditorModes, Verbose, TEXT("ReconcilePropertySetRows: +row  set=%s  class=%s  row=%llu"),
+				UE_LOGF(LogEditorModes, Verbose, "ReconcilePropertySetRows: +row  set=%ls  class=%ls  row=%llu",
 					*GetNameSafe(PropertySet), *GetNameSafe(PropertySet->GetClass()), (uint64)Row);
 				++NumAdded;
 			}
 
-			UE_LOG(LogEditorModes, Verbose, TEXT("ReconcilePropertySetRows: tool=%s  added=%d  removed=%d  tracked_after=%d"),
+			UE_LOGF(LogEditorModes, Verbose, "ReconcilePropertySetRows: tool=%ls  added=%d  removed=%d  tracked_after=%d",
 				*GetNameSafe(Tool), NumAdded, NumRemoved, ToolPropertySetRows->Num());
 		};
 

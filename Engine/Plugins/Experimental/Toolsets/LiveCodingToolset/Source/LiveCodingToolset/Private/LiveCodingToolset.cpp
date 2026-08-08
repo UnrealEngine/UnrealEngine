@@ -101,17 +101,17 @@ namespace
 FString ULiveCodingToolset::CompileLiveCoding()
 {
 #if WITH_LIVE_CODING
-	UE_LOG(LogLiveCodingToolset, Log, TEXT("CompileLiveCoding: entry"));
+	UE_LOGF(LogLiveCodingToolset, Log, "CompileLiveCoding: entry");
 
 	ILiveCodingModule* LiveCoding = FModuleManager::GetModulePtr<ILiveCodingModule>(LIVE_CODING_MODULE_NAME);
 	if (!LiveCoding)
 	{
-		UE_LOG(LogLiveCodingToolset, Warning, TEXT("CompileLiveCoding: Live Coding module is not loaded"));
+		UE_LOGF(LogLiveCodingToolset, Warning, "CompileLiveCoding: Live Coding module is not loaded");
 		return TEXT("Error: Live Coding module is not loaded. Ensure Live Coding is enabled in Editor Preferences.");
 	}
 	if (!LiveCoding->IsEnabledForSession())
 	{
-		UE_LOG(LogLiveCodingToolset, Warning, TEXT("CompileLiveCoding: Live Coding is not enabled for this session"));
+		UE_LOGF(LogLiveCodingToolset, Warning, "CompileLiveCoding: Live Coding is not enabled for this session");
 		return TEXT("Error: Live Coding is not enabled for this session. Enable it in Editor Preferences.");
 	}
 
@@ -143,7 +143,7 @@ FString ULiveCodingToolset::CompileLiveCoding()
 		ResultString = FString::Printf(TEXT("Result: %s"), *CompileResultToString(Result));
 	}
 
-	UE_LOG(LogLiveCodingToolset, Log, TEXT("CompileLiveCoding: %s"), *ResultString);
+	UE_LOGF(LogLiveCodingToolset, Log, "CompileLiveCoding: %ls", *ResultString);
 
 	const FString CapturedOutput = OutputCollector.ConsumeOutput();
 	if (!CapturedOutput.IsEmpty())
@@ -172,7 +172,7 @@ FString ULiveCodingToolset::CompileLiveCoding()
 
 	return ResultString;
 #else
-	UE_LOG(LogLiveCodingToolset, Warning, TEXT("CompileLiveCoding: Live Coding is not available in this build configuration"));
+	UE_LOGF(LogLiveCodingToolset, Warning, "CompileLiveCoding: Live Coding is not available in this build configuration");
 	return TEXT("Error: Live Coding is not available in this build configuration.");
 #endif // WITH_LIVE_CODING
 }

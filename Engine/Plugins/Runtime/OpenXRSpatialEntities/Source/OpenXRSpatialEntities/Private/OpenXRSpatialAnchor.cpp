@@ -60,8 +60,8 @@ void UOpenXRSpatialAnchor::NativeUpdatePose(const FTransform& InTrackingSpaceTra
 	{
 		bHasLoggedFirstUpdate = true;
 		const FVector TrackingLoc = InTrackingSpaceTransform.GetLocation();
-		UE_LOG(LogOpenXRSpatialAnchor, Log,
-			TEXT("NativeUpdatePose (first call) on %s: state=%s trackingLoc=(%.2f, %.2f, %.2f)"),
+		UE_LOGF(LogOpenXRSpatialAnchor, Log,
+			"NativeUpdatePose (first call) on %ls: state=%ls trackingLoc=(%.2f, %.2f, %.2f)",
 			*GetName(), *UEnum::GetValueAsString(InState), TrackingLoc.X, TrackingLoc.Y, TrackingLoc.Z);
 	}
 

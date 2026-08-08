@@ -100,8 +100,8 @@ void FPVLightDetection::BuildLeafMeshGeometry(const UStaticMesh* Mesh, FPVLeafMe
 	// FRawStaticIndexBuffer::GetIndex. Bail cleanly if the CPU geometry isn't resident.
 	if (Lod.IndexBuffer.GetIndexDataSize() == 0)
 	{
-		UE_LOG(LogProceduralVegetation, Verbose,
-			TEXT("BuildLeafMeshGeometry: CPU geometry unavailable for '%s' (Nanite/cooked, bAllowCPUAccess off) - skipping."),
+		UE_LOGF(LogProceduralVegetation, Verbose,
+			"BuildLeafMeshGeometry: CPU geometry unavailable for '%ls' (Nanite/cooked, bAllowCPUAccess off) - skipping.",
 			*Mesh->GetName());
 		return;
 	}
@@ -203,8 +203,8 @@ void FPVLightDetection::BuildPVCollisionData(const TArray<FPVColliderParams>& Co
 		// bAllowCPUAccess off) - reading GetIndex on the empty storage would assert.
 		if (Lod.IndexBuffer.GetIndexDataSize() == 0)
 		{
-			UE_LOG(LogProceduralVegetation, Verbose,
-				TEXT("BuildPVCollisionData: CPU geometry unavailable for '%s' (Nanite/cooked, bAllowCPUAccess off) - skipping collider."),
+			UE_LOGF(LogProceduralVegetation, Verbose,
+				"BuildPVCollisionData: CPU geometry unavailable for '%ls' (Nanite/cooked, bAllowCPUAccess off) - skipping collider.",
 				*ColliderMesh->GetName());
 			continue;
 		}
