@@ -297,7 +297,7 @@ void UShallowWaterRiverComponent::PostLoad()
 	// ensure all baked textures are virtual for backwards compatibility
 	ConvertToVirtualTextures();
 
-	if (RenderState == EShallowWaterRenderState::LiveSim || RiverSimSystem == nullptr)
+	if (IsLiveSimRenderState() || RiverSimSystem == nullptr)
 	{
 	#if WITH_EDITOR
 		bIsInitialized = false;
@@ -333,7 +333,7 @@ void UShallowWaterRiverComponent::TickComponent(float DeltaTime, ELevelTick Tick
 	// lots of tick ordering issues, so we try to initialize on the first tick too. Rebuild() bails cheaply and
 	// retries next tick while the world or the ocean patch subsystem is still coming up, so this keeps firing
 	// until the system exists.
-	if (RiverSimSystem == nullptr || (RenderState == EShallowWaterRenderState::LiveSim && !bIsInitialized))
+	if (RiverSimSystem == nullptr || (IsLiveSimRenderState() && !bIsInitialized))
 	{
 		Rebuild();
 	}
@@ -1079,6 +1079,13 @@ void UShallowWaterRiverComponent::Rebuild()
 	// Released and recreated rather than reused: Niagara's Grid2D data interface only re-inits a bound target
 	// when its size or format changes (UpdateTargetTexture), so handing back an existing target whose resource
 	// was released would leave the simulation writing to nothing. Fresh 1x1 targets force the re-init.
+	//
+	// These are fresh objects, so anything already holding the old ones is now pointing at released targets -
+	// WaterComponentWithLiveSim binds them straight into the water body MIDs. Clear the render state latch so
+	// the tick re-runs UpdateRenderState() and re-binds; the tick path calls Rebuild() on its own and would
+	// otherwise never follow up.
+	bRenderStateTickInitialize = false;
+
 	if (BakedWaterSurfaceRT != nullptr)
 	{
 		BakedWaterSurfaceRT->ReleaseResource();
@@ -2015,7 +2022,7 @@ void UShallowWaterRiverComponent::Bake()
 		return;
 	}
 
-	if (RenderState != EShallowWaterRenderState::LiveSim)
+	if (!IsLiveSimRenderState())
 	{
 		UE_LOGF(LogShallowWater, Warning, "UShallowWaterRiverComponent::Bake() - Must be in live sim mode to bake");
 		return;
@@ -2079,6 +2086,12 @@ void UShallowWaterRiverComponent::Bake()
 
 	// Encode the readback into the R16F height + RGBA8 packed textures (shared with the legacy-layout migration).
 	BuildBakedSurfaceTextures(TmpShallowWaterSimArrayValues, FoamValues, SizeX, SizeY);
+
+	// Those are brand new texture objects, so anything already holding the previous ones is now stale - baking
+	// from WaterComponentWithLiveSim leaves the water body's WaterInfoMID bound to the replaced textures. Clear
+	// the render state latch so the tick re-runs UpdateRenderState() and re-binds, matching what Rebuild() does
+	// when it recreates the simulation's render targets.
+	bRenderStateTickInitialize = false;
 
 	// Feed the freshly baked textures back to the sim as cached inputs (the NS reads/decodes these when
 	// ReadCachedSim is set). Height and the packed depth/velocity/foam texture; the material/NS decode using
@@ -3056,6 +3069,26 @@ void UShallowWaterRiverComponent::UpdateRenderState()
 		BakedSimMaterial = LoadObject<UMaterialInstance>(nullptr, TEXT("/WaterAdvanced/Niagara/Materials/SW_Water_Material_River.SW_Water_Material_River"));
 	}
 	
+	// A live sim only exists in the editor: Rebuild() builds the system and creates the render targets the live
+	// material samples, and it is WITH_EDITOR. This function is not, so a river left in a live state outside the
+	// editor renders as a plain water body rather than showing LiveSimMaterial bound to targets nothing creates.
+	// Deciding it here (rather than rewriting RenderState on cook) keeps the authored state intact.
+#if WITH_EDITOR
+	const bool bUseLiveSimRendering = RenderState == EShallowWaterRenderState::WaterComponentWithLiveSim;
+#else
+	const bool bUseLiveSimRendering = false;
+#endif
+
+	// Defaulted like every other material slot so a newly created river shows it populated and overridable,
+	// rather than reading None until someone selects the live state. The property itself is editor-only data,
+	// so this neither runs nor cooks outside the editor.
+#if WITH_EDITORONLY_DATA
+	if (LiveSimMaterial == nullptr)
+	{
+		LiveSimMaterial = LoadObject<UMaterialInstance>(nullptr, TEXT("/WaterAdvanced/Niagara/Materials/SW_Water_Material_River_LiveSim.SW_Water_Material_River_LiveSim"));
+	}
+#endif
+
 	if (BakedSimUnderWaterMaterial == nullptr)
 	{
 		BakedSimUnderWaterMaterial = LoadObject<UMaterialInstance>(nullptr, TEXT("/WaterAdvanced/Materials/M_UnderWater_PostProcess_Volume_SW.M_UnderWater_PostProcess_Volume_SW"));
@@ -3092,10 +3125,17 @@ void UShallowWaterRiverComponent::UpdateRenderState()
 	}
 
 	bool bReadBakedSim = RenderState == EShallowWaterRenderState::BakedSim || RenderState == EShallowWaterRenderState::WaterComponentWithBakedSim || RenderState == EShallowWaterRenderState::WaterComponent;
-	bool RenderWaterBody = RenderState == EShallowWaterRenderState::WaterComponent || RenderState == EShallowWaterRenderState::WaterComponentWithBakedSim;
-	bool RenderSecondary = 
-		RenderState == EShallowWaterRenderState::WaterComponentWithBakedSim || 
-		RenderState == EShallowWaterRenderState::BakedSim || RenderState == EShallowWaterRenderState::LiveSim;
+	bool RenderWaterBody = RenderState == EShallowWaterRenderState::WaterComponent || RenderState == EShallowWaterRenderState::WaterComponentWithBakedSim || RenderState == EShallowWaterRenderState::WaterComponentWithLiveSim;
+	// WaterComponentWithLiveSim contributes through bUseLiveSimRendering rather than the render state, so the
+	// non-editor fallback matches WaterComponent (which asks for no secondary effects) all the way through.
+	// BeginPlay() only activates the system when bReadBakedSim, which excludes every live state, so asking an
+	// inactive system for secondary effects is inert today - but it would emit them off a simulation that never
+	// ran if anything later activates the system at runtime.
+	bool RenderSecondary =
+		RenderState == EShallowWaterRenderState::WaterComponentWithBakedSim ||
+		RenderState == EShallowWaterRenderState::BakedSim ||
+		RenderState == EShallowWaterRenderState::LiveSim ||
+		bUseLiveSimRendering;
 
 	if (RiverSimSystem != nullptr)
 	{
@@ -3131,30 +3171,60 @@ void UShallowWaterRiverComponent::UpdateRenderState()
 		{
 			CurrWaterBodyComponent->SetVisibility(RenderWaterBody);
 
-			if (RenderState == EShallowWaterRenderState::WaterComponentWithBakedSim)
-			{				
-				CurrWaterBodyComponent->SetWaterMaterial(BakedSimMaterial);
-				UMaterialInstanceDynamic* WaterMID = CurrWaterBodyComponent->GetWaterMaterialInstance();			
-				SetWaterMIDParameters(WaterMID);
+			if (RenderState == EShallowWaterRenderState::WaterComponentWithBakedSim || bUseLiveSimRendering)
+			{
+				const bool bLiveSim = bUseLiveSimRendering;
 
-				CurrWaterBodyComponent->SetUnderwaterPostProcessMaterial(BakedSimUnderWaterMaterial);
-				UMaterialInstanceDynamic* UnderWaterMID = CurrWaterBodyComponent->GetUnderwaterPostProcessMaterialInstance();
-				SetWaterMIDParameters(UnderWaterMID);
+				// LiveSimMaterial is editor-only data, and bLiveSim can only be true where it exists.
+				UMaterialInstance* SurfaceMaterial = BakedSimMaterial;
+#if WITH_EDITORONLY_DATA
+				if (bLiveSim)
+				{
+					SurfaceMaterial = LiveSimMaterial;
+				}
+#endif
+				CurrWaterBodyComponent->SetWaterMaterial(SurfaceMaterial);
+				UMaterialInstanceDynamic* WaterMID = CurrWaterBodyComponent->GetWaterMaterialInstance();
+				SetWaterMIDParameters(WaterMID, bLiveSim);
 
-				CurrWaterBodyComponent->SetLakeTransitionMaterial(BakedSimRiverToLakeTransitionMaterial);
-				UMaterialInstanceDynamic* WaterLakeTransitionMID = CurrWaterBodyComponent->GetRiverToLakeTransitionMaterialInstance();
-				SetWaterMIDParameters(WaterLakeTransitionMID);
+				if (bLiveSim)
+				{
+					// Neither the underwater volume nor the transition materials have a LiveSim path -
+					// M_UnderWater_PostProcess_Volume_SW does not route through MF_ShallowWaterRiver, and there are
+					// no LiveSim transition instances - so use the spline set rather than leave a baked one bound
+					// against render targets it cannot decode.
+					CurrWaterBodyComponent->SetUnderwaterPostProcessMaterial(SplineRiverUnderWaterMaterial);
+					CurrWaterBodyComponent->SetLakeTransitionMaterial(SplineRiverToLakeTransitionMaterial);
+					CurrWaterBodyComponent->SetOceanTransitionMaterial(SplineRiverToOceanTransitionMaterial);
+				}
+				else
+				{
+					CurrWaterBodyComponent->SetUnderwaterPostProcessMaterial(BakedSimUnderWaterMaterial);
+					UMaterialInstanceDynamic* UnderWaterMID = CurrWaterBodyComponent->GetUnderwaterPostProcessMaterialInstance();
+					SetWaterMIDParameters(UnderWaterMID);
 
-				CurrWaterBodyComponent->SetOceanTransitionMaterial(BakedSimRiverToOceanTransitionMaterial);
-				UMaterialInstanceDynamic* WaterOceanTransitionMID = CurrWaterBodyComponent->GetRiverToOceanTransitionMaterialInstance();
-				SetWaterMIDParameters(WaterOceanTransitionMID);
-				
+					CurrWaterBodyComponent->SetLakeTransitionMaterial(BakedSimRiverToLakeTransitionMaterial);
+					UMaterialInstanceDynamic* WaterLakeTransitionMID = CurrWaterBodyComponent->GetRiverToLakeTransitionMaterialInstance();
+					SetWaterMIDParameters(WaterLakeTransitionMID);
+
+					CurrWaterBodyComponent->SetOceanTransitionMaterial(BakedSimRiverToOceanTransitionMaterial);
+					UMaterialInstanceDynamic* WaterOceanTransitionMID = CurrWaterBodyComponent->GetRiverToOceanTransitionMaterialInstance();
+					SetWaterMIDParameters(WaterOceanTransitionMID);
+				}
+
 				UMaterialInstanceDynamic* WaterInfoMID = CurrWaterBodyComponent->GetWaterInfoMaterialInstance();
 				if (WaterInfoMID)
 				{
 					// WaterInfoMID always samples the non-VT slots. Foam now rides in the packed texture's alpha,
 					// so there is no separate foam texture to bind. The normal texture is optional (absent when
 					// normals are computed at render time).
+					//
+					// The baked textures are bound even in the live state. Unlike the water material there is no
+					// LiveSim instance to swap to here - the Water Info material is authored on the water body and
+					// carries no "LiveSim" switch - so it would decode the live targets, whose channel layout and
+					// encoding differ (RGBA16F height/depth/velXY versus RGBA8 depth/velXY/foam), with the baked
+					// decode. This texture feeds height, depth and flow queries, so stale-but-coherent baked data
+					// beats a live target read through the wrong decode.
 					UTexture2D* EmptyNormalPtr = nullptr;
 					WaterInfoMID->SetTextureParameterValue("BakedWaterHeightTex", BakedWaterHeightTexture);
 					WaterInfoMID->SetTextureParameterValue("BakedWaterSimTex", BakedWaterSurfaceTexture);
@@ -3174,7 +3244,10 @@ void UShallowWaterRiverComponent::UpdateRenderState()
 					UE_LOGF(LogShallowWater, Warning, "UShallowWaterRiverComponent::UpdateRenderState() - '%ls' has no Water Info material, leaving its baked sim textures unbound", *GetNameSafe(CurrWaterBody.Get()));
 				}
 			}
-			else if (RenderState == EShallowWaterRenderState::WaterComponent)
+			// WaterComponentWithLiveSim lands here too when bUseLiveSimRendering is false - see above, that is the
+			// non-editor fallback to plain water body rendering.
+			else if (RenderState == EShallowWaterRenderState::WaterComponent
+				|| RenderState == EShallowWaterRenderState::WaterComponentWithLiveSim)
 			{
 				CurrWaterBodyComponent->SetWaterMaterial(SplineRiverMaterial);
 				CurrWaterBodyComponent->SetLakeTransitionMaterial(SplineRiverToLakeTransitionMaterial);
@@ -3213,11 +3286,33 @@ void UShallowWaterRiverComponent::UpdateRenderState()
 	bRenderStateTickInitialize = true;
 }
 
-void UShallowWaterRiverComponent::SetWaterMIDParameters(UMaterialInstanceDynamic* WaterMID)
+void UShallowWaterRiverComponent::SetWaterMIDParameters(UMaterialInstanceDynamic* WaterMID, bool bLiveSim)
 {
 	if (WaterMID)
-	{		
-		if (bUseVirtualTextures)
+	{
+		if (bLiveSim)
+		{
+			// The running simulation writes render targets rather than virtual textures, so the VT slots stay
+			// empty regardless of bUseVirtualTextures - there is no feedback or mip residency to manage here.
+			// The targets themselves are only created by Rebuild(), so they are null until it has run (and in
+			// any non-editor build); binding null simply leaves the material sampling nothing. Height rides the
+			// sim target's R channel rather than a separate texture, and the material's "LiveSim" static switch
+			// selects the matching decode - the packed-texture scalars below are inert on this path.
+			UTexture2D* EmptyPtr = nullptr;
+
+			WaterMID->SetTextureParameterValue("BakedWaterSimTex", BakedWaterSurfaceRT);
+			WaterMID->SetTextureParameterValue("BakedWaterSimNormalTex", BakedWaterSurfaceNormalRT);
+			WaterMID->SetTextureParameterValue("BakedWaterHeightTex", EmptyPtr);
+
+			WaterMID->SetTextureParameterValue("BakedWaterHeightTexVT", EmptyPtr);
+			WaterMID->SetTextureParameterValue("BakedWaterSimTexVT", EmptyPtr);
+			WaterMID->SetTextureParameterValue("BakedWaterSimNormalTexVT", EmptyPtr);
+
+			// The painted masks are still baked textures, so they follow the usual VT routing.
+			WaterMID->SetTextureParameterValue(bUseVirtualTextures ? "MaterialPaintTextureVT" : "MaterialPaintTexture", MaterialPaintTexture);
+			WaterMID->SetTextureParameterValue(bUseVirtualTextures ? "MaterialPaintTexture" : "MaterialPaintTextureVT", EmptyPtr);
+		}
+		else if (bUseVirtualTextures)
 		{
 			// Foam is packed into BakedWaterSurfaceTexture's alpha - no separate foam texture to bind.
 			WaterMID->SetTextureParameterValue("BakedWaterHeightTexVT", BakedWaterHeightTexture);

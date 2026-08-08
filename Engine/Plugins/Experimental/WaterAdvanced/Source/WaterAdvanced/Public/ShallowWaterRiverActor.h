@@ -36,6 +36,9 @@ enum EShallowWaterRenderState : int
 	BakedSim,
 	DebugRenderBottomContour,
 	DebugRenderFoam,
+	// Appended, not inserted: this enum is serialized by value as a TEnumAsByte UPROPERTY in level
+	// packages, so reordering would repoint every existing river's Render State.
+	WaterComponentWithLiveSim,
 };
 
 UENUM(BlueprintType)
@@ -92,9 +95,27 @@ public:
 
 	UPROPERTY(EditAnywhere, Category = "Rendering", meta = (DisplayName = "Render State"))
 	TEnumAsByte<EShallowWaterRenderState> RenderState = EShallowWaterRenderState::WaterComponent;
+
+	/** Which live render state the Reset button lands in: Water Component With Live Sim when set, so the running
+	 *  simulation draws through the water body mesh, or Live Sim when clear, so it draws through the Niagara
+	 *  surface. Only affects Reset - the Render State dropdown can still select either directly. */
+	UPROPERTY(EditAnywhere, AdvancedDisplay, Category = "Rendering", meta = (DisplayName = "Reset Uses Waterbody Rendering"))
+	bool bResetUsesWaterbodyRendering = false;
 	
 	UPROPERTY(EditAnywhere, Category = "Rendering", meta = (DisplayName = "Baked Sim Material"))
 	TObjectPtr <class UMaterialInstance> BakedSimMaterial;
+
+#if WITH_EDITORONLY_DATA
+	/** Water body material for WaterComponentWithLiveSim. Shares the Baked Sim Material's parent but sets
+	 *  MF_ShallowWaterRiver's "LiveSim" static switch, so it decodes the running simulation's render targets
+	 *  instead of the baked textures.
+	 *
+	 *  Editor-only data: the render targets it samples are created solely by Rebuild(), which is WITH_EDITOR, so
+	 *  no cooked render state can select it. Serializing it normally would harvest the material into cooked
+	 *  packages that can never use it. */
+	UPROPERTY(EditAnywhere, Category = "Rendering", meta = (DisplayName = "Live Sim Material"))
+	TObjectPtr <class UMaterialInstance> LiveSimMaterial;
+#endif // WITH_EDITORONLY_DATA
 
 	UPROPERTY(EditAnywhere, Category = "Rendering", meta = (DisplayName = "Baked UnderWater Sim Material"))
 	TObjectPtr <class UMaterialInstance> BakedSimUnderWaterMaterial;
@@ -322,7 +343,20 @@ public:
 
 	UE_API void UpdateRenderState();
 
-	UE_API void SetWaterMIDParameters(UMaterialInstanceDynamic* WaterMID);
+	/** True for every render state that runs the simulation live, as opposed to reading a bake. The callers that
+	 *  drive Rebuild() (PostLoad, TickComponent), Bake() and the secondary emitters all key off this rather than
+	 *  a single state, so a new live state picks up that behaviour without hunting down each comparison. Note
+	 *  Rebuild() itself does not test the render state - its callers decide when to run it. */
+	bool IsLiveSimRenderState() const
+	{
+		return RenderState == EShallowWaterRenderState::LiveSim
+			|| RenderState == EShallowWaterRenderState::WaterComponentWithLiveSim;
+	}
+
+	/** Binds the sim textures and decode scalars the water materials sample. When bLiveSim is set, the
+	 *  running simulation's render targets are bound in place of the baked textures; the material selects
+	 *  the matching decode through its "LiveSim" static switch. */
+	UE_API void SetWaterMIDParameters(UMaterialInstanceDynamic* WaterMID, bool bLiveSim = false);
 
 	/** Compute the world-aligned, top-down transform of the sim region (world origin, world XY size,
 	 *  and grid resolution) directly from the source/sink water bodies, without spinning up Niagara.

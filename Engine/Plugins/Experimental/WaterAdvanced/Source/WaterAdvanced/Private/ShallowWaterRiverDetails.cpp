@@ -135,7 +135,7 @@ void FShallowWaterRiverDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBui
 					SNew(SButton)
 					.OnClicked(this, &FShallowWaterRiverDetails::OnBakeSelectedSystem)
 					.IsEnabled(this, &FShallowWaterRiverDetails::CanBake)
-					.ToolTipText(LOCTEXT("BakeSystemButtonTooltip", "Bakes the river system. Requires the Live Sim render state. Disabled while painting inputs."))
+					.ToolTipText(LOCTEXT("BakeSystemButtonTooltip", "Bakes the river system. Requires a live sim render state. Disabled while painting inputs."))
 					.HAlign(HAlign_Center)
 					[
 						SNew(STextBlock)
@@ -196,10 +196,18 @@ bool FShallowWaterRiverDetails::IsNotPainting() const
 bool FShallowWaterRiverDetails::CanBake() const
 {
 	// Stays permissive when the component can't be resolved: a wrongly-greyed button is worse than an enabled
-	// one, and Bake() rejects a non-LiveSim river itself regardless of what the UI allows.
+	// one, and Bake() rejects a river that is not in a live sim state itself regardless of what the UI allows.
 	const UShallowWaterRiverComponent* RiverComponent = Component.Get();
 	return IsNotPainting()
-		&& (RiverComponent == nullptr || RiverComponent->RenderState == EShallowWaterRenderState::LiveSim);
+		&& (RiverComponent == nullptr || RiverComponent->IsLiveSimRenderState());
+}
+
+/** The live render state Reset should land in, per the river's Reset Uses Waterbody Rendering flag. */
+static EShallowWaterRenderState ResetRenderStateFor(const UShallowWaterRiverComponent* RiverComponent)
+{
+	return (RiverComponent != nullptr && RiverComponent->bResetUsesWaterbodyRendering)
+		? EShallowWaterRenderState::WaterComponentWithLiveSim
+		: EShallowWaterRenderState::LiveSim;
 }
 
 FReply FShallowWaterRiverDetails::OnResetSelectedSystem()
@@ -229,7 +237,7 @@ FReply FShallowWaterRiverDetails::OnResetSelectedSystem()
 					{
 						if (UShallowWaterRiverComponent* ShallowWaterComponent = Cast<UShallowWaterRiverComponent>(AC))
 						{
-							ShallowWaterComponent->RenderState = EShallowWaterRenderState::LiveSim;
+							ShallowWaterComponent->RenderState = ResetRenderStateFor(ShallowWaterComponent);
 							ShallowWaterComponent->Rebuild();
 							ShallowWaterComponent->UpdateRenderState();	
 							ShallowWaterComponent->ReregisterComponent();
@@ -239,9 +247,12 @@ FReply FShallowWaterRiverDetails::OnResetSelectedSystem()
 			}
 			else if (UShallowWaterRiverComponent* ShallowWaterComponent = Cast<UShallowWaterRiverComponent>(SelectedObjects[Idx].Get()))
 			{
-				ShallowWaterComponent->RenderState = EShallowWaterRenderState::LiveSim;
-				ShallowWaterComponent->UpdateRenderState();
+				// Rebuild() before UpdateRenderState(), matching the actor branch above: UpdateRenderState()
+				// binds the simulation's render targets into the water body MIDs, and only Rebuild() creates
+				// them. The other order leaves the MIDs holding nulls with nothing to re-bind them.
+				ShallowWaterComponent->RenderState = ResetRenderStateFor(ShallowWaterComponent);
 				ShallowWaterComponent->Rebuild();
+				ShallowWaterComponent->UpdateRenderState();
 				ShallowWaterComponent->ReregisterComponent();
 			}
 			
