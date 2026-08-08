@@ -156,6 +156,7 @@ namespace uba
 
 		struct MaintenanceEntry
 		{
+			u64 id = 0; // Monotonic; stable row identity for the web page (rows shift as new runs prepend)
 			u64 startTime = 0;
 			u64 durationMs = 0;
 			u64 bucketId = 0; // 0 = forced global run
@@ -175,6 +176,7 @@ namespace uba
 		static constexpr u32 MaxMaintenanceHistory = 100;
 		Futex m_maintenanceHistoryLock;
 		Vector<MaintenanceEntry> m_maintenanceHistory; // newest first
+		u64 m_maintenanceHistoryIdCounter = 0; // guarded by m_maintenanceHistoryLock
 
 		Atomic<bool> m_validateCasRequested;
 		Atomic<u64> m_lastCasValidationTime; // 0 = never ran

@@ -801,7 +801,6 @@ function renderMaintenance(rows) {
   tbody.innerHTML = '';
   $('maintempty').style.display = rows.length ? 'none' : 'block';
   const newPrev = new Map();
-  let rowIndex = 0;
   for (const m of sorted) {
     const tr = document.createElement('tr');
     const vals = [
@@ -813,9 +812,11 @@ function renderMaintenance(rows) {
     appendCells(tr, vals.map((v, i) => ['num', v]));
     tbody.appendChild(tr);
 
-    flashChanged(tr, vals, prevMaintVals.get(rowIndex), new Set([0]), 0); // 'when' ticks every poll
-    newPrev.set(rowIndex, vals);
-    ++rowIndex;
+    // keyed by the server-side run id - rows shift as new runs prepend, so index-keyed comparison
+    // would flash the entire table on every new run
+    if (prevMaintVals.has(m.id))
+      flashChanged(tr, vals, prevMaintVals.get(m.id), new Set([0]), 0); // 'when' ticks every poll
+    newPrev.set(m.id, vals);
   }
   prevMaintVals = newPrev;
 }

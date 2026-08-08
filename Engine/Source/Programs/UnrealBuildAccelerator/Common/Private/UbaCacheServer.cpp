@@ -969,8 +969,16 @@ namespace uba
 		// Maintenance must have something to do. The callers guarantee the bucket has zero active clients
 		if (bucket.forceMaintenance) // Explicitly requested from web
 			return true;
-		if (m_bucketCasTableMaxSize && bucket.m_casKeyTable.GetSize() >= m_bucketCasTableMaxSize) // Overflowing; needs emergency shrink
-			return true;
+		if (m_bucketCasTableMaxSize && bucket.m_casKeyTable.GetSize() >= m_bucketCasTableMaxSize) // Overflowing; wants a compaction opportunity
+		{
+			// Rate limited: the overflow only clears if compaction shrinks the table below the max, and when it
+			// can't (live data over the max, or clients hogging the bucket) an unconditional trigger re-queues a
+			// no-op maintenance every sweep forever
+			u64 lastMaintenance = bucket.lastMaintenanceTime;
+			u64 secondsSinceMaintenance = lastMaintenance ? GetFileTimeAsSeconds(nowFileTime - (m_creationTime + lastMaintenance)) : ~0ull;
+			if (secondsSinceMaintenance > m_bucketMaintenanceIntervalSeconds)
+				return true;
+		}
 		{
 			SCOPED_FUTEX(m_forceDeletedCasLock, lock); // Cas was force-deleted (eviction/bad cas); entries referencing it must be dropped so space can be reclaimed
 			if (bucket.forceDeletedCursor < m_forceDeletedCas.size())
@@ -1621,6 +1629,7 @@ namespace uba
 			entry.oldestEntryMs = TimeToMs(oldestTime);
 			entry.longestUnusedMs = TimeToMs(longestUnused);
 			SCOPED_FUTEX(m_maintenanceHistoryLock, historyLock);
+			entry.id = ++m_maintenanceHistoryIdCounter;
 			m_maintenanceHistory.insert(m_maintenanceHistory.begin(), entry);
 			if (m_maintenanceHistory.size() > MaxMaintenanceHistory)
 				m_maintenanceHistory.resize(MaxMaintenanceHistory);
@@ -2878,6 +2887,7 @@ namespace uba
 			entry.oldestEntryMs = TimeToMs(oldestTime);
 			entry.longestUnusedMs = TimeToMs(longestUnused);
 			SCOPED_FUTEX(m_maintenanceHistoryLock, historyLock);
+			entry.id = ++m_maintenanceHistoryIdCounter;
 			m_maintenanceHistory.insert(m_maintenanceHistory.begin(), entry);
 			if (m_maintenanceHistory.size() > MaxMaintenanceHistory)
 				m_maintenanceHistory.resize(MaxMaintenanceHistory);
@@ -3593,7 +3603,7 @@ namespace uba
 		{
 			if (count == maxCount)
 				break;
-			AppendJson(out, "%s{\"agoMs\":%llu,\"durationMs\":%llu,\"entriesAdded\":%u,\"overwritten\":%u,\"addedBytes\":%llu", count ? "," : "", (unsigned long long)TimeToMs(now - entry.startTime), (unsigned long long)entry.durationMs, entry.entriesAdded, entry.overwrittenCount, (unsigned long long)entry.addedCasBytes);
+			AppendJson(out, "%s{\"id\":%llu,\"agoMs\":%llu,\"durationMs\":%llu,\"entriesAdded\":%u,\"overwritten\":%u,\"addedBytes\":%llu", count ? "," : "", (unsigned long long)entry.id, (unsigned long long)TimeToMs(now - entry.startTime), (unsigned long long)entry.durationMs, entry.entriesAdded, entry.overwrittenCount, (unsigned long long)entry.addedCasBytes);
 			if (entry.bucketIndex != ~0u)
 				AppendJson(out, ",\"bucket\":%u,\"bucketId\":\"%llu\"", entry.bucketIndex, (unsigned long long)entry.bucketId);
 			AppendJson(out, ",\"deletedCas\":%llu,\"deletedEntries\":%llu,\"expired\":%llu,\"casCount\":%llu,\"casTotalBytes\":%llu,\"entries\":%llu,\"oldestMs\":%llu,\"unusedMs\":%llu}",
