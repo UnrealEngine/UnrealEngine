@@ -19,7 +19,7 @@ namespace UnrealBuildTool
 		protected bool bMergeModules = false;
 		protected bool bAllowUbaCompression = false;
 		protected ReadOnlyTargetRules? TargetRules = null;
-		protected static string MergeModulesAdditionalOptions = "/EXTRACTEXPORTS3";
+		protected static string MergeModulesAdditionalOptions = "/EXTRACTEXPORTS4";
 
 		/// <inheritdoc/>
 		public override void GetVersionInfo(List<string> Lines)
