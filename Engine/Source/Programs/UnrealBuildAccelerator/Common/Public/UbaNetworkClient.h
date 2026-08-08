@@ -18,6 +18,7 @@ namespace uba
 	struct BinaryWriter;
 	struct CasKey;
 	struct NetworkMessage;
+	enum MessagePriority : u8;
 
 	struct NetworkClientCreateInfo
 	{
@@ -89,6 +90,10 @@ namespace uba
 		static bool ReceiveResponseBody(void* context, bool recvError, u8* headerData, void* bodyContext, u8* bodyData, u32 bodySize);
 		void OnDisconnected(Connection& connection, u32 reason);
 		bool Send(NetworkMessage& message, void* response, u32 responseCapacity, bool async);
+		bool SendBatch(NetworkMessage& message, NetworkMessage** responseMessages, u32 responseMessageCount);
+		Connection* SelectConnection(MessagePriority priority, u32& outError);
+		u16 AllocMessageIdNoLock(NetworkMessage& message, bool& outSaturated); // 0 + outSaturated when the id space is exhausted; caller releases the lock and retries
+		bool SealAndSend(NetworkMessage& message, Connection& connection, u16 messageId);
 		const tchar* SetGetPrefix(const tchar* originalPrefix);
 
 		LogWriter& m_logWriter;

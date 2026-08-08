@@ -1454,7 +1454,6 @@ namespace uba
 	bool NetworkServer::SendResponse(const MessageInfo& info, const u8* body, u32 bodySize)
 	{
 		UBA_ASSERT(info.connectionId);
-		UBA_ASSERT(info.messageId);
 
 		LOG_STALL_SCOPE(m_logger, 5, TC("NetworkServer::SendResponse took more than %s"));
 
@@ -1470,7 +1469,17 @@ namespace uba
 		}
 		if (!found)
 			return false;
-		Connection& connection = *found;
+		return SendResponse(*found, info.messageId, body, bodySize);
+	}
+
+	bool NetworkServer::SendResponse(const ConnectionInfo& connectionInfo, u16 messageId, const u8* body, u32 bodySize)
+	{
+		return SendResponse(*(Connection*)connectionInfo.internalData, messageId, body, bodySize);
+	}
+
+	bool NetworkServer::SendResponse(Connection& connection, u16 messageId, const u8* body, u32 bodySize)
+	{
+		UBA_ASSERT(messageId);
 
 		u8 buffer[SendMaxSize];
 
@@ -1501,8 +1510,8 @@ namespace uba
 			connection.SetShouldDisconnect();
 		}
 
-		idAndSizePtr[0] = info.messageId >> 8;
-		*(u32*)(idAndSizePtr + 1) = bodySize | u32(info.messageId << 24);
+		idAndSizePtr[0] = messageId >> 8;
+		*(u32*)(idAndSizePtr + 1) = bodySize | u32(messageId << 24);
 
 		connection.Send(writer.GetData(), u32(writer.GetPosition()), TC("MessageResponse"));
 		return true;

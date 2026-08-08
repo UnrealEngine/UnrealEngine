@@ -235,6 +235,82 @@ namespace uba
 		return true;
 	}
 
+	UBA_TEST(Storage, RemoteFetchLarge) // Multi-segment fetch; exercises StorageMessageType_FetchSegments batching (server announces support in connect, client reserves one message id per segment)
+	{
+		auto& logWriter = logger.m_writer;
+		NetworkBackendTcp serverTcp(logWriter, TC("ServerTcp"));
+		NetworkBackendTcp clientTcp(logWriter, TC("ClientTcp"));
+
+		bool ctorSuccess = true;
+		NetworkServer server(ctorSuccess, logWriter);
+		NetworkClient client(ctorSuccess, logWriter);
+		auto dg = MakeGuard([&]() { client.Disconnect(); });
+
+		StringBuffer<> rootDir;
+		rootDir.Append(testRootDir).Append(TCV("Uba"));
+		CHECK_TRUE(DeleteAllFiles(logger, rootDir.data));
+
+		StorageServerCreateInfo storageServerInfo(server, rootDir.data, logger.m_writer);
+		storageServerInfo.casCapacityBytes = 1024ull * 1024 * 1024;
+		storageServerInfo.storeCompressed = false;
+		StorageServer storageServer(storageServerInfo);
+
+		auto g = MakeGuard([&]() { server.DisconnectClients(); });
+
+		rootDir.Append(TCV("Client"));
+		CHECK_TRUE(DeleteAllFiles(logger, rootDir.data));
+
+		StorageClientCreateInfo storageClientInfo(client, rootDir.data);
+		StorageClient storageClient(storageClientInfo);
+		storageClient.Start();
+
+		CHECK_TRUE(storageClient.LoadCasTable(true));
+
+		rootDir.EnsureEndsWithSlash();
+
+		CHECK_TRUEF(server.StartListen(serverTcp, 1234), TC("Failed to listen"));
+		Sleep(100);
+		CHECK_TRUEF(client.Connect(clientTcp, TC("127.0.0.1"), 1234), TC("Failed to connect"));
+		auto cg = MakeGuard([&]() { client.Disconnect(); });
+
+		constexpr u64 FileSize = 3 * 1024 * 1024 + 12345; // several segments plus an uneven tail
+		StringBuffer<> fileName;
+		fileName.Append(rootDir).Append(TCV("UbaTestFileLarge"));
+		{
+			FileAccessor fileHandle(logger, fileName.data);
+			CHECK_TRUEF(fileHandle.CreateWrite(), TC("Failed to create file for write"));
+			u32 data[1024];
+			u64 written = 0;
+			u32 counter = 0;
+			while (written < FileSize)
+			{
+				for (u32& d : data)
+					d = counter++;
+				u64 toWrite = Min(FileSize - written, u64(sizeof(data)));
+				CHECK_TRUE(fileHandle.Write(data, toWrite));
+				written += toWrite;
+			}
+			CHECK_TRUE(fileHandle.Close());
+		}
+
+		CasKey casKey;
+		CHECK_TRUE(storageServer.CalculateCasKey(casKey, {}, fileName.data));
+		casKey = AsCompressed(casKey, false);
+
+		Storage::RetrieveResult result;
+		CHECK_TRUEF(storageClient.RetrieveCasFile(result, casKey, {}, fileName.data), TC("Failed to retrieve file %s"), fileName.data);
+
+		StringBuffer<> casFile;
+		storageClient.GetCasFileName(casFile, result.casKey);
+		FileAccessor original(logger, fileName.data);
+		CHECK_TRUE(original.OpenMemoryRead());
+		FileAccessor retrieved(logger, casFile.data);
+		CHECK_TRUE(retrieved.OpenMemoryRead());
+		CHECK_TRUEF(original.GetSize() == retrieved.GetSize(), TC("Retrieved size %llu does not match original %llu"), retrieved.GetSize(), original.GetSize());
+		CHECK_TRUEF(memcmp(original.GetData(), retrieved.GetData(), original.GetSize()) == 0, TC("Retrieved content does not match original"));
+		return true;
+	}
+
 	UBA_TEST(Storage, RemoteStore2)
 	{
 		auto& logWriter = logger.m_writer;

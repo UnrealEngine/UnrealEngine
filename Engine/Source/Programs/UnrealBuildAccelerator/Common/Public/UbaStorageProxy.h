@@ -27,6 +27,7 @@ namespace uba
 		const tchar* name = TC("");
 		StorageImpl* localStorage = nullptr;
 		bool useLocalStorage = false; // Use local storage to populate proxy
+		u32 fetchSegmentsBatchCount = 8; // segments per batched upstream fetch message (see StorageClientCreateInfo::fetchSegmentsBatchCount)
 
 		void Apply(Config& config, const tchar* tableName = TC("StorageProxy"));
 	};
@@ -52,6 +53,7 @@ namespace uba
 
 		struct SegmentMessage;
 		bool HandleFetchSegment(const ConnectionInfo& connectionInfo, const WorkContext& workContext, MessageInfo& messageInfo, BinaryReader& reader, BinaryWriter& writer);
+		bool HandleFetchSegments(const ConnectionInfo& connectionInfo, MessageInfo& messageInfo, BinaryReader& reader, BinaryWriter& writer);
 		void HandleFetchSegmentReceived(SegmentMessage& mif);
 
 		bool HandleDefault(MessageInfo& messageInfo, BinaryReader& reader, BinaryWriter& writer);
@@ -114,5 +116,6 @@ namespace uba
 		u16 m_availableIdsHigh = 1;
 
 		bool m_useLocalStorage;
+		u32 m_fetchSegmentsBatchCount;
 	};
 }

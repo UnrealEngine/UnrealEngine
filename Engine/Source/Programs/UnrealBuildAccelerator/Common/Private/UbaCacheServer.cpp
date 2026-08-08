@@ -3071,7 +3071,8 @@ namespace uba
 				writer.WriteString(TCV("Running maintenance..."));
 				return true;
 			}
-			writer.WriteBool(true);
+			writer.WriteBool(true); // Success
+			writer.WriteBool(true); // Supports StorageMessageType_FetchSegments
 			auto insres = m_connections.try_emplace(connectionInfo.GetId());
 			auto& connection = insres.first->second;
 			connection.clientVersion = clientVersion;

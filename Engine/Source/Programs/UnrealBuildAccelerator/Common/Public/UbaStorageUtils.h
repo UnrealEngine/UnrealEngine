@@ -25,7 +25,7 @@ namespace uba
 	u8 GetCompressionLevel(const tchar* str);
 
 	CasKey CalculateCasKey(const u8* fileMem, u64 fileSize, bool storeCompressed, WorkManager* workManager, const tchar* hint);
-	bool SendBatchMessages(Logger& logger, NetworkClient& client, u16 fetchId, u8* slot, u64 capacity, u64 left, u32 messageMaxSize, u32& readIndex, u32& responseSize, const Function<bool()>& runInWaitFunc = {}, const tchar* hint = TC(""), u32* outError = nullptr, const Function<bool(u64)>& progressFunc = {});
+	bool SendBatchMessages(Logger& logger, NetworkClient& client, u16 fetchId, u8* slot, u64 capacity, u64 left, u32 messageMaxSize, u32& readIndex, u32& responseSize, const Function<bool()>& runInWaitFunc = {}, const tchar* hint = TC(""), u32* outError = nullptr, const Function<bool(u64)>& progressFunc = {}, u32 fetchSegmentsBatchCount = 0); // >0 = StorageMessageType_FetchSegments messages with that many segments each instead of one FetchSegment per segment; requires the server to have announced support
 	bool SendFile(Logger& logger, NetworkClient& client, WorkManager* workManager, const CasKey& casKey, const u8* sourceMem, u64 sourceSize, const tchar* hint);
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -56,6 +56,7 @@ namespace uba
 		StorageStats& m_stats;
 		StringBuffer<> m_tempPath;
 		bool m_errorOnFail = true;
+		u32 m_fetchSegmentsBatchCount = 0; // >0 = batch segment fetches (see SendBatchMessages); requires the server to have announced support
 
 		u64 lastWritten = 0;
 		u64 sizeOnDisk = 0;

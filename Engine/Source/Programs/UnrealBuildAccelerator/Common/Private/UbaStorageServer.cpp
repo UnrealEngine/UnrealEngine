@@ -975,6 +975,71 @@ namespace uba
 				return true;
 			}
 
+			case StorageMessageType_FetchSegments:
+			{
+				// Batched FetchSegment. The batch message's own response carries the FIRST segment (normal response
+				// path, including error responses on failure); the payload holds the reserved response ids for the
+				// remaining segments and each is sent as a normal response to its id, making the client's receive
+				// side identical to individual FetchSegment sends. One worker serves the whole batch and the
+				// threaded-send handoff budget paces it against a slow connection
+				u64 start = GetTime();
+				u16 fetchId = reader.ReadU16();
+				u32 firstIndex = reader.ReadU32();
+				u32 count = 1 + u32(reader.GetLeft() / sizeof(u16));
+				u64 segmentCapacity = writer.GetCapacityLeft(); // same stride as single FetchSegment responses
+
+				SCOPED_READ_LOCK(m_activeFetchesLock, lock);
+				auto findIt = m_activeFetches.find(fetchId);
+				if (findIt == m_activeFetches.end())
+					return m_logger.Detail(TC("Can't find active fetch %u, disconnected client? (fetch index %u, count %u, client id %u uid %s)"), fetchId, firstIndex, count, connectionInfo.GetId(), GuidToString(connectionInfo.GetUid()).str).ToFalse();
+				ActiveFetch& fetch = findIt->second; // This is safe because OnDisconnected can't happen while work is active
+				UBA_ASSERT(fetch.clientId == connectionInfo.GetId());
+				lock.Leave();
+
+				UBA_ASSERT(firstIndex);
+				bool isDone = false;
+				for (u32 i = 0; i != count; ++i)
+				{
+					if (isDone)
+						return m_logger.Detail(TC("Client is asking for segments past the end of fetch %u (fetch index %u, client id %u uid %s)"), fetchId, firstIndex + i, connectionInfo.GetId(), GuidToString(connectionInfo.GetUid()).str).ToFalse();
+					const u8* pos = fetch.memoryPos + (firstIndex - 1 + i) * segmentCapacity;
+					u64 toWrite = segmentCapacity;
+					u64 readOffset = pos - fetch.memoryBegin;
+					u64 viewSize = fetch.mappedView.size;
+					if (readOffset + toWrite > viewSize)
+					{
+						if (readOffset >= viewSize)
+							return m_logger.Detail(TC("Client is asking for more data than file contains (readoffset %llu, size %llu, fetch index %u, client id %u uid %s)"), readOffset, viewSize, firstIndex + i, connectionInfo.GetId(), GuidToString(connectionInfo.GetUid()).str).ToFalse();
+						toWrite = viewSize - readOffset;
+					}
+					isDone = fetch.left.fetch_sub(toWrite) == toWrite;
+					if (i == 0)
+					{
+						memcpy(writer.AllocWrite(toWrite), pos, toWrite); // first segment rides the batch message's own response
+						continue;
+					}
+					u16 segmentMessageId = reader.ReadU16();
+					if (!m_server.SendResponse(connectionInfo, segmentMessageId, pos, u32(toWrite)))
+						return false;
+				}
+
+				fetch.sendCasTime += GetTime() - start;
+
+				if (!isDone)
+					return true;
+
+				fetch.Release(*this, TC("FetchDone"));
+
+				u64 sendCasTime = fetch.sendCasTime;
+				SCOPED_WRITE_LOCK(m_activeFetchesLock, activeLock);
+				m_activeFetches.erase(fetchId);
+				activeLock.Leave();
+				PushId(fetchId);
+
+				Stats().sendCas += Timer{sendCasTime, 1};
+				return true;
+			}
+
 			case StorageMessageType_FetchEnd:
 			{
 				CasKey key = reader.ReadCasKey();

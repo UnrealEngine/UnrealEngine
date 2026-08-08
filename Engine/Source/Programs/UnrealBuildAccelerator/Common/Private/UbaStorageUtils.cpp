@@ -146,7 +146,7 @@ namespace uba
 		return ToCasKey(hasher, storeCompressed);
 	}
 
-	bool SendBatchMessages(Logger& logger, NetworkClient& client, u16 fetchId, u8* slot, u64 capacity, u64 left, u32 messageMaxSize, u32& readIndex, u32& responseSize, const Function<bool()>& runInWaitFunc, const tchar* hint, u32* outError, const Function<bool(u64)>& progressFunc)
+	bool SendBatchMessages(Logger& logger, NetworkClient& client, u16 fetchId, u8* slot, u64 capacity, u64 left, u32 messageMaxSize, u32& readIndex, u32& responseSize, const Function<bool()>& runInWaitFunc, const tchar* hint, u32* outError, const Function<bool(u64)>& progressFunc, u32 fetchSegmentsBatchCount)
 	{
 		responseSize = 0;
 
@@ -191,20 +191,49 @@ namespace uba
 		bool success = true;
 		u32 error = 0;
 		u32 inFlightCount = u32(sendCount);
-		for (u32 i=0; i!=sendCount; ++i)
+		if (fetchSegmentsBatchCount)
 		{
-			auto& entry = *new (entries + i) Entry(slot, i, messageMaxSize);
-			StackBinaryWriter<32> writer;
-			entry.message.Init(client, StorageServiceId, StorageMessageType_FetchSegment, writer);
-			writer.WriteU16(fetchId);
-			writer.WriteU32(readIndex + i + 1);
-			if (entry.message.SendAsync(entry.reader, [](bool error, void* userData) { ((EventSlim*)userData)->Set(); }, &entry.done))
-				continue;
-			error = entry.message.GetError();
-			entry.~Entry();
-			inFlightCount = i;
-			success = false;
-			break;
+			for (u32 i=0; i!=sendCount; ++i)
+			{
+				auto& entry = *new (entries + i) Entry(slot, i, messageMaxSize);
+				entry.message.InitReceive(client, entry.reader, [](bool error, void* userData) { ((EventSlim*)userData)->Set(); }, &entry.done);
+			}
+			NetworkMessage* responseMessages[256];
+			u32 batchSize = Min(fetchSegmentsBatchCount, u32(sizeof_array(responseMessages)));
+			for (u32 start=0; start != sendCount;)
+			{
+				u32 count = Min(batchSize, u32(sendCount) - start);
+				for (u32 i=0; i!=count; ++i)
+					responseMessages[i] = &entries[start + i].message;
+				StackBinaryWriter<1024> writer;
+				NetworkMessage batchMessage(client, StorageServiceId, StorageMessageType_FetchSegments, writer);
+				writer.WriteU16(fetchId);
+				writer.WriteU32(readIndex + start + 1); // segment count is implicit; the rest of the message is the response ids
+				if (!batchMessage.SendBatch(responseMessages, count))
+				{
+					error = batchMessage.GetError();
+					success = false; // affected entries are already completed with an error; the wait loop below just collects them
+				}
+				start += count;
+			}
+		}
+		else
+		{
+			for (u32 i=0; i!=sendCount; ++i)
+			{
+				auto& entry = *new (entries + i) Entry(slot, i, messageMaxSize);
+				StackBinaryWriter<32> writer;
+				entry.message.Init(client, StorageServiceId, StorageMessageType_FetchSegment, writer);
+				writer.WriteU16(fetchId);
+				writer.WriteU32(readIndex + i + 1);
+				if (entry.message.SendAsync(entry.reader, [](bool error, void* userData) { ((EventSlim*)userData)->Set(); }, &entry.done))
+					continue;
+				error = entry.message.GetError();
+				entry.~Entry();
+				inFlightCount = i;
+				success = false;
+				break;
+			}
 		}
 
 		if (runInWaitFunc)
@@ -688,7 +717,7 @@ namespace uba
 				{
 					u64 destOffset2 = destOffset + lastResponseSize;
 					u32 error;
-					if (!SendBatchMessages(logger, client, fetchId, fileMappingMem + destOffset2, leftCompressed, leftCompressed, sizeOfFirstMessage, readIndex, responseSize, writePrev, destination, &error))
+					if (!SendBatchMessages(logger, client, fetchId, fileMappingMem + destOffset2, leftCompressed, leftCompressed, sizeOfFirstMessage, readIndex, responseSize, writePrev, destination, &error, {}, m_fetchSegmentsBatchCount))
 						return logger.Error(TC("Failed to send batched messages to server while retrieving cas %s to %s. Error: %u"), CasKeyString(casKey).str, destination, error);
 					UBA_ASSERT(responseSize == leftCompressed);
 				}
@@ -706,7 +735,7 @@ namespace uba
 						return logger.Error(TC("Cas content error (2). Server believes %s was only one segment but client sees more. "));//UncompressedSize: %llu LeftUncompressed: %llu Size: %llu Left to read: %llu ResponseSize: %u. (%s)"), destination, actualSize, leftUncompressed, fileSize, left, responseSize, CasKeyString(casKey).str);
 
 					u32 error;
-					if (!SendBatchMessages(logger, client, fetchId, source, BufferSlotHalfSize, leftCompressed, sizeOfFirstMessage, readIndex, responseSize, writePrev, destination, &error))
+					if (!SendBatchMessages(logger, client, fetchId, source, BufferSlotHalfSize, leftCompressed, sizeOfFirstMessage, readIndex, responseSize, writePrev, destination, &error, {}, m_fetchSegmentsBatchCount))
 						return logger.Error(TC("Failed to send batched messages to server while retrieving cas %s to %s. Error: %u"), CasKeyString(casKey).str, destination, error);
 
 					lastSource = source;
@@ -793,7 +822,7 @@ namespace uba
 				readBuffer = compressedData;
 
 				u32 error;
-				if (!SendBatchMessages(logger, client, fetchId, compressedData + responseSize, leftCompressed, leftCompressed, sizeOfFirstMessage, readIndex, responseSize, {}, destination, &error, decompressAndWrite))
+				if (!SendBatchMessages(logger, client, fetchId, compressedData + responseSize, leftCompressed, leftCompressed, sizeOfFirstMessage, readIndex, responseSize, {}, destination, &error, decompressAndWrite, m_fetchSegmentsBatchCount))
 					return logger.Error(TC("Failed to send batched messages to server while retrieving cas %s to %s. Error: %u"), CasKeyString(casKey).str, destination, error);
 			}
 			else if (!decompressAndWrite(responseSize))
@@ -852,7 +881,7 @@ namespace uba
 						}
 					
 						u32 error;
-						if (!SendBatchMessages(logger, client, fetchId, writeDest, writeCapacity, leftCompressed, sizeOfFirstMessage, readIndex, responseSize, tryWriteDecompressed, destination, &error))
+						if (!SendBatchMessages(logger, client, fetchId, writeDest, writeCapacity, leftCompressed, sizeOfFirstMessage, readIndex, responseSize, tryWriteDecompressed, destination, &error, {}, m_fetchSegmentsBatchCount))
 							return logger.Error(TC("Failed to send batched messages to server while retrieving and decompressing cas %s to %s. Error: %u"), CasKeyString(casKey).str, destination, error);
 
 						if (extraBuffer)

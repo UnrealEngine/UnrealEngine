@@ -40,6 +40,7 @@ namespace uba
 		table.GetValueAsBool(checkExistsOnServer, TC("CheckExistsOnServer"));
 		table.GetValueAsBool(resendCas, TC("ResendCas"));
 		table.GetValueAsU32(proxyConnectionCount, TC("ProxyConnectionCount"));
+		table.GetValueAsU32(fetchSegmentsBatchCount, TC("FetchSegmentsBatchCount"));
 	}
 
 	StorageClient::StorageClient(const StorageClientCreateInfo& info)
@@ -61,6 +62,7 @@ namespace uba
 	,	m_proxyConnectionCount(info.proxyConnectionCount)
 	,	m_proxyPort(info.proxyPort)
 	,	m_proxyAddress(info.proxyAddress)
+	,	m_fetchSegmentsBatchCount(info.fetchSegmentsBatchCount)
 	{
 	}
 
@@ -624,7 +626,7 @@ namespace uba
 							return m_logger.Error(TC("Cas content error. Server believes %s was only one segment but client sees more. Size: %llu Left to read: %llu ResponseSize: %u. (%s)"), hint, fileSize, left, responseSize, casFile.data);
 						readBuffer = slot;
 						u32 error;
-						if (!SendBatchMessages(m_logger, *client, fetchId, readBuffer, BufferSlotSize, left, sizeOfFirstMessage, readIndex, responseSize, initForWrite, hint, &error))
+						if (!SendBatchMessages(m_logger, *client, fetchId, readBuffer, BufferSlotSize, left, sizeOfFirstMessage, readIndex, responseSize, initForWrite, hint, &error, {}, m_fetchSegmentsBatchCount)) // helpers, host and proxies always run the same binaries, so no capability gate
 						{
 							if (proxy)
 							{
@@ -706,7 +708,7 @@ namespace uba
 								}
 
 								u32 error;
-								if (!SendBatchMessages(m_logger, *client, fetchId, writeDest, writeCapacity, leftCompressed, sizeOfFirstMessage, readIndex, responseSize, initForWrite, hint, &error))
+								if (!SendBatchMessages(m_logger, *client, fetchId, writeDest, writeCapacity, leftCompressed, sizeOfFirstMessage, readIndex, responseSize, initForWrite, hint, &error, {}, m_fetchSegmentsBatchCount))
 								{
 									if (proxy)
 									{

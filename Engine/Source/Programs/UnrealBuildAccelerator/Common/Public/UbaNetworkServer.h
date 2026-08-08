@@ -138,6 +138,7 @@ namespace uba
 		bool DoAdditionalWork();
 
 		bool SendResponse(const MessageInfo& info, const u8* body, u32 bodySize);
+		bool SendResponse(const ConnectionInfo& connectionInfo, u16 messageId, const u8* body, u32 bodySize); // lock-free variant for handlers answering reserved batch ids; the executing handler pins the connection
 		bool SendKeepAlive();
 
 		void RemoveDisconnectedConnections();
@@ -148,6 +149,7 @@ namespace uba
 		class Connection;
 		friend ConnectionInfo;
 
+		bool SendResponse(Connection& connection, u16 messageId, const u8* body, u32 bodySize);
 		Worker* PopWorker();
 		Worker* PopWorkerNoLock();
 		void PushWorker(Worker* worker);

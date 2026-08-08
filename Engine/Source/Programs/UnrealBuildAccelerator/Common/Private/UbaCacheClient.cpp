@@ -60,6 +60,7 @@ namespace uba
 		if (!tablePtr)
 			return;
 		const ConfigTable& table = *tablePtr;
+		table.GetValueAsU32(fetchSegmentsBatchCount, TC("FetchSegmentsBatchCount"));
 		table.GetValueAsBool(useDirectoryPreparsing, TC("UseDirectoryPreparsing"));
 		table.GetValueAsBool(validateCacheWritesInput, TC("ValidateCacheWritesInput"));
 		table.GetValueAsBool(validateCacheWritesOutput, TC("ValidateCacheWritesOutput"));
@@ -173,6 +174,7 @@ namespace uba
 		m_validateCacheWritesOutput = info.validateCacheWritesOutput;
 		m_useCacheHit = info.useCacheHit;
 		m_useMappingForCreatedCas = info.useMappingForCreatedCas;
+		m_fetchSegmentsBatchCount = info.fetchSegmentsBatchCount;
 		m_useRoots = info.useRoots;
 		m_connected = false;
 
@@ -195,6 +197,9 @@ namespace uba
 					bool success = reader.ReadBool();
 					if (success)
 					{
+						if (!reader.GetLeft() || !reader.ReadBool())
+							m_fetchSegmentsBatchCount = 0;
+
 						if (retryCount != 0)
 							m_logger.Info(TC("Connected to cache server"));
 						m_connected = true;
@@ -1085,6 +1090,7 @@ namespace uba
 		}
 
 		FileFetcher fetcher { m_storage.m_bufferSlots, storageStats };
+		fetcher.m_fetchSegmentsBatchCount = m_fetchSegmentsBatchCount;
 		fetcher.m_errorOnFail = false;
 
 		// TODO: This probably is not needed but is correct. Since there could be deferred entries of the file we are downloading and writing to
@@ -1254,6 +1260,7 @@ namespace uba
 
 		StorageStats storageStats;
 		FileFetcher fetcher { m_storage.m_bufferSlots, storageStats };
+		fetcher.m_fetchSegmentsBatchCount = m_fetchSegmentsBatchCount;
 		bool destinationIsCompressed = false;
 		if (destinationFile)
 		{

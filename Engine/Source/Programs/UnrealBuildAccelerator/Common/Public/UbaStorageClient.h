@@ -31,6 +31,7 @@ namespace uba
 		bool resendCas = false; // Will try to send created file everytime even if the cas has been seen before
 		
 		u32 proxyConnectionCount = 4;
+		u32 fetchSegmentsBatchCount = 8; // segments per batched fetch message; balances rpc count against how long small fetches queue behind bulk segment trains on a shared connection
 		GetProxyBackendCallback* getProxyBackendCallback = nullptr;
 		void* getProxyBackendUserData = nullptr;
 		StartProxyCallback* startProxyCallback = nullptr;
@@ -104,6 +105,7 @@ namespace uba
 		u32 m_proxyConnectionCount;
 		u16 m_proxyPort = 0;
 		TString m_proxyAddress;
+		u32 m_fetchSegmentsBatchCount;
 	};
 
 }

@@ -674,30 +674,28 @@ namespace uba
 		}
 	}
 
-	bool NetworkClient::Send(NetworkMessage& message, void* response, u32 responseCapacity, bool async)
+	NetworkClient::Connection* NetworkClient::SelectConnection(MessagePriority priority, u32& outError)
 	{
 		SCOPED_READ_LOCK(m_connectionsLock, connectionLock);
 		SCOPED_FUTEX(m_connectionsItLock, connectionItLock);
 		if (m_connectionsIt == m_connections.end())
 		{
 			if (m_isDisconnecting)
-				message.m_error = 11;
+				outError = 11;
 			else if (!m_connections.empty())
-				message.m_error = 12; // should never happen
+				outError = 12; // should never happen
 			else
-				message.m_error = 6;
-			if (async)
-				message.Done(false);
-			return false;
+				outError = 6;
+			return nullptr;
 		}
 
 		// Skip connections that has disconnected
 		Connection* connectionPtr = nullptr;
-		
+
 		if (m_useMessagePriority)
 		{
 			Connection* firstConnectionPtr = &m_connections.front();
-			if (message.m_priority == HasPriority && firstConnectionPtr->connected)
+			if (priority == HasPriority && firstConnectionPtr->connected)
 			{
 				connectionPtr = firstConnectionPtr;
 			}
@@ -735,94 +733,44 @@ namespace uba
 					break;
 			}
 		}
+		return connectionPtr;
+	}
 
-		connectionItLock.Leave();
-		connectionLock.Leave();
-
-		Connection& connection = *connectionPtr;
-
-		message.m_response = response;
-		message.m_responseCapacity = responseCapacity;
-		message.m_connection = &connection;
-		message.m_cryptoIV = connection.cryptoIV;
-
-		BinaryWriter& writer = *message.m_sendWriter;
-
-		u16 messageId = 0;
-		EventSlim gotResponse;
-
-
-		if (response)
+	u16 NetworkClient::AllocMessageIdNoLock(NetworkMessage& message, bool& outSaturated)
+	{
+		outSaturated = false;
+		u16 messageId;
+		if (m_availableMessageIds.empty())
 		{
-			if (!async)
+			if (m_activeMessageIdMax == 65534)
 			{
-				if (!gotResponse.Create(EventResetType_Manual))
-				{
-					m_logger.Error(TC("Failed to create event, this should not happen?!?"));
-					message.m_error = 13;
-					OnDisconnected(connection, 13);
-					return false;
-				}
+				outSaturated = true;
+				return 0;
 			}
-
-			LOG_STALL_SCOPE(m_logger, 5, TC("Took more than %s to get message id"));
-
-			while (true)
-			{
-				SCOPED_WRITE_LOCK(m_activeMessagesLock, lock);
-				if (m_availableMessageIds.empty())
-				{
-					if (!connection.connected)
-					{
-						message.m_error = 7;
-						if (async)
-							message.Done(false);
-						return false;
-					}
-
-					if (m_activeMessageIdMax == 65534)
-					{
-						lock.Leave();
-						m_logger.Info(TC("Reached max limit of active message ids (65534). Waiting 1 second"));
-						Sleep(100u + u32(rand()) % 900u);
-						continue;
-					}
-					messageId = m_activeMessageIdMax++;
-
-					if (m_activeMessages.size() < m_activeMessageIdMax)
-						m_activeMessages.resize(size_t(m_activeMessageIdMax) + 1024);
-				}
-				else
-				{
-					messageId = m_availableMessageIds.back();
-					m_availableMessageIds.pop_back();
-				}
-
-				UBA_ASSERT(!m_activeMessages[messageId]);
-				m_activeMessages[messageId] = &message;
-
-				message.m_id = messageId;
-				message.m_sendContext.flags = NetworkBackend::SendFlags_ExternalWait;
-				if (!async)
-				{
-					UBA_ASSERT(!message.m_doneFunc);
-					message.m_doneUserData = &gotResponse;
-					message.m_doneFunc = [](bool error, void* userData) { ((EventSlim*)userData)->Set(); };
-				}
-				break;
-			}
+			messageId = m_activeMessageIdMax++;
+			if (m_activeMessages.size() < m_activeMessageIdMax)
+				m_activeMessages.resize(size_t(m_activeMessageIdMax) + 1024);
 		}
+		else
+		{
+			messageId = m_availableMessageIds.back();
+			m_availableMessageIds.pop_back();
+		}
+		UBA_ASSERT(!m_activeMessages[messageId]);
+		m_activeMessages[messageId] = &message;
+		message.m_id = messageId;
+		return messageId;
+	}
 
-		UBA_ASSERT(messageId < 65535);
-
+	bool NetworkClient::SealAndSend(NetworkMessage& message, Connection& connection, u16 messageId)
+	{
+		BinaryWriter& writer = *message.m_sendWriter;
 		u32 sendSize = u32(writer.GetPosition());
 		u8* data = writer.GetData();
 		data[1] = messageId >> 8;
 		u32 dataSize = sendSize - 6;
 		UBA_ASSERTF(dataSize || data[0] == 1, TC("NetworkMessage must have data size of at least 1."));
 		*(u32*)(data + 2) = dataSize | u32(messageId) << 24;
-
-		//m_logger.Debug(TC("Send: %u, %u, %u, %u"), data[0], data[1], data[2], sendSize - 7);
 
 		u32 bodySize = sendSize - SendHeaderSize;
 		if (m_cryptoKey && bodySize)
@@ -836,7 +784,6 @@ namespace uba
 				return false;
 			}
 		}
-
 
 		m_sendBytes += sendSize;
 
@@ -864,6 +811,145 @@ namespace uba
 			OnDisconnected(connection, 10);
 			return false;
 		}
+		return true;
+	}
+
+	bool NetworkClient::SendBatch(NetworkMessage& message, NetworkMessage** responseMessages, u32 responseMessageCount)
+	{
+		u32 selectError = 0;
+		Connection* connectionPtr = SelectConnection(message.m_priority, selectError);
+		if (!connectionPtr)
+		{
+			message.m_error = selectError;
+			for (u32 i = 0; i != responseMessageCount; ++i)
+			{
+				auto& rm = *responseMessages[i];
+				rm.m_error = selectError;
+				rm.m_doneFunc(true, rm.m_doneUserData);
+			}
+			return false;
+		}
+		Connection& connection = *connectionPtr;
+
+		BinaryWriter& writer = *message.m_sendWriter;
+		UBA_ASSERT(writer.GetCapacityLeft() >= responseMessageCount * 2u);
+
+		{
+			LOG_STALL_SCOPE(m_logger, 5, TC("Took more than %s to get batch message ids"));
+			SCOPED_WRITE_LOCK(m_activeMessagesLock, lock);
+			for (u32 i = 0; i != responseMessageCount;)
+			{
+				auto& rm = *responseMessages[i];
+				if (m_availableMessageIds.empty() && !connection.connected)
+				{
+					// Registered messages are completed here; unregistered ones never got an id so Done would not fire their callback
+					for (u32 j = 0; j != responseMessageCount; ++j)
+					{
+						auto& fm = *responseMessages[j];
+						fm.m_error = 7;
+						if (fm.m_id)
+							fm.Done(false);
+						else
+							fm.m_doneFunc(true, fm.m_doneUserData);
+					}
+					message.m_error = 7;
+					return false;
+				}
+				bool saturated;
+				u16 id = AllocMessageIdNoLock(rm, saturated);
+				if (saturated)
+				{
+					lock.Leave();
+					m_logger.Info(TC("Reached max limit of active message ids (65534). Waiting 1 second"));
+					Sleep(100u + u32(rand()) % 900u);
+					lock.Enter();
+					continue;
+				}
+				rm.m_connection = &connection;
+				rm.m_cryptoIV = connection.cryptoIV;
+				rm.m_sendContext.flags = NetworkBackend::SendFlags_ExternalWait;
+				if (i)
+					writer.WriteU16(id);
+				++i;
+			}
+		}
+
+		// The message is sealed with the FIRST response message's id, so its normal response (including error
+		// responses on handler failure) completes responseMessages[0]; the payload ids cover the rest.
+		// On failure OnDisconnected has already completed the registered response messages with an error
+		return SealAndSend(message, connection, responseMessages[0]->m_id);
+	}
+
+	bool NetworkClient::Send(NetworkMessage& message, void* response, u32 responseCapacity, bool async)
+	{
+		u32 selectError = 0;
+		Connection* connectionPtr = SelectConnection(message.m_priority, selectError);
+		if (!connectionPtr)
+		{
+			message.m_error = selectError;
+			if (async)
+				message.Done(false);
+			return false;
+		}
+		Connection& connection = *connectionPtr;
+
+		message.m_response = response;
+		message.m_responseCapacity = responseCapacity;
+		message.m_connection = &connection;
+		message.m_cryptoIV = connection.cryptoIV;
+
+		u16 messageId = 0;
+		EventSlim gotResponse;
+
+
+		if (response)
+		{
+			if (!async)
+			{
+				if (!gotResponse.Create(EventResetType_Manual))
+				{
+					m_logger.Error(TC("Failed to create event, this should not happen?!?"));
+					message.m_error = 13;
+					OnDisconnected(connection, 13);
+					return false;
+				}
+			}
+
+			LOG_STALL_SCOPE(m_logger, 5, TC("Took more than %s to get message id"));
+
+			while (true)
+			{
+				SCOPED_WRITE_LOCK(m_activeMessagesLock, lock);
+				if (m_availableMessageIds.empty() && !connection.connected)
+				{
+					message.m_error = 7;
+					if (async)
+						message.Done(false);
+					return false;
+				}
+				bool saturated;
+				messageId = AllocMessageIdNoLock(message, saturated);
+				if (!saturated)
+				{
+					message.m_sendContext.flags = NetworkBackend::SendFlags_ExternalWait;
+					if (!async)
+					{
+						UBA_ASSERT(!message.m_doneFunc);
+						message.m_doneUserData = &gotResponse;
+						message.m_doneFunc = [](bool error, void* userData) { ((EventSlim*)userData)->Set(); };
+					}
+					break;
+				}
+				lock.Leave();
+				m_logger.Info(TC("Reached max limit of active message ids (65534). Waiting 1 second"));
+				Sleep(100u + u32(rand()) % 900u);
+			}
+		}
+
+		UBA_ASSERT(messageId < 65535);
+
+		if (!SealAndSend(message, connection, messageId))
+			return false;
 
 		if (async)
 			return true;
@@ -928,6 +1014,16 @@ namespace uba
 		data[0] = u8(serviceId << 6) | messageType;
 	}
 
+	void NetworkMessage::InitReceive(NetworkClient& client, BinaryReader& response, DoneFunc* func, void* userData)
+	{
+		UBA_ASSERT(!m_id && !m_doneFunc);
+		m_client = &client;
+		m_doneFunc = func;
+		m_doneUserData = userData;
+		m_response = (u8*)response.GetPositionData();
+		m_responseCapacity = u32(response.GetLeft());
+	}
+
 	bool NetworkMessage::Send()
 	{
 		return m_client->Send(*this, nullptr, 0, false);
@@ -937,6 +1033,11 @@ namespace uba
 	{
 		TimerScope ts(outTimer);
 		return Send();
+	}
+
+	bool NetworkMessage::SendBatch(NetworkMessage** responseMessages, u32 responseMessageCount)
+	{
+		return m_client->SendBatch(*this, responseMessages, responseMessageCount);
 	}
 
 	bool NetworkMessage::Send(BinaryReader& response)
