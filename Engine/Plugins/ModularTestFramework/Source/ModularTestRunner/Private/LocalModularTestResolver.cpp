@@ -285,12 +285,14 @@ void FLocalModularTestResolver::ResolvePlugins(TConstArrayView<FModularTestUnres
 		FString ResolvedPluginName = LocalModularTestResolver::ResolvePluginName(PluginToResolve, PluginVersePathToNameMap);
 		if (ResolvedPluginName.IsEmpty())
 		{
+			UE::MTF::RecordCompanionSkipReason(PluginToResolve.ToString(), TEXT("does not resolve to a plugin name in this process"));
 			continue;
 		}
 
 		TSharedPtr<IPlugin> Plugin = PM.FindPlugin(ResolvedPluginName);
 		if (!Plugin.IsValid())
 		{
+			UE::MTF::RecordCompanionSkipReason(PluginToResolve.ToString(), TEXT("does not match any plugin discovered by this host"));
 			continue;
 		}
 
@@ -305,14 +307,6 @@ void FLocalModularTestResolver::ResolvePlugins(TConstArrayView<FModularTestUnres
 		}
 		else
 		{
-			FString MissingDependency;
-			if (!UE::MTF::AreRequiredPluginsEnabled(ResolvedPluginName, &MissingDependency))
-			{
-				UE_LOGF(LogModularTest, Display, "[LocalModularTestResolver] Skipping TestCompanion '%ls' (as '%ls'): required plugin '%ls' is not enabled in this process.", *PluginToResolve.ToString(), *ResolvedPluginName, *MissingDependency);
-				UE::MTF::RecordCompanionSkipReason(PluginToResolve.ToString(), FString::Printf(TEXT("required plugin '%s' is not enabled in this process"), *MissingDependency));
-				continue;
-			}
-
 			FString MissingModule;
 			if (!UE::MTF::AreRequiredModulesAvailable(ResolvedPluginName, &MissingModule))
 			{
@@ -321,16 +315,37 @@ void FLocalModularTestResolver::ResolvePlugins(TConstArrayView<FModularTestUnres
 				continue;
 			}
 
-			UE::MTF::MountExplicitlyLoadedDependencies(ResolvedPluginName, TEXT("[LocalModularTestResolver]"));
-			if (!PM.MountExplicitlyLoadedPlugin(ResolvedPluginName))
+			FString BlockingReason;
+			if (!UE::MTF::MountRequiredPlugins(ResolvedPluginName, &BlockingReason, TEXT("[LocalModularTestResolver]")))
 			{
+				UE_LOGF(LogModularTest, Display, "[LocalModularTestResolver] Skipping TestCompanion '%ls' (as '%ls'): %ls.", *PluginToResolve.ToString(), *ResolvedPluginName, *BlockingReason);
+				UE::MTF::RecordCompanionSkipReason(PluginToResolve.ToString(), BlockingReason);
 				continue;
 			}
+
+			if (!PM.MountExplicitlyLoadedPlugin(ResolvedPluginName))
+			{
+				UE_LOGF(LogModularTest, Display, "[LocalModularTestResolver] Skipping TestCompanion '%ls' (as '%ls'): the plugin manager refused the mount.", *PluginToResolve.ToString(), *ResolvedPluginName);
+				UE::MTF::RecordCompanionSkipReason(PluginToResolve.ToString(), TEXT("the plugin manager refused the mount"));
+				continue;
+			}
+
 			Plugin = PM.FindPlugin(ResolvedPluginName);
 			if (!Plugin.IsValid() || !Plugin->IsEnabled())
 			{
+				UE_LOGF(LogModularTest, Display, "[LocalModularTestResolver] Skipping TestCompanion '%ls' (as '%ls'): not enabled after mount.", *PluginToResolve.ToString(), *ResolvedPluginName);
+				UE::MTF::RecordCompanionSkipReason(PluginToResolve.ToString(), TEXT("not enabled after mount"));
 				continue;
 			}
+		}
+
+		// The mount reports success even when a module fails to load; an earlier mount can be in the same state.
+		FString UnloadedModule;
+		if (!UE::MTF::AreMountedModulesLoaded(ResolvedPluginName, &UnloadedModule))
+		{
+			UE_LOGF(LogModularTest, Display, "[LocalModularTestResolver] Skipping TestCompanion '%ls' (as '%ls'): module '%ls' never loaded.", *PluginToResolve.ToString(), *ResolvedPluginName, *UnloadedModule);
+			UE::MTF::RecordCompanionSkipReason(PluginToResolve.ToString(), FString::Printf(TEXT("module '%s' never loaded"), *UnloadedModule));
+			continue;
 		}
 
 		Results.Add({ PluginToResolve, MakeValue(MakeShared<FBasicModularTestResolvedPluginHandle>(MoveTemp(ResolvedPluginName), WeakSelf)) });

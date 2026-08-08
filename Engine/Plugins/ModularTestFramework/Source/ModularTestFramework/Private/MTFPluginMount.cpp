@@ -65,45 +65,364 @@ namespace UE::MTF
 		}
 	}
 
-	bool AreRequiredPluginsEnabled(const FString& PluginName, FString* OutMissingDependency)
+	bool RequiresBootTimeLoad(const FString& PluginName, FString* OutEarlyModule)
 	{
-		IPluginManager& PluginManager = IPluginManager::Get();
+		if (OutEarlyModule)
+		{
+			OutEarlyModule->Reset();
+		}
 
-		TSharedPtr<IPlugin> Plugin = PluginManager.FindPlugin(PluginName);
+		TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(PluginName);
 		if (!Plugin.IsValid())
 		{
 			return false;
 		}
 
+		for (const FModuleDescriptor& Module : Plugin->GetDescriptor().Modules)
+		{
+			if (Module.LoadingPhase == ELoadingPhase::None || !Module.IsLoadedInCurrentConfiguration())
+			{
+				continue;
+			}
+
+			if (Module.LoadingPhase < ELoadingPhase::Default)
+			{
+				if (OutEarlyModule)
+				{
+					*OutEarlyModule = Module.Name.ToString();
+				}
+
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	FString GetHostRefusalReason(const FString& PluginName)
+	{
+		TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(PluginName);
+		if (!Plugin.IsValid())
+		{
+			return TEXT("was not discovered in this process");
+		}
+
+		if (FPlatformMisc::ShouldDisablePluginAtRuntime(PluginName))
+		{
+			return TEXT("is disabled at runtime by this platform");
+		}
+
+		const FPluginDescriptor& Descriptor = Plugin->GetDescriptor();
+		const FString Platform = FPlatformMisc::GetUBTPlatform();
+		const EBuildTargetType TargetType = FApp::GetBuildTargetType();
+
+		// Mirrors the engine's own descriptor gating, including its editor exemption from the platform check.
+		const bool bLoadPluginsForTargetPlatforms = (TargetType == EBuildTargetType::Editor);
+		if (!bLoadPluginsForTargetPlatforms && !Descriptor.SupportsTargetPlatform(Platform))
+		{
+			return FString::Printf(TEXT("does not support platform '%s'"), *Platform);
+		}
+
+		if (TargetType == EBuildTargetType::Program)
+		{
+			// UE_APP_NAME bakes the shared build environment's app name into this DLL; the running program's name comes from the executable.
+			const FString TargetName = FApp::GetName();
+			if (!Descriptor.SupportedPrograms.Contains(TargetName))
+			{
+				return FString::Printf(TEXT("is absent from its own SupportedPrograms list, so program host '%s' can never load it"), *TargetName);
+			}
+		}
+
+		FString MissingModule;
+		if (!AreRequiredModulesAvailable(PluginName, &MissingModule))
+		{
+			return FString::Printf(TEXT("needs module '%s', which is not built into this binary"), *MissingModule);
+		}
+
+		return {};
+	}
+
+	static FMTFPluginMountFacts GatherPluginMountFacts(const FString& PluginName)
+	{
+		FMTFPluginMountFacts Facts;
+
+		TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(PluginName);
+		if (!Plugin.IsValid())
+		{
+			return Facts;
+		}
+
+		const FPluginDescriptor& Descriptor = Plugin->GetDescriptor();
+		Facts.bDiscovered = true;
+		Facts.bEnabled = Plugin->IsEnabled();
+		Facts.bMounted = Plugin->IsMounted();
+		Facts.bExplicitlyLoaded = Descriptor.bExplicitlyLoaded;
+
 		const FString Platform = FPlatformMisc::GetUBTPlatform();
 		const EBuildConfiguration Configuration = FApp::GetBuildConfiguration();
 		const EBuildTargetType TargetType = FApp::GetBuildTargetType();
 
-		for (const FPluginReferenceDescriptor& Dep : Plugin->GetDescriptor().Plugins)
+		for (const FPluginReferenceDescriptor& Dep : Descriptor.Plugins)
 		{
 			if (!Dep.bEnabled || Dep.bOptional)
 			{
 				continue;
 			}
 
-			// Mirror the engine's own reference gating - a dep not enabled for this platform/config/target is not required here.
+			// A dep not referenced for this platform/config/target is not required here.
 			if (!Dep.IsEnabledForPlatform(Platform) || !Dep.IsEnabledForTargetConfiguration(Configuration) || !Dep.IsEnabledForTarget(TargetType))
 			{
 				continue;
 			}
 
-			// ExplicitlyLoaded deps are sibling companions the runner mounts itself, each gated on its own mount.
-			TSharedPtr<IPlugin> DepPlugin = PluginManager.FindPlugin(Dep.Name);
-			if (DepPlugin.IsValid() && DepPlugin->GetDescriptor().bExplicitlyLoaded)
+			Facts.RequiredDependencies.Add(Dep.Name);
+		}
+
+		// Deriving the reason probes the module manager, so skip it for plugins that are already up.
+		if (!Facts.bEnabled || (Facts.bExplicitlyLoaded && !Facts.bMounted))
+		{
+			Facts.HostRefusalReason = GetHostRefusalReason(PluginName);
+		}
+
+		return Facts;
+	}
+
+	FMTFDependencyMountPlan PlanDependencyMounts(const FString& RootPluginName, TFunctionRef<FMTFPluginMountFacts(const FString&)> GetFacts)
+	{
+		FMTFDependencyMountPlan Plan;
+
+		TSet<FString> Planned;
+		TSet<FString> OnStack;
+
+		TFunction<bool(const FString&, bool)> Visit = [&Plan, &Planned, &OnStack, &GetFacts, &Visit](const FString& PluginName, bool bIsRoot) -> bool
+		{
+			// A back edge is owned by the frame that opened it, so a cycle resolves instead of recursing forever.
+			if (Planned.Contains(PluginName) || OnStack.Contains(PluginName))
+			{
+				return true;
+			}
+
+			const FMTFPluginMountFacts Facts = GetFacts(PluginName);
+
+			if (!bIsRoot)
+			{
+				if (!Facts.bDiscovered)
+				{
+					Plan.BlockingReason = FString::Printf(TEXT("required plugin '%s' was not discovered in this process"), *PluginName);
+					Plan.BlockingPluginName = PluginName;
+					return false;
+				}
+
+				if (!Facts.bExplicitlyLoaded)
+				{
+					if (Facts.bEnabled)
+					{
+						Planned.Add(PluginName);
+						return true;
+					}
+
+					const FString Reason = Facts.HostRefusalReason.IsEmpty()
+						? FString(TEXT("is not enabled in this process, and only ExplicitlyLoaded plugins can be mounted on demand"))
+						: Facts.HostRefusalReason;
+
+					Plan.BlockingReason = FString::Printf(TEXT("required plugin '%s' %s"), *PluginName, *Reason);
+					Plan.BlockingPluginName = PluginName;
+					return false;
+				}
+
+				// ExplicitlyLoaded deps are gated on their own mount, so an unloadable one is skipped, not fatal.
+				if (!Facts.HostRefusalReason.IsEmpty())
+				{
+					Planned.Add(PluginName);
+					Plan.Steps.Add({ PluginName, Facts.HostRefusalReason });
+					return true;
+				}
+			}
+
+			OnStack.Add(PluginName);
+
+			for (const FString& Dependency : Facts.RequiredDependencies)
+			{
+				if (!Visit(Dependency, false))
+				{
+					OnStack.Remove(PluginName);
+					return false;
+				}
+			}
+
+			OnStack.Remove(PluginName);
+			Planned.Add(PluginName);
+
+			// The caller mounts the root itself; anything already up needs no step.
+			if (!bIsRoot && !(Facts.bEnabled && Facts.bMounted))
+			{
+				Plan.Steps.Add({ PluginName, FString() });
+			}
+
+			return true;
+		};
+
+		Visit(RootPluginName, /*bIsRoot=*/true);
+
+		return Plan;
+	}
+
+	FMTFLoadabilityInfo ComputeLoadabilityTier(const FString& RootPluginName)
+	{
+		check(IsInGameThread());
+
+		FMTFLoadabilityInfo Info;
+		Info.RootPluginName = RootPluginName;
+
+		TSharedPtr<IPlugin> RootPlugin = IPluginManager::Get().FindPlugin(RootPluginName);
+		if (!RootPlugin.IsValid())
+		{
+			Info.Tier = EMTFLoadabilityTier::Unavailable;
+			Info.ReasonText = TEXT("was not discovered in this process");
+			return Info;
+		}
+
+		Info.bProjectTreeRoot = RootPlugin->GetLoadedFrom() == EPluginLoadedFrom::Project;
+		Info.RootPluginBaseDir = FPaths::ConvertRelativePathToFull(RootPlugin->GetBaseDir());
+
+		const FString RootRefusal = GetHostRefusalReason(RootPluginName);
+		if (!RootRefusal.IsEmpty())
+		{
+			Info.Tier = EMTFLoadabilityTier::Unavailable;
+			Info.ReasonText = RootRefusal;
+			return Info;
+		}
+
+		const FMTFDependencyMountPlan Plan = PlanDependencyMounts(RootPluginName, [](const FString& PluginName) { return GatherPluginMountFacts(PluginName); });
+
+		if (!Plan.BlockingReason.IsEmpty())
+		{
+			// A blocked non-explicit dep that exists in the project tree enables under a project boot; anything else is a wall.
+			const TSharedPtr<IPlugin> BlockedDep = IPluginManager::Get().FindPlugin(Plan.BlockingPluginName);
+
+			if (BlockedDep.IsValid() && BlockedDep->GetLoadedFrom() == EPluginLoadedFrom::Project)
+			{
+				Info.Tier = EMTFLoadabilityTier::NeedsProjectBoot;
+			}
+			else
+			{
+				Info.Tier = EMTFLoadabilityTier::Unavailable;
+			}
+
+			Info.ReasonText = Plan.BlockingReason;
+			return Info;
+		}
+
+		FString EarlyModule;
+		if (RequiresBootTimeLoad(RootPluginName, &EarlyModule))
+		{
+			Info.Tier = EMTFLoadabilityTier::RelaunchWithChunk;
+			Info.ReasonText = FString::Printf(TEXT("module '%s' declares a pre-Default loading phase"), *EarlyModule);
+			return Info;
+		}
+
+		for (const FMTFDependencyMountStep& Step : Plan.Steps)
+		{
+			if (!Step.SkipReason.IsEmpty())
 			{
 				continue;
 			}
 
-			if (!PluginManager.FindEnabledPlugin(Dep.Name).IsValid())
+			if (RequiresBootTimeLoad(Step.PluginName, &EarlyModule))
 			{
-				if (OutMissingDependency)
+				Info.Tier = EMTFLoadabilityTier::RelaunchWithChunk;
+				Info.ReasonText = FString::Printf(TEXT("dependency '%s' module '%s' declares a pre-Default loading phase"), *Step.PluginName, *EarlyModule);
+				return Info;
+			}
+		}
+
+		return Info;
+	}
+
+	bool MountRequiredPlugins(const FString& RootPluginName, FString* OutBlockingReason, const TCHAR* InLogContextPrefix)
+	{
+		check(IsInGameThread());
+
+		const FMTFDependencyMountPlan Plan = PlanDependencyMounts(RootPluginName, [](const FString& PluginName) { return GatherPluginMountFacts(PluginName); });
+
+		if (!Plan.BlockingReason.IsEmpty())
+		{
+			if (OutBlockingReason)
+			{
+				*OutBlockingReason = Plan.BlockingReason;
+			}
+
+			return false;
+		}
+
+		IPluginManager& PluginManager = IPluginManager::Get();
+
+		for (const FMTFDependencyMountStep& Step : Plan.Steps)
+		{
+			if (!Step.SkipReason.IsEmpty())
+			{
+				UE_LOGF(LogModularTest, Display, "%ls Skipping dependency '%ls' of '%ls': it %ls.", InLogContextPrefix, *Step.PluginName, *RootPluginName, *Step.SkipReason);
+				continue;
+			}
+
+			UE_LOGF(LogModularTest, Display, "%ls Mounting dependency '%ls' of '%ls'.", InLogContextPrefix, *Step.PluginName, *RootPluginName);
+			if (!PluginManager.MountExplicitlyLoadedPlugin(Step.PluginName))
+			{
+				if (OutBlockingReason)
 				{
-					*OutMissingDependency = Dep.Name;
+					*OutBlockingReason = FString::Printf(TEXT("dependency '%s' failed to mount"), *Step.PluginName);
+				}
+
+				return false;
+			}
+
+			// The mount reports success even when a module fails to load; only the module manager knows the truth.
+			FString UnloadedModule;
+			if (!AreMountedModulesLoaded(Step.PluginName, &UnloadedModule))
+			{
+				if (OutBlockingReason)
+				{
+					*OutBlockingReason = UnloadedModule.IsEmpty()
+						? FString::Printf(TEXT("dependency '%s' vanished after mounting"), *Step.PluginName)
+						: FString::Printf(TEXT("dependency '%s' mounted but module '%s' never loaded"), *Step.PluginName, *UnloadedModule);
+				}
+
+				return false;
+			}
+		}
+
+		return true;
+	}
+
+	bool AreMountedModulesLoaded(const FString& PluginName, FString* OutUnloadedModule)
+	{
+		check(IsInGameThread());
+
+		if (OutUnloadedModule)
+		{
+			OutUnloadedModule->Reset();
+		}
+
+		TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(PluginName);
+		if (!Plugin.IsValid())
+		{
+			return false;
+		}
+
+		FModuleManager& ModuleManager = FModuleManager::Get();
+
+		for (const FModuleDescriptor& Module : Plugin->GetDescriptor().Modules)
+		{
+			if (Module.LoadingPhase == ELoadingPhase::None || !Module.IsLoadedInCurrentConfiguration())
+			{
+				continue;
+			}
+
+			if (!ModuleManager.IsModuleLoaded(Module.Name))
+			{
+				if (OutUnloadedModule)
+				{
+					*OutUnloadedModule = Module.Name.ToString();
 				}
 
 				return false;
@@ -176,16 +495,20 @@ namespace UE::MTF
 
 	void ResetCompanionSkipReasons()
 	{
+		check(IsInGameThread());
 		GCompanionSkipReasons.Reset();
 	}
 
 	void RecordCompanionSkipReason(const FString& UnresolvedRef, const FString& Reason)
 	{
+		check(IsInGameThread());
 		GCompanionSkipReasons.Add(UnresolvedRef, Reason);
 	}
 
 	bool FindCompanionSkipReason(const FString& UnresolvedRef, FString& OutReason)
 	{
+		check(IsInGameThread());
+
 		if (const FString* Reason = GCompanionSkipReasons.Find(UnresolvedRef))
 		{
 			OutReason = *Reason;
@@ -197,82 +520,8 @@ namespace UE::MTF
 
 	TMap<FString, FString> GetCompanionSkipReasons()
 	{
+		check(IsInGameThread());
 		return GCompanionSkipReasons;
-	}
-
-	void MountExplicitlyLoadedDependencies(const FString& RootPluginName, const TCHAR* InLogContextPrefix)
-	{
-		IPluginManager& PluginManager = IPluginManager::Get();
-
-		TSet<FString> TransitiveExplicit;
-		TArray<FString> Frontier;
-		Frontier.Add(RootPluginName);
-
-		TSet<FString> Visited;
-		Visited.Add(RootPluginName);
-
-		while (!Frontier.IsEmpty())
-		{
-			const FString Current = Frontier.Pop();
-			TSharedPtr<IPlugin> CurrentPlugin = PluginManager.FindPlugin(Current);
-			if (!CurrentPlugin.IsValid())
-			{
-				continue;
-			}
-
-			for (const FPluginReferenceDescriptor& Dep : CurrentPlugin->GetDescriptor().Plugins)
-			{
-				if (!Dep.bEnabled || Visited.Contains(Dep.Name))
-				{
-					continue;
-				}
-				Visited.Add(Dep.Name);
-
-				TSharedPtr<IPlugin> DepPlugin = PluginManager.FindPlugin(Dep.Name);
-				if (!DepPlugin.IsValid() || !DepPlugin->GetDescriptor().bExplicitlyLoaded)
-				{
-					continue;
-				}
-
-				Frontier.Add(Dep.Name);
-				if (!DepPlugin->IsMounted())
-				{
-					TransitiveExplicit.Add(Dep.Name);
-				}
-			}
-		}
-
-		if (TransitiveExplicit.IsEmpty())
-		{
-			return;
-		}
-
-		TArray<FString> SortedNames = TransitiveExplicit.Array();
-		TopoSortPlugins(SortedNames, TransitiveExplicit);
-
-		for (const FString& DepName : SortedNames)
-		{
-			FString MissingDependency;
-			if (!AreRequiredPluginsEnabled(DepName, &MissingDependency))
-			{
-				UE_LOGF(LogModularTest, Display, "%ls Skipping ExplicitlyLoaded dep '%ls' of '%ls': required plugin '%ls' is not enabled in this process.", InLogContextPrefix, *DepName, *RootPluginName, *MissingDependency);
-				continue;
-			}
-
-			FString MissingModule;
-			if (!AreRequiredModulesAvailable(DepName, &MissingModule))
-			{
-				UE_LOGF(LogModularTest, Display, "%ls Skipping ExplicitlyLoaded dep '%ls' of '%ls': module '%ls' is not built into this binary.", InLogContextPrefix, *DepName, *RootPluginName, *MissingModule);
-				continue;
-			}
-
-			UE_LOGF(LogModularTest, Display, "%ls Mounting ExplicitlyLoaded dep '%ls' of '%ls'.", InLogContextPrefix, *DepName, *RootPluginName);
-			const bool bDepMounted = PluginManager.MountExplicitlyLoadedPlugin(DepName);
-			if (!bDepMounted)
-			{
-				UE_LOGF(LogModularTest, Error, "%ls Failed to mount ExplicitlyLoaded dep '%ls' of '%ls'.", InLogContextPrefix, *DepName, *RootPluginName);
-			}
-		}
 	}
 
 	void MountTestCompanions(

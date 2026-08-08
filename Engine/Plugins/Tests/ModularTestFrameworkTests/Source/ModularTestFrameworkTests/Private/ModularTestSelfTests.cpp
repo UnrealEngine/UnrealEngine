@@ -72,11 +72,201 @@ FString USelfTest_RequiredPluginGate::GetTags_Implementation() const
 
 void USelfTest_RequiredPluginGate::RunTest_Implementation(UModularTestSuite* Suite)
 {
-	FString MissingForUnknown;
-	AssertFalse(TEXT("Unknown plugin is not mountable"), UE::MTF::AreRequiredPluginsEnabled(TEXT("ModularTestFramework_NoSuchPlugin"), &MissingForUnknown));
-	AssertTrue(TEXT("An absent plugin names no missing dependency"), MissingForUnknown.IsEmpty());
+	AssertFalse(TEXT("An undiscovered plugin is refused by this host"), UE::MTF::GetHostRefusalReason(TEXT("ModularTestFramework_NoSuchPlugin")).IsEmpty());
+	AssertTrue(TEXT("This host can load the running companion"), UE::MTF::GetHostRefusalReason(TEXT("ModularTestFrameworkTests")).IsEmpty());
 
-	AssertTrue(TEXT("The running companion's required plugins are enabled"), UE::MTF::AreRequiredPluginsEnabled(TEXT("ModularTestFrameworkTests")));
+	FString BlockingReason;
+	AssertTrue(TEXT("The running companion's required plugins are all available"), UE::MTF::MountRequiredPlugins(TEXT("ModularTestFrameworkTests"), &BlockingReason));
+	AssertTrue(TEXT("Nothing blocked the running companion"), BlockingReason.IsEmpty());
+}
+
+void USelfTest_DependencyMountPlan_Spec::Define()
+{
+	auto MakeFacts = [](bool bExplicitlyLoaded, TArray<FString> Dependencies)
+	{
+		UE::MTF::FMTFPluginMountFacts Facts;
+		Facts.bDiscovered = true;
+		Facts.bExplicitlyLoaded = bExplicitlyLoaded;
+		Facts.RequiredDependencies = MoveTemp(Dependencies);
+
+		return Facts;
+	};
+
+	auto PlanFrom = [](const TMap<FString, UE::MTF::FMTFPluginMountFacts>& Graph)
+	{
+		return UE::MTF::PlanDependencyMounts(TEXT("Root"), [&Graph](const FString& LookupName) { return Graph.FindRef(LookupName); });
+	};
+
+	Describe(TEXT("Dependency mount plan"), [this, MakeFacts, PlanFrom]()
+	{
+		It(TEXT("mounts a dependency chain leaf-first and leaves the root to the caller"), [this, MakeFacts, PlanFrom]()
+		{
+			TMap<FString, UE::MTF::FMTFPluginMountFacts> Graph;
+			Graph.Add(TEXT("Root"), MakeFacts(true, { TEXT("Mid") }));
+			Graph.Add(TEXT("Mid"), MakeFacts(true, { TEXT("Leaf") }));
+			Graph.Add(TEXT("Leaf"), MakeFacts(true, {}));
+
+			const UE::MTF::FMTFDependencyMountPlan Plan = PlanFrom(Graph);
+
+			TEST_ASSERT_TRUE(TEXT("Nothing blocked"), Plan.BlockingReason.IsEmpty());
+			TEST_REQUIRE_EQUAL_INT(TEXT("Two steps, root excluded"), Plan.Steps.Num(), 2);
+			TEST_ASSERT_EQUAL_STRING(TEXT("Leaf mounts first"), Plan.Steps[0].PluginName, TEXT("Leaf"));
+			TEST_ASSERT_EQUAL_STRING(TEXT("Mid mounts second"), Plan.Steps[1].PluginName, TEXT("Mid"));
+			TEST_ASSERT_TRUE(TEXT("Leaf carries no skip reason"), Plan.Steps[0].SkipReason.IsEmpty());
+		});
+
+		It(TEXT("treats an already-enabled plain dependency as satisfied"), [this, MakeFacts, PlanFrom]()
+		{
+			TMap<FString, UE::MTF::FMTFPluginMountFacts> Graph;
+			Graph.Add(TEXT("Root"), MakeFacts(true, { TEXT("PlainDep") }));
+
+			UE::MTF::FMTFPluginMountFacts PlainDep = MakeFacts(false, {});
+			PlainDep.bEnabled = true;
+			Graph.Add(TEXT("PlainDep"), PlainDep);
+
+			const UE::MTF::FMTFDependencyMountPlan Plan = PlanFrom(Graph);
+
+			TEST_ASSERT_TRUE(TEXT("Nothing blocked"), Plan.BlockingReason.IsEmpty());
+			TEST_ASSERT_TRUE(TEXT("An enabled plain dependency needs no step"), Plan.Steps.IsEmpty());
+		});
+
+		It(TEXT("skips an ExplicitlyLoaded dependency this host cannot load and names the real reason"), [this, MakeFacts, PlanFrom]()
+		{
+			TMap<FString, UE::MTF::FMTFPluginMountFacts> Graph;
+			Graph.Add(TEXT("Root"), MakeFacts(true, { TEXT("Unloadable"), TEXT("Loadable") }));
+
+			UE::MTF::FMTFPluginMountFacts Unloadable = MakeFacts(true, {});
+			Unloadable.HostRefusalReason = TEXT("is absent from its own SupportedPrograms list, so program host 'SomeHub' can never load it");
+			Graph.Add(TEXT("Unloadable"), Unloadable);
+			Graph.Add(TEXT("Loadable"), MakeFacts(true, {}));
+
+			const UE::MTF::FMTFDependencyMountPlan Plan = PlanFrom(Graph);
+
+			TEST_ASSERT_TRUE(TEXT("An unloadable ExplicitlyLoaded dependency does not block the root"), Plan.BlockingReason.IsEmpty());
+			TEST_REQUIRE_EQUAL_INT(TEXT("Both dependencies planned"), Plan.Steps.Num(), 2);
+			TEST_ASSERT_EQUAL_STRING(TEXT("Unloadable dependency comes first"), Plan.Steps[0].PluginName, TEXT("Unloadable"));
+			TEST_ASSERT_TRUE(TEXT("Skip reason names the host, not a missing dependency"), Plan.Steps[0].SkipReason.Contains(TEXT("SupportedPrograms")));
+			TEST_ASSERT_TRUE(TEXT("The loadable sibling still mounts"), Plan.Steps[1].SkipReason.IsEmpty());
+		});
+
+		It(TEXT("blocks on a plain dependency this host cannot enable and reports the host's reason"), [this, MakeFacts, PlanFrom]()
+		{
+			TMap<FString, UE::MTF::FMTFPluginMountFacts> Graph;
+			Graph.Add(TEXT("Root"), MakeFacts(true, { TEXT("PlainDep") }));
+
+			UE::MTF::FMTFPluginMountFacts PlainDep = MakeFacts(false, {});
+			PlainDep.HostRefusalReason = TEXT("is absent from its own SupportedPrograms list, so program host 'SomeHub' can never load it");
+			Graph.Add(TEXT("PlainDep"), PlainDep);
+
+			const UE::MTF::FMTFDependencyMountPlan Plan = PlanFrom(Graph);
+
+			TEST_REQUIRE_FALSE(TEXT("Root is blocked"), Plan.BlockingReason.IsEmpty());
+			TEST_ASSERT_TRUE(TEXT("Reason names the dependency"), Plan.BlockingReason.Contains(TEXT("PlainDep")));
+			TEST_ASSERT_TRUE(TEXT("Reason names the host limit, not a config oversight"), Plan.BlockingReason.Contains(TEXT("SupportedPrograms")));
+			TEST_ASSERT_TRUE(TEXT("Nothing planned"), Plan.Steps.IsEmpty());
+		});
+
+		It(TEXT("blocks on an undiscovered dependency"), [this, MakeFacts, PlanFrom]()
+		{
+			TMap<FString, UE::MTF::FMTFPluginMountFacts> Graph;
+			Graph.Add(TEXT("Root"), MakeFacts(true, { TEXT("Absent") }));
+
+			const UE::MTF::FMTFDependencyMountPlan Plan = PlanFrom(Graph);
+
+			TEST_REQUIRE_FALSE(TEXT("Root is blocked"), Plan.BlockingReason.IsEmpty());
+			TEST_ASSERT_TRUE(TEXT("Reason names the dependency"), Plan.BlockingReason.Contains(TEXT("Absent")));
+			TEST_ASSERT_TRUE(TEXT("Reason says undiscovered"), Plan.BlockingReason.Contains(TEXT("not discovered")));
+		});
+
+		It(TEXT("resolves a dependency cycle instead of recursing forever"), [this, MakeFacts, PlanFrom]()
+		{
+			TMap<FString, UE::MTF::FMTFPluginMountFacts> Graph;
+			Graph.Add(TEXT("Root"), MakeFacts(true, { TEXT("First") }));
+			Graph.Add(TEXT("First"), MakeFacts(true, { TEXT("Second") }));
+			Graph.Add(TEXT("Second"), MakeFacts(true, { TEXT("First") }));
+
+			const UE::MTF::FMTFDependencyMountPlan Plan = PlanFrom(Graph);
+
+			TEST_ASSERT_TRUE(TEXT("Nothing blocked"), Plan.BlockingReason.IsEmpty());
+			TEST_REQUIRE_EQUAL_INT(TEXT("Each cycle member planned once"), Plan.Steps.Num(), 2);
+			TEST_ASSERT_EQUAL_STRING(TEXT("Second mounts first"), Plan.Steps[0].PluginName, TEXT("Second"));
+			TEST_ASSERT_EQUAL_STRING(TEXT("First mounts second"), Plan.Steps[1].PluginName, TEXT("First"));
+		});
+
+		It(TEXT("resolves a root that depends on itself"), [this, MakeFacts, PlanFrom]()
+		{
+			TMap<FString, UE::MTF::FMTFPluginMountFacts> Graph;
+			Graph.Add(TEXT("Root"), MakeFacts(true, { TEXT("Root") }));
+
+			const UE::MTF::FMTFDependencyMountPlan Plan = PlanFrom(Graph);
+
+			TEST_ASSERT_TRUE(TEXT("Nothing blocked"), Plan.BlockingReason.IsEmpty());
+			TEST_ASSERT_TRUE(TEXT("The root is never its own step"), Plan.Steps.IsEmpty());
+		});
+
+		It(TEXT("names the blocking dependency as data alongside the phrased reason"), [this, MakeFacts, PlanFrom]()
+		{
+			TMap<FString, UE::MTF::FMTFPluginMountFacts> Graph;
+			Graph.Add(TEXT("Root"), MakeFacts(true, { TEXT("PlainDep") }));
+			Graph.Add(TEXT("PlainDep"), MakeFacts(false, {}));
+
+			const UE::MTF::FMTFDependencyMountPlan Plan = PlanFrom(Graph);
+
+			TEST_REQUIRE_FALSE(TEXT("Root is blocked"), Plan.BlockingReason.IsEmpty());
+			TEST_ASSERT_EQUAL_STRING(TEXT("Blocking dependency carried as data"), Plan.BlockingPluginName, TEXT("PlainDep"));
+		});
+	});
+
+	Describe(TEXT("Loadability tier"), [this]()
+	{
+		It(TEXT("classifies a mountable fixture as MountNow"), [this]()
+		{
+			const UE::MTF::FMTFLoadabilityInfo Info = UE::MTF::ComputeLoadabilityTier(TEXT("ModularTestUnmountFixture"));
+
+			TEST_ASSERT_TRUE(TEXT("Fixture is mountable in-process"), Info.Tier == UE::MTF::EMTFLoadabilityTier::MountNow);
+			TEST_ASSERT_TRUE(TEXT("MountNow carries no reason"), Info.ReasonText.IsEmpty());
+			TEST_ASSERT_EQUAL_STRING(TEXT("Info names the root"), Info.RootPluginName, TEXT("ModularTestUnmountFixture"));
+		});
+
+		It(TEXT("classifies an undiscovered plugin as Unavailable with the reason"), [this]()
+		{
+			const UE::MTF::FMTFLoadabilityInfo Info = UE::MTF::ComputeLoadabilityTier(TEXT("SelfTest_NoSuchPlugin"));
+
+			TEST_ASSERT_TRUE(TEXT("Undiscovered is Unavailable"), Info.Tier == UE::MTF::EMTFLoadabilityTier::Unavailable);
+			TEST_ASSERT_TRUE(TEXT("Reason says undiscovered"), Info.ReasonText.Contains(TEXT("not discovered")));
+		});
+
+		It(TEXT("reports no boot-time requirement for a Default-phase fixture"), [this]()
+		{
+			FString EarlyModule;
+
+			TEST_ASSERT_FALSE(TEXT("Default-phase fixture mounts after init"), UE::MTF::RequiresBootTimeLoad(TEXT("ModularTestUnmountFixture"), &EarlyModule));
+			TEST_ASSERT_TRUE(TEXT("No early module named"), EarlyModule.IsEmpty());
+		});
+	});
+
+	Describe(TEXT("Mounted module verification"), [this]()
+	{
+		It(TEXT("confirms a mounted fixture's modules are loaded and rejects an absent plugin"), [this]()
+		{
+			FString BlockingReason;
+			TEST_REQUIRE_TRUE(TEXT("Fixture dependency mount succeeds"), UE::MTF::MountRequiredPlugins(TEXT("ModularTestUnmountFixture"), &BlockingReason));
+			TEST_REQUIRE_TRUE(TEXT("Fixture itself mounts"), IPluginManager::Get().MountExplicitlyLoadedPlugin(TEXT("ModularTestUnmountFixture")));
+
+			// The unmount-cycle tests assert the fixture starts unmounted, so this test restores that on every exit.
+			ON_SCOPE_EXIT
+			{
+				FText UnmountFailReason;
+				IPluginManager::Get().UnmountExplicitlyLoadedPlugin(TEXT("ModularTestUnmountFixture"), &UnmountFailReason, /*bAllowUnloadCode=*/false);
+			};
+
+			FString UnloadedModule;
+			TEST_ASSERT_TRUE(TEXT("Mounted fixture reports all modules loaded"), UE::MTF::AreMountedModulesLoaded(TEXT("ModularTestUnmountFixture"), &UnloadedModule));
+			TEST_ASSERT_TRUE(TEXT("No unloaded module named"), UnloadedModule.IsEmpty());
+
+			TEST_ASSERT_FALSE(TEXT("An absent plugin never verifies"), UE::MTF::AreMountedModulesLoaded(TEXT("SelfTest_NoSuchPlugin"), &UnloadedModule));
+		});
+	});
 }
 
 void USelfTest_AssertIsValid::RunTest_Implementation(UModularTestSuite* Suite)
@@ -2945,7 +3135,7 @@ void USelfTest_TestConfig_Spec::Define()
 
 		It(TEXT("RunAll sorts depended-on plugins before their dependents"), [this]()
 		{
-			TArray<FString> PluginNames = { TEXT("ModularTestGFP"), TEXT("ModularTestFramework") };
+			TArray<FString> PluginNames = { TEXT("ModularTestRunnerEditor"), TEXT("ModularTestFramework") };
 
 			FModularTestRunner::SortByDependencyOrder(PluginNames);
 
@@ -2953,7 +3143,7 @@ void USelfTest_TestConfig_Spec::Define()
 			if (PluginNames.Num() == 2)
 			{
 				TEST_ASSERT_EQUAL_STRING(TEXT("ModularTestFramework comes first (depended-on)"), PluginNames[0], TEXT("ModularTestFramework"));
-				TEST_ASSERT_EQUAL_STRING(TEXT("ModularTestGFP comes second (depends on framework)"), PluginNames[1], TEXT("ModularTestGFP"));
+				TEST_ASSERT_EQUAL_STRING(TEXT("ModularTestRunnerEditor comes second (depends on framework)"), PluginNames[1], TEXT("ModularTestRunnerEditor"));
 			}
 		});
 
@@ -2963,46 +3153,46 @@ void USelfTest_TestConfig_Spec::Define()
 			// when the resolver is async (e.g. ModularTest.LocalResolver.DeferCompletion enabled).
 			struct FExpandState
 			{
-				TArray<FString> PluginNames = { TEXT("ModularTestGFP") };
+				TArray<FString> PluginNames = { TEXT("ModularTestRunnerEditor") };
 				TMultiMap<FString, FString> PluginToTestCompanion;
 				TMap<FString, FModularTestConfig> Configs;
 				FModularTestResolvedNameCache ResolvedNameCache;
 			};
-			TSharedRef<FExpandState> S = MakeShared<FExpandState>();
-			S->PluginToTestCompanion.Add(TEXT("ModularTestGFP"), TEXT("ModularTestGFPTests"));
+			TSharedRef<FExpandState> State = MakeShared<FExpandState>();
+			State->PluginToTestCompanion.Add(TEXT("ModularTestRunnerEditor"), TEXT("ModularTestRunnerUITests"));
 
 			FModularTestConfig SeedEntry;
 			FModularTestConfigEntry SeedConfigEntry;
-			SeedConfigEntry.TestPlugin = FModularTestUnresolvedPluginRef(TEXT("ModularTestGFPTests"));
+			SeedConfigEntry.TestPlugin = FModularTestUnresolvedPluginRef(TEXT("ModularTestRunnerUITests"));
 			SeedEntry.Entries.Add(MoveTemp(SeedConfigEntry));
-			S->Configs.Add(TEXT("ModularTestGFP"), MoveTemp(SeedEntry));
+			State->Configs.Add(TEXT("ModularTestRunnerEditor"), MoveTemp(SeedEntry));
 
 			// Enable the deferred local resolver to test the async path
 			TSharedPtr<FScopedCVar<bool>> DeferCompletionOverride = MakeShared<FScopedCVar<bool>>(TEXT("ModularTest.LocalResolver.DeferCompletion"), true, "MTFSelfTests");
 
-			FModularTestRunner::ExpandWithDependencies(S->PluginNames, S->PluginToTestCompanion, S->ResolvedNameCache, S->Configs, nullptr,
-				[this, Done, S, DeferCompletionOverride = MoveTemp(DeferCompletionOverride)]() mutable
+			FModularTestRunner::ExpandWithDependencies(State->PluginNames, State->PluginToTestCompanion, State->ResolvedNameCache, State->Configs, nullptr,
+				[this, Done, State, DeferCompletionOverride = MoveTemp(DeferCompletionOverride)]() mutable
 				{
 					DeferCompletionOverride.Reset();
 
-					TEST_ASSERT_TRUE(TEXT("Seed entry preserved in same map"), S->Configs.Contains(TEXT("ModularTestGFP")));
-					TEST_ASSERT_TRUE(TEXT("ModularTestFramework dep config merged"), S->Configs.Contains(TEXT("ModularTestFramework")));
+					TEST_ASSERT_TRUE(TEXT("Seed entry preserved in same map"), State->Configs.Contains(TEXT("ModularTestRunnerEditor")));
+					TEST_ASSERT_TRUE(TEXT("ModularTestFramework dep config merged"), State->Configs.Contains(TEXT("ModularTestFramework")));
 
-					const FModularTestConfig* DepConfig = S->Configs.Find(TEXT("ModularTestFramework"));
+					const FModularTestConfig* DepConfig = State->Configs.Find(TEXT("ModularTestFramework"));
 					if (DepConfig)
 					{
 						TEST_ASSERT_TRUE(TEXT("Dep config has entries"), DepConfig->Entries.Num() > 0);
 						if (DepConfig->Entries.Num() > 0)
 						{
 							TEST_ASSERT_EQUAL_STRING(TEXT("Dep entry TestPlugin matches"), DepConfig->Entries[0].TestPlugin.ToString(), TEXT("ModularTestFrameworkTests"));
-							TEST_ASSERT_EQUAL_STRING(TEXT("Dep entry TestPlugin resolves"), S->ResolvedNameCache.ResolvePluginName(DepConfig->Entries[0].TestPlugin), TEXT("ModularTestFrameworkTests"));
+							TEST_ASSERT_EQUAL_STRING(TEXT("Dep entry TestPlugin resolves"), State->ResolvedNameCache.ResolvePluginName(DepConfig->Entries[0].TestPlugin), TEXT("ModularTestFrameworkTests"));
 						}
 					}
 
-					TEST_ASSERT_FALSE(TEXT("Transitive dep without TestConfig (ControlFlows) is NOT merged"), S->Configs.Contains(TEXT("ControlFlows")));
+					TEST_ASSERT_FALSE(TEXT("Transitive dep without TestConfig (ControlFlows) is NOT merged"), State->Configs.Contains(TEXT("ControlFlows")));
 
 					TArray<FString> FrameworkCompanions;
-					S->PluginToTestCompanion.MultiFind(TEXT("ModularTestFramework"), FrameworkCompanions);
+					State->PluginToTestCompanion.MultiFind(TEXT("ModularTestFramework"), FrameworkCompanions);
 					TEST_ASSERT_TRUE(TEXT("PluginToTestCompanion gained ModularTestFramework entry"), FrameworkCompanions.Num() > 0);
 					if (FrameworkCompanions.Num() > 0)
 					{
@@ -3010,10 +3200,10 @@ void USelfTest_TestConfig_Spec::Define()
 					}
 
 					TArray<FString> SeedCompanions;
-					S->PluginToTestCompanion.MultiFind(TEXT("ModularTestGFP"), SeedCompanions);
+					State->PluginToTestCompanion.MultiFind(TEXT("ModularTestRunnerEditor"), SeedCompanions);
 					TEST_ASSERT_EQUAL_INT(TEXT("Seed PluginToTestCompanion entry preserved (no duplicate)"), SeedCompanions.Num(), 1);
 
-					TEST_ASSERT_TRUE(TEXT("PluginNames expanded to include dep"), S->PluginNames.Contains(TEXT("ModularTestFramework")));
+					TEST_ASSERT_TRUE(TEXT("PluginNames expanded to include dep"), State->PluginNames.Contains(TEXT("ModularTestFramework")));
 
 					Done();
 				});

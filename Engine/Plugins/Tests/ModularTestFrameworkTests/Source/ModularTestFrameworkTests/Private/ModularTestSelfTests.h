@@ -696,7 +696,7 @@ public:
 	void RunTest_Implementation(UModularTestSuite* Suite) override;
 };
 
-// Proves the run-carried overrides apply at registration, release back to baseline, and skip the applied flag when all-unset.
+// Proves the run-carried overrides apply at registration, release back to baseline, and skip the flag when all-unset.
 UCLASS()
 class USelfTest_RunOverridesLifecycle : public UModularTest
 {
@@ -770,6 +770,15 @@ public:
 
 UCLASS()
 class USelfTest_BackendRequirement_Spec : public UModularSpec
+{
+	GENERATED_BODY()
+public:
+	void Define() override;
+};
+
+// Pins the on-demand dependency mount ordering, skip classification, and cycle handling.
+UCLASS()
+class USelfTest_DependencyMountPlan_Spec : public UModularSpec
 {
 	GENERATED_BODY()
 public:
