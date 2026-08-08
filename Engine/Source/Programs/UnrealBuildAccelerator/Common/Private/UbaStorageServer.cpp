@@ -1012,15 +1012,17 @@ namespace uba
 							return m_logger.Detail(TC("Client is asking for more data than file contains (readoffset %llu, size %llu, fetch index %u, client id %u uid %s)"), readOffset, viewSize, firstIndex + i, connectionInfo.GetId(), GuidToString(connectionInfo.GetUid()).str).ToFalse();
 						toWrite = viewSize - readOffset;
 					}
-					isDone = fetch.left.fetch_sub(toWrite) == toWrite;
 					if (i == 0)
 					{
 						memcpy(writer.AllocWrite(toWrite), pos, toWrite); // first segment rides the batch message's own response
-						continue;
 					}
-					u16 segmentMessageId = reader.ReadU16();
-					if (!m_server.SendResponse(connectionInfo, segmentMessageId, pos, u32(toWrite)))
-						return false;
+					else
+					{
+						u16 segmentMessageId = reader.ReadU16();
+						if (!m_server.SendResponse(connectionInfo, segmentMessageId, pos, u32(toWrite)))
+							return false;
+					}
+					isDone = fetch.left.fetch_sub(toWrite) == toWrite;
 				}
 
 				fetch.sendCasTime += GetTime() - start;
