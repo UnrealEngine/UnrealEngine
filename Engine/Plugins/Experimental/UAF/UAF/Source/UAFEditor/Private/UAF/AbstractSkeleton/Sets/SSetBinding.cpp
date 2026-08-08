@@ -284,7 +284,7 @@ namespace UE::UAF::Editor
 				}
 				else
 				{
-					UE_LOG(LogAnimation, Warning, TEXT("Set binding widget encountered orphaned set, this should not happen."));
+					UE_LOGF(LogAnimation, Warning, "Set binding widget encountered orphaned set, this should not happen.");
 				}
 			}
 

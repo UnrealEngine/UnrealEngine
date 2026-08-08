@@ -1039,7 +1039,7 @@ void FDatabaseViewModel::SetSelectedNodes(const TArrayView<TSharedPtr<FDatabaseA
 
 			if (bHitPreviewActorCap)
 			{
-				UE_LOG(LogPoseSearchEditor, Warning, TEXT("Pose Search Database editor preview actor cap reached (%d). Increase MaxDatabaseEditorPreviewActors in Project Settings -> Pose Search to preview more assets simultaneously."), MaxPreviewActors);
+				UE_LOGF(LogPoseSearchEditor, Warning, "Pose Search Database editor preview actor cap reached (%d). Increase MaxDatabaseEditorPreviewActors in Project Settings -> Pose Search to preview more assets simultaneously.", MaxPreviewActors);
 			}
 
 			DatabaseDataDetails.Pin()->Reconstruct();

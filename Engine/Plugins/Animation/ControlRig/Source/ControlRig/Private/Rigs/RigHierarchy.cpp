@@ -913,7 +913,7 @@ void URigHierarchy::Reset(const FRigHierarchyElementsInfo& InElementsInfo)
 {
 	LLM_SCOPE_BYTAG(ControlRig_Hierarchy);
 	TRACE_CPUPROFILER_EVENT_SCOPE(URigHierarchy::Reset);
-	UE_LOG(LogHierarchy, Verbose, TEXT("URigHierarchy::Reset -- Elements: %d, Bones: %d, Controls: %d, Curves: %d"),
+	UE_LOGF(LogHierarchy, Verbose, "URigHierarchy::Reset -- Elements: %d, Bones: %d, Controls: %d, Curves: %d",
 		InElementsInfo.GetNumElements(), InElementsInfo.GetNumBones(),
 		InElementsInfo.GetNumControls(), InElementsInfo.GetNumCurves());
 	{

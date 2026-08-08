@@ -1072,7 +1072,7 @@ FRigModuleInstance* UModularRig::AddModuleInstance(const FName& InModuleName, FC
 
 	if (NewModule.GetRig() == nullptr)
 	{
-		UE_LOG(LogControlRig, Warning, TEXT("AddModuleInstance: failed to create rig instance for module '%s' - asset may not be loaded."), *InModuleName.ToString());
+		UE_LOGF(LogControlRig, Warning, "AddModuleInstance: failed to create rig instance for module '%ls' - asset may not be loaded.", *InModuleName.ToString());
 		Modules.RemoveAt(NewModuleIndex);
 		UpdateCachedChildren();
 		return nullptr;

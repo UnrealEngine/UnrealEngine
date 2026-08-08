@@ -2157,7 +2157,7 @@ ERigVMExecuteResult URigVM::ExecuteInstructions(FRigVMExtendedExecuteContext& Co
 					static bool bLogged = false;
 					if (!bLogged)
 					{
-						UE_LOG(LogRigVM, Error, TEXT("%s"), *Message);
+						UE_LOGF(LogRigVM, Error, "%ls", *Message);
 						bLogged = true;
 					}
 					ensureMsgf(false, TEXT("%s"), *Message);

@@ -76,7 +76,7 @@ void FRigVMTrait_UAFNotifyParameters::PopulateOutputs(const FRigVMTraitScope& In
 	const int32 NumParameters = Parameters.Num();
 	if (NumHandles != NumParameters)
 	{
-		UE_LOG(LogAnimation, Error, TEXT("FRigVMTrait_UAFNotifyParameters: pin handles (%d) out of sync with parameters (%d). Skipping. See if assets are out of sync."), NumHandles, NumParameters);
+		UE_LOGF(LogAnimation, Error, "FRigVMTrait_UAFNotifyParameters: pin handles (%d) out of sync with parameters (%d). Skipping. See if assets are out of sync.", NumHandles, NumParameters);
 		return;
 	}
 
