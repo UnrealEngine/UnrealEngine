@@ -168,6 +168,8 @@ struct FIKRetargetRelativePelvicMotionOp : public FIKRetargetOpBase
 		const FIKRetargetDebugDrawState& InEditorState) const override;
 
 	virtual bool HasDebugDrawing() override { return true; };
+	
+	UE_API virtual void UpdateFromAnimSequence(UAnimSequence* Sequence, float FrameTime) override;
 #endif //WITH_EDITOR
 
 	UPROPERTY()
@@ -271,6 +273,7 @@ private:
 	
 	// Are we using baked data
 	bool bUseBakedData = false;
+	bool bValidBakeData = false;
 	// Just store the floor index for easy access
 	int32 FloorNodeIndex = INDEX_NONE;
 	// Baked anim attribute graph/frame data (Loaded from animation annotation)

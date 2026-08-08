@@ -75,17 +75,17 @@ struct FRelativeGraphAnimModifierOptions
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings")
 	float DistanceThreshold = 150.0f;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings", meta = (TitleProperty = "SkeletalMeshAsset"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings")
 	TObjectPtr<USkeletalMesh> SkeletalMeshAsset;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings", meta = (TitleProperty = "PhysicsAssetOverride"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings")
 	TObjectPtr<UPhysicsAsset> PhysicsAssetOverride;
 
 	/** "Static" FK tracking bodies to be checked against effector bodies */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings", meta = (TitleProperty = "TrackingBodyNames"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings")
 	TArray<FName> TrackingBodyNames;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings", meta = (TitleProperty = "EffectorBodyNames"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings")
 	TArray<FName> EffectorBodyNames;
 
 	// Settings for each prop static mesh attachment to bake
@@ -147,5 +147,6 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Anim Modifier")
 	static UE_API void BulkUpdateRelativeGraphModifiers(UPARAM(ref) TArray<UAnimSequenceBase*>& AnimationList, const FRelativeGraphAnimModifierOptions& Options);
 };
+
 
 #undef UE_API

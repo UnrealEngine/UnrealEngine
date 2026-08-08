@@ -414,8 +414,10 @@ private:
 	TArray<FRelativePinBoneData> PinBoneData;
 	
 	
+	// TODO: Potentially move bUse to frame-only data (pass down if necessary)
 	// Are we using baked data
 	bool bUseBakedData = false;
+	bool bValidBakeData = false;
 	// Baked anim attribute graph/frame data (Loaded from animation annotation)
 	FRelativeBodyGraphData BakeGraphData;
 	FRelativeBodyFrameData BakeFrameData;

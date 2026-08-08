@@ -1,0 +1,37 @@
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
+#pragma once
+
+#include "RelativeBodyAnimAttributes.h"
+#include "Animation/AttributeBlendData.h"
+
+//
+template <typename TRelativeType>
+class TRelativeAttributeBlendBase : public UE::Anim::IAttributeBlendOperator
+{
+public:
+	// IAttributeBlendOperator implementations
+	virtual void Blend(const UE::Anim::FAttributeBlendData& BlendData, UE::Anim::FStackAttributeContainer* OutAttributes) const override;
+	virtual void BlendPerBone(const UE::Anim::FAttributeBlendData& BlendData, UE::Anim::FStackAttributeContainer* OutAttributes) const override;
+	
+	virtual void Override(const UE::Anim::FAttributeBlendData& BlendData, UE::Anim::FStackAttributeContainer* OutAttributes) const override;
+	virtual void Accumulate(const UE::Anim::FAttributeBlendData& BlendData, UE::Anim::FStackAttributeContainer* OutAttributes) const override;
+	virtual void AccumulateWithOverrideWeights(const UE::Anim::FAttributeBlendData& BlendData, UE::Anim::FStackAttributeContainer* OutAttributes) const override;
+	
+	virtual void ConvertToAdditive(const UE::Anim::FAttributeBlendData& BlendData, UE::Anim::FStackAttributeContainer* OutAttributes) const override;
+	
+protected:
+	// Helpers (Highest weighted-blend, for example)
+	static void HighestWeightBlend(const UE::Anim::FAttributeBlendData& BlendData, UE::Anim::FStackAttributeContainer* OutAttributes);
+};
+
+class FRelativeBodyGraphDataBlend : public TRelativeAttributeBlendBase<FRelativeBodyGraphData>
+{
+public:
+	virtual void Interpolate(const void* FromData, const void* ToData, float Alpha, void* InOutData) const override;
+};
+
+class FRelativeBodyFrameDataBlend : public TRelativeAttributeBlendBase<FRelativeBodyFrameData>
+{
+public:
+	virtual void Interpolate(const void* FromData, const void* ToData, float Alpha, void* InOutData) const override;
+};

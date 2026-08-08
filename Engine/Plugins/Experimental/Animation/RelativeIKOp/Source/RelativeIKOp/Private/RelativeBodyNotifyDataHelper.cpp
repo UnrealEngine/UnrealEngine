@@ -181,7 +181,7 @@ void FRelativeIKCacheNotifyData::UpdateAnimSeqData(UAnimSequence* Sequence)
 		}
 	}
 
-	CachedUID = HashCombine(GetTypeHash(Sequence->GetPackage()->GetFName()), GetTypeHash(Sequence->GetFName()));
+	// CachedUID = HashCombine(GetTypeHash(Sequence->GetPackage()->GetFName()), GetTypeHash(Sequence->GetFName()));
 }
 
 void FRelativeIKCacheNotifyData::ResetCacheNotifyInfo()
@@ -379,7 +379,7 @@ void LoadAttribsFromNotifyData(
 {
 	TObjectPtr<const URelativeGraphBakeAnimNotify> GraphNotify = CacheData.CachedNotifyInfo;
 	
-	OutGraphData.UID = CacheData.CachedUID;
+	OutGraphData.UID = 0;
 	OutGraphData.Nodes.Reset();
 	OutGraphData.Edges.Reset();
 	OutGraphData.EdgeNodes.Reset();
@@ -391,30 +391,51 @@ void LoadAttribsFromNotifyData(
 	}
 	
 	OutGraphData = GraphNotify->GraphData;
-	OutGraphData.UID = CacheData.CachedUID;
+	OutGraphData.UID = GraphNotify->GraphData.UID;
 	
 	OutFrameData.LocalPairPts.Reset(GraphNotify->SamplePairs[0].LocalPairPts.Num());
 	
 	TArray<double> PairSpeeds;
 	const int32 NumSamples = GraphNotify->SampleTimes.Num();
 	const int32 NumEdgeNodes = GraphNotify->GraphData.EdgeNodes.Num();
-	if (bAdaptiveTemporalSmoothing)
+	// if (bAdaptiveTemporalSmoothing)
+	// {
+	// 	// TODO: A more accurate pair-based sampler, along w/ smoothing needs to be in bake
+	// 	CacheData.ComputePairBoneSpeeds(PairSpeeds,
+	// 		CacheData.AnimSeqPlayHead,
+	// 		CacheData.AnimSampleRate,
+	// 		NumSamples,
+	// 		GraphNotify->GraphData);
+	// }
+	//
+	// OutFrameData.LocalPairPts = CacheData.ApplyTemporalSmoothing(
+	// 	CacheData.AnimSeqPlayHead,
+	// 	CacheData.AnimSampleRate,
+	// 	0,
+	// 	NumSamples, NumEdgeNodes,
+	// 	GraphNotify->SamplePairs,
+	// 	PairSpeeds);
+	
 	{
-		// TODO: A more accurate pair-based sampler, along w/ smoothing needs to be in bake
-		CacheData.ComputePairBoneSpeeds(PairSpeeds,
-			CacheData.AnimSeqPlayHead,
-			CacheData.AnimSampleRate,
-			NumSamples,
-			GraphNotify->GraphData);
-	}
+		const float Time = CacheData.AnimSeqPlayHead;
+		const float SampleRate = CacheData.AnimSampleRate;
+		const TArray<FRelativeBodyFrameData>& FrameData = GraphNotify->SamplePairs;
+		TArray<FVector3f>& SmoothedPoints = OutFrameData.LocalPairPts;
+		
+		int32 SampleIdx = FMath::Clamp(static_cast<int32>(Time * SampleRate), 0, NumSamples - 1);
+		int32 SampleIdx2 = FMath::Clamp(SampleIdx + 1, 0, NumSamples - 1);
+		if (SampleIdx == SampleIdx2)
+		{
+			SmoothedPoints = FrameData[SampleIdx].LocalPairPts;
+		}
 
-	OutFrameData.LocalPairPts = CacheData.ApplyTemporalSmoothing(
-		CacheData.AnimSeqPlayHead,
-		CacheData.AnimSampleRate,
-		TemporalSmoothingRadius,
-		NumSamples, NumEdgeNodes,
-		GraphNotify->SamplePairs,
-		PairSpeeds);
+		float Lambda = Time * SampleRate - static_cast<float>(SampleIdx);
+		SmoothedPoints.SetNumUninitialized(NumEdgeNodes);
+		for (int BodyIdx = 0; BodyIdx < NumEdgeNodes; ++BodyIdx)
+		{
+			SmoothedPoints[BodyIdx] = FMath::Lerp(FrameData[SampleIdx].LocalPairPts[BodyIdx], FrameData[SampleIdx2].LocalPairPts[BodyIdx], Lambda);
+		}
+	}
 }
 
 void ResetCacheNotifyData(FRelativeIKCacheNotifyData& CacheData)

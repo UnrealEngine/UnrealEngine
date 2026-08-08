@@ -440,6 +440,29 @@ void BuildBodyNodesAndPairs(
 	OutBakeData.BodyEdgeCount = OutBakeData.AttributeGraph.Edges.Num();
 }
 
+namespace
+{
+	bool IsTriangleDegenerate(const UE::Geometry::FTriangle3d& Tri)
+	{
+		const double MinSqArea = 1e-12;
+		const FVector e0 = Tri.V[1] - Tri.V[0];
+		const FVector e1 = Tri.V[2] - Tri.V[0];
+		return FVector::CrossProduct(e0, e1).SizeSquared() < MinSqArea;
+	}
+
+	FVector NearestTriVert(const UE::Geometry::FTriangle3d& Tri, const FVector& P)
+	{
+		int32 BestIdx = 0;
+		double BestDistSq = FVector::DistSquared(Tri.V[0], P);
+		for (int32 i = 1; i < 3; ++i)
+		{
+			const double DistSq = FVector::DistSquared(Tri.V[i], P);
+			if (DistSq < BestDistSq) { BestDistSq = DistSq; BestIdx = i; }
+		}
+		return Tri.V[BestIdx];
+	}
+}
+
 // Tri-tri nearest contact between two FMeshTreeHelper via BVH-BVH descent
 FContactResult SampleTriTri(
 	const FBakeData& Data,
@@ -499,6 +522,26 @@ FContactResult SampleTriTri(
 	BTri.V[0] = NodeTfms[NodeB].TransformPosition(TreeB.Verts[TbIdx.X]);
 	BTri.V[1] = NodeTfms[NodeB].TransformPosition(TreeB.Verts[TbIdx.Y]);
 	BTri.V[2] = NodeTfms[NodeB].TransformPosition(TreeB.Verts[TbIdx.Z]);
+	
+	// Handle scales causing degenerate tris
+	if (IsTriangleDegenerate(ATri) || IsTriangleDegenerate(BTri))
+	{
+		const FVector CenterA = (ATri.V[0] + ATri.V[1] + ATri.V[2]) / 3.0;
+		const FVector CenterB = (BTri.V[0] + BTri.V[1] + BTri.V[2]) / 3.0;
+
+		const FVector WorldA = IsTriangleDegenerate(ATri) ? CenterA : NearestTriVert(ATri, CenterB);
+		const FVector WorldB = IsTriangleDegenerate(BTri) ? CenterB : NearestTriVert(BTri, CenterA);
+		
+		if (FVector::DistSquared(WorldA, WorldB) > ContactThreshold * ContactThreshold)
+		{
+			return Result;
+		}
+		
+		Result.Point1 = WorldA;
+		Result.Point2 = WorldB;
+		Result.bFound = true;
+		return Result;
+	}
 	
 	UE::Geometry::FDistTriangle3Triangle3d TriDist{ATri, BTri};
 	const double ChkDist = TriDist.GetSquared();
@@ -972,7 +1015,7 @@ void FRelativeBodyBakeUtils::SampleFramePairVerts(
 	const FReferenceSkeleton& CharRefSkel = CharAnimData.SkeletalMesh->GetRefSkeleton();
 	const float SequenceLength = CharAnimData.AnimSequence->GetPlayLength();
 	const float SampleStep = 1.0f / FMath::Max(1.0f, static_cast<float>(SampleRate));
-	const int32 SampleNum = FMath::TruncToInt(SequenceLength / SampleStep);
+	const int32 SampleNum = FMath::RoundToInt(SequenceLength * static_cast<float>(SampleRate));
 
 	OutSampleData.PairSamples.SetNum(SampleNum);
 	OutSampleData.SampleTimes.SetNum(SampleNum);
@@ -1139,6 +1182,45 @@ void FRelativeBodyBakeUtils::SampleFramePairVerts(
 			NodeLocalToWorld,
 			NodeBoneTfms,
 			ContactThreshold);
+	}
+}
+
+void FRelativeBodyBakeUtils::TemporalSmoothFrameSamples(FBakeSampleData& OutSmoothedData, const FBakeSampleData& InSampleData, int32 SmoothRadius)
+{
+	OutSmoothedData.SampleTimes = InSampleData.SampleTimes;
+	OutSmoothedData.PairSamples.SetNum(InSampleData.PairSamples.Num());
+	int32 NumSamples = InSampleData.PairSamples.Num();
+	if (NumSamples == 0)
+	{
+		return;
+	}
+	
+	// TODO: Can do better smoothing or re-interp if we want, but just assume all equal-sampled framerates for now
+	int32 NumEgdeNodes = InSampleData.PairSamples[0].LocalPairPts.Num();
+	for (int32 FrameIdx = 0; FrameIdx < NumSamples; ++FrameIdx)
+	{
+		const int32 MinSmoothIdx = FMath::Max(FrameIdx - SmoothRadius, 0);
+		const int32 MaxSmoothIdx = FMath::Min(FrameIdx + SmoothRadius, NumSamples - 1);
+		
+		TArray<FVector3f>& SmoothedPoints = OutSmoothedData.PairSamples[FrameIdx].LocalPairPts;
+		SmoothedPoints.SetNumUninitialized(NumEgdeNodes);
+		for (int BodyIdx = 0; BodyIdx < NumEgdeNodes; ++BodyIdx)
+		{
+			OutSmoothedData.PairSamples[FrameIdx].LocalPairPts[BodyIdx] = FVector3f::Zero();
+			float SumWeight = 0.0f;
+			for (int32 ConvFrameIdx = MinSmoothIdx; ConvFrameIdx <= MaxSmoothIdx; ++ConvFrameIdx)
+			{
+				const TArray<FVector3f>& Points = InSampleData.PairSamples[ConvFrameIdx].LocalPairPts;
+				
+				const float Sigma = 0.25f * static_cast<float>(SmoothRadius);
+				const float SmoothDist = static_cast<float>(ConvFrameIdx) - FrameIdx;
+				const float SmoothWeight = FMath::Exp(-0.5f * (SmoothDist * SmoothDist) / (Sigma * Sigma));
+				
+				SmoothedPoints[BodyIdx] += SmoothWeight * Points[BodyIdx];
+				SumWeight += SmoothWeight;
+			}
+			SmoothedPoints[BodyIdx] /= SumWeight;
+		}
 	}
 }
 

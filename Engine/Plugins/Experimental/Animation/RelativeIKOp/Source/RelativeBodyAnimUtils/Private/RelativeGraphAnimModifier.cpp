@@ -3,11 +3,12 @@
 #include "RelativeGraphAnimModifier.h"
 #include "RelativeBodyBakeUtils.h"
 
+#include "RelativeBodyAnimNotifies.h"
 #include "Animation/AnimSequence.h"
 #include "Engine/SkeletalMesh.h"
 #include "Logging/MessageLog.h"
 #include "PhysicsEngine/PhysicsAsset.h"
-#include "RelativeBodyAnimNotifies.h"
+#include "Animation/AnimData/AttributeIdentifier.h"
 
 #define LOCTEXT_NAMESPACE "RelativeGraphAnimModifier"
 
@@ -45,31 +46,75 @@ void URelativeGraphAnimModifier::OnApply_Implementation(UAnimSequence* InAnimati
 		FMessageLog(RelativeBodyBakeLogName).Warning(LOCTEXT("GraphBake.PropsInvalid", "RelativeGraphAnimModifier: PropsData was configured but every prop failed to translate; no prop-body edges baked."));
 	}
 
+	const float LargeDistThresh = 500.0f;
 	FBakeSampleData SampleData;
-	FRelativeBodyBakeUtils::SampleFramePairVerts(SampleData, BakeData, SampleRate, DistanceThreshold);
-
-	FName TrackName("RelGraph-<" + SkeletalMeshAsset->GetName() + ">");
-	if (!UAnimationBlueprintLibrary::IsValidAnimNotifyTrackName(InAnimation, TrackName))
-	{
-		UAnimationBlueprintLibrary::AddAnimationNotifyTrack(InAnimation, TrackName, FLinearColor::MakeRandomColor());
-		GeneratedNotifyTracks.Add(TrackName);
-	}
+	FRelativeBodyBakeUtils::SampleFramePairVerts(SampleData, BakeData, SampleRate, LargeDistThresh);
 	
-	// TODO: Move this to AssetUserData instead, slightly simplifies read and probably removes notify annoyance we don't need
-	UAnimNotify* Notify = UAnimationBlueprintLibrary::AddAnimationNotifyEvent(InAnimation, TrackName, 0., URelativeGraphBakeAnimNotify::StaticClass());
-	if (URelativeGraphBakeAnimNotify* GraphNotify = Cast<URelativeGraphBakeAnimNotify>(Notify))
+	FBakeSampleData SmoothedSampleData;
+	FRelativeBodyBakeUtils::TemporalSmoothFrameSamples(SmoothedSampleData, SampleData, TemporalSmoothingRadius);
+	
+	// TODO: Possibly set this to crc32, but maybe also just use passed-in montage data (avoids reset across internal sequences)
+	// Make UID from anim seq path/name
+	const uint32 SeqUID = HashCombine(GetTypeHash(InAnimation->GetPackage()->GetFName()), GetTypeHash(InAnimation->GetFName()));
+	BakeData.AttributeGraph.UID = SeqUID;
+	
+	// Write anim attributes
+	FName RootBoneName = SkeletalMeshAsset->GetRefSkeleton().GetBoneName(0);
+	IAnimationDataController& Controller = InAnimation->GetController();
+	
+	FAnimationAttributeIdentifier GraphAttribId = UAnimationAttributeIdentifierExtensions::CreateAttributeIdentifier(
+		InAnimation, FRelativeBodyGraphData::GetAttributeName(), RootBoneName, FRelativeBodyGraphData::StaticStruct());
+	
+	FAnimationAttributeIdentifier FramesAttribId = UAnimationAttributeIdentifierExtensions::CreateAttributeIdentifier(
+		InAnimation, FRelativeBodyFrameData::GetAttributeName(), RootBoneName, FRelativeBodyFrameData::StaticStruct());
+	
+	Controller.AddAttribute(GraphAttribId);
+	Controller.SetTypedAttributeKey<FRelativeBodyGraphData>(GraphAttribId, 0.0f, BakeData.AttributeGraph);
+	
+	Controller.AddAttribute(FramesAttribId);
+	Controller.SetTypedAttributeKeys<FRelativeBodyFrameData>(FramesAttribId, SmoothedSampleData.SampleTimes, SmoothedSampleData.PairSamples);
+	
+	GeneratedAttributes.Add(GraphAttribId);
+	GeneratedAttributes.Add(FramesAttribId);
+	
+
+	if (bBakeOldGraphNotify)
 	{
-		FRelativeBodyBakeUtils::WriteGraphNotify(GraphNotify, BakeData, SampleData);
+		// Write graph notify
+		FName TrackName("RelGraph-<" + SkeletalMeshAsset->GetName() + ">");
+		if (!UAnimationBlueprintLibrary::IsValidAnimNotifyTrackName(InAnimation, TrackName))
+		{
+			UAnimationBlueprintLibrary::AddAnimationNotifyTrack(InAnimation, TrackName, FLinearColor::MakeRandomColor());
+		}
+	
+		// TODO: Move this to AssetUserData instead, slightly simplifies read and probably removes notify annoyance we don't need
+		UAnimNotify* Notify = UAnimationBlueprintLibrary::AddAnimationNotifyEvent(InAnimation, TrackName, 0., URelativeGraphBakeAnimNotify::StaticClass());
+		if (URelativeGraphBakeAnimNotify* GraphNotify = Cast<URelativeGraphBakeAnimNotify>(Notify))
+		{
+			FRelativeBodyBakeUtils::WriteGraphNotify(GraphNotify, BakeData, SmoothedSampleData);
+		}
 	}
 }
 
 void URelativeGraphAnimModifier::OnRevert_Implementation(UAnimSequence* InAnimation)
 {
-	for (const FName& TrackName : GeneratedNotifyTracks)
+	// Remove graph notify
+	// TODO: Remove once we think it's not necessary
+	FName TrackName("RelGraph-<" + SkeletalMeshAsset->GetName() + ">");
+	UAnimationBlueprintLibrary::RemoveAnimationNotifyTrack(InAnimation, TrackName);
+	
+	// Remove generated attributes
+	IAnimationDataModel* Model = InAnimation->GetDataModel();
+	IAnimationDataController& Controller = InAnimation->GetController();
+	for (const FAnimationAttributeIdentifier& AttribId : GeneratedAttributes)
 	{
-		UAnimationBlueprintLibrary::RemoveAnimationNotifyTrack(InAnimation, TrackName);
+		if (Model->FindAttribute(AttribId))
+		{
+			Controller.RemoveAttribute(AttribId);
+		}
 	}
-	GeneratedNotifyTracks.Reset();
+	
+	GeneratedAttributes.Reset();
 }
 
 UPhysicsAsset* URelativeGraphAnimModifier::GetPhysicsAsset() const

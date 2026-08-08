@@ -1,12 +1,15 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
+#include "Animation/AttributeTraits.h"
 #include "Containers/Array.h"
 #include "Math/Transform.h"
 #include "UObject/NameTypes.h"
 #include "UObject/ScriptMacros.h"
 
 #include "RelativeBodyAnimAttributes.generated.h"
+
+#define UE_API RELATIVEBODYANIMINFO_API
 
 // Constraint type for pair constraints
 // TODO: Probably need to store more info in order to capture non-floor constraints that aren't Full
@@ -95,6 +98,8 @@ struct FRelativeBodyGraphData
 	// TODO: Currently just ties back to node info, can simplify to int if don't need more data
 	UPROPERTY()
 	TArray<FRelativeBodyEdgeNodeData> EdgeNodes;
+	
+	static UE_API const FName& GetAttributeName();
 };
 
 USTRUCT(BlueprintType)
@@ -105,4 +110,22 @@ struct FRelativeBodyFrameData
 	// Matches EdgeNodes (2 per-edge, frame local ref points)
 	UPROPERTY()
 	TArray<FVector3f> LocalPairPts;
+	
+	static UE_API const FName& GetAttributeName();
 };
+
+// Set up blend type traits for attribs
+namespace UE::Anim
+{
+	// TODO: Evaluate perf improvement by setting blend/custom = false, and verify it stays in sync
+	template<> struct TAttributeTypeTraits<FRelativeBodyGraphData> : TAttributeTypeTraitsBase<FRelativeBodyGraphData>
+	{
+		enum { IsBlendable = true, WithCustomBlendOperator = true, StepInterpolate = true };
+	};
+	template<> struct TAttributeTypeTraits<FRelativeBodyFrameData> : TAttributeTypeTraitsBase<FRelativeBodyFrameData>
+	{
+		enum { IsBlendable = true, WithCustomBlendOperator = true, StepInterpolate = false };
+	};
+}
+
+#undef UE_API

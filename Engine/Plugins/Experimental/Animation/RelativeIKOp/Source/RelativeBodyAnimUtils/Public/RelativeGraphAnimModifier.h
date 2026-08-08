@@ -30,34 +30,45 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings", meta = (Units = "Hz", UIMin = 1))
 	int SampleRate = 30;
 	
-	// TODO: Figure out quick-discard data write if we're going to keep this setting
-	/** Threshold for determining if a bone pair can be considered to be having contact */
+	// TODO: Remove this setting when we're able to properly deprecate it
+	// DEPRECATED: Threshold for determining if a bone pair can be considered to be having contact
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings")
-	float DistanceThreshold = 150.0f;
+	float DistanceThreshold = 500.0f;
 
+	// Body skeletal mesh to bake distances for
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings")
 	TObjectPtr<USkeletalMesh> SkeletalMeshAsset;
 
+	// Used for computing local scale-transforms for tracking/effector bodies
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings")
 	TObjectPtr<UPhysicsAsset> PhysicsAssetOverride;
 
-	/** "Static" FK tracking bodies to be checked against effector bodies */
+	// "Static" FK tracking bodies to be checked against effector bodies
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings")
 	TArray<FName> TrackingBodyNames;
 
+	// Movable IK goal bodies
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings")
 	TArray<FName> EffectorBodyNames;
 
+	// Props Info
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Settings", meta = (TitleProperty = "SocketName"))
 	TArray<FPropsInfo> PropsData;
 
+	// Bake prop-floor interactions
 	UPROPERTY(EditAnywhere, Category = "Settings")
 	bool bPropsFloorInfoBaking = false;
+	
+	// Temporal smoothing amount
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings", meta = (ClampMin = "0"))
+	int32 TemporalSmoothingRadius = 5;
+	
+	UPROPERTY(BlueprintReadWrite, Category = "Settings")
+	bool bBakeOldGraphNotify = false;
 
 protected:
-	/** Keep track of to be generated tracks during modifier application */
 	UPROPERTY(VisibleAnywhere, AdvancedDisplay, meta = (Category = "Settings"))
-	TSet<FName> GeneratedNotifyTracks;
+	TArray<FAnimationAttributeIdentifier> GeneratedAttributes;
 
 	UPhysicsAsset* GetPhysicsAsset() const;
 };

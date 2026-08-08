@@ -11,7 +11,7 @@
 #include "RelativeBodyPhysicsHelpers.h"
 
 bool FRelativeBodyVolumeHelpers::BuildShapeFromPhysBody(
-FRelativeBodyVolumeShape& OutShape,
+	FRelativeBodyVolumeShape& OutShape,
 	const UPhysicsAsset* PhysAsset,
 	FName BoneName,
 	int32 ShapeIdx)

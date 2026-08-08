@@ -2,6 +2,7 @@
 
 #include "RelativeIKOp.h"
 
+#include "RelativeBodyAttribDataHelper.h"
 #include "PhysicsBodyHelpers.h"
 #include "RelativeBodyPhysicsHelpers.h"
 #include "RelativeBodyTransform.h"
@@ -138,9 +139,10 @@ void FIKRetargetRelativeIKOp::Run(
 	// Clear target container
 	NodeTargetContainer.Reset(0);
 	
-	// TODO: Remove old cache data
-	LoadAttribsFromNotifyCache();
-	bUseBakedData = !BakeFrameData.LocalPairPts.IsEmpty();
+	// // TODO: Remove old cache data
+	// LoadAttribsFromNotifyCache();
+	// bUseBakedData = !BakeFrameData.LocalPairPts.IsEmpty();
+	bUseBakedData = bValidBakeData;
 	
 	// NOTE: baked pair data is already populated, but we compute runtime data later
 	const FRelativeBodyGraphData& GraphData = (bUseBakedData) ? BakeGraphData : RuntimeGraphData;
@@ -332,13 +334,16 @@ void FIKRetargetRelativeIKOp::AnimGraphPreUpdateMainThread(
 	USkeletalMeshComponent& SourceMeshComponent,
 	USkeletalMeshComponent& TargetMeshComponent)
 {
+	bValidBakeData = false;
 	// TODO: See if we should disable preupdate calls at the processor level?
 	if (!IsEnabled() || !bIsInitialized)
 	{
 		return;
 	}
 	
-	CacheNotifyData.AnimGraphPreUpdate(SourceMeshComponent, TargetMeshComponent);
+	bValidBakeData = FRelativeBodyAttribDataLoader::LoadAttribData(BakeGraphData, BakeFrameData, 0, SourceMeshComponent);
+	
+	// CacheNotifyData.AnimGraphPreUpdate(SourceMeshComponent, TargetMeshComponent);
 }
 
 
@@ -1447,13 +1452,16 @@ void UIKRetargetRelativeIKController::SetSettings(FIKRetargetRelativeIKOpSetting
 
 void FIKRetargetRelativeIKOp::UpdateFromAnimSequence(UAnimSequence* Sequence, float FrameTime)
 {
-	if (!bIsInitialized)
+	bValidBakeData = false;
+	if (!IsEnabled() || !bIsInitialized)
 	{
 		return;
 	}
 	
-	CacheNotifyData.UpdateAnimPlayhead(FrameTime);
-	CacheNotifyData.UpdateAnimSeqData(Sequence);
+	bValidBakeData = FRelativeBodyAttribDataLoader::LoadAttribDataFromSequence(BakeGraphData, BakeFrameData, 0, Sequence, FrameTime);
+	
+	// CacheNotifyData.UpdateAnimPlayhead(FrameTime);
+	// CacheNotifyData.UpdateAnimSeqData(Sequence);
 }
 
 FCriticalSection FIKRetargetRelativeIKOp::DebugDataMutex;

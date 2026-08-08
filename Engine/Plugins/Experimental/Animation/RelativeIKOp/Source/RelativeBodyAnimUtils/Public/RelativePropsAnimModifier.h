@@ -12,7 +12,7 @@ class URelativePropsBakeAnimNotify;
 class USkeletalMesh;
 struct FMeshDescription;
 
-USTRUCT(BlueprintType)
+USTRUCT(MinimalAPI, BlueprintType)
 struct FPropsInfo
 {
 	GENERATED_BODY()

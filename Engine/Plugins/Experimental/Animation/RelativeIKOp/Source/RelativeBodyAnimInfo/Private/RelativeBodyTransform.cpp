@@ -2,6 +2,15 @@
 
 #include "RelativeBodyTransform.h"
 
+namespace
+{
+	FVector SafeScale(const FVector& InScale)
+	{
+		const double ScaleEps = 1e-4;
+		return FVector::Max(InScale.GetAbs(), FVector(ScaleEps));
+	}
+}
+
 void ComputeBodyTransform(
 	FRelativeBodyTransform& OutTransform,
 	const FTransform& BodyOffsetTfm,
@@ -14,7 +23,7 @@ void ComputeBodyTransform(
 	const FVector BodyScale = BodyOffsetTfm.GetScale3D();
 
 	OutTransform.BoneToBody = FTransform(BodyRot.Inverse() * ApplyDeltaRot);
-	OutTransform.BodyScale = BodyScale * ApplyScale;
+	OutTransform.BodyScale = SafeScale(BodyScale * ApplyScale);
 	OutTransform.BodyToGlobal = FTransform(BodyRot, BodyTrans * ApplyScale) * BoneWorldTfm;
 }
 
@@ -30,12 +39,12 @@ FVector ApplyBodyTransform(const FRelativeBodyTransform& Transform, const FVecto
 FVector ApplyBodyTransformNormal(const FRelativeBodyTransform& Transform, const FVector& LocalNormal)
 {
 	const FTransform& BodyLocalTfm = Transform.BoneToBody;
-	const FVector LocalScale = Transform.BodyScale.Reciprocal();
+	const FVector LocalScale = Transform.BodyScale;
 	const FTransform& GlobalTfm = Transform.BodyToGlobal;
 
 	// Assumes the global transform's scale is uniform; non-uniform global scale skews the
-	// normal direction since we apply BodyScale inversely as a vector multiply.
-	return GlobalTfm.TransformVectorNoScale(BodyLocalTfm.TransformVectorNoScale(LocalNormal) * LocalScale).GetSafeNormal();
+	// normal direction since we apply BodyScale inverse
+	return GlobalTfm.TransformVectorNoScale(BodyLocalTfm.TransformVectorNoScale(LocalNormal) / LocalScale).GetSafeNormal();
 }
 
 FVector InverseBodyTransform(const FRelativeBodyTransform& Transform, const FVector& WorldPos)

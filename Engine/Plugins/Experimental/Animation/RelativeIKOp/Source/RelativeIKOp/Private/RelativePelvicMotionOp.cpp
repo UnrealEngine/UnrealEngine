@@ -2,6 +2,7 @@
 
 #include "RelativePelvicMotionOp.h"
 
+#include "RelativeBodyAttribDataHelper.h"
 #include "RelativeBodyPhysicsHelpers.h"
 #include "RelativeBodyTransform.h"
 #include "RelativeBodyVolumeHelpers.h"
@@ -126,10 +127,15 @@ void FIKRetargetRelativePelvicMotionOp::Run(
 	// Clear target container
 	NodeTargetContainer.Reset(0);
 	
-	// TODO: Remove old cache data
-	LoadAttribsFromNotifyCache();
-	// TODO: Generalize this or just do it on bake-side and filter?
-	bUseBakedData = AssignPelvisOffsetAnchors();
+	
+	bUseBakedData = false;
+	// // TODO: Remove old cache data
+	// LoadAttribsFromNotifyCache();
+	if (bValidBakeData)
+	{
+		// TODO: Generalize this or just do it on bake-side and filter?
+		bUseBakedData = AssignPelvisOffsetAnchors();
+	}
 	
 	// NOTE: baked pair data is already populated, but we compute runtime data later
 	const FRelativeBodyGraphData& GraphData = (bUseBakedData) ? BakeGraphData : RuntimeGraphData;
@@ -262,12 +268,15 @@ void FIKRetargetRelativePelvicMotionOp::Run(
 
 void FIKRetargetRelativePelvicMotionOp::AnimGraphPreUpdateMainThread(USkeletalMeshComponent& SourceMeshComponent, USkeletalMeshComponent& TargetMeshComponent)
 {
+	bValidBakeData = false;
 	if (!IsEnabled() || !bIsInitialized)
 	{
 		return;
 	}
 	
-	CacheNotifyData.AnimGraphPreUpdate(SourceMeshComponent, TargetMeshComponent);
+	bValidBakeData = FRelativeBodyAttribDataLoader::LoadAttribData(BakeGraphData, BakeFrameData, 0, SourceMeshComponent);
+	
+	// CacheNotifyData.AnimGraphPreUpdate(SourceMeshComponent, TargetMeshComponent);
 }
 
 FIKRetargetOpSettingsBase* FIKRetargetRelativePelvicMotionOp::GetSettings()
@@ -853,6 +862,20 @@ void FIKRetargetRelativePelvicMotionOp::ResetNotifyCache()
 }
 
 #if WITH_EDITOR
+
+void FIKRetargetRelativePelvicMotionOp::UpdateFromAnimSequence(UAnimSequence* Sequence, float FrameTime)
+{
+	bValidBakeData = false;
+	if (!IsEnabled() || !bIsInitialized)
+	{
+		return;
+	}
+	
+	bValidBakeData = FRelativeBodyAttribDataLoader::LoadAttribDataFromSequence(BakeGraphData, BakeFrameData, 0, Sequence, FrameTime);
+	
+	// CacheNotifyData.UpdateAnimPlayhead(FrameTime);
+	// CacheNotifyData.UpdateAnimSeqData(Sequence);
+}
 
 void FIKRetargetRelativePelvicMotionOp::DebugDraw(
 	FPrimitiveDrawInterface* InPDI,

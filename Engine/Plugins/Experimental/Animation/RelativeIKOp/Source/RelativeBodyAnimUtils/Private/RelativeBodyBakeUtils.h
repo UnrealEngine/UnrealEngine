@@ -165,4 +165,11 @@ struct FRelativeBodyBakeUtils
 		const FBakeData& BakeData,
 		int32 SampleRate,
 		float ContactThreshold);
+	
+	// TODO: Replace with better adaptive smoothing
+	// Apply (fixed window/sigma) frame smoothing
+	static void TemporalSmoothFrameSamples(
+		FBakeSampleData& OutSmoothedData,
+		const FBakeSampleData& InSampleData,
+		int32 SmoothRadius);
 };
