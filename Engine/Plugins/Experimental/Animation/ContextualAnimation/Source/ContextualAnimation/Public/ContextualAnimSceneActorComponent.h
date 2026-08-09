@@ -134,6 +134,9 @@ struct FContextualAnimRepTransitionData : public FContextualAnimRepData
 	bool bStopEveryone = false;
 
 	UPROPERTY()
+	bool bPredictedByOwner = false;
+
+	UPROPERTY()
 	FContextualAnimSceneBindings Bindings;
 
 	UPROPERTY()
@@ -147,6 +150,7 @@ struct FContextualAnimRepTransitionData : public FContextualAnimRepData
 		RepCounter = 0;
 		Id = 0;
 		bStopEveryone = false;
+		bPredictedByOwner = false;
 		Bindings.Reset();
 		WarpPoints.Reset();
 		ExternalWarpTargets.Reset();

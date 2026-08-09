@@ -633,6 +633,7 @@ bool UContextualAnimSceneActorComponent::TransitionContextualAnimScene(FName Sec
 				RepTransitionData.Id = Bindings.GetID();
 				RepTransitionData.Bindings = Bindings;
 				RepTransitionData.bStopEveryone = false;
+				RepTransitionData.bPredictedByOwner = false;
 				RepTransitionData.WarpPoints = MoveTemp(WarpPoints);
 				RepTransitionData.ExternalWarpTargets = ExternalWarpTargets;
 				RepTransitionData.IncrementRepCounter();
@@ -814,6 +815,7 @@ bool UContextualAnimSceneActorComponent::TransitionSingleActor(int32 SectionIdx,
 						RepTransitionSingleActorData.Id = Bindings.GetID();
 						RepTransitionSingleActorData.Bindings = Bindings;
 						RepTransitionSingleActorData.bStopEveryone = false;
+						RepTransitionSingleActorData.bPredictedByOwner = false;
 						RepTransitionSingleActorData.WarpPoints = MoveTemp(WarpPoints);
 						RepTransitionSingleActorData.ExternalWarpTargets = ExternalWarpTargets;
 						RepTransitionSingleActorData.IncrementRepCounter();
@@ -853,7 +855,9 @@ void UContextualAnimSceneActorComponent::OnRep_RepTransitionSingleActor()
 		if (RepBinding && RepBinding->GetSectionIdx() != INDEX_NONE && RepBinding->GetAnimSetIdx() != INDEX_NONE)
 		{
 			// Check if the local client already predicted this single-actor transition.
-			const bool bAlreadyPredicted = IsOwnerLocallyControlled()
+			const bool bAlreadyPredicted = ContextualAnimSceneActorComponentCVars::bLocalPrediction
+				&& IsOwnerLocallyControlled()
+				&& RepTransitionSingleActorData.bPredictedByOwner
 				&& OwnerBinding->GetSectionIdx() == RepBinding->GetSectionIdx()
 				&& OwnerBinding->GetAnimSetIdx() == RepBinding->GetAnimSetIdx()
 				&& OwnerBinding->GetAnimation() == RepBinding->GetAnimation();
@@ -1225,6 +1229,7 @@ void UContextualAnimSceneActorComponent::ServerTransitionContextualAnimScene_Wit
 	RepTransitionData.Id = Bindings.GetID();
 	RepTransitionData.Bindings = Bindings;
 	RepTransitionData.bStopEveryone = false;
+	RepTransitionData.bPredictedByOwner = true;
 	RepTransitionData.WarpPoints = WarpPoints;
 	RepTransitionData.ExternalWarpTargets = ExternalWarpTargets;
 	RepTransitionData.IncrementRepCounter();
@@ -1278,6 +1283,7 @@ void UContextualAnimSceneActorComponent::ServerTransitionSingleActor_WithPredict
 	RepTransitionSingleActorData.Id = Bindings.GetID();
 	RepTransitionSingleActorData.Bindings = Bindings;
 	RepTransitionSingleActorData.bStopEveryone = false;
+	RepTransitionSingleActorData.bPredictedByOwner = true;
 	RepTransitionSingleActorData.WarpPoints = WarpPoints;
 	RepTransitionSingleActorData.ExternalWarpTargets = ExternalWarpTargets;
 	RepTransitionSingleActorData.IncrementRepCounter();
@@ -1312,6 +1318,7 @@ void UContextualAnimSceneActorComponent::EarlyOutContextualAnimScene(bool bStopE
 			{
 				RepTransitionSingleActorData.Id = BindingsId;
 				RepTransitionSingleActorData.bStopEveryone = bStopEveryone;
+				RepTransitionSingleActorData.bPredictedByOwner = false;
 				RepTransitionSingleActorData.Bindings.Reset();
 				RepTransitionSingleActorData.WarpPoints.Reset();
 				RepTransitionSingleActorData.ExternalWarpTargets.Reset();
@@ -1365,7 +1372,9 @@ void UContextualAnimSceneActorComponent::OnRep_TransitionData()
 	const FContextualAnimSceneBinding* OwnerBinding = Bindings.FindBindingByActor(GetOwner());
 	const FContextualAnimSceneBinding* RepBinding = RepTransitionData.Bindings.FindBindingByActor(GetOwner());
 
-	const bool bAlreadyPredicted = IsOwnerLocallyControlled()
+	const bool bAlreadyPredicted = ContextualAnimSceneActorComponentCVars::bLocalPrediction
+		&& IsOwnerLocallyControlled()
+		&& RepTransitionData.bPredictedByOwner
 		&& OwnerBinding && RepBinding
 		&& OwnerBinding->GetSectionIdx() == RepBinding->GetSectionIdx()
 		&& OwnerBinding->GetAnimSetIdx() == RepBinding->GetAnimSetIdx()
@@ -1404,7 +1413,8 @@ void UContextualAnimSceneActorComponent::OnRep_Bindings()
 		{
 			// Check if the local client already predicted this scene start.
 			// If so, we skip re-joining since the animation is already playing locally.
-			const bool bAlreadyPredicted = IsOwnerLocallyControlled()
+			const bool bAlreadyPredicted = ContextualAnimSceneActorComponentCVars::bLocalPrediction
+				&& IsOwnerLocallyControlled()
 				&& IsInActiveScene()
 				&& Bindings.GetID() == RepBindings.Bindings.GetID();
 
@@ -2026,6 +2036,7 @@ void UContextualAnimSceneActorComponent::OnMontageBlendingOut(UAnimMontage* Mont
 		{
 			RepTransitionSingleActorData.Id = BindingsId;
 			RepTransitionSingleActorData.bStopEveryone = false;
+			RepTransitionSingleActorData.bPredictedByOwner = false;
 			RepTransitionSingleActorData.Bindings.Reset();
 			RepTransitionSingleActorData.WarpPoints.Reset();
 			RepTransitionSingleActorData.ExternalWarpTargets.Reset();
