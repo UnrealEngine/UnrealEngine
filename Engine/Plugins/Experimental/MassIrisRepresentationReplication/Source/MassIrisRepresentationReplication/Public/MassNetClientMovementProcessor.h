@@ -2,8 +2,8 @@
 
 #pragma once
 
+#include "Mass/EntityQuery.h"
 #include "Mass/Processor.h"
-#include "MassEntityQuery.h"
 #include "MassNetClientMovementProcessor.generated.h"
 
 #define UE_API MASSIRISREPRESENTATIONREPLICATION_API
