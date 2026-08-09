@@ -5,6 +5,7 @@
 #include "MassArchetypeData.h"
 #include "Mass/CommandBuffer.h"
 #include "Mass/EntityManagerStorage.h"
+#include "Misc/ScopeExit.h"
 #include "UObject/UObjectIterator.h"
 #include "MassLogging.h"
 #include "Mass/ExecutionContext.h"
