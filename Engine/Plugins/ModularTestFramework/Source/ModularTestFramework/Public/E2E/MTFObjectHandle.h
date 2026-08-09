@@ -51,6 +51,9 @@ struct FMTFObjectHandle
 
 	MODULARTESTFRAMEWORK_API UObject* ResolveBase(UWorld* TargetWorld) const;
 
+	// Resolves the leaf NetID through the bridge, or the parent's sub-component of the recorded class. Skips ResolveBase's name-based fallbacks, which can name a different live actor in the target world and wedge negative waits.
+	MODULARTESTFRAMEWORK_API UObject* ResolveByNetIdentity(UWorld* TargetWorld) const;
+
 	// Re-derives NetID from the live UObject in TargetWorld. Call after a mutating cross-process op when the underlying object may have been reparented or re-registered. World-less subobjects stay empty (Iris doesn't track them).
 	MODULARTESTFRAMEWORK_API void Refresh(UWorld* TargetWorld);
 

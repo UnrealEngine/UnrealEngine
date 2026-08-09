@@ -243,3 +243,49 @@ UObject* FMTFObjectHandle::ResolveBase(UWorld* TargetWorld) const
 
 	return nullptr;
 }
+
+UObject* FMTFObjectHandle::ResolveByNetIdentity(UWorld* TargetWorld) const
+{
+	if (TargetWorld == nullptr)
+	{
+		return nullptr;
+	}
+
+	if (NetID.IsValid())
+	{
+		return UE::MTF::Private::ResolveUObjectFromNetIDInWorld(NetID, TargetWorld);
+	}
+
+	if (!ParentNetID.IsValid() || !SubComponentClassPath.IsValid())
+	{
+		return nullptr;
+	}
+
+	UObject* ParentObj = UE::MTF::Private::ResolveUObjectFromNetIDInWorld(ParentNetID, TargetWorld);
+	if (ParentObj == nullptr)
+	{
+		return nullptr;
+	}
+
+	UClass* LeafClass = SubComponentClassPath.ResolveClass();
+	if (LeafClass == nullptr)
+	{
+		LeafClass = SubComponentClassPath.TryLoadClass<UObject>();
+	}
+
+	if (LeafClass == nullptr)
+	{
+		return nullptr;
+	}
+
+	UObject* Found = nullptr;
+	ForEachObjectWithOuter(ParentObj, [&Found, LeafClass](UObject* Candidate)
+	{
+		if (Found == nullptr && ::IsValid(Candidate) && Candidate->IsA(LeafClass))
+		{
+			Found = Candidate;
+		}
+	}, EGetObjectsFlags::None);
+
+	return Found;
+}

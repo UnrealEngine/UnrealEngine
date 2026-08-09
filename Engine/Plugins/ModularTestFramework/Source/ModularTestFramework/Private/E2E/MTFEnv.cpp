@@ -476,7 +476,7 @@ bool UMTFEnv::WaitForUnreplication(UMTFClientRole* Client, FMTFObjectHandle Hand
 	return TickUntilInline(Opts, Client, MTF_OP(TEXT("client unmirrors handle")),
 		[](UWorld* ClientWorldPtr, FMTFObjectHandle TargetHandle) -> bool
 		{
-			UObject* Resolved = TargetHandle.Resolve<UObject>(ClientWorldPtr);
+			UObject* Resolved = TargetHandle.ResolveByNetIdentity(ClientWorldPtr);
 			if (Resolved == nullptr)
 			{
 				return true;
