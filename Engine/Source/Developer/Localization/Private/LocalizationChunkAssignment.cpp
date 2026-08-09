@@ -111,6 +111,7 @@ int32 GenerateLocalizationByChunk(const FString& CookOutputDir, const FString& P
 	const FString LocalizationMetadataRoot = FPaths::Combine(CookOutputDir, ProjectName, TEXT("Metadata"), TEXT("Localization"));
 
 	FLocalizationChunkDataGenerator Generator(CatchAllChunkId, MoveTemp(LocalizationTargetsToChunk), MoveTemp(AllCulturesToCook));
+	TMap<int32, TArray<FName>> ChunkIntegerToPackages;
 	int32 ChunksProcessed = 0;
 	for (const TPair<FString, TArray<FName>>& Entry : ChunkPackages)
 	{
@@ -119,6 +120,13 @@ int32 GenerateLocalizationByChunk(const FString& CookOutputDir, const FString& P
 		{
 			continue;
 		}
+		TArray<FName>& Packages = ChunkIntegerToPackages.FindOrAdd(ChunkId);
+		Packages.Reserve(Packages.Num() + Entry.Value.Num());
+		Packages.Append(Entry.Value);
+	}
+	for (const TPair<int32, TArray<FName>>& Entry : ChunkIntegerToPackages)
+	{
+		const int32 ChunkId = Entry.Key;
 		const TSet<FName> PackageSet(Entry.Value);
 		TArray<FString> OutFiles;
 		Generator.GenerateChunkData(ChunkId, PackageSet, LocalizationContentRoot, LocalizationMetadataRoot, OutFiles);
