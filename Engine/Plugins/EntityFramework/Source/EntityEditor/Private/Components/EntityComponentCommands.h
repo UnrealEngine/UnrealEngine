@@ -30,7 +30,4 @@ public:
 	
 	/** Clears an active override */
 	TSharedPtr<FUICommandInfo> ClearOverride;
-
-	/** Open Loose Property Fixup Tool */
-	TSharedPtr<FUICommandInfo> OpenLoosePropertyFixupTool;
 };

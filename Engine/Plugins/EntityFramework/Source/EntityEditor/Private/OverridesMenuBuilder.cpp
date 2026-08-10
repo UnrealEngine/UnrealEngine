@@ -6,7 +6,6 @@
 #include "Editor/UnrealEdEngine.h"
 #include "EntityDetailsDisplayManager.h"
 #include "HAL/IConsoleManager.h"
-#include "InstanceDataObjectFixupToolModule.h"
 #include "PropertyPath.h"
 #include "ToolMenuSection.h"
 #include "ToolMenus.h"
@@ -19,7 +18,6 @@
 #include "Subsystems/PropertyVisibilityOverrideSubsystem.h"
 #include "UnrealEdGlobals.h"
 #include "UObject/OverridableManager.h"
-#include "UObject/PropertyBagRepository.h"
 #include "UObject/OverrideEventHelper.h"
 
 #define LOCTEXT_NAMESPACE "OverridesMenuBuilder"
@@ -261,9 +259,6 @@ void FOverridesMenuBuilder::InitializeMenu()
 	static const FName PropertyMenuName = "PropertyMenu";
 	const FName ActiveMenu = bIsCategoryOverride ? CategoryMenuName : PropertyMenuName;
 
-	const IConsoleVariable* CVarLoosePropertyFixupToolEnable = IConsoleManager::Get().FindConsoleVariable(TEXT("IDO.LoosePropertyFixupTool.Enable"));
-	const bool bLoosePropertyFixupToolEnabled = CVarLoosePropertyFixupToolEnable && CVarLoosePropertyFixupToolEnable->GetBool();
-
 	ToolMenu = UToolMenus::Get()->
 						RegisterMenu(ActiveMenu,
 							NAME_None,
@@ -309,19 +304,6 @@ void FOverridesMenuBuilder::InitializeMenu()
 		FIsActionButtonVisible::CreateSP(this, &FOverridesMenuBuilder::IsResetToDefaultVisible),
 		EUIActionRepeatMode::RepeatDisabled);
 
-	// TODO Pull verse::component specific actions from this class
-	if (Cast<verse::component>(Object))
-	{
-		ActionList->MapAction(
-			Commands.OpenLoosePropertyFixupTool,
-			FExecuteAction::CreateSP(this, &FOverridesMenuBuilder::OpenLoosePropertyFixupTool),
-			FCanExecuteAction(),
-			FIsActionChecked(),
-			FIsActionButtonVisible::CreateLambda([bLoosePropertyFixupToolEnabled] { return bLoosePropertyFixupToolEnabled; }),
-			EUIActionRepeatMode::RepeatDisabled);
-	}
-
-
 	static const FName OverrideSectionName = TEXT("Override Section");
 	FToolMenuSection& OverrideSection = ToolMenu->AddSection(OverrideSectionName);
 	ToolMenu->bShouldCloseWindowAfterMenuSelection = true;
@@ -332,27 +314,11 @@ void FOverridesMenuBuilder::InitializeMenu()
 		OverrideSection.AddMenuEntryWithCommandList(Commands.OverrideAllObjectProperties, ActionList);
 		OverrideSection.AddMenuEntryWithCommandList(Commands.ResetPropertyToDefault, ActionList, TAttribute<FText>() /* Label override */, LOCTEXT("ResetCategoryTooltip", "Revert this component to its inherited definition, but retain its override." /* Tooltip override */));
 		OverrideSection.AddMenuEntryWithCommandList(Commands.ClearOverride, ActionList, TAttribute<FText>() /* Label override */, LOCTEXT("ClearCategoryTooltip", "Revert this component to its inherited definition, and clear its override.." /* Tooltip override */));
-		if (Cast<verse::component>(Object))
+		if (Cast<verse::component>(Object) && UE::Editor::SceneGraph::IsCardlayoutEnabled())
 		{
-			const bool bAddRemoveComponentButton = UE::Editor::SceneGraph::IsCardlayoutEnabled();
-			const bool bAddFixupTool = bLoosePropertyFixupToolEnabled && UE::FPropertyBagRepository::Get().RequiresFixup(Object.Get());
-
-			if (bAddRemoveComponentButton || bAddFixupTool)
-			{
-				OverrideSection.AddSeparator(TEXT("="));
-				if (bAddRemoveComponentButton)
-				{
-					OverrideSection.AddMenuEntryWithCommandList(Commands.RemoveComponent, ActionList);
-				}
-				if (bAddFixupTool)
-				{
-					OverrideSection.AddSeparator(TEXT("Fixup"));
-					OverrideSection.AddMenuEntryWithCommandList(Commands.OpenLoosePropertyFixupTool, ActionList);
-				}
-			}
-			
+			OverrideSection.AddSeparator(TEXT("="));
+			OverrideSection.AddMenuEntryWithCommandList(Commands.RemoveComponent, ActionList);
 		}
-			
 	}
 	else
 	{
@@ -404,20 +370,4 @@ bool FOverridesMenuBuilder::IsResetToDefaultVisible() const
 	return bEnableResetToDefault;
 }
 
-void FOverridesMenuBuilder::OpenLoosePropertyFixupTool() const
-{
-	if (verse::component* Component = Cast<verse::component>(Object))
-	{
-		if (verse::entity* Entity = Component->GetEntity(); ensureMsgf(Entity, TEXT("Could not open instance data transforms editor. Component not associated with entity")))
-		{
-			FTopLevelAssetPath ClassPath = Object->GetClass()->GetClassPathName();
-			FInstanceDataObjectFixupToolModule::Get().OpenLoosePropertyFixupTool(ClassPath);
-		}
-	}
-	else
-	{
-		const FString TypeName = Object.IsValid() ? *Object->GetClass()->GetName() : TEXT("nullptr");
-		ensureMsgf(false, TEXT("Could not open instance data transforms editor. Object is not component. Type is: [%s]"), *TypeName);
-	}
-}
 #undef LOCTEXT_NAMESPACE

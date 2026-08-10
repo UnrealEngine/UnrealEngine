@@ -183,13 +183,6 @@
 			]
 		},
 		{
-			"Name": "InstanceDataObjectFixupTool",
-			"Enabled": true,
-			"TargetAllowList": [
-				"Editor"
-			]
-		},
-		{
 			"Name": "AdvancedRenamer",
 			"Enabled": true,
 			"TargetAllowList": [

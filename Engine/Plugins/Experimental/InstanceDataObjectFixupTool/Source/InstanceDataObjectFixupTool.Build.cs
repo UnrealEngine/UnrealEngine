@@ -29,6 +29,15 @@ namespace UnrealBuildTool.Rules
 					"TedsTableViewer",
 					"InputCore",
 					"ToolWidgets",
+					"EditorStyle",
+					"LevelEditor",
+					"TypedElementRuntime",
+					"Component",
+					"Entity",
+					"EntityLevel",
+					"TedsVersePathRegistry",
+					"TedsEditorCompatibility",
+					"TedsEverythingPicker",
 				}
 			);
 		}

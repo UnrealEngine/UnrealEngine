@@ -16,7 +16,6 @@ void FEntityComponentCommands::RegisterCommands()
 	UI_COMMAND(OverrideProperty, "Override Property", "Override this property from its inherited value.", EUserInterfaceActionType::Button, FInputChord());
 	UI_COMMAND(ResetPropertyToDefault, "Reset to Default", "Revert this property to its inherited value, but retain its override.", EUserInterfaceActionType::Button, FInputChord());
 	UI_COMMAND(ClearOverride, "Clear Override", "Revert this property to its inherited value, and clear its override.", EUserInterfaceActionType::Button, FInputChord());
-	UI_COMMAND(OpenLoosePropertyFixupTool, "Property Fixup", "Reassign or discard saved data that no longer matches this component's properties.", EUserInterfaceActionType::Button, FInputChord());
 }
 
 #undef LOCTEXT_NAMESPACE

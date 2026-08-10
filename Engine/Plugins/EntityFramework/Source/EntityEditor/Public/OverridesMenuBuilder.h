@@ -85,8 +85,6 @@ public:
 
 
 private:
-	void OpenLoosePropertyFixupTool() const;
-
 	/**
 	* The function to call clear override w/o manual interaction via the details panel. Needed for an automation.
 	*/

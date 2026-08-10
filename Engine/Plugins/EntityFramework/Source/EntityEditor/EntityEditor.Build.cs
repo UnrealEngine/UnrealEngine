@@ -35,7 +35,6 @@ namespace UnrealBuildTool.Rules
 				"WidgetRegistration",
 				"TedsOutliner",
 				"PropertyEditor",
-				"InstanceDataObjectFixupTool",
 				"EditorSubsystem"
 			}
 			);

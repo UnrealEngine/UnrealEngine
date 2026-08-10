@@ -3,25 +3,124 @@
 #include "InstanceDataObjectFixupDataStorageFactory.h"
 
 #include "DataStorage/Features.h"
+#include "DataStorage/MapKey.h"
+#include "Elements/Columns/TedsTypeInfoColumns.h"
 #include "Elements/Columns/TypedElementCompatibilityColumns.h"
+#include "Elements/Columns/TypedElementLabelColumns.h"
 #include "Elements/Columns/TypedElementMiscColumns.h"
+#include "Elements/Columns/TypedElementTypeInfoColumns.h"
 #include "Elements/Framework/TypedElementQueryBuilder.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
+#include "Elements/Interfaces/TypedElementDataStorageUiInterface.h"
 #include "Engine/World.h"
 #include "UObject/PropertyBagRepository.h"
 #include "InstanceDataObjectFixupToolModule.h"
-#include "Framework/Notifications/NotificationManager.h"
+#include "PlaceholderFixupWidgets.h"
 #include "TedsAlerts.h"
-#include "Widgets/Notifications/SNotificationList.h"
+#include "TedsTypeInfoUtils.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(InstanceDataObjectFixupDataStorageFactory)
 
 #define LOCTEXT_NAMESPACE "InstanceDataObjectFixupDataStorageFactory"
 
+const FName UInstanceDataObjectFixupDataStorageFactory::PlaceholderFixupHierarchyName(TEXT("PlaceholderFixupHierarchy"));
+
+void UInstanceDataObjectFixupDataStorageFactory::RegisterHierarchies(UE::Editor::DataStorage::ICoreProvider& DataStorage)
+{
+	using namespace UE::Editor::DataStorage;
+
+	if (FInstanceDataObjectFixupToolModule::IsPlaceholderFixupToolEnabled())
+	{
+		const FHierarchyRegistrationParams Params
+		{
+			.Name = PlaceholderFixupHierarchyName,
+		};
+		DataStorage.RegisterHierarchy(Params);
+	}
+}
+
 void UInstanceDataObjectFixupDataStorageFactory::RegisterQueries(UE::Editor::DataStorage::ICoreProvider& DataStorage)
 {
+	if (FInstanceDataObjectFixupToolModule::IsLoosePropertyFixupToolEnabled())
+	{
+		SetupQueries_LoosePropertyAlertAction(DataStorage);
+	}
+
+	if (FInstanceDataObjectFixupToolModule::IsPlaceholderFixupToolEnabled())
+	{
+		SetupQueries_PlaceholderAlertAction(DataStorage);
+		SetupQueries_ConnectPlaceholderFixupHierarchy(DataStorage);
+		SetupQueries_PlaceholderCount(DataStorage);
+	}
+}
+
+void UInstanceDataObjectFixupDataStorageFactory::RegisterWidgetPurposes(UE::Editor::DataStorage::IUiProvider& DataStorageUi) const
+{
+	using FPurposeInfo = UE::Editor::DataStorage::IUiProvider::FPurposeInfo;
+
+	if (FInstanceDataObjectFixupToolModule::IsPlaceholderFixupToolEnabled())
+	{
+		DataStorageUi.RegisterWidgetPurpose(
+			FPurposeInfo("PlaceholderFixup", "Cell", NAME_None,
+				UE::Editor::DataStorage::IUiProvider::EPurposeType::UniqueByNameAndColumn,
+				LOCTEXT("PlaceholderFixupCellPurpose", "Cell widgets for the placeholder fixup tool"),
+				FPurposeInfo("General", "RowLabel", NAME_None).GeneratePurposeID()));
+
+		DataStorageUi.RegisterWidgetPurpose(
+			FPurposeInfo("PlaceholderFixup", "Header", NAME_None,
+				UE::Editor::DataStorage::IUiProvider::EPurposeType::UniqueByNameAndColumn,
+				LOCTEXT("PlaceholderFixupHeaderPurpose", "Header widgets for the placeholder fixup tool"),
+				FPurposeInfo("General", "Header", NAME_None).GeneratePurposeID()));
+	}
+}
+
+void UInstanceDataObjectFixupDataStorageFactory::RegisterWidgetConstructors(UE::Editor::DataStorage::ICoreProvider& /*DataStorage*/,
+	UE::Editor::DataStorage::IUiProvider& DataStorageUi) const
+{
 	using namespace UE::Editor::DataStorage::Queries;
-	
+	using FPurposeInfo = UE::Editor::DataStorage::IUiProvider::FPurposeInfo;
+
+	if (FInstanceDataObjectFixupToolModule::IsPlaceholderFixupToolEnabled())
+	{
+		const RowHandle PlaceholderFixupCellPurpose = DataStorageUi.FindPurpose(FPurposeInfo("PlaceholderFixup", "Cell", NAME_None).GeneratePurposeID());
+		const RowHandle PlaceholderFixupHeaderPurpose = DataStorageUi.FindPurpose(FPurposeInfo("PlaceholderFixup", "Header", NAME_None).GeneratePurposeID());
+
+		DataStorageUi.RegisterWidgetFactory<FPlaceholderFixupRowLabelWidgetConstructor>(
+			PlaceholderFixupCellPurpose,
+			TColumn<FTypedElementLabelColumn>());
+
+		DataStorageUi.RegisterWidgetFactory<FPlaceholderFixupActionButtonsWidgetConstructor>(
+			PlaceholderFixupCellPurpose,
+			TColumn<FTypedElementUObjectColumn>());
+
+		DataStorageUi.RegisterWidgetFactory<FPlaceholderFixupActionButtonsHeaderWidgetConstructor>(
+			PlaceholderFixupHeaderPurpose,
+			TColumn<FTypedElementUObjectColumn>());
+	}
+}
+
+void UInstanceDataObjectFixupDataStorageFactory::SetupQueries_LoosePropertyAlertAction(UE::Editor::DataStorage::ICoreProvider& DataStorage) const
+{
+	using namespace UE::Editor::DataStorage::Queries;
+
+	DataStorage.RegisterQuery(
+		Select(
+			TEXT("Add fix-up tool to serialization loose property alerts"),
+			FProcessor(EQueryTickPhase::PrePhysics, DataStorage.GetQueryTickGroupName(EQueryTickGroups::SyncExternalToDataStorage)),
+			[](IQueryContext& Context, RowHandle Row)
+			{
+				static FName AlertName("EntityLoosePropertiesAlert");
+				Alerts::UpdateAlertAction(Context, Row, AlertName, ShowFixUpToolForLooseProperties);
+			})
+		.Where()
+			.All<FTypedElementSyncFromWorldTag, FTypedElementUObjectColumn, FTypedElementLoosePropertyTag>()
+		.Compile());
+}
+
+void UInstanceDataObjectFixupDataStorageFactory::SetupQueries_PlaceholderAlertAction(UE::Editor::DataStorage::ICoreProvider& DataStorage) const
+{
+	using namespace UE::Editor::DataStorage::Queries;
+
 	DataStorage.RegisterQuery(
 		Select(
 			TEXT("Add fix-up tool to serialization placeholder alerts"),
@@ -34,27 +133,88 @@ void UInstanceDataObjectFixupDataStorageFactory::RegisterQueries(UE::Editor::Dat
 		.Where()
 			.All<FTypedElementSyncFromWorldTag, FTypedElementUObjectColumn, FTypedElementPropertyBagPlaceholderTag>()
 		.Compile());
+}
+
+namespace UE::InstanceDataObjectFixupTool::Placeholders::Private
+{
+	static void ConnectPlaceholderToClassTypeRow(
+		UE::Editor::DataStorage::IQueryContext& Context,
+		UE::Editor::DataStorage::RowHandle Row,
+		const FTypedElementClassTypeInfoColumn& ClassTypeInfo)
+	{
+		using namespace UE::Editor::DataStorage;
+
+		if (const UClass* PlaceholderClass = ClassTypeInfo.TypeInfo.Get())
+		{
+			const FMapKey PlaceholderClassKey(PlaceholderClass);
+			const RowHandle PlaceholderClassRow = Context.LookupMappedRow(TypeInfo::TypeMappingDomain, PlaceholderClassKey);
+
+			if (Context.IsRowAvailable(PlaceholderClassRow))
+			{
+				Context.SetParentRow(Row, PlaceholderClassRow);
+			}
+			else
+			{
+				Context.SetUnresolvedParent(Row, PlaceholderClassKey, TypeInfo::TypeMappingDomain);
+			}
+		}
+		else
+		{
+			Context.SetParentRow(Row, InvalidRowHandle);
+		}
+	}
+}
+
+void UInstanceDataObjectFixupDataStorageFactory::SetupQueries_ConnectPlaceholderFixupHierarchy(UE::Editor::DataStorage::ICoreProvider& DataStorage) const
+{
+	using namespace UE::Editor::DataStorage;
+	using namespace UE::Editor::DataStorage::Queries;
+	using namespace UE::InstanceDataObjectFixupTool::Placeholders::Private;
 
 	DataStorage.RegisterQuery(
 		Select(
-			TEXT("Add fix-up tool to serialization loose property alerts"),
-			FProcessor(EQueryTickPhase::PrePhysics, DataStorage.GetQueryTickGroupName(EQueryTickGroups::SyncExternalToDataStorage)),
-			[](IQueryContext& Context, RowHandle Row)
+			TEXT("Connect placeholder to class type row"),
+			FProcessor(EQueryTickPhase::PrePhysics, DataStorage.GetQueryTickGroupName(EQueryTickGroups::SyncExternalToDataStorage))
+				.SetExecutionMode(EExecutionMode::GameThread),
+			[](IQueryContext& Context, RowHandle Row, const FTypedElementClassTypeInfoColumn& ClassTypeInfo)
 			{
-				static FName AlertName = FName("EntityLoosePropertiesErrorAlert");
-				Alerts::UpdateAlertAction(Context, Row, AlertName, ShowFixUpToolForLooseProperties);
+				ConnectPlaceholderToClassTypeRow(Context, Row, ClassTypeInfo);
 			})
+		.AccessesHierarchy(PlaceholderFixupHierarchyName)
 		.Where()
-			.All<FTypedElementSyncFromWorldTag, FTypedElementUObjectColumn, FTypedElementLoosePropertyTag>()
+			.All<FTypedElementPropertyBagPlaceholderTag, FTypedElementSyncFromWorldTag>()
+		.Compile());
+
+	DataStorage.RegisterQuery(
+		Select(
+			TEXT("Reconnect placeholder to class type row on type info refresh"),
+			FProcessor(EQueryTickPhase::PostPhysics, DataStorage.GetQueryTickGroupName(EQueryTickGroups::Default))
+				.MakeActivatable(TypeInfo::PostClassSetupActionName)
+				.SetExecutionMode(EExecutionMode::GameThread),
+			[](IQueryContext& Context, RowHandle Row, const FTypedElementClassTypeInfoColumn& ClassTypeInfo)
+			{
+				ConnectPlaceholderToClassTypeRow(Context, Row, ClassTypeInfo);
+			})
+		.AccessesHierarchy(PlaceholderFixupHierarchyName)
+		.Where()
+			.All<FTypedElementPropertyBagPlaceholderTag>()
+		.Compile());
+}
+
+void UInstanceDataObjectFixupDataStorageFactory::SetupQueries_PlaceholderCount(UE::Editor::DataStorage::ICoreProvider& DataStorage)
+{
+	using namespace UE::Editor::DataStorage::Queries;
+
+	PlaceholderCountQueryHandle = DataStorage.RegisterQuery(
+		Count()
+		.Where()
+			.All<FTypedElementPropertyBagPlaceholderTag>()
 		.Compile());
 }
 
 void UInstanceDataObjectFixupDataStorageFactory::ShowFixUpToolForPlaceholders(UE::Editor::DataStorage::RowHandle Row)
 {
-	FNotificationInfo Info(LOCTEXT("PlaceholderResolutionSuggestion", "Please fix your Verse code and/or rename the Verse class back to the original name."));
-	
-	Info.ExpireDuration = 4.0f;
-	FSlateNotificationManager::Get().AddNotification(Info);
+	FInstanceDataObjectFixupToolModule::Get().OpenPlaceholderFixupTool();
 }
 
 void UInstanceDataObjectFixupDataStorageFactory::ShowFixUpToolForLooseProperties(UE::Editor::DataStorage::RowHandle Row)
