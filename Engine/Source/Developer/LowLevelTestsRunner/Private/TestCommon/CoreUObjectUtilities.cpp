@@ -37,6 +37,9 @@
 namespace
 {
 	const TCHAR* const KnownEngineMissingPackages[] = {
+		// The mock engine defaults live in the transient package, so config-driven fallback loads
+		// (e.g. UMaterial default materials) target /Engine/Transient, which can never exist on disk.
+		TEXT("/Engine/Transient"),
 		TEXT("/Engine/EngineResources/DefaultTexture"),
 		TEXT("/Engine/EngineResources/DefaultTextureCube"),
 		TEXT("/Engine/EngineResources/DefaultVolumeTexture"),
@@ -53,6 +56,8 @@ namespace
 		TEXT("/Engine/EngineFonts/Roboto"),
 		TEXT("/Engine/EngineMaterials/Widget3DPassThrough_Translucent"),
 		TEXT("/Engine/EngineMaterials/Widget3DPassThrough_Translucent_OneSided"),
+		TEXT("/Engine/EngineMaterials/Widget3DPassThrough_Translucent_OutputDepthAndVelocity"),
+		TEXT("/Engine/EngineMaterials/Widget3DPassThrough_Translucent_OutputDepthAndVelocity_OneSided"),
 		TEXT("/Engine/EngineMaterials/Widget3DPassThrough_Opaque"),
 		TEXT("/Engine/EngineMaterials/Widget3DPassThrough_Opaque_OneSided"),
 		TEXT("/Engine/EngineMaterials/Widget3DPassThrough_Masked"),
@@ -96,6 +101,14 @@ void InitializeUObjectSystem()
 	for (const TCHAR* MissingPackage : KnownEngineMissingPackages)
 	{
 		FLinkerLoad::AddKnownMissingPackage(FName(MissingPackage));
+	}
+
+	// The mock engine config keeps AIControllerClassName pointing at the AIModule class so that the
+	// object-path check in the APawn constructor holds, but test targets that don't link AIModule
+	// can't resolve the class; register the script package as known missing so the load fails quietly.
+	if (!FModuleManager::Get().ModuleExists(TEXT("AIModule")))
+	{
+		FLinkerLoad::AddKnownMissingPackage(FName("/Script/AIModule"));
 	}
 #endif // UE_LLT_USE_PLATFORM_FILE_STUB
 #endif // WITH_ENGINE

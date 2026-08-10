@@ -12837,7 +12837,20 @@ void FAsyncLoadingThread2::QueueUnresolvedPackage(FAsyncLoadingThreadState2& Thr
 			bool bIsScriptPackage = FPackageName::IsScriptPackage(WriteToString<FName::StringBufferSize>(FailedPackageName));
 			bIssueWarning &= !bIsScriptPackage;
 		}
-	
+
+		if (bIssueWarning && FAsyncLoadingThreadSettings::Get().bLooseFileLoadingEnabled)
+		{
+			// Packages registered as known missing (FLinkerLoad::AddKnownMissingPackage / core redirects)
+			// are expected to be absent; the linker load path already fails them quietly, so keep the
+			// async path consistent (see the matching check in GetPackageLinker). When loose file
+			// loading is enabled this applies the registry unilaterally: reaching here means every
+			// loader (linker load included) failed to find the package, but registered packages are
+			// still treated as expected-missing even though the registry naming is tied to linker load
+			// specifically. PackageDesc.Loader can't scope this further; missing packages never get a
+			// package store entry, so it keeps the default loader.
+			bIssueWarning = !FLinkerLoad::IsKnownMissingPackage(FailedPackageName);
+		}
+
 		if (PackageStatus == EPackageStoreEntryStatus::NotInstalled)
 		{
 			UE_CLOGF(bIssueWarning, LogStreamingMissing, Warning,

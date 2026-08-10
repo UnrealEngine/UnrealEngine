@@ -1533,7 +1533,10 @@ UObject* StaticLoadObject(UClass* ObjectClass, UObject* InOuter, FStringView InN
 
 		bool bWarnIfMissing = (LoadFlags & (LOAD_NoWarn | LOAD_Quiet)) == 0;
 		auto IsKnownMissing = [](UObject* Obj) { return Obj && FLinkerLoad::IsKnownMissingPackage(FName(*Obj->GetPathName())); };
-		if (bWarnIfMissing && !IsKnownMissing(InOuter))
+		// A dot-less object path never resolves an outer package, in which case the resolved name is
+		// itself the package name to test against the known-missing registrations.
+		const bool bKnownMissing = InOuter ? IsKnownMissing(InOuter) : FLinkerLoad::IsKnownMissingPackage(FName(ObjectName.ToView()));
+		if (bWarnIfMissing && !bKnownMissing)
 		{
 			// we haven't created or found the object, error
 			TStringBuilder<128> ObjectPath;
