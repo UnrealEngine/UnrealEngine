@@ -125,12 +125,15 @@ namespace Gauntlet
 
 		}
 
+		private static bool bStepMessageFound { get; set; } = false;
 		private static string? curStepMessage { get; set; } = null;
 		private static string? curStepSeverity { get; set; } = null;
 		private static string? curStepColor { get; set; } = null;
 
 		/// <summary>
 		/// Update the step message (short message written in-line in step view)
+		/// The first Error-severity message wins - later ones are dropped, so a downstream failure cannot mask
+		/// the root cause in the step view.
 		/// These messages should be generic so we can aggregate multiple instances of it.
 		/// Good message example "TestTimedOut", or "IslandNotFound", or "LoginFailed"
 		/// Bad message example "This test timed out after 3 hours", "7 of 8 islands found"
@@ -138,8 +141,18 @@ namespace Gauntlet
 		/// <param name="InStepMessage">A predefined object that describes what happened.</param>
 		public static void UpdateStepMessage(HordeStepMessage InStepMessage)
 		{
+			if (bStepMessageFound)
+			{
+				return;
+			}
+
 			curStepMessage = InStepMessage.Message;
 			curStepSeverity = InStepMessage.Severity.ToString();
+
+			if (InStepMessage.Severity == JobStepMessageLevels.Error)
+			{
+				bStepMessageFound = true;
+			}
 		}
 
 		/// <summary>
