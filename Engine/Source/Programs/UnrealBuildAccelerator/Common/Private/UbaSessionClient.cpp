@@ -1700,8 +1700,10 @@ namespace uba
 		reader.ReadString(serverName);
 		m_logger.Info(TC("Connected to server %s"), serverName.data);
 
+		#if UBA_DEBUG_LOG_ENABLED
 		if (m_shouldSendLogToServer)
 			m_logToFile = true;
+		#endif
 
 		if (m_shouldSendTraceToServer)
 		{

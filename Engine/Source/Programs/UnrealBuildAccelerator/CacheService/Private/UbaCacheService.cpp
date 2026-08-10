@@ -41,7 +41,7 @@ namespace uba
 			GetFullPathNameW(TC("~/" UE_APP_NAME), sizeof_array(buf), buf, nullptr);
 		return buf;
 		}();
-	u32				DefaultWorkerCount = []() { return GetLogicalProcessorCount() + 4; }();
+	u32				DefaultWorkerCount = []() { return GetLogicalProcessorCount()*10; }();
 
 	// Wraps the log writer chain and keeps the last N warnings/errors in memory for the web ui (/api/errors)
 	class LogHistoryWriter : public LogWriter
