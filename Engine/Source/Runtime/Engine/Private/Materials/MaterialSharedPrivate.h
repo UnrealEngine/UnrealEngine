@@ -184,6 +184,15 @@ namespace UE::MaterialTranslatorUtils
 
 } // namespace UE::MaterialTranslatorUtils
 
+namespace UE::MaterialDebug
+{
+	/**
+	 * Reports Material's shader debug info directory to the log, when r.DumpShaderDebugInfo=1.  Reports persistent materials only,
+	 * to avoid spam from transient material editor stat or preview materials, on every edit.
+	 */
+	void ReportShaderDebugInfoPath(const FMaterial& Material, EShaderPlatform ShaderPlatform);
+}
+
 /** Builds a conservative-vs-compilation shader parameter diff string for the given material. */
 FString DescribeCompilationShaderParametersDifferences(const FMaterial* InMaterial, const FCompilationShaderParameters& InCompilationParams);
 

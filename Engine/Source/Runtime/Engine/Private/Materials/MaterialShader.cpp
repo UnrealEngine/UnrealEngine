@@ -2625,6 +2625,8 @@ int32 FMaterialShaderMap::SubmitCompileJobs(uint32 CompilingShaderMapId,
 	const TCHAR* DebugDescription = nullptr;
 #endif // ALLOW_SHADERMAP_DEBUG_DATA
 
+	UE::MaterialDebug::ReportShaderDebugInfoPath(*Material, ShaderPlatform);
+
 	// Dump translated Material.ush and Material IR (if it exists) to the shader debug directory for this material.
 	if (GShaderCompilingManager->GetDumpShaderDebugInfo() == FShaderCompilingManager::EDumpShaderDebugInfo::Always)
 	{

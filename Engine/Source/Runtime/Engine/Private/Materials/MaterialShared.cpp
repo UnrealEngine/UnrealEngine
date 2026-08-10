@@ -3715,6 +3715,11 @@ void FMaterial::CacheGivenTypes(const TArray<const FVertexFactoryType*>& VFTypes
 			}
 		}
 
+#if WITH_EDITOR
+		// These jobs bypass FMaterialShaderMap::SubmitCompileJobs, which normally reports debug paths, so also report them here.
+		UE::MaterialDebug::ReportShaderDebugInfoPath(*this, GetShaderPlatform());
+#endif
+
 		GShaderCompilingManager->SubmitJobs(CompileJobs, GetBaseMaterialPathName(), GameThreadShaderMap->GetDebugDescription());
 	}
 }
@@ -4302,6 +4307,12 @@ bool FMaterial::TryGetShaders(const FMaterialShaderTypes& InTypes, const FVertex
 	if (CompileJobs.Num() > 0)
 	{
 		TRACE_COUNTER_ADD(Shaders_OnDemandShaderRequests, CompileJobs.Num());
+
+#if WITH_EDITOR
+		// These jobs bypass FMaterialShaderMap::SubmitCompileJobs, which normally reports debug paths, so also report them here.
+		UE::MaterialDebug::ReportShaderDebugInfoPath(*this, ShaderPlatform);
+#endif
+
 		GShaderCompilingManager->SubmitJobs(CompileJobs, GetBaseMaterialPathName(), ShaderMap->GetDebugDescription());
 	}
 
@@ -7639,6 +7650,29 @@ TArray<FDebugShaderTypeInfo> GetShadersUsingCompilationParameters_GameThread(UMa
 	}
 
 	return ShaderTypeInfos;
+}
+
+namespace UE::MaterialDebug
+{
+	static bool IsReportingEnabled()
+	{
+		return GShaderCompilingManager && GShaderCompilingManager->GetDumpShaderDebugInfo() == FShaderCompilingManager::EDumpShaderDebugInfo::Always;
+	}
+
+	void ReportShaderDebugInfoPath(const FMaterial& Material, EShaderPlatform ShaderPlatform)
+	{
+		// Ignore transient editor materials (preview or stats materials), to avoid spam during edits.  Also don't bother for cooks.
+		if (!IsReportingEnabled() || Material.IsPreview() || !Material.IsPersistent() || IsRunningCookCommandlet())
+		{
+			return;
+		}
+
+		// Matches the layout the compile jobs use: <debug root>/<platform>/<unique asset name>/<quality>.
+		UE_LOGF(LogMaterial, Display, "Shader debug info: %ls/%ls/%ls",
+			*GShaderCompilingManager->GetAbsoluteShaderDebugInfoDirectory(),
+			*FDataDrivenShaderPlatformInfo::GetName(ShaderPlatform).ToString(),
+			*Material.GetDebugGroupName());
+	}
 }
 #endif // WITH_EDITOR
 
