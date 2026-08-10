@@ -273,4 +273,21 @@ namespace uba
 		NetworkServer(const NetworkServer&) = delete;
 		void operator=(const NetworkServer&) = delete;
 	};
+
+	// Scoped stall-sampling tag. Sprinkle over regions where a worker can block (locks, sends, page-faulting
+	// copies, disk io) - the stall breakdown table on the cache web page shows which region holds the workers.
+	// Compiles out entirely at UBA_STALL_DIAGNOSTICS 0, so tags can be left in place
+	#if UBA_STALL_DIAGNOSTICS
+	struct CurrentThreadWorkScope
+	{
+		CurrentThreadWorkScope(const tchar* desc) : prev(NetworkServer::SetCurrentThreadWork(desc)) {}
+		~CurrentThreadWorkScope() { NetworkServer::SetCurrentThreadWork(prev); }
+		const tchar* prev;
+	};
+	#define UBA_STALL_PASTE_INNER(a, b) a##b
+	#define UBA_STALL_PASTE(a, b) UBA_STALL_PASTE_INNER(a, b)
+	#define UBA_SET_CURRENT_THREAD_WORK(desc) uba::CurrentThreadWorkScope UBA_STALL_PASTE(ubaCtws, __LINE__)(TC(desc))
+	#else
+	#define UBA_SET_CURRENT_THREAD_WORK(desc) do {} while(0)
+	#endif
 }

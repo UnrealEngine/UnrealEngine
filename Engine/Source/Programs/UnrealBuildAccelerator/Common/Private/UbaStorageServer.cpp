@@ -638,7 +638,11 @@ namespace uba
 
 				CasEntry* casEntryPtr = nullptr;
 				bool allowFail = false;
-				bool has = HasCasFile(casKey, &casEntryPtr, false, allowFail); // HasCasFile writes deferred cas entries if in queue. Also increase CasEntry refcount
+				bool has;
+				{
+					UBA_SET_CURRENT_THREAD_WORK("FetchBegin.HasCasFile");
+					has = HasCasFile(casKey, &casEntryPtr, false, allowFail); // HasCasFile writes deferred cas entries if in queue. Also increase CasEntry refcount
+				}
 
 				todoRemoveMe(3);
 
@@ -782,6 +786,7 @@ namespace uba
 				bool useFileMapping = casEntry.memoryHandle.IsValid();
 				if (useFileMapping)
 				{
+					UBA_SET_CURRENT_THREAD_WORK("FetchBegin.MapView");
 					mappedView = m_casDataBuffer.MapView(casEntry.memoryHandle, casEntry.memoryOffset, casEntry.memorySize, CasKeyString(casKey).str);
 					memoryBegin = mappedView.memory;
 					fileSize = casEntry.memorySize;
@@ -791,6 +796,7 @@ namespace uba
 				}
 				else
 				{
+					UBA_SET_CURRENT_THREAD_WORK("FetchBegin.OpenFile");
 					GetCasFileName(casFile, casKey);
 					if (!OpenFileSequentialRead(m_logger, casFile.data, readFileHandle))
 					{
@@ -842,11 +848,13 @@ namespace uba
 
 				if (useFileMapping)
 				{
+					UBA_SET_CURRENT_THREAD_WORK("FetchBegin.Copy");
 					memcpy(writeBuffer, memoryPos, toWrite);
 					memoryPos += toWrite;
 				}
 				else if (toWrite == left)
 				{
+					UBA_SET_CURRENT_THREAD_WORK("FetchBegin.ReadFile");
 					if (!ReadFile(m_logger, casFile.data, readFileHandle, writeBuffer, toWrite))
 					{
 						UBA_ASSERTF(false, TC("ReadFile failed for file %s trying to read %u bytes (%s)"), casFile.data, toWrite, LastErrorToText().data); // Implement
@@ -855,6 +863,7 @@ namespace uba
 				}
 				else
 				{
+					UBA_SET_CURRENT_THREAD_WORK("FetchBegin.ReadFile");
 					u8* buffer = m_bufferSlots.Pop();
 					memoryBegin = buffer;
 					memoryPos = memoryBegin;
@@ -955,7 +964,10 @@ namespace uba
 						return m_logger.Detail(TC("Client is asking for more data than file contains (readoffset %llu, size %llu, fetch index %u, client id %u uid %s)"), readOffset, viewSize, fetchIndex, connectionInfo.GetId(), GuidToString(connectionInfo.GetUid()).str).ToFalse();
 					toWrite = viewSize - readOffset;
 				}
-				memcpy(writer.AllocWrite(toWrite), pos, toWrite);
+				{
+					UBA_SET_CURRENT_THREAD_WORK("FetchSegment.Copy");
+					memcpy(writer.AllocWrite(toWrite), pos, toWrite);
+				}
 
 				fetch.sendCasTime += GetTime() - start;
 
@@ -1014,11 +1026,13 @@ namespace uba
 					}
 					if (i == 0)
 					{
+						UBA_SET_CURRENT_THREAD_WORK("FetchSegments.Copy");
 						memcpy(writer.AllocWrite(toWrite), pos, toWrite); // first segment rides the batch message's own response
 					}
 					else
 					{
 						u16 segmentMessageId = reader.ReadU16();
+						UBA_SET_CURRENT_THREAD_WORK("FetchSegments.Send");
 						if (!m_server.SendResponse(connectionInfo, segmentMessageId, pos, u32(toWrite)))
 							return false;
 					}
@@ -1133,6 +1147,7 @@ namespace uba
 				{
 					if (bool exists = casEntry.exists)
 					{
+						UBA_SET_CURRENT_THREAD_WORK("StoreBegin.Verify");
 						if (!VerifyExists(exists, casEntry, casEntryLock, casKey))
 							return false;
 						if (exists)
@@ -1150,6 +1165,7 @@ namespace uba
 				}
 				else
 				{
+					UBA_SET_CURRENT_THREAD_WORK("StoreBegin.WaitForWritten");
 					if (!WaitForWritten(casEntry, casEntryLock, connectionInfo, hint.data))
 						return false;
 
@@ -1179,6 +1195,7 @@ namespace uba
 					StringBuffer<> casKeyName;
 					GetCasFileName(casKeyName, casKey);
 					
+					UBA_SET_CURRENT_THREAD_WORK("StoreBegin.CreateFile");
 					const tchar* filename = TStrdup(casKeyName.data);
 					fileAccessor = new FileAccessor(m_logger, filename);
 					if (!fileAccessor->CreateMemoryWrite(false, DefaultAttributes(), fileSize, m_tempPath.data))
@@ -1200,6 +1217,7 @@ namespace uba
 				}
 				else
 				{
+					UBA_SET_CURRENT_THREAD_WORK("StoreBegin.AllocView");
 					mappedView = m_casDataBuffer.AllocAndMapView(fileSize, 1, CasKeyString(casKey).str, m_createIndependentMappings);
 					if (!mappedView.memory)
 					{
@@ -1264,8 +1282,11 @@ namespace uba
 				if (fileSize < memOffset + toRead)
 					return m_logger.Error(TC("Trying to write data to cas outside of size (Size %llu, writing %llu at offset %llu"), fileSize, memOffset, toRead);
 
-				reader.ReadBytes(activeStore.mappedView.memory + memOffset, toRead);
-				
+				{
+					UBA_SET_CURRENT_THREAD_WORK("StoreSegment.Write"); // page faults on the mapped view during the copy
+					reader.ReadBytes(activeStore.mappedView.memory + memOffset, toRead);
+				}
+
 				u64 time2 = GetTime();
 				activeStore.recvCasTime += time2 - start;
 
@@ -1276,6 +1297,7 @@ namespace uba
 
 					if (activeStore.fileAccessor)
 					{
+						UBA_SET_CURRENT_THREAD_WORK("StoreSegment.CloseFile");
 						bool success = activeStore.fileAccessor->Close();
 						const tchar* filename = activeStore.fileAccessor->GetFileName();
 						delete activeStore.fileAccessor;

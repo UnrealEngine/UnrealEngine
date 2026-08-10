@@ -3020,9 +3020,11 @@ namespace uba
 		// makes the client time out and drop its cache connection for good, so log stalls to make that visible
 		#if UBA_STALL_DIAGNOSTICS
 		u64 stallStart = GetTime();
-		const tchar* prevWork = NetworkServer::SetCurrentThreadWork(TC("WaitBucketMaintenance"));
-		SCOPED_READ_LOCK(bucket.activeUseLock, lock2);
-		NetworkServer::SetCurrentThreadWork(prevWork);
+		{
+			UBA_SET_CURRENT_THREAD_WORK("WaitBucketMaintenance");
+			bucket.activeUseLock.EnterRead();
+		}
+		auto readLockGuard = MakeGuard([&]() { bucket.activeUseLock.LeaveRead(); });
 		u64 stallTime = GetTime() - stallStart;
 		if (TimeToMs(stallTime) > 1000)
 			m_logger.Info(TC("Client %u message stalled %s behind maintenance on bucket %u"), clientId, TimeToText(stallTime).str, bucket.index);
