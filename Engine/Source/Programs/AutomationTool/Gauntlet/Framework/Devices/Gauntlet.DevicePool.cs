@@ -1147,6 +1147,11 @@ namespace Gauntlet
 					{
 						Service.ReportDeviceError(Def.Name, WarningMessage);
 					}
+					else
+					{
+						// no service to report to, but the caller still needs to know why the device could not be created
+						Log.Info(KnownLogEvents.Gauntlet_DeviceEvent, WarningMessage);
+					}
 				}
 				else
 				{
