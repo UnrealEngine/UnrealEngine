@@ -99,17 +99,17 @@ bool D3D12_ShouldBreakOnD3DDebugWarnings()
 }
 
 // 1 for now (e.g. EBs only on platforms where that's the only available implementation type)
-// There's a hole in the EB API that means we have to do some hacking to make it "work" and that's
-// not guaranteed to do the right thing on a wide range of drivers so we can't use them by default
+// Enhanced barriers haven't been validated across the wide range of drivers out there, so they
+// can't win automatic selection by default quite yet
 int32 GPreferredBarrierImplementation = 1;
 static FAutoConsoleVariableRef CVarPreferredBarrierImplementation(
 	TEXT("r.D3D12.PreferredBarrierImplementation"),
 	GPreferredBarrierImplementation,
 	TEXT("The preferred barrier implementation to use\n")
-	TEXT("0 Default\n")
+	TEXT("0 Automatic (Enhanced Barriers when the driver and SDK fully support them, otherwise Legacy)\n")
 	TEXT("1 Legacy Barriers\n")
 	TEXT("2 Enhanced Barriers\n")
-	TEXT("All other values treated as Default"),
+	TEXT("All other values treated as Automatic"),
 	ECVF_ReadOnly);
 
 static ED3D12BarrierImplementationType GetImplementationTypeFromCVarValue(
@@ -1272,6 +1272,7 @@ void FD3D12Adapter::InitializeDevices(EStaticRootSignatureMode InStaticRootSigna
 			}
 
 			bool bEnhancedBarriersSupported = false;
+			bool bUseEnhancedBarriersByDefault = false;
 #if D3D12RHI_SUPPORTS_ENHANCED_BARRIERS
 			{
 				D3D12_FEATURE_DATA_D3D12_OPTIONS12 options12 = {};
@@ -1280,16 +1281,23 @@ void FD3D12Adapter::InitializeDevices(EStaticRootSignatureMode InStaticRootSigna
 					bEnhancedBarriersSupported = options12.EnhancedBarriersSupported;
 				}
 			}
+
+#if D3D12RHI_HAS_LAYOUT_DIRECT_QUEUE_GENERIC_READ_COMPUTE_QUEUE_ACCESSIBLE
+			// Automatic selection also requires the SDK layouts that cover multi-pipe read access;
+			// without them the implementation needs spec-violating access bits that drivers aren't
+			// guaranteed to handle (see PLATFORM_REQUIRES_ENHANCED_BARRIERS_GFX_ONLY_READ_BITS_HACK)
+			bUseEnhancedBarriersByDefault = bEnhancedBarriersSupported;
+#endif
 #endif
 			PreferredBarrierImplType =
-				[bEnhancedBarriersSupported]()
+				[bUseEnhancedBarriersByDefault]()
 				{
 					const ED3D12BarrierImplementationType CVarImplType =
 						GetImplementationTypeFromCVarValue(GPreferredBarrierImplementation);
 					switch (CVarImplType)
 					{
 					case ED3D12BarrierImplementationType::Invalid:
-						return bEnhancedBarriersSupported ?
+						return bUseEnhancedBarriersByDefault ?
 								ED3D12BarrierImplementationType::Enhanced :
 								ED3D12BarrierImplementationType::Legacy;
 					default:
@@ -1301,6 +1309,7 @@ void FD3D12Adapter::InitializeDevices(EStaticRootSignatureMode InStaticRootSigna
 			UE_LOGF(LogD3D12RHI, Log, "     Legacy Barriers Present in Build: %ls", BoolToYesNo(!!D3D12RHI_SUPPORTS_LEGACY_BARRIERS));
 			UE_LOGF(LogD3D12RHI, Log, "   Enhanced Barriers Present in Build: %ls", BoolToYesNo(!!D3D12RHI_SUPPORTS_ENHANCED_BARRIERS));
 			UE_LOGF(LogD3D12RHI, Log, "     Enhanced Barriers Driver Support: %ls", BoolToYesNo(bEnhancedBarriersSupported));
+			UE_LOGF(LogD3D12RHI, Log, "  Enhanced Barriers Default Selection: %ls", BoolToYesNo(bUseEnhancedBarriersByDefault));
 			UE_LOGF(LogD3D12RHI, Log, "Preferred Barrier Implementation Type: %ls", GetImplementationTypeString(PreferredBarrierImplType));
 
 			check(!Barriers);
