@@ -2,6 +2,8 @@
 
 #pragma once
 
+#include "UbaNetworkServer.h" // UBA_STALL_DIAGNOSTICS
+
 namespace uba
 {
 	// Self-contained dashboard served at '/'. Polls /api/stats once a second.
@@ -152,14 +154,18 @@ R"UBAHTML(<h2 data-sec="thru">Throughput</h2>
 </table>
 <div id="bucketsempty">No buckets</div>
 
-<h2 data-sec="stalls">Stall breakdown</h2>
+)UBAHTML"
+#if UBA_STALL_DIAGNOSTICS
+R"UBAHTML(<h2 data-sec="stalls">Stall breakdown</h2>
 <div id="stallinfo" class="legend"></div>
 <table id="stalltable">
   <thead><tr><th title="What a busy worker was doing when a message had to wait for a free worker. Message type names come from the handler that held the worker; WaitBucketMaintenance = handler parked behind bucket maintenance; AdditionalWork = internal work (maintenance passes etc)">Work</th><th class="num" title="Times seen on a busy worker across all stall samples (at most 10 samples/s, only while this table is visible)">Seen</th></tr></thead>
   <tbody></tbody>
 </table>
 
-<h2 data-sec="settings">Settings</h2>
+)UBAHTML"
+#endif
+R"UBAHTML(<h2 data-sec="settings">Settings</h2>
 <table id="settingstable">
   <thead><tr><th>Setting</th><th>Value</th><th>Description</th></tr></thead>
   <tbody></tbody>

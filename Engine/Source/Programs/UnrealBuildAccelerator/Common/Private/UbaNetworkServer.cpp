@@ -132,9 +132,11 @@ namespace uba
 
 		Atomic<bool> m_loop = false;
 		Atomic<bool> m_inUse = false;
-#if UBA_STALL_DIAGNOSTICS
+
+		#if UBA_STALL_DIAGNOSTICS
 		Atomic<const tchar*> m_currentWork = nullptr; // static literal describing what the worker is doing right now; sampled by stall diagnostics
-#endif
+		#endif
+
 		Thread m_thread;
 
 		Worker(const Worker&) = delete;
@@ -760,10 +762,11 @@ namespace uba
 		TrackWorkScope tws(server, rec.toString(messageType), ColorWork);
 
 		++server.m_messageCount;
-#if UBA_STALL_DIAGNOSTICS
+
+		#if UBA_STALL_DIAGNOSTICS
 		m_currentWork = rec.toString(messageType).data; // static literal; read by stall sampling
 		auto currentWorkGuard = MakeGuard([this]() { m_currentWork = nullptr; });
-#endif
+		#endif
 
 		CryptoKey cryptoKey = connection.m_cryptoKey;
 		if (cryptoKey)
@@ -893,13 +896,15 @@ namespace uba
 				TrackWorkScope tws;
 				#endif
 
-#if UBA_STALL_DIAGNOSTICS
+				#if UBA_STALL_DIAGNOSTICS
 				m_currentWork = TC("AdditionalWork"); // work->desc lifetime ends with the work, so a generic static label
+				#endif
+
 				work->func({tws});
+
+				#if UBA_STALL_DIAGNOSTICS
 				m_currentWork = nullptr;
-#else
-				work->func({tws});
-#endif
+				#endif
 
 				additionalWorkQueue.Finish(work, ticket);
 			}
@@ -1611,10 +1616,10 @@ namespace uba
 			u32 depth = ++m_workerStallDepth;
 			m_workerStallDepthPeak = Max(m_workerStallDepthPeak.load(), depth);
 
-#if UBA_STALL_DIAGNOSTICS
+			#if UBA_STALL_DIAGNOSTICS
 			if (m_stallDiagnosticsDeadline.load(std::memory_order_relaxed) > GetTime())
 				SampleStallWork();
-#endif
+			#endif
 
 			// TODO: We should log something here
 			//if (!req.ev.IsSet(20*1000))

@@ -12,7 +12,7 @@
 #include "UbaUnorderedMap.h"
 #include "UbaWorkManager.h"
 
-#define UBA_STALL_DIAGNOSTICS 1 // samples what busy workers are doing when messages stall waiting for a worker; whole feature compiles out at 0
+#define UBA_STALL_DIAGNOSTICS 0 // samples what busy workers are doing when messages stall waiting for a worker; whole feature compiles out at 0
 
 namespace uba
 {
@@ -256,13 +256,15 @@ namespace uba
 		Atomic<u64> m_workerStallCount = 0; // times PopWorker had to wait for a free worker
 		Atomic<u32> m_workerStallDepth = 0; // messages currently waiting for a free worker; stays high if workers are hung
 		Atomic<u32> m_workerStallDepthPeak = 0;
-#if UBA_STALL_DIAGNOSTICS
+
+		#if UBA_STALL_DIAGNOSTICS
 		Atomic<u64> m_stallDiagnosticsDeadline = 0; // stall sampling active until this time; 0 = off (single relaxed load on the stall path)
 		Atomic<u64> m_lastStallSampleTime = 0;
 		Atomic<u64> m_stallSampleCount = 0;
 		Futex m_stallWorkLock;
 		UnorderedMap<const tchar*, u64> m_stallWork; // static literal -> times seen on a busy worker at a stall sample
-#endif
+		#endif
+
 		Atomic<u64> m_messageErrorCount = 0; // failed/refused message handling incl crypto failures
 		Atomic<u64> m_timeoutCount = 0; // connections dropped by recv/keepalive timeout
 		Atomic<u64> m_cryptoMismatchCount = 0; // connections refused at handshake due to wrong/unregistered crypto key
