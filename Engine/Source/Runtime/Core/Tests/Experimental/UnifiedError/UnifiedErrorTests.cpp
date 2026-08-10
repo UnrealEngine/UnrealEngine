@@ -532,6 +532,18 @@ TEST_CASE_NAMED(FUnifiedErrorTest_CreateErrorMessageWithContext, "System::Core::
 		CHECK(WithoutContext.ToString() == TEXTVIEW("UE::UnifiedErrorTest::Empty: Empty error"));
 		CHECK(WithContext.ToString() == TEXTVIEW("UE::UnifiedErrorTest::Empty: [Empty error, Unified error string context context_value]"));
 	}
+
+	// A context tagged IncludeInLogMessage asks to appear even when contexts are not requested.
+	// It must be rendered rather than silently serialized and dropped.
+	{
+		FError Err = UE::UnifiedErrorTest::Empty();
+		Err.PushErrorContext(UE::UnifiedErrorTest::FStringContext{ .StringParam = TEXT("always_shown") },
+			UE::UnifiedError::EDetailFilter::Default | UE::UnifiedError::EDetailFilter::IncludeInLogMessage);
+		FText WithoutContext = Err.CreateErrorMessage(false);
+		FText WithContext = Err.CreateErrorMessage(true);
+		CHECK(WithoutContext.ToString() == TEXTVIEW("UE::UnifiedErrorTest::Empty: [Empty error, Unified error string context always_shown]"));
+		CHECK(WithContext.ToString() == TEXTVIEW("UE::UnifiedErrorTest::Empty: [Empty error, Unified error string context always_shown]"));
+	}
 }
 
 // This test validates the analytics JSON by verifying the underlying CompactBinary structure

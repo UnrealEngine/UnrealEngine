@@ -401,6 +401,8 @@ namespace UE::UnifiedError
 		 * Returns the mandatory error details if the error is valid (i.e. has not been moved from)
 		 */
 		const FMandatoryErrorDetails* SerializeDetails(FCbWriter& Writer, const EDetailFilter DetailFilter, bool bIncludeRoot = true) const;
+
+		bool HasMultipleDetails(const EDetailFilter DetailFilter) const;
 		FString SerializeToJsonString(const EDetailFilter DetailFilter) const;
 
 		/** 

@@ -108,7 +108,10 @@ FText FError::CreateErrorMessage(bool bIncludeContext) const
 	ScratchBuffer.AddUninitialized((int32)Writer.GetSaveSize());
 	FCbFieldViewIterator AsCb = Writer.Save(MakeMemoryView(ScratchBuffer));
 
-	FText FormatText = bIncludeContext ? UE::UnifiedError::DefaultLogFormat_WithContexts : UE::UnifiedError::DefaultLogFormat_NoContexts;
+	const bool bHasMultipleDetails = HasMultipleDetails(LogDetailFilter);
+	FText FormatText = (bIncludeContext || bHasMultipleDetails)
+		? UE::UnifiedError::DefaultLogFormat_WithContexts
+		: UE::UnifiedError::DefaultLogFormat_NoContexts;
 
 	TUtf8StringBuilder<256> Utf8FormatString(InPlace, FormatText.ToString());
 	const UE::FLogTemplateOptions TemplateOptions{.bAllowSubObjectReferences = true};
@@ -132,6 +135,23 @@ void FError::SerializeToCompactBinary(FCbWriter& Writer, const EDetailFilter Det
 	Writer.AddString(UTF8TEXTVIEW("ModuleIdString"), MandatoryDetails ? MandatoryDetails->GetModuleIdString(*this) : UTF8TEXTVIEW(""));
 	Writer.AddInteger(UTF8TEXTVIEW("ErrorCode"), ErrorCode);
 	Writer.AddInteger(UTF8TEXTVIEW("ModuleId"), ModuleId);
+}
+
+bool FError::HasMultipleDetails(const EDetailFilter DetailFilter) const
+{
+	int32 NumIncluded = 0;
+	for (const IErrorDetails* DetailsIt = ErrorDetails.GetReference(); DetailsIt != nullptr; DetailsIt = DetailsIt->GetInnerErrorDetails())
+	{
+		if (DetailsIt->ShouldInclude(DetailFilter))
+		{
+			++NumIncluded;
+			if (NumIncluded > 1)
+			{
+				return true;
+			}
+		}
+	}
+	return false;
 }
 
 const FMandatoryErrorDetails* FError::SerializeDetails(FCbWriter& Writer, const EDetailFilter DetailFilter, bool bIncludeRoot) const
