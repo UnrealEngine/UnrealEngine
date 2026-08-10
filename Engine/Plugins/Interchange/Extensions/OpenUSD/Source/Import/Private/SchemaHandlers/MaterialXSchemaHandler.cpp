@@ -25,7 +25,25 @@
 #include "InterchangeTextureNode.h"
 #include "Nodes/InterchangeBaseNodeContainer.h"
 
+#include "HAL/IConsoleManager.h"
 #include "Misc/Paths.h"
+
+#if WITH_EDITOR
+// By default, a USD material that references an external .mtlx file is translated directly from that file on disk.
+// That preserves full MaterialX fidelity, but reads the file rather than the composed USD stage, so it ignores any
+// USD-authored overrides on the material (e.g. a scene-level 'inputs:specular' override, which only exists on the
+// composed prims). Set this to false to skip that path and instead translate every MaterialX material from the
+// composed USD prims (via FUsdMaterialXShaderGraph), which honors such overrides. Useful e.g. for USD Pregen, which
+// must keep the asset .usd/.mtlx references intact (so can't simply flatten the stage) yet still wants overrides.
+static bool GInterchangeUsdReadMaterialXFileReferencesDirectly = true;
+static FAutoConsoleVariableRef CVarInterchangeUsdReadMaterialXFileReferencesDirectly(
+	TEXT("Interchange.FeatureFlags.Import.USD.ReadMaterialXFileReferencesDirectly"),
+	GInterchangeUsdReadMaterialXFileReferencesDirectly,
+	TEXT("When true (default), USD materials that reference an external .mtlx file are translated directly from that "
+		 "file, which is higher fidelity but ignores USD-composed overrides on the material. When false, they are "
+		 "translated from the composed USD prims instead, which honors those overrides.")
+);
+#endif	  // WITH_EDITOR
 
 namespace UE::MaterialXSchemaHandler::Private
 {
@@ -363,29 +381,34 @@ namespace UE::MaterialXSchemaHandler::Private
 		TRACE_CPUPROFILER_EVENT_SCOPE(AddMaterialXShaderGraph)
 
 #if WITH_EDITOR
-		TArray<FString> FilePaths = UsdUtils::GetMaterialXFilePaths(Prim);
-		for (const FString& File : FilePaths)
+		// Unless disabled via cvar, a material that references an external .mtlx file is translated directly from that
+		// file (ignoring USD-composed overrides). When disabled, we fall through to the composed-prim path below.
+		if (GInterchangeUsdReadMaterialXFileReferencesDirectly)
 		{
-			// the file has already been handled no need to do a Translate again
-			if (!UsdContext.SubTranslators.Find(File))
+			TArray<FString> FilePaths = UsdUtils::GetMaterialXFilePaths(Prim);
+			for (const FString& File : FilePaths)
 			{
-				UInterchangeManager& InterchangeManager = UInterchangeManager::GetInterchangeManager();
-				UInterchangeSourceData* SourceData = UInterchangeManager::CreateSourceData(File);
-
-				UInterchangeTranslatorBase* Translator = InterchangeManager.GetTranslatorForSourceData(SourceData);
-				// check on the Translator, it might return nullptr in case of reimport
-				if (Translator)
+				// the file has already been handled no need to do a Translate again
+				if (!UsdContext.SubTranslators.Find(File))
 				{
-					Translator->Results = UsdContext.GetResultsContainer();
-					Translator->Translate(*UsdContext.GetNodeContainer());
-					UsdContext.SubTranslators.Emplace(File, Translator);
+					UInterchangeManager& InterchangeManager = UInterchangeManager::GetInterchangeManager();
+					UInterchangeSourceData* SourceData = UInterchangeManager::CreateSourceData(File);
+
+					UInterchangeTranslatorBase* Translator = InterchangeManager.GetTranslatorForSourceData(SourceData);
+					// check on the Translator, it might return nullptr in case of reimport
+					if (Translator)
+					{
+						Translator->Results = UsdContext.GetResultsContainer();
+						Translator->Translate(*UsdContext.GetNodeContainer());
+						UsdContext.SubTranslators.Emplace(File, Translator);
+					}
 				}
 			}
-		}
 
-		if (!FilePaths.IsEmpty())
-		{
-			return true;
+			if (!FilePaths.IsEmpty())
+			{
+				return true;
+			}
 		}
 
 		// Conditionally enable the shader graph for the time being as it crashes on Linux cause of a probable double free
