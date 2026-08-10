@@ -117,8 +117,8 @@ bool FEditorDomainPackageSegments::Serialize(void* V, int64 Length, bool bIsErro
 	if (End > Size)
 	{
 		// Log the error if this is the first error. Do not log it on subsequent errors, to prevent spam in e.g. array reading
-		UE_CLOG(!bIsError, LogEditorDomain, Error,
-			TEXT("Requested read of %" INT64_FMT " bytes when %" INT64_FMT " bytes remain (file = %s, size=%" INT64_FMT ")"),
+		UE_CLOGF(!bIsError, LogEditorDomain, Error,
+			"Requested read of %" INT64_FMT " bytes when %" INT64_FMT " bytes remain (file = %ls, size=%" INT64_FMT ")",
 			Length, Size - Pos, *PackagePath.GetDebugName(), Size);
 		return false;
 	}

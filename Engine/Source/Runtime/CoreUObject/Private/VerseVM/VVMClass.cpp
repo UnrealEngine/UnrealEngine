@@ -1171,12 +1171,12 @@ FOpResult VClass::BindNativeClass(FAllocationContext Context, bool bImported)
 					VType* PropertyType = Entry.Type.Follow().DynamicCast<VType>();
 					if (!VerseVM::GetEngineEnvironment()->ValidateProperty(Context, FName(*PropNameString), PropertyType, FieldProperty, Entry.IsNativeRepresentation(), Entry.IsInstanced()))
 					{
-						V_DIE("The imported type: `%s` does not have the required property type for the property `%s`", *GetBaseName().AsString(), *PropNameString);
+						V_DIE("The imported type: `%ls` does not have the required property type for the property `%ls`", *GetBaseName().AsString(), *PropNameString);
 					}
 				}
 				else
 				{
-					V_DIE("The imported type: `%s` does not contain the required property `%s`", *GetBaseName().AsString(), *PropNameString);
+					V_DIE("The imported type: `%ls` does not contain the required property `%ls`", *GetBaseName().AsString(), *PropNameString);
 				}
 			}
 
@@ -1778,7 +1778,7 @@ AUTORTFM_DISABLE static bool SetFieldsAndConstruct(
 			case EFieldType::Offset:
 			case EFieldType::Constant:
 			default:
-				V_DIE("Cannot convert %s from JSON", *FieldName->AsString());
+				V_DIE("Cannot convert %ls from JSON", *FieldName->AsString());
 				return false;
 		}
 	}

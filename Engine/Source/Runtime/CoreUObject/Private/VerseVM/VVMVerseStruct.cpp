@@ -98,7 +98,7 @@ void UVerseStruct::Link(FArchive& Ar, bool bRelinkExistingProperties)
 		FUtf8String MangledNameString = GetFName().ToUtf8String();
 		Verse::VUniqueString& MangledName = Verse::VUniqueString::New(Context, MangledNameString);
 		Verse::VTupleType* TupleType = Verse::GlobalProgram->LookupTupleType(Context, MangledName);
-		V_DIE_UNLESS_MSG(TupleType, "Expected TupleTypeMap to contain `%hs`", *MangledNameString);
+		V_DIE_UNLESS_MSG(TupleType, "Expected TupleTypeMap to contain `%s`", *MangledNameString);
 		TupleType->AddUStruct(Context, GetPackage(), this);
 	}
 #endif

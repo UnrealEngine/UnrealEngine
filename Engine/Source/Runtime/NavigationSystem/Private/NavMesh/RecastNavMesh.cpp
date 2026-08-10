@@ -1144,7 +1144,7 @@ void ARecastNavMesh::PostLoad()
 
 	for (uint8 Index = 0; Index < (uint8)ENavigationDataResolution::MAX; Index++)
 	{
-		UE_CLOG(TileSizeUU < GetCellSize((ENavigationDataResolution)Index), LogNavigation, Error, TEXT("%s: TileSizeUU (%f) being less than CellSize (%f) is an invalid case and will cause navmesh generation issues.")
+		UE_CLOGF(TileSizeUU < GetCellSize((ENavigationDataResolution)Index), LogNavigation, Error, "%ls: TileSizeUU (%f) being less than CellSize (%f) is an invalid case and will cause navmesh generation issues."
 			, *GetName(), TileSizeUU, GetCellSize((ENavigationDataResolution)Index));
 	}
 	

@@ -116,7 +116,7 @@ static TSet<uint32> ComputeJumpTargets(VProcedure& Procedure)
 		if (!bHandled)
 		{
 			CurrentOp.ForEachJump(Procedure, [Opcode](auto&, const TCHAR*) {
-				V_DIE("Jumps for opcode %hs should be handled above. Don't forget to also handle them below in `MakeBytecodeCFG`.", ToString(Opcode));
+				V_DIE("Jumps for opcode %s should be handled above. Don't forget to also handle them below in `MakeBytecodeCFG`.", ToString(Opcode));
 			});
 		}
 	});

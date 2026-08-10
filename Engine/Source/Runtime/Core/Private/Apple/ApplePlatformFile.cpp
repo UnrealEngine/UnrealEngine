@@ -454,7 +454,7 @@ public:
 	~FMappedFileHandle()
 	{
 		// can't delete the file before you delete all outstanding regions
-		UE_CLOG(
+		UE_CLOGF(
 				NumOutstandingRegions.load(std::memory_order_relaxed),
 				LogHAL,
 #if UE_BUILD_SHIPPING
@@ -462,7 +462,7 @@ public:
 #else
 				Fatal,
 #endif
-				TEXT("Cleaning mapped file with alive mapped regions: %s"),
+				"Cleaning mapped file with alive mapped regions: %ls",
 				*Filename);	
 		close(FileHandle);
 	}

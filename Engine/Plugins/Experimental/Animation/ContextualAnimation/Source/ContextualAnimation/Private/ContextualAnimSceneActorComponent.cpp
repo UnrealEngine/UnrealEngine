@@ -1947,8 +1947,8 @@ void UContextualAnimSceneActorComponent::ResetIgnoreMoveInputSafetyTimer(float T
 
 void UContextualAnimSceneActorComponent::ForceRestoreIgnoreMoveInput()
 {
-	UE_CLOG(MoveInputBlockState != EMoveInputBlockState::None, LogContextualAnim, Warning,
-		TEXT("ForceRestoreIgnoreMoveInput: Safety timeout fired for %s. Forcing input restore. LeaveScene may not have fired."),
+	UE_CLOGF(MoveInputBlockState != EMoveInputBlockState::None, LogContextualAnim, Warning,
+		"ForceRestoreIgnoreMoveInput: Safety timeout fired for %ls. Forcing input restore. LeaveScene may not have fired.",
 		*GetNameSafe(GetOwner()));
 
 	if (const FContextualAnimSceneBinding* Binding = Bindings.FindBindingByActor(GetOwner()))

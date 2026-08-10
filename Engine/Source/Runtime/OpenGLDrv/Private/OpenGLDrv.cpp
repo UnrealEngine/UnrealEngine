@@ -287,7 +287,7 @@ void FOpenGLBase::ProcessExtensions( const FString& ExtensionsString )
 	}
 	else
 	{
-		UE_CLOG(MaxCombinedTextureImageUnits<MaxCombinedImageUnits, LogRHI, Fatal, TEXT("GL RHI requires a minimum combined texture unit count of %d, this device reports %d."), MaxCombinedImageUnits, MaxCombinedTextureImageUnits);
+		UE_CLOGF(MaxCombinedTextureImageUnits<MaxCombinedImageUnits, LogRHI, Fatal, "GL RHI requires a minimum combined texture unit count of %d, this device reports %d.", MaxCombinedImageUnits, MaxCombinedTextureImageUnits);
 	}
 
 	// Check for support for advanced texture compression (desktop and mobile)

@@ -867,7 +867,7 @@ static bool ConfigureRenderPipelineDescriptor(FMetalDevice& Device, TDescriptorT
 	if (PixelShader)
 	{
 		const uint32 MaxNumActiveTargets = __builtin_popcount(PixelShader->Bindings.InOutMask.Bitmask & ((1u << CrossCompiler::FShaderBindingInOutMask::MaxIndex) - 1));
-		UE_CLOG((NumActiveTargets < MaxNumActiveTargets), LogMetal, Verbose, TEXT("NumActiveTargets doesn't match pipeline's pixel shader output mask: %u, %hx"), NumActiveTargets, PixelShader->Bindings.InOutMask.Bitmask);
+		UE_CLOGF((NumActiveTargets < MaxNumActiveTargets), LogMetal, Verbose, "NumActiveTargets doesn't match pipeline's pixel shader output mask: %u, %hx", NumActiveTargets, PixelShader->Bindings.InOutMask.Bitmask);
 	}
 	
 #if !UE_BUILD_SHIPPING

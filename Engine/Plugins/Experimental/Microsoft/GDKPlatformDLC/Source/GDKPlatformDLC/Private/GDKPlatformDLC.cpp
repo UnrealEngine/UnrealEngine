@@ -286,7 +286,7 @@ bool FGDKPlatformDLC::Tick( float DeltaSeconds )
 
 void FGDKPlatformDLC::AsyncInitDLC(const XPackageDetails& Details, bool bMount, bool bNotify)
 {
-	UE_CLOG(Details.installing, LogPlatformDLC, Error, TEXT("package %hs is still installing - intelligent delivery is not supported for DLC at the moment"), Details.packageIdentifier );
+	UE_CLOGF(Details.installing, LogPlatformDLC, Error, "package %s is still installing - intelligent delivery is not supported for DLC at the moment", Details.packageIdentifier );
 
 	TSharedPtr<FPackageData> Package = FindDLCByStoreId( Details.storeId );
 	if (!Package.IsValid())
@@ -1456,7 +1456,7 @@ bool FGDKPlatformDLC::Download( FName DLCName )
 		// attempt to prioritize this DLC (no way to do this without using the chunk selector. All DLCs we generate have this chunk)
 		XPackageChunkSelector Selector { .type = XPackageChunkSelectorType::Chunk, .chunkId = 2 };
 		HRESULT hResult = XPackageChangeChunkInstallOrder(Package->PackageIdentifier, 1, &Selector);
-		UE_CLOG(FAILED(hResult), LogPlatformDLC, Warning, TEXT("Cannot change DLC install order 0x%X"), hResult);
+		UE_CLOGF(FAILED(hResult), LogPlatformDLC, Warning, "Cannot change DLC install order 0x%X", hResult);
 
 		return true;
 	}

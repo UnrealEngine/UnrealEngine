@@ -71,7 +71,7 @@ inline bool VValueObject::CreateField(FAllocationContext Context, VUniqueString&
 	const VShape::VEntry& Field = Shape->GetField(FieldIndex);
 	// TODO: (yiliang.siew) We shouldn't be able to hit this today, but in the future when we allow adding fields dynamically
 	// to objects, we should just return `false` if we don't have the field yet.
-	V_DIE_IF_MSG(Field.IsProperty(), "`VValueObject::CreateField` was called for a native property: %s! This should be done through `VNativeConstructorWrapper::CreateField` instead!", *Name.AsString());
+	V_DIE_IF_MSG(Field.IsProperty(), "`VValueObject::CreateField` was called for a native property: %ls! This should be done through `VNativeConstructorWrapper::CreateField` instead!", *Name.AsString());
 
 	if (Field.Type == EFieldType::Constant) // Field data lives in the shape, so we shouldn't bother running any initialization code here.
 	{
@@ -123,7 +123,7 @@ inline bool VValueObject::CreateField(FAllocationContext Context, VUniqueString&
 		return true;
 	}
 
-	V_DIE("%s has an unsupported field type!", *Name.AsString());
+	V_DIE("%ls has an unsupported field type!", *Name.AsString());
 }
 
 } // namespace Verse

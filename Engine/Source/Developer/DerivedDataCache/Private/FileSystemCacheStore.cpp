@@ -451,8 +451,8 @@ void FFileSystemCacheStoreMaintainer::Loop()
 		}
 
 		const FDateTime ScanTime = ScanStart + Params.ScanFrequency;
-		UE_CLOG(ScanEnd < ScanTime, LogDerivedDataCache, Verbose,
-			TEXT("%s: Maintenance is paused until the next scan at %s."), *CachePath, *ScanTime.ToString());
+		UE_CLOGF(ScanEnd < ScanTime, LogDerivedDataCache, Verbose,
+			"%ls: Maintenance is paused until the next scan at %ls.", *CachePath, *ScanTime.ToString());
 		for (FDateTime Now = ScanEnd; !bExit && Now < ScanTime; Now = FDateTime::Now())
 		{
 			WaitEvent->Wait(ScanTime - Now, /*bIgnoreThreadIdleStats*/ true);
@@ -2856,8 +2856,8 @@ bool FFileSystemCacheStore::LoadFile(
 		if (!GIsBuildMachine && ReadDuration > 5.0)
 		{
 			// Slower than 0.5 MiB/s?
-			UE_CLOG(ReadSpeed < 0.5, LogDerivedDataCache, Warning,
-				TEXT("%s: Loading %s from '%.*s' is very slow (%.2f MiB/s); consider disabling this cache store."),
+			UE_CLOGF(ReadSpeed < 0.5, LogDerivedDataCache, Warning,
+				"%ls: Loading %ls from '%.*ls' is very slow (%.2f MiB/s); consider disabling this cache store.",
 				*CachePath, *Path, DebugName.Len(), DebugName.GetData(), ReadSpeed);
 		}
 	}

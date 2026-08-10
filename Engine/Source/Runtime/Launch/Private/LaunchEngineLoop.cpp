@@ -4296,7 +4296,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 							if (ShownMessages.Num() > MaxMessagesToShow)
 							{
 								SET_WARN_COLOR(COLOR_WHITE);
-								UE_CLOG(MaxMessagesToShow < AllErrors.Num(), LogInit, Display, TEXT("NOTE: Only first %d errors displayed."), MaxMessagesToShow);
+								UE_CLOGF(MaxMessagesToShow < AllErrors.Num(), LogInit, Display, "NOTE: Only first %d errors displayed.", MaxMessagesToShow);
 								break;
 							}
 
@@ -4317,7 +4317,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 							if (ShownMessages.Num() > MaxMessagesToShow)
 							{
 								SET_WARN_COLOR(COLOR_WHITE);
-								UE_CLOG(MaxMessagesToShow < AllWarnings.Num(), LogInit, Display, TEXT("NOTE: Only first %d warnings displayed."), MaxMessagesToShow);
+								UE_CLOGF(MaxMessagesToShow < AllWarnings.Num(), LogInit, Display, "NOTE: Only first %d warnings displayed.", MaxMessagesToShow);
 								break;
 							}
 

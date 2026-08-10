@@ -45,9 +45,9 @@ struct FMassNetProfileRegistry
 			// collision loudly.
 			const bool bLayoutMatches = (*Existing)->SlotSize == Profile->SlotSize
 				&& (*Existing)->Fragments.Num() == Profile->Fragments.Num();
-			UE_CLOG(!bLayoutMatches, LogMassIrisReplication, Error
-				, TEXT("[ProfileRegistry] SchemaId 0x%08X collision: existing layout (SlotSize=%u, Fragments=%d) "
-					 "differs from the new profile (SlotSize=%u, Fragments=%d). Keeping the existing profile.")
+			UE_CLOGF(!bLayoutMatches, LogMassIrisReplication, Error
+				, "[ProfileRegistry] SchemaId 0x%08X collision: existing layout (SlotSize=%u, Fragments=%d) "
+					 "differs from the new profile (SlotSize=%u, Fragments=%d). Keeping the existing profile."
 				, Profile->SchemaId, (*Existing)->SlotSize, (*Existing)->Fragments.Num()
 				, Profile->SlotSize, Profile->Fragments.Num());
 			return;

@@ -160,7 +160,7 @@ private:
 			}
 		}
 
-		UE_CLOG(NumConfigs < ConfigFiles.Num(), MSGameOSSSelector, Warning, TEXT("Only loaded %d/%d ini files from %s"), NumConfigs, ConfigFiles.Num(), *ConfigDir);
+		UE_CLOGF(NumConfigs < ConfigFiles.Num(), MSGameOSSSelector, Warning, "Only loaded %d/%d ini files from %ls", NumConfigs, ConfigFiles.Num(), *ConfigDir);
 		return NumConfigs;
 	}
 

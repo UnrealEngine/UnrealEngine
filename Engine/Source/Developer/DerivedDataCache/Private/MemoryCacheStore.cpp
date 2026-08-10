@@ -139,7 +139,7 @@ FMemoryCacheStore::FMemoryCacheStore(
 	Config::TryParseValue(InConfig, TEXTVIEW("MaxCacheSize"), SignedMaxCacheSize);
 	const int64 MaxSupportedCacheSize = 2048; // 2 GB
 	MaxCacheSize = FMath::Min(SignedMaxCacheSize, MaxSupportedCacheSize);
-	UE_CLOG(SignedMaxCacheSize >= 0, LogDerivedDataCache, Display, TEXT("%s: Max Cache Size: %" INT64_FMT " MB"), *Name, SignedMaxCacheSize);
+	UE_CLOGF(SignedMaxCacheSize >= 0, LogDerivedDataCache, Display, "%ls: Max Cache Size: %" INT64_FMT " MB", *Name, SignedMaxCacheSize);
 	MaxCacheSize = SignedMaxCacheSize < 0 ? 0 : SignedMaxCacheSize * 1024 * 1024;
 
 	ECacheStoreFlags Flags = ECacheStoreFlags::Local | ECacheStoreFlags::Query;
@@ -312,9 +312,9 @@ void FMemoryCacheStore::Put(
 
 		if (MaxCacheSize > 0 && (CurrentCacheSize + RequiredSize) > MaxCacheSize)
 		{
-			UE_CLOG(!bMaxSizeExceeded, LogDerivedDataCache, Display,
-				TEXT("Failed to cache data. Maximum cache size reached. "
-				     "CurrentSize %" UINT64_FMT " KiB / MaxSize: %" UINT64_FMT " KiB"),
+			UE_CLOGF(!bMaxSizeExceeded, LogDerivedDataCache, Display,
+				"Failed to cache data. Maximum cache size reached. "
+				     "CurrentSize %" UINT64_FMT " KiB / MaxSize: %" UINT64_FMT " KiB",
 				CurrentCacheSize / 1024, MaxCacheSize / 1024);
 			bMaxSizeExceeded = true;
 			Status = EStatus::Error;
@@ -541,9 +541,9 @@ void FMemoryCacheStore::PutValue(
 
 		if (MaxCacheSize > 0 && (CurrentCacheSize + RequiredSize) > MaxCacheSize)
 		{
-			UE_CLOG(!bMaxSizeExceeded, LogDerivedDataCache, Display,
-				TEXT("Failed to cache data. Maximum cache size reached. "
-				     "CurrentSize %" UINT64_FMT " KiB / MaxSize: %" UINT64_FMT " KiB"),
+			UE_CLOGF(!bMaxSizeExceeded, LogDerivedDataCache, Display,
+				"Failed to cache data. Maximum cache size reached. "
+				     "CurrentSize %" UINT64_FMT " KiB / MaxSize: %" UINT64_FMT " KiB",
 				CurrentCacheSize / 1024, MaxCacheSize / 1024);
 			bMaxSizeExceeded = true;
 			continue;

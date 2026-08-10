@@ -126,7 +126,7 @@ void FUObjectArray::AllocateObjectPool(int32 InMaxUObjects, int32 InMaxObjectsNo
 
 	// Pre-size array.
 	check(ObjObjects.Num() == 0);
-	UE_CLOG(InMaxUObjects <= 0, LogUObjectArray, Fatal, TEXT("Max UObject count is invalid. It must be a number that is greater than 0."));
+	UE_CLOGF(InMaxUObjects <= 0, LogUObjectArray, Fatal, "Max UObject count is invalid. It must be a number that is greater than 0.");
 	ObjObjects.PreAllocate(InMaxUObjects, bPreAllocateObjectArray);
 
 	if (MaxObjectsNotConsideredByGC > 0)
@@ -553,7 +553,7 @@ int32 FUObjectArray::AllocateSerialNumber(int32 Index)
 		if (!SerialNumber)
 		{
 			SerialNumber = PrimarySerialNumber.Increment();
-			UE_CLOG(SerialNumber <= START_SERIAL_NUMBER, LogUObjectArray, Fatal, TEXT("UObject serial numbers overflowed (trying to allocate serial number %d)."), SerialNumber);
+			UE_CLOGF(SerialNumber <= START_SERIAL_NUMBER, LogUObjectArray, Fatal, "UObject serial numbers overflowed (trying to allocate serial number %d).", SerialNumber);
 			AutoRTFM::RecordOpenWrite(const_cast<int32*>(SerialNumberPtr)); // const_cast to remove volatile
 			int32 ValueWas = FPlatformAtomics::InterlockedCompareExchange((int32*)SerialNumberPtr, SerialNumber, 0);
 			if (ValueWas != 0)

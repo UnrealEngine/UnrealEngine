@@ -792,7 +792,7 @@ void FArchive::SerializeCompressedNew(void* V, int64 Length, FName CompressionFo
 	// CompressionFormatToEncode can be changed freely without breaking loading of old files
 	// CompressionFormatToDecodeOldV1Files must match what was used to encode old files, cannot change
 	
-	UE_CLOG(Length < 0, LogSerialization, Fatal, TEXT(" Archive SerializedCompressed Length (%lld) < 0"), Length);
+	UE_CLOGF(Length < 0, LogSerialization, Fatal, " Archive SerializedCompressed Length (%lld) < 0", Length);
 
 	if( IsLoading() )
 	{
@@ -910,7 +910,7 @@ void FArchive::SerializeCompressedNew(void* V, int64 Length, FName CompressionFo
 			LoadingCompressionChunkSize = LOADING_COMPRESSION_CHUNK_SIZE;
 		}
 
-		UE_CLOG(LoadingCompressionChunkSize <= 0, LogSerialization, Fatal, TEXT(" Archive SerializedCompressed LoadingCompressionChunkSize (%lld) <= 0"), LoadingCompressionChunkSize);
+		UE_CLOGF(LoadingCompressionChunkSize <= 0, LogSerialization, Fatal, " Archive SerializedCompressed LoadingCompressionChunkSize (%lld) <= 0", LoadingCompressionChunkSize);
 		UE_CLOGF(LoadingCompressionChunkSize >= INT32_MAX, LogSerialization, Fatal, " Archive SerializedCompressed LoadingCompressionChunkSize (%lld) >= INT32_MAX", LoadingCompressionChunkSize);
 
 		// check Summary.UncompressedSize vs [V,Length] passed in
@@ -922,7 +922,7 @@ void FArchive::SerializeCompressedNew(void* V, int64 Length, FName CompressionFo
 		else
 		{
 			// UncompressedSize must be <= Length and >= 0
-			UE_CLOG( Summary.UncompressedSize > Length || Summary.UncompressedSize < 0, LogSerialization, Fatal, TEXT(" Archive SerializedCompressed UncompressedSize (%lld) > Length (%lld) or < 0"), (int64)Summary.UncompressedSize, (int64) Length );
+			UE_CLOGF( Summary.UncompressedSize > Length || Summary.UncompressedSize < 0, LogSerialization, Fatal, " Archive SerializedCompressed UncompressedSize (%lld) > Length (%lld) or < 0", (int64)Summary.UncompressedSize, (int64) Length );
 			*OutPartialReadLength = Summary.UncompressedSize;
 		}
 
@@ -945,8 +945,8 @@ void FArchive::SerializeCompressedNew(void* V, int64 Length, FName CompressionFo
 				CompressionChunks[ChunkIndex].UncompressedSize	= BYTESWAP_ORDER64( CompressionChunks[ChunkIndex].UncompressedSize );
 			}
 			
-			UE_CLOG( CompressionChunks[ChunkIndex].CompressedSize < 0 || CompressionChunks[ChunkIndex].UncompressedSize < 0, 
-				LogSerialization, Fatal, TEXT(" Archive SerializedCompressed CompressionChunks[ChunkIndex].CompressedSize (%lld) < 0 || CompressionChunks[ChunkIndex].UncompressedSize (%lld) < 0"), CompressionChunks[ChunkIndex].CompressedSize, CompressionChunks[ChunkIndex].UncompressedSize );
+			UE_CLOGF( CompressionChunks[ChunkIndex].CompressedSize < 0 || CompressionChunks[ChunkIndex].UncompressedSize < 0, 
+				LogSerialization, Fatal, " Archive SerializedCompressed CompressionChunks[ChunkIndex].CompressedSize (%lld) < 0 || CompressionChunks[ChunkIndex].UncompressedSize (%lld) < 0", CompressionChunks[ChunkIndex].CompressedSize, CompressionChunks[ChunkIndex].UncompressedSize );
 
 			MaxCompressedSize = FMath::Max( CompressionChunks[ChunkIndex].CompressedSize, MaxCompressedSize );
 

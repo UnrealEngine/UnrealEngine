@@ -2989,7 +2989,7 @@ ENetFilterStatus FReplicationFiltering::GetDependentObjectFilterStatus(uint32 Co
 		if (bIsAlreadyVisited)
 		{
 			constexpr uint32 ArbitraryMaxLogCount = 3U;
-			UE_CLOG((ObjectIndex == DependentObjectIndex) && (LoggedCyclicDependencyCount++ < ArbitraryMaxLogCount), LogIrisFiltering, Error, TEXT("Found circular reference while retrieving dependent object filter status for %s"), ToCStr(NetRefHandleManager->PrintObjectFromIndex(DependentObjectIndex)));
+			UE_CLOGF((ObjectIndex == DependentObjectIndex) && (LoggedCyclicDependencyCount++ < ArbitraryMaxLogCount), LogIrisFiltering, Error, "Found circular reference while retrieving dependent object filter status for %ls", ToCStr(NetRefHandleManager->PrintObjectFromIndex(DependentObjectIndex)));
 			ensureMsgf(ObjectIndex != DependentObjectIndex, TEXT("Found circular reference while retrieving dependent object filter status for %s"), ToCStr(NetRefHandleManager->PrintObjectFromIndex(DependentObjectIndex)));
 			continue;
 		}

@@ -227,7 +227,7 @@ void UVerseClass::Link(FArchive& Ar, bool bRelinkExistingProperties)
 	{
 		Verse::FAllocationContext Context = Verse::FAllocationContextPromise{};
 
-		V_DIE_UNLESS_MSG(Class, "Missing VClass for %s. This class should have been created in-memory from a VClass, not loaded from a cooked package.", *GetFullName());
+		V_DIE_UNLESS_MSG(Class, "Missing VClass for %ls. This class should have been created in-memory from a VClass, not loaded from a cooked package.", *GetFullName());
 		SetShape(Context, Class->CreateShapeForExistingUStruct(Context));
 	}
 #endif

@@ -1977,7 +1977,7 @@ public:
 			bTrimRequested = true;
 		}
 
-		UE_CLOG(MissedGcCount < 8 || GcType == EGcRequestType::LoadMapTrim, LogGarbage, Log, TEXT("GC is paused. Skipped GC (Type: %s)"), LexToString(GcType));
+		UE_CLOGF(MissedGcCount < 8 || GcType == EGcRequestType::LoadMapTrim, LogGarbage, Log, "GC is paused. Skipped GC (Type: %ls)", LexToString(GcType));
 		MissedGcCount++;
 		return false;
 	}

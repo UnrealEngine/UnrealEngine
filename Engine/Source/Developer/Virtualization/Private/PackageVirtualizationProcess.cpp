@@ -268,7 +268,7 @@ void VirtualizePackages(TConstArrayView<FString> PackagePaths, EVirtualizationOp
 
 	UE_LOGF(LogVirtualization, Display, "Found %" INT64_FMT " package(s), %" INT64_FMT " of which had payload trailers", TotalPackagesFound, TotalPackageTrailersFound);
 	UE_CLOGF(NumSkippedPackages > 0, LogVirtualization, Warning, "Discarded %d duplicate package paths", NumSkippedPackages);
-	UE_CLOG(TotalOutOfDatePackages > 0, LogVirtualization, Warning, TEXT("Found %" INT64_FMT " package(s) that are out of date and need resaving"), TotalOutOfDatePackages);
+	UE_CLOGF(TotalOutOfDatePackages > 0, LogVirtualization, Warning, "Found %" INT64_FMT " package(s) that are out of date and need resaving", TotalOutOfDatePackages);
 
 	// TODO: Currently not all of the filtering is done as package save time, so some of the local payloads may not get virtualized.
 	// When/if we move all filtering to package save we can change this log message to state that the local payloads *will* be virtualized.

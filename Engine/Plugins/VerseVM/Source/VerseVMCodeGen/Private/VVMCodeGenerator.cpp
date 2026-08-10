@@ -200,7 +200,7 @@ AUTORTFM_DISABLE static CCodeResult GetLiteral(const FVmCodeGeneratorConfig& Con
 	}
 	else
 	{
-		V_DIE("Unhandled literal %hs", IrNode.GetErrorDesc().AsCString());
+		V_DIE("Unhandled literal %s", IrNode.GetErrorDesc().AsCString());
 	}
 }
 
@@ -1193,7 +1193,7 @@ public:
 			case uLang::EAstNodeType::Context_Package:
 			case uLang::EAstNodeType::Context_Snippet:
 			default:
-				V_DIE("Unexpected %hs", GetAstNodeTypeInfo(IrNode.GetNodeType())._CppClassName);
+				V_DIE("Unexpected %s", GetAstNodeTypeInfo(IrNode.GetNodeType())._CppClassName);
 				break;
 		}
 		return CCodeResult(); // Get rid of compiler warning
@@ -1523,7 +1523,7 @@ public:
 			case uLang::EAstNodeType::Context_Package:
 			case uLang::EAstNodeType::Context_Snippet:
 			default:
-				V_DIE("Unexpected %hs", GetAstNodeTypeInfo(IrNode.GetNodeType())._CppClassName);
+				V_DIE("Unexpected %s", GetAstNodeTypeInfo(IrNode.GetNodeType())._CppClassName);
 				return false;
 		}
 	}
@@ -2087,7 +2087,7 @@ public:
 			return CompileAssignmentImpl<FOpDiv>(*Arguments[0], *Arguments[1]);
 		}
 
-		V_DIE("Unimplemented intrinsic %hs", IntrinsicFunc->AsNameCString());
+		V_DIE("Unimplemented intrinsic %s", IntrinsicFunc->AsNameCString());
 	}
 
 	void CompileInvocationArguments(const uLang::CExprInvocation& Invocation, TArray<FValueOperand>& OutUnnamedArguments, TArray<TWriteBarrier<VUniqueString>>& OutNamedArguments, TArray<FValueOperand>& OutNamedArgumentsValues)
@@ -3211,7 +3211,7 @@ public:
 			}
 			else
 			{
-				V_DIE("Unexpected NodeType %hs, expected function literal", SubExpr.GetErrorDesc().AsCString());
+				V_DIE("Unexpected NodeType %s, expected function literal", SubExpr.GetErrorDesc().AsCString());
 			}
 		}
 		return {KeyElements, ValueElements};
@@ -3940,7 +3940,7 @@ public:
 			{
 				// Currently, you can't just have a standalone function call in a constructor without it being inside of a `block`.
 				// Constructors can't define new fields for the class - they can only initialize existing fields so they would fall under the `Definition` case above.
-				V_DIE("Unexpected constructor archetype kind: %hs", Argument->GetErrorDesc().AsCString());
+				V_DIE("Unexpected constructor archetype kind: %s", Argument->GetErrorDesc().AsCString());
 			}
 		}
 
@@ -5432,7 +5432,7 @@ public:
 			}
 			else
 			{
-				V_DIE("Unexpected class member kind %hs", Member->GetErrorDesc().AsCString());
+				V_DIE("Unexpected class member kind %s", Member->GetErrorDesc().AsCString());
 			}
 		}
 
@@ -6014,10 +6014,10 @@ public:
 		 */
 		TGuardValue<bool> GuardIsCurrentlyCompilingConstructorBody(bIsCurrentlyCompilingConstructorBody, true);
 
-		V_DIE_UNLESS_MSG(Function.IsConstructor(), "Expected function %hs to be a constructor!", Function.GetName().AsCString());
+		V_DIE_UNLESS_MSG(Function.IsConstructor(), "Expected function %s to be a constructor!", Function.GetName().AsCString());
 
 		uLang::CExpressionBase* BodyIrNode = Function.GetBodyIr();
-		V_DIE_UNLESS_MSG(Function.GetBodyIr(), "Expected function %hs to have a body!", Function.GetName().AsCString());
+		V_DIE_UNLESS_MSG(Function.GetBodyIr(), "Expected function %s to have a body!", Function.GetName().AsCString());
 
 		V_DIE_UNLESS(BodyIrNode->GetNodeType() == uLang::EAstNodeType::Invoke_ArchetypeInstantiation);
 		const uLang::CExprArchetypeInstantiation& ArchetypeInstantiation = static_cast<const uLang::CExprArchetypeInstantiation&>(*BodyIrNode);
@@ -6573,22 +6573,22 @@ public:
 			ImportPath.GetPackageName().ToString(PackageName);
 			if (!::FPackageName::TryConvertLongPackageNameToFilename(PackageName, PackageFilename, ::FPackageName::GetAssetPackageExtension()))
 			{
-				V_DIE("Failed to convert @import_as package %s to filename", *PackageName);
+				V_DIE("Failed to convert @import_as package %ls to filename", *PackageName);
 			}
 
 			FPackageReader::EOpenPackageResult OpenPackageResult;
 			FPackageReader PackageReader;
 			if (!PackageReader.OpenPackageFile(PackageFilename, &OpenPackageResult))
 			{
-				V_DIE("Failed to open @import_as file %s: %s", *PackageFilename, LexToString(OpenPackageResult));
+				V_DIE("Failed to open @import_as file %ls: %ls", *PackageFilename, LexToString(OpenPackageResult));
 			}
 			if (!PackageReader.GetExports(ExportMap))
 			{
-				V_DIE("Failed to read exports for @import_as package %s", *PackageName);
+				V_DIE("Failed to read exports for @import_as package %ls", *PackageName);
 			}
 			if (!PackageReader.GetImports(ImportMap))
 			{
-				V_DIE("Failed to read imports for @import_as package %s", *PackageName);
+				V_DIE("Failed to read imports for @import_as package %ls", *PackageName);
 			}
 
 			ExportClassIndices.Empty();

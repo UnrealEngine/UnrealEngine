@@ -98,8 +98,8 @@ T* ResolveTypeFromMetaTag(TSharedPtr<IPropertyHandle> InPropertyHandle, const FN
 		ResolvedType = LoadObject<T>(nullptr, *TypePath);
 	}
 
-	UE_CLOG(ResolvedType == nullptr, LogUAFBindableValue, Warning,
-		TEXT("Bindable element-type meta tag '%s=\"%s\" could not be resolved; element will be unrestricted."),
+	UE_CLOGF(ResolvedType == nullptr, LogUAFBindableValue, Warning,
+		"Bindable element-type meta tag '%ls=\"%ls\" could not be resolved; element will be unrestricted.",
 		*MetaKey.ToString(), *TypePath);
 
 	return ResolvedType;

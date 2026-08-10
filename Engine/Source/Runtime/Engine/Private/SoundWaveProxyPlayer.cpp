@@ -745,7 +745,7 @@ bool FSoundWaveProxyPlayer::SeekToFrame(int32 InFrame)
 	const bool bSimulateSeek = SimulateSeekCVar ? SimulateSeekCVar->GetInt() == 1 : false;
 	if (bSimulateSeek)
 	{
-		UE_CLOG(bFallbackSeekMethodWarningLogged == false, LogAudio, Warning, TEXT("Simulating seeking in wave which is not seekable (package:%s). For better performance, set wave to a seekable format"), *SoundWaveDataPtr->GetPackageName().ToString());
+		UE_CLOGF(bFallbackSeekMethodWarningLogged == false, LogAudio, Warning, "Simulating seeking in wave which is not seekable (package:%ls). For better performance, set wave to a seekable format", *SoundWaveDataPtr->GetPackageName().ToString());
 		bFallbackSeekMethodWarningLogged = true;
 
 		if (InFrame < SourceFrameIndex)

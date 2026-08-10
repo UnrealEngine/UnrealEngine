@@ -11740,7 +11740,7 @@ void FAsyncLoadingThread2::ResumeLoading()
 	TRACE_CPUPROFILER_EVENT_SCOPE(ResumeLoading);
 	UE_CLOGF(!IsInGameThread() || IsInSlateThread(), LogStreaming, Fatal, "Async loading can only be resumed from the main thread");
 	int32 OldCount = SuspendRequestedCount.fetch_sub(1);
-	UE_CLOG(OldCount < 1, LogStreaming, Fatal, TEXT("Trying to resume async loading when it's not suspended"));
+	UE_CLOGF(OldCount < 1, LogStreaming, Fatal, "Trying to resume async loading when it's not suspended");
 	if (OldCount == 1)
 	{
 		UE_LOGF(LogStreaming, Log, "Resuming async loading");

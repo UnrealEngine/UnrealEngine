@@ -621,7 +621,7 @@ bool FGDKPlatformChunkInstall::CreateChunkDataFromPackageManifest()
 	}
 
 	UE_LOGF(LogChunkInstaller, Display, "Initialize complete. OnDemand: %d, Language: %d, Monitors: %d, NamedMonitors: %d", OnDemandChunks.Num(), LanguageChunks.Num(), ChunkMonitors.Num(), NamedChunkMonitors.Num());
-	UE_CLOG( !bSuccess, LogChunkInstaller, Fatal, TEXT("Encountered errors when initializing the chunk installer. Unable to continue."));
+	UE_CLOGF( !bSuccess, LogChunkInstaller, Fatal, "Encountered errors when initializing the chunk installer. Unable to continue.");
 	return bSuccess;
 }
 #endif //USE_GDK_PACKAGE_MANIFEST_INIT

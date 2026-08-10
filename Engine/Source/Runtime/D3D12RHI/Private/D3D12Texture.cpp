@@ -409,8 +409,8 @@ void FD3D12DynamicRHI::RHIGetTextureMemoryStats(FTextureMemoryStats& OutStats)
 		{
 			// Attempt to lower the texture pool size to meet the budget.
 			const bool bOverActualBudget = CurrentMemoryStats.UsedLocal > CurrentMemoryStats.BudgetLocal;
-			UE_CLOG(bOverActualBudget, LogD3D12RHI, Warning, //-V567
-				TEXT("Video memory usage is overbudget by %llu MB (using %lld MB/%lld MB budget). Usage breakdown: %lld MB (Streaming Textures), %lld MB (Non Streaming Textures). Last requested texture pool size is %lld MB. This can cause stuttering due to paging."),
+			UE_CLOGF(bOverActualBudget, LogD3D12RHI, Warning, //-V567
+				"Video memory usage is overbudget by %llu MB (using %lld MB/%lld MB budget). Usage breakdown: %lld MB (Streaming Textures), %lld MB (Non Streaming Textures). Last requested texture pool size is %lld MB. This can cause stuttering due to paging.",
 				(CurrentMemoryStats.UsedLocal - CurrentMemoryStats.BudgetLocal) / 1024ll / 1024ll,
 				CurrentMemoryStats.UsedLocal / 1024ll / 1024ll,
 				CurrentMemoryStats.BudgetLocal / 1024ll / 1024ll,

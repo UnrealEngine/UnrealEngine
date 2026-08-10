@@ -462,7 +462,7 @@ void FWebSocket::OnRawWebSocketWritable(WebSocketInternal* wsi)
 			ErrorCallBack.ExecuteIfBound();
 			return;
 		}
-		UE_CLOG((uint32)Result < DataToSend, LogWebSocketNetworking, Warning, TEXT("Could not write all '%d' bytes to socket"), DataToSend);
+		UE_CLOGF((uint32)Result < DataToSend, LogWebSocketNetworking, Warning, "Could not write all '%d' bytes to socket", DataToSend);
 		DataToSend-=Result;
 	}
 

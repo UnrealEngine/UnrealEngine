@@ -362,7 +362,7 @@ bool IStreamedCompressedInfo::StreamCompressedData(uint8* Destination, bool bLoo
 	// If we have a pending next chunk from seeking, move to it now.
 	if (StreamSeekBlockIndex != INDEX_NONE)
 	{
-		UE_CLOG(WantsFilteredLogging(), LogAudioStreamCaching, Display, TEXT("[%s.%p] - Seek Requesting Block = %d"), *WriteToString<128>(SoundWaveDataRef->GetFName()), this, StreamSeekBlockIndex.load(std::memory_order_relaxed));
+		UE_CLOGF(WantsFilteredLogging(), LogAudioStreamCaching, Display, "[%ls.%p] - Seek Requesting Block = %d", *WriteToString<128>(SoundWaveDataRef->GetFName()), this, StreamSeekBlockIndex.load(std::memory_order_relaxed));
 
 		uint32 ChunkSize = 0;
 		const uint8* NewlySeekedChunk = GetLoadedChunk(SoundWaveDataRef, StreamSeekBlockIndex, ChunkSize); 
@@ -434,7 +434,7 @@ bool IStreamedCompressedInfo::StreamCompressedData(uint8* Destination, bool bLoo
 							LastPCMOffset = 0;
 							bStoringEndOfFile = false;
 
-							UE_CLOG(WantsFilteredLogging(), LogAudioStreamCaching, Display, TEXT("[%s.%p] - Committing Seek Chunk=%d Size=%u"), *WriteToString<128>(SoundWaveDataRef->GetFName()), this, CurrentChunkIndex, ChunkSize);
+							UE_CLOGF(WantsFilteredLogging(), LogAudioStreamCaching, Display, "[%ls.%p] - Committing Seek Chunk=%d Size=%u", *WriteToString<128>(SoundWaveDataRef->GetFName()), this, CurrentChunkIndex, ChunkSize);
 						}
 						else // Seek failed (off the end of the chunk).
 						{
@@ -455,7 +455,7 @@ bool IStreamedCompressedInfo::StreamCompressedData(uint8* Destination, bool bLoo
 	// If next chunk wasn't loaded when last one finished reading, try to get it again now
 	if (SrcBufferData == NULL)
 	{
-		UE_CLOG(WantsFilteredLogging(), LogAudioStreamCaching, Display, TEXT("[%s.%p] - Demand-loading Chunk=%d"), *WriteToString<128>(SoundWaveDataRef->GetFName()), this, CurrentChunkIndex);
+		UE_CLOGF(WantsFilteredLogging(), LogAudioStreamCaching, Display, "[%ls.%p] - Demand-loading Chunk=%d", *WriteToString<128>(SoundWaveDataRef->GetFName()), this, CurrentChunkIndex);
 		uint32 ChunkSize = 0;
 		SrcBufferData = GetLoadedChunk(StreamingSoundWaveData.ToSharedRef(), CurrentChunkIndex, ChunkSize);
 		if (SrcBufferData)
@@ -515,7 +515,7 @@ bool IStreamedCompressedInfo::StreamCompressedData(uint8* Destination, bool bLoo
 
 		// Decompress the next compression frame of audio (many samples) into the PCM buffer
 		const int32 DecodedFrames = DecompressToPCMBuffer(/*Unused*/ 0);
-		UE_CLOG(WantsFilteredLogging(), LogAudioStreamCaching, Display, TEXT("[%s.%p] - Decoded frames = %d, Chunk = %d @ %u"), *WriteToString<128>(SoundWaveDataRef->GetFName()), this, DecodedFrames, CurrentChunkIndex, SrcBufferOffset);
+		UE_CLOGF(WantsFilteredLogging(), LogAudioStreamCaching, Display, "[%ls.%p] - Decoded frames = %d, Chunk = %d @ %u", *WriteToString<128>(SoundWaveDataRef->GetFName()), this, DecodedFrames, CurrentChunkIndex, SrcBufferOffset);
 
 		if (DecodedFrames < 0)
 		{
@@ -555,12 +555,12 @@ bool IStreamedCompressedInfo::StreamCompressedData(uint8* Destination, bool bLoo
 			// Have we reached the end of buffer?
 			if (SrcBufferOffset >= SrcBufferDataSize - SrcBufferPadding)
 			{
-				UE_CLOG(WantsFilteredLogging(), LogAudioStreamCaching, Display, TEXT("[%s.%p] - End Of Buffer %d = %u/%u (pad = %u)"), *WriteToString<128>(SoundWaveDataRef->GetFName()), this, CurrentChunkIndex, SrcBufferOffset, SrcBufferDataSize, SrcBufferPadding);
+				UE_CLOGF(WantsFilteredLogging(), LogAudioStreamCaching, Display, "[%ls.%p] - End Of Buffer %d = %u/%u (pad = %u)", *WriteToString<128>(SoundWaveDataRef->GetFName()), this, CurrentChunkIndex, SrcBufferOffset, SrcBufferDataSize, SrcBufferPadding);
 
 				// Special case for the last chunk of audio
 				if (CurrentChunkIndex == SoundWaveDataRef->GetNumChunks() - 1)
 				{
-					UE_CLOG(WantsFilteredLogging(), LogAudioStreamCaching, Display, TEXT("[%s.%p] - Last Chunk Handling LastPCMByteSize = %u"), *WriteToString<128>(SoundWaveDataRef->GetFName()), this, LastPCMByteSize);
+					UE_CLOGF(WantsFilteredLogging(), LogAudioStreamCaching, Display, "[%ls.%p] - Last Chunk Handling LastPCMByteSize = %u", *WriteToString<128>(SoundWaveDataRef->GetFName()), this, LastPCMByteSize);
 
 					// check whether all decoded PCM was written
 					if (LastPCMByteSize == 0)
@@ -820,7 +820,7 @@ const uint8* IStreamedCompressedInfo::GetLoadedChunk(const TSharedRef<const FSou
 		CurCompressedChunkHandle = IStreamingManager::Get().GetAudioStreamingManager().GetLoadedChunk(InSoundWaveData, ChunkIndex, false, true);
 		RetainNextChunkInSequence(InSoundWaveData, ChunkIndex);
 		OutChunkSize = CurCompressedChunkHandle.Num();
-		UE_CLOG(WantsFilteredLogging(), LogAudioStreamCaching, Display, TEXT("[%s.%p] - GetLoadedChunk(%d, %u)"), *WriteToString<128>(InSoundWaveData->GetFName()), this, ChunkIndex, OutChunkSize);
+		UE_CLOGF(WantsFilteredLogging(), LogAudioStreamCaching, Display, "[%ls.%p] - GetLoadedChunk(%d, %u)", *WriteToString<128>(InSoundWaveData->GetFName()), this, ChunkIndex, OutChunkSize);
 		return CurCompressedChunkHandle.GetData();
 	}
 }

@@ -2734,7 +2734,7 @@ void FMaterialResource::GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSiz
 uint32 FMaterial::AddRef() const
 {
 	const int32 Refs = NumDebugRefs.Increment();
-	UE_CLOG(Refs <= 0, LogMaterial, Fatal, TEXT("FMaterial::AddRef, Invalid NumDebugRefs %d"), Refs);
+	UE_CLOGF(Refs <= 0, LogMaterial, Fatal, "FMaterial::AddRef, Invalid NumDebugRefs %d", Refs);
 	UE_CLOGF(Refs > 5000, LogMaterial, Warning, "FMaterial::AddRef, Suspicious NumDebugRefs %d", Refs);
 	return uint32(Refs);
 }
@@ -2742,7 +2742,7 @@ uint32 FMaterial::AddRef() const
 uint32 FMaterial::Release() const
 {
 	const int32 Refs = NumDebugRefs.Decrement();
-	UE_CLOG(Refs < 0, LogMaterial, Fatal, TEXT("FMaterial::Release, Invalid NumDebugRefs %d"), Refs);
+	UE_CLOGF(Refs < 0, LogMaterial, Fatal, "FMaterial::Release, Invalid NumDebugRefs %d", Refs);
 	UE_CLOGF(Refs > 5000, LogMaterial, Warning, "FMaterial::Release, Suspicious NumDebugRefs %d", Refs);
 	return uint32(Refs);
 }

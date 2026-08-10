@@ -1783,7 +1783,7 @@ class AUTORTFM_DISABLE FInterpreter
 		{
 			auto LeftString = LeftSource.ToString(Context, EValueStringFormat::VerseSyntax);
 			auto RightString = RightSource.ToString(Context, EValueStringFormat::VerseSyntax);
-			V_DIE("Unsupported operands %hs and %hs were passed to a `Add` operation!", ToCStr(LeftString), ToCStr(RightString));
+			V_DIE("Unsupported operands %s and %s were passed to a `Add` operation!", ToCStr(LeftString), ToCStr(RightString));
 		}
 
 		return {FOpResult::Return};
@@ -2251,7 +2251,7 @@ class AUTORTFM_DISABLE FInterpreter
 		else
 		{
 			VCell* Cell = RefValue.ExtractCell();
-			V_DIE("Unexpected ref type %s", Cell ? *Cell->DebugName() : TEXT("VValue"));
+			V_DIE("Unexpected ref type %ls", Cell ? *Cell->DebugName() : TEXT("VValue"));
 		}
 		DEF(Op.Dest, Result);
 		return {FOpResult::Return};
@@ -2396,7 +2396,7 @@ class AUTORTFM_DISABLE FInterpreter
 			return CallSetter(Op, *AccessorRef, Value, NextPC, IncomingEffectToken, CurrentBatchedRefs);
 		}
 		VCell* Cell = RefValue.ExtractCell();
-		V_DIE("Unexpected ref type %s", Cell ? *Cell->DebugName() : TEXT("VValue"));
+		V_DIE("Unexpected ref type %ls", Cell ? *Cell->DebugName() : TEXT("VValue"));
 	}
 
 	template <typename OpType>
@@ -2537,7 +2537,7 @@ class AUTORTFM_DISABLE FInterpreter
 			return {FOpResult::Return};
 		}
 		VCell* Cell = RefValue.ExtractCell();
-		V_DIE("Unexpected ref type %s", Cell ? *Cell->DebugName() : TEXT("VValue"));
+		V_DIE("Unexpected ref type %ls", Cell ? *Cell->DebugName() : TEXT("VValue"));
 	}
 
 	// Caution: This function may return with a different frame, so register to
@@ -3556,7 +3556,7 @@ class AUTORTFM_DISABLE FInterpreter
 			}
 		}
 
-		V_DIE("Unsupported operand to a `LoadField` operation when loading: %s!", *FieldName.AsString());
+		V_DIE("Unsupported operand to a `LoadField` operation when loading: %ls!", *FieldName.AsString());
 	}
 
 	template <typename OpType>
@@ -3738,7 +3738,7 @@ class AUTORTFM_DISABLE FInterpreter
 
 				case EFieldType::FPropertyVar:
 				case EFieldType::Constant:
-					V_DIE("Field %s has an unsupported type; cannot unify!", *FieldName.AsString());
+					V_DIE("Field %ls has an unsupported type; cannot unify!", *FieldName.AsString());
 					break;
 			}
 		}
@@ -3792,7 +3792,7 @@ class AUTORTFM_DISABLE FInterpreter
 				case EFieldType::Offset:
 				case EFieldType::FPropertyVar:
 				case EFieldType::Constant:
-					V_DIE("Field: %s has an unsupported type; cannot unify!", *FieldName.AsString());
+					V_DIE("Field: %ls has an unsupported type; cannot unify!", *FieldName.AsString());
 					break;
 			}
 		}
@@ -3924,7 +3924,7 @@ class AUTORTFM_DISABLE FInterpreter
 
 				case EFieldType::FProperty:
 				case EFieldType::FPropertyVar:
-					V_DIE("Field %s has an unsupported type; cannot initialize!", *FieldName.AsString());
+					V_DIE("Field %ls has an unsupported type; cannot initialize!", *FieldName.AsString());
 					break;
 			}
 		}
@@ -4016,7 +4016,7 @@ class AUTORTFM_DISABLE FInterpreter
 
 				case EFieldType::Offset:
 				case EFieldType::FProperty:
-					V_DIE("Field %s has an unsupported type; cannot initialize!", *FieldName.AsString());
+					V_DIE("Field %ls has an unsupported type; cannot initialize!", *FieldName.AsString());
 					break;
 			}
 		}
@@ -4085,7 +4085,7 @@ class AUTORTFM_DISABLE FInterpreter
 			}
 			else
 			{
-				V_DIE("Field %s has an unsupported type; cannot set!", *FieldName.AsString());
+				V_DIE("Field %ls has an unsupported type; cannot set!", *FieldName.AsString());
 			}
 			return FOpResult{FOpResult::Return};
 		}
@@ -4383,7 +4383,7 @@ class AUTORTFM_DISABLE FInterpreter
 		else
 		{
 			auto Got = ObjectOperand.ToString(Context, EValueStringFormat::VerseSyntax);
-			V_DIE("The `UnwrapNativeConstructorWrapper` opcode only wrapped/unwrapped objects; unrecognized operand type (%hs) indicates a problem in the codegen!", ToCStr(Got));
+			V_DIE("The `UnwrapNativeConstructorWrapper` opcode only wrapped/unwrapped objects; unrecognized operand type (%s) indicates a problem in the codegen!", ToCStr(Got));
 		}
 		// The wrapper object should naturally get GC'ed after this in the next cycle, since it's only referenced when
 		// we first create the native object.
@@ -5853,7 +5853,7 @@ class AUTORTFM_DISABLE FInterpreter
 		}
 		else
 		{
-			V_DIE("Unsupported callee operand type: %s passed to `CallWithSelf`!", *Callee.AsCell().GetEmergentType()->Type->DebugName());
+			V_DIE("Unsupported callee operand type: %ls passed to `CallWithSelf`!", *Callee.AsCell().GetEmergentType()->Type->DebugName());
 		}
 	}
 	END_OP_CASE(CallWithSelf) // CallWithSelf

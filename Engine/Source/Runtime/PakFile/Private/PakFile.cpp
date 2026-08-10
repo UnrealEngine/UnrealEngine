@@ -308,9 +308,9 @@ void FPakFile::Initialize(FArchive& Reader, bool bLoadIndex)
 	if (bShouldLoad)
 	{
 		UE_CLOGF(Info.Magic != FPakInfo::PakFile_Magic, LogPakFile, Fatal, "Trailing magic number (%ud) in '%ls' is different than the expected one. Verify your installation.", Info.Magic, *PakFilename);
-		UE_CLOG(!(Info.Version >= FPakInfo::PakFile_Version_Initial && Info.Version <= CompatibleVersion), LogPakFile, Fatal, TEXT("Invalid pak file version (%d) in '%s'. Verify your installation."), Info.Version, *PakFilename);
-		UE_CLOG(!(Info.IndexOffset >= 0 && Info.IndexOffset < CachedTotalSize), LogPakFile, Fatal, TEXT("Index offset for pak file '%s' is invalid (%lld is bigger than file size %lld)"), *PakFilename, Info.IndexOffset, CachedTotalSize);
-		UE_CLOG(!((Info.IndexOffset + Info.IndexSize) >= 0 && (Info.IndexOffset + Info.IndexSize) <= CachedTotalSize), LogPakFile, Fatal, TEXT("Index end offset for pak file '%s' is invalid (%lld)"), *PakFilename, Info.IndexOffset + Info.IndexSize);
+		UE_CLOGF(!(Info.Version >= FPakInfo::PakFile_Version_Initial && Info.Version <= CompatibleVersion), LogPakFile, Fatal, "Invalid pak file version (%d) in '%ls'. Verify your installation.", Info.Version, *PakFilename);
+		UE_CLOGF(!(Info.IndexOffset >= 0 && Info.IndexOffset < CachedTotalSize), LogPakFile, Fatal, "Index offset for pak file '%ls' is invalid (%lld is bigger than file size %lld)", *PakFilename, Info.IndexOffset, CachedTotalSize);
+		UE_CLOGF(!((Info.IndexOffset + Info.IndexSize) >= 0 && (Info.IndexOffset + Info.IndexSize) <= CachedTotalSize), LogPakFile, Fatal, "Index end offset for pak file '%ls' is invalid (%lld)", *PakFilename, Info.IndexOffset + Info.IndexSize);
 
 		if (Info.PakchunkIndex != INDEX_NONE)
 		{

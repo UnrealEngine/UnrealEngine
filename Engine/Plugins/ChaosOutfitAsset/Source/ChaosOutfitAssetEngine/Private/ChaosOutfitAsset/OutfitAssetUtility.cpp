@@ -47,8 +47,8 @@ namespace UE::Chaos::OutfitAsset
 
 			if (ExistingBoneIndex != INDEX_NONE)  // This bone has already been merged
 			{
-				UE_CLOG(ExistingParentBoneIndex != InOutSkeleton.GetParentIndex(ExistingBoneIndex),  // Warn if the found bone parent's position doesn't match the original parent bone name's position
-					LogChaos, Warning, TEXT("Bone [%s] has already been merged to an Outfit but with a different hierarchy for its parent [%s]."), *BoneName.ToString(), *ParentBoneName.ToString());
+				UE_CLOGF(ExistingParentBoneIndex != InOutSkeleton.GetParentIndex(ExistingBoneIndex),  // Warn if the found bone parent's position doesn't match the original parent bone name's position
+					LogChaos, Warning, "Bone [%ls] has already been merged to an Outfit but with a different hierarchy for its parent [%ls].", *BoneName.ToString(), *ParentBoneName.ToString());
 
 				return ExistingBoneIndex;
 			}

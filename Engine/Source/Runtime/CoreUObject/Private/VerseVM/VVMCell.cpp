@@ -136,7 +136,7 @@ VValue VCell::MeltImpl(FAllocationContext Context)
 
 FOpResult VCell::FreezeImpl(FAllocationContext Context, VTask* Task)
 {
-	V_DIE("VCell subtype '%s' without `FreezeImpl` override called! Either this type should have an override "
+	V_DIE("VCell subtype '%ls' without `FreezeImpl` override called! Either this type should have an override "
 		  "or an invalid subtype is being frozen.",
 		GetCppClassInfo()->Name);
 }
@@ -152,7 +152,7 @@ void VCell::VisitMembersImpl(FAllocationContext, FDebuggerVisitor&)
 
 void VCell::SerializeImpl(FAllocationContext, FStructuredArchiveVisitor&)
 {
-	V_DIE("VCell subtype '%s' without `SerializeImpl` override called!", GetCppClassInfo()->Name);
+	V_DIE("VCell subtype '%ls' without `SerializeImpl` override called!", GetCppClassInfo()->Name);
 }
 
 void VCell::AddWeakMapping(VCell* Map, VCell* Value)

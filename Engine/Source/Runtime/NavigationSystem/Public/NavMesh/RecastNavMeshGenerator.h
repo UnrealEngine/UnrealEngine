@@ -266,8 +266,8 @@ struct FRcTileBox
 	static inline int32 ClampToInt32(const int64 Value)
 	{
 #if !NO_LOGGING
-		UE_CLOG(!IntFitsIn<int32>(Value), LogNavigation, Warning,
-			TEXT("FRcTileBox clamped a NavMesh transform value to fit in int32. Old value: %" UINT64_FMT), Value);
+		UE_CLOGF(!IntFitsIn<int32>(Value), LogNavigation, Warning,
+			"FRcTileBox clamped a NavMesh transform value to fit in int32. Old value: %" UINT64_FMT, Value);
 #endif // !NO_LOGGING
 
 		return static_cast<int32>(FMath::Clamp(Value, MIN_int32, MAX_int32));

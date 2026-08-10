@@ -58,8 +58,8 @@ public:
 		{
 			if (SectionInfo.name != CurrentTest)
 			{
-				UE_CLOG(TestRunner->IsDebugMode(), LogLowLevelTests, Display,
-					TEXT("running section \"%hs\" (line %" SIZE_T_FMT ")"),
+				UE_CLOGF(TestRunner->IsDebugMode(), LogLowLevelTests, Display,
+					"running section \"%s\" (line %" SIZE_T_FMT ")",
 					SectionInfo.name.c_str(),
 					SIZE_T(SectionInfo.lineInfo.line));
 			}
@@ -78,8 +78,8 @@ public:
 			}
 
 			TestStarted = FDateTime::Now();
-			UE_CLOG(TestRunner->IsDebugMode(), LogLowLevelTests, Display,
-				TEXT("Started test case \"%hs\" at %hs(%" SIZE_T_FMT ") with tags %hs"),
+			UE_CLOGF(TestRunner->IsDebugMode(), LogLowLevelTests, Display,
+				"Started test case \"%s\" at %s(%" SIZE_T_FMT ") with tags %s",
 				TestInfo.name.c_str(),
 				TestInfo.lineInfo.file,
 				SIZE_T(TestInfo.lineInfo.line),
@@ -118,8 +118,8 @@ public:
 				"Test took %ls",
 				*DurationText);
 
-			UE_CLOG(TestRunner->IsDebugMode() && TestCaseStats.totals.testCases.failed > 0,
-				LogLowLevelTests, Error, TEXT("Failed test case \"%hs\" at %hs(%" SIZE_T_FMT ")"),
+			UE_CLOGF(TestRunner->IsDebugMode() && TestCaseStats.totals.testCases.failed > 0,
+				LogLowLevelTests, Error, "Failed test case \"%s\" at %s(%" SIZE_T_FMT ")",
 				TestCaseStats.testInfo->name.c_str(),
 				TestCaseStats.testInfo->lineInfo.file,
 				SIZE_T(TestCaseStats.testInfo->lineInfo.line));

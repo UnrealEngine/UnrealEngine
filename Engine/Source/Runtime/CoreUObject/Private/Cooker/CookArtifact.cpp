@@ -14,7 +14,7 @@ namespace UE::Cook::Artifact
 // ---------------------------------------------------------------------------
 void FAppendPackageMetaDataContext::SetAttachment(FName Key, FCbObject Value, EFieldStorage InFieldStorage/*= EFieldStorage::Attachment*/)
 {
-	UE_CLOG(Entries.ContainsByPredicate([&](const FEntry& E) { return E.Key == Key; }), LogCookArtifact, Error, TEXT("Key '%s' already exists in FAppendPackageMetaDataContext"), *Key.ToString());
+	UE_CLOGF(Entries.ContainsByPredicate([&](const FEntry& E) { return E.Key == Key; }), LogCookArtifact, Error, "Key '%ls' already exists in FAppendPackageMetaDataContext", *Key.ToString());
 	FEntry& NewEntry = Entries.AddDefaulted_GetRef();
 	NewEntry.Key = Key;
 	NewEntry.Value = Value;
