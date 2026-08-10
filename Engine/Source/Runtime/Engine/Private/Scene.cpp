@@ -6,6 +6,7 @@
 #include "RenderUtils.h"
 #include "UObject/RenderingObjectVersion.h"
 #include "UObject/ReleaseObjectVersion.h"
+#include "UObject/UE5MainStreamObjectVersion.h"
 #include "UObject/UE5ReleaseStreamObjectVersion.h"
 #include "UObject/FortniteMainBranchObjectVersion.h"
 #include "DataDrivenShaderPlatformInfo.h"
@@ -437,11 +438,11 @@ FPostProcessSettings::FPostProcessSettings()
 	ExpandGamut = 1.0f;
 	ToneCurveAmount = 1.0;
 
-	TonemappingMethod = ETonemappingMethod::Filmic;
+	TonemappingMethod = ETonemappingMethod::Default;
 
 	// default values:
 
-	// ACES settings
+	// Filmic tone curve settings (ACES-derived)
 	FilmSlope = 0.88f;
 	FilmToe = 0.55f;
 	FilmShoulder = 0.26f;
@@ -711,6 +712,7 @@ bool FPostProcessSettings::Serialize(FArchive& Ar)
 	Ar.UsingCustomVersion(FRenderingObjectVersion::GUID);
 	Ar.UsingCustomVersion(FReleaseObjectVersion::GUID);
 	Ar.UsingCustomVersion(FUE5ReleaseStreamObjectVersion::GUID);
+	Ar.UsingCustomVersion(FUE5MainStreamObjectVersion::GUID);
 
 	// Don't actually serialize, just write the custom version for PostSerialize
 	return false;
@@ -814,6 +816,14 @@ void FPostProcessSettings::PostSerialize(const FArchive& Ar)
 	{
 		const int32 RenderingObjectVersion = Ar.CustomVer(FRenderingObjectVersion::GUID);
 		const int32 ReleaseObjectVersion = Ar.CustomVer(FReleaseObjectVersion::GUID);
+
+		// Project Default became the default value, so assets that explicitly selected Filmic no longer serialize the
+		// property and would otherwise start following the project setting.
+		if (Ar.CustomVer(FUE5MainStreamObjectVersion::GUID) < FUE5MainStreamObjectVersion::PostProcessProjectDefaultTonemappingMethod &&
+			bOverride_TonemappingMethod && TonemappingMethod == ETonemappingMethod::Default)
+		{
+			TonemappingMethod = ETonemappingMethod::Filmic;
+		}
 
 		if (RenderingObjectVersion < FRenderingObjectVersion::DiaphragmDOFOnlyForDeferredShadingRenderer)
 		{

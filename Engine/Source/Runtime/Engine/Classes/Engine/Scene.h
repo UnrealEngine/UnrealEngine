@@ -73,9 +73,13 @@ enum ETemperatureMethod : int
 UENUM()
 enum class ETonemappingMethod : uint8
 {
-	Filmic UMETA(DisplayName = "Filmic"),
-	StandardACES UMETA(DisplayName = "Standard ACES", ToolTip = "Film settings do not apply to this method."),
-	MAX,
+	/* Use the Tone Curve selected in Project Settings under Engine > Rendering > Default Settings. */
+	Default = 2 UMETA(DisplayName = "Project Default"),
+	/* Uses Unreal Engine's Filmic tone curve. Slope, Toe, Shoulder, Black Clip, and White Clip adjust this curve. */
+	Filmic = 0 UMETA(DisplayName = "Filmic"),
+	/* Uses the standard ACES 2.0 output transform by default. Film Slope, Toe, Shoulder, Black Clip, and White Clip currently do not apply. Set r.HDR.Aces.Version to 1 to use the standard ACES 1.3 output transform. */
+	StandardACES = 1 UMETA(DisplayName = "Standard ACES"),
+	MAX = 3,
 };
 
 
@@ -1593,7 +1597,7 @@ struct FPostProcessSettings
 	UPROPERTY(interp, BlueprintReadWrite, Category = "Color Grading|Misc", meta = (ClampMin = "0.0", UIMax = "1.0", editcondition = "bOverride_ToneCurveAmount"))
 	float ToneCurveAmount;
 
-	/** Controls the method of tonemapping. */
+	/** Controls the method of tonemapping. Defaults to the project's Tone Curve (Project Settings > Engine > Rendering > Default Settings). */
 	UPROPERTY(interp, BlueprintReadWrite, Category="Film", meta=(editcondition = "bOverride_TonemappingMethod", DisplayName = "Method"))
 	ETonemappingMethod TonemappingMethod;
 	/** Controls the overall steepness of the tonemapper curve.  Larger values increase scene contrast and smaller values reduce contrast. */

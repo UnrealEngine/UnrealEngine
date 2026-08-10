@@ -803,6 +803,12 @@ class URendererSettings : public UDeveloperSettings
 	uint32 bDeferredSupportPrimitiveAlphaHoldout : 1;
 
 	UPROPERTY(config, EditAnywhere, Category = DefaultSettings, meta = (
+		ConsoleVariable = "r.DefaultFeature.TonemappingMethod", DisplayName = "Tone Curve",
+		ToolTip = "Sets the tone curve used when post-process settings select Project Default. Individual post-process volumes and cameras can override it.",
+		ValidEnumValues = "Filmic, StandardACES"))
+	ETonemappingMethod DefaultFeatureTonemappingMethod = ETonemappingMethod::Filmic;
+
+	UPROPERTY(config, EditAnywhere, Category = DefaultSettings, meta = (
 		ConsoleVariable = "r.DefaultFeature.Bloom", DisplayName = "Bloom",
 		ToolTip = "Whether the default for Bloom is enabled or not (postprocess volume/camera/game setting can still override and enable or disable it independently)"))
 	uint32 bDefaultFeatureBloom : 1;

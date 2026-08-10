@@ -400,8 +400,8 @@ static TAutoConsoleVariable<int32> CVarHDRAcesVersion(
 	TEXT("r.HDR.Aces.Version"),
 	2,
 	TEXT("Version of the ACES transform:\n")
-	TEXT("1: ACES 1.3 (default)\n")
-	TEXT("2: ACES 2.0\n"),
+	TEXT("1: ACES 1.3\n")
+	TEXT("2: ACES 2.0 (default)\n"),
 	ECVF_RenderThreadSafe
 );
 
