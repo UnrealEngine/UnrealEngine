@@ -849,6 +849,7 @@ namespace uba
 			//	UBA_ASSERT(false);
 
 			//TrackHintScope ths(tws, TCV("Send"));
+			UBA_SET_CURRENT_THREAD_WORK("Response.Send"); // includes the threaded-send handoff budget wait when the client can't drain
 			connection.Send(writer.GetData(), size == MessageErrorSize ? HeaderSize : size, TC("MessageResponse"));
 		}
 			
