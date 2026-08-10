@@ -3638,39 +3638,74 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 			EarlyVelocityLocation = 3;
 		}
 
+		auto CanUseLumenTranslucencyVelocity = [&]()
+		{
+			return LumenFrameTemporaries.TranslucencyVelocityContext
+				&& LumenFrameTemporaries.TranslucencyVelocityContext->EarlyDepth
+				&& LumenFrameTemporaries.TranslucencyVelocityContext->EarlyVelocity
+				// Translucency depth and velocity produced by Lumen doesn't have SLW
+				&& !bShouldRenderSingleLayerWater
+				// Hair strands are composited before translucency in all modes except AfterSeparateTranslucent
+				&& (!HairStrands::HasViewHairStrandsData(Views) || GetHairStrandsComposition() == EHairStrandsCompositionType::AfterSeparateTranslucent);
+		};
+
+		auto RenderTranslucencyVelocity = [&](FRDGTextureRef DepthTarget, FRDGTextureRef VelocityTarget)
+		{
+			TArrayView<const FInstanceCullingDrawParams*> CachedTranslucentInstanceCullingDrawParams;
+			TArrayView<const FInstanceCullingDrawParams*> CachedTranslucentClippedDepthInstanceCullingDrawParams;
+
+			// Cannot build InstanceCullingDrawParams more than once so we need to reuse if the build has already happened
+			if (LumenFrameTemporaries.TranslucencyVelocityContext)
+			{
+				CachedTranslucentInstanceCullingDrawParams = LumenFrameTemporaries.TranslucencyVelocityContext->CachedTranslucentInstanceCullingDrawParams;
+				CachedTranslucentClippedDepthInstanceCullingDrawParams = LumenFrameTemporaries.TranslucencyVelocityContext->CachedTranslucentClippedDepthInstanceCullingDrawParams;
+			}
+
+			RenderVelocities(GraphBuilder, Views, SceneTextures, EVelocityPass::Translucent, false, true, VelocityTarget, DepthTarget, CachedTranslucentInstanceCullingDrawParams);
+			RenderVelocities(GraphBuilder, Views, SceneTextures, EVelocityPass::TranslucentClippedDepth, false, false, VelocityTarget, DepthTarget, CachedTranslucentClippedDepthInstanceCullingDrawParams);
+		};
+
 		auto RenderEarlyTranslucencyVelocity = [&]()
 		{
 			RDG_CSV_STAT_EXCLUSIVE_SCOPE(GraphBuilder, RenderTranslucency);
 			SCOPED_NAMED_EVENT(RenderTranslucency, FColor::Emerald);
 			SCOPE_CYCLE_COUNTER(STAT_TranslucencyDrawTime);
 			RDG_EVENT_SCOPE(GraphBuilder, "EarlyTranslucencyVelocity");
-			
-			// Use SLW prepass texture if available (has opaque + water).
-			FRDGTextureRef DepthSource = SingleLayerWaterPrePassResult ? SingleLayerWaterPrePassResult->DepthPrepassTexture.Target : SceneTextures.Depth.Resolve;
-			const FRDGTextureDesc& DepthDesc = DepthSource->Desc;
-			FRDGTextureRef EarlyDepthTexture = GraphBuilder.CreateTexture(DepthDesc, TEXT("EarlyTranslucencyVelocityDepth"));
 
-			for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ++ViewIndex)
+			bool bRecreateSceneTextures = !HasBeenProduced(SceneTextures.Velocity);
+			FRDGTextureRef EarlyDepthTexture = nullptr;
+
+			if (CanUseLumenTranslucencyVelocity())
 			{
-				FViewInfo& View = Views[ViewIndex];
-				if (View.ShouldRenderView())
+				EarlyDepthTexture = LumenFrameTemporaries.TranslucencyVelocityContext->EarlyDepth;
+				SceneTextures.Velocity = LumenFrameTemporaries.TranslucencyVelocityContext->EarlyVelocity;
+				bRecreateSceneTextures = true;
+			}
+			else
+			{
+				// Use SLW prepass texture if available (has opaque + water).
+				FRDGTextureRef DepthSource = SingleLayerWaterPrePassResult ? SingleLayerWaterPrePassResult->DepthPrepassTexture.Target : SceneTextures.Depth.Resolve;
+				const FRDGTextureDesc& DepthDesc = DepthSource->Desc;
+				EarlyDepthTexture = GraphBuilder.CreateTexture(DepthDesc, TEXT("EarlyTranslucencyVelocityDepth"));
+
+				for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ++ViewIndex)
 				{
-					RDG_GPU_MASK_SCOPE(GraphBuilder, View.GPUMask);
-					DepthCopy::AddViewDepthCopyPass(GraphBuilder, View, DepthSource, EarlyDepthTexture, DepthCopy::EDepthCopyStencilMode::Keep);
+					FViewInfo& View = Views[ViewIndex];
+					if (View.ShouldRenderView())
+					{
+						RDG_GPU_MASK_SCOPE(GraphBuilder, View.GPUMask);
+						DepthCopy::AddViewDepthCopyPass(GraphBuilder, View, DepthSource, EarlyDepthTexture, DepthCopy::EDepthCopyStencilMode::Keep);
+					}
 				}
+
+				RenderTranslucencyVelocity(EarlyDepthTexture, SceneTextures.Velocity);
 			}
 
-			const bool bRecreateSceneTextures = !HasBeenProduced(SceneTextures.Velocity);
-
-			RenderVelocities(GraphBuilder, Views, SceneTextures, EVelocityPass::Translucent, false, true, SceneTextures.Velocity, EarlyDepthTexture);			
-			
 			if (bRecreateSceneTextures)
 			{
 				SceneTextures.UniformBuffer = CreateSceneTextureUniformBuffer(GraphBuilder, &SceneTextures, FeatureLevel, SceneTextures.SetupMode);
 			}
 
-			RenderVelocities(GraphBuilder, Views, SceneTextures, EVelocityPass::TranslucentClippedDepth, false, false, SceneTextures.Velocity, EarlyDepthTexture);
-			
 			TranslucencyVelocityContext.EarlyVelocity = SceneTextures.Velocity;
 			TranslucencyVelocityContext.EarlyDepth = EarlyDepthTexture;
 		};
@@ -4021,11 +4056,12 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 			}
 #endif
 
-			for (FViewInfo& View : Views)
+			for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ++ViewIndex)
 			{
+				FViewInfo& View = Views[ViewIndex];
 				if (IsLumenFrontLayerTranslucencyEnabled(View))
 				{
-					RenderLumenFrontLayerTranslucencyReflections(GraphBuilder, View, SceneTextures, LumenFrameTemporaries, FrontLayerTranslucencyData);
+					RenderLumenFrontLayerTranslucencyReflections(GraphBuilder, View, ViewIndex, SceneTextures, LumenFrameTemporaries, FrontLayerTranslucencyData);
 				}
 			}
 
@@ -4060,17 +4096,24 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 
 			if (bShouldRenderVelocities && !bEarlyTranslucencyVelocity)
 			{
-				const bool bRecreateSceneTextures = !HasBeenProduced(SceneTextures.Velocity);
+				bool bRecreateSceneTextures = !HasBeenProduced(SceneTextures.Velocity);
 
-				RenderVelocities(GraphBuilder, Views, SceneTextures, EVelocityPass::Translucent, false);
+				if (CanUseLumenTranslucencyVelocity())
+				{
+					SceneTextures.Depth.Resolve = LumenFrameTemporaries.TranslucencyVelocityContext->EarlyDepth;
+					SceneTextures.Velocity = LumenFrameTemporaries.TranslucencyVelocityContext->EarlyVelocity;
+					bRecreateSceneTextures = true;
+				}
+				else
+				{
+					RenderTranslucencyVelocity(SceneTextures.Depth.Resolve, SceneTextures.Velocity);
+				}
 
 				if (bRecreateSceneTextures)
 				{
 					// Rebuild scene textures to include newly allocated velocity.
 					SceneTextures.UniformBuffer = CreateSceneTextureUniformBuffer(GraphBuilder, &SceneTextures, FeatureLevel, SceneTextures.SetupMode);
 				}
-
-				RenderVelocities(GraphBuilder, Views, SceneTextures, EVelocityPass::TranslucentClippedDepth, false, /*bBindRenderTarget=*/ false);
 			}
 			else if (bEarlyTranslucencyVelocity)
 			{

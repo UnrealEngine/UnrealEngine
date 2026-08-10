@@ -489,7 +489,8 @@ void FSceneRenderer::RenderVelocities(
 	bool bForceVelocity,
 	bool bBindRenderTarget,
 	FRDGTextureRef TargetVelocity,
-	FRDGTextureRef TargetDepth)
+	FRDGTextureRef TargetDepth,
+	TArrayView<const FInstanceCullingDrawParams*> CachedInstanceCullingDrawParams)
 {
 	const bool bIsTranslucentClippedDepthPass = VelocityPass == EVelocityPass::TranslucentClippedDepth;
 	const bool bSupportsTranslucentClippedDepth = SupportsTranslucentClippedDepth(ShaderPlatform);
@@ -528,6 +529,8 @@ void FSceneRenderer::RenderVelocities(
 		MotionVectorWorldOffsetTexture = GraphBuilder.CreateTexture(TargetVelocity->Desc,TEXT("MotionVectorWorldOffsetTexture"));
 		AddClearRenderTargetPass(GraphBuilder, MotionVectorWorldOffsetTexture);
 	}
+
+	const bool bCacheInstanceCullingDrawParams = CachedInstanceCullingDrawParams.Num() == InViews.Num();
 
 	for (int32 ViewIndex = 0; ViewIndex < InViews.Num(); ViewIndex++)
 	{
@@ -569,8 +572,25 @@ void FSceneRenderer::RenderVelocities(
 
 			FVelocityPassParameters* PassParameters = GraphBuilder.AllocParameters<FVelocityPassParameters>();
 			PassParameters->View = View.GetShaderParameters();
-			ParallelMeshPass.BuildRenderingCommands(GraphBuilder, Scene->GPUScene, PassParameters->InstanceCullingDrawParams);
 			PassParameters->SceneTextures = SceneTextures.GetSceneTextureShaderParameters(View.FeatureLevel);
+
+			const FInstanceCullingDrawParams* InstanceCullingDrawParams;
+			if (bCacheInstanceCullingDrawParams && CachedInstanceCullingDrawParams[ViewIndex])
+			{
+				InstanceCullingDrawParams = CachedInstanceCullingDrawParams[ViewIndex];
+				PassParameters->InstanceCullingDrawParams = *InstanceCullingDrawParams;
+			}
+			else
+			{
+				ParallelMeshPass.BuildRenderingCommands(GraphBuilder, Scene->GPUScene, PassParameters->InstanceCullingDrawParams);
+				InstanceCullingDrawParams = &PassParameters->InstanceCullingDrawParams;
+
+				if (bCacheInstanceCullingDrawParams)
+				{
+					CachedInstanceCullingDrawParams[ViewIndex] = InstanceCullingDrawParams;
+				}
+			}
+
 			PassParameters->RenderTargets.DepthStencil = FDepthStencilBinding(
 				TargetDepth,
 				ERenderTargetLoadAction::ELoad,
@@ -619,9 +639,9 @@ void FSceneRenderer::RenderVelocities(
 					RDG_EVENT_NAME("VelocityParallel"),
 					PassParameters,
 					ERDGPassFlags::Raster,
-					[&View, &ParallelMeshPass, PassParameters](FRDGDispatchPassBuilder& DispatchPassBuilder)
+					[&View, &ParallelMeshPass, InstanceCullingDrawParams](FRDGDispatchPassBuilder& DispatchPassBuilder)
 				{
-					ParallelMeshPass.Dispatch(DispatchPassBuilder, &PassParameters->InstanceCullingDrawParams);
+					ParallelMeshPass.Dispatch(DispatchPassBuilder, InstanceCullingDrawParams);
 				});
 			}
 			else
@@ -630,10 +650,10 @@ void FSceneRenderer::RenderVelocities(
 					RDG_EVENT_NAME("Velocity"),
 					PassParameters,
 					ERDGPassFlags::Raster,
-					[&View, &ParallelMeshPass, PassParameters](FRDGAsyncTask, FRHICommandList& RHICmdList)
+					[&View, &ParallelMeshPass, InstanceCullingDrawParams](FRDGAsyncTask, FRHICommandList& RHICmdList)
 				{
 					SetStereoViewport(RHICmdList, View);
-					ParallelMeshPass.Draw(RHICmdList, &PassParameters->InstanceCullingDrawParams);
+					ParallelMeshPass.Draw(RHICmdList, InstanceCullingDrawParams);
 				});
 			}
 		}

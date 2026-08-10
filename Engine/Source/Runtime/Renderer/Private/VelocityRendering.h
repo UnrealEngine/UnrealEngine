@@ -147,6 +147,10 @@ struct FTranslucencyVelocityContext
 
 	/** Holds the original scene depth with stencil bits. Translucency depth is not included. */
 	FRDGTextureRef OriginalSceneDepthForStencil = nullptr;
+
+	/** Cached so the mesh passes can be rendered again if needed. */
+	TArrayView<const FInstanceCullingDrawParams*> CachedTranslucentInstanceCullingDrawParams;
+	TArrayView<const FInstanceCullingDrawParams*> CachedTranslucentClippedDepthInstanceCullingDrawParams;
 };
 
 /**

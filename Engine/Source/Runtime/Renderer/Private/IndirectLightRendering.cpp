@@ -1073,6 +1073,7 @@ void FDeferredShadingSceneRenderer::DispatchAsyncLumenIndirectLightingWork(
 				ViewOutputs.IndirectLightingTextures.Textures[3] = RenderLumenReflections(
 					GraphBuilder,
 					View,
+					ViewIndex,
 					SceneTextures,
 					LumenFrameTemporaries,
 					ViewOutputs.MeshSDFGridParameters,
@@ -1216,6 +1217,7 @@ void FDeferredShadingSceneRenderer::RenderDiffuseIndirectAndAmbientOcclusion(
 					OutTextures.Textures[3] = RenderLumenReflections(
 						GraphBuilder,
 						View,
+						ViewIndex,
 						SceneTextures,
 						LumenFrameTemporaries,
 						MeshSDFGridParams,
@@ -2272,6 +2274,7 @@ void FDeferredShadingSceneRenderer::RenderDeferredReflectionsAndSkyLighting(
 			ReflectionsColor = RenderLumenReflections(
 				GraphBuilder,
 				View,
+				CurrentViewIndex,
 				SceneTextures,
 				LumenFrameTemporaries,
 				MeshSDFGridParameters,

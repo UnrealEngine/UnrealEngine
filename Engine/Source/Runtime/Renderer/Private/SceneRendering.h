@@ -2846,7 +2846,8 @@ protected:
 		bool bForceVelocity,
 		bool bBindRenderTarget,
 		FRDGTextureRef TargetVelocity,
-		FRDGTextureRef TargetDepth);
+		FRDGTextureRef TargetDepth,
+		TArrayView<const FInstanceCullingDrawParams*> CachedInstanceCullingDrawParams = TArrayView<const FInstanceCullingDrawParams*>());
 
 	void RenderMeshDistanceFieldVisualization(FRDGBuilder& GraphBuilder, const FMinimalSceneTextures& SceneTextures);
 

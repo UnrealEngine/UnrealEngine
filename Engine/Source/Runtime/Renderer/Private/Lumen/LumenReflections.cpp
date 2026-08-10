@@ -16,6 +16,10 @@
 #include "StochasticLighting/StochasticLighting.h"
 #include "SceneViewState.h"
 #include "DeferredShadingRenderer.h"
+#include "DepthCopy.h"
+#include "SceneTextureReductions.h"
+#include "TranslucencyPass.h"
+#include "VelocityRendering.h"
 
 extern FLumenGatherCvarState GLumenGatherCvars;
 
@@ -1215,6 +1219,7 @@ DECLARE_GPU_STAT(LumenReflections);
 FRDGTextureRef FDeferredShadingSceneRenderer::RenderLumenReflections(
 	FRDGBuilder& GraphBuilder,
 	const FViewInfo& View,
+	int32 ViewIndex,
 	const FSceneTextures& SceneTextures,
 	FLumenSceneFrameTemporaries& FrameTemporaries,
 	const FLumenMeshSDFGridParameters& MeshSDFGridParameters,
@@ -1233,6 +1238,92 @@ FRDGTextureRef FDeferredShadingSceneRenderer::RenderLumenReflections(
 	{
 		check(ReflectionsConfig.FrontLayerTranslucencyData != nullptr);
 		check(ReflectionsConfig.FrontLayerTranslucencyData->SceneDepth->Desc.Extent == SceneTextures.Config.Extent);
+	}
+
+	if (LumenReflections::ScreenTracesIncludeTranslucencyDepth() && !FrameTemporaries.TranslucencyVelocityContext)
+	{
+		FrameTemporaries.TranslucencyVelocityContext = GraphBuilder.AllocObject<FTranslucencyVelocityContext>();
+
+		uint32 TranslucencyDepthViewMask = 0;
+		if (ShouldRenderTranslucency() && ShouldRenderVelocities())
+		{
+			for (int32 LocalViewIndex = 0; LocalViewIndex < Views.Num(); ++LocalViewIndex)
+			{
+				const FViewInfo& LocalView = Views[LocalViewIndex];
+				const FPerViewPipelineState& ViewPipelineState = GetViewPipelineState(LocalView);
+
+				if ((ViewPipelineState.ReflectionsMethod == EReflectionsMethod::Lumen || ViewPipelineState.ReflectionsMethodWater == EReflectionsMethod::Lumen)
+					&& LumenReflections::UseScreenTraces(LocalView)
+					&& GetTranslucencyView(LocalView) != ETranslucencyView::None
+					&& HasAnyDraw(LocalView.ParallelMeshDrawCommandPasses[EMeshPass::TranslucentVelocity]))
+				{
+					TranslucencyDepthViewMask |= (1u << LocalViewIndex);
+				}
+			}
+		}
+
+		if (TranslucencyDepthViewMask != 0)
+		{
+			FRDGTextureRef DepthWithTranslucency = GraphBuilder.CreateTexture(SceneTextures.Depth.Resolve->Desc, TEXT("Lumen.Reflections.DepthWithTranslucency"));
+			FRDGTextureRef VelocityWithTranslucency = GraphBuilder.CreateTexture(SceneTextures.Velocity->Desc, TEXT("Lumen.Reflections.VelocityWithTranslucency"));
+
+			for (int32 LocalViewIndex = 0; LocalViewIndex < Views.Num(); ++LocalViewIndex)
+			{
+				RDG_EVENT_SCOPE_CONDITIONAL(GraphBuilder, Views.Num() > 1, "View%d", LocalViewIndex);
+				const FViewInfo& LocalView = Views[LocalViewIndex];
+				DepthCopy::AddViewDepthCopyPass(GraphBuilder, LocalView, SceneTextures.Depth.Resolve, DepthWithTranslucency, DepthCopy::EDepthCopyStencilMode::Keep);
+			}
+
+			if (HasBeenProduced(SceneTextures.Velocity))
+			{
+				AddCopyTexturePass(GraphBuilder, SceneTextures.Velocity, VelocityWithTranslucency, FRHICopyTextureInfo());
+			}
+
+			TArrayView<const FInstanceCullingDrawParams*>& TranslucentInstanceCullingDrawParams = FrameTemporaries.TranslucencyVelocityContext->CachedTranslucentInstanceCullingDrawParams;
+			TArrayView<const FInstanceCullingDrawParams*>& TranslucentClippedDepthInstanceCullingDrawParams = FrameTemporaries.TranslucencyVelocityContext->CachedTranslucentClippedDepthInstanceCullingDrawParams;
+
+			TranslucentInstanceCullingDrawParams = GraphBuilder.AllocPODArrayView<const FInstanceCullingDrawParams*>(Views.Num());
+			TranslucentClippedDepthInstanceCullingDrawParams = GraphBuilder.AllocPODArrayView<const FInstanceCullingDrawParams*>(Views.Num());
+
+			FMemory::Memzero(TranslucentInstanceCullingDrawParams.GetData(), TranslucentInstanceCullingDrawParams.NumBytes());
+			FMemory::Memzero(TranslucentClippedDepthInstanceCullingDrawParams.GetData(), TranslucentClippedDepthInstanceCullingDrawParams.NumBytes());
+
+			RenderVelocities(GraphBuilder, Views, SceneTextures, EVelocityPass::Translucent, false, true, VelocityWithTranslucency, DepthWithTranslucency, TranslucentInstanceCullingDrawParams);
+			RenderVelocities(GraphBuilder, Views, SceneTextures, EVelocityPass::TranslucentClippedDepth, false, false, VelocityWithTranslucency, DepthWithTranslucency, TranslucentClippedDepthInstanceCullingDrawParams);
+
+			FrameTemporaries.TranslucencyClosestHZBs = GraphBuilder.AllocPODArrayView<FRDGTextureRef>(Views.Num());
+			FrameTemporaries.TranslucencyFurthestHZBs = GraphBuilder.AllocPODArrayView<FRDGTextureRef>(Views.Num());
+
+			FMemory::Memzero(FrameTemporaries.TranslucencyClosestHZBs.GetData(), FrameTemporaries.TranslucencyClosestHZBs.NumBytes());
+			FMemory::Memzero(FrameTemporaries.TranslucencyFurthestHZBs.GetData(), FrameTemporaries.TranslucencyFurthestHZBs.NumBytes());
+
+			for (int32 LocalViewIndex = 0; LocalViewIndex < Views.Num(); ++LocalViewIndex)
+			{
+				if ((TranslucencyDepthViewMask & (1u << LocalViewIndex)) != 0)
+				{
+					RDG_EVENT_SCOPE_CONDITIONAL(GraphBuilder, Views.Num() > 1, "View%d", LocalViewIndex);
+
+					const FViewInfo& LocalView = Views[LocalViewIndex];
+					const FPerViewPipelineState& ViewPipelineState = GetViewPipelineState(LocalView);
+
+					BuildHZB(
+						GraphBuilder,
+						DepthWithTranslucency,
+						/* VisBufferTexture = */ nullptr,
+						GetHZBViewRect(LocalView),
+						LocalView.GetFeatureLevel(),
+						LocalView.GetShaderPlatform(),
+						TEXT("HZBClosestWithTranslucency"),
+						&FrameTemporaries.TranslucencyClosestHZBs[LocalViewIndex],
+						TEXT("HZBFurthestWithTranslucency"),
+						&FrameTemporaries.TranslucencyFurthestHZBs[LocalViewIndex],
+						BuildHZBDefaultPixelFormat);
+				}
+			}
+
+			FrameTemporaries.TranslucencyVelocityContext->EarlyDepth = DepthWithTranslucency;
+			FrameTemporaries.TranslucencyVelocityContext->EarlyVelocity = VelocityWithTranslucency;
+		}
 	}
 
 	LumenRadianceCache::FRadianceCacheInterpolationParameters RadianceCacheParameters = ScreenProbeRadianceCacheParameters;
@@ -1471,6 +1562,7 @@ FRDGTextureRef FDeferredShadingSceneRenderer::RenderLumenReflections(
 		GraphBuilder,
 		Scene,
 		View,
+		ViewIndex,
 		FrameTemporaries,
 		bTraceMeshObjects,
 		SceneTextures,
@@ -1645,6 +1737,23 @@ FRDGTextureRef FDeferredShadingSceneRenderer::RenderLumenReflections(
 		}
 	}
 
+	FReflectionTemporalState* ReflectionState = nullptr;
+	if (View.ViewState)
+	{
+		if (ReflectionPass == ELumenReflectionPass::SingleLayerWater)
+		{
+			ReflectionState = &View.ViewState->Lumen.WaterReflectionState;
+		}
+		else if (ReflectionPass == ELumenReflectionPass::FrontLayerTranslucency)
+		{
+			ReflectionState = &View.ViewState->Lumen.TranslucentReflectionState;
+		}
+		else
+		{
+			ReflectionState = &View.ViewState->Lumen.ReflectionState;
+		}
+	}
+
 	FRDGTextureRef SpecularIndirect = ResolvedSpecularIndirect;
 
 	if (bTemporal)
@@ -1674,23 +1783,9 @@ FRDGTextureRef FDeferredShadingSceneRenderer::RenderLumenReflections(
 		FRDGTextureRef SpecularAndSecondMomentHistory = nullptr;
 		FRDGTextureRef NumFramesAccumulatedHistory = nullptr;
 
-		FReflectionTemporalState* ReflectionState = nullptr;
 		FRDGTextureRef SceneDepthHistory = nullptr;
 		if (View.ViewState)
 		{
-			if (ReflectionPass == ELumenReflectionPass::SingleLayerWater)
-			{
-				ReflectionState = &View.ViewState->Lumen.WaterReflectionState;
-			}
-			else if (ReflectionPass == ELumenReflectionPass::FrontLayerTranslucency)
-			{
-				ReflectionState = &View.ViewState->Lumen.TranslucentReflectionState;
-			}
-			else
-			{
-				ReflectionState = &View.ViewState->Lumen.ReflectionState;
-			}
-			
 			SceneDepthHistory = TryRegisterExternalTexture(GraphBuilder, View.ViewState->StochasticLighting.SceneDepthHistory);
 		}
 
@@ -1861,6 +1956,18 @@ FRDGTextureRef FDeferredShadingSceneRenderer::RenderLumenReflections(
 				ReflectionState->SpecularAndSecondMomentHistory = nullptr;
 				ReflectionState->NumFramesAccumulatedHistory = nullptr;
 			}
+		}
+	}
+
+	if (ReflectionState && !View.bStatePrevViewInfoIsReadOnly)
+	{
+		if (FrameTemporaries.TranslucencyVelocityContext && FrameTemporaries.TranslucencyVelocityContext->EarlyDepth)
+		{
+			GraphBuilder.QueueTextureExtraction(FrameTemporaries.TranslucencyVelocityContext->EarlyDepth, &ReflectionState->DepthWithTranslucencyHistory);
+		}
+		else
+		{
+			ReflectionState->DepthWithTranslucencyHistory = nullptr;
 		}
 	}
 
@@ -2393,6 +2500,8 @@ void FDeferredShadingSceneRenderer::RenderRayTracedTranslucencyView(
 				ReflectionState->SpecularAndSecondMomentHistory = nullptr;
 				ReflectionState->NumFramesAccumulatedHistory = nullptr;
 			}
+
+			ReflectionState->DepthWithTranslucencyHistory = nullptr;
 		}
 	}
 }
