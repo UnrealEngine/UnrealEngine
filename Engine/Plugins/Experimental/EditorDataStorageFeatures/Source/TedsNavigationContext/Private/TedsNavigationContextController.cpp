@@ -95,13 +95,19 @@ RowHandle GetLocationForTargetRow(ICoreProvider* DataStorage, RowHandle TargetRo
 	
 	UE_LOGF(LogTedsNavigationContext, VeryVerbose, "Looking up location for (%llu)\"%ls\"", TargetRow, *PathInfo->FullPath);
 
-	const RowHandle ExistingLocation = DataStorage->LookupMappedRow(NavigationLocationMappingDomain, FMapKeyView(PathInfo->FullPath));
+	RelationTypeHandle ViewedByRelationHandle = DataStorage->FindRelationType(ViewedByRelationName);
+	if (ViewedByRelationHandle == InvalidRelationTypeHandle)
+	{
+		UE_LOGF(LogTedsNavigationContext, Error, "ViewedByRelation not found!");
+		return InvalidRowHandle;
+	}
+
+	const RowHandle ExistingLocation = DataStorage->GetRelationObject(ViewedByRelationHandle, TargetRow);
 	if (DataStorage->IsRowAvailable(ExistingLocation))
 	{
 		return ExistingLocation;
 	}
 
-	// "Create" side: make the location row, populate its path, and register it in the mapping domain.
 	const TableHandle LocationTable = DataStorage->FindTable(NavigationLocationTableName);
 	if (LocationTable == InvalidTableHandle)
 	{
@@ -109,16 +115,18 @@ RowHandle GetLocationForTargetRow(ICoreProvider* DataStorage, RowHandle TargetRo
 		return InvalidRowHandle;
 	}
 	
-	const RowHandle LocationRow = DataStorage->AddRow(LocationTable);
-	if (FNavigationPathColumn* PathColumn = DataStorage->GetColumn<FNavigationPathColumn>(LocationRow))
+	const RowHandle LocationRow = DataStorage->AddRow(LocationTable, [DataStorage, &PathInfo](RowHandle Row)
 	{
-		PathColumn->FullPath = PathInfo->FullPath;
-		PathColumn->PathSegments = PathInfo->PathSegments;
-	}
+		DataStorage->AddColumn(Row, FNavigationPathColumn
+		{
+			.FullPath = PathInfo->FullPath,
+			.PathSegments = PathInfo->PathSegments
+		});
+	});
 	
 	UE_LOGF(LogTedsNavigationContext, Verbose, "Making new location for %ls: %llu", *PathInfo->FullPath, LocationRow);
 
-	DataStorage->MapRow(NavigationLocationMappingDomain, FMapKey(PathInfo->FullPath), LocationRow);
+	DataStorage->CreateRelation(ViewedByRelationHandle, TargetRow, LocationRow);
 
 	return LocationRow;
 }

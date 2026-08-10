@@ -6,6 +6,7 @@
 
 #include "DataStorage/Handles.h"
 #include "Elements/Interfaces/TypedElementDataStorageFactory.h"
+#include "Elements/Interfaces/TypedElementDataStorageUiInterface.h"
 #include "UObject/ObjectMacros.h"
 
 #include "TedsNavigationContextFactory.generated.h"
@@ -20,6 +21,7 @@ public:
 	virtual void RegisterTables(UE::Editor::DataStorage::ICoreProvider& DataStorage) override;
 	virtual void RegisterQueries(UE::Editor::DataStorage::ICoreProvider& DataStorage) override;
 
+	virtual void RegisterWidgetPurposes(UE::Editor::DataStorage::IUiProvider& DataStorageUi) const override;
 	virtual void RegisterWidgetConstructors(UE::Editor::DataStorage::ICoreProvider& DataStorage, UE::Editor::DataStorage::IUiProvider& DataStorageUi) const override;
 
 private:

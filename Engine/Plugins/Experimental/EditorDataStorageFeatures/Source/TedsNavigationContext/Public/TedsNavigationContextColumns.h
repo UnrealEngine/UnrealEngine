@@ -3,6 +3,7 @@
 
 #include "DataStorage/CommonTypes.h"
 #include "DataStorage/Handles.h"
+#include "Elements/Interfaces/TypedElementDataStorageUiInterface.h"
 
 #include "TedsNavigationContextColumns.generated.h"
 
@@ -19,9 +20,6 @@ namespace UE::Editor::DataStorage::NavigationContext
 	/** Allows for data rows to be mapped & discovered by their full path strings. */
 	static const FName NavigationTargetMappingDomain = "NavigationTarget";
 	
-	/** Allows for locations to be mapped to their full path strings. */
-	static const FName NavigationLocationMappingDomain = "NavigationLocation";
-
 	/** Represents a thread of views into specific locations. */
 	static const FName ViewScopeTableName = "ViewScopeTable";
 	
@@ -30,6 +28,15 @@ namespace UE::Editor::DataStorage::NavigationContext
 	
 	/** A relation where the subject is represented or edited by the object */
 	static const FName ViewedByRelationName = "NavigationContext.ViewedBy";
+	
+	struct FMetadataKeys
+	{
+		/** Provides the view row that is presenting a target */
+		static const inline FName ViewRow = "ViewRow";
+		
+		/** Provides the location row that shadows a target */
+		static const inline FName LocationRow = "LocationRow";
+	};
 	
 	class INavigationViewFactory
 	{
@@ -69,6 +76,17 @@ struct FNavigationHistoryColumn : public FEditorDataStorageColumn
 	/** How far back history goes, including the current item. */
 	UPROPERTY()
 	int32 HistoryLength = 0;
+};
+
+/**
+ * Holds a target purpose that dependent views can be created from.
+ */
+USTRUCT()
+struct FNavigationTargetPurposeColumn : public FEditorDataStorageColumn
+{
+	GENERATED_BODY()
+	
+	UE::Editor::DataStorage::IUiProvider::FPurposeID TargetPurpose;
 };
 
 /**

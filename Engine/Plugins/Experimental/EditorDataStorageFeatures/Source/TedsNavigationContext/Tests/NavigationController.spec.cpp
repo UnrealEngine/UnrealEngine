@@ -29,10 +29,9 @@ namespace UE::Editor::DataStorage::NavigationContext::Tests
 		TableHandle TargetTable = InvalidTableHandle;
 
 		TArray<RowHandle> TargetRows;
-		TArray<FString> UsedPaths;
 
 		/**
-		 * Location rows are shared across the whole editor and keyed by path, so every test works in its own
+		 * Location rows are shared across the whole editor, so every test works in its own
 		 * path space to keep one test's locations from being handed to the next one.
 		 */
 		FGuid RunId;
@@ -52,7 +51,6 @@ namespace UE::Editor::DataStorage::NavigationContext::Tests
 				});
 			});
 			TargetRows.Add(Row);
-			UsedPaths.AddUnique(Path);
 			return Row;
 		}
 
@@ -64,7 +62,16 @@ namespace UE::Editor::DataStorage::NavigationContext::Tests
 
 		RowHandle FindLocationForPath(const FString& Path) const
 		{
-			return DataStorage->LookupMappedRow(NavigationLocationMappingDomain, FMapKeyView(Path));
+			const RowHandle Target = DataStorage->LookupMappedRow(NavigationTargetMappingDomain, FMapKeyView(Path));
+			if (DataStorage->IsRowAvailable(Target))
+			{
+				const RelationTypeHandle RelationHandle = DataStorage->FindRelationType(ViewedByRelationName);
+				if (DataStorage->IsValidRelationType(RelationHandle))
+				{
+					return DataStorage->GetRelationObject(RelationHandle, Target);
+				}		
+			}
+			return InvalidRowHandle;
 		}
 
 		/** The location row that navigating to Name resolves to, or InvalidRowHandle if it hasn't been visited yet. */
@@ -148,25 +155,24 @@ namespace UE::Editor::DataStorage::NavigationContext::Tests
 				{
 					DataStorage->RemoveRow(ContextRow);
 				}
-
+				
+				const RelationTypeHandle RelationHandle = DataStorage->FindRelationType(ViewedByRelationName);
+				
 				for (RowHandle Row : TargetRows)
 				{
-					DataStorage->RemoveRow(Row);
-				}
-
-				for (const FString& Path : UsedPaths)
-				{
-					const RowHandle LocationRow = FindLocationForPath(Path);
-					if (LocationRow != InvalidRowHandle)
+					if (RelationHandle != InvalidRelationTypeHandle)
 					{
-						DataStorage->RemoveRow(LocationRow);
+						const RowHandle LocationRow = DataStorage->GetRelationObject(RelationHandle, Row);
+						if (DataStorage->IsRowAvailable(LocationRow))
+						{
+							DataStorage->RemoveRow(LocationRow);
+						}
 					}
-					DataStorage->RemoveRowMapping(NavigationLocationMappingDomain, FMapKeyView(Path));
+					DataStorage->RemoveRow(Row);
 				}
 			}
 
 			TargetRows.Reset();
-			UsedPaths.Reset();
 			ContextRow = InvalidRowHandle;
 			TargetTable = InvalidTableHandle;
 			DataStorage = nullptr;

@@ -16,6 +16,28 @@
 class SWidget;
 
 /**
+ * Visualizes the entire context pane.
+ */
+USTRUCT()
+struct FNavigationContextPaneConstructor : public FTypedElementWidgetConstructor
+{
+	GENERATED_BODY()
+
+	FNavigationContextPaneConstructor();
+	virtual ~FNavigationContextPaneConstructor() override = default;
+
+protected:
+	virtual TSharedPtr<SWidget> CreateWidget(
+		UE::Editor::DataStorage::ICoreProvider* DataStorage,
+		UE::Editor::DataStorage::IUiProvider* DataStorageUi,
+		UE::Editor::DataStorage::RowHandle TargetRow,
+		UE::Editor::DataStorage::RowHandle WidgetRow,
+		const UE::Editor::DataStorage::FMetaDataView& Arguments
+	) override;
+};
+
+
+/**
  * Displays the current view scope of a navigation context as well as history controls.
  */
 USTRUCT()
@@ -36,24 +58,63 @@ protected:
 	) override;
 };
 
+
+/**
+ * Displays the current view(s) of the navigation context.
+ */
+USTRUCT()
+struct FNavigationContextContentConstructor : public FTypedElementWidgetConstructor
+{
+	GENERATED_BODY()
+
+	FNavigationContextContentConstructor();
+	virtual ~FNavigationContextContentConstructor() override = default;
+
+protected:
+	virtual TSharedPtr<SWidget> CreateWidget(
+		UE::Editor::DataStorage::ICoreProvider* DataStorage,
+		UE::Editor::DataStorage::IUiProvider* DataStorageUi,
+		UE::Editor::DataStorage::RowHandle TargetRow,
+		UE::Editor::DataStorage::RowHandle WidgetRow,
+		const UE::Editor::DataStorage::FMetaDataView& Arguments
+	) override;
+};
+
+
 namespace UE::Editor::DataStorage::NavigationContext
 {
+
+class SNavigationPane : public SCompoundWidget
+{
+	SLATE_BEGIN_ARGS(SNavigationPane)
+		: _DataStorage(nullptr)
+		, _DataStorageUi(nullptr)
+		, _Row(InvalidRowHandle)
+	{}
+		SLATE_ARGUMENT(ICoreProvider*, DataStorage)
+		SLATE_ARGUMENT(IUiProvider*, DataStorageUi)
+		SLATE_ARGUMENT(RowHandle, Row)
+	SLATE_END_ARGS()
+	
+	void Construct(const FArguments& InArgs);
+};
 
 class SNavigationBar : public SCompoundWidget
 {
 public:
 
 	SLATE_BEGIN_ARGS(SNavigationBar)
-		: _Row(InvalidRowHandle)
+		: _DataStorage(nullptr)
+		, _Row(InvalidRowHandle)
 		, _Style(nullptr)
 	{}
-
+		SLATE_ARGUMENT(ICoreProvider*, DataStorage)
 		SLATE_ARGUMENT(RowHandle, Row)
 		SLATE_STYLE_ARGUMENT(FNavigationBarStyle, Style)
 
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs, ICoreProvider* InDataStorage);
+	void Construct(const FArguments& InArgs);
 
 private:
 
@@ -66,6 +127,39 @@ private:
 	RowHandle HistoryRow = InvalidRowHandle;
 	
 	const FNavigationBarStyle* Style = nullptr;
+};
+
+class SNavigationContent : public SCompoundWidget
+{
+public:
+	virtual ~SNavigationContent() override;
+
+	SLATE_BEGIN_ARGS(SNavigationContent)
+		: _DataStorage(nullptr)
+		, _DataStorageUi(nullptr)
+		, _Row(InvalidRowHandle)
+	{}
+	
+		SLATE_ARGUMENT(ICoreProvider*, DataStorage)
+		SLATE_ARGUMENT(IUiProvider*, DataStorageUi)
+		SLATE_ARGUMENT(RowHandle, Row)
+	
+	SLATE_END_ARGS()
+	
+	void Construct(const FArguments& InArgs);
+	
+private:
+	void OnChanged(RowHandle Handle);
+	TSharedRef<SWidget> GetContentForCurrentScope();
+
+	ICoreProvider* DataStorage = nullptr;
+	IUiProvider* DataStorageUi = nullptr;
+	RowHandle ContextRow = InvalidRowHandle;
+	
+	RowHandle CurrentViewScopeRow = InvalidRowHandle;
+	
+	/** Generated widgets keyed from view rows */
+	TMap<RowHandle, TSharedPtr<SWidget>> ViewWidgets;
 };
 
 }

@@ -2,12 +2,15 @@
 
 #include "Widgets/NavigationContextWidgets.h"
 
+#include "NavigationPurposes.h"
+#include "TedsNavigationContext.h"
 #include "Elements/Framework/TypedElementAttributeBinding.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "Internationalization/Text.h"
 #include "Layout/ArrangedChildren.h"
 #include "TedsNavigationContextColumns.h"
 #include "TedsNavigationContextStyle.h"
+#include "DataStorage/Features.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Text/STextBlock.h"
@@ -19,12 +22,33 @@
 
 #define LOCTEXT_NAMESPACE "NavigationHistoryWidget"
 
+FNavigationContextPaneConstructor::FNavigationContextPaneConstructor()
+	: Super(FNavigationContextPaneConstructor::StaticStruct())
+{
+}
+
+TSharedPtr<SWidget> FNavigationContextPaneConstructor::CreateWidget(
+	UE::Editor::DataStorage::ICoreProvider* DataStorage,
+	UE::Editor::DataStorage::IUiProvider* DataStorageUi,
+	UE::Editor::DataStorage::RowHandle TargetRow,
+	UE::Editor::DataStorage::RowHandle WidgetRow,
+	const UE::Editor::DataStorage::FMetaDataView& Arguments)
+{
+	using namespace UE::Editor::DataStorage;
+	
+	return SNew(NavigationContext::SNavigationPane)
+		.DataStorage(DataStorage)
+		.DataStorageUi(DataStorageUi)
+		.Row(TargetRow);
+}
+
 FNavigationContextBarConstructor::FNavigationContextBarConstructor()
 	: Super(FNavigationContextBarConstructor::StaticStruct())
 {
 }
 
-TSharedPtr<SWidget> FNavigationContextBarConstructor::CreateWidget(UE::Editor::DataStorage::ICoreProvider* DataStorage,
+TSharedPtr<SWidget> FNavigationContextBarConstructor::CreateWidget(
+	UE::Editor::DataStorage::ICoreProvider* DataStorage,
 	UE::Editor::DataStorage::IUiProvider* DataStorageUi,
 	UE::Editor::DataStorage::RowHandle TargetRow,
 	UE::Editor::DataStorage::RowHandle WidgetRow,
@@ -32,17 +56,76 @@ TSharedPtr<SWidget> FNavigationContextBarConstructor::CreateWidget(UE::Editor::D
 {
 	using namespace UE::Editor::DataStorage;
 
-	return SNew(NavigationContext::SNavigationBar, DataStorage)
+	return SNew(NavigationContext::SNavigationBar)
+		.DataStorage(DataStorage)
+		.Row(TargetRow);
+}
+
+FNavigationContextContentConstructor::FNavigationContextContentConstructor()
+	: Super(StaticStruct())
+{
+}
+
+TSharedPtr<SWidget> FNavigationContextContentConstructor::CreateWidget(
+	UE::Editor::DataStorage::ICoreProvider* DataStorage,
+	UE::Editor::DataStorage::IUiProvider* DataStorageUi,
+	UE::Editor::DataStorage::RowHandle TargetRow,
+	UE::Editor::DataStorage::RowHandle WidgetRow,
+	const UE::Editor::DataStorage::FMetaDataView& Arguments)
+{
+	using namespace UE::Editor::DataStorage::NavigationContext;
+	return SNew(SNavigationContent)
+		.DataStorage(DataStorage)
+		.DataStorageUi(DataStorageUi)
 		.Row(TargetRow);
 }
 
 namespace UE::Editor::DataStorage::NavigationContext
 {
 
-void SNavigationBar::Construct(const FArguments& InArgs, ICoreProvider* InDataStorage)
+void SNavigationPane::Construct(const FArguments& InArgs)
+{	
+	IUiProvider* DataStorageUi = InArgs._DataStorageUi ? InArgs._DataStorageUi : GetMutableDataStorageFeature<IUiProvider>(UiFeatureName);
+	
+	if (!InArgs._DataStorage || !DataStorageUi || !InArgs._DataStorage->IsRowAvailable(InArgs._Row))
+	{
+		return;
+	}
+
+	TSharedPtr<SWidget> BarWidget = DataStorageUi->ConstructWidget(
+		DataStorageUi->FindPurpose(FPurposes::NavigationBarID),
+		IUiProvider::EMatchApproach::LongestMatch,
+		InArgs._Row,
+		FMetaDataView()
+	);
+	
+	TSharedPtr<SWidget> ContentWidget = DataStorageUi->ConstructWidget(
+		DataStorageUi->FindPurpose(FPurposes::NavigationContentID),
+		IUiProvider::EMatchApproach::LongestMatch,
+		InArgs._Row,
+		FMetaDataView()
+	);
+	
+	ChildSlot
+	[
+		SNew(SVerticalBox)
+		+ SVerticalBox::Slot()
+		.AutoHeight()
+		[
+			BarWidget.IsValid() ? BarWidget.ToSharedRef() : SNullWidget::NullWidget
+		]
+		+ SVerticalBox::Slot()
+		.FillHeight(1.0f)
+		[
+			ContentWidget.IsValid() ? ContentWidget.ToSharedRef() : SNullWidget::NullWidget
+		]
+	];
+}
+
+void SNavigationBar::Construct(const FArguments& InArgs)
 {
+	DataStorage = InArgs._DataStorage;
 	HistoryRow = InArgs._Row;
-	DataStorage = InDataStorage;
 
 	Style = InArgs._Style ? InArgs._Style : &FTedsNavigationContextStyle::GetNavigationBarStyle();
 
@@ -113,6 +196,140 @@ FReply SNavigationBar::OnGoForward()
 	Controller.GoForward();
 	
 	return FReply::Handled();
+}
+
+SNavigationContent::~SNavigationContent()
+{
+	if (DataStorage && DataStorage->IsRowAvailable(ContextRow))
+	{
+		if (FOnNavigationRowChangedColumn* Changed = DataStorage->GetColumn<FOnNavigationRowChangedColumn>(ContextRow))
+		{
+			Changed->OnRowChanged.RemoveAll(this);
+		}
+	}
+}
+
+void SNavigationContent::Construct(const FArguments& InArgs)
+{
+	DataStorage = InArgs._DataStorage;
+	DataStorageUi = InArgs._DataStorageUi;
+	ContextRow = InArgs._Row;
+	
+	if (!DataStorage || !DataStorageUi || !DataStorage->IsRowAvailable(ContextRow))
+	{
+		return;
+	}
+	
+	if (FOnNavigationRowChangedColumn* Changed = DataStorage->GetColumn<FOnNavigationRowChangedColumn>(ContextRow))
+	{
+		Changed->OnRowChanged.AddSP(this, &SNavigationContent::OnChanged);
+	}
+	
+	OnChanged(ContextRow);
+}
+
+void SNavigationContent::OnChanged(RowHandle Handle)
+{
+	if (FNavigationHistoryColumn* History = DataStorage->GetColumn<FNavigationHistoryColumn>(ContextRow))
+	{
+		if (History->Current != CurrentViewScopeRow)
+		{
+			CurrentViewScopeRow = History->Current;
+			ChildSlot[ GetContentForCurrentScope() ];
+		}
+	}
+}
+
+TSharedRef<SWidget> SNavigationContent::GetContentForCurrentScope()
+{
+	if (!DataStorage->IsRowAvailable(CurrentViewScopeRow))
+	{
+		return SNullWidget::NullWidget;
+	}
+	
+	const FNavigationViewScopeColumn* ViewScope = DataStorage->GetColumn<FNavigationViewScopeColumn>(CurrentViewScopeRow);
+	if (!ViewScope)
+	{
+		return SNullWidget::NullWidget;
+	}
+	
+	const RowHandle LocationRow = ViewScope->CurrentLocation;
+	if (!DataStorage->IsRowAvailable(LocationRow))
+	{
+		return SNullWidget::NullWidget;
+	}
+	
+	const RowHandle ViewRow = GetViewRelationshipRowForLocation(DataStorage, ContextRow, LocationRow);
+	if (!DataStorage->IsRowAvailable(ViewRow))
+	{
+		return SNullWidget::NullWidget;
+	}
+	
+	struct FValidatedPurpose
+	{
+		IUiProvider::FPurposeID Id;
+		RowHandle Row = InvalidRowHandle;
+	};
+	
+	const FValidatedPurpose TargetPurpose = [this]() -> FValidatedPurpose
+	{
+		if (const FNavigationTargetPurposeColumn* PurposeColumn = DataStorage->GetColumn<FNavigationTargetPurposeColumn>(ContextRow))
+		{
+			RowHandle Row = DataStorageUi->FindPurpose(PurposeColumn->TargetPurpose);
+			if (DataStorage->IsRowAvailable(Row))
+			{
+				return {
+					.Id = PurposeColumn->TargetPurpose,
+					.Row = Row
+				};
+			}
+		}
+		
+		IUiProvider::FPurposeID Id = DataStorageUi->GetGeneralWidgetPurposeID();
+		return {
+			.Id = Id,
+			.Row = DataStorageUi->FindPurpose(Id) 
+		};
+	}();
+	
+	// Use any existing widgets
+	if (TSharedPtr<SWidget> Cache = ViewWidgets.FindRef(ViewRow))
+	{
+		return Cache.ToSharedRef();
+	}
+	
+	const RelationTypeHandle RelationHandle = DataStorage->FindRelationType(ViewedByRelationName);
+	if (!ensure(DataStorage->IsValidRelationType(RelationHandle)))
+	{
+		return SNullWidget::NullWidget;
+	}
+	
+	const RowHandle TargetRow = DataStorage->GetRelationSubject(RelationHandle, LocationRow);
+	if (!DataStorage->IsRowAvailable(TargetRow))
+	{
+		return SNew(STextBlock).Text(LOCTEXT("NoTargetMessage", "No Data Found"));
+	}
+	
+	FMetaData ConstructorMetaData;
+	ConstructorMetaData.AddImmutableData(FMetadataKeys::ViewRow, ViewRow);
+	ConstructorMetaData.AddImmutableData(FMetadataKeys::LocationRow, LocationRow);
+	
+	TSharedPtr<SWidget> NewWidget = DataStorageUi->ConstructWidget(
+		TargetPurpose.Row,
+		IUiProvider::EMatchApproach::LongestMatch,
+		TargetRow,
+		FGenericMetaDataView(ConstructorMetaData)
+	);
+	
+	if (!NewWidget)
+	{
+		UE_LOGF(LogTedsNavigationContext, Error, "Could not create a widget for %llu with purpose: %ls", TargetRow, *TargetPurpose.Id.ToString());
+		return SNullWidget::NullWidget;
+	}
+	
+	ViewWidgets.Add(ViewRow, NewWidget);
+	
+	return NewWidget.ToSharedRef();
 }
 
 }

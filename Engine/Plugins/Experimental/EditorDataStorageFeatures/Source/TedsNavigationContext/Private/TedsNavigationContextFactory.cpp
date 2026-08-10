@@ -12,6 +12,9 @@
 #include "Misc/ScopeExit.h"
 #include "TedsTypeInfo/Public/Elements/Columns/TedsTypeInfoColumns.h"
 #include "Widgets/NavigationContextWidgets.h"
+#include "Widgets/NavigationPurposes.h"
+
+#define LOCTEXT_NAMESPACE "TedsNavigationContext"
 
 void UTedsNavigationContextFactory::RegisterTables(UE::Editor::DataStorage::ICoreProvider& DataStorage)
 {
@@ -31,6 +34,7 @@ void UTedsNavigationContextFactory::RegisterTables(UE::Editor::DataStorage::ICor
 	
 	NavigationContextTable = DataStorage.RegisterTable({
 		FNavigationHistoryColumn::StaticStruct(),
+		FNavigationTargetPurposeColumn::StaticStruct(),
 		FOnNavigationRowChangedColumn::StaticStruct()
 	}, NavigationContextTableName);
 
@@ -239,14 +243,33 @@ void UTedsNavigationContextFactory::RegisterQueries(UE::Editor::DataStorage::ICo
 	}
 }
 
+void UTedsNavigationContextFactory::RegisterWidgetPurposes(UE::Editor::DataStorage::IUiProvider& DataStorageUi) const
+{
+	using namespace UE::Editor::DataStorage::NavigationContext;
+
+	DataStorageUi.RegisterWidgetPurpose(FPurposes::NavigationBarPurposeInfo());
+	DataStorageUi.RegisterWidgetPurpose(FPurposes::NavigationContentPurposeInfo());
+	DataStorageUi.RegisterWidgetPurpose(FPurposes::NavigationViewPurposeInfo());
+}
+
 void UTedsNavigationContextFactory::RegisterWidgetConstructors(UE::Editor::DataStorage::ICoreProvider& DataStorage, UE::Editor::DataStorage::IUiProvider& DataStorageUi) const
 {
 	using namespace UE::Editor::DataStorage::Queries;
 
-	// Use this widget whenever a navigation history row needs to be represented, e.g. as a cell
-	// in the table viewer.
-	DataStorageUi.RegisterWidgetFactory<FNavigationContextBarConstructor>(
+	DataStorageUi.RegisterWidgetFactory<FNavigationContextPaneConstructor>(
 		DataStorageUi.FindPurpose(DataStorageUi.GetGeneralWidgetPurposeID()),
 		TColumn<FNavigationHistoryColumn>()
 	);
+
+	DataStorageUi.RegisterWidgetFactory<FNavigationContextBarConstructor>(
+		DataStorageUi.FindPurpose(NavigationContext::FPurposes::NavigationBarID),
+		TColumn<FNavigationHistoryColumn>()
+	);
+	
+	DataStorageUi.RegisterWidgetFactory<FNavigationContextContentConstructor>(
+		DataStorageUi.FindPurpose(NavigationContext::FPurposes::NavigationContentID),
+		TColumn<FNavigationHistoryColumn>()
+	);
 }
+
+#undef LOCTEXT_NAMESPACE
