@@ -401,7 +401,7 @@ struct FEntryPointCodeGen
 	bool bCurrentConsumerBoundedOutput{};
 
 	// When non-null, LowerBlock skips any instruction not present in this set.
-	// Used by GenerateGetterBody to emit only the subgraph reachable from a specific output value.
+	// Used to emit only the subgraph reachable from a selected set of output values.
 	TSet<MIR::FValue const*> const* ReachableFilter = nullptr;
 
 	FEntryPointCodeGen(const MIR::FModule* Module, TArray<const UMaterialAggregate*>& MaterialAggregateRequiringDeclaration)
@@ -409,17 +409,19 @@ struct FEntryPointCodeGen
 	, Printer{ MaterialAggregateRequiringDeclaration, 1 }
 	{}
 
-	// Generates the full HLSL of the specified entry point.
-	FResult GenerateEntryPoint(int32 ModuleEntryPointIndex, bool bPreviousFrame = false)
+	// Generates the HLSL reachable through ReachableValues, or the full entry point when null.
+	FResult GenerateEntryPoint(int32 ModuleEntryPointIndex, bool bPreviousFrame = false, TSet<MIR::FValue const*> const* ReachableValues = nullptr)
 	{
 		const MIR::FModule::FEntryPoint& EntryPoint = Module->GetEntryPoint(ModuleEntryPointIndex);
 
 		CurrentEntryPointIndex = ModuleEntryPointIndex;
 		CurrentStage = EntryPoint.Stage;
 		bCompilingPreviousFrame = bPreviousFrame;
+		ReachableFilter = ReachableValues;
 		InstrToLocalIndex.Empty(InstrToLocalIndex.Num());
 
 		LowerBlock(EntryPoint.RootBlock);
+		ReachableFilter = nullptr;
 
 		return { MoveTemp(OutputNormalAttributeCode), MoveTemp(Printer.Buffer) };
 	}
@@ -428,28 +430,13 @@ struct FEntryPointCodeGen
 	// Emits locals for the subgraph rooted at Arg, then a return statement. 
 	// Must be called on a fresh FEntryPointCodeGen instance.
 	// After the call, Printer.Buffer holds the body content ready to embed in a function.
-	void GenerateGetterBody(MIR::FValue const* Arg, MIR::EStage Stage)
+	void GenerateGetterBody(MIR::FValue const* Arg, MIR::EStage Stage, bool bPreviousFrame = false)
 	{
 		// Backward DFS from Arg to collect all values it transitively depends on.
 		TSet<MIR::FValue const*> Reachable;
 		TArray<MIR::FValue const*> WorkList;
 		WorkList.Add(Arg);
-		while (WorkList.Num() > 0)
-		{
-			MIR::FValue const* Value = WorkList.Pop();
-			if (Reachable.Contains(Value))
-			{
-				continue; 
-			}
-			Reachable.Add(Value);
-			for (MIR::FValue const* Use : Value->GetUsesInStage(Stage))
-			{
-				if (Use) 
-				{
-					WorkList.Add(Use); 
-				}
-			}
-		}
+		CollectReachableValues(WorkList, Stage, Reachable);
 
 		// Configure this instance to emit only the reachable subgraph.
 		// Note: CurrentEntryPointIndex is used as an EStage here. This relies on the convention
@@ -458,6 +445,7 @@ struct FEntryPointCodeGen
 		ReachableFilter = &Reachable;
 		CurrentEntryPointIndex = Stage;
 		CurrentStage = Stage;
+		bCompilingPreviousFrame = bPreviousFrame;
 		InstrToLocalIndex.Empty();
 
 		// Emit local variable declarations for the subgraph.
@@ -2748,6 +2736,40 @@ struct FEntryPointCodeGen
 
 	/* helpers */
 
+	// Drains WorkList while collecting its transitive dependencies.
+	static void CollectReachableValues(TArray<MIR::FValue const*>& WorkList, MIR::EStage Stage, TSet<MIR::FValue const*>& OutReachable)
+	{
+		while (WorkList.Num() > 0)
+		{
+			MIR::FValue const* Value = WorkList.Pop();
+			if (OutReachable.Contains(Value))
+			{
+				continue;
+			}
+			OutReachable.Add(Value);
+			for (MIR::FValue const* Use : Value->GetUsesInStage(Stage))
+			{
+				if (Use)
+				{
+					WorkList.Add(Use);
+				}
+			}
+		}
+	}
+
+	// Matches legacy by keeping WPO out of the shared vertex attribute evaluation.
+	static FString GenerateWorldPositionOffsetGetterBody(const MIR::FModule* Module, TArray<const UMaterialAggregate*>& MaterialAggregatesRequiringDeclaration, MIR::FValue const* WorldPositionOffset, bool bPreviousFrame)
+	{
+		if (!WorldPositionOffset)
+		{
+			return FString(TEXT("return float3(0, 0, 0)"));
+		}
+
+		FEntryPointCodeGen CodeGen { Module, MaterialAggregatesRequiringDeclaration };
+		CodeGen.GenerateGetterBody(WorldPositionOffset, MIR::Stage_Vertex, bPreviousFrame);
+		return MoveTemp(CodeGen.Printer.Buffer);
+	}
+
 	bool InstructionShouldBeInlined(const MIR::FInstruction* Instr) const
 	{
 		if (Instr->Type.IsPrimitive() && Instr->IsConstant())
@@ -2810,12 +2832,41 @@ static void GenerateStageEntryPoints(const MIR::FModule* Module, TMap<FString, F
 	FEntryPointCodeGen CodeGen { Module, MaterialAggregatesRequiringDeclaration };
 	FEntryPointCodeGen::FResult Result;
 
+	// World position offset gets its own function body rather than riding along in the vertex attribute blob, so that
+	// it is only instantiated where GetMaterialWorldPositionOffset is actually called.
+	MIR::FSetMaterialOutput const* WorldPositionOffsetOutput = nullptr;
+	TArray<MIR::FValue const*> NonWorldPositionOffsetOutputs;
+	for (MIR::FInstruction const* Output : Module->GetEntryPoint(MIR::Stage_Vertex).Outputs)
+	{
+		MIR::FSetMaterialOutput const* SetMaterialOutput = MIR::As<MIR::FSetMaterialOutput>(Output);
+		if (SetMaterialOutput && SetMaterialOutput->Property == MP_WorldPositionOffset)
+		{
+			WorldPositionOffsetOutput = SetMaterialOutput;
+		}
+		else
+		{
+			NonWorldPositionOffsetOutputs.Add(Output);
+		}
+	}
+
+	MIR::FValue const* WorldPositionOffset = WorldPositionOffsetOutput ? WorldPositionOffsetOutput->Arg : nullptr;
+	OutParameters.Add(TEXT("get_material_world_position_offset_raw"), FEntryPointCodeGen::GenerateWorldPositionOffsetGetterBody(Module, MaterialAggregatesRequiringDeclaration, WorldPositionOffset, false));
+	OutParameters.Add(TEXT("get_material_previous_world_position_offset_raw"), FEntryPointCodeGen::GenerateWorldPositionOffsetGetterBody(Module, MaterialAggregatesRequiringDeclaration, WorldPositionOffset, true));
+
+	TSet<MIR::FValue const*> ReachableVertexValues;
+	TSet<MIR::FValue const*> const* ReachableVertexFilter = nullptr;
+	if (WorldPositionOffsetOutput)
+	{
+		FEntryPointCodeGen::CollectReachableValues(NonWorldPositionOffsetOutputs, MIR::Stage_Vertex, ReachableVertexValues);
+		ReachableVertexFilter = &ReachableVertexValues;
+	}
+
 	// Generate current frame vertex stage HLSL
-	Result = CodeGen.GenerateEntryPoint(MIR::Stage_Vertex, false);
+	Result = CodeGen.GenerateEntryPoint(MIR::Stage_Vertex, false, ReachableVertexFilter);
 	OutParameters.Add(TEXT("evaluate_vertex_material_attributes"), MoveTemp(Result.NonNormalHLSL));
 
 	// Generate previous frame vertex stage HLSL
-	Result = CodeGen.GenerateEntryPoint(MIR::Stage_Vertex, true);
+	Result = CodeGen.GenerateEntryPoint(MIR::Stage_Vertex, true, ReachableVertexFilter);
 	OutParameters.Add(TEXT("evaluate_vertex_material_attributes_prev"), MoveTemp(Result.NonNormalHLSL));
 
 	// Generate pixel stage HLSL
