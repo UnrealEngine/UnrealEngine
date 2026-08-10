@@ -2263,8 +2263,12 @@ void FDeferredShadingSceneRenderer::BeginUpdateLumenSceneTasks(FRDGBuilder& Grap
 		.Read(Scene->PrimitiveData.InstanceData)
 		.Read(Scene->PrimitiveData.Transforms)
 		.Read(Scene->PrimitiveData.PrimitiveBounds)
-		.Read(Scene->GetExtension<Nanite::FMaterialsSceneExtension>().GetPrimitiveBins())
 		.Write(Scene->GetExtension<FLumenSceneExtension>().PrimitiveGroupIndices);
+
+	if (const Nanite::FMaterialsSceneExtension* NaniteMaterialSceneExtension = Scene->GetExtensionPtr<Nanite::FMaterialsSceneExtension>())
+	{
+		Parameters.Read(NaniteMaterialSceneExtension->GetPrimitiveBins());
+	}
 
 	FrameTemporaries.UpdateSceneTask = SceneData::AddSetupTask(GraphBuilder, Parameters,
 		{ .Prerequisites = { Scene->GetCacheMeshDrawCommandsTask(), Scene->GetCacheNaniteMaterialBinsTask() }, .Priority = UE::Tasks::ETaskPriority::High },
