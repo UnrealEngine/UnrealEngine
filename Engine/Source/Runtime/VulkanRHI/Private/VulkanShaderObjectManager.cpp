@@ -4,6 +4,7 @@
 #include "VulkanShaderObjectManager.h"
 #include "VulkanResources.h"
 #include "VulkanDevice.h"
+#include "VulkanPipeline.h"
 #include "VulkanBindlessDescriptorManager.h"
 
 
@@ -79,6 +80,53 @@ void FVulkanShaderObjectManager::CreateShaderObject(FVulkanShader& VulkanShader)
 	{
 		InternalCreateShaderObject(VulkanShader);
 	}
+}
+
+void FVulkanShaderObjectManager::CreateSpecializedShaderObjects(VkShaderCreateInfoEXT& ShaderCreateInfo, FVulkanShader& Shader)
+{
+	const FSpecializationConstantData& SpecializationConstantData = Shader.GetCodeHeader().SpecializationConstantData;
+	checkf(SpecializationConstantData.Values.Num() <= GMaxNumSpecializationConstants, TEXT("Too many specialization constants, need to increase GMaxNumSpecializationConstants."));
+
+	// Create a pipeline for every possible combination of values
+	TArray<int32> SpecValues;
+	SpecValues.SetNumZeroed(SpecializationConstantData.Values.Num());
+	const TFunction<void(int32)> ProcessDimension = [&](const int32 DimensionIndex)
+	{
+		for (int32 SpecIndex = 0; SpecIndex < SpecializationConstantData.Values[DimensionIndex].Num(); ++SpecIndex)
+		{
+			SpecValues[DimensionIndex] = SpecializationConstantData.Values[DimensionIndex][SpecIndex];
+
+			if (DimensionIndex < SpecializationConstantData.Values.Num() - 1)
+			{
+				ProcessDimension(DimensionIndex + 1);
+			}
+			else
+			{
+				const VkSpecializationInfo SpecializationInfo = {
+					.mapEntryCount = (uint32)SpecValues.Num(),
+					.pMapEntries = GSpecializationMapEntries.GetData(),
+					.dataSize = SpecValues.NumBytes(),
+					.pData = SpecValues.GetData()
+				};
+				ShaderCreateInfo.pSpecializationInfo = &SpecializationInfo;
+
+				VkShaderEXT SpecializedShaderObject = VK_NULL_HANDLE;
+				VERIFYVULKANRESULT(VulkanRHI::vkCreateShadersEXT(Device.GetHandle(), 1, &ShaderCreateInfo, VULKAN_CPU_ALLOCATOR, &SpecializedShaderObject));
+
+				const uint32 SpecConstHash = GetArrayHash(SpecValues.GetData(), SpecValues.Num());
+				checkfSlow(!Shader.SpecializedShaderObjects.Contains(SpecConstHash), TEXT("Specialization constant hash collision!"));
+				Shader.SpecializedShaderObjects.Add(SpecConstHash, SpecializedShaderObject);
+
+				if (!Shader.GetCodeHeader().DebugName.IsEmpty())
+				{
+					VULKAN_SET_DEBUG_NAME(Device, VK_OBJECT_TYPE_SHADER_EXT, SpecializedShaderObject, TEXT("%s[%u]"), *Shader.GetCodeHeader().DebugName, SpecConstHash);
+				}
+			}
+		}
+	};
+	ProcessDimension(0);
+
+	ShaderCreateInfo.pSpecializationInfo = nullptr;
 }
 
 void FVulkanShaderObjectManager::InternalCreateShaderObject(FVulkanShader& VulkanShader)
@@ -167,12 +215,18 @@ void FVulkanShaderObjectManager::InternalCreateShaderObject(FVulkanShader& Vulka
 		}
 	}
 
-	check(VulkanShader.ShaderObject == VK_NULL_HANDLE);
-	VERIFYVULKANRESULT(VulkanRHI::vkCreateShadersEXT(Device.GetHandle(), 1, &ShaderCreateInfo, VULKAN_CPU_ALLOCATOR, &VulkanShader.ShaderObject));
-
-	if (!VulkanShader.GetCodeHeader().DebugName.IsEmpty())
+	check((VulkanShader.ShaderObject == VK_NULL_HANDLE) && VulkanShader.SpecializedShaderObjects.IsEmpty());
+	if (VulkanShader.GetCodeHeader().SpecializationConstantData.Values.IsEmpty())
 	{
-		VULKAN_SET_DEBUG_NAME(Device, VK_OBJECT_TYPE_SHADER_EXT, VulkanShader.ShaderObject, TEXT("%s"), *VulkanShader.GetCodeHeader().DebugName);
+		VERIFYVULKANRESULT(VulkanRHI::vkCreateShadersEXT(Device.GetHandle(), 1, &ShaderCreateInfo, VULKAN_CPU_ALLOCATOR, &VulkanShader.ShaderObject));
+		if (!VulkanShader.GetCodeHeader().DebugName.IsEmpty())
+		{
+			VULKAN_SET_DEBUG_NAME(Device, VK_OBJECT_TYPE_SHADER_EXT, VulkanShader.ShaderObject, TEXT("%s"), *VulkanShader.GetCodeHeader().DebugName);
+		}
+	}
+	else
+	{
+		CreateSpecializedShaderObjects(ShaderCreateInfo, VulkanShader);
 	}
 
 	{

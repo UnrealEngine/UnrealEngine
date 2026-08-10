@@ -23,6 +23,7 @@ public:
 private:
 	VkShaderStageFlags GetPossibleNextStages(VkShaderStageFlagBits Stage);
 	void InternalCreateShaderObject(FVulkanShader& VulkanShader);
+	void CreateSpecializedShaderObjects(VkShaderCreateInfoEXT& InCreateInfo, FVulkanShader& Shader);
 
 	FVulkanDevice& Device;
 

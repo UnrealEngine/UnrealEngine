@@ -469,21 +469,21 @@ void FVulkanCommandBuffer::BindPipeline(VkPipelineBindPoint BindPoint, VkPipelin
 	}
 }
 
-void FVulkanCommandBuffer::BindGraphicsShaderObjects(TArrayView<TRefCountPtr<FVulkanShader>> VulkanShaders)
+void FVulkanCommandBuffer::BindGraphicsShaderObjects(TArrayView<TRefCountPtr<FVulkanShader>> VulkanShaders, TArrayView<uint32> SpecializationHashes)
 {
 	check(VulkanShaders.Num() == ShaderStage::NumGraphicsStages);
 	VkShaderStageFlagBits ShaderStages[ShaderStage::NumGraphicsStages];
 	VkShaderEXT ShaderObjectHandles[ShaderStage::NumGraphicsStages] = { VK_NULL_HANDLE };
 
 	uint32 ChangeCount = 0;
-	auto AddStage = [this, &ChangeCount, &ShaderStages, &ShaderObjectHandles, &VulkanShaders](ShaderStage::EStage Stage, VkShaderStageFlagBits StageFlag)
+	auto AddStage = [this, &ChangeCount, &ShaderStages, &ShaderObjectHandles, &VulkanShaders, &SpecializationHashes](ShaderStage::EStage Stage, VkShaderStageFlagBits StageFlag)
 	{
 
 		FVulkanShader* VulkanShader = VulkanShaders[Stage];
 		if (VulkanShader)
 		{
 			VulkanShader->WaitForAsyncCompile();
-			ShaderObjectHandles[ChangeCount] = VulkanShader->GetShaderObject();
+			ShaderObjectHandles[ChangeCount] = VulkanShader->GetShaderObject(SpecializationHashes[Stage]);
 		}
 		else
 		{
@@ -522,13 +522,13 @@ void FVulkanCommandBuffer::BindGraphicsShaderObjects(TArrayView<TRefCountPtr<FVu
 	}
 }
 
-void FVulkanCommandBuffer::BindComputeShaderObject(FVulkanShader* VulkanShader)
+void FVulkanCommandBuffer::BindComputeShaderObject(FVulkanShader* VulkanShader, uint32 SpecializationHash)
 {
 	check(VulkanShader);
 	VulkanShader->WaitForAsyncCompile();
 
 	static const VkShaderStageFlagBits ShaderStage = VK_SHADER_STAGE_COMPUTE_BIT;
-	const VkShaderEXT ShaderObjectHandle = VulkanShader->GetShaderObject();
+	const VkShaderEXT ShaderObjectHandle = VulkanShader->GetShaderObject(SpecializationHash);
 	check(ShaderObjectHandle);
 
 	if (CurrentComputeShaderObject != ShaderObjectHandle)

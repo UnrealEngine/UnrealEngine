@@ -3238,7 +3238,22 @@ void FVulkanGraphicsPipelineState::Bind(FVulkanCommandBuffer& CommandBuffer)
 {
 	if (Device->SupportsShaderObjects())
 	{
-		CommandBuffer.BindGraphicsShaderObjects(VulkanShaders);
+		uint32 SpecializationHashes[ShaderStage::NumGraphicsStages];
+		for (int32 ShaderStage=0; ShaderStage < ShaderStage::NumGraphicsStages; ++ShaderStage)
+		{
+			const uint32 NumSpecConsts = SpecializationConstants[ShaderStage].Num();
+			checkf(NumSpecConsts < GMaxNumSpecializationConstants, TEXT("Exceeded maximum number of specialization constants!  Raise GMaxNumSpecializationConstants."));
+			if (NumSpecConsts == 0)
+			{
+				SpecializationHashes[ShaderStage] = FVulkanShader::GUnspecializedHash;
+			}
+			else
+			{
+				SpecializationHashes[ShaderStage] = GetArrayHash(SpecializationConstants[ShaderStage].GetData(), SpecializationConstants[ShaderStage].Num());
+				checkfSlow(SpecializationHashes[ShaderStage] != FVulkanShader::GUnspecializedHash, TEXT("Specialization hash collision with GUnspecializedHash!"));
+			}
+		}
+		CommandBuffer.BindGraphicsShaderObjects(VulkanShaders, SpecializationHashes);
 	}
 	else
 	{
@@ -3252,7 +3267,17 @@ void FVulkanComputePipeline::Bind(FVulkanCommandBuffer& CommandBuffer)
 	{
 		check(ComputeShader.IsValid());
 		FVulkanShader* VulkanShader = ResourceCast(GetComputeShader());
-		CommandBuffer.BindComputeShaderObject(VulkanShader);
+		uint32 SpecializationHash;
+		if (SpecializationConstants.Num() == 0)
+		{
+			SpecializationHash = FVulkanShader::GUnspecializedHash;
+		}
+		else
+		{
+			SpecializationHash = GetArrayHash(SpecializationConstants.GetData(), SpecializationConstants.Num());
+			checkfSlow(SpecializationHash != FVulkanShader::GUnspecializedHash, TEXT("Specialization hash collision with GUnspecializedHash!"));
+		}
+		CommandBuffer.BindComputeShaderObject(VulkanShader, SpecializationHash);
 	}
 	else
 	{

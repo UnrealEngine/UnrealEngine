@@ -603,6 +603,14 @@ FVulkanShader::~FVulkanShader()
 		});
 		ShaderObject = VK_NULL_HANDLE;
 	}
+	for (auto& Pair : SpecializedShaderObjects)
+	{
+		Device->GetDeferredDeletionQueue().EnqueueFunc([Handle= Pair.Value](FVulkanDevice& Device)
+		{
+			VulkanRHI::vkDestroyShaderEXT(Device.GetHandle(), Handle, VULKAN_CPU_ALLOCATOR);
+		});
+	}
+	SpecializedShaderObjects.Empty();
 
 	if (PipelineLibrary)
 	{

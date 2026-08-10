@@ -169,8 +169,8 @@ public:
 	void SetUnusedGraphicsDynamicStates();
 
 	void BindPipeline(VkPipelineBindPoint BindPoint, VkPipeline PipelineHandle, bool bBindless);
-	void BindGraphicsShaderObjects(TArrayView<TRefCountPtr<FVulkanShader>> VulkanShaders);
-	void BindComputeShaderObject(FVulkanShader* VulkanShader);
+	void BindGraphicsShaderObjects(TArrayView<TRefCountPtr<FVulkanShader>> VulkanShaders, TArrayView<uint32> SpecializationHashes);
+	void BindComputeShaderObject(FVulkanShader* VulkanShader, uint32 SpecializationHash);
 
 	void SetStaticUniformBufferPushConstants(TConstArrayView<uint32> StaticUniformBuffers);
 	void SetBindingPushConstants(EShaderFrequency Frequency, uint64 GlobalsAddressOrFirstBinding, TConstArrayView<uint32> Bindings);

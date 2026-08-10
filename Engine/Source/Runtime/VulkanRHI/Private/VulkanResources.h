@@ -212,9 +212,10 @@ public:
 		}
 	}
 
-	VkShaderEXT GetShaderObject() const
+	static constexpr uint32	GUnspecializedHash = 0;
+	VkShaderEXT GetShaderObject(uint32 SpecializationHash) const
 	{
-		return ShaderObject;
+		return (SpecializationHash == GUnspecializedHash) ? ShaderObject : SpecializedShaderObjects[SpecializationHash];
 	}
 
 protected:
@@ -233,6 +234,8 @@ protected:
 	VkPipeline						PipelineLibrary = VK_NULL_HANDLE;
 	TMap<uint32, VkPipeline>		SpecializedPipelineLibraries;
 	VkShaderEXT						ShaderObject = VK_NULL_HANDLE;
+	TMap<uint32, VkShaderEXT>		SpecializedShaderObjects;
+
 	FGraphEventRef					AsyncCompileTask;
 
 protected:
