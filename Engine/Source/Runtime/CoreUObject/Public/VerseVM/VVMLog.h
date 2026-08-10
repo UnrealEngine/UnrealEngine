@@ -10,12 +10,12 @@ COREUOBJECT_API DECLARE_LOG_CATEGORY_EXTERN(LogVerseGC, Log, All);
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 
-#define V_DIE(Format, ...)                                      \
-	do                                                          \
-	{                                                           \
+#define V_DIE(Format, ...)                                 \
+	do                                                     \
+	{                                                      \
 		UE_LOGF(LogVerseVM, Fatal, Format, ##__VA_ARGS__); \
-		VERSE_UNREACHABLE();                                    \
-	}                                                           \
+		VERSE_UNREACHABLE();                               \
+	}                                                      \
 	while (false)
 
 #define V_DIE_IF_MSG(Condition, Format, ...) UE_CLOGF(Condition, LogVerseVM, Fatal, Format, ##__VA_ARGS__)
