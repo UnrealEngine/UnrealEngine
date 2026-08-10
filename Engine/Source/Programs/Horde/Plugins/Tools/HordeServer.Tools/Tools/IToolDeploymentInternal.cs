@@ -1,0 +1,31 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+using EpicGames.Core;
+using EpicGames.Horde.Storage;
+using EpicGames.Horde.Tools;
+
+namespace HordeServer.Tools
+{
+	/// <summary>
+	/// Describes a precomputed tar.zst archive for a tool deployment, stored as a flat blob so that it can be
+	/// served to plain HTTP clients verbatim.
+	/// </summary>
+	/// <param name="Locator">Locator for the blob</param>
+	/// <param name="Length">Length of the blob in bytes</param>
+	/// <param name="Hash">Hash of the blob data</param>
+	public readonly record struct PrecomputedToolBlob(BlobLocator Locator, long Length, IoHash Hash);
+
+	/// <summary>
+	/// Server-side extension of <see cref="IToolDeployment"/>. The precomputed blob is an implementation
+	/// detail of how the download endpoints serve a deployment, so it is deliberately not part of the public
+	/// interface; clients only ever observe it as a faster download.
+	/// </summary>
+	interface IToolDeploymentInternal : IToolDeployment
+	{
+		/// <summary>
+		/// Precomputed blob for this deployment. Null on deployments created before precomputed blobs
+		/// were introduced, on bundled tools, and on any deployment whose blob could not be created.
+		/// </summary>
+		PrecomputedToolBlob? PrecomputedBlob { get; }
+	}
+}

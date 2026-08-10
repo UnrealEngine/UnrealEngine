@@ -2,6 +2,8 @@
 
 using System;
 using System.Collections.Generic;
+using System.ComponentModel;
+using System.Globalization;
 using EpicGames.Horde.Storage;
 
 namespace EpicGames.Horde.Tools
@@ -135,5 +137,71 @@ namespace EpicGames.Horde.Tools
 		/// Download the deployment data as a zip file
 		/// </summary>
 		Zip,
+	}
+
+	/// <summary>
+	/// Archive format for a tool download
+	/// </summary>
+	[TypeConverter(typeof(ToolDownloadFormatTypeConverter))]
+	public enum ToolDownloadFormat
+	{
+		/// <summary>
+		/// Zip archive. Assembled from storage on demand for every request.
+		/// </summary>
+		Zip = 0,
+
+		/// <summary>
+		/// Zstd-compressed tar archive. Assembled once when the deployment is created, so it can be served
+		/// directly from the storage backend. Extracts with a standard 'tar --zstd -xf' and can be streamed
+		/// straight into an extractor while it downloads.
+		/// </summary>
+		TarZstd,
+	}
+
+	/// <summary>
+	/// Allows <see cref="ToolDownloadFormat"/> to be given using conventional file extension spellings, such
+	/// as 'tar.zst', in addition to the enum member names. Query string model binding resolves converters
+	/// through <see cref="TypeDescriptor"/>, so attaching this to the enum is enough for both to be accepted.
+	/// </summary>
+	public sealed class ToolDownloadFormatTypeConverter : TypeConverter
+	{
+		/// <inheritdoc/>
+		public override bool CanConvertFrom(ITypeDescriptorContext? context, Type sourceType)
+			=> sourceType == typeof(string) || base.CanConvertFrom(context, sourceType);
+
+		/// <inheritdoc/>
+		public override object? ConvertFrom(ITypeDescriptorContext? context, CultureInfo? culture, object value)
+		{
+			if (value is string text)
+			{
+				switch (text.Trim().ToUpperInvariant())
+				{
+					case "ZIP":
+						return ToolDownloadFormat.Zip;
+					case "TAR.ZST":
+					case "TARZST":
+					case "TAR.ZSTD":
+					case "TARZSTD":
+						return ToolDownloadFormat.TarZstd;
+					default:
+						throw new FormatException($"'{text}' is not a valid tool download format. Valid values are 'zip' and 'tar.zst'.");
+				}
+			}
+			return base.ConvertFrom(context, culture, value);
+		}
+
+		/// <inheritdoc/>
+		public override bool CanConvertTo(ITypeDescriptorContext? context, Type? destinationType)
+			=> destinationType == typeof(string) || base.CanConvertTo(context, destinationType);
+
+		/// <inheritdoc/>
+		public override object? ConvertTo(ITypeDescriptorContext? context, CultureInfo? culture, object? value, Type destinationType)
+		{
+			if (destinationType == typeof(string) && value is ToolDownloadFormat format)
+			{
+				return (format == ToolDownloadFormat.TarZstd) ? "tar.zst" : "zip";
+			}
+			return base.ConvertTo(context, culture, value, destinationType);
+		}
 	}
 };

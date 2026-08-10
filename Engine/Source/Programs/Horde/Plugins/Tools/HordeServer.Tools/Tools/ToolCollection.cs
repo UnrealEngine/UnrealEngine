@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System.Buffers.Binary;
+using System.Diagnostics;
 using System.Security.Claims;
 using System.Text;
 using EpicGames.Core;
@@ -19,6 +20,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using MongoDB.Bson.Serialization.Attributes;
 using MongoDB.Driver;
+using OpenTelemetry.Trace;
 
 namespace HordeServer.Tools
 {
@@ -66,6 +68,17 @@ namespace HordeServer.Tools
 
 			[BsonElement("ref")]
 			public RefName RefName { get; set; }
+
+			// Precomputed tar.zst archive for this deployment. Absent on deployments created before precomputed
+			// archives were introduced, and on any deployment whose archive could not be created.
+			[BsonElement("tzl")]
+			public BlobLocator? ArchiveLocator { get; set; }
+
+			[BsonElement("tzs")]
+			public long? ArchiveLength { get; set; }
+
+			[BsonElement("tzh")]
+			public IoHash? ArchiveHash { get; set; }
 
 			[BsonConstructor]
 			public ToolDeploymentDocument(ToolDeploymentId id)
@@ -138,7 +151,7 @@ namespace HordeServer.Tools
 				=> _collection.GetStorageNamespace(_config);
 		}
 
-		class ToolDeployment : IToolDeployment
+		class ToolDeployment : IToolDeploymentInternal
 		{
 			readonly Tool _tool;
 			readonly ToolCollection _collection;
@@ -155,6 +168,11 @@ namespace HordeServer.Tools
 
 			public IBlobRef<DirectoryNode> Content
 				=> _collection.Open(_tool.Config, _document);
+
+			public PrecomputedToolBlob? PrecomputedBlob
+				=> (_document.ArchiveLocator != null && _document.ArchiveLength != null && _document.ArchiveHash != null)
+					? new PrecomputedToolBlob(_document.ArchiveLocator.Value, _document.ArchiveLength.Value, _document.ArchiveHash.Value)
+					: null;
 
 			public ToolDeployment(Tool tool, ToolCollection collection, ToolDeploymentDocument document, DateTime utcNow)
 			{
@@ -204,12 +222,13 @@ namespace HordeServer.Tools
 		private readonly MemoryMappedFileCache _memoryMappedFileCache;
 		private readonly IOptionsMonitor<ToolsConfig> _toolsConfig;
 		private readonly IOptions<ToolsServerConfig> _toolsServerConfig;
+		private readonly Tracer _tracer;
 		private readonly ILogger _logger;
 
 		/// <summary>
 		/// Constructor
 		/// </summary>
-		public ToolCollection(IMongoService mongoService, IServerInfo serverInfo, StorageService storageService, BundleCache bundleCache, MemoryMappedFileCache memoryMappedFileCache, FileObjectStoreFactory fileObjectStoreFactory, IClock clock, IOptionsMonitor<ToolsConfig> toolsConfig, IOptions<ToolsServerConfig> toolsServerConfig, ILogger<ToolCollection> logger)
+		public ToolCollection(IMongoService mongoService, IServerInfo serverInfo, StorageService storageService, BundleCache bundleCache, MemoryMappedFileCache memoryMappedFileCache, FileObjectStoreFactory fileObjectStoreFactory, IClock clock, IOptionsMonitor<ToolsConfig> toolsConfig, IOptions<ToolsServerConfig> toolsServerConfig, Tracer tracer, ILogger<ToolCollection> logger)
 		{
 			_serverInfo = serverInfo;
 			_tools = mongoService.GetCollection<ToolDocument>("Tools");
@@ -220,6 +239,7 @@ namespace HordeServer.Tools
 			_toolsServerConfig = toolsServerConfig;
 			_bundleCache = bundleCache;
 			_memoryMappedFileCache = memoryMappedFileCache;
+			_tracer = tracer;
 			_logger = logger;
 		}
 
@@ -339,6 +359,10 @@ namespace HordeServer.Tools
 			IHashedBlobRef<DirectoryNode> nodeRef;
 			await using (IBlobWriter writer = client.CreateBlobWriter($"{tool.Id}/{deploymentId}", cancellationToken: cancellationToken))
 			{
+				using TelemetrySpan span = _tracer.StartActiveSpan($"{nameof(ToolCollection)}.CopyFromZipStream");
+				span.SetAttribute("horde.tool.id", tool.Id.ToString());
+				span.SetAttribute("horde.tool.deployment_id", deploymentId.ToString());
+
 				DirectoryNode directoryNode = new DirectoryNode();
 				await directoryNode.CopyFromZipStreamAsync(stream, writer, new ChunkingOptions(), cancellationToken: cancellationToken);
 				nodeRef = await writer.WriteBlobAsync(directoryNode, cancellationToken: cancellationToken);
@@ -362,12 +386,33 @@ namespace HordeServer.Tools
 				throw new InvalidOperationException("Cannot update the state of bundled tools.");
 			}
 
-			// Write a ref for the deployment so the blobs aren't GC'd
+			// Precompute the archive once, so that downloads can be served straight from the storage backend.
+			// This runs before anything is anchored deliberately: it is by far the slowest step here, and if it
+			// is cancelled part way through then everything written so far is still unreferenced and so remains
+			// collectable. Anchoring first would leave a ref behind that no deployment document points at, which
+			// nothing would ever clean up.
+			PrecomputedToolBlob? archive = await TryCreateArchiveAsync(tool.Id, toolConfig, deploymentId, content, cancellationToken);
+
+			// Write a ref for the deployment content so its blobs aren't GC'd.
 			RefName refName = new RefName($"{tool.Id}/{deploymentId}");
 			await storageNamespace.AddRefAsync(refName, content, cancellationToken: cancellationToken);
 
+			// Only advertise an archive after it has been anchored successfully. Publishing the archive is an
+			// optimization, so a metadata failure must not prevent the deployment itself from being created.
+			if (archive != null && !await TryAnchorArchiveAsync(toolConfig, tool.Id, deploymentId, archive.Value, cancellationToken))
+			{
+				archive = null;
+			}
+
 			// Create the new deployment object
 			ToolDeploymentDocument deployment = new ToolDeploymentDocument(deploymentId, options, toolConfig.NamespaceId, refName);
+
+			if (archive != null)
+			{
+				deployment.ArchiveLocator = archive.Value.Locator;
+				deployment.ArchiveLength = archive.Value.Length;
+				deployment.ArchiveHash = archive.Value.Hash;
+			}
 
 			// Start the deployment
 			DateTime utcNow = _clock.UtcNow;
@@ -394,6 +439,124 @@ namespace HordeServer.Tools
 			}
 		}
 
+		/// <summary>
+		/// Gets the locator for a deployment's precomputed archive
+		/// </summary>
+		static BlobLocator GetArchiveLocator(ToolId toolId, ToolDeploymentId deploymentId)
+			=> new BlobLocator($"{toolId}/{deploymentId}/tar.zst");
+
+		/// <summary>
+		/// Gets the name of the ref which keeps a deployment's precomputed archive alive
+		/// </summary>
+		static RefName GetArchiveRefName(ToolId toolId, ToolDeploymentId deploymentId)
+			=> new RefName($"{toolId}/{deploymentId}/tar.zst");
+
+		/// <summary>
+		/// Precomputes a compressed tar archive for a deployment and writes it to storage as a flat blob, so that
+		/// downloads can be served directly from the storage backend instead of being rebuilt for every request.
+		/// </summary>
+		/// <remarks>
+		/// Failures here are deliberately not fatal, and return null. Downloads fall back to assembling the
+		/// archive on demand, so a deployment with no archive is slower to serve but perfectly correct.
+		/// </remarks>
+		async Task<PrecomputedToolBlob?> TryCreateArchiveAsync(ToolId toolId, ToolConfig toolConfig, ToolDeploymentId deploymentId, IHashedBlobRef content, CancellationToken cancellationToken)
+		{
+			ToolsServerConfig serverConfig = _toolsServerConfig.Value;
+			if (!serverConfig.EnablePrecomputedToolBlobs)
+			{
+				return null;
+			}
+
+			BlobLocator locator = GetArchiveLocator(toolId, deploymentId);
+
+			try
+			{
+				using TelemetrySpan span = _tracer.StartActiveSpan($"{nameof(ToolCollection)}.{nameof(TryCreateArchiveAsync)}");
+				span.SetAttribute("horde.tool.id", toolId.ToString());
+				span.SetAttribute("horde.tool.deployment_id", deploymentId.ToString());
+
+				Stopwatch timer = Stopwatch.StartNew();
+
+				IoHash hash;
+				long length;
+
+				IStorageBackend storageBackend = CreateStorageBackend(toolConfig);
+
+				// Spool the archive to a temporary file rather than piping it straight into the backend. Backends
+				// are allowed to require the length of a blob up front - the S3 backend reads Stream.Length to
+				// choose between a single put and a multi-part upload - and the compressed length is only known
+				// once the whole archive has been produced.
+				string tempFileName = Path.GetTempFileName();
+				try
+				{
+					await using (FileStream tempStream = new FileStream(tempFileName, FileMode.Create, FileAccess.ReadWrite, FileShare.None, 64 * 1024, FileOptions.Asynchronous))
+					{
+						await using (Stream archiveStream = content.ForType<DirectoryNode>().AsTarZstdStream(workers: serverConfig.PrecomputedToolBlobWorkers, logger: _logger))
+						{
+							// Hash and measure the archive as it is written, rather than reading it back afterwards
+							await using IoHashStream hashStream = new IoHashStream(archiveStream, leaveOpen: true);
+							await hashStream.CopyToAsync(tempStream, cancellationToken);
+
+							hash = hashStream.Hash;
+							length = hashStream.BytesRead;
+						}
+
+						tempStream.Seek(0, SeekOrigin.Begin);
+						await storageBackend.WriteBlobAsync(locator, tempStream, Array.Empty<BlobLocator>(), cancellationToken);
+					}
+				}
+				finally
+				{
+					File.Delete(tempFileName);
+				}
+
+				span.SetAttribute("horde.tool.archive_length", length);
+
+				_logger.LogInformation("Created archive for tool {ToolId} deployment {DeploymentId}: {Length} bytes in {ElapsedMs}ms", toolId, deploymentId, length, (long)timer.Elapsed.TotalMilliseconds);
+				return new PrecomputedToolBlob(locator, length, hash);
+			}
+			catch (Exception ex) when (ex is not OperationCanceledException)
+			{
+				_logger.LogWarning(ex, "Unable to create archive for tool {ToolId} deployment {DeploymentId}; downloads will be assembled on demand", toolId, deploymentId);
+				return null;
+			}
+		}
+
+		/// <summary>
+		/// Attempts to anchor a previously written archive blob with a ref, so that it is not garbage collected.
+		/// </summary>
+		/// <remarks>
+		/// This goes through the storage backend rather than <see cref="IStorageNamespace"/>, because the latter
+		/// only understands locators addressing an export inside a bundle, and the archive is deliberately stored
+		/// as a flat blob so that it can be served to plain HTTP clients verbatim.
+		/// </remarks>
+		/// <returns>True if the ref was persisted successfully</returns>
+		async Task<bool> TryAnchorArchiveAsync(ToolConfig toolConfig, ToolId toolId, ToolDeploymentId deploymentId, PrecomputedToolBlob archive, CancellationToken cancellationToken)
+		{
+			try
+			{
+				RefName refName = GetArchiveRefName(toolId, deploymentId);
+				AddRefRequest addRef = new AddRefRequest { RefName = refName, Hash = archive.Hash, Target = archive.Locator };
+				IStorageBackend storageBackend = CreateStorageBackend(toolConfig);
+				await storageBackend.UpdateMetadataAsync(new UpdateMetadataRequest { AddRefs = [addRef] }, cancellationToken);
+
+				// Some storage backends log and suppress individual metadata-write failures. Read the ref back so that
+				// the deployment document never advertises a blob which was not actually anchored.
+				HashedBlobRefValue? target = await storageBackend.TryReadRefAsync(refName, cancellationToken: cancellationToken);
+				if (target == null || target.Locator != archive.Locator || target.Hash != archive.Hash)
+				{
+					_logger.LogWarning("Storage backend did not persist archive ref for tool {ToolId} deployment {DeploymentId}; downloads will be assembled on demand", toolId, deploymentId);
+					return false;
+				}
+				return true;
+			}
+			catch (Exception ex) when (ex is not OperationCanceledException)
+			{
+				_logger.LogWarning(ex, "Unable to anchor archive for tool {ToolId} deployment {DeploymentId}; downloads will be assembled on demand", toolId, deploymentId);
+				return false;
+			}
+		}
+
 		async ValueTask<ToolDocument?> TryAddDeploymentAsync(ToolDocument tool, ToolDeploymentDocument deployment, int maxDeploymentCount, CancellationToken cancellationToken)
 		{
 			maxDeploymentCount = Math.Max(1, maxDeploymentCount);
@@ -403,15 +566,14 @@ namespace HordeServer.Tools
 			// If there are already a maximum number of deployments, remove the oldest one
 			while (newTool.Deployments.Count >= maxDeploymentCount)
 			{
+				ToolDeploymentDocument removeDeployment = newTool.Deployments[0];
 				newTool = await UpdateAsync(newTool, Builders<ToolDocument>.Update.PopFirst(x => x.Deployments), cancellationToken);
 				if (newTool == null)
 				{
 					return null;
 				}
 
-				ToolDeploymentDocument removeDeployment = tool.Deployments[0];
-				IStorageNamespace client = _storageService.GetNamespace(removeDeployment.NamespaceId);
-				await client.RemoveRefAsync(removeDeployment.RefName, cancellationToken);
+				await RemoveDeploymentRefsAsync(tool.Id, removeDeployment, cancellationToken);
 			}
 
 			// Add the new deployment
@@ -434,7 +596,12 @@ namespace HordeServer.Tools
 
 				case ToolDeploymentState.Cancelled:
 					List<ToolDeploymentDocument> newDeployments = tool.Deployments.Where(x => x != deployment).ToList();
-					return await UpdateAsync(tool, Builders<ToolDocument>.Update.Set(x => x.Deployments, newDeployments), cancellationToken);
+					ToolDocument? newTool = await UpdateAsync(tool, Builders<ToolDocument>.Update.Set(x => x.Deployments, newDeployments), cancellationToken);
+					if (newTool != null)
+					{
+						await RemoveDeploymentRefsAsync(tool.Id, deployment, cancellationToken);
+					}
+					return newTool;
 
 				case ToolDeploymentState.Paused:
 					if (deployment.StartedAt == null)
@@ -458,6 +625,17 @@ namespace HordeServer.Tools
 
 				default:
 					throw new ArgumentException("Invalid action for deployment", nameof(action));
+			}
+		}
+
+		async Task RemoveDeploymentRefsAsync(ToolId toolId, ToolDeploymentDocument deployment, CancellationToken cancellationToken)
+		{
+			IStorageNamespace storageNamespace = _storageService.GetNamespace(deployment.NamespaceId);
+			await storageNamespace.RemoveRefAsync(deployment.RefName, cancellationToken);
+
+			if (deployment.ArchiveLocator != null)
+			{
+				await storageNamespace.RemoveRefAsync(GetArchiveRefName(toolId, deployment.Id), cancellationToken);
 			}
 		}
 

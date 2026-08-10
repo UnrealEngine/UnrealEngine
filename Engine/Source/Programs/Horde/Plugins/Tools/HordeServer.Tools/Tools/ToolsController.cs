@@ -11,6 +11,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.StaticFiles;
 using Microsoft.Extensions.Logging;
+using OpenTelemetry.Trace;
 
 namespace HordeServer.Tools
 {
@@ -196,16 +197,38 @@ namespace HordeServer.Tools
 	[Tags("Tools")]
 	public class PublicToolsController : HordeControllerBase
 	{
+		/// <summary>
+		/// Media type for a zstd-compressed tar archive
+		/// </summary>
+		const string TarZstdMediaType = "application/zstd";
+
+		/// <summary>
+		/// Zstd compression level used when an archive has to be assembled for a single request. Deliberately far
+		/// cheaper than the level used for a precomputed archive: that cost is paid once per deployment, whereas
+		/// this is paid again for every request, on an endpoint which may be reached without authentication.
+		/// </summary>
+		const int OnDemandCompressionLevel = 3;
+
+		/// <summary>
+		/// Base-2 log of the zstd match window used when an archive has to be assembled for a single request. Sized
+		/// to keep the working set of each concurrent download small, rather than to compress as well as possible.
+		/// </summary>
+		const int OnDemandWindowLog = 23;
+
 		readonly IToolCollection _toolCollection;
 		readonly IClock _clock;
+		readonly ToolMetrics _metrics;
+		readonly Tracer _tracer;
 
 		/// <summary>
 		/// Constructor
 		/// </summary>
-		public PublicToolsController(IToolCollection toolCollection, IClock clock)
+		public PublicToolsController(IToolCollection toolCollection, IClock clock, ToolMetrics metrics, Tracer tracer)
 		{
 			_toolCollection = toolCollection;
 			_clock = clock;
+			_metrics = metrics;
+			_tracer = tracer;
 		}
 
 		/// <summary>
@@ -240,9 +263,14 @@ namespace HordeServer.Tools
 		/// Gets information about a particular tool
 		/// </summary>
 		/// <returns>Information about the registered agent</returns>
+		/// <param name="id">The tool identifier</param>
+		/// <param name="action">Information about the returned deployment</param>
+		/// <param name="format">Archive format to download. Only applies when downloading.</param>
+		/// <param name="redirect">Whether the client is willing to be redirected to the storage backend. Only applies to formats which have a precomputed archive.</param>
+		/// <param name="cancellationToken">Cancellation token for the operation</param>
 		[HttpGet]
 		[Route("/api/v1/tools/{id}")]
-		public async Task<ActionResult> GetToolAsync(ToolId id, GetToolAction action = GetToolAction.Info, CancellationToken cancellationToken = default)
+		public async Task<ActionResult> GetToolAsync(ToolId id, GetToolAction action = GetToolAction.Info, [FromQuery] ToolDownloadFormat format = ToolDownloadFormat.Zip, [FromQuery] bool redirect = true, CancellationToken cancellationToken = default)
 		{
 			ITool? tool = await _toolCollection.GetAsync(id, cancellationToken);
 			if (tool == null)
@@ -271,7 +299,7 @@ namespace HordeServer.Tools
 					return NotFound(LogEvent.Create(LogLevel.Error, "Tool {ToolId} does not currently have any deployments", id));
 				}
 
-				return await GetDeploymentResponseAsync(tool, tool.Deployments[^1], action, cancellationToken);
+				return await GetDeploymentResponseAsync(tool, tool.Deployments[^1], action, format, redirect, cancellationToken);
 			}
 		}
 
@@ -286,11 +314,13 @@ namespace HordeServer.Tools
 		/// <param name="id">The tool identifier</param>
 		/// <param name="phase">Value indicating the client's preference for deployment to receive.</param>
 		/// <param name="action">Information about the returned deployment</param>
+		/// <param name="format">Archive format to download. Only applies when downloading.</param>
+		/// <param name="redirect">Whether the client is willing to be redirected to the storage backend. Only applies to formats which have a precomputed archive.</param>
 		/// <param name="cancellationToken">Cancellation token for the operation</param>
 		/// <returns>Information about the registered agent</returns>
 		[HttpGet]
 		[Route("/api/v1/tools/{id}/deployments")]
-		public async Task<ActionResult> FindDeploymentAsync(ToolId id, [FromQuery] double phase = 0.0, [FromQuery] GetToolAction action = GetToolAction.Info, CancellationToken cancellationToken = default)
+		public async Task<ActionResult> FindDeploymentAsync(ToolId id, [FromQuery] double phase = 0.0, [FromQuery] GetToolAction action = GetToolAction.Info, [FromQuery] ToolDownloadFormat format = ToolDownloadFormat.Zip, [FromQuery] bool redirect = true, CancellationToken cancellationToken = default)
 		{
 			ITool? tool = await _toolCollection.GetAsync(id, cancellationToken);
 			if (tool == null)
@@ -308,16 +338,22 @@ namespace HordeServer.Tools
 				return NotFound(LogEvent.Create(LogLevel.Error, "Tool {ToolId} does not currently have any deployments", id));
 			}
 
-			return await GetDeploymentResponseAsync(tool, deployment, action, cancellationToken);
+			return await GetDeploymentResponseAsync(tool, deployment, action, format, redirect, cancellationToken);
 		}
 
 		/// <summary>
 		/// Gets information about a specific tool deployment.
 		/// </summary>
+		/// <param name="id">The tool identifier</param>
+		/// <param name="deploymentId">The deployment identifier</param>
+		/// <param name="action">Information about the returned deployment</param>
+		/// <param name="format">Archive format to download. Only applies when downloading.</param>
+		/// <param name="redirect">Whether the client is willing to be redirected to the storage backend. Only applies to formats which have a precomputed archive.</param>
+		/// <param name="cancellationToken">Cancellation token for the operation</param>
 		/// <returns>Information about the registered agent</returns>
 		[HttpGet]
 		[Route("/api/v1/tools/{id}/deployments/{deploymentId}")]
-		public async Task<ActionResult> GetDeploymentAsync(ToolId id, ToolDeploymentId deploymentId, [FromQuery] GetToolAction action = GetToolAction.Info, CancellationToken cancellationToken = default)
+		public async Task<ActionResult> GetDeploymentAsync(ToolId id, ToolDeploymentId deploymentId, [FromQuery] GetToolAction action = GetToolAction.Info, [FromQuery] ToolDownloadFormat format = ToolDownloadFormat.Zip, [FromQuery] bool redirect = true, CancellationToken cancellationToken = default)
 		{
 			ITool? tool = await _toolCollection.GetAsync(id, cancellationToken);
 			if (tool == null)
@@ -335,15 +371,25 @@ namespace HordeServer.Tools
 				return NotFound(id, deploymentId);
 			}
 
-			return await GetDeploymentResponseAsync(tool, deployment, action, cancellationToken);
+			return await GetDeploymentResponseAsync(tool, deployment, action, format, redirect, cancellationToken);
 		}
 
-		private async Task<ActionResult> GetDeploymentResponseAsync(ITool tool, IToolDeployment deployment, GetToolAction action, CancellationToken cancellationToken)
+		private async Task<ActionResult> GetDeploymentResponseAsync(ITool tool, IToolDeployment deployment, GetToolAction action, ToolDownloadFormat format, bool redirect, CancellationToken cancellationToken)
 		{
 			if (action == GetToolAction.Info)
 			{
 				GetToolDeploymentResponse response = await GetDeploymentInfoResponseAsync(tool, deployment, cancellationToken);
 				return Ok(response);
+			}
+
+			using TelemetrySpan span = _tracer.StartActiveSpan($"{nameof(PublicToolsController)}.Download");
+			span.SetAttribute("horde.tool.id", tool.Id.ToString());
+			span.SetAttribute("horde.tool.deployment_id", deployment.Id.ToString());
+			span.SetAttribute("horde.tool.format", format.ToString());
+
+			if (format == ToolDownloadFormat.TarZstd)
+			{
+				return await GetTarZstdResponseAsync(tool, deployment, redirect, cancellationToken);
 			}
 
 			IStorageNamespace client = tool.GetStorageNamespace();
@@ -366,12 +412,63 @@ namespace HordeServer.Tools
 					Response.Headers.ContentLength = entry.Length;
 
 					Stream fileStream = entry.OpenAsStream();
+					_metrics.RecordDownload("file", ToolDownloadOutcome.Streamed);
 					return new FileStreamResult(fileStream, contentType) { FileDownloadName = entry.Name.ToString() };
 				}
 			}
 
 			Stream stream = nodeRef.AsZipStream();
+			_metrics.RecordDownload("zip", ToolDownloadOutcome.Assembled);
 			return new FileStreamResult(stream, "application/zip") { FileDownloadName = $"{tool.Id}-{deployment.Version}.zip" };
+		}
+
+		/// <summary>
+		/// Returns a deployment as a zstd-compressed tar archive.
+		/// </summary>
+		/// <remarks>
+		/// Unlike the zip path this never falls back to serving a single file directly, because a client asking
+		/// for this format is asking for an archive.
+		/// </remarks>
+		private async Task<ActionResult> GetTarZstdResponseAsync(ITool tool, IToolDeployment deployment, bool redirect, CancellationToken cancellationToken)
+		{
+			string fileName = $"{tool.Id}-{deployment.Version}.tar.zst";
+
+			PrecomputedToolBlob? archive = (deployment as IToolDeploymentInternal)?.PrecomputedBlob;
+			if (archive != null)
+			{
+				IStorageBackend storageBackend = tool.GetStorageBackend();
+
+				// Redirecting costs the server no CPU and no bandwidth. Only this format can ever produce a
+				// redirect, because the zip path has no precomputed blob to point at, so defaulting this on
+				// cannot change the behaviour seen by any existing client.
+				if (redirect)
+				{
+					Uri? redirectUrl = await storageBackend.TryGetBlobReadRedirectAsync(archive.Value.Locator, cancellationToken);
+					if (redirectUrl != null)
+					{
+						_metrics.RecordDownload("tar.zst", ToolDownloadOutcome.Redirected);
+						return Redirect(redirectUrl.ToString());
+					}
+				}
+
+				// The stream returned by the backend cannot seek, so the file result executor leaves the content
+				// headers alone and the length set here is what the client sees.
+				Response.Headers.ContentLength = archive.Value.Length;
+
+				Stream stream = await storageBackend.OpenBlobAsync(archive.Value.Locator, cancellationToken);
+				_metrics.RecordDownload("tar.zst", ToolDownloadOutcome.Streamed);
+				return new FileStreamResult(stream, TarZstdMediaType) { FileDownloadName = fileName };
+			}
+
+			// No precomputed archive, so build one for this request. This covers deployments created before
+			// precomputed archives existed, bundled tools, and deployments whose archive could not be created.
+			IStorageNamespace client = tool.GetStorageNamespace();
+			IHashedBlobRef<DirectoryNode> nodeRef = await client.ReadRefAsync<DirectoryNode>(deployment.RefName, DateTime.UtcNow - TimeSpan.FromDays(2.0), cancellationToken: cancellationToken);
+
+			_metrics.RecordDownload("tar.zst", ToolDownloadOutcome.Assembled);
+
+			Stream onDemandStream = nodeRef.AsTarZstdStream(OnDemandCompressionLevel, OnDemandWindowLog);
+			return new FileStreamResult(onDemandStream, TarZstdMediaType) { FileDownloadName = fileName };
 		}
 
 		static async Task<GetToolDeploymentResponse> GetDeploymentInfoResponseAsync(ITool tool, IToolDeployment deployment, CancellationToken cancellationToken)

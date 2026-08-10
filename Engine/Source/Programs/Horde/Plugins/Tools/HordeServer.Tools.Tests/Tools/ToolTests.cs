@@ -1,13 +1,18 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using System.Formats.Tar;
 using System.IO.Compression;
 using System.Text;
+using EpicGames.Core;
+using EpicGames.Horde.Storage;
 using EpicGames.Horde.Tools;
 using HordeCommon;
 using HordeServer.Server;
 using HordeServer.Storage;
 using HordeServer.Tools;
 using Microsoft.Extensions.DependencyInjection;
+using ZstdSharp;
+using ZstdDecompressionParameter = ZstdSharp.Unsafe.ZSTD_dParameter;
 
 namespace HordeServer.Tests.Tools
 {
@@ -186,18 +191,453 @@ namespace HordeServer.Tests.Tools
 			}
 		}
 
-		public static async Task<byte[]> CreateZipFileDataAsync(string fileName, string fileData)
+		[TestMethod]
+		public async Task DeploymentCreatesArchiveAsync()
+		{
+			IToolCollection collection = ServiceProvider.GetRequiredService<IToolCollection>();
+			ITool tool = Deref(await collection.GetAsync(_toolId));
+
+			const string FileName = "test.txt";
+			const string FileData = "hello world";
+
+			using (MemoryStream stream = new MemoryStream(await CreateZipFileDataAsync(FileName, FileData)))
+			{
+				tool = Deref(await tool.CreateDeploymentAsync(new ToolDeploymentConfig { Version = "1.0" }, stream, CancellationToken.None));
+			}
+
+			IToolDeployment deployment = tool.Deployments[^1];
+			PrecomputedToolBlob? archive = ((IToolDeploymentInternal)deployment).PrecomputedBlob;
+			Assert.IsNotNull(archive);
+			Assert.IsTrue(archive.Value.Length > 0);
+
+			// The recorded hash and length must describe exactly the bytes that were stored
+			IStorageBackend storageBackend = tool.GetStorageBackend();
+			byte[] archiveData = await storageBackend.ReadBytesAsync(archive.Value.Locator);
+			Assert.AreEqual(archive.Value.Length, (long)archiveData.Length);
+			Assert.AreEqual(archive.Value.Hash, IoHash.Compute(archiveData));
+
+			List<TarEntryInfo> entries = await ReadArchiveAsync(archiveData);
+			Assert.AreEqual(1, entries.Count);
+			Assert.AreEqual(FileName, entries[0].Name);
+			Assert.AreEqual(FileData, Encoding.UTF8.GetString(entries[0].Data));
+		}
+
+		[TestMethod]
+		public async Task ArchiveIsAnchoredByRefAsync()
+		{
+			IToolCollection collection = ServiceProvider.GetRequiredService<IToolCollection>();
+			ITool tool = Deref(await collection.GetAsync(_toolId));
+
+			using (MemoryStream stream = new MemoryStream(await CreateZipFileDataAsync("test.txt", "hello world")))
+			{
+				tool = Deref(await tool.CreateDeploymentAsync(new ToolDeploymentConfig { Version = "1.0" }, stream, CancellationToken.None));
+			}
+
+			IToolDeployment deployment = tool.Deployments[^1];
+			PrecomputedToolBlob archive = GetPrecomputedBlob(deployment);
+
+			// Read through the backend rather than the namespace: the namespace resolves a ref target into a
+			// bundle export handle, which a deliberately flat blob is not.
+			IStorageBackend storageBackend = tool.GetStorageBackend();
+			HashedBlobRefValue? target = await storageBackend.TryReadRefAsync(GetArchiveRefName(tool.Id, deployment.Id));
+			Assert.IsNotNull(target);
+			Assert.AreEqual(archive.Locator, target.Locator);
+			Assert.AreEqual(archive.Hash, target.Hash);
+		}
+
+		[TestMethod]
+		public async Task ArchiveDecodesWithStandardWindowLimitAsync()
+		{
+			IToolCollection collection = ServiceProvider.GetRequiredService<IToolCollection>();
+			ITool tool = Deref(await collection.GetAsync(_toolId));
+
+			using (MemoryStream stream = new MemoryStream(await CreateZipFileDataAsync("test.txt", "hello world")))
+			{
+				tool = Deref(await tool.CreateDeploymentAsync(new ToolDeploymentConfig { Version = "1.0" }, stream, CancellationToken.None));
+			}
+
+			IToolDeployment deployment = tool.Deployments[^1];
+			byte[] archiveData = await tool.GetStorageBackend().ReadBytesAsync(GetPrecomputedBlob(deployment).Locator);
+
+			// Standard zstd decoders refuse frames needing a window larger than 2^27 unless given an explicit
+			// memory limit, so a frame that decodes under that cap is one that plain 'tar --zstd -xf' can read.
+			using MemoryStream inputStream = new MemoryStream(archiveData);
+			await using DecompressionStream decompressionStream = new DecompressionStream(inputStream);
+			decompressionStream.SetParameter(ZstdDecompressionParameter.ZSTD_d_windowLogMax, 27);
+
+			using MemoryStream outputStream = new MemoryStream();
+			await decompressionStream.CopyToAsync(outputStream);
+			Assert.IsTrue(outputStream.Length > 0);
+		}
+
+		[TestMethod]
+		public async Task ArchivePreservesExecutableBitAsync()
+		{
+			IToolCollection collection = ServiceProvider.GetRequiredService<IToolCollection>();
+			ITool tool = Deref(await collection.GetAsync(_toolId));
+
+			byte[] zipData = await CreateZipFileDataAsync([("run.sh", "#!/bin/sh", true), ("readme.txt", "docs", false)]);
+			using (MemoryStream stream = new MemoryStream(zipData))
+			{
+				tool = Deref(await tool.CreateDeploymentAsync(new ToolDeploymentConfig { Version = "1.0" }, stream, CancellationToken.None));
+			}
+
+			IToolDeployment deployment = tool.Deployments[^1];
+			byte[] archiveData = await tool.GetStorageBackend().ReadBytesAsync(GetPrecomputedBlob(deployment).Locator);
+
+			List<TarEntryInfo> entries = await ReadArchiveAsync(archiveData);
+			Assert.AreEqual(2, entries.Count);
+
+			// Matches the permissions written by the zip download path
+			TarEntryInfo executable = entries.First(x => x.Name == "run.sh");
+			Assert.AreEqual("775", Convert.ToString((int)executable.Mode, 8));
+
+			TarEntryInfo regular = entries.First(x => x.Name == "readme.txt");
+			Assert.AreEqual("664", Convert.ToString((int)regular.Mode, 8));
+		}
+
+		[TestMethod]
+		public async Task MaxDeploymentsExceededRemovesArchiveRefAsync()
+		{
+			const int MaxDeployments = 2;
+
+			StorageConfig storageConfig = new StorageConfig();
+			storageConfig.Backends.Clear();
+			storageConfig.Backends.Add(new BackendConfig { Id = new BackendId("tools-backend"), Type = StorageBackendType.Memory });
+			storageConfig.Namespaces.Clear();
+			storageConfig.Namespaces.Add(new NamespaceConfig { Id = ToolConfig.DefaultNamespaceId, Backend = new BackendId("tools-backend") });
+
+			ToolsConfig toolsConfig = new ToolsConfig();
+			toolsConfig.Tools.Add(new ToolConfig(_toolId) { Name = "UnrealGameSync", Description = "Tool for syncing content from source control", MaxDeployments = MaxDeployments });
+
+			GlobalConfig globalConfig = new GlobalConfig();
+			globalConfig.Plugins.AddStorageConfig(storageConfig);
+			globalConfig.Plugins.AddToolsConfig(toolsConfig);
+			await SetConfigAsync(globalConfig);
+
+			IToolCollection collection = ServiceProvider.GetRequiredService<IToolCollection>();
+			ITool tool = Deref(await collection.GetAsync(_toolId));
+
+			List<ToolDeploymentId> deploymentIds = new List<ToolDeploymentId>();
+			for (int idx = 0; idx < MaxDeployments + 1; idx++)
+			{
+				using MemoryStream stream = new MemoryStream(await CreateZipFileDataAsync($"file-{idx}.txt", $"content-{idx}"));
+				tool = Deref(await tool.CreateDeploymentAsync(new ToolDeploymentConfig { Version = $"{idx + 1}.0" }, stream, CancellationToken.None));
+				deploymentIds.Add(tool.Deployments[^1].Id);
+			}
+
+			IStorageBackend storageBackend = tool.GetStorageBackend();
+
+			// The oldest deployment was popped, so its archive ref should no longer anchor the blob
+			Assert.IsNull(await storageBackend.TryReadRefAsync(GetArchiveRefName(tool.Id, deploymentIds[0])));
+
+			foreach (ToolDeploymentId retainedId in deploymentIds.Skip(1))
+			{
+				Assert.IsNotNull(await storageBackend.TryReadRefAsync(GetArchiveRefName(tool.Id, retainedId)));
+			}
+		}
+
+		[TestMethod]
+		public async Task ReducingMaxDeploymentsRemovesAllPrunedArchiveRefsAsync()
+		{
+			IToolCollection collection = ServiceProvider.GetRequiredService<IToolCollection>();
+			ITool tool = Deref(await collection.GetAsync(_toolId));
+
+			List<ToolDeploymentId> deploymentIds = new List<ToolDeploymentId>();
+			for (int idx = 0; idx < 3; idx++)
+			{
+				using MemoryStream stream = new MemoryStream(await CreateZipFileDataAsync($"file-{idx}.txt", $"content-{idx}"));
+				tool = Deref(await tool.CreateDeploymentAsync(new ToolDeploymentConfig { Version = $"{idx + 1}.0" }, stream, CancellationToken.None));
+				deploymentIds.Add(tool.Deployments[^1].Id);
+			}
+
+			// Reducing the limit below the current count makes a single creation prune several deployments.
+			// Every pruned deployment must have its own ref removed, rather than repeatedly removing the oldest one.
+			StorageConfig storageConfig = new StorageConfig();
+			storageConfig.Backends.Clear();
+			storageConfig.Backends.Add(new BackendConfig { Id = new BackendId("tools-backend"), Type = StorageBackendType.Memory });
+			storageConfig.Namespaces.Clear();
+			storageConfig.Namespaces.Add(new NamespaceConfig { Id = ToolConfig.DefaultNamespaceId, Backend = new BackendId("tools-backend") });
+
+			ToolsConfig toolsConfig = new ToolsConfig();
+			toolsConfig.Tools.Add(new ToolConfig(_toolId) { Name = "UnrealGameSync", Description = "Tool for syncing content from source control", MaxDeployments = 1 });
+
+			GlobalConfig globalConfig = new GlobalConfig();
+			globalConfig.Plugins.AddStorageConfig(storageConfig);
+			globalConfig.Plugins.AddToolsConfig(toolsConfig);
+			await SetConfigAsync(globalConfig);
+
+			tool = Deref(await collection.GetAsync(_toolId));
+			using (MemoryStream stream = new MemoryStream(await CreateZipFileDataAsync("latest.txt", "latest")))
+			{
+				tool = Deref(await tool.CreateDeploymentAsync(new ToolDeploymentConfig { Version = "4.0" }, stream, CancellationToken.None));
+			}
+
+			Assert.AreEqual(1, tool.Deployments.Count);
+			IStorageBackend storageBackend = tool.GetStorageBackend();
+			foreach (ToolDeploymentId deploymentId in deploymentIds)
+			{
+				Assert.IsNull(await storageBackend.TryReadRefAsync(GetArchiveRefName(tool.Id, deploymentId)));
+			}
+			Assert.IsNotNull(await storageBackend.TryReadRefAsync(GetArchiveRefName(tool.Id, tool.Deployments[0].Id)));
+		}
+
+		[TestMethod]
+		public async Task CancellingDeploymentRemovesRefsAsync()
+		{
+			IToolCollection collection = ServiceProvider.GetRequiredService<IToolCollection>();
+			ITool tool = Deref(await collection.GetAsync(_toolId));
+
+			using (MemoryStream stream = new MemoryStream(await CreateZipFileDataAsync("test.txt", "hello world")))
+			{
+				tool = Deref(await tool.CreateDeploymentAsync(new ToolDeploymentConfig { Version = "1.0" }, stream, CancellationToken.None));
+			}
+
+			IToolDeployment deployment = tool.Deployments[^1];
+			IStorageBackend storageBackend = tool.GetStorageBackend();
+			Assert.IsNotNull(await storageBackend.TryReadRefAsync(deployment.RefName));
+			Assert.IsNotNull(await storageBackend.TryReadRefAsync(GetArchiveRefName(tool.Id, deployment.Id)));
+
+			Assert.IsNull(await deployment.UpdateAsync(ToolDeploymentState.Cancelled));
+
+			Assert.IsNull(await storageBackend.TryReadRefAsync(deployment.RefName));
+			Assert.IsNull(await storageBackend.TryReadRefAsync(GetArchiveRefName(tool.Id, deployment.Id)));
+		}
+
+		[TestMethod]
+		public async Task ArchiveHandlesNestedAndLongPathsAsync()
+		{
+			IToolCollection collection = ServiceProvider.GetRequiredService<IToolCollection>();
+			ITool tool = Deref(await collection.GetAsync(_toolId));
+
+			// Longer than the 100 character limit of the classic tar name field, so this only round-trips if the
+			// archive is written in a format which supports extended names
+			const string LongPath = "bin/subdir/deeply/nested/path/that/is/quite/long/for/pax/testing/purposes/well/beyond/the/classic/ustar/one-hundred/character/limit/payload.bin";
+
+			byte[] zipData = await CreateZipFileDataAsync([
+				("run.sh", "#!/bin/sh\necho hi\n", true),
+				("docs/readme.txt", "documentation", false),
+				(LongPath, "payload", false),
+			]);
+
+			using (MemoryStream stream = new MemoryStream(zipData))
+			{
+				tool = Deref(await tool.CreateDeploymentAsync(new ToolDeploymentConfig { Version = "1.0" }, stream, CancellationToken.None));
+			}
+
+			IToolDeployment deployment = tool.Deployments[^1];
+			byte[] archiveData = await tool.GetStorageBackend().ReadBytesAsync(GetPrecomputedBlob(deployment).Locator);
+
+			List<TarEntryInfo> entries = await ReadArchiveAsync(archiveData);
+			Assert.AreEqual(3, entries.Count);
+			Assert.AreEqual("documentation", Encoding.UTF8.GetString(entries.First(x => x.Name == "docs/readme.txt").Data));
+			Assert.AreEqual("payload", Encoding.UTF8.GetString(entries.First(x => x.Name == LongPath).Data));
+		}
+
+		[TestMethod]
+		public async Task ArchiveIsDeterministicAsync()
+		{
+			IToolCollection collection = ServiceProvider.GetRequiredService<IToolCollection>();
+			ITool tool = Deref(await collection.GetAsync(_toolId));
+
+			// Identical input must produce an identical archive, so that the persisted hash is a stable
+			// description of the content rather than of when it happened to be built
+			byte[] zipData = await CreateZipFileDataAsync([("run.sh", "#!/bin/sh", true), ("docs/readme.txt", "documentation", false)]);
+
+			List<IoHash> hashes = new List<IoHash>();
+			for (int idx = 0; idx < 2; idx++)
+			{
+				using MemoryStream stream = new MemoryStream(zipData);
+				tool = Deref(await tool.CreateDeploymentAsync(new ToolDeploymentConfig { Version = $"{idx + 1}.0" }, stream, CancellationToken.None));
+				hashes.Add(GetPrecomputedBlob(tool.Deployments[^1]).Hash);
+			}
+
+			Assert.AreEqual(hashes[0], hashes[1]);
+		}
+
+		[TestMethod]
+		public async Task ArchiveHandlesEmptyAndZeroLengthFilesAsync()
+		{
+			IToolCollection collection = ServiceProvider.GetRequiredService<IToolCollection>();
+			ITool tool = Deref(await collection.GetAsync(_toolId));
+
+			using (MemoryStream stream = new MemoryStream(await CreateZipFileDataAsync([("empty.txt", "", false), ("nonempty.txt", "x", false)])))
+			{
+				tool = Deref(await tool.CreateDeploymentAsync(new ToolDeploymentConfig { Version = "1.0" }, stream, CancellationToken.None));
+			}
+
+			IToolDeployment deployment = tool.Deployments[^1];
+			byte[] archiveData = await tool.GetStorageBackend().ReadBytesAsync(GetPrecomputedBlob(deployment).Locator);
+
+			List<TarEntryInfo> entries = await ReadArchiveAsync(archiveData);
+			Assert.AreEqual(2, entries.Count);
+			Assert.AreEqual(0, entries.First(x => x.Name == "empty.txt").Data.Length);
+			Assert.AreEqual(1, entries.First(x => x.Name == "nonempty.txt").Data.Length);
+		}
+
+		static RefName GetArchiveRefName(ToolId toolId, ToolDeploymentId deploymentId)
+			=> new RefName($"{toolId}/{deploymentId}/tar.zst");
+
+		static PrecomputedToolBlob GetPrecomputedBlob(IToolDeployment deployment)
+			=> ((IToolDeploymentInternal)deployment).PrecomputedBlob!.Value;
+
+		internal record struct TarEntryInfo(string Name, UnixFileMode Mode, byte[] Data);
+
+		internal static async Task<List<TarEntryInfo>> ReadArchiveAsync(byte[] archiveData)
+		{
+			List<TarEntryInfo> entries = new List<TarEntryInfo>();
+
+			using MemoryStream inputStream = new MemoryStream(archiveData);
+			await using DecompressionStream decompressionStream = new DecompressionStream(inputStream);
+			await using TarReader reader = new TarReader(decompressionStream);
+
+			for (TarEntry? entry = await reader.GetNextEntryAsync(); entry != null; entry = await reader.GetNextEntryAsync())
+			{
+				using MemoryStream entryData = new MemoryStream();
+				if (entry.DataStream != null)
+				{
+					await entry.DataStream.CopyToAsync(entryData);
+				}
+				entries.Add(new TarEntryInfo(entry.Name, entry.Mode, entryData.ToArray()));
+			}
+
+			return entries;
+		}
+
+		public static Task<byte[]> CreateZipFileDataAsync(string fileName, string fileData)
+			=> CreateZipFileDataAsync([(fileName, fileData, false)]);
+
+		public static async Task<byte[]> CreateZipFileDataAsync(IEnumerable<(string Name, string Data, bool Executable)> files)
 		{
 			using MemoryStream stream = new();
 			using (ZipArchive archive = new(stream, ZipArchiveMode.Create))
 			{
-				ZipArchiveEntry entry = archive.CreateEntry(fileName);
-				await using (Stream entryStream = await entry.OpenAsync())
+				foreach ((string name, string data, bool executable) in files)
 				{
-					await entryStream.WriteAsync(Encoding.UTF8.GetBytes(fileData));
+					ZipArchiveEntry entry = archive.CreateEntry(name);
+					if (executable)
+					{
+						entry.ExternalAttributes |= 0b_111_111_101 << 16;
+					}
+
+					await using (Stream entryStream = await entry.OpenAsync())
+					{
+						await entryStream.WriteAsync(Encoding.UTF8.GetBytes(data));
+					}
 				}
 			}
 			return stream.ToArray();
+		}
+	}
+
+	/// <summary>
+	/// Verifies the fallback used when no archive was created up front
+	/// </summary>
+	[TestClass]
+	public class ToolArchiveDisabledTests : ServerTestSetup
+	{
+		readonly ToolId _toolId = new ToolId("ugs");
+
+		protected override void ConfigureServices(IServiceCollection services)
+		{
+			base.ConfigureServices(services);
+			services.Configure<ToolsServerConfig>(x => x.EnablePrecomputedToolBlobs = false);
+		}
+
+		[TestInitialize]
+		public async Task AddPluginsAsync()
+		{
+			AddPlugin<StoragePlugin>();
+			AddPlugin<ToolsPlugin>();
+
+			StorageConfig storageConfig = new StorageConfig();
+			storageConfig.Backends.Clear();
+			storageConfig.Backends.Add(new BackendConfig { Id = new BackendId("tools-backend"), Type = StorageBackendType.Memory });
+			storageConfig.Namespaces.Clear();
+			storageConfig.Namespaces.Add(new NamespaceConfig { Id = ToolConfig.DefaultNamespaceId, Backend = new BackendId("tools-backend") });
+
+			ToolsConfig toolsConfig = new ToolsConfig();
+			toolsConfig.Tools.Add(new ToolConfig(_toolId) { Name = "UnrealGameSync", Description = "Tool for syncing content from source control" });
+
+			GlobalConfig globalConfig = new GlobalConfig();
+			globalConfig.Plugins.AddStorageConfig(storageConfig);
+			globalConfig.Plugins.AddToolsConfig(toolsConfig);
+			await SetConfigAsync(globalConfig);
+		}
+
+		[TestMethod]
+		public async Task NoArchiveIsCreatedAsync()
+		{
+			IToolCollection collection = ServiceProvider.GetRequiredService<IToolCollection>();
+			ITool tool = Deref(await collection.GetAsync(_toolId));
+
+			using (MemoryStream stream = new MemoryStream(await ToolTests.CreateZipFileDataAsync("test.txt", "hello world")))
+			{
+				tool = Deref(await tool.CreateDeploymentAsync(new ToolDeploymentConfig { Version = "1.0" }, stream, CancellationToken.None));
+			}
+
+			IToolDeployment deployment = tool.Deployments[^1];
+			Assert.IsNull(((IToolDeploymentInternal)deployment).PrecomputedBlob);
+		}
+	}
+
+	/// <summary>
+	/// Verifies that a deployment still succeeds when its archive cannot be built
+	/// </summary>
+	[TestClass]
+	public class ToolArchiveFailureTests : ServerTestSetup
+	{
+		readonly ToolId _toolId = new ToolId("ugs");
+
+		protected override void ConfigureServices(IServiceCollection services)
+		{
+			base.ConfigureServices(services);
+
+			// Deliberately invalid, to force archive creation to throw
+			services.Configure<ToolsServerConfig>(x => x.PrecomputedToolBlobWorkers = -1);
+		}
+
+		[TestInitialize]
+		public async Task AddPluginsAsync()
+		{
+			AddPlugin<StoragePlugin>();
+			AddPlugin<ToolsPlugin>();
+
+			StorageConfig storageConfig = new StorageConfig();
+			storageConfig.Backends.Clear();
+			storageConfig.Backends.Add(new BackendConfig { Id = new BackendId("tools-backend"), Type = StorageBackendType.Memory });
+			storageConfig.Namespaces.Clear();
+			storageConfig.Namespaces.Add(new NamespaceConfig { Id = ToolConfig.DefaultNamespaceId, Backend = new BackendId("tools-backend") });
+
+			ToolsConfig toolsConfig = new ToolsConfig();
+			toolsConfig.Tools.Add(new ToolConfig(_toolId) { Name = "UnrealGameSync", Description = "Tool for syncing content from source control" });
+
+			GlobalConfig globalConfig = new GlobalConfig();
+			globalConfig.Plugins.AddStorageConfig(storageConfig);
+			globalConfig.Plugins.AddToolsConfig(toolsConfig);
+			await SetConfigAsync(globalConfig);
+		}
+
+		[TestMethod]
+		public async Task DeploymentSucceedsWithoutArchiveAsync()
+		{
+			IToolCollection collection = ServiceProvider.GetRequiredService<IToolCollection>();
+			ITool tool = Deref(await collection.GetAsync(_toolId));
+
+			using (MemoryStream stream = new MemoryStream(await ToolTests.CreateZipFileDataAsync("test.txt", "hello world")))
+			{
+				tool = Deref(await tool.CreateDeploymentAsync(new ToolDeploymentConfig { Version = "1.0" }, stream, CancellationToken.None));
+			}
+
+			// The archive is an optimisation, so failing to build one must not fail the deployment
+			Assert.AreEqual(1, tool.Deployments.Count);
+			IToolDeployment deployment = tool.Deployments[^1];
+			Assert.IsNull(((IToolDeploymentInternal)deployment).PrecomputedBlob);
+
+			// The deployment content itself must still be intact and downloadable
+			using Stream dataStream = await deployment.OpenZipStreamAsync(CancellationToken.None);
+			using ZipArchive archive = new ZipArchive(dataStream, ZipArchiveMode.Read);
+			Assert.AreEqual("test.txt", archive.Entries.First().Name);
 		}
 	}
 }

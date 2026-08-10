@@ -27,6 +27,7 @@ namespace HordeServer
 			services.AddSingleton<IDefaultAclModifier, ToolsAclModifier>();
 
 			services.AddSingleton<IToolCollection, ToolCollection>();
+			services.AddSingleton<ToolMetrics>();
 			services.AddCommandsFromAssembly(Assembly.GetExecutingAssembly());
 		}
 	}
