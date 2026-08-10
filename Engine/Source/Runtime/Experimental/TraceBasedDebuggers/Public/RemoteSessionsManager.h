@@ -381,6 +381,15 @@ private:
 
 	void RegisterBuiltInMessageTypes();
 
+	/** Adds the built-in multi-session wrapper entries to the active sessions map. */
+	void AddWrapperSessions();
+
+	/**
+	 * Releases the manager's references to all tracked session objects and restores the built-in wrapper entries.
+	 * The wrapper entries are re-added so the map invariants hold if a handler registers again afterwards.
+	 */
+	void ResetActiveSessions();
+
 	void InitializeMessagingSystem(const TSharedPtr<IMessageBus>& InMessageBus);
 	void ShutdownMessagingSystem();
 	void BroadcastSupportedMessageTypes();

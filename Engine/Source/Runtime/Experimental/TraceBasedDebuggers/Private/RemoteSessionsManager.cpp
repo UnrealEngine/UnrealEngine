@@ -306,17 +306,31 @@ void FRemoteSessionsManager::ShutdownMessagingSystem()
 	MessageEndpoint = nullptr;
 }
 
+void FRemoteSessionsManager::AddWrapperSessions()
+{
+	ActiveSessionsById.Add(AllRemoteSessionsWrapperGUID, CreatedWrapperSessionInfo(AllRemoteSessionsWrapperGUID, AllRemoteSessionsTargetName));
+	ActiveSessionsById.Add(AllRemoteServersWrapperGUID, CreatedWrapperSessionInfo(AllRemoteServersWrapperGUID, AllRemoteServersTargetName));
+	ActiveSessionsById.Add(AllRemoteClientsWrapperGUID, CreatedWrapperSessionInfo(AllRemoteClientsWrapperGUID, AllRemoteClientsTargetName));
+	ActiveSessionsById.Add(AllSessionsWrapperGUID, CreatedWrapperSessionInfo(AllSessionsWrapperGUID, AllSessionsTargetName));
+	ActiveSessionsById.Add(CustomSessionsWrapperGUID, CreatedWrapperSessionInfo(CustomSessionsWrapperGUID, CustomSessionsTargetName));
+}
+
+void FRemoteSessionsManager::ResetActiveSessions()
+{
+	ActiveSessionsById.Empty();
+	PendingRecordingStatusMessages.Empty();
+	PendingRecordingConnectionDetailsMessages.Empty();
+
+	AddWrapperSessions();
+}
+
 void FRemoteSessionsManager::Initialize()
 {
 #if !defined(WITH_TRACE_BASED_DEBUGGERS_EXTERNAL_MESSAGING) || !WITH_TRACE_BASED_DEBUGGERS_EXTERNAL_MESSAGING
 	InitializeMessagingSystem(IMessagingModule::Get().GetDefaultBus());
 #endif
 
-	ActiveSessionsById.Add(AllRemoteSessionsWrapperGUID, CreatedWrapperSessionInfo(AllRemoteSessionsWrapperGUID, AllRemoteSessionsTargetName));
-	ActiveSessionsById.Add(AllRemoteServersWrapperGUID, CreatedWrapperSessionInfo(AllRemoteServersWrapperGUID, AllRemoteServersTargetName));
-	ActiveSessionsById.Add(AllRemoteClientsWrapperGUID, CreatedWrapperSessionInfo(AllRemoteClientsWrapperGUID, AllRemoteClientsTargetName));
-	ActiveSessionsById.Add(AllSessionsWrapperGUID, CreatedWrapperSessionInfo(AllSessionsWrapperGUID, AllSessionsTargetName));
-	ActiveSessionsById.Add(CustomSessionsWrapperGUID, CreatedWrapperSessionInfo(CustomSessionsWrapperGUID, CustomSessionsTargetName));
+	AddWrapperSessions();
 
 	if (MessageEndpoint)
 	{
@@ -353,6 +367,13 @@ void FRemoteSessionsManager::UnregisterExternalHandler(TSharedRef<IRemoteSession
 	if (const TSharedPtr<IMessageBus> MessageBus = MessageBusPtr.Pin())
 	{
 		ReInitializeMessagingSystem(MessageBus);
+	}
+
+	// This manager is kept alive by static engine-editor bridge singletons that are only destroyed during teardown, after UObject system shutdown.
+	// The last handler unregistering (i.e., module shutdown) is the last safe point to release the session objects and their FInstancedStruct payloads.
+	if (Handlers.IsEmpty())
+	{
+		ResetActiveSessions();
 	}
 }
 
