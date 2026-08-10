@@ -454,6 +454,7 @@ bool URigVMEdGraph::HandleModifiedEvent_Internal(ERigVMGraphNotifType InNotifTyp
 					EdNode->FontSize = ModelNode->GetCommentFontSize();
 					EdNode->bCommentBubbleVisible = ModelNode->GetCommentBubbleVisible();
 					EdNode->bCommentBubbleVisible_InDetailsPanel = ModelNode->GetCommentBubbleVisible();
+					EdNode->bCommentBubblePinned = ModelNode->GetCommentBubbleVisible();
 					EdNode->bColorCommentBubble = ModelNode->GetCommentColorBubble();
 				}
 			}
