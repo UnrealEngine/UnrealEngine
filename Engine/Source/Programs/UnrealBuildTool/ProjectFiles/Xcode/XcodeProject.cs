@@ -2887,9 +2887,22 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 				}
 
 				// debug settings
-				if (Config.BuildConfig == UnrealTargetConfiguration.Debug)
+				// Extensions are natively compiled by Xcode, so enable non-optimized builds the following configs
+				if (Config.BuildConfig == UnrealTargetConfiguration.Debug ||
+					Config.BuildConfig == UnrealTargetConfiguration.DebugGame ||
+					Config.BuildConfig == UnrealTargetConfiguration.Development)
 				{
 					ConfigXcconfig.AppendLine("ENABLE_TESTABILITY = YES");
+					ConfigXcconfig.AppendLine("SWIFT_OPTIMIZATION_LEVEL = -Onone");
+					ConfigXcconfig.AppendLine("SWIFT_COMPILATION_MODE = incremental");
+					ConfigXcconfig.AppendLine("SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG");
+					ConfigXcconfig.AppendLine("GCC_OPTIMIZATION_LEVEL = 0");
+					ConfigXcconfig.AppendLine("GCC_PREPROCESSOR_DEFINITIONS = $(inherited) DEBUG=1");
+					ConfigXcconfig.AppendLine("DEBUG_INFORMATION_FORMAT = dwarf");
+					ConfigXcconfig.AppendLine("DEAD_CODE_STRIPPING = NO");
+					ConfigXcconfig.AppendLine("COPY_PHASE_STRIP = NO");
+					ConfigXcconfig.AppendLine("STRIP_INSTALLED_PRODUCT = NO");
+					ConfigXcconfig.AppendLine("STRIP_SWIFT_SYMBOLS = NO");
 				}
 
 				if (Platform == UnrealTargetPlatform.Mac)
