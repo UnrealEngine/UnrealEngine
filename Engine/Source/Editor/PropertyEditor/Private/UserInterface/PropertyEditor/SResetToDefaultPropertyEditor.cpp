@@ -13,8 +13,6 @@
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SButton.h"
 
-struct FGeometry;
-
 #define LOCTEXT_NAMESPACE "ResetToDefaultPropertyEditor"
 
 SResetToDefaultPropertyEditor::~SResetToDefaultPropertyEditor()
@@ -29,8 +27,9 @@ void SResetToDefaultPropertyEditor::Construct(const FArguments& InArgs, const TS
 {
 	PropertyHandle = InPropertyHandle;
 	NonVisibleState = InArgs._NonVisibleState;
-	bValueDiffersFromDefault = false;
 	OptionalCustomResetToDefault = InArgs._CustomResetToDefault;
+
+	SetCanTick(false);
 
 	if (InPropertyHandle.IsValid() && OptionalCustomResetToDefault.IsSet())
 	{
@@ -54,13 +53,6 @@ void SResetToDefaultPropertyEditor::Construct(const FArguments& InArgs, const TS
 			.ColorAndOpacity(FSlateColor::UseForeground())
 		]
 	];
-
-	UpdateDiffersFromDefaultState();
-}
-
-void SResetToDefaultPropertyEditor::Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime)
-{
-	UpdateDiffersFromDefaultState();
 }
 
 FText SResetToDefaultPropertyEditor::GetResetToolTip() const
@@ -96,8 +88,9 @@ FReply SResetToDefaultPropertyEditor::OnResetClicked()
 	return FReply::Handled();
 }
 
-void SResetToDefaultPropertyEditor::UpdateDiffersFromDefaultState()
+EVisibility SResetToDefaultPropertyEditor::GetDiffersFromDefaultAsVisibility() const
 {
+	bool bValueDiffersFromDefault = false;
 	if (OptionalCustomResetToDefault.IsSet())
 	{
 		bValueDiffersFromDefault = OptionalCustomResetToDefault.GetValue().IsResetToDefaultVisible(PropertyHandle);
@@ -106,10 +99,6 @@ void SResetToDefaultPropertyEditor::UpdateDiffersFromDefaultState()
 	{
 		bValueDiffersFromDefault = PropertyHandle->CanResetToDefault();
 	}
-}
-
-EVisibility SResetToDefaultPropertyEditor::GetDiffersFromDefaultAsVisibility() const
-{
 	return bValueDiffersFromDefault ? EVisibility::Visible : NonVisibleState;
 }
 

@@ -14,13 +14,19 @@
 
 #define UE_API PROPERTYEDITOR_API
 
-struct FGeometry;
-
 /** 
  * Delegate used to get the text to display when resetting our value
  * This will only be used when we are not using a property handle.
  */
 DECLARE_DELEGATE_RetVal(FText, FOnGetResetToDefaultText);
+
+class SResetToDefaultMenu;
+
+template <>
+struct TWidgetTypeTraits<SResetToDefaultMenu>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
 
 /**
  * Displays a reset to default menu for a set of properties
@@ -63,27 +69,25 @@ public:
 	UE_API void AddProperty( TSharedRef<class IPropertyHandle> InProperty );
 
 private:
-	UE_API virtual void Tick( const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime ) override;
-
 	/**
 	 * @return The visibility of the reset to default widget
 	 */
-	UE_API EVisibility GetResetToDefaultVisibility() const;
+	EVisibility GetResetToDefaultVisibility() const;
 
 	/**
 	 * Called when the menu is open to regenerate the default menu content
 	 */
-	UE_API TSharedRef<class SWidget> OnGenerateResetToDefaultMenuContent();
+	TSharedRef<class SWidget> OnGenerateResetToDefaultMenuContent();
 
 	/**
 	 * Resets property to default, only used when our property handle is not valid.
 	 */
-	UE_API void ResetToDefault();
+	void ResetToDefault();
 
 	/**
 	 * Resets all properties to default
 	 */
-	UE_API void ResetAllToDefault();
+	void ResetAllToDefault();
 private:
 
 	/** Properties that should be displayed in the menu */
@@ -91,9 +95,6 @@ private:
 
 	/** The visibility to use when the properties are already the default */
 	EVisibility VisibilityWhenDefault;
-
-	/** Whether or this menu should be visible */
-	bool bShouldBeVisible;
 
 	/** Attribute used to determine whether we are different from the default */
 	TAttribute<bool> DiffersFromDefault;

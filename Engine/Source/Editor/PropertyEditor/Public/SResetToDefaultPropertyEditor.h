@@ -15,7 +15,14 @@
 
 // Forward decl
 class FResetToDefaultOverride;
-struct FGeometry;
+
+class SResetToDefaultPropertyEditor;
+
+template <>
+struct TWidgetTypeTraits<SResetToDefaultPropertyEditor>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
 
 /** Widget showing the reset to default value button */
 class SResetToDefaultPropertyEditor : public SCompoundWidget
@@ -34,15 +41,11 @@ public:
 	UE_API void Construct( const FArguments& InArgs, const TSharedPtr< class IPropertyHandle>& InPropertyHandle );
 
 private:
-	UE_API FText GetResetToolTip() const;
+	FText GetResetToolTip() const;
 
-	UE_API EVisibility GetDiffersFromDefaultAsVisibility() const;
+	EVisibility GetDiffersFromDefaultAsVisibility() const;
 
-	UE_API void Tick( const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime );
-
-	UE_API FReply OnResetClicked();
-
-	UE_API void UpdateDiffersFromDefaultState();
+	FReply OnResetClicked();
 
 private:
 	TOptional<FResetToDefaultOverride> OptionalCustomResetToDefault;
@@ -50,8 +53,6 @@ private:
 	TSharedPtr< class IPropertyHandle > PropertyHandle;
 
 	EVisibility NonVisibleState;
-
-	bool bValueDiffersFromDefault;
 };
 
 #undef UE_API

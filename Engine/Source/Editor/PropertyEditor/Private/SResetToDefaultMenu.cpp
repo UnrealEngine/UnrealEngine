@@ -17,7 +17,6 @@
 #include "Widgets/Input/SComboButton.h"
 
 class SWidget;
-struct FGeometry;
 
 void SResetToDefaultMenu::AddProperty( TSharedRef<IPropertyHandle> InProperty )
 {
@@ -34,6 +33,8 @@ void SResetToDefaultMenu::Construct( const FArguments& InArgs )
 	DiffersFromDefault = InArgs._DiffersFromDefault;
 	OnResetToDefault = InArgs._OnResetToDefault;
 	OnGetResetToDefaultText = InArgs._OnGetResetToDefaultText;
+
+	SetCanTick(false);
 
 	ChildSlot
 	[
@@ -52,10 +53,9 @@ void SResetToDefaultMenu::Construct( const FArguments& InArgs )
 	];
 }
 
-void SResetToDefaultMenu::Tick( const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime )
+EVisibility SResetToDefaultMenu::GetResetToDefaultVisibility() const
 {
-	// Cache the reset to default visibility
-	bShouldBeVisible = DiffersFromDefault.Get();
+	bool bShouldBeVisible = DiffersFromDefault.Get();
 	for ( int32 PropIndex = 0; PropIndex < Properties.Num(); ++PropIndex )
 	{
 		TSharedRef<IPropertyHandle> Property = Properties[PropIndex];
@@ -66,11 +66,7 @@ void SResetToDefaultMenu::Tick( const FGeometry& AllottedGeometry, const double 
 			break;
 		}
 	}
-}
 
-
-EVisibility SResetToDefaultMenu::GetResetToDefaultVisibility() const
-{
 	return bShouldBeVisible ? EVisibility::Visible : VisibilityWhenDefault;
 }
 
