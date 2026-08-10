@@ -330,7 +330,7 @@ CORE_API void BasicFatalLogWithProgramCounter(TStaticBasicLogRecordParam<FormatC
 	#define UE_CLOGF(Condition, CategoryName, Verbosity, Format, ...) \
 	{ \
 		static_assert(::TIsArrayOrRefOfTypeByPredicate<decltype(Format), ::TIsCharEncodingCompatibleWithUTF8CHAR>::Value, "Formatting string must be a UTF8CHAR or ANSICHAR array."); \
-		UE_PRIVATE_LOG(if (Condition), constexpr, CategoryName, Verbosity, UTF8TEXT(Format), ##__VA_ARGS__) \
+		UE_PRIVATE_LOG(if (Condition), constexpr, CategoryName, Verbosity, Format, ##__VA_ARGS__) \
 	}
 
 	/** Private macro used to implement the public log macros. DO NOT CALL DIRECTLY! */
