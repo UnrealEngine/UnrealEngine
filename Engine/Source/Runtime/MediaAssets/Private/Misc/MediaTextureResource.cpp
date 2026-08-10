@@ -8,30 +8,23 @@
 #include "ExternalTexture.h"
 #include "IMediaModule.h"
 #include "IMediaClock.h"
-#include "IMediaPlayer.h"
-#include "IMediaSamples.h"
+#include "IMediaClockSink.h"
 #include "IMediaTextureSample.h"
 #include "IMediaTextureSampleConverter.h"
 #include "MediaDelegates.h"
-#include "MediaPlayerFacade.h"
 #include "MediaSampleSource.h"
 #include "MediaShaders.h"
 #include "PipelineStateCache.h"
 #include "RenderCaptureInterface.h"
 #include "RenderGraphUtils.h"
-#include "SceneUtils.h"
 #include "Shader.h"
-#include "StaticBoundShaderState.h"
 #include "RenderUtils.h"
 #include "RHIStaticStates.h"
 #include "RHIUtilities.h"
 #include "GenerateMips.h"
+#include "Misc/Timespan.h"
 #include "ProfilingDebugging/CsvProfiler.h"
 #include "ProfilingDebugging/RealtimeGPUProfiler.h"
-#include "Async/Async.h"
-
-
-#include "HDRHelper.h"
 
 #include "MediaTexture.h"
 
@@ -77,7 +70,7 @@ namespace UE::MediaTexture::Private
 		return static_cast<int32>(NumMips);
 	}
 
-	uint8 ClampNumMips(uint8 InNumMips, const FIntPoint& InDim)
+	static uint8 ClampNumMips(uint8 InNumMips, const FIntPoint& InDim)
 	{
 		if (InNumMips > 1u)
 		{
@@ -88,7 +81,7 @@ namespace UE::MediaTexture::Private
 		return InNumMips;
 	}
 
-	uint8 CalcGeneratedNumMips(const IMediaTextureSample& InSample, bool bInEnableGenMips)
+	static uint8 CalcGeneratedNumMips(const IMediaTextureSample& InSample, bool bInEnableGenMips)
 	{
 		if (bInEnableGenMips && !MediaTextureSampleFormat::IsBlockCompressedFormat(InSample.GetFormat()))
 		{
@@ -141,7 +134,6 @@ template<typename ObjectRefType> struct TGPUsyncedDataDeleter : public IMediaClo
 		FRetiringObjectInfo Info;
 		Info.Object = Object;
 		Info.GPUFence = RHICreateGPUFence(TEXT("MediaTextureResourceReuseFence"));
-		Info.RetireTime = FPlatformTime::Seconds();
 
 		// Insert fence. We assume that GPU-workload-wise this marks the spot usage of the sample is done
 		RHICmdList.WriteGPUFence(Info.GPUFence);
@@ -193,7 +185,6 @@ private:
 	{
 		ObjectRefType Object;
 		FGPUFenceRHIRef GPUFence;
-		double RetireTime;
 	};
 
 	TWeakPtr<TGPUsyncedDataDeleter<ObjectRefType>, ESPMode::ThreadSafe> WeakThis;
@@ -766,8 +757,6 @@ void FMediaTextureResource::Render(const FRenderParams& Params)
 				// Generate mips as needed
 				if (CurrentNumMips > 1 && !Cleared && Sample->GetNumMips() == 1 && !IsBlockCompressedFormat(OutputTarget->GetFormat()))
 				{
-					check(OutputTarget);
-
 					CacheRenderTarget(OutputTarget, TEXT("MipGeneration"), MipGenerationCache);
 
 					FRDGBuilder GraphBuilder(RHICmdList);
@@ -1203,6 +1192,9 @@ void FMediaTextureResource::GetColorSpaceConversionMatrixForSample(const TShared
 
  void FMediaTextureResource::ConvertTextureToOutput(FRHICommandListImmediate& RHICmdList, FRHITexture* InputTexture, const TSharedPtr<IMediaTextureSample, ESPMode::ThreadSafe>& Sample)
  {
+	// note: InputTexture is assumed to already be in a readable state; we never explicitly transition it here,
+	// mainly as some platforms may fail to orderly transition the resource due to special cases regarding their internal setup.
+
 	// perform the conversion
 	{
 		// We should never get here with a sample that contains mips!
@@ -1219,10 +1211,6 @@ void FMediaTextureResource::GetColorSpaceConversionMatrixForSample(const TShared
 		RHICmdList.Transition(FRHITransitionInfo(RenderTarget, ERHIAccess::Unknown, ERHIAccess::RTV));
 
 		FIntPoint OutputDim(RenderTarget->GetSizeXYZ().X, RenderTarget->GetSizeXYZ().Y);
-
-		// note: we are not explicitly transitioning the input texture to be readable here
-		// (we assume this to be the case already - main as some platforms may fail to orderly transition the resource due to special cases regarding their internal setup)
-		RHICmdList.Transition(FRHITransitionInfo(RenderTargetTextureRHI, ERHIAccess::Unknown, ERHIAccess::RTV));
 
 		FRHIRenderPassInfo RPInfo(RenderTarget, ERenderTargetActions::DontLoad_Store);
 		RHICmdList.BeginRenderPass(RPInfo, TEXT("ConvertMedia"));
@@ -1534,9 +1522,6 @@ void FMediaTextureResource::GetColorSpaceConversionMatrixForSample(const TShared
 			}
 
 			RHICmdList.SetStreamSource(0, VertexBuffer, 0);
-			// set viewport to RT size
-			RHICmdList.SetViewport(0, 0, 0.0f, (float)OutputDim.X, (float)OutputDim.Y, 1.0f);
-
 			RHICmdList.DrawPrimitive(0, 2, 1);
 		}
 		RHICmdList.EndRenderPass();
@@ -1617,7 +1602,6 @@ void FMediaTextureResource::GetColorSpaceConversionMatrixForSample(const TShared
 		}
 
 		RHICmdList.SetStreamSource(0, VertexBuffer, 0);
-		RHICmdList.SetViewport(0, 0, 0.0f, (float)OutputDim.X, (float)OutputDim.Y, 1.0f);
 		RHICmdList.DrawPrimitive(0, 2, 1);
 	}
 	RHICmdList.EndRenderPass();
@@ -1762,9 +1746,6 @@ void FMediaTextureResource::CopyFromExternalTexture(FRHICommandListImmediate& RH
 			// draw full size quad into render target
 			FBufferRHIRef VertexBuffer = CreateTempMediaVertexBuffer(RHICmdList);
 			RHICmdList.SetStreamSource(0, VertexBuffer, 0);
-			// set viewport to RT size
-			RHICmdList.SetViewport(0, 0, 0.0f, (float)OutputDim.X, (float)OutputDim.Y, 1.0f);
-
 			RHICmdList.DrawPrimitive(0, 2, 1);
 		}
 		RHICmdList.EndRenderPass();

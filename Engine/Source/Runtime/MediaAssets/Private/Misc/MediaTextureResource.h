@@ -3,47 +3,26 @@
 #pragma once
 
 #include "CoreTypes.h"
-#include "Containers/Queue.h"
 #include "Math/Color.h"
 #include "MediaSampleSource.h"
 #include "Misc/Guid.h"
-#include "Misc/Timespan.h"
 #include "Templates/RefCounting.h"
 #include "Templates/SharedPointer.h"
 #include "TextureResource.h"
 #include "UnrealClient.h"
 #include "IMediaTimeSource.h"
 #include "RHIResources.h"
-#include "Async/Async.h"
-#include "RenderingThread.h"
 #include "RendererInterface.h"
 #include "ColorManagement/ColorSpace.h"
 
-class FMediaPlayerFacade;
-class IMediaPlayer;
 class IMediaTextureSample;
 class UMediaTexture;
-struct FGenerateMipsStruct;
 struct FPriorSamples;
 
-enum class EMediaTextureSinkFormat;
-enum class EMediaTextureSinkMode;
 enum class EMediaTextureOutputProtection;
 
 namespace UE::MediaTexture::Private
 {
-	/** Clamps the number of mips to the maximum needed mips given the texture dimensions. */
-	uint8 ClampNumMips(uint8 InNumMips, const FIntPoint& InDim);
-
-	/**
-	 * @brief Calculates the target number of generated mips for a given sample.
-	 *
-	 * @param InSample Decoded sample.
-	 * @param bInEnableGenMips Indicate if mip generation is enabled.
-	 * @return Expected number of generated mips.
-	 */
-	uint8 CalcGeneratedNumMips(const IMediaTextureSample& InSample, bool bInEnableGenMips);
-
 	/**
 	 * @brief Calculates the expected texture resource number of mips for the given sample.
 	 * Sample source mips take priority over generated ones.
@@ -85,14 +64,6 @@ public:
 	/** Parameters for the Render method. */
 	struct FRenderParams
 	{
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		FRenderParams() = default;
-		FRenderParams(const FRenderParams& InOther) = default;
-		FRenderParams(FRenderParams&& InOther) = default;
-		FRenderParams& operator=(const FRenderParams&) = default;
-		FRenderParams& operator=(FRenderParams&&) = default;
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 		/** Whether the texture can be cleared. */
 		bool CanClear;
 
@@ -108,12 +79,8 @@ public:
 		/** The player's play rate. */
 		float Rate;
 
-		/** The player facade that provides the video samples to render. */
+		/** The sample queue that provides the video samples to render. */
 		TWeakPtr<FMediaTextureSampleSource, ESPMode::ThreadSafe> SampleSource;
-
-		/** Number of mips wanted */
-		UE_DEPRECATED(5.6, "Unused since UMediaTexture NumMips is now deprecated.")
-		uint8 NumMips;
 
 		/** The time of the video frame to render (in player's clock). */
 		FMediaTimeStamp Time;
@@ -284,9 +251,6 @@ private:
 
 	/** Current texture sampler mip bias. */
 	float CurrentMipMapBias;
-
-	/** The current media player facade to get video samples from. */
-	TWeakPtr<FMediaPlayerFacade, ESPMode::ThreadSafe> PlayerFacadePtr;
 
 	/** cached media sample to postpone releasing it until the next sample rendering as it can get overwritten due to asynchronous rendering */
 	TSharedPtr<IMediaTextureSample, ESPMode::ThreadSafe> CurrentSample;
