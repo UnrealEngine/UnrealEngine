@@ -78,7 +78,7 @@ namespace Jupiter.Common
 		/// dehydrated - evicted from memory to reduce memory usage. The data remains durable in the segment
 		/// logs and is lazily reloaded on the next access. Set to zero to never dehydrate this namespace.
 		/// </summary>
-		public TimeSpan? DehydrationIdleThreshold { get; set; } = TimeSpan.FromMinutes(60);
+		public TimeSpan? DehydrationIdleThreshold { get; set; } = TimeSpan.FromMinutes(30);
 	}
 
 	public class NamespacePolicyResolver : INamespacePolicyResolver

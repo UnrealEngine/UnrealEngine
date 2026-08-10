@@ -371,6 +371,9 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 
 	private async Task RehydratePartitionAsync(CancellationToken token)
 	{
+		// Publish a fresh single-flight gate before dropping _isHydrated so any concurrent (and the following)
+		// access re-hydrates via the new gate instead of awaiting the stale, already-completed hydration Task.
+		_hydration = CreateHydrationLazy();
 		_isHydrated = false;
 		_store.Clear();
 		long previousTrackedBytes = Interlocked.Exchange(ref _trackedBytes, 0);
@@ -379,7 +382,6 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 			s_partitionSizeCounter!.Add(-previousTrackedBytes, _metricTags);
 		}
 		_lastHydratedSegment = null;
-		_hydration = CreateHydrationLazy();
 		await EnsureHydrationAsync(token);
 	}
 
@@ -435,6 +437,10 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 			s_partitionSizeCounter!.Add(-previousTrackedBytes, _metricTags);
 		}
 		_lastHydratedSegment = null;
+		// Publish a fresh single-flight gate before dropping _isHydrated so the next access re-hydrates via the
+		// new gate instead of awaiting the stale, already-completed hydration Task. The volatile write ordering
+		// guarantees any caller that observes _isHydrated == false also observes the new gate.
+		_hydration = CreateHydrationLazy();
 		_isHydrated = false;
 		return true;
 	}
