@@ -788,7 +788,7 @@ void FNiagaraSystemToolkit::ClearAssetThumbnail()
 	else if (SystemToolkitMode == ESystemToolkitMode::Emitter)
 	{
 		TSharedPtr<FNiagaraEmitterViewModel> EditableEmitterViewModel = GetEditedEmitterViewModel();
-		UNiagaraEmitter* EditableEmitter = EditableEmitterViewModel.IsValid() ? EditableEmitterViewModel->GetEmitter().Emitter : nullptr;
+		UNiagaraEmitter* EditableEmitter = EditableEmitterViewModel.IsValid() ? EditableEmitterViewModel->GetEmitter().Emitter.Get() : nullptr;
 
 		// The original asset is cleared here rather than deferred behind Apply, because the package thumbnail below is
 		// written to that same asset immediately. Splitting the two would leave a discarded apply half-cleared.
@@ -860,7 +860,7 @@ bool FNiagaraSystemToolkit::HasAssetThumbnail() const
 	}
 
 	TSharedPtr<FNiagaraEmitterViewModel> EditableEmitterViewModel = GetEditedEmitterViewModel();
-	const UNiagaraEmitter* EditableEmitter = EditableEmitterViewModel.IsValid() ? EditableEmitterViewModel->GetEmitter().Emitter : nullptr;
+	const UNiagaraEmitter* EditableEmitter = EditableEmitterViewModel.IsValid() ? EditableEmitterViewModel->GetEmitter().Emitter.Get() : nullptr;
 	return EditableEmitter != nullptr && EditableEmitter->ThumbnailImage != nullptr;
 }
 
