@@ -382,8 +382,8 @@ namespace UE::UAF::Transformers
 						{
 							if (MapB == nullptr)
 							{
-								// This map doesn't have a matching pair
-								// Our output is A and thus already contains this
+								// This map doesn't have a matching pair, duplicate it
+								OutputMaps.Append(MapA->Duplicate(OutputMaps.GetAllocator()));
 							}
 							else
 							{
@@ -864,7 +864,7 @@ namespace UE::UAF::Transformers
 				FUnboundValueMapJoinOp(),
 				[WeightB, OutputVectors](FName Name, const FVectorAnimationAttribute* A, const FVectorAnimationAttribute* B)
 				{
-					// Missing values are set to the identity
+					// Missing values are set to the zero vector
 					const FVector& ValueA = A != nullptr ? A->Value : FVector::ZeroVector;
 					const FVector& ValueB = B != nullptr ? B->Value : FVector::ZeroVector;
 

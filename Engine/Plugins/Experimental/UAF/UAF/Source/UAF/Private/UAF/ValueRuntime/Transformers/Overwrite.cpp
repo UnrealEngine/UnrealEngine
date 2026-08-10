@@ -525,7 +525,7 @@ namespace UE::UAF::Transformers
 				// We allocated a new output, append to it
 				for (auto It = InputTransforms->CreateConstIterator(); It; ++It)
 				{
-					FBoneTransformAnimationAttribute Output{ It.GetValue()->Value * VWeight };
+					FTransformAnimationAttribute Output{ It.GetValue()->Value * VWeight };
 					OutputTransforms->Append(It.GetName(), Output);
 				}
 			}

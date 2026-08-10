@@ -1336,7 +1336,7 @@ namespace UE::UAF::Transformers
 			if (Output == nullptr)
 			{
 				const FBoundValueMap::FConstructArgs Args(Additive->GetTypedSet(), Additive->GetValueType(), OutputAllocator);
-				Output = MakeBoundValueMap<FFloatAnimationAttribute>(Args);
+				Output = MakeBoundValueMap<FIntegerAnimationAttribute>(Args);
 			}
 
 			if (Base == nullptr)
@@ -1660,7 +1660,7 @@ namespace UE::UAF::Transformers
 				FUnboundValueMapJoinOp(),
 				[AdditiveWeight, OutputVectors](FName Name, const FVectorAnimationAttribute* BaseValue, const FVectorAnimationAttribute* AdditiveValue)
 				{
-					// Missing values are set to identity
+					// Missing values are set to the zero vector
 					const FVector BaseVector = BaseValue != nullptr ? BaseValue->Value : FVector::ZeroVector;
 					const FVector AdditiveVector = AdditiveValue != nullptr ? AdditiveValue->Value : FVector::ZeroVector;
 
@@ -1691,7 +1691,7 @@ namespace UE::UAF::Transformers
 
 			if (Base == nullptr)
 			{
-				UE_LOGF(LogAnimation, Warning, "FApplyAdditiveSpace_VectorAttribute::QuaternionBoundValueMap: Could not transform bound value map - no base provided and no reference found. Setting to identity instead.");
+				UE_LOGF(LogAnimation, Warning, "FApplyAdditiveSpace_QuaternionAttribute::TransformBoundValueMap: Could not transform bound value map - no base provided and no reference found. Setting to identity instead.");
 				Output->FillWithIdentity(false);
 				return;
 			}

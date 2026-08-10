@@ -177,27 +177,27 @@ namespace UE::UAF::Transformers
 								// No transformer was found for this value type, retain the one with the largest weight
 								if (LayerWeight >= 0.5f)
 								{
-									// B has more weight
+									// Layer has more weight
 									if (bIsOutputBase)
 									{
-										// A is our output, copy it over
+										// Base is our output, copy it over
 										LayerMap->CopyTo(*BaseMap);
 									}
 									else
 									{
-										// B is our output, nothing to do
+										// Layer is our output, nothing to do
 									}
 								}
 								else
 								{
-									// A has more weight
+									// Base has more weight
 									if (bIsOutputBase)
 									{
-										// A is our output, nothing to do
+										// Base is our output, nothing to do
 									}
 									else
 									{
-										// B is our output, copy it over
+										// Layer is our output, copy it over
 										BaseMap->CopyTo(*LayerMap);
 									}
 								}
@@ -467,13 +467,18 @@ namespace UE::UAF::Transformers
 				FUnboundValueMapJoinOp(),
 				[LayerWeight, OutputBoneTransforms](FName Name, const FBoneTransformAnimationAttribute* BaseValue, const FBoneTransformAnimationAttribute* LayerValue)
 				{
-					// Mismatched pairs are ignored
+					// Layer values without a base are dropped
 					if (BaseValue != nullptr && LayerValue != nullptr)
 					{
 						FBoneTransformAnimationAttribute Output = *BaseValue;
 						Output.Value.BlendWith(LayerValue->Value, LayerWeight);
 
 						OutputBoneTransforms->Append(Name, Output);
+					}
+					else if (BaseValue != nullptr)
+					{
+						// Nothing to layer with, retain the base value
+						OutputBoneTransforms->Append(Name, *BaseValue);
 					}
 				},
 				BaseBoneTransforms->CreateConstIterator(),
@@ -558,7 +563,7 @@ namespace UE::UAF::Transformers
 				FUnboundValueMapJoinOp(),
 				[LayerWeight, OutputFloats](FName Name, const FFloatAnimationAttribute* BaseValue, const FFloatAnimationAttribute* LayerValue)
 				{
-					// Mismatched pairs are ignored
+					// Layer values without a base are dropped
 					if (BaseValue != nullptr && LayerValue != nullptr)
 					{
 						FFloatAnimationAttribute Output{ FMath::Lerp(BaseValue->Value, LayerValue->Value, LayerWeight) };
@@ -566,6 +571,7 @@ namespace UE::UAF::Transformers
 					}
 					else if (BaseValue != nullptr)
 					{
+						// Nothing to layer with, retain the base value
 						OutputFloats->Append(Name, *BaseValue);
 					}
 				},
@@ -597,7 +603,7 @@ namespace UE::UAF::Transformers
 
 			const TBoundValueMap<FIntegerAnimationAttribute>* BaseIntegers = CastChecked<FIntegerAnimationAttribute>(Base);
 			const TBoundValueMap<FIntegerAnimationAttribute>* LayerIntegers = CastChecked<FIntegerAnimationAttribute>(Layer);
-			const TBoundValueMap<FFloatAnimationAttribute>* PerValueWeightIntegers = PerValueWeights != nullptr ? CastChecked<FFloatAnimationAttribute>(PerValueWeights) : nullptr;
+			const TBoundValueMap<FFloatAnimationAttribute>* PerValueWeightFloats = PerValueWeights != nullptr ? CastChecked<FFloatAnimationAttribute>(PerValueWeights) : nullptr;
 			TBoundValueMap<FIntegerAnimationAttribute>* OutputIntegers = CastChecked<FIntegerAnimationAttribute>(OutputMap);
 
 			// Use an outer join over our base, layer, and weights
@@ -626,7 +632,7 @@ namespace UE::UAF::Transformers
 						const FAttributeSetIndex PerWeightSetIndex = PerValueWeightTypedSet->GetIndex(BaseBindingIndex);
 						if (PerWeightSetIndex.IsValid())
 						{
-							LayerWeight = PerValueWeightIntegers->GetValue(PerWeightSetIndex).Value;
+							LayerWeight = PerValueWeightFloats->GetValue(PerWeightSetIndex).Value;
 							LayerWeight = FMath::Clamp(LayerWeight, 0.0, 1.0);
 						}
 					}
@@ -657,12 +663,17 @@ namespace UE::UAF::Transformers
 				FUnboundValueMapJoinOp(),
 				[LayerWeightDouble, BaseWeightDouble, OutputIntegers](FName Name, const FIntegerAnimationAttribute* BaseValue, const FIntegerAnimationAttribute* LayerValue)
 				{
-					// Mismatched pairs are ignored
+					// Layer values without a base are dropped
 					if (BaseValue != nullptr && LayerValue != nullptr)
 					{
 						int32 Result = FMath::TruncToInt32(BaseValue->Value * BaseWeightDouble + LayerValue->Value * LayerWeightDouble);
-						
+
 						OutputIntegers->Append(Name, FIntegerAnimationAttribute { Result });
+					}
+					else if (BaseValue != nullptr)
+					{
+						// Nothing to layer with, retain the base value
+						OutputIntegers->Append(Name, *BaseValue);
 					}
 				},
 				BaseIntegers->CreateConstIterator(),
@@ -746,13 +757,18 @@ namespace UE::UAF::Transformers
 				FUnboundValueMapJoinOp(),
 				[LayerWeight, OutputBoneTransforms](FName Name, const FTransformAnimationAttribute* BaseValue, const FTransformAnimationAttribute* LayerValue)
 				{
-					// Mismatched pairs are ignored
+					// Layer values without a base are dropped
 					if (BaseValue != nullptr && LayerValue != nullptr)
 					{
 						FTransformAnimationAttribute Output = *BaseValue;
 						Output.Value.BlendWith(LayerValue->Value, LayerWeight);
 
 						OutputBoneTransforms->Append(Name, Output);
+					}
+					else if (BaseValue != nullptr)
+					{
+						// Nothing to layer with, retain the base value
+						OutputBoneTransforms->Append(Name, *BaseValue);
 					}
 				},
 				BaseTransforms->CreateConstIterator(),
@@ -837,7 +853,7 @@ namespace UE::UAF::Transformers
 				FUnboundValueMapJoinOp(),
 				[LayerWeight, OutputVectors](FName Name, const FVectorAnimationAttribute* BaseValue, const FVectorAnimationAttribute* LayerValue)
 				{
-					// Mismatched pairs are ignored
+					// Layer values without a base are dropped
 					if (BaseValue != nullptr && LayerValue != nullptr)
 					{
 						FVectorAnimationAttribute Output = *BaseValue;
@@ -848,6 +864,7 @@ namespace UE::UAF::Transformers
 					}
 					else if (BaseValue != nullptr)
 					{
+						// Nothing to layer with, retain the base value
 						OutputVectors->Append(Name, *BaseValue);
 					}
 				},
@@ -933,7 +950,7 @@ namespace UE::UAF::Transformers
 				FUnboundValueMapJoinOp(),
 				[LayerWeight, OutputQuaternions](FName Name, const FQuaternionAnimationAttribute* BaseValue, const FQuaternionAnimationAttribute* LayerValue)
 				{
-					// Mismatched pairs are ignored
+					// Layer values without a base are dropped
 					if (BaseValue != nullptr && LayerValue != nullptr)
 					{
 						FQuaternionAnimationAttribute Output = *BaseValue;
@@ -941,6 +958,11 @@ namespace UE::UAF::Transformers
 						Output.Value.Normalize();
 
 						OutputQuaternions->Append(Name, Output);
+					}
+					else if (BaseValue != nullptr)
+					{
+						// Nothing to layer with, retain the base value
+						OutputQuaternions->Append(Name, *BaseValue);
 					}
 				},
 				BaseQuaternions->CreateConstIterator(),
