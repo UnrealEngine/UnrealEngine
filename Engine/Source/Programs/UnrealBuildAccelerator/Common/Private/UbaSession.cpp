@@ -2294,7 +2294,8 @@ namespace uba
 
 	void Session::SetProcessAsIdle(ProcessImpl& process, BinaryReader& prevStats, u32 prevExitCode)
 	{
-		m_trace.ProcessEnvironmentUpdated(process.GetId(), TCV("IDLE"), prevExitCode, prevStats.GetPositionData(), prevStats.GetLeft(), TCV(""));
+		const Vector<ProcessLogLine>* prevLogLines = (prevExitCode != 0 || m_detailedTrace) ? &process.m_logLines : nullptr;
+		m_trace.ProcessEnvironmentUpdated(process.GetId(), TCV("IDLE"), prevExitCode, prevStats.GetPositionData(), prevStats.GetLeft(), TCV(""), prevLogLines);
 		process.m_processStats = {};
 		process.m_sessionStats = {};
 		process.m_storageStats = {};
@@ -3577,7 +3578,8 @@ namespace uba
 		if (!outNewProcess)
 			return true;
 
-		m_trace.ProcessEnvironmentUpdated(process.GetId(), outNextProcess.description, prevExitCode, prevStats.GetPositionData(), prevStats.GetLeft(), outNextProcess.breadcrumbs);
+		const Vector<ProcessLogLine>* prevLogLines = (prevExitCode != 0 || m_detailedTrace) ? &process.GetLogLines() : nullptr;
+		m_trace.ProcessEnvironmentUpdated(process.GetId(), outNextProcess.description, prevExitCode, prevStats.GetPositionData(), prevStats.GetLeft(), outNextProcess.breadcrumbs, prevLogLines);
 		return true;
 	}
 

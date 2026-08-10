@@ -3006,6 +3006,9 @@ namespace uba
 		writer.WriteBool(true);
 		writer.WriteU32(pi.m_id);
 		writer.WriteU32(prevExitCode);
+		// Log lines of the finished process, so the session trace can attribute them to the block that produced them
+		u32* lineCount = (u32*)writer.AllocWrite(sizeof(u32));
+		*lineCount = prevExitCode != 0 ? WriteLogLines(writer, pi) : 0;
 		processStats.Write(writer);
 		writer.WriteBytes(statsReader.GetPositionData(), statsReader.GetLeft());
 

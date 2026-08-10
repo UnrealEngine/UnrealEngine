@@ -2311,8 +2311,19 @@ namespace uba
 		{
 			u32 processId = reader.ReadU32();
 			u32 prevExitCode = 0; // Idle exit code is always success
+			Vector<ProcessLogLine> prevLogLines;
 			if (isFirstGet)
+			{
 				prevExitCode = reader.ReadU32();
+				u32 logLineCount = reader.ReadU32();
+				prevLogLines.reserve(logLineCount);
+				while (logLineCount-- != 0)
+				{
+					TString text = reader.ReadString();
+					LogEntryType type = LogEntryType(reader.ReadByte());
+					prevLogLines.push_back({ std::move(text), type });
+				}
+			}
 
 			ProcessHandle h(GetProcess(processId));
 			if (!h.IsValid())
@@ -2324,6 +2335,8 @@ namespace uba
 			auto& remoteProcess = *(RemoteProcess*)h.m_process;
 			auto receivedFiles = std::move(remoteProcess.m_receivedFiles);
 			remoteProcess.m_writtenFiles.clear();
+			if (isFirstGet)
+				remoteProcess.m_logLines = std::move(prevLogLines);
 
 			Timer writeFilesTimer; // TODO: This should be added somewhere
 		
@@ -2372,7 +2385,8 @@ namespace uba
 			else if (!remoteProcess.m_isIdle)
 			{
 				// Stats are the previous call's stats
-				m_trace.ProcessEnvironmentUpdated(processId, TCV("IDLE"), prevExitCode, prevStats.GetPositionData(), prevStats.GetLeft(), TCV(""));
+				const Vector<ProcessLogLine>* tracedLogLines = (prevExitCode != 0 || m_detailedTrace) ? &remoteProcess.m_logLines : nullptr;
+				m_trace.ProcessEnvironmentUpdated(processId, TCV("IDLE"), prevExitCode, prevStats.GetPositionData(), prevStats.GetLeft(), TCV(""), tracedLogLines);
 				remoteProcess.m_isIdle = true;
 			}
 		}
