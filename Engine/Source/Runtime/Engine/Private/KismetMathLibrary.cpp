@@ -183,6 +183,12 @@ void UKismetMathLibrary::ReportError_DaysInMonth()
 
 bool UKismetMathLibrary::RandomBoolWithWeight(float Weight)
 {
+#if WITH_EDITOR
+	if (const FRandomStream* CookStream = UE::Cook::GetThreadScopeRandomStream())
+	{
+		return RandomBoolWithWeightFromStream(*CookStream, Weight);
+	}
+#endif
 	//If the Weight equals to 0.0f then always return false
 	if (Weight <= 0.0f)
 	{
@@ -575,16 +581,34 @@ void UKismetMathLibrary::SetQuaternionSpringStateAngularVelocity(FQuaternionSpri
 
 FVector UKismetMathLibrary::RandomUnitVector()
 {
+#if WITH_EDITOR
+	if (const FRandomStream* CookStream = UE::Cook::GetThreadScopeRandomStream())
+	{
+		return RandomUnitVectorFromStream(*CookStream);
+	}
+#endif
 	return FMath::VRand();
 }
 
 FVector UKismetMathLibrary::RandomUnitVectorInEllipticalConeInRadians(FVector ConeDir, float MaxYawInRadians, float MaxPitchInRadians)
 {
+#if WITH_EDITOR
+	if (const FRandomStream* CookStream = UE::Cook::GetThreadScopeRandomStream())
+	{
+		return RandomUnitVectorInEllipticalConeInRadiansFromStream(*CookStream, ConeDir, MaxYawInRadians, MaxPitchInRadians);
+	}
+#endif
 	return FMath::VRandCone(ConeDir, MaxYawInRadians, MaxPitchInRadians);
 }
 
 FRotator UKismetMathLibrary::RandomRotator(bool bRoll)
 {
+#if WITH_EDITOR
+	if (const FRandomStream* CookStream = UE::Cook::GetThreadScopeRandomStream())
+	{
+		return RandomRotatorFromStream(*CookStream, bRoll);
+	}
+#endif
 	FRotator RRot;
 	RRot.Yaw = FMath::FRand() * 360.f;
 	RRot.Pitch = FMath::FRand() * 360.f;
@@ -1127,6 +1151,14 @@ void UKismetMathLibrary::ResetRandomStream(const FRandomStream& Stream)
 
 void UKismetMathLibrary::SeedRandomStream(FRandomStream& Stream)
 {
+#if WITH_EDITOR
+	if (const FRandomStream* CookStream = UE::Cook::GetThreadScopeRandomStream())
+	{
+		// Mirror FMath::Rand()'s [0, RAND_MAX] range so a cooked construction script bakes a deterministic seed.
+		Stream.Initialize(CookStream->RandHelper(RAND_MAX + 1));
+		return;
+	}
+#endif
 	Stream.GenerateNewSeed();
 }
 
