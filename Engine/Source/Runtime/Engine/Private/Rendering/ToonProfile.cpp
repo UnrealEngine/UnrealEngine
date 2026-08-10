@@ -592,19 +592,25 @@ IPooledRenderTarget* FToonProfileTextureManager::GetAtlasTexture(FRDGBuilder& Gr
 			FRDGBufferRef EnvSpecularRampBuffer = CreateBufferFromColorCurve(Data.EnvSpecularRamp);
 			PassParameters->EnvSpecularRampBufferSRV = GraphBuilder.CreateSRV(EnvSpecularRampBuffer, Format);
 
-			PassParameters->DiffuseRampOffsetTexture = GraphBuilder.RegisterExternalTexture(CreateRenderTarget(DiffuseRampOffsetTexture2DRHI, TEXT("DiffuseRampOffsetTexture")));
+			// Helper to select SkipTracking or not based on if it's a immutable global render resource. We don't want to let RegisterExternalTexture transition the resource.
+			const auto SelectTextureFlag = [](bool bUserTexture)
+			{
+				return bUserTexture ? ERDGTextureFlags::None : ERDGTextureFlags::SkipTracking;
+			};
+
+			PassParameters->DiffuseRampOffsetTexture = GraphBuilder.RegisterExternalTexture(CreateRenderTarget(DiffuseRampOffsetTexture2DRHI, TEXT("DiffuseRampOffsetTexture")), SelectTextureFlag(bHasDiffuseRampOffsetTexture));
 			PassParameters->DiffuseRampOffsetTextureSampler = TStaticSamplerState<SF_Trilinear, AM_Wrap, AM_Wrap>::GetRHI();
 
-			PassParameters->SpecularRampOffsetTexture = GraphBuilder.RegisterExternalTexture(CreateRenderTarget(SpecularRampOffsetTexture2DRHI, TEXT("SpecularRampOffsetTexture")));
+			PassParameters->SpecularRampOffsetTexture = GraphBuilder.RegisterExternalTexture(CreateRenderTarget(SpecularRampOffsetTexture2DRHI, TEXT("SpecularRampOffsetTexture")), SelectTextureFlag(bHasSpecularRampOffsetTexture));
 			PassParameters->SpecularRampOffsetTextureSampler = TStaticSamplerState<SF_Trilinear, AM_Wrap, AM_Wrap>::GetRHI();
 
-			PassParameters->ShadowHatchingPatternTexture = GraphBuilder.RegisterExternalTexture(CreateRenderTarget(ShadowHatchingPatternTexture2DRHI, TEXT("ShadowHatchingPattern")));
+			PassParameters->ShadowHatchingPatternTexture = GraphBuilder.RegisterExternalTexture(CreateRenderTarget(ShadowHatchingPatternTexture2DRHI, TEXT("ShadowHatchingPattern")), SelectTextureFlag(bHasShadowHatchingPatternTexture));
 			PassParameters->ShadowHatchingPatternTextureSampler = TStaticSamplerState<SF_Trilinear, AM_Wrap, AM_Wrap>::GetRHI();
 
-			PassParameters->SpecularIndirectReflectionCubemapTexture = GraphBuilder.RegisterExternalTexture(CreateRenderTarget(SpecularIndirectReflectionCubemapTextureRHI, TEXT("SpecularIndirectReflectionCubemap")));
+			PassParameters->SpecularIndirectReflectionCubemapTexture = GraphBuilder.RegisterExternalTexture(CreateRenderTarget(SpecularIndirectReflectionCubemapTextureRHI, TEXT("SpecularIndirectReflectionCubemap")), SelectTextureFlag(bHasSpecularIndirectReflectionCubemapTexture));
 			PassParameters->SpecularIndirectReflectionCubemapTextureSampler = TStaticSamplerState<SF_Trilinear, AM_Wrap, AM_Wrap>::GetRHI();
 
-			PassParameters->SpecularIndirectReflection2DTexture = GraphBuilder.RegisterExternalTexture(CreateRenderTarget(SpecularIndirectReflection2DTextureRHI, TEXT("SpecularIndirectReflection2DTexture")));
+			PassParameters->SpecularIndirectReflection2DTexture = GraphBuilder.RegisterExternalTexture(CreateRenderTarget(SpecularIndirectReflection2DTextureRHI, TEXT("SpecularIndirectReflection2DTexture")), SelectTextureFlag(bHasSpecularIndirectReflection2DTexture));
 			PassParameters->SpecularIndirectReflection2DTextureSampler = TStaticSamplerState<SF_Trilinear, AM_Clamp, AM_Clamp>::GetRHI();
 
 			FToonProfileUpdateAtlasTileCS::FPermutationDomain PermutationVector;
