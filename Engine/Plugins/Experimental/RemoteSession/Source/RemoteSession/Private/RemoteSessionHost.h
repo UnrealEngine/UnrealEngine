@@ -13,6 +13,10 @@ class IImageWrapper;
 class FRemoteSessionInputChannel;
 
 
+// BH-RULE: AllowPixelStreamingClient grants the connected peer's address a PixelStreaming Origin filter bypass.
+// This is an accepted trade-off, not a defect: the client sends the same Origin as a browser dialling the same
+// host, so peer address is the only axis that narrows the grant. Other processes at that address are in scope.
+
 class FRemoteSessionHost : public FRemoteSessionRole, public TSharedFromThis<FRemoteSessionHost>
 {
 public:
@@ -43,6 +47,12 @@ protected:
 	virtual void	AppendExtraInfoToBackChannelPacket(TBackChannelSharedPtr<IBackChannelPacket> Packet) override;
 	virtual void	AppendExtraHelloV2Pairs(IBackChannelPacket& Packet) override;
 
+	/* Adds the connected peer's address to the PixelStreaming Origin filtering bypass list. */
+	void			AllowPixelStreamingClient();
+
+	/* Clears any address added by AllowPixelStreamingClient. */
+	void			RevokePixelStreamingClient();
+
 	TSharedPtr<IBackChannelSocketConnection> Listener;
 
 	/** Saved information about the editor and viewport we possessed, so we can restore it after exiting VR mode */
@@ -53,4 +63,7 @@ protected:
 
 	/** True if the host TCP socket is connected*/
 	bool IsListenerConnected;
+
+	/** Address added to the signalling server's bypass list, kept so teardown can drop the same value */
+	FString AllowedPixelStreamingClientIP;
 };

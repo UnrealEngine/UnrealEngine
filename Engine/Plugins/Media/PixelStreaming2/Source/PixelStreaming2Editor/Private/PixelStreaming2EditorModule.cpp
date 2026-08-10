@@ -143,6 +143,7 @@ namespace UE::EditorPixelStreaming2
 
 		StopStreaming();
 		StopSignalling(true);
+		AllowedClientIPs.Empty();
 	}
 
 	void FPixelStreaming2EditorModule::InitEditorStreaming(IPixelStreaming2RTCModule& Module)
@@ -364,6 +365,11 @@ namespace UE::EditorPixelStreaming2
 		}
 
 		SignallingServer->Launch(LaunchArgs);
+
+		for (const FString& AllowedClientIP : AllowedClientIPs)
+		{
+			SignallingServer->AddAllowedClientIP(AllowedClientIP);
+		}
 	}
 
 	void FPixelStreaming2EditorModule::StopSignalling(bool bForce)
@@ -392,6 +398,27 @@ namespace UE::EditorPixelStreaming2
 			return SignallingServer;
 		}
 		return nullptr;
+	}
+
+	void FPixelStreaming2EditorModule::AddAllowedClientIP(const FString& InClientIP)
+	{
+		// Cached verbatim, so callers should revoke with the same spelling they registered.
+		AllowedClientIPs.Add(InClientIP);
+
+		if (SignallingServer.IsValid())
+		{
+			SignallingServer->AddAllowedClientIP(InClientIP);
+		}
+	}
+
+	void FPixelStreaming2EditorModule::RemoveAllowedClientIP(const FString& InClientIP)
+	{
+		AllowedClientIPs.Remove(InClientIP);
+
+		if (SignallingServer.IsValid())
+		{
+			SignallingServer->RemoveAllowedClientIP(InClientIP);
+		}
 	}
 
 	void FPixelStreaming2EditorModule::SetSignallingDomain(const FString& InSignallingDomain)

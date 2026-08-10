@@ -6,10 +6,13 @@
 #include "BackChannel/Protocol/OSC/BackChannelOSCConnection.h"
 #include "Framework/Application/SlateApplication.h"
 #include "BackChannel/Transport/IBackChannelSocketConnection.h"
-#include "GenericPlatform/GenericPlatformApplicationMisc.h"
+#include "HAL/PlatformApplicationMisc.h"
 #include "RemoteSessionModule.h"
 #include "Trace/Trace.inl"
 #include "Engine/Engine.h"
+#include "IPAddress.h"
+#include "SocketSubsystem.h"
+#include "Sockets.h"
 
 #define ENABLE_PIXEL_STREAMING_2 1
 
@@ -59,6 +62,8 @@ FRemoteSessionHost::~FRemoteSessionHost()
 void FRemoteSessionHost::CloseConnections()
 {
 	FRemoteSessionRole::CloseConnections();
+
+	RevokePixelStreamingClient();
 
 	if (FSlateApplication::IsInitialized())
 	{
@@ -135,6 +140,8 @@ bool FRemoteSessionHost::ProcessStateChange(const ConnectionState NewState, cons
 							}
 						}
 					});
+
+					AllowPixelStreamingClient();
 
 					IPixelStreaming2EditorModule::Get().StartSignalling();
 				}
@@ -250,9 +257,61 @@ void FRemoteSessionHost::AppendExtraHelloV2Pairs(IBackChannelPacket& Packet)
 {
 	// Advertise whether the host is set up to accept native gesture events. Clients use this to
 	// gate gesture-event forwarding, so older clients without this CL simply ignore the pair.
-	const FString Value = FGenericPlatformApplicationMisc::AreNativeGesturesEnabled() ? TEXT("1") : TEXT("0");
+	const FString Value = FPlatformApplicationMisc::AreNativeGesturesEnabled() ? TEXT("1") : TEXT("0");
 	Packet.Write(TEXT("Key"), FString(TEXT("NativeGestures")));
 	Packet.Write(TEXT("Value"), Value);
+}
+
+void FRemoteSessionHost::AllowPixelStreamingClient()
+{
+#if ENABLE_PIXEL_STREAMING_2 && WITH_EDITOR
+	if (!FModuleManager::Get().IsModuleLoaded("PixelStreaming2Editor") || !Connection.IsValid())
+	{
+		return;
+	}
+
+	FSocket* PeerSocket = Connection->GetSocket();
+	if (PeerSocket == nullptr)
+	{
+		return;
+	}
+
+	ISocketSubsystem* SocketSubsystem = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM);
+	if (SocketSubsystem == nullptr)
+	{
+		return;
+	}
+
+	TSharedRef<FInternetAddr> PeerAddress = SocketSubsystem->CreateInternetAddr();
+	if (!PeerSocket->GetPeerAddress(*PeerAddress))
+	{
+		return;
+	}
+
+	RevokePixelStreamingClient();
+
+	// The client's Origin is just the host address it dialled, so it does not distinguish it from a browser's;
+	// the negotiated peer is identified by address instead.
+	AllowedPixelStreamingClientIP = PeerAddress->ToString(false);
+	IPixelStreaming2EditorModule::Get().AddAllowedClientIP(AllowedPixelStreamingClientIP);
+#endif //ENABLE_PIXEL_STREAMING_2 && WITH_EDITOR
+}
+
+void FRemoteSessionHost::RevokePixelStreamingClient()
+{
+#if ENABLE_PIXEL_STREAMING_2 && WITH_EDITOR
+	if (AllowedPixelStreamingClientIP.IsEmpty())
+	{
+		return;
+	}
+
+	if (FModuleManager::Get().IsModuleLoaded("PixelStreaming2Editor"))
+	{
+		IPixelStreaming2EditorModule::Get().RemoveAllowedClientIP(AllowedPixelStreamingClientIP);
+	}
+
+	AllowedPixelStreamingClientIP.Reset();
+#endif //ENABLE_PIXEL_STREAMING_2 && WITH_EDITOR
 }
 
 void FRemoteSessionHost::OnReceiveHello(IBackChannelPacket& Message)
@@ -282,6 +341,9 @@ void FRemoteSessionHost::Tick(float DeltaTime)
 	{
 		if (Listener.IsValid() && IsListenerConnected)
 		{
+			// A dropped peer nulls OSCConnection without going through CloseConnections, so revoke here too.
+			RevokePixelStreamingClient();
+
 			Listener->Close();
 			Listener = nullptr;
 

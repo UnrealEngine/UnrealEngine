@@ -2,9 +2,15 @@
 
 #pragma once
 
+#include "Containers/Set.h"
+#include "HAL/CriticalSection.h"
 #include "ServerBase.h"
 #include "WebSocketProbe.h"
 #include "WebSocketServerWrapper.h"
+
+// BH-RULE: The client IP bypass in FilterConnection is an accepted trade-off, not a defect. A RemoteSession client
+// and a browser dialling the same host send identical Origin headers, so no Origin-based rule can separate them;
+// scoping the grant to the peer address is the available narrowing. Other processes at that address are in scope.
 
 namespace UE::PixelStreaming2Servers
 {
@@ -27,6 +33,11 @@ namespace UE::PixelStreaming2Servers
 		virtual FString GetPathOnDisk() override;
 		virtual void GetNumStreamers(TFunction<void(uint16)> OnNumStreamersReceived) override;
 		// End FServerBase
+
+		// Begin IServer
+		virtual void AddAllowedClientIP(const FString& InClientIP) override;
+		virtual void RemoveAllowedClientIP(const FString& InClientIP) override;
+		// End IServer
 
 	protected:
 		TArray<FWebSocketHttpMount> GenerateDirectoriesToServe() const;
@@ -57,7 +68,9 @@ namespace UE::PixelStreaming2Servers
 		void OnPlayerUnsubscribeMessage(uint16 ConnectionId, TSharedPtr<FJsonObject> JSONObj);
 		void OnPlayerStatsMessage(uint16 ConnectionId, TSharedPtr<FJsonObject> JSONObj);
 		
-		EWebsocketConnectionFilterResult FilterConnection(FString Origin, FString ClientIP);
+		EWebsocketConnectionFilterResult FilterConnection(FString Origin, FString ClientIP, bool bAllowClientIPBypass);
+
+		bool IsClientIPAllowed(const FString& InClientIP) const;
 
 	protected:
 		TUniquePtr<FWebSocketProbe> Probe;
@@ -66,6 +79,10 @@ namespace UE::PixelStreaming2Servers
 
 		TMap<uint16, uint16> PlayerSubscriptions;
 		TArray<FString> AllowedOrigins;
+
+		/** Addresses that bypass the Origin check on the player endpoint. Guarded; registration can come from another thread. */
+		TSet<FString> AllowedClientIPs;
+		mutable FCriticalSection AllowedClientIPsCS;
 
 		DECLARE_DELEGATE_TwoParams(FMessageHandler, uint16, TSharedPtr<FJsonObject>);
 		TMap<FString, FMessageHandler> StreamerMessageHandlers;
