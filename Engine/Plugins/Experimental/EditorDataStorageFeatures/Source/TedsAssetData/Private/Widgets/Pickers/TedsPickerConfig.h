@@ -37,7 +37,7 @@ struct FTedsPickerInstanceConfig
 /**
  * EditorConfig store for STedsAssetPickerView options, keyed by a caller-supplied picker id,
  * so each picker instance remembers its own options regardless of which context hosts it.
- * Pickers that don't supply an id share a single default slot and overwrite each other's options.
+ * Pickers that don't supply an id keep their options as transient widget state and never reach this store.
  */
 UCLASS(EditorConfig="TedsPicker")
 class UTedsPickerConfig : public UEditorConfigBase
@@ -52,7 +52,11 @@ public:
 
 	static UTedsPickerConfig* Get();
 
-	FTedsPickerInstanceConfig& GetInstanceConfig(FName PickerId);
+	/** The persisted options for the given picker id, creating a default entry on first access. Mutation goes through the setters below. */
+	const FTedsPickerInstanceConfig& GetInstanceConfig(FName PickerId);
+
+	/** Persists the new thumbnail size for the given picker id. */
+	void SetThumbnailSize(FName PickerId, EThumbnailSize ThumbnailSize);
 
 	UPROPERTY(meta=(EditorConfig))
 	TMap<FName, FTedsPickerInstanceConfig> Instances;

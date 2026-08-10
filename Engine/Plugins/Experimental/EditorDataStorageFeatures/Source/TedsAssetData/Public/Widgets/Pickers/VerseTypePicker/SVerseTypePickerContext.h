@@ -50,7 +50,9 @@ namespace UE::Editor::AssetData
 			SLATE_ARGUMENT(bool, GenerateRowToolTips)
 
 			// Stable identity used to persist the picker options per picker instance.
-			SLATE_ARGUMENT(FName, SettingsId)
+			// When unset, the options are not persisted and last only for this widget's lifetime
+			// (mirrors FAssetPickerConfig::SaveSettingsName).
+			SLATE_ARGUMENT(FName, SaveSettingsName)
 
 			// Fired when the selection changes, reporting the selected Verse type row,
 			// or InvalidRowHandle when the selection is cleared or the type row can't be resolved.

@@ -37,7 +37,13 @@ UTedsPickerConfig* UTedsPickerConfig::Get()
 	return Instance;
 }
 
-FTedsPickerInstanceConfig& UTedsPickerConfig::GetInstanceConfig(FName PickerId)
+const FTedsPickerInstanceConfig& UTedsPickerConfig::GetInstanceConfig(FName PickerId)
 {
 	return Instances.FindOrAdd(PickerId);
+}
+
+void UTedsPickerConfig::SetThumbnailSize(FName PickerId, EThumbnailSize ThumbnailSize)
+{
+	Instances.FindOrAdd(PickerId).View.ThumbnailSize = static_cast<uint8>(ThumbnailSize);
+	SaveEditorConfig();
 }

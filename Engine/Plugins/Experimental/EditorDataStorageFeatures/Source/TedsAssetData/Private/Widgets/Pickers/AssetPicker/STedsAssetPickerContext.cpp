@@ -77,7 +77,7 @@ namespace UE::Editor::AssetData
 					.RowSource(RowSource)
 					.AutohideSearchBar(InArgs._AutohideSearchBar)
 					.GenerateRowToolTips(InArgs._GenerateRowToolTips)
-					.SettingsId(InArgs._SettingsId.IsNone() ? FName(TEXT("STedsAssetPickerContext.Default")) : InArgs._SettingsId)
+					.SaveSettingsName(InArgs._SaveSettingsName)
 					.OnSelectionChanged(InArgs._OnSelectionChanged)
 			];
 	}

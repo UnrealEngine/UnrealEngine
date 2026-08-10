@@ -50,9 +50,11 @@ namespace UE::Editor::AssetData
 		OnExtendViewOptionsMenu = InArgs._OnExtendViewOptionsMenu;
 		const bool bSearchingEnabled = !InArgs._AutohideSearchBar;
 
-		// Pickers that don't supply a SettingsId share a default slot, so the view options still persist.
-		SettingsId = InArgs._SettingsId.IsNone() ? FName(TEXT("STedsAssetPickerView.Default")) : InArgs._SettingsId;
-		UTedsPickerConfig::Initialize();
+		SaveSettingsName = InArgs._SaveSettingsName;
+		if (!SaveSettingsName.IsNone())
+		{
+			UTedsPickerConfig::Initialize();
+		}
 
 		TSharedPtr<QueryStack::IRowNode> RowSource = InArgs._RowSource;
 		if (!ensureMsgf(RowSource, TEXT("STedsAssetPickerView requires a RowSource supplying the asset rows to list")))
@@ -185,7 +187,10 @@ namespace UE::Editor::AssetData
 	void STedsAssetPickerView::RestoreThumbnailSize()
 	{
 		// Thumbnail size is driven by columns on the table-viewer widget row.
-		CurrentThumbnailSize = UTedsPickerConfig::Get()->GetInstanceConfig(SettingsId).View.GetThumbnailSize();
+		if (!SaveSettingsName.IsNone())
+		{
+			CurrentThumbnailSize = UTedsPickerConfig::Get()->GetInstanceConfig(SaveSettingsName).View.GetThumbnailSize();
+		}
 		const RowHandle ViewerRow = TableViewer->GetWidgetRowHandle();
 		if (Storage->IsRowAvailable(ViewerRow))
 		{
@@ -201,8 +206,10 @@ namespace UE::Editor::AssetData
 		CurrentThumbnailSize = NewSize;
 
 		// Persist the size for this picker instance so it survives recreation.
-		UTedsPickerConfig::Get()->GetInstanceConfig(SettingsId).View.ThumbnailSize = static_cast<uint8>(NewSize);
-		UTedsPickerConfig::Get()->SaveEditorConfig();
+		if (!SaveSettingsName.IsNone())
+		{
+			UTedsPickerConfig::Get()->SetThumbnailSize(SaveSettingsName, NewSize);
+		}
 
 		// Mutate the existing columns in place; the thumbnail cell widgets read these each layout, so the viewer picks up the new size without being rebuilt.
 		const RowHandle ViewerRow = TableViewer->GetWidgetRowHandle();

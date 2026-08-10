@@ -48,8 +48,8 @@ namespace UE::Editor::AssetData
 			SLATE_ARGUMENT(bool, GenerateRowToolTips)
 
 			// Stable identity used to persist the picker options per picker instance.
-			// When unset, the picker persists into a shared default slot, so all id-less pickers see the same options.
-			SLATE_ARGUMENT(FName, SettingsId)
+			// When unset, the options are not persisted and last only for this widget's lifetime (mirrors FAssetPickerConfig::SaveSettingsName).
+			SLATE_ARGUMENT(FName, SaveSettingsName)
 
 			// Fired when the selection changes, reporting the selected asset row.
 			SLATE_EVENT(FOnSelectionChanged, OnSelectionChanged)
@@ -79,10 +79,10 @@ namespace UE::Editor::AssetData
 		void AddThumbnailSizeSection(FMenuBuilder& MenuBuilder);
 
 		//~ Thumbnail size
-		// Reads the persisted thumbnail size and writes the initial thumbnail columns onto the table-viewer widget row.
+		// Reads the persisted thumbnail size, when there is one, and writes the initial thumbnail columns onto the table-viewer widget row.
 		void RestoreThumbnailSize();
 
-		// Persists the new size and mutates the thumbnail columns on the table-viewer widget row in place.
+		// Persists the new size (when a SaveSettingsName was supplied) and mutates the thumbnail columns on the table-viewer widget row in place.
 		void SetThumbnailSize(EThumbnailSize NewSize);
 		bool IsThumbnailSizeChecked(EThumbnailSize Size) const;
 
@@ -112,8 +112,8 @@ namespace UE::Editor::AssetData
 		// Data storage, cached in Construct; non-null whenever the widget constructed successfully, which every other method relies on.
 		DataStorage::ICoreProvider* Storage = nullptr;
 
-		// Persistence key for this picker's view options.
-		FName SettingsId;
+		// Persistence key for this picker's view options; None disables persistence.
+		FName SaveSettingsName;
 
 		// The table viewer listing the asset rows.
 		TSharedPtr<DataStorage::STedsTableViewer> TableViewer;

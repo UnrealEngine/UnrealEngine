@@ -100,15 +100,13 @@ namespace UE::Editor::AssetData
 		// resolving consumes a column on the type row, which refreshes RowSource and re-runs the redirect.
 		RedirectNode = MakeShared<QueryStack::FRelationRowNode>(*Storage, TypeRowsNode, VerseTypeAssetRelation);
 
-		const FName SettingsId = InArgs._SettingsId.IsNone() ? FName(TEXT("SVerseTypePickerContext.Default")) : InArgs._SettingsId;
-
 		ChildSlot
 			[
 				SNew(STedsAssetPickerView)
 					.RowSource(RedirectNode)
 					.AutohideSearchBar(InArgs._AutohideSearchBar)
 					.GenerateRowToolTips(InArgs._GenerateRowToolTips)
-					.SettingsId(SettingsId)
+					.SaveSettingsName(InArgs._SaveSettingsName)
 					.OnSelectionChanged(this, &SVerseTypePickerContext::OnAssetPickerSelectionChanged)
 			];
 	}
