@@ -4,7 +4,7 @@
 
 #include "Containers/StringView.h"
 #include "Cooker/CompactBinaryTCP.h"
-#include "Cooker/CookArtifactReader.h"
+#include "Cooker/CookArtifactView.h"
 #include "Cooker/CookDeterminismManager.h"
 #include "Cooker/CookPackageData.h"
 #include "Cooker/PackageTracker.h"
@@ -303,7 +303,7 @@ void SetIsSchedulerThread(bool bValue)
 	FPlatformTLS::SetTlsValue(SchedulerThreadTlsSlot, bValue ? (void*)0x1 : (void*)0x0);
 }
 
-FCookSavePackageContext::FCookSavePackageContext(const ITargetPlatform* InTargetPlatform, TSharedPtr<ICookArtifactReader> InCookArtifactReader,
+FCookSavePackageContext::FCookSavePackageContext(const ITargetPlatform* InTargetPlatform, TSharedPtr<ICookArtifactView> InCookArtifactReader,
 	ICookedPackageWriter* InPackageWriter, FStringView InWriterDebugName, FSavePackageSettings InSettings,
 	TUniquePtr<FDeterminismManager>&& InDeterminismManager)
 	: SaveContext(InTargetPlatform, InPackageWriter, MoveTemp(InSettings))

@@ -22,7 +22,7 @@
 #include "Interfaces/IShaderFormat.h"
 #include "Interfaces/ITargetPlatform.h"
 #include "Interfaces/ITargetPlatformManagerModule.h"
-#include "LayeredCookArtifactReader.h"
+#include "LayeredCookArtifactView.h"
 #include "Misc/App.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"

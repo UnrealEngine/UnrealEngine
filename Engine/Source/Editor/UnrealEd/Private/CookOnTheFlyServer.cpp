@@ -106,12 +106,12 @@
 #include "Internationalization/Culture.h"
 #include "Internationalization/PackageLocalizationManager.h"
 #include "IPAddress.h"
-#include "LayeredCookArtifactReader.h"
+#include "LayeredCookArtifactView.h"
 #include "CookLocalizationChunkDataGenerator.h"
 #include "LockFile.h"
 #include "Logging/MessageLog.h"
 #include "Logging/TokenizedMessage.h"
-#include "LooseFilesCookArtifactReader.h"
+#include "LooseFilesCookArtifactView.h"
 #include "MaterialShared.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialInterface.h"
@@ -176,7 +176,7 @@
 #include "UObject/SavePackage.h"
 #include "UObject/UObjectIterator.h"
 #include "UserGeneratedContentLocalization.h"
-#include "ZenCookArtifactReader.h"
+#include "ZenCookArtifactView.h"
 #include "ZenStoreWriter.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(CookOnTheFlyServer)
@@ -6184,8 +6184,8 @@ void UCookOnTheFlyServer::Initialize( ECookMode::Type DesiredCookMode, ECookInit
 	PackageTracker = MakeUnique<UE::Cook::FPackageTracker>(*this);
 	DiffModeHelper = MakeUnique<FDiffModeCookServerUtils>();
 	BuildDefinitions = MakeUnique<UE::Cook::FBuildDefinitions>();
-	SharedLooseFilesCookArtifactReader = MakeShared<FLooseFilesCookArtifactReader>();
-	AllContextArtifactReader = MakeUnique<FLayeredCookArtifactReader>();
+	SharedLooseFilesCookArtifactReader = MakeShared<FLooseFilesCookArtifactView>();
+	AllContextArtifactReader = MakeUnique<FLayeredCookArtifactView>();
 	AllContextArtifactReader->AddLayer(SharedLooseFilesCookArtifactReader.ToSharedRef());
 	CookByTheBookOptions = MakeUnique<UE::Cook::FCookByTheBookOptions>();
 	CookOnTheFlyOptions = MakeUnique<UE::Cook::FCookOnTheFlyOptions>();
@@ -10943,7 +10943,7 @@ void UCookOnTheFlyServer::BeginCookSandbox(FBeginCookContext& BeginContext)
 			// Refresh PackageWriterCapabilities because they can change during Initialize
 			SavePackageContext.PackageWriterCapabilities = PackageWriter.GetCookCapabilities();
 
-			ICookArtifactReader& Reader = *SavePackageContext.ArtifactReader;
+			ICookArtifactView& Reader = *SavePackageContext.ArtifactReader;
 			bool bCleanBuild = CookInfo.bFullBuild && !CookInfo.bWorkerOnSharedSandbox;
 			Reader.Initialize(bCleanBuild);
 
@@ -11043,7 +11043,7 @@ UE::Cook::FCookSavePackageContext* UCookOnTheFlyServer::CreateSaveContext(const 
 	const FString ResolvedMetadataPath = GetCookMetadataOutputFolderInternal(TargetPlatform);
 
 	TUniquePtr<FDeterminismManager> DeterminismManager;
-	TSharedPtr<ICookArtifactReader> CookArtifactReader = nullptr;
+	TSharedPtr<ICookArtifactView> CookArtifactReader = nullptr;
 	ICookedPackageWriter* PackageWriter = nullptr;
 	FString WriterDebugName;
 	DiffModeHelper->Initialize();
@@ -11060,8 +11060,8 @@ UE::Cook::FCookSavePackageContext* UCookOnTheFlyServer::CreateSaveContext(const 
 
 	if (IsUsingZenStore())
 	{
-		TSharedRef<FLayeredCookArtifactReader> LayeredReader = MakeShared<FLayeredCookArtifactReader>();
-		TSharedRef<FZenCookArtifactReader> ZenReader = MakeShared<FZenCookArtifactReader>(ResolvedRootPath, ResolvedMetadataPath, TargetPlatform);
+		TSharedRef<FLayeredCookArtifactView> LayeredReader = MakeShared<FLayeredCookArtifactView>();
+		TSharedRef<FZenCookArtifactView> ZenReader = MakeShared<FZenCookArtifactView>(ResolvedRootPath, ResolvedMetadataPath, TargetPlatform);
 		LayeredReader->AddLayer(SharedLooseFilesCookArtifactReader.ToSharedRef());
 		LayeredReader->AddLayer(ZenReader);
 		AllContextArtifactReader->AddLayer(ZenReader);
@@ -12979,13 +12979,13 @@ bool UCookOnTheFlyServer::GetAllPackageFilenamesFromAssetRegistry(const FString&
 	return false;
 }
 
-UE::Cook::ICookArtifactReader& UCookOnTheFlyServer::FindOrCreateCookArtifactReader(
+UE::Cook::ICookArtifactView& UCookOnTheFlyServer::FindOrCreateCookArtifactReader(
 	const ITargetPlatform* TargetPlatform)
 {
 	return *FindOrCreateSaveContext(TargetPlatform).ArtifactReader;
 }
 
-const UE::Cook::ICookArtifactReader* UCookOnTheFlyServer::FindCookArtifactReader(
+const UE::Cook::ICookArtifactView* UCookOnTheFlyServer::FindCookArtifactReader(
 	const ITargetPlatform* TargetPlatform) const
 {
 	const UE::Cook::FCookSavePackageContext* Context = FindSaveContext(TargetPlatform);

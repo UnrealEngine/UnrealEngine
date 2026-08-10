@@ -2,21 +2,9 @@
 
 #pragma once
 
-#include "CookArtifactReaderCommon.h"
+UE_DEPRECATED_HEADER(6.0, "Use LooseFilesCookArtifactView.h instead of LooseFilesCookArtifactReader.h.")
 
-class FLooseFilesCookArtifactReader
-	: public FCookArtifactReaderCommon
-{
-public:
-	FLooseFilesCookArtifactReader() = default;
+#include "LooseFilesCookArtifactView.h"
 
-	IOSTOREUTILITIES_API bool FileExists(const TCHAR* Filename) override;
-	IOSTOREUTILITIES_API int64 FileSize(const TCHAR* Filename) override;
-	IOSTOREUTILITIES_API IFileHandle* OpenRead(const TCHAR* Filename) override;
-	IOSTOREUTILITIES_API bool Delete(const TCHAR* Filename) override;
-	IOSTOREUTILITIES_API bool DeleteDirectory(const TCHAR* Directory, bool bRequireExists = false, bool bTree = false) override;
-	IOSTOREUTILITIES_API bool DirectoryExists(const TCHAR* Directory) override;
-	IOSTOREUTILITIES_API TOptional<FIoHash> GetStorageServerHash(const TCHAR* Filename) override;
-
-	IOSTOREUTILITIES_API bool IterateDirectory(const TCHAR* Directory, IPlatformFile::FDirectoryVisitor& Visitor) override;
-};
+UE_DEPRECATED(6.0, "FLooseFilesCookArtifactReader has been renamed, use FLooseFilesCookArtifactView instead.")
+typedef FLooseFilesCookArtifactView FLooseFilesCookArtifactReader;

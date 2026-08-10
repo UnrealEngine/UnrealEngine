@@ -5,7 +5,7 @@
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/AssetRegistryHelpers.h"
 #include "AssetRegistry/IAssetRegistry.h"
-#include "Cooker/CookArtifactReader.h"
+#include "Cooker/CookArtifactView.h"
 #include "CookOnTheSide/CookOnTheFlyServer.h"
 #include "Engine/Level.h"
 #include "Hash/Blake3.h"

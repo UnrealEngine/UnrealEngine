@@ -12,7 +12,7 @@
 #include "UObject/NameTypes.h"
 #include "ShaderLibrary/ShaderCodeArchiveInternal.h"
 
-namespace UE::Cook { class ICookArtifactReader; }
+namespace UE::Cook { class ICookArtifactView; }
 
 namespace UE::ShaderLibrary::Private
 {
@@ -44,7 +44,7 @@ namespace UE::ShaderLibrary::Private
 
 	// Shader library intermediates:
 #if WITH_EDITOR
-	extern UE::Cook::ICookArtifactReader* CookArtifactReader;
+	extern UE::Cook::ICookArtifactView* CookArtifactReader;
 #endif // WITH_EDITOR
 
 	// Shader library utility functions:

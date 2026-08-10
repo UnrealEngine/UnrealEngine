@@ -33,8 +33,8 @@ class FAssetRegistryGenerator;
 class FAsyncIODelete;
 class FDiffModeCookServerUtils;
 class FIncrementalValidatePackageWriter;
-class FLayeredCookArtifactReader;
-class FLooseFilesCookArtifactReader;
+class FLayeredCookArtifactView;
+class FLooseFilesCookArtifactView;
 class FReferenceCollector;
 class FSavePackageContext;
 class IAssetRegistry;
@@ -42,7 +42,7 @@ class IPlugin;
 class ITargetPlatform;
 enum class EPackageWriterResult : uint8;
 enum class ODSCRecompileCommand;
-namespace UE::Cook { class ICookArtifactReader; }
+namespace UE::Cook { class ICookArtifactView; }
 namespace UE::Cook { void CalculateGlobalDependenciesHash(const ITargetPlatform* Platform, const UCookOnTheFlyServer& COTFS); }
 namespace UE::LinkerLoad { enum class EImportBehavior : uint8; }
 struct FBeginCookContext;
@@ -1520,8 +1520,8 @@ private:
 	UE::Cook::EPollStatus TryPreSaveGeneratedPackage(UE::Cook::FGenerationHelper& GenerationHelper,
 		UE::Cook::FCookGenerationInfo& GeneratedInfo);
 
-	UE::Cook::ICookArtifactReader& FindOrCreateCookArtifactReader(const ITargetPlatform* TargetPlatform);
-	const UE::Cook::ICookArtifactReader* FindCookArtifactReader(const ITargetPlatform* TargetPlatform) const;
+	UE::Cook::ICookArtifactView& FindOrCreateCookArtifactReader(const ITargetPlatform* TargetPlatform);
+	const UE::Cook::ICookArtifactView* FindCookArtifactReader(const ITargetPlatform* TargetPlatform) const;
 	ICookedPackageWriter& FindOrCreatePackageWriter(const ITargetPlatform* TargetPlatform);
 	const ICookedPackageWriter* FindPackageWriter(const ITargetPlatform* TargetPlatform) const;
 	void FindOrCreateSaveContexts(TConstArrayView<const ITargetPlatform*> TargetPlatforms);
@@ -1697,8 +1697,8 @@ private:
 	TUniquePtr<UE::Cook::FBuildDefinitions> BuildDefinitions;
 	TUniquePtr<UE::Cook::FCookDirector> CookDirector;
 	TUniquePtr<UE::Cook::FCookWorkerClient> CookWorkerClient;
-	TUniquePtr<FLayeredCookArtifactReader> AllContextArtifactReader;
-	TSharedPtr<FLooseFilesCookArtifactReader> SharedLooseFilesCookArtifactReader;
+	TUniquePtr<FLayeredCookArtifactView> AllContextArtifactReader;
+	TSharedPtr<FLooseFilesCookArtifactView> SharedLooseFilesCookArtifactReader;
 	TUniquePtr<UE::Cook::FCookGCDiagnosticContext> GCDiagnosticContext;
 	TUniquePtr<UE::Cook::ILogHandler> LogHandler;
 	// These structs are TUniquePtr both for implementation hiding and because they are only sometimes needed.

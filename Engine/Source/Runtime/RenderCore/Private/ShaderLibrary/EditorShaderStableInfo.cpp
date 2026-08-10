@@ -31,7 +31,7 @@
 #include "Serialization/CompactBinarySerialization.h"
 #include "Serialization/CompactBinaryWriter.h"
 #include "RHIStrings.h"
-#include "Cooker/CookArtifactReader.h"
+#include "Cooker/CookArtifactView.h"
 #include "Misc/App.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/EngineVersion.h"

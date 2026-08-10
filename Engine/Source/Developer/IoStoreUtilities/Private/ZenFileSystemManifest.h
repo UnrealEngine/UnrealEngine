@@ -6,7 +6,7 @@
 #include "Containers/ArrayView.h"
 #include "Containers/Map.h"
 #include "Containers/UnrealString.h"
-#include "Cooker/CookArtifactReader.h"
+#include "Cooker/CookArtifactView.h"
 #include "CoreTypes.h"
 #include "IO/IoDispatcher.h"
 #include "Misc/Optional.h"
@@ -39,7 +39,7 @@ struct FZenFileSystemManifestEntry
 class FZenFileSystemManifest
 {
 public:
-	FZenFileSystemManifest(const ITargetPlatform& InTargetPlatform, FString InCookDirectory, UE::Cook::ICookArtifactReader& InCookArtifactReader);
+	FZenFileSystemManifest(const ITargetPlatform& InTargetPlatform, FString InCookDirectory, UE::Cook::ICookArtifactView& InCookArtifactReader);
 	
 #if WITH_EDITOR
 	void ConstructReferencedSetClientPath(const FString& MetadataDirectoryPath);
@@ -99,7 +99,7 @@ private:
 	FString ReferencedSetClientPath;
 	UE::Cook::ICookSandbox* CookSandbox = nullptr;
 #endif
-	UE::Cook::ICookArtifactReader& CookArtifactReader;
+	UE::Cook::ICookArtifactView& CookArtifactReader;
 
 	static const FZenFileSystemManifestEntry InvalidEntry;
 

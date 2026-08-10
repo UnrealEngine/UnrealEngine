@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "CookArtifactReaderCommon.h"
+#include "CookArtifactViewCommon.h"
 
 #include "Algo/Accumulate.h"
 #include "Async/ParallelFor.h"
@@ -13,7 +13,7 @@
 #include "Serialization/Archive.h"
 #include "Templates/UniquePtr.h"
 
-FArchive* FCookArtifactReaderCommon::CreateFileReader(const TCHAR* Filename)
+FArchive* FCookArtifactViewCommon::CreateFileReader(const TCHAR* Filename)
 {
 	if (IFileHandle* File = OpenRead(Filename))
 	{
@@ -25,7 +25,7 @@ FArchive* FCookArtifactReaderCommon::CreateFileReader(const TCHAR* Filename)
 	return nullptr;
 }
 
-bool FCookArtifactReaderCommon::IterateDirectoryRecursively(const TCHAR* Directory, IPlatformFile::FDirectoryVisitor& Visitor)
+bool FCookArtifactViewCommon::IterateDirectoryRecursively(const TCHAR* Directory, IPlatformFile::FDirectoryVisitor& Visitor)
 {
 	class FRecurse : public IPlatformFile::FDirectoryVisitor
 	{
@@ -82,7 +82,7 @@ bool FCookArtifactReaderCommon::IterateDirectoryRecursively(const TCHAR* Directo
 	return bResult;
 }
 
-namespace CookArtifactReaderImpl
+namespace CookArtifactViewImpl
 {
 	class FFileMatch : public IPlatformFile::FDirectoryVisitor
 	{
@@ -126,17 +126,17 @@ namespace CookArtifactReaderImpl
 	};
 }
 
-void FCookArtifactReaderCommon::FindFiles( TArray<FString>& Result, const TCHAR* InFilename, bool Files, bool Directories )
+void FCookArtifactViewCommon::FindFiles( TArray<FString>& Result, const TCHAR* InFilename, bool Files, bool Directories )
 {
 	FString Filename( InFilename );
 	FPaths::NormalizeFilename( Filename );
 	const FString CleanFilename = FPaths::GetCleanFilename(Filename);
 	const bool bFindAllFiles = CleanFilename == TEXT("*") || CleanFilename == TEXT("*.*");
-	CookArtifactReaderImpl::FFileMatch FileMatch( Result, bFindAllFiles ? TEXT("*") : CleanFilename, Files, Directories );
+	CookArtifactViewImpl::FFileMatch FileMatch( Result, bFindAllFiles ? TEXT("*") : CleanFilename, Files, Directories );
 	IterateDirectory( *FPaths::GetPath(Filename), FileMatch );
 }
 
-void FCookArtifactReaderCommon::FindFiles(TArray<FString>& FoundFiles, const TCHAR* Directory, const TCHAR* FileExtension)
+void FCookArtifactViewCommon::FindFiles(TArray<FString>& FoundFiles, const TCHAR* Directory, const TCHAR* FileExtension)
 {
 	if (!Directory)
 	{

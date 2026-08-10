@@ -45,7 +45,7 @@ class FPackageStoreOptimizer;
 class FPackageStorePackage;
 class FZenFileSystemManifest;
 namespace UE { class FZenStoreHttpClient; }
-namespace UE::Cook { class ICookArtifactReader; }
+namespace UE::Cook { class ICookArtifactView; }
 struct FZenFileSystemManifestEntry;
 template <typename FuncType> class TFunction;
 
@@ -59,7 +59,7 @@ public:
 	IOSTOREUTILITIES_API FZenStoreWriter(	const FString& OutputPath, 
 											const FString& MetadataDirectoryPath, 
 											const ITargetPlatform* TargetPlatform,
-											TSharedRef<UE::Cook::ICookArtifactReader> CookArtifactReader);
+											TSharedRef<UE::Cook::ICookArtifactView> CookArtifactReader);
 
 	IOSTOREUTILITIES_API ~FZenStoreWriter();
 
@@ -268,7 +268,7 @@ private:
 	TUniquePtr<UE::FZenStoreHttpClient>	HttpClient;
 	bool IsLocalConnection = true;
 
-	TSharedRef<UE::Cook::ICookArtifactReader>		CookArtifactReader;
+	TSharedRef<UE::Cook::ICookArtifactView>		CookArtifactReader;
 	const ITargetPlatform&				TargetPlatform;
 	const FName							TargetPlatformFName;
 	FString								ProjectId;

@@ -32,7 +32,7 @@ class FCbWriter;
 class ITargetPlatform;
 struct FWeakObjectPtr;
 namespace UE::DerivedData { class FBuildDefinition; }
-namespace UE::Cook { class ICookArtifactReader; }
+namespace UE::Cook { class ICookArtifactView; }
 namespace UE::Cook { enum class EReachability : uint8; }
 namespace UE::Cook { struct FBeginCookConfigSettings; }
 namespace UE::Cook { struct FCookByTheBookOptions; }
@@ -372,14 +372,14 @@ namespace UE::Cook
 	*/
 	struct FCookSavePackageContext
 	{
-		FCookSavePackageContext(const ITargetPlatform* InTargetPlatform, TSharedPtr<ICookArtifactReader> InCookArtifactReader,
+		FCookSavePackageContext(const ITargetPlatform* InTargetPlatform, TSharedPtr<ICookArtifactView> InCookArtifactReader,
 			ICookedPackageWriter* InPackageWriter, FStringView InWriterDebugName, FSavePackageSettings InSettings,
 			TUniquePtr<FDeterminismManager>&& InDeterminismManager);
 		~FCookSavePackageContext();
 
 		FSavePackageContext SaveContext;
 		FString WriterDebugName;
-		TSharedPtr<ICookArtifactReader> ArtifactReader;
+		TSharedPtr<ICookArtifactView> ArtifactReader;
 		ICookedPackageWriter* PackageWriter;
 		ICookedPackageWriter::FCookCapabilities PackageWriterCapabilities;
 		TUniquePtr<FDeterminismManager> DeterminismManager;

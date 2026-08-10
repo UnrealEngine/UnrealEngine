@@ -9,7 +9,7 @@
 #include "Containers/Map.h"
 #include "Engine/DataAsset.h"
 #include "Containers/Set.h"
-#include "Cooker/CookArtifactReader.h"
+#include "Cooker/CookArtifactView.h"
 #include "Cooker/CookPlatformManager.h"
 #include "Cooker/CookTypes.h"
 #include "Serialization/CompactBinaryWriter.h"

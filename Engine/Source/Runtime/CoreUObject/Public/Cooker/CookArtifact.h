@@ -18,7 +18,7 @@ class ITargetPlatform;
 class UCookOnTheFlyServer;
 class UPackage;
 namespace UE::Cook { class FSaveCookedPackageContext; }
-namespace UE::Cook { class ICookArtifactReader; }
+namespace UE::Cook { class ICookArtifactView; }
 namespace UE::Cook { class ICookInfo; }
 namespace UE::Cook::Artifact { struct FUpdateOplogPackagesContext; }
 namespace UE::TargetDomain { class FEditorDomainOplog; }
@@ -56,7 +56,7 @@ struct FCompareSettingsContext
 {
 public:
 	ICookInfo& GetCookInfo() const;
-	UE::Cook::ICookArtifactReader& GetArtifactReader() const;
+	UE::Cook::ICookArtifactView& GetArtifactReader() const;
 
 	/** The TargetPlatform being tested; invalidation requests are allowed to differ between platforms. Non-null. */
 	const ITargetPlatform* GetTargetPlatform() const;
@@ -79,11 +79,11 @@ public:
 	void RequestFullRecook(bool bValue);
 
 private:
-	FCompareSettingsContext(ICookInfo& InCookInfo, UE::Cook::ICookArtifactReader& InArtifactReader,
+	FCompareSettingsContext(ICookInfo& InCookInfo, UE::Cook::ICookArtifactView& InArtifactReader,
 		const FConfigFile& InPrevious, const FConfigFile& InCurrent, const FString& InPreviousFileName);
 
 	ICookInfo& CookInfo;
-	UE::Cook::ICookArtifactReader& ArtifactReader;
+	UE::Cook::ICookArtifactView& ArtifactReader;
 	const ITargetPlatform* TargetPlatform = nullptr;
 	const FConfigFile& Previous;
 	const FConfigFile& Current;
@@ -312,7 +312,7 @@ namespace UE::Cook::Artifact
 {
 
 inline FCompareSettingsContext::FCompareSettingsContext(ICookInfo& InCookInfo,
-	UE::Cook::ICookArtifactReader& InArtifactReader, const FConfigFile& InPrevious, const FConfigFile& InCurrent,
+	UE::Cook::ICookArtifactView& InArtifactReader, const FConfigFile& InPrevious, const FConfigFile& InCurrent,
 	const FString& InPreviousFileName)
 	: CookInfo(InCookInfo)
 	, ArtifactReader(InArtifactReader)
@@ -326,7 +326,7 @@ inline ICookInfo& FCompareSettingsContext::GetCookInfo() const
 {
 	return CookInfo;
 }
-inline UE::Cook::ICookArtifactReader& FCompareSettingsContext::GetArtifactReader() const
+inline UE::Cook::ICookArtifactView& FCompareSettingsContext::GetArtifactReader() const
 {
 	return ArtifactReader;
 }

@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "ZenCookArtifactReader.h"
+#include "ZenCookArtifactView.h"
 
 #include "Experimental/ZenServerInterface.h"
 #include "HAL/PlatformFileManager.h"
@@ -9,7 +9,7 @@
 #include "StorageServerClientModule.h"
 #include "ZenStoreHttpClient.h"
 
-FZenCookArtifactReader::FZenCookArtifactReader(
+FZenCookArtifactView::FZenCookArtifactView(
 	const FString& InputPath, 
 	const FString& InMetadataDirectoryPath, 
 	const ITargetPlatform* InTargetPlatform
@@ -25,11 +25,11 @@ FZenCookArtifactReader::FZenCookArtifactReader(
 }
 #endif // !UE_BUILD_SHIPPING
 
-FZenCookArtifactReader::~FZenCookArtifactReader()
+FZenCookArtifactView::~FZenCookArtifactView()
 {
 }
 
-void FZenCookArtifactReader::InitializeConnection()
+void FZenCookArtifactView::InitializeConnection()
 {
 #if !UE_BUILD_SHIPPING
 	if (StorageServerPlatformFile)
@@ -46,7 +46,7 @@ void FZenCookArtifactReader::InitializeConnection()
 #endif
 }
 
-void FZenCookArtifactReader::Initialize(bool bCleanBuild)
+void FZenCookArtifactView::Initialize(bool bCleanBuild)
 {
 	InitializeConnection();
 #if !UE_BUILD_SHIPPING
@@ -57,7 +57,7 @@ void FZenCookArtifactReader::Initialize(bool bCleanBuild)
 #endif
 }
 
-bool FZenCookArtifactReader::FileExists(const TCHAR* Filename)
+bool FZenCookArtifactView::FileExists(const TCHAR* Filename)
 {
 #if !UE_BUILD_SHIPPING
 	if (IsFileDeleted(Filename))
@@ -78,7 +78,7 @@ bool FZenCookArtifactReader::FileExists(const TCHAR* Filename)
 	return false;
 }
 
-int64 FZenCookArtifactReader::FileSize(const TCHAR* Filename)
+int64 FZenCookArtifactView::FileSize(const TCHAR* Filename)
 {
 #if !UE_BUILD_SHIPPING
 	if (IsFileDeleted(Filename))
@@ -99,7 +99,7 @@ int64 FZenCookArtifactReader::FileSize(const TCHAR* Filename)
 	return -1;
 }
 
-IFileHandle* FZenCookArtifactReader::OpenRead(const TCHAR* Filename)
+IFileHandle* FZenCookArtifactView::OpenRead(const TCHAR* Filename)
 {
 #if !UE_BUILD_SHIPPING
 	if (IsFileDeleted(Filename))
@@ -121,18 +121,18 @@ IFileHandle* FZenCookArtifactReader::OpenRead(const TCHAR* Filename)
 }
 
 #if !UE_BUILD_SHIPPING
-void FZenCookArtifactReader::MarkFileDeleted(const FString& Filename)
+void FZenCookArtifactView::MarkFileDeleted(const FString& Filename)
 {
 	DeletedFiles.Emplace(FPaths::CreateStandardFilename(Filename));
 }
 
-bool FZenCookArtifactReader::IsFileDeleted(const FString& Filename)
+bool FZenCookArtifactView::IsFileDeleted(const FString& Filename)
 {
 	return DeletedFiles.Contains(FPaths::CreateStandardFilename(Filename));
 }
 #endif
 
-bool FZenCookArtifactReader::Delete(const TCHAR* Filename)
+bool FZenCookArtifactView::Delete(const TCHAR* Filename)
 {
 #if !UE_BUILD_SHIPPING
 	if (FileExists(Filename))
@@ -145,7 +145,7 @@ bool FZenCookArtifactReader::Delete(const TCHAR* Filename)
 	return false;
 }
 
-TOptional<FIoHash> FZenCookArtifactReader::GetStorageServerHash(const TCHAR* Filename)
+TOptional<FIoHash> FZenCookArtifactView::GetStorageServerHash(const TCHAR* Filename)
 {
 	TUniquePtr<FArchive> Reader(CreateFileReader(Filename));
 
@@ -184,7 +184,7 @@ static FString MakeLocalPath(const FString& Filename, const FString& ZenRoot)
 }
 #endif
 
-bool FZenCookArtifactReader::IterateDirectory(const TCHAR* Directory, IPlatformFile::FDirectoryVisitor& Visitor)
+bool FZenCookArtifactView::IterateDirectory(const TCHAR* Directory, IPlatformFile::FDirectoryVisitor& Visitor)
 {
 	bool bRetVal = false;
 
@@ -217,7 +217,7 @@ bool FZenCookArtifactReader::IterateDirectory(const TCHAR* Directory, IPlatformF
 	return bRetVal;
 }
 
-bool FZenCookArtifactReader::DirectoryExists(const TCHAR* Directory)
+bool FZenCookArtifactView::DirectoryExists(const TCHAR* Directory)
 {
 #if !UE_BUILD_SHIPPING
 	if (IsFileDeleted(Directory))
@@ -238,7 +238,7 @@ bool FZenCookArtifactReader::DirectoryExists(const TCHAR* Directory)
 	return false;
 }
 
-bool FZenCookArtifactReader::DeleteDirectory(const TCHAR* Directory, bool bRequireExists, bool bTree)
+bool FZenCookArtifactView::DeleteDirectory(const TCHAR* Directory, bool bRequireExists, bool bTree)
 {
 #if !UE_BUILD_SHIPPING
 	if (StorageServerPlatformFile)
@@ -297,7 +297,7 @@ bool FZenCookArtifactReader::DeleteDirectory(const TCHAR* Directory, bool bRequi
 }
 
 #if !UE_BUILD_SHIPPING
-bool FZenCookArtifactReader::MakeStorageServerPath(const TCHAR* Filename, FString& OutFilename) const
+bool FZenCookArtifactView::MakeStorageServerPath(const TCHAR* Filename, FString& OutFilename) const
 {
 	OutFilename = Filename;
 	if (FPaths::IsUnderDirectory(OutFilename, ZenRootPath) && FPaths::MakePathRelativeTo(OutFilename, *ZenRootPath))

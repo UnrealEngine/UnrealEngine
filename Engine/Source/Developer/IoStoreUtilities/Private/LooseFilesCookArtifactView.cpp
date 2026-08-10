@@ -1,34 +1,34 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "LooseFilesCookArtifactReader.h"
+#include "LooseFilesCookArtifactView.h"
 #include "HAL/PlatformFileManager.h"
 
-bool FLooseFilesCookArtifactReader::FileExists(const TCHAR* Filename)
+bool FLooseFilesCookArtifactView::FileExists(const TCHAR* Filename)
 {
 	return FPlatformFileManager::Get().GetPlatformFile().FileExists(Filename);
 }
 
-int64 FLooseFilesCookArtifactReader::FileSize(const TCHAR* Filename)
+int64 FLooseFilesCookArtifactView::FileSize(const TCHAR* Filename)
 {
 	return FPlatformFileManager::Get().GetPlatformFile().FileSize(Filename);
 }
 
-IFileHandle* FLooseFilesCookArtifactReader::OpenRead(const TCHAR* Filename)
+IFileHandle* FLooseFilesCookArtifactView::OpenRead(const TCHAR* Filename)
 {
 	return FPlatformFileManager::Get().GetPlatformFile().OpenRead(Filename);
 }
 
-bool FLooseFilesCookArtifactReader::Delete(const TCHAR* Filename)
+bool FLooseFilesCookArtifactView::Delete(const TCHAR* Filename)
 {
 	return FPlatformFileManager::Get().GetPlatformFile().DeleteFile(Filename);
 }
 
-bool FLooseFilesCookArtifactReader::DirectoryExists(const TCHAR* Directory)
+bool FLooseFilesCookArtifactView::DirectoryExists(const TCHAR* Directory)
 {
 	return FPlatformFileManager::Get().GetPlatformFile().DirectoryExists(Directory);
 }
 
-bool FLooseFilesCookArtifactReader::DeleteDirectory(const TCHAR* Directory, bool bRequireExists, bool bTree)
+bool FLooseFilesCookArtifactView::DeleteDirectory(const TCHAR* Directory, bool bRequireExists, bool bTree)
 {
 	bool bExists = DirectoryExists(Directory);
 	if (!bExists)
@@ -46,12 +46,12 @@ bool FLooseFilesCookArtifactReader::DeleteDirectory(const TCHAR* Directory, bool
 	}
 }
 
-bool FLooseFilesCookArtifactReader::IterateDirectory(const TCHAR* Directory, IPlatformFile::FDirectoryVisitor& Visitor)
+bool FLooseFilesCookArtifactView::IterateDirectory(const TCHAR* Directory, IPlatformFile::FDirectoryVisitor& Visitor)
 {
 	return FPlatformFileManager::Get().GetPlatformFile().IterateDirectory(Directory, Visitor);
 }
 
-TOptional<FIoHash> FLooseFilesCookArtifactReader::GetStorageServerHash(const TCHAR* Filename)
+TOptional<FIoHash> FLooseFilesCookArtifactView::GetStorageServerHash(const TCHAR* Filename)
 {
 	if (!FileExists(Filename))
 	{

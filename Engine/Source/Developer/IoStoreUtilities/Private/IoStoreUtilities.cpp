@@ -82,8 +82,8 @@
 #include "ShaderCodeArchive.h"
 #include "ZenStoreHttpClient.h"
 #include "IPlatformFilePak.h"
-#include "LooseFilesCookArtifactReader.h"
-#include "ZenCookArtifactReader.h"
+#include "LooseFilesCookArtifactView.h"
+#include "ZenCookArtifactView.h"
 #include "ZenStoreWriter.h"
 #include "IO/IoContainerHeader.h"
 #include "ProfilingDebugging/CountersTrace.h"
@@ -9237,7 +9237,7 @@ int32 Staged2Zen(const FString& BuildPath, const FKeyChain& KeyChain, const FStr
 	}
 
 	FString MetaDataOutputPath = FPaths::Combine(CookedOutputPath, ProjectName, TEXT("Metadata"));
-	TSharedRef<FZenCookArtifactReader> ZenCookArtifactReader = MakeShared<FZenCookArtifactReader>(CookedOutputPath, MetaDataOutputPath, TargetPlatform);
+	TSharedRef<FZenCookArtifactView> ZenCookArtifactReader = MakeShared<FZenCookArtifactView>(CookedOutputPath, MetaDataOutputPath, TargetPlatform);
 	TUniquePtr<FZenStoreWriter> ZenStoreWriter = MakeUnique<FZenStoreWriter>(CookedOutputPath, MetaDataOutputPath, TargetPlatform, ZenCookArtifactReader);
 	
 	ICookedPackageWriter::FCookInfo CookInfo;
@@ -9307,7 +9307,7 @@ int32 GenerateZenFileSystemManifest(ITargetPlatform* TargetPlatform)
 	const FString ResolvedRootPath = RootPathSandbox.Replace(TEXT("[Platform]"), *PlatformString);
 	const FString ResolvedMetadataPath = MetadataPathSandbox.Replace(TEXT("[Platform]"), *PlatformString);
 
-	FLooseFilesCookArtifactReader CookArtifactReader;
+	FLooseFilesCookArtifactView CookArtifactReader;
 
 	FZenFileSystemManifest ZenFileSystemManifest(*TargetPlatform, ResolvedRootPath, CookArtifactReader);
 	ZenFileSystemManifest.Generate(ResolvedMetadataPath);

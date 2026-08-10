@@ -38,7 +38,7 @@
 #include "SocketSubsystem.h"
 #include "UObject/ICookInfo.h"
 #include "UObject/SavePackage.h"
-#include "ZenCookArtifactReader.h"
+#include "ZenCookArtifactView.h"
 #include "ZenFileSystemManifest.h"
 #include "ZenStoreHttpClient.h"
 
@@ -174,7 +174,7 @@ FZenStoreWriter::FZenStoreWriter(
 	const FString& InOutputPath,
 	const FString& InMetadataDirectoryPath,
 	const ITargetPlatform* InTargetPlatform,
-	TSharedRef<UE::Cook::ICookArtifactReader> InCookArtifactReader
+	TSharedRef<UE::Cook::ICookArtifactView> InCookArtifactReader
 )
 	: CookArtifactReader(InCookArtifactReader)
 	, TargetPlatform(*InTargetPlatform)
@@ -471,7 +471,7 @@ void FZenStoreWriter::InitializeConnection()
 void FZenStoreWriter::WriteProjectStoreFile()
 {
 	// We need to write the ProjectStore file early, for use both during this->Initialize and by
-	// FZenCookArtifactReader->InitializeConnection.
+	// FZenCookArtifactView->InitializeConnection.
 	FStringView ServiceHostName = TEXT("localhost");
 	uint16 ServicePort = 8558;
 	FString HostAuthJson;
@@ -606,8 +606,8 @@ void FZenStoreWriter::Initialize(const FCookInfo& Info)
 								// Do not allow the addition of some extensions that we know are rewritten every cook
 								// and that we want to be able to remove from the cook when they are removed due to
 								// asset or code changes. TODO: Remove this copy-through of the files from the previous
-								// cook and use the ZenCookArtifactReader instead, and allow the cooker to delete files
-								// from the ZenCookArtifactReader when it deletes them from local disk, see UE-351803
+								// cook and use the ZenCookArtifactView instead, and allow the cooker to delete files
+								// from the ZenCookArtifactView when it deletes them from local disk, see UE-351803
 								// and UE-352816.
 								FStringView Extension = FPathViews::GetExtension(ClientPath, UE::Paths::EFlags::AllowCompoundExtension);
 								if (!CopyFromPreviousCookDenyListExtensions.ContainsByHash(

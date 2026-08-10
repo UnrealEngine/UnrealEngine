@@ -13,7 +13,7 @@
 #include "HAL/FileManager.h"
 #include "Interfaces/ITargetPlatform.h"
 #include "Interfaces/ITargetPlatformManagerModule.h"
-#include "LooseFilesCookArtifactReader.h"
+#include "LooseFilesCookArtifactView.h"
 #include "Serialization/BasePackageWriter.h"
 #include "Serialization/CompactBinaryPackage.h"
 #include "Serialization/CompactBinaryWriter.h"
@@ -190,7 +190,7 @@ void UCookFunctionLibrary::CookAsset(UObject* Object, const FString& ForPlatform
 		TargetPlatform, 
 		*AsyncIODelete, 
 		*SandboxFileObj,
-		MakeShared<FLooseFilesCookArtifactReader>());
+		MakeShared<FLooseFilesCookArtifactView>());
 	LooseWriter->SetCooker(&CookerInterface);
 
 	// ~FSavePackageContext will delete the loose writer, hence naked new above:

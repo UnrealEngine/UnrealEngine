@@ -11,7 +11,7 @@
 #include "HAL/FileManager.h"
 #include "HAL/PlatformFileManager.h"
 #include "Interfaces/ITargetPlatform.h"
-#include "LooseFilesCookArtifactReader.h"
+#include "LooseFilesCookArtifactView.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "Misc/PathViews.h"
@@ -27,7 +27,7 @@ LLM_DEFINE_TAG(Cooker_PackageStoreManifest);
 
 FLooseCookedPackageWriter::FLooseCookedPackageWriter(const FString& InOutputPath,
 	const FString& InMetadataDirectoryPath, const ITargetPlatform* InTargetPlatform, FAsyncIODelete& InAsyncIODelete,
-	UE::Cook::FCookSandbox& InSandboxFile, TSharedRef<FLooseFilesCookArtifactReader> InCookArtifactReader)
+	UE::Cook::FCookSandbox& InSandboxFile, TSharedRef<FLooseFilesCookArtifactView> InCookArtifactReader)
 	: CookArtifactReader(InCookArtifactReader)
 	, OutputPath(InOutputPath)
 	, MetadataDirectoryPath(InMetadataDirectoryPath)

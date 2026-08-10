@@ -10,7 +10,7 @@
 class FAssetRegistryState;
 class FAsyncIODelete;
 class FLargeMemoryWriter;
-class FLooseFilesCookArtifactReader;
+class FLooseFilesCookArtifactView;
 class FMD5;
 class ITargetPlatform;
 template <typename ReferencedType> class TRefCountPtr;
@@ -25,7 +25,7 @@ public:
 
 	FLooseCookedPackageWriter(const FString& OutputPath, const FString& MetadataDirectoryPath,
 		const ITargetPlatform* TargetPlatform, FAsyncIODelete& InAsyncIODelete,
-		UE::Cook::FCookSandbox& InSandboxFile, TSharedRef<FLooseFilesCookArtifactReader> CookArtifactReader);
+		UE::Cook::FCookSandbox& InSandboxFile, TSharedRef<FLooseFilesCookArtifactView> CookArtifactReader);
 	~FLooseCookedPackageWriter();
 
 	virtual void SetCooker(UE::PackageWriter::Private::ICookerInterface* CookerInterface) override
@@ -110,7 +110,7 @@ private:
 
 	TMap<FName, TRefCountPtr<FPackageHashes>>& GetPackageHashes() override;
 
-	TSharedRef<FLooseFilesCookArtifactReader> CookArtifactReader;
+	TSharedRef<FLooseFilesCookArtifactView> CookArtifactReader;
 
 	// If EWriteOptions::ComputeHash is not set, the package will not get added to this.
 	TMap<FName, TRefCountPtr<FPackageHashes>> AllPackageHashes;

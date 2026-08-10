@@ -87,7 +87,7 @@ class FManifestGenerator
 public:
 	FManifestGenerator(FZenFileSystemManifest& InManifest,
 		const TOptional<ICookedPackageWriter::FReferencedPluginsInfo>& InReferencedPlugins,
-		UE::Cook::ICookArtifactReader& CookArtifactReader);
+		UE::Cook::ICookArtifactView& CookArtifactReader);
 
 	/** FPaths::RootDir, the root of the UnrealEngine tree, parent directory of EngineDir. */
 	const FString& GetUnrealEngineRootDir() const;
@@ -200,7 +200,7 @@ private:
 	FZenFileSystemManifest& Manifest;
 	const TOptional<ICookedPackageWriter::FReferencedPluginsInfo>& ReferencedPlugins;
 	IPlatformFile& PlatformFile;
-	UE::Cook::ICookArtifactReader& CookArtifactReader;
+	UE::Cook::ICookArtifactView& CookArtifactReader;
 	FString UnrealEngineRootDir;
 	FString EngineDir;
 	FString ProjectDir;
@@ -217,7 +217,7 @@ private:
 
 const FZenFileSystemManifestEntry FZenFileSystemManifest::InvalidEntry = FZenFileSystemManifestEntry();
 
-FZenFileSystemManifest::FZenFileSystemManifest(const ITargetPlatform& InTargetPlatform, FString InCookDirectory, UE::Cook::ICookArtifactReader& InCookArtifactReader)
+FZenFileSystemManifest::FZenFileSystemManifest(const ITargetPlatform& InTargetPlatform, FString InCookDirectory, UE::Cook::ICookArtifactView& InCookArtifactReader)
 	: TargetPlatform(InTargetPlatform)
 	, CookDirectory(MoveTemp(InCookDirectory))
 	, CookArtifactReader(InCookArtifactReader)
@@ -591,7 +591,7 @@ namespace UE::ZenFileSystemManifest
 
 FManifestGenerator::FManifestGenerator(FZenFileSystemManifest& InManifest,
 	const TOptional<ICookedPackageWriter::FReferencedPluginsInfo>& InReferencedPlugins,
-	UE::Cook::ICookArtifactReader& InCookArtifactReader)
+	UE::Cook::ICookArtifactView& InCookArtifactReader)
 	: Manifest(InManifest)
 	, ReferencedPlugins(InReferencedPlugins)
 	, PlatformFile(FPlatformFileManager::Get().GetPlatformFile())
