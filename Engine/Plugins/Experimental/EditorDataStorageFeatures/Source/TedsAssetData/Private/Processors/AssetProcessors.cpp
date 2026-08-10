@@ -68,10 +68,44 @@ void UTedsAssetDataFactory::RegisterQueries(UE::Editor::DataStorage::ICoreProvid
 			}
 		)
 		.Where()
-			.All<FFolderTag, FTypedElementSyncFromWorldTag, FVirtualPathColumn_Experimental>()
+			.All<FFolderTag, FVirtualPathColumn_Experimental>()
+			.Any<FUpdatedPathTag, FTypedElementSyncFromWorldTag>()
 		.Compile()
 		);
-	
+
+	// Asset rows derive their logical color from the asset definition.
+	DataStorage.RegisterQuery(
+		Select(
+			TEXT("TedsAssetDataFactory: Sync asset color from asset definition"),
+			FProcessor(EQueryTickPhase::PostPhysics, DataStorage.GetQueryTickGroupName(EQueryTickGroups::SyncExternalToDataStorage))
+			.SetExecutionMode(EExecutionMode::GameThread),
+			[](IQueryContext& Context, const RowHandle* Rows, const FAssetDataColumn_Experimental* AssetDataColumn, FSlateColorColumn* ColorColumn)
+			{
+				const UAssetDefinitionRegistry* AssetDefinitionRegistry = UAssetDefinitionRegistry::Get();
+				if (!AssetDefinitionRegistry)
+				{
+					return;
+				}
+
+				const int32 NumOfRowToProcess = Context.GetRowCount();
+
+				for (int32 Index = 0; Index < NumOfRowToProcess; ++Index)
+				{
+					if (const UClass* AssetClass = AssetDataColumn[Index].AssetData.GetClass())
+					{
+						if (const UAssetDefinition* AssetDefinition = AssetDefinitionRegistry->GetAssetDefinitionForClass(AssetClass))
+						{
+							ColorColumn[Index].Color = AssetDefinition->GetAssetColor();
+						}
+					}
+				}
+			}
+		)
+		.Where()
+			.All<FAssetTag, FUpdatedAssetDataTag>()
+		.Compile()
+		);
+
 	struct FSetFolderColorCommand
 	{
 		void operator()()
