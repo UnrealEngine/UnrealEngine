@@ -266,6 +266,14 @@ MaterialX::InputPtr FMaterialXBase::GetInput(MaterialX::NodePtr Node, const char
 {
 	mx::InputPtr Input = Node->getInput(InputName);
 
+    // No need to check if it has a value or a nodename since an Interface should always have precedence
+    if(Input && Input->hasInterfaceName())
+    {
+        // No check is done on the getInterfaceInput to ensure that we can fallback on the NodeDef if something goes wrong
+        Input = Input->getInterfaceInput();
+    }
+
+	// Fallback to the NodeDef of the input in case of any of the Input or the InterfaceInput is null
 	if(!Input)
 	{
 		Input = Node->getDocument()->getNodeDef(NodeDefinition)->getActiveInput(InputName);
