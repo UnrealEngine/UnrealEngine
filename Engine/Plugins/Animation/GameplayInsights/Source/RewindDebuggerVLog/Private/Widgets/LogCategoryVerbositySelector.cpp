@@ -1098,6 +1098,8 @@ TSharedRef<SWidget> SLogCategoryFilter::BuildToolbarRow()
 		AddCheckboxItem(
 			LOCTEXT("SelectedObjectsOnly", "Selected Objects Only"),
 			LOCTEXT("SelectedObjectsOnlyTooltip", "When on (default), only shapes and HUD log lines whose owner is selected in the track tree are shown.\n"
+				"An owner that redirects its visual logs to another object counts as selected in both directions.\n"
+				"Selecting a pawn shows what is logged against its controller, and selecting an actor shows what its components logged.\n"
 				"Disable to show every VLog entry regardless of selection.\n"
 				"Persists across editor sessions."),
 			[]()

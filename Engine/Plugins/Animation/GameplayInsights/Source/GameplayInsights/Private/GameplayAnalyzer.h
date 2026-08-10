@@ -29,6 +29,7 @@ private:
 		RouteId_ObjectLifetimeEnd,
 		RouteId_ObjectLifetimeEnd2,
 		RouteId_PawnPossess,
+		RouteId_ObjectNetId,
 		RouteId_View,
 		RouteId_ClassPropertyStringId,
 		RouteId_ClassProperty,

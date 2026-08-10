@@ -52,7 +52,10 @@ private:
 		UFont* MonospaceFont = nullptr;
 		bool bUseVLogActor = false;
 		bool bRenderLogLines = false;
-		/** True on the first dispatch of each game frame only; world shapes and labels land in frame-shared pools rendered by every viewport, so they must be emitted exactly once. */
+		/**
+		 * True on the first dispatch of each game frame only.
+		 * World shapes and labels land in frame-shared pools rendered by every viewport, so they must be emitted exactly once.
+		 */
 		bool bEmitWorldShapes = true;
 	};
 
@@ -63,11 +66,34 @@ private:
 		const class IVisualLoggerProvider* Provider,
 		UCanvas* Canvas,
 		const FReplayRenderContext& RenderContext);
+
+	/**
+	 * Renders the timelines of the redirect owners the tracked objects resolve to (see RedirectedOwnerIds).
+	 * Shares ObjectsVisited with AddLogEntries, so an owner that is itself tracked is not rendered twice.
+	 */
+	void AddRedirectedOwnerLogEntries(
+		float StartTime,
+		float EndTime,
+		const class IVisualLoggerProvider* Provider,
+		UCanvas* Canvas,
+		const FReplayRenderContext& RenderContext);
+
 	void CollectDebuggedObjectIds(const TArray<TSharedPtr<FDebugObjectInfo>>& Objects);
 	void RenderLogEntry(const FVisualLogEntry& Entry, UCanvas* Canvas, const FReplayRenderContext& RenderContext);
 
-	/** Push DebuggedObjectIds into FVisualLogger's immediate-render filter and record the toggle state. */
+	/**
+	 * Push DebuggedObjectIds into FVisualLogger's immediate-render filter and record the toggle state.
+	 * Rebuilds RedirectedOwnerIds, which is resolved per selection rather than per frame.
+	 */
 	void PushSelectionFilterToVisualLogger();
+
+	/**
+	 * Resolves each tracked object's owner into RedirectedOwnerIds, so entries filed on an owner are still reachable from the object selected.
+	 * Two passes: recorded pawn possession, which works when replaying a trace file, and the live REDIRECT_OBJECT_TO_VLOG chain, which needs the objects in memory.
+	 * An owner already in DebuggedObjectIds is left out.
+	 * Clears the list when URewindDebuggerVLogSettings::bSelectedObjectsOnly is off.
+	 */
+	void CollectRedirectedOwnerIds();
 
 	AVLogRenderingActor* GetRenderingActor();
 
@@ -85,6 +111,14 @@ private:
 	TSharedPtr<UE::RewindDebugger::SLogCategoryFilter> LogCategoryFilterWidget;
 
 	TArray<uint64> DebuggedObjectIds;
+
+	/**
+	 * Trace ids of the owners DebuggedObjectIds resolve to, excluding any that are already tracked.
+	 * Entries are recorded under their owner's terminal redirect owner, so selecting a pawn has to query its controller's timeline to find what the pawn logged.
+	 * Pawn-to-controller ownership comes from recorded possession; other redirects (component to actor, sense to perception system) are walked from live objects only.
+	 */
+	TArray<uint64> RedirectedOwnerIds;
+
 	TArray<FVisualLogEntry> ImmediateRenderQueue;
 
 	/** Last value of URewindDebuggerVLogSettings::bSelectedObjectsOnly seen by Update; used to detect setting toggles between OnTrackListChanged callbacks. */

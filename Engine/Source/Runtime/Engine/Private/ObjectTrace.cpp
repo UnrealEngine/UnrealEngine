@@ -8,13 +8,22 @@
 #include "Misc/ScopeRWLock.h"
 #include "SceneView.h"
 #include "UObject/UObjectAnnotation.h"
+#include "Engine/NetDriver.h"
+#include "Engine/PackageMapClient.h"
+#include "EngineUtils.h"
+#include "Net/NetIDVariant.h"
+#if UE_WITH_IRIS
+#include "Iris/ReplicationSystem/NetRefHandle.h"
+#include "Iris/ReplicationSystem/ObjectReplicationBridge.h"
+#include "Iris/ReplicationSystem/ReplicationSystem.h"
+#endif
 #if WITH_EDITOR
 #include "Editor/IEditorEngineProvider.h"
 #else
 #include "UObject/Package.h"
 #endif // WITH_EDITOR
 
-UE_TRACE_MINIMAL_CHANNEL(ObjectChannel, "UObject and UWorld lifecycle (creation, destruction), type hierarchy, transforms, events, controller-pawn possession, and per-frame recording info. Required by Animation, ObjectProperties, and VisualLogger channels.")
+UE_TRACE_MINIMAL_CHANNEL(ObjectChannel, "UObject and UWorld lifecycle (creation, destruction), type hierarchy, transforms, events, controller-pawn possession, network replication identity, and per-frame recording info. Required by Animation, ObjectProperties, and VisualLogger channels.")
 
 UE_TRACE_MINIMAL_EVENT_BEGIN(Object, Type)
 	UE_TRACE_MINIMAL_EVENT_FIELD(uint64, Id)
@@ -63,6 +72,11 @@ UE_TRACE_MINIMAL_EVENT_BEGIN(Object, PawnPossess)
 	UE_TRACE_MINIMAL_EVENT_FIELD(uint64, Cycle)
 	UE_TRACE_MINIMAL_EVENT_FIELD(uint64, ControllerId)
 	UE_TRACE_MINIMAL_EVENT_FIELD(uint64, PawnId)
+UE_TRACE_MINIMAL_EVENT_END()
+
+UE_TRACE_MINIMAL_EVENT_BEGIN(Object, ObjectNetId)
+	UE_TRACE_MINIMAL_EVENT_FIELD(uint64, Id)
+	UE_TRACE_MINIMAL_EVENT_FIELD(uint64, NetId)
 UE_TRACE_MINIMAL_EVENT_END()
 
 UE_TRACE_MINIMAL_EVENT_BEGIN(Object, World)
@@ -180,6 +194,9 @@ int32 GetTypeHash(const FObjectIdAnnotation& Annotation)
 // Changing GObjectTracedSet in the closed is likely to cause a validation error.
 FRWLock GObjectTracedSetLock;
 TSet<UE::ObjectTrace::FObjectId> GObjectTracedSet;
+// Last traced replication identity per object id, under the same open-only access rules as GObjectTracedSet.
+FRWLock GObjectNetIdTracedMapLock;
+TMap<uint64, uint64> GObjectNetIdTracedMap;
 FUObjectAnnotationSparseSearchable<FObjectIdAnnotation, true> GObjectIdAnnotations;
 
 // Handle used to hook to world tick
@@ -205,6 +222,15 @@ static void TickObjectTraceWorldSubsystem(UWorld* InWorld, ELevelTick InTickType
 					<< RecordingInfo.ElapsedTime(Subsystem->ElapsedTime)
 					<< RecordingInfo.FrameIndex(Subsystem->FrameIndex)
 					<< RecordingInfo.RecordingIndex(Subsystem->RecordingIndex);
+
+				// Replication identities registered after a recording started have no event-driven trace on every path, most notably remote Iris instantiation.
+				// A periodic re-sweep bounds how long a new arrival can stay identity-less without paying the per-object walk every frame.
+				constexpr double NetIdSweepPeriodSeconds = 1.0;
+				if (Subsystem->ElapsedTime >= Subsystem->NextNetIdSweepTime)
+				{
+					Subsystem->NextNetIdSweepTime = Subsystem->ElapsedTime + NetIdSweepPeriodSeconds;
+					FObjectTrace::OutputObjectNetIdsForWorld(InWorld);
+				}
 			}
 		}
 	}
@@ -230,6 +256,24 @@ AUTORTFM_OPEN static bool AddObjectToTracedSet(const UE::ObjectTrace::FObjectId&
 	return true;
 }
 
+// Returns true if the pair was not traced yet and was recorded, false if this exact identity already went out.
+// A changed identity for a known object is recorded again, since a reconnect or travel can hand out a new one.
+AUTORTFM_OPEN static bool AddObjectNetIdToTracedSet(const uint64 ObjectId, const uint64 NetId)
+{
+	{
+		FRWScopeLock ScopeLock(GObjectNetIdTracedMapLock, SLT_ReadOnly);
+		const uint64* ExistingNetId = GObjectNetIdTracedMap.Find(ObjectId);
+		if (ExistingNetId != nullptr && *ExistingNetId == NetId)
+		{
+			return false;
+		}
+	}
+
+	FRWScopeLock ScopeLock(GObjectNetIdTracedMapLock, SLT_Write);
+	GObjectNetIdTracedMap.Add(ObjectId, NetId);
+	return true;
+}
+
 void FObjectTrace::Init()
 {
 	WorldTickStartHandle = FWorldDelegates::OnWorldTickStart.AddStatic(&TickObjectTraceWorldSubsystem);
@@ -248,6 +292,12 @@ void FObjectTrace::Reset()
 	{
 		FRWScopeLock ScopeLock(GObjectTracedSetLock, SLT_Write);
 		GObjectTracedSet.Empty();
+	};
+
+	UE_AUTORTFM_OPEN
+	{
+		FRWScopeLock ScopeLock(GObjectNetIdTracedMapLock, SLT_Write);
+		GObjectNetIdTracedMap.Empty();
 	};
 }
 
@@ -315,6 +365,7 @@ void FObjectTrace::ResetWorldElapsedTime(const UWorld* World)
 	if (UObjectTraceWorldSubsystem* WorldSubsystem = UWorld::GetSubsystem<UObjectTraceWorldSubsystem>(World))
 	{
 		WorldSubsystem->ElapsedTime = 0;
+		WorldSubsystem->NextNetIdSweepTime = 0;
 	}
 }
 
@@ -586,6 +637,102 @@ void FObjectTrace::OutputPawnPossess(const UObject* InController, const UObject*
 		<< PawnPossess.Cycle(FPlatformTime::Cycles64())
 		<< PawnPossess.ControllerId(GetObjectId(InController))
 		<< PawnPossess.PawnId(GetObjectId(InPawn));
+}
+
+// Collapses the variant to the packed wire value defined by UE::ObjectTrace::MakeObjectNetId.
+static uint64 PackObjectNetId(const UE::Net::FNetIDVariant& InNetId)
+{
+	const UE::Net::FNetIDVariant::FVariantType Variant = InNetId.GetVariant();
+	if (Variant.IsType<FNetworkGUID>())
+	{
+		return UE::ObjectTrace::MakeObjectNetId(UE::ObjectTrace::ENetIdSpace::LegacyGuid, Variant.Get<FNetworkGUID>().ObjectId);
+	}
+	if (Variant.IsType<UE::Net::FNetRefHandle>())
+	{
+		return UE::ObjectTrace::MakeObjectNetId(UE::ObjectTrace::ENetIdSpace::IrisHandle, Variant.Get<UE::Net::FNetRefHandle>().GetId());
+	}
+	return 0;
+}
+
+void FObjectTrace::OutputObjectNetId(const UObject* InObject, const UE::Net::FNetIDVariant& InNetId)
+{
+	// The channel gate must precede the dedup record: a pair recorded while the channel is off would stay suppressed once tracing turns on.
+	const bool bChannelEnabled = UE_TRACE_MINIMAL_CHANNELEXPR_IS_ENABLED(ObjectChannel);
+	if (!bChannelEnabled || InObject == nullptr || UE::ObjectTrace::IsTracingDisabledForObject(InObject))
+	{
+		return;
+	}
+
+	const uint64 PackedNetId = PackObjectNetId(InNetId);
+	if (PackedNetId == 0)
+	{
+		return;
+	}
+
+	// Callers re-emit freely (the periodic world sweep revisits every replicated object), so already-traced pairs are dropped here.
+	const uint64 ObjectId = GetObjectId(InObject);
+	if (!AddObjectNetIdToTracedSet(ObjectId, PackedNetId))
+	{
+		return;
+	}
+
+	TRACE_OBJECT(InObject);
+
+	UE_TRACE_MINIMAL_LOG(Object, ObjectNetId, ObjectChannel)
+		<< ObjectNetId.Id(ObjectId)
+		<< ObjectNetId.NetId(PackedNetId);
+}
+
+void FObjectTrace::OutputObjectNetIdsForWorld(const UWorld* InWorld)
+{
+	// Checked up front, as OutputWorld does: the walks below visit the whole guid cache and every actor in the world.
+	const bool bChannelEnabled = UE_TRACE_MINIMAL_CHANNELEXPR_IS_ENABLED(ObjectChannel);
+	if (!bChannelEnabled || InWorld == nullptr || CANNOT_TRACE_OBJECT(InWorld))
+	{
+		return;
+	}
+
+	const UNetDriver* const NetDriver = InWorld->GetNetDriver();
+	if (NetDriver == nullptr)
+	{
+		return;
+	}
+
+	// The two walks are disjoint: FObjectReferenceCache never writes NetGUIDLookup, so an object Iris replicates is not in the guid cache.
+	if (const FNetGUIDCache* const GuidCache = NetDriver->GuidCache.Get())
+	{
+		for (const TPair<TWeakObjectPtr<UObject>, FNetworkGUID>& Pair : GuidCache->NetGUIDLookup)
+		{
+			const UObject* const Object = Pair.Key.Get();
+			if (Object != nullptr && Pair.Value.IsValid())
+			{
+				TRACE_OBJECT_NET_ID(Object, UE::Net::FNetIDVariant(Pair.Value));
+			}
+		}
+	}
+
+#if UE_WITH_IRIS
+	const UReplicationSystem* const ReplicationSystem = NetDriver->GetReplicationSystem();
+	if (const UObjectReplicationBridge* const Bridge = ReplicationSystem != nullptr ? ReplicationSystem->GetReplicationBridge() : nullptr)
+	{
+		// IrisCore exposes no public enumeration of its replicated instances, so ask from the actor side instead.
+		// Actor-level identities are all the pairing consumer reads; components and other subobjects reach it through their owning actor.
+		for (const ULevel* Level : InWorld->GetLevels())
+		{
+			for (AActor* Actor : Level->Actors)
+			{
+				if (IsValid(Actor))
+				{
+					const UE::Net::FNetRefHandle RefHandle = Bridge->GetReplicatedRefHandle(Actor);
+					if (RefHandle.IsValid())
+					{
+						TRACE_OBJECT_NET_ID(Actor, UE::Net::FNetIDVariant(RefHandle));
+					}
+				}
+			}
+		}
+	}
+#endif // UE_WITH_IRIS
 }
 
 void FObjectTrace::OutputWorld(const UWorld* InWorld)

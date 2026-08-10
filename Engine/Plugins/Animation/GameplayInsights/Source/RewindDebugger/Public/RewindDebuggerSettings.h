@@ -134,6 +134,17 @@ public:
 	FString DebugTargetActor;
 
 	/**
+	 * Whether selecting an object also adds a track for the same object as recorded in another world of the recording.
+	 * Server-authoritative gameplay such as AI records only on the server, while a viewport pick reaches whichever copy is rendered.
+	 * Objects are matched on their replication id alone, so an object that never replicated gains no counterpart.
+	 * A match is taken only for a copy of the same class, in another played world, alive at the time scrubbed to.
+	 * The server copy wins wherever there is a choice, and one counterpart is added per selected object.
+	 * Matching is scoped to actors; components reach the tree as children of their owner's track.
+	 */
+	UPROPERTY(EditAnywhere, Config, Category = "Target selection", meta = (DisplayName = "Show Cross-World Counterparts"))
+	bool bShowCrossWorldCounterparts = true;
+
+	/**
 	 * Additional class types allowed in the target selection dropdown
 	 * @note These can only add more allowed types to the types allowed by the project settings, not replace/override them
 	 */
