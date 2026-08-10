@@ -586,7 +586,7 @@ public:
 	 */
 	static CORE_API bool FindTextInLiveTable_Advanced(const FTextKey& Namespace, const FTextKey& Key, FText& OutText, const FString* const SourceString = nullptr);
 
-	[[nodiscard]] CORE_API const FString& ToString() const;
+	[[nodiscard]] CORE_API const FString& ToString() const UE_LIFETIMEBOUND;
 
 	/** Deep build of the source string for this FText, climbing the history hierarchy */
 	[[nodiscard]] CORE_API FString BuildSourceString() const;
