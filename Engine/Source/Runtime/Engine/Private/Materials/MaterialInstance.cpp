@@ -3326,6 +3326,29 @@ void UMaterialInstance::AppendCompileStateDebugInfo(FStringBuilderBase& OutDebug
 
 #endif
 
+#if WITH_EDITOR
+namespace
+{
+	// Diagnostic support for [MICStripDiag]: builds an order-independent fingerprint of a material
+	// instance's override-parameter set so a farm run can tell whether the *surviving* set (not just
+	// the strip gate) differs run-to-run. Names are hashed as strings because FName's own hash folds
+	// in the process-local name-table index and would not be stable across cook processes.
+	template <typename ParameterArrayType>
+	void AppendMaterialParameterFingerprint(const ParameterArrayType& Parameters, const TCHAR* TypeTag, TArray<FString>& OutEntries)
+	{
+		for (const auto& Parameter : Parameters)
+		{
+			const FMaterialParameterInfo& Info = Parameter.ParameterInfo;
+			OutEntries.Add(FString::Printf(TEXT("%s:%s:%d:%d"),
+				TypeTag,
+				*Info.Name.ToString(),
+				static_cast<int32>(Info.Association.GetValue()),
+				Info.Index));
+		}
+	}
+}
+#endif
+
 void UMaterialInstance::Serialize(FArchive& Ar)
 {
 	LLM_SCOPE(ELLMTag::MaterialInstance);
@@ -3360,21 +3383,60 @@ void UMaterialInstance::Serialize(FArchive& Ar)
 		{
 			// Temporary diagnostic: the strip below races on cook-order/async-compile state
 			// (GetCookedCacheMaterialResources() can be empty for some cooks but not others),
-			// producing non-deterministic cooked headers. Log the gate inputs so a farm run
-			// can pinpoint which condition flips between the diff double-save passes.
+			// producing non-deterministic cooked headers. The boolean gate (WillStrip) has been
+			// shown identical across flagged and unflagged runs, so the remaining suspect is *which*
+			// parameters survive the strip. Fingerprint the set both before the strip (ParamSetHashBefore,
+			// a control for the loaded input) and after it (ParamSetHashAfter, the surviving set actually
+			// serialized). A farm run diffs these for one instance across runs: after differing while
+			// before matches confirms the strip's used-set as the byte-diff source; before differing means
+			// the input set is itself non-deterministic, a separate problem upstream of the strip.
 			if (GLogCookParameterStripDiagnostics)
 			{
+				auto ComputeParameterFingerprint = [this](int32& OutCount, uint32& OutHash)
+				{
+					TArray<FString> Entries;
+					AppendMaterialParameterFingerprint(ScalarParameterValues, TEXT("S"), Entries);
+					AppendMaterialParameterFingerprint(VectorParameterValues, TEXT("V"), Entries);
+					AppendMaterialParameterFingerprint(DoubleVectorParameterValues, TEXT("D"), Entries);
+					AppendMaterialParameterFingerprint(TextureCollectionParameterValues, TEXT("C"), Entries);
+					AppendMaterialParameterFingerprint(TextureParameterValues, TEXT("T"), Entries);
+					AppendMaterialParameterFingerprint(RuntimeVirtualTextureParameterValues, TEXT("R"), Entries);
+					AppendMaterialParameterFingerprint(SparseVolumeTextureParameterValues, TEXT("SV"), Entries);
+
+					OutCount = Entries.Num();
+					Entries.Sort();
+					OutHash = FCrc::StrCrc32(*FString::Join(Entries, TEXT("|")));
+				};
+
+				int32 ParamCountBefore = 0;
+				uint32 ParamHashBefore = 0;
+				ComputeParameterFingerprint(ParamCountBefore, ParamHashBefore);
+
 				const int32 CookedResourceCount = GetCookedCacheMaterialResources().Num();
 				const bool bWillStrip = bHasStaticPermutationResource && CookedResourceCount > 0;
-				UE_LOG(LogMaterial, Display, TEXT("[MICStripDiag] %s Package=%s bHasStaticPermutationResource=%d CookedResources=%d CachedCookedPlatformDataLoaded=%d WillStrip=%d"),
+
+				CleanUpUnusedParameters();
+
+				int32 ParamCountAfter = 0;
+				uint32 ParamHashAfter = 0;
+				ComputeParameterFingerprint(ParamCountAfter, ParamHashAfter);
+
+				UE_LOG(LogMaterial, Display, TEXT("[MICStripDiag] %s Package=%s bHasStaticPermutationResource=%d CookedResources=%d CachedCookedPlatformDataLoaded=%d WillStrip=%d ParamCountBefore=%d ParamCountAfter=%d ParamSetHashBefore=0x%08X ParamSetHashAfter=0x%08X"),
 					*GetFullName(),
 					*GetOutermost()->GetName(),
 					bHasStaticPermutationResource ? 1 : 0,
 					CookedResourceCount,
 					IsCachedCookedPlatformDataLoaded(Ar.CookingTarget()) ? 1 : 0,
-					bWillStrip ? 1 : 0);
+					bWillStrip ? 1 : 0,
+					ParamCountBefore,
+					ParamCountAfter,
+					ParamHashBefore,
+					ParamHashAfter);
 			}
-			CleanUpUnusedParameters();
+			else
+			{
+				CleanUpUnusedParameters();
+			}
 		}
 	}
 	// Do not serialize the overrides
