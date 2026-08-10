@@ -1211,20 +1211,9 @@ namespace UE::InterchangeUsdPipeline::Private
 			 bGenerateCompatibleMaterials,
 			 &MeshNodeToMeshActorFactoryNode](const FString& NodeUid, UInterchangeBaseNode* BaseNode)
 			{
-				if (UInterchangeMeshNode* MeshNode = Cast<UInterchangeMeshNode>(BaseNode))
+				// Note: This also handles geometry caches since UInterchangeGeometryCacheFactoryNode derives UInterchangeMeshFactoryNode
+				if (UInterchangeMeshFactoryNode* MeshFactoryNode = Cast<UInterchangeMeshFactoryNode>(BaseNode))
 				{
-					const FString FactoryNodeUid = UInterchangeFactoryBaseNode::BuildFactoryNodeUid(NodeUid);
-					UInterchangeMeshFactoryNode* MeshFactoryNode = Cast<UInterchangeMeshFactoryNode>(NodeContainer->GetFactoryNode(FactoryNodeUid));
-					if (!MeshFactoryNode)
-					{
-						return;
-					}
-
-					if (bGenerateCompatibleMaterials)
-					{
-						MeshNodeToMeshFactoryNode.Add(MeshNode, MeshFactoryNode);
-					}
-
 					if (SubdivisionLevel != 0)
 					{
 						MeshFactoryNode->AddPayloadKeyInt32Attribute(UE::Interchange::USD::SubdivisionLevelAttributeKey, SubdivisionLevel);
@@ -1232,17 +1221,32 @@ namespace UE::InterchangeUsdPipeline::Private
 
 #if WITH_EDITORONLY_DATA
 					MeshFactoryNode->AddPayloadKeyInt32Attribute(UE::Interchange::USD::Primvar::Import, int32(ImportPrimvar));
-					if (ImportPrimvar != EInterchangeUsdPrimvar::Standard)
-					{
-						AddPrimvarAttributesToFactoryNodes(MeshNode, MeshFactoryNode, NodeContainer);
-					}
 #endif	  // WITH_EDITORONLY_DATA
-				}
-				else if (UInterchangeGeometryCacheFactoryNode* GeometryCacheNode = Cast<UInterchangeGeometryCacheFactoryNode>(BaseNode))
-				{
-					if (SubdivisionLevel != 0) 
+
+					// Walk back to the translated UInterchangeMeshNode(s) via the TargetUid mechanism instead of using
+					// BuildFactoryNodeUid on a single translated node UID so that we also cover  skinned meshes, collapsed meshes, 
+					// MeshBundleNodes and MeshLODContainerNodes
+					TArray<FString> MeshFactoryNodeTargetUids;
+					MeshFactoryNode->GetTargetNodeUids(MeshFactoryNodeTargetUids);
+					for (const FString& TargetUid : MeshFactoryNodeTargetUids)
 					{
-						GeometryCacheNode->AddPayloadKeyInt32Attribute(UE::Interchange::USD::SubdivisionLevelAttributeKey, SubdivisionLevel);
+						const UInterchangeMeshNode* TargetMeshNode = Cast<const UInterchangeMeshNode>(NodeContainer->GetNode(TargetUid));
+						if (!TargetMeshNode)
+						{
+							continue;
+						}
+
+						if (bGenerateCompatibleMaterials)
+						{
+							MeshNodeToMeshFactoryNode.Add(TargetMeshNode, MeshFactoryNode);
+						}
+
+#if WITH_EDITORONLY_DATA
+						if (ImportPrimvar != EInterchangeUsdPrimvar::Standard)
+						{
+							AddPrimvarAttributesToFactoryNodes(TargetMeshNode, MeshFactoryNode, NodeContainer);
+						}
+#endif	  // WITH_EDITORONLY_DATA
 					}
 				}
 				else if (UInterchangeMeshActorFactoryNode* MeshActorFactoryNode = Cast<UInterchangeMeshActorFactoryNode>(BaseNode))
