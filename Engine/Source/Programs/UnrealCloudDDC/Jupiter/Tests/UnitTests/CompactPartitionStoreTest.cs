@@ -365,6 +365,64 @@ namespace Jupiter.Tests.Unit
 			Assert.IsFalse(store.TryGetValue(MakeKey(0), out _));
 		}
 
+		[TestMethod]
+		public void CompactStoreHandlesKeysSharingASortPrefix()
+		{
+			// The merge sorts the delta on the leading 8 key bytes with a primitive, delegate-free sort, and only
+			// falls back to a full key comparison for entries that share that prefix. Hash-derived keys effectively
+			// never collide there, so this drives the tie-break path deliberately: inside a group every key shares
+			// its first 16 bytes and differs only in the last 4.
+			const int Groups = 4;
+			const int PerGroup = 60;
+
+			CompactPartitionStore compact = new CompactPartitionStore(minMergeThreshold: 8);
+			DictionaryRecordStore reference = new DictionaryRecordStore();
+
+			List<DataStorePartitionKey> keys = new List<DataStorePartitionKey>();
+			for (int group = 0; group < Groups; group++)
+			{
+				for (int i = 0; i < PerGroup; i++)
+				{
+					keys.Add(MakePrefixSharingKey(group, i));
+				}
+			}
+
+			// insert in a shuffled order so sorted order never matches insertion order
+			Random rng = new Random(4242);
+			List<DataStorePartitionKey> shuffled = keys.OrderBy(_ => rng.Next()).ToList();
+			for (int i = 0; i < shuffled.Count; i++)
+			{
+				DataStorePartitionValue value = new DataStorePartitionValue(MakePayload(i), isFinalized: (i % 2) == 0);
+				compact.Upsert(shuffled[i], value);
+				reference.Upsert(shuffled[i], value);
+			}
+
+			// delete a slice of each group so tombstones also have to resolve against prefix-colliding neighbours
+			for (int i = 0; i < keys.Count; i += 3)
+			{
+				compact.Remove(keys[i]);
+				reference.Remove(keys[i]);
+			}
+
+			Assert.AreEqual(reference.Count, compact.Count, "counts diverged");
+
+			// a mis-sorted snapshot still enumerates correctly - it is the binary search that breaks - so probe every key
+			foreach (DataStorePartitionKey key in keys)
+			{
+				bool rf = reference.TryGetValue(key, out DataStorePartitionValue rv);
+				bool cf = compact.TryGetValue(key, out DataStorePartitionValue cv);
+				Assert.AreEqual(rf, cf, $"presence diverged for {Convert.ToHexString(key.Bytes)}");
+				if (rf && cf)
+				{
+					CollectionAssert.AreEqual(rv.GetFirstRow(), cv.GetFirstRow(), "payload diverged");
+					Assert.AreEqual(rv.IsFinalized, cv.IsFinalized, "finalized diverged");
+					Assert.AreEqual(rv.CreationTime.Ticks, cv.CreationTime.Ticks, "creation time diverged");
+				}
+			}
+
+			Assert.AreEqual(Materialize(reference).Count, Materialize(compact).Count, "enumerate produced a different number of records");
+		}
+
 		private static Dictionary<string, Tuple<byte[], bool, long>> Materialize(IPartitionRecordStore store)
 		{
 			Dictionary<string, Tuple<byte[], bool, long>> set = new Dictionary<string, Tuple<byte[], bool, long>>();
@@ -410,6 +468,21 @@ namespace Jupiter.Tests.Unit
 			new Random((index * 2) + 1).NextBytes(bytes);
 			// embed the index in the trailing bytes so keys are guaranteed unique regardless of RNG collisions,
 			// while the leading (sort-significant) bytes stay random so insertion order differs from sorted order
+			bytes[16] = (byte)(index >> 24);
+			bytes[17] = (byte)(index >> 16);
+			bytes[18] = (byte)(index >> 8);
+			bytes[19] = (byte)index;
+			return new DataStorePartitionKey(bytes);
+		}
+
+		private static DataStorePartitionKey MakePrefixSharingKey(int group, int index)
+		{
+			byte[] bytes = new byte[20];
+			// identical leading 16 bytes within a group, so every member collides on the 64-bit sort prefix
+			for (int i = 0; i < 16; i++)
+			{
+				bytes[i] = (byte)(0xA0 + group);
+			}
 			bytes[16] = (byte)(index >> 24);
 			bytes[17] = (byte)(index >> 16);
 			bytes[18] = (byte)(index >> 8);

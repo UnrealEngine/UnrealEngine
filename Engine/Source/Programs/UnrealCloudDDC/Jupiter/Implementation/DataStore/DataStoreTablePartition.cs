@@ -232,8 +232,8 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 	private readonly IPartitionRecordStore _store;
 	private readonly IDataStoreTableLog _tableLog;
 	private DataStoreSegmentId? _lastHydratedSegment;
-	private bool _isHydrated;
-	private readonly ManualResetEventSlim _hydrationInProgress= new ManualResetEventSlim(false);
+	private volatile bool _isHydrated;
+	private volatile Lazy<Task> _hydration = null!;
 	private DateTime _lastOperationTimeUtc = DateTime.UtcNow;
 	private int _inFlightOperations;
 #pragma warning disable CA1000 // static field is okay here, its usage does not matter on the generic type
@@ -276,6 +276,36 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 			new("datastore.table_type", _type.ToString()),
 			new("datastore.keyspace", _keyspaceId.ToString()),
 		};
+
+		_hydration = CreateHydrationLazy();
+	}
+
+	/// <summary>
+	/// Builds the single-flight hydration gate. <see cref="LazyThreadSafetyMode.ExecutionAndPublication"/>
+	/// guarantees the factory runs exactly once even under concurrent access, so a single caller performs
+	/// the hydration and every other caller awaits the same Task. Hydration runs with
+	/// <see cref="CancellationToken.None"/> so that one caller cancelling its request never aborts the shared
+	/// hydration for the others.
+	/// </summary>
+	private Lazy<Task> CreateHydrationLazy()
+	{
+		return new Lazy<Task>(RunHydrationAsync, LazyThreadSafetyMode.ExecutionAndPublication);
+	}
+
+	private async Task RunHydrationAsync()
+	{
+		using TelemetrySpan scope = _tracer.BuildDataStoreSpan("datastore.hydrate")
+			.SetAttribute("type", _type.ToString())
+			.SetAttribute("keyspace", _keyspaceId.ToString())
+			.SetAttribute("prefix", _prefix);
+
+		await HydratePartitionAsync(cancellationToken: CancellationToken.None);
+
+		// Mark hydrated once the (single) hydration attempt has run to completion, including the case where a
+		// corrupt segment stream was logged and skipped inside HydratePartitionAsync. If hydration throws an
+		// unhandled exception the Task faults instead, and EnsureHydrationAsync drops the cached gate so the
+		// next access retries - matching the old retry-on-next-operation behaviour.
+		_isHydrated = true;
 	}
 
 	public bool IsEmpty => _store.IsEmpty;
@@ -311,45 +341,32 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 
 	public async Task<bool> EnsureHydrationAsync(CancellationToken token)
 	{
-		// ReSharper disable once InconsistentlySynchronizedField
 		if (_isHydrated)
 		{
 			return false;
 		}
 
-		if (_hydrationInProgress.IsSet)
-		{
-			while (_hydrationInProgress.IsSet)
-			{
-				_hydrationInProgress.Wait(TimeSpan.FromMilliseconds(10), token);
-				await Task.Yield();
-			}
-		}
-		else
-		{
-			_hydrationInProgress.Set();
-		}
+		Lazy<Task> hydration = _hydration;
+		bool startedHydration = !hydration.IsValueCreated;
+		Task hydrationTask = hydration.Value;
 
-		if (!_isHydrated)
+		try
 		{
-			try
+			await hydrationTask.WaitAsync(token);
+		}
+		catch
+		{
+			// If the shared hydration itself faulted, drop the cached gate so the next access retries rather than
+			// replaying the same failure forever. A caller-only cancellation (task still pending/succeeded) leaves
+			// the gate in place for the other callers.
+			if (hydrationTask.IsFaulted && ReferenceEquals(_hydration, hydration))
 			{
-				using TelemetrySpan scope = _tracer.BuildDataStoreSpan("datastore.hydrate")
-					.SetAttribute("type", _type.ToString())
-					.SetAttribute("keyspace", _keyspaceId.ToString())
-					.SetAttribute("prefix", _prefix);
-
-				await HydratePartitionAsync(cancellationToken: token);
-				return true;
+				_hydration = CreateHydrationLazy();
 			}
-			finally
-			{
-				_isHydrated = true;
-				_hydrationInProgress.Reset();
-			}
+			throw;
 		}
 
-		return false;
+		return startedHydration;
 	}
 
 	private async Task RehydratePartitionAsync(CancellationToken token)
@@ -362,6 +379,7 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 			s_partitionSizeCounter!.Add(-previousTrackedBytes, _metricTags);
 		}
 		_lastHydratedSegment = null;
+		_hydration = CreateHydrationLazy();
 		await EnsureHydrationAsync(token);
 	}
 
@@ -375,12 +393,8 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 	{
 		if (!_isHydrated)
 		{
-			return false;
-		}
-
-		if (_hydrationInProgress.IsSet)
-		{
-			// a hydration is currently running, do not interfere with it
+			// Also covers the case where the first (full) hydration is still running: _isHydrated is only set
+			// once RunHydrationAsync has completed, so we never dehydrate a partition mid-hydration.
 			return false;
 		}
 
@@ -432,6 +446,11 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 			DataStoreSegmentId? startSegment = incremental ? _lastHydratedSegment : null;
 			await foreach ((DataStoreSegmentId segmentId, DataStorePartitionKey key, byte[] b) in _tableLog.GetEntriesAsync(startSegment: startSegment, cancellationToken: cancellationToken))
 			{
+				if (cancellationToken.IsCancellationRequested)
+				{
+					break;
+				}
+
 				DateTimeOffset time = segmentId.AsTimeOffset();
 				if (b.Length == 0)
 				{
@@ -460,6 +479,8 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 		using OperationScope op = BeginOperation();
 		using TelemetrySpan scope = _tracer.BuildDataStoreSpan("datastore.insert_record");
 		await EnsureHydrationAsync(cancellationToken);
+
+		cancellationToken.ThrowIfCancellationRequested();
 
 		bool hasSortKey = TObjectType.HasSortKey();
 		byte[] payload = TObjectType.Serialize(record);
@@ -522,6 +543,8 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 	{
 		await EnsureHydrationAsync(cancellationToken);
 
+		cancellationToken.ThrowIfCancellationRequested();
+
 		if (!isFinalized)
 		{
 			throw new Exception("Refreshing non-finalized records is not supported");
@@ -574,6 +597,9 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 	{
 		using OperationScope op = BeginOperation();
 		await EnsureHydrationAsync(cancellationToken);
+
+		cancellationToken.ThrowIfCancellationRequested();
+
 		if (_store.TryGetValue(key, out DataStorePartitionValue value))
 		{
 			await RefreshAsync(key, value, isFinalized: true, cancellationToken);
@@ -586,6 +612,9 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 		bool shouldAttemptConsistentRead = consistentRead && _tableLog.ReadRecentValueSupported;
 		Task<byte[]?> readTask = shouldAttemptConsistentRead ? _tableLog.ReadRecentValueAsync(key) : Task.FromResult<byte[]?>(null);
 		await EnsureHydrationAsync(cancellationToken);
+
+		cancellationToken.ThrowIfCancellationRequested();
+
 		if (_store.TryGetValue(key, out DataStorePartitionValue value))
 		{
 			// object was requested, refresh it if we last read it a while ago to make sure it stays alive
@@ -643,6 +672,7 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 		using OperationScope op = BeginOperation();
 		using TelemetrySpan scope = _tracer.BuildDataStoreSpan("datastore.delete_record");
 		await EnsureHydrationAsync(cancellationToken);
+
 		// insert the delete record into the log
 		await _tableLog.InsertAsync(key, Array.Empty<byte>(), cancellationToken: cancellationToken);
 
@@ -690,7 +720,6 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 		{
 			s_partitionSizeCounter!.Add(-previousTrackedBytes, _metricTags);
 		}
-		_hydrationInProgress.Dispose();
 	}
 
 	public async Task IncrementallyHydrateAsync(DataStoreSegmentId _, CancellationToken cancellationToken)

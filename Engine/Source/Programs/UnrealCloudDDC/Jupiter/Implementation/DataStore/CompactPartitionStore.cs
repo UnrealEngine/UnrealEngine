@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System;
+using System.Buffers;
+using System.Buffers.Binary;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Threading;
@@ -295,13 +297,8 @@ internal sealed class CompactPartitionStore : IPartitionRecordStore
 				return 0;
 			}
 
-			Dictionary<DataStorePartitionKey, DeltaEntry> foldedMap = new Dictionary<DataStorePartitionKey, DeltaEntry>(folded.Length);
-			foreach (KeyValuePair<DataStorePartitionKey, DeltaEntry> pair in folded)
-			{
-				foldedMap[pair.Key] = pair.Value;
-			}
-
-			Snapshot merged = Snapshot.Build(_snapshot, foldedMap);
+			// ToArray() is a point-in-time copy of a ConcurrentDictionary, so the folded keys are already distinct
+			Snapshot merged = Snapshot.Build(_snapshot, folded);
 			_snapshot = merged; // publish BEFORE clearing folded keys so a concurrent reader never misses a key mid-swap
 
 			foreach (KeyValuePair<DataStorePartitionKey, DeltaEntry> pair in folded)
@@ -456,97 +453,222 @@ internal sealed class CompactPartitionStore : IPartitionRecordStore
 		/// Folds a write-delta into a base snapshot, producing a new immutable snapshot. Base entries that the
 		/// delta overrides or tombstones are dropped; surviving entries and delta upserts are sorted by unsigned
 		/// byte order and packed into fresh columns.
+		///
+		/// The base snapshot is already sorted, so this is a two-way merge rather than a full rebuild: only the
+		/// delta gets sorted (keyed on a big-endian 64-bit key prefix, so it is a primitive sort with no comparison
+		/// delegate), and runs of consecutive surviving base entries are bulk-copied straight out of the old
+		/// columns. That keeps the merge at O(n + d log d) and, more importantly, allocates nothing per entry -
+		/// only the new columns themselves plus pooled scratch.
 		/// </summary>
-		public static Snapshot Build(Snapshot baseSnapshot, Dictionary<DataStorePartitionKey, DeltaEntry> delta)
+		public static Snapshot Build(Snapshot baseSnapshot, KeyValuePair<DataStorePartitionKey, DeltaEntry>[] delta)
 		{
-			List<Entry> entries = new List<Entry>(baseSnapshot._count + delta.Count);
-
-			for (int i = 0; i < baseSnapshot._count; i++)
+			int deltaCount = delta.Length;
+			if (deltaCount == 0)
 			{
-				DataStorePartitionKey key = baseSnapshot.GetKey(i);
-				if (delta.ContainsKey(key))
+				return baseSnapshot;
+			}
+
+			int baseCount = baseSnapshot._count;
+			int keyLength = baseCount > 0 ? baseSnapshot._keyLength : delta[0].Key.Bytes.Length;
+
+			ulong[] prefixes = ArrayPool<ulong>.Shared.Rent(deltaCount);
+			int[] order = ArrayPool<int>.Shared.Rent(deltaCount);
+			// the merge plan: a base entry is recorded as its own index, a delta entry as the bitwise complement of its index
+			int[] plan = ArrayPool<int>.Shared.Rent(baseCount + deltaCount);
+			try
+			{
+				for (int i = 0; i < deltaCount; i++)
 				{
-					continue; // the delta pass decides this key's fate (override or tombstone)
+					byte[] key = delta[i].Key.Bytes;
+					if (key.Length != keyLength)
+					{
+						throw new InvalidOperationException("Compact partition store requires every key to share a fixed length.");
+					}
+					prefixes[i] = KeyPrefix(key);
+					order[i] = i;
 				}
-				int start = baseSnapshot._offsets[i];
-				int length = baseSnapshot._offsets[i + 1] - start;
-				byte[] payload = new byte[length];
-				Array.Copy(baseSnapshot._payloads, start, payload, 0, length);
-				bool finalized = (baseSnapshot._finalized[i >> 6] & (1UL << (i & 63))) != 0;
-				entries.Add(new Entry(key.Bytes, payload, baseSnapshot._ticks[i], finalized));
-			}
 
-			foreach (KeyValuePair<DataStorePartitionKey, DeltaEntry> pair in delta)
-			{
-				if (pair.Value.IsTombstone)
+				Array.Sort(prefixes, order, 0, deltaCount);
+				ResolvePrefixTies(prefixes, order, deltaCount, keyLength, delta);
+
+				// two-way merge of the sorted base against the sorted delta
+				int planCount = 0;
+				long totalPayload = 0;
+				int b = 0;
+				int d = 0;
+				while (b < baseCount && d < deltaCount)
 				{
-					continue;
+					int deltaIndex = order[d];
+					int cmp = baseSnapshot._keys.AsSpan(b * keyLength, keyLength).SequenceCompareTo(delta[deltaIndex].Key.Bytes);
+					if (cmp < 0)
+					{
+						plan[planCount++] = b;
+						totalPayload += baseSnapshot._offsets[b + 1] - baseSnapshot._offsets[b];
+						b++;
+						continue;
+					}
+
+					if (cmp == 0)
+					{
+						b++; // the delta entry overrides (or tombstones) this base entry
+					}
+					DeltaEntry entry = delta[deltaIndex].Value;
+					if (!entry.IsTombstone)
+					{
+						plan[planCount++] = ~deltaIndex;
+						totalPayload += entry.Payload!.Length;
+					}
+					d++;
 				}
-				entries.Add(new Entry(pair.Key.Bytes, pair.Value.Payload!, pair.Value.Ticks, pair.Value.Finalized));
-			}
-
-			int count = entries.Count;
-			if (count == 0)
-			{
-				return Empty;
-			}
-
-			entries.Sort(static (a, b) => a.Key.AsSpan().SequenceCompareTo(b.Key.AsSpan()));
-
-			int keyLength = entries[0].Key.Length;
-			long totalPayload = 0;
-			for (int i = 0; i < count; i++)
-			{
-				totalPayload += entries[i].Payload.Length;
-			}
-			if (totalPayload > Array.MaxLength)
-			{
-				// a single resident partition larger than the max array size is pathological; surface it clearly
-				throw new InvalidOperationException($"Compact partition payloads ({totalPayload} bytes) exceed the maximum single-buffer size.");
-			}
-
-			byte[] keys = new byte[count * keyLength];
-			byte[] payloads = new byte[(int)totalPayload];
-			int[] offsets = new int[count + 1];
-			long[] ticks = new long[count];
-			ulong[] finalizedBits = new ulong[(count + 63) >> 6];
-
-			int offset = 0;
-			for (int i = 0; i < count; i++)
-			{
-				Entry e = entries[i];
-				if (e.Key.Length != keyLength)
+				while (b < baseCount)
 				{
-					throw new InvalidOperationException("Compact partition store requires every key to share a fixed length.");
+					plan[planCount++] = b;
+					totalPayload += baseSnapshot._offsets[b + 1] - baseSnapshot._offsets[b];
+					b++;
 				}
-				Array.Copy(e.Key, 0, keys, i * keyLength, keyLength);
-				Array.Copy(e.Payload, 0, payloads, offset, e.Payload.Length);
-				offset += e.Payload.Length;
-				offsets[i + 1] = offset;
-				ticks[i] = e.Ticks;
-				if (e.Finalized)
+				while (d < deltaCount)
 				{
-					finalizedBits[i >> 6] |= 1UL << (i & 63);
+					int deltaIndex = order[d++];
+					DeltaEntry entry = delta[deltaIndex].Value;
+					if (!entry.IsTombstone)
+					{
+						plan[planCount++] = ~deltaIndex;
+						totalPayload += entry.Payload!.Length;
+					}
 				}
-			}
 
-			return new Snapshot(count, keyLength, keys, payloads, offsets, ticks, finalizedBits);
+				if (planCount == 0)
+				{
+					return Empty;
+				}
+				if (totalPayload > Array.MaxLength)
+				{
+					// a single resident partition larger than the max array size is pathological; surface it clearly
+					throw new InvalidOperationException($"Compact partition payloads ({totalPayload} bytes) exceed the maximum single-buffer size.");
+				}
+
+				byte[] keys = new byte[planCount * keyLength];
+				byte[] payloads = new byte[(int)totalPayload];
+				int[] offsets = new int[planCount + 1];
+				long[] ticks = new long[planCount];
+				ulong[] finalizedBits = new ulong[(planCount + 63) >> 6];
+
+				int outIndex = 0;
+				int payloadOffset = 0;
+				while (outIndex < planCount)
+				{
+					int source = plan[outIndex];
+					if (source < 0)
+					{
+						KeyValuePair<DataStorePartitionKey, DeltaEntry> pair = delta[~source];
+						byte[] payload = pair.Value.Payload!;
+						Buffer.BlockCopy(pair.Key.Bytes, 0, keys, outIndex * keyLength, keyLength);
+						Buffer.BlockCopy(payload, 0, payloads, payloadOffset, payload.Length);
+						payloadOffset += payload.Length;
+						offsets[outIndex + 1] = payloadOffset;
+						ticks[outIndex] = pair.Value.Ticks;
+						if (pair.Value.Finalized)
+						{
+							finalizedBits[outIndex >> 6] |= 1UL << (outIndex & 63);
+						}
+						outIndex++;
+						continue;
+					}
+
+					// a maximal run of surviving base entries is contiguous in every base column, so it copies in bulk
+					int runLength = 1;
+					while (outIndex + runLength < planCount && plan[outIndex + runLength] == source + runLength)
+					{
+						runLength++;
+					}
+
+					int runPayloadStart = baseSnapshot._offsets[source];
+					Buffer.BlockCopy(baseSnapshot._keys, source * keyLength, keys, outIndex * keyLength, runLength * keyLength);
+					Buffer.BlockCopy(baseSnapshot._payloads, runPayloadStart, payloads, payloadOffset, baseSnapshot._offsets[source + runLength] - runPayloadStart);
+					Array.Copy(baseSnapshot._ticks, source, ticks, outIndex, runLength);
+					for (int k = 0; k < runLength; k++)
+					{
+						payloadOffset += baseSnapshot._offsets[source + k + 1] - baseSnapshot._offsets[source + k];
+						offsets[outIndex + k + 1] = payloadOffset;
+						if ((baseSnapshot._finalized[(source + k) >> 6] & (1UL << ((source + k) & 63))) != 0)
+						{
+							finalizedBits[(outIndex + k) >> 6] |= 1UL << ((outIndex + k) & 63);
+						}
+					}
+					outIndex += runLength;
+				}
+
+				return new Snapshot(planCount, keyLength, keys, payloads, offsets, ticks, finalizedBits);
+			}
+			finally
+			{
+				ArrayPool<ulong>.Shared.Return(prefixes);
+				ArrayPool<int>.Shared.Return(order);
+				ArrayPool<int>.Shared.Return(plan);
+			}
 		}
 
-		private readonly struct Entry
+		/// <summary>
+		/// The leading 8 key bytes as a big-endian ulong (shorter keys left-aligned). Ordering by this matches the
+		/// unsigned byte order <see cref="IndexOf"/> searches in, so the delta can be sorted with a primitive,
+		/// delegate-free <see cref="Array.Sort{TKey, TValue}(TKey[], TValue[], int, int)"/>.
+		/// </summary>
+		private static ulong KeyPrefix(byte[] key)
 		{
-			public readonly byte[] Key;
-			public readonly byte[] Payload;
-			public readonly long Ticks;
-			public readonly bool Finalized;
-
-			public Entry(byte[] key, byte[] payload, long ticks, bool finalized)
+			if (key.Length >= sizeof(ulong))
 			{
-				Key = key;
-				Payload = payload;
-				Ticks = ticks;
-				Finalized = finalized;
+				return BinaryPrimitives.ReadUInt64BigEndian(key);
 			}
+
+			ulong prefix = 0;
+			for (int i = 0; i < key.Length; i++)
+			{
+				prefix = (prefix << 8) | key[i];
+			}
+			return prefix << (8 * (sizeof(ulong) - key.Length));
+		}
+
+		/// <summary>
+		/// Re-orders any delta entries sharing a 64-bit key prefix by their full key, so the prefix sort yields the
+		/// exact total byte order. Keys are hashes, so in practice this never fires - but the sort must be total.
+		/// </summary>
+		private static void ResolvePrefixTies(ulong[] prefixes, int[] order, int count, int keyLength, KeyValuePair<DataStorePartitionKey, DeltaEntry>[] delta)
+		{
+			if (keyLength <= sizeof(ulong))
+			{
+				// the prefix carries the whole key and the delta's keys are distinct, so a tie is impossible
+				return;
+			}
+
+			KeyIndexComparer? comparer = null;
+			int i = 0;
+			while (i < count)
+			{
+				int j = i + 1;
+				while (j < count && prefixes[j] == prefixes[i])
+				{
+					j++;
+				}
+				if (j - i > 1)
+				{
+					comparer ??= new KeyIndexComparer(delta);
+					Array.Sort(order, i, j - i, comparer);
+				}
+				i = j;
+			}
+		}
+
+		/// <summary>Orders delta indices by their full key bytes.</summary>
+		private sealed class KeyIndexComparer : IComparer<int>
+		{
+			private readonly KeyValuePair<DataStorePartitionKey, DeltaEntry>[] _delta;
+
+			public KeyIndexComparer(KeyValuePair<DataStorePartitionKey, DeltaEntry>[] delta)
+			{
+				_delta = delta;
+			}
+
+			public int Compare(int x, int y) => _delta[x].Key.Bytes.AsSpan().SequenceCompareTo(_delta[y].Key.Bytes);
 		}
 	}
 }
