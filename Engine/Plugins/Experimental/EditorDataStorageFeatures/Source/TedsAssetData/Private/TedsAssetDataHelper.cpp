@@ -214,31 +214,37 @@ namespace UE::TedsAssetData::Private
 		const TAttribute<FText>& Value,
 		const TAttribute<FSlateFontInfo>& Font,
 		const TAttribute<FSlateColor>& TextColor,
-		const TAttribute<FOptionalSize>& IconExtent)
+		const TAttribute<FOptionalSize>& IconExtent,
+		const TAttribute<FMargin>& LabelPadding)
 	{
-		return SNew(SHorizontalBox)
-			+ SHorizontalBox::Slot()
-			.AutoWidth()
-			.VAlign(VAlign_Center)
-			.Padding(0.f, 0.f, 4.f, 0.f)
+		return SNew(SBox)
+			.Padding(LabelPadding)
 			[
-				SNew(SBox)
-				.WidthOverride(IconExtent)
-				.HeightOverride(IconExtent)
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.Padding(FMargin(0.0f, 0.0f, 4.f, 0.0f))
+				.VAlign(VAlign_Center)
 				[
-					SNew(SImage)
-					.Image(Icon)
-					.ColorAndOpacity(IconColor)
+					SNew(SBox)
+					.WidthOverride(IconExtent)
+					.HeightOverride(IconExtent)
+					[
+						SNew(SImage)
+						.Image(Icon)
+						.ColorAndOpacity(IconColor)
+					]
 				]
-			]
-			+ SHorizontalBox::Slot()
-			.AutoWidth()
-			.VAlign(VAlign_Center)
-			[
-				SNew(STextBlock)
-				.Font(Font)
-				.ColorAndOpacity(TextColor)
-				.Text(Value)
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.Padding(FMargin(0.0f, 0.0f, 4.f, 0.0f))
+				.VAlign(VAlign_Center)
+				[
+					SNew(STextBlock)
+					.Font(Font)
+					.ColorAndOpacity(TextColor)
+					.Text(Value)
+				]
 			];
 	}
 
@@ -249,7 +255,8 @@ namespace UE::TedsAssetData::Private
 		const TAttribute<FText>& Value,
 		const TAttribute<FSlateFontInfo>& Font,
 		const TAttribute<FSlateColor>& TextColor,
-		const TAttribute<FOptionalSize>& IconExtent)
+		const TAttribute<FOptionalSize>& IconExtent,
+		const TAttribute<FMargin>& LabelPadding)
 	{
 		const TSharedRef<SOverlay> IconStack = SNew(SOverlay)
 			+ SOverlay::Slot()
@@ -268,27 +275,30 @@ namespace UE::TedsAssetData::Private
 			];
 		}
 
-		return SNew(SHorizontalBox)
-			+ SHorizontalBox::Slot()
-			.AutoWidth()
-			.VAlign(VAlign_Center)
-			.Padding(0.f, 0.f, 4.f, 0.f)
+		return SNew(SBox)
+			.Padding(LabelPadding)
 			[
-				SNew(SBox)
-				.WidthOverride(IconExtent)
-				.HeightOverride(IconExtent)
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.VAlign(VAlign_Center)
 				[
-					IconStack
+					SNew(SBox)
+					.WidthOverride(IconExtent)
+					.HeightOverride(IconExtent)
+					[
+						IconStack
+					]
 				]
-			]
-			+ SHorizontalBox::Slot()
-			.AutoWidth()
-			.VAlign(VAlign_Center)
-			[
-				SNew(STextBlock)
-				.Font(Font)
-				.ColorAndOpacity(TextColor)
-				.Text(Value)
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.VAlign(VAlign_Center)
+				[
+					SNew(STextBlock)
+					.Font(Font)
+					.ColorAndOpacity(TextColor)
+					.Text(Value)
+				]
 			];
 	}
 
@@ -394,16 +404,18 @@ namespace TedsAssetDataHelper
 	{
 		return MakeIconValueRowImpl(Icon, IconColor, Value,
 			StyleFont(StyleName),
-			StyleColor(StyleName, ".LabelColor", FTedsAssetDataStyle::GetDefaultValueColor()),
-			FOptionalSize(StyleFloat(StyleName, ".IconSize", FTedsAssetDataStyle::GetDefaultIconSize())));
+			StyleColor(StyleName, ".LabelColor", FTedsAssetDataStyle::GetDefaultLabelColor()),
+			FOptionalSize(StyleFloat(StyleName, ".IconSize", FTedsAssetDataStyle::GetDefaultIconSize())),
+			StyleMargin(StyleName, ".LabelPadding", FTedsAssetDataStyle::GetDefaultLabelPadding()));
 	}
 
 	TSharedRef<SWidget> MakeIconOverlayValueRow(const FSlateBrush* Icon, const FSlateBrush* Overlay, const FSlateColor& IconColor, const TAttribute<FText>& Value, FName StyleName)
 	{
 		return MakeIconOverlayValueRowImpl(Icon, Overlay, IconColor, Value,
 			StyleFont(StyleName),
-			StyleColor(StyleName, ".LabelColor", FTedsAssetDataStyle::GetDefaultValueColor()),
-			FOptionalSize(StyleFloat(StyleName, ".IconSize", FTedsAssetDataStyle::GetDefaultIconSize())));
+			StyleColor(StyleName, ".LabelColor", FTedsAssetDataStyle::GetDefaultLabelColor()),
+			FOptionalSize(StyleFloat(StyleName, ".IconSize", FTedsAssetDataStyle::GetDefaultIconSize())),
+			StyleMargin(StyleName, ".LabelPadding", FTedsAssetDataStyle::GetDefaultLabelPadding()));
 	}
 }
 
