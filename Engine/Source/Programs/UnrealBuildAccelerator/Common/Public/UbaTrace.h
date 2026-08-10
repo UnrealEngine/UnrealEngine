@@ -180,6 +180,7 @@ namespace uba
 		Atomic<u64> m_memoryCommitted = 0;
 		Atomic<u64> m_firstAbortPos = ~u64(0);
 		Atomic<u32> m_inflightWriters = 0;
+		Atomic<bool> m_capacityAbortLogged = false;
 		u64 m_memoryCapacity = 0;
 		u64 m_startTime = ~u64(0);
 

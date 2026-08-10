@@ -61,6 +61,8 @@ namespace uba
 
 			if (myEnd > trace.m_memoryCapacity)
 			{
+				if (!trace.m_capacityAbortLogged.exchange(true))
+					trace.m_logger.Warning(TC("Trace memory capacity (%s) reached. Further trace entries are dropped and the trace is truncated"), BytesToText(trace.m_memoryCapacity).str);
 				m_myStart = myStart;
 				m_aborted = true;
 				return;
@@ -177,6 +179,13 @@ namespace uba
 
 	bool Trace::StartWrite(const tchar* namedTrace, u64 traceMemCapacity, const tchar* channelName)
 	{
+		// The size header at offset 0 is 32 bits, so no position past 4gb can be published or read back.
+		if (traceMemCapacity > UINT_MAX)
+		{
+			m_logger.Warning(TC("Trace capacity %s exceeds the 32-bit size header; clamping to %s"), BytesToText(traceMemCapacity).str, BytesToText(u64(UINT_MAX)).str);
+			traceMemCapacity = UINT_MAX;
+		}
+
 		m_memoryCapacity = traceMemCapacity;
 		const tchar* mappingName = namedTrace;
 		#if !PLATFORM_WINDOWS
@@ -202,6 +211,7 @@ namespace uba
 		m_memoryCommitted.store(0, std::memory_order_relaxed);
 		m_firstAbortPos.store(~u64(0), std::memory_order_relaxed);
 		m_inflightWriters.store(0, std::memory_order_relaxed);
+		m_capacityAbortLogged.store(false, std::memory_order_relaxed);
 		m_startTime = GetTime();
 		u64 systemStartTimeUs = GetSystemTimeUs();
 
@@ -284,14 +294,28 @@ namespace uba
 		if (m_channel.IsInitialized())
 			m_channel.Write(TC(""), m_namedTrace.c_str());
 
+		// Scoped so the summary writer releases its in-flight count before the publish inside Write. The size header
+		// only advances while no writer is in flight.
+		u64 summaryEnd = 0;
 		{
 			u64 t = GetTime() - m_startTime;
 			u64 size = 1 + Get7BitEncodedCount(t);
 			TraceWriter writer(*this, size);
-			if (!writer.IsValid())
-				return false;
-			writer.WriteByte(TraceType_Summary);
-			writer.Write7BitEncoded(t);
+			if (writer.IsValid())
+			{
+				writer.WriteByte(TraceType_Summary);
+				writer.Write7BitEncoded(t);
+				summaryEnd = writer.GetPosition();
+			}
+		}
+
+		// The in-memory summary counts only if the published region reaches it. An abort pins the publish ceiling at
+		// its own position, so a summary reserved and filled after that point still lands outside the saved bytes.
+		if (!summaryEnd || GetPublishedSize() < summaryEnd)
+		{
+			bool capacityReached = m_memoryReserved.load(std::memory_order_relaxed) > m_memoryCapacity;
+			m_logger.Error(TC("Trace summary falls outside the saved region (%s); appending it to the file, which is truncated"), capacityReached ? TC("trace memory capacity reached") : TC("trace memory commit failed"));
+			return Write(writeFileName, true);
 		}
 
 		return Write(writeFileName, false); // Don't write summary, already included in memory
