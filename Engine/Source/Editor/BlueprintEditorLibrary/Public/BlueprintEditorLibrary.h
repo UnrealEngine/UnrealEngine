@@ -646,7 +646,32 @@ public:
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Blueprint Editor", meta = (ScriptMethod))
 	static void ListMemberVariableNames(const UBlueprint* Blueprint, TArray<FString>& OutMemberVariableNames, bool bIncludeInheritedMembers = true);
-	
+
+	/**
+	 * True if a Blueprint graph may read MemberName on Blueprint, or write it when bForWrite is set.
+	 * Takes an inherited member either by its bare name or by the fully qualified name
+	 * ListMemberVariableNames reports it under, as GetMemberVariableType does.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Blueprint Editor", meta = (ScriptMethod))
+	static bool CanUserAccessMemberVariable(const UBlueprint* Blueprint, FName MemberName, bool bForWrite = false);
+
+	/**
+	 * True if a Blueprint graph may read Property as a member of OwningClass, or write it when
+	 * bForWrite is set. A multicast delegate is refused whatever its visibility flags say, being
+	 * bound through its own nodes rather than a variable get or set. Not reflected: FProperty is
+	 * not a scriptable parameter type.
+	 */
+	static UE_API bool CanUserAccessVariable(const FProperty* Property, const UClass* OwningClass, bool bForWrite);
+
+	/**
+	 * True if a Blueprint graph may read MemberName on Class, or write it when bForWrite is set,
+	 * unset if neither Class nor its supers has a member of that name. Class is the one holding
+	 * the member, as when a node reads it off another object, rather than the one whose graph is
+	 * being edited.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Blueprint Editor", meta = (ScriptMethod))
+	static TOptional<bool> CanUserAccessClassVariable(const UClass* Class, FName MemberName, bool bForWrite = false);
+
 	/**
 	 * Returns the type of a member variable, unset if no variable is found. Inherited variables can be requested using a fully qualified name to avoid ambiguities.
 	 */

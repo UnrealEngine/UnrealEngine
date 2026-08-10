@@ -1002,7 +1002,7 @@ UK2Node_VariableGet* UBlueprintGraphEditor::AddGetMemberVariableNode(FName Membe
 		}
 	}
 
-	if(!Scope)
+	if(!::IsValid(Scope))
 	{
 		UE_LOGFMT(LogBlueprint, Error, "Failed to resolve scope");
 		return nullptr;
@@ -1014,7 +1014,13 @@ UK2Node_VariableGet* UBlueprintGraphEditor::AddGetMemberVariableNode(FName Membe
 		UE_LOGFMT(LogBlueprint, Error, "Failed to find member named {MemberName}", MemberName);
 		return nullptr;
 	}
-	
+
+	if(!UBlueprintEditorLibrary::CanUserAccessVariable(Property, Scope, /*bForWrite=*/false))
+	{
+		UE_LOGFMT(LogBlueprint, Error, "Member {MemberName} is not readable from a Blueprint graph", MemberName);
+		return nullptr;
+	}
+
 	UBlueprintVariableNodeSpawner* Spawner = UBlueprintVariableNodeSpawner::CreateFromMemberOrParam(UK2Node_VariableGet::StaticClass(), Property);
 	UK2Node_VariableGet* Result = CastChecked<UK2Node_VariableGet>(Spawner->Invoke(Graph, {}, GetNodeLocation()));
 	if(!Result)
@@ -1051,7 +1057,13 @@ UK2Node_VariableSet* UBlueprintGraphEditor::AddSetMemberVariableNode(FName Membe
 		UE_LOGFMT(LogBlueprint, Error, "Failed to find member for AddSetMemberVariableNode: {MemberName}", MemberName);
 		return nullptr;
 	}
-	
+
+	if(!UBlueprintEditorLibrary::CanUserAccessVariable(Property, Scope, /*bForWrite=*/true))
+	{
+		UE_LOGFMT(LogBlueprint, Error, "Member {MemberName} is not writable from a Blueprint graph", MemberName);
+		return nullptr;
+	}
+
 	UBlueprintVariableNodeSpawner* Spawner = UBlueprintVariableNodeSpawner::CreateFromMemberOrParam(UK2Node_VariableSet::StaticClass(), Property);
 	UK2Node_VariableSet* Result = CastChecked<UK2Node_VariableSet>(Spawner->Invoke(Graph, {}, GetNodeLocation()));
 	if(!Result)

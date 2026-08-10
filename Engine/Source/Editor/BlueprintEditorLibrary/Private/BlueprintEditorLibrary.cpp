@@ -1715,6 +1715,77 @@ int64 UBlueprintEditorLibrary::GetSkeletonStructureSignature(const UBlueprint* B
 	return static_cast<int64>(Signature);
 }
 
+bool UBlueprintEditorLibrary::CanUserAccessVariable(const FProperty* Property, const UClass* OwningClass, bool bForWrite)
+{
+	if (!Property || !IsValid(OwningClass))
+	{
+		return false;
+	}
+
+	// Delegates are assigned through their own nodes, not a variable get or set.
+	if (!UEdGraphSchema_K2::CanUserKismetAccessVariable(Property, OwningClass, UEdGraphSchema_K2::CannotBeDelegate))
+	{
+		return false;
+	}
+
+	return !bForWrite || !Property->HasAnyPropertyFlags(CPF_BlueprintReadOnly);
+}
+
+bool UBlueprintEditorLibrary::CanUserAccessMemberVariable(const UBlueprint* Blueprint, FName MemberName, bool bForWrite)
+{
+	if (!IsValid(Blueprint))
+	{
+		return false;
+	}
+
+	const UClass* Scope = Blueprint->SkeletonGeneratedClass;
+	if (!IsValid(Scope))
+	{
+		return false;
+	}
+
+	if (const FProperty* Property = Scope->FindPropertyByName(MemberName))
+	{
+		return CanUserAccessVariable(Property, Scope, bForWrite);
+	}
+
+	// ListMemberVariableNames reports inherited members fully qualified, and GetMemberVariableType
+	// accepts that form, so feeding one's output to this must not read as a refusal.
+	const FString MemberPath = MemberName.ToString();
+	const FProperty* Inherited = nullptr;
+	InternalBlueprintEditorLibrary::ForEachInheritedVariable(Blueprint,
+		[&Inherited, &MemberPath, Scope](const UClass* Class, const FProperty* P, const FBPVariableDescription* D)
+		{
+			if (InternalBlueprintEditorLibrary::GetVariableFullName(Class, P, D).Equals(MemberPath))
+			{
+				// P is discarded rather than used directly, for every match: a Blueprint ancestor's
+				// variable arrives as a description with no FProperty at all, and the class being
+				// accessed is where a hidden category would be hidden from.
+				Inherited = Scope->FindPropertyByName(
+					FName(*InternalBlueprintEditorLibrary::GetVariableShortName(P, D)));
+				return false;
+			}
+			return true;
+		});
+	return CanUserAccessVariable(Inherited, Scope, bForWrite);
+}
+
+TOptional<bool> UBlueprintEditorLibrary::CanUserAccessClassVariable(const UClass* Class, FName MemberName, bool bForWrite)
+{
+	if (!IsValid(Class))
+	{
+		return {};
+	}
+
+	const FProperty* Property = Class->FindPropertyByName(MemberName);
+	if (!Property)
+	{
+		return {};
+	}
+
+	return CanUserAccessVariable(Property, Class, bForWrite);
+}
+
 void UBlueprintEditorLibrary::ListMemberVariableNames(const UBlueprint* Blueprint, TArray<FString>& OutMemberVariableNames, bool bIncludeInheritedMembers)
 {
 	if (!IsValid(Blueprint))
