@@ -109,10 +109,7 @@ GeForceNOWWrapper& GeForceNOWWrapper::Get()
 		return gfnSuccess;
 	}
 
-	FString GFNDllPath = FPaths::Combine(FPaths::EngineDir(), TEXT("Binaries/ThirdParty/NVIDIA/GeForceNOW"), FPlatformProcess::GetBinariesSubdirectory(), TEXT("GfnRuntimeSdk.dll"));
-	FString GFNDllFullPath = IFileManager::Get().ConvertToAbsolutePathForExternalAppForRead(*GFNDllPath);
-	GFNDllFullPath.ReplaceInline(TEXT("/"), TEXT("\\"), ESearchCase::CaseSensitive);
-	const GfnRuntimeError ErrorCode = GfnInitializeSdkFromPathW(gfnDefaultLanguage, *GFNDllFullPath);
+	const GfnRuntimeError ErrorCode = GfnInitializeSdk();
 	bIsSdkInitialized = ErrorCode == gfnSuccess || ErrorCode == gfnInitSuccessClientOnly;
 
 	return ErrorCode;
@@ -179,11 +176,6 @@ bool GeForceNOWWrapper::InitializeActionZoneProcessor()
 	return bIsRunningInCloud.GetValue();
 }
 
-GfnRuntimeError GeForceNOWWrapper::IsRunningInCloudSecure(GfnIsRunningInCloudAssurance& OutAssurance) const
-{
-	return GfnIsRunningInCloudSecure(&OutAssurance);
-}
-
 GfnRuntimeError GeForceNOWWrapper::SetupTitle(const FString& InPlatformAppId) const
 {
 	return GfnSetupTitle(TCHAR_TO_ANSI(*InPlatformAppId));
@@ -199,34 +191,9 @@ GfnRuntimeError GeForceNOWWrapper::NotifyTitleExited(const FString& InPlatformId
 	return GfnTitleExited(TCHAR_TO_ANSI(*InPlatformId), TCHAR_TO_ANSI(*InPlatformAppId));
 }
 
-GfnRuntimeError GeForceNOWWrapper::StartStream(StartStreamInput& InStartStreamInput, StartStreamResponse& OutResponse) const
-{
-	return GfnStartStream(&InStartStreamInput, &OutResponse);
-}
-
-GfnRuntimeError GeForceNOWWrapper::StartStreamAsync(const StartStreamInput& InStartStreamInput, StartStreamCallbackSig StartStreamCallback, void* Context, uint32 TimeoutMs) const
-{
-	return GfnStartStreamAsync(&InStartStreamInput, StartStreamCallback, Context, TimeoutMs);
-}
-
-GfnRuntimeError GeForceNOWWrapper::StopStream() const
-{
-	return GfnStopStream();
-}
-
-GfnRuntimeError GeForceNOWWrapper::StopStreamAsync(StopStreamCallbackSig StopStreamCallback, void* Context, unsigned int TimeoutMs) const
-{
-	return GfnStopStreamAsync(StopStreamCallback, Context, TimeoutMs);
-}
-
 GfnRuntimeError GeForceNOWWrapper::SetActionZone(GfnActionType ActionType, unsigned int Id, GfnRect* Zone)
 {
 	return GfnSetActionZone(ActionType, Id, Zone);
-}
-
-GfnRuntimeError GeForceNOWWrapper::RegisterStreamStatusCallback(StreamStatusCallbackSig StreamStatusCallback, void* Context) const
-{
-	return GfnRegisterStreamStatusCallback(StreamStatusCallback, Context);
 }
 
 GfnRuntimeError GeForceNOWWrapper::RegisterExitCallback(ExitCallbackSig ExitCallback, void* Context) const

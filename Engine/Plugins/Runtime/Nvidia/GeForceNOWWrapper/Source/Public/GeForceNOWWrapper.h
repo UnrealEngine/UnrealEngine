@@ -61,21 +61,9 @@ public:
 	/** Notify GeforceNOW that an application has exited. */
 	GEFORCENOWWRAPPER_API GfnRuntimeError NotifyTitleExited(const FString& InPlatformId, const FString& InPlatformAppId) const;
 
-	/** Request GeforceNOW client to start a streaming session of an application in a synchronous (blocking) fashion. */
-	GEFORCENOWWRAPPER_API GfnRuntimeError StartStream(StartStreamInput& InStartStreamInput, StartStreamResponse& OutResponse) const;
-	/** Request GeforceNOW client to start a streaming session of an application in an asynchronous fashion. */
-	GEFORCENOWWRAPPER_API GfnRuntimeError StartStreamAsync(const StartStreamInput& InStartStreamInput, StartStreamCallbackSig StartStreamCallback, void* Context, uint32 TimeoutMs) const;
-
-	/** Request GeforceNOW client to stop a streaming session of an application in a synchronous (blocking) fashion. */
-	GEFORCENOWWRAPPER_API GfnRuntimeError StopStream() const;
-	/** Request GeforceNOW client to stop a streaming session of an application in an asynchronous fashion. */
-	GEFORCENOWWRAPPER_API GfnRuntimeError StopStreamAsync(StopStreamCallbackSig StopStreamCallback, void* Context, unsigned int TimeoutMs) const;
-
 	/** Use to invoke special events on the client from the GFN cloud environment */
 	GEFORCENOWWRAPPER_API GfnRuntimeError SetActionZone(GfnActionType ActionType, unsigned int Id, GfnRect* Zone);
 
-	/** Registers a callback that gets called on the user's PC when the streaming session state changes. */
-	GEFORCENOWWRAPPER_API GfnRuntimeError RegisterStreamStatusCallback(StreamStatusCallbackSig StreamStatusCallback, void* Context) const;
 	/** Registers an application function to call when GeforceNOW needs to exit the game. */
 	GEFORCENOWWRAPPER_API GfnRuntimeError RegisterExitCallback(ExitCallbackSig ExitCallback, void* Context) const;
 	/** Registers an application callback with GeforceNOW to be called when GeforceNOW needs to pause the game on the user's behalf. */
@@ -106,8 +94,6 @@ public:
 	/** Retrieves all titles that can be launched in the current game streaming session. */
 	GEFORCENOWWRAPPER_API GfnRuntimeError GetTitlesAvailable(FString& OutAvailableTitles) const;
 
-	/** Determines if calling application is running in GeforceNOW environment, and what level of security assurance that the result is valid. */
-	GEFORCENOWWRAPPER_API GfnRuntimeError IsRunningInCloudSecure(GfnIsRunningInCloudAssurance& OutAssurance) const;
 	/** Determines if a specific title is available to launch in current streaming session. */
 	GEFORCENOWWRAPPER_API GfnRuntimeError IsTitleAvailable(const FString& InTitleID, bool& OutbIsAvailable) const;
 	

@@ -16,12 +16,6 @@ public class GeForceNOW : ModuleRules
 		{
             String GFNPath = Target.UEThirdPartySourceDirectory + "NVIDIA/GeForceNOW/";
             PublicSystemIncludePaths.Add(GFNPath + "include");
-
-            String GFNDllName = "GfnRuntimeSdk.dll";
-			String PlatformFolder = (Target.Platform == UnrealTargetPlatform.Win64 ? "Win64/" : "Win32/");
-			String GFNDLLPath = "$(EngineDir)/Binaries/ThirdParty/NVIDIA/GeForceNOW/" + PlatformFolder + GFNDllName;
-			PublicDelayLoadDLLs.Add(GFNDllName);
-			RuntimeDependencies.Add(GFNDLLPath);
         }
 	}
 }
