@@ -1,0 +1,25 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "DoodleGeo.h"
+
+#define UE_API DOODLE_API
+
+namespace UE::Doodle
+{
+
+struct FDoodleEllipses;
+
+/** Hashes everything BuildGeometry reads of the given ellipse, so a rebuild can tell whether it would come out the same */
+UE_API uint32 HashGeometry(const FDoodleEllipses& InEllipses, int32 InEllipseIndex);
+
+/**  Gets the total number of vertices and triangles all the ellipses will need */
+UE_API FGeometrySize GetGeometrySize(const FDoodleEllipses& InEllipses, const FGeometryOptions& InOptions);
+
+/** Builds the vertices and triangles that form the given ellipse geometry */
+UE_API void BuildGeometry(const FGeometryBuilder& InBuilder, const FDoodleEllipses& InEllipses, int32 InEllipseIndex, const FGeometryOptions& InOptions);
+
+} // UE::Doodle
+
+#undef UE_API

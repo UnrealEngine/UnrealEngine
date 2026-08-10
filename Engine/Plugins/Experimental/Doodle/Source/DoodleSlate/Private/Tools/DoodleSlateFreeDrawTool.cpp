@@ -1,0 +1,153 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "Tools/DoodleSlateFreeDrawTool.h"
+#include "DoodleScene.h"
+#include "Geometry/DoodleGeoMisc.h"
+#include "Math/UnrealMathUtility.h"
+#include "Tools/DoodleSlateTool.h"
+
+namespace UE::Doodle
+{
+
+FSlateFreeDrawTool::FSlateFreeDrawTool(ESlateFreeDrawToolType InType, FSlateFreeDrawToolOptions InOptions)
+	: Type(InType)
+	, Options(InOptions)
+{
+}
+
+void FSlateFreeDrawTool::OnStart(const FSlateToolContext& InContext, const FSlateToolSettings& InSettings)
+{
+	if (!InContext.Point.IsSet())
+	{
+		return;
+	}
+
+	FBrushStyle BrushStyle = InSettings.BrushStyle;
+	BrushStyle.Color.A = Options.StrokeOpacity;
+
+	switch (Type)
+	{
+	case ESlateFreeDrawToolType::Freeform:
+		Index = InContext.SceneRef.FreeLines.Num();
+
+		InContext.SceneRef.FreeLines.AddFreeLine({
+			.Points = { *InContext.Point },
+			.BrushStyle = BrushStyle,
+			.Desc = InSettings.Desc,
+		});
+		break;
+
+	case ESlateFreeDrawToolType::Lasso:
+		Index = InContext.SceneRef.Lassos.Num();
+		InContext.SceneRef.Lassos.AddLasso({
+			.Points = { *InContext.Point },
+			.FillOpacity = Options.FillOpacity,
+			.BrushStyle = BrushStyle,
+			.Desc = InSettings.Desc,
+		});
+		break;
+
+	default:
+		return;
+	}
+
+	RawPoints.Reset();
+	RawPoints.Add(*InContext.Point);
+
+	// The smoothing keeps what it built last update, so a new stroke has to start it from nothing
+	for (TArray<FVector2f>& PassOutput : SmoothedPoints)
+	{
+		PassOutput.Reset();
+	}
+
+	// Fraction of the brush size a new point must be from the previous for it to be considered
+	constexpr float MinPointDistanceBrushFraction = 0.35f;
+	// Minimum point distance in view box space so very thin brushes still filter out sub-pixel jitter
+	constexpr float MinPointDistanceFloor = 0.25f;
+
+	MinPointDistSquared = FMath::Square(FMath::Max(InSettings.BrushStyle.Size * MinPointDistanceBrushFraction, MinPointDistanceFloor));
+
+	InContext.SceneRef.MarkDirty();
+}
+
+void FSlateFreeDrawTool::OnUpdate(const FSlateToolContext& InContext)
+{
+	if (!InContext.Point.IsSet() || !FMath::IsWithin(Index, 0, GetPrimitiveCount(InContext)))
+	{
+		return;
+	}
+
+	const FVector2f UpdatePoint = *InContext.Point;
+
+	// Skip points too close to the last
+	if (!RawPoints.IsEmpty() && FVector2f::DistSquared(RawPoints.Last(), UpdatePoint) < MinPointDistSquared)
+	{
+		return;
+	}
+
+	// Everything captured so far keeps its value, so only the tail the new point reaches has to be re-smoothed
+	const int32 OldRawPointCount = RawPoints.Num();
+
+	RawPoints.Add(UpdatePoint);
+	RebuildSmoothedPoints(InContext, OldRawPointCount);
+}
+
+void FSlateFreeDrawTool::OnCommit(const FSlateToolContext& InContext)
+{
+}
+
+void FSlateFreeDrawTool::OnEnd()
+{
+	Index = INDEX_NONE;
+
+	RawPoints.Empty();
+	for (TArray<FVector2f>& PassOutput : SmoothedPoints)
+	{
+		PassOutput.Empty();
+	}
+}
+
+int32 FSlateFreeDrawTool::GetPrimitiveCount(const FSlateToolContext& InContext) const
+{
+	switch (Type)
+	{
+	case ESlateFreeDrawToolType::Freeform:
+		return InContext.SceneRef.FreeLines.Num();
+
+	case ESlateFreeDrawToolType::Lasso:
+		return InContext.SceneRef.Lassos.Num();
+
+	default:
+		break;
+	}
+	return 0;
+}
+
+void FSlateFreeDrawTool::RebuildSmoothedPoints(const FSlateToolContext& InContext, int32 InOldRawPointCount)
+{
+	if (!FMath::IsWithin(Index, 0, GetPrimitiveCount(InContext)))
+	{
+		return;
+	}
+
+	SmoothPoints(RawPoints, InOldRawPointCount, SmoothedPoints);
+	const TConstArrayView<FVector2f> Result = SmoothedPoints[SmoothIterations - 1];
+
+	switch (Type)
+	{
+	case ESlateFreeDrawToolType::Freeform:
+		InContext.SceneRef.FreeLines.SetPoints(Index, Result);
+		break;
+
+	case ESlateFreeDrawToolType::Lasso:
+		InContext.SceneRef.Lassos.SetPoints(Index, Result);
+		break;
+
+	default:
+		return;
+	}
+
+	InContext.SceneRef.MarkDirty();
+}
+
+} // UE::Doodle

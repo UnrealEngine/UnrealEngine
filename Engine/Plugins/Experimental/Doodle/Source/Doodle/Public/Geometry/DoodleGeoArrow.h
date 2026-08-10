@@ -1,0 +1,25 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "DoodleGeo.h"
+
+#define UE_API DOODLE_API
+
+namespace UE::Doodle
+{
+
+struct FDoodleArrows;
+
+/** Hashes everything BuildGeometry reads of the given arrow, so a rebuild can tell whether it would come out the same */
+UE_API uint32 HashGeometry(const FDoodleArrows& InArrows, int32 InArrowIndex);
+
+/**  Gets the total number of vertices and triangles all the arrows will need */
+UE_API FGeometrySize GetGeometrySize(const FDoodleArrows& InArrows, const FGeometryOptions& InOptions);
+
+/** Builds the vertices and triangles that form the given arrow geometry */
+UE_API void BuildGeometry(const FGeometryBuilder& InBuilder, const FDoodleArrows& InArrows, int32 InArrowIndex, const FGeometryOptions& InOptions);
+
+} // UE::Doodle
+
+#undef UE_API

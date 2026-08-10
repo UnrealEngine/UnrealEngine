@@ -1,0 +1,61 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "Primitives/DoodleSceneTransform.h"
+
+namespace UE::Doodle
+{
+
+FVector2f FPrimitiveSceneTransform::TransformPoint(FVector2f InPoint) const
+{
+	return InPoint + Offset;
+}
+
+FPrimitiveSceneTransform FDoodleSceneTransforms::GetSceneTransform(int32 InIndex) const
+{
+	if (!ensure(Offsets.IsValidIndex(InIndex)))
+	{
+		return FPrimitiveSceneTransform();
+	}
+
+	return FPrimitiveSceneTransform
+		{
+			.Offset = Offsets[InIndex],
+		};
+}
+
+void FDoodleSceneTransforms::AddSceneTransform(const FPrimitiveSceneTransform& InTransform)
+{
+	Offsets.Add(InTransform.Offset);
+}
+
+void FDoodleSceneTransforms::ReserveSceneTransforms(int32 InNum)
+{
+	Offsets.Reserve(InNum);
+}
+
+void FDoodleSceneTransforms::AppendSceneTransforms(FDoodleSceneTransforms&& InOther)
+{
+	Offsets.Append(MoveTemp(InOther.Offsets));
+}
+
+void FDoodleSceneTransforms::RemoveSceneTransformSwap(int32 InIndex, EAllowShrinking InAllowShrinking)
+{
+	Offsets.RemoveAtSwap(InIndex, InAllowShrinking);
+}
+
+void FDoodleSceneTransforms::RemoveSceneTransform(int32 InIndex, EAllowShrinking InAllowShrinking)
+{
+	Offsets.RemoveAt(InIndex, InAllowShrinking);
+}
+
+void FDoodleSceneTransforms::ShrinkSceneTransforms()
+{
+	Offsets.Shrink();
+}
+
+void FDoodleSceneTransforms::EmptySceneTransforms()
+{
+	Offsets.Empty();
+}
+
+} // UE::Doodle

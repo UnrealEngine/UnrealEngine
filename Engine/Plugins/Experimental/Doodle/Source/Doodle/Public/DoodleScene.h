@@ -1,0 +1,79 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "DoodleView.h"
+#include "Primitives/DoodleArrow.h"
+#include "Primitives/DoodleEllipse.h"
+#include "Primitives/DoodleFreeLine.h"
+#include "Primitives/DoodleLasso.h"
+#include "Primitives/DoodleLine.h"
+#include "Primitives/DoodleRectangle.h"
+#include "Primitives/DoodleTriangle.h"
+#include "UObject/Object.h"
+#include "DoodleScene.generated.h"
+
+#define UE_API DOODLE_API
+
+namespace UE::Doodle
+{
+
+/** Contains all the primitives and space metrics for these primitives */
+USTRUCT()
+struct FDoodleScene
+{
+	GENERATED_BODY()
+
+	FGuid GetChangeId() const
+	{
+		return ChangeId;
+	}
+	UE_API void MarkDirty();
+
+	UPROPERTY()
+	FDoodleViewBox ViewBox;
+
+	UPROPERTY()
+	FDoodleLines Lines;
+
+	UPROPERTY()
+	FDoodleFreeLines FreeLines;
+
+	UPROPERTY()
+	FDoodleLassos Lassos;
+
+	UPROPERTY()
+	FDoodleEllipses Ellipses;
+
+	UPROPERTY()
+	FDoodleRectangles Rectangles;
+
+	UPROPERTY()
+	FDoodleTriangles Triangles;
+
+	UPROPERTY()
+	FDoodleArrows Arrows;
+
+private:
+	UPROPERTY()
+	FGuid ChangeId;
+};
+
+/** Wrapper object for the scene */
+UCLASS(MinimalAPI)
+class UDoodleSceneObject : public UObject
+{
+	GENERATED_BODY()
+
+public:
+	UE_API const FDoodleScene& GetScene() const;
+	UE_API FDoodleScene& GetSceneMutable();
+
+private:
+	UPROPERTY()
+	FDoodleScene Scene;
+};
+
+} // UE::Doodle
+
+#undef UE_API

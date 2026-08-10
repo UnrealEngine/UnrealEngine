@@ -1,0 +1,25 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "DoodleGeo.h"
+
+#define UE_API DOODLE_API
+
+namespace UE::Doodle
+{
+
+struct FDoodleLines;
+
+/** Hashes everything BuildGeometry reads of the given line, so a rebuild can tell whether it would come out the same */
+UE_API uint32 HashGeometry(const FDoodleLines& InLines, int32 InLineIndex);
+
+/** Gets the total number of vertices and triangles all the lines will need */
+UE_API FGeometrySize GetGeometrySize(const FDoodleLines& InLines, const FGeometryOptions& InOptions);
+
+/** Builds the vertices and triangles that form the given line geometry  */
+UE_API void BuildGeometry(const FGeometryBuilder& InBuilder, const FDoodleLines& InLines, int32 InLineIndex, const FGeometryOptions& InOptions);
+
+} // UE::Doodle
+
+#undef UE_API

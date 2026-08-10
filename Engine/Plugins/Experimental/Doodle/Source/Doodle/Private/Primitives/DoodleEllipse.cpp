@@ -1,0 +1,108 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "Primitives/DoodleEllipse.h"
+#include "Algo/IsSorted.h"
+
+namespace UE::Doodle
+{
+
+void FDoodleEllipses::AddEllipse(FEllipse InEllipse)
+{
+	AddEllipses(MakeArrayView(&InEllipse, 1));
+}
+
+void FDoodleEllipses::AddEllipses(TConstArrayView<FEllipse> InEllipses)
+{
+	EnsureValidNum();
+
+	const int32 CurrentNum = Num();
+	const int32 ReserveNum = CurrentNum + InEllipses.Num();
+
+	Centers.Reserve(ReserveNum);
+	Radii.Reserve(ReserveNum);
+	FillOpacities.Reserve(ReserveNum);
+	ReserveStyles(ReserveNum);
+	ReserveDescs(ReserveNum);
+	ReserveSceneTransforms(ReserveNum);
+
+	for (const FEllipse& Ellipse : InEllipses)
+	{
+		Centers.Add(Ellipse.Center);
+		Radii.Add(Ellipse.Radius);
+		FillOpacities.Add(Ellipse.FillOpacity);
+		AddStyle(Ellipse.BrushStyle);
+		AddDesc(Ellipse.Desc);
+		AddSceneTransform(Ellipse.SceneTransform);
+	}
+}
+
+void FDoodleEllipses::Append(FDoodleEllipses&& InOther)
+{
+	if (this == &InOther)
+	{
+		return;
+	}
+
+	EnsureValidNum();
+	InOther.EnsureValidNum();
+
+	Centers.Append(MoveTemp(InOther.Centers));
+	Radii.Append(MoveTemp(InOther.Radii));
+	FillOpacities.Append(MoveTemp(InOther.FillOpacities));
+	AppendStyles(MoveTemp(InOther.BrushStyles));
+	AppendDescs(MoveTemp(InOther.Descs));
+	AppendSceneTransforms(MoveTemp(InOther.SceneTransforms));
+
+	InOther.Empty();
+}
+
+void FDoodleEllipses::Remove(TConstArrayView<int32> InIndices)
+{
+	EnsureValidNum();
+	checkSlow(Algo::IsSorted(InIndices));
+
+	constexpr EAllowShrinking AllowShrinking = EAllowShrinking::No;
+
+	for (int32 Index : ReverseIterate(InIndices))
+	{
+		if (!Centers.IsValidIndex(Index))
+		{
+			continue;
+		}
+
+		Centers.RemoveAtSwap(Index, AllowShrinking);
+		Radii.RemoveAtSwap(Index, AllowShrinking);
+		FillOpacities.RemoveAtSwap(Index, AllowShrinking);
+		RemoveStyleSwap(Index, AllowShrinking);
+		RemoveDescSwap(Index, AllowShrinking);
+		RemoveSceneTransformSwap(Index, AllowShrinking);
+	}
+
+	Centers.Shrink();
+	Radii.Shrink();
+	FillOpacities.Shrink();
+	ShrinkStyles();
+	ShrinkDescs();
+	ShrinkSceneTransforms();
+}
+
+bool FDoodleEllipses::EnsureValidNum() const
+{
+	return ensureMsgf(Centers.Num() == Radii.Num()
+		&& Centers.Num() == FillOpacities.Num()
+		&& Centers.Num() == BrushStyles.Num()
+		&& Centers.Num() == Descs.Num()
+		&& Centers.Num() == SceneTransforms.Num(), TEXT("Unexpected array number mismatch!"));
+}
+
+void FDoodleEllipses::Empty()
+{
+	Centers.Empty();
+	Radii.Empty();
+	FillOpacities.Empty();
+	EmptyStyles();
+	EmptyDescs();
+	EmptySceneTransforms();
+}
+
+} // UE::Doodle
