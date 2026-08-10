@@ -116,9 +116,6 @@ public:
 	/** Add a Controller Attach message */
 	void AppendPawnPossess(uint64 InControllerId, uint64 InPawnId, double InTime);
 
-	/** Record the replication identity an object is known by, shared between the object and its copies on other connections. */
-	void AppendObjectNetId(uint64 InObjectId, uint64 InNetId);
-
 	/** Add a view message */
 	void AppendView(uint64 InPlayerId, double InTime, const FVector& InPosition, const FRotator& InRotation, float InFov, float InAspectRatio);
 
@@ -148,16 +145,6 @@ public:
 
 	/** Search PawnPossession timeline to find the Controller Object Id for a Pawn (or 0 if none)*/
 	virtual uint64 FindPossessingController(uint64 Pawn, double Time) const override;
-
-	/** The replication identity an object is known by on the network, or 0 when none was recorded for it. */
-	virtual uint64 GetObjectNetId(uint64 InObjectId) const override;
-
-	/**
-	 * The objects currently paired with a replication identity, normally the authority's copy plus one per client.
-	 * Re-registering an object under a new identity drops its old pairing.
-	 * Results are candidates: a pairing outlives the object it named, so callers filter by aliveness, class and world.
-	 */
-	virtual void EnumerateObjectsWithNetId(uint64 InNetId, TFunctionRef<void(uint64 ObjectId)> Callback) const override;
 
 	/** find the Transform of an object within a frame that Starts at InStartTime, and ends at InEndTime */
 	virtual bool GetObjectTransform(uint64 InObjectId, double InStartTime, double InEndTime, FTransform& OutTransform) const override;
@@ -254,11 +241,6 @@ private:
 
 	// map from controller id to index in the PawnPossession timeline, for lookup when ending events
 	TMap<uint64, uint64> ActivePawnPossession;
-
-	// Replication identity per object, and its reverse.
-	// Reverse entries outlive their objects; IGameplayProvider::EnumerateObjectsWithNetId states the filtering contract.
-	TMap<uint64, uint64> ObjectIdToNetId;
-	TMultiMap<uint64, uint64> NetIdToObjectIds;
 
 	// map from object id to index in ObjectLifetimes, for lookup when objects are destroyed
 	TMap<RewindDebugger::FObjectId, uint64> ActiveObjectLifetimes;

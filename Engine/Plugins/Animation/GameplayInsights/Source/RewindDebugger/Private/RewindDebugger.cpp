@@ -18,8 +18,6 @@
 #include "Misc/MessageDialog.h"
 #include "Modules/ModuleManager.h"
 #include "ObjectTrace.h"
-#include "RewindDebuggerCounterparts.h"
-#include "RewindDebuggerWorldNaming.h"
 #include "RewindDebuggerCommands.h"
 #include "RewindDebuggerEngineEditorBridge.h"
 #include "RewindDebuggerModule.h"
@@ -111,12 +109,6 @@ FRewindDebugger::FRewindDebugger()
 				Settings.DebugTargetActor = Target;
 				Settings.Modify();
 				Settings.SaveConfig();
-			}
-
-			// A name belonging to some other object means the selection arrived by name alone, so the identity no longer describes it.
-			if (ShouldDiscardRootObjectId(Target))
-			{
-				RootObjectId = RewindDebugger::FObjectId();
 			}
 
 			GetTargetObjectIds(CandidateIds);
@@ -350,38 +342,12 @@ void FRewindDebugger::SetRootObjectPosition(const TOptional<FVector>& InPosition
 	RootObjectPosition = InPosition;
 }
 
-void FRewindDebugger::SetRootObjectIdentity(const RewindDebugger::FObjectId InObjectId)
+void FRewindDebugger::GetTargetObjectIds(TArray<RewindDebugger::FObjectId>& OutTargetObjectIds) const
 {
-	RootObjectId = InObjectId;
-}
+	// We are looking for the object ID matching RootObjectName and currently supporting a single root track.
+	OutTargetObjectIds.Empty(1);
 
-bool FRewindDebugger::ShouldDiscardRootObjectId(const FString& InObjectName) const
-{
-	if (!RootObjectId.IsSet())
-	{
-		return false;
-	}
-
-	// Only a recording that positively disagrees discards the identity.
-	if (const TraceServices::IAnalysisSession* Session = GetAnalysisSession())
-	{
-		if (const IGameplayProvider* GameplayProvider = Session->ReadProvider<IGameplayProvider>("GameplayProvider"))
-		{
-			TraceServices::FProviderReadScopeLock ProviderReadScope(*GameplayProvider);
-			if (const FObjectInfo* ObjectInfo = GameplayProvider->FindObjectInfo(RootObjectId.GetMainId()))
-			{
-				// Kept only when the recording gives this identity exactly the name being published.
-				return ObjectInfo->Name == nullptr || InObjectName.IsEmpty() || InObjectName != ObjectInfo->Name;
-			}
-		}
-	}
-
-	return false;
-}
-
-void FRewindDebugger::AppendCrossWorldCounterparts(TArray<RewindDebugger::FObjectId>& InOutObjectIds) const
-{
-	if (InOutObjectIds.IsEmpty() || !GetDefault<URewindDebuggerSettings>()->bShowCrossWorldCounterparts)
+	if (RootObjectName.Get() == "")
 	{
 		return;
 	}
@@ -391,44 +357,15 @@ void FRewindDebugger::AppendCrossWorldCounterparts(TArray<RewindDebugger::FObjec
 		if (const IGameplayProvider* GameplayProvider = Session->ReadProvider<IGameplayProvider>("GameplayProvider"))
 		{
 			TraceServices::FProviderReadScopeLock ProviderReadScope(*GameplayProvider);
-			UE::RewindDebugger::AppendCounterpartsFromProvider(*GameplayProvider, CurrentTraceTime(), InOutObjectIds);
-		}
-	}
-}
-
-void FRewindDebugger::GetTargetObjectIds(TArray<RewindDebugger::FObjectId>& OutTargetObjectIds) const
-{
-	// We are looking for the object IDs matching RootObjectName; several can match, and same-named objects in two worlds can be unrelated.
-	// Cross-world counterpart resolution below keys off replication identity instead.
-	OutTargetObjectIds.Empty(1);
-
-	if (const TraceServices::IAnalysisSession* Session = GetAnalysisSession())
-	{
-		if (const IGameplayProvider* GameplayProvider = Session->ReadProvider<IGameplayProvider>("GameplayProvider"))
-		{
-			TraceServices::FProviderReadScopeLock ProviderReadScope(*GameplayProvider);
-
-			// An identity picks out exactly the object the user chose, so the name scan is only needed when the selection arrived without one.
-			// An identity this recording does not recognise is ignored: the next recording numbers the same object differently.
-			if (RootObjectId.IsSet() && GameplayProvider->FindObjectInfo(RootObjectId.GetMainId()) != nullptr)
-			{
-				OutTargetObjectIds.Add(RootObjectId);
-			}
-			else if (!RootObjectName.Get().IsEmpty())
-			{
-				GameplayProvider->EnumerateObjects(CurrentTraceRange.GetLowerBoundValue(), CurrentTraceRange.GetUpperBoundValue(), [this, &OutTargetObjectIds](const FObjectInfo& InObjectInfo)
+			GameplayProvider->EnumerateObjects(CurrentTraceRange.GetLowerBoundValue(), CurrentTraceRange.GetUpperBoundValue(), [this, &OutTargetObjectIds](const FObjectInfo& InObjectInfo)
+				{
+					if (RootObjectName.Get() == InObjectInfo.Name)
 					{
-						// The name can be null, which comparing against an FString is not defined for.
-						if (InObjectInfo.Name != nullptr && RootObjectName.Get() == InObjectInfo.Name)
-						{
-							OutTargetObjectIds.Add(InObjectInfo.GetId());
-						}
-					});
-			}
+						OutTargetObjectIds.Add(InObjectInfo.GetId());
+					}
+				});
 		}
 	}
-
-	AppendCrossWorldCounterparts(OutTargetObjectIds);
 
 	// make sure all the SubObjects of the root object have been traced
 #if OBJECT_TRACE_ENABLED
@@ -693,6 +630,8 @@ void FRewindDebugger::OpenTrace()
 	}
 }
 
+
+
 bool FRewindDebugger::CanClearAnalysis() const
 {
 	return GetAnalysisSession() != nullptr || RecordingDuration.Get() > 0.f;
@@ -709,10 +648,6 @@ void FRewindDebugger::ClearTrackData()
 	RecordingDuration.Set(0);
 
 	CandidateIds.Empty();
-
-	// The identity names an object in the recording being cleared, so it cannot describe whatever is opened next.
-	RootObjectId = RewindDebugger::FObjectId();
-
 	CurrentTraceRange.SetLowerBoundValue(0);
 	CurrentTraceRange.SetUpperBoundValue(0);
 	RecordingDuration.Set(0.0);
@@ -1615,23 +1550,11 @@ void FRewindDebugger::MakeOtherWorldsMenu(UToolMenu* Menu)
 	if (const TraceServices::IAnalysisSession* Session = RewindDebugger->GetAnalysisSession())
 	{
 		const IGameplayProvider* GameplayProvider = Session->ReadProvider<IGameplayProvider>("GameplayProvider");
-		if (GameplayProvider == nullptr)
-		{
-			return;
-		}
 
 		TraceServices::FProviderReadScopeLock ProviderReadScope(*GameplayProvider);
 		GameplayProvider->EnumerateWorlds([GameplayProvider, &Section](const FWorldInfo& WorldInfo)
 			{
-				// The name is checked too: it can be null and FName would read through it.
 				const FObjectInfo* ObjectInfo = GameplayProvider->FindObjectInfo(WorldInfo.Id);
-				if (ObjectInfo == nullptr || ObjectInfo->Name == nullptr)
-				{
-					UE_LOGF(LogRewindDebugger, Error, "Unable to find Object information associated to the provided World Id. Might be caused by missing data in the recording.");
-					return;
-				}
-
-				// Suffixed by world type rather than by net mode, which UE::RewindDebugger::QualifyNameWithWorld does not cover.
 				FString Name = ObjectInfo->Name;
 
 				if (WorldInfo.NetMode == FWorldInfo::ENetMode::DedicatedServer)
@@ -1715,40 +1638,43 @@ void FRewindDebugger::MakeWorldsMenu(UToolMenu* Menu)
 	if (const TraceServices::IAnalysisSession* Session = RewindDebugger->GetAnalysisSession())
 	{
 		const IGameplayProvider* GameplayProvider = Session->ReadProvider<IGameplayProvider>("GameplayProvider");
-		if (GameplayProvider == nullptr)
-		{
-			return;
-		}
-
 		TraceServices::FProviderReadScopeLock ProviderReadScope(*GameplayProvider);
 		GameplayProvider->EnumerateWorlds([GameplayProvider, &GameWorldsSection, &OtherWorldsSection, &ServerWorldsSection](const FWorldInfo& WorldInfo)
 			{
-				// The name is checked alongside the info: it can be null and both FName and the label read through it.
 				const FObjectInfo* ObjectInfo = GameplayProvider->FindObjectInfo(WorldInfo.Id);
-				if (ObjectInfo == nullptr || ObjectInfo->Name == nullptr)
+				if (ObjectInfo == nullptr)
 				{
 					UE_LOGF(LogRewindDebugger, Error, "Unable to find Object information associated to the provided World Id. Might be caused by missing data in the recording.");
 					return;
 				}
+				FString Name = ObjectInfo->Name;
 
 				FToolMenuSection* Section = &OtherWorldsSection;
 
 				if (WorldInfo.NetMode == FWorldInfo::ENetMode::DedicatedServer)
 				{
 					Section = &ServerWorldsSection;
+					Name = Name + " (Server)";
 				}
 				else if (WorldInfo.Type == FWorldInfo::EType::Game || WorldInfo.Type == FWorldInfo::EType::PIE)
 				{
 					Section = &GameWorldsSection;
+					if (WorldInfo.NetMode == FWorldInfo::ENetMode::Client && WorldInfo.PIEInstanceId >= 0)
+					{
+						Name = Name + " (Client " + FString::FromInt(WorldInfo.PIEInstanceId) + ")";
+					}
+					if (WorldInfo.NetMode == FWorldInfo::ENetMode::Standalone && WorldInfo.PIEInstanceId >= 0)
+					{
+						Name = Name + " (Standalone " + FString::FromInt(WorldInfo.PIEInstanceId) + ")";
+					}
 				}
 				else
 				{
 					return;
 				}
 
-				// This menu lists the worlds themselves, so every role that can appear more than once is spelled out.
 				Section->AddMenuEntry(FName(ObjectInfo->Name, WorldInfo.Id),
-					UE::RewindDebugger::QualifyNameWithWorld(ObjectInfo->Name, &WorldInfo, UE::RewindDebugger::EWorldQualification::AllInstances),
+					FText::FromString(Name),
 					FText(),
 					FSlateIcon(),
 					FUIAction(FExecuteAction::CreateLambda([World = WorldInfo.Id]()
@@ -2036,11 +1962,6 @@ TSharedPtr<SWidget> FRewindDebugger::BuildTrackContextMenu() const
 		if (const TraceServices::IAnalysisSession* Session = GetAnalysisSession())
 		{
 			const IGameplayProvider* GameplayProvider = Session->ReadProvider<IGameplayProvider>("GameplayProvider");
-			if (GameplayProvider == nullptr)
-			{
-				return UToolMenus::Get()->GenerateWidget(FRewindDebuggerModule::TrackContextMenuName, FToolMenuContext(MenuContext));
-			}
-
 			TraceServices::FProviderReadScopeLock ProviderReadScope(*GameplayProvider);
 
 			const FObjectInfo& ObjectInfo = GameplayProvider->GetObjectInfo(SelectedTrack->GetAssociatedObjectId());
@@ -2076,24 +1997,18 @@ TSharedPtr<FDebugObjectInfo> FRewindDebugger::GetSelectedObject() const
 
 void FRewindDebugger::SetObjectToDebug(const RewindDebugger::FObjectId ObjectId)
 {
+	if (IsObjectCurrentlyDebugged(ObjectId.GetMainId()))
+	{
+		return;
+	}
+
 	if (GetAnalysisSession() == nullptr)
 	{
 		UE_LOGF(LogRewindDebugger, Log, "Unable to set the object to debug since there is no active session");
 		return;
 	}
 
-	// Recorded so a later GetTargetObjectIds resolves this object rather than the name still published for the one picked before it.
-	SetRootObjectIdentity(ObjectId);
-
-	// Checked after the identity is recorded: an object already on screen can be another selection's counterpart, and the identity must name this pick.
-	if (IsObjectCurrentlyDebugged(ObjectId.GetMainId()))
-	{
-		return;
-	}
-
-	// Id-based selection never reaches GetTargetObjectIds, so counterparts are resolved here to match the name-driven path.
 	CandidateIds = {ObjectId};
-	AppendCrossWorldCounterparts(CandidateIds);
 
 	RefreshDebugTracks();
 }

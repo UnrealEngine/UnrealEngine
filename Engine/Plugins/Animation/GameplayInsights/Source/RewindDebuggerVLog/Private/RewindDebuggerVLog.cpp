@@ -10,7 +10,6 @@
 #include "Engine/World.h"
 #include "FindInBlueprintManager.h"
 #include "HAL/IConsoleManager.h"
-#include "IGameplayProvider.h"
 #include "IRewindDebugger.h"
 #include "IVisualLoggerProvider.h"
 #include "ObjectTrace.h"
@@ -229,7 +228,6 @@ void FRewindDebuggerVLog::OnShowDebugInfo(UCanvas* Canvas, APlayerController* Pl
 						{
 							TraceServices::FProviderReadScopeLock ProviderReadScope(*VisualLoggerProvider);
 							AddLogEntries(RewindDebugger->GetDebuggedObjects(), CurrentFrame.StartTime, CurrentFrame.EndTime, VisualLoggerProvider, Canvas, RenderContext);
-							AddRedirectedOwnerLogEntries(CurrentFrame.StartTime, CurrentFrame.EndTime, VisualLoggerProvider, Canvas, RenderContext);
 						}
 
 						// The legacy actor is deliberately not a ShaderPipeline timeline source: the module-level "VisLog" dispatch
@@ -443,50 +441,6 @@ void FRewindDebuggerVLog::AddLogEntries(
 	}
 }
 
-void FRewindDebuggerVLog::AddRedirectedOwnerLogEntries(
-	const float StartTime,
-	const float EndTime,
-	const IVisualLoggerProvider* VisualLoggerProvider,
-	UCanvas* Canvas,
-	const FReplayRenderContext& RenderContext)
-{
-	// Nothing to add when the selection filter is off: AddLogEntries already enumerated every timeline in that case.
-	if (!URewindDebuggerVLogSettings::Get()->bSelectedObjectsOnly)
-	{
-		return;
-	}
-
-	if (RedirectedOwnerIds.IsEmpty())
-	{
-		return;
-	}
-
-	TRACE_CPUPROFILER_EVENT_SCOPE(VLogPerf_AddRedirectedOwnerLogEntries);
-
-	for (const uint64 OwnerId : RedirectedOwnerIds)
-	{
-		if (ObjectsVisited.Contains(OwnerId))
-		{
-			continue;
-		}
-		ObjectsVisited.Add(OwnerId);
-
-		VisualLoggerProvider->ReadVisualLogEntryTimeline(OwnerId,
-			[this, StartTime, EndTime, Canvas, &RenderContext](const IVisualLoggerProvider::VisualLogEntryTimeline& TimelineData)
-			{
-				TimelineData.EnumerateEvents(StartTime, EndTime,
-					[this, StartTime, EndTime, Canvas, &RenderContext](const double InStartTime, double InEndTime, uint32 InDepth, const FVisualLogEntry& LogEntry)
-					{
-						if (InStartTime >= StartTime && InStartTime <= EndTime)
-						{
-							RenderLogEntry(LogEntry, Canvas, RenderContext);
-						}
-						return TraceServices::EEventEnumerate::Continue;
-					});
-			});
-	}
-}
-
 AVLogRenderingActor* FRewindDebuggerVLog::GetRenderingActor()
 {
 	if (!VLogActor.IsValid())
@@ -517,8 +471,7 @@ void FRewindDebuggerVLog::CollectDebuggedObjectIds(const TArray<TSharedPtr<FDebu
 	{
 		if (Object->Id.IsSet())
 		{
-			// AddUnique: several tracks can share one object.
-			DebuggedObjectIds.AddUnique(Object->GetUObjectId());
+			DebuggedObjectIds.Push(Object->GetUObjectId());
 		}
 		CollectDebuggedObjectIds(Object->Children);
 	}
@@ -535,9 +488,6 @@ void FRewindDebuggerVLog::PushSelectionFilterToVisualLogger()
 {
 	const bool bSelectedObjectsOnly = URewindDebuggerVLogSettings::Get()->bSelectedObjectsOnly;
 	const bool bFilterActive = bSelectedObjectsOnly && !DebuggedObjectIds.IsEmpty();
-
-	// A cross-world counterpart arrives as its own root track, so it is already in DebuggedObjectIds and needs no special case.
-	CollectRedirectedOwnerIds();
 
 	// Resolve trace IDs on the editor side to keep trace coupling out of FVisualLogger.
 	TArray<TNotNull<const UObject*>, TInlineAllocator<16>> SelectedObjects;
@@ -557,63 +507,6 @@ void FRewindDebuggerVLog::PushSelectionFilterToVisualLogger()
 	FVisualLogger::SetImmediateRenderObjectFilter(SelectedObjects, bFilterActive);
 #endif // UE_DEBUG_RENDERING_ENABLED
 	LastPushedSelectedObjectsOnly = bSelectedObjectsOnly;
-}
-
-void FRewindDebuggerVLog::CollectRedirectedOwnerIds()
-{
-	RedirectedOwnerIds.Reset();
-
-	if (!URewindDebuggerVLogSettings::Get()->bSelectedObjectsOnly)
-	{
-		return;
-	}
-
-	// Tracked owners are already walked by AddLogEntries; only ids the track tree never surfaces need the extra pass.
-	auto AddOwner = [this](const uint64 OwnerId)
-	{
-		if (OwnerId != 0 && !DebuggedObjectIds.Contains(OwnerId))
-		{
-			RedirectedOwnerIds.AddUnique(OwnerId);
-		}
-	};
-
-	// Trace-native pass: pawn possession is recorded, so this resolves from the session alone and works when replaying a saved trace.
-	// Resolved at the scrub time of the last selection push, so scrubbing across a repossession keeps the old controller until the track is re-selected.
-	IRewindDebugger* RewindDebugger = IRewindDebugger::Instance();
-	const TraceServices::IAnalysisSession* Session = RewindDebugger != nullptr ? RewindDebugger->GetAnalysisSession() : nullptr;
-	if (Session != nullptr)
-	{
-		if (const IGameplayProvider* GameplayProvider = Session->ReadProvider<IGameplayProvider>("GameplayProvider"))
-		{
-			TraceServices::FProviderReadScopeLock GameplayReadScope(*GameplayProvider);
-			const double CurrentTime = RewindDebugger->CurrentTraceTime();
-			for (const uint64 Id : DebuggedObjectIds)
-			{
-				AddOwner(GameplayProvider->FindPossessingController(Id, CurrentTime));
-			}
-		}
-	}
-
-#if UE_DEBUG_RECORDING_ENABLED && OBJECT_TRACE_ENABLED
-	// Live pass for redirects the trace never describes - components to their actor, senses to the perception system.
-	// Needs the objects alive, so it contributes nothing when replaying a trace file.
-	for (const uint64 Id : DebuggedObjectIds)
-	{
-		const UObject* const Tracked = FObjectTrace::GetObjectFromId(Id);
-		if (Tracked == nullptr)
-		{
-			continue;
-		}
-
-		const UObject* const Terminal = FVisualLogger::FindRedirection(Tracked);
-		if (Terminal == nullptr || Terminal == Tracked)
-		{
-			continue;
-		}
-
-		AddOwner(FObjectTrace::GetObjectId(Terminal));
-	}
-#endif // UE_DEBUG_RECORDING_ENABLED && OBJECT_TRACE_ENABLED
 }
 
 #undef LOCTEXT_NAMESPACE

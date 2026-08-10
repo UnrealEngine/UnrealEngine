@@ -44,10 +44,8 @@ public:
 	 * Scopes both replay and live draw to the RewindDebugger's debugged-objects tree.
 	 * When no objects are tracked the live path falls back to drawing everything so the viewport is never empty before any tracks exist.
 	 * The replay path renders nothing in that case (it iterates the tracked set only).
-	 * A tracked object covers the children that redirect into it and the owner it redirects to: selecting a pawn shows what is logged against its controller, and the reverse.
-	 * Pawn-to-controller coverage works when replaying a trace file; other redirects (component to actor, sense to perception system) resolve only while the objects are alive.
+	 * Live filter is publisher-expanded at push time: any REDIRECT_OBJECT_TO_VLOG child resolving to a tracked parent is included automatically.
 	 * Redirects registered between two pushes are not auto-propagated; clicking a track or toggling this setting forces a refresh.
-	 * The controller a pawn resolves to is the one holding it when the selection was pushed, so scrubbing across a repossession keeps the old one until the track is re-selected.
 	 * Set to 'false' to render every VLog entry regardless of the selection.
 	 */
 	UPROPERTY(EditAnywhere, Config, Category = VisualLogger, meta = (DisplayName = "Selected Objects Only"))

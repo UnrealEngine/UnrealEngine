@@ -28,7 +28,6 @@ void FGameplayAnalyzer::OnAnalysisBegin(const FOnAnalysisContext& Context)
 	Builder.RouteEvent(RouteId_ObjectLifetimeEnd, "Object", "ObjectLifetimeEnd");
 	Builder.RouteEvent(RouteId_ObjectLifetimeEnd2, "Object", "ObjectLifetimeEnd2");
 	Builder.RouteEvent(RouteId_PawnPossess, "Object", "PawnPossess");
-	Builder.RouteEvent(RouteId_ObjectNetId, "Object", "ObjectNetId");
 	Builder.RouteEvent(RouteId_World, "Object", "World");
 	Builder.RouteEvent(RouteId_View, "Object", "View");
 	Builder.RouteEvent(RouteId_ClassPropertyStringId, "Object", "ClassPropertyStringId");
@@ -157,13 +156,6 @@ bool FGameplayAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventCont
 		double RecordingTime = EventData.GetValue<double>("RecordingTime");
 		uint64 Id = EventData.GetValue<uint64>("Id");
 		GameplayProvider.AppendObjectLifetimeEnd(RewindDebugger::FObjectId{Id}, Context.EventTime.AsSeconds(Cycle), RecordingTime);
-		break;
-	}
-	case RouteId_ObjectNetId:
-	{
-		const uint64 Id = EventData.GetValue<uint64>("Id");
-		const uint64 NetId = EventData.GetValue<uint64>("NetId");
-		GameplayProvider.AppendObjectNetId(Id, NetId);
 		break;
 	}
 	case RouteId_PawnPossess:

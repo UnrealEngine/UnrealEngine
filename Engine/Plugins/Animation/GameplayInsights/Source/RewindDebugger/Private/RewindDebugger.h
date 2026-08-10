@@ -123,14 +123,6 @@ public:
 
 	void GetTargetObjectIds(TArray<RewindDebugger::FObjectId>& OutTargetObjectIds) const;
 
-	/**
-	 * Adds, for each actor id already in the list, at most one id for the same actor as recorded in another world of the session.
-	 * Matching runs in either direction, is by replication id alone, and prefers the authority copy; see UE::RewindDebugger::AppendCounterpartsFromProvider.
-	 * Takes the provider read lock itself: do not call from inside a read scope.
-	 * Does nothing when URewindDebuggerSettings::bShowCrossWorldCounterparts is off.
-	 */
-	void AppendCrossWorldCounterparts(TArray<RewindDebugger::FObjectId>& InOutObjectIds) const;
-
 	TArray<TSharedPtr<RewindDebugger::FRewindDebuggerTrack>>& GetTracks()
 	{
 		return DebugTracks;
@@ -261,14 +253,6 @@ public:
 		return &RootObjectName;
 	}
 
-	/**
-	 * Records which object the selection actually refers to, a name alone being unable to identify an object across the worlds of a client/server recording.
-	 * When a name is being published too, call this first, so the name is read as belonging to this object rather than as a reason to discard it.
-	 * The identity is kept until a published name no longer belongs to it, at which point the name scan takes over.
-	 * Pass an unset id to clear any earlier identity.
-	 */
-	void SetRootObjectIdentity(RewindDebugger::FObjectId InObjectId);
-
 	UE_DEPRECATED(5.7, "Use GetRootObjectNameProperty instead")
 	TBindableProperty<FString, BindingType_Out>* GetDebugTargetActorProperty()
 	{
@@ -384,19 +368,6 @@ private:
 	TBindableProperty<double> TraceTime;
 	TBindableProperty<double> RecordingDuration;
 	TBindableProperty<FString, BindingType_Out> RootObjectName;
-
-	/**
-	 * The object the selection refers to, when it came from a source that knew it.
-	 * When set and recognised by the recording it wins over RootObjectName; unset means fall back to matching on the name.
-	 */
-	RewindDebugger::FObjectId RootObjectId;
-
-	/**
-	 * @return Whether RootObjectId is set and the recording gives it a name other than InObjectName.
-	 * An identity the recording holds no name for, or a cleared InObjectName, discards it too.
-	 * A recording that cannot be read, or that holds no entry for the identity, answers false.
-	 */
-	bool ShouldDiscardRootObjectId(const FString& InObjectName) const;
 
 	enum class EControlState : int8
 	{

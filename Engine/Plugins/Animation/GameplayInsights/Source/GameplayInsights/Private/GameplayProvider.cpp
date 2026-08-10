@@ -631,56 +631,6 @@ void FGameplayProvider::AppendPawnPossess(uint64 InControllerId, uint64 InPawnId
 	}
 }
 
-void FGameplayProvider::AppendObjectNetId(const uint64 InObjectId, const uint64 InNetId)
-{
-	EditAccessCheck();
-
-	if (InObjectId == 0 || InNetId == 0)
-	{
-		return;
-	}
-
-	// A re-registration replaces the forward entry and drops the superseded reverse pairing with it, keeping the two maps consistent.
-	if (const uint64* ExistingNetId = ObjectIdToNetId.Find(InObjectId))
-	{
-		if (*ExistingNetId == InNetId)
-		{
-			return;
-		}
-		NetIdToObjectIds.RemoveSingle(*ExistingNetId, InObjectId);
-	}
-
-	ObjectIdToNetId.Add(InObjectId, InNetId);
-	NetIdToObjectIds.AddUnique(InNetId, InObjectId);
-
-	bHasAnyData = true;
-}
-
-uint64 FGameplayProvider::GetObjectNetId(const uint64 InObjectId) const
-{
-	ReadAccessCheck();
-
-	const uint64* NetId = ObjectIdToNetId.Find(InObjectId);
-	return NetId != nullptr ? *NetId : 0;
-}
-
-void FGameplayProvider::EnumerateObjectsWithNetId(const uint64 InNetId, TFunctionRef<void(uint64 ObjectId)> Callback) const
-{
-	ReadAccessCheck();
-
-	if (InNetId == 0)
-	{
-		return;
-	}
-
-	TArray<uint64, TInlineAllocator<4>> ObjectIds;
-	NetIdToObjectIds.MultiFind(InNetId, ObjectIds);
-	for (const uint64 ObjectId : ObjectIds)
-	{
-		Callback(ObjectId);
-	}
-}
-
 uint64 FGameplayProvider::FindPossessingController(uint64 PawnId, double Time) const
 {
 	ReadAccessCheck();
