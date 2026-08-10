@@ -158,6 +158,18 @@ extern "C"
 		void (*OnSanitizerRecordClosedWriteCallstacksChanged)();
 #endif  // AUTORTFM_SANITIZER
 
+#if AUTORTFM_NOTIFY_ON_THROW
+		// Optional callback when a throw-try block is entered.
+		// Returns an opaque user pointer.
+		// Can be null.
+		void* (*OnEnterTry)();
+
+		// Optional callback when a transaction fails and the stack is unwound with a throw.
+		// The passed pointer is the value return by OnEnterTry.
+		// Can be null.
+		void (*OnThrow)(void*);
+#endif  // AUTORTFM_NOTIFY_ON_THROW
+
 		// Custom abort handler for writes that that were added with the
 		// autortfm_write_custom_rollback flag. It is the responsibility of this
 		// function to perform the rollback (copy of Size bytes from Value to

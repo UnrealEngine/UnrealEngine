@@ -489,11 +489,37 @@ static bool ResolveModeForCodeGen(const Decl* D, autortfm_mode& Mode) {
   return true;
 }
 
-// Sets the AutoRTFM mode on the LLVM function based on GetMode().
+// Stamps the hot-patch padding of a [[gnu::patchable_function_entry]] function
+// onto the LLVM function.
+//
+// Normally these attributes only exist on the function definition, but AutoRTFM
+// needs to apply the same padding to any mode trampolines generated, and those
+// trampolines can be generated from taking the address of a function declaration.
+// To deal with this, we also apply these attributes to function declarations.
+static void SetPatchableFunctionEntry(const Decl* D, llvm::Function* F) {
+  const auto* Attr = D ? D->getAttr<PatchableFunctionEntryAttr>() : nullptr;
+  if (!Attr) {
+    return;
+  }
+  const unsigned Count = Attr->getCount();
+  const unsigned Offset = Attr->getOffset();
+  if (Count == 0 || Offset > Count) {
+    return;
+  }
+  F->addFnAttr("patchable-function-entry", std::to_string(Count - Offset));
+  if (Offset != 0) {
+    F->addFnAttr("patchable-function-prefix", std::to_string(Offset));
+  }
+}
+
+// Calls SetPatchableFunctionEntry() and sets the AutoRTFM mode on the LLVM
+// function based on GetMode().
 // Called for both declarations and definitions. For declarations of template
 // functions, the body may not yet be available - the mode will be re-evaluated
 // when SetLLVMFunctionAttributesForDefinition is called with the definition.
 void SetFunctionAttributes(const Decl* D, llvm::Function *F, const LangOptions &LangOpts) {
+  SetPatchableFunctionEntry(D, F);
+
   autortfm_mode Mode{};
   if (!ResolveModeForCodeGen(D, Mode)) {
     return;

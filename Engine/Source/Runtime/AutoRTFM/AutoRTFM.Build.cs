@@ -37,6 +37,13 @@ namespace UnrealBuildTool.Rules
 				{
 					AutoRTFMExternalMappingFiles.Add("Runtime/AutoRTFM/Public/NewDelete.Windows.aem");
 				}
+
+				if (Target.WindowsPlatform.bEnableInstrumentation)
+				{
+					// RaceDetector needs to be informed of throws, otherwise
+					// the internal callstack metadata goes out of sync.
+					PublicDefinitions.Add("AUTORTFM_NOTIFY_ON_THROW=1");
+				}
 			}
 			if (Target.Platform == UnrealTargetPlatform.Linux || Target.Platform == UnrealTargetPlatform.LinuxArm64)
 			{

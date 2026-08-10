@@ -77,6 +77,10 @@ autortfm_extern_api GExternAPI = {
 	/* OnSanitizerModeChanged */ nullptr,
 	/* OnSanitizerRecordClosedWriteCallstacksChanged */ nullptr,
 #endif
+#if AUTORTFM_NOTIFY_ON_THROW
+	/* OnEnterTry */ nullptr,
+	/* OnThrow */ nullptr,
+#endif  // AUTORTFM_NOTIFY_ON_THROW
 	/* RollbackWrite */ nullptr,
 };
 

@@ -17,12 +17,100 @@
 #include <mutex>
 #include <stdlib.h>
 
+#if AUTORTFM_PLATFORM_WINDOWS
+#include "WindowsHeader.h"
+#endif
+#if AUTORTFM_PLATFORM_LINUX
+#include <sched.h>
+#endif
+
+// Disables other saniziers like EpicTSAN.
+#define DISABLE_SANITIZER_INSTRUMENTATION __attribute__((disable_sanitizer_instrumentation))
+
 namespace AutoRTFM::Sanitizer
 {
 
+// Loads Atomic without using functions that would call into EpicTSAN.
+template <int Order = __ATOMIC_SEQ_CST, typename T>
+DISABLE_SANITIZER_INSTRUMENTATION UE_AUTORTFM_FORCEINLINE T UninstrumentedLoad(const std::atomic<T>& Atomic)
+{
+	static_assert(sizeof(std::atomic<T>) == sizeof(T) && alignof(std::atomic<T>) >= alignof(T));
+	T Value;
+	__atomic_load(reinterpret_cast<const T*>(&Atomic), &Value, Order);
+	return Value;
+}
+
+// Stores Value to Atomic without using functions that would call into EpicTSAN.
+template <int Order = __ATOMIC_SEQ_CST, typename T>
+DISABLE_SANITIZER_INSTRUMENTATION UE_AUTORTFM_FORCEINLINE void UninstrumentedStore(std::atomic<T>& Atomic, T Value)
+{
+	__atomic_store(reinterpret_cast<T*>(&Atomic), &Value, Order);
+}
+
+// A very simple spin lock that intentionally avoids using any primitive that
+// EpicTSAN will instrument, otherwise the sanitizers will bounce between EpicTSAN
+// and this AutoRTFM sanitizer until the stack overflows.
+struct FUninstrumentedSpinLock
+{
+	DISABLE_SANITIZER_INSTRUMENTATION void lock()
+	{
+		static_assert(sizeof(std::atomic<bool>) == sizeof(bool) && alignof(std::atomic<bool>) >= alignof(bool));
+
+		for (size_t SpinCount = 0;; SpinCount++)
+		{
+			// Read the lock before trying to take it, so that waiters spin on a shared copy of
+			// the cache line instead of each taking exclusive ownership of it every iteration
+			// for a read-modify-write that is going to fail anyway.
+			if (!UninstrumentedLoad<__ATOMIC_RELAXED>(Locked))
+			{
+				// The builtin reports whether the exchange took place, which is to say whether
+				// this thread is the one that turned the lock from free to held. Taking it
+				// acquires, pairing with the release in unlock(). Failing to take it needs no
+				// ordering, because this thread does not enter the critical section.
+				bool bExpected = false;
+				if (__atomic_compare_exchange_n(
+						reinterpret_cast<bool*>(&Locked), &bExpected, true, /* Weak */ false, __ATOMIC_ACQUIRE, __ATOMIC_RELAXED))
+				{
+					return;
+				}
+			}
+
+			// This lock is held across interval tree inserts and callstack tree walks, so a
+			// waiter can be here long enough that spinning stops being worthwhile.
+			if (SpinCount < SpinsBeforeYield)
+			{
+#if AUTORTFM_ARCHITECTURE_X64
+				__builtin_ia32_pause();
+#elif AUTORTFM_ARCHITECTURE_ARM64
+				__builtin_arm_yield();
+#endif
+			}
+			else
+			{
+#if AUTORTFM_PLATFORM_WINDOWS
+				SwitchToThread();
+#elif AUTORTFM_PLATFORM_LINUX
+				sched_yield();
+#endif
+			}
+		}
+	}
+
+	DISABLE_SANITIZER_INSTRUMENTATION void unlock()
+	{
+		UninstrumentedStore<__ATOMIC_RELEASE>(Locked, false);
+	}
+
+private:
+	// How many times to spin before handing the processor over to another thread.
+	static constexpr size_t SpinsBeforeYield = 64;
+
+	std::atomic<bool> Locked{false};
+};
+
 struct AUTORTFM_INTERNAL FOSAllocator
 {
-	static void* Allocate(size_t Size, size_t Alignment)
+	DISABLE_SANITIZER_INSTRUMENTATION static void* Allocate(size_t Size, size_t Alignment)
 	{
 		void* Ptr = malloc(Size);
 		AUTORTFM_ASSERT(Ptr);
@@ -30,7 +118,8 @@ struct AUTORTFM_INTERNAL FOSAllocator
 		return Ptr;
 	}
 
-	static void* Reallocate(void* Pointer, size_t Size, size_t Alignment, [[maybe_unused]] size_t PreviousSize)
+	DISABLE_SANITIZER_INSTRUMENTATION static void* Reallocate(
+		void* Pointer, size_t Size, size_t Alignment, [[maybe_unused]] size_t PreviousSize)
 	{
 		void* Ptr = realloc(Pointer, Size);
 		AUTORTFM_ASSERT(Ptr);
@@ -38,7 +127,7 @@ struct AUTORTFM_INTERNAL FOSAllocator
 		return Ptr;
 	}
 
-	static void* AllocateZeroed(size_t Size, size_t Alignment)
+	DISABLE_SANITIZER_INSTRUMENTATION static void* AllocateZeroed(size_t Size, size_t Alignment)
 	{
 		void* Ptr = calloc(1, Size);
 		AUTORTFM_ASSERT(Ptr);
@@ -46,7 +135,7 @@ struct AUTORTFM_INTERNAL FOSAllocator
 		return Ptr;
 	}
 
-	static void Free(void* Ptr, [[maybe_unused]] size_t Size)
+	DISABLE_SANITIZER_INSTRUMENTATION static void Free(void* Ptr, [[maybe_unused]] size_t Size)
 	{
 		free(Ptr);
 	}
@@ -89,27 +178,27 @@ struct AUTORTFM_INTERNAL FSanitizer
 	static std::atomic<size_t> NumTransactionsRunning;
 	static std::atomic<bool> bRecordClosedWriteCallstacks;
 
-	static void Initialize();
-	static void Shutdown();
+	DISABLE_SANITIZER_INSTRUMENTATION static void Initialize();
+	DISABLE_SANITIZER_INSTRUMENTATION static void Shutdown();
 
-	FDisableHandle DisableTransaction();
-	void ReenableTransaction(FDisableHandle);
+	DISABLE_SANITIZER_INSTRUMENTATION FDisableHandle DisableTransaction();
+	DISABLE_SANITIZER_INSTRUMENTATION void ReenableTransaction(FDisableHandle);
 
-	size_t NumberOfIssuesFound() const;
+	DISABLE_SANITIZER_INSTRUMENTATION size_t NumberOfIssuesFound() const;
 
-	void StartTransaction(TransactionID ID, FStackRange StackRange);
-	void CommitTransaction(TransactionID ID);
-	void AbortTransaction(TransactionID ID);
+	DISABLE_SANITIZER_INSTRUMENTATION void StartTransaction(TransactionID ID, FStackRange StackRange);
+	DISABLE_SANITIZER_INSTRUMENTATION void CommitTransaction(TransactionID ID);
+	DISABLE_SANITIZER_INSTRUMENTATION void AbortTransaction(TransactionID ID);
 
-	[[nodiscard]] FConflictingWrite* OpenWrite(void* Ptr, size_t Size, void* ProgramCounter);
-	void ClosedWrite(TransactionID ID, void* Ptr, size_t Size, void* ProgramCounter);
+	[[nodiscard]] DISABLE_SANITIZER_INSTRUMENTATION FConflictingWrite* OpenWrite(void* Ptr, size_t Size, void* ProgramCounter);
+	DISABLE_SANITIZER_INSTRUMENTATION void ClosedWrite(TransactionID ID, void* Ptr, size_t Size, void* ProgramCounter);
 
 private:
 	using TClosedWriteTree = TIntervalTree<FCallstackTree::FHandle, FOSAllocator>;
 
 	struct FTransaction
 	{
-		FDisableHandle DisableHandle() const
+		DISABLE_SANITIZER_INSTRUMENTATION FDisableHandle DisableHandle() const
 		{
 			return reinterpret_cast<void*>(static_cast<uintptr_t>(ID));
 		}
@@ -123,9 +212,9 @@ private:
 
 	static FSanitizer* Instance;
 
-	void PopTransaction(TransactionID ID);
+	DISABLE_SANITIZER_INSTRUMENTATION void PopTransaction(TransactionID ID);
 
-	FCallstackTree::FHandle GetCallstackHandle(void* ProgramCounter);
+	DISABLE_SANITIZER_INSTRUMENTATION FCallstackTree::FHandle GetCallstackHandle(void* ProgramCounter);
 
 	FTransaction* CurrentTransaction = nullptr;
 	FCallstackTree CallstackTree;
@@ -140,7 +229,7 @@ std::atomic<bool> FSanitizer::bRecordClosedWriteCallstacks{true};
 
 struct AUTORTFM_INTERNAL FSanitizer::FLock
 {
-	FLock()
+	DISABLE_SANITIZER_INSTRUMENTATION FLock()
 	{
 		if (!bLockedOnThisThread)
 		{
@@ -151,7 +240,7 @@ struct AUTORTFM_INTERNAL FSanitizer::FLock
 		}
 	}
 
-	~FLock()
+	DISABLE_SANITIZER_INSTRUMENTATION ~FLock()
 	{
 		if (bHoldsLock)
 		{
@@ -161,12 +250,12 @@ struct AUTORTFM_INTERNAL FSanitizer::FLock
 		}
 	}
 
-	operator bool() const
+	DISABLE_SANITIZER_INSTRUMENTATION operator bool() const
 	{
 		return Sanitizer;
 	}
 
-	FSanitizer* operator->() const
+	DISABLE_SANITIZER_INSTRUMENTATION FSanitizer* operator->() const
 	{
 		return Sanitizer;
 	}
@@ -177,14 +266,20 @@ private:
 	const FLock& operator=(const FLock&) = delete;
 	FLock&& operator=(FLock&&) = delete;
 
-	static std::mutex Mutex;
+#if USING_INSTRUMENTATION
+	using FMutex = FUninstrumentedSpinLock;
+#else
+	using FMutex = std::mutex;
+#endif
+
+	static FMutex Mutex;
 	static thread_local bool bLockedOnThisThread;
 
 	FSanitizer* Sanitizer = nullptr;
 	bool bHoldsLock = false;
 };
 
-std::mutex FSanitizer::FLock::Mutex;
+FSanitizer::FLock::FMutex FSanitizer::FLock::Mutex;
 thread_local bool FSanitizer::FLock::bLockedOnThisThread = false;
 
 void FSanitizer::Initialize()
@@ -448,41 +543,41 @@ void FSanitizer::FConflictingWrite::Report() const
 ////////////////////////////////////////////////////////////////////////////////
 // Private interface
 ////////////////////////////////////////////////////////////////////////////////
-void Initialize()
+DISABLE_SANITIZER_INSTRUMENTATION void Initialize()
 {
 	FSanitizer::Initialize();
 }
 
-void Shutdown()
+DISABLE_SANITIZER_INSTRUMENTATION void Shutdown()
 {
 	FSanitizer::Shutdown();
 }
 
-size_t NumberOfIssuesFound()
+DISABLE_SANITIZER_INSTRUMENTATION size_t NumberOfIssuesFound()
 {
 	FSanitizer::FLock Sanitizer;
 	return Sanitizer->NumberOfIssuesFound();
 }
 
-void StartTransaction(TransactionID ID, FStackRange StackRange)
+DISABLE_SANITIZER_INSTRUMENTATION void StartTransaction(TransactionID ID, FStackRange StackRange)
 {
 	FSanitizer::FLock Sanitizer;
 	Sanitizer->StartTransaction(ID, StackRange);
 }
 
-void CommitTransaction(TransactionID ID)
+DISABLE_SANITIZER_INSTRUMENTATION void CommitTransaction(TransactionID ID)
 {
 	FSanitizer::FLock Sanitizer;
 	Sanitizer->CommitTransaction(ID);
 }
 
-void AbortTransaction(TransactionID ID)
+DISABLE_SANITIZER_INSTRUMENTATION void AbortTransaction(TransactionID ID)
 {
 	FSanitizer::FLock Sanitizer;
 	Sanitizer->AbortTransaction(ID);
 }
 
-void ClosedWrite(TransactionID ID, void* Ptr, size_t Size, void* ProgramCounter)
+DISABLE_SANITIZER_INSTRUMENTATION void ClosedWrite(TransactionID ID, void* Ptr, size_t Size, void* ProgramCounter)
 {
 	FSanitizer::FLock Sanitizer;
 	Sanitizer->ClosedWrite(ID, Ptr, Size, ProgramCounter);
@@ -491,8 +586,8 @@ void ClosedWrite(TransactionID ID, void* Ptr, size_t Size, void* ProgramCounter)
 ////////////////////////////////////////////////////////////////////////////////
 // Compiler Interface
 ////////////////////////////////////////////////////////////////////////////////
-extern "C" AUTORTFM_INTERNAL UE_AUTORTFM_FORCENOINLINE UE_AUTORTFM_API void autortfm_sanitizer_open_write(
-	void* Ptr, size_t Size) noexcept
+extern "C" AUTORTFM_INTERNAL UE_AUTORTFM_FORCENOINLINE UE_AUTORTFM_API DISABLE_SANITIZER_INSTRUMENTATION void
+autortfm_sanitizer_open_write(void* Ptr, size_t Size) noexcept
 {
 	// Skip the cost of a mutex lock if there are no transactions running, or
 	// if the sanitizer is disabled.
@@ -519,12 +614,12 @@ extern "C" AUTORTFM_INTERNAL UE_AUTORTFM_FORCENOINLINE UE_AUTORTFM_API void auto
 ////////////////////////////////////////////////////////////////////////////////
 // Public API
 ////////////////////////////////////////////////////////////////////////////////
-EMode GetMode()
+DISABLE_SANITIZER_INSTRUMENTATION EMode GetMode()
 {
 	return FSanitizer::Mode;
 }
 
-void SetMode(EMode NewMode)
+DISABLE_SANITIZER_INSTRUMENTATION void SetMode(EMode NewMode)
 {
 	if (FSanitizer::Mode != NewMode)
 	{
@@ -536,12 +631,12 @@ void SetMode(EMode NewMode)
 	}
 }
 
-bool RecordClosedWriteCallstacks()
+DISABLE_SANITIZER_INSTRUMENTATION bool RecordClosedWriteCallstacks()
 {
 	return FSanitizer::bRecordClosedWriteCallstacks;
 }
 
-void SetRecordClosedWriteCallstacks(bool bEnable)
+DISABLE_SANITIZER_INSTRUMENTATION void SetRecordClosedWriteCallstacks(bool bEnable)
 {
 	if (FSanitizer::bRecordClosedWriteCallstacks != bEnable)
 	{
@@ -553,9 +648,9 @@ void SetRecordClosedWriteCallstacks(bool bEnable)
 	}
 }
 
-FDisableHandle BeginDisable()
+DISABLE_SANITIZER_INSTRUMENTATION FDisableHandle BeginDisable()
 {
-	if (AnyTransactionsInFlight() && FSanitizer::Mode != EMode::Disabled)
+	if (AnyTransactionsInFlight() && UninstrumentedLoad(FSanitizer::Mode) != EMode::Disabled)
 	{
 		FSanitizer::FLock Sanitizer;
 		if (Sanitizer)
@@ -566,7 +661,7 @@ FDisableHandle BeginDisable()
 	return nullptr;
 }
 
-void EndDisable(FDisableHandle Handle)
+DISABLE_SANITIZER_INSTRUMENTATION void EndDisable(FDisableHandle Handle)
 {
 	if (Handle)
 	{
@@ -578,12 +673,14 @@ void EndDisable(FDisableHandle Handle)
 	}
 }
 
-bool AnyTransactionsInFlight()
+DISABLE_SANITIZER_INSTRUMENTATION bool AnyTransactionsInFlight()
 {
-	return FSanitizer::NumTransactionsRunning > 0;
+	return UninstrumentedLoad(FSanitizer::NumTransactionsRunning) > 0;
 }
 
 }  // namespace AutoRTFM::Sanitizer
+
+#undef DISABLE_SANITIZER_INSTRUMENTATION
 
 #endif  // AUTORTFM_SANITIZER
 

@@ -66,6 +66,12 @@ static_assert(AUTORTFM_BUILD_DEBUG + AUTORTFM_BUILD_DEVELOPMENT + AUTORTFM_BUILD
 #define AUTORTFM_ARCHITECTURE_X64 0
 #endif
 
+#if defined(__aarch64__)
+#define AUTORTFM_ARCHITECTURE_ARM64 1
+#else
+#define AUTORTFM_ARCHITECTURE_ARM64 0
+#endif
+
 #if defined(__has_feature)
 #if __has_feature(cxx_exceptions)
 #define AUTORTFM_EXCEPTIONS_ENABLED 1

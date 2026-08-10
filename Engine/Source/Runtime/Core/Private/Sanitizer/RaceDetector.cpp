@@ -1708,7 +1708,7 @@ extern "C" {
 		FINISH_HANDLE_INSTRUMENTATION();
 	}
 
-	INSTRUMENTATION_CORE_FUNCTION_PREFIX void __RaceDetector__Instrument_FuncEntry(void* ReturnAddress)
+	AUTORTFM_NO_SANITIZE INSTRUMENTATION_CORE_FUNCTION_PREFIX void __RaceDetector__Instrument_FuncEntry(void* ReturnAddress)
 	{
 		BEGIN_HANDLE_INSTRUMENTATION(return);
 
@@ -1717,7 +1717,7 @@ extern "C" {
 		FINISH_HANDLE_INSTRUMENTATION();
 	}
 
-	INSTRUMENTATION_CORE_FUNCTION_PREFIX void __RaceDetector__Instrument_FuncExit()
+	AUTORTFM_NO_SANITIZE INSTRUMENTATION_CORE_FUNCTION_PREFIX void __RaceDetector__Instrument_FuncExit()
 	{
 		BEGIN_HANDLE_INSTRUMENTATION(return);
 
@@ -2079,8 +2079,6 @@ extern "C" {
 
 // We need the pointers to the native instrument functions to hotpatch them.
 extern "C" {
-	void AnnotateHappensBefore(const char* f, int l, void* addr);
-	void AnnotateHappensAfter(const char* f, int l, void* addr);
 	void __Instrument_FuncEntry(void* ReturnAddress);
 	void __Instrument_FuncExit();
 	void __Instrument_StoreRange(uint64 Address, uint32 Size);

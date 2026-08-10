@@ -19,6 +19,7 @@
 #include "llvm/IR/DebugInfo.h"
 #include "llvm/IR/DiagnosticInfo.h"
 #include "llvm/IR/DiagnosticPrinter.h"
+#include "llvm/IR/EHPersonalities.h"
 #include "llvm/IR/IRBuilder.h"
 #include "llvm/IR/IntrinsicInst.h"
 #include "llvm/IR/Intrinsics.h"
@@ -396,6 +397,10 @@ CustomMemoryInstrumentationPass::run(Module &M, ModuleAnalysisManager &AM) {
       Instrumented = instrumentModule(M);
     }
 
+    if (Instrumented) {
+      applyFuncletOperandBundles(M);
+    }
+
     if (Instrumented && verifyModule(M, &errs())) {
       errs() << "Broken module\n"
           //<< M
@@ -769,6 +774,70 @@ bool CustomMemoryInstrumentationPass::instrumentModule(Module &M) {
   }
 
   return AnyInstrumented;
+}
+
+// A call that sits inside a Windows exception-handling funclet has to carry a
+// "funclet" operand bundle naming the pad it belongs to. WinEHPrepare reads
+// that bundle to decide whether the call really is part of the funclet it is
+// laid out in, and a call without one is taken to belong somewhere else:
+// removeImplausibleInstructions replaces it, and every instruction after it in
+// the block, with unreachable. The cleanup body and its cleanupret both
+// disappear, leaving a funclet that is nothing but a prologue and so falls
+// through into whichever function the linker happens to place next. Clang emits
+// the bundle on the calls it generates, but a call this pass inserts starts out
+// without one, so put it back.
+void CustomMemoryInstrumentationPass::applyFuncletOperandBundles(Module &M) {
+  for (Function &F : M) {
+    applyFuncletOperandBundles(F);
+  }
+}
+
+void CustomMemoryInstrumentationPass::applyFuncletOperandBundles(Function &F) {
+  if (F.isDeclaration() || !F.hasPersonalityFn() ||
+      !isScopedEHPersonality(classifyEHPersonality(F.getPersonalityFn()))) {
+    return;
+  }
+
+  if (llvm::none_of(F, [](const BasicBlock &BB) { return BB.isEHPad(); })) {
+    return;
+  }
+
+  DenseMap<BasicBlock *, ColorVector> BlockColors = colorEHFunclets(F);
+  for (BasicBlock &BB : F) {
+    // A funclet bundle is only meaningful in a monochromatic block. An
+    // unreachable block comes back colorless and is deleted later anyway.
+    ColorVector &Colors = BlockColors[&BB];
+    if (Colors.size() != 1) {
+      continue;
+    }
+
+    BasicBlock::iterator PadIt = Colors.front()->getFirstNonPHIIt();
+    if (PadIt == Colors.front()->end() || !PadIt->isEHPad()) {
+      continue;
+    }
+
+    for (Instruction &I : make_early_inc_range(BB)) {
+      auto *Call = dyn_cast<CallInst>(&I);
+      if (!Call || Call->getOperandBundle(LLVMContext::OB_funclet)) {
+        continue;
+      }
+
+      // Only touch the calls this pass is responsible for. Everything else
+      // either came from clang already carrying its bundle, or is genuinely
+      // misplaced and WinEHPrepare should still say so.
+      Function *Callee = Call->getCalledFunction();
+      if (!Callee || !Callee->getName().starts_with("__Instrument_")) {
+        continue;
+      }
+
+      OperandBundleDef Bundle("funclet", &*PadIt);
+      CallBase *NewCall = CallBase::addOperandBundle(
+          Call, LLVMContext::OB_funclet, Bundle, Call->getIterator());
+      NewCall->copyMetadata(*Call);
+      Call->replaceAllUsesWith(NewCall);
+      Call->eraseFromParent();
+    }
+  }
 }
 
 bool CustomMemoryInstrumentationPass::instrumentFunctionEntry(Function &F) {

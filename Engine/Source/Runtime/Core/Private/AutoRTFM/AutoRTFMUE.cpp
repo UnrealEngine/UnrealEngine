@@ -19,6 +19,10 @@
 #include "Misc/AssertionMacros.h"
 #include "Templates/Function.h"
 
+#if USING_INSTRUMENTATION
+#include "Sanitizer/RaceDetectorTypes.h"
+#endif
+
 #include <cstdarg>
 #include <cstdio>
 #include <memory>
@@ -89,8 +93,22 @@ void OnAutoRTFMSanitizerRecordClosedWriteCallstacksChanged()
 	UE_LOGF(LogAutoRTFM, Log, "AutoRTFM Sanitizer: %ls recording of closed write callstacks",
 		AutoRTFM::Sanitizer::RecordClosedWriteCallstacks() ? TEXT("enabled") : TEXT("disabled"));
 }
-
 #endif // AUTORTFM_SANITIZER
+
+#if USING_INSTRUMENTATION
+static_assert(AUTORTFM_NOTIFY_ON_THROW, "AUTORTFM_NOTIFY_ON_THROW needs to be defined when USING_INSTRUMENTATION");
+AUTORTFM_DISABLE void* OnAutoRTFMEnterTry()
+{
+	// Return the EpicTSAN callstack count as the "opaque handle" so it can be restored on throw.
+	UE::Sanitizer::RaceDetector::FContext* Context = UE::Sanitizer::RaceDetector::GetThreadContext();
+	return reinterpret_cast<void*>(static_cast<uintptr_t>(Context->CurrentCallstackSize));
+}
+AUTORTFM_DISABLE void OnAutoRTFMThrow(void* CallstackHandle)
+{
+	UE::Sanitizer::RaceDetector::FContext* Context = UE::Sanitizer::RaceDetector::GetThreadContext();
+	Context->CurrentCallstackSize = static_cast<decltype(Context->CurrentCallstackSize)>(reinterpret_cast<uintptr_t>(CallstackHandle));
+}
+#endif
 
 static FAutoConsoleVariable CVarAutoRTFMRuntimeEnabled(
 	TEXT("AutoRTFMRuntimeEnabled"),
@@ -448,6 +466,10 @@ CORE_API void InitializeForUE(RollbackWriteFn RollbackWrite /* = nullptr */)
 #if AUTORTFM_SANITIZER
 		.OnSanitizerModeChanged = OnAutoRTFMSanitizerModeChanged,
 		.OnSanitizerRecordClosedWriteCallstacksChanged = OnAutoRTFMSanitizerRecordClosedWriteCallstacksChanged,
+#endif
+#if AUTORTFM_NOTIFY_ON_THROW
+		.OnEnterTry = OnAutoRTFMEnterTry,
+		.OnThrow = OnAutoRTFMThrow,
 #endif
 		.RollbackWrite = RollbackWrite,
 	};

@@ -51,6 +51,11 @@ template <typename TTryFunctor, typename TCatchFunctor>
 void FLongJump::TryCatch(const TTryFunctor& TryFunctor, const TCatchFunctor& CatchFunctor)
 {
 	AUTORTFM_ASSERT(!bIsSet);
+
+#if AUTORTFM_NOTIFY_ON_THROW
+	void* const UserData = GExternAPI.OnEnterTry ? GExternAPI.OnEnterTry() : nullptr;
+#endif
+
 #if AUTORTFM_USE_SAVE_RESTORE_CONTEXT
 	if (!SaveContext(Context))
 #elif AUTORTFM_PLATFORM_WINDOWS
@@ -67,6 +72,14 @@ void FLongJump::TryCatch(const TTryFunctor& TryFunctor, const TCatchFunctor& Cat
 	{
 		AUTORTFM_ASSERT(bIsSet);
 		bIsSet = false;
+
+#if AUTORTFM_NOTIFY_ON_THROW
+		if (GExternAPI.OnThrow)
+		{
+			GExternAPI.OnThrow(UserData);
+		}
+#endif
+
 		CatchFunctor();
 	}
 }

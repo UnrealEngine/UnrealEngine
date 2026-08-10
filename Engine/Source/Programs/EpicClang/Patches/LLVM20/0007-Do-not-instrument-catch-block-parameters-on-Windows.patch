@@ -1,0 +1,55 @@
+Subject: Do not instrument catch block parameters on Windows
+
+Cherry pick of: https://github.com/llvm/llvm-project/commit/90e0933ac49b38d4f2310ad6292865a512e01405
+Fixes: https://github.com/google/sanitizers/issues/749
+---
+ .../Instrumentation/AddressSanitizer.cpp      | 23 +++++++++++++++++++
+ 1 file changed, 23 insertions(+)
+
+diff --git a/llvm/lib/Transforms/Instrumentation/AddressSanitizer.cpp b/llvm/lib/Transforms/Instrumentation/AddressSanitizer.cpp
+--- a/llvm/lib/Transforms/Instrumentation/AddressSanitizer.cpp
++++ b/llvm/lib/Transforms/Instrumentation/AddressSanitizer.cpp
+@@ -804,6 +804,7 @@ struct AddressSanitizer {
+   bool maybeInsertAsanInitAtFunctionEntry(Function &F);
+   bool maybeInsertDynamicShadowAtFunctionEntry(Function &F);
+   void markEscapedLocalAllocas(Function &F);
++  void markCatchParametersAsUninteresting(Function &F);
+ 
+ private:
+   friend struct FunctionStackPoisoner;
+@@ -2936,6 +2937,20 @@ void AddressSanitizer::markEscapedLocalAllocas(Function &F) {
+   }
+ }
+ 
++void AddressSanitizer::markCatchParametersAsUninteresting(Function &F) {
++  for (BasicBlock &BB : F) {
++    for (Instruction &I : BB) {
++      if (auto *CatchPad = dyn_cast<CatchPadInst>(&I)) {
++        // We don't instrument Windows catch-block parameters to avoid
++        // interfering with exception handling assumptions.
++        for (Value *Operand : CatchPad->arg_operands())
++          if (auto *AI = dyn_cast<AllocaInst>(Operand))
++            ProcessedAllocas[AI] = false;
++      }
++    }
++  }
++}
++
+ bool AddressSanitizer::suppressInstrumentationSiteForDebug(int &Instrumented) {
+   bool ShouldInstrument =
+       ClDebugMin < 0 || ClDebugMax < 0 ||
+@@ -2986,6 +3001,14 @@ bool AddressSanitizer::instrumentFunction(Function &F,
+   // can be passed to that intrinsic.
+   markEscapedLocalAllocas(F);
+ 
++  // Windows' exception handling ABI requires the catch-block parameter to live
++  // in a fixed stack slot that the personality routine writes the thrown object
++  // into. Moving it into the sanitizer's stack frame silently loses that copy,
++  // so leave catch parameters alone.
++  // Mitigation for https://github.com/google/sanitizers/issues/749
++  if (TargetTriple.isOSWindows())
++    markCatchParametersAsUninteresting(F);
++
+   // We want to instrument every address only once per basic block (unless there
+   // are calls between uses).
+   SmallPtrSet<Value *, 16> TempsToInstrument;

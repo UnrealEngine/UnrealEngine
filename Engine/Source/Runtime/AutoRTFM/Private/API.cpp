@@ -408,12 +408,14 @@ AUTORTFM_INTERNAL autortfm_transaction_status RTFM_autortfm_close(
 }
 
 #if AUTORTFM_SANITIZER
-extern "C" AUTORTFM_DISABLE UE_AUTORTFM_API Sanitizer::FDisableHandle autortfm_disable_sanitizer() noexcept
+extern "C" AUTORTFM_DISABLE UE_AUTORTFM_API __attribute__((disable_sanitizer_instrumentation)) Sanitizer::FDisableHandle
+autortfm_disable_sanitizer() noexcept
 {
 	return Sanitizer::BeginDisable();
 }
 
-extern "C" AUTORTFM_DISABLE UE_AUTORTFM_API void autortfm_enable_sanitizer(Sanitizer::FDisableHandle Handle) noexcept
+extern "C" AUTORTFM_DISABLE UE_AUTORTFM_API __attribute__((disable_sanitizer_instrumentation)) void autortfm_enable_sanitizer(
+	Sanitizer::FDisableHandle Handle) noexcept
 {
 	Sanitizer::EndDisable(Handle);
 }

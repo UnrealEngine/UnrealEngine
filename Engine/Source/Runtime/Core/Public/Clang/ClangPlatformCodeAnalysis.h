@@ -157,11 +157,23 @@
 	#else
 		#define ANNOTATE_FUNC_ATTRIBUTES
 	#endif
+	#if USING_INSTRUMENTATION
+		// Reserves NOPs ahead of the function to hold an absolute jump, and two at
+		// its entry. The entry pair is what lets the instrumentation runtime turn
+		// the redirect on and off with a single naturally aligned two-byte store,
+		// so a thread running the function sees either the old instruction or the
+		// new one.
+		#define INSTRUMENTATION_HOTPATCH_TOTAL_NOPS  14
+		#define INSTRUMENTATION_HOTPATCH_PREFIX_NOPS 12
+		#define INSTRUMENTATION_FUNCTION_HOTPATCHABLE __attribute__((patchable_function_entry(INSTRUMENTATION_HOTPATCH_TOTAL_NOPS, INSTRUMENTATION_HOTPATCH_PREFIX_NOPS)))
+	#else
+		#define INSTRUMENTATION_FUNCTION_HOTPATCHABLE
+	#endif
 	#ifdef __cplusplus
 	extern "C" {
 	#endif
-		ANNOTATE_FUNC_ATTRIBUTES void AnnotateHappensBefore(const char *f, int l, void *addr);
-		ANNOTATE_FUNC_ATTRIBUTES void AnnotateHappensAfter(const char *f, int l, void *addr);
+		ANNOTATE_FUNC_ATTRIBUTES INSTRUMENTATION_FUNCTION_HOTPATCHABLE void AnnotateHappensBefore(const char *f, int l, void *addr);
+		ANNOTATE_FUNC_ATTRIBUTES INSTRUMENTATION_FUNCTION_HOTPATCHABLE void AnnotateHappensAfter(const char *f, int l, void *addr);
 	#ifdef __cplusplus
 	}
 	#endif

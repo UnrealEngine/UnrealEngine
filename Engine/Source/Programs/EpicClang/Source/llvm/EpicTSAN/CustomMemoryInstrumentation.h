@@ -175,6 +175,9 @@ private:
   bool instrumentFunctionEntry(Function &F);
   bool instrumentFunctionExit(Function &F);
 
+  void applyFuncletOperandBundles(Module &M);
+  void applyFuncletOperandBundles(Function &F);
+
   FunctionCallee &
   getInstrumentFunctionForMSVCAtomicCallSite(uint32_t Size,
                                              AtomicCallSite &CallSite);

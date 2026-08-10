@@ -15,6 +15,10 @@ static_assert(UE_AUTORTFM, "Compiled with EpicClang -fautortfm, yet bUseAutoRTFM
 #define UE_AUTORTFM_ENABLED_RUNTIME_BY_DEFAULT 1
 #endif
 
+#if !defined(AUTORTFM_NOTIFY_ON_THROW)
+#define AUTORTFM_NOTIFY_ON_THROW 0
+#endif
+
 #if UE_AUTORTFM
 // Annotation that can be applied to classes, methods or functions to prevent
 // AutoRTFM closed function(s) from being generated.
@@ -72,11 +76,11 @@ static_assert(UE_AUTORTFM, "Compiled with EpicClang -fautortfm, yet bUseAutoRTFM
 // declaration (usually in the header) and not a function implementation.
 #define AUTORTFM_OPEN [[clang::autortfm(autortfm_mode_open)]]
 
-// Similar to AUTORTFM_OPEN, but disables the AutoRTFM sanitizer on the call.
+// Similar to AUTORTFM_OPEN, but disables the AutoRTFM sanitizer on the function.
 // Deprecated: Use AUTORTFM_OPEN_NO_SANITIZE
 #define AUTORTFM_OPEN_NO_VALIDATION [[clang::autortfm(autortfm_mode_open), clang::autortfm_no_sanitize]]
 
-// Similar to AUTORTFM_OPEN, but disables AutoRTFM sanitizer on the call.
+// Similar to AUTORTFM_OPEN, but disables AutoRTFM sanitizer on the function.
 #define AUTORTFM_OPEN_NO_SANITIZE [[clang::autortfm(autortfm_mode_open), clang::autortfm_no_sanitize]]
 
 // Annotation that can be applied to a virtual function or to a class, to
@@ -127,6 +131,9 @@ static_assert(UE_AUTORTFM, "Compiled with EpicClang -fautortfm, yet bUseAutoRTFM
 // Force the call statement to be inlined.
 #define UE_AUTORTFM_CALLSITE_FORCEINLINE [[clang::always_inline]]
 
+// Disables the AutoRTFM sanitizer on the function.
+#define AUTORTFM_NO_SANITIZE [[clang::autortfm_no_sanitize]]
+
 // Evaluates to true iff the AutoRTFM sanitizer is enabled.
 #define AUTORTFM_SANITIZER (__has_feature(autortfm_sanitizer))
 
@@ -162,6 +169,7 @@ static_assert(UE_AUTORTFM, "Compiled with EpicClang -fautortfm, yet bUseAutoRTFM
 #define AUTORTFM_MODE_OF(EXPR_OR_TYPE) autortfm_mode_disable
 #define AUTORTFM_MODE_OF_CALL(EXPR_OR_TYPE) autortfm_mode_disable
 #define UE_AUTORTFM_CALLSITE_FORCEINLINE
+#define AUTORTFM_NO_SANITIZE
 #define AUTORTFM_SANITIZER (false)
 #define AUTORTFM_LIKELY(x) (!!(x))
 #define AUTORTFM_UNLIKELY(x) (!!(x))
