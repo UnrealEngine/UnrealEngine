@@ -4735,23 +4735,89 @@ static FValueRef VTPageTableLoadFromSamplerSource(FEmitter& Em, FValueRef Textur
 	return EmitPrototype(Em, Prototype);
 }
 
-// Cast the given texture coordinate to the type necessary for sampling given texture.
-// Texture and TexCoord must both be valid; callers check first via IsAnyNull / IsAnyPoison.
-static void CastTexCoord(FEmitter& Em, FValueRef Texture, FValueRef& TexCoord)
+// Applies the texture address mode to an LWC texture coordinate and converts the result to float.
+struct FApplyAddressModeExtern
+{
+	TextureAddress AddressX = TA_Wrap;
+	TextureAddress AddressY = TA_Wrap;
+	TextureAddress AddressZ = TA_Wrap;
+	int32 NumComponents = 0;
+
+	FExternInfo GetInfo() const
+	{
+		return FExternInfo
+		{
+			.Name = TEXTVIEW("ApplyAddressMode"),
+			.Type = MIR::FType::MakeFloatVector(NumComponents),
+			// Legacy emits this through AddCodeChunkZeroDeriv and keeps its explicit LWC derivative path disabled,
+			// so the conversion contributes no screen space differential here either.
+			.Flags = MIR::EExternFlags::ZeroDifferentials,
+		};
+	}
+
+	void ToHLSL(MIR::FExternPrinterHLSL& Printer) const
+	{
+		auto AddressModeToString = [](TextureAddress Address) -> FStringView
+		{
+			switch (Address)
+			{
+				case TA_Clamp: return TEXTVIEW("LWCADDRESSMODE_CLAMP");
+				case TA_Mirror: return TEXTVIEW("LWCADDRESSMODE_MIRROR");
+				default: return TEXTVIEW("LWCADDRESSMODE_WRAP");
+			}
+		};
+
+		Printer << TEXTVIEW("WSApplyAddressMode($0, ") << AddressModeToString(AddressX);
+		if (NumComponents >= 2)
+		{
+			Printer << TEXTVIEW(", ") << AddressModeToString(AddressY);
+		}
+		if (NumComponents >= 3)
+		{
+			Printer << TEXTVIEW(", ") << AddressModeToString(AddressZ);
+		}
+		Printer << TEXTVIEW(")");
+	}
+};
+
+// Number of coordinate components the sampler for the given texture consumes.
+static int32 GetTexCoordNumComponents(FValueRef Texture)
 {
 	MIR::ETypeKind Kind = Texture->Type.GetKind();
 	if (Kind == MIR::ETypeKind::TextureCubeArray)
 	{
 		// TextureCubeArray sampling takes float4(direction.xyz, arraySlice).
-		TexCoord = Em.CastToFloat(TexCoord, 4);
+		return 4;
 	}
-	else if (Kind == MIR::ETypeKind::TextureCube || Kind == MIR::ETypeKind::Texture2DArray || Kind == MIR::ETypeKind::Texture3D)
+	if (Kind == MIR::ETypeKind::TextureCube || Kind == MIR::ETypeKind::Texture2DArray || Kind == MIR::ETypeKind::Texture3D)
 	{
-		TexCoord = Em.CastToFloat(TexCoord, 3);
+		return 3;
 	}
-	else
+	return 2;
+}
+
+// Converts the given texture coordinate to the type necessary for sampling given texture.
+static void ConvertTexCoordForSampling(FEmitter& Em, FValueRef Texture, FValueRef& TexCoord, ESamplerSourceMode SamplerSourceMode)
+{
+	const int32 NumComponents = GetTexCoordNumComponents(Texture);
+
+	// WSApplyAddressMode has no four component overload, so a cube array coordinate takes the plain conversion.
+	if (!TexCoord->Type.GetPrimitive().IsDouble() || NumComponents > 3)
 	{
-		TexCoord = Em.CastToFloat(TexCoord, 2);
+		TexCoord = Em.CastToFloat(TexCoord, NumComponents);
+		return;
+	}
+
+	// Handle LWC coordinates.
+	TextureAddress AddressX = TA_Wrap;
+	TextureAddress AddressY = TA_Wrap;
+	TextureAddress AddressZ = TA_Wrap;
+	UE::MaterialTranslatorUtils::GetTextureAddressForSamplerSource(Cast<UTexture>(Texture->GetTextureObject()), SamplerSourceMode, AddressX, AddressY, AddressZ);
+
+	TexCoord = Em.Cast(TexCoord, MIR::FType::MakeVector(MIR::EScalarKind::Double, NumComponents));
+	if (!TexCoord.IsPoison())
+	{
+		TexCoord = Em.Extern<FApplyAddressModeExtern>({ AddressX, AddressY, AddressZ, NumComponents }, TexCoord);
 	}
 }
 
@@ -4773,9 +4839,8 @@ FValueRef FEmitter::TextureGather(FValueRef Texture, FValueRef TexCoord, ETextur
 		return FPoison::Get();
 	}
 
-	// Cast the texture coordinate to the type necessary for sampling given texture. Texture is unchanged;
-	// only TexCoord can be turned into poison if the cast fails.
-	CastTexCoord(*this, Texture, TexCoord);
+	// Texture is unchanged; only TexCoord can be turned into poison if the conversion fails.
+	ConvertTexCoordForSampling(*this, Texture, TexCoord, BaseAttributes.SamplerSourceMode);
 
 	if (IsAnyPoison(TexCoord))
 	{
@@ -4826,9 +4891,8 @@ FValueRef FEmitter::TextureSample(FValueRef Texture, FValueRef TexCoord, bool bA
 		return FPoison::Get();
 	}
 
-	// Cast the texture coordinate to the type necessary for sampling given texture. Texture is unchanged;
-	// only TexCoord can be turned into poison if the cast fails.
-	CastTexCoord(*this, Texture, TexCoord);
+	// Texture is unchanged; only TexCoord can be turned into poison if the conversion fails.
+	ConvertTexCoordForSampling(*this, Texture, TexCoord, BaseAttributes.SamplerSourceMode);
 
 	if (IsAnyPoison(TexCoord))
 	{
@@ -4913,8 +4977,7 @@ FValueRef FEmitter::TextureSampleLevel(FValueRef Texture, FValueRef TexCoord, FV
 		return FPoison::Get();
 	}
 
-	// Cast the texture coordinate to the type necessary for sampling given texture.
-	CastTexCoord(*this, Texture, TexCoord);
+	ConvertTexCoordForSampling(*this, Texture, TexCoord, BaseAttributes.SamplerSourceMode);
 
 	if (IsAnyPoison(TexCoord))
 	{
@@ -4985,8 +5048,7 @@ FValueRef FEmitter::TextureSampleBias(FValueRef Texture, FValueRef TexCoord, FVa
 		return FPoison::Get();
 	}
 
-	// Cast the texture coordinate to the type necessary for sampling given texture.
-	CastTexCoord(*this, Texture, TexCoord);
+	ConvertTexCoordForSampling(*this, Texture, TexCoord, BaseAttributes.SamplerSourceMode);
 
 	if (IsAnyPoison(TexCoord))
 	{
@@ -5054,8 +5116,7 @@ FValueRef FEmitter::TextureSampleGrad(FValueRef Texture, FValueRef TexCoord, FVa
 		return FPoison::Get();
 	}
 
-	// Cast the texture coordinate to the type necessary for sampling given texture.
-	CastTexCoord(*this, Texture, TexCoord);
+	ConvertTexCoordForSampling(*this, Texture, TexCoord, BaseAttributes.SamplerSourceMode);
 
 	if (IsAnyPoison(TexCoord))
 	{
