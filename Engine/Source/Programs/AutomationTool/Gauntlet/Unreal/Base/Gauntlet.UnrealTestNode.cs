@@ -421,7 +421,10 @@ namespace Gauntlet
 		/// </summary>
 		private TestResult UnrealTestResult;
 
-		protected TConfigClass CachedConfig = null;
+		/// <summary>
+		/// Cached configuration.
+		/// </summary>
+		public TConfigClass CachedConfig { get; protected set; }
 
 		protected DateTime TimeOfFirstMissingProcess;
 
