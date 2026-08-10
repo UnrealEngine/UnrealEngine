@@ -43,7 +43,7 @@ namespace uba
 		virtual void SetSendHandoff(void* connection, u32 maxQueuedBytes) override;
 		virtual void WaitSendQueueBelow(void* connection, u64 bytes) override;
 		virtual void SetSendHandoffTotalLimit(u64 bytes) override;
-		virtual u64 GetSendQueueBytes(void* connection) override;
+		virtual u64 GetSendQueueBytes(void* connection, u64& outPeakBytes) override;
 		virtual void SetDisconnectCallback(void* connection, void* context, DisconnectCallback* callback) override;
 		virtual void SetAllowLessThanBodySize(void* connection, bool allow) override;
 		virtual void SetAutoDelete(void* connection) override;

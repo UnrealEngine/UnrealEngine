@@ -723,6 +723,8 @@ namespace uba
 			add(TC("Requires crypto"), onOff(requiresCrypto), TC("Clients must present a registered crypto key to connect"));
 			add(TC("Max workers"), v.Clear().AppendValue(maxWorkerCount).data, TC("Worker threads serving client messages"));
 			add(TC("Threaded send"), !nsci.useThreadedSend ? TC("disabled") : (nsci.threadedSendHandoffMaxBytes ? v.Clear().Appendf(TC("enabled (handoff %s)"), BytesToText(nsci.threadedSendHandoffMaxBytes).str).data : TC("enabled")), TC("Network sends on a thread per connection. With handoff, send data is copied and workers freed at enqueue; the byte value caps queued data per connection"));
+			if (nsci.useThreadedSend && nsci.threadedSendHandoffMaxBytes)
+				add(TC("Threaded send total"), nsci.threadedSendHandoffMaxTotalBytes ? v.Clear().Append(BytesToText(nsci.threadedSendHandoffMaxTotalBytes).str).data : TC("unlimited"), TC("Cap on the sum of all connections' handoff queues. Senders block when the total is exceeded, bounding worst-case memory"));
 			add(TC("Report interval"), v.Clear().Appendf(TC("%us"), reportIntervalSeconds).data, TC("How often status is written to the log"));
 			add(TC("Trace"), onOff(writeTrace), TC("Write a trace file when the service exits"));
 
@@ -802,7 +804,7 @@ namespace uba
 				if (strcmp(path, "/api/stats") == 0)
 				{
 					response.SetContentType("application/json");
-					cacheServer.WriteStatusJson(response.body, strstr(query, "rpc") != nullptr); // rpc breakdown collected only while its table shows
+					cacheServer.WriteStatusJson(response.body, strstr(query, "stalls") != nullptr); // stall sampling active only while its table shows
 					return;
 				}
 				if (strcmp(path, "/api/clients") == 0)

@@ -12,6 +12,8 @@
 #include "UbaUnorderedMap.h"
 #include "UbaWorkManager.h"
 
+#define UBA_STALL_DIAGNOSTICS 1 // samples what busy workers are doing when messages stall waiting for a worker; whole feature compiles out at 0
+
 namespace uba
 {
 	class Config;
@@ -112,6 +114,7 @@ namespace uba
 			u32 peakConnectionCount = 0;
 			TString disconnectReason; // root cause if server dropped the client (empty = client closed normally)
 			u64 sendQueueBytes = 0; // bytes queued in the client's threaded-send handoff queues (only filled with includeTcpInfo)
+			u64 sendQueuePeakBytes = 0; // worst single-connection handoff queue peak over the client's lifetime (live connections only with includeTcpInfo)
 			TcpSocketInfo tcpInfo; // aggregated over the client's connections (stall times/retrans summed, rtt/windows worst-case)
 		};
 
@@ -127,7 +130,14 @@ namespace uba
 		void DisconnectClient(u32 clientId, const tchar* reason = TC("Disconnected by server"));
 		void SetClientDisconnectReason(u32 clientId, const tchar* reason); // literals only; first set wins
 		u64 GetMessageCount() { return m_messageCount; }
-		void TraverseMessageTypeCounts(const Function<void(const StringView& name, u64 count)>& func); // visits nonzero per-message-type counts with their names
+		
+		#if UBA_STALL_DIAGNOSTICS
+		static const tchar* SetCurrentThreadWork(const tchar* desc); // tags the calling server worker for stall sampling (static literals only); returns previous tag - restore it when done. No-op on non-worker threads
+		void EnableStallDiagnostics(u64 durationMs); // sample what busy workers are doing when messages stall waiting for a worker; keep calling to extend the window
+		void TraverseStallWork(const Function<void(const tchar* desc, u64 count)>& func); // visits accumulated stall samples per work description
+		u64 GetStallSampleCount() { return m_stallSampleCount; }
+		#endif
+		
 		u64 GetWorkerStallCount() { return m_workerStallCount; }
 		u32 GetWorkerStallDepth() { return m_workerStallDepth; }
 		u32 GetWorkerStallDepthPeak() { return m_workerStallDepthPeak; }
@@ -158,6 +168,10 @@ namespace uba
 		void PushWorkerNoLock(Worker* worker);
 		void PopWorkersNoLock(u32 count);
 		void FlushWorkers();
+		
+		#if UBA_STALL_DIAGNOSTICS
+		void SampleStallWork();
+		#endif
 
 		bool HandleSystemMessage(const ConnectionInfo& connectionInfo, u8 messageType, BinaryReader& reader, BinaryWriter& writer);
 		bool AddConnection(NetworkBackend& backend, void* backendConnection, const sockaddr& remoteSocketAddr, bool requiresCrypto, CryptoKey cryptoKey);
@@ -180,7 +194,6 @@ namespace uba
 		static constexpr u32 MaxServiceCount = 4; // serviceId is 2 bits on the wire
 		static constexpr u32 MaxMessageTypeCount = 64; // messageType is 6 bits on the wire
 		WorkerRec m_workerFunctions[MaxServiceCount];
-		Atomic<u64> m_messageTypeCounts[MaxServiceCount][MaxMessageTypeCount]; // per-type message counts for the status page
 		OnConnectionFunction m_onConnectionFunction;
 		
 		struct OnDisconnectEntry { u8 id; OnDisconnectFunction function; };
@@ -243,6 +256,13 @@ namespace uba
 		Atomic<u64> m_workerStallCount = 0; // times PopWorker had to wait for a free worker
 		Atomic<u32> m_workerStallDepth = 0; // messages currently waiting for a free worker; stays high if workers are hung
 		Atomic<u32> m_workerStallDepthPeak = 0;
+#if UBA_STALL_DIAGNOSTICS
+		Atomic<u64> m_stallDiagnosticsDeadline = 0; // stall sampling active until this time; 0 = off (single relaxed load on the stall path)
+		Atomic<u64> m_lastStallSampleTime = 0;
+		Atomic<u64> m_stallSampleCount = 0;
+		Futex m_stallWorkLock;
+		UnorderedMap<const tchar*, u64> m_stallWork; // static literal -> times seen on a busy worker at a stall sample
+#endif
 		Atomic<u64> m_messageErrorCount = 0; // failed/refused message handling incl crypto failures
 		Atomic<u64> m_timeoutCount = 0; // connections dropped by recv/keepalive timeout
 		Atomic<u64> m_cryptoMismatchCount = 0; // connections refused at handshake due to wrong/unregistered crypto key

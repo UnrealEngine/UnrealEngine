@@ -74,7 +74,7 @@ namespace uba
 		// total is exceeded. 0 = unlimited
 		virtual void SetSendHandoffTotalLimit(u64 bytes) {}
 
-		virtual u64 GetSendQueueBytes(void* connection) { return 0; } // bytes currently queued in the connection's threaded-send handoff queue
+		virtual u64 GetSendQueueBytes(void* connection, u64& outPeakBytes) { outPeakBytes = 0; return 0; } // returns bytes currently queued in the connection's threaded-send handoff queue; outPeakBytes = highest queued since connect
 
 		// Disconnect callback. This is called as soon as connection is interrupted from send, recv or shutdown.
 		using DisconnectCallback = void(void* context, const Guid& connectionUid, void* connection);

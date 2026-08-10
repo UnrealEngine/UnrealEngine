@@ -119,6 +119,7 @@ namespace uba
 		Socket sendWakeupSocket = InvalidSocket;
 		u32 handoffMaxQueuedBytes = 0; // 0 = handoff disabled, callers block until their block is sent
 		Atomic<u64> handoffQueuedBytes;
+		u64 handoffQueuedBytesPeak = 0; // updated under blockQueueLock at enqueue, read lock-free by stats
 		EventSlim handoffDrainEvent;
 		~ThreadedSendContext() { if (sendWakeupSocket != InvalidSocket) SocketClose(sendWakeupSocket); }
 	};
@@ -442,9 +443,10 @@ namespace uba
 		m_maxTotalHandoffBytes = bytes;
 	}
 
-	u64 NetworkBackendTcp::GetSendQueueBytes(void* connection)
+	u64 NetworkBackendTcp::GetSendQueueBytes(void* connection, u64& outPeakBytes)
 	{
 		auto context = ((Connection*)connection)->threadedSendContext;
+		outPeakBytes = context ? context->handoffQueuedBytesPeak : 0;
 		return context ? context->handoffQueuedBytes.load() : 0;
 	}
 
@@ -1331,7 +1333,9 @@ namespace uba
 							m_totalHandoffDrainEvent.IsSet();
 						continue;
 					}
-					context->handoffQueuedBytes += bufferLen;
+					u64 newQueued = (context->handoffQueuedBytes += bufferLen);
+					if (newQueued > context->handoffQueuedBytesPeak)
+						context->handoffQueuedBytesPeak = newQueued;
 					m_totalHandoffBytes += bufferLen;
 					if (context->lastBlock)
 						context->lastBlock->next = block;

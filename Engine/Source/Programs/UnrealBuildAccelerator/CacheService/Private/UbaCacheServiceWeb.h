@@ -87,7 +87,7 @@ input[type=checkbox] { accent-color: var(--sent); }
   <div class="tile"><div class="label">Uptime</div><div class="value" id="uptime">&mdash;</div><div class="sub" id="lastmnt"></div></div>
   <div class="tile" title="Bytes sent over the network since boot"><div class="label">Total sent</div><div class="value" id="sent">&mdash;</div><div class="sub" id="sentrate"></div></div>
   <div class="tile" title="Bytes received over the network since boot"><div class="label">Total received</div><div class="value" id="recv">&mdash;</div><div class="sub" id="recvrate"></div></div>
-  <div class="tile" title="Messages handled since boot, across all clients. Stalls = messages that had to wait for a free worker - the server is cpu/network/io bound when this grows"><div class="label">RPC</div><div class="value" id="rpc">&mdash;</div><div class="sub" id="rpcrate"></div><div class="sub" id="rpcstalls"></div></div>
+  <div class="tile" title="Messages handled since boot, across all clients. Stalls = messages that had to wait for a free worker - the server is cpu/network/io bound when this grows"><div class="label">RPC</div><div class="value" id="rpc">&mdash;</div><div class="sub" id="rpcrate"></div><div class="sub" id="rpcwaiting"></div><div class="sub" id="rpcstalls"></div></div>
   <div class="tile" title="Failures since boot: failed message handling (msg), connection timeouts, corrupt store rejects, failed cas fetches, network version mismatches and crypto handshake mismatches"><div class="label">Errors</div><div class="value" id="errors">&mdash;</div><div class="sub" id="errordetail"></div></div>
   <div class="tile" title="Process memory usage (working set)"><div class="label">Memory</div><div class="value" id="memory">&mdash;</div><div class="sub"></div></div>
   <div class="tile" id="mmaptile" style="display:none" title="Process memory mappings (vmas) vs the kernel limit (vm.max_map_count). Every mapped cas file consumes one. mmap fails with ENOMEM at the limit regardless of free ram - stores/fetches pause and retry while exhausted. Raise the sysctl if this trends toward the limit"><div class="label">Memory maps</div><div class="value" id="mmaps">&mdash;</div><div class="sub" id="mmapsub"></div></div>
@@ -116,7 +116,7 @@ R"UBAHTML(<h2 data-sec="thru">Throughput</h2>
   <thead><tr>
     <th class="chk"><input type="checkbox" id="clientsall"></th>
     <th class="num sort" data-key="id" title="Client id, unique per connect">Id</th><th class="sort" data-key="hint" title="Name/description the client sent when connecting">Hint</th><th class="num sort" data-key="version" title="Cache network protocol version of the client">Ver</th><th class="sort" data-key="readonly" title="readonly clients can fetch but not store">Mode</th><th class="num sort" data-key="connectedMs" title="How long the client has been connected (or was connected, for disconnected clients)">Session</th><th class="num sort" data-key="disconnectedMs" title="How long ago the client disconnected">Disconnected</th><th class="num sort" data-key="tcpConnections" title="Tcp connections the client holds right now (peak count for disconnected clients)">Connections</th>
-    <th class="num sort" data-key="fetchCount" title="Cache entry lookups made by the client">Fetches</th><th class="num sort" data-key="hitCount" title="Fetches that found a matching cache entry">Hits</th><th class="num sort" data-key="hitRate" title="Hits / fetches">Hit %</th><th class="num sort" data-key="storeCount" title="Cache entries stored by the client">Stores</th><th class="num sort" data-key="sentBytes" title="Bytes sent to the client">Sent</th><th class="num sort" data-key="sendQueueBytes" title="Bytes queued in the server's threaded-send handoff buffers waiting for this client to drain them. Grows when the client can't keep up with what the server sends. Always 0 unless threaded send with handoff is enabled">Send queue</th><th class="num sort" data-key="recvBytes" title="Bytes received from the client">Received</th><th class="num sort" data-key="bytesPerStore" title="Received bytes divided by stores - clients with a high value upload huge cache entries and are the main storage/eviction pressure">Bytes/store</th>
+    <th class="num sort" data-key="fetchCount" title="Cache entry lookups made by the client">Fetches</th><th class="num sort" data-key="hitCount" title="Fetches that found a matching cache entry">Hits</th><th class="num sort" data-key="hitRate" title="Hits / fetches">Hit %</th><th class="num sort" data-key="storeCount" title="Cache entries stored by the client">Stores</th><th class="num sort" data-key="sentBytes" title="Bytes sent to the client">Sent</th><th class="num sort" data-key="sendQueuePeakBytes" title="Highest amount of bytes ever queued in the server's threaded-send handoff buffers for a single connection of this client. High values mean the client at some point could not keep up with what the server sent. Always 0 unless threaded send with handoff is enabled">Peak queue</th><th class="num sort" data-key="recvBytes" title="Bytes received from the client">Received</th><th class="num sort" data-key="bytesPerStore" title="Received bytes divided by stores - clients with a high value upload huge cache entries and are the main storage/eviction pressure">Bytes/store</th>
     <th class="num sort" data-key="rttUs" title="Smoothed round trip time to the client (worst connection)">RTT</th><th class="num sort" data-key="mss" title="Tcp max segment size. ~1448 on a normal path, ~8949 when jumbo frames are active end-to-end">MSS</th><th class="num sort" data-key="wndLimPct" title="Share of send time stalled on the client's receive window (tcpi_rwnd_limited / busy). High values mean throughput is window-limited, not bandwidth-limited">Wnd stall</th><th class="num sort" data-key="bufLimPct" title="Share of send time stalled on the local send buffer (tcpi_sndbuf_limited / busy). High values mean send buffer too small. On windows servers this also includes time the application had nothing to send, so ~100% on an idle client is normal there">Buf stall</th><th class="sort" data-key="timestamps" title="Tcp timestamps (PAWS). Required for safe high throughput; without them the 32-bit sequence space limits transfer rate">TS</th><th class="num sort" data-key="retrans" title="Retransmitted segments, summed over the client's connections">Retrans</th>
     <th class="sort" data-key="message" title="Why the server dropped the client. Empty when the client disconnected normally">Message</th><th></th>
   </tr></thead>
@@ -152,9 +152,10 @@ R"UBAHTML(<h2 data-sec="thru">Throughput</h2>
 </table>
 <div id="bucketsempty">No buckets</div>
 
-<h2 data-sec="rpc">RPC breakdown</h2>
-<table id="rpctable">
-  <thead><tr><th title="Message type as handled by the server">Message</th><th class="num" title="Messages handled since boot">Count</th><th class="num" title="Rate since previous poll">Per second</th></tr></thead>
+<h2 data-sec="stalls">Stall breakdown</h2>
+<div id="stallinfo" class="legend"></div>
+<table id="stalltable">
+  <thead><tr><th title="What a busy worker was doing when a message had to wait for a free worker. Message type names come from the handler that held the worker; WaitBucketMaintenance = handler parked behind bucket maintenance; AdditionalWork = internal work (maintenance passes etc)">Work</th><th class="num" title="Times seen on a busy worker across all stall samples (at most 10 samples/s, only while this table is visible)">Seen</th></tr></thead>
   <tbody></tbody>
 </table>
 
@@ -174,7 +175,7 @@ R"UBAHTML(<h2 data-sec="thru">Throughput</h2>
 )UBAHTML" // MSVC C2026: single string literal max ~16kb; adjacent literals concatenate
 R"UBAHTML('use strict';
 const $ = id => document.getElementById(id);
-const secHidden = new Set(JSON.parse(localStorage.getItem('ubaSecHidden') || '["rpc","maint","buckets"]'));
+const secHidden = new Set(JSON.parse(localStorage.getItem('ubaSecHidden') || '["stalls","maint","buckets"]'));
 const secVisible = k => !secHidden.has(k);
 
 function fmtBytes(b) {
@@ -306,16 +307,15 @@ function render(s) {
     while (history.length && history[0].t < nowT - WINDOW_MS) history.shift(); // prune by time, not count
     if (history.length > MAX_SAMPLES) history.shift();
   }
-  if (s.rpcTypes) {
-    const dtRpc = prev && prev.rpcTypes ? (s.serverTimeMs - prev.serverTimeMs) / 1000 : 0;
-    const prevCounts = {};
-    if (prev && prev.rpcTypes) for (const t of prev.rpcTypes) prevCounts[t.n] = t.c;
-    const tbody = $('rpctable').querySelector('tbody');
+  if (s.stallWork) {
+    $('stallinfo').textContent = s.stallSamples
+      ? fmtCount(s.stallSamples) + ' samples of busy workers taken while messages waited'
+      : 'No stalls sampled yet. Sampling runs while this table is visible; leave it open until stalls appear on the RPC tile';
+    const tbody = $('stalltable').querySelector('tbody');
     tbody.innerHTML = '';
-    for (const t of s.rpcTypes.slice().sort((a, b) => b.c - a.c)) {
+    for (const t of s.stallWork.slice().sort((a, b) => b.c - a.c)) {
       const tr = document.createElement('tr');
-      const rate = dtRpc > 0 && prevCounts[t.n] !== undefined ? Math.max(0, (t.c - prevCounts[t.n]) / dtRpc) : 0;
-      appendCells(tr, [['', t.n], ['num', fmtCount(t.c)], ['num', fmtCount(Math.round(rate))]]);
+      appendCells(tr, [['', t.n], ['num', fmtCount(t.c)]]);
       tbody.appendChild(tr);
     }
   }
@@ -325,8 +325,10 @@ function render(s) {
   $('rpc').textContent = fmtCount(s.rpcCount || 0);
   $('rpcrate').textContent = Math.round(rpcRate) + ' rpc/s';
   const depth = s.workerStallDepth || 0;
-  $('rpcstalls').textContent = depth + ' waiting (peak ' + (s.workerStallDepthPeak || 0) + '), ' + Math.round(stallRate) + ' stalls/s';
-  $('rpcstalls').style.color = (depth || stallRate) ? 'var(--critical)' : (s.workerStalls ? 'var(--warning)' : '');
+  $('rpcwaiting').textContent = depth + ' waiting (peak ' + (s.workerStallDepthPeak || 0) + ')';
+  $('rpcwaiting').style.color = depth ? 'var(--critical)' : '';
+  $('rpcstalls').textContent = Math.round(stallRate) + ' stalls/s';
+  $('rpcstalls').style.color = stallRate ? 'var(--warning)' : '';
   $('cpu').textContent = cpuPct >= 0 ? Math.round(cpuPct) + '%' : '—';
   $('cpu').style.color = cpuPct > 90 ? 'var(--critical)' : (cpuPct > 75 ? 'var(--warning)' : '');
   if (s.cpuCount) $('cpucores').textContent = s.cpuCount + ' cores';
@@ -445,7 +447,7 @@ function renderClients(clients) {
       fmtCount(c.fetchCount), fmtCount(c.hitCount),
       c.fetchCount ? Math.round(100 * c.hitCount / c.fetchCount) + '%' : '—',
       fmtCount(c.storeCount), fmtBytes(c.sentBytes),
-      c.active ? fmtBytes(c.sendQueueBytes || 0) : '—',
+      fmtBytes(c.sendQueuePeakBytes || 0),
       fmtBytes(c.recvBytes),
       c.bytesPerStore < 0 ? '—' : fmtBytes(c.bytesPerStore),
       c.rttUs === undefined ? '—' : (c.rttUs / 1000).toFixed(1) + ' ms',
@@ -784,7 +786,7 @@ function showError(message) {
 
 async function poll() {
   try {
-    const response = await fetch('/api/stats' + (secVisible('rpc') ? '?rpc' : '')); // rpc breakdown only collected server-side when its table shows
+    const response = await fetch('/api/stats' + (secVisible('stalls') ? '?stalls' : '')); // stall sampling only enabled server-side while its table shows
     const stats = await response.json();
     if (!stats.available)
       return showError(stats.error || 'Cache server unavailable');
@@ -927,9 +929,9 @@ const tileObserver = new MutationObserver(muts => {
 tileObserver.observe($('tiles'), { subtree: true, childList: true, characterData: true, characterDataOldValue: true });
 
 // Sections collapse by clicking their heading (controls in the heading excluded). Hidden set persists
-// per browser; pollers skip fetching for hidden sections. RPC breakdown, maintenance history and buckets
-// start hidden. RPC server-side collection only happens when the table shows (poll() adds ?rpc)
-const secRefresh = { rpc: () => poll(), clients: () => pollClients(), buckets: () => pollBuckets(), maint: () => pollMaintenance(), errors: () => pollErrors(), thru: () => drawChart(), hit: () => drawHitChart() };
+// per browser; pollers skip fetching for hidden sections. Stall breakdown, maintenance history and buckets
+// start hidden. Stall sampling only runs server-side while its table shows (poll() adds ?stalls)
+const secRefresh = { stalls: () => poll(), clients: () => pollClients(), buckets: () => pollBuckets(), maint: () => pollMaintenance(), errors: () => pollErrors(), thru: () => drawChart(), hit: () => drawHitChart() };
 function applySec(h2) {
   const hide = !secVisible(h2.dataset.sec);
   h2.querySelector('.tgl').textContent = hide ? '\u25B8' : '\u25BE'; // right/down triangle

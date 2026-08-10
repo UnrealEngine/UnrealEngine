@@ -76,7 +76,7 @@ namespace uba
 		void SetWebRequestHandler(const HttpServer::RequestHandler& handler);
 		void SetVersionInfo(const tchar* version); // shown on the web page
 
-		void WriteStatusJson(Vector<char>& out, bool includeRpcTypes = true); // includeRpcTypes false skips the per-message-type traversal (web page requests it only while its table shows)
+		void WriteStatusJson(Vector<char>& out, bool includeStallDiagnostics = false); // true also enables+reports stall sampling (web page requests it only while its table shows)
 		void WriteClientsJson(Vector<char>& out, u32 maxHistory);
 		void WriteBucketsJson(Vector<char>& out);
 		void WriteMaintenanceJson(Vector<char>& out, u32 maxCount);
@@ -115,6 +115,7 @@ namespace uba
 		Bucket& GetBucket(BinaryReader& reader, const tchar* reason);
 		Bucket& GetBucket(u64 id, const tchar* reason, bool addCommon = true);
 		void RegisterBucketUse(Bucket& bucket, u32 clientId, u32 haveSize);
+		u32 GetMaintenanceWorkerCount();
 		u32 GetBucketWorkerCount();
 
 		bool HandleMessage(const ConnectionInfo& connectionInfo, u8 messageType, BinaryReader& reader, BinaryWriter& writer);

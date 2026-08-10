@@ -44,6 +44,7 @@ namespace uba
 		Atomic<u32> peakConnectionCount = 0;
 		Atomic<u64> sendBytes = 0;
 		Atomic<u64> recvBytes = 0;
+		Atomic<u64> sendQueuePeakBytes = 0; // worst single-connection handoff queue peak, folded in as connections disconnect
 		Atomic<const tchar*> disconnectReason = nullptr; // owned copy (freed in dtor); first reason wins
 		void SetDisconnectReason(const tchar* reason)
 		{
@@ -131,6 +132,9 @@ namespace uba
 
 		Atomic<bool> m_loop = false;
 		Atomic<bool> m_inUse = false;
+#if UBA_STALL_DIAGNOSTICS
+		Atomic<const tchar*> m_currentWork = nullptr; // static literal describing what the worker is doing right now; sampled by stall diagnostics
+#endif
 		Thread m_thread;
 
 		Worker(const Worker&) = delete;
@@ -634,6 +638,13 @@ namespace uba
 				return;
 			m_disconnected = true;
 			lock.Leave();
+			if (m_client)
+			{
+				u64 peak;
+				m_backend.GetSendQueueBytes(m_backendConnection, peak);
+				u64 prev = m_client->sendQueuePeakBytes;
+				while (peak > prev && !m_client->sendQueuePeakBytes.compare_exchange_weak(prev, peak)) {}
+			}
 			m_backend.Shutdown(m_backendConnection);
 			if (m_client && m_client->connectionCount.fetch_sub(1) == 1)
 			{
@@ -746,8 +757,10 @@ namespace uba
 		TrackWorkScope tws(server, rec.toString(messageType), ColorWork);
 
 		++server.m_messageCount;
-		if (serviceId < MaxServiceCount && messageType < MaxMessageTypeCount)
-			++server.m_messageTypeCounts[serviceId][messageType];
+#if UBA_STALL_DIAGNOSTICS
+		m_currentWork = rec.toString(messageType).data; // static literal; read by stall sampling
+		auto currentWorkGuard = MakeGuard([this]() { m_currentWork = nullptr; });
+#endif
 
 		CryptoKey cryptoKey = connection.m_cryptoKey;
 		if (cryptoKey)
@@ -876,7 +889,13 @@ namespace uba
 				TrackWorkScope tws;
 				#endif
 
+#if UBA_STALL_DIAGNOSTICS
+				m_currentWork = TC("AdditionalWork"); // work->desc lifetime ends with the work, so a generic static label
 				work->func({tws});
+				m_currentWork = nullptr;
+#else
+				work->func({tws});
+#endif
 
 				additionalWorkQueue.Finish(work, ticket);
 			}
@@ -1178,20 +1197,45 @@ namespace uba
 		m_onConnectionFunction = {};
 	}
 
-	void NetworkServer::TraverseMessageTypeCounts(const Function<void(const StringView&, u64)>& func)
+#if UBA_STALL_DIAGNOSTICS
+	const tchar* NetworkServer::SetCurrentThreadWork(const tchar* desc)
 	{
-		for (u32 s = 0; s != MaxServiceCount; ++s)
-		{
-			auto toString = m_workerFunctions[s].toString;
-			for (u32 t = 0; t != MaxMessageTypeCount; ++t)
-			{
-				u64 count = m_messageTypeCounts[s][t].load(std::memory_order_relaxed);
-				if (!count)
-					continue;
-				func(toString ? toString(u8(t)) : TCV("Unknown"), count);
-			}
-		}
+		if (!t_worker)
+			return nullptr;
+		return t_worker->m_currentWork.exchange(desc);
 	}
+
+	void NetworkServer::EnableStallDiagnostics(u64 durationMs)
+	{
+		m_stallDiagnosticsDeadline = GetTime() + MsToTime(durationMs);
+	}
+
+	void NetworkServer::SampleStallWork()
+	{
+		u64 now = GetTime();
+		u64 last = m_lastStallSampleTime;
+		if (now - last < MsToTime(100) || !m_lastStallSampleTime.compare_exchange_strong(last, now))
+			return; // at most ~10 samples/s no matter how many messages are waiting; one waiter wins the sample
+		const tchar* works[1024];
+		u32 workCount = 0;
+		SCOPED_FUTEX(m_availableWorkersLock, lock);
+		for (Worker* w = m_firstActiveWorker; w && workCount < sizeof_array(works); w = w->m_nextWorker)
+			if (const tchar* cur = w->m_currentWork)
+				works[workCount++] = cur;
+		lock.Leave();
+		++m_stallSampleCount;
+		SCOPED_FUTEX(m_stallWorkLock, lock2);
+		for (u32 i = 0; i != workCount; ++i)
+			++m_stallWork[works[i]];
+	}
+
+	void NetworkServer::TraverseStallWork(const Function<void(const tchar*, u64)>& func)
+	{
+		SCOPED_FUTEX(m_stallWorkLock, lock);
+		for (auto& kv : m_stallWork)
+			func(kv.first, kv.second);
+	}
+#endif // UBA_STALL_DIAGNOSTICS
 
 	void NetworkServer::RegisterOnClientDisconnected(u8 id, const OnDisconnectFunction& func)
 	{
@@ -1314,6 +1358,7 @@ namespace uba
 		out.recv += c.recvBytes;
 		out.connectionCount += c.connectionCount;
 		out.peakConnectionCount += c.peakConnectionCount;
+		out.sendQueuePeakBytes = Max(out.sendQueuePeakBytes, c.sendQueuePeakBytes.load());
 		if (const tchar* reason = c.disconnectReason.load())
 			out.disconnectReason = reason; // copied under m_clientsLock; the client owns the allocation and can be destroyed after the lock is released
 		if (!includeTcpInfo)
@@ -1326,7 +1371,9 @@ namespace uba
 		{
 			if (con.m_client != &c || con.m_disconnectCalled)
 				continue;
-			out.sendQueueBytes += con.m_backend.GetSendQueueBytes(con.m_backendConnection);
+			u64 peak;
+			out.sendQueueBytes += con.m_backend.GetSendQueueBytes(con.m_backendConnection, peak);
+			out.sendQueuePeakBytes = Max(out.sendQueuePeakBytes, peak);
 			TcpSocketInfo info;
 			if (!con.m_backend.GetTcpSocketInfo(con.m_backendConnection, info))
 				continue;
@@ -1559,6 +1606,11 @@ namespace uba
 			++m_workerStallCount; // all workers busy; message has to wait - server is cpu/network/io bound
 			u32 depth = ++m_workerStallDepth;
 			m_workerStallDepthPeak = Max(m_workerStallDepthPeak.load(), depth);
+
+#if UBA_STALL_DIAGNOSTICS
+			if (m_stallDiagnosticsDeadline.load(std::memory_order_relaxed) > GetTime())
+				SampleStallWork();
+#endif
 
 			// TODO: We should log something here
 			//if (!req.ev.IsSet(20*1000))

@@ -243,6 +243,7 @@ namespace uba
 		u64 fetchEntryHitCount = 0;
 		u64 sendBytes = 0;
 		u64 recvBytes = 0;
+		u64 sendQueuePeakBytes = 0;
 		u32 peakConnections = 0;
 		TString hint;
 		TString reason; // why the server dropped the client (empty = client closed normally)
@@ -472,7 +473,7 @@ namespace uba
 	void CacheServer::RebuildBucketCasRefs(Bucket& bucket)
 	{
 		Atomic<u64> droppedEntryCount;
-		m_server.ParallelFor<100>(m_server.GetWorkerCount(), bucket.m_cacheEntryLookup, [&, keptOffsets = Vector<u32>(), takenOutputs = Vector<u32>()](const WorkContext&, auto& li) mutable
+		m_server.ParallelFor<100>(GetMaintenanceWorkerCount(), bucket.m_cacheEntryLookup, [&, keptOffsets = Vector<u32>(), takenOutputs = Vector<u32>()](const WorkContext&, auto& li) mutable
 		{
 			auto getNormalizedKey = [&](u32 casKeyOffset)
 				{
@@ -1082,8 +1083,7 @@ namespace uba
 
 		m_lastMaintenance = startTime;
 
-		u32 workerCount = m_server.GetWorkerCount();
-		u32 workerCountToUse = workerCount > 0 ? workerCount - 1 : 0;
+		u32 workerCountToUse = GetMaintenanceWorkerCount();
 
 		Atomic<u64> deleteEntryCount = 0;
 		Atomic<u64> expiredEntryCount = 0;
@@ -2005,9 +2005,7 @@ namespace uba
 				return a->index < b->index;
 			});
 
-		u32 workerCount = m_server.GetWorkerCount();
-		u32 workerCountToUse = workerCount > 0 ? workerCount - 1 : 0;
-		u32 workerCountToUseForBuckets = Min(workerCountToUse, u32(m_buckets.size()));
+		u32 workerCountToUseForBuckets = Min(GetMaintenanceWorkerCount(), u32(m_buckets.size()));
 
 		m_server.ParallelFor(workerCountToUseForBuckets, sortedBuckets, [&](const WorkContext&, auto& it)
 			{
@@ -2295,8 +2293,7 @@ namespace uba
 		u64 oldest = 0;
 		u64 oldestUsedTime = 0;
 
-		u32 workerCount = m_server.GetWorkerCount();
-		u32 workerCountToUse = workerCount > 0 ? workerCount - 1 : 0;
+		u32 workerCountToUse = GetMaintenanceWorkerCount();
 		u32 workerCountToUseForBuckets = Min(workerCountToUse, u32(m_buckets.size()));
 
 		Atomic<u64> totalEntryCount = 0;
@@ -2953,6 +2950,7 @@ namespace uba
 			history.fetchEntryHitCount = c.fetchEntryHitCount;
 			history.sendBytes = clientStats.send;
 			history.recvBytes = clientStats.recv;
+			history.sendQueuePeakBytes = clientStats.sendQueuePeakBytes;
 			history.peakConnections = clientStats.peakConnectionCount;
 			history.hint = c.hint;
 			history.reason = clientStats.disconnectReason;
@@ -3020,18 +3018,26 @@ namespace uba
 		// EVERY message, not just the registering one - the tables are being rewritten and swapped while it runs.
 		// Note this parks the message handler with no response; a stall past the client message timeout (10 min)
 		// makes the client time out and drop its cache connection for good, so log stalls to make that visible
+		#if UBA_STALL_DIAGNOSTICS
 		u64 stallStart = GetTime();
+		const tchar* prevWork = NetworkServer::SetCurrentThreadWork(TC("WaitBucketMaintenance"));
 		SCOPED_READ_LOCK(bucket.activeUseLock, lock2);
+		NetworkServer::SetCurrentThreadWork(prevWork);
 		u64 stallTime = GetTime() - stallStart;
 		if (TimeToMs(stallTime) > 1000)
 			m_logger.Info(TC("Client %u message stalled %s behind maintenance on bucket %u"), clientId, TimeToText(stallTime).str, bucket.index);
+		#endif
+	}
+
+	u32 CacheServer::GetMaintenanceWorkerCount()
+	{
+		u32 workerCount = Min(m_server.GetWorkerCount(), GetLogicalProcessorCount()); // maintenance is cpu bound; the server worker count is sized for rpc and can be far larger than the core count
+		return workerCount > 0 ? workerCount - 1 : 0;
 	}
 
 	u32 CacheServer::GetBucketWorkerCount()
 	{
-		u32 workerCount = m_server.GetWorkerCount();
-		u32 workerCountToUse = workerCount > 0 ? workerCount - 1 : 0;
-		return Min(workerCountToUse, u32(m_buckets.size()));
+		return Min(GetMaintenanceWorkerCount(), u32(m_buckets.size()));
 	}
 
 	bool IsReadOnly(const ConnectionInfo& connectionInfo)
@@ -3297,7 +3303,7 @@ namespace uba
 		m_lastCasValidationBad = 0;
 	}
 
-	void CacheServer::WriteStatusJson(Vector<char>& out, bool includeRpcTypes)
+	void CacheServer::WriteStatusJson(Vector<char>& out, bool includeStallDiagnostics)
 	{
 		bool isRunningMaintenance = m_isRunningMaintenance;
 		u64 now = GetTime();
@@ -3336,23 +3342,25 @@ namespace uba
 		}
 		AppendJson(out, ",\"tcpConnectionCount\":%u,\"tcpPeakConnectionCount\":%u,\"clientCount\":%u,\"rpcCount\":%llu,\"workerStalls\":%llu,\"workerStallDepth\":%u,\"workerStallDepthPeak\":%u", m_server.GetConnectionCount(), m_server.GetPeakConnectionCount(), m_server.GetActiveClientCount(), (unsigned long long)m_server.GetMessageCount(), (unsigned long long)m_server.GetWorkerStallCount(), m_server.GetWorkerStallDepth(), m_server.GetWorkerStallDepthPeak());
 
-		if (includeRpcTypes)
+		if (includeStallDiagnostics)
 		{
-			AppendJson(out, ",\"rpcTypes\":[");
-			bool firstRpcType = true;
-			m_server.TraverseMessageTypeCounts([&](const StringView& name, u64 count)
+			#if UBA_STALL_DIAGNOSTICS
+			m_server.EnableStallDiagnostics(10 * 1000); // each poll extends the window, so sampling stops shortly after the page stops asking
+			AppendJson(out, ",\"stallSamples\":%llu,\"stallWork\":[", (unsigned long long)m_server.GetStallSampleCount());
+			bool firstStallWork = true;
+			m_server.TraverseStallWork([&](const tchar* name, u64 count)
 				{
 					char nameUtf8[128];
-					StringBuffer<128> nameBuf;
-					nameBuf.Append(name);
+					StringBuffer<128> nameBuf(name);
 					if (!nameBuf.Parse(nameUtf8, sizeof(nameUtf8)))
 						nameUtf8[0] = 0;
-					AppendJson(out, "%s{\"n\":\"", firstRpcType ? "" : ",");
+					AppendJson(out, "%s{\"n\":\"", firstStallWork ? "" : ",");
 					AppendJsonEscaped(out, nameUtf8);
 					AppendJson(out, "\",\"c\":%llu}", (unsigned long long)count);
-					firstRpcType = false;
+					firstStallWork = false;
 				});
 			AppendJson(out, "]");
+			#endif
 		}
 
 		if (u64 validationTime = m_lastCasValidationTime)
@@ -3460,7 +3468,7 @@ namespace uba
 					ti.rttUs, ti.mss, (unsigned long long)ti.cwndBytes, (unsigned long long)ti.sndWndBytes, (unsigned long long)ti.busyTimeUs, (unsigned long long)ti.rwndLimitedUs, (unsigned long long)ti.sndbufLimitedUs, (unsigned long long)ti.totalRetrans, ti.timestampsEnabled ? "true" : "false");
 			}
 
-			AppendJson(out, ",\"sendQueueBytes\":%llu", (unsigned long long)clientStats.sendQueueBytes);
+			AppendJson(out, ",\"sendQueuePeakBytes\":%llu", (unsigned long long)clientStats.sendQueuePeakBytes);
 			AppendJson(out, ",\"sentBytes\":%llu,\"recvBytes\":%llu,\"tcpConnections\":%u,\"message\":\"%s\",\"hint\":\"", (unsigned long long)clientStats.send, (unsigned long long)clientStats.recv, clientStats.connectionCount, reasonUtf8);
 			AppendJsonEscaped(out, hintUtf8);
 			AppendJson(out, "\"}");
@@ -3495,6 +3503,7 @@ namespace uba
 				AppendJson(out, ",\"rttUs\":%u,\"mss\":%u,\"cwndBytes\":%llu,\"sndWndBytes\":%llu,\"busyUs\":%llu,\"rwndLimitedUs\":%llu,\"sndbufLimitedUs\":%llu,\"retrans\":%llu,\"timestamps\":%s",
 					hti.rttUs, hti.mss, (unsigned long long)hti.cwndBytes, (unsigned long long)hti.sndWndBytes, (unsigned long long)hti.busyTimeUs, (unsigned long long)hti.rwndLimitedUs, (unsigned long long)hti.sndbufLimitedUs, (unsigned long long)hti.totalRetrans, hti.timestampsEnabled ? "true" : "false");
 
+			AppendJson(out, ",\"sendQueuePeakBytes\":%llu", (unsigned long long)history.sendQueuePeakBytes);
 			AppendJson(out, ",\"sentBytes\":%llu,\"recvBytes\":%llu,\"tcpConnections\":%u,\"message\":\"%s\",\"hint\":\"", (unsigned long long)history.sendBytes, (unsigned long long)history.recvBytes, history.peakConnections, reasonUtf8);
 			AppendJsonEscaped(out, hintUtf8);
 			AppendJson(out, "\"}");
