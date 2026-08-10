@@ -80,9 +80,12 @@ FContext::FContext() : Parent{Active}, Pools{*GlobalPools}, CompletionTasks{Pool
 FContext::~FContext()
 {
 #if AUTORTFM_SANITIZER
-	if (size_t NumSanitizerIssues = Sanitizer::NumberOfIssuesFound())
+	if (!Parent)
 	{
-		AUTORTFM_WARN("AutoRTFMSan: %zu sanitizer issues detected", NumSanitizerIssues);
+		if (size_t NumSanitizerIssues = Sanitizer::NumberOfIssuesFound())
+		{
+			AUTORTFM_WARN("AutoRTFMSan: %zu sanitizer issues detected", NumSanitizerIssues);
+		}
 	}
 #endif
 
