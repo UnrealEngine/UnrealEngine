@@ -898,12 +898,6 @@ void FD3D12Adapter::CreateD3DInfoQueue()
 			D3D12_MESSAGE_ID_CLEARRENDERTARGETVIEW_MISMATCHINGCLEARVALUE,
 			D3D12_MESSAGE_ID_CLEARDEPTHSTENCILVIEW_MISMATCHINGCLEARVALUE,
 
-			// D3D12_MESSAGE_ID_EXECUTECOMMANDLISTS_GPU_WRITTEN_READBACK_RESOURCE_MAPPED - This warning gets triggered by ExecuteCommandLists.
-			//		if it contains a readback resource that still has mapped subresources when executing a command list that performs a copy operation to the resource.
-			//		This may be ok if any data read from the readback resources was flushed by calling Unmap() after the resourcecopy operation completed.
-			//		We intentionally keep the readback resources persistently mapped.
-			D3D12_MESSAGE_ID_EXECUTECOMMANDLISTS_GPU_WRITTEN_READBACK_RESOURCE_MAPPED,
-
 			// This error gets generated on the first run when you install a new driver. The code handles this error properly and resets the PipelineLibrary,
 			// so we can safely ignore this message. It could possibly be avoided by adding driver version to the PSO cache filename, but an average user is unlikely
 			// to be interested in keeping PSO caches associated with old drivers around on disk, so it's better to just reset.
@@ -923,21 +917,11 @@ void FD3D12Adapter::CreateD3DInfoQueue()
 			// internal transitions.
 			D3D12_MESSAGE_ID_CREATERESOURCE_STATE_IGNORED,
 
-#if ENABLE_RESIDENCY_MANAGEMENT
-			// TODO: Remove this when the debug layers work for executions which are guarded by a fence
-			D3D12_MESSAGE_ID_INVALID_USE_OF_NON_RESIDENT_RESOURCE,
-#endif
-
 			// When optimizing the graph DirectML tries various configurations to check if meta command can be used.
 			// If a particular configuration is not supported the debug log message will be displayed.
 			// For large DirectML graphs there can be dozens of messages like this.
 			// This is safe to ignore
 			D3D12_MESSAGE_ID_META_COMMAND_UNSUPPORTED_PARAMS,
-
-			// D3D Agility SDK bug (version 614) where scratch allocation memory for BuildRaytracingAccelerationStructure is always computed using build size
-			// while operation is update and needs less memory (verified by MS and will be fixed in the next Agility SDK)
-			// See: UE-222685 to remove again from Deny list after Agility SDK upgrade
-			D3D12_MESSAGE_ID_HEAP_ADDRESS_RANGE_HAS_NO_RESOURCE,
 
 #if D3D12RHI_SUPPORTS_LEGACY_BARRIERS
 			// This happens a lot because when we perform copies we'll transition a resource into the COPY_DEST or COPY_SRC state temporarily and then
@@ -948,26 +932,6 @@ void FD3D12Adapter::CreateD3DInfoQueue()
 			D3D12_MESSAGE_ID_RESOURCE_BARRIER_DUPLICATE_SUBRESOURCE_TRANSITIONS,
 #endif
 		};
-
-#if PLATFORM_DESKTOP
-		if (!FWindowsPlatformMisc::VerifyWindowsVersion(10, 0, 18363))
-		{
-			// Ignore a known false positive error due to a bug in validation layer in certain older Windows versions
-			DenyIds.Add(D3D12_MESSAGE_ID_COPY_DESCRIPTORS_INVALID_RANGES);
-		}
-#endif // PLATFORM_DESKTOP
-
-		GIgnoreD3D12MessageArray.Add(MessageFilter(D3D12_MESSAGE_ID_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_INVALID, TEXT("exceeds end of the virtual address range of Heap")));
-
-		if (GSupportsEfficientAsyncCompute)
-		{
-			// This is not optimal to have it disable but this should be absolutely removed when DX12 can use EB 
- 			// The reason why this is here is because when async compute is on we can receive from RDG a transition UAV -> SRVMask on the Async Pipe
- 			// DX12 cannot transition to Gfx states on the Async Pipe therefore we do: UAV->SRVCompute on Async, Fence Async -> Gfx, SRVCompute->SRVMask on Gfx
- 			// Since the debug layer is on the CPU and the submission is happening in parallel threads the validation layer cannot known that the order on the GPU will be UAV->SRVCompute->SRVMask
-			GIgnoreD3D12MessageArray.Add(MessageFilter(D3D12_MESSAGE_ID_RESOURCE_BARRIER_BEFORE_AFTER_MISMATCH, TEXT("does not match with the state (0x40: D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE) specified in preceding")));
-			GIgnoreD3D12MessageArray.Add(MessageFilter(D3D12_MESSAGE_ID_RESOURCE_BARRIER_BEFORE_AFTER_MISMATCH, TEXT("does not match with the state (0x8: D3D12_RESOURCE_STATE_UNORDERED_ACCESS) specified in preceding")));
-		}
 
 		// Adding all DenyIds as well with no sub string
 		for (int i = 0; i < DenyIds.Num(); i++)
