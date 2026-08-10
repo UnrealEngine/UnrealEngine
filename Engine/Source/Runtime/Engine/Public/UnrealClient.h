@@ -559,15 +559,25 @@ public:
 
 	/**
 	 * Starts a new rendering frame. Called from the game thread thread.
-	 * @param bShouldPresent Whether the frame will be presented to the screen
 	 */
-	virtual void EnqueueBeginRenderFrame(const bool bShouldPresent) {}
+	virtual void EnqueueBeginRenderFrame() {}
+
+	UE_DEPRECATED(6.0, "EnqueueBeginRenderFrame no longer takes an argument")
+	virtual void EnqueueBeginRenderFrame(const bool bShouldPresent) final
+	{
+		EnqueueBeginRenderFrame();
+	}
 
 	/**
 	 *	Ends a rendering frame. Called from the game thread.
-	 *	@param bPresent		Whether the frame should be presented to the screen
 	 */
-	virtual void EnqueueEndRenderFrame(const bool bLockToVsync, const bool bShouldPresent) {}
+	virtual void EnqueueEndRenderFrame() {}
+
+	UE_DEPRECATED(6.0, "EnqueueEndRenderFrame no longer takes arguments")
+	virtual void EnqueueEndRenderFrame(const bool bLockToVsync, const bool bShouldPresent) final
+	{
+		EnqueueEndRenderFrame();
+	}
 
 	/**
 	 * Returns the GPU nodes on which to render this viewport.
@@ -601,10 +611,14 @@ public:
 
 	/**
 	 * Updates the viewport's displayed pixels with the results of calling ViewportClient->Draw.
-	 *
-	 * @param	bShouldPresent	Whether we want this frame to be presented
 	 */
-	ENGINE_API void Draw( bool bShouldPresent = true );
+	ENGINE_API void Draw();
+
+	UE_DEPRECATED(6.0, "Draw no longer takes an argument")
+	void Draw(bool bShouldPresent)
+	{
+		Draw();
+	}
 
 	/**
 	 * Invalidates the viewport's cached hit proxies at the end of the frame.

@@ -799,13 +799,13 @@ void UGameEngine::OnGameWindowMoved(const TSharedRef<SWindow>& WindowBeingMoved)
 	OnGameWindowMoved_SavePosition(WindowBeingMoved, 0);
 }
 
-void UGameEngine::RedrawViewports( bool bShouldPresent /*= true*/ )
+void UGameEngine::RedrawViewports()
 {
 	if ( GameViewport != NULL )
 	{
 		GameViewport->LayoutPlayers();
 	}
-	Super::RedrawViewports(bShouldPresent);
+	Super::RedrawViewports();
 }
 
 void UGameEngine::OnViewportResized(FViewport* Viewport, uint32 Unused)

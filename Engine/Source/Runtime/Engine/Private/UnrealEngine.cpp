@@ -11900,7 +11900,7 @@ void UEngine::UnregisterViewport(TSharedRef<FViewport> Viewport)
 	}
 }
 
-void UEngine::RedrawViewports(bool bShouldPresent)
+void UEngine::RedrawViewports()
 {
 	using namespace UE;
 
@@ -11922,7 +11922,7 @@ void UEngine::RedrawViewports(bool bShouldPresent)
 
 	for (const TSharedRef<FViewport>& Viewport : ViewportsCopy)
 	{
-		Viewport->Draw(bShouldPresent);
+		Viewport->Draw();
 	}
 }
 
@@ -16215,8 +16215,8 @@ bool UEngine::LoadMap( FWorldContext& WorldContext, FURL URL, class UPendingNetG
 	WorldContext.World()->bWorldWasLoadedThisTick = true;
 
 	// We want to update streaming immediately so that there's no tick prior to processing any levels that should be initially visible
-	// that requires calculating the scene, so redraw everything now to take care of it all though don't present the frame.
-	RedrawViewports(false);
+	// that requires calculating the scene, so redraw everything now to take care of it all.
+	RedrawViewports();
 
 	// RedrawViewports() may have added a dummy playerstart location. Remove all views to start from fresh the next Tick().
 	IStreamingManager::Get().RemoveStreamingViews( RemoveStreamingViews_All );

@@ -83,8 +83,8 @@ public:
 	virtual FVector2D GetSoftwareCursorPosition() const override { return SoftwareCursorPosition; }
 	ENGINE_API virtual FCanvas* GetDebugCanvas() override;
 	ENGINE_API virtual float GetDisplayGamma() const override;
-	ENGINE_API virtual void EnqueueBeginRenderFrame(const bool bShouldPresent) override;
-	ENGINE_API virtual void EnqueueEndRenderFrame(const bool bLockToVsync, const bool bShouldPresent) override;
+	ENGINE_API virtual void EnqueueBeginRenderFrame() override;
+	ENGINE_API virtual void EnqueueEndRenderFrame() override;
 	ENGINE_API virtual int32 GetCurrentMonitorIndex() const override;
 	ENGINE_API virtual bool IsExclusiveFullscreenSupported() const override;
 	ENGINE_API virtual void SetViewportClient(const TStrongPtrVariant<FViewportClient>& InViewportClient) override;

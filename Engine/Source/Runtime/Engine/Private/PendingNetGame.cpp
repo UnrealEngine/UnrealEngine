@@ -219,7 +219,7 @@ void UPendingNetGame::TravelCompleted(UEngine* Engine, FWorldContext& Context)
 	// Show connecting message, cause precaching to occur.
 	Engine->TransitionType = ETransitionType::Connecting;
 
-	Engine->RedrawViewports(false);
+	Engine->RedrawViewports();
 
 	// Send join.
 	Context.PendingNetGame->SendJoin();

@@ -1833,7 +1833,7 @@ void AddStreamingViewInfo(UWorld& World, const FSceneView& View)
 	Info.ViewToWorld = View.ViewMatrices.GetViewToWorld();
 }
 
-void FViewport::Draw( bool bShouldPresent /*= true */)
+void FViewport::Draw()
 {
 	SCOPED_NAMED_EVENT(FViewport_Draw, FColor::Red);
 	FViewportClient& ViewportClientRef = GetClientChecked();
@@ -1873,7 +1873,7 @@ void FViewport::Draw( bool bShouldPresent /*= true */)
 			{
 				bLockToVsync |= (Player->PlayerController->bCinematicMode);
 			}
-	 		EnqueueBeginRenderFrame(bShouldPresent);
+	 		EnqueueBeginRenderFrame();
 
 			// Calculate gamethread time (excluding idle time)
 			{
@@ -1920,7 +1920,7 @@ void FViewport::Draw( bool bShouldPresent /*= true */)
 	
 			// Slate doesn't present immediately. Tag the viewport as requiring vsync so that it happens.
 			SetRequiresVsync(bLockToVsync);
-			EnqueueEndRenderFrame(bLockToVsync, bShouldPresent);
+			EnqueueEndRenderFrame();
 		}
 	}
 
@@ -1992,7 +1992,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		RenderCaptureInterface::FScopedCapture RenderCapture(GHitProxyCaptureNextUpdate != 0, TEXT("Update Hit Proxies"));
 		GHitProxyCaptureNextUpdate = 0;
 
-		EnqueueBeginRenderFrame(false);
+		EnqueueBeginRenderFrame();
 
 		FViewport* Viewport = this;
 		ENQUEUE_RENDER_COMMAND(BeginDrawingCommandHitProxy)(
@@ -2024,7 +2024,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				TransitionAndCopyTexture(RHICmdList, HitProxyMapPtr->GetRenderTargetTexture(), HitProxyMapPtr->GetHitProxyCPUTexture(), {});
 			});
 
-		EnqueueEndRenderFrame(false, false);
+		EnqueueEndRenderFrame();
 
 		// Cache the hit proxies for the next GetHitProxyMap call.
 		bHitProxiesCached = true;

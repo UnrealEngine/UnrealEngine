@@ -133,7 +133,7 @@ void FStreamingPauseRenderingModule::BeginStreamingPause( FViewport* GameViewpor
 
 			SceneViewport->UpdateViewportRHI(false, SizeXY.X, SizeXY.Y, EWindowMode::Fullscreen, PF_Unknown);
 
-			SceneViewport->EnqueueBeginRenderFrame(false);
+			SceneViewport->EnqueueBeginRenderFrame();
 
 			FCanvas Canvas(SceneViewport.Get(), nullptr, ViewportClient->GetWorld(), ViewportClient->GetWorld()->GetShaderPlatform());
 			{
@@ -141,7 +141,7 @@ void FStreamingPauseRenderingModule::BeginStreamingPause( FViewport* GameViewpor
 			}
 			Canvas.Flush_GameThread();
 
-			SceneViewport->EnqueueEndRenderFrame(false, false);
+			SceneViewport->EnqueueEndRenderFrame();
 
 			BackgroundView = MakeShareable(new FBackgroundView(SceneViewport->GetRenderTargetTexture(), SizeXY));
 			ViewportWidget->SetViewportInterface(BackgroundView.ToSharedRef());

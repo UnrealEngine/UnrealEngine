@@ -116,9 +116,8 @@ public:
 
 	/**
 	 * Redraws all viewports.
-	 * @param	bShouldPresent	Whether we want this frame to be presented
 	 */
-	ENGINE_API virtual void RedrawViewports( bool bShouldPresent = true ) override;
+	ENGINE_API virtual void RedrawViewports() override;
 
 	ENGINE_API void OnViewportResized(FViewport* Viewport, uint32 Unused);
 

@@ -335,7 +335,7 @@ void FPixWinPluginModule::DoFrameCaptureCurrentViewport(FViewport* InViewport, u
 	check(Viewport);
 	BeginFrameCapture(Viewport->GetWindow(), DestFileName);
 
-	Viewport->Draw(true);
+	Viewport->Draw();
 
 	EndFrameCapture(InFlags, DestFileName);
 #endif

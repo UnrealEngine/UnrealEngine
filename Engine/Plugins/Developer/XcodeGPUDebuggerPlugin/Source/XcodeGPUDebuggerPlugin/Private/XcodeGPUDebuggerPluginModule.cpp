@@ -293,7 +293,7 @@ void FXcodeGPUDebuggerPluginModule::DoFrameCaptureCurrentViewport(FViewport* InV
 #endif // WITH_EDITOR
 
 	check(Viewport);
-	Viewport->Draw(true);
+	Viewport->Draw();
 
 	EndFrameCapture(Viewport->GetWindow(), InFlags, CaptureFileName);
 }

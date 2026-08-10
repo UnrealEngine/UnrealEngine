@@ -2307,7 +2307,7 @@ void FSceneViewport::UpdateViewportRHI(bool bDestroyed, uint32 NewSizeX, uint32 
 	}
 }
 
-void FSceneViewport::EnqueueBeginRenderFrame(const bool bShouldPresent)
+void FSceneViewport::EnqueueBeginRenderFrame()
 {
 	check(IsInGameThread());
 	checkf(SizeX > 0 && SizeY > 0, TEXT("FSceneViewport::EnqueueBeginRenderFrame called before calling FSceneViewport::ResizeViewport, this is unsafe and will cause crashes."));
@@ -2364,7 +2364,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	ENQUEUE_RENDER_COMMAND(SetRenderThreadViewportTarget)([
 		  NewRenderTargetTexture = RenderTargetTextureRHI
 		, NewTargetIndex = BufferIndex_GT
-		, bShouldPresent
 		, ViewportProvider
 		, this
 		](FRHICommandListImmediate& RHICmdList)
@@ -2382,13 +2381,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	});
 }
 
-void FSceneViewport::EnqueueEndRenderFrame(const bool bLockToVsync, const bool bShouldPresent)
+void FSceneViewport::EnqueueEndRenderFrame()
 {
-	bool bPresent = (PresentAndStopMovieDelay <= 0)
-		? bShouldPresent
-		: false;
-
-	ENQUEUE_RENDER_COMMAND(EndDrawingCommand, LoopTick)([this, bLockToVsync, bPresent](FRHICommandListImmediate& RHICmdList)
+	ENQUEUE_RENDER_COMMAND(EndDrawingCommand, LoopTick)([this](FRHICommandListImmediate& RHICmdList)
 	{
 		if (UseSeparateRenderTarget())
 		{

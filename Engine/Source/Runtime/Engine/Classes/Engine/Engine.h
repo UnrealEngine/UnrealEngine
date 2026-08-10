@@ -3518,9 +3518,14 @@ public:
 
 	/**
 	 * Redraws all viewports.
-	 * @param	bShouldPresent	Whether we want this frame to be presented
 	 */
-	ENGINE_API virtual void RedrawViewports(bool bShouldPresent = true);
+	ENGINE_API virtual void RedrawViewports();
+
+	UE_DEPRECATED(6.0, "RedrawViewports no longer takes an argument")
+	virtual void RedrawViewports(bool bShouldPresent) final
+	{
+		RedrawViewports();
+	}
 
 	virtual void TriggerStreamingDataRebuild() { }
 
@@ -3551,7 +3556,7 @@ public:
 	 */
 	virtual void LoadMapRedrawViewports(void)
 	{
-		RedrawViewports(false);
+		RedrawViewports();
 	}
 
 	ENGINE_API void ClearDebugDisplayProperties();
