@@ -89,6 +89,13 @@ static FAutoConsoleVariableRef CVarStripUnusedParameters(
 	TEXT("If enabled, unused parameters will be discarded at cook time.\n"),
 	ECVF_ReadOnly);
 
+static bool GRestoreStrippedParametersAfterCookSave = true;
+static FAutoConsoleVariableRef CVarRestoreStrippedParametersAfterCookSave(
+	TEXT("r.Material.RestoreStrippedParametersAfterCookSave"),
+	GRestoreStrippedParametersAfterCookSave,
+	TEXT("If enabled, the cook-time unused-parameter strip is reverted on the live instance after each save so repeated saves observe the same parameters. Disabling restores the legacy behavior where the strip persists across saves (a cook-determinism false-positive source).\n"),
+	ECVF_ReadOnly);
+
 static int32 GLogCookParameterStripDiagnostics = 0;
 static FAutoConsoleVariableRef CVarLogCookParameterStripDiagnostics(
 	TEXT("r.Material.LogCookParameterStripDiagnostics"),
@@ -3346,6 +3353,59 @@ namespace
 				Info.Index));
 		}
 	}
+
+	// Restores a material instance's override-parameter arrays when it leaves scope. While cooking,
+	// UMaterialInstance::Serialize strips unused parameters so they are excluded from the serialized
+	// bytes, but the strip must not persist on the live instance: SavePackage serializes each export
+	// more than once (a reference-harvest pass then the export-write pass) and the cooker can save an
+	// instance more than once, so a persisted strip makes a later save observe fewer parameters and
+	// emit a different name table, which reads as a false cook-determinism failure.
+	class FScopedMaterialInstanceParameterRestore
+	{
+	public:
+		FScopedMaterialInstanceParameterRestore() = default;
+
+		// Copying would let a second destructor restore already-moved-from arrays and wipe the parameters.
+		FScopedMaterialInstanceParameterRestore(const FScopedMaterialInstanceParameterRestore&) = delete;
+		FScopedMaterialInstanceParameterRestore& operator=(const FScopedMaterialInstanceParameterRestore&) = delete;
+
+		// Snapshots the arrays that CleanUpUnusedParameters() mutates. Call once before the strip.
+		void Capture(UMaterialInstance& InInstance)
+		{
+			Instance = &InInstance;
+			ScalarParameterValues = InInstance.ScalarParameterValues;
+			VectorParameterValues = InInstance.VectorParameterValues;
+			DoubleVectorParameterValues = InInstance.DoubleVectorParameterValues;
+			TextureCollectionParameterValues = InInstance.TextureCollectionParameterValues;
+			TextureParameterValues = InInstance.TextureParameterValues;
+			RuntimeVirtualTextureParameterValues = InInstance.RuntimeVirtualTextureParameterValues;
+			SparseVolumeTextureParameterValues = InInstance.SparseVolumeTextureParameterValues;
+		}
+
+		~FScopedMaterialInstanceParameterRestore()
+		{
+			if (Instance)
+			{
+				Instance->ScalarParameterValues = MoveTemp(ScalarParameterValues);
+				Instance->VectorParameterValues = MoveTemp(VectorParameterValues);
+				Instance->DoubleVectorParameterValues = MoveTemp(DoubleVectorParameterValues);
+				Instance->TextureCollectionParameterValues = MoveTemp(TextureCollectionParameterValues);
+				Instance->TextureParameterValues = MoveTemp(TextureParameterValues);
+				Instance->RuntimeVirtualTextureParameterValues = MoveTemp(RuntimeVirtualTextureParameterValues);
+				Instance->SparseVolumeTextureParameterValues = MoveTemp(SparseVolumeTextureParameterValues);
+			}
+		}
+
+	private:
+		UMaterialInstance* Instance = nullptr;
+		TArray<FScalarParameterValue> ScalarParameterValues;
+		TArray<FVectorParameterValue> VectorParameterValues;
+		TArray<FDoubleVectorParameterValue> DoubleVectorParameterValues;
+		TArray<FTextureCollectionParameterValue> TextureCollectionParameterValues;
+		TArray<FTextureParameterValue> TextureParameterValues;
+		TArray<FRuntimeVirtualTextureParameterValue> RuntimeVirtualTextureParameterValues;
+		TArray<FSparseVolumeTextureParameterValue> SparseVolumeTextureParameterValues;
+	};
 }
 #endif
 
@@ -3365,6 +3425,8 @@ void UMaterialInstance::Serialize(FArchive& Ar)
 #endif
 
 #if WITH_EDITOR
+	FScopedMaterialInstanceParameterRestore CookParameterRestore;
+
 	if (Ar.IsSaving() && Ar.IsCooking())
 	{
 		if (ShouldStripUnusedDefaultTextures())
@@ -3381,6 +3443,11 @@ void UMaterialInstance::Serialize(FArchive& Ar)
 
 		if (GShouldStripUnusedParameters && !Ar.IsObjectReferenceCollector())
 		{
+			if (GRestoreStrippedParametersAfterCookSave)
+			{
+				CookParameterRestore.Capture(*this);
+			}
+
 			// Temporary diagnostic: the strip below races on cook-order/async-compile state
 			// (GetCookedCacheMaterialResources() can be empty for some cooks but not others),
 			// producing non-deterministic cooked headers. The boolean gate (WillStrip) has been
