@@ -27,6 +27,21 @@ public class AutoRTFMTests : ModuleRules
 			);
 		}
 
+		// When a target builds editor code (`AutoRTFMTestsWithEditor`), the asset registry's build
+		// rules dynamically load `DirectoryWatcher` and `TargetPlatform`, and the latter drags in a
+		// huge tree of Slate/RHI/editor modules that cannot compile in this program's
+		// WITH_EDITOR-without-WITH_ENGINE configuration. So we only test against the asset registry
+		// in the non-editor variants of this target.
+		if (!Target.bBuildEditor)
+		{
+			PrivateDependencyModuleNames.Add("AssetRegistry");
+			PrivateDefinitions.Add("AUTORTFMTESTS_WITH_ASSETREGISTRY=1");
+		}
+		else
+		{
+			PrivateDefinitions.Add("AUTORTFMTESTS_WITH_ASSETREGISTRY=0");
+		}
+
 		PrivateIncludePaths.AddRange(
 			new string[]
 			{

@@ -102,8 +102,10 @@ static FAutoConsoleVariableRef CVarAutoRTFMUseNewAbort(
 // synthetic name, which would otherwise leave a stale identity in the loader's
 // global import store after the rename (and could later crash when a second
 // import store identity was created for the same package) - and then hide the
-// package behind a synthetic unique name once the flush completes, which is a pure
-// `FName` rename that does not affect the package's identity in the loader.
+// package behind a synthetic unique name once the flush completes, which is an
+// `FName` rename (plus temporarily marking the package transient so that its
+// contents are not observable as assets) that does not affect the package's
+// identity in the loader.
 class FTransactionallySafeAsyncPackageLoader final : public IAsyncPackageLoader
 {
 public:
@@ -319,6 +321,18 @@ public:
 							}
 							else
 							{
+								// If the package is currently hidden behind a synthetic unused-package
+								// name it was also marked transient so that its contents could not be
+								// observed as assets (EG. via the asset registry's in-memory asset
+								// enumeration) before this point in the transaction. The package is
+								// coming into real use now, so clear the flag along with renaming it
+								// back to its real name. Both run in the closed so they roll back and
+								// reapply correctly across further aborts in the same transaction nest.
+								if (IsUnusedPackageName(Package->GetFName()))
+								{
+									Package->ClearFlags(RF_Transient);
+								}
+
 								Package->Rename(*CustomPackageName.ToString(), nullptr, REN_DontCreateRedirectors | REN_NonTransactional | REN_DoNotDirty | REN_AllowPackageLinkerMismatch);
 							}
 						}
@@ -680,6 +694,15 @@ private:
 		return MaxFlushedRequestId;
 	}
 
+	// True if the name is a synthetic unique name (ignoring the unique number suffix) that we use
+	// to hide packages which must not be discoverable during a transactional retry.
+	static bool IsUnusedPackageName(const FName Name)
+	{
+		const FName NameWithoutNumber(Name, 0);
+		const EName* const NameOrNull = NameWithoutNumber.ToEName();
+		return NameOrNull && (NAME_AutoRTFMUnusedPackage == *NameOrNull);
+	}
+
 	int32 LoadAndCachePackage(
 			const FPackagePath& PackagePath,
 			FName CustomPackageName,
@@ -698,6 +721,16 @@ private:
 		WrapperDelegate.BindLambda([this, PackagePathStr, CustomPackageName, CompletionDelegate = ::MoveTemp(InCompletionDelegate)](
 			const FName& Name, UPackage* const Package, EAsyncLoadingResult::Type Type)
 		{
+			// A package loaded under a synthetic unused-package name (the trashed-and-reloaded case
+			// in `DrainTransactionallyDeferredLoadPackages`) must not be observable as an asset
+			// (EG. via the asset registry's in-memory asset enumeration) until the retried
+			// transaction renames it to its real name, so mark it transient while it is hidden
+			// (mirroring `HidePackagesLoadedDuringRetry`). The rename to the real name on the
+			// package-cache-hit clears the flag again.
+			if (Package && IsUnusedPackageName(Package->GetFName()))
+			{
+				Package->SetFlags(RF_Transient);
+			}
 			const bool bRetrying = AutoRTFM::IsRetrying();
 
 			// If we are retrying the transaction we will cache everything but cancelled loads.
@@ -768,8 +801,9 @@ private:
 			//   (rather than one derived from a synthetic name, which would leave a stale
 			//   import store identity behind after the rename to the real name) - and then
 			//   hide it behind a synthetic unique name once the flush has completed (see
-			//   `HidePackagesLoadedDuringRetry`). Hiding is a pure `FName` rename that
-			//   does not affect the package's identity in the underlying loader.
+			//   `HidePackagesLoadedDuringRetry`). Hiding is an `FName` rename (plus
+			//   temporarily marking the package transient) that does not affect the
+			//   package's identity in the underlying loader.
 			const FName PackageName = Payload.CustomPackageName.IsNone()
 				? Payload.PackagePath.GetPackageFName()
 				: Payload.CustomPackageName;
@@ -816,10 +850,11 @@ private:
 	// the package-cache-hit renames them back to their real names (a rename that runs
 	// in the closed, so it correctly rolls back and reapplies across further aborts in
 	// the same transaction nest). Unlike loading under a synthetic name from the start,
-	// this hiding is a pure `FName` rename - the package's `FPackageId`, and thus its
-	// identity in the underlying loader's global import store, remains derived from its
-	// real name, so no stale import store identity is left behind once the rename back
-	// to the real name is committed.
+	// this hiding is an `FName` rename (plus temporarily marking the package transient
+	// so that its contents are not observable as assets while hidden) - the package's
+	// `FPackageId`, and thus its identity in the underlying loader's global import
+	// store, remains derived from its real name, so no stale import store identity is
+	// left behind once the rename back to the real name is committed.
 	void HidePackagesLoadedDuringRetry(const TArray<FName>& PackageNames)
 	{
 		AutoRTFM::UnreachableIfTransactional(UnreachableMessage);
@@ -837,6 +872,14 @@ private:
 
 			const FName HiddenName = MakeUniqueObjectName(nullptr, UPackage::StaticClass(), NAME_AutoRTFMUnusedPackage);
 			Package->Rename(*HiddenName.ToString(), nullptr, REN_DontCreateRedirectors | REN_NonTransactional | REN_DoNotDirty | REN_AllowPackageLinkerMismatch);
+
+			// While the package is hidden its contents must not be observable as assets either
+			// (`UObject::IsAsset` - and thus things like the asset registry's in-memory asset
+			// enumeration - considers any public object in a non-transient package to be an
+			// asset), so mark the package transient until the retried transaction reaches the
+			// point where the load actually occurs and the package-cache-hit renames it back to
+			// its real name, clearing the flag again.
+			Package->SetFlags(RF_Transient);
 		}
 	}
 

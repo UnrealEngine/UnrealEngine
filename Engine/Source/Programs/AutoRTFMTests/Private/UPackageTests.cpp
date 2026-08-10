@@ -1,9 +1,15 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#if AUTORTFMTESTS_WITH_ASSETREGISTRY
+#include "AssetRegistry/AssetData.h"
+#include "AssetRegistry/AssetRegistryModule.h"
+#include "AssetRegistry/IAssetRegistry.h"
+#endif
 #include "AutoRTFM.h"
 #include "AutoRTFMTestUtils.h"
 #include "ScopedGuard.h"
 #include "AutoRTFM/Testing.h"
+#include "Modules/ModuleManager.h"
 #include "MyAutoRTFMTestObject.h"
 #include "MyAutoRTFMTestObjectWithPostLoad.h"
 #include "IO/PackageId.h"
@@ -13,6 +19,8 @@
 #include "UObject/Package.h"
 #include "UObject/SavePackage.h"
 #include "UObject/UObjectGlobalsInternal.h"
+#include "UObject/UObjectIterator.h"
+#include "UObject/UnrealNames.h"
 
 #include "Catch2Includes.h"
 
@@ -1322,6 +1330,101 @@ TEST_CASE("UPackage.AsyncLoading")
 		// The aborted transaction's object must not exist.
 		REQUIRE(FindObject<UMyAutoRTFMTestObject>(Package, TEXT("ConstructedInAbortedPostLoadTransaction")) == nullptr);
 	}
+
+#if AUTORTFMTESTS_WITH_ASSETREGISTRY
+	// True if the name matches `AutoRTFMUnusedPackage`, ignoring the unique number suffix that
+	// `MakeUniqueObjectName` appends when the transactionally-safe async package loader hides a
+	// package that was loaded during a transactional retry (see `TransactionallySafeAsyncLoading.cpp`).
+	auto IsUnusedPackageName = [](const FName Name)
+	{
+		return Name.IsEqual(FName(NAME_AutoRTFMUnusedPackage), ENameCase::IgnoreCase, /* bCompareNumber */ false);
+	};
+
+	// True if any asset the asset registry can currently see (on-disk or in-memory) is in a
+	// package with the AutoRTFM unused-package name.
+	auto IsUnusedPackageVisibleToAssetRegistry = [&IsUnusedPackageName](IAssetRegistry& AssetRegistry)
+	{
+		bool bFound = false;
+
+		AssetRegistry.EnumerateAllAssets([&](const FAssetData& AssetData)
+		{
+			if (IsUnusedPackageName(AssetData.PackageName))
+			{
+				bFound = true;
+				return false; // Stop iterating.
+			}
+
+			return true;
+		});
+
+		return bFound;
+	};
+
+	// True if a `UPackage` with the AutoRTFM unused-package name is resident in memory.
+	auto IsUnusedPackageInMemory = [&IsUnusedPackageName]
+	{
+		for (TObjectIterator<UPackage> It; It; ++It)
+		{
+			if (IsUnusedPackageName(It->GetFName()))
+			{
+				return true;
+			}
+		}
+
+		return false;
+	};
+
+	SECTION("Unused package is not visible in the asset registry during a retry")
+	{
+		IAssetRegistry& AssetRegistry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry")).Get();
+
+		FString Name(FString::Printf(TEXT("/Game/%dAutoRTFMTestPackage%d"), FPlatformProcess::GetCurrentProcessId(), __LINE__));
+		FPackageScopedMaker _(Name);
+
+		// The maker garbage collected above, so any unused package left behind by another test is
+		// gone, and neither memory nor the asset registry may contain one now.
+		REQUIRE(!IsUnusedPackageVisibleToAssetRegistry(AssetRegistry));
+		REQUIRE(!IsUnusedPackageInMemory());
+
+		int NumAttempts = 0;
+		bool bUnusedPackageWasInMemory = false;
+		bool bUnusedPackageWasVisibleToAssetRegistry = false;
+
+		AutoRTFM::Testing::Commit([&]
+		{
+			// This runs in the open because it records what each attempt at executing the
+			// transaction observes, and those records must survive the abort caused by the sync
+			// load below.
+			AutoRTFM::Open([&]
+			{
+				NumAttempts++;
+				bUnusedPackageWasInMemory |= IsUnusedPackageInMemory();
+				bUnusedPackageWasVisibleToAssetRegistry |= IsUnusedPackageVisibleToAssetRegistry(AssetRegistry);
+			});
+
+			// Sync loading a package that is not resident in memory aborts the transaction, loads
+			// the package, hides it under a unique `AutoRTFMUnusedPackage` name, and then retries
+			// the transaction. On the retry, the checks above execute again *before* this load
+			// renames the hidden package back to its real name, so they must not be able to
+			// observe it.
+			UPackage* const Package = LoadPackage(nullptr, *Name, LOAD_None);
+			REQUIRE(Package);
+			REQUIRE(Package->GetFName() == FName(*Name));
+		});
+
+		// The sync load must have retried the transaction, and during the retry the hidden
+		// package must have been in memory under the unused-package name, but it must never have
+		// appeared in the asset registry.
+		REQUIRE(NumAttempts >= 2);
+		REQUIRE(bUnusedPackageWasInMemory);
+		REQUIRE(!bUnusedPackageWasVisibleToAssetRegistry);
+
+		// After the commit the package is under its real name again, so neither the asset
+		// registry nor the in-memory package list may contain an unused package.
+		REQUIRE(!IsUnusedPackageVisibleToAssetRegistry(AssetRegistry));
+		REQUIRE(!IsUnusedPackageInMemory());
+	}
+#endif // AUTORTFMTESTS_WITH_ASSETREGISTRY
 
 	SECTION("PostLoad Runs Transaction")
 	{
