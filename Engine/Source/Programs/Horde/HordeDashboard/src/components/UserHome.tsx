@@ -153,15 +153,15 @@ const JobLabel: React.FC<{ item: JobItem; label: GetLabelStateResponse; hordeCla
    </Stack>;
 });
 
-// Memoized row wrapper: reference-stable items (per-instance itemCache) let React.memo skip rows
-// whose job didn't change. rowProps identity is ignored; key on the stable item + row background +
-// text color (background parity is visual so it participates in the comparison).
+// Memoized row wrapper: reference-stable items (per-instance itemCache) let React.memo skip rows whose job didn't change.
+// rowProps identity is ignored, but its itemIndex is compared: an unpin shifts the rows below it, and a shift of two leaves
+// item/background/textColor all equal, which would strand a row on a stale index. Background parity is visual, so it counts too.
 const JobDetailsRow = React.memo((p: { rowProps: any; item: JobItem; background?: string; textColor: string }) => {
    const styles = { root: { paddingTop: 8, paddingBottom: 8, backgroundColor: p.background }, cell: { selectors: { "a, a:visited, a:active, a:hover": { color: p.textColor } } } };
    return <JobOperationsContextMenu job={p.item.job}>
       <DetailsRow styles={styles} {...p.rowProps} />
    </JobOperationsContextMenu>;
-}, (a, b) => a.item === b.item && a.background === b.background && a.textColor === b.textColor);
+}, (a, b) => a.item === b.item && a.background === b.background && a.textColor === b.textColor && a.rowProps.itemIndex === b.rowProps.itemIndex);
 
 /// Projects
 
@@ -448,13 +448,23 @@ const HealthPanel: React.FC = observer(() => {
 /// Jobs ==========================================================================================
 
 const jobsRefreshTime = 10000;
+
+// dashboard.unpinJob() drops the id locally and PUTs without awaiting it, while the dashboard poll re-reads the pinned list every
+// few seconds -- a poll already in flight still lists a just-dismissed job and would pop the row back in, so an id leaving the set
+// is ignored for this long: enough to cover that response and the next. The id diff drives it, so every unpin path is covered.
+const removedGraceTime = 10000;
+
 class UserJobsHandler {
 
    constructor() {
       makeObservable(this);
    }
 
-   set(jobIds: string[]): boolean {
+   // Reconcile with the pinned set. Removals are applied in place, keeping the surviving JobData references and issuing no
+   // query, so dismissing a pin doesn't tear the list down and rebuild it. Only newly pinned ids need an update.
+   set(jobIdsIn: string[]): boolean {
+
+      const jobIds = this.filterRemoved(jobIdsIn);
 
       if (jobIds.length === this.jobIds.length) {
          if (jobIds.every((v, i) => this.jobIds[i] === v)) {
@@ -462,11 +472,28 @@ class UserJobsHandler {
          }
       }
 
-      this.clear();
+      const pinned = new Set(jobIds);
+      const current = new Set(this.jobIds);
 
-      this.jobIds = jobIds;
+      const added = jobIds.filter(id => !current.has(id));
 
-      this.update();
+      this.jobIds.forEach(id => {
+         if (!pinned.has(id)) {
+            this.removed.set(id, Date.now());
+         }
+      });
+
+      // copied, as the dashboard hands back the live pinned id array and pushes newly pinned ids into it in place
+      this.jobIds = jobIds.slice();
+
+      const jobs = this.jobs.filter(j => pinned.has(j.id));
+      if (jobs.length !== this.jobs.length) {
+         this.jobs = jobs;
+      }
+
+      if (added.length) {
+         this.update();
+      }
 
       return true;
    }
@@ -477,6 +504,7 @@ class UserJobsHandler {
       this.modifiedAfter = undefined;
       this.jobs = [];
       this.jobIds = [];
+      this.removed.clear();
       this.initial = true;
 
       // cancel any pending        
@@ -484,6 +512,26 @@ class UserJobsHandler {
          this.canceled.add(i);
       }
 
+   }
+
+   // Drop any ids the user has unpinned which a stale in flight user query still reports as pinned. Retirement is on the clock
+   // alone: the dashboard drops the id locally the moment it is clicked, so its absence from the incoming list confirms nothing --
+   // taking it as confirmation would retire the id before the stale response it exists to absorb even arrives.
+   private filterRemoved(jobIds: string[]): string[] {
+
+      if (!this.removed.size) {
+         return jobIds;
+      }
+
+      const now = Date.now();
+
+      Array.from(this.removed.keys()).forEach(id => {
+         if ((now - this.removed.get(id)!) > removedGraceTime) {
+            this.removed.delete(id);
+         }
+      });
+
+      return this.removed.size ? jobIds.filter(id => !this.removed.has(id)) : jobIds;
    }
 
    @action
@@ -541,7 +589,10 @@ class UserJobsHandler {
 
          jobs.push(...this.jobs.filter(j1 => !jobs.find(j2 => j1.id === j2.id)));
 
-         this.jobs = jobs.sort((a, b) => {
+         // this query went out against the pinned set as it stood then; a job unpinned while it was in flight mustn't come back
+         const pinned = new Set(this.jobIds);
+
+         this.jobs = jobs.filter(j => pinned.has(j.id)).sort((a, b) => {
             const timeA = new Date(a.createTime).getTime();
             const timeB = new Date(b.createTime).getTime();
             if (timeA === timeB) return 0;
@@ -586,6 +637,9 @@ class UserJobsHandler {
    private canceled = new Set<number>();
    private cancelId = 0;
 
+   // ids the user has just unpinned, mapped to the time they were dropped, see removedGraceTime
+   private removed = new Map<string, number>();
+
    updating = false;
 
 }
@@ -619,12 +673,13 @@ const JobsPanel: React.FC<{ includeOtherPreflights: boolean }> = observer(({ inc
 
    let jobs: JobData[] = jobHandler.jobs;
 
-   // NOTE: unlike the stream views, UserJobsHandler re-fetches EVERY pinned job each poll (getJobsByIds
-   // with no modifiedAfter), so JobData refs are NOT preserved -- these wrappers are rebuilt every poll
-   // and the memoized JobDetailsRow can't skip rows here. This panel's win comes from the static columns
-   // + hoisted JobLabel (no per-poll mergeStyleSets / label remount), not from item reuse. itemCache is
-   // kept for parity with the other views and to hold the array reference stable when the set is
-   // unchanged (e.g. no pinned jobs). `generation` (projectsUpdated) is largely moot given the rebuild.
+   // the handler's reconciled set, not dashboard.pinnedJobsIds, which can still list an id the user just unpinned
+   // (see removedGraceTime) and would flash a spinner over the "No jobs are pinned" empty state
+   const pinnedCount = jobHandler.jobIds.length;
+
+   // NOTE: unpinning preserves the surviving jobs' JobData refs, so their wrappers are reused here and the memoized JobDetailsRow
+   // skips them -- that is what makes a dismissal an in-place removal. A poll refetches every pinned job (getJobsByIds with no
+   // modifiedAfter) so refs don't survive one; there the win is the static columns + hoisted JobLabel, and `generation` is moot.
    const generation = String(projectStore.projectsUpdated);
    let jobItems: JobItem[] = itemCache.map(jobs, generation, (j) => {
 
@@ -991,7 +1046,7 @@ const JobsPanel: React.FC<{ includeOtherPreflights: boolean }> = observer(({ inc
                   </Stack>
                </Stack>
                <Stack styles={{ root: { paddingLeft: 4, paddingRight: 0, paddingTop: 8, paddingBottom: 4 } }}>
-                  {!!dashboard.pinnedJobsIds.length && !jobItems.length && <Stack><Spinner size={SpinnerSize.large} /></Stack>}
+                  {!!pinnedCount && !jobItems.length && <Stack><Spinner size={SpinnerSize.large} /></Stack>}
                   {!!jobItems.length && <DetailsList
                      styles={{ root: { paddingLeft: 8, paddingRight: 8, marginBottom: 18 } }}
                      compact={true}
@@ -1008,7 +1063,7 @@ const JobsPanel: React.FC<{ includeOtherPreflights: boolean }> = observer(({ inc
                      onRenderRow={renderRow}
                      onShouldVirtualize={ALWAYS_VIRTUALIZE}
                   />}
-                  {!dashboard.pinnedJobsIds.length && <Stack style={{ paddingBottom: 12 }}><Text variant="medium">No jobs are pinned</Text></Stack>}
+                  {!pinnedCount && <Stack style={{ paddingBottom: 12 }}><Text variant="medium">No jobs are pinned</Text></Stack>}
                </Stack>
             </Stack>
          </Stack>
