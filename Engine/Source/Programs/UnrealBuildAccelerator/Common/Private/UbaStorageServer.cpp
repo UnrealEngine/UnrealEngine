@@ -975,7 +975,10 @@ namespace uba
 				if (!isDone)
 					return true;
 
-				fetch.Release(*this, TC("FetchDone"));
+				{
+					UBA_SET_CURRENT_THREAD_WORK("FetchSegment.Release"); // unmap goes through the shared m_casDataBuffer lock; a slow store allocation blocks completing fetches here
+					fetch.Release(*this, TC("FetchDone"));
+				}
 
 				u64 sendCasTime = fetch.sendCasTime;
 				SCOPED_WRITE_LOCK(m_activeFetchesLock, activeLock);
@@ -1044,7 +1047,10 @@ namespace uba
 				if (!isDone)
 					return true;
 
-				fetch.Release(*this, TC("FetchDone"));
+				{
+					UBA_SET_CURRENT_THREAD_WORK("FetchSegments.Release");
+					fetch.Release(*this, TC("FetchDone"));
+				}
 
 				u64 sendCasTime = fetch.sendCasTime;
 				SCOPED_WRITE_LOCK(m_activeFetchesLock, activeLock);
@@ -1074,9 +1080,12 @@ namespace uba
 				lookupLock.Leave();
 
 				CasEntryWriteLock casEntryLock(casEntry);
-				
-				if (!WaitForWritten(casEntry, casEntryLock, connectionInfo, TC("UNKNOWN")))
-					return false;
+
+				{
+					UBA_SET_CURRENT_THREAD_WORK("ExistsOnServer.WaitForWritten");
+					if (!WaitForWritten(casEntry, casEntryLock, connectionInfo, TC("UNKNOWN")))
+						return false;
+				}
 
 				bool exists = casEntry.verified && casEntry.exists;
 
