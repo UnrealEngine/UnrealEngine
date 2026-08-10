@@ -7,10 +7,6 @@
 #include "Math/RandomStream.h"
 #include "Templates/Greater.h"
 
-#if WITH_EDITOR
-#include "Cooker/CookRand.h"
-#endif
-
 #include UE_INLINE_GENERATED_CPP_BY_NAME(KismetArrayLibrary)
 
 DEFINE_LOG_CATEGORY_STATIC(LogArray, Warning, All);
@@ -345,16 +341,9 @@ void UKismetArrayLibrary::GenericArray_Shuffle(void* TargetArray, const FArrayPr
 	{
 		FScriptArrayHelper ArrayHelper(ArrayProp, TargetArray);
 		int32 LastIndex = ArrayHelper.Num() - 1;
-#if WITH_EDITOR
-		const FRandomStream* CookStream = UE::Cook::GetThreadScopeRandomStream();
-#endif
 		for (int32 i = 0; i <= LastIndex; ++i)
 		{
-#if WITH_EDITOR
-			const int32 Index = CookStream ? CookStream->RandRange(i, LastIndex) : FMath::RandRange(i, LastIndex);
-#else
-			const int32 Index = FMath::RandRange(i, LastIndex);
-#endif
+			int32 Index = FMath::RandRange(i, LastIndex);
 			if (i != Index)
 			{
 				ArrayHelper.SwapValues(i, Index);
@@ -626,16 +615,11 @@ void UKismetArrayLibrary::GenericArray_Random(void* TargetArray, const FArrayPro
 
 		if (ArrayHelper.Num() > 0)
 		{
-#if WITH_EDITOR
-			const FRandomStream* CookStream = UE::Cook::GetThreadScopeRandomStream();
-			const int32 Index = CookStream ? CookStream->RandRange(0, ArrayHelper.Num() - 1) : FMath::RandRange(0, ArrayHelper.Num() - 1);
-#else
 			const int32 Index = FMath::RandRange(0, ArrayHelper.Num() - 1);
-#endif
 
 			InnerProp->CopySingleValueToScriptVM(OutItem, ArrayHelper.GetRawPtr(Index));
 			*OutIndex = Index;
-		}
+		} 
 		else
 		{
 			FFrame::KismetExecutionMessage(*FString::Printf(TEXT("Attempted to access random index from empty array!")),

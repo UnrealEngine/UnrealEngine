@@ -19,15 +19,6 @@
 // Whether to inline functions at all
 #define KISMET_MATH_INLINE_ENABLED	(!UE_BUILD_DEBUG)
 
-#if WITH_EDITOR
-namespace UE::Cook
-{
-	// Defined in CoreUObject's Cooker/CookRand.h. Forward-declared here so the RNG bodies in KismetMathLibrary.inl and
-	// KismetMathLibrary.cpp can reach the cook-deterministic stream without including the cooker header.
-	COREUOBJECT_API const FRandomStream* GetThreadScopeRandomStream();
-}
-#endif
-
 /** Provides different easing functions that can be used in blueprints */
 UENUM(BlueprintType)
 namespace EEasingFunc
