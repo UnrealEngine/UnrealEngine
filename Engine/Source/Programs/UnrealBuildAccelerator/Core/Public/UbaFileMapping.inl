@@ -61,6 +61,107 @@ static void InternalDiscard(Logger& logger, u8* mem, u64 size, const tchar* from
 }
 #else  // !PLATFORM_WINDOWS
 
+#if !UBA_STUB_BUILD
+// Live-mapping registry: the low 32 bits of a posix mapping handle are a monotonic id, never a raw
+// fd number — a raw fd would let a close-then-recycle of that fd number serve the wrong file to a
+// live fetch. The creator registers the fd under a fresh id at FileMapping_Create and unregisters
+// at FileMapping_Close; the fd server resolves (and dups, under the lock) id->fd. A stale handle
+// is EBADF. Ids are never reused within a process lifetime (u32 wrap is ~4G creates).
+// Open-addressed table, backward-shift deletion, grown under the lock. pthread/malloc are fine here:
+// this block is compiled out of the static stub, and every other TU links libc.
+inline pthread_mutex_t g_fmLiveMappingsLock = PTHREAD_MUTEX_INITIALIZER;
+inline u64* g_fmLiveMappings = nullptr; // slot = id<<32 | u32(fd+1); 0 = empty
+inline u32 g_fmLiveMappingsCapacity = 0; // power of two
+inline u32 g_fmLiveMappingsCount = 0;
+inline u32 g_fmMappingIdSeq = 0; // guarded by g_fmLiveMappingsLock
+
+inline void FmLiveInsertNoLock(u64* slots, u32 capacity, u32 id, int fd)
+{
+	u32 i = (id * 2654435761u) & (capacity - 1);
+	while (slots[i])
+		i = (i + 1) & (capacity - 1);
+	slots[i] = (u64(id) << 32) | u32(fd + 1);
+}
+
+inline u32 FmRegisterMappingFd(int fd) // returns the id to bake into handle.internal's low 32 bits
+{
+	pthread_mutex_lock(&g_fmLiveMappingsLock);
+	if ((g_fmLiveMappingsCount + 1) * 4 >= g_fmLiveMappingsCapacity * 3) // grow at 75% load
+	{
+		u32 newCapacity = g_fmLiveMappingsCapacity ? g_fmLiveMappingsCapacity * 2 : 1024;
+		u64* newSlots = (u64*)calloc(newCapacity, sizeof(u64));
+		for (u32 i = 0; i != g_fmLiveMappingsCapacity; ++i)
+			if (u64 s = g_fmLiveMappings[i])
+				FmLiveInsertNoLock(newSlots, newCapacity, u32(s >> 32), int(u32(s)) - 1);
+		free(g_fmLiveMappings);
+		g_fmLiveMappings = newSlots;
+		g_fmLiveMappingsCapacity = newCapacity;
+	}
+	u32 id = ++g_fmMappingIdSeq;
+	if (!id) // 0 means "empty slot"; skip it on wrap
+		id = ++g_fmMappingIdSeq;
+	FmLiveInsertNoLock(g_fmLiveMappings, g_fmLiveMappingsCapacity, id, fd);
+	++g_fmLiveMappingsCount;
+	pthread_mutex_unlock(&g_fmLiveMappingsLock);
+	return id;
+}
+
+inline int FmLookupMappingFdNoLock(u32 id) // -1 when the id is not (or no longer) registered
+{
+	if (u32 capacity = g_fmLiveMappingsCapacity)
+		for (u32 i = (id * 2654435761u) & (capacity - 1); g_fmLiveMappings[i]; i = (i + 1) & (capacity - 1))
+			if (u32(g_fmLiveMappings[i] >> 32) == id)
+				return int(u32(g_fmLiveMappings[i])) - 1;
+	return -1;
+}
+
+inline int FmLookupMappingFd(u32 id)
+{
+	pthread_mutex_lock(&g_fmLiveMappingsLock);
+	int fd = FmLookupMappingFdNoLock(id);
+	pthread_mutex_unlock(&g_fmLiveMappingsLock);
+	return fd;
+}
+
+// expectedFd guards against a duplicated handle (same id, different local fd) unregistering the
+// creator's live entry — only the creator's own close may remove it.
+inline void FmUnregisterMappingFd(u32 id, int expectedFd)
+{
+	pthread_mutex_lock(&g_fmLiveMappingsLock);
+	if (u32 capacity = g_fmLiveMappingsCapacity)
+		for (u32 i = (id * 2654435761u) & (capacity - 1); g_fmLiveMappings[i]; i = (i + 1) & (capacity - 1))
+			if (u32(g_fmLiveMappings[i] >> 32) == id)
+			{
+				if (int(u32(g_fmLiveMappings[i])) - 1 != expectedFd)
+					break;
+				// backward-shift deletion keeps probe chains intact without tombstones
+				u32 j = i;
+				while (true)
+				{
+					g_fmLiveMappings[j] = 0;
+					u32 k = j;
+					while (true)
+					{
+						k = (k + 1) & (capacity - 1);
+						if (!g_fmLiveMappings[k])
+							break;
+						u32 home = (u32(g_fmLiveMappings[k] >> 32) * 2654435761u) & (capacity - 1);
+						bool between = j <= k ? (home <= j || home > k) : (home <= j && home > k);
+						if (between)
+							break;
+					}
+					if (!g_fmLiveMappings[k])
+						break;
+					g_fmLiveMappings[j] = g_fmLiveMappings[k];
+					j = k;
+				}
+				--g_fmLiveMappingsCount;
+				break;
+			}
+	pthread_mutex_unlock(&g_fmLiveMappingsLock);
+}
+#endif // !UBA_STUB_BUILD
+
 #if PLATFORM_LINUX
 	// Linux syscall UAPI constants — the attach side must run in the static stub blob (no libc,
 	// no librt), so everything a detoured process touches uses raw syscalls.
@@ -84,6 +185,9 @@ static void InternalDiscard(Logger& logger, u8* mem, u64 size, const tchar* from
 		#define UBA_NR_RECVMSG      47
 		#define UBA_NR_SETSOCKOPT   54
 		#define UBA_NR_GETSOCKOPT   55
+		#define UBA_NR_NANOSLEEP    35
+		#define UBA_NR_DUP          32
+		#define UBA_NR_FCNTL        72
 	#elif defined(__aarch64__)
 		#define UBA_NR_CLOSE        57
 		#define UBA_NR_CLONE        220
@@ -103,6 +207,9 @@ static void InternalDiscard(Logger& logger, u8* mem, u64 size, const tchar* from
 		#define UBA_NR_RECVMSG      212
 		#define UBA_NR_SETSOCKOPT   208
 		#define UBA_NR_GETSOCKOPT   209
+		#define UBA_NR_NANOSLEEP    101
+		#define UBA_NR_DUP          23
+		#define UBA_NR_FCNTL        25
 	#else
 		#error "UbaFileMapping.inl: unsupported Linux architecture"
 	#endif
@@ -162,6 +269,11 @@ static void InternalDiscard(Logger& logger, u8* mem, u64 size, const tchar* from
 			if (UbaSyscallIsErr(rs.r1))
 				return rs.r1;
 			int s = (int)rs.r1;
+			// Bounded IO both directions — a dead or wedged fd server must surface as an error to the
+			// caller, never leave a detoured process blocked in recvmsg forever.
+			struct { long sec; long usec; } tv { 10, 0 };
+			RawSyscallDirect(UBA_NR_SETSOCKOPT, s, UBA_SOL_SOCKET, UBA_SO_RCVTIMEO, (long)&tv, sizeof(tv));
+			RawSyscallDirect(UBA_NR_SETSOCKOPT, s, UBA_SOL_SOCKET, UBA_SO_SNDTIMEO, (long)&tv, sizeof(tv));
 			UbaSockaddrUn sa;
 			int saLen = FmFillFdSockAddr(sa, creatorPid);
 			res = RawSyscallDirect(UBA_NR_CONNECT, s, (long)&sa, saLen).r1;
@@ -228,9 +340,18 @@ static void InternalDiscard(Logger& logger, u8* mem, u64 size, const tchar* from
 			auto ra = RawSyscallDirect(UBA_NR_ACCEPT4, g_fmFdServerListen, 0, 0, UBA_SOCK_CLOEXEC);
 			if (UbaSyscallIsErr(ra.r1))
 			{
-				if (-ra.r1 == UBA_EINTR)
-					continue;
-				return nullptr; // listen fd gone — process teardown
+				// Exit only when the listen fd itself is dead (process teardown). Everything else —
+				// ECONNABORTED from a client that died mid-connect, transient EMFILE/ENFILE — must not
+				// kill the server: it is the only fd source for every detoured process in the session.
+				long err = -ra.r1;
+				if (err == 9 /*EBADF*/ || err == 22 /*EINVAL*/ || err == 88 /*ENOTSOCK*/)
+					return nullptr;
+				if (err == 23 /*ENFILE*/ || err == 24 /*EMFILE*/)
+				{
+					struct { long sec; long nsec; } ts { 0, 10*1000*1000 };
+					RawSyscallDirect(UBA_NR_NANOSLEEP, (long)&ts, 0, 0);
+				}
+				continue;
 			}
 			int c = (int)ra.r1;
 			struct { long sec; long usec; } tv { 5, 0 }; // bounded IO so a wedged client can't stall the server
@@ -243,8 +364,9 @@ static void InternalDiscard(Logger& logger, u8* mem, u64 size, const tchar* from
 			long rr;
 			do { rr = RawSyscallDirect(UBA_NR_RECVMSG, c, (long)&mh, 0).r1; } while (rr == -UBA_EINTR);
 
-			// Only serve fds that are (a) requested by the same uid, (b) tagged as ours, (c) actually
-			// one of our memfds — never arbitrary fd numbers (sockets, files).
+			// Only serve fds that are (a) requested by the same uid, (b) tagged as ours, (c) registered
+			// live mapping ids — the low 32 bits are an id resolved through g_fmLiveMappings, never a
+			// raw fd number, so a closed mapping (or recycled fd number) is EBADF instead of the wrong file.
 			u64 status = 1; // EPERM
 			struct { int pid; unsigned uid; unsigned gid; } cred = { 0, ~0u, ~0u };
 			int credLen = sizeof(cred);
@@ -252,22 +374,20 @@ static void InternalDiscard(Logger& logger, u8* mem, u64 size, const tchar* from
 			int reqFd = -1;
 			if (rr == sizeof(req) && cred.uid == (unsigned)myUid && (req & FileMappingMemfdFlag) && u32((req & ~FileMappingMemfdFlag) >> 32) == u32(myPid))
 			{
-				char linkPath[64], linkTarget[64];
-				snprintf(linkPath, sizeof(linkPath), "/proc/self/fd/%u", u32(req & 0xffffffffu));
-				long linkLen = RawReadlinkat(linkPath, linkTarget, sizeof(linkTarget) - 1);
-				if (linkLen > 0)
-				{
-					linkTarget[linkLen] = 0;
-					if (strncmp(linkTarget, "/memfd:", 7) == 0)
-					{
-						reqFd = int(req & 0xffffffffu);
-						status = 0;
-					}
-					else
-						status = 1; // EPERM — real fd but not a memfd
-				}
+				// Dup under the registry lock — the creator may close (and something else recycle)
+				// the registered fd between lookup and sendmsg; the dup pins the right object.
+				pthread_mutex_lock(&g_fmLiveMappingsLock);
+				int liveFd = FmLookupMappingFdNoLock(u32(req & 0xffffffffu));
+				long dupRes = liveFd == -1 ? -9L /*EBADF — closed or never registered*/ : RawSyscallDirect(UBA_NR_DUP, liveFd, 0, 0).r1;
+				pthread_mutex_unlock(&g_fmLiveMappingsLock);
+				if (UbaSyscallIsErr(dupRes))
+					status = u64(-dupRes);
 				else
-					status = 9; // EBADF — creator already closed it (request raced FileMapping_Close)
+				{
+					reqFd = (int)dupRes;
+					RawSyscallDirect(UBA_NR_FCNTL, reqFd, 2 /*F_SETFD*/, 1 /*FD_CLOEXEC*/);
+					status = 0;
+				}
 			}
 
 			UbaIovec riov { &status, sizeof(status) };
@@ -285,6 +405,8 @@ static void InternalDiscard(Logger& logger, u8* mem, u64 size, const tchar* from
 			}
 			long sr;
 			do { sr = RawSyscallDirect(UBA_NR_SENDMSG, c, (long)&rmh, 0).r1; } while (sr == -UBA_EINTR);
+			if (reqFd != -1)
+				RawSyscallDirect(UBA_NR_CLOSE, reqFd, 0, 0); // our dup; the receiver got its own copy at sendmsg
 			RawSyscallDirect(UBA_NR_CLOSE, c, 0, 0);
 		}
 	}
@@ -323,17 +445,19 @@ static void InternalDiscard(Logger& logger, u8* mem, u64 size, const tchar* from
 	{
 		long probeFd = RawSyscallDirect(UBA_NR_MEMFD_CREATE, (long)"ubaprobe", UBA_MFD_CLOEXEC, 0).r1;
 		if (UbaSyscallIsErr(probeFd)) { snprintf(outWhy, whyCap, "memfd_create errno=%ld", -probeFd); return false; }
+		u32 probeId = FmRegisterMappingFd((int)probeFd); // the server resolves ids, not fd numbers
 		long myPid = RawSyscallDirect(UBA_NR_GETPID, 0, 0, 0).r1;
 		long child = FmRawFork();
 		if (child == 0)
 		{ // child: raw syscalls only — glibc/wine state is unsafe after a raw fork. Exit code carries the errno.
-			long got = FmFetchFdViaSocket(FileMappingMemfdFlag | (u64(u32(myPid)) << 32) | u64(u32(probeFd)));
+			long got = FmFetchFdViaSocket(FileMappingMemfdFlag | (u64(u32(myPid)) << 32) | u64(probeId));
 			RawSyscallDirect(UBA_NR_EXIT_GROUP, got < 0 ? 128 + (-got & 0x7f) : 0, 0, 0);
 			__builtin_unreachable();
 		}
-		if (child < 0) { RawSyscallDirect(UBA_NR_CLOSE, probeFd, 0, 0); snprintf(outWhy, whyCap, "fork errno=%ld", -child); return false; }
+		if (child < 0) { FmUnregisterMappingFd(probeId, (int)probeFd); RawSyscallDirect(UBA_NR_CLOSE, probeFd, 0, 0); snprintf(outWhy, whyCap, "fork errno=%ld", -child); return false; }
 		long status = 0;
 		long w = RawSyscallDirect(UBA_NR_WAIT4, child, (long)&status, 0, 0).r1;
+		FmUnregisterMappingFd(probeId, (int)probeFd);
 		RawSyscallDirect(UBA_NR_CLOSE, probeFd, 0, 0); // only after the child has fetched it
 		if (UbaSyscallIsErr(w)) { snprintf(outWhy, whyCap, "wait4 errno=%ld", -w); return false; }
 		if ((status & 0x7f) != 0) { snprintf(outWhy, whyCap, "killed sig %ld", status & 0x7f); return false; }
@@ -389,6 +513,11 @@ static void InternalDiscard(Logger& logger, u8* mem, u64 size, const tchar* from
 		if (s == -1)
 			return -errno;
 		fcntl(s, F_SETFD, FD_CLOEXEC);
+		// Bounded IO both directions — a dead or wedged fd server must surface as an error to the
+		// caller, never leave a detoured process blocked in recvmsg forever.
+		timeval tv { 10, 0 };
+		setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+		setsockopt(s, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
 		sockaddr_un sa;
 		FmFillFdSockAddr(sa, u32((handleInternal & ~FileMappingMemfdFlag) >> 32));
 		long res = -EPROTO;
@@ -441,9 +570,14 @@ static void InternalDiscard(Logger& logger, u8* mem, u64 size, const tchar* from
 			int c = accept(g_fmFdServerListen, nullptr, nullptr);
 			if (c == -1)
 			{
-				if (errno == EINTR)
-					continue;
-				return nullptr; // listen fd gone — process teardown
+				// Exit only when the listen fd itself is dead (process teardown). Everything else —
+				// ECONNABORTED from a client that died mid-connect, transient EMFILE/ENFILE — must not
+				// kill the server: it is the only fd source for every detoured process in the session.
+				if (errno == EBADF || errno == EINVAL || errno == ENOTSOCK)
+					return nullptr;
+				if (errno == ENFILE || errno == EMFILE)
+					usleep(10000);
+				continue;
 			}
 			fcntl(c, F_SETFD, FD_CLOEXEC);
 			timeval tv { 5, 0 }; // bounded IO so a wedged client can't stall the server
@@ -454,25 +588,24 @@ static void InternalDiscard(Logger& logger, u8* mem, u64 size, const tchar* from
 			ssize_t rr;
 			while ((rr = recv(c, &req, sizeof(req), 0)) == -1 && errno == EINTR) {}
 
-			// Only serve fds that are (a) requested by the same uid, (b) tagged as ours, (c) actually
-			// one of our anonymous mapping fds — never arbitrary fd numbers (sockets, files).
+			// Only serve fds that are (a) requested by the same uid, (b) tagged as ours, (c) registered
+			// live mapping ids — the low 32 bits are an id resolved through g_fmLiveMappings, never a
+			// raw fd number, so a closed mapping (or recycled fd number) is EBADF instead of the wrong file.
 			u64 status = EPERM;
 			int reqFd = -1;
 			uid_t peerUid = ~0u; gid_t peerGid = ~0u;
 			getpeereid(c, &peerUid, &peerGid);
 			if (rr == sizeof(req) && peerUid == myUid && (req & FileMappingMemfdFlag) && u32((req & ~FileMappingMemfdFlag) >> 32) == myPid)
 			{
-				struct stat st;
-				int fd = int(req & 0xffffffffu);
-				if (fstat(fd, &st) != 0)
-					status = EBADF; // creator already closed it (request raced FileMapping_Close)
-				else if (st.st_nlink != 0)
-					status = EPERM; // anonymous mapping fds are always unlinked
-				else
-				{
-					reqFd = fd;
-					status = 0;
-				}
+				// Dup under the registry lock — the creator may close (and something else recycle)
+				// the registered fd between lookup and sendmsg; the dup pins the right object.
+				pthread_mutex_lock(&g_fmLiveMappingsLock);
+				int liveFd = FmLookupMappingFdNoLock(u32(req & 0xffffffffu));
+				reqFd = liveFd == -1 ? -1 : dup(liveFd);
+				status = reqFd == -1 ? u64(liveFd == -1 ? EBADF /*closed or never registered*/ : errno) : 0;
+				pthread_mutex_unlock(&g_fmLiveMappingsLock);
+				if (reqFd != -1)
+					fcntl(reqFd, F_SETFD, FD_CLOEXEC);
 			}
 
 			iovec iov { &status, sizeof(status) };
@@ -491,6 +624,8 @@ static void InternalDiscard(Logger& logger, u8* mem, u64 size, const tchar* from
 			}
 			ssize_t sr;
 			while ((sr = sendmsg(c, &mh, 0)) == -1 && errno == EINTR) {}
+			if (reqFd != -1)
+				close(reqFd); // our dup; the receiver got its own copy at sendmsg
 			close(c);
 		}
 	}
@@ -577,17 +712,19 @@ static void InternalDiscard(Logger& logger, u8* mem, u64 size, const tchar* from
 		int probeFd = shm_open(name, O_CREAT | O_RDWR | O_EXCL, S_IRUSR | S_IWUSR);
 		if (probeFd == -1) { snprintf(outWhy, whyCap, "shm_open errno=%d", errno); return false; }
 		shm_unlink(name);
-		u64 handleValue = FileMappingMemfdFlag | (u64(u32(getpid())) << 32) | u64(u32(probeFd));
+		u32 probeId = FmRegisterMappingFd(probeFd); // the server resolves ids, not fd numbers
+		u64 handleValue = FileMappingMemfdFlag | (u64(u32(getpid())) << 32) | u64(probeId);
 		pid_t child = fork();
 		if (child == 0)
 		{
 			long got = FmFetchFdViaSocket(handleValue);
 			_exit(got < 0 ? 128 + int(-got & 0x7f) : 0);
 		}
-		if (child < 0) { close(probeFd); snprintf(outWhy, whyCap, "fork errno=%d", errno); return false; }
+		if (child < 0) { FmUnregisterMappingFd(probeId, probeFd); close(probeFd); snprintf(outWhy, whyCap, "fork errno=%d", errno); return false; }
 		int status = 0;
 		pid_t w;
 		while ((w = waitpid(child, &status, 0)) == -1 && errno == EINTR) {}
+		FmUnregisterMappingFd(probeId, probeFd);
 		close(probeFd); // only after the child has fetched it
 		if (w == -1) { snprintf(outWhy, whyCap, "waitpid errno=%d", errno); return false; }
 		if (!WIFEXITED(status)) { snprintf(outWhy, whyCap, "killed sig %d", WTERMSIG(status)); return false; }
@@ -759,7 +896,7 @@ FileMappingHandle FileMapping_Create(Logger& logger, u32 flProtect, u64 maxSize,
 	}
 	SetLastError(0);
 	FileMappingHandle h;
-	h.internal = FileMappingMemfdFlag | (u64(u32(getpid())) << 32) | u64(u32(shmFd)); // tagged (creatorPid, creatorFd)
+	h.internal = FileMappingMemfdFlag | (u64(u32(getpid())) << 32) | u64(FmRegisterMappingFd(shmFd)); // tagged (creatorPid, mappingId)
 	h.shmFd = shmFd;
 	return h;
 #endif // !PLATFORM_WINDOWS
@@ -946,8 +1083,11 @@ bool FileMapping_Close(Logger& logger, FileMappingHandle h, const fmchar* hint)
 	// The kernel reclaims the memory when the last fd ref drops across all processes; nothing to
 	// unlink. internal == ~0ull marks a FileMapping_CreateFromFile handle whose fd is caller-owned.
 	if (h.shmFd != -1 && h.internal != ~0ull)
+	{
+		FmUnregisterMappingFd(u32(h.internal), h.shmFd);
 		if (FmClose(h.shmFd) != 0)
 			UBA_ASSERTF(false, "Failed to close file mapping fd %d (%s)", h.shmFd, hint);
+	}
 	return true;
 #endif
 }
@@ -1090,7 +1230,13 @@ FileMappingHandle FileMapping_DuplicateFromHost(FileMappingHandle handle, const 
 	if (r < 0)
 	{
 		SetLastError((int)-r);
-		UBA_ASSERTF(false, "mapping fd fetch (pid=%u fd=%u) failed for %s (errno %d)", u32((handle.internal & ~FileMappingMemfdFlag) >> 32), u32(handle.internal & 0xffffffffu), hint, (int)-r);
+		// Loud also in release — a silent {} surfaces as a null deref far from the failure.
+	#if !UBA_STUB_BUILD
+		char err[256];
+		int errLen = snprintf(err, sizeof(err), "UbaFileMapping: mapping fd fetch (pid=%u id=%u) failed for %s (errno %d)\n", u32((handle.internal & ~FileMappingMemfdFlag) >> 32), u32(handle.internal & 0xffffffffu), hint, (int)-r);
+		ssize_t ignored = write(2, err, (size_t)errLen); (void)ignored;
+	#endif
+		UBA_ASSERTF(false, "mapping fd fetch (pid=%u id=%u) failed for %s (errno %d)", u32((handle.internal & ~FileMappingMemfdFlag) >> 32), u32(handle.internal & 0xffffffffu), hint, (int)-r);
 		return {};
 	}
 	FileMappingHandle newHandle = handle;
@@ -1125,7 +1271,13 @@ u8* FileMapping_MapFromHost2(FileMappingHandle handle, u64 size, u64 offset, Mem
 	if (r < 0)
 	{
 		SetLastError((int)-r);
-		UBA_ASSERTF(false, "mapping fd fetch (pid=%u fd=%u) failed for %s (errno %d)", u32((handle.internal & ~FileMappingMemfdFlag) >> 32), u32(handle.internal & 0xffffffffu), hint, (int)-r);
+		// Loud also in release — a silent nullptr surfaces as a null deref far from the failure.
+	#if !UBA_STUB_BUILD
+		char err[256];
+		int errLen = snprintf(err, sizeof(err), "UbaFileMapping: mapping fd fetch (pid=%u id=%u) failed for %s (errno %d)\n", u32((handle.internal & ~FileMappingMemfdFlag) >> 32), u32(handle.internal & 0xffffffffu), hint, (int)-r);
+		ssize_t ignored = write(2, err, (size_t)errLen); (void)ignored;
+	#endif
+		UBA_ASSERTF(false, "mapping fd fetch (pid=%u id=%u) failed for %s (errno %d)", u32((handle.internal & ~FileMappingMemfdFlag) >> 32), u32(handle.internal & 0xffffffffu), hint, (int)-r);
 		return nullptr;
 	}
 	int shmFd = (int)r;
