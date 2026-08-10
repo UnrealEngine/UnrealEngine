@@ -66,9 +66,6 @@ private:
 	friend class FTexture2DUpdate;
 	friend class FTexture2DMipAllocator_Virtual;
 
-	/** Resource memory allocated by the owner for serialize bulk mip data into								*/
-	FTexture2DResourceMem* ResourceMem;
-
 	/** Another resource being proxied by this one. */
 	const FTexture2DResource* const ProxiedResource = nullptr;
 

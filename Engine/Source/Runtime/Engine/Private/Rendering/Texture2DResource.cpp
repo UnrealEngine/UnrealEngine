@@ -29,7 +29,6 @@ static TAutoConsoleVariable<int32> CVarForceHighestMipOnUITexturesEnabled(
  */
 FTexture2DResource::FTexture2DResource(UTexture2D* InOwner, const FStreamableRenderResourceState& InState)
 	: FStreamableTextureResource(InOwner, InOwner->GetPlatformData(), InState, true)
-	, ResourceMem(InOwner->ResourceMem)
 {
 	// Retrieve initial mip data.
 	MipData.AddZeroed(State.MaxNumLODs);
@@ -47,7 +46,6 @@ FTexture2DResource::FTexture2DResource(UTexture2D* InOwner, const FStreamableRen
 
 FTexture2DResource::FTexture2DResource(UTexture2D* InOwner, const FTexture2DResource* InProxiedResource)
 	: FStreamableTextureResource(InOwner, InProxiedResource->PlatformData, FStreamableRenderResourceState(), true)
-	, ResourceMem(InOwner->ResourceMem)
 	, ProxiedResource(InProxiedResource)
 {
 	CacheSamplerStateInitializer(InOwner);
@@ -59,15 +57,6 @@ FTexture2DResource::FTexture2DResource(UTexture2D* InOwner, const FTexture2DReso
  */
 FTexture2DResource::~FTexture2DResource()
 {
-	// free resource memory that was preallocated
-	// The deletion needs to happen in the rendering thread.
-	FTexture2DResourceMem* InResourceMem = ResourceMem;
-	ENQUEUE_RENDER_COMMAND(DeleteResourceMem)(
-		[InResourceMem](FRHICommandList& RHICmdList)
-		{
-			delete InResourceMem;
-		});
-
 	// Make sure we're not leaking memory if InitRHI has never been called.
 	for( int32 MipIndex=0; MipIndex<MipData.Num(); MipIndex++ )
 	{
@@ -117,7 +106,6 @@ void FTexture2DResource::CreateTexture(FRHICommandListBase& RHICmdList)
 
 	const FString Name = TextureName.ToString();
 
-	// create texture with ResourceMem data when available
 	FRHITextureCreateDesc Desc =
 		FRHITextureCreateDesc::Create2D(*Name, RequestedMip->SizeX, RequestedMip->SizeY, PixelFormat)
 		.SetNumMips(State.NumRequestedLODs)
@@ -126,41 +114,21 @@ void FTexture2DResource::CreateTexture(FRHICommandListBase& RHICmdList)
 		.SetClassName(NAME_FTexture2DResource)
 		.SetOwnerName(GetOwnerName());
 
-	if (ResourceMem)
-	{
-		Desc.SetInitActionBulkData(ResourceMem);
-	}
-
 	TextureRHI = RHICmdList.CreateTexture(Desc);
 
-	// if( ResourceMem && !State.bReadyForStreaming) // To investigate!
-	if (ResourceMem)
+	// Read the resident mip-levels into the RHI texture.
+	for (int32 RHIMipIdx = 0; RHIMipIdx < State.NumRequestedLODs; ++RHIMipIdx)
 	{
-		// when using resource memory the RHI texture has already been initialized with data and won't need to have mips copied
-		check(State.NumRequestedLODs == ResourceMem->GetNumMips());
-		check(RequestedMip->SizeX == ResourceMem->GetSizeX() && RequestedMip->SizeY == ResourceMem->GetSizeY());
-		for( int32 MipIndex=0; MipIndex < MipData.Num(); MipIndex++ )
+		const int32 ResourceMipIdx = RHIMipIdx + RequestedMipIdx;
+		if (MipData[ResourceMipIdx])
 		{
-			MipData[MipIndex] = nullptr;
-			MipDataSize[MipIndex] = 0;
-		}
-	}
-	else
-	{
-		// Read the resident mip-levels into the RHI texture.
-		for (int32 RHIMipIdx = 0; RHIMipIdx < State.NumRequestedLODs; ++RHIMipIdx)
-		{
-			const int32 ResourceMipIdx = RHIMipIdx + RequestedMipIdx;
-			if (MipData[ResourceMipIdx])
-			{
-				uint32 DestPitch = -1;
-				uint64 Size = ~0ULL;
-				void* TheMipData = RHICmdList.GetAsImmediate().LockTexture2D(TextureRHI, RHIMipIdx, RLM_WriteOnly, DestPitch, false /* bLockWithinMiptail */, true /* bFlushRHIThread */, &Size);
-				//check(Size != ~0ULL);
+			uint32 DestPitch = -1;
+			uint64 Size = ~0ULL;
+			void* TheMipData = RHICmdList.GetAsImmediate().LockTexture2D(TextureRHI, RHIMipIdx, RLM_WriteOnly, DestPitch, false /* bLockWithinMiptail */, true /* bFlushRHIThread */, &Size);
+			//check(Size != ~0ULL);
 
-				GetData( ResourceMipIdx, TheMipData, DestPitch, Size );
-				RHICmdList.GetAsImmediate().UnlockTexture2D(TextureRHI, RHIMipIdx, false );
-			}
+			GetData(ResourceMipIdx, TheMipData, DestPitch, Size);
+			RHICmdList.GetAsImmediate().UnlockTexture2D(TextureRHI, RHIMipIdx, false);
 		}
 	}
 }
@@ -184,8 +152,6 @@ void FTexture2DResource::CreatePartiallyResidentTexture(FRHICommandListBase& RHI
 
 	RHICmdList.GetAsImmediate().VirtualTextureSetFirstMipInMemory(TextureRHI, CurrentFirstMip);
 	RHICmdList.GetAsImmediate().VirtualTextureSetFirstMipVisible(TextureRHI, CurrentFirstMip);
-
-	check( ResourceMem == nullptr );
 
 	// Read the resident mip-levels into the RHI texture.
 	for( int32 MipIndex=CurrentFirstMip; MipIndex < State.MaxNumLODs; MipIndex++ )

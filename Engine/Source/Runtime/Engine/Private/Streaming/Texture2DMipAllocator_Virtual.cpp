@@ -158,11 +158,7 @@ void FTexture2DMipAllocator_Virtual::DoConvertToVirtualWithNewMips(FRHICommandLi
 				FRHITextureCreateDesc::Create2D(TEXT("FTexture2DUpdate"), MipMap0.SizeX, MipMap0.SizeY, Context.Resource->GetPixelFormat())
 				.SetNumMips(ResourceState.MaxNumLODs)
 				.SetFlags(Context.Resource->GetCreationFlags() | ETextureCreateFlags::Virtual);
-			if (Resource2D->ResourceMem)
-			{
-				CreateDesc.SetInitActionBulkData(Resource2D->ResourceMem);
-			}
-
+			
 			IntermediateTextureRHI = RHICmdList.CreateTexture(CreateDesc);
 
 			RHICmdList.VirtualTextureSetFirstMipInMemory(IntermediateTextureRHI, CurrentFirstLODIdx);

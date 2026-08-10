@@ -22,7 +22,6 @@
 #include "Templates/UniquePtr.h"
 #include "VirtualTexturing.h"
 
-class FTexture2DResourceMem;
 class UTexture;
 class UTexture2D;
 class UTexture2DArray;

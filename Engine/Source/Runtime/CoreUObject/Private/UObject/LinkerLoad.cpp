@@ -81,8 +81,6 @@
 #include "CoreGlobalsInternal.h"
 #include "UObject/ObjectHandleTracking.h"
 
-class FTexture2DResourceMem;
-
 #define LOCTEXT_NAMESPACE "LinkerLoad"
 
 DECLARE_STATS_GROUP_VERBOSE(TEXT("Linker Load"), STATGROUP_LinkerLoad, STATCAT_Advanced);
@@ -545,22 +543,6 @@ namespace FLinkerDefs
 {
 	/** Number of progress steps for reporting status to a GUI while loading packages */
 	const int32 TotalProgressSteps = 5;
-}
-
-/**
- * Creates a platform-specific ResourceMem. If an AsyncCounter is provided, it will allocate asynchronously.
- *
- * @param SizeX				Width of the stored largest mip-level
- * @param SizeY				Height of the stored largest mip-level
- * @param NumMips			Number of stored mips
- * @param TexCreateFlags	ETextureCreateFlags bit flags
- * @param AsyncCounter		If specified, starts an async allocation. If NULL, allocates memory immediately.
- * @return					Platform-specific ResourceMem.
- */
-static FTexture2DResourceMem* CreateResourceMem(int32 SizeX, int32 SizeY, int32 NumMips, uint32 Format, uint32 TexCreateFlags, FThreadSafeCounter* AsyncCounter)
-{
-	FTexture2DResourceMem* ResourceMem = NULL;
-	return ResourceMem;
 }
 
 static FORCEINLINE bool IsCoreUObjectPackage(const FName& PackageName)

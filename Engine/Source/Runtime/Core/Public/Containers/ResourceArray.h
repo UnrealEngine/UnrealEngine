@@ -169,55 +169,6 @@ struct FResourceBulkDataArrayView : public FResourceBulkDataInterface
 		// do nothing
 	}
 };
-
-
-/**
- * Allows for direct GPU mem allocation for texture resource.
- */
-class FTexture2DResourceMem : public FResourceBulkDataInterface
-{
-public:
-
-	/**
-	 * @param MipIdx index for mip to retrieve
-	 * @return ptr to the offset in bulk memory for the given mip
-	 */
-	[[nodiscard]] virtual void* GetMipData(int32 MipIdx) = 0;
-
-	/**
-	 * @return total number of mips stored in this resource
-	 */
-	[[nodiscard]] virtual int32	GetNumMips() = 0;
-
-	/** 
-	 * @return width of texture stored in this resource
-	 */
-	[[nodiscard]] virtual int32 GetSizeX() = 0;
-
-	/** 
-	 * @return height of texture stored in this resource
-	 */
-	[[nodiscard]] virtual int32 GetSizeY() = 0;
-
-	/**
-	 * @return Whether the resource memory is properly allocated or not.
-	 */
-	[[nodiscard]] virtual bool IsValid() = 0;
-
-	/**
-	 * @return Whether the resource memory has an async allocation request and it's been completed.
-	 */
-	[[nodiscard]] virtual bool HasAsyncAllocationCompleted() const = 0;
-
-	/** Blocks the calling thread until the allocation has been completed. */
-	virtual void FinishAsyncAllocation() = 0;
-
-	/** Cancels any async allocation. */
-	virtual void CancelAsyncAllocation() = 0;
-
-	virtual ~FTexture2DResourceMem() = default;
-};
-
 #if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_6_0
 #include "Serialization/MemoryLayout.h"
 #endif

@@ -63,7 +63,6 @@
 UTexture2D::UTexture2D(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 	, PrivatePlatformData(nullptr)
-	, ResourceMem(nullptr)
 {
 	PendingUpdate = nullptr;
 	SRGB = true;
@@ -471,11 +470,6 @@ int32 UTexture2D::GetExtData() const
 		return PrivatePlatformData->GetExtData();
 	}
 	return 0;
-}
-
-bool UTexture2D::GetResourceMemSettings(int32 FirstMipIdx, int32& OutSizeX, int32& OutSizeY, int32& OutNumMips, uint32& OutTexCreateFlags)
-{
-	return false;
 }
 
 void UTexture2D::Serialize(FArchive& Ar)
@@ -1168,15 +1162,10 @@ FTextureResource* UTexture2D::CreateResource()
 				}
 				else
 				{
-					PostInitState = GetResourcePostInitState(GetPlatformData(), !bTemporarilyDisableStreaming, ResourceMem ? ResourceMem->GetNumMips() : 0, NumMips);
+					PostInitState = GetResourcePostInitState(GetPlatformData(), !bTemporarilyDisableStreaming, 0, NumMips);
 				}
 
-				FTexture2DResource* Texture2DResource = new FTexture2DResource(this, PostInitState);
-				// preallocated memory for the UTexture2D resource is now owned by this resource
-				// and will be freed by the RHI resource or when the FTexture2DResource is deleted
-				ResourceMem = nullptr;
-
-				return Texture2DResource;
+				return new FTexture2DResource(this, PostInitState);
 			}
 		}
 	}

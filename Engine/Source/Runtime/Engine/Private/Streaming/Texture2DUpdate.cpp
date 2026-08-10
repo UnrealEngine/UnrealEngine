@@ -101,11 +101,6 @@ void FTexture2DUpdate::DoConvertToVirtualWithNewMips(FRHICommandListImmediate& R
 				.SetNumMips(ResourceState.MaxNumLODs)
 				.SetFlags(Context.Resource->GetCreationFlags() | ETextureCreateFlags::Virtual);
 
-			if (Context.Resource->ResourceMem)
-			{
-				Desc.SetInitActionBulkData(Context.Resource->ResourceMem);
-			}
-
 			Desc.DetermineInititialState();
 
 			IntermediateTextureRHI = RHICmdList.CreateTexture(Desc);
@@ -144,11 +139,6 @@ bool FTexture2DUpdate::DoConvertToNonVirtual(FRHICommandListImmediate& RHICmdLis
 				FRHITextureCreateDesc::Create2D(TEXT("FTexture2DUpdate"), PendingFirstMipMap.SizeX, PendingFirstMipMap.SizeY, Context.Resource->GetPixelFormat())
 				.SetNumMips(ResourceState.NumRequestedLODs)
 				.SetFlags(Context.Resource->GetCreationFlags());
-
-			if (Context.Resource->ResourceMem)
-			{
-				Desc.SetInitActionBulkData(Context.Resource->ResourceMem);
-			}
 
 			Desc.DetermineInititialState();
 

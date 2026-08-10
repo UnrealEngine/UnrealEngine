@@ -13,7 +13,6 @@
 
 #include "Texture2D.generated.h"
 
-class FTexture2DResourceMem;
 class FTexture2DResource;
 struct FTexture2DMipMap;
 struct FUpdateTextureRegion2D;
@@ -26,7 +25,8 @@ class UTexture2D : public UTexture
 public:
 
 	/** keep track of first mip level used for ResourceMem creation */
-	UPROPERTY()
+	UE_DEPRECATED(6.0, "FirstResourceMemMip will be removed as ResourceMem no longer exists.")
+	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "FirstResourceMemMip will be removed as ResourceMem no longer exists."))
 	int32 FirstResourceMemMip;
 
 public:
@@ -92,9 +92,6 @@ public:
 	/* cooked platform data for this texture */
 	TMap<FString, FTexturePlatformData*> CookedPlatformData;
 #endif
-
-	/** memory used for directly loading bulk mip data */
-	FTexture2DResourceMem*		ResourceMem;
 
 protected:
 
@@ -269,18 +266,6 @@ public:
 	 * Returns the global mip map bias applied as an offset for 2d textures.
 	 */
 	ENGINE_API static float GetGlobalMipMapLODBias();
-
-	/**
-	 * Calculates and returns the corresponding ResourceMem parameters for this texture.
-	 *
-	 * @param FirstMipIdx		Index of the largest mip-level stored within a seekfree (level) package
-	 * @param OutSizeX			[out] Width of the stored largest mip-level
-	 * @param OutSizeY			[out] Height of the stored largest mip-level
-	 * @param OutNumMips		[out] Number of stored mips
-	 * @param OutTexCreateFlags	[out] ETextureCreateFlags bit flags
-	 * @return					true if the texture should use a ResourceMem. If false, none of the out parameters will be filled in.
-	 */
-	bool GetResourceMemSettings(int32 FirstMipIdx, int32& OutSizeX, int32& OutSizeY, int32& OutNumMips, uint32& OutTexCreateFlags);
 
 	/**
 	*	Asynchronously update a set of regions of a texture with new data.
