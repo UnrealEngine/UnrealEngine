@@ -427,7 +427,8 @@ namespace UE::Tasks
 		CORE_API void EndTask   (FNodeRef& TaskNode);
 
 		CORE_API bool WaitForTaskBegin();
-		CORE_API void WaitForTaskEnd(FNode* TaskToWaitFor = nullptr);
+		CORE_API void WaitForTaskEnd(FNodeRef const& TaskToWaitFor);
+		CORE_API void WaitForTaskEnd(TConstArrayView<FNodeRef> TasksToWaitFor);
 
 		CORE_API void AssertHasNode();
 	}
@@ -1157,6 +1158,8 @@ public:
 
 			CORE_API bool WaitImpl(FTimeout Timeout);
 
+			bool TryWaitOnNamedThread();
+
 		private:
 			// the number of times that the task should be unlocked before it can be scheduled or completed
 			// initial count is 1 for launching the task (it can't be scheduled before it's launched)
@@ -1215,8 +1218,30 @@ public:
 				{
 					TASKGRAPH_VERBOSE_EVENT_SCOPE(FPrerequisites::PopAll);
 					UE::TUniqueLock Lock(Mutex);
+				#if UE_TASK_TIMING_ENABLE
+					NextRetractionIndex = 0;
+				#endif
 					return MoveTemp(Prerequisites);
 				}
+
+			#if UE_TASK_TIMING_ENABLE
+				FTaskBase* GetNextForRetraction()
+				{
+					TASKGRAPH_VERBOSE_EVENT_SCOPE(FPrerequisites::GetNextForRetraction);
+					UE::TUniqueLock Lock(Mutex);
+					while (NextRetractionIndex < Prerequisites.Num())
+					{
+						FTaskBase* Task = Prerequisites[NextRetractionIndex++];
+						if (!Task->IsCompleted())
+						{
+							Task->AddRef();
+							return Task;
+						}
+					}
+
+					return nullptr;
+				}
+			#endif
 
 				void Lock()
 				{
@@ -1229,6 +1254,9 @@ public:
 				}
 			private:
 				TArray<FTaskBase*, AllocatorType> Prerequisites;
+			#if UE_TASK_TIMING_ENABLE
+				uint32 NextRetractionIndex = 0;
+			#endif
 				UE::FMutex Mutex{ UE::AcquireLock }; // Start locked by default to avoid compare exchange during construction.
 			};
 
@@ -1547,10 +1575,6 @@ namespace UE::Tasks
 				Size <= SmallTaskSize ? SmallTaskAllocator.Free(Ptr) : FMemory::Free(Ptr);
 			}
 		};
-
-		// waiting on named threads that replicates TaskGraph logic
-		// returns true if called on a named thread
-		CORE_API bool TryWaitOnNamedThread(FTaskBase& Task);
 
 		// a special kind of task that is used for signalling or dependency management. It can have prerequisites or be used as a prerequisite for other tasks. 
 		// It's optimized for the fact that it doesn't have a task body and so doesn't need to be scheduled and executed

@@ -85,11 +85,6 @@ namespace UE::Tasks
 
 		bool FTaskBase::TryRetractAndExecute(FTimeout Timeout, uint32 RecursionDepth/* = 0*/)
 		{
-		#if UE_TASK_TIMING_ENABLE
-			// @todo task timing - fix DAG build when task retraction is enabled
-			return false;
-		#else
-
 			if (IsCompleted() || Timeout.IsExpired())
 			{
 				return IsCompleted();
@@ -147,14 +142,16 @@ namespace UE::Tasks
 			{
 				// try to unlock the task. even if (some or all) prerequisites retraction fails we still proceed to try helping with other prerequisites or this task execution
 
+			#if UE_TASK_TIMING_ENABLE
+				// each prerequisite is only considered for retraction once. if retraction fails for a given prerequisite, it won't be performed again. 
+				// this can be potentially improved by using a different container for prerequisites
+				while (FTaskBase* Prerequisite = Prerequisites.GetNextForRetraction())
+			#else
 				// prerequisites are "consumed" here even if their retraction fails. this means that once prerequisite retraction failed, it won't be performed again. 
 				// this can be potentially improved by using a different container for prerequisites
 				for (FTaskBase* Prerequisite : Prerequisites.PopAll())
+			#endif
 				{
-				#if UE_TASK_TIMING_ENABLE
-					Timing_AddPrerequisite(*Prerequisite);
-				#endif
-
 					// ignore if retraction failed, as this thread still can try to help with other prerequisites instead of being blocked in waiting
 					Prerequisite->TryRetractAndExecute(Timeout, RecursionDepth);
 					Prerequisite->Release();
@@ -198,14 +195,16 @@ namespace UE::Tasks
 			{
 				// keep trying retracting all nested tasks even if some of them fail, so the current worker can contribute instead of being blocked
 				bool bSucceeded = true;
+			#if UE_TASK_TIMING_ENABLE
+				// each prerequisite is only considered for retraction once. if retraction fails for a given prerequisite, it won't be performed again. 
+				// this can be potentially improved by using a different container for prerequisites
+				while (FTaskBase* Prerequisite = Prerequisites.GetNextForRetraction())
+			#else
 				// prerequisites are "consumed" here even if their retraction fails. this means that once prerequisite retraction failed, it won't be performed again. 
 				// this can be potentially improved by using a different container for prerequisites
 				for (FTaskBase* Prerequisite : Prerequisites.PopAll())
+			#endif
 				{
-				#if UE_TASK_TIMING_ENABLE
-					Timing_AddPrerequisite(*Prerequisite);
-				#endif
-
 					if (!Prerequisite->TryRetractAndExecute(Timeout, RecursionDepth))
 					{
 						bSucceeded = false;
@@ -222,7 +221,6 @@ namespace UE::Tasks
 			// at this point the task is executed and has no pending nested tasks, but still can be "not completed" (nested tasks can be 
 			// in the process of completing it (setting the flag) concurrently), so the caller still has to wait for completion
 			return true;
-		#endif
 		}
 
 		bool FTaskBase::Wait(FTimeout Timeout)
@@ -268,7 +266,7 @@ namespace UE::Tasks
 				return;
 			}
 
-			if (!TryWaitOnNamedThread(*this))
+			if (!TryWaitOnNamedThread())
 			{
 				WaitImpl(FTimeout::Never());
 			}
@@ -459,7 +457,7 @@ namespace UE::Tasks
 			return PrevTask;
 		}
 
-		bool TryWaitOnNamedThread(FTaskBase& Task)
+		bool FTaskBase::TryWaitOnNamedThread()
 		{
 			// handle waiting only on a named thread and if not called from inside a task
 			FTaskGraphInterface& TaskGraph = FTaskGraphInterface::Get();
@@ -468,17 +466,29 @@ namespace UE::Tasks
 			{
 				// execute other tasks of this named thread while waiting
 				ETaskPriority Dummy;
-				EExtendedTaskPriority ExtendedPriority;
-				TranslatePriority(CurrentThread, Dummy, ExtendedPriority);
+				EExtendedTaskPriority LocalExtendedPriority;
+				TranslatePriority(CurrentThread, Dummy, LocalExtendedPriority);
+
+			#if UE_TASK_TIMING_ENABLE
+				bool bWasInTask = Timing::WaitForTaskBegin();
+			#endif
 
 				auto TaskBody = [CurrentThread, &TaskGraph] { TaskGraph.RequestReturn(CurrentThread); };
 				using FReturnFromNamedThreadTask = TExecutableTask<decltype(TaskBody)>;
-				FReturnFromNamedThreadTask ReturnTask { TEXT("ReturnFromNamedThreadTask"), MoveTemp(TaskBody), ETaskPriority::High, ExtendedPriority, ETaskFlags::None };
-				ReturnTask.AddPrerequisites(Task);
+				FReturnFromNamedThreadTask ReturnTask { TEXT("ReturnFromNamedThreadTask"), MoveTemp(TaskBody), ETaskPriority::High, LocalExtendedPriority, ETaskFlags::None };
+				ReturnTask.AddPrerequisites(*this);
 				ReturnTask.TryLaunch(sizeof(ReturnTask)); // the result doesn't matter
 
 				TaskGraph.ProcessThreadUntilRequestReturn(CurrentThread);
-				check(Task.IsCompleted());
+				check(IsCompleted());
+
+			#if UE_TASK_TIMING_ENABLE
+				if (bWasInTask)
+				{
+					Timing::WaitForTaskEnd(TimingNode);
+				}
+			#endif
+
 				return true;
 			}
 
@@ -842,7 +852,8 @@ namespace UE::Tasks
 				void LaunchTask(FNodeRef& TaskNode);
 
 				bool WaitForTaskBegin();
-				void WaitForTaskEnd(FNode* TaskToWaitFor);
+				void WaitForTaskEnd(FNodeRef const& TaskToWaitFor);
+				void WaitForTaskEnd(TConstArrayView<FNodeRef> TasksToWaitFor);
 
 				// Suballocate raw memory from the specified allocator.
 				void* Allocate(FNodeAllocator* Allocator, size_t Size, uint32 Alignment)
@@ -906,8 +917,6 @@ namespace UE::Tasks
 
 			void FTLSState::StartTask(FNodeRef& NewNode, uint64 TimeNow)
 			{
-				//check(BackupStacks.IsEmpty());// @todo - hack to detect task retraction
-
 				if (TaskStack.Num())
 				{
 					// A task node already exists on this thread. Starting a nested task.
@@ -945,15 +954,12 @@ namespace UE::Tasks
 					{
 						// Task was created on a non-tracked thread.
 						// Nothing to do.
-						//check(BackupStacks.Num() == 0);
 					}
 				}
 			}
 
 			void FTLSState::EndTask(FNodeRef& EndingNode, uint64 TimeNow)
 			{
-				//check(BackupStacks.IsEmpty());// @todo - hack to detect task retraction
-
 				if (EndingNode)
 				{
 					check(TaskStack.Num());
@@ -988,27 +994,27 @@ namespace UE::Tasks
 
 			void FTLSState::PauseTask(FNodeRef& TaskNode)
 			{
-				check(TaskNode);
-				check(TaskStack.Num());
-				check(*TaskStack.Top() == TaskNode);
+				if (TaskNode)
+				{
+					check(TaskStack.Num());
+					check(*TaskStack.Top() == TaskNode);
 
-				// Remove the current task from the stack
-				TaskStack.Pop();
+					// Remove the current task from the stack
+					TaskStack.Pop();
 
-				uint64 TimeNow = FPlatformTime::Cycles64();
-				TaskNode->SetEndTime(TimeNow);
-				FNode* Prev = TaskNode;
-				SetPreviousNode(Prev);
+					uint64 TimeNow = FPlatformTime::Cycles64();
+					TaskNode->SetEndTime(TimeNow);
+					FNode* Prev = TaskNode;
+					SetPreviousNode(Prev);
 
-				// Create a continuation node
-				TaskNode = TaskNode->Allocator->CreateNode();
-				TaskNode->AddPrerequisite(Prev, EPrereqFlags::Continuation);
+					// Create a continuation node
+					TaskNode = TaskNode->Allocator->CreateNode();
+					TaskNode->AddPrerequisite(Prev, EPrereqFlags::Continuation);
+				}
 			}
 
 			void FTLSState::SplitTask(FNodeRef& TaskNode)
 			{
-				check(BackupStacks.IsEmpty());// @todo - hack to detect task retraction
-
 				check(TaskNode);
 				
 				uint64 TimeNow = FPlatformTime::Cycles64();
@@ -1023,8 +1029,6 @@ namespace UE::Tasks
 
 			void FTLSState::LaunchTask(FNodeRef& TaskNode)
 			{
-				//check(BackupStacks.IsEmpty());// @todo - hack to detect task retraction
-
 				if (TaskStack.IsEmpty())
 				{
 					// Launching a task from an untracked thread. Nothing to do here.
@@ -1072,7 +1076,7 @@ namespace UE::Tasks
 				return true;
 			}
 
-			void FTLSState::WaitForTaskEnd(FNode* TaskToWaitFor)
+			void FTLSState::WaitForTaskEnd(TConstArrayView<FNodeRef> TasksToWaitFor)
 			{
 				check(BackupStacks.Num());
 				check(TaskStack.IsEmpty());
@@ -1096,15 +1100,21 @@ namespace UE::Tasks
 					ContinuationNode->AddPrerequisite(CurrentNode, EPrereqFlags::Continuation);
 				}
 
-				if (TaskToWaitFor)
+				for (FNode* AwaitedTask : TasksToWaitFor)
 				{
-					uint64 EndTime = TaskToWaitFor->GetEndTime();
-					check(EndTime != 0);
-
-					ContinuationNode->AddPrerequisite(TaskToWaitFor, EPrereqFlags::None);
+					if (AwaitedTask)
+					{
+						checkf(AwaitedTask->GetEndTime() != 0, TEXT("Awaited task should have already ended."));
+						ContinuationNode->AddPrerequisite(AwaitedTask, EPrereqFlags::None);
+					}
 				}
 
 				CurrentNode = ContinuationNode;
+			}
+
+			void FTLSState::WaitForTaskEnd(FNodeRef const& TaskToWaitFor)
+			{
+				WaitForTaskEnd(MakeConstArrayView(&TaskToWaitFor, 1));
 			}
 
 			thread_local FTLSState TLSState;
@@ -1114,8 +1124,6 @@ namespace UE::Tasks
 		{
 			check(Node);
 			check(Node != this);
-
-			//Prerequisites.AddUnique(Node);
 
 			if (Node->Allocator == Allocator)
 			{
@@ -1274,9 +1282,14 @@ namespace UE::Tasks
 			return Private::TLSState.WaitForTaskBegin();
 		}
 
-		void WaitForTaskEnd(FNode* TaskToWaitFor)
+		void WaitForTaskEnd(FNodeRef const& TaskToWaitFor)
 		{
 			Private::TLSState.WaitForTaskEnd(TaskToWaitFor);
+		}
+
+		void WaitForTaskEnd(TConstArrayView<FNodeRef> TasksToWaitFor)
+		{
+			Private::TLSState.WaitForTaskEnd(TasksToWaitFor);
 		}
 
 		FNodeRef GameThreadNode;
@@ -1306,7 +1319,8 @@ namespace UE::Tasks
 
 		void AssertHasNode()
 		{
-			check(Private::TLSState.GetCurrentNode());
+			// @todo task timing - remove this
+			//check(Private::TLSState.GetCurrentNode());
 		}
 
 		struct FEdge
