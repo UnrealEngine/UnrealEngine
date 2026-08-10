@@ -3,6 +3,7 @@
 #include "AlphaBlend.h"
 #include "Animation/TrajectoryTypes.h"
 #include "AnimNextInteractionIslandDependency.h"
+#include "AnimNode/MotionMatchingNode.h"
 #include "CoreMinimal.h"
 #include "Features/IModularFeatures.h"
 #include "Module/AnimNextModule.h"
@@ -15,6 +16,8 @@
 #include "PoseSearchInteractionAlignment.h"
 #include "PoseSearchSteerAlongTrajectory.h"
 #include "RigVMCore/RigVMRegistry.h"
+#include "UAF/AnimNodeCore/UAFAnimNodeDescContainer.h"
+#include "UAF/AnimNodeCore/UAFAnimNodeFactory.h"
 
 namespace UE::UAF::PoseSearch
 {
@@ -53,15 +56,29 @@ public:
 
 		UE::UAF::FEvaluationNotifiesTrait::RegisterEvaluationHandler(UNotifyState_PoseSearchInteractionAlignment::StaticClass(), FEvaluationNotify_PoseSearchInteractionAlignment::StaticStruct());
 		UE::UAF::FEvaluationNotifiesTrait::RegisterEvaluationHandler(UNotifyState_PoseSearchSteerAlongTrajectory::StaticClass(), FEvaluationNotify_PoseSearchSteerAlongTrajectory::StaticStruct());
+
+		DatabaseClassPath = FUAFAnimNodeFactory::RegisterAsset(UPoseSearchDatabase::StaticClass(),
+			[](UObject* Object, FUAFAnimGraphUpdateContext& Context)
+				{
+					UPoseSearchDatabase* Database = CastChecked<UPoseSearchDatabase>(Object);
+					FMotionMatchingNodeDesc Desc;
+					Desc.Databases.Emplace(Database);
+					return MakeAnimNodeWithDesc<FMotionMatchingNode>(Context, Desc);
+				});
 	}
 
 	virtual void ShutdownModule() override
 	{
+		FUAFAnimNodeFactory::UnregisterAsset(DatabaseClassPath);
+
 		UE::UAF::FEvaluationNotifiesTrait::UnregisterEvaluationHandler(UNotifyState_PoseSearchSteerAlongTrajectory::StaticClass());
 		UE::UAF::FEvaluationNotifiesTrait::UnregisterEvaluationHandler(UNotifyState_PoseSearchInteractionAlignment::StaticClass());
 
 		IModularFeatures::Get().UnregisterModularFeature(UE::PoseSearch::IInteractionIslandDependency::FeatureName, &UE::PoseSearch::FAnimNextInteractionIslandDependency::ModularFeature);
 	}
+
+private:
+	FTopLevelAssetPath DatabaseClassPath;
 };
 
 }

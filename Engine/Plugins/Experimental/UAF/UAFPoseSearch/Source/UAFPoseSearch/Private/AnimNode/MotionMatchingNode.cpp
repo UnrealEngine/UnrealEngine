@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "MotionMatchingNode.h"
+#include "AnimNode/MotionMatchingNode.h"
 
 #include "Animation/AnimRootMotionProvider.h"
 #include "Animation/AnimSequence.h"
@@ -632,6 +632,16 @@ UStruct* FMotionMatchingNode::GetDebugStruct() const
 FUAFAnimNodePtr FMotionMatchingNodeDesc::CreateInstance(FUAFAnimGraphUpdateContext& Context) const
 {
 	return MakeAnimNode<FMotionMatchingNode>(Context, *this);
+}
+
+void* FMotionMatchingNodeDesc::GetInterface(FUAFAnimNodeDescInterfaceId Id)
+{
+	if (Id == IUAFAnimNodeDescHasAsset::InterfaceId)
+	{
+		return static_cast<IUAFAnimNodeDescHasAsset*>(this);
+	}
+
+	return nullptr;
 }
 
 } // namespace UE::UAF

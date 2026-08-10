@@ -14,6 +14,7 @@
 #include "UAF/AnimNodeCore/UAFAnimNodeInterfaceCache.h"
 #include "UAF/AnimNodeCore/UAFInlineAnimNode.h"
 #include "UAF/AnimNodeCore/UAFTransitionDesc.h"
+#include "UAF/AnimNodes/IUAFAnimNodeDescHasAsset.h"
 #include "UAF/AnimNodes/IUAFAnimNodeTimeline.h"
 #include "UAF/AnimNodes/UAFBlendStackNode.h"
 #include "UAF/AnimOpCore/UAFAnimOp.h"
@@ -65,6 +66,8 @@ namespace UE::UAF
 	class FMotionMatchingNode : public FUAFAnimNode
 	{
 	public:
+		typedef FMotionMatchingNodeDesc DescType;
+
 		FMotionMatchingNode(FUAFAnimGraphUpdateContext& Context, const FMotionMatchingNodeDesc& InData);
 
 		// FUAFAnimNode impl
@@ -107,6 +110,9 @@ namespace UE::UAF
 	// Latent trait properties become directly read UPROPERTYs since the node accesses its desc directly.
 	USTRUCT(DisplayName = "Motion Matching")
 	struct FMotionMatchingNodeDesc : public FUAFAnimNodeDesc
+#if CPP
+		, public IUAFAnimNodeDescHasAsset
+#endif
 	{
 		GENERATED_BODY()
 
@@ -196,6 +202,15 @@ namespace UE::UAF
 		FName WarpingTranslationCurveName;
 
 		// FUAFAnimNodeDesc impl
-		virtual FUAFAnimNodePtr CreateInstance(FUAFAnimGraphUpdateContext& Context) const override;
+		UAFPOSESEARCH_API virtual FUAFAnimNodePtr CreateInstance(FUAFAnimGraphUpdateContext& Context) const override;
+		UAFPOSESEARCH_API virtual void* GetInterface(FUAFAnimNodeDescInterfaceId Id) override;
+
+		// IUAFAnimNodeDescHasAsset impl
+		// The first database stands in for the node's asset, driving the details panel thumbnail
+		virtual UObject* GetAsset() const override { return Databases.IsEmpty() ? nullptr : Databases[0].GetConstantValue(); }
+
+		// NAME_None keeps Databases editable in place: unlike the single-asset player nodes, motion matching
+		// searches an array of databases, which the header's single-slot asset selector can't represent.
+		virtual FName GetAssetPropertyName() const override { return NAME_None; }
 	};
 }
