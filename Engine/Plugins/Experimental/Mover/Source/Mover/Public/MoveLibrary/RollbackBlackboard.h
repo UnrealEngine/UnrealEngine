@@ -4,6 +4,7 @@
 
 #include "RollbackCircularBuffer.h"
 #include "MoverLog.h"
+#include "Misc/GeneratedTypeName.h"
 #include "Misc/TransactionallySafeRWLock.h"
 #include "UObject/Interface.h"
 #include "UObject/Object.h"
@@ -124,6 +125,9 @@ public:
 
 		uint32                       FixedSize = 0;
 		double                       MaxLifetimeSecs = -1.0;
+
+		/** Returns true if every setting is identical, meaning both settings describe the same entry. */
+		UE_API bool Matches(const EntrySettings& Other) const;
 	};
 
 private:
@@ -165,6 +169,21 @@ private:
 		virtual ~BlackboardEntryBase()
 		{
 		}
+
+		bool HasMatchingSettings(const EntrySettings& InSettings) const
+		{
+			return Settings.Matches(InSettings);
+		}
+
+		bool HasMatchingType(FName InEntryTypeName) const
+		{
+			return EntryTypeName == InEntryTypeName;
+		}
+
+		FName GetEntryTypeName() const
+		{
+			return EntryTypeName;
+		}
 		
 		void OnSimulationFrameEnd()
 		{
@@ -187,6 +206,9 @@ private:
 		virtual void ResetPredictiveElement() {}
 
 		EntrySettings Settings;
+
+		// Identifies the type this entry stores. Entries are held type-erased, so this is the only way to detect a a differing type.
+		FName EntryTypeName;
 		
 		TRollbackCircularBuffer<EntryTimeStamp> Timestamps;
 
@@ -208,6 +230,8 @@ private:
 			: BlackboardEntryBase(InSettings, InBufferSize, InBufferFlags)
 			, EntryBuffer(InBufferSize, InBufferFlags), DefaultValue()
 		{
+			EntryTypeName = GetGeneratedTypeName<EntryT>();
+
 			// JAH TODO: Consider making the initial object required, so we can also initialize where in the buffer we point to
 			if (OptionalInitialObj)
 			{
@@ -347,10 +371,20 @@ public:
 	template<typename EntryT>
 	bool CreateEntry(FName EntryName, const EntrySettings& InSettings)
 	{
-		if (EntryMap.Contains(EntryName))
+		if (BlackboardEntryBase* ExistingEntry = FindEntry(EntryName))
 		{
-			UE_LOGF(LogMover, Verbose, "Skipping attempt to create a new blackboard entry named %ls since it already exists. Policy settings from the first entry will be retained.", *EntryName.ToString());
-			return false;
+			// Prevent entry name collisions where the type and/or settings don't match
+			const FName RequestedTypeName(GetGeneratedTypeName<EntryT>());
+			if (!ExistingEntry->HasMatchingType(RequestedTypeName))
+			{
+				UE_LOGF(LogMover, Warning, "Rejecting attempt to create a blackboard entry named %ls holding type %ls, because it already exists holding type %ls. The existing entry is left untouched.",
+					*EntryName.ToString(), *RequestedTypeName.ToString(), *ExistingEntry->GetEntryTypeName().ToString());
+				return false;
+			}
+
+			const bool bSettingsMatch = ExistingEntry->HasMatchingSettings(InSettings);
+			UE_LOGF(LogMover, Verbose, "Skipping attempt to create a new blackboard entry named %ls since it already exists. Existing policy settings will be retained.", *EntryName.ToString());
+			return bSettingsMatch;
 		}
 
 		const uint32 BufferSize = BlackboardEntryBase::ComputeBufferSize(InSettings.SizingPolicy, InSettings.FixedSize);
@@ -370,7 +404,7 @@ private:
 	{
 		// TODO: Verify this isn't happening mid-sim on the sim thread (_Internal should be used instead)
 
-		if (BlackboardEntry<EntryT>* Entry = static_cast<BlackboardEntry<EntryT>*>(FindEntry(ObjName)))
+		if (BlackboardEntry<EntryT>* Entry = FindTypedEntry<EntryT>(ObjName))
 		{
 			Entry->SetValueAtTime_External(Obj, CurrentSimTimeStamp);
 			return true;
@@ -384,7 +418,7 @@ private:
 	template<typename EntryT>
 	bool TryGet_External(FName ObjName, EntryT& OutFoundValue) const
 	{
-		if (BlackboardEntry<EntryT>* Entry = static_cast<BlackboardEntry<EntryT>*>(FindEntry(ObjName)))
+		if (BlackboardEntry<EntryT>* Entry = FindTypedEntry<EntryT>(ObjName))
 		{
 			return Entry->TryGetValueAtTime_External(CurrentSimTimeStamp, OutFoundValue);
 		}
@@ -398,7 +432,7 @@ private:
 	template<typename EntryT>
 	const EntryT* TryGetRef_External(FName ObjName) const
 	{
-		if (BlackboardEntry<EntryT>* Entry = static_cast<BlackboardEntry<EntryT>*>(FindEntry(ObjName)))
+		if (BlackboardEntry<EntryT>* Entry = FindTypedEntry<EntryT>(ObjName))
 		{
 			return Entry->TryGetRefAtTime_External(CurrentSimTimeStamp);
 		}
@@ -414,7 +448,7 @@ private:
 		check((bIsSimulationInProgress && (InProgressSimFrameThreadId == FPlatformTLS::GetCurrentThreadId())) || 
 			  (bIsRollbackInProgress && (InRollbackThreadId == FPlatformTLS::GetCurrentThreadId()))) ;
 
-		if (BlackboardEntry<EntryT>* Entry = static_cast<BlackboardEntry<EntryT>*>(FindEntry(ObjName)))
+		if (BlackboardEntry<EntryT>* Entry = FindTypedEntry<EntryT>(ObjName))
 		{
 			Entry->SetValueAtTime_Internal(Obj, InProgressSimTimeStamp);
 			return true;
@@ -429,7 +463,7 @@ private:
 		check((bIsSimulationInProgress && (InProgressSimFrameThreadId == FPlatformTLS::GetCurrentThreadId())) ||
 			  (bIsRollbackInProgress && (InRollbackThreadId == FPlatformTLS::GetCurrentThreadId())));
 
-		if (BlackboardEntry<EntryT>* Entry = static_cast<BlackboardEntry<EntryT>*>(FindEntry(ObjName)))
+		if (BlackboardEntry<EntryT>* Entry = FindTypedEntry<EntryT>(ObjName))
 		{
 			return Entry->TryGetValueAtTime_Internal(InProgressSimTimeStamp, OutFoundValue);
 		}
@@ -443,7 +477,7 @@ private:
 		check((bIsSimulationInProgress && (InProgressSimFrameThreadId == FPlatformTLS::GetCurrentThreadId())) ||
 			  (bIsRollbackInProgress && (InRollbackThreadId == FPlatformTLS::GetCurrentThreadId())));
 
-		if (BlackboardEntry<EntryT>* Entry = static_cast<BlackboardEntry<EntryT>*>(FindEntry(ObjName)))
+		if (BlackboardEntry<EntryT>* Entry = FindTypedEntry<EntryT>(ObjName))
 		{
 			return Entry->TryGetRefAtTime_Internal(InProgressSimTimeStamp);
 		}
@@ -458,7 +492,7 @@ private:
 	{
 		check(InPredictionThreadId == FPlatformTLS::GetCurrentThreadId());
 
-		if (BlackboardEntry<EntryT>* Entry = static_cast<BlackboardEntry<EntryT>*>(FindEntry(ObjName)))
+		if (BlackboardEntry<EntryT>* Entry = FindTypedEntry<EntryT>(ObjName))
 		{
 			Entry->SetValueAtTime_Predictive(Obj, InProgressSimTimeStamp);
 			return true;
@@ -472,7 +506,7 @@ private:
 	{
 		check(InPredictionThreadId == FPlatformTLS::GetCurrentThreadId());
 
-		if (BlackboardEntry<EntryT>* Entry = static_cast<BlackboardEntry<EntryT>*>(FindEntry(ObjName)))
+		if (BlackboardEntry<EntryT>* Entry = FindTypedEntry<EntryT>(ObjName))
 		{
 			return Entry->TryGetValueAtTime_Predictive(InProgressSimTimeStamp, OutFoundValue);
 		}
@@ -485,7 +519,7 @@ private:
 	{
 		check(InPredictionThreadId == FPlatformTLS::GetCurrentThreadId());
 
-		if (BlackboardEntry<EntryT>* Entry = static_cast<BlackboardEntry<EntryT>*>(FindEntry(ObjName)))
+		if (BlackboardEntry<EntryT>* Entry = FindTypedEntry<EntryT>(ObjName))
 		{
 			return Entry->TryGetRefAtTime_Predictive(InProgressSimTimeStamp);
 		}
@@ -503,6 +537,28 @@ private:
 		}
 
 		return nullptr;
+	}
+
+	template<typename EntryT>
+	BlackboardEntry<EntryT>* FindTypedEntry(FName EntryName) const
+	{
+		BlackboardEntryBase* FoundEntry = FindEntry(EntryName);
+		if (FoundEntry == nullptr)
+		{
+			return nullptr;
+		}
+
+#if !UE_BUILD_SHIPPING && !UE_BUILD_TEST
+		const FName RequestedTypeName(GetGeneratedTypeName<EntryT>());
+		if (!FoundEntry->HasMatchingType(RequestedTypeName))
+		{
+			UE_LOGF(LogMover, Error, "Cannot find blackboard entry named %ls as type %ls, because it holds type %ls. Treating it as missing.",
+				*EntryName.ToString(), *RequestedTypeName.ToString(), *FoundEntry->GetEntryTypeName().ToString());
+			return nullptr;
+		}
+#endif
+
+		return static_cast<BlackboardEntry<EntryT>*>(FoundEntry);
 	}
 
 

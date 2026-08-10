@@ -8,6 +8,15 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RollbackBlackboard)
 
 
+bool URollbackBlackboard::EntrySettings::Matches(const EntrySettings& Other) const
+{
+	return SizingPolicy == Other.SizingPolicy
+		&& PersistencePolicy == Other.PersistencePolicy
+		&& RollbackPolicy == Other.RollbackPolicy
+		&& FixedSize == Other.FixedSize
+		&& MaxLifetimeSecs == Other.MaxLifetimeSecs;
+}
+
 uint32 URollbackBlackboard::BlackboardEntryBase::ComputeBufferSize(EBlackboardSizingPolicy SizingPolicy, uint32 FixedBufferSize)
 {
 	uint32 BufferSize = 2;

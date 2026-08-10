@@ -72,7 +72,7 @@ public:
 	{
 		if (Blackboard == nullptr)
 		{
-			return false;
+			return nullptr;
 		}
 
 		return Blackboard->TryGetRef_External<EntryT>(ObjName);
