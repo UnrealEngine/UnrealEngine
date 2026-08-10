@@ -394,7 +394,7 @@ void FCameraEvaluationContext::ExecuteSetupAndTeardownRequests(FCameraDirectorEv
 			UObject* RequestedCameraObject = Request.CameraRig ? (UObject*)Request.CameraRig : (UObject*)Request.CameraRigProxy;
 			UE_LOGF(LogCameraSystem, Error, 
 					"Main layer camera rigs can only be activated/deactivated during the director's normal update. "
-	 					 "Ignoring request to activate/deactivate '%ls'.",
+					"Ignoring request to activate/deactivate '%ls'.",
 					*GetNameSafe(RequestedCameraObject));
 			continue;
 		}

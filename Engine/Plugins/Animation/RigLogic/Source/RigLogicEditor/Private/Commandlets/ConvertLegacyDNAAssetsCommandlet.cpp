@@ -328,8 +328,8 @@ int32 UConvertLegacyDNAAssetsCommandlet::Main(const FString& Params)
 			{
 				UE_LOGF(LogConvertLegacyDNA, Warning,
 					"Skipping %ls: -ReimportFromSource was requested but the source .dna is unavailable, "
-						 "and target %ls already exists. Refusing to overwrite via in-place conversion. "
-						 "Restore the source .dna or delete the existing target and re-run.",
+					"and target %ls already exists. Refusing to overwrite via in-place conversion. "
+					"Restore the source .dna or delete the existing target and re-run.",
 					*MeshPath, *TargetDNAPackagePath);
 				++NumAlreadyMigrated;
 				continue;

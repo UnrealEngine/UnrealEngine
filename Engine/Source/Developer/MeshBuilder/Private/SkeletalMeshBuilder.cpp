@@ -789,8 +789,8 @@ private:
 							{
 								UE_LOGF(LogSkeletalMesh, Error,
 									"Nanite ISKM encode: skeleton bone %u (from Section.BoneMap[%u]) has no unified mapping "
-										 "but vertex has non-zero weight %u. Nanite vertex would reference an invalid transform slot. "
-										 "Falling back to bone 0 (root) with zero weight for this influence.",
+									"but vertex has non-zero weight %u. Nanite vertex would reference an invalid transform slot. "
+									"Falling back to bone 0 (root) with zero weight for this influence.",
 									(uint32)PreRemapBoneIndex,
 									(uint32)PreRemapLocalIndex,
 									(uint32)InfluenceWeight);

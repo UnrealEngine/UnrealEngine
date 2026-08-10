@@ -558,7 +558,7 @@ namespace UsdWrapperUtils
 			LogUsd,
 			Error,
 			"The USD SDK is disabled because the executable is not forcing the ansi C allocator (you need to set 'FORCE_ANSI_ALLOCATOR=1' as a "
-				 "global definition on your project *.Target.cs file). Read the comments at the end of UnrealUSDWrapper.Build.cs for more details."
+			"global definition on your project *.Target.cs file). Read the comments at the end of UnrealUSDWrapper.Build.cs for more details."
 		);
 #endif	  // USD_FORCE_DISABLED
 	}

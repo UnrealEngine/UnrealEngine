@@ -152,7 +152,7 @@ void AGameplayCamerasPlayerCameraManager::ActivateGameplayCamera(UGameplayCamera
 						UObject* ActiveContextOwner = ActiveContext->GetOwner();
 						UE_LOGF(LogCameraSystem, Error,
 								"Couldn't insert camera director for '%ls.%ls' inside camera director for '%ls'. "
-									 "Activation failed.",
+								"Activation failed.",
 								*GetNameSafe(GameplayCamera->GetOwner()), *GetNameSafe(GameplayCamera),
 								*GetNameSafe(ActiveContextOwner));
 					}

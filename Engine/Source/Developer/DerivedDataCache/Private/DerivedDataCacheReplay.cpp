@@ -425,7 +425,7 @@ static bool ReadReplayFromArchive(ICacheReplayReader& Reader, FArchive& Ar, FUni
 		{
 			UE_LOGF(LogDerivedDataCache, Error,
 				"Replay: Failed to load compact binary at offset %" INT64_FMT ". "
-					 "Archive is at offset %" INT64_FMT " and has total size %" INT64_FMT ".",
+				"Archive is at offset %" INT64_FMT " and has total size %" INT64_FMT ".",
 				Offset, Ar.Tell(), Ar.TotalSize());
 			return false;
 		}
@@ -438,7 +438,7 @@ static bool ReadReplayFromArchive(ICacheReplayReader& Reader, FArchive& Ar, FUni
 			{
 				UE_LOGF(LogDerivedDataCache, Warning,
 					"Replay: Failed to load compressed buffer from binary field at offset %" INT64_FMT ". "
-						 "Archive is at offset %" INT64_FMT " and has total size %" INT64_FMT ".",
+					"Archive is at offset %" INT64_FMT " and has total size %" INT64_FMT ".",
 					Offset, Ar.Tell(), Ar.TotalSize());
 				bOk = false;
 				continue;
@@ -460,7 +460,7 @@ static bool ReadReplayFromArchive(ICacheReplayReader& Reader, FArchive& Ar, FUni
 			{
 				UE_LOGF(LogDerivedDataCache, Warning,
 					"Replay: Failed to decompress compressed buffer from binary field at offset %" INT64_FMT ". "
-						 "Archive is at offset %" INT64_FMT " and has total size %" INT64_FMT ".",
+					"Archive is at offset %" INT64_FMT " and has total size %" INT64_FMT ".",
 					Offset, Ar.Tell(), Ar.TotalSize());
 				bOk = false;
 				continue;
@@ -492,7 +492,7 @@ static bool ReadReplayFromArchive(ICacheReplayReader& Reader, FArchive& Ar, FUni
 		{
 			UE_LOGF(LogDerivedDataCache, Warning,
 				"Replay: Failed to load cache request from object field at offset %" INT64_FMT ". "
-					 "Archive is at offset %" INT64_FMT " and has total size %" INT64_FMT ".",
+				"Archive is at offset %" INT64_FMT " and has total size %" INT64_FMT ".",
 				Offset, Ar.Tell(), Ar.TotalSize());
 			bOk = false;
 			continue;

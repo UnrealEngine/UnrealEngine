@@ -1937,7 +1937,7 @@ namespace UE::Interchange::Private::MeshHelper
 			{
 				UE_LOGF(LogInterchangeImport, Warning
 					,"Invalid description while building nanite assembly data for mesh '%ls' - Skeletal "
-						  "meshes must have at least one bone influence per instance."
+					 "meshes must have at least one bone influence per instance."
 					,*MeshFactoryNode->GetDisplayLabel()
 				);
 				return;

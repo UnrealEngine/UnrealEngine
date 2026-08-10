@@ -1085,7 +1085,7 @@ namespace UsdToUnreal::NaniteAssemblyUtils
 		{
 			UE_LOGF(LogUsd, Warning
 				, "Invalid Nanite assembly pointinstancer '%ls' with different transforms and "
-					   "prototype indices array lengths (%d vs %d)"
+				  "prototype indices array lengths (%d vs %d)"
 				, *PointInstancerPrim.GetPrimPath().GetString()
 				, ProtoIndices.Num()
 				, Transforms.Num()

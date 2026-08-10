@@ -101,7 +101,7 @@ void UGameplayControlRotationComponent::InitializeControlRotationService(APlayer
 	{
 		UE_LOGF(LogCameraSystem, Error, 
 				"Can't find camera system host on the player controller. "
-				 	 "UGameplayControlRotationComponent requires using AGameplayCamerasPlayerCameraManager, or similar, as a camera manager.");
+				"UGameplayControlRotationComponent requires using AGameplayCamerasPlayerCameraManager, or similar, as a camera manager.");
 		return;
 	}
 

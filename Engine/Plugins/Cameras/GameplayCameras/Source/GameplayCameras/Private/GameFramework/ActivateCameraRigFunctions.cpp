@@ -75,7 +75,7 @@ void UActivateCameraRigFunctions::ActivateCameraRigImpl(UObject* WorldContextObj
 	{
 		UE_LOGF(LogCameraSystem, Error,
 				"Can't activate camera rig '%ls' on layer '%ls' because no camera system was found! "
-					 "Neither the player controller ('%ls') or the current view target ('%ls') have one.",
+				"Neither the player controller ('%ls') or the current view target ('%ls') have one.",
 				*GetNameSafe(CameraRig),
 				*UEnum::GetValueAsString(EvaluationLayer),
 				*GetNameSafe(PlayerController),

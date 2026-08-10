@@ -533,7 +533,7 @@ void FPakFileCacheStoreData::PutCachedData(const TCHAR* CacheKey, TArrayView<con
 
 				UE_LOGF(LogDerivedDataCache, Warning,
 					"%ls: Repeated put of %ls with different sized contents. Multiple contents will be in the file, "
-					     "but only the last will be in the index. This has wasted %" INT64_FMT " bytes in the file.",
+					"but only the last will be in the index. This has wasted %" INT64_FMT " bytes in the file.",
 					*CachePath, CacheKey, Item->Size);
 				CacheItems.Remove(Key);
 			}

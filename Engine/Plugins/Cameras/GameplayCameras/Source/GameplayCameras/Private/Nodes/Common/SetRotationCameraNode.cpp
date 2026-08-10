@@ -67,7 +67,7 @@ void FSetRotationCameraNodeEvaluator::OnRun(const FCameraNodeEvaluationParams& P
 			{
 				UE_LOGF(LogCameraSystem, Error, 
 						"SetRotationCameraNode: cannot offset in context space when there is "
-							 "no current context set.");
+						"no current context set.");
 				return;
 			}
 			break;

@@ -215,7 +215,7 @@ void LockFileCommand(const TArray<FString>& Args)
 		UE_LOGF(
 			LogAIAssistant, Warning, 
 			"AIAssistant.LockFile: Please provide a package path. "
-				 "Usage: AIAssistant.LockFile <PackagePath>");
+			"Usage: AIAssistant.LockFile <PackagePath>");
 		return;
 	}
 
@@ -244,7 +244,7 @@ void UnlockFileCommand(const TArray<FString>& Args)
 		UE_LOGF(
 			LogAIAssistant, Warning,
 			"AIAssistant.UnlockFile: Please provide a package path. "
-				 "Usage: AIAssistant.UnlockFile <PackagePath>");
+			"Usage: AIAssistant.UnlockFile <PackagePath>");
 		return;
 	}
 

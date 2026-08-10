@@ -217,7 +217,7 @@ bool FTransactionBufferManager::SetOverrideBuffer(UTransactor* InOverrideBuffer)
 		UE_LOGF(
 			LogAIAssistant, Warning,
 			"SetOverrideBuffer: Cannot set override while another override is active. "
-				 "Call RestoreGlobalBuffer() first.");
+			"Call RestoreGlobalBuffer() first.");
 		return false;
 	}
 

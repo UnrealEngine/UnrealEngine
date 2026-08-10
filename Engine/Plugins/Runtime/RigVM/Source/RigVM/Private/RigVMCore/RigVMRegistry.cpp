@@ -1350,7 +1350,7 @@ void FRigVMRegistry_NoLock::RegisterNativizedCallable_NoLock(uint32 InCallableHa
 		// Same hash, different function — conflict; warn but don't overwrite
 		UE_LOGF(LogRigVM, Warning,
 			"RegisterNativizedCallable: callable hash 0x%08X is already mapped to function index %d; "
-				 "ignoring conflicting registration for function index %d.",
+			"ignoring conflicting registration for function index %d.",
 			InCallableHash, *ExistingIndex, InFunctionIndex);
 		return;
 	}

@@ -172,7 +172,7 @@ struct FOrbitCaptureState : TSharedFromThis<FOrbitCaptureState>
 		{
 			UE_LOGF(LogSemanticSearchCapture, Warning,
 				"OrbitCapture: AngleGrid.Step below minimum %.3f (Pitch=%.3f Yaw=%.3f); clamping. "
-				     "Steps must be positive and at least %.3f or candidate-angle generation cannot make progress.",
+				"Steps must be positive and at least %.3f or candidate-angle generation cannot make progress.",
 				MinAngleStep, InAngleGrid.Pitch.Step, InAngleGrid.Yaw.Step, MinAngleStep);
 		}
 

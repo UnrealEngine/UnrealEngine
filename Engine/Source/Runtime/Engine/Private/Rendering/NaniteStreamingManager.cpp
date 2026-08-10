@@ -696,9 +696,10 @@ void FStreamingManager::Add( FResources* Resources )
 		{
 			const uint32 MaxPagePoolSize = GetMaxPagePoolSizeInMB();
 			const uint32 StreamingPoolSize = uint32((uint64(MaxStreamingPages) << NANITE_STREAMING_PAGE_GPU_SIZE_BITS) >> 20);
-			UE_LOGF(LogNaniteStreaming, Fatal, "Cannot allocate more root pages %d/%d. Pool resource has grown to maximum size of %dMB.\n"
-													"%dMB is spent on streaming data, leaving %dMB for %d root pages.",
-													MaxRootPages, MaxRootPages, MaxPagePoolSize, StreamingPoolSize, MaxPagePoolSize - StreamingPoolSize, MaxRootPages);
+			UE_LOGF(LogNaniteStreaming, Fatal,
+				"Cannot allocate more root pages %d/%d. Pool resource has grown to maximum size of %dMB.\n"
+				"%dMB is spent on streaming data, leaving %dMB for %d root pages.",
+				MaxRootPages, MaxRootPages, MaxPagePoolSize, StreamingPoolSize, MaxPagePoolSize - StreamingPoolSize, MaxRootPages);
 		}
 		RootPageInfos.SetNum(ClusterPageData.Allocator.GetMaxSize());
 

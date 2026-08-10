@@ -441,7 +441,7 @@ void FFileSystemCacheStoreMaintainer::Loop()
 
 		UE_LOGF(LogDerivedDataCache, Log,
 			"%ls: Maintenance finished in %ls and deleted %u files with total size %" UINT64_FMT " MiB "
-				 "and %u empty folders. Scanned %u files in %u folders with total size %" UINT64_FMT " MiB.",
+			"and %u empty folders. Scanned %u files in %u folders with total size %" UINT64_FMT " MiB.",
 			*CachePath, *(ScanEnd - ScanStart).ToString(), DeleteFileCount, DeleteSize / 1024 / 1024,
 			DeleteFolderCount, FileCount, FolderCount, ScannedSize / 1024 / 1024);
 
@@ -1974,7 +1974,7 @@ FOptionalCacheRecord FFileSystemCacheStore::PutCacheRecord(
 					{
 						UE_LOGF(LogDerivedDataCache, Log,
 							"%ls: Cache put of non-deterministic record will overwrite existing record due to "
-							     "missing value %ls with hash %ls for %ls from '%.*ls'",
+							"missing value %ls with hash %ls for %ls from '%.*ls'",
 							*CachePath, *WriteToString<32>(Value.GetId()), *WriteToString<48>(Value.GetRawHash()),
 							*WriteToString<96>(Key), Name.Len(), Name.GetData());
 						return false;

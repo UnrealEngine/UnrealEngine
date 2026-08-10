@@ -3578,8 +3578,8 @@ UObject* StaticAllocateObject
 			// If the object has the garbage flag set, it was marked as ready to destroy but still exists so it cannot be reallocated before garbage collection clears it.
 			UE_LOGF(LogUObjectGlobals, Fatal,
 				"%lsCannot replace existing object of a different class.\n"
-				     "\tNew Object: %ls %ls.%ls\n"
-				     "\tExisting Object: %ls %ls(0x%08x 0x%08x)",
+				"\tNew Object: %ls %ls.%ls\n"
+				"\tExisting Object: %ls %ls(0x%08x 0x%08x)",
 				ErrorPrefix, *InClass->GetPathName(), InOuter ? *InOuter->GetPathName() : TEXT(""), *InName.ToString(),
 				*Obj->GetFullName(nullptr, EObjectFullNameFlags::IncludeClassPackage),
 				Obj->HasAnyInternalFlags(EInternalObjectFlags::Garbage) ? TEXT("(garbage) ") : TEXT(""),

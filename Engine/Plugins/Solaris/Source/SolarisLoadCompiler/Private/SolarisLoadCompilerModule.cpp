@@ -368,7 +368,7 @@ TFuture<TSharedRef<FSolBuildResults>> FSolarisLoadCompilerModule::RequestRebuild
 	{
 		UE_LOGF(LogSolLoadCompiler, Display,
 			"A request was made to execute a Verse build immediately, but there are already one or more Verse-enabled plugins being queued to be handled before a subsequent build operation "
-				 "will be executed. The Versebuild will still execute immediately, but this indicates potential for a race condition to occur!");
+			"will be executed. The Versebuild will still execute immediately, but this indicates potential for a race condition to occur!");
 	}
 
 	Private::FSolBuildResultsFactory Factory(*this, ESolBuildRequestType::Build, ESolBuildRequestSync::Async);

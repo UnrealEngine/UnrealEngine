@@ -580,8 +580,8 @@ void UUsdAssetCache2::FCachedAssetInfo::Serialize(FArchive& Ar, UObject* Owner)
 		LogUsd,
 		Verbose,
 		"Serializing Asset Info '%ls' (%ls) with version %d, storage type: %d, disk bytes: %lld, memory bytes: %lld, bulkdata size: %lld, saving? %d, "
-			 "persistent? %d, "
-			 "transacting? %d, duplicating? %d, cooking? %d",
+		"persistent? %d, "
+		"transacting? %d, duplicating? %d, cooking? %d",
 		*AssetName,
 		*Hash,
 		SavedAssetInfoVersion,
@@ -727,7 +727,7 @@ void UUsdAssetCache2::CacheAsset(const FString& Hash, UObject* Asset, const UObj
 					LogUsd,
 					Error,
 					"Irrecoverable hash collision! Asset '%ls' cannot be cached into USD Asset Cache '%ls' as the existing asset '%ls' with the "
-						 "same hash '%ls' could not be discarded!",
+					"same hash '%ls' could not be discarded!",
 					*Asset->GetPathName(),
 					*GetPathName(),
 					*ExistingAsset->GetPathName(),
@@ -1354,7 +1354,7 @@ void UUsdAssetCache2::RefreshStorage()
 			LogUsd,
 			Verbose,
 			"Asset '%ls' (class %ls, hash '%ls', size %.3f MB on memory, %.3f MB on disk) fits in persistent? %d, fits in unreferenced? %d, "
-				 "referencer count %d, dependency count %d. Target storage: %d",
+			"referencer count %d, dependency count %d. Target storage: %d",
 			*AssetPathStr,
 			*AssetClassNameStr,
 			*Info.Hash,
@@ -1518,7 +1518,7 @@ void UUsdAssetCache2::RefreshStorage()
 		LogUsd,
 		Log,
 		"Finished asset cache '%ls' storage refresh in %.3f seconds: %.3f out of max %llu MB of unreferenced assets, %.3f out of max %llu MB of "
-			 "persistent assets",
+		"persistent assets",
 		*GetName(),
 		ElapsedSeconds,
 		UnreferencedAssetsSumBytes / 1000000.0,

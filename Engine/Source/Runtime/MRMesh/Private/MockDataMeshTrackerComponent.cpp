@@ -319,7 +319,7 @@ void UMockDataMeshTrackerComponent::DisconnectMRMesh(class UMRMeshComponent* InM
 	{
 		UE_LOGF(LogMockMeshDataTracker, Warning,
 			"MeshTrackerComponent MRMesh given is not the MRMesh connected. "
-				 "Ignoring this disconnect.");
+			"Ignoring this disconnect.");
 		return;
 	}
 	else

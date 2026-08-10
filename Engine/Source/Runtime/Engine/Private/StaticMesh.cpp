@@ -5181,8 +5181,8 @@ void UStaticMesh::WaitUntilAsyncPropertyReleased(EStaticMeshAsyncProperties Asyn
 				LogStaticMesh,
 				Verbose,
 				"Accessing property %ls of the StaticMesh while it is still being built asynchronously will force it to be compiled before continuing. "
-					 "For better performance, consider making the caller async aware so it can wait until the static mesh is ready to access this property."
-					 "To better understand where those calls are coming from, you can use Editor.AsyncAssetDumpStallStacks on the console.",
+				"For better performance, consider making the caller async aware so it can wait until the static mesh is ready to access this property."
+				"To better understand where those calls are coming from, you can use Editor.AsyncAssetDumpStallStacks on the console.",
 				ToString(AsyncProperties)
 			);
 

@@ -650,7 +650,7 @@ bool ReadPSDBEntries(
 		// Backend=Sql.
 		UE_LOGF(LogASDTool, Warning,
 			"ReadPSDBEntries: Backend=D3D12 is not supported (IHV API has no group enumeration). "
-			     "Pass Backend=Sql for read operations. (%ls)",
+			"Pass Backend=Sql for read operations. (%ls)",
 			*Path);
 		return false;
 	}

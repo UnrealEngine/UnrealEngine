@@ -53,7 +53,7 @@ namespace Chaos
 				UE_LOGF(LogCacheAdapter,
 					   Error,
 					   "Attempted to register a cache adapter with GUID %ls however the desired class %ls is "
-							"already registered at the requested priority (%u) by a cache adapter with GUID %ls",
+					   "already registered at the requested priority (%u) by a cache adapter with GUID %ls",
 					   *InAdapter->GetGuid().ToString(),
 					   *NewClass->GetName(),
 					   NewPriority,

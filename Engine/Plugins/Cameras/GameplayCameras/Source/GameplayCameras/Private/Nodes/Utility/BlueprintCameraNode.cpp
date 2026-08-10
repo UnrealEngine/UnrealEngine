@@ -581,7 +581,7 @@ void UBlueprintCameraNode::RebuildOverrides()
 			UE_LOGF(
 					LogCameraSystem, Warning, 
 					"Property '%ls' on Blueprint camera node evaluator class '%ls' cannot be exposed as "
-						 "neither a blendable or data parameter. The property type is not (yet) supported.",
+					"neither a blendable or data parameter. The property type is not (yet) supported.",
 					*Property->GetName(),
 					*CameraNodeEvaluatorTemplate->GetClass()->GetName());
 		}
