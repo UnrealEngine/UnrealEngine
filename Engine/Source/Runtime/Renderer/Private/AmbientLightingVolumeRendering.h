@@ -20,11 +20,23 @@ struct FMinimalSceneTextures;
 	Ambient lighting volume rendering GPU data
 =============================================================================*/
 
+/** How overlapping ambient lighting volumes combine their tint. Must match the ALV_TINT_BLEND_MODE_* defines in AmbientLightingVolumeCommon.ush. */
+enum class EAmbientLightingVolumeTintBlendMode : uint32
+{
+	/** Every overlapping volume contributes; tints multiply together. */
+	Multiply	= 0,
+	/** The highest priority volume covering a location wins, cross-faded over the lower priority result by its soft transition. */
+	Priority	= 1,
+
+	Num
+};
+
 BEGIN_SHADER_PARAMETER_STRUCT(FAmbientLightingVolumeCommonParameters, )
 	SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<float4>, AmbientLightingVolumeInstances)
 	SHADER_PARAMETER(FUintVector2, AmbientLightingVolumeTileDataTextureResolution)
 	SHADER_PARAMETER(uint32, AmbientLightingVolumeInstanceCount)
 	SHADER_PARAMETER(uint32, AmbientLightingVolumeTilePixelSize)
+	SHADER_PARAMETER(uint32, AmbientLightingVolumeTintBlendMode)
 END_SHADER_PARAMETER_STRUCT()
 
 BEGIN_SHADER_PARAMETER_STRUCT(FAmbientLightingVolumeUniformParameters, )
@@ -120,6 +132,7 @@ struct FAmbientLightingVolumeViewData
 =============================================================================*/
 
 bool ProjectSupportsAmbientLightingVolumes(FStaticShaderPlatform Platform);
+bool PlatformSupportsAmbientLightingVolumesOnLumen(FStaticShaderPlatform Platform);
 bool AreRuntimeReflectionCapturesAllowed(FStaticShaderPlatform Platform);
 bool ShouldRenderAmbientLightingVolume(const FScene* Scene, const FSceneViewFamily& SceneViewFamily);
 bool ShouldRenderAmbientLightingVolumeVisualizationPass(const FScene* Scene, const FSceneViewFamily& SceneViewFamily);

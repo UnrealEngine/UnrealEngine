@@ -44,10 +44,18 @@ static TAutoConsoleVariable<int32> CVarAmbientLightingVolumeTileDebug(
 	TEXT("Debug the ambient lighting volume tiled rendering data complexity. 1: show per tile ALV count as color ; 2: same as one but also show the effect of pixel discard/clipping."),
 	ECVF_RenderThreadSafe);
 
+static TAutoConsoleVariable<int32> CVarAmbientLightingVolumeTintBlendMode(
+	TEXT("r.AmbientLightingVolume.TintBlendMode"), 0,
+	TEXT("How overlapping ambient lighting volumes combine their skylight tint.\n")
+	TEXT("0: Multiply - every overlapping volume contributes, so two volumes at 0.5 give 0.25 (default).\n")
+	TEXT("1: Priority - the highest VolumeSortPriority volume covering a location wins, cross-faded over the lower priority result by its soft transition.\n")
+	TEXT("Overlapping volumes sharing a priority are resolved by distance to the view, so give volumes distinct priorities for a stable result."),
+	ECVF_RenderThreadSafe);
+
 static TAutoConsoleVariable<int32> CVarAmbientLightingVolumeExperimentalEnableForLumen(
 	TEXT("r.AmbientLightingVolume.Experimental.EnableForLumen"), 0,
 	TEXT("Experimental: when enabled, Ambient Lighting Volumes also modulate the sky radiance sampled by Lumen (HW and SW ray tracing). Default disabled."),
-	ECVF_RenderThreadSafe);
+	ECVF_ReadOnly | ECVF_RenderThreadSafe);
 
 
 static uint32 GetAmbientLightingVolumeTilePixelSize()
@@ -71,11 +79,25 @@ static int32 GetAmbientLightingVolumeTileDebugMode(const FEngineShowFlags& Engin
 	return EngineShowFlags.VisualizeAmbientLightingVolumes ? 2 : FMath::Clamp(CVarAmbientLightingVolumeTileDebug.GetValueOnRenderThread(), 0, 2);
 }
 
+static EAmbientLightingVolumeTintBlendMode GetAmbientLightingVolumeTintBlendMode()
+{
+	const int32 Mode = FMath::Clamp(CVarAmbientLightingVolumeTintBlendMode.GetValueOnRenderThread(), 0, int32(EAmbientLightingVolumeTintBlendMode::Num) - 1);
+	return EAmbientLightingVolumeTintBlendMode(Mode);
+}
+
 
 bool ProjectSupportsAmbientLightingVolumes(FStaticShaderPlatform Platform)
 {
 	static FShaderPlatformCachedIniValue<bool> SupportAmbientLightingVolumesIniValue(TEXT("r.SupportAmbientLightingVolumes"));
 	return SupportAmbientLightingVolumesIniValue.Get(Platform);
+}
+
+// Must match how PROJECT_SUPPORTS_AMBIENTLIGHTINGVOLUME_ON_LUMEN is set in ShaderCompiler.cpp
+// and how the "ALVLMN" shader map key is appended in Shader.cpp.
+bool PlatformSupportsAmbientLightingVolumesOnLumen(FStaticShaderPlatform Platform)
+{
+	static FShaderPlatformCachedIniValue<int32> EnableForLumenIniValue(TEXT("r.AmbientLightingVolume.Experimental.EnableForLumen"));
+	return ProjectSupportsAmbientLightingVolumes(Platform) && EnableForLumenIniValue.Get(Platform) > 0;
 }
 
 bool ShouldRenderAmbientLightingVolume(const FScene* Scene, const FSceneViewFamily& SceneViewFamily)
@@ -127,6 +149,7 @@ void SetDummyAmbientLightingVolumeForView(FRDGBuilder& GraphBuilder, FViewInfo& 
 	View.AmbientLightingVolumeViewData.UniformParametersStruct.AmbientLightingVolumeCommon.AmbientLightingVolumeTileDataTextureResolution = FUintVector2(1, 1);
 	View.AmbientLightingVolumeViewData.UniformParametersStruct.AmbientLightingVolumeCommon.AmbientLightingVolumeInstanceCount = View.AmbientLightingVolumeViewData.GPUInstanceCount;
 	View.AmbientLightingVolumeViewData.UniformParametersStruct.AmbientLightingVolumeCommon.AmbientLightingVolumeTilePixelSize = GetAmbientLightingVolumeTilePixelSize();
+	View.AmbientLightingVolumeViewData.UniformParametersStruct.AmbientLightingVolumeCommon.AmbientLightingVolumeTintBlendMode = uint32(GetAmbientLightingVolumeTintBlendMode());
 	View.AmbientLightingVolumeViewData.UniformParametersStruct.AmbientLightingVolumeCommon.AmbientLightingVolumeInstances = View.AmbientLightingVolumeViewData.GPUInstanceDataBufferSRV;
 	View.AmbientLightingVolumeViewData.UniformParametersStruct.AmbientLightingVolumeTileDataTexture = View.AmbientLightingVolumeViewData.TileDataTextureArraySRV;
 	View.AmbientLightingVolumeViewData.UniformBuffer = GraphBuilder.CreateUniformBuffer(&View.AmbientLightingVolumeViewData.UniformParametersStruct);
@@ -588,12 +611,17 @@ static void CreateViewAmbientLightingVolumeBufferSRV(const FScene* Scene, FViewI
 		return FU.U;
 	};
 
+	const EAmbientLightingVolumeTintBlendMode TintBlendMode = GetAmbientLightingVolumeTintBlendMode();
+
+	// A neutral tint is a no-op in Multiply mode, but can override other tints in Priority mode.
+	const bool bSkipTrivialTints = (TintBlendMode == EAmbientLightingVolumeTintBlendMode::Multiply);
+
 	uint32 FinalCount = 0;
 	for (FAmbientLightingVolumeSceneProxy* Proxy : Scene->AmbientLightingVolumes)
 	{
 		const bool bIsTrivial = (Proxy->Tint.R == 1.0f && Proxy->Tint.G == 1.0f && Proxy->Tint.B == 1.0f);
 
-		if (!Proxy->bTintEnabled || bIsTrivial)
+		if (!Proxy->bTintEnabled || (bSkipTrivialTints && bIsTrivial))
 		{
 			continue;
 		}
@@ -605,7 +633,7 @@ static void CreateViewAmbientLightingVolumeBufferSRV(const FScene* Scene, FViewI
 		FVector XAxis = Proxy->VolumeTransform.GetUnitAxis(EAxis::X);
 		FVector YAxis = Proxy->VolumeTransform.GetUnitAxis(EAxis::Y);
 		FVector ZAxis = Proxy->VolumeTransform.GetUnitAxis(EAxis::Z);
-		FVector Scales= Proxy->VolumeTransform.GetScale3D();
+		FVector Scales = Proxy->VolumeTransform.GetScale3D().GetAbs();
 
 		// Data0.xyz = XAxis.xyz, Data0.w = TranslatedWorldPosition.x
 		It->Data0[0] = AsUint32(XAxis.X);
@@ -724,6 +752,7 @@ static void CreateViewAmbientLightingVolumeBufferSRV(const FScene* Scene, FViewI
 	View.AmbientLightingVolumeViewData.UniformParametersStruct.AmbientLightingVolumeCommon.AmbientLightingVolumeTileDataTextureResolution = FUintVector2(TileDataTextureResolution.X, TileDataTextureResolution.Y);
 	View.AmbientLightingVolumeViewData.UniformParametersStruct.AmbientLightingVolumeCommon.AmbientLightingVolumeInstanceCount = View.AmbientLightingVolumeViewData.GPUInstanceCount;
 	View.AmbientLightingVolumeViewData.UniformParametersStruct.AmbientLightingVolumeCommon.AmbientLightingVolumeTilePixelSize = AmbientLightingVolumeTilePixelSize;
+	View.AmbientLightingVolumeViewData.UniformParametersStruct.AmbientLightingVolumeCommon.AmbientLightingVolumeTintBlendMode = uint32(TintBlendMode);
 	View.AmbientLightingVolumeViewData.UniformParametersStruct.AmbientLightingVolumeCommon.AmbientLightingVolumeInstances = View.AmbientLightingVolumeViewData.GPUInstanceDataBufferSRV;
 
 	View.AmbientLightingVolumeViewData.UniformParametersStruct.AmbientLightingVolumeTileDataTexture = View.AmbientLightingVolumeViewData.TileDataTextureArraySRV;

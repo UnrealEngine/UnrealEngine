@@ -195,12 +195,13 @@ void ReflectionEnvironmentSkyLighting(
 		const bool bNeedsSeparateSubsurfaceLightAccumulation = UseSubsurfaceProfile(GBuffer.ShadingModelID);
 		LightAccumulator_Add(DirectLighting, SkyLighting, SkyLighting, 1.0f, bNeedsSeparateSubsurfaceLightAccumulation);
 
-	#if PROJECT_SUPPORTS_AMBIENTLIGHTINGVOLUME && MOBILE_REFLECTION_ENVIRONMENT_AND_SKY_PASS
+#if PROJECT_SUPPORTS_AMBIENTLIGHTINGVOLUME && MOBILE_REFLECTION_ENVIRONMENT_AND_SKY_PASS
 		// TotalLight is the general output for diffuse and specular used by mobile renderer. So we keep it simple and only affect that member here.
-		DirectLighting.TotalLight *= SampleAmbientLightingVolumes(SvPosition.xy, View.ViewRectMin.xy, TranslatedWorldPosition).Tint;
-	#endif
-	}
+		const float3 AmbientLightingVolumesTint = SampleAmbientLightingVolumes(SvPosition.xy, View.ViewRectMin.xy, TranslatedWorldPosition).Tint;
+		DirectLighting.TotalLight *= lerp(1.0f.xxx, AmbientLightingVolumesTint, DiffuseAlpha);
 #endif
+	}
+#endif // ENABLE_DYNAMIC_SKY_LIGHT
 }
   
 void MobileDirectionalLightPS(

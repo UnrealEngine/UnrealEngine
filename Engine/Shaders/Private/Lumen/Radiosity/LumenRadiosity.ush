@@ -62,6 +62,9 @@ uint ViewIndex;
 // Maximum number of radiosity tiles for one view
 uint MaxRadiosityTiles;
 
+// Per probe ambient lighting volume tint data
+Buffer<float4> ProbeAmbientLightingVolumeTint;
+
 typedef FCardTileData FRadiosityTileData;
 
 uint PackRadiosityTileData(FRadiosityTileData TileData)
@@ -98,6 +101,12 @@ FRadiosityTileData GetRadiosityTile(uint TileIndex)
 	return UnpackRadiosityTileData(RadiosityTileData[ViewIndex * MaxRadiosityTiles + TileIndex]);
 }
 
+uint GetProbeAmbientLightingVolumeTintIndex(uint RadiosityProbeIndex)
+{
+	uint MaxProbesPerView = MaxRadiosityTiles * RadiosityTileSizeInProbes * RadiosityTileSizeInProbes;
+	return ViewIndex * MaxProbesPerView + RadiosityProbeIndex;
+}
+
 void UnswizzleRadiosityTileIndex(
 	uint RadiosityProbeIndex,
 	inout uint RadiosityTileIndex,
@@ -115,11 +124,12 @@ void UnswizzleRadiosityTileIndex(
 
 void UnswizzleTexelTraceCoords(
 	uint DispatchThreadId,
+	inout uint RadiosityProbeIndex,
 	inout uint RadiosityTileIndex,
 	inout uint2 CoordInRadiosityTile,
 	inout uint2 TraceTexelCoord)
 {
-	uint RadiosityProbeIndex = DispatchThreadId / NumTracesPerProbe;
+	RadiosityProbeIndex = DispatchThreadId / NumTracesPerProbe;
 
 	UnswizzleRadiosityTileIndex(RadiosityProbeIndex, RadiosityTileIndex, CoordInRadiosityTile);
 

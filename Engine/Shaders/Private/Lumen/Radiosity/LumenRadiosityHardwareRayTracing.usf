@@ -59,10 +59,11 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenRadiosityHardwareRayTracing)
 
 	if (GlobalThreadIndex < GetRadiosityTileCount(ViewIndex) * NumTracesPerRadiosityTile)
 	{
+		uint RadiosityProbeIndex;
 		uint RadiosityTileIndex;
 		uint2 CoordInRadiosityTile;
 		uint2 TraceTexelCoord;
-		UnswizzleTexelTraceCoords(GlobalThreadIndex, RadiosityTileIndex, CoordInRadiosityTile, TraceTexelCoord);
+		UnswizzleTexelTraceCoords(GlobalThreadIndex, RadiosityProbeIndex, RadiosityTileIndex, CoordInRadiosityTile, TraceTexelCoord);
 
 		FRadiosityTexel RadiosityTexel = GetRadiosityTexelFromRadiosityTile(RadiosityTileIndex, CoordInRadiosityTile);
 
@@ -128,7 +129,10 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenRadiosityHardwareRayTracing)
 				}
 				else
 				{
-					Radiance = EvaluateSkyRadianceWithALVs(WorldRayDirection, HemisphereProbeResolution, Ray.Origin);
+					Radiance = EvaluateSkyRadiance(WorldRayDirection, HemisphereProbeResolution);
+				#if PROJECT_SUPPORTS_AMBIENTLIGHTINGVOLUME && PROJECT_SUPPORTS_AMBIENTLIGHTINGVOLUME_ON_LUMEN
+					Radiance *= ProbeAmbientLightingVolumeTint[GetProbeAmbientLightingVolumeTintIndex(RadiosityProbeIndex)].xyz;
+				#endif
 				}
 
 				float MaxLighting = max3(Radiance.x, Radiance.y, Radiance.z);

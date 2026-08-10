@@ -36,12 +36,14 @@ struct FAmbientLightingVolumeGPUInstanceData
 #define ALVTileDataResolution		ALVStruct.ALV.AmbientLightingVolumeTileDataTextureResolution
 #define ALVInstcount				ALVStruct.ALV.AmbientLightingVolumeInstanceCount
 #define ALVTilePixelSize			ALVStruct.ALV.AmbientLightingVolumeTilePixelSize
+#define ALVTintBlendMode			ALVStruct.ALV.AmbientLightingVolumeTintBlendMode
 
 #else
 
 uint2					ALV_AmbientLightingVolumeTileDataTextureResolution;
 uint					ALV_AmbientLightingVolumeInstanceCount;
 uint					ALV_AmbientLightingVolumeTilePixelSize;
+uint					ALV_AmbientLightingVolumeTintBlendMode;
 
 Buffer<float4>			ALV_AmbientLightingVolumeInstances;
 Texture2DArray<uint>	ALV_AmbientLightingVolumeTileDataTexture;
@@ -52,8 +54,16 @@ Texture2DArray<uint>	ALV_AmbientLightingVolumeTileDataTexture;
 #define ALVTileDataResolution		ALV_AmbientLightingVolumeTileDataTextureResolution
 #define ALVInstcount				ALV_AmbientLightingVolumeInstanceCount
 #define ALVTilePixelSize			ALV_AmbientLightingVolumeTilePixelSize
+#define ALVTintBlendMode			ALV_AmbientLightingVolumeTintBlendMode
 
 #endif
+
+// Values of r.AmbientLightingVolume.TintBlendMode.  Must match EAmbientLightingVolumeTintBlendMode in AmbientLightingVolumeRendering.h.
+#define ALV_TINT_BLEND_MODE_MULTIPLY	0
+#define ALV_TINT_BLEND_MODE_PRIORITY	1
+
+// Weight below which the Priority walk stops and fills the remainder with a neutral tint.
+#define ALV_MIN_REMAINING_WEIGHT		0.001f
 
 
 FAmbientLightingVolumeGPUInstanceData GetAmbientLightingVolumeGPUInstanceData(uint Index)
@@ -99,16 +109,17 @@ uint ALVPackTile(uint2 TileCoord)
 }
 
 
-struct FAVLSample
+struct FALVSample
 {
 	float3 Tint;
 };
 
-// Returns the multiplicative tint contribution of a single ALV instance at TranslatedWorldPosition (1 = no effect).
-// Shared by the screen-tile sampler and the brute-force (Lumen) sampler so the coverage math cannot drift.
-float3 EvaluateAmbientLightingVolumeInstanceTint(FAmbientLightingVolumeGPUInstanceData ALVData, float3 TranslatedWorldPosition)
+// Evaluates a single ALV instance at TranslatedWorldPosition, returning its raw tint and its coverage
+// (0 outside the volume, ramping to 1 over SoftTransitionDistance).
+void EvaluateAmbientLightingVolumeInstance(FAmbientLightingVolumeGPUInstanceData ALVData, float3 TranslatedWorldPosition, out float3 OutTint, out float OutCoverage)
 {
-	float3 InstanceTint = 1.0f;
+	OutTint = ALVData.Tint;
+	OutCoverage = 0.0f;
 
 	if (ALVData.VolumeShape == 0) // Box shape
 	{
@@ -119,9 +130,7 @@ float3 EvaluateAmbientLightingVolumeInstanceTint(FAmbientLightingVolumeGPUInstan
 		{
 			const float3 DistToEdge = ALVData.Scales - AbsLocalPos;
 			const float3 DistToEdgeNorm = saturate(DistToEdge / ALVData.SoftTransitionDistance);
-			const float ALVInstCoverage = min3(DistToEdgeNorm.x, DistToEdgeNorm.y, DistToEdgeNorm.z);
-
-			InstanceTint = lerp(1.0f.xxx, ALVData.Tint, ALVInstCoverage.xxx);
+			OutCoverage = min3(DistToEdgeNorm.x, DistToEdgeNorm.y, DistToEdgeNorm.z);
 		}
 	}
 	else // ALVData.VolumeShape == 1, Sphere shape
@@ -136,50 +145,87 @@ float3 EvaluateAmbientLightingVolumeInstanceTint(FAmbientLightingVolumeGPUInstan
 			const float3 LocalSpaceRatio = (ALVData.Scales - ALVData.SoftTransitionDistance) * InvScales;
 			float3 NormLocalPos = AbsLocalPos / max(0.0001f, LenLocalPos);
 			const float CoverageTransitionSize = dot(LocalSpaceRatio, NormLocalPos * NormLocalPos);
-			const float ALVInstCoverage = saturate(1.0f - (LenLocalPos - CoverageTransitionSize) / (1.0f - CoverageTransitionSize));
-
-			InstanceTint = lerp(1.0f.xxx, ALVData.Tint, ALVInstCoverage.xxx);
+			OutCoverage = saturate(1.0f - (LenLocalPos - CoverageTransitionSize) / (1.0f - CoverageTransitionSize));
 		}
 	}
-
-	return InstanceTint;
 }
 
-FAVLSample SampleAmbientLightingVolumes(float2 SVPos, float2 ViewRectMin, float3 TranslatedWorldPosition)
+// Walks the instances covering a sample point and folds them into a single tint, according to r.AmbientLightingVolume.TintBlendMode.
+float3 ALVAccumulateTint(uint2 ALVTilePos, uint ALVCount, bool bUseTileList, float3 TranslatedWorldPosition)
+{
+	BRANCH
+	if (ALVTintBlendMode == ALV_TINT_BLEND_MODE_PRIORITY)
+	{
+		float3 AccumulatedTint = 0.0f;
+		float RemainingWeight = 1.0f;
+
+		// The instance buffer is in ascending priority order, so we walk through it backwards in priority mode.
+		LOOP
+		for (int ALVIndex = int(ALVCount) - 1; ALVIndex >= 0; --ALVIndex)
+		{
+			const uint InstanceIndex = bUseTileList ? ALVTileDataTex[uint3(ALVTilePos, 1 + uint(ALVIndex))] : uint(ALVIndex);
+			const FAmbientLightingVolumeGPUInstanceData ALVData = GetAmbientLightingVolumeGPUInstanceData(InstanceIndex);
+
+			float3 InstanceTint;
+			float InstanceCoverage;
+			EvaluateAmbientLightingVolumeInstance(ALVData, TranslatedWorldPosition, InstanceTint, InstanceCoverage);
+
+			const float WeightedCoverage = RemainingWeight * InstanceCoverage;
+			AccumulatedTint += WeightedCoverage * InstanceTint;
+			RemainingWeight -= WeightedCoverage;
+
+			if (RemainingWeight < ALV_MIN_REMAINING_WEIGHT)
+			{
+				break;
+			}
+		}
+
+		// Whatever weight is left is treated as uncovered, i.e. (1.0f, 1.0f, 1.0f) - blend with the accumulated tint.
+		return AccumulatedTint + RemainingWeight.xxx;
+	}
+	else
+	{
+		float3 RunningTint = 1.0f;
+
+		for (uint ALVIndex = 0; ALVIndex < ALVCount; ++ALVIndex)
+		{
+			const uint InstanceIndex = bUseTileList ? ALVTileDataTex[uint3(ALVTilePos, 1 + ALVIndex)] : ALVIndex;
+			const FAmbientLightingVolumeGPUInstanceData ALVData = GetAmbientLightingVolumeGPUInstanceData(InstanceIndex);
+
+			float3 InstanceTint;
+			float InstanceCoverage;
+			EvaluateAmbientLightingVolumeInstance(ALVData, TranslatedWorldPosition, InstanceTint, InstanceCoverage);
+
+			RunningTint *= lerp(1.0f.xxx, InstanceTint, InstanceCoverage.xxx);
+		}
+
+		return RunningTint;
+	}
+}
+
+FALVSample SampleAmbientLightingVolumes(float2 SVPos, float2 ViewRectMin, float3 TranslatedWorldPosition)
 {
 	const uint2 ALVPixelPos = uint2(SVPos.xy - ViewRectMin);
 	const uint2 ALVTilePos = ALVPixelPos / ALVTilePixelSize;
 
-	FAVLSample AVLSample;
-	AVLSample.Tint = 1.0f;
+	FALVSample ALVSample;
+	ALVSample.Tint = 1.0f;
 	if (all(ALVTilePos < ALVTileDataResolution))
 	{
 		const uint ALVCount = ALVTileDataTex[uint3(ALVTilePos, 0)];
 
 		// For each visible volume in the current screen tile
-		for (uint ALVIndex = 0; ALVIndex < ALVCount; ++ALVIndex)
-		{
-			const uint InstanceIndex = ALVTileDataTex[uint3(ALVTilePos, 1 + ALVIndex)];
-			const FAmbientLightingVolumeGPUInstanceData ALVData = GetAmbientLightingVolumeGPUInstanceData(InstanceIndex);
-
-			AVLSample.Tint *= EvaluateAmbientLightingVolumeInstanceTint(ALVData, TranslatedWorldPosition);
-		}
+		ALVSample.Tint = ALVAccumulateTint(ALVTilePos, ALVCount, true, TranslatedWorldPosition);
 	}
-	return AVLSample;
+	return ALVSample;
 }
 
 // Position-based brute force sampling of all ALV instances (no spatial acceleration structure). 
 // Used for lumen for r.AmbientLightingVolume.Experimental.EnableForLumen.
-FAVLSample SampleAmbientLightingVolumesBruteForce(float3 TranslatedWorldPosition)
+FALVSample SampleAmbientLightingVolumesBruteForce(float3 TranslatedWorldPosition)
 {
-	FAVLSample AVLSample;
-	AVLSample.Tint = 1.0f;
+	FALVSample ALVSample;
+	ALVSample.Tint = ALVAccumulateTint(uint2(0, 0), ALVInstcount, false, TranslatedWorldPosition);
 
-	for (uint ALVIndex = 0; ALVIndex < ALVInstcount; ++ALVIndex)
-	{
-		const FAmbientLightingVolumeGPUInstanceData ALVData = GetAmbientLightingVolumeGPUInstanceData(ALVIndex);
-		AVLSample.Tint *= EvaluateAmbientLightingVolumeInstanceTint(ALVData, TranslatedWorldPosition);
-	}
-
-	return AVLSample;
+	return ALVSample;
 }

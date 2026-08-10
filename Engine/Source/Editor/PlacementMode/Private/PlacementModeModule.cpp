@@ -196,7 +196,6 @@ void FPlacementModeModule::StartupModule()
 		Category->Items.Add(CreateID(), MakeShared<FPlaceableItem>(*UActorFactorySpotLight::StaticClass(), SortOrder += 10));
 		Category->Items.Add(CreateID(), MakeShared<FPlaceableItem>(*UActorFactoryRectLight::StaticClass(), SortOrder += 10));
 		Category->Items.Add(CreateID(), MakeShared<FPlaceableItem>(*UActorFactorySkyLight::StaticClass(), SortOrder += 10));
-		Category->Items.Add(CreateID(), MakeShared<FPlaceableItem>(*UActorFactoryAmbientLightingVolume::StaticClass(), SortOrder += 10));
 	}
 
 	{
@@ -277,6 +276,7 @@ void FPlacementModeModule::StartupModule()
 		Category->Items.Add(CreateID(), MakeShared<FPlaceableItem>(*UActorFactorySphereReflectionCapture::StaticClass(), SortOrder += 10));
 		Category->Items.Add(CreateID(), MakeShared<FPlaceableItem>(*UActorFactoryBoxReflectionCapture::StaticClass(), SortOrder += 10));
 		Category->Items.Add(CreateID(), MakeShared<FPlaceableItem>(*UActorFactoryPlanarReflection::StaticClass(), SortOrder += 10));
+		Category->Items.Add(CreateID(), MakeShared<FPlaceableItem>(*UActorFactoryAmbientLightingVolume::StaticClass(), SortOrder += 10));
 		Category->Items.Add(CreateID(), MakeShared<FPlaceableItem>(*UActorFactoryDeferredDecal::StaticClass(), SortOrder += 10));
 	}
 

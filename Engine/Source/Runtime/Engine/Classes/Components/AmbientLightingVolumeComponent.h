@@ -42,6 +42,8 @@ class UAmbientLightingVolumeComponent : public USceneComponent
 	/**
 	 * The priority can be used as a way to override the sorting by distance.
 	 * When the number of volumes exceeds r.AmbientLightingVolume.TileMaxInstanceCount, volumes will be prioritized first by volume sort priority, then by distance.
+	 * With r.AmbientLightingVolume.TintBlendMode 1, priority additionally decides which single volume tints an overlapped location.
+	 * In that mode volumes sharing a priority are resolved by distance to the view, so give overlapping volumes distinct priorities for a stable result.
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Sky Lighting Tint", meta = (EditCondition = "bUseSkyLightingTint", EditConditionHides, UIMin = "-127", UIMax = "127", ClampMin = -127, ClampMax = 127))
 	int32 VolumeSortPriority = 0;
@@ -96,7 +98,8 @@ class UAmbientLightingVolumeComponent : public USceneComponent
 
 	/**
 	 * Sets the sky lighting tint sort priority, clamped to [-127, 127].
-	 * When the number of volumes exceeds r.AmbientLightingVolume.TileMaxInstanceCount, volumes will be prioritized first by volume sort priority, then by distance.
+	 * When the number of volumes exceeds r.AmbientLightingVolume.TileMaxInstanceCount, volumes to render will be chosen first by priority, then by distance.
+	 * With r.AmbientLightingVolume.TintBlendMode 1, where multiple volumes overlap, only the highest priority volume will be used to decide the tint.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Sky Lighting Tint")
 	ENGINE_API void SetVolumeSortPriority(int32 NewValue);

@@ -12,6 +12,7 @@
 #include "LumenSceneLighting.h"
 #include "LumenTracingUtils.h"
 #include "LumenHardwareRayTracingCommon.h"
+#include "AmbientLightingVolumeRendering.h"
 #include "BlueNoise.h"
 #include "ShaderPrintParameters.h"
 #include "DeferredShadingRenderer.h"
@@ -387,6 +388,43 @@ class FLumenRadiosityIndirectArgsCS : public FGlobalShader
 
 IMPLEMENT_GLOBAL_SHADER(FLumenRadiosityIndirectArgsCS, "/Engine/Private/Lumen/Radiosity/LumenRadiosity.usf", "LumenRadiosityIndirectArgsCS", SF_Compute);
 
+// Evaluates the ambient lighting volume tint once per radiosity probe, ahead of the trace passes, so the
+// trace kernels can multiply by a cached value instead of walking the volume list once per sky miss ray.
+class FLumenRadiosityProbeAmbientLightingVolumeTintCS : public FGlobalShader
+{
+	DECLARE_GLOBAL_SHADER(FLumenRadiosityProbeAmbientLightingVolumeTintCS)
+	SHADER_USE_PARAMETER_STRUCT(FLumenRadiosityProbeAmbientLightingVolumeTintCS, FGlobalShader);
+
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<float4>, RWProbeAmbientLightingVolumeTint)
+		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
+		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FLumenCardScene, LumenCardScene)
+		SHADER_PARAMETER_STRUCT_INCLUDE(FLumenRadiosityTexelTraceParameters, RadiosityTexelTraceParameters)
+		SHADER_PARAMETER_STRUCT(FAmbientLightingVolumeCommonParameters, ALV)
+		SHADER_PARAMETER(float, SurfaceBias)
+		RDG_BUFFER_ACCESS(IndirectArgs, ERHIAccess::IndirectArgs)
+	END_SHADER_PARAMETER_STRUCT()
+
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
+	{
+		return DoesPlatformSupportLumenGI(Parameters.Platform) && PlatformSupportsAmbientLightingVolumesOnLumen(Parameters.Platform);
+	}
+
+	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
+	{
+		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+		OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZE"), GetGroupSize());
+	}
+
+	// Must match the DivideAndRoundUp64 backing ERadiosityIndirectArgs::ThreadPerProbe.
+	static int32 GetGroupSize()
+	{
+		return 64;
+	}
+};
+
+IMPLEMENT_GLOBAL_SHADER(FLumenRadiosityProbeAmbientLightingVolumeTintCS, "/Engine/Private/Lumen/Radiosity/LumenRadiosity.usf", "LumenRadiosityProbeAmbientLightingVolumeTintCS", SF_Compute);
+
 class FLumenRadiosityDistanceFieldTracingCS : public FGlobalShader
 {
 	DECLARE_GLOBAL_SHADER(FLumenRadiosityDistanceFieldTracingCS)
@@ -395,6 +433,7 @@ class FLumenRadiosityDistanceFieldTracingCS : public FGlobalShader
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		RDG_BUFFER_ACCESS(IndirectArgs, ERHIAccess::IndirectArgs)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FLumenRadiosityTexelTraceParameters, RadiosityTexelTraceParameters)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<float4>, ProbeAmbientLightingVolumeTint)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FLumenCardTracingParameters, TracingParameters)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FLumenIndirectTracingParameters, IndirectTracingParameters)
 		SHADER_PARAMETER(float, MaxRayIntensity)
@@ -440,6 +479,7 @@ class FLumenRadiosityHardwareRayTracing : public FLumenHardwareRayTracingShaderB
 		SHADER_PARAMETER_STRUCT_INCLUDE(FLumenHardwareRayTracingShaderBase::FSharedParameters, SharedParameters)
 		RDG_BUFFER_ACCESS(HardwareRayTracingIndirectArgs, ERHIAccess::IndirectArgs | ERHIAccess::SRVCompute)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FLumenRadiosityTexelTraceParameters, RadiosityTexelTraceParameters)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<float4>, ProbeAmbientLightingVolumeTint)
 		SHADER_PARAMETER(uint32, NumThreadsToDispatch)
 		SHADER_PARAMETER(float, MaxTraceDistance)
 		SHADER_PARAMETER(float, RayTracingBias)
@@ -855,6 +895,47 @@ void LumenRadiosity::AddRadiosityPass(
 	FLumenCardTracingParameters TracingParameters;
 	GetLumenCardTracingParameters(GraphBuilder, FirstView, *Scene->GetLumenSceneData(FirstView), FrameTemporaries, /*bSurfaceCacheFeedback*/ false, TracingParameters);
 
+	// Evaluate the ambient lighting volume tint once per probe, so the trace passes below can multiply by a
+	// cached value instead of walking the volume list once per sky miss ray.
+	const bool bAmbientLightingVolumeTint = PlatformSupportsAmbientLightingVolumesOnLumen(FirstView.GetShaderPlatform());
+
+	const uint32 MaxProbesPerView = MaxRadiosityTiles * FMath::Square(RadiosityTileSizeInProbes);
+
+	FRDGBufferRef ProbeAmbientLightingVolumeTint = GraphBuilder.CreateBuffer(
+		FRDGBufferDesc::CreateBufferDesc(sizeof(FFloat16Color), bAmbientLightingVolumeTint ? MaxProbesPerView * NumViewOrigins : 1),
+		TEXT("Lumen.Radiosity.ProbeAmbientLightingVolumeTint"));
+
+	FRDGBufferSRVRef ProbeAmbientLightingVolumeTintSRV = GraphBuilder.CreateSRV(ProbeAmbientLightingVolumeTint, PF_FloatRGBA);
+
+	if (bAmbientLightingVolumeTint)
+	{
+		FRDGBufferUAVRef ProbeAmbientLightingVolumeTintUAV = GraphBuilder.CreateUAV(ProbeAmbientLightingVolumeTint, PF_FloatRGBA, ERDGUnorderedAccessViewFlags::SkipBarrier);
+
+		for (int32 OriginIndex = 0; OriginIndex < NumViewOrigins; ++OriginIndex)
+		{
+			FLumenRadiosityProbeAmbientLightingVolumeTintCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FLumenRadiosityProbeAmbientLightingVolumeTintCS::FParameters>();
+			PassParameters->RWProbeAmbientLightingVolumeTint = ProbeAmbientLightingVolumeTintUAV;
+			PassParameters->IndirectArgs = RadiosityIndirectArgs;
+			PassParameters->View = FrameTemporaries.ViewOrigins[OriginIndex].ReferenceView->ViewUniformBuffer;
+			PassParameters->LumenCardScene = FrameTemporaries.LumenCardSceneUniformBuffer;
+			PassParameters->RadiosityTexelTraceParameters = RadiosityTexelTraceParameters;
+			PassParameters->RadiosityTexelTraceParameters.ViewIndex = OriginIndex;
+			PassParameters->ALV = TracingParameters.ALV;
+			PassParameters->SurfaceBias = FMath::Clamp(GLumenRadiosityDistanceFieldSurfaceSlopeBias, 0.0f, 1000.0f);
+
+			auto ComputeShader = GlobalShaderMap->GetShader<FLumenRadiosityProbeAmbientLightingVolumeTintCS>();
+
+			FComputeShaderUtils::AddPass(
+				GraphBuilder,
+				RDG_EVENT_NAME("ProbeAmbientLightingVolumeTint"),
+				ComputePassFlags,
+				ComputeShader,
+				PassParameters,
+				RadiosityIndirectArgs,
+				(uint32)ERadiosityIndirectArgs::ThreadPerProbe + OriginIndex * (uint32)ERadiosityIndirectArgs::MAX * sizeof(FRHIDispatchIndirectParameters));
+		}
+	}
+
 	// Trace rays from surface cache texels
 	if (Lumen::UseHardwareRayTracedRadiosity(*FirstView.Family))
 	{
@@ -878,6 +959,7 @@ void LumenRadiosity::AddRadiosityPass(
 
 			PassParameters->RadiosityTexelTraceParameters = RadiosityTexelTraceParameters;
 			PassParameters->RadiosityTexelTraceParameters.ViewIndex = OriginIndex;
+			PassParameters->ProbeAmbientLightingVolumeTint = ProbeAmbientLightingVolumeTintSRV;
 			PassParameters->RWTraceRadianceAtlas = GraphBuilder.CreateUAV(RadiosityFrameTemporaries.TraceRadianceAtlas);
 			PassParameters->RWTraceHitDistanceAtlas = RadiosityFrameTemporaries.TraceHitDistanceAtlas ? GraphBuilder.CreateUAV(RadiosityFrameTemporaries.TraceHitDistanceAtlas) : nullptr;
 
@@ -944,6 +1026,7 @@ void LumenRadiosity::AddRadiosityPass(
 			PassParameters->IndirectArgs = RadiosityIndirectArgs;
 			PassParameters->RadiosityTexelTraceParameters = RadiosityTexelTraceParameters;
 			PassParameters->RadiosityTexelTraceParameters.ViewIndex = OriginIndex;
+			PassParameters->ProbeAmbientLightingVolumeTint = ProbeAmbientLightingVolumeTintSRV;
 			PassParameters->RWTraceRadianceAtlas = TraceRadianceAtlasUAV;
 			PassParameters->RWTraceHitDistanceAtlas = TraceHitDistanceAtlasUAV;
 			PassParameters->TracingParameters = TracingParameters;

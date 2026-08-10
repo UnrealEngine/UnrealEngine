@@ -78,6 +78,38 @@ float CachedLightingPreExposure;
 	#define RADIOSITY_TRACE_THREADGROUP_SIZE 64
 #endif
 
+RWBuffer<float4> RWProbeAmbientLightingVolumeTint;
+
+[numthreads(THREADGROUP_SIZE, 1, 1)]
+void LumenRadiosityProbeAmbientLightingVolumeTintCS(
+	uint DispatchThreadId : SV_DispatchThreadID)
+{
+	uint NumProbesPerRadiosityTile = RadiosityTileSizeInProbes * RadiosityTileSizeInProbes;
+
+	if (DispatchThreadId < GetRadiosityTileCount(ViewIndex) * NumProbesPerRadiosityTile)
+	{
+		uint RadiosityTileIndex;
+		uint2 CoordInRadiosityTile;
+		UnswizzleRadiosityTileIndex(DispatchThreadId, RadiosityTileIndex, CoordInRadiosityTile);
+
+		FRadiosityTexel RadiosityTexel = GetRadiosityTexelFromRadiosityTile(RadiosityTileIndex, CoordInRadiosityTile);
+
+		float3 Tint = 1.0f;
+
+		if (RadiosityTexel.bValid)
+		{
+			// Probe position, matching the trace kernels' surface offset but without their per ray
+			// SurfaceBias * WorldRayDirection term, which only separates a probe's rays by a few units.
+			float3 WorldPosition = RadiosityTexel.WorldPosition + RadiosityTexel.WorldNormal * SurfaceBias;
+			float3 TranslatedWorldPosition = WorldPosition + DFHackToFloat(PrimaryView.PreViewTranslation); // LUMEN_LWC_TODO
+
+			Tint = SampleAmbientLightingVolumesBruteForce(TranslatedWorldPosition).Tint;
+		}
+
+		RWProbeAmbientLightingVolumeTint[GetProbeAmbientLightingVolumeTintIndex(DispatchThreadId)] = float4(Tint, 0.0f);
+	}
+}
+
 [numthreads(RADIOSITY_TRACE_THREADGROUP_SIZE, 1, 1)]
 void LumenRadiosityDistanceFieldTracingCS(
 	uint DispatchThreadId : SV_DispatchThreadID)
@@ -86,10 +118,11 @@ void LumenRadiosityDistanceFieldTracingCS(
 
 	if (DispatchThreadId < GetRadiosityTileCount(ViewIndex) * NumTracesPerRadiosityTile)
 	{
+		uint RadiosityProbeIndex;
 		uint RadiosityTileIndex;
 		uint2 CoordInRadiosityTile;
 		uint2 TraceTexelCoord;
-		UnswizzleTexelTraceCoords(DispatchThreadId, RadiosityTileIndex, CoordInRadiosityTile, TraceTexelCoord);
+		UnswizzleTexelTraceCoords(DispatchThreadId, RadiosityProbeIndex, RadiosityTileIndex, CoordInRadiosityTile, TraceTexelCoord);
 
 		FRadiosityTexel RadiosityTexel = GetRadiosityTexelFromRadiosityTile(RadiosityTileIndex, CoordInRadiosityTile);
 
@@ -144,7 +177,10 @@ void LumenRadiosityDistanceFieldTracingCS(
 				}
 				else
 				{
-					Radiance = EvaluateSkyRadianceWithALVs(WorldRayDirection, HemisphereProbeResolution, TranslatedSamplePosition);
+					Radiance = EvaluateSkyRadiance(WorldRayDirection, HemisphereProbeResolution);
+				#if PROJECT_SUPPORTS_AMBIENTLIGHTINGVOLUME && PROJECT_SUPPORTS_AMBIENTLIGHTINGVOLUME_ON_LUMEN
+					Radiance *= ProbeAmbientLightingVolumeTint[GetProbeAmbientLightingVolumeTintIndex(RadiosityProbeIndex)].xyz;
+				#endif
 				}
 
 				float MaxLighting = max3(Radiance.x, Radiance.y, Radiance.z);
@@ -254,10 +290,11 @@ void LumenRadiositySpatialFilterProbeRadiance(
 
 	if (DispatchThreadId < GetRadiosityTileCount(ViewIndex) * NumTracesPerRadiosityTile)
 	{
+		uint RadiosityProbeIndex;
 		uint RadiosityTileIndex;
 		uint2 CoordInRadiosityTile;
 		uint2 TraceTexelCoord;
-		UnswizzleTexelTraceCoords(DispatchThreadId, RadiosityTileIndex, CoordInRadiosityTile, TraceTexelCoord);
+		UnswizzleTexelTraceCoords(DispatchThreadId, RadiosityProbeIndex, RadiosityTileIndex, CoordInRadiosityTile, TraceTexelCoord);
 
 		FRadiosityTexel RadiosityTexel = GetRadiosityTexelFromRadiosityTile(RadiosityTileIndex, CoordInRadiosityTile);
 
