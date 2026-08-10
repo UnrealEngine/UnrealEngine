@@ -703,9 +703,17 @@ namespace SlateIM
 			if (Params.bForceRefresh)
 			{
 				ComboBoxData->Data = BuildComboBoxItems();
-				if (InOutSelectedItemIndex != INDEX_NONE && !ComboWidget->IsOpen() && ComboBoxData->Data.IsValidIndex(InOutSelectedItemIndex))
+				ComboWidget->RefreshOptions();
+				if (!ComboWidget->IsOpen())
 				{
-					ComboWidget->SetSelectedItem(ComboBoxData->Data[InOutSelectedItemIndex]);
+					if (ComboBoxData->Data.IsValidIndex(InOutSelectedItemIndex))
+					{
+						ComboWidget->SetSelectedItem(ComboBoxData->Data[InOutSelectedItemIndex]);
+					}
+					else
+					{
+						ComboWidget->ClearSelection();
+					}
 				}
 			}
 			else
