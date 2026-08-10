@@ -204,16 +204,14 @@ namespace EpicGames.UHT.Types
 		}
 
 		/// <summary>
-		/// Prepare to parse all the headers in the module.  This creates all the UhtHeaderFiles and validates there
-		/// are no conflicts.
+		/// Prepare to parse all the headers in the module.  This creates all the UhtHeaderFiles.
 		/// </summary>
-		/// <param name="addHeaderFileAction">Action to invoke to register the headers with the session</param>
-		public void PrepareHeaders(Action<UhtHeaderFile> addHeaderFileAction)
+		public void PrepareHeaders()
 		{
-			PrepareHeaders(Module.ClassesHeaders, UhtHeaderFileType.Classes, addHeaderFileAction);
-			PrepareHeaders(Module.PublicHeaders, UhtHeaderFileType.Public, addHeaderFileAction);
-			PrepareHeaders(Module.InternalHeaders, UhtHeaderFileType.Internal, addHeaderFileAction);
-			PrepareHeaders(Module.PrivateHeaders, UhtHeaderFileType.Private, addHeaderFileAction);
+			PrepareHeaders(Module.ClassesHeaders, UhtHeaderFileType.Classes);
+			PrepareHeaders(Module.PublicHeaders, UhtHeaderFileType.Public);
+			PrepareHeaders(Module.InternalHeaders, UhtHeaderFileType.Internal);
+			PrepareHeaders(Module.PrivateHeaders, UhtHeaderFileType.Private);
 		}
 
 		/// <summary>
@@ -262,33 +260,17 @@ namespace EpicGames.UHT.Types
 		/// </summary>
 		/// <param name="headerFiles">Collection of header names</param>
 		/// <param name="headerFileType">Type of the headers</param>
-		/// <param name="addHeaderFileAction">Action to take to notify the caller of the header being created</param>
-		private void PrepareHeaders(IEnumerable<string> headerFiles, UhtHeaderFileType headerFileType, Action<UhtHeaderFile> addHeaderFileAction)
+		private void PrepareHeaders(IEnumerable<string> headerFiles, UhtHeaderFileType headerFileType)
 		{
 			string typeDirectory = headerFileType.ToString() + '/';
 			string normalizedModuleBaseFullFilePath = GetNormalizedFullFilePath(Module.BaseDirectory);
 			foreach (string headerFilePath in headerFiles)
 			{
 
-				// Make sure this isn't a duplicate
-				string normalizedFullFilePath = GetNormalizedFullFilePath(headerFilePath);
-				string fileName = Path.GetFileName(normalizedFullFilePath);
-				UhtHeaderFile? existingHeaderFile = Session.FindHeaderFile(fileName);
-				if (existingHeaderFile != null)
-				{
-					string normalizedExistingFullFilePath = GetNormalizedFullFilePath(existingHeaderFile.FilePath);
-					if (!String.Equals(normalizedFullFilePath, normalizedExistingFullFilePath, StringComparison.OrdinalIgnoreCase))
-					{
-						IUhtMessageSite site = (IUhtMessageSite?)Session.ManifestFile ?? Session;
-						site.LogError($"Two headers with the same name is not allowed. '{headerFilePath}' conflicts with '{existingHeaderFile.FilePath}'");
-						continue;
-					}
-				}
-
 				// Create the header file and add to the collections
+				string normalizedFullFilePath = GetNormalizedFullFilePath(headerFilePath);
 				UhtHeaderFile headerFile = new(this, headerFilePath);
 				headerFile.HeaderFileType = headerFileType;
-				addHeaderFileAction(headerFile);
 				_headers.Add(headerFile);
 
 				// Save metadata for the class path, both for it's include path and relative to the module base directory
@@ -321,7 +303,7 @@ namespace EpicGames.UHT.Types
 		/// </summary>
 		/// <param name="filePath">Path to normalize</param>
 		/// <returns>Normalized path possibly converted to a full path.</returns>
-		private string GetNormalizedFullFilePath(string filePath)
+		public string GetNormalizedFullFilePath(string filePath)
 		{
 			return Session.FileManager!.GetFullFilePath(filePath).Replace('\\', '/');
 		}

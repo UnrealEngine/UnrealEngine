@@ -22,7 +22,9 @@ using EpicGames.UHT.Tables;
 using EpicGames.UHT.Tokenizer;
 using EpicGames.UHT.Types;
 using Microsoft.Extensions.Logging;
+using OpenTelemetry.Trace;
 using UnrealBuildBase;
+using static UnrealBuildBase.UnrealBuildToolTelemetry;
 
 namespace EpicGames.UHT.Utils
 {
@@ -1539,6 +1541,7 @@ namespace EpicGames.UHT.Utils
 			// If we are deleting the reference directory, then wait for that task to complete
 			if (_referenceDeleteTask != null)
 			{
+				using TelemetrySpan _ = UbtTracer.StartActiveSpan("UHT - Waiting for reference output to be cleared");
 				Logger.LogTrace("Step - Waiting for reference output to be cleared.");
 				_referenceDeleteTask.Wait();
 			}
@@ -1557,6 +1560,7 @@ namespace EpicGames.UHT.Utils
 			// If we are writing input cache files, wait for completion
 			if (_inputCacheWriteTasks != null)
 			{
+				using TelemetrySpan _ = UbtTracer.StartActiveSpan("UHT - Waiting input cache files to be written");
 				Logger.LogTrace("Step - Waiting input cache files to be written.");
 				Task.WaitAll(_inputCacheWriteTasks);
 			}
@@ -2128,6 +2132,7 @@ namespace EpicGames.UHT.Utils
 
 			Try(ManifestFile.MessageSource, () =>
 			{
+				using TelemetrySpan _ = UbtTracer.StartActiveSpan("UHT - Read Manifest File");
 				Logger.LogTrace("Step - Read Manifest File");
 
 				ManifestFile.Read();
@@ -2163,6 +2168,7 @@ namespace EpicGames.UHT.Utils
 
 			Try(ManifestFile.MessageSource, () =>
 			{
+				using TelemetrySpan _ = UbtTracer.StartActiveSpan("UHT - Prepare Modules");
 				Logger.LogTrace("Step - Prepare Modules");
 
 				Dictionary<string, UhtModule> moduleLookup = [];
@@ -2207,15 +2213,43 @@ namespace EpicGames.UHT.Utils
 
 			Try(ManifestFile.MessageSource, () =>
 			{
+				using TelemetrySpan _ = UbtTracer.StartActiveSpan("UHT - Prepare Headers");
 				Logger.LogTrace("Step - Prepare Headers");
 
+				if (GoWide)
+				{
+					Parallel2.ForEach(Modules, module => module.PrepareHeaders());
+				}
+				else
+				{
+					foreach (UhtModule module in Modules)
+					{
+						module.PrepareHeaders();
+					}
+				}
+
+				// Check for duplicates
 				foreach (UhtModule module in Modules)
 				{
-					module.PrepareHeaders(headerFile =>
+					_headerFiles.AddRange(module.Headers);
+					foreach (UhtHeaderFile headerFile in module.Headers)
 					{
-						_headerFiles.Add(headerFile);
-						_headerFileDictionary.Add(Path.GetFileName(headerFile.FilePath), headerFile);
-					});
+						string fileName = Path.GetFileName(headerFile.FilePath);
+						if (_headerFileDictionary.TryGetValue(fileName, out UhtHeaderFile? existingHeaderFile))
+						{
+							string normalizedFullFilePath = module.GetNormalizedFullFilePath(headerFile.FilePath);
+							string normalizedExistingFullFilePath = module.GetNormalizedFullFilePath(existingHeaderFile.FilePath);
+							if (!String.Equals(normalizedFullFilePath, normalizedExistingFullFilePath, StringComparison.OrdinalIgnoreCase))
+							{
+								IUhtMessageSite site = (IUhtMessageSite?)ManifestFile ?? this;
+								site.LogError($"Two headers with the same name is not allowed. '{headerFile.FilePath}' conflicts with '{existingHeaderFile.FilePath}'");
+							}
+						}
+						else
+						{
+							_headerFileDictionary.Add(fileName, headerFile);
+						}
+					}
 				}
 
 				// Locate the NoExportTypes.h file
@@ -2233,6 +2267,7 @@ namespace EpicGames.UHT.Utils
 				return;
 			}
 
+			using TelemetrySpan _ = UbtTracer.StartActiveSpan("UHT - Parse Headers");
 			Logger.LogDebug("Step - Parse Headers");
 
 			// Populate the symbol tables on background consumers while parsing continues.
@@ -2323,6 +2358,7 @@ namespace EpicGames.UHT.Utils
 
 			if (EnableInputCacheWrite)
 			{
+				using TelemetrySpan _ = UbtTracer.StartActiveSpan("UHT - Write Input Caches");
 				Logger.LogDebug("Step - Write Input Caches");
 				List<Task> tasks = [];
 				foreach (UhtModule module in Modules)
@@ -2349,6 +2385,7 @@ namespace EpicGames.UHT.Utils
 		{
 			Try(null, () =>
 			{
+				using TelemetrySpan _ = UbtTracer.StartActiveSpan("UHT - Populate symbol table");
 				Logger.LogDebug("Step - Populate symbol table");
 
 				PopulateSymbolTable();
@@ -2359,42 +2396,49 @@ namespace EpicGames.UHT.Utils
 
 		private void StepBindSuperAndBases()
 		{
+			using TelemetrySpan _ = UbtTracer.StartActiveSpan("UHT - Bind super and bases");
 			Logger.LogTrace("Step - Bind super and bases");
 			ForEachHeader(headerFile => headerFile.BindSuperAndBases(), true);
 		}
 
 		private void StepResolveBases()
 		{
+			using TelemetrySpan _ = UbtTracer.StartActiveSpan("UHT - Resolve bases");
 			Logger.LogTrace("Step - Resolve bases");
 			ResolveAllHeaders(UhtResolvePhase.Bases);
 		}
 
 		private void StepPresortTypes()
 		{
+			using TelemetrySpan _ = UbtTracer.StartActiveSpan("UHT - Presort types");
 			Logger.LogTrace("Step - Presort types");
 			PresortTypes();
 		}
 
 		private void StepResolveProperties()
 		{
+			using TelemetrySpan _ = UbtTracer.StartActiveSpan("UHT - Resolve properties");
 			Logger.LogTrace("Step - Resolve properties");
 			ResolveAllHeaders(UhtResolvePhase.Properties);
 		}
 
 		private void StepResolveFinal()
 		{
+			using TelemetrySpan _ = UbtTracer.StartActiveSpan("UHT - Resolve final");
 			Logger.LogTrace("Step - Resolve final");
 			ResolveAllHeaders(UhtResolvePhase.Final);
 		}
 
 		private void StepResolveValidate()
 		{
+			using TelemetrySpan _ = UbtTracer.StartActiveSpan("UHT - Resolve validate");
 			Logger.LogTrace("Step - Resolve validate");
 			ForEachHeader(headerFile => headerFile.Validate(UhtValidationOptions.None), true);
 		}
 
 		private void StepCollectReferences()
 		{
+			using TelemetrySpan _ = UbtTracer.StartActiveSpan("UHT - Collect references");
 			Logger.LogTrace("Step - Collect references");
 			ForEachHeader(headerFile => headerFile.CollectReferences(), true);
 
@@ -2600,6 +2644,7 @@ namespace EpicGames.UHT.Utils
 		{
 			Try(null, () =>
 			{
+				using TelemetrySpan _ = UbtTracer.StartActiveSpan("UHT - Topological Sort Header Files");
 				Logger.LogTrace("Step - Topological Sort Header Files");
 
 				// Initialize a scratch table for topological states
@@ -2694,6 +2739,7 @@ namespace EpicGames.UHT.Utils
 		{
 			Try(null, () =>
 			{
+				using TelemetrySpan _ = UbtTracer.StartActiveSpan("UHT - Check for recursive structs");
 				Logger.LogTrace("Step - Check for recursive structs");
 
 				int[] verified = new int[ObjectTypeCount];
@@ -2966,6 +3012,7 @@ namespace EpicGames.UHT.Utils
 
 					if (run)
 					{
+						using TelemetrySpan _ = UbtTracer.StartActiveSpan($"UHT - Export {exporter.Name}");
 						Logger.LogDebug("       Running exporter {ExporterName}", exporter.Name);
 						UhtExportFactory factory = new(this, pluginModule, exporter);
 						factory.Run();
