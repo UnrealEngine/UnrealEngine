@@ -372,7 +372,7 @@ public:
 				FName ClassNameToRemove = MRUClassNames.Pop();
 				TSharedPtr<ThumbnailSceneType> SceneToDelete;
 				InstancedThumbnailScenes.RemoveAndCopyValue(ClassNameToRemove, SceneToDelete);
-				ScenesToDelete.Add(MoveTemp(SceneToDelete));
+				ScenesToDelete.Add(TPair<FName, TSharedPtr<ThumbnailSceneType>>(ClassNameToRemove, MoveTemp(SceneToDelete)));
 
 				// Now that we have scenes to delete, schedule them to be destroyed in batches periodically until we have none left.
 				// Destroying many scenes at once can result in large stalls when iterating through content so we attempt to 
@@ -432,6 +432,13 @@ public:
 		const FName ClassName = InClass->GetFName();
 		InstancedThumbnailScenes.Remove(ClassName);
 		MRUClassNames.RemoveSingle(ClassName);
+
+		// A scene for this class may have already been moved into the deferred delete queue
+		// Remove it now rather than leaving it alive until the batch timer gets to it.
+		ScenesToDelete.RemoveAll([ClassName](const TPair<FName, TSharedPtr<ThumbnailSceneType>>& Entry)
+		{
+			return Entry.Key == ClassName;
+		});
 	}
 
 	/** Clears all thumbnail scenes */
@@ -439,6 +446,7 @@ public:
 	{
 		InstancedThumbnailScenes.Reset();
 		MRUClassNames.Reset();
+		ScenesToDelete.Reset();
 	}
 
 private:
@@ -450,8 +458,8 @@ private:
 
 	/** Tracks the most recently used class names (most recent in the front) so we may prefer deleting the least recently used thumbnail scenes	*/
 	mutable TMRUArray<FName, TFixedAllocator<MaxNumScenes>> MRUClassNames;
-	/** Thumbnail scenes enqueued for deletion. Must only be modified by the game thread. */
-	TArray<TSharedPtr<ThumbnailSceneType>> ScenesToDelete;
+	/** Thumbnail scenes enqueued for deletion, keyed by the class name. Must only be modified by the game thread. */
+	TArray<TPair<FName, TSharedPtr<ThumbnailSceneType>>> ScenesToDelete;
 	/** Handle to time to periodically delete batches of enqueued scenes for deletion. */
 	FTimerHandle SceneDeleteTimerHandle;
 };
