@@ -4,6 +4,7 @@
 #include "Editor/EditorEngineDelegates.h"
 #include "AI/NavDataGenerator.h" // IWYU pragma: keep
 #include "AI/NavigationSystemBase.h"
+#include "AutoRTFM.h"
 #include "Containers/Set.h"
 #include "Containers/StringFwd.h"
 #include "EngineStats.h"
@@ -1388,7 +1389,6 @@ FVisualLogger& FVisualLogger::Get()
 FVisualLogger::FVisualLogger()
 {
 	bForceUniqueLogNames = true;
-	bContainsInvalidRedirects = false;
 
 	if (FParse::Param(FCommandLine::Get(), TEXT("EnableVisualLoggerTrace")))
 	{
@@ -1613,7 +1613,11 @@ UObject* FVisualLogger::FindRedirectionInternal(const UObject* Object) const
 		// last good owner. Note IsValid() defaults to bEvenIfPendingKill=false, so pending-kill targets stop too.
 		if (!Parent->IsValid())
 		{
-			bContainsInvalidRedirects = true;
+			// This path is closed-reachable and a bare atomic store is an AutoRTFM hazard; a flag surviving an abort just costs one redundant cleanup.
+			AutoRTFM::Open([this]
+			{
+				bContainsInvalidRedirects.store(true, std::memory_order_relaxed);
+			});
 			return const_cast<UObject*>(Current);
 		}
 
@@ -1630,7 +1634,10 @@ UObject* FVisualLogger::FindRedirectionInternal(const UObject* Object) const
 
 	UE_LOGF(LogVisual, Warning, "FindRedirectionInternal aborted after %d hops, suspected cycle in ChildToOwnerMap starting from %ls.",
 		MaxRedirectHops, *GetNameSafe(ResolvedObject));
-	bContainsInvalidRedirects = true;
+	AutoRTFM::Open([this]
+	{
+		bContainsInvalidRedirects.store(true, std::memory_order_relaxed);
+	});
 	return const_cast<UObject*>(Current);
 }
 
@@ -1671,10 +1678,10 @@ void FVisualLogger::Tick(float DeltaTime)
 	}
 #endif //UE_DEBUG_RECORDING_USING_VLOG
 
-	if (bContainsInvalidRedirects)
+	// Clear before cleaning so an invalid redirect discovered while CleanupRedirects waits on the write lock re-arms the flag instead of being wiped.
+	if (bContainsInvalidRedirects.exchange(false, std::memory_order_relaxed))
 	{
 		CleanupRedirects();
-		bContainsInvalidRedirects = false;
 	}
 }
 

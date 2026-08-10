@@ -946,7 +946,7 @@ private:
 	/** Redirect internal implementation, not thread safe */
 	UE_API UObject* RedirectInternal(const UObject* FromObject, const UObject* ToObject);
 
-	/** Find redirects internal implementation, not thread safe */
+	/** Find redirects internal implementation; callers must hold RedirectRWLock, shared is sufficient */
 	UE_API UObject* FindRedirectionInternal(const UObject* Object) const;
 
 	/** Populates the struct of names associated to a given object */
@@ -1437,11 +1437,17 @@ private:
 	 */
 	bool bForceUniqueLogNames : 1;
 
-	/** Indicates there are entries in the redirection map that are invalid */
-	mutable bool bContainsInvalidRedirects : 1;
-
 	/** if set we are recording to insights trace */
 	bool bIsRecordingToTrace : 1;
+
+	/**
+	 * Set when redirect resolution encounters a stale or cyclic entry in ChildToOwnerMap.
+	 * Consumed and cleared by Tick, which runs CleanupRedirects when it was set.
+	 * Atomic because FindRedirectionInternal sets it while holding only a shared RedirectRWLock.
+	 * It lives outside the bitfield group above so the concurrent stores cannot tear the packed neighbors.
+	 * Writers on closed-reachable paths must wrap the store in AutoRTFM::Open - bare atomic operations are an instrumented AutoRTFM hazard.
+	 */
+	mutable std::atomic<bool> bContainsInvalidRedirects{false};
 
 	/** Read Write lock protecting redirection maps (ChildToOwnerMap and ObjectToWorldMap) */
 	mutable FTransactionallySafeRWLock RedirectRWLock;
