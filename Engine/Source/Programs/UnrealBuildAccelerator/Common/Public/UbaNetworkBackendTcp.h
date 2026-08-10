@@ -41,6 +41,9 @@ namespace uba
 		virtual void SetRecvTimeout(void* connection, u32 timeoutMs, void* context, RecvTimeoutCallback* callback) override;
 		virtual void SetThreadedSend(void* connection) override;
 		virtual void SetSendHandoff(void* connection, u32 maxQueuedBytes) override;
+		virtual void WaitSendQueueBelow(void* connection, u64 bytes) override;
+		virtual void SetSendHandoffTotalLimit(u64 bytes) override;
+		virtual u64 GetSendQueueBytes(void* connection) override;
 		virtual void SetDisconnectCallback(void* connection, void* context, DisconnectCallback* callback) override;
 		virtual void SetAllowLessThanBodySize(void* connection, bool allow) override;
 		virtual void SetAutoDelete(void* connection) override;
@@ -108,6 +111,10 @@ namespace uba
 
 		Atomic<u64> m_totalSend = 0;
 		Atomic<u64> m_totalRecv = 0;
+
+		Atomic<u64> m_totalHandoffBytes = 0; // sum of all connections' handoff queues
+		u64 m_maxTotalHandoffBytes = 0; // 0 = unlimited
+		EventSlim m_totalHandoffDrainEvent;
 
 		bool m_disableNagle;
 

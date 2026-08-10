@@ -292,6 +292,7 @@ namespace uba
 
 		m_recvBufferSize = info.recvBufferSize;
 		m_sendBufferSize = info.sendBufferSize;
+		m_totalHandoffDrainEvent.Create(EventResetType_Manual);
 
 		if (info.statusUpdateSeconds)
 		{
@@ -434,6 +435,36 @@ namespace uba
 		auto& conn = *(Connection*)connection;
 		UBA_ASSERT(conn.threadedSendContext);
 		conn.threadedSendContext->handoffMaxQueuedBytes = maxQueuedBytes;
+	}
+
+	void NetworkBackendTcp::SetSendHandoffTotalLimit(u64 bytes)
+	{
+		m_maxTotalHandoffBytes = bytes;
+	}
+
+	u64 NetworkBackendTcp::GetSendQueueBytes(void* connection)
+	{
+		auto context = ((Connection*)connection)->threadedSendContext;
+		return context ? context->handoffQueuedBytes.load() : 0;
+	}
+
+	void NetworkBackendTcp::WaitSendQueueBelow(void* connection, u64 bytes)
+	{
+		auto& conn = *(Connection*)connection;
+		auto context = conn.threadedSendContext;
+		if (!context || !context->handoffMaxQueuedBytes)
+			return;
+		while (context->handoffQueuedBytes >= bytes)
+		{
+			SCOPED_FUTEX(context->blockQueueLock, queueLock);
+			if (context->firstBlock == (SendBlock*)~0ull)
+				return;
+			context->handoffDrainEvent.Reset();
+			queueLock.Leave();
+			if (context->handoffQueuedBytes < bytes)
+				return;
+			context->handoffDrainEvent.IsSet();
+		}
 	}
 
 	void NetworkBackendTcp::SetDisconnectCallback(void* connection, void* context, DisconnectCallback* callback)
@@ -1089,6 +1120,8 @@ namespace uba
 				{
 					context.handoffQueuedBytes -= ownedLen;
 					context.handoffDrainEvent.Set();
+					m_totalHandoffBytes -= ownedLen;
+					m_totalHandoffDrainEvent.Set();
 					block->~SendBlock();
 					delete[] (u8*)block;
 					return;
@@ -1280,22 +1313,35 @@ namespace uba
 						return false;
 					}
 					u64 queued = context->handoffQueuedBytes;
-					if (!queued || queued + bufferLen <= maxQueued) // an empty queue always accepts, so a block larger than the budget still goes through
+					if (queued && queued + bufferLen > maxQueued) // an empty queue always accepts, so a block larger than the budget still goes through
 					{
-						context->handoffQueuedBytes += bufferLen;
-						if (context->lastBlock)
-							context->lastBlock->next = block;
-						else
-						{
-							context->firstBlock = block;
-							context->blockQueueEvent.Set();
-						}
-						context->lastBlock = block;
-						return true;
+						context->handoffDrainEvent.Reset();
+						queueLock.Leave();
+						queued = context->handoffQueuedBytes;
+						if (queued && queued + bufferLen > maxQueued) // re-check after Reset: finishBlock's Set is lockless and may have landed just before the Reset
+							context->handoffDrainEvent.IsSet();
+						continue;
 					}
-					context->handoffDrainEvent.Reset();
-					queueLock.Leave();
-					context->handoffDrainEvent.IsSet();
+					if (u64 maxTotal = m_maxTotalHandoffBytes; maxTotal && m_totalHandoffBytes && m_totalHandoffBytes + bufferLen > maxTotal)
+					{
+						m_totalHandoffDrainEvent.Reset();
+						queueLock.Leave();
+						u64 total = m_totalHandoffBytes;
+						if (total && total + bufferLen > maxTotal) // re-check after Reset, same reason as above
+							m_totalHandoffDrainEvent.IsSet();
+						continue;
+					}
+					context->handoffQueuedBytes += bufferLen;
+					m_totalHandoffBytes += bufferLen;
+					if (context->lastBlock)
+						context->lastBlock->next = block;
+					else
+					{
+						context->firstBlock = block;
+						context->blockQueueEvent.Set();
+					}
+					context->lastBlock = block;
+					return true;
 				}
 			}
 

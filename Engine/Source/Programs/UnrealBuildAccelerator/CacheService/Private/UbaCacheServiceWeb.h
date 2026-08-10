@@ -116,7 +116,7 @@ R"UBAHTML(<h2 data-sec="thru">Throughput</h2>
   <thead><tr>
     <th class="chk"><input type="checkbox" id="clientsall"></th>
     <th class="num sort" data-key="id" title="Client id, unique per connect">Id</th><th class="sort" data-key="hint" title="Name/description the client sent when connecting">Hint</th><th class="num sort" data-key="version" title="Cache network protocol version of the client">Ver</th><th class="sort" data-key="readonly" title="readonly clients can fetch but not store">Mode</th><th class="num sort" data-key="connectedMs" title="How long the client has been connected (or was connected, for disconnected clients)">Session</th><th class="num sort" data-key="disconnectedMs" title="How long ago the client disconnected">Disconnected</th><th class="num sort" data-key="tcpConnections" title="Tcp connections the client holds right now (peak count for disconnected clients)">Connections</th>
-    <th class="num sort" data-key="fetchCount" title="Cache entry lookups made by the client">Fetches</th><th class="num sort" data-key="hitCount" title="Fetches that found a matching cache entry">Hits</th><th class="num sort" data-key="hitRate" title="Hits / fetches">Hit %</th><th class="num sort" data-key="storeCount" title="Cache entries stored by the client">Stores</th><th class="num sort" data-key="sentBytes" title="Bytes sent to the client">Sent</th><th class="num sort" data-key="recvBytes" title="Bytes received from the client">Received</th><th class="num sort" data-key="bytesPerStore" title="Received bytes divided by stores - clients with a high value upload huge cache entries and are the main storage/eviction pressure">Bytes/store</th>
+    <th class="num sort" data-key="fetchCount" title="Cache entry lookups made by the client">Fetches</th><th class="num sort" data-key="hitCount" title="Fetches that found a matching cache entry">Hits</th><th class="num sort" data-key="hitRate" title="Hits / fetches">Hit %</th><th class="num sort" data-key="storeCount" title="Cache entries stored by the client">Stores</th><th class="num sort" data-key="sentBytes" title="Bytes sent to the client">Sent</th><th class="num sort" data-key="sendQueueBytes" title="Bytes queued in the server's threaded-send handoff buffers waiting for this client to drain them. Grows when the client can't keep up with what the server sends. Always 0 unless threaded send with handoff is enabled">Send queue</th><th class="num sort" data-key="recvBytes" title="Bytes received from the client">Received</th><th class="num sort" data-key="bytesPerStore" title="Received bytes divided by stores - clients with a high value upload huge cache entries and are the main storage/eviction pressure">Bytes/store</th>
     <th class="num sort" data-key="rttUs" title="Smoothed round trip time to the client (worst connection)">RTT</th><th class="num sort" data-key="mss" title="Tcp max segment size. ~1448 on a normal path, ~8949 when jumbo frames are active end-to-end">MSS</th><th class="num sort" data-key="wndLimPct" title="Share of send time stalled on the client's receive window (tcpi_rwnd_limited / busy). High values mean throughput is window-limited, not bandwidth-limited">Wnd stall</th><th class="num sort" data-key="bufLimPct" title="Share of send time stalled on the local send buffer (tcpi_sndbuf_limited / busy). High values mean send buffer too small. On windows servers this also includes time the application had nothing to send, so ~100% on an idle client is normal there">Buf stall</th><th class="sort" data-key="timestamps" title="Tcp timestamps (PAWS). Required for safe high throughput; without them the 32-bit sequence space limits transfer rate">TS</th><th class="num sort" data-key="retrans" title="Retransmitted segments, summed over the client's connections">Retrans</th>
     <th class="sort" data-key="message" title="Why the server dropped the client. Empty when the client disconnected normally">Message</th><th></th>
   </tr></thead>
@@ -444,7 +444,9 @@ function renderClients(clients) {
       c.tcpConnections,
       fmtCount(c.fetchCount), fmtCount(c.hitCount),
       c.fetchCount ? Math.round(100 * c.hitCount / c.fetchCount) + '%' : '—',
-      fmtCount(c.storeCount), fmtBytes(c.sentBytes), fmtBytes(c.recvBytes),
+      fmtCount(c.storeCount), fmtBytes(c.sentBytes),
+      c.active ? fmtBytes(c.sendQueueBytes || 0) : '—',
+      fmtBytes(c.recvBytes),
       c.bytesPerStore < 0 ? '—' : fmtBytes(c.bytesPerStore),
       c.rttUs === undefined ? '—' : (c.rttUs / 1000).toFixed(1) + ' ms',
       c.mss === undefined ? '—' : c.mss,
@@ -474,8 +476,8 @@ function renderClients(clients) {
     appendCells(tr, [
       ['num', vals[2]], ['', vals[3]], ['num', vals[4]], ['num', vals[5]], ['num', vals[6]],
       ['num', vals[7]], ['num', vals[8]], ['num', vals[9]], ['num', vals[10]], ['num', vals[11]], ['num', vals[12]],
-      ['num', vals[13]], ['num', vals[14]], ['num', vals[15]], ['num', vals[16]], ['num', vals[17]], ['', vals[18]],
-      ['num', vals[19]], ['', vals[20]]
+      ['num', vals[13]], ['num', vals[14]], ['num', vals[15]], ['num', vals[16]], ['num', vals[17]], ['num', vals[18]], ['', vals[19]],
+      ['num', vals[20]], ['', vals[21]]
     ]);
     if (c.active)
       appendButton(tr, 'Disconnect', () => action('/api/client/disconnect?' + c.id, 'Disconnect client ' + c.id + ' (' + (c.hint || 'no hint') + ')?'));
@@ -484,7 +486,7 @@ function renderClients(clients) {
     tbody.appendChild(tr);
 
     const key = c.id + (c.active ? 'a' : 'o');
-    flashChanged(tr, vals, prevClientVals.get(key), new Set([4, 5, 14]), 1); // session/disconnected/rtt change every poll
+    flashChanged(tr, vals, prevClientVals.get(key), new Set([4, 5, 15]), 1); // session/disconnected/rtt change every poll
     newPrev.set(key, vals);
   }
   prevClientVals = newPrev;

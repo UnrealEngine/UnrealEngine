@@ -3460,6 +3460,7 @@ namespace uba
 					ti.rttUs, ti.mss, (unsigned long long)ti.cwndBytes, (unsigned long long)ti.sndWndBytes, (unsigned long long)ti.busyTimeUs, (unsigned long long)ti.rwndLimitedUs, (unsigned long long)ti.sndbufLimitedUs, (unsigned long long)ti.totalRetrans, ti.timestampsEnabled ? "true" : "false");
 			}
 
+			AppendJson(out, ",\"sendQueueBytes\":%llu", (unsigned long long)clientStats.sendQueueBytes);
 			AppendJson(out, ",\"sentBytes\":%llu,\"recvBytes\":%llu,\"tcpConnections\":%u,\"message\":\"%s\",\"hint\":\"", (unsigned long long)clientStats.send, (unsigned long long)clientStats.recv, clientStats.connectionCount, reasonUtf8);
 			AppendJsonEscaped(out, hintUtf8);
 			AppendJson(out, "\"}");

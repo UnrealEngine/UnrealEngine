@@ -141,6 +141,7 @@ namespace uba
 		logger.Info(TC("  -notips                 Disable printing of tips at startup"));
 		logger.Info(TC("  -maxworkers=<number>    Max number of workers used by cache server. Defaults to \"%u\""), DefaultWorkerCount);
 		logger.Info(TC("  -threadedsend[=<bytes>] Move network sends to a thread per connection. Provide bytes to free workers at enqueue (data copied, max bytes queued per connection)"));
+		logger.Info(TC("  -threadedsendtotal=<b>  Cap on total send bytes queued over all connections. Lets per-connection bytes be large enough to absorb bursts while memory stays bounded. Defaults to unlimited"));
 		logger.Info(TC("  -reportinterval=<sec>   How often the service should report status. Defaults to \"%s\""), TimeToText(MsToTime(DefaultReportIntervalSeconds*1000)).str);
 		logger.Info(TC("  -trace                  Create a trace file that is written out when cache service exits"));
 #if PLATFORM_LINUX
@@ -211,6 +212,7 @@ namespace uba
 		bool printTips = true;
 		bool threadedSend = false;
 		u32 threadedSendBufferSize = 0;
+		u64 threadedSendTotalBytes = 0;
 		u32 expirationTimeSeconds = DefaultExpiration;
 		u32 maxWorkerCount = DefaultWorkerCount;
 		u32 reportIntervalSeconds = DefaultReportIntervalSeconds;
@@ -339,8 +341,18 @@ namespace uba
 			else if (name.Equals(TCV("-threadedsend")))
 			{
 				threadedSend = true;
-				if (!value.IsEmpty() && !value.Parse(threadedSendBufferSize))
-					return PrintHelp(TC("Invalid value for -threadedsend"));
+				u64 bytes;
+				if (!value.IsEmpty())
+				{
+					if (!value.ParseBytes(bytes) || bytes > ~0u)
+						return PrintHelp(TC("Invalid value for -threadedsend"));
+					threadedSendBufferSize = u32(bytes);
+				}
+			}
+			else if (name.Equals(TCV("-threadedsendtotal")))
+			{
+				if (!value.ParseBytes(threadedSendTotalBytes))
+					return PrintHelp(TC("Invalid value for -threadedsendtotal"));
 			}
 			else if (name.Equals(TCV("-reportinterval")))
 			{
@@ -588,6 +600,7 @@ namespace uba
 		{
 			nsci.useThreadedSend = threadedSend;
 			nsci.threadedSendHandoffMaxBytes = threadedSendBufferSize;
+			nsci.threadedSendHandoffMaxTotalBytes = threadedSendTotalBytes;
 		}
 		nsci.workerCount = maxWorkerCount;
 		nsci.logConnections = false; // Let the cache server report instead

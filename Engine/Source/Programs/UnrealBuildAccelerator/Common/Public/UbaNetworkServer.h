@@ -49,6 +49,7 @@ namespace uba
 		bool useMessagePriority = false;
 		bool useThreadedSend = false;
 		u32 threadedSendHandoffMaxBytes = 0; // >0 (needs useThreadedSend): sends copy + return at enqueue, capped per connection - workers stop being pinned for the wire drain of large responses
+		u64 threadedSendHandoffMaxTotalBytes = 0; // caps the sum of all connections' handoff queues; lets the per-connection cap be large enough to absorb bursts while total memory stays bounded. 0 = unlimited
 
 		u32 recvBufferSize = 0;
 		u32 sendBufferSize = 0;
@@ -110,6 +111,7 @@ namespace uba
 			u32 connectionCount = 0;
 			u32 peakConnectionCount = 0;
 			TString disconnectReason; // root cause if server dropped the client (empty = client closed normally)
+			u64 sendQueueBytes = 0; // bytes queued in the client's threaded-send handoff queues (only filled with includeTcpInfo)
 			TcpSocketInfo tcpInfo; // aggregated over the client's connections (stall times/retrans summed, rtt/windows worst-case)
 		};
 
@@ -214,6 +216,7 @@ namespace uba
 		bool m_useMessagePriority = false;
 		bool m_useThreadedSend = false;
 		u32 m_threadedSendHandoffMaxBytes = 0;
+		u64 m_threadedSendHandoffMaxTotalBytes = 0;
 		bool m_allClientsDisconnected = false;
 
 		Futex m_addConnectionsLock;

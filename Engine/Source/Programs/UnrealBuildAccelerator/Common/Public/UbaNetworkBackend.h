@@ -64,6 +64,18 @@ namespace uba
 		// so one slow receiver pins one sender thread and bounded memory instead of a sender per in-flight response
 		virtual void SetSendHandoff(void* connection, u32 maxQueuedBytes) {}
 
+		// Blocks until the connection's handoff send queue is below bytes (no-op without handoff). Called from the
+		// recv path to stop dispatching work for a connection whose receiver can't keep up - the unread requests
+		// back up in the tcp buffer and the backpressure reaches the client instead of consuming server workers
+		virtual void WaitSendQueueBelow(void* connection, u64 bytes) {}
+
+		// Caps the sum of all connections' handoff queues. Per-connection budgets can then be set large enough to
+		// absorb request bursts in memory while the total still bounds worst-case usage; senders block when the
+		// total is exceeded. 0 = unlimited
+		virtual void SetSendHandoffTotalLimit(u64 bytes) {}
+
+		virtual u64 GetSendQueueBytes(void* connection) { return 0; } // bytes currently queued in the connection's threaded-send handoff queue
+
 		// Disconnect callback. This is called as soon as connection is interrupted from send, recv or shutdown.
 		using DisconnectCallback = void(void* context, const Guid& connectionUid, void* connection);
 		virtual void SetDisconnectCallback(void* connection, void* context, DisconnectCallback* callback) = 0;

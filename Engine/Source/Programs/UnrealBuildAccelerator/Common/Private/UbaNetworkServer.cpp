@@ -27,6 +27,7 @@ namespace uba
 		table.GetValueAsBool(useMessagePriority, TC("UseMessagePriority"));
 		table.GetValueAsBool(useThreadedSend, TC("UseThreadedSend"));
 		table.GetValueAsU32(threadedSendHandoffMaxBytes, TC("ThreadedSendHandoffMaxBytes"));
+		table.GetValueAsBytes(threadedSendHandoffMaxTotalBytes, TC("ThreadedSendHandoffMaxTotalBytes"));
 	}
 
 	struct NetworkServer::Client
@@ -540,6 +541,12 @@ namespace uba
 			if (serviceId == SystemServiceId && messageType == SystemMessageType_KeepAlive) // Keep alive
 				return true;
 
+			// A backlogged send queue means this client can't keep up with what it already asked for. Park the
+			// recv thread (before taking a worker) instead of dispatching work that would only stack up at the
+			// send budget wall - unread requests back up in the tcp buffer and the backpressure reaches the client
+			if (u32 handoffMaxBytes = conn.m_server.m_threadedSendHandoffMaxBytes)
+				conn.m_backend.WaitSendQueueBelow(conn.m_backendConnection, handoffMaxBytes);
+
 			LOG_STALL_SCOPE(conn.m_server.m_logger, 5, TC("PopWorker took more than %s"));
 
 			//m_logger.Debug(TC("Recv: %u, %u, %u, %u"), serviceId, messageType, id, size);
@@ -925,6 +932,7 @@ namespace uba
 		m_useMessagePriority = info.useMessagePriority;
 		m_useThreadedSend = info.useThreadedSend;
 		m_threadedSendHandoffMaxBytes = info.threadedSendHandoffMaxBytes;
+		m_threadedSendHandoffMaxTotalBytes = info.threadedSendHandoffMaxTotalBytes;
 
 		m_recvBufferSize = info.recvBufferSize;
 		m_sendBufferSize = info.sendBufferSize;
@@ -1318,6 +1326,7 @@ namespace uba
 		{
 			if (con.m_client != &c || con.m_disconnectCalled)
 				continue;
+			out.sendQueueBytes += con.m_backend.GetSendQueueBytes(con.m_backendConnection);
 			TcpSocketInfo info;
 			if (!con.m_backend.GetTcpSocketInfo(con.m_backendConnection, info))
 				continue;
@@ -1825,7 +1834,10 @@ namespace uba
 		{
 			backend.SetThreadedSend(backendConnection);
 			if (m_threadedSendHandoffMaxBytes)
+			{
 				backend.SetSendHandoff(backendConnection, m_threadedSendHandoffMaxBytes);
+				backend.SetSendHandoffTotalLimit(m_threadedSendHandoffMaxTotalBytes);
+			}
 		}
 
 		m_connections.emplace_back(*this, backend, backendConnection, remoteSocketAddr, requiresCrypto, cryptoKey, m_connectionIdCounter++);
