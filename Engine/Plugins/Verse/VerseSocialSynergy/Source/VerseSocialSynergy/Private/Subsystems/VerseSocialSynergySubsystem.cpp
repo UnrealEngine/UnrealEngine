@@ -222,20 +222,14 @@ verse::agent_group_party* UVerseSocialSynergySubsystem::UpdatePlayerParty(APlaye
 	
 	if (!LocalParty->GetMemberMapRef().Contains(Agent))
 	{
-		TIfNoRuntimeError<TInterfaceInstance<verse::result>> AddResult =
-			LocalParty->AddMemberInternal(verse::FExecutionContext::GetActiveContext(), Agent, NewObject<verse::party_member_info>(LocalParty));
+		TInterfaceInstance<verse::result> AddResult = LocalParty->AddMemberInternal(Agent, NewObject<verse::party_member_info>(LocalParty));
 		
-		TOptional<bool> TransactionResult;
-
-		if (AddResult.GetNativeCallResult() == EVerseNativeCallResult::Valid)
-		{
-			TransactionResult = FDecidesContext::Transact([AddResultValue = AddResult.GetValue()](FDecidesContext Context)
+		const TOptional<bool> TransactionResult = FDecidesContext::Transact([AddResult](FDecidesContext Context)
 			{
-				TIfNoRuntimeError<TOptional<FVerseValue>> AddResultSuccess = AddResultValue->GetSuccess(verse::FExecutionContext::GetActiveContext(), Context);
+				TIfNoRuntimeError<TOptional<FVerseValue>> AddResultSuccess = AddResult->GetSuccess(verse::FExecutionContext::GetActiveContext(), Context);
 				return TOptional<bool>(AddResultSuccess.GetNativeCallResult() == EVerseNativeCallResult::Valid && AddResultSuccess->IsSet());
 			});
-		}
-
+		
 		if (!TransactionResult.Get(false))
 		{
 			// error adding member to party
@@ -272,20 +266,14 @@ bool UVerseSocialSynergySubsystem::CleanupPlayerParty(TNotNull<verse::agent*> In
 			}
 			
 			// remove player from previous party
-			TIfNoRuntimeError<TInterfaceInstance<verse::result>> RemoveResult =
-				FoundParty->RemoveMemberInternal(verse::FExecutionContext::GetActiveContext(), InAgent);
-			
-			TOptional<bool> TransactionResult;
-
-			if (RemoveResult.GetNativeCallResult() == EVerseNativeCallResult::Valid)
+			TInterfaceInstance<verse::result> RemoveResult = FoundParty->RemoveMemberInternal(InAgent);
+		
+			const TOptional<bool> TransactionResult = FDecidesContext::Transact([RemoveResult](FDecidesContext Context)
 			{
-				TransactionResult = FDecidesContext::Transact([RemoveResultValue = RemoveResult.GetValue()](FDecidesContext Context)
-				{
-					TIfNoRuntimeError<TOptional<FVerseValue>> RemoveResultSuccess = RemoveResultValue->GetSuccess(verse::FExecutionContext::GetActiveContext(), Context);
-					return TOptional<bool>(RemoveResultSuccess.GetNativeCallResult() == EVerseNativeCallResult::Valid && RemoveResultSuccess->IsSet());
-				});
-			}
-
+				TIfNoRuntimeError<TOptional<FVerseValue>> RemoveResultSuccess = RemoveResult->GetSuccess(verse::FExecutionContext::GetActiveContext(), Context);
+				return TOptional<bool>(RemoveResultSuccess.GetNativeCallResult() == EVerseNativeCallResult::Valid && RemoveResultSuccess->IsSet());
+			});
+		
 			if (!TransactionResult.Get(false))
 			{
 				UE_LOGF(LogVerseSocialSynergy, Warning, "Could not remove '%ls' from current agent_group_party.", *GetNameSafe(InAgent->GetController()));

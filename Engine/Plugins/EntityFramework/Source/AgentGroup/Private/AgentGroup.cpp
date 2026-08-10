@@ -16,44 +16,58 @@ AGENT_GROUP_IMPL()
 ADD_MEMBER_ERROR_IMPL()
 REMOVE_MEMBER_ERROR_IMPL()
 
-void agent_group::RemoveFromMemberMap(TNonNullPtr<agent> Agent)
+TInterfaceInstance<result> agent_group::AddMemberInternal(TNonNullPtr<agent> Agent, TInterfaceInstance<member_info_interface> MemberInfo)
 {
-	MemberMap.Mutate(this, [&Agent](TMap<TNonNullPtr<agent>, TInterfaceInstance<member_info_interface>>& Map)
+	// Do we need AddMemberEvent or UpdateMemberEvent
+	bool bMemberExists = MemberMap.Contains(Agent);
+	
+	const TInterfaceInstance<listenable> ListenableInterface = bMemberExists ? MemberInfoChangeEvent.Get() : AddMemberEvent.Get();
+	TIfNoRuntimeError<TInterfaceInstance<result>> ReturnValue;
+	if (ensure(ListenableInterface.GetObject().IsInitialized()))
 	{
-		Map.Remove(Agent);
-	});
-}
-
-void agent_group::SignalMemberEvent(const TVal<TInterfaceInstance<listenable>>& Event, TNonNullPtr<agent> Agent, TInterfaceInstance<member_info_interface> MemberInfo)
-{
-	const TInterfaceInstance<listenable> ListenableInterface = Event.Get();
-	if (!ensure(ListenableInterface.GetObject().IsInitialized()))
-	{
-		return;
+		if (subscribable_event_intrnl* Subscribable = Cast<subscribable_event_intrnl>(ListenableInterface.GetObject().Get()))
+		{
+			MemberMap.Add(Agent, MemberInfo);
+			Subscribable->Signal(FVerseValue(tuple<TNonNullPtr<agent>,TInterfaceInstance<member_info_interface>>{Agent, MemberInfo} ));
+			ReturnValue = MakeAddMemberResultInternal(FExecutionContext::GetActiveContext(), true);
+		}
 	}
-
-	// The events are declared <final> and initialised in Verse to a subscribable_event_intrnl, so anything else
-	// here means the binding is wrong rather than that the caller did something unsupported.
-	subscribable_event_intrnl* Subscribable = Cast<subscribable_event_intrnl>(ListenableInterface.GetObject().Get());
-	if (!ensure(Subscribable))
+	if (!ReturnValue.IsSet())
 	{
-		return;
+		ReturnValue = MakeAddMemberResultInternal(FExecutionContext::GetActiveContext(), false);
 	}
-
-	Subscribable->Signal(FVerseValue(tuple<TNonNullPtr<agent>,TInterfaceInstance<member_info_interface>>{Agent, MemberInfo} ));
+	check(ReturnValue.GetNativeCallResult() == EVerseNativeCallResult::Valid);
+	return ReturnValue.GetValue();
 }
 
-void agent_group::SignalAddMemberEvent(TNonNullPtr<agent> Agent, TInterfaceInstance<member_info_interface> MemberInfo)
+TInterfaceInstance<result> agent_group::RemoveMemberInternal(TNonNullPtr<agent> Agent)
 {
-	SignalMemberEvent(AddMemberEvent, Agent, MemberInfo);
+	TIfNoRuntimeError<TInterfaceInstance<result>> ReturnValue;
+	if (MemberMap.Contains(Agent))
+	{
+		//Take a copy here not a ref as we're about to remove it from the map.
+		TInterfaceInstance<member_info_interface> const MemberInfo = MemberMap[Agent];
+		const TInterfaceInstance<listenable> ListenableInterface = RemoveMemberEvent.Get();
+		if (ensure(ListenableInterface.GetObject().IsInitialized()))
+		{
+			if (subscribable_event_intrnl* Subscribable = Cast<subscribable_event_intrnl>(ListenableInterface.GetObject().Get()))
+			{
+				MemberMap.Remove(Agent);
+				Subscribable->Signal(FVerseValue(tuple<TNonNullPtr<agent>,TInterfaceInstance<member_info_interface>>{Agent, MemberInfo} ));
+				ReturnValue = MakeRemoveMemberResultInternal(FExecutionContext::GetActiveContext(), true);
+			}
+		}
+		if (!ReturnValue.IsSet())
+		{
+			ReturnValue = MakeRemoveMemberResultInternal(FExecutionContext::GetActiveContext(), false);
+		}
+	}
+	else
+	{
+		//If the member map does not contain the agent, return success as the end result is the same.
+		ReturnValue = MakeRemoveMemberResultInternal(FExecutionContext::GetActiveContext(), true);
+	}
+	check(ReturnValue.GetNativeCallResult() == EVerseNativeCallResult::Valid);
+	return ReturnValue.GetValue();
 }
 
-void agent_group::SignalRemoveMemberEvent(TNonNullPtr<agent> Agent, TInterfaceInstance<member_info_interface> MemberInfo)
-{
-	SignalMemberEvent(RemoveMemberEvent, Agent, MemberInfo);
-}
-
-void agent_group::SignalMemberInfoChangeEvent(TNonNullPtr<agent> Agent, TInterfaceInstance<member_info_interface> MemberInfo)
-{
-	SignalMemberEvent(MemberInfoChangeEvent, Agent, MemberInfo);
-}
