@@ -18,6 +18,7 @@
 #include "MetasoundEditorGraphNode.h"
 #include "MetaSoundEditorTestUtils.h"
 #include "MetasoundFrontendDocumentBuilder.h"
+#include "MetasoundFrontendNodeClassRegistry.h"
 #include "StructUtils/InstancedStruct.h"
 #include "Subsystems/AssetEditorSubsystem.h"
 
@@ -107,6 +108,10 @@ namespace Metasound::Test::PolyConfigReconnectUI
 					const FMetasoundFrontendClassName& ClassName = Doc.RootGraph.Metadata.GetClassName();
 					Registry->FinishBuilding(ClassName);
 				}
+			
+				// Async registration of the temp graph used in the test sometimes (e.g. AutoUpdate) requires that the node being tested is still registered.
+				// Wait for registration of the temp graph to complete here so we can safely unregister the node within it. 
+				Metasound::Frontend::INodeClassRegistry::Get()->WaitForAsyncGraphRegistration(Patch->GetGraphRegistryKey());
 			}
 
 			Patch = nullptr;
@@ -219,6 +224,8 @@ TEST_CLASS(MetaSoundPolyConfigReconnectUITests, "Audio.Metasound.PolyConfigRecon
 		{
 			IAutomationDriverModule::Get().Disable();
 		}
+
+
 		Context.Cleanup();
 
 		Metasound::Test::PolyTestNode::UnregisterTestNode();

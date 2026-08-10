@@ -191,6 +191,10 @@ namespace Metasound::Test::DynamicInterfaceNodeConfigUITests
 					const FMetasoundFrontendClassName& ClassName = Doc.RootGraph.Metadata.GetClassName();
 					Registry->FinishBuilding(ClassName);
 				}
+				
+				// Async registration of the temp graph used in the test sometimes (e.g. AutoUpdate) requires that the node being tested is still registered.
+				// Wait for registration of the temp graph to complete here so we can safely unregister the node within it. 
+				Metasound::Frontend::INodeClassRegistry::Get()->WaitForAsyncGraphRegistration(Patch->GetGraphRegistryKey());
 			}
 
 			Patch = nullptr;
