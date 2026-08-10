@@ -19,12 +19,14 @@ public class CaptureDataEditor : ModuleRules
 			"AssetDefinition",
 			"UnrealEd",
 			"CaptureDataCore",
+			"ImgMedia",
 			"PropertyEditor",
 			"SlateCore",
 			"Slate",
 			"InputCore",
 			"Engine",
-			"EditorScriptingUtilities"
+			"EditorScriptingUtilities",
+			"TimeManagement"
 		});
 	}
 }

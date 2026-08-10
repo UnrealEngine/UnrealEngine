@@ -1127,6 +1127,47 @@ EStartPipelineErrorType UMetaHumanPerformance::StartPipeline(bool bInIsScriptedP
 		{
 			return EStartPipelineErrorType::Disabled;
 		}
+
+		// Scripted/headless processing has no user to confirm a warning, so an
+		// implausible capture frame rate (e.g. a variable-frame-rate container's
+		// timescale mistaken for the frame rate) is refused outright rather than
+		// silently producing an incorrect solve. The interactive path confirms the
+		// same condition via a dialog instead.
+		//
+		// The threshold sits far above any real capture rate (thousands of fps), so
+		// ordinary and high-speed footage - 120, 240 fps and beyond - is never flagged;
+		// it only catches rates so high they are almost always a misread timescale. The
+		// exception is footage that genuinely runs that fast: its true rate is itself
+		// above the threshold, so it is refused too, and entering the correct rate does
+		// not clear the check (so there is no headless recovery). Such footage can still
+		// be processed interactively by continuing past the warning. It cannot be told
+		// apart from a misread timescale by rate value alone, which is the limitation
+		// behind refusing it.
+
+		if (bInIsScriptedProcessing && FootageCaptureData)
+		{
+			const TArray<UFootageCaptureData::FSuspiciousFrameRateSequence> SuspiciousSequences = FootageCaptureData->GetSuspiciousFrameRateSequences();
+
+			if (!SuspiciousSequences.IsEmpty())
+			{
+				TArray<FString> SequenceDescriptions;
+				SequenceDescriptions.Reserve(SuspiciousSequences.Num());
+				for (const UFootageCaptureData::FSuspiciousFrameRateSequence& SuspiciousSequence : SuspiciousSequences)
+				{
+					SequenceDescriptions.Add(FString::Printf(TEXT("%s sequence %d: %.3f fps"),
+						SuspiciousSequence.bIsDepth ? TEXT("Depth") : TEXT("Image"),
+						SuspiciousSequence.View,
+						SuspiciousSequence.FrameRate.AsDecimal()));
+				}
+
+				UE_LOGF(LogMetaHumanPerformance, Error,
+					"Refusing to process '%ls': Capture Data reports an implausibly high frame rate (%ls). This is usually a variable-frame-rate timescale mistaken for the frame rate, which would make the solve incorrect - if so, set the correct frame rate on the Capture Data. If the footage genuinely runs at this rate, it can be processed in the Performance editor by continuing past the warning.",
+					*GetPathName(),
+					*FString::Join(SequenceDescriptions, TEXT(", ")));
+
+				return EStartPipelineErrorType::SuspiciousFrameRate;
+			}
+		}
 	}
 
 	if (InputType == EDataInputType::DepthFootage)
@@ -2752,6 +2793,16 @@ FText UMetaHumanPerformance::GetCannotProcessTooltipText() const
 
 	if (ProcessingLimitFrameRange.GetUpperBoundValue() <= ProcessingLimitFrameRange.GetLowerBoundValue())
 	{
+		// An implausibly high frame rate can leave the computed processing range empty, which
+		// disables the Process button. A disabled button can't be clicked, so the user never
+		// reaches the frame-rate warning that clicking Process would otherwise show. This tooltip
+		// names the frame rate as the likely cause, so the fix stays discoverable from the
+		// disabled button alone.
+		if (FootageCaptureData && FootageCaptureData->HasSuspiciousFrameRate())
+		{
+			return LOCTEXT("CannotProcessInvalidRangeSuspiciousRateTooltipText", "One or more sequences have an implausible frame rate, so the processing range is invalid and this shot cannot be processed.\n\nTo fix this, open the Capture Data and set the correct frame rate.");
+		}
+
 		return FText::Format(LOCTEXT("CannotProcessInvalidRangeTooltipText", "{0} please ensure that the processing range is valid."), ToEnableThisOption);
 	}
 

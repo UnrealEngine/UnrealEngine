@@ -21,6 +21,10 @@
 #include "FileHelpers.h"
 #include "Subsystems/EditorAssetSubsystem.h"
 
+#include "Logging/LogMacros.h"
+
+DEFINE_LOG_CATEGORY_STATIC(LogCaptureManagerIngestPreparation, Log, All);
+
 namespace UE::CaptureManager::Private
 {
 UNamingTokensEngineSubsystem* GetTokenSubsystem()
@@ -36,6 +40,19 @@ FNamingTokenFilterArgs MakeBaseTokenArgs(const UCaptureManagerEditorSettings* In
 		Args.AdditionalNamespacesToInclude.Add(Tokens->GetNamespace());
 	}
 	return Args;
+}
+
+// Warn when an extracted rate is not a usable positive value; it cannot be snapped to a
+// standard rate and is ingested as an invalid rate. InRateLabel names the stream and rate
+// kind, e.g. "video frame rate".
+static void WarnOnUnusableIngestRate(const TOptional<float>& InRawRate, const TCHAR* InRateLabel, const FString& InName)
+{
+	if (InRawRate.IsSet() && InRawRate.GetValue() <= 0.0)
+	{
+		UE_LOGF(LogCaptureManagerIngestPreparation, Warning,
+			"Extracted %ls %.3f fps for '%ls' is not a usable positive rate (expected > 0); ingesting with an invalid rate.",
+			InRateLabel, InRawRate.GetValue(), *InName);
+	}
 }
 } // namespace UE::CaptureManager::Private
 
@@ -251,6 +268,8 @@ FCreateAssetsData BuildAssetData(const FIngestCaptureData& InIngestCaptureData, 
 	{
 		const FFrameRate FrameRate = Video.FrameRate.IsSet() ? ParseFrameRate(Video.FrameRate.GetValue()) : FFrameRate();
 
+		Private::WarnOnUnusableIngestRate(Video.FrameRate, TEXT("video frame rate"), Video.Name);
+
 		FCreateAssetsData::FImageSequenceData ImageSequenceData;
 		ImageSequenceData.AssetName = InNamingStrategy.GetImageSequenceAssetName(Video, FrameRate);
 		ImageSequenceData.FrameRate = FrameRate;
@@ -266,6 +285,8 @@ FCreateAssetsData BuildAssetData(const FIngestCaptureData& InIngestCaptureData, 
 	for (const FIngestCaptureData::FVideo& Depth : InIngestCaptureData.Depth)
 	{
 		const FFrameRate FrameRate = Depth.FrameRate.IsSet() ? ParseFrameRate(Depth.FrameRate.GetValue()) : FFrameRate();
+
+		Private::WarnOnUnusableIngestRate(Depth.FrameRate, TEXT("depth frame rate"), Depth.Name);
 
 		FCreateAssetsData::FImageSequenceData DepthSequenceData;
 		DepthSequenceData.AssetName = InNamingStrategy.GetDepthSequenceAssetName(Depth, FrameRate);
@@ -287,6 +308,8 @@ FCreateAssetsData BuildAssetData(const FIngestCaptureData& InIngestCaptureData, 
 		AudioData.bTimecodePresent = Audio.TimecodeStart.IsSet();
 		AudioData.Timecode = Audio.TimecodeStart.IsSet() ? ParseTimecode(Audio.TimecodeStart.GetValue()) : FTimecode();
 		AudioData.TimecodeRate = Audio.TimecodeRate.IsSet() ? ParseFrameRate(Audio.TimecodeRate.GetValue()) : FFrameRate();
+
+		Private::WarnOnUnusableIngestRate(Audio.TimecodeRate, TEXT("audio timecode rate"), Audio.Name);
 
 		CreateAssetData.AudioClips.Add(AudioData);
 	}
@@ -337,7 +360,10 @@ FCaptureDataTakeInfo BuildTakeInfo(const FCreateAssetsData& InAssetsData, const 
 
 		if (FirstVideo.FrameRate.IsSet())
 		{
-			TakeInfo.FrameRate = FirstVideo.FrameRate.GetValue();
+			// FirstVideo.FrameRate is the raw recorded rate. Snap it with ParseFrameRate, exactly as
+			// the image sequence assets are snapped, so the take reports the same snapped rate as its
+			// sequences rather than the unsnapped raw value.
+			TakeInfo.FrameRate = ParseFrameRate(FirstVideo.FrameRate.GetValue()).AsDecimal();
 		}
 	}
 

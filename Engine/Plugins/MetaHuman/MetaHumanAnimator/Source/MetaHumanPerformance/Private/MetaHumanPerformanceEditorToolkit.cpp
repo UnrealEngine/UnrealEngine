@@ -2231,18 +2231,30 @@ void FMetaHumanPerformanceEditorToolkit::HandleProcessButtonClicked()
 	{
 		bool bShouldStartProcessing = true;
 
+		// Device model, depth data, and RGB/depth camera consistency are preconditions
+		// that only apply to depth footage; they are populated in the depth branch below.
+		// They start true (meaning "no problem, do not warn") so that for non-depth input
+		// they stay silent, leaving the frame-rate warning - which applies to all footage
+		// input - as the only condition that can raise a warning.
+		bool bDeviceModelSet = true;
+		bool bHasDepthData = true;
+		bool bDepthCameraConsistentWithRGBCamera = true;
+
 		if (Performance->InputType == EDataInputType::DepthFootage)
 		{
 			// Warn the user if the Device Class has not been set in the footage data
 			FString ConfigName;
-			bool bDeviceModelSet = Performance->DefaultSolver->GetConfigDisplayName(Performance->FootageCaptureData, ConfigName);
-			bool bHasDepthData = Performance->HasDepthData();
-			bool bDepthCameraConsistentWithRGBCamera = Performance->DepthCameraConsistentWithRGBCameraOrDiagnosticsNotEnabled();
+			bDeviceModelSet = Performance->DefaultSolver->GetConfigDisplayName(Performance->FootageCaptureData, ConfigName);
+			bHasDepthData = Performance->HasDepthData();
+			bDepthCameraConsistentWithRGBCamera = Performance->DepthCameraConsistentWithRGBCameraOrDiagnosticsNotEnabled();
+		}
 
-			if (!bDeviceModelSet || !bHasDepthData || !bDepthCameraConsistentWithRGBCamera)
-			{
-				bShouldStartProcessing = DisplayWarningsBeforeProcessing(bDeviceModelSet, bHasDepthData, bDepthCameraConsistentWithRGBCamera);
-			}
+		const bool bIsFootageInput = Performance->InputType == EDataInputType::DepthFootage || Performance->InputType == EDataInputType::MonoFootage;
+		const bool bHasSuspiciousFrameRate = bIsFootageInput && Performance->FootageCaptureData && Performance->FootageCaptureData->HasSuspiciousFrameRate();
+
+		if (!bDeviceModelSet || !bHasDepthData || !bDepthCameraConsistentWithRGBCamera || bHasSuspiciousFrameRate)
+		{
+			bShouldStartProcessing = DisplayWarningsBeforeProcessing(bDeviceModelSet, bHasDepthData, bDepthCameraConsistentWithRGBCamera);
 		}
 
 		if (bShouldStartProcessing)
@@ -2511,9 +2523,9 @@ bool FMetaHumanPerformanceEditorToolkit::DisplayWarningsBeforeProcessing(bool bI
 					"These depth images are created temporarily in memory for each frame and are not saved to disk."));
 			}
 
-			if (PerformanceWarningMessage.ToString().Len() > 0)
+			if (!PerformanceWarningMessage.IsEmpty())
 			{
-				PerformanceWarningMessage = FText::FromString(PerformanceWarningMessage.ToString() + TEXT("\n\n") + NoDepthMessage.ToString());
+				PerformanceWarningMessage = FText::Format(LOCTEXT("WarningParagraphJoin", "{0}\n\n{1}"), PerformanceWarningMessage, NoDepthMessage);
 			}
 			else
 			{
@@ -2526,33 +2538,77 @@ bool FMetaHumanPerformanceEditorToolkit::DisplayWarningsBeforeProcessing(bool bI
 	{
 		FText SlowDiagnosticsMessage = FText(LOCTEXT("SlowDiagnosticsDialog_Message", "Setting the camera view to the non-default view will result in very slow processing if Processing Diagnostics are enabled. Please set 'Skip Diagnostics' in the Details Panel to disable Processing Diagnostics."));
 
-		if (PerformanceWarningMessage.ToString().Len() > 0)
+		if (!PerformanceWarningMessage.IsEmpty())
 		{
-			PerformanceWarningMessage = FText::FromString(PerformanceWarningMessage.ToString() + TEXT("\n\n") + SlowDiagnosticsMessage.ToString());
+			PerformanceWarningMessage = FText::Format(LOCTEXT("WarningParagraphJoin", "{0}\n\n{1}"), PerformanceWarningMessage, SlowDiagnosticsMessage);
 		}
 		else
 		{
 			PerformanceWarningMessage = SlowDiagnosticsMessage;
 		}
 	}
-	// If no warnings remain (e.g. only the calibration picker was needed), skip the dialog
-	if (PerformanceWarningMessage.IsEmpty())
+
+	if (!PerformanceWarningMessage.IsEmpty())
 	{
-		return true;
+		FSuppressableWarningDialog::FSetupInfo Info(
+			PerformanceWarningMessage,
+			LOCTEXT("PerformanceProcessingWarningDialog_Title", "Processing Info"),
+			TEXT("PerformanceProcessingWarningDialog"));
+		Info.ConfirmText = LOCTEXT("PerformanceProcessingWarningDialog_ConfirmText", "Continue Processing");
+		Info.CancelText = LOCTEXT("PerformanceProcessingWarningDialog_CancelText", "Cancel");
+		Info.Image = const_cast<FSlateBrush*>(FAppStyle::GetBrush("Icons.InfoWithColor"));
+
+		FSuppressableWarningDialog InfoDialog(Info);
+		if (InfoDialog.ShowModal() == FSuppressableWarningDialog::EResult::Cancel)
+		{
+			return false;
+		}
 	}
 
-	FSuppressableWarningDialog::FSetupInfo Info(
-		PerformanceWarningMessage,
-		LOCTEXT("PerformanceProcessingWarningDialog_Title", "Processing Info"),
-		TEXT("PerformanceProcessingWarningDialog"));
-	Info.ConfirmText = LOCTEXT("PerformanceProcessingWarningDialog_ConfirmText", "Continue Processing");
-	Info.CancelText = LOCTEXT("PerformanceProcessingWarningDialog_CancelText", "Cancel");
-	Info.Image = const_cast<FSlateBrush*>(FAppStyle::GetBrush("Icons.InfoWithColor"));
+	// Processing at a misread frame rate can make the solve wrong, so this warning uses its own
+	// suppression key instead of sharing the informational dialog above. Sharing it would let a
+	// user who dismissed an unrelated warning with "don't show again" have this one silently
+	// suppressed alongside it.
+	if (Performance->FootageCaptureData && Performance->FootageCaptureData->HasSuspiciousFrameRate())
+	{
+		const TArray<UFootageCaptureData::FSuspiciousFrameRateSequence> SuspiciousSequences = Performance->FootageCaptureData->GetSuspiciousFrameRateSequences();
 
-	FSuppressableWarningDialog ShouldRecordDialog(Info);
-	FSuppressableWarningDialog::EResult UserInput = ShouldRecordDialog.ShowModal();
+		TArray<FText> SequenceLines;
+		SequenceLines.Reserve(SuspiciousSequences.Num());
+		for (const UFootageCaptureData::FSuspiciousFrameRateSequence& SuspiciousSequence : SuspiciousSequences)
+		{
+			const FText SequenceTypeLabel = SuspiciousSequence.bIsDepth
+				? LOCTEXT("SuspiciousFrameRateDepthLabel", "Depth")
+				: LOCTEXT("SuspiciousFrameRateImageLabel", "Image");
 
-	return UserInput == FSuppressableWarningDialog::EResult::Cancel ? false : true;
+			SequenceLines.Add(FText::Format(
+				LOCTEXT("SuspiciousFrameRateSequenceLine", "- {0} sequence {1}: {2} fps"),
+				SequenceTypeLabel,
+				FText::AsNumber(SuspiciousSequence.View),
+				FText::AsNumber(SuspiciousSequence.FrameRate.AsDecimal())));
+		}
+
+		const FText FrameRateMessage = FText::Format(
+			LOCTEXT("SuspiciousFrameRateDialog_Message", "The Capture Data reports a frame rate that looks implausible. It may be a variable-frame-rate timescale that was mistaken for the frame rate, and processing at the wrong rate will make the result incorrect.\n\nCheck the following sequences and, if needed, set the correct frame rate on the Capture Data:\n\n{0}"),
+			FText::Join(FText::FromString(TEXT("\n")), SequenceLines));
+
+		FSuppressableWarningDialog::FSetupInfo Info(
+			FrameRateMessage,
+			LOCTEXT("SuspiciousFrameRateWarningDialog_Title", "Suspicious Frame Rate"),
+			TEXT("PerformanceSuspiciousFrameRateWarningDialog"));
+
+		Info.ConfirmText = LOCTEXT("SuspiciousFrameRateWarningDialog_ConfirmText", "Continue Processing");
+		Info.CancelText = LOCTEXT("SuspiciousFrameRateWarningDialog_CancelText", "Cancel");
+		Info.Image = const_cast<FSlateBrush*>(FAppStyle::GetBrush("Icons.WarningWithColor"));
+
+		FSuppressableWarningDialog FrameRateDialog(Info);
+		if (FrameRateDialog.ShowModal() == FSuppressableWarningDialog::EResult::Cancel)
+		{
+			return false;
+		}
+	}
+
+	return true;
 }
 
 void FMetaHumanPerformanceEditorToolkit::HandleViewSetupClicked(int32 InSlotIndex, bool bInStore)

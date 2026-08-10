@@ -18,7 +18,8 @@
 #include "IMediaTracks.h"
 #include "Serialization/JsonSerializer.h"
 
-#include "ParseTakeUtils.h"
+#include "Utils/FFProbeFrameRateResolution.h"
+#include "Utils/ParseTakeUtils.h"
 #include "SmpteTimecodeUtils.h"
 
 #include "ProcessRunner/ProcessRunner.h"
@@ -27,8 +28,8 @@
 
 DEFINE_LOG_CATEGORY_STATIC(LogCaptureExtractTimecode, Log, All);
 
-
-
+namespace UE::CaptureManager::Private
+{
 static bool IsEncoderFFmpeg(const FString& InEncoderPath)
 {
 	// Get base filename without extension
@@ -50,6 +51,8 @@ static FString GetFFprobePath(const FString& InEncoderPath)
 	const FString FFprobePath = RootPath / FFprobeFileName;
 	return FFprobePath;
 }
+
+} // namespace UE::CaptureManager::Private
 
 FCaptureExtractVideoInfo::FResult FCaptureExtractVideoInfo::Create(const FString& InFilePath, TOptional<UE::CaptureManager::Private::FFProbeCommand> InProbeCommand)
 {
@@ -247,7 +250,15 @@ FCaptureExtractVideoInfo::FExtractResult FCaptureExtractVideoInfo::ExtractInfoUs
 				FMediaVideoTrackFormat FormatInfo;
 				MediaPlayer->GetTracks().GetVideoTrackFormat(Track, Format, FormatInfo);
 
-				FrameRate = ConvertFrameRate(FormatInfo.FrameRate);
+				const double ReportedFrameRate = FormatInfo.FrameRate;
+				FrameRate = UE::CaptureManager::ParseFrameRate(ReportedFrameRate);
+
+				if (!FMath::IsNearlyEqual(ReportedFrameRate, FrameRate.AsDecimal(), 0.01))
+				{
+					UE_LOGF(LogCaptureExtractTimecode, Warning,
+						"Electra reported frame rate %.3f fps for '%ls', which is not an exact whole or NTSC frame rate; using nearest %.3f fps. This may indicate variable-frame-rate media.",
+						ReportedFrameRate, *FPaths::GetCleanFilename(InFilePath), FrameRate.AsDecimal());
+				}
 			}
 			else
 			{
@@ -312,6 +323,7 @@ FCaptureExtractVideoInfo::FExtractResult FCaptureExtractVideoInfo::ExtractInfoUs
 FCaptureExtractVideoInfo::FExtractResult FCaptureExtractVideoInfo::ExtractInfoUsingFFProbe(const FString& InFilePath, const UE::CaptureManager::Private::FFProbeCommand& InProbeCommand)
 {
 	using namespace UE::CaptureManager;
+	using namespace UE::CaptureManager::Private;
 
 	FProcessRunnerResult RunnerResult = InProbeCommand.Execute(InFilePath, TimeoutPeriod);
 
@@ -340,7 +352,7 @@ FCaptureExtractVideoInfo::FExtractResult FCaptureExtractVideoInfo::ExtractInfoUs
 			if (StreamObject.IsValid())
 			{
 				FString CodecType;
-				if (!StreamObject->TryGetStringField(TEXT("codec_type"), CodecType)) 
+				if (!StreamObject->TryGetStringField(TEXT("codec_type"), CodecType))
 				{
 					continue;
 				}
@@ -357,20 +369,77 @@ FCaptureExtractVideoInfo::FExtractResult FCaptureExtractVideoInfo::ExtractInfoUs
 				}
 				else if (CodecType == TEXT("video"))
 				{
-					// Frame Rate
-					FString FrameRateString;
-					if (StreamObject->TryGetStringField(TEXT("r_frame_rate"), FrameRateString)) 
-					{
-						TArray<FString> FrameRateComponents;
-						FrameRateString.ParseIntoArray(FrameRateComponents, TEXT("/"));
-						if (FrameRateComponents.Num() == 2)
+					auto ParseRationalField = [&StreamObject](const TCHAR* InField) -> TOptional<FFrameRate>
 						{
-							int32 Numerator = FCString::Atoi(*FrameRateComponents[0]);
-							int32 Denominator = FCString::Atoi(*FrameRateComponents[1]);
-							FrameRate = FFrameRate(Numerator, Denominator);
-							TimecodeInfo.TimecodeRate = FrameRate;
-						}
+							FString Value;
+							return StreamObject->TryGetStringField(InField, Value) ? ParseFFProbeRational(Value) : TOptional<FFrameRate>();
+						};
+
+					const TOptional<FFrameRate> BaseRate = ParseRationalField(TEXT("r_frame_rate"));
+					const TOptional<FFrameRate> AverageRate = ParseRationalField(TEXT("avg_frame_rate"));
+					const TOptional<FFrameRate> TimeBase = ParseRationalField(TEXT("time_base"));
+
+					const FResolvedFrameRate Resolved = ResolveFFProbeFrameRate(BaseRate, AverageRate);
+
+					if (Resolved.Resolution != EFFProbeFrameRateResolution::NoRate)
+					{
+						FrameRate = Resolved.Rate;
 					}
+
+					const FString CleanFileName = FPaths::GetCleanFilename(InFilePath);
+
+					switch (Resolved.Resolution)
+					{
+						case EFFProbeFrameRateResolution::BaseRateMissing:
+							UE_LOGF(LogCaptureExtractTimecode, Warning,
+								"No r_frame_rate found for '%ls'. Using avg_frame_rate %.3f fps.",
+								*CleanFileName, FrameRate.AsDecimal());
+							break;
+
+						case EFFProbeFrameRateResolution::VariableFrameRate:
+							UE_LOGF(LogCaptureExtractTimecode, Warning,
+								"r_frame_rate %.3f fps for '%ls' is not a plausible capture rate (likely a variable-frame-rate timescale mistaken for the frame rate); using avg_frame_rate %.3f fps (time base %ls).",
+								BaseRate->AsDecimal(),
+								*CleanFileName,
+								FrameRate.AsDecimal(),
+								TimeBase.IsSet() ? *FString::Printf(TEXT("%d/%d"), TimeBase->Numerator, TimeBase->Denominator) : TEXT("unknown"));
+							break;
+
+						case EFFProbeFrameRateResolution::AmbiguousFrameRate:
+							UE_LOGF(LogCaptureExtractTimecode, Warning,
+								"r_frame_rate %.3f fps for '%ls' disagrees with avg_frame_rate %.3f fps (time base %ls) but is itself a plausible capture rate, so it is kept; if the source is running below its declared rate this may be wrong. Verify the frame rate on the resulting Capture Data.",
+								BaseRate->AsDecimal(),
+								*CleanFileName,
+								AverageRate->AsDecimal(),
+								TimeBase.IsSet() ? *FString::Printf(TEXT("%d/%d"), TimeBase->Numerator, TimeBase->Denominator) : TEXT("unknown"));
+							break;
+
+						case EFFProbeFrameRateResolution::NoRate:
+							UE_LOGF(LogCaptureExtractTimecode, Warning,
+								"No usable frame rate found in ffprobe output for '%ls'. Using default %.3f fps.",
+								*CleanFileName, FrameRate.AsDecimal());
+							break;
+
+						case EFFProbeFrameRateResolution::BaseRateTrusted:
+							// A trusted base rate above the plausibility ceiling reaches this point
+							// only when it was too high to be plausible yet had no avg_frame_rate to
+							// fall back to, so the resolver kept it verbatim - almost certainly a
+							// collapsed variable-frame-rate timescale. Log it so a wrong rate is
+							// diagnosable here; the asset-level gate downstream is what actually
+							// flags and blocks it.
+							if (FrameRate.AsDecimal() > PlausibleFrameRateCeilingFps)
+							{
+								UE_LOGF(LogCaptureExtractTimecode, Warning,
+									"r_frame_rate %.3f fps for '%ls' exceeds %.0f fps and was trusted as the frame rate; if this is variable-frame-rate media the rate may be wrong. Verify the frame rate on the resulting Capture Data.",
+									FrameRate.AsDecimal(), *CleanFileName, PlausibleFrameRateCeilingFps);
+							}
+							break;
+
+						default:
+							break;
+					}
+
+					TimecodeInfo.TimecodeRate = FrameRate;
 
 					// Video Orientation
 					int32 Rotation = 0;
@@ -512,7 +581,8 @@ TValueOrError<FFrameRate, UE::CaptureManager::ECaptureExtractInfoError> FCapture
 
 FCaptureExtractAudioTimecode::FCaptureExtractAudioTimecode(const FString& InFilePath)
 	: FilePath(InFilePath)
-{}
+{
+}
 
 FCaptureExtractAudioTimecode::FTimecodeInfoResult FCaptureExtractAudioTimecode::Extract()
 {
@@ -593,8 +663,8 @@ FCaptureExtractAudioTimecode::FTimecodeInfoResult FCaptureExtractAudioTimecode::
 
 				FTimecode AudioTimecode = FTimecode(NumSecondsSinceMidnight, TimecodeRate, TimecodeInfo.bTimecodeIsDropFrame, /* InbRollover = */ true);
 				FTimecodeInfo TimecodeAndRate
-				{ 
-					.Timecode = MoveTemp(AudioTimecode), 
+				{
+					.Timecode = MoveTemp(AudioTimecode),
 					.TimecodeRate = MoveTemp(TimecodeRate)
 				};
 
@@ -616,7 +686,7 @@ FFProbeCommand::FFProbeCommand(FString InFfmpegPath) :
 
 FProcessRunnerResult FFProbeCommand::Execute(const FString& InFilePath, int32 InTimeoutSeconds, const FStopToken* InStopToken) const
 {
-	static constexpr TCHAR ArgsFmt[] = TEXT("-v error -show_entries stream=codec_type,r_frame_rate,duration:format_tags=timecode:stream_side_data=rotation:stream_tags=timecode -of json \"{0}\"");
+	static constexpr TCHAR ArgsFmt[] = TEXT("-v error -show_entries stream=codec_type,r_frame_rate,avg_frame_rate,time_base,duration:format_tags=timecode:stream_side_data=rotation:stream_tags=timecode -of json \"{0}\"");
 
 	if (!FPaths::FileExists(ProbePath))
 	{
@@ -631,5 +701,3 @@ FProcessRunnerResult FFProbeCommand::Execute(const FString& InFilePath, int32 In
 }
 
 #undef LOCTEXT_NAMESPACE
-
-

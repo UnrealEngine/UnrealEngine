@@ -6,15 +6,25 @@
 #include "SMetaHumanCameraCombo.h"
 #include "FrameRangeArrayBuilder.h"
 #include "AudioDrivenAnimationMood.h"
+#include "CaptureData.h"
 
 #include "DetailLayoutBuilder.h"
+#include "DetailCategoryBuilder.h"
+#include "DetailWidgetRow.h"
 #include "Animation/Skeleton.h"
 #include "Engine/SkeletalMesh.h"
 #include "HAL/IConsoleManager.h"
 #include "Widgets/Input/SCheckBox.h"
 #include "Widgets/Input/SButton.h"
+#include "Widgets/Images/SImage.h"
+#include "Widgets/Layout/SBorder.h"
+#include "SWarningOrErrorBox.h"
 #include "Misc/MessageDialog.h"
 #include "PropertyRestriction.h"
+#include "Editor.h"
+#include "Subsystems/AssetEditorSubsystem.h"
+#include "Styling/AppStyle.h"
+#include "Styling/StyleColors.h"
 
 #include "IDetailGroup.h"
 
@@ -200,7 +210,62 @@ void AddInvertedBooleanProperty(UMetaHumanPerformance* InPerformance, TSharedRef
 		];
 }
 
+// A warning banner shown in the Performance details when the linked footage has a suspicious
+// frame rate. It explains the problem and offers a one-click jump to the Capture Data to fix it.
+// It lives in the always-present "Data" category so its live visibility can hide the row cleanly
+// when nothing is wrong, without leaving an empty category header. It appears whether or not the
+// Process button is enabled, which matters most when the button is disabled: there, a bad rate
+// would otherwise surface only as an unexplained invalid processing range.
+void AddSuspiciousFrameRateBanner(IDetailLayoutBuilder& InDetailBuilder, UMetaHumanPerformance* InPerformance)
+{
+	const TWeakObjectPtr<UMetaHumanPerformance> WeakPerformance = InPerformance;
+
+	auto HasSuspiciousRate = [WeakPerformance]()
+	{
+		const TStrongObjectPtr<UMetaHumanPerformance> Performance = WeakPerformance.Pin();
+		return Performance.IsValid() && Performance->FootageCaptureData && Performance->FootageCaptureData->HasSuspiciousFrameRate();
+	};
+
+	IDetailCategoryBuilder& DataCategory = InDetailBuilder.EditCategory(TEXT("Data"));
+
+	DataCategory.AddCustomRow(LOCTEXT("SuspiciousFrameRateBannerFilter", "Frame Rate Warning"))
+		.Visibility(
+			TAttribute<EVisibility>::CreateLambda(
+				[HasSuspiciousRate]()
+				{
+					return HasSuspiciousRate() ? EVisibility::Visible : EVisibility::Collapsed;
+				}
+			)
+		)
+		.WholeRowContent()
+		[
+			SNew(SWarningOrErrorBox)
+				.MessageStyle(EMessageStyle::Warning)
+				.Message(LOCTEXT("SuspiciousFrameRateBannerText", "This Capture Data's frame rate looks implausible. The timeline and tracks below may look wrong or be missing until it's corrected."))
+				[
+					SNew(SButton)
+						.Text(LOCTEXT("OpenCaptureDataButton", "Open Capture Data"))
+						.ToolTipText(LOCTEXT("OpenCaptureDataButtonTooltip", "Open the Capture Data asset to set the correct frame rate."))
+						.OnClicked_Lambda(
+							[WeakPerformance]()
+							{
+								const TStrongObjectPtr<UMetaHumanPerformance> Performance = WeakPerformance.Pin();
+
+								if (Performance.IsValid())
+								{
+									if (Performance->FootageCaptureData)
+									{
+										GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAsset(Performance->FootageCaptureData);
+									}
+								}
+								return FReply::Handled();
+							}
+						)
+				]
+		];
 }
+
+} // namespace UE::MetaHuman::Private
 
 TSharedRef<IDetailCustomization> FMetaHumanPerformanceCustomization::MakeInstance()
 {
@@ -222,6 +287,8 @@ void FMetaHumanPerformanceCustomization::CustomizeDetails(IDetailLayoutBuilder& 
 	{
 		return;
 	}
+
+	AddSuspiciousFrameRateBanner(InDetailBuilder, Performance);
 
 	TSharedPtr<SWidget> NameWidget;
 	TSharedPtr<SWidget> ValueWidget;

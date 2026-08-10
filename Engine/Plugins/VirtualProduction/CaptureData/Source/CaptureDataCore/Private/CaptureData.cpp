@@ -29,6 +29,7 @@
 #include "IDirectoryWatcher.h"
 #include "DirectoryWatcherModule.h"
 #include "CaptureDataEditorBridge.h"
+#include "Misc/DataValidation.h"
 #endif
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(CaptureData)
@@ -587,13 +588,173 @@ FFrameRate UFootageCaptureData::GetEffectiveDepthTimecodeRate(int32 InView) cons
 	{
 		return DepthSequenceFrameRate;
 	}
-	
+
 	FTimecode Timecode;
 	FFrameRate FrameRate;
 	GetDefaultTimecodeInfo(Timecode, FrameRate);
 
 	return FrameRate;
 }
+
+namespace UE::CaptureData::Private
+{
+	// A plausible capture frame rate stays well below this, including high-speed
+	// constant-frame-rate footage such as 120, 240 or 960 fps. A collapsed
+	// variable-frame-rate timescale (for example a 90000 fps QuickTime clock
+	// reported verbatim as r_frame_rate) runs far above it. This is a threshold
+	// for a warning and manual override, not a value clobber, so a rare
+	// high-speed false positive only raises a dismissable prompt.
+	static constexpr double SuspiciousFrameRateThresholdFps = 5000.0;
+}
+
+bool UFootageCaptureData::IsSequenceFrameRateSuspicious(const UImgMediaSource* InSequence, FFrameRate& OutRate) const
+{
+	OutRate = IsValid(InSequence) ? InSequence->FrameRateOverride : FFrameRate(0, 0);
+
+	if (OutRate.Numerator <= 0 || OutRate.Denominator <= 0)
+	{
+		// Not a usable rate to evaluate, so it can't be suspicious.
+		return false;
+	}
+
+	return OutRate.AsDecimal() > UE::CaptureData::Private::SuspiciousFrameRateThresholdFps;
+}
+
+bool UFootageCaptureData::IsImageSequenceFrameRateSuspicious(int32 InView) const
+{
+	FFrameRate Rate;
+	return ImageSequences.IsValidIndex(InView) && IsSequenceFrameRateSuspicious(ImageSequences[InView], Rate);
+}
+
+bool UFootageCaptureData::IsDepthSequenceFrameRateSuspicious(int32 InView) const
+{
+	FFrameRate Rate;
+	return DepthSequences.IsValidIndex(InView) && IsSequenceFrameRateSuspicious(DepthSequences[InView], Rate);
+}
+
+TArray<UFootageCaptureData::FSuspiciousFrameRateSequence> UFootageCaptureData::GetSuspiciousFrameRateSequences() const
+{
+	TArray<FSuspiciousFrameRateSequence> SuspiciousSequences;
+
+	FFrameRate Rate;
+
+	for (int32 View = 0; View < ImageSequences.Num(); ++View)
+	{
+		if (IsSequenceFrameRateSuspicious(ImageSequences[View], Rate))
+		{
+			SuspiciousSequences.Add({ View, /* bIsDepth */ false, Rate });
+		}
+	}
+
+	for (int32 View = 0; View < DepthSequences.Num(); ++View)
+	{
+		if (IsSequenceFrameRateSuspicious(DepthSequences[View], Rate))
+		{
+			SuspiciousSequences.Add({ View, /* bIsDepth */ true, Rate });
+		}
+	}
+
+	return SuspiciousSequences;
+}
+
+bool UFootageCaptureData::HasSuspiciousFrameRate() const
+{
+	FFrameRate Rate;
+
+	for (const TObjectPtr<UImgMediaSource>& Sequence : ImageSequences)
+	{
+		if (IsSequenceFrameRateSuspicious(Sequence, Rate))
+		{
+			return true;
+		}
+	}
+
+	for (const TObjectPtr<UImgMediaSource>& Sequence : DepthSequences)
+	{
+		if (IsSequenceFrameRateSuspicious(Sequence, Rate))
+		{
+			return true;
+		}
+	}
+
+	return false;
+}
+
+bool UFootageCaptureData::SetImageSequenceFrameRate(int32 InView, FFrameRate InFrameRate)
+{
+	// View 0 is the primary (color) sequence that the asset-wide Metadata rate mirrors.
+	return SetSequenceFrameRate(ImageSequences, InView, InFrameRate, /* bUpdatePrimaryMetadata */ InView == 0);
+}
+
+bool UFootageCaptureData::SetDepthSequenceFrameRate(int32 InView, FFrameRate InFrameRate)
+{
+	return SetSequenceFrameRate(DepthSequences, InView, InFrameRate, /* bUpdatePrimaryMetadata */ false);
+}
+
+bool UFootageCaptureData::SetSequenceFrameRate(TArray<TObjectPtr<UImgMediaSource>>& InSequences, int32 InView, const FFrameRate& InFrameRate, bool bUpdatePrimaryMetadata)
+{
+	// Mutates packages (Modify/MarkPackageDirty) and broadcasts a change notification,
+	// none of which are safe off the game thread.
+	check(IsInGameThread());
+
+	if (!InSequences.IsValidIndex(InView) || !IsValid(InSequences[InView]))
+	{
+		return false;
+	}
+
+	// Reject a degenerate rate outright rather than persist a value that would read
+	// back as NoRate; callers pass a user-entered rate that should be a real one.
+	if (InFrameRate.Numerator <= 0 || InFrameRate.Denominator <= 0)
+	{
+		return false;
+	}
+
+	UImgMediaSource* Sequence = InSequences[InView];
+
+	Sequence->Modify();
+	Sequence->FrameRateOverride = InFrameRate;
+	Sequence->MarkPackageDirty();
+
+	if (bUpdatePrimaryMetadata)
+	{
+		Modify();
+		Metadata.FrameRate = InFrameRate.AsDecimal();
+		MarkPackageDirty();
+	}
+
+	NotifyInternalsChanged();
+
+	return true;
+}
+
+#if WITH_EDITOR
+
+#define LOCTEXT_NAMESPACE "FootageCaptureData"
+
+EDataValidationResult UFootageCaptureData::IsDataValid(FDataValidationContext& Context) const
+{
+	EDataValidationResult Result = Super::IsDataValid(Context);
+
+	const TArray<FSuspiciousFrameRateSequence> SuspiciousSequences = GetSuspiciousFrameRateSequences();
+
+	for (const FSuspiciousFrameRateSequence& Sequence : SuspiciousSequences)
+	{
+		// Warn rather than error: the asset still opens and the rate is correctable
+		// through the per-sequence override, so an implausible rate must not hard-fail
+		// validation and block otherwise-usable data.
+		Context.AddWarning(FText::Format(
+			LOCTEXT("SuspiciousFrameRateWarning", "{0} sequence {1} reports an implausible frame rate of {2} fps. This may be a variable-frame-rate timescale that was mistaken for the frame rate.\n\nSet the correct frame rate on the Capture Data before processing."),
+			Sequence.bIsDepth ? LOCTEXT("SuspiciousFrameRateDepthLabel", "Depth") : LOCTEXT("SuspiciousFrameRateImageLabel", "Image"),
+			FText::AsNumber(Sequence.View),
+			FText::AsNumber(Sequence.FrameRate.AsDecimal())));
+	}
+
+	return Result;
+}
+
+#undef LOCTEXT_NAMESPACE
+
+#endif // WITH_EDITOR
 
 FTimecode UFootageCaptureData::GetEffectiveAudioTimecode() const
 {
