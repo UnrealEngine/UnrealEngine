@@ -431,13 +431,14 @@ void FMaterialInstanceParameterDetails::CreateGroupsWidget(TSharedRef<IPropertyH
 			FGroupData& GroupData = GroupNameToData.FindOrAdd(FName(Path));
 			if (!GroupData.Group)
 			{
+				constexpr bool bStartExpanded = false;
 				if (!DetailGroup)
 				{
-					GroupData.Group = &GroupsCategory.AddGroup(FName(Part), FText::FromString(FName::NameToDisplayString(Part, false)), false, true);
+					GroupData.Group = &GroupsCategory.AddGroup(FName(Part), FText::FromString(FName::NameToDisplayString(Part, false)), false, bStartExpanded);
 				}
 				else
 				{
-					GroupData.Group = &DetailGroup->AddGroup(FName(Part), FText::FromString(FName::NameToDisplayString(Part, false)), true);
+					GroupData.Group = &DetailGroup->AddGroup(FName(Part), FText::FromString(FName::NameToDisplayString(Part, false)), bStartExpanded);
 				}
 			}
 
@@ -479,7 +480,18 @@ void FMaterialInstanceParameterDetails::CreateGroupsWidget(TSharedRef<IPropertyH
 			FSlateIcon());
 	}
 
-
+	// Expand all groups on edit session start. Transient user edits are used after for panel rebuilds.
+	if (!MaterialEditorInstance->bGroupExpansionDefaultsApplied)
+	{
+		for (const TPair<FName, FGroupData>& It : GroupNameToData)
+		{
+			if (It.Value.Group)
+			{
+				It.Value.Group->ToggleExpansion(true);
+			}
+		}
+		MaterialEditorInstance->bGroupExpansionDefaultsApplied = true;
+	}
 
 
 	if (bShowSaveButtons)

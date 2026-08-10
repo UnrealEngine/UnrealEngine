@@ -477,6 +477,13 @@ private:
 
 	/** Whether or not we should show only overridden properties*/
 	bool bShowOnlyOverrides;
+
+	/** 
+	* Used to expand all parameter categories by default.
+	* Resets every time MIC editor is opened.
+	*/
+	UPROPERTY(Transient)
+	bool bGroupExpansionDefaultsApplied = false;
 };
 
 
