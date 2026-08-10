@@ -34,7 +34,7 @@ void UActorVisibilityDataStorageFactory::RegisterActorAddVisibilityColumn(UE::Ed
 					Context.AddColumn(Row, FVisibleInEditorColumn{ .bIsVisibleInEditor = !ActorInstance->IsTemporarilyHiddenInEditor() });
 				}
 			})
-		.From(StandardActorTableName)
+		.From(StandardActorTableName, FQueryDescription::ETableScope::IncludeDerivatives)
 		.Where()
 			.All<FTypedElementSyncFromWorldTag>()
 			.None<FVisibleInEditorColumn>()
@@ -58,7 +58,7 @@ void UActorVisibilityDataStorageFactory::RegisterActorVisibilityToColumnQuery(UE
 					VisibilityColumn.bIsVisibleInEditor = !ActorInstance->IsTemporarilyHiddenInEditor();
 				}
 			})
-		.From(StandardActorTableName)
+		.From(StandardActorTableName, FQueryDescription::ETableScope::IncludeDerivatives)
 		.Where()
 			.All<FTypedElementSyncFromWorldTag>()
 		.Compile()
@@ -100,7 +100,7 @@ void UActorVisibilityDataStorageFactory::RegisterVisibilityColumnToActorQuery(UE
 							});
 				}
 			})
-		.From(StandardActorTableName)
+		.From(StandardActorTableName, FQueryDescription::ETableScope::IncludeDerivatives)
 		.Where()
 			.All<FVisibilityChangedTag>()
 		.Compile()

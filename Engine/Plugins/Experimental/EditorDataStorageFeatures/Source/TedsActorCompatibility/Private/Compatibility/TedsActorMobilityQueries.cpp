@@ -48,7 +48,7 @@ void UActorMobilityDataStorageFactory::RegisterActorAddMobilityColumn(UE::Editor
 					}
 				}
 			})
-		.From(StandardActorTableName)
+		.From(StandardActorTableName, FQueryDescription::ETableScope::IncludeDerivatives)
 		.Where()
 			.All<FTypedElementSyncFromWorldTag>()
 			.None<FTedsActorMobilityColumn>()
@@ -84,7 +84,7 @@ void UActorMobilityDataStorageFactory::RegisterActorMobilityToColumnQuery(UE::Ed
 					}
 				}
 			})
-		.From(StandardActorTableName)
+		.From(StandardActorTableName, FQueryDescription::ETableScope::IncludeDerivatives)
 		.Where()
 			.All<FTypedElementSyncFromWorldTag>()
 		.Compile()
@@ -110,7 +110,7 @@ void UActorMobilityDataStorageFactory::RegisterMobilityColumnToActorQuery(UE::Ed
 						}
 				}
 			})
-		.From(StandardActorTableName)
+		.From(StandardActorTableName, FQueryDescription::ETableScope::IncludeDerivatives)
 		.Where()
 			.All<FTypedElementSyncBackToWorldTag>()
 		.Compile()
@@ -139,7 +139,7 @@ void UActorMobilityDataStorageFactory::RegisterLockTransformActorToTagQuery(UE::
 					}
 				}
 			})
-		.From(StandardActorTableName)
+		.From(StandardActorTableName, FQueryDescription::ETableScope::IncludeDerivatives)
 		.Where()
 			.All<FTypedElementSyncFromWorldTag>()
 			.None<FTypedElementLockTransformTag>()
@@ -160,7 +160,7 @@ void UActorMobilityDataStorageFactory::RegisterLockTransformActorToTagQuery(UE::
 					}
 				}
 			})
-		.From(StandardActorTableName)
+		.From(StandardActorTableName, FQueryDescription::ETableScope::IncludeDerivatives)
 		.Where()
 			.All<FTypedElementSyncFromWorldTag, FTypedElementLockTransformTag>()
 		.Compile()
@@ -186,7 +186,7 @@ void UActorMobilityDataStorageFactory::RegisterLockTransformTagToActorQuery(UE::
 					ActorInstance->SetLockLocation(false);
 				}
 			})
-		.From(StandardActorTableName)
+		.From(StandardActorTableName, FQueryDescription::ETableScope::IncludeDerivatives)
 		.Where()
 			.All<FTypedElementSyncBackToWorldTag>()
 			.None<FTypedElementLockTransformTag>()
@@ -205,7 +205,7 @@ void UActorMobilityDataStorageFactory::RegisterLockTransformTagToActorQuery(UE::
 					ActorInstance->SetLockLocation(true);
 				}
 			})
-		.From(StandardActorTableName)
+		.From(StandardActorTableName, FQueryDescription::ETableScope::IncludeDerivatives)
 		.Where()
 			.All<FTypedElementSyncBackToWorldTag, FTypedElementLockTransformTag>()
 		.Compile()

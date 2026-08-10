@@ -36,7 +36,7 @@ void UActorLevelDataStorageFactory::RegisterActorAddLevelColumn(UE::Editor::Data
 					}
 				}
 			})
-		.From(StandardActorTableName)
+		.From(StandardActorTableName, FQueryDescription::ETableScope::IncludeDerivatives)
 		.Where()
 			.All<FTypedElementSyncFromWorldTag>()
 			.None<FLevelColumn>()
@@ -66,7 +66,7 @@ void UActorLevelDataStorageFactory::RegisterActorLevelToColumnQuery(UE::Editor::
 				}
 				Context.RemoveColumns<FLevelColumn>(Row);
 			})
-		.From(StandardActorTableName)
+		.From(StandardActorTableName, FQueryDescription::ETableScope::IncludeDerivatives)
 		.Where()
 			.All<FTypedElementSyncFromWorldTag>()
 		.Compile()

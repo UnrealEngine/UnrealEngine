@@ -105,7 +105,7 @@ void UTedsLevelInstanceFactory::RegisterQueries(UE::Editor::DataStorage::ICorePr
 					Context.RemoveColumns<FInLevelInstanceTag>(Row);
 				}
 			})
-		.From(StandardActorTableName)
+		.From(StandardActorTableName, FQueryDescription::ETableScope::IncludeDerivatives)
 		.Where()
 			.All<FTypedElementSyncFromWorldTag>()
 		.Compile());

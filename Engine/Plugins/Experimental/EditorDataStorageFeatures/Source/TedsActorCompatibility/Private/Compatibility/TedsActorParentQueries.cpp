@@ -84,7 +84,7 @@ void UActorParentDataStorageFactory::RegisterActorParentQueries(UE::Editor::Data
 				}
 			})
 		.AccessesHierarchy(UTedsEditorHierarchyFactory::EditorObjectHierarchyName)
-		.From(StandardActorTableName)
+		.From(StandardActorTableName, FQueryDescription::ETableScope::IncludeDerivatives)
 		.Where()
 			.All<FTypedElementSyncFromWorldTag>()
 			.None(InDataStorage.GetChildTagType(EditorActorHierarchyHandle))
@@ -126,7 +126,7 @@ void UActorParentDataStorageFactory::RegisterActorParentQueries(UE::Editor::Data
 				Context.SetParentRow(TargetRow, InvalidRowHandle);
 			})
 		.AccessesHierarchy(UTedsEditorHierarchyFactory::EditorObjectHierarchyName)
-		.From(StandardActorTableName)
+		.From(StandardActorTableName, FQueryDescription::ETableScope::IncludeDerivatives)
 		.Where()
 			.All<FTypedElementSyncFromWorldTag>()
 		.Compile());

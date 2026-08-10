@@ -200,7 +200,7 @@ void UActorViewportDataStorageFactory::RegisterOutlineColorColumnToActor(UE::Edi
 					});
 				}
 			})
-		.From(StandardActorTableName)
+		.From(StandardActorTableName, FQueryDescription::ETableScope::IncludeDerivatives)
 		.Where()
 			.All<FTypedElementSyncBackToWorldTag>()
 		.Compile());
@@ -232,7 +232,7 @@ void UActorViewportDataStorageFactory::RegisterOverlayColorColumnToActor(UE::Edi
 				.SetExecutionMode(EExecutionMode::GameThread),
 				RefreshActorOverlayColor
 			)
-		.From(StandardActorTableName)
+		.From(StandardActorTableName, FQueryDescription::ETableScope::IncludeDerivatives)
 		.Compile());
 
 	DataStorage.RegisterQuery(
@@ -242,7 +242,7 @@ void UActorViewportDataStorageFactory::RegisterOverlayColorColumnToActor(UE::Edi
 				.SetExecutionMode(EExecutionMode::GameThread),
 				RefreshActorOverlayColor
 			)
-		.From(StandardActorTableName)
+		.From(StandardActorTableName, FQueryDescription::ETableScope::IncludeDerivatives)
 		.Where()
 			.All<FTypedElementViewportOverlayColorDirtyFlag>()
 		.Compile());
@@ -257,7 +257,7 @@ void UActorViewportDataStorageFactory::RegisterOverlayColorColumnToActor(UE::Edi
 					ActorQueryContext.RemoveColumns<FTypedElementViewportOverlayColorDirtyFlag>(ObjectRow);
 				}
 			)
-		.From(StandardActorTableName)
+		.From(StandardActorTableName, FQueryDescription::ETableScope::IncludeDerivatives)
 		.Where()
 			.All<FTypedElementViewportOverlayColorDirtyFlag>()
 		.Compile());
@@ -279,6 +279,6 @@ void UActorViewportDataStorageFactory::RegisterOverlayColorColumnToActor(UE::Edi
 					GEditor->RedrawLevelEditingViewports();
 				}
 			})
-		.From(StandardActorTableName)
+		.From(StandardActorTableName, FQueryDescription::ETableScope::IncludeDerivatives)
 		.Compile());
 }

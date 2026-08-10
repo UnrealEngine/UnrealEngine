@@ -652,7 +652,7 @@ void URevisionControlDataStorageFactory::RegisterApplyOverlays(UE::Editor::DataS
 					);
 				})
 			.ReadOnly<FTypedElementViewportOverlayColorColumn>(EOptional::Yes)
-			.From(StandardActorTableName)
+			.From(StandardActorTableName, FQueryDescription::ETableScope::IncludeDerivatives)
 			.DependsOn()
 				.SubQuery(ApplyOverlaysObjectToSCC)
 			.Compile());
@@ -676,7 +676,7 @@ void URevisionControlDataStorageFactory::RegisterApplyOverlays(UE::Editor::DataS
 							Context.RemoveColumns<FTypedElementViewportOverlayColorColumn>(RowHandle);
 						}
 					})
-					.From(StandardActorTableName)
+					.From(StandardActorTableName, FQueryDescription::ETableScope::IncludeDerivatives)
 					.Where()
 						.All<FTypedElementViewportOverlayColorColumn, FTypedElementPackageReference>()
 					.Compile());
@@ -711,7 +711,7 @@ void URevisionControlDataStorageFactory::RegisterApplyOverlays(UE::Editor::DataS
 							);
 						}
 					})
-					.From(StandardActorTableName)
+					.From(StandardActorTableName, FQueryDescription::ETableScope::IncludeDerivatives)
 					.DependsOn()
 						.SubQuery(ApplyOverlaysObjectToSCC)
 					.Compile());
@@ -743,7 +743,7 @@ void URevisionControlDataStorageFactory::RegisterApplyOverlays(UE::Editor::DataS
 								})
 							);
 						})
-						.From(StandardActorTableName)
+						.From(StandardActorTableName, FQueryDescription::ETableScope::IncludeDerivatives)
 						.Where()
 							.None<FTypedElementViewportOverlayColorColumn>()
 						.DependsOn()
@@ -777,7 +777,7 @@ void URevisionControlDataStorageFactory::RegisterApplyOverlays(UE::Editor::DataS
 							})
 						);
 					})
-			.From(StandardActorTableName)
+			.From(StandardActorTableName, FQueryDescription::ETableScope::IncludeDerivatives)
 			.DependsOn()
 				.SubQuery(ApplyOverlaysObjectToSCC)
 			.Compile());
@@ -806,7 +806,7 @@ void URevisionControlDataStorageFactory::RegisterRemoveOverlays(UE::Editor::Data
 				{
 					Context.RemoveColumns<FTypedElementViewportOverlayColorColumn>(ObjectRow);
 				})
-			.From(StandardActorTableName)
+			.From(StandardActorTableName, FQueryDescription::ETableScope::IncludeDerivatives)
 			.Compile());
 	}
 }

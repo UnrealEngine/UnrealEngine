@@ -51,7 +51,7 @@ namespace UE::Editor::DataStorage::ActorCompatibility
 					QueryNode->SetQuery(
 						Select()
 						.ReadOnly<FTypedElementSelectionColumn>()
-						.From(StandardActorTableName)
+						.From(StandardActorTableName, FQueryDescription::ETableScope::IncludeDerivatives)
 						.Compile());
 
 					auto FilterRowsBySelectionSet = [](

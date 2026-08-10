@@ -110,7 +110,7 @@ void UTedsActorComponentFactory::RegisterQueries(UE::Editor::DataStorage::ICoreP
 						}
 					}
 				})
-			.From(StandardActorTableName)
+			.From(StandardActorTableName, FQueryDescription::ETableScope::IncludeDerivatives)
 			.Where()
 				.All<FTypedElementSyncFromWorldTag>()
 			.Compile());

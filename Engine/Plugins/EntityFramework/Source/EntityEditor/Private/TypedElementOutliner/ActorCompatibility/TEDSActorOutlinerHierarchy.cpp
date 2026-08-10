@@ -463,7 +463,7 @@ void FTEDSActorOutlinerHierarchy::RegisterQueries()
 		Select()
 			.ReadWrite<FTypedElementUObjectColumn>()
 			.ReadOnly<FTypedElementWorldColumn>()
-		.From(StandardActorTableName)
+		.From(StandardActorTableName, FQueryDescription::ETableScope::IncludeDerivatives)
 		.Where()
 			.None<FHideRowFromUITag>()
 		.Compile();
@@ -580,7 +580,7 @@ void FTEDSActorOutlinerHierarchy::RegisterQueries()
 			{
 				OnActorAddedToTEDS(Row, Cast<AActor>(ActorColumn.Object), WorldColumn.World.Get());
 			})
-		.From(StandardActorTableName)
+		.From(StandardActorTableName, FQueryDescription::ETableScope::IncludeDerivatives)
 		.Where()
 			.None<FHideRowFromUITag>()
 		.Compile();
@@ -597,7 +597,7 @@ void FTEDSActorOutlinerHierarchy::RegisterQueries()
 			{
 				OnActorRemovedFromTEDS(Cast<AActor>(ActorColumn.Object.GetEvenIfUnreachable()), WorldColumn.World.Get());
 			})
-		.From(StandardActorTableName)
+		.From(StandardActorTableName, FQueryDescription::ETableScope::IncludeDerivatives)
 		.Where()
 			.None<FHideRowFromUITag>()
 		.Compile();
@@ -614,7 +614,7 @@ void FTEDSActorOutlinerHierarchy::RegisterQueries()
 			{
 				OnActorRemovedFromTEDS(Cast<AActor>(ActorColumn.Object.GetEvenIfUnreachable()), WorldColumn.World.Get());
 			})
-		.From(StandardActorTableName)
+		.From(StandardActorTableName, FQueryDescription::ETableScope::IncludeDerivatives)
 		.Compile();
 
 	// Don't add this to the TedsOutlinerImpl, because it already has a FHideRowFromUITag filter that would result in conflicts.
@@ -629,7 +629,7 @@ void FTEDSActorOutlinerHierarchy::RegisterQueries()
 			{
 				OnActorAddedToTEDS(Row, Cast<AActor>(ActorColumn.Object), WorldColumn.World.Get());
 			})
-		.From(StandardActorTableName)
+		.From(StandardActorTableName, FQueryDescription::ETableScope::IncludeDerivatives)
 		.Compile();
 	
 	// Don't add this to the TedsOutlinerImpl, because it already has a FHideRowFromUITag filter that would result in conflicts.

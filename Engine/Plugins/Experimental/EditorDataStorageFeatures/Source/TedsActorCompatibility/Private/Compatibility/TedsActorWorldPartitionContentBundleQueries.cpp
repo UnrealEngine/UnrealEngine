@@ -59,7 +59,7 @@ void UActorWorldPartitionContentBundleDataStorageFactory::RegisterActorAddWorldP
 						});
 				}
 			})
-		.From(StandardActorTableName)
+		.From(StandardActorTableName, FQueryDescription::ETableScope::IncludeDerivatives)
 		.Where()
 			.All<FTypedElementSyncFromWorldTag, FLevelColumn>()
 			.None<FWorldPartitionContentBundleColumn>()
@@ -86,7 +86,7 @@ void UActorWorldPartitionContentBundleDataStorageFactory::RegisterActorWorldPart
 					ContentBundleColumn.ContentBundle = UE::Editor::DataStorage::Private::BuildContentBundleString(Actor);
 				}
 			})
-		.From(StandardActorTableName)
+		.From(StandardActorTableName, FQueryDescription::ETableScope::IncludeDerivatives)
 		.Where()
 			.All<FTypedElementSyncFromWorldTag>()
 		.Compile()

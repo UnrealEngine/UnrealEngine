@@ -46,7 +46,7 @@ void UActorLabelDataStorageFactory::RegisterActorLabelToColumnQuery(UE::Editor::
 				}
 			}
 		)
-		.From(StandardActorTableName)
+		.From(StandardActorTableName, FQueryDescription::ETableScope::IncludeDerivatives)
 		.Where()
 			.All<FTypedElementSyncFromWorldTag>()
 		.Compile());
@@ -95,7 +95,7 @@ void UActorLabelDataStorageFactory::RegisterLabelColumnToActorQuery(UE::Editor::
 				}
 			}
 		)
-		.From(StandardActorTableName)
+		.From(StandardActorTableName, FQueryDescription::ETableScope::IncludeDerivatives)
 		.Where()
 			.All<FTypedElementSyncBackToWorldTag>()
 		.Compile());

@@ -30,7 +30,7 @@ void UActorGuidDataStorageFactory::RegisterQueries(UE::Editor::DataStorage::ICor
 					Guid.Guid = Actor->GetActorGuid();
 				}
 			})
-		.From(StandardActorTableName)
+		.From(StandardActorTableName, FQueryDescription::ETableScope::IncludeDerivatives)
 		.Where()
 			.All<FTypedElementSyncFromWorldTag>()
 		.Compile()

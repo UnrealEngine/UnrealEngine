@@ -335,7 +335,7 @@ void UTedsActorDescFactory::RegisterQueries(UE::Editor::DataStorage::ICoreProvid
 					Context.PushCommand(FPropagateSyncCommand{ .Row = ActorDescRow });
 				}
 			})
-		.From(StandardActorTableName)
+		.From(StandardActorTableName, FQueryDescription::ETableScope::IncludeDerivatives)
 		.Compile());
 
 	DataStorage.RegisterQuery(
@@ -369,7 +369,7 @@ void UTedsActorDescFactory::RegisterQueries(UE::Editor::DataStorage::ICoreProvid
 					Context.PushCommand(FPropagateSyncCommand{ .Row = ActorDescRow });
 				}
 			})
-		.From(StandardActorTableName)
+		.From(StandardActorTableName, FQueryDescription::ETableScope::IncludeDerivatives)
 		.Compile());
 
 	DataStorage.RegisterQuery(

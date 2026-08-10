@@ -38,7 +38,7 @@ void UActorSocketDataStorageFactory::RegisterActorAddSocketColumn(UE::Editor::Da
 					}
 				}
 			})
-		.From(StandardActorTableName)
+		.From(StandardActorTableName, FQueryDescription::ETableScope::IncludeDerivatives)
 		.Where()
 			.All<FTypedElementSyncFromWorldTag>()
 			.None<FTedsActorSocketColumn>()
@@ -70,7 +70,7 @@ void UActorSocketDataStorageFactory::RegisterActorSocketToColumnQuery(UE::Editor
 					}
 				}
 			})
-		.From(StandardActorTableName)
+		.From(StandardActorTableName, FQueryDescription::ETableScope::IncludeDerivatives)
 		.Where()
 			.All<FTypedElementSyncFromWorldTag>()
 		.Compile()

@@ -95,7 +95,7 @@ void UActorWorldPartitionDataLayerDataStorageFactory::RegisterActorAddWorldParti
 					Context.AddColumn(Row, FWorldPartitionDataLayerColumn{ .DataLayers = UE::Editor::DataStorage::Private::BuildDataLayerString(Actor) });
 				}
 			})
-		.From(StandardActorTableName)
+		.From(StandardActorTableName, FQueryDescription::ETableScope::IncludeDerivatives)
 		.Where()
 			.All<FTypedElementSyncFromWorldTag, FLevelColumn>()
 			.None<FWorldPartitionDataLayerColumn>()
@@ -119,7 +119,7 @@ void UActorWorldPartitionDataLayerDataStorageFactory::RegisterActorWorldPartitio
 					DataLayerColumn.DataLayers = UE::Editor::DataStorage::Private::BuildDataLayerString(Actor);
 				}
 			})
-		.From(StandardActorTableName)
+		.From(StandardActorTableName, FQueryDescription::ETableScope::IncludeDerivatives)
 		.Where()
 			.All<FTypedElementSyncFromWorldTag>()
 		.Compile()

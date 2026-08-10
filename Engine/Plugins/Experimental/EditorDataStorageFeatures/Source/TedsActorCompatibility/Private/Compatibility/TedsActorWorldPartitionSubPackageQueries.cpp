@@ -42,7 +42,7 @@ void UActorWorldPartitionSubPackageDataStorageFactory::RegisterActorAddWorldPart
 					Context.AddColumn(Row, FWorldPartitionSubPackageColumn{ .SubPackage = LevelInstance->GetWorldAssetPackage() });
 				}
 			})
-		.From(StandardActorTableName)
+		.From(StandardActorTableName, FQueryDescription::ETableScope::IncludeDerivatives)
 		.Where()
 			.All<FTypedElementSyncFromWorldTag, FTypedElementLevelColumn>()
 			.None<FWorldPartitionSubPackageColumn>()
@@ -66,7 +66,7 @@ void UActorWorldPartitionSubPackageDataStorageFactory::RegisterActorWorldPartiti
 					SubPackageColumn.SubPackage = LevelInstance->GetWorldAssetPackage();
 				}
 			})
-		.From(StandardActorTableName)
+		.From(StandardActorTableName, FQueryDescription::ETableScope::IncludeDerivatives)
 		.Where()
 			.All<FTypedElementSyncFromWorldTag>()
 		.Compile()

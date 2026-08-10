@@ -32,7 +32,7 @@ void UActorRootObjectDataStorageFactory::RegisterActorAddRootObjectColumn(UE::Ed
 					Context.AddColumn(Row, FRootObjectColumn{ .RootObject = Actor->GetFolderRootObject() });
 				}
 			})
-		.From(StandardActorTableName)
+		.From(StandardActorTableName, FQueryDescription::ETableScope::IncludeDerivatives)
 		.Where()
 			.All<FTypedElementSyncFromWorldTag>()
 			.None<FRootObjectColumn>()
@@ -57,7 +57,7 @@ void UActorRootObjectDataStorageFactory::RegisterActorRootObjectToColumnQuery(UE
 					RootObjectColumn.RootObject = Actor->GetFolderRootObject();
 				}
 			})
-		.From(StandardActorTableName)
+		.From(StandardActorTableName, FQueryDescription::ETableScope::IncludeDerivatives)
 		.Where()
 			.All<FTypedElementSyncFromWorldTag>()
 		.Compile()

@@ -43,7 +43,7 @@ void UTypedElementActorHandleDataStorageFactory::RegisterQueries(UE::Editor::Dat
 	GetAllActorsQuery = DataStorage.RegisterQuery(
 	Select()
 		.ReadOnly<FTypedElementUObjectColumn>()
-	.From(StandardActorTableName)
+	.From(StandardActorTableName, FQueryDescription::ETableScope::IncludeDerivatives)
 	.Compile());
 
 	GetAllActorComponentsQuery = DataStorage.RegisterQuery(
@@ -81,7 +81,7 @@ void UTypedElementActorHandleDataStorageFactory::RegisterQuery_ActorHandlePopula
 				});
 			}
 		})
-	.From(StandardActorTableName)
+	.From(StandardActorTableName, FQueryDescription::ETableScope::IncludeDerivatives)
 	.Compile());
 }
 

@@ -31,7 +31,7 @@ void UActorIconOverrideDataStorageFactory::RegisterQueries(UE::Editor::DataStora
 					}
 				}
 			})
-		.From(StandardActorTableName)
+		.From(StandardActorTableName, FQueryDescription::ETableScope::IncludeDerivatives)
 		.Where()
 			.All<FTypedElementSyncFromWorldTag>()
 			.None<FTypedElementIconOverrideColumn>()
@@ -59,7 +59,7 @@ void UActorIconOverrideDataStorageFactory::RegisterQueries(UE::Editor::DataStora
 					}
 				}
 			})
-		.From(StandardActorTableName)
+		.From(StandardActorTableName, FQueryDescription::ETableScope::IncludeDerivatives)
 		.Where()
 			.All<FTypedElementSyncFromWorldTag>()
 		.Compile());
