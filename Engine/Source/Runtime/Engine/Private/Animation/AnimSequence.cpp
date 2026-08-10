@@ -2564,6 +2564,11 @@ void UAnimSequence::FlagDependentAnimationsAsRawDataOnly() const
 		/** Ignore self, as data will already be recompressed at higher-level callsite */
 		if (Seq->HasAllFlags(RF_LoadCompleted) && Seq != this && Seq->RefPoseSeq == this)
 		{
+			// Cancel in-flight compression (stale now that its additive base has changed) before
+			// BeginCacheDerivedDataForCurrentPlatform blocks on it: its worker may be spinning on this
+			// sequence's model evaluation lock, which is held for the duration of the model-modified
+			// notify that got us here.
+			Seq->CancelNonResidentAsyncTasks();
 			Seq->ClearAllCompressionData();
 			Seq->BeginCacheDerivedDataForCurrentPlatform();
 		}
@@ -4687,6 +4692,13 @@ void UAnimSequence::OnModelModified(const EAnimDataModelNotifyType& NotifyType, 
 		RawDataGuid = bForceNewRawDataGuid ? FGuid::NewGuid() : Model->GenerateGuid();
 		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
+		// The raw data has changed, so any in-flight compression of this sequence is stale. Cancel it
+		// rather than block on it: this notify can be broadcast with the model's evaluation lock still
+		// held (UAnimSequencerController::CloseBracket notifies before unlocking), and compression
+		// workers acquire that same lock in FCompressibleAnimData::BakeOutAdditiveIntoRawData, so
+		// waiting on an uncancelled task below (FinishCompilation via BeginCacheDerivedData) deadlocks.
+		CancelNonResidentAsyncTasks();
+
 		FlagDependentAnimationsAsRawDataOnly();
 		UpdateDependentStreamingAnimations();
 	};
@@ -5547,6 +5559,21 @@ bool UAnimSequence::TryCancelAsyncTasks()
 	}
 
 	return CacheTasksByKeyHash.IsEmpty();
+}
+
+void UAnimSequence::CancelNonResidentAsyncTasks()
+{
+	UE::TScopeLock LockGuard(CacheTasksMutex);
+	for (auto It = CacheTasksByKeyHash.CreateIterator(); It; ++It)
+	{
+		// A cancelled task's data is discarded by FinishAsyncTasks and cannot be re-requested while the
+		// hash requires residency (BeginCacheDerivedData bails out), so residency-held tasks must be
+		// left to complete when requested (see ClearAllCompressionData for the same contract).
+		if (!RequiresResidency(It->Key))
+		{
+			It->Value->Cancel();
+		}
+	}
 }
 
 bool UAnimSequence::WaitForAsyncTasks(float TimeLimitSeconds)
