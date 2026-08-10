@@ -44,21 +44,24 @@ struct FUpdateConnector
 	FUpdateConnector(FUpdateConnector&& Other)
 		: UpdateNode(Other.UpdateNode), Object(Other.Object)
 	{		
+		Other.Reset();
 	}
 
 	FUpdateConnector& operator= (FUpdateConnector&& Other)
 	{
-		UpdateNode = Other.UpdateNode;
-		Object = Other.Object;
-
-		Other.Reset();
-
+		if (this != &Other)
+		{
+			UpdateNode = Other.UpdateNode;
+			Object = Other.Object;
+			Other.Reset();
+		}
 		return *this;
 	}
 	
 	FUpdateConnector& operator= (const FUpdateConnector& Other)
 	{
-		new (this)(FUpdateConnector)(Other);
+		UpdateNode = Other.UpdateNode;
+		Object = Other.Object;
 		return *this;
 	}
 
@@ -96,6 +99,8 @@ protected:
 
 
 	friend class FExecutionManager;
+	friend class FExecutionCaptureRecorder;
+	friend class FExecutionCapturePlayer;
 	friend struct FUpdateSyncNode;
 	friend struct FUObjectUpdateNode;
 	friend struct FExecutionTestUtils;

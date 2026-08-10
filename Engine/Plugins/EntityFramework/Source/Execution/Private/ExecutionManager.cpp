@@ -1,12 +1,30 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ExecutionManager.h"
+#include "ExecutionSubGraph.h"
+#include "Misc/ScopeExit.h"
 #include "ProfilingDebugging/CsvProfiler.h"
 #include "Misc/HashBuilder.h"
 #include "Containers/BitArray.h"
 #include "Templates/NonNullPointer.h"
 #include "Algo/RemoveIf.h"
 #include "HAL/FileManager.h"
+
+#if UE_ENABLE_EXECUTIONMANAGER_CAPTURE 
+#include "ExecutionManagerCapture.h"
+#endif
+
+#if UE_ENABLE_EXECUTIONMANAGER_CAPTURE
+#define UE_EXEC_CAPTURE(Expr) \
+		if (CaptureRecorder) { CaptureRecorder->Expr; }
+	
+#define UE_EXEC_CAPTURE_SCOPED(OnEnter, OnExit) \
+		if (CaptureRecorder) { CaptureRecorder->OnEnter; } \
+		ON_SCOPE_EXIT { if (CaptureRecorder) { CaptureRecorder->OnExit; } };
+#else
+#define UE_EXEC_CAPTURE(Expr)
+#define UE_EXEC_CAPTURE_SCOPED(OnEnter, OnExit)
+#endif
 
 #if !UE_EXECUTION_NODES_NAMES
 const FString& FUpdateNodeBase::GetName() const
@@ -30,33 +48,60 @@ static FAutoConsoleVariableRef CVarDumpExecutionGraphsOnCycleDetection(
 	TEXT("Force a dump of the execution graph when a cycle is detected during it's update."),
 	ECVF_Default);
 
-static int32 GValidateExecutionGraphsOnRegistration = 0;
+static int32 GDumpExecutionState = 0;
+static FAutoConsoleVariableRef CVarDumpExecutionState(
+	TEXT("EntityFrameWork.Execution.DumpState"),
+	GDumpExecutionState,
+	TEXT("Dump ExecutionState.dot after each graph rebuild. Includes per-node topological index, bSignalable, bIsSignalable, and per-subgraph signalability classification."),
+	ECVF_Default);
+
+static int32 GValidateExecutionGraphsOnRegistration = 1;
 static FAutoConsoleVariableRef CVarValidateExecutionGraphsOnRegistration(
 	TEXT("EntityFrameWork.Execution.ValidateOnRegistration"),
 	GValidateExecutionGraphsOnRegistration,
 	TEXT("Force a validation of the execution graph when nodes are added/removed."),
 	ECVF_Default);
 
+static int32 GIncrementalNodeInserts = 1;
+static FAutoConsoleVariableRef CVarGIncrementalNodeInserts(
+	TEXT("EntityFrameWork.Execution.IncrementalNodeInserts"),
+	GIncrementalNodeInserts,
+	TEXT("Attempt to insert registered execution nodes incrementally in the graph, avoid rebuilding the graph for all Register/Unregister calls. Read once at manager creation; set via ini or command line."),
+	ECVF_Default);
+
+static int32 GIncrementalNodeRemovals = 1;
+static FAutoConsoleVariableRef CVarIncrementalNodeRemovals(
+	TEXT("EntityFrameWork.Execution.IncrementalNodeRemovals"),
+	GIncrementalNodeRemovals,
+	TEXT("Compact subgraphs incrementally on node removal instead of triggering a full rebuild each time. Read once at manager creation; set via ini or command line."),
+	ECVF_Default);
+
+static int32 GBulkInsertThreshold = 128;
+static FAutoConsoleVariableRef CVarBulkInsertThreshold(
+	TEXT("EntityFrameWork.Execution.BulkInsertThreshold"),
+	GBulkInsertThreshold,
+	TEXT("Pending-insert count above which an Execute drain abandons per-op incremental inserts and performs a single full rebuild instead (0 disables). The count must also exceed BulkInsertFraction of the live node count."),
+	ECVF_Default);
+
+static float GBulkInsertFraction = 0.05f;
+static FAutoConsoleVariableRef CVarBulkInsertFraction(
+	TEXT("EntityFrameWork.Execution.BulkInsertFraction"),
+	GBulkInsertFraction,
+	TEXT("Fraction of live nodes the pending-insert count must also exceed before the bulk-drain fallback triggers."),
+	ECVF_Default);
+
+static int32 GAllowDisconnectedSubGraphs = 1;
+static FAutoConsoleVariableRef CVarAllowDisconnectedSubGraphs(
+	TEXT("EntityFrameWork.Execution.AllowDisconnectedSubGraphs"),
+	GAllowDisconnectedSubGraphs,
+	TEXT("Keep a subgraph whole when node removal disconnects it internally (self-containment, not connectivity, is the correctness invariant; components re-partition naturally at the next rebuild). Set 0 to run a BFS split check on removal and dirty the subgraph for a full rebuild when it disconnects."),
+	ECVF_Default);
+
+
+
 
 // Disable sharing of nodes until we move to an indirect system that allows this to happen without the returned FUpdateConnector needing to be changed
 const bool GIsAllowObjectNodeSharing = false;
-
-//----------------------------------------------------------------------//
-// FExecutionSubGraph
-//----------------------------------------------------------------------//
-
-struct FExecutionSubGraph
-{
-	TArray<FUpdateNodeBase*>			UpdateNodeList; /*Sorted in dependencies*/
-	TArray<FUpdateNodeBase*>			Nodes;
-	//@todo-ec: use a different index/count for signalable nodes? would keep this array size down, but causes more space to be used in nodes....
-	TBitArray<>							SignaledNode;
-	bool								bNeedReorder = false;
-	bool								bIsSignaled = false;
-	bool								bIsSignalable = false;
-	uint32								NumberOfNodes = 0;
-	FUpdateNodeBase*					SuspendedNode = nullptr;
-};
 
 DEFINE_LOG_CATEGORY(LogExecutionManager);
 
@@ -251,14 +296,96 @@ FExecutionManager::FExecutionManager()
 	bNeedReorder = false;
 	bIsExecuting = false;
 	bAllowContinuationReorders = false;
+	bIncrementalInsert = !!GIncrementalNodeInserts;
+	bIncrementalRemove = !!GIncrementalNodeRemovals;
+
+	// Create the default root node to group all loose nodes in a graph and avoid management costs
+	Root = RegisterSyncNode(FName("Root"), false, FUpdateDependencies{});
 }
 
 // Defaulted here (rather than in the header) because FExecutionSubGraph is forward-declared
 // in the header and TUniquePtr<FExecutionSubGraph>'s destructor needs the complete type.
-FExecutionManager::~FExecutionManager() = default;
+FExecutionManager::~FExecutionManager()
+{
+#if UE_ENABLE_EXECUTIONMANAGER_CAPTURE
+	if (CaptureRecorder)
+	{
+		CaptureRecorder->DetachFromManager();
+		CaptureRecorder = nullptr;
+	}
+#endif
+	Unregister(Root);
+}
 
 
 // Registration & UnReregistration
+
+// Shared tail of every node registration: wires dependencies and places the node, deferring
+// each step as the current phase requires.
+//
+// Outside Execute, dependencies are wired immediately (dependency-level queries like IsSignaled
+// must behave exactly as in non-incremental mode) but incremental mode defers placement to the
+// next Execute's pending-operation drain: subgraph shape must only change when no execution is
+// in flight, never between a suspend and its Continue(). Placing inline into an already-signaled
+// subgraph would let the new node run in the same frame it was registered, whereas
+// non-incremental nodes only become runnable at the next Execute's rebuild, an observable
+// timing divergence.
+//
+// During Execute, both steps are queued; the dependency snapshot is copied into the op.
+void FExecutionManager::FinishRegisterNode(FUpdateNodeBase& Node, const FUpdateDependencies& Dependencies)
+{
+	if (bIsExecuting || bIncrementalInsert)
+	{
+		++NumPendingInsertOps;
+	}
+
+	if (bIsExecuting)
+	{
+		Node.bPendingFinishRegister = true;
+		PendingOperations.Add([this, InDependencies = Dependencies, &Node]() mutable
+			{
+				Node.bPendingFinishRegister = false;
+				// Unregistered while the registration was still pending: the queued Unregister op
+				// right behind this one releases the slot, so skip the wiring and placement.
+				if (Node.bPendingRemove)
+				{
+					return;
+				}
+				ResolveDependencies(InDependencies, Node.Dependencies, Node);
+				TryIncrementalInsert(Node);
+			});
+		return;
+	}
+
+	ResolveDependencies(Dependencies, Node.Dependencies, Node);
+
+	if (bIncrementalInsert)
+	{
+		QueueDeferredInsert(Node);
+	}
+	else
+	{
+		TryIncrementalInsert(Node);
+	}
+}
+
+// Queue placement for the next Execute's drain. Split out so RegisterObjectFunction can use it
+// directly for a freshly created node whose dependencies are already wired.
+void FExecutionManager::QueueDeferredInsert(FUpdateNodeBase& Node)
+{
+	Node.bPendingFinishRegister = true;
+	PendingOperations.Add([this, &Node]()
+		{
+			Node.bPendingFinishRegister = false;
+			// Unregistered while the placement was still pending: the queued Unregister op
+			// right behind this one releases the slot, so skip the placement.
+			if (!Node.bPendingRemove)
+			{
+				TryIncrementalInsert(Node);
+			}
+		});
+}
+
 FUpdateConnector FExecutionManager::RegisterSyncNode(FName Name, bool bSignalable, const FUpdateDependencies& Dependencies)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FExecutionManager::RegisterSyncNode);
@@ -269,31 +396,20 @@ FUpdateConnector FExecutionManager::RegisterSyncNode(FName Name, bool bSignalabl
 	SyncNode.Name = Name;
 	SyncNode.Index = IndexPool.AcquireIndex();
 	SyncNode.bSignalable = bSignalable;
+	++NumLiveNodes;
 	//SyncNode.Interval.Set(Interval);
-	bNeedReorder = true;
 
 #if UE_EXECUTION_NODES_NAMES
 	SyncNode.NodeName = Name.ToString();
 #endif
 
-	if (bIsExecuting)
-	{
-		// defer resolve until later
-		SyncNode.bPendingFinishRegister = true;
-		PendingOperations.Add([this, InDependencies = Dependencies, &SyncNode]()  mutable
-			{
-				ResolveDependencies(InDependencies, SyncNode.Dependencies, SyncNode);
-				SyncNode.bPendingFinishRegister = false;
-			});
-	}
-	else
-	{
-		ResolveDependencies(Dependencies, SyncNode.Dependencies, SyncNode);
-	}
+	FinishRegisterNode(SyncNode, Dependencies);
 
 	ConditionalValidate();
 
-	return FUpdateConnector(SyncNode);
+	FUpdateConnector Result(SyncNode);
+	UE_EXEC_CAPTURE(OnRegisterSyncNode(Name, bSignalable, Dependencies, Result));
+	return Result;
 }
 
 FUpdateConnector FExecutionManager::RegisterFunction(TExecuteFn Function, const FUpdateDependencies& Dependencies, float Interval /*= 0.0f*/)
@@ -314,30 +430,19 @@ FUpdateConnector FExecutionManager::RegisterFunction(FName Name, TExecuteFn Func
 	UpdateNode.Interval.Set(Interval);
 	UpdateNode.Function = Function;
 	UpdateNode.Index = IndexPool.AcquireIndex();
-	bNeedReorder = true;
+	++NumLiveNodes;
 
 #if UE_EXECUTION_NODES_NAMES
 	UpdateNode.NodeName = Name.ToString();
 #endif
 
-	if (bIsExecuting)
-	{
-		// defer resolve until later
-		UpdateNode.bPendingFinishRegister = true;
-		PendingOperations.Add([this, InDependencies = Dependencies, &UpdateNode]()  mutable
-		{
-			ResolveDependencies(InDependencies, UpdateNode.Dependencies, UpdateNode);
-			UpdateNode.bPendingFinishRegister = false; 
-		});
-	}
-	else
-	{
-		ResolveDependencies(Dependencies, UpdateNode.Dependencies, UpdateNode);
-	}
+	FinishRegisterNode(UpdateNode, Dependencies);
 
 	ConditionalValidate();
 
-	return FUpdateConnector(UpdateNode);
+	FUpdateConnector Result(UpdateNode);
+	UE_EXEC_CAPTURE(OnRegisterFunction(Name, Dependencies, Interval, Result));
+	return Result;
 }
 
 FUpdateConnector FExecutionManager::RegisterObjectFunction(UObject* Object, TUObjectExecuteFn Function, const FUpdateDependencies& Dependencies, float Interval /*= 0.0f*/, uint8 MaxThreadWidth /*= 1*/)
@@ -360,8 +465,13 @@ FUpdateConnector FExecutionManager::RegisterObjectFunction(UObject* Object, TUOb
 		ObjectUpdateNode.Index = IndexPool.AcquireIndex();
 		ObjectUpdateNode.HashSeed = (int64)((uintptr_t)&ObjectUpdateNode);
 	}
+	++NumLiveNodes;
+	if (bIsExecuting || bIncrementalInsert)
+	{
+		++NumPendingInsertOps;
+	}
 
-	auto FinishRegistration = [this, InDependencies = Dependencies, &ObjectUpdateNode, Function]() -> FUObjectUpdateNode*
+	auto FinishRegistration = [this, InDependencies = Dependencies, &ObjectUpdateNode, Function](bool bInsert) -> FUObjectUpdateNode*
 	{
 		ResolveDependencies(InDependencies, ObjectUpdateNode.Dependencies, ObjectUpdateNode, false);
 		ObjectUpdateNode.UpdateHash();
@@ -388,14 +498,17 @@ FUpdateConnector FExecutionManager::RegisterObjectFunction(UObject* Object, TUOb
 
 			verify(ObjectUpdateNodes.Add(ObjectUpdateNode.Hash, &ObjectUpdateNode) == &ObjectUpdateNode);
 			ResolveDependencies(InDependencies, ObjectUpdateNode.Dependencies, ObjectUpdateNode, true);
-			bNeedReorder = true;
+			if (bInsert)
+			{
+				TryIncrementalInsert(ObjectUpdateNode);
+			}
 			return &ObjectUpdateNode;
-		}		
+		}
 	};
 
 	FUObjectUpdateNode* Node = nullptr;
 
-	
+
 	if (bIsExecuting)
 	{
 		check(!bAllowContinuationReorders);
@@ -406,15 +519,33 @@ FUpdateConnector FExecutionManager::RegisterObjectFunction(UObject* Object, TUOb
 		PendingOperations.Add([FinishRegistration, &ObjectUpdateNode]()  mutable
 		{
 			ObjectUpdateNode.bPendingFinishRegister = false;
-			FinishRegistration();
+			if (ObjectUpdateNode.bPendingRemove)
+			{
+				return;
+			}
+			FinishRegistration(true);
 		});
 
 		Node = &ObjectUpdateNode;
 	}
 	else
 	{
-		Node = FinishRegistration();
-	}	
+		// Incremental mode wires dependencies at registration but defers placement; see RegisterSyncNode.
+		if (bIncrementalInsert)
+		{
+			Node = FinishRegistration(false);
+			// Only the freshly registered node needs a deferred insert; a shared pre-existing node
+			// is already placed.
+			if (Node == &ObjectUpdateNode)
+			{
+				QueueDeferredInsert(ObjectUpdateNode);
+			}
+		}
+		else
+		{
+			Node = FinishRegistration(true);
+		}
+	}
 	check(Node);
 
 	FUpdateObjectInfo ObjInfo;
@@ -424,7 +555,9 @@ FUpdateConnector FExecutionManager::RegisterObjectFunction(UObject* Object, TUOb
 
 	ConditionalValidate();
 
-	return FUpdateConnector(*Node, Object);
+	FUpdateConnector Result(*Node, Object);
+	UE_EXEC_CAPTURE(OnRegisterObjectFunction(FName(), Dependencies, Interval, MaxThreadWidth, Result));
+	return Result;
 }
 
 FUpdateConnector FExecutionManager::RegisterContinuation(FName Name, const FUpdateDependencies& Dependencies)
@@ -436,30 +569,19 @@ FUpdateConnector FExecutionManager::RegisterContinuation(FName Name, const FUpda
 	ContinuationNode.Type = FUpdateNodeBase::Continuation;
 	ContinuationNode.Name = Name;
 	ContinuationNode.Index = IndexPool.AcquireIndex();
-	bNeedReorder = true;
+	++NumLiveNodes;
 
 #if UE_EXECUTION_NODES_NAMES
 	//ContinuationNode.NodeName = ??
 #endif
 
-	if (bIsExecuting)
-	{
-		ContinuationNode.bPendingFinishRegister = true;
-		// defer resolve until later
-		PendingOperations.Add([this, InDependencies = Dependencies, &ContinuationNode]()  mutable
-			{
-				ResolveDependencies(InDependencies, ContinuationNode.Dependencies, ContinuationNode);
-				ContinuationNode.bPendingFinishRegister = false;
-			});
-	}
-	else
-	{
-		ResolveDependencies(Dependencies, ContinuationNode.Dependencies, ContinuationNode);
-	}
+	FinishRegisterNode(ContinuationNode, Dependencies);
 
 	ConditionalValidate();
 
-	return FUpdateConnector(ContinuationNode);
+	FUpdateConnector Result(ContinuationNode);
+	UE_EXEC_CAPTURE(OnRegisterContinuation(Name, Dependencies, Result));
+	return Result;
 }
 
 
@@ -468,9 +590,75 @@ void FExecutionManager::ResolveDependencies(const FUpdateDependencies& Dependenc
 	checkf(ForNode.IsValid(), TEXT("Expecting a valid connector"));
 
 	TArray<FUpdateNodeBase*>	ModifiedNodes;
+
+	auto ClearRootNodeConnection = [this, &ModifiedNodes](const FUpdateConnector& ForNode)
+	{
+		// detect/clear default connections to root node
+		if (IsConnectedToDefaultRootNode(ForNode))
+		{
+			// Only dirty when the node is already in a non-staging subgraph (i.e. it survived a
+			// prior Execute and was incrementally inserted). Removing the Root auto-edge severs
+			// it from the rest of that clean subgraph, so dirty it to force repartitioning.
+			// Also dirty all staging subgraphs: they may carry RunAfter edges into the dirtied
+			// non-staging subgraph; leaving them clean would create a cross-graph edge from a
+			// clean node into a nil-SubGraph node, violating AssignSubGraphs's self-containment
+			// assumption.
+			//
+			// Skip the dirty when the node is in a staging subgraph: Strategy C/D will place
+			// this node and its new caller together during the same registration pass. Dirtying
+			// a staging subgraph here would cause Strategy E to fire and leave the caller with
+			// SubGraph==nullptr, while Strategy D later materialises the staging subgraph and
+			// clears bNeedReorder, producing a clean subgraph with an unplaced neighbour.
+			if (ForNode.UpdateNode->SubGraph && !ForNode.UpdateNode->SubGraph->bStaging)
+			{
+				MarkSubGraphDirty(*ForNode.UpdateNode->SubGraph);
+				for (TUniquePtr<FExecutionSubGraph>& OwnedGraph : SubGraphs)
+				{
+					if (OwnedGraph->bStaging)
+					{
+						MarkSubGraphDirty(*OwnedGraph);
+					}
+				}
+			}
+
+			// clear dependency to root node
+			ForNode.UpdateNode->Dependencies.RunAfter.Empty();
+
+			Root.UpdateNode->Dependencies.RunBefore.Remove(ForNode.UpdateNode);
+
+			ModifiedNodes.Add(Root.UpdateNode);
+		}
+	};
+
+	// Adding nodes without dependencies automatically connects them to the root node to avoid creating a ton of single node groups (will be undone if other nodes are connected to the node)
+	// Root itself must not take the auto-edge: its own resolve is deferred in incremental mode, and
+	// by the time it runs the Root connector is already assigned; a self-loop would leave the root
+	// subgraph headless and permanently dormant (zero heads classifies as signalable, never signaled).
+	// Signalable nodes must not take it either: under Root's non-signalable head the graph never
+	// classifies signalable, so IsSignaled() would report false for them forever. They stay heads
+	// of their own signalable graph until a dependent connects to them.
+	if (Dependencies.IsEmpty() && !ForNode.bSignalable && Root.IsConnected() && Root.UpdateNode != &ForNode)
+	{
+		Resolved.RunAfter.Add(Root.UpdateNode);
+		if (bAllowExternalChanges)
+		{
+			Root.UpdateNode->Dependencies.RunBefore.Add(&ForNode);
+			ModifiedNodes.Add(Root.UpdateNode);
+		}		
+	}
+	
 	for (const FUpdateConnector& Connector : Dependencies.Signalables)
 	{
 		checkf(Connector.UpdateNode, TEXT("Expecting a registered connector"));
+
+		// Deferred resolves can run after a dep was unregistered in the same frame; its pool slot
+		// is released right after the pending-operation drain, so linking would leave dangling edges.
+		// Checked before IsValid(), which reports pending-remove nodes as invalid.
+		if (Connector.UpdateNode->bPendingRemove)
+		{
+			continue;
+		}
+
 		checkf(Connector.UpdateNode->IsValid(), TEXT("Expecting a valid connector"));
 
 		//@todo-ec : check if we have an object and make sure the node is dissociated from it it's node into a new node?
@@ -480,6 +668,8 @@ void FExecutionManager::ResolveDependencies(const FUpdateDependencies& Dependenc
 
 		if (bAllowExternalChanges)
 		{
+			ClearRootNodeConnection(Connector);
+
 			bool bWasAlreadyInSet;
 			Connector.UpdateNode->Dependencies.RunAfter.Add(&ForNode, &bWasAlreadyInSet);
 
@@ -494,10 +684,18 @@ void FExecutionManager::ResolveDependencies(const FUpdateDependencies& Dependenc
 	for (const FUpdateConnector& Connector : Dependencies.RunBefore)
 	{
 		checkf(Connector.UpdateNode, TEXT("Expecting a registered connector"));
+
+		if (Connector.UpdateNode->bPendingRemove)
+		{
+			continue;
+		}
+
 		checkf(Connector.UpdateNode->IsValid(), TEXT("Expecting a valid connector"));
 
 		if (bAllowExternalChanges)
 		{
+			ClearRootNodeConnection(Connector);
+
 			//@todo-ec : check if we have an object and make sure the node is dissociated from it it's node into a new node?
 			bool bWasAlreadyInSet;
 			Connector.UpdateNode->Dependencies.RunAfter.Add(&ForNode, &bWasAlreadyInSet);
@@ -516,10 +714,18 @@ void FExecutionManager::ResolveDependencies(const FUpdateDependencies& Dependenc
 	for (const FUpdateConnector& Connector : Dependencies.RunAfter)
 	{
 		checkf(Connector.UpdateNode, TEXT("Expecting a registered connector"));
+
+		if (Connector.UpdateNode->bPendingRemove)
+		{
+			continue;
+		}
+
 		checkf(Connector.UpdateNode->IsValid(), TEXT("Expecting a valid connector"));
 
 		if (bAllowExternalChanges)
 		{
+			ClearRootNodeConnection(Connector);
+
 			//linking the nodes without dissociating will work but might introduce unnecessary ordering constraints in a threaded environment
 			bool bWasAlreadyInSet;
 			Connector.UpdateNode->Dependencies.RunBefore.Add(&ForNode, &bWasAlreadyInSet);
@@ -546,11 +752,301 @@ void FExecutionManager::ResolveDependencies(const FUpdateDependencies& Dependenc
 }
 
 
+bool FExecutionManager::IsConnectedToDefaultRootNode(const FUpdateConnector& Connector) const
+{
+	return Connector.UpdateNode->Dependencies.RunBefore.IsEmpty() &&
+		Connector.UpdateNode->Dependencies.Signalables.IsEmpty() &&
+		Connector.UpdateNode->Dependencies.RunAfter.Num() == 1 &&
+		Connector.UpdateNode->Dependencies.RunAfter.Contains(Root.UpdateNode);
+}
+
+// Full re-propagation of bIsSignalable in topological order. Used where stored values may be
+// wholesale stale (staging materialisation, full rebuild). Incremental mutations use the
+// change-driven worklist variants instead (PropagateSignalabilityFromInsert, and the removal
+// maintenance block in Unregister).
+void FExecutionManager::PropagateSignalability(FExecutionSubGraph& Graph)
+{
+	for (FUpdateNodeBase* GraphNode : Graph.UpdateNodeList)
+	{
+		RecomputeNodeSignalability(Graph, *GraphNode);
+	}
+}
+
+// Targeted bIsSignalable propagation for a single-node insert (Strategies B and D). An insert
+// can only change values through the edges it added, so a change-driven worklist over in-graph
+// RunBefore edges visits exactly the affected sub-DAG, unlike the indexed PropagateSignalability
+// which pays an O(graph) bitset init plus a tail scan per insert.
+// Recomputes GraphNode's bIsSignalable from its in-graph predecessors (same value rule as the
+// indexed PropagateSignalability loop); returns whether the value changed.
+bool FExecutionManager::RecomputeNodeSignalability(FExecutionSubGraph& Graph, FUpdateNodeBase& GraphNode)
+{
+	const bool bOldIsSignalable = GraphNode.bIsSignalable;
+	GraphNode.bIsSignalable = GraphNode.bSignalable;
+	if (!GraphNode.bIsSignalable)
+	{
+		bool bPredecessorChainSignalable = false;
+		for (FUpdateNodeBase* PrevNode : GraphNode.Dependencies.RunAfter)
+		{
+			// Pending-insert predecessors (wired at registration, not yet placed) cannot signal
+			// through until placed; ignore them, matching PropagateSignalability.
+			if (PrevNode->SubGraph != &Graph)
+			{
+				continue;
+			}
+			if (!PrevNode->bIsSignalable && !PrevNode->Dependencies.Signalables.Contains(&GraphNode))
+			{
+				break;
+			}
+			else
+			{
+				bPredecessorChainSignalable = true;
+			}
+		}
+		GraphNode.bIsSignalable = bPredecessorChainSignalable;
+	}
+	return GraphNode.bIsSignalable != bOldIsSignalable;
+}
+
+// Drains a change-driven worklist over in-graph RunBefore edges; converges to the same fixpoint
+// as the topological scan (values are pure functions of predecessors on a DAG; cyclic graphs
+// fall back to rebuild).
+void FExecutionManager::PropagateSignalabilityWorklist(FExecutionSubGraph& Graph, TArray<FUpdateNodeBase*, TInlineAllocator<8>>& Worklist)
+{
+	while (Worklist.Num() > 0)
+	{
+		FUpdateNodeBase* Changed = Worklist.Pop(EAllowShrinking::No);
+		for (FUpdateNodeBase* Succ : Changed->Dependencies.RunBefore)
+		{
+			if (Succ->SubGraph == &Graph && RecomputeNodeSignalability(Graph, *Succ))
+			{
+				Worklist.Add(Succ);
+			}
+		}
+	}
+}
+
+void FExecutionManager::PropagateSignalabilityFromInsert(FExecutionSubGraph& Graph, FUpdateNodeBase& Node)
+{
+	RecomputeNodeSignalability(Graph, Node);
+
+	TArray<FUpdateNodeBase*, TInlineAllocator<8>> Worklist;
+	for (FUpdateNodeBase* Succ : Node.Dependencies.RunBefore)
+	{
+		if (Succ->SubGraph == &Graph && RecomputeNodeSignalability(Graph, *Succ))
+		{
+			Worklist.Add(Succ);
+		}
+	}
+	PropagateSignalabilityWorklist(Graph, Worklist);
+}
+
+// When HeadNodes is provided, uses it directly (e.g. ReOrderNodesAndBreakCycles already has
+// it pre-built). Otherwise scans UpdateNodeList for head nodes (no in-graph RunAfter
+// predecessor; cross-graph edges do not count).
+void FExecutionManager::UpdateGraphSignalability(FExecutionSubGraph& Graph, const TArray<FUpdateNodeBase*>* HeadNodes)
+{
+	// Full recompute of the head-counter classification (see FExecutionSubGraph::
+	// NumNonSignalableHeads). The insert strategies and MaterializeStagingSubGraph maintain the
+	// counter incrementally; this scan is the source of truth wherever a delta is not cheaply
+	// computable (rebuild, removal compaction, cycle fallbacks).
+	int32 NumNonSignalableHeads = 0;
+	if (HeadNodes)
+	{
+		for (FUpdateNodeBase* Node : *HeadNodes)
+		{
+			if (!Node->bSignalable)
+			{
+				++NumNonSignalableHeads;
+			}
+		}
+	}
+	else
+	{
+		for (FUpdateNodeBase* Node : Graph.UpdateNodeList)
+		{
+			// Staging subgraphs carry cross-graph RunAfter edges; only same-subgraph
+			// predecessors count for head detection, not RunAfter.IsEmpty().
+			bool bHasInGraphPredecessor = false;
+			for (FUpdateNodeBase* Dep : Node->Dependencies.RunAfter)
+			{
+				if (Dep->SubGraph == &Graph)
+				{
+					bHasInGraphPredecessor = true;
+					break;
+				}
+			}
+			if (!bHasInGraphPredecessor && !Node->bSignalable)
+			{
+				++NumNonSignalableHeads;
+			}
+		}
+	}
+	Graph.NumNonSignalableHeads = NumNonSignalableHeads;
+	ApplyGraphSignalability(Graph);
+}
+
+// Application of the head-counter classification: derives bIsSignalable and maintains the
+// signaled/non-signalable list memberships. Callers must have NumNonSignalableHeads up to date
+// (incrementally adjusted, or recomputed via UpdateGraphSignalability).
+void FExecutionManager::ApplyGraphSignalability(FExecutionSubGraph& Graph)
+{
+	const bool bSignalable = Graph.NumNonSignalableHeads == 0;
+
+	// This runs on every incremental insert and removal, and the list maintenance below is
+	// linear in the number of graphs, so skip it when the graph is already listed under the same
+	// classification (nearly always). The one state that can still need repair without a
+	// classification change is a signalable graph carrying freshly transferred pending-signal
+	// state (a D-merge absorbing a signaled source); ensure its SignaledGraphs membership with a
+	// scan of that (small) list only.
+	if (Graph.bListed && Graph.bIsSignalable == bSignalable)
+	{
+		if (bSignalable && Graph.bIsSignaled)
+		{
+			SignaledGraphs.AddUnique(&Graph);
+		}
+		return;
+	}
+
+	Graph.bListed = true;
+	Graph.bIsSignalable = bSignalable;
+	if (bSignalable)
+	{
+		NonSignalableGraphs.Remove(&Graph);
+		if (Graph.bIsSignaled)
+		{
+			SignaledGraphs.AddUnique(&Graph);
+		}
+	}
+	else
+	{
+		SignaledGraphs.Remove(&Graph);
+		NonSignalableGraphs.AddUnique(&Graph);
+		Graph.bIsSignaled = false;
+	}
+}
+
+void FExecutionManager::MaterializeStagingSubGraph(FExecutionSubGraph& Graph, FUpdateNodeBase* NodeBeingInserted)
+{
+	check(Graph.bStaging);
+	const int32 StagingNodeCount = Graph.Nodes.Num();
+	Graph.UpdateNodeList.Reserve(StagingNodeCount);
+
+	TArray<int32, TInlineAllocator<16>> InDegree;
+	InDegree.SetNumZeroed(StagingNodeCount);
+	for (FUpdateNodeBase* Node : Graph.Nodes)
+	{
+		for (FUpdateNodeBase* Succ : Node->Dependencies.RunBefore)
+		{
+			if (Succ->SubGraph == &Graph)
+			{
+				InDegree[Succ->SubGraphIndex]++;
+			}
+		}
+	}
+
+	TArray<FUpdateNodeBase*, TInlineAllocator<16>> Queue;
+	int32 NumNonSignalableHeads = 0;
+	for (FUpdateNodeBase* Node : Graph.Nodes)
+	{
+		if (InDegree[Node->SubGraphIndex] == 0)
+		{
+			Queue.Add(Node);
+			if (!Node->bSignalable)
+			{
+				++NumNonSignalableHeads;
+			}
+		}
+	}
+	// Kahn's zero-in-degree seeds are exactly the head set; record the classification counter here so
+	// Strategy D can seed the merged graph's counter from its sources without rescanning.
+	Graph.NumNonSignalableHeads = NumNonSignalableHeads;
+
+	while (Queue.Num() > 0)
+	{
+		FUpdateNodeBase* StagingNode = Queue.Pop(EAllowShrinking::No);
+		StagingNode->TopologicalIndex = Graph.UpdateNodeList.Num();
+		Graph.UpdateNodeList.Add(StagingNode);
+		for (FUpdateNodeBase* Succ : StagingNode->Dependencies.RunBefore)
+		{
+			if (Succ->SubGraph == &Graph && --InDegree[Succ->SubGraphIndex] == 0)
+			{
+				Queue.Add(Succ);
+			}
+		}
+	}
+
+	// Cycle fallback: append any node Kahn's algorithm could not reach.
+	// All such nodes are part of a cycle; the order here is arbitrary and must be fixed
+	// by ReOrderNodesAndBreakCycles before the next Execute.
+	bool bHasCycle = false;
+	for (FUpdateNodeBase* Node : Graph.Nodes)
+	{
+		if (Node->TopologicalIndex == INDEX_NONE)
+		{
+			Node->TopologicalIndex = Graph.UpdateNodeList.Num();
+			Graph.UpdateNodeList.Add(Node);
+			bHasCycle = true;
+		}
+	}
+
+	Graph.SignaledNode.Init(false, StagingNodeCount);
+	Graph.bStaging = false;
+	if (bHasCycle)
+	{
+		// Arbitrary order is not a valid topological sort. Mark dirty so ReOrderNodesAndBreakCycles
+		// runs on the next Execute and TryIncrementalInsert's Strategy D guard rejects this graph.
+		// MarkSubGraphDirty sets both Graph.bNeedReorder and the manager-level bNeedReorder.
+		MarkSubGraphDirty(Graph);
+	}
+	else
+	{
+		bool bHasUnplacedExternalDep = false;
+		for (FUpdateNodeBase* Node : Graph.Nodes)
+		{
+			for (FUpdateNodeBase* Dep : Node->Dependencies.RunAfter)
+			{
+				// NodeBeingInserted has SubGraph=null by design: it is the node whose
+				// TryIncrementalInsert triggered this D1 materialization. It will be placed
+				// into the merged graph by D4 in the same call, so it is not a genuine
+				// unplaced dep.
+				if (!Dep->SubGraph && Dep != NodeBeingInserted)
+				{
+					bHasUnplacedExternalDep = true;
+					break;
+				}
+			}
+			if (bHasUnplacedExternalDep)
+			{
+				break;
+			}
+		}
+
+		if (bHasUnplacedExternalDep)
+		{
+			// A RunAfter dep with no SubGraph means a prior registration landed in a dirty
+			// chain that hasn't been flood-filled yet. Marking this graph clean now would let
+			// TryIncrementalInsert treat it as a stable anchor, but AssignSubGraphs would
+			// later flood-fill from the unplaced dep into a node already assigned here,
+			// tripping the cross-subgraph invariant check. Defer instead.
+			MarkSubGraphDirty(Graph);
+		}
+		else
+		{
+			Graph.bNeedReorder = false;
+		}
+	}
+	// Signal migration is deferred to after PropagateSignalability so bIsSignalable is
+	// valid when Signal(Node) is called. See the D1 loop in TryIncrementalInsert.
+}
+
 void FExecutionManager::Unregister(FUpdateConnector& Connector)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FExecutionManager::Unregister);
 
 	UE_LOGF(LogExecutionManager, Verbose, "The connector %p (%p, %p) is being unregistered", &Connector, Connector.Object.Get(), Connector.UpdateNode);
+
+	UE_EXEC_CAPTURE(OnUnregister(Connector));
+
 	FUpdateNodeBase* UpdateNode = Connector.UpdateNode;
 
 	//@todo-ec : Decide if we allow unregistration on unconnected connectors
@@ -558,6 +1054,8 @@ void FExecutionManager::Unregister(FUpdateConnector& Connector)
 	{
 		return;
 	}
+
+	checkf(!Connector.UpdateNode->bPendingRemove, TEXT("Attempting to unregister a node that is already pending removal"));
 
 	//@todo-ec: make this a state var instead?
 	auto HasSuspendedGraph = [this] () -> bool
@@ -573,15 +1071,32 @@ void FExecutionManager::Unregister(FUpdateConnector& Connector)
 		return false;
 	};
 
-	// If executing or in between continuation calls we must defer unregistration since we don't rebuild the 
+	// If executing or in between continuation calls we must defer unregistration since we don't rebuild the
 	// graph on continue and doing the unregistration will leave a zombie node in the list to be called  (or
 	// we rebuild the graph at the next continue but that seems abusive)
 	if (bIsExecuting || UpdateNode->bPendingFinishRegister || (/*Connector.UpdateNode->SubGraph && */HasSuspendedGraph() && !bAllowContinuationReorders))
 	{
 		// prevent updates from being called (from the node) so
 		UpdateNode->DisableUpdate(Connector);
-		PendingOperations.Add([this, InConnector= FUpdateConnectorWeak(Connector)]()  mutable
+
+		// A node whose insert is still pending has never been placed in a graph: mark it logically
+		// removed right away so IsValid() goes false the moment Unregister returns and nothing can
+		// wire new edges against a slot that is about to be recycled. The deferred insert op skips
+		// pending-remove nodes; the queued operation below clears the flag again so the synchronous
+		// path can run its normal course at the drain.
+		const bool bMarkRemovedEarly = UpdateNode->bPendingFinishRegister;
+		if (bMarkRemovedEarly)
 		{
+			UpdateNode->bPendingRemove = true;
+		}
+
+		++NumPendingUnregisterOps;
+		PendingOperations.Add([this, bMarkRemovedEarly, InConnector= FUpdateConnectorWeak(Connector)]()  mutable
+		{
+			if (bMarkRemovedEarly && ((FUpdateConnector&)InConnector).UpdateNode)
+			{
+				((FUpdateConnector&)InConnector).UpdateNode->bPendingRemove = false;
+			}
 			Unregister(InConnector);
 		});
 
@@ -591,12 +1106,14 @@ void FExecutionManager::Unregister(FUpdateConnector& Connector)
 
 	if (Connector.UpdateNode->bSignalable || Connector.UpdateNode->bIsSignalable)
 	{
-		if (!Connector.UpdateNode->SubGraph)
+		// Always remove from SignaledConnectors: a node signaled while staging and then materialized
+		// into a real subgraph (e.g. via ReOrderNodesAndBreakCycles) may still have a live entry here.
+		if (Connector.UpdateNode->DeferredSignalIndex != INDEX_NONE)
 		{
-			// Could be in the signaled connnector list so we need to check and remove it from there
-			SignaledConnectors.Remove(Connector);
+			RemoveDeferredSignalAt(Connector.UpdateNode->DeferredSignalIndex);
+			Connector.UpdateNode->DeferredSignalIndex = INDEX_NONE;
 		}
-		else
+		if (Connector.UpdateNode->SubGraph && !Connector.UpdateNode->SubGraph->bStaging)
 		{
 			Connector.UpdateNode->SubGraph->SignaledNode[Connector.UpdateNode->SubGraphIndex] = false;
 
@@ -622,52 +1139,129 @@ void FExecutionManager::Unregister(FUpdateConnector& Connector)
 		}
 	}
 
-	IndexPool.ReleaseIndex(UpdateNode->Index);
-
-	if (UpdateNode->SubGraph)
-	{
-		UpdateNode->SubGraph->bNeedReorder = true;
-	}
-
-	// unregister from connected nodes
+	// Strip back-references from neighbours immediately so dep edges are always consistent.
 	for (FUpdateNodeBase* Node : UpdateNode->Dependencies.RunAfter)
 	{
 		Node->Dependencies.RunBefore.Remove(UpdateNode);
 		Node->Dependencies.Signalables.Remove(UpdateNode);
 	}
-
 	for (FUpdateNodeBase* Node : UpdateNode->Dependencies.RunBefore)
 	{
 		Node->Dependencies.RunAfter.Remove(UpdateNode);
 	}
 
-	switch(UpdateNode->Type)
+	// Signalability maintenance in lockstep with the strips above (see NumNonSignalableHeads):
+	// the head counter still matches the pre-strip head set and the dying node is already absent
+	// from its neighbours' edge lists, so the deltas are exact, including chains of same-frame
+	// removals (each Unregister updates before the next one strips). Staging/dirty graphs and
+	// the non-incremental path recompute at rebuild instead; the flush is pure compaction.
+	FExecutionSubGraph* const RemovalGraph = UpdateNode->SubGraph;
+	if (bIncrementalRemove && RemovalGraph && !RemovalGraph->bStaging && !RemovalGraph->bNeedReorder)
 	{
-		case FUpdateNodeBase::Sync:
-			SyncNodes.Release(*(FUpdateSyncNode*)UpdateNode);
-			break;
-		case FUpdateNodeBase::Function:
-			UpdateNodes.Release(*(FUpdateNode*)UpdateNode);
-			break;
-		case FUpdateNodeBase::Object:
-			ObjectUpdateNodes.Remove(((FUObjectUpdateNode*)UpdateNode)->Hash);
-			UObjectUpdateNodes.Release(*(FUObjectUpdateNode*)UpdateNode);
-			break;
-		case FUpdateNodeBase::Continuation:
-			ContinuationNodes.Release(*(FContinuationNode*)UpdateNode);
-			break;
-		default:
-			check(false);
+		// The dying node leaves the head set iff nothing in-graph precedes it; its own dep list
+		// is intact except for previously-peeled same-frame removals.
+		if (!UpdateNode->bSignalable)
+		{
+			bool bWasHead = true;
+			for (FUpdateNodeBase* Dep : UpdateNode->Dependencies.RunAfter)
+			{
+				if (Dep->SubGraph == RemovalGraph)
+				{
+					bWasHead = false;
+					break;
+				}
+			}
+			if (bWasHead)
+			{
+				--RemovalGraph->NumNonSignalableHeads;
+			}
+		}
+
+		// Surviving in-graph successors: promote new heads (we were just stripped from their
+		// RunAfter; if nothing in-graph remains they head the graph now) and recompute their
+		// chain signalability, propagating only actual changes. The dedup list guards against a
+		// successor listed in both RunBefore and Signalables.
+		TArray<FUpdateNodeBase*, TInlineAllocator<8>> Worklist;
+		TArray<FUpdateNodeBase*, TInlineAllocator<8>> SeenSuccessors;
+		for (FUpdateNodeBase* Succ : UpdateNode->Dependencies.RunBefore)
+		{
+			if (Succ->SubGraph != RemovalGraph || SeenSuccessors.Contains(Succ))
+			{
+				continue;
+			}
+			SeenSuccessors.Add(Succ);
+
+			if (!Succ->bSignalable)
+			{
+				bool bNowHead = true;
+				for (FUpdateNodeBase* Dep : Succ->Dependencies.RunAfter)
+				{
+					if (Dep->SubGraph == RemovalGraph)
+					{
+						bNowHead = false;
+						break;
+					}
+				}
+				if (bNowHead)
+				{
+					++RemovalGraph->NumNonSignalableHeads;
+				}
+			}
+
+			if (RecomputeNodeSignalability(*RemovalGraph, *Succ))
+			{
+				Worklist.Add(Succ);
+			}
+		}
+		PropagateSignalabilityWorklist(*RemovalGraph, Worklist);
+		ApplyGraphSignalability(*RemovalGraph);
 	}
 
-	Connector.Reset();
-	ConditionalValidate();
+	if (!bIncrementalRemove)
+	{
+		// Non-incremental: perform subgraph bookkeeping immediately at the call site, matching the
+		// TryIncrementalInsert pattern where bIncrementalInsert=false triggers dirty-marking without
+		// deferring to a batch pass. Pool release is still deferred via PendingRemovals to prevent
+		// ABA pool-slot recycling before the next Execute.
+		if (UpdateNode->SubGraph)
+		{
+			if (UpdateNode->SubGraph->bStaging)
+			{
+				const int32 RemovedIdx = UpdateNode->SubGraphIndex;
+				UpdateNode->SubGraph->Nodes.RemoveSingleSwap(UpdateNode);
+				UpdateNode->SubGraph->NumberOfNodes--;
+				if (UpdateNode->SubGraph->Nodes.IsEmpty())
+				{
+					SubGraphs.RemoveAll([UpdateNode](const TUniquePtr<FExecutionSubGraph>& G) { return G.Get() == UpdateNode->SubGraph; });
+				}
+				else if (RemovedIdx < UpdateNode->SubGraph->Nodes.Num())
+				{
+					UpdateNode->SubGraph->Nodes[RemovedIdx]->SubGraphIndex = RemovedIdx;
+				}
+			}
+			else
+			{
+				// Remove from Nodes so AssignSubGraphs does not dereference the pending-release node.
+				UpdateNode->SubGraph->Nodes.RemoveSingleSwap(UpdateNode);
+				UpdateNode->SubGraph->NumberOfNodes--;
+				MarkSubGraphDirty(*UpdateNode->SubGraph);
+			}
+			UpdateNode->SubGraph = nullptr;
+		}
+	}
 
-	bNeedReorder = true;
+	// Defer pool release to FlushPendingRemovals. For the incremental path this also defers subgraph
+	// compaction; for the non-incremental path the subgraph bookkeeping above is already complete.
+	UpdateNode->bPendingRemove = true;
+	PendingRemovals.Add(UpdateNode);
+
+	Connector.Reset();
 }
 
 void FExecutionManager::RunAfter(FUpdateConnector& Node, FUpdateConnector& RunAfter)
 {
+	UE_EXEC_CAPTURE(OnRunAfter(Node, RunAfter));
+
 	if (bIsExecuting)
 	{
 		PendingOperations.Add([this, InNode= FUpdateConnectorWeak(Node), InRunAfter= FUpdateConnectorWeak(RunAfter)]() mutable
@@ -678,10 +1272,30 @@ void FExecutionManager::RunAfter(FUpdateConnector& Node, FUpdateConnector& RunAf
 		return;
 	}
 
+	// detect/clear default connections to root node
+	if (IsConnectedToDefaultRootNode(Node))
+	{
+		// clear dependency to root node
+		Node.UpdateNode->Dependencies.RunAfter.Empty();
+		Root.UpdateNode->Dependencies.RunBefore.Remove(Node.UpdateNode);
+
+		if (Root.UpdateNode->SubGraph)
+			MarkSubGraphDirty(*Root.UpdateNode->SubGraph);
+	}
+
+	if (IsConnectedToDefaultRootNode(RunAfter))
+	{
+		// clear dependency to root node
+		RunAfter.UpdateNode->Dependencies.RunAfter.Empty();
+		Root.UpdateNode->Dependencies.RunBefore.Remove(RunAfter.UpdateNode);
+
+		if (Root.UpdateNode->SubGraph)
+			MarkSubGraphDirty(*Root.UpdateNode->SubGraph);
+	}
+
 
 	//@todo-ec : Modification of dependencies on object callback nodes requires rehashing/registration
 	// both node and runafter may end up being modified if this happens
-
 	check(Node.UpdateNode->IsValid());
 	check(RunAfter.UpdateNode->IsValid());
 	check(!GIsAllowObjectNodeSharing || !Node.Object.IsValid());
@@ -691,13 +1305,15 @@ void FExecutionManager::RunAfter(FUpdateConnector& Node, FUpdateConnector& RunAf
 	RunAfter.UpdateNode->Dependencies.RunBefore.Add(Node.UpdateNode);
 
 	if (Node.UpdateNode->SubGraph)
-		Node.UpdateNode->SubGraph->bNeedReorder = true;
+	{
+		MarkSubGraphDirty(*Node.UpdateNode->SubGraph);
+	}
 	if (RunAfter.UpdateNode->SubGraph)
-		RunAfter.UpdateNode->SubGraph->bNeedReorder = true;
+	{
+		MarkSubGraphDirty(*RunAfter.UpdateNode->SubGraph);
+	}
 
 	ConditionalValidate();
-
-	bNeedReorder = true;
 }
 
 void FExecutionManager::RunBefore(FUpdateConnector& Node, FUpdateConnector& RunBefore)
@@ -709,17 +1325,38 @@ void FExecutionManager::Signal(FUpdateConnector& Connector)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FExecutionManager::Signal);
 
+	UE_EXEC_CAPTURE(OnSignal(Connector));
+
 	checkf(Connector.UpdateNode, TEXT("Expecting a registered connector"));
 
-	// Newly added nodes go into the pending signal connector list
-	if (!Connector.UpdateNode->SubGraph)
+	// Newly added nodes, or nodes in staging subgraphs (not yet materialised), go into the
+	// pending signal list and are processed after materialisation at Execute() time.
+	if (!Connector.UpdateNode->SubGraph || Connector.UpdateNode->SubGraph->bStaging)
 	{
 		checkf(Connector.UpdateNode->bSignalable, TEXT("Expecting an explicitely signalable connector"));
-		SignaledConnectors.Add(Connector);
+		// Coalesce through the back-index: one pending entry per node (repeat signals are
+		// idempotent on delivery anyway).
+		if (Connector.UpdateNode->DeferredSignalIndex == INDEX_NONE)
+		{
+			Connector.UpdateNode->DeferredSignalIndex = SignaledConnectors.Add(Connector);
+		}
 		return;
 	}
 
 	Signal(Connector.UpdateNode);
+}
+
+// Removes a deferred-signal entry by slot, keeping the swapped-in tail entry's back-index valid.
+void FExecutionManager::RemoveDeferredSignalAt(int32 Index)
+{
+	SignaledConnectors.RemoveAtSwap(Index, EAllowShrinking::No);
+	if (SignaledConnectors.IsValidIndex(Index))
+	{
+		if (FUpdateNodeBase* MovedNode = SignaledConnectors[Index].UpdateNode)
+		{
+			MovedNode->DeferredSignalIndex = Index;
+		}
+	}
 }
 
 void FExecutionManager::Signal(TNotNull<FUpdateNodeBase*> UpdateNode)
@@ -764,13 +1401,13 @@ bool FExecutionManager::IsSignaled(FUpdateConnector& Connector, TSet<FUpdateNode
 	
 	if (UpdateNode)
 	{
-		if (UpdateNode->SubGraph && UpdateNode->SubGraph->bIsSignalable && UpdateNode->SubGraph->bIsSignaled)
+		if (UpdateNode->SubGraph && !UpdateNode->SubGraph->bStaging && UpdateNode->SubGraph->bIsSignalable && UpdateNode->SubGraph->bIsSignaled)
 		{
 			return true;
 		}
-		else if (!UpdateNode->SubGraph)		
+		else if (!UpdateNode->SubGraph || UpdateNode->SubGraph->bStaging)
 		{
-			if (SignaledConnectors.Contains(Connector))
+			if (UpdateNode->DeferredSignalIndex != INDEX_NONE)
 			{
 				return true;
 			}
@@ -799,14 +1436,17 @@ bool FExecutionManager::IsSignaled(FUpdateConnector& Connector, TSet<FUpdateNode
 
 void FExecutionManager::ObjectUpdateNodeModified(FUObjectUpdateNode& Node)
 {
-	const uint32 OldHash = Node.Hash;
+	const uint64 OldHash = Node.Hash;
 
 	Node.UpdateHash();
 
 	if (OldHash != Node.Hash)
 	{
-		bNeedReorder = true;
-
+		if (GIsAllowObjectNodeSharing)
+		{
+			bNeedReorder = true;
+		}		
+		
 		ObjectUpdateNodes.Remove(OldHash);
 
 		//@todo-ec make this case work but it can only be handled upstream
@@ -899,9 +1539,61 @@ void FExecutionManager::ConditionalValidate()
 	if (GValidateExecutionGraphsOnRegistration)
 	{
 		ValidateGraph();
+		ValidateGraphStructures();
 	}
 }
 
+// Structural coherency of every subgraph's parallel containers. Catches membership/order/bit
+// desyncs at the operation that produced them rather than at the later Execute that trips on
+// them. Staging graphs have no order/bits yet, and dirty graphs legitimately diverge until the
+// rebuild, so only their membership is checked.
+void FExecutionManager::ValidateGraphStructures()
+{
+	for (const TUniquePtr<FExecutionSubGraph>& OwnedGraph : SubGraphs)
+	{
+		const FExecutionSubGraph& Graph = *OwnedGraph;
+
+		checkf(Graph.NumberOfNodes == static_cast<uint32>(Graph.Nodes.Num()),
+			TEXT("SubGraph %p: NumberOfNodes %u != Nodes.Num() %d"), &Graph, Graph.NumberOfNodes, Graph.Nodes.Num());
+
+		for (int32 i = 0; i < Graph.Nodes.Num(); ++i)
+		{
+			checkf(Graph.Nodes[i]->SubGraph == &Graph,
+				TEXT("SubGraph %p: Nodes[%d] (%s) belongs to %p"), &Graph, i, *Graph.Nodes[i]->GetName(), Graph.Nodes[i]->SubGraph);
+			// Dirty graphs keep pre-compaction SubGraphIndex values (paired with the old-sized
+			// SignaledNode, which the rebuild's signal backup reads) until AssignSubGraphs
+			// re-floods them; see the dirty branch in FlushPendingRemovalsIncremental.
+			checkf(Graph.bNeedReorder || Graph.Nodes[i]->SubGraphIndex == static_cast<uint32>(i),
+				TEXT("SubGraph %p: Nodes[%d] (%s) has SubGraphIndex %u"), &Graph, i, *Graph.Nodes[i]->GetName(), Graph.Nodes[i]->SubGraphIndex);
+		}
+
+		if (Graph.bStaging || Graph.bNeedReorder)
+		{
+			continue;
+		}
+
+		checkf(Graph.UpdateNodeList.Num() == Graph.Nodes.Num(),
+			TEXT("SubGraph %p: UpdateNodeList.Num() %d != Nodes.Num() %d"), &Graph, Graph.UpdateNodeList.Num(), Graph.Nodes.Num());
+		checkf(Graph.SignaledNode.Num() == 0 || Graph.SignaledNode.Num() == Graph.Nodes.Num(),
+			TEXT("SubGraph %p: SignaledNode.Num() %d vs Nodes.Num() %d"), &Graph, Graph.SignaledNode.Num(), Graph.Nodes.Num());
+
+		for (int32 i = 0; i < Graph.UpdateNodeList.Num(); ++i)
+		{
+			checkf(Graph.UpdateNodeList[i]->SubGraph == &Graph,
+				TEXT("SubGraph %p: UpdateNodeList[%d] (%s) belongs to %p"), &Graph, i, *Graph.UpdateNodeList[i]->GetName(), Graph.UpdateNodeList[i]->SubGraph);
+			checkf(Graph.UpdateNodeList[i]->TopologicalIndex == i,
+				TEXT("SubGraph %p: UpdateNodeList[%d] (%s) has TopologicalIndex %d"), &Graph, i, *Graph.UpdateNodeList[i]->GetName(), Graph.UpdateNodeList[i]->TopologicalIndex);
+		}
+	}
+}
+
+// Always use this instead of setting Graph.bNeedReorder directly to keep the two flags in sync.
+void FExecutionManager::MarkSubGraphDirty(FExecutionSubGraph& Graph) 
+{ 
+	Graph.bNeedReorder = true; 
+	bNeedReorder = true; 
+}
+	
 void FExecutionManager::ValidateGraph()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FExecutionManager::ValidateGraph);
@@ -942,35 +1634,396 @@ void FExecutionManager::ValidateGraph()
 	});
 }
 
+void FExecutionManager::ReleaseNodeResources(FUpdateNodeBase* Node)
+{
+	IndexPool.ReleaseIndex(Node->Index);
+	--NumLiveNodes;
+
+	switch(Node->Type)
+	{
+		case FUpdateNodeBase::Sync:
+			SyncNodes.Release(*(FUpdateSyncNode*)Node);
+			break;
+		case FUpdateNodeBase::Function:
+			UpdateNodes.Release(*(FUpdateNode*)Node);
+			break;
+		case FUpdateNodeBase::Object:
+		{
+			// Hash == 0: unregistered while its registration op was still pending; the node
+			// never ran UpdateHash() or entered the map.
+			FUObjectUpdateNode* ObjectNode = (FUObjectUpdateNode*)Node;
+			if (ObjectNode->Hash != 0)
+			{
+				ObjectUpdateNodes.Remove(ObjectNode->Hash);
+			}
+			UObjectUpdateNodes.Release(*ObjectNode);
+			break;
+		}
+		case FUpdateNodeBase::Continuation:
+			ContinuationNodes.Release(*(FContinuationNode*)Node);
+			break;
+		default:
+			check(false);
+	}
+}
+
+void FExecutionManager::FlushPendingRemovals()
+{	
+	if (PendingRemovals.IsEmpty())
+	{
+		return;
+	}
+
+	TRACE_CPUPROFILER_EVENT_SCOPE(FExecutionManager::FlushPendingRemovals);
+
+	if (bIncrementalRemove)
+	{
+		FlushPendingRemovalsIncremental();
+		ConditionalValidate();
+		return;
+	}
+
+	// Non-incremental path: subgraph bookkeeping was already done in Unregister; only release pool resources.
+	for (FUpdateNodeBase* Node : PendingRemovals)
+	{
+		Node->bPendingRemove = false;
+		Node->DeferredSignalIndex = INDEX_NONE;	// recycle hygiene; Unregister already removed any entry
+		ReleaseNodeResources(Node);
+	}
+
+	PendingRemovals.Reset();
+	ConditionalValidate();
+}
+
+void FExecutionManager::FlushPendingRemovalsIncremental()
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FExecutionManager::FlushPendingRemovalsIncremental);
+
+	// Group pending removals by subgraph so each subgraph is compacted in one pass.
+	TMap<FExecutionSubGraph*, TArray<FUpdateNodeBase*>> BySubGraph;
+	for (FUpdateNodeBase* Node : PendingRemovals)
+	{
+		if (Node->SubGraph)
+		{
+			BySubGraph.FindOrAdd(Node->SubGraph).Add(Node);
+		}
+	}
+
+	for (auto& [Graph, RemovedNodes] : BySubGraph)
+	{
+		const int32 OldSize = Graph->Nodes.Num();
+
+		// Bitset indexed by old SubGraphIndex; avoids TSet hash overhead on the compaction and BFS paths.
+		// Track index bounds so compaction passes only scan the range where removals can occur.
+		TBitArray<> RemovedBits;
+		RemovedBits.Init(false, OldSize);
+		int32 MinRemovedSubIdx = OldSize;
+		int32 MaxRemovedSubIdx = 0;
+		int32 MinRemovedTopIdx = Graph->UpdateNodeList.Num();
+		int32 MaxRemovedTopIdx = 0;
+		for (FUpdateNodeBase* Node : RemovedNodes)
+		{
+			RemovedBits[Node->SubGraphIndex] = true;
+			MinRemovedSubIdx = FMath::Min(MinRemovedSubIdx, static_cast<int32>(Node->SubGraphIndex));
+			MaxRemovedSubIdx = FMath::Max(MaxRemovedSubIdx, static_cast<int32>(Node->SubGraphIndex));
+			MinRemovedTopIdx = FMath::Min(MinRemovedTopIdx, Node->TopologicalIndex);
+			MaxRemovedTopIdx = FMath::Max(MaxRemovedTopIdx, Node->TopologicalIndex);
+		}
+
+		// Collect survivor nodes directly adjacent to any removed node. Only these can become
+		// isolated after removal; non-adjacent survivors always retain a non-removed path.
+		// Uses RemovedBits (old SubGraphIndex) and a second bitset to deduplicate in one pass.
+		// Only needed for the BFS split check below; when disconnected subgraphs are allowed
+		// (see CVarAllowDisconnectedSubGraphs) both scans are skipped entirely.
+		TArray<FUpdateNodeBase*, TInlineAllocator<16>> SurvivorNeighbors;
+		if (!GAllowDisconnectedSubGraphs)
+		{
+			TBitArray<> SeenNeighbor;
+			SeenNeighbor.Init(false, OldSize);
+			for (FUpdateNodeBase* Node : RemovedNodes)
+			{
+				for (FUpdateNodeBase* Neighbor : Node->Dependencies.RunBefore)
+				{
+					if (Neighbor->SubGraph == Graph && !RemovedBits[Neighbor->SubGraphIndex] && !SeenNeighbor[Neighbor->SubGraphIndex])
+					{
+						SeenNeighbor[Neighbor->SubGraphIndex] = true;
+						SurvivorNeighbors.Add(Neighbor);
+					}
+				}
+				for (FUpdateNodeBase* Neighbor : Node->Dependencies.RunAfter)
+				{
+					if (Neighbor->SubGraph == Graph && !RemovedBits[Neighbor->SubGraphIndex] && !SeenNeighbor[Neighbor->SubGraphIndex])
+					{
+						SeenNeighbor[Neighbor->SubGraphIndex] = true;
+						SurvivorNeighbors.Add(Neighbor);
+					}
+				}
+			}
+		}
+
+		if (Graph->bStaging || Graph->bNeedReorder)
+		{
+			// Staging or already-dirty subgraph: remove nodes from the list and let the
+			// non-incremental rebuild handle the rest.
+			Graph->Nodes.RemoveAll([&RemovedBits](FUpdateNodeBase* Node) { return RemovedBits[Node->SubGraphIndex]; });
+			Graph->NumberOfNodes = Graph->Nodes.Num();
+
+			if (Graph->Nodes.IsEmpty())
+			{
+				SignaledGraphs.Remove(Graph);
+				NonSignalableGraphs.Remove(Graph);
+				SubGraphs.RemoveAll([Graph](const TUniquePtr<FExecutionSubGraph>& G) { return G.Get() == Graph; });
+			}
+			else if (Graph->bStaging)
+			{
+				for (int32 i = 0; i < Graph->Nodes.Num(); ++i)
+				{
+					Graph->Nodes[i]->SubGraphIndex = i;
+				}
+			}
+			else
+			{
+				MarkSubGraphDirty(*Graph);
+			}
+			continue;
+		}
+
+		// Clean subgraph: batch compaction without a full Tarjan rebuild.
+
+		// Compact SignaledNode before mutating the lists. Iterating old indices 0..OldSize-1 in order
+		// and skipping removed produces new indices matching the post-compaction order of Graph->Nodes,
+		// so no pointer bookkeeping is required.
+		if (!Graph->bIsSignaled)
+		{
+			// No pending signal state (set bits imply bIsSignaled): the compacted array is all
+			// zero: one Init instead of a per-bit rebuild. The common case.
+			Graph->SignaledNode.Init(false, OldSize - RemovedNodes.Num());
+		}
+		else
+		{
+			const bool bHadSignaledState = Graph->SignaledNode.Num() > 0;
+			TBitArray<> NewSignaled;
+			NewSignaled.Reserve(OldSize - RemovedNodes.Num());
+			for (int32 i = 0; i < OldSize; ++i)
+			{
+				if (!RemovedBits[i])
+				{
+					NewSignaled.Add(bHadSignaledState && Graph->SignaledNode[i]);
+				}
+			}
+			Graph->SignaledNode = MoveTemp(NewSignaled);
+		}
+
+		// Compact UpdateNodeList: only [MinRemovedTopIdx, MaxRemovedTopIdx] needs checking;
+		// the prefix is already in place and the tail is bulk-moved.
+		{
+			FUpdateNodeBase** ListData = Graph->UpdateNodeList.GetData();
+			const int32 ListSize = Graph->UpdateNodeList.Num();
+			int32 WritePos = MinRemovedTopIdx;
+			for (int32 i = MinRemovedTopIdx; i <= MaxRemovedTopIdx; ++i)
+			{
+				if (!RemovedBits[ListData[i]->SubGraphIndex])
+				{
+					ListData[WritePos++] = ListData[i];
+				}
+			}
+			const int32 TailCount = ListSize - (MaxRemovedTopIdx + 1);
+			if (TailCount > 0)
+			{
+				FMemory::Memmove(ListData + WritePos, ListData + MaxRemovedTopIdx + 1, TailCount * sizeof(FUpdateNodeBase*));
+				WritePos += TailCount;
+			}
+			Graph->UpdateNodeList.SetNum(WritePos, EAllowShrinking::No);
+		}
+
+		// Compact Nodes: Nodes[i]->SubGraphIndex == i by invariant so RemovedBits[i] is a direct
+		// check with no pointer dereference. Only [MinRemovedSubIdx, MaxRemovedSubIdx] needs checking.
+		{
+			FUpdateNodeBase** NodesData = Graph->Nodes.GetData();
+			int32 WritePos = MinRemovedSubIdx;
+			for (int32 i = MinRemovedSubIdx; i <= MaxRemovedSubIdx; ++i)
+			{
+				if (!RemovedBits[i])
+				{
+					NodesData[WritePos++] = NodesData[i];
+				}
+			}
+			const int32 TailCount = OldSize - (MaxRemovedSubIdx + 1);
+			if (TailCount > 0)
+			{
+				FMemory::Memmove(NodesData + WritePos, NodesData + MaxRemovedSubIdx + 1, TailCount * sizeof(FUpdateNodeBase*));
+				WritePos += TailCount;
+			}
+			Graph->Nodes.SetNum(WritePos, EAllowShrinking::No);
+			Graph->NumberOfNodes = WritePos;
+		}
+
+		if (Graph->Nodes.IsEmpty())
+		{
+			SignaledGraphs.Remove(Graph);
+			NonSignalableGraphs.Remove(Graph);
+			SubGraphs.RemoveAll([Graph](const TUniquePtr<FExecutionSubGraph>& G) { return G.Get() == Graph; });
+			continue;
+		}
+
+		// Rebuild SubGraphIndex for survivors. Positions below the first removal are untouched
+		// by the compaction, so only the shifted suffix needs rewriting.
+		for (int32 i = MinRemovedSubIdx; i < Graph->Nodes.Num(); i++)
+		{
+			Graph->Nodes[i]->SubGraphIndex = i;
+		}
+
+		// Rebuild TopologicalIndex for survivors (same bound, list-index space).
+		for (int32 i = MinRemovedTopIdx; i < Graph->UpdateNodeList.Num(); i++)
+		{
+			Graph->UpdateNodeList[i]->TopologicalIndex = i;
+		}
+
+		// BFS connectivity check: verifies all survivor-neighbors are mutually reachable in the
+		// post-compaction graph. Exits as soon as all are found, skipping the rest of the subgraph.
+		// Skipped when disconnected subgraphs are allowed (SurvivorNeighbors stays empty above):
+		// a disconnected subgraph is still self-contained, orders and executes correctly, and
+		// gets re-partitioned by connectivity at the next flood-fill rebuild anyway.
+		if (SurvivorNeighbors.Num() >= 2)
+		{
+			const int32 NumSurvivors = Graph->Nodes.Num();
+
+			// Mark which positions are survivor-neighbors using post-compaction SubGraphIndex.
+			TBitArray<> IsNeighbor;
+			IsNeighbor.Init(false, NumSurvivors);
+			for (FUpdateNodeBase* N : SurvivorNeighbors)
+			{
+				IsNeighbor[N->SubGraphIndex] = true;
+			}
+
+			TBitArray<> Visited;
+			Visited.Init(false, NumSurvivors);
+			Visited[SurvivorNeighbors[0]->SubGraphIndex] = true;
+
+			TArray<FUpdateNodeBase*> Queue;
+			Queue.Add(SurvivorNeighbors[0]);
+			int32 NeighborsFound = 1;
+
+			for (int32 QueueIdx = 0; QueueIdx < Queue.Num() && NeighborsFound < SurvivorNeighbors.Num(); ++QueueIdx)
+			{
+				FUpdateNodeBase* Current = Queue[QueueIdx];
+				auto VisitNeighbor = [&](FUpdateNodeBase* Neighbor)
+				{
+					if (Neighbor->SubGraph == Graph
+						&& (uint32)Neighbor->SubGraphIndex < (uint32)NumSurvivors
+						&& Graph->Nodes[Neighbor->SubGraphIndex] == Neighbor
+						&& !Visited[Neighbor->SubGraphIndex])
+					{
+						Visited[Neighbor->SubGraphIndex] = true;
+						if (IsNeighbor[Neighbor->SubGraphIndex])
+						{
+							++NeighborsFound;
+						}
+						Queue.Add(Neighbor);
+					}
+				};
+				for (FUpdateNodeBase* Neighbor : Current->Dependencies.RunBefore)
+				{
+					VisitNeighbor(Neighbor);
+				}
+				for (FUpdateNodeBase* Neighbor : Current->Dependencies.RunAfter)
+				{
+					VisitNeighbor(Neighbor);
+				}
+			}
+
+			if (NeighborsFound < SurvivorNeighbors.Num())
+			{
+				// Removal split this subgraph; fall back to non-incremental rebuild for now.
+				// @todo-ec: partition UpdateNodeList by component preserving order instead.
+				MarkSubGraphDirty(*Graph);
+				continue;
+			}
+		}
+
+		// Signalability (node values, head counter, graph classification) was maintained in
+		// lockstep at Unregister time (see the maintenance block in Unregister()). The
+		// compaction above only moves entries, so there is nothing to recompute here.
+	}
+
+	// Validate before the pool release below wipes the removed nodes' fields, so an assert here
+	// still shows their pre-release TopologicalIndex/SubGraphIndex in the debugger.
+	ConditionalValidate();
+
+	// Release all removed nodes from pools after subgraph structures are fully updated.
+	for (FUpdateNodeBase* Node : PendingRemovals)
+	{
+		Node->SubGraph = nullptr;
+		Node->bPendingRemove = false;
+		Node->DeferredSignalIndex = INDEX_NONE;	// recycle hygiene; Unregister already removed any entry
+		ReleaseNodeResources(Node);
+	}
+
+	PendingRemovals.Reset();
+	ConditionalValidate();
+}
+
 void FExecutionManager::AssignSubGraphs()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FExecutionManager::AssignSubGraphs);
 
-	//@todo-ec : Assign graph while nodes are added if the dependencies allow it to reduce the number of rebuilds we need to do
+	//@todo-ec: A flood-fill generation index on each node could replace the SubGraph pointer clears
+	// below, avoiding per-node writes for dirty nodes. Worth doing once the incremental path matures.
 
-	// to backup all signaled nodes
-	TArray<FUpdateNodeBase*>	SignaledNodes;
+	// Partition existing subgraphs into clean (preserve as-is) and dirty (rebuild).
+	// Clean subgraphs are guaranteed self-contained: TryIncrementalInsert marks all touched
+	// subgraphs dirty whenever deps span across them. ClearRootNodeConnection dirtifies all
+	// staging subgraphs whenever it dirtifies a non-staging subgraph, so no staging subgraph
+	// can have edges into the dirty set when AssignSubGraphs runs.
+	TArray<FUpdateNodeBase*> SignaledNodes;
+	TArray<TUniquePtr<FExecutionSubGraph>> CleanSubGraphs;
 
-	// Clear all ptrs in node
-	ForAllNodes([&SignaledNodes](FUpdateNodeBase& Node)
+	for (TUniquePtr<FExecutionSubGraph>& OwnedGraph : SubGraphs)
 	{
-		if (Node.SubGraph != nullptr)
+		FExecutionSubGraph* Graph = OwnedGraph.Get();
+		if (!Graph->bNeedReorder)
 		{
-			if (Node.SubGraph->SignaledNode[Node.SubGraphIndex])
-				SignaledNodes.Add(&Node);
+			CleanSubGraphs.Add(MoveTemp(OwnedGraph));
 		}
-		Node.SubGraph = nullptr;
-	});
+		else
+		{
+			// Back up signal state then clear SubGraph pointers so the flood-fill below can claim these nodes.
+			// Staging subgraphs (and subgraphs freshly materialised from staging) never had
+			// SignaledNode initialised; guard on the actual array size.
+			const bool bHasSignals = Graph->SignaledNode.Num() > 0;
+			for (FUpdateNodeBase* Node : Graph->Nodes)
+			{
+				if (bHasSignals && Graph->SignaledNode[Node->SubGraphIndex])
+					SignaledNodes.Add(Node);
+				Node->SubGraph = nullptr;
+			}
+			// OwnedGraph (and the FExecutionSubGraph it owns) is destroyed here.
+		}
+	}
 
-	//@todo-ec : Graph recyling here plz
-	// SubGraphs owns the heap allocations via TUniquePtr, so Reset() destroys them.
-	// SignaledGraphs and NonSignalableGraphs are non-owning aliases; clearing them
-	// before SubGraphs avoids leaving dangling raw pointers.
+	// SubGraphs owns the heap allocations via TUniquePtr, so Reset() destroys dirty subgraphs.
+	// SignaledGraphs and NonSignalableGraphs are non-owning aliases; clear them first.
 	SignaledGraphs.Reset();
 	NonSignalableGraphs.Reset();
 	SubGraphs.Reset();
 
-	// Flood fill the graph
+	// Re-register clean subgraphs and rebuild their slots in the signaled/non-signalable lists.
+	for (TUniquePtr<FExecutionSubGraph>& OwnedGraph : CleanSubGraphs)
+	{
+		FExecutionSubGraph* Graph = OwnedGraph.Get();
+		SubGraphs.Add(MoveTemp(OwnedGraph));
+		if (Graph->bIsSignalable)
+		{
+			if (Graph->bIsSignaled)
+				SignaledGraphs.Add(Graph);
+		}
+		else
+		{
+			NonSignalableGraphs.Add(Graph);
+		}
+	}
+
+	// Flood fill from every node not yet assigned to a surviving clean subgraph.
 	ForAllNodes([this](FUpdateNodeBase& Node)
 	{
 		uint32 SubGraphIndex = 0;
@@ -1017,7 +2070,7 @@ void FExecutionManager::AssignSubGraphs()
 			FillFrom(FillFrom, Node);
 
 			Graph->SignaledNode.Init(false, SubGraphIndex);
-			Graph->bNeedReorder = true;
+			MarkSubGraphDirty(*Graph);
 			Graph->NumberOfNodes = SubGraphIndex;
 		}
 	});
@@ -1030,14 +2083,656 @@ void FExecutionManager::AssignSubGraphs()
 
 }
 
+void FExecutionManager::AssignTopologicalIndices(FExecutionSubGraph& Graph)
+{
+	for (int32 i = 0; i < Graph.UpdateNodeList.Num(); i++)
+	{
+		Graph.UpdateNodeList[i]->TopologicalIndex = i;
+	}
+}
+
+void FExecutionManager::TryIncrementalInsert(FUpdateNodeBase& Node)
+{
+	// Strategy dispatch for inserting a newly resolved node without a full Tarjan rebuild.
+	//
+	// A. No user deps: create a staging singleton. Root's subgraph is left untouched; staging
+	//     subgraphs are materialised at Execute() time if never merged via D.
+	// B. All deps in one non-staging subgraph: compute window [lo, hi) from topological indices
+	//     and splice in; O(n) index shift.
+	// C. All deps in one staging subgraph: append to Nodes, leave UpdateNodeList unmaterialised.
+	// D. Deps span multiple subgraphs: Kahn-sort the touched graphs by the new node's cross-graph
+	//     constraints, concatenate their lists in that order, insert at the resulting window.
+	//     Materialises any staging graphs in the touched set. Falls back to E only if the
+	//     cross-graph constraint DAG is cyclic or the merged window is contradictory.
+	// E. Cycle detected or contradiction: set bNeedReorder on touched subgraphs only.
+	//     AssignSubGraphs skips untouched graphs, so the rest of the execution graph is unchanged.
+
+	if (!bIncrementalInsert)
+	{
+		// Dirty all existing subgraphs so that next execution does a full rebuild
+		// Just setting the global bNeedReorder is not enough: AssignSubGraphs skips subgraphs
+		// whose bNeedReorder is false, which would leave new nodes unmerged into existing ones.
+		// @todo-ec: we could instead track which subgraphs a node's deps touch at registration time
+		// and only dirty those, limiting the rebuild to affected subgraphs even in non-incremental mode.
+		for (const TUniquePtr<FExecutionSubGraph>& OwnedGraph : SubGraphs)
+		{
+			MarkSubGraphDirty(*OwnedGraph);
+		}
+		bNeedReorder = true;
+		return;
+	}
+
+	// Bulk drain in progress: every subgraph was dirtied when the drain began, so per-op
+	// incremental placement is wasted work; the single rebuild after the drain places this
+	// node (it stays unassigned for the flood-fill, like the legacy full path).
+	if (bBulkDrainActive)
+	{
+		return;
+	}
+
+	// Root itself is the bootstrap node; no incremental path exists until it's assigned to a subgraph.
+	if (!Root.IsConnected())
+	{
+		bNeedReorder = true;
+		return;
+	}
+
+	const FResolvedUpdateDependencies& Deps = Node.Dependencies;
+
+	// Collect distinct subgraphs spanned by this node's deps (inline-allocated for the common case).
+	TArray<FExecutionSubGraph*, TInlineAllocator<8>> TouchedSubGraphs;
+	bool bHasUnassignedDep = false;
+	for (FUpdateNodeBase* Dep : Deps.RunAfter)
+	{
+		// Registration-time wiring adds edges to nodes registered later in the same frame (e.g. a signal's
+		// RunAfter gains the worker node registered right after it), so this node's dep list can
+		// reference nodes whose own insert op is still queued behind this one. Those deps will
+		// place themselves; treating them as unassigned would dirty the touched graphs and
+		// cascade the whole drain into a full rebuild. A pending-remove dep is about to have this
+		// edge stripped by its queued Unregister. Neither should anchor or dirty anything here.
+		if (Dep->bPendingFinishRegister || Dep->bPendingRemove)
+		{
+			continue;
+		}
+		if (Dep->SubGraph)
+		{
+			if (Dep->SubGraph->TransientIndex == INDEX_NONE)
+			{
+				Dep->SubGraph->TransientIndex = TouchedSubGraphs.Add(Dep->SubGraph);
+			}
+		}
+		else
+		{
+			bHasUnassignedDep = true;
+		}
+	}
+	for (FUpdateNodeBase* Dep : Deps.RunBefore)
+	{
+		// Pending-insert and pending-remove deps are ignored; see the RunAfter loop above.
+		if (Dep->bPendingFinishRegister || Dep->bPendingRemove)
+		{
+			continue;
+		}
+		if (Dep->SubGraph)
+		{
+			if (Dep->SubGraph->TransientIndex == INDEX_NONE)
+			{
+				Dep->SubGraph->TransientIndex = TouchedSubGraphs.Add(Dep->SubGraph);
+			}
+		}
+		else
+		{
+			bHasUnassignedDep = true;
+		}
+	}
+
+	// TransientIndex stamps are valid only within this call; restore them on every exit path.
+	// Strategy D disarms this guard before destroying absorbed graphs (it resets TouchedSubGraphs).
+	ON_SCOPE_EXIT
+	{
+		for (FExecutionSubGraph* Touched : TouchedSubGraphs)
+		{
+			Touched->TransientIndex = INDEX_NONE;
+		}
+	};
+
+	// A dep with SubGraph == nullptr means a prior registration was deferred because it touched a
+	// dirty graph. We can't know which subgraph it will ultimately land in, so placing this node
+	// into any currently-clean subgraph risks a cross-graph conflict when AssignSubGraphs
+	// flood-fills the dirty chain through the unassigned node. Dirty everything visible and defer.
+	if (bHasUnassignedDep && !TouchedSubGraphs.IsEmpty())
+	{
+		for (FExecutionSubGraph* G : TouchedSubGraphs)
+		{
+			MarkSubGraphDirty(*G);
+		}
+		return;
+	}
+
+	// Strategy A: no user deps, stage as singleton
+	// The Root auto-edge is preserved in the dep graph so signalability detection (which
+	// checks RunAfter.Num() == 0 to find head nodes) stays correct after materialisation.
+	// We simply don't assign the node to Root's subgraph yet; it lives in a staging singleton
+	// instead. At Execute() time, unmerged staging subgraphs mark Root's subgraph dirty so
+	// AssignSubGraphs re-floods and pulls them in with the correct topology.
+	if (TouchedSubGraphs.IsEmpty() ||
+		(TouchedSubGraphs.Num() == 1 && Root.IsConnected() && TouchedSubGraphs[0] == Root.UpdateNode->SubGraph && Deps.RunBefore.IsEmpty()))
+	{
+		TUniquePtr<FExecutionSubGraph> NewGraph = MakeUnique<FExecutionSubGraph>();
+		FExecutionSubGraph* Graph = NewGraph.Get();
+		SubGraphs.Add(MoveTemp(NewGraph));
+		Graph->bStaging = true;
+		Graph->Nodes.Add(&Node);
+		Node.SubGraph = Graph;
+		Node.SubGraphIndex = 0;
+		Node.TopologicalIndex = INDEX_NONE;
+		Graph->NumberOfNodes = 1;
+		return;
+	}
+
+	// Strategy E guard: any touched subgraph already dirty
+	// Don't try to insert incrementally into a subgraph that is queued for full rebuild;
+	// let ReOrderNodesAndBreakCycles handle everything together.
+	// ALL touched subgraphs must be marked dirty, not just the one that triggered the guard.
+	// If only the triggering subgraph is dirtied, this node is left with SubGraph == nullptr
+	// while its deps in other touched subgraphs keep their SubGraph pointers, causing a
+	// flood-fill conflict in AssignSubGraphs.
+	//
+	// Exception: when multiple graphs are touched (Strategy D path), a dirty staging graph is
+	// not grounds for the guard: D1 always materialises staging graphs in-place, so their
+	// bNeedReorder is resolved as part of the merge. Exempting them avoids unnecessarily
+	// dirtying the clean, fully-built graphs they share deps with.
+	// When only one graph is touched (Strategy B/C path), Strategy D never runs, so a dirty
+	// staging graph must still trigger the guard and let AssignSubGraphs handle the rebuild.
+	const bool bMultipleGraphs = TouchedSubGraphs.Num() > 1;
+	for (FExecutionSubGraph* Graph : TouchedSubGraphs)
+	{
+		const bool bStagingExempt = Graph->bStaging && bMultipleGraphs;
+		if (Graph->bNeedReorder && !bStagingExempt)
+		{
+			for (FExecutionSubGraph* G : TouchedSubGraphs)
+			{
+				if (!G->bNeedReorder)
+				{
+					TRACE_CPUPROFILER_EVENT_SCOPE(FExecutionManager::TryIncrementalInsert::FullReorderGraphAlreadyMarked);
+					MarkSubGraphDirty(*G);
+				}
+			}
+			return;
+		}
+	}
+
+	// Strategy B / C: all deps in a single subgraph
+	if (TouchedSubGraphs.Num() == 1)
+	{
+		FExecutionSubGraph* Graph = TouchedSubGraphs[0];
+
+		if (Graph->bStaging)
+		{
+			// Strategy C (staging accumulation): the subgraph has not been materialised yet.
+			// Just append; UpdateNodeList will be built when a non-staging dep forces a merge.
+			Graph->Nodes.Add(&Node);
+			Node.SubGraph = Graph;
+			Node.SubGraphIndex = Graph->Nodes.Num() - 1;
+			Node.TopologicalIndex = INDEX_NONE;
+			Graph->NumberOfNodes++;
+			return;
+		}
+
+		// Strategy B: window insertion into a non-staging subgraph.
+		// WindowLo: latest topological position among RunAfter deps (node must come *after* this).
+		// WindowHi: earliest topological position among RunBefore deps (node must come *before* this).
+		// Valid insertion range is (WindowLo, WindowHi), i.e. position WindowLo+1 up to WindowHi-1 inclusive.
+		int32 WindowLo = -1;
+		int32 WindowHi = Graph->UpdateNodeList.Num();
+
+		for (FUpdateNodeBase* Dep : Deps.RunAfter)
+		{
+			if (Dep->SubGraph == Graph && Dep->TopologicalIndex != INDEX_NONE)
+			{
+				WindowLo = FMath::Max(WindowLo, Dep->TopologicalIndex);
+			}
+		}
+		for (FUpdateNodeBase* Dep : Deps.RunBefore)
+		{
+			if (Dep->SubGraph == Graph && Dep->TopologicalIndex != INDEX_NONE)
+			{
+				WindowHi = FMath::Min(WindowHi, Dep->TopologicalIndex);
+			}
+		}
+
+		if (WindowLo >= WindowHi)
+		{
+			// Inserting here would violate the ordering constraint: cycle or contradiction.
+			// Strategy E fallback: full rebuild of this subgraph.
+			TRACE_CPUPROFILER_EVENT_SCOPE(FExecutionManager::TryIncrementalInsert::LikelyCycle);
+			MarkSubGraphDirty(*Graph);
+			return;
+		}
+
+		// Insert at WindowHi (the late end of the window) rather than WindowLo+1 (the early end).
+		// This preserves the relative order of existing nodes already in the valid range,
+		// since inserting early would displace them unnecessarily.
+		const int32 InsertPos = WindowHi;
+		Graph->UpdateNodeList.Insert(&Node, InsertPos);
+		Node.TopologicalIndex = InsertPos;
+
+		for (int32 i = InsertPos + 1; i < Graph->UpdateNodeList.Num(); i++)
+		{
+			Graph->UpdateNodeList[i]->TopologicalIndex = i;
+		}
+
+		Graph->Nodes.Add(&Node);
+		Node.SubGraph = Graph;
+		Node.SubGraphIndex = Graph->Nodes.Num() - 1;
+		Graph->NumberOfNodes++;
+		Graph->SignaledNode.Add(false);
+
+		// Targeted propagation: only the new node and the affected sub-DAG behind its RunBefore
+		// edges can change value (displaced nodes changed index, not edges).
+		PropagateSignalabilityFromInsert(*Graph, Node);
+
+		// Incremental head accounting (see NumNonSignalableHeads). A window insert changes the
+		// head set in exactly two bounded ways: the new node becomes a head iff it has no
+		// in-graph ordered RunAfter (WindowLo == -1), and each in-graph RunBefore target that
+		// WAS a head stops being one (it just gained us as a predecessor; registration wiring
+		// already put us in its RunAfter, hence the != &Node exclusion). Signalable heads never
+		// affect the counter, so only non-signalable targets are tested; the dedup list guards
+		// against a dep listed in both RunBefore and Signalables.
+		if (WindowLo == -1 && !Node.bSignalable)
+		{
+			++Graph->NumNonSignalableHeads;
+		}
+		TArray<FUpdateNodeBase*, TInlineAllocator<4>> DemotedHeads;
+		for (FUpdateNodeBase* Dep : Deps.RunBefore)
+		{
+			if (Dep->SubGraph != Graph || Dep->TopologicalIndex == INDEX_NONE ||
+				Dep->bSignalable || DemotedHeads.Contains(Dep))
+			{
+				continue;
+			}
+			bool bHadOtherInGraphPred = false;
+			for (FUpdateNodeBase* DepPred : Dep->Dependencies.RunAfter)
+			{
+				if (DepPred != &Node && DepPred->SubGraph == Graph)
+				{
+					bHadOtherInGraphPred = true;
+					break;
+				}
+			}
+			if (!bHadOtherInGraphPred)
+			{
+				DemotedHeads.Add(Dep);
+				--Graph->NumNonSignalableHeads;
+			}
+		}
+		ApplyGraphSignalability(*Graph);
+		return;
+	}
+
+	// Strategy D: merge multiple subgraphs
+	//
+	// The new node bridges N currently-independent subgraphs. Because no prior cross-graph
+	// ordering constraints existed between them, any interleaving of their UpdateNodeLists is
+	// topologically valid; we only need to respect the constraints the new node introduces.
+	//
+	// Steps:
+	//   D1. Materialize any staging subgraphs (no UpdateNodeList yet).
+	//   D2. Sort the N graphs: G_i must precede G_j if the new node has RunAfter in G_i AND
+	//       RunBefore in G_j. Kahn's algorithm on this NxN DAG; if cyclic, fall back to E.
+	//   D3. Compute merged [lo, hi) for the new node using per-graph base offsets (no mutation yet).
+	//       If lo >= hi, fall back to E.
+	//   D4. Commit: build merged UpdateNodeList + Nodes, re-index, absorb secondary graphs, update
+	//       alias lists, re-run signalability propagation.
+	//
+	// Strategy E fallback (only for the touched subgraphs, never the whole graph):
+	//   Marks just the touched graphs bNeedReorder. AssignSubGraphs skips untouched graphs, so
+	//   the rest of the execution graph is unchanged.
+
+	TRACE_CPUPROFILER_EVENT_SCOPE(FExecutionManager::TryIncrementalInsert::MergeGraphs);
+
+	const int32 NumGraphs = TouchedSubGraphs.Num();
+
+	// D1: Materialize staging subgraphs
+	// Staging graphs have no UpdateNodeList yet. Materialize in topological order using only
+	// edges internal to the staging graph (both endpoints share the same SubGraph pointer).
+	// Cross-graph edges are irrelevant here; handled by D2/D3/D4.
+	// Cycle fallback: if Kahn stalls, append remaining nodes in registration order and let
+	// the Tarjan pass in ReOrderNodesAndBreakCycles detect and report the cycle later.
+	//
+	// PropagateSignalability is run on each freshly materialized graph so that bIsSignalable
+	// is valid for all nodes before D4. This preserves the invariant that lets D4 use InsertPos
+	// as the start index: only the new node and its reachable successors need re-evaluation.
+	for (FExecutionSubGraph* Graph : TouchedSubGraphs)
+	{
+		if (Graph->bStaging)
+		{
+			MaterializeStagingSubGraph(*Graph, &Node);
+			PropagateSignalability(*Graph);
+			// Migrate signals queued while this graph was staging. Must follow
+			// PropagateSignalability so bIsSignalable is populated before Signal(Node).
+			// Entries are found through the nodes' back-indices: O(staging nodes) instead of
+			// scanning every deferred signal in flight once per materialisation.
+			for (FUpdateNodeBase* StagedNode : Graph->Nodes)
+			{
+				if (StagedNode->DeferredSignalIndex != INDEX_NONE)
+				{
+					RemoveDeferredSignalAt(StagedNode->DeferredSignalIndex);
+					StagedNode->DeferredSignalIndex = INDEX_NONE;
+					Signal(StagedNode);
+				}
+			}
+		}
+	}
+
+	// Post-D1 cycle check: materialization can detect a cycle and mark the graph dirty.
+	// The pre-D1 guard exempted staging graphs under the assumption that D1 always produces
+	// a clean result. Re-check here so a cyclic absorbed graph doesn't silently discard its
+	// dirty flag when Strategy D destroys it at the end of D4.
+	for (FExecutionSubGraph* Graph : TouchedSubGraphs)
+	{
+		if (Graph->bNeedReorder)
+		{
+			for (FExecutionSubGraph* G : TouchedSubGraphs)
+			{
+				MarkSubGraphDirty(*G);
+			}
+			return;
+		}
+	}
+
+	// D2: Topological sort of touched subgraphs
+	// Build a per-graph ordering DAG: edge G_i->G_j means G_i must precede G_j in the merged list.
+	// Graph positions come from the TransientIndex stamps set during the touched-graph scan.
+	TArray<TArray<int32>, TInlineAllocator<8>> GraphEdges;
+	GraphEdges.SetNum(NumGraphs);
+	TArray<int32, TInlineAllocator<8>> InDegree;
+	InDegree.SetNumZeroed(NumGraphs);
+
+	for (FUpdateNodeBase* BeforeDep : Deps.RunAfter)	// new node runs AFTER these
+	{
+		const int32 PredGraphIdx = BeforeDep->SubGraph ? BeforeDep->SubGraph->TransientIndex : INDEX_NONE;
+		if (PredGraphIdx == INDEX_NONE)
+		{
+			continue;
+		}
+		for (FUpdateNodeBase* AfterDep : Deps.RunBefore)	// new node runs BEFORE these
+		{
+			const int32 SuccGraphIdx = AfterDep->SubGraph ? AfterDep->SubGraph->TransientIndex : INDEX_NONE;
+			if (SuccGraphIdx == INDEX_NONE || SuccGraphIdx == PredGraphIdx)
+			{
+				continue;
+			}
+			if (!GraphEdges[PredGraphIdx].Contains(SuccGraphIdx))
+			{
+				GraphEdges[PredGraphIdx].Add(SuccGraphIdx);
+				InDegree[SuccGraphIdx]++;
+			}
+		}
+	}
+
+	TArray<int32, TInlineAllocator<8>> Queue;
+	for (int32 i = 0; i < NumGraphs; ++i)
+	{
+		if (InDegree[i] == 0)
+		{
+			Queue.Add(i);
+		}
+	}
+
+	TArray<int32, TInlineAllocator<8>> SortedGraphIndices;
+	SortedGraphIndices.Reserve(NumGraphs);
+	while (Queue.Num() > 0)
+	{
+		// Among the currently-unconstrained graphs, take the largest first. Any topological
+		// order is valid (constraints permitting); putting the largest graph first makes it the
+		// surviving prefix of the D4 commit below, which then appends the small graphs instead
+		// of rebuilding the big one. In the common chain shape the constraints force the big
+		// graph first anyway (RunAfter deps in it, RunBefore deps in the staging chain); this
+		// covers the unconstrained cases.
+		int32 BestSlot = 0;
+		for (int32 q = 1; q < Queue.Num(); ++q)
+		{
+			if (TouchedSubGraphs[Queue[q]]->UpdateNodeList.Num() > TouchedSubGraphs[Queue[BestSlot]]->UpdateNodeList.Num())
+			{
+				BestSlot = q;
+			}
+		}
+		const int32 CurrentGraphIdx = Queue[BestSlot];
+		Queue.RemoveAtSwap(BestSlot, EAllowShrinking::No);
+		SortedGraphIndices.Add(CurrentGraphIdx);
+		for (int32 NextGraphIdx : GraphEdges[CurrentGraphIdx])
+		{
+			if (--InDegree[NextGraphIdx] == 0)
+			{
+				Queue.Add(NextGraphIdx);
+			}
+		}
+	}
+
+	if (SortedGraphIndices.Num() != NumGraphs)
+	{
+		// Cross-graph ordering is cyclic; strategy E for just the touched subgraphs.
+		TRACE_CPUPROFILER_EVENT_SCOPE(FExecutionManager::TryIncrementalInsert::MergeGraphs_CyclicFallback);
+		for (FExecutionSubGraph* Graph : TouchedSubGraphs)
+		{
+			MarkSubGraphDirty(*Graph);
+		}
+		return;
+	}
+
+	// D3: Compute merged [WindowLo, WindowHi) without mutating anything yet
+	// Each graph's nodes occupy a contiguous block in the merged sequence starting at GraphBaseOffset[i].
+	TArray<int32, TInlineAllocator<8>> GraphBaseOffset;
+	GraphBaseOffset.SetNum(NumGraphs);
+	int32 TotalNodes = 0;
+	for (int32 GraphIdx : SortedGraphIndices)
+	{
+		GraphBaseOffset[GraphIdx] = TotalNodes;
+		TotalNodes += TouchedSubGraphs[GraphIdx]->UpdateNodeList.Num();
+	}
+
+	int32 WindowLo = -1;
+	int32 WindowHi = TotalNodes;
+	for (FUpdateNodeBase* Dep : Deps.RunAfter)
+	{
+		const int32 GraphIdx = Dep->SubGraph ? Dep->SubGraph->TransientIndex : INDEX_NONE;
+		if (GraphIdx != INDEX_NONE)
+		{
+			WindowLo = FMath::Max(WindowLo, GraphBaseOffset[GraphIdx] + Dep->TopologicalIndex);
+		}
+	}
+	for (FUpdateNodeBase* Dep : Deps.RunBefore)
+	{
+		const int32 GraphIdx = Dep->SubGraph ? Dep->SubGraph->TransientIndex : INDEX_NONE;
+		if (GraphIdx != INDEX_NONE)
+		{
+			WindowHi = FMath::Min(WindowHi, GraphBaseOffset[GraphIdx] + Dep->TopologicalIndex);
+		}
+	}
+
+	if (WindowLo >= WindowHi)
+	{
+		// Merged ordering constraint is contradictory; strategy E for just the touched subgraphs.
+		TRACE_CPUPROFILER_EVENT_SCOPE(FExecutionManager::TryIncrementalInsert::MergeGraphs_ConflictFallback);
+		for (FExecutionSubGraph* Graph : TouchedSubGraphs)
+		{
+			MarkSubGraphDirty(*Graph);
+		}
+		return;
+	}
+
+	// D4: Commit the merge
+
+	// Check for conflicting suspended-node state; at most one source graph may have one.
+	// Two suspended graphs cannot be safely merged; fall back to E.
+	FUpdateNodeBase* InheritedSuspendedNode = nullptr;
+	for (int32 GraphIdx : SortedGraphIndices)
+	{
+		FExecutionSubGraph* SrcGraph = TouchedSubGraphs[GraphIdx];
+		if (SrcGraph->SuspendedNode)
+		{
+			if (InheritedSuspendedNode)
+			{
+				for (FExecutionSubGraph* Graph : TouchedSubGraphs)
+				{
+					MarkSubGraphDirty(*Graph);
+				}
+				return;
+			}
+			InheritedSuspendedNode = SrcGraph->SuspendedNode;
+		}
+	}
+
+	// Merged head accounting (see NumNonSignalableHeads). Source graphs share no edges (the
+	// merge premise), so the merged head set is the union of the source head sets, minus
+	// in-graph RunBefore targets of the new node that were heads (they gain us as predecessor),
+	// plus the new node itself iff it has no RunAfter in any touched graph (WindowLo == -1).
+	// Computed before the commit rewrites SubGraph pointers; staging sources' counters were
+	// seeded by MaterializeStagingSubGraph in D1.
+	int32 MergedNonSignalableHeads = 0;
+	for (FExecutionSubGraph* Src : TouchedSubGraphs)
+	{
+		MergedNonSignalableHeads += Src->NumNonSignalableHeads;
+	}
+	if (WindowLo == -1 && !Node.bSignalable)
+	{
+		++MergedNonSignalableHeads;
+	}
+	{
+		TArray<FUpdateNodeBase*, TInlineAllocator<4>> DemotedHeads;
+		for (FUpdateNodeBase* Dep : Deps.RunBefore)
+		{
+			if (!Dep->SubGraph || Dep->SubGraph->TransientIndex == INDEX_NONE ||
+				Dep->bSignalable || DemotedHeads.Contains(Dep))
+			{
+				continue;
+			}
+			// No cross-source edges exist, so "other in-graph predecessor" within the dep's own
+			// source graph is equivalent to within the merged graph.
+			bool bHadOtherInGraphPred = false;
+			for (FUpdateNodeBase* DepPred : Dep->Dependencies.RunAfter)
+			{
+				if (DepPred != &Node && DepPred->SubGraph == Dep->SubGraph)
+				{
+					bHadOtherInGraphPred = true;
+					break;
+				}
+			}
+			if (!bHadOtherInGraphPred)
+			{
+				DemotedHeads.Add(Dep);
+				--MergedNonSignalableHeads;
+			}
+		}
+	}
+
+	const int32 InsertPos = WindowHi;
+	FExecutionSubGraph* MergedGraph = TouchedSubGraphs[SortedGraphIndices[0]];
+
+	// In-place merge: MergedGraph's block is the prefix of the merged order (D2 prefers the
+	// largest unconstrained graph first, so the prefix is normally the big one). Its list
+	// positions below InsertPos, its Nodes slots and its SignaledNode bits are all left
+	// untouched: SignaledNode is indexed by SubGraphIndex, which list insertion never shifts
+	// (SubGraphIndex == TopologicalIndex is not an invariant; window inserts already break it).
+	// Only the secondary graphs' nodes are transferred; list positions are re-indexed from the
+	// first transferred position (or InsertPos, when the new node lands inside the prefix).
+	MergedGraph->UpdateNodeList.Reserve(TotalNodes + 1);
+	MergedGraph->Nodes.Reserve(TotalNodes + 1);
+
+	const int32 FirstTransferredPos = MergedGraph->UpdateNodeList.Num();
+
+	bool bTransferredSignal = false;
+	for (int32 k = 1; k < NumGraphs; ++k)
+	{
+		FExecutionSubGraph* Src = TouchedSubGraphs[SortedGraphIndices[k]];
+		for (FUpdateNodeBase* GraphNode : Src->UpdateNodeList)
+		{
+			const int32 OldSubGraphIndex = GraphNode->SubGraphIndex;
+			const bool bWasSignaled = OldSubGraphIndex < Src->SignaledNode.Num() && Src->SignaledNode[OldSubGraphIndex];
+			bTransferredSignal |= bWasSignaled;
+
+			GraphNode->SubGraph = MergedGraph;
+			GraphNode->SubGraphIndex = MergedGraph->Nodes.Num();
+			MergedGraph->Nodes.Add(GraphNode);
+			MergedGraph->SignaledNode.Add(bWasSignaled);
+			MergedGraph->UpdateNodeList.Add(GraphNode);
+		}
+	}
+
+	MergedGraph->UpdateNodeList.Insert(&Node, InsertPos);
+	Node.SubGraph = MergedGraph;
+	Node.SubGraphIndex = MergedGraph->Nodes.Num();
+	MergedGraph->Nodes.Add(&Node);
+	MergedGraph->SignaledNode.Add(false);
+
+	// The survivor's prefix below InsertPos is untouched, but transferred nodes carry their
+	// source graph's TopologicalIndex and must always be re-indexed, even below InsertPos.
+	for (int32 i = FMath::Min(InsertPos, FirstTransferredPos); i < MergedGraph->UpdateNodeList.Num(); ++i)
+	{
+		MergedGraph->UpdateNodeList[i]->TopologicalIndex = i;
+	}
+
+	MergedGraph->NumberOfNodes = MergedGraph->Nodes.Num();
+	// Transferred bits can only add pending-signal state; the survivor's own state is untouched.
+	MergedGraph->bIsSignaled = MergedGraph->bIsSignaled || bTransferredSignal;
+	MergedGraph->SuspendedNode = InheritedSuspendedNode;
+
+	// Restore the transient stamps BEFORE the absorbed graphs are destroyed, then disarm the
+	// scope guard (it would dereference freed graphs otherwise).
+	for (FExecutionSubGraph* Touched : TouchedSubGraphs)
+	{
+		Touched->TransientIndex = INDEX_NONE;
+	}
+
+	for (int32 k = 1; k < NumGraphs; ++k)
+	{
+		FExecutionSubGraph* Absorbed = TouchedSubGraphs[SortedGraphIndices[k]];
+		SignaledGraphs.Remove(Absorbed);
+		NonSignalableGraphs.Remove(Absorbed);
+		SubGraphs.RemoveAll([Absorbed](const TUniquePtr<FExecutionSubGraph>& G) { return G.Get() == Absorbed; });
+	}
+	TouchedSubGraphs.Reset();
+
+	// Targeted propagation: the merge adds no edges between the source graphs (their values are
+	// already correct after D1), so the new node is the only change source.
+	PropagateSignalabilityFromInsert(*MergedGraph, Node);
+	MergedGraph->NumNonSignalableHeads = MergedNonSignalableHeads;
+	ApplyGraphSignalability(*MergedGraph);
+
+}
+
 void FExecutionManager::ReOrderNodesAndBreakCycles()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FExecutionManager::ReOrderNodesAndBreakCycles);
+
+	// Materialise staging subgraphs that were never merged into a larger graph.
+	// The Root auto-edge is still intact on these nodes, so Root's subgraph must also be
+	// dirtied: AssignSubGraphs will re-flood from Root and pull the staged nodes in.
+	bool bHasUnmergedStagingGraphs = false;
+	for (const TUniquePtr<FExecutionSubGraph>& OwnedGraph : SubGraphs)
+	{
+		if (OwnedGraph->bStaging)
+		{
+			OwnedGraph->bStaging = false;
+			MarkSubGraphDirty(*OwnedGraph);
+			bHasUnmergedStagingGraphs = true;
+		}
+	}
+	if (bHasUnmergedStagingGraphs)
+	{
+		if (Root.IsConnected() && Root.UpdateNode->SubGraph)
+		{
+			MarkSubGraphDirty(*Root.UpdateNode->SubGraph);
+		}
+	}
 
 	//@todo-ec investigate if we can isolate sections of the graph as "connection peninsulas" and do partial updates (phases with no outgoing connections would be a good 1st test) and concurrent update	if (bNeedReorder)
 	if (bNeedReorder)
 	{
 		bool bDumpGraphs = false;
+
+		TGuardValue GuardRebuildingGraph(bIsRebuildingGraph, true);
 
 		// @todo-ec : Since we're doing SCC detection now, it's probably possible to skip this traversal
 		AssignSubGraphs();
@@ -1046,7 +2741,6 @@ void FExecutionManager::ReOrderNodesAndBreakCycles()
 		for (const TUniquePtr<FExecutionSubGraph>& OwnedGraph : SubGraphs)
 		{
 			FExecutionSubGraph* Graph = OwnedGraph.Get();
-			TRACE_CPUPROFILER_EVENT_SCOPE(FExecutionManager::ReOrderNodesAndBreakCycles::SubGraph);
 			//@todo-ec : Various optimizations still possible here to avoid allocations of temp buffers everytime we need it
 			// need to consider tradeoffs before deciding, it's also possible to do index compaction on the nodes
 
@@ -1055,6 +2749,8 @@ void FExecutionManager::ReOrderNodesAndBreakCycles()
 			{
 				continue;
 			}
+
+			TRACE_CPUPROFILER_EVENT_SCOPE(FExecutionManager::ReOrderNodesAndBreakCycles::SubGraph);
 
 			Graph->UpdateNodeList.Empty();
 			uint32 GraphNumberOfNodes = Graph->NumberOfNodes;
@@ -1171,31 +2867,24 @@ void FExecutionManager::ReOrderNodesAndBreakCycles()
 				}
 			};
 
-			// start from head nodes....
-			if (HeadNodes.Num())
+			// Start from head nodes for a more intuitive update order (registration order),
+			// then sweep anything the head-seeded pass could not reach (e.g. a cycle with no
+			// upstream head): every node must be indexed and every cycle detected before the
+			// graph is marked clean.
+			for (FUpdateNodeBase* Node : HeadNodes)
 			{
-				for (FUpdateNodeBase* Node : HeadNodes)
-				{
-					uint32 NodeIndex = Node->SubGraphIndex;
+				uint32 NodeIndex = Node->SubGraphIndex;
 
-					if (Discovery[NodeIndex] == UINT32_MAX)
-					{
-						TarjanDFS(TarjanDFS, NodeIndex);
-					}
+				if (Discovery[NodeIndex] == UINT32_MAX)
+				{
+					TarjanDFS(TarjanDFS, NodeIndex);
 				}
 			}
-			else
+			for (uint32 NodeIndex = 0; NodeIndex < GraphNumberOfNodes; NodeIndex++)
 			{
-				// typically this is how it's done, but since we know the headnodes we start there to have a
-				// more intuitive update order (updates will be made in registration order)
-				//
-				// if we're using this version there's no headnode, so most likely there are SCCs/cycles
-				for (uint32 NodeIndex = 0; NodeIndex < GraphNumberOfNodes; NodeIndex++)
+				if (Discovery[NodeIndex] == UINT32_MAX)
 				{
-					if (Discovery[NodeIndex] == UINT32_MAX)
-					{
-						TarjanDFS(TarjanDFS, NodeIndex);
-					}
+					TarjanDFS(TarjanDFS, NodeIndex);
 				}
 			}
 
@@ -1224,71 +2913,33 @@ void FExecutionManager::ReOrderNodesAndBreakCycles()
 
 			}
 
-			// Reverse iterate through list to produce the topological sort
+			// Reverse iterate through list to produce the topological sort.
+			// UINT32_MAX is a Tarjan SCC group delimiter, never a real node index (valid indices
+			// are 0..GraphNumberOfNodes-1). The two DFS passes above visit every node, so after
+			// this loop no node in the rebuilt subgraph carries INDEX_NONE.
 			for (int Index = ReverseTSort.Num()-1; Index >= 0; Index--)
 			{
 				if (ReverseTSort[Index] != UINT32_MAX)
 				{
-					Graph->UpdateNodeList.Add(Nodes[ReverseTSort[Index]]);
+					int32 NodeListIndex = Graph->UpdateNodeList.Add(Nodes[ReverseTSort[Index]]);
+					Graph->UpdateNodeList[NodeListIndex]->TopologicalIndex = NodeListIndex;
 				}
 			}
 
-			// evaluate whether the graphs is a signalable one
-			// a signalable graph is a graph starting only from signalable sync nodes
-			// this means all nodes without an previous node 0 must be sync signalable nodes
-			bool bSignalable = true;
-			for (FUpdateNodeBase* Node : HeadNodes)
-			{
-				if (!Node->bSignalable)
-				{
-					bSignalable = false;
-					break;
-				}
-			}
-
-			Graph->bIsSignalable = bSignalable;
-			if (!bSignalable)
-			{
-				NonSignalableGraphs.Add(Graph);
-				Graph->bIsSignaled = false;
-			}
-			else if (Graph->bIsSignaled)
-			{
-				SignaledGraphs.Add(Graph);
-			}
-
-
-			// Mark all nodes in signalable chains as signalables
-			for (FUpdateNodeBase* Node : Graph->UpdateNodeList)
-			{
-				Node->bIsSignalable = Node->bSignalable;
-				if (!Node->bIsSignalable)
-				{
-					bool bDependantNodeAreSignalables = false;
-
-					for (FUpdateNodeBase* PrevNode : Node->Dependencies.RunAfter)
-					{
-						if (!PrevNode->bIsSignalable && !PrevNode->Dependencies.Signalables.Contains(Node))
-						{
-							break;
-						}
-						else
-						{
-							bDependantNodeAreSignalables = true;
-						}
-					}
-
-					Node->bIsSignalable = bDependantNodeAreSignalables;
-				}
-			}
+			UpdateGraphSignalability(*Graph, &HeadNodes);
+			PropagateSignalability(*Graph);
 
 			Graph->bNeedReorder = false;
 
 		}
 
-		if ((bDumpGraphs && GDumpExecutionGraphsOnCycleDetection)  || GDumpExecutionGraphs)
+		if ((bDumpGraphs && GDumpExecutionGraphsOnCycleDetection) || GDumpExecutionGraphs)
 		{
 			DumpGraphs();
+		}
+		if (GDumpExecutionState)
+		{
+			DumpState();
 		}
 
 	}
@@ -1380,17 +3031,18 @@ void FExecutionManager::ReOrderNodes()
 			// evaluate whether the graphs is a signalable one
 			// a signalable graph is a graph starting only from signalable sync nodes
 			// this means all nodes with an indegree of 0 must be sync signalable nodes
-			bool bSignalable = true;
+			int32 NumNonSignalableHeads = 0;
 			for (int32 i : Queue)
 			{
 				if (!Nodes[i]->bSignalable)
 				{
-					bSignalable = false;
-					break;
+					++NumNonSignalableHeads;
 				}
 			}
 
-			Graph->bIsSignalable = bSignalable;
+			// Keep the head counter in sync; the incremental insert deltas build on it.
+			Graph->NumNonSignalableHeads = NumNonSignalableHeads;
+			Graph->bIsSignalable = NumNonSignalableHeads == 0;
 
 			if (Queue.Num() == 0 && GraphNumberOfNodes)
 			{
@@ -1472,8 +3124,14 @@ void FExecutionManager::ExecutePendingOperations()
 		for (TFunction<void()>& Op : CurrentlyPending)
 		{
 			Op();
+			ConditionalValidate();
 		}
 	}
+
+	// Ops queued during the drain were consumed by the loop above; the bulk-drain heuristic only
+	// cares about what is still pending for the NEXT drain.
+	NumPendingInsertOps = 0;
+	NumPendingUnregisterOps = 0;
 }
 
 bool FExecutionManager::RunGraph(FExecutionSubGraph& Graph, FUpdateNodeBase* FromNode, float DT)
@@ -1504,6 +3162,7 @@ bool FExecutionManager::RunGraph(FExecutionSubGraph& Graph, FUpdateNodeBase* Fro
 
 		if (!Node->bIsSignalable || Graph.SignaledNode[Node->SubGraphIndex])
 		{
+			UE_EXEC_CAPTURE_SCOPED(OnNodeExeStart(Node->Index), OnNodeExeEnd(Node->Index));
 			Node->Run(DT);
 
 			if (Node->bIsSignalable)
@@ -1511,6 +3170,13 @@ bool FExecutionManager::RunGraph(FExecutionSubGraph& Graph, FUpdateNodeBase* Fro
 				// auto signal nodes staged to run after that were not initially signalable
 				for (FUpdateNodeBase* DependantNode : Node->Dependencies.RunBefore)
 				{
+					// Dependents wired at registration can still be awaiting placement (not in
+					// any graph yet); their SubGraphIndex is not valid for
+					// this graph's bitset. They become runnable at the next Execute's drain instead.
+					if (DependantNode->SubGraph != &Graph)
+					{
+						continue;
+					}
 					//@todo-ec: There are many strategies to avoid a search here (bitmask for signalables, bitpacking the flag in the ptr, 2 arrays, 1 array sorted [signalable/non-signalable] with an index indicating where it's split)
 					// we'll choose the best one further down the line when the data structure is closer to final state
 					if (!Node->Dependencies.Signalables.Contains(DependantNode))
@@ -1535,12 +3201,35 @@ bool FExecutionManager::Execute(float DT)
 {
 	CSV_SCOPED_TIMING_STAT_EXCLUSIVE(ExecutionManager);
 	TRACE_CPUPROFILER_EVENT_SCOPE(FExecutionManager::Execute);
+	UE_EXEC_CAPTURE_SCOPED(OnExecuteStart(DT), OnExecuteEnd());
 
 	if (PendingOperations.Num())
 	{
+		// Bulk-drain fallback: past a threshold, N per-op incremental inserts (each touching
+		// graph lists and paying merge costs) exceed the price of one full rebuild and produce a
+		// bigger frame spike. Dirty everything up front so each drained insert short-circuits in
+		// O(1) (see TryIncrementalInsert), and let the single ReOrderNodesAndBreakCycles below
+		// rebuild once: the well-tested bIncrementalInsert=0 behavior, for one frame.
+		const bool bBulkDrain = bIncrementalInsert && GBulkInsertThreshold > 0 &&
+			NumPendingInsertOps > FMath::Max(GBulkInsertThreshold, (int32)(GBulkInsertFraction * (float)NumLiveNodes));
+		if (bBulkDrain)
+		{
+			TRACE_CPUPROFILER_EVENT_SCOPE(FExecutionManager::Execute::BulkDrainFallback);
+			UE_LOG(LogExecutionManager, Verbose, TEXT("Execute: bulk-drain fallback (%d pending inserts, %d pending unregisters, %d live nodes)"),
+				NumPendingInsertOps, NumPendingUnregisterOps, NumLiveNodes);
+			for (TUniquePtr<FExecutionSubGraph>& OwnedGraph : SubGraphs)
+			{
+				MarkSubGraphDirty(*OwnedGraph);
+			}
+			bNeedReorder = true;
+		}
+
 		TGuardValue<bool> Guard(bAllowContinuationReorders, true);
+		TGuardValue<bool> BulkGuard(bBulkDrainActive, bBulkDrain);
 		ExecutePendingOperations();
 	}
+	FlushPendingRemovals();
+
 	ReOrderNodesAndBreakCycles();
 
 	// @todo-ec : add support for interval management
@@ -1564,6 +3253,15 @@ bool FExecutionManager::Execute(float DT)
 	if (!SignaledConnectors.IsEmpty())
 	{
 		TArray<FUpdateConnectorWeak> ConnectorsToSignal(MoveTemp(SignaledConnectors));
+		// The container was moved out wholesale; reset every back-index up front, then
+		// re-signal (still-unplaced nodes re-defer and receive fresh slots).
+		for (FUpdateConnector& Connector : ConnectorsToSignal)
+		{
+			if (Connector.UpdateNode)
+			{
+				Connector.UpdateNode->DeferredSignalIndex = INDEX_NONE;
+			}
+		}
 		for (FUpdateConnector& Connector : ConnectorsToSignal)
 		{
 			Signal(Connector);
@@ -1595,6 +3293,7 @@ bool FExecutionManager::Execute(float DT)
 		checkf(SignaledGraphs.IsEmpty(), TEXT("Expecting all signaled graphs to be executed"));
 		// @todo-ec: Once per run for now, still pondering the implications
 		ExecutePendingOperations();
+		FlushPendingRemovals();
 	}
 
 	return bAllGraphHaveFinishExecuting;
@@ -1608,7 +3307,7 @@ bool FExecutionManager::CanBeContinued(FUpdateConnectorRef FromConnector)
 
 	const FExecutionSubGraph* FromGraph = FromNode->SubGraph;
 
-	if (FromGraph && !FromGraph->bIsSignalable)
+	if (FromGraph && !FromGraph->bIsSignalable && !FromGraph->bStaging)
 	{
 		return (!FromGraph->SuspendedNode || FromGraph->SuspendedNode == FromNode);
 	}
@@ -1672,6 +3371,7 @@ bool FExecutionManager::Continue(FUpdateConnectorRef FromConnector, float DT)
 {
 	CSV_SCOPED_TIMING_STAT_EXCLUSIVE(ExecutionManager);
 	TRACE_CPUPROFILER_EVENT_SCOPE(FExecutionManager::Continue);
+	UE_EXEC_CAPTURE_SCOPED(OnContinueStart(FromConnector, DT), OnContinueEnd());
 
 	FUpdateNodeBase* FromNode = ((FUpdateConnector&)FromConnector).UpdateNode;
 	checkf(FromNode, TEXT("Expecting a update node to continue on"));
@@ -1715,6 +3415,15 @@ bool FExecutionManager::Continue(FUpdateConnectorRef FromConnector, float DT)
 	if (!SignaledConnectors.IsEmpty())
 	{
 		TArray<FUpdateConnectorWeak> ConnectorsToSignal(MoveTemp(SignaledConnectors));
+		// The container was moved out wholesale; reset every back-index up front, then
+		// re-signal (still-unplaced nodes re-defer and receive fresh slots).
+		for (FUpdateConnector& Connector : ConnectorsToSignal)
+		{
+			if (Connector.UpdateNode)
+			{
+				Connector.UpdateNode->DeferredSignalIndex = INDEX_NONE;
+			}
+		}
 		for (FUpdateConnector& Connector : ConnectorsToSignal)
 		{
 			Signal(Connector);
@@ -1768,76 +3477,91 @@ void FExecutionManager::DumpGraphs()
 	TRACE_CPUPROFILER_EVENT_SCOPE(FExecutionManager::DumpGraphs);
 
 	FArchive* GraphFile = IFileManager::Get().CreateFileWriter(TEXT("ExecutionGraph.dot"));
+	if (!GraphFile)
+	{
+		UE_LOG(LogExecutionManager, Warning, TEXT("DumpGraphs: failed to open ExecutionGraph.dot for writing"));
+		return;
+	}
 
 	GraphFile->Logf(TEXT("digraph ExecutionManager"));
 	GraphFile->Logf(TEXT("{"));
 	GraphFile->Logf(TEXT("    compound = true;"));
 	GraphFile->Logf(TEXT("    newrank = true;"));
 
-	for (const TUniquePtr<FExecutionSubGraph>& Graph : SubGraphs)
+	auto DumpNode = [&GraphFile](FUpdateNodeBase* Node)
 	{
-		// start subgraph
-		GraphFile->Logf(TEXT("    subgraph"));
-		GraphFile->Logf(TEXT("    {"));
+		const TCHAR* Shape = TEXT("box");
+		FString Name = Node->GetName();
 
-		// dump nodes
-		for (FUpdateNodeBase* Node : Graph->UpdateNodeList)
+		//@todo-ec : Change API to force providing a name? Or figure a way to extract an interesting one from the provided data.
+		// Use ptr when there's no name...
+		if (Name.IsEmpty())
 		{
-			const TCHAR* Shape = TEXT("box");
-			FString		Name = Node->GetName();
-
-			//@todo-ec : Change API to force providing a name? Or figure a way to extract an interesting one from the provided data.
-			// Use ptr when there's no name...
-			if (Name.IsEmpty())
-			{
-				Name = FString::Printf(TEXT("Node_%p"), Node);
-			}
-
-			switch(Node->Type)
-			{
-				case FUpdateNodeBase::Sync:
-					if (Node->bSignalable)
-						Shape = TEXT("diamond");
-					else
-						Shape = TEXT("ellipse");
-					break;
-				case FUpdateNodeBase::Function:
-					Shape = TEXT("parallelogram");
-					break;
-				case FUpdateNodeBase::Object:
-				{
-					Shape = TEXT("box");
-					FUObjectUpdateNode* ObjNode = (FUObjectUpdateNode*)Node;
-					if (ObjNode->Objects.Num() && ObjNode->Objects[0].Object.IsValid())
-					{
-						Name += " " + ObjNode->Objects[0].Object->GetName();
-					}
-					break;
-				}
-				case FUpdateNodeBase::Continuation:
-				{
-					FContinuationNode* ContinuationNode = (FContinuationNode*)Node;
-					Shape = TEXT("octagon");
-					Name += " " + ContinuationNode->Name.ToString();
-					break;
-				}
-			}
-
-			GraphFile->Logf(TEXT("        node%p [label=\"%s\", shape=%s]"), Node, *Name, Shape);
+			Name = FString::Printf(TEXT("Node_%p"), Node);
 		}
 
-		GraphFile->Logf(TEXT("    }"));
-	}
-
-	for (const TUniquePtr<FExecutionSubGraph>& Graph : SubGraphs)
-	{
-		// dump links
-		for (FUpdateNodeBase* Node : Graph->UpdateNodeList)
+		switch (Node->Type)
 		{
-			for (FUpdateNodeBase* DependantNode : Node->Dependencies.RunBefore)
+			case FUpdateNodeBase::Sync:
+				if (Node->bSignalable)
+					Shape = TEXT("diamond");
+				else
+					Shape = TEXT("ellipse");
+				break;
+			case FUpdateNodeBase::Function:
+				Shape = TEXT("parallelogram");
+				break;
+			case FUpdateNodeBase::Object:
 			{
-				GraphFile->Logf(TEXT("    node%p -> node%p"), Node, DependantNode);
+				Shape = TEXT("box");
+				FUObjectUpdateNode* ObjNode = (FUObjectUpdateNode*)Node;
+				if (ObjNode->Objects.Num() && ObjNode->Objects[0].Object.IsValid())
+				{
+					Name += " " + ObjNode->Objects[0].Object->GetName();
+				}
+				break;
 			}
+			case FUpdateNodeBase::Continuation:
+			{
+				FContinuationNode* ContinuationNode = (FContinuationNode*)Node;
+				Shape = TEXT("octagon");
+				Name += " " + ContinuationNode->Name.ToString();
+				break;
+			}
+		}
+
+		GraphFile->Logf(TEXT("        node%p [label=\"%s\", shape=%s]"), Node, *Name, Shape);
+	};
+
+	auto DumpEdges = [&GraphFile](FUpdateNodeBase* Node)
+	{
+		for (FUpdateNodeBase* DependantNode : Node->Dependencies.RunBefore)
+		{
+			GraphFile->Logf(TEXT("    node%p -> node%p"), Node, DependantNode);
+		}
+	};
+
+	if (bIsRebuildingGraph)
+	{
+		// Mid-rebuild: dump the flat node list rather than relying on subgraph clustering.
+		ForAllNodes([&](FUpdateNodeBase& Node) { DumpNode(&Node); });
+		ForAllNodes([&](FUpdateNodeBase& Node) { DumpEdges(&Node); });
+	}
+	else
+	{
+		for (const TUniquePtr<FExecutionSubGraph>& Graph : SubGraphs)
+		{
+			GraphFile->Logf(TEXT("    subgraph"));
+			GraphFile->Logf(TEXT("    {"));
+			for (FUpdateNodeBase* Node : Graph->UpdateNodeList)
+				DumpNode(Node);
+			GraphFile->Logf(TEXT("    }"));
+		}
+
+		for (const TUniquePtr<FExecutionSubGraph>& Graph : SubGraphs)
+		{
+			for (FUpdateNodeBase* Node : Graph->UpdateNodeList)
+				DumpEdges(Node);
 		}
 	}
 
@@ -1848,3 +3572,168 @@ void FExecutionManager::DumpGraphs()
 
 }
 
+void FExecutionManager::DumpState()
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FExecutionManager::DumpState);
+
+	FArchive* StateFile = IFileManager::Get().CreateFileWriter(TEXT("ExecutionState.dot"));
+	if (!StateFile)
+	{
+		UE_LOG(LogExecutionManager, Warning, TEXT("DumpState: failed to open ExecutionState.dot for writing"));
+		return;
+	}
+
+	auto B = [](bool bVal) -> const TCHAR* { return bVal ? TEXT("T") : TEXT("F"); };
+
+	auto HtmlEscape = [](FString In) -> FString
+	{
+		In.ReplaceInline(TEXT("&"),  TEXT("&amp;"));
+		In.ReplaceInline(TEXT("<"),  TEXT("&lt;"));
+		In.ReplaceInline(TEXT(">"),  TEXT("&gt;"));
+		In.ReplaceInline(TEXT("\""), TEXT("&quot;"));
+		return In;
+	};
+
+	auto GetDisplayName = [&HtmlEscape](FUpdateNodeBase* Node) -> FString
+	{
+		FString Name = Node->GetName();
+		if (Name.IsEmpty())
+		{
+			Name = FString::Printf(TEXT("@%p"), Node);
+		}
+		if (Node->Type == FUpdateNodeBase::Object)
+		{
+			FUObjectUpdateNode* ObjNode = static_cast<FUObjectUpdateNode*>(Node);
+			if (ObjNode->Objects.Num() && ObjNode->Objects[0].Object.IsValid())
+			{
+				Name += TEXT(" ") + ObjNode->Objects[0].Object->GetName();
+			}
+		}
+		else if (Node->Type == FUpdateNodeBase::Continuation)
+		{
+			FContinuationNode* ContNode = static_cast<FContinuationNode*>(Node);
+			Name += TEXT(" ") + ContNode->Name.ToString();
+		}
+		return HtmlEscape(Name);
+	};
+
+	auto NodeTypeName = [](FUpdateNodeBase::NodeType Type) -> const TCHAR*
+	{
+		switch (Type)
+		{
+			case FUpdateNodeBase::Sync:			return TEXT("Sync");
+			case FUpdateNodeBase::Function:		return TEXT("Func");
+			case FUpdateNodeBase::Object:		return TEXT("Obj");
+			case FUpdateNodeBase::Continuation:	return TEXT("Cont");
+			default:							return TEXT("?");
+		}
+	};
+
+	StateFile->Logf(TEXT("digraph ExecutionState"));
+	StateFile->Logf(TEXT("{"));
+	StateFile->Logf(TEXT("    compound = true;"));
+	StateFile->Logf(TEXT("    newrank = true;"));
+	StateFile->Logf(TEXT("    node [shape=none, fontname=\"Courier\", fontsize=9];"));
+	StateFile->Logf(TEXT("    graph [fontname=\"Courier\", fontsize=10];"));
+	StateFile->Logf(TEXT(""));
+
+	int32 ClusterIdx = 0;
+	for (const TUniquePtr<FExecutionSubGraph>& OwnedGraph : SubGraphs)
+	{
+		FExecutionSubGraph* Graph = OwnedGraph.Get();
+
+		const bool bInNonSignalable = NonSignalableGraphs.Contains(Graph);
+		const bool bInSignaled      = SignaledGraphs.Contains(Graph);
+
+		const TCHAR* BorderColor;
+		const TCHAR* FillColor;
+		const TCHAR* ModeText;
+		if (Graph->bStaging)
+		{
+			BorderColor = TEXT("#E65100"); FillColor = TEXT("#FFF8E7"); ModeText = TEXT("STAGING");
+		}
+		else if (bInNonSignalable)
+		{
+			BorderColor = TEXT("#1565C0"); FillColor = TEXT("#EEF4FF"); ModeText = TEXT("NON-SIGNALABLE");
+		}
+		else if (bInSignaled)
+		{
+			BorderColor = TEXT("#B71C1C"); FillColor = TEXT("#FFF0F0"); ModeText = TEXT("SIGNALABLE+SIGNALED");
+		}
+		else
+		{
+			BorderColor = TEXT("#2E7D32"); FillColor = TEXT("#F1F8F1"); ModeText = TEXT("SIGNALABLE");
+		}
+
+		const int32 NodeListCount = Graph->UpdateNodeList.Num();
+		const int32 NodesCount    = Graph->Nodes.Num();
+
+		FString ClusterLabel = FString::Printf(
+			TEXT("SubGraph %d  [%s]\\nNodes: %d  TopoList: %d\\nNeedReorder: %s  Signaled: %s  Staging: %s"),
+			ClusterIdx, ModeText,
+			NodesCount, NodeListCount,
+			B(Graph->bNeedReorder), B(Graph->bIsSignaled), B(Graph->bStaging));
+
+		StateFile->Logf(TEXT("    subgraph cluster_%d"), ClusterIdx);
+		StateFile->Logf(TEXT("    {"));
+		StateFile->Logf(TEXT("        label=\"%s\";"), *ClusterLabel);
+		StateFile->Logf(TEXT("        style=filled;"));
+		StateFile->Logf(TEXT("        fillcolor=\"%s\";"), FillColor);
+		StateFile->Logf(TEXT("        color=\"%s\";"), BorderColor);
+		StateFile->Logf(TEXT("        penwidth=2.0;"));
+
+		// Staging subgraphs have UpdateNodeList not yet materialised; fall back to Nodes (unordered).
+		const TArray<FUpdateNodeBase*>& NodeList = NodeListCount > 0 ? Graph->UpdateNodeList : Graph->Nodes;
+
+		for (FUpdateNodeBase* Node : NodeList)
+		{
+			const bool bNodeSignaled = Graph->SignaledNode.IsValidIndex(Node->SubGraphIndex)
+				&& Graph->SignaledNode[Node->SubGraphIndex];
+
+			const TCHAR* HeaderBg = Node->bPendingRemove ? TEXT("#BDBDBD")
+			                      : bNodeSignaled        ? TEXT("#FF8A65")
+			                      : Node->bIsSignalable  ? TEXT("#A5D6A7")
+			                                             : TEXT("#EF9A9A");
+
+			const FString TopoStr = Node->TopologicalIndex == INDEX_NONE
+				? FString(TEXT("?"))
+				: FString::Printf(TEXT("%d"), Node->TopologicalIndex);
+
+			const FString DisplayName = GetDisplayName(Node);
+
+			StateFile->Logf(
+				TEXT("        node%p [label=<<TABLE BORDER=\"1\" CELLBORDER=\"0\" CELLSPACING=\"2\" CELLPADDING=\"3\">")
+				TEXT("<TR><TD BGCOLOR=\"%s\"><B>%s</B></TD></TR>")
+				TEXT("<TR><TD ALIGN=\"LEFT\">Topo:%s  SgIdx:%d  Type:%s</TD></TR>")
+				TEXT("<TR><TD ALIGN=\"LEFT\">bSig:%s  bIsSig:%s  Pending:%s  NodeSig:%s</TD></TR>")
+				TEXT("</TABLE>>]"),
+				Node,
+				HeaderBg, *DisplayName,
+				*TopoStr, Node->SubGraphIndex, NodeTypeName(Node->Type),
+				B(Node->bSignalable), B(Node->bIsSignalable), B(Node->bPendingRemove), B(bNodeSignaled)
+			);
+		}
+
+		StateFile->Logf(TEXT("    }"));
+		StateFile->Logf(TEXT(""));
+		++ClusterIdx;
+	}
+
+	for (const TUniquePtr<FExecutionSubGraph>& OwnedGraph : SubGraphs)
+	{
+		const TArray<FUpdateNodeBase*>& NodeList = OwnedGraph->UpdateNodeList.Num() > 0
+			? OwnedGraph->UpdateNodeList
+			: OwnedGraph->Nodes;
+		for (FUpdateNodeBase* Node : NodeList)
+		{
+			for (FUpdateNodeBase* Dep : Node->Dependencies.RunBefore)
+			{
+				StateFile->Logf(TEXT("    node%p -> node%p"), Node, Dep);
+			}
+		}
+	}
+
+	StateFile->Logf(TEXT("}"));
+	StateFile->Close();
+	delete StateFile;
+}

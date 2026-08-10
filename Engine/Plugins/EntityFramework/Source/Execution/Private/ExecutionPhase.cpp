@@ -38,7 +38,7 @@ FExecutionPhase* FExecutionPhase::Create(FName Name, const FExecutionPhaseDepend
 	
 	Phase->BeginConnector = FExecutionManager::Get().RegisterSyncNode(FName(Name.ToString() + "_Begin"), false, BeginPhaseDeps);
 
-	TSet<FUpdateConnectorWeak> RunAfter = MoveTemp(EndPhaseDeps.RunAfter);
+	TArray<FUpdateConnectorWeak> RunAfter = MoveTemp(EndPhaseDeps.RunAfter);
 	EndPhaseDeps.RunAfter.Add(Phase->BeginConnector);
 	EndPhaseDeps.RunAfter.Append(RunAfter);
 

@@ -3,6 +3,7 @@
 #include "ExecutionManager.h"
 #include "ExecutionManagerTestUtils.h"
 #include "EntityTestUtils.h"
+#include "HAL/IConsoleManager.h"
 #include "Misc/AutomationTest.h"
 
 #define LOCTEXT_NAMESPACE "ExecutionManagerTest"
@@ -2772,6 +2773,247 @@ namespace FExecutionManagerTest
 				ExecutionManager->Unregister(Continuation01);
 				ExecutionManager->Unregister(Continuation11);
 				ExecutionManager->Unregister(Continuation21);
+			});
+		});
+
+		Describe("PendingRemoval", [this]()
+		{
+			// A node that has been Unregistered but whose pool slot has not been recycled yet
+			// must appear invalid: IsValid() includes !bPendingRemove, so dependency-resolution
+			// and edge-edit paths can reject or skip logically-removed nodes instead of wiring
+			// edges against a slot that is about to be reused.
+			It("PendingRemoveNodeAppearsInvalid", [this]()
+			{
+				EXECUTION_MANAGER_TEST_HARNESS
+
+				FUpdateConnector A = ExecutionManager->RegisterSyncNode(FName(TEXT("A")), false, FUpdateDependencies{});
+				FUpdateNodeBase* Node = FExecutionTestUtils::GetNodeFromConnector(A);
+				ENTITY_TEST_NOT_NULL(TEXT("Registered node must have a valid backing node"), Node);
+				if (!Node)
+				{
+					return;
+				}
+
+				ExecutionManager->Unregister(A);
+				// The node is now logically removed; its pool slot (Type/Index) stays live until
+				// the removal is fully processed at the next Execute.
+				ENTITY_TEST_EQUAL(TEXT("Pending-remove node should appear invalid via IsValid()"), Node->IsValid(), false);
+
+				// Drain the deferred removal and recycle the slot: the node must never read as
+				// valid across the whole path. Reading the released slot is safe; the pool
+				// keeps its memory allocated.
+				ExecutionManager->Execute();
+				ENTITY_TEST_EQUAL(TEXT("Released node slot should remain invalid after the drain"), Node->IsValid(), false);
+			});
+		});
+
+		Describe("StandaloneSignalableNodes", [this]()
+		{
+			// A signalable node with no dependencies and no dependents must form its own
+			// signalable graph (not join Root's non-signalable one), so IsSignaled() reflects
+			// Signal() after the graph is built.
+			It("DependencyFreeSignalableNodeIsSignaledAfterBuild", [this]()
+			{
+				EXECUTION_MANAGER_TEST_HARNESS
+
+				FUpdateConnector Event = ExecutionManager->RegisterSyncNode(FName(TEXT("Event")), true, FUpdateDependencies{});
+				ExecutionManager->Execute();
+
+				ENTITY_TEST_EQUAL(TEXT("Unsignaled event should not read as signaled"), ExecutionManager->IsSignaled(Event), false);
+
+				ExecutionManager->Signal(Event);
+				ENTITY_TEST_EQUAL(TEXT("Event should read as signaled after Signal"), ExecutionManager->IsSignaled(Event), true);
+
+				ExecutionManager->Unregister(Event);
+			});
+		});
+
+		Describe("RemovalChurn", [this]()
+		{
+			// A graph that is already dirty when the frame-end flush runs takes the flush's
+			// dirty branch: members are compacted out while SubGraphIndex/SignaledNode stay
+			// stale until the next Execute's rebuild. A second removal wave against that graph
+			// must always be preceded by the rebuild; this pins that ordering.
+			It("DirtyGraphRemovalChurnAcrossFlushes", [this]()
+			{
+				IConsoleVariable* ValidateCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("EntityFrameWork.Execution.ValidateOnRegistration"));
+				ENTITY_TEST_NOT_NULL(TEXT("ValidateOnRegistration cvar must exist"), ValidateCVar);
+				if (!ValidateCVar)
+				{
+					return;
+				}
+				const int32 SavedValidate = ValidateCVar->GetInt();
+				ValidateCVar->Set(1);
+				ON_SCOPE_EXIT{ ValidateCVar->Set(SavedValidate); };
+
+				EXECUTION_MANAGER_TEST_HARNESS
+
+				// Chain A -> B -> C in one graph.
+				FUpdateDependencies Deps;
+				FUpdateConnector A = ExecutionManager->RegisterSyncNode(FName(TEXT("A")), false, FUpdateDependencies{});
+				Deps.RunAfter.Add(A);
+				FUpdateConnector B = ExecutionManager->RegisterSyncNode(FName(TEXT("B")), false, Deps);
+				Deps.Clear();
+				Deps.RunAfter.Add(B);
+				FUpdateConnector C = ExecutionManager->RegisterSyncNode(FName(TEXT("C")), false, Deps);
+				ExecutionManager->Execute();
+
+				// Queue a removal, then dirty the same graph with a contradictory insert
+				// (RunAfter C + RunBefore A forces Strategy E): the frame-end flush now takes
+				// the dirty branch and compacts B out with the rebuild still pending.
+				ExecutionManager->Unregister(B);
+				Deps.Clear();
+				Deps.RunAfter.Add(C);
+				Deps.RunBefore.Add(A);
+				FUpdateConnector Contradiction = ExecutionManager->RegisterSyncNode(FName(TEXT("Contradiction")), false, Deps);
+				ExecutionManager->Execute();
+
+				// Second wave against the graph that was stale-indexed at the end of the
+				// previous frame.
+				ExecutionManager->Unregister(C);
+				ExecutionManager->Execute();
+
+				ENTITY_TEST_EQUAL(TEXT("Survivor should still be connected"), A.IsConnected(), true);
+
+				ExecutionManager->Unregister(Contradiction);
+				ExecutionManager->Unregister(A);
+				ExecutionManager->Execute();
+			});
+		});
+
+		Describe("IncrementalInserts", [this]()
+		{
+			It("MidFrameRegistrationDefersToNextExecute", [this]()
+			{
+				// bIncrementalInsert is set from the cvar at manager construction, so set it before the harness.
+				IConsoleVariable* IncrementalInsertsCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("EntityFrameWork.Execution.IncrementalNodeInserts"));
+				ENTITY_TEST_NOT_NULL(TEXT("IncrementalNodeInserts cvar must exist"), IncrementalInsertsCVar);
+				if (!IncrementalInsertsCVar)
+				{
+					return;
+				}
+				const int32 SavedIncrementalInserts = IncrementalInsertsCVar->GetInt();
+				IncrementalInsertsCVar->Set(1);
+				ON_SCOPE_EXIT{ IncrementalInsertsCVar->Set(SavedIncrementalInserts); };
+
+				EXECUTION_MANAGER_TEST_HARNESS
+				FUpdateDependencies Deps;
+				int ExecutionOrder = 1;
+				int Func1Order = 0;
+				int Func2Order = 0;
+
+				FUpdateConnector Connector1 = ExecutionManager->RegisterFunction([&](float DT)
+				{
+					Func1Order = ExecutionOrder++;
+				}, Deps);
+
+				Deps.Clear();
+				Deps.RunAfter.Add(Connector1);
+				FUpdateConnector Continuation = ExecutionManager->RegisterContinuation(FName("Continuation"), Deps);
+
+				// 1 -> C
+				ExecutionManager->Execute();
+
+				ENTITY_TEST_EQUAL(TEXT("Expecting function1 to be executed 1st"), Func1Order, 1);
+
+				// Register while the graph is suspended on the continuation. The graph shape must only
+				// change at the next Execute, so the new node cannot run during the Continue() below even
+				// though its RunAfter dep sits in the suspended graph (an inline window-insert would have
+				// placed it after the continuation, right in the path of the resume).
+				Deps.Clear();
+				Deps.RunAfter.Add(Connector1);
+				FUpdateConnector Connector2 = ExecutionManager->RegisterFunction([&](float DT)
+				{
+					Func2Order = ExecutionOrder++;
+				}, Deps);
+
+				ExecutionManager->Continue(Continuation);
+
+				ENTITY_TEST_EQUAL(TEXT("Function registered mid-frame must not run during Continue"), Func2Order, 0);
+
+				// Next frame: the deferred insert lands after the continuation, so the node runs when
+				// the graph resumes.
+				ExecutionManager->Execute();
+				ExecutionManager->Continue(Continuation);
+
+				ENTITY_TEST_EQUAL(TEXT("Expecting function1 to run again on the next frame"), Func1Order, 2);
+				ENTITY_TEST_EQUAL(TEXT("Expecting the mid-frame registration to run on the next frame"), Func2Order, 3);
+
+				ExecutionManager->Unregister(Connector1);
+				ExecutionManager->Unregister(Connector2);
+				ExecutionManager->Unregister(Continuation);
+			});
+
+			It("EdgeToPendingNodeDuringWindowInsert", [this]()
+			{
+				// Registration wires edges from placed nodes to nodes whose structural insert is
+				// still pending. A window insert (Strategy B) into the placed graph in the same
+				// drain walks those RunAfter edges; the pending node belongs to no subgraph yet,
+				// so the insert bookkeeping must skip it.
+				IConsoleVariable* IncrementalInsertsCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("EntityFrameWork.Execution.IncrementalNodeInserts"));
+				ENTITY_TEST_NOT_NULL(TEXT("IncrementalNodeInserts cvar must exist"), IncrementalInsertsCVar);
+				if (!IncrementalInsertsCVar)
+				{
+					return;
+				}
+				const int32 SavedIncrementalInserts = IncrementalInsertsCVar->GetInt();
+				IncrementalInsertsCVar->Set(1);
+				ON_SCOPE_EXIT{ IncrementalInsertsCVar->Set(SavedIncrementalInserts); };
+
+				EXECUTION_MANAGER_TEST_HARNESS
+				FUpdateDependencies Deps;
+				int ExecutionOrder = 1;
+				int AOrder = 0;
+				int YOrder = 0;
+				int XOrder = 0;
+				int EndOrder = 0;
+
+				FUpdateConnector AC = ExecutionManager->RegisterFunction([&](float DT)
+				{
+					AOrder = ExecutionOrder++;
+				}, Deps);
+
+				Deps.Clear();
+				Deps.RunAfter.Add(AC);
+				FUpdateConnector EndC = ExecutionManager->RegisterFunction([&](float DT)
+				{
+					EndOrder = ExecutionOrder++;
+				}, Deps);
+
+				// A -> End placed in a clean subgraph.
+				ExecutionManager->Execute();
+
+				// Y window-inserts between A and End at the next drain.
+				Deps.Clear();
+				Deps.RunAfter.Add(AC);
+				Deps.RunBefore.Add(EndC);
+				FUpdateConnector YC = ExecutionManager->RegisterFunction([&](float DT)
+				{
+					YOrder = ExecutionOrder++;
+				}, Deps);
+
+				// X is registered after Y: its registration wires End->RunAfter += X while X's own
+				// insert is still pending, so Y's window insert walks End's RunAfter with X unplaced.
+				Deps.Clear();
+				Deps.RunBefore.Add(EndC);
+				FUpdateConnector XC = ExecutionManager->RegisterFunction([&](float DT)
+				{
+					XOrder = ExecutionOrder++;
+				}, Deps);
+
+				ExecutionOrder = 1;
+				AOrder = YOrder = XOrder = EndOrder = 0;
+				ExecutionManager->Execute();
+
+				ENTITY_TEST_EQUAL(TEXT("Expecting A to run first"), AOrder, 1);
+				ENTITY_TEST_NOT_EQUAL(TEXT("Expecting Y to run"), YOrder, 0);
+				ENTITY_TEST_NOT_EQUAL(TEXT("Expecting X to run"), XOrder, 0);
+				ENTITY_TEST_EQUAL(TEXT("Expecting End to run last"), EndOrder, 4);
+
+				ExecutionManager->Unregister(AC);
+				ExecutionManager->Unregister(YC);
+				ExecutionManager->Unregister(XC);
+				ExecutionManager->Unregister(EndC);
 			});
 		});
 
