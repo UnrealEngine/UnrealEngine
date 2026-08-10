@@ -61,7 +61,7 @@ namespace PCG::IO::Json
 			{
 				InOutJsonObject->SetNumberField(std::forward<FString>(ValueName), Value);
 			}
-			else if constexpr (Private::MetadataTraits<T>::IsFloatingPoint)
+			else if constexpr (PCG::Private::MetadataTraits<T>::IsFloatingPoint)
 			{
 				InOutJsonObject->SetField(std::forward<FString>(ValueName), ConvertFloatingPointType(Value));
 			}
@@ -71,7 +71,7 @@ namespace PCG::IO::Json
 			}
 			else
 			{
-				InOutJsonObject->SetStringField(std::forward<FString>(ValueName), Private::MetadataTraits<T>::ToString(Value));
+				InOutJsonObject->SetStringField(std::forward<FString>(ValueName), PCG::Private::MetadataTraits<T>::ToString(Value));
 			}
 		}
 
