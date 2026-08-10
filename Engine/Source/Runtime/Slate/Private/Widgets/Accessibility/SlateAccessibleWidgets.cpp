@@ -51,14 +51,13 @@ FVariant FSlateAccessibleCheckBox::GetValueAsVariant() const
 	return FVariant(bChecked);
 }
 
-const FString& FSlateAccessibleEditableText::GetText() const
+FString FSlateAccessibleEditableText::GetText() const
 {
 	if (Widget.IsValid())
 	{
 		return StaticCastSharedPtr<SEditableText>(Widget.Pin())->GetText().ToString();
 	}
-	static FString EmptyString;
-	return EmptyString;
+	return {};
 }
 
 bool FSlateAccessibleEditableText::IsPassword() const
@@ -97,14 +96,13 @@ void FSlateAccessibleEditableText::SetValue(const FString& Value)
 	}
 }
 
-const FString& FSlateAccessibleEditableTextBox::GetText() const
+FString FSlateAccessibleEditableTextBox::GetText() const
 {
 	if (Widget.IsValid())
 	{
 		return StaticCastSharedPtr<SEditableTextBox>(Widget.Pin())->GetText().ToString();
 	}
-	static FString EmptyString;
-	return EmptyString;
+	return {};
 }
 
 bool FSlateAccessibleEditableTextBox::IsPassword() const
@@ -205,17 +203,13 @@ void FSlateAccessibleSlider::SetValue(const FString& Value)
 	}
 }
 
-const FString& FSlateAccessibleTextBlock::GetText() const
+FString FSlateAccessibleTextBlock::GetText() const
 {
 	if (Widget.IsValid())
 	{
 		return StaticCastSharedPtr<STextBlock>(Widget.Pin())->GetText().ToString();
 	}
-	else
-	{
-		static const FString EmptyString;
-		return EmptyString;
-	}
+	return {};
 }
 
 #endif

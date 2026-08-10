@@ -54,7 +54,7 @@ protected:
 	 *
 	 * @return A substring of the underlying widget's text from TextRange's begin/end indices.
 	 */
-	FString TextFromTextRange();
+	FString TextFromTextRange() const;
 	static FString TextFromTextRange(const FString& InString, const FTextRange& InRange);
 
 	/** The range that this Provider represents in the underlying text. */

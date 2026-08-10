@@ -1513,7 +1513,8 @@ void SNiagaraConsoleInputBox::OnTextChanged(const FText& InText)
 	
 	WorkingText = InText;
 
-	const FString& InputTextStr = InputText->GetText().ToString();
+	const FText InputTextCopy = InputText->GetText();
+	const FString& InputTextStr = InputTextCopy.ToString();
 	if (!InputTextStr.IsEmpty())
 	{
 		TArray<FString> AutoCompleteList;

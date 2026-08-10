@@ -125,9 +125,9 @@ private:
 	UE_API EVisibility IsDebugWorldComboVisible() const;
 
 	/* Returns the string to indicate no debug object is selected */
-	UE_API static const FString& GetNoDebugString();
+	UE_API static FString GetNoDebugString();
 
-	UE_API const FString& GetDebugAllWorldsString() const;
+	UE_API FString GetDebugAllWorldsString() const;
 
 	UE_API TSharedRef<SWidget> OnGetActiveDetailSlotContent(bool bChangedToHighDetail);
 

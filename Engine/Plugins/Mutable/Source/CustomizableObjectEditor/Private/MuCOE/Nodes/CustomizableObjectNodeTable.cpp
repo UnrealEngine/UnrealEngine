@@ -787,7 +787,8 @@ bool UCustomizableObjectNodeTable::IsNodeOutDatedAndNeedsRefresh()
 		if (ColumnProperty)
 		{
 			const UEdGraphSchema_CustomizableObject* Schema = GetDefault<UEdGraphSchema_CustomizableObject>();
-			const FString& PinName = ColumnProperty->GetDisplayNameText().ToString();
+			const FText ColumnPropertyText = ColumnProperty->GetDisplayNameText();
+			const FString& PinName = ColumnPropertyText.ToString();
 
 			if (const FSoftObjectProperty* SoftObjectProperty = CastField<FSoftObjectProperty>(ColumnProperty))
 			{

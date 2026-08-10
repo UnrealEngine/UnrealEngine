@@ -65,7 +65,7 @@ public:
 	// ~
 
 	// IAccessibleText
-	SLATE_API virtual const FString& GetText() const override;
+	SLATE_API virtual FString GetText() const override;
 	// ~
 
 	// IAccessibleProperty
@@ -93,7 +93,7 @@ public:
 	// ~
 
 	// IAccessibleText
-	SLATE_API virtual const FString& GetText() const override;
+	SLATE_API virtual FString GetText() const override;
 	// ~
 
 	// IAccessibleProperty
@@ -163,7 +163,7 @@ public:
 	// ~
 
 	// IAccessibleText
-	SLATE_API virtual const FString& GetText() const /*override*/;
+	SLATE_API FString GetText() const /*override*/;
 	// ~
 };
 // ~

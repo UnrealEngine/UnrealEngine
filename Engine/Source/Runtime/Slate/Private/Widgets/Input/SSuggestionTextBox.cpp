@@ -198,8 +198,6 @@ void SSuggestionTextBox::OnFocusLost( const FFocusEvent& InFocusEvent )
 
 FReply SSuggestionTextBox::OnKeyDown( const FGeometry& MyGeometry, const FKeyEvent& KeyEvent )
 {
-	const FString& InputTextStr = TextBox->GetText().ToString();
-
 	if (MenuAnchor->IsOpen())
 	{
 		if (KeyEvent.GetKey() == EKeys::Up)
@@ -366,7 +364,8 @@ void SSuggestionTextBox::HandleTextBoxTextChanged( const FText& InText )
 
 	if (!IgnoreUIUpdate)
 	{
-		const FString& InputTextStr = TextBox->GetText().ToString();
+		const FText TextBoxText = TextBox->GetText();
+		const FString& InputTextStr = TextBoxText.ToString();
 
 		if (!InputTextStr.IsEmpty() && OnShowingSuggestions.IsBound())
 		{

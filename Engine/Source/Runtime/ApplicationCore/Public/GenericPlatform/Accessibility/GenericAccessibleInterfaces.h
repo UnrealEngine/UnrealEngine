@@ -397,7 +397,7 @@ public:
 	 *
 	 * @return All the text held by this widget.
 	 */
-	virtual const FString& GetText() const = 0;
+	virtual FString GetText() const = 0;
 };
 
 /**

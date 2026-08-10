@@ -279,7 +279,8 @@ void FMemoryInsightsAllocationsQueryTableTest::GetTests(TArray<FString>& OutBeau
 	{
 		if (!TemporaryExcludedRules.Contains(MemoryRule->GetValue()))
 		{
-			const FString& MemoryRuleName = MemoryRule->GetShortName().ToString();
+			const FText MemoryRuleText = MemoryRule->GetShortName();
+			const FString& MemoryRuleName = MemoryRuleText.ToString();
 
 			OutBeautifiedNames.Add(FString::Printf(TEXT("%s"), *MemoryRuleName));
 			OutTestCommands.Add(MemoryRuleName);
@@ -314,7 +315,8 @@ void FMemoryInsightsAllocationsQueryTableStandaloneTest::GetTests(TArray<FString
 	{
 		if (!TemporaryExcludedRules.Contains(MemoryRule->GetValue()))
 		{
-			const FString& MemoryRuleName = MemoryRule->GetShortName().ToString();
+			const FText MemoryRuleText = MemoryRule->GetShortName();
+			const FString& MemoryRuleName = MemoryRuleText.ToString();
 
 			OutBeautifiedNames.Add(FString::Printf(TEXT("%s"), *MemoryRuleName));
 			OutTestCommands.Add(MemoryRuleName);

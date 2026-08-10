@@ -44,9 +44,11 @@ HRESULT STDCALL FWindowsUIATextRangeProvider::QueryInterface(REFIID riid, void**
 	}
 }
 
-FString FWindowsUIATextRangeProvider::TextFromTextRange()
+FString FWindowsUIATextRangeProvider::TextFromTextRange() const
 {
-	return TextFromTextRange(Widget->AsText()->GetText(), TextRange);
+	FString Text = Widget->AsText()->GetText();
+	Text.MidInline(TextRange.BeginIndex, TextRange.EndIndex);
+	return Text;
 }
 
 FString FWindowsUIATextRangeProvider::TextFromTextRange(const FString& InString, const FTextRange& InRange)

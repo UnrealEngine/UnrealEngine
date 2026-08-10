@@ -34,7 +34,8 @@ void FEntityComponentCustomization::CustomizeDetails(IDetailLayoutBuilder& Detai
 		return;
 	}
 	
-	const FString& ParentCategoryName = ComponentClass->GetDisplayNameText().ToString();
+	const FText ComponentClassText = ComponentClass->GetDisplayNameText();
+	const FString& ParentCategoryName = ComponentClassText.ToString();
 	
 	IDetailCategoryBuilder& CategoryLayoutBuilder = DetailLayoutBuilder.EditCategory(*ParentCategoryName, FText::FromString(ParentCategoryName));
 	CategoryLayoutBuilder.SetCategoryVisibility(true);

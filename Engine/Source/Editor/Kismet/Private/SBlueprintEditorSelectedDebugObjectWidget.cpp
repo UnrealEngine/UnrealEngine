@@ -162,12 +162,12 @@ void SBlueprintEditorSelectedDebugObjectWidget::Tick( const FGeometry& AllottedG
 	}
 }
 
-const FString& SBlueprintEditorSelectedDebugObjectWidget::GetNoDebugString()
+FString SBlueprintEditorSelectedDebugObjectWidget::GetNoDebugString()
 {
 	return NSLOCTEXT("BlueprintEditor", "DebugObjectNothingSelected", "No debug object selected").ToString();
 }
 
-const FString& SBlueprintEditorSelectedDebugObjectWidget::GetDebugAllWorldsString() const
+FString SBlueprintEditorSelectedDebugObjectWidget::GetDebugAllWorldsString() const
 {
 	return NSLOCTEXT("BlueprintEditor", "DebugWorldNothingSelected", "All Worlds").ToString();
 }

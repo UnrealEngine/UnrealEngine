@@ -382,7 +382,8 @@ void SConsoleInputBox::OnTextChanged(const FText& InText)
 		return;
 	}
 
-	const FString& InputTextStr = InputText->GetText().ToString();
+	const FText InputTextCopy = InputText->GetText();
+	const FString& InputTextStr = InputTextCopy.ToString();
 	if(!InputTextStr.IsEmpty())
 	{
 		TArray<FConsoleSuggestion> AutoCompleteList;
@@ -767,7 +768,8 @@ bool SConsoleInputBox::GetActiveCommandExecutorAllowMultiLine() const
 
 FText SConsoleInputBox::GetInputHelpText() const
 {
-	const FString& InputTextStr = InputText->GetText().ToString();
+	const FText InputTextCopy = InputText->GetText();
+	const FString& InputTextStr = InputTextCopy.ToString();
 	if (!InputTextStr.IsEmpty())
 	{
 		// Try to find a console object for this entry in order to retrieve a help string if possible :

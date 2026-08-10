@@ -288,10 +288,10 @@ void UConsole::BuildRuntimeAutoCompleteList(bool bForce)
 			}
 
 #if WITH_EDITORONLY_DATA
-			const FString& Tooltip = Func->GetToolTipText().ToString();
+			const FText Tooltip = Func->GetToolTipText();
 			if (!Tooltip.IsEmpty())
 			{
-				Desc += Tooltip + TEXT(" ");
+				Desc += Tooltip.ToString() + TEXT(" ");
 			}
 #endif // WITH_EDITORONLY_DATA
 

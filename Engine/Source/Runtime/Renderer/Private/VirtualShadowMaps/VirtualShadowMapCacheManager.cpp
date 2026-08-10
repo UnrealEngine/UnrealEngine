@@ -714,7 +714,8 @@ void FVirtualShadowMapArrayCacheManager::InitExtension(FScene& InScene)
 
 						if ((LoggedOverflowFlags & OverflowTypeFlag) == 0)
 						{
-							const FString& MessageString = GetOverflowMessage(OverflowTypeIndex).ToString();
+							const FText OverflowMessage = GetOverflowMessage(OverflowTypeIndex);
+							const FString& MessageString = OverflowMessage.ToString();
 							UE_LOGF(LogRenderer, Warning, "%ls", *MessageString);
 							LoggedOverflowFlags |= OverflowTypeFlag;
 						}

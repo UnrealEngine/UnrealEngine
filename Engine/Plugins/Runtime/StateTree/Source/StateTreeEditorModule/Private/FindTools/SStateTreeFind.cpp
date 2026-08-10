@@ -318,8 +318,8 @@ void SFindInAsset::MakeQueryDelayed()
 
 				if (!bMatches)
 				{
-					const FString& PropertyName =  Property->GetDisplayNameText().ToString();
-					bMatches = PropertyName.Contains(*Self->SearchString);
+					const FText PropertyName = Property->GetDisplayNameText();
+					bMatches = PropertyName.ToString().Contains(*Self->SearchString);
 				}
 
 				if (bMatches)

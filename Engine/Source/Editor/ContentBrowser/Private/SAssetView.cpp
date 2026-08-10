@@ -6539,8 +6539,8 @@ bool SAssetView::PerformQuickJump(const bool bWasJumping)
 		for(int NewSelectedItemIndex = StartIndex; NewSelectedItemIndex < EndIndex; ++NewSelectedItemIndex)
 		{
 			TSharedPtr<FAssetViewItem>& NewSelectedItem = FilteredAssetItems[NewSelectedItemIndex];
-			const FString& NewSelectedItemName = NewSelectedItem->GetItem().GetDisplayName().ToString();
-			if(NewSelectedItemName.StartsWith(QuickJumpData.JumpTerm, ESearchCase::IgnoreCase))
+			const FText NewSelectedItemName = NewSelectedItem->GetItem().GetDisplayName();
+			if(NewSelectedItemName.ToString().StartsWith(QuickJumpData.JumpTerm, ESearchCase::IgnoreCase))
 			{
 				ClearSelection(true);
 				RequestScrollIntoView(NewSelectedItem);
@@ -6561,8 +6561,8 @@ bool SAssetView::PerformQuickJump(const bool bWasJumping)
 	// the current selection still matches the quick-jump term; if it does, we do nothing
 	if(bWasJumping && SelectedItem.IsValid())
 	{
-		const FString& SelectedItemName = SelectedItem->GetItem().GetDisplayName().ToString();
-		if(SelectedItemName.StartsWith(QuickJumpData.JumpTerm, ESearchCase::IgnoreCase))
+		const FText SelectedItemName = SelectedItem->GetItem().GetDisplayName();
+		if(SelectedItemName.ToString().StartsWith(QuickJumpData.JumpTerm, ESearchCase::IgnoreCase))
 		{
 			return true;
 		}
