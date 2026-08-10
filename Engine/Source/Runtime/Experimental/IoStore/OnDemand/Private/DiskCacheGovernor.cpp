@@ -328,7 +328,7 @@ int32 FPlatformWriteMonitorGovernor::TryBeginWriteToStreamingCache(uint32 InDema
 	}
 
 	const int64 DeferredCycles = int64(FPlatformTime::SecondsToCycles64(double(Permission.DeferMs) / 1000.0));
-	return -int32(FMath::Min(DeferredCycles, int64(MAX_int32)));
+	return -int32(FMath::Min(DeferredCycles, int64(MAX_int32 - 1))); // must not return MAX_int32 because IAS cache code special-cases it as 'wait forever'
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -359,9 +359,9 @@ int32 FPlatformWriteMonitorGovernor::EndWriteToStreamingCache(uint32 InUnusedAll
 	{
 		IasOpCount = 0;
 		UE_LOGF(LogIoStoreOnDemand, Verbose, "PlatformWriteMonitorGovernor (IAS). requesting cache flush after %u writes", IasMaxWritesBeforeFlush);
-		return -int32(FMath::Min(WaitCycles, int64(MAX_int32)));
+		return -int32(FMath::Min(WaitCycles, int64(MAX_int32 - 1))); // must not return MAX_int32 because IAS cache code special-cases it as 'wait forever'
 	}
-	return int32(FMath::Min(WaitCycles, int64(MAX_int32)));
+	return int32(FMath::Min(WaitCycles, int64(MAX_int32 - 1))); // must not return MAX_int32 because IAS cache code special-cases it as 'wait forever'
 }
 
 ////////////////////////////////////////////////////////////////////////////////
