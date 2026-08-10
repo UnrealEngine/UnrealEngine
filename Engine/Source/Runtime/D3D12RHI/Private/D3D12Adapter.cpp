@@ -249,9 +249,41 @@ static bool IsMessageFilteredOut(D3D12_MESSAGE_SEVERITY Severity, D3D12_MESSAGE_
 	return false;
 }
 
+static const ANSICHAR* GetD3D12MessageCategoryName(D3D12_MESSAGE_CATEGORY Category)
+{
+	switch (Category)
+	{
+	case D3D12_MESSAGE_CATEGORY_APPLICATION_DEFINED:   return "APPLICATION_DEFINED";
+	case D3D12_MESSAGE_CATEGORY_MISCELLANEOUS:         return "MISCELLANEOUS";
+	case D3D12_MESSAGE_CATEGORY_INITIALIZATION:        return "INITIALIZATION";
+	case D3D12_MESSAGE_CATEGORY_CLEANUP:               return "CLEANUP";
+	case D3D12_MESSAGE_CATEGORY_COMPILATION:           return "COMPILATION";
+	case D3D12_MESSAGE_CATEGORY_STATE_CREATION:        return "STATE_CREATION";
+	case D3D12_MESSAGE_CATEGORY_STATE_SETTING:         return "STATE_SETTING";
+	case D3D12_MESSAGE_CATEGORY_STATE_GETTING:         return "STATE_GETTING";
+	case D3D12_MESSAGE_CATEGORY_RESOURCE_MANIPULATION: return "RESOURCE_MANIPULATION";
+	case D3D12_MESSAGE_CATEGORY_EXECUTION:             return "EXECUTION";
+	case D3D12_MESSAGE_CATEGORY_SHADER:                return "SHADER";
+	}
+	return "UNKNOWN";
+}
+
+static const ANSICHAR* GetD3D12MessageSeverityName(D3D12_MESSAGE_SEVERITY Severity)
+{
+	switch (Severity)
+	{
+	case D3D12_MESSAGE_SEVERITY_CORRUPTION: return "CORRUPTION";
+	case D3D12_MESSAGE_SEVERITY_ERROR:      return "ERROR";
+	case D3D12_MESSAGE_SEVERITY_WARNING:    return "WARNING";
+	case D3D12_MESSAGE_SEVERITY_INFO:       return "INFO";
+	case D3D12_MESSAGE_SEVERITY_MESSAGE:    return "MESSAGE";
+	}
+	return "UNKNOWN";
+}
+
 // Log with the UE_LOG the message received from D3D12 debug layer
 // Return if we need to break execution or not
-static bool LogD3D12Message(D3D12_MESSAGE_SEVERITY Severity, D3D12_MESSAGE_ID ID, LPCSTR pDescription)
+static bool LogD3D12Message(D3D12_MESSAGE_CATEGORY Category, D3D12_MESSAGE_SEVERITY Severity, D3D12_MESSAGE_ID ID, LPCSTR pDescription)
 {
 	bool bBreakOnLog = false;
 
@@ -262,24 +294,29 @@ static bool LogD3D12Message(D3D12_MESSAGE_SEVERITY Severity, D3D12_MESSAGE_ID ID
 			return false;
 		}
 
+		// Trailer matches the debug layer's native output convention, minus the message name
+		// (no API exposes it): "... [EXECUTION ERROR #538]"
+		const ANSICHAR* CategoryName = GetD3D12MessageCategoryName(Category);
+		const ANSICHAR* SeverityName = GetD3D12MessageSeverityName(Severity);
+
 		switch (Severity)
 		{
 		case D3D12_MESSAGE_SEVERITY_CORRUPTION:
 		case D3D12_MESSAGE_SEVERITY_ERROR:
 		{
-			UE_LOGF(LogD3D12RHI, Error, "[D3DDebug] %ls", ANSI_TO_TCHAR(pDescription));
+			UE_LOGF(LogD3D12RHI, Error, "[D3DDebug] %s [%s %s #%u]", pDescription, CategoryName, SeverityName, static_cast<uint32>(ID));
 			bBreakOnLog = D3D12_ShouldBreakOnD3DDebugErrors();
 			break;
 		}
 		case D3D12_MESSAGE_SEVERITY_WARNING:
 		{
-			UE_LOGF(LogD3D12RHI, Warning, "[D3DDebug] %ls", ANSI_TO_TCHAR(pDescription));
+			UE_LOGF(LogD3D12RHI, Warning, "[D3DDebug] %s [%s %s #%u]", pDescription, CategoryName, SeverityName, static_cast<uint32>(ID));
 			bBreakOnLog = D3D12_ShouldBreakOnD3DDebugWarnings();
 			break;
 		}
 		default:
 		{
-			UE_LOGF(LogD3D12RHI, Log, "[D3DDebug] %ls", ANSI_TO_TCHAR(pDescription));
+			UE_LOGF(LogD3D12RHI, Log, "[D3DDebug] %s [%s %s #%u]", pDescription, CategoryName, SeverityName, static_cast<uint32>(ID));
 			break;
 		}
 		}
@@ -331,9 +368,10 @@ static bool CheckD3DStoredMessages(ID3D12Device* Device)
 				if (d3dMessage)
 				{
 					// get the actual message data from the queue
-					hr = d3dInfoQueue->GetMessage(MessageIndex, d3dMessage, &MessageLength);
-
-					bResult = LogD3D12Message(d3dMessage->Severity, d3dMessage->ID, d3dMessage->pDescription);
+					if (SUCCEEDED(d3dInfoQueue->GetMessage(MessageIndex, d3dMessage, &MessageLength)))
+					{
+						bResult = LogD3D12Message(d3dMessage->Category, d3dMessage->Severity, d3dMessage->ID, d3dMessage->pDescription);
+					}
 				}
 			}
 			d3dInfoQueue->ClearStoredMessages();
@@ -385,7 +423,7 @@ static LONG __stdcall D3DVectoredExceptionHandler(EXCEPTION_POINTERS* InInfo)
 #if D3D12_SUPPORTS_INFO_QUEUE
 void D3D12MessageCallBack(D3D12_MESSAGE_CATEGORY Category, D3D12_MESSAGE_SEVERITY Severity, D3D12_MESSAGE_ID ID, LPCSTR pDescription, void* pContext)
 {
-	bool bBreakOnLog = LogD3D12Message(Severity, ID, pDescription);
+	bool bBreakOnLog = LogD3D12Message(Category, Severity, ID, pDescription);
 	
 	if (FPlatformMisc::IsDebuggerPresent() && bBreakOnLog)
 	{
