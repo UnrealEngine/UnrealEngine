@@ -2,7 +2,7 @@ Availability: NoPublish
 Title: BuildGraph Predefined Tasks
 Crumbs: %ROOT%, Programming, Programming/Development, Programming/Development/BuildGraph, Programming/Development/BuildGraph/BuildGraphScriptTasks
 Description: This is a procedurally generated markdown page.
-version: 5.9
+version: 6.0
 parent:Programming/Development/BuildGraph/BuildGraphScriptTasks
 
 ### AgeStore
@@ -645,19 +645,20 @@ Creates files containing random data in the specified output directory. Used for
 
 Creates a new changelist and reconciles a set of files to submit to a Perforce stream.
 
-|             |                    |          |                                                                                                                                                                              |
-| ----------- | ------------------ | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Description | String             | Required | The description for the submitted changelist.                                                                                                                                |
-| Files       | FileSpec           | Optional | The files to reconcile                                                                                                                                                       |
-| Directories | String             | Optional | The directories to reconcile, semi colon delimited, relative p4 syntax                                                                                                       |
-| Workspace   | String             | Optional | The workspace name. If specified, a new workspace will be created using the given stream and root directory to submit the files. If not, the current workspace will be used. |
-| Stream      | String             | Optional | The stream for the workspace -- defaults to the current stream. Ignored unless the Workspace attribute is also specified.                                                    |
-| Branch      | String             | Optional | Branch for the workspace (legacy P4 depot path). May not be used in conjunction with Stream.                                                                                 |
-| RootDir     | DirectoryReference | Optional | Root directory for the stream. If not specified, defaults to the current root directory.                                                                                     |
-| Force       | Boolean            | Optional | Force the submit to happen -- even if a resolve is needed (always accept current version).                                                                                   |
-| P4Verbose   | Boolean            | Optional | Allow verbose P4 output (spew).                                                                                                                                              |
-| Preview     | Boolean            | Required | Runs a reconcile preview, does not submit.                                                                                                                                   |
-| If          | Condition          | Optional | Whether to execute this task. It is ignored if this condition evaluates to false.                                                                                            |
+|             |                    |          |                                                                                                                                                                                                                                                                                                                                                                               |
+| ----------- | ------------------ | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Description | String             | Required | The description for the submitted changelist.                                                                                                                                                                                                                                                                                                                                 |
+| Files       | FileSpec           | Optional | The files to reconcile                                                                                                                                                                                                                                                                                                                                                        |
+| Directories | String             | Optional | The directories to reconcile, semi colon delimited, relative p4 syntax                                                                                                                                                                                                                                                                                                        |
+| TypeMap     | String             | Optional | Optional Perforce-style typemap applied to the reconciled files before submit, so that specific paths get a chosen filetype (for example, to set the execute bit on Unix binaries). Each entry is "&lt;filetype&gt; &lt;file pattern&gt;"; entries are delimited by ';' or newlines. Example: "binary+x //.../bin/...". Later entries take precedence, matching 'p4 typemap'. |
+| Workspace   | String             | Optional | The workspace name. If specified, a new workspace will be created using the given stream and root directory to submit the files. If not, the current workspace will be used.                                                                                                                                                                                                  |
+| Stream      | String             | Optional | The stream for the workspace -- defaults to the current stream. Ignored unless the Workspace attribute is also specified.                                                                                                                                                                                                                                                     |
+| Branch      | String             | Optional | Branch for the workspace (legacy P4 depot path). May not be used in conjunction with Stream.                                                                                                                                                                                                                                                                                  |
+| RootDir     | DirectoryReference | Optional | Root directory for the stream. If not specified, defaults to the current root directory.                                                                                                                                                                                                                                                                                      |
+| Force       | Boolean            | Optional | Force the submit to happen -- even if a resolve is needed (always accept current version).                                                                                                                                                                                                                                                                                    |
+| P4Verbose   | Boolean            | Optional | Allow verbose P4 output (spew).                                                                                                                                                                                                                                                                                                                                               |
+| Preview     | Boolean            | Required | Runs a reconcile preview, does not submit.                                                                                                                                                                                                                                                                                                                                    |
+| If          | Condition          | Optional | Whether to execute this task. It is ignored if this condition evaluates to false.                                                                                                                                                                                                                                                                                             |
 
 ### Rename
 
@@ -675,18 +676,19 @@ Renames a file, or group of files.
 
 Retrieves an artifact from Horde
 
-|                 |           |          |                                                                                       |
-| --------------- | --------- | -------- | ------------------------------------------------------------------------------------- |
-| Stream          | String    | Optional | Stream containing the artifact                                                        |
-| Commit          | String    | Optional | Change number for the artifact                                                        |
-| MaxCommit       | String    | Optional | Maximum commit for the artifact                                                       |
-| Name            | String    | Optional | Name of the artifact                                                                  |
-| Type            | String    | Required | The artifact type. Determines the permissions and expiration policy for the artifact. |
-| Keys            | String    | Optional | Keys for the artifact                                                                 |
-| OutputDir       | String    | Required | Output directory for                                                                  |
-| ErrorIfNotFound | Boolean   | Optional | Whether or not to throw an error if the artifact was not found                        |
-| ScopeToJobId    | Boolean   | Optional | Append the environment variable UE_HORDE_JOBID to the artifact query                  |
-| If              | Condition | Optional | Whether to execute this task. It is ignored if this condition evaluates to false.     |
+|                      |           |          |                                                                                                                                                                            |
+| -------------------- | --------- | -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Stream               | String    | Optional | Stream containing the artifact                                                                                                                                             |
+| Commit               | String    | Optional | Change number for the artifact                                                                                                                                             |
+| MaxCommit            | String    | Optional | Maximum commit for the artifact                                                                                                                                            |
+| Name                 | String    | Optional | Name of the artifact                                                                                                                                                       |
+| Type                 | String    | Required | The artifact type. Determines the permissions and expiration policy for the artifact.                                                                                      |
+| Keys                 | String    | Optional | Keys for the artifact                                                                                                                                                      |
+| OutputDir            | String    | Required | Output directory for                                                                                                                                                       |
+| ErrorIfNotFound      | Boolean   | Optional | Whether or not to throw an error if the artifact was not found                                                                                                             |
+| ScopeToJobId         | Boolean   | Optional | Append the environment variable UE_HORDE_JOBID to the artifact query                                                                                                       |
+| PreserveSourceLayout | Boolean   | Optional | For temp-storage/step-output artifacts, preserve the source layout by stripping the top-level "block-*" wrapper directory, extracting its contents directly into OutputDir |
+| If                   | Condition | Optional | Whether to execute this task. It is ignored if this condition evaluates to false.                                                                                          |
 
 ### RetrieveCloudArtifact
 

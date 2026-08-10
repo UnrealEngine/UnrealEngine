@@ -2,21 +2,15 @@ Availability: NoPublish
 Title: Build Configuration Properties Page
 Crumbs:
 Description: This is a procedurally generated markdown page.
-Version: 5.9
+Version: 6.0
 
 ### BuildConfiguration
 
 $ bIgnoreOutdatedImportLibraries : Whether to ignore import library files that are out of date when building targets. Set this to true to improve iteration time. By default, we do not bother re-linking targets if only a dependent .lib has changed, as chances are that the import library was not actually different unless a dependent header file of this target was also changed, in which case the target would automatically be rebuilt.
 
-$ bPrintDebugInfo : Whether debug info should be written to the console.
-
-$ bAllowHybridExecutor : Whether the hybrid executor will be used (a remote executor and local executor). No longer supported.
-
 $ RemoteExecutorPriority : Priority order for remote executors (XGE, SNDBS, FASTBuild, UBA)
 
 $ bAllowUBAExecutor : Whether the UnrealBuildAccelerator executor will be used.
-
-$ bAllowUBALocalExecutor : Whether the UnrealBuildAccelerator (local only) executor will be used.
 
 $ bAllowXGE : Whether XGE may be used if available, default is true.
 
@@ -24,29 +18,11 @@ $ bAllowFASTBuild : Whether FASTBuild may be used if available, default is true.
 
 $ bAllowSNDBS : Whether SN-DBS may be used if available, default is true.
 
-$ bUseUBTMakefiles : Enables support for very fast iterative builds by caching target data. Turning this on causes Unreal Build Tool to emit 'UBT Makefiles' for targets when they are built the first time. Subsequent builds will load these Makefiles and begin outdatedness checking and build invocation very quickly. The caveat is that if source files are added or removed to the project, UBT will need to gather information about those in order for your build to complete successfully. Currently, you must run the project file generator after adding/removing source files to tell UBT to re-gather this information. 
-    * Events that can invalidate the 'UBT Makefile':
-        * Adding/removing .cpp files
-        * Adding/removing .h files with UObjects
-        * Adding new UObject types to a file that did not previously have any
-        * Changing global build settings (most settings in this file qualify)
-        * Changed code that affects how Unreal Header Tool works 
-    * You can force regeneration of the 'UBT Makefile' by passing the '-gather' argument, or simply regenerating project files. 
-    * This also enables the fast include file dependency scanning and caching system that allows Unreal Build Tool to detect out of date dependencies very quickly. When enabled, a deep C++ include graph does not have to be generated, and instead, we only scan and cache indirect includes for after a dependent build product was already found to be out of date. During the next build, we will load those cached indirect includes and check for outdatedness.
-
-$ MaxParallelActions : Number of actions that can be executed in parallel. If 0 then code will pick a default based on the number of cores and memory available. Applies to the ParallelExecutor, HybridExecutor, and LocalExecutor
+$ MaxParallelActions : Number of actions that can be executed in parallel. If 0 then code will pick a default based on the number of cores and memory available. Applies to UBA executor.
 
 $ bAllCores : Consider logical cores when determining how many total cpu cores are available.
 
 $ bCompactOutput : Instruct the executor to write compact output e.g. only errors, if supported by the executor. This field is used to hold the value when specified from the command line or XML
-
-$ bArtifactRead : If set, artifacts will be read
-
-$ bArtifactWrites : If set, artifacts will be written
-
-$ bLogArtifactCacheMisses : If true, log all artifact cache misses as informational messages
-
-$ ArtifactDirectory : Location to store the artifacts.
 
 $ bUseUnityBuild : Whether to unify C++ code into larger files for faster compilation.
 
@@ -172,6 +148,12 @@ $ NullPointerSubtractionWarningLevel : Indicates what warning/error level to tre
 
 $ DanglingWarningLevel : Indicates what warning/error level to treat dangling pointer usage. Clang - https://clang.llvm.org/docs/DiagnosticsReference.html#wdangling
 
+$ UnrealEngineWarningLevel : All EpicClang Unreal Engine convention warnings (EpicClang -Wunreal-engine).
+
+$ SymbolExportWarningLevel : Over-broad module exports: whole-type export, or a member exported needlessly (EpicClang -Wunreal-engine-symbol-export).
+
+$ MinimalApiWarningLevel : Exported reflected type (UCLASS / USTRUCT / UINTERFACE) missing MinimalAPI (EpicClang -Wunreal-engine-minimal-api).
+
 $ ShadowVariableWarningLevel : Forces shadow variable warnings to be treated as errors on platforms that support it. MSVC - https://learn.microsoft.com/en-us/cpp/error-messages/compiler-warnings/compiler-warning-level-4-c4456 4456 - declaration of 'LocalVariable' hides previous local declaration https://learn.microsoft.com/en-us/cpp/error-messages/compiler-warnings/compiler-warning-level-4-c4458 4458 - declaration of 'parameter' hides class member https://learn.microsoft.com/en-us/cpp/error-messages/compiler-warnings/compiler-warning-level-4-c4459 4459 - declaration of 'LocalVariable' hides global declaration Clang - https://clang.llvm.org/docs/DiagnosticsReference.html#wshadow
 
 $ UnsafeTypeCastWarningLevel : Indicates what warning/error level to treat unsafe type casts as on platforms that support it (e.g., double->float or int64->int32) MSVC - https://learn.microsoft.com/en-us/cpp/error-messages/compiler-warnings/compiler-warning-levels-3-and-4-c4244 4244 - conversion from 'type1' to 'type2', possible loss of data 44244 - Note: The extra 4 is not a typo, /wLXXXX sets warning XXXX to level L https://learn.microsoft.com/en-us/cpp/error-messages/compiler-warnings/compiler-warning-level-1-c4838 4838 - conversion from 'type1' to 'type2' requires a narrowing conversion 44838 - Note: The extra 4 is not a typo, /wLXXXX sets warning XXXX to level L Clang - https://clang.llvm.org/docs/DiagnosticsReference.html#wfloat-conversion https://clang.llvm.org/docs/DiagnosticsReference.html#wimplicit-float-conversion https://clang.llvm.org/docs/DiagnosticsReference.html#wimplicit-int-conversion https://clang.llvm.org/docs/DiagnosticsReference.html#wc-11-narrowing 
@@ -225,9 +207,11 @@ $ DisablePluginsConflictWarningLevel : How to treat conflicts when a disabled pl
 
 $ NonInlinedGenCppWarningLevel : Enable warnings for when there are .gen.cpp files that could be inlined in a matching handwritten cpp file
 
-$ DefaultWarningLevel : Default treatment of uncategorized warnings
+$ UnusablePGODataWarningLevel : What to do when PGO Optimize is requested but the profile data is missing, ambiguous, or stale. If not an error PGO will be disabled, optionally force enabling LTCG based on platform settings.
 
-$ bShowIncludes : Print out files that are included by each source file
+$ CircularDependencyWarningLevel : How to treat circular dependencies for modules
+
+$ DefaultWarningLevel : Default treatment of uncategorized warnings
 
 $ bDebugBuildsActuallyUseDebugCRT : Enables the debug C++ runtime (CRT) for debug builds. By default we always use the release runtime, since the debug version isn't particularly useful when debugging Unreal Engine projects, and linking against the debug CRT libraries forces our third party library dependencies to also be compiled using the debug CRT (and often perform more slowly). Often it can be inconvenient to require a separate copy of the debug versions of third party static libraries simply so that you can debug your program's code.
 
@@ -288,6 +272,8 @@ $ bRequireObjectPtrForAddReferencedObjects : Require TObjectPtr for FReferenceCo
 $ bValidateFormatStrings : Emits compilation errors for incorrect UE_LOG format strings.
 
 $ bWarningsAsErrors : Whether to enable all warnings as errors. UE enables most warnings as errors already, but disables a few (such as deprecation warnings).
+
+$ bShowIncludes : Print out files that are included by each source file
 
 $ bRetainFramePointers : Forces frame pointers to be retained this is usually required when you want reliable callstacks e.g. mallocframeprofiler
 
@@ -393,8 +379,6 @@ $ bFlushBuildDirOnRemoteMac : Whether to clean Builds directory on a remote Mac 
 
 $ bPrintToolChainTimingInfo : Whether to write detailed timing info from the compiler and linker.
 
-$ bParseTimingInfoForTracing : Whether to parse timing data into a tracing file compatible with chrome://tracing.
-
 $ bPublicSymbolsByDefault : Whether to expose all symbols as public by default on POSIX platforms
 
 $ MSVCCompileActionWeight : The weight(cpu/memory utilization) of a MSVC compile action
@@ -429,6 +413,8 @@ $ bShowXGEMonitor : Whether to display the XGE build monitor.
 
 $ bStopXGECompilationAfterErrors : When enabled, XGE will stop compiling targets after a compile error occurs.  Recommended, as it saves computing resources for others.
 
+$ bWaitMutex : Whether to wait for the mutex rather than aborting immediately
+
 $ bShowTimeline : If set and tool execution was successful, then display an unreal build tool script execution timeline summary. If unset or the tool execution failed, print the same information silently to the log.
 
 $ TempDirectory : If set TMP\TEMP will be overidden to this directory, each process will create a unique subdirectory in this folder.
@@ -439,7 +425,9 @@ $ bUseIpv6 : Whether telemetry/horde should use ipv6 or not. If network does not
 
 $ bStripSymbols : Whether to strip symbols or not (implied by Shipping config).
 
-$ bCreateStripFlagFile : Whether to create a ".stripped" file when stripping symbols or not.
+$ bCreateStripFlagFile : Whether to create a ".stripped" flag file when stripping symbols or not.
+
+$ bStripSymbolsInCopy : Whether to strip symbols into a copy of the binary (preserving the original unstripped) rather than stripping in place. Produces ".stripped" alongside the original.
 
 $ bSkipClangValidation : Disables clang build verification checks on static libraries
 
@@ -485,23 +473,21 @@ $ bForceHeaderGeneration : If true, force header regeneration. Intended for the 
 
 $ bEnableUHTInputCache : If true, enable the UHT input cache for both reading and writing
 
-$ bDoNotBuildUHT : If true, do not build UHT, assume it is already built.
+$ bEnableUHTOutputCache : If true, enable the UHT output hash cache used to skip reading unchanged generated files back for comparison
 
 $ bFailIfGeneratedCodeChanges : If true, fail if any of the generated header files is out of date.
 
 $ bAllowHotReloadFromIDE : True if hot-reload from IDE is allowed.
-
-$ bForceDebugUnrealHeaderTool : If true, the Debug version of UnrealHeaderTool will be built and run instead of the Development version.
-
-$ bUseBuiltInUnrealHeaderTool : If true, use C# UHT internal to UBT
-
-$ bWarnOnCppUnrealHeaderTool : If true, generate warnings when C++ UHT is used
 
 ### WindowsPlatform
 
 $ MaxRootPathLength : Maximum recommended root path length.
 
 $ MaxNestedPathLength : Maximum length of a path relative to the root directory. Used on Windows to ensure paths are portable between machines.
+
+$ DefaultPreferredCompilers : Default order of preference when Compiler is set to Default. If populated and none listed are available this will cause a warning.
+
+$ bSetResourceVersions : If enabled will set the ProductVersion embeded in windows executables and dlls to contain BUILT_FROM_CHANGELIST and BuildVersion Enabled by default for all precompiled and Shipping configurations. Regardless of this setting, the versions from Build.version will be available via the BuildSettings module Note: Embedding these versions will cause resource files to be recompiled whenever changelist is updated which will cause binaries to relink
 
 $ bIgnoreStalePGOData : If -PGOOptimize is specified but the linker flags have changed since the last -PGOProfile, this will emit a warning and build without PGO instead of failing during link with LNK1268.
 
@@ -513,7 +499,17 @@ $ bPGONoExtraCounters : If specified along with -PGOProfile, prevent the usage o
 
 $ bSampleBasedPGO : If specified along with -PGOProfile, use sample-based PGO instead of instrumented. Currently Intel oneAPI 2024.0+ only.
 
-$ DefaultPreferredCompilers : Default order of preference when Compiler is set to Default. If populated and none listed are available this will cause a warning.
+$ InlineFunctionExpansionLevel : Which level to use for Inline Function Expansion when TargetRules.bUseInlining is enabled
+
+$ bDynamicDebugging : If specificed Visual Studio Dynamic Debugging support will be enabled, unless the compiler or linker is not MSVC or LTCG is enabled
+
+$ Compiler : Version of the compiler toolchain to use on Windows platform. A value of "default" will be changed to a specific version at UBT start up.
+
+$ ToolChain : Version of the toolchain to use on Windows platform when a non-msvc Compiler is in use, to locate include paths etc.
+
+$ PreferredCompilers : Order of preference when Compiler is set to Default. If populated and none listed are available this will cause a warning.
+
+$ ToolchainVersionWarningLevel : Warning level when reporting toolchains that are not in the preferred version list
 
 $ CompilerVersion : The specific compiler version to use. This may be a specific version number (for example, "14.13.26128"), the string "Latest" to select the newest available version, or the string "Preview" to select the newest available preview version. By default, and if it is available, we use the toolchain version indicated by WindowsPlatform.DefaultToolChainVersion (otherwise, we use the latest version).
 
@@ -525,13 +521,27 @@ $ bVCExtendedWarningInfo : True if /d2ExtendedWarningInfo should be passed to th
 
 $ bClangStandaloneDebug : True if optimizations to reduce the size of debug information should be disabled. Disabling this option can decrease pdb size but may degrade the debugging experience. See https://clang.llvm.org/docs/UsersManual.html#cmdoption-fstandalone-debug for more information
 
-$ bAllowClangLinker : True if we should use the Clang linker (LLD) when we are compiling with Clang or Intel oneAPI, otherwise we use the MSVC linker.
+$ bAllowClangLinker : Obsolete, LLD is always used when compiling with Clang
 
 $ bAllowRadLinker : True if we should use the Rad linker
 
 $ WindowsSdkVersion : The specific Windows SDK version to use. This may be a specific version number (for example, "8.1", "10.0" or "10.0.10150.0"), or the string "Latest", to select the newest available version. By default, and if it is available, we use the Windows SDK version indicated by WindowsPlatform.DefaultWindowsSdkVersion (otherwise, we use the latest version).
 
 $ bWriteSarif : Whether .sarif files containing errors and warnings are written alongside each .obj, if supported
+
+$ bStrictConformanceMode : Enables strict standard conformance mode (/permissive-).
+
+$ bUpdatedCPPMacro : Enables updated __cplusplus macro (/Zc:__cplusplus).
+
+$ bStrictInlineConformance : Enables inline conformance (Remove unreferenced COMDAT) (/Zc:inline).
+
+$ bStrictEnumTypesConformance : Enables enum types conformance (/Zc:enumTypes).
+
+$ bStrictODRViolationConformance : Enables enforcing standard C++ ODR violations (/Zc:checkGwOdr).
+
+$ bDisableVolatileMetadata : Volatile Metadata is enabled by default and improves x64 emulation on arm64, but may come at a small performance cost (/volatileMetadata-).
+
+$ StructMemberAlignment : Controls how the members of a structure are packed into memory and specifies the same packing for all structures in a module. See https://learn.microsoft.com/en-us/cpp/build/reference/zp-struct-member-alignment
 
 $ bStripPrivateSymbols : Whether to request the linker create a stripped pdb file as part of the build. If enabled the full debug pdb will have the extension .full.pdb
 
@@ -551,34 +561,6 @@ $ bClangTimeTrace : (Experimental) Appends the -ftime-trace argument to the comm
 
 $ bCompilerTrace : Outputs compile timing information so that it can be analyzed.
 
-$ bSetResourceVersions : If enabled will set the ProductVersion embeded in windows executables and dlls to contain BUILT_FROM_CHANGELIST and BuildVersion Enabled by default for all precompiled and Shipping configurations. Regardless of this setting, the versions from Build.version will be available via the BuildSettings module Note: Embedding these versions will cause resource files to be recompiled whenever changelist is updated which will cause binaries to relink
-
-$ InlineFunctionExpansionLevel : Which level to use for Inline Function Expansion when TargetRules.bUseInlining is enabled
-
-$ bDynamicDebugging : If specificed Visual Studio Dynamic Debugging support will be enabled, unless the compiler or linker is not MSVC or LTCG is enabled
-
-$ Compiler : Version of the compiler toolchain to use on Windows platform. A value of "default" will be changed to a specific version at UBT start up.
-
-$ ToolChain : Version of the toolchain to use on Windows platform when a non-msvc Compiler is in use, to locate include paths etc.
-
-$ PreferredCompilers : Order of preference when Compiler is set to Default. If populated and none listed are available this will cause a warning.
-
-$ ToolchainVersionWarningLevel : Warning level when reporting toolchains that are not in the preferred version list
-
-$ bStrictConformanceMode : Enables strict standard conformance mode (/permissive-).
-
-$ bUpdatedCPPMacro : Enables updated __cplusplus macro (/Zc:__cplusplus).
-
-$ bStrictInlineConformance : Enables inline conformance (Remove unreferenced COMDAT) (/Zc:inline).
-
-$ bStrictEnumTypesConformance : Enables enum types conformance (/Zc:enumTypes).
-
-$ bStrictODRViolationConformance : Enables enforcing standard C++ ODR violations (/Zc:checkGwOdr).
-
-$ bDisableVolatileMetadata : Volatile Metadata is enabled by default and improves x64 emulation on arm64, but may come at a small performance cost (/volatileMetadata-).
-
-$ StructMemberAlignment : Controls how the members of a structure are packed into memory and specifies the same packing for all structures in a module. See https://learn.microsoft.com/en-us/cpp/build/reference/zp-struct-member-alignment
-
 $ bConfigureVSRemoteDebugger : This will configure the Visual Studio project settings for remote debugging based on the fields below. Refer to https://learn.microsoft.com/en-us/visualstudio/debugger/remote-debugging-cpp for details on setting up Visual Studio and the remote device for remote debugging. 
     * The is also dependent on the new remote Windows dev tools. See https://aka.ms/GameRemoteDevtools and assumes the remote device has the game deployed already
 
@@ -589,6 +571,14 @@ $ RemoteDebugMachineX64 : Default remote machine name for Windows X64 remote deb
 $ RemoteDebugMachineArm64 : Default remote machine name for Windows Arm64 and Arm64ec remote debugging. Must previously be paired
 
 $ bRemoteDebuggerAuthentication : Whether remote debugging should use authentication or not
+
+### TargetRules
+
+$ bCompileChaosVisualDebuggerSupport : Whether to compile in Chaos Visual Debugger (CVD) support features to record the state of the physics simulation
+
+$ bCompileRewindDebuggerSupport : Whether to compile in RewindDebugger (RWD) support features to record traces for debug primitives and logs
+
+$ bCompileAsioSSLSupport : Whether to compile in ssl support in the third party asio module
 
 ### ModuleConfiguration
 
@@ -603,14 +593,6 @@ $ DisableOptimizeCode : List of modules to disable optimizations for
 $ OptimizeForSize : List of modules to optimize for size. This allows the target to override module optimization level Note that this may disable PCH usage if a private PCH is not provided
 
 $ OptimizeForSizeAndSpeed : List of modules to optimize for size and speed. This allows the target to override module optimization level Note that this may disable PCH usage if a private PCH is not provided
-
-### TargetRules
-
-$ bCompileChaosVisualDebuggerSupport : Whether to compile in Chaos Visual Debugger (CVD) support features to record the state of the physics simulation
-
-$ bCompileRewindDebuggerSupport : Whether to compile in RewindDebugger (RWD) support features to record traces for debug primitives and logs
-
-$ bCompileAsioSSLSupport : Whether to compile in ssl support in the third party asio module
 
 ### UnrealBuildAccelerator
 
@@ -1286,6 +1268,34 @@ $ bPrimaryProjectNameFromFolder : If true, sets the primary project name accordi
 
 $ bPrimaryProjectNameAppendDriveLetter : If true, append the drive letter to the primary project name.
 
+### VProjectFileGenerator
+
+$ bIncludeDocumentation : True if we should include documentation in the generated projects.
+
+$ bUsePrecompiled : True if build targets should pass the -useprecompiled argument.
+
+$ bIncludeEngineSource : True if we should include engine source in the generated solution.
+
+$ bIncludeShaderSource : True if shader source files should be included in generated projects.
+
+$ bIncludeConfigFiles : True if we should include config (.ini) files in the generated project.
+
+$ bIncludeTemplateFiles : True if we should include template files in the generated project.
+
+$ bIncludeEnginePrograms : True if we should include program projects in the generated solution.
+
+$ IncludeCppSource : Whether to include C++ targets
+
+$ bIncludeDotNetPrograms : True if we should include csharp program projects in the generated solution. Pass "-DotNet" to enable this.
+
+$ bIncludeTempTargets : Whether to include temporary targets generated by UAT to support content only projects with non-default settings.
+
+$ PrimaryProjectName : Name of the primary project file -- for example, the base file name for the Visual Studio solution file, or the Xcode project file on Mac.
+
+$ bPrimaryProjectNameFromFolder : If true, sets the primary project name according to the name of the folder it is in.
+
+$ bPrimaryProjectNameAppendDriveLetter : If true, append the drive letter to the primary project name.
+
 ### XcodeProjectFileGenerator
 
 $ bIncludeDocumentation : True if we should include documentation in the generated projects.
@@ -1321,6 +1331,8 @@ $ Provider : Sets the provider to use for determining the working set.
 $ RepositoryPath : Sets the path to use for the repository. Interpreted relative to the Unreal Engine root directory (the folder above the Engine folder) -- if relative.
 
 $ GitPath : Sets the path to use for the Git executable. Defaults to "git" (assuming it is in the PATH).
+
+$ LorePath : Sets the path to use for the Lore executable. Defaults to "lore" (assuming it is in the PATH).
 
 ### GDKPlatform
 

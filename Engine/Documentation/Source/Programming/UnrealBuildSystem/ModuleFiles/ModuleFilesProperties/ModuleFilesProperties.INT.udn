@@ -2,7 +2,7 @@ Availability: NoPublish
 Title: Build Configuration Properties Page
 Crumbs:
 Description: This is a procedurally generated markdown page.
-Version: 5.9
+Version: 6.0
 
 ### Read-Only Properties
 
@@ -94,7 +94,7 @@ $ AdditionalBundleResources (List&lt;BundleResource&gt;): List of addition resou
 
 $ TypeLibraries (List&lt;TypeLibrary&gt;): List of type libraries that we need to generate headers for (Windows only)
 
-$ PublicDelayLoadDLLs (List&lt;String&gt;): List of delay load DLLs - typically used for External (third party) modules
+$ PublicDelayLoadDLLs (List&lt;String&gt;): List of dynamic libraries to opt into the behaviours described in the Remarks section below.
 
 $ PrivateDefinitions (List&lt;String&gt;): Private compiler definitions for this module
 

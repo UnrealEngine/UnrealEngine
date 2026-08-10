@@ -2,7 +2,7 @@ Availability: NoPublish
 Title: Build Configuration Properties Page
 Crumbs:
 Description: This is a procedurally generated markdown page.
-Version: 5.9
+Version: 6.0
 
 ### Read-Only Properties
 
@@ -12,11 +12,15 @@ $ IsTestTarget (Boolean): Whether this is a low level tests target.
 
 $ ExplicitTestsTarget (Boolean): Whether this is a test target explicitly defined. Explicitley defined test targets always inherit from TestTargetRules and define their own tests. Implicit test targets are created from existing targets when building with -Mode=Test and they include tests from all dependencies.
 
+$ ImplicitTestsTarget (Boolean): Whether this is an implicit test target, created from an existing target. Explicit targets derive from TestTargetRules, implicit targets are always wrapped in a TestTargetRules instance.
+
 $ WithLowLevelTests (Boolean): Controls the value of WITH_LOW_LEVEL_TESTS that dictates whether module-specific low level tests are compiled in or not.
 
 $ IncludeTestsFolder (Boolean): Whether the Tests folder at first level of module directory is always included into compilation.
 
 $ Architecture (UnrealArch): Gets the Architecture in the normal case where there is a single Architecture in Architectures (this will throw an exception if there is more than one architecture specified)
+
+$ DisablePluginModules (Dictionary&lt;String, HashSet&lt;String&gt;&gt;): Mapping of plugin name to set of modules to disable. Can be used to disable individual modules in a target that otherwise needs the rest of the plugin.
 
 $ bIWYU (Boolean): Enables "include what you use" by default for modules in this target. Changes the default PCH mode for any module in this project to PCHUsageMode.UseExplicitOrSharedPCHs.
 
@@ -90,37 +94,11 @@ $ bIsEngineInstalled (Boolean): Expose a setting for whether or not the engine i
 
 
 ### Read/Write Properties
-$ BuildPlugins (List&lt;String&gt;): Additional plugins that are built for this target type but not enabled.
-
-$ AdditionalPlugins (List&lt;String&gt;): A list of additional plugins which need to be included in this target. This allows referencing non-optional plugin modules which cannot be disabled, and allows building against specific modules in program targets which do not fit the categories in ModuleHostType.
-
-$ EnablePlugins (List&lt;String&gt;): Additional plugins that should be included for this target.
-
-$ DisablePlugins (List&lt;String&gt;): List of plugins to be disabled for this target. Note that the project file may still reference them, so they should be marked as optional to avoid failing to find them at runtime.
-
-$ OptionalPlugins (List&lt;String&gt;): Additional plugins that should be included for this target if they are found.
-
-$ InternalPluginDependencies (List&lt;String&gt;): A list of Plugin names that are allowed to exist as dependencies without being defined in the uplugin descriptor
-
-$ DisableMergingModuleAndGeneratedFilesInUnityFiles (String[]): List of modules that disables merging module and generated cpp files in the same unity files.
-
-$ bShowIncludes (Boolean): Print out files that are included by each source file
-
-$ StaticAnalyzerPVSConfigs (List&lt;String&gt;): Paths to PVS-Studio .pvsconfig configuration files
-
-$ DisableUnityBuildForModules (String[]): List of modules to disable unity builds for
-
-$ EnableOptimizeCodeForModules (String[]): List of modules to enable optimizations for
-
-$ DisableOptimizeCodeForModules (String[]): List of modules to disable optimizations for
-
-$ OptimizeForSizeModules (String[]): List of modules to optimize for size. This allows the target to override module optimization level Note that this may disable PCH usage if a private PCH is not provided
-
-$ OptimizeForSizeAndSpeedModules (String[]): List of modules to optimize for size and speed. This allows the target to override module optimization level Note that this may disable PCH usage if a private PCH is not provided
-
 $ Name (String): The name of this target
 
-$ SelectedTestModuleNames (List&lt;String&gt;): The selection of test modules to be exclusively included in compilation (no other modules tests will be included).
+$ SelectedTestModuleNames (List&lt;String&gt;): The selection of test modules to build a custom implicit test executable.
+
+$ ExclusiveTestModuleNames (List&lt;String&gt;): The selection of test modules to be exclusively included in compilation (no other modules tests will be included).
 
 $ Logger (ILogger): Logger for output relating to this target. Set before the constructor is run from
 
@@ -156,6 +134,8 @@ $ bUsesSlate (Boolean): Whether the project uses visual Slate UI (as opposed to 
 
 $ bUseStaticCRT (Boolean): Forces linking against the static CRT. This is not fully supported across the engine due to the need for allocator implementations to be shared (for example), and TPS libraries to be consistent with each other, but can be used for utility programs.
 
+$ bUsesIntelTBB (Boolean): Whether to depend on IntelTBB.
+
 $ bDebugBuildsActuallyUseDebugCRT (Boolean): Enables the debug C++ runtime (CRT) for debug builds. By default we always use the release runtime, since the debug version isn't particularly useful when debugging Unreal Engine projects, and linking against the debug CRT libraries forces our third party library dependencies to also be compiled using the debug CRT (and often perform more slowly). Often it can be inconvenient to require a separate copy of the debug versions of third party static libraries simply so that you can debug your program's code.
 
 $ bLegalToDistributeBinary (Boolean): Whether the output from this target can be publicly distributed, even if it has dependencies on modules that are in folders with special restrictions (eg. CarefullyRedist, NotForLicensees, NoRedist).
@@ -170,9 +150,23 @@ $ bBuildAllModules (Boolean): Build all the modules that are valid for this targ
 
 $ VSTestRunSettingsFile (FileReference): Set this to reference a VSTest run settings file from generated projects.
 
+$ BuildPlugins (List&lt;String&gt;): Additional plugins that are built for this target type but not enabled.
+
+$ bEnableAllTestPlugins (Boolean): When true, UBT compiles every discovered plugin marked bTestPlugin in its .uplugin, without each being named in BuildPlugins. Setting it on a Program target is an error; it runs in Shipping so test plugin content still cooks. Default false.
+
 $ bRuntimeDependenciesComeFromBuildPlugins (Boolean): If this is true, then the BuildPlugins list will be used to populate RuntimeDependencies, rather than EnablePlugins
 
+$ AdditionalPlugins (List&lt;String&gt;): A list of additional plugins which need to be included in this target. This allows referencing non-optional plugin modules which cannot be disabled, and allows building against specific modules in program targets which do not fit the categories in ModuleHostType.
+
+$ EnablePlugins (List&lt;String&gt;): Additional plugins that should be included for this target.
+
+$ DisablePlugins (List&lt;String&gt;): List of plugins to be disabled for this target. Note that the project file may still reference them, so they should be marked as optional to avoid failing to find them at runtime.
+
+$ OptionalPlugins (List&lt;String&gt;): Additional plugins that should be included for this target if they are found.
+
 $ bAllowEnginePluginsEnabledByDefault (Boolean): If false, suppress loading "enabled by default" engine plugins not explicitly enabled by the project or target files.
+
+$ InternalPluginDependencies (List&lt;String&gt;): A list of Plugin names that are allowed to exist as dependencies without being defined in the uplugin descriptor
 
 $ PakSigningKeysFile (String): Path to the set of pak signing keys to embed in the executable.
 
@@ -405,6 +399,8 @@ $ bForceUnityBuild (Boolean): Whether to force C++ source files to be combined i
 
 $ bAlwaysUseUnityForGeneratedFiles (Boolean): Whether to force generated files to be placed in a unity file even when unity files are otherwise disabled. It is not recommended to disable this unless debugging issues with UHT file generation.
 
+$ DisableMergingModuleAndGeneratedFilesInUnityFiles (String[]): List of modules that disables merging module and generated cpp files in the same unity files.
+
 $ bUseAdaptiveUnityBuild (Boolean): Use a heuristic to determine which files are currently being iterated on and exclude them from unity blobs. This results in faster incremental compile times. For Perforce repositories, the current implementation uses the read-only flag to distinguish the working set, assuming that files will be made writable by the source control system if they are being modified. For Git repositories, the implementation uses the git status command. Source code archives downloaded from Git as .zip files are not supported.
 
 $ bAdaptiveUnityDisablesOptimizations (Boolean): Disable optimization for files that are in the adaptive non-unity working set.
@@ -434,6 +430,8 @@ $ bValidateFormatStrings (Boolean): Emits compilation errors for incorrect UE_LO
 $ CppCompileWarningSettings (CppCompileWarnings): C++ Warnings settings object used by the target
 
 $ bWarningsAsErrors (Boolean): Whether to enable all warnings as errors. UE enables most warnings as errors already, but disables a few (such as deprecation warnings).
+
+$ bShowIncludes (Boolean): Print out files that are included by each source file
 
 $ bRetainFramePointers (Boolean): Forces frame pointers to be retained this is usually required when you want reliable callstacks e.g. mallocframeprofiler
 
@@ -490,6 +488,8 @@ $ bStaticAnalyzerExtensions (Boolean): Enable additional analyzer extension warn
 $ StaticAnalyzerMode (StaticAnalyzerMode): The mode to use for the static analyzer. This is only supported for Clang. Shallow mode completes quicker but is generally not recommended.
 
 $ StaticAnalyzerPVSPrintLevel (Int32): The level of warnings to print when analyzing using PVS-Studio
+
+$ StaticAnalyzerPVSConfigs (List&lt;String&gt;): Paths to PVS-Studio .pvsconfig configuration files
 
 $ bStaticAnalyzerProjectOnly (Boolean): Only run static analysis against project modules, skipping engine modules
 
@@ -569,8 +569,6 @@ $ bFlushBuildDirOnRemoteMac (Boolean): Whether to clean Builds directory on a re
 
 $ bPrintToolChainTimingInfo (Boolean): Whether to write detailed timing info from the compiler and linker.
 
-$ bParseTimingInfoForTracing (Boolean): Whether to parse timing data into a tracing file compatible with chrome://tracing.
-
 $ bPublicSymbolsByDefault (Boolean): Whether to expose all symbols as public by default on POSIX platforms
 
 $ bIdenticalCodeFolding (Boolean): Enables Identical Code Folding (Clang toolchains)
@@ -633,6 +631,16 @@ $ AdditionalLinkerArguments (String): Additional arguments to pass to the linker
 
 $ MemoryPerActionGB (Double): Max amount of memory that each compile action may require. Used by ParallelExecutor to decide the maximum number of parallel actions to start at one time.
 
+$ DisableUnityBuildForModules (String[]): List of modules to disable unity builds for
+
+$ EnableOptimizeCodeForModules (String[]): List of modules to enable optimizations for
+
+$ DisableOptimizeCodeForModules (String[]): List of modules to disable optimizations for
+
+$ OptimizeForSizeModules (String[]): List of modules to optimize for size. This allows the target to override module optimization level Note that this may disable PCH usage if a private PCH is not provided
+
+$ OptimizeForSizeAndSpeedModules (String[]): List of modules to optimize for size and speed. This allows the target to override module optimization level Note that this may disable PCH usage if a private PCH is not provided
+
 $ GeneratedProjectName (String): When generating project files, specifies the name of the project file to use when there are multiple targets of the same type.
 
 $ OptedInModulePlatforms (UnrealTargetPlatform[]): If this is non-null, then any platforms NOT listed will not be allowed to have modules in their directories be created
@@ -694,5 +702,7 @@ $ ModuleIncludePathWarningLevel (WarningLevel): How to treat general module incl
 $ ModuleIncludePrivateWarningLevel (WarningLevel): How to treat private module include path validation messages, where a module is adding an include path that exposes private headers
 
 $ ModuleIncludeSubdirectoryWarningLevel (WarningLevel): How to treat unnecessary module sub-directory include path validation messages
+
+$ bParseTimingInfoForTracing (Boolean): Whether to parse timing data into a tracing file compatible with chrome://tracing.
 
 
