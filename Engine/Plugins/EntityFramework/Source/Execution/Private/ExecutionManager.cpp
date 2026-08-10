@@ -55,7 +55,7 @@ static FAutoConsoleVariableRef CVarDumpExecutionState(
 	TEXT("Dump ExecutionState.dot after each graph rebuild. Includes per-node topological index, bSignalable, bIsSignalable, and per-subgraph signalability classification."),
 	ECVF_Default);
 
-static int32 GValidateExecutionGraphsOnRegistration = 1;
+static int32 GValidateExecutionGraphsOnRegistration = 0;
 static FAutoConsoleVariableRef CVarValidateExecutionGraphsOnRegistration(
 	TEXT("EntityFrameWork.Execution.ValidateOnRegistration"),
 	GValidateExecutionGraphsOnRegistration,
