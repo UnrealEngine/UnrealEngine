@@ -104,7 +104,8 @@ void FMassProcessingPhase::ExecuteTick(float DeltaTime, ELevelTick TickType, ENa
 				{
 					ObserversLockPtr = nullptr;
 				};
-			const FGraphEventRef CleanupEvent = ProcessingQueue.Execute_GetEventRef(MoveTemp(Context), OnProcessingDone, CurrentThread, OnPreCommandFlush);
+			const FGraphEventRef CleanupEvent = ProcessingQueue.Execute_GetEventRef(MoveTemp(Context), OnProcessingDone, CurrentThread, OnPreCommandFlush
+				, PhaseManager->ShouldBlockMainThreadDuringProcessing());
 			if (CleanupEvent.IsValid())
 			{
 				MyCompletionGraphEvent->DontCompleteUntil(CleanupEvent);

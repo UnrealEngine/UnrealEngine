@@ -751,10 +751,12 @@ namespace UE::Mass::Testing
 /** Test-time TaskGraph task for triggering processing phases. */
 struct FMassTestPhaseTickTask
 {
-	FMassTestPhaseTickTask(const TSharedRef<FMassProcessingPhaseManager>& InPhaseManager, const EMassProcessingPhase InPhase, const float InDeltaTime);
+	FMassTestPhaseTickTask(const TSharedRef<FMassProcessingPhaseManager>& InPhaseManager, const EMassProcessingPhase InPhase, const float InDeltaTime
+		, const ENamedThreads::Type InDesiredThread = ENamedThreads::GameThread);
 
 	static TStatId GetStatId();
-	static ENamedThreads::Type GetDesiredThread();
+	// Non-static so tests can dispatch phases to the game thread's local queue, mirroring the editor tick.
+	ENamedThreads::Type GetDesiredThread() const;
 	static ESubsequentsMode::Type GetSubsequentsMode();
 
 	void DoTask(ENamedThreads::Type CurrentThread, const FGraphEventRef& MyCompletionGraphEvent);
@@ -763,6 +765,7 @@ private:
 	const TSharedRef<FMassProcessingPhaseManager> PhaseManager;
 	const EMassProcessingPhase Phase = EMassProcessingPhase::MAX;
 	const float DeltaTime = 0.f;
+	const ENamedThreads::Type DesiredThread = ENamedThreads::GameThread;
 };
 
 /** The main point of this FMassProcessingPhaseManager extension is to disable world-based ticking, even if a world is available. */

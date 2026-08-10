@@ -49,6 +49,11 @@ public:
 	/** Starts/stops simulation ticking for all worlds, based on new `mass.SimulationTickingEnabled` cvar value */
 	MASSSIMULATION_API static void HandleSimulationTickingEnabledCVarChange(IConsoleVariable*);
 
+#if WITH_EDITOR
+	/** Applies the new `mass.Simulation.BlockMainThreadInEditorWorlds` cvar value to the editor worlds it affects */
+	MASSSIMULATION_API static void HandleBlockMainThreadInEditorWorldsCVarChange(IConsoleVariable*);
+#endif // WITH_EDITOR
+
 	/**
 	 * Determine if this Simulation is currently paused.
 	 * 

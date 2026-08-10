@@ -97,22 +97,13 @@ namespace UE::Mass
 
 	void FProcessingQueue::Execute(FProcessingContext&& ProcessingContext, TFunction<void()> OnDoneNotification, ENamedThreads::Type CurrentThread, TFunction<void()> OnPreCommandFlushNotification)
 	{
-		const bool bWasBlocking = bBlockMainThread;
-		bBlockMainThread = true;
-		Execute_GetEventRef(MoveTemp(ProcessingContext), OnDoneNotification, CurrentThread, OnPreCommandFlushNotification);
-		bBlockMainThread = bWasBlocking;
+		Execute_GetEventRef(MoveTemp(ProcessingContext), OnDoneNotification, CurrentThread, OnPreCommandFlushNotification, /*bBlockMainThread=*/true);
 	}
 
-	FGraphEventRef FProcessingQueue::Execute_GetEventRef(FProcessingContext&& ProcessingContext, TFunction<void()> OnDoneNotification, ENamedThreads::Type CurrentThread, TFunction<void()> OnPreCommandFlushNotification)
+	FGraphEventRef FProcessingQueue::Execute_GetEventRef(FProcessingContext&& ProcessingContext, TFunction<void()> OnDoneNotification, ENamedThreads::Type CurrentThread
+		, TFunction<void()> OnPreCommandFlushNotification, bool bBlockMainThread)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE_STR("Mass FProcessingQueue::Execute");
-
-#if WITH_EDITOR
-		// The editor Mass environment relies on processing blocking the main thread to completion.
-		// The game-side default of bBlockMainThread=false is not safe here, so force it on in editor builds.
-		// Note: this also covers PIE since PIE runs in editor builds; that's an acceptable tradeoff for simplicity.
-		bBlockMainThread = true;
-#endif // WITH_EDITOR
 
 		if (bProcessorListDirty)
 		{

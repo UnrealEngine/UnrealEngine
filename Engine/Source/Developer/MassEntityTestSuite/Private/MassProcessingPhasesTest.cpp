@@ -1,6 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AITestsCommon.h"
+#include "Async/Async.h"
+#include "Async/TaskGraphInterfaces.h"
+#include "HAL/IConsoleManager.h"
 #include "Mass/EntityManager.h"
 #include "MassProcessingPhaseManager.h"
 #include "MassEntityTestTypes.h"
@@ -135,6 +138,87 @@ struct FTestSetupTest : FProcessingPhasesTestBase
 	}
 };
 IMPLEMENT_AI_LATENT_TEST(FTestSetupTest, "System.Mass.ProcessingPhases.SetupTest");
+
+/**
+ * Consumers that need the game thread to themselves during processing dispatch their phases to the game thread's
+ * local queue and pump only that queue, which relies on the dispatch thread surviving the trip through TriggerPhase.
+ * This covers that: with phases on the local queue, a local-queue pump has to run them, and anything else already
+ * waiting on that queue runs too.
+ */
+struct FLocalQueuePhaseDispatchTest : FProcessingPhasesTestBase
+{
+	using Super = FProcessingPhasesTestBase;
+
+	bool bLocalQueueTaskRan = false;
+	bool bProcessingQueueEnabled = false;
+
+	virtual bool SetUp() override
+	{
+		if (Super::SetUp())
+		{
+			const IConsoleVariable* UseProcessingQueueCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("mass.UseProcessingQueue"));
+			bProcessingQueueEnabled = UseProcessingQueueCVar != nullptr && UseProcessingQueueCVar->GetBool();
+
+			// Local-queue dispatch needs both this and mass.UseProcessingQueue. Without blocking, the queue's
+			// cleanup task goes to the main queue, which this test never pumps, so the phases never complete.
+			PhaseManager->SetBlockMainThreadDuringProcessing(true);
+			return true;
+		}
+		return false;
+	}
+
+	virtual bool PopulatePhasesConfig() override
+	{
+		PhasesConfig[0].ProcessorCDOs.Add(GetMutableDefault<UMassTestStaticCounterProcessor>());
+		return true;
+	}
+
+	virtual bool Update() override
+	{
+		if (bProcessingQueueEnabled == false)
+		{
+			AITEST_INFO(TEXT("Skipping: this test requires mass.UseProcessingQueue to be enabled."));
+			return true;
+		}
+
+		// Queued ahead of the phase tasks, so pumping the local queue must run it.
+		AsyncTask(ENamedThreads::GameThread_Local, [this]()
+		{
+			bLocalQueueTaskRan = true;
+		});
+
+		FGraphEventRef LocalQueueCompletionEvent;
+		for (int PhaseIndex = 0; PhaseIndex < (int)EMassProcessingPhase::MAX; ++PhaseIndex)
+		{
+			const FGraphEventArray Prerequisites = { LocalQueueCompletionEvent };
+			LocalQueueCompletionEvent = TGraphTask<UE::Mass::Testing::FMassTestPhaseTickTask>::CreateTask(&Prerequisites)
+				.ConstructAndDispatchWhenReady(PhaseManager.ToSharedRef(), EMassProcessingPhase(PhaseIndex), DeltaTime, ENamedThreads::GameThread_Local);
+		}
+
+		if (LocalQueueCompletionEvent.IsValid())
+		{
+			FTaskGraphInterface::Get().ProcessUntilTasksComplete({ LocalQueueCompletionEvent }, ENamedThreads::GameThread_Local);
+		}
+
+		// The task above captures this fixture, so make sure it has run before returning rather than leaving it on
+		// the shared queue.
+		FTaskGraphInterface::Get().ProcessThreadUntilIdle(ENamedThreads::GameThread_Local);
+
+		return true;
+	}
+
+	virtual void VerifyLatentResults() override
+	{
+		if (bProcessingQueueEnabled == false)
+		{
+			AITEST_INFO(TEXT("Skipped: mass.UseProcessingQueue was disabled, so the local-queue path was never exercised."));
+			return;
+		}
+
+		AITEST_TRUE_LATENT("Pumping the local queue should also run work already waiting on it", bLocalQueueTaskRan);
+	}
+};
+IMPLEMENT_AI_LATENT_TEST(FLocalQueuePhaseDispatchTest, "System.Mass.ProcessingPhases.LocalQueueDispatch");
 
 } // FMassProcessingPhasesTest
 

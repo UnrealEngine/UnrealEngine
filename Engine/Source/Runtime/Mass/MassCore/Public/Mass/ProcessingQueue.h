@@ -38,18 +38,17 @@ namespace UE::Mass
 		UE_API void Execute(FProcessingContext&& ProcessingContext, TFunction<void()> OnDoneNotification, ENamedThreads::Type CurrentThread, TFunction<void()> OnPreCommandFlushNotification);
 
 		/**
-		 * Immediately execute the processors in the queue.
-		 * Will block the calling threa when bBlockMainThread is true.
-		 * 
-		 * Returns a graph event the caller can chain on. 
+		 * Immediately execute the processors in the queue. Blocks until the game-thread processors are done either
+		 * way. With bBlockMainThread true it also waits for the ones on worker threads and flushes commands before
+		 * returning.
+		 *
+		 * Returns a graph event the caller can chain on.
 		 */
-		UE_API FGraphEventRef Execute_GetEventRef(FProcessingContext&& ProcessingContext, TFunction<void()> OnDoneNotification, ENamedThreads::Type CurrentThread, TFunction<void()> OnPreCommandFlushNotification);
+		UE_API FGraphEventRef Execute_GetEventRef(FProcessingContext&& ProcessingContext, TFunction<void()> OnDoneNotification, ENamedThreads::Type CurrentThread
+			, TFunction<void()> OnPreCommandFlushNotification, bool bBlockMainThread);
 
 		/**  Resolve dependencies and build the contention matrices for the current processor list */
 		UE_API void InitQueue();
-
-		/** Should Execute(...) await the completion of all processors before returning */
-		bool bBlockMainThread = false;
 
 	private:
 		friend FProcessorWorker;

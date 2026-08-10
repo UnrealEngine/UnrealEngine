@@ -215,6 +215,17 @@ public:
 	bool IsPaused() const;
 
 	/**
+	 * Controls whether the processing-queue path blocks the calling (game) thread to completion during each phase,
+	 * with non-pumping waits, so foreign game-thread tasks cannot be serviced mid-phase. Only has an effect while
+	 * mass.UseProcessingQueue is true. Defaults to off, which is what game and PIE worlds run with.
+	 * UMassEntityEditorSubsystem always enables it for the editor's own phase manager. Editor worlds driven by
+	 * UMassSimulationSubsystem enable it through mass.Simulation.BlockMainThreadInEditorWorlds, which defaults to
+	 * off to match game behavior.
+	 */
+	void SetBlockMainThreadDuringProcessing(bool bInBlock) { bBlockMainThreadDuringProcessing = bInBlock; }
+	bool ShouldBlockMainThreadDuringProcessing() const { return bBlockMainThreadDuringProcessing; }
+
+	/**
 	 * Pause this phase manager at the earliest opportunity (on next FrameEnd phase end).
 	 * This allows the current phase cycle to complete before the pause takes effect.
 	 */
@@ -323,6 +334,8 @@ protected:
 
 	EProcessorExecutionFlags ProcessorExecutionFlags = EProcessorExecutionFlags::None;
 	bool bIsAllowedToTick = false;
+
+	bool bBlockMainThreadDuringProcessing = false;
 
 	bool bIsPaused = false;
 	bool bIsPauseTogglePending = false;
