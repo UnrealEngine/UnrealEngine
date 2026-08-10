@@ -302,11 +302,14 @@ TEST_CASE("Graph.Benchmarks")
 		}
 	}
 
+	// The walk results are accumulated and returned from each benchmark so the
+	// optimizer cannot eliminate the (pure) walks - Catch2 formally consumes
+	// values returned from the benchmarked callable.
 	BENCHMARK("Build, Walk")
 	{
 		ResetXorshift();
 		FGraph<unsigned> Graph = BuildGraph();
-		WalkGraph(Graph);
+		return WalkGraph(Graph);
 	};
 
 	BENCHMARK("Transact(Build), Walk")
@@ -314,14 +317,16 @@ TEST_CASE("Graph.Benchmarks")
 		ResetXorshift();
 		FGraph<unsigned> Graph;
 		AutoRTFM::Testing::Commit([&]() { Graph = BuildGraph(); });
-		WalkGraph(Graph);
+		return WalkGraph(Graph);
 	};
 
 	BENCHMARK("Build, Transact(Walk)")
 	{
 		ResetXorshift();
 		FGraph<unsigned> Graph = BuildGraph();
-		AutoRTFM::Testing::Commit([&]() { WalkGraph(Graph); });
+		unsigned Result = 0;
+		AutoRTFM::Testing::Commit([&]() { Result = WalkGraph(Graph); });
+		return Result;
 	};
 
 	BENCHMARK("Transact(Build), Transact(Walk)")
@@ -329,28 +334,36 @@ TEST_CASE("Graph.Benchmarks")
 		ResetXorshift();
 		FGraph<unsigned> Graph;
 		AutoRTFM::Testing::Commit([&]() { Graph = BuildGraph(); });
-		AutoRTFM::Testing::Commit([&]() { WalkGraph(Graph); });
+		unsigned Result = 0;
+		AutoRTFM::Testing::Commit([&]() { Result = WalkGraph(Graph); });
+		return Result;
 	};
 
 	BENCHMARK("Transact(Build, Walk)")
 	{
 		ResetXorshift();
+		unsigned Result = 0;
 		AutoRTFM::Testing::Commit([&]
 		{
 			FGraph<unsigned> Graph = BuildGraph();
-			WalkGraph(Graph);
+			Result = WalkGraph(Graph);
 		});
+		return Result;
 	};
 
 	BENCHMARK("Transact(Build, Walk, Abort)")
 	{
 		ResetXorshift();
+		unsigned Result = 0;
 		AutoRTFM::Testing::Abort([&]
 		{
 			FGraph<unsigned> Graph = BuildGraph();
-			WalkGraph(Graph);
+			const unsigned Walked = WalkGraph(Graph);
+			// An open write survives the abort, keeping the walk observable.
+			AutoRTFM::Open([&] { Result = Walked; });
 			AutoRTFM::AbortTransaction();
 		});
+		return Result;
 	};
 }
 

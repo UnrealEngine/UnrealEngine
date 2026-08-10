@@ -248,10 +248,14 @@ TEST_CASE("MemoryTracker.Benchmarks")
 		std::vector<void*> Addresses = PopulateTrackerAndPickAddresses(/* bUsed */ true);
 		Meter.measure([&]
 		{
+			// Accumulate and return the results so the optimizer cannot eliminate
+			// the calls - Catch2 formally consumes the returned value.
+			size_t NumContained = 0;
 			for (void* Address : Addresses)
 			{
-				Tracker.Contains(Address, 4);
+				NumContained += Tracker.Contains(Address, 4) ? 1 : 0;
 			}
+			return NumContained;
 		});
 	};
 
@@ -260,10 +264,14 @@ TEST_CASE("MemoryTracker.Benchmarks")
 		std::vector<void*> Addresses = PopulateTrackerAndPickAddresses(/* bUsed */ false);
 		Meter.measure([&]
 		{
+			// Accumulate and return the results so the optimizer cannot eliminate
+			// the calls - Catch2 formally consumes the returned value.
+			size_t NumContained = 0;
 			for (void* Address : Addresses)
 			{
-				Tracker.Contains(Address, 4);
+				NumContained += Tracker.Contains(Address, 4) ? 1 : 0;
 			}
+			return NumContained;
 		});
 	};
 

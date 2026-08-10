@@ -939,7 +939,11 @@ bloat the binary with per-function prefix words.
 For an instrumented translation unit, `ApplyMagicConstant` runs over every
 function:
 - If the function has a closed variant: stores the closed function pointer (Windows)
-  or a relative offset (Linux) with a magic constant in the upper bits.
+  or a relative offset (Linux) with a magic constant in the upper bits. The
+  function is also recorded in the `PrefixTiedToClosed` set: the embedded
+  reference structurally ties the open function to its closed variant for
+  linker ICF purposes, making the unique-asm ICF defeat unnecessary (see
+  [ICF Defeat](#9-icf-defeat-defeatthedreadedicf)).
 - If the function has no closed variant: no prefix data is attached. The runtime
   therefore treats the absence of the magic prefix in the bytes preceding an open
   function as "no closed variant" (see the collision-risk note below).
@@ -979,14 +983,59 @@ that property.
 
 #### 9. ICF Defeat (`DefeatTheDreadedICF`)
 
-Linker Identical Code Folding (ICF) would merge functions with identical bodies,
-breaking the open-to-closed mapping (two open functions that happen to have the same
-body would share a single address, but they have different closed variants).
+Linker Identical Code Folding (ICF) could merge open functions with identical
+bodies, breaking the open-to-closed mapping (two open functions that happen to
+have the same body would share a single address, but map to different closed
+variants). A common shape of this hazard: an `if (AutoRTFM::IsClosed()) { ... }`
+branch constant-folds away in the open compilation, producing identical open
+bodies whose closed clones differ (see `Lit/AutoRTFM/Linkage/ICFFoldSafety.cpp`
+for the end-to-end link-time verification).
 
-Unique inline assembly is injected at the start of every non-instrumented function
+The defeat is unique inline assembly injected at the start of a function,
 using a Fibonacci hash of the function name:
 - x86: `mov $hash, %eax`
 - AArch64: `movz x9, $lo` / `movk x9, $hi, lsl 16`
+
+It is only applied where a closed mapping exists **without** a structural tie
+the linker can see (a blanket defeat on every uninstrumented function is not
+needed, and restricting it reduced a large server binary by 10.5%). Every
+defined function falls into one of these cases:
+
+- **Instrumented clones and synthesized lookup wrappers** (the
+  `SkipICFDefeating` set): never receive the defeat asm.
+- **No closed mapping** (`MapOpenToClosed` returns null): can fold freely. A
+  lookup on the folded address misses for every function that folded into it,
+  which is exactly the behavior each of them had individually.
+- **Prefix tied to closed** (the `PrefixTiedToClosed` set, populated by
+  `ApplyMagicConstant` when it embeds a reference to the closed variant in the
+  prefix data): safe to fold without the defeat asm. The reference is part of
+  the section contents that linker ICF compares, so two opens can only fold
+  when their closed variants are themselves ICF-equivalent - in which case
+  folding preserves both the mapping and the behavior. Same-module closed
+  clones are additionally emitted into the same ELF section as their open
+  function (see [Platform Differences](#platform-differences)), making the
+  [open+closed] pair a single atomic unit for ICF.
+- **Closed mapping without a structural tie**: receives the unique defeat asm.
+  This covers `-autortfm-no-magic-prefix` modules (e.g. Linux shared objects)
+  and functions whose prefix data was already claimed by another feature.
+
+**ASan fake-stack suppression (`SuppressAsanFakeStack`).** The AutoRTFM runtime
+requires address-taken locals to live on the physical thread stack: it tracks
+per-transaction stack ranges to elide write recording for transaction-local
+stack memory, and asserts that the frames it inspects lie within the thread's
+stack range (e.g. `FContext::Transact`'s `TransactStackStart`).
+AddressSanitizer's use-after-return detection (the runtime default on Linux
+since compiler-rt 16) breaks that assumption by moving address-taken locals
+into a heap-allocated "fake stack" frame - but ASan disables the fake stack
+for any function containing inline assembly (`FunctionStackPoisoner`:
+`DoStackMalloc &= !HasInlineAsm`), so the blanket defeat asm used to provide
+that suppression incidentally. Where the defeat asm is no longer emitted (the
+no-closed-mapping and prefix-tied cases above), the pass instead inserts an
+empty `asm sideeffect ""` into functions carrying `Attribute::SanitizeAddress`:
+it emits zero code bytes and is identical in every function, so linker ICF
+folding is unaffected, but it keeps ASan's fake stack disabled. Instrumented
+clones are deliberately left alone: they never received the defeat asm, so
+they have always been eligible for the fake stack.
 
 #### 10. Global Constructor Injection
 
@@ -1134,7 +1183,7 @@ directives in `llvm/lib/Transforms/Instrumentation/CMakeLists.txt` and
 | Option | Default | Description |
 |--------|---------|-------------|
 | `-autortfm-verify` | off | Runs LLVM module verification after each pass phase |
-| `-autortfm-no-magic-prefix` | off | Disables prefix data for open-to-closed lookup (for shared objects) |
+| `-autortfm-no-magic-prefix` | off | Disables prefix data for open-to-closed lookup (for shared objects); the prefix's structural tie to the closed variant is then absent, so functions with a closed mapping receive the unique-asm ICF defeat (see [ICF Defeat](#9-icf-defeat-defeatthedreadedicf)) |
 | `-autortfm-closed-static-linkage` | off | Uses static linkage for known closed functions (errors on missing) |
 | `-autortfm-error-on-unsupported` | off | Turns unsupported-instruction warnings into errors |
 | `-autortfm-enable-redirection-instrumentation` | off | Enables load/store redirection for non-zero address space pointers |

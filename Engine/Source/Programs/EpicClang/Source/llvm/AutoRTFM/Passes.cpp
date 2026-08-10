@@ -1217,6 +1217,10 @@ struct AutoRTFMInstrumentationPassImpl final
             Constant* const ClosedFAsInt = ConstantExpr::getPtrToInt(ClosedF, Ty.Int64);
             // Windows' linker can't properly handle offsets and Linux can't handle relocating bare pointers
             // this allows both platforms to have the benefit of fast closed function lookup
+            // The prefix references the closed variant, so linker ICF can only
+            // fold opens whose closed variants also match (see DefeatTheDreadedICF).
+            PrefixTiedToClosed.insert(&F);
+
             if (bIsTargetWindows)
             {
                 // The top 16-bits of the pointer will be 0, so doing an add that only has
@@ -3068,6 +3072,29 @@ struct AutoRTFMInstrumentationPassImpl final
         }
     }
 
+    // ASan's use-after-return support moves address-taken locals to a heap
+    // "fake stack", but the AutoRTFM runtime needs them on the thread stack
+    // (it tracks per-transaction stack ranges, and FContext::Transact asserts
+    // this). ASan skips the fake stack for functions containing inline asm
+    // (FunctionStackPoisoner: `DoStackMalloc &= !HasInlineAsm`), which the
+    // ICF-defeat asm used to provide. Where that asm is no longer emitted,
+    // insert an empty asm instead: it emits no code and is identical in every
+    // function, so linker ICF still folds as intended. Instrumented clones
+    // never had the defeat asm, so they keep using the fake stack.
+    // (#jira SOL-9807).
+    void SuppressAsanFakeStack(Function& F)
+    {
+        if (!F.hasFnAttribute(Attribute::SanitizeAddress))
+        {
+            return;
+        }
+
+        FunctionType* const FTy = FunctionType::get(Ty.Void, /*isVarArg=*/false);
+        InlineAsm* const IA = InlineAsm::get(FTy, "", "", /*hasSideEffects=*/true);
+        IRBuilder<> Builder(&*F.getEntryBlock().getFirstNonPHIOrDbgOrLifetime());
+        Builder.CreateCall(FTy, IA);
+    }
+
     // Identical Code Folding (ICF) can mess with the open -> closed mapping of functions
     // because we could have two identical open functions that map to two different closed
     // ones, and ICF would then fold the open ones together and wrongly map both to one of
@@ -3133,6 +3160,25 @@ struct AutoRTFMInstrumentationPassImpl final
             // should be folded away by ICF.
             if (IFM.IsInstrumentedClone(&F) || SkipICFDefeating.contains(&F))
             {
+                continue;
+            }
+
+            // No closed mapping: folding is harmless, lookups miss either way.
+            Function* const ClosedF = IFM.MapOpenToClosed(&F);
+            if (ClosedF == nullptr)
+            {
+                SuppressAsanFakeStack(F);
+                continue;
+            }
+
+            // The magic prefix references the closed variant, so two opens can
+            // only fold if their closed variants also fold - the mapping stays
+            // correct. The unique asm is only needed when a closed mapping has
+            // no such tie: -autortfm-no-magic-prefix modules and functions
+            // whose prefix data was already taken.
+            if (PrefixTiedToClosed.contains(&F))
+            {
+                SuppressAsanFakeStack(F);
                 continue;
             }
 
@@ -3465,6 +3511,7 @@ struct AutoRTFMInstrumentationPassImpl final
         IFM.Clear();
         OpenSkipsGlobalRegister.clear();
         SkipICFDefeating.clear();
+        PrefixTiedToClosed.clear();
         DeferredCallsToProcess.clear();
         Import.Clear();
 	}
@@ -3485,6 +3532,10 @@ struct AutoRTFMInstrumentationPassImpl final
     // Synthesized lookup wrappers (created during deferred-call processing) that
     // must not be folded by linker ICF. Orthogonal to the open<->closed map.
     DenseSet<Function*> SkipICFDefeating;
+
+    // Open functions whose magic prefix references their closed variant, so
+    // they don't need the unique-asm ICF defeat (see DefeatTheDreadedICF).
+    DenseSet<Function*> PrefixTiedToClosed;
 
     const bool AutoRTFMEnabled;
     const bool SanitizerEnabled;
