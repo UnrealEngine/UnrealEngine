@@ -1298,7 +1298,10 @@ namespace uba
 			if (revents & (PollERR | PollHUP | PollNVAL))
 			{
 				#if UBA_LOG_SOCKET_ERRORS
-				logger.Info(TC("SendSocket - WSAPoll revents contained error flags for socket %llu: %s (%s)"), socket.internal, LastErrorToText(SocketGetLastError()).data, hint);
+				// A hangup means the peer went away, which the owning server/client reports as a disconnect. Only flags
+				// that point at a broken socket rather than a departed peer add anything here.
+				if (!(revents & PollHUP))
+					logger.Info(TC("SendSocket - WSAPoll reported PollERR/PollNVAL for socket %llu: revents %u (%s)"), socket.internal, revents, hint);
 				#endif
 				return false;
 			}
@@ -1648,7 +1651,10 @@ namespace uba
 					if ((revents & PollIN) == 0)
 					{
 						#if UBA_LOG_SOCKET_ERRORS
-						connection.logger.Info(TC("RecvSocket - WSAPoll revents contained error for socket %llu and connection %s: %s (%s%s)"), socket.internal, GuidToString(connection.uid).str, LastErrorToText(SocketGetLastError()).data, connection.recvHint, hint);
+						// A hangup means the peer went away, which the owning server/client reports as a disconnect. Only flags
+						// that point at a broken socket rather than a departed peer add anything here.
+						if (!(revents & PollHUP))
+							connection.logger.Info(TC("RecvSocket - WSAPoll returned without PollIN for socket %llu and connection %s: revents %u (%s%s)"), socket.internal, GuidToString(connection.uid).str, revents, connection.recvHint, hint);
 						#endif
 						return false;
 					}
@@ -1670,7 +1676,16 @@ namespace uba
 			#endif
 
 			#if UBA_LOG_SOCKET_ERRORS
-			connection.logger.Info(TC("RecvSocket - read returned an err-or for socket %llu and connection %s: %s (%s%s)"), socket.internal, GuidToString(connection.uid).str, LastErrorToText(SocketGetLastError()).data, connection.recvHint, hint);
+			// A connection reset is the peer going away, which the owning server/client reports as a disconnect. Only
+			// the errors that say something else went wrong add anything here.
+			#if PLATFORM_WINDOWS
+			constexpr int connectionResetError = WSAECONNRESET;
+			#else
+			constexpr int connectionResetError = ECONNRESET;
+			#endif
+			int lastError = SocketGetLastError();
+			if (lastError != connectionResetError)
+				connection.logger.Info(TC("RecvSocket - read returned an err-or for socket %llu and connection %s: %s (%s%s)"), socket.internal, GuidToString(connection.uid).str, LastErrorToText(lastError).data, connection.recvHint, hint);
 			#endif
 			return false;
 		}
