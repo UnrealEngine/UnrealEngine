@@ -2834,7 +2834,7 @@ void FMaterialEditor::UpdatePreviewMaterial( bool bForce )
 	RefreshPreviewViewport();
 }
 
-bool FMaterialEditor::UpdateOriginalMaterial()
+bool FMaterialEditor::UpdateOriginalMaterial(bool bShowDialogs)
 {
 	if (MaterialStatsManager->GetProvideDerivedMIFlag())
 	{
@@ -2902,18 +2902,21 @@ bool FMaterialEditor::UpdateOriginalMaterial()
 		const FText JoinedErrors = FText::Join(FText::FromString(TEXT("\n")), Errors);
 		if (Material->bUsedAsSpecialEngineMaterial && bBaseMaterialFailsToCompile)
 		{
-			FSuppressableWarningDialog::FSetupInfo Info(
-				FText::Format(NSLOCTEXT("UnrealEd", "Error_CompileErrorsInDefaultMaterial", "The current material has the following compilation errors:\n{0}\nThis material is a Default Material which must be available as a code fallback at all times, compilation errors are not allowed."), JoinedErrors),
-				NSLOCTEXT("UnrealEd", "Warning_CompileErrorsInDefaultMaterial_Title", "Error: Compilation errors in Default Material"), "Error_CompileErrorsInDefaultMaterial");
-			Info.ConfirmText = NSLOCTEXT("ModalDialogs", "CompileErrorsInDefaultMaterialOk", "Ok");
-			Info.DialogMode = FSuppressableWarningDialog::EMode::DontPersistSuppressionAcrossSessions;
-			Info.WrapMessageAt = 0.0f;
+			if (bShowDialogs)
+			{
+				FSuppressableWarningDialog::FSetupInfo Info(
+					FText::Format(NSLOCTEXT("UnrealEd", "Error_CompileErrorsInDefaultMaterial", "The current material has the following compilation errors:\n{0}\nThis material is a Default Material which must be available as a code fallback at all times, compilation errors are not allowed."), JoinedErrors),
+					NSLOCTEXT("UnrealEd", "Warning_CompileErrorsInDefaultMaterial_Title", "Error: Compilation errors in Default Material"), "Error_CompileErrorsInDefaultMaterial");
+				Info.ConfirmText = NSLOCTEXT("ModalDialogs", "CompileErrorsInDefaultMaterialOk", "Ok");
+				Info.DialogMode = FSuppressableWarningDialog::EMode::DontPersistSuppressionAcrossSessions;
+				Info.WrapMessageAt = 0.0f;
 
-			FSuppressableWarningDialog CompileErrors(Info);
-			CompileErrors.ShowModal();
+				FSuppressableWarningDialog CompileErrors(Info);
+				CompileErrors.ShowModal();
+			}
 			return false;
 		}
-		else
+		else if (bShowDialogs)
 		{
 			FSuppressableWarningDialog::FSetupInfo Info(
 				FText::Format(NSLOCTEXT("UnrealEd", "Warning_CompileErrorsInMaterial", "The current material has the following compilation errors:\n{0}\nAre you sure you wish to continue?"), JoinedErrors),
@@ -7658,7 +7661,7 @@ void FMaterialEditor::PostUndo(bool bSuccess)
 		UpdatePreviewMaterial();
 		UpdatePreviewViewportsVisibility();
 		RefreshExpressionPreviews();
-		UpdateOriginalMaterial();
+		UpdateOriginalMaterial(/*bShowDialogs*/false);
 
 		// Remove any tabs are that are pending kill or otherwise invalid UObject pointers.
 		bool bNeedOpenGraphEditor = false;

@@ -324,9 +324,10 @@ public:
 
 	/**
 	 * Updates the original material with the changes made in the editor
+	 * @param  bShowDialogs True (default) to allow interactive dialogs, False to suppress them
 	 * @return true if the update was successful.  False if update was canceled (eg attempted to update Default Material with errors, which would cause a crash).
 	 */
-	bool UpdateOriginalMaterial();
+	bool UpdateOriginalMaterial(bool bShowDialogs=true);
 
 	/**
 	 * Updates list of Material Info used to show stats
