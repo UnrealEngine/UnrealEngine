@@ -2618,7 +2618,7 @@ static FValueRef TrySimplifyOperator(FEmitter& Emitter, EOperator Op, FValueRef 
 			break;
 
 		case BO_DivideFast:
-			if (A->Type.IsFloat() && B->Type.IsFloat() &&
+			if (A->Type.IsAnyFloat() && B->Type.IsFloat() &&
 				!A->HasFlags(EValueFlags::Uniform) &&
 				B->HasFlags(EValueFlags::Uniform) && (!B->IsConstant() || !B->IsIntegralConstant()))
 			{
@@ -2993,6 +2993,7 @@ static const FOperatorSignature* GetOperatorSignature(EOperator Op)
 		const FOperatorSignature UnaryFloatToBoolean = { { OPF_CheckIsArithmetic | OPF_CastToAnyFloat }, OR_BooleanWithFirstArgumentDimensions };
 		const FOperatorSignature BinaryArithmetic = { { OPF_CastToCommonArithmeticType, OPF_CastToCommonArithmeticType }, OR_FirstArgumentType };
 		const FOperatorSignature BinaryArithmeticAllowDouble = { { OPF_CastToCommonArithmeticTypeAllowDouble, OPF_CastToCommonArithmeticTypeAllowDouble }, OR_FirstArgumentTypeAllowDouble, OU_True };
+		const FOperatorSignature BinaryArithmeticAllowDoubleCastFirstOnly = { { OPF_CastToCommonArithmeticTypeAllowDouble, OPF_CheckIsArithmetic | OPF_AllowDouble }, OR_FirstArgumentTypeAllowDouble, OU_True };
 		const FOperatorSignature BinaryArithmeticLWCDemote = { { OPF_CastToCommonArithmeticTypeAllowDouble, OPF_CastToCommonArithmeticTypeAllowDouble }, OR_FirstArgumentType };
 		const FOperatorSignature BinaryInteger = { { OPF_CheckIsInteger | OPF_CastToCommonArithmeticType, OPF_CheckIsInteger | OPF_CastToCommonArithmeticType }, OR_FirstArgumentType };
 		const FOperatorSignature BinaryFloat = { { OPF_CastToCommonFloatType, OPF_CastToCommonFloatType }, OR_FirstArgumentType };
@@ -3067,7 +3068,7 @@ static const FOperatorSignature* GetOperatorSignature(EOperator Op)
 		S[BO_Subtract] 					= BinaryArithmeticAllowDouble;
 		S[BO_Multiply] 					= BinaryArithmeticAllowDouble;
 		S[BO_MatrixMultiply]			= { { OPF_CheckIsArithmetic | OPF_CastToCommonScalarKind, OPF_CheckIsArithmetic | OPF_CastToCommonScalarKind }, OR_MatrixMultiplyResult };
-		S[BO_DivideFast]				= BinaryArithmeticAllowDouble;
+		S[BO_DivideFast]				= BinaryArithmeticAllowDoubleCastFirstOnly;
 		S[BO_Divide] 					= BinaryArithmeticAllowDouble;
 		S[BO_Modulo] 					= BinaryArithmetic;
 		S[BO_BitwiseAnd]				= BinaryInteger;
