@@ -1,7 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "Containers/Set.h"
 #include "HAL/IConsoleManager.h"
 #include "Misc/MemStack.h"
+#include "Misc/ScopeExit.h"
 #include "Templates/Function.h"
 #include "uLang/SemanticAnalyzer/SemanticAnalyzer.h"
 #include "Desugarer.h"
@@ -6428,29 +6430,21 @@ private:
                     // All this extra work to handle void variant type payloads
                     EnqueueDeferredTask(Deferred_Type, [this, CapturedTypeAst, CapturedField, &Union, &Variant]() mutable {
                         TSRef<CExpressionBase> TypeRef = CapturedTypeAst.AsRef();
-
                         if (TSPtr<CExpressionBase> Analyzed = AnalyzeExpressionAst(TypeRef, SExprCtx::Default().WithResultIsUsedAsType()))
                         {
                             TypeRef = Analyzed.AsRef();
                         }
-
                         STypeTypes TypeTypes = GetTypeTypes(*TypeRef);
                         const CTypeBase* PositiveType = TypeTypes._PositiveType;
-
-                        if (IsSubtype(PositiveType, &_Program->_voidType))
-                        {
-                            AssertConstrain(PositiveType, TypeTypes._NegativeType);
-                        }
                         CapturedField->SetType(PositiveType);
-                        });
+                    });
                 }
 
                 TSRef<CExprUnionVariant> VariantAst = TSRef<CExprUnionVariant>::New(Variant);
 
                 TSRef<CExprUnionVariant> CapturedVariantAst = VariantAst;
 
-                EnqueueDeferredTask(Deferred_PropagateAttributes, [this, CapturedVariantAst, &Variant, &Union]() mutable
-                    {
+                EnqueueDeferredTask(Deferred_PropagateAttributes, [this, CapturedVariantAst, &Variant, &Union]() mutable {
                         CTupleType::ElementArray PayloadElements;
                         const CDataDefinition& Field = *Variant.GetPayloadField();
                         PayloadElements.Add(Field.GetType() ? Field.GetType() : &_Program->_anyType);
@@ -6483,8 +6477,7 @@ private:
             TSRef<CExprUnionDefinition> UnionDefinitionAst = TSRef<CExprUnionDefinition>::New(Union, Move(Members));
             Union.SetAstNode(UnionDefinitionAst.Get());
 
-            EnqueueDeferredTask(Deferred_ValidateAttributes, [this, &Union]
-                {
+            EnqueueDeferredTask(Deferred_ValidateAttributes, [this, &Union] {
                     if (Union.IsNative())
                     {
                         AppendGlitch(*Union.GetAstNode(), EDiagnostic::ErrSemantic_Unimplemented,
@@ -6531,8 +6524,7 @@ private:
                 });
 
             DeferredAnalyzeAttributes(Deferred_Attributes, &Union._EnclosingScope, Union._EffectAttributable._Attributes,
-                [this, &Union](TArray<SAttribute> Attributes)
-                {
+                [this, &Union](TArray<SAttribute> Attributes) {
                     DeferredValidateAndPropagateAttributes(Attributes, CAttributable::EAttributableScope::Union, EAttributeSource::UnionEffect);
                     Union._EffectAttributable._Attributes = Move(Attributes);
 
@@ -16082,12 +16074,12 @@ private:
         };
 
         const CDataDefinition* PayloadField = PatternVariant->_PayloadField.Get();
-        const bool bVoidVariant = PayloadField
-            && IsSubtype(PayloadField->GetType(), &_Program->_voidType); 
-        if(bVoidVariant) { AssertConstrain(PayloadField->GetType(), &_Program->_voidType); }
-        const CTupleType* PayloadTupleType = PayloadField ? PayloadField->GetType()->GetNormalType().AsNullable<CTupleType>() : nullptr;
-        const bool bEmptyTuplePayload = PayloadTupleType && PayloadTupleType->Num() == 0;
-        if (CaseDomain->GetNodeType() == EAstNodeType::Invoke_MakeUnion && !bVoidVariant && !bEmptyTuplePayload)
+        const bool bTrueVariant = PayloadField && IsSubtype(PayloadField->GetType(), &_Program->_trueType); 
+        if (bTrueVariant)
+        {
+            AssertConstrain(PayloadField->GetType(), &_Program->_trueType);
+        }
+        if (CaseDomain->GetNodeType() == EAstNodeType::Invoke_MakeUnion && !bTrueVariant)
         {
             SPayloadKeyVisitor KeyVisitor;
             KeyVisitor.VisitNode(*static_cast<const CExprMakeUnion&>(*CaseDomain).Payload());
@@ -16111,11 +16103,10 @@ private:
         }
         else
         {
-            if (bVoidVariant)
+            if (bTrueVariant)
             {
                 for (SCasePayloadSubExpr& PayloadSubExpr : PayloadSubExprs)
                 {
-
                     AppendGlitch(*Expression, EDiagnostic::ErrSemantic_IncompatibleArgument,
                         CUTF8String("Variant `%s.%s` has no payload to bind.",
                             PatternVariant->_Union->AsCode().AsCString(), PatternVariant->AsCode().AsCString()));
@@ -16590,8 +16581,7 @@ private:
                     CaseNormalType.IsA<CIntType>() ||
                     CaseNormalType.IsA<CChar8Type>() ||
                     CaseNormalType.IsA<CChar32Type>() ||
-                    SemanticTypeUtils::IsStringType(CaseNormalType)
-                    )
+                    SemanticTypeUtils::IsStringType(CaseNormalType))
                 {
                     AssertConstrain(CaseType, &CaseNormalType);
                 }
@@ -22015,35 +22005,144 @@ private:
         return CodePair;
     }
 
+    // Transform `Arg` into an identity function.  Only references to `void`
+    // may result in non-identity types until functions-as-types are more
+    // generally supported (and even then, it is likely functions-as-types
+    // won't have a known identity function subset to rewrite to, and so should
+    // be disallowed from satisfying `type`), so only `void` and composite
+    // types making use of `void` are transformed.
+    const CTypeBase* AsIdentityType(const CTypeBase& Arg, ETypePolarity TypePolarity, ::TSet<const CTypeBase*>& VisitedTypes)
+    {
+        const CNormalType& ArgNormalType = Arg.GetNormalType();
+        bool bAlreadyVisited = false;
+        VisitedTypes.Add(&ArgNormalType, &bAlreadyVisited);
+        if (bAlreadyVisited)
+        {
+            return nullptr;
+        }
+        ON_SCOPE_EXIT
+        {
+            VisitedTypes.Remove(&ArgNormalType);
+        };
+        if (VerseFN::UploadedAtFNVersion::TypeAppliedToVoidIsTrue(_Context._Package->_UploadedAtFNVersion))
+        {
+            if (ArgNormalType.GetKind() == ETypeKind::Void)
+            {
+                AssertConstrain(&Arg, &_Program->_voidType);
+                return &_Program->_trueType;
+            }
+        }
+        return SemanticTypeUtils::Transform(
+            Arg,
+            TypePolarity,
+            [this, &VisitedTypes](const CTypeBase& Type, ETypePolarity TypePolarity) { return AsIdentityType(Type, TypePolarity, VisitedTypes); });
+    }
+
+    const CTypeBase* ApplyTypeToType(const CTypeBase& Arg)
+    {
+        ::TSet<const CTypeBase*> VisitedTypes;
+        return ApplyTypeToType(Arg, ETypePolarity::Positive, VisitedTypes);
+    }
+
+    // Apply some type to `Arg`.  The only transform such a type could make is
+    // `type[void]` should result in `true` (and this holds transitively - for
+    // `[]void`, `?void`, etc.) (note that `void[Arg]` is handled by `Match`
+    // and coercion insertion already, so no `void` application need be handled).
+    // It is assumed that any encountered `CTypeType` in `Arg` should be
+    // transformed.  Either the applied type is `type` and the transform must
+    // occur, or it is `any` and the transform cannot be observed.  This holds
+    // until `type{int}`, `type{void}`, etc. is supported (`type{e}` where `e`
+    // is a type value).
+    const CTypeBase* ApplyTypeToType(const CTypeBase& Arg, ETypePolarity TypePolarity, ::TSet<const CTypeBase*>& VisitedTypes)
+    {
+        const CNormalType& ArgNormalType = Arg.GetNormalType();
+        bool bAlreadyVisited = false;
+        VisitedTypes.Add(&ArgNormalType, &bAlreadyVisited);
+        if (bAlreadyVisited)
+        {
+            return nullptr;
+        }
+        ON_SCOPE_EXIT
+        {
+            VisitedTypes.Remove(&ArgNormalType);
+        };
+        if (const CTypeType* ArgTypeType = ArgNormalType.AsNullable<CTypeType>())
+        {
+            bool bChanged = false;
+            const CTypeBase* ArgNegativeType = ArgTypeType->NegativeType();
+            if (const CTypeBase* NewArgNegativeType = AsIdentityType(*ArgNegativeType, FlipPolarity(TypePolarity), VisitedTypes))
+            {
+                ArgNegativeType = NewArgNegativeType;
+                bChanged = true;
+            }
+            const CTypeBase* ArgPositiveType = ArgTypeType->PositiveType();
+            if (const CTypeBase* NewArgPositiveType = AsIdentityType(*ArgPositiveType, TypePolarity, VisitedTypes))
+            {
+                ArgPositiveType = NewArgPositiveType;
+                bChanged = true;
+            }
+            if (bChanged)
+            {
+                return &_Program->GetOrCreateTypeType(ArgNegativeType, ArgPositiveType);
+            }
+            return nullptr;
+        }
+        return SemanticTypeUtils::Transform(
+            Arg,
+            TypePolarity,
+            [this, &VisitedTypes](const CTypeBase& Type, ETypePolarity TypePolarity) { return ApplyTypeToType(Type, TypePolarity, VisitedTypes); });
+    }
+
     void ConstrainExpressionToType(
         const TSRef<CExpressionBase>& Expression,
-        const CTypeBase& Type,
+        const CTypeBase& NegativeType,
         EDiagnostic TypeError,
         const char* TypeDescription,
         const char* ExpressionDescription)
     {
-        const CTypeBase* ExpressionType = Expression->GetResultType(*_Program);
-        const CNormalType& NormalType = Type.GetNormalType();
-        if (const CUnknownType* UnknownType = NormalType.AsNullable<CUnknownType>())
+        ConstrainTypeToType(
+            *Expression->GetResultType(*_Program),
+            NegativeType,
+            FindMappedVstNode(*Expression),
+            TypeError,
+            TypeDescription,
+            ExpressionDescription);
+    }
+
+    void ConstrainTypeToType(
+        const CTypeBase& LeftType,
+        const CTypeBase& RightType,
+        const Vst::Node* Node,
+        EDiagnostic TypeError,
+        const char* TypeDescription,
+        const char* ExpressionDescription)
+    {
+        const CTypeBase* TransformedLeftType = ApplyTypeToType(LeftType);
+        if (!TransformedLeftType)
+        {
+            TransformedLeftType = &LeftType;
+        }
+        const CNormalType& RightNormalType = RightType.GetNormalType();
+        if (const CUnknownType* RightUnknownType = RightNormalType.AsNullable<CUnknownType>())
         {
             // Suggest type if the type is unknown
-            UnknownType->_SuggestedTypes.Add(ExpressionType);
+            RightUnknownType->_SuggestedTypes.Add(TransformedLeftType);
         }
-        else if (!Constrain(ExpressionType, &Type))
+        else if (!Constrain(TransformedLeftType, &RightType))
         {
-            if (!SemanticTypeUtils::IsUnknownType(&Type)
-                && !SemanticTypeUtils::IsUnknownType(ExpressionType))
+            if (!SemanticTypeUtils::IsUnknownType(TransformedLeftType) &&
+                !SemanticTypeUtils::IsUnknownType(&RightType))
             {
-                SCodePair CodePair = QualifyIfUnqualifiedAreEqual(&Type, ExpressionType);
+                SCodePair CodePair = QualifyIfUnqualifiedAreEqual(TransformedLeftType, &RightType);
                 AppendGlitch(
-                    FindMappedVstNode(*Expression),
+                    Node,
                     TypeError,
                     CUTF8String("%s a value of type %s, but %s is an incompatible value of type %s.%s",
                         TypeDescription,
                         CodePair.Expected.AsCString(),
                         ExpressionDescription,
                         CodePair.Given.AsCString(),
-                        Type.GetNormalType().IsA<COptionType>() ? " Did you mean `option`?" : ""));
+                        RightType.GetNormalType().IsA<COptionType>() ? " Did you mean `option`?" : ""));
             }
         }
     }

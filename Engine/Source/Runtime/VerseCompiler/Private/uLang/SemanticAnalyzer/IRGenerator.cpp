@@ -978,280 +978,305 @@ private:
 
         const CNormalType& SourceNormalType = SemanticTypeUtils::Canonicalize(*SourceType).GetNormalType();
         const CNormalType& ResultNormalType = GetResultNormalType(Value, ResultType, SourceNormalType);
-        if (NeedsCoercion(*Value, ResultNormalType, SourceNormalType))
+        if (!NeedsCoercion(*Value, ResultNormalType, SourceNormalType))
         {
-            if (ResultNormalType.GetKind() == Cases<ETypeKind::Void, ETypeKind::True>
-                || SourceNormalType.GetKind() == ETypeKind::False)
+            return Move(Value);
+        }
+        if (ResultNormalType.GetKind() == Cases<ETypeKind::Void, ETypeKind::True>
+            || SourceNormalType.GetKind() == ETypeKind::False)
+        {
+            TSRef<CExprCodeBlock> CodeBlock = MoveValueToNewCodeBlock(Move(Value));
+            CodeBlock->AppendSubExpr(NewIrNode<CExprLogic>(_Program, false));
+            return CodeBlock;
+        }
+        if (ResultNormalType.GetKind() == ETypeKind::False)
+        {
+            TSRef<CExprCodeBlock> CodeBlock = MoveValueToNewCodeBlock(Move(Value));
+            CodeBlock->AppendSubExpr(NewIrNode<CExprLogic>(_Program, false));
+            return CodeBlock;
+        }
+        if (_TargetVM != SBuildParams::EWhichVM::BPVM)
+        {
+            return Move(Value);
+        }
+        if (ResultNormalType.GetKind() == ETypeKind::Any)
+        {
+            // CIrConvertToDynamic can convert any type to a dynamically typed value.
+            return NewIrNode<CIrConvertToDynamic>(ResultType, Move(Value));
+        }
+        if (SourceNormalType.GetKind() == ETypeKind::Any)
+        {
+            return NewIrNode<CIrConvertFromDynamic>(ResultType, Move(Value));
+        }
+        if (SourceNormalType.GetKind() == Cases<ETypeKind::Void, ETypeKind::True>)
+        {
+            if (const CTupleType* ResultTupleType = ResultNormalType.AsNullable<CTupleType>();
+                ResultTupleType && ResultTupleType->Num() == 0)
             {
                 TSRef<CExprCodeBlock> CodeBlock = MoveValueToNewCodeBlock(Move(Value));
-                CodeBlock->AppendSubExpr(NewIrNode<CExprLogic>(_Program, false));
+                TSRef<CExprMakeTuple> MakeTuple = NewIrNode<CExprMakeTuple>(0);
+                MakeTuple->IrSetResultType(ResultType);
+                CodeBlock->AppendSubExpr(Move(MakeTuple));
                 return CodeBlock;
             }
-            else if (ResultNormalType.GetKind() == ETypeKind::False)
+            if (ResultNormalType.IsA<CArrayType>())
             {
                 TSRef<CExprCodeBlock> CodeBlock = MoveValueToNewCodeBlock(Move(Value));
-                CodeBlock->AppendSubExpr(NewIrNode<CExprLogic>(_Program, false));
-                return CodeBlock;
-            }
-            else if (_TargetVM != SBuildParams::EWhichVM::BPVM)
-            {
-                return Move(Value);
-            }
-            else if (ResultNormalType.GetKind() == ETypeKind::Any)
-            {
-                // CIrConvertToDynamic can convert any type to a dynamically typed value.
-                return NewIrNode<CIrConvertToDynamic>(ResultType, Move(Value));
-            }
-            else if (SourceNormalType.GetKind() == ETypeKind::Any)
-            {
-                return NewIrNode<CIrConvertFromDynamic>(ResultType, Move(Value));
-            }
-            else if (ResultNormalType.IsA<CArrayType>() && SourceNormalType.IsA<CTupleType>())
-            {
-                const CArrayType& ResultArrayType = ResultNormalType.AsChecked<CArrayType>();
-                const CTupleType& SourceTupleType = SourceNormalType.AsChecked<CTupleType>();
-                int32_t N = SourceTupleType.Num();
-                TSRef<CExprMakeArray> MakeArray = NewIrNode<CExprMakeArray>(N);
+                TSRef<CExprMakeArray> MakeArray = NewIrNode<CExprMakeArray>(0);
                 MakeArray->IrSetResultType(ResultType);
-                STempBinding SourceBinding = BindValueToTemporaryInNewCodeBlock(Move(Value));
-                int32_t I = 0;
-                for (const CTypeBase* SourceElementType : SourceTupleType.GetElements())
-                {
-                    TSRef<CExpressionBase> SourceElement = NewIrNode<CExprTupleElement>(
-                        NewIrNode<CExprIdentifierData>(_Program, *SourceBinding.Definition),
-                        I,
-                        nullptr);
-                    SourceElement->SetResultType(SourceElementType);
-                    TSPtr<CExpressionBase> CoercedElement = MaybeCoerceToType(Move(SourceElement), ResultArrayType.GetElementType());
-                    if (!CoercedElement)
-                    {
-                        return nullptr;
-                    }
-                    MakeArray->AppendSubExpr(Move(CoercedElement.AsRef()));
-                    ++I;
-                }
-                SourceBinding.CodeBlock->AppendSubExpr(Move(MakeArray));
-                return Move(SourceBinding.CodeBlock);
+                CodeBlock->AppendSubExpr(Move(MakeArray));
+                return CodeBlock;
             }
-            else if (const CTupleType* ResultTupleType = ResultNormalType.AsNullable<CTupleType>())
+        }
+        if (const CTupleType* SourceTupleType = SourceNormalType.AsNullable<CTupleType>();
+            SourceTupleType && SourceTupleType->Num() == 0 && ResultNormalType.IsA<CLogicType>())
+        {
+            TSRef<CExprCodeBlock> CodeBlock = MoveValueToNewCodeBlock(Move(Value));
+            CodeBlock->AppendSubExpr(NewIrNode<CExprLogic>(_Program, false));
+            return CodeBlock;
+        }
+        if (ResultNormalType.IsA<CArrayType>() && SourceNormalType.IsA<CTupleType>())
+        {
+            const CArrayType& ResultArrayType = ResultNormalType.AsChecked<CArrayType>();
+            const CTupleType& SourceTupleType = SourceNormalType.AsChecked<CTupleType>();
+            int32_t N = SourceTupleType.Num();
+            TSRef<CExprMakeArray> MakeArray = NewIrNode<CExprMakeArray>(N);
+            MakeArray->IrSetResultType(ResultType);
+            STempBinding SourceBinding = BindValueToTemporaryInNewCodeBlock(Move(Value));
+            int32_t I = 0;
+            for (const CTypeBase* SourceElementType : SourceTupleType.GetElements())
             {
-                if (const CArrayType* SourceArrayType = SourceNormalType.AsNullable<CArrayType>();
-                    SourceArrayType && ResultTupleType->GetFirstNamedIndex() == ResultTupleType->Num())
+                TSRef<CExpressionBase> SourceElement = NewIrNode<CExprTupleElement>(
+                    NewIrNode<CExprIdentifierData>(_Program, *SourceBinding.Definition),
+                    I,
+                    nullptr);
+                SourceElement->SetResultType(SourceElementType);
+                TSPtr<CExpressionBase> CoercedElement = MaybeCoerceToType(Move(SourceElement), ResultArrayType.GetElementType());
+                if (!CoercedElement)
                 {
-                    return MaybeCoerceArrayToTuple(Move(Value), *SourceArrayType, *ResultTupleType);
+                    return nullptr;
                 }
-                else
-                {
-                    return MaybeCoerceElementsToTuple(Move(Value), SourceNormalType, *ResultTupleType);
-                }
+                MakeArray->AppendSubExpr(Move(CoercedElement.AsRef()));
+                ++I;
             }
-            else if (ResultNormalType.IsA<CNamedType>() && SourceNormalType.IsA<CTupleType>())
+            SourceBinding.CodeBlock->AppendSubExpr(Move(MakeArray));
+            return Move(SourceBinding.CodeBlock);
+        }
+        if (const CTupleType* ResultTupleType = ResultNormalType.AsNullable<CTupleType>())
+        {
+            if (const CArrayType* SourceArrayType = SourceNormalType.AsNullable<CArrayType>();
+                SourceArrayType && ResultTupleType->GetFirstNamedIndex() == ResultTupleType->Num())
             {
-                const CNamedType& ResultNamedType = ResultNormalType.AsChecked<CNamedType>();
-                ULANG_ASSERTF(ResultNamedType.HasValue(), "Semantic analyzer should have errored");
-                if (SourceNormalType.AsChecked<CTupleType>().Num() != 0)
-                {   // Should never happen, but have happend before so might again.
-                    AppendGlitch(
-                        *Value,
-                        EDiagnostic::ErrSemantic_Unimplemented,
-                        CUTF8String("Unsupported usage of named type"));
-                }
-                TSRef<CExpressionBase> CoercedValue = NewIrNode<CExprMakeNamed>(ResultNamedType.GetName());
-                CoercedValue->IrSetResultType(ResultType);
-                return Move(CoercedValue);
+                return MaybeCoerceArrayToTuple(Move(Value), *SourceArrayType, *ResultTupleType);
             }
-            else if (ResultNormalType.IsA<CRationalType>() && SourceNormalType.IsA<CIntType>())
-            {
-                TSRef<CExprInvocation> MakeRationalFromInt = NewIrNode<CExprInvocation>(Move(Value));
-
-                const CFunction* MakeRationalFromIntFunction = _Program._MakeRationalFromInt;
-                uint32_t UploadedAtFNVersion = MakeRationalFromIntFunction->GetPackage()->_UploadedAtFNVersion;
-                const CFunctionType* MakeRationalFromIntFunctionType = SemanticTypeUtils::Instantiate(MakeRationalFromIntFunction->_Signature.GetFunctionType(), UploadedAtFNVersion);
-                MakeRationalFromInt->SetCallee(TSRef<CExprIdentifierFunction>::New(*MakeRationalFromIntFunction, MakeRationalFromIntFunctionType));
-
-                bool bConstrained = SemanticTypeUtils::Constrain(SourceType, &MakeRationalFromIntFunctionType->GetParamsType(), UploadedAtFNVersion);
-                ULANG_ASSERTF(
-                    bConstrained,
-                    "`DivArgumentType` must be a subtype of `DivFunctionType->GetParamsType()`");
-                MakeRationalFromInt->SetResolvedCalleeType(MakeRationalFromIntFunctionType);
-                MakeRationalFromInt->SetResultType(&MakeRationalFromIntFunctionType->GetReturnType());
-                return Move(MakeRationalFromInt);
+            return MaybeCoerceElementsToTuple(Move(Value), SourceNormalType, *ResultTupleType);
+        }
+        if (ResultNormalType.IsA<CNamedType>() && SourceNormalType.IsA<CTupleType>())
+        {
+            const CNamedType& ResultNamedType = ResultNormalType.AsChecked<CNamedType>();
+            ULANG_ASSERTF(ResultNamedType.HasValue(), "Semantic analyzer should have errored");
+            if (SourceNormalType.AsChecked<CTupleType>().Num() != 0)
+            {   // Should never happen, but has happened before so might again.
+                AppendGlitch(
+                    *Value,
+                    EDiagnostic::ErrSemantic_Unimplemented,
+                    CUTF8String("Unsupported usage of named type"));
             }
-            else if (ResultNormalType.GetKind() == SourceNormalType.GetKind())
-            {
-                // If coercing from some parametric type to another parametric type of the same kind, the coercion
-                // distributes to the type parameter.
-                const ETypeKind CommonKind = ResultNormalType.GetKind();
-                if (CommonKind == ETypeKind::Option)
-                {
-                    // If coercing expr:?t to ?u, translate the coercion to:
-                    // let(Option:=expr) in option{u(Option?)}.
-                    const COptionType& ResultOptionType = ResultNormalType.AsChecked<COptionType>();
-
-                    STempBinding SourceBinding = BindValueToTemporaryInNewCodeBlock(Move(Value));
-                    TSRef<CExpressionBase> QueryValue = NewIrQueryValue(
-                        NewIrNode<CExprIdentifierData>(_Program, *SourceBinding.Definition));
-                    TSPtr<CExpressionBase> CoercedValue = MaybeCoerceToType(Move(QueryValue), ResultOptionType.GetValueType());
-                    if (!CoercedValue)
-                    {
-                        return nullptr;
-                    }
-                    SourceBinding.CodeBlock->AppendSubExpr(NewIrNode<CExprMakeOption>(
-                        &ResultOptionType,
-                        Move(CoercedValue)));
-                    return Move(SourceBinding.CodeBlock);
-                }
-                else if (CommonKind == ETypeKind::Array)
-                {
-                    // If coercing expr:[]t to []u, translate the coercion to:
-                    // { Array:=expr; for(Item:Array) in u(Item) }
-                    // expr must be evaluated outside of for otherwise all failures will be translated to empty arrays
-
-                    const CArrayType& ResultArrayType = ResultNormalType.AsChecked<CArrayType>();
-                    const CArrayType& SourceArrayType = SourceNormalType.AsChecked<CArrayType>();
-
-                    STempBinding SourceBinding = BindValueToTemporaryInNewCodeBlock(Move(Value), _Program.GetSymbols()->AddChecked("Array", true));
-
-                    CDataDefinition* ElementDefinition;
-                    CIrFor* ForExpr;
-                    TSRef<CIrAllOne> IrAll = SetupIteration(SourceBinding, SourceArrayType.GetElementType(), &ResultArrayType, &ElementDefinition, &ForExpr);
-
-                    TSRef<CExprIdentifierData> Element = NewIrNode<CExprIdentifierData>(_Program, *ElementDefinition);
-                    TSPtr<CExpressionBase> CoercedElement = MaybeCoerceToType(
-                        Move(Element.As<CExpressionBase>()),
-                        ResultArrayType.GetElementType());
-                    if (!CoercedElement)
-                    {
-                        return nullptr;
-                    }
-                    ForExpr->SetBody(NewIrNode<CIrIteratedBody>(NewIrNode<CIrArrayAdd>(Move(CoercedElement.AsRef()))));
-                    SourceBinding.CodeBlock->AppendSubExpr(Move(IrAll));
-                    SourceBinding.CodeBlock->IrSetResultType(&ResultArrayType);
-
-                    return Move(SourceBinding.CodeBlock);
-                }
-                else if (CommonKind == ETypeKind::Generator)
-                {
-                    // If coercing expr:generator(t) to generator(u), translate the coercion to:
-                    // { Array:=expr; for(Item:Array) in u(Item) }
-                    // expr must be evaluated outside of for otherwise all failures will be translated to empty arrays
-
-                    const CGeneratorType& ResultGeneratorType = ResultNormalType.AsChecked<CGeneratorType>();
-                    const CGeneratorType& SourceGeneratorType = SourceNormalType.AsChecked<CGeneratorType>();
-
-                    STempBinding SourceBinding = BindValueToTemporaryInNewCodeBlock(Move(Value), _Program.GetSymbols()->AddChecked("Generator", true));
-
-                    CDataDefinition* ElementDefinition;
-                    CIrFor* ForExpr;
-                    TSRef<CIrAllOne> IrAll = SetupIteration(SourceBinding, SourceGeneratorType.GetElementType(), &ResultGeneratorType, &ElementDefinition, &ForExpr);
-
-                    TSRef<CExprIdentifierData> Element = NewIrNode<CExprIdentifierData>(_Program, *ElementDefinition);
-                    TSPtr<CExpressionBase> CoercedElement = MaybeCoerceToType(
-                        Move(Element.As<CExpressionBase>()),
-                        ResultGeneratorType.GetElementType());
-                    if (!CoercedElement)
-                    {
-                        return nullptr;
-                    }
-                    ForExpr->SetBody(NewIrNode<CIrIteratedBody>(NewIrNode<CIrArrayAdd>(Move(CoercedElement.AsRef()))));
-                    SourceBinding.CodeBlock->AppendSubExpr(Move(IrAll));
-                    SourceBinding.CodeBlock->IrSetResultType(&ResultGeneratorType);
-
-                    return Move(SourceBinding.CodeBlock);
-                }
-                else if (CommonKind == ETypeKind::Map)
-                {
-                    const CMapType& ResultMapType = ResultNormalType.AsChecked<CMapType>();
-                    const CMapType& SourceMapType = SourceNormalType.AsChecked<CMapType>();
-
-                    STempBinding SourceBinding = BindValueToTemporaryInNewCodeBlock(Move(Value), _Program.GetSymbols()->AddChecked("Map", true));
-
-                    TSRef<CControlScope> ForCodeBlockScope = SourceBinding.CodeBlock->_AssociatedScope->CreateNestedControlScope();
-                    TSRef<CExprCodeBlock> ForCodeBlock = NewIrNode<CExprCodeBlock>(1);
-                    ForCodeBlock->_AssociatedScope = ForCodeBlockScope;
-
-                    TSRef<CControlScope> ForScope = ForCodeBlock->_AssociatedScope->CreateNestedControlScope();
-                    TSRef<CDataDefinition> MapKeyDefinition = ForScope->CreateDataDefinition(_Program.GetSymbols()->AddChecked("Key", true));
-                    MapKeyDefinition->SetType(SourceMapType.GetKeyType());
-
-                    TSRef<CDataDefinition> MapValueDefinition = ForScope->CreateDataDefinition(_Program.GetSymbols()->AddChecked("Value", true));
-                    MapValueDefinition->SetType(SourceMapType.GetValueType());
-
-                    TSRef<CIrFor> For = NewIrNode<CIrFor>(
-                        MapKeyDefinition,
-                        MapValueDefinition,
-                        nullptr,
-                        NewIrNode<CExprIdentifierData>(_Program, *SourceBinding.Definition),
-                        nullptr);
-                    For->_AssociatedScope = Move(ForScope);
-                    For->IrSetResultType(&ResultMapType);
-
-                    TSRef<CExprIdentifierData> MapKey = NewIrNode<CExprIdentifierData>(_Program, *MapKeyDefinition);
-                    TSPtr<CExpressionBase> CoercedMapKey = MaybeCoerceToType(
-                        Move(MapKey.As<CExpressionBase>()),
-                        ResultMapType.GetKeyType());
-                    if (!CoercedMapKey)
-                    {
-                        return nullptr;
-                    }
-
-                    TSRef<CExprIdentifierData> MapValue = NewIrNode<CExprIdentifierData>(_Program, *MapValueDefinition);
-                    TSPtr<CExpressionBase> CoercedMapValue = MaybeCoerceToType(
-                        Move(MapValue.As<CExpressionBase>()),
-                        ResultMapType.GetValueType());
-                    if (!CoercedMapValue)
-                    {
-                        return nullptr;
-                    }
-
-                    For->SetBody(NewIrNode<CIrIteratedBody>(NewIrNode<CIrMapAdd>(Move(CoercedMapKey.AsRef()), Move(CoercedMapValue.AsRef()))));
-
-                    ForCodeBlock->AppendSubExpr(Move(For));
-
-                    TSRef<CIrAllOne> IrAll = WrapIteration(ForCodeBlock, &ResultMapType); // Body is included in Filters
-
-                    SourceBinding.CodeBlock->AppendSubExpr(Move(IrAll));
-                    SourceBinding.CodeBlock->IrSetResultType(&ResultMapType);
-
-                    return Move(SourceBinding.CodeBlock);
-                }
-                else if (CommonKind == ETypeKind::Function && Value->GetNodeType() == EAstNodeType::Identifier_Function)
-                {
-                    CExprIdentifierFunction& Identifier = static_cast<CExprIdentifierFunction&>(*Value);
-                    const CFunction& Function = Identifier._Function;
-                    const CFunctionType& ResultFunctionType = ResultNormalType.AsChecked<CFunctionType>();
-                    if (CScope* CoercedFunctionScope = GetScopeForCoercedFunction(Function))
-                    {
-                        std::size_t CoercedFunctionId = 0;
-                        const CFunction* CoercedFunction = FindCoercedFunction(Function, ResultFunctionType, CoercedFunctionId);
-                        if (!CoercedFunction)
-                        {
-                            CSymbol CoercedFunctionName = _Program.GetSymbols()->AddChecked(CUTF8String("%s%zu", Function.GetName().AsCString(), CoercedFunctionId), true);
-                            TSPtr<CExprFunctionDefinition> CoercedFunctionDefinition = MaybeCreateCoercedFunctionDefinition(
-                                CoercedFunctionName,
-                                Function,
-                                *CoercedFunctionScope,
-                                {},
-                                ResultFunctionType);
-                            if (!CoercedFunctionDefinition)
-                            {
-                                return nullptr;
-                            }
-                            CoercedFunction = CoercedFunctionDefinition->_Function.Get();
-                            _CoercedFunctions.Add({&Function, &ResultFunctionType, CoercedFunction});
-                            _Scope->GetPackage()->AppendMember(Move(CoercedFunctionDefinition.AsRef()));
-                        }
-                        return NewIrNode<CExprIdentifierFunction>(
-                            *CoercedFunction,
-                            &ResultFunctionType,
-                            Identifier.TakeContext(),
-                            Identifier.TakeQualifier());
-                    }
-                }
-            }
+            TSRef<CExpressionBase> CoercedValue = NewIrNode<CExprMakeNamed>(ResultNamedType.GetName());
+            CoercedValue->IrSetResultType(ResultType);
+            return Move(CoercedValue);
+        }
+        if (ResultNormalType.IsA<CRationalType>() && SourceNormalType.IsA<CIntType>())
+        {
+            TSRef<CExprInvocation> MakeRationalFromInt = NewIrNode<CExprInvocation>(Move(Value));
+            const CFunction* MakeRationalFromIntFunction = _Program._MakeRationalFromInt;
+            uint32_t UploadedAtFNVersion = MakeRationalFromIntFunction->GetPackage()->_UploadedAtFNVersion;
+            const CFunctionType* MakeRationalFromIntFunctionType = SemanticTypeUtils::Instantiate(MakeRationalFromIntFunction->_Signature.GetFunctionType(), UploadedAtFNVersion);
+            MakeRationalFromInt->SetCallee(TSRef<CExprIdentifierFunction>::New(*MakeRationalFromIntFunction, MakeRationalFromIntFunctionType));
+            bool bConstrained = SemanticTypeUtils::Constrain(SourceType, &MakeRationalFromIntFunctionType->GetParamsType(), UploadedAtFNVersion);
+            ULANG_ASSERTF(
+                bConstrained,
+                "`DivArgumentType` must be a subtype of `DivFunctionType->GetParamsType()`");
+            MakeRationalFromInt->SetResolvedCalleeType(MakeRationalFromIntFunctionType);
+            MakeRationalFromInt->SetResultType(&MakeRationalFromIntFunctionType->GetReturnType());
+            return Move(MakeRationalFromInt);
+        }
+        if (ResultNormalType.GetKind() != SourceNormalType.GetKind())
+        {
             return nullptr;
         }
-        return Move(Value);
+        // If coercing from some parametric type to another parametric type of the same kind, the coercion
+        // distributes to the type parameter.
+        const ETypeKind CommonKind = ResultNormalType.GetKind();
+        if (CommonKind == ETypeKind::Option)
+        {
+            // If coercing expr:?t to ?u, translate the coercion to:
+            // let(Option:=expr) in option{u(Option?)}.
+            const COptionType& ResultOptionType = ResultNormalType.AsChecked<COptionType>();
+
+            STempBinding SourceBinding = BindValueToTemporaryInNewCodeBlock(Move(Value));
+            TSRef<CExpressionBase> QueryValue = NewIrQueryValue(
+                NewIrNode<CExprIdentifierData>(_Program, *SourceBinding.Definition));
+            TSPtr<CExpressionBase> CoercedValue = MaybeCoerceToType(Move(QueryValue), ResultOptionType.GetValueType());
+            if (!CoercedValue)
+            {
+                return nullptr;
+            }
+            SourceBinding.CodeBlock->AppendSubExpr(NewIrNode<CExprMakeOption>(
+                &ResultOptionType,
+                Move(CoercedValue)));
+            return Move(SourceBinding.CodeBlock);
+        }
+        if (CommonKind == ETypeKind::Array)
+        {
+            // If coercing expr:[]t to []u, translate the coercion to:
+            // { Array:=expr; for(Item:Array) in u(Item) }
+            // expr must be evaluated outside of for otherwise all failures will be translated to empty arrays
+
+            const CArrayType& ResultArrayType = ResultNormalType.AsChecked<CArrayType>();
+            const CArrayType& SourceArrayType = SourceNormalType.AsChecked<CArrayType>();
+
+            STempBinding SourceBinding = BindValueToTemporaryInNewCodeBlock(Move(Value), _Program.GetSymbols()->AddChecked("Array", true));
+
+            CDataDefinition* ElementDefinition;
+            CIrFor* ForExpr;
+            TSRef<CIrAllOne> IrAll = SetupIteration(SourceBinding, SourceArrayType.GetElementType(), &ResultArrayType, &ElementDefinition, &ForExpr);
+
+            TSRef<CExprIdentifierData> Element = NewIrNode<CExprIdentifierData>(_Program, *ElementDefinition);
+            TSPtr<CExpressionBase> CoercedElement = MaybeCoerceToType(
+                Move(Element.As<CExpressionBase>()),
+                ResultArrayType.GetElementType());
+            if (!CoercedElement)
+            {
+                return nullptr;
+            }
+            ForExpr->SetBody(NewIrNode<CIrIteratedBody>(NewIrNode<CIrArrayAdd>(Move(CoercedElement.AsRef()))));
+            SourceBinding.CodeBlock->AppendSubExpr(Move(IrAll));
+            SourceBinding.CodeBlock->IrSetResultType(&ResultArrayType);
+
+            return Move(SourceBinding.CodeBlock);
+        }
+        if (CommonKind == ETypeKind::Generator)
+        {
+            // If coercing expr:generator(t) to generator(u), translate the coercion to:
+            // { Array:=expr; for(Item:Array) in u(Item) }
+            // expr must be evaluated outside of for otherwise all failures will be translated to empty arrays
+
+            const CGeneratorType& ResultGeneratorType = ResultNormalType.AsChecked<CGeneratorType>();
+            const CGeneratorType& SourceGeneratorType = SourceNormalType.AsChecked<CGeneratorType>();
+
+            STempBinding SourceBinding = BindValueToTemporaryInNewCodeBlock(Move(Value), _Program.GetSymbols()->AddChecked("Generator", true));
+
+            CDataDefinition* ElementDefinition;
+            CIrFor* ForExpr;
+            TSRef<CIrAllOne> IrAll = SetupIteration(SourceBinding, SourceGeneratorType.GetElementType(), &ResultGeneratorType, &ElementDefinition, &ForExpr);
+
+            TSRef<CExprIdentifierData> Element = NewIrNode<CExprIdentifierData>(_Program, *ElementDefinition);
+            TSPtr<CExpressionBase> CoercedElement = MaybeCoerceToType(
+                Move(Element.As<CExpressionBase>()),
+                ResultGeneratorType.GetElementType());
+            if (!CoercedElement)
+            {
+                return nullptr;
+            }
+            ForExpr->SetBody(NewIrNode<CIrIteratedBody>(NewIrNode<CIrArrayAdd>(Move(CoercedElement.AsRef()))));
+            SourceBinding.CodeBlock->AppendSubExpr(Move(IrAll));
+            SourceBinding.CodeBlock->IrSetResultType(&ResultGeneratorType);
+
+            return Move(SourceBinding.CodeBlock);
+        }
+        if (CommonKind == ETypeKind::Map)
+        {
+            const CMapType& ResultMapType = ResultNormalType.AsChecked<CMapType>();
+            const CMapType& SourceMapType = SourceNormalType.AsChecked<CMapType>();
+
+            STempBinding SourceBinding = BindValueToTemporaryInNewCodeBlock(Move(Value), _Program.GetSymbols()->AddChecked("Map", true));
+
+            TSRef<CControlScope> ForCodeBlockScope = SourceBinding.CodeBlock->_AssociatedScope->CreateNestedControlScope();
+            TSRef<CExprCodeBlock> ForCodeBlock = NewIrNode<CExprCodeBlock>(1);
+            ForCodeBlock->_AssociatedScope = ForCodeBlockScope;
+
+            TSRef<CControlScope> ForScope = ForCodeBlock->_AssociatedScope->CreateNestedControlScope();
+            TSRef<CDataDefinition> MapKeyDefinition = ForScope->CreateDataDefinition(_Program.GetSymbols()->AddChecked("Key", true));
+            MapKeyDefinition->SetType(SourceMapType.GetKeyType());
+
+            TSRef<CDataDefinition> MapValueDefinition = ForScope->CreateDataDefinition(_Program.GetSymbols()->AddChecked("Value", true));
+            MapValueDefinition->SetType(SourceMapType.GetValueType());
+
+            TSRef<CIrFor> For = NewIrNode<CIrFor>(
+                MapKeyDefinition,
+                MapValueDefinition,
+                nullptr,
+                NewIrNode<CExprIdentifierData>(_Program, *SourceBinding.Definition),
+                nullptr);
+            For->_AssociatedScope = Move(ForScope);
+            For->IrSetResultType(&ResultMapType);
+
+            TSRef<CExprIdentifierData> MapKey = NewIrNode<CExprIdentifierData>(_Program, *MapKeyDefinition);
+            TSPtr<CExpressionBase> CoercedMapKey = MaybeCoerceToType(
+                Move(MapKey.As<CExpressionBase>()),
+                ResultMapType.GetKeyType());
+            if (!CoercedMapKey)
+            {
+                return nullptr;
+            }
+
+            TSRef<CExprIdentifierData> MapValue = NewIrNode<CExprIdentifierData>(_Program, *MapValueDefinition);
+            TSPtr<CExpressionBase> CoercedMapValue = MaybeCoerceToType(
+                Move(MapValue.As<CExpressionBase>()),
+                ResultMapType.GetValueType());
+            if (!CoercedMapValue)
+            {
+                return nullptr;
+            }
+
+            For->SetBody(NewIrNode<CIrIteratedBody>(NewIrNode<CIrMapAdd>(Move(CoercedMapKey.AsRef()), Move(CoercedMapValue.AsRef()))));
+
+            ForCodeBlock->AppendSubExpr(Move(For));
+
+            TSRef<CIrAllOne> IrAll = WrapIteration(ForCodeBlock, &ResultMapType); // Body is included in Filters
+
+            SourceBinding.CodeBlock->AppendSubExpr(Move(IrAll));
+            SourceBinding.CodeBlock->IrSetResultType(&ResultMapType);
+
+            return Move(SourceBinding.CodeBlock);
+        }
+        if (CommonKind == ETypeKind::Function && Value->GetNodeType() == EAstNodeType::Identifier_Function)
+        {
+            CExprIdentifierFunction& Identifier = static_cast<CExprIdentifierFunction&>(*Value);
+            const CFunction& Function = Identifier._Function;
+            const CFunctionType& ResultFunctionType = ResultNormalType.AsChecked<CFunctionType>();
+            CScope* CoercedFunctionScope = GetScopeForCoercedFunction(Function);
+            if (!CoercedFunctionScope)
+            {
+                return nullptr;
+            }
+            std::size_t CoercedFunctionId = 0;
+            const CFunction* CoercedFunction = FindCoercedFunction(Function, ResultFunctionType, CoercedFunctionId);
+            if (!CoercedFunction)
+            {
+                CSymbol CoercedFunctionName = _Program.GetSymbols()->AddChecked(CUTF8String("%s%zu", Function.GetName().AsCString(), CoercedFunctionId), true);
+                TSPtr<CExprFunctionDefinition> CoercedFunctionDefinition = MaybeCreateCoercedFunctionDefinition(
+                    CoercedFunctionName,
+                    Function,
+                    *CoercedFunctionScope,
+                    {},
+                    ResultFunctionType);
+                if (!CoercedFunctionDefinition)
+                {
+                    return nullptr;
+                }
+                CoercedFunction = CoercedFunctionDefinition->_Function.Get();
+                _CoercedFunctions.Add({&Function, &ResultFunctionType, CoercedFunction});
+                _Scope->GetPackage()->AppendMember(Move(CoercedFunctionDefinition.AsRef()));
+            }
+            return NewIrNode<CExprIdentifierFunction>(
+                *CoercedFunction,
+                &ResultFunctionType,
+                Identifier.TakeContext(),
+                Identifier.TakeQualifier());
+        }
+        return nullptr;
     }
 
     void AppendCoerceToTypeGlitch(const CAstNode& Node, const CTypeBase& SourceType, const CTypeBase& ResultType)
@@ -1444,6 +1469,10 @@ private:
             return true;
         }
         else if (ResultType.IsA<CTupleType>() && SourceType.IsA<CArrayType>())
+        {
+            return true;
+        }
+        else if (ResultType.IsA<CArrayType>() && SourceType.GetKind() == Cases<ETypeKind::Void, ETypeKind::True>)
         {
             return true;
         }

@@ -136,7 +136,7 @@ CExprExternal::CExprExternal(const CSemanticProgram& Program)
 
 //---------------------------------------------------------------------------------------
 CExprLogic::CExprLogic(const CSemanticProgram& Program, bool Value)
-    : CExpressionBase(&Program._logicType)
+    : CExpressionBase(Value ? static_cast<const CTypeBase*>(&Program._logicType) : &Program._trueType)
     , _Value(Value)
 {}
 

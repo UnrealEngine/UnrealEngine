@@ -1543,7 +1543,7 @@ assert_semantic_error(3509):
         case (Y):
             union1.X(Void : tuple()) =>
 
-assert_valid:
+assert_semantic_error(3509):
     union1 := union:
         X:tuple()
     Main(Y:union1):void =
@@ -1567,7 +1567,7 @@ assert_semantic_error(3509):
         case (Y):
             union1.X(1) =>
 
-assert_valid:
+assert_semantic_error(3509):
     union1 := union:
         X : tuple()
     Main(Y:union1):void =
@@ -1602,7 +1602,7 @@ assert:
 assert:
     Main():logic=
         case (tvu.X(())):
-            tvu.X( T : tuple() ) => return true
+            tvu.X() => return true
     Main() = true
 
 # A case over an <open> union without a default clause might fail (open unions can grow).

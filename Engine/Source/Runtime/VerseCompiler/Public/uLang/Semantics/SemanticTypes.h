@@ -318,6 +318,7 @@ public:
     {
         if (Kind == ETypeKind::Comparable
             || Kind == ETypeKind::Logic
+            || Kind == ETypeKind::True
             || Kind == ETypeKind::Rational
             || Kind == ETypeKind::Char8
             || Kind == ETypeKind::Char32
@@ -1745,6 +1746,14 @@ namespace SemanticTypeUtils
     // Whether the class is a scoped access specifier. Checks the direct superclass edge rather than
     // the full subtype relation, so it can be evaluated before the inheritance closure is available.
     VERSECOMPILER_API bool IsScopedAccessSpecifier(const CClass& Class);
+
+    /// Applies `Function` to each immediate component type of `Type`, rebuilding
+    /// `Type` from the results. `Function` receives each component's polarity
+    /// relative to `TypePolarity` and returns null to leave a component unchanged.
+    /// Returns null if no component changed, or if `Type` has no component types.
+    VERSECOMPILER_API const CTypeBase* Transform(
+        const CTypeBase& Type, ETypePolarity TypePolarity,
+        TFunctionRef<const CTypeBase*(const CTypeBase&, ETypePolarity)> Function);
 
     VERSECOMPILER_API void ForEachType(
         const CTypeBase*, ETypePolarity,

@@ -235,6 +235,8 @@ struct VValue
 
 	bool IsLogic() const;
 
+	bool IsFalse() const;
+
 	// Returns Value as C++ style bool
 	bool AsBool() const;
 

@@ -1771,6 +1771,14 @@ class AUTORTFM_DISABLE FInterpreter
 
 			DEF(Op.Dest, VArray::Concat(Context, LeftArray, RightArray));
 		}
+		else if (LeftSource.IsFalse())
+		{
+			DEF(Op.Dest, RightSource);
+		}
+		else if (RightSource.IsFalse())
+		{
+			DEF(Op.Dest, LeftSource);
+		}
 		else
 		{
 			auto LeftString = LeftSource.ToString(Context, EValueStringFormat::VerseSyntax);
@@ -2148,6 +2156,10 @@ class AUTORTFM_DISABLE FInterpreter
 		else if (const VMapBase* Map = Container.DynamicCast<VMapBase>())
 		{
 			DEF(Op.Dest, VInt{static_cast<int32>(Map->Num())});
+		}
+		else if (Container.IsFalse())
+		{
+			DEF(Op.Dest, VInt{0});
 		}
 		else
 		{
@@ -4714,6 +4726,10 @@ class AUTORTFM_DISABLE FInterpreter
 					MutableArray->SetValue(Context, Index, Element);
 				});
 				return FOpResult{FOpResult::Return, Element};
+			}
+			if (Callee.IsFalse())
+			{
+				FAIL();
 			}
 			V_DIE("Got non-array for `FOpArrayIndexFastFail`");
 		});

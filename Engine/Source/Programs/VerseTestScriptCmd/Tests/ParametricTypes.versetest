@@ -864,7 +864,7 @@ overloaded_class_and_interface := module:
 
 assert:
     X:overloaded_class_and_interface.interface1() = overloaded_class_and_interface.class1(){}
-    X.Method(1)
+    X.Method(false)
 
 first_class := module:
     class1<public>(t:type) := class:

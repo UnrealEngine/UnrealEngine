@@ -1462,6 +1462,14 @@ namespace {
     }
 }
 
+const CTypeBase* SemanticTypeUtils::Transform(
+    const CTypeBase& Type,
+    ETypePolarity TypePolarity,
+    TFunctionRef<const CTypeBase*(const CTypeBase&, ETypePolarity)> Function)
+{
+    return uLang::Transform(Type, TypePolarity, Function);
+}
+
 const CTypeBase& SemanticTypeUtils::Canonicalize(const CTypeBase& Type)
 {
     return Canonicalize(Type, ETypePolarity::Positive);
@@ -1723,8 +1731,8 @@ namespace {
         }
         return uLang::Invoke(
             F,
-            Function1._Signature.GetFunctionType(), Type1Polarity, uLang::ForwardArg<TArg1>(Arg1),
-            Function2._Signature.GetFunctionType(), Type2Polarity, uLang::ForwardArg<TArg2>(Arg2));
+            FunctionType1, Type1Polarity, uLang::ForwardArg<TArg1>(Arg1),
+            FunctionType2, Type2Polarity, uLang::ForwardArg<TArg2>(Arg2));
     }
 
     template <typename TArg1, typename TArg2, typename Function>
@@ -2221,24 +2229,6 @@ namespace {
         {
             return true;
         }
-        // `void` in the negative position is equivalent to `any`
-        if (Type1Polarity == ETypePolarity::Negative && NormalType1.IsA<CVoidType>() && NormalType2.IsA<CAnyType>())
-        {
-            return true;
-        }
-        if (Type2Polarity == ETypePolarity::Negative && NormalType2.IsA<CVoidType>())
-        {
-            return true;
-        }
-        // `void` in the positive position is equivalent to `true`
-        if (Type1Polarity == ETypePolarity::Positive && NormalType1.IsA<CVoidType>() && NormalType2.IsA<CTrueType>())
-        {
-            return true;
-        }
-        if (NormalType1.IsA<CTrueType>() && Type2Polarity == ETypePolarity::Positive && NormalType2.IsA<CVoidType>())
-        {
-            return true;
-        }
         if (NormalType2.IsA<CComparableType>() && NormalType1.GetComparability() != EComparability::Incomparable)
         {
             return true;
@@ -2250,6 +2240,37 @@ namespace {
         if (NormalType2.IsA<CRationalType>() && NormalType1.IsA<CIntType>())
         {
             return true;
+        }
+        if (NormalType1.IsA<CTrueType>())
+        {
+            if (NormalType2.IsA<CLogicType>())
+            {
+                return true;
+            }
+            if (NormalType2.IsA<CArrayType>())
+            {
+                return true;
+            }
+            if (const CTupleType* TupleType2 = NormalType2.AsNullable<CTupleType>(); TupleType2 && TupleType2->Num() == 0)
+            {
+                return true;
+            }
+            if (NormalType2.IsA<CTrueType>())
+            {
+                return true;
+            }
+        }
+        if (NormalType2.IsA<CTrueType>())
+        {
+            if (const CTupleType* TupleType1 = NormalType1.AsNullable<CTupleType>(); TupleType1 && TupleType1->Num() == 0)
+            {
+                return true;
+            }
+            if (NormalType1.IsA<CTrueType>())
+            {
+                return true;
+            }
+            return false;
         }
         if (const CTupleType* TupleType1 = NormalType1.AsNullable<CTupleType>(); TupleType1 && NormalType2.IsA<CArrayType>() && TupleType1->GetFirstNamedIndex() == TupleType1->Num())
         {
@@ -2307,8 +2328,9 @@ namespace {
         case ETypeKind::Union:
         case ETypeKind::Module:
         case ETypeKind::Enumeration:
-            // Different union, module, and enumeration types don't have any values in common.
-            return false;
+        case ETypeKind::Path:
+        case ETypeKind::Range:
+            return &NormalType1 == &NormalType2;
 
         case ETypeKind::Class:
             return MatchClassClass(
@@ -2453,9 +2475,6 @@ namespace {
             }
             return true;
         }
-        case ETypeKind::Variable:
-            // Only identical generalized type variables have a subtyping relationship.
-            return false;
         case ETypeKind::Named:
             return MatchNamed(
                 NormalType1.AsChecked<CNamedType>(), Type1Polarity, uLang::ForwardArg<TArg1>(Arg1),
@@ -2489,6 +2508,11 @@ namespace {
             }
             return true;
         }
+        case ETypeKind::Logic:
+        case ETypeKind::Rational:
+        case ETypeKind::Char8:
+        case ETypeKind::Char32:
+            return true;
         // These cases should be handled by the conditions before the switch.
         case ETypeKind::Unknown:
         case ETypeKind::False:
@@ -2496,19 +2520,31 @@ namespace {
         case ETypeKind::Void:
         case ETypeKind::Any:
         case ETypeKind::Comparable:
+        case ETypeKind::Tuple:
+        case ETypeKind::Variable:
         case ETypeKind::Persistable:
         case ETypeKind::Castable:
         case ETypeKind::Concrete:
-        case ETypeKind::Logic:
-        case ETypeKind::Rational:
-        case ETypeKind::Char8:
-        case ETypeKind::Char32:
-        case ETypeKind::Path:
-        case ETypeKind::Range:
-        case ETypeKind::Tuple:
-            default:
+        default:
             ULANG_UNREACHABLE();
-        };
+        }
+    }
+
+    const CTypeBase& FixVoidType(const CTypeBase& Type, ETypePolarity TypePolarity)
+    {
+        if (!Type.GetNormalType().IsA<CVoidType>())
+        {
+            return Type;
+        }
+        switch (TypePolarity)
+        {
+        case ETypePolarity::Negative:
+            return Type.GetProgram()._anyType;
+        case ETypePolarity::Positive:
+            return Type.GetProgram()._trueType;
+        default:
+            ULANG_UNREACHABLE();
+        }
     }
 
     // If a type variable corresponding to the negative use of an explicit type
@@ -2528,13 +2564,16 @@ namespace {
         return Type;
     }
 
-    TPair<ETypeConstraintFlags, const CNormalType*> FlattenType(const CNormalType& NormalType)
+    TPair<ETypeConstraintFlags, const CNormalType*> FlattenType(const CNormalType& NormalType, ETypePolarity TypePolarity)
     {
         ETypeConstraintFlags ConstraintFlags = ETypeConstraintFlags::None;
-        const CTypeBase& Type = SemanticTypeUtils::StripCastableAndConcrete(NormalType, ConstraintFlags);
+        const CTypeBase* Type;
+        Type = &SemanticTypeUtils::StripCastableAndConcrete(NormalType, ConstraintFlags);
+        Type = &FixVoidType(*Type, TypePolarity);
+        Type = &FixTypeVariable(*Type);
         return {
             ConstraintFlags,
-            &FixTypeVariable(Type).GetNormalType()};
+            &Type->GetNormalType()};
     }
 
     template <typename TArg1, typename TArg2, typename TFunction>
@@ -2544,12 +2583,8 @@ namespace {
         const uint32_t UploadedAtFnVersion,
         TFunction F)
     {
-        if (&NormalType1 == &NormalType2)
-        {
-            return true;
-        }
-        auto [Constraint1, FlatType1] = FlattenType(NormalType1);
-        auto [Constraint2, FlatType2] = FlattenType(NormalType2);
+        auto [Constraint1, FlatType1] = FlattenType(NormalType1, Type1Polarity);
+        auto [Constraint2, FlatType2] = FlattenType(NormalType2, Type2Polarity);
         return Match(
             Constraint1, *FlatType1, Type1Polarity, uLang::ForwardArg<TArg1>(Arg1),
             Constraint2, *FlatType2, Type2Polarity, uLang::ForwardArg<TArg2>(Arg2),
@@ -3329,7 +3364,11 @@ const CTypeBase* JoinTypeVariable(
 }
 
 template <typename UnaryFunction>
-const CTypeBase* JoinImpl(const CTypeBase* Type1, const CTypeBase* Type2, UnaryFunction Transform, const uint32_t UploadedAtFnVersion)
+const CTypeBase* JoinImpl(
+    const CTypeBase* Type1,
+    const CTypeBase* Type2,
+    UnaryFunction Transform,
+    const uint32_t UploadedAtFnVersion)
 {
     ULANG_ASSERTF(Type1 && Type2, "Expected non-null arguments to Join");
     ULANG_ASSERTF(
@@ -3365,6 +3404,7 @@ const CTypeBase* JoinImpl(const CTypeBase* Type1, const CTypeBase* Type2, UnaryF
 
     const CNormalType& NormalType1 = Transform(Type1->GetNormalType());
     const CNormalType& NormalType2 = Transform(Type2->GetNormalType());
+
     if (&NormalType1 == &NormalType2)
     {
         return Type1;
@@ -3400,8 +3440,38 @@ const CTypeBase* JoinImpl(const CTypeBase* Type1, const CTypeBase* Type2, UnaryF
         // `any`.
         return &Program._anyType;
     }
-    else if (NormalType1.IsA<CVoidType>() && NormalType2.IsA<CTrueType>()) { return Type2; }
-    else if (NormalType1.IsA<CTrueType>() && NormalType2.IsA<CVoidType>()) { return Type1; }
+    else if (NormalType1.IsA<CTrueType>())
+    {
+        return JoinImpl(
+            &Type1->GetProgram()._voidType,
+            Type2,
+            Transform,
+            UploadedAtFnVersion);
+    }
+    else if (NormalType2.IsA<CTrueType>())
+    {
+        return JoinImpl(
+            Type1,
+            &Type2->GetProgram()._voidType,
+            Transform,
+            UploadedAtFnVersion);
+    }
+    else if (NormalType1.IsA<CVoidType>())
+    {
+        return JoinImpl(
+            &Type1->GetProgram().GetOrCreateTupleType({}, 0),
+            Type2,
+            Transform,
+            UploadedAtFnVersion);
+    }
+    else if (NormalType2.IsA<CVoidType>())
+    {
+        return JoinImpl(
+            Type1,
+            &Type2->GetProgram().GetOrCreateTupleType({}, 0),
+            Transform,
+            UploadedAtFnVersion);
+    }
     else if (const CTypeVariable* TypeVariable1 = NormalType1.AsNullable<CTypeVariable>())
     {
         return JoinTypeVariable(TypeVariable1, Type2, Transform, UploadedAtFnVersion);
@@ -3426,6 +3496,10 @@ const CTypeBase* JoinImpl(const CTypeBase* Type1, const CTypeBase* Type2, UnaryF
                 return &Program.GetOrCreateTupleType(Move(*Elements), TupleType1->GetFirstNamedIndex());
             }
         }
+        if (TupleType1->Num() == 0 && NormalType2.IsA<CLogicType>())
+        {
+            return Type2;
+        }
         if (TupleType1->GetComparability() != EComparability::Incomparable && NormalType2.GetComparability() != EComparability::Incomparable)
         {
             return &Program._comparableType;
@@ -3440,6 +3514,10 @@ const CTypeBase* JoinImpl(const CTypeBase* Type1, const CTypeBase* Type2, UnaryF
             {
                 return &Program.GetOrCreateTupleType(Move(*Elements), TupleType2->GetFirstNamedIndex());
             }
+        }
+        if (TupleType2->Num() == 0 && NormalType1.IsA<CLogicType>())
+        {
+            return Type1;
         }
         if (NormalType1.GetComparability() != EComparability::Incomparable && TupleType2->GetComparability() != EComparability::Incomparable)
         {
@@ -3992,6 +4070,12 @@ const CTypeBase* MeetImpl(const CTypeBase* Type1, const CTypeBase* Type2, UnaryF
     else if (NormalType2.IsA<CComparableType>() && NormalType1.GetComparability() != EComparability::Incomparable) { return Type1; }
     else if (NormalType1.IsA<CPersistableType>() && NormalType2.IsPersistable()) { return Type2; }
     else if (NormalType2.IsA<CPersistableType>() && NormalType1.IsPersistable()) { return Type1; }
+    else if (NormalType1.IsA<CTrueType>() && NormalType2.IsA<CLogicType>()) { return Type1; }
+    else if (NormalType2.IsA<CTrueType>() && NormalType1.IsA<CLogicType>()) { return Type2; }
+    else if (NormalType1.IsA<CTrueType>() && NormalType2.IsA<CArrayType>()) { return Type1; }
+    else if (NormalType2.IsA<CTrueType>() && NormalType1.IsA<CArrayType>()) { return Type2; }
+    else if (NormalType1.IsA<CTrueType>() && NormalType2.IsA<CTupleType>() && NormalType2.AsChecked<CTupleType>().Num() == 0) { return Type1; }
+    else if (NormalType2.IsA<CTrueType>() && NormalType1.IsA<CTupleType>() && NormalType1.AsChecked<CTupleType>().Num() == 0) { return Type2; }
     else if (const CCastableType* CastableType1 = NormalType1.AsNullable<CCastableType>())
     {
         if (const CCastableType* CastableType2 = NormalType2.AsNullable<CCastableType>())

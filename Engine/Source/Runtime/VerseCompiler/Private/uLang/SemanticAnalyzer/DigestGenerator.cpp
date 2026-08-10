@@ -1280,7 +1280,6 @@ private:
         switch (Type.GetKind())
         {
         case ETypeKind::False:
-        case ETypeKind::True:
         case ETypeKind::Void:
         case ETypeKind::Any:
         case ETypeKind::Comparable:
@@ -1293,6 +1292,10 @@ private:
         case ETypeKind::Path:
         case ETypeKind::Range:
             return GenerateUseOfIntrinsic(Type.AsCode());
+        case ETypeKind::True:
+            // `true` when used with parametric types is incorrectly
+            // interpreted to be a `logic` value.
+            return GenerateUseOfIntrinsic("void");
 
         case ETypeKind::Class:
         {

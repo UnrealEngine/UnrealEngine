@@ -3260,6 +3260,10 @@ bool FRuntimeTypeTuple::AreEquivalent(const void* DataA, const FRuntimeType& Typ
 		}
 		return true;
 	}
+	if (ElementTypes.Num() == 0 && IsEquivalentToFalse(TypeB, DataB))
+	{
+		return true;
+	}
 	return false;
 }
 

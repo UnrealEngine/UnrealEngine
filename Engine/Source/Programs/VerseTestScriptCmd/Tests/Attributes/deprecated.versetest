@@ -105,8 +105,7 @@ assert_semantic_error(3509):
     @deprecated{Message := 0}
     X:int = 1
 
-# Wrong field type (logic instead of string)
-assert_semantic_error(3509):
+assert_valid:
     @deprecated{Message := false}
     X:int = 1
 
