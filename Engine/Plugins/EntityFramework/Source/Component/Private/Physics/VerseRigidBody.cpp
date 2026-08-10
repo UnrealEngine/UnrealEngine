@@ -108,15 +108,8 @@ namespace verse
 
 	void UpdateCollisionSettingsFragment(FVerseRigidBody& VerseRigidBody)
 	{
-		// Both conditions match the gate in InitBodyInstance, which is what decides whether this entity has Mass physics fragments at all.
-		// Other paths in this file are not gated the same way, so this is not a file-wide invariant.
-		// Assumes the switch is set before bodies are created and not toggled afterwards:
-		// nothing re-authors this fragment for bodies that already exist, so a mid-session flip would leave their Mass values stale.
-		if (!VerseRigidBody::Private::bEnableInitializationInMass || !UE::SceneGraphAPI::Mass::IsMassEnabled())
-		{
-			return;
-		}
-
+		// Deliberately not gated on SceneGraph.EnableBodyInstancesInitializationInMass:
+		// navigation relevance (MassEngineNavigationProcessors) reads this fragment regardless of which path initializes the body instance.
 		verse::entity* Entity = VerseRigidBody.GetOwner()->GetEntity();
 
 		FMassPhysicsCollisionSettingsFragment CollisionSettingsFragment;
@@ -545,8 +538,7 @@ namespace verse
 
 		bCanAffectNavigation = bInCanAffectNavigation;
 
-		// Re-author the collision settings fragment where Mass physics initialization is on; the call is a no-op otherwise.
-		// When it does run, the const-shared swap also re-triggers navigation evaluation:
+		// Re-author the collision settings fragment. The const-shared swap also re-triggers navigation evaluation:
 		// the deinitializer unregisters the entity and clears its evaluated tag, so it is re-registered with the new value.
 		UpdateCollisionSettingsFragment(*this);
 	}
