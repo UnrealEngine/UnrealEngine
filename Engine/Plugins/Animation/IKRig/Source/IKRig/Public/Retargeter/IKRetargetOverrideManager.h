@@ -48,6 +48,7 @@ struct FIKRetargetRuntimeOverrideManager
 	   Direct,        // same size, raw memcpy
 	   FloatToDouble, // PropertyBag float (4 bytes) -> op settings double (8 bytes)
 	   DoubleToFloat, // PropertyBag double (8 bytes) -> op settings float (4 bytes)
+	   PropertyCopy,  // Object property copy using CopyCompleteValue()
 	};
 
 	struct FCompiledPropertyOverride

@@ -2,6 +2,7 @@
 
 #include "AnimGraphNode_RetargetPoseFromMesh.h"
 
+#include "EdGraphSchema_K2.h"
 #include "PropertyBagDetails.h"
 #include "Animation/AnimInstance.h"
 #include "Kismet2/CompilerResultsLog.h"
@@ -169,10 +170,10 @@ void UAnimGraphNode_RetargetPoseFromMesh::CreateCustomPinsFromValidAsset()
 		if (FProperty* BagProp = BagStruct->FindPropertyByName(VarName))
 		{
 			const void* ValuePtr = BagProp->ContainerPtrToValuePtr<void>(BagMemory);
-			
+
 			FString DefaultString;
 			BagProp->ExportTextItem_Direct(DefaultString, ValuePtr, nullptr, nullptr, PPF_None);
-			NewPin->DefaultValue = DefaultString;
+			GetSchema()->TrySetDefaultValue(*NewPin, DefaultString, false);
 		}
 	}
 }

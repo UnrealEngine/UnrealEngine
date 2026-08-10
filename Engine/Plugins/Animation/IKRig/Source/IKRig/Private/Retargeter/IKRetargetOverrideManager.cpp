@@ -85,6 +85,9 @@ void FIKRetargetRuntimeOverrideManager::ApplyPropertyOverridesToOps(
 			case EVariableCoercionType::DoubleToFloat:
 				*reinterpret_cast<float*>(Entry.DestPtr) = static_cast<float>(*reinterpret_cast<const double*>(BagMemory + Entry.BagMemoryOffset));
 				break;
+			case EVariableCoercionType::PropertyCopy:
+				Entry.Property->CopyCompleteValue(Entry.DestPtr, BagMemory + Entry.BagMemoryOffset);
+				break;
 			default:
 				break;
 			}
@@ -261,8 +264,34 @@ void FIKRetargetRuntimeOverrideManager::RebuildCache(FIKRetargetProcessor& Proce
 				{
 					NewMove.BagMemoryOffset = BagProp->GetOffset_ForInternal();
 
-					// determine coercion type for numeric mismatches (e.g. PropertyBag float vs op double)
-					if (BagProp->GetSize() == ValueSize)
+					// If UObject type verify actual prop class is EXACTLY the same
+					const FObjectPropertyBase* BagObjProp = CastField<FObjectPropertyBase>(BagProp);
+					const FObjectPropertyBase* LeafObjProp = CastField<FObjectPropertyBase>(LeafProp);
+					
+					// determine coercion type for numeric mismatches (e.g. PropertyBag float vs op double) or uobject types
+					if (BagObjProp || LeafObjProp)
+					{
+						NewMove.VarCoercionType = EVariableCoercionType::PropertyCopy;
+						
+						// If either prop is object-type then either they exactly match or incompatible
+						const bool bMatchTypes = BagObjProp && LeafObjProp
+								&& BagProp->GetClass() == LeafProp->GetClass()
+								&& BagObjProp->PropertyClass && LeafObjProp->PropertyClass
+								&& BagObjProp->PropertyClass->IsChildOf(LeafObjProp->PropertyClass);
+						
+						if (!bMatchTypes)
+						{
+							NewMove.VarCoercionType = EVariableCoercionType::None;
+							NewMove.BagMemoryOffset = INDEX_NONE;
+						}
+					}
+					else if (!BagProp->HasAnyPropertyFlags(CPF_IsPlainOldData) || !LeafProp->HasAnyPropertyFlags(CPF_IsPlainOldData))
+					{
+						// We don't support heap-based types (memcpy can break) so no containers/fstrings/ftext, etc.
+						// shouldn't ever get here from UI setup, but worth avoiding the issue since GetSize() matches
+						NewMove.BagMemoryOffset = INDEX_NONE;
+					}
+					else if (BagProp->GetSize() == ValueSize)
 					{
 						NewMove.VarCoercionType = EVariableCoercionType::Direct;
 					}
@@ -283,6 +312,15 @@ void FIKRetargetRuntimeOverrideManager::RebuildCache(FIKRetargetProcessor& Proce
 				// 3. unbound / hardcoded
 				else
 				{
+					// We allow object-type overrides but only bound to vars as otherwise they aren't GC (or thread) safe
+					// also don't allow hardcode heap-ptr (non-POD) types (contrainers, FString, etc.)
+					if (LeafProp->IsA<FObjectPropertyBase>() || !LeafProp->HasAnyPropertyFlags(CPF_IsPlainOldData))
+					{
+						// TODO: Consider adding an ensure here
+						CompiledOverrides.Pop();
+						continue;
+					}
+					
 					const int32 CurrentOffset = CachedValuePool.Num();
 					CachedValuePool.AddUninitialized(ValueSize);
 							
@@ -292,6 +330,7 @@ void FIKRetargetRuntimeOverrideManager::RebuildCache(FIKRetargetProcessor& Proce
 					if (!ensure(ImportResult))
 					{
 						CompiledOverrides.Pop();
+						CachedValuePool.ShrinkToNum(CurrentOffset, EAllowShrinking::No);
 						continue; 
 					}
 
