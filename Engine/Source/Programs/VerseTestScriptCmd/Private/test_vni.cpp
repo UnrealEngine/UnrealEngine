@@ -374,4 +374,6 @@ FVerseResult VerseTestScriptCmd::UseTarget(TVerseCall<void> Call, TNonNullPtr<te
 #if WITH_VERSE_VM
 string VerseTestScriptCmd::TestNativeFunctionAsType(int64 X) { return Verse::ToString(X); }
 #endif
+
+void VerseTestScriptCmd::NativeTwoParams(int64 X, int64 Y) {}
 } // verse

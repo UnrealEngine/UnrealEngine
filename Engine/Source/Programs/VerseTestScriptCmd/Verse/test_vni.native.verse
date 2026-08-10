@@ -358,3 +358,5 @@ TestNativeFunctionAsType<public><native>(X:int)<closed><computes>:string
 test_native_function_as_type<public><native> := class:
     X<public>:TestNativeFunctionAsType
 }
+
+NativeTwoParams<public><native>(X:int, Y:int):void

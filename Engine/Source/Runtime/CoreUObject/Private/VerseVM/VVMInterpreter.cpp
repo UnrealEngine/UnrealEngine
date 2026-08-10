@@ -2628,7 +2628,7 @@ class AUTORTFM_DISABLE FInterpreter
 		CopyPositionalArguments(
 			Context, NativeProcedure->NumPositionalParameters, Arguments.Num(),
 			[&](uint32 Arg) { return GetOperand(Arguments[Arg]); },
-			[&](uint32 Param, VValue Value) { Args[Param] = Value; });
+			[&](uint32 Param, VValue Value) { new (Args.GetData() + Param) VValue(Value); });
 
 		VValue OpEffectToken = IncomingEffectToken;
 
@@ -6307,8 +6307,17 @@ public:
 	{
 		if (VNativeProcedure* NativeProcedure = Function.Procedure.Get().DynamicCast<VNativeProcedure>())
 		{
-			return NativeProcedure->Thunk(Context, Self, IncomingArguments);
+			// TODO(SOL-9810): Consider avoiding this extra VFunction::Args.
+			VFunction::Args Args;
+			Args.AddUninitialized(NativeProcedure->NumPositionalParameters);
+			CopyPositionalArguments(
+				Context, NativeProcedure->NumPositionalParameters, IncomingArguments.Num(),
+				[&](uint32 Arg) { return GetOperand(IncomingArguments[Arg]); },
+				[&](uint32 Param, VValue Value) { new (Args.GetData() + Param) VValue(Value); });
+
+			return NativeProcedure->Thunk(Context, Self, Args);
 		}
+
 		VProcedure& Procedure = Function.Procedure.Get().StaticCast<VProcedure>();
 
 		VRestValue ReturnSlot(0);
@@ -6410,6 +6419,14 @@ public:
 			Task->ResumeFrame.SetTransactionally(Context, CallerSpec.Frame);
 			Task->ResumeSlot.SetTransactionally(Context, CallerSpec.ReturnSlot);
 
+			// TODO(SOL-9810): Consider avoiding this extra VFunction::Args.
+			VFunction::Args Args;
+			Args.AddUninitialized(NativeCallee->NumPositionalParameters);
+			CopyPositionalArguments(
+				Context, NativeCallee->NumPositionalParameters, Arguments.Num(),
+				[&](uint32 Arg) { return GetOperand(Arguments[Arg]); },
+				[&](uint32 Param, VValue Value) { new (Args.GetData() + Param) VValue(Value); });
+
 			Context.PushNativeFrame(
 				NativeFrame->FailureContext,
 				Task,
@@ -6418,7 +6435,7 @@ public:
 				NativeCallee,
 				CallerSpec.PC,
 				CallerSpec.Frame,
-				[&] { Result = NativeCallee->Thunk(Context, Function.Self.Get(), Arguments).Kind; });
+				[&] { Result = NativeCallee->Thunk(Context, Function.Self.Get(), Args).Kind; });
 		}
 
 		if (ShouldTrace())
