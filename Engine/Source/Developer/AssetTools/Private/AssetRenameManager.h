@@ -57,6 +57,11 @@ public:
 
 	/** Filters packages list depending on if it actually has soft object paths pointing to the specific object being renamed */
 	bool CheckPackageForSoftObjectReferences(UPackage* Package, const TMap<FSoftObjectPath, FSoftObjectPath>& AssetRedirectorMap, TMap<FSoftObjectPath, TArray<UObject*>>& OutReferencingObjects) const;
+	
+	/** Registers a callback for before assets are renamed. The callback may cancel the operation via return value and assign whether redirectors should be created. */
+	void RegisterOnAssetPreRenameDelegate(FName OwnerName, FAssetPreRenameEvent Delegate);
+	/** Unregisters a callback for before assets are renamed. */
+	void UnregisterOnAssetPreRenameDelegate(FName OwnerName);
 
 private:
 	/** Callback used by DiscoverintAssetsDialog to call RenameAssetsAndVariants */
@@ -138,6 +143,8 @@ private:
 	/** Called when a package is dirtied, clears the cache */
 	void OnMarkPackageDirty(UPackage* Pkg, bool bWasDirty);
 
+	/** Event issued at the start of the rename process */
+	TMap<FName, FAssetPreRenameEvent> AssetPreRenameEvents;
 	/** Event issued at the end of the rename process */
 	FAssetPostRenameEvent AssetPostRenameEvent;
 

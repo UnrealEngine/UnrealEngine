@@ -173,7 +173,8 @@ struct FAssetRenameData
 
 DECLARE_DYNAMIC_DELEGATE_TwoParams(FAdvancedCopyCompletedEvent, bool, bSuccess, const TArray<FAssetRenameData>&, AllCopiedAssets);
 
-DECLARE_MULTICAST_DELEGATE_OneParam(FAssetPostRenameEvent, const TArray<FAssetRenameData>&);
+DECLARE_DELEGATE_RetVal_TwoParams(bool, FAssetPreRenameEvent, TConstArrayView<FAssetRenameData> /*Assets*/, TArrayView<bool> /*NeedsRedirector*/);
+DECLARE_MULTICAST_DELEGATE_OneParam(FAssetPostRenameEvent, const TArray<FAssetRenameData>& Assets);
 DECLARE_DELEGATE_RetVal_TwoParams(bool, FIsNameAllowed, const FString& /*Name*/, FText* /*OutErrorMessage*/);
 DECLARE_DELEGATE_RetVal_TwoParams(bool, FIsObjectPathAllowed, const FString& /*FullPathAndName*/, FText* /*OutErrorMessage*/);
 DECLARE_DELEGATE_OneParam(FSanitizeName, FString& /*NameToSanitize*/);
@@ -531,6 +532,11 @@ public:
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Asset Tools")
 	virtual void RenameReferencingSoftObjectPaths(const TArray<UPackage *> PackagesToCheck, const TMap<FSoftObjectPath, FSoftObjectPath>& AssetRedirectorMap) = 0;
+
+	/** Registers a callback for before assets are renamed. The callback may cancel the operation via return value and assign whether redirectors should be created. */
+	virtual void RegisterOnAssetPreRenameDelegate(FName OwnerName, FAssetPreRenameEvent Delegate) = 0;
+	/** Unregisters a callback for before assets are renamed. */
+	virtual void UnregisterOnAssetPreRenameDelegate(FName OwnerName) = 0;
 
 	/** Event issued at the end of the rename process */
 	virtual FAssetPostRenameEvent& OnAssetPostRename() = 0;

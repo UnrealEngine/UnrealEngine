@@ -134,6 +134,8 @@ public:
 	virtual void FixupReferencers(const TArray<UObjectRedirector*>& Objects, bool bCheckoutDialogPrompt = true, ERedirectFixupMode FixupMode = ERedirectFixupMode::DeleteFixedUpRedirectors) const override;
 	virtual TOptional<TArray<UObjectRedirector*>> FixupReferencersForScript(const TArray<UObjectRedirector*>& Objects, bool bDeleteRedirectors) const override;
 	virtual bool IsFixupReferencersInProgress() const override;
+	virtual void RegisterOnAssetPreRenameDelegate(FName OwnerName, FAssetPreRenameEvent Delegate) override { AssetRenameManager->RegisterOnAssetPreRenameDelegate(OwnerName, Delegate); }
+	virtual void UnregisterOnAssetPreRenameDelegate(FName OwnerName) override { AssetRenameManager->UnregisterOnAssetPreRenameDelegate(OwnerName); }
 	virtual FAssetPostRenameEvent& OnAssetPostRename() override { return AssetRenameManager->OnAssetPostRenameEvent(); }
 	virtual void ExpandDirectories(const TArray<FString>& Files, const FString& DestinationPath, TArray<TPair<FString, FString>>& FilesAndDestinations) const override;
 	virtual bool AdvancedCopyPackages(const FAdvancedCopyParams& CopyParams, const TArray<TMap<FString, FString>>& PackagesAndDestinations) const override;
