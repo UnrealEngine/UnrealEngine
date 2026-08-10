@@ -198,7 +198,7 @@ namespace uba
 					if (success)
 					{
 						if (!reader.GetLeft() || !reader.ReadBool())
-							m_fetchSegmentsBatchCount = 0;
+							m_fetchSegmentsBatchCount = 1; // server too old to know FetchSegments; per-segment fetches
 
 						if (retryCount != 0)
 							m_logger.Info(TC("Connected to cache server"));

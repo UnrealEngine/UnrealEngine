@@ -353,7 +353,13 @@ namespace uba
 				// HandleFetchSegmentReceived runs (with error) for each segment either way - no leaked
 				// messages, no special error path
 				NetworkMessage* responseMessages[256];
-				u32 batchSize = Min(Max(1u, m_fetchSegmentsBatchCount), u32(sizeof_array(responseMessages)));
+				u32 batchSize = m_fetchSegmentsBatchCount;
+				if (!batchSize) // auto: two batches per upstream connection, same reasoning as SendBatchMessages
+				{
+					u32 batchesWanted = Max(1u, m_client.GetConnectionCount()) * 2;
+					batchSize = (segmentCount + batchesWanted - 1) / batchesWanted;
+				}
+				batchSize = Min(Max(1u, batchSize), u32(sizeof_array(responseMessages)));
 				u32 index = 0;
 				while (index != segmentCount)
 				{

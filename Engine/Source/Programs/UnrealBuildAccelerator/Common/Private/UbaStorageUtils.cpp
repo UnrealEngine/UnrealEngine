@@ -191,7 +191,7 @@ namespace uba
 		bool success = true;
 		u32 error = 0;
 		u32 inFlightCount = u32(sendCount);
-		if (fetchSegmentsBatchCount)
+		if (fetchSegmentsBatchCount != 1) // 1 = batching explicitly off
 		{
 			for (u32 i=0; i!=sendCount; ++i)
 			{
@@ -199,7 +199,19 @@ namespace uba
 				entry.message.InitReceive(client, entry.reader, [](bool error, void* userData) { ((EventSlim*)userData)->Set(); }, &entry.done);
 			}
 			NetworkMessage* responseMessages[256];
-			u32 batchSize = Min(fetchSegmentsBatchCount, u32(sizeof_array(responseMessages)));
+			u32 batchSize = fetchSegmentsBatchCount; // >1 = hard set batch size
+			if (!batchSize)
+			{
+				// Auto: two batches per connection covers the whole transfer. Message sends round-robin the
+				// connections so every socket works in parallel, and the second batch per connection keeps the
+				// wire busy while the first batch's worker is copying (matters when the server sends without
+				// handoff and each segment send blocks for the wire drain). More batches than that only add rpcs
+				// and worker dispatches - they serialize on the connection's send queue anyway, and other
+				// responses interleave between the individual segments regardless
+				u32 batchesWanted = Max(1u, client.GetConnectionCount()) * 2;
+				batchSize = u32((sendCount + batchesWanted - 1) / batchesWanted);
+			}
+			batchSize = Min(Max(1u, batchSize), u32(sizeof_array(responseMessages)));
 			for (u32 start=0; start != sendCount;)
 			{
 				u32 count = Min(batchSize, u32(sendCount) - start);

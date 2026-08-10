@@ -211,7 +211,7 @@ namespace uba
 		bool writeTrace = false;
 		bool printTips = true;
 		bool threadedSend = false;
-		u32 threadedSendBufferSize = 0;
+		u64 threadedSendBufferSize = 0;
 		u64 threadedSendTotalBytes = 0;
 		u32 expirationTimeSeconds = DefaultExpiration;
 		u32 maxWorkerCount = DefaultWorkerCount;
@@ -341,13 +341,8 @@ namespace uba
 			else if (name.Equals(TCV("-threadedsend")))
 			{
 				threadedSend = true;
-				u64 bytes;
-				if (!value.IsEmpty())
-				{
-					if (!value.ParseBytes(bytes) || bytes > ~0u)
-						return PrintHelp(TC("Invalid value for -threadedsend"));
-					threadedSendBufferSize = u32(bytes);
-				}
+				if (!value.IsEmpty() && !value.ParseBytes(threadedSendBufferSize))
+					return PrintHelp(TC("Invalid value for -threadedsend"));
 			}
 			else if (name.Equals(TCV("-threadedsendtotal")))
 			{

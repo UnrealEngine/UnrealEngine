@@ -26,7 +26,7 @@ namespace uba
 		table.GetValueAsBool(useKeepAlive, TC("UseKeepAlive"));
 		table.GetValueAsBool(useMessagePriority, TC("UseMessagePriority"));
 		table.GetValueAsBool(useThreadedSend, TC("UseThreadedSend"));
-		table.GetValueAsU32(threadedSendHandoffMaxBytes, TC("ThreadedSendHandoffMaxBytes"));
+		table.GetValueAsBytes(threadedSendHandoffMaxBytes, TC("ThreadedSendHandoffMaxBytes"));
 		table.GetValueAsBytes(threadedSendHandoffMaxTotalBytes, TC("ThreadedSendHandoffMaxTotalBytes"));
 	}
 
@@ -547,9 +547,12 @@ namespace uba
 
 			// A backlogged send queue means this client can't keep up with what it already asked for. Park the
 			// recv thread (before taking a worker) instead of dispatching work that would only stack up at the
-			// send budget wall - unread requests back up in the tcp buffer and the backpressure reaches the client
-			if (u32 handoffMaxBytes = conn.m_server.m_threadedSendHandoffMaxBytes)
-				conn.m_backend.WaitSendQueueBelow(conn.m_backendConnection, handoffMaxBytes);
+			// send budget wall - unread requests back up in the tcp buffer and the backpressure reaches the client.
+			// Threshold is HALF the budget: the upper half is headroom so every already-dispatched handler can
+			// enqueue its response without blocking - otherwise a burst dispatches workers all the way to the wall
+			// and they park in Send, eating the worker pool for everyone else
+			if (u64 handoffMaxBytes = conn.m_server.m_threadedSendHandoffMaxBytes)
+				conn.m_backend.WaitSendQueueBelow(conn.m_backendConnection, Max<u64>(1, handoffMaxBytes / 2));
 
 			LOG_STALL_SCOPE(conn.m_server.m_logger, 5, TC("PopWorker took more than %s"));
 

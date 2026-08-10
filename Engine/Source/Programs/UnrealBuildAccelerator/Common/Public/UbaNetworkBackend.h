@@ -62,7 +62,7 @@ namespace uba
 		// Add-on to SetThreadedSend: Send copies data and returns at enqueue instead of blocking until transmitted.
 		// A connection can hold at most maxQueuedBytes of copied data; senders over the budget block until it drains,
 		// so one slow receiver pins one sender thread and bounded memory instead of a sender per in-flight response
-		virtual void SetSendHandoff(void* connection, u32 maxQueuedBytes) {}
+		virtual void SetSendHandoff(void* connection, u64 maxQueuedBytes) {}
 
 		// Blocks until the connection's handoff send queue is below bytes (no-op without handoff). Called from the
 		// recv path to stop dispatching work for a connection whose receiver can't keep up - the unread requests

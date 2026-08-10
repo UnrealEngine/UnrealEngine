@@ -44,7 +44,7 @@ namespace uba
 
 		void Apply(Config& config, const tchar* tableName = TC("CacheClient"));
 
-		u32 fetchSegmentsBatchCount = 8; // segments per batched fetch message; balances rpc count against how long small fetches queue behind bulk segment trains on a shared connection
+		u32 fetchSegmentsBatchCount = 0; // 0 = auto (two segment fetch batches per connection), 1 = no batching, >1 = fixed segments per batch
 		bool reportCacheKey = false;
 		bool reportMissReason = false; // Report the reason no matching cache entry was found
 		bool useDirectoryPreparsing = true; // This is used to minimize syscalls. GetFileAttributes can be very expensive on cloud machines and we can enable this to minimize syscall count

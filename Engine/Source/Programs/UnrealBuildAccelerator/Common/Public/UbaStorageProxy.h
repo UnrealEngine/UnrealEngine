@@ -27,7 +27,7 @@ namespace uba
 		const tchar* name = TC("");
 		StorageImpl* localStorage = nullptr;
 		bool useLocalStorage = false; // Use local storage to populate proxy
-		u32 fetchSegmentsBatchCount = 8; // segments per batched upstream fetch message (see StorageClientCreateInfo::fetchSegmentsBatchCount)
+		u32 fetchSegmentsBatchCount = 0; // segments per batched upstream fetch message (see StorageClientCreateInfo::fetchSegmentsBatchCount)
 
 		void Apply(Config& config, const tchar* tableName = TC("StorageProxy"));
 	};

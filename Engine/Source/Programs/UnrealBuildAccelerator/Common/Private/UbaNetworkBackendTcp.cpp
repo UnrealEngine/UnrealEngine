@@ -117,7 +117,7 @@ namespace uba
 		Futex blockQueueLock;
 		Thread thread;
 		Socket sendWakeupSocket = InvalidSocket;
-		u32 handoffMaxQueuedBytes = 0; // 0 = handoff disabled, callers block until their block is sent
+		u64 handoffMaxQueuedBytes = 0; // 0 = handoff disabled, callers block until their block is sent
 		Atomic<u64> handoffQueuedBytes;
 		u64 handoffQueuedBytesPeak = 0; // updated under blockQueueLock at enqueue, read lock-free by stats
 		EventSlim handoffDrainEvent;
@@ -431,7 +431,7 @@ namespace uba
 		conn.threadedSendContext = context;
 	}
 
-	void NetworkBackendTcp::SetSendHandoff(void* connection, u32 maxQueuedBytes)
+	void NetworkBackendTcp::SetSendHandoff(void* connection, u64 maxQueuedBytes)
 	{
 		auto& conn = *(Connection*)connection;
 		UBA_ASSERT(conn.threadedSendContext);
@@ -464,8 +464,27 @@ namespace uba
 			context->handoffDrainEvent.Reset();
 			queueLock.Leave();
 			if (context->handoffQueuedBytes < bytes)
-				return;
+				break;
 			context->handoffDrainEvent.IsSet();
+		}
+
+		// Same reservation against the global cap, but only a fixed slice: in-flight handlers need at most
+		// ~workers x max response of headroom to finish without parking. Reserving more (like half) would let
+		// a few slow clients with pegged queues freeze dispatch for fast clients while most of the cap is free
+		if (u64 maxTotal = m_maxTotalHandoffBytes)
+		{
+			u64 threshold = maxTotal - Min(maxTotal / 2, u64(1024) * 1024 * 1024);
+			while (m_totalHandoffBytes >= threshold)
+			{
+				SCOPED_FUTEX(context->blockQueueLock, queueLock);
+				if (context->firstBlock == (SendBlock*)~0ull)
+					return;
+				m_totalHandoffDrainEvent.Reset();
+				queueLock.Leave();
+				if (m_totalHandoffBytes < threshold)
+					return;
+				m_totalHandoffDrainEvent.IsSet();
+			}
 		}
 	}
 
@@ -1143,6 +1162,7 @@ namespace uba
 				queueLock.Leave();
 				while (first) { auto cur = first; first = first->next; finishBlock(cur, false); }
 				context.handoffDrainEvent.Set(); // budget waiters wake and see the closed sentinel
+				m_totalHandoffDrainEvent.Set(); // also wake a recv thread parked on the total threshold for this connection
 			});
 
 		while (connection.socket != InvalidSocket)
@@ -1299,7 +1319,7 @@ namespace uba
 
 		if (auto context = connection.threadedSendContext)
 		{
-			if (u32 maxQueued = context->handoffMaxQueuedBytes)
+			if (u64 maxQueued = context->handoffMaxQueuedBytes)
 			{
 				u8* mem = new u8[sizeof(SendBlock) + bufferLen];
 				auto block = new (mem) SendBlock { mem + sizeof(SendBlock), u32(bufferLen), nullptr, {}, u32(bufferLen) };
