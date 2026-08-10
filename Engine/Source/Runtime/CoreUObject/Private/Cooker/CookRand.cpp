@@ -39,6 +39,13 @@ TRefCountPtr<FCookRand> FCookRand::GetThreadScope()
 	return GCookRand;
 }
 
+const FRandomStream* GetThreadScopeRandomStream()
+{
+	// GCookRand owns a reference for the lifetime of the scope, so the returned pointer stays valid while that
+	// scope is active.
+	return GCookRand ? &GCookRand->RandomStream() : nullptr;
+}
+
 int32 FCookRand::ConstructSeed(FStringView String)
 {
 	// Lower-case the string so that filepath capitalization differences do not alter the hash.
