@@ -353,17 +353,9 @@ void transform_component::OnTransformUpdated()
 
 	if (IsInScene())
 	{
-		// @todo: revisit this to see if we should use a command to push the updated fragment value
-		// or use translation processors to handle SceneGraph <-> Mass
-		const FMassEntityView EntityView = UE::SceneGraphAPI::Mass::GetEntityView(GetEntityChecked());
-		if (EntityView.IsValid())
-		{
-			if (FTransformFragment* Fragment = EntityView.GetFragmentDataPtr<FTransformFragment>())
-			{
-				Fragment->SetTransform(GetGlobalFTransform());
-				UE::SceneGraphAPI::Mass::Signal(GetEntityChecked(), UE::Mass::Signals::TransformChanged);
-			}
-		}
+		// Direct read: the cached global value is the value this update decided to publish;
+		// the non-direct accessor re-scans dependent connectors and can re-evaluate a value just written.
+		UE::SceneGraphAPI::Mass::MarkTransformDirty(GetEntityChecked(), GetGlobalFTransformDirect());
 	}
 }
 

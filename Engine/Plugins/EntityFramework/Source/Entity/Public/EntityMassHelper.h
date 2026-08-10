@@ -4,6 +4,7 @@
 
 #include "Mass/EntityHandle.h"
 #include "MassCoreConcepts.h"
+#include "Math/MathFwd.h"
 #include "Mass/ArchetypeCompositionTypes.h"
 #include "StructUtils/InstancedStruct.h"
 #include "StructUtils/StructView.h"
@@ -11,6 +12,7 @@
 #define UE_API ENTITY_API
 
 struct FMassEntityView;
+class UWorld;
 
 namespace verse
 {
@@ -20,21 +22,17 @@ namespace verse
 /**
  * Entity-level Mass helper API.
  *
- * Replaces the former verse::mass_component. Each SceneGraph entity that needs a Mass
- * representation aggregates its fragments/tags/const-shared-fragments and initialization
- * signals into a per-entity FEntityMassState (stored on the verse::entity, created on the
- * first contribution). The Mass entity is created when the owning entity is added to the
- * scene and destroyed when it is removed (see EnsureMassEntityCreated / DestroyMassEntity,
- * invoked from the verse::entity lifecycle).
+ * Replaces the former verse::mass_component.
+ * Each SceneGraph entity that needs a Mass representation aggregates its fragments/tags/const-shared-fragments and initialization signals
+ * into a per-entity FEntityMassState (stored on the verse::entity, created on the first contribution).
+ * The Mass entity is created when the owning entity is added to the scene and destroyed when it is removed
+ * (see EnsureMassEntityCreated / DestroyMassEntity, invoked from the verse::entity lifecycle).
  *
  * The same call works in two phases, exactly like the old component:
- *   - Before the Mass entity exists (composition-building): contributions are accumulated
- *     into the pending composition. Use GetOrCreateMassState() from a contributor (mirrors
- *     the old GetOrCreateTransientComponentByType<mass_component>).
- *   - After the Mass entity exists (live mutation): contributions are applied directly to
- *     the live entity.
- * Call sites that only want to act when an aggregator already exists can guard with
- * HasMassState() (mirrors the old GetComponentByType<mass_component>).
+ *   - Before the Mass entity exists (composition-building): contributions are accumulated into the pending composition.
+ *     Use GetOrCreateMassState() from a contributor (mirrors the old GetOrCreateTransientComponentByType<mass_component>).
+ *   - After the Mass entity exists (live mutation): contributions are applied directly to the live entity.
+ * Call sites that only want to act when an aggregator already exists can guard with HasMassState() (mirrors the old GetComponentByType<mass_component>).
  *
  * Interaction with Mass processing (see SceneGraph.Mass.DeferWhileProcessing):
  *   - When the entity is added to the scene while Mass is processing (game-thread code, e.g. actor tick, running while Mass processors execute in parallel),
@@ -44,16 +42,16 @@ namespace verse
  *   - Live mutations and Signal() broadcasts requested while Mass is processing are routed through deferred Mass commands
  *     and applied at the next command flush, in call order relative to each other.
  *   - The bool-returning const-shared mutators cannot know their result when deferred: they optimistically return true,
- *     so do not branch on the return value. A deferred mutation that can still fail at flush time logs its result there.
+ *     so do not branch on the return value.
+ *     A deferred mutation that can still fail at flush time logs its result there.
  *   - All of the above is game-thread only; these helpers do not support off-game-thread callers.
  */
 namespace UE::SceneGraphAPI::Mass
 {
 	/**
 	 * Ensures the entity has a Mass aggregator state, creating it on demand.
-	 * If the entity is already in the scene (a late first contribution), the Mass entity is
-	 * created immediately, mirroring how a transient component created mid-lifecycle would be
-	 * advanced to the owning entity's current notification state.
+	 * If the entity is already in the scene (a late first contribution), the Mass entity is created immediately,
+	 * mirroring how a transient component created mid-lifecycle would be advanced to the owning entity's current notification state.
 	 */
 	UE_API void GetOrCreateMassState(TNotNull<verse::entity*> Entity);
 
@@ -61,14 +59,14 @@ namespace UE::SceneGraphAPI::Mass
 	UE_API bool HasMassState(TNotNull<const verse::entity*> Entity);
 
 	/**
-	 * Returns true if Mass representation is enabled for SceneGraph entities. When false, no per-entity
-	 * Mass state is allocated and contributions are dropped (see SceneGraph.CreateMassEntity).
+	 * Returns true if Mass representation is enabled for SceneGraph entities.
+	 * When false, no per-entity Mass state is allocated and contributions are dropped (see SceneGraph.CreateMassEntity).
 	 */
 	UE_API bool IsMassEnabled();
 
 	/**
-	 * Adds a struct instance to the composition used to create the entity when it gets added
-	 * to the scene. This is only meaningful before the Mass entity gets created.
+	 * Adds a struct instance to the composition used to create the entity when it gets added to the scene.
+	 * This is only meaningful before the Mass entity gets created.
 	 * @param Fragment The initial values to use when adding the fragment type when creating the entity
 	 */
 	UE_API void AddInitializationFragment(TNotNull<verse::entity*> Entity, FConstStructView Fragment);
@@ -77,45 +75,47 @@ namespace UE::SceneGraphAPI::Mass
 	UE_API void AddInitializationSignal(TNotNull<verse::entity*> Entity, FName SignalName);
 
 	/**
-	 * Adds a fragment instance directly to the Mass entity if already created, or adds it to the
-	 * pending composition when the entity is not yet created.
+	 * Adds a fragment instance directly to the Mass entity if already created, or adds it to the pending composition when the entity is not yet created.
 	 */
 	UE_API void AddFragmentInstance(TNotNull<verse::entity*> Entity, FConstStructView Fragment);
 
 	/**
-	 * Adds a const shared fragment directly to the Mass entity if already created, or queues the
-	 * instance into the pending composition when the entity is not yet created.
-	 * While Mass is processing the mutation is deferred and the call optimistically returns true
-	 * (the flush-time result is only logged) - do not branch on the return value.
+	 * Adds a const shared fragment directly to the Mass entity if already created, or queues the instance into the pending composition when the entity is not yet created.
+	 * While Mass is processing the mutation is deferred and the call optimistically returns true (the flush-time result is only logged) - do not branch on the return value.
 	 */
 	UE_API bool AddConstFragmentToShare(TNotNull<verse::entity*> Entity, FInstancedStruct&& DesiredSharedFragment);
 
 	/**
-	 * Replaces the const shared fragment directly on the Mass entity if already created, or replaces
-	 * (or adds) the instance in the pending composition when the entity is not yet created.
+	 * Replaces the const shared fragment directly on the Mass entity if already created,
+	 * or replaces (or adds) the instance in the pending composition when the entity is not yet created.
+	 * Same-value tolerant: an identical swap is absorbed (skipped live, no-op at flush when deferred), so callers need not compare first.
 	 * While Mass is processing the mutation is deferred and the call returns true without waiting for it:
-	 * the swap cannot fail at flush time, since the value is interned before the deferred command runs.
+	 * the swap cannot fail at flush time, since the deferred command interns the value right before swapping.
 	 */
 	UE_API bool SwapConstFragmentToShare(TNotNull<verse::entity*> Entity, FInstancedStruct&& DesiredSharedFragment);
 
 	/**
 	 * Removes the const shared fragment of the given type from the Mass entity if already created,
 	 * or removes it from the pending composition when the entity is not yet created.
-	 * While Mass is processing the mutation is deferred and the call optimistically returns true
-	 * (the flush-time result is only logged) - do not branch on the return value.
+	 * While Mass is processing the mutation is deferred and the call optimistically returns true (the flush-time result is only logged) - do not branch on the return value.
+	 * On a live entity it also returns true without removing anything between MarkMassEntityPendingDestroy and DestroyMassEntity,
+	 * so the return value is never a reliable signal that the fragment is gone.
 	 */
 	UE_API bool RemoveConstFragmentToShare(TNotNull<verse::entity*> Entity, TNotNull<const UScriptStruct*> FragmentType);
 
 	/** Adds a tag directly to the Mass entity if already created, or to the pending composition otherwise. */
 	UE_API void AddTag(TNotNull<verse::entity*> Entity, TNotNull<const UScriptStruct*> DesiredTagType);
 
-	/** Removes a tag directly from the Mass entity if already created, or from the pending composition otherwise. */
+	/**
+	 * Removes a tag directly from the Mass entity if already created, or from the pending composition otherwise.
+	 * On a live entity this is a no-op between MarkMassEntityPendingDestroy and DestroyMassEntity.
+	 */
 	UE_API void RemoveTag(TNotNull<verse::entity*> Entity, TNotNull<const UScriptStruct*> TagTypeToRemove);
 
 	/**
-	 * Removes any mix of element types (fragments, tags, shared, const shared, sparse) from the Mass
-	 * entity in a single archetype change. If the entity is not yet created, removes from the pending
-	 * composition.
+	 * Removes any mix of element types (fragments, tags, shared, const shared, sparse) from the Mass entity in a single archetype change.
+	 * If the entity is not yet created, removes from the pending composition.
+	 * On a live entity this is a no-op between MarkMassEntityPendingDestroy and DestroyMassEntity.
 	 */
 	UE_API void RemoveElements(TNotNull<verse::entity*> Entity, TConstArrayView<const UScriptStruct*> ElementTypes);
 
@@ -129,8 +129,30 @@ namespace UE::SceneGraphAPI::Mass
 	UE_API void Signal(TNotNull<const verse::entity*> Entity, FName SignalName);
 
 	/**
-	 * Returns a view to the Mass entity associated with the SceneGraph entity. The returned view can be
-	 * unset/invalid, so callers must test IsValid() before using it.
+	 * Records a new global transform for the entity's FTransformFragment; marks before the flush coalesce into one write and one signal.
+	 * Published by the next pass of the world's publication node (PrePhysics execution phase, owned by USceneGraphMassSubsystem) that runs outside Mass processing.
+	 * Dropped instead when the Mass representation is replaced or destroyed first, the archetype carries no FTransformFragment,
+	 * or the world has no live publication node (no subsystem, failed registration, or tearing down).
+	 * Before the Mass entity exists the value replaces the pending FTransformFragment initialization value when one exists;
+	 * otherwise (including the consumed state after a destroy) the mark is dropped.
+	 * When SceneGraph.Mass.DeferTransformPublication is false this publishes inline per entity instead; pre-creation marks drop,
+	 * and an entry queued before a runtime flip is refreshed so the pending flush republishes the latest transform.
+	 * Game thread only.
+	 */
+	UE_API void MarkTransformDirty(TNotNull<const verse::entity*> Entity, const FTransform& NewGlobalTransform);
+
+	/**
+	 * Publishes the world's pending transforms recorded by MarkTransformDirty:
+	 * writes each queued entity's FTransformFragment and raises a single batched TransformChanged signal.
+	 * The world's publication node calls this every PrePhysics pass; tests and manual flushes call it directly.
+	 * Entries stay queued while Mass processing is in flight; a world with no Mass entity subsystem left drops them.
+	 * Game thread only.
+	 */
+	UE_API void FlushDirtyTransforms(TNotNull<UWorld*> World);
+
+	/**
+	 * Returns a view to the Mass entity associated with the SceneGraph entity.
+	 * The returned view can be unset/invalid, so callers must test IsValid() before using it.
 	 */
 	UE_API FMassEntityView GetEntityView(TNotNull<const verse::entity*> Entity);
 
@@ -143,6 +165,7 @@ namespace UE::SceneGraphAPI::Mass
 		AddTag(Entity, TBaseStructure<TagType>::Get());
 	}
 
+	/** Same pending-destroy window as the non-template overload. */
 	template <typename TagType>
 	void RemoveTag(TNotNull<verse::entity*> Entity)
 	{
@@ -150,6 +173,7 @@ namespace UE::SceneGraphAPI::Mass
 		RemoveTag(Entity, TBaseStructure<TagType>::Get());
 	}
 
+	/** Same pending-destroy window as the non-template overload, including the optimistic true. */
 	template <typename FragmentType>
 	bool RemoveConstFragmentToShare(TNotNull<verse::entity*> Entity)
 	{
@@ -157,7 +181,7 @@ namespace UE::SceneGraphAPI::Mass
 		return RemoveConstFragmentToShare(Entity, TBaseStructure<FragmentType>::Get());
 	}
 
-	/** Templated convenience for RemoveElements with compile-time types. */
+	/** Templated convenience for RemoveElements with compile-time types; same pending-destroy window as the non-template overload. */
 	template <typename... TTypes>
 	void RemoveElements(TNotNull<verse::entity*> Entity)
 	{
@@ -169,11 +193,24 @@ namespace UE::SceneGraphAPI::Mass
 	/** Creates the Mass entity from the accumulated composition. Called when the owning entity is added to the scene. */
 	UE_API void EnsureMassEntityCreated(TNotNull<verse::entity*> Entity);
 
+	/**
+	 * Marks the entity's Mass state as pending destroy:
+	 * element removals on the built entity become no-ops until DestroyMassEntity runs (removals from a pending composition still apply).
+	 * Adds are not gated - a later teardown notification in the same pass can still read them back.
+	 * Called before component teardown notifications so per-component strips don't each pay an archetype move
+	 * plus an observer broadcast for composition the batched destroy drops wholesale;
+	 * the gated removals reach their Remove observers through the destroy's DestroyEntity pass (the EMassObservedOperation::Remove alias covers both).
+	 * A mark MUST be paired with DestroyMassEntity in the same teardown pass -
+	 * the destroy's tail is the only clearing site on a live state, so an unpaired mark silently gates every later removal (ensure'd on re-mark).
+	 */
+	UE_API void MarkMassEntityPendingDestroy(TNotNull<verse::entity*> Entity);
+
 	/** Destroys the Mass entity associated with the owning entity. Called when the owning entity is removed from the scene. */
 	UE_API void DestroyMassEntity(TNotNull<verse::entity*> Entity);
 
 	/** Frees the per-entity Mass aggregator state. Called when the owning entity is uninitialized or destroyed. */
 	UE_API void ResetMassState(TNotNull<verse::entity*> Entity);
+
 }
 
 #undef UE_API

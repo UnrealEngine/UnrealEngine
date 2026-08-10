@@ -5,7 +5,11 @@
 #include "Engine/World.h"
 #include "Entity.h"
 #include "EntityCommonFragments.h"
+#include "EntityMassTransformQueue.h"
+#include "SceneGraphMassSubsystem.h"
 #include "Mass/CommandBuffer.h"
+#include "MassCommonFragments.h"
+#include "MassEngineTypes.h"
 #include "MassEntitySubsystem.h"
 #include "Mass/EntityView.h"
 #include "MassSignalSubsystem.h"
@@ -56,6 +60,16 @@ static FAutoConsoleVariableRef CVarRollbackSceneGraphMassDeferWhileProcessing(
 		" which is not allowed during processing."
 		"\nSet to false to restore the legacy unconditional synchronous calls, which are known to assert"
 		" (or silently corrupt in Test/Shipping) when entities are created or mutated while Mass is processing; for debugging only."
+		"\nCategory: [SceneGraph]"),
+	ECVF_Default);
+
+static bool bDeferTransformPublication = true;
+static FAutoConsoleVariableRef CVarRollbackSceneGraphMassDeferTransformPublication(
+	TEXT("SceneGraph.Mass.DeferTransformPublication"), bDeferTransformPublication,
+	TEXT("Batches SceneGraph transform publication into Mass: transform changes are queued and flushed once per frame"
+		" (FTransformFragment writes plus one TransformChanged signal per world) instead of being pushed per entity."
+		"\nSet to false to roll back to the legacy immediate per-entity publication, which writes the fragment inline"
+		" and is known to race a running processor; for A-B measurement only."
 		"\nCategory: [SceneGraph]"),
 	ECVF_Default);
 } // UE::SceneGraph::Private
@@ -112,6 +126,9 @@ struct FEntityMassState
 	/** List of signals to emit after the entity gets created. */
 	TArray<FName> InitializationSignals;
 
+	/** Latest global transform recorded by MarkTransformDirty, published by the next FlushDirtyTransforms. */
+	FTransform PendingTransform;
+
 	/** See ECreationState. */
 	ECreationState CreationState = ECreationState::Accumulating;
 
@@ -122,6 +139,20 @@ struct FEntityMassState
 	 * (a fresh state re-created after ResetMassState restarts at 0, which the handle comparison covers).
 	 */
 	uint32 BuildGeneration = 0;
+
+	/**
+	 * True while the owning entity is being removed from the scene and DestroyMassEntity is guaranteed to follow (set by MarkMassEntityPendingDestroy).
+	 * Element-removal calls early-out while set: each would pay an archetype move plus an immediate per-entity observer broadcast
+	 * for composition the batched entity destroy is about to drop wholesale, with the Remove observers firing once per archetype from that destroy instead.
+	 */
+	bool bPendingDestroy = false;
+
+	/**
+	 * Set while a mark is outstanding for the current EntityHandle (see MarkTransformDirty), and gates re-queuing.
+	 * Cleared by the flush as it consumes the entry (whether or not anything is published), by DestroyMassEntity,
+	 * and by ReleaseDirtyTransformEntries on world teardown - so it does not track queue membership in either direction.
+	 */
+	bool bTransformDirty = false;
 
 	/** True while contributions should accumulate into the pending composition (creation not attempted yet, or build deferred and not executed yet). */
 	bool IsAccumulating() const
@@ -269,6 +300,28 @@ static FEntityMassState* GetState(TNotNull<const verse::entity*> Entity)
 {
 	return GEntityMassStates.Find(Entity);
 }
+
+/**
+ * Drops every entry in the queue, releasing the dirty flag each one holds.
+ * Abandoning an entry without releasing its flag stops the entity publishing transforms for the rest of its life:
+ * bTransformDirty is what gates re-queuing in MarkTransformDirty.
+ * The handle comparison stops a stale entry clearing the flag of a newer Mass incarnation, which owns its own entry.
+ */
+static void ReleaseDirtyTransformEntries(FSceneGraphMassTransformQueue& Queue)
+{
+	for (const FSceneGraphMassTransformQueue::FEntry& Entry : Queue.Entries)
+	{
+		const verse::entity* Entity = Entry.Entity.Get();
+		FEntityMassState* StatePtr = Entity ? GetState(Entity) : nullptr;
+		if (StatePtr && StatePtr->EntityHandle == Entry.EntityHandle)
+		{
+			StatePtr->bTransformDirty = false;
+		}
+	}
+	Queue.Entries.Reset();
+}
+
+static void FlushWorldQueue(TNotNull<UWorld*> World, FSceneGraphMassTransformQueue& Queue);
 
 static void AddInitializationFragmentToState(FEntityMassState& State, const verse::entity* Entity, FConstStructView Fragment)
 {
@@ -486,6 +539,14 @@ void RemoveTag(TNotNull<verse::entity*> Entity, TNotNull<const UScriptStruct*> T
 	}
 	FEntityMassState& State = *StatePtr;
 
+	// Teardown in progress: the upcoming batched destroy drops the whole composition.
+	// Only for a built entity - the destroy drops nothing from a pending composition, so suppressing the removal there
+	// would leave the element in State.Composition for a later re-add.
+	if (State.bPendingDestroy && State.IsLive())
+	{
+		return;
+	}
+
 	// MassEntity already created
 	if (State.IsLive())
 	{
@@ -575,6 +636,14 @@ void RemoveElements(TNotNull<verse::entity*> Entity, TConstArrayView<const UScri
 	}
 	FEntityMassState& State = *StatePtr;
 
+	// Teardown in progress: the upcoming batched destroy drops the whole composition.
+	// Only for a built entity - the destroy drops nothing from a pending composition, so suppressing the removal there
+	// would leave the element in State.Composition for a later re-add.
+	if (State.bPendingDestroy && State.IsLive())
+	{
+		return;
+	}
+
 	// MassEntity already created - remove all elements in a single archetype change
 	if (State.IsLive())
 	{
@@ -625,6 +694,19 @@ void RemoveElements(TNotNull<verse::entity*> Entity, TConstArrayView<const UScri
 	}
 }
 
+/**
+ * True when the live entity's const shared fragment of Desired's type exists and compares identical.
+ * Central same-value absorption for SwapConstFragmentToShare: an unchanged-value swap would pay a chunk move,
+ * broadcast spurious composition-changed notifications, and ensure-fail in FMassArchetypeData::SetSharedFragmentsData.
+ */
+static bool MatchesLiveConstSharedFragment(const FMassEntityManager& EntityManager, const FMassEntityHandle EntityHandle, const FInstancedStruct& Desired)
+{
+	// Manager-direct read: a full FMassEntityView additionally resolves the entity's in-chunk location, which a single lookup does not need.
+	const FConstStructView CurrentFragment = EntityManager.GetConstSharedFragmentDataStruct(EntityHandle, Desired.GetScriptStruct());
+	return CurrentFragment.GetMemory() != nullptr
+		&& Desired.GetScriptStruct()->CompareScriptStruct(CurrentFragment.GetMemory(), Desired.GetMemory(), PPF_None);
+}
+
 bool SwapConstFragmentToShare(TNotNull<verse::entity*> Entity, FInstancedStruct&& DesiredSharedFragment)
 {
 	checkf(DesiredSharedFragment.IsValid(), TEXT("%hs expects a valid fragment"), __FUNCTION__);
@@ -644,12 +726,17 @@ bool SwapConstFragmentToShare(TNotNull<verse::entity*> Entity, FInstancedStruct&
 			FMassEntityManager& EntityManager = EntitySubsystem->GetMutableEntityManager();
 			if (UE::SceneGraph::Private::bDeferWhileProcessing && EntityManager.RequiresDeferredCommands())
 			{
-				// Deferred while Mass is processing: the swap runs at the next command flush and is assumed to succeed.
-				// The shared value is interned at execution time, on the game thread outside processing.
+				// Deferred while Mass is processing: the swap runs at the next command flush; the value is interned at execution time.
+				// No same-value skip at call time - the live value is stale against commands already queued in this window.
 				const UScriptStruct* FragmentType = DesiredSharedFragment.GetScriptStruct();
 				PushLiveMutationCommand(EntityManager, State.EntityHandle
 					, [Fragment = MoveTemp(DesiredSharedFragment)](FMassEntityManager& Manager, const FMassEntityHandle EntityHandle)
 					{
+						// Two changes queued in one window can produce identical values, making this swap a no-op by execution time - absorb it.
+						if (MatchesLiveConstSharedFragment(Manager, EntityHandle, Fragment))
+						{
+							return;
+						}
 						// No result check: the swap cannot fail once the value is interned on the line below.
 						Manager.SwapConstSharedFragmentForEntity(EntityHandle
 							, Manager.GetOrCreateConstSharedFragment(*Fragment.GetScriptStruct(), Fragment.GetMemory()));
@@ -660,6 +747,15 @@ bool SwapConstFragmentToShare(TNotNull<verse::entity*> Entity, FInstancedStruct&
 					, *GetPathNameSafe(Entity)
 					, *LexToString(State.EntityHandle));
 
+				return true;
+			}
+
+			if (MatchesLiveConstSharedFragment(EntityManager, State.EntityHandle, DesiredSharedFragment))
+			{
+				UE_VLOG_UELOG(Entity, LogSceneGraphMass, Verbose, TEXT("Absorbed same-value swap of const shared fragment '%s' for '%s' [%s]")
+					, *GetNameSafe(DesiredSharedFragment.GetScriptStruct())
+					, *GetPathNameSafe(Entity)
+					, *LexToString(State.EntityHandle));
 				return true;
 			}
 
@@ -788,6 +884,15 @@ bool RemoveConstFragmentToShare(TNotNull<verse::entity*> Entity, TNotNull<const 
 		return false;
 	}
 	FEntityMassState& State = *StatePtr;
+
+	// Teardown in progress: the upcoming batched destroy drops the whole composition, shared values included.
+	// Only for a built entity - the destroy drops nothing from a pending composition, so suppressing the removal there
+	// would leave the element in State.Composition for a later re-add.
+	// Returns true without removing anything, per this API's documented contract that the bool is optimistic and must not be branched on.
+	if (State.bPendingDestroy && State.IsLive())
+	{
+		return true;
+	}
 
 	// MassEntity already created
 	if (State.IsLive())
@@ -930,6 +1035,176 @@ void Signal(TNotNull<const verse::entity*> Entity, FName SignalName)
 	SignalSubsystem->SignalEntity(SignalName, StatePtr->EntityHandle);
 }
 
+void MarkTransformDirty(TNotNull<const verse::entity*> Entity, const FTransform& NewGlobalTransform)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(SceneGraphMass::MarkTransformDirty);
+	check(IsInGameThread());
+
+	// Rollback / A-B measurement path: reproduce the legacy immediate per-entity publication (fragment write + per-entity signal).
+	// Manager-direct access; a per-call FMassEntityView would also resolve the entity's in-chunk location.
+	if (!UE::SceneGraph::Private::bDeferTransformPublication)
+	{
+		FEntityMassState* StatePtr = GetState(Entity);
+		if (StatePtr == nullptr)
+		{
+			return;
+		}
+
+		if (StatePtr->IsLive())
+		{
+			if (UMassEntitySubsystem* EntitySubsystem = UWorld::GetSubsystem<UMassEntitySubsystem>(Entity->GetWorld()))
+			{
+				FMassEntityManager& EntityManager = EntitySubsystem->GetMutableEntityManager();
+				// IsEntityBuilt guards the check(CurrentArchetype) in GetFragmentDataPtr should the aggregator's live state ever disagree with the manager's.
+				if (EntityManager.IsEntityValid(StatePtr->EntityHandle) && EntityManager.IsEntityBuilt(StatePtr->EntityHandle))
+				{
+					if (FTransformFragment* Fragment = EntityManager.GetFragmentDataPtr<FTransformFragment>(StatePtr->EntityHandle))
+					{
+						Fragment->SetTransform(NewGlobalTransform);
+						Signal(Entity, UE::Mass::Signals::TransformChanged);
+					}
+				}
+			}
+		}
+
+		// An entry queued before a runtime flip of the CVar keeps flushing;
+		// keep its recorded value fresh so the flush republishes this transform instead of the stale one captured before the flip.
+		if (StatePtr->bTransformDirty)
+		{
+			StatePtr->PendingTransform = NewGlobalTransform;
+		}
+		return;
+	}
+
+	// IsLive() rather than EntityHandle.IsSet(): a handle reserved for a deferred build is set but has no archetype yet, so the flush's GetFragmentDataPtr would assert on it.
+	FEntityMassState* StatePtr = GetState(Entity);
+	if (StatePtr == nullptr || !StatePtr->IsLive())
+	{
+		// Redirect the update into the composition the pending build applies, rather than dropping it: AddInitializationFragment is add-if-absent,
+		// so the transform captured when the entity initialized is otherwise the one published, however far the entity moved before the build ran.
+		if (StatePtr != nullptr && StatePtr->IsAccumulating())
+		{
+			if (FInstancedStruct* InitialTransform = StatePtr->InitialFragmentValues.FindByPredicate(FStructTypeEqualOperator(FTransformFragment::StaticStruct())))
+			{
+				InitialTransform->GetMutable<FTransformFragment>().SetTransform(NewGlobalTransform);
+			}
+			else
+			{
+				UE_VLOG_UELOG(Entity, LogSceneGraphMass, Verbose
+					, TEXT("%hs: dropping the transform - the pending composition carries no FTransformFragment to update")
+					, __FUNCTION__);
+			}
+		}
+		return;
+	}
+
+	StatePtr->PendingTransform = NewGlobalTransform;
+	if (!StatePtr->bTransformDirty)
+	{
+		UWorld* World = Entity->GetWorld();
+		USceneGraphMassSubsystem* Subsystem = World != nullptr ? UWorld::GetSubsystem<USceneGraphMassSubsystem>(World) : nullptr;
+		FSceneGraphMassTransformQueue* Queue = Subsystem != nullptr ? &Subsystem->GetTransformQueue() : nullptr;
+		if (Queue == nullptr || !Queue->PublicationNode.IsConnected() || World->bIsTearingDown)
+		{
+			// Without a live publication node (no subsystem, failed phase registration, tearing-down world)
+			// a queued entry would never flush and its dirty flag would silence the entity forever.
+			return;
+		}
+
+		StatePtr->bTransformDirty = true;
+		Queue->Entries.Add({Entity, StatePtr->EntityHandle});
+	}
+}
+
+// Publishes per world from a function node in the world's PrePhysics execution phase (see USceneGraphMassSubsystem::Initialize):
+// publication precedes the frame's TransformChanged consumers in later Mass phases, including for marks raised by the same frame's OnBeginFrame execution pass.
+// Within TG_PrePhysics nothing orders this node against the Mass PrePhysics phase tick function; the IsProcessing skip below covers an overlap.
+// Alternatives deliberately not taken: a SyncWorldToMass translator processor (writes during processing, solver-dependent visibility)
+// and the EndFrame phase (race-free but consumed a frame late).
+static void FlushWorldQueue(TNotNull<UWorld*> World, FSceneGraphMassTransformQueue& Queue)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(SceneGraphMass::FlushDirtyTransforms);
+	check(IsInGameThread());
+
+	if (Queue.Entries.IsEmpty())
+	{
+		// The node runs every phase pass by design; an idle world exits here.
+		return;
+	}
+
+	UMassEntitySubsystem* EntitySubsystem = UWorld::GetSubsystem<UMassEntitySubsystem>(World);
+	if (EntitySubsystem == nullptr)
+	{
+		// No entity manager to write to (the world is tearing down): drop the pending publications, releasing the dirty flags they hold.
+		ReleaseDirtyTransformEntries(Queue);
+		return;
+	}
+
+	FMassEntityManager& EntityManager = EntitySubsystem->GetMutableEntityManager();
+	if (EntityManager.IsProcessing())
+	{
+		// The fragment writes below would race the processors; keep the entries queued and publish on the next pass.
+		return;
+	}
+	Queue.EntitiesToSignal.Reset();
+
+	for (const FSceneGraphMassTransformQueue::FEntry& Entry : Queue.Entries)
+	{
+		const verse::entity* Entity = Entry.Entity.Get();
+		if (Entity == nullptr)
+		{
+			continue;
+		}
+
+		// The dirty flag is only cleared when the entry's handle matches the live state:
+		// a mismatch means the mark belonged to a previous Mass incarnation of the entity, whose re-creation queued a separate entry carrying the fresh handle.
+		// Every cause below leaves the flag to whoever owns it now - a freed state, or the newer entry - so none of them may clear it here.
+		FEntityMassState* StatePtr = GetState(Entity);
+		if (StatePtr == nullptr || !StatePtr->bTransformDirty || StatePtr->EntityHandle != Entry.EntityHandle)
+		{
+			continue;
+		}
+		StatePtr->bTransformDirty = false;
+
+		// IsEntityBuilt guards the check(CurrentArchetype) in GetFragmentDataPtr should the aggregator's live state ever disagree with the manager's.
+		if (!EntityManager.IsEntityValid(Entry.EntityHandle) || !EntityManager.IsEntityBuilt(Entry.EntityHandle))
+		{
+			continue;
+		}
+
+		if (FTransformFragment* Fragment = EntityManager.GetFragmentDataPtr<FTransformFragment>(Entry.EntityHandle))
+		{
+			Fragment->SetTransform(StatePtr->PendingTransform);
+			Queue.EntitiesToSignal.Add(Entry.EntityHandle);
+		}
+	}
+	Queue.Entries.Reset();
+
+	// Broadcast from a local: SignalEntities delivers inline, so a listener re-entering the flush would otherwise reset and refill the very array this call is iterating.
+	if (!Queue.EntitiesToSignal.IsEmpty())
+	{
+		if (UMassSignalSubsystem* SignalSubsystem = UWorld::GetSubsystem<UMassSignalSubsystem>(World))
+		{
+			TArray<FMassEntityHandle> EntitiesToSignal = MoveTemp(Queue.EntitiesToSignal);
+			SignalSubsystem->SignalEntities(UE::Mass::Signals::TransformChanged, EntitiesToSignal);
+		}
+		else
+		{
+			Queue.EntitiesToSignal.Reset();
+		}
+	}
+}
+
+void FlushDirtyTransforms(TNotNull<UWorld*> World)
+{
+	check(IsInGameThread());
+
+	if (USceneGraphMassSubsystem* Subsystem = UWorld::GetSubsystem<USceneGraphMassSubsystem>(World))
+	{
+		FlushWorldQueue(World, Subsystem->GetTransformQueue());
+	}
+}
+
 FMassEntityView GetEntityView(TNotNull<const verse::entity*> Entity)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(SceneGraphMass::GetEntityView);
@@ -950,6 +1225,7 @@ FMassEntityView GetEntityView(TNotNull<const verse::entity*> Entity)
 	}
 
 	// Temporarily disabled pending fix.
+	// The per-frame transform publication no longer goes through here (see MarkTransformDirty); re-enable once the remaining callers are audited.
 	// ensureMsgf(MassEntitySubsystem->GetEntityManager().IsProcessing() == false, TEXT("Hitting this ensure indicates that we need to replace this approach to update fragment values."));
 	return FMassEntityView::TryMakeView(MassEntitySubsystem->GetEntityManager(), StatePtr->EntityHandle);
 }
@@ -1132,6 +1408,18 @@ void EnsureMassEntityCreated(TNotNull<verse::entity*> Entity)
 	BuildReservedMassEntity(EntityManager, Entity, State);
 }
 
+void MarkMassEntityPendingDestroy(TNotNull<verse::entity*> Entity)
+{
+	if (FEntityMassState* StatePtr = GetState(Entity))
+	{
+		// A stuck flag means a previous mark was never followed by its DestroyMassEntity (the only clearing site),
+		// which silently no-ops every element removal on the entity for the rest of its life - see the header contract.
+		ensureMsgf(!StatePtr->bPendingDestroy, TEXT("%hs: '%s' is already marked pending destroy - was a previous mark not followed by DestroyMassEntity?")
+			, __FUNCTION__, *GetPathNameSafe(Entity));
+		StatePtr->bPendingDestroy = true;
+	}
+}
+
 void DestroyMassEntity(TNotNull<verse::entity*> Entity)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(SceneGraphMass::DestroyMassEntity);
@@ -1157,6 +1445,10 @@ void DestroyMassEntity(TNotNull<verse::entity*> Entity)
 		++State.BuildGeneration;
 		State.EntityHandle.Reset();
 		State.CreationState = FEntityMassState::ECreationState::Consumed;
+
+		// Same reason as the live branch below: the queue entry stops matching the handle reset above, so the flush skips it without clearing this flag,
+		// and a stuck flag would block every future re-queue for this entity.
+		State.bTransformDirty = false;
 	}
 	else if (State.EntityHandle.IsSet())
 	{
@@ -1173,7 +1465,13 @@ void DestroyMassEntity(TNotNull<verse::entity*> Entity)
 		TRACE_INSTANCE_LIFETIME_END(Entity, State.EntityHandle.AsNumber());
 		State.EntityHandle.Reset();
 		State.CreationState = FEntityMassState::ECreationState::Consumed;
+
+		// Drop any pending transform publication: its queue entry no longer matches the (now reset) handle and the flush will skip it without touching this flag.
+		State.bTransformDirty = false;
 	}
+
+	// Clear the teardown flag so element-removal calls behave normally again if the owning entity is later re-added to the scene and a fresh Mass entity is created.
+	State.bPendingDestroy = false;
 }
 
 void ResetMassState(TNotNull<verse::entity*> Entity)
@@ -1182,3 +1480,21 @@ void ResetMassState(TNotNull<verse::entity*> Entity)
 }
 
 } // namespace UE::SceneGraphAPI::Mass
+
+FSceneGraphMassTransformQueue::~FSceneGraphMassTransformQueue()
+{
+	// Release is idempotent, so the owner's earlier explicit call (timed before the phases are destroyed) stays the primary path.
+	Release();
+}
+
+void FSceneGraphMassTransformQueue::Release()
+{
+	// Clears the per-entity dirty flags the entries hold; abandoning them would silence those entities' publication forever.
+	UE::SceneGraphAPI::Mass::ReleaseDirtyTransformEntries(*this);
+
+	// Tolerates an execution manager that is already gone at shutdown.
+	if (FExecutionManager* ExecutionManager = FExecutionManager::TryGet())
+	{
+		ExecutionManager->Unregister(PublicationNode);
+	}
+}

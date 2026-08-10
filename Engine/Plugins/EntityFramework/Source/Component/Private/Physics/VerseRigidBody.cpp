@@ -26,7 +26,8 @@ namespace verse
 		FAutoConsoleVariableRef CVarEnableBodyInstancesInitializationInMass(
 			TEXT("SceneGraph.EnableBodyInstancesInitializationInMass"),
 			bEnableInitializationInMass,
-			TEXT("All body instances added to the scene will be initialized by Mass processors"));
+			TEXT("All body instances added to the scene will be initialized by Mass processors."
+				" Set before bodies are created; toggling it at runtime leaves existing bodies with stale Mass physics fragments."));
 	} // VerseRigidBody::Private
 
 	constexpr double VerseRigidBodyTransformEqualityTolerance = UE_SMALL_NUMBER;
@@ -107,6 +108,15 @@ namespace verse
 
 	void UpdateCollisionSettingsFragment(FVerseRigidBody& VerseRigidBody)
 	{
+		// Both conditions match the gate in InitBodyInstance, which is what decides whether this entity has Mass physics fragments at all.
+		// Other paths in this file are not gated the same way, so this is not a file-wide invariant.
+		// Assumes the switch is set before bodies are created and not toggled afterwards:
+		// nothing re-authors this fragment for bodies that already exist, so a mid-session flip would leave their Mass values stale.
+		if (!VerseRigidBody::Private::bEnableInitializationInMass || !UE::SceneGraphAPI::Mass::IsMassEnabled())
+		{
+			return;
+		}
+
 		verse::entity* Entity = VerseRigidBody.GetOwner()->GetEntity();
 
 		FMassPhysicsCollisionSettingsFragment CollisionSettingsFragment;
@@ -391,9 +401,8 @@ namespace verse
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(FVerseRigidBody::TermBodyInstance);
 
-		// Remove Mass fragments/tags unconditionally — they may have been added by
-		// InitBodyInstance's early-return path (deferred to Mass) before InitBody was called,
-		// so they can exist even when IsValidBodyInstance() is false.
+		// Remove Mass fragments/tags unconditionally - they may have been added by InitBodyInstance's early-return path (deferred to Mass)
+		// before InitBody was called, so they can exist even when IsValidBodyInstance() is false.
 		verse::entity* Entity = GetOwner()->GetEntity();
 		UE::SceneGraphAPI::Mass::RemoveElements<FMassPhysicsCollisionSettingsFragment, FMassPhysicsBodyInstanceFragment, FMassPhysicsSimulatedBodyTag, FMassPhysicsDynamicBodyTag>(Entity);
 
@@ -536,7 +545,8 @@ namespace verse
 
 		bCanAffectNavigation = bInCanAffectNavigation;
 
-		// Re-author the collision settings fragment. The const-shared swap also re-triggers navigation evaluation:
+		// Re-author the collision settings fragment where Mass physics initialization is on; the call is a no-op otherwise.
+		// When it does run, the const-shared swap also re-triggers navigation evaluation:
 		// the deinitializer unregisters the entity and clears its evaluated tag, so it is re-registered with the new value.
 		UpdateCollisionSettingsFragment(*this);
 	}

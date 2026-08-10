@@ -30,6 +30,60 @@ namespace UE::SimulationEntityStatics
 		bAllowCustomSimulationEntities,
 		TEXT("If true, you can create custom simulation entity prefabs and assign them to the level entity as a sim entity override for that level.")
 	);
+
+#if !UE_BUILD_SHIPPING
+	static FAutoConsoleCommandWithWorldArgsAndOutputDevice CmdDumpSimulationEntityStats(
+		TEXT("SceneGraph.DumpSimulationEntityStats"),
+		TEXT("Iterates through all entities inside the simulation entity hierarchy and build statistics to send to the output device."),
+		FConsoleCommandWithWorldArgsAndOutputDeviceDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World, FOutputDevice& OutputDevice)
+			{
+				using namespace verse;
+				// Both can legitimately be null: the console delegate passes a null world outside a world context,
+				// and a world without a simulation entity actor has no root to walk.
+				if (World == nullptr)
+				{
+					OutputDevice.Log(TEXT("No world context; run this from a world's console."));
+					return;
+				}
+
+				simulation_entity* RootSim = ASimulationEntity::GetRootSimulationEntity(World);
+				if (RootSim == nullptr)
+				{
+					OutputDevice.Logf(TEXT("World '%s' has no root simulation entity."), *GetNameSafe(World));
+					return;
+				}
+
+				int32 NumEntities = 0;
+				TMap<TObjectPtr<UClass>, int32> ComponentStats;
+				FForEachEntityHelper::ForEachEntityAndDescendants(RootSim, [&NumEntities, &ComponentStats](TNotNull<entity*> Entity)
+					{
+						NumEntities++;
+						FForEachEntityComponentHelper::ForEachComponent(Entity, [&ComponentStats](TNotNull<component*> Component)
+							{
+								int32& Count = ComponentStats.FindOrAdd(Component->GetClass());
+								Count++;
+								return /*bContinue*/true;
+							});
+						return /*bContinue*/true;
+					});
+
+				// Sorted by class name so two dumps compare line by line.
+				ComponentStats.KeySort([](const UClass& A, const UClass& B)
+					{
+						return A.GetName() < B.GetName();
+					});
+
+				TStringBuilder<1024> StatsBuilder;
+				StatsBuilder << TEXT("SceneGraph statistics for world: ") << GetNameSafe(World) << TEXT("\n");
+				StatsBuilder << TEXT("Entities count: ") << NumEntities << TEXT("\n");
+				for (const TTuple<TObjectPtr<UClass>, int32>& ComponentStat : ComponentStats)
+				{
+					StatsBuilder << ComponentStat.Key->GetName() << TEXT(": ") << ComponentStat.Value << TEXT("\n");
+				}
+				OutputDevice.Log(StatsBuilder.ToString());
+			}
+		));
+#endif // !UE_BUILD_SHIPPING
 }
 
 namespace verse

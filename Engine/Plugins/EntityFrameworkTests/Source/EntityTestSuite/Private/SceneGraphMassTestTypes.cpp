@@ -1,13 +1,13 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "EntityMassDeferredCreationTestTypes.h"
+#include "SceneGraphMassTestTypes.h"
 
 #include "Entity.h"
 #include "EntityCommonFragments.h"
 #include "EntityMassHelper.h"
 #include "Mass/ExecutionContext.h"
 
-#include UE_INLINE_GENERATED_CPP_BY_NAME(EntityMassDeferredCreationTestTypes)
+#include UE_INLINE_GENERATED_CPP_BY_NAME(SceneGraphMassTestTypes)
 
 UEntityMassSignalOnCreationTestProcessor::UEntityMassSignalOnCreationTestProcessor()
 	: Query(*this)
@@ -39,7 +39,8 @@ void UEntityMassSignalOnCreationTestProcessor::Execute(FMassEntityManager& Entit
 	});
 
 	// The signaled entity is supplied by the test rather than read from the observed FVerseEntityFragment,
-	// whose back-pointer is still default-valued here (initial values are applied after the creation observers).
+	// whose back-pointer is still default-valued here on the synchronous build path this test drives
+	// (initial values are applied after the creation observers; see the EntityToSignal member doc).
 	// That only holds while a single entity is built per run, so fail loudly instead of miscounting deliveries.
 	if (!ensureMsgf(ObservedEntityCount == 1
 		, TEXT("%hs expects a single entity per observer run, got %d - see EntityToSignal"), __FUNCTION__, ObservedEntityCount))

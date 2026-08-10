@@ -88,7 +88,8 @@ void UMassSignalSubsystem::SignalEntities(FName SignalName, TConstArrayView<FMas
 	SignalDelegate.Broadcast(SignalName, Entities);
 
 #if CSV_PROFILER_STATS
-	FCsvProfiler::RecordCustomStat(*SignalName.ToString(), CSV_CATEGORY_INDEX(MassSignalsCounters), Entities.Num(), ECsvCustomStatOp::Accumulate);
+	// The FName overload avoids the per-call FString allocation of SignalName.ToString().
+	FCsvProfiler::RecordCustomStat(SignalName, CSV_CATEGORY_INDEX(MassSignalsCounters), Entities.Num(), ECsvCustomStatOp::Accumulate);
 #endif
 
 	UE_CVLOG(Entities.Num() == 1, this, LogMassSignals, Log, TEXT("Raising signal [%s] to entity [%s]"), *SignalName.ToString(), *Entities[0].DebugGetDescription());

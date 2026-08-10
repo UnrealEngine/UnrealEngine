@@ -27,6 +27,7 @@ namespace UnrealBuildTool.Rules
 					"MassCore",
 					"MassEntity",
 					"MassEngine",
+					"MassSignals",
 					"EntityLevel",
 					"EntitySimulation",
 					"EpicGamesEngineRestricted",

@@ -12,8 +12,6 @@
 #include "Iris/ReplicationSystem/NetRefHandle.h"
 #include "Iris/ReplicationSystem/ReplicationSystem.h"
 
-#include "Misc/CoreDelegates.h"
-
 #include "Net/Iris/ReplicationSystem/EngineReplicationBridge.h"
 #include "Net/Iris/ReplicationSystem/ReplicationSystemUtil.h"
 #include "NetComponentFactory.h"
@@ -279,7 +277,7 @@ void FEntityModule::RegisterPredictsTypes()
 			}
 		};
 
- 		Handler.ClientIsObjectValid = [](const UObject* Obj, FVersePredictsManagedObjectClient& Info) -> bool
+		Handler.ClientIsObjectValid = [](const UObject* Obj, FVersePredictsManagedObjectClient& Info) -> bool
 		{
 			if (!IsValid(Obj))
 			{

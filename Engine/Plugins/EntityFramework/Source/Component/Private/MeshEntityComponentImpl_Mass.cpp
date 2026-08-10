@@ -5,6 +5,7 @@
 #include "EntityTypedElementSupport.h"
 #include "MassEngineTypes.h"
 #include "EntityMassHelper.h"
+#include "Mass/EntityView.h"
 #include "MeshEntityComponent.h"
 #include "Mesh/MassEngineMeshFragments.h"
 
@@ -109,9 +110,6 @@ void FMeshEntityComponentImpl_Mass::OnVisualPropertyChanged()
 	verse::mesh_component* Component = GetMeshComponentChecked();
 	verse::entity* Entity = Component->GetEntity();
 
-	UE::SceneGraphAPI::Mass::RemoveElements<FMassVisualizationMeshFragment, FMassOverrideMaterialsFragment>(Entity);
-
-	// @Todo figure out how to optimize using the new api SwapConstSharedFragments
 	SetupVisualizationMeshFragment(Entity, Component);
 	UE::SceneGraphAPI::Mass::Signal(Entity, UE::Mass::Signals::MeshVisualPropertyChanged);
 }
@@ -159,7 +157,9 @@ void FMeshEntityComponentImpl_Mass::SetupEditorVisualizationMeshFragment(TNotNul
 	EditorMeshFragment.bShouldRenderSelected = bRenderAsSelected;
 	EditorMeshFragment.bHiddenInEditor = bHiddenInEditor;
 	EditorMeshFragment.bLevelInstanceEditingState = bLevelInstanceEditingState;
-	UE::SceneGraphAPI::Mass::AddConstFragmentToShare(Entity, FInstancedStruct::Make(EditorMeshFragment));
+	// Swap adds the fragment on the initial InitializeMass path and replaces the value in a single archetype/chunk change on later updates;
+	// same-value calls are absorbed inside SwapConstFragmentToShare.
+	UE::SceneGraphAPI::Mass::SwapConstFragmentToShare(Entity, FInstancedStruct::Make(EditorMeshFragment));
 }
 
 void FMeshEntityComponentImpl_Mass::UpdateEditorVisualizationMeshFragment(const FName SignalName) const
@@ -167,7 +167,6 @@ void FMeshEntityComponentImpl_Mass::UpdateEditorVisualizationMeshFragment(const 
 	verse::mesh_component* Component = GetMeshComponentChecked();
 	verse::entity* Entity = Component->GetEntity();
 
-	UE::SceneGraphAPI::Mass::RemoveConstFragmentToShare<FMassEditorVisualizationMeshFragment>(Entity);
 	SetupEditorVisualizationMeshFragment(Entity);
 	UE::SceneGraphAPI::Mass::Signal(Entity, SignalName);
 }
@@ -229,13 +228,25 @@ void FMeshEntityComponentImpl_Mass::SetupVisualizationMeshFragment(TNotNull<vers
 	MeshFragment.CustomDepthStencilValue = Component->GetCustomDepthStencilValue();
 	MeshFragment.LightingChannels = Component->GetLightingChannels();
 	MeshFragment.VisibleInReflections = Component->GetVisibleInReflections();
-	UE::SceneGraphAPI::Mass::AddConstFragmentToShare(Entity, FInstancedStruct::Make(MeshFragment));
 
 	// Materials information
 	FMassOverrideMaterialsFragment OverrideMaterialsFragment;
 	GetMaterialsFromComponent(OverrideMaterialsFragment.OverrideMaterials);
-	if (OverrideMaterialsFragment.OverrideMaterials.Num())
+
+	const bool bHasMaterials = OverrideMaterialsFragment.OverrideMaterials.Num() > 0;
+
+	// Swap replaces the value in a single archetype/chunk change on a live entity,
+	// covers the pre-creation pending composition through the same call, and absorbs same-value calls internally.
+	UE::SceneGraphAPI::Mass::SwapConstFragmentToShare(Entity, FInstancedStruct::Make(MeshFragment));
+
+	if (bHasMaterials)
 	{
-		UE::SceneGraphAPI::Mass::AddConstFragmentToShare(Entity, FInstancedStruct::Make(OverrideMaterialsFragment));
+		UE::SceneGraphAPI::Mass::SwapConstFragmentToShare(Entity, FInstancedStruct::Make(OverrideMaterialsFragment));
+	}
+	else
+	{
+		// Unconditional: deciding from the live value is wrong inside a deferred window (a queued add is not visible yet),
+		// and the removal is a cheap no-op when the fragment is absent.
+		UE::SceneGraphAPI::Mass::RemoveConstFragmentToShare<FMassOverrideMaterialsFragment>(Entity);
 	}
 }

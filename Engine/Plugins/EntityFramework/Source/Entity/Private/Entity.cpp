@@ -2229,14 +2229,18 @@ void entity::RemovingFromScene(TNotNull<UWorld*> InWorld)
 		return EIteration::Continue;
 	});
 
+	// The Mass entity destroy queued below drops the composition wholesale at the next command flush, so flag it first:
+	// per-component element removals become no-ops instead of each paying an archetype move plus an observer broadcast (see the MarkMassEntityPendingDestroy contract).
+	UE::SceneGraphAPI::Mass::MarkMassEntityPendingDestroy(this);
+
 	FEntitySerializedDataAccess::ForEachComponent(this, [InWorld](component* Component)
 	{
 		Component->NotifyRemovingFromScene(InWorld);
 		return EIteration::Continue;
 	});
 
-	// Destroy this entity's Mass representation after components have been notified, so their
-	// OnRemovingFromSceneInternal live-mutations still observe a valid Mass entity handle.
+	// Destroy after the component notifications (their adds and swaps still land on the live entity) and before the World reset below:
+	// with a null World the deferred destroy is silently skipped and the whole Mass entity leaks.
 	UE::SceneGraphAPI::Mass::DestroyMassEntity(this);
 
 	if (UEntityRegistryBase* EntityRegistry = UEntityRegistryBase::GetFromWorld(InWorld))
