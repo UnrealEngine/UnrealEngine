@@ -9,6 +9,8 @@ public class NessUObject : ModuleRules
 	{
 		bValidateInternalApi = false; // for UE_INTERNAL FLinkerLoad::ResolveResource access
 
+		bForceIncludeTestsFolder = true;
+
 		CppStandard = CppStandardVersion.Cpp20;
 
 		CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Error;
