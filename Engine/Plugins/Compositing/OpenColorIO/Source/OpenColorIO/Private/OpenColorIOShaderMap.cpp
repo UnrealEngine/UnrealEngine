@@ -296,7 +296,7 @@ void FOpenColorIOShaderMap::LoadFromDerivedDataCache(const FOpenColorIOTransform
 			FShaderCacheLoadContext LoadCtx(LegacyShaderPlatformToShaderFormat(InPlatform));
 			const EPriority Priority = EPriority::Blocking;
 			FRequestOwner Owner(Priority);
-			GetCache().Get({{{InColorTransform->GetFriendlyName()}, Key}}, Owner, [&LoadCtx, &Timer, Priority](FCacheGetResponse&& Response)
+			GetCache().Get({{{InColorTransform->GetFriendlyName()}, Key, UE::Shaders::Internal::ApplyCachePolicy(ECachePolicy::Default)}}, Owner, [&LoadCtx, &Timer, Priority](FCacheGetResponse&& Response)
 			{
 				if (Response.Status == EStatus::Ok)
 				{

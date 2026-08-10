@@ -271,7 +271,7 @@ void FComputeKernelShaderMap::LoadFromDerivedDataCache(const FComputeKernelResou
 			FShaderCacheLoadContext LoadCtx(LegacyShaderPlatformToShaderFormat(InPlatform));
 			const EPriority Priority = EPriority::Blocking;
 			FRequestOwner Owner(Priority);
-			GetCache().Get({{{InKernel->GetFriendlyName()}, Key}}, Owner, [&LoadCtx, &Timer, Priority](FCacheGetResponse&& Response)
+			GetCache().Get({{{InKernel->GetFriendlyName()}, Key, UE::Shaders::Internal::ApplyCachePolicy(ECachePolicy::Default)}}, Owner, [&LoadCtx, &Timer, Priority](FCacheGetResponse&& Response)
 			{
 				if (Response.Status == EStatus::Ok)
 				{

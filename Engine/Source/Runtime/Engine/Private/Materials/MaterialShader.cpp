@@ -2266,6 +2266,7 @@ TSharedRef<FMaterialShaderMap::FAsyncLoadContext> FMaterialShaderMap::BeginLoadF
 				FCacheGetRequest Request;
 				Request.Name = GetMaterialShaderMapName(Material->GetFullPath(), ShaderMapId, InPlatform);
 				Request.Key = CacheKey;
+				Request.Policy = UE::Shaders::Internal::ApplyCachePolicy(ECachePolicy::Default);
 				Result->Material = Material;
 				Result->Platform = InPlatform;
 

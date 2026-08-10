@@ -18,6 +18,16 @@
 #include "ShaderCacheSandbox.h"
 #include "ShaderSymbolsCache.h"
 
+// Resolved lazily (function-local static, not at static init) so the sandbox decision reflects
+// r.Shaders.CacheSandbox, which is applied after module load.
+static UE::DerivedData::FCacheBucket GetShaderSymbolsCacheBucket()
+{
+	using namespace UE::Shaders::Internal;
+	static const UE::DerivedData::FCacheBucket Bucket =
+		MakeCacheBucket(ShaderSymbolsBucketName, ShaderSymbolsBucketDisplayName);
+	return Bucket;
+}
+
 FShaderSymbolsCacheManager& FShaderSymbolsCacheManager::Get()
 {
 	static FShaderSymbolsCacheManager Instance;
@@ -81,7 +91,7 @@ void FShaderSymbolsCacheManager::Put(FName Format, TConstArrayView<FShaderSymbol
 			}
 		}
 
-		FCacheRecordBuilder RecordBuilder(FCacheKey{ ShaderSymbolsBucket, Key });
+		FCacheRecordBuilder RecordBuilder(FCacheKey{ GetShaderSymbolsCacheBucket(), Key });
 		RecordBuilder.AddValue(ShaderSymbolValueId, FValue(*File.Contents));
 
 		Requests.Emplace(
@@ -208,8 +218,8 @@ FShaderSymbolFetch FShaderSymbolsCacheManager::RequestFetch(FName Format, const 
 			FCacheGetRequest
 			{
 				{ Name },
-				{ ShaderSymbolsBucket, Key },
-				ECachePolicy::Default
+				{ GetShaderSymbolsCacheBucket(), Key },
+				ApplyCachePolicy(ECachePolicy::Default)
 			}
 		},
 		*AsyncOwner,
@@ -261,8 +271,8 @@ FShaderSymbolVerify FShaderSymbolsCacheManager::RequestVerify(FName Format, TCon
 			FCacheGetRequest
 			{
 				{ Name },
-				{ ShaderSymbolsBucket, Key },
-				ECachePolicy::Query | ECachePolicy::SkipData
+				{ GetShaderSymbolsCacheBucket(), Key },
+				ApplyCachePolicy(ECachePolicy::Query | ECachePolicy::SkipData)
 			});
 	}
 

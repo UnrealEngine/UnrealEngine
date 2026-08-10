@@ -31,9 +31,18 @@ namespace UE::Shaders::Internal
 		return Hasher.Finalize();
 	}
 
-	/** DDC bucket that stores shader symbol payloads. */
+	/** Name of the DDC bucket that stores shader symbol payloads, before any sandbox suffix. */
+	inline constexpr FUtf8StringView ShaderSymbolsBucketName = UTF8TEXTVIEW("ShaderSymbols");
+
+	/** Display name for the shader symbols bucket. */
+	inline constexpr FStringView ShaderSymbolsBucketDisplayName = TEXTVIEW("ShaderSymbol");
+
+	/** DDC bucket that stores shared shader symbol payloads. 
+	 *  Sandboxed builds use a machine-local bucket when running via the editor; ShaderSymbolTool
+	 *  uses these constants directly since we never want it to retrieve sandboxed versions of symbols. 
+	 */
 	inline const UE::DerivedData::FCacheBucket ShaderSymbolsBucket(
-		ANSITEXTVIEW("ShaderSymbols"), TEXTVIEW("ShaderSymbol"));
+		ShaderSymbolsBucketName, ShaderSymbolsBucketDisplayName);
 
 	/** Every symbol record has exactly one value with this id. */
 	inline const UE::DerivedData::FValueId ShaderSymbolValueId =

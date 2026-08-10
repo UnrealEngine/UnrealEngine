@@ -1292,6 +1292,7 @@ void FNiagaraSystemCompilationTask::FDispatchAndProcessDataCacheGetRequests::Lau
 				FCacheGetRequest& GetValueRequest = GetRequests.AddDefaulted_GetRef();
 				GetValueRequest.Name = CompileTask.AssetPath;
 				GetValueRequest.Key = CacheKey;
+				GetValueRequest.Policy = UE::Shaders::Internal::ApplyCachePolicy(ECachePolicy::Default);
 				GetValueRequest.UserData = Index.UserData;
 
 				CompileTask.DDCTaskInfo.DataCacheGetKey = CacheKey;
@@ -1316,6 +1317,7 @@ void FNiagaraSystemCompilationTask::FDispatchAndProcessDataCacheGetRequests::Lau
 				FCacheGetRequest& ShaderGetValueRequest = GetRequests.AddDefaulted_GetRef();
 				ShaderGetValueRequest.Name = CompileTask.AssetPath;
 				ShaderGetValueRequest.Key = CacheKey;
+				ShaderGetValueRequest.Policy = UE::Shaders::Internal::ApplyCachePolicy(ECachePolicy::Default);
 				ShaderGetValueRequest.UserData = Index.UserData;
 
 				ShaderCompileTask.DDCTaskInfo.DataCacheGetKey = CacheKey;

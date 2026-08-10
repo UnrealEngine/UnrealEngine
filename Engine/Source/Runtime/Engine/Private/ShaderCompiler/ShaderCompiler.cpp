@@ -70,6 +70,7 @@
 #include "UObject/UObjectGlobals.h"
 #include "DerivedDataCache.h"
 #include "DerivedDataRequestOwner.h"
+#include "ShaderCacheSandbox.h"
 #include "TextureCompiler.h"
 #include "Rendering/StaticLightingSystemInterface.h"
 #include "DirectoryWatcherModule.h"
@@ -5654,6 +5655,7 @@ void CompileGlobalShaderMap(EShaderPlatform Platform, const ITargetPlatform* Tar
 					FCacheGetRequest& Request = Requests.AddDefaulted_GetRef();
 					Request.Name = GetGlobalShaderMapName(ShaderMapId, Platform, ShaderFilenameDependencies.Key);
 					Request.Key = GetGlobalShaderMapKey(ShaderMapId, Platform, TargetPlatform, ShaderFilenameDependencies.Value);
+					Request.Policy = UE::Shaders::Internal::ApplyCachePolicy(ECachePolicy::Default);
 					Request.UserData = uint64(BufferIndex);
 					++BufferIndex;
 
