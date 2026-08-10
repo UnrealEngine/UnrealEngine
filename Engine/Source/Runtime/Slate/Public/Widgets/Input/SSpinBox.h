@@ -273,6 +273,8 @@ public:
 
 	SLATE_API virtual FReply OnFocusReceived(const FGeometry& MyGeometry, const FFocusEvent& InFocusEvent) override;
 
+	SLATE_API virtual void OnFocusLost(const FFocusEvent& InFocusEvent) override;
+
 	SLATE_API virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
 
 	SLATE_API virtual bool HasKeyboardFocus() const override;
@@ -416,6 +418,26 @@ private:
 	/** Returns the specific step multiplier based on the modifier keys pressed */
 	float GetInputEventMultiplier(const FInputEvent& InEvent) const;
 
+	/** Gives the spin first chance at the keys the text field would otherwise consume */
+	FReply TextField_OnKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent);
+
+	/**
+	 * Spins the value by a single keyboard step, the equivalent of one step of a slider drag
+	 *
+	 * @param InSpinDelta Amount to add to the value, negative to decrement
+	 * @param bInIncludeStepMultiplier True when a modifier key scaled the step
+	 */
+	void HandleKeyboardSpin(double InSpinDelta, bool bInIncludeStepMultiplier);
+
+	/** Starts a keyboard spin, reported as a single slider movement however many presses it takes */
+	void BeginKeyboardSpin();
+
+	/** Commits the final value and ends the spin, does nothing when none is in progress */
+	void EndKeyboardSpin();
+
+	/** Restores the value the spin started from and ends it, does nothing when none is in progress */
+	void CancelKeyboardSpin();
+
 	// New value to be Committed on Tick for MouseMove events
 	// This exists to insulate high-frequency mouse move events which can fire many times during input processing
 	// from the side-effects of committing the spinbox value
@@ -508,7 +530,7 @@ private:
 	 */
 	double InternalValue;
 
-	/** The state of InternalValue before a drag operation was started */
+	/** The state of InternalValue before a drag or a keyboard spin was started, the two cannot overlap */
 	NumericType PreDragValue;
 
 	/**
@@ -536,6 +558,12 @@ private:
 	/** Re-entrant guard for the text changed handler */
 	bool bIsTextChanging;
 
+	/** True while arrow key presses are being treated as a single slider movement */
+	bool bIsKeyboardSpinning = false;
+
+	/** True when any step of the spin in progress was scaled by a modifier key */
+	bool bKeyboardSpinIncludedMultiplier = false;
+
 	/*
 	 * Holds whether or not to prevent throttling during mouse capture
 	 * When true, the viewport will be updated with every single change to the value during dragging
@@ -550,11 +578,20 @@ private:
 	
 	TOptional<FPendingCommitValue> PendingCommitValue;
 
+	/** How the caller will consume a step size */
+	enum class EStepMode : uint8
+	{
+		/** Scales cursor movement, as a slider drag does */
+		Continuous,
+		/** Added to the value, as a wheel tick or an arrow key does */
+		Discrete
+	};
+
 	/*
-	* Gets the default amount to change the slider when delta is not applicable. 
+	* Gets the default amount to change the slider when delta is not applicable.
 	* Control takes priority over shift
 	*/
-	double GetDefaultStepSize(const FInputEvent& InputEvent);
+	double GetDefaultStepSize(const FInputEvent& InputEvent, EStepMode InStepMode);
 
 	/** Gets the default amount to change the slider when delta is not applicable. **/
 	const double StepSize = 1.f;

@@ -69,6 +69,13 @@ SSpinBox<NumericType>::~SSpinBox()
 	{
 		CancelMouseCapture();
 	}
+
+	// Backstop for a teardown mid-spin, which would leave a consumer holding a transaction that never ends (mirrors CancelMouseCapture) 
+	if (bIsKeyboardSpinning)
+	{
+		bIsKeyboardSpinning = false;
+		NotifyValueCommitted(PreDragValue);
+	}
 }
 
 template <typename NumericType>
@@ -196,6 +203,7 @@ void SSpinBox<NumericType>::Construct(const FArguments& InArgs)
 		  .VAlign(VAlign_Center)
 		[
 			SAssignNew(EditableText, SEditableText)
+				.OnKeyDownHandler(this, &SSpinBox<NumericType>::TextField_OnKeyDown)
 				.Visibility(EVisibility::Collapsed)
 				.Font(InArgs._Font)
 				.SelectAllTextWhenFocused(true)
@@ -230,7 +238,7 @@ int32 SSpinBox<NumericType>::OnPaint(const FPaintArgs& Args, const FGeometry& Al
 	FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const
 {
 
-	const bool bActiveFeedback = bDragging.Get() || IsInTextMode();
+	const bool bActiveFeedback = bDragging.Get() || IsInTextMode() || bIsKeyboardSpinning;
 
 	const FSlateBrush* BackgroundImage = bActiveFeedback ? BackgroundActiveBrush : IsHovered() ?
 		                                     BackgroundHoveredBrush :
@@ -321,6 +329,9 @@ FReply SSpinBox<NumericType>::OnMouseButtonDown(const FGeometry& MyGeometry, con
 {
 	if (MouseEvent.GetEffectingButton() == EKeys::LeftMouseButton && PointerDraggingSliderIndex == INDEX_NONE)
 	{
+		// The drag reports its own slider movement, so close any spin still in progress to keep the delegates paired.
+		EndKeyboardSpin();
+
 		DistanceDragged = 0.f;
 		PreDragValue = ValueAttribute.Get();
 		InternalValue = (double)PreDragValue;
@@ -498,7 +509,7 @@ FReply SSpinBox<NumericType>::OnMouseMove(const FGeometry& MyGeometry, const FPo
 			}
 
 			ECommitMethod CommitMethod = MouseEvent.IsControlDown() || MouseEvent.IsShiftDown() ? CommittedViaSpinMultiplier : CommittedViaSpin;
-			double Step = GetDefaultStepSize(MouseEvent);
+			double Step = GetDefaultStepSize(MouseEvent, EStepMode::Continuous);
 
 			//if we have a range to draw in
 			if (!bUnlimitedSpinRange)
@@ -603,12 +614,10 @@ FReply SSpinBox<NumericType>::OnMouseWheel(const FGeometry& MyGeometry, const FP
 	if (bEnableWheel && PointerDraggingSliderIndex == INDEX_NONE && HasKeyboardFocus())
 	{
 		// If there is no WheelStep defined, we use StepSize (Or SmallStepSize if slider range is <= SmallStepSizeMax)
-		constexpr bool bIsIntegral = TIsIntegral<NumericType>::Value;
-		const bool bIsSmallStep = !bIsIntegral && (GetMaxSliderValue() - GetMinSliderValue()) <= SmallStepSizeMax;
-		double Step = WheelStep.IsSet() && WheelStep.Get().IsSet() ? WheelStep.Get().GetValue() : (bIsSmallStep ? SmallStepSize : StepSize);
-
-		// Apply multiplier based on mouse event
-		Step *= GetInputEventMultiplier(MouseEvent);
+		const bool bHasWheelStepOverride = WheelStep.IsSet() && WheelStep.Get().IsSet();
+		double Step = bHasWheelStepOverride
+			? static_cast<double>(WheelStep.Get().GetValue()) * GetInputEventMultiplier(MouseEvent)
+			: GetDefaultStepSize(MouseEvent, EStepMode::Discrete);
 
 		const double Sign = (MouseEvent.GetWheelDelta() > 0) ? 1.0 : -1.0;
 		const double NewValue = InternalValue + (Sign * Step);
@@ -666,30 +675,62 @@ FReply SSpinBox<NumericType>::OnFocusReceived(const FGeometry& MyGeometry, const
 }
 
 template <typename NumericType>
+void SSpinBox<NumericType>::OnFocusLost(const FFocusEvent& InFocusEvent)
+{
+	// A spin driven from the widget itself, which is where focus stays after a drag, has no text commit to end it.
+	EndKeyboardSpin();
+}
+
+template <typename NumericType>
 FReply SSpinBox<NumericType>::OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent)
 {
 	const FKey Key = InKeyEvent.GetKey();
-	if (Key == EKeys::Escape && HasMouseCapture())
+	if (Key == EKeys::Escape)
 	{
-		CancelMouseCapture();
-		return FReply::Handled().ReleaseMouseCapture().SetMousePos(CachedMousePosition);
+		if (HasMouseCapture())
+		{
+			CancelMouseCapture();
+			return FReply::Handled().ReleaseMouseCapture().SetMousePos(CachedMousePosition);
+		}
+
+		if (bIsKeyboardSpinning)
+		{
+			CancelKeyboardSpin();
+
+			// Focus is cleared so the spin cannot resume on the reverted value, and a second escape reaches whoever
+			// handles it above us.
+			return FReply::Handled().ClearUserFocus(EFocusCause::Cleared);
+		}
+
+		return FReply::Unhandled();
 	}
-	else if (Key == EKeys::Up || Key == EKeys::Right)
+	else if (Key == EKeys::Up || Key == EKeys::Right || Key == EKeys::Down || Key == EKeys::Left)
 	{
-		const NumericType LocalValueAttribute = ValueAttribute.Get();
-		const NumericType LocalDelta = Delta.Get() != 0 ? Delta.Get() : (NumericType)GetDefaultStepSize(InKeyEvent);
-		InternalValue = (double)LocalValueAttribute;
-		CommitValue(LocalValueAttribute + LocalDelta, InternalValue + (double)LocalDelta, CommittedViaArrowKey, ETextCommit::OnEnter);
-		ExitTextMode();
-		return FReply::Handled();
-	}
-	else if (Key == EKeys::Down || Key == EKeys::Left)
-	{
-		const NumericType LocalValueAttribute = ValueAttribute.Get();
-		const NumericType LocalDelta = Delta.Get() != 0 ? Delta.Get() : (NumericType)GetDefaultStepSize(InKeyEvent);
-		InternalValue = (double)LocalValueAttribute;
-		CommitValue(LocalValueAttribute - LocalDelta, InternalValue + (double)LocalDelta, CommittedViaArrowKey, ETextCommit::OnEnter);
-		ExitTextMode();
+		// A drag already owns the value and the value it started from. Swallowed rather than bubbled, the pointer is
+		// captured and nothing above us should act on the key either.
+		if (PointerDraggingSliderIndex != INDEX_NONE)
+		{
+			return FReply::Handled();
+		}
+
+		const float StepMultiplier = GetInputEventMultiplier(InKeyEvent);
+
+		// GetDefaultStepSize applies the multiplier itself, an explicit Delta does not.
+		double LocalDelta = (Delta.Get() != 0)
+			? static_cast<double>(Delta.Get()) * StepMultiplier
+			: GetDefaultStepSize(InKeyEvent, EStepMode::Discrete);
+
+		// A modifier can scale the step below one, which an integer cannot represent: the press would look like a
+		// no-op while the internal value accumulates.
+		if constexpr (TIsIntegral<NumericType>::Value)
+		{
+			LocalDelta = FMath::Max(LocalDelta, 1.0);
+		}
+
+		const bool bInvertSign = (Key == EKeys::Down || Key == EKeys::Left);
+		const bool bIncludeStepMultiplier = !FMath::IsNearlyEqual(StepMultiplier, 1.f);
+		HandleKeyboardSpin(bInvertSign ? -LocalDelta : LocalDelta, bIncludeStepMultiplier);
+
 		return FReply::Handled();
 	}
 	else if (Key == EKeys::Enter)
@@ -934,6 +975,104 @@ FText SSpinBox<NumericType>::GetDisplayValue() const
 }
 
 template <typename NumericType>
+void SSpinBox<NumericType>::HandleKeyboardSpin(double InSpinDelta, bool bInIncludeStepMultiplier)
+{
+	BeginKeyboardSpin();
+
+	bKeyboardSpinIncludedMultiplier |= bInIncludeStepMultiplier;
+
+	// A drag is held in the slider range by its geometry, a keyboard step has none, and the multiplier commit method
+	// below opts out of the clamp in CommitValue.
+	const double NewSpinValue = FMath::Clamp(InternalValue + InSpinDelta,
+		static_cast<double>(GetMinSliderValue()), static_cast<double>(GetMaxSliderValue()));
+	const NumericType RoundedNewValue = RoundIfIntegerValue(NewSpinValue);
+
+	TSharedPtr<INumericTypeInterface<NumericType>> Interface = InterfaceAttr.Get();
+
+	// A multiplied step can be smaller than Delta, which the plain spin path would snap away.
+	const ECommitMethod CommitMethod = bInIncludeStepMultiplier ? CommittedViaSpinMultiplier : CommittedViaSpin;
+
+	// Set before and after the commit for the reasons given in OnMouseWheel.
+	EditableText->SetEditableText(FText::FromString(Interface->ToString(RoundedNewValue)));
+	CommitValue(RoundedNewValue, NewSpinValue, CommitMethod, ETextCommit::OnEnter);
+	EditableText->SetEditableText(FText::FromString(Interface->ToString(RoundIfIntegerValue(InternalValue))));
+}
+
+template <typename NumericType>
+void SSpinBox<NumericType>::BeginKeyboardSpin()
+{
+	if (!bIsKeyboardSpinning)
+	{
+		bIsKeyboardSpinning = true;
+		bKeyboardSpinIncludedMultiplier = false;
+		Invalidate(EInvalidateWidgetReason::Paint);
+
+		// Seeded once per spin, as a drag does on mouse down: a consumer that only refreshes on tick reports a stale
+		// value, so reading it every press would drop presses.
+		InternalValue = static_cast<double>(ValueAttribute.Get());
+		PreDragValue = ValueAttribute.Get();
+
+		OnBeginSliderMovement.ExecuteIfBound();
+	}
+}
+
+template <typename NumericType>
+void SSpinBox<NumericType>::EndKeyboardSpin()
+{
+	if (bIsKeyboardSpinning)
+	{
+		bIsKeyboardSpinning = false;
+		Invalidate(EInvalidateWidgetReason::Paint);
+
+		// The final value takes the slider range and the snap to Delta from CommitValue. A multiplied spin keeps the
+		// precision it was spun with, so it skips the snap and asks for the commit explicitly.
+		const ECommitMethod CommitMethod = bKeyboardSpinIncludedMultiplier ? CommittedViaSpinMultiplier : CommittedViaArrowKey;
+		CommitValue(RoundIfIntegerValue(InternalValue), InternalValue, CommitMethod, ETextCommit::OnEnter, /*bShouldCommit*/ true);
+
+		OnEndSliderMovement.ExecuteIfBound(ValueAttribute.Get());
+	}
+}
+
+template <typename NumericType>
+void SSpinBox<NumericType>::CancelKeyboardSpin()
+{
+	if (bIsKeyboardSpinning)
+	{
+		bIsKeyboardSpinning = false;
+		Invalidate(EInvalidateWidgetReason::Paint);
+
+		// Otherwise the text left over from the spin is committed when the field loses focus.
+		TSharedPtr<INumericTypeInterface<NumericType>> Interface = InterfaceAttr.Get();
+		EditableText->SetEditableText(FText::FromString(Interface->ToString(PreDragValue)));
+
+		// The value being put back was already clamped and snapped. Committed rather than only reported, so an unbound
+		// value attribute is restored too.
+		CommitValue(PreDragValue, static_cast<double>(PreDragValue), CommittedViaCode, ETextCommit::OnEnter, /*bShouldCommit*/ true);
+
+		OnEndSliderMovement.ExecuteIfBound(ValueAttribute.Get());
+	}
+}
+
+template <typename NumericType>
+FReply SSpinBox<NumericType>::TextField_OnKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent)
+{
+	// Only Up/Down spin the value, left/right belong to the caret and Enter to the commit handling.
+	const FKey Key = InKeyEvent.GetKey();
+	if (Key == EKeys::Up || Key == EKeys::Down)
+	{
+		return OnKeyDown(InGeometry, InKeyEvent);
+	}
+
+	// Escape reverts a spin in progress. Without one it belongs to the text field, which reverts what was typed.
+	if (Key == EKeys::Escape && bIsKeyboardSpinning)
+	{
+		return OnKeyDown(InGeometry, InKeyEvent);
+	}
+
+	return FReply::Unhandled();
+}
+
+template <typename NumericType>
 void SSpinBox<NumericType>::TextField_OnTextChanged(const FText& NewText)
 {
 	if (!bIsTextChanging)
@@ -981,6 +1120,9 @@ void SSpinBox<NumericType>::TextField_OnTextCommitted(const FText& NewText, ETex
 		ExitTextMode();
 	}
 
+	// Ends before the text is committed, so what was typed is the final value rather than the value the spin ends on.
+	EndKeyboardSpin();
+
 	TSharedPtr<INumericTypeInterface<NumericType>> Interface = InterfaceAttr.Get();
 	TOptional<NumericType> NewValue = Interface->FromString(NewText.ToString(), ValueAttribute.Get());
 	if (NewValue.IsSet())
@@ -1016,7 +1158,8 @@ void SSpinBox<NumericType>::CommitValue(NumericType NewValue, double NewSpinValu
 	ValueAttribute.UpdateNow(*this);
 
 	// If not in spin mode, there is no need to jump to the value from the external source, continue to use the committed value.
-	if (CommitMethod == CommittedViaSpin)
+	// A keyboard spin owns the value until it ends, where a value refreshed on tick would look like an external change.
+	if (CommitMethod == CommittedViaSpin && !bIsKeyboardSpinning)
 	{
 		const NumericType CurrentValue = ValueAttribute.Get();
 		// This will detect if an external force has changed the value. Internally it will abandon the delta calculated this tick and update the internal value instead.
@@ -1187,9 +1330,14 @@ void SSpinBox<NumericType>::CancelMouseCapture()
 }
 
 template<typename NumericType>
-double SSpinBox<NumericType>::GetDefaultStepSize(const FInputEvent& InputEvent)
+double SSpinBox<NumericType>::GetDefaultStepSize(const FInputEvent& InputEvent, EStepMode InStepMode)
 {
-	const bool bIsSmallStep = (GetMaxSliderValue() - GetMinSliderValue()) <= SmallStepSizeMax;
+	// A discrete step is added to the value, which an integer cannot do with the small step. A continuous step only
+	// scales cursor movement, where the small step is what keeps a short slider usable.
+	constexpr bool bIsIntegral = TIsIntegral<NumericType>::Value;
+	const bool bAllowSmallStep = (InStepMode == EStepMode::Continuous) || !bIsIntegral;
+
+	const bool bIsSmallStep = bAllowSmallStep && (GetMaxSliderValue() - GetMinSliderValue()) <= SmallStepSizeMax;
 	double Step = bIsSmallStep ? SmallStepSize : StepSize;
 
 	// Apply multiplier based on mouse event
