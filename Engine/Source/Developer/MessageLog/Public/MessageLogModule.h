@@ -86,6 +86,11 @@ public:
 	virtual void EnableMessageLogDisplay(bool bInCanDisplayMessageLog);
 
 	/**
+	 * Returns whether the message log may be displayed when OpenMessageLog is called.
+	 */
+	virtual bool IsMessageLogDisplayEnabled() const;
+
+	/**
 	* Registers the Message Log spawner.
 	* @param InGroup The Workspace group used to register the MessageLogSpawner.
 	 */

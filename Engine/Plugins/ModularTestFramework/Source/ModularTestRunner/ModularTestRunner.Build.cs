@@ -36,6 +36,7 @@ public class ModularTestRunner : ModuleRules
 
 			if (Target.bBuildEditor)
 			{
+				PrivateDependencyModuleNames.Add("MessageLog");
 				PrivateDependencyModuleNames.Add("UnrealEd");
 
 				// Soft dependency - include path only, no link. Python support is editor-only.

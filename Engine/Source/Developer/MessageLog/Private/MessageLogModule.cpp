@@ -152,6 +152,11 @@ void FMessageLogModule::EnableMessageLogDisplay(bool bInCanDisplayMessageLog)
 	bCanDisplayMessageLog = bInCanDisplayMessageLog;
 }
 
+bool FMessageLogModule::IsMessageLogDisplayEnabled() const
+{
+	return bCanDisplayMessageLog;
+}
+
 void FMessageLogModule::RegisterMessageLogSpawner(const TSharedRef<FWorkspaceItem>& InGroup)
 {
 	LLM_SCOPE(ELLMTag::UI);

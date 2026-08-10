@@ -38,6 +38,10 @@
 #include "HAL/PlatformMisc.h"
 #include "UObject/UObjectGlobals.h"
 
+#if WITH_EDITOR
+#include "MessageLogModule.h"
+#endif
+
 #define LOCTEXT_NAMESPACE "ModularTestExecutor"
 
 namespace
@@ -136,9 +140,25 @@ namespace UE::MTF
 
 	static bool GRunOverridesApplied = false;
 
+#if WITH_EDITOR
+	static TOptional<bool> GSavedMessageLogDisplay;
+#endif
+
 	void ApplyRunOverrides(const FModularTestRunOverrides& Overrides)
 	{
 		check(IsInGameThread());
+
+#if WITH_EDITOR
+		// Failures surface in the run report; a message log popup mid-run steals focus. Saved so the host's policy returns after the run.
+		if (!GSavedMessageLogDisplay.IsSet())
+		{
+			if (FMessageLogModule* MessageLogModule = FModuleManager::GetModulePtr<FMessageLogModule>("MessageLog"))
+			{
+				GSavedMessageLogDisplay = MessageLogModule->IsMessageLogDisplayEnabled();
+				MessageLogModule->EnableMessageLogDisplay(false);
+			}
+		}
+#endif
 
 		// All-unset means the run carries no overrides; skipping keeps hosts that push the setters directly untouched.
 		if (!Overrides.SuspendTimeouts.IsSet() && !Overrides.TimeoutScale.IsSet() && !Overrides.RecycleEnv.IsSet())
@@ -157,6 +177,19 @@ namespace UE::MTF
 	void ReleaseAppliedRunOverrides()
 	{
 		check(IsInGameThread());
+
+#if WITH_EDITOR
+		// Restored ahead of the knob gate: the suppression applies even to runs that carry no knob overrides.
+		if (GSavedMessageLogDisplay.IsSet())
+		{
+			if (FMessageLogModule* MessageLogModule = FModuleManager::GetModulePtr<FMessageLogModule>("MessageLog"))
+			{
+				MessageLogModule->EnableMessageLogDisplay(GSavedMessageLogDisplay.GetValue());
+			}
+
+			GSavedMessageLogDisplay.Reset();
+		}
+#endif
 
 		if (!GRunOverridesApplied)
 		{
