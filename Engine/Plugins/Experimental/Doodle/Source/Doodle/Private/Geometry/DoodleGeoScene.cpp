@@ -77,6 +77,44 @@ int32 FindIndexWithId(TConstArrayView<FGuid> InIds, const FGuid& InId, int32& In
 	return INDEX_NONE;
 }
 
+/**
+ * Registers the geometry functions of one primitive type and appends every primitive that type holds.
+ * @tparam InPrimitives the FDoodleScene member holding the primitives of this type. Picks the geometry function overloads the type uses.
+ */
+template<auto InPrimitives>
+void AddPrimitives(FGeometryPrimitives& OutPrimitives, EGeometryPrimitiveType InType, const FDoodleScene& InScene)
+{
+	const uint32 TypeIndex = static_cast<uint32>(InType);
+
+	OutPrimitives.BuildGeometryFunctions[TypeIndex] =
+		[](const FGeometryBuilder& InBuilder, const FDoodleScene& InScene, int32 InIndex, FGeometryOptions InOptions)
+		{
+			BuildGeometry(InBuilder, InScene.*InPrimitives, InIndex, InOptions);
+		};
+
+	OutPrimitives.HashGeometryFunctions[TypeIndex] =
+		[](const FDoodleScene& InScene, int32 InIndex)
+		{
+			return HashGeometry(InScene.*InPrimitives, InIndex);
+		};
+
+	OutPrimitives.GetSceneTransformFunctions[TypeIndex] =
+		[](const FDoodleScene& InScene, int32 InIndex)
+		{
+			return (InScene.*InPrimitives).GetSceneTransform(InIndex);
+		};
+
+	const FDoodlePrimitiveDescs& Descs = (InScene.*InPrimitives).GetDescs();
+	OutPrimitives.DrawOrders.Append(Descs.GetDrawOrders());
+	OutPrimitives.Ids.Append(Descs.GetPrimitiveIds());
+
+	for (int32 PrimitiveIndex = 0; PrimitiveIndex < Descs.Num(); ++PrimitiveIndex)
+	{
+		OutPrimitives.Indices.Add(PrimitiveIndex);
+		OutPrimitives.Types.Add(InType);
+	}
+}
+
 } // Anonymous namespace
 } // Private
 
@@ -100,132 +138,16 @@ void GatherGeometryScenePrimitives(FGeometryPrimitives& OutPrimitives, const FDo
 	OutPrimitives.Indices.Empty(PrimitiveCount);
 	OutPrimitives.Ids.Empty(PrimitiveCount);
 	OutPrimitives.DrawOrders.Empty(PrimitiveCount);
-	OutPrimitives.BuildGeometryFunctions.Empty(PrimitiveCount);
-	OutPrimitives.HashGeometryFunctions.Empty(PrimitiveCount);
-	OutPrimitives.GetSceneTransformFunctions.Empty(PrimitiveCount);
+	OutPrimitives.Types.Empty(PrimitiveCount);
 
-	auto AddPrimitives =
-		[&OutPrimitives](const FDoodlePrimitiveDescs& InDescs
-			, FGeometryPrimitives::FBuildGeometry InBuildGeometry
-			, FGeometryPrimitives::FHashGeometry InHashGeometry
-			, FGeometryPrimitives::FGetSceneTransform InGetSceneTransform)
-		{
-			OutPrimitives.DrawOrders.Append(InDescs.GetDrawOrders());
-			OutPrimitives.Ids.Append(InDescs.GetPrimitiveIds());
-
-			for (int32 PrimitiveIndex = 0; PrimitiveIndex < InDescs.Num(); ++PrimitiveIndex)
-			{
-				OutPrimitives.Indices.Add(PrimitiveIndex);
-				OutPrimitives.BuildGeometryFunctions.Add(InBuildGeometry);
-				OutPrimitives.HashGeometryFunctions.Add(InHashGeometry);
-				OutPrimitives.GetSceneTransformFunctions.Add(InGetSceneTransform);
-			}
-		};
-
-	// Lines
-	AddPrimitives(InScene.Lines.GetDescs(),
-		[](const FGeometryBuilder& InBuilder, const FDoodleScene& InScene, int32 InIndex, FGeometryOptions InOptions)
-		{
-			BuildGeometry(InBuilder, InScene.Lines, InIndex, InOptions);
-		},
-		[](const FDoodleScene& InScene, int32 InIndex)
-		{
-			return HashGeometry(InScene.Lines, InIndex);
-		},
-		[](const FDoodleScene& InScene, int32 InIndex)
-		{
-			return InScene.Lines.GetSceneTransform(InIndex);
-		});
-
-	// Free Lines
-	AddPrimitives(InScene.FreeLines.GetDescs(),
-		[](const FGeometryBuilder& InBuilder, const FDoodleScene& InScene, int32 InIndex, FGeometryOptions InOptions)
-		{
-			BuildGeometry(InBuilder, InScene.FreeLines, InIndex, InOptions);
-		},
-		[](const FDoodleScene& InScene, int32 InIndex)
-		{
-			return HashGeometry(InScene.FreeLines, InIndex);
-		},
-		[](const FDoodleScene& InScene, int32 InIndex)
-		{
-			return InScene.FreeLines.GetSceneTransform(InIndex);
-		});
-
-	// Lassos
-	AddPrimitives(InScene.Lassos.GetDescs(),
-		[](const FGeometryBuilder& InBuilder, const FDoodleScene& InScene, int32 InIndex, FGeometryOptions InOptions)
-		{
-			BuildGeometry(InBuilder, InScene.Lassos, InIndex, InOptions);
-		},
-		[](const FDoodleScene& InScene, int32 InIndex)
-		{
-			return HashGeometry(InScene.Lassos, InIndex);
-		},
-		[](const FDoodleScene& InScene, int32 InIndex)
-		{
-			return InScene.Lassos.GetSceneTransform(InIndex);
-		});
-
-	// Ellipses
-	AddPrimitives(InScene.Ellipses.GetDescs(),
-		[](const FGeometryBuilder& InBuilder, const FDoodleScene& InScene, int32 InIndex, FGeometryOptions InOptions)
-		{
-			BuildGeometry(InBuilder, InScene.Ellipses, InIndex, InOptions);
-		},
-		[](const FDoodleScene& InScene, int32 InIndex)
-		{
-			return HashGeometry(InScene.Ellipses, InIndex);
-		},
-		[](const FDoodleScene& InScene, int32 InIndex)
-		{
-			return InScene.Ellipses.GetSceneTransform(InIndex);
-		});
-
-	// Rectangles
-	AddPrimitives(InScene.Rectangles.GetDescs(),
-		[](const FGeometryBuilder& InBuilder, const FDoodleScene& InScene, int32 InIndex, FGeometryOptions InOptions)
-		{
-			BuildGeometry(InBuilder, InScene.Rectangles, InIndex, InOptions);
-		},
-		[](const FDoodleScene& InScene, int32 InIndex)
-		{
-			return HashGeometry(InScene.Rectangles, InIndex);
-		},
-		[](const FDoodleScene& InScene, int32 InIndex)
-		{
-			return InScene.Rectangles.GetSceneTransform(InIndex);
-		});
-
-	// Triangles
-	AddPrimitives(InScene.Triangles.GetDescs(),
-		[](const FGeometryBuilder& InBuilder, const FDoodleScene& InScene, int32 InIndex, FGeometryOptions InOptions)
-		{
-			BuildGeometry(InBuilder, InScene.Triangles, InIndex, InOptions);
-		},
-		[](const FDoodleScene& InScene, int32 InIndex)
-		{
-			return HashGeometry(InScene.Triangles, InIndex);
-		},
-		[](const FDoodleScene& InScene, int32 InIndex)
-		{
-			return InScene.Triangles.GetSceneTransform(InIndex);
-		});
-
-	// Arrows
-	AddPrimitives(InScene.Arrows.GetDescs(),
-		[](const FGeometryBuilder& InBuilder, const FDoodleScene& InScene, int32 InIndex, FGeometryOptions InOptions)
-		{
-			BuildGeometry(InBuilder, InScene.Arrows, InIndex, InOptions);
-		},
-		[](const FDoodleScene& InScene, int32 InIndex)
-		{
-			return HashGeometry(InScene.Arrows, InIndex);
-		},
-		[](const FDoodleScene& InScene, int32 InIndex)
-		{
-			return InScene.Arrows.GetSceneTransform(InIndex);
-		});
+	static_assert(static_cast<uint32>(EGeometryPrimitiveType::Count) == 7, "Add the new primitive type below");
+	Private::AddPrimitives<&FDoodleScene::Lines>     (OutPrimitives, EGeometryPrimitiveType::Lines     , InScene);
+	Private::AddPrimitives<&FDoodleScene::FreeLines> (OutPrimitives, EGeometryPrimitiveType::FreeLines , InScene);
+	Private::AddPrimitives<&FDoodleScene::Lassos>    (OutPrimitives, EGeometryPrimitiveType::Lassos    , InScene);
+	Private::AddPrimitives<&FDoodleScene::Ellipses>  (OutPrimitives, EGeometryPrimitiveType::Ellipses  , InScene);
+	Private::AddPrimitives<&FDoodleScene::Rectangles>(OutPrimitives, EGeometryPrimitiveType::Rectangles, InScene);
+	Private::AddPrimitives<&FDoodleScene::Triangles> (OutPrimitives, EGeometryPrimitiveType::Triangles , InScene);
+	Private::AddPrimitives<&FDoodleScene::Arrows>    (OutPrimitives, EGeometryPrimitiveType::Arrows    , InScene);
 
 	TArray<int32> OriginalOrder;
 	OriginalOrder.Reserve(PrimitiveCount);
@@ -235,7 +157,7 @@ void GatherGeometryScenePrimitives(FGeometryPrimitives& OutPrimitives, const FDo
 	}
 
 	// Stable Sort Primitives SOA
-	Algo::SortBy(UE::Zip(OutPrimitives.DrawOrders, OriginalOrder, OutPrimitives.Indices, OutPrimitives.Ids, OutPrimitives.BuildGeometryFunctions, OutPrimitives.HashGeometryFunctions, OutPrimitives.GetSceneTransformFunctions),
+	Algo::SortBy(UE::Zip(OutPrimitives.DrawOrders, OriginalOrder, OutPrimitives.Indices, OutPrimitives.Ids, OutPrimitives.Types),
 		[](const auto& InZip)
 		{
 			// Form a subset tuple of only the elements used to sort (in order of sort priority).
@@ -254,10 +176,7 @@ void BuildGeometryScene(FGeometryScene& OutGeometryScene, FGeometryCache& InOutC
 {
 	const int32 PrimitiveCount = InPrimitives.Num();
 
-	if (!ensure(InPrimitives.Ids.Num() == PrimitiveCount
-		&& InPrimitives.BuildGeometryFunctions.Num() == PrimitiveCount
-		&& InPrimitives.HashGeometryFunctions.Num() == PrimitiveCount
-		&& InPrimitives.GetSceneTransformFunctions.Num() == PrimitiveCount))
+	if (!ensure(InPrimitives.Ids.Num() == PrimitiveCount && InPrimitives.Types.Num() == PrimitiveCount))
 	{
 		return;
 	}
@@ -284,7 +203,7 @@ void BuildGeometryScene(FGeometryScene& OutGeometryScene, FGeometryCache& InOutC
 	for (int32 PrimitiveIndex = 0; PrimitiveIndex < PrimitiveCount; ++PrimitiveIndex)
 	{
 		const int32 SourceIndex = InPrimitives.Indices[PrimitiveIndex];
-		const uint32 GeometryHash = Invoke(InPrimitives.HashGeometryFunctions[PrimitiveIndex], InScene, SourceIndex);
+		const uint32 GeometryHash = Invoke(InPrimitives.GetHashGeometryFunction(PrimitiveIndex), InScene, SourceIndex);
 
 		FGeometryPrimitiveCache& Entry = InOutCache.Entries[PrimitiveIndex];
 
@@ -296,7 +215,7 @@ void BuildGeometryScene(FGeometryScene& OutGeometryScene, FGeometryCache& InOutC
 		else
 		{
 			Entry.GeometryHash = GeometryHash;
-			Private::BuildPrimitiveGeometry(Entry, InPrimitives.BuildGeometryFunctions[PrimitiveIndex], InScene, SourceIndex, InOptions);
+			Private::BuildPrimitiveGeometry(Entry, InPrimitives.GetBuildGeometryFunction(PrimitiveIndex), InScene, SourceIndex, InOptions);
 		}
 
 		TotalVertexCount += Entry.Vertices.Num();
@@ -311,11 +230,12 @@ void BuildGeometryScene(FGeometryScene& OutGeometryScene, FGeometryCache& InOutC
 	OutGeometryScene.PrimitiveBoundingBoxes.SetNum(PrimitiveCount, EAllowShrinking::Yes);
 
 	// Pass 1: Scene transform vertices and add them to the geometry scene
-	for (const auto& [Entry, Index, GetSceneTransformFunction, VertexStart] : UE::Zip(AsConst(InOutCache.Entries), AsConst(InPrimitives.Indices), AsConst(InPrimitives.GetSceneTransformFunctions), OutGeometryScene.PrimitiveVertexStarts))
+	for (int32 PrimitiveIndex = 0; PrimitiveIndex < PrimitiveCount; ++PrimitiveIndex)
 	{
-		VertexStart = OutGeometryScene.Vertices.Num();
+		const FGeometryPrimitiveCache& Entry = InOutCache.Entries[PrimitiveIndex];
+		OutGeometryScene.PrimitiveVertexStarts[PrimitiveIndex] = OutGeometryScene.Vertices.Num();
 
-		const FPrimitiveSceneTransform SceneTransform = Invoke(GetSceneTransformFunction, InScene, Index);
+		const FPrimitiveSceneTransform SceneTransform = Invoke(InPrimitives.GetSceneTransformFunction(PrimitiveIndex), InScene, InPrimitives.Indices[PrimitiveIndex]);
 		for (const FVector2f& Vertex : Entry.Vertices)
 		{
 			OutGeometryScene.Vertices.Add(SceneTransform.TransformPoint(Vertex));

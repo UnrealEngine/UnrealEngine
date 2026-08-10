@@ -4,6 +4,7 @@
 
 #include "DoodleGeo.h"
 #include "DoodleScene.h"
+#include "Containers/StaticArray.h"
 #include "Math/Box2D.h"
 #include "Math/Color.h"
 #include "Math/MathFwd.h"
@@ -16,6 +17,20 @@ namespace UE::Doodle
 {
 
 struct FDoodleScene;
+
+/** All the types of primitives in a Doodle scene. */
+enum class EGeometryPrimitiveType : uint8
+{
+	Lines,
+	FreeLines,
+	Lassos,
+	Ellipses,
+	Rectangles,
+	Triangles,
+	Arrows,
+
+	Count
+};
 
 struct FGeometryPrimitives
 {
@@ -40,6 +55,28 @@ struct FGeometryPrimitives
 	 */
 	using FGetSceneTransform = FPrimitiveSceneTransform(*)(const FDoodleScene& InScene, int32 InPrimitiveIndex);
 
+	/** Holds one function per EGeometryPrimitiveType, so that primitives of the same type share an entry */
+	template<typename InFunctionType>
+	using TFunctionTable = TStaticArray<InFunctionType, static_cast<uint32>(EGeometryPrimitiveType::Count)>;
+
+	/** Gets the function that builds the geometry of the primitive at the given index */
+	FBuildGeometry GetBuildGeometryFunction(int32 InPrimitiveIndex) const
+	{
+		return BuildGeometryFunctions[static_cast<uint32>(Types[InPrimitiveIndex])];
+	}
+
+	/** Gets the function that hashes the geometry of the primitive at the given index */
+	FHashGeometry GetHashGeometryFunction(int32 InPrimitiveIndex) const
+	{
+		return HashGeometryFunctions[static_cast<uint32>(Types[InPrimitiveIndex])];
+	}
+
+	/** Gets the function that reads the scene transform of the primitive at the given index */
+	FGetSceneTransform GetSceneTransformFunction(int32 InPrimitiveIndex) const
+	{
+		return GetSceneTransformFunctions[static_cast<uint32>(Types[InPrimitiveIndex])];
+	}
+
 	/** All the index primitives available */
 	TArray<int32> Indices;
 
@@ -49,17 +86,17 @@ struct FGeometryPrimitives
 	/** Draw orders of the primitives. This is the primary sorting method */
 	TArray<uint32> DrawOrders;
 
-	/** Pointers to functions to build the geometry */
-	TArray<FBuildGeometry> BuildGeometryFunctions;
+	/** Type of each primitive, selecting which entry of the function tables below applies to it */
+	TArray<EGeometryPrimitiveType> Types;
 
-	/**
-	 * Pointers to functions to hash the geometry. Used to determine whether geometry data has changed.
-	 * TODO: vtable to house BuildGeometry, HashGeometry and GetSceneTransform functions.
-	 */
-	TArray<FHashGeometry> HashGeometryFunctions;
+	/** Pointers to functions to build the geometry */
+	TFunctionTable<FBuildGeometry> BuildGeometryFunctions{};
+
+	/** Pointers to functions to hash the geometry. Used to determine whether geometry data has changed. */
+	TFunctionTable<FHashGeometry> HashGeometryFunctions{};
 
 	/** Pointers to functions to read the scene transform applied to the built geometry */
-	TArray<FGetSceneTransform> GetSceneTransformFunctions;
+	TFunctionTable<FGetSceneTransform> GetSceneTransformFunctions{};
 };
 
 struct FGeometryScene
