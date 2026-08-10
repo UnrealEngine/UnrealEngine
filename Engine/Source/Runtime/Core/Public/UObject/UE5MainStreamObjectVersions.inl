@@ -380,5 +380,8 @@ UE5_MAIN_VERSION(CompositeCameraReferenceRefactor, 122)
 // Skeletal mesh section now contains a bool for whether it contains a unified bone map.
 UE5_MAIN_VERSION(SkeletalMeshUnifiedBoneMap, 123)
 
+// Preserve explicit Filmic post-process overrides after adding Project Default
+UE5_MAIN_VERSION(PostProcessProjectDefaultTonemappingMethod, 124)
+
 // -----<new versions can be added above this line>-------------------------------------------------
 #undef UE5_MAIN_VERSION

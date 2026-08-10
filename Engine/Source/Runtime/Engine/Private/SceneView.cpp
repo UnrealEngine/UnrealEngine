@@ -160,6 +160,14 @@ static TAutoConsoleVariable<float> CVarExposureOffset(
 
 // Engine default (project settings):
 
+static TAutoConsoleVariable<int32> CVarDefaultTonemappingMethod(
+	TEXT("r.DefaultFeature.TonemappingMethod"),
+	static_cast<int32>(ETonemappingMethod::Filmic),
+	TEXT("Engine default (project setting) for the tone curve used when post-process settings select Project Default\n")
+	TEXT(" 0: Filmic (default)\n")
+	TEXT(" 1: Standard ACES"),
+	ECVF_RenderThreadSafe);
+
 static TAutoConsoleVariable<int32> CVarDefaultBloom(
 	TEXT("r.DefaultFeature.Bloom"),
 	1,
