@@ -460,9 +460,25 @@ FProperty* FRetargetOpPropertyOverride::GetLeafProperty(const TArray<FPropertySe
 	{
 		return nullptr;
 	}
+	
+	const FPropertySegment& LastSeg = InSegments.Last();
+	FProperty* LastProp = LastSeg.Property.Get();
+	
+	// Handle array entry (indexed) properties properly here for non-substruct props
+	// aligns with GetSegmentsFromProperyPath() and GetDataPointerFromPathSegments()
+	if (LastProp && LastSeg.ArrayIndex != INDEX_NONE)
+	{
+		const FArrayProperty* ArrayProp = CastField<FArrayProperty>(LastProp);
+		if (!ensure(ArrayProp))
+		{
+			return nullptr;
+		}
+		
+		return ArrayProp->Inner;
+	}
 
 	// the leaf is always the property at the end of the segment chain
-	return InSegments.Last().Property.Get();
+	return LastProp;
 }
 
 FProperty* FRetargetOpPropertyOverride::FindProperty(const UStruct* InStruct, const FString& InNameOrDisplayName)
