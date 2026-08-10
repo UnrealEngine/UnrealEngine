@@ -2432,7 +2432,7 @@ void FViewInfo::InitRHIResources(uint32 OverrideNumMSAASamples)
 
 void FViewInfo::CreateViewUniformBuffers(const FViewUniformShaderParameters& Params)
 {
-	ViewUniformBuffer = TUniformBufferRef<FViewUniformShaderParameters>::CreateUniformBufferImmediate(Params, UniformBuffer_SingleFrame);
+	ViewUniformBuffer = TUniformBufferRef<FViewUniformShaderParameters>::CreateUniformBufferImmediate(Params, SceneViewInitOptions.BufferUsage);
 	if (bShouldBindInstancedViewUB)
 	{
 		FInstancedViewUniformShaderParameters LocalInstancedViewUniformShaderParameters;

@@ -272,6 +272,9 @@ struct FSceneViewInitOptions : public FSceneViewProjectionData
 	 */
 	EShaderPlatform ShaderPlatform;
 
+	/** Desired buffer usage.  Defaults to UniformBuffer_SingleFrame, override to UniformBuffer_MultiFrame or UniformBuffer_SingleDraw if needed*/
+	EUniformBufferUsage BufferUsage = UniformBuffer_SingleFrame;
+
 #if WITH_EDITOR
 	/** default to 0'th view index, which is a bitfield of 1 */
 	uint64 EditorViewBitflag;
