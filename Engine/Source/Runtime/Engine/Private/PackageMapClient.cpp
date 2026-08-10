@@ -10,6 +10,8 @@
 #include "Engine/Engine.h"
 #include "UObject/UObjectIterator.h"
 #include "Engine/NetConnection.h"
+#include "ObjectTrace.h"
+#include "Net/NetIDVariant.h"
 #include "Net/DataBunch.h"
 #include "Net/NetworkProfiler.h"
 #include "Engine/ActorChannel.h"
@@ -3343,17 +3345,23 @@ void FNetGUIDCache::RegisterNetGUID_Internal( const FNetworkGUID& NetGUID, const
 
 	if ( CacheObject.Object != NULL )
 	{
+		// Resolved once for the block; NetGUIDLookup stays keyed by the weak pointer deliberately.
+		UObject* const Object = CacheObject.Object.Get();
+
 		check( !NetGUIDLookup.Contains( CacheObject.Object ) );
 
 		// If we have an object, associate it with this guid now
 		NetGUIDLookup.Add( CacheObject.Object, NetGUID );
 
-		UE_NET_TRACE_ASSIGNED_GUID(Driver->GetNetTraceId(), NetGUID, CacheObject.Object->GetClass()->GetFName(), IsNetGUIDAuthority() ? 0U : 1U);
+		UE_NET_TRACE_ASSIGNED_GUID(Driver->GetNetTraceId(), NetGUID, Object->GetClass()->GetFName(), IsNetGUIDAuthority() ? 0U : 1U);
+
+		// Trace the guid as the object's replication identity; RewindDebugger uses it to pair the copies of an object across connections.
+		TRACE_OBJECT_NET_ID(Object, UE::Net::FNetIDVariant(NetGUID));
 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 		if (IsHistoryEnabled())
 		{
-			History.Add(NetGUID, CacheObject.Object->GetPathName());
+			History.Add(NetGUID, Object->GetPathName());
 		}
 #endif
 	}
@@ -4018,6 +4026,9 @@ UObject* FNetGUIDCache::GetObjectFromNetGUID( const FNetworkGUID& NetGUID, const
 		if (Object)
 		{
 			UE_NET_TRACE_ASSIGNED_GUID(Driver->GetNetTraceId(), NetGUID, Object->GetClass()->GetFName(), IsNetGUIDAuthority() ? 0U : 1U);
+
+			// Guids registered from a path have no instance bound yet, so this first resolve is the only point their identity can emit.
+			TRACE_OBJECT_NET_ID(Object, UE::Net::FNetIDVariant(NetGUID));
 		}
 	}
 

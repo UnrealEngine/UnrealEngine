@@ -99,6 +99,9 @@ private:
 
 	FReply OnSelectActorClicked();
 
+	/** Publishes a selection that knows its own identity, so it survives sharing a name with objects in other worlds. */
+	void SetDebuggedObjectIdentity(RewindDebugger::FObjectId InObjectId, const FString& InObjectName);
+
 	TBindableProperty<FString, BindingType_Out> DebuggedObjectName;
 
 	TSharedRef<SWidget> MakeFilterMenu();

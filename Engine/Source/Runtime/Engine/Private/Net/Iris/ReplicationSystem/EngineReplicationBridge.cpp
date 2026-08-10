@@ -3,6 +3,8 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(EngineReplicationBridge)
 
+#include "ObjectTrace.h"
+#include "Net/NetIDVariant.h"
 #include "Net/Iris/ReplicationSystem/NetActorFactory.h"
 #include "Net/Iris/ReplicationSystem/NetSubObjectFactory.h"
 
@@ -429,6 +431,9 @@ UE::Net::FNetRefHandle UEngineReplicationBridge::StartReplicatingActor(AActor* A
 
 		return FNetRefHandle::GetInvalid();
 	}
+
+	// Trace the replication identity the actor is known by, which is what pairs it with its copies on other connections in trace tooling.
+	TRACE_OBJECT_NET_ID(Actor, UE::Net::FNetIDVariant(ActorRefHandle));
 
     UE_CLOGF(Actor->bAlwaysRelevant, LogIris, Verbose, "StartReplicatingActor of AlwaysRelevant actor %ls", *PrintObjectFromNetRefHandle(ActorRefHandle));
 

@@ -17,7 +17,7 @@ class UObjectTraceWorldSubsystem : public UWorldSubsystem
 	GENERATED_BODY()
 
 	UObjectTraceWorldSubsystem()
-		: FrameIndex(0), RecordingIndex(0), ElapsedTime(0.0) 
+		: FrameIndex(0), RecordingIndex(0), ElapsedTime(0.0), NextNetIdSweepTime(0.0)
 	{}
 
 #if !OBJECT_TRACE_ENABLED
@@ -34,6 +34,8 @@ public:
 	uint16 RecordingIndex;
 	/** Elapsed time since recording started  (or since start of game if RewindDebugger didn't start the trace) */
 	double ElapsedTime;
+	/** ElapsedTime at which the world's replication identities are next re-swept into the trace */
+	double NextNetIdSweepTime;
 };
 
 #if OBJECT_TRACE_ENABLED
@@ -42,6 +44,56 @@ class UClass;
 class UObject;
 class UWorld;
 class FSceneView;
+
+namespace UE::Net
+{
+	class FNetIDVariant;
+}
+
+namespace UE::ObjectTrace
+{
+
+/** Which replication system assigned a traced identity. */
+enum class ENetIdSpace : uint8
+{
+	/** FNetGUIDCache, keyed by FNetworkGUID::ObjectId. */
+	LegacyGuid = 0,
+	/**
+	 * Iris, keyed by FNetRefHandle::GetId().
+	 * GetId() excludes the replication system id, so the authority and every client yield the same value for their own copy of an object.
+	 */
+	IrisHandle = 1,
+};
+
+/**
+ * Tags a replication identity with the system that issued it; both systems number objects from zero, so their raw values overlap.
+ * The tag lives in the top bit, so legacy values are unchanged and stay readable in a trace.
+ * This is the wire encoding of the ObjectNetId trace event.
+ * Emitters hand FObjectTrace::OutputObjectNetId a UE::Net::FNetIDVariant and the packing happens there, so only tooling that synthesizes or interprets raw trace values calls this directly.
+ *
+ * @return 0 for a zero input, since callers use 0 to mean "never replicated"; also for an input occupying the tag bit, or a space that does not fit it.
+ */
+inline uint64 MakeObjectNetId(const ENetIdSpace InSpace, const uint64 InValue)
+{
+	constexpr uint64 SpaceShift = 63;
+
+	if (InValue == 0)
+	{
+		return 0;
+	}
+
+	// Not an assertion: FNetworkGUID::CreateFromIndex admits any index below 2^63, so a value can legitimately reach the tag bit.
+	// Tagging it anyway would alias the other id space, so the identity is reported absent instead.
+	if (!ensureMsgf((InValue >> SpaceShift) == 0 && (static_cast<uint64>(InSpace) >> 1) == 0,
+		TEXT("Replication identity 0x%llx in space %u cannot be traced without aliasing."), InValue, static_cast<uint32>(InSpace)))
+	{
+		return 0;
+	}
+
+	return InValue | (static_cast<uint64>(InSpace) << SpaceShift);
+}
+
+} // namespace UE::ObjectTrace
 
 struct FObjectTrace
 {
@@ -92,6 +144,21 @@ struct FObjectTrace
 
 	/** Helper function to output controller attach event */
 	ENGINE_API static void OutputPawnPossess(const UObject* InController, const UObject* InPawn);
+
+	/**
+	 * Helper function to output the replication identity an object is known by on the network.
+	 * The same value is registered for an object and for its copies on other connections, which is what lets tooling pair the copies from trace data alone.
+	 * The variant already names the issuing replication system, so the two cannot be confused; on the wire it is packed by UE::ObjectTrace::MakeObjectNetId.
+	 * Safe to call repeatedly: a pair that already went out is dropped.
+	 */
+	ENGINE_API static void OutputObjectNetId(const UObject* InObject, const UE::Net::FNetIDVariant& InNetId);
+
+	/**
+	 * Emits the replication identities currently assigned in a world, so identities registered before a recording started or between sweeps still reach the trace.
+	 * Recording start calls this up front and the world tick re-runs it periodically.
+	 * Only the world's own net driver is walked: an object known only to a beacon or demo driver is not picked up.
+	 */
+	ENGINE_API static void OutputObjectNetIdsForWorld(const UWorld* InWorld);
 
 	/** Helper function to allocate a new object Id */
 	ENGINE_API static uint64 AllocateInstanceId();
@@ -171,6 +238,9 @@ struct FObjectTrace
 #define TRACE_PAWN_POSSESS(Controller, Pawn)\
 	if (CAN_TRACE_OBJECT(Controller) && (Pawn==nullptr || (CAN_TRACE_OBJECT(Pawn)))) { FObjectTrace::OutputPawnPossess(Controller, Pawn); }
 
+#define TRACE_OBJECT_NET_ID(Object, NetId)\
+	do { if (CAN_TRACE_OBJECT(Object)) { FObjectTrace::OutputObjectNetId(Object, NetId); } } while (0)
+
 #else // TRACE_FILTERING_ENABLED
 
 #define TRACE_OBJECT_EVENT(Object, Event) \
@@ -193,6 +263,9 @@ struct FObjectTrace
 
 #define TRACE_PAWN_POSSESS(Controller, Pawn)\
 	FObjectTrace::OutputPawnPossess(Controller, Pawn);
+
+#define TRACE_OBJECT_NET_ID(Object, NetId)\
+	do { FObjectTrace::OutputObjectNetId(Object, NetId); } while (0)
 
 #endif // TRACE_FILTERING_ENABLED
 	
@@ -222,6 +295,7 @@ struct FObjectTrace
 #define TRACE_OBJECT_EVENT(...)
 #define TRACE_WORLD(...)
 #define TRACE_PAWN_POSSESS(...)
+#define TRACE_OBJECT_NET_ID(...)
 #define TRACE_VIEW(...)
 #define TRACE_OBJECT_LIFETIME_BEGIN(...)
 #define TRACE_OBJECT_LIFETIME_BEGIN_WITH_OUTER(...)

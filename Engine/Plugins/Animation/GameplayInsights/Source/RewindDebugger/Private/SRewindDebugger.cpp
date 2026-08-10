@@ -14,12 +14,14 @@
 #include "LocalizationDescriptor.h"
 #include "Modules/ModuleManager.h"
 #include "ObjectTrace.h"
+#include "RewindDebugger.h"
 #include "RewindDebuggerCommands.h"
 #include "RewindDebuggerEngineEditorBridge.h"
 #include "RewindDebuggerModule.h"
 #include "RewindDebuggerRuntime/RewindDebuggerRuntime.h"
 #include "RewindDebuggerSettings.h"
 #include "RewindDebuggerStyle.h"
+#include "RewindDebuggerWorldNaming.h"
 #include "Selection.h"
 #include "SSimpleTimeSlider.h"
 #include "StatusBarSubsystem.h"
@@ -187,16 +189,32 @@ void SRewindDebugger::SetDebuggedObject(const UObject* Object)
 {
 	// Spawned actors have a "RewindDebugger: " prefix on their label
 	const AActor* Actor = Cast<AActor>(Object);
+	FString ObjectName;
 	if (Actor != nullptr && Actor->GetActorLabel().StartsWith("RewindDebugger: "))
 	{
-		FString ActorLabel = Actor->GetActorLabel();
-		ActorLabel.RemoveFromStart("RewindDebugger: ");
-		DebuggedObjectName.Set(ActorLabel);
+		ObjectName = Actor->GetActorLabel();
+		ObjectName.RemoveFromStart("RewindDebugger: ");
 	}
 	else
 	{
-		DebuggedObjectName.Set(Object->GetName());
+		ObjectName = Object->GetName();
 	}
+
+	// Picking in the viewport hands over the object itself, so the selection can be pinned to it rather than to everything sharing its name.
+	SetDebuggedObjectIdentity(RewindDebugger::FObjectId(FObjectTrace::GetObjectId(Object)), ObjectName);
+}
+
+void SRewindDebugger::SetDebuggedObjectIdentity(const RewindDebugger::FObjectId InObjectId, const FString& InObjectName)
+{
+	// An unset id still replaces the previous identity, so the new name cannot resolve to the old pick.
+	if (FRewindDebugger* RewindDebugger = FRewindDebugger::Instance())
+	{
+		RewindDebugger->SetRootObjectIdentity(InObjectId);
+	}
+
+	// Published last: writing the name is what reaches FRewindDebugger and rebuilds the selection.
+	// The property broadcasts on every write, so re-publishing an identical name still applies the new identity.
+	DebuggedObjectName.Set(InObjectName);
 }
 
 TSharedRef<SWidget> SRewindDebugger::MakeObjectSelectionMenu()
@@ -257,7 +275,9 @@ TSharedRef<SWidget> SRewindDebugger::MakeObjectSelectionMenu()
 				// Cache object data from provider under a tight lock scope
 				struct FCachedObjectEntry
 				{
+					RewindDebugger::FObjectId Id;
 					FString Name;
+					FText Label;
 					FSlateIcon Icon;
 				};
 				TArray<FCachedObjectEntry> CachedObjects;
@@ -300,19 +320,34 @@ TSharedRef<SWidget> SRewindDebugger::MakeObjectSelectionMenu()
 								return;
 							}
 	
-							CachedObjects.Add({ ObjectInfo.Name, GameplayProvider->FindIconForClass(ObjectInfo.ClassId) });
+						// Copies from every world are listed together, so clients are spelled out as well as servers.
+						// An untraced name is skipped rather than published empty: an empty name resolves to nothing in FRewindDebugger.
+						if (ObjectInfo.Name == nullptr)
+						{
+							return;
+						}
+
+						const FString ObjectName = ObjectInfo.Name;
+						CachedObjects.Add({
+							ObjectInfo.GetId(),
+							ObjectName,
+							UE::RewindDebugger::QualifyNameWithWorld(
+								ObjectName,
+								GameplayProvider->FindWorldInfoFromObject(ObjectInfo.GetUObjectId()),
+								UE::RewindDebugger::EWorldQualification::ServersAndClients),
+							GameplayProvider->FindIconForClass(ObjectInfo.ClassId) });
 						});
 				}
 	
 				// Build menu entries outside the lock
 				for (const FCachedObjectEntry& Entry : CachedObjects)
 				{
-					const FText SelectedLabel = FText::FromString(Entry.Name);
+					const FText SelectedLabel = Entry.Label;
 	
-					MenuBuilder.AddMenuEntry(SelectedLabel, FText(), Entry.Icon, FExecuteAction::CreateLambda([this, Name = Entry.Name]()
+					MenuBuilder.AddMenuEntry(SelectedLabel, FText(), Entry.Icon, FExecuteAction::CreateLambda([this, Id = Entry.Id, Name = Entry.Name]()
 						{
 							FSlateApplication::Get().DismissAllMenus();
-							DebuggedObjectName.Set(Name);
+							SetDebuggedObjectIdentity(Id, Name);
 						}));
 				}
 			}

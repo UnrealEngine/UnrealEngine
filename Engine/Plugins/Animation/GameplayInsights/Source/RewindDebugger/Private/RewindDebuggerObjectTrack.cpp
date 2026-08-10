@@ -10,6 +10,7 @@
 #include "RewindDebuggerFallbackTrack.h"
 #include "RewindDebuggerTrackCreators.h"
 #include "RewindDebuggerViewCreators.h"
+#include "RewindDebuggerWorldNaming.h"
 #include "SEventTimelineView.h"
 #include "Styling/SlateIconFinder.h"
 #include "LevelSequence.h"
@@ -25,6 +26,10 @@ namespace RewindDebugger
 static bool GetTypeHierarchyNames(const RewindDebugger::FObjectId InObjectId, const TraceServices::IAnalysisSession& InSession, TArray<const TCHAR*>& OutTypeNames)
 {
 	const IGameplayProvider* GameplayProvider = InSession.ReadProvider<IGameplayProvider>("GameplayProvider");
+	if (GameplayProvider == nullptr)
+	{
+		return false;
+	}
 
 	TraceServices::FProviderReadScopeLock ProviderReadScope(*GameplayProvider);
 	const FObjectInfo& ObjectInfo = GameplayProvider->GetObjectInfo(InObjectId);
@@ -49,9 +54,11 @@ FRewindDebuggerObjectTrack::FRewindDebuggerObjectTrack(const FObjectId& InObject
 {
 	ExistenceRange = MakeShared<SEventTimelineView::FTimelineEventData>();
 	
-	const TraceServices::IAnalysisSession* Session = IRewindDebugger::Instance()->GetAnalysisSession();
+	// A session swap clears the tracks before the new session is selectable, so a track can be built with no session to read the class chain from.
+	const IRewindDebugger* RewindDebugger = IRewindDebugger::Instance();
+	const TraceServices::IAnalysisSession* Session = RewindDebugger != nullptr ? RewindDebugger->GetAnalysisSession() : nullptr;
 
-	if (TArray<const TCHAR*> TypeNames; GetTypeHierarchyNames(InObjectId, *Session, TypeNames))
+	if (TArray<const TCHAR*> TypeNames; Session != nullptr && GetTypeHierarchyNames(InObjectId, *Session, TypeNames))
 	{
 		FRewindDebuggerTrackCreators::EnumerateCreators([&Creators = ChildTrackCreators, &TypeNames](const IRewindDebuggerTrackCreator* Creator)
 			{
@@ -102,7 +109,12 @@ TSharedPtr<SWidget> FRewindDebuggerObjectTrack::GetTimelineViewInternal()
 	}
 
 	return SNew(SEventTimelineView)
-		.ViewRange_Lambda([]() { return IRewindDebugger::Instance()->GetCurrentViewRange(); })
+		// Evaluated every paint, which includes the window where this track outlives the debugger it was built from.
+		.ViewRange_Lambda([]()
+			{
+				const IRewindDebugger* RewindDebugger = IRewindDebugger::Instance();
+				return RewindDebugger != nullptr ? RewindDebugger->GetCurrentViewRange() : TRange<double>(0.0, 0.0);
+			})
 		.EventData_Raw(this, &FRewindDebuggerObjectTrack::GetExistenceRange);
 }
 
@@ -121,10 +133,18 @@ bool FRewindDebuggerObjectTrack::HandleDoubleClickInternal()
 	static const FName HandlerFeatureName = IRewindDebuggerDoubleClickHandler::ModularFeatureName;
 
 	IRewindDebugger* RewindDebugger = IRewindDebugger::Instance();
+	if (RewindDebugger == nullptr)
+	{
+		return false;
+	}
 
 	if (const TraceServices::IAnalysisSession* Session = RewindDebugger->GetAnalysisSession())
 	{
 		const IGameplayProvider* GameplayProvider = Session->ReadProvider<IGameplayProvider>("GameplayProvider");
+		if (GameplayProvider == nullptr)
+		{
+			return false;
+		}
 
 		// Cache the class hierarchy names under the lock
 		TArray<FName> ClassHierarchyNames;
@@ -241,24 +261,32 @@ FText FRewindDebuggerObjectTrack::GetDisplayNameInternal() const
 
 	if (!bDisplayNameValid)
 	{
+		// A session swap can leave a track alive with no session to read; answering from the cached name without validating it lets the next query re-resolve.
+		IRewindDebugger* RewindDebugger = IRewindDebugger::Instance();
+		const TraceServices::IAnalysisSession* Session = RewindDebugger != nullptr ? RewindDebugger->GetAnalysisSession() : nullptr;
+		const IGameplayProvider* GameplayProvider = Session != nullptr ? Session->ReadProvider<IGameplayProvider>("GameplayProvider") : nullptr;
+		if (GameplayProvider == nullptr)
+		{
+			return FText::FromString(ObjectName);
+		}
+
 		if (ObjectId.IsSet())
 		{
-			IRewindDebugger* RewindDebugger = IRewindDebugger::Instance();
-			const TraceServices::IAnalysisSession* Session = RewindDebugger->GetAnalysisSession();
-			const IGameplayProvider* GameplayProvider = Session->ReadProvider<IGameplayProvider>("GameplayProvider");
 			TraceServices::FProviderReadScopeLock ProviderReadScope(*GameplayProvider);
 
 			const FObjectInfo& ObjectInfo = GameplayProvider->GetObjectInfo(ObjectId);
 
-			DisplayName = FText::FromString(ObjectInfo.Name);
+			// A root track can sit beside the same object from another world, so it names the client world too; a child's world is the one its root already states.
+			// bAddController stands in for "is a root track": FRewindDebugger sets it only for the tracks it builds from the selection.
+			const UE::RewindDebugger::EWorldQualification Qualification = bAddController
+				? UE::RewindDebugger::EWorldQualification::ServersAndClients
+				: UE::RewindDebugger::EWorldQualification::ServersOnly;
 
-			if (const FWorldInfo* WorldInfo = GameplayProvider->FindWorldInfoFromObject(ObjectId.GetMainId()))
-			{
-				if (WorldInfo->NetMode == FWorldInfo::ENetMode::DedicatedServer)
-				{
-					DisplayName = FText::Format(NSLOCTEXT("RewindDebuggerTrack", " (Server)", "{0} (Server)"), FText::FromString(ObjectInfo.Name));
-				}
-			}
+			// The traced name can be null; fall back to the cached one.
+			DisplayName = UE::RewindDebugger::QualifyNameWithWorld(
+				ObjectInfo.Name != nullptr ? FString(ObjectInfo.Name) : ObjectName,
+				GameplayProvider->FindWorldInfoFromObject(ObjectId.GetMainId()),
+				Qualification);
 		}
 		else
 		{
@@ -292,8 +320,19 @@ bool FRewindDebuggerObjectTrack::UpdateInternal()
 
 	bool bChanged = false;
 
-	const TraceServices::IAnalysisSession* Session = RewindDebugger->GetAnalysisSession();
+	// Track updates run while a session is being swapped, so there is a window with tracks alive and no session to read.
+	const TraceServices::IAnalysisSession* Session = RewindDebugger != nullptr ? RewindDebugger->GetAnalysisSession() : nullptr;
+	if (Session == nullptr)
+	{
+		return false;
+	}
+
 	const IGameplayProvider* GameplayProvider = Session->ReadProvider<IGameplayProvider>("GameplayProvider");
+	if (GameplayProvider == nullptr)
+	{
+		return false;
+	}
+
 	{
 		TraceServices::FProviderReadScopeLock ProviderReadScope(*GameplayProvider);
 

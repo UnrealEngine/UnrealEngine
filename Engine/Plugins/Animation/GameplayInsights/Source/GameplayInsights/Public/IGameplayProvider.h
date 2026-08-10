@@ -256,6 +256,31 @@ public:
 	{
 		return GetObjectRecordingLifetime(RewindDebugger::FObjectId(InObjectId));
 	}
+
+	//~ Replication identity, appended rather than grouped with the other lookups to keep the existing virtuals' vtable indices.
+
+	/**
+	 * @return the replication identity an object is known by on the network, or 0 when no identity was recorded for it.
+	 * An object and its copies on other connections share this value.
+	 * A match is a candidate rather than proof; filter by aliveness, class and world as EnumerateObjectsWithNetId describes.
+	 * 0 does not mean "never replicated": a replicated object's identity may simply not have been traced.
+	 * Defaulted so a provider written before identity tracing existed keeps compiling and reports no identity.
+	 */
+	virtual uint64 GetObjectNetId(uint64 InObjectId) const
+	{
+		return 0;
+	}
+
+	/**
+	 * Enumerates the recorded objects currently paired with a replication identity - typically the authority's copy plus one per connected client.
+	 * Re-registering an object under a new identity drops the superseded pairing, so earlier holders are not returned.
+	 * Nothing removes a pairing when an object is destroyed, and one id names a copy per world by design; filter results by aliveness, class and world.
+	 * An InNetId of 0 enumerates nothing.
+	 * Defaulted so an older provider enumerates nothing rather than failing to compile.
+	 */
+	virtual void EnumerateObjectsWithNetId(uint64 InNetId, TFunctionRef<void(uint64 ObjectId)> Callback) const
+	{
+	}
 };
 
 inline const FObjectInfo* IGameplayProvider::FindObjectInfo(const uint64 InObjectId) const

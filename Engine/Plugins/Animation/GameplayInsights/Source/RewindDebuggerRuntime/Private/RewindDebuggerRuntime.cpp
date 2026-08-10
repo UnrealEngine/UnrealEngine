@@ -99,6 +99,9 @@ namespace RewindDebugger
 							TRACE_PAWN_POSSESS(static_cast<UObject*>(*Iterator), static_cast<UObject*>(Pawn));
 						}
 					}
+
+					// Emit already-assigned replication identities up front rather than waiting for the first periodic sweep of each world.
+					FObjectTrace::OutputObjectNetIdsForWorld(*World);
 				}
 			});
 
