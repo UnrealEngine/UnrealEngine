@@ -4585,6 +4585,7 @@ private:
 	EEventLoadNodeExecutionResult ExecuteDeferredPostLoadLinkerLoadPackageExports(FAsyncLoadingThreadState2& ThreadState);
 
 	void ProcessExportDependencies(const FAsyncPackageHeaderData& Header, int32 LocalExportIndex, FExportBundleEntry::EExportCommandType CommandType);
+	// Returns the LocalExportIndex to look up an FExportObject in OutHeader.ExportView for the provided export hash. 
 	int32 GetPublicExportIndex(uint64 ExportHash, FAsyncPackageHeaderData*& OutHeader);
 	FString GetNameFromPackageObjectIndex(const FAsyncPackageHeaderData& Header, FPackageObjectIndex Index);
 	void ConditionalCreateExport(const FAsyncPackageHeaderData& Header, int32 LocalExportIndex);
@@ -8996,7 +8997,7 @@ int32 FAsyncPackage2::GetPublicExportIndex(uint64 ExportHash, FAsyncPackageHeade
 			if (OptionalSegmentHeaderDataPtr->ExportMap[ExportIndex].PublicExportHash == ExportHash)
 			{
 				OutHeader = OptionalSegmentHeaderDataPtr;
-				return HeaderData.ExportMap.Num() + ExportIndex;
+				return ExportIndex;
 			}
 		}
 	}
