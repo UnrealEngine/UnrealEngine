@@ -588,15 +588,30 @@ void FShaderSymbolExport::Finalize()
 				for (const FString& InfoFile : FilesToMergeIn)
 				{
 					TUniquePtr<FArchive> Reader = TUniquePtr<FArchive>(FileManager.CreateFileReader(*InfoFile));
-					if (Reader.IsValid())
+					if (!Reader.IsValid())
 					{
-						int64 Size = Reader->TotalSize();
-						TArray<uint8> RawData;
+						continue;
+					}
+					int64 Size = Reader->TotalSize();
+					TArray<uint8> RawData;
+					// Warn on Size too big, silently ignore Size == 0
+					if (Size > MAX_int32)
+					{
+						UE_LOGF(LogShaderSymbolExport, Warning,
+							"CookWorker Shader file too large to merge: \"%ls\" has size %" INT64_FMT "MB.",
+							*InfoFile, Size/1'000'000);
+					}
+					else if (Size > 0)
+					{
 						RawData.AddUninitialized(Size);
 						Reader->Serialize(RawData.GetData(), Size);
-						Reader->Close();
-
-						const FString WorkerContents(StringCast<TCHAR>(reinterpret_cast<const ANSICHAR*>(RawData.GetData())).Get());
+					}
+					Reader->Close();
+					if (RawData.Num() > 0)
+					{
+						auto RawDataStrCast = StringCast<TCHAR>(
+							reinterpret_cast<const ANSICHAR*>(RawData.GetData()), RawData.Num() / sizeof(ANSICHAR));
+						FStringView WorkerContents(RawDataStrCast.Get(), RawDataStrCast.Length());
 						TArray<UE::Shaders::Internal::FShaderSymbolInfoEntry> WorkerEntries;
 						UE::Shaders::Internal::ParseShaderSymbolsInfo(WorkerContents, WorkerEntries);
 
