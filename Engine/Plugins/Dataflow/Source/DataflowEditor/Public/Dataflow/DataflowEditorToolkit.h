@@ -324,6 +324,9 @@ private:
 	UE_API TSharedPtr<SDataflowMembersWidget> CreateDataflowMembersWidget();
 	UE_API TSharedRef<SGraphEditor> CreateSubGraphEditorWidget(TSharedRef<FTabInfo> InTabInfo, UDataflowSubGraph* InGraph);
 
+	/** Gather the objects the Asset Details tab edits, the Dataflow owner and its Dataflow asset when they differ */
+	TArray<UObject*> GetAssetDetailsObjects() const;
+
 	UE_API void AddEvaluationWidget(FToolMenuSection& Section);
 	UE_API TSharedRef<SWidget> GenerateEvaluationOptionsMenu();
 	UE_API FSlateIcon GetEvaluationStatusImage() const;

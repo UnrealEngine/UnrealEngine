@@ -328,6 +328,15 @@ void SDataflowMembersWidget::Construct(const FArguments& InArgs, TSharedPtr<FDat
 	FDataflowAssetDelegates::OnVariablesOverrideStateChanged.AddRaw(this, &SDataflowMembersWidget::OnVariablesOverrideStateChanged);
 }
 
+void SDataflowMembersWidget::Reinitialize()
+{
+	// Rebind to the asset and graph editor the toolkit currently holds
+	CacheAssets();
+	InitializeCommands();
+	RefreshVariableOverrideDetailView();
+	Refresh();
+}
+
 void SDataflowMembersWidget::CreateVariableOverrideDetailView()
 {
 	FDetailsViewArgs DetailsViewArgs;
@@ -370,12 +379,15 @@ void SDataflowMembersWidget::CreateVariableOverrideDetailView()
 
 void SDataflowMembersWidget::RefreshVariableOverrideDetailView()
 {
-	// now assign the corresponding objects and structures
+	// now assign the corresponding structure
 	if (IDataflowInstanceInterface* Interface = GetDataflowInstanceInterface())
 	{
-		OverridesDetailsView->GetDetailsView()->SetObject(EditedAssetWeakPtr.Get());
 		TSharedPtr<FStructOnScope> StructOnScope = Interface->GetDataflowInstance().MakeStructOnScope();
 		OverridesDetailsView->SetStructureData(StructOnScope);
+	}
+	else if (OverridesDetailsView->GetStructureProvider())
+	{
+		OverridesDetailsView->SetStructureData(nullptr);
 	}
 }
 
@@ -482,6 +494,10 @@ FReply SDataflowMembersWidget::OnKeyDown(const FGeometry& MyGeometry, const FKey
 
 void SDataflowMembersWidget::CacheAssets()
 {
+	// Start from nothing, so an early out below cannot leave the previous asset pointers behind
+	DataflowAssetWeakPtr.Reset();
+	EditedAssetWeakPtr.Reset();
+
 	if (EditorToolkitWeakPtr.IsValid())
 	{
 		TObjectPtr<UDataflowBaseContent> Content = EditorToolkitWeakPtr.Pin()->GetEditorContent();

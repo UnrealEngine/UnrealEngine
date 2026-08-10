@@ -1675,14 +1675,7 @@ void FDataflowEditorToolkit::CreateWidgets()
 		if (UDataflow* DataflowAsset = EditorContent->GetDataflowAsset())
 		{
 			NodeDetailsEditor = CreateNodeDetailsEditorWidget(EditorContent->GetDataflowAsset());
-			if(EditorContent->GetDataflowOwner() != EditorContent->GetDataflowAsset())
-			{
-				AssetDetailsEditor = CreateAssetDetailsEditorWidget({EditorContent->GetDataflowOwner(),EditorContent->GetDataflowAsset()});
-			}
-			else
-			{
-				AssetDetailsEditor = CreateAssetDetailsEditorWidget({EditorContent->GetDataflowAsset()});
-			}
+			AssetDetailsEditor = CreateAssetDetailsEditorWidget(GetAssetDetailsObjects());
 			GraphEditor = CreateGraphEditorWidget(DataflowAsset, NodeDetailsEditor);
 
 			// Synchronize the EditorContent's selected node with the GraphEditor
@@ -1896,6 +1889,10 @@ void FDataflowEditorToolkit::ResetEditor()
 				}
 				else
 				{
+					// The instance references no Dataflow, so the content stops reporting one.
+					// The members panel and the undo handler then both see the detached state.
+					EditorContent->SetDataflowAsset(nullptr);
+
 					// Clear the GraphEditor area
 					// (Can't have a SDataflowGraphEditor with a null UDataflow, so just put down Spacers if we have no Dataflow)
 					GraphEditor.Reset();
@@ -1912,12 +1909,23 @@ void FDataflowEditorToolkit::ResetEditor()
 						DataflowMode->SetDataflowGraphEditor(GraphEditor);
 					}
 				}
+				if (AssetDetailsEditor)
+				{
+					// The details view is built once, so it has to be pointed at the objects this reset ended with
+					AssetDetailsEditor->SetObjects(GetAssetDetailsObjects());
+				}
 			}
 		}
 	}
 
 	// Reset the editing state for external dataflows
 	bAllowExternalDataflowEditing = false;
+
+	// Rebind the members panel to the asset and graph editor this reset ended with
+	if (MembersWidget)
+	{
+		MembersWidget->Reinitialize();
+	}
 }
 
 void FDataflowEditorToolkit::OnAssetPropertyValueChanged(const FPropertyChangedEvent& PropertyChangedEvent)
@@ -2733,6 +2741,25 @@ TSharedPtr<IStructureDetailsView> FDataflowEditorToolkit::CreateNodeDetailsEdito
 	LocalDetailsView->GetDetailsView()->SetExtensionHandler(NodeDetailsExtensionHandler);
 
 	return LocalDetailsView;
+}
+
+TArray<UObject*> FDataflowEditorToolkit::GetAssetDetailsObjects() const
+{
+	TArray<UObject*> ObjectsToEdit;
+	if (const TObjectPtr<UDataflowBaseContent>& EditorContent = GetEditorContent())
+	{
+		const TObjectPtr<UObject> DataflowOwner = EditorContent->GetDataflowOwner();
+		const TObjectPtr<UDataflow> DataflowAsset = EditorContent->GetDataflowAsset();
+		if (DataflowOwner)
+		{
+			ObjectsToEdit.Add(DataflowOwner);
+		}
+		if (DataflowAsset && DataflowAsset != DataflowOwner)
+		{
+			ObjectsToEdit.Add(DataflowAsset);
+		}
+	}
+	return ObjectsToEdit;
 }
 
 TSharedPtr<IDetailsView> FDataflowEditorToolkit::CreateAssetDetailsEditorWidget(const TArray<UObject*>& ObjectsToEdit)

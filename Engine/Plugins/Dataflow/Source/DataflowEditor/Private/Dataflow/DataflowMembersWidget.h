@@ -41,6 +41,9 @@ public:
 	void Construct(const FArguments& InArgs, TSharedPtr<FDataflowEditorToolkit> InEditorToolkit);
 	~SDataflowMembersWidget();
 
+	/** Rebind the widget to the Dataflow asset and graph editor currently held by the toolkit */
+	void Reinitialize();
+
 public:
 	struct FButton
 	{
