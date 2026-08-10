@@ -232,7 +232,9 @@ FCacheRecordPolicy FCacheRecordPolicyBuilder::Build()
 	if (Shared)
 	{
 		const TConstArrayView<FCacheValuePolicy> Values = Shared->GetValuePolicies();
-		Policy.RecordPolicy = Algo::TransformAccumulate(Values, &FCacheValuePolicy::Policy, BasePolicy, CombineCachePolicy);
+		Policy.RecordPolicy =
+			(Algo::TransformAccumulate(Values, &FCacheValuePolicy::Policy, BasePolicy, CombineCachePolicy) & FCacheValuePolicy::PolicyMask) |
+			(BasePolicy & ~FCacheValuePolicy::PolicyMask);
 		Policy.Shared = MoveTemp(Shared);
 	}
 	return Policy;
