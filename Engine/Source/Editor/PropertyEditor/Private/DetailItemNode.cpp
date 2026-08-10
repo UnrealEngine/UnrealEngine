@@ -20,6 +20,25 @@
 
 static const FName NAME_IsLooseMetadata = TEXT("IsLoose");
 
+/**
+ * Returns true if any node in the hierarchy of the given property node is an array element.
+ */
+static bool IsUnderArray(const FPropertyNode* InNode)
+{
+	const FPropertyNode* CurrentNode = InNode;
+	while (CurrentNode)
+	{
+		if (CurrentNode->GetArrayIndex() != INDEX_NONE)
+		{
+			return true;
+		}
+
+		CurrentNode = CurrentNode->GetParentNode();
+	}
+
+	return false;
+}
+
 FDetailItemNode::FDetailItemNode(const FDetailLayoutCustomization& InCustomization, TSharedRef<FDetailCategoryImpl> InParentCategory, TAttribute<bool> InIsParentEnabled, TSharedPtr<IDetailGroup> InParentGroup)
 	: Customization( InCustomization )
 	, ParentCategory( InParentCategory )
@@ -192,7 +211,7 @@ void FDetailItemNode::InitPropertyEditor()
 		// We skip this fallback for array elements because ExpandedDetailNodes uses
 		// Property->GetFName() as key, which is shared across all elements of a struct array,
 		// causing a key collision that corrupts individual element expansion states.
-		if (!bExpanded && Customization.GetPropertyNode()->GetArrayIndex() == INDEX_NONE)
+		if (!bExpanded && !IsUnderArray(Customization.GetPropertyNode().Get()))
 		{
 			bExpanded = ParentCategory.Pin()->GetSavedExpansionState(*this);
 		}
