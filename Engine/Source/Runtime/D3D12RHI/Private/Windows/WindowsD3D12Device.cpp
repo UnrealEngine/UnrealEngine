@@ -715,15 +715,6 @@ static bool IsAdapterSupported(const FD3D12Adapter* InAdapter, ERHIFeatureLevel:
 	return AdapterMaxFeatureLevel != ERHIFeatureLevel::Num && AdapterMaxFeatureLevel >= InRequestedFeatureLevel;
 }
 
-#if D3D12_CORE_ENABLED
-static bool CheckIfAgilitySDKLoaded()
-{
-	const TCHAR* AgilitySDKDllName = TEXT("D3D12Core.dll");
-	HMODULE AgilitySDKDllHandle = ::GetModuleHandle(AgilitySDKDllName);
-	return AgilitySDKDllHandle != NULL;
-}
-#endif
-
 bool FD3D12DynamicRHIModule::IsSupported(ERHIFeatureLevel::Type RequestedFeatureLevel)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FD3D12DynamicRHIModule::IsSupported);
@@ -962,8 +953,22 @@ void FD3D12DynamicRHIModule::FindAdapter()
 	}
 
 #if D3D12_CORE_ENABLED
-	UE_LOGF(LogD3D12RHI, Log, "DirectX Agility SDK runtime %ls.", CheckIfAgilitySDKLoaded() ? TEXT("found") : TEXT("not found"));
-#endif
+	{
+		// Inbox runtime versions are 10.0.*; Agility SDK redistributable versions are 1.*.
+		const HMODULE D3D12CoreModule = ::GetModuleHandle(TEXT("D3D12Core.dll"));
+		WCHAR D3D12CorePath[MAX_PATH];
+		if (D3D12CoreModule && ::GetModuleFileNameW(D3D12CoreModule, D3D12CorePath, UE_ARRAY_COUNT(D3D12CorePath)) != 0)
+		{
+			const uint64 Version = FWindowsPlatformMisc::GetFileVersion(D3D12CorePath);
+			UE_LOGF(LogD3D12RHI, Log, "D3D12Core.dll version %u.%u.%u.%u.",
+				uint32(Version >> 48) & 0xffff, uint32(Version >> 32) & 0xffff, uint32(Version >> 16) & 0xffff, uint32(Version) & 0xffff);
+		}
+		else
+		{
+			UE_LOGF(LogD3D12RHI, Warning, "D3D12Core.dll is not loaded.");
+		}
+	}
+#endif // D3D12_CORE_ENABLED
 
 	if (ChosenAdapter.IsValid() && ChosenAdapter->GetDesc().IsValid())
 	{
