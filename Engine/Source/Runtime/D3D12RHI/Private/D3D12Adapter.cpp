@@ -235,18 +235,6 @@ static bool IsMessageFilteredOut(D3D12_MESSAGE_SEVERITY Severity, D3D12_MESSAGE_
 		return true;
 	}
 
-	// The debug layer intermittently validates stencil-plane (subresource 1) barriers and draws against
-	// the depth plane's tracked state, flagging provably correct barrier streams. Bespoke check because
-	// the two required substrings straddle the resource pointer in the message.
-	if (ID == D3D12_MESSAGE_ID_RESOURCE_BARRIER_BEFORE_AFTER_MISMATCH || ID == D3D12_MESSAGE_ID_INVALID_SUBRESOURCE_STATE)
-	{
-		if (FCStringAnsi::Strstr(pDescription, "(subresource: 1)") != nullptr &&
-			FCStringAnsi::Strstr(pDescription, "D3D12_RESOURCE_STATE_DEPTH_") != nullptr)
-		{
-			return true;
-		}
-	}
-
 	for (const MessageFilter& MessageToFilter : GIgnoreD3D12MessageArray)
 	{
 		if (ID == MessageToFilter.MessageID)
@@ -970,11 +958,6 @@ void FD3D12Adapter::CreateD3DInfoQueue()
 #endif // PLATFORM_DESKTOP
 
 		GIgnoreD3D12MessageArray.Add(MessageFilter(D3D12_MESSAGE_ID_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_INVALID, TEXT("exceeds end of the virtual address range of Heap")));
-
-		// The debug layer validates UpdateTileMappings against other queues' in-flight work at CPU call
-		// time, ignoring already-enqueued fence waits, so our fence-synchronized reserved resource
-		// commits are flagged spuriously.
-		GIgnoreD3D12MessageArray.Add(MessageFilter(D3D12_MESSAGE_ID_OBJECT_ACCESSED_WHILE_STILL_IN_USE, TEXT("UpdateTileMappings")));
 
 		if (GSupportsEfficientAsyncCompute)
 		{
