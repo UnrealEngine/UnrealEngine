@@ -2,6 +2,7 @@
 
 #include "UbaStorageServer.h"
 #include "UbaConfig.h"
+#include "UbaEnvironment.h"
 #include "UbaFileAccessor.h"
 #include "UbaNetworkServer.h"
 #include "UbaTrace.h"
@@ -849,6 +850,7 @@ namespace uba
 				if (useFileMapping)
 				{
 					UBA_SET_CURRENT_THREAD_WORK("FetchBegin.Copy");
+					PrefetchVirtualMemory(memoryPos, toWrite);
 					memcpy(writeBuffer, memoryPos, toWrite);
 					memoryPos += toWrite;
 				}
@@ -964,6 +966,7 @@ namespace uba
 						return m_logger.Detail(TC("Client is asking for more data than file contains (readoffset %llu, size %llu, fetch index %u, client id %u uid %s)"), readOffset, viewSize, fetchIndex, connectionInfo.GetId(), GuidToString(connectionInfo.GetUid()).str).ToFalse();
 					toWrite = viewSize - readOffset;
 				}
+				PrefetchVirtualMemory(pos, toWrite); // async readahead so cold pages fault in while we copy instead of one fault at a time inside the memcpy
 				{
 					UBA_SET_CURRENT_THREAD_WORK("FetchSegment.Copy");
 					memcpy(writer.AllocWrite(toWrite), pos, toWrite);
@@ -1012,6 +1015,12 @@ namespace uba
 				lock.Leave();
 
 				UBA_ASSERT(firstIndex);
+				{
+					const u8* prefetchPos = fetch.memoryPos + (firstIndex - 1) * segmentCapacity;
+					u64 prefetchOffset = prefetchPos - fetch.memoryBegin;
+					if (prefetchOffset < fetch.mappedView.size)
+						PrefetchVirtualMemory(prefetchPos, Min(u64(count) * segmentCapacity, fetch.mappedView.size - prefetchOffset)); // async readahead for the whole batch; cold pages fault in while the first segments are copied
+				}
 				bool isDone = false;
 				for (u32 i = 0; i != count; ++i)
 				{

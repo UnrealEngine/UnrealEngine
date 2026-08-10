@@ -13,6 +13,7 @@
 #include <limits.h>
 #include <dlfcn.h>
 #include <signal.h>
+#include <sys/mman.h>
 #include <sys/syscall.h>
 #include <unistd.h>
 #if PLATFORM_LINUX
@@ -642,6 +643,10 @@ namespace uba
 		entry.VirtualAddress = const_cast<void*>(mem);
 		entry.NumberOfBytes = size;
 		PrefetchVirtualMemory(GetCurrentProcess(), 1, &entry, 0);
+		#else
+		u64 pageSize = 4096;
+		u64 alignedMem = u64(mem) & ~(pageSize - 1);
+		madvise((void*)alignedMem, size + (u64(mem) - alignedMem), MADV_WILLNEED);
 		#endif
 	}
 
