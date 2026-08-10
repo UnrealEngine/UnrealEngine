@@ -6,6 +6,7 @@
 #include "Engine/World.h"
 #include "Logging/LogScopedVerbosityOverride.h"
 #include "Misc/AutomationTest.h"
+#include "Misc/ScopeExit.h"
 #include "VisualLogger/VisualLogger.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(VisualLoggerAutomationTests)
@@ -617,7 +618,7 @@ bool FVisualLogRedirectionsDeepHierarchyToNewParentTest::RunTest(const FString& 
 #if UE_DEBUG_RENDERING_ENABLED
 
 // Covers the API contract of FVisualLogger::SetImmediateRenderObjectFilter / ShouldImmediateRenderForOwner:
-// filter-off draws everything, filter-on scopes to the pushed set + REDIRECT_OBJECT_TO_VLOG descendants, and re-push replaces the prior set.
+// filter-off draws everything, filter-on scopes to the REDIRECT_OBJECT_TO_VLOG trees containing the pushed set, and re-push replaces the prior set.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FVisualLogImmediateRenderObjectFilterTest, "System.Engine.VisualLogger.ImmediateRender.ObjectFilter", EAutomationTestFlags::ClientContext | EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FVisualLogImmediateRenderObjectFilterTest::RunTest(const FString& Parameters)
 {
@@ -627,9 +628,17 @@ bool FVisualLogImmediateRenderObjectFilterTest::RunTest(const FString& Parameter
 	FVisualLogger& Logger = FVisualLogger::Get();
 	Logger.Cleanup(World);
 
-	const UObject* ObjA = NewObject<AActor>(World->GetCurrentLevel(), TEXT("VLogFilterA"), RF_Transient);
-	const UObject* ObjB = NewObject<AActor>(World->GetCurrentLevel(), TEXT("VLogFilterB"), RF_Transient);
-	const UObject* ObjC = NewObject<AActor>(World->GetCurrentLevel(), TEXT("VLogFilterC"), RF_Transient);
+	// The assertion macros return out of the test on failure; unwind the process-global filter and redirect map on every exit path.
+	ON_SCOPE_EXIT
+	{
+		FVisualLogger::SetImmediateRenderObjectFilter({}, /*bEnabled*/ false);
+		Logger.Cleanup(World);
+	};
+
+	// Auto-named: ObjA ends this test marked garbage, and a fixed name would collide with the leftover object on a same-session re-run.
+	const UObject* ObjA = NewObject<AActor>(World->GetCurrentLevel(), NAME_None, RF_Transient);
+	const UObject* ObjB = NewObject<AActor>(World->GetCurrentLevel(), NAME_None, RF_Transient);
+	const UObject* ObjC = NewObject<AActor>(World->GetCurrentLevel(), NAME_None, RF_Transient);
 
 	// Filter disabled: every owner (and nullptr) draws.
 	FVisualLogger::SetImmediateRenderObjectFilter({}, /*bEnabled*/ false);
@@ -645,7 +654,7 @@ bool FVisualLogImmediateRenderObjectFilterTest::RunTest(const FString& Parameter
 	CHECK_FAIL(FVisualLogger::ShouldImmediateRenderForOwner(ObjC));
 	CHECK_FAIL(FVisualLogger::ShouldImmediateRenderForOwner(nullptr));
 
-	// Redirect chain C -> B -> A: selecting A publisher-expands so B and C both pass.
+	// Redirect chain C -> B -> A: selecting A publisher-expands downward so B and C both pass.
 	REDIRECT_OBJECT_TO_VLOG(ObjB, ObjA);
 	REDIRECT_OBJECT_TO_VLOG(ObjC, ObjB);
 	FVisualLogger::SetImmediateRenderObjectFilter(MakeArrayView(Selection), /*bEnabled*/ true);
@@ -653,14 +662,39 @@ bool FVisualLogImmediateRenderObjectFilterTest::RunTest(const FString& Parameter
 	CHECK_SUCCESS(FVisualLogger::ShouldImmediateRenderForOwner(ObjB));
 	CHECK_SUCCESS(FVisualLogger::ShouldImmediateRenderForOwner(ObjC));
 
+	// Same chain, selecting the leaf C. One timeline holds A's, B's and C's entries, so all three have to be covered.
+	// B in particular is covered without being selected and without being C's terminal owner: it merely shares that owner.
+	const TNotNull<const UObject*> LeafSelection[] = { ObjC };
+	FVisualLogger::SetImmediateRenderObjectFilter(MakeArrayView(LeafSelection), /*bEnabled*/ true);
+	CHECK_SUCCESS(FVisualLogger::ShouldImmediateRenderForOwner(ObjC));
+	CHECK_SUCCESS(FVisualLogger::ShouldImmediateRenderForOwner(ObjA));
+	CHECK_SUCCESS(FVisualLogger::ShouldImmediateRenderForOwner(ObjB));
+
+	// A sibling redirecting straight to A shares the same timeline, so selecting the leaf C covers it as well.
+	const UObject* ObjD = NewObject<AActor>(World->GetCurrentLevel(), NAME_None, RF_Transient);
+	REDIRECT_OBJECT_TO_VLOG(ObjD, ObjA);
+	FVisualLogger::SetImmediateRenderObjectFilter(MakeArrayView(LeafSelection), /*bEnabled*/ true);
+	CHECK_SUCCESS(FVisualLogger::ShouldImmediateRenderForOwner(ObjD));
+
+	// An object in no chain at all is still excluded, so the expansion has not degenerated into drawing everything.
+	const UObject* ObjE = NewObject<AActor>(World->GetCurrentLevel(), NAME_None, RF_Transient);
+	FVisualLogger::SetImmediateRenderObjectFilter(MakeArrayView(LeafSelection), /*bEnabled*/ true);
+	CHECK_FAIL(FVisualLogger::ShouldImmediateRenderForOwner(ObjE));
+
 	// Empty allow-set with bEnabled=true collapses to disabled per the setter contract.
 	FVisualLogger::SetImmediateRenderObjectFilter({}, /*bEnabled*/ true);
 	CHECK_SUCCESS(FVisualLogger::ShouldImmediateRenderForOwner(ObjA));
 	CHECK_SUCCESS(FVisualLogger::ShouldImmediateRenderForOwner(ObjB));
 
-	// Clean up.
-	FVisualLogger::SetImmediateRenderObjectFilter({}, /*bEnabled*/ false);
-	Logger.Cleanup(World);
+	// Killing the terminal owner clips the tree to its live portion: C's owner walk stops at B, so selecting C covers B and C only.
+	// D files under itself once A is gone, exactly what replay draws; MarkAsGarbage is not undone, so this destructive case stays last.
+	const_cast<UObject*>(ObjA)->MarkAsGarbage();
+	FVisualLogger::SetImmediateRenderObjectFilter(MakeArrayView(LeafSelection), /*bEnabled*/ true);
+	CHECK_SUCCESS(FVisualLogger::ShouldImmediateRenderForOwner(ObjC));
+	CHECK_SUCCESS(FVisualLogger::ShouldImmediateRenderForOwner(ObjB));
+	CHECK_FAIL(FVisualLogger::ShouldImmediateRenderForOwner(ObjA));
+	CHECK_FAIL(FVisualLogger::ShouldImmediateRenderForOwner(ObjD));
+
 	return true;
 }
 

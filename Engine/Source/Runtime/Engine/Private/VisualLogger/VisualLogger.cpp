@@ -69,32 +69,52 @@ void FVisualLogger::SetImmediateRenderObjectFilter(const TConstArrayView<TNotNul
 	if (bEffectivelyEnabled)
 	{
 		// Resolve redirect chains at push time so the hot path is a single TSet::Contains with no chain walk.
-		// Staleness: a REDIRECT_OBJECT_TO_VLOG registered after this push is not auto-propagated; re-push to pick it up.
-		TSet<FObjectKey> SelectedRoots;
-		SelectedRoots.Reserve(SelectedObjects.Num());
+		// Staleness: the published set is a push-time snapshot; redirect registrations and destructions after it need a re-push.
+		TSet<FObjectKey> SelectedKeys;
+		SelectedKeys.Reserve(SelectedObjects.Num());
 		for (const TNotNull<const UObject*> Object : SelectedObjects)
 		{
-			SelectedRoots.Add(FObjectKey(Object));
+			SelectedKeys.Add(FObjectKey(Object));
 		}
 
-		TSet<FObjectKey> ExpandedSet = SelectedRoots;
+		TSet<FObjectKey> ExpandedSet = SelectedKeys;
 
 #if UE_DEBUG_RECORDING_ENABLED
-		FVisualLogger& Logger = Get();
-		UE::TReadScopeLock RedirectLock(Logger.RedirectRWLock);
-		// One growth if every entry hits; empty ChildToOwnerMap costs nothing.
-		ExpandedSet.Reserve(SelectedRoots.Num() + Logger.ChildToOwnerMap.Num());
-		for (const TPair<FObjectKey, TWeakObjectPtr<const UObject>>& Pair : Logger.ChildToOwnerMap)
+		// Scoped so the redirect lock is released before the publication lock below is acquired; the two never nest.
 		{
-			const UObject* const Child = Pair.Key.ResolveObjectPtr();
-			if (Child == nullptr)
+			FVisualLogger& Logger = Get();
+			UE::TReadScopeLock RedirectLock(Logger.RedirectRWLock);
+			// Empty map: nothing to expand.
+			if (!Logger.ChildToOwnerMap.IsEmpty())
 			{
-				continue;
-			}
-			const UObject* const Resolved = Logger.FindRedirectionInternal(Child);
-			if (Resolved != nullptr && SelectedRoots.Contains(FObjectKey(Resolved)))
-			{
-				ExpandedSet.Add(Pair.Key);
+				// One growth if every entry hits (each selection, its terminal owner, and every map key).
+				ExpandedSet.Reserve(2 * SelectedKeys.Num() + Logger.ChildToOwnerMap.Num());
+
+				// Resolve each selection up to its terminal owner first, which is what makes selecting a pawn cover its controller.
+				for (const TNotNull<const UObject*> Object : SelectedObjects)
+				{
+					const UObject* const Terminal = Logger.FindRedirectionInternal(Object);
+					if (Terminal != nullptr)
+					{
+						ExpandedSet.Add(FObjectKey(Terminal));
+					}
+				}
+
+				// Expand downward from the selections and their terminal owners; that pulls in the intermediate hops and the siblings sharing the selection's timeline.
+				const TSet<FObjectKey> ExpansionRoots = ExpandedSet;
+				for (const TPair<FObjectKey, TWeakObjectPtr<const UObject>>& Pair : Logger.ChildToOwnerMap)
+				{
+					const UObject* const Child = Pair.Key.ResolveObjectPtr();
+					if (Child == nullptr)
+					{
+						continue;
+					}
+					const UObject* const Resolved = Logger.FindRedirectionInternal(Child);
+					if (Resolved != nullptr && ExpansionRoots.Contains(FObjectKey(Resolved)))
+					{
+						ExpandedSet.Add(Pair.Key);
+					}
+				}
 			}
 		}
 #endif // UE_DEBUG_RECORDING_ENABLED
@@ -1368,6 +1388,7 @@ FVisualLogger& FVisualLogger::Get()
 FVisualLogger::FVisualLogger()
 {
 	bForceUniqueLogNames = true;
+	bContainsInvalidRedirects = false;
 
 	if (FParse::Param(FCommandLine::Get(), TEXT("EnableVisualLoggerTrace")))
 	{

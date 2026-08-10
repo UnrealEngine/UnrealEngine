@@ -881,9 +881,12 @@ public:
 	/**
 	 * Per-Owner allow-list for the immediate-render path (world-space shapes and the HUD log-lines).
 	 * bEnabled=false (or an empty array) restores the default of drawing everything.
-	 * The redirect chain is resolved to the terminal owner at push time: every REDIRECT_OBJECT_TO_VLOG child whose resolved parent is in SelectedObjects is added to the published set.
-	 * Intermediate nodes in a multi-hop chain are not covered; the walk stops at the terminal owner (matches the recording-side resolution).
-	 * Staleness: a REDIRECT_OBJECT_TO_VLOG registered AFTER this call is not auto-propagated; the caller must re-push to pick it up.
+	 * Resolved at push time to the live REDIRECT_OBJECT_TO_VLOG tree containing each selection (a destroyed hop clips the tree there):
+	 * every entry is resolved up to its terminal owner, and everything else redirecting into that owner comes with it.
+	 * Selecting a pawn therefore covers what is logged against its controller and vice versa, intermediate hops and siblings included.
+	 * The recording files a whole tree under one terminal owner, so a narrower filter would draw less here than replay draws for the same selection.
+	 * Staleness: the set is a push-time snapshot; redirects registered and hops destroyed AFTER this call are not re-evaluated until the caller re-pushes.
+	 * Push walks the whole redirect map; intended for selection-change frequency, not per-frame.
 	 * Safe to call from any thread.
 	 */
 	static UE_API void SetImmediateRenderObjectFilter(TConstArrayView<TNotNull<const UObject*>> SelectedObjects, bool bEnabled);
