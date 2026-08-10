@@ -20,9 +20,27 @@ namespace UE
 			/** Invoked when two or multiple sets of attribute container inputs are to be blended together*/
 			virtual void Blend(const FAttributeBlendData& BlendData, FStackAttributeContainer* OutAttributes) const = 0;
 
+			/**
+			 * Invoked when two sets of attribute container inputs are to be blended together, where the first of the two inputs doubles
+			 * as the output container. The result has to match Blend writing into an empty container, which is what the default
+			 * implementation falls back to - override it to blend without staging the result in a temporary container first.
+			 * Note that adding entries to InOutAttributes invalidates the attribute identifiers BlendData refers to, so any entry that
+			 * is missing from it has to be added once BlendData is no longer iterated over.
+			 */
+			ENGINE_API virtual void BlendInPlace(const FAttributeBlendData& BlendData, FStackAttributeContainer* InOutAttributes) const;
+
 			/** Invoked when two or multiple sets of attribute container inputs are to be blended together, using individual bone weights */
 			virtual void BlendPerBone(const FAttributeBlendData& BlendData, FStackAttributeContainer* OutAttributes) const = 0;
-			
+
+			/**
+			 * Invoked when two sets of attribute container inputs are to be blended together, using individual bone weights, where the
+			 * first of the two inputs doubles as the output container. The result has to match BlendPerBone writing into an empty container,
+			 * which is what the default implementation falls back to - override it to blend without staging the result in a temporary
+			 * container first. Note that adding entries to InOutAttributes invalidates the attribute identifiers BlendData refers to, so
+			 * any entry that is missing from it has to be added once BlendData is no longer iterated over.
+			 */
+			ENGINE_API virtual void BlendPerBoneInPlace(const FAttributeBlendData& BlendData, FStackAttributeContainer* InOutAttributes) const;
+
 			/** Invoked when an attribute container A is expected to override attributes in container B */
 			virtual void Override(const FAttributeBlendData& BlendData, FStackAttributeContainer* OutAttributes) const = 0;
 

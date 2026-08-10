@@ -1409,10 +1409,7 @@ void FAnimNode_BlendStack_Standalone::BlendWithPosePerBone(FAnimationPoseData& I
 
 	FBlendedCurveUtils::LerpToPerBoneEx(InOutCurve, OtherPoseData.GetCurve(), InOutPoseData.GetPose().GetBoneContainer(), OtherPoseWeights);
 
-	// @todo: optimize away the copy
-	FStackAttributeContainer CustomAttributes;
-	Attributes::BlendAttributesPerBone(InOutAttributes, OtherPoseData.GetAttributes(), OtherPoseWeights, CustomAttributes);
-	InOutAttributes = CustomAttributes;
+	Attributes::BlendAttributesPerBoneInPlace(InOutAttributes, OtherPoseData.GetAttributes(), OtherPoseWeights);
 }
 
 // this function is the optimized version of 
@@ -1444,11 +1441,8 @@ void FAnimNode_BlendStack_Standalone::BlendWithPose(FAnimationPoseData& InOutPos
 	InOutPose.NormalizeRotations();
 
 	FBlendedCurveUtils::LerpToEx(InOutCurve, OtherPoseData.GetCurve(), OtherPoseWeight);
-	
-	// @todo: optimize away the copy
-	FStackAttributeContainer CustomAttributes;
-	Attributes::BlendAttributes({ InOutAttributes, OtherPoseData.GetAttributes() }, { InOutPoseWeight, OtherPoseWeight }, { 0, 1 }, CustomAttributes);
-	InOutAttributes = CustomAttributes;
+
+	Attributes::BlendAttributesInPlace(InOutAttributes, OtherPoseData.GetAttributes(), InOutPoseWeight, OtherPoseWeight);
 }
 
 /////////////////////////////////////////////////////
