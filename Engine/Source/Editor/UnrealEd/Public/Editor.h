@@ -706,6 +706,11 @@ UNREALED_API bool IsUniqueObjectName( const FName& InName, UObject* Outer, FText
 UNREALED_API class FEditorModeTools& GLevelEditorModeTools();
 
 /**
+ * If the level editor mode manager does not exist yet, creates it and registers its shutdown with OnExit
+ */
+UNREALED_API void CreateLevelEditorModeTools();
+
+/**
  * Checks if FEditorModeTools is valid
  */
 UE_DEPRECATED(5.5, "Checking the validity of the global mode manager is unnecessary. Instead use FLevelEditorModule::OnLevelEditorCreated to gate the access on the global mode manager.")

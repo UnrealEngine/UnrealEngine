@@ -30,6 +30,9 @@ public class ModularTestHubTarget : TargetRules
 		EnablePlugins.Add("ModularTestUnmountFixture");
 		EnablePlugins.Add("ModularTestRunnerUITests");
 
+		// In-process PIE runs listen-server style; the default GameNetDriver is OnlineSubsystemUtils' IpNetDriver.
+		EnablePlugins.Add("OnlineSubsystemUtils");
+
 		string BaseExeName = "ModularTestHub";
 		OutputFile = "Binaries/" + Platform.ToString() + "/" + BaseExeName;
 		if (Configuration != UndecoratedConfiguration)

@@ -201,6 +201,26 @@ FEditorModeTools& GLevelEditorModeTools()
 	return *Internal::EditorModeToolsSingleton.Get();
 }
 
+void CreateLevelEditorModeTools()
+{
+	if (Internal::EditorModeToolsSingleton.IsValid())
+	{
+		return;
+	}
+
+	Internal::EditorModeToolsSingleton = MakeShared<Internal::FLevelEditorModeTools>();
+
+	FCoreDelegates::OnExit.AddLambda([]()
+	{
+		// Shutdown the global static mode manager; the accessor refuses commandlets, so skip there.
+		if (Internal::EditorModeToolsSingleton.IsValid() && !IsRunningCommandlet())
+		{
+			GLevelEditorModeTools().SetDefaultMode(FBuiltinEditorModes::EM_Default);
+			Internal::EditorModeToolsSingleton.Reset();
+		}
+	});
+}
+
 FLevelEditorViewportClient* GCurrentLevelEditingViewportClient = NULL;
 /** Tracks the last level editing viewport client that received a key press. */
 FLevelEditorViewportClient* GLastKeyLevelEditingViewportClient = NULL;

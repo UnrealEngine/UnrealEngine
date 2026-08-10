@@ -6531,8 +6531,16 @@ bool DoesCurrentExecutableMatch(const FString& EditorTargetFileName)
 	return Receipt.LaunchesCurrentExecutable(bCheckLaunch_true, bCheckCmd_false);
 }
 
+// A host that opens projects without being their editor (e.g. a test runner) builds the handoff out.
+#ifndef UE_ALLOW_EDITOR_EXECUTABLE_HANDOFF
+	#define UE_ALLOW_EDITOR_EXECUTABLE_HANDOFF 1
+#endif
+
 bool LaunchCorrectEditorExecutable(const FString& EditorTargetFileName)
 {
+#if !UE_ALLOW_EDITOR_EXECUTABLE_HANDOFF
+	return false;
+#else
 	// Don't allow relaunching the executable if we're running some unattended scripted process.
 	if(FApp::IsUnattended())
 	{
@@ -6574,6 +6582,7 @@ bool LaunchCorrectEditorExecutable(const FString& EditorTargetFileName)
 	UE_LOGF(LogInit, Display, "Running incorrect executable for target (%ls). Launching %ls instead...", *CurrentExecutableName, *LaunchExecutableName);
 	FPlatformProcess::CreateProc(*IFileManager::Get().ConvertToAbsolutePathForExternalAppForRead(*LaunchExecutableName), FCommandLine::GetOriginal(), true, false, false, nullptr, 0, nullptr, nullptr, nullptr);
 	return true;
+#endif
 }
 #endif
 

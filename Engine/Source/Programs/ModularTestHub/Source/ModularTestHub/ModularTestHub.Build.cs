@@ -56,5 +56,11 @@ public class ModularTestHub : ModuleRules
 				"ToolWidgets",
 				"UnrealEd"
 			});
+
+		// Main frame provider: the hub seeds the editor root window without spawning the LevelEditor tab.
+		PrivateDependencyModuleNames.Add("MainFrame");
+
+		// The hub opens projects without being their editor; build the editor-executable handoff out.
+		PrivateDefinitions.Add("UE_ALLOW_EDITOR_EXECUTABLE_HANDOFF=0");
 	}
 }
