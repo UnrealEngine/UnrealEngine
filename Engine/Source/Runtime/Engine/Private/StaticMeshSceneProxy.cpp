@@ -2041,6 +2041,12 @@ FRaytracingVFAttributeData FStaticMeshSceneProxy::GetRaytracingVFAttributeData(c
 	}
 
 	const int32 LODIndex = (View && RenderData->RayTracingProxy->bUsingRenderingLODs) ? FMath::Max(GetLOD(View), (int32)GetCurrentFirstLODIdx_RenderThread()) : 0;
+
+	if (!RenderData->RayTracingProxy->LODVertexFactories->IsValidIndex(LODIndex))
+	{
+		return Out;
+	}
+
 	const FStaticMeshVertexFactories& VertexFactories = (*RenderData->RayTracingProxy->LODVertexFactories)[LODIndex];
 	FRaytracingVFSectionData& Section = Out.Sections.Emplace_GetRef();
 	Section.UV.BufferSRV = VertexFactories.VertexFactory.GetTextureCoordinatesSRV();
