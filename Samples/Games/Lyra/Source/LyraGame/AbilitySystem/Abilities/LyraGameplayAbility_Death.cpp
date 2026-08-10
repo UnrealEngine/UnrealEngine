@@ -45,7 +45,7 @@ void ULyraGameplayAbility_Death::ActivateAbility(const FGameplayAbilitySpecHandl
 
 	if (!ChangeActivationGroup(ELyraAbilityActivationGroup::Exclusive_Blocking))
 	{
-		UE_LOG(LogLyraAbilitySystem, Error, TEXT("ULyraGameplayAbility_Death::ActivateAbility: Ability [%s] failed to change activation group to blocking."), *GetName());
+		UE_LOGF(LogLyraAbilitySystem, Error, "ULyraGameplayAbility_Death::ActivateAbility: Ability [%ls] failed to change activation group to blocking.", *GetName());
 	}
 
 	if (bAutoStartDeath)

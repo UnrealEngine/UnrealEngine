@@ -60,7 +60,7 @@ void ALyraWeaponSpawner::BeginPlay()
 	{
 		if (!World->IsPlayingReplay())
 		{
-			UE_LOG(LogLyra, Error, TEXT("'%s' does not have a valid weapon definition! Make sure to set this data on the instance!"), *GetNameSafe(this));	
+			UE_LOGF(LogLyra, Error, "'%ls' does not have a valid weapon definition! Make sure to set this data on the instance!", *GetNameSafe(this));	
 		}
 	}
 }

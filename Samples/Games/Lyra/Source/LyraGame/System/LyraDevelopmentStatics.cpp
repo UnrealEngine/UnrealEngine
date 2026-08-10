@@ -182,7 +182,7 @@ UClass* ULyraDevelopmentStatics::FindClassByShortName(const FString& SearchToken
 		{
 			if (bLogFailures)
 			{
-				UE_LOG(LogConsoleResponse, Warning, TEXT("Found an asset %s but it wasn't of type %s"), *ResultClass->GetPathName(), *DesiredBaseClass->GetName());
+				UE_LOGF(LogConsoleResponse, Warning, "Found an asset %ls but it wasn't of type %ls", *ResultClass->GetPathName(), *DesiredBaseClass->GetName());
 			}
 			ResultClass = nullptr;
 		}
@@ -191,7 +191,7 @@ UClass* ULyraDevelopmentStatics::FindClassByShortName(const FString& SearchToken
 	{
 		if (bLogFailures)
 		{
-			UE_LOG(LogConsoleResponse, Warning, TEXT("Failed to find class of type %s named %s"), *DesiredBaseClass->GetName(), *SearchToken);
+			UE_LOGF(LogConsoleResponse, Warning, "Failed to find class of type %ls named %ls", *DesiredBaseClass->GetName(), *SearchToken);
 		}
 	}
 

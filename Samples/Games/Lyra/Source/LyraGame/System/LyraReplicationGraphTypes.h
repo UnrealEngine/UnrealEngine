@@ -58,7 +58,7 @@ struct FRepGraphActorClassSettings
 
 			if (!StaticActorClass)
 			{
-				UE_LOG(LogTemp, Error, TEXT("FRepGraphActorClassSettings: Cannot Find Static Class for %s"), *ActorClassNameString);
+				UE_LOGF(LogTemp, Error, "FRepGraphActorClassSettings: Cannot Find Static Class for %ls", *ActorClassNameString);
 			}
 		}
 		else
@@ -67,7 +67,7 @@ struct FRepGraphActorClassSettings
 			StaticActorClass = (UClass*)StaticLoadObject(UClass::StaticClass(), nullptr, *ActorClassNameString);
 			if (!StaticActorClass)
 			{
-				UE_LOG(LogTemp, Error, TEXT("FRepGraphActorClassSettings: Cannot Load Static Class for %s"), *ActorClassNameString);
+				UE_LOGF(LogTemp, Error, "FRepGraphActorClassSettings: Cannot Load Static Class for %ls", *ActorClassNameString);
 			}
 		}
 

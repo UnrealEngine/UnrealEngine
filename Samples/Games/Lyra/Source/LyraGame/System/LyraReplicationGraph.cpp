@@ -144,11 +144,11 @@ namespace Lyra::RepGraph
 			// Enable/Disable via developer settings
 			if (LyraRepGraphSettings && LyraRepGraphSettings->bDisableReplicationGraph)
 			{
-				UE_LOG(LogLyraRepGraph, Display, TEXT("Replication graph is disabled via LyraReplicationGraphSettings."));
+				UE_LOGF(LogLyraRepGraph, Display, "Replication graph is disabled via LyraReplicationGraphSettings.");
 				return nullptr;
 			}
 
-			UE_LOG(LogLyraRepGraph, Display, TEXT("Replication graph is enabled for %s in world %s."), *GetNameSafe(ForNetDriver), *GetPathNameSafe(World));
+			UE_LOGF(LogLyraRepGraph, Display, "Replication graph is enabled for %ls in world %ls.", *GetNameSafe(ForNetDriver), *GetPathNameSafe(World));
 
 			TSubclassOf<ULyraReplicationGraph> GraphClass;
 			if (LyraRepGraphSettings)
@@ -278,7 +278,7 @@ void ULyraReplicationGraph::InitClassReplicationInfo(FClassReplicationInfo& Info
 	if (Spatialize)
 	{
 		Info.SetCullDistanceSquared(CDO->GetNetCullDistanceSquared());
-		UE_LOG(LogLyraRepGraph, Log, TEXT("Setting cull distance for %s to %f (%f)"), *Class->GetName(), Info.GetCullDistanceSquared(), Info.GetCullDistance());
+		UE_LOGF(LogLyraRepGraph, Log, "Setting cull distance for %ls to %f (%f)", *Class->GetName(), Info.GetCullDistanceSquared(), Info.GetCullDistance());
 	}
 
 	Info.ReplicationPeriodFrame = GetReplicationPeriodFrameForFrequency(CDO->GetNetUpdateFrequency());
@@ -289,7 +289,7 @@ void ULyraReplicationGraph::InitClassReplicationInfo(FClassReplicationInfo& Info
 		NativeClass = NativeClass->GetSuperClass();
 	}
 
-	UE_LOG(LogLyraRepGraph, Log, TEXT("Setting replication period for %s (%s) to %d frames (%.2f)"), *Class->GetName(), *NativeClass->GetName(), Info.ReplicationPeriodFrame, CDO->GetNetUpdateFrequency());
+	UE_LOGF(LogLyraRepGraph, Log, "Setting replication period for %ls (%ls) to %d frames (%.2f)", *Class->GetName(), *NativeClass->GetName(), Info.ReplicationPeriodFrame, CDO->GetNetUpdateFrequency());
 }
 
 bool ULyraReplicationGraph::ConditionalInitClassReplicationInfo(UClass* ReplicatedClass, FClassReplicationInfo& ClassInfo)
@@ -310,7 +310,7 @@ void ULyraReplicationGraph::AddClassRepInfo(UClass* Class, EClassRepNodeMapping 
 	{
 		if (Class->GetDefaultObject<AActor>()->bAlwaysRelevant)
 		{
-			UE_LOG(LogLyraRepGraph, Warning, TEXT("Replicated Class %s is AlwaysRelevant but is initialized into a spatialized node (%s)"), *Class->GetName(), *StaticEnum<EClassRepNodeMapping>()->GetNameStringByValue((int64)Mapping));
+			UE_LOGF(LogLyraRepGraph, Warning, "Replicated Class %ls is AlwaysRelevant but is initialized into a spatialized node (%ls)", *Class->GetName(), *StaticEnum<EClassRepNodeMapping>()->GetNameStringByValue((int64)Mapping));
 		}
 	}
 
@@ -323,7 +323,7 @@ void ULyraReplicationGraph::RegisterClassReplicationInfo(UClass* ReplicatedClass
 	if (ConditionalInitClassReplicationInfo(ReplicatedClass, ClassInfo))
 	{
 		GlobalActorReplicationInfoMap.SetClassInfo(ReplicatedClass, ClassInfo);
-		UE_LOG(LogLyraRepGraph, Log, TEXT("Setting %s - %.2f"), *GetNameSafe(ReplicatedClass), ClassInfo.GetCullDistance());
+		UE_LOGF(LogLyraRepGraph, Log, "Setting %ls - %.2f", *GetNameSafe(ReplicatedClass), ClassInfo.GetCullDistance());
 	}
 }
 
@@ -343,22 +343,22 @@ void ULyraReplicationGraph::InitGlobalActorClassSettings()
 				if (bHandled)
 				{
 					EClassRepNodeMapping Mapping = ClassRepNodePolicies.GetChecked(Class);
-					UE_LOG(LogLyraRepGraph, Warning, TEXT("%s was Lazy Initialized. (Parent: %s) %d."), *GetNameSafe(Class), *GetNameSafe(Class->GetSuperClass()), (int32)Mapping);
+					UE_LOGF(LogLyraRepGraph, Warning, "%ls was Lazy Initialized. (Parent: %ls) %d.", *GetNameSafe(Class), *GetNameSafe(Class->GetSuperClass()), (int32)Mapping);
 
 					FClassReplicationInfo& ParentRepInfo = GlobalActorReplicationInfoMap.GetClassInfo(Class->GetSuperClass());
 					if (ClassInfo.BuildDebugStringDelta() != ParentRepInfo.BuildDebugStringDelta())
 					{
-						UE_LOG(LogLyraRepGraph, Warning, TEXT("Differences Found!"));
+						UE_LOGF(LogLyraRepGraph, Warning, "Differences Found!");
 						FString DebugStr = ParentRepInfo.BuildDebugStringDelta();
-						UE_LOG(LogLyraRepGraph, Warning, TEXT("  Parent: %s"), *DebugStr);
+						UE_LOGF(LogLyraRepGraph, Warning, "  Parent: %ls", *DebugStr);
 
 						DebugStr = ClassInfo.BuildDebugStringDelta();
-						UE_LOG(LogLyraRepGraph, Warning, TEXT("  Class : %s"), *DebugStr);
+						UE_LOGF(LogLyraRepGraph, Warning, "  Class : %ls", *DebugStr);
 					}
 				}
 				else
 				{
-					UE_LOG(LogLyraRepGraph, Warning, TEXT("%s skipped Lazy Initialization because it does not differ from its parent. (Parent: %s)"), *GetNameSafe(Class), *GetNameSafe(Class->GetSuperClass()));
+					UE_LOGF(LogLyraRepGraph, Warning, "%ls skipped Lazy Initialization because it does not differ from its parent. (Parent: %ls)", *GetNameSafe(Class), *GetNameSafe(Class->GetSuperClass()));
 
 				}
 			}
@@ -383,7 +383,7 @@ void ULyraReplicationGraph::InitGlobalActorClassSettings()
 		{
 			if (UClass* StaticActorClass = ActorClassSettings.GetStaticActorClass())
 			{
-				UE_LOG(LogLyraRepGraph, Log, TEXT("ActorClassSettings -- AddClassRepInfo - %s :: %i"), *StaticActorClass->GetName(), int(ActorClassSettings.ClassNodeMapping));
+				UE_LOGF(LogLyraRepGraph, Log, "ActorClassSettings -- AddClassRepInfo - %ls :: %i", *StaticActorClass->GetName(), int(ActorClassSettings.ClassNodeMapping));
 				AddClassRepInfo(StaticActorClass, ActorClassSettings.ClassNodeMapping);
 			}
 		}
@@ -480,8 +480,8 @@ void ULyraReplicationGraph::InitGlobalActorClassSettings()
 	}
 
 	// Print out what we came up with
-	UE_LOG(LogLyraRepGraph, Log, TEXT(""));
-	UE_LOG(LogLyraRepGraph, Log, TEXT("Class Routing Map: "));
+	UE_LOGF(LogLyraRepGraph, Log, "");
+	UE_LOGF(LogLyraRepGraph, Log, "Class Routing Map: ");
 	for (auto ClassMapIt = ClassRepNodePolicies.CreateIterator(); ClassMapIt; ++ClassMapIt)
 	{
 		UClass* Class = CastChecked<UClass>(ClassMapIt.Key().ResolveObjectPtr());
@@ -496,17 +496,17 @@ void ULyraReplicationGraph::InitGlobalActorClassSettings()
 			continue;
 		}
 
-		UE_LOG(LogLyraRepGraph, Log, TEXT("  %s (%s) -> %s"), *Class->GetName(), *GetNameSafe(ParentNativeClass), *StaticEnum<EClassRepNodeMapping>()->GetNameStringByValue((int64)Mapping));
+		UE_LOGF(LogLyraRepGraph, Log, "  %ls (%ls) -> %ls", *Class->GetName(), *GetNameSafe(ParentNativeClass), *StaticEnum<EClassRepNodeMapping>()->GetNameStringByValue((int64)Mapping));
 	}
 
-	UE_LOG(LogLyraRepGraph, Log, TEXT(""));
-	UE_LOG(LogLyraRepGraph, Log, TEXT("Class Settings Map: "));
+	UE_LOGF(LogLyraRepGraph, Log, "");
+	UE_LOGF(LogLyraRepGraph, Log, "Class Settings Map: ");
 	FClassReplicationInfo DefaultValues;
 	for (auto ClassRepInfoIt = GlobalActorReplicationInfoMap.CreateClassMapIterator(); ClassRepInfoIt; ++ClassRepInfoIt)
 	{
 		UClass* Class = CastChecked<UClass>(ClassRepInfoIt.Key().ResolveObjectPtr());
 		const FClassReplicationInfo& ClassInfo = ClassRepInfoIt.Value();
-		UE_LOG(LogLyraRepGraph, Log, TEXT("  %s (%s) -> %s"), *Class->GetName(), *GetNameSafe(GetParentNativeClass(Class)), *ClassInfo.BuildDebugStringDelta());
+		UE_LOGF(LogLyraRepGraph, Log, "  %ls (%ls) -> %ls", *Class->GetName(), *GetNameSafe(GetParentNativeClass(Class)), *ClassInfo.BuildDebugStringDelta());
 	}
 
 
@@ -529,7 +529,7 @@ void ULyraReplicationGraph::InitGlobalActorClassSettings()
 		{
 			if (UClass* StaticActorClass = ActorClassSettings.GetStaticActorClass())
 			{
-				UE_LOG(LogLyraRepGraph, Log, TEXT("ActorClassSettings -- RPC_Multicast_OpenChannelForClass - %s"), *StaticActorClass->GetName());
+				UE_LOGF(LogLyraRepGraph, Log, "ActorClassSettings -- RPC_Multicast_OpenChannelForClass - %ls", *StaticActorClass->GetName());
 				RPC_Multicast_OpenChannelForClass.Set(StaticActorClass, ActorClassSettings.bRPC_Multicast_OpenChannelForClass);
 			}
 		}
@@ -651,7 +651,7 @@ void ULyraReplicationGraph::RouteRemoveNetworkActorToNodes(const FNewReplicatedA
 				FActorRepListRefView& RepList = AlwaysRelevantStreamingLevelActors.FindChecked(ActorInfo.StreamingLevelName);
 				if (RepList.RemoveFast(ActorInfo.Actor) == false)
 				{
-					UE_LOG(LogLyraRepGraph, Warning, TEXT("Actor %s was not found in AlwaysRelevantStreamingLevelActors list. LevelName: %s"), *GetActorRepListTypeDebugString(ActorInfo.Actor), *ActorInfo.StreamingLevelName.ToString());
+					UE_LOGF(LogLyraRepGraph, Warning, "Actor %ls was not found in AlwaysRelevantStreamingLevelActors list. LevelName: %ls", *GetActorRepListTypeDebugString(ActorInfo.Actor), *ActorInfo.StreamingLevelName.ToString());
 				}				
 			}
 
@@ -804,7 +804,7 @@ void ULyraReplicationGraphNode_AlwaysRelevant_ForConnection::GatherActorListsFor
 		if (Ptr == nullptr)
 		{
 			// No always relevant lists for that level
-			UE_CLOG(Lyra::RepGraph::DisplayClientLevelStreaming > 0, LogLyraRepGraph, Display, TEXT("CLIENTSTREAMING Removing %s from AlwaysRelevantStreamingLevelActors because FActorRepListRefView is null. %s "), *StreamingLevel.ToString(),  *Params.ConnectionManager.GetName());
+			UE_CLOGF(Lyra::RepGraph::DisplayClientLevelStreaming > 0, LogLyraRepGraph, Display, "CLIENTSTREAMING Removing %ls from AlwaysRelevantStreamingLevelActors because FActorRepListRefView is null. %ls ", *StreamingLevel.ToString(),  *Params.ConnectionManager.GetName());
 			AlwaysRelevantStreamingLevelsNeedingReplication.RemoveAtSwap(Idx, EAllowShrinking::No);
 			continue;
 		}
@@ -826,18 +826,18 @@ void ULyraReplicationGraphNode_AlwaysRelevant_ForConnection::GatherActorListsFor
 
 			if (bAllDormant)
 			{
-				UE_CLOG(Lyra::RepGraph::DisplayClientLevelStreaming > 0, LogLyraRepGraph, Display, TEXT("CLIENTSTREAMING All AlwaysRelevant Actors Dormant on StreamingLevel %s for %s. Removing list."), *StreamingLevel.ToString(), *Params.ConnectionManager.GetName());
+				UE_CLOGF(Lyra::RepGraph::DisplayClientLevelStreaming > 0, LogLyraRepGraph, Display, "CLIENTSTREAMING All AlwaysRelevant Actors Dormant on StreamingLevel %ls for %ls. Removing list.", *StreamingLevel.ToString(), *Params.ConnectionManager.GetName());
 				AlwaysRelevantStreamingLevelsNeedingReplication.RemoveAtSwap(Idx, EAllowShrinking::No);
 			}
 			else
 			{
-				UE_CLOG(Lyra::RepGraph::DisplayClientLevelStreaming > 0, LogLyraRepGraph, Display, TEXT("CLIENTSTREAMING Adding always Actors on StreamingLevel %s for %s because it has at least one non dormant actor"), *StreamingLevel.ToString(), *Params.ConnectionManager.GetName());
+				UE_CLOGF(Lyra::RepGraph::DisplayClientLevelStreaming > 0, LogLyraRepGraph, Display, "CLIENTSTREAMING Adding always Actors on StreamingLevel %ls for %ls because it has at least one non dormant actor", *StreamingLevel.ToString(), *Params.ConnectionManager.GetName());
 				Params.OutGatheredReplicationLists.AddReplicationActorList(RepList);
 			}
 		}
 		else
 		{
-			UE_LOG(LogLyraRepGraph, Warning, TEXT("ULyraReplicationGraphNode_AlwaysRelevant_ForConnection::GatherActorListsForConnection - empty RepList %s"), *Params.ConnectionManager.GetName());
+			UE_LOGF(LogLyraRepGraph, Warning, "ULyraReplicationGraphNode_AlwaysRelevant_ForConnection::GatherActorListsForConnection - empty RepList %ls", *Params.ConnectionManager.GetName());
 		}
 
 	}
@@ -854,13 +854,13 @@ void ULyraReplicationGraphNode_AlwaysRelevant_ForConnection::GatherActorListsFor
 
 void ULyraReplicationGraphNode_AlwaysRelevant_ForConnection::OnClientLevelVisibilityAdd(FName LevelName, UWorld* StreamingWorld)
 {
-	UE_CLOG(Lyra::RepGraph::DisplayClientLevelStreaming > 0, LogLyraRepGraph, Display, TEXT("CLIENTSTREAMING ::OnClientLevelVisibilityAdd - %s"), *LevelName.ToString());
+	UE_CLOGF(Lyra::RepGraph::DisplayClientLevelStreaming > 0, LogLyraRepGraph, Display, "CLIENTSTREAMING ::OnClientLevelVisibilityAdd - %ls", *LevelName.ToString());
 	AlwaysRelevantStreamingLevelsNeedingReplication.Add(LevelName);
 }
 
 void ULyraReplicationGraphNode_AlwaysRelevant_ForConnection::OnClientLevelVisibilityRemove(FName LevelName)
 {
-	UE_CLOG(Lyra::RepGraph::DisplayClientLevelStreaming > 0, LogLyraRepGraph, Display, TEXT("CLIENTSTREAMING ::OnClientLevelVisibilityRemove - %s"), *LevelName.ToString());
+	UE_CLOGF(Lyra::RepGraph::DisplayClientLevelStreaming > 0, LogLyraRepGraph, Display, "CLIENTSTREAMING ::OnClientLevelVisibilityRemove - %ls", *LevelName.ToString());
 	AlwaysRelevantStreamingLevelsNeedingReplication.Remove(LevelName);
 }
 
@@ -987,7 +987,7 @@ FAutoConsoleCommandWithWorldAndArgs ChangeFrequencyBucketsCmd(TEXT("Lyra.RepGrap
 		LexTryParseString<int32>(Buckets, *Args[0]);
 	}
 
-	UE_LOG(LogLyraRepGraph, Display, TEXT("Setting Frequency Buckets to %d"), Buckets);
+	UE_LOGF(LogLyraRepGraph, Display, "Setting Frequency Buckets to %d", Buckets);
 	for (TObjectIterator<UReplicationGraphNode_ActorListFrequencyBuckets> It; It; ++It)
 	{
 		UReplicationGraphNode_ActorListFrequencyBuckets* Node = *It;

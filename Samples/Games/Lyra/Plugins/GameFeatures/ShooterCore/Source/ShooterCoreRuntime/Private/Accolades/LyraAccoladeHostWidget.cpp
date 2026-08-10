@@ -55,7 +55,7 @@ void ULyraAccoladeHostWidget::OnNotificationMessage(FGameplayTag Channel, const 
 		FDataRegistryId ItemID(NAME_AccoladeRegistryID, Notification.PayloadTag.GetTagName());
 		if (!UDataRegistrySubsystem::Get()->AcquireItem(ItemID, FDataRegistryItemAcquiredCallback::CreateUObject(this, &ThisClass::OnRegistryLoadCompleted, NextID)))
 		{
-			UE_LOG(LogLyra, Error, TEXT("Failed to find accolade registry for tag %s, accolades will not appear"), *Notification.PayloadTag.GetTagName().ToString());
+			UE_LOGF(LogLyra, Error, "Failed to find accolade registry for tag %ls, accolades will not appear", *Notification.PayloadTag.GetTagName().ToString());
 			--AllocatedSequenceID;
 		}
 	}

@@ -164,7 +164,7 @@ void ULyraGameplayAbility::SetCanBeCanceled(bool bCanBeCanceled)
 	// The ability can not block canceling if it's replaceable.
 	if (!bCanBeCanceled && (ActivationGroup == ELyraAbilityActivationGroup::Exclusive_Replaceable))
 	{
-		UE_LOG(LogLyraAbilitySystem, Error, TEXT("SetCanBeCanceled: Ability [%s] can not block canceling because its activation group is replaceable."), *GetName());
+		UE_LOGF(LogLyraAbilitySystem, Error, "SetCanBeCanceled: Ability [%ls] can not block canceling because its activation group is replaceable.", *GetName());
 		return;
 	}
 

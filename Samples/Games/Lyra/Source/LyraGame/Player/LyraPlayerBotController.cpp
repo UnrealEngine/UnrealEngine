@@ -83,7 +83,7 @@ void ALyraPlayerBotController::OnRep_PlayerState()
 
 void ALyraPlayerBotController::SetGenericTeamId(const FGenericTeamId& NewTeamID)
 {
-	UE_LOG(LogLyraTeams, Error, TEXT("You can't set the team ID on a player bot controller (%s); it's driven by the associated player state"), *GetPathNameSafe(this));
+	UE_LOGF(LogLyraTeams, Error, "You can't set the team ID on a player bot controller (%ls); it's driven by the associated player state", *GetPathNameSafe(this));
 }
 
 FGenericTeamId ALyraPlayerBotController::GetGenericTeamId() const

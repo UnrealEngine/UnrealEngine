@@ -56,21 +56,21 @@ void ULyraHealthComponent::InitializeWithAbilitySystem(ULyraAbilitySystemCompone
 
 	if (AbilitySystemComponent)
 	{
-		UE_LOG(LogLyra, Error, TEXT("LyraHealthComponent: Health component for owner [%s] has already been initialized with an ability system."), *GetNameSafe(Owner));
+		UE_LOGF(LogLyra, Error, "LyraHealthComponent: Health component for owner [%ls] has already been initialized with an ability system.", *GetNameSafe(Owner));
 		return;
 	}
 
 	AbilitySystemComponent = InASC;
 	if (!AbilitySystemComponent)
 	{
-		UE_LOG(LogLyra, Error, TEXT("LyraHealthComponent: Cannot initialize health component for owner [%s] with NULL ability system."), *GetNameSafe(Owner));
+		UE_LOGF(LogLyra, Error, "LyraHealthComponent: Cannot initialize health component for owner [%ls] with NULL ability system.", *GetNameSafe(Owner));
 		return;
 	}
 
 	HealthSet = AbilitySystemComponent->GetSet<ULyraHealthSet>();
 	if (!HealthSet)
 	{
-		UE_LOG(LogLyra, Error, TEXT("LyraHealthComponent: Cannot initialize health component for owner [%s] with NULL health set on the ability system."), *GetNameSafe(Owner));
+		UE_LOGF(LogLyra, Error, "LyraHealthComponent: Cannot initialize health component for owner [%ls] with NULL health set on the ability system.", *GetNameSafe(Owner));
 		return;
 	}
 
@@ -197,7 +197,7 @@ void ULyraHealthComponent::OnRep_DeathState(ELyraDeathState OldDeathState)
 	if (OldDeathState > NewDeathState)
 	{
 		// The server is trying to set us back but we've already predicted past the server state.
-		UE_LOG(LogLyra, Warning, TEXT("LyraHealthComponent: Predicted past server death state [%d] -> [%d] for owner [%s]."), (uint8)OldDeathState, (uint8)NewDeathState, *GetNameSafe(GetOwner()));
+		UE_LOGF(LogLyra, Warning, "LyraHealthComponent: Predicted past server death state [%d] -> [%d] for owner [%ls].", (uint8)OldDeathState, (uint8)NewDeathState, *GetNameSafe(GetOwner()));
 		return;
 	}
 
@@ -214,7 +214,7 @@ void ULyraHealthComponent::OnRep_DeathState(ELyraDeathState OldDeathState)
 		}
 		else
 		{
-			UE_LOG(LogLyra, Error, TEXT("LyraHealthComponent: Invalid death transition [%d] -> [%d] for owner [%s]."), (uint8)OldDeathState, (uint8)NewDeathState, *GetNameSafe(GetOwner()));
+			UE_LOGF(LogLyra, Error, "LyraHealthComponent: Invalid death transition [%d] -> [%d] for owner [%ls].", (uint8)OldDeathState, (uint8)NewDeathState, *GetNameSafe(GetOwner()));
 		}
 	}
 	else if (OldDeathState == ELyraDeathState::DeathStarted)
@@ -225,7 +225,7 @@ void ULyraHealthComponent::OnRep_DeathState(ELyraDeathState OldDeathState)
 		}
 		else
 		{
-			UE_LOG(LogLyra, Error, TEXT("LyraHealthComponent: Invalid death transition [%d] -> [%d] for owner [%s]."), (uint8)OldDeathState, (uint8)NewDeathState, *GetNameSafe(GetOwner()));
+			UE_LOGF(LogLyra, Error, "LyraHealthComponent: Invalid death transition [%d] -> [%d] for owner [%ls].", (uint8)OldDeathState, (uint8)NewDeathState, *GetNameSafe(GetOwner()));
 		}
 	}
 
@@ -283,7 +283,7 @@ void ULyraHealthComponent::DamageSelfDestruct(bool bFellOutOfWorld)
 		const TSubclassOf<UGameplayEffect> DamageGE = ULyraAssetManager::GetSubclass(ULyraGameData::Get().DamageGameplayEffect_SetByCaller);
 		if (!DamageGE)
 		{
-			UE_LOG(LogLyra, Error, TEXT("LyraHealthComponent: DamageSelfDestruct failed for owner [%s]. Unable to find gameplay effect [%s]."), *GetNameSafe(GetOwner()), *ULyraGameData::Get().DamageGameplayEffect_SetByCaller.GetAssetName());
+			UE_LOGF(LogLyra, Error, "LyraHealthComponent: DamageSelfDestruct failed for owner [%ls]. Unable to find gameplay effect [%ls].", *GetNameSafe(GetOwner()), *ULyraGameData::Get().DamageGameplayEffect_SetByCaller.GetAssetName());
 			return;
 		}
 
@@ -292,7 +292,7 @@ void ULyraHealthComponent::DamageSelfDestruct(bool bFellOutOfWorld)
 
 		if (!Spec)
 		{
-			UE_LOG(LogLyra, Error, TEXT("LyraHealthComponent: DamageSelfDestruct failed for owner [%s]. Unable to make outgoing spec for [%s]."), *GetNameSafe(GetOwner()), *GetNameSafe(DamageGE));
+			UE_LOGF(LogLyra, Error, "LyraHealthComponent: DamageSelfDestruct failed for owner [%ls]. Unable to make outgoing spec for [%ls].", *GetNameSafe(GetOwner()), *GetNameSafe(DamageGE));
 			return;
 		}
 

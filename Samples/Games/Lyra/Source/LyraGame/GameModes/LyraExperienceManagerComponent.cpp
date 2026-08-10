@@ -125,7 +125,7 @@ void ULyraExperienceManagerComponent::StartExperienceLoad()
 	check(CurrentExperience != nullptr);
 	check(LoadState == ELyraExperienceLoadState::Unloaded);
 
-	UE_LOG(LogLyraExperience, Log, TEXT("EXPERIENCE: StartExperienceLoad(CurrentExperience = %s, %s)"),
+	UE_LOGF(LogLyraExperience, Log, "EXPERIENCE: StartExperienceLoad(CurrentExperience = %ls, %ls)",
 		*CurrentExperience->GetPrimaryAssetId().ToString(),
 		*GetClientServerContextString(this));
 
@@ -216,7 +216,7 @@ void ULyraExperienceManagerComponent::OnExperienceLoadComplete()
 	check(LoadState == ELyraExperienceLoadState::Loading);
 	check(CurrentExperience != nullptr);
 
-	UE_LOG(LogLyraExperience, Log, TEXT("EXPERIENCE: OnExperienceLoadComplete(CurrentExperience = %s, %s)"),
+	UE_LOGF(LogLyraExperience, Log, "EXPERIENCE: OnExperienceLoadComplete(CurrentExperience = %ls, %ls)",
 		*CurrentExperience->GetPrimaryAssetId().ToString(),
 		*GetClientServerContextString(this));
 
@@ -434,7 +434,7 @@ void ULyraExperienceManagerComponent::EndPlay(const EEndPlayReason::Type EndPlay
 
 		if (NumExpectedPausers > 0)
 		{
-			UE_LOG(LogLyraExperience, Error, TEXT("Actions that have asynchronous deactivation aren't fully supported yet in Lyra experiences"));
+			UE_LOGF(LogLyraExperience, Error, "Actions that have asynchronous deactivation aren't fully supported yet in Lyra experiences");
 		}
 
 		if (NumExpectedPausers == NumObservedPausers)

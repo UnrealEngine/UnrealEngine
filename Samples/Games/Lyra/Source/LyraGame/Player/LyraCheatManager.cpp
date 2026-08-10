@@ -81,7 +81,7 @@ void ULyraCheatManager::CheatOutputText(const FString& TextToOutput)
 	}
 
 	// Output to log.
-	UE_LOG(LogLyraCheat, Display, TEXT("%s"), *TextToOutput);
+	UE_LOGF(LogLyraCheat, Display, "%ls", *TextToOutput);
 #endif // USING_CHEAT_MANAGER
 }
 
@@ -250,7 +250,7 @@ void ULyraCheatManager::AddTagToSelf(FString TagName)
 	}
 	else
 	{
-		UE_LOG(LogLyraCheat, Display, TEXT("AddTagToSelf: Could not find any tag matching [%s]."), *TagName);
+		UE_LOGF(LogLyraCheat, Display, "AddTagToSelf: Could not find any tag matching [%ls].", *TagName);
 	}
 }
 
@@ -266,7 +266,7 @@ void ULyraCheatManager::RemoveTagFromSelf(FString TagName)
 	}
 	else
 	{
-		UE_LOG(LogLyraCheat, Display, TEXT("RemoveTagFromSelf: Could not find any tag matching [%s]."), *TagName);
+		UE_LOGF(LogLyraCheat, Display, "RemoveTagFromSelf: Could not find any tag matching [%ls].", *TagName);
 	}
 }
 

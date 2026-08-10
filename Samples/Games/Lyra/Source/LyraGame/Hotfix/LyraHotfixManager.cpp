@@ -33,7 +33,7 @@ void ULyraHotfixManager::OnHotfixCompleted(EHotfixResult HotfixResult)
 	{
 		if (It->IsServer())
 		{
-			UE_LOG(LogHotfixManager, Log, TEXT("Reloading DDoS detection settings for NetDriver: %s"), *It->GetName());
+			UE_LOGF(LogHotfixManager, Log, "Reloading DDoS detection settings for NetDriver: %ls", *It->GetName());
 
 			It->DDoS.InitConfig();
 		}
@@ -41,7 +41,7 @@ void ULyraHotfixManager::OnHotfixCompleted(EHotfixResult HotfixResult)
 
 	if (bHasPendingDeviceProfileHotfix)
 	{
-		UE_LOG(LogHotfixManager, Log, TEXT("Re-applying Hotfixed DeviceProfile"));
+		UE_LOGF(LogHotfixManager, Log, "Re-applying Hotfixed DeviceProfile");
 
 		bHasPendingDeviceProfileHotfix = false;
 		UDeviceProfileManager::Get().ReapplyDeviceProfile();
@@ -109,7 +109,7 @@ bool ULyraHotfixManager::HotfixIniFile(const FString& FileName, const FString& I
 
 		// Check if any of the hotfixed device profiles are referenced by the currently active profile(s):
 		bHasPendingDeviceProfileHotfix = UDeviceProfileManager::Get().DoActiveProfilesReference(Keys);
-		UE_LOG(LogHotfixManager, Log, TEXT("Active device profile was referenced by hotfix = %d"), (uint32)bHasPendingDeviceProfileHotfix);
+		UE_LOGF(LogHotfixManager, Log, "Active device profile was referenced by hotfix = %d", (uint32)bHasPendingDeviceProfileHotfix);
 	}
 
 	return Super::HotfixIniFile(FileName, IniData);
@@ -189,7 +189,7 @@ void ULyraHotfixManager::RequestPatchAssetsFromIniFiles()
 	{
 		RequestPatchAssetsHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateWeakLambda(this, [this](float DeltaTime) {
 			RequestPatchAssetsHandle.Reset();
-			UE_LOG(LogHotfixManager, Display, TEXT("Hotfix manager re-calling PatchAssetsFromIniFiles due to new plugins"));
+			UE_LOGF(LogHotfixManager, Display, "Hotfix manager re-calling PatchAssetsFromIniFiles due to new plugins");
 			PatchAssetsFromIniFiles();
 			return false;
 		}));
@@ -200,7 +200,7 @@ void ULyraHotfixManager::StartHotfixProcess()
 {
 	if (GIsEditor)
 	{
-		UE_LOG(LogHotfixManager, Display, TEXT("Hotfixing skipped in development mode."));
+		UE_LOGF(LogHotfixManager, Display, "Hotfixing skipped in development mode.");
 		FinalizeHotfixProcess(EHotfixResult::SuccessNoChange);
 		return;
 	}

@@ -33,13 +33,13 @@ void ULyraControllerDisconnectedScreen::NativeOnActivated()
 
 	if (!HBox_SwitchUser)
 	{
-		UE_LOG(LogLyra, Error, TEXT("Unable to find HBox_SwitchUser on Widget %s"), *GetNameSafe(this));
+		UE_LOGF(LogLyra, Error, "Unable to find HBox_SwitchUser on Widget %ls", *GetNameSafe(this));
 		return;
 	}
 
 	if (!Button_ChangeUser)
 	{
-		UE_LOG(LogLyra, Error, TEXT("Unable to find Button_ChangeUser on Widget %s"), *GetNameSafe(this));
+		UE_LOGF(LogLyra, Error, "Unable to find Button_ChangeUser on Widget %ls", *GetNameSafe(this));
 		return;
 	}
 
@@ -78,7 +78,7 @@ void ULyraControllerDisconnectedScreen::HandleChangeUserClicked()
 {
 	ensure(ShouldDisplayChangeUserButton());
 
-	UE_LOG(LogLyra, Log, TEXT("[%hs] Change user requested!"), __func__);
+	UE_LOGF(LogLyra, Log, "[%s] Change user requested!", __func__);
 
 	const FPlatformUserId OwningPlayerId = GetOwningLocalPlayer()->GetPlatformUserId();
 	const FInputDeviceId DeviceId = IPlatformInputDeviceMapper::Get().GetPrimaryInputDeviceForUser(OwningPlayerId);
@@ -94,7 +94,7 @@ void ULyraControllerDisconnectedScreen::HandleChangeUserClicked()
 
 void ULyraControllerDisconnectedScreen::HandleChangeUserCompleted(const FPlatformUserSelectionCompleteParams& Params)
 {
-	UE_LOG(LogLyra, Log, TEXT("[%hs] User change complete!"), __func__);
+	UE_LOGF(LogLyra, Log, "[%s] User change complete!", __func__);
 
 	// TODO: Handle any user changing logic in your game here
 }

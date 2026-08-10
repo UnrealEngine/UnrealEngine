@@ -87,7 +87,7 @@ void ULyraAbilitySet::GiveToAbilitySystem(ULyraAbilitySystemComponent* LyraASC, 
 
 		if (!IsValid(SetToGrant.AttributeSet))
 		{
-			UE_LOG(LogLyraAbilitySystem, Error, TEXT("GrantedAttributes[%d] on ability set [%s] is not valid"), SetIndex, *GetNameSafe(this));
+			UE_LOGF(LogLyraAbilitySystem, Error, "GrantedAttributes[%d] on ability set [%ls] is not valid", SetIndex, *GetNameSafe(this));
 			continue;
 		}
 
@@ -107,7 +107,7 @@ void ULyraAbilitySet::GiveToAbilitySystem(ULyraAbilitySystemComponent* LyraASC, 
 
 		if (!IsValid(AbilityToGrant.Ability))
 		{
-			UE_LOG(LogLyraAbilitySystem, Error, TEXT("GrantedGameplayAbilities[%d] on ability set [%s] is not valid."), AbilityIndex, *GetNameSafe(this));
+			UE_LOGF(LogLyraAbilitySystem, Error, "GrantedGameplayAbilities[%d] on ability set [%ls] is not valid.", AbilityIndex, *GetNameSafe(this));
 			continue;
 		}
 
@@ -132,7 +132,7 @@ void ULyraAbilitySet::GiveToAbilitySystem(ULyraAbilitySystemComponent* LyraASC, 
 
 		if (!IsValid(EffectToGrant.GameplayEffect))
 		{
-			UE_LOG(LogLyraAbilitySystem, Error, TEXT("GrantedGameplayEffects[%d] on ability set [%s] is not valid"), EffectIndex, *GetNameSafe(this));
+			UE_LOGF(LogLyraAbilitySystem, Error, "GrantedGameplayEffects[%d] on ability set [%ls] is not valid", EffectIndex, *GetNameSafe(this));
 			continue;
 		}
 

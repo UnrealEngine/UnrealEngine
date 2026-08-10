@@ -34,14 +34,14 @@ void UPocketCapture::Initialize(UWorld* InWorld, int32 InRendererIndex)
 	CaptureComponent->bCaptureOnMovement = false;
 	CaptureComponent->bAlwaysPersistRenderingState = true;
 
-	//UE_LOG(LogPocketLevels, Log, TEXT("ThumbnailRenderer: Initialize:%s"), *GetName());
+	//UE_LOGF(LogPocketLevels, Log, "ThumbnailRenderer: Initialize:%ls", *GetName());
 }
 
 void UPocketCapture::Deinitialize()
 {
 	CaptureComponent->UnregisterComponent();
 
-	//UE_LOG(LogPocketLevels, Log, TEXT("ThumbnailRenderer: Deinitialize:%s"), *GetName());
+	//UE_LOGF(LogPocketLevels, Log, "ThumbnailRenderer: Deinitialize:%ls", *GetName());
 }
 
 void UPocketCapture::BeginDestroy()
@@ -78,7 +78,7 @@ void UPocketCapture::SetRenderTargetSize(int32 Width, int32 Height)
 		}
 	}
 
-	//UE_LOG(LogPocketLevels, Log, TEXT("ThumbnailRenderer: SetRenderTargetSize:%dx%d"), Width, Height);
+	//UE_LOGF(LogPocketLevels, Log, "ThumbnailRenderer: SetRenderTargetSize:%dx%d", Width, Height);
 }
 
 UTextureRenderTarget2D* UPocketCapture::GetOrCreateDiffuseRenderTarget()
@@ -168,7 +168,7 @@ bool UPocketCapture::CaptureScene(UTextureRenderTarget2D* InRenderTarget, const 
 {
 	if (InRenderTarget == nullptr)
 	{
-		//UE_LOG(LogPocketLevels, Error, TEXT(""));
+		//UE_LOGF(LogPocketLevels, Error, "");
 		return false;
 	}
 
@@ -264,12 +264,12 @@ bool UPocketCapture::CaptureScene(UTextureRenderTarget2D* InRenderTarget, const 
 		}
 		else
 		{
-			//UE_LOG(LogPocketLevels, Warning, TEXT("UPocketCapture: %s CaptureScene Failed: No Capture Actors"), *GetName());
+			//UE_LOGF(LogPocketLevels, Warning, "UPocketCapture: %ls CaptureScene Failed: No Capture Actors", *GetName());
 		}
 	}
 	else
 	{
-		//UE_LOG(LogPocketLevels, Warning, TEXT("UPocketCapture: %s CaptureScene Failed: No Capture Target"), *GetName());
+		//UE_LOGF(LogPocketLevels, Warning, "UPocketCapture: %ls CaptureScene Failed: No Capture Target", *GetName());
 	}
 
 	return false;

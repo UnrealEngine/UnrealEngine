@@ -82,7 +82,7 @@ FAutoConsoleCommandWithWorldAndArgs GObjListToCollectionCmd(
 
 	// Write the collection out
 	const FString CollectionFilePath = WriteCollectionFile(CollectionName, AssetPaths);
-	UE_LOG(LogLyra, Warning, TEXT("Wrote collection of loaded assets to %s"), *CollectionFilePath);
+	UE_LOGF(LogLyra, Warning, "Wrote collection of loaded assets to %ls", *CollectionFilePath);
 }));
 
 #endif
@@ -95,7 +95,7 @@ void AnalyzeObjectListForDifferences(TArrayView<UObject*> ObjectList, UClass* Co
 	check(CommonClass);
 	UObject* CommonClassCDO = CommonClass->GetDefaultObject();
 
-	UE_LOG(LogLyra, Log, TEXT("  Field\tDifferentToBase\tNumValues\tValues"));
+	UE_LOGF(LogLyra, Log, "  Field\tDifferentToBase\tNumValues\tValues");
 
 	for (TFieldIterator<FProperty> PropIt(CommonClass); PropIt; ++PropIt)
 	{
@@ -138,16 +138,16 @@ void AnalyzeObjectListForDifferences(TArrayView<UObject*> ObjectList, UClass* Co
 		{
 			const FString ValueList = FString::Join(ValuesObserved, TEXT(","));
 
-			UE_LOG(LogLyra, Log, TEXT("  %s::%s\t%s\t%d\t%s"),
+			UE_LOGF(LogLyra, Log, "  %ls::%ls\t%s\t%d\t%ls",
 				*CommonClass->GetName(),
 				*Prop->GetName(),
-				(ValuesObserved.Num() == 1) ? TEXT("FixedDifferent") : TEXT("Varies"),
+				(ValuesObserved.Num() == 1) ? "FixedDifferent" : "Varies",
 				ValuesObserved.Num(),
 				*ValueList);
 		}
 		else if (bLogAllMatchedDefault)
 		{
-			UE_LOG(LogLyra, Log, TEXT("  %s::%s\t%s"), *CommonClass->GetName(), *Prop->GetName(), TEXT("Default"));
+			UE_LOGF(LogLyra, Log, "  %ls::%ls\t%s", *CommonClass->GetName(), *Prop->GetName(), "Default");
 		}
 	}
 }

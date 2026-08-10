@@ -128,7 +128,7 @@ void ALyraGameState::SetRecorderPlayerState(APlayerState* NewPlayerState)
 	}
 	else
 	{
-		UE_LOG(LogLyra, Warning, TEXT("SetRecorderPlayerState was called on %s but should only be called once per game on the primary user"), *GetName());
+		UE_LOGF(LogLyra, Warning, "SetRecorderPlayerState was called on %ls but should only be called once per game on the primary user", *GetName());
 	}
 }
 

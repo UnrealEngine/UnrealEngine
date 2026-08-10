@@ -89,7 +89,7 @@ bool ULyraGameplayAbility_RangedWeapon::CanActivateAbility(const FGameplayAbilit
 	{
 		if (GetWeaponInstance() == nullptr)
 		{
-			UE_LOG(LogLyraAbilitySystem, Error, TEXT("Weapon ability %s cannot be activated because there is no associated ranged weapon (equipment instance=%s but needs to be derived from %s)"),
+			UE_LOGF(LogLyraAbilitySystem, Error, "Weapon ability %ls cannot be activated because there is no associated ranged weapon (equipment instance=%ls but needs to be derived from %ls)",
 				*GetPathName(),
 				*GetPathNameSafe(GetAssociatedEquipment()),
 				*ULyraRangedWeaponInstance::StaticClass()->GetName());
@@ -540,7 +540,7 @@ void ULyraGameplayAbility_RangedWeapon::OnTargetDataReadyCallback(const FGamepla
 		}
 		else
 		{
-			UE_LOG(LogLyraAbilitySystem, Warning, TEXT("Weapon ability %s failed to commit (bIsTargetDataValid=%d)"), *GetPathName(), bIsTargetDataValid ? 1 : 0);
+			UE_LOGF(LogLyraAbilitySystem, Warning, "Weapon ability %ls failed to commit (bIsTargetDataValid=%d)", *GetPathName(), bIsTargetDataValid ? 1 : 0);
 			K2_EndAbility();
 		}
 	}

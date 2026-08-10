@@ -63,7 +63,7 @@ void CheckChaosMeshCollision(FOutputDevice& Ar)
 				{
 					if (CheckMeshDataForProblem(TriMeshData->Particles(), TriMeshData->Elements()))
 					{
-						UE_LOG(LogConsoleResponse, Warning, TEXT("Mesh asset %s has one or more degenerate triangles in collision data"), *GetPathNameSafe(MeshAsset));
+						UE_LOGF(LogConsoleResponse, Warning, "Mesh asset %ls has one or more degenerate triangles in collision data", *GetPathNameSafe(MeshAsset));
 					}
 				}
 			}

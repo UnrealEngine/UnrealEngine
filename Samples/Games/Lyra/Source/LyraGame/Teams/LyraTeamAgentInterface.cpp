@@ -20,7 +20,7 @@ void ILyraTeamAgentInterface::ConditionalBroadcastTeamChanged(TScriptInterface<I
 		const int32 NewTeamIndex = GenericTeamIdToInteger(NewTeamID);
 
 		UObject* ThisObj = This.GetObject();
-		UE_LOG(LogLyraTeams, Verbose, TEXT("[%s] %s assigned team %d"), *GetClientServerContextString(ThisObj), *GetPathNameSafe(ThisObj), NewTeamIndex);
+		UE_LOGF(LogLyraTeams, Verbose, "[%ls] %ls assigned team %d", *GetClientServerContextString(ThisObj), *GetPathNameSafe(ThisObj), NewTeamIndex);
 
 		This.GetInterface()->GetTeamChangedDelegateChecked().Broadcast(ThisObj, OldTeamIndex, NewTeamIndex);
 	}

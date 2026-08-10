@@ -359,7 +359,7 @@ void ALyraPlayerController::ServerCheat_Implementation(const FString& Msg)
 #if USING_CHEAT_MANAGER
 	if (CheatManager)
 	{
-		UE_LOG(LogLyra, Warning, TEXT("ServerCheat: %s"), *Msg);
+		UE_LOGF(LogLyra, Warning, "ServerCheat: %ls", *Msg);
 		ClientMessage(ConsoleCommand(Msg));
 	}
 #endif // #if USING_CHEAT_MANAGER
@@ -375,7 +375,7 @@ void ALyraPlayerController::ServerCheatAll_Implementation(const FString& Msg)
 #if USING_CHEAT_MANAGER
 	if (CheatManager)
 	{
-		UE_LOG(LogLyra, Warning, TEXT("ServerCheatAll: %s"), *Msg);
+		UE_LOGF(LogLyra, Warning, "ServerCheatAll: %ls", *Msg);
 		for (TActorIterator<ALyraPlayerController> It(GetWorld()); It; ++It)
 		{
 			ALyraPlayerController* LyraPC = (*It);
@@ -556,7 +556,7 @@ void ALyraPlayerController::UpdateHiddenComponents(const FVector& ViewLocation, 
 
 void ALyraPlayerController::SetGenericTeamId(const FGenericTeamId& NewTeamID)
 {
-	UE_LOG(LogLyraTeams, Error, TEXT("You can't set the team ID on a player controller (%s); it's driven by the associated player state"), *GetPathNameSafe(this));
+	UE_LOGF(LogLyraTeams, Error, "You can't set the team ID on a player controller (%ls); it's driven by the associated player state", *GetPathNameSafe(this));
 }
 
 FGenericTeamId ALyraPlayerController::GetGenericTeamId() const

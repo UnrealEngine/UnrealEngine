@@ -63,17 +63,17 @@ namespace Lyra
 
 						if (!Cert->ExportCertificate(CertPath))
 						{
-							UE_LOG(LogTemp, Error, TEXT("GenerateDTLSCertificate: Failed to export certificate."));
+							UE_LOGF(LogTemp, Error, "GenerateDTLSCertificate: Failed to export certificate.");
 						}
 					}
 					else
 					{
-						UE_LOG(LogTemp, Error, TEXT("GenerateDTLSCertificate: Failed to generate certificate."));
+						UE_LOGF(LogTemp, Error, "GenerateDTLSCertificate: Failed to generate certificate.");
 					}
 				}
 				else
 				{
-					UE_LOG(LogTemp, Error, TEXT("GenerateDTLSCertificate: Invalid argument(s)."));
+					UE_LOGF(LogTemp, Error, "GenerateDTLSCertificate: Invalid argument(s).");
 				}
 			}));
 #endif // UE_BUILD_SHIPPING

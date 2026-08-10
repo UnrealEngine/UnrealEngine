@@ -110,7 +110,7 @@ void ULyraDamageExecution::Execute_Implementation(const FGameplayEffectCustomExe
 	}
 	else
 	{
-		UE_LOG(LogLyraAbilitySystem, Error, TEXT("Damage Calculation cannot deduce a source location for damage coming from %s; Falling back to WORLD_MAX dist!"), *GetPathNameSafe(Spec.Def));
+		UE_LOGF(LogLyraAbilitySystem, Error, "Damage Calculation cannot deduce a source location for damage coming from %ls; Falling back to WORLD_MAX dist!", *GetPathNameSafe(Spec.Def));
 	}
 
 	// Apply ability source modifiers

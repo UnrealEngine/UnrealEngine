@@ -129,7 +129,7 @@ void ULyraSimulatedInputWidget::InputKeyValue(const FVector& Value)
 	}
 	else
 	{
-		UE_LOG(LogLyra, Error, TEXT("'%s' is attempting to simulate input but has no player input!"), *GetNameSafe(this));
+		UE_LOGF(LogLyra, Error, "'%ls' is attempting to simulate input but has no player input!", *GetNameSafe(this));
 	}
 }
 

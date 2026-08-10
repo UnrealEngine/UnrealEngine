@@ -303,7 +303,7 @@ FBox2D FAimAssistOwnerViewData::ProjectShapeToScreen(const FCollisionShape& Shap
 		Box2D = ProjectCapsuleToScreen(Shape, ShapeOrigin, WorldTransform);
 		break;
 	default:
-		UE_LOG(LogAimAssist, Warning, TEXT("FAimAssistOwnerViewData::ProjectShapeToScreen() - Invalid shape type!"));
+		UE_LOGF(LogAimAssist, Warning, "FAimAssistOwnerViewData::ProjectShapeToScreen() - Invalid shape type!");
 		break;
 	}
 
@@ -532,7 +532,7 @@ void UAimAssistInputModifier::UpdateTargetData(float DeltaTime)
 {
 	if(!ensure(OwnerViewData.PlayerController))
 	{
-		UE_LOG(LogAimAssist, Error, TEXT("[UAimAssistInputModifier::UpdateTargetData] Invalid player controller in owner view data!"));
+		UE_LOGF(LogAimAssist, Error, "[UAimAssistInputModifier::UpdateTargetData] Invalid player controller in owner view data!");
 		return;
 	}
 	
@@ -599,7 +599,7 @@ const float UAimAssistInputModifier::GetSensitivtyScalar(const ULyraSettingsShar
 		return SensitivityLevelTable->SensitivtyEnumToFloat(Sens);
 	}
 	
-	UE_LOG(LogAimAssist, Warning, TEXT("SensitivityLevelTable is null, using default value!"));
+	UE_LOGF(LogAimAssist, Warning, "SensitivityLevelTable is null, using default value!");
 	return (TargetingType == ELyraTargetingType::Normal) ? 1.0f : 0.5f;	
 }
 

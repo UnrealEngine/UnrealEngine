@@ -47,12 +47,12 @@ UUserWidget& UGameSettingListView::OnGenerateEntryWidgetInternal(UObject* Item, 
 		}
 		else
 		{
-			//UE_LOG(LogGameSettings, Error, TEXT("UGameSettingListView: No Entry Class Found!"));
+			//UE_LOGF(LogGameSettings, Error, "UGameSettingListView: No Entry Class Found!");
 		}
 	}
 	else
 	{
-		//UE_LOG(LogGameSettings, Error, TEXT("UGameSettingListView: No VisualData Defined!"));
+		//UE_LOGF(LogGameSettings, Error, "UGameSettingListView: No VisualData Defined!");
 	}
 
 	UGameSettingListEntryBase& EntryWidget = GenerateTypedEntry<UGameSettingListEntryBase>(SettingEntryClass, OwnerTable);

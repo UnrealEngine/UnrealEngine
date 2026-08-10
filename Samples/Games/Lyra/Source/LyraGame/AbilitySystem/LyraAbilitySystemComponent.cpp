@@ -107,7 +107,7 @@ void ULyraAbilitySystemComponent::CancelAbilitiesByFunc(TShouldCancelAbilityFunc
 		ULyraGameplayAbility* LyraAbilityCDO = Cast<ULyraGameplayAbility>(AbilitySpec.Ability);
 		if (!LyraAbilityCDO)
 		{
-			UE_LOG(LogLyraAbilitySystem, Error, TEXT("CancelAbilitiesByFunc: Non-LyraGameplayAbility %s was Granted to ASC. Skipping."), *AbilitySpec.Ability.GetName());
+			UE_LOGF(LogLyraAbilitySystem, Error, "CancelAbilitiesByFunc: Non-LyraGameplayAbility %ls was Granted to ASC. Skipping.", *AbilitySpec.Ability.GetName());
 			continue;
 		}
 
@@ -129,7 +129,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				}
 				else
 				{
-					UE_LOG(LogLyraAbilitySystem, Error, TEXT("CancelAbilitiesByFunc: Can't cancel ability [%s] because CanBeCanceled is false."), *LyraAbilityInstance->GetName());
+					UE_LOGF(LogLyraAbilitySystem, Error, "CancelAbilitiesByFunc: Can't cancel ability [%ls] because CanBeCanceled is false.", *LyraAbilityInstance->GetName());
 				}
 			}
 		}
@@ -396,7 +396,7 @@ void ULyraAbilitySystemComponent::ClientNotifyAbilityFailed_Implementation(const
 
 void ULyraAbilitySystemComponent::HandleAbilityFailed(const UGameplayAbility* Ability, const FGameplayTagContainer& FailureReason)
 {
-	//UE_LOG(LogLyraAbilitySystem, Warning, TEXT("Ability %s failed to activate (tags: %s)"), *GetPathNameSafe(Ability), *FailureReason.ToString());
+	//UE_LOGF(LogLyraAbilitySystem, Warning, "Ability %ls failed to activate (tags: %ls)", *GetPathNameSafe(Ability), *FailureReason.ToString());
 
 	if (const ULyraGameplayAbility* LyraAbility = Cast<const ULyraGameplayAbility>(Ability))
 	{
@@ -457,7 +457,7 @@ void ULyraAbilitySystemComponent::AddAbilityToActivationGroup(ELyraAbilityActiva
 	const int32 ExclusiveCount = ActivationGroupCounts[(uint8)ELyraAbilityActivationGroup::Exclusive_Replaceable] + ActivationGroupCounts[(uint8)ELyraAbilityActivationGroup::Exclusive_Blocking];
 	if (!ensure(ExclusiveCount <= 1))
 	{
-		UE_LOG(LogLyraAbilitySystem, Error, TEXT("AddAbilityToActivationGroup: Multiple exclusive abilities are running."));
+		UE_LOGF(LogLyraAbilitySystem, Error, "AddAbilityToActivationGroup: Multiple exclusive abilities are running.");
 	}
 }
 
@@ -484,7 +484,7 @@ void ULyraAbilitySystemComponent::AddDynamicTagGameplayEffect(const FGameplayTag
 	const TSubclassOf<UGameplayEffect> DynamicTagGE = ULyraAssetManager::GetSubclass(ULyraGameData::Get().DynamicTagGameplayEffect);
 	if (!DynamicTagGE)
 	{
-		UE_LOG(LogLyraAbilitySystem, Warning, TEXT("AddDynamicTagGameplayEffect: Unable to find DynamicTagGameplayEffect [%s]."), *ULyraGameData::Get().DynamicTagGameplayEffect.GetAssetName());
+		UE_LOGF(LogLyraAbilitySystem, Warning, "AddDynamicTagGameplayEffect: Unable to find DynamicTagGameplayEffect [%ls].", *ULyraGameData::Get().DynamicTagGameplayEffect.GetAssetName());
 		return;
 	}
 
@@ -493,7 +493,7 @@ void ULyraAbilitySystemComponent::AddDynamicTagGameplayEffect(const FGameplayTag
 
 	if (!Spec)
 	{
-		UE_LOG(LogLyraAbilitySystem, Warning, TEXT("AddDynamicTagGameplayEffect: Unable to make outgoing spec for [%s]."), *GetNameSafe(DynamicTagGE));
+		UE_LOGF(LogLyraAbilitySystem, Warning, "AddDynamicTagGameplayEffect: Unable to make outgoing spec for [%ls].", *GetNameSafe(DynamicTagGE));
 		return;
 	}
 
@@ -507,7 +507,7 @@ void ULyraAbilitySystemComponent::RemoveDynamicTagGameplayEffect(const FGameplay
 	const TSubclassOf<UGameplayEffect> DynamicTagGE = ULyraAssetManager::GetSubclass(ULyraGameData::Get().DynamicTagGameplayEffect);
 	if (!DynamicTagGE)
 	{
-		UE_LOG(LogLyraAbilitySystem, Warning, TEXT("RemoveDynamicTagGameplayEffect: Unable to find gameplay effect [%s]."), *ULyraGameData::Get().DynamicTagGameplayEffect.GetAssetName());
+		UE_LOGF(LogLyraAbilitySystem, Warning, "RemoveDynamicTagGameplayEffect: Unable to find gameplay effect [%ls].", *ULyraGameData::Get().DynamicTagGameplayEffect.GetAssetName());
 		return;
 	}
 

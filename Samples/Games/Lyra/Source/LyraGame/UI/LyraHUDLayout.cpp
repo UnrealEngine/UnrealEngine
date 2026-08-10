@@ -174,7 +174,7 @@ void ULyraHUDLayout::ProcessControllerDevicesHavingChangedForDisconnectScreen()
 
 void ULyraHUDLayout::DisplayControllerDisconnectedMenu_Implementation()
 {
-	UE_LOG(LogLyra, Log, TEXT("[%hs] Display controller disconnected menu!"), __func__);
+	UE_LOGF(LogLyra, Log, "[%s] Display controller disconnected menu!", __func__);
 
 	if (ControllerDisconnectedScreen)
 	{
@@ -185,7 +185,7 @@ void ULyraHUDLayout::DisplayControllerDisconnectedMenu_Implementation()
 
 void ULyraHUDLayout::HideControllerDisconnectedMenu_Implementation()
 {
-	UE_LOG(LogLyra, Log, TEXT("[%hs] Hide controller disconnected menu!"), __func__);
+	UE_LOGF(LogLyra, Log, "[%s] Hide controller disconnected menu!", __func__);
 	
 	UCommonUIExtensions::PopContentFromLayer(SpawnedControllerDisconnectScreen);
 	SpawnedControllerDisconnectScreen = nullptr;

@@ -60,10 +60,10 @@ void UPrimaryGameLayout::SetIsDormant(bool InDormant)
 	{
 		const ULocalPlayer* LP = GetOwningLocalPlayer();
 		const int32 PlayerId = LP ? LP->GetControllerId() : -1;
-		const TCHAR* OldDormancyStr = bIsDormant ? TEXT("Dormant") : TEXT("Not-Dormant");
-		const TCHAR* NewDormancyStr = InDormant ? TEXT("Dormant") : TEXT("Not-Dormant");
-		const TCHAR* PrimaryPlayerStr = LP && LP->IsPrimaryPlayer() ? TEXT("[Primary]") : TEXT("[Non-Primary]");
-		UE_LOG(LogCommonGame, Display, TEXT("%s PrimaryGameLayout Dormancy changed for [%d] from [%s] to [%s]"), PrimaryPlayerStr, PlayerId, OldDormancyStr, NewDormancyStr);
+		const ANSICHAR* OldDormancyStr = bIsDormant ? "Dormant" : "Not-Dormant";
+		const ANSICHAR* NewDormancyStr = InDormant ? "Dormant" : "Not-Dormant";
+		const ANSICHAR* PrimaryPlayerStr = LP && LP->IsPrimaryPlayer() ? "[Primary]" : "[Non-Primary]";
+		UE_LOGF(LogCommonGame, Display, "%s PrimaryGameLayout Dormancy changed for [%d] from [%s] to [%s]", PrimaryPlayerStr, PlayerId, OldDormancyStr, NewDormancyStr);
 
 		bIsDormant = InDormant;
 		OnIsDormantChanged();

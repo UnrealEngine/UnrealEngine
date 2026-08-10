@@ -78,7 +78,7 @@ EDataValidationResult UEditorValidator_MaterialFunctions::ValidateLoadedAsset_Im
 				{
 					if (ReferencerAssetData.AssetClassPath == UMaterial::StaticClass()->GetClassPathName())
 					{
-						UE_LOG(LogLyraEditor, Display, TEXT("    Loading referencing material %s"), *HardReferencerStr);
+						UE_LOGF(LogLyraEditor, Display, "    Loading referencing material %ls", *HardReferencerStr);
 
 						TArray<FString> WarningsAndErrors;
 						if (UEditorValidator_Load::GetLoadWarningsAndErrorsForPackage(HardReferencerStr, WarningsAndErrors))

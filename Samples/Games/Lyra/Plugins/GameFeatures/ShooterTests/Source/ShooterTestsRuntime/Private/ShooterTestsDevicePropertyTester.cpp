@@ -42,7 +42,7 @@ void AShooterTestsDevicePropertyTester::ApplyDeviceProperties(const FPlatformUse
 {
 	if (!UserId.IsValid())
 	{
-		UE_LOG(LogShooterTestDeviceProperty, Error, TEXT("Cannot apply device properties to an invalid Platform User!"));
+		UE_LOGF(LogShooterTestDeviceProperty, Error, "Cannot apply device properties to an invalid Platform User!");
 		return;
 	}
 

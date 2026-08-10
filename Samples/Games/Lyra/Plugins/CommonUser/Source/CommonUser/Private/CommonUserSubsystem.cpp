@@ -484,7 +484,7 @@ bool UCommonUserSubsystem::TransferPlatformAuth(FOnlineContextCache* System, TSh
 
 bool UCommonUserSubsystem::AutoLogin(FOnlineContextCache* System, TSharedRef<FUserLoginRequest> Request, FPlatformUserId PlatformUser)
 {
-	UE_LOG(LogCommonUser, Log, TEXT("Player AutoLogin requested - UserIdx:%d, Privilege:%d, Context:%d"),
+	UE_LOGF(LogCommonUser, Log, "Player AutoLogin requested - UserIdx:%d, Privilege:%d, Context:%d",
 		PlatformUser.GetInternalId(),
 		(int32)Request->DesiredPrivilege,
 		(int32)Request->DesiredContext);
@@ -498,7 +498,7 @@ bool UCommonUserSubsystem::AutoLogin(FOnlineContextCache* System, TSharedRef<FUs
 
 bool UCommonUserSubsystem::ShowLoginUI(FOnlineContextCache* System, TSharedRef<FUserLoginRequest> Request, FPlatformUserId PlatformUser)
 {
-	UE_LOG(LogCommonUser, Log, TEXT("Player LoginUI requested - UserIdx:%d, Privilege:%d, Context:%d"),
+	UE_LOGF(LogCommonUser, Log, "Player LoginUI requested - UserIdx:%d, Privilege:%d, Context:%d",
 		PlatformUser.GetInternalId(),
 		(int32)Request->DesiredPrivilege,
 		(int32)Request->DesiredContext);
@@ -1012,7 +1012,7 @@ bool UCommonUserSubsystem::TryToInitializeUser(FCommonUserInitializeParams Param
 	{
 		if (!bIsDedicatedServer)
 		{
-			UE_LOG(LogCommonUser, Error, TEXT("TryToInitializeUser %d failed with current %d and max %d, invalid index"), 
+			UE_LOGF(LogCommonUser, Error, "TryToInitializeUser %d failed with current %d and max %d, invalid index", 
 				Params.LocalPlayerIndex, GetNumLocalPlayers(), GetMaxLocalPlayers());
 			return false;
 		}
@@ -1020,7 +1020,7 @@ bool UCommonUserSubsystem::TryToInitializeUser(FCommonUserInitializeParams Param
 
 	if (Params.LocalPlayerIndex > GetNumLocalPlayers() || Params.LocalPlayerIndex >= GetMaxLocalPlayers())
 	{
-		UE_LOG(LogCommonUser, Error, TEXT("TryToInitializeUser %d failed with current %d and max %d, can only create in order up to max players"), 
+		UE_LOGF(LogCommonUser, Error, "TryToInitializeUser %d failed with current %d and max %d, can only create in order up to max players", 
 			Params.LocalPlayerIndex, GetNumLocalPlayers(), GetMaxLocalPlayers());
 		return false;
 	}
@@ -1045,14 +1045,14 @@ bool UCommonUserSubsystem::TryToInitializeUser(FCommonUserInitializeParams Param
 
 	if (LocalUserInfoForController && LocalUserInfo && LocalUserInfoForController != LocalUserInfo)
 	{
-		UE_LOG(LogCommonUser, Error, TEXT("TryToInitializeUser %d failed because controller %d is already assigned to player %d"),
+		UE_LOGF(LogCommonUser, Error, "TryToInitializeUser %d failed because controller %d is already assigned to player %d",
 			Params.LocalPlayerIndex, Params.PrimaryInputDevice.GetId(), LocalUserInfoForController->LocalPlayerIndex);
 		return false;
 	}
 
 	if (Params.LocalPlayerIndex == 0 && Params.bCanUseGuestLogin)
 	{
-		UE_LOG(LogCommonUser, Error, TEXT("TryToInitializeUser failed because player 0 cannot be a guest"));
+		UE_LOGF(LogCommonUser, Error, "TryToInitializeUser failed because player 0 cannot be a guest");
 		return false;
 	}
 
@@ -1079,7 +1079,7 @@ bool UCommonUserSubsystem::TryToInitializeUser(FCommonUserInitializeParams Param
 		// Not allowed to change parameters during login
 		if (LocalUserInfo->PrimaryInputDevice != Params.PrimaryInputDevice || LocalUserInfo->PlatformUser != Params.PlatformUser || LocalUserInfo->bCanBeGuest != Params.bCanUseGuestLogin)
 		{
-			UE_LOG(LogCommonUser, Error, TEXT("TryToInitializeUser failed because player %d has already started the login process with diffrent settings!"), Params.LocalPlayerIndex);
+			UE_LOGF(LogCommonUser, Error, "TryToInitializeUser failed because player %d has already started the login process with diffrent settings!", Params.LocalPlayerIndex);
 			return false;
 		}
 	}
@@ -1187,7 +1187,7 @@ bool UCommonUserSubsystem::TryToLogOutUser(int32 LocalPlayerIndex, bool bDestroy
 
 	if (LocalPlayerIndex == 0 && bDestroyPlayer)
 	{
-		UE_LOG(LogCommonUser, Error, TEXT("TryToLogOutUser cannot destroy player 0"));
+		UE_LOGF(LogCommonUser, Error, "TryToLogOutUser cannot destroy player 0");
 		return false;
 	}
 
@@ -1196,7 +1196,7 @@ bool UCommonUserSubsystem::TryToLogOutUser(int32 LocalPlayerIndex, bool bDestroy
 	UCommonUserInfo* LocalUserInfo = ModifyInfo(GetUserInfoForLocalPlayerIndex(LocalPlayerIndex));
 	if (!LocalUserInfo)
 	{
-		UE_LOG(LogCommonUser, Warning, TEXT("TryToLogOutUser failed to log out user %i because they are not logged in"), LocalPlayerIndex);
+		UE_LOGF(LogCommonUser, Warning, "TryToLogOutUser failed to log out user %i because they are not logged in", LocalPlayerIndex);
 		return false;
 	}
 
@@ -1204,14 +1204,14 @@ bool UCommonUserSubsystem::TryToLogOutUser(int32 LocalPlayerIndex, bool bDestroy
 	if (IsRealPlatformUser(UserId))
 	{
 		// Currently this does not do platform logout in case they want to log back in immediately after
-		UE_LOG(LogCommonUser, Log, TEXT("TryToLogOutUser succeeded for real platform user %d"), UserId.GetInternalId());
+		UE_LOGF(LogCommonUser, Log, "TryToLogOutUser succeeded for real platform user %d", UserId.GetInternalId());
 
 		LogOutLocalUser(UserId);
 	}
 	else if (ensure(LocalUserInfo->bIsGuest))
 	{
 		// For guest users just delete it
-		UE_LOG(LogCommonUser, Log, TEXT("TryToLogOutUser succeeded for guest player index %d"), LocalPlayerIndex);
+		UE_LOGF(LogCommonUser, Log, "TryToLogOutUser succeeded for guest player index %d", LocalPlayerIndex);
 
 		LocalUserInfos.Remove(LocalPlayerIndex);
 	}
@@ -1373,7 +1373,7 @@ void UCommonUserSubsystem::HandleLoginForUserInitialize(const UCommonUserInfo* U
 		LocalUserInfo->bIsGuest = true;
 		NewStatus = ELoginStatusType::UsingLocalProfile;
 		Error.Reset();
-		UE_LOG(LogCommonUser, Log, TEXT("HandleLoginForUserInitialize created guest id %s for local player %d"), *NetId.ToString(), LocalUserInfo->LocalPlayerIndex);
+		UE_LOGF(LogCommonUser, Log, "HandleLoginForUserInitialize created guest id %ls for local player %d", *NetId.ToString(), LocalUserInfo->LocalPlayerIndex);
 	}
 	else
 	{
@@ -1425,7 +1425,7 @@ void UCommonUserSubsystem::HandleUserInitializeFailed(FCommonUserInitializeParam
 		return;
 	}
 
-	UE_LOG(LogCommonUser, Warning, TEXT("TryToInitializeUser %d failed with error %s"), LocalUserInfo->LocalPlayerIndex, *Error.ToString());
+	UE_LOGF(LogCommonUser, Warning, "TryToInitializeUser %d failed with error %ls", LocalUserInfo->LocalPlayerIndex, *Error.ToString());
 
 	// If state is wrong, abort as we might have gotten canceled
 	if (!ensure(LocalUserInfo->IsDoingLogin()))
@@ -1744,7 +1744,7 @@ void UCommonUserSubsystem::HandleUserLoginCompleted(int32 PlatformUserIndex, boo
 	FPlatformUserId PlatformUser = GetPlatformUserIdForIndex(PlatformUserIndex);
 	ELoginStatusType NewStatus = GetLocalUserLoginStatus(PlatformUser, Context);
 	FUniqueNetIdRepl NewId = FUniqueNetIdRepl(NetId);
-	UE_LOG(LogCommonUser, Log, TEXT("Player login Completed - System:%s, UserIdx:%d, Successful:%d, NewStatus:%s, NewId:%s, ErrorIfAny:%s"),
+	UE_LOGF(LogCommonUser, Log, "Player login Completed - System:%ls, UserIdx:%d, Successful:%d, NewStatus:%ls, NewId:%ls, ErrorIfAny:%ls",
 		*GetOnlineSubsystemName(Context).ToString(),
 		PlatformUserIndex,
 		(int32)bWasSuccessful,
@@ -1893,7 +1893,7 @@ void UCommonUserSubsystem::HandleUserLoginCompletedV2(const UE::Online::TOnlineR
 	}
 	
 	ELoginStatusType NewStatus = GetLocalUserLoginStatus(PlatformUser, Context);
-	UE_LOG(LogCommonUser, Log, TEXT("Player login Completed - System:%d, UserIdx:%d, Successful:%d, NewId:%s, ErrorIfAny:%s"),
+	UE_LOGF(LogCommonUser, Log, "Player login Completed - System:%d, UserIdx:%d, Successful:%d, NewId:%ls, ErrorIfAny:%ls",
 		(int32)Context,
 		PlatformUser.GetInternalId(),
 		(int32)Result.IsOk(),
@@ -1995,7 +1995,7 @@ void UCommonUserSubsystem::HandleCheckPrivilegesComplete(const UE::Online::TOnli
 	}
 	else
 	{
-		UE_LOG(LogCommonUser, Warning, TEXT("QueryUserPrivilege failed: %s"), *Result.GetErrorValue().GetLogString());
+		UE_LOGF(LogCommonUser, Warning, "QueryUserPrivilege failed: %ls", *Result.GetErrorValue().GetLogString());
 	}
 
 	// Update the user cached value
@@ -2561,7 +2561,7 @@ bool UCommonUserSubsystem::ShouldWaitForStartInput() const
 #if COMMONUSER_OSSV1
 void UCommonUserSubsystem::HandleIdentityLoginStatusChanged(int32 PlatformUserIndex, ELoginStatus::Type OldStatus, ELoginStatus::Type NewStatus, const FUniqueNetId& NewId, ECommonUserOnlineContext Context)
 {
-	UE_LOG(LogCommonUser, Log, TEXT("Player login status changed - System:%s, UserIdx:%d, OldStatus:%s, NewStatus:%s, NewId:%s"),
+	UE_LOGF(LogCommonUser, Log, "Player login status changed - System:%ls, UserIdx:%d, OldStatus:%ls, NewStatus:%ls, NewId:%ls",
 		*GetOnlineSubsystemName(Context).ToString(),
 		PlatformUserIndex,
 		ELoginStatus::ToString(OldStatus),
@@ -2577,7 +2577,7 @@ void UCommonUserSubsystem::HandleIdentityLoginStatusChanged(int32 PlatformUserIn
 
 void UCommonUserSubsystem::HandleControllerPairingChanged(int32 PlatformUserIndex, FControllerPairingChangedUserInfo PreviousUser, FControllerPairingChangedUserInfo NewUser)
 {
-	UE_LOG(LogCommonUser, Log, TEXT("Player controller pairing changed - UserIdx:%d, PreviousUser:%s, NewUser:%s"),
+	UE_LOGF(LogCommonUser, Log, "Player controller pairing changed - UserIdx:%d, PreviousUser:%ls, NewUser:%ls",
 		PlatformUserIndex,
 		*ToDebugString(PreviousUser),
 		*ToDebugString(NewUser));
@@ -2608,7 +2608,7 @@ void UCommonUserSubsystem::HandleControllerPairingChanged(int32 PlatformUserInde
 
 void UCommonUserSubsystem::HandleNetworkConnectionStatusChanged(const FString& ServiceName, EOnlineServerConnectionStatus::Type LastConnectionStatus, EOnlineServerConnectionStatus::Type ConnectionStatus, ECommonUserOnlineContext Context)
 {
-	UE_LOG(LogCommonUser, Log, TEXT("HandleNetworkConnectionStatusChanged(ServiceName: %s, LastStatus: %s, ConnectionStatus: %s)"),
+	UE_LOGF(LogCommonUser, Log, "HandleNetworkConnectionStatusChanged(ServiceName: %ls, LastStatus: %ls, ConnectionStatus: %ls)",
 		*ServiceName,
 		EOnlineServerConnectionStatus::ToString(LastConnectionStatus),
 		EOnlineServerConnectionStatus::ToString(ConnectionStatus));
@@ -2638,7 +2638,7 @@ void UCommonUserSubsystem::HandleNetworkConnectionStatusChanged(const FString& S
 #else
 void UCommonUserSubsystem::HandleAuthLoginStatusChanged(const UE::Online::FAuthLoginStatusChanged& EventParameters, ECommonUserOnlineContext Context)
 {
-	UE_LOG(LogCommonUser, Log, TEXT("Player login status changed - System:%d, UserId:%s, NewStatus:%s"),
+	UE_LOGF(LogCommonUser, Log, "Player login status changed - System:%d, UserId:%ls, NewStatus:%ls",
 		(int)Context,
 		*ToLogString(EventParameters.AccountInfo->AccountId),
 		LexToString(EventParameters.LoginStatus));
@@ -2648,34 +2648,34 @@ void UCommonUserSubsystem::HandleAuthLoginStatusChanged(const UE::Online::FAuthL
 void UCommonUserSubsystem::HandleAuthPendingAuthExpiration(const UE::Online::FAuthPendingAuthExpiration& EventParameters, ECommonUserOnlineContext Context)
 {
 	const FPlatformUserId PlatformUserId = EventParameters.AccountInfo->PlatformUserId;
-	UE_LOG(LogCommonUser, Log, TEXT("Pending auth expiration - System:%d, UserId:%s. Refreshing via QueryExternalAuthToken + Login."),
+	UE_LOGF(LogCommonUser, Log, "Pending auth expiration - System:%d, UserId:%ls. Refreshing via QueryExternalAuthToken + Login.",
 		(int)Context,
 		*ToLogString(EventParameters.AccountInfo->AccountId));
 
 	if (!HasSeparatePlatformContext())
 	{
-		UE_LOG(LogCommonUser, Warning, TEXT("HandleAuthPendingAuthExpiration: Service and Platform contexts are the same; no separate platform to source a refresh token from. Skipping."));
+		UE_LOGF(LogCommonUser, Warning, "HandleAuthPendingAuthExpiration: Service and Platform contexts are the same; no separate platform to source a refresh token from. Skipping.");
 		return;
 	}
 
 	FOnlineContextCache* ServiceContextCache = GetContextCache(Context);
 	if (ServiceContextCache && ServiceContextCache->bRefreshInFlight)
 	{
-		UE_LOG(LogCommonUser, Verbose, TEXT("HandleAuthPendingAuthExpiration: refresh already in flight for context %d, ignoring duplicate."), (int)Context);
+		UE_LOGF(LogCommonUser, Verbose, "HandleAuthPendingAuthExpiration: refresh already in flight for context %d, ignoring duplicate.", (int)Context);
 		return;
 	}
 
 	IAuthPtr PlatformAuth = GetOnlineAuth(ECommonUserOnlineContext::Platform);
 	if (!PlatformAuth)
 	{
-		UE_LOG(LogCommonUser, Warning, TEXT("HandleAuthPendingAuthExpiration: platform auth interface unavailable, cannot refresh."));
+		UE_LOGF(LogCommonUser, Warning, "HandleAuthPendingAuthExpiration: platform auth interface unavailable, cannot refresh.");
 		return;
 	}
 
 	TSharedPtr<FAccountInfo> PlatformAccountInfo = GetOnlineServiceAccountInfo(PlatformAuth, PlatformUserId);
 	if (!PlatformAccountInfo)
 	{
-		UE_LOG(LogCommonUser, Warning, TEXT("HandleAuthPendingAuthExpiration: no platform account info for user %d."), PlatformUserId.GetInternalId());
+		UE_LOGF(LogCommonUser, Warning, "HandleAuthPendingAuthExpiration: no platform account info for user %d.", PlatformUserId.GetInternalId());
 		return;
 	}
 
@@ -2692,17 +2692,17 @@ void UCommonUserSubsystem::HandleAuthPendingAuthExpiration(const UE::Online::FAu
 	{
 		if (Result.IsError())
 		{
-			UE_LOG(LogCommonUser, Warning, TEXT("HandleAuthPendingAuthExpiration: QueryExternalAuthToken failed: %s"), *Result.GetErrorValue().GetLogString());
+			UE_LOGF(LogCommonUser, Warning, "HandleAuthPendingAuthExpiration: QueryExternalAuthToken failed: %ls", *Result.GetErrorValue().GetLogString());
 			if (FOnlineContextCache* Cache = GetContextCache(Context)) { Cache->bRefreshInFlight = false; }
 			return;
 		}
 
-		UE_LOG(LogCommonUser, Log, TEXT("HandleAuthPendingAuthExpiration: QueryExternalAuthToken succeeded; refreshing Login on context %d."), (int)Context);
+		UE_LOGF(LogCommonUser, Log, "HandleAuthPendingAuthExpiration: QueryExternalAuthToken succeeded; refreshing Login on context %d.", (int)Context);
 
 		IAuthPtr ServiceAuth = GetOnlineAuth(Context);
 		if (!ServiceAuth)
 		{
-			UE_LOG(LogCommonUser, Warning, TEXT("HandleAuthPendingAuthExpiration: service auth interface unavailable on context %d, cannot complete refresh."), (int)Context);
+			UE_LOGF(LogCommonUser, Warning, "HandleAuthPendingAuthExpiration: service auth interface unavailable on context %d, cannot complete refresh.", (int)Context);
 			if (FOnlineContextCache* Cache = GetContextCache(Context)) { Cache->bRefreshInFlight = false; }
 			return;
 		}
@@ -2716,11 +2716,11 @@ void UCommonUserSubsystem::HandleAuthPendingAuthExpiration(const UE::Online::FAu
 		{
 			if (LoginResult.IsError())
 			{
-				UE_LOG(LogCommonUser, Warning, TEXT("HandleAuthPendingAuthExpiration: refresh Login failed: %s"), *LoginResult.GetErrorValue().GetLogString());
+				UE_LOGF(LogCommonUser, Warning, "HandleAuthPendingAuthExpiration: refresh Login failed: %ls", *LoginResult.GetErrorValue().GetLogString());
 			}
 			else
 			{
-				UE_LOG(LogCommonUser, Log, TEXT("HandleAuthPendingAuthExpiration: refresh Login succeeded on context %d."), (int)Context);
+				UE_LOGF(LogCommonUser, Log, "HandleAuthPendingAuthExpiration: refresh Login succeeded on context %d.", (int)Context);
 			}
 			if (FOnlineContextCache* Cache = GetContextCache(Context)) { Cache->bRefreshInFlight = false; }
 		});
@@ -2729,7 +2729,7 @@ void UCommonUserSubsystem::HandleAuthPendingAuthExpiration(const UE::Online::FAu
 
 void UCommonUserSubsystem::HandleNetworkConnectionStatusChanged(const UE::Online::FConnectionStatusChanged& EventParameters, ECommonUserOnlineContext Context)
 {
-	UE_LOG(LogCommonUser, Log, TEXT("HandleNetworkConnectionStatusChanged(Context:%d, ServiceName:%s, OldStatus:%s, NewStatus:%s)"),
+	UE_LOGF(LogCommonUser, Log, "HandleNetworkConnectionStatusChanged(Context:%d, ServiceName:%ls, OldStatus:%ls, NewStatus:%ls)",
 		(int)Context,
 		*EventParameters.ServiceName,
 		LexToString(EventParameters.PreviousStatus),
@@ -2762,7 +2762,7 @@ void UCommonUserSubsystem::HandleInputDeviceConnectionChanged(EInputDeviceConnec
 {
 	FString InputDeviceIDString = FString::Printf(TEXT("%d"), InputDeviceId.GetId());
 	const bool bIsConnected = NewConnectionState == EInputDeviceConnectionState::Connected;
-	UE_LOG(LogCommonUser, Log, TEXT("Controller connection changed - UserIdx:%s, UserID:%s, Connected:%d"), *InputDeviceIDString, *PlatformUserIdToString(PlatformUserId), bIsConnected ? 1 : 0);
+	UE_LOGF(LogCommonUser, Log, "Controller connection changed - UserIdx:%ls, UserID:%ls, Connected:%d", *InputDeviceIDString, *PlatformUserIdToString(PlatformUserId), bIsConnected ? 1 : 0);
 
 	// TODO Implement for platforms that support this
 }

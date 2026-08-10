@@ -23,7 +23,7 @@ const UInputAction* ULyraInputConfig::FindNativeInputActionForTag(const FGamepla
 
 	if (bLogNotFound)
 	{
-		UE_LOG(LogLyra, Error, TEXT("Can't find NativeInputAction for InputTag [%s] on InputConfig [%s]."), *InputTag.ToString(), *GetNameSafe(this));
+		UE_LOGF(LogLyra, Error, "Can't find NativeInputAction for InputTag [%ls] on InputConfig [%ls].", *InputTag.ToString(), *GetNameSafe(this));
 	}
 
 	return nullptr;
@@ -41,7 +41,7 @@ const UInputAction* ULyraInputConfig::FindAbilityInputActionForTag(const FGamepl
 
 	if (bLogNotFound)
 	{
-		UE_LOG(LogLyra, Error, TEXT("Can't find AbilityInputAction for InputTag [%s] on InputConfig [%s]."), *InputTag.ToString(), *GetNameSafe(this));
+		UE_LOGF(LogLyra, Error, "Can't find AbilityInputAction for InputTag [%ls] on InputConfig [%ls].", *InputTag.ToString(), *GetNameSafe(this));
 	}
 
 	return nullptr;

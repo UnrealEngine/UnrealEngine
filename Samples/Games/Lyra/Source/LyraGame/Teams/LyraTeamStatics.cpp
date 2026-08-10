@@ -33,13 +33,13 @@ void ULyraTeamStatics::FindTeamFromObject(const UObject* Agent, bool& bIsPartOfT
 
 				if ((DisplayAsset == nullptr) && bLogIfNotSet)
 				{
-					UE_LOG(LogLyraTeams, Log, TEXT("FindTeamFromObject(%s) called too early (found team %d but no display asset set yet"), *GetPathNameSafe(Agent), TeamId);
+					UE_LOGF(LogLyraTeams, Log, "FindTeamFromObject(%ls) called too early (found team %d but no display asset set yet", *GetPathNameSafe(Agent), TeamId);
 				}
 			}
 		}
 		else
 		{
-			UE_LOG(LogLyraTeams, Error, TEXT("FindTeamFromObject(%s) failed: Team subsystem does not exist yet"), *GetPathNameSafe(Agent));
+			UE_LOGF(LogLyraTeams, Error, "FindTeamFromObject(%ls) failed: Team subsystem does not exist yet", *GetPathNameSafe(Agent));
 		}
 	}
 }

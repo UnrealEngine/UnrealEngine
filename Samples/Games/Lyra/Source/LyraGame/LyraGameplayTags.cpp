@@ -86,7 +86,7 @@ namespace LyraGameplayTags
 			{
 				if (TestTag.ToString().Contains(TagString))
 				{
-					UE_LOG(LogLyra, Display, TEXT("Could not find exact match for tag [%s] but found partial match on tag [%s]."), *TagString, *TestTag.ToString());
+					UE_LOGF(LogLyra, Display, "Could not find exact match for tag [%ls] but found partial match on tag [%ls].", *TagString, *TestTag.ToString());
 					Tag = TestTag;
 					break;
 				}

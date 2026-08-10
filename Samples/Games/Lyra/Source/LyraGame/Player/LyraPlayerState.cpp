@@ -116,7 +116,7 @@ void ALyraPlayerState::OnExperienceLoaded(const ULyraExperienceDefinition* /*Cur
 		}
 		else
 		{
-			UE_LOG(LogLyra, Error, TEXT("ALyraPlayerState::OnExperienceLoaded(): Unable to find PawnData to initialize player state [%s]!"), *GetNameSafe(this));
+			UE_LOGF(LogLyra, Error, "ALyraPlayerState::OnExperienceLoaded(): Unable to find PawnData to initialize player state [%ls]!", *GetNameSafe(this));
 		}
 	}
 }
@@ -193,7 +193,7 @@ void ALyraPlayerState::SetPawnData(const ULyraPawnData* InPawnData)
 
 	if (PawnData)
 	{
-		UE_LOG(LogLyra, Error, TEXT("Trying to set PawnData [%s] on player state [%s] that already has valid PawnData [%s]."), *GetNameSafe(InPawnData), *GetNameSafe(this), *GetNameSafe(PawnData));
+		UE_LOGF(LogLyra, Error, "Trying to set PawnData [%ls] on player state [%ls] that already has valid PawnData [%ls].", *GetNameSafe(InPawnData), *GetNameSafe(this), *GetNameSafe(PawnData));
 		return;
 	}
 
@@ -245,7 +245,7 @@ void ALyraPlayerState::SetGenericTeamId(const FGenericTeamId& NewTeamID)
 	}
 	else
 	{
-		UE_LOG(LogLyraTeams, Error, TEXT("Cannot set team for %s on non-authority"), *GetPathName(this));
+		UE_LOGF(LogLyraTeams, Error, "Cannot set team for %ls on non-authority", *GetPathName(this));
 	}
 }
 

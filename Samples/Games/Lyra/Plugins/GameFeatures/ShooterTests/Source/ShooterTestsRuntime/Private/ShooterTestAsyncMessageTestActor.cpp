@@ -202,7 +202,7 @@ void AColorChangingTestListener::SetupNamedThreadListener()
 			const uint32 CurrentThread = FPlatformTLS::GetCurrentThreadId();
 			ensure(CurrentThread == Message.GetThreadQueuedFromThreadId());
 			
-			UE_LOG(LogAsyncMessageSystem, Verbose, TEXT("Successfully received message on RHI thread"));
+			UE_LOGF(LogAsyncMessageSystem, Verbose, "Successfully received message on RHI thread");
 		}, Opts);
 	}
 

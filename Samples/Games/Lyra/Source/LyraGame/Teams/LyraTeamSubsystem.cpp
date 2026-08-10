@@ -251,7 +251,7 @@ void ULyraTeamSubsystem::AddTeamTagStack(int32 TeamId, FGameplayTag Tag, int32 S
 {
 	auto FailureHandler = [&](const FString& ErrorMessage)
 	{
-		UE_LOG(LogLyraTeams, Error, TEXT("AddTeamTagStack(TeamId: %d, Tag: %s, StackCount: %d) %s"), TeamId, *Tag.ToString(), StackCount, *ErrorMessage);
+		UE_LOGF(LogLyraTeams, Error, "AddTeamTagStack(TeamId: %d, Tag: %ls, StackCount: %d) %ls", TeamId, *Tag.ToString(), StackCount, *ErrorMessage);
 	};
 
 	if (FLyraTeamTrackingInfo* Entry = TeamMap.Find(TeamId))
@@ -282,7 +282,7 @@ void ULyraTeamSubsystem::RemoveTeamTagStack(int32 TeamId, FGameplayTag Tag, int3
 {
 	auto FailureHandler = [&](const FString& ErrorMessage)
 	{
-		UE_LOG(LogLyraTeams, Error, TEXT("RemoveTeamTagStack(TeamId: %d, Tag: %s, StackCount: %d) %s"), TeamId, *Tag.ToString(), StackCount, *ErrorMessage);
+		UE_LOGF(LogLyraTeams, Error, "RemoveTeamTagStack(TeamId: %d, Tag: %ls, StackCount: %d) %ls", TeamId, *Tag.ToString(), StackCount, *ErrorMessage);
 	};
 
 	if (FLyraTeamTrackingInfo* Entry = TeamMap.Find(TeamId))
@@ -319,7 +319,7 @@ int32 ULyraTeamSubsystem::GetTeamTagStackCount(int32 TeamId, FGameplayTag Tag) c
 	}
 	else
 	{
-		UE_LOG(LogLyraTeams, Verbose, TEXT("GetTeamTagStackCount(TeamId: %d, Tag: %s) failed because it was passed an unknown team id"), TeamId, *Tag.ToString());
+		UE_LOGF(LogLyraTeams, Verbose, "GetTeamTagStackCount(TeamId: %d, Tag: %ls) failed because it was passed an unknown team id", TeamId, *Tag.ToString());
 		return 0;
 	}
 }

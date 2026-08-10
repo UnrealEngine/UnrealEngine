@@ -224,7 +224,7 @@ private:
 				else
 				{
 				
-					UE_LOG(LogConsoleResponse, Error, TEXT("Malformed value for '%s'='%s', expecting a ':'"),
+					UE_LOGF(LogConsoleResponse, Error, "Malformed value for '%ls'='%ls', expecting a ':'",
 						*IConsoleManager::Get().FindConsoleObjectName(WatchedVar.AsVariable()),
 						*LastSeenCVarString);
 					Thresholds.Reset();
@@ -643,11 +643,11 @@ void ULyraSettingsLocal::ApplyLatencyTrackingStatSetting()
 		LatencyMarkerModule->SetEnabled(bEnableLatencyTrackingStats);
 	}
 
-	UE_CLOG(!LatencyMarkerModules.IsEmpty(),
+	UE_CLOGF(!LatencyMarkerModules.IsEmpty(),
 		LogConsoleResponse,
 		Log,
-		TEXT("%s %d Latency Marker Module(s)"),
-		bEnableLatencyTrackingStats ? TEXT("Enabled") : TEXT("Disabled"), LatencyMarkerModules.Num());
+		"%s %d Latency Marker Module(s)",
+		bEnableLatencyTrackingStats ? "Enabled" : "Disabled", LatencyMarkerModules.Num());
 }
 
 void ULyraSettingsLocal::ApplyAdvancedInputLatencyModeSetting()
@@ -868,7 +868,7 @@ void ULyraSettingsLocal::ClampMobileFPSQualityLevels(bool bWriteBack)
 			{
 				Scalability::SetQualityLevels(ScalabilityQuality);
 			}
-			UE_LOG(LogConsoleResponse, Log, TEXT("Mobile FPS clamped overall quality (%d -> %d)."), CurrentQualityLevel, QualityLimit);
+			UE_LOGF(LogConsoleResponse, Log, "Mobile FPS clamped overall quality (%d -> %d).", CurrentQualityLevel, QualityLimit);
 		}
 	}
 }
@@ -920,7 +920,7 @@ void ULyraSettingsLocal::ClampMobileResolutionQuality(int32 TargetFPS)
 	GetResolutionScaleInformationEx(CurrentScaleNormalized, CurrentScaleValue, MinScaleValue, MaxScaleValue);
 	if (CurrentScaleValue > MaxMobileResQuality)
 	{
-		UE_LOG(LogConsoleResponse, Log, TEXT("clamping mobile resolution quality max res: %f, %f, %f, %f, %f"), CurrentScaleNormalized, CurrentScaleValue, MinScaleValue, MaxScaleValue, MaxMobileResQuality);
+		UE_LOGF(LogConsoleResponse, Log, "clamping mobile resolution quality max res: %f, %f, %f, %f, %f", CurrentScaleNormalized, CurrentScaleValue, MinScaleValue, MaxScaleValue, MaxMobileResQuality);
 		SetResolutionScaleValueEx(MaxMobileResQuality);
 	}
 }
@@ -940,7 +940,7 @@ void ULyraSettingsLocal::RemapMobileResolutionQuality(int32 FromFPS, int32 ToFPS
 	float FromMobileScaledNormalizedValue = (CurrentScaleValue - MinScaleValue) / (FromMaxMobileResQuality - MinScaleValue);
 	float ToResQuality = FMath::Lerp(MinScaleValue, ToMaxMobileResQuality, FromMobileScaledNormalizedValue);
 
-	UE_LOG(LogConsoleResponse, Log, TEXT("Remap mobile resolution quality %f, %f, (%d,%d)"), CurrentScaleValue, ToResQuality, FromFPS, ToFPS);
+	UE_LOGF(LogConsoleResponse, Log, "Remap mobile resolution quality %f, %f, (%d,%d)", CurrentScaleValue, ToResQuality, FromFPS, ToFPS);
 
 	SetResolutionScaleValueEx(ToResQuality);
 }
@@ -1597,12 +1597,12 @@ void ULyraSettingsLocal::UpdateGameModeDeviceProfileAndFps()
 				Profile = Manager.CreateProfile(TestProfileName, TEXT(""), TestProfileName, *PlatformName.ToString());
 			}
 
-			UE_LOG(LogConsoleResponse, Log, TEXT("Profile %s exists"), *Profile->GetName());
+			UE_LOGF(LogConsoleResponse, Log, "Profile %ls exists", *Profile->GetName());
 			break;
 		}
 	}
 
-	UE_LOG(LogConsoleResponse, Log, TEXT("UpdateGameModeDeviceProfileAndFps MaxRefreshRate=%d, ExperienceSuffix='%s', UserPicked='%s'->'%s', PlatformBase='%s', AppliedActual='%s'"), 
+	UE_LOGF(LogConsoleResponse, Log, "UpdateGameModeDeviceProfileAndFps MaxRefreshRate=%d, ExperienceSuffix='%ls', UserPicked='%ls'->'%ls', PlatformBase='%ls', AppliedActual='%ls'", 
 		PlatformMaxRefreshRate, *ExperienceSuffix, *UserChosenDeviceProfileSuffix, *EffectiveUserSuffix, *BasePlatformName, *ActualProfileToApply);
 
 	// Apply the device profile if it's different to what we currently have
@@ -1632,7 +1632,7 @@ void ULyraSettingsLocal::UpdateGameModeDeviceProfileAndFps()
 					if (GIsEditor)
 					{
 #if ALLOW_OTHER_PLATFORM_CONFIG
-						UE_LOG(LogConsoleResponse, Log, TEXT("Overriding *preview* device profile to %s"), *ActualProfileToApply);
+						UE_LOGF(LogConsoleResponse, Log, "Overriding *preview* device profile to %ls", *ActualProfileToApply);
 						Manager.SetPreviewDeviceProfile(NewDeviceProfile);
 
 						// Reload the default settings from the pretend profile
@@ -1641,7 +1641,7 @@ void ULyraSettingsLocal::UpdateGameModeDeviceProfileAndFps()
 					}
 					else
 					{
-						UE_LOG(LogConsoleResponse, Log, TEXT("Overriding device profile to %s"), *ActualProfileToApply);
+						UE_LOGF(LogConsoleResponse, Log, "Overriding device profile to %ls", *ActualProfileToApply);
 						Manager.SetOverrideDeviceProfile(NewDeviceProfile);
 
 						if (!bEnableScalabilitySettings)
@@ -1677,14 +1677,14 @@ void ULyraSettingsLocal::UpdateConsoleFramePacing()
 	const int32 FrameSyncType = CVarDeviceProfileDrivenFrameSyncType.GetValueOnGameThread();
 	if (FrameSyncType != -1)
 	{
-		UE_LOG(LogConsoleResponse, Log, TEXT("Setting frame sync mode to %d."), FrameSyncType);
+		UE_LOGF(LogConsoleResponse, Log, "Setting frame sync mode to %d.", FrameSyncType);
 		SetSyncTypeCVar(FrameSyncType);
 	}
 
 	const int32 TargetFPS = CVarDeviceProfileDrivenTargetFps.GetValueOnGameThread();
 	if (TargetFPS != -1)
 	{
-		UE_LOG(LogConsoleResponse, Log, TEXT("Setting frame pace to %d Hz."), TargetFPS);
+		UE_LOGF(LogConsoleResponse, Log, "Setting frame pace to %d Hz.", TargetFPS);
 		FPlatformRHIFramePacer::SetFramePace(TargetFPS);
 
 		// Set the CSV metadata and analytics Fps mode strings
@@ -1718,7 +1718,7 @@ void ULyraSettingsLocal::UpdateMobileFramePacing()
 	const int32 LimitIndex = PossibleRates.FindLastByPredicate([this](const int32& TestRate) { return (TestRate <= MobileFrameRateLimit) && IsSupportedMobileFramePace(TestRate); });
 	const int32 TargetFPS = PossibleRates.IsValidIndex(LimitIndex) ? PossibleRates[LimitIndex] : GetDefaultMobileFrameRate();
 
-	UE_LOG(LogConsoleResponse, Log, TEXT("Setting frame pace to %d Hz."), TargetFPS);
+	UE_LOGF(LogConsoleResponse, Log, "Setting frame pace to %d Hz.", TargetFPS);
 	FPlatformRHIFramePacer::SetFramePace(TargetFPS);
 
 	ClampMobileQuality();

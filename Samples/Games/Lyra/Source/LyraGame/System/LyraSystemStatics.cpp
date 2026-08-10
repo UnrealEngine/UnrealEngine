@@ -27,7 +27,7 @@ TSoftObjectPtr<UObject> ULyraSystemStatics::GetTypedSoftObjectReferenceFromPrima
 			}
 			else
 			{
-				UE_LOG(LogLyra, Warning, TEXT("GetTypedSoftObjectReferenceFromPrimaryAssetId(%s, %s) - AssetBaseClassLoaded was unset so we couldn't validate it, returning null"),
+				UE_LOGF(LogLyra, Warning, "GetTypedSoftObjectReferenceFromPrimaryAssetId(%ls, %ls) - AssetBaseClassLoaded was unset so we couldn't validate it, returning null",
 					*PrimaryAssetId.ToString(),
 					*GetPathNameSafe(*ExpectedAssetType));
 			}
