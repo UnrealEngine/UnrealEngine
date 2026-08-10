@@ -1377,8 +1377,9 @@ bool FSolarisIde::BuildAll(const FSolIdeBuildSettings& Settings, const TSharedRe
 			._MaxNumPersistentVars = Settings.MaxNumPersistentVars,
 			._MaxNumConcreteEntitlementSubclasses = Settings.MaxNumConcreteEntitlementSubclasses,
 			._LinkType = Settings.LinkSettings,
-			._bGenerateDigests = Settings.bGenerateDigests,
-			._bGenerateCode = Settings.bGenerateCode,
+			._bSemanticAnalysisOnly = Settings.bSemanticAnalysisOnly,
+			._bGenerateDigests = Settings.bGenerateDigests && !Settings.bSemanticAnalysisOnly,
+			._bGenerateCode = Settings.bGenerateCode && !Settings.bSemanticAnalysisOnly,
 			._bGenerateAutoRTFMBytecode = Settings.bGenerateAutoRTFMBytecode,
 			._bUObjectLeniency = Settings.bUObjectLeniency,
 			._bQualifyIdentifiers = Settings.bQualifyIdentifiers || bQualifyIdentifiers,
@@ -1396,7 +1397,7 @@ bool FSolarisIde::BuildAll(const FSolIdeBuildSettings& Settings, const TSharedRe
 
 			// Set the fingerprints for the packages in our project to note the last successful 
 			// build's fingerprints to compare against the next time we compile.
-			if (UseFingerprintsValue)
+			if (UseFingerprintsValue && !BuildParams._bSemanticAnalysisOnly)
 			{
 				checkf((BuildParams._bGenerateCode && BuildParams._bGenerateDigests) || BuildParams._bGenerateDigests, TEXT("It is not expected to only generate code and not also generate digests."));
 				SetLastBuildFingerprintsForProject(SourceProject, BuildParams);

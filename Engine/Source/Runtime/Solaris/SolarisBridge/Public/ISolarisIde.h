@@ -121,6 +121,7 @@ struct FSolIdeBuildSettings
     int32 MaxNumConcreteEntitlementSubclasses = 0;
     uLang::SBuildParams::ELinkParam LinkSettings = uLang::SBuildParams::ELinkParam::Default;
 
+    bool bSemanticAnalysisOnly : 1 = false;
     bool bGenerateDigests : 1 = true;
     bool bGenerateCode : 1 = true;
     bool bGenerateAutoRTFMBytecode : 1 = true;
