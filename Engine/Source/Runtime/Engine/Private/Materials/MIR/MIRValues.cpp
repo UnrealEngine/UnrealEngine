@@ -42,6 +42,7 @@ const TCHAR* LexToString(EValueKind Kind)
 		case VK_Subscript: return TEXT("Subscript");
 		case VK_Scalar: return TEXT("Scalar");
 		case VK_PrecisionCast: return TEXT("PrecisionCast");
+		case VK_ApplyAddressMode: return TEXT("ApplyAddressMode");
 		case VK_TextureRead: return TEXT("TextureRead");
 		case VK_VTPageTableRead: return TEXT("VTPageTableRead");
 		case VK_TextureFromCollection: return TEXT("TextureFromCollection");
@@ -147,6 +148,7 @@ uint32 FValue::GetSizeInBytes() const
 		case VK_Subscript: return sizeof(FSubscript);
 		case VK_Scalar: return sizeof(FScalar);
 		case VK_PrecisionCast: return sizeof(FPrecisionCast);
+		case VK_ApplyAddressMode: return sizeof(FApplyAddressMode);
 		case VK_TextureRead: return sizeof(FTextureRead);
 		case VK_VTPageTableRead: return sizeof(FVTPageTableRead);
 		case VK_TextureFromCollection: return sizeof(FTextureFromCollection);
@@ -241,6 +243,12 @@ TConstArrayView<FValue*> FValue::GetUses() const
 		{
 			auto This = static_cast<const FPrecisionCast*>(this);
 			return { &This->Arg, FPrecisionCast::NumStaticUses };
+		}
+
+		case VK_ApplyAddressMode:
+		{
+			auto This = static_cast<const FApplyAddressMode*>(this);
+			return { &This->Arg, FApplyAddressMode::NumStaticUses };
 		}
 			
 		case VK_TextureRead:

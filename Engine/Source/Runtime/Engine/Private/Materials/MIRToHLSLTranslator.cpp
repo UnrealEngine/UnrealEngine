@@ -586,6 +586,7 @@ struct FEntryPointCodeGen
 			case MIR::VK_Subscript: LowerSubscript(static_cast<const MIR::FSubscript*>(Instr)); break;
 			case MIR::VK_Scalar: LowerScalar(static_cast<const MIR::FScalar*>(Instr)); break;
 			case MIR::VK_PrecisionCast: LowerPrecisionCast(static_cast<const MIR::FPrecisionCast*>(Instr)); break;
+			case MIR::VK_ApplyAddressMode: LowerApplyAddressMode(static_cast<const MIR::FApplyAddressMode*>(Instr)); break;
 			case MIR::VK_TextureRead: LowerTextureRead(static_cast<const MIR::FTextureRead*>(Instr)); break;
 			case MIR::VK_VTPageTableRead: LowerVTPageTableRead(static_cast<const MIR::FVTPageTableRead*>(Instr)); break;
 			case MIR::VK_TextureFromCollection: LowerTextureFromCollection(static_cast<const MIR::FTextureFromCollection*>(Instr)); break;
@@ -1872,6 +1873,35 @@ struct FEntryPointCodeGen
 		// emitted around this instruction (LowerLocalDeclarationType) uses the wrapper's Analysis_Half to pick
 		// MaterialFloat<N> vs float<N>, so HLSL's narrowing on assignment applies the wrapper's precision.
 		Printer << LowerValue(PrecisionCast->Arg);
+	}
+
+	void LowerApplyAddressMode(const MIR::FApplyAddressMode* ApplyAddressMode)
+	{
+		auto AddressModeToString = [](TextureAddress Address) -> FStringView
+		{
+			switch (Address)
+			{
+				case TA_Clamp: return TEXTVIEW("LWCADDRESSMODE_CLAMP");
+				case TA_Mirror: return TEXTVIEW("LWCADDRESSMODE_MIRROR");
+				default: return TEXTVIEW("LWCADDRESSMODE_WRAP");
+			}
+		};
+
+		// The coordinate width selects the WSApplyAddressMode overload. ConvertTexCoordForSampling only routes two and
+		// three component coordinates here, as there is no four component overload for a cube array coordinate.
+		const int32 NumComponents = ApplyAddressMode->Type.GetPrimitive().NumColumns;
+
+		Printer << TEXTVIEW("WSApplyAddressMode(") << LowerValue(ApplyAddressMode->Arg);
+		Printer << TEXTVIEW(", ") << AddressModeToString(ApplyAddressMode->AddressX);
+		if (NumComponents >= 2)
+		{
+			Printer << TEXTVIEW(", ") << AddressModeToString(ApplyAddressMode->AddressY);
+		}
+		if (NumComponents >= 3)
+		{
+			Printer << TEXTVIEW(", ") << AddressModeToString(ApplyAddressMode->AddressZ);
+		}
+		Printer << TEXTVIEW(")");
 	}
 
 	ENoOp LowerTextureTypeKind(const MIR::FType& Type, bool bForResourceDeclarations)

@@ -4735,50 +4735,28 @@ static FValueRef VTPageTableLoadFromSamplerSource(FEmitter& Em, FValueRef Textur
 	return EmitPrototype(Em, Prototype);
 }
 
-// Applies the texture address mode to an LWC texture coordinate and converts the result to float.
-struct FApplyAddressModeExtern
+// Emits an instruction that applies the texture address mode to an LWC texture coordinate while demoting it to
+// float, so that the tile relative position survives the conversion and the texture unit performs the final coordinate wrapping.
+static FValueRef ApplyAddressMode(FEmitter& Em, FValueRef TexCoord, TextureAddress AddressX, TextureAddress AddressY, TextureAddress AddressZ)
 {
-	TextureAddress AddressX = TA_Wrap;
-	TextureAddress AddressY = TA_Wrap;
-	TextureAddress AddressZ = TA_Wrap;
-	int32 NumComponents = 0;
-
-	FExternInfo GetInfo() const
+	if (!TexCoord.IsValid() || TexCoord.IsPoison())
 	{
-		return FExternInfo
-		{
-			.Name = TEXTVIEW("ApplyAddressMode"),
-			.Type = MIR::FType::MakeFloatVector(NumComponents),
-			// Legacy emits this through AddCodeChunkZeroDeriv and keeps its explicit LWC derivative path disabled,
-			// so the conversion contributes no screen space differential here either.
-			.Flags = MIR::EExternFlags::ZeroDifferentials,
-		};
+		return TexCoord;
 	}
 
-	void ToHLSL(MIR::FExternPrinterHLSL& Printer) const
-	{
-		auto AddressModeToString = [](TextureAddress Address) -> FStringView
-		{
-			switch (Address)
-			{
-				case TA_Clamp: return TEXTVIEW("LWCADDRESSMODE_CLAMP");
-				case TA_Mirror: return TEXTVIEW("LWCADDRESSMODE_MIRROR");
-				default: return TEXTVIEW("LWCADDRESSMODE_WRAP");
-			}
-		};
+	// Callers expected to have gated on IsDouble() here.
+	check(TexCoord->Type.GetPrimitive().IsDouble());
 
-		Printer << TEXTVIEW("WSApplyAddressMode($0, ") << AddressModeToString(AddressX);
-		if (NumComponents >= 2)
-		{
-			Printer << TEXTVIEW(", ") << AddressModeToString(AddressY);
-		}
-		if (NumComponents >= 3)
-		{
-			Printer << TEXTVIEW(", ") << AddressModeToString(AddressZ);
-		}
-		Printer << TEXTVIEW(")");
-	}
-};
+	const int32 NumComponents = TexCoord->Type.GetPrimitive().NumColumns;
+
+	FApplyAddressMode Prototype = MakePrototype<FApplyAddressMode>(FType::MakeFloatVector(NumComponents));
+	Prototype.Arg = TexCoord;
+	Prototype.AddressX = AddressX;
+	Prototype.AddressY = NumComponents >= 2 ? AddressY : TA_Wrap;
+	Prototype.AddressZ = NumComponents >= 3 ? AddressZ : TA_Wrap;
+
+	return TexCoord.To(EmitPrototype(Em, Prototype));
+}
 
 // Number of coordinate components the sampler for the given texture consumes.
 static int32 GetTexCoordNumComponents(FValueRef Texture)
@@ -4817,7 +4795,7 @@ static void ConvertTexCoordForSampling(FEmitter& Em, FValueRef Texture, FValueRe
 	TexCoord = Em.Cast(TexCoord, MIR::FType::MakeVector(MIR::EScalarKind::Double, NumComponents));
 	if (!TexCoord.IsPoison())
 	{
-		TexCoord = Em.Extern<FApplyAddressModeExtern>({ AddressX, AddressY, AddressZ, NumComponents }, TexCoord);
+		TexCoord = ApplyAddressMode(Em, TexCoord, AddressX, AddressY, AddressZ);
 	}
 }
 
@@ -5598,6 +5576,14 @@ static FValueRef AnalyticalPartialDerivativeImplInner(FEmitter& E, FValueRef Val
 			// The precision wrapper is a typeless passthrough -- the derivative is just the operand's derivative.
 			FPrecisionCast* AsCast = Value->As<FPrecisionCast>();
 			return AnalyticalPartialDerivativeImpl(E, AsCast->Arg, Axis, bReportErrors);
+		}
+
+		case VK_ApplyAddressMode:
+		{
+			// The address mode wrap is a piecewise identity, so its derivative is the operand's derivative demoted to float. 
+			// The wrap seam discontinuity is deliberately ignored, matching the legacy translator.
+			FApplyAddressMode* AsApplyAddressMode = Value->As<FApplyAddressMode>();
+			return E.Cast(AnalyticalPartialDerivativeImpl(E, AsApplyAddressMode->Arg, Axis, bReportErrors), Value->Type);
 		}
 
 		case VK_Extern:

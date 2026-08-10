@@ -95,6 +95,7 @@ enum EValueKind
 	VK_Subscript,
 	VK_Scalar,
 	VK_PrecisionCast,
+	VK_ApplyAddressMode,
 	VK_TextureRead,
 	VK_VTPageTableRead,
 	VK_TextureFromCollection,
@@ -1017,6 +1018,26 @@ struct FPrecisionCast : TInstruction<VK_PrecisionCast, 1>
 
 	// Deduplication visible copy of the precision markup applied to this wrapper.
 	EPrecisionFlags MarkupFlags;
+};
+
+// An LWC texture coordinate demotion that preserves tile-relative position.
+//
+// A texture coordinate derived from absolute world position is an LWC value. A plain demotion to float discards
+// the world space magnitude, which can leave the sample reading the wrong texels. This instruction applies the
+// sampler's address mode per component while demoting, so the fractional position within the tile survives and
+// the texture unit performs the final coordinate wrapping.
+struct FApplyAddressMode : TInstruction<VK_ApplyAddressMode, 1>
+{
+	// The LWC (double) coordinate to demote. Its component count determines this instruction's type, and is always
+	// two or three: WSApplyAddressMode has no four component overload, so the emitter demotes a four component cube
+	// array coordinate directly instead of routing it here. Only three address modes are therefore ever needed.
+	FValue* Arg;
+
+	// The address mode applied to each component. Components beyond the coordinate's width are normalized to
+	// TA_Wrap by the emitter, as a populated unused component would split two otherwise identical instructions.
+	TextureAddress AddressX : 8;
+	TextureAddress AddressY : 8;
+	TextureAddress AddressZ : 8;
 };
 
 // What texture gather mode to use in a texture read instruction (none indicates a sample).

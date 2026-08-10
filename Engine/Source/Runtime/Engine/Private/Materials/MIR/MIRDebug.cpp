@@ -763,6 +763,15 @@ struct FDebugDumpIRState
 			Out.Appendf(TEXT(" SamplerType=\"%s\""), *StaticEnum<EMaterialSamplerType>()->GetDisplayNameTextByValue(TextureRead->SamplerType).ToString());
 			Out.Appendf(TEXT(" AutomaticViewMipBias=%d"), TextureRead->bAutomaticViewMipBias ? 1 : 0);
 		}
+		else if (const FApplyAddressMode* ApplyAddressMode = Instr->As<FApplyAddressMode>())
+		{
+			Out.Appendf(TEXT(" AddressX=\"%s\""), *StaticEnum<TextureAddress>()->GetDisplayNameTextByValue(ApplyAddressMode->AddressX).ToString());
+			Out.Appendf(TEXT(" AddressY=\"%s\""), *StaticEnum<TextureAddress>()->GetDisplayNameTextByValue(ApplyAddressMode->AddressY).ToString());
+			if (ApplyAddressMode->Type.GetPrimitive().NumColumns >= 3)
+			{
+				Out.Appendf(TEXT(" AddressZ=\"%s\""), *StaticEnum<TextureAddress>()->GetDisplayNameTextByValue(ApplyAddressMode->AddressZ).ToString());
+			}
+		}
 		else if (const FPreshaderParameter* PreshaderParameter = Instr->As<FPreshaderParameter>())
 		{
 			Out.Appendf(TEXT(" TextureIndex=%d"), PreshaderParameter->TextureIndex);

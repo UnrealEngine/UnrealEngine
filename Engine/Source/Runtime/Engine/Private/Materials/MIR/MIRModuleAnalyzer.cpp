@@ -621,6 +621,7 @@ static bool BackwardPass_CanAdjust(const MIR::FValue* Value)
 		case MIR::VK_Call:
 		case MIR::VK_PartialDerivative:
 		case MIR::VK_TextureRead:
+		case MIR::VK_ApplyAddressMode:
 			// GPU-side leaves with implicit precision, or kinds where precision propagation isn't supported.
 			// VK_PreshaderParameter and VK_PrimitiveUniform always have Analysis_PreshaderOffset set, and
 			// will be handled by the condition above.
