@@ -328,8 +328,8 @@ private:
 						{
 							Data.Append(static_cast<const uint8*>(Segment.GetData()), int64(Segment.GetSize()));
 						}
-						UE_CLOG(Data.Num() != int64(RawSize), LogDerivedDataCache, Display,
-							TEXT("Copied %" INT64_FMT " bytes when %" INT64_FMT " bytes were expected for %s from '%s'"),
+						UE_CLOGF(Data.Num() != int64(RawSize), LogDerivedDataCache, Display,
+							"Copied %" INT64_FMT " bytes when %" INT64_FMT " bytes were expected for %ls from '%ls'",
 							Data.Num(), int64(RawSize), *CacheKey, *Response.Name);
 					}
 					Status = Response.Status;

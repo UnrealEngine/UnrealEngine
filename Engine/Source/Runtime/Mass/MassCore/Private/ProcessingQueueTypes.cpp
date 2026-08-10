@@ -759,8 +759,8 @@ namespace UE::Mass
 				{
 #if !UE_BUILD_SHIPPING
 					constexpr int32 StallWarningInterval = 1000;
-					UE_CLOG(++StallCount % StallWarningInterval == 0, LogMass, Warning,
-						TEXT("ProcessChunks waiting on contention for %d consecutive iterations with %d chunks still pending - possible deadlock. Proc=%p"),
+					UE_CLOGF(++StallCount % StallWarningInterval == 0, LogMass, Warning,
+						"ProcessChunks waiting on contention for %d consecutive iterations with %d chunks still pending - possible deadlock. Proc=%p",
 						StallCount, Pending.Num(), RunningProcessor);
 #endif
 					ChangeListener.WaitForChange();

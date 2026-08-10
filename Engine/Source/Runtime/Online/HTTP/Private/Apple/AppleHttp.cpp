@@ -739,15 +739,13 @@ bool FAppleHttpRequest::SetupRequest()
 	{
 		Request.timeoutInterval = HttpConnectionTimeout;
 
-		UE_CLOG(
+		UE_CLOGF(
 			HttpConnectionTimeout < GetActivityTimeoutOrDefault(),
 			LogHttp,
 			Warning,
-			TEXT(
-				"HttpConnectionTimeout can't be less than HttpActivityTimeout, otherwise requests may complete "
-				"unexpectedly with ConnectionError after %.2f(HttpConnectionTimeout) seconds without activity, "
-				"instead of intended %.2f(HttpActivityTimeout) seconds"
-			),
+			"HttpConnectionTimeout can't be less than HttpActivityTimeout, otherwise requests may complete "
+			"unexpectedly with ConnectionError after %.2f(HttpConnectionTimeout) seconds without activity, "
+			"instead of intended %.2f(HttpActivityTimeout) seconds",
 			HttpConnectionTimeout, GetActivityTimeoutOrDefault());
 	}
 
