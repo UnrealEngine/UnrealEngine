@@ -573,9 +573,10 @@ bool FMediaIOCorePlayerBase::ReadMediaOptions(const IMediaOptions* Options)
 	{
 		if (EvaluationType == EMediaIOSampleEvaluationType::Timecode)
 		{
+			UE_LOGF(LogMediaIOCore, Warning, "Timecode sample evaluation requires Time Synchronization, which is disabled. Falling back to Platform Time.");
 			EvaluationType = EMediaIOSampleEvaluationType::PlatformTime;
 		}
-		
+
 		bFramelock = false;
 	}
 
