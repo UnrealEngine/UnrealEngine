@@ -2115,7 +2115,7 @@ bool USkeletalMeshModelingToolsEditorMode::ShouldDrawWidget() const
 		return false;
 	}
 
-	return Super::ShouldDrawWidget();
+	return false;
 }
 
 bool USkeletalMeshModelingToolsEditorMode::UsesTransformWidget() const
