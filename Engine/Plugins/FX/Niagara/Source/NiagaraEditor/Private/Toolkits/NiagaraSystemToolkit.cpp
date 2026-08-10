@@ -5,6 +5,7 @@
 #include "NiagaraEditorModule.h"
 #include "NiagaraSystem.h"
 #include "NiagaraEmitter.h"
+#include "NiagaraEmitterEditorData.h"
 #include "NiagaraEmitterHandle.h"
 #include "NiagaraObjectSelection.h"
 #include "UObject/Linker.h"
@@ -36,7 +37,9 @@
 #include "ContentBrowserModule.h"
 
 #include "Styling/AppStyle.h"
+#include "ToolMenus.h"
 #include "Toolkits/AssetEditorToolkit.h"
+#include "Toolkits/AssetEditorToolkitMenuContext.h"
 #include "ScopedTransaction.h"
 
 #include "BusyCursor.h"
@@ -44,13 +47,17 @@
 #include "Editor.h"
 #include "Engine/Selection.h"
 #include "Framework/Application/SlateApplication.h"
+#include "AssetViewUtils.h"
 #include "LevelEditor.h"
 #include "LevelEditorActions.h"
+#include "LevelEditorViewport.h"
 #include "Misc/FeedbackContext.h"
 #include "Misc/FileHelper.h"
 #include "Misc/MessageDialog.h"
 #include "Misc/TransactionObjectEvent.h"
 #include "Modules/ModuleManager.h"
+#include "ObjectTools.h"
+#include "Templates/UnrealTemplate.h"
 #include "ViewModels/NiagaraMessageLogViewModel.h"
 #include "NiagaraVersionMetaData.h"
 #include "Assets/TaggedAssetBrowserConfiguration.h"
@@ -487,6 +494,16 @@ void FNiagaraSystemToolkit::SetupCommands()
 		FExecuteAction::CreateSP(this, &FNiagaraSystemToolkit::CaptureAssetThumbnail));
 
 	GetToolkitCommands()->MapAction(
+		FNiagaraEditorCommands::Get().CaptureThumbnailFromLevelViewport,
+		FExecuteAction::CreateSP(this, &FNiagaraSystemToolkit::CaptureAssetThumbnailFromLevelViewport),
+		FCanExecuteAction::CreateSP(this, &FNiagaraSystemToolkit::CanCaptureAssetThumbnailFromLevelViewport));
+
+	GetToolkitCommands()->MapAction(
+		FNiagaraEditorCommands::Get().ClearThumbnailImage,
+		FExecuteAction::CreateSP(this, &FNiagaraSystemToolkit::ClearAssetThumbnail),
+		FCanExecuteAction::CreateSP(this, &FNiagaraSystemToolkit::CanClearThumbnail));
+
+	GetToolkitCommands()->MapAction(
 		FNiagaraEditorCommands::Get().Apply,
 		FExecuteAction::CreateSP(this, &FNiagaraSystemToolkit::OnApply),
 		FCanExecuteAction::CreateSP(this, &FNiagaraSystemToolkit::OnApplyEnabled));
@@ -694,6 +711,217 @@ void FNiagaraSystemToolkit::OnThumbnailCaptured(UTexture2D* Thumbnail, TOptional
 		FPropertyChangedEvent EmptyPropertyChangedEvent(nullptr);
 		FCoreUObjectDelegates::OnObjectPropertyChanged.Broadcast(EditableEmitter, EmptyPropertyChangedEvent);
 	}
+}
+
+UObject* FNiagaraSystemToolkit::GetThumbnailTargetAsset() const
+{
+	return SystemToolkitMode == ESystemToolkitMode::System ? static_cast<UObject*>(System) : static_cast<UObject*>(Emitter);
+}
+
+namespace
+{
+	// Taken from the client whose selection highlight the capture suppresses, so the viewport that gets drawn and
+	// captured is always the one that was prepared for it. GEditor::GetActiveViewport would be a second, independent
+	// lookup that can resolve to a different level viewport when several are open.
+	FViewport* GetLevelViewportForThumbnailCapture()
+	{
+		return GCurrentLevelEditingViewportClient != nullptr ? GCurrentLevelEditingViewportClient->Viewport : nullptr;
+	}
+}
+
+void FNiagaraSystemToolkit::CaptureAssetThumbnailFromLevelViewport()
+{
+	UObject* Asset = GetThumbnailTargetAsset();
+	FViewport* LevelViewport = GetLevelViewportForThumbnailCapture();
+	if (Asset == nullptr || LevelViewport == nullptr)
+	{
+		return;
+	}
+
+	{
+		// Drop the level viewport's selection highlight so it isn't baked into the image. The guard closes before the
+		// redraw below, which is what brings the highlight back.
+		TGuardValue<FLevelEditorViewportClient*> LevelEditingViewportClientGuard(GCurrentLevelEditingViewportClient, nullptr);
+
+		LevelViewport->Draw();
+		AssetViewUtils::CaptureThumbnailFromViewport(LevelViewport, { FAssetData(Asset) });
+	}
+
+	LevelViewport->Draw();
+}
+
+bool FNiagaraSystemToolkit::CanCaptureAssetThumbnailFromLevelViewport() const
+{
+	// A thumbnail on the asset makes the Niagara thumbnail renderer take over, which would hide anything captured here.
+	return HasAssetThumbnail() == false && GetLevelViewportForThumbnailCapture() != nullptr;
+}
+
+FText FNiagaraSystemToolkit::GetCaptureThumbnailFromLevelViewportTooltip() const
+{
+	if (HasAssetThumbnail())
+	{
+		return LOCTEXT("CaptureThumbnailFromLevelViewport_HasAssetThumbnailTooltip", "Unavailable because this asset stores its own thumbnail, which takes priority over a captured one. Use Clear Thumbnail first.");
+	}
+
+	if (GetLevelViewportForThumbnailCapture() == nullptr)
+	{
+		return LOCTEXT("CaptureThumbnailFromLevelViewport_NoLevelViewportTooltip", "Unavailable because there is no level viewport to capture from.");
+	}
+
+	return FNiagaraEditorCommands::Get().CaptureThumbnailFromLevelViewport->GetDescription();
+}
+
+void FNiagaraSystemToolkit::ClearAssetThumbnail()
+{
+	if (SystemToolkitMode == ESystemToolkitMode::System)
+	{
+		if (System != nullptr)
+		{
+			System->MarkPackageDirty();
+			System->ThumbnailImage = nullptr;
+
+			// Broadcast an object property changed event to update the content browser
+			FPropertyChangedEvent EmptyPropertyChangedEvent(nullptr);
+			FCoreUObjectDelegates::OnObjectPropertyChanged.Broadcast(System, EmptyPropertyChangedEvent);
+		}
+	}
+	else if (SystemToolkitMode == ESystemToolkitMode::Emitter)
+	{
+		TSharedPtr<FNiagaraEmitterViewModel> EditableEmitterViewModel = GetEditedEmitterViewModel();
+		UNiagaraEmitter* EditableEmitter = EditableEmitterViewModel.IsValid() ? EditableEmitterViewModel->GetEmitter().Emitter : nullptr;
+
+		// The original asset is cleared here rather than deferred behind Apply, because the package thumbnail below is
+		// written to that same asset immediately. Splitting the two would leave a discarded apply half-cleared.
+		if (Emitter != nullptr)
+		{
+			Emitter->MarkPackageDirty();
+			Emitter->ThumbnailImage = nullptr;
+
+			// An emitter holds a second copy of its thumbnail in editor data, which is what a system's overview shows.
+			// UpdateOriginalEmitter's thumbnail-only path never propagates that half, so clear it on the original too.
+			if (EditableEmitterViewModel.IsValid())
+			{
+				const FVersionedNiagaraEmitterData* EmitterData = Emitter->GetEmitterData(EditableEmitterViewModel->GetEmitter().Version);
+				if (UNiagaraEmitterEditorData* EmitterEditorData = EmitterData != nullptr ? Cast<UNiagaraEmitterEditorData>(EmitterData->GetEditorData()) : nullptr)
+				{
+					EmitterEditorData->SetThumbnail(nullptr);
+				}
+			}
+
+			// Broadcast an object property changed event to update the content browser
+			FPropertyChangedEvent EmptyPropertyChangedEvent(nullptr);
+			FCoreUObjectDelegates::OnObjectPropertyChanged.Broadcast(Emitter, EmptyPropertyChangedEvent);
+		}
+
+		// The editable copy drives this editor's own display, and clearing it keeps a later Apply from pushing the
+		// thumbnail back onto the asset.
+		if (EditableEmitter != nullptr)
+		{
+			EditableEmitter->ThumbnailImage = nullptr;
+			EditableEmitterViewModel->GetEditorData().SetThumbnail(nullptr);
+		}
+	}
+
+	ClearPackageThumbnail();
+}
+
+void FNiagaraSystemToolkit::ClearPackageThumbnail()
+{
+	UObject* Asset = GetThumbnailTargetAsset();
+	if (Asset == nullptr)
+	{
+		return;
+	}
+
+	UPackage* AssetPackage = Asset->GetOutermost();
+	if (AssetPackage == nullptr)
+	{
+		return;
+	}
+
+	ThumbnailTools::CacheEmptyThumbnail(Asset->GetFullName(), AssetPackage);
+	AssetPackage->MarkPackageDirty();
+	Asset->PostEditChange();
+}
+
+bool FNiagaraSystemToolkit::HasAssetThumbnail() const
+{
+	if (SystemToolkitMode == ESystemToolkitMode::System)
+	{
+		return System != nullptr && System->ThumbnailImage != nullptr;
+	}
+
+	// The Content Browser renders the original emitter asset, so that is what decides whether the Niagara renderer
+	// takes over. A thumbnail captured in this editor lives on the editable copy until Apply propagates it, so a
+	// pending one counts too, otherwise a capture allowed now would be hidden the moment the user applies.
+	if (Emitter != nullptr && Emitter->ThumbnailImage != nullptr)
+	{
+		return true;
+	}
+
+	TSharedPtr<FNiagaraEmitterViewModel> EditableEmitterViewModel = GetEditedEmitterViewModel();
+	const UNiagaraEmitter* EditableEmitter = EditableEmitterViewModel.IsValid() ? EditableEmitterViewModel->GetEmitter().Emitter : nullptr;
+	return EditableEmitter != nullptr && EditableEmitter->ThumbnailImage != nullptr;
+}
+
+bool FNiagaraSystemToolkit::HasPackageThumbnail() const
+{
+	const UObject* Asset = GetThumbnailTargetAsset();
+	return Asset != nullptr && ThumbnailTools::AssetHasCustomThumbnail(Asset->GetFullName());
+}
+
+bool FNiagaraSystemToolkit::CanClearThumbnail() const
+{
+	return HasAssetThumbnail() || HasPackageThumbnail();
+}
+
+TSharedRef<SWidget> FNiagaraSystemToolkit::GenerateThumbnailMenuContent()
+{
+	static const FName ThumbnailMenuName("NiagaraSystemToolkit.ThumbnailOptions");
+
+	UToolMenus* ToolMenus = UToolMenus::Get();
+	UToolMenu* FoundMenu = ToolMenus->FindMenu(ThumbnailMenuName);
+	if (FoundMenu == nullptr || FoundMenu->IsRegistered() == false)
+	{
+		FoundMenu = ToolMenus->RegisterMenu(ThumbnailMenuName);
+
+		FToolMenuSection& Section = FoundMenu->AddSection("Thumbnail", LOCTEXT("ThumbnailMenuSection", "Thumbnail"));
+		Section.AddMenuEntry(FNiagaraEditorCommands::Get().SaveThumbnailImage);
+
+		// The capture entry's tooltip has to explain why it is disabled, so it resolves the owning toolkit from the
+		// menu context rather than capturing it: the registered menu outlives any individual toolkit.
+		Section.AddDynamicEntry("CaptureThumbnailFromLevelViewport", FNewToolMenuSectionDelegate::CreateLambda([](FToolMenuSection& InSection)
+		{
+			UAssetEditorToolkitMenuContext* ToolkitContext = InSection.FindContext<UAssetEditorToolkitMenuContext>();
+			if (ToolkitContext == nullptr)
+			{
+				return;
+			}
+
+			TSharedPtr<FNiagaraSystemToolkit> Toolkit = StaticCastSharedPtr<FNiagaraSystemToolkit>(ToolkitContext->Toolkit.Pin());
+			if (Toolkit.IsValid() == false)
+			{
+				return;
+			}
+
+			InSection.AddMenuEntry(
+				FNiagaraEditorCommands::Get().CaptureThumbnailFromLevelViewport,
+				TAttribute<FText>(),
+				TAttribute<FText>::CreateSP(Toolkit.Get(), &FNiagaraSystemToolkit::GetCaptureThumbnailFromLevelViewportTooltip));
+		}));
+
+		Section.AddMenuEntry(FNiagaraEditorCommands::Get().ClearThumbnailImage);
+	}
+
+	FToolMenuContext MenuContext(GetToolkitCommands());
+
+	UAssetEditorToolkitMenuContext* ToolkitMenuContext = NewObject<UAssetEditorToolkitMenuContext>(FoundMenu);
+	ToolkitMenuContext->Toolkit = AsShared();
+	MenuContext.AddObject(ToolkitMenuContext);
+
+	InitToolMenuContext(MenuContext);
+
+	return ToolMenus->GenerateWidget(ThumbnailMenuName, MenuContext);
 }
 
 void FNiagaraSystemToolkit::ResetSimulation()
@@ -1230,7 +1458,9 @@ void FNiagaraSystemToolkit::UpdateOriginalEmitter()
 	else if(bEmitterThumbnailUpdated)
 	{
 		Source->MarkPackageDirty();
-		Source->ThumbnailImage = (UTexture2D*)StaticDuplicateObject(EditableEmitter.Emitter->ThumbnailImage, Source);
+		Source->ThumbnailImage = EditableEmitter.Emitter->ThumbnailImage != nullptr
+			? (UTexture2D*)StaticDuplicateObject(EditableEmitter.Emitter->ThumbnailImage, Source)
+			: nullptr;
 		Source->PostEditChange();
 		bEmitterThumbnailUpdated = false;
 	}

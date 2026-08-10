@@ -189,6 +189,13 @@ void FNiagaraSystemToolkitMode_Default::ExtendToolbar()
 					LOCTEXT("GenerateThumbnail", "Thumbnail"),
 					LOCTEXT("GenerateThumbnailTooltip","Generate a thumbnail image."),
 					FSlateIcon(FAppStyle::Get().GetStyleSetName(), "AssetEditor.SaveThumbnail"));
+				ToolbarBuilder.AddComboButton(
+					FUIAction(),
+					FOnGetContent::CreateRaw(Toolkit, &FNiagaraSystemToolkit::GenerateThumbnailMenuContent),
+					LOCTEXT("ThumbnailMenuCombo_Label", "Thumbnail Options"),
+					LOCTEXT("ThumbnailMenuCombo_ToolTip", "Thumbnail options"),
+					FSlateIcon(FAppStyle::Get().GetStyleSetName(), "AssetEditor.SaveThumbnail"),
+					true);
 			}
 			ToolbarBuilder.EndSection();
 

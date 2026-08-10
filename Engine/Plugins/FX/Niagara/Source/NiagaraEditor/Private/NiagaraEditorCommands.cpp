@@ -47,6 +47,8 @@ void FNiagaraEditorCommands::RegisterCommands()
 	UI_COMMAND(ToggleOrbit, "Orbit Mode", "Toggle Orbit Navigation", EUserInterfaceActionType::ToggleButton, FInputChord());
 	UI_COMMAND(ToggleMotion, "Motion", "Toggle Motion On Component", EUserInterfaceActionType::ToggleButton, FInputChord());
 	UI_COMMAND(SaveThumbnailImage, "Thumbnail", "Generate Thumbnail", EUserInterfaceActionType::Button, FInputChord());
+	UI_COMMAND(CaptureThumbnailFromLevelViewport, "Capture from Level Viewport", "Captures the thumbnail from the level viewport you last worked in, the way the Content Browser's Capture Thumbnail option does. Stores it as a package thumbnail rather than on the asset, so the Content Browser keeps ownership of it.", EUserInterfaceActionType::Button, FInputChord());
+	UI_COMMAND(ClearThumbnailImage, "Clear Thumbnail", "Clears both the thumbnail stored on this asset and any thumbnail captured into its package, restoring the default thumbnail.", EUserInterfaceActionType::Button, FInputChord());
 	UI_COMMAND(ToggleAutoPlay, "Auto-play", "Toggles whether or not simulations auto-play when their asset editor is opened, and when the asset is modified.", EUserInterfaceActionType::ToggleButton, FInputChord());
 	UI_COMMAND(ToggleResetSimulationOnChange, "Reset on change", "Toggles whether or not the simulation is reset whenever a change is made in the asset editor.", EUserInterfaceActionType::ToggleButton, FInputChord());
 	UI_COMMAND(ToggleResimulateOnChangeWhilePaused, "Resimulate when paused", "Toggles whether or not the simulation is rerun to the current time when making changes while paused.", EUserInterfaceActionType::ToggleButton, FInputChord());

@@ -58,6 +58,8 @@ public:
 	TSharedPtr<FUICommandInfo> ToggleBounds_SetFixedBounds_SelectedEmitters;
 	TSharedPtr<FUICommandInfo> ToggleBounds_SetFixedBounds_System;
 	TSharedPtr<FUICommandInfo> SaveThumbnailImage;
+	TSharedPtr<FUICommandInfo> CaptureThumbnailFromLevelViewport;
+	TSharedPtr<FUICommandInfo> ClearThumbnailImage;
 
 	TSharedPtr<FUICommandInfo> ToggleMotion;
 

@@ -121,6 +121,7 @@ public:
 	/** Mode exposed functions */
 	TSharedRef<SWidget> GenerateCompileMenuContent();
 	TSharedRef<SWidget> GenerateBoundsMenuContent(TSharedRef<FUICommandList> InCommandList);
+	TSharedRef<SWidget> GenerateThumbnailMenuContent();
 	TSharedRef<SWidget> GenerateStatConfigMenuContent(TSharedRef<FUICommandList> InCommandList);
 
 	bool HasEmitter() const { return SystemToolkitMode == ESystemToolkitMode::Emitter && Emitter != nullptr; }
@@ -208,6 +209,33 @@ private:
 	void CaptureAssetThumbnail() const;
 	void CaptureEmitterThumbnail(FGuid EmitterGuid);
 	void OnThumbnailCaptured(UTexture2D* Thumbnail, TOptional<FGuid> EmitterGuid);
+
+	/** The asset whose package owns the thumbnail: the system in system mode, the emitter asset in emitter mode. */
+	UObject* GetThumbnailTargetAsset() const;
+
+	/**
+	 * Captures a package thumbnail from the level viewport last worked in, which is not necessarily the active one when
+	 * several are open. Leaves the asset's own thumbnail untouched so the Content Browser keeps ownership of it.
+	 */
+	void CaptureAssetThumbnailFromLevelViewport();
+	bool CanCaptureAssetThumbnailFromLevelViewport() const;
+	FText GetCaptureThumbnailFromLevelViewportTooltip() const;
+
+	/**
+	 * Clears both the asset thumbnail and the package thumbnail. In emitter mode the asset half is applied to the
+	 * original emitter immediately rather than deferred behind Apply, so that both halves commit together.
+	 */
+	void ClearAssetThumbnail();
+	void ClearPackageThumbnail();
+	bool CanClearThumbnail() const;
+
+	/**
+	 * True when a thumbnail stored on the asset will have the Niagara thumbnail renderer draw it in preference to any
+	 * cached package thumbnail. In emitter mode this covers the original asset and a thumbnail still pending on the
+	 * editable copy, since Apply would move the latter onto the former.
+	 */
+	bool HasAssetThumbnail() const;
+	bool HasPackageThumbnail() const;
 
 	void ManageVersions();
 	TSharedPtr<FNiagaraEmitterViewModel> GetEditedEmitterViewModel() const;
