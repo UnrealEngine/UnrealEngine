@@ -13,6 +13,7 @@
 #include <atomic>
 
 class FVulkanDevice;
+class FVulkanComputePipeline;
 class FVulkanGraphicsPipelineState;
 class FVulkanShader;
 
@@ -23,15 +24,16 @@ enum class EVulkanPipelineBinaryCacheType : uint8
 	FragmentShader,
 	// FragmentOutput: low counts and fast to create, will not be cached
 	OptimizedPipeline,
+	ComputePipeline,
 	Count
 };
 
 enum class EVulkanPipelineBinaryCacheMode : uint8
 {
 	Disabled,               // Use graphics pipeline libraries without any caching
-	CacheAll,               // Cache everything: libraries and optimized pipelines
+	CacheAll,               // Cache everything: libraries, optimized pipelines and compute pipelines
 	ShaderLibrariesOnly,    // Only cache the shader pipeline libraries
-	OptimizedPipelinesOnly, // Only caches the fully optimized pipelines
+	OptimizedPipelinesOnly, // Only cache the complete pipelines: fully optimized graphics and compute
 	Count
 };
 
@@ -55,6 +57,7 @@ public:
 
 	void InitAndLoad();
 
+	VkPipeline LinkComputePipeline(FVulkanComputePipeline& ComputePipelineState, VkComputePipelineCreateInfo& InCreateInfo);
 	VkPipeline LinkGraphicsPipeline(FVulkanGraphicsPipelineState& GraphicsPipelineState);
 	VkPipeline CreatePreRasterShaderLibrary(FVulkanShader* Shader, VkShaderStageFlagBits StageFlag);
 	VkPipeline CreatePixelShaderLibrary(FVulkanShader* PixelShader);
@@ -112,13 +115,17 @@ private:
 	VkPipeline CreateGraphicsPipelineLibrary(EVulkanPipelineBinaryCacheType CacheType, const VkGraphicsPipelineCreateInfo& InCreateInfo, FVulkanShader* Shader);
 	void CreateSpecializedGraphicsPipelineLibrary(EVulkanPipelineBinaryCacheType CacheType, VkGraphicsPipelineCreateInfo& InCreateInfo, FVulkanShader* Shader);
 
-	VkPipeline CreateFromBinaries(const FCacheEntry& Entry, VkGraphicsPipelineCreateInfo& CreateInfo, TArrayView<FVulkanShader*> ShaderRefs);
-	VkPipeline CreateAndCapture(FCache& Cache, const FPipelineKey& PipelineKey, VkGraphicsPipelineCreateInfo& CreateInfo, VkPipelineCreateFlags2CreateInfo& Flags2CreateInfo, TArrayView<FVulkanShader*> ShaderRefs);
-	VkPipeline FindPipeline(EVulkanPipelineBinaryCacheType CacheType, VkGraphicsPipelineCreateInfo& CreateInfo, const FPipelineKey& PipelineKey, TArrayView<FVulkanShader*> ShaderRefs);
+	template <typename TPipelineCreateInfo>
+	VkPipeline CreateFromBinaries(const FCacheEntry& Entry, TPipelineCreateInfo& CreateInfo, TArrayView<FVulkanShader*> ShaderRefs);
+	template <typename TPipelineCreateInfo>
+	VkPipeline CreateAndCapture(FCache& Cache, const FPipelineKey& PipelineKey, TPipelineCreateInfo& CreateInfo, VkPipelineCreateFlags2CreateInfo& Flags2CreateInfo, TArrayView<FVulkanShader*> ShaderRefs);
+	template <typename TPipelineCreateInfo>
+	VkPipeline FindPipeline(EVulkanPipelineBinaryCacheType CacheType, TPipelineCreateInfo& CreateInfo, const FPipelineKey& PipelineKey, TArrayView<FVulkanShader*> ShaderRefs);
 	void DispatchReplacementTask(FVulkanGraphicsPipelineState& GraphicsPipelineState, const VkPipeline FastLinkedPipeline, const FPipelineKey& PipelineKey);
 
-	// Adds a crash context to vkCreateGraphicsPipelines with shader hashes
+	// Add a crash context with shader hashes around the pipeline creation calls
 	VkPipeline WrappedCreateGraphicsPipelines(VkGraphicsPipelineCreateInfo& CreateInfo, TArrayView<FVulkanShader*> ShaderRefs);
+	VkPipeline WrappedCreateComputePipelines(VkComputePipelineCreateInfo& CreateInfo, TArrayView<FVulkanShader*> ShaderRefs);
 
 	FString GetCacheFilename(EVulkanPipelineBinaryCacheType CacheType) const;
 	void PruneStaleCacheFiles();

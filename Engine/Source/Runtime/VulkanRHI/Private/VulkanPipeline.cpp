@@ -124,7 +124,7 @@ static FAutoConsoleVariableRef GEnableGfxPipelineCrashContextCvar(
 	ECVF_Default | ECVF_RenderThreadSafe
 );
 
-static bool GEnableComputePipelineCrashContext = !PLATFORM_ANDROID;
+bool GEnableComputePipelineCrashContext = !PLATFORM_ANDROID;
 static FAutoConsoleVariableRef GEnableComputePipelineCrashContextCvar(
 	TEXT("r.Vulkan.EnableComputePipelineCrashContext"),
 	GEnableComputePipelineCrashContext,
@@ -2831,20 +2831,6 @@ FVulkanComputePipeline* FVulkanPipelineStateCacheManager::CreateComputePipeline(
 		}
 	}
 
-	VkPipelineCreateFlags2CreateInfo Flags2CreateInfo;
-	if (Shader->UsesBindless())
-	{
-		Flags2CreateInfo = {
-			.sType = VK_STRUCTURE_TYPE_PIPELINE_CREATE_FLAGS_2_CREATE_INFO,
-			.pNext = nullptr,
-			.flags = PipelineInfo.flags | Device->GetBindlessDescriptorManager()->GetPipelineCreateFlag()
-		};
-
-		PipelineInfo.flags = 0;
-
-		AddToPNext(PipelineInfo, Flags2CreateInfo);
-	}
-
 	VkShaderDescriptorSetAndBindingMappingInfoEXT BindingMappingInfo;
 	if (Device->GetBindlessDescriptorManager()->UseDescriptorHeaps())
 	{
@@ -2860,28 +2846,50 @@ FVulkanComputePipeline* FVulkanPipelineStateCacheManager::CreateComputePipeline(
 	}
 
 
-	VkResult Result;
+	VkResult Result = VK_SUCCESS;
 	{
-#if WITH_ADDITIONAL_CRASH_CONTEXTS
-		// during a crash write out the shader hashes and give the platform's pipeline crash handler an opportunity.
-		const uint32 ThreadId = FPlatformTLS::GetCurrentThreadId();
-		auto AddToCrash = [VulkanShader=(FVulkanShader*)Shader, ThreadId](FCrashContextExtendedWriter& Writer)
-		{
-			constexpr bool bIsPrecompileJob = false;
-			TConstArrayView<FVulkanShader*> ShaderView(&VulkanShader, (int32)1);
-
-			TCHAR ExtraString[64] = { 0 };
-			FCString::Snprintf(ExtraString, UE_ARRAY_COUNT(ExtraString), TEXT("(tid:%u)"), ThreadId);
-
-			FVulkanPlatform::OnCreatePipelineCrash(Writer, ShaderView, ExtraString, bIsPrecompileJob);
-		};
-
-		UE_ADD_CRASH_CONTEXT_SCOPE((GEnableComputePipelineCrashContext ? MoveTemp(AddToCrash) : TUniqueFunction<void(FCrashContextExtendedWriter&)>([](FCrashContextExtendedWriter&) {})));
-#endif
-
 		QUICK_SCOPE_CYCLE_COUNTER(STAT_VulkanComputePSOCreate);
-		FScopedPipelineCache PipelineCacheShared = GlobalPSOCache.Get(EPipelineCacheAccess::Shared);
-		Result = VulkanRHI::vkCreateComputePipelines(Device->GetHandle(), PipelineCacheShared.Get(), 1, &PipelineInfo, VULKAN_CPU_ALLOCATOR, &Pipeline->Pipeline);
+
+		// When GraphicPipelineLibraries are supported, use the PipelineBinaryCacheManager to cache the compute pipeline
+		if (Device->SupportsGraphicPipelineLibraries())
+		{
+			Pipeline->Pipeline = Device->GetPipelineBinaryCacheManager()->LinkComputePipeline(*Pipeline, PipelineInfo);
+		}
+		else
+		{
+#if WITH_ADDITIONAL_CRASH_CONTEXTS
+			// during a crash write out the shader hashes and give the platform's pipeline crash handler an opportunity.
+			const uint32 ThreadId = FPlatformTLS::GetCurrentThreadId();
+			auto AddToCrash = [VulkanShader = (FVulkanShader*)Shader, ThreadId](FCrashContextExtendedWriter& Writer)
+				{
+					constexpr bool bIsPrecompileJob = false;
+					TConstArrayView<FVulkanShader*> ShaderView(&VulkanShader, (int32)1);
+
+					TCHAR ExtraString[64] = { 0 };
+					FCString::Snprintf(ExtraString, UE_ARRAY_COUNT(ExtraString), TEXT("(tid:%u)"), ThreadId);
+
+					FVulkanPlatform::OnCreatePipelineCrash(Writer, ShaderView, ExtraString, bIsPrecompileJob);
+				};
+
+			UE_ADD_CRASH_CONTEXT_SCOPE((GEnableComputePipelineCrashContext ? MoveTemp(AddToCrash) : TUniqueFunction<void(FCrashContextExtendedWriter&)>([](FCrashContextExtendedWriter&) {})));
+#endif
+			VkPipelineCreateFlags2CreateInfo Flags2CreateInfo;
+			if (Shader->UsesBindless())
+			{
+				Flags2CreateInfo = {
+					.sType = VK_STRUCTURE_TYPE_PIPELINE_CREATE_FLAGS_2_CREATE_INFO,
+					.pNext = nullptr,
+					.flags = PipelineInfo.flags | Device->GetBindlessDescriptorManager()->GetPipelineCreateFlag()
+				};
+
+				PipelineInfo.flags = 0;
+
+				AddToPNext(PipelineInfo, Flags2CreateInfo);
+			}
+
+			FScopedPipelineCache PipelineCacheShared = GlobalPSOCache.Get(EPipelineCacheAccess::Shared);
+			Result = VulkanRHI::vkCreateComputePipelines(Device->GetHandle(), PipelineCacheShared.Get(), 1, &PipelineInfo, VULKAN_CPU_ALLOCATOR, &Pipeline->Pipeline);
+		}
 	}
 
 	if (Result != VK_SUCCESS)

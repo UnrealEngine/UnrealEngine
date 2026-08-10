@@ -26,9 +26,9 @@ static FAutoConsoleVariableRef GVulkanPipelineBinaryCacheModeCVar(
 	GVulkanPipelineBinaryCacheMode,
 	TEXT("Selects which elements the VK_KHR_pipeline_binary based cache stores for the graphics pipeline library code paths.\n")
 	TEXT("0: Disabled, nothing is cached (default)\n")
-	TEXT("1: Cache the shader libraries and the optimized pipelines\n")
-	TEXT("2: Cache the shader libraries only\n")
-	TEXT("3: Cache the optimized pipelines only"),
+	TEXT("1: Cache everything: shader libraries, optimized graphics pipelines and compute pipelines\n")
+	TEXT("2: Cache the shader libraries only (includes compute shaders)\n")
+	TEXT("3: Cache the complete pipelines only: fully optimized graphics and compute"),
 	ECVF_ReadOnly
 );
 
@@ -85,7 +85,8 @@ static const TCHAR* GVulkanPipelineBinaryCacheNames[] =
 	TEXT("PreRasterShaders"),
 	TEXT("FragmentShader"),
 //	TEXT("FragmentOutput"),
-	TEXT("OptimizedPipeline")
+	TEXT("OptimizedPipeline"),
+	TEXT("ComputePipeline")
 };
 static_assert(UE_ARRAY_COUNT(GVulkanPipelineBinaryCacheNames) == (int32)EVulkanPipelineBinaryCacheType::Count, "Cache name table out of sync with EVulkanPipelineBinaryCacheType!");
 
@@ -199,15 +200,23 @@ bool FVulkanPipelineBinaryCacheManager::IsCacheTypeEnabled(EVulkanPipelineBinary
 		return false;
 	}
 
-	if (CacheType == EVulkanPipelineBinaryCacheType::OptimizedPipeline)
+	switch (CacheType)
 	{
-		// Cache Optimized Pipelines in mode 1=All or 3=OptimizedOnly
-		return (GVulkanPipelineBinaryCacheMode == (int32)EVulkanPipelineBinaryCacheMode::CacheAll) || (GVulkanPipelineBinaryCacheMode == (int32)EVulkanPipelineBinaryCacheMode::OptimizedPipelinesOnly);
-	}
-	else
-	{
+	case EVulkanPipelineBinaryCacheType::PreRasterShaders:
+	case EVulkanPipelineBinaryCacheType::FragmentShader:
 		// Cache shader libraries in mode 1=All or 2=LibrariesOnly
 		return (GVulkanPipelineBinaryCacheMode == (int32)EVulkanPipelineBinaryCacheMode::CacheAll) || (GVulkanPipelineBinaryCacheMode == (int32)EVulkanPipelineBinaryCacheMode::ShaderLibrariesOnly);
+	case EVulkanPipelineBinaryCacheType::OptimizedPipeline:
+		// Cache complete pipelines in mode 1=All or 3=OptimizedOnly
+		return (GVulkanPipelineBinaryCacheMode == (int32)EVulkanPipelineBinaryCacheMode::CacheAll) || (GVulkanPipelineBinaryCacheMode == (int32)EVulkanPipelineBinaryCacheMode::OptimizedPipelinesOnly);
+	case EVulkanPipelineBinaryCacheType::ComputePipeline:
+		// Cache compute when individual shaders or full pipelines are cached
+		return (GVulkanPipelineBinaryCacheMode == (int32)EVulkanPipelineBinaryCacheMode::CacheAll) || 
+			(GVulkanPipelineBinaryCacheMode == (int32)EVulkanPipelineBinaryCacheMode::ShaderLibrariesOnly) || 
+			(GVulkanPipelineBinaryCacheMode == (int32)EVulkanPipelineBinaryCacheMode::OptimizedPipelinesOnly);
+	default:
+		checkNoEntry();
+		return false;
 	}
 }
 
@@ -437,7 +446,8 @@ void FVulkanPipelineBinaryCacheManager::Tick()
 }
 
 
-VkPipeline FVulkanPipelineBinaryCacheManager::FindPipeline(EVulkanPipelineBinaryCacheType CacheType, VkGraphicsPipelineCreateInfo& CreateInfo, const FPipelineKey& PipelineKey, TArrayView<FVulkanShader*> ShaderRefs)
+template <typename TPipelineCreateInfo>
+VkPipeline FVulkanPipelineBinaryCacheManager::FindPipeline(EVulkanPipelineBinaryCacheType CacheType, TPipelineCreateInfo& CreateInfo, const FPipelineKey& PipelineKey, TArrayView<FVulkanShader*> ShaderRefs)
 {
 	FCache& Cache = Caches[(int32)CacheType];
 
@@ -719,7 +729,8 @@ VkPipeline FVulkanPipelineBinaryCacheManager::CreateGraphicsPipelineLibrary(EVul
 	return Pipeline;
 }
 
-VkPipeline FVulkanPipelineBinaryCacheManager::CreateFromBinaries(const FCacheEntry& Entry, VkGraphicsPipelineCreateInfo& CreateInfo, TArrayView<FVulkanShader*> ShaderRefs)
+template <typename TPipelineCreateInfo>
+VkPipeline FVulkanPipelineBinaryCacheManager::CreateFromBinaries(const FCacheEntry& Entry, TPipelineCreateInfo& CreateInfo, TArrayView<FVulkanShader*> ShaderRefs)
 {
 	const int32 BinaryCount = Entry.Binaries.Num();
 
@@ -776,7 +787,14 @@ VkPipeline FVulkanPipelineBinaryCacheManager::CreateFromBinaries(const FCacheEnt
 		const void* OriginalPNext = CreateInfo.pNext;
 		BinaryInfo.pNext = OriginalPNext;
 		CreateInfo.pNext = &BinaryInfo;
-		Result = VulkanRHI::vkCreateGraphicsPipelines(Device.GetHandle(), VK_NULL_HANDLE, 1, &CreateInfo, VULKAN_CPU_ALLOCATOR, &OutPipeline);
+		if constexpr (std::is_same_v<TPipelineCreateInfo, VkComputePipelineCreateInfo>)
+		{
+			Result = VulkanRHI::vkCreateComputePipelines(Device.GetHandle(), VK_NULL_HANDLE, 1, &CreateInfo, VULKAN_CPU_ALLOCATOR, &OutPipeline);
+		}
+		else
+		{
+			Result = VulkanRHI::vkCreateGraphicsPipelines(Device.GetHandle(), VK_NULL_HANDLE, 1, &CreateInfo, VULKAN_CPU_ALLOCATOR, &OutPipeline);
+		}
 		CreateInfo.pNext = OriginalPNext;
 		if (Result != VK_SUCCESS)
 		{
@@ -795,12 +813,21 @@ VkPipeline FVulkanPipelineBinaryCacheManager::CreateFromBinaries(const FCacheEnt
 	return OutPipeline;
 }
 
-VkPipeline FVulkanPipelineBinaryCacheManager::CreateAndCapture(FCache& Cache, const FPipelineKey& PipelineKey, VkGraphicsPipelineCreateInfo& CreateInfo, VkPipelineCreateFlags2CreateInfo& Flags2CreateInfo, TArrayView<FVulkanShader*> ShaderRefs)
+template <typename TPipelineCreateInfo>
+VkPipeline FVulkanPipelineBinaryCacheManager::CreateAndCapture(FCache& Cache, const FPipelineKey& PipelineKey, TPipelineCreateInfo& CreateInfo, VkPipelineCreateFlags2CreateInfo& Flags2CreateInfo, TArrayView<FVulkanShader*> ShaderRefs)
 {
-	// The flags struct is owned by CreateGraphicsPipeline and only lives for this creation, safe to modify in place.
+	// The flags struct only lives for this creation, safe to modify in place.
 	Flags2CreateInfo.flags |= VK_PIPELINE_CREATE_2_CAPTURE_DATA_BIT_KHR;
 
-	const VkPipeline OutPipeline = WrappedCreateGraphicsPipelines(CreateInfo, ShaderRefs);
+	VkPipeline OutPipeline = VK_NULL_HANDLE;
+	if constexpr (std::is_same_v<TPipelineCreateInfo, VkComputePipelineCreateInfo>)
+	{
+		OutPipeline = WrappedCreateComputePipelines(CreateInfo, ShaderRefs);
+	}
+	else
+	{
+		OutPipeline = WrappedCreateGraphicsPipelines(CreateInfo, ShaderRefs);
+	}
 
 	// Before we return the pipeline, strip out its capture data
 	ON_SCOPE_EXIT
@@ -1472,3 +1499,71 @@ VkPipeline FVulkanPipelineBinaryCacheManager::WrappedCreateGraphicsPipelines(VkG
 	return OutPipeline;
 }
 
+extern bool GEnableComputePipelineCrashContext;
+VkPipeline FVulkanPipelineBinaryCacheManager::WrappedCreateComputePipelines(VkComputePipelineCreateInfo& CreateInfo, TArrayView<FVulkanShader*> Shaders)
+{
+#if WITH_ADDITIONAL_CRASH_CONTEXTS
+	// during a crash write out the shader hashes and give the platform's pipeline crash handler an opportunity.
+	const uint32 ThreadId = FPlatformTLS::GetCurrentThreadId();
+	auto AddToCrash = [Shaders, ThreadId](FCrashContextExtendedWriter& Writer)
+	{
+		TCHAR ExtraString[64] = { 0 };
+		FCString::Snprintf(ExtraString, UE_ARRAY_COUNT(ExtraString), TEXT("(tid:%u)"), ThreadId);
+		FVulkanPlatform::OnCreatePipelineCrash(Writer, Shaders, ExtraString, false);
+	};
+
+	UE_ADD_CRASH_CONTEXT_SCOPE((GEnableComputePipelineCrashContext ? MoveTemp(AddToCrash) : TUniqueFunction<void(FCrashContextExtendedWriter&)>([](FCrashContextExtendedWriter&) {})));
+#endif
+
+	VkPipeline OutPipeline = VK_NULL_HANDLE;
+	VERIFYVULKANRESULT(VulkanRHI::vkCreateComputePipelines(Device.GetHandle(), VK_NULL_HANDLE, 1, &CreateInfo, VULKAN_CPU_ALLOCATOR, &OutPipeline));
+	return OutPipeline;
+}
+
+
+VkPipeline FVulkanPipelineBinaryCacheManager::LinkComputePipeline(FVulkanComputePipeline& ComputePipelineState, VkComputePipelineCreateInfo& InCreateInfo)
+{
+	checkfSlow(!FindPNext<VkPipelineCreateFlags2CreateInfo>(VK_STRUCTURE_TYPE_PIPELINE_CREATE_FLAGS_2_CREATE_INFO, InCreateInfo.pNext),
+		TEXT("VkPipelineCreateFlags2CreateInfo should not be added to pNext chain."));
+
+	FVulkanShader* Shader = ResourceCast(ComputePipelineState.GetComputeShader());
+	TArrayView<FVulkanShader*> ShaderView(&Shader, 1);
+
+	VkPipelineCreateFlags2CreateInfo Flags2CreateInfo = {
+			.sType = VK_STRUCTURE_TYPE_PIPELINE_CREATE_FLAGS_2_CREATE_INFO,
+			.pNext = nullptr,
+			.flags = InCreateInfo.flags | Device.GetBindlessDescriptorManager()->GetPipelineCreateFlag()
+	};
+	InCreateInfo.flags = 0;
+	AddToPNext(InCreateInfo, Flags2CreateInfo);
+
+	if (!IsCacheTypeEnabled(EVulkanPipelineBinaryCacheType::ComputePipeline))
+	{
+		return WrappedCreateComputePipelines(InCreateInfo, ShaderView);
+	}
+
+	// Key the lookup on the pristine create info, before any capture or binary structs are chained in.
+	const VkPipelineCreateInfoKHR WrappedCreateInfo = {
+		.sType = VK_STRUCTURE_TYPE_PIPELINE_CREATE_INFO_KHR,
+		.pNext = &InCreateInfo
+	};
+
+	VkPipelineBinaryKeyKHR VulkanPipelineKey;
+	ZeroVulkanStruct(VulkanPipelineKey, VK_STRUCTURE_TYPE_PIPELINE_BINARY_KEY_KHR);
+	if (VulkanRHI::vkGetPipelineKeyKHR(Device.GetHandle(), &WrappedCreateInfo, &VulkanPipelineKey) != VK_SUCCESS)
+	{
+		return WrappedCreateComputePipelines(InCreateInfo, ShaderView);
+	}
+	const FPipelineKey PipelineKey(VulkanPipelineKey);
+
+	VkPipeline Pipeline = FindPipeline(EVulkanPipelineBinaryCacheType::ComputePipeline, InCreateInfo, PipelineKey, ShaderView);
+	if (Pipeline != VK_NULL_HANDLE)
+	{
+		return Pipeline;
+	}
+
+	INC_DWORD_STAT(STAT_VulkanPipelineBinaryCacheMisses);
+
+	FCache& Cache = Caches[(int32)EVulkanPipelineBinaryCacheType::ComputePipeline];
+	return CreateAndCapture(Cache, PipelineKey, InCreateInfo, Flags2CreateInfo, ShaderView);
+}
