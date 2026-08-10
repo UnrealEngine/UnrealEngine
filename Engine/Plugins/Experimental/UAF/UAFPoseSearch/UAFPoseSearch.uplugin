@@ -58,5 +58,10 @@
 			"Type" : "UncookedOnly",
 			"LoadingPhase" : "Default"
 		},
+		{
+			"Name" : "UAFPoseSearchEditor",
+			"Type" : "Editor",
+			"LoadingPhase" : "Default"
+		},
 	]
 }
