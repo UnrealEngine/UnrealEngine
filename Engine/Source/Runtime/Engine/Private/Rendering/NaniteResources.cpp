@@ -2201,8 +2201,7 @@ ERayTracingPrimitiveFlags FSceneProxy::GetRayTracingPrimitiveFlags()
 	const int32 ValidLODIndex = GetFirstValidRaytracingGeometryLODIndex(NaniteRayTracingMode);
 	if (ValidLODIndex == INDEX_NONE)
 	{
-		// Use Skip flag here since Excluded primitives don't get cached ray tracing state updated even if it's marked dirty.
-		// ERayTracingPrimitiveFlags::Exclude should only be used for conditions that will cause proxy to be recreated when they change.
+		// Use Skip rather than Exclude so the primitive drives reference based residency.
 		ERayTracingPrimitiveFlags ResultFlags = ERayTracingPrimitiveFlags::Skip;
 
 		if (bIsRayTracingFarField)
@@ -3084,9 +3083,7 @@ ERayTracingPrimitiveFlags FSkinnedSceneProxy::GetRayTracingPrimitiveFlags()
 
 		if (LODIndex == INDEX_NONE)
 		{
-
-			// Use Skip flag here since Excluded primitives don't get cached ray tracing state updated even if it's marked dirty.
-			// ERayTracingPrimitiveFlags::Exclude should only be used for conditions that will cause proxy to be recreated when they change.
+			// Use Skip rather than Exclude so the primitive drives reference based residency.
 			ERayTracingPrimitiveFlags ResultFlags = ERayTracingPrimitiveFlags::Skip;
 
 			if (bIsRayTracingFarField)

@@ -242,7 +242,8 @@ enum class ERayTracingPrimitiveFlags : uint8
 	// Excluded proxies will skip visibility checks
 	Exclude = 1 << 1,
 
-	// Similar to Exclude however scene proxy will still go through culling and run relevant logic when it is deemed visible
+	// Similar to Exclude however scene proxy will still go through culling and run relevant logic when it is deemed visible.
+	// Unlike Exclude, Skip primitives still register their ray tracing geometry group as referenced, driving reference based residency.
 	Skip = 1 << 2,
 
 	// Caching flags:
