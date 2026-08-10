@@ -52,8 +52,8 @@ void URigVMNode::Serialize(FArchive& Ar)
 	// unconditionally, so restore the "pins are non-null after load" invariant in one
 	// place here rather than guarding every call site. 
 	const int32 NumNullPins = Pins.Remove(nullptr) + OrphanedPins.Remove(nullptr);
-	UE_CLOG(NumNullPins > 0, LogRigVMDeveloper, Warning,
-		TEXT("RigVMNode '%s' in asset '%s': removed %d null pin(s) after load; the asset is likely corrupt."),
+	UE_CLOGF(NumNullPins > 0, LogRigVMDeveloper, Warning,
+		"RigVMNode '%ls' in asset '%ls': removed %d null pin(s) after load; the asset is likely corrupt.",
 		*GetNodePath(true), *GetPackage()->GetPathName(), NumNullPins);
 
 	for (const FString& TraitRootPinName : TraitRootPinNames)

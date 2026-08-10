@@ -79,8 +79,8 @@ void URigVMPin::Serialize(FArchive& Ar)
 	// Same invariant as URigVMNode::Serialize, one level down: a corrupt asset can
 	// leave null entries in SubPins, which recursive subpin walks dereference. 
 	const int32 NumNullSubPins = SubPins.Remove(nullptr);
-	UE_CLOG(NumNullSubPins > 0, LogRigVMDeveloper, Warning,
-			TEXT("RigVMPin '%s' in asset '%s': removed %d null sub-pin(s) after load; the asset is likely corrupt."),
+	UE_CLOGF(NumNullSubPins > 0, LogRigVMDeveloper, Warning,
+			"RigVMPin '%ls' in asset '%ls': removed %d null sub-pin(s) after load; the asset is likely corrupt.",
 			*GetPinPath(), *GetPackage()->GetPathName(), NumNullSubPins);
 }
 
