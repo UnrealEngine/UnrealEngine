@@ -2,6 +2,7 @@
 
 #include "MuCOE/Nodes/CONodeAnimClassLink.h"
 
+#include "MuCO/CustomizableObjectCustomVersion.h"
 #include "MuCOE/EdGraphSchema_CustomizableObject.h"
 #include "ScopedTransaction.h"
 
@@ -36,10 +37,10 @@ UCustomizableObjectNodeRemapPins* UCONodeAnimClassLink::CreateRemapPinsDefault()
 
 void UCONodeAnimClassLink::AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins)
 {
-	OutputPin = CustomCreatePin(EGPD_Output, UEdGraphSchema_CustomizableObject::PC_AnimClass_Passthrough, TEXT("Anim Class"),
+	OutputPin = CustomCreatePin(EGPD_Output, UEdGraphSchema_CustomizableObject::PC_AnimClass, TEXT("Anim Class"),
 		LOCTEXT("AnimClass", "Anim Class"));
 
-	BasePin = CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_AnimClass_Passthrough, TEXT("Base"),
+	BasePin = CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_AnimClass, TEXT("Base"),
 		LOCTEXT("Base", "Base"));
 
 	// Regenerate the dynamic Added pins from the old pins.
@@ -66,6 +67,23 @@ void UCONodeAnimClassLink::AllocateDefaultPins(UCustomizableObjectNodeRemapPins*
 }
 
 
+void UCONodeAnimClassLink::BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion)
+{
+	Super::BackwardsCompatibleFixup(CustomizableObjectCustomVersion);
+
+	if (CustomizableObjectCustomVersion == FCustomizableObjectCustomVersion::AnimClassPinCategory)
+	{
+		for (UEdGraphPin* Pin : Pins)
+		{
+			if (Pin->PinType.PinCategory == UEdGraphSchema_CustomizableObject::PC_AnimClass_Passthrough)
+			{
+				Pin->PinType.PinCategory = UEdGraphSchema_CustomizableObject::PC_AnimClass;
+			}
+		}
+	}
+}
+
+
 FText UCONodeAnimClassLink::GetNodeTitle(ENodeTitleType::Type TitleType) const
 {
 	return LOCTEXT("Anim_Class_Link", "Anim Class Link");
@@ -75,7 +93,7 @@ FText UCONodeAnimClassLink::GetNodeTitle(ENodeTitleType::Type TitleType) const
 FLinearColor UCONodeAnimClassLink::GetNodeTitleColor() const
 {
 	const UEdGraphSchema_CustomizableObject* Schema = GetDefault<UEdGraphSchema_CustomizableObject>();
-	return Schema->GetPinTypeColor(UEdGraphSchema_CustomizableObject::PC_AnimClass_Passthrough);
+	return Schema->GetPinTypeColor(UEdGraphSchema_CustomizableObject::PC_AnimClass);
 }
 
 
@@ -210,7 +228,7 @@ bool UCONodeAnimClassLink::IsAddedPin(const UEdGraphPin& Pin) const
 UEdGraphPin* UCONodeAnimClassLink::CreateAddedPin(UCONodeAnimClassLinkAddedPinData* InPinData)
 {
 	const FName NewPinName = TEXT("Added");
-	return CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_AnimClass_Passthrough, NewPinName,
+	return CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_AnimClass, NewPinName,
 		LOCTEXT("Added", "Added"), InPinData);
 }
 

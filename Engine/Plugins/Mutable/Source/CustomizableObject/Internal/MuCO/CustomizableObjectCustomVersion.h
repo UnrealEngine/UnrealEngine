@@ -286,6 +286,8 @@ struct FCustomizableObjectCustomVersion
 
 		SkeletalMeshComponentAddAnimClassPin,			// Added the passthrough Anim Class input pin to the Skeletal Mesh Component node.
 
+		AnimClassPinCategory,
+
 		// -----<new versions can be added above this line>-------------------------------------------------
 		VersionPlusOne,
 		LatestVersion = VersionPlusOne - 1

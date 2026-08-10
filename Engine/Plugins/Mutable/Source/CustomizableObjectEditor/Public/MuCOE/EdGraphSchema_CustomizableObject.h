@@ -36,6 +36,7 @@ public:
 	static UE_API const FName PC_SkeletalMesh_Passthrough;
 	static UE_API const FName PC_SkeletalMesh_Object;
 	static UE_API const FName PC_AnimClass_Passthrough;
+	static UE_API const FName PC_AnimClass;
 	static UE_API const FName PC_Texture;
 	static UE_API const FName PC_Texture_Passthrough;
 	static UE_API const FName PC_Texture_Object;

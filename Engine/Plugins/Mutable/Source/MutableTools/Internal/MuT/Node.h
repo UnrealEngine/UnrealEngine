@@ -160,6 +160,7 @@ namespace UE::Mutable::Private
 			SkeletalMeshObjectSwitch,
 
 			AnimClass,
+			AnimClassConstant,
 			AnimClassParameter,
 			AnimClassLink,
 			AnimClassSwitch,

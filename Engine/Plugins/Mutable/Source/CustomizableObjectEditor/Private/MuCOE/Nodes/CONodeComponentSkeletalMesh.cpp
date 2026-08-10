@@ -89,7 +89,7 @@ void UCONodeComponentSkeletalMesh::AllocateDefaultPins(UCustomizableObjectNodeRe
 	Super::AllocateDefaultPins(RemapPins);
 
 	SkeletalMeshPin = CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_SkeletalMesh_Passthrough);
-	AnimClassPin = CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_AnimClass_Passthrough);
+	AnimClassPin = CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_AnimClass);
 	OverlayMaterialPin = CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_Material, TEXT("Overlay Material"),
 		LOCTEXT("OverlayMaterial", "Overlay Material"));
 	
@@ -133,12 +133,23 @@ void UCONodeComponentSkeletalMesh::BackwardsCompatibleFixup(int32 CustomizableOb
 		FCreatePinParams PinParams;
 		PinParams.Index = SkeletalMeshPinIndex + 1;
 		
-		const FName NewPinName = UEdGraphSchema_CustomizableObject::GetPinCategoryName(UEdGraphSchema_CustomizableObject::PC_AnimClass_Passthrough);
+		const FName NewPinName = UEdGraphSchema_CustomizableObject::GetPinCategoryName(UEdGraphSchema_CustomizableObject::PC_AnimClass);
 		
-		UEdGraphPin* NewAnimClassPin = CreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_AnimClass_Passthrough, NewPinName, PinParams);
-		NewAnimClassPin->PinFriendlyName = UEdGraphSchema_CustomizableObject::GetPinFriendlyName(UEdGraphSchema_CustomizableObject::PC_AnimClass_Passthrough);
+		UEdGraphPin* NewAnimClassPin = CreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_AnimClass, NewPinName, PinParams);
+		NewAnimClassPin->PinFriendlyName = UEdGraphSchema_CustomizableObject::GetPinFriendlyName(UEdGraphSchema_CustomizableObject::PC_AnimClass);
 
 		AnimClassPin = NewAnimClassPin;
+	}
+
+	else if (CustomizableObjectCustomVersion == FCustomizableObjectCustomVersion::AnimClassPinCategory)
+	{
+		if (UEdGraphPin* Pin = AnimClassPin.Get())
+		{
+			if (Pin->PinType.PinCategory == UEdGraphSchema_CustomizableObject::PC_AnimClass_Passthrough)
+			{
+				Pin->PinType.PinCategory = UEdGraphSchema_CustomizableObject::PC_AnimClass;
+			}
+		}
 	}
 }
 

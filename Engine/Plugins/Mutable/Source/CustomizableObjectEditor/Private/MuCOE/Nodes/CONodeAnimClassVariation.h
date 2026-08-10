@@ -14,6 +14,9 @@ class UCONodeAnimClassVariation : public UCustomizableObjectNodeVariation
 public:
 	GENERATED_BODY()
 
+	// UCustomizableObjectNode interface
+	virtual void BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion) override;
+
 	// UCustomizableObjectNodeVariation interface
 	virtual FName GetCategory() const override;
 };

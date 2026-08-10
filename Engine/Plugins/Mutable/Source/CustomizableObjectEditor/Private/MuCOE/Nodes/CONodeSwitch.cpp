@@ -112,6 +112,22 @@ void UCONodeSwitch::BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersi
 		}
 	}
 	
+	else if (CustomizableObjectCustomVersion == FCustomizableObjectCustomVersion::AnimClassPinCategory)
+	{
+		if (PinType == UEdGraphSchema_CustomizableObject::PC_AnimClass_Passthrough)
+		{
+			PinType = UEdGraphSchema_CustomizableObject::PC_AnimClass;
+
+			for (UEdGraphPin* Pin : Pins)
+			{
+				if (Pin->PinType.PinCategory == UEdGraphSchema_CustomizableObject::PC_AnimClass_Passthrough)
+				{
+					Pin->PinType.PinCategory = UEdGraphSchema_CustomizableObject::PC_AnimClass;
+				}
+			}
+		}
+	}
+
 	else if (CustomizableObjectCustomVersion == FCustomizableObjectCustomVersion::PassthroughParameter)
 	{
 		const FString PinPrefix = UEdGraphSchema_CustomizableObject::GetPinCategoryName(GetCategory()).ToString() + " ";

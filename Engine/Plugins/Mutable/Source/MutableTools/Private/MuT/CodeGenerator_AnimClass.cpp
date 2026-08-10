@@ -4,9 +4,11 @@
 
 #include "MuT/ASTOpParameter.h"
 #include "MuT/ASTOpAnimClassLink.h"
+#include "MuT/ASTOpConstantAnimClass.h"
 #include "MuT/ASTOpSwitch.h"
 #include "MuT/ASTOpConditional.h"
 #include "MuT/NodeAnimClass.h"
+#include "MuT/NodeAnimClassConstant.h"
 #include "MuT/NodeAnimClassParameter.h"
 #include "MuT/NodeAnimClassLink.h"
 #include "MuT/NodeAnimClassSwitch.h"
@@ -40,6 +42,10 @@ namespace UE::Mutable::Private
 		// Generate for each different type of node
 		switch (Node->GetType()->Type)
 		{
+		case Node::EType::AnimClassConstant:
+			GenerateAnimClass_Constant(Result, Options, static_cast<const NodeAnimClassConstant*>(Node.get()));
+			break;
+
 		case Node::EType::AnimClassParameter:
 			GenerateAnimClass_Parameter(Result, Options, static_cast<const NodeAnimClassParameter*>(Node.get()));
 			break;
@@ -65,6 +71,15 @@ namespace UE::Mutable::Private
 			UE::TUniqueLock Lock(GeneratedAnimClasses.Mutex);
 			GeneratedAnimClasses.Map.Add(Key, Result);
 		}
+	}
+
+
+	void CodeGenerator::GenerateAnimClass_Constant(FAnimClassGenerationResult& Result, const FGenericGenerationOptions& Options, const NodeAnimClassConstant* Node)
+	{
+		Ptr<ASTOpConstantAnimClass> Op = new ASTOpConstantAnimClass();
+		Op->AnimClassId = Node->AnimClassId;
+
+		Result.AnimClassOp = Op;
 	}
 
 

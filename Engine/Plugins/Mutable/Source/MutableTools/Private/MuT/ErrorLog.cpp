@@ -355,6 +355,7 @@ namespace UE::Mutable::Private
 		TEXT("IS_CONDITIONAL"),
 		TEXT("IS_SWITCH"),
 
+		TEXT("AC_CONSTANT"),
 		TEXT("AC_PARAMETER"),
 		TEXT("AC_LINK"),
 		TEXT("AC_CONDITIONAL"),

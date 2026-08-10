@@ -87,6 +87,7 @@ namespace UE::Mutable::Private
 		case EOpType::ED_CONSTANT:
 		case EOpType::MA_CONSTANT:
 		case EOpType::MI_CONSTANT:
+		case EOpType::AC_CONSTANT:
         case EOpType::BO_PARAMETER:
         case EOpType::NU_PARAMETER:
         case EOpType::SC_PARAMETER:

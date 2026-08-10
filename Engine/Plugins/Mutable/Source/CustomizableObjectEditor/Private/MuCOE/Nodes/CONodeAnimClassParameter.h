@@ -13,7 +13,6 @@ class UAnimInstance;
 class UCustomizableObjectNodeRemapPins;
 
 
-/** Exposes a passthrough Anim Class (a UAnimInstance subclass) as a Customizable Object parameter. */
 UCLASS(MinimalAPI)
 class UCONodeAnimClassParameter : public UCustomizableObjectNodeParameter
 {
@@ -23,6 +22,9 @@ public:
 	/** Default value of the parameter. */
 	UPROPERTY(EditAnywhere, Category = CustomizableObject)
 	TSubclassOf<UAnimInstance> DefaultValue;
+
+	// UCustomizableObjectNode interface
+	UE_API virtual void BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion) override;
 
 	// CustomizableObjectNodeParameter interface
 	UE_API virtual FName GetCategory() const override;

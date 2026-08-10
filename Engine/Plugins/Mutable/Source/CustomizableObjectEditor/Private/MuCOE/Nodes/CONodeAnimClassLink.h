@@ -59,6 +59,7 @@ public:
 	UE_API virtual FText GetTooltipText() const override;
 
 	// UCustomizableObjectNode interface
+	UE_API virtual void BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion) override;
 	UE_API virtual UCustomizableObjectNodeRemapPins* CreateRemapPinsDefault() const override;
 	UE_API virtual bool HasPinViewer() const override;
 	UE_API virtual EAddPinNodeButtonLocation GetAddPinButtonNodeSide() const override;

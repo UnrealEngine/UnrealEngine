@@ -6,10 +6,12 @@
 #include "MuCOE/GenerateMutableSource/GenerateMutableSource.h"
 #include "MuCOE/GenerateMutableSource/GenerateMutableSourceFloat.h"
 #include "MuCOE/GraphTraversal.h"
+#include "MuCOE/Nodes/CONodeAnimClassConstant.h"
 #include "MuCOE/Nodes/CONodeAnimClassParameter.h"
 #include "MuCOE/Nodes/CONodeAnimClassLink.h"
 #include "MuCOE/Nodes/CONodeAnimClassVariation.h"
 #include "MuCOE/Nodes/CONodeSwitch.h"
+#include "MuT/NodeAnimClassConstant.h"
 #include "MuT/NodeAnimClassParameter.h"
 #include "MuT/NodeAnimClassLink.h"
 #include "MuT/NodeAnimClassSwitch.h"
@@ -130,6 +132,24 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeAnimClassVariation> Generate
 }
 
 
+UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeAnimClassConstant> GenerateMutableSourceAnimClassConstant(const UCONodeAnimClassConstant& Node, FMutableGraphGenerationContext& GenerationContext)
+{
+	using namespace UE::Mutable::Private;
+
+	UClass* AnimClass = GenerationContext.LoadClass(Node.AnimClass);
+	if (!AnimClass)
+	{
+		GenerationContext.Log(LOCTEXT("AnimClassConstantNotFound", "Could not find the Anim Class of the node."), &Node);
+		return nullptr;
+	}
+
+	Ptr<NodeAnimClassConstant> Result = new NodeAnimClassConstant();
+	Result->AnimClassId = GenerationContext.CompilationContext->PassthroughObjectFactory.Add(*AnimClass, false);
+
+	return Result;
+}
+
+
 UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeAnimClassParameter> GenerateMutableSourceAnimClassParameter(const UCONodeAnimClassParameter& Node, FMutableGraphGenerationContext& GenerationContext)
 {
 	using namespace UE::Mutable::Private;
@@ -224,7 +244,12 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeAnimClass> GenerateMutableSo
 
 	UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeAnimClass> Result;
 
-	if (const UCONodeAnimClassParameter* TypedNodeParam = Cast<UCONodeAnimClassParameter>(Node))
+	if (const UCONodeAnimClassConstant* TypedNodeConstant = Cast<UCONodeAnimClassConstant>(Node))
+	{
+		Result = GenerateMutableSourceAnimClassConstant(*TypedNodeConstant, GenerationContext);
+	}
+
+	else if (const UCONodeAnimClassParameter* TypedNodeParam = Cast<UCONodeAnimClassParameter>(Node))
 	{
 		Result = GenerateMutableSourceAnimClassParameter(*TypedNodeParam, GenerationContext);
 	}
@@ -234,7 +259,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeAnimClass> GenerateMutableSo
 		Result = GenerateMutableSourceAnimClassLink(*TypedNodeLink, GenerationContext);
 	}
 
-	else if (UCONodeSwitch* AnimClassSwitchNode = CastSwitch(Node, UEdGraphSchema_CustomizableObject::PC_AnimClass_Passthrough))
+	else if (UCONodeSwitch* AnimClassSwitchNode = CastSwitch(Node, UEdGraphSchema_CustomizableObject::PC_AnimClass))
 	{
 		Result = GenerateMutableSourceAnimClassSwitch(*AnimClassSwitchNode, GenerationContext);
 	}

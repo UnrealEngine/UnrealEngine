@@ -231,6 +231,7 @@ static const char* MutableNodeNames[] =
 	"SkeletalMeshObjectSwitch",
 
 	"AnimClass",
+	"AnimClassConstant",
 	"AnimClassParameter",
 	"AnimClassLink",
 	"AnimClassSwitch",

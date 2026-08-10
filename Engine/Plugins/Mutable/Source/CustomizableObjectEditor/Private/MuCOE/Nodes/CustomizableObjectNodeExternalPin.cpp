@@ -158,6 +158,22 @@ void UCustomizableObjectNodeExternalPin::BackwardsCompatibleFixup(int32 Customiz
 			}
 		}
 	}
+
+	else if (CustomizableObjectCustomVersion == FCustomizableObjectCustomVersion::AnimClassPinCategory)
+	{
+		if (PinType == UEdGraphSchema_CustomizableObject::PC_AnimClass_Passthrough)
+		{
+			PinType = UEdGraphSchema_CustomizableObject::PC_AnimClass;
+
+			for (UEdGraphPin* Pin : Pins)
+			{
+				if (Pin->PinType.PinCategory == UEdGraphSchema_CustomizableObject::PC_AnimClass_Passthrough)
+				{
+					Pin->PinType.PinCategory = UEdGraphSchema_CustomizableObject::PC_AnimClass;
+				}
+			}
+		}
+	}
 }
 
 

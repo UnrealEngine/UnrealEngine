@@ -1377,6 +1377,8 @@ enum class ECustomizableObjectVersions : int32
 	OBJ_LOAD,
 
 	ModifyMaterialByIndex,
+	
+	AC_CONSTANT,
 
 	// -----<new versions can be added above this line>--------
 	LastCustomizableObjectVersion

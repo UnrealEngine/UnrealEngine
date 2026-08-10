@@ -120,6 +120,17 @@ void UCustomizableObjectNodeReroute::BackwardsCompatibleFixup(int32 Customizable
 			CreatePin(EGPD_Output, UEdGraphSchema_CustomizableObject::PC_Wildcard, TEXT("OutputPin"));
 		}
 	}
+
+	else if (CustomizableObjectCustomVersion == FCustomizableObjectCustomVersion::AnimClassPinCategory)
+	{
+		for (UEdGraphPin* Pin : Pins)
+		{
+			if (Pin->PinType.PinCategory == UEdGraphSchema_CustomizableObject::PC_AnimClass_Passthrough)
+			{
+				Pin->PinType.PinCategory = UEdGraphSchema_CustomizableObject::PC_AnimClass;
+			}
+		}
+	}
 }
 
 

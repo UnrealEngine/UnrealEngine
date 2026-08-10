@@ -23,7 +23,9 @@
 #include "ContentStreaming.h"
 #include "SkinnedAssetCompiler.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Animation/AnimClassInterface.h"
 #include "Animation/AnimInstance.h"
+#include "Animation/Skeleton.h"
 #include "MuCO/CustomizableObjectSystemPrivate.h"
 #include "MuR/Parameters.h"
 #include "MuR/System.h"
@@ -965,7 +967,7 @@ bool RequiresReinitPose(USkeletalMesh* CurrentSkeletalMesh, USkeletalMesh* NewSk
 /** Recursively link the tagged sub-graphs described by an FAnimClass onto AnimInstance.
  *  FAnimClass is a tree: each linked sub-graph may itself link further sub-graphs, so
  *  we descend into the instance that was just linked in and apply its links too. */
-static void LinkAnimClassSubGraphs(UAnimInstance& AnimInstance, const UE::Mutable::Private::FAnimClass& AnimClass)
+static void LinkAnimClassSubGraphs(UAnimInstance& AnimInstance, const UE::Mutable::Private::FAnimClass& AnimClass, USkeleton* BaseSkeleton)
 {
 	for (const TPair<FName, UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FAnimClass>>& Pair : AnimClass.LinkedAnimClass)
 	{
@@ -981,11 +983,22 @@ static void LinkAnimClassSubGraphs(UAnimInstance& AnimInstance, const UE::Mutabl
 			continue;
 		}
 
-		AnimInstance.LinkAnimGraphByTag(Pair.Key, Class);
-
-		if (UAnimInstance* LinkedAnimInstance = AnimInstance.GetLinkedAnimGraphInstanceByTag(Pair.Key))
+		const IAnimClassInterface* SlottedClassInterface = IAnimClassInterface::GetFromClass(Class);
+		check(SlottedClassInterface);
+		
+		if (USkeleton* SlottedSkeleton = SlottedClassInterface->GetTargetSkeleton())
 		{
-			LinkAnimClassSubGraphs(*LinkedAnimInstance, *LinkedAnimClass);
+			if (SlottedSkeleton != BaseSkeleton)
+			{
+				SlottedSkeleton->AddCompatibleSkeleton(BaseSkeleton);
+			}
+
+			AnimInstance.LinkAnimGraphByTag(Pair.Key, Class);
+				
+			if (UAnimInstance* LinkedAnimInstance = AnimInstance.GetLinkedAnimGraphInstanceByTag(Pair.Key))
+			{
+				LinkAnimClassSubGraphs(*LinkedAnimInstance, *LinkedAnimClass, BaseSkeleton);
+			}
 		}
 	}
 }
@@ -1071,7 +1084,20 @@ void UpdateSkeletalMesh(const TSharedRef<FUpdateContextPrivate>& Context)
 				
 				if (UAnimInstance* AnimInstance = Parent->GetAnimInstance())
 				{
-					LinkAnimClassSubGraphs(*AnimInstance, *AnimClass);
+					IAnimClassInterface* AnimInstanceClassInterface = IAnimClassInterface::GetFromClass(AnimInstanceClass);
+					check(AnimInstanceClassInterface);
+					
+					USkeleton* TargetSkeleton = AnimInstanceClassInterface->GetTargetSkeleton();
+
+					if (USkeleton* CurrentSkeleton = SkeletalMesh->GetSkeleton())
+					{
+						if (CurrentSkeleton != TargetSkeleton)
+						{
+							CurrentSkeleton->AddCompatibleSkeleton(TargetSkeleton);
+						}
+
+						LinkAnimClassSubGraphs(*AnimInstance, *AnimClass, TargetSkeleton);	
+					}
 				}
 			}
 		}

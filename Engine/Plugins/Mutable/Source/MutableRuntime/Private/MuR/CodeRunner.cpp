@@ -934,6 +934,19 @@ namespace UE::Mutable::Private
 			break;
 		}
 
+		case EOpType::AC_CONSTANT:
+		{
+			MUTABLE_CPUPROFILER_SCOPE(AC_CONSTANT);
+
+			FOperation::FAnimClassConstantArgs Args = Program.GetOpArgs<FOperation::FAnimClassConstantArgs>(Item.At);
+
+			TManagedPtr<FAnimClass> Result = MakeManaged<FAnimClass>();
+			Result->PassthroughObject = FindPassthrough<UClass>(Args.AnimClassId);
+
+			StoreAnimClass(Item, Result);
+			break;
+		}
+
         default:
             if (type!=EOpType::NONE)
             {
@@ -7090,6 +7103,7 @@ namespace UE::Mutable::Private
 
 		case EOpType::ED_CONSTANT:
 		case EOpType::MI_CONSTANT:
+		case EOpType::AC_CONSTANT:
             RunCode_ConstantResource(Item);
             break;
 

@@ -133,6 +133,7 @@
 #include "MuT/NodeSkeletalMeshObjectCast.h"
 #include "MuT/NodeSkeletalMeshObjectSwitch.h"
 #include "MuT/NodeAnimClass.h"
+#include "MuT/NodeAnimClassConstant.h"
 #include "MuT/NodeAnimClassParameter.h"
 #include "MuT/NodeAnimClassLink.h"
 #include "MuT/NodeAnimClassSwitch.h"
@@ -209,6 +210,7 @@ namespace UE::Mutable::Private
 	FNodeType NodeSkeletalMeshObjectSwitch::StaticType = FNodeType(Node::EType::SkeletalMeshObjectSwitch, NodeSkeletalMeshObject::GetStaticType());
 
 	FNodeType NodeAnimClass::StaticType = FNodeType(Node::EType::AnimClass, Node::GetStaticType());
+	FNodeType NodeAnimClassConstant::StaticType = FNodeType(Node::EType::AnimClassConstant, NodeAnimClass::GetStaticType());
 	FNodeType NodeAnimClassParameter::StaticType = FNodeType(Node::EType::AnimClassParameter, NodeAnimClass::GetStaticType());
 	FNodeType NodeAnimClassLink::StaticType = FNodeType(Node::EType::AnimClassLink, NodeAnimClass::GetStaticType());
 	FNodeType NodeAnimClassSwitch::StaticType = FNodeType(Node::EType::AnimClassSwitch, NodeAnimClass::GetStaticType());

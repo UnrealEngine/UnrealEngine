@@ -588,11 +588,14 @@ namespace UE::Mutable::Private
         // Anim Class operations
         //-----------------------------------------------------------------------------------------
 
+        /** Constant passthrough anim class */
+        AC_CONSTANT,
+
+        IS_RANGE_END   = AC_CONSTANT,
+        AC_RANGE_BEGIN = IS_RANGE_END,
+
         /** User parameter (passthrough anim class) */
         AC_PARAMETER,
-
-        IS_RANGE_END   = AC_PARAMETER,
-        AC_RANGE_BEGIN = IS_RANGE_END,
 
         /** Link an added Anim Class onto a base Anim Class by tag (UAnimInstance::LinkAnimGraphByTag). */
         AC_LINK,
@@ -1555,6 +1558,11 @@ namespace UE::Mutable::Private
 			ADDRESS SkeletalMesh;
 			ADDRESS NewMaterial;
 			int8 MaterialSlotIndex; // INDEX_NONE => target the material slot by MaterialSlotName
+		};
+
+		struct FAnimClassConstantArgs
+		{
+			PASSTHROUGH_ID AnimClassId;
 		};
 
 		struct FAnimClassLinkArgs

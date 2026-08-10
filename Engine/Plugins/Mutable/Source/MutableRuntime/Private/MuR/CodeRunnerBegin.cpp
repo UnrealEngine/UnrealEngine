@@ -328,6 +328,17 @@ namespace UE::Mutable::Private
 					break;
 				}
 
+			case EOpType::AC_CONSTANT:
+				{
+					check(!Item.bEvaluate);
+
+					FOperation::FAnimClassConstantArgs Args = Program.GetOpArgs<FOperation::FAnimClassConstantArgs>(Item.At);
+					PassthroughObjectLoader->Add<UClass>(Args.AnimClassId);
+
+					StoreNone(Item);
+					break;
+				}
+
 			case EOpType::IN_CONDITIONAL:
 				check(Item.bEvaluate);
 
