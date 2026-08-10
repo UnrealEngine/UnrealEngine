@@ -116,6 +116,78 @@ namespace UE::UAF::Tests
 		return Result;
 	}
 
+	// Validates that a bound value map's physical layout agrees with the value type it reports.
+	// Returns a description of the mismatch, or an unset optional when the map is consistent.
+	//
+	// MakeBoundValueMap takes the layout (allocation size, element stride, vtable) from its template
+	// argument but takes the reported value type from the construction args, and nothing cross-checks
+	// the two. A transformer that allocates its output with the wrong template argument therefore
+	// produces a map that still casts cleanly and still reads back the values that were written to it,
+	// because the write and the read agree on the same wrong stride. Comparing values alone can never
+	// detect this, so transformer tests must validate the layout explicitly.
+	template <typename AttributeType>
+	inline TOptional<FString> ValidateBoundMapLayout(const FBoundValueMap& Map)
+	{
+		if (Map.GetValueType() != AttributeType::StaticStruct())
+		{
+			return FString::Format(TEXT("Map reports value type {0}, expected {1}"),
+				{ *GetNameSafe(Map.GetValueType()), *GetNameSafe(AttributeType::StaticStruct()) });
+		}
+
+		if (Map.Num() == 0)
+		{
+			// An empty map allocates no values, so its layout is unobservable
+			return TOptional<FString>();
+		}
+
+		const FAttributeTypedSetPtr& TypedSet = Map.GetTypedSet();
+
+		if constexpr (std::is_same_v<AttributeType, FBoneTransformAnimationAttribute>)
+		{
+			// Bone transform maps pick their stride from their transform type, so any of the formats is a valid layout
+			for (EBoneTransformType TransformType : AllBoneTransformTypes())
+			{
+				const typename TBoundValueMap<AttributeType>::FConstructArgs Args(TypedSet, AttributeType::StaticStruct(), Map.GetAllocator(), TransformType);
+				if (Map.GetAllocatedSize() == TBoundValueMap<AttributeType>::CalculateAllocationSize(Args, Map.Num()))
+				{
+					return TOptional<FString>();
+				}
+			}
+
+			return FString::Format(TEXT("Map allocated {0} bytes for {1} values, which matches no bone transform format. It was likely allocated with the wrong value type."),
+				{ Map.GetAllocatedSize(), Map.Num() });
+		}
+		else
+		{
+			const FBoundValueMap::FConstructArgs Args(TypedSet, AttributeType::StaticStruct(), Map.GetAllocator());
+			const int32 ExpectedAllocatedSize = TBoundValueMap<AttributeType>::CalculateAllocationSize(Args, Map.Num());
+			if (Map.GetAllocatedSize() != ExpectedAllocatedSize)
+			{
+				return FString::Format(TEXT("Map allocated {0} bytes for {1} values, expected {2}. It was likely allocated with the wrong value type."),
+					{ Map.GetAllocatedSize(), Map.Num(), ExpectedAllocatedSize });
+			}
+
+			// GetValueWithGetter is virtual, so it reports the address the map's own layout produces
+			// rather than the one the caller's value type implies
+			if (Map.Num() >= 2)
+			{
+				const uint8* FirstValuePtr = nullptr;
+				const uint8* SecondValuePtr = nullptr;
+				Map.GetValueWithGetter(FAttributeSetIndex(0), [&FirstValuePtr](UScriptStruct*, const uint8* ValuePtr) { FirstValuePtr = ValuePtr; });
+				Map.GetValueWithGetter(FAttributeSetIndex(1), [&SecondValuePtr](UScriptStruct*, const uint8* ValuePtr) { SecondValuePtr = ValuePtr; });
+
+				const int64 ObservedStride = SecondValuePtr - FirstValuePtr;
+				if (ObservedStride != sizeof(AttributeType))
+				{
+					return FString::Format(TEXT("Map stores values {0} bytes apart, expected {1}. It was likely allocated with the wrong value type."),
+						{ ObservedStride, (int64)sizeof(AttributeType) });
+				}
+			}
+
+			return TOptional<FString>();
+		}
+	}
+
 	// Util struct to perform a transformer on an attribute of a particular value and to validate its result.
 	// FTransformUnaryTests is for transformers taking a single input.
 	// The same operation is performed on a bound value and unbound value.
@@ -201,6 +273,10 @@ namespace UE::UAF::Tests
 						if (const TBoundValueMap<AttributeType>* OutputBoundValues = Result.GetBoundValueMaps().Find<AttributeType>(MappingKey))
 						{
 							ResultAttribute = OutputBoundValues->GetValue(AttributeSetIndex);
+
+							TOptional<FString> MaybeLayoutError = ValidateBoundMapLayout<AttributeType>(*OutputBoundValues);
+							const FString LayoutErrorMessage = FString::Format(TEXT("{0} Bound layout: {1}"), { ErrorPrefix, MaybeLayoutError.IsSet() ? *MaybeLayoutError : FString() });
+							CHECK_MESSAGE(LayoutErrorMessage, !MaybeLayoutError.IsSet());
 						}
 					}
 				}
@@ -322,6 +398,10 @@ namespace UE::UAF::Tests
 						if (const TBoundValueMap<AttributeType>* OutputBoundValues = Result.GetBoundValueMaps().Find<AttributeType>(MappingKey))
 						{
 							ResultAttribute = OutputBoundValues->GetValue(AttributeSetIndex);
+
+							TOptional<FString> MaybeLayoutError = ValidateBoundMapLayout<AttributeType>(*OutputBoundValues);
+							const FString LayoutErrorMessage = FString::Format(TEXT("{0} Bound layout: {1}"), { ErrorPrefix, MaybeLayoutError.IsSet() ? *MaybeLayoutError : FString() });
+							CHECK_MESSAGE(LayoutErrorMessage, !MaybeLayoutError.IsSet());
 						}
 					}
 				}
@@ -432,6 +512,10 @@ namespace UE::UAF::Tests
 						if (const TBoundValueMap<AttributeType>* OutputBoundValues = Result.GetBoundValueMaps().Find<AttributeType>(MappingKey))
 						{
 							ResultAttribute = OutputBoundValues->GetValue(AttributeSetIndex);
+
+							TOptional<FString> MaybeLayoutError = ValidateBoundMapLayout<AttributeType>(*OutputBoundValues);
+							const FString LayoutErrorMessage = FString::Format(TEXT("{0} Bound layout: {1}"), { ErrorPrefix, MaybeLayoutError.IsSet() ? *MaybeLayoutError : FString() });
+							CHECK_MESSAGE(LayoutErrorMessage, !MaybeLayoutError.IsSet());
 						}
 					}
 				}

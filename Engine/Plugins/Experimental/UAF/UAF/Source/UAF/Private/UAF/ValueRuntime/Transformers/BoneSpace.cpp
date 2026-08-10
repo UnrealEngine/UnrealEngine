@@ -356,15 +356,13 @@ namespace UE::UAF::Transformers
 		const FAttributeTypedSetPtr& BoneSet = BoneTransforms->GetTypedSet();
 		const int32 NumBones = BoneTransforms->Num();
 
-		const FBoneTransformAnimationAttribute Identity{ FTransform::Identity };
-
 		// Root is equivalent in both spaces, skip it
 		for (FAttributeSetIndex BoneSetIndex(1); BoneSetIndex < NumBones; ++BoneSetIndex)
 		{
 			const FAttributeSetIndex ParentBoneSetIndex = BoneSet->GetParentIndex(BoneSetIndex);
 			if (ParentBoneSetIndex.IsValid())
 			{
-				const FBoneTransformAnimationAttribute ParentBoneTransform = ParentBoneSetIndex.IsRootBone() ? Identity : BoneTransforms->GetValue(ParentBoneSetIndex);
+				const FBoneTransformAnimationAttribute ParentBoneTransform = BoneTransforms->GetValue(ParentBoneSetIndex);
 				FBoneTransformAnimationAttribute BoneTransform = BoneTransforms->GetValue(BoneSetIndex);
 
 				BoneTransform.Value.SetScale3D(ParentBoneTransform.Value.GetScale3D() * BoneTransform.Value.GetScale3D());
@@ -417,8 +415,6 @@ namespace UE::UAF::Transformers
 		const FAttributeTypedSetPtr& BoneSet = BoneTransforms->GetTypedSet();
 		const int32 NumBones = BoneTransforms->Num();
 
-		const FBoneTransformAnimationAttribute Identity{ FTransform::Identity };
-
 		// Root is equivalent in both spaces, skip it
 		// Iterate backwards since we need the parent transforms intact
 		for (FAttributeSetIndex BoneSetIndex(NumBones - 1); BoneSetIndex > 0; --BoneSetIndex)
@@ -426,7 +422,7 @@ namespace UE::UAF::Transformers
 			const FAttributeSetIndex ParentBoneSetIndex = BoneSet->GetParentIndex(BoneSetIndex);
 			if (ParentBoneSetIndex.IsValid())
 			{
-				const FBoneTransformAnimationAttribute ParentBoneTransform = ParentBoneSetIndex.IsRootBone() ? Identity : BoneTransforms->GetValue(ParentBoneSetIndex);
+				const FBoneTransformAnimationAttribute ParentBoneTransform = BoneTransforms->GetValue(ParentBoneSetIndex);
 				FBoneTransformAnimationAttribute BoneTransform = BoneTransforms->GetValue(BoneSetIndex);
 
 				const FVector ParentScaleInv = FTransform::GetSafeScaleReciprocal(ParentBoneTransform.Value.GetScale3D(), UE_SMALL_NUMBER);
@@ -437,7 +433,7 @@ namespace UE::UAF::Transformers
 			else
 			{
 				// TODO: Use the ref pose in component space
-				checkf(false, TEXT("Bones must have their parent within the same set to convert from Local to Mesh Scale space"));
+				checkf(false, TEXT("Bones must have their parent within the same set to convert from Mesh Scale to Local space"));
 			}
 		}
 	}

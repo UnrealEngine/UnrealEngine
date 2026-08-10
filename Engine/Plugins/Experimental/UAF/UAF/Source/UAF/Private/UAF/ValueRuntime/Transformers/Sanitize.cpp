@@ -94,8 +94,6 @@ namespace UE::UAF::Transformers
 		template<class TransformType>
 		static void NormalizeTransformRotations(TBoundValueMap<FBoneTransformAnimationAttribute>& Input)
 		{
-			using RegisterType = typename TransformType::RegisterType;
-
 			TransformType* InputTransforms = Input.GetData<TransformType>();
 			const int32 NumTransforms = Input.Num();
 			const TransformType* InputTransformsEnd = InputTransforms + NumTransforms;
