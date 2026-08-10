@@ -1053,17 +1053,23 @@ private:
 		}
 	}
 
-	// The single cursor move preceding a press can be lost or dropped as a no-delta
-	// duplicate (window activation, widget invalidation, real-cursor readback between
-	// sequences), leaving the target element unhovered for the whole hover-wait; re-issue
-	// the move around the current position with an alternating 1px jitter so Slate routes
-	// a pointer event with a real delta and re-evaluates hover under the cursor.
-	void InternalReassertCursorPosition(int32 RetryCount)
+	void InternalReassertCursorPosition(const TSharedRef<IApplicationElement>& Element, int32 RetryCount)
 	{
 		const FVector2D CursorPosition = Application->Cursor->GetPosition();
+		const FVector2D ElementPosition = Element->GetAbsolutePosition();
+		const FVector2D ElementSize = Element->GetSize();
+
+		const FSlateRect ElementRect(ElementPosition, ElementPosition + ElementSize);
+
+		// Re-centre on the element only once it has moved off the cursor. While the cursor is still inside the element,
+		// leave it where it is: a cursor-driven press (By::Cursor() following MoveToPosition, MoveByOffset, or
+		// MoveToElement with offsets) means that exact point, and the element may be a large panel or viewport whose
+		// centre sits over an entirely different child.
+		const FVector2D BasePosition = ElementRect.ContainsPoint(CursorPosition) ? CursorPosition : ElementPosition + (ElementSize / 2);
+
 		const int32 Jitter = (RetryCount % 2 == 0) ? 1 : -1;
 
-		Application->Cursor->SetPosition(CursorPosition.X + Jitter, CursorPosition.Y + Jitter);
+		Application->Cursor->SetPosition(BasePosition.X + Jitter, BasePosition.Y + Jitter);
 		Application->GetRealMessageHandler()->OnMouseMove();
 	}
 
@@ -1095,7 +1101,7 @@ private:
 					return FStep::Failed();
 				}
 
-				InternalReassertCursorPosition(RetryCount++);
+				InternalReassertCursorPosition(Element.ToSharedRef(), RetryCount++);
 
 				return FStep::Wait(1);
 			}
@@ -1254,7 +1260,7 @@ private:
 					return FStep::Failed();
 				}
 
-				InternalReassertCursorPosition(RetryCount++);
+				InternalReassertCursorPosition(Element.ToSharedRef(), RetryCount++);
 
 				return FStep::Wait(1);
 			}
