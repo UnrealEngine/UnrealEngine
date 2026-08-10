@@ -229,6 +229,18 @@ namespace UE::Slate::Private
 	};
 }
 
+namespace UE::Slate::Helpers
+{
+	/**
+	 * Whether the current KeyEvent and SelectionMode matches the requirements for the Select All action
+	 */
+	static bool IsSelectAllListEvent(const FKeyEvent& InKeyEvent, ESelectionMode::Type ListSelectionMode)
+	{
+		return (!InKeyEvent.IsShiftDown() && !InKeyEvent.IsAltDown() && InKeyEvent.IsControlDown() 
+			&& InKeyEvent.GetKey() == EKeys::A) && ListSelectionMode == ESelectionMode::Multi;
+	}
+} // namespace UE::Slate::Helpers
+
 
 /**
  * A ListView widget observes an array of data items and creates visual representations of these items.
@@ -716,7 +728,7 @@ protected:
 					}
 				}
 				// Select all items
-				else if ( (!InKeyEvent.IsShiftDown() && !InKeyEvent.IsAltDown() && InKeyEvent.IsControlDown() && InKeyEvent.GetKey() == EKeys::A) && GetSelectionMode() == ESelectionMode::Multi )
+				else if ( UE::Slate::Helpers::IsSelectAllListEvent(InKeyEvent, GetSelectionMode()) )
 				{
 					this->Private_ClearSelection();
 

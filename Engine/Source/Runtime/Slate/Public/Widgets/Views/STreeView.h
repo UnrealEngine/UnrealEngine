@@ -480,6 +480,39 @@ public:
 			}
 		}
 
+		// Capture the SelectAll behavior before the ListView so collapsed items can be selected since the ListView only grabs a flat list
+		if (bAllowInvisibleItemSelection && UE::Slate::Helpers::IsSelectAllListEvent(InKeyEvent, this->GetSelectionMode()) )
+		{
+			this->Private_ClearSelection();
+			
+			TFunction<void(const ItemType&)> SelectDescendants = [&, this](const ItemType Item)
+			{
+				this->Private_SetItemSelection( Item, true );
+				TArray<ItemType> Children;
+				OnGetChildren.Execute(Item, Children);
+				for ( const ItemType ChildItem : Children )
+				{
+					SelectDescendants(ChildItem);
+				}
+			};
+			
+			for ( int32 ItemIdx = 0; ItemIdx < LinearizedItems.Num(); ItemIdx++ )
+			{
+				const ItemType& Item = LinearizedItems[ItemIdx];
+				if (Private_DoesItemHaveChildren(ItemIdx) && !Private_IsItemExpanded(Item))
+				{
+					SelectDescendants(Item);
+				}
+				else
+				{
+					this->Private_SetItemSelection( Item, true );
+				}
+			}
+
+			this->Private_SignalSelectionChanged(ESelectInfo::OnKeyPress);
+			return FReply::Handled();
+		}
+		
 		return SListView<ItemType>::OnKeyDown_Internal(MyGeometry, InKeyEvent);
 	}
 	
