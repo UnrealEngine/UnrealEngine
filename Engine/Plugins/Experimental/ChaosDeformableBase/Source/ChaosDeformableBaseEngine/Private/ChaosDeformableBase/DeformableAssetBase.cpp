@@ -4,6 +4,7 @@
 #include "Modules/ModuleManager.h"
 #include "Engine/SkinnedAssetAsyncCompileUtils.h"
 #if WITH_EDITOR
+#include "CoreGlobals.h"
 #include "DerivedDataCacheInterface.h"
 #include "Engine/RendererSettings.h"
 #include "Interfaces/ITargetPlatform.h"
@@ -566,7 +567,8 @@ void UChaosDeformableAssetBase::CacheDerivedData(FSkinnedAssetCompilationContext
 	using namespace UE::Chaos::DeformableAssetBase::Private;
 	TRACE_CPUPROFILER_EVENT_SCOPE(UChaosDeformableAssetBase::CacheDerivedData);
 
-	// Try DDC fetch for the running platform. On hit, sets render data.
+	// Try DDC fetch for the running platform. On hit, sets render data and reconciles LODInfo to it,
+	// re-stamping the head key and storing the render data under it once when the render data is non-empty.
 	// On miss, render data is not set, caller should do full Build + StoreDerivedData.
 	ITargetPlatform* const RunningPlatform = GetTargetPlatformManagerRef().GetRunningTargetPlatform();
 	if (!RunningPlatform)
@@ -609,6 +611,43 @@ void UChaosDeformableAssetBase::CacheDerivedData(FSkinnedAssetCompilationContext
 			*RunningPlatform->PlatformName(),
 			FetchSeconds * 1000.0,
 			*FormatDDCKeyTail(Key));
+
+		// The renderer indexes LODInfo once per render LOD, so LODInfo is sized to the fetched render data,
+		// floored at the one LOD minimum a built asset always has.
+		if (const int32 NumFetchedLODs = FMath::Max(GetResourceForRendering()->LODRenderData.Num(), 1);
+			NumFetchedLODs != LODInfo.Num())
+		{
+			const int32 NumPreviousLODInfoEntries = LODInfo.Num();
+			LODInfo.SetNum(NumFetchedLODs);
+
+			// Resizing LODInfo changed the key the platform walk asserts against, so the head key is re-stamped.
+			// The fetched render data is stored under the new key only when it is non-empty and not already cached.
+			const FString ReconciledKey = BuildDerivedDataKey(RunningPlatform);
+			if (GetResourceForRendering()->LODRenderData.Num() &&
+				!GetDerivedDataCacheRef().CachedDataProbablyExists(*ReconciledKey))
+			{
+				StoreDerivedData();
+			}
+			else
+			{
+				GetResourceForRendering()->DerivedDataKey = ReconciledKey;
+			}
+
+			// The new count only reaches the package on a re-save.
+			// A cook has nothing to re-save and its warnings can become errors, so it logs at Display instead.
+			if (!IsRunningCookCommandlet() && !UE::GetIsCookerLoadingPackage())
+			{
+				UE_LOGF(LogChaosDeformableBase, Warning,
+					"[%ls] DDC hit: reconciled LODInfo from %d to %d entries to match the fetched render LODs. The package needs to be re-saved.",
+					*GetName(), NumPreviousLODInfoEntries, NumFetchedLODs);
+			}
+			else
+			{
+				UE_LOGF(LogChaosDeformableBase, Display,
+					"[%ls] DDC hit: reconciled LODInfo from %d to %d entries to match the fetched render LODs.",
+					*GetName(), NumPreviousLODInfoEntries, NumFetchedLODs);
+			}
+		}
 	}
 	else
 	{
