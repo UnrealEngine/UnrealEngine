@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Containers/ArrayView.h"
 #include "StructUtils/InstancedStruct.h"
 #include "IndexedHandle.h"
 #include "Delegates/Delegate.h"
@@ -227,6 +228,65 @@ public:
 
 	MASSACTORS_API void ReleaseAllResources();
 
+	/** Selection tier of a spawn request candidate. Lower tiers are processed first. */
+	enum class ESpawnCandidateTier : uint8
+	{
+		Pending,
+		RetryPending,
+	};
+
+	/** A spawn request selected for processing, with its ordering key sampled at selection time. */
+	struct FSpawnRequestCandidate
+	{
+		FMassActorSpawnRequestHandle Handle;
+
+		/**
+		 * Sampled FMassActorSpawnRequest::Priority; lower values spawn sooner. Ignored for retries, which order by
+		 * RequestSerialNumber alone. Must not be NaN - operator< is a strict weak ordering only for non-NaN
+		 * priorities (BuildSpawnCandidateList demotes NaN to MAX_FLT when sampling).
+		 */
+		float Priority = MAX_FLT;
+
+		/**
+		 * Sampled FMassActorSpawnRequest::SerialNumber (the request-ordering counter, distinct from the handle's
+		 * serial number). Compared with a raw <, so ordering degrades if the counter ever wraps - same as the
+		 * previous implementation.
+		 */
+		uint32 RequestSerialNumber = 0;
+
+		ESpawnCandidateTier Tier = ESpawnCandidateTier::Pending;
+
+		bool operator<(const FSpawnRequestCandidate& Other) const
+		{
+			if (Tier != Other.Tier)
+			{
+				return Tier < Other.Tier;
+			}
+			// Priority only orders pending requests - retries are FIFO by serial number regardless of the
+			// priority value they carry
+			if (Tier == ESpawnCandidateTier::Pending)
+			{
+				if (Priority < Other.Priority)
+				{
+					return true;
+				}
+				if (Other.Priority < Priority)
+				{
+					return false;
+				}
+			}
+			return RequestSerialNumber < Other.RequestSerialNumber;
+		}
+	};
+
+	/**
+	 * Appends a candidate for every Pending and RetryPending request in the given request storage to OutCandidates,
+	 * in no particular order. Priorities are sampled at call time; NaN priorities are demoted to MAX_FLT to keep
+	 * FSpawnRequestCandidate's ordering well defined. Stateless, exposed statically for testability.
+	 */
+	static MASSACTORS_API void BuildSpawnCandidateList(TConstArrayView<FMassActorSpawnRequestHandle> InHandles
+		, TConstArrayView<FInstancedStruct> InSpawnRequests, TArray<FSpawnRequestCandidate>& OutCandidates);
+
 protected:
 	/** 
 	 * Provides consistent way of conditional destroying Actor within World. The actual destruction depends on Actor's state
@@ -240,16 +300,31 @@ protected:
 	/** Called at the end of the PrePhysics mass processing phase and calls ProcessPendingDestruction */ 
 	MASSACTORS_API void OnPrePhysicsPhaseFinished(const float DeltaSeconds); 
 	
-	/** 
-	 *  Retrieve what would be the next best spawning request to spawn, can be overridden to have different logic
-	 *  Default implementation is the first valid request in the list, no interesting logic yet
-	 *  @param InOutHandleIndex used to start the search in subsequent locations. Also the index ensures the same handle 
-	 *    won't get returned twice in a row. InOutHandleIndex being INDEX_NONE indicates this is the first run, so all 
-	 *    handles are to be considered. If it's a  valid index then we iterate all but one to not even consider the 
-	 *    handle indicated by InOutHandleIndex.
-	 *  @return the next best handle to spawn. 
+	/**
+	 * Selects the spawn requests to be considered for processing this tick. Called by ProcessPendingSpawningRequest
+	 * at most once per tick - the call is skipped entirely when no requests are outstanding or the time budget is
+	 * non-positive, which is sound because every candidate must pass revalidation against this subsystem's handle
+	 * manager before being processed, so with no outstanding requests selection cannot produce anything consumable.
+	 * The caller heap-orders the result by candidate importance (see FSpawnRequestCandidate::operator<) and consumes
+	 * as much of it as the time budget allows. Overrides control which requests are included and the key values they
+	 * carry, not the comparison itself; candidates can be returned in any order.
+	 * Every candidate must be a valid handle whose request is Pending or RetryPending at return time. Returning an
+	 * ineligible candidate is a contract violation rather than a filtered-out case: the revalidation the caller does
+	 * before processing each candidate is there to absorb mutation that happens mid-drain (delegates fired while
+	 * earlier candidates are processed can remove or re-status requests), not to sanitize the selection. It reports
+	 * the breach only when the ineligible candidate happens to sort first, so an override with stale eligibility
+	 * bookkeeping fails loudly or silently depending on where the bad candidate lands in the heap.
+	 * The candidate list is rebuilt from scratch every tick, so implementations must not carry candidates across
+	 * ticks - requests still pending next tick simply get selected again.
+	 * Default implementation appends all Pending and RetryPending requests via BuildSpawnCandidateList.
 	 */
-	MASSACTORS_API virtual FMassActorSpawnRequestHandle GetNextRequestToSpawn(int32& InOutHandleIndex) const;
+	MASSACTORS_API virtual void SelectRequestsToSpawn(TArray<FSpawnRequestCandidate>& OutCandidates) const;
+
+	UE_DEPRECATED(5.9, "Override SelectRequestsToSpawn instead. Selection is now done in one batch per tick rather than one request at a time. Calling this returns an invalid handle and leaves InOutHandleIndex untouched.")
+	virtual FMassActorSpawnRequestHandle GetNextRequestToSpawn(int32& InOutHandleIndex) const final
+	{
+		return FMassActorSpawnRequestHandle();
+	}
 
 	struct FSpawnArgs
 	{
@@ -320,5 +395,9 @@ protected:
 	mutable int32 NumActorSpawned = 0;
 	mutable int32 NumActorPooled = 0;
 
+	/** Scratch buffer for the per-tick spawn candidate selection, reused across ticks to avoid reallocation. */
+	TArray<FSpawnRequestCandidate> SpawnCandidates;
+
+	UE_DEPRECATED(5.9, "StartingHandleIndex is deprecated and no longer being used.")
 	int32 StartingHandleIndex = INDEX_NONE;
 };

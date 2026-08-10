@@ -27,6 +27,7 @@ namespace UnrealBuildTool.Rules
 					"MassLOD",
 					"MassMovement",
 					"MassSpawner",
+					"MassActors",
 					"MassCharacterTrajectory",
 					"PoseSearch",
 				}

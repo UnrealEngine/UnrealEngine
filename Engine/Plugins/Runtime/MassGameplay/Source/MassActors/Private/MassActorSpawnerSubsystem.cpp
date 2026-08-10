@@ -198,61 +198,39 @@ FMassActorSpawnRequestHandle UMassActorSpawnerSubsystem::RequestActorSpawnIntern
 	return SpawnRequestHandle;
 }
 
-// @todo investigate whether storing requests in a sorted array would improve overall perf - if AllHandles was sorted we
-// wouldn't need to do any tests other than just checking if a thing is valid and not completed (i.e. pending or retry-pending).
-FMassActorSpawnRequestHandle UMassActorSpawnerSubsystem::GetNextRequestToSpawn(int32& InOutHandleIndex) const
+void UMassActorSpawnerSubsystem::BuildSpawnCandidateList(TConstArrayView<FMassActorSpawnRequestHandle> InHandles
+	, TConstArrayView<FInstancedStruct> InSpawnRequests, TArray<FSpawnRequestCandidate>& OutCandidates)
 {
-	const TArray<FMassActorSpawnRequestHandle>& AllHandles = SpawnRequestHandleManager.GetHandles();
-	if (AllHandles.Num() == 0)
-	{
-		InOutHandleIndex = INDEX_NONE;
-		return FMassActorSpawnRequestHandle();
-	}
+	OutCandidates.Reserve(OutCandidates.Num() + InHandles.Num());
 
-	FMassActorSpawnRequestHandle BestSpawnRequestHandle;
-	float BestPriority = MAX_FLT;
-	bool bBestIsPending = false;
-	uint32 BestSerialNumber = MAX_uint32;
-	int32 BestIndex = INDEX_NONE;
-		
-	int32 HandleIndex = InOutHandleIndex != INDEX_NONE ? ((InOutHandleIndex + 1) % AllHandles.Num()) : 0;
-	const int32 IterationsLimit = (InOutHandleIndex == INDEX_NONE) ? AllHandles.Num() : (AllHandles.Num() - 1);
-	
-	for (int32 IterationIndex = 0; IterationIndex < IterationsLimit; ++IterationIndex, HandleIndex = (HandleIndex + 1) % AllHandles.Num())
+	for (const FMassActorSpawnRequestHandle& Handle : InHandles)
 	{
-		const FMassActorSpawnRequestHandle SpawnRequestHandle = AllHandles[HandleIndex];
-		if (!SpawnRequestHandle.IsValid())
+		if (!Handle.IsValid() || !InSpawnRequests.IsValidIndex(Handle.GetIndex()))
 		{
 			continue;
 		}
-		const FMassActorSpawnRequest& SpawnRequest = GetSpawnRequest<FMassActorSpawnRequest>(SpawnRequestHandle);
-		if (SpawnRequest.SpawnStatus == ESpawnRequestStatus::Pending)
+		const FMassActorSpawnRequest* SpawnRequest = InSpawnRequests[Handle.GetIndex()].GetPtr<FMassActorSpawnRequest>();
+		if (SpawnRequest == nullptr)
 		{
-			if (!bBestIsPending ||
-				SpawnRequest.Priority < BestPriority ||
-				(SpawnRequest.Priority == BestPriority && SpawnRequest.SerialNumber < BestSerialNumber))
-			{
-				BestSpawnRequestHandle = SpawnRequestHandle;
-				BestSerialNumber = SpawnRequest.SerialNumber;
-				BestPriority = SpawnRequest.Priority;
-				bBestIsPending = true;
-				BestIndex = HandleIndex;
-			}
+			continue;
 		}
-		else if (!bBestIsPending && SpawnRequest.SpawnStatus == ESpawnRequestStatus::RetryPending)
+		if (SpawnRequest->SpawnStatus == ESpawnRequestStatus::Pending)
+		{
+			// A NaN priority would break FSpawnRequestCandidate's strict weak ordering; demote it to least-important
+			const float Priority = FMath::IsNaN(SpawnRequest->Priority) ? MAX_FLT : SpawnRequest->Priority;
+			OutCandidates.Add({.Handle = Handle, .Priority = Priority, .RequestSerialNumber = SpawnRequest->SerialNumber});
+		}
+		else if (SpawnRequest->SpawnStatus == ESpawnRequestStatus::RetryPending)
 		{
 			// No priority on retries just FIFO
-			if (SpawnRequest.SerialNumber < BestSerialNumber)
-			{
-				BestSpawnRequestHandle = SpawnRequestHandle;
-				BestSerialNumber = SpawnRequest.SerialNumber;
-				BestIndex = HandleIndex;
-			}
+			OutCandidates.Add({.Handle = Handle, .RequestSerialNumber = SpawnRequest->SerialNumber, .Tier = ESpawnCandidateTier::RetryPending});
 		}
 	}
+}
 
-	InOutHandleIndex = BestIndex;
-	return BestSpawnRequestHandle;
+void UMassActorSpawnerSubsystem::SelectRequestsToSpawn(TArray<FSpawnRequestCandidate>& OutCandidates) const
+{
+	BuildSpawnCandidateList(SpawnRequestHandleManager.GetHandles(), SpawnRequests, OutCandidates);
 }
 
 ESpawnRequestStatus UMassActorSpawnerSubsystem::SpawnOrRetrieveFromPool(const FSpawnArgs& Args)
@@ -385,45 +363,88 @@ void UMassActorSpawnerSubsystem::ProcessPendingSpawningRequest(const double MaxT
 
 	SpawnRequestHandleManager.ShrinkHandles();
 
+	if (SpawnRequestHandleManager.CalcNumUsedHandles() == 0)
+	{
+		// Nothing in flight - also release the scratch buffer instead of retaining last tick's capacity and
+		// stale candidates
+		SpawnCandidates.Empty();
+		return;
+	}
+
+	// A non-positive budget disables spawning for the tick, matching the old implementation where the time slice
+	// check preceded the first iteration. Like the idle path above, don't retain stale candidates across
+	// disabled ticks.
+	if (MaxTimeSlicePerTick <= 0.0)
+	{
+		SpawnCandidates.Empty();
+		return;
+	}
+
+	// Selection cost counts against the time slice, same as the per-request scan used to
 	const double TimeSliceEnd = FPlatformTime::Seconds() + MaxTimeSlicePerTick;
 
-	const int32 IterationsLimit = SpawnRequestHandleManager.CalcNumUsedHandles();
-	int32 IterationsCount = 0;
+	// Moving the scratch buffer to a local keeps the loop safe against re-entrant calls (delegates fired below can
+	// run arbitrary code) - a nested call finds an empty member and operates on its own array. Moving it back at
+	// the end preserves the allocation across ticks.
+	TArray<FSpawnRequestCandidate> Candidates = MoveTemp(SpawnCandidates);
+	Candidates.Reset();
 
-	TNotNull<UWorld*> World = GetWorld();
-	FMassEntityManager& EntityManager = World->GetSubsystem<UMassEntitySubsystem>()->GetMutableEntityManager();
-
-	while (FPlatformTime::Seconds() < TimeSliceEnd && IterationsCount++ < IterationsLimit)
 	{
-		const FMassActorSpawnRequestHandle SpawnRequestHandle = GetNextRequestToSpawn(StartingHandleIndex);
-
-		// getting an invalid handle is fine - it indicates no more handles are there to be considered. 
-		if (!SpawnRequestHandle.IsValid() 
-			|| !SpawnRequestHandleManager.IsValidHandle(SpawnRequestHandle))
-		{
-			return;
-		}
-
-		FStructView SpawnRequestView = SpawnRequests[SpawnRequestHandle.GetIndex()];
-
-		FSpawnArgs Args =
-		{
-			.World         = World,
-			.EntityManager = EntityManager,
-			.RequestHandle = SpawnRequestHandle,
-			.RequestView   = SpawnRequestView,
-			.Request       = SpawnRequestView.Get<FMassActorSpawnRequest>(),
-		};
-
-		if (!ensureMsgf(Args.Request.SpawnStatus == ESpawnRequestStatus::Pending ||
-						Args.Request.SpawnStatus == ESpawnRequestStatus::RetryPending, TEXT("GetNextRequestToSpawn returned a request that was already processed, need to return only request with pending status.")))
-		{
-			return;
-		}
-
-		ESpawnRequestStatus Result = ProcessSpawnRequestImpl(Args);
-		ensureMsgf(Result != ESpawnRequestStatus::None, TEXT("Getting ESpawnRequestStatus::None as a result in this context is unexpected. Needs to be investigated."));
+		TRACE_CPUPROFILER_EVENT_SCOPE(UMassActorSpawnerSubsystem::SelectRequestsToSpawn);
+		SelectRequestsToSpawn(Candidates);
+		// Heap-ordering is owned here rather than required of SelectRequestsToSpawn overrides, which can return
+		// candidates in any order. Heapify instead of a full sort: only as many candidates get popped as the time
+		// slice allows, so O(N + ConsumedCount * log N) beats O(N * log N).
+		Candidates.Heapify();
 	}
+
+	if (Candidates.Num() > 0)
+	{
+		TNotNull<UWorld*> World = GetWorld();
+		FMassEntityManager& EntityManager = World->GetSubsystem<UMassEntitySubsystem>()->GetMutableEntityManager();
+
+		// The AttemptIndex == 0 test guarantees the top candidate always gets popped and attempted even if the
+		// selection pass consumed the whole slice. Note the guarantee is one attempt, not one spawn - a top
+		// candidate that fails revalidation still counts.
+		for (int32 AttemptIndex = 0; Candidates.Num() > 0 && (AttemptIndex == 0 || FPlatformTime::Seconds() < TimeSliceEnd); ++AttemptIndex)
+		{
+			FSpawnRequestCandidate Candidate;
+			Candidates.HeapPop(Candidate, EAllowShrinking::No);
+			const FMassActorSpawnRequestHandle SpawnRequestHandle = Candidate.Handle;
+
+			// Delegates fired while processing earlier candidates can remove or mutate any request, so every candidate
+			// gets revalidated before being processed. The first candidate is consumed before anything had a chance to
+			// invalidate it though, so it failing these checks means the selection itself picked an ineligible request.
+			if (!SpawnRequestHandle.IsValid() || !SpawnRequestHandleManager.IsValidHandle(SpawnRequestHandle))
+			{
+				ensureMsgf(AttemptIndex > 0, TEXT("The top spawn candidate is invalid before anything was processed - selection produced an ineligible candidate"));
+				continue;
+			}
+
+			FStructView SpawnRequestView = SpawnRequests[SpawnRequestHandle.GetIndex()];
+
+			FSpawnArgs Args =
+			{
+				.World         = World,
+				.EntityManager = EntityManager,
+				.RequestHandle = SpawnRequestHandle,
+				.RequestView   = SpawnRequestView,
+				.Request       = SpawnRequestView.Get<FMassActorSpawnRequest>(),
+			};
+
+			if (Args.Request.SpawnStatus != ESpawnRequestStatus::Pending && Args.Request.SpawnStatus != ESpawnRequestStatus::RetryPending)
+			{
+				ensureMsgf(AttemptIndex > 0, TEXT("The top spawn candidate's request is not pending before anything was processed - selection produced an already-processed candidate"));
+				continue;
+			}
+
+			ESpawnRequestStatus Result = ProcessSpawnRequestImpl(Args);
+			ensureMsgf(Result != ESpawnRequestStatus::None
+				, TEXT("Getting ESpawnRequestStatus::None as a result in this context is unexpected. Needs to be investigated."));
+		}
+	}
+
+	SpawnCandidates = MoveTemp(Candidates);
 }
 
 ESpawnRequestStatus UMassActorSpawnerSubsystem::ProcessSpawnRequest(const FMassActorSpawnRequestHandle SpawnRequestHandle)
