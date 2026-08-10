@@ -4894,8 +4894,8 @@ void URigVMEditorAsset::PostRename(UObject* OldOuter, const FName OldName)
 	{
 		UE_LOGF(LogRigVMDeveloper, Warning,
 			"URigVMEditorAsset::PostRename called without pre-rename paths set. "
-				 "Function identifiers will not be updated. This is expected only if "
-				 "the rename was not initiated through URigVMRuntimeAsset.");
+			"Function identifiers will not be updated. This is expected only if "
+			"the rename was not initiated through URigVMRuntimeAsset.");
 		return;
 	}
 
