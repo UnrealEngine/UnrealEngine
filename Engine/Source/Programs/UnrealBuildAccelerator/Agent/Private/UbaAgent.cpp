@@ -93,7 +93,7 @@ namespace uba
 		logger.Info(TC("  -nocustomalloc          Disable custom allocator for processes. If you see odd crashes this can be tested"));
 		logger.Info(TC("  -storeraw               Disable compression of storage. This will use more storage and might improve performance"));
 		logger.Info(TC("  -sendraw                Disable compression of send. This will use more bandwidth but less cpu"));
-		logger.Info(TC("  -sendsize               Max size of messages being sent from client to server (does not affect server to client)"));
+		logger.Info(TC("  -sendsize               Max size of messages being sent from client to server (does not affect server to client). Accepts b/kb/mb/gb/tb suffix"));
 		logger.Info(TC("  -named=<name>           Use named events and file mappings by providing the base name in this option"));
 		logger.Info(TC("  -nopoll                 Does not keep polling for work; attempts to connect once then exits"));
 		logger.Info(TC("  -nostore                Does not use storage to store files (with a few exceptions such as binaries)"));
@@ -424,6 +424,20 @@ namespace uba
 					return true;
 				};
 
+			auto parseBytesValue = [&](auto& out)
+				{
+					if (value.IsEmpty())
+						return PrintHelp(StringBuffer().Appendf(TC("%s needs a value"), name.data).data);
+					if (!ExpandEnvironmentVariables(value, PrintHelp))
+						return false;
+					u64 temp;
+					if (value.ParseBytes(temp))
+						out = std::decay_t<decltype(out)>(temp);
+					else
+						LoggerWithWriter(g_consoleLogWriter, TC("")).Warning(TC("Invalid value for %s, ignoring and will use default!"), name.data);
+					return true;
+				};
+
 			if (const tchar* equals = TStrchr(argv[i],'='))
 			{
 				name.Append(argv[i], equals - argv[i]);
@@ -536,7 +550,7 @@ namespace uba
 			}
 			else if (name.Equals(TCV("-sendsize")))
 			{
-				if (!parseValue(sendSize))
+				if (!parseBytesValue(sendSize))
 					return false;
 			}
 			else if (name.Equals(TCV("-dir")))

@@ -150,6 +150,36 @@ namespace uba
 	#endif
 	}
 
+	bool ParseBytes(u64& out, const tchar* str, u64 strLen)
+	{
+		u64 value = 0;
+		u64 i = 0;
+		for (; i != strLen && str[i] >= '0' && str[i] <= '9'; ++i)
+			value = value * 10 + u64(str[i] - '0');
+		if (!i)
+			return false;
+		u64 shift = 0;
+		if (i != strLen)
+		{
+			switch (ToLower(str[i]))
+			{
+			case 'b': shift = 0; break;
+			case 'k': shift = 10; break;
+			case 'm': shift = 20; break;
+			case 'g': shift = 30; break;
+			case 't': shift = 40; break;
+			default: return false;
+			}
+			++i;
+			if (shift && i != strLen && ToLower(str[i]) == 'b')
+				++i;
+			if (i != strLen)
+				return false;
+		}
+		out = value << shift;
+		return true;
+	}
+
 	const tchar* GetFileName(const tchar* path)
 	{
 		if (const tchar* lps = TStrrchr(path, PathSeparator))
@@ -441,6 +471,11 @@ namespace uba
 		return ToView(*this).Parse(out, outCapacity);
 	}
 
+	bool StringBufferBase::ParseBytes(u64& out) const
+	{
+		return uba::ParseBytes(out, data, count);
+	}
+
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 
 	bool StringView::Contains(tchar c, u32* outPos) const
@@ -592,6 +627,11 @@ namespace uba
 		#endif
 	}
 
+
+	bool StringView::ParseBytes(u64& out) const
+	{
+		return uba::ParseBytes(out, data, count);
+	}
 
 	StringView ToView(const tchar* s)
 	{

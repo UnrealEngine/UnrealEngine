@@ -451,6 +451,29 @@ namespace uba
 		return true;
 	}
 
+	UBA_TEST(Basic, ParseBytes)
+	{
+		auto Check = [](const tchar* str, u64 expected) { u64 v = ~0ull; return ToView(str).ParseBytes(v) && v == expected; };
+		auto CheckFail = [](const tchar* str) { u64 v; return !ToView(str).ParseBytes(v); };
+
+		UBA_TEST_CHECK(Check(TC("0"), 0), "ParseBytes plain zero failed");
+		UBA_TEST_CHECK(Check(TC("12345"), 12345), "ParseBytes plain number failed");
+		UBA_TEST_CHECK(Check(TC("100b"), 100), "ParseBytes b failed");
+		UBA_TEST_CHECK(Check(TC("2kb"), 2ull * 1024), "ParseBytes kb failed");
+		UBA_TEST_CHECK(Check(TC("100mb"), 100ull * 1024 * 1024), "ParseBytes mb failed");
+		UBA_TEST_CHECK(Check(TC("100MB"), 100ull * 1024 * 1024), "ParseBytes MB failed");
+		UBA_TEST_CHECK(Check(TC("100Mb"), 100ull * 1024 * 1024), "ParseBytes Mb failed");
+		UBA_TEST_CHECK(Check(TC("100m"), 100ull * 1024 * 1024), "ParseBytes m failed");
+		UBA_TEST_CHECK(Check(TC("20gb"), 20ull * 1024 * 1024 * 1024), "ParseBytes gb failed");
+		UBA_TEST_CHECK(Check(TC("2tb"), 2ull * 1024 * 1024 * 1024 * 1024), "ParseBytes tb failed");
+		UBA_TEST_CHECK(CheckFail(TC("")), "ParseBytes empty should fail");
+		UBA_TEST_CHECK(CheckFail(TC("mb")), "ParseBytes suffix only should fail");
+		UBA_TEST_CHECK(CheckFail(TC("100xb")), "ParseBytes bad suffix should fail");
+		UBA_TEST_CHECK(CheckFail(TC("100mbx")), "ParseBytes trailing garbage should fail");
+		UBA_TEST_CHECK(CheckFail(TC("-100mb")), "ParseBytes negative should fail");
+		return true;
+	}
+
 	// Drive ProcessStartInfoHolder::Expand() against shell command-line shapes from real builds.
 	// Each row asserts whether Expand wraps to `sh -c '...'` and that the wrapped payload byte-exactly equals the original fullCmd.
 	UBA_TEST(Basic, ProcessStartInfoExpand)

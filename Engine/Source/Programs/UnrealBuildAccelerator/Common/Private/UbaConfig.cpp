@@ -45,28 +45,8 @@ namespace uba
 	{
 		auto findIt = m_values.find(key);
 		if (findIt == m_values.end())
-			return m_parent ? m_parent->GetValueAsU64(out, key) : false;
-		StringView view(findIt->second.string);
-		u64 multiplier = 1;
-		if (view.EndsWith(TCV("gb")))
-		{
-			multiplier = 1024ull*1024*1024;
-			view = view.RemoveSuffix(2);
-		}
-		else if (view.EndsWith(TCV("mb")))
-		{
-			multiplier = 1024ull*1024*1024;
-			view = view.RemoveSuffix(2);
-		}
-		else if (view.EndsWith(TCV("kb")))
-		{
-			multiplier = 1024ull*1024*1024;
-			view = view.RemoveSuffix(2);
-		}
-		if (!view.Parse(out))
-			return false;
-		out *= multiplier;
-		return true;
+			return m_parent ? m_parent->GetValueAsBytes(out, key) : false;
+		return StringView(findIt->second.string).ParseBytes(out);
 	}
 
 	bool ConfigTable::GetValueAsInt(int& out, const tchar* key) const

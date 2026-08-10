@@ -87,6 +87,7 @@ namespace uba
 		bool Parse(TString& out, u64 offset = 0) const;
 		bool Parse(StringBufferBase& out, u64 offset = 0) const;
 		u32 Parse(char* out, u64 outCapacity) const; // Note, return value contains length + null termination.. zero if failed
+		bool ParseBytes(u64& out) const; // Accepts optional case insensitive suffix b/kb/mb/gb/tb (e.g "100mb")
 
 		TString ToString() const { return TString(data, data + count); }
 		TString ToStringAndClear() { TString s(data, data + count); Clear(); return s; }
@@ -147,6 +148,7 @@ namespace uba
 		bool Parse(TString& out, u64 offset = 0) const;
 		bool Parse(StringBufferBase& out, u64 offset = 0) const;
 		u32 Parse(char* out, u64 outCapacity) const; // Note, return value contains length + null termination.. zero if failed
+		bool ParseBytes(u64& out) const; // Accepts optional case insensitive suffix b/kb/mb/gb/tb (e.g "100mb")
 
 		const tchar* data;
 		u32 count;
