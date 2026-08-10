@@ -15,6 +15,13 @@ namespace verse
 	class listenable;
 	class agent;
 
+	/**
+	 * An agent group is a set of agents that share a common ownership, along with per-member info.
+	 *
+	 * Membership is managed in agent_group.native.verse, so that the VM keeps each member_info alive for as
+	 * long as the membership exists. What remains here is the backing storage that Verse binds to, plus the
+	 * VNI event stubs and the helpers that signal them.
+	 */
 	class agent_group : public UObject
 	{
 		AGENT_GROUP_DEF();
@@ -22,32 +29,35 @@ namespace verse
 	public:
 		
 		/**
-		 * @return A copy of the internal member map.
-		 */
-		[[nodiscard]] TMap<TNonNullPtr<agent>,TInterfaceInstance<member_info_interface>> GetMemberMap() const
-		{
-			return MemberMap;
-		}
-		
-		/**
 		 * @return An immutable reference to the internal member map.
 		 */
-		[[nodiscard]] const TMap<TNonNullPtr<agent>,TInterfaceInstance<member_info_interface>>& GetMemberMapRef() const
+		[[nodiscard]] const TMap<TNonNullPtr<agent>, TInterfaceInstance<member_info_interface>>& GetMemberMapRef() const
 		{
-			return MemberMap;
+			return MemberMap.Get();
 		}
-		
-		/* Temporary native implementations. These will be pure verse once vars in parametric members exists. */
-		AGENTGROUP_API TInterfaceInstance<result> AddMemberInternal(TNonNullPtr<agent> Agent, TInterfaceInstance<member_info_interface> MemberInfo);
-		AGENTGROUP_API TInterfaceInstance<result> RemoveMemberInternal(TNonNullPtr<agent> Agent);
-		
+
 	private:
 		
+		/** This group's members. Declared in agent_group.native.verse and bound here. */
+		TPtr<TMap<TNonNullPtr<agent>, TInterfaceInstance<member_info_interface>>> MemberMap;
+
 		/**
-		 * Native implementation of the map. Note this is temporary until vars in parametric members exists. 
+		 * Drop Agent from MemberMap. Called by Verse RemoveMember() to efficiently modify MemberMap.
+		 * Note: This should not be exposed to remove a member via external code, RemoveMemberInternal should be used
+		 * to ensure events get signaled. 
 		 */
-		TMap<TNonNullPtr<agent>,TInterfaceInstance<member_info_interface>> MemberMap;
-		
+		void RemoveFromMemberMap(TNonNullPtr<agent> Agent);
+
+		/**
+		 * Signal the corresponding event. Delivery is best effort: an event that is uninitialised or not
+		 * signalable is ensured on and dropped, and the calling Verse function still reports success.
+		 */
+		void SignalAddMemberEvent(TNonNullPtr<agent> Agent, TInterfaceInstance<member_info_interface> MemberInfo);
+		void SignalRemoveMemberEvent(TNonNullPtr<agent> Agent, TInterfaceInstance<member_info_interface> MemberInfo);
+		void SignalMemberInfoChangeEvent(TNonNullPtr<agent> Agent, TInterfaceInstance<member_info_interface> MemberInfo);
+
+		void SignalMemberEvent(const TVal<TInterfaceInstance<listenable>>& Event, TNonNullPtr<agent> Agent, TInterfaceInstance<member_info_interface> MemberInfo);
+
 		/* VNI stubs for events */
 		TVal<TInterfaceInstance<listenable>> AddMemberEvent{EDefaultConstructNonNullPtr::UnsafeDoNotUse};
 		TVal<TInterfaceInstance<listenable>> RemoveMemberEvent{EDefaultConstructNonNullPtr::UnsafeDoNotUse};
