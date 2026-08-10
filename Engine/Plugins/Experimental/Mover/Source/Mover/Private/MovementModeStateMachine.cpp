@@ -1008,7 +1008,7 @@ void UMovementModeStateMachine::RollbackModifiers(const FMoverSyncState* Invalid
 		QueuedMovementModifiers.Empty();
 	}
 	
-	if (UMoverComponent* MoverComp = Cast<UMoverComponent>(GetOuter()))
+	if (UMoverComponent* MoverComp = Simulation ? Simulation->GetTypedOuter<UMoverComponent>() : nullptr)
 	{
 		for (auto ModifierFromRollbackIt = SyncState->MovementModifiers.GetActiveModifiersIterator(); ModifierFromRollbackIt; ++ModifierFromRollbackIt)
 		{
