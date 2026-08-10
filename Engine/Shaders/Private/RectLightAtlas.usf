@@ -80,7 +80,11 @@ void MainVS(
 ////////////////////////////////////////////////////////////////////////////////////////////////
 // Add texture
 
-#define PERMUTATION_WAVE_MIP (PLATFORM_SUPPORTS_SM6_0_WAVE_OPERATIONS)
+#ifndef ALLOW_WAVE_MIP
+#define ALLOW_WAVE_MIP 0
+#endif
+
+#define PERMUTATION_WAVE_MIP (PLATFORM_SUPPORTS_SM6_0_WAVE_OPERATIONS && ALLOW_WAVE_MIP)
 
 #if PERMUTATION_WAVE_MIP
 void FillMip(RWTexture2D<float4> OutAtlasMip, uint2 InCoord, float4 InColor, bool bWrite)

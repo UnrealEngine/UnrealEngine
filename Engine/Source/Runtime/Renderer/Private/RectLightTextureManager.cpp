@@ -113,9 +113,15 @@ namespace RectLightAtlas
 static const uint32 InvalidSlotIndex = ~0u;
 static const FIntPoint InvalidOrigin = FIntPoint(-1, -1);
 
-static bool SupportWaveQuadPassing(EShaderPlatform In)
+static bool SupportCompileWaveQuadPassing(EShaderPlatform In)
 {
-	return GRHISupportsWaveOperations && RHISupportsWaveOperations(In);
+	// Opt Sony platforms out of the rect-light atlas wave-quad MIP fast path due to incorrect/inconsistent resutls
+	return !FDataDrivenShaderPlatformInfo::GetIsLanguageSony(In);
+}
+
+static bool SupportRuntimeWaveQuadPassing(EShaderPlatform In)
+{
+	return GRHISupportsWaveOperations && RHISupportsWaveOperations(In) && SupportCompileWaveQuadPassing(In);
 }
 
 static FIntPoint GetSourceResolution(const FRHITexture* Tex, const FVector4f& ScaleOffset)
@@ -598,6 +604,7 @@ public:
 	{
 		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
 		OutEnvironment.SetDefine(TEXT("SHADER_ADD_TEXTURE"), 1);
+		OutEnvironment.SetDefine(TEXT("ALLOW_WAVE_MIP"), SupportCompileWaveQuadPassing(Parameters.Platform) ? 1 : 0);
 	}
 };
 
@@ -618,7 +625,7 @@ static void AddSlotsPass(
 	FRDGBufferRef ScaleOffsetBuffer = CreateScaleOffsetBuffer(GraphBuilder, Slots, TEXT("RectLight.AtlasScaleOffsetBuffer"));
 
 	// If compiler support quad pass, use it to generate first MIP during atlas copy
-	const bool bUseQuadPassing = SupportWaveQuadPassing(ShaderMap->GetPlatform());
+	const bool bUseQuadPassing = SupportRuntimeWaveQuadPassing(ShaderMap->GetPlatform());
 
 	// Batch new slots into several passes
 	const uint32 SlotCountPerPass = 8u;
@@ -856,6 +863,7 @@ public:
 	{
 		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
 		OutEnvironment.SetDefine(TEXT("SHADER_FILTER_TEXTURE"), 1);
+		OutEnvironment.SetDefine(TEXT("ALLOW_WAVE_MIP"), SupportCompileWaveQuadPassing(Parameters.Platform) ? 1 : 0);
 	}
 };
 
@@ -872,7 +880,7 @@ static void FilterSlotsPass(
 
 	// If QuadPass is available generate two MIPs at a time when using box filtering
 	const uint32 FilteringQuality = FMath::Clamp(CVarRectLighFilterQuality.GetValueOnRenderThread(), 0, 1);
-	const bool bUseQuadPassing = SupportWaveQuadPassing(ShaderMap->GetPlatform()) && FilteringQuality == 0;
+	const bool bUseQuadPassing = SupportRuntimeWaveQuadPassing(ShaderMap->GetPlatform()) && FilteringQuality == 0;
 
 	FRDGTextureRef DummyTexture = GraphBuilder.CreateTexture(FRDGTextureDesc::Create2D(FIntPoint(1, 1), InAtlas->Desc.Format, FClearValueBinding::Black, TexCreate_UAV), TEXT("RectLight.DummyAtlasMIP"));
 	FRDGTextureUAVRef DummyTextureUAV = GraphBuilder.CreateUAV(DummyTexture);
