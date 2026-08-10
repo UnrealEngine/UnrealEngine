@@ -542,7 +542,9 @@ namespace AudioModulation
 			++CommandsProcessed;
 		}
 
-		TMap<Audio::FModulatorId, float> NewModulatorValues;
+		// Reuse the scratch map's allocation to avoid reallocating every pass
+		ModValueScratchMap.Reset();
+		TMap<Audio::FModulatorId, float>& NewModulatorValues = ModValueScratchMap;
 
 		// Update Generators (prior to bus mixing to avoid single-frame latency)
 		for (TPair<FGeneratorId, FModulatorGeneratorProxy>& Pair : RefProxies.Generators)
@@ -624,9 +626,15 @@ namespace AudioModulation
 			NewModulatorValues.Add(static_cast<Audio::FModulatorId>(Pair.Key), Pair.Value.GetValue());
 		}
 
+		// After Reset + refill the pairs are packed, so Shrink re-fits element and hash storage
+		// to the live modulator count: a no-op while the population is stable (allocation
+		// quantization absorbs small jitter), and slack left by a transient spike is shed the
+		// next time each buffer cycles through here.
+		NewModulatorValues.Shrink();
+
 		{
 			FScopeLock Lock(&ThreadSafeModValueCritSection);
-			ThreadSafeModValueMap = MoveTemp(NewModulatorValues);
+			Swap(ThreadSafeModValueMap, ModValueScratchMap);
 		}
 
 		// Log stats

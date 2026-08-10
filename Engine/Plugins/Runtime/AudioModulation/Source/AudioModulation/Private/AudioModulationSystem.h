@@ -245,6 +245,10 @@ namespace AudioModulation
 		mutable FCriticalSection ThreadSafeModValueCritSection;
 		TMap<Audio::FModulatorId, float> ThreadSafeModValueMap;
 
+		// Scratch map swapped with ThreadSafeModValueMap each ProcessModulators pass to reuse
+		// allocations. Only touched on the processing thread.
+		TMap<Audio::FModulatorId, float> ModValueScratchMap;
+
 		TSet<FBusMixId> ActiveBusMixIds;
 
 		TSet<FBusHandle> ManuallyActivatedBuses;
