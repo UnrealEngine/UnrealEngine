@@ -2,6 +2,7 @@
 
 #include "HarmonixMetasound/MusicClock/MusicClock.h"
 #include "HarmonixMetasound/Subsystems/MidiClockUpdateSubsystem.h"
+#include "HarmonixMidi/MusicTimeRange.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogUMusicClock, Log, All)
 
@@ -118,7 +119,8 @@ void UMusicClock::UpdateForGameFrame()
 		PrevPos = CurrentPos;
 
 		bSeekedThisFrame = SourcePtr->SeekedThisFrame();
-		if (SourcePtr->IsLooping())
+		const TOptional<Harmonix::FMusicTimeRange> SourceLoopRange = SourcePtr->GetLoopRegion();
+		if (SourceLoopRange)
 		{
 			if (bSeekedThisFrame)
 			{
@@ -357,22 +359,10 @@ bool UMusicClock::SeekedThisFrame() const
 	return bSeekedThisFrame;
 }
 
-bool UMusicClock::IsLooping() const
+TOptional<Harmonix::FMusicTimeRange> UMusicClock::GetLoopRegion() const
 {
 	IMusicSource* SourcePtr = GetValidSource();
-	return SourcePtr ? SourcePtr->IsLooping() : false;
-}
-
-float UMusicClock::GetLoopStartMs() const
-{
-	IMusicSource* SourcePtr = GetValidSource();
-	return SourcePtr ? SourcePtr->GetLoopStartMs() : 0.f;
-}
-
-float UMusicClock::GetLoopLengthMs() const
-{
-	IMusicSource* SourcePtr = GetValidSource();
-	return SourcePtr ? SourcePtr->GetLoopLengthMs() : 0.f;
+	return SourcePtr ? SourcePtr->GetLoopRegion() : TOptional<Harmonix::FMusicTimeRange>();
 }
 
 const ISongMapEvaluator* UMusicClock::GetSongMaps() const
@@ -441,18 +431,20 @@ FMidiSongPos UMusicClock::ComputeOffsetSongPos(const IMusicSource* Source, bool&
 	const float ParentMs = Source->GetCurrentSongPos().SecondsIncludingCountIn * 1000.f;
 	float OffsetTimeMs = ParentMs + OffsetMs;
 
-	if (Source->IsLooping())
+	TOptional<Harmonix::FMusicTimeRange> LoopRange = Source->GetLoopRegion();
+	if (LoopRange)
 	{
-		const float LoopStart = Source->GetLoopStartMs();
-		const float LoopLength = Source->GetLoopLengthMs();
-
-		if (LoopLength > 0.f)
+		// ToTimeRange reports seconds, but everything below is milliseconds.
+		const Harmonix::FTimeRange LoopRangeSeconds = LoopRange->ToTimeRange(*Maps);
+		const float LoopLengthMs = static_cast<float>(LoopRangeSeconds.GetLength() * 1000.0);
+		const float LoopStartMs = static_cast<float>(LoopRangeSeconds.GetStart() * 1000.0);
+		if (LoopLengthMs > 0.f)
 		{
 			// A negative (sub-loop-start) offset only wraps once the source has looped.
-			if (bSourceHasLooped || OffsetTimeMs >= LoopStart)
+			if (bSourceHasLooped || OffsetTimeMs >= LoopStartMs)
 			{
-				const float RelativeMs = FMath::Fmod((OffsetTimeMs - LoopStart) + LoopLength, LoopLength);
-				OffsetTimeMs = LoopStart + RelativeMs;
+				const float RelativeMs = FMath::Fmod((OffsetTimeMs - LoopStartMs) + LoopLengthMs, LoopLengthMs);
+				OffsetTimeMs = LoopStartMs + RelativeMs;
 			}
 
 			// Detect a loop crossing as a jump back in time — but only once we have a

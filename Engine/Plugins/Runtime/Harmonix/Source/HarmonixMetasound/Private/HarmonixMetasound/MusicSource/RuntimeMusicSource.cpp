@@ -4,6 +4,7 @@
 #include "Harmonix.h"
 #include "HarmonixMetasound/Subsystems/MidiClockUpdateSubsystem.h"
 #include "HarmonixMidi/MidiFile.h"
+#include "HarmonixMidi/MusicTimeRange.h"
 
 void URuntimeMusicSource::BeginDestroy()
 {
@@ -29,7 +30,7 @@ void URuntimeMusicSource::Initialize(TSharedPtr<Harmonix::ITimeSource> InTimeSou
 	}
 
 	// Re-apply any existing loop region to the (possibly new) time source.
-	RecomputeLoopRegionMs();
+	ApplyLoopRegionToTimeSource();
 }
 
 void URuntimeMusicSource::InitializeWithMidi(TSharedPtr<Harmonix::ITimeSource> InTimeSource, UMidiFile* InMidiFile)
@@ -38,7 +39,7 @@ void URuntimeMusicSource::InitializeWithMidi(TSharedPtr<Harmonix::ITimeSource> I
 	MidiFile = InMidiFile;
 
 	// Re-apply any existing loop region to the (possibly new) time source.
-	RecomputeLoopRegionMs();
+	ApplyLoopRegionToTimeSource();
 }
 
 void URuntimeMusicSource::Start()
@@ -127,84 +128,55 @@ bool URuntimeMusicSource::SeekedThisFrame() const
 	return TimeSource && TimeSource->GetLatestSourceEvent() == Harmonix::ESourceEvent::Seek;
 }
 
-bool URuntimeMusicSource::IsLooping() const
+TOptional<Harmonix::FMusicTimeRange> URuntimeMusicSource::GetLoopRegion() const
 {
-	// Loop enforcement lives on the time source. Only report an active loop if the
-	// time source can actually wrap its own time — otherwise the reported state
-	// diverges from playback (region requested, but time runs unbounded).
-	return TimeSource.IsValid() && TimeSource->SupportsLooping() && LoopNumBars > 0 && CachedLoopLengthMs > 0.f;
+	const ISongMapEvaluator* Maps = GetMaps();
+	if (!TimeSource || !Maps)
+	{
+		return {};
+	}
+	
+	TOptional<Harmonix::FTimeRange> LoopRangeSeconds = TimeSource->GetLoopRange();
+	if (!LoopRangeSeconds || !LoopRange)
+	{
+		return {};
+	}
+	
+	return LoopRange;
 }
 
-float URuntimeMusicSource::GetLoopStartMs() const
+void URuntimeMusicSource::SetLoopRegion(int32 StartBar, int32 NumBars)
 {
-	return CachedLoopStartMs;
-}
-
-float URuntimeMusicSource::GetLoopLengthMs() const
-{
-	return CachedLoopLengthMs;
-}
-
-void URuntimeMusicSource::SetLoopRegionByBars(int32 StartBar, int32 NumBars)
-{
-	LoopStartBar = StartBar;
-	LoopNumBars = FMath::Max(NumBars, 0);
-	RecomputeLoopRegionMs();
+	LoopRange = Harmonix::FMusicTimeRange::FromBars(StartBar, NumBars);
+	ApplyLoopRegionToTimeSource();
 }
 
 void URuntimeMusicSource::ClearLoopRegion()
 {
-	LoopStartBar = 0;
-	LoopNumBars = 0;
-	CachedLoopStartMs = 0.f;
-	CachedLoopLengthMs = 0.f;
+	LoopRange.Reset();
 	if (TimeSource)
 	{
 		TimeSource->RequestClearLoop();
 	}
 }
 
-void URuntimeMusicSource::RecomputeLoopRegionMs()
+void URuntimeMusicSource::ApplyLoopRegionToTimeSource()
 {
-	if (LoopNumBars <= 0)
-	{
-		CachedLoopStartMs = 0.f;
-		CachedLoopLengthMs = 0.f;
-		if (TimeSource)
-		{
-			TimeSource->RequestClearLoop();
-		}
-		return;
-	}
-
 	const ISongMapEvaluator* Maps = GetMaps();
-	if (!Maps)
+	if (!LoopRange.IsSet() || LoopRange->IsEmpty() || !Maps)
 	{
-		CachedLoopStartMs = 0.f;
-		CachedLoopLengthMs = 0.f;
 		if (TimeSource)
 		{
 			TimeSource->RequestClearLoop();
 		}
 		return;
 	}
+	
+	Harmonix::FTimeRange LoopRangeSeconds = LoopRange->ToTimeRange(*Maps);
 
-	int32 EndBar = LoopStartBar + LoopNumBars;
-
-	// LoopStartBar / EndBar are 1-based musical bars, so convert through the music-timestamp
-	// API. Do NOT use BarIncludingCountInToTick here — that takes a 0-based internal bar index
-	// and would place the loop region a bar (or more) off from the requested musical bars.
-	float StartTick = Maps->MusicTimestampToTick(FMusicTimestamp(LoopStartBar, 1.0f));
-	float EndTick = Maps->MusicTimestampToTick(FMusicTimestamp(EndBar, 1.0f));
-
-	CachedLoopStartMs = Maps->TickToMs(StartTick);
-	CachedLoopLengthMs = Maps->TickToMs(EndTick) - CachedLoopStartMs;
-
-	// Looping is enforced by the time source (it wraps its own time and emits the Loop event).
-	// Push the region down in seconds — the time source has no concept of bars.
 	if (TimeSource)
 	{
-		TimeSource->RequestSetLoop(CachedLoopStartMs / 1000.f, CachedLoopLengthMs / 1000.f);
+		TimeSource->RequestSetLoop(LoopRangeSeconds.GetStart(), LoopRangeSeconds.GetLength());
 	}
 }
 
@@ -249,7 +221,7 @@ void URuntimeMusicSource::SetTempo(float BPM)
 	DefaultMaps.EmptyTempoMap();
 	DefaultMaps.GetTempoMap().AddTempoInfoPoint(Harmonix::Midi::Constants::BPMToMidiTempo(BPM), 0);
 
-	RecomputeLoopRegionMs();
+	ApplyLoopRegionToTimeSource();
 }
 
 void URuntimeMusicSource::SetTimeSignature(int32 Numerator, int32 Denominator)
@@ -274,7 +246,7 @@ void URuntimeMusicSource::SetTimeSignature(int32 Numerator, int32 Denominator)
 	DefaultMaps.EmptyBeatMap();
 	DefaultMaps.GetBarMap().AddTimeSignatureAtBarIncludingCountIn(0, Numerator, Denominator);
 
-	RecomputeLoopRegionMs();
+	ApplyLoopRegionToTimeSource();
 }
 
 void URuntimeMusicSource::SetSpeed(float Speed)

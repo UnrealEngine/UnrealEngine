@@ -8,11 +8,13 @@
 #include "Engine/World.h"
 #include "HarmonixMetasound/MusicClock/MusicClock.h"
 #include "HarmonixMetasound/MusicClock/TimeSource.h"
+#include "HarmonixMetasound/MusicSource/MetasoundMusicSource.h"
 #include "HarmonixMetasound/MusicSource/MusicSource.h"
 #include "HarmonixMetasound/MusicSource/RuntimeMusicSource.h"
 #include "HarmonixMetasound/Subsystems/MidiClockUpdateSubsystem.h"
 #include "HarmonixMetasound/Components/MusicClockComponent.h"
 #include "HarmonixMidi/MidiFile.h"
+#include "HarmonixMidi/MusicTimeRange.h"
 #include "Tests/AutomationEditorCommon.h"
 
 namespace HarmonixMetasound::MusicClock::Tests
@@ -33,13 +35,10 @@ namespace HarmonixMetasound::MusicClock::Tests
 			{
 				CurrentTime += DeltaTimeToApply;
 				LatestEvent = Harmonix::ESourceEvent::Advance;
-
-				// The time source owns looping: on a plain advance frame, wrap our own time and
-				// report the Loop event. (Matches FWorldTimeSourceController's guard.)
-				if (bLoopEnabled && LoopLengthSeconds > 0.0 && LatestEvent == Harmonix::ESourceEvent::Advance
-					&& CurrentTime >= LoopStartSeconds + LoopLengthSeconds)
+				
+				if (LoopRange.IsSet() && CurrentTime >= LoopRange->GetEnd())
 				{
-					CurrentTime = LoopStartSeconds + FMath::Fmod(CurrentTime - LoopStartSeconds, LoopLengthSeconds);
+					CurrentTime = LoopRange->WrapTimeToRange(CurrentTime);
 					LatestEvent = Harmonix::ESourceEvent::Loop;
 				}
 			}
@@ -93,23 +92,26 @@ namespace HarmonixMetasound::MusicClock::Tests
 		virtual void RequestPause() override { Pause(); }
 		virtual void RequestContinue() override { Continue(); }
 
-		virtual bool SupportsLooping() const override { return true; }
-
 		virtual void RequestSetLoop(float StartSeconds, float LengthSeconds) override
 		{
-			LoopStartSeconds = FMath::Max(StartSeconds, 0.f);
-			LoopLengthSeconds = FMath::Max(LengthSeconds, 0.f);
-			bLoopEnabled = LoopLengthSeconds > 0.0;
+			LoopRange.Reset();
+			if (LengthSeconds > 0.0f)
+			{
+				StartSeconds = FMath::Max(StartSeconds, 0.0f);
+				LoopRange = Harmonix::FTimeRange(StartSeconds, LengthSeconds);
+			}
 		}
 
 		virtual void RequestClearLoop() override
 		{
 			bLoopEnabled = false;
-			LoopLengthSeconds = 0.0;
+			LoopRange.Reset();
 		}
 
 		/** Queue a time delta to be applied on the next Update() call. */
 		void AdvanceBy(double Seconds) { DeltaTimeToApply = Seconds; }
+
+		virtual TOptional<Harmonix::FTimeRange> GetLoopRange() const override { return LoopRange; }
 
 		float Speed = 1.0f;
 
@@ -119,16 +121,15 @@ namespace HarmonixMetasound::MusicClock::Tests
 		Harmonix::ESourceState State = Harmonix::ESourceState::Stopped;
 		Harmonix::ESourceEvent LatestEvent = Harmonix::ESourceEvent::None;
 
-		double LoopStartSeconds = 0.0;
-		double LoopLengthSeconds = 0.0;
+		TOptional<Harmonix::FTimeRange> LoopRange;
 		bool bLoopEnabled = false;
 	};
 
 	/**
 	 * A manually-driven time source that cannot enforce a loop. It leaves the
-	 * ITimeSource looping hooks (SupportsLooping / RequestSetLoop) at their
-	 * defaults, so a requested loop region is silently dropped and time never
-	 * wraps. Models the media/animation-driven sources RuntimeMusicSource accepts.
+	 * ITimeSource looping hooks at their defaults, so a requested loop region
+	 * is silently dropped and time never wraps. Models the media/animation-driven
+	 * sources RuntimeMusicSource accepts.
 	 */
 	class FNonLoopingTimeSource : public Harmonix::ITimeSource
 	{
@@ -552,7 +553,7 @@ namespace HarmonixMetasound::MusicClock::Tests
 	// A RuntimeMusicSource must report its loop state honestly. Loop enforcement
 	// lives on the ITimeSource: it wraps its own time and emits ESourceEvent::Loop.
 	// A time source that cannot enforce a loop leaves RequestSetLoop a no-op, so
-	// its time never wraps. IsLooping() must reflect that — reporting the merely
+	// its time never wraps. GetLoopRegion() must reflect that — reporting the merely
 	// requested bar region as active would make consumers (e.g. the offset clock)
 	// wrap against a region playback never honors.
 	// =========================================================================
@@ -567,11 +568,9 @@ namespace HarmonixMetasound::MusicClock::Tests
 		URuntimeMusicSource* Source = NewObject<URuntimeMusicSource>(GetTransientPackage());
 		Source->Initialize(TimeSource, nullptr); // Default 120bpm 4/4
 
-		Source->SetLoopRegionByBars(1, 2);
-
-		// The region was requested, but the time source can't enforce it, so the
-		// source must NOT advertise an active loop.
-		UTEST_EQUAL("Source does not report looping when its time source can't loop", Source->IsLooping(), false);
+		Source->SetLoopRegion(1, 2);
+		
+		UTEST_FALSE("Source reports no loop region when its time source can't loop", Source->GetLoopRegion().IsSet());
 
 		// Drive time well past the requested loop end and confirm nothing wraps.
 		TimeSource->Start();
@@ -584,6 +583,199 @@ namespace HarmonixMetasound::MusicClock::Tests
 
 		const float PosMs = Source->GetCurrentSongPos().SecondsIncludingCountIn * 1000.f;
 		UTEST_TRUE("Time ran unbounded past the loop end (no wrap)", PosMs > 4000.f);
+
+		return true;
+	}
+
+	// =========================================================================
+	// Bars are 1-BASED. At 120bpm 4/4 a bar is 2 seconds, so a region of 4 bars
+	// starting at bar 5 must reach the time source as 8.0s..16.0s: four whole bars
+	// elapse before bar 5 begins. Resolving through BarIncludingCountInToTick
+	// instead — a 0-based index — would push 10.0s, exactly one bar late. That
+	// confusion was UE-384889, and this is the assertion that catches it.
+	// =========================================================================
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+		FRuntimeMusicSourceLoopRegionIsOneBasedTest,
+		"Harmonix.Metasound.MusicClock.URuntimeMusicSource.LoopRegionBarsAreOneBased",
+		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	bool FRuntimeMusicSourceLoopRegionIsOneBasedTest::RunTest(const FString&)
+	{
+		TSharedRef<FManualTimeSource> TimeSource = MakeShared<FManualTimeSource>();
+		URuntimeMusicSource* Source = NewObject<URuntimeMusicSource>(GetTransientPackage());
+		Source->Initialize(TimeSource, nullptr); // Default 120bpm 4/4
+
+		Source->SetLoopRegion(5, 4);
+
+		const TOptional<Harmonix::FMusicTimeRange> ReportedRange = Source->GetLoopRegion();
+		UTEST_TRUE("Source reports an active loop region", ReportedRange.IsSet());
+		UTEST_EQUAL("Region still starts at bar 5", ReportedRange->GetStart().Bar, 5);
+		UTEST_EQUAL("Region still ends at bar 9", ReportedRange->GetEnd().Bar, 9);
+		UTEST_TRUE("A requested bar region reports bar aligned", ReportedRange->IsBarAligned());
+
+		UTEST_TRUE("Time Source has LoopRange", TimeSource->GetLoopRange().IsSet());
+		UTEST_NEARLY_EQUAL("Bar 5 pushed down as 8.0s, not 10.0s", TimeSource->GetLoopRange()->GetStart(), 8.0, 0.01);
+		UTEST_NEARLY_EQUAL("4 bars pushed down as 8.0s", TimeSource->GetLoopRange()->GetLength(), 8.0, 0.01);
+
+		return true;
+	}
+
+	// =========================================================================
+	// A region requested before Initialize cannot be enforced yet — there is no
+	// time source to enforce it — but it must not be
+	// forgotten either. Initialize re-applies it, which is the behavior that
+	// makes a bar region worth holding onto instead of resolved seconds.
+	// =========================================================================
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+		FRuntimeMusicSourceLoopRegionBeforeInitializeTest,
+		"Harmonix.Metasound.MusicClock.URuntimeMusicSource.LoopRegionSetBeforeInitializeLandsOnInit",
+		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	bool FRuntimeMusicSourceLoopRegionBeforeInitializeTest::RunTest(const FString&)
+	{
+		URuntimeMusicSource* Source = NewObject<URuntimeMusicSource>(GetTransientPackage());
+
+		// No time source yet, so nothing can be enforcing anything.
+		Source->SetLoopRegion(1, 2);
+
+		UTEST_FALSE("No loop reported before Initialize", Source->GetLoopRegion().IsSet());
+
+		TSharedRef<FManualTimeSource> TimeSource = MakeShared<FManualTimeSource>();
+		Source->Initialize(TimeSource, nullptr); // Default 120bpm 4/4
+
+		const TOptional<Harmonix::FMusicTimeRange> ReportedRange = Source->GetLoopRegion();
+		UTEST_TRUE("Loop reported once a time source exists", ReportedRange.IsSet());
+		UTEST_EQUAL("Region kept its start bar across Initialize", ReportedRange->GetStart().Bar, 1);
+		UTEST_EQUAL("Region kept its end bar across Initialize", ReportedRange->GetEnd().Bar, 3);
+
+		UTEST_TRUE("Time source was given the loop on init", TimeSource->GetLoopRange().IsSet());
+		UTEST_NEARLY_EQUAL("Loop starts at 0.0s", TimeSource->GetLoopRange()->GetStart(), 0.0, 0.01);
+		UTEST_NEARLY_EQUAL("2 bars at 120bpm 4/4 is 4.0s", TimeSource->GetLoopRange()->GetLength(), 4.0, 0.01);
+
+		return true;
+	}
+
+	// =========================================================================
+	// A region of 0 or fewer bars is empty, not a loop.
+	// Negative bar counts normalize to empty rather than being pushed down as a
+	// negative duration.
+	// =========================================================================
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+		FRuntimeMusicSourceEmptyLoopRegionTest,
+		"Harmonix.Metasound.MusicClock.URuntimeMusicSource.EmptyLoopRegionIsNotEnforced",
+		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	bool FRuntimeMusicSourceEmptyLoopRegionTest::RunTest(const FString&)
+	{
+		TSharedRef<FManualTimeSource> TimeSource = MakeShared<FManualTimeSource>();
+		URuntimeMusicSource* Source = NewObject<URuntimeMusicSource>(GetTransientPackage());
+		Source->Initialize(TimeSource, nullptr); // Default 120bpm 4/4
+
+		Source->SetLoopRegion(5, 0);
+		UTEST_FALSE("A zero-bar region is not a loop", Source->GetLoopRegion().IsSet());
+		UTEST_EQUAL("Time source was not given a loop", TimeSource->GetLoopRange().IsSet(), false);
+
+		Source->SetLoopRegion(5, -3);
+		UTEST_FALSE("A negative-bar region is not a loop", Source->GetLoopRegion().IsSet());
+		UTEST_EQUAL("Time source still has no loop", TimeSource->GetLoopRange().IsSet(), false);
+
+		// And a real region can still be set afterwards.
+		Source->SetLoopRegion(1, 2);
+		UTEST_TRUE("A non-empty region still applies afterwards", Source->GetLoopRegion().IsSet());
+
+		// Clearing puts it back.
+		Source->ClearLoopRegion();
+		UTEST_FALSE("Cleared region is not reported", Source->GetLoopRegion().IsSet());
+		UTEST_EQUAL("Time source loop was cleared", TimeSource->GetLoopRange().IsSet(), false);
+
+		return true;
+
+	}
+
+	// =========================================================================
+	// The point of holding the region in bars: a tempo change re-derives its
+	// duration instead of sliding the loop off the music. Bars 5-9 at 120bpm 4/4
+	// is 8.0s..16.0s; at 60bpm the same four bars are 16.0s..32.0s. An
+	// implementation that resolved to seconds once at request time would still be
+	// pushing 8.0s here.
+	// =========================================================================
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+		FRuntimeMusicSourceLoopRegionSurvivesTempoTest,
+		"Harmonix.Metasound.MusicClock.URuntimeMusicSource.LoopRegionSurvivesTempoChange",
+		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	bool FRuntimeMusicSourceLoopRegionSurvivesTempoTest::RunTest(const FString&)
+	{
+		TSharedRef<FManualTimeSource> TimeSource = MakeShared<FManualTimeSource>();
+		URuntimeMusicSource* Source = NewObject<URuntimeMusicSource>(GetTransientPackage());
+		Source->Initialize(TimeSource, nullptr); // Default 120bpm 4/4
+
+		Source->SetLoopRegion(5, 4);
+		UTEST_TRUE("Source has loop region", TimeSource->GetLoopRange().IsSet());
+		UTEST_NEARLY_EQUAL("At 120bpm bar 5 is 8.0s", TimeSource->GetLoopRange()->GetStart(), 8.0, 0.01);
+		UTEST_NEARLY_EQUAL("At 120bpm 4 bars is 8.0s", TimeSource->GetLoopRange()->GetLength(), 8.0, 0.01);
+
+		Source->SetTempo(60.f);
+
+		const TOptional<Harmonix::FMusicTimeRange> ReportedRange = Source->GetLoopRegion();
+		UTEST_TRUE("Still looping after a tempo change", ReportedRange.IsSet());
+		UTEST_EQUAL("Region is still bar 5", ReportedRange->GetStart().Bar, 5);
+		UTEST_EQUAL("Region still ends at bar 9", ReportedRange->GetEnd().Bar, 9);
+
+		UTEST_TRUE("TimeSource has loop region", TimeSource->GetLoopRange().IsSet());
+		UTEST_NEARLY_EQUAL("At 60bpm bar 5 is 16.0s", TimeSource->GetLoopRange()->GetStart(), 16.0, 0.01);
+		UTEST_NEARLY_EQUAL("At 60bpm 4 bars is 16.0s", TimeSource->GetLoopRange()->GetLength(), 16.0, 0.01);
+
+		return true;
+	}
+
+	// =========================================================================
+	// As above for meter: bars 5-9 in 3/4 at 120bpm span 6.0s..12.0s, because a
+	// 3/4 bar is three beats rather than four. The bar numbers do not move.
+	// =========================================================================
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+		FRuntimeMusicSourceLoopRegionSurvivesMeterTest,
+		"Harmonix.Metasound.MusicClock.URuntimeMusicSource.LoopRegionSurvivesTimeSignatureChange",
+		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	bool FRuntimeMusicSourceLoopRegionSurvivesMeterTest::RunTest(const FString&)
+	{
+		TSharedRef<FManualTimeSource> TimeSource = MakeShared<FManualTimeSource>();
+		URuntimeMusicSource* Source = NewObject<URuntimeMusicSource>(GetTransientPackage());
+		Source->Initialize(TimeSource, nullptr); // Default 120bpm 4/4
+
+		Source->SetLoopRegion(5, 4);
+		UTEST_TRUE("Time Source has loop region", TimeSource->GetLoopRange().IsSet());
+		UTEST_NEARLY_EQUAL("In 4/4 bar 5 is 8.0s", TimeSource->GetLoopRange()->GetStart(), 8.0, 0.01);
+
+		Source->SetTimeSignature(3, 4);
+
+		const TOptional<Harmonix::FMusicTimeRange> ReportedRange = Source->GetLoopRegion();
+		UTEST_TRUE("Still looping after a meter change", ReportedRange.IsSet());
+		UTEST_EQUAL("Region is still bar 5", ReportedRange->GetStart().Bar, 5);
+		UTEST_EQUAL("Region still ends at bar 9", ReportedRange->GetEnd().Bar, 9);
+
+		UTEST_TRUE("TimeSource has loop range", TimeSource->GetLoopRange().IsSet());
+		UTEST_NEARLY_EQUAL("In 3/4 bar 5 is 6.0s", TimeSource->GetLoopRange()->GetStart(), 6.0, 0.01);
+		UTEST_NEARLY_EQUAL("In 3/4 4 bars is 6.0s", TimeSource->GetLoopRange()->GetLength(), 6.0, 0.01);
+
+		return true;
+	}
+
+	// =========================================================================
+	// A Metasound's transport belongs to its graph, so it cannot be told to loop.
+	// Asking anyway must be an inert no-op rather than a crash or a phantom
+	// region. Reporting a region a live graph IS looping needs an attached
+	// generator, so it is covered by the converter unit tests instead.
+	// =========================================================================
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+		FMetasoundMusicSourceLoopControlTest,
+		"Harmonix.Metasound.MusicClock.UMetasoundMusicSource.CannotBeToldToLoop",
+		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	bool FMetasoundMusicSourceLoopControlTest::RunTest(const FString&)
+	{
+		UMetasoundMusicSource* Source = NewObject<UMetasoundMusicSource>(GetTransientPackage());
+
+		UTEST_FALSE("Unconnected source reports no loop region", Source->GetLoopRegion().IsSet());
+
+		Source->SetLoopRegion(5, 4);
+
+		UTEST_FALSE("Request left the reported region unchanged", Source->GetLoopRegion().IsSet());
 
 		return true;
 	}
@@ -609,11 +801,19 @@ namespace HarmonixMetasound::MusicClock::Tests
 		TSharedRef<FManualTimeSource> TimeSource = MakeShared<FManualTimeSource>();
 		URuntimeMusicSource* Source = NewObject<URuntimeMusicSource>(GetTransientPackage());
 		Source->Initialize(TimeSource, nullptr); // Default 120bpm 4/4
-		Source->SetLoopRegionByBars(1, 2); // Loop from bar 1 for 2 bars
+		Source->SetLoopRegion(1, 2); // Loop from bar 1 for 2 bars
 
-		UTEST_EQUAL("Source is looping", Source->IsLooping(), true);
-		float LoopLenMs = Source->GetLoopLengthMs();
-		UTEST_NEARLY_EQUAL("Loop length is ~4000ms", LoopLenMs, 4000.f, 100.f);
+		const TOptional<Harmonix::FMusicTimeRange> ReportedRange = Source->GetLoopRegion();
+		UTEST_TRUE("Source reports an active loop region", ReportedRange.IsSet());
+		UTEST_EQUAL("Loop starts at bar 1", ReportedRange->GetStart().Bar, 1);
+		UTEST_EQUAL("Loop ends at bar 3", ReportedRange->GetEnd().Bar, 3);
+
+		// Derive the expected duration from the source's maps, the same way the offset clock does.
+		const ISongMapEvaluator* Maps = Source->GetCurrentSongMapEvaluator();
+		UTEST_NOT_NULL("Source has song maps", Maps);
+
+		Harmonix::FTimeRange LoopRangeSeconds = ReportedRange->ToTimeRange(*Maps);
+		UTEST_NEARLY_EQUAL("Loop length is ~4s", LoopRangeSeconds.GetLength(), 4.0, 0.10);
 
 		// Base clock for reading the source's position in assertions.
 		UMusicClock* BaseClock = NewObject<UMusicClock>(GetTransientPackage());

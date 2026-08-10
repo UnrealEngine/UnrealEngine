@@ -4,6 +4,7 @@
 #include "UObject/Interface.h"
 #include "HarmonixMetasound/MusicClock/TimeSource.h"
 #include "HarmonixMidi/MidiSongPos.h"
+#include "HarmonixMidi/MusicTimeRange.h"
 #include "HarmonixMidi/SongMaps.h"
 
 #include "MusicSource.generated.h"
@@ -50,8 +51,6 @@ public:
 
 	/**
 	 * Seek to a musical position.
-	 * For RuntimeMusicSource: converts the timestamp to seconds via song maps and seeks the time source.
-	 * For MetasoundMusicSource: requires Metasound interface support (future work).
 	 */
 	UFUNCTION(BlueprintCallable, Category = "MusicSource")
 	virtual void Seek(const FMusicTimestamp& Timestamp) {}
@@ -99,38 +98,39 @@ public:
 	virtual bool SeekedThisFrame() const = 0;
 
 	// ---- Loop Region ----
+	
+	/**
+	 * The loop range currently applied to the music source
+	 * @return unset if no loop is active, or if this source cannot loop.
+	 */
+	virtual TOptional<Harmonix::FMusicTimeRange> GetLoopRegion() const { return {}; }
 
-	/** Whether this source is currently looping. */
-	virtual bool IsLooping() const = 0;
+	/**
+	 * Request a loop of NumBars whole bars starting at StartBar. Bars are 1-BASED
+	 */
+	UFUNCTION(BlueprintCallable, Category = "MusicSource")
+	virtual void SetLoopRegion(int32 StartBar, int32 NumBars) {}
 
-	/** Start of the loop region in milliseconds. Only valid if IsLooping() is true. */
-	virtual float GetLoopStartMs() const = 0;
-
-	/** Length of the loop region in milliseconds. Only valid if IsLooping() is true. */
-	virtual float GetLoopLengthMs() const = 0;
+	/** Clear any active loop range. */
+	UFUNCTION(BlueprintCallable, Category = "MusicSource")
+	virtual void ClearLoopRegion() {}
 
 	// ---- Tempo & Time Signature Control ----
 
 	/**
 	 * Set the tempo in BPM.
-	 * For RuntimeMusicSource: modifies the underlying song maps directly.
-	 * For MetasoundMusicSource: requires Metasound interface support (future work).
 	 */
 	UFUNCTION(BlueprintCallable, Category = "MusicSource")
 	virtual void SetTempo(float BPM) {}
 
 	/**
 	 * Set the time signature.
-	 * For RuntimeMusicSource: modifies the underlying song maps directly.
-	 * For MetasoundMusicSource: requires Metasound interface support (future work).
 	 */
 	UFUNCTION(BlueprintCallable, Category = "MusicSource")
 	virtual void SetTimeSignature(int32 Numerator, int32 Denominator) {}
 
 	/**
 	 * Set the playback speed multiplier (1.0 = normal speed).
-	 * For RuntimeMusicSource: sets the speed on the underlying ITimeSource.
-	 * For MetasoundMusicSource: requires Metasound interface support (future work).
 	 */
 	UFUNCTION(BlueprintCallable, Category = "MusicSource")
 	virtual void SetSpeed(float Speed) {}

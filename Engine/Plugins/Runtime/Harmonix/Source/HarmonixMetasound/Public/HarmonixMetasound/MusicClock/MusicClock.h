@@ -60,13 +60,13 @@ public:
 	 * Called by the update subsystem. Pulls position from the source,
 	 * computes deltas, and broadcasts events.
 	 */
-	UE_API virtual void UpdateForGameFrame();
+	UE_API void UpdateForGameFrame();
 
 	// ---- State ----
 
 	/** Get the current clock state (Stopped, Paused, Running). */
 	UFUNCTION(BlueprintPure, Category = "MusicClock")
-	UE_API virtual EMusicClockState GetState() const;
+	UE_API EMusicClockState GetState() const;
 
 	// ---- Position ----
 
@@ -194,22 +194,18 @@ public:
 
 	// ---- Loop Region ----
 
-	/** Whether the source is looping. */
-	UFUNCTION(BlueprintPure, Category = "MusicClock")
-	UE_API virtual bool IsLooping() const;
-
-	/** Start of loop region in ms. Only meaningful if IsLooping(). */
-	UFUNCTION(BlueprintPure, Category = "MusicClock")
-	UE_API virtual float GetLoopStartMs() const;
-
-	/** Length of loop region in ms. Only meaningful if IsLooping(). */
-	UFUNCTION(BlueprintPure, Category = "MusicClock")
-	UE_API virtual float GetLoopLengthMs() const;
+	/**
+	 * The loop range the source is currently enforcing, as musical time. Whether the source can
+	 * be told to loop is not asked here: the clock only observes, so set it on the source.
+	 * Not Blueprint-exposed: that needs a noexport mirror for TRange, and nothing needs one yet.
+	 * @return unset if the source does not have a loop region set.
+	 */
+	UE_API TOptional<Harmonix::FMusicTimeRange> GetLoopRegion() const;
 
 	// ---- Song Map Delegation ----
 
 	/** Get the song maps from the bound source, for time<->beat conversions. */
-	UE_API virtual const ISongMapEvaluator* GetSongMaps() const;
+	UE_API const ISongMapEvaluator* GetSongMaps() const;
 
 	// ---- Song Data ----
 

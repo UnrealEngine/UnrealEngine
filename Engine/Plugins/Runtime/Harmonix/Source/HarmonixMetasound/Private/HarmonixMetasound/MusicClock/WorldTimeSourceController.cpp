@@ -2,6 +2,7 @@
 #include "HarmonixMetasound/MusicClock/WorldTimeSourceController.h"
 
 #include "Engine/World.h"
+#include "HarmonixMidi/MusicTimeRange.h"
 #include "Misc/App.h"
 
 Harmonix::FWorldTimeSourceController::FWorldTimeSourceController(UObject* InContextObj)
@@ -32,7 +33,6 @@ double Harmonix::FWorldTimeSourceController::GetDeltaTime() const
 
 	return 0.0;
 }
-
 
 void Harmonix::FWorldTimeSourceController::Update()
 {
@@ -89,12 +89,11 @@ void Harmonix::FWorldTimeSourceController::Update()
 		}
 
 		// Loop only on a plain advance frame, so we never clobber a Start/Seek/Continue event.
-		if (bLoopEnabled && LoopLengthSeconds > 0.0 && LatestSourceEvent == ESourceEvent::Advance)
+		if (LoopRangeSeconds.IsSet() && LatestSourceEvent == ESourceEvent::Advance)
 		{
-			const double LoopEnd = LoopStartSeconds + LoopLengthSeconds;
-			if (RunTimeSeconds >= LoopEnd)
+			if (RunTimeSeconds >= LoopRangeSeconds->GetEnd())
 			{
-				RunTimeSeconds = LoopStartSeconds + FMath::Fmod(RunTimeSeconds - LoopStartSeconds, LoopLengthSeconds);
+				RunTimeSeconds = LoopRangeSeconds->WrapTimeToRange(RunTimeSeconds);
 				LatestSourceEvent = ESourceEvent::Loop;
 			}
 		}
@@ -139,7 +138,7 @@ void Harmonix::FWorldTimeSourceController::SetSpeed(float InSpeed)
 
 void Harmonix::FWorldTimeSourceController::Start(float InStartTime)
 {
-	SeekRequestTime = FMath::Max(InStartTime, 0.0f);
+	SeekRequestTime = InStartTime;
 	TransportRequest = ETransportRequest::Play;
 }
 
@@ -166,13 +165,23 @@ void Harmonix::FWorldTimeSourceController::Seek(float InSeekTime)
 
 void Harmonix::FWorldTimeSourceController::RequestSetLoop(float StartSeconds, float LengthSeconds)
 {
-	LoopStartSeconds = FMath::Max(StartSeconds, 0.0f);
-	LoopLengthSeconds = FMath::Max(LengthSeconds, 0.0f);
-	bLoopEnabled = LoopLengthSeconds > 0.0;
+	LoopRangeSeconds.Reset();
+	if (LengthSeconds > 0.0f)
+	{
+		const float EndSeconds = StartSeconds + LengthSeconds;
+		if (EndSeconds > StartSeconds)
+		{
+			LoopRangeSeconds = FTimeRange(StartSeconds, EndSeconds - StartSeconds);
+		}
+	}
 }
 
 void Harmonix::FWorldTimeSourceController::RequestClearLoop()
 {
-	bLoopEnabled = false;
-	LoopLengthSeconds = 0.0;
+	LoopRangeSeconds.Reset();
+}
+
+TOptional<Harmonix::FTimeRange> Harmonix::FWorldTimeSourceController::GetLoopRange() const
+{
+	return LoopRangeSeconds;
 }

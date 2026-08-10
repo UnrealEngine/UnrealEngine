@@ -36,9 +36,8 @@ namespace Metasound
  *
  * State is derived from the Metasound's actual transport state, not from
  * explicit Start/Stop calls. If the AudioComponent starts playing externally,
- * the source detects it and reports Running. Transport methods on IMusicSource
- * are no-ops — control the Metasound through its AudioComponent or Metasound
- * interfaces directly.
+ * the source detects it and reports Running. Transport & Loop control methods
+ * are no-op.
  *
  * Reports Preparing when connected to an AudioComponent but the generator
  * is not yet attached or no clock history is available.
@@ -84,9 +83,8 @@ public:
 	virtual bool LoopedThisFrame() const override;
 	virtual bool SeekedThisFrame() const override;
 
-	virtual bool IsLooping() const override;
-	virtual float GetLoopStartMs() const override;
-	virtual float GetLoopLengthMs() const override;
+	virtual TOptional<Harmonix::FMusicTimeRange> GetLoopRegion() const override;
+	virtual void SetLoopRegion(int32 StartBar, int32 NumBars) override;
 
 	virtual TOptional<FVector> TryGetAudioSourceLocation() const override;
 

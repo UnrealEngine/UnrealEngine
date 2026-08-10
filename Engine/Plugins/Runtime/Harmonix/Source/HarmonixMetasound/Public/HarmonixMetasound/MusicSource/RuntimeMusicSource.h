@@ -6,6 +6,7 @@
 #include "HarmonixMidi/MidiSongPos.h"
 #include "HarmonixMidi/SongMaps.h"
 #include "HarmonixMidi/MidiFile.h"
+#include "HarmonixMidi/MusicTimeRange.h"
 
 #include "RuntimeMusicSource.generated.h"
 
@@ -65,21 +66,10 @@ public:
 	virtual bool LoopedThisFrame() const override;
 	virtual bool SeekedThisFrame() const override;
 
-	virtual bool IsLooping() const override;
-	virtual float GetLoopStartMs() const override;
-	virtual float GetLoopLengthMs() const override;
+	virtual TOptional<Harmonix::FMusicTimeRange> GetLoopRegion() const override;
 
-	/**
-	 * Set a loop region by musical time.
-	 * @param StartBar   The bar to start looping at (1-based, where Bar 1 = start of song).
-	 * @param NumBars    Number of bars in the loop. Pass 0 to disable looping.
-	 */
-	UFUNCTION(BlueprintCallable, Category = "MusicSource|Loop")
-	UE_API void SetLoopRegionByBars(int32 StartBar, int32 NumBars);
-
-	/** Clear the loop region, disabling looping. */
-	UFUNCTION(BlueprintCallable, Category = "MusicSource|Loop")
-	UE_API void ClearLoopRegion();
+	UE_API virtual void SetLoopRegion(int32 StartBar, int32 NumBars) override;
+	UE_API virtual void ClearLoopRegion() override;
 
 	virtual void Seek(const FMusicTimestamp& Timestamp) override;
 	virtual void SetTempo(float BPM) override;
@@ -107,19 +97,13 @@ private:
 	FMidiSongPos CurrentPos;
 	FMidiSongPos PrevPos;
 
-	// Loop region defined in musical time
-	int32 LoopStartBar = 0;
-	int32 LoopNumBars = 0;
+	/** The requested loop region, as musical time. */
+	TOptional<Harmonix::FMusicTimeRange> LoopRange = {};
 
-	// Cached ms values, recomputed from bar values + song maps
-	float CachedLoopStartMs = 0.f;
-	float CachedLoopLengthMs = 0.f;
-
-	/** Recompute cached loop start/length in ms from bar values + current song maps. */
-	UE_API void RecomputeLoopRegionMs();
+	void ApplyLoopRegionToTimeSource();
 
 	/** Get the active song map evaluator (MIDI file maps or DefaultMaps). */
-	UE_API const ISongMapEvaluator* GetMaps() const;
+	const ISongMapEvaluator* GetMaps() const;
 };
 
 #undef UE_API

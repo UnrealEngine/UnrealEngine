@@ -5,6 +5,7 @@
 #include "Harmonix.h"
 #include "HarmonixMetasound/Analysis/MidiSongPosVertexAnalyzer.h"
 #include "HarmonixMetasound/DataTypes/MidiClock.h"
+#include "HarmonixMidi/MusicTimeRange.h"
 #include "MetasoundGenerator.h"
 #include "MetasoundGeneratorHandle.h"
 #include "MetasoundSource.h"
@@ -118,29 +119,33 @@ bool UMetasoundMusicSource::SeekedThisFrame() const
 	return bSeekDetected;
 }
 
-bool UMetasoundMusicSource::IsLooping() const
+TOptional<Harmonix::FMusicTimeRange> UMetasoundMusicSource::GetLoopRegion() const
 {
-	return CurrentMapChain && CurrentMapChain->LoopLengthTicks > 0;
+	// Read from the live clock rather than a stored request, so the reported region is by
+	// construction the one the graph is enforcing.
+	if (!CurrentMapChain || !CurrentMapChain->SongMaps || CurrentMapChain->LoopLengthTicks <= 0)
+	{
+		return {};
+	}
+
+	FMusicTimestamp LoopStart = CurrentMapChain->SongMaps->TickToMusicTimestamp(CurrentMapChain->FirstTickInLoop);
+	FMusicTimestamp LoopEnd = CurrentMapChain->SongMaps->TickToMusicTimestamp(CurrentMapChain->FirstTickInLoop + CurrentMapChain->LoopLengthTicks);
+	const Harmonix::FMusicTimeRange Range = Harmonix::FMusicTimeRange(LoopStart, LoopEnd);
+
+	if (Range.IsEmpty())
+	{
+		return {};
+	}
+
+	return Range;
 }
 
-float UMetasoundMusicSource::GetLoopStartMs() const
+void UMetasoundMusicSource::SetLoopRegion(int32 StartBar, int32 NumBars)
 {
-	if (CurrentMapChain && CurrentMapChain->SongMaps && CurrentMapChain->LoopLengthTicks > 0)
-	{
-		return CurrentMapChain->SongMaps->TickToMs(CurrentMapChain->FirstTickInLoop);
-	}
-	return 0.f;
-}
-
-float UMetasoundMusicSource::GetLoopLengthMs() const
-{
-	if (CurrentMapChain && CurrentMapChain->SongMaps && CurrentMapChain->LoopLengthTicks > 0)
-	{
-		float StartMs = CurrentMapChain->SongMaps->TickToMs(CurrentMapChain->FirstTickInLoop);
-		float EndMs = CurrentMapChain->SongMaps->TickToMs(CurrentMapChain->FirstTickInLoop + CurrentMapChain->LoopLengthTicks);
-		return EndMs - StartMs;
-	}
-	return 0.f;
+	// Verbose, not Warning: a consumer driving this per-frame would spam the log.
+	UE_LOGF(LogMetasoundMusicSource, Verbose,
+		"UMetasoundMusicSource cannot be told to loop; the graph owns its transport. Ignoring request for %d bars from bar %d.",
+		NumBars, StartBar);
 }
 
 TOptional<FVector> UMetasoundMusicSource::TryGetAudioSourceLocation() const

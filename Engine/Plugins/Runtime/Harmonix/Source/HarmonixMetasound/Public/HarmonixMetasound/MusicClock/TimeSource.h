@@ -2,6 +2,7 @@
 #pragma once
 #include "CoreTypes.h"
 #include "Math/Vector.h"
+#include "HarmonixMidi/MusicTimeRange.h"
 
 #define UE_API HARMONIXMETASOUND_API
 
@@ -10,7 +11,7 @@ namespace Harmonix
 	enum class ESourceState : uint8
 	{
 		Stopped,
-		Preparing, // Intent to run, but no data available yet (e.g., Metasound not yet connected)
+		Preparing,
 		Paused,
 		Running
 	};
@@ -108,20 +109,24 @@ namespace Harmonix
 
 		// ---- Optional Looping ----
 		// A looping time source wraps its own time within [StartSeconds, StartSeconds + LengthSeconds)
-		// and reports ESourceEvent::Loop on the frame it wraps. The region is expressed in seconds
-		// because a time source has no knowledge of musical bars — callers that think in bars
-		// (e.g. URuntimeMusicSource) convert via song maps first. Default is no-op (no looping).
+		// and reports ESourceEvent::Loop on the frame it wraps. 
 
 		/**
-		 * Whether this time source can enforce a loop region. RequestSetLoop is a no-op
-		 * by default, so callers must consult this before reporting an active loop —
-		 * otherwise the reported loop state diverges from playback. Override alongside
-		 * RequestSetLoop in sources that actually wrap their own time.
+		 * Requesting a loop can "no-op" for sources that don't support direct loop control
+		 * @param StartSeconds 
+		 * @param LengthSeconds 
 		 */
-		virtual bool SupportsLooping() const { return false; }
-
 		virtual void RequestSetLoop(float StartSeconds, float LengthSeconds) {}
+
+		/**
+		 * clearing a loop can "no-op" for sources that don't support direct loop control
+		 */
 		virtual void RequestClearLoop() {}
+
+		/**
+		 * Return the active loop range actively used by this source
+		 */
+		virtual TOptional<FTimeRange> GetLoopRange() const { return {}; }
 	};
 }
 

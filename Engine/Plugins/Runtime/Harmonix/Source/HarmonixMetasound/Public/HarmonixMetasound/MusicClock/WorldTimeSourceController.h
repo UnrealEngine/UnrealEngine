@@ -4,10 +4,11 @@
 #include "TimeSource.h"
 #include "TransportContoller.h"
 #include "UObject/WeakObjectPtr.h"
+#include "HarmonixMidi/MusicTimeRange.h"
 
 namespace Harmonix
 {
-
+	
 /**
  * A time source driven by UWorld delta time.
  *
@@ -57,9 +58,9 @@ public:
 	void Seek(float InSeekTime);
 
 	// ITimeSource looping: wrap RunTimeSeconds within the region and emit ESourceEvent::Loop.
-	virtual bool SupportsLooping() const override { return true; }
 	virtual void RequestSetLoop(float StartSeconds, float LengthSeconds) override;
 	virtual void RequestClearLoop() override;
+	virtual TOptional<FTimeRange> GetLoopRange() const override;
 
 private:
 
@@ -69,9 +70,7 @@ private:
 	double RunTimeSeconds = 0.0;
 	double SeekRequestTime = 0.0;
 
-	double LoopStartSeconds = 0.0;
-	double LoopLengthSeconds = 0.0;
-	bool bLoopEnabled = false;
+	TOptional<FTimeRange> LoopRangeSeconds;
 	ETransportRequest TransportRequest = ETransportRequest::None;
 	ESourceEvent LatestSourceEvent = ESourceEvent::None;
 	ESourceState CurrentSourceState = ESourceState::Stopped;
