@@ -84,6 +84,9 @@ namespace uba
 				return !errorOnNotFound;
 			if (res == STATUS_NOT_A_DIRECTORY || res == STATUS_ACCESS_DENIED || res == STATUS_NO_MEDIA_IN_DEVICE || res == STATUS_FVE_LOCKED_VOLUME)
 				return false;
+			// Drive root on a redirector volume with nothing to enumerate (e.g. Wine maps Z: to '/'); deeper network paths still surface below.
+			if (res == STATUS_BAD_NETWORK_PATH && str.EndsWith(TCV(":\\")))
+				return false;
 			#if UBA_DEBUG
 			return logger.Error(L"NtCreateFile for TraverseDir on %s failed with code 0x%x", str.data, (DWORD)res);
 			#else
