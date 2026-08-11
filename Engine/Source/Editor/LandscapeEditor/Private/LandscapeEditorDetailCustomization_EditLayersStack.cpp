@@ -438,15 +438,22 @@ bool FLandscapeEditorCustomNodeBuilder_Layers::CanRenameLayerTo(const FText& InN
 
 void FLandscapeEditorCustomNodeBuilder_Layers::SetLayerName(const FText& InText, ETextCommit::Type InCommitType, int32 InLayerIndex)
 {
-	if (const FEdModeLandscape* LandscapeEdMode = GetEditorMode())
+	const FEdModeLandscape* LandscapeEdMode = GetEditorMode();
+	if (!LandscapeEdMode)
 	{
-		const FScopedTransaction Transaction(LOCTEXT("Landscape_Layers_Rename", "Rename Edit Layer"));
-
-		ULandscapeEditLayerBase* EditLayer = LandscapeEdMode->GetEditLayer(InLayerIndex);
-		EditLayer->SetName(*InText.ToString(), /*bInModify =*/ true);
-
-		OnLayerSelectionChanged(InLayerIndex);
+		return;
 	}
+
+	ULandscapeEditLayerBase* EditLayer = LandscapeEdMode->GetEditLayer(InLayerIndex);
+	if (!EditLayer)
+	{
+		return;
+	}
+
+	const FScopedTransaction Transaction(LOCTEXT("Landscape_Layers_Rename", "Rename Edit Layer"));
+
+	EditLayer->SetName(*InText.ToString(), /*bInModify =*/ true);
+	OnLayerSelectionChanged(InLayerIndex);
 }
 
 FSlateColor FLandscapeEditorCustomNodeBuilder_Layers::GetLayerTextColor(int32 InLayerIndex) const
@@ -493,9 +500,13 @@ TSharedPtr<SWidget> FLandscapeEditorCustomNodeBuilder_Layers::OnLayerContextMenu
 
 bool FLandscapeEditorCustomNodeBuilder_Layers::CanRenameLayer(int32 InLayerIndex, FText& OutReason) const
 {
-	FEdModeLandscape* LandscapeEdMode = GetEditorMode();
-	const ULandscapeEditLayerBase* EditLayer = LandscapeEdMode->GetEditLayerConst(InLayerIndex);
+	const FEdModeLandscape* LandscapeEdMode = GetEditorMode();
+	if (LandscapeEdMode == nullptr)
+	{
+		return false;
+	}
 
+	const ULandscapeEditLayerBase* EditLayer = LandscapeEdMode->GetEditLayerConst(InLayerIndex);
 	if (EditLayer == nullptr)
 	{
 		return false;
@@ -709,7 +720,10 @@ int32 FLandscapeEditorCustomNodeBuilder_Layers::SlotIndexToLayerIndex(int32 Slot
 		return INDEX_NONE;
 	}
 	
-	check(Landscape->GetEditLayersConst().IsValidIndex(SlotIndex));
+	if (!Landscape->GetEditLayersConst().IsValidIndex(SlotIndex))
+	{
+		return INDEX_NONE;
+	}
 	return Landscape->GetEditLayersConst().Num() - SlotIndex - 1;
 }
 
