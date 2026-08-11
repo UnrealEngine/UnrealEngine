@@ -78,14 +78,15 @@ struct AUTORTFM_DISABLE FSamplingProfiler final : FRunnable
 	TArray<FSampledFrame> Samples; // Written by Sample() under SampleMutex
 
 	// Used to trace the strings already emitted to insights this session
-	// TODO: Reset these upon a new insights connection
 	uint32 StringIdCounter = 0;
 	TMap<VUniqueString*, uint32> TracedStringIds;
 
-	bool bIsRunning = false;
+	std::atomic<bool> bIsRunning = false;
 	std::atomic<bool> SampleRequested = false;
 	std::atomic<bool> bStopRequested = false;
 	std::atomic<bool> bPauseRequested = false;
+
+	std::atomic<bool> bThreadExited = false;
 
 	UE::FMutex SampleMutex;     // Sample() (mutator) VS ProcessSamples() (processor)
 	UE::FMutex ProcessingMutex; // MarkReferencedCells() VS ProcessSamples() (processor)

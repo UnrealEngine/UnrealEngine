@@ -429,6 +429,7 @@ void FThreadTimingSharedState::OnBeginSession(Timing::ITimingViewSession& InSess
 
 	OldGpu1Track = nullptr;
 	OldGpu2Track = nullptr;
+	VerseSamplingTrack = nullptr;
 	GpuTracks.Reset();
 	CpuTracks.Reset();
 	ThreadGroups.Reset();
@@ -453,6 +454,7 @@ void FThreadTimingSharedState::OnEndSession(Timing::ITimingViewSession& InSessio
 
 	OldGpu1Track = nullptr;
 	OldGpu2Track = nullptr;
+	VerseSamplingTrack = nullptr;
 	GpuTracks.Reset();
 	CpuTracks.Reset();
 	ThreadGroups.Reset();

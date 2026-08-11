@@ -8,6 +8,7 @@
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformProcess.h"
 #include "Misc/Fork.h"
+#include "ProfilingDebugging/TraceAuxiliary.h"
 #include "VerseVM/Inline/VVMContextImplInline.h"
 #include "VerseVM/VVMBytecodesAndCaptures.h"
 #include "VerseVM/VVMLog.h"
@@ -26,6 +27,12 @@ public:
 	virtual bool OnToggle(bool bRequestedState,
 		const TCHAR** OutReason) override
 	{
+		// A disable request never needs a sampler created; the startup channel
+		// sweep disables all channels before any trace exists.
+		if (!bRequestedState)
+		{
+			return true;
+		}
 		FSamplingProfiler* Sampler = GetSamplingProfiler();
 		if (!Sampler)
 		{
@@ -51,8 +58,8 @@ public:
 		}
 		else
 		{
-			UE_LOGF(LogVerseVM, Log, "Stopping Verse sampling profiler");
-			Sampler->Stop();
+			UE_LOGF(LogVerseVM, Log, "Pausing Verse sampling profiler");
+			Sampler->Pause();
 		}
 	}
 #endif // UE_TRACE_MINIMAL_ENABLED
@@ -99,6 +106,44 @@ void SetSamplingProfiler(FSamplingProfiler* SamplingProfiler)
 	GSamplingProfiler = SamplingProfiler;
 }
 
+#if UE_TRACE_MINIMAL_ENABLED
+AUTORTFM_DISABLE static void StopSamplerForEndedTrace()
+{
+	FSamplingProfiler* Sampler = GetSamplingProfiler();
+	if (Sampler == nullptr)
+	{
+		return;
+	}
+
+	UE_LOGF(LogVerseVM, Log, "Trace ended, stopping Verse sampling profiler");
+	Sampler->Stop();
+}
+
+AUTORTFM_DISABLE static void HandleTraceStopped(FTraceAuxiliary::EConnectionType, const FString&)
+{
+	StopSamplerForEndedTrace();
+}
+
+AUTORTFM_DISABLE static void HandleTraceStarted(FTraceAuxiliary::EConnectionType, const FString&)
+{
+	// Requesting a channel state it already has does not call OnToggled, so a trace that ended
+	// without the channel being cycled off would otherwise never restart the sampler.
+	if (!UE_TRACE_MINIMAL_CHANNELEXPR_IS_ENABLED(VerseChannel))
+	{
+		return;
+	}
+
+	FSamplingProfiler* Sampler = GetSamplingProfiler();
+	if (Sampler == nullptr)
+	{
+		return;
+	}
+
+	UE_LOGF(LogVerseVM, Log, "Trace started, starting Verse sampling profiler");
+	Sampler->Start();
+}
+#endif // UE_TRACE_MINIMAL_ENABLED
+
 // ***** Processor *****
 void FSamplingProfiler::FProcessor::Start(FSamplingProfiler* InProfiler)
 {
@@ -133,11 +178,47 @@ uint32 FSamplingProfiler::FProcessor::Run()
 // ***** Sampler *****
 FSamplingProfiler::FSamplingProfiler()
 {
+#if UE_TRACE_MINIMAL_ENABLED
+	// OnTraceStopped does not fire when TraceLog itself ends the
+	// trace, so we need both.
+	FTraceAuxiliary::OnTraceStopped.AddStatic(&HandleTraceStopped);
+	FTraceAuxiliary::OnClosed.AddStatic(&StopSamplerForEndedTrace);
+
+	// The channel toggle is not a reliable restart hook, so drive the restart off the trace itself.
+	FTraceAuxiliary::OnTraceStarted.AddStatic(&HandleTraceStarted);
+#endif // UE_TRACE_MINIMAL_ENABLED
+
 	Start();
 }
 
 void FSamplingProfiler::Start()
 {
+	// Stopping is asynchronous and the previous thread can still be exiting;
+	// wait so the restart below sees bThreadExited.
+	if (Thread && bStopRequested.load(std::memory_order_acquire))
+	{
+		Thread->WaitForCompletion();
+	}
+
+	if (bThreadExited.exchange(false, std::memory_order_acq_rel))
+	{
+		Thread.Reset();
+
+		// We need to clear the trace strings if this is a new trace so they can
+		// be sent again. The lock keeps GC from marking the map mid-reset.
+		UE::TUniqueLock Lock(ProcessingMutex);
+		UE_LOGF(LogVerseVM, Log, "Dropping %d traced string declarations for the next trace", TracedStringIds.Num());
+		TracedStringIds.Reset();
+
+		// The processor exits without a final drain, so leftover samples from the
+		// ended trace would be emitted into the new one with stale timestamps.
+		UE::TUniqueLock SampleLock(SampleMutex);
+		Samples.Reset();
+	}
+
+	bPauseRequested.store(false, std::memory_order_seq_cst);
+	bStopRequested.store(false, std::memory_order_seq_cst);
+
 	if (!Thread)
 	{
 		// Make forkable as otherwise we don't actually run on UEFN's
@@ -148,8 +229,7 @@ void FSamplingProfiler::Start()
 		Processor.Start(this);
 	}
 
-	bPauseRequested.store(false, std::memory_order_seq_cst);
-	bStopRequested.store(false, std::memory_order_seq_cst);
+	// Wakes a thread that was parked by Pause().
 	WaitEvent.Notify();
 }
 
@@ -178,7 +258,9 @@ uint32 FSamplingProfiler::Run()
 
 			if (bPauseRequested)
 			{
+				bIsRunning = false;
 				WaitEvent.Wait(Token);
+				bIsRunning = true;
 				continue;
 			}
 
@@ -217,9 +299,7 @@ void FSamplingProfiler::Exit()
 		Processor.Thread = nullptr;
 	}
 
-	Thread = nullptr;
-	bStopRequested.store(false, std::memory_order_seq_cst);
-	bPauseRequested.store(false, std::memory_order_seq_cst);
+	bThreadExited.store(true, std::memory_order_release);
 }
 
 void FSamplingProfiler::ForceSampleCurrentContext()
@@ -275,14 +355,13 @@ void FSamplingProfiler::Sample(FRunningContext Context, FOp* PC, VFrame* Frame,
 
 void FSamplingProfiler::MarkReferencedCells(FMarkStack& MarkStack)
 {
+	// Prevent GC collecting local copy's VCells in ProcessSamples()
+	UE::TUniqueLock ProcessingLock(ProcessingMutex);
 	for (auto& Pair : TracedStringIds)
 	{
 		MarkStack.MarkNonNull(Pair.Key);
 	}
 
-	UE::TUniqueLock ProcessingLock(
-		ProcessingMutex);                    // Prevent GC collecting local copy's VCells in
-											 // ProcessSamples()
 	UE::TUniqueLock SampleLock(SampleMutex); // Prevent race against Sample()
 	for (uint32 Index = 0; Index < Samples.Num(); ++Index)
 	{
