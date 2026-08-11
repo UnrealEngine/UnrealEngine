@@ -60,6 +60,8 @@ namespace UE::Editor::AssetData
 
 		void Construct(const FArguments& InArgs);
 
+		// Steps the thumbnail size on Ctrl+MouseWheel, matching the Content Browser asset view.
+		virtual FReply OnMouseWheel(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
 	private:
 		//~ Widget construction
 		// Builds the table viewer listing the asset rows supplied by InViewerRowsNode.

@@ -235,6 +235,23 @@ namespace UE::Editor::AssetData
 		return CurrentThumbnailSize == Size;
 	}
 
+	FReply STedsAssetPickerView::OnMouseWheel(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
+	{
+		if (MouseEvent.IsControlDown() && TableViewer)
+		{
+			const int32 Delta = MouseEvent.GetWheelDelta() > 0 ? 1 : -1;
+			const EThumbnailSize DesiredThumbnailSize = static_cast<EThumbnailSize>(
+				FMath::Clamp<int32>(static_cast<int32>(CurrentThumbnailSize) + Delta, 0, static_cast<int32>(EThumbnailSize::MAX) - 1));
+			if (DesiredThumbnailSize != CurrentThumbnailSize)
+			{
+				SetThumbnailSize(DesiredThumbnailSize);
+			}
+			// Consume the event even at the ends so the list never scrolls while Ctrl is held.
+			return FReply::Handled();
+		}
+		return FReply::Unhandled();
+	}
+
 	//~ Search
 
 	TSharedRef<QueryStack::FRowFilterNode> STedsAssetPickerView::MakeSearchFilterNode(const TSharedRef<QueryStack::IRowNode>& InRowSource)
