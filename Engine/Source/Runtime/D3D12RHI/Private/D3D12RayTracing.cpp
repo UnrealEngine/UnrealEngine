@@ -5024,7 +5024,7 @@ void FD3D12RayTracingGeometry::CreateLocalGeometryDescOmm(
 
 			if (OmmLink->MicromapArray.IsValid())
 			{
-				FD3D12OpacityMicromapArray* MicromapArray = static_cast<FD3D12OpacityMicromapArray*>(OmmLink->MicromapArray.GetReference());
+				FD3D12OpacityMicromapArray* MicromapArray = FD3D12DynamicRHI::ResourceCast(OmmLink->MicromapArray.GetReference());
 				FD3D12Buffer* OutputBuffer = MicromapArray->GetArrayDataBuffer(GPUIndex);
 				OmmLinkageDesc.OpacityMicromapArray = OutputBuffer->ResourceLocation.GetGPUVirtualAddress();
 			}
@@ -5226,6 +5226,19 @@ void FD3D12RayTracingScene::UpdateResidencyTracking(FD3D12CommandContext& Comman
 					}
 				}
 			}
+
+#if D3D12RHI_SUPPORTS_OPACITY_MICROMAPS
+			for (const FRHIRayTracingGeometryOpacityMicromapLink& OmmLink : Geometry->Initializer.SegmentsOpacityMicromaps)
+			{
+				if (OmmLink.MicromapArray.IsValid())
+				{
+					FD3D12OpacityMicromapArray* MicromapArray = FD3D12DynamicRHI::ResourceCast(OmmLink.MicromapArray.GetReference());
+
+					// Segments commonly link the same micromap array; dedupe within the geometry.
+					OutResidencyInfo.CachedDispatchResources.AddUnique(MicromapArray->GetArrayDataBuffer(GPUIndex)->GetResource());
+				}
+			}
+#endif // D3D12RHI_SUPPORTS_OPACITY_MICROMAPS
 		};
 
 	// Process additions and mutations
