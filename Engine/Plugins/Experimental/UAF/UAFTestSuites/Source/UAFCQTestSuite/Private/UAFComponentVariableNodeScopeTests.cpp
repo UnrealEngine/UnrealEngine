@@ -150,6 +150,10 @@ TEST_CLASS(FUAFComponentVariableNodeScopeTests, "Animation.UAF.System")
 				}
 				ASSERT_THAT(AreEqual(1, VariablePinCount, TEXT("The legacy orphan must be removed, leaving one Variable pin")));
 				ASSERT_THAT(IsNotNull(LivePin));
+				if (LivePin == nullptr)
+				{
+					return;
+				}
 				ASSERT_THAT(IsFalse(LivePin->bOrphanedPin));
 
 				const FAnimNextVariableReference Upgraded = UE::UAF::UncookedOnly::FUtils::ParseVariableReferenceFromPin(LivePin);
