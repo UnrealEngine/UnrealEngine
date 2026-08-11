@@ -1360,7 +1360,7 @@ public:
 	}
 
 	// Record the timing of a notable async step; surfaced via FOnAsyncOpCompletedParams::ExplicitStepTimings. Record when the step resolves.
-	void AddStepTiming(FString StepName, double StepDurationInSeconds)
+	void AddStepTiming(FString&& StepName, double StepDurationInSeconds)
 	{
 		ExplicitStepTimings.Emplace(MoveTemp(StepName), StepDurationInSeconds);
 	}
@@ -1552,6 +1552,7 @@ public:
 	{
 		check(SharedState->State < EAsyncOpState::Queued);
 		SharedState->State = EAsyncOpState::Queued;
+		EnqueuedTimeAbsoluteSeconds = FPlatformTime::Seconds();
 		UE_LOGF(LogOnlineServices, Verbose, "%p %ls op state set to: %ls", this, OpType::Name, LexToString(SharedState->State));
 		Queue.Enqueue(*this, DelayInSeconds);
 	}
@@ -1657,15 +1658,16 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		OnAsyncOpCompletedParams.DurationInSeconds = DurationInSeconds;
 		OnAsyncOpCompletedParams.InterfaceName = InterfaceName;
 		OnAsyncOpCompletedParams.OpName = OpType::Name;
+		// Queue wait is measured from enqueue (not construction), so caller-side setup before enqueue is excluded.
 		if (ProcessingStartAbsoluteSeconds >= 0.0)
 		{
-			OnAsyncOpCompletedParams.TimeInQueue = ProcessingStartAbsoluteSeconds - OpStartTimeAbsoluteSeconds;
+			OnAsyncOpCompletedParams.TimeInQueue = EnqueuedTimeAbsoluteSeconds >= 0.0 ? ProcessingStartAbsoluteSeconds - EnqueuedTimeAbsoluteSeconds : 0.0;
 			OnAsyncOpCompletedParams.TimeProcessing = CompletionTimeAbsoluteSeconds - ProcessingStartAbsoluteSeconds;
 		}
 		else
 		{
-			// Completed before Start() (e.g. cancelled or errored while queued): no processing time.
-			OnAsyncOpCompletedParams.TimeInQueue = DurationInSeconds;
+			// Completed before Start() (e.g. cancelled or errored while queued): all elapsed queue time, no processing time.
+			OnAsyncOpCompletedParams.TimeInQueue = EnqueuedTimeAbsoluteSeconds >= 0.0 ? CompletionTimeAbsoluteSeconds - EnqueuedTimeAbsoluteSeconds : 0.0;
 			OnAsyncOpCompletedParams.TimeProcessing = 0.0;
 		}
 		OnAsyncOpCompletedParams.ExplicitStepTimings = ExplicitStepTimings;
@@ -1849,6 +1851,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	TOnlineEventCallable<void(const TOnlineAsyncOp<OpType>&)> OnStartEvent;
 	TOnlineEventCallable<void(const TOnlineAsyncOp<OpType>&, const TOnlineResult<OpType>&)> OnCompleteEvent;
 	double OpStartTimeAbsoluteSeconds;
+	double EnqueuedTimeAbsoluteSeconds = -1.0;
 	double ProcessingStartAbsoluteSeconds = -1.0;
 
 	friend class FOnlineAsyncOpCache;

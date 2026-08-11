@@ -34,14 +34,15 @@ struct FOnAsyncOpCompletedParams
 	TWeakPtr<IOnlineServices> OnlineServices;
 	// The result of completed operation
 	TOptional<UE::Online::FOnlineError> OnlineError;
-	// The duration of the operation from start to complete
+	// The wall-clock duration of the operation from construction to completion; -1.0 until the op completes.
 	double DurationInSeconds = -1.0;
-	// Time spent queued before processing began (DurationInSeconds == TimeInQueue + TimeProcessing)
+	// Time spent waiting in the queue, from enqueue to processing start; 0.0 if the op was never queued.
+	// This plus TimeProcessing need not equal DurationInSeconds: any pre-enqueue setup is excluded from both.
 	double TimeInQueue = 0.0;
-	// Time spent actively processing after leaving the queue
+	// Time spent actively processing after leaving the queue; 0.0 if the op completed before processing began.
 	double TimeProcessing = 0.0;
 	// Opt-in per-step timings (name -> seconds) in the order steps resolved; empty unless the op recorded steps.
-	// When OnlineError is set, the failed step is the terminal entry.
+	// By convention callers record the failing step last when OnlineError is set, but this is not enforced here.
 	TArray<TPair<FString, double>> ExplicitStepTimings;
 };
 
