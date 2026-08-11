@@ -74,7 +74,7 @@ namespace verse
 
 		if (Entity->IsNameStableForNetworking())
 		{
-			ensureMsgf(Entity->IsFullNameStableForNetworking() == false, TEXT("The presentation_component is only supported on dynamic entities for the moment. SetPresentableToPlayers should not be called on entity: %s"), *GetNameSafe(Entity));
+			ensureMsgf(Entity->IsFullNameStableForNetworking() == false, TEXT("The presentation_component is only supported on dynamic entities for the moment. SetPresentableToPlayers should not be called on entity: %s"), *GetPathNameSafe(Entity));
 
 			bDisabled = true;
 			return;
@@ -82,11 +82,19 @@ namespace verse
 
 		FReplicationSystemUtil::ForEachServerSystemAndBridge(World, [&](UReplicationSystem* ReplicationSystem, UEngineReplicationBridge* Bridge)
 		{
-			ExclusionGroupHandle = ReplicationSystem->CreateGroup(FName(FString::Printf(TEXT("PresentationComponentExclusionGroup_%s"), *Entity->GetName())));
+			// Entity object names are not unique, so let Iris generate a unique group name (FORT-1098760).
+			const FNetObjectGroupHandle GroupHandle = ReplicationSystem->CreateGroup(NAME_None);
+			if (!GroupHandle.IsValid())
+			{
+				UE_LOGF(LogPresentationComponent, Error, "Failed to create an exclusion filter group for entity %ls. SetPresentableToPlayers will have no effect on it.", *GetPathNameSafe(Entity));
+				return;
+			}
+			ExclusionGroupHandle = GroupHandle;
+
 			ReplicationSystem->AddExclusionFilterGroup(ExclusionGroupHandle);
 
 			FNetRefHandle RefHandle = Bridge->GetReplicatedRefHandle(Entity);
-			if (ensureMsgf(RefHandle.IsValid(), TEXT("Entity %s doesn't have a valid handle. The presentation filtering won't work."), *Entity->GetName()))
+			if (ensureMsgf(RefHandle.IsValid(), TEXT("Entity %s doesn't have a valid handle. The presentation filtering won't work."), *GetPathNameSafe(Entity)))
 			{
 				ReplicationSystem->AddToGroup(ExclusionGroupHandle, RefHandle);
 
@@ -123,7 +131,7 @@ namespace verse
 			return;
 		}
 
-		if (bDisabled)
+		if (bDisabled || !ExclusionGroupHandle.IsValid())
 		{
 			return;
 		}
@@ -138,6 +146,8 @@ namespace verse
 
 			ReplicationSystem->DestroyGroup(ExclusionGroupHandle);
 		});
+
+		ExclusionGroupHandle = FNetObjectGroupHandle();
 	}
 	
 
@@ -204,7 +214,7 @@ namespace verse
 	{
 		using namespace UE::Net;
 
-		if (bDisabled)
+		if (bDisabled || !ExclusionGroupHandle.IsValid())
 		{
 			return;
 		}
@@ -229,7 +239,7 @@ namespace verse
 	{
 		using namespace UE::Net;
 
-		if (bDisabled)
+		if (bDisabled || !ExclusionGroupHandle.IsValid())
 		{
 			return;
 		}

@@ -1565,6 +1565,88 @@ void FEntityReplication_Basic::Define()
 				ENTITY_TEST_TRUE(TEXT("ChildEntity should exist again on the client"), TestWorld->DoesReplicatedObjectExistOnClient(ServerChildEntity));
 			}
 		});
+		
+		It("Dynamic entities with identical object names", [this]() {
+			// Entity object names are only unique within their outer: cooked builds recycle FName numbers, so
+			// two live runtime-spawned entities can share the same GetName() (FORT-1098760). Presentation
+			// filtering must work regardless. The name-reuse path itself is compiled out of editor builds, so
+			// this test constructs the name collision directly.
+			const int32 Client2Id = TestWorld->ConnectNewClient();
+
+			// Two parents so the identically named children have distinct outers
+			verse::entity* ServerParentA = NewObject<verse::entity>(ServerContext.World);
+			ServerParentA->CreateComponentNative<verse::test_replication_component>();
+
+			verse::entity* ServerParentB = NewObject<verse::entity>(ServerContext.World);
+			ServerParentB->CreateComponentNative<verse::test_replication_component>();
+
+			const FName DuplicatedName(TEXT("Presentation_DuplicateNamedEntity"));
+			verse::entity* ServerChildA = NewObject<verse::entity>(ServerParentA, DuplicatedName);
+			ServerChildA->CreateComponentNative<verse::test_replication_component>();
+
+			verse::entity* ServerChildB = NewObject<verse::entity>(ServerParentB, DuplicatedName);
+			ServerChildB->CreateComponentNative<verse::test_replication_component>();
+
+			ServerParentA->AddEntitiesNative({ServerChildA});
+			ServerParentB->AddEntitiesNative({ServerChildB});
+			ASimulationEntity::GetRootSimulationEntity(ServerContext.World)->AddEntitiesNative({ServerParentA, ServerParentB});
+
+			TestWorld->TickAll();
+
+			// Verify the collision precondition still holds now that the entities are attached and simulating:
+			// identical object names under distinct outers. If a rename sneaks in anywhere above, fail loudly
+			// instead of silently testing nothing.
+			ENTITY_TEST_TRUE(TEXT("Children should share the same object name"), ServerChildA->GetFName() == ServerChildB->GetFName());
+			ENTITY_TEST_TRUE(TEXT("Children should have distinct outers"), ServerChildA->GetOuter() != ServerChildB->GetOuter());
+
+			// Both children should replicate to both clients before any filtering
+			{
+				ENTITY_TEST_TRUE(TEXT("ChildA should exist on client 1"), TestWorld->DoesReplicatedObjectExistOnClient(ServerChildA, ClientId));
+				ENTITY_TEST_TRUE(TEXT("ChildB should exist on client 1"), TestWorld->DoesReplicatedObjectExistOnClient(ServerChildB, ClientId));
+				ENTITY_TEST_TRUE(TEXT("ChildA should exist on client 2"), TestWorld->DoesReplicatedObjectExistOnClient(ServerChildA, Client2Id));
+				ENTITY_TEST_TRUE(TEXT("ChildB should exist on client 2"), TestWorld->DoesReplicatedObjectExistOnClient(ServerChildB, Client2Id));
+			}
+
+			// Asymmetric filters: ChildA is presentable to Player1 only, ChildB to no one. If the two
+			// identically named entities ended up sharing one Iris group, ChildB would inherit ChildA's
+			// Player1 visibility.
+			{
+				verse::player* Player1 = verse::player::GetPlayerForController(ServerContext.World, TestWorld->GetServerPlayerControllerOfClient(ClientId));
+				ENTITY_TEST_NOT_NULL(TEXT("Verse::Player1 should exist"), Player1);
+				if (Player1 == nullptr)
+				{
+					return;
+				}
+
+				verse::presentation_component* ServerPrezComponentA = ServerChildA->CreateComponentNative<verse::presentation_component>();
+				ENTITY_TEST_NOT_NULL(TEXT("ChildA presentation component should exist"), ServerPrezComponentA);
+				if (ServerPrezComponentA == nullptr)
+				{
+					return;
+				}
+				ServerPrezComponentA->SetPresentableTo({Player1});
+
+				verse::presentation_component* ServerPrezComponentB = ServerChildB->CreateComponentNative<verse::presentation_component>();
+				ENTITY_TEST_NOT_NULL(TEXT("ChildB presentation component should exist"), ServerPrezComponentB);
+				if (ServerPrezComponentB == nullptr)
+				{
+					return;
+				}
+				ServerPrezComponentB->SetPresentableTo({});
+			}
+
+			TestWorld->TickAllUntil([&]() {
+				return TestWorld->DoesReplicatedObjectExistOnClient(ServerChildB, ClientId) == false && TestWorld->DoesReplicatedObjectExistOnClient(ServerChildA, Client2Id) == false && TestWorld->DoesReplicatedObjectExistOnClient(ServerChildB, Client2Id) == false;
+			});
+
+			// ChildA must be visible to client 1 only; ChildB must be hidden from everyone
+			{
+				ENTITY_TEST_TRUE(TEXT("ChildA should still exist on client 1"), TestWorld->DoesReplicatedObjectExistOnClient(ServerChildA, ClientId));
+				ENTITY_TEST_FALSE(TEXT("ChildB should NOT exist on client 1"), TestWorld->DoesReplicatedObjectExistOnClient(ServerChildB, ClientId));
+				ENTITY_TEST_FALSE(TEXT("ChildA should NOT exist on client 2"), TestWorld->DoesReplicatedObjectExistOnClient(ServerChildA, Client2Id));
+				ENTITY_TEST_FALSE(TEXT("ChildB should NOT exist on client 2"), TestWorld->DoesReplicatedObjectExistOnClient(ServerChildB, Client2Id));
+			}
+		});
 	});
 
 	// This test depends on BasicShapes package but the dependency is not inforced by the EntityFramework plugin.
