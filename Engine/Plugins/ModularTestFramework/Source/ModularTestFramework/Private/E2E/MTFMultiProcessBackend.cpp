@@ -919,7 +919,10 @@ void FMTFMultiProcessBackend::AdvanceInit()
 void FMTFMultiProcessBackend::MaintainClientConnections()
 {
 	constexpr double ClientConnectRetryIntervalSeconds = 15.0;
-	constexpr int32 MaxClientConnectRetries = 20;
+	constexpr int32 BaseClientConnectRetries = 20;
+
+	// The retry budget is the one init deadline that skipped scaling, so a slow host could not buy its way past it the way every other MultiProcess timeout can.
+	const int32 MaxClientConnectRetries = FMath::Max(BaseClientConnectRetries, FMath::CeilToInt32(BaseClientConnectRetries * UE::MTF::GetEffectiveTimeoutScale() * GetCostMultiplier()));
 
 	if (!bFrameworkDrivesClientConnect || (Phase != EPhase::Ready && Phase != EPhase::Finalized))
 	{
