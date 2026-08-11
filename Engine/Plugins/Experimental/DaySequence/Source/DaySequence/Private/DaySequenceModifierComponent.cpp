@@ -521,6 +521,10 @@ bool UDaySequenceModifierComponent::CanBeEnabled() const
 	if (Mode == EDaySequenceModifierMode::Volume)
 	{
 		AActor* Actor = TargetActor ? TargetActor.Get() : GetOwner();
+		if (!Actor)
+		{
+			return false;
+		}
 		ENetMode NetMode = Actor->GetNetMode();
 		return NetMode != NM_DedicatedServer;
 	}
@@ -558,7 +562,13 @@ void UDaySequenceModifierComponent::EnableModifier()
 		return;
 	}
 
-	if (!bPreview && GetWorld()->WorldType == EWorldType::Editor)
+	const UWorld* World = GetWorld();
+	if (!World)
+	{
+		return;
+	}
+
+	if (!bPreview && World->WorldType == EWorldType::Editor)
 	{
 		return;
 	}
@@ -592,7 +602,10 @@ void UDaySequenceModifierComponent::DisableModifier()
 		return;
 	}
 
-	if (!bPreview && GetWorld()->WorldType == EWorldType::Editor)
+	// GetWorld() can be null while the owning actor is torn down; the editor-world check is skipped
+	// in that case, but the cleanup below must still run, so a null world falls through.
+	const UWorld* World = GetWorld();
+	if (!bPreview && World && World->WorldType == EWorldType::Editor)
 	{
 		return;
 	}
