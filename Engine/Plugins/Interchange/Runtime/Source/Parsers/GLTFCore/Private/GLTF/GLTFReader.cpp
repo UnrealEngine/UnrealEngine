@@ -1763,7 +1763,7 @@ namespace GLTF
 					continue;
 				}
 
-				//0. Group RootJointNodes by ParentIndices or by Index if ParentIndex is -1
+				//0. Group RootJointNodes by ParentIndices
 				TMap<int32, FRootJoints> ParentToRootJointIndices;
 				for (size_t JointIndex = 0; JointIndex < Skin.Joints.Num(); JointIndex++)
 				{
@@ -1781,7 +1781,7 @@ namespace GLTF
 						}
 						else
 						{
-							RootJoints = &ParentToRootJointIndices.Add(JointNode.ParentIndex != INDEX_NONE ? JointNode.ParentIndex : JointNode.Index);
+							RootJoints = &ParentToRootJointIndices.Add(JointNode.ParentIndex);
 							RootJoints->Indices.Add(JointNode.Index);
 							RootJoints->ParentDistanceFromRoot = GetRootDistance(JointNode);
 						}
@@ -1819,7 +1819,7 @@ namespace GLTF
 						{
 							continue;
 						}
-						else
+						else if (Asset->Nodes.IsValidIndex(Group.Key))
 						{
 							const GLTF::FNode RootNodeCandidate = Asset->Nodes[Group.Key];
 							int32 RootNodeCandidateDistance = GetRootDistance(RootNodeCandidate);
@@ -1874,11 +1874,10 @@ namespace GLTF
 						Node.ParentIndex = OriginalNode.Index;
 						Node.DirectParentJointIndex = OriginalNode.DirectParentJointIndex;
 
-						Node.Transform = OriginalNode.Transform;
+						Node.Transform = FTransform::Identity;
 						Node.bHasLocalBindPose = true;
 						Node.LocalBindPose = FTransform::Identity;
-
-
+						Skin.ProxyNodeIndices.Add(Node.Index);
 
 						for (size_t RootJointIndex = 0; RootJointIndex < Group.Value.Indices.Num(); RootJointIndex++)
 						{
@@ -1893,6 +1892,7 @@ namespace GLTF
 						Node.Transform = FTransform::Identity;
 						Node.bHasLocalBindPose = true;
 						Node.LocalBindPose = FTransform::Identity;
+						Skin.ProxyNodeIndices.Add(Node.Index);
 
 						for (size_t RootJointIndex = 0; RootJointIndex < Group.Value.Indices.Num(); RootJointIndex++)
 						{

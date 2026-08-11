@@ -221,6 +221,8 @@ namespace GLTF
 
 		FString          UniqueId; //will be generated in FAsset::GenerateNames
 
+		TArray<int32> ProxyNodeIndices; //new node indices, BuildRootJoints can potentially fill it.
+
 		FSkinInfo(const FAccessor& InverseBindMatrices)
 		    : InverseBindMatrices(InverseBindMatrices)
 		{
