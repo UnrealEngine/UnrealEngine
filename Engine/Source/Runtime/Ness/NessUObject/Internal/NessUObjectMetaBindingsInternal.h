@@ -26,7 +26,6 @@
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
-// Temporary macro to switch between property override loading and object override loading
 NESS_REFLECT_STRUCT(, FImplementedInterface, void, Class, PointerOffset, bImplementedByK2);
 
 NESS_REFLECT_FLAG_ENUM(, EClassFlags, 
