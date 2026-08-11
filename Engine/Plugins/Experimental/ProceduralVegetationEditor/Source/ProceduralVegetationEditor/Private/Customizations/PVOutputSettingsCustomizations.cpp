@@ -53,6 +53,7 @@ void FPVOutputSettingsCustomizations::CustomizeChildren(
 		const TSharedPtr<IPropertyHandle> ChildHandle = PropertyHandle->GetChildHandle(ChildIndex);
 		IDetailPropertyRow& RowBuilder = ChildBuilder.AddProperty(ChildHandle.ToSharedRef());
 
+		// TODO: Customize bEnableNanite to show warning if Nanite is not enabled 
 		if (GetInternalName(ChildHandle) == GET_MEMBER_NAME_STRING_VIEW_CHECKED(FPVExportParams, bCreateNaniteFoliage))
 		{
 			CustomizeNaniteAssembliesWidget(ChildHandle, RowBuilder);
