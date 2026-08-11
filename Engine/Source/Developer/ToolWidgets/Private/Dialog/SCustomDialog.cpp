@@ -315,7 +315,7 @@ TSharedRef<SWidget> SCustomDialog::CreateButtonBox(const FArguments& InArgs)
 
 			bGeneratedCancelButton = true;
 			OnCancelHotkeyPressed = FSimpleDelegate::CreateSP(
-				this, &SCustomDialog::OnHotkeyPressed, Button.OnClicked, ButtonIndex);
+				this, &SCustomDialog::OnHotkeyPressed, Button.ButtonIsEnabled, Button.OnClicked, ButtonIndex);
 		}
 		else if (Button.ButtonRole == EButtonRole::Confirm)
 		{
@@ -324,21 +324,14 @@ TSharedRef<SWidget> SCustomDialog::CreateButtonBox(const FArguments& InArgs)
 
 			bGeneratedConfirmButton = true;
 			OnConfirmHotkeyPressed = FSimpleDelegate::CreateSP(
-				this, &SCustomDialog::OnHotkeyPressed, Button.OnClicked, ButtonIndex);
+				this, &SCustomDialog::OnHotkeyPressed, Button.ButtonIsEnabled, Button.OnClicked, ButtonIndex);
 		}
 	}
 	return ButtonBox;
 }
 
 /** Handle the button being clicked */
-FReply SCustomDialog::OnButtonClicked(FSimpleDelegate OnClicked, int32 ButtonIndex)
-{
-	OnHotkeyPressed(OnClicked, ButtonIndex);
-	return FReply::Handled();
-}
-
-/** Handle the hotkey being pressed */
-void SCustomDialog::OnHotkeyPressed(FSimpleDelegate OnClicked, int32 ButtonIndex)
+FReply SCustomDialog::OnButtonClicked(FSimpleDelegate OnButtonClickedHandler, int32 ButtonIndex)
 {
 	LastPressedButton = ButtonIndex;
 
@@ -347,7 +340,17 @@ void SCustomDialog::OnHotkeyPressed(FSimpleDelegate OnClicked, int32 ButtonIndex
 		RequestDestroyWindow();
 	}
 
-	OnClicked.ExecuteIfBound();
+	OnButtonClickedHandler.ExecuteIfBound();
+	return FReply::Handled();
+}
+
+/** Handle the hotkey being pressed */
+void SCustomDialog::OnHotkeyPressed(TAttribute<bool> IsButtonEnabled, FSimpleDelegate OnButtonClickedHandler, int32 ButtonIndex)
+{
+	if (IsButtonEnabled.Get(true))
+	{
+		OnButtonClicked(OnButtonClickedHandler, ButtonIndex);
+	}
 }
 
 bool SCustomDialog::CanExecuteCancel() const

@@ -228,8 +228,8 @@ private:
 	TSharedRef<SWidget> CreateContentBox(const FArguments& InArgs);
 	TSharedRef<SWidget> CreateButtonBox(const FArguments& InArgs);
 	
-	FReply OnButtonClicked(FSimpleDelegate OnClicked, int32 ButtonIndex);
-	void OnHotkeyPressed(FSimpleDelegate OnClicked, int32 ButtonIndex);
+	FReply OnButtonClicked(FSimpleDelegate OnButtonClickedHandler, int32 ButtonIndex);
+	void OnHotkeyPressed(TAttribute<bool> IsButtonEnabled, FSimpleDelegate OnButtonClickedHandler, int32 ButtonIndex);
 
 	bool CanExecuteCancel() const;
 	void ExecuteCancel();
