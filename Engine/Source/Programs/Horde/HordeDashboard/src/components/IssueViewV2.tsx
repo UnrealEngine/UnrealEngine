@@ -4,7 +4,7 @@ import { Checkbox, CommandBar, CommandBarButton, DefaultButton, Dialog, DialogFo
 import { action, makeObservable, observable } from 'mobx';
 import { observer } from "mobx-react-lite";
 import moment from "moment";
-import React, { useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import backend from "../backend";
 import { CommitId, CreateExternalIssueResponse, CreateJobRequest, EventSeverity, GetChangeSummaryResponse, GetExternalIssueProjectResponse, GetExternalIssueResponse, GetIssueResponse, GetIssueSpanResponse, GetIssueStepResponse, GetIssueStreamResponse, GetLogEventResponse, GetTemplateRefResponse, GetUserResponse, IssueData, IssueSeverity, UpdateIssueRequest } from "../backend/Api";
@@ -2027,13 +2027,21 @@ const IssuePanelNew: React.FC = () => {
 
 };
 
-const IssueCommandBar: React.FC = () => {
+const IssueCommandBar: React.FC<{ openModify?: boolean, onModifyClose?: () => void }> = ({ openModify, onModifyClose }) => {
 
    const query = useQuery();
 
    const [assignToOtherShown, setAssignToOtherShown] = useState<{ shown?: boolean, defaultUser?: GetUserResponse }>({});
 
-   const [markFixedShown, setMarkFixedShown] = useState<{shown?:boolean, autoFix?:boolean}>({shown: !!query.has("modify"), autoFix: !!query.has("markfix")});
+   const [markFixedShown, setMarkFixedShown] = useState<{shown?:boolean, autoFix?:boolean}>({shown: openModify || !!query.has("modify"), autoFix: !!query.has("markfix")});
+
+   // When opened via quick action (openModify), closing the Modify dialog should close the whole modal
+   const handleMarkFixedClose = useCallback(() => {
+      setMarkFixedShown({});
+      if (openModify && onModifyClose) {
+         onModifyClose();
+      }
+   }, [openModify, onModifyClose]);
    const [declineShown, setDeclineShown] = useState(false);
    const [ackShown, setAckShown] = useState(false);
    const [externalIssueLinkShown, setExternalIssueLinkShown] = useState(false);
@@ -2264,7 +2272,7 @@ const IssueCommandBar: React.FC = () => {
 
    return <Stack >
       {assignToOtherShown.shown && <AssignToOtherModal defaultUser={assignToOtherShown.defaultUser} onClose={() => { setAssignToOtherShown({}) }} />}
-      {markFixedShown.shown && <MarkFixedModal autoFix={markFixedShown.autoFix} onClose={() => { setMarkFixedShown({}) }} />}
+      {markFixedShown.shown && <MarkFixedModal autoFix={markFixedShown.autoFix} onClose={handleMarkFixedClose} />}
       {ackShown && <AckIssueModal onClose={() => { setAckShown(false) }} />}
       {declineShown && <DeclineIssueModal onClose={() => { setDeclineShown(false) }} />}
       {externalIssueLinkShown && <LinkExternalIssueModal onClose={() => { setExternalIssueLinkShown(false) }} />}
@@ -2321,7 +2329,7 @@ const IssueCommandBar: React.FC = () => {
    </Stack>
 }
 
-export const IssueModalV2: React.FC<{ popHistoryOnClose: boolean, issueId?: string | null, streamId?: string, onCloseExternal?: () => void }> = observer(({ popHistoryOnClose, issueId, onCloseExternal, streamId }) => {
+export const IssueModalV2: React.FC<{ popHistoryOnClose: boolean, issueId?: string | null, streamId?: string, onCloseExternal?: () => void, openModify?: boolean }> = observer(({ popHistoryOnClose, issueId, onCloseExternal, streamId, openModify }) => {
 
    const navigate = useNavigate();
    const query = useQuery();
@@ -2413,7 +2421,7 @@ export const IssueModalV2: React.FC<{ popHistoryOnClose: boolean, issueId?: stri
                      <Stack grow />
                   </Stack>
                   <Stack>
-                     <IssueCommandBar />
+                     <IssueCommandBar openModify={openModify} onModifyClose={openModify ? () => { if (onCloseExternal) { onCloseExternal() } else { onClose() } } : undefined} />
                   </Stack>
                   <Stack grow />
                   <Stack horizontalAlign="end">
