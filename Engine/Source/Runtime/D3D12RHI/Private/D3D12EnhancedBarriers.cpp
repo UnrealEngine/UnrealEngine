@@ -1178,9 +1178,19 @@ static bool BarrierCanBeDiscarded(
 		InAfterValues.Layout);
 }
 
+// Which half of a barrier an access value occupies. Discard is the only
+// access whose sync depends on it: Discard on the before half is an acquire,
+// Discard on the after half is a release.
+enum class ED3D12BarrierHalf : uint8
+{
+	Before,
+	After,
+};
+
 static D3D12_BARRIER_SYNC GetEBSync(
 	ED3D12Access InD3D12Access,
-	ERHIPipeline InPipe)
+	ERHIPipeline InPipe,
+	ED3D12BarrierHalf InBarrierHalf)
 {
 	if (InPipe == ERHIPipeline::None)
 	{
@@ -1209,7 +1219,15 @@ static D3D12_BARRIER_SYNC GetEBSync(
 		// SYNC_NONE is only valid when the subresource has no other accesses in the same
 		// ExecuteCommandLists scope. Pooled and aliased memory can be released and re-acquired
 		// within one scope, so discard barriers must synchronize on both sides.
-		return D3D12_BARRIER_SYNC_ALL;
+		//
+		// Only the acquire needs the full scope: its metadata initialization must be ordered
+		// after every prior access to the aliased memory. The release performs no memory
+		// operations and only has to retire in a scope that a later acquire's SYNC_ALL wait
+		// pairs with, which any single sync bit provides. Copy is the scope least likely to
+		// gate other work between the release and the next acquire.
+		return (InBarrierHalf == ED3D12BarrierHalf::Before) ?
+			D3D12_BARRIER_SYNC_ALL :
+			D3D12_BARRIER_SYNC_COPY;
 	}
 
 	D3D12_BARRIER_SYNC EBSync = {};
@@ -1330,9 +1348,10 @@ static D3D12_BARRIER_SYNC GetEBSync(
 
 static D3D12_BARRIER_SYNC GetEBSync(
 	ERHIAccess InRHIAccess,
-	ERHIPipeline InPipe)
+	ERHIPipeline InPipe,
+	ED3D12BarrierHalf InBarrierHalf)
 {
-	return GetEBSync(ConvertToD3D12Access(InRHIAccess), InPipe);
+	return GetEBSync(ConvertToD3D12Access(InRHIAccess), InPipe, InBarrierHalf);
 }
 
 static D3D12_BARRIER_ACCESS GetEBAccess(
@@ -2759,7 +2778,7 @@ static bool ProcessTransitionInfoDuringBegin(
 			// Are we going to a pipe that can't deal with one or more of our sync bits?
 			// If that's the case we'll need to perform the incompatible sync before 
 			// leaving the source pipe
-			const D3D12_BARRIER_SYNC CurrentSync = GetEBSync(InResourceState.AccessBefore, InResourceState.SrcPipelines);
+			const D3D12_BARRIER_SYNC CurrentSync = GetEBSync(InResourceState.AccessBefore, InResourceState.SrcPipelines, ED3D12BarrierHalf::Before);
 			if (!SyncIsCompatibleWithQueue(CurrentSync, InResourceState.DstPipelines))
 			{
 				return true;
@@ -2791,7 +2810,7 @@ static bool ProcessTransitionInfoDuringBegin(
 		{
 			// If we're already on all pipes then all bits should be compatible with the destination
 			// If not then something has changed or it's a bug somewhere else
-			check(SyncIsCompatibleWithQueue(GetEBSync(InResourceState.AccessBefore, InResourceState.DstPipelines), InResourceState.DstPipelines));
+			check(SyncIsCompatibleWithQueue(GetEBSync(InResourceState.AccessBefore, InResourceState.DstPipelines, ED3D12BarrierHalf::Before), InResourceState.DstPipelines));
 			check(AccessIsCompatibleWithQueue(GetEBAccess(InResourceState.AccessBefore, InResourceState.DstPipelines), InResourceState.DstPipelines));
 			if (InTexture)
 			{
@@ -2879,8 +2898,8 @@ void FD3D12EnhancedBarriersForContext::AddGlobalBarrier(
 
 	Batcher->AddGlobalBarrier(
 		Context,
-		GetEBSync(D3D12AccessBefore, Pipe),
-		GetEBSync(D3D12AccessAfter, Pipe),
+		GetEBSync(D3D12AccessBefore, Pipe, ED3D12BarrierHalf::Before),
+		GetEBSync(D3D12AccessAfter, Pipe, ED3D12BarrierHalf::After),
 		GetEBAccess(D3D12AccessBefore, Pipe),
 		GetEBAccess(D3D12AccessAfter, Pipe));
 }
@@ -2896,8 +2915,8 @@ void FD3D12EnhancedBarriersForContext::AddBarrier(
 
 	const ERHIPipeline Pipe = Context.GetRHIPipeline();
 
-	const D3D12_BARRIER_SYNC SyncBefore = GetEBSync(D3D12AccessBefore, Pipe);
-	const D3D12_BARRIER_SYNC SyncAfter = GetEBSync(D3D12AccessAfter, Pipe);
+	const D3D12_BARRIER_SYNC SyncBefore = GetEBSync(D3D12AccessBefore, Pipe, ED3D12BarrierHalf::Before);
+	const D3D12_BARRIER_SYNC SyncAfter = GetEBSync(D3D12AccessAfter, Pipe, ED3D12BarrierHalf::After);
 	const D3D12_BARRIER_ACCESS AccessBefore = GetEBAccess(D3D12AccessBefore, Pipe);
 	const D3D12_BARRIER_ACCESS AccessAfter = GetEBAccess(D3D12AccessAfter, Pipe);
 
@@ -3112,13 +3131,13 @@ bool FD3D12EnhancedBarriersForContext::AddBarriersForTransitionData(
 				bEnteringThisPipe ?
 					D3D12_BARRIER_SYNC_NONE :
 				*/
-					GetEBSync(ResourceState.AccessBefore, ResourceState.SrcPipelines);
+					GetEBSync(ResourceState.AccessBefore, ResourceState.SrcPipelines, ED3D12BarrierHalf::Before);
 			D3D12_BARRIER_SYNC SyncAfter =
 				/*
 				bLeavingThisPipe ?
 					D3D12_BARRIER_SYNC_NONE :
 				*/
-					GetEBSync(ResourceState.AccessAfter, ResourceState.DstPipelines);
+					GetEBSync(ResourceState.AccessAfter, ResourceState.DstPipelines, ED3D12BarrierHalf::After);
 
 			D3D12_BARRIER_ACCESS AccessBefore =
 				GetEBAccess(ResourceState.AccessBefore, ResourceState.SrcPipelines);
