@@ -351,6 +351,11 @@ void FVerseVmAssembler::TranslateExpressions(const uLang::TSRef<uLang::CSemantic
 	}
 
 	VFunction& GlobalInitializerFunction = CodeGenerator.CompileGlobalInitializers(GlobalInitializers, AllProcedures);
+	if (BuildContext._Diagnostics->HasErrors())
+	{
+		return;
+	}
+
 	FOpResult LinkResult = FOpResult::Error;
 	VTask* LinkTask = nullptr;
 	RunningContext.EnterVM([&] {

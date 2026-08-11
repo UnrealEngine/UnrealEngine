@@ -6675,7 +6675,7 @@ public:
 			Config, FilePath, ProcedureName, /*Package*/ nullptr, false, NumParams, NumNamedParams, &Environment, AllProcedures, GlobalInitializers);
 		for (TPair<const uLang::CScope*, FGlobalInitializer>& Pair : GlobalInitializers)
 		{
-			CodeGenerator.ScheduleGlobalInitializer(Pair.Key, Pair.Value, Modules);
+			CodeGenerator.ScheduleGlobalInitializer(Pair.Key, Pair.Value, nullptr, Modules);
 		}
 		CodeGenerator.Emitter.Return(EmptyLocation(), CodeGenerator.Emitter.AllocateConstant(VInt(42)));
 
@@ -6684,9 +6684,16 @@ public:
 		return Function;
 	}
 
+	struct FInitializerList
+	{
+		const uLang::CScope* Scope;
+		const FInitializerList* PrevInitializer;
+	};
+
 	void ScheduleGlobalInitializer(
 		const uLang::CScope* Scope,
 		FGlobalInitializer& GlobalInitializer,
+		const FInitializerList* PrevInitializer,
 		const TMap<const uLang::CAstPackage*, TMap<const uLang::CModule*, const uLang::CModulePart*>>& Modules)
 	{
 		if (GlobalInitializer.State == FGlobalInitializer::Done)
@@ -6695,12 +6702,28 @@ public:
 		}
 		else if (GlobalInitializer.State == FGlobalInitializer::Active)
 		{
+			uLang::CUTF8StringBuilder ErrorMessage;
+			ErrorMessage.Append("Linker task graph contains a cycle:\n");
+			while (PrevInitializer != nullptr)
+			{
+				ErrorMessage.Append("    ");
+				ErrorMessage.Append(PrevInitializer->Scope->GetScopePath('/', uLang::CScope::EPathMode::PrefixSeparator));
+				ErrorMessage.Append("\n");
+
+				if (PrevInitializer->Scope == Scope)
+				{
+					break;
+				}
+				PrevInitializer = PrevInitializer->PrevInitializer;
+			}
+
 			Config.Diagnostics->AppendGlitch(
-				{uLang::EDiagnostic::ErrAssembler_Internal, uLang::CUTF8String("Linker task graph contains a cycle")});
+				{uLang::EDiagnostic::ErrAssembler_Internal, ErrorMessage.MoveToString()});
 			return;
 		}
 
 		GlobalInitializer.State = FGlobalInitializer::Active;
+		const FInitializerList Initializer{Scope, PrevInitializer};
 		for (const uLang::CScope* Dependency : GlobalInitializer.Dependencies)
 		{
 			// Dependencies refer to individual module parts; map them to their representative part.
@@ -6719,7 +6742,7 @@ public:
 
 			if (FGlobalInitializer* DependencyGlobalInitializer = GlobalInitializers.Find(Dependency))
 			{
-				ScheduleGlobalInitializer(Dependency, *DependencyGlobalInitializer, Modules);
+				ScheduleGlobalInitializer(Dependency, *DependencyGlobalInitializer, &Initializer, Modules);
 			}
 		}
 		GlobalInitializer.State = FGlobalInitializer::Done;
