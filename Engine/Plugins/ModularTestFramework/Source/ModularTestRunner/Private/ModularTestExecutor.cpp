@@ -35,6 +35,7 @@
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
 #include "Modules/ModuleManager.h"
+#include "HAL/IConsoleManager.h"
 #include "HAL/PlatformMisc.h"
 #include "UObject/UObjectGlobals.h"
 
@@ -141,7 +142,7 @@ namespace UE::MTF
 	static bool GRunOverridesApplied = false;
 
 #if WITH_EDITOR
-	static TOptional<bool> GSavedMessageLogDisplay;
+	static TOptional<bool> GSavedMessageLogPopupDisabled;
 #endif
 
 	void ApplyRunOverrides(const FModularTestRunOverrides& Overrides)
@@ -149,13 +150,13 @@ namespace UE::MTF
 		check(IsInGameThread());
 
 #if WITH_EDITOR
-		// Failures surface in the run report; a message log popup mid-run steals focus. Saved so the host's policy returns after the run.
-		if (!GSavedMessageLogDisplay.IsSet())
+		// A popup mid-run steals focus, and the CVar holds against modules that re-enable the display mid-run; the log still accumulates for inspection afterwards.
+		if (!GSavedMessageLogPopupDisabled.IsSet())
 		{
-			if (FMessageLogModule* MessageLogModule = FModuleManager::GetModulePtr<FMessageLogModule>("MessageLog"))
+			if (IConsoleVariable* DisableMessageLogPopup = IConsoleManager::Get().FindConsoleVariable(TEXT("MessageLog.DisablePopup")))
 			{
-				GSavedMessageLogDisplay = MessageLogModule->IsMessageLogDisplayEnabled();
-				MessageLogModule->EnableMessageLogDisplay(false);
+				GSavedMessageLogPopupDisabled = DisableMessageLogPopup->GetBool();
+				DisableMessageLogPopup->Set(true);
 			}
 		}
 #endif
@@ -180,14 +181,14 @@ namespace UE::MTF
 
 #if WITH_EDITOR
 		// Restored ahead of the knob gate: the suppression applies even to runs that carry no knob overrides.
-		if (GSavedMessageLogDisplay.IsSet())
+		if (GSavedMessageLogPopupDisabled.IsSet())
 		{
-			if (FMessageLogModule* MessageLogModule = FModuleManager::GetModulePtr<FMessageLogModule>("MessageLog"))
+			if (IConsoleVariable* DisableMessageLogPopup = IConsoleManager::Get().FindConsoleVariable(TEXT("MessageLog.DisablePopup")))
 			{
-				MessageLogModule->EnableMessageLogDisplay(GSavedMessageLogDisplay.GetValue());
+				DisableMessageLogPopup->Set(GSavedMessageLogPopupDisabled.GetValue());
 			}
 
-			GSavedMessageLogDisplay.Reset();
+			GSavedMessageLogPopupDisabled.Reset();
 		}
 #endif
 
