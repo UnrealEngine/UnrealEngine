@@ -3092,6 +3092,9 @@ namespace uba
 			m_peakConnectionCountSinceBoot = Max(m_peakConnectionCountSinceBoot.load(), u32(m_connections.size()));
 			lock.Leave();
 
+			if (!hint.empty())
+				m_server.SetClientName(connectionInfo.GetId(), hint.c_str()); // stamped into network-level warnings (timeouts etc) so they stay attributable after the client leaves the web history
+
 			u64 endTime = GetTime();
 			if (TimeToMs(endTime - startTime) > 60*1000)
 				m_logger.Warning(TC("Took %s to connect client"), TimeToText(endTime - startTime).str);
@@ -4001,10 +4004,19 @@ namespace uba
 			return true;
 		if (haveSize == size && !size)
 			return true; // fresh bucket; nothing to send but nothing corrupt either
+		bucket.forceMaintenance = true; // if the corrupt reference came from a server-side entry, maintenance scrubs it before more clients trip on it
+		StringBuffer<288> hint; // client name in the warning; the web client history is bounded so the id alone stops resolving once the client falls out of it
+		{
+			SCOPED_FUTEX(m_connectionsLock, hintLock);
+			auto findIt = m_connections.find(clientId);
+			if (findIt != m_connections.end() && !findIt->second.hint.empty())
+				hint.Append(TCV(" (")).Append(findIt->second.hint.c_str()).Append(TCV(")"));
+		}
 		StringBuffer<256> reason;
 		reason.Appendf(TC("Fetched %s table offsets outside server table (%u/%u) in bucket %u"), tableName, haveSize, size, bucket.index);
-		m_server.DisconnectClient(clientId, reason.data);
-		return m_logger.Warning(TC("Client %u requested %s table data past end (%u/%u) in bucket %u. Corrupt cache entry reference; disconnecting client"), clientId, tableName, haveSize, size, bucket.index);
+		if (m_server.DisconnectClient(clientId, reason.data)) // in-flight fetches on the client's other connections land here too; warn once
+			m_logger.Warning(TC("Client %u%s requested %s table data past end (%u/%u) in bucket %u. Corrupt cache entry reference; disconnecting client and queueing bucket maintenance"), clientId, hint.data, tableName, haveSize, size, bucket.index);
+		return false;
 	}
 
 	bool CacheServer::HandleFetchPathTable(BinaryReader& reader, BinaryWriter& writer, u32 clientId)

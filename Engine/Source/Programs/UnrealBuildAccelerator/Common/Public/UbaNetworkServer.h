@@ -127,8 +127,9 @@ namespace uba
 		u32 GetConnectionCount();
 		void GetClientStats(ClientStats& out, u32 clientId, bool includeTcpInfo = false); // includeTcpInfo does one getsockopt per connection the client holds
 		bool IsConnectedSlow(u32 clientId);
-		void DisconnectClient(u32 clientId, const tchar* reason = TC("Disconnected by server"));
+		bool DisconnectClient(u32 clientId, const tchar* reason = TC("Disconnected by server")); // returns true first call per client (reason was set); repeat calls return false
 		void SetClientDisconnectReason(u32 clientId, const tchar* reason); // literals only; first set wins
+		void SetClientName(u32 clientId, const tchar* name); // client-provided hint; set once at connect, stamped into warnings so they stay attributable after the client is gone
 		u64 GetMessageCount() { return m_messageCount; }
 		
 		#if UBA_STALL_DIAGNOSTICS

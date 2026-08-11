@@ -34,7 +34,7 @@ namespace uba
 	{
 	public:
 		Client(const Guid& uid_, u32 id_) : uid(uid_), id(id_) {}
-		~Client() { delete[] disconnectReason.load(); }
+		~Client() { delete[] disconnectReason.load(); delete[] name.load(); }
 		Guid uid;
 		u32 id;
 		u32 queuedConnectionCount = 0;
@@ -45,17 +45,31 @@ namespace uba
 		Atomic<u64> sendBytes = 0;
 		Atomic<u64> recvBytes = 0;
 		Atomic<u64> sendQueuePeakBytes = 0; // worst single-connection handoff queue peak, folded in as connections disconnect
+		Atomic<const tchar*> name = nullptr; // owned copy (freed in dtor); client-provided hint, set once at connect, stamped into warnings so they stay attributable after the client leaves history
 		Atomic<const tchar*> disconnectReason = nullptr; // owned copy (freed in dtor); first reason wins
-		void SetDisconnectReason(const tchar* reason)
+		
+		void SetName(const tchar* n)
+		{
+			u64 len = TStrlen(n);
+			tchar* copy = new tchar[len + 1];
+			memcpy(copy, n, (len + 1) * sizeof(tchar));
+			const tchar* expected = nullptr;
+			if (!name.compare_exchange_strong(expected, copy))
+				delete[] copy;
+		}
+		
+		bool SetDisconnectReason(const tchar* reason) // returns true when this call set the reason (first wins)
 		{
 			if (disconnectReason.load())
-				return;
+				return false;
 			u64 len = TStrlen(reason);
 			tchar* copy = new tchar[len + 1];
 			memcpy(copy, reason, (len + 1) * sizeof(tchar));
 			const tchar* expected = nullptr;
-			if (!disconnectReason.compare_exchange_strong(expected, copy))
-				delete[] copy;
+			if (disconnectReason.compare_exchange_strong(expected, copy))
+				return true;
+			delete[] copy;
+			return false;
 		}
 	};
 
@@ -149,13 +163,10 @@ namespace uba
 		static bool DefaultRecvTimeout(void* context, u32 timeoutMs, const tchar* recvHint, const tchar* hint)
 		{
 			auto& conn = *(Connection*)context;
-			u32 clientId = ~0u;
-			if (auto c = conn.m_client)
-				clientId = c->id;
-			StringBuffer<64> addr;
-			conn.AppendRemoteAddr(addr);
+			StringBuffer<320> who;
+			conn.AppendClientDesc(who);
 			if (timeoutMs)
-				conn.m_server.m_logger.Warning(TC("Connection %u (Client %u, %s) timed out after %u seconds (%s%s)"), conn.m_id, clientId, addr.data, timeoutMs/1000, recvHint, hint);
+				conn.m_server.m_logger.Warning(TC("Connection %u (%s) timed out after %u seconds (%s%s)"), conn.m_id, who.data, timeoutMs/1000, recvHint, hint);
 			else
 			{
 				// timeoutMs 0 = the tcp layer gave up retransmitting (kernel ETIMEDOUT); peer dead or path black-holed
@@ -163,7 +174,7 @@ namespace uba
 				TcpSocketInfo ti;
 				if (conn.m_backend.GetTcpSocketInfo(conn.m_backendConnection, ti))
 					detail.Appendf(TC(" (rtt %ums, retrans %llu)"), ti.rttUs/1000, (unsigned long long)ti.totalRetrans);
-				conn.m_server.m_logger.Warning(TC("Connection %u (Client %u, %s) tcp timed out - peer stopped acking%s (%s%s)"), conn.m_id, clientId, addr.data, detail.data, recvHint, hint);
+				conn.m_server.m_logger.Warning(TC("Connection %u (%s) tcp timed out - peer stopped acking%s (%s%s)"), conn.m_id, who.data, detail.data, recvHint, hint);
 			}
 			++conn.m_server.m_timeoutCount;
 			conn.SetDisconnectReason(TC("Recv timeout"));
@@ -298,6 +309,21 @@ namespace uba
 			return out;
 		}
 
+		StringBufferBase& AppendClientDesc(StringBufferBase& out) // "Client 42 <name>, <ip:port>" - name included so warnings stay attributable after the client leaves the web history
+		{
+			out.Append(TCV("Client "));
+			if (auto c = m_client)
+			{
+				out.AppendValue(c->id);
+				if (const tchar* n = c->name.load())
+					out.Append(TCV(" ")).Append(n);
+			}
+			else
+				out.Append(TCV("?"));
+			out.Append(TCV(", "));
+			return AppendRemoteAddr(out);
+		}
+
 		static bool ReceiveHandshakeHeader(void* context, const Guid& connectionUid, u8* headerData, void*& outBodyContext, u8*& outBodyData, u32& outBodySize)
 		{
 			u8* handshakeData = new u8[sizeof(EncryptionHandshakeString)];
@@ -405,12 +431,9 @@ namespace uba
 			if (conn.m_recvTimeoutCount < KeepAliveProbeCount)
 				return true;
 			constexpr u32 totalTimeoutSeconds = KeepAliveIdleSeconds + KeepAliveIntervalSeconds*KeepAliveProbeCount;
-			u32 clientId = ~0u;
-			if (auto c = conn.m_client)
-				clientId = c->id;
-			StringBuffer<64> addr;
-			conn.AppendRemoteAddr(addr);
-			conn.m_server.m_logger.Warning(TC("Connection %u (Client %u, %s) timed out after %u seconds (%s%s)"), conn.m_id, clientId, addr.data, totalTimeoutSeconds, recvHint, hint);
+			StringBuffer<320> who;
+			conn.AppendClientDesc(who);
+			conn.m_server.m_logger.Warning(TC("Connection %u (%s) timed out after %u seconds (%s%s)"), conn.m_id, who.data, totalTimeoutSeconds, recvHint, hint);
 			++conn.m_server.m_timeoutCount;
 			conn.SetDisconnectReason(TC("Keepalive timeout"));
 			return false;
@@ -1421,21 +1444,22 @@ namespace uba
 		return false;
 	}
 
-	void NetworkServer::DisconnectClient(u32 clientId, const tchar* reason)
+	bool NetworkServer::DisconnectClient(u32 clientId, const tchar* reason)
 	{
 		SCOPED_READ_LOCK(m_clientsLock, lock);
 		auto findIt = m_clients.find(clientId);
 		if (findIt == m_clients.end())
-			return;
+			return false;
 		Client& c = findIt->second;
 		lock.Leave();
 
-		c.SetDisconnectReason(reason);
+		bool first = c.SetDisconnectReason(reason);
 
 		SCOPED_READ_LOCK(m_connectionsLock, lock2);
 		for (auto& con : m_connections)
 			if (con.m_client == &c && !con.m_disconnected)
 				con.m_backend.Shutdown(con.m_backendConnection);
+		return first;
 	}
 
 	void NetworkServer::SetClientDisconnectReason(u32 clientId, const tchar* reason)
@@ -1444,6 +1468,14 @@ namespace uba
 		auto findIt = m_clients.find(clientId);
 		if (findIt != m_clients.end())
 			findIt->second.SetDisconnectReason(reason);
+	}
+
+	void NetworkServer::SetClientName(u32 clientId, const tchar* name)
+	{
+		SCOPED_READ_LOCK(m_clientsLock, lock);
+		auto findIt = m_clients.find(clientId);
+		if (findIt != m_clients.end())
+			findIt->second.SetName(name);
 	}
 
 	void NetworkServer::ResetTotalStats()
