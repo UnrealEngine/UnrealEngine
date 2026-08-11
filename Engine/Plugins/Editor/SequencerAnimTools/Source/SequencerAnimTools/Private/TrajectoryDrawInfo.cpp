@@ -268,17 +268,30 @@ void FTrajectoryDrawInfo::GetTrajectoryPointsForDisplay(const FTransform& Offset
 	}
 }
 
-void FTrajectoryDrawInfo::GetTickPointsForDisplay(const FTransform& OffsetTransform, const FTransform& ParentSpaceTransform, const FTrailScreenSpaceTransform& InScreenSpaceTransform, const FCurrentFramesInfo& InCurrentFramesInfo, bool bIsEvaluating, TArray<FVector2D>& Ticks, TArray<FVector2D>& TickNormals)
+void FTrajectoryDrawInfo::GetTickPointsForDisplay(const FTransform& OffsetTransform, const FTransform& ParentSpaceTransform, const FTrailScreenSpaceTransform& InScreenSpaceTransform, const FCurrentFramesInfo& InCurrentFramesInfo, bool bIsEvaluating, TArray<FVector2D>& Ticks, TArray<FVector2D>& TickNormals, TArray<FFrameNumber>& OutFrames)
 {
+	Ticks.Reset();
+	TickNormals.Reset();
+	OutFrames.Reset();
+
 	if (ArrayOfTransforms.IsValid() == false || ArrayOfTransforms->Transforms.Num() == 0 || InCurrentFramesInfo.TransformIndices.Num() == 0 ||  InCurrentFramesInfo.TransformIndices.Num() != InCurrentFramesInfo.CurrentFrames.Num())
 	{
 		return;
 	}
-	const FVector PrevInterpolated = GetPoint(OffsetTransform, ParentSpaceTransform, InCurrentFramesInfo, InCurrentFramesInfo.CurrentFrameTimes.StartFrame);
-	TOptional<FVector2D> PrevProjected = InScreenSpaceTransform.ProjectPoint(PrevInterpolated);
 	const int32 StartIndex = InCurrentFramesInfo.CurrentFrameTimes.CalculateIndex(InCurrentFramesInfo.ViewRange.GetLowerBoundValue());
 	const int32 EndIndex = InCurrentFramesInfo.CurrentFrameTimes.CalculateIndex(InCurrentFramesInfo.ViewRange.GetUpperBoundValue());
-	for (int64 Index = StartIndex; Index < EndIndex; ++Index)
+
+	//seed from the frame preceding the view range so the first tick's normal follows the trail rather than the whole evaluated range
+	const FFrameNumber PrevFrame = InCurrentFramesInfo.CurrentFrameTimes.CalculateFrame(FMath::Max(StartIndex - 1, 0));
+	const FVector PrevInterpolated = GetPoint(OffsetTransform, ParentSpaceTransform, InCurrentFramesInfo, PrevFrame);
+	TOptional<FVector2D> PrevProjected = InScreenSpaceTransform.ProjectPoint(PrevInterpolated);
+
+	//clamping the view range against the eval range can leave it inverted when the playhead sits outside the eval range
+	const int32 NumTicks = FMath::Max(EndIndex - StartIndex + 1, 0);
+	Ticks.Reserve(NumTicks);
+	TickNormals.Reserve(NumTicks);
+	OutFrames.Reserve(NumTicks);
+	for (int32 Index = StartIndex; Index <= EndIndex; ++Index)
 	{
 		const FFrameNumber Frame = InCurrentFramesInfo.CurrentFrameTimes.CalculateFrame(Index);
 		FVector Interpolated = GetPoint(OffsetTransform, ParentSpaceTransform, InCurrentFramesInfo, Frame);
@@ -293,6 +306,7 @@ void FTrajectoryDrawInfo::GetTickPointsForDisplay(const FTransform& OffsetTransf
 			Diff.Normalize();
 
 			TickNormals.Add(FVector2D(-Diff.Y, Diff.X));
+			OutFrames.Add(Frame);
 		}
 		PrevProjected = Projected;
 	}
