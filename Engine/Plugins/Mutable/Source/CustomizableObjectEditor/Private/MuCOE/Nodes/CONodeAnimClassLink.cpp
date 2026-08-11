@@ -115,6 +115,18 @@ EAddPinNodeButtonLocation UCONodeAnimClassLink::GetAddPinButtonNodeSide() const
 }
 
 
+FText UCONodeAnimClassLink::GetAddPinButtonText() const
+{
+	return LOCTEXT("AnimClassLinkNode_AddPinButton", "Add Anim Class pin");
+}
+
+
+FText UCONodeAnimClassLink::GetAddPinButtonTooltipText() const
+{
+	return LOCTEXT("AnimClassLinkNodeNode_AddPinButton_Tooltip", "Add an Anim Class Pin to be able to link an Anim Class with the Base one.");
+}
+
+
 void UCONodeAnimClassLink::AddPinFromUI()
 {
 	Super::AddPinFromUI();

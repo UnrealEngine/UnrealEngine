@@ -145,6 +145,18 @@ EAddPinNodeButtonLocation UCONodeMaterialModify::GetAddPinButtonNodeSide() const
 }
 
 
+FText UCONodeMaterialModify::GetAddPinButtonText() const
+{
+	return LOCTEXT("MaterialModifyNode_AddPinButton", "Add Parameter pin");
+}
+
+
+FText UCONodeMaterialModify::GetAddPinButtonTooltipText() const
+{
+	return LOCTEXT("MaterialModifyNode_AddPinButton_Tooltip", "Add a new parameter pin to be able to set the texture, color or scalar for it to use.");
+}
+
+
 UCustomizableObjectNodeRemapPins* UCONodeMaterialModify::CreateRemapPinsDefault() const
 {
 	return NewObject<UCustomizableObjectNodeRemapPinsByPosition>();

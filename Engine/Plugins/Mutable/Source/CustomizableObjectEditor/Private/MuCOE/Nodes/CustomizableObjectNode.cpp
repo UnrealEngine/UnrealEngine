@@ -710,6 +710,18 @@ EAddPinNodeButtonLocation UCustomizableObjectNode::GetAddPinButtonNodeSide() con
 }
 
 
+FText UCustomizableObjectNode::GetAddPinButtonText() const
+{
+	return LOCTEXT("CustomizableObjectNode_AddPinButton", "Add pin");
+}
+
+
+FText UCustomizableObjectNode::GetAddPinButtonTooltipText() const
+{
+	return LOCTEXT("CustomizableObjectNode_AddPinButton_Tooltip", "Add new pin");
+}
+
+
 void UCustomizableObjectNode::AddPinFromUI()
 {
 	// You are not expected to call this method if not part of the "Add pin" in-node button operation. Use "CustomAddPin()" method instead.

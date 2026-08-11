@@ -65,6 +65,19 @@ EAddPinNodeButtonLocation UCONodeSkeletalMeshModify::GetAddPinButtonNodeSide() c
 	return EAddPinNodeButtonLocation::INPUT;
 }
 
+
+FText UCONodeSkeletalMeshModify::GetAddPinButtonText() const
+{
+	return LOCTEXT("SkeletalMeshModifyNode_AddPinButton", "Add Material pin");
+}
+
+
+FText UCONodeSkeletalMeshModify::GetAddPinButtonTooltipText() const
+{
+	return LOCTEXT("SkeletalMeshModifyNode_AddPinButton_Tooltip", "Add a Material Pin to set the Material from the provided Material Slot name.");
+}
+
+
 void UCONodeSkeletalMeshModify::AddPinFromUI()
 {
 	Super::AddPinFromUI();

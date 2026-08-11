@@ -41,6 +41,8 @@ public:
 	virtual void SetPinEditableName(const UEdGraphPin& Pin, const FText& Value) override;
 	virtual EEditablePinNameBoxVisibilityPolicy GetEditablePinNameVisibilityPolicy(const UEdGraphPin& Pin) const override;
 	virtual EAddPinNodeButtonLocation GetAddPinButtonNodeSide() const override;
+	virtual FText GetAddPinButtonText() const override;
+	virtual FText GetAddPinButtonTooltipText() const override;
 	virtual void AddPinFromUI() override;
 	virtual bool CanPinBeRemoved(const UEdGraphPin& Pin) const override;
 	virtual bool CustomRemovePin(UEdGraphPin& Pin) override;

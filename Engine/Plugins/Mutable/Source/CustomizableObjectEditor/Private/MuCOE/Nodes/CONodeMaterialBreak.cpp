@@ -133,6 +133,18 @@ EAddPinNodeButtonLocation UCONodeMaterialBreak::GetAddPinButtonNodeSide() const
 }
 
 
+FText UCONodeMaterialBreak::GetAddPinButtonText() const
+{
+	return LOCTEXT("MaterialBreakNode_AddPinButton", "Add Parameter pin");
+}
+
+
+FText UCONodeMaterialBreak::GetAddPinButtonTooltipText() const
+{
+	return LOCTEXT("MaterialBreakNode_AddPinButton_Tooltip", "Add a new parameter pin to be able to get the texture, color or scalar the material is using.");
+}
+
+
 UCustomizableObjectNodeRemapPins* UCONodeMaterialBreak::CreateRemapPinsDefault() const
 {
 	return NewObject<UCustomizableObjectNodeRemapPinsByPosition>();

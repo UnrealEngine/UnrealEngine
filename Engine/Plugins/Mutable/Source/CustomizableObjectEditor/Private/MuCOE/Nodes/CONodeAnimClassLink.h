@@ -63,6 +63,8 @@ public:
 	UE_API virtual UCustomizableObjectNodeRemapPins* CreateRemapPinsDefault() const override;
 	UE_API virtual bool HasPinViewer() const override;
 	UE_API virtual EAddPinNodeButtonLocation GetAddPinButtonNodeSide() const override;
+	virtual FText GetAddPinButtonText() const override;
+	virtual FText GetAddPinButtonTooltipText() const override;
 	UE_API virtual void AddPinFromUI() override;
 	UE_API virtual bool CanPinBeRemoved(const UEdGraphPin& Pin) const override;
 	UE_API virtual bool CustomRemovePin(UEdGraphPin& Pin) override;

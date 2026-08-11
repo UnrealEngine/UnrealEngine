@@ -186,6 +186,18 @@ EAddPinNodeButtonLocation UCONodeComponentSkeletalMesh::GetAddPinButtonNodeSide(
 }
 
 
+FText UCONodeComponentSkeletalMesh::GetAddPinButtonText() const
+{
+	return LOCTEXT("ComponentSkeletalMeshNode_AddPinButton", "Add Override/Overlay Material pin");
+}
+
+
+FText UCONodeComponentSkeletalMesh::GetAddPinButtonTooltipText() const
+{
+	return LOCTEXT("ComponentSkeletalMeshNode_AddPinButton_Tooltip", "Add new Material pin that allows you to override or overlay one Material Slot of the resulting component mesh. ");
+}
+
+
 void UCONodeComponentSkeletalMesh::AddPinFromUI()
 {
 	Super::AddPinFromUI();

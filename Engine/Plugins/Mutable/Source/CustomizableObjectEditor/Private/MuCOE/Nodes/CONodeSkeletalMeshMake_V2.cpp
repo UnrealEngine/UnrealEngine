@@ -43,6 +43,18 @@ EAddPinNodeButtonLocation UCONodeSkeletalMeshMake_V2::GetAddPinButtonNodeSide() 
 }
 
 
+FText UCONodeSkeletalMeshMake_V2::GetAddPinButtonText() const
+{
+	return LOCTEXT("SkeletalMeshMakeNode_AddPinButton", "Add LOD pin");
+}
+
+
+FText UCONodeSkeletalMeshMake_V2::GetAddPinButtonTooltipText() const
+{
+	return LOCTEXT("SkeletalMeshMakeNode_AddPinButton_Tooltip", "Add a new LOD pin to be able to set the meshes a LOD will have.");
+}
+
+
 void UCONodeSkeletalMeshMake_V2::AddPinFromUI()
 {
 	Super::AddPinFromUI();

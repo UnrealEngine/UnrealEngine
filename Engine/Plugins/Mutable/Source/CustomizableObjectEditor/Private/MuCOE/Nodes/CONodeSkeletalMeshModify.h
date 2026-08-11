@@ -53,6 +53,8 @@ public:
 	virtual TSharedPtr<IDetailsView> CustomizePinDetails(const UEdGraphPin& Pin) const override;
 	virtual bool HasPinViewer() const override;
 	virtual EAddPinNodeButtonLocation GetAddPinButtonNodeSide() const override;
+	virtual FText GetAddPinButtonText() const override;
+	virtual FText GetAddPinButtonTooltipText() const override;
 	virtual void AddPinFromUI() override;
 	virtual bool CanPinBeRemoved(const UEdGraphPin& Pin) const override;
 	virtual bool CanPinBeHidden(const UEdGraphPin& Pin) const override;

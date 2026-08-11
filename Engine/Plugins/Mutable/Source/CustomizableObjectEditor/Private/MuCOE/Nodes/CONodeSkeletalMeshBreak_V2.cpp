@@ -94,6 +94,18 @@ EAddPinNodeButtonLocation UCONodeSkeletalMeshBreak_V2::GetAddPinButtonNodeSide()
 }
 
 
+FText UCONodeSkeletalMeshBreak_V2::GetAddPinButtonText() const
+{
+	return LOCTEXT("SkeletalMeshBreakNode_AddPinButton", "Add Material pin");
+}
+
+
+FText UCONodeSkeletalMeshBreak_V2::GetAddPinButtonTooltipText() const
+{
+	return LOCTEXT("CustomizableObjectNode_AddPinButton_Tooltip", "Add a Material Pin to get the Material from the provided Material Slot name.");
+}
+
+
 EEditablePinNameBoxVisibilityPolicy UCONodeSkeletalMeshBreak_V2::GetEditablePinNameVisibilityPolicy(const UEdGraphPin& Pin) const
 {
 	return EEditablePinNameBoxVisibilityPolicy::ALWAYS_VISIBLE;

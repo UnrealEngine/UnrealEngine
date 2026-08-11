@@ -320,7 +320,13 @@ public:
 
 	/** Determines to which side the "Add Pin" button should be added to*/
 	UE_API virtual EAddPinNodeButtonLocation GetAddPinButtonNodeSide() const;
+	
+	/** Determines the text bo be used in the Add Pin button */
+	UE_API virtual FText GetAddPinButtonText() const;
 
+	/** Determines the text to be used in the tooltip of the Add Pin button */
+	UE_API virtual FText GetAddPinButtonTooltipText() const;
+	
 	/**
 	 * Will request the generation of a new pin and, if successful, will notify the graph of the change.
 	 * @note Method called when the Add Pins button is pressed.

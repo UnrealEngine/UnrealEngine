@@ -100,9 +100,12 @@ void SCustomizableObjectNode::CreateInputSideAddButton(TSharedPtr<SVerticalBox> 
 	{
 		if (Node->GetAddPinButtonNodeSide() == EAddPinNodeButtonLocation::INPUT)
 		{
+			const FText AddPinButtonText = Node->GetAddPinButtonText();
+			const FText AddPinButtonTooltipText = Node->GetAddPinButtonTooltipText();
+			
 			TSharedRef<SWidget> AddPinButton = AddPinButtonContent(
-			NSLOCTEXT("SequencerNode", "SequencerNodeAddPinButton", "Add pin"),
-			NSLOCTEXT("SequencerNode", "SequencerNodeAddPinButton_ToolTip", "Add new pin"),
+			AddPinButtonText,
+			AddPinButtonTooltipText,
 			false);
 
 			FMargin AddPinPadding = Settings->GetOutputPinPadding();
@@ -129,9 +132,12 @@ void SCustomizableObjectNode::CreateOutputSideAddButton(TSharedPtr<SVerticalBox>
 	{
 		if (Node->GetAddPinButtonNodeSide() == EAddPinNodeButtonLocation::OUTPUT)
 		{
+			const FText AddPinButtonText = Node->GetAddPinButtonText();
+			const FText AddPinButtonTooltipText = Node->GetAddPinButtonTooltipText();
+			
 			TSharedRef<SWidget> AddPinButton = AddPinButtonContent(
-			NSLOCTEXT("SequencerNode", "SequencerNodeAddPinButton", "Add pin"),
-			NSLOCTEXT("SequencerNode", "SequencerNodeAddPinButton_ToolTip", "Add new pin"));
+			AddPinButtonText,
+			AddPinButtonTooltipText);
 
 			FMargin AddPinPadding = Settings->GetOutputPinPadding();
 			AddPinPadding.Top += 6.0f;

@@ -5,6 +5,7 @@
 #include "GenerateMutableSource.h"
 #include "GenerateMutableSourceFloat.h"
 #include "GenerateMutableSourceBool.h"
+#include "GenerateMutableSourceMacro.h"
 #include "GenerateMutableSourceMaterial.h"
 #include "GenerateMutableSourceSurface.h"
 #include "GenerateMutableSourceTransform.h"
@@ -560,7 +561,7 @@ namespace UE::Mutable::Private
 		
 		return Result;
 	}
-	
+
 	Ptr<NodeSkeletalMesh> GenerateMutableSkeletalMeshConditional(const UCONodeConditional& Node, FMutableGraphGenerationContext& GenerationContext, FSourceSkeletalMeshOptions Options)
 	{
 		// Create a new compiled node that has:
@@ -621,13 +622,14 @@ namespace UE::Mutable::Private
 		Key.Options = Options;
 		Key.MacroContext = GenerationContext.MacroNodesStack;
 
+		bool bCacheNode = true;
 		Ptr<NodeSkeletalMesh> Result;
 		
 		if (const FGeneratedSourceSkeletalMeshData* Generated = GenerationContext.GeneratedSourceSkeletalMesh.Find(Key))
 		{
 			return Generated->Node;
 		}
-		
+	
 		if (const UCONodeSkeletalMeshMake_V2* MutableSkeletalMeshNew = Cast<UCONodeSkeletalMeshMake_V2>(Node))
 		{
 			Result = GenerateMutableSourceSkeletalMeshNew(*MutableSkeletalMeshNew, GenerationContext, Options);
@@ -676,6 +678,19 @@ namespace UE::Mutable::Private
 		{
 			Result = GenerateMutableSkeletalMeshConditional(*SkeletalMeshConditionalNode, GenerationContext, Options);
 		}
+		else if (Cast<UCustomizableObjectNodeMacroInstance>(Node))
+		{
+			bCacheNode = false;
+			
+			Result = GenerateMutableSourceMacro<UE::Mutable::Private::NodeSkeletalMesh>(*Pin, GenerationContext, GenerateMutableSourceSkeletalMesh, Options);
+		}
+		else if (Cast<UCustomizableObjectNodeTunnel>(Node))
+		{
+			bCacheNode = false;
+			
+			Result = GenerateMutableSourceMacro<UE::Mutable::Private::NodeSkeletalMesh>(*Pin, GenerationContext, GenerateMutableSourceSkeletalMesh, Options);
+		}
+
 		else
 		{
 			GenerationContext.Log(LOCTEXT("UnimplementedNode", "Node type not implemented yet."), Node);
@@ -686,11 +701,14 @@ namespace UE::Mutable::Private
 			Result->SetMessageContext(Node);
 		}
 
+		if (bCacheNode)
+		{
 		FGeneratedSourceSkeletalMeshData Data;
 		Data.Node = Result;
 		
 		GenerationContext.GeneratedSourceSkeletalMesh.Add(Key, Data);
 		GenerationContext.GeneratedNodes.Add(Node);
+		}
 
 		return Result;
 	}
