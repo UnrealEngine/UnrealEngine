@@ -3,7 +3,9 @@
 #include "Model/FileActivity.h"
 #include "Model/IntervalTimeline.h"
 #include "AnalysisServicePrivate.h"
+#include "Containers/Set.h"
 #include "Containers/StringView.h"
+#include "Templates/Tuple.h"
 #include <limits>
 
 namespace TraceServices
@@ -56,6 +58,8 @@ FFileActivityProvider::FFileActivityProvider(IAnalysisSession& InSession)
 		// A rate must not carry the Memory hint (it is not a byte count) nor Summable (summing rates is meaningless).
 		AddColumn(&FFileActivityTableRow::BandwidthMiBPerSecond, TEXT("Bandwidth"), TableColumnDisplayHint_MiBPerSecond).
 		AddColumn(&FFileActivityTableRow::Contiguity, TEXT("Contiguity")).
+		AddColumn(&FFileActivityTableRow::Repetition, TEXT("Repetition")).
+		AddColumn(&FFileActivityTableRow::RangeRepetition, TEXT("RangeRepetition")).
 		AddColumn(&FFileActivityTableRow::ThreadId, TEXT("ThreadId"), TableColumnDisplayHint_HiddenByDefault).
 		AddColumn(&FFileActivityTableRow::bFailed, TEXT("Failed"), TableColumnDisplayHint_HiddenByDefault);
 }
@@ -63,6 +67,10 @@ FFileActivityProvider::FFileActivityProvider(IAnalysisSession& InSession)
 ITable<FFileActivityTableRow>* FFileActivityProvider::CreateFileActivityTable(double IntervalStart, double IntervalEnd) const
 {
 	TTable<FFileActivityTableRow>* Table = new TTable<FFileActivityTableRow>(FileActivityTableRowLayout);
+
+	// File, offset and size of the reads in this interval, so a read can be reported as repeated within the
+	// interval separately from repeating one that fell outside it.
+	TSet<TTuple<uint32, uint64, uint64>> RangeReadExtents;
 
 	for (const FFileActivity& FileActivity : FileActivities)
 	{
@@ -84,7 +92,21 @@ ITable<FFileActivityTableRow>* FFileActivityProvider::CreateFileActivityTable(do
 		Row.ActualSize = FileActivity.ActualSize;
 		Row.ThreadId = FileActivity.ThreadId;
 		Row.Contiguity = FileActivity.bIsContiguous ? TEXT("Contiguous") : TEXT("Noncontiguous");
+		Row.Repetition = (FileActivity.ActivityType != FileActivityType_Read) ? TEXT("")
+			: (FileActivity.bIsRepeatRead ? TEXT("Repeat") : TEXT("First"));
 		Row.bFailed = FileActivity.Failed;
+
+		if (FileActivity.ActivityType == FileActivityType_Read)
+		{
+			bool bAlreadyReadInRange = false;
+			const uint32 FileId = FileActivity.File ? FileActivity.File->Id : uint32(-1);
+			RangeReadExtents.Add(MakeTuple(FileId, FileActivity.Offset, FileActivity.Size), &bAlreadyReadInRange);
+			Row.RangeRepetition = bAlreadyReadInRange ? TEXT("Repeat") : TEXT("First");
+		}
+		else
+		{
+			Row.RangeRepetition = TEXT("");
+		}
 
 		// EndTime stays infinite for an activity whose End event never arrived (truncated trace, killed
 		// process, dropped completion), so neither duration nor bandwidth is knowable for those.
@@ -163,6 +185,13 @@ uint64 FFileActivityProvider::BeginActivity(uint32 FileIndex, EFileActivityType 
 		TOptional<uint64>& ContiguousOffset = (Type == FileActivityType_Read) ? FileInfo.ContiguousReadOffset : FileInfo.ContiguousWriteOffset;
 
 		FileActivity.bIsContiguous = ContiguousOffset.IsSet() && ContiguousOffset.GetValue() == Offset;
+
+		if (Type == FileActivityType_Read)
+		{
+			bool bAlreadyRead = false;
+			FileInfo.ReadExtents.Add(TPair<uint64, uint64>(Offset, Size), &bAlreadyRead);
+			FileActivity.bIsRepeatRead = bAlreadyRead;
+		}
 
 #if INSIGHTS_GLOBAL_FILE_CONTIGUITY
 		// Host traffic goes over the network, so it neither consumes nor advances the local cursor: writing

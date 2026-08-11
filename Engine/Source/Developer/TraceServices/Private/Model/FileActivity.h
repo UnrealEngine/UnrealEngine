@@ -6,6 +6,7 @@
 #include "Common/PagedArray.h"
 #include "Model/IntervalTimeline.h"
 #include "TraceServices/Model/LoadTimeProfiler.h"
+#include "Containers/Set.h"
 #include "Containers/UnrealString.h"
 #include "Misc/Optional.h"
 #include "Templates/SharedPointer.h"
@@ -64,6 +65,9 @@ private:
 		// Reached over the dev connection rather than local storage. Best effort: the scheme list is not
 		// exhaustive across platforms.
 		bool bIsHostStorage = false;
+
+		// Offset and size of every read issued against this file, to detect reads of bytes already read.
+		TSet<TPair<uint64, uint64>> ReadExtents;
 	};
 
 #if INSIGHTS_GLOBAL_FILE_CONTIGUITY

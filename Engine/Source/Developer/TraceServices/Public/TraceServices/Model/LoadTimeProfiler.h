@@ -50,6 +50,8 @@ struct FFileActivity
 	// Whether a Read/Write continues where the previous one ended. Carries no meaning for other activity
 	// types, so consumers must check ActivityType rather than reading this unconditionally.
 	bool bIsContiguous = false;
+	// Whether an earlier read of this file covered the same offset and size. Reads only.
+	bool bIsRepeatRead = false;
 	uint64 FileHandle;
 	uint64 ReadWriteHandle;
 };
@@ -65,6 +67,8 @@ struct FFileActivityTableRow
 	uint64 ActualSize = 0;
 	double BandwidthMiBPerSecond = 0.0;
 	const TCHAR* Contiguity = nullptr;
+	const TCHAR* Repetition = nullptr;
+	const TCHAR* RangeRepetition = nullptr;
 	uint32 ThreadId = 0;
 	bool bFailed = false;
 };
