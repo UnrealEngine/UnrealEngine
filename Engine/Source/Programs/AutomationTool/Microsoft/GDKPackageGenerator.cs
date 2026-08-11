@@ -11,6 +11,7 @@ using System.ComponentModel;
 using Microsoft.Extensions.Logging;
 using AutomationTool;
 using AutomationUtils.Automation;
+using UnrealBuildBase;
 using UnrealBuildTool;
 using UnrealBuildTool.GDK;
 using EpicGames.Core;
@@ -338,6 +339,24 @@ namespace AutomationUtils.GDK
 				throw new AutomationException($"Cannot package: Staging directory {SC.StageDirectory} does not exist");
 			}
 
+			bool bAutoUpdateSubVal = true;
+			if (EngineIni.GetBool(IniSection_TargetSettings, "bAutoUpdateSubVal", out bool bAutoUpdateSubValOverride))
+			{
+				bAutoUpdateSubVal = bAutoUpdateSubValOverride;
+			}
+	
+			if (bAutoUpdateSubVal && GDKEdition < 251000) // updatesubval parameter was added in GDK 251000
+			{
+				Logger.LogInformation("Not auto-updating submission validator: GDK edition {GDKEdition} is older than 251000", GDKEdition);
+				bAutoUpdateSubVal = false;
+			}
+
+			if (bAutoUpdateSubVal && CommandUtils.IsBuildMachine) // never auto-update on build machines
+			{
+				Logger.LogInformation("Not auto-updating submission validator: running on a build machine");
+				bAutoUpdateSubVal = false;
+			}
+
 			// locate submission validator DLL
 			string AutoSdkSubValRoot = Path.GetFullPath(@"..\..\SubmissionValidator_Latest\", GDKRootDir); // this will be %UE_SDKS_ROOT%\HostWin64\GDK\SubmissionValidator_Latest\ folder when using AutoSDK
 
@@ -347,19 +366,24 @@ namespace AutomationUtils.GDK
 			{
 				// use shared AutoSDK version of SubmissionValidator.dll			
 				MakePkgValidationPath = Path.TrimEndingDirectorySeparator(AutoSdkSubValRoot);
+				if (bAutoUpdateSubVal && new FileInfo(SubmissionValidator).IsReadOnly) // only try to update if it's locally writable
+				{
+					Logger.LogInformation("Not auto-updating submission validator: {SubmissionValidator} is read-only", SubmissionValidator);
+					bAutoUpdateSubVal = false;
+				}
+			}
+			else if (bAutoUpdateSubVal)
+			{
+				// save the updated DLL in Engine/Saved because %PROGRAMFILES% is a protected folder
+				MakePkgValidationPath = DirectoryReference.Combine(Unreal.EngineDirectory, "Saved", "GDKSubmissionValidator").FullName;
+				Directory.CreateDirectory(MakePkgValidationPath);
+				SubmissionValidator = Path.Combine(MakePkgValidationPath, "SubmissionValidator.dll");
 			}
 			else
 			{
 				// try default location, alongside makepkg itself
 				SubmissionValidator = Path.Combine(GDKBinariesDir, "SubmissionValidator.dll");
 				MakePkgValidationPath = null;
-			}
-
-			// add explicit warning if submission validator DLL cannot be found. The actual error from makepkg just says it is out of date which isn't helpful.			
-			bool bIncludesShipping = (OnlyConfig != null) ? (OnlyConfig == UnrealTargetConfiguration.Shipping) : SC.StageTargetConfigurations.Contains(UnrealTargetConfiguration.Shipping);
-			if (bIncludesShipping && Params.Distribution && !File.Exists(SubmissionValidator))
-			{
-				Log.TraceWarningOnce($"SubmissionValidator DLL is not present in {GDKBinariesDir} or %UE_SDKS_ROOT%/HostWin64/GDK/SubmissionValidator_Latest/ - It is a separate download from the main GDK and is used when making a submission package for uploading to Partner Center. Please see the GDK documentation for details.");
 			}
 
 			// prepare paths
@@ -378,6 +402,13 @@ namespace AutomationUtils.GDK
 			if (MakePkgValidationPath != null)
 			{
 				PackageCommandline += $" /validationpath \"{MakePkgValidationPath}\"";
+
+				// must have validation path specified before trying to auto-update subval because otherwise it will download the DLL to the current working directory (typically solution root)
+				// the update won't work if the destination path is read-only but that won't cause the package generation to fail
+				if (bAutoUpdateSubVal)
+				{
+					PackageCommandline += $" /updatesubval";
+				}
 			}
 
 			// read store Id: we only include the legacy ProductId if the store Id is not specified
@@ -483,6 +514,13 @@ namespace AutomationUtils.GDK
 			if (Result.ExitCode != 0)
 			{
 				throw new AutomationException("Packaging failed - \"{0}\" {1} returned {2}", MakePkgPath, PackageCommandline, Result.ExitCode);
+			}
+
+			// add explicit warning if submission validator DLL still isn't present after packaging (e.g. auto-update failed). The actual error from makepkg just says it is out of date which isn't helpful.
+			bool bIncludesShipping = (OnlyConfig != null) ? (OnlyConfig == UnrealTargetConfiguration.Shipping) : SC.StageTargetConfigurations.Contains(UnrealTargetConfiguration.Shipping);
+			if (bIncludesShipping && Params.Distribution && !File.Exists(SubmissionValidator))
+			{
+				Log.TraceWarningOnce($"SubmissionValidator DLL is not present in {GDKBinariesDir} or %UE_SDKS_ROOT%/HostWin64/GDK/SubmissionValidator_Latest/ - It is a separate download from the main GDK and is used when making a submission package for uploading to Partner Center. Please see the GDK documentation for details.");
 			}
 
 			// estimate size of delta patch if we are generating a patch.  Packages must have compatible encryption keys.
