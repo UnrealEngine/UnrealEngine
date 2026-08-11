@@ -42,6 +42,26 @@ FSceneOutlinerTreeItemID FFunctionsOutlinerEntryItem::GetID() const
 	return GetTypeHash(WeakLibraryNode);
 }
 
+FName FFunctionsOutlinerEntryItem::GetEntryName() const
+{
+	if (const URigVMLibraryNode* Node = WeakLibraryNode.Get())
+	{
+		return Node->GetFName();
+	}
+	
+	return NAME_None;
+}
+
+FGuid FFunctionsOutlinerEntryItem::GetEntryGuid() const
+{
+	if (const URigVMLibraryNode* Node = WeakLibraryNode.Get())
+	{
+		return Node->GetFunctionIdentifier().GetGuid();
+	}
+
+	return FGuid();
+}
+
 FString FFunctionsOutlinerEntryItem::GetDisplayString() const
 {
 	if (URigVMLibraryNode* Node = WeakLibraryNode.Get())

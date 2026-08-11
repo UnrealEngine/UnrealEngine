@@ -99,8 +99,7 @@ protected:
 	virtual TUniquePtr<ISceneOutlinerHierarchy> CreateHierarchy() override;
 	// End ISceneOutlinerMode overrides
 
-
-	// QQ begin/end overrides
+	// Begin FCommonOutlinerMode overrides
 	virtual void Rename() const override;
 	virtual bool CanRename() const override;
 
@@ -116,7 +115,6 @@ protected:
 	virtual void Paste() const override;
 	virtual bool CanPaste() const override;
 
-	void CheckOverlappingVariableNamesRecursively(const UUAFRigVMAssetEditorData* EditorData, const TArray<FName>& BaseVariableNames, TMap<FName, FSoftObjectPath>& OutOverlappingVariableNames) const;
 	virtual void AddCategory(TWeakObjectPtr<UUAFRigVMAssetEditorData> InWeakEditorData) const override;
 
 	virtual void Duplicate() const override;
@@ -125,7 +123,9 @@ protected:
 	virtual void ReplaceReferences(ESearchScope InSearchScope) const override;
 	virtual bool CanFindReferences() const override;
 	virtual bool IsFindReferencesVisible(ESearchScope InSearchScope) const override;
-	virtual void FindReferences() const override;
+	// End FCommonOutlinerMode overrides
+
+	void CheckOverlappingVariableNamesRecursively(const UUAFRigVMAssetEditorData* EditorData, const TArray<FName>& BaseVariableNames, TMap<FName, FSoftObjectPath>& OutOverlappingVariableNames) const;
 
 	bool IsAsset() const;
 

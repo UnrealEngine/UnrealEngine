@@ -17,6 +17,8 @@
 #include "Variables/Outliner/VariablesOutlinerCommands.h"
 
 #include "AnimNextRigVMAsset.h"
+#include "FindInAnimNextRigVMAsset.h"
+#include "IAnimNextEditorModule.h"
 #include "UAFCompilationScope.h"
 #include "IWorkspaceEditorModule.h"
 #include "OutlinerCategoryItem.h"
@@ -27,6 +29,7 @@
 #include "OutlinerDragDropOps.h"
 #include "SCommonOutliner.h"
 #include "Variables/Outliner/VariablesOutlinerCategoryItem.h"
+#include "Widgets/Docking/SDockTab.h"
 
 #define LOCTEXT_NAMESPACE "FCommonOutlinerMode"
 
@@ -971,16 +974,12 @@ void FCommonOutlinerMode::RegisterToolMenus()
 					EntriesSection.AddMenuEntryWithCommandList(FOutlinerCommands::Get().CollapseAllEntries, MenuContext->WeakCommandList.Pin());
 					EntriesSection.AddMenuEntryWithCommandList(FOutlinerCommands::Get().CollapseEntriesExceptSelected, MenuContext->WeakCommandList.Pin());
 					
-					// Top-level: Find References (no submenu) — opens the dedicated Find tab seeded with the
-					// selected item's name as search text.
 					EntriesSection.AddMenuEntryWithCommandList(
 						FOutlinerCommands::Get().FindReferences,
 						MenuContext->WeakCommandList.Pin(),
 						TAttribute<FText>(), TAttribute<FText>(),
 						FSlateIcon(FAppStyle::GetAppStyleSetName(), TEXT("Icons.Search")));
 
-					// Top-level: Replace References... (submenu) — opens the Find & Replace tab at the
-					// chosen scope, pre-populated with the selected variable as the Search reference.
 					EntriesSection.AddSubMenu("ReplaceReferencesMenu", LOCTEXT("ReplaceReferencesMenuLabel", "Replace References..."), LOCTEXT("ReplaceReferencesMenuToolTip", "Replace references to the selected variable across a chosen scope."),
 						FNewToolMenuDelegate::CreateLambda(
 							[MenuContext](UToolMenu* InSubmenu)
@@ -999,7 +998,10 @@ void FCommonOutlinerMode::RegisterToolMenus()
 									{
 										if (const FCommonOutlinerMode* Mode = static_cast<const FCommonOutlinerMode*>(SharedOutliner->GetMode()))
 										{
-											return Mode->CanFindReferences();
+											// Container for the per-scope entries below, so it follows their visibility rather than Find's
+											return Mode->IsFindReferencesVisible(ESearchScope::Global)
+												|| Mode->IsFindReferencesVisible(ESearchScope::Workspace)
+												|| Mode->IsFindReferencesVisible(ESearchScope::Asset);
 										}
 									}
 
@@ -1158,6 +1160,41 @@ int32 FCommonOutlinerMode::GetTypeSortPriority(const ISceneOutlinerTreeItem& Ite
 {
 	const FOutlinerItem* OutlinerItem = static_cast<const FOutlinerItem*>(&Item);
 	return OutlinerItem->SortValue;
+}
+
+bool FCommonOutlinerMode::CanFindReferences() const
+{
+	const FSceneOutlinerItemSelection& Selection = SceneOutliner->GetSelection();
+	if (Selection.Num() == 1)
+    {
+		const FSceneOutlinerTreeItemPtr ItemToFind = Selection.SelectedItems[0].Pin();
+		const FOutlinerEntryItem* EntryItem = ItemToFind ? ItemToFind->CastTo<FOutlinerEntryItem>() : nullptr;
+		return EntryItem != nullptr && EntryItem->GetEntryName() != NAME_None;
+    }
+
+	return false;
+}
+
+void FCommonOutlinerMode::FindReferences() const
+{
+	const TSharedPtr<UE::Workspace::IWorkspaceEditor> WorkspaceEditor = WeakWorkspaceEditor.Pin();
+	if (WorkspaceEditor.IsValid())
+	{
+	    const FSceneOutlinerItemSelection& Selection = SceneOutliner->GetSelection();
+	    if (Selection.Num() == 1)
+        {
+			const FSceneOutlinerTreeItemPtr ItemToFind = Selection.SelectedItems[0].Pin();
+			const FOutlinerEntryItem* EntryItem = ItemToFind ? ItemToFind->CastTo<FOutlinerEntryItem>() : nullptr;
+			if (EntryItem != nullptr && EntryItem->GetEntryName() != NAME_None)
+            {
+			    if (const TSharedPtr<SDockTab> FindTab = WorkspaceEditor->GetTabManager()->TryInvokeTab(FTabId(FindTabName)))
+	            {
+		            const TSharedRef<SFindInAnimNextRigVMAsset> FindWidget = StaticCastSharedRef<SFindInAnimNextRigVMAsset>(FindTab->GetContent());
+		            FindWidget->SearchForString(EntryItem->GetEntryName().ToString());
+	            }
+            }
+		}
+	}
 }
 
 }
