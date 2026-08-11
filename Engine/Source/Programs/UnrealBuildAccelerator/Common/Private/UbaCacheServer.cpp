@@ -1076,7 +1076,7 @@ namespace uba
 				idleLastUseTimeLimit = GetSecondsAsFileTime(secondsSinceCreation - m_expirationTimeSeconds);
 		}
 		if (!wasForced && !forceAllSteps && !foundDeletedCasKey && bucket.offsetsScrubbed
-			&& !addsSinceMaintenance && !overwrittenSinceMaintenance && !bucket.hasDeletedEntries
+			&& !addsSinceMaintenance && !overwrittenSinceMaintenance && !bucket.hasDeletedEntries && (!allowSave || !bucket.needsSave)
 			&& (!idleLastUseTimeLimit || (bucket.oldestUsedTime && bucket.oldestUsedTime >= idleLastUseTimeLimit))
 			&& (!m_bucketCasTableMaxSize || bucket.m_casKeyTable.GetSize() < m_bucketCasTableMaxSize))
 			return true;
@@ -1158,18 +1158,23 @@ namespace uba
 			// - lastCompactedCasKeyTableSize, not raw size: raw counts dead offsets that compaction alone removes,
 			//   and sacrificing entries for those turned a hot bucket into a 3d->4s expiration death ratchet
 			// - exclusive: without compaction following in the same run the table cannot shrink, so tightening
-			//   would delete entries and buy nothing
+			//   would delete entries and buy nothing. The squeezed value is still published every run so the
+			//   web page shows pressure building instead of a cliff at the next full maintenance
 			u64 bucketExpirationTimeSeconds = m_expirationTimeSeconds;
 			u64 lastUseTimeLimit = 0; // Relative to creation of cache database
-			if (exclusive && m_bucketCasTableMaxSize && bucket.oldestUsedTime && bucket.lastCompactedCasKeyTableSize >= m_bucketCasTableMaxSize)
+			u64 squeezedExpirationSeconds = bucketExpirationTimeSeconds;
+			if (m_bucketCasTableMaxSize && bucket.oldestUsedTime && bucket.lastCompactedCasKeyTableSize >= m_bucketCasTableMaxSize)
 			{
 				u64 longestUnusedSeconds = GetFileTimeAsSeconds(now - m_creationTime - bucket.oldestUsedTime);
-				bucketExpirationTimeSeconds = Min(longestUnusedSeconds, bucketExpirationTimeSeconds);
-				if (bucketExpirationTimeSeconds > 60*60)
-					bucketExpirationTimeSeconds -= 60*60;
-				m_logger.Detail(TC("    Set temporary expiration time for bucket %u to %s to reduce cas table size"), bucket.index, TimeToText(MsToTime(bucketExpirationTimeSeconds*1000), true).str);
+				squeezedExpirationSeconds = Min(longestUnusedSeconds, squeezedExpirationSeconds);
+				squeezedExpirationSeconds -= squeezedExpirationSeconds/10; // proportional step; a flat -1h was negligible against 60h of retention but a third of a 3h working set
+				if (exclusive)
+				{
+					bucketExpirationTimeSeconds = squeezedExpirationSeconds;
+					m_logger.Detail(TC("    Set temporary expiration time for bucket %u to %s to reduce cas table size"), bucket.index, TimeToText(MsToTime(bucketExpirationTimeSeconds*1000), true).str);
+				}
 			}
-			bucket.lastExpirationSeconds = bucketExpirationTimeSeconds; // shown on web page to spot buckets forced below configured expiration
+			bucket.lastExpirationSeconds = squeezedExpirationSeconds; // shown on web page to spot buckets forced (or about to be forced) below configured expiration
 			if (bucketExpirationTimeSeconds)
 			{
 				u64 secondsSinceCreation = GetFileTimeAsSeconds(now - m_creationTime);
@@ -1391,7 +1396,12 @@ namespace uba
 				}
 			}
 			if (!exclusive)
+			{
+				bool wantsExclusive = bucket.needsSave || (m_bucketCasTableMaxSize && bucket.m_casKeyTable.GetSize() >= m_bucketCasTableMaxSize);
+				if (wantsExclusive && !bucket.fullMaintenanceWantedSince)
+					bucket.fullMaintenanceWantedSince = GetSystemTimeAsFileTime() - m_creationTime;
 				break;
+			}
 
 			#if UBA_DEBUG
 			{
@@ -1587,6 +1597,11 @@ namespace uba
 		m_totalEntryCount -= Min(m_totalEntryCount.load(), deleteEntryCount.load());
 
 		bucket.lastMaintenanceTime = GetSystemTimeAsFileTime() - m_creationTime;
+		if (exclusive)
+		{
+			bucket.lastFullMaintenanceTime = bucket.lastMaintenanceTime.load();
+			bucket.fullMaintenanceWantedSince = 0;
+		}
 
 		u64 duration = GetTime() - startTime;
 		m_longestMaintenance = Max(m_longestMaintenance.load(), duration);
@@ -3536,6 +3551,8 @@ namespace uba
 			u64 keySize = 0;
 			u64 lastUsedAgoMs = 0;
 			u64 lastMaintenanceAgoMs = 0;
+			u64 lastFullMaintenanceAgoMs = 0;
+			u64 fullWantedForMs = 0;
 			u64 lastExpirationSeconds = 0;
 			u64 storedCasBytes = 0;
 			u64 largestEntryCasBytes = 0;
@@ -3564,6 +3581,8 @@ namespace uba
 			snap.used = bucket.activeUseCount;
 			snap.lastClientId = bucket.lastClientId;
 			snap.lastMaintenanceAgoMs = agoMs(bucket.lastMaintenanceTime);
+			snap.lastFullMaintenanceAgoMs = agoMs(bucket.lastFullMaintenanceTime);
+			snap.fullWantedForMs = agoMs(bucket.fullMaintenanceWantedSince);
 			snap.lastExpirationSeconds = bucket.lastExpirationSeconds;
 			snap.storedCasBytes = bucket.storedCasBytes;
 			snap.largestEntryCasBytes = bucket.largestEntryCasBytes;
@@ -3602,7 +3621,7 @@ namespace uba
 			AppendJson(out, "%s{\"id\":\"%llu\",\"index\":%u,\"version\":%u,\"keys\":%llu,\"entries\":%llu,\"entrySize\":%llu", isFirst ? "" : ",", (unsigned long long)snap.id, snap.index, snap.version, (unsigned long long)snap.keys, (unsigned long long)snap.entries, (unsigned long long)snap.entrySize);
 			AppendJson(out, ",\"pathCount\":%llu,\"pathSize\":%llu,\"keyCount\":%llu,\"keySize\":%llu,\"lastUsedMs\":%llu,\"used\":%u",
 				(unsigned long long)snap.pathCount, (unsigned long long)snap.pathSize, (unsigned long long)snap.keyCount, (unsigned long long)snap.keySize, (unsigned long long)snap.lastUsedAgoMs, snap.used);
-			AppendJson(out, ",\"lastMaintenanceMs\":%llu,\"expirationS\":%llu,\"lastClient\":%u,\"storedBytes\":%llu,\"largestEntryBytes\":%llu,\"inMaintenance\":%s}", (unsigned long long)snap.lastMaintenanceAgoMs, (unsigned long long)snap.lastExpirationSeconds, snap.lastClientId, (unsigned long long)snap.storedCasBytes, (unsigned long long)snap.largestEntryCasBytes, snap.inMaintenance ? "true" : "false");
+			AppendJson(out, ",\"lastMaintenanceMs\":%llu,\"lastFullMaintenanceMs\":%llu,\"fullWantedForMs\":%llu,\"expirationS\":%llu,\"lastClient\":%u,\"storedBytes\":%llu,\"largestEntryBytes\":%llu,\"inMaintenance\":%s}", (unsigned long long)snap.lastMaintenanceAgoMs, (unsigned long long)snap.lastFullMaintenanceAgoMs, (unsigned long long)snap.fullWantedForMs, (unsigned long long)snap.lastExpirationSeconds, snap.lastClientId, (unsigned long long)snap.storedCasBytes, (unsigned long long)snap.largestEntryCasBytes, snap.inMaintenance ? "true" : "false");
 			isFirst = false;
 		}
 		AppendJson(out, "]}");
