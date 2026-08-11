@@ -219,6 +219,11 @@ namespace UE::SceneGraphEditorUtil
 		UTypedElementSelectionSet* SelectionSetToRemoveFrom = nullptr;
 
 		bool bWarnAboutReferences = GetDefault<ULevelEditorMiscSettings>()->bCheckReferencesOnDelete;
+
+		// When true, remove any entities from the input list whose ancestors are already in the input
+		// list, to avoid attempted double deletion. Keep false if the input list is already normalized
+		// prior to the call.
+		bool bNormalizeSelection = false;
 	};
 
 	/**
@@ -245,6 +250,10 @@ namespace UE::SceneGraphEditorUtil
 	void DeselectIncludingChildren(
 		UTypedElementSelectionSet& SelectionSet,
 		TArrayView<const TNotNull<const verse::entity*>> EntitiesIn,
+		const FTypedElementSelectionOptions& SelectionOptions);
+	void DeselectIncludingChildren(
+		UTypedElementSelectionSet& SelectionSet,
+		TArrayView<const TNotNull<verse::entity*>> EntitiesIn,
 		const FTypedElementSelectionOptions& SelectionOptions);
 
 	/**

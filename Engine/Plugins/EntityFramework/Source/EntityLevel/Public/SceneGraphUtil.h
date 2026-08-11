@@ -310,6 +310,12 @@ namespace UE::SceneGraphUtil
 		TArray<TNotNull<const verse::entity*>>* OutHasOwnerInSet,
 		TArray<TNotNull<const verse::entity*>>* OutNoOwnerInSet,
 		bool bIncludeSelfAsOwner);
+	ENTITYLEVEL_API void SplitByHasOwnerInList(
+		TArrayView<const TNotNull<verse::entity*>> InputToSplit,
+		TArrayView<const TNotNull<verse::entity*>> ListToCheck,
+		TArray<TNotNull<verse::entity*>>* OutHasOwnerInSet,
+		TArray<TNotNull<verse::entity*>>* OutNoOwnerInSet,
+		bool bIncludeSelfAsOwner);
 
 	/** Returns true if the given entity is the root entity in a prefab. */
 	ENTITYLEVEL_API bool IsPrefabRoot(TNotNull<const verse::entity*> Entity);
