@@ -90,7 +90,7 @@ class HordePreflightSourceFileWorkingSet : ISourceFileWorkingSet
 		}
 		catch (Exception ex)
 		{
-			Log.Logger.LogWarning(ex, "Unable to determine preflight working set for changelist {Change}: {Message}", changeNumber, ex.Message);
+			Log.Logger.LogInformation(ex, "Unable to determine preflight working set for changelist {Change}: {Message}", changeNumber, ex.Message);
 			return [];
 		}
 	}
