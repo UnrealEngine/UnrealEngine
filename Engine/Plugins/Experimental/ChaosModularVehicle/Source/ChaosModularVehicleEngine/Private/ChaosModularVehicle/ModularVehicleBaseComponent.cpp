@@ -36,6 +36,22 @@ DEFINE_LOG_CATEGORY(LogModularBase);
 bool bModularVehicle_SuspensionConstraint_Enabled = true;
 FAutoConsoleVariableRef CVarModularVehicleSuspensionConstraintEnabled(TEXT("p.ModularVehicle.SuspensionConstraint.Enabled"), bModularVehicle_SuspensionConstraint_Enabled, TEXT("Enable/Disable suspension constraint falling back to simple forces when constraint disabled (requires restart)."));
 
+namespace ModularVehicleBase
+{
+	/** How long RebindPhysicsRoot keeps retrying from the tick while the sim module tree is still empty.
+	  * Sized well above the worst observed gap between the sim being built and its modules becoming
+	  * visible to the game thread, so a tree that never populates gives up rather than retrying for
+	  * the lifetime of the vehicle.
+	  *
+	  * Bounds one physics-state generation, not the vehicle's lifetime: OnCreatePhysicsState restarts the
+	  * window for a rebind that is still outstanding, because that rebind then has a particle it has not
+	  * attempted yet. A vehicle recreating its physics state faster than this whose every attempt also
+	  * fails will therefore keep retrying, deliberately - giving up there would strand the modules on the
+	  * newest destroyed particle, which is the failure the retry exists to prevent.
+	  */
+	constexpr float PhysicsRootRebindTimeoutSeconds = 2.0f;
+}
+
 UModularVehicleBaseComponent::UModularVehicleBaseComponent(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
@@ -221,6 +237,28 @@ void UModularVehicleBaseComponent::OnCreatePhysicsState()
 
 	NextConstructionIndex = 0;
 
+	/** bUsingNetworkPhysicsPrediction is latched in the constructor, so anything that configures the solver
+	  * later - a GameFeatureAction, for instance - can leave it false even though prediction is enabled by
+	  * the time the vehicle runs. A side that latched false falls back to the replicated-state input path and
+	  * cannot predict, so record what each side actually ended up with.
+	  */
+	UE_LOGF(LogModularBase, Log, "OnCreatePhysicsState: NetMode=%d  NetworkPhysicsPrediction=%d  HasNetworkPhysicsComponent=%d  PhysicsReplicationMode=%d  LocallyControlled=%d",
+		static_cast<int32>(GetNetMode()),
+		bUsingNetworkPhysicsPrediction,
+		NetworkPhysicsComponent != nullptr,
+		GetOwner() ? static_cast<int32>(GetOwner()->GetPhysicsReplicationMode()) : -1,
+		IsLocallyControlled());
+
+	/** A rebind outstanding when the physics state was destroyed is for the particle this call just replaced,
+	  * so restart its retry window rather than letting the teardown drop it. Without this a vehicle whose
+	  * recreate lands mid-retry never rebinds, and so never gets its network physics object repointed either.
+	  */
+	if (bPhysicsRootRebindPending)
+	{
+		PhysicsRootRebindElapsedSeconds = 0.0f;
+		UE_LOGF(LogModularBase, Log, "OnCreatePhysicsState: re-arming the outstanding sim module rebind against the new physics state.");
+	}
+
 	ActorsToIgnore.Add(GetOwner()); // vehicle ignore self in scene query
 
 	// Notify external systems (e.g. Verse entity component) so they can re-push
@@ -231,6 +269,12 @@ void UModularVehicleBaseComponent::OnCreatePhysicsState()
 void UModularVehicleBaseComponent::OnDestroyPhysicsState()
 {
 	Super::OnDestroyPhysicsState();
+
+	/** bPhysicsRootRebindPending is deliberately left set. A physics state recreation is exactly when a
+	  * rebind is still wanted, and clearing it here strands the sim modules on the destroyed particle for
+	  * any vehicle whose recreate lands while its rebind is still retrying. OnCreatePhysicsState restarts
+	  * the retry window; the timeout in TickComponent bounds the case where no new state arrives.
+	  */
 
 	if (ClusterUnionComponent)
 	{
@@ -296,6 +340,104 @@ void UModularVehicleBaseComponent::CacheRootPhysicsObject(IPhysicsProxyBase* Pro
 			UE_LOGF(LogModularBase, Error, "Unsupported Particle type");
 		}
 		break;
+	}
+}
+
+void UModularVehicleBaseComponent::RebindPhysicsRoot()
+{
+	Chaos::EnsureIsInGameThreadContext();
+
+	/** The three conditions below are all "not ready yet" rather than "cannot be done": the sim, its proxy
+	  * and the module tree each become available at a different point, and a rebind is normally requested
+	  * from a physics state recreation that has not finished resolving. So arm the retry rather than giving
+	  * up -- giving up here would strand the modules on the destroyed particle for the lifetime of the
+	  * vehicle, which is the failure this function exists to prevent.
+	  *
+	  * PhysicsRootRebindElapsedSeconds is deliberately NOT reset here: the tick accumulates it and is what
+	  * bounds the retry, so resetting once per attempt would retry forever. OnCreatePhysicsState does reset
+	  * it, which is once per physics-state recreation rather than once per attempt - a new particle to
+	  * attempt, not another attempt at the same one. Reported at Verbose because the tick retries once per
+	  * frame; the timeout in TickComponent is what reports a genuine failure.
+	  */
+	if (!VehicleSimulationPT)
+	{
+		bPhysicsRootRebindPending = true;
+		UE_LOGF(LogModularBase, Verbose, "RebindPhysicsRoot: no vehicle simulation yet, will retry on tick.");
+		return;
+	}
+
+	IPhysicsProxyBase* Proxy = GetPhysicsProxy();
+	if (Proxy == nullptr)
+	{
+		bPhysicsRootRebindPending = true;
+		UE_LOGF(LogModularBase, Verbose, "RebindPhysicsRoot: no physics proxy available yet, will retry on tick.");
+		return;
+	}
+
+	CacheRootPhysicsObject(Proxy);
+	if (RootPhysicsObject == nullptr)
+	{
+		bPhysicsRootRebindPending = true;
+		UE_LOGF(LogModularBase, Verbose, "RebindPhysicsRoot: proxy has no physics object yet, will retry on tick.");
+		return;
+	}
+
+	/** The network physics component tracks the replicated particle separately and is not refreshed by
+	  * CacheRootPhysicsObject. Left stale, resimulation cannot match the replicated state and the actor
+	  * silently degrades to predictive interpolation. Take the handle from the root primitive component
+	  * rather than from the proxy, because that is the same key FPhysScene_Chaos::GetStateFromReplicationCache
+	  * uses - the two have to agree for AActor::GatherCurrentMovement to find a cached state.
+	  */
+	if (NetworkPhysicsComponent)
+	{
+		if (AActor* Owner = GetOwner())
+		{
+			if (UPrimitiveComponent* RootPrimComp = Cast<UPrimitiveComponent>(Owner->GetRootComponent()))
+			{
+				const Chaos::FConstPhysicsObjectHandle NetworkPhysicsObject = RootPrimComp->GetPhysicsObjectByName(NAME_None);
+				NetworkPhysicsComponent->SetPhysicsObject(NetworkPhysicsObject);
+
+				UE_LOGF(LogModularBase, Log, "RebindPhysicsRoot: network physics component repointed at physics object %p (root %ls).",
+					NetworkPhysicsObject, *RootPrimComp->GetName());
+			}
+		}
+	}
+
+	/** Termination releases whatever a module built against the previous particle and construction rebuilds
+	  * it against the current one; the iteration mirrors the teardown in RemoveComponentFromSimulationImpl.
+	  * Deliberately avoids DestroyVehicleSim, which would discard the network physics data history along
+	  * with the modules.
+	  */
+	int32 RebuiltModuleCount = 0;
+	TUniquePtr<Chaos::FSimModuleTree>& SimModuleTree = VehicleSimulationPT->AccessSimComponentTree();
+	if (SimModuleTree.IsValid())
+	{
+		for (int32 Index = 0; Index < SimModuleTree->GetNumNodes(); ++Index)
+		{
+			if (Chaos::ISimulationModuleBase* SimModule = SimModuleTree->GetNode(Index).SimModule)
+			{
+				SimModule->OnTermination_External();
+				SimModule->OnConstruction_External(RootPhysicsObject);
+				++RebuiltModuleCount;
+			}
+		}
+	}
+
+	UpdatePhysicalProperties();
+
+	/** Modules reach the tree through AppendTreeUpdates and are not visible here until those updates are
+	  * actioned, so a rebind requested soon after the sim was built can find the tree empty. Leaving it at
+	  * that would strand every module on the destroyed particle, so retry from the tick until they appear.
+	  */
+	bPhysicsRootRebindPending = (RebuiltModuleCount == 0);
+	if (bPhysicsRootRebindPending)
+	{
+		UE_LOGF(LogModularBase, Log, "RebindPhysicsRoot: sim module tree not populated yet, will retry on tick.");
+	}
+	else
+	{
+		PhysicsRootRebindElapsedSeconds = 0.0f;
+		UE_LOGF(LogModularBase, Log, "RebindPhysicsRoot: rebound %d sim modules to physics object %p.", RebuiltModuleCount, RootPhysicsObject);
 	}
 }
 
@@ -889,6 +1031,21 @@ void UModularVehicleBaseComponent::TickComponent(float DeltaTime, ELevelTick Tic
 		AddOverlappingComponentsToCluster();
 	}
 
+	if (bPhysicsRootRebindPending)
+	{
+		PhysicsRootRebindElapsedSeconds += DeltaTime;
+		if (PhysicsRootRebindElapsedSeconds >= ModularVehicleBase::PhysicsRootRebindTimeoutSeconds)
+		{
+			bPhysicsRootRebindPending = false;
+			PhysicsRootRebindElapsedSeconds = 0.0f;
+			UE_LOGF(LogModularBase, Warning, "RebindPhysicsRoot: could not rebind within %.1fs (no sim, no proxy, no physics object, or an unpopulated module tree), giving up. Sim modules may still reference a destroyed particle.",
+				ModularVehicleBase::PhysicsRootRebindTimeoutSeconds);
+		}
+		else
+		{
+			RebindPhysicsRoot();
+		}
+	}
 }
 
 void UModularVehicleBaseComponent::CreateOrUpdateComponentAddOrder(USceneComponent* InComponent, int32 InNextConstructionIndex)

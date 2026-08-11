@@ -347,6 +347,36 @@ public:
 	 *  to OnPhysicsStateCreatedNativeEvent after physics recreation. */
 	void SetPhysicsProxy(IPhysicsProxyBase* PhysicsProxy) { ExternalProxyOverride = PhysicsProxy; }
 
+	/** The physics object the sim modules were constructed against.
+	  * Cached while the sim tree is built and re-resolved only by RebindPhysicsRoot(), so it diverges from
+	  * the owner's live physics object from the moment the body's physics state is recreated until a rebind
+	  * completes.
+	  * Exposed so owners can detect that divergence.
+	  */
+	Chaos::FPhysicsObjectHandle GetRootPhysicsObject() const
+	{
+		return RootPhysicsObject;
+	}
+
+	/** Rebinds this component's physics state to the owner's current physics object.
+	  * Call after anything that recreates the body's physics state; the modules are otherwise left
+	  * referencing a particle that no longer exists, because RootPhysicsObject and each module's
+	  * post-construction setup - suspension constraint creation among it - are established once only.
+	  * Preserves the network physics data history, unlike tearing the sim down and rebuilding it.
+	  *
+	  * Three things are rebound, all of them observable to the caller:
+	  * - RootPhysicsObject is re-resolved, then every module in the sim tree is terminated and
+	  *   reconstructed against it.
+	  * - NetworkPhysicsComponent is repointed at the root primitive's physics object. Left stale,
+	  *   resimulation cannot match the replicated state and the actor degrades to interpolation.
+	  * - LinearDamping / AngularDamping are re-applied to the newly resolved particle, mirroring the
+	  *   pairing of UpdatePhysicalProperties with the initial cache at sim construction.
+	  *
+	  * Safe to call before the sim, its physics proxy or the sim module tree are ready: the rebind is
+	  * retried from TickComponent until it succeeds or the retry window elapses.
+	  */
+	UE_API void RebindPhysicsRoot();
+
 protected:
 
 	UE_API void CreateVehicleSim();
@@ -461,6 +491,17 @@ private:
 	UPrimitiveComponent* MyComponent = nullptr;
 
 	bool bUsingNetworkPhysicsPrediction = false;
+
+	/** Set whenever RebindPhysicsRoot could not complete - no vehicle simulation, no physics proxy, no
+	  * physics object on the proxy, or an unpopulated sim module tree - so the tick can retry it. Also left
+	  * set deliberately across OnDestroyPhysicsState, because a physics state recreation is exactly when an
+	  * outstanding rebind is still wanted. Cleared on a successful rebind or when the retry window elapses.
+	  */
+	bool bPhysicsRootRebindPending = false;
+
+	/** How long the pending rebind above has been retrying, against PhysicsRootRebindTimeoutSeconds. */
+	float PhysicsRootRebindElapsedSeconds = 0.0f;
+
 	float PrevSteeringInput = 0.0f;
 
 	int32 LastComponentAddIndex = INDEX_NONE;
