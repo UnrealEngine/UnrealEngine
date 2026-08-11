@@ -1917,7 +1917,7 @@ void FOverriddenPropertySet::NotifyPropertyChange(FOverriddenPropertyNode* Paren
 				SubPropertyNode->SetOperation(EOverriddenPropertyOperation::Replace);
 			}
 		}
-		else if (OptionalProperty->IsSet(Data))
+		else if (OptionalProperty->IsSet(SubValuePtr))
 		{
 			NotifyPropertyChange(SubPropertyNode, Notification, NextPropertyIterator, ChangeType, OptionalProperty->GetValuePointerForRead(SubValuePtr), bNeedsCleanup);
 		}
