@@ -77,7 +77,7 @@ public:
 		{
 			FCoreDelegates::GetOnPostEngineInit().AddLambda([]()
 			{
-				if (!FModuleManager::Get().LoadModule(TEXT("PlatformWriteDebug")))
+				if (!FModuleManager::Get().LoadModule("PlatformWriteDebug"))
 				{
 					UE_LOGF(LogPlatformWriteMonitor, Warning, "Failed to load PlatformWriteDebug: debug console commands and on-screen stats will be unavailable.");
 				}
@@ -136,7 +136,11 @@ public:
 				OutInfo.Subscribers.Add(Pair.Value->DebugInfo);
 			}
 		}
-		
+		{
+			FRWScopeLock Lock(CachedInfoLock, SLT_ReadOnly);
+			OutInfo.TotalPerMinuteHistory = TotalPerMinuteHistory;
+		}
+
 		OutInfo.ByteQuotaCautionSeconds  = ByteQuotaCautionSeconds;
 		OutInfo.ByteQuotaExceededSeconds = ByteQuotaExceededSeconds;
 		OutInfo.OpsQuotaCautionSeconds   = OpsQuotaCautionSeconds;
@@ -150,8 +154,11 @@ private:
 		if (IPlatformWriteMonitorProvider* Provider = GetProvider())
 		{
 			const FPlatformWriteInfo Info = Provider->GetLatestWriteInfo();
+
+			FPlatformWriteInfo PrevInfo;
 			{
 				FRWScopeLock Lock(CachedInfoLock, SLT_Write);
+				PrevInfo = CachedInfo;
 				CachedInfo = Info;
 			}
 
@@ -183,6 +190,16 @@ private:
 			}
 
 #if !UE_BUILD_SHIPPING
+			// update the raw per-minute write counters
+			if (PrevInfo.SnapshotCycles64 != 0 && PrevInfo.SnapshotCycles64 != Info.SnapshotCycles64)
+			{
+				const uint32 RawBytesWritten = (Info.ByteLimit > 0 && Info.BytesRemaining < PrevInfo.BytesRemaining) ? uint32(PrevInfo.BytesRemaining - Info.BytesRemaining) : 0;
+				const uint32 RawOpsWritten   = (Info.OpsLimit  > 0 && Info.OpsRemaining  < PrevInfo.OpsRemaining)  ? (PrevInfo.OpsRemaining - Info.OpsRemaining) : 0;
+
+				FRWScopeLock Lock(CachedInfoLock, SLT_Write);
+				AccumulateMinuteSamples(TotalPerMinuteHistory, RawBytesWritten, RawOpsWritten);
+			}
+
 			// update quota states
 			const float DeltaSeconds = FApp::GetDeltaTime();
 			if (Info.ByteLimit > 0)
@@ -272,7 +289,10 @@ private:
 
 #if !UE_BUILD_SHIPPING
 private:
+	static void AccumulateMinuteSamples(FMinuteHistory& Buckets, uint32 BytesWritten, uint32 OpsWritten);
+
 	TUniquePtr<IPlatformWriteMonitorProvider> MockProvider;
+	FMinuteHistory TotalPerMinuteHistory;
 
 	// total time spent at each quota state, for debug display
 	float ByteQuotaCautionSeconds  = 0.0f;
@@ -576,6 +596,34 @@ IPlatformWriteMonitorModule::FWritePermission FPlatformWriteMonitorModule::TryBe
 }
 
 
+#if !UE_BUILD_SHIPPING
+void FPlatformWriteMonitorModule::AccumulateMinuteSamples(FMinuteHistory& Buckets, uint32 BytesWritten, uint32 OpsWritten)
+{
+	const int64 MinuteIndex = int64((FPlatformTime::Seconds() - GStartTime) / 60.0);
+
+	if (Buckets.Num() == 0 || Buckets.Last().MinuteIndex != MinuteIndex)
+	{
+		const int64 PreviousMinuteIndex = Buckets.Num() > 0 ? Buckets.Last().MinuteIndex : MinuteIndex;
+		const int64 GapMinutes = Buckets.Num() > 0 ? FMath::Max<int64>(0, MinuteIndex - PreviousMinuteIndex - 1) : 0;
+		for (int64 Skipped = 0; Skipped < GapMinutes; ++Skipped)
+		{
+			Buckets.Add(FMinuteSample{ PreviousMinuteIndex + 1 + Skipped, 0, 0 });
+		}
+		Buckets.Add(FMinuteSample{ MinuteIndex, 0, 0 });
+
+		while (Buckets.Num() > DebugHistoryMinutes)
+		{
+			Buckets.RemoveAt(0);
+		}
+	}
+
+	FMinuteSample& Bucket = Buckets.Last();
+	Bucket.BytesWritten += BytesWritten;
+	Bucket.OpsCount     += OpsWritten;
+}
+#endif // !UE_BUILD_SHIPPING
+
+
 uint32 FPlatformWriteMonitorModule::EndWrite(const FSubscriberHandle& Handle, uint32 ActualBytesWritten, uint32 AdditionalBytesWritten)
 {
 	FScopeLock Lock(&SubscribersLock);
@@ -600,6 +648,7 @@ uint32 FPlatformWriteMonitorModule::EndWrite(const FSubscriberHandle& Handle, ui
 
 #if !UE_BUILD_SHIPPING
 	State->DebugInfo.LastWrittenBytes = ActualBytesWritten;
+	AccumulateMinuteSamples(State->DebugInfo.PerMinuteHistory, ActualBytesWritten, RevisedEstimatedOps);
 #endif // !UE_BUILD_SHIPPING
 
 	const FPlatformWriteInfo Info = GetLatestWriteInfo();

@@ -11,6 +11,9 @@ public class PlatformWriteDebug : ModuleRules
 		PrivateDependencyModuleNames.AddRange(new string[]
 		{
 			"Core",
+			"CoreUObject",
+			"Engine",
+			"RenderCore",
 			"PlatformWriteMonitor",
 		});
 	}

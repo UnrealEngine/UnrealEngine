@@ -78,6 +78,17 @@ public:
 
 #if !UE_BUILD_SHIPPING
 
+	static constexpr int32 DebugHistoryMinutes = 10;
+
+	struct FMinuteSample
+	{
+		int64  MinuteIndex  = INDEX_NONE;
+		uint64 BytesWritten = 0;
+		uint32 OpsCount     = 0;
+	};
+
+	using FMinuteHistory = TArray<FMinuteSample, TInlineAllocator<DebugHistoryMinutes>>;
+
 	struct FSubscriberDebugInfo
 	{
 		FString       Name;
@@ -90,6 +101,8 @@ public:
 		float         LastWriteSeconds  = 0.0f;
 		int64         NextAllowedCycles = 0;
 		const TCHAR*  DelayReasonMsg    = nullptr;
+
+		FMinuteHistory PerMinuteHistory;
 	};
 
 
@@ -97,6 +110,9 @@ public:
 	{
 		// per-subscriber debug info.
 		TArray<FSubscriberDebugInfo> Subscribers;
+
+		// platform-wide per-minute history of all bytes & ops
+		FMinuteHistory TotalPerMinuteHistory;
 
 		// Time spent in each quota state
 		float ByteQuotaCautionSeconds  = 0.0f;

@@ -2,6 +2,7 @@
 
 #include "PlatformWriteMonitorModule.h"
 #include "PlatformWriteMonitorProvider.h"
+#include "PlatformWriteMonitorHud.h"
 
 #include "Async/Async.h"
 #include "Containers/Ticker.h"
@@ -26,10 +27,12 @@ public:
 	virtual void StartupModule() override
 	{
 		OnScreenMessagesHandle = FCoreDelegates::OnGetOnScreenMessages.AddRaw(this, &FPlatformWriteDebugModule::OnGetOnScreenMessages);
+		HudPanel = MakeUnique<FPlatformWriteMonitorHud>();
 	}
 
 	virtual void ShutdownModule() override
 	{
+		HudPanel.Reset();
 		FCoreDelegates::OnGetOnScreenMessages.Remove(OnScreenMessagesHandle);
 	}
 
@@ -40,6 +43,7 @@ public:
 private:
 	void OnGetOnScreenMessages(FCoreDelegates::FSeverityMessageMap& OutMessages);
 
+	TUniquePtr<FPlatformWriteMonitorHud> HudPanel;
 	FDelegateHandle OnScreenMessagesHandle;
 	FThreadSafeBool bTestRunning{false};
 	bool            bShowInfoLines{false};
@@ -237,7 +241,7 @@ void FPlatformWriteDebugModule::StartDebugTest(int32 NumWrites, float MiBPerWrit
 			State->WritesRemaining--;
 			Async(EAsyncExecution::ThreadPool, [State]()
 			{
-				UE_LOGF(LogTemp, Log, "DiskWriteTest : writing %lld bytes (%d writes remaining)", State->BytesPerWrite, State->WritesRemaining);
+				UE_LOGF(LogTemp, Log, "DiskWriteTest: writing %lld bytes (%d writes remaining)", State->BytesPerWrite, State->WritesRemaining);
 				State->Handle->Write(State->Buffer.GetData(), State->BytesPerWrite);
 				State->bWriteInProgress = false;
 			});
