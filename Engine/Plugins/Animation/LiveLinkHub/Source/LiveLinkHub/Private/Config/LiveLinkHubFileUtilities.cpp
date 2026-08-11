@@ -3,11 +3,15 @@
 #include "LiveLinkHubFileUtilities.h"
 
 #include "Config/LiveLinkHubTemplateTokens.h"
+#include "AutoReimport/AutoReimportManager.h"
+#include "Editor/UnrealEdEngine.h"
+#include "UnrealEdGlobals.h"
 #include "HAL/FileManager.h"
 #include "JsonObjectConverter.h"
 #include "LiveLinkHub.h"
 #include "LiveLinkHubLog.h"
 #include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
 #include "Session/LiveLinkHubSessionData.h"
 #include "Session/LiveLinkHubSessionManager.h"
 #include "UObject/Package.h"
@@ -22,7 +26,21 @@ void UE::LiveLinkHub::FileUtilities::Private::SaveConfig(const ULiveLinkHubSessi
 		const TSharedRef<TJsonWriter<>> JsonWriter = TJsonWriterFactory<>::Create(&JsonString, 0);
 		FJsonSerializer::Serialize(JsonObject.ToSharedRef(), JsonWriter);
 
-		FFileHelper::SaveStringToFile(JsonString, *InFilePath, FFileHelper::EEncodingOptions::ForceUTF8);
+		const bool bSaved = FFileHelper::SaveStringToFile(JsonString, *InFilePath, FFileHelper::EEncodingOptions::ForceUTF8);
+
+		// Record the config we just wrote with the auto reimport system so our own save isn't reported back to the
+		// user as an external change to a source content file. This must happen after the write, because these calls
+		// hash the file as it currently exists on disk, and it's that cached hash which discards the watcher event
+		// that follows. Both calls are needed since the save is seen as an addition or a modification depending on
+		// whether the file was already known to the cache.
+		if (bSaved && GUnrealEd && GUnrealEd->AutoReimportManager)
+		{
+			FString NormalizedFilePath = FPaths::ConvertRelativePathToFull(InFilePath);
+			FPaths::NormalizeFilename(NormalizedFilePath);
+
+			GUnrealEd->AutoReimportManager->IgnoreNewFile(NormalizedFilePath);
+			GUnrealEd->AutoReimportManager->IgnoreFileModification(NormalizedFilePath);
+		}
 	}
 }
 
