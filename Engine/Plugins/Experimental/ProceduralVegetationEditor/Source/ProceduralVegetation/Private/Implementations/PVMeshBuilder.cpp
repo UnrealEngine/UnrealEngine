@@ -99,7 +99,8 @@ void FPVMeshBuilder::GenerateGeometryCollection(const FManagedArrayCollection& I
 		TriangleCount += Triangles.Num();
 	}
 
-	TManagedArray<int32>& PointIDs = BoneFacade.ModifyVertexPointIds();
+	const PV::FVerticesBranchIdsAttributeView VertexBranchIds = PV::FVerticesBranchIdsAttribute::AddAttribute(OutGeometryCollection);
+	const PV::FVerticesBranchPointIdsAttributeView VertexBranchPointIds = PV::FVerticesBranchPointIdsAttribute::AddAttribute(OutGeometryCollection);
 
 	OutGeometryCollection.AddElements(1, OutGeometryCollection.TransformGroup);
 	OutGeometryCollection.AddElements(1, OutGeometryCollection.GeometryGroup);
@@ -112,6 +113,7 @@ void FPVMeshBuilder::GenerateGeometryCollection(const FManagedArrayCollection& I
 	TManagedArray<FVector2f>& UVs = *OutGeometryCollection.FindUVLayer(0);
 	TManagedArray<FVector2f>& UVs1 = *OutGeometryCollection.FindUVLayer(1);
 	TManagedArray<FVector2f>& UVs2 = *OutGeometryCollection.FindUVLayer(2);
+	TManagedArray<FVector3f>& Tangents = OutGeometryCollection.TangentU;
 	TManagedArray<FIntVector>& Indices = OutGeometryCollection.Indices;
 	TManagedArray<int32>& MaterialIDAttribute = OutGeometryCollection.MaterialID;
 
@@ -194,7 +196,9 @@ void FPVMeshBuilder::GenerateGeometryCollection(const FManagedArrayCollection& I
 			UVs[VertexIndex] = Vertex.UV;
 			UVs1[VertexIndex] = Vertex.UV1;
 			UVs2[VertexIndex] = Vertex.UV2;
-			PointIDs[VertexIndex] = Vertex.PointIndex;
+			Tangents[VertexIndex] = Vertex.Tangent;
+			VertexBranchIds[VertexIndex] = Vertex.BranchIndex;
+			VertexBranchPointIds[VertexIndex] = Vertex.BranchPointIndex;
 			++VertexIndex;
 		}
 
@@ -218,8 +222,7 @@ void FPVMeshBuilder::GenerateGeometryCollection(const FManagedArrayCollection& I
 
 	OutGeometryCollection.Visible.Fill(true);
 	OutGeometryCollection.BoneMap.Fill(0);
-	OutGeometryCollection.TangentU.Fill(FVector3f::ForwardVector);
-	OutGeometryCollection.TangentV.Fill(FVector3f::RightVector);
+	OutGeometryCollection.TangentV.Fill(FVector3f::UpVector);
 	OutGeometryCollection.Color.Fill(FLinearColor::White);
 
 	int32 SectionIndex = 0;
@@ -1198,6 +1201,7 @@ FMeshPointUVData FPVMeshBuilder::ComputePointUVData(const int32 PointIndex, cons
 }
 
 void FPVMeshBuilder::GenerateBranchMeshData(const bool bPrimitiveIsTrunk, const int32 GenerationNumber, const int32 BranchIndex, const TArray<int32>& PrimitivePoints,
+                                            const TArray<int32>& BranchLocalPointIndices,
                                             const FDisplacementData& DisplacementData, const FPVMeshBuilderParams& MeshBuilderParams,
                                             const TArray<int32>& TargetMeshDivisions, const FManagedArrayCollection& Collection, const FManagedArrayCollection& InPlantProfileCollection,
                                             FLocalDynamicMeshData& OutLocalMeshData)
@@ -1366,7 +1370,15 @@ void FPVMeshBuilder::GenerateBranchMeshData(const bool bPrimitiveIsTrunk, const 
 		if (PointScale == 0.0f)
 		[[unlikely]]
 		{
-			CurrentIndices.Add(OutLocalMeshData.Vertices.Emplace(PointPosition, TangentVector, FVector2f(UVOGenerationOffset, TextureCoordV), UV1, UV2, PointIndex));
+			CurrentIndices.Add(OutLocalMeshData.Vertices.Emplace(
+				PointPosition,
+				TangentVector,
+				FVector2f(UVOGenerationOffset, TextureCoordV),
+				UV1,
+				UV2,
+				UpVector,
+				BranchIndex,
+				BranchLocalPointIndices[BranchPointIndex]));
 		}
 		else
 		[[likely]]
@@ -1416,8 +1428,18 @@ void FPVMeshBuilder::GenerateBranchMeshData(const bool bPrimitiveIsTrunk, const 
 				}
 
 				const FVector3f Normal = FVector3f((RadialPoint - PointPosition).GetUnsafeNormal());
+				const FVector3f VertexTangent = FVector3f::CrossProduct(Normal, TangentVector).GetUnsafeNormal();
 
-				CurrentIndices.Add(OutLocalMeshData.Vertices.Emplace(RadialPoint, Normal, FVector2f(UV_U, TextureCoordV), UV1, UV2, PointIndex));
+				CurrentIndices.Add(OutLocalMeshData.Vertices.Emplace(
+					RadialPoint,
+					Normal,
+					FVector2f(UV_U, TextureCoordV),
+					UV1,
+					UV2,
+					VertexTangent,
+					BranchIndex,
+					BranchLocalPointIndices[BranchPointIndex]
+				));
 			}
 		}
 
@@ -1428,7 +1450,16 @@ void FPVMeshBuilder::GenerateBranchMeshData(const bool bPrimitiveIsTrunk, const 
 		UV1.X = 0;
 		
 		const FLocalDynamicMeshData::FVertex FirstVertex = OutLocalMeshData.Vertices[CurrentIndices[0]];
-		CurrentIndices.Add(OutLocalMeshData.Vertices.Emplace(FirstVertex.Position, FirstVertex.Normal,UV0, UV1, UV2 , PointIndex));
+		CurrentIndices.Add(OutLocalMeshData.Vertices.Emplace(
+			FirstVertex.Position,
+			FirstVertex.Normal,
+			UV0,
+			UV1,
+			UV2,
+			FirstVertex.Tangent,
+			BranchIndex,
+			BranchLocalPointIndices[BranchPointIndex]
+		));
 
 		PreviousPosition = PointPosition;
 		
@@ -1442,6 +1473,7 @@ void FPVMeshBuilder::GenerateBranchMeshData(const bool bPrimitiveIsTrunk, const 
 	const int32 NumOfLastRingVertices = PreviousIndices.Num();
 	if (NumOfLastRingVertices >= 3 && MeshBuilderParams.MeshDetails.AddEndCaps)
 	{
+		const int32 LastBranchPointIndex = BranchLocalPointIndices.Last();
 		const int32 LastPointIndex = PrimitivePoints.Last();
 		float CurrentLengthFromRoot = PointFacade.GetLengthFromRoot(LastPointIndex);
 		float CurrentScale = PointScaleAttribute[LastPointIndex];
@@ -1509,7 +1541,9 @@ void FPVMeshBuilder::GenerateBranchMeshData(const bool bPrimitiveIsTrunk, const 
 						FVector2f(UV_U, FinalTextureV),
 						UV1,
 						UV2,
-						static_cast<float>(LastPointIndex)
+						PreviousUpVector,
+						BranchIndex,
+						LastBranchPointIndex
 					));
 				}
 			}
@@ -1529,11 +1563,12 @@ void FPVMeshBuilder::GenerateBranchMeshData(const bool bPrimitiveIsTrunk, const 
 					
 					float Displacement_UV_U = (static_cast<float>(Division) / CapDivisions);
 					UV1.X = 1 - Displacement_UV_U;
-					
+
 					const FVector3f Direction = FQuat4f(TangentVector, RotationDelta * Division).RotateVector(PreviousUpVector).GetSafeNormal();
 					
 					FVector3f RadialPoint = CurrentPosition + (Direction * CurrentScale);
 					const FVector3f Normal = FVector3f((RadialPoint - CurrentPosition).GetUnsafeNormal());
+					const FVector3f VertexTangent = FVector3f::CrossProduct(Normal, TangentVector).GetUnsafeNormal();
 
 					CurrentIndices.Add(OutLocalMeshData.Vertices.Emplace(
 						RadialPoint, 
@@ -1541,7 +1576,9 @@ void FPVMeshBuilder::GenerateBranchMeshData(const bool bPrimitiveIsTrunk, const 
 						FVector2f(UV_U, FinalTextureV), 
 						UV1,
 						UV2,
-						static_cast<float>(LastPointIndex)
+						VertexTangent,
+						BranchIndex,
+						LastBranchPointIndex
 					));
 				}
 				
@@ -1559,7 +1596,9 @@ void FPVMeshBuilder::GenerateBranchMeshData(const bool bPrimitiveIsTrunk, const 
 					FVector2f(UV_U, FinalTextureV),
 					UV1,
 					UV2,
-					static_cast<float>(LastPointIndex)
+					FirstVertex.Tangent,
+					BranchIndex,
+					LastBranchPointIndex
 				));
 			}
 			
@@ -1755,19 +1794,30 @@ void FPVMeshBuilder::GetLocalDynamicMeshData(FManagedArrayCollection& Collection
 		BranchFacade.GetElementCount(),
 		[&](const int32 PrimitiveIndex)
 			{
-				const TArray<int32>& PrimitivePoints = BranchFacade.GetPoints(PrimitiveIndex).FilterByPredicate(
-					[&PointsToRemove](const int32 PointIndex)
-						{
-							return !PointsToRemove.Contains(PointIndex);
-						});
+				// Track where each surviving point sat in the branch's original list, so that meshing can emit an
+				// index that still resolves against the collection once the removed points are gone.
+				const TArray<int32>& BranchPoints = BranchFacade.GetPoints(PrimitiveIndex);
+				TArray<int32> PrimitivePoints;
+				TArray<int32> BranchLocalPointIndices;
+				PrimitivePoints.Reserve(BranchPoints.Num());
+				BranchLocalPointIndices.Reserve(BranchPoints.Num());
+				for (int32 BranchPointIndex = 0; BranchPointIndex < BranchPoints.Num(); ++BranchPointIndex)
+				{
+					const int32 PointIndex = BranchPoints[BranchPointIndex];
+					if (!PointsToRemove.Contains(PointIndex))
+					{
+						PrimitivePoints.Add(PointIndex);
+						BranchLocalPointIndices.Add(BranchPointIndex);
+					}
+				}
 
 				const bool PrimitiveIsTrunk = PlantFacade.IsTrunkIndex(PrimitiveIndex);
 				const int32 GenerationNumber = PV::Facades::FTreeFacade::GetBranchGenerationNumber(Collection, PrimitiveIndex);
 
 				MeshesData[PrimitiveIndex].MaterialID = BranchFacade.GetBranchUVMaterial(PrimitiveIndex);
 
-				GenerateBranchMeshData(PrimitiveIsTrunk, GenerationNumber, PrimitiveIndex, PrimitivePoints, DisplacementData, MeshBuilderParams, TargetMeshDivisions,
-					Collection, InPlantProfileCollection, MeshesData[PrimitiveIndex]);
+				GenerateBranchMeshData(PrimitiveIsTrunk, GenerationNumber, PrimitiveIndex, PrimitivePoints, BranchLocalPointIndices, DisplacementData,
+					MeshBuilderParams, TargetMeshDivisions, Collection, InPlantProfileCollection, MeshesData[PrimitiveIndex]);
 			});
 }
 

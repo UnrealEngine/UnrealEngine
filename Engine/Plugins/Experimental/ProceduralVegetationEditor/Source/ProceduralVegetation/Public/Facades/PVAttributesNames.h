@@ -179,7 +179,8 @@ namespace PV::AttributeNames
 	inline constexpr TCHAR BoneAbsolutePositionStr[] = TEXT("BoneAbsolutePosition");
 	inline constexpr TCHAR BoneBranchIndexStr[] = TEXT("BoneBranchIndex");
 	inline constexpr TCHAR NjordPixelIdStr[] = TEXT("NjordPixelId");
-	inline constexpr TCHAR VertexPointIdsStr[] = TEXT("VertexPointIds");
+	inline constexpr TCHAR VertexBranchIdsStr[] = TEXT("VertexBranchIds");
+	inline constexpr TCHAR VertexBranchPointIdsStr[] = TEXT("VertexBranchPointIds");
 	inline constexpr TCHAR BoneIdStr[] = TEXT("BoneId");
 
 	inline static const FName BoneName = FName(BoneNameStr);
@@ -189,7 +190,8 @@ namespace PV::AttributeNames
 	inline static const FName BoneAbsolutePosition = FName(BoneAbsolutePositionStr);
 	inline static const FName BoneBranchIndex = FName(BoneBranchIndexStr);
 	inline static const FName NjordPixelId = FName(NjordPixelIdStr);
-	inline static const FName VertexPointIds = FName(VertexPointIdsStr);
+	inline static const FName VertexBranchIds = FName(VertexBranchIdsStr);
+	inline static const FName VertexBranchPointIds = FName(VertexBranchPointIdsStr);
 	inline static const FName BoneId = FName(BoneIdStr);
 
 	// Leaf Meta Attributes

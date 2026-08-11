@@ -26,8 +26,7 @@ namespace PV::Facades
 		BonePose(InCollection, AttributeNames::BonePose, GroupNames::BonesGroup),
 		BonePointIndex(InCollection, AttributeNames::BonePointIndex, GroupNames::BonesGroup),
 		BoneAbsolutePosition(InCollection, AttributeNames::BoneAbsolutePosition, GroupNames::BonesGroup),
-		BoneBranchIndex(InCollection, AttributeNames::BoneBranchIndex, GroupNames::BonesGroup),
-		VertexPointIds(InCollection, AttributeNames::VertexPointIds, GroupNames::VerticesGroup)
+		BoneBranchIndex(InCollection, AttributeNames::BoneBranchIndex, GroupNames::BonesGroup)
 	{}
 
 	FBoneFacade::FBoneFacade(const FManagedArrayCollection& InCollection)
@@ -37,8 +36,7 @@ namespace PV::Facades
 		BonePose(InCollection, AttributeNames::BonePose, GroupNames::BonesGroup),
 		BonePointIndex(InCollection, AttributeNames::BonePointIndex, GroupNames::BonesGroup),
 		BoneAbsolutePosition(InCollection, AttributeNames::BoneAbsolutePosition, GroupNames::BonesGroup),
-		BoneBranchIndex(InCollection, AttributeNames::BoneBranchIndex, GroupNames::BonesGroup),
-		VertexPointIds(InCollection, AttributeNames::VertexPointIds, GroupNames::VerticesGroup)
+		BoneBranchIndex(InCollection, AttributeNames::BoneBranchIndex, GroupNames::BonesGroup)
 	{}
 
 	void FBoneFacade::DefineSchema(FManagedArrayCollection& InCollection)
@@ -49,21 +47,14 @@ namespace PV::Facades
 		InCollection.AddAttribute<FTransform>(AttributeNames::BonePose, GroupNames::BonesGroup);
 		InCollection.AddAttribute<int32>(AttributeNames::BonePointIndex, GroupNames::BonesGroup);
 		InCollection.AddAttribute<int32>(AttributeNames::BoneBranchIndex, GroupNames::BonesGroup);
-		InCollection.AddAttribute<int32>(AttributeNames::VertexPointIds, GroupNames::VerticesGroup);
+		InCollection.AddAttribute<int32>(AttributeNames::VertexBranchIds, GroupNames::VerticesGroup);
+		InCollection.AddAttribute<int32>(AttributeNames::VertexBranchPointIds, GroupNames::VerticesGroup);
 		InCollection.AddAttribute<FVector3f>(AttributeNames::BoneAbsolutePosition, GroupNames::BonesGroup);
 	}
 
 	bool FBoneFacade::IsValid() const
 	{
-		return VertexPointIds.IsValid();
-	}
-
-	void FBoneFacade::GetPointIds(TArray<int32>& OutVertexPointIds) const
-	{
-		for (auto VertexBoneID : VertexPointIds.Get())
-		{
-			OutVertexPointIds.Add(VertexBoneID);
-		}
+		return BoneId.IsValid();
 	}
 
 	const TManagedArray<FString>& FBoneFacade::GetBoneNames() const
@@ -79,16 +70,6 @@ namespace PV::Facades
 	const TManagedArray<FTransform>& FBoneFacade::GetBonePoses() const
 	{
 		return BonePose.Get();
-	}
-
-	const TManagedArray<int32>& FBoneFacade::GetVertexPointIds() const
-	{
-		return VertexPointIds.Get();
-	}
-
-	TManagedArray<int32>& FBoneFacade::ModifyVertexPointIds()
-	{
-		return VertexPointIds.Modify();
 	}
 
 	TArray<FBoneNode> GetParentBranchBones(const  TArray<FBoneNode>& InBoneNodes, int32 InParentIndex)
@@ -144,28 +125,47 @@ namespace PV::Facades
 
 	void ApplyBoneReduction(TArray<FConnectingSegment>& ConnectingSegments , TArray<FBoneNode>& OutReducedBones, float ReductionStrength)
 	{
-		for (auto& Segment : ConnectingSegments)
+		const float Strength = FMath::Clamp(ReductionStrength, 0.0f, 1.0f);
+
+		for (const FConnectingSegment& Segment : ConnectingSegments)
 		{
-			check(Segment.Nodes.Num() > 0);
-			float NumBones = FMath::Lerp(Segment.Nodes.Num(), 1.0f, FMath::Clamp(ReductionStrength,0,1));
+			const int32 NumNodes = Segment.Nodes.Num();
+			check(NumNodes > 0);
 
-			for (int32 j = 0; j < NumBones; j++)
-			{
-				OutReducedBones.Emplace(Segment.Nodes[j]);
-			}
+			// Keep count scales from every node (no reduction) down to a single bone (full reduction).
+			const int32 KeepCount = FMath::Clamp(FMath::RoundToInt32(FMath::Lerp(static_cast<float>(NumNodes), 1.0f, Strength)), 1, NumNodes);
 
-			if (NumBones != Segment.Nodes.Num())
+			// The chain attaches to an external parent; recover its absolute position from the first node's relative transform.
+			const int32 SegmentParentBoneIndex = Segment.Nodes[0].ParentBoneIndex;
+			const FVector SegmentParentAbsolutePosition = Segment.Nodes[0].AbsolutePosition - Segment.Nodes[0].BoneTransform.GetLocation();
+
+			int32 PreviousKeptNodeIndex = INDEX_NONE;
+			int32 PreviousKeptBoneIndex = SegmentParentBoneIndex;
+			FVector PreviousKeptAbsolutePosition = SegmentParentAbsolutePosition;
+
+			for (int32 KeepIdx = 0; KeepIdx < KeepCount; ++KeepIdx)
 			{
-				int32 LastIndex = Segment.Nodes.Num() - 1;
-				FBoneNode LastBone = Segment.Nodes[LastIndex];
-				
-				int LastOutBoneIndex = OutReducedBones.Num() - 1;
-				FBoneNode& LastOutBone = OutReducedBones[LastOutBoneIndex];
-				FVector RelativePosition = LastOutBone.BoneTransform.GetLocation() + (LastBone.AbsolutePosition - LastOutBone.AbsolutePosition);
-				int32 ParentIndex = LastOutBone.ParentBoneIndex;
-				LastOutBone = LastBone;
-				LastOutBone.BoneTransform = FTransform(RelativePosition);
-				LastOutBone.ParentBoneIndex = ParentIndex;
+				// Sample evenly across the chain, always including the final node so segment endpoints stay put.
+				const int32 NodeIndex = (KeepCount == 1)
+					? NumNodes - 1
+					: FMath::RoundToInt32(static_cast<float>(KeepIdx * (NumNodes - 1)) / static_cast<float>(KeepCount - 1));
+
+				// Rounding can repeat an index on short chains; skip duplicates.
+				if (NodeIndex <= PreviousKeptNodeIndex)
+				{
+					continue;
+				}
+				PreviousKeptNodeIndex = NodeIndex;
+
+				// Re-parent to the previous kept bone and rebuild the relative transform to span any removed nodes.
+				FBoneNode ReducedBone = Segment.Nodes[NodeIndex];
+				ReducedBone.ParentBoneIndex = PreviousKeptBoneIndex;
+				ReducedBone.BoneTransform = FTransform(ReducedBone.AbsolutePosition - PreviousKeptAbsolutePosition);
+
+				PreviousKeptBoneIndex = ReducedBone.BoneIndex;
+				PreviousKeptAbsolutePosition = ReducedBone.AbsolutePosition;
+
+				OutReducedBones.Emplace(MoveTemp(ReducedBone));
 			}
 		}
 	}
@@ -200,8 +200,8 @@ namespace PV::Facades
 		int32 NumBranches = BranchFacade.GetElementCount();
 		BranchRootPScales.Reserve(NumBranches);
 
-		float Min = FLT_MAX;
-		float Max = UE_KINDA_SMALL_NUMBER;
+		float Min = TNumericLimits<float>::Max();
+		float Max = TNumericLimits<float>::Min();
 
 		for (int32 BranchIdx = 0; BranchIdx < NumBranches; ++BranchIdx)
 		{
@@ -250,34 +250,40 @@ namespace PV::Facades
 	
 	bool FBoneFacade::CreateBoneData(TArray<FBoneNode>& Bones,const float ReductionStrength,bool bSetWindData /*= true*/)
 	{
-		FPointFacade PointFacade(VertexPointIds.GetConstCollection());
-		FBranchFacade BranchFacade(VertexPointIds.GetConstCollection());
-		FPlantFacade PlantFacade(VertexPointIds.GetConstCollection());
+		FPointFacade PointFacade(BoneId.GetConstCollection());
+		FBranchFacade BranchFacade(BoneId.GetConstCollection());
+		FPlantFacade PlantFacade(BoneId.GetConstCollection());
 
-		const auto PointScaleAttribute = FPointScaleAttribute::GetAttribute(VertexPointIds.GetConstCollection());
-		const auto BranchPointsAttribute = FBranchPointsAttribute::GetAttribute(VertexPointIds.GetConstCollection());
-		const auto BranchParentNumberAttribute = FBranchParentNumberAttribute::GetAttribute(VertexPointIds.GetConstCollection());
-		const auto NjordPixelIndexAttribute = PV::FPointNjordPixelIndexAttribute::FindAttribute(VertexPointIds.GetConstCollection());
+		const auto PointScaleAttribute = FPointScaleAttribute::GetAttribute(BoneId.GetConstCollection());
+		const auto BranchPointsAttribute = FBranchPointsAttribute::GetAttribute(BoneId.GetConstCollection());
+		const auto BranchParentNumberAttribute = FBranchParentNumberAttribute::GetAttribute(BoneId.GetConstCollection());
+		const auto LengthFromRootAttribute = FPointLengthFromRootAttribute::GetAttribute(BoneId.GetConstCollection());
+		const auto NjordPixelIndexAttribute = PV::FPointNjordPixelIndexAttribute::FindAttribute(BoneId.GetConstCollection());
 
-		if (!(Utilities::IsValidGrowthData(VertexPointIds.GetConstCollection()) && PlantFacade.IsValid()))
+		if (!(Utilities::IsValidGrowthData(BoneId.GetConstCollection()) && PlantFacade.IsValid()))
 		{
 			return false;	
 		}
 
 		if (bSetWindData)
 		{
-			SetWindSimulationData(*VertexPointIds.GetCollection());
+			SetWindSimulationData(*BoneId.GetCollection());
 		}
 		
 		const TManagedArray<FVector3f>& Positions = PointFacade.GetPositions();
 
-		constexpr int RootBoneIndex = 0;
-		FBoneNode RootNode{ "Root",RootBoneIndex, INDEX_NONE, INDEX_NONE, INDEX_NONE, 1.0, FTransform{FVector::Zero()}};
-		Bones.Emplace(RootNode);
+		int RootBoneIndex = INDEX_NONE;
 
-		int32 CurrentBoneIndex = 1;
-		for (const TMap<int32, int32> PlantNumbersToTrunkIDs = PlantFacade.GetPlantNumbersToTrunkIndicesMap();
-		 const TPair<int32, int32> Pair : PlantNumbersToTrunkIDs)
+		const TMap<int32, int32> PlantNumbersToTrunkIDs = PlantFacade.GetPlantNumbersToTrunkIndicesMap();
+		if (PlantNumbersToTrunkIDs.Num() > 1)
+		{
+			RootBoneIndex = 0;
+			FBoneNode RootNode{"Root", RootBoneIndex, INDEX_NONE, INDEX_NONE, INDEX_NONE, 1.0, FTransform{FVector::Zero()}};
+			Bones.Emplace(RootNode);
+		}
+
+		int32 CurrentBoneIndex = RootBoneIndex + 1;
+		for (const TPair<int32, int32> Pair : PlantNumbersToTrunkIDs)
 		{
 			const int32 PlantNumber = Pair.Key;
 			const int32 TrunkIndex = Pair.Value;
@@ -304,9 +310,8 @@ namespace PV::Facades
 			for (int32 i = 0; i < SortedBranchIndices.Num(); ++i)
 			{
 				int32 BranchIndex = SortedBranchIndices[i];
-				int32 BranchNumber = BranchFacade.GetBranchNumber(BranchIndex);
-				
-				auto BranchPoints = BranchFacade.GetPoints(BranchIndex);
+
+				const TArray<int32>& BranchPoints = BranchFacade.GetPoints(BranchIndex);
 			
 				check(BranchPoints.IsValidIndex(0));
 				int32 ParentIndex = BranchFacade.GetParentIndex(BranchIndex);
@@ -326,26 +331,27 @@ namespace PV::Facades
 				{
 					UE_LOGF(LogProceduralVegetation, Log, "%ls Branch (%i) ParentIndex {%i}", *Message, BranchIndex, ParentIndex);
 				}
-			
-				ParentBoneIndex = FoundBoneNode ? FoundBoneNode->BoneIndex : TrunkBoneIndex;
-				PreviousPosition = FoundBoneNode ? FVector(FoundBoneNode->AbsolutePosition) : RootPointPosition;
+
+				bool bFoundValidBone = FoundBoneNode != nullptr && FoundBoneNode->ParentBoneIndex != INDEX_NONE;
+				ParentBoneIndex = bFoundValidBone ? FoundBoneNode->BoneIndex : TrunkBoneIndex;
+				PreviousPosition = bFoundValidBone ? FVector(FoundBoneNode->AbsolutePosition) : RootPointPosition;
 
 				TArray<int32> ConnectingPoints;
 
 				TArray<FConnectingSegment> ConnectingSegments;
 				FConnectingSegment ConnectingSegment;
 			
-				for (int Idx = 0; Idx < BranchPoints.Num(); Idx++)
+				int32 StartIndex = BranchFacade.IsTrunk(BranchIndex) ? 1 : 0;
+				for (int32 Idx = StartIndex; Idx < BranchPoints.Num(); Idx++)
 				{
 					const int32 PointIdx = BranchPoints[Idx];
 					check(Positions.Num() > PointIdx && PointIdx >= 0);
 					const FVector PointPosition = FVector(Positions[PointIdx]);
-					const float PScale = PV::AttributesHelper::GetBranchPointScale(PointScaleAttribute, BranchPointsAttribute, BranchParentNumberAttribute, BranchIndex, Idx);
-				
-					FVector NextPosition = PointPosition;
+					const float PointLFR = LengthFromRootAttribute[PointIdx];
+					float NextPointLFR = PointLFR;
 					if (Idx + 1 < BranchPoints.Num())
 					{
-						NextPosition = FVector(Positions[BranchPoints[Idx + 1]]);
+						NextPointLFR = LengthFromRootAttribute[BranchPoints[Idx + 1]];
 					}
 				
 					float NjordPixelID = NjordPixelIndexAttribute.IsValidIndex(PointIdx) ? NjordPixelIndexAttribute[PointIdx] : -1;
@@ -358,10 +364,8 @@ namespace PV::Facades
 						{
 							const TArray<int32>& ChildPoints = BranchFacade.GetPoints(ChildBranchIndex);
 							check(ChildPoints.Num() > 0);
-							FVector FirstPointPosition = FVector(Positions[ChildPoints[0]]);
-
-							float PointDistToSegment = FMath::PointDistToSegment(FirstPointPosition, PointPosition, NextPosition);
-							if (PointDistToSegment <= PScale && !ConnectingPoints.Contains(ChildPoints[0]))
+							const float FirstPointLFR = LengthFromRootAttribute[ChildPoints[0]];
+							if (FirstPointLFR >= PointLFR && FirstPointLFR < NextPointLFR && !ConnectingPoints.Contains(ChildPoints[0]))
 							{
 								ConnectingPoints.Add(ChildPoints[0]);
 								IsConnectingPoint = true;
@@ -373,11 +377,8 @@ namespace PV::Facades
 						}
 					}
 
-					bool IsLastPoint = Idx == BranchPoints.Num() - 1;
-				
-					//UE_LOGF(LogProceduralVegetation, Warning, "Iterating Branch Points NjordPixelId, Id{%f} PointIndex{%i} PointFacade.GetBudNumber(BranchPoints[PointIndex]){%i} BranchID{%i} ParentBoneIndex{%i} bFound{%i} FMath::Frac(NjordPixelID){%f}",
-					//	NjordPixelID, PointIdx, PointFacade.GetBudNumber(PointIdx), BranchIndex, ParentBoneIndex, FoundBoneNode ? 1 : 0 , FMath::Frac(NjordPixelID));
-				
+					const bool IsLastPoint = Idx == BranchPoints.Num() - 1;
+	
 					if ((FMath::Frac(NjordPixelID) <= 0.0001f || IsConnectingPoint || IsLastPoint))
 					{
 						FBoneNode BoneNode;
@@ -390,25 +391,21 @@ namespace PV::Facades
 						FVector Position = FVector(PointPosition) - PreviousPosition;
 						BoneNode.AbsolutePosition = PointPosition;
 						BoneNode.BoneTransform = FTransform{Position};
-						//Bones.Emplace(MoveTemp(BoneNode));
 						ParentBoneIndex = CurrentBoneIndex;
 						PreviousPosition = FVector(PointPosition);
 						CurrentBoneIndex++;
 
-						int AddedNodeIndex = ConnectingSegment.Nodes.Emplace(MoveTemp(BoneNode));
+						ConnectingSegment.Nodes.Emplace(MoveTemp(BoneNode));
 						if (IsConnectingPoint || IsLastPoint)
 						{
-							int AddedIndex = ConnectingSegments.Add(MoveTemp(ConnectingSegment));
+							ConnectingSegments.Add(MoveTemp(ConnectingSegment));
 							ConnectingSegment = FConnectingSegment();
 						}
-						//UE_LOGF(LogProceduralVegetation, Warning, "Creating Bone NjordPixelId, Id{%f} BoneId{%i} PointIndex{%i} ParentBoneIndex{%i} BranchID{%i}",
-						//	BoneNode.NjordPixelID, BoneNode.BoneIndex, BoneNode.PointIndex,BoneNode.ParentBoneIndex,BoneNode.BranchIndex);
 					}
 				}
 				ApplyBoneReduction(ConnectingSegments, Bones, ReductionStrength);
 			}
 		}
-
 		ReindexBones(Bones);
 
 		return true;

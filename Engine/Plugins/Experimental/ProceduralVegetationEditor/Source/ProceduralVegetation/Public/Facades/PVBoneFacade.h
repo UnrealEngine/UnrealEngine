@@ -38,17 +38,11 @@ namespace PV::Facades
 		
 		bool IsValid() const;
 
-		void GetPointIds(TArray<int32>& OutVertexPointIds) const;
-		
 		const TManagedArray<FString>& GetBoneNames() const;
 		
 		const TManagedArray<int32>& GetBoneParentIndices() const;
 		
 		const TManagedArray<FTransform>& GetBonePoses() const;
-
-		const TManagedArray<int32>& GetVertexPointIds() const;
-		
-		TManagedArray<int32>& ModifyVertexPointIds();
 
 		void SetWindSimulationData(FManagedArrayCollection& Collection);
 		
@@ -68,6 +62,5 @@ namespace PV::Facades
 		TManagedArrayAccessor<int32> BonePointIndex;
 		TManagedArrayAccessor<FVector3f> BoneAbsolutePosition;
 		TManagedArrayAccessor<int32> BoneBranchIndex;
-		TManagedArrayAccessor<int32> VertexPointIds;
 	};
 }

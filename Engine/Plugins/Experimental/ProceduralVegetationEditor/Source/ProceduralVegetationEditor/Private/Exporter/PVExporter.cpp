@@ -6,14 +6,16 @@
 #include "MessageLogModule.h"
 #include "PackagesDialog.h"
 #include "ProceduralVegetationEditorModule.h"
+#include "SkinnedAssetCompiler.h"
+#include "StaticMeshCompiler.h"
 
 #include "Facades/PVAttributesNames.h"
 
 #include "GeometryCollection/GeometryCollection.h"
 
 #include "Helpers/PVExportHelper.h"
+#include "Helpers/PVMeshExporter.h"
 
-#include "Misc/MessageDialog.h"
 #include "Misc/ScopedSlowTask.h"
 #include "Misc/UObjectToken.h"
 
@@ -184,7 +186,7 @@ bool FPVExporter::Export()
 
 				ExportCollectionSlowTask.FrameMessage = Stage;
 
-				ExportCollectionSlowTask.CompletedWork += ExportCollectionSlowTask.CurrentFrameScope;
+				ExportCollectionSlowTask.CompletedWork = Progress;
 
 				const float WorkRemaining = ExportCollectionSlowTask.TotalAmountOfWork - ExportCollectionSlowTask.CompletedWork;
 				ExportCollectionSlowTask.CurrentFrameScope = FMath::Min(WorkRemaining, WorkThisFrame);
@@ -252,7 +254,10 @@ bool FPVExporter::Export()
 			}
 		}
 	}
-
+	
+	FStaticMeshCompilingManager::Get().FinishAllCompilation();
+	FSkinnedAssetCompilingManager::Get().FinishAllCompilation();
+	
 	return !bExportFailed;
 }
 

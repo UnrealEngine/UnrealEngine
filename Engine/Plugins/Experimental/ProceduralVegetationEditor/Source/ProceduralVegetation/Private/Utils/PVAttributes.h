@@ -764,7 +764,8 @@ PV_DEFINE_ATTRIBUTE(BoneBranchIndex, int32, AttributeNames::BoneBranchIndexStr, 
 PV_DEFINE_ATTRIBUTE(BoneId, int32, AttributeNames::BoneIdStr, GroupNames::BonesGroupStr);
 
 // VerticesGroup
-PV_DEFINE_ATTRIBUTE(VerticesPointIds, int32, AttributeNames::VertexPointIdsStr, GroupNames::VerticesGroupStr);
+PV_DEFINE_ATTRIBUTE(VerticesBranchIds, int32, AttributeNames::VertexBranchIdsStr, GroupNames::VerticesGroupStr);
+PV_DEFINE_ATTRIBUTE(VerticesBranchPointIds, int32, AttributeNames::VertexBranchPointIdsStr, GroupNames::VerticesGroupStr);
 
 // Leaf Meta Attributes (one element per plant; carries the leaf static mesh soft-object path)
 PV_DEFINE_ATTRIBUTE(LeafMeshPath, FString, AttributeNames::LeafMeshPathStr, GroupNames::LeafProxyMetaGroupStr);

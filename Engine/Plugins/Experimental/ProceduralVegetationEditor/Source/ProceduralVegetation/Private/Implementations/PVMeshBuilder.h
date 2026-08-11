@@ -61,7 +61,9 @@ struct FLocalDynamicMeshData
 		FVector2f UV;
 		FVector2f UV1;
 		FVector2f UV2;
-		float PointIndex;
+		FVector3f Tangent;
+		int32 BranchIndex;
+		int32 BranchPointIndex;
 	};
 
 	TArray<FVertex> Vertices;
@@ -187,7 +189,13 @@ private:
 	                                       const TArray<int32>& PrimitivePoints, const PV::Facades::FPointFacade& PointFacade,
 	                                       const TManagedArray<FVector3f>& PointPositions, float PointScale);
 
+	/**
+	 * PrimitivePoints holds only the points that survived path simplification, so its indices do not match the
+	 * branch's point list in the collection. BranchLocalPointIndices maps each entry back to that list, and is what
+	 * gets written to the VertexBranchPointIds attribute for consumers that resolve vertices against the collection.
+	 */
 	static void GenerateBranchMeshData(const bool bPrimitiveIsTrunk, const int32 GenerationNumber, int32 BranchIndex, const TArray<int32>& PrimitivePoints,
+	                                   const TArray<int32>& BranchLocalPointIndices,
 	                                   const FDisplacementData& DisplacementData, const FPVMeshBuilderParams& MeshBuilderParams,
 	                                   const TArray<int32>& TargetMeshDivisions, const FManagedArrayCollection& Collection, const FManagedArrayCollection& InPlantProfileCollection,
 	                                   FLocalDynamicMeshData& OutLocalMeshData);
