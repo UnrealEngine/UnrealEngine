@@ -79,8 +79,8 @@ public:
 	UE_API int32 Compare(const FMetaHumanPaletteItemPath& Other) const;
 
 	// Allow the compiler to generate default equality operations
-	UE_API friend bool operator==(const FMetaHumanPaletteItemPath&, const FMetaHumanPaletteItemPath&) = default;
-	UE_API friend bool operator!=(const FMetaHumanPaletteItemPath&, const FMetaHumanPaletteItemPath&) = default;
+	friend bool operator==(const FMetaHumanPaletteItemPath&, const FMetaHumanPaletteItemPath&) = default;
+	friend bool operator!=(const FMetaHumanPaletteItemPath&, const FMetaHumanPaletteItemPath&) = default;
 
 	// A fast less-than operator for sorting that is *not* stable across engine instances, i.e. if 
 	// the results are written to disk and loaded by another instance of the engine, the sort order

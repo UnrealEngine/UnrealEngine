@@ -18,45 +18,48 @@ namespace UE::MetaHuman::Analytics
 {
 	namespace Private
 	{
-		const FString EventNamePrefix = TEXT("Editor.MetaHumanCharacterPalette.");
-
-		FString AnonymizeString(const FString& String)
+		namespace
 		{
-			FSHA1 Sha1;
-			Sha1.UpdateWithString(*String, String.Len());
-			const FSHAHash HashedName = Sha1.Finalize();
-			return HashedName.ToString();
-		}
+			const FString EventNamePrefix = TEXT("Editor.MetaHumanCharacterPalette.");
 
-		FString AnonymizeName(const FName& Name)
-		{
-			return AnonymizeString(Name.ToString());
-		}
+			FString AnonymizeString(const FString& String)
+			{
+				FSHA1 Sha1;
+				Sha1.UpdateWithString(*String, String.Len());
+				const FSHAHash HashedName = Sha1.Finalize();
+				return HashedName.ToString();
+			}
 
-		FString MakeAnonymizedAssetId(const UObject* InAsset)
-		{
-			FPrimaryAssetId PrimaryAssetId(*InAsset->GetPathName(), InAsset->GetFName());
-			const FString PrimaryAssetIdStr = PrimaryAssetId.PrimaryAssetType.GetName().ToString() / PrimaryAssetId.PrimaryAssetName.ToString();
-			const UGeneralProjectSettings* GeneralProjectSettings = GetDefault<UGeneralProjectSettings>();
-			const FString ProjectInfoStr = GeneralProjectSettings->ProjectID.ToString();
-			return AnonymizeString(ProjectInfoStr / PrimaryAssetIdStr);
-		}
+			FString AnonymizeName(const FName& Name)
+			{
+				return AnonymizeString(Name.ToString());
+			}
 
-		void StartRecordEvent(TArray<FAnalyticsEventAttribute>& EventAttributes, const UMetaHumanCollection* InCollection)
-		{
-			EventAttributes.Add(FAnalyticsEventAttribute(TEXT("CollectionId"), MakeAnonymizedAssetId(InCollection)));
-		}
+			FString MakeAnonymizedAssetId(const UObject* InAsset)
+			{
+				FPrimaryAssetId PrimaryAssetId(*InAsset->GetPathName(), InAsset->GetFName());
+				const FString PrimaryAssetIdStr = PrimaryAssetId.PrimaryAssetType.GetName().ToString() / PrimaryAssetId.PrimaryAssetName.ToString();
+				const UGeneralProjectSettings* GeneralProjectSettings = GetDefault<UGeneralProjectSettings>();
+				const FString ProjectInfoStr = GeneralProjectSettings->ProjectID.ToString();
+				return AnonymizeString(ProjectInfoStr / PrimaryAssetIdStr);
+			}
 
-		void AddInstanceIdAttribute(TArray<FAnalyticsEventAttribute>& EventAttributes, const UMetaHumanInstance* InInstance)
-		{
-			EventAttributes.Add(FAnalyticsEventAttribute(TEXT("InstanceId"), MakeAnonymizedAssetId(InInstance)));
-		}
+			void StartRecordEvent(TArray<FAnalyticsEventAttribute>& EventAttributes, const UMetaHumanCollection* InCollection)
+			{
+				EventAttributes.Add(FAnalyticsEventAttribute(TEXT("CollectionId"), MakeAnonymizedAssetId(InCollection)));
+			}
 
-		void FinishRecordEvent(const FString& EventName, const TArray<FAnalyticsEventAttribute>& EventAttributes)
-		{
-			check(FEngineAnalytics::IsAvailable());
-			const FString FullEventName = EventNamePrefix + EventName;
-			FEngineAnalytics::GetProvider().RecordEvent(FullEventName, EventAttributes);
+			void AddInstanceIdAttribute(TArray<FAnalyticsEventAttribute>& EventAttributes, const UMetaHumanInstance* InInstance)
+			{
+				EventAttributes.Add(FAnalyticsEventAttribute(TEXT("InstanceId"), MakeAnonymizedAssetId(InInstance)));
+			}
+
+			void FinishRecordEvent(const FString& EventName, const TArray<FAnalyticsEventAttribute>& EventAttributes)
+			{
+				check(FEngineAnalytics::IsAvailable());
+				const FString FullEventName = EventNamePrefix + EventName;
+				FEngineAnalytics::GetProvider().RecordEvent(FullEventName, EventAttributes);
+			}
 		}
 	}
 

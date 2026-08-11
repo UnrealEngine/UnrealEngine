@@ -24,136 +24,139 @@ namespace UE::MetaHuman::Analytics
 {
 	namespace Private
 	{
-		const FString EventNamePrefix = TEXT("Editor.MetaHumanCharacter.");
-
-		FString AnonymizeString(const FString& String)
+		namespace
 		{
-			FSHA1 Sha1;
-			Sha1.UpdateWithString(*String, String.Len());
-			const FSHAHash HashedName = Sha1.Finalize();
-			return HashedName.ToString();
-		}
+			const FString EventNamePrefix = TEXT("Editor.MetaHumanCharacter.");
 
-		FString AnonymizeName(const FName& Name)
-		{
-			return AnonymizeString(Name.ToString());
-		}
-
-		FGuid TryGetSessionIdForCharacter(const UMetaHumanCharacter* InMetaHumanCharacter)
-		{
-			UAssetEditorSubsystem* AssetEditorSubsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>();
-			if (IAssetEditorInstance* AssetEditorInstance = AssetEditorSubsystem->FindEditorForAsset(const_cast<UObject*>(Cast<const UObject>(InMetaHumanCharacter)), false))
+			FString AnonymizeString(const FString& String)
 			{
-				if (UAssetEditor* AssetEditor = static_cast<UAssetEditor*>(AssetEditorInstance))
+				FSHA1 Sha1;
+				Sha1.UpdateWithString(*String, String.Len());
+				const FSHAHash HashedName = Sha1.Finalize();
+				return HashedName.ToString();
+			}
+
+			FString AnonymizeName(const FName& Name)
+			{
+				return AnonymizeString(Name.ToString());
+			}
+
+			FGuid TryGetSessionIdForCharacter(const UMetaHumanCharacter* InMetaHumanCharacter)
+			{
+				UAssetEditorSubsystem* AssetEditorSubsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>();
+				if (IAssetEditorInstance* AssetEditorInstance = AssetEditorSubsystem->FindEditorForAsset(const_cast<UObject*>(Cast<const UObject>(InMetaHumanCharacter)), false))
 				{
-					UMetaHumanCharacterAssetEditor* MetaHumanAssetEditor = static_cast<UMetaHumanCharacterAssetEditor*>(AssetEditor);
+					if (UAssetEditor* AssetEditor = static_cast<UAssetEditor*>(AssetEditorInstance))
 					{
-						return MetaHumanAssetEditor->GetSessionGuid();
+						UMetaHumanCharacterAssetEditor* MetaHumanAssetEditor = static_cast<UMetaHumanCharacterAssetEditor*>(AssetEditor);
+						{
+							return MetaHumanAssetEditor->GetSessionGuid();
+						}
+					}
+				}
+				return {};
+			}
+
+			void SetSessionIdForCharacter(TArray<FAnalyticsEventAttribute>& EventAttributes, const UMetaHumanCharacter* InMetaHumanCharacter)
+			{
+				//NOTE: we will add the session ID even if it can't be found as 0000.... for now
+				FString SessionId = TryGetSessionIdForCharacter(InMetaHumanCharacter).ToString();
+				EventAttributes.Add(FAnalyticsEventAttribute(TEXT("SessionId"), SessionId));
+			}
+
+			void StartRecordEvent(TArray<FAnalyticsEventAttribute>& EventAttributes, const UMetaHumanCharacter* InMetaHumanCharacter)
+			{
+				FPrimaryAssetId PrimaryAssetId(*InMetaHumanCharacter->GetPathName(), InMetaHumanCharacter->GetFName());
+				const FString PrimaryAssetIdStr = PrimaryAssetId.PrimaryAssetType.GetName().ToString() / PrimaryAssetId.PrimaryAssetName.ToString();
+				const UGeneralProjectSettings* GeneralProjectSettings = GetDefault<UGeneralProjectSettings>();
+				const FString ProjectInfoStr = GeneralProjectSettings->ProjectID.ToString();
+				EventAttributes.Add(FAnalyticsEventAttribute(TEXT("CharacterId"), AnonymizeString(ProjectInfoStr / PrimaryAssetIdStr)));
+			}
+
+			void FinishRecordEvent(const FString& EventName, const TArray<FAnalyticsEventAttribute>& EventAttributes)
+			{
+				// Soft early-return guards a shutdown race: EVENT_BEGIN_BODY checks IsAvailable() but FEngineAnalytics::Shutdown() can fire between the macro's gate and here.
+				if (!FEngineAnalytics::IsAvailable())
+				{
+					return;
+				}
+				const FString FullEventName = EventNamePrefix + EventName;
+				FEngineAnalytics::GetProvider().RecordEvent(FullEventName, EventAttributes);
+			}
+
+			void RecordBodyTypeInformation(TArray<FAnalyticsEventAttribute>& EventAttributes, const UMetaHumanCharacter* InMetaHumanCharacter)
+			{
+				if (UMetaHumanCharacterEditorSubsystem* MetaHumanCharacterEditorSubsystem = UMetaHumanCharacterEditorSubsystem::Get())
+				{
+					TSharedRef<const FMetaHumanCharacterBodyIdentity::FState> BodyState = MetaHumanCharacterEditorSubsystem->GetBodyState(InMetaHumanCharacter);
+					EMetaHumanBodyType BodyType = BodyState->GetMetaHumanBodyType();
+					if (BodyType == EMetaHumanBodyType::BlendableBody)
+					{
+						EventAttributes.Add(FAnalyticsEventAttribute(TEXT("BlendableBody"), true));
+					}
+					else
+					{
+						EventAttributes.Add(FAnalyticsEventAttribute(TEXT("LegacyBodyType"), static_cast<int32>(BodyType)));
 					}
 				}
 			}
-			return {};
-		}
 
-		void SetSessionIdForCharacter(TArray<FAnalyticsEventAttribute>& EventAttributes, const UMetaHumanCharacter* InMetaHumanCharacter)
-		{
-			//NOTE: we will add the session ID even if it can't be found as 0000.... for now
-			FString SessionId = TryGetSessionIdForCharacter(InMetaHumanCharacter).ToString();
-			EventAttributes.Add(FAnalyticsEventAttribute(TEXT("SessionId"), SessionId));
-		}
-
-		void StartRecordEvent(TArray<FAnalyticsEventAttribute>& EventAttributes, const UMetaHumanCharacter* InMetaHumanCharacter)
-		{
-			FPrimaryAssetId PrimaryAssetId(*InMetaHumanCharacter->GetPathName(), InMetaHumanCharacter->GetFName());
-			const FString PrimaryAssetIdStr = PrimaryAssetId.PrimaryAssetType.GetName().ToString() / PrimaryAssetId.PrimaryAssetName.ToString();
-			const UGeneralProjectSettings* GeneralProjectSettings = GetDefault<UGeneralProjectSettings>();
-			const FString ProjectInfoStr = GeneralProjectSettings->ProjectID.ToString();
-			EventAttributes.Add(FAnalyticsEventAttribute(TEXT("CharacterId"), AnonymizeString(ProjectInfoStr / PrimaryAssetIdStr)));
-		}
-
-		void FinishRecordEvent(const FString& EventName, const TArray<FAnalyticsEventAttribute>& EventAttributes)
-		{
-			// Soft early-return guards a shutdown race: EVENT_BEGIN_BODY checks IsAvailable() but FEngineAnalytics::Shutdown() can fire between the macro's gate and here.
-			if (!FEngineAnalytics::IsAvailable())
+			/**
+			 * Optional overrides for tool-name suffixes. Keyed on the RAW command identifier (e.g. "BeginPresetsTool"). Starts empty
+			 */
+			const TMap<FString, FString>& GetToolNameOverrides()
 			{
-				return;
-			}
-			const FString FullEventName = EventNamePrefix + EventName;
-			FEngineAnalytics::GetProvider().RecordEvent(FullEventName, EventAttributes);
-		}
-
-		void RecordBodyTypeInformation(TArray<FAnalyticsEventAttribute>& EventAttributes, const UMetaHumanCharacter* InMetaHumanCharacter)
-		{
-			if (UMetaHumanCharacterEditorSubsystem* MetaHumanCharacterEditorSubsystem = UMetaHumanCharacterEditorSubsystem::Get())
-			{
-				TSharedRef<const FMetaHumanCharacterBodyIdentity::FState> BodyState = MetaHumanCharacterEditorSubsystem->GetBodyState(InMetaHumanCharacter);
-				EMetaHumanBodyType BodyType = BodyState->GetMetaHumanBodyType();
-				if (BodyType == EMetaHumanBodyType::BlendableBody)
-				{
-					EventAttributes.Add(FAnalyticsEventAttribute(TEXT("BlendableBody"), true));
-				}
-				else
-				{
-					EventAttributes.Add(FAnalyticsEventAttribute(TEXT("LegacyBodyType"), static_cast<int32>(BodyType)));
-				}
-			}
-		}
-
-		/**
-		 * Optional overrides for tool-name suffixes. Keyed on the RAW command identifier (e.g. "BeginPresetsTool"). Starts empty
-		 */
-		const TMap<FString, FString>& GetToolNameOverrides()
-		{
-			static const TMap<FString, FString> Overrides = {
-				// Example placeholder, leave empty unless a tool's stripped name reads poorly on the wire.
-				// { TEXT("BeginSomeTool"), TEXT("FriendlyName") },
-			};
-			return Overrides;
-		}
-
-
-		FString DeriveToolEventSuffix(const FString& ToolNameString)
-		{
-			if (ToolNameString.IsEmpty())
-			{
-				return TEXT("Unknown");
+				static const TMap<FString, FString> Overrides = {
+					// Example placeholder, leave empty unless a tool's stripped name reads poorly on the wire.
+					// { TEXT("BeginSomeTool"), TEXT("FriendlyName") },
+				};
+				return Overrides;
 			}
 
-			if (const FString* Override = GetToolNameOverrides().Find(ToolNameString))
-			{
-				return *Override;
-			}
 
-			FString Result = ToolNameString;
-
-			if (Result.StartsWith(TEXT("Begin"), ESearchCase::CaseSensitive))
+			FString DeriveToolEventSuffix(const FString& ToolNameString)
 			{
-				Result.RightChopInline(5, EAllowShrinking::No);
-			}
-
-			if (Result.EndsWith(TEXT("Tools"), ESearchCase::CaseSensitive))
-			{
-				Result.LeftChopInline(5, EAllowShrinking::No);
-			}
-			else if (Result.EndsWith(TEXT("Tool"), ESearchCase::CaseSensitive))
-			{
-				Result.LeftChopInline(4, EAllowShrinking::No);
-			}
-
-			if (Result.IsEmpty())
-			{
-				return TEXT("Unknown");
-			}
-
-			for (const TCHAR C : Result)
-			{
-				if (!FChar::IsAlnum(C) && C != TEXT('_'))
+				if (ToolNameString.IsEmpty())
 				{
 					return TEXT("Unknown");
 				}
-			}
 
-			return Result;
+				if (const FString* Override = GetToolNameOverrides().Find(ToolNameString))
+				{
+					return *Override;
+				}
+
+				FString Result = ToolNameString;
+
+				if (Result.StartsWith(TEXT("Begin"), ESearchCase::CaseSensitive))
+				{
+					Result.RightChopInline(5, EAllowShrinking::No);
+				}
+
+				if (Result.EndsWith(TEXT("Tools"), ESearchCase::CaseSensitive))
+				{
+					Result.LeftChopInline(5, EAllowShrinking::No);
+				}
+				else if (Result.EndsWith(TEXT("Tool"), ESearchCase::CaseSensitive))
+				{
+					Result.LeftChopInline(4, EAllowShrinking::No);
+				}
+
+				if (Result.IsEmpty())
+				{
+					return TEXT("Unknown");
+				}
+
+				for (const TCHAR C : Result)
+				{
+					if (!FChar::IsAlnum(C) && C != TEXT('_'))
+					{
+						return TEXT("Unknown");
+					}
+				}
+
+				return Result;
+			}
 		}
 	}
 
