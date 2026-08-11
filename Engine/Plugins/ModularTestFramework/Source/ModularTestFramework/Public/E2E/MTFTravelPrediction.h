@@ -14,6 +14,8 @@ namespace UE::MTF::E2E
 	struct FMTFServerTravelPredictionInputs
 	{
 		bool bHasWireSession = false;
+		// Not advertised worker state: mirrors the flag the predicted Configure will carry.
+		bool bRecycleSessionInPlace = false;
 		bool bSessionEmptied = false;
 		double SecondsSinceAdvertisement = TNumericLimits<double>::Max();
 		bool bSettled = false;
@@ -22,6 +24,6 @@ namespace UE::MTF::E2E
 		FString CurrentGameModePath;
 	};
 
-	// True when the worker receiving a Configure for ServerMapURL would ServerTravel. Every uncertainty path returns true: clients must only stay connected through a recycle when the server provably will not travel.
+	// True when the worker receiving a Configure for ServerMapURL would ServerTravel. Every uncertainty path returns true: clients must only stay connected when the server provably will not travel.
 	MODULARTESTFRAMEWORK_API bool WillServerTravelForConfigure(const FMTFServerTravelPredictionInputs& Inputs, const FString& ServerMapURL);
 }

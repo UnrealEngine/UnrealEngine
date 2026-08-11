@@ -13,8 +13,11 @@
 
 #include "Async/Async.h"
 #include "Async/Future.h"
+#include "Engine/NetConnection.h"
+#include "Engine/NetDriver.h"
 #include "GameFramework/DefaultPawn.h"
 #include "GameFramework/GameStateBase.h"
+#include "GameFramework/PlayerController.h"
 #include "GameFramework/WorldSettings.h"
 #include "HAL/PlatformTime.h"
 #include "Misc/AutomationTest.h"
@@ -1108,4 +1111,66 @@ void UMTFAcc_TickUntilInline_UnmarshalFailsFast::RunTest_E2E_Implementation(UMTF
 	TEST_ASSERT_FALSE(TEXT("TickUntilInline returned false (fail-fast)"), bResult);
 	TEST_ASSERT_TRUE(TEXT("TickUntilInline exited well before the 10s deadline"), Elapsed < 5.0);
 	TEST_ASSERT_EQUAL_INT(TEXT("DispatchCount was exactly 1 (no retry)"), CorruptServer->DispatchCount, 1);
+}
+
+namespace
+{
+	bool HasPossessedPawnForEveryConnection(UWorld* World)
+	{
+		UNetDriver* NetDriver = World != nullptr ? World->GetNetDriver() : nullptr;
+		if (NetDriver == nullptr || NetDriver->ClientConnections.Num() == 0)
+		{
+			return false;
+		}
+
+		for (UNetConnection* Connection : NetDriver->ClientConnections)
+		{
+			APlayerController* ClientController = Connection != nullptr ? Connection->PlayerController.Get() : nullptr;
+			if (ClientController == nullptr || ClientController->GetPawn() == nullptr)
+			{
+				return false;
+			}
+		}
+
+		return true;
+	}
+}
+
+void UMTFAcc_Suite_RecycledEnvPawns::DeclareTopology(FMTFEnvBuilder& Builder)
+{
+	Builder.RequireServer().WithMap(UE::MTF::E2E::GetFrameworkDefaultMap()).WithGameMode(UE::MTF::E2E::GetFrameworkDefaultGameMode());
+	Builder.RequireClient().WithMap(UE::MTF::E2E::GetFrameworkDefaultMap());
+}
+
+bool UMTFAcc_Suite_RecycledEnvPawns::ShouldRecycleEnvBetweenTests_Implementation() const
+{
+	return true;
+}
+
+TSubclassOf<UModularTestSuite> UMTFAcc_RecycledEnvPawns_ClaimA::GetTestSuite_Implementation() const
+{
+	return UMTFAcc_Suite_RecycledEnvPawns::StaticClass();
+}
+
+void UMTFAcc_RecycledEnvPawns_ClaimA::RunTest_E2E_Implementation(UMTFEnv* Env, UMTFServerRole* Server, UMTFClientRole* Client)
+{
+	const bool bEveryConnectionPossessed = Env->TickUntilInline(
+		Server, MTF_OP(TEXT("claim A: every client connection has a possessed pawn")),
+		[](UWorld* World) -> bool { return HasPossessedPawnForEveryConnection(World); });
+
+	TEST_ASSERT_TRUE(TEXT("claim A: every client connection has a possessed pawn"), bEveryConnectionPossessed);
+}
+
+TSubclassOf<UModularTestSuite> UMTFAcc_RecycledEnvPawns_ClaimB::GetTestSuite_Implementation() const
+{
+	return UMTFAcc_Suite_RecycledEnvPawns::StaticClass();
+}
+
+void UMTFAcc_RecycledEnvPawns_ClaimB::RunTest_E2E_Implementation(UMTFEnv* Env, UMTFServerRole* Server, UMTFClientRole* Client)
+{
+	const bool bEveryConnectionPossessed = Env->TickUntilInline(
+		Server, MTF_OP(TEXT("claim B: every client connection has a possessed pawn")),
+		[](UWorld* World) -> bool { return HasPossessedPawnForEveryConnection(World); });
+
+	TEST_ASSERT_TRUE(TEXT("claim B: every client connection has a possessed pawn"), bEveryConnectionPossessed);
 }

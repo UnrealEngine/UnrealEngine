@@ -91,6 +91,12 @@ namespace UE::MTF::E2E
 			return false;
 		}
 
+		// A recycle always travels: the reset's ResetLevel destroyed player pawns and only a travel restores them.
+		if (Inputs.bRecycleSessionInPlace)
+		{
+			return true;
+		}
+
 		if (!Inputs.bHasWireSession)
 		{
 			return true;

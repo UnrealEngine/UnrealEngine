@@ -80,4 +80,9 @@ void UMTFTravelPrediction_DecisionTable::RunTest_Implementation(UModularTestSuit
 	CaseInsensitive.CurrentMapName = TEXT("entry");
 	CaseInsensitive.CurrentGameModePath = TEXT("/script/engine.gamemodebase");
 	TEST_ASSERT_FALSE(TEXT("case-insensitive match skips travel"), UE::MTF::E2E::WillServerTravelForConfigure(CaseInsensitive, MatchURL));
+
+	UE::MTF::E2E::FMTFServerTravelPredictionInputs Recycled = SettledMatch;
+	Recycled.bRecycleSessionInPlace = true;
+	TEST_ASSERT_TRUE(TEXT("recycled claim travels even on settled same-map match"), UE::MTF::E2E::WillServerTravelForConfigure(Recycled, MatchURL));
+	TEST_ASSERT_FALSE(TEXT("recycled claim with empty URL never travels"), UE::MTF::E2E::WillServerTravelForConfigure(Recycled, FString()));
 }

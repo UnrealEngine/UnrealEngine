@@ -1525,9 +1525,10 @@ void FMTFWorkerEndpoint::HandleConfigure(const FMTFWorkerConfigure& Msg, const T
 				const bool bMapMatches = CurrentMapName.Equals(TargetMapName, ESearchCase::IgnoreCase);
 				const bool bGameModeMatches = !TargetGameModePath.IsEmpty() && CurrentGameModePath.Equals(TargetGameModePath, ESearchCase::IgnoreCase);
 
-				// Recycles must travel when emptied (restart timers armed) or unsettled (only a travel cures leftover loads). A travel queued into a fresh boot load wedges the loader, so fresh boots skip.
 				const bool bWorldSettled = Self->IsSettled();
-				const bool bForceRecycleTravel = bRecycleSessionInPlace && (Self->bSessionEmptiedSinceTravel || !bWorldSettled) && bMapMatches && bGameModeMatches;
+
+				// Recycles always travel: the reset's ResetLevel destroyed player pawns and can wedge the game mode's spawn flow, and only a travel fully restores the world. A travel queued into a fresh boot load wedges the loader, so fresh boots skip.
+				const bool bForceRecycleTravel = bRecycleSessionInPlace && bMapMatches && bGameModeMatches;
 
 				UE_LOGF(LogMTFE2EProc, Log, "Worker: HandleConfigure ServerTravel CurrentMap='%ls' TargetMap='%ls' CurrentGM='%ls' TargetGM='%ls' recycle=%d emptied=%d settled=%d", *CurrentMapName, *TargetMapName, *CurrentGameModePath, *TargetGameModePath, bRecycleSessionInPlace ? 1 : 0, Self->bSessionEmptiedSinceTravel ? 1 : 0, bWorldSettled ? 1 : 0);
 
@@ -1543,7 +1544,7 @@ void FMTFWorkerEndpoint::HandleConfigure(const FMTFWorkerConfigure& Msg, const T
 				FString TravelTargetMapName = TargetMapName;
 
 				// Recycle: one travel to the CURRENT map gives a fresh GameSession + beacon host so the project's preload re-travel does not stack a second content-load cycle.
-				if (bRecycleSessionInPlace && bForceRecycleTravel)
+				if (bForceRecycleTravel)
 				{
 					const FString CurrentMapPackage = World->GetOutermost()->GetName();
 					const FString RecycleGameModePath = !CurrentGameModePath.IsEmpty() ? CurrentGameModePath : TargetGameModePath;

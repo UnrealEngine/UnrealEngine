@@ -586,7 +586,7 @@ namespace UE::MTF::E2E
 
 				if (RequiredClientIndex == INDEX_NONE || OutClaimedClientIndices[RequiredClientIndex])
 				{
-					// A prior suite's client outside this topology must also leave the session: a same-map recycle has no travel to evict it, and its lingering server-side connection breaks every session-membership count this suite's tests assert.
+					// A prior suite's client outside this topology must also leave the session: once un-claimed nothing downstream evicts its connection, and a lingering server-side connection breaks every session-membership count this suite's tests assert.
 					if (WireSession.IsValid() && Slot.WorkerAddr.IsValid() && WireSession->IsWorkerGameNetConnected(Slot.RoleTag))
 					{
 						WireSession->SendDisconnectFromServer(Slot.WorkerAddr);
@@ -1020,6 +1020,20 @@ namespace UE::MTF::E2E
 			Inputs.bHasCurrentWorld = WireSession->TryGetWorkerCurrentWorld(UE::MTF::E2E::NAME_Server, Inputs.CurrentMapName, Inputs.CurrentGameModePath);
 		}
 
+		// Predict from Configure's arming condition; the armed flag also catches a Configure landing while a prior Reset is in flight.
+		for (const FWarmPoolSlot& Slot : Slots)
+		{
+			if (Slot.RoleTag != UE::MTF::E2E::NAME_Server || !Slot.bClaimed)
+			{
+				continue;
+			}
+
+			const bool bResetWillRecycle = ShouldResetOnRecycle(Slot.Lifetime) && WireSession.IsValid() && WireSession->IsRoleConfigured(Slot.RoleTag);
+
+			Inputs.bRecycleSessionInPlace = Slot.bRecycleSessionOnConfigure || bResetWillRecycle;
+			break;
+		}
+
 		return UE::MTF::E2E::WillServerTravelForConfigure(Inputs, ServerMapURL);
 	}
 
@@ -1043,7 +1057,7 @@ namespace UE::MTF::E2E
 
 		if (!PendingConfigureURL.IsEmpty() && !bPendingConfigureWillTravelServer)
 		{
-			UE_LOGF(LogMTFE2EProc, Log, "FMTFE2EWarmPool: Configure predicts same-map skip - clients stay connected through the recycle");
+			UE_LOGF(LogMTFE2EProc, Log, "FMTFE2EWarmPool: Configure predicts same-map skip - clients stay connected");
 		}
 
 		for (FWarmPoolSlot& Slot : Slots)
@@ -1364,10 +1378,14 @@ namespace UE::MTF::E2E
 			if (WireSession.IsValid())
 			{
 				WireSession->SendReset(Slot.WorkerAddr);
+				WireSession->ClearWorkerGameNetConnected(Slot.RoleTag);
+				WireSession->ClearWorkerConfigured(Slot.RoleTag);
 			}
 
 			Slot.State = EWarmPoolSlotState::Resetting;
 			Slot.ResetSentTime = FPlatformTime::Seconds();
+			// Server only: the reset destroyed the pawns, so the next Configure owes the recycle travel that restores them.
+			Slot.bRecycleSessionOnConfigure = (Slot.RoleTag == UE::MTF::E2E::NAME_Server);
 			++ResetCount;
 		}
 

@@ -638,3 +638,34 @@ public:
 	virtual TSubclassOf<UModularTestSuite> GetTestSuite_Implementation() const override;
 	virtual void RunTest_E2E_Implementation(UMTFEnv* Env, UMTFServerRole* Server, UMTFClientRole* Client) override;
 };
+
+// Recycles its env between the two claim tests: the second claim runs on a reset world, which must have ServerTraveled and re-spawned every client pawn.
+UCLASS()
+class UMTFAcc_Suite_RecycledEnvPawns : public UE2EModularTestSuite
+{
+	GENERATED_BODY()
+
+public:
+	virtual void DeclareTopology(FMTFEnvBuilder& Builder) override;
+	virtual bool ShouldRecycleEnvBetweenTests_Implementation() const override;
+};
+
+UCLASS()
+class UMTFAcc_RecycledEnvPawns_ClaimA : public UMTFAcc_TestBase
+{
+	GENERATED_BODY()
+
+public:
+	virtual TSubclassOf<UModularTestSuite> GetTestSuite_Implementation() const override;
+	virtual void RunTest_E2E_Implementation(UMTFEnv* Env, UMTFServerRole* Server, UMTFClientRole* Client) override;
+};
+
+UCLASS()
+class UMTFAcc_RecycledEnvPawns_ClaimB : public UMTFAcc_TestBase
+{
+	GENERATED_BODY()
+
+public:
+	virtual TSubclassOf<UModularTestSuite> GetTestSuite_Implementation() const override;
+	virtual void RunTest_E2E_Implementation(UMTFEnv* Env, UMTFServerRole* Server, UMTFClientRole* Client) override;
+};
