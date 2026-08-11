@@ -255,7 +255,11 @@ FOpResult VNativeRef::Get(FAllocationContext Context, const void* Container, FPr
 	VValue Value = VNativeRef::Peek(Context, Container, Property);
 	if (UNLIKELY(Value.IsUninitialized()))
 	{
-		Context.RaiseVerseRuntimeError(ERuntimeDiagnostic::ErrRuntime_NativeInternal, FText::FromString("Null UObject encountered."));
+		Context.RaiseVerseRuntimeError(
+			ERuntimeDiagnostic::ErrRuntime_NativeInternal,
+			FText::FromString(FString::Printf(
+				TEXT("Null UObject encountered reading field '%ls'."),
+				*Property->GetAuthoredName())));
 		return {FOpResult::Error};
 	}
 	V_RETURN(Value);

@@ -366,8 +366,12 @@ public:
 	// TODO(SOL-9782): This is also used to compensate for prefabs reflected with the wrong superclass.
 	static Verse::VShape& GetShapeForLoadField(Verse::FAllocationContext Context, UClass* Class);
 
+	// Returns the field's value as an FOpResult, raising a runtime error if the field is a null property on a native UObject.
 	static Verse::FOpResult LoadField(Verse::FAllocationContext Context, UObject* Object, Verse::VUniqueString& FieldName, Verse::VValue Self = Verse::VValue());
 	AUTORTFM_DISABLE COREUOBJECT_API static Verse::FOpResult LoadField(Verse::FAllocationContext Context, UObject* Object, const Verse::VShape::VEntry* Field, Verse::VValue Self = Verse::VValue());
+
+	// Like LoadField, but never raises; that case reads as an uninitialized VValue instead.
+	AUTORTFM_DISABLE COREUOBJECT_API static Verse::VValue PeekField(Verse::FAllocationContext Context, UObject* Object, const Verse::VShape::VEntry* Field, Verse::VValue Self = Verse::VValue());
 
 	AUTORTFM_DISABLE COREUOBJECT_API static void VisitMembers(Verse::FAllocationContext, UObject* Object, Verse::FDebuggerVisitor& Visitor);
 

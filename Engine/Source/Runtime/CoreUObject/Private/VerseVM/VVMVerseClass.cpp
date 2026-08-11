@@ -1802,16 +1802,20 @@ void UVerseClass::SetShape(Verse::FAllocationContext Context, Verse::VShape* InS
 	Shape.Set(Context, *InShape);
 }
 
-Verse::FOpResult UVerseClass::LoadField(Verse::FAllocationContext Context, UObject* Object, const Verse::VShape::VEntry* Field, Verse::VValue Self)
+Verse::VValue UVerseClass::PeekField(Verse::FAllocationContext Context, UObject* Object, const Verse::VShape::VEntry* Field, Verse::VValue Self)
 {
 	using namespace Verse;
+
+	V_DIE_UNLESS(Field);
 
 	switch (Field->Type)
 	{
 		case EFieldType::FProperty:
-			return VNativeRef::Get(Context, Object, Field->UProperty);
+			// `Peek` rather than `Get`: `Get` raises on a null UObject instead of reporting it, and
+			// this is the one case that can fail.
+			return VNativeRef::Peek(Context, Object, Field->UProperty);
 		case EFieldType::FPropertyVar:
-			V_RETURN(VNativeRef::New(Context, Object, Field->UProperty));
+			return VNativeRef::New(Context, Object, Field->UProperty);
 		case EFieldType::FVerseProperty:
 		{
 			VRestValue& Slot = *Field->UProperty->ContainerPtrToValuePtr<VRestValue>(Object);
@@ -1820,10 +1824,10 @@ Verse::FOpResult UVerseClass::LoadField(Verse::FAllocationContext Context, UObje
 			{
 				VValue Placeholder = Slot.Get(Context);
 				Placeholder.AsPlaceholder().AddRef(Context);
-				V_RETURN(Placeholder);
+				return Placeholder;
 			}
 
-			V_RETURN(Slot.Get(Context));
+			return Slot.Get(Context);
 		}
 		case EFieldType::Constant:
 		{
@@ -1840,18 +1844,45 @@ Verse::FOpResult UVerseClass::LoadField(Verse::FAllocationContext Context, UObje
 			// Ignore function which are already bound, which are just fields of function type.
 			if (VFunction* Function = FieldValue.DynamicCast<VFunction>(); Function && !Function->HasSelf())
 			{
-				V_RETURN(Function->Bind(Context, Self));
+				return Function->Bind(Context, Self);
 			}
 			else if (VAccessor* Accessor = FieldValue.DynamicCast<VAccessor>())
 			{
-				V_RETURN(VAccessorRef::New(Context, Self, *Accessor));
+				return VAccessorRef::New(Context, Self, *Accessor);
 			}
-			V_RETURN(FieldValue);
+			return FieldValue;
 		}
 		case EFieldType::Offset:
 		default:
 			VERSE_UNREACHABLE();
 	}
+}
+
+Verse::FOpResult UVerseClass::LoadField(Verse::FAllocationContext Context, UObject* Object, const Verse::VShape::VEntry* Field, Verse::VValue Self)
+{
+	using namespace Verse;
+
+	VValue Value = PeekField(Context, Object, Field, Self);
+
+	// A field read reaching a UObject always names something that holds a value, so an uninitialized
+	// result means a null UObject property or a slot that was never given one.
+	if (UNLIKELY(Value.IsUninitialized()))
+	{
+		// A constant lives in the shape rather than in a property, so it has no type to report.
+		FProperty* Property = Field->IsProperty() ? Field->UProperty : nullptr;
+		const FString FieldName = Property ? Object->GetClass()->GetAuthoredNameForField(Property) : TEXT("<constant>");
+		const FString FieldType = Property ? Property->GetCPPType() : TEXT("<constant>");
+		Context.RaiseVerseRuntimeError(
+			ERuntimeDiagnostic::ErrRuntime_NativeInternal,
+			FText::FromString(FString::Printf(
+				TEXT("Uninitialized value reading field '%ls' of type '%ls' on '%ls'."),
+				*FieldName,
+				*FieldType,
+				*Object->GetPathName())));
+		return {FOpResult::Error};
+	}
+
+	V_RETURN(Value);
 }
 
 void UVerseClass::VisitMembers(Verse::FAllocationContext Context, UObject* Object, Verse::FDebuggerVisitor& Visitor)
