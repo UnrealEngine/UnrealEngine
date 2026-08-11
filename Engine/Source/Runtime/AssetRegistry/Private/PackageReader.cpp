@@ -305,8 +305,11 @@ FString FPackageReader::GetLongPackageName() const
 bool FPackageReader::StartSerializeSection(int64 Offset)
 {
 	check(Loader);
-	if (Offset <= 0 || Offset > PackageFileSize)
+
+	if (Offset <= 0 || PackageFileSize < Offset)
 	{
+		// Numbers past the end of the archive, negative numbers and even 0 are invalid seek offsets.
+		// 0 is invalid because byte 0 of a package is the PackageFileSummary, which we do not record an offset to.
 		return false;
 	}
 	ClearError();
@@ -2269,6 +2272,13 @@ namespace UE::AssetRegistry
 		}
 
 		FArchive& Ar = *Args.BinaryNameAwareArchive;
+		if (Args.AssetRegistryDependencyDataOffset <= 0 || Ar.TotalSize() < Args.AssetRegistryDependencyDataOffset)
+		{
+			// Numbers past the end of the archive, negative numbers and even 0 are invalid seek offsets.
+			// 0 is invalid because byte 0 of a package is the PackageFileSummary, which we do not record an offset to.
+			return false;
+		}
+
 		Ar.Seek(Args.AssetRegistryDependencyDataOffset);
 		if (Ar.IsError())
 		{
