@@ -597,7 +597,7 @@ struct FNaniteTraversalClusterCullCallback
 	{
 		if (bVisible && HierarchyNodeSlice.bLeaf)
 		{
-			RequestPageRange(OutStreamingRequests, InstanceData.NaniteRuntimeResourceID, HierarchyNodeSlice.ResourcePageRangeKey, NaniteView.StreamingPriorityCategory, StreamingPriority);
+			RequestPageRange(OutStreamingRequests, InstanceData.NaniteRuntimeResourceID, HierarchyNodeSlice.ResourcePageRangeKey, NaniteView.StreamingPriorityCategory, StreamingPriority, NANITE_STREAMING_REQUEST_FLAG_NONE);
 		}
 
 #if CULLING_PASS == CULLING_PASS_OCCLUSION_MAIN

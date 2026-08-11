@@ -33,9 +33,6 @@ using namespace UE::DerivedData;
 
 #define MAX_RESOURCE_PREFETCH_PAGES			16
 
-#define LRU_INDEX_MASK						0x7FFFFFFFu
-#define LRU_FLAG_REFERENCED_THIS_UPDATE		0x80000000u
-
 #define DEBUG_TRANSCODE_PAGES_REPEATEDLY	0	// TODO: Fix this debug mode
 #define DEBUG_ALLOCATION_STRESS_TEST		0
 
@@ -204,8 +201,37 @@ static FAutoConsoleCommand CVarYourCommand(
 	ECVF_Default
 );
 
-static_assert(NANITE_MAX_GPU_PAGES_BITS + MAX_RUNTIME_RESOURCE_VERSIONS_BITS + NANITE_STREAMING_REQUEST_MAGIC_BITS <= 32,		"Streaming request member RuntimeResourceID_Magic doesn't fit in 32 bits");
-static_assert(NANITE_MAX_RESOURCE_PAGES_BITS + NANITE_MAX_GROUP_PARTS_BITS + NANITE_STREAMING_REQUEST_MAGIC_BITS <= 32,			"Streaming request member PageIndex_NumPages_Magic doesn't fit in 32 bits");
+static int32 GNaniteRayTracingDemandDrivenCLAS = 1;
+static FAutoConsoleVariableRef CVarNaniteRayTracingDemandDrivenCLAS(
+	TEXT("r.RayTracing.Nanite.CLAS.DemandDriven"),
+	GNaniteRayTracingDemandDrivenCLAS,
+	TEXT("Whether to build CLAS only for pages referenced by ray tracing (demand-driven), instead of for every resident page."),
+	FConsoleVariableDelegate::CreateLambda([](IConsoleVariable*)
+		{
+			bPendingPoolReset = true; // reset pool to force all pages to be re-installed
+		}
+	),
+	ECVF_RenderThreadSafe
+);
+
+static int32 GNaniteRayTracingCLASReclaim = 1;
+static FAutoConsoleVariableRef CVarNaniteRayTracingCLASReclaim(
+	TEXT("r.RayTracing.Nanite.CLAS.Reclaim"),
+	GNaniteRayTracingCLASReclaim,
+	TEXT("Whether to free CLAS for resident pages no longer referenced by ray tracing so the pool can be re-targeted as the working set shifts."),
+	ECVF_RenderThreadSafe
+);
+
+static int32 GNaniteRayTracingCLASReclaimMaxPagesPerUpdate = 128;
+static FAutoConsoleVariableRef CVarNaniteRayTracingCLASReclaimMaxPagesPerUpdate(
+	TEXT("r.RayTracing.Nanite.CLAS.Reclaim.MaxPagesPerUpdate"),
+	GNaniteRayTracingCLASReclaimMaxPagesPerUpdate,
+	TEXT("Max pages whose CLAS is reclaimed per update when the pool is under pressure."),
+	ECVF_RenderThreadSafe
+);
+
+static_assert(NANITE_MAX_GPU_PAGES_BITS + MAX_RUNTIME_RESOURCE_VERSIONS_BITS + NANITE_STREAMING_REQUEST_MAGIC_BITS + NANITE_STREAMING_REQUEST_FLAG_BITS <= 32,	"Streaming request member RuntimeResourceID_Packed doesn't fit in 32 bits");
+static_assert(NANITE_MAX_RESOURCE_PAGES_BITS + NANITE_MAX_GROUP_PARTS_BITS + NANITE_STREAMING_REQUEST_MAGIC_BITS <= 32,											"Streaming request member PageIndex_NumPages_Magic doesn't fit in 32 bits");
 
 DECLARE_STATS_GROUP_SORTBYNAME(	TEXT("NaniteStreaming"),					STATGROUP_NaniteStreaming,								STATCAT_Advanced);
 
@@ -247,6 +273,8 @@ DECLARE_FLOAT_COUNTER_STAT(		TEXT("IO Request Size (MB)"),				STAT_NaniteStreami
 DECLARE_DWORD_COUNTER_STAT(		TEXT("Readback Size"),						STAT_NaniteStreaming41_ReadbackSize,					STATGROUP_NaniteStreaming);
 DECLARE_DWORD_COUNTER_STAT(		TEXT("Readback Buffer Size"),				STAT_NaniteStreaming42_ReadbackBufferSize,				STATGROUP_NaniteStreaming);
 
+DECLARE_DWORD_COUNTER_STAT(		TEXT("Page Requests - Ray Tracing"),		STAT_NaniteStreaming50_RayTracingPageRequests,			STATGROUP_NaniteStreaming);
+DECLARE_DWORD_COUNTER_STAT(		TEXT("    GPU"),							STAT_NaniteStreaming51_RayTracingPageRequestsGPU,		STATGROUP_NaniteStreaming);
 
 DECLARE_CYCLE_STAT(				TEXT("AddResource"),						STAT_NaniteStreaming_AddResource,						STATGROUP_NaniteStreaming);
 DECLARE_CYCLE_STAT(				TEXT("RemoveResource"),						STAT_NaniteStreaming_RemoveResource,					STATGROUP_NaniteStreaming);
@@ -292,6 +320,116 @@ FORCEINLINE int32 VerificationLevel()
 	return 0;
 #endif
 }
+
+// Doubly-indexed least-recently-used ordering over registered streaming pages.
+// Two parallel arrays form a bijection:
+//	- RegisteredPageIndexToLRU maps a registered page to its slot in the LRU list;
+//	- LRUToRegisteredPageIndex maps a slot back to its registered page (with the top bit tagging pages referenced this update);
+class FNaniteStreamingLRU
+{
+public:
+	static constexpr uint32 IndexMask = 0x7FFFFFFFu;
+	static constexpr uint32 FlagReferencedThisUpdate = 0x80000000u;
+
+	static uint32 GetRegisteredPageIndex(uint32 Entry)
+	{
+		return Entry & IndexMask;
+	}
+
+	static bool WasReferencedThisUpdate(uint32 Entry)
+	{
+		return (Entry & FlagReferencedThisUpdate) != 0;
+	}
+
+	int32 Num() const
+	{
+		return LRUToRegisteredPageIndex.Num();
+	}
+
+	uint32 GetEntry(int32 LRUIndex) const
+	{
+		return LRUToRegisteredPageIndex[LRUIndex];
+	}
+
+	void Reset(uint32 MaxStreamingPages)
+	{
+		RegisteredPageIndexToLRU.Empty();
+		RegisteredPageIndexToLRU.SetNum(MaxStreamingPages);
+
+		LRUToRegisteredPageIndex.Empty();
+		LRUToRegisteredPageIndex.SetNum(MaxStreamingPages);
+
+		for (uint32 Index = 0; Index < MaxStreamingPages; Index++)
+		{
+			RegisteredPageIndexToLRU[Index] = Index;
+			LRUToRegisteredPageIndex[Index] = Index;
+		}
+
+		bDirty = false;
+	}
+
+	void MoveToEnd(uint32 RegisteredPageIndex)
+	{
+		uint32& LRUIndex = RegisteredPageIndexToLRU[RegisteredPageIndex];
+		check(LRUIndex != INDEX_NONE);
+		check((LRUToRegisteredPageIndex[LRUIndex] & IndexMask) == RegisteredPageIndex);
+
+		LRUToRegisteredPageIndex[LRUIndex] = INDEX_NONE;
+		LRUIndex = LRUToRegisteredPageIndex.Num();
+		LRUToRegisteredPageIndex.Add(RegisteredPageIndex | FlagReferencedThisUpdate);
+
+		bDirty = true;
+	}
+
+	void Compact(uint32 MaxStreamingPages)
+	{
+		if (!bDirty)
+		{
+			return;
+		}
+
+		bDirty = false;
+
+		uint32 WriteIndex = 0;
+		const int32 LRUBufferLength = LRUToRegisteredPageIndex.Num();
+		for (int32 Index = 0; Index < LRUBufferLength; Index++)
+		{
+			const uint32 Entry = LRUToRegisteredPageIndex[Index];
+			if (Entry != INDEX_NONE)
+			{
+				const uint32 RegisteredPageIndex = Entry & IndexMask;
+				LRUToRegisteredPageIndex[WriteIndex] = RegisteredPageIndex;
+				RegisteredPageIndexToLRU[RegisteredPageIndex] = WriteIndex;
+				WriteIndex++;
+			}
+		}
+		check(WriteIndex == MaxStreamingPages);
+		LRUToRegisteredPageIndex.SetNum(WriteIndex);
+	}
+
+	void Verify(uint32 MaxStreamingPages) const
+	{
+		check(RegisteredPageIndexToLRU.Num() == (int32)MaxStreamingPages);
+		check(LRUToRegisteredPageIndex.Num() == (int32)MaxStreamingPages);
+
+		TBitArray<> ReferenceMap;
+		ReferenceMap.Init(false, MaxStreamingPages);
+		for (uint32 RegisteredPageIndex = 0; RegisteredPageIndex < MaxStreamingPages; RegisteredPageIndex++)
+		{
+			const uint32 LRUIndex = RegisteredPageIndexToLRU[RegisteredPageIndex];
+
+			check(!ReferenceMap[LRUIndex]);
+			ReferenceMap[LRUIndex] = true;
+
+			check(LRUToRegisteredPageIndex[LRUIndex] == RegisteredPageIndex);
+		}
+	}
+
+private:
+	TArray<uint32> RegisteredPageIndexToLRU;
+	TArray<uint32> LRUToRegisteredPageIndex;
+	bool bDirty = false;
+};
 
 #if WITH_EDITOR
 	const FValueId NaniteValueId = FValueId::FromName("NaniteStreamingData");
@@ -479,6 +617,9 @@ void FStreamingManager::InitRHI(FRHICommandListBase& RHICmdList)
 	ClusterScatterUpdatesRT = MakePimpl<FOrderedScatterUpdater>(MaxPageInstallsPerUpdate * 128);
 	HierarchyScatterUpdatesRT = MakePimpl<FOrderedScatterUpdater>(MaxPageInstallsPerUpdate * 64);
 
+	LRU = MakePimpl<FNaniteStreamingLRU>();
+	LRURayTracing = MakePimpl<FNaniteStreamingLRU>();
+
 	ResetStreamingStateCPU();
 
 	PageUploader = MakePimpl<FStreamingPageUploader>();
@@ -524,16 +665,8 @@ void FStreamingManager::ResetStreamingStateCPU()
 	RegisteredPageDependencies.Empty();
 	RegisteredPageDependencies.SetNum(MaxStreamingPages);
 
-	RegisteredPageIndexToLRU.Empty();
-	RegisteredPageIndexToLRU.SetNum(MaxStreamingPages);
-
-	LRUToRegisteredPageIndex.Empty();
-	LRUToRegisteredPageIndex.SetNum(MaxStreamingPages);
-	for (uint32 i = 0; i < MaxStreamingPages; i++)
-	{
-		RegisteredPageIndexToLRU[i] = i;
-		LRUToRegisteredPageIndex[i] = i;
-	}
+	LRU->Reset(MaxStreamingPages);
+	LRURayTracing->Reset(MaxStreamingPages);
 
 	ResidentPages.Empty();
 	ResidentPages.SetNum(MaxStreamingPages);
@@ -794,7 +927,7 @@ void FStreamingManager::Remove( FResources* Resources )
 		{
 			const uint32 VirtualPageIndex = VirtualPageRangeStart + PageIndex;
 			const uint32 RegisteredPageIndex = RegisteredVirtualPages[VirtualPageIndex].RegisteredPageIndex;
-			if(RegisteredPageIndex != INDEX_NONE)
+			if(RegisteredPageIndex != FRegisteredVirtualPage::InvalidRegisteredPageIndex)
 			{
 				RegisteredPages[RegisteredPageIndex] = FRegisteredPage();
 				RegisteredPageDependencies[RegisteredPageIndex].Reset();
@@ -804,6 +937,9 @@ void FStreamingManager::Remove( FResources* Resources )
 			const uint32 ResidentPageIndex = ResidentVirtualPages[VirtualPageIndex].ResidentPageIndex;
 			if (ResidentPageIndex != INVALID_RESIDENT_PAGE_INDEX)
 			{
+				// We are freeing pages in arbitrary dependency order and without bApplyFixup so need to manually clear ClasDependentCount.
+				ResidentPages[ResidentPageIndex].ClasDependentCount = 0;
+
 				UninstallResidentPage(ResidentPageIndex, MaxStreamingPages, nullptr, false);
 				check(ResidentVirtualPages[VirtualPageIndex] == FResidentVirtualPage());
 			}
@@ -924,7 +1060,7 @@ void FStreamingManager::RegisterStreamingPage(uint32 RegisteredPageIndex, const 
 
 		const uint32 DependencyVirtualPageIndex = VirtualPageRangeStart + DependencyPageIndex;
 		const uint32 DependencyRegisteredPageIndex = RegisteredVirtualPages[DependencyVirtualPageIndex].RegisteredPageIndex;
-		check(DependencyRegisteredPageIndex != INDEX_NONE);
+		check(DependencyRegisteredPageIndex != FRegisteredVirtualPage::InvalidRegisteredPageIndex);
 		
 		FRegisteredPage& DependencyPage = RegisteredPages[DependencyRegisteredPageIndex];
 		check(DependencyPage.RefCount != 0xFF);
@@ -936,9 +1072,10 @@ void FStreamingManager::RegisterStreamingPage(uint32 RegisteredPageIndex, const 
 	RegisteredPage = FRegisteredPage();
 	RegisteredPage.Key = Key;
 	RegisteredPage.VirtualPageIndex = VirtualPageRangeStart + Key.PageIndex;
-	
-	RegisteredVirtualPages[RegisteredPage.VirtualPageIndex].RegisteredPageIndex = RegisteredPageIndex;
-	MoveToEndOfLRUList(RegisteredPageIndex);
+
+	FRegisteredVirtualPage& VirtualPage = RegisteredVirtualPages[RegisteredPage.VirtualPageIndex];
+	VirtualPage.RegisteredPageIndex = RegisteredPageIndex;
+	MoveToEndOfLRUList(RegisteredPageIndex, VirtualPage.bReferencedInRayTracing);
 }
 
 void FStreamingManager::UnregisterStreamingPage( const FPageKey& Key )
@@ -959,7 +1096,7 @@ void FStreamingManager::UnregisterStreamingPage( const FPageKey& Key )
 	const uint32 VirtualPageRangeStart = RootPage->VirtualPageRangeStart;
 
 	const uint32 RegisteredPageIndex = RegisteredVirtualPages[VirtualPageRangeStart + Key.PageIndex].RegisteredPageIndex;
-	check(RegisteredPageIndex != INDEX_NONE);
+	check(RegisteredPageIndex != FRegisteredVirtualPage::InvalidRegisteredPageIndex);
 	FRegisteredPage& RegisteredPage = RegisteredPages[RegisteredPageIndex];
 
 	// Decrement reference counts of dependencies.
@@ -1000,14 +1137,14 @@ bool FStreamingManager::ArePagesCommitted(const FResources& Resources, FPageRang
             if (Resources.IsRootPage(PageIndex))
             {
                 const uint32 RootPageIndex = Resources.RootPageIndex + PageIndex;
-                return bRayTracing ? RootPageInfos[RootPageIndex].bClasInstalled : true;
+                return bRayTracing ? RootPageInfos[RootPageIndex].ClasState == EClasState::Installed : true;
             }
 
 			const uint32 ResidentPageIndex = ResidentVirtualPages[VirtualPageRangeStart + PageIndex].ResidentPageIndex;
 			if (ResidentPageIndex != INVALID_RESIDENT_PAGE_INDEX)
 			{
 				check(ResidentPages[ResidentPageIndex].Key == FPageKey(RuntimeResourceID, PageIndex));
-				return bRayTracing ? ResidentPages[ResidentPageIndex].bClasInstalled : true;
+				return bRayTracing ? ResidentPages[ResidentPageIndex].ClasState == EClasState::Installed : true;
 			}
 
 			return false;
@@ -1030,7 +1167,7 @@ bool FStreamingManager::ArePageDependenciesCommitted(const FResources& Resources
         if (Resources.IsRootPage(DependencyPageIndex))
         {
             const uint32 RootPageIndex = Resources.RootPageIndex + DependencyPageIndex;
-            if (bRayTracing && !RootPageInfos[RootPageIndex].bClasInstalled)
+            if (bRayTracing && RootPageInfos[RootPageIndex].ClasState != EClasState::Installed)
             {
                 return false;
             }
@@ -1045,7 +1182,7 @@ bool FStreamingManager::ArePageDependenciesCommitted(const FResources& Resources
 
             check(ResidentPages[ResidentPageIndex].Key == FPageKey(RuntimeResourceID, DependencyPageIndex));
 
-            if (bRayTracing && !ResidentPages[ResidentPageIndex].bClasInstalled)
+            if (bRayTracing && ResidentPages[ResidentPageIndex].ClasState != EClasState::Installed)
             {
                 return false;
             }
@@ -1391,8 +1528,8 @@ void FStreamingManager::ProcessModifiedClasStatus(FRDGBuilder& GraphBuilder, TCo
 				continue;
 			}
 
-			check(!ResidentPage.bClasResident);
-			ResidentPage.bClasResident = true;
+			check(ResidentPage.ClasState < EClasState::Resident);
+			ResidentPage.ClasState = EClasState::Resident;
 		}
 		else
 		{
@@ -1404,8 +1541,8 @@ void FStreamingManager::ProcessModifiedClasStatus(FRDGBuilder& GraphBuilder, TCo
 				continue; // Resource was removed between readback and now
 			}
 
-			check(!RootPageInfo.bClasResident);
-			RootPageInfo.bClasResident = true;
+			check(RootPageInfo.ClasState < EClasState::Resident);
+			RootPageInfo.ClasState = EClasState::Resident;
 		}
 
 		PagesPendingClasInstallation.Add(GPUPageIndex);
@@ -1436,7 +1573,7 @@ void FStreamingManager::ProcessModifiedClasStatus(FRDGBuilder& GraphBuilder, TCo
 					continue;
 				}
 
-				ResidentPage.bClasInstalled = true;
+				ResidentPage.ClasState = EClasState::Installed;
 
 				ApplyFixups(*ResidentPageFixupChunks[GPUPageIndex], Resources, nullptr, MaxStreamingPages, MAX_uint32, VirtualPageRangeStart, false, true, false, true);
 			}
@@ -1452,7 +1589,7 @@ void FStreamingManager::ProcessModifiedClasStatus(FRDGBuilder& GraphBuilder, TCo
 					continue;
 				}
 
-				RootPageInfo.bClasInstalled = true;
+				RootPageInfo.ClasState = EClasState::Installed;
 
 				ApplyFixups(*RootPageInfo.FixupChunk, Resources, nullptr, MaxStreamingPages, MAX_uint32, RootPageInfo.VirtualPageRangeStart, false, false, true, true);
 			}
@@ -1530,7 +1667,7 @@ void FStreamingManager::UninstallAllClas(FRDGBuilder& GraphBuilder)
 	ForEachResidentPageInDependencyOrder(MaxStreamingPages, [this](uint32 GPUPageIndex)
 		{
 			FResidentPage& ResidentPage = ResidentPages[GPUPageIndex];
-			if (ResidentPage.bClasInstalled)
+			if (ResidentPage.ClasState == EClasState::Installed)
 			{
 				FRootPageInfo* RootPageInfo = GetRootPage(ResidentPage.Key.RuntimeResourceID);
 				check(RootPageInfo);
@@ -1538,24 +1675,28 @@ void FStreamingManager::UninstallAllClas(FRDGBuilder& GraphBuilder)
 				FResources& Resources = *RootPageInfo->Resources;
 
 				ApplyFixups(*ResidentPageFixupChunks[GPUPageIndex], Resources, nullptr, MaxStreamingPages, ResidentPage.Key.PageIndex, RootPageInfo->VirtualPageRangeStart, true, true, false, true);
-				ResidentPage.bClasInstalled = false;
 			}
 
-			ResidentPage.bClasResident = false;
+			if (ResidentPage.ClasState > EClasState::Requested)
+			{
+				ResidentPage.ClasState = EClasState::Requested;
+			}
 		});
 
 	// Uninstall CLAS for root pages
 	for (uint32 RootPageIndex = 0; RootPageIndex < (uint32)RootPageInfos.Num(); RootPageIndex++)
 	{
 		FRootPageInfo& RootPageInfo = RootPageInfos[RootPageIndex];
-		if (RootPageInfo.bClasInstalled && RootPageInfo.RuntimeResourceID != INDEX_NONE && RootPageInfo.FixupChunk)	// FixupChunk when the resource has been added, but ProcessNewResources hasn't run yet
+		if (RootPageInfo.ClasState == EClasState::Installed && RootPageInfo.RuntimeResourceID != INDEX_NONE && RootPageInfo.FixupChunk)	// FixupChunk when the resource has been added, but ProcessNewResources hasn't run yet
 		{
 			const uint32 LocalPageIndex = RootPageIndex - RootPageInfo.Resources->RootPageIndex;
 			ApplyFixups(*RootPageInfo.FixupChunk, *RootPageInfo.Resources, nullptr, MaxStreamingPages, LocalPageIndex, RootPageInfo.VirtualPageRangeStart, true, true, false, true);
-			RootPageInfo.bClasInstalled = false;
 		}
 
-		RootPageInfo.bClasResident = false;
+		if (RootPageInfo.ClasState > EClasState::Requested)
+		{
+			RootPageInfo.ClasState = EClasState::Requested;
+		}
 	}
 
 	const bool bVerify = VerificationLevel() >= 1;
@@ -1565,6 +1706,210 @@ void FStreamingManager::UninstallAllClas(FRDGBuilder& GraphBuilder)
 	ClusterScatterUpdatesRT->Flush(GraphBuilder, GraphBuilder.CreateUAV(GraphBuilder.RegisterExternalBuffer(ClusterPageData.DataBuffer)));
 
 	PagesPendingClasInstallation.Reset();
+}
+
+#if DO_CHECK
+void FStreamingManager::VerifyRayTracingClasState(const TMap<uint32, uint32>& RTInstalledNumClusters)
+{
+	// RTInstalledNumClusters is a GPUPageIndex->NumClusters view of the ray tracing manager's PageDataMap.
+
+	check(!AsyncState.bUpdateActive);
+
+	// Recompute ClasDependentCount from scratch and compare against the incrementally-maintained field.
+	TArray<uint32> ExpectedClasDependentCount;
+	ExpectedClasDependentCount.Init(0u, MaxStreamingPages);
+	for (uint32 GPUPageIndex = 0; GPUPageIndex < MaxStreamingPages; GPUPageIndex++)
+	{
+		const FResidentPage& ResidentPage = ResidentPages[GPUPageIndex];
+		if (ResidentPage.Key.RuntimeResourceID == INDEX_NONE || ResidentPage.ClasState == EClasState::None)
+		{
+			continue;
+		}
+
+		const FRootPageInfo* RootPageInfo = GetRootPage(ResidentPage.Key.RuntimeResourceID);
+		check(RootPageInfo);
+		const FResources& Resources = *RootPageInfo->Resources;
+
+		ForEachResidentDependency(Resources, ResidentPage.Key.PageIndex, RootPageInfo->VirtualPageRangeStart, [&ExpectedClasDependentCount](uint32 DependencyResidentPageIndex)
+		{
+			++ExpectedClasDependentCount[DependencyResidentPageIndex];
+		});
+	}
+
+	for (uint32 GPUPageIndex = 0; GPUPageIndex < MaxStreamingPages; GPUPageIndex++)
+	{
+		const FResidentPage& ResidentPage = ResidentPages[GPUPageIndex];
+
+		checkf(ResidentPage.ClasDependentCount == ExpectedClasDependentCount[GPUPageIndex],
+			TEXT("RT CLAS verify: ClasDependentCount mismatch at page %u (field %u, expected %u)"),
+			GPUPageIndex, ResidentPage.ClasDependentCount, ExpectedClasDependentCount[GPUPageIndex]);
+
+		if (ResidentPage.ClasState == EClasState::Installed)
+		{
+			const uint32* RTNumClusters = RTInstalledNumClusters.Find(GPUPageIndex);
+			checkf(RTNumClusters != nullptr,
+				TEXT("RT CLAS verify: page %u is routed but not owned by the ray tracing manager"), GPUPageIndex);
+			checkf(*RTNumClusters == ResidentPageFixupChunks[GPUPageIndex]->Header.NumClusters,
+				TEXT("RT CLAS verify: routed page %u cluster-count mismatch (RT %u, streaming %u)"),
+				GPUPageIndex, *RTNumClusters, ResidentPageFixupChunks[GPUPageIndex]->Header.NumClusters);
+		}
+	}
+
+	for (const FPageInfo& PageInfo : UninstalledPages)
+	{
+		if (PageInfo.GPUPageIndex < MaxStreamingPages)
+		{
+			checkf(ResidentPages[PageInfo.GPUPageIndex].ClasState != EClasState::Installed,
+				TEXT("RT CLAS verify: page %u is queued for CLAS free but still routed"), PageInfo.GPUPageIndex);
+		}
+	}
+
+	// Everything the ray tracing manager owns maps to consistent streaming state.
+	for (const TPair<uint32, uint32>& Entry : RTInstalledNumClusters)
+	{
+		const uint32 GPUPageIndex = Entry.Key;
+		const uint32 RTNumClusters = Entry.Value;
+		if (GPUPageIndex < MaxStreamingPages)
+		{
+			const FResidentPage& ResidentPage = ResidentPages[GPUPageIndex];
+			checkf(ResidentPage.ClasState >= EClasState::Requested,
+				TEXT("RT CLAS verify: ray tracing manager owns streaming page %u but it is not requested"), GPUPageIndex);
+			checkf(ResidentPage.Key.RuntimeResourceID != INDEX_NONE,
+				TEXT("RT CLAS verify: ray tracing manager owns streaming page %u but it is not resident"), GPUPageIndex);
+			checkf(ResidentPageFixupChunks[GPUPageIndex]->Header.NumClusters == RTNumClusters,
+				TEXT("RT CLAS verify: owned streaming page %u cluster-count mismatch (RT %u, streaming %u)"),
+				GPUPageIndex, RTNumClusters, ResidentPageFixupChunks[GPUPageIndex]->Header.NumClusters);
+		}
+		else
+		{
+			const uint32 RootPageIndex = GPUPageIndex - MaxStreamingPages;
+			checkf(RootPageInfos.IsValidIndex(RootPageIndex) && RootPageInfos[RootPageIndex].RuntimeResourceID != INDEX_NONE,
+				TEXT("RT CLAS verify: ray tracing manager owns root page %u but it is not present"), GPUPageIndex);
+		}
+	}
+}
+#endif // DO_CHECK
+
+void FStreamingManager::ForEachResidentDependency(const FResources& Resources, uint32 PageIndex, uint32 VirtualPageRangeStart, TFunctionRef<void(uint32 DependencyResidentPageIndex)> Func)
+{
+	const FPageStreamingState& PageStreamingState = Resources.PageStreamingStates[PageIndex];
+	for (uint32 i = 0; i < PageStreamingState.DependenciesNum; i++)
+	{
+		const uint32 DependencyPageIndex = Resources.PageDependencies[PageStreamingState.DependenciesStart + i];
+		if (Resources.IsRootPage(DependencyPageIndex))
+		{
+			continue;
+		}
+
+		const uint32 DependencyResidentPageIndex = ResidentVirtualPages[VirtualPageRangeStart + DependencyPageIndex].ResidentPageIndex;
+		if (DependencyResidentPageIndex != INVALID_RESIDENT_PAGE_INDEX)
+		{
+			Func(DependencyResidentPageIndex);
+		}
+	}
+}
+
+void FStreamingManager::AdjustClasDependentCounts(const FResources& Resources, uint32 PageIndex, uint32 VirtualPageRangeStart, bool bIncrement)
+{
+	// A page's CLAS depends on its (streaming) dependency pages' CLAS. 
+	// When this page's CLAS is requested it becomes a CLAS-dependent of each dependency (+1); when freed, it stops (-1).
+	// Reclaim uses the resulting ClasDependentCount to only free pages with no CLAS-requested dependents (leaves of the CLAS dependency graph).
+	ForEachResidentDependency(Resources, PageIndex, VirtualPageRangeStart, [this, bIncrement](uint32 DependencyResidentPageIndex)
+	{
+		FResidentPage& DependencyPage = ResidentPages[DependencyResidentPageIndex];
+		if (bIncrement)
+		{
+			++DependencyPage.ClasDependentCount;
+		}
+		else
+		{
+			check(DependencyPage.ClasDependentCount > 0);
+			--DependencyPage.ClasDependentCount;
+		}
+	});
+}
+
+uint32 FStreamingManager::ReclaimRayTracingClas(FRDGBuilder& GraphBuilder, uint32 MaxPagesToReclaim)
+{
+	check(IsInRenderingThread());
+	check(!AsyncState.bUpdateActive);
+
+	if (!GNaniteRayTracingCLASReclaim || !GNaniteRayTracingDemandDrivenCLAS || MaxPagesToReclaim == 0u)
+	{
+		return 0u;
+	}
+
+	const uint32 MaxThisUpdate = FMath::Min(MaxPagesToReclaim, (uint32)FMath::Max(0, GNaniteRayTracingCLASReclaimMaxPagesPerUpdate));
+
+	uint32 NumReclaimed = 0u;
+
+	// Walk the ray tracing LRU from the front (least-recently ray-tracing-referenced).
+	const uint32 LRUBufferLength = LRURayTracing->Num();
+	for (uint32 i = 0; i < LRUBufferLength && NumReclaimed < MaxThisUpdate; i++)
+	{
+		const uint32 Entry = LRURayTracing->GetEntry(i);
+		if (Entry == INDEX_NONE)
+		{
+			continue;
+		}
+
+		const uint32 GPUPageIndex = FNaniteStreamingLRU::GetRegisteredPageIndex(Entry);	// == RegisteredPageIndex for a streaming page
+		FResidentPage& ResidentPage = ResidentPages[GPUPageIndex];
+
+		if (ResidentPage.Key.RuntimeResourceID == INDEX_NONE)
+		{
+			continue;
+		}
+
+		FRootPageInfo* RootPageInfo = GetRootPage(ResidentPage.Key.RuntimeResourceID);
+		check(RootPageInfo);
+		FResources& Resources = *RootPageInfo->Resources;
+
+		const uint32 VirtualPageRangeStart = RootPageInfo->VirtualPageRangeStart;
+		const FRegisteredVirtualPage& VirtualPage = RegisteredVirtualPages[VirtualPageRangeStart + ResidentPage.Key.PageIndex];
+
+		// Reclaim a page which is a leaf in the CLAS dependency graph (ie: ClasDependentCount == 0) and not currently referenced in ray tracing
+		if (ResidentPage.ClasState == EClasState::None || ResidentPage.ClasDependentCount != 0 || VirtualPage.bReferencedInRayTracing)
+		{
+			continue;
+		}
+
+		const uint32 NumClusters = ResidentPageFixupChunks[GPUPageIndex]->Header.NumClusters;
+
+		// The page only needs its hierarchy references cleared if EClasState::Installed.
+		// A resident-but-not-installed page (CLAS built, holding pool, still awaiting its dependencies) just needs to return the chunks.
+		if (ResidentPage.ClasState == EClasState::Installed)
+		{
+			// Remove the page's clusters from the ray tracing hierarchy cut.
+			ApplyFixups(*ResidentPageFixupChunks[GPUPageIndex], Resources, nullptr, MaxStreamingPages, ResidentPage.Key.PageIndex, VirtualPageRangeStart, true, true, false, true);
+		}
+
+		FPageInfo PageInfo{ GPUPageIndex, NumClusters, ResidentPage.Key.RuntimeResourceID };
+		if (InstalledPages.Remove(PageInfo) == 0)
+		{
+			UninstalledPages.Add(PageInfo);
+		}
+
+		// This page is losing its CLAS, so it stops being a CLAS-dependent of its dependencies.
+		AdjustClasDependentCounts(Resources, ResidentPage.Key.PageIndex, VirtualPageRangeStart, /*bIncrement*/ false);
+
+		ResidentPage.ClasState = EClasState::None;
+
+		PagesPendingClasInstallation.Remove(GPUPageIndex);
+
+		++NumReclaimed;
+	}
+
+	if (NumReclaimed > 0u)
+	{
+		const bool bVerify = VerificationLevel() >= 1;
+		HierarchyScatterUpdatesRT->ResolveOverwrites(bVerify);
+		ClusterScatterUpdatesRT->ResolveOverwrites(bVerify);
+		HierarchyScatterUpdatesRT->Flush(GraphBuilder, GraphBuilder.CreateUAV(GraphBuilder.RegisterExternalBuffer(Hierarchy.DataBuffer)));
+		ClusterScatterUpdatesRT->Flush(GraphBuilder, GraphBuilder.CreateUAV(GraphBuilder.RegisterExternalBuffer(ClusterPageData.DataBuffer)));
+	}
+
+	return NumReclaimed;
 }
 
 void FStreamingManager::UninstallResidentPage(uint32 GPUPageIndex, uint32 NumStreamingPages, const TSet<uint32>* NoWriteGPUPages, bool bApplyFixup)
@@ -1584,6 +1929,12 @@ void FStreamingManager::UninstallResidentPage(uint32 GPUPageIndex, uint32 NumStr
 		{
 			ApplyFixups(*ResidentPageFixupChunks[GPUPageIndex], Resources, NoWriteGPUPages, NumStreamingPages, ResidentPage.Key.PageIndex, RootPageInfo->VirtualPageRangeStart, true, true, false, false);
 			ApplyFixups(*ResidentPageFixupChunks[GPUPageIndex], Resources, NoWriteGPUPages, NumStreamingPages, ResidentPage.Key.PageIndex, RootPageInfo->VirtualPageRangeStart, true, true, false, true);
+
+			if (ResidentPage.ClasState >= EClasState::Requested)
+			{
+				// This page is losing its CLAS, so it stops being a CLAS-dependent of its dependencies.
+				AdjustClasDependentCounts(Resources, ResidentPage.Key.PageIndex, RootPageInfo->VirtualPageRangeStart, /*bIncrement*/ false);
+			}
 		}
 
 		const uint32 NumClusters = ResidentPageFixupChunks[GPUPageIndex]->Header.NumClusters;
@@ -1592,12 +1943,11 @@ void FStreamingManager::UninstallResidentPage(uint32 GPUPageIndex, uint32 NumStr
 		check(Resources.NumResidentClusters > 0);
 		check(Resources.NumResidentClusters <= Resources.NumClusters);
 		ModifiedResources.Add(ResidentPage.Key.RuntimeResourceID, Resources.NumResidentClusters);
+
+		FPageInfo PageInfo{ GPUPageIndex, NumClusters, ResidentPage.Key.RuntimeResourceID };
+		if (ResidentPage.ClasState >= EClasState::Requested && InstalledPages.Remove(PageInfo) == 0)
 		{
-			FPageInfo PageInfo{ GPUPageIndex, NumClusters, ResidentPage.Key.RuntimeResourceID };
-			if (InstalledPages.Remove(PageInfo) == 0)
-			{
-				UninstalledPages.Add(PageInfo);
-			}
+			UninstalledPages.Add(PageInfo);
 		}
 
 		if (ResidentPageFixupChunks[GPUPageIndex]->GetSize() <= 1024)
@@ -1615,13 +1965,18 @@ void FStreamingManager::UninstallResidentPage(uint32 GPUPageIndex, uint32 NumStr
 		HierarchyDepthManager->Remove(ResidentPage.MaxHierarchyDepth);
 
 		ResidentVirtualPages[RootPageInfo->VirtualPageRangeStart + ResidentPage.Key.PageIndex].ResidentPageIndex = INVALID_RESIDENT_PAGE_INDEX;
+
+		check(ResidentPage.ClasDependentCount == 0);
+
+		ResidentPage.Key.RuntimeResourceID = INDEX_NONE;
+		ResidentPage.ClasState = EClasState::None;
+
+		PagesPendingClasInstallation.Remove(GPUPageIndex);
 	}
-
-	ResidentPage.Key.RuntimeResourceID = INDEX_NONE;
-	ResidentPage.bClasResident = false;
-	ResidentPage.bClasInstalled = false;
-
-	PagesPendingClasInstallation.Remove(GPUPageIndex);
+	else
+	{
+		check(ResidentPage.ClasState == EClasState::None && !PagesPendingClasInstallation.Contains(GPUPageIndex));
+	}
 }
 
 void FStreamingManager::UninstallAllResidentPages(uint32 NumStreamingPages)
@@ -1816,8 +2171,16 @@ void FStreamingManager::InstallReadyPages( uint32 NumReadyOrSkippedPages )
 			Resources.NumResidentClusters += FixupChunk->Header.NumClusters;
 			check(Resources.NumResidentClusters > 0);
 			check(Resources.NumResidentClusters <= Resources.NumClusters);
+			check(ResidentPage.ClasState == EClasState::None);
 			ModifiedResources.Add(PendingPage.InstallKey.RuntimeResourceID, Resources.NumResidentClusters);
-			InstalledPages.Add(FPageInfo{ PendingPage.GPUPageIndex, FixupChunk->Header.NumClusters, PendingPage.InstallKey.RuntimeResourceID });
+			if (!GNaniteRayTracingDemandDrivenCLAS)
+			{
+				// Legacy: build CLAS for every resident page.
+				// In demand-driven mode CLAS is instead requested lazily in SelectHighestPriorityPagesAndUpdateLRU for pages actually referenced by ray tracing.
+				InstalledPages.Add(FPageInfo{ PendingPage.GPUPageIndex, FixupChunk->Header.NumClusters, PendingPage.InstallKey.RuntimeResourceID });
+				ResidentPage.ClasState = EClasState::Requested;
+				AdjustClasDependentCounts(Resources, PendingPage.InstallKey.PageIndex, VirtualPageRangeStart, /*bIncrement*/ true);
+			}
 
 			// Build list of GPU page dependencies
 			GPUPageDependencies.Reset();
@@ -1993,15 +2356,16 @@ FRDGBuffer* FStreamingManager::ResizePoolAllocationIfNeeded(FRDGBuilder& GraphBu
 				FRootPageInfo& RootPageInfo = RootPageInfos[RootPageIndex];
 				if (RootPageInfo.RuntimeResourceID != INDEX_NONE && RootPageInfo.FixupChunk)	// FixupChunk when the resource has been added, but ProcessNewResources hasn't run yet
 				{
-					if (RootPageInfo.bClasInstalled)
+					if (RootPageInfo.ClasState == EClasState::Installed)
 					{
 						const uint32 LocalPageIndex = RootPageIndex - RootPageInfo.Resources->RootPageIndex;
 						ApplyFixups(*RootPageInfo.FixupChunk, *RootPageInfo.Resources, nullptr, MaxStreamingPages, LocalPageIndex, RootPageInfo.VirtualPageRangeStart, true, true, false, true);
-
-						RootPageInfo.bClasInstalled = false;
 					}
 
-					RootPageInfo.bClasResident = false;
+					if (RootPageInfo.ClasState > EClasState::Requested)
+					{
+						RootPageInfo.ClasState = EClasState::Requested;
+					}
 
 					ApplyFixups(*RootPageInfo.FixupChunk, *RootPageInfo.Resources, nullptr, MaxStreamingPages, MAX_uint32, RootPageInfo.VirtualPageRangeStart, false, false, true, false);
 
@@ -2481,7 +2845,7 @@ void FStreamingManager::AddPendingExplicitRequests()
 				const uint32 Priority = FMath::Min(Packed | ((1 << (NANITE_MAX_RESOURCE_PAGES_BITS + 1)) - 1), NANITE_MAX_PRIORITY_BEFORE_PARENTS);	// Round quantized priority up
 				if (PageIndex >= Resources->NumRootPages && PageIndex < (uint32)Resources->PageStreamingStates.Num())
 				{
-					AddRequest(Resources->RuntimeResourceID, PageIndex, Priority);
+					AddRequest(Resources->RuntimeResourceID, PageIndex, Priority, false);
 					NumPageRequests++;
 				}
 			}
@@ -2518,7 +2882,7 @@ void FStreamingManager::AddPendingResourcePrefetchRequests()
 				const uint32 Priority = NANITE_MAX_PRIORITY_BEFORE_PARENTS - Prefetch.NumFramesUntilRender;	// Prefetching has highest priority. Prioritize requests closer to the deadline higher.
 																											// TODO: Calculate appropriate priority based on bounds
 
-				AddRequest(Prefetch.RuntimeResourceID, PageIndex, Priority);
+				AddRequest(Prefetch.RuntimeResourceID, PageIndex, Priority, false);
 			}
 		}
 		Prefetch.NumFramesUntilRender--;	// Keep the request alive until projected first render
@@ -2621,16 +2985,17 @@ void FStreamingManager::SanityCheckStreamingRequests(const FGPUStreamingRequest*
 	for (uint32 Index = 0; Index < NumStreamingRequests; Index++)
 	{
 		const FGPUStreamingRequest& GPURequest = StreamingRequestsPtr[Index];
+		const uint32 RuntimeResourceID_Magic = GPURequest.RuntimeResourceID_Packed & ~NANITE_STREAMING_REQUEST_FLAG_RAYTRACING;
 
 		// Validate request magics
-		if ((GPURequest.RuntimeResourceID_Magic & 0x30) != 0x10 ||
+		if ((RuntimeResourceID_Magic & 0x30) != 0x10 ||
 			(GPURequest.Priority_Magic & 0x30) != 0x20)
 		{
 			UE_LOGF(LogNaniteStreaming, Fatal, "Validation of Nanite streaming request failed! The magic doesn't match. This likely indicates an issue with the GPU readback.");
 		}
 
 		// Validate that requests are from the same frame
-		const uint32 FrameNibble0 = GPURequest.RuntimeResourceID_Magic & 0xF;
+		const uint32 FrameNibble0 = RuntimeResourceID_Magic & 0xF;
 		const uint32 FrameNibble1 = GPURequest.Priority_Magic & 0xF;
 		if (FrameNibble0 != FrameNibble1 || (PrevFrameNibble != ~0u && FrameNibble0 != PrevFrameNibble))
 		{
@@ -2638,7 +3003,7 @@ void FStreamingManager::SanityCheckStreamingRequests(const FGPUStreamingRequest*
 		}
 		PrevFrameNibble = FrameNibble0;
 
-		FResources* Resources = GetResources(GPURequest.RuntimeResourceID_Magic >> NANITE_STREAMING_REQUEST_MAGIC_BITS);
+		FResources* Resources = GetResources(RuntimeResourceID_Magic >> NANITE_STREAMING_REQUEST_MAGIC_BITS);
 		if (Resources)
 		{
 			if (GPURequest.ResourcePageRangeKey.IsEmpty())
@@ -2660,12 +3025,12 @@ void FStreamingManager::SanityCheckStreamingRequests(const FGPUStreamingRequest*
 }
 #endif
 
-bool FStreamingManager::AddRequest(uint32 RuntimeResourceID, uint32 PageIndex, uint32 VirtualPageIndex, uint32 Priority)
+bool FStreamingManager::AddRequest(uint32 RuntimeResourceID, uint32 PageIndex, uint32 VirtualPageIndex, uint32 Priority, bool bReferencedInRayTracing)
 {
 	check(Priority != 0u);
 
 	FRegisteredVirtualPage& VirtualPage = RegisteredVirtualPages[VirtualPageIndex];
-	if (VirtualPage.RegisteredPageIndex != INDEX_NONE)
+	if (VirtualPage.RegisteredPageIndex != FRegisteredVirtualPage::InvalidRegisteredPageIndex)
 	{
 		if (VirtualPage.Priority == 0u)
 		{
@@ -2682,15 +3047,24 @@ bool FStreamingManager::AddRequest(uint32 RuntimeResourceID, uint32 PageIndex, u
 
 	const bool bUpdatedPriority = Priority > VirtualPage.Priority;
 	VirtualPage.Priority = bUpdatedPriority ? Priority : VirtualPage.Priority;
-	return bUpdatedPriority;
+
+	const bool bUpdatedReferencedInRayTracing = !VirtualPage.bReferencedInRayTracing && bReferencedInRayTracing;
+	VirtualPage.bReferencedInRayTracing |= bReferencedInRayTracing;
+
+	if (bUpdatedReferencedInRayTracing)
+	{
+		++NumRequestedPagesRayTracing;
+	}
+
+	return bUpdatedPriority || bUpdatedReferencedInRayTracing;
 }
 
-bool FStreamingManager::AddRequest(uint32 RuntimeResourceID, uint32 PageIndex, uint32 Priority)
+bool FStreamingManager::AddRequest(uint32 RuntimeResourceID, uint32 PageIndex, uint32 Priority, bool bReferencedInRayTracing)
 {
 	const FRootPageInfo* RootPageInfo = GetRootPage(RuntimeResourceID);
 	if (RootPageInfo)
 	{
-		return AddRequest(RuntimeResourceID, PageIndex, RootPageInfo->VirtualPageRangeStart + PageIndex, Priority);
+		return AddRequest(RuntimeResourceID, PageIndex, RootPageInfo->VirtualPageRangeStart + PageIndex, Priority, bReferencedInRayTracing);
 	}
 	return false;
 }
@@ -2707,15 +3081,17 @@ void FStreamingManager::AddPendingGPURequests()
 		return;
 	}
 
+	uint32 NumStreamingRequestsRayTracing = 0;
+
 	class FUpdatePagePriority
 	{
 	public:
 		// NOTE: It is crucial for performance that this is inlined, but that doesn't happen consistently if it is a lambda.
-		FORCEINLINE void operator()(FStreamingManager& StreamingManager, uint32 RuntimeResourceID, uint32 VirtualPageRangeStart, uint32 PageIndex, uint32 Priority)
+		FORCEINLINE void operator()(FStreamingManager& StreamingManager, uint32 RuntimeResourceID, uint32 VirtualPageRangeStart, uint32 PageIndex, uint32 Priority, bool bReferencedInRayTracing)
 		{
 			const uint32 VirtualPageIndex = VirtualPageRangeStart + PageIndex;
 			FRegisteredVirtualPage& VirtualPage = StreamingManager.RegisteredVirtualPages[VirtualPageIndex];
-			if (VirtualPage.RegisteredPageIndex != INDEX_NONE)
+			if (VirtualPage.RegisteredPageIndex != FRegisteredVirtualPage::InvalidRegisteredPageIndex)
 			{
 				if (VirtualPage.Priority == 0u)
 				{
@@ -2730,7 +3106,13 @@ void FStreamingManager::AddPendingGPURequests()
 				}
 			}
 
+			if (bReferencedInRayTracing && !VirtualPage.bReferencedInRayTracing)
+			{
+				++StreamingManager.NumRequestedPagesRayTracing;
+			}
+
 			VirtualPage.Priority = FMath::Max(VirtualPage.Priority, Priority);	// TODO: Preserve old behavior. We should redo priorities to accumulation
+			VirtualPage.bReferencedInRayTracing |= bReferencedInRayTracing;
 		}
 	} UpdatePagePriority;
 
@@ -2745,14 +3127,21 @@ void FStreamingManager::AddPendingGPURequests()
 	do
 	{
 		const FGPUStreamingRequest& GPURequest = *StreamingRequestsPtr;
+		const uint32 RuntimeResourceID_Magic = GPURequest.RuntimeResourceID_Packed & ~NANITE_STREAMING_REQUEST_FLAG_RAYTRACING;
 #if NANITE_SANITY_CHECK_STREAMING_REQUESTS
-		const uint32 RuntimeResourceID = (GPURequest.RuntimeResourceID_Magic >> NANITE_STREAMING_REQUEST_MAGIC_BITS);
+		const uint32 RuntimeResourceID = (RuntimeResourceID_Magic >> NANITE_STREAMING_REQUEST_MAGIC_BITS);
 		const uint32 Priority = GPURequest.Priority_Magic & ~NANITE_STREAMING_REQUEST_MAGIC_MASK;
 #else
-		const uint32 RuntimeResourceID = GPURequest.RuntimeResourceID_Magic;
+		const uint32 RuntimeResourceID = RuntimeResourceID_Magic;
 		const uint32 Priority = GPURequest.Priority_Magic;
 #endif
+		const bool bReferencedInRayTracing = (GPURequest.RuntimeResourceID_Packed & NANITE_STREAMING_REQUEST_FLAG_RAYTRACING) != 0;
 		const FPageRangeKey PageRangeKey = GPURequest.ResourcePageRangeKey;
+
+		if (bReferencedInRayTracing)
+		{
+			++NumStreamingRequestsRayTracing;
+		}
 
 		const FRootPageInfo* RootPageInfo = GetRootPage(RuntimeResourceID);
 		if (RootPageInfo && !RootPageInfo->bInvalidResource)
@@ -2779,7 +3168,7 @@ void FStreamingManager::AddPendingGPURequests()
 				{
 					for (uint32 PageIndex = ClampedStartPage; PageIndex < EndPage; PageIndex++)
 					{
-						UpdatePagePriority(*this, RuntimeResourceID, VirtualPageRangeStart, PageIndex, Priority);
+						UpdatePagePriority(*this, RuntimeResourceID, VirtualPageRangeStart, PageIndex, Priority, bReferencedInRayTracing);
 					}
 				}
 				else if (bVerify)
@@ -2801,11 +3190,11 @@ void FStreamingManager::AddPendingGPURequests()
 				{
 					Resources->ForEachPage(
 						PageRangeKey,
-						[this, RuntimeResourceID, Priority, VirtualPageRangeStart, &UpdatePagePriority, RootPageInfo, bVerify](uint32 PageIndex)
+						[this, RuntimeResourceID, Priority, bReferencedInRayTracing, VirtualPageRangeStart, &UpdatePagePriority, RootPageInfo, bVerify](uint32 PageIndex)
 						{
 							if (PageIndex >= RootPageInfo->NumRootPages && PageIndex < RootPageInfo->NumTotalPages)
 							{
-								UpdatePagePriority(*this, RuntimeResourceID, VirtualPageRangeStart, PageIndex, Priority);
+								UpdatePagePriority(*this, RuntimeResourceID, VirtualPageRangeStart, PageIndex, Priority, bReferencedInRayTracing);
 							}
 							else if (bVerify)
 							{
@@ -2830,9 +3219,11 @@ void FStreamingManager::AddPendingGPURequests()
 
 	INC_DWORD_STAT_BY(STAT_NaniteStreaming20_PageRequests, NumStreamingRequests);
 	SET_DWORD_STAT(STAT_NaniteStreaming21_PageRequestsGPU, NumStreamingRequests);
+
+	SET_DWORD_STAT(STAT_NaniteStreaming51_RayTracingPageRequestsGPU, NumStreamingRequestsRayTracing);
 }
 
-void FStreamingManager::AddParentNewRequestsRecursive(const FResources& Resources, uint32 RuntimeResourceID, uint32 PageIndex, uint32 VirtualPageRangeStart, uint32 Priority)
+void FStreamingManager::AddParentNewRequestsRecursive(const FResources& Resources, uint32 RuntimeResourceID, uint32 PageIndex, uint32 VirtualPageRangeStart, uint32 Priority, bool bReferencedInRayTracing)
 {
 	checkSlow(Priority < MAX_uint32);
 	const uint32 NextPriority = Priority + 1u;
@@ -2843,15 +3234,15 @@ void FStreamingManager::AddParentNewRequestsRecursive(const FResources& Resource
 		const uint32 DependencyPageIndex = Resources.PageDependencies[PageStreamingState.DependenciesStart + i];
 		if (!Resources.IsRootPage(DependencyPageIndex))
 		{
-			if (AddRequest(RuntimeResourceID, DependencyPageIndex, VirtualPageRangeStart + DependencyPageIndex, NextPriority))
+			if (AddRequest(RuntimeResourceID, DependencyPageIndex, VirtualPageRangeStart + DependencyPageIndex, NextPriority, bReferencedInRayTracing))
 			{
-				AddParentNewRequestsRecursive(Resources, RuntimeResourceID, DependencyPageIndex, VirtualPageRangeStart, NextPriority);
+				AddParentNewRequestsRecursive(Resources, RuntimeResourceID, DependencyPageIndex, VirtualPageRangeStart, NextPriority, bReferencedInRayTracing);
 			}
 		}
 	}
 }
 
-void FStreamingManager::AddParentRegisteredRequestsRecursive(uint32 RegisteredPageIndex, uint32 Priority)
+void FStreamingManager::AddParentRegisteredRequestsRecursive(uint32 RegisteredPageIndex, uint32 Priority, bool bReferencedInRayTracing)
 {
 	checkSlow(Priority < MAX_uint32);
 	const uint32 NextPriority = Priority + 1u;
@@ -2865,11 +3256,17 @@ void FStreamingManager::AddParentRegisteredRequestsRecursive(uint32 RegisteredPa
 		{
 			RequestedRegisteredPages.Add(DependencyVirtualPageIndex);
 		}
-		
-		if (NextPriority > DependencyVirtualPage.Priority)
+
+		if (bReferencedInRayTracing && !DependencyVirtualPage.bReferencedInRayTracing)
 		{
-			DependencyVirtualPage.Priority = NextPriority;
-			AddParentRegisteredRequestsRecursive(DependencyVirtualPage.RegisteredPageIndex, NextPriority);
+			++NumRequestedPagesRayTracing;
+		}
+		
+		if (NextPriority > DependencyVirtualPage.Priority || (bReferencedInRayTracing && !DependencyVirtualPage.bReferencedInRayTracing))
+		{
+			DependencyVirtualPage.Priority = FMath::Max(NextPriority, DependencyVirtualPage.Priority);
+			DependencyVirtualPage.bReferencedInRayTracing |= bReferencedInRayTracing;
+			AddParentRegisteredRequestsRecursive(DependencyVirtualPage.RegisteredPageIndex, DependencyVirtualPage.Priority, DependencyVirtualPage.bReferencedInRayTracing);
 		}
 	}
 }
@@ -2888,11 +3285,11 @@ void FStreamingManager::AddParentRequests()
 		for (uint32 i = 0; i < NumInitialRequests; i++)
 		{
 			FNewPageRequest Request = RequestedNewPages[i];	// Needs to be a copy as the array can move
-			checkSlow(RegisteredVirtualPages[Request.VirtualPageIndex].RegisteredPageIndex == INDEX_NONE);
+			checkSlow(RegisteredVirtualPages[Request.VirtualPageIndex].RegisteredPageIndex == FRegisteredVirtualPage::InvalidRegisteredPageIndex);
 
 			FRootPageInfo* RootPage = GetRootPage(Request.Key.RuntimeResourceID);
-			const uint32 Priority = RegisteredVirtualPages[Request.VirtualPageIndex].Priority;
-			AddParentNewRequestsRecursive(*RootPage->Resources, Request.Key.RuntimeResourceID, Request.Key.PageIndex, RootPage->VirtualPageRangeStart, Priority);	//Make it non-recursive
+			const FRegisteredVirtualPage& DependencyVirtualPage = RegisteredVirtualPages[Request.VirtualPageIndex];
+			AddParentNewRequestsRecursive(*RootPage->Resources, Request.Key.RuntimeResourceID, Request.Key.PageIndex, RootPage->VirtualPageRangeStart, DependencyVirtualPage.Priority, DependencyVirtualPage.bReferencedInRayTracing);	//Make it non-recursive
 		}
 	}
 
@@ -2917,46 +3314,39 @@ void FStreamingManager::AddParentRequests()
 					RequestedRegisteredPages.Add(DependencyVirtualPageIndex);
 				}
 
-				if (NextPriority > DependencyVirtualPage.Priority)
+				if (VirtualPage.bReferencedInRayTracing && !DependencyVirtualPage.bReferencedInRayTracing)
 				{
-					DependencyVirtualPage.Priority = NextPriority;
-					AddParentRegisteredRequestsRecursive(DependencyVirtualPage.RegisteredPageIndex, NextPriority);
+					++NumRequestedPagesRayTracing;
+				}
+
+				if (NextPriority > DependencyVirtualPage.Priority || (VirtualPage.bReferencedInRayTracing && !DependencyVirtualPage.bReferencedInRayTracing))
+				{
+					DependencyVirtualPage.Priority = FMath::Max(NextPriority, DependencyVirtualPage.Priority);
+					DependencyVirtualPage.bReferencedInRayTracing |= VirtualPage.bReferencedInRayTracing;
+					AddParentRegisteredRequestsRecursive(DependencyVirtualPage.RegisteredPageIndex, DependencyVirtualPage.Priority, DependencyVirtualPage.bReferencedInRayTracing);
 				}
 			}
 		}
 	}
 }
 
-void FStreamingManager::MoveToEndOfLRUList(uint32 RegisteredPageIndex)
+void FStreamingManager::MoveToEndOfLRUList(uint32 RegisteredPageIndex, bool bReferencedInRayTracing)
 {
-	uint32& LRUIndex = RegisteredPageIndexToLRU[RegisteredPageIndex];
-	check(LRUIndex != INDEX_NONE);
-	check((LRUToRegisteredPageIndex[LRUIndex] & LRU_INDEX_MASK) == RegisteredPageIndex);
+	LRU->MoveToEnd(RegisteredPageIndex);
 
-	LRUToRegisteredPageIndex[LRUIndex] = INDEX_NONE;
-	LRUIndex = LRUToRegisteredPageIndex.Num();
-	LRUToRegisteredPageIndex.Add(RegisteredPageIndex | LRU_FLAG_REFERENCED_THIS_UPDATE);
+	if (bReferencedInRayTracing)
+	{
+		LRURayTracing->MoveToEnd(RegisteredPageIndex);
+	}
 }
 
 void FStreamingManager::CompactLRU()
 {
 	//TODO: Make it so uninstalled pages are moved to the front of the queue immediately
 	SCOPE_CYCLE_COUNTER(STAT_NaniteStreaming_CompactLRU);
-	uint32 WriteIndex = 0;
-	const uint32 LRUBufferLength = LRUToRegisteredPageIndex.Num();
-	for (uint32 i = 0; i < LRUBufferLength; i++)
-	{
-		const uint32 Entry = LRUToRegisteredPageIndex[i];
-		if (Entry != INDEX_NONE)
-		{
-			const uint32 RegisteredPageIndex = Entry & LRU_INDEX_MASK;
-			LRUToRegisteredPageIndex[WriteIndex] = RegisteredPageIndex;
-			RegisteredPageIndexToLRU[RegisteredPageIndex] = WriteIndex;
-			WriteIndex++;
-		}
-	}
-	check(WriteIndex == MaxStreamingPages);
-	LRUToRegisteredPageIndex.SetNum(WriteIndex);
+
+	LRU->Compact(MaxStreamingPages);
+	LRURayTracing->Compact(MaxStreamingPages);
 
 	if (VerificationLevel() >= 1)
 	{
@@ -2968,20 +3358,8 @@ void FStreamingManager::VerifyLRU()
 {
 	SCOPE_CYCLE_COUNTER(STAT_NaniteStreaming_VerifyLRU);
 
-	check(RegisteredPageIndexToLRU.Num() == MaxStreamingPages);
-	check(LRUToRegisteredPageIndex.Num() == MaxStreamingPages);
-
-	TBitArray<> ReferenceMap;
-	ReferenceMap.Init(false, MaxStreamingPages);
-	for (uint32 RegisteredPageIndex = 0; RegisteredPageIndex < MaxStreamingPages; RegisteredPageIndex++)
-	{
-		const uint32 LRUIndex = RegisteredPageIndexToLRU[RegisteredPageIndex];
-
-		check(!ReferenceMap[LRUIndex]);
-		ReferenceMap[LRUIndex] = true;
-
-		check(LRUToRegisteredPageIndex[LRUIndex] == RegisteredPageIndex);
-	}
+	LRU->Verify(MaxStreamingPages);
+	LRURayTracing->Verify(MaxStreamingPages);
 }
 
 void FStreamingManager::SelectHighestPriorityPagesAndUpdateLRU(uint32 MaxSelectedPages)
@@ -3024,8 +3402,30 @@ void FStreamingManager::SelectHighestPriorityPagesAndUpdateLRU(uint32 MaxSelecte
 		SCOPE_CYCLE_COUNTER(STAT_NaniteStreaming_UpdateLRU);
 		for (const uint32 VirtualPageIndex : RequestedRegisteredPages)
 		{
-			const uint32 RegisteredPageIndex = RegisteredVirtualPages[VirtualPageIndex].RegisteredPageIndex;
-			MoveToEndOfLRUList(RegisteredPageIndex);
+			FRegisteredVirtualPage& VirtualPage = RegisteredVirtualPages[VirtualPageIndex];
+			const uint32 RegisteredPageIndex = VirtualPage.RegisteredPageIndex;
+			MoveToEndOfLRUList(RegisteredPageIndex, VirtualPage.bReferencedInRayTracing);
+
+			// Request CLASes to be built if the page is referenced in ray tracing and hasn't been requested yet.
+			if (GNaniteRayTracingDemandDrivenCLAS && VirtualPage.bReferencedInRayTracing)
+			{
+				const uint32 ResidentPageIndex = ResidentVirtualPages[VirtualPageIndex].ResidentPageIndex;
+				if (ResidentPageIndex != INVALID_RESIDENT_PAGE_INDEX)
+				{
+					FResidentPage& ResidentPage = ResidentPages[ResidentPageIndex];
+					if (ResidentPage.ClasState == EClasState::None)
+					{
+						const uint32 NumClusters = ResidentPageFixupChunks[ResidentPageIndex]->Header.NumClusters;
+						InstalledPages.Add(FPageInfo{ ResidentPageIndex, NumClusters, ResidentPage.Key.RuntimeResourceID });
+						ResidentPage.ClasState = EClasState::Requested;
+
+						FRootPageInfo* RootPageInfo = GetRootPage(ResidentPage.Key.RuntimeResourceID);
+						check(RootPageInfo);
+
+						AdjustClasDependentCounts(*RootPageInfo->Resources, ResidentPage.Key.PageIndex, RootPageInfo->VirtualPageRangeStart, /*bIncrement*/ true);
+					}
+				}
+			}
 		}
 	}
 
@@ -3095,6 +3495,25 @@ void FStreamingManager::AsyncUpdate()
 
 	if (AsyncState.GPUStreamingRequestsPtr)
 	{
+		// Clear the ray tracing reference flags set by last update's request pass.
+		for (const uint32 VirtualPageIndex : RequestedRegisteredPages)
+		{
+			if (RegisteredVirtualPages.IsValidIndex(VirtualPageIndex))
+			{
+				RegisteredVirtualPages[VirtualPageIndex].bReferencedInRayTracing = false;
+			}
+		}
+
+		for (const FNewPageRequest& NewPageRequest : RequestedNewPages)
+		{
+			if (RegisteredVirtualPages.IsValidIndex(NewPageRequest.VirtualPageIndex))
+			{
+				RegisteredVirtualPages[NewPageRequest.VirtualPageIndex].bReferencedInRayTracing = false;
+			}
+		}
+
+		NumRequestedPagesRayTracing = 0;
+
 		RequestedRegisteredPages.Reset();
 		RequestedNewPages.Reset();
 	
@@ -3115,6 +3534,8 @@ void FStreamingManager::AsyncUpdate()
 			SET_DWORD_STAT(STAT_NaniteStreaming26_PageRequestsRegistered, RequestedRegisteredPages.Num());
 			SET_DWORD_STAT(STAT_NaniteStreaming27_PageRequestsNew, RequestedNewPages.Num());
 		}
+
+		SET_DWORD_STAT(STAT_NaniteStreaming50_RayTracingPageRequests, NumRequestedPagesRayTracing);
 
 		// NOTE: Requests can still contain references to resources that are no longer resident.
 		const uint32 MaxSelectedPages = MaxPendingPages - NumPendingPages;
@@ -3157,15 +3578,15 @@ void FStreamingManager::AsyncUpdate()
 					}
 
 					FRegisteredPage* Page = nullptr;					
-					while(NextLRUTestIndex < LRUToRegisteredPageIndex.Num())
+					while(NextLRUTestIndex < LRU->Num())
 					{
-						const uint32 Entry = LRUToRegisteredPageIndex[NextLRUTestIndex++];
-						if (Entry == INDEX_NONE || (Entry & LRU_FLAG_REFERENCED_THIS_UPDATE) != 0)
+						const uint32 Entry = LRU->GetEntry(NextLRUTestIndex++);
+						if (Entry == INDEX_NONE || FNaniteStreamingLRU::WasReferencedThisUpdate(Entry))
 						{
 							continue;
 						}
 
-						const uint32 RegisteredPageIndex = Entry & LRU_INDEX_MASK;
+						const uint32 RegisteredPageIndex = FNaniteStreamingLRU::GetRegisteredPageIndex(Entry);
 						FRegisteredPage* CandidatePage = &RegisteredPages[RegisteredPageIndex];
 						if (CandidatePage && CandidatePage->RefCount == 0)
 						{
@@ -3413,6 +3834,11 @@ void FStreamingManager::RequestNanitePages(TArray<uint32>&& InRequestStream)
 uint32 FStreamingManager::GetStreamingRequestsBufferVersion() const
 {
 	return ReadbackManager->GetBufferVersion();
+}
+
+bool FStreamingManager::IsRayTracingClasDemandDriven() const
+{
+	return GNaniteRayTracingDemandDrivenCLAS != 0;
 }
 
 #if WITH_EDITOR

@@ -235,6 +235,15 @@ static TAutoConsoleVariable<bool> CVarNaniteRayTracingDebugHistograms(
 	ECVF_RenderThreadSafe
 );
 
+#if DO_CHECK
+static TAutoConsoleVariable<int32> CVarNaniteRayTracingDebugVerificationLevel(
+	TEXT("r.RayTracing.Nanite.Debug.VerificationLevel"),
+	1,
+	TEXT("Additional debug verification. 0: Off, 1: Light, 2: Heavy."),
+	ECVF_RenderThreadSafe
+);
+#endif // DO_CHECK
+
 DECLARE_GPU_STAT(NaniteRayTracing);
 
 DECLARE_STATS_GROUP(TEXT("Nanite RayTracing"), STATGROUP_NaniteRayTracing, STATCAT_Advanced);
@@ -256,6 +265,7 @@ DECLARE_MEMORY_STAT(TEXT("Scratch Size"), STAT_NaniteRayTracingScratchSize, STAT
 DECLARE_DWORD_COUNTER_STAT(TEXT("CLAS Builds"), STAT_NaniteRayTracingCLASBuilds, STATGROUP_NaniteRayTracing);
 DECLARE_DWORD_COUNTER_STAT(TEXT("CLAS Allocation Failures"), STAT_NaniteRayTracingCLASAllocationFailures, STATGROUP_NaniteRayTracing);
 DECLARE_DWORD_COUNTER_STAT(TEXT("CLAS Budget Deferrals"), STAT_NaniteRayTracingCLASBudgetDeferrals, STATGROUP_NaniteRayTracing);
+DECLARE_DWORD_COUNTER_STAT(TEXT("CLAS Reclaimed"), STAT_NaniteRayTracingCLASReclaimed, STATGROUP_NaniteRayTracing);
 
 DECLARE_DWORD_COUNTER_STAT(TEXT("BLAS Builds"), STAT_NaniteRayTracingBLASBuilds, STATGROUP_NaniteRayTracing);
 
@@ -1536,7 +1546,10 @@ namespace Nanite
 	
 	void FRayTracingManager::UpdateStreaming(FRDGBuilder& GraphBuilder, TConstArrayView<FViewInfo> Views, FSceneUniformBuffer& SceneUniformBuffer, FIntPoint RasterTextureSize)
 	{
-		if ((!GNaniteRayTracingDriveStreaming && !GNaniteRayTracingUseReferenceInstances) || Views.IsEmpty() || VisiblePrimitives.IsEmpty())
+		// Demand-driven CLAS force enables DriveStreaming since the signal "this page is referenced by ray tracing" is produced from the ray tracing streaming traversal.
+		const bool bRunStreamingTraversal = GNaniteRayTracingDriveStreaming || Nanite::GStreamingManager.IsRayTracingClasDemandDriven();
+
+		if ((!bRunStreamingTraversal && !GNaniteRayTracingUseReferenceInstances) || Views.IsEmpty() || VisiblePrimitives.IsEmpty())
 		{
 			return;
 		}
@@ -1571,7 +1584,7 @@ namespace Nanite
 			ReferenceErrorsBuffer = nullptr;
 		}
 
-		if (GNaniteRayTracingDriveStreaming)
+		if (bRunStreamingTraversal)
 		{
 			FRayTracingQueueParameters QueueParameters;
 			GetQueueParams(GraphBuilder, ShaderMap, /*bStreamingRequestsOnly*/ true, QueueParameters);
@@ -2190,6 +2203,7 @@ namespace Nanite
 			CLASPoolNumBlocks = 0;
 			CLASNumRequiredBlocks = 0;
 			CLASNumBlocksAllocated = 0;
+			CLASNumPagesAllocated = 0;
 			CLASNumReservedBlocksInFlight = 0;
 			bPendingCLASAllocatorReadback = false;
 
@@ -2291,6 +2305,7 @@ namespace Nanite
 		PagesFailedAllocation.Reset();
 		CLASNumRequiredBlocks = 0;
 		CLASNumBlocksAllocated = 0;
+		CLASNumPagesAllocated = 0;
 		CLASNumClustersInRequiredBlocks = 0;
 		NumPagesDeferredForCLASBudget = 0;
 		MaxDeferredPageBlocks = 0;
@@ -2974,12 +2989,13 @@ namespace Nanite
 		{
 			FPageData& PageData = PageDataMap.FindChecked(PageInfo.GPUPageIndex);
 
-			if (PageData.NumRequiredBlocks > 0)
-			{
-				CLASNumClustersInRequiredBlocks -= PageData.NumClusters;
-			}
+			CLASNumClustersInRequiredBlocks -= (PageData.NumRequiredBlocks > 0) ? PageData.NumClusters : 0;
 			CLASNumRequiredBlocks -= PageData.NumRequiredBlocks;
 			CLASNumBlocksAllocated -= PageData.NumAllocatedBlocks;
+			if (PageData.NumAllocatedBlocks > 0)
+			{
+				--CLASNumPagesAllocated;
+			}
 			CLASNumReservedBlocksInFlight -= PageData.NumReservedBlocks;
 
 			CLASDataAllocator.Free(PageData.BaseCLASDataIndex, PageData.NumClusters);
@@ -3238,25 +3254,19 @@ namespace Nanite
 							continue;
 						}
 
-						// NumRequiredBlocks is non-zero only once an allocation result has landed,
-						// so it also serves as the marker for whether this page already contributes to CLASNumClustersInRequiredBlocks.
-						const bool bWasCountedInRequiredBlocks = PageData->NumRequiredBlocks > 0;
+						checkf(PageData->NumAllocatedBlocks == 0,
+							TEXT("NumAllocatedBlocks for page (%u) was expected to be zero but is currently (%u). Was the page not properly freed before or allocated twice?"),
+							GPUPageIndex, PageData->NumAllocatedBlocks);
 
 						CLASNumRequiredBlocks -= PageData->NumRequiredBlocks;
-						CLASNumRequiredBlocks += Result.NumRequiredBlocks;
+						CLASNumClustersInRequiredBlocks -= (PageData->NumRequiredBlocks > 0) ? PageData->NumClusters : 0;
+
 						PageData->NumRequiredBlocks = Result.NumRequiredBlocks;
 
-						if (!bWasCountedInRequiredBlocks)
-						{
-							CLASNumClustersInRequiredBlocks += PageData->NumClusters;
-						}
+						CLASNumRequiredBlocks += PageData->NumRequiredBlocks;
+						CLASNumClustersInRequiredBlocks += (PageData->NumRequiredBlocks > 0) ? PageData->NumClusters : 0;
 
 						const bool bAllocated = (Result.Flags & NANITE_RAYTRACING_PAGE_ALLOC_FLAG_ALLOCATED) != 0;
-						const uint32 AllocatedBlocks = bAllocated ? Result.NumRequiredBlocks : 0u;
-
-						CLASNumBlocksAllocated -= PageData->NumAllocatedBlocks;
-						CLASNumBlocksAllocated += AllocatedBlocks;
-						PageData->NumAllocatedBlocks = AllocatedBlocks;
 
 						// The real allocation is booked now, so the estimated reservation taken at dispatch can go.
 						CLASNumReservedBlocksInFlight -= PageData->NumReservedBlocks;
@@ -3266,6 +3276,14 @@ namespace Nanite
 						{
 							GPUPagesWithClasResident.Add(GPUPageIndex);
 							PagesFailedAllocation.Remove(GPUPageIndex);
+
+							PageData->NumAllocatedBlocks = PageData->NumRequiredBlocks;
+
+							CLASNumBlocksAllocated += PageData->NumAllocatedBlocks;
+							if (PageData->NumAllocatedBlocks > 0)
+							{
+								++CLASNumPagesAllocated;
+							}
 						}
 						else
 						{
@@ -3334,9 +3352,58 @@ namespace Nanite
 		bPendingCLASAllocatorReadback = false;
 	}
 
+	void FRayTracingManager::ReclaimCLASIfNeeded(FRDGBuilder& GraphBuilder)
+	{
+		// Calculate blocks balance based on PagesPendingAdd, PagesPendingCLASBuild, PagesPendingRemove
+		int32 PendingBlocksBalance = (int32)CLASPoolNumBlocks - (int32)CLASNumBlocksAllocated - (int32)CLASNumReservedBlocksInFlight;
+
+		for (const FPageInfo& PageInfo : PagesPendingAdd)
+		{
+			const uint32 EstimatedNumBlocks = GetEstimatedNumBlocksForClusters(PageInfo.NumClusters);
+			PendingBlocksBalance -= (int32)EstimatedNumBlocks;
+		}
+
+		for (const FPageInfo& PageInfo : PagesPendingCLASBuild)
+		{
+			const FPageData& PageData = PageDataMap.FindChecked(PageInfo.GPUPageIndex);
+			const uint32 EstimatedNumBlocks = PageData.NumRequiredBlocks > 0 ? PageData.NumRequiredBlocks : GetEstimatedNumBlocksForClusters(PageData.NumClusters);
+			PendingBlocksBalance -= (int32)EstimatedNumBlocks;
+		}
+
+		for (const FPageInfo& PageInfo : PagesPendingRemove)
+		{
+			const FPageData& PageData = PageDataMap.FindChecked(PageInfo.GPUPageIndex);
+			PendingBlocksBalance += (int32)PageData.NumAllocatedBlocks;
+		}
+
+		// Estimate how many pages to reclaim to free the number of blocks we need for pages pending add/build.
+		// TODO: Better integrate with GStreamingManager so we don't need to do this estimate.
+		const uint32 NumBlocksToReclaim = FMath::Max(0, -PendingBlocksBalance);
+		const uint32 AverageBlocksPerPage = CLASNumPagesAllocated > 0 ? CLASNumBlocksAllocated / CLASNumPagesAllocated : 1;
+		const uint32 NumPagesToReclaim = FMath::DivideAndRoundUp(NumBlocksToReclaim, FMath::Max(AverageBlocksPerPage, 1u));
+
+		// Reclaim stale CLAS (resident pages no longer referenced by ray tracing) to make room for new CLAS.
+		const uint32 NumReclaimed = Nanite::GStreamingManager.ReclaimRayTracingClas(GraphBuilder, NumPagesToReclaim);
+		SET_DWORD_STAT(STAT_NaniteRayTracingCLASReclaimed, NumReclaimed);
+
+		if (NumReclaimed > 0)
+		{
+			// Get resources/pages modified by the reclaim step so they're processed this frame
+			const TMap<uint32, uint32> NewModifiedResources = Nanite::GStreamingManager.GetAndClearModifiedResources();
+
+			TSet<Nanite::FPageInfo> NewInstalledPages;
+			TSet<Nanite::FPageInfo> NewUninstalledPages;
+			Nanite::GStreamingManager.GetAndClearModifiedPages(NewInstalledPages, NewUninstalledPages);
+
+			RequestUpdates(NewModifiedResources, NewInstalledPages, NewUninstalledPages);
+		}
+	}
+
 	void FRayTracingManager::ProcessPendingPages(FRDGBuilder& GraphBuilder)
 	{
 		RDG_EVENT_SCOPE(GraphBuilder, "NaniteRayTracing::ProcessPendingPages");
+
+		ReclaimCLASIfNeeded(GraphBuilder);
 
 		ProcessPagesPendingRemove(GraphBuilder);
 
@@ -3348,9 +3415,32 @@ namespace Nanite
 
 		EnqueueCLASAllocatorReadback(GraphBuilder);
 
-#if DO_GUARD_SLOW
+#if DO_CHECK
+		const int32 VerificationLevel = CVarNaniteRayTracingDebugVerificationLevel.GetValueOnRenderThread();
+
+		if (VerificationLevel >= 1)
+		{
+			// Every owned slot has a live allocation + a version entry.
+			for (const auto& PageDataPair : PageDataMap)
+			{
+				check(PageDataPair.Value.BaseCLASDataIndex != UINT32_MAX);
+				check(GPUPageIndexToVersion.Contains(PageDataPair.Key));
+			}
+
+			// Hand a GPUPageIndex->NumClusters view of the ownership map to the streaming verifier.
+			TMap<uint32, uint32> RTInstalledNumClusters;
+			RTInstalledNumClusters.Reserve(PageDataMap.Num());
+			for (const auto& PageDataPair : PageDataMap)
+			{
+				RTInstalledNumClusters.Add(PageDataPair.Key, PageDataPair.Value.NumClusters);
+			}
+			Nanite::GStreamingManager.VerifyRayTracingClasState(RTInstalledNumClusters);
+		}
+
+		if (VerificationLevel >= 2)
 		{
 			uint32 SumAllocatedBlocks = 0;
+			uint32 SumAllocatedPages = 0;
 			uint32 SumReservedBlocks = 0;
 			uint32 SumClustersInRequiredBlocks = 0;
 			for (const auto& PageDataPair : PageDataMap)
@@ -3358,25 +3448,34 @@ namespace Nanite
 				SumAllocatedBlocks += PageDataPair.Value.NumAllocatedBlocks;
 				SumReservedBlocks += PageDataPair.Value.NumReservedBlocks;
 
+				if (PageDataPair.Value.NumAllocatedBlocks > 0)
+				{
+					++SumAllocatedPages;
+				}
+
 				if (PageDataPair.Value.NumRequiredBlocks > 0)
 				{
 					SumClustersInRequiredBlocks += PageDataPair.Value.NumClusters;
 				}
 			}
 
-			checkfSlow(CLASNumBlocksAllocated == SumAllocatedBlocks,
+			checkf(CLASNumBlocksAllocated == SumAllocatedBlocks,
 				TEXT("Nanite Ray Tracing CLAS occupancy running total (%u) does not match the sum over pages (%u)"),
 				CLASNumBlocksAllocated, SumAllocatedBlocks);
 
-			checkfSlow(CLASNumReservedBlocksInFlight == SumReservedBlocks,
+			checkf(CLASNumPagesAllocated == SumAllocatedPages,
+				TEXT("Nanite Ray Tracing CLAS allocated-page running total (%u) does not match the sum over pages (%u)"),
+				CLASNumPagesAllocated, SumAllocatedPages);
+
+			checkf(CLASNumReservedBlocksInFlight == SumReservedBlocks,
 				TEXT("Nanite Ray Tracing CLAS reservation running total (%u) does not match the sum over pages (%u)"),
 				CLASNumReservedBlocksInFlight, SumReservedBlocks);
 
-			checkfSlow(CLASNumClustersInRequiredBlocks == SumClustersInRequiredBlocks,
+			checkf(CLASNumClustersInRequiredBlocks == SumClustersInRequiredBlocks,
 				TEXT("Nanite Ray Tracing CLAS cluster in required blocks running total (%u) does not match the sum over pages (%u)"),
 				CLASNumClustersInRequiredBlocks, SumClustersInRequiredBlocks);
 		}
-#endif // DO_GUARD_SLOW
+#endif // DO_CHECK
 	}
 
 	void FRayTracingManager::UpdateBLAS(FRDGBuilder& GraphBuilder)

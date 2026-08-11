@@ -135,8 +135,17 @@ public:
 	ENGINE_API void	PrefetchResource(const FResources* Resource, uint32 NumFramesUntilRender);
 	ENGINE_API void RequestNanitePages(TArray<uint32>&& InRequestStream);
 
+	// Free CLAS for up to MaxPagesToReclaim resident pages no longer referenced by ray tracing (least-recently referenced first).
+	UE_INTERNAL ENGINE_API uint32 ReclaimRayTracingClas(FRDGBuilder& GraphBuilder, uint32 MaxPagesToReclaim);
+
 	UE_INTERNAL ENGINE_API void ProcessModifiedClasStatus(FRDGBuilder& GraphBuilder, TConstArrayView<uint32> ResidentGPUPageIndices);
 	UE_INTERNAL ENGINE_API void UninstallAllClas(FRDGBuilder& GraphBuilder);
+
+	UE_INTERNAL ENGINE_API bool IsRayTracingClasDemandDriven() const;
+
+#if DO_CHECK
+	UE_INTERNAL ENGINE_API void VerifyRayTracingClasState(const TMap<uint32, uint32>& RTInstalledNumClusters);
+#endif
 
 #if WITH_EDITOR
 	ENGINE_API uint64		GetRequestRecordBuffer(TMap<uint64, uint32>& OutRequestData);
@@ -227,8 +236,11 @@ private:
 
 	struct FRegisteredVirtualPage
 	{
-		uint32 Priority				= 0u;						// Priority != 0u means referenced this frame
-		uint32 RegisteredPageIndex	= INDEX_NONE;
+		static constexpr uint32 InvalidRegisteredPageIndex = (1u << 31) - 1u;
+
+		uint32 Priority							= 0u;			// Priority != 0u means referenced this frame
+		uint32 RegisteredPageIndex		: 31	= InvalidRegisteredPageIndex;
+		uint32 bReferencedInRayTracing	: 1		= false;
 
 		bool operator==(const FRegisteredVirtualPage&) const = default;
 	};
@@ -253,20 +265,27 @@ private:
 		uint8		RefCount = 0;
 	};
 
+	enum class EClasState : uint8
+	{
+		None,
+		Requested,	// CLASes have been requested.
+		Resident,	// CLASes have been built but not yet installed in the hierarchy.
+		Installed,	// CLASes have been installed in the hierarchy.
+	};
+
 	struct FResidentPage
 	{
 		FPageKey	Key;
 		uint8		MaxHierarchyDepth	= 0xFF;
-		bool		bClasResident		= false;	// CLASes for this page are available.
-		bool		bClasInstalled		= false;	// CLASes have been installed in the hierarchy.
+		EClasState	ClasState			= EClasState::None;
+		uint32		ClasDependentCount	= 0;	// Number of CLAS requested resident pages that depend on this page.
 	};
 
 	struct FRootPageInfo
 	{
 		FFixupChunk*	FixupChunk				= nullptr;
 		uint8			MaxHierarchyDepth		= 0xFF;
-		bool			bClasResident			= false;	// CLASes for this page are available.
-		bool			bClasInstalled			= false;	// CLASes have been installed in the hierarchy.
+		EClasState		ClasState				= EClasState::None;
 
 		// Per-resource properties.
 		// This could be moved to a separate struct, but probably isn't worth the indirection as there is typically one root page per resource.
@@ -339,8 +358,8 @@ private:
 	TArray<FRegisteredPage>				RegisteredPages;
 	TArray<FRegisteredPageDependencies>	RegisteredPageDependencies;
 
-	TArray<uint32>						RegisteredPageIndexToLRU;
-	TArray<uint32>						LRUToRegisteredPageIndex;
+	TPimplPtr<class FNaniteStreamingLRU>	LRU;
+	TPimplPtr<class FNaniteStreamingLRU>	LRURayTracing;
 
 	TArray<FResidentPage>				ResidentPages;
 	TArray<FFixupChunk*>				ResidentPageFixupChunks;			// Fixup information for resident streaming pages. We need to keep this around to be able to uninstall pages.
@@ -350,6 +369,8 @@ private:
 
 	TArray<FNewPageRequest>				RequestedNewPages;
 	TArray<uint32>						RequestedRegisteredPages;
+
+	uint32								NumRequestedPagesRayTracing = 0;
 
 	TArray<FPendingPage>				PendingPages;
 	TArray<uint8>						PendingPageStagingMemory;
@@ -377,14 +398,14 @@ private:
 	TArray<uint32>						GPUPageDependencies;
 	TArray<FPageKey>					SelectedPages;
 
-	bool AddRequest(uint32 RuntimeResourceID, uint32 PageIndex, uint32 VirtualPageIndex, uint32 Priority);
-	bool AddRequest(uint32 RuntimeResourceID, uint32 PageIndex, uint32 Priority);
+	bool AddRequest(uint32 RuntimeResourceID, uint32 PageIndex, uint32 VirtualPageIndex, uint32 Priority, bool bReferencedInRayTracing);
+	bool AddRequest(uint32 RuntimeResourceID, uint32 PageIndex, uint32 Priority, bool bReferencedInRayTracing);
 	void AddPendingGPURequests();
 	void AddPendingExplicitRequests();
 	void AddPendingResourcePrefetchRequests();
 	void AddParentRequests();
-	void AddParentRegisteredRequestsRecursive(uint32 RegisteredPageIndex, uint32 Priority);
-	void AddParentNewRequestsRecursive(const FResources& Resources, uint32 RuntimeResourceID, uint32 PageIndex, uint32 VirtualPageRangeStart, uint32 Priority);
+	void AddParentRegisteredRequestsRecursive(uint32 RegisteredPageIndex, uint32 Priority, bool bReferencedInRayTracing);
+	void AddParentNewRequestsRecursive(const FResources& Resources, uint32 RuntimeResourceID, uint32 PageIndex, uint32 VirtualPageRangeStart, uint32 Priority, bool bReferencedInRayTracing);
 
 	FRootPageInfo*	GetRootPage(uint32 RuntimeResourceID);
 	FResources*		GetResources(uint32 RuntimeResourceID);
@@ -394,7 +415,7 @@ private:
 	void RegisterStreamingPage(uint32 RegisteredPageIndex, const FPageKey& Key);
 	void UnregisterStreamingPage(const FPageKey& Key);
 
-	void MoveToEndOfLRUList(uint32 RegisteredPageIndex);
+	void MoveToEndOfLRUList(uint32 RegisteredPageIndex, bool bReferencedInRayTracing);
 	void CompactLRU();
 	void VerifyLRU();
 
@@ -414,6 +435,12 @@ private:
 	
 	void UninstallResidentPage(uint32 GPUPageIndex, uint32 NumStreamingPages, const TSet<uint32>* NoWriteGPUPages, bool bApplyFixup);
 	void UninstallAllResidentPages(uint32 NumStreamingPages);
+
+	// Enumerate the currently-resident (streaming) dependency pages of Resources[PageIndex].
+	void ForEachResidentDependency(const FResources& Resources, uint32 PageIndex, uint32 VirtualPageRangeStart, TFunctionRef<void(uint32 DependencyResidentPageIndex)> Func);
+
+	// Adjust ClasDependentCount of a page's (streaming) dependencies.
+	void AdjustClasDependentCounts(const FResources& Resources, uint32 PageIndex, uint32 VirtualPageRangeStart, bool bIncrement);
 	
 	void ResetStreamingStateCPU();
 	void UpdatePageConfiguration();

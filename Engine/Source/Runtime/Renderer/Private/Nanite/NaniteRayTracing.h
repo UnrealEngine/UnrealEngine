@@ -163,6 +163,7 @@ namespace Nanite
 		void ProcessPagesPendingCLASBuild(FRDGBuilder& GraphBuilder);
 		void ProcessReadbackResults(FRDGBuilder& GraphBuilder);
 		void ProcessPendingPages(FRDGBuilder& GraphBuilder);
+		void ReclaimCLASIfNeeded(FRDGBuilder& GraphBuilder);
 		void EnqueueCLASAllocatorReadback(FRDGBuilder& GraphBuilder);
 		void UpdateBLAS(FRDGBuilder& GraphBuilder);
 		void DebugModeCLAS(FRDGBuilder& GraphBuilder);
@@ -270,6 +271,7 @@ namespace Nanite
 		uint32 CLASPoolNumBlocks = 0;
 		uint32 CLASNumRequiredBlocks = 0;
 		uint32 CLASNumBlocksAllocated = 0;
+		uint32 CLASNumPagesAllocated = 0;
 		uint32 CLASNumClustersInRequiredBlocks = 0;
 
 		// Sum of blocks reserved by builds that have been dispatched but whose allocation result has not landed.
