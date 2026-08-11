@@ -39,6 +39,7 @@ public class ProceduralVegetationEditor : ModuleRules
 				"LevelEditor",
 				"MeshConversion",
 				"MeshConversionEngineTypes",
+				"MeshDescription",
 				"ModelingComponents",
 				"PCG",
 				"PCGEditor",
