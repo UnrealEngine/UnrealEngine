@@ -59,8 +59,13 @@ void UMassUAFInitializer::Execute(FMassEntityManager& EntityManager, FMassExecut
 
 			if (UAFFragment.Asset.IsValid())
 			{
+				if (!UAFFragment.InputVariableContext.IsValid())
+				{
+					UAFFragment.InputVariableContext = FUAFInputVariableContext::Create();
+				}
+
 				// @TODO: Passing a dummy UAFSubsystem since it works well with rewind debugger + we need a UObject owner, but should go away once we agree on system ownership.
-				UAFFragment.SystemReference = FSystemReference(UAFFragment.Asset, &UAFSubsystem, EAnimNextModuleInitMethod::None);
+				UAFFragment.SystemReference = FSystemReference(UAFFragment.Asset, &UAFSubsystem, EAnimNextModuleInitMethod::None, UAFFragment.InputVariableContext);
 			}
 		}
 	});

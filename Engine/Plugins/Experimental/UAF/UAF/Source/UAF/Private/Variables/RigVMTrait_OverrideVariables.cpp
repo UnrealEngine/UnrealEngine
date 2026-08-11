@@ -69,7 +69,7 @@ void FRigVMTrait_OverrideVariablesForAsset::GenerateOverrides(const FRigVMTraitS
 		TArray<UE::UAF::FVariableOverrides::FOverride> AssetOverrides;
 		AssetOverrides.Reserve(NumVariables);
 
-		const FInstancedPropertyBag& PropertyBag = Asset->GetVariableDefaults();
+		const FInstancedPropertyBag& PropertyBag = Asset->GetInternalVariableDefaults();
 		for (int32 VariableIndex = 0; VariableIndex < NumVariables; ++VariableIndex)
 		{
 			const FAnimNextVariableOverrideInfo& OverrideInfo = Overrides[VariableIndex];

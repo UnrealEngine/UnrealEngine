@@ -435,6 +435,34 @@ EBindingValidationResult BindingPropertyUtils::Validation::ValidateFunctionBindi
 
 EBindingValidationResult BindingPropertyUtils::Validation::ValidatePropertyBinding(const FUAFPropertyBinding& InBinding, const FAnimNextParamType& InTargetType, const UObject* InUsingAsset, FName* OutResolvedFunctionName, FAnimNextParamType* OutSourceType)
 {
+	// Mirrors runtime resolution: another asset's variable is only reachable when its scope
+	// is cross-asset visible. Unloaded providers and unresolvable references get the benefit
+	// of the doubt so validation stays quiet where it cannot verify.
+	auto ValidateVariableAccessibility = [InUsingAsset](const FAnimNextVariableReference& InVariable) -> EBindingValidationResult
+	{
+		const UUAFRigVMAsset* ProviderAsset = Cast<UUAFRigVMAsset>(InVariable.GetObject());
+		if (ProviderAsset == nullptr || ProviderAsset == InUsingAsset)
+		{
+			return EBindingValidationResult::Valid;
+		}
+
+		const UUAFRigVMAssetEditorData* ProviderEditorData = FUtils::GetEditorData<const UUAFRigVMAssetEditorData>(ProviderAsset);
+		if (ProviderEditorData == nullptr)
+		{
+			return EBindingValidationResult::Valid;
+		}
+
+		const IUAFRigVMVariableInterface* VariableInterface = Cast<IUAFRigVMVariableInterface>(ProviderEditorData->FindEntry(InVariable.GetName()));
+		if (VariableInterface == nullptr)
+		{
+			return EBindingValidationResult::Valid;
+		}
+
+		return UE::UAF::IsCrossAssetVisible(VariableInterface->GetVariableScope())
+			? EBindingValidationResult::Valid
+			: EBindingValidationResult::VariableNotVisibleCrossAsset;
+	};
+
 	switch (InBinding.SourceType)
 	{
 	case EUAFBindingSourceType::Variable:
@@ -449,6 +477,12 @@ EBindingValidationResult BindingPropertyUtils::Validation::ValidatePropertyBindi
 		    if (!VariableType.IsValid())
 		    {
 			    return EBindingValidationResult::VariableNotFound;
+		    }
+
+		    const EBindingValidationResult AccessibilityResult = ValidateVariableAccessibility(InBinding.SourceVariable);
+		    if (AccessibilityResult != EBindingValidationResult::Valid)
+		    {
+			    return AccessibilityResult;
 		    }
 
 		    if (OutSourceType != nullptr)
@@ -476,7 +510,13 @@ EBindingValidationResult BindingPropertyUtils::Validation::ValidatePropertyBindi
 		    {
 			    return EBindingValidationResult::VariableNotFound;
 		    }
-    
+
+		    const EBindingValidationResult AccessibilityResult = ValidateVariableAccessibility(InBinding.SourceVariable);
+		    if (AccessibilityResult != EBindingValidationResult::Valid)
+		    {
+			    return AccessibilityResult;
+		    }
+
 		    const UStruct* VariableStruct = Cast<UStruct>(VariableType.GetValueTypeObject());
 		    if (VariableStruct == nullptr)
 		    {
@@ -538,6 +578,10 @@ FText BindingPropertyUtils::Validation::ResultToText(EBindingValidationResult In
 	case EBindingValidationResult::VariableIncompatible:
 	    {
 		    return LOCTEXT("StatusVariableIncompatible", "Bound variable's type is incompatible with this property");
+	    }
+	case EBindingValidationResult::VariableNotVisibleCrossAsset:
+	    {
+		    return LOCTEXT("StatusVariableCrossAsset", "Bound Local-scope variable is not visible from another asset");
 	    }
 	case EBindingValidationResult::SubPropertyNotFound:
 	    {

@@ -7,6 +7,7 @@
 #include "RigVMHost.h"
 #include "Param/ParamType.h"
 #include "Variables/AnimNextVariableReference.h"
+#include "Variables/UAFVariableScope.h"
 #include "AnimNextRigVMAsset.generated.h"
 
 #define UE_API UAF_API
@@ -18,7 +19,6 @@ class UAnimNextAnimGraphSettings;
 struct FUAFAssetInstance;
 struct FUAFInstanceVariableContainer;
 struct FUAFInstanceVariableData;
-struct FUAFInstanceVariableDataProxy;
 struct FAnimNextRigVMFunctionData;
 struct FUAFRigVMComponent;
 struct FUAFAssetInstanceComponent;
@@ -36,6 +36,8 @@ namespace UE::UAF
 namespace UE::UAF::Tests
 {
 	class FSystemReference_Creation;
+	struct FInputVariableContextTestFixture;
+	struct FInternalVariableRegistryTestFixture;
 }
 
 namespace UE::UAF::UncookedOnly
@@ -76,6 +78,8 @@ protected:
 	friend UE::UAF::FSystemBuilderContext;
 	friend UE::UAF::UncookedOnly::FCompilationScope;
 	friend UE::UAF::Tests::FSystemReference_Creation;
+	friend UE::UAF::Tests::FInputVariableContextTestFixture;
+	friend UE::UAF::Tests::FInternalVariableRegistryTestFixture;
 	friend FUAFAssetInstance;
 	friend class UUAFTestBlueprintLibrary;
 	friend struct FAnimNextModuleInstance;
@@ -91,8 +95,24 @@ protected:
 	UE_API virtual void PostRename(UObject* OldOuter, const FName OldName) override;
 
 public:
-	// Get variable defaults property bag
-	const FInstancedPropertyBag& GetVariableDefaults() const { return VariableDefaults; }
+	// Get the defaults bag for Internal- and Local-scope variables.
+	const FInstancedPropertyBag& GetInternalVariableDefaults() const { return VariableDefaults; }
+
+	// Get the defaults bag for Input-scope variables.
+	const FInstancedPropertyBag& GetInputVariableDefaults() const { return InputVariableDefaults; }
+
+	// Get the declared scope of a variable compiled into this asset.
+	// Unknown names return Internal (assets compiled before scope data existed only
+	// contain cross-asset-visible and Local variables).
+	UE_API EUAFVariableScope GetVariableScope(FName InVariableName) const;
+
+	// Get the index of a variable in the compiled VariableDefaults layout, INDEX_NONE
+	// if absent. Shared by every container instantiated from this asset.
+	UE_API int32 GetVariableIndexByName(FName InVariableName) const;
+
+	// Find a variable's compiled property descriptor by name across both bags
+	// (Internal/Local and Input). Null if the variable is not compiled into this asset.
+	UE_API const FPropertyBagPropertyDesc* FindVariableDescByName(FName InVariableName) const;
 
 	// Get the RigVM object we host
 	const URigVM* GetRigVM() const { return RigVM; }
@@ -117,7 +137,7 @@ public:
 
 	// Get all the IRigVMRuntimeAssetInterfaces whose variables we will reference/instance at runtime, use VisitReferencedVariableSources if iterating variables
 	TConstArrayView<TScriptInterface<const IRigVMRuntimeAssetInterface>> GetReferencedVariableRigVMAssets() const { return ReferencedVariableRigVMAssets; }
-	
+
 private:
 	// URigVMHost interface
 	UE_API virtual TArray<FRigVMExternalVariable> GetExternalVariablesImpl(bool bFallbackToBlueprint) const;
@@ -133,9 +153,36 @@ protected:
 	UPROPERTY()
 	TObjectPtr<URigVM> RigVM;
 
-	// Variables and their defaults (including public variables, sorted first)
+	// Variables and their defaults for the Internal and Local scopes. Input-scope
+	// variables live in InputVariableDefaults instead.
 	UPROPERTY()
 	FInstancedPropertyBag VariableDefaults;
+
+	// Defaults for Input-scope variables. Kept separate from VariableDefaults because
+	// Input variables have root-context lifetime while Internal/Local have instance lifetime.
+	UPROPERTY()
+	FInstancedPropertyBag InputVariableDefaults;
+
+	// Referenced providers' Input-scope declarations; the first declaration of a name wins.
+	// Compilation snapshots the providers' live declarations so the external set matches
+	// this asset's bytecode.
+	UPROPERTY()
+	FInstancedPropertyBag ReferencedInputVariableDefaults;
+
+	// Declared scope of every variable compiled into this asset (both bags), keyed by name
+	UPROPERTY()
+	TMap<FName, EUAFVariableScope> VariableScopes;
+
+	// Cached name -> index into the compiled VariableDefaults layout. Built on load
+	// and after variable compilation (game thread), read lock-free at runtime.
+	TMap<FName, int32> VariableNameToIndex;
+
+	UE_API void RebuildVariableNameIndex();
+
+	// Synthesizes scopes for assets saved before scope data existed:
+	// CPF_NativeAccessSpecifierPublic -> Internal, else Local. No-op once VariableScopes
+	// is populated.
+	UE_API void InitializeVariableScopesFromLegacyData();
 
 	// Variables property bag (including all variables from referenced assets, as external variables need stable property ptrs). 
 	// Default values are not valid, this is just stored here for FProperty stability

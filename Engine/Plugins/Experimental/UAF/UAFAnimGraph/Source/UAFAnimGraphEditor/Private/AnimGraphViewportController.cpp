@@ -39,7 +39,8 @@ namespace UE::UAF::Editor
 				UAFComponent->RegisterComponent();
 				UAFComponent->InitializeComponent();
 
-				check(UAFComponent->SetVariable<TObjectPtr<UObject>>(FAnimNextVariableReference::FromName("Graph", Module), Graph));
+				const bool bGraphSet = UAFComponent->SetVariable<TObjectPtr<UObject>>(FUAFInputVariableReference::FromName("Graph", Module), Graph);
+				ensureMsgf(bGraphSet, TEXT("Failed to set the preview module's 'Graph' variable on '%s'; the preview will not play. Is the variable Input scope?"), *GetNameSafe(Module));
 
 				PreviewActors.Add(PreviewActor);
 			};

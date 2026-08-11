@@ -118,7 +118,7 @@ TEST_CLASS(FVariableReferenceReplaceTests, "Animation.UAF.Functional")
 				VariableEntry = UAFTestsUtilities::AddVariable(AnimGraph, FAnimNextParamType::GetType<bool>(), TEXT("VarA"), TEXT("false"));
 				ASSERT_THAT(IsNotNull(VariableEntry));
 				// Keep it private so rename replaces local references only (avoids the asset-registry project-wide path).
-				Cast<IUAFRigVMExportInterface>(VariableEntry)->SetExportAccessSpecifier(EAnimNextExportAccessSpecifier::Private, false);
+				Cast<IUAFRigVMVariableInterface>(VariableEntry)->SetVariableScope(EUAFVariableScope::Local, false);
 
 				TArray<UEdGraphPin*> FromPins;
 				ASSERT_THAT(IsNotNull(UAFTestsUtilities::AddVariableNode(ParentGraph, AnimGraph, TEXT("VarA"), FAnimNextParamType::GetType<bool>(), FAnimNextSchemaAction_Variable::EVariableAccessorChoice::Get, FromPins, FVector2f(-250.0f, 0.0f))));
@@ -152,7 +152,7 @@ TEST_CLASS(FVariableReferenceReplaceTests, "Animation.UAF.Functional")
 				VariableEntry = UAFTestsUtilities::AddVariable(AnimGraph, FAnimNextParamType::GetType<bool>(), TEXT("VarA"), TEXT("false"));
 				ASSERT_THAT(IsNotNull(VariableEntry));
 				// Keep it private so the retype replaces local references only (avoids the asset-registry project-wide path).
-				Cast<IUAFRigVMExportInterface>(VariableEntry)->SetExportAccessSpecifier(EAnimNextExportAccessSpecifier::Private, false);
+				Cast<IUAFRigVMVariableInterface>(VariableEntry)->SetVariableScope(EUAFVariableScope::Local, false);
 
 				TArray<UEdGraphPin*> FromPins;
 				ASSERT_THAT(IsNotNull(UAFTestsUtilities::AddVariableNode(ParentGraph, AnimGraph, TEXT("VarA"), FAnimNextParamType::GetType<bool>(), FAnimNextSchemaAction_Variable::EVariableAccessorChoice::Get, FromPins, FVector2f(-250.0f, 0.0f))));

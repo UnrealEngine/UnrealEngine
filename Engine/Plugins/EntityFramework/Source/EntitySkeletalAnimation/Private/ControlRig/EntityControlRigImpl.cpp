@@ -9,8 +9,10 @@
 #include "Mass/MassUtils.h"
 #include "EntityModifiersUtils.h"
 #include "Mass/EntitySkeletonModifierSystemFragment.h"
+#include "Variables/AnimNextVariableReference.h"
 #include "Mass/EntityModifierRelevancyFragment.h"
 #include "Mass/EntityTimerFragment.h"
+#include "Module/ModuleTaskContext.h"
 #include "Module/UAFWeakSystemReference.h"
 #include "Param/ParamType.h"
 #include "SpatialMath/Rotation.h"
@@ -126,6 +128,19 @@ void UEntityControlRigBaseImpl::EnsureUAFDataPresent(TInterfaceInstance<verse::m
 	}
 }
 
+// The task runs after the calling frame, so failures log instead of returning.
+template<typename ValueType>
+static void QueueSetControlRigVariable(const FUAFWeakSystemReference& InRunningSystem, const FAnimNextVariableReference& InVariable, const ValueType& InValue)
+{
+	InRunningSystem.QueueTask([InVariable, InValue](const UE::UAF::FModuleTaskContext& InContext)
+	{
+		if (!InContext.SetVariable(InVariable, InValue))
+		{
+			UE_LOGF(LogEntitySkeletalAnimation, Warning, "SetProperty: could not set control rig variable '%ls'.", *InVariable.GetName().ToString());
+		}
+	});
+}
+
 void UEntityControlRigBaseImpl::HandleSetPropertyFromVerse(TInterfaceInstance<verse::modifier> InModifier, verse::string const& PropertyName, FVerseValue const& InVerseValue) const
 {
 	TNonNullPtr<verse::skeletal_animation> SkeletalAnimation = CastChecked<verse::skeletal_animation>(InModifier.GetObject().Get());
@@ -137,8 +152,8 @@ void UEntityControlRigBaseImpl::HandleSetPropertyFromVerse(TInterfaceInstance<ve
 		return;
 	}
 
-	// The control-rig system exposes the rig's RigVM variables; setting one writes into its variable store, which
-	// FUAFControlRig::MapUAFVariablesToControlRig maps into the running rig.
+	// The control-rig system exposes the rig's RigVM variables. Setting one writes its variable store; the
+	// running rig copies from the store each update.
 	const FEntitySkeletonModifierSystemFragment* Fragment = SkeletalAnimation->GetMassFragment<FEntitySkeletonModifierSystemFragment>();
 	const FUAFWeakSystemReference RunningSystem = Fragment ? FUAFWeakSystemReference(Fragment->System) : FUAFWeakSystemReference();
 	if (!RunningSystem.IsValid())
@@ -146,34 +161,30 @@ void UEntityControlRigBaseImpl::HandleSetPropertyFromVerse(TInterfaceInstance<ve
 		return;
 	}
 
-	const FAnimNextVariableReference VariableReference = FAnimNextVariableReference::FromName(FName(PropertyName), AssetObject);
+	// Control rigs cannot declare Input-scope variables, so their public variables live in a
+	// module-writable Internal container.
+	const FAnimNextVariableReference VariableReference = FAnimNextVariableReference::FromNameUnqualified(FName(PropertyName), AssetObject);
 
-	// FVerseValue is not safe to copy and access on a worker thread, so extract on the main thread and set the typed
-	// value directly (FUAFWeakSystemReference::SetVariable is any-thread and defers the write to the system).
+	// FVerseValue is not safe to touch off the main thread. Extract the typed value before queuing.
 	if (InVerseValue.Is<double>())
 	{
-		const double Value = InVerseValue.AsChecked<double>();
-		RunningSystem.SetVariable(VariableReference, FAnimNextParamType::GetType<double>(), TConstArrayView<uint8>(reinterpret_cast<const uint8*>(&Value), sizeof(Value)));
+		QueueSetControlRigVariable(RunningSystem, VariableReference, InVerseValue.AsChecked<double>());
 	}
 	else if (InVerseValue.Is<bool>())
 	{
-		const bool Value = InVerseValue.AsChecked<bool>();
-		RunningSystem.SetVariable(VariableReference, FAnimNextParamType::GetType<bool>(), TConstArrayView<uint8>(reinterpret_cast<const uint8*>(&Value), sizeof(Value)));
+		QueueSetControlRigVariable(RunningSystem, VariableReference, InVerseValue.AsChecked<bool>());
 	}
 	else if (InVerseValue.Is<int64>())
 	{
-		const int64 Value = InVerseValue.AsChecked<int64>();
-		RunningSystem.SetVariable(VariableReference, FAnimNextParamType::GetType<int64>(), TConstArrayView<uint8>(reinterpret_cast<const uint8*>(&Value), sizeof(Value)));
+		QueueSetControlRigVariable(RunningSystem, VariableReference, InVerseValue.AsChecked<int64>());
 	}
 	else if (InVerseValue.Is<FVVector3>())
 	{
-		const FVector Value = VerseSpatialMath::ToFVector(InVerseValue.AsChecked<FVVector3>());
-		RunningSystem.SetVariable(VariableReference, FAnimNextParamType::GetType<FVector>(), TConstArrayView<uint8>(reinterpret_cast<const uint8*>(&Value), sizeof(Value)));
+		QueueSetControlRigVariable(RunningSystem, VariableReference, VerseSpatialMath::ToFVector(InVerseValue.AsChecked<FVVector3>()));
 	}
 	else if (InVerseValue.Is<FVRotation>())
 	{
-		const FRotator Value = InVerseValue.AsChecked<FVRotation>().Quaternion.Rotator();
-		RunningSystem.SetVariable(VariableReference, FAnimNextParamType::GetType<FRotator>(), TConstArrayView<uint8>(reinterpret_cast<const uint8*>(&Value), sizeof(Value)));
+		QueueSetControlRigVariable(RunningSystem, VariableReference, InVerseValue.AsChecked<FVRotation>().Quaternion.Rotator());
 	}
 	else if (InVerseValue.Is<FVTransform>())
 	{
@@ -181,8 +192,7 @@ void UEntityControlRigBaseImpl::HandleSetPropertyFromVerse(TInterfaceInstance<ve
 		const FVector Translation = VerseSpatialMath::ToFVector(VerseTransform.Translation);
 		const FQuat Rotation(VerseTransform.Rotation.Quaternion);
 		const FVector Scale = VerseSpatialMath::ToFVector(VerseTransform.Scale);
-		const FTransform Value(Rotation, Translation, Scale);
-		RunningSystem.SetVariable(VariableReference, FAnimNextParamType::GetType<FTransform>(), TConstArrayView<uint8>(reinterpret_cast<const uint8*>(&Value), sizeof(Value)));
+		QueueSetControlRigVariable(RunningSystem, VariableReference, FTransform(Rotation, Translation, Scale));
 	}
 }
 

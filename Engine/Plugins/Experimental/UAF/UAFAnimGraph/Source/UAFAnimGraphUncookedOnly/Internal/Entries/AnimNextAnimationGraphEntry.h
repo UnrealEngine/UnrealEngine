@@ -6,6 +6,7 @@
 #include "Entries/AnimNextRigVMAssetEntry.h"
 #include "IAnimNextRigVMExportInterface.h"
 #include "IAnimNextRigVMGraphInterface.h"
+#include "Variables/UAFVariableScope.h"
 #include "Kismet/BlueprintFunctionLibrary.h"
 #include "AnimNextAnimationGraphEntry.generated.h"
 
@@ -41,8 +42,9 @@ class UAnimNextAnimationGraphEntry : public UUAFRigVMAssetEntry, public IUAFRigV
 	// IAnimNextRigVMExportInterface interface
 	virtual FAnimNextParamType GetExportType() const override;
 	virtual FName GetExportName() const override;
-	virtual EAnimNextExportAccessSpecifier GetExportAccessSpecifier() const override;
-	virtual void SetExportAccessSpecifier(EAnimNextExportAccessSpecifier InAccessSpecifier, bool bSetupUndoRedo = true) override;
+
+	EUAFVariableScope GetExportScope() const;
+	void SetExportScope(EUAFVariableScope InScope, bool bSetupUndoRedo = true);
 
 	// UUAFRigVMAssetEntry interface
 	virtual FName GetEntryName() const override;
@@ -56,9 +58,9 @@ class UAnimNextAnimationGraphEntry : public UUAFRigVMAssetEntry, public IUAFRigV
 	virtual void SetEdGraph(URigVMEdGraph* InGraph) override;
 
 protected:
-	/** Access specifier - whether the graph's entry point is visible external to this asset */
-	UPROPERTY(EditAnywhere, Category = AnimationGraph)
-	EAnimNextExportAccessSpecifier Access = EAnimNextExportAccessSpecifier::Private;
+	/** Scope of the graph's entry point - whether it is visible outside this asset. Graphs cannot use Input scope. */
+	UPROPERTY(EditAnywhere, Category = AnimationGraph, meta = (ValidEnumValues = "Internal, Local"))
+	EUAFVariableScope Access = EUAFVariableScope::Local;
 
 	/** The name of the graph */
 	UPROPERTY(VisibleAnywhere, Category = AnimationGraph)

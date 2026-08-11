@@ -37,6 +37,11 @@ struct FAnimNextVariableReference
 
 	// Construct a reference to an asset/struct variable using its name.
 	UAF_API static FAnimNextVariableReference FromName(FName InName, const UObject* InObject);
+
+	// Construct a reference InObject resolves by bare name at runtime; InObject does not
+	// declare the variable. Skips the guid lookup; a guid is only meaningful on the
+	// declaring asset.
+	UAF_API static FAnimNextVariableReference FromNameUnqualified(FName InName, const UObject* InObject);
 	
 #if WITH_EDITOR
 	// Construct a reference to an asset/struct variable using its guid and name. (Editor only)

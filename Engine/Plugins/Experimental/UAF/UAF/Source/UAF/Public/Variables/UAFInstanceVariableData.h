@@ -4,6 +4,7 @@
 
 #include "AnimNextVariableReference.h"
 #include "StructUtils/PropertyBag.h"
+#include "Variables/UAFVariableScope.h"
 #include "UAFInstanceVariableData.generated.h"
 
 struct FRigVMExternalVariableDef;
@@ -14,8 +15,6 @@ struct FAnimNextModuleInstance;
 struct FAnimNextGraphInstance;
 struct FAnimNextParamType;
 struct FUAFInstanceVariableData;
-struct FUAFInstanceVariableContainerProxy;
-struct FUAFInstanceVariableDataProxy;
 struct FRigVMExternalVariableRuntimeData;
 struct FAnimNextRigVMAssetStructData;
 struct FUAFInstanceVariableContainer;
@@ -48,7 +47,6 @@ private:
 	friend FUAFAssetInstance;
 	friend FAnimNextModuleInstance;
 	friend FAnimNextGraphInstance;
-	friend FUAFInstanceVariableDataProxy;
 	friend UE::UAF::FUAFTrace;
 	friend UE::UAF::FInstanceTaskContext;
 	friend FUAFRigVMComponent;
@@ -63,9 +61,6 @@ private:
 
 	// Reset to the default state
 	void Reset();
-
-	// Helper function used during initialization & migration
-	void RebuildNameMaps();
 
 #if WITH_EDITOR
 	// Used during compilation, migrate all variables to new bags according to new defaults.
@@ -126,34 +121,57 @@ private:
 	UPROPERTY(Transient)
 	TMap<TObjectPtr<const UObject>, int32> AllSharedVariableContainersMap;
 
-	struct FVariableMapping
+	// Resolution result for the chain: a container slot plus the variable's declared scope
+	struct FResolvedContainerSlot
 	{
-		FVariableMapping(uint16 InAllSharedVariableContainersIndex, uint16 InVariableIndex)
-			: AllSharedVariableContainersIndex(InAllSharedVariableContainersIndex)
-			, VariableIndex(InVariableIndex)
-		{}
-
-		// AllSharedVariableContainers index
-		uint16 AllSharedVariableContainersIndex = 0;
-
-		// Index into the FUAFInstanceVariableContainer property bag/struct/overrides
-		uint16 VariableIndex = 0;
+		FUAFInstanceVariableContainer* Container = nullptr;
+		int32 VariableIndex = INDEX_NONE;
+		EUAFVariableScope Scope = EUAFVariableScope::Internal;
 	};
 
-	// Helper function for variable access
-	const FVariableMapping* FindMapping(const FAnimNextVariableReference& InVariable) const;
+	// Resolves a reference against this instance's containers only (own asset,
+	// referenced sources, overrides). Name-only references search containers in order,
+	// first hit wins.
+	bool ResolveLocalSlot(const FAnimNextVariableReference& InVariable, FResolvedContainerSlot& OutSlot) const;
 
-	// Legacy name-based mappings of variables
-	TMap<FName, FVariableMapping> LegacyVariableNameMap;
+	// Resolves a reference against instance-visible container storage:
+	// 1. this instance's containers (own asset, referenced sources, overrides)
+	// 2. ancestor instances' containers (Internal scope only; nearest ancestor wins)
+	// 3. the module-wide shared container registry (Internal scope only)
+	// Input-scope variables never live in containers; they resolve through the root
+	// input variable context instead.
+	bool ResolveContainerSlot(const FAnimNextVariableReference& InVariable, FResolvedContainerSlot& OutSlot) const;
 
-	// Map of variable ref -> FVariableMapping
-	TMap<FAnimNextVariableReference, FVariableMapping> VariablesMap;
+	// Resolves a read of an Input-scope variable through the root input variable
+	// context (live value, or the asset's compiled default when no entry exists)
+	EPropertyBagResult GetInputVariable(const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TArrayView<uint8> OutResult) const;
+
+	// Mutates an Input-scope variable in place through the root input variable context.
+	// InFunction runs under the context lock, so no mutable view escapes. This is the
+	// only sanctioned in-module write path to Input storage (module tasks acting for the
+	// host, e.g. component pose bindings).
+	UAF_API EPropertyBagResult WriteInputVariable(const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TFunctionRef<void(TArrayView<uint8>)> InFunction) const;
+
+	// Sets an Input-scope variable's value through the root input variable context.
+	// Same sanctioning rationale as WriteInputVariable.
+	UAF_API EPropertyBagResult SetInputVariable(const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TConstArrayView<uint8> InNewValue) const;
+
+	// True if the reference names a variable in its provider asset's compiled Input bag
+	static bool IsInputDomainVariable(const FAnimNextVariableReference& InVariable);
+
+	// Qualifies a name-only reference against the root context's registered Input
+	// providers; qualified references pass through unchanged
+	FAnimNextVariableReference ResolveNameOnlyInputVariable(const FAnimNextVariableReference& InVariable) const;
 
 	// Total count of all variables
 	int32 NumAllVariables = 0;
 
 	// Total count of all variables used to operate the graph/module
 	int32 NumInternalVariables = 0;
+
+	// The instance this data belongs to; set during Initialize. Instances must not
+	// relocate after initialization.
+	FUAFAssetInstance* OwningInstance = nullptr;
 
 #if WITH_EDITOR
 	// Whether Initialize() has been called at least once

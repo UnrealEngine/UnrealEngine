@@ -25,7 +25,7 @@ struct FVariableClipboardData
 	FSoftObjectPath SoftSourceObjectPath;
 
 	UPROPERTY()
-	EAnimNextExportAccessSpecifier Access = EAnimNextExportAccessSpecifier::Private;
+	EUAFVariableScope Scope = EUAFVariableScope::Local;
 
 	UPROPERTY()
 	FName ParameterName;
@@ -50,7 +50,7 @@ struct FVariableClipboardData
 		return ParameterName == Other.ParameterName
 			&& Type == Other.Type
 			&& Binding.BindingData == Other.Binding.BindingData
-			&& Access == Other.Access
+			&& Scope == Other.Scope
 			&& Comment == Other.Comment
 			&& Category == Other.Category
 			&& SoftSourceObjectPath == Other.SoftSourceObjectPath

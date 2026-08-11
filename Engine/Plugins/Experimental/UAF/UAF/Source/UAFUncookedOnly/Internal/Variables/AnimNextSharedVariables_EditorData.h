@@ -27,6 +27,7 @@ protected:
 	virtual UScriptStruct* GetExecuteContextStruct() const override { return FAnimNextExecuteContext::StaticStruct(); }
 	UE_API virtual TConstArrayView<TSubclassOf<UUAFRigVMAssetEntry>> GetEntryClasses() const override;
 	UE_API virtual void CustomizeNewAssetEntry(UUAFRigVMAssetEntry* InNewEntry) const override;
+	UE_API virtual TConstArrayView<EUAFVariableScope> GetAllowedVariableScopes() const override;
 
 	friend class UUAFSharedVariablesFactory;
 	friend UE::UAF::UncookedOnly::FUtils;

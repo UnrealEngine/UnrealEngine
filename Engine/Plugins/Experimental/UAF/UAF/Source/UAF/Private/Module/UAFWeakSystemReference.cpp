@@ -27,32 +27,32 @@ void FUAFWeakSystemReference::QueueInputTraitEvent(TSharedPtr<FAnimNextTraitEven
 	}
 }
 
-EPropertyBagResult FUAFWeakSystemReference::SetVariable(const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TConstArrayView<uint8> InData) const
+EPropertyBagResult FUAFWeakSystemReference::SetVariable(const FUAFInputVariableReference& InVariable, const FAnimNextParamType& InType, TConstArrayView<uint8> InData) const
 {
 	TSharedPtr<FAnimNextModuleInstance> Instance = WeakPtr.Pin();
 	if (ensure(Instance.IsValid()))
 	{
-		return Instance->SetProxyVariable(InVariable, InType, InData);
+		return Instance->SetInputVariable(InVariable, InType, InData);
 	}
 	return EPropertyBagResult::PropertyNotFound;
 }
 
-EPropertyBagResult FUAFWeakSystemReference::WriteVariable(const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TFunctionRef<void(TArrayView<uint8>)> InFunction) const
+EPropertyBagResult FUAFWeakSystemReference::WriteVariable(const FUAFInputVariableReference& InVariable, const FAnimNextParamType& InType, TFunctionRef<void(TArrayView<uint8>)> InFunction) const
 {
 	TSharedPtr<FAnimNextModuleInstance> Instance = WeakPtr.Pin();
 	if (ensure(Instance.IsValid()))
 	{
-		return Instance->WriteProxyVariable(InVariable, InType, InFunction);
+		return Instance->WriteInputVariable(InVariable, InType, InFunction);
 	}
 	return EPropertyBagResult::PropertyNotFound;
 }
 
-EPropertyBagResult FUAFWeakSystemReference::ReadVariable(const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TFunctionRef<void(TConstArrayView<uint8>)> InFunction) const
+EPropertyBagResult FUAFWeakSystemReference::ReadVariable(const FUAFInputVariableReference& InVariable, const FAnimNextParamType& InType, TFunctionRef<void(TConstArrayView<uint8>)> InFunction) const
 {
 	TSharedPtr<FAnimNextModuleInstance> Instance = WeakPtr.Pin();
 	if (ensure(Instance.IsValid()))
 	{
-		return Instance->ReadVariableFromExternal(InVariable, InType, InFunction);
+		return Instance->ReadInputVariable(InVariable, InType, InFunction);
 	}
 	return EPropertyBagResult::PropertyNotFound;
 }

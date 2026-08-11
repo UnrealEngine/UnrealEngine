@@ -25,33 +25,13 @@ FUAFAssetInstance* GetFirstUAFAssetInstance(FChooserEvaluationContext& Context)
 template <typename ValueType>
 EPropertyBagResult GetVariableValue(const FUAFAssetInstance* Instance, const FAnimNextVariableReference& Variable, ValueType& OutValue)
 {
-	while(Instance)
-	{
-		if (Instance->GetVariable(Variable, OutValue) == EPropertyBagResult::Success)
-		{
-			return EPropertyBagResult::Success;
-		}
-		
-		Instance = Instance->GetHost();
-	}
-	
-	return EPropertyBagResult::PropertyNotFound;
+	return Instance->GetVariable(Variable, OutValue);
 }
 
 template <typename ValueType>
 EPropertyBagResult SetVariableValue(const FUAFAssetInstance* Instance, const FAnimNextVariableReference& Variable, ValueType Value)
 {
-	while(Instance)
-	{
-		if (Instance->SetVariable(Variable, Value) == EPropertyBagResult::Success)
-		{
-			return EPropertyBagResult::Success;
-		}
-		
-		Instance = Instance->GetHost();
-	}
-	
-	return EPropertyBagResult::PropertyNotFound;
+	return Instance->SetVariable(Variable, Value);
 }
 
 }
@@ -327,16 +307,14 @@ UClass* FObjectAnimProperty::GetAllowedClass() const
 	{
 		if (const UUAFSharedVariables* Asset = Cast<UUAFSharedVariables>(Variable.GetObject()))
 		{
-			const FInstancedPropertyBag& PropertyBag = Asset->GetVariableDefaults();
-			
-			if (const FPropertyBagPropertyDesc* Desc = PropertyBag.FindPropertyDescByName(Variable.GetName()))
+			if (const FPropertyBagPropertyDesc* Desc = Asset->FindVariableDescByName(Variable.GetName()))
 			{
 				if (const UClass* VariableClass = Cast<UClass>(Desc->ValueTypeObject))
 				{
 					return const_cast<UClass*>(VariableClass);
 				}
 			}
-			
+
 		}
 	}
 	

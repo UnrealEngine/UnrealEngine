@@ -1,0 +1,48 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "Variables/AnimNextVariableReference.h"
+#include "UAFInputVariableReference.generated.h"
+
+// A reference to an Input-scope variable on an Input-capable provider asset
+// (UUAFSharedVariables or UUAFSystem).
+//
+// APIs typed against it (UUAFComponent native and Blueprint surfaces) state that they
+// operate on the external side of the gameplay/animation boundary. It is not a trust
+// boundary: a hand-constructed reference to a non-Input variable still fails the
+// runtime scope check.
+USTRUCT(BlueprintType)
+struct FUAFInputVariableReference : public FAnimNextVariableReference
+{
+	GENERATED_BODY()
+
+	FUAFInputVariableReference() = default;
+
+	// Wraps an existing reference. The wrapped reference should target an Input-scope
+	// variable; non-Input targets are rejected at runtime.
+	explicit FUAFInputVariableReference(const FAnimNextVariableReference& InReference)
+		: FAnimNextVariableReference(InReference)
+	{
+	}
+
+	// Create a reference to an Input variable declared on the given provider asset
+	static FUAFInputVariableReference FromName(FName InName, const UObject* InProviderAsset)
+	{
+		return FUAFInputVariableReference(FAnimNextVariableReference::FromName(InName, InProviderAsset));
+	}
+};
+
+// Struct ops traits are not inherited; re-declare the base's set
+template<>
+struct TStructOpsTypeTraits<FUAFInputVariableReference> : public TStructOpsTypeTraitsBase2<FUAFInputVariableReference>
+{
+#if WITH_EDITOR
+	enum
+	{
+		WithSerializer = true,
+		WithPostSerialize = true,
+		WithIdentical = true,
+	};
+#endif
+};

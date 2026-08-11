@@ -12,6 +12,12 @@ struct FAnimNextRigVMFunctionData;
 struct FUAFInstanceVariableContainer;
 class UUAFRigVMAsset;
 
+namespace UE::UAF
+{
+	struct FUAFInputVariableContext;
+	struct FUAFInputVariableProviderHandle;
+}
+
 #define UE_API UAF_API
 
 USTRUCT()
@@ -24,6 +30,11 @@ struct FUAFRigVMEntry
 
 	UPROPERTY(Transient)
 	FRigVMExtendedExecuteContext ExtendedExecuteContext;
+
+	// Registration handles for the Input providers this VM reads from. Held for the entry's
+	// lifetime; they keep the providers' live storage alive at a stable address for the
+	// bound ExternalVariableRuntimeData.
+	TArray<TSharedPtr<UE::UAF::FUAFInputVariableProviderHandle>> InputProviderHandles;
 };
 
 // Asset instance component supplying work memory for RigVM execution
@@ -78,7 +89,10 @@ private:
 	// Prepare a target context for method invocation. Currently sets delta time, owning object, world transform, etc.
 	void PrepareTargetExecuteContextForCall(FRigVMExtendedExecuteContext& InTargetContext, TConstStructView<FUAFScriptContextData> InContextData);
 
-	static void InitEntry(FUAFRigVMEntry& OutEntry, const UUAFRigVMAsset* InAsset, TConstArrayView<TSharedRef<FUAFInstanceVariableContainer>> InContainers, int32 InExpectedExternalVariableCount);
+	// InContainerVariableCount is the number of container-backed (Internal/Local) variables.
+	// The VM's external defs are laid out as [container-backed...][Input...]; any defs beyond
+	// InContainerVariableCount are Input-scope and are bound to InInputContext's live storage.
+	static void InitEntry(FUAFRigVMEntry& OutEntry, const UUAFRigVMAsset* InAsset, TConstArrayView<TSharedRef<FUAFInstanceVariableContainer>> InContainers, int32 InContainerVariableCount, const TSharedPtr<UE::UAF::FUAFInputVariableContext>& InInputContext);
 
 	// Returned pointer remains valid across subsequent array growth (entries live on the heap behind TSharedPtr indirection).
 	FUAFRigVMEntry* GetOrCreateReferencedAssetEntry(const UObject* InReferencedAsset, const FUAFAssetInstance& InCallingInstance);

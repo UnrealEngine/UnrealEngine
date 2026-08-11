@@ -93,7 +93,7 @@ namespace UE::UAF::LayeringEditor
 					UAFComponent->RegisterComponent();
 					UAFComponent->InitializeComponent();
 					
-					const bool bSet = UAFComponent->SetVariable<const TObjectPtr<const UObject>>(FAnimNextVariableReference::FromName("Graph", System), LayerStack);
+					const bool bSet = UAFComponent->SetVariable<const TObjectPtr<const UObject>>(FUAFInputVariableReference::FromName("Graph", System), LayerStack);
 					if (!bSet)
 					{
 						UE_LOGF(LogAnimation, Warning, "Workspace Preview: Could not set %ls as the graph asset in %ls", *GetNameSafe(LayerStack), *GetNameSafe(System));

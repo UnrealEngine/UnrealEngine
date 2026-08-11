@@ -2,6 +2,8 @@
 
 #include "Module/AnimNextModuleInstance.h"
 
+#include "Variables/UAFInputVariableReference.h"
+
 #if UE_ENABLE_DEBUG_DRAWING
 #include "AnimNextDebugDraw.h"
 #endif
@@ -25,6 +27,7 @@
 #include "RewindDebugger/UAFTrace.h"
 #include "Script/UAFScriptComponent.h"
 #include "Variables/AnimNextVariableReference.h"
+#include "Variables/UAFInputVariableContext.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AnimNextModuleInstance)
 
@@ -258,8 +261,7 @@ void FAnimNextModuleInstance::Initialize(const FUAFSystemFactoryParams& InFactor
 			InFactoryParams.InitializeInstance(*this);
 		}
 
-		ProxyVariables[0].Initialize(Variables);
-		ProxyVariables[1].Initialize(Variables);
+		RegisterInputProviders();
 
 		// Ensure components are bound now we can execute user code
 		BindDefaultComponents();
@@ -272,6 +274,38 @@ void FAnimNextModuleInstance::Initialize(const FUAFSystemFactoryParams& InFactor
 		{
 			SetEnabled(false);
 		}
+	}
+}
+
+TSharedPtr<UE::UAF::FUAFInputVariableContext> FAnimNextModuleInstance::GetInputVariableContext() const
+{
+	return InputVariableContext;
+}
+
+void FAnimNextModuleInstance::RegisterInputProviders()
+{
+	using namespace UE::UAF;
+
+	check(InputVariableContext.IsValid());
+
+	// On editor recompile re-initialization the overlap keeps surviving entries (and
+	// their externally-written values) alive across the swap.
+	TArray<TSharedPtr<FUAFInputVariableProviderHandle>> PreviousHandles = MoveTemp(InputProviderHandles);
+	InputProviderHandles.Reset();
+
+	auto RegisterProvider = [this](const UUAFRigVMAsset* InProviderAsset)
+	{
+		if (InProviderAsset != nullptr && InProviderAsset->GetInputVariableDefaults().GetNumPropertiesInBag() > 0)
+		{
+			InputProviderHandles.Add(InputVariableContext->RegisterVariables(InProviderAsset));
+		}
+	};
+
+	const UUAFSystem* System = GetSystem();
+	RegisterProvider(System);
+	for (const UUAFRigVMAsset* ReferencedAsset : System->GetReferencedVariableAssets())
+	{
+		RegisterProvider(ReferencedAsset);
 	}
 }
 
@@ -318,8 +352,9 @@ void FAnimNextModuleInstance::ResetBindingsAndInstanceData()
 			check(TickFunction.ExternalSubsequents.Num() == 0);
 			TickFunction.UnRegisterTickFunction();
 		}
-		ProxyVariables[0].Reset();
-		ProxyVariables[1].Reset();
+
+		// Entries survive in the context while any other registrar still holds them.
+		InputProviderHandles.Reset();
 	}
 
 	TickFunctions.Reset();
@@ -423,17 +458,12 @@ void FAnimNextModuleInstance::TransitionToRunState(ERunState InNewState)
 
 void FAnimNextModuleInstance::CopyProxyVariables()
 {
-	int32 ProxyReadIndex = 0;
+	// External writes land in the input variable context; flush them into the live
+	// values before evaluation reads
+	if (InputVariableContext.IsValid())
 	{
-		UE::TWriteScopeLock WriteLock(ProxyLock);
-
-		// Flip the write buffer index
-		ProxyReadIndex = ProxyWriteIndex;
-		ProxyWriteIndex = 1 - ProxyWriteIndex;
+		InputVariableContext->FlushDirtyInputs();
 	}
-
-	FUAFInstanceVariableDataProxy& ProxyVariablesRead = ProxyVariables[ProxyReadIndex];
-	ProxyVariablesRead.CopyDirty();
 }
 
 #if UAF_TRACE_ENABLED
@@ -579,56 +609,52 @@ void FAnimNextModuleInstance::RaiseTraitEvents(const UE::UAF::FTraitEventList& E
 	}
 }
 
-EPropertyBagResult FAnimNextModuleInstance::SetProxyVariable(const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TConstArrayView<uint8> InData)
+EPropertyBagResult FAnimNextModuleInstance::SetInputVariable(const FUAFInputVariableReference& InVariable, const FAnimNextParamType& InType, TConstArrayView<uint8> InData)
 {
-	UE::TWriteScopeLock WriteLock(ProxyLock);
-	FUAFInstanceVariableDataProxy& Proxy = ProxyVariables[ProxyWriteIndex];
-	return Proxy.SetVariable(InVariable, InType, InData);
+	if (!InputVariableContext.IsValid())
+	{
+		return EPropertyBagResult::PropertyNotFound;
+	}
+	return InputVariableContext->SetVariable(InVariable, InType, InData);
 }
 
-EPropertyBagResult FAnimNextModuleInstance::WriteProxyVariable(const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TFunctionRef<void(TArrayView<uint8>)> InFunction)
+EPropertyBagResult FAnimNextModuleInstance::WriteInputVariable(const FUAFInputVariableReference& InVariable, const FAnimNextParamType& InType, TFunctionRef<void(TArrayView<uint8>)> InFunction)
 {
-	UE::TWriteScopeLock WriteLock(ProxyLock);
-	FUAFInstanceVariableDataProxy& Proxy = ProxyVariables[ProxyWriteIndex];
-	TArrayView<uint8> Data;
-	EPropertyBagResult Result = Proxy.WriteVariable(InVariable, InType, Data);
+	if (!InputVariableContext.IsValid())
+	{
+		return EPropertyBagResult::PropertyNotFound;
+	}
+	return InputVariableContext->WriteVariable(InVariable, InType, InFunction);
+}
+
+EPropertyBagResult FAnimNextModuleInstance::ReadInputVariable(const FUAFInputVariableReference& InVariable, const FAnimNextParamType& InType, TFunctionRef<void(TConstArrayView<uint8>)> InFunction)
+{
+	// Pending writes are visible, so a caller reads back its own write
+	if (!InputVariableContext.IsValid())
+	{
+		return EPropertyBagResult::PropertyNotFound;
+	}
+	return InputVariableContext->ReadVariable(InVariable, InType, InFunction);
+}
+
+EPropertyBagResult FAnimNextModuleInstance::DebugReadInternalVariable(const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TFunctionRef<void(TConstArrayView<uint8>)> InFunction)
+{
+	TArrayView<uint8> View;
+	const EPropertyBagResult Result = Variables.AccessVariable(InVariable, InType, View);
 	if (Result == EPropertyBagResult::Success)
 	{
-		InFunction(Data);
+		InFunction(View);
 	}
 	return Result;
 }
 
-EPropertyBagResult FAnimNextModuleInstance::ReadVariableFromExternal(const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TFunctionRef<void(TConstArrayView<uint8>)> InFunction)
+EPropertyBagResult FAnimNextModuleInstance::DebugWriteInternalVariable(const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TFunctionRef<void(TArrayView<uint8>)> InFunction)
 {
-	// First check if this variable has a dirty value in the write proxy buffer.
-	// If so, an external system has set this value before it has been copied to the live variables so we should return it.
-	// If not, continue reading the value from the live variables.
-	{
-		UE::TReadScopeLock ReadLock(ProxyLock);
-		FUAFInstanceVariableDataProxy& Proxy = ProxyVariables[ProxyWriteIndex];
-		if (Proxy.bIsDirty)
-		{
-			if (Proxy.IsVariableDirty(InVariable))
-			{
-				TArrayView<uint8> Data;
-				EPropertyBagResult Result = Proxy.AccessVariable(InVariable, InType, Data);
-				if (Result == EPropertyBagResult::Success)
-				{
-					InFunction(Data);
-					return EPropertyBagResult::Success;
-				}
-			}
-		}
-	}
-
-	UE::TReadScopeLock Lock(SystemReferenceLock);
-
-	TArrayView<uint8> Data;
-	EPropertyBagResult Result = Variables.AccessVariable(InVariable, InType, Data);
+	TArrayView<uint8> View;
+	const EPropertyBagResult Result = Variables.AccessVariable(InVariable, InType, View);
 	if (Result == EPropertyBagResult::Success)
 	{
-		InFunction(Data);
+		InFunction(View);
 	}
 	return Result;
 }

@@ -5,7 +5,7 @@
 #include "CoreMinimal.h"
 #include "Module/AnimNextModule.h"
 #include "AnimNextPoolHandle.h"
-#include "Variables/UAFInstanceVariableDataProxy.h"
+#include "Variables/UAFInternalVariableRegistry.h"
 #include "UAFAssetInstance.h"
 #include "Module/ModuleTickFunction.h"
 #include "TraitCore/TraitEvent.h"
@@ -21,6 +21,7 @@
 #define UE_API UAF_API
 
 struct FAnimNextModuleInstance;
+struct FUAFInputVariableReference;
 struct FRigUnit_AnimNextRunAnimationGraph_v1;
 struct FRigUnit_AnimNextRunAnimationGraph_v2;
 struct FRigUnit_UAFRunAsset;
@@ -38,6 +39,8 @@ namespace UE::UAF
 	struct FModuleEndTickFunction;
 	struct FSystemReference;
 	struct FCustomSystemDeleter;
+	struct FUAFInputVariableContext;
+	struct FUAFInputVariableProviderHandle;
 }
 
 namespace UE::UAF::Debug
@@ -55,6 +58,7 @@ namespace UE::UAF::Tests
 	class FVariables_Shared;
 	class FVariables_UOLBindings;
 	class FVariables_UOLBindingsFailureFallback;
+	struct FUAFBindingTestFixture;
 }
 
 // Represents an instance of a UAF system.
@@ -164,10 +168,22 @@ struct FAnimNextModuleInstance : public FUAFAssetInstance
     	UE_API void Trace();
     #endif
 
+	// Supplied by the host at construction, valid for the module's lifetime.
+	UE_API TSharedPtr<UE::UAF::FUAFInputVariableContext> GetInputVariableContext() const;
+
+	UE::UAF::FUAFInternalVariableRegistry& GetInternalVariableRegistry()
+	{
+		return InternalVariableRegistry;
+	}
+
 private:
 	// Setup the entry
 	// Note that we perform initialization in two phases because we may need to access weak references to 'this' during initialization
 	UE_API void Initialize(const FUAFSystemFactoryParams& InFactoryParams);
+
+	// Registers the system asset and its Input-capable referenced sources into the
+	// input variable context.
+	void RegisterInputProviders();
 
 	// Clear data that binds the schedule to a runtime (e.g. tick functions) and any instance data
 	void ResetBindingsAndInstanceData();
@@ -182,7 +198,8 @@ private:
 	void RemoveDebugDrawPrimitive();
 #endif
 
-	// Flip proxy variable buffers then copy any dirty values
+	// Flush pending external Input writes from the input variable context into the
+	// live values, before evaluation reads them
 	void CopyProxyVariables();
 
 #if WITH_EDITOR
@@ -203,21 +220,29 @@ private:
 	// Called in the module end tick function before any events are dispatched.
 	void RaiseTraitEvents(const UE::UAF::FTraitEventList& EventList);
 
-	// Set the value of the specified variable via the proxy double-buffer. Called from any thread.
-	EPropertyBagResult SetProxyVariable(const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TConstArrayView<uint8> InData);
+	// Set an Input variable's value through the input variable context. Called from any thread.
+	EPropertyBagResult SetInputVariable(const FUAFInputVariableReference& InVariable, const FAnimNextParamType& InType, TConstArrayView<uint8> InData);
 
-	// Accesses value of the specified variable via the proxy double-buffer. Called from any thread.
-	EPropertyBagResult WriteProxyVariable(const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TFunctionRef<void(TArrayView<uint8>)> InFunction);
+	// Write an Input variable's value in place through the input variable context. Called from any thread.
+	EPropertyBagResult WriteInputVariable(const FUAFInputVariableReference& InVariable, const FAnimNextParamType& InType, TFunctionRef<void(TArrayView<uint8>)> InFunction);
 
-	// Access a variable's value given its reference via a raw memory view.
+	// Access an Input variable's value given its reference via a raw memory view.
 	// This performs non-recursive locks on the system instance to ensure that concurrent access is respected, so care must be taken calling this from
 	// animation worker tasks as deadlocks can occur.
 	// Type must match strictly, no conversions are performed.
-	// @param	InVariable			The variable to get the value of
+	// @param	InVariable			The Input variable to get the value of
 	// @param	InType				The type of the variable
 	// @param	InFunction			Function that will be called if no errors occur
 	// @return see EPropertyBagResult
-	EPropertyBagResult ReadVariableFromExternal(const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TFunctionRef<void(TConstArrayView<uint8>)> InFunction);
+	EPropertyBagResult ReadInputVariable(const FUAFInputVariableReference& InVariable, const FAnimNextParamType& InType, TFunctionRef<void(TConstArrayView<uint8>)> InFunction);
+
+	// Reads an Internal- or Local-scope variable from live container storage; never Input.
+	// Debug and test tooling only, game thread, outside the system's update.
+	EPropertyBagResult DebugReadInternalVariable(const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TFunctionRef<void(TConstArrayView<uint8>)> InFunction);
+
+	// Writes an Internal- or Local-scope variable in place in live container storage; never Input.
+	// Debug and test tooling only, game thread, outside the system's update.
+	EPropertyBagResult DebugWriteInternalVariable(const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TFunctionRef<void(TArrayView<uint8>)> InFunction);
 
 	// Access the supplied system component for reading. Component will not be lazily created.
 	// @param	InComponentType		The type of the component we want ot access
@@ -241,6 +266,7 @@ private:
 	friend UE::UAF::Tests::FVariables_Shared;
 	friend UE::UAF::Tests::FVariables_UOLBindings;
 	friend UE::UAF::Tests::FVariables_UOLBindingsFailureFallback;
+	friend UE::UAF::Tests::FUAFBindingTestFixture;
 	friend UE::UAF::FCustomSystemDeleter;
 
 	// Object this entry is bound to
@@ -265,18 +291,20 @@ private:
 	// Lock to ensure event list actions are thread safe
 	FTransactionallySafeRWLock EventListLock;
 
-	// Lock to ensure proxy access is thread safe
-	FTransactionallySafeRWLock ProxyLock;
-
 	// Lock guarding against gross concurrent access via system references (safety only: should rarely contend if dependencies are set correctly)
 	FTransactionallySafeRWLock SystemReferenceLock;
 
-	// Proxy public variables, double-buffered
-	UPROPERTY(Transient)
-	FUAFInstanceVariableDataProxy ProxyVariables[2];
+	// Root Input variable context, supplied by the host at construction. Input values
+	// live here so they survive system swaps.
+	TSharedPtr<UE::UAF::FUAFInputVariableContext> InputVariableContext;
 
-	// Index into current buffer to write the proxy variables
-	int32 ProxyWriteIndex = 0;
+	// Registration handles for the system asset and its Input-capable referenced
+	// sources. Released on bindings/instance-data reset.
+	TArray<TSharedPtr<UE::UAF::FUAFInputVariableProviderHandle>> InputProviderHandles;
+
+	// Shared Internal/Local containers for referenced variable sources, one per source
+	// per module instance. Dies with the module.
+	UE::UAF::FUAFInternalVariableRegistry InternalVariableRegistry;
 
 #if UE_ENABLE_DEBUG_DRAWING
 	// Debug draw support

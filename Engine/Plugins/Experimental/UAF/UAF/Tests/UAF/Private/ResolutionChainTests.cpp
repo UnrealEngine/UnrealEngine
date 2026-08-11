@@ -1,0 +1,284 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "CoreMinimal.h"
+#include "TestHarness.h"
+
+#include "AnimNextRigVMAsset.h"
+#include "Module/AnimNextModule.h"
+#include "Module/AnimNextModuleInitMethod.h"
+#include "Module/AnimNextModuleInstance.h"
+#include "Param/ParamType.h"
+#include "UAFAssetInstance.h"
+#include "Variables/AnimNextSharedVariables.h"
+#include "Variables/AnimNextVariableReference.h"
+#include "Variables/UAFInputVariableContext.h"
+#include "Variables/UAFVariableScope.h"
+
+#include <catch2/catch_test_macros.hpp>
+
+namespace UE::UAF::Tests
+{
+
+// Friend of UUAFRigVMAsset and the container types: authors compiled variable data by
+// hand, standing in for the editor compiler
+struct FInternalVariableRegistryTestFixture
+{
+	static UUAFSharedVariables* CreateAssetWithScopedVariables()
+	{
+		UUAFSharedVariables* Asset = NewObject<UUAFSharedVariables>(GetTransientPackage());
+
+		Asset->VariableDefaults.AddProperties(
+			{
+				FPropertyBagPropertyDesc(TEXT("InternalVar"), EPropertyBagPropertyType::Float),
+				FPropertyBagPropertyDesc(TEXT("LocalVar"), EPropertyBagPropertyType::Float)
+			});
+		Asset->VariableDefaults.SetValueFloat(TEXT("InternalVar"), 1.0f);
+		Asset->VariableDefaults.SetValueFloat(TEXT("LocalVar"), 2.0f);
+		Asset->VariableScopes.Add(TEXT("InternalVar"), EUAFVariableScope::Internal);
+		Asset->VariableScopes.Add(TEXT("LocalVar"), EUAFVariableScope::Local);
+
+		return Asset;
+	}
+
+	static UUAFSharedVariables* CreateInputProviderAsset()
+	{
+		UUAFSharedVariables* Asset = NewObject<UUAFSharedVariables>(GetTransientPackage());
+		Asset->InputVariableDefaults.AddProperties({ FPropertyBagPropertyDesc(TEXT("InputVar"), EPropertyBagPropertyType::Float) });
+		Asset->InputVariableDefaults.SetValueFloat(TEXT("InputVar"), 4.0f);
+		Asset->VariableScopes.Add(TEXT("InputVar"), EUAFVariableScope::Input);
+		return Asset;
+	}
+
+	static UUAFSharedVariables* CreateEmptyAsset()
+	{
+		return NewObject<UUAFSharedVariables>(GetTransientPackage());
+	}
+
+	// Stands in for an asset compiled before scope data existed: variables carry the
+	// legacy access flags in VariableDefaults but VariableScopes is empty.
+	static UUAFSharedVariables* CreateLegacyAssetWithCompiledFlags()
+	{
+		UUAFSharedVariables* Asset = NewObject<UUAFSharedVariables>(GetTransientPackage());
+
+		FPropertyBagPropertyDesc PublicDesc(TEXT("LegacyPublicVar"), EPropertyBagContainerType::None, EPropertyBagPropertyType::Float);
+		PublicDesc.PropertyFlags |= (uint64)CPF_NativeAccessSpecifierPublic;
+
+		FPropertyBagPropertyDesc PrivateDesc(TEXT("LegacyPrivateVar"), EPropertyBagContainerType::None, EPropertyBagPropertyType::Float);
+		PrivateDesc.PropertyFlags &= ~(uint64)CPF_NativeAccessSpecifierPublic;
+
+		Asset->VariableDefaults.AddProperties({ PublicDesc, PrivateDesc });
+		return Asset;
+	}
+
+	static void SynthesizeScopes(UUAFRigVMAsset& InAsset)
+	{
+		InAsset.InitializeVariableScopesFromLegacyData();
+	}
+
+	static bool HasScopes(const UUAFRigVMAsset& InAsset)
+	{
+		return !InAsset.VariableScopes.IsEmpty();
+	}
+
+	static void OverrideScope(UUAFRigVMAsset& InAsset, FName InName, EUAFVariableScope InScope)
+	{
+		InAsset.VariableScopes.FindOrAdd(InName) = InScope;
+	}
+};
+
+// Friend of FUAFAssetInstance, FUAFInstanceVariableData and FAnimNextModuleInstance:
+// wires headless instance hierarchies
+struct FUAFBindingTestFixture
+{
+	static void InitInstance(FUAFAssetInstance& InInstance, const UUAFRigVMAsset* InAsset, const TSharedPtr<FUAFAssetInstance>& InHost)
+	{
+		InInstance.Asset = InAsset;
+		InInstance.HostInstance = InHost;
+		InInstance.Variables.Initialize(InInstance, nullptr);
+	}
+
+	static void InstallInputContext(FAnimNextModuleInstance& InModule, const TSharedRef<FUAFInputVariableContext>& InContext)
+	{
+		InModule.InputVariableContext = InContext;
+	}
+
+	static void AddReferencedSource(FUAFAssetInstance& InInstance, const UObject* InSource)
+	{
+		InInstance.Variables.AddVariablesContainer(InSource, InInstance, nullptr);
+	}
+};
+
+namespace
+{
+
+EPropertyBagResult GetFloatVar(const FUAFAssetInstance& InInstance, const FAnimNextVariableReference& InRef, float& OutValue)
+{
+	return InInstance.GetVariable(InRef, OutValue);
+}
+
+} // namespace
+
+TEST_CASE("ResolutionChain::AncestorInternalVisibleLocalInvisible", "[UAF][unit][MustPass]")
+{
+	UUAFSharedVariables* AssetA = FInternalVariableRegistryTestFixture::CreateAssetWithScopedVariables();
+	UUAFSharedVariables* AssetB = FInternalVariableRegistryTestFixture::CreateEmptyAsset();
+
+	TSharedPtr<FUAFAssetInstance> Parent = MakeShared<FUAFAssetInstance>();
+	FUAFBindingTestFixture::InitInstance(*Parent, AssetA, nullptr);
+
+	TSharedPtr<FUAFAssetInstance> Child = MakeShared<FUAFAssetInstance>();
+	FUAFBindingTestFixture::InitInstance(*Child, AssetB, Parent);
+
+	const FAnimNextVariableReference InternalRef = FAnimNextVariableReference::FromName(TEXT("InternalVar"), AssetA);
+	const FAnimNextVariableReference LocalRef = FAnimNextVariableReference::FromName(TEXT("LocalVar"), AssetA);
+
+	float Value = 0.0f;
+
+	// The parent reads both of its own variables, Local included
+	CHECK(GetFloatVar(*Parent, InternalRef, Value) == EPropertyBagResult::Success);
+	CHECK(Value == 1.0f);
+	CHECK(GetFloatVar(*Parent, LocalRef, Value) == EPropertyBagResult::Success);
+	CHECK(Value == 2.0f);
+
+	// The child resolves the ancestor's Internal variable without referencing AssetA
+	CHECK(GetFloatVar(*Child, InternalRef, Value) == EPropertyBagResult::Success);
+	CHECK(Value == 1.0f);
+
+	// Writes through the child land in the ancestor's storage
+	CHECK(Child->SetVariable(InternalRef, 7.0f) == EPropertyBagResult::Success);
+	CHECK(GetFloatVar(*Parent, InternalRef, Value) == EPropertyBagResult::Success);
+	CHECK(Value == 7.0f);
+
+	// The ancestor's Local variable stays invisible to the child
+	CHECK(GetFloatVar(*Child, LocalRef, Value) == EPropertyBagResult::PropertyNotFound);
+}
+
+TEST_CASE("ResolutionChain::ModuleRegistryResolvesUnreferencedSources", "[UAF][unit][MustPass]")
+{
+	UUAFSystem* SystemAsset = NewObject<UUAFSystem>(GetTransientPackage());
+	UUAFSharedVariables* SharedAsset = FInternalVariableRegistryTestFixture::CreateAssetWithScopedVariables();
+	UUAFSharedVariables* EmptyAssetA = FInternalVariableRegistryTestFixture::CreateEmptyAsset();
+	UUAFSharedVariables* EmptyAssetB = FInternalVariableRegistryTestFixture::CreateEmptyAsset();
+
+	TSharedPtr<FAnimNextModuleInstance> Module = MakeShared<FAnimNextModuleInstance>(SystemAsset, nullptr, EAnimNextModuleInitMethod::None);
+
+	// Sibling A references SharedAsset (creating the registry container); sibling B does not
+	TSharedPtr<FUAFAssetInstance> SiblingA = MakeShared<FUAFAssetInstance>();
+	FUAFBindingTestFixture::InitInstance(*SiblingA, EmptyAssetA, Module);
+	FUAFBindingTestFixture::AddReferencedSource(*SiblingA, SharedAsset);
+
+	TSharedPtr<FUAFAssetInstance> SiblingB = MakeShared<FUAFAssetInstance>();
+	FUAFBindingTestFixture::InitInstance(*SiblingB, EmptyAssetB, Module);
+
+	const FAnimNextVariableReference InternalRef = FAnimNextVariableReference::FromName(TEXT("InternalVar"), SharedAsset);
+	const FAnimNextVariableReference LocalRef = FAnimNextVariableReference::FromName(TEXT("LocalVar"), SharedAsset);
+
+	// Sibling A writes through its referenced container; sibling B reads the same value
+	// through the module registry despite never referencing the source
+	CHECK(SiblingA->SetVariable(InternalRef, 9.0f) == EPropertyBagResult::Success);
+
+	float Value = 0.0f;
+	CHECK(GetFloatVar(*SiblingB, InternalRef, Value) == EPropertyBagResult::Success);
+	CHECK(Value == 9.0f);
+
+	// Local variables stay invisible through the registry too
+	CHECK(GetFloatVar(*SiblingB, LocalRef, Value) == EPropertyBagResult::PropertyNotFound);
+}
+
+TEST_CASE("ResolutionChain::LocalPrivateToDefiningAsset", "[UAF][unit][MustPass]")
+{
+	UUAFSystem* SystemAsset = NewObject<UUAFSystem>(GetTransientPackage());
+	UUAFSharedVariables* SharedAsset = FInternalVariableRegistryTestFixture::CreateAssetWithScopedVariables();
+	UUAFSharedVariables* EmptyAsset = FInternalVariableRegistryTestFixture::CreateEmptyAsset();
+
+	TSharedPtr<FAnimNextModuleInstance> Module = MakeShared<FAnimNextModuleInstance>(SystemAsset, nullptr, EAnimNextModuleInitMethod::None);
+
+	// Owner instance whose OWN asset is SharedAsset -> may read its own Local
+	TSharedPtr<FUAFAssetInstance> Owner = MakeShared<FUAFAssetInstance>();
+	FUAFBindingTestFixture::InitInstance(*Owner, SharedAsset, Module);
+
+	// A different instance that DIRECTLY references SharedAsset (holds its container)
+	TSharedPtr<FUAFAssetInstance> Referencer = MakeShared<FUAFAssetInstance>();
+	FUAFBindingTestFixture::InitInstance(*Referencer, EmptyAsset, Module);
+	FUAFBindingTestFixture::AddReferencedSource(*Referencer, SharedAsset);
+
+	const FAnimNextVariableReference InternalRef = FAnimNextVariableReference::FromName(TEXT("InternalVar"), SharedAsset);
+	const FAnimNextVariableReference LocalRef = FAnimNextVariableReference::FromName(TEXT("LocalVar"), SharedAsset);
+
+	float Value = 0.0f;
+
+	// The defining asset's own instance reads its Local
+	CHECK(GetFloatVar(*Owner, LocalRef, Value) == EPropertyBagResult::Success);
+	CHECK(Value == 2.0f);
+
+	// An instance that references the asset sees Internal but not Local, even though it holds
+	// the asset's container.
+	CHECK(GetFloatVar(*Referencer, InternalRef, Value) == EPropertyBagResult::Success);
+	CHECK(Value == 1.0f);
+	CHECK(GetFloatVar(*Referencer, LocalRef, Value) == EPropertyBagResult::PropertyNotFound);
+
+	// ...and cannot write it cross-asset either
+	CHECK(Referencer->SetVariable(LocalRef, 5.0f) == EPropertyBagResult::PropertyNotFound);
+}
+
+TEST_CASE("ResolutionChain::InputDomainReadOnlyFromInside", "[UAF][unit][MustPass]")
+{
+	UUAFSystem* SystemAsset = NewObject<UUAFSystem>(GetTransientPackage());
+	UUAFSharedVariables* ProviderAsset = FInternalVariableRegistryTestFixture::CreateInputProviderAsset();
+	UUAFSharedVariables* EmptyAsset = FInternalVariableRegistryTestFixture::CreateEmptyAsset();
+
+	TSharedPtr<FAnimNextModuleInstance> Module = MakeShared<FAnimNextModuleInstance>(SystemAsset, nullptr, EAnimNextModuleInitMethod::None);
+	TSharedRef<FUAFInputVariableContext> Context = FUAFInputVariableContext::Create();
+	FUAFBindingTestFixture::InstallInputContext(*Module, Context);
+
+	TSharedPtr<FUAFAssetInstance> Child = MakeShared<FUAFAssetInstance>();
+	FUAFBindingTestFixture::InitInstance(*Child, EmptyAsset, Module);
+
+	const FAnimNextVariableReference InputRef = FAnimNextVariableReference::FromName(TEXT("InputVar"), ProviderAsset);
+
+	// Reads of an Input variable on a provider the module never referenced succeed
+	// with the compiled default
+	float Value = 0.0f;
+	CHECK(GetFloatVar(*Child, InputRef, Value) == EPropertyBagResult::Success);
+	CHECK(Value == 4.0f);
+
+	// An external write lazily creates the entry
+	const float NewValue = 11.0f;
+	REQUIRE(Context->SetVariable(InputRef, FAnimNextParamType::GetType<float>(), TConstArrayView<uint8>(reinterpret_cast<const uint8*>(&NewValue), sizeof(float))) == EPropertyBagResult::Success);
+
+	// Pending writes are not visible to internal readers until the flush
+	CHECK(GetFloatVar(*Child, InputRef, Value) == EPropertyBagResult::Success);
+	CHECK(Value == 4.0f);
+
+	Context->FlushDirtyInputs();
+	CHECK(GetFloatVar(*Child, InputRef, Value) == EPropertyBagResult::Success);
+	CHECK(Value == 11.0f);
+
+	// UAF-internal writes to Input variables are rejected
+	CHECK(Child->SetVariable(InputRef, 99.0f) == EPropertyBagResult::PropertyNotFound);
+	CHECK(GetFloatVar(*Child, InputRef, Value) == EPropertyBagResult::Success);
+	CHECK(Value == 11.0f);
+}
+
+TEST_CASE("ResolutionChain::LegacyScopeSynthesisFromCompiledFlags", "[UAF][unit][MustPass]")
+{
+	UUAFSharedVariables* Asset = FInternalVariableRegistryTestFixture::CreateLegacyAssetWithCompiledFlags();
+
+	// Pre-migration: no scope data recorded
+	CHECK_FALSE(FInternalVariableRegistryTestFixture::HasScopes(*Asset));
+
+	FInternalVariableRegistryTestFixture::SynthesizeScopes(*Asset);
+
+	// Public -> Internal (cross-asset visible), Private -> Local (defining asset only).
+	// Input never appears: the compiled flags encode only public and private.
+	CHECK(FInternalVariableRegistryTestFixture::HasScopes(*Asset));
+	CHECK(Asset->GetVariableScope(TEXT("LegacyPublicVar")) == EUAFVariableScope::Internal);
+	CHECK(Asset->GetVariableScope(TEXT("LegacyPrivateVar")) == EUAFVariableScope::Local);
+
+	// Idempotent: a second call must not overwrite already-populated scope data
+	FInternalVariableRegistryTestFixture::OverrideScope(*Asset, TEXT("LegacyPublicVar"), EUAFVariableScope::Local);
+	FInternalVariableRegistryTestFixture::SynthesizeScopes(*Asset);
+	CHECK(Asset->GetVariableScope(TEXT("LegacyPublicVar")) == EUAFVariableScope::Local);
+}
+
+} // namespace UE::UAF::Tests

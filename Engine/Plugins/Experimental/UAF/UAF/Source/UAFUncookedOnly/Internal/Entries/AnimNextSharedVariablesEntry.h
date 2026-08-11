@@ -19,7 +19,6 @@ namespace UE::UAF::Editor
 	struct FVariablesOutlinerRigVMAssetSharedVariablesItem;
 	class SVariablesOutlinerStructSharedVariablesLabel;
 	class SVariablesOutlinerValue;
-	class FVariableProxyCustomization;
 	class SAddVariablesDialog;
 	class SVariableOverride;
 	class FVariablesOutlinerMode;
@@ -59,7 +58,6 @@ class UUAFSharedVariablesEntry : public UUAFRigVMAssetEntry
 	friend struct UE::UAF::UncookedOnly::FUtils;
 	friend class UE::UAF::Editor::SVariablesOutlinerStructSharedVariablesLabel;
 	friend class UE::UAF::Editor::SVariablesOutlinerValue;
-	friend class UE::UAF::Editor::FVariableProxyCustomization;
 	friend class UE::UAF::Editor::SAddVariablesDialog;
 	friend class UE::UAF::Editor::SVariableOverride;
 	friend UE::UAF::Editor::FVariablesOutlinerMode;

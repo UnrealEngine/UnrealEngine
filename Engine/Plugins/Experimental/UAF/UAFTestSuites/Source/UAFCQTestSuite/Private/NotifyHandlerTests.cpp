@@ -51,6 +51,7 @@
 #include "Module/RigUnit_AnimNextModuleEvents.h"
 #include "Module/UAFNotifyDispatcherComponent.h"
 #include "Module/SystemReference.h"
+#include "Variables/UAFInputVariableContext.h"
 #include "Module/UAFSystemAssetData.h"
 #include "Notify/UAFNotifyPayload.h"
 #include "Notify/RigUnit_HandleNotifyEvents.h"
@@ -895,7 +896,7 @@ TEST_CLASS(FUAFNotifyHandlerPipelineTests, "Animation.UAF.NotifyHandler.Pipeline
 		{
 			return Result;
 		}
-		UE::UAF::FSystemReference SystemRef(FUAFSystemFactoryAsset_System(System), World, EAnimNextModuleInitMethod::None);
+		UE::UAF::FSystemReference SystemRef(FUAFSystemFactoryAsset_System(System), World, EAnimNextModuleInitMethod::None, UE::UAF::FUAFInputVariableContext::Create());
 		if (!SystemRef.IsValid())
 		{
 			return Result;
@@ -916,12 +917,12 @@ TEST_CLASS(FUAFNotifyHandlerPipelineTests, "Animation.UAF.NotifyHandler.Pipeline
 		auto SetBoolVia = [&](const FAnimNextVariableReference& InRef, bool InValue)
 		{
 			uint8 Buf = InValue ? 1 : 0;
-			return SystemRef.SetVariable(InRef, FAnimNextParamType::GetType<bool>(), TConstArrayView<uint8>(&Buf, sizeof(Buf))) == EPropertyBagResult::Success;
+			return SystemRef.DebugWriteInternalVariable(InRef, FAnimNextParamType::GetType<bool>(), [&Buf](TArrayView<uint8> InData) { InData[0] = Buf; }) == EPropertyBagResult::Success;
 		};
 		auto GetBoolVia = [&](const FAnimNextVariableReference& InRef)
 		{
 			uint8 Buf = 0;
-			SystemRef.ReadVariable(InRef, FAnimNextParamType::GetType<bool>(),
+			SystemRef.DebugReadInternalVariable(InRef, FAnimNextParamType::GetType<bool>(),
 				[&Buf](TConstArrayView<uint8> InData) { if (InData.Num() > 0) Buf = InData[0]; });
 			return Buf != 0; //-V547
 		};
@@ -1031,7 +1032,7 @@ TEST_CLASS(FUAFNotifyHandlerPipelineTests, "Animation.UAF.NotifyHandler.Pipeline
 		{
 			return Result;
 		}
-		UE::UAF::FSystemReference SystemRef(FUAFSystemFactoryAsset_System(System), World, EAnimNextModuleInitMethod::None);
+		UE::UAF::FSystemReference SystemRef(FUAFSystemFactoryAsset_System(System), World, EAnimNextModuleInitMethod::None, UE::UAF::FUAFInputVariableContext::Create());
 		if (!SystemRef.IsValid())
 		{
 			return Result;
@@ -1051,12 +1052,12 @@ TEST_CLASS(FUAFNotifyHandlerPipelineTests, "Animation.UAF.NotifyHandler.Pipeline
 		auto SetPick = [&](bool InValue)
 		{
 			uint8 Buf = InValue ? 1 : 0;
-			return SystemRef.SetVariable(PickRef, FAnimNextParamType::GetType<bool>(), TConstArrayView<uint8>(&Buf, sizeof(Buf))) == EPropertyBagResult::Success;
+			return SystemRef.DebugWriteInternalVariable(PickRef, FAnimNextParamType::GetType<bool>(), [&Buf](TArrayView<uint8> InData) { InData[0] = Buf; }) == EPropertyBagResult::Success;
 		};
 		auto GetCount = [&]()
 		{
 			float Out = -1.0f;
-			SystemRef.ReadVariable(CountRef, FAnimNextParamType::GetType<float>(),
+			SystemRef.DebugReadInternalVariable(CountRef, FAnimNextParamType::GetType<float>(),
 				[&Out](TConstArrayView<uint8> InData) { if (InData.Num() >= sizeof(float)) { FMemory::Memcpy(&Out, InData.GetData(), sizeof(float)); } });
 			return Out;
 		};
@@ -1130,7 +1131,7 @@ TEST_CLASS(FUAFNotifyHandlerPipelineTests, "Animation.UAF.NotifyHandler.Pipeline
 
 				UWorld* World = UE::UAF::Tests::FUtils::GetWorld();
 				ASSERT_THAT(IsNotNull(World));
-				UE::UAF::FSystemReference SystemRef(FUAFSystemFactoryAsset_System(System), World, EAnimNextModuleInitMethod::None);
+				UE::UAF::FSystemReference SystemRef(FUAFSystemFactoryAsset_System(System), World, EAnimNextModuleInitMethod::None, UE::UAF::FUAFInputVariableContext::Create());
 				ASSERT_THAT(IsTrue(SystemRef.IsValid()));
 
 				FStubOutputAdapter Adapter;
@@ -1147,7 +1148,7 @@ TEST_CLASS(FUAFNotifyHandlerPipelineTests, "Animation.UAF.NotifyHandler.Pipeline
 				auto SetPick = [&](bool InValue)
 				{
 					uint8 Buf = InValue ? 1 : 0;
-					return SystemRef.SetVariable(PickRef, FAnimNextParamType::GetType<bool>(), TConstArrayView<uint8>(&Buf, sizeof(Buf))) == EPropertyBagResult::Success;
+					return SystemRef.DebugWriteInternalVariable(PickRef, FAnimNextParamType::GetType<bool>(), [&Buf](TArrayView<uint8> InData) { InData[0] = Buf; }) == EPropertyBagResult::Success;
 				};
 				const FName PrePhysics = FRigUnit_AnimNextPrePhysicsEvent::DefaultEventName;
 
@@ -1229,7 +1230,7 @@ TEST_CLASS(FUAFNotifyHandlerPipelineTests, "Animation.UAF.NotifyHandler.Pipeline
 
 				UWorld* World = UE::UAF::Tests::FUtils::GetWorld();
 				ASSERT_THAT(IsNotNull(World));
-				UE::UAF::FSystemReference SystemRef(FUAFSystemFactoryAsset_System(System), World, EAnimNextModuleInitMethod::None);
+				UE::UAF::FSystemReference SystemRef(FUAFSystemFactoryAsset_System(System), World, EAnimNextModuleInitMethod::None, UE::UAF::FUAFInputVariableContext::Create());
 				ASSERT_THAT(IsTrue(SystemRef.IsValid()));
 
 				FStubOutputAdapter Adapter;
@@ -1246,7 +1247,7 @@ TEST_CLASS(FUAFNotifyHandlerPipelineTests, "Animation.UAF.NotifyHandler.Pipeline
 				auto SetPick = [&](bool InValue)
 				{
 					uint8 Buf = InValue ? 1 : 0;
-					return SystemRef.SetVariable(PickRef, FAnimNextParamType::GetType<bool>(), TConstArrayView<uint8>(&Buf, sizeof(Buf))) == EPropertyBagResult::Success;
+					return SystemRef.DebugWriteInternalVariable(PickRef, FAnimNextParamType::GetType<bool>(), [&Buf](TArrayView<uint8> InData) { InData[0] = Buf; }) == EPropertyBagResult::Success;
 				};
 				const FName PrePhysics = FRigUnit_AnimNextPrePhysicsEvent::DefaultEventName;
 
@@ -1328,7 +1329,7 @@ TEST_CLASS(FUAFNotifyHandlerPipelineTests, "Animation.UAF.NotifyHandler.Pipeline
 
 				UWorld* World = UE::UAF::Tests::FUtils::GetWorld();
 				ASSERT_THAT(IsNotNull(World));
-				UE::UAF::FSystemReference SystemRef(FUAFSystemFactoryAsset_System(System), World, EAnimNextModuleInitMethod::None);
+				UE::UAF::FSystemReference SystemRef(FUAFSystemFactoryAsset_System(System), World, EAnimNextModuleInitMethod::None, UE::UAF::FUAFInputVariableContext::Create());
 				ASSERT_THAT(IsTrue(SystemRef.IsValid()));
 
 				FStubOutputAdapter Adapter;
@@ -1345,7 +1346,7 @@ TEST_CLASS(FUAFNotifyHandlerPipelineTests, "Animation.UAF.NotifyHandler.Pipeline
 				auto SetPick = [&](bool InValue)
 				{
 					uint8 Buf = InValue ? 1 : 0;
-					return SystemRef.SetVariable(PickRef, FAnimNextParamType::GetType<bool>(), TConstArrayView<uint8>(&Buf, sizeof(Buf))) == EPropertyBagResult::Success;
+					return SystemRef.DebugWriteInternalVariable(PickRef, FAnimNextParamType::GetType<bool>(), [&Buf](TArrayView<uint8> InData) { InData[0] = Buf; }) == EPropertyBagResult::Success;
 				};
 				const FName PrePhysics = FRigUnit_AnimNextPrePhysicsEvent::DefaultEventName;
 
@@ -1472,7 +1473,7 @@ TEST_CLASS(FUAFNotifyHandlerPipelineTests, "Animation.UAF.NotifyHandler.Pipeline
 				UE::UAF::FSystemReference SystemRef(
 					FUAFSystemFactoryAsset_System(System),
 					World,
-					EAnimNextModuleInitMethod::None);
+					EAnimNextModuleInitMethod::None, UE::UAF::FUAFInputVariableContext::Create());
 				ASSERT_THAT(IsTrue(SystemRef.IsValid()));
 
 				// Stub adapter so the output component has a SkeletalMesh for its ref pose (else Execute
@@ -1493,14 +1494,14 @@ TEST_CLASS(FUAFNotifyHandlerPipelineTests, "Animation.UAF.NotifyHandler.Pipeline
 				auto SetBoolViaSystemRef = [&](const FAnimNextVariableReference& InRef, bool InValue)
 				{
 					uint8 Buf = InValue ? 1 : 0;
-					const EPropertyBagResult R = SystemRef.SetVariable(InRef, FAnimNextParamType::GetType<bool>(), TConstArrayView<uint8>(&Buf, sizeof(Buf)));
+					const EPropertyBagResult R = SystemRef.DebugWriteInternalVariable(InRef, FAnimNextParamType::GetType<bool>(), [&Buf](TArrayView<uint8> InData) { InData[0] = Buf; });
 					return R == EPropertyBagResult::Success;
 				};
 
 				auto GetBoolViaSystemRef = [&](const FAnimNextVariableReference& InRef)
 				{
 					uint8 Buf = 0;
-					SystemRef.ReadVariable(InRef, FAnimNextParamType::GetType<bool>(),
+					SystemRef.DebugReadInternalVariable(InRef, FAnimNextParamType::GetType<bool>(),
 						[&Buf](TConstArrayView<uint8> InData) { if (InData.Num() > 0) Buf = InData[0]; });
 					return Buf != 0; //-V547
 				};
@@ -1600,7 +1601,7 @@ TEST_CLASS(FUAFNotifyHandlerPipelineTests, "Animation.UAF.NotifyHandler.Pipeline
 
 				UWorld* World = UE::UAF::Tests::FUtils::GetWorld();
 				ASSERT_THAT(IsNotNull(World));
-				UE::UAF::FSystemReference SystemRef(FUAFSystemFactoryAsset_System(System), World, EAnimNextModuleInitMethod::None);
+				UE::UAF::FSystemReference SystemRef(FUAFSystemFactoryAsset_System(System), World, EAnimNextModuleInitMethod::None, UE::UAF::FUAFInputVariableContext::Create());
 				ASSERT_THAT(IsTrue(SystemRef.IsValid()));
 
 				FStubOutputAdapter Adapter;
@@ -1729,7 +1730,7 @@ TEST_CLASS(FUAFNotifyHandlerPipelineTests, "Animation.UAF.NotifyHandler.Pipeline
 
 				UWorld* World = UE::UAF::Tests::FUtils::GetWorld();
 				ASSERT_THAT(IsNotNull(World));
-				UE::UAF::FSystemReference SystemRef(FUAFSystemFactoryAsset_System(System), World, EAnimNextModuleInitMethod::None);
+				UE::UAF::FSystemReference SystemRef(FUAFSystemFactoryAsset_System(System), World, EAnimNextModuleInitMethod::None, UE::UAF::FUAFInputVariableContext::Create());
 				ASSERT_THAT(IsTrue(SystemRef.IsValid()));
 
 				FStubOutputAdapter Adapter;
@@ -1867,7 +1868,7 @@ TEST_CLASS(FUAFNotifyHandlerPipelineTests, "Animation.UAF.NotifyHandler.Pipeline
 
 				UWorld* World = UE::UAF::Tests::FUtils::GetWorld();
 				ASSERT_THAT(IsNotNull(World));
-				UE::UAF::FSystemReference SystemRef(FUAFSystemFactoryAsset_System(System), World, EAnimNextModuleInitMethod::None);
+				UE::UAF::FSystemReference SystemRef(FUAFSystemFactoryAsset_System(System), World, EAnimNextModuleInitMethod::None, UE::UAF::FUAFInputVariableContext::Create());
 				ASSERT_THAT(IsTrue(SystemRef.IsValid()));
 
 				FStubOutputAdapter Adapter;
@@ -1998,7 +1999,7 @@ TEST_CLASS(FUAFNotifyHandlerPipelineTests, "Animation.UAF.NotifyHandler.Pipeline
 
 				UWorld* World = UE::UAF::Tests::FUtils::GetWorld();
 				ASSERT_THAT(IsNotNull(World));
-				UE::UAF::FSystemReference SystemRef(FUAFSystemFactoryAsset_System(System), World, EAnimNextModuleInitMethod::None);
+				UE::UAF::FSystemReference SystemRef(FUAFSystemFactoryAsset_System(System), World, EAnimNextModuleInitMethod::None, UE::UAF::FUAFInputVariableContext::Create());
 				ASSERT_THAT(IsTrue(SystemRef.IsValid()));
 
 				FStubOutputAdapter Adapter;
@@ -2156,7 +2157,7 @@ TEST_CLASS(FUAFNotifyHandlerPipelineTests, "Animation.UAF.NotifyHandler.Pipeline
 
 				UWorld* World = UE::UAF::Tests::FUtils::GetWorld();
 				ASSERT_THAT(IsNotNull(World));
-				UE::UAF::FSystemReference SystemRef(FUAFSystemFactoryAsset_System(System), World, EAnimNextModuleInitMethod::None);
+				UE::UAF::FSystemReference SystemRef(FUAFSystemFactoryAsset_System(System), World, EAnimNextModuleInitMethod::None, UE::UAF::FUAFInputVariableContext::Create());
 				ASSERT_THAT(IsTrue(SystemRef.IsValid()));
 				FStubOutputAdapter Adapter;
 				Adapter.SkeletalMesh = SkeletalMesh;
@@ -2190,7 +2191,7 @@ TEST_CLASS(FUAFNotifyHandlerPipelineTests, "Animation.UAF.NotifyHandler.Pipeline
 				// Actual: what the dispatch wrote into the SV.
 				FTransform Actual = FTransform::Identity;
 				const FAnimNextVariableReference OutRef = FAnimNextVariableReference::FromName(TEXT("OutXform"), SV);
-				SystemRef.ReadVariable(OutRef, FAnimNextParamType::GetType<FTransform>(),
+				SystemRef.DebugReadInternalVariable(OutRef, FAnimNextParamType::GetType<FTransform>(),
 					[&Actual](TConstArrayView<uint8> InData) { if (InData.Num() >= sizeof(FTransform)) { FMemory::Memcpy(&Actual, InData.GetData(), sizeof(FTransform)); } });
 
 				ASSERT_THAT(IsTrue(Actual.Equals(Expected)));
@@ -2341,7 +2342,7 @@ TEST_CLASS(FUAFNotifyHandlerPipelineTests, "Animation.UAF.NotifyHandler.Pipeline
 
 				UWorld* World = UE::UAF::Tests::FUtils::GetWorld();
 				ASSERT_THAT(IsNotNull(World));
-				UE::UAF::FSystemReference SystemRef(FUAFSystemFactoryAsset_System(System), World, EAnimNextModuleInitMethod::None);
+				UE::UAF::FSystemReference SystemRef(FUAFSystemFactoryAsset_System(System), World, EAnimNextModuleInitMethod::None, UE::UAF::FUAFInputVariableContext::Create());
 				ASSERT_THAT(IsTrue(SystemRef.IsValid()));
 				FStubOutputAdapter Adapter;
 				Adapter.SkeletalMesh = SkeletalMesh;
@@ -2362,7 +2363,7 @@ TEST_CLASS(FUAFNotifyHandlerPipelineTests, "Animation.UAF.NotifyHandler.Pipeline
 				// resolve leaves identity, the SV default — no vacuous pass).
 				FTransform Actual = FTransform::Identity;
 				const FAnimNextVariableReference OutRef = FAnimNextVariableReference::FromName(TEXT("OutXform"), SV);
-				SystemRef.ReadVariable(OutRef, FAnimNextParamType::GetType<FTransform>(),
+				SystemRef.DebugReadInternalVariable(OutRef, FAnimNextParamType::GetType<FTransform>(),
 					[&Actual](TConstArrayView<uint8> InData) { if (InData.Num() >= sizeof(FTransform)) { FMemory::Memcpy(&Actual, InData.GetData(), sizeof(FTransform)); } });
 
 				ASSERT_THAT(IsFalse(Actual.Equals(FTransform::Identity)));
@@ -2568,7 +2569,7 @@ TEST_CLASS(FUAFNotifyHandlerPipelineTests, "Animation.UAF.NotifyHandler.Pipeline
 				UE::UAF::FSystemReference SystemRef(
 					FUAFSystemFactoryAsset_System(System),
 					World,
-					EAnimNextModuleInitMethod::None);
+					EAnimNextModuleInitMethod::None, UE::UAF::FUAFInputVariableContext::Create());
 				ASSERT_THAT(IsTrue(SystemRef.IsValid()));
 
 				FStubOutputAdapter Adapter;
@@ -2590,19 +2591,19 @@ TEST_CLASS(FUAFNotifyHandlerPipelineTests, "Animation.UAF.NotifyHandler.Pipeline
 				auto SetBoolVia = [&](const FAnimNextVariableReference& InRef, bool InValue)
 				{
 					uint8 Buf = InValue ? 1 : 0;
-					return SystemRef.SetVariable(InRef, FAnimNextParamType::GetType<bool>(), TConstArrayView<uint8>(&Buf, sizeof(Buf))) == EPropertyBagResult::Success;
+					return SystemRef.DebugWriteInternalVariable(InRef, FAnimNextParamType::GetType<bool>(), [&Buf](TArrayView<uint8> InData) { InData[0] = Buf; }) == EPropertyBagResult::Success;
 				};
 				auto GetBoolVia = [&](const FAnimNextVariableReference& InRef)
 				{
 					uint8 Buf = 0;
-					SystemRef.ReadVariable(InRef, FAnimNextParamType::GetType<bool>(),
+					SystemRef.DebugReadInternalVariable(InRef, FAnimNextParamType::GetType<bool>(),
 						[&Buf](TConstArrayView<uint8> InData) { if (InData.Num() > 0) Buf = InData[0]; });
 					return Buf != 0; //-V547
 				};
 				auto GetFloatVia = [&](const FAnimNextVariableReference& InRef)
 				{
 					float V = 0.f;
-					SystemRef.ReadVariable(InRef, FAnimNextParamType::GetType<float>(),
+					SystemRef.DebugReadInternalVariable(InRef, FAnimNextParamType::GetType<float>(),
 						[&V](TConstArrayView<uint8> InData) { if (InData.Num() == sizeof(float)) FMemory::Memcpy(&V, InData.GetData(), sizeof(float)); });
 					return V;
 				};
@@ -2760,7 +2761,7 @@ TEST_CLASS(FUAFNotifyHandlerPipelineTests, "Animation.UAF.NotifyHandler.Pipeline
 				UE::UAF::FSystemReference SystemRef(
 					FUAFSystemFactoryAsset_System(System),
 					World,
-					EAnimNextModuleInitMethod::None);
+					EAnimNextModuleInitMethod::None, UE::UAF::FUAFInputVariableContext::Create());
 				ASSERT_THAT(IsTrue(SystemRef.IsValid()));
 
 				FStubOutputAdapter Adapter;
@@ -2778,7 +2779,7 @@ TEST_CLASS(FUAFNotifyHandlerPipelineTests, "Animation.UAF.NotifyHandler.Pipeline
 				auto GetObservedBool = [&]()
 				{
 					uint8 Buf = 0;
-					SystemRef.ReadVariable(ObservedRef, FAnimNextParamType::GetType<bool>(),
+					SystemRef.DebugReadInternalVariable(ObservedRef, FAnimNextParamType::GetType<bool>(),
 						[&Buf](TConstArrayView<uint8> InData) { if (InData.Num() > 0) Buf = InData[0]; });
 					return Buf != 0; //-V547
 				};
@@ -2923,7 +2924,7 @@ TEST_CLASS(FUAFNotifyHandlerPipelineTests, "Animation.UAF.NotifyHandler.Pipeline
 				UE::UAF::FSystemReference SystemRef(
 					FUAFSystemFactoryAsset_System(System),
 					World,
-					EAnimNextModuleInitMethod::None);
+					EAnimNextModuleInitMethod::None, UE::UAF::FUAFInputVariableContext::Create());
 				ASSERT_THAT(IsTrue(SystemRef.IsValid()));
 
 				FStubOutputAdapter Adapter;
@@ -2940,7 +2941,7 @@ TEST_CLASS(FUAFNotifyHandlerPipelineTests, "Animation.UAF.NotifyHandler.Pipeline
 				auto GetObservedBool = [&]()
 				{
 					uint8 Buf = 0;
-					SystemRef.ReadVariable(ObservedRef, FAnimNextParamType::GetType<bool>(),
+					SystemRef.DebugReadInternalVariable(ObservedRef, FAnimNextParamType::GetType<bool>(),
 						[&Buf](TConstArrayView<uint8> InData) { if (InData.Num() > 0) Buf = InData[0]; });
 					return Buf != 0; //-V547
 				};
@@ -3066,7 +3067,7 @@ TEST_CLASS(FUAFNotifyHandlerPipelineTests, "Animation.UAF.NotifyHandler.Pipeline
 				UE::UAF::FSystemReference SystemRef(
 					FUAFSystemFactoryAsset_System(System),
 					World,
-					EAnimNextModuleInitMethod::None);
+					EAnimNextModuleInitMethod::None, UE::UAF::FUAFInputVariableContext::Create());
 				ASSERT_THAT(IsTrue(SystemRef.IsValid()));
 
 				FStubOutputAdapter Adapter;
@@ -3083,7 +3084,7 @@ TEST_CLASS(FUAFNotifyHandlerPipelineTests, "Animation.UAF.NotifyHandler.Pipeline
 				auto GetObservedFloat = [&]()
 				{
 					float Out = 0.0f;
-					SystemRef.ReadVariable(ObservedRef, FAnimNextParamType::GetType<float>(),
+					SystemRef.DebugReadInternalVariable(ObservedRef, FAnimNextParamType::GetType<float>(),
 						[&Out](TConstArrayView<uint8> InData)
 						{
 							if (InData.Num() >= sizeof(float)) { FMemory::Memcpy(&Out, InData.GetData(), sizeof(float)); }
@@ -3227,7 +3228,7 @@ TEST_CLASS(FUAFNotifyHandlerPipelineTests, "Animation.UAF.NotifyHandler.Pipeline
 				UE::UAF::FSystemReference SystemRef(
 					FUAFSystemFactoryAsset_System(System),
 					World,
-					EAnimNextModuleInitMethod::None);
+					EAnimNextModuleInitMethod::None, UE::UAF::FUAFInputVariableContext::Create());
 				ASSERT_THAT(IsTrue(SystemRef.IsValid()));
 
 				FStubOutputAdapter Adapter;
@@ -3244,7 +3245,7 @@ TEST_CLASS(FUAFNotifyHandlerPipelineTests, "Animation.UAF.NotifyHandler.Pipeline
 				auto GetObservedBool = [&]()
 				{
 					uint8 Buf = 0;
-					SystemRef.ReadVariable(ObservedRef, FAnimNextParamType::GetType<bool>(),
+					SystemRef.DebugReadInternalVariable(ObservedRef, FAnimNextParamType::GetType<bool>(),
 						[&Buf](TConstArrayView<uint8> InData) { if (InData.Num() > 0) Buf = InData[0]; });
 					return Buf != 0; //-V547
 				};
@@ -3530,7 +3531,7 @@ TEST_CLASS(FUAFNotifyHandlerPipelineTests, "Animation.UAF.NotifyHandler.Pipeline
 				UUAFTestBlueprintLibrary::RecompileVM(System);
 
 				UWorld* World = UE::UAF::Tests::FUtils::GetWorld();
-				UE::UAF::FSystemReference SystemRef(FUAFSystemFactoryAsset_System(System), World, EAnimNextModuleInitMethod::None);
+				UE::UAF::FSystemReference SystemRef(FUAFSystemFactoryAsset_System(System), World, EAnimNextModuleInitMethod::None, UE::UAF::FUAFInputVariableContext::Create());
 				ASSERT_THAT(IsTrue(SystemRef.IsValid()));
 				FStubOutputAdapter Adapter;
 				Adapter.SkeletalMesh = SkeletalMesh;
@@ -3546,13 +3547,13 @@ TEST_CLASS(FUAFNotifyHandlerPipelineTests, "Animation.UAF.NotifyHandler.Pipeline
 				auto GetCountFloat = [&]()
 				{
 					float Out = -1.0f;
-					SystemRef.ReadVariable(CountRef, FAnimNextParamType::GetType<float>(),
+					SystemRef.DebugReadInternalVariable(CountRef, FAnimNextParamType::GetType<float>(),
 						[&Out](TConstArrayView<uint8> InData) { if (InData.Num() >= sizeof(float)) { FMemory::Memcpy(&Out, InData.GetData(), sizeof(float)); } });
 					return Out;
 				};
 				auto SetCountFloat = [&](float V)
 				{
-					SystemRef.SetVariable(CountRef, FAnimNextParamType::GetType<float>(), TConstArrayView<uint8>(reinterpret_cast<const uint8*>(&V), sizeof(float)));
+					SystemRef.DebugWriteInternalVariable(CountRef, FAnimNextParamType::GetType<float>(), [&V](TArrayView<uint8> InData) { FMemory::Memcpy(InData.GetData(), &V, sizeof(float)); });
 				};
 				const FName PrePhysics = FRigUnit_AnimNextPrePhysicsEvent::DefaultEventName;
 
@@ -3673,7 +3674,7 @@ TEST_CLASS(FUAFNotifyHandlerPipelineTests, "Animation.UAF.NotifyHandler.Pipeline
 				UUAFTestBlueprintLibrary::RecompileVM(System);
 
 				UWorld* World = UE::UAF::Tests::FUtils::GetWorld();
-				UE::UAF::FSystemReference SystemRef(FUAFSystemFactoryAsset_System(System), World, EAnimNextModuleInitMethod::None);
+				UE::UAF::FSystemReference SystemRef(FUAFSystemFactoryAsset_System(System), World, EAnimNextModuleInitMethod::None, UE::UAF::FUAFInputVariableContext::Create());
 				ASSERT_THAT(IsTrue(SystemRef.IsValid()));
 				FStubOutputAdapter Adapter;
 				Adapter.SkeletalMesh = SkeletalMesh;
@@ -3689,7 +3690,7 @@ TEST_CLASS(FUAFNotifyHandlerPipelineTests, "Animation.UAF.NotifyHandler.Pipeline
 				auto GetObserved = [&]()
 				{
 					float Out = -99.0f;
-					SystemRef.ReadVariable(ObservedRef, FAnimNextParamType::GetType<float>(),
+					SystemRef.DebugReadInternalVariable(ObservedRef, FAnimNextParamType::GetType<float>(),
 						[&Out](TConstArrayView<uint8> InData) { if (InData.Num() >= sizeof(float)) { FMemory::Memcpy(&Out, InData.GetData(), sizeof(float)); } });
 					return Out;
 				};
@@ -3811,7 +3812,7 @@ TEST_CLASS(FUAFNotifyHandlerPipelineTests, "Animation.UAF.NotifyHandler.Pipeline
 				UUAFTestBlueprintLibrary::RecompileVM(System);
 
 				UWorld* World = UE::UAF::Tests::FUtils::GetWorld();
-				UE::UAF::FSystemReference SystemRef(FUAFSystemFactoryAsset_System(System), World, EAnimNextModuleInitMethod::None);
+				UE::UAF::FSystemReference SystemRef(FUAFSystemFactoryAsset_System(System), World, EAnimNextModuleInitMethod::None, UE::UAF::FUAFInputVariableContext::Create());
 				ASSERT_THAT(IsTrue(SystemRef.IsValid()));
 				FStubOutputAdapter Adapter;
 				Adapter.SkeletalMesh = SkeletalMesh;
@@ -3827,7 +3828,7 @@ TEST_CLASS(FUAFNotifyHandlerPipelineTests, "Animation.UAF.NotifyHandler.Pipeline
 				auto GetCount = [&]()
 				{
 					float Out = -1.0f;
-					SystemRef.ReadVariable(CountRef, FAnimNextParamType::GetType<float>(),
+					SystemRef.DebugReadInternalVariable(CountRef, FAnimNextParamType::GetType<float>(),
 						[&Out](TConstArrayView<uint8> InData) { if (InData.Num() >= sizeof(float)) { FMemory::Memcpy(&Out, InData.GetData(), sizeof(float)); } });
 					return Out;
 				};
@@ -3933,7 +3934,7 @@ TEST_CLASS(FUAFNotifyHandlerPipelineTests, "Animation.UAF.NotifyHandler.Pipeline
 				ASSERT_THAT(IsNotNull(System));
 
 				UWorld* World = UE::UAF::Tests::FUtils::GetWorld();
-				UE::UAF::FSystemReference SystemRef(FUAFSystemFactoryAsset_System(System), World, EAnimNextModuleInitMethod::None);
+				UE::UAF::FSystemReference SystemRef(FUAFSystemFactoryAsset_System(System), World, EAnimNextModuleInitMethod::None, UE::UAF::FUAFInputVariableContext::Create());
 				ASSERT_THAT(IsTrue(SystemRef.IsValid()));
 				FStubOutputAdapter Adapter;
 				Adapter.SkeletalMesh = SkeletalMesh;
@@ -3952,12 +3953,12 @@ TEST_CLASS(FUAFNotifyHandlerPipelineTests, "Animation.UAF.NotifyHandler.Pipeline
 				auto SetPick = [&](bool InValue)
 				{
 					uint8 Buf = InValue ? 1 : 0;
-					return SystemRef.SetVariable(PickRef, FAnimNextParamType::GetType<bool>(), TConstArrayView<uint8>(&Buf, sizeof(Buf))) == EPropertyBagResult::Success;
+					return SystemRef.DebugWriteInternalVariable(PickRef, FAnimNextParamType::GetType<bool>(), [&Buf](TArrayView<uint8> InData) { InData[0] = Buf; }) == EPropertyBagResult::Success;
 				};
 				auto GetFloat = [&](const FAnimNextVariableReference& InRef)
 				{
 					float Out = -1.0f;
-					SystemRef.ReadVariable(InRef, FAnimNextParamType::GetType<float>(),
+					SystemRef.DebugReadInternalVariable(InRef, FAnimNextParamType::GetType<float>(),
 						[&Out](TConstArrayView<uint8> InData) { if (InData.Num() >= sizeof(float)) { FMemory::Memcpy(&Out, InData.GetData(), sizeof(float)); } });
 					return Out;
 				};
@@ -4042,7 +4043,7 @@ TEST_CLASS(FUAFNotifyHandlerPipelineTests, "Animation.UAF.NotifyHandler.Pipeline
 				ASSERT_THAT(IsNotNull(System));
 
 				UWorld* World = UE::UAF::Tests::FUtils::GetWorld();
-				UE::UAF::FSystemReference SystemRef(FUAFSystemFactoryAsset_System(System), World, EAnimNextModuleInitMethod::None);
+				UE::UAF::FSystemReference SystemRef(FUAFSystemFactoryAsset_System(System), World, EAnimNextModuleInitMethod::None, UE::UAF::FUAFInputVariableContext::Create());
 				ASSERT_THAT(IsTrue(SystemRef.IsValid()));
 				FStubOutputAdapter Adapter;
 				Adapter.SkeletalMesh = SkeletalMesh;
@@ -4061,12 +4062,12 @@ TEST_CLASS(FUAFNotifyHandlerPipelineTests, "Animation.UAF.NotifyHandler.Pipeline
 				auto SetPick = [&](bool InValue)
 				{
 					uint8 Buf = InValue ? 1 : 0;
-					return SystemRef.SetVariable(PickRef, FAnimNextParamType::GetType<bool>(), TConstArrayView<uint8>(&Buf, sizeof(Buf))) == EPropertyBagResult::Success;
+					return SystemRef.DebugWriteInternalVariable(PickRef, FAnimNextParamType::GetType<bool>(), [&Buf](TArrayView<uint8> InData) { InData[0] = Buf; }) == EPropertyBagResult::Success;
 				};
 				auto GetFloat = [&](const FAnimNextVariableReference& InRef)
 				{
 					float Out = -1.0f;
-					SystemRef.ReadVariable(InRef, FAnimNextParamType::GetType<float>(),
+					SystemRef.DebugReadInternalVariable(InRef, FAnimNextParamType::GetType<float>(),
 						[&Out](TConstArrayView<uint8> InData) { if (InData.Num() >= sizeof(float)) { FMemory::Memcpy(&Out, InData.GetData(), sizeof(float)); } });
 					return Out;
 				};
@@ -4216,7 +4217,7 @@ TEST_CLASS(FUAFNotifyHandlerPipelineTests, "Animation.UAF.NotifyHandler.Pipeline
 
 				UWorld* World = UE::UAF::Tests::FUtils::GetWorld();
 				ASSERT_THAT(IsNotNull(World));
-				UE::UAF::FSystemReference SystemRef(FUAFSystemFactoryAsset_System(System), World, EAnimNextModuleInitMethod::None);
+				UE::UAF::FSystemReference SystemRef(FUAFSystemFactoryAsset_System(System), World, EAnimNextModuleInitMethod::None, UE::UAF::FUAFInputVariableContext::Create());
 				ASSERT_THAT(IsTrue(SystemRef.IsValid()));
 				FStubOutputAdapter Adapter;
 				Adapter.SkeletalMesh = SkeletalMesh;
@@ -4237,7 +4238,7 @@ TEST_CLASS(FUAFNotifyHandlerPipelineTests, "Animation.UAF.NotifyHandler.Pipeline
 				auto GetInt = [&](FName InVarName) -> int32
 				{
 					int32 V = 0;
-					SystemRef.ReadVariable(FAnimNextVariableReference::FromName(InVarName, SV), FAnimNextParamType::GetType<int32>(),
+					SystemRef.DebugReadInternalVariable(FAnimNextVariableReference::FromName(InVarName, SV), FAnimNextParamType::GetType<int32>(),
 						[&V](TConstArrayView<uint8> InData) { if (InData.Num() == sizeof(int32)) { FMemory::Memcpy(&V, InData.GetData(), sizeof(int32)); } });
 					return V;
 				};
@@ -4358,7 +4359,7 @@ TEST_CLASS(FUAFImmediateNotifyTests, "Animation.UAF.NotifyHandler.Immediate")
 		{
 			return Result;
 		}
-		UE::UAF::FSystemReference SystemRef(FUAFSystemFactoryAsset_System(System), World, EAnimNextModuleInitMethod::None);
+		UE::UAF::FSystemReference SystemRef(FUAFSystemFactoryAsset_System(System), World, EAnimNextModuleInitMethod::None, UE::UAF::FUAFInputVariableContext::Create());
 		if (!SystemRef.IsValid())
 		{
 			return Result;
@@ -4382,7 +4383,7 @@ TEST_CLASS(FUAFImmediateNotifyTests, "Animation.UAF.NotifyHandler.Immediate")
 		auto GetBoolVar = [&SystemRef, InSV](FName InVarName) -> bool
 		{
 			bool bValue = false;
-			SystemRef.ReadVariable(FAnimNextVariableReference::FromName(InVarName, InSV), FAnimNextParamType::GetType<bool>(),
+			SystemRef.DebugReadInternalVariable(FAnimNextVariableReference::FromName(InVarName, InSV), FAnimNextParamType::GetType<bool>(),
 				[&bValue](TConstArrayView<uint8> InData) { if (InData.Num() == sizeof(bool)) { FMemory::Memcpy(&bValue, InData.GetData(), sizeof(bool)); } });
 			return bValue;
 		};

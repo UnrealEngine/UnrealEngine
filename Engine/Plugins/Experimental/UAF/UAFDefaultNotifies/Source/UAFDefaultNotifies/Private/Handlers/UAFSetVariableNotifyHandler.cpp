@@ -79,16 +79,25 @@ void UUAFSetVariableNotifyHandler::HandleNotifyEnd(UAnimNotifyState* NotifyState
 		return;
 	}
 
-	const FInstancedPropertyBag& Defaults = OwnerAsset->GetVariableDefaults();
-	const UPropertyBag* BagStruct = Defaults.GetPropertyBagStruct();
-	const FPropertyBagPropertyDesc* Desc = BagStruct ? BagStruct->FindPropertyDescByName(SetVariableNotify->Variable.GetName()) : nullptr;
-	if (Desc == nullptr || Desc->CachedProperty == nullptr)
+	// The write cannot touch Input-scope variables (read-only inside UAF, where notifies run),
+	// so restore from the Internal/Local defaults first. The Input bag is a fallback.
+	auto RestoreFromBag = [&](const FInstancedPropertyBag& Defaults) -> bool
 	{
-		return;
+		const UPropertyBag* BagStruct = Defaults.GetPropertyBagStruct();
+		const FPropertyBagPropertyDesc* Desc = BagStruct ? BagStruct->FindPropertyDescByName(SetVariableNotify->Variable.GetName()) : nullptr;
+		if (Desc == nullptr || Desc->CachedProperty == nullptr)
+		{
+			return false;
+		}
+
+		const uint8* PropMemory = Desc->CachedProperty->ContainerPtrToValuePtr<uint8>(Defaults.GetValue().GetMemory());
+		const FAnimNextParamType VarType = FAnimNextParamType::FromPropertyBagPropertyDesc(*Desc);
+
+		return VariablesOwner->SetVariable(SetVariableNotify->Variable, VarType, TConstArrayView<uint8>(PropMemory, Desc->CachedProperty->GetSize())) == EPropertyBagResult::Success;
+	};
+
+	if (!RestoreFromBag(OwnerAsset->GetInternalVariableDefaults()))
+	{
+		RestoreFromBag(OwnerAsset->GetInputVariableDefaults());
 	}
-
-	const uint8* PropMemory = Desc->CachedProperty->ContainerPtrToValuePtr<uint8>(Defaults.GetValue().GetMemory());
-	const FAnimNextParamType VarType = FAnimNextParamType::FromPropertyBagPropertyDesc(*Desc);
-
-	VariablesOwner->SetVariable(SetVariableNotify->Variable, VarType, TConstArrayView<uint8>(PropMemory, Desc->CachedProperty->GetSize()));
 }

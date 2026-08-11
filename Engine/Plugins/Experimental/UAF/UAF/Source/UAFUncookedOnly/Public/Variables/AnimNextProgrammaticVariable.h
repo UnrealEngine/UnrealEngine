@@ -6,6 +6,7 @@
 #include "Param/ParamType.h"
 #include "StructUtils/PropertyBag.h"
 #include "Variables/AnimNextVariableBinding.h"
+#include "Variables/UAFVariableScope.h"
 
 #define UE_API UAFUNCOOKEDONLY_API
 
@@ -56,6 +57,9 @@ public:
 
 	/** The variable's type */
 	FAnimNextParamType Type = FAnimNextParamType::GetType<bool>();
+
+	/** Declared scope of the variable */
+	EUAFVariableScope Scope = EUAFVariableScope::Local;
 
 	/** Property bag holding the default value of the variable */
 	FInstancedPropertyBag DefaultValue;

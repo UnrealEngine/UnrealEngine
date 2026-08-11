@@ -14,11 +14,96 @@
 #include "Module/UAFModuleInstanceComponent.h"
 #include "Variables/UAFInstanceVariableContainer.h"
 #include "Variables/UAFInstanceVariableData.h"
+#include "Variables/UAFInputVariableContext.h"
+#include "StructUtils/PropertyBag.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(UAFRigVMComponent)
 
-void FUAFRigVMComponent::InitEntry(FUAFRigVMEntry& OutEntry, const UUAFRigVMAsset* InAsset, TConstArrayView<TSharedRef<FUAFInstanceVariableContainer>> InContainers, int32 InExpectedExternalVariableCount)
+namespace UE::UAF::Private
 {
+
+// Binds the trailing Input-scope external defs to the input variable context's live storage;
+// no per-instance copy. Falls back to the compiled Input defaults when no live context is
+// reachable.
+static void BindInputExternalVariables(FUAFRigVMEntry& OutEntry, const UUAFRigVMAsset* InAsset, TConstArrayView<FRigVMExternalVariableDef> InExternalVariableDefs, int32 InContainerVariableCount, int32 InNumInputExternals, const TSharedPtr<FUAFInputVariableContext>& InInputContext, TArray<FRigVMExternalVariableRuntimeData>& OutRuntimeData)
+{
+	// Providers in the same order the externals were appended: own asset first, then each
+	// referenced provider.
+	TArray<const UUAFRigVMAsset*, TInlineAllocator<4>> Providers;
+	Providers.Add(InAsset);
+	for (const UUAFRigVMAsset* ReferencedAsset : InAsset->GetReferencedVariableAssets())
+	{
+		if (ReferencedAsset != nullptr)
+		{
+			Providers.AddUnique(ReferencedAsset);
+		}
+	}
+
+	// Register each provider once and keep its handle alive on the entry, so the shared
+	// storage it points at stays alive at a stable address.
+	TMap<const UUAFRigVMAsset*, TSharedPtr<FUAFInputVariableProviderHandle>> HandleByProvider;
+	if (InInputContext.IsValid())
+	{
+		HandleByProvider.Reserve(Providers.Num());
+		for (const UUAFRigVMAsset* Provider : Providers)
+		{
+			TSharedPtr<FUAFInputVariableProviderHandle> Handle = InInputContext->RegisterVariables(Provider);
+			HandleByProvider.Add(Provider, Handle);
+			if (Handle.IsValid())
+			{
+				OutEntry.InputProviderHandles.Add(MoveTemp(Handle));
+			}
+		}
+	}
+
+	for (int32 InputIndex = 0; InputIndex < InNumInputExternals; ++InputIndex)
+	{
+		const FName VariableName = InExternalVariableDefs[InContainerVariableCount + InputIndex].GetName();
+
+		uint8* Memory = nullptr;
+		for (const UUAFRigVMAsset* Provider : Providers)
+		{
+			const FInstancedPropertyBag& InputDefaults = Provider->GetInputVariableDefaults();
+			const UPropertyBag* InputBag = InputDefaults.GetPropertyBagStruct();
+			const FPropertyBagPropertyDesc* Desc = InputBag != nullptr ? InputBag->FindPropertyDescByName(VariableName) : nullptr;
+			if (Desc == nullptr)
+			{
+				continue;
+			}
+
+			// First provider that declares the name owns it (matches the append dedup).
+			if (const TSharedPtr<FUAFInputVariableProviderHandle>* Handle = HandleByProvider.Find(Provider))
+			{
+				if (Handle->IsValid())
+				{
+					Memory = (*Handle)->GetLiveVariableMemory(VariableName);
+				}
+			}
+			if (Memory == nullptr)
+			{
+				Memory = const_cast<uint8*>(Desc->CachedProperty->ContainerPtrToValuePtr<uint8>(InputDefaults.GetValue().GetMemory()));
+			}
+			break;
+		}
+
+		// An Input external that resolves to no provider would bind null memory. Abort; the short
+		// runtime-data array trips InitEntry's count guard and the VM stays uninitialized.
+		if (Memory == nullptr)
+		{
+			UE_LOGF(LogAnimation, Warning, "FUAFRigVMComponent: Input external '%ls' on '%ls' resolved to no provider; aborting external binding.", *VariableName.ToString(), *InAsset->GetFName().ToString());
+			return;
+		}
+
+		OutRuntimeData.Emplace(Memory);
+	}
+}
+
+} // namespace UE::UAF::Private
+
+void FUAFRigVMComponent::InitEntry(FUAFRigVMEntry& OutEntry, const UUAFRigVMAsset* InAsset, TConstArrayView<TSharedRef<FUAFInstanceVariableContainer>> InContainers, int32 InContainerVariableCount, const TSharedPtr<UE::UAF::FUAFInputVariableContext>& InInputContext)
+{
+	OutEntry.InputProviderHandles.Reset();
+
 	OutEntry.VM = InAsset->RigVM;
 	if (OutEntry.VM == nullptr)
 	{
@@ -31,11 +116,15 @@ void FUAFRigVMComponent::InitEntry(FUAFRigVMEntry& OutEntry, const UUAFRigVMAsse
 	const TArray<FRigVMExternalVariableDef>& ExternalVariableDefs = OutEntry.VM->GetExternalVariableDefs();
 	const int32 NumExternalVariables = ExternalVariableDefs.Num();
 
-	if (!ensure(InExpectedExternalVariableCount == NumExternalVariables))
+	// External defs are laid out as [container-backed Internal/Local...][Input...]. The
+	// container-backed prefix matches the assembled containers; any trailing defs are
+	// Input-scope variables, and their storage lives in the root input variable context.
+	if (!ensure(InContainerVariableCount <= NumExternalVariables))
 	{
-		UE_LOGF(LogAnimation, Warning, "FUAFRigVMComponent::InitEntry: external variable count mismatch (expected %d, got %d).", InExpectedExternalVariableCount, NumExternalVariables);
+		UE_LOGF(LogAnimation, Warning, "FUAFRigVMComponent::InitEntry: '%ls' container variable count (%d) exceeds external variable count (%d).", *InAsset->GetFName().ToString(), InContainerVariableCount, NumExternalVariables);
 		return;
 	}
+	const int32 NumInputExternals = NumExternalVariables - InContainerVariableCount;
 
 	if (NumExternalVariables > 0)
 	{
@@ -47,6 +136,20 @@ void FUAFRigVMComponent::InitEntry(FUAFRigVMEntry& OutEntry, const UUAFRigVMAsse
 			TConstArrayView<FRigVMExternalVariableDef> DefsForSet(ExternalVariableDefs.GetData() + CurrentBaseIndex, Container->NumVariables);
 			Container->GetRigVMMemoryForVariables(DefsForSet, ExternalVariableRuntimeData);
 			CurrentBaseIndex += Container->NumVariables;
+		}
+
+		if (NumInputExternals > 0)
+		{
+			UE::UAF::Private::BindInputExternalVariables(OutEntry, InAsset, ExternalVariableDefs, InContainerVariableCount, NumInputExternals, InInputContext, ExternalVariableRuntimeData);
+		}
+
+		// A container or the Input bind may bail out mid-populate on a name/type skew.
+		// Binding mismatched memory would corrupt VM execution, so leave the VM without
+		// runtime data.
+		if (ExternalVariableRuntimeData.Num() != NumExternalVariables)
+		{
+			UE_LOGF(LogAnimation, Warning, "FUAFRigVMComponent::InitEntry: '%ls' assembled %d external runtime entries but expected %d - VM left uninitialized.", *InAsset->GetFName().ToString(), ExternalVariableRuntimeData.Num(), NumExternalVariables);
+			return;
 		}
 		OutEntry.ExtendedExecuteContext.ExternalVariableRuntimeData = MoveTemp(ExternalVariableRuntimeData);
 	}
@@ -73,7 +176,13 @@ void FUAFRigVMComponent::OnBindToInstance()
 		Pinned.Add(PinnedContainer.ToSharedRef());
 	}
 
-	InitEntry(InstanceAssetEntry, Asset, Pinned, AssetInstance.Variables.NumInternalVariables);
+	TSharedPtr<UE::UAF::FUAFInputVariableContext> InputContext;
+	if (FAnimNextModuleInstance* RootInstance = AssetInstance.GetRootInstance())
+	{
+		InputContext = RootInstance->GetInputVariableContext();
+	}
+
+	InitEntry(InstanceAssetEntry, Asset, Pinned, AssetInstance.Variables.NumInternalVariables, InputContext);
 
 #if DO_CHECK
 	bIsInitialized = true;
@@ -464,6 +573,13 @@ FUAFRigVMEntry* FUAFRigVMComponent::GetOrCreateReferencedAssetEntry(const UObjec
 				}
 			}
 		}
+
+		// Module-wide shared containers cover sources referenced by any instance in the
+		// module; static visibility from the caller's own chain is not required
+		if (FAnimNextModuleInstance* RootInstance = const_cast<FUAFAssetInstance&>(InCallingInstance).GetRootInstance())
+		{
+			return RootInstance->GetInternalVariableRegistry().FindContainer(Target);
+		}
 		return nullptr;
 	};
 
@@ -477,7 +593,7 @@ FUAFRigVMEntry* FUAFRigVMComponent::GetOrCreateReferencedAssetEntry(const UObjec
 		AllContainers.Add(SelfContainer.ToSharedRef());
 		TotalNumVariables += SelfContainer->NumVariables;
 	}
-	else if (Asset->GetVariableDefaults().GetNumPropertiesInBag() != 0)
+	else if (Asset->GetInternalVariableDefaults().GetNumPropertiesInBag() != 0)
 	{
 		UE_LOGF(LogAnimation, Warning, "Cross-VM dispatch into '%ls' rejected: target asset's own variable container not reachable from caller's host chain.", *Asset->GetFName().ToString());
 		return nullptr;
@@ -504,15 +620,23 @@ FUAFRigVMEntry* FUAFRigVMComponent::GetOrCreateReferencedAssetEntry(const UObjec
 		return nullptr;
 	}
 
+	// External defs beyond the container-backed count are Input-scope variables, bound to the
+	// input context inside InitEntry rather than to a container.
 	const int32 NumExternalVariables = Asset->RigVM->GetExternalVariableDefs().Num();
-	if (TotalNumVariables != NumExternalVariables)
+	if (TotalNumVariables > NumExternalVariables)
 	{
-		UE_LOGF(LogAnimation, Warning, "Cross-VM dispatch into '%ls' rejected: assembled container variable count (%d) does not match asset's external variable count (%d).", *Asset->GetFName().ToString(), TotalNumVariables, NumExternalVariables);
+		UE_LOGF(LogAnimation, Warning, "Cross-VM dispatch into '%ls' rejected: assembled container variable count (%d) exceeds asset's external variable count (%d).", *Asset->GetFName().ToString(), TotalNumVariables, NumExternalVariables);
 		return nullptr;
 	}
 
+	TSharedPtr<UE::UAF::FUAFInputVariableContext> InputContext;
+	if (FAnimNextModuleInstance* RootInstance = const_cast<FUAFAssetInstance&>(InCallingInstance).GetRootInstance())
+	{
+		InputContext = RootInstance->GetInputVariableContext();
+	}
+
 	TSharedPtr<FUAFRigVMEntry> NewEntry = MakeShared<FUAFRigVMEntry>();
-	InitEntry(*NewEntry, Asset, MakeArrayView(AllContainers), TotalNumVariables);
+	InitEntry(*NewEntry, Asset, MakeArrayView(AllContainers), TotalNumVariables, InputContext);
 
 	FUAFRigVMEntry* RawPtr = NewEntry.Get();
 	const int32 NewIndex = ReferencedAssetEntries.Add(MoveTemp(NewEntry));

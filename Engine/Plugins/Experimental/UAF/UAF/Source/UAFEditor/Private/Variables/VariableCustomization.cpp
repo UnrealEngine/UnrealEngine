@@ -58,13 +58,6 @@ void FVariableCustomization::CustomizeDetails(IDetailLayoutBuilder& DetailBuilde
 		{
 			bVariablesArePartOfSameAsset = false;
 		}
-
-		// Disable access specifier switching specifically for shared variables
-		if(ExactCast<UUAFSharedVariables>(Asset))
-		{
-			TSharedPtr<IPropertyHandle> AccessProperty = DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UAnimNextVariableEntry, Access));
-			AccessProperty->MarkHiddenByCustomization();
-		}
 	}
 	
 	TSharedPtr<IPropertyHandle> CategoryProperty = DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UAnimNextVariableEntry, Category));

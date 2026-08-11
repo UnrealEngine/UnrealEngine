@@ -31,6 +31,10 @@ namespace UnrealBuildTool.Rules
 						"UAFEditor",
 						"PythonScriptPlugin",
 						"RigVMDeveloper",
+						"Slate",
+						"UAFAnimGraph",
+						"UAFAnimGraphEditor",
+						"WorkspaceEditor",
 					}
 				);
 			}

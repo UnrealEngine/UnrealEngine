@@ -14,8 +14,11 @@
 #include "PropertyBagSchema.h"
 #include "ScopedTransaction.h"
 #include "SPinTypeSelector.h"
+#include "Textures/SlateIcon.h"
 #include "UncookedOnlyUtils.h"
 #include "VariablesOutlinerEntryItem.h"
+#include "Widgets/Input/SComboButton.h"
+#include "Widgets/Text/STextBlock.h"
 #include "Entries/AnimNextSharedVariablesEntry.h"
 #include "Entries/AnimNextRigVMAssetEntry.h"
 #include "Entries/AnimNextVariableEntry.h"
@@ -367,6 +370,20 @@ class SVariablesOutlinerValue : public SCompoundWidget, public FNotifyHook
 							SNew(SCheckBox)
 							.Style( &FAppStyle::Get().GetWidgetStyle<FCheckBoxStyle>("ToggleButtonCheckBox"))
 							.Padding(FMargin(4.f, 2.f))
+							.IsEnabled_Lambda([WeakEntry = TWeakObjectPtr<UAnimNextVariableEntry>(VariableEntry)]() -> bool
+							{
+								const UAnimNextVariableEntry* Entry = WeakEntry.Get();
+								return Entry != nullptr && Entry->GetVariableScope() == EUAFVariableScope::Input;
+							})
+							.ToolTipText_Lambda([WeakEntry = TWeakObjectPtr<UAnimNextVariableEntry>(VariableEntry)]() -> FText
+							{
+								const UAnimNextVariableEntry* Entry = WeakEntry.Get();
+								if (Entry != nullptr && Entry->GetVariableScope() != EUAFVariableScope::Input)
+								{
+									return LOCTEXT("BindRequiresInputTooltip", "Bindings are only allowed on Input-scope variables. Set the variable's scope to Input to bind it.");
+								}
+								return LOCTEXT("BindToggleTooltip", "Bind this Input variable to gameplay data via a locator.");
+							})
 							.IsChecked_Lambda([WeakEntry = TWeakObjectPtr<UAnimNextVariableEntry>(VariableEntry)]() -> ECheckBoxState
 							{
 								if (UAnimNextVariableEntry* Entry = WeakEntry.Get())
@@ -565,6 +582,158 @@ const TSharedRef<SWidget> FVariablesOutlinerGuidColumn::ConstructRowWidget(FScen
 			.ColorAndOpacity(FSlateColor::UseSubduedForeground())
 			.IsEnabled(Guid.IsValid())
 		];
+}
+
+namespace
+{
+
+FText GetScopeTooltipText(EUAFVariableScope InScope)
+{
+	const UEnum* ScopeEnum = StaticEnum<EUAFVariableScope>();
+	return ScopeEnum->GetToolTipTextByIndex(ScopeEnum->GetIndexByValue(static_cast<int64>(InScope)));
+}
+
+} // namespace
+
+// Dropdown that displays and edits a variable's scope.
+class SVariablesOutlinerScope : public SCompoundWidget
+{
+	SLATE_BEGIN_ARGS(SVariablesOutlinerScope) {}
+	SLATE_END_ARGS()
+
+	void Construct(const FArguments& InArgs, FVariablesOutlinerEntryItem& InTreeItem)
+	{
+		WeakTreeItem = StaticCastSharedRef<FVariablesOutlinerEntryItem>(InTreeItem.AsShared());
+
+		ChildSlot
+		[
+			SNew(SComboButton)
+			.ContentPadding(FMargin(4.0f, 2.0f))
+			.IsEnabled(this, &SVariablesOutlinerScope::IsScopeEditable)
+			.OnGetMenuContent(this, &SVariablesOutlinerScope::BuildScopeMenu)
+			.ButtonContent()
+			[
+				SNew(STextBlock)
+				.Text(this, &SVariablesOutlinerScope::GetCurrentScopeText)
+				.ToolTipText(this, &SVariablesOutlinerScope::GetCurrentScopeTooltip)
+			]
+		];
+	}
+
+private:
+	bool IsScopeEditable() const
+	{
+		const TSharedPtr<FVariablesOutlinerEntryItem> TreeItem = WeakTreeItem.Pin();
+		return TreeItem.IsValid() && TreeItem->CanSetVariableScope();
+	}
+
+	FText GetCurrentScopeText() const
+	{
+		const TSharedPtr<FVariablesOutlinerEntryItem> TreeItem = WeakTreeItem.Pin();
+		return TreeItem.IsValid() ? StaticEnum<EUAFVariableScope>()->GetDisplayNameTextByValue(static_cast<int64>(TreeItem->GetVariableScope())) : FText::GetEmpty();
+	}
+
+	FText GetCurrentScopeTooltip() const
+	{
+		const TSharedPtr<FVariablesOutlinerEntryItem> TreeItem = WeakTreeItem.Pin();
+		if (!TreeItem.IsValid())
+		{
+			return FText::GetEmpty();
+		}
+
+		// When the choice is narrowed, say why instead of describing a scope the user cannot leave
+		const FText RestrictionText = TreeItem->GetScopeRestrictionTooltip();
+		return RestrictionText.IsEmpty() ? GetScopeTooltipText(TreeItem->GetVariableScope()) : RestrictionText;
+	}
+
+	TSharedRef<SWidget> BuildScopeMenu()
+	{
+		const TSharedPtr<FVariablesOutlinerEntryItem> TreeItem = WeakTreeItem.Pin();
+		FMenuBuilder MenuBuilder(/*bInShouldCloseWindowAfterMenuSelection*/ true, nullptr);
+		if (TreeItem.IsValid())
+		{
+			const UAnimNextVariableEntry* VariableEntry = TreeItem->WeakEntry.Get();
+			const bool bHasBinding = VariableEntry != nullptr && VariableEntry->GetBinding().IsValid();
+
+			for (const EUAFVariableScope Scope : TreeItem->GetAllowedScopes())
+			{
+				// A binding forces Input scope
+				const bool bDisabledDueToBinding = bHasBinding && Scope != EUAFVariableScope::Input;
+
+				MenuBuilder.AddMenuEntry(
+					StaticEnum<EUAFVariableScope>()->GetDisplayNameTextByValue(static_cast<int64>(Scope)),
+					bDisabledDueToBinding ? LOCTEXT("UAFDisabledVariableScope", "Clear the binding to choose another scope") : GetScopeTooltipText(Scope),
+					FSlateIcon(),
+					FUIAction(
+						FExecuteAction::CreateSP(this, &SVariablesOutlinerScope::SetScope, Scope),
+						FCanExecuteAction::CreateLambda([bDisabledDueToBinding]{ return !bDisabledDueToBinding; }),
+						FIsActionChecked::CreateSP(this, &SVariablesOutlinerScope::IsScopeSelected, Scope)),
+					NAME_None,
+					EUserInterfaceActionType::RadioButton);
+			}
+		}
+		return MenuBuilder.MakeWidget();
+	}
+
+	void SetScope(EUAFVariableScope InScope)
+	{
+		if (const TSharedPtr<FVariablesOutlinerEntryItem> TreeItem = WeakTreeItem.Pin())
+		{
+			TreeItem->SetVariableScope(InScope);
+		}
+	}
+
+	bool IsScopeSelected(EUAFVariableScope InScope) const
+	{
+		const TSharedPtr<FVariablesOutlinerEntryItem> TreeItem = WeakTreeItem.Pin();
+		return TreeItem.IsValid() && TreeItem->GetVariableScope() == InScope;
+	}
+
+	TWeakPtr<FVariablesOutlinerEntryItem> WeakTreeItem;
+};
+
+FLazyName VariablesOutlinerScopeName("Scope");
+
+FName FVariablesOutlinerScopeColumn::GetID()
+{
+	return VariablesOutlinerScopeName;
+}
+
+SHeaderRow::FColumn::FArguments FVariablesOutlinerScopeColumn::ConstructHeaderRowColumn()
+{
+	return
+		SHeaderRow::Column(GetColumnID())
+		.FixedWidth(90.0f)
+		.HAlignHeader(HAlign_Left)
+		.VAlignHeader(VAlign_Center)
+		.HAlignCell(HAlign_Fill)
+		.VAlignCell(VAlign_Center)
+		[
+			SNew(SBox)
+			.VAlign(VAlign_Center)
+			.HAlign(HAlign_Left)
+			[
+				SNew(STextBlock)
+				.Text(LOCTEXT("ScopeColumnLabel", "Scope"))
+				.ToolTipText(LOCTEXT("ScopeColumnTooltip", "Declared scope of this variable: Input, Internal, or Local"))
+			]
+		];
+}
+
+const TSharedRef<SWidget> FVariablesOutlinerScopeColumn::ConstructRowWidget(FSceneOutlinerTreeItemRef Item, const STableRow<FSceneOutlinerTreeItemPtr>& Row)
+{
+	if (Item->CastTo<FOutlinerAssetItem>() != nullptr)
+	{
+		return SNullWidget::NullWidget;
+	}
+
+	FVariablesOutlinerEntryItem* TreeItem = Item->CastTo<FVariablesOutlinerEntryItem>();
+	if (TreeItem == nullptr || Cast<IUAFRigVMVariableInterface>(TreeItem->WeakEntry.Get()) == nullptr)
+	{
+		return SNew(SBox);
+	}
+
+	return SNew(SVariablesOutlinerScope, *TreeItem);
 }
 
 }

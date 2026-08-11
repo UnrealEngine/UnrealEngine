@@ -10,6 +10,7 @@
 #include "InterfaceInstance.h"
 #include "Module/RigUnit_AnimNextModuleEvents.h"
 #include "Module/SystemDependency.h"
+#include "Variables/UAFInputVariableContext.h"
 #include "EntitySkeletonModifierSystemFragment.generated.h"
 
 #define UE_API ENTITYSKELETALANIMATION_API
@@ -80,6 +81,9 @@ struct FEntitySkeletonModifierSystemFragment : public FMassFragment
 	// The system this modifier's system currently reads its incoming pose from and tick-depends on (the entry below it in the stack,
 	// or invalid for the base entry). The modifier records it in OnAttachInput so OnDetachInput can remove the deps.
 	FUAFWeakSystemReference PrerequisiteSystem;
+
+	// The fragment outlives system swaps, so externally-written Input values persist across them.
+	TSharedPtr<UE::UAF::FUAFInputVariableContext> InputVariableContext;
 };
 
 // The owning FSystemReference members are move-only, so the struct is non-copyable; opt out of generated copy ops.

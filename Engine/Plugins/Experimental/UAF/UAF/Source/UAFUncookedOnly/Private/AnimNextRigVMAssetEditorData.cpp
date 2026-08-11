@@ -12,6 +12,8 @@
 #include "PropertyBindingPath.h"
 #include "StructUtils/InstancedStruct.h"
 #include "RigVMModel/RigVMPin.h"
+#include "RigVMModel/Nodes/RigVMVariableNode.h"
+#include "Variables/UAFVariableScope.h"
 #include "Logging/LogScopedVerbosityOverride.h"
 #include "Compilation/AnimNextRigVMAssetCompileContext.h"
 #include "Compilation/AnimNextGetFunctionHeaderCompileContext.h"
@@ -42,6 +44,7 @@
 #include "Graph/RigUnit_AnimNextBeginExecution.h"
 #include "Misc/TransactionObjectEvent.h"
 #include "Module/AnimNextEventGraphSchema.h"
+#include "Module/RigUnit_AnimNextModuleEvents.h"
 #include "RigVMModel/RigVMController.h"
 #include "RigVMModel/RigVMFunctionLibrary.h"
 #include "RigVMModel/RigVMNotifications.h"
@@ -1116,6 +1119,7 @@ void UUAFRigVMAssetEditorData::ForEachVariableReference(UE::UAF::UncookedOnly::F
 			}
 			
 			// Variable might not resolve after load (will be caught as compilation error, but should not impact variable reference walking)
+
 			const FName VariableName = VariableNode->GetVariableName();
 			if (VariableName.IsNone())
 			{
@@ -1141,7 +1145,7 @@ void UUAFRigVMAssetEditorData::ForEachVariableReference(UE::UAF::UncookedOnly::F
 			const URigVMPin* ValuePin = VariableNode->GetValuePin();
 
 			FUAFVariableReferenceSite Site;
-			Site.Reference = FAnimNextVariableReference::FromName(VariableNode->GetVariableName(), SourceObject);
+			Site.Reference = FAnimNextVariableReference::FromName(VariableName, SourceObject);
 			Site.OwningObject = VariableNode;
 			Site.ReferencePath = ValuePin ? ValuePin->GetPinPath() : FString();
 			Site.Flags = VariableNode->IsGetter() ? EAnimNextExportedVariableFlags::Read : EAnimNextExportedVariableFlags::Write;
@@ -1600,11 +1604,17 @@ void UUAFRigVMAssetEditorData::RecompileVM()
 			OnPreCompileProcessGraphs(Settings, ProcessGraphCompileContext);
 		}
 
-		if(CompileContext.AllGraphs.Num() > 0)
+		ValidateInputVariableWrites(CompileContext.ProgrammaticGraphs);
+
+		// Errors skip bytecode generation; the VM stays in its reset no-op state.
+		if(!bErrorsDuringCompilation && CompileContext.AllGraphs.Num() > 0)
 		{
 			URigVMController* Controller = VMClient->GetOrCreateController(CompileContext.AllGraphs[0]);
 
 			URigVMCompiler* Compiler = URigVMCompiler::StaticClass()->GetDefaultObject<URigVMCompiler>();
+
+			// External variables include Input-scope variables. The def set the VM re-syncs to
+			// on Initialize must match the operand layout of the bytecode.
 			Compiler->Compile(Settings, CompileContext.AllGraphs, Controller, Asset->VM, Asset->ExtendedExecuteContext, Asset->GetExternalVariables(), &PinToOperandMap);
 		}
 
@@ -2855,7 +2865,8 @@ UAnimNextVariableEntry* UUAFRigVMAssetEditorData::AddVariable(FName InName, FAni
 
 		NewEntry->SetVariableName(NewParameterName, false);
 		NewEntry->SetType(InType, false);
-		NewEntry->SetExportAccessSpecifier(EAnimNextExportAccessSpecifier::Public, false);
+		// Input is opt-in per variable
+		NewEntry->SetVariableScope(EUAFVariableScope::Internal, false);
 		if(InDefaultValue.Len() > 0)
 		{
 			NewEntry->SetDefaultValueFromString(InDefaultValue, false);
@@ -3248,7 +3259,7 @@ bool UUAFRigVMAssetEditorData::HasPublicVariables() const
 	{
 		if(UAnimNextVariableEntry* VariableEntry = Cast<UAnimNextVariableEntry>(Entry))
 		{
-			if(VariableEntry->GetExportAccessSpecifier() == EAnimNextExportAccessSpecifier::Public)
+			if(UE::UAF::IsCrossAssetVisible(VariableEntry->GetVariableScope()))
 			{
 				return true;
 			}
@@ -3272,7 +3283,7 @@ void UUAFRigVMAssetEditorData::GetAllVariables(TArray<FVariableInfo>& OutVariabl
 		if(UAnimNextVariableEntry* VariableEntry = Cast<UAnimNextVariableEntry>(Entry))
 		{
 			if (InAccess == EVariableAccessFilter::All ||
-				VariableEntry->GetExportAccessSpecifier() == EAnimNextExportAccessSpecifier::Public)
+				UE::UAF::IsCrossAssetVisible(VariableEntry->GetVariableScope()))
 			{
 				const UUAFRigVMAsset* Asset = UE::UAF::UncookedOnly::FUtils::GetAsset<UUAFRigVMAsset>(this);
 
@@ -3285,7 +3296,7 @@ void UUAFRigVMAssetEditorData::GetAllVariables(TArray<FVariableInfo>& OutVariabl
 						VariableEntry->GetExportName(),
 						VariableEntry->GetType(),
 						Asset,
-						VariableEntry->GetExportAccessSpecifier(),
+						VariableEntry->GetVariableScope(),
 						Property,
 						Value,
 						VariableEntry->GetGuid()
@@ -3321,7 +3332,8 @@ void UUAFRigVMAssetEditorData::GetAllVariables(TArray<FVariableInfo>& OutVariabl
 									Property->GetFName(),
 									FAnimNextParamType::FromProperty(Property),
 									SharedVariablesEntry->GetStruct(),
-									EAnimNextExportAccessSpecifier::Public,
+									// Native-struct variable sources have no scope metadata; treated as Internal
+									EUAFVariableScope::Internal,
 									Property,
 									TConstArrayView<uint8>(),
 									UE::UAF::UncookedOnly::FUtils::GenerateScriptStructPropertyGUID(Property)
@@ -3346,7 +3358,7 @@ void UUAFRigVMAssetEditorData::GetAllVariables(TArray<FVariableInfo>& OutVariabl
 										Property->GetFName(),
 										FAnimNextParamType::FromProperty(Property),
 										SharedVariablesEntry->GetRigVMAsset().GetObject(),
-										EAnimNextExportAccessSpecifier::Public,
+										EUAFVariableScope::Internal,
 										Property,
 										TConstArrayView<uint8>(),
 										Guid
@@ -3358,6 +3370,85 @@ void UUAFRigVMAssetEditorData::GetAllVariables(TArray<FVariableInfo>& OutVariabl
 				break;
 			default:
 				checkNoEntry();
+			}
+		}
+	}
+}
+
+// Input variable storage is written from outside UAF; a graph Set node would corrupt it.
+// Reports each Set on an Input variable as a compile error.
+void UUAFRigVMAssetEditorData::ValidateInputVariableWrites(TConstArrayView<URigVMGraph*> InProgrammaticGraphs) const
+{
+	UUAFRigVMAsset* Asset = UE::UAF::UncookedOnly::FUtils::GetAsset<UUAFRigVMAsset>(this);
+	if (Asset == nullptr)
+	{
+		return;
+	}
+
+	// Programmatic graphs are not in the client model set; scan them too. Not covered: Set
+	// nodes inside another asset's function graphs - model iteration does not descend into them.
+	TArray<URigVMGraph*> GraphsToScan = GetRigVMClient()->GetAllModels(true, true);
+	for (URigVMGraph* ProgrammaticGraph : InProgrammaticGraphs)
+	{
+		if (ProgrammaticGraph != nullptr)
+		{
+			GraphsToScan.Add(ProgrammaticGraph);
+			GraphsToScan.Append(ProgrammaticGraph->GetContainedGraphs(true));
+		}
+	}
+
+	for (URigVMGraph* Graph : GraphsToScan)
+	{
+		if (Graph == nullptr)
+		{
+			continue;
+		}
+
+		// Variable-binding graphs hold the one allowed Input write: the binding applies the
+		// gameplay value. Skip them.
+		const TArray<FName> EventNames = Graph->GetEventNames();
+		if (EventNames.Contains(FRigUnit_AnimNextExecuteBindings_GT::EventName)
+			|| EventNames.Contains(FRigUnit_AnimNextExecuteBindings_WT::EventName))
+		{
+			continue;
+		}
+
+		for (URigVMNode* Node : Graph->GetNodes())
+		{
+			const URigVMVariableNode* VariableNode = Cast<URigVMVariableNode>(Node);
+			if (VariableNode == nullptr || VariableNode->IsGetter())
+			{
+				continue;
+			}
+
+			const FName VariableName = VariableNode->GetVariableName();
+
+			// A lambda's closure class is not the friend; VariableScopes lookups must stay in
+			// this member body.
+			const EUAFVariableScope* Scope = Asset->VariableScopes.Find(VariableName);
+			if (Scope == nullptr)
+			{
+				for (const UUAFRigVMAsset* ReferencedAsset : Asset->GetReferencedVariableAssets())
+				{
+					if (ReferencedAsset != nullptr)
+					{
+						Scope = ReferencedAsset->VariableScopes.Find(VariableName);
+						if (Scope != nullptr)
+						{
+							break;
+						}
+					}
+				}
+			}
+
+			if (Scope != nullptr && *Scope == EUAFVariableScope::Input)
+			{
+				// HandleReportFromCompiler sets bErrorsDuringCompilation and drives CompilationState.
+				// A direct Log.Error shows the error but leaves the compile button green.
+				HandleReportFromCompiler(
+					EMessageSeverity::Error,
+					const_cast<URigVMVariableNode*>(VariableNode),
+					FString::Printf(TEXT("Variable Node @@ writes to '%s', which has Input scope. Input variables are set from outside UAF (e.g. gameplay) and are read-only inside UAF; only Get nodes are allowed. Remove this node, or change the variable's scope to Internal or Local."), *VariableName.ToString()));
 			}
 		}
 	}
@@ -3476,6 +3567,36 @@ void UUAFRigVMAssetEditorData::HandleMessageFromCompiler(TSharedRef<FTokenizedMe
 	{		
 		Log.AddTokenizedMessage(InMessage);
 	}
+}
+
+TConstArrayView<EUAFVariableScope> UUAFRigVMAssetEditorData::GetAllowedVariableScopes() const
+{
+	static const EUAFVariableScope DefaultScopes[] = { EUAFVariableScope::Internal, EUAFVariableScope::Local };
+	return DefaultScopes;
+}
+
+bool UUAFRigVMAssetEditorData::CanDeclareVariableScope(EUAFVariableScope InScope) const
+{
+	return GetAllowedVariableScopes().Contains(InScope);
+}
+
+EUAFVariableScope UUAFRigVMAssetEditorData::GetClosestDeclarableVariableScope(EUAFVariableScope InScope) const
+{
+	if (CanDeclareVariableScope(InScope))
+	{
+		return InScope;
+	}
+
+	// Enum values order from widest access (Input) to narrowest (Local).
+	EUAFVariableScope ClosestScope = EUAFVariableScope::Local;
+	for (const EUAFVariableScope AllowedScope : GetAllowedVariableScopes())
+	{
+		if (AllowedScope > InScope && AllowedScope < ClosestScope)
+		{
+			ClosestScope = AllowedScope;
+		}
+	}
+	return ClosestScope;
 }
 
 void UUAFRigVMAssetEditorData::ClearErrorInfoForAllEdGraphs()
@@ -3617,23 +3738,19 @@ FInstancedPropertyBag UUAFRigVMAssetEditorData::GenerateCombinedPropertyBag(cons
 	// Required to keep default values from being freed
 	TArray<FInstancedPropertyBag> GeneratedPropertyBags;
 
-	// Flag set in case any properties to be combined overlap, if true will prevent combined property bag from being populated
-	bool bHasOverlappingProperties = false;	
-
 	// Checks whether or not the provided property name has already been added to PropertyDescriptions, in which case there is an overlap that cannot be resolved
-	auto HasOverlappingPropertyName = [&PropertyDescriptions, &InCompileContext, &bHasOverlappingProperties, Asset](const FName& PropertyNameToAdd, const UObject* SourceObject) -> bool
+	auto HasOverlappingPropertyName = [&PropertyDescriptions, &InCompileContext, Asset](const FName& PropertyNameToAdd, const UObject* SourceObject) -> bool
 	{
 		const bool bPropertyWithSameNameAlreadyExists = PropertyDescriptions.ContainsByPredicate([&PropertyNameToAdd](const FPropertyBagPropertyDesc& ExistingDesc)
 		{
 			return ExistingDesc.Name == PropertyNameToAdd;
 		});
-		
+
 		if (bPropertyWithSameNameAlreadyExists)
 		{
-			bHasOverlappingProperties = true;
 			InCompileContext.GetAssetCompileContext().Error(Asset, LOCTEXT("DuplicateVariableEntries", "Variable(s) with overlapping Name {0} found in {1}"), FText::FromName(PropertyNameToAdd), FText::FromString(SourceObject->GetPathName()));
 		}
-		
+
 		return bPropertyWithSameNameAlreadyExists;
 	};
 
@@ -3659,7 +3776,7 @@ FInstancedPropertyBag UUAFRigVMAssetEditorData::GenerateCombinedPropertyBag(cons
 	};
 
 	// First add internal variables
-	FInstancedPropertyBag& AssetBag = GeneratedPropertyBags.Add_GetRef(UE::UAF::UncookedOnly::FUtils::MakePropertyBagForEditorData(this, InCompileContext));
+	FInstancedPropertyBag& AssetBag = GeneratedPropertyBags.Add_GetRef(UE::UAF::UncookedOnly::FVariableBagBuilder(this, InCompileContext).BuildVariableDefaults());
 	AddInstancedPropertyBag(AssetBag, Asset, false);
 
 	// Required to keep default struct property values from being freed
@@ -3678,7 +3795,10 @@ FInstancedPropertyBag UUAFRigVMAssetEditorData::GenerateCombinedPropertyBag(cons
 			const UUAFRigVMAssetEditorData* ReferencedEditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData<UUAFRigVMAssetEditorData>(ReferencedVariableAsset);
 
 			FAnimNextRigVMAssetCompileContext CompileContext = { ReferencedEditorData };
-			FInstancedPropertyBag& ReferencedVariableAssetBag = GeneratedPropertyBags.Add_GetRef(UE::UAF::UncookedOnly::FUtils::MakePropertyBagForEditorData(ReferencedEditorData, ReferencedEditorData->GetVariableCompileContext(InSettings, CompileContext)));
+			// The builder holds views into the compile context's variables. Keep the
+			// context alive as a local, not a temporary.
+			const FAnimNextGetVariableCompileContext VariableCompileContext = ReferencedEditorData->GetVariableCompileContext(InSettings, CompileContext);
+			FInstancedPropertyBag& ReferencedVariableAssetBag = GeneratedPropertyBags.Add_GetRef(UE::UAF::UncookedOnly::FVariableBagBuilder(ReferencedEditorData, VariableCompileContext).BuildVariableDefaults());
 			AddInstancedPropertyBag(ReferencedVariableAssetBag, ReferencedVariableAsset, true);
 		}
 		else if (const UScriptStruct* ReferencedStruct = Cast<UScriptStruct>(InReferencedVariableSource))
@@ -3729,20 +3849,77 @@ FInstancedPropertyBag UUAFRigVMAssetEditorData::GenerateCombinedPropertyBag(cons
 	// Always use vistor for correct ordering when populating variables
 	Asset->VisitReferencedVariableSources(AddVariablesVisitor);
 
+	// Duplicates were skipped above, so the descs are unique. Populate the bag even after
+	// errors; an empty bag blanks every node and editor lookup.
 	FInstancedPropertyBag CombinedPropertyBag;
-	if (!bHasOverlappingProperties)
+	const EPropertyBagResult Result = CombinedPropertyBag.ReplaceAllPropertiesAndValues(PropertyDescriptions, PropertyDefaultValues);
+	if (Result != EPropertyBagResult::Success)
 	{
-		const EPropertyBagResult Result = CombinedPropertyBag.ReplaceAllPropertiesAndValues(PropertyDescriptions, PropertyDefaultValues);
-		if (Result != EPropertyBagResult::Success)
-		{
-			InCompileContext.GetAssetCompileContext().Error(
-				Asset,
-				LOCTEXT("FailedToGenerateCombinedPropertyBag", "Failed to generate combined property bag for {0}"), FText::FromName(Asset->GetFName())
-			);
-		}
-	 }
+		InCompileContext.GetAssetCompileContext().Error(
+			Asset,
+			LOCTEXT("FailedToGenerateCombinedPropertyBag", "Failed to generate combined property bag for {0}"), FText::FromName(Asset->GetFName())
+		);
+	}
 
 	return CombinedPropertyBag;
+}
+
+FInstancedPropertyBag UUAFRigVMAssetEditorData::GenerateReferencedInputPropertyBag(const FRigVMCompileSettings& InSettings, const FAnimNextGetVariableCompileContext& InCompileContext) const
+{
+	UUAFRigVMAsset* Asset = UE::UAF::UncookedOnly::FUtils::GetAsset<UUAFRigVMAsset>(this);
+
+	TArray<FPropertyBagPropertyDesc> PropertyDescriptions;
+	TArray<TConstArrayView<uint8>> PropertyDefaultValues;
+	// Required to keep default values from being freed
+	TArray<FInstancedPropertyBag> GeneratedPropertyBags;
+
+	// RigVM external variable names must be unique; the first provider to declare a name wins,
+	// matching the runtime resolution order. Overlaps report a compile error.
+	auto AddInputPropertyBag = [Asset, &InCompileContext, &PropertyDescriptions, &PropertyDefaultValues](const FInstancedPropertyBag& InPropertyBag, const UUAFRigVMAsset* InProvider)
+	{
+		const UPropertyBag* PropertyBag = InPropertyBag.GetPropertyBagStruct();
+		if (PropertyBag == nullptr)
+		{
+			return;
+		}
+
+		for (const FPropertyBagPropertyDesc& Desc : PropertyBag->GetPropertyDescs())
+		{
+			const bool bOverlapsOwnInput = Asset->GetInputVariableDefaults().FindPropertyDescByName(Desc.Name) != nullptr;
+			const bool bOverlapsEarlierProvider = PropertyDescriptions.ContainsByPredicate([&Desc](const FPropertyBagPropertyDesc& ExistingDesc)
+			{
+				return ExistingDesc.Name == Desc.Name;
+			});
+			if (bOverlapsOwnInput || bOverlapsEarlierProvider)
+			{
+				InCompileContext.GetAssetCompileContext().Error(Asset, LOCTEXT("DuplicateInputVariableEntries", "Input variable(s) with overlapping Name {0} found in {1}"), FText::FromName(Desc.Name), FText::FromString(InProvider->GetPathName()));
+				continue;
+			}
+
+			PropertyDescriptions.Add(Desc);
+			PropertyDefaultValues.Add(TConstArrayView<uint8>(InPropertyBag.GetValue().GetMemory() + Desc.CachedProperty->GetOffset_ForInternal(), Desc.CachedProperty->GetSize()));
+		}
+	};
+
+	for (const UUAFRigVMAsset* ReferencedAsset : Asset->GetReferencedVariableAssets())
+	{
+		if (ReferencedAsset == nullptr)
+		{
+			continue;
+		}
+
+		// The compiled Input bag can lag live declarations, so build from live editor data.
+		// The builder holds views into the context - keep it alive as a local.
+		const UUAFRigVMAssetEditorData* ReferencedEditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData<UUAFRigVMAssetEditorData>(ReferencedAsset);
+		FAnimNextRigVMAssetCompileContext CompileContext = { ReferencedEditorData };
+		const FAnimNextGetVariableCompileContext VariableCompileContext = ReferencedEditorData->GetVariableCompileContext(InSettings, CompileContext);
+		const FInstancedPropertyBag& ReferencedInputBag = GeneratedPropertyBags.Add_GetRef(UE::UAF::UncookedOnly::FVariableBagBuilder(ReferencedEditorData, VariableCompileContext).BuildInputVariableDefaults());
+		AddInputPropertyBag(ReferencedInputBag, ReferencedAsset);
+	}
+
+	FInstancedPropertyBag ReferencedInputPropertyBag;
+	ReferencedInputPropertyBag.ReplaceAllPropertiesAndValues(PropertyDescriptions, PropertyDefaultValues);
+	return ReferencedInputPropertyBag;
 }
 
 void UUAFRigVMAssetEditorData::UpgradeDataInterfaces()
@@ -3836,8 +4013,7 @@ void UUAFRigVMAssetEditorData::UpgradeDataInterfaces()
 								{
 									if (const UUAFRigVMAsset* Asset = SharedVariablesEntry->GetAsset())
 									{
-										const FInstancedPropertyBag& Variables = Asset->GetVariableDefaults();
-										if (Variables.FindPropertyDescByName(VariableName) != nullptr)
+										if (Asset->FindVariableDescByName(VariableName) != nullptr)
 										{
 											AssetOrStruct = Asset;
 											NewVariableName = VariableName;

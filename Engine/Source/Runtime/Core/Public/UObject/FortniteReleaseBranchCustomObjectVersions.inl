@@ -69,5 +69,9 @@ FORTNITE_RELEASE_VERSION(BlendSpaceUpdatedSamplePointAnimationLengthDerivation, 
 // Fix to make the override option to "Use Half Precision" work in Material Editor when the cvar r.Mobile.FloatPrecisionMode=2
 FORTNITE_RELEASE_VERSION(MaterialHalfPrecisionFixup, 20)
 
+// UAF: per-variable scope (Input/Internal/Local) replaces the binary public/private access specifier,
+// and bindings are only allowed on Input scope - bound variables are promoted to Input on load
+FORTNITE_RELEASE_VERSION(UAFVariableScopeAdded, 21)
+
 // -----<new versions can be added above this line>-------------------------------------------------
 #undef FORTNITE_RELEASE_VERSION

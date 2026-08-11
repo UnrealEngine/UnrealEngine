@@ -24,7 +24,6 @@ namespace UE::UAF::Tests
 		static void InitFromStruct(FUAFAssetInstance& InInstance, const UScriptStruct* InStruct)
 		{
 			InInstance.Variables.AddVariablesContainer(InStruct, InInstance, nullptr);
-			InInstance.Variables.RebuildNameMaps();
 		}
 	};
 } // namespace UE::UAF::Tests

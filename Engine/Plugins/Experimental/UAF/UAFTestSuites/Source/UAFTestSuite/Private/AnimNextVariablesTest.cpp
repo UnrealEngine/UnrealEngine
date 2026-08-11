@@ -4,6 +4,23 @@
 #include "CoreMinimal.h"
 #include "AnimNextTest.h"
 #include "ScopedTransaction.h"
+#include "AnimNextSharedVariableNode.h"
+#include "AssetRegistry/AssetRegistryModule.h"
+#include "EditorUtils.h"
+#include "Variables/UAFInputVariableReference.h"
+#include "Graph/AnimNextAnimationGraph.h"
+#include "Graph/AnimNextAnimationGraphFactory.h"
+#include "IWorkspaceEditor.h"
+#include "IWorkspaceEditorModule.h"
+#include "Workspace/AnimNextWorkspaceFactory.h"
+#include "Module/RigUnit_AnimNextModuleEvents.h"
+#include "Subsystems/AssetEditorSubsystem.h"
+#include "Module/SystemReference.h"
+#include "Module/UAFSystemAssetData.h"
+#include "UObject/ReferenceChainSearch.h"
+#include "Variables/AnimNextSharedVariablesFactory.h"
+#include "Variables/UAFInputVariableContext.h"
+#include "Variables/AnimNextSoftVariableReference.h"
 #include "UncookedOnlyUtils.h"
 #include "Algo/Compare.h"
 #include "Misc/AutomationTest.h"
@@ -20,6 +37,8 @@
 #include "Module/AnimNextModuleFactory.h"
 #include "Module/RigUnit_AnimNextModuleEvents.h"
 #include "Variables/AnimNextUniversalObjectLocatorBindingData.h"
+#include "Variables/UAFInputVariableContext.h"
+#include "Variables/IAnimNextRigVMVariableInterface.h"
 #include "Module/AnimNextModuleInstance.h"
 #include "Script/UAFRigVMComponent.h"
 
@@ -340,6 +359,7 @@ bool FVariables_UOLBindings::RunTest(const FString& InParameters)
 	// Add variables
 	UAnimNextVariableEntry* PropertyEntry = EditorData->AddVariable(TEXT("Property"), FAnimNextParamType::GetType<int32>(), TEXT("1"));
 	UE_RETURN_ON_ERROR(PropertyEntry != nullptr, TEXT("Could not create new variable in graph."));
+	PropertyEntry->SetVariableScope(EUAFVariableScope::Input); // bindings are only allowed on Input variables
 	TInstancedStruct<FAnimNextUniversalObjectLocatorBindingData> BindingA = TInstancedStruct<FAnimNextUniversalObjectLocatorBindingData>::Make();
 	FAnimNextUniversalObjectLocatorBindingData& BindingDataA = BindingA.GetMutable<FAnimNextUniversalObjectLocatorBindingData>();
 	BindingDataA.Type = FAnimNextUniversalObjectLocatorBindingType::Property;
@@ -351,6 +371,7 @@ bool FVariables_UOLBindings::RunTest(const FString& InParameters)
 
 	UAnimNextVariableEntry* ObjectAccessorEntry = EditorData->AddVariable(TEXT("ObjectAccessor"), FAnimNextParamType::GetType<int32>(), TEXT("2"));
 	UE_RETURN_ON_ERROR(ObjectAccessorEntry != nullptr, TEXT("Could not create new variable in graph."));
+	ObjectAccessorEntry->SetVariableScope(EUAFVariableScope::Input);
 	TInstancedStruct<FAnimNextUniversalObjectLocatorBindingData> BindingB = TInstancedStruct<FAnimNextUniversalObjectLocatorBindingData>::Make();
 	FAnimNextUniversalObjectLocatorBindingData& BindingDataB = BindingB.GetMutable<FAnimNextUniversalObjectLocatorBindingData>();
 	BindingDataB.Type = FAnimNextUniversalObjectLocatorBindingType::Function;
@@ -362,6 +383,7 @@ bool FVariables_UOLBindings::RunTest(const FString& InParameters)
 
 	UAnimNextVariableEntry* HoistedAccessorEntry = EditorData->AddVariable(TEXT("HoistedAccessor"), FAnimNextParamType::GetType<int32>(), TEXT("12"));
 	UE_RETURN_ON_ERROR(HoistedAccessorEntry != nullptr, TEXT("Could not create new variable in graph."));
+	HoistedAccessorEntry->SetVariableScope(EUAFVariableScope::Input);
 	TInstancedStruct<FAnimNextUniversalObjectLocatorBindingData> BindingC = TInstancedStruct<FAnimNextUniversalObjectLocatorBindingData>::Make();
 	FAnimNextUniversalObjectLocatorBindingData& BindingDataC = BindingC.GetMutable<FAnimNextUniversalObjectLocatorBindingData>();
 	BindingDataC.Type = FAnimNextUniversalObjectLocatorBindingType::HoistedFunction;
@@ -439,6 +461,7 @@ bool FVariables_UOLBindings::RunTest(const FString& InParameters)
 	Asset->GetRigVMExtendedExecuteContext().SetRuntimeSettings(RuntimeSettings);
 
 	FAnimNextModuleInstance Instance(Asset, NewObject<UUAFComponent>(), EAnimNextModuleInitMethod::None);
+	Instance.InputVariableContext = UE::UAF::FUAFInputVariableContext::Create();
 	Instance.Initialize(FUAFSystemFactoryParams());
 	FUAFRigVMComponent& RigVMComponent = Instance.GetOrAddComponent<FUAFRigVMComponent>();
 
@@ -482,6 +505,7 @@ bool FVariables_UOLBindingsFailureFallback::RunTest(const FString& InParameters)
 	// produce, so a "did the UOL chain clobber the slot" failure is unambiguous.
 	UAnimNextVariableEntry* PropertyEntry = EditorData->AddVariable(TEXT("Property"), FAnimNextParamType::GetType<int32>(), TEXT("7"));
 	UE_RETURN_ON_ERROR(PropertyEntry != nullptr, TEXT("Could not create new variable in graph."));
+	PropertyEntry->SetVariableScope(EUAFVariableScope::Input); // bindings are only allowed on Input variables
 	TInstancedStruct<FAnimNextUniversalObjectLocatorBindingData> BindingA = TInstancedStruct<FAnimNextUniversalObjectLocatorBindingData>::Make();
 	FAnimNextUniversalObjectLocatorBindingData& BindingDataA = BindingA.GetMutable<FAnimNextUniversalObjectLocatorBindingData>();
 	BindingDataA.Type = FAnimNextUniversalObjectLocatorBindingType::Property;
@@ -493,6 +517,7 @@ bool FVariables_UOLBindingsFailureFallback::RunTest(const FString& InParameters)
 
 	UAnimNextVariableEntry* ObjectAccessorEntry = EditorData->AddVariable(TEXT("ObjectAccessor"), FAnimNextParamType::GetType<int32>(), TEXT("8"));
 	UE_RETURN_ON_ERROR(ObjectAccessorEntry != nullptr, TEXT("Could not create new variable in graph."));
+	ObjectAccessorEntry->SetVariableScope(EUAFVariableScope::Input);
 	TInstancedStruct<FAnimNextUniversalObjectLocatorBindingData> BindingB = TInstancedStruct<FAnimNextUniversalObjectLocatorBindingData>::Make();
 	FAnimNextUniversalObjectLocatorBindingData& BindingDataB = BindingB.GetMutable<FAnimNextUniversalObjectLocatorBindingData>();
 	BindingDataB.Type = FAnimNextUniversalObjectLocatorBindingType::Function;
@@ -504,6 +529,7 @@ bool FVariables_UOLBindingsFailureFallback::RunTest(const FString& InParameters)
 
 	UAnimNextVariableEntry* HoistedAccessorEntry = EditorData->AddVariable(TEXT("HoistedAccessor"), FAnimNextParamType::GetType<int32>(), TEXT("9"));
 	UE_RETURN_ON_ERROR(HoistedAccessorEntry != nullptr, TEXT("Could not create new variable in graph."));
+	HoistedAccessorEntry->SetVariableScope(EUAFVariableScope::Input);
 	TInstancedStruct<FAnimNextUniversalObjectLocatorBindingData> BindingC = TInstancedStruct<FAnimNextUniversalObjectLocatorBindingData>::Make();
 	FAnimNextUniversalObjectLocatorBindingData& BindingDataC = BindingC.GetMutable<FAnimNextUniversalObjectLocatorBindingData>();
 	BindingDataC.Type = FAnimNextUniversalObjectLocatorBindingType::HoistedFunction;
@@ -582,13 +608,14 @@ bool FVariables_UOLBindingsFailureFallback::RunTest(const FString& InParameters)
 	Asset->GetRigVMExtendedExecuteContext().SetRuntimeSettings(RuntimeSettings);
 
 	FAnimNextModuleInstance Instance(Asset, NewObject<UUAFComponent>(), EAnimNextModuleInitMethod::None);
+	Instance.InputVariableContext = UE::UAF::FUAFInputVariableContext::Create();
 	Instance.Initialize(FUAFSystemFactoryParams());
 	FUAFRigVMComponent& RigVMComponent = Instance.GetOrAddComponent<FUAFRigVMComponent>();
 
 	// Drive the bindings event. The UOL resolves to nullptr; each downstream getter dispatcher early-returns
-	// without writing the variable's slot. With the fix in place, the gate skips the VariableSet entirely and
-	// the variable retains its authored default. Without the fix, the VariableSet copies the (zero-initialized)
-	// register memory over the slot and the variable reads back as 0.
+	// without writing the variable's slot. The gate must then skip the VariableSet so the variable
+	// retains its authored default; otherwise the VariableSet copies zero-initialized register
+	// memory over the slot.
 	RigVMComponent.CallEventByName(FAnimNextModuleContextData(Instance, FRigUnit_AnimNextExecuteBindings_GT::EventName, 0.0f));
 
 	RigVMComponent.CallEventByName(FAnimNextModuleContextData(Instance, FRigUnit_AnimNextPrePhysicsEvent::DefaultEventName, 0.0f));
@@ -652,6 +679,7 @@ bool FVariables_Shared::RunTest(const FString& InParameters)
 	UE_RETURN_ON_ERROR(Entry != nullptr, "FVariables_Shared -> Could not add shared variables struct.");
 
 	FAnimNextModuleInstance Instance(Asset, EAnimNextModuleInitMethod::None);
+	Instance.InputVariableContext = UE::UAF::FUAFInputVariableContext::Create();
 	Instance.Initialize(FUAFSystemFactoryParams());
 
 	Private::FTestReadWrite::Test<bool>(*this, Instance, TEXT("bBool"), true);
@@ -736,6 +764,403 @@ bool FVariables_Shared::RunTest(const FString& InParameters)
 	});
 
 	UE_RETURN_ON_ERROR(bResult, "FVariables_Shared -> Could not access variable struct on instance.");
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FVariables_BindingRequiresInputScope, "Animation.AnimNext.Variables.BindingRequiresInputScope", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FVariables_BindingRequiresInputScope::RunTest(const FString& InParameters)
+{
+	ON_SCOPE_EXIT{ FUtils::CleanupAfterTests(); };
+
+	UFactory* Factory = NewObject<UFactory>(GetTransientPackage(), UUAFSystemFactory::StaticClass());
+	UUAFSystem* Asset = CastChecked<UUAFSystem>(Factory->FactoryCreateNew(UUAFSystem::StaticClass(), GetTransientPackage(), TEXT("TestAsset"), RF_Transient, nullptr, nullptr, NAME_None));
+	UE_RETURN_ON_ERROR(Asset != nullptr, "FVariables_BindingRequiresInputScope -> Failed to create asset");
+
+	UUAFRigVMAssetEditorData* EditorData = UncookedOnly::FUtils::GetEditorData<UUAFRigVMAssetEditorData>(Asset);
+	UE_RETURN_ON_ERROR(EditorData != nullptr, "FVariables_BindingRequiresInputScope -> Asset has no editor data.");
+
+	UAnimNextVariableEntry* Entry = EditorData->AddVariable(TEXT("V"), FAnimNextParamType::GetType<int32>(), TEXT("1"));
+	UE_RETURN_ON_ERROR(Entry != nullptr, "FVariables_BindingRequiresInputScope -> Could not create variable.");
+
+	// Drive the entry through its public interface (the concrete overrides are private).
+	IUAFRigVMVariableInterface* Var = Cast<IUAFRigVMVariableInterface>(Entry);
+	UE_RETURN_ON_ERROR(Var != nullptr, "FVariables_BindingRequiresInputScope -> Entry is not a variable interface.");
+
+	// New variables start unbound (Internal by default).
+	TestFalse(TEXT("New variable starts unbound"), Var->GetBinding().IsValid());
+
+	// Binding is refused while the variable is not Input scope.
+	AddExpectedError(TEXT("must be Input scope before it can be bound"), EAutomationExpectedErrorFlags::Contains, 0);
+	Var->SetBindingType(FAnimNextUniversalObjectLocatorBindingData::StaticStruct(), false);
+	TestFalse(TEXT("Binding refused on a non-Input variable"), Var->GetBinding().IsValid());
+
+	// Once Input, binding is allowed.
+	TestTrue(TEXT("Variable can be set to Input scope"), Var->SetVariableScope(EUAFVariableScope::Input, false));
+	Var->SetBindingType(FAnimNextUniversalObjectLocatorBindingData::StaticStruct(), false);
+	TestTrue(TEXT("Binding allowed on an Input variable"), Var->GetBinding().IsValid());
+
+	// A bound variable is locked to Input scope; a change away from Input is refused.
+	AddExpectedError(TEXT("has a binding and can only be Input scope"), EAutomationExpectedErrorFlags::Contains, 0);
+	TestFalse(TEXT("Scope change refused while bound"), Var->SetVariableScope(EUAFVariableScope::Internal, false));
+	TestTrue(TEXT("Scope remains Input after refused change"), Var->GetVariableScope() == EUAFVariableScope::Input);
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FFunctions_UndoRedoFunctionOpenInWorkspace, "Animation.AnimNext.Functions.UndoRedoFunctionOpenInWorkspace", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+// Opening a function's document after undo/redo of its creation must focus the function's
+// own graph, not the asset's root graph document.
+bool FFunctions_UndoRedoFunctionOpenInWorkspace::RunTest(const FString& InParameters)
+{
+	ON_SCOPE_EXIT{ FUtils::CleanupAfterTests(); };
+
+	// The workspace editor resolves assets through the asset registry, so the asset needs an
+	// in-memory content package, not the transient package
+	UPackage* Package = CreatePackage(TEXT("/Game/UAFTests/AG_UndoRedoOpen"));
+	UE_RETURN_ON_ERROR(Package != nullptr, "FFunctions_UndoRedoFunctionOpenInWorkspace -> Could not create package");
+	UFactory* Factory = NewObject<UFactory>(GetTransientPackage(), UUAFAnimGraphFactory::StaticClass());
+	UUAFAnimGraph* Asset = CastChecked<UUAFAnimGraph>(Factory->FactoryCreateNew(UUAFAnimGraph::StaticClass(), Package, TEXT("AG_UndoRedoOpen"), RF_Public | RF_Standalone | RF_Transactional, nullptr, nullptr, NAME_None));
+	UE_RETURN_ON_ERROR(Asset != nullptr, "FFunctions_UndoRedoFunctionOpenInWorkspace -> Could not create asset");
+	FAssetRegistryModule::AssetCreated(Asset);
+	ON_SCOPE_EXIT
+	{
+		GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->CloseAllAssetEditors();
+		if (UObject* ToDiscard = StaticFindObject(UUAFAnimGraph::StaticClass(), nullptr, TEXT("/Game/UAFTests/AG_UndoRedoOpen.AG_UndoRedoOpen")))
+		{
+			ToDiscard->ClearFlags(RF_Public | RF_Standalone);
+			ToDiscard->Rename(nullptr, GetTransientPackage(), REN_DontCreateRedirectors | REN_AllowPackageLinkerMismatch);
+			ToDiscard->MarkAsGarbage();
+		}
+	};
+
+	UUAFRigVMAssetEditorData* EditorData = UncookedOnly::FUtils::GetEditorData<UUAFRigVMAssetEditorData>(Asset);
+	UE_RETURN_ON_ERROR(EditorData != nullptr, "FFunctions_UndoRedoFunctionOpenInWorkspace -> Asset has no editor data");
+	EditorData->SetFlags(RF_Transactional);
+
+	UE::Workspace::IWorkspaceEditorModule& WorkspaceModule = FModuleManager::LoadModuleChecked<UE::Workspace::IWorkspaceEditorModule>("WorkspaceEditor");
+	UE::Workspace::IWorkspaceEditor* WorkspaceEditorPtr = WorkspaceModule.OpenWorkspaceForObject(Asset, UE::Workspace::EOpenWorkspaceMethod::Default, UAnimNextWorkspaceFactory::StaticClass());
+	UE_RETURN_ON_ERROR(WorkspaceEditorPtr != nullptr, "FFunctions_UndoRedoFunctionOpenInWorkspace -> Could not open workspace editor");
+	TSharedRef<UE::Workspace::IWorkspaceEditor> WorkspaceEditor = StaticCastSharedRef<UE::Workspace::IWorkspaceEditor>(WorkspaceEditorPtr->AsShared());
+
+	URigVMLibraryNode* Function = nullptr;
+	{
+		FScopedTransaction Transaction(FText::FromString(TEXT("Adding new Function")));
+		Function = EditorData->AddFunction(TEXT("NewFunction"), true);
+	}
+	UE_RETURN_ON_ERROR(Function != nullptr, "FFunctions_UndoRedoFunctionOpenInWorkspace -> Could not create function");
+
+	// Mirrors the outliner double-click: navigate the current document to the function
+	auto OpenFunctionAndGetFocusedObject = [&WorkspaceEditor](const URigVMLibraryNode* InFunction) -> const UObject*
+	{
+		UE::UAF::Editor::FUtils::OpenFunctionInWorkspace(WorkspaceEditor, InFunction);
+		return WorkspaceEditor->GetFocusedWorkspaceDocument().Object;
+	};
+
+	const UObject* FirstFocus = OpenFunctionAndGetFocusedObject(Function);
+	TestTrue(TEXT("First open focuses the function's graph"),
+		FirstFocus != nullptr && FirstFocus == EditorData->GetEditorObjectForRigVMGraph(Function->GetContainedGraph()));
+
+	UE_RETURN_ON_ERROR(GEditor->UndoTransaction(), "FFunctions_UndoRedoFunctionOpenInWorkspace -> Undo failed");
+	UE_RETURN_ON_ERROR(GEditor->RedoTransaction(), "FFunctions_UndoRedoFunctionOpenInWorkspace -> Redo failed");
+
+	URigVMLibraryNode* RestoredFunction = EditorData->GetRigVMClient()->GetFunctionLibrary()->FindFunction(TEXT("NewFunction"));
+	UE_RETURN_ON_ERROR(RestoredFunction != nullptr, "FFunctions_UndoRedoFunctionOpenInWorkspace -> Function not restored by redo");
+
+	// Navigate back to the asset's root document first, as a user double-clicking the root
+	// asset in the outliner would
+	WorkspaceEditor->OpenObjects({ Asset });
+
+	const UObject* SecondFocus = OpenFunctionAndGetFocusedObject(RestoredFunction);
+	UObject* ExpectedGraph = EditorData->GetEditorObjectForRigVMGraph(RestoredFunction->GetContainedGraph());
+	TestNotNull(TEXT("Function graph resolves to an editor graph after undo/redo"), ExpectedGraph);
+	TestTrue(TEXT("Reopening the function after undo/redo focuses its own graph"),
+		SecondFocus != nullptr && SecondFocus == ExpectedGraph);
+	// The focused document must be bound to the restored model graph - a stale binding to the
+	// pre-undo model presents as an empty, uneditable graph and crashes on node creation
+	if (const URigVMEdGraph* FocusedEdGraph = Cast<URigVMEdGraph>(SecondFocus))
+	{
+		TestTrue(TEXT("Focused function document is bound to the restored model graph"),
+			FocusedEdGraph->GetModel() == RestoredFunction->GetContainedGraph());
+	}
+
+	// The outliner's double-click routes through the item's cached node pointer. After the
+	// undo/redo replay recreates the node, that pointer is the stale pre-undo object - opening
+	// through it must still land on the restored function's live graph
+	const UObject* StaleFocus = OpenFunctionAndGetFocusedObject(Function);
+	const URigVMEdGraph* StaleFocusedEdGraph = Cast<URigVMEdGraph>(StaleFocus);
+	TestTrue(TEXT("Opening via the pre-undo function pointer focuses the restored function's graph"),
+		StaleFocusedEdGraph != nullptr && StaleFocusedEdGraph->GetModel() == RestoredFunction->GetContainedGraph());
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSystem_WorldNotRetainedAfterTeardown, "Animation.UAF.System.WorldNotRetainedAfterTeardown", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+// A world that hosted a UAF system must be garbage-collectable once the system is released.
+// A retained world trips the editor's world-leak fatal check when another level is opened.
+bool FSystem_WorldNotRetainedAfterTeardown::RunTest(const FString& InParameters)
+{
+	ON_SCOPE_EXIT{ FUtils::CleanupAfterTests(); };
+
+	UFactory* Factory = NewObject<UFactory>(GetTransientPackage(), UUAFSystemFactory::StaticClass());
+	UUAFSystem* System = CastChecked<UUAFSystem>(Factory->FactoryCreateNew(UUAFSystem::StaticClass(), GetTransientPackage(), TEXT("Sys_WorldLeak"), RF_Transient, nullptr, nullptr, NAME_None));
+	UE_RETURN_ON_ERROR(System != nullptr, "FSystem_WorldNotRetainedAfterTeardown -> Failed to create system");
+
+	UWorld* World = UWorld::CreateWorld(EWorldType::Game, false, TEXT("UAFWorldLeakTest"));
+	UE_RETURN_ON_ERROR(World != nullptr, "FSystem_WorldNotRetainedAfterTeardown -> Failed to create world");
+	FWorldContext& WorldContext = GEngine->CreateNewWorldContext(EWorldType::Game);
+	WorldContext.SetCurrentWorld(World);
+	World->InitializeActorsForPlay(FURL());
+	World->BeginPlay();
+
+	{
+		UE::UAF::FSystemReference SystemRef(FUAFSystemFactoryAsset_System(System), World, EAnimNextModuleInitMethod::InitializeAndRun, UE::UAF::FUAFInputVariableContext::Create());
+		UE_RETURN_ON_ERROR(SystemRef.IsValid(), "FSystem_WorldNotRetainedAfterTeardown -> System reference invalid");
+		SystemRef.RunEvent(FRigUnit_AnimNextPrePhysicsEvent::DefaultEventName, 0.016f);
+		SystemRef.Reset();
+	}
+
+	// The component route registers tick functions and event dependencies - exercise it too
+	{
+		AActor* Actor = World->SpawnActor<AActor>();
+		UE_RETURN_ON_ERROR(Actor != nullptr, "FSystem_WorldNotRetainedAfterTeardown -> Failed to spawn actor");
+		UUAFComponent* Component = NewObject<UUAFComponent>(Actor);
+		Component->SetAsset(TInstancedStruct<FUAFSystemFactoryAsset>::Make<FUAFSystemFactoryAsset_System>(System));
+		Component->RegisterComponent();
+		static_cast<UActorComponent*>(Component)->Activate();
+		World->Tick(LEVELTICK_All, 0.016f);
+		World->Tick(LEVELTICK_All, 0.016f);
+	}
+
+	TWeakObjectPtr<UWorld> WeakWorld = World;
+	GEngine->DestroyWorldContext(World);
+	World->DestroyWorld(false);
+	World = nullptr;
+
+	CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
+
+	if (WeakWorld.IsValid())
+	{
+		FReferenceChainSearch RefChainSearch(WeakWorld.Get(), EReferenceChainSearchMode::Shortest | EReferenceChainSearchMode::PrintResults);
+		AddError(FString::Printf(TEXT("World is still referenced after system teardown:\n%s"), *RefChainSearch.GetRootPath()));
+	}
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FVariables_FindReplaceCrossAssetPlainNode, "Animation.AnimNext.Variables.FindReplaceCrossAssetPlainNode", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+// Older content references another asset's variable through a plain (name-only) variable
+// node. Find-and-replace must treat that node as a use of the searched variable and replace
+// it with a qualified reference.
+bool FVariables_FindReplaceCrossAssetPlainNode::RunTest(const FString& InParameters)
+{
+	ON_SCOPE_EXIT{ FUtils::CleanupAfterTests(); };
+
+	auto MakeSharedVariablesAsset = [](const TCHAR* InName) -> UUAFSharedVariables*
+	{
+		UFactory* Factory = NewObject<UFactory>(GetTransientPackage(), UUAFSharedVariablesFactory::StaticClass());
+		UUAFSharedVariables* Asset = CastChecked<UUAFSharedVariables>(Factory->FactoryCreateNew(UUAFSharedVariables::StaticClass(), GetTransientPackage(), InName, RF_Transient, nullptr, nullptr, NAME_None));
+		if (UUAFRigVMAssetEditorData* EditorData = UncookedOnly::FUtils::GetEditorData<UUAFRigVMAssetEditorData>(Asset))
+		{
+			EditorData->AddVariable(TEXT("TrajX"), FAnimNextParamType::GetType<float>(), TEXT("0.0"));
+		}
+		return Asset;
+	};
+
+	UUAFSharedVariables* ProviderA = MakeSharedVariablesAsset(TEXT("SV_ProviderA"));
+	UUAFSharedVariables* ProviderB = MakeSharedVariablesAsset(TEXT("SV_ProviderB"));
+	UE_RETURN_ON_ERROR(ProviderA != nullptr && ProviderB != nullptr, "FVariables_FindReplaceCrossAssetPlainNode -> Failed to create providers");
+
+	UFactory* SystemFactory = NewObject<UFactory>(GetTransientPackage(), UUAFSystemFactory::StaticClass());
+	UUAFSystem* System = CastChecked<UUAFSystem>(SystemFactory->FactoryCreateNew(UUAFSystem::StaticClass(), GetTransientPackage(), TEXT("Sys_FindReplace"), RF_Transient, nullptr, nullptr, NAME_None));
+	UUAFRigVMAssetEditorData* SystemEditorData = UncookedOnly::FUtils::GetEditorData<UUAFRigVMAssetEditorData>(System);
+	UE_RETURN_ON_ERROR(SystemEditorData != nullptr, "FVariables_FindReplaceCrossAssetPlainNode -> System has no editor data");
+
+	// Reference the search provider so its variable is a resolvable external of this asset
+	UE_RETURN_ON_ERROR(SystemEditorData->AddSharedVariables(ProviderA) != nullptr, "FVariables_FindReplaceCrossAssetPlainNode -> Could not reference provider A");
+
+	// A legacy-style plain variable node: bare name, no provider qualifier, name not declared
+	// on the system itself
+	URigVMEdGraph* EventEdGraph = nullptr;
+	for (UUAFRigVMAssetEntry* Entry : SystemEditorData->Entries)
+	{
+		if (IUAFRigVMGraphInterface* GraphInterface = Cast<IUAFRigVMGraphInterface>(Entry))
+		{
+			EventEdGraph = GraphInterface->GetEdGraph();
+			break;
+		}
+	}
+	UE_RETURN_ON_ERROR(EventEdGraph != nullptr, "FVariables_FindReplaceCrossAssetPlainNode -> No event graph");
+
+	URigVMController* Controller = EventEdGraph->GetController();
+	UE_RETURN_ON_ERROR(Controller != nullptr, "FVariables_FindReplaceCrossAssetPlainNode -> No controller");
+	URigVMVariableNode* PlainNode = Controller->AddVariableNode(TEXT("TrajX"), TEXT("float"), nullptr, /*bIsGetter=*/ true, TEXT(""), FVector2D::ZeroVector, FString(), /*bSetupUndoRedo=*/ false);
+	UE_RETURN_ON_ERROR(PlainNode != nullptr, "FVariables_FindReplaceCrossAssetPlainNode -> Could not create plain variable node");
+	UE_RETURN_ON_ERROR(Cast<UUAFSharedVariableNode>(PlainNode) == nullptr, "FVariables_FindReplaceCrossAssetPlainNode -> Node is unexpectedly qualified");
+
+	const FAnimNextSoftVariableReference Search = FAnimNextSoftVariableReference::FromName(TEXT("TrajX"), FSoftObjectPath(ProviderA));
+	const FAnimNextSoftVariableReference Replace = FAnimNextSoftVariableReference::FromName(TEXT("TrajX"), FSoftObjectPath(ProviderB));
+	// Both providers stay referenced after the replace, so the same-name overlap is reported
+	AddExpectedError(TEXT("overlapping Name"), EAutomationExpectedErrorFlags::Contains, 0);
+	UncookedOnly::FUtils::ReplaceVariableReferences(SystemEditorData, Search, Replace, /*bForceReplace=*/ false, /*bSetupUndoRedo=*/ false, /*bPrintPythonCommands=*/ false);
+
+	// The plain node is now a fully-qualified reference to the replacement provider
+	const UUAFSharedVariableNode* SharedNode = nullptr;
+	for (URigVMNode* Node : EventEdGraph->GetModel()->GetNodes())
+	{
+		if (const UUAFSharedVariableNode* Candidate = Cast<UUAFSharedVariableNode>(Node))
+		{
+			SharedNode = Candidate;
+			break;
+		}
+	}
+	TestNotNull(TEXT("Plain node was replaced with a shared variable node"), SharedNode);
+	if (SharedNode != nullptr)
+	{
+		TestEqual(TEXT("Replaced node keeps the variable name"), SharedNode->GetVariableName(), FName(TEXT("TrajX")));
+		const URigVMNode* BaseNode = SharedNode;
+		TestTrue(TEXT("Replaced node references the replacement provider"), BaseNode->GetNodeSubTitle().Contains(TEXT("SV_ProviderB")));
+	}
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FFunctions_UndoRedoFunctionCreation, "Animation.AnimNext.Functions.UndoRedoFunctionCreation", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+// Undo/redo of a function's creation must leave its contained graph with a working editor
+// graph. A broken mapping opens an empty top-level graph tab on double-click and crashes on
+// node creation.
+bool FFunctions_UndoRedoFunctionCreation::RunTest(const FString& InParameters)
+{
+	ON_SCOPE_EXIT{ FUtils::CleanupAfterTests(); };
+
+	UFactory* Factory = NewObject<UFactory>(GetTransientPackage(), UUAFSystemFactory::StaticClass());
+	UUAFSystem* Asset = CastChecked<UUAFSystem>(Factory->FactoryCreateNew(UUAFSystem::StaticClass(), GetTransientPackage(), TEXT("TestAsset"), RF_Transient, nullptr, nullptr, NAME_None));
+	UE_RETURN_ON_ERROR(Asset != nullptr, "FFunctions_UndoRedoFunctionCreation -> Failed to create asset");
+
+	UUAFRigVMAssetEditorData* EditorData = UncookedOnly::FUtils::GetEditorData<UUAFRigVMAssetEditorData>(Asset);
+	UE_RETURN_ON_ERROR(EditorData != nullptr, "FFunctions_UndoRedoFunctionCreation -> Asset has no editor data.");
+	Asset->SetFlags(RF_Transactional);
+	EditorData->SetFlags(RF_Transactional);
+
+	URigVMLibraryNode* Function = nullptr;
+	{
+		FScopedTransaction Transaction(FText::FromString(TEXT("Adding new Function")));
+		Function = EditorData->AddFunction(TEXT("NewFunction"), true);
+	}
+	UE_RETURN_ON_ERROR(Function != nullptr, "FFunctions_UndoRedoFunctionCreation -> Could not create function.");
+	TestNotNull(TEXT("Function graph has an editor graph after creation"), EditorData->GetEditorObjectForRigVMGraph(Function->GetContainedGraph()));
+
+	UE_RETURN_ON_ERROR(GEditor->UndoTransaction(), "FFunctions_UndoRedoFunctionCreation -> Undo failed.");
+	TestNull(TEXT("Function is gone after undo"), EditorData->GetRigVMClient()->GetFunctionLibrary()->FindFunction(TEXT("NewFunction")));
+
+	UE_RETURN_ON_ERROR(GEditor->RedoTransaction(), "FFunctions_UndoRedoFunctionCreation -> Redo failed.");
+
+	URigVMLibraryNode* RestoredFunction = EditorData->GetRigVMClient()->GetFunctionLibrary()->FindFunction(TEXT("NewFunction"));
+	UE_RETURN_ON_ERROR(RestoredFunction != nullptr, "FFunctions_UndoRedoFunctionCreation -> Function not restored by redo.");
+
+	UObject* EditorObject = EditorData->GetEditorObjectForRigVMGraph(RestoredFunction->GetContainedGraph());
+	TestNotNull(TEXT("Function graph has an editor graph after undo/redo"), EditorObject);
+	if (URigVMEdGraph* EdGraph = Cast<URigVMEdGraph>(EditorObject))
+	{
+		TestTrue(TEXT("Restored editor graph is a function definition"), EdGraph->bIsFunctionDefinition);
+		TestFalse(TEXT("Restored editor graph is not trashed"), EdGraph->GetName().StartsWith(TEXT("TRASH_")));
+		// The editor graph must be bound to the restored model graph - a stale binding to the
+		// pre-undo model presents as an empty, uneditable graph and crashes on node creation
+		TestTrue(TEXT("Restored editor graph is bound to the restored model graph"),
+			EdGraph->GetModel() == RestoredFunction->GetContainedGraph());
+	}
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FVariables_NativeStructUnsupportedMember, "Animation.AnimNext.Variables.NativeStructUnsupportedMember", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+// Native shared-variable structs can contain members with no RigVM representation (e.g. the
+// FText in FActorRecordedProperty). Adding such a struct must not assert during compile.
+// The compiled bag and the external-variable gather both skip the member with a reported
+// error, so the layouts stay consistent.
+bool FVariables_NativeStructUnsupportedMember::RunTest(const FString& InParameters)
+{
+	ON_SCOPE_EXIT{ FUtils::CleanupAfterTests(); };
+
+	UFactory* Factory = NewObject<UFactory>(GetTransientPackage(), UUAFSystemFactory::StaticClass());
+	UUAFSystem* Asset = CastChecked<UUAFSystem>(Factory->FactoryCreateNew(UUAFSystem::StaticClass(), GetTransientPackage(), TEXT("TestAsset"), RF_Transient, nullptr, nullptr, NAME_None));
+	UE_RETURN_ON_ERROR(Asset != nullptr, "FVariables_NativeStructUnsupportedMember -> Failed to create asset");
+
+	UUAFRigVMAssetEditorData* EditorData = UncookedOnly::FUtils::GetEditorData<UUAFRigVMAssetEditorData>(Asset);
+	UE_RETURN_ON_ERROR(EditorData != nullptr, "FVariables_NativeStructUnsupportedMember -> Asset has no editor data.");
+
+	AddExpectedError(TEXT("has unsupported variable type"), EAutomationExpectedErrorFlags::Contains, 0);
+	AddExpectedError(TEXT("is not valid"), EAutomationExpectedErrorFlags::Contains, 0);
+	UUAFSharedVariablesEntry* Entry = EditorData->AddSharedVariablesStruct(FAnimNextUnsupportedMemberTestStruct::StaticStruct());
+	UE_RETURN_ON_ERROR(Entry != nullptr, "FVariables_NativeStructUnsupportedMember -> Could not add struct entry.");
+
+	// The supported member survives in the external variable layout; the unsupported one is skipped
+	TArray<FRigVMExternalVariable> ExternalVariables;
+	UncookedOnly::FUtils::GetExternalVariables(EditorData, ExternalVariables);
+	TestTrue(TEXT("Supported struct member is gathered"), ExternalVariables.ContainsByPredicate([](const FRigVMExternalVariable& InVariable)
+	{
+		return InVariable.GetName() == TEXT("bEnabled");
+	}));
+	TestFalse(TEXT("Unsupported struct member is skipped"), ExternalVariables.ContainsByPredicate([](const FRigVMExternalVariable& InVariable)
+	{
+		return InVariable.GetName() == TEXT("Label");
+	}));
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FVariables_BoundNonInputCompile, "Animation.AnimNext.Variables.BoundNonInputCompile", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+// Older content can serialize a binding on a non-Input variable; load-time migration cannot
+// always resolve it. The compile must report the scope error but keep the variable. Dropping
+// it desyncs the property bag from the external-variable gathers and trips the layout
+// validation ensure.
+bool FVariables_BoundNonInputCompile::RunTest(const FString& InParameters)
+{
+	ON_SCOPE_EXIT{ FUtils::CleanupAfterTests(); };
+
+	UFactory* Factory = NewObject<UFactory>(GetTransientPackage(), UUAFSystemFactory::StaticClass());
+	UUAFSystem* Asset = CastChecked<UUAFSystem>(Factory->FactoryCreateNew(UUAFSystem::StaticClass(), GetTransientPackage(), TEXT("TestAsset"), RF_Transient, nullptr, nullptr, NAME_None));
+	UE_RETURN_ON_ERROR(Asset != nullptr, "FVariables_BoundNonInputCompile -> Failed to create asset");
+
+	UUAFRigVMAssetEditorData* EditorData = UncookedOnly::FUtils::GetEditorData<UUAFRigVMAssetEditorData>(Asset);
+	UE_RETURN_ON_ERROR(EditorData != nullptr, "FVariables_BoundNonInputCompile -> Asset has no editor data.");
+
+	UAnimNextVariableEntry* Entry = EditorData->AddVariable(TEXT("V"), FAnimNextParamType::GetType<int32>(), TEXT("1"));
+	UE_RETURN_ON_ERROR(Entry != nullptr, "FVariables_BoundNonInputCompile -> Could not create variable.");
+
+	UniversalObjectLocator::FParseStringParams ParseStringParams;
+	ParseStringParams.Flags |= UniversalObjectLocator::EParseStringFlags::ErrorMessaging;
+
+	// Recreate the legacy serialized state by writing the members directly (this test is a friend)
+	TInstancedStruct<FAnimNextUniversalObjectLocatorBindingData> Binding = TInstancedStruct<FAnimNextUniversalObjectLocatorBindingData>::Make();
+	FAnimNextUniversalObjectLocatorBindingData& BindingData = Binding.GetMutable<FAnimNextUniversalObjectLocatorBindingData>();
+	BindingData.Type = FAnimNextUniversalObjectLocatorBindingType::Property;
+	BindingData.Property = UAnimNextTestFuncLib::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UAnimNextTestFuncLib, ValueA));
+	UE_RETURN_ON_ERROR(BindingData.Property != nullptr, TEXT("Could not find property."));
+	UE::UniversalObjectLocator::FParseStringResult ParseResult = BindingData.Locator.TryParseString(TEXT("uobj://animobjfunc?&payload0=/Script/UAFTestSuite.AnimNextTestFuncLib:GetObj"), ParseStringParams);
+	UE_RETURN_ON_ERROR(ParseResult.bSuccess, TEXT("Could not parse locator."));
+	Entry->Binding.BindingData = MoveTemp(Binding);
+	Entry->Scope = EUAFVariableScope::Internal;
+
+	// The compile reports the inert binding but must succeed. A hard error skips all bytecode
+	// generation and ships a no-op VM in cooked builds.
+	AddExpectedError(TEXT("has a binding but is not Input scope"), EAutomationExpectedErrorFlags::Contains, 0);
+	EditorData->RecompileVM();
+	TestFalse(TEXT("Compile succeeded despite the inert legacy binding"), EditorData->bErrorsDuringCompilation);
+
+	TArray<FRigVMExternalVariable> ExternalVariables;
+	UncookedOnly::FUtils::GetExternalVariables(EditorData, ExternalVariables);
+	TestTrue(TEXT("Bound non-Input variable remains in the variable layout"), ExternalVariables.ContainsByPredicate([](const FRigVMExternalVariable& InVariable)
+	{
+		return InVariable.GetName() == TEXT("V");
+	}));
 
 	return true;
 }

@@ -126,7 +126,13 @@ void FVariableBindingPropertyCustomization::CustomizeHeader(TSharedRef<IProperty
 		+SHorizontalBox::Slot()
 		.AutoWidth()
 		[
+			// Picking a struct on a non-Input variable writes binding data the compiler
+			// rejects, so hide the picker too.
 			SNew(SInstancedStructPicker, BindingDataHandle, InCustomizationUtils.GetPropertyUtilities())
+			.Visibility_Lambda([this]()
+			{
+				return bShowBindingSelector ? EVisibility::Visible : EVisibility::Collapsed;
+			})
 			.OnStructPicked_Lambda([this](const UScriptStruct* InStruct)
 			{
 				OnBindingChanged();
@@ -178,6 +184,27 @@ void FVariableBindingPropertyCustomization::RequestRefresh()
 void FVariableBindingPropertyCustomization::Refresh()
 {
 	bShowBindingSelector = false;
+
+	// A binding is only allowed on Input-scope variables
+	if(PropertyHandle.IsValid())
+	{
+		TArray<UObject*> OuterObjects;
+		PropertyHandle->GetOuterObjects(OuterObjects);
+		for(const UObject* Object : OuterObjects)
+		{
+			if(const UAnimNextVariableEntry* VariableEntry = Cast<UAnimNextVariableEntry>(Object))
+			{
+				if(VariableEntry->GetVariableScope() != EUAFVariableScope::Input)
+				{
+					NameText = LOCTEXT("InputScopeRequired", "Input Scope Required");
+					TooltipText = LOCTEXT("InputScopeRequiredTooltip", "Bindings are only allowed on Input-scope variables.");
+					bIsBindingValid = true;
+					bShowBindingSelector = false;
+					return;
+				}
+			}
+		}
+	}
 
 	if(!Type.IsValid())
 	{

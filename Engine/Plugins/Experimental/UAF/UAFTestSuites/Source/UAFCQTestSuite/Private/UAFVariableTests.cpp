@@ -13,6 +13,8 @@
 #include "Module/AnimNextModuleFactory.h"
 #include "Variables/AnimNextSharedVariables.h"
 #include "Variables/AnimNextSharedVariablesFactory.h"
+#include "Variables/AnimNextUniversalObjectLocatorBindingData.h"
+#include "Entries/AnimNextVariableEntry.h"
 #include "AnimNextRigVMAssetEditorData.h"
 
 TEST_CLASS(FAssetVariableTests, "Animation.UAF.Functional")
@@ -110,7 +112,8 @@ TEST_CLASS(FAssetVariableTests, "Animation.UAF.Functional")
 				FAnimNextParamType Type = FAnimNextParamType::GetType<bool>();
 				VariableEntry = UAFTestsUtilities::AddVariable(AnimNextSharedVariablesAsset, Type, "NewVariable", "false");
 				ASSERT_THAT(IsNotNull(VariableEntry));
-				ASSERT_THAT(AreEqual(EAnimNextExportAccessSpecifier::Public, VariableEntry->Access));
+				ASSERT_THAT(AreEqual(EUAFVariableScope::Internal, VariableEntry->Scope));
+				ASSERT_THAT(IsTrue(UE::UAF::IsCrossAssetVisible(VariableEntry->Scope)));
 			})
 			.Then(TEXT("Create UAF Anim Graph Asset"), [&]()
 			{
@@ -127,11 +130,94 @@ TEST_CLASS(FAssetVariableTests, "Animation.UAF.Functional")
 			})
 			.Then(TEXT("Add Variable to UAF System Asset"), [&]()
 			{
-				VariableEntry->Access = EAnimNextExportAccessSpecifier::Private;
-				ASSERT_THAT(AreEqual(EAnimNextExportAccessSpecifier::Private, VariableEntry->Access));
+				ASSERT_THAT(IsTrue(VariableEntry->SetVariableScope(EUAFVariableScope::Local)));
+				ASSERT_THAT(AreEqual(EUAFVariableScope::Local, VariableEntry->Scope));
+				ASSERT_THAT(IsFalse(UE::UAF::IsCrossAssetVisible(VariableEntry->Scope)));
 			});
 	}
-	
+
+	TEST_METHOD(UAFVariables_Input_Scope_Capability)
+	{
+		TestCommandBuilder
+			.Do(TEXT("Create UAF Shared Variables Asset"), [&]()
+			{
+				UObject* FactoryObject = UAFTestsUtilities::CreateFactoryObject(NewObject<UUAFSharedVariablesFactory>(), UUAFSharedVariables::StaticClass(), "NewAnimNextSharedVariables");
+				AnimNextSharedVariablesAsset = CastChecked<UUAFSharedVariables>(FactoryObject);
+				ASSERT_THAT(IsNotNull(AnimNextSharedVariablesAsset));
+			})
+			.Then(TEXT("Input scope is allowed on Shared Variables assets"), [&]()
+			{
+				FAnimNextParamType Type = FAnimNextParamType::GetType<bool>();
+				VariableEntry = UAFTestsUtilities::AddVariable(AnimNextSharedVariablesAsset, Type, "SharedVarsInput", "false");
+				ASSERT_THAT(IsNotNull(VariableEntry));
+				ASSERT_THAT(IsTrue(VariableEntry->SetVariableScope(EUAFVariableScope::Input)));
+				ASSERT_THAT(AreEqual(EUAFVariableScope::Input, VariableEntry->Scope));
+			})
+			.Then(TEXT("Create UAF System Asset"), [&]()
+			{
+				UObject* FactoryObject = UAFTestsUtilities::CreateFactoryObject(NewObject<UUAFSystemFactory>(), UUAFSystem::StaticClass(), "NewUAFSystem");
+				AnimNextAsset = CastChecked<UUAFSystem>(FactoryObject);
+				ASSERT_THAT(IsNotNull(AnimNextAsset));
+			})
+			.Then(TEXT("Input scope is allowed on System assets"), [&]()
+			{
+				FAnimNextParamType Type = FAnimNextParamType::GetType<bool>();
+				VariableEntry = UAFTestsUtilities::AddVariable(AnimNextAsset, Type, "SystemInput", "false");
+				ASSERT_THAT(IsNotNull(VariableEntry));
+				ASSERT_THAT(IsTrue(VariableEntry->SetVariableScope(EUAFVariableScope::Input)));
+				ASSERT_THAT(AreEqual(EUAFVariableScope::Input, VariableEntry->Scope));
+			})
+			.Then(TEXT("Create UAF Anim Graph Asset"), [&]()
+			{
+				UObject* FactoryObject = UAFTestsUtilities::CreateFactoryObject(NewObject<UUAFAnimGraphFactory>(), UUAFAnimGraph::StaticClass(), "NewUAFAnimGraph");
+				AnimNextAsset = CastChecked<UUAFAnimGraph>(FactoryObject);
+				ASSERT_THAT(IsNotNull(AnimNextAsset));
+			})
+			.Then(TEXT("Input scope is rejected on Anim Graph assets"), [&]()
+			{
+				TestRunner->AddExpectedError(TEXT("is not allowed on asset type"), EAutomationExpectedErrorFlags::Contains, 1);
+
+				FAnimNextParamType Type = FAnimNextParamType::GetType<bool>();
+				VariableEntry = UAFTestsUtilities::AddVariable(AnimNextAsset, Type, "GraphInput", "false");
+				ASSERT_THAT(IsNotNull(VariableEntry));
+				ASSERT_THAT(IsFalse(VariableEntry->SetVariableScope(EUAFVariableScope::Input)));
+				ASSERT_THAT(AreEqual(EUAFVariableScope::Internal, VariableEntry->Scope));
+			});
+	}
+
+	// A details-panel edit is authored state: an illegal scope or binding combination is reported
+	// at compile, never rewritten or cleared.
+	TEST_METHOD(UAFVariables_DetailsEdit_PreservesAuthoredState)
+	{
+		TestCommandBuilder
+			.Do(TEXT("Create UAF Shared Variables Asset"), [&]()
+			{
+				UObject* FactoryObject = UAFTestsUtilities::CreateFactoryObject(NewObject<UUAFSharedVariablesFactory>(), UUAFSharedVariables::StaticClass(), "NewAnimNextSharedVariables");
+				AnimNextSharedVariablesAsset = CastChecked<UUAFSharedVariables>(FactoryObject);
+				ASSERT_THAT(IsNotNull(AnimNextSharedVariablesAsset));
+			})
+			.Then(TEXT("Bind an Input variable"), [&]()
+			{
+				FAnimNextParamType Type = FAnimNextParamType::GetType<bool>();
+				VariableEntry = UAFTestsUtilities::AddVariable(AnimNextSharedVariablesAsset, Type, "BoundInput", "false");
+				ASSERT_THAT(IsNotNull(VariableEntry));
+				ASSERT_THAT(IsTrue(VariableEntry->SetVariableScope(EUAFVariableScope::Input)));
+
+				VariableEntry->SetBindingType(FAnimNextUniversalObjectLocatorBindingData::StaticStruct(), false);
+				ASSERT_THAT(IsTrue(VariableEntry->GetBinding().IsValid()));
+			})
+			.Then(TEXT("A details-panel scope edit off Input keeps both the scope and the binding"), [&]()
+			{
+				VariableEntry->Scope = EUAFVariableScope::Internal;
+
+				FPropertyChangedEvent ScopeChangedEvent(UAnimNextVariableEntry::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UAnimNextVariableEntry, Scope)));
+				VariableEntry->PostEditChangeProperty(ScopeChangedEvent);
+
+				ASSERT_THAT(AreEqual(EUAFVariableScope::Internal, VariableEntry->Scope, TEXT("BoundInput scope was rewritten by the details-panel edit instead of being left as authored")));
+				ASSERT_THAT(IsTrue(VariableEntry->GetBinding().IsValid(), TEXT("BoundInput binding was cleared by the details-panel edit instead of being left as authored")));
+			});
+	}
+
 };
 
 #endif // WITH_EDITOR

@@ -15,6 +15,10 @@
 
 #include "ChooserParameters.h"
 #include "Features/IModularFeatures.h"
+#include "AnimNextRigVMAssetEditorData.h"
+#include "UncookedOnlyUtils.h"
+#include "Variables/IAnimNextRigVMVariableInterface.h"
+#include "Variables/UAFVariableScope.h"
 
 #define LOCTEXT_NAMESPACE "UAFVariableMenus"
 
@@ -78,13 +82,16 @@ namespace UE::UAF::ChooserEditor
 			{
 				if (SharedVariables)
 				{
-					const UStruct* PropertyBagStruct = SharedVariables->GetVariableDefaults().GetPropertyBagStruct();
-					UStruct* Struct = const_cast<UStruct*>(PropertyBagStruct);
+					// Internal/Local and Input variables compile into separate bags.
+					const UStruct* InternalStructConst = SharedVariables->GetInternalVariableDefaults().GetPropertyBagStruct();
+					const UStruct* InputStructConst = SharedVariables->GetInputVariableDefaults().GetPropertyBagStruct();
+					UStruct* InternalStruct = const_cast<UStruct*>(InternalStructConst);
+					UStruct* InputStruct = const_cast<UStruct*>(InputStructConst);
 
 					// Show struct properties.
 					MenuBuilder.AddSubMenu(
 						SNew(STextBlock).Text(FText::FromName(SharedVariables->GetFName())),
-						FNewMenuDelegate::CreateLambda([TypeFilter, AlternateTypeFilter, TransactionObject, Struct, Parameter, ContextClassOwner, SharedVariables](FMenuBuilder& MenuBuilder)
+						FNewMenuDelegate::CreateLambda([TypeFilter, AlternateTypeFilter, TransactionObject, InternalStruct, InputStruct, Parameter, ContextClassOwner, SharedVariables](FMenuBuilder& MenuBuilder)
 							{
 								// Make first chain element representing the index in the context array.
 								TArray<TSharedPtr<FBindingChainElement>> BindingChain;
@@ -97,13 +104,29 @@ namespace UE::UAF::ChooserEditor
 								Args.bAllowUObjectFunctions = true;
 								Args.bAllowOnlyThreadSafeFunctions = true;
 
-								auto CanBindProperty = [TypeFilter, AlternateTypeFilter, TransactionObject](FProperty* Property, TConstArrayView<FBindingChainElement> InBindingChain)
+								auto CanBindProperty = [TypeFilter, AlternateTypeFilter, TransactionObject, SharedVariables](FProperty* Property, TConstArrayView<FBindingChainElement> InBindingChain)
 									{
 										if (InBindingChain.Num() > 2)
 										{
 											// for now, we only support binding directly to UAF variables (eg not members of structs)
 											// so filter out anything with a deeper binding chain
 											return false;
+										}
+
+										// Chooser bindings read the variable from outside the owning asset, and Local-scope
+										// variables are private to it. Offering one creates a binding that never resolves at runtime.
+										if (Property != nullptr)
+										{
+											if (const UUAFRigVMAssetEditorData* EditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData(SharedVariables.Get()))
+											{
+												if (const IUAFRigVMVariableInterface* VariableInterface = Cast<IUAFRigVMVariableInterface>(EditorData->FindEntry(Property->GetFName())))
+												{
+													if (VariableInterface->GetVariableScope() == EUAFVariableScope::Local)
+													{
+														return false;
+													}
+												}
+											}
 										}
 
 										if (TypeFilter == "" || Property == nullptr)
@@ -232,7 +255,21 @@ namespace UE::UAF::ChooserEditor
 									});
 
 								const IPropertyAccessEditor& PropertyAccessEditor = IModularFeatures::Get().GetModularFeature<IPropertyAccessEditor>("PropertyAccessEditor");
-								PropertyAccessEditor.FillPropertyMenu(MenuBuilder, Args, NAME_None, Struct, BindingChain);
+
+								// The picked property is turned into a by-name variable reference. Internal and Input
+								// variables both resolve through the runtime chain.
+								if (InternalStruct)
+								{
+									MenuBuilder.BeginSection(NAME_None, LOCTEXT("InternalVariablesSection", "Internal"));
+									PropertyAccessEditor.FillPropertyMenu(MenuBuilder, Args, NAME_None, InternalStruct, BindingChain);
+									MenuBuilder.EndSection();
+								}
+								if (InputStruct)
+								{
+									MenuBuilder.BeginSection(NAME_None, LOCTEXT("InputVariablesSection", "Input"));
+									PropertyAccessEditor.FillPropertyMenu(MenuBuilder, Args, NAME_None, InputStruct, BindingChain);
+									MenuBuilder.EndSection();
+								}
 							}
 						));
 				}

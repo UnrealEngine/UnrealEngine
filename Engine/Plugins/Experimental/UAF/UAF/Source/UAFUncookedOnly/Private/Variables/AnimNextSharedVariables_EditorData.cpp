@@ -7,6 +7,17 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AnimNextSharedVariables_EditorData)
 
+TConstArrayView<EUAFVariableScope> UUAFSharedVariables_EditorData::GetAllowedVariableScopes() const
+{
+	// Derived asset types must not inherit Input capability; they opt in with their own override
+	if (GetClass() == UUAFSharedVariables_EditorData::StaticClass())
+	{
+		static const EUAFVariableScope AllScopes[] = { EUAFVariableScope::Input, EUAFVariableScope::Internal, EUAFVariableScope::Local };
+		return AllScopes;
+	}
+	return Super::GetAllowedVariableScopes();
+}
+
 TConstArrayView<TSubclassOf<UUAFRigVMAssetEntry>> UUAFSharedVariables_EditorData::GetEntryClasses() const
 {
 	static const TSubclassOf<UUAFRigVMAssetEntry> Classes[] =
@@ -32,6 +43,7 @@ void UUAFSharedVariables_EditorData::CustomizeNewAssetEntry(UUAFRigVMAssetEntry*
 		return;
 	}
 
-	// Force all variables in 'pure' shared variables assets to be public
-	VariableEntry->SetExportAccessSpecifier(EAnimNextExportAccessSpecifier::Public, false);
+	// New variables in 'pure' shared variables assets default to cross-asset visible;
+	// authors opt individual variables up to Input
+	VariableEntry->SetVariableScope(EUAFVariableScope::Internal, false);
 }

@@ -2,8 +2,10 @@
 
 #include "Variables/UAFInstanceVariableData.h"
 #include "AnimNextRigVMAsset.h"
+#include "Module/AnimNextModuleInstance.h"
 #include "RigVMRuntimeAsset.h"
 #include "UAFAssetInstance.h"
+#include "Variables/UAFInputVariableContext.h"
 #include "Variables/StructDataCache.h"
 #include "VariableOverrides.h"
 #include "Logging/StructuredLog.h"
@@ -18,6 +20,8 @@ void FUAFInstanceVariableData::Initialize(const FUAFAssetInstance& InInstance, c
 	using namespace UE::UAF;
 
 	Reset();
+
+	OwningInstance = &const_cast<FUAFAssetInstance&>(InInstance);
 
 	// Add the primary asset's variables
 	AddVariablesContainer(InInstance.GetAsset<UUAFRigVMAsset>(), InInstance, InOverrides);
@@ -91,8 +95,6 @@ void FUAFInstanceVariableData::Initialize(const FUAFAssetInstance& InInstance, c
 		}
 	}
 
-	RebuildNameMaps();
-	
 	ResolveOverrides();
 
 #if WITH_EDITOR
@@ -121,22 +123,19 @@ void FUAFInstanceVariableData::AddVariablesContainer(const UObject* InAsset, con
 		}
 	}
 
-	// Check to see if this asset exists in our host chain. If so, we take a reference.
+	// Reuse (or create) the module-wide shared container for this source. The instance
+	// co-owns the container.
 	if (!NewVariables.IsValid())
 	{
-		const FUAFAssetInstance* CurrentHostInstance = InInstance.GetHost();
-		while (CurrentHostInstance)
+		// GetRootInstance only walks the host chain; the instance is not mutated
+		if (FAnimNextModuleInstance* RootInstance = const_cast<FUAFAssetInstance&>(InInstance).GetRootInstance())
 		{
-			if (const int32* SetIndexPtr = CurrentHostInstance->Variables.AllSharedVariableContainersMap.Find(InAsset))
-			{
-				NewVariables = CurrentHostInstance->Variables.AllSharedVariableContainers[*SetIndexPtr].Pin();
-				break;
-			}
-			CurrentHostInstance = CurrentHostInstance->GetHost();
+			NewVariables = RootInstance->GetInternalVariableRegistry().GetOrCreateContainer(InAsset, InInstance);
+			OwnedVariableContainers.Add(NewVariables.ToSharedRef());
 		}
 	}
 
-	// Otherwise, create a new instance that we own
+	// No module root (headless instances, tests): create a container this instance owns alone
 	if (!NewVariables.IsValid())
 	{
 		NewVariables = MakeShared<FUAFInstanceVariableContainer>(InInstance, InAsset);
@@ -150,89 +149,13 @@ void FUAFInstanceVariableData::AddVariablesContainer(const UObject* InAsset, con
 	NumInternalVariables += NewVariables->NumVariables;
 }
 
-void FUAFInstanceVariableData::RebuildNameMaps()
-{
-	using namespace UE::UAF;
-
-	LegacyVariableNameMap.Reset();
-	VariablesMap.Reset();
-
-	// Setup name maps
-	const int32 NumSharedVariableSets = AllSharedVariableContainers.Num();
-	for (int32 SharedVariableSetIndex = 0; SharedVariableSetIndex < NumSharedVariableSets; ++SharedVariableSetIndex)
-	{
-		const TSharedRef<FUAFInstanceVariableContainer>& VariableSet = AllSharedVariableContainers[SharedVariableSetIndex].Pin().ToSharedRef();
-		switch (VariableSet->VariablesContainer.GetIndex())
-		{
-		case FUAFInstanceVariableContainer::FVariablesContainerType::IndexOfType<FInstancedPropertyBag>():
-			{
-				const FInstancedPropertyBag& PropertyBag = VariableSet->VariablesContainer.Get<FInstancedPropertyBag>();
-				const int32 NumVariablesInSet = PropertyBag.GetNumPropertiesInBag();
-				const UObject* AssetObject = nullptr;
-				if (VariableSet->AssetOrStructData.IsType<FUAFInstanceVariableContainer::FAssetType>())
-				{
-					AssetObject = VariableSet->AssetOrStructData.Get<FUAFInstanceVariableContainer::FAssetType>();
-				}
-				else if (VariableSet->AssetOrStructData.IsType<FUAFInstanceVariableContainer::FRigVMAssetType>())
-				{
-					FUAFInstanceVariableContainer::FRigVMAssetType RigVMInterface = VariableSet->AssetOrStructData.Get<FUAFInstanceVariableContainer::FRigVMAssetType>();
-					AssetObject = RigVMInterface.GetObject();
-				}
-
-				check(AssetObject != nullptr);
-				
-				if (NumVariablesInSet > 0)
-				{
-					TConstArrayView<FPropertyBagPropertyDesc> Descs = PropertyBag.GetPropertyBagStruct()->GetPropertyDescs();
-					check(Descs.Num() == NumVariablesInSet);
-					for (int32 VariableIndex = 0; VariableIndex < NumVariablesInSet; ++VariableIndex)
-					{
-						if (!IsInternalVariableName(Descs[VariableIndex].Name))
-						{
-							FUAFInstanceVariableData::FVariableMapping Mapping(SharedVariableSetIndex, VariableIndex);
-							VariablesMap.Add(FAnimNextVariableReference::FromName(Descs[VariableIndex].Name, AssetObject), Mapping);
-							LegacyVariableNameMap.Add(Descs[VariableIndex].Name, Mapping);
-						}
-					}
-				}
-				break;
-			}
-		case FUAFInstanceVariableContainer::FVariablesContainerType::IndexOfType<FInstancedStruct>():
-			{
-				const int32 NumVariablesInSet = VariableSet->NumVariables;
-				if (NumVariablesInSet > 0)
-				{
-					const UScriptStruct* Struct = VariableSet->AssetOrStructData.Get<FUAFInstanceVariableContainer::FStructType>().Get();
-					TConstArrayView<FStructDataCache::FPropertyInfo> Properties = VariableSet->StructDataCache->GetProperties();
-					check(Properties.Num() == NumVariablesInSet);
-					for (int32 VariableIndex = 0; VariableIndex < NumVariablesInSet; ++VariableIndex)
-					{
-						const FName Name = Properties[VariableIndex].Property->GetFName();
-						if (!IsInternalVariableName(Name))
-						{
-							FUAFInstanceVariableData::FVariableMapping Mapping(SharedVariableSetIndex, VariableIndex);
-							VariablesMap.Add(FAnimNextVariableReference::FromProperty(Properties[VariableIndex].Property, Struct), Mapping);
-							LegacyVariableNameMap.Add(Name, Mapping);
-						}
-					}
-				}
-				break;
-			}
-		default:
-			checkNoEntry();
-			break;
-		}
-	}
-}
-
 void FUAFInstanceVariableData::Reset()
 {
+	OwningInstance = nullptr;
 	OwnedVariableContainers.Reset();
 	InternalSharedVariableContainers.Reset();
 	AllSharedVariableContainers.Reset();
 	AllSharedVariableContainersMap.Reset();
-	LegacyVariableNameMap.Reset();
-	VariablesMap.Reset();
 	NumAllVariables = 0;
 	NumInternalVariables = 0;
 }
@@ -394,7 +317,6 @@ void FUAFInstanceVariableData::Migrate(const FUAFAssetInstance& InInstance)
 		AllSharedVariableContainersMap.Add(Object, ContainerIndex++);
 	}
 
-	RebuildNameMaps();
 
 	for (TWeakPtr<FUAFInstanceVariableContainer>& WeakInternalSharedVariableContainer : InternalSharedVariableContainers)
 	{
@@ -414,67 +336,350 @@ void FUAFInstanceVariableData::ResolveOverrides()
 	}
 }
 
-const FUAFInstanceVariableData::FVariableMapping* FUAFInstanceVariableData::FindMapping(const FAnimNextVariableReference& InVariable) const
+namespace UE::UAF::Private
 {
-	const FVariableMapping* FoundMapping = nullptr;
-	if (InVariable.GetObject() == nullptr)
+
+// Struct and RigVM-interface sources carry no scope metadata and are treated as Internal
+static EUAFVariableScope GetContainerVariableScope(const FUAFInstanceVariableContainer& InContainer, FName InVariableName)
+{
+	if (const UUAFRigVMAsset* SourceAsset = Cast<UUAFRigVMAsset>(InContainer.GetSourceObject()))
 	{
-		// Legacy path, lookup by name only
-		FoundMapping = LegacyVariableNameMap.Find(InVariable.GetName());
+		return SourceAsset->GetVariableScope(InVariableName);
+	}
+	return EUAFVariableScope::Internal;
+}
+
+} // namespace UE::UAF::Private
+
+bool FUAFInstanceVariableData::ResolveLocalSlot(const FAnimNextVariableReference& InVariable, FResolvedContainerSlot& OutSlot) const
+{
+	using namespace UE::UAF;
+
+	// Programmatic variable names are never resolvable through references
+	if (IsInternalVariableName(InVariable.GetName()))
+	{
+		return false;
+	}
+
+	// This instance holds containers for its own asset AND its referenced sources, so a
+	// container hit alone is not enough. A Local variable only resolves when the
+	// matched container is this instance's own asset.
+	const UObject* OwnAsset = OwningInstance != nullptr ? OwningInstance->Asset.Get() : nullptr;
+	auto AcceptScope = [OwnAsset](const FUAFInstanceVariableContainer& InContainer, EUAFVariableScope InScope)
+	{
+		return IsCrossAssetVisible(InScope) || InContainer.GetSourceObject() == OwnAsset;
+	};
+
+	if (InVariable.GetObject() != nullptr)
+	{
+		const int32* ContainerIndex = AllSharedVariableContainersMap.Find(InVariable.GetObject());
+		if (ContainerIndex == nullptr)
+		{
+			return false;
+		}
+
+		TSharedPtr<FUAFInstanceVariableContainer> PinnedContainer = AllSharedVariableContainers[*ContainerIndex].Pin();
+		check(PinnedContainer.IsValid());
+
+		// Asset-sourced containers share the asset's compiled bag layout, so the
+		// asset-cached name index applies to every instance and override container.
+		// Fall back to a container scan when the cache is absent (assets that skipped
+		// PostLoad/compilation, e.g. hand-built test data).
+		int32 VariableIndex = INDEX_NONE;
+		if (const UUAFRigVMAsset* SourceAsset = Cast<UUAFRigVMAsset>(InVariable.GetObject()))
+		{
+			VariableIndex = SourceAsset->GetVariableIndexByName(InVariable.GetName());
+		}
+		if (VariableIndex == INDEX_NONE)
+		{
+			VariableIndex = PinnedContainer->FindVariableIndex(InVariable.GetName());
+		}
+
+		if (VariableIndex == INDEX_NONE)
+		{
+			return false;
+		}
+
+		const EUAFVariableScope Scope = Private::GetContainerVariableScope(*PinnedContainer, InVariable.GetName());
+		if (!AcceptScope(*PinnedContainer, Scope))
+		{
+			return false;
+		}
+
+		OutSlot.Container = PinnedContainer.Get();
+		OutSlot.VariableIndex = VariableIndex;
+		OutSlot.Scope = Scope;
+		return true;
+	}
+
+	// Name-only references: search this instance's containers in order, first hit wins
+	for (const TWeakPtr<FUAFInstanceVariableContainer>& WeakContainer : AllSharedVariableContainers)
+	{
+		TSharedPtr<FUAFInstanceVariableContainer> PinnedContainer = WeakContainer.Pin();
+		check(PinnedContainer.IsValid());
+
+		const int32 VariableIndex = PinnedContainer->FindVariableIndex(InVariable.GetName());
+		if (VariableIndex != INDEX_NONE)
+		{
+			const EUAFVariableScope Scope = Private::GetContainerVariableScope(*PinnedContainer, InVariable.GetName());
+			if (!AcceptScope(*PinnedContainer, Scope))
+			{
+				continue;
+			}
+
+			OutSlot.Container = PinnedContainer.Get();
+			OutSlot.VariableIndex = VariableIndex;
+			OutSlot.Scope = Scope;
+			return true;
+		}
+	}
+
+	return false;
+}
+
+bool FUAFInstanceVariableData::ResolveContainerSlot(const FAnimNextVariableReference& InVariable, FResolvedContainerSlot& OutSlot) const
+{
+	using namespace UE::UAF;
+
+	// 1. This instance's own containers: own asset, referenced sources and overrides.
+	// Local scope is visible here - the variable's defining asset is in our domain.
+	if (ResolveLocalSlot(InVariable, OutSlot))
+	{
+		return true;
+	}
+
+	// Cross-asset resolution below requires the full reference; name-only references
+	// resolve against this instance's domain only
+	if (InVariable.GetObject() == nullptr || OwningInstance == nullptr)
+	{
+		return false;
+	}
+
+	// 2. Ancestor instances (nearest wins). Only cross-asset-visible scopes resolve;
+	// a Local hit means the variable exists but is invisible outside its asset.
+	for (const FUAFAssetInstance* Ancestor = OwningInstance->GetHost(); Ancestor != nullptr; Ancestor = Ancestor->GetHost())
+	{
+		FResolvedContainerSlot AncestorSlot;
+		if (Ancestor->Variables.ResolveLocalSlot(InVariable, AncestorSlot))
+		{
+			if (!IsCrossAssetVisible(AncestorSlot.Scope))
+			{
+				// Scope is a property of the defining asset; no other location can
+				// resolve this variable with wider visibility
+				return false;
+			}
+
+			OutSlot = AncestorSlot;
+			return true;
+		}
+	}
+
+	// 3. The module-wide shared container registry: cross-asset Internal variables of
+	// sources registered anywhere in this module, static visibility not required
+	if (FAnimNextModuleInstance* RootInstance = OwningInstance->GetRootInstance())
+	{
+		if (TSharedPtr<FUAFInstanceVariableContainer> RegistryContainer = RootInstance->GetInternalVariableRegistry().FindContainer(InVariable.GetObject()))
+		{
+			const int32 VariableIndex = RegistryContainer->FindVariableIndex(InVariable.GetName());
+			if (VariableIndex != INDEX_NONE)
+			{
+				const EUAFVariableScope Scope = Private::GetContainerVariableScope(*RegistryContainer, InVariable.GetName());
+				if (!IsCrossAssetVisible(Scope))
+				{
+					return false;
+				}
+
+				OutSlot.Container = RegistryContainer.Get();
+				OutSlot.VariableIndex = VariableIndex;
+				OutSlot.Scope = Scope;
+				return true;
+			}
+		}
+	}
+
+	return false;
+}
+
+bool FUAFInstanceVariableData::IsInputDomainVariable(const FAnimNextVariableReference& InVariable)
+{
+	const UUAFRigVMAsset* ProviderAsset = Cast<UUAFRigVMAsset>(InVariable.GetObject());
+	if (ProviderAsset == nullptr)
+	{
+		return false;
+	}
+
+	const UPropertyBag* InputBagStruct = ProviderAsset->GetInputVariableDefaults().GetPropertyBagStruct();
+	return InputBagStruct != nullptr && InputBagStruct->FindPropertyDescByName(InVariable.GetName()) != nullptr;
+}
+
+EPropertyBagResult FUAFInstanceVariableData::GetInputVariable(const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TArrayView<uint8> OutResult) const
+{
+	using namespace UE::UAF;
+
+	if (!IsInputDomainVariable(InVariable))
+	{
+		return EPropertyBagResult::PropertyNotFound;
+	}
+
+	if (OwningInstance != nullptr)
+	{
+		if (FAnimNextModuleInstance* RootInstance = OwningInstance->GetRootInstance())
+		{
+			if (TSharedPtr<FUAFInputVariableContext> InputContext = RootInstance->GetInputVariableContext())
+			{
+				return InputContext->ReadLiveVariable(InVariable, InType, OutResult);
+			}
+		}
+	}
+
+	// No context reachable (an instance with no owning module root): the compiled
+	// default is still the correct value, as nothing can have written the variable
+	const UUAFRigVMAsset* ProviderAsset = CastChecked<UUAFRigVMAsset>(InVariable.GetObject());
+	const FInstancedPropertyBag& InputDefaults = ProviderAsset->GetInputVariableDefaults();
+	const int32 VariableIndex = InputDefaults.GetPropertyBagStruct()->GetPropertyDescs().IndexOfByPredicate(
+		[&InVariable](const FPropertyBagPropertyDesc& InDesc){ return InDesc.Name == InVariable.GetName(); });
+	check(VariableIndex != INDEX_NONE);
+
+	const FPropertyBagPropertyDesc& Desc = InputDefaults.GetPropertyBagStruct()->GetPropertyDescs()[VariableIndex];
+	if (FAnimNextParamType::FromPropertyBagPropertyDesc(Desc) != InType)
+	{
+		return EPropertyBagResult::TypeMismatch;
+	}
+
+	const uint8* SrcMemory = Desc.CachedProperty->ContainerPtrToValuePtr<uint8>(InputDefaults.GetValue().GetMemory());
+	if (const FBoolProperty* BoolProperty = CastField<FBoolProperty>(Desc.CachedProperty))
+	{
+		*reinterpret_cast<bool*>(OutResult.GetData()) = BoolProperty->GetPropertyValue(SrcMemory);
 	}
 	else
 	{
-		FoundMapping = VariablesMap.Find(InVariable);
+		Desc.CachedProperty->CopyCompleteValue(OutResult.GetData(), SrcMemory);
 	}
-	return FoundMapping;
+	return EPropertyBagResult::Success;
 }
 
 EPropertyBagResult FUAFInstanceVariableData::GetVariable(const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TArrayView<uint8> OutResult) const
 {
 	using namespace UE::UAF;
 
-	const FVariableMapping* FoundMapping = FindMapping(InVariable);
-	if (FoundMapping == nullptr)
+	FResolvedContainerSlot Slot;
+	if (ResolveContainerSlot(InVariable, Slot))
+	{
+		return Slot.Container->GetVariable(Slot.VariableIndex, InType, OutResult);
+	}
+
+	// Input-scope variables never live in containers; read through the root context
+	return GetInputVariable(ResolveNameOnlyInputVariable(InVariable), InType, OutResult);
+}
+
+FAnimNextVariableReference FUAFInstanceVariableData::ResolveNameOnlyInputVariable(const FAnimNextVariableReference& InVariable) const
+{
+	using namespace UE::UAF;
+
+	// Some content references variables by bare name. A provider-less reference can
+	// never resolve through the context, so qualify it against the registered providers
+	if (InVariable.GetObject() != nullptr || InVariable.IsNone() || OwningInstance == nullptr)
+	{
+		return InVariable;
+	}
+
+	if (FAnimNextModuleInstance* RootInstance = OwningInstance->GetRootInstance())
+	{
+		if (TSharedPtr<FUAFInputVariableContext> InputContext = RootInstance->GetInputVariableContext())
+		{
+			if (const UUAFRigVMAsset* Provider = InputContext->FindProviderByName(InVariable.GetName()))
+			{
+				return FAnimNextVariableReference::FromName(InVariable.GetName(), Provider);
+			}
+		}
+	}
+
+	return InVariable;
+}
+
+EPropertyBagResult FUAFInstanceVariableData::WriteInputVariable(const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TFunctionRef<void(TArrayView<uint8>)> InFunction) const
+{
+	using namespace UE::UAF;
+
+	if (!IsInputDomainVariable(InVariable))
 	{
 		return EPropertyBagResult::PropertyNotFound;
 	}
 
-	const TWeakPtr<FUAFInstanceVariableContainer>& SharedVariableSet = AllSharedVariableContainers[FoundMapping->AllSharedVariableContainersIndex];
-	TSharedPtr<FUAFInstanceVariableContainer> PinnedVariableSet = SharedVariableSet.Pin();
-	check(PinnedVariableSet.IsValid());
-	return PinnedVariableSet->GetVariable(FoundMapping->VariableIndex, InType, OutResult);
+	if (OwningInstance != nullptr)
+	{
+		if (FAnimNextModuleInstance* RootInstance = OwningInstance->GetRootInstance())
+		{
+			if (TSharedPtr<FUAFInputVariableContext> InputContext = RootInstance->GetInputVariableContext())
+			{
+				return InputContext->WriteVariable(InVariable, InType, InFunction);
+			}
+		}
+	}
+
+	return EPropertyBagResult::PropertyNotFound;
+}
+
+EPropertyBagResult FUAFInstanceVariableData::SetInputVariable(const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TConstArrayView<uint8> InNewValue) const
+{
+	using namespace UE::UAF;
+
+	if (!IsInputDomainVariable(InVariable))
+	{
+		return EPropertyBagResult::PropertyNotFound;
+	}
+
+	if (OwningInstance != nullptr)
+	{
+		if (FAnimNextModuleInstance* RootInstance = OwningInstance->GetRootInstance())
+		{
+			if (TSharedPtr<FUAFInputVariableContext> InputContext = RootInstance->GetInputVariableContext())
+			{
+				return InputContext->SetVariable(InVariable, InType, InNewValue);
+			}
+		}
+	}
+
+	return EPropertyBagResult::PropertyNotFound;
 }
 
 EPropertyBagResult FUAFInstanceVariableData::AccessVariable(const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TArrayView<uint8>& OutResult) const
 {
 	using namespace UE::UAF;
 
-	const FVariableMapping* FoundMapping = FindMapping(InVariable);
-	if (FoundMapping == nullptr)
+	FResolvedContainerSlot Slot;
+	if (ResolveContainerSlot(InVariable, Slot))
 	{
-		return EPropertyBagResult::PropertyNotFound;
+		return Slot.Container->AccessVariable(Slot.VariableIndex, InType, OutResult);
 	}
 
-	const TWeakPtr<FUAFInstanceVariableContainer>& SharedVariableSet = AllSharedVariableContainers[FoundMapping->AllSharedVariableContainersIndex];
-	TSharedPtr<FUAFInstanceVariableContainer> PinnedVariableSet = SharedVariableSet.Pin();
-	check(PinnedVariableSet.IsValid());
-	return PinnedVariableSet->AccessVariable(FoundMapping->VariableIndex, InType, OutResult);
+	// Input storage is read-only inside UAF, and direct memory access would hand out a
+	// mutable view into it; use GetVariable to read Input values
+	if (IsInputDomainVariable(InVariable))
+	{
+		UE_LOGFMT(LogAnimation, Warning, "AccessVariable: '{0}' is an Input variable and cannot be accessed for writing from inside UAF", InVariable.GetName());
+	}
+	return EPropertyBagResult::PropertyNotFound;
 }
 
 EPropertyBagResult FUAFInstanceVariableData::SetVariable(const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TConstArrayView<uint8> InNewValue) const
 {
 	using namespace UE::UAF;
 
-	const FVariableMapping* FoundMapping = FindMapping(InVariable);
-	if (FoundMapping == nullptr)
+	FResolvedContainerSlot Slot;
+	if (ResolveContainerSlot(InVariable, Slot))
 	{
-		return EPropertyBagResult::PropertyNotFound;
+		return Slot.Container->SetVariable(Slot.VariableIndex, InType, InNewValue);
 	}
 
-	const TWeakPtr<FUAFInstanceVariableContainer>& SharedVariableSet = AllSharedVariableContainers[FoundMapping->AllSharedVariableContainersIndex];
-	TSharedPtr<FUAFInstanceVariableContainer> PinnedVariableSet = SharedVariableSet.Pin();
-	check(PinnedVariableSet.IsValid());
-	return PinnedVariableSet->SetVariable(FoundMapping->VariableIndex, InType, InNewValue);
+	// Input variables are written only from outside UAF (the component API).
+	// Name-only references are qualified first so the rejection is loud instead of a
+	// silent miss.
+	if (IsInputDomainVariable(ResolveNameOnlyInputVariable(InVariable)))
+	{
+		UE_LOGFMT(LogAnimation, Warning, "SetVariable: '{0}' is an Input variable and cannot be written from inside UAF", InVariable.GetName());
+	}
+	return EPropertyBagResult::PropertyNotFound;
 }
 
 bool FUAFInstanceVariableData::AccessVariablesStructInternal(const UScriptStruct* InStruct, TFunctionRef<void(FStructView)> InFunction) const
@@ -559,19 +764,16 @@ EPropertyBagResult FUAFInstanceVariableData::AccessVariableProperty(const FAnimN
 {
 	using namespace UE::UAF;
 
-	const FVariableMapping* FoundMapping = FindMapping(InVariable);
-	if (FoundMapping == nullptr)
+	FResolvedContainerSlot Slot;
+	if (!ResolveContainerSlot(InVariable, Slot))
 	{
+		// Hands out a mutable view, so Input-scope variables are not accessible here
 		return EPropertyBagResult::PropertyNotFound;
 	}
 
-	const TWeakPtr<FUAFInstanceVariableContainer>& SharedVariableSet = AllSharedVariableContainers[FoundMapping->AllSharedVariableContainersIndex];
-	TSharedPtr<FUAFInstanceVariableContainer> PinnedVariableSet = SharedVariableSet.Pin();
-	check(PinnedVariableSet.IsValid());
-
 	const FProperty* Property = nullptr;
 	TArrayView<uint8> Data;
-	PinnedVariableSet->AccessVariableUnchecked(FoundMapping->VariableIndex, Property, Data);
+	Slot.Container->AccessVariableUnchecked(Slot.VariableIndex, Property, Data);
 	InFunction(Property, Data);
 	return EPropertyBagResult::Success;
 }

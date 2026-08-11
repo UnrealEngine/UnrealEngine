@@ -9,6 +9,7 @@
 #include "UncookedOnlyUtils.h"
 #include "RigVMCore/RigVMRegistry.h"
 #include "Variables/AnimNextVariableReference.h"
+#include "Variables/UAFInputVariableReference.h"
 #include "Variables/VariablePickerArgs.h"
 #include "AnimNextRigVMAsset.h"
 #include "ScopedTransaction.h"
@@ -125,7 +126,20 @@ void FVariableReferencePropertyCustomization::CustomizeHeader(TSharedRef<IProper
 		return EFilterVariableResult::Include;
 	});
 
-	if (FilterAssets.Num() > 0)
+	// An FUAFInputVariableReference property may only target Input-scope variables, so
+	// the picker offers only those.
+	const FStructProperty* StructProperty = CastField<FStructProperty>(PropertyHandle->GetProperty());
+	const bool bInputVariablesOnly = StructProperty != nullptr && StructProperty->Struct->IsChildOf(FUAFInputVariableReference::StaticStruct());
+
+	if (bInputVariablesOnly)
+	{
+		Args.OnGetIncludeExcludeFilter = FOnGetIncludeExcludeFilter::CreateLambda([](EAnimNextExportedVariableFlags& OutFlagInclusionFilter, EAnimNextExportedVariableFlags& OutFlagExclusionFilter)
+		{
+			OutFlagInclusionFilter = EAnimNextExportedVariableFlags::Declared | EAnimNextExportedVariableFlags::Input;
+			OutFlagExclusionFilter = EAnimNextExportedVariableFlags::Referenced;
+		});
+	}
+	else if (FilterAssets.Num() > 0)
 	{
 		Args.OnIsContextSensitive = FOnIsContextSensitive::CreateLambda([this]()
 		{
@@ -135,7 +149,7 @@ void FVariableReferencePropertyCustomization::CustomizeHeader(TSharedRef<IProper
 		{
 			bIsContextSensitive = bInIsContextSensitive;
 		});
-		
+
 		Args.OnGetIncludeExcludeFilter = FOnGetIncludeExcludeFilter::CreateLambda([this](EAnimNextExportedVariableFlags& OutFlagInclusionFilter, EAnimNextExportedVariableFlags& OutFlagExclusionFilter)
 		{
 			// If we are context-sensitive and we have filter assets, we allow private variable references from those assets

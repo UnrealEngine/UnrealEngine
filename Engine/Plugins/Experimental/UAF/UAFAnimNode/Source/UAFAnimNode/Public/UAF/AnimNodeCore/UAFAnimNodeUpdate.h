@@ -98,6 +98,15 @@ namespace UE::UAF
 		// Nodes must only pop during their PostUpdate but the context owner can pop at any time
 		UE_API void PopPlayRate();
 
+		// Pushes a variables owner for a child sub-hierarchy, e.g. a referenced graph's
+		// instance. Children resolve Local variables against it; Internal variables
+		// resolve up the host chain.
+		// Nodes must only push during their PreUpdate and pop during their PostUpdate.
+		UE_API void PushVariablesOwner(FUAFAssetInstance* InVariablesOwner);
+
+		// Pops the most recent variables owner and restores the previous one
+		UE_API void PopVariablesOwner();
+
 		// Sets a Target Phase todo: probably this needs some sort of Phase Id for multi phase support
 		UE_API void SetTargetPhase(float TargetPhase);
 
@@ -221,6 +230,9 @@ namespace UE::UAF
 
 		UObject* HostObject = nullptr;
 		FUAFAssetInstance* VariablesOwner = nullptr;
+
+		// Previous owners; PushVariablesOwner saves the current owner here, PopVariablesOwner restores it.
+		TArray<FUAFAssetInstance*, TInlineAllocator<4>> VariablesOwnerStack;
 
 		// A stack that tracks scoped types which are pushed/popped by nodes
 		FScopedTypeStackEntry ScopedTypeStackTop;

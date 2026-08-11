@@ -46,7 +46,8 @@ public:
 	// @param	InObject		Object, supposed to be, containing the variable (UScriptStruct, UUAFRigVMAsset or UUAFRigVMAssetEditorData)
 	virtual FName GetVariableNameByGuid(const FGuid InGuid, const UObject* InObject) const = 0;
 	
-	// Try and retrieve all local and referenced (through shared variable asset/struct(s)) variables for provided asset
+	// Try and retrieve all local and referenced (through shared variable asset/struct(s)) variables for provided asset.
+	// Reads live editor data and includes Input-scope variables.
 	// @param	InAsset			Asset to retrieve variables for
 	// @param	OutVariables	Output array of (referenced) external variables
 	virtual void GetExternalVariablesForAsset(const UUAFRigVMAsset* InAsset, TArray<FRigVMExternalVariable>& OutVariables) const = 0;

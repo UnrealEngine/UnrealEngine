@@ -26,6 +26,8 @@
 #include "Module/UAFWeakSystemReference.h"
 #include "UAF/UAFAssetFactory.h"
 #include "UAF/ValueRuntime/ValueBundle.h"
+#include "Variables/AnimNextSharedVariables.h"
+#include "Variables/UAFInputVariableContext.h"
 #include "UAF/ValueRuntime/VirtualValueBundle_ComponentOutput.h"
 #include "UAF/ValueRuntime/VirtualValueBundle_SystemOutput.h"
 
@@ -61,7 +63,12 @@ void UUAFComponent::AllocateSystem()
 
 	if(AssetData.IsValid() && AssetData.Get().Validate() && !SystemReference.IsValid())
 	{
-		SystemReference = FSystemReference(AssetData, this, InitMethod);
+		if (!InputVariableContext.IsValid())
+		{
+			InputVariableContext = FUAFInputVariableContext::Create();
+		}
+
+		SystemReference = FSystemReference(AssetData, this, InitMethod, InputVariableContext);
 	}
 }
 
@@ -265,7 +272,7 @@ DEFINE_FUNCTION(UUAFComponent::execBlueprintSetVariable)
 		FAnimNextParamType Type = FAnimNextParamType::FromProperty(ValueProp);
 		const uint8* ValuePtr = ValueProp->ContainerPtrToValuePtr<uint8>(ContainerPtr);
 		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		Result = P_THIS->SetVariableInternal(FAnimNextVariableReference(Name), Type, TConstArrayView<uint8>(ValuePtr, ValueProp->GetElementSize()));
+		Result = P_THIS->SetVariableInternal(FUAFInputVariableReference(FAnimNextVariableReference(Name)), Type, TConstArrayView<uint8>(ValuePtr, ValueProp->GetElementSize()));
 		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
@@ -309,12 +316,12 @@ DEFINE_FUNCTION(UUAFComponent::execBlueprintSetVariable)
 	}
 }
 
-void UUAFComponent::BlueprintSetVariableReference(const FAnimNextVariableReference& Variable, const int32& Value)
+void UUAFComponent::BlueprintSetVariableReference(const FUAFInputVariableReference& Variable, const int32& Value)
 {
 	checkNoEntry();
 }
 
-void UUAFComponent::BlueprintGetVariableReference(const FAnimNextVariableReference& Variable, int32& Value)
+void UUAFComponent::BlueprintGetVariableReference(const FUAFInputVariableReference& Variable, int32& Value)
 {
 	checkNoEntry();
 }
@@ -323,7 +330,7 @@ DEFINE_FUNCTION(UUAFComponent::execBlueprintSetVariableReference)
 {
 	using namespace UE::UAF;
 
-	P_GET_STRUCT_REF(FAnimNextVariableReference, Variable);
+	P_GET_STRUCT_REF(FUAFInputVariableReference, Variable);
 
 	const FProperty* VariableProperty = Variable.ResolveProperty();
 	if (VariableProperty == nullptr)
@@ -419,7 +426,7 @@ DEFINE_FUNCTION(UUAFComponent::execBlueprintGetVariableReference)
 {
 	using namespace UE::UAF;
 
-	P_GET_STRUCT_REF(FAnimNextVariableReference, Variable);
+	P_GET_STRUCT_REF(FUAFInputVariableReference, Variable);
 
 	const FProperty* VariableProperty = Variable.ResolveProperty();
 	if (VariableProperty == nullptr)
@@ -534,13 +541,25 @@ DEFINE_FUNCTION(UUAFComponent::execBlueprintGetVariableReference)
 	}
 }
 
-EPropertyBagResult UUAFComponent::SetVariableInternal(const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TConstArrayView<uint8> InNewValue)
+FUAFInputVariableReference UUAFComponent::ResolveNameOnlyVariable(const FUAFInputVariableReference& InVariable) const
 {
-	return SystemReference.SetVariable(InVariable, InType, InNewValue);
+	if (InVariable.GetObject() != nullptr || InVariable.IsNone() || !InputVariableContext.IsValid())
+	{
+		return InVariable;
+	}
+
+	const UUAFRigVMAsset* Provider = InputVariableContext->FindProviderByName(InVariable.GetName());
+	return Provider != nullptr ? FUAFInputVariableReference::FromName(InVariable.GetName(), Provider) : InVariable;
 }
 
-EPropertyBagResult UUAFComponent::GetVariableInternal(const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TArrayView<uint8> OutNewValue)
+EPropertyBagResult UUAFComponent::SetVariableInternal(const FUAFInputVariableReference& InVariable, const FAnimNextParamType& InType, TConstArrayView<uint8> InNewValue)
 {
+	return SystemReference.SetVariable(ResolveNameOnlyVariable(InVariable), InType, InNewValue);
+}
+
+EPropertyBagResult UUAFComponent::GetVariableInternal(const FUAFInputVariableReference& InInputVariable, const FAnimNextParamType& InType, TArrayView<uint8> OutNewValue)
+{
+	const FUAFInputVariableReference InVariable = ResolveNameOnlyVariable(InInputVariable);
 	const FProperty* Property = InVariable.ResolveProperty();
 	if (Property)
 	{
@@ -601,12 +620,12 @@ bool UUAFComponent::GetBoneTransformWorld(const FUAFBoneTransformLabelBinding& I
 	return true;
 }
 
-EPropertyBagResult UUAFComponent::WriteVariableInternal(const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TFunctionRef<void(TArrayView<uint8>)> InFunction)
+EPropertyBagResult UUAFComponent::WriteVariableInternal(const FUAFInputVariableReference& InVariable, const FAnimNextParamType& InType, TFunctionRef<void(TArrayView<uint8>)> InFunction)
 {
 	return SystemReference.WriteVariable(InVariable, InType, InFunction);
 }
 
-EPropertyBagResult UUAFComponent::ReadVariableInternal(const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TFunctionRef<void(TConstArrayView<uint8>)> InFunction)
+EPropertyBagResult UUAFComponent::ReadVariableInternal(const FUAFInputVariableReference& InVariable, const FAnimNextParamType& InType, TFunctionRef<void(TConstArrayView<uint8>)> InFunction)
 {
 	return SystemReference.ReadVariable(InVariable, InType, InFunction);
 }
@@ -802,7 +821,7 @@ struct FComponentInputBinding
 };
 } // namespace UE::UAF::Private
 
-void UUAFComponent::BlueprintSetInputBinding(const FAnimNextVariableReference& InVariable, UActorComponent* InComponent)
+void UUAFComponent::BlueprintSetInputBinding(const FUAFInputVariableReference& InVariable, UActorComponent* InComponent)
 {
 	using namespace UE::UAF::Private;
 
@@ -965,7 +984,13 @@ void UUAFComponent::RegisterSystem()
 	if (AssetData.IsValid())
 	{
 		check(!SystemReference.IsValid());
-		SystemReference = FSystemReference(AssetData, this, InitMethod);
+
+		if (!InputVariableContext.IsValid())
+		{
+			InputVariableContext = FUAFInputVariableContext::Create();
+		}
+
+		SystemReference = FSystemReference(AssetData, this, InitMethod, InputVariableContext);
 	}
 }
 

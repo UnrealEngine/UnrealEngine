@@ -42,9 +42,9 @@ protected:
 	virtual TUniquePtr<ISceneOutlinerHierarchy> CreateHierarchy() override;
 	// End ISceneOutlinerMode overrides
 	
-	static void PopulateNewFunctionToolMenuEntries(UToolMenu* InMenu, bool bAddSeparator);	
+	static void PopulateNewFunctionToolMenuEntries(UToolMenu* InMenu, bool bAddSeparator);
 
-private: 
+private:
 	bool OpenFunctionItem(const FSceneOutlinerTreeItemPtr Item, FDocumentTracker::EOpenDocumentCause OpenDocumentCause = FDocumentTracker::NavigatingCurrentDocument) const;
 	void OpenSelectedFunctionsInNewTab() const;
 	bool CanOpenSelectedFunctionsInNewTab() const;

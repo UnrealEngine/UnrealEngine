@@ -17,6 +17,17 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AnimNextModule_EditorData)
 
+TConstArrayView<EUAFVariableScope> UUAFSystem_EditorData::GetAllowedVariableScopes() const
+{
+	// Derived system types keep the base default until they opt in with their own override
+	if (GetClass() == UUAFSystem_EditorData::StaticClass())
+	{
+		static const EUAFVariableScope AllScopes[] = { EUAFVariableScope::Input, EUAFVariableScope::Internal, EUAFVariableScope::Local };
+		return AllScopes;
+	}
+	return Super::GetAllowedVariableScopes();
+}
+
 TConstArrayView<TSubclassOf<UUAFRigVMAssetEntry>> UUAFSystem_EditorData::GetEntryClasses() const
 {
 	static const TSubclassOf<UUAFRigVMAssetEntry> Classes[] =
@@ -55,15 +66,3 @@ void UUAFSystem_EditorData::OnPreCompileProcessGraphs(const FRigVMCompileSetting
 	Module->Dependencies = Dependencies;
 }
 
-void UUAFSystem_EditorData::CustomizeNewAssetEntry(UUAFRigVMAssetEntry* InNewEntry) const
-{
-	Super::CustomizeNewAssetEntry(InNewEntry);
-	
-	UAnimNextVariableEntry* VariableEntry = Cast<UAnimNextVariableEntry>(InNewEntry);
-	if(VariableEntry == nullptr)
-	{
-		return;
-	}
-
-	VariableEntry->SetBindingType(FAnimNextUniversalObjectLocatorBindingData::StaticStruct(), false);
-}

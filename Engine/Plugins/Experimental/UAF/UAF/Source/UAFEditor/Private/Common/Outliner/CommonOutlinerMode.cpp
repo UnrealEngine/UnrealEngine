@@ -5,6 +5,7 @@
 #include "IWorkspaceEditor.h"
 #include "OutlinerAssetItem.h"
 #include "OutlinerEntryItem.h"
+#include "OutlinerAccessSpecifierItem.h"
 #include "ToolMenus.h"
 #include "UncookedOnlyUtils.h"
 #include "Framework/Commands/GenericCommands.h"
@@ -444,7 +445,7 @@ void FCommonOutlinerMode::BindCommands(const TSharedRef<FUICommandList>& OutComm
 
 	CommandList->MapAction(
 		FOutlinerCommands::Get().MakeEntryPublic,
-		FExecuteAction::CreateRaw(this, &FCommonOutlinerMode::SetEntryExportAccessSpecifiersOnSelection, EAnimNextExportAccessSpecifier::Public),
+		FExecuteAction::CreateRaw(this, &FCommonOutlinerMode::SetEntryExportScopesOnSelection, EUAFVariableScope::Internal),
 		FCanExecuteAction::CreateRaw(this, &FCommonOutlinerMode::CanModifyEntryExport),
 		FIsActionChecked(),
 		FIsActionButtonVisible::CreateRaw(this, &FCommonOutlinerMode::CanModifyEntryExport)
@@ -452,7 +453,7 @@ void FCommonOutlinerMode::BindCommands(const TSharedRef<FUICommandList>& OutComm
 
 	CommandList->MapAction(
 		FOutlinerCommands::Get().MakeEntryPrivate,
-		FExecuteAction::CreateRaw(this, &FCommonOutlinerMode::SetEntryExportAccessSpecifiersOnSelection, EAnimNextExportAccessSpecifier::Private),
+		FExecuteAction::CreateRaw(this, &FCommonOutlinerMode::SetEntryExportScopesOnSelection, EUAFVariableScope::Local),
 		FCanExecuteAction::CreateRaw(this, &FCommonOutlinerMode::CanModifyEntryExport),
 		FIsActionChecked(),
 		FIsActionButtonVisible::CreateRaw(this, &FCommonOutlinerMode::CanModifyEntryExport)
@@ -670,7 +671,7 @@ void FCommonOutlinerMode::OnItemDoubleClick(FSceneOutlinerTreeItemPtr Item)
 	ISceneOutlinerMode::OnItemDoubleClick(Item);
 }
 
-void FCommonOutlinerMode::SetEntryExportAccessSpecifiersOnSelection(EAnimNextExportAccessSpecifier AnimNextExportAccessSpecifier) const
+void FCommonOutlinerMode::SetEntryExportScopesOnSelection(EUAFVariableScope InScope) const
 {
 	if (!SceneOutliner)
 	{
@@ -697,9 +698,9 @@ void FCommonOutlinerMode::SetEntryExportAccessSpecifiersOnSelection(EAnimNextExp
 
 		FScopedTransaction Transaction(LOCTEXT("SetAccessSpecifierSelectionTransaction", "Set Access Specifier on Selection"));
 
-		Selection.ForEachItem<FOutlinerEntryItem>([AnimNextExportAccessSpecifier](const FOutlinerEntryItem& SelectedItem)
+		Selection.ForEachItem<FOutlinerAccessSpecifierItem>([InScope](const FOutlinerAccessSpecifierItem& SelectedItem)
 		{
-			SelectedItem.SetAccessSpecifier(AnimNextExportAccessSpecifier);
+			SelectedItem.SetExportScope(InScope);
 		});
 	}
 }
@@ -710,9 +711,9 @@ bool FCommonOutlinerMode::CanModifyEntryExport() const
 	if (Selection.Num())
 	{
 		bool bCanModify = false;
-		Selection.ForEachItem<FOutlinerEntryItem>([&bCanModify](const FOutlinerEntryItem& EntryItem)
+		Selection.ForEachItem<FOutlinerAccessSpecifierItem>([&bCanModify](const FOutlinerAccessSpecifierItem& EntryItem)
 		{
-			bCanModify |= EntryItem.CanSetAccessSpecifier();
+			bCanModify |= EntryItem.CanSetExportScope();
 		});
 
 		return bCanModify;
@@ -1014,7 +1015,7 @@ void FCommonOutlinerMode::RegisterToolMenus()
 
 					if (TSharedPtr<SSceneOutliner> SharedOutliner = MenuContext->WeakOutliner.Pin())
 					{
-						TArray<FOutlinerEntryItem*> EntryItems;
+						TArray<FOutlinerAccessSpecifierItem*> EntryItems;
 						SharedOutliner->GetSelection().Get(EntryItems);
 
 						// Check which export access related context menu entries we need to populate
@@ -1022,13 +1023,13 @@ void FCommonOutlinerMode::RegisterToolMenus()
 						{
 							bool bHasPublicVariables = false;
 							bool bHasPrivateVariables = false;
-							for (const FOutlinerEntryItem* EntryItem : EntryItems)
+							for (const FOutlinerAccessSpecifierItem* EntryItem : EntryItems)
 							{
-								if (EntryItem->GetAccessSpecifier() == EAnimNextExportAccessSpecifier::Public)
+								if (UE::UAF::IsCrossAssetVisible(EntryItem->GetExportScope()))
 								{
 									bHasPublicVariables = true;
 								}
-								else if (EntryItem->GetAccessSpecifier() == EAnimNextExportAccessSpecifier::Private)
+								else
 								{
 									bHasPrivateVariables = true;
 								}

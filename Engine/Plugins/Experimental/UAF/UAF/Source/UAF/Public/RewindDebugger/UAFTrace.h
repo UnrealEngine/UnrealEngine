@@ -20,6 +20,7 @@ struct FAnimNextModuleInstance;
 struct FUAFAssetInstance;
 struct FAnimNextGraphInstance;
 struct FUAFInstanceVariableContainer;
+struct FInstancedPropertyBag;
 
 namespace UE::UAF
 {
@@ -45,6 +46,13 @@ struct FUAFTrace
 
 private:
 	UAF_API static bool OutputUAFVariableSet(const TSharedRef<FUAFInstanceVariableContainer>& VariableSet, uint64 InstanceId, const UObject* OuterObject);
+
+	// Traces the instance's Input-scope variables. These live in the root input variable context
+	// (not the per-instance containers), so OutputUAFVariableSet never sees them.
+	UAF_API static bool OutputUAFInputVariables(const FUAFAssetInstance* Instance, uint64 InstanceId, const UObject* OuterObject);
+
+	// Serializes and traces a variable property bag under the given set name.
+	UAF_API static bool OutputVariablePropertyBag(FInstancedPropertyBag& InBag, const TCHAR* InName, uint64 InstanceId, const UObject* OuterObject);
 };
 
 }

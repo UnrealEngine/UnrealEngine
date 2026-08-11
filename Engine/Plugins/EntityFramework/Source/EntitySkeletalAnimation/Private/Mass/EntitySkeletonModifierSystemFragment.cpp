@@ -25,7 +25,12 @@ FUAFWeakSystemReference FEntitySkeletonModifierSystemFragment::CreateSystem(TInt
 		return FUAFWeakSystemReference();
 	}
 
-	System = FSystemReference(InAsset, InModifier.GetObject(), EAnimNextModuleInitMethod::InitializeAndPauseInEditor);
+	if (!InputVariableContext.IsValid())
+	{
+		InputVariableContext = FUAFInputVariableContext::Create();
+	}
+
+	System = FSystemReference(InAsset, InModifier.GetObject(), EAnimNextModuleInitMethod::InitializeAndPauseInEditor, InputVariableContext);
 	if (!System.IsValid())
 	{
 		return FUAFWeakSystemReference();

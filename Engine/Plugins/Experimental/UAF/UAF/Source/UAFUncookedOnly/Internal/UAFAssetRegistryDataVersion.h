@@ -18,6 +18,9 @@ struct FUAFAssetRegistryDataVersion
 		// Reference exports use ReferencePath and now include bindable-binding references.
 		VariableReferenceExportsIncludeBindables,
 
+		// Variable declaration exports carry the Input scope flag.
+		VariableDeclarationExportsIncludeScope,
+
 		// -----<new versions can be added above this line>-------------------------------------------------
 		VersionPlusOne,
 		LatestVersion = VersionPlusOne - 1
