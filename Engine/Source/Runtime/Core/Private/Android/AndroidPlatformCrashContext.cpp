@@ -190,6 +190,13 @@ void FAndroidCrashContext::GenerateReportDirectoryName(char(&DirectoryNameOUT)[C
 	FCStringAnsi::StrncatTruncateDest(DirectoryNameOUT, CrashReportMaxPathSize, ItoANSI(ReportGUID.D, 16, 8));
 }
 
+TUniqueFunction<void(char const* const DestPath, char const* const SourcePath)> FAndroidCrashContext::CopyLogFunc = nullptr;
+
+void FAndroidCrashContext::SetCopyLogFunc(TUniqueFunction<void(char const* const, char const* const)>&& InCopyLogFunc)
+{
+	FAndroidCrashContext::CopyLogFunc = MoveTemp(InCopyLogFunc);
+}
+
 static void CrashReportFileCopy(const char* DestPath, const char* SourcePath)
 {
 	int SourceHandle = open(SourcePath, O_RDONLY);
@@ -221,7 +228,14 @@ void FAndroidCrashContext::StoreCrashInfo(bool bWriteLog) const
 		FCStringAnsi::StrncatTruncateDest(FilePath, CrashReportMaxPathSize, "/");
 		FCStringAnsi::StrncatTruncateDest(FilePath, CrashReportMaxPathSize, FCStringAnsi::Strlen(GAndroidCrashInfo.AppName) ? GAndroidCrashInfo.AppName : "UE4");
 		FCStringAnsi::StrncatTruncateDest(FilePath, CrashReportMaxPathSize, ".log");
-		CrashReportFileCopy(FilePath, GAndroidCrashInfo.AppLogPath);
+		if (CopyLogFunc)
+		{
+			CopyLogFunc(FilePath, GAndroidCrashInfo.AppLogPath);
+		}
+		else
+		{
+			CrashReportFileCopy(FilePath, GAndroidCrashInfo.AppLogPath);
+		}
 	}
 }
 

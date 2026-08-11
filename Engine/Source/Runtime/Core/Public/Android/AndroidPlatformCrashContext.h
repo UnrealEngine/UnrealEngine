@@ -45,6 +45,9 @@ struct FAndroidCrashContext : public FGenericCrashContext
 	CORE_API void CaptureCrashInfo();
 	CORE_API void StoreCrashInfo(bool bWriteLog) const;
 
+	/** Optional override for the log copy stage. If used, set this as early as possible. InCopyLogFunc must be async-signal-safe. */
+	static CORE_API void SetCopyLogFunc(TUniqueFunction<void(char const* const DestPath, char const* const SourcePath)>&& InCopyLogFunc);
+
 	static const int32 CrashReportMaxPathSize = 512;
 
 	static CORE_API void Initialize();
@@ -78,6 +81,8 @@ protected:
 	CORE_API virtual const TCHAR* GetCallstackProperty() const;
 
 private:
+	static TUniqueFunction<void(char const* const DestPath, char const* const SourcePath)> CopyLogFunc;
+
 	FString OverrideCallstack;
 
 	TMap<FString, FString> AdditionalProperties;

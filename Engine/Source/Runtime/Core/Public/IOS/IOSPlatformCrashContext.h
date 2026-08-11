@@ -94,12 +94,17 @@ struct FIOSCrashContext : public FApplePlatformCrashContext
 	CORE_API FString CreateCrashFolder() const;
     
     static CORE_API void SetGenerateScreenshotFunc(const TFunction<void(char const* const InfoFolder)>& InGenerateScreenshotFunc);
-	
+
+    /** Optional override for the log copy stage. If used, set this as early as possible. InCopyLogFunc must be async-signal-safe. */
+    static CORE_API void SetCopyLogFunc(TUniqueFunction<void(char const* const DestPath, char const* const SourcePath)>&& InCopyLogFunc);
+
 private:
 	/** Serializes platform specific properties to the buffer. */
 	virtual void AddPlatformSpecificProperties() const;
 
     static TFunction<void(char const* const InfoFolder)> GenerateScreenshotFunc;
+
+    static TUniqueFunction<void(char const* const DestPath, char const* const SourcePath)> CopyLogFunc;
 };
 
 //Single global FIOSApplicationInfo to store our App's information

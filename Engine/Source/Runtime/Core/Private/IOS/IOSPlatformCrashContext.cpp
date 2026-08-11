@@ -49,16 +49,18 @@ void FIOSCrashContext::CopyMinidump(char const* OutputPath, char const* InputPat
     if (ReportFile != -1 && DumpFile != -1)
     {
         char Data[PATH_MAX];
-        
+
         int Bytes = 0;
         while((Bytes = read(DumpFile, Data, PATH_MAX)) > 0)
         {
             write(ReportFile, Data, Bytes);
         }
-        
+
         close(DumpFile);
+		DumpFile = -1;
         close(ReportFile);
-        
+		ReportFile = -1;
+
         unlink(InputPath);
     }
 	
@@ -72,6 +74,13 @@ void FIOSCrashContext::CopyMinidump(char const* OutputPath, char const* InputPat
 		close(ReportFile);
 	}
 #endif
+}
+
+TUniqueFunction<void(char const* const DestPath, char const* const SourcePath)> FIOSCrashContext::CopyLogFunc = nullptr;
+
+void FIOSCrashContext::SetCopyLogFunc(TUniqueFunction<void (const char *const, const char *const)>&& InCopyLogFunc)
+{
+    FIOSCrashContext::CopyLogFunc = MoveTemp(InCopyLogFunc);
 }
 
 void FIOSCrashContext::SetGenerateScreenshotFunc(const TFunction<void (const char *const)>& InGenerateScreenshotFunc)
@@ -154,33 +163,49 @@ void FIOSCrashContext::GenerateInfoInFolder(char const* const InfoFolder, bool b
         FCStringAnsi::StrncatTruncateDest(FilePath, PATH_MAX, (!GIOSAppInfo.AppName.IsEmpty() ? GIOSAppInfo.AppNameUTF8 : "Unreal"));
         FCStringAnsi::StrncatTruncateDest(FilePath, PATH_MAX, ".log");
         
-        int LogSrc = open(GIOSAppInfo.AppLogPath, O_RDONLY);
-        int LogDst = open(FilePath, O_CREAT|O_WRONLY, 0766);
-        
+        int LogSrc = -1;
+        int LogDst = -1;
         char Data[PATH_MAX] = {};
         int Bytes = 0;
-        while((Bytes = read(LogSrc, Data, PATH_MAX)) > 0)
+
+        if (CopyLogFunc)
         {
-            write(LogDst, Data, Bytes);
+            CopyLogFunc(FilePath, GIOSAppInfo.AppLogPath);
         }
-        
+        else
+        {
+            LogSrc = open(GIOSAppInfo.AppLogPath, O_RDONLY);
+            LogDst = open(FilePath, O_CREAT|O_WRONLY, 0766);
+
+            while((Bytes = read(LogSrc, Data, PATH_MAX)) > 0)
+            {
+                write(LogDst, Data, Bytes);
+            }
+        }
+
         // If present, include the crash report config file to pass config values to the CRC
         FCStringAnsi::Strncpy(FilePath, CrashInfoFolder, PATH_MAX);
         FCStringAnsi::StrncatTruncateDest(FilePath, PATH_MAX, "/");
         FCStringAnsi::StrncatTruncateDest(FilePath, PATH_MAX, FGenericCrashContext::CrashConfigFileNameA);
         int ConfigSrc = open(TCHAR_TO_ANSI(GetCrashConfigFilePath()), O_RDONLY);
         int ConfigDst = open(FilePath, O_CREAT | O_WRONLY, 0766);
-        
+
         while ((Bytes = read(ConfigSrc, Data, PATH_MAX)) > 0)
         {
             write(ConfigDst, Data, Bytes);
         }
-        
+
         close(ConfigDst);
         close(ConfigSrc);
-        
-        close(LogDst);
-        close(LogSrc);
+
+        if (LogDst != -1)
+        {
+            close(LogDst);
+        }
+        if (LogSrc != -1)
+        {
+            close(LogSrc);
+        }
         // best effort, so don't care about result: couldn't copy -> tough, no log
     }
     else
