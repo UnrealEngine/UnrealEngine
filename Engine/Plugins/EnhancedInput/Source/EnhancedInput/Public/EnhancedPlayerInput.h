@@ -403,8 +403,6 @@ private:
 		const TArray<UInputTrigger*>& Triggers,
 		const bool bHasAlwaysTickTrigger = false);
 
-	UE_API FInputActionInstance& FindOrAddActionEventData(TObjectPtr<const UInputAction> Action) const;
-
 	template<typename T>
 	void GatherActionEventDataForActionMap(const T& ActionMap, TMap<TObjectPtr<const UInputAction>, FInputActionInstance>& FoundActionEventData) const;
 
@@ -426,6 +424,19 @@ private:
 	TArray<FEnhancedActionKeyMapping> EnhancedActionMappings;
 
 protected:
+
+	/**
+	 * Returns the action's evaluation instance, creating it on first touch. Creation duplicates the
+	 * action's default triggers/modifiers (UObject construction), so first-touch an action from the
+	 * game thread; subclasses evaluating off the game thread use this to pre-warm actions that have
+	 * no key mapping (mapped actions are created by RebuildControlMappings).
+	 *
+	 * Do NOT hold onto the returned reference: it points into ActionInstanceData, so a later call
+	 * that creates another instance can reallocate the map's storage, and a control-mapping rebuild
+	 * replaces the instances outright (same contract as GetEnhancedActionMappingsView). Use it
+	 * immediately and re-look-up when needed, e.g. via FindActionInstanceData.
+	 */
+	UE_API FInputActionInstance& FindOrAddActionEventData(TObjectPtr<const UInputAction> Action) const;
 
 	/**
 	 * Source of truth for mappings that should currently be ignored by Enhanced Input: keyed by FKey
