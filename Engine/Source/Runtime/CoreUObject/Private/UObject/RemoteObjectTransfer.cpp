@@ -376,7 +376,7 @@ public:
 					if (!MigratedData)
 					{
 						TArray<UObject*> SerializedObjects;
-						ObjectData = SerializeObjectData(Object, SerializedObjects, ReferencedObjects, &MigrationContext);
+						SerializeObjectData(ObjectData, Object, SerializedObjects, ReferencedObjects, &MigrationContext);
 						SentObjects = MoveTemp(ObjectPtrWrap(SerializedObjects));
 					}
 					else
@@ -797,7 +797,8 @@ public:
 			FScopedObjectMigrationContext ScopedMigrationContext(MigrationContext);
 
 			TArray<UObject*> SentObjects;
-			FRemoteObjectData ObjectData = SerializeObjectData(Object, SentObjects, MultiServerCommitReferencedObjects, &MigrationContext);
+			FRemoteObjectData ObjectData;
+			SerializeObjectData(ObjectData, Object, SentObjects, MultiServerCommitReferencedObjects, &MigrationContext);
 			MigrationContext.CacheObjectStatus(ObjectData);
 			FMigrateSendParams SendRemoteObjectParams = { .MigrationContext = MigrationContext, .ObjectData = ObjectData};
 
@@ -1679,7 +1680,8 @@ void TransferObjectOwnershipToRemoteServer(UObject* Object, FRemoteServerId Dest
 	// send the object
 	TArray<UObject*> SentObjects;
 	TSet<UObject*> ReferencedObjects;
-	FRemoteObjectData ObjectData = SerializeObjectData(Object, SentObjects, ReferencedObjects, &MigrationContext);
+	FRemoteObjectData ObjectData;
+	SerializeObjectData(ObjectData, Object, SentObjects, ReferencedObjects, &MigrationContext);
 	MigrationContext.CacheObjectStatus(ObjectData);
 
 	UE_LOGF(LogRemoteObject, VeryVerbose, "TransferObjectOwnershipToRemoteServer %ls serialization complete (%d bytes)",
@@ -1928,7 +1930,8 @@ void StoreObjectToDatabase(UObject* Object, FRemoteObjectId ObjectId)
 
 			// Do the actual serialization but skip canonical root object search since we've already done this with the outermost unreachable reference and
 			// we don't want to find the root again if we're serializing a subobject that's unreachable from its root (Outer)
-			FRemoteObjectData ObjectData = SerializeObjectData(OutermostUnreachableObject, SentObjects, ReferencedObjects, &StoreToDatabaseContext, ERemoteObjectSerializationFlags::SkipCanonicalRootSearch);
+			FRemoteObjectData ObjectData;
+			SerializeObjectData(ObjectData, OutermostUnreachableObject, SentObjects, ReferencedObjects, &StoreToDatabaseContext, ERemoteObjectSerializationFlags::SkipCanonicalRootSearch);
 #if DO_CHECK
 			// Make sure none of the sent objects is marked as remote at this point, otherwise we either stored a remote (an outdated) object memory to database or we stored the object to database twice
 			for (UObject* SentObject : SentObjects)
