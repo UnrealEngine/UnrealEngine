@@ -107,7 +107,7 @@ int WINAPI wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE hPrevInstance, 
 		StringBuffer<> name;
 		StringBuffer<> value;
 
-		if (i == 1 && argv[i][0] != '-')
+		if (i >= 1 && argv[i][0] != '-' && file.IsEmpty())
 		{
 			file.Append(argv[i]);
 			continue;

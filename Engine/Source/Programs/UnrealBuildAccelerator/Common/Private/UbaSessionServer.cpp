@@ -2279,6 +2279,8 @@ namespace uba
 	bool SessionServer::HandleNotification(const ConnectionInfo& connectionInfo, const WorkContext& workContext, BinaryReader& reader, BinaryWriter& writer)
 	{
 		u32 sessionId = reader.ReadU32();
+		if (sessionId == ~0u)
+			return true;
 
 		u32 sessionIndex = sessionId - 1;
 		{
@@ -2448,6 +2450,8 @@ namespace uba
 	bool SessionServer::HandleSummary(const ConnectionInfo& connectionInfo, const WorkContext& workContext, BinaryReader& reader, BinaryWriter& writer)
 	{
 		u32 sessionId = reader.ReadU32();
+		if (sessionId == ~0u)
+			return true;
 		m_trace.SessionSummary(sessionId, reader.GetPositionData(), reader.GetLeft());
 		return true;
 	}

@@ -674,19 +674,20 @@ namespace uba
 		case TraceType_SessionNotification:
 		{
 			u32 sessionIndex = reader.ReadU32();
-			TraceView::Session& session = GetSession(out, sessionIndex);
-			session.notification = reader.ReadString();
+			TString notification = reader.ReadString();
+			if (sessionIndex != ~0u)
+				GetSession(out, sessionIndex).notification = std::move(notification);
 			break;
 		}
 		case TraceType_SessionSummary:
 		{
 			u32 sessionIndex = reader.ReadU32();
 			u32 lineCount = reader.ReadU32();
-
-			TraceView::Session& session = GetSession(out, sessionIndex);
-			session.summary.reserve(lineCount);
+			Vector<TString> throwaway;
+			Vector<TString>& summary = sessionIndex != ~0u ? GetSession(out, sessionIndex).summary : throwaway;
+			summary.reserve(lineCount);
 			for (u32 i=0; i!=lineCount; ++i)
-				session.summary.push_back(reader.ReadString());
+				summary.push_back(reader.ReadString());
 			break;
 		}
 		case TraceType_ProcessAdded:
