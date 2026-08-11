@@ -86,7 +86,31 @@ namespace UE::BandwidthManager
 
 	// Callback used when EBandwidthDistributionPriorityState changes.
 	using FOnPriorityStateChange = TFunction<void(UE::BandwidthManager::EBandwidthDistributionPriorityState)>;
+
+	// This template setup allows us to define two versions of the same struct
+	// one with "TOptional<float> Variable", and one with "float Variable"
+	template<class T>
+	using RawTypeT = T;
+
+	template<template<class> class TypeWrapper>
+	struct FBandwidthAllocatorConfigTemplate
+	{
+		TypeWrapper<bool> EnableEnforceBandwidth{};
+		TypeWrapper<float> BandwidthProportionToUse{};
+		TypeWrapper<int32> RolloutPercentage{};
+		TypeWrapper<float> PriorityWeightExponent{};
+		TypeWrapper<bool> EnableAdditionalGameplayProtection{};
+		TypeWrapper<float> GameplayQualityPaddingLossLower{};
+		TypeWrapper<float> GameplayQualityPaddingLossUpper{};
+		TypeWrapper<float> GameplayQualityPaddingLatencyLower{};
+		TypeWrapper<float> GameplayQualityPaddingLatencyUpper{};
+		TypeWrapper<float> GameplayProtectionRecoveryTimeInSeconds{};
+		TypeWrapper<float> GameplayQualityPaddingStepExp{};
+	};
 }
+
+using FBandwidthAllocatorDynamicConfig = UE::BandwidthManager::FBandwidthAllocatorConfigTemplate<TOptional>;
+using FBandwidthAllocatorDefinedConfig = UE::BandwidthManager::FBandwidthAllocatorConfigTemplate<UE::BandwidthManager::RawTypeT>;
 
 struct FManagedService
 {
@@ -161,6 +185,11 @@ public:
 	~FDownlinkBandwidthManager();
 	// --- Singleton access ---
 	UE_API static FDownlinkBandwidthManager& Get();
+
+	// Is the manager configured to enforce bandwidth allocation? False means 'dark mode' and so allocations would not be applied
+	UE_API bool IsEnforcementEnabled() const;
+
+	UE_API const FBandwidthAllocatorDefinedConfig& GetDefinedConfig() const;
 
 	// Check to see if the probability check for roll out has passed/failed
 	UE_API static bool HasLocalUserPassedRolloutCheck();
@@ -265,6 +294,16 @@ public:
 	// Removes Delegate Callback for CVarSubscriptionDelegate
 	UE_API void UnbindToCVarSubscription(FDelegateHandle& Handle);
 
+	// Sets DefinedConfig to the values defined by CVars/Hotfixes
+	UE_API void UpdateDefinedConfigFromCVars();
+
+	// Caches this struct internally as the DynamicConfig, but doesn't update DefinedConfig
+	UE_API void SetDynamicConfig(const FBandwidthAllocatorDynamicConfig& DynamicConfigStruct);
+
+	// For each property in the DynamicConfig, if it's Set to a valid value, copy it over the one in DefinedConfig
+	// This allows Game-code defined DynamicConfig to take precedence over the CVars (only if GEnableDynamicConfig is true)
+	UE_API void UpdateDefinedConfigFromDynamicConfig();
+
 private:
 	// Called once per frame/tick to apply an updated allotment based on active services
 	void Tick();
@@ -358,6 +397,12 @@ private:
 
 	// Toggle locks to prevent logspam and protect telemetry errors from per frame counts
 	bool bCanPriorityBucketBandwidthCapErrorLog = true;
+
+	// Central config that other configs pass into, and BandwidthAllocator reads from
+	FBandwidthAllocatorDefinedConfig DefinedConfig;
+
+	// Optional config driven by game code which can be used to override CVar settings (e.g for Cohort based testing configurations)
+	FBandwidthAllocatorDynamicConfig CachedDynamicConfig;
 
 #if CSV_PROFILER_STATS
 	int32 CsvPreviousDecisionCount = 0;
