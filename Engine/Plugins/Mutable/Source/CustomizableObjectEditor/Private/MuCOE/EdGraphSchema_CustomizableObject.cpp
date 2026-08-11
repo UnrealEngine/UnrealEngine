@@ -115,6 +115,7 @@
 #include "MuR/External/TextureAdapter.h"
 #include "MuR/External/VectorAdapter.h"
 #include "Nodes/CONodeBoolParameter.h"
+#include "Nodes/CONodeBoolConstant.h"
 #include "Nodes/CONodeClipMeshWithMesh.h"
 #include "Nodes/CONodeClipSkeletalMeshWithSkeletalMesh.h"
 #include "Nodes/CONodeConditional.h"
@@ -761,6 +762,7 @@ void UEdGraphSchema_CustomizableObject::GetGraphContextActions(FGraphContextMenu
 		UCustomizableObjectNode* BoolTemplateNodes[] =
 		{
 			ContextMenuBuilder.CreateTemplateNode<UCONodeBoolParameter>(),
+			ContextMenuBuilder.CreateTemplateNode<UCONodeBoolConstant>(),
 		};
 		
 		AddNewNodeCategoryActionsFiltered(BoolTemplateNodes, ContextMenuBuilder, GetPinCategoryFriendlyName(PC_Bool), GeneralGrouping, Filter);

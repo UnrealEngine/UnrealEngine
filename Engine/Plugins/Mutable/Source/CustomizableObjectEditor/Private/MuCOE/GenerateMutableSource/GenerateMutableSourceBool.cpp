@@ -4,12 +4,21 @@
 
 #include "GenerateMutableSource.h"
 #include "EdGraph/EdGraphPin.h"
+#include "MuCOE/Nodes/CONodeBoolConstant.h"
 #include "MuCOE/Nodes/CONodeBoolParameter.h"
 #include "MuR/Ptr.h"
 #include "MuT/NodeBool.h"
 
 #define LOCTEXT_NAMESPACE "CustomizableObjectEditor"
 
+
+UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeBool> GenerateMutableSourceBoolConstant(const UCONodeBoolConstant& Node, const FMutableGraphGenerationContext& GenerationContext)
+{
+	UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeBoolConstant> Constant = new UE::Mutable::Private::NodeBoolConstant();
+	Constant->Value = Node.Value;
+	
+	return Constant;
+}
 
 
 UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeBool> GenerateMutableSourceBoolParameter(const UCONodeBoolParameter& Node, FMutableGraphGenerationContext& GenerationContext)
@@ -64,6 +73,10 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeBool> GenerateMutableSourceB
 	if (const UCONodeBoolParameter* BoolParameter = Cast<UCONodeBoolParameter>(Node))
 	{
 		Result = GenerateMutableSourceBoolParameter(*BoolParameter, GenerationContext);
+	}
+	else if (const UCONodeBoolConstant* BoolConstant = Cast<UCONodeBoolConstant>(Node))
+	{
+		Result = GenerateMutableSourceBoolConstant(*BoolConstant, GenerationContext);
 	}
 	else
 	{
