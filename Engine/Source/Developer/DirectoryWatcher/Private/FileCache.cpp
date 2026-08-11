@@ -113,6 +113,14 @@ struct FAsyncTaskThread : public FRunnable
 	{
 		for(;;)
 		{
+			// An exit-abandoned task returns Finished without ever completing, so cleanup would re-tick it forever; stop servicing instead.
+			if (IsEngineExitRequested())
+			{
+				FScopeLock Lock(&TaskArrayMutex);
+				Thread = nullptr;
+				break;
+			}
+
 			// Copy the array while we tick the readers
 			FTaskArray Dupl;
 			{
