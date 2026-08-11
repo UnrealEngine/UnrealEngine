@@ -496,7 +496,6 @@ struct FUserSortData
 	{
 		Online,
 		Away,
-		ExtendedAway,
 		DoNotDisturb,
 		Offline,
 		Max
@@ -563,7 +562,7 @@ struct FUserSortData
 		}
 	}
 
-	// OnlineStatus order, OnlineStatusV2 order and the expected order are not the same. Use this for custom order Online < Away < ExtendedAway < DoNotDisturb < Offline
+	// OnlineStatus order, OnlineStatusV2 order and the expected order are not the same. Use this for custom order Online < Away < DoNotDisturb < Offline
 	EOnlineStatusSort GetOnlineStatusSortValue() const
 	{
 		if (OnlineStatus.IsSet())
@@ -579,9 +578,8 @@ struct FUserSortData
 				return EOnlineStatusSort::Online;
 			case EOnlinePresenceState::Away:
 			case EOnlinePresenceState::Chat:
-				return EOnlineStatusSort::Away;
 			case EOnlinePresenceState::ExtendedAway:
-				return EOnlineStatusSort::ExtendedAway;
+				return EOnlineStatusSort::Away;
 			case EOnlinePresenceState::DoNotDisturb:
 				return EOnlineStatusSort::DoNotDisturb;
 			}
@@ -599,9 +597,8 @@ struct FUserSortData
 			case UE::Online::EUserPresenceStatus::Online:
 				return EOnlineStatusSort::Online;
 			case UE::Online::EUserPresenceStatus::Away:
-				return EOnlineStatusSort::Away;
 			case UE::Online::EUserPresenceStatus::ExtendedAway:
-				return EOnlineStatusSort::ExtendedAway;
+				return EOnlineStatusSort::Away;
 			case UE::Online::EUserPresenceStatus::DoNotDisturb:
 				return EOnlineStatusSort::DoNotDisturb;
 			}
