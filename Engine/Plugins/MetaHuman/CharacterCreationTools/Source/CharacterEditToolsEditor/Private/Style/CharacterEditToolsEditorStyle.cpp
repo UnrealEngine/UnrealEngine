@@ -9,6 +9,7 @@
 #include "Interfaces/IPluginManager.h"
 
 // SlateCore
+#include "Styling/AppStyle.h"
 #include "Styling/SlateStyleMacros.h"
 #include "Styling/SlateStyleRegistry.h"
 
@@ -22,19 +23,22 @@ FCharacterEditToolsEditorStyle::FCharacterEditToolsEditorStyle()
 		SetContentRoot(Plugin->GetContentDir());
 	}
 	
-	SetCoreContentRoot(FPaths::EngineContentDir() / TEXT("Slate"));
+	// NOTE: core root deliberately points at Editor/Slate (not the shared Engine/Slate tree) so
+	// CORE_*_SVG macros below can reach Starship editor icons, e.g. Starship/Common/TransformMove_16.
+	SetCoreContentRoot(FPaths::EngineContentDir() / TEXT("Editor/Slate"));
 
 	const FVector2D Icon16{ 16.0, 16.0 };
 
 	// Shared tool/command icons, referenced by the shared commands as FSlateIcon(GetStyleSetName(), "<Key>").
+	// Copy (not alias) so this style set owns and safely deletes its own brush instance.
+	Set(TEXT("CharacterEditTools.PreviewMaterial"), new FSlateBrush(*FAppStyle::GetBrush("ClassIcon.Material")));
 	Set(TEXT("CharacterEditTools.Materials"), new IMAGE_BRUSH_SVG("UI/Icons/Ribbon_Materials", Icon16));
-	Set(TEXT("CharacterEditTools.Eyes"), new IMAGE_BRUSH_SVG("UI/Icons/Tools_Materials_Eyes", Icon16));
-	Set(TEXT("CharacterEditTools.Makeup"), new IMAGE_BRUSH_SVG("UI/Icons/Tools_Head_Model", Icon16));
-	Set(TEXT("CharacterEditTools.Skin"), new IMAGE_BRUSH_SVG("UI/Icons/Tools_Materials_Skin", Icon16));
-	Set(TEXT("CharacterEditTools.PreviewMaterial"), new IMAGE_BRUSH(TEXT("UI/Viewport/ViewportClayMaterial"), Icon16));
-	Set(TEXT("CharacterEditTools.HeadAndBody"), new IMAGE_BRUSH_SVG("UI/Icons/Ribbon_Body", Icon16));
-	Set(TEXT("CharacterEditTools.Sculpt"), new IMAGE_BRUSH_SVG("UI/Icons/Manipulator_SculptHead", Icon16));
-	Set(TEXT("CharacterEditTools.Move"), new IMAGE_BRUSH(TEXT("UI/Icons/FaceMoveTool_16"), Icon16));
+	Set(TEXT("CharacterEditTools.HeadAndBody"), new IMAGE_BRUSH_SVG("UI/Icons/Ribbon_HeadAndBody", Icon16));
+	Set(TEXT("CharacterEditTools.Eyes"), new IMAGE_BRUSH_SVG("UI/Icons/Tool_Materials_Eyes", Icon16));
+	Set(TEXT("CharacterEditTools.Makeup"), new IMAGE_BRUSH_SVG("UI/Icons/Tool_Materials_Makeup", Icon16));
+	Set(TEXT("CharacterEditTools.Skin"), new IMAGE_BRUSH_SVG("UI/Icons/Tool_Materials_Skin", Icon16));
+	Set(TEXT("CharacterEditTools.Sculpt"), new IMAGE_BRUSH_SVG("UI/Icons/Tool_Head_Sculpt", Icon16));
+	Set(TEXT("CharacterEditTools.Move"), new CORE_IMAGE_BRUSH_SVG(TEXT("Starship/Common/TransformMove_16"), Icon16));
 }
 
 void FCharacterEditToolsEditorStyle::Register()
@@ -47,7 +51,7 @@ void FCharacterEditToolsEditorStyle::Unregister()
 	FSlateStyleRegistry::UnRegisterSlateStyle(Get());
 }
 
-const FCharacterEditToolsEditorStyle& FCharacterEditToolsEditorStyle::Get()
+const FCharacterEditToolsEditorStyle& FCharacterEditToolsEditorStyle::Get() 
 {
 	static FCharacterEditToolsEditorStyle Inst;
 	return Inst;
