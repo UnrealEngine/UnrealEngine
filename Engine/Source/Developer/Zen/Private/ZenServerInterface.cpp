@@ -662,6 +662,7 @@ static bool RunZenUtility(const FString& UtilityPath, const FString& CommandLine
 
 	if (GetReturnCodeSucceeded)
 	{
+		UE_LOGF(LogZenServiceInstance, Verbose, "Ran Zen utility %ls, got return code %d. Output:\n%ls", *CommandLine, ReturnCode, *Output);
 		return true;
 	}
 	else
@@ -2575,7 +2576,11 @@ FZenServiceInstance::FZenServiceInstance(FStringView InstanceURL)
 	if (InstanceURL.IsEmpty())
 	{
 		Settings.ReadFromConfig();
-		if (Settings.IsAutoLaunch())
+		if (Settings.IsSystemService())
+		{
+			FPlatformMisc::SetEnvironmentVar(TEXT("UE-ZenSubprocessDataPath"), *Settings.SystemServiceSettings.DataPath);
+		}
+		else if (Settings.IsAutoLaunch())
 		{
 			// Ensure that the zen data path is inherited by subprocesses
 			FPlatformMisc::SetEnvironmentVar(TEXT("UE-ZenSubprocessDataPath"), *Settings.SettingsVariant.Get<FServiceAutoLaunchSettings>().DataPath);
@@ -3638,10 +3643,21 @@ bool UninstallSystemService(FString UtilityPath)
 		return true;
 	}
 
-	if (!RunZenUtilityElevated(UtilityPath, TEXT("service uninstall"), Output, ReturnCode))
+	int Retries = 5;
+	while (Retries > 0)
 	{
-		PromptUserOfFailedSystemServiceUninstall();
-		return false;
+		if (!RunZenUtilityElevated(UtilityPath, TEXT("service uninstall"), Output, ReturnCode))
+		{
+			PromptUserOfFailedSystemServiceUninstall();
+			return false;
+		}
+
+		if (ReturnCode == 0)
+		{
+			break;
+		}
+
+		Retries--;
 	}
 
 	if (ReturnCode != 0)
