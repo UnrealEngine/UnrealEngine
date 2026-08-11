@@ -5,15 +5,11 @@
 #include "NNERuntimeCoreMLModel.h"
 
 #include "CoreMinimal.h"
-#include "HAL/PlatformFileManager.h"
-#include "HAL/PlatformMisc.h"
-#include "Misc/FileHelper.h"
-#include "Misc/Paths.h"
 #include "NNEModelData.h"
 #include "NNERuntimeCoreML.h"
 #include "NNERuntimeCoreMLLog.h"
 #include "NNERuntimeCoreMLModelData.h"
-#include "NNERuntimeCoreMLUtils.h"
+#include "NNERuntimeCoreMLHelper.h"
 
 #if PLATFORM_MAC
 #include "Mac/MacSystemIncludes.h"
@@ -63,17 +59,6 @@ namespace Detail
 			case EComputeDevice::NPU: return MLComputeUnitsCPUAndNeuralEngine;
 			default: checkNoEntry();  return MLComputeUnitsCPUOnly;
 		}
-	}
-
-	FString GenerateUniqueTempDirPath(const FString& BasePath)
-	{
-		FString UniqueDirPath;
-		do
-		{
-			UniqueDirPath = FPaths::Combine(BasePath, *FGuid::NewGuid().ToString());
-		} while (IFileManager::Get().DirectoryExists(*UniqueDirPath));
-
-		return UniqueDirPath;
 	}
 
 	ENNETensorDataType GetTypeFromMultiArrayDataType(MLMultiArrayDataType Type)
@@ -559,13 +544,11 @@ FModelInstanceCoreML::ERunSyncStatus FModelInstanceCoreML::RunSync(TConstArrayVi
 
 bool FModelInstanceCoreML::Init(TConstArrayView64<uint8> ModelData, EComputeDevice ComputeDevice)
 {
-	SCOPED_NAMED_EVENT_TEXT("FModelInstanceCoreMLBase::Init", FColor::Magenta);
+	SCOPED_NAMED_EVENT_TEXT("FModelInstanceCoreML::Init", FColor::Magenta);
 
 #if defined(__APPLE__)
 
 	SCOPED_AUTORELEASE_POOL;
-
-	using namespace UE::NNERuntimeCoreML;
 
 	FModelData CoreMLModelData;
 	if (!CoreMLModelData.Load(ModelData))
@@ -574,73 +557,27 @@ bool FModelInstanceCoreML::Init(TConstArrayView64<uint8> ModelData, EComputeDevi
 		return false;
 	}
 
-	// Save file data to disk
-	const FString BaseTempDir = FPaths::Combine(FPlatformProcess::UserTempDir(), TEXT("NNERuntimeCoreML"));
-	const FString TempDirForModel = Detail::GenerateUniqueTempDirPath(BaseTempDir);
-	FString Filepath;
-	if (CoreMLModelData.ModelType == EModelType::MLModel)
+	FString ModelPath, ErrorCompileModel;
+	if (!CompileModel(CoreMLModelData.FileDataView, CoreMLModelData.FileId, CoreMLModelData.ModelType, /*bCached*/true, ModelPath, ErrorCompileModel))
 	{
-		Filepath = FPaths::Combine(TempDirForModel, TEXT("CoreMLModel.mlmodel"));
-		if (!FFileHelper::SaveArrayToFile(CoreMLModelData.FileDataView, *Filepath))
-		{
-			IFileManager::Get().DeleteDirectory(*TempDirForModel, false, true);
-			UE_LOGF(LogNNERuntimeCoreML, Error, "Could not write model to disk at path %ls.", *Filepath);
-			return false;
-		}
-	}
-	else if (CoreMLModelData.ModelType == EModelType::MLPackage)
-	{
-		Filepath = FPaths::Combine(TempDirForModel, TEXT("CoreMLModel.mlpackage"));
-		if (FPaths::DirectoryExists(Filepath))
-		{
-			IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
-			if (!PlatformFile.DeleteDirectoryRecursively(*Filepath))
-			{
-				UE_LOGF(LogNNERuntimeCoreML, Error, "Failed to delete directory %ls", *Filepath);
-				return false;
-			}
-		}
-
-		if (!SaveArrayToDirectory(CoreMLModelData.FileDataView, *Filepath))
-		{
-			IFileManager::Get().DeleteDirectory(*TempDirForModel, false, true);
-			UE_LOGF(LogNNERuntimeCoreML, Error, "Could not write model to disk at path %ls.", *Filepath);
-			return false;
-		}
-	}
-	else
-	{
-		checkf(false, TEXT("Unexpected ModelType %i."), static_cast<int32>(CoreMLModelData.ModelType));
+		UE_LOGF(LogNNERuntimeCoreML, Error, "Model compilation failed: %ls", *ErrorCompileModel);
 		return false;
 	}
-	
-	// Compile the model with CoreML and cleanup temp directory
-	NSURL* ModelURL = [NSURL fileURLWithPath:[NSString stringWithFString:Filepath]];
-	NSError* ErrorCompilationObj = nil;
-	NSURL* CompiledModelURL = [MLModel compileModelAtURL:ModelURL error:&ErrorCompilationObj];
-	if (ErrorCompilationObj != nil)
-	{
-		IFileManager::Get().DeleteDirectory(*TempDirForModel, false, true);
-		FString Error = [ErrorCompilationObj localizedDescription];
-		UE_LOGF(LogNNERuntimeCoreML, Error, "Failed to compile model (%ls)", *Error);
-		return false;
-	}
-	if (!IFileManager::Get().DeleteDirectory(*TempDirForModel, false, true))
-	{
-		UE_LOGF(LogNNERuntimeCoreML, Error, "Could not cleanup model temp directory %ls.", *TempDirForModel);
-	}
+	NSURL* ModelPathURL = [NSURL fileURLWithPath:[NSString stringWithFString:ModelPath]];
 
-	// Create the model instance from the compiled model.
-	NSError* ErrorCreationObj = nil;
 	MLModelConfiguration* ModelConfiguration = [[[MLModelConfiguration alloc] init] autorelease];
-	
 	ModelConfiguration.computeUnits = Detail::GetComputeUnits(ComputeDevice);
-	
-	MLModel* ModelInstance = [MLModel modelWithContentsOfURL:CompiledModelURL configuration:ModelConfiguration error:&ErrorCreationObj];
-	
-	if (ErrorCreationObj != nil)
+
+	// Load/specialize the model instance from the compiled model.
+	NSError* ErrorLoadModel = nil;
+	MLModel* ModelInstance;
 	{
-		FString Error = [ErrorCreationObj localizedDescription];
+		SCOPED_NAMED_EVENT_TEXT("CoreML::modelWithContentsOfURL", FColor::Magenta);
+		ModelInstance = [MLModel modelWithContentsOfURL:ModelPathURL configuration:ModelConfiguration error:&ErrorLoadModel];
+	}
+	if (ModelInstance == nil)
+	{
+		FString Error = [ErrorLoadModel localizedDescription];
 		UE_LOGF(LogNNERuntimeCoreML, Error, "Failed to make an instance from compiled model (%ls)", *Error);
 		return false;
 	}

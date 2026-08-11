@@ -5,7 +5,7 @@
 #include "Serialization/MemoryReader.h"
 #include "Serialization/MemoryWriter.h"
 
-namespace UE::NNERuntimeCoreML
+namespace UE::NNERuntimeCoreML::Private
 {
 	bool FModelData::Load(TConstArrayView64<uint8> InData)
 	{

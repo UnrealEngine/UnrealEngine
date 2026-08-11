@@ -5,12 +5,15 @@
 #include "NNERuntimeCoreML.h"
 
 #include "CoreMinimal.h"
+#include "HAL/FileManager.h"
+#include "HAL/PlatformFileManager.h"
 #include "NNE.h"
 #include "NNEModelData.h"
+#include "NNERuntimeCoreMLHelper.h"
 #include "NNERuntimeCoreMLLog.h"
 #include "NNERuntimeCoreMLModel.h"
 #include "NNERuntimeCoreMLModelData.h"
-#include "NNERuntimeCoreMLNPUHelper.h"
+#include "NNERuntimeCoreMLUtils.h"
 
 namespace UE::NNERuntimeCoreML::Private::Details
 {
@@ -53,43 +56,99 @@ namespace UE::NNERuntimeCoreML::Private::Details
 
 		return MakeShared<UE::NNERuntimeCoreML::Private::FModelCoreML>(SharedData.ToSharedRef());
 	}
+
+	bool ModelTypeFromExtension(const FString& Extension, EModelType& OutModelType)
+	{
+		if (Extension == TEXT("mlmodel"))
+		{
+			OutModelType = EModelType::MLModel;
+			return true;
+		}
+		if (Extension == TEXT("mlpackage"))
+		{
+			OutModelType = EModelType::MLPackage;
+			return true;
+		}
+		if (Extension == TEXT("mlmodelc"))
+		{
+			OutModelType = EModelType::MLModelC;
+			return true;
+		}
+		return false;
+	}
 } // UE::NNERuntimeCoreML::Private::Details
 
 UNNERuntimeCoreML::ECanCreateModelDataStatus UNNERuntimeCoreML::CanCreateModelData(const FString& FileType, TConstArrayView64<uint8> FileData, const TMap<FString, TConstArrayView64<uint8>>& AdditionalFileData, const FGuid& FileId, const ITargetPlatform* TargetPlatform) const
 {
+	using namespace UE::NNERuntimeCoreML::Private;
+
 	if (FileData.IsEmpty())
 	{
 		return ECanCreateModelDataStatus::Fail;
 	}
-
-	const bool bIsMLModel = FileType.Compare("mlmodel", ESearchCase::IgnoreCase) == 0;
-	const bool bIsMLPackage = FileType.Compare("mlpackage", ESearchCase::IgnoreCase) == 0;
-	if (!bIsMLModel && !bIsMLPackage)
+	EModelType ModelType;
+	if (!Details::ModelTypeFromExtension(FileType, ModelType))
 	{
 		return ECanCreateModelDataStatus::FailFileIdNotSupported;
 	}
-
 	return ECanCreateModelDataStatus::Ok;
 }
 
 TSharedPtr<UE::NNE::FSharedModelData> UNNERuntimeCoreML::CreateModelData(const FString& FileType, TConstArrayView64<uint8> FileData, const TMap<FString, TConstArrayView64<uint8>>& AdditionalFileData, const FGuid& FileId, const ITargetPlatform* TargetPlatform)
 {
-	using namespace UE::NNERuntimeCoreML;
+	using namespace UE::NNERuntimeCoreML::Private;
 
 	if (CanCreateModelData(FileType, FileData, AdditionalFileData, FileId, TargetPlatform) != ECanCreateModelDataStatus::Ok)
 	{
 		UE_LOGF(LogNNERuntimeCoreML, Error, "Cannot create the model data with id %ls (Filetype: %ls)", *FileId.ToString(EGuidFormats::Digits).ToLower(), *FileType);
 		return {};
 	}
-	//Note: here the model should be optimized and the related mlmodelc binary blob saved instead of source model
-	
-	const bool bIsMLModel = FileType.Compare("mlmodel", ESearchCase::IgnoreCase) == 0;
-	
+
+	EModelType ModelType;
+	if (!Details::ModelTypeFromExtension(FileType, ModelType))
+	{
+		UE_LOGF(LogNNERuntimeCoreML, Error, "Failed to get model type from extension '%ls'", *FileType);
+		return {};
+	}
+
+	TConstArrayView64<uint8> ModelFileData = FileData;
+#if defined(__APPLE__)
+	TArray64<uint8> CompiledModel;
+	if (ModelType != EModelType::MLModelC)
+	{
+		FString CompiledModelPath, Error;
+		if (!CompileModel(FileData, FileId, ModelType, /*bCached*/false, CompiledModelPath, Error))
+		{
+			UE_LOGF(LogNNERuntimeCoreML, Warning, "Model compilation of model with id %ls and file type %ls failed with error: '%ls'. Falling back to compiling at runtime.", 
+					*FileId.ToString(EGuidFormats::Digits).ToLower(), *FileType, *Error);
+		}
+		else
+		{
+			if(!UE::NNERuntimeCoreML::LoadDirectoryToArray(CompiledModel, CompiledModelPath))
+			{
+				UE_LOGF(LogNNERuntimeCoreML, Warning, "Failed to load compiled model with id %ls and file type %ls. Falling back to compiling at runtime.", 
+					*FileId.ToString(EGuidFormats::Digits).ToLower(), *FileType);
+			}
+			else
+			{
+				ModelFileData = CompiledModel;
+				ModelType = EModelType::MLModelC;
+			}
+			if (!FPlatformFileManager::Get().GetPlatformFile().DeleteDirectoryRecursively(*CompiledModelPath))
+			{
+				UE_LOGF(LogNNERuntimeCoreML, Warning, "Could not cleanup model temp directory %ls.", *CompiledModelPath);
+			}
+		}
+	}
+#else
+	UE_LOGF(LogNNERuntimeCoreML, Display, "Model compilation of model with file type %ls is only possible on Mac. Falling back to compiling at runtime.", *FileType);
+#endif // defined(__APPLE__)
+
 	FModelData ModelData
 	{
-		.ModelType = bIsMLModel ? EModelType::MLModel : EModelType::MLPackage,
+		.ModelType = ModelType,
 		.FileId = FileId,
-		.FileDataView = FileData
+		.FileDataView = ModelFileData
 	};
 	
 	TArray64<uint8> Result;
@@ -104,7 +163,7 @@ TSharedPtr<UE::NNE::FSharedModelData> UNNERuntimeCoreML::CreateModelData(const F
 
 FString UNNERuntimeCoreML::GetModelDataIdentifier(const FString& FileType, TConstArrayView64<uint8> FileData, const TMap<FString, TConstArrayView64<uint8>>& AdditionalFileData, const FGuid& FileId, const ITargetPlatform* TargetPlatform) const
 {
-	return FileId.ToString(EGuidFormats::Digits) + "-" + FString::FromInt(UE::NNERuntimeCoreML::FModelData::FormatVersion);
+	return FileId.ToString(EGuidFormats::Digits) + "-" + FString::FromInt(UE::NNERuntimeCoreML::Private::FModelData::FormatVersion);
 }
 
 FString UNNERuntimeCoreML::GetRuntimeName() const

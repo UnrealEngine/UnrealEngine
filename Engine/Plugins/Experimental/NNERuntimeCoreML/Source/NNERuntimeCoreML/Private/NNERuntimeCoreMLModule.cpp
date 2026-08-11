@@ -4,7 +4,7 @@
 #include "NNE.h"
 #include "NNERuntimeCoreML.h"
 #include "NNERuntimeCoreMLLog.h"
-#include "NNERuntimeCoreMLNPUHelper.h"
+#include "NNERuntimeCoreMLHelper.h"
 
 #if PLATFORM_MAC
 #include "Mac/MacSystemIncludes.h"
@@ -32,33 +32,14 @@ bool IsInferenceSupported()
 #endif // defined(__APPLE__)
 }
 
-bool IsNPUAvailable()
-{
-#if defined(__APPLE__)
-	SCOPED_AUTORELEASE_POOL;
-	
-	NSArray<id<MLComputeDeviceProtocol>>* Devices = MLAllComputeDevices();
-	
-	for(id<MLComputeDeviceProtocol> Device in Devices)
-	{
-		if ([Device isKindOfClass:[MLNeuralEngineComputeDevice class]]) {
-			return true;
-		}
-	}
-	return false;
-#else // !defined(__APPLE__)
-	return false;
-#endif // defined(__APPLE__)
-}
-
-} // namespace namespace UE::NNERuntimeCoreML::Private::Details
+} // namespace UE::NNERuntimeCoreML::Private::Details
 
 void FNNERuntimeCoreMLModule::StartupModule()
 {
 #ifdef WITH_NNE_RUNTIME_COREML
 	if (UE::NNERuntimeCoreML::Private::Details::IsInferenceSupported())
 	{
-		if (UE::NNERuntimeCoreML::Private::Details::IsNPUAvailable())
+		if (UE::NNERuntimeCoreML::Private::IsNPUAvailable())
 		{
 			NNERuntimeCoreML = NewObject<UNNERuntimeCoreMLCpuGpuNpu>();
 		}

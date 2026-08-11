@@ -60,7 +60,7 @@ struct FFileInfo
 
 bool LoadDirectoryToArray(TArray64<uint8>& Result, const FString& Path)
 {
-	SCOPED_NAMED_EVENT_TEXT("CoreML::LoadDirectoryToArray", FColor::Magenta);
+	SCOPED_NAMED_EVENT_TEXT("NNERuntimeCoreML::LoadDirectoryToArray", FColor::Magenta);
 	
 	using namespace Private;
 
@@ -130,7 +130,6 @@ bool LoadDirectoryToArray(TArray64<uint8>& Result, const FString& Path)
 
 	for (const FFileInfo& Info : Files)
 	{
-		SCOPED_NAMED_EVENT_TEXT("CoreML::LoadDirectoryToArray::Loop_file_read", FColor::Magenta);
 		TUniquePtr<IFileHandle> FileHandle(FPlatformFileManager::Get().GetPlatformFile().OpenRead(*Info.FullPath));
 		if (!FileHandle || !FileHandle->Read(Result.GetData() + WriteOffset, Info.FileEntry.FileSize))
 		{
@@ -147,7 +146,7 @@ bool LoadDirectoryToArray(TArray64<uint8>& Result, const FString& Path)
 
 bool SaveArrayToDirectory(TConstArrayView64<uint8> Data, const TCHAR* Path)
 {
-	SCOPED_NAMED_EVENT_TEXT("CoreML::SaveArrayToDirectory", FColor::Magenta);
+	SCOPED_NAMED_EVENT_TEXT("NNERuntimeCoreML::SaveArrayToDirectory", FColor::Magenta);
 
 	using namespace Private;
 

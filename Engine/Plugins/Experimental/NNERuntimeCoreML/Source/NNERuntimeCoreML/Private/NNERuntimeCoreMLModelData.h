@@ -5,12 +5,13 @@
 #include "Containers/ArrayView.h"
 #include "Misc/Guid.h"
 
-namespace UE::NNERuntimeCoreML
+namespace UE::NNERuntimeCoreML::Private
 {
 	enum class EModelType : uint8
 	{
 		MLModel,
-		MLPackage
+		MLPackage,
+		MLModelC
 	};
 
 	class FModelData
