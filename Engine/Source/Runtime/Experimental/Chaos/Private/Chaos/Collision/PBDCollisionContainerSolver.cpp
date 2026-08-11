@@ -67,6 +67,22 @@ namespace Chaos
 		bool bChaos_PBDCollisionSolver_PerBodyContactPoints = false;
 		FAutoConsoleVariableRef CVarChaosPBDCollisionSolverPerBodyContactPoints(TEXT("p.Chaos.PBDCollisionSolver.PerBodyContactPoints"), bChaos_PBDCollisionSolver_PerBodyContactPoints, TEXT("Use each body's own shape contact point for solver lever arms instead of a shared mass-weighted average point."));
 
+		// When true, the solver contact geometry (lever arms and contact normal) is rebuilt in each
+		// body's start-of-step orientation instead of the predicted end-of-step orientation used by
+		// the narrowphase. Impulse solvers that detect and solve contacts on pre-integration
+		// transforms effectively freeze contact geometry for the whole step; for fast-rotating
+		// bodies the predicted pose differs by a full AngularVelocity*Dt rotation, which tilts the
+		// contact response. Default false preserves existing behavior.
+		bool bChaos_PBDCollisionSolver_PreIntegrateContactGeometry = false;
+		FAutoConsoleVariableRef CVarChaosPBDCollisionSolverPreIntegrateContactGeometry(TEXT("p.Chaos.PBDCollisionSolver.PreIntegrateContactGeometry"), bChaos_PBDCollisionSolver_PreIntegrateContactGeometry, TEXT("Rebuild solver contact lever arms and normal in each body's start-of-step orientation instead of the predicted end-of-step pose."));
+
+		// Minimum per-step rotation angle (radians) below which the pre-integrate geometry
+		// correction is skipped. The correction only reconstructs the start-of-step geometry by
+		// rotation (the contact is still detected at the predicted pose), so for slowly rotating
+		// bodies the reconstruction error can exceed the pose error it removes.
+		FRealSingle Chaos_PBDCollisionSolver_PreIntegrateContactGeometryMinAngle = 0.02f;
+		FAutoConsoleVariableRef CVarChaosPBDCollisionSolverPreIntegrateContactGeometryMinAngle(TEXT("p.Chaos.PBDCollisionSolver.PreIntegrateContactGeometryMinAngle"), Chaos_PBDCollisionSolver_PreIntegrateContactGeometryMinAngle, TEXT("Per-step rotation angle (radians) below which the pre-integrate contact geometry correction is skipped."));
+
 		// When true, the restitution target is computed against the contact velocity with this
 		// frame's Acceleration*Dt subtracted — i.e. against the body's pre-integrate velocity.
 		// Default false preserves existing behavior.
@@ -110,7 +126,7 @@ namespace Chaos
 		const FVec3 WorldContact1 = ShapeWorldTransform1.TransformPositionNoScale(FVec3(ManifoldPoint.ContactPoint.ShapeContactPoints[1]));
 
 		// World-space normal
-		const FVec3f WorldContactNormal = FVec3f(ShapeWorldTransform1.TransformVectorNoScale(FVec3(ManifoldPoint.ContactPoint.ShapeContactNormal)));
+		FVec3f WorldContactNormal = FVec3f(ShapeWorldTransform1.TransformVectorNoScale(FVec3(ManifoldPoint.ContactPoint.ShapeContactNormal)));
 
 		FVec3f WorldRelativeContact0, WorldRelativeContact1;
 		if (CVars::bChaos_PBDCollisionSolver_PerBodyContactPoints)
@@ -131,6 +147,42 @@ namespace Chaos
 			const FVec3 WorldContact = (ContactWeight0 * WorldContact0 + ContactWeight1 * WorldContact1) / (ContactWeight0 + ContactWeight1);
 			WorldRelativeContact0 = FVec3f(WorldContact - Body0.P());
 			WorldRelativeContact1 = FVec3f(WorldContact - Body1.P());
+		}
+
+		if (CVars::bChaos_PBDCollisionSolver_PreIntegrateContactGeometry)
+		{
+			// Rotate the contact geometry back by this step's integration rotation. The rotation is
+			// reconstructed from angular velocity rather than from R()*Q().Inverse(): sims that roll
+			// predicted transforms back before the narrowphase have R()==Q() at gather time, which
+			// would make a transform-derived rotation silently identity.
+			// Only applied when exactly one shape is quadratic (sphere/capsule). A quadratic shape
+			// does not own the contact geometry - its normal and contact point are determined by the
+			// other shape's features - so the normal and both lever arms all back-rotate with the
+			// non-quadratic body. For other pair types the rotation-only reconstruction is not
+			// reliable and the geometry is left unmodified.
+			const bool bQuadratic0 = Constraint->IsQuadratic0();
+			const bool bQuadratic1 = Constraint->IsQuadratic1();
+			if ((bQuadratic0 != bQuadratic1) && !Constraint->IsInitialContact())
+			{
+				const FConstraintSolverBody& OwnerBody = bQuadratic0 ? Body1 : Body0;
+				const FRealSingle OwnerStepAngle = OwnerBody.IsDynamic() ? OwnerBody.W().Size() * Dt : FRealSingle(0);
+				if (OwnerStepAngle > CVars::Chaos_PBDCollisionSolver_PreIntegrateContactGeometryMinAngle)
+				{
+					// Face contacts only: on an edge or corner of the owning shape the normal points
+					// from the feature to the quadratic shape's center, so it is not material to the
+					// owner and does not rotate with it.
+					const FRigidTransform3& OwnerShapeWorldTransform = bQuadratic0 ? ShapeWorldTransform1 : ShapeWorldTransform0;
+					const FVec3 OwnerLocalNormal = OwnerShapeWorldTransform.InverseTransformVectorNoScale(FVec3(WorldContactNormal));
+					const bool bFaceContact = (OwnerLocalNormal.GetAbs().GetMax() > FReal(0.999));
+					if (bFaceContact)
+					{
+						const FRotation3 BackRotation = FRotation3::IntegrateRotationWithAngularVelocity(FRotation3::FromIdentity(), -FVec3(OwnerBody.W()), FReal(Dt));
+						WorldRelativeContact0 = FVec3f(BackRotation.RotateVector(FVec3(WorldRelativeContact0)));
+						WorldRelativeContact1 = FVec3f(BackRotation.RotateVector(FVec3(WorldRelativeContact1)));
+						WorldContactNormal = FVec3f(BackRotation.RotateVector(FVec3(WorldContactNormal)));
+					}
+				}
+			}
 		}
 
 		// World-space tangent U
