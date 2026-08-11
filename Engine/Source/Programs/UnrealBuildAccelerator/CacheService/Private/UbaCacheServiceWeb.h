@@ -152,7 +152,7 @@ R"UBAHTML(<h2 data-sec="thru">Throughput</h2>
   <thead><tr>
     <th class="chk"><input type="checkbox" id="bucketsall"></th>
     <th class="num sort" data-key="index" title="Bucket number used in the server log (&quot;Bucket 6&quot;)">#</th><th class="num sort" data-key="id" title="Bucket id. The part in parentheses is the client bucket id as it appears in UBT logs (&quot;Cache bucket N used&quot;); high bits are client config flags (case sensitivity, roots, bucket version)">Id</th><th class="num sort" data-key="version" title="Path table format version">Version</th><th class="num sort" data-key="keys" title="Unique cache keys - one per cached command line">Keys</th><th class="num sort" data-key="entries" title="Cache entries - a key can hold several entries with different inputs">Entries</th><th class="num sort" data-key="entrySize" title="Total bytes of cache entry data">Entry size</th>
-    <th class="num sort" data-key="pathCount" title="File paths referenced by the bucket">Paths</th><th class="num sort" data-key="pathSize" title="Byte size of the path table">Path table</th><th class="num sort" data-key="keyCount" title="Cas keys referenced by the bucket">Cas keys</th><th class="num sort" data-key="keySize" title="Byte size of the cas key table">Key table</th><th class="num sort" data-key="lastUsedMs" title="Last time a client touched the bucket - entry hits/stores and table/entry fetches">Last used</th><th class="num sort" data-key="lastMaintenanceMs" title="Last time this bucket ran maintenance. 'full X ago' = last run that had the bucket exclusively (zero clients) - only those compact/save and enforce the cas table max. 'full waiting X' (orange) = the bucket is dirty or overflowing but attached clients have starved the exclusive steps for this long">Last maintenance</th><th class="num sort" data-key="expirationS" title="Expiration this bucket is effectively under. Lower than configured when the caskey table overflows its max size: entries unused longer than this get expired to shrink the table. Updated every maintenance run (enforcement happens on full maintenance), so watch it shrink as overflow pressure builds - the trend tells when the bucket should be split or the max table size raised">Expiration</th><th class="num sort" data-key="used" title="Connected clients currently using the bucket">Active clients</th><th class="num sort" data-key="lastClient" title="Id of the last client that touched the bucket - cross reference with the clients table to see what builds populate it">Last client</th><th class="num sort" data-key="storedBytes" title="Output cas bytes (compressed) published to this bucket since boot - which buckets drive storage growth">Uploaded</th><th class="num sort" data-key="largestEntryBytes" title="Largest single cache entry (sum of its output cas bytes) stored since boot">Largest store</th><th></th><th></th><th></th>
+    <th class="num sort" data-key="pathCount" title="File paths referenced by the bucket">Paths</th><th class="num sort" data-key="pathSize" title="Byte size of the path table">Path table</th><th class="num sort" data-key="keyCount" title="Cas keys referenced by the bucket">Cas keys</th><th class="num sort" data-key="keySize" title="Byte size of the cas key table">Key table</th><th class="num sort" data-key="lastUsedMs" title="Last time a client touched the bucket - entry hits/stores and table/entry fetches">Last used</th><th class="num sort" data-key="lastFullMaintenanceMs" title="Last full maintenance - a run that had the bucket exclusively (zero clients); only those compact, save and enforce the cas table max. 'waiting X' = the bucket is dirty or overflowing but attached clients have starved the exclusive steps for this long; orange when the caskey table is over its max size and compaction is being held up">Last maintenance</th><th class="num sort" data-key="retentionMs" title="Longest time any entry has gone unused - the bucket's measured retention. Orange 'trimmed N' = the last full maintenance deleted N entries at this age to shrink an overflowing caskey table, entries that would have survived configured expiration - split the bucket or raise the max table size. No orange = just a hot bucket, nothing sacrificed">Retention</th><th class="num sort" data-key="expirationS" title="Expiration used by the last full maintenance. Lower than configured when the caskey table overflowed and entries had to expire earlier to shrink it">Expiration</th><th class="num sort" data-key="used" title="Connected clients currently using the bucket">Active clients</th><th class="num sort" data-key="lastClient" title="Id of the last client that touched the bucket - cross reference with the clients table to see what builds populate it">Last client</th><th class="num sort" data-key="storedBytes" title="Output cas bytes (compressed) published to this bucket since boot - which buckets drive storage growth">Uploaded</th><th class="num sort" data-key="largestEntryBytes" title="Largest single cache entry (sum of its output cas bytes) stored since boot">Largest store</th><th></th><th></th><th></th>
   </tr></thead>
   <tbody></tbody>
 </table>
@@ -559,27 +559,30 @@ R"UBAHTML(function renderBuckets(buckets) {
     const tr = document.createElement('tr');
     tr.dataset.bidx = b.index; // jump target for bucket links in the errors table (log lines use the bucket index)
     appendCheckbox(tr, selBuckets, b.id, updateBucketsBulk);
-    let lastMaint = b.inMaintenance ? 'running now' : (b.lastMaintenanceMs ? fmtDur(b.lastMaintenanceMs) + ' ago' : 'never');
+    let lastMaint = b.inMaintenance ? 'running now' : (b.lastFullMaintenanceMs ? fmtDur(b.lastFullMaintenanceMs) + ' ago' : 'never');
     const fullStarved = !b.inMaintenance && b.fullWantedForMs; // dirty/overflowing but clients keep it from compacting/saving
     if (fullStarved)
-      lastMaint += ' (full waiting ' + fmtDur(b.fullWantedForMs) + ')';
-    else if (!b.inMaintenance && b.lastFullMaintenanceMs)
-      lastMaint += ' (full ' + fmtDur(b.lastFullMaintenanceMs) + ' ago)';
+      lastMaint += ' (waiting ' + fmtDur(b.fullWantedForMs) + ')';
+    let retention = b.retentionMs ? fmtDur(b.retentionMs) : '—';
+    const squeezed = b.squeezeCount && b.squeezeMs < 86400000; // overflow squeeze sacrificed entries within the last day - Retention is an enforced floor, not just hotness
+    if (squeezed)
+      retention += ' (trimmed ' + fmtCount(b.squeezeCount) + ')';
     const expirationReduced = b.expirationS && globalExpirationS && b.expirationS < globalExpirationS;
     const vals = [
       b.index, b.id + ' (' + (Number(b.id) % 4294967296) + ')', b.version, fmtCount(b.keys), fmtCount(b.entries), fmtBytes(b.entrySize),
       fmtCount(b.pathCount), fmtBytes(b.pathSize), fmtCount(b.keyCount), fmtBytes(b.keySize),
-      fmtDur(b.lastUsedMs) + ' ago', lastMaint, b.expirationS ? fmtDur(b.expirationS * 1000) : '—', b.used, b.lastClient || '—',
+      fmtDur(b.lastUsedMs) + ' ago', lastMaint, retention, b.expirationS ? fmtDur(b.expirationS * 1000) : '—', b.used, b.lastClient || '—',
       fmtBytes(b.storedBytes || 0), fmtBytes(b.largestEntryBytes || 0)
     ];
     appendCells(tr, [
       ['num', vals[0]], ['num', vals[1]], ['num', vals[2]], ['num', vals[3]], ['num', vals[4]],
       ['num', vals[5]], ['num', vals[6]], ['num', vals[7]], ['num', vals[8]], ['num', vals[9]],
       ['num', vals[10]], ['num', vals[11]], ['num', vals[12]], ['num', vals[13]], ['num', vals[14]],
-      ['num', vals[15]], ['num', vals[16]]
+      ['num', vals[15]], ['num', vals[16]], ['num', vals[17]]
     ]);
-    if (expirationReduced) tr.cells[13].style.color = 'var(--warning)'; // cell 0 is the checkbox
-    if (fullStarved) tr.cells[12].style.color = 'var(--warning)';
+    if (expirationReduced) tr.cells[14].style.color = 'var(--warning)'; // cell 0 is the checkbox
+    if (fullStarved && b.overCap) tr.cells[12].style.color = 'var(--warning)'; // waiting to save is routine; waiting while over capacity is the warning
+    if (squeezed) tr.cells[13].style.color = 'var(--warning)';
     if (b.inMaintenance) tr.style.opacity = '0.6';
     appendButton(tr, 'Maintain', async () => { await fetch('/api/bucket/maintenance?' + b.id); pollBuckets(); });
     appendButton(tr, 'Download', () => {
@@ -591,7 +594,7 @@ R"UBAHTML(function renderBuckets(buckets) {
     appendButton(tr, 'Delete', () => action('/api/bucket/delete?' + b.id, 'Delete bucket ' + b.id + '? This forces maintenance, which disconnects all clients.'));
     tbody.appendChild(tr);
 
-    flashChanged(tr, vals, prevBucketVals.get(b.id), new Set([10, 11]), 1); // last used / last maintenance tick every poll
+    flashChanged(tr, vals, prevBucketVals.get(b.id), new Set([10, 11, 12]), 1); // last used / last maintenance / retention tick every poll
 
     newPrev.set(b.id, vals);
   }

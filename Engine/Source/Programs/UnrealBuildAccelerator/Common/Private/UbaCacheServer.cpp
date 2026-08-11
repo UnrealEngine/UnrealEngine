@@ -987,6 +987,8 @@ namespace uba
 		}
 		if (bucket.addsSinceMaintenance) // Modified since last run; new entries need an expire/compact/save pass
 			return true;
+		if (bucket.needsSave) // Left dirty by a run that lacked exclusivity; wants a save opportunity. Self-clears on the first exclusive run; while clients camp on the bucket the sweep's interval check paces retries
+			return true;
 		if (m_expirationTimeSeconds && bucket.oldestUsedTime) // Oldest entry passed expiration; rate limited so an idle bucket isn't rescanned every poll
 		{
 			u64 lastMaintenance = bucket.lastMaintenanceTime;
@@ -1087,6 +1089,7 @@ namespace uba
 
 		Atomic<u64> deleteEntryCount = 0;
 		Atomic<u64> expiredEntryCount = 0;
+		Atomic<u64> squeezedEntryCount = 0;
 		Atomic<u64> overflowedEntryCount = 0;
 		Atomic<u64> missingOutputEntryCount = 0;
 		Atomic<u64> strippedInputRefCount = 0;
@@ -1158,28 +1161,30 @@ namespace uba
 			// - lastCompactedCasKeyTableSize, not raw size: raw counts dead offsets that compaction alone removes,
 			//   and sacrificing entries for those turned a hot bucket into a 3d->4s expiration death ratchet
 			// - exclusive: without compaction following in the same run the table cannot shrink, so tightening
-			//   would delete entries and buy nothing. The squeezed value is still published every run so the
-			//   web page shows pressure building instead of a cliff at the next full maintenance
+			//   would delete entries and buy nothing
 			u64 bucketExpirationTimeSeconds = m_expirationTimeSeconds;
 			u64 lastUseTimeLimit = 0; // Relative to creation of cache database
-			u64 squeezedExpirationSeconds = bucketExpirationTimeSeconds;
-			if (m_bucketCasTableMaxSize && bucket.oldestUsedTime && bucket.lastCompactedCasKeyTableSize >= m_bucketCasTableMaxSize)
+			if (exclusive && m_bucketCasTableMaxSize && bucket.oldestUsedTime && bucket.lastCompactedCasKeyTableSize >= m_bucketCasTableMaxSize)
 			{
 				u64 longestUnusedSeconds = GetFileTimeAsSeconds(now - m_creationTime - bucket.oldestUsedTime);
-				squeezedExpirationSeconds = Min(longestUnusedSeconds, squeezedExpirationSeconds);
-				squeezedExpirationSeconds -= squeezedExpirationSeconds/10; // proportional step; a flat -1h was negligible against 60h of retention but a third of a 3h working set
-				if (exclusive)
-				{
-					bucketExpirationTimeSeconds = squeezedExpirationSeconds;
-					m_logger.Detail(TC("    Set temporary expiration time for bucket %u to %s to reduce cas table size"), bucket.index, TimeToText(MsToTime(bucketExpirationTimeSeconds*1000), true).str);
-				}
+				bucketExpirationTimeSeconds = Min(longestUnusedSeconds, bucketExpirationTimeSeconds);
+				bucketExpirationTimeSeconds -= bucketExpirationTimeSeconds/10; // proportional step; a flat -1h was negligible against 60h of retention but a third of a 3h working set
+				m_logger.Detail(TC("    Set temporary expiration time for bucket %u to %s to reduce cas table size"), bucket.index, TimeToText(MsToTime(bucketExpirationTimeSeconds*1000), true).str);
 			}
-			bucket.lastExpirationSeconds = squeezedExpirationSeconds; // shown on web page to spot buckets forced (or about to be forced) below configured expiration
+			bucket.lastExpirationSeconds = bucketExpirationTimeSeconds; // shown on web page to spot buckets forced below configured expiration
 			if (bucketExpirationTimeSeconds)
 			{
 				u64 secondsSinceCreation = GetFileTimeAsSeconds(now - m_creationTime);
 				if (secondsSinceCreation > bucketExpirationTimeSeconds)
 					lastUseTimeLimit = GetSecondsAsFileTime(secondsSinceCreation - bucketExpirationTimeSeconds);
+			}
+			u64 configuredLastUseTimeLimit = lastUseTimeLimit; // differs only while squeezing; entries deleted above it are squeeze sacrifices
+			if (bucketExpirationTimeSeconds != m_expirationTimeSeconds)
+			{
+				configuredLastUseTimeLimit = 0;
+				u64 secondsSinceCreation = GetFileTimeAsSeconds(now - m_creationTime);
+				if (m_expirationTimeSeconds && secondsSinceCreation > m_expirationTimeSeconds)
+					configuredLastUseTimeLimit = GetSecondsAsFileTime(secondsSinceCreation - m_expirationTimeSeconds);
 			}
 
 			Futex bucketLock;
@@ -1277,6 +1282,8 @@ namespace uba
 					{
 						deleteEntry = true;
 						++expiredEntryCount;
+						if (entry.creationTime >= configuredLastUseTimeLimit || entry.lastUsedTime >= configuredLastUseTimeLimit)
+							++squeezedEntryCount; // would have survived configured expiration; sacrificed to shrink the caskey table
 					}
 
 					// Check outputs against force-deleted cas (only case where a referenced cas can disappear)
@@ -1398,7 +1405,9 @@ namespace uba
 			if (!exclusive)
 			{
 				bool wantsExclusive = bucket.needsSave || (m_bucketCasTableMaxSize && bucket.m_casKeyTable.GetSize() >= m_bucketCasTableMaxSize);
-				if (wantsExclusive && !bucket.fullMaintenanceWantedSince)
+				if (!wantsExclusive)
+					bucket.fullMaintenanceWantedSince = 0; // demand satisfied elsewhere (e.g. whole-server full maintenance)
+				else if (!bucket.fullMaintenanceWantedSince)
 					bucket.fullMaintenanceWantedSince = GetSystemTimeAsFileTime() - m_creationTime;
 				break;
 			}
@@ -1584,11 +1593,16 @@ namespace uba
 
 		bucket.offsetsScrubbed = true;
 
-		if (exclusive && allowSave && bucket.needsSave && !bucket.m_cacheEntryLookup.empty())
+		if (exclusive && allowSave && bucket.needsSave)
 		{
-			Vector<u8> temp;
-			if (SaveBucket(bucket, temp))
-				bucket.needsSave = false;
+			if (bucket.m_cacheEntryLookup.empty())
+				bucket.needsSave = false; // nothing to persist counts as saved, or the needsSave maintenance trigger requeues forever
+			else
+			{
+				Vector<u8> temp;
+				if (SaveBucket(bucket, temp))
+					bucket.needsSave = false;
+			}
 		}
 
 		// Make sure all queued cas drops are done before finishing
@@ -1601,6 +1615,11 @@ namespace uba
 		{
 			bucket.lastFullMaintenanceTime = bucket.lastMaintenanceTime.load();
 			bucket.fullMaintenanceWantedSince = 0;
+			if (squeezedEntryCount)
+			{
+				bucket.lastSqueezeTime = bucket.lastMaintenanceTime.load();
+				bucket.lastSqueezeCount = squeezedEntryCount.load();
+			}
 		}
 
 		u64 duration = GetTime() - startTime;
@@ -3550,15 +3569,18 @@ namespace uba
 			u64 keyCount = 0;
 			u64 keySize = 0;
 			u64 lastUsedAgoMs = 0;
-			u64 lastMaintenanceAgoMs = 0;
 			u64 lastFullMaintenanceAgoMs = 0;
 			u64 fullWantedForMs = 0;
+			u64 retentionMs = 0;
+			u64 squeezeAgoMs = 0;
+			u64 squeezeCount = 0;
 			u64 lastExpirationSeconds = 0;
 			u64 storedCasBytes = 0;
 			u64 largestEntryCasBytes = 0;
 			u32 used = 0;
 			u32 lastClientId = 0;
 			bool inMaintenance = false;
+			bool overCap = false;
 		};
 		Vector<BucketSnap> bucketSnaps;
 		u64 nowFileTime = GetSystemTimeAsFileTime();
@@ -3580,9 +3602,10 @@ namespace uba
 			snap.index = bucket.index;
 			snap.used = bucket.activeUseCount;
 			snap.lastClientId = bucket.lastClientId;
-			snap.lastMaintenanceAgoMs = agoMs(bucket.lastMaintenanceTime);
 			snap.lastFullMaintenanceAgoMs = agoMs(bucket.lastFullMaintenanceTime);
 			snap.fullWantedForMs = agoMs(bucket.fullMaintenanceWantedSince);
+			snap.squeezeAgoMs = agoMs(bucket.lastSqueezeTime);
+			snap.squeezeCount = bucket.lastSqueezeCount;
 			snap.lastExpirationSeconds = bucket.lastExpirationSeconds;
 			snap.storedCasBytes = bucket.storedCasBytes;
 			snap.largestEntryCasBytes = bucket.largestEntryCasBytes;
@@ -3598,6 +3621,8 @@ namespace uba
 			snap.pathSize = bucket.m_pathTable.GetSize();
 			snap.keyCount = bucket.m_casKeyTable.GetKeyCount();
 			snap.keySize = bucket.m_casKeyTable.GetSize();
+			snap.retentionMs = agoMs(bucket.oldestUsedTime); // longest-unused entry age = measured retention; zeroed mid-scan so only read below the maintenance bail-out
+			snap.overCap = m_bucketCasTableMaxSize && snap.keySize >= m_bucketCasTableMaxSize;
 			u64 lastUsed = Max(bucket.lastUsedTime.load(), bucket.lastFetchedTime.load()); // file time relative db creation; fetches count as use
 			if (!lastUsed)
 				lastUsed = bucket.lastSavedTime; // loaded but untouched this session; fall back to last save, then db age
@@ -3621,7 +3646,7 @@ namespace uba
 			AppendJson(out, "%s{\"id\":\"%llu\",\"index\":%u,\"version\":%u,\"keys\":%llu,\"entries\":%llu,\"entrySize\":%llu", isFirst ? "" : ",", (unsigned long long)snap.id, snap.index, snap.version, (unsigned long long)snap.keys, (unsigned long long)snap.entries, (unsigned long long)snap.entrySize);
 			AppendJson(out, ",\"pathCount\":%llu,\"pathSize\":%llu,\"keyCount\":%llu,\"keySize\":%llu,\"lastUsedMs\":%llu,\"used\":%u",
 				(unsigned long long)snap.pathCount, (unsigned long long)snap.pathSize, (unsigned long long)snap.keyCount, (unsigned long long)snap.keySize, (unsigned long long)snap.lastUsedAgoMs, snap.used);
-			AppendJson(out, ",\"lastMaintenanceMs\":%llu,\"lastFullMaintenanceMs\":%llu,\"fullWantedForMs\":%llu,\"expirationS\":%llu,\"lastClient\":%u,\"storedBytes\":%llu,\"largestEntryBytes\":%llu,\"inMaintenance\":%s}", (unsigned long long)snap.lastMaintenanceAgoMs, (unsigned long long)snap.lastFullMaintenanceAgoMs, (unsigned long long)snap.fullWantedForMs, (unsigned long long)snap.lastExpirationSeconds, snap.lastClientId, (unsigned long long)snap.storedCasBytes, (unsigned long long)snap.largestEntryCasBytes, snap.inMaintenance ? "true" : "false");
+			AppendJson(out, ",\"lastFullMaintenanceMs\":%llu,\"fullWantedForMs\":%llu,\"retentionMs\":%llu,\"squeezeMs\":%llu,\"squeezeCount\":%llu,\"expirationS\":%llu,\"lastClient\":%u,\"storedBytes\":%llu,\"largestEntryBytes\":%llu,\"inMaintenance\":%s,\"overCap\":%s}", (unsigned long long)snap.lastFullMaintenanceAgoMs, (unsigned long long)snap.fullWantedForMs, (unsigned long long)snap.retentionMs, (unsigned long long)snap.squeezeAgoMs, (unsigned long long)snap.squeezeCount, (unsigned long long)snap.lastExpirationSeconds, snap.lastClientId, (unsigned long long)snap.storedCasBytes, (unsigned long long)snap.largestEntryCasBytes, snap.inMaintenance ? "true" : "false", snap.overCap ? "true" : "false");
 			isFirst = false;
 		}
 		AppendJson(out, "]}");
