@@ -22,6 +22,7 @@ public class MovieSceneTracks : ModuleRules
 		PrivateDependencyModuleNames.AddRange(new string[]
 			{
 				"AnimGraphRuntime",
+				"AssetRegistry",
 				"PropertyPath"
 			});
 
