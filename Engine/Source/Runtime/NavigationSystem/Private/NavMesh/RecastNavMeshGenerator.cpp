@@ -6673,8 +6673,29 @@ bool FRecastNavMeshGenerator::RebuildAll()
 		RefreshBakingVolumeTileSet();
 #endif // WITH_EDITOR
 
-		MarkNavBoundsDirty();
+#if WITH_EDITOR
+		// The mesh was emptied above, so these three sets now describe tiles that are gone. Drop the ones this build
+		// will not put back, or UpdateActiveTiles reads them as still present and an invoker over them never rebuilds.
+		if (bRestrictBuildingToActiveTiles && HasBakingVolumeTiles())
+		{
+			ActiveTileSet = ActiveTileSet.Intersect(BakingVolumeTileSet);
+			ExistingTileSet = ExistingTileSet.Intersect(BakingVolumeTileSet);
+			DeferredDirtyTileSet = DeferredDirtyTileSet.Intersect(BakingVolumeTileSet);
+		}
+#endif // WITH_EDITOR
+
+		MarkNavBoundsDirty(/*bWholeMeshRebuild=*/true);
 		RebuildAllStartTime = FPlatformTime::Seconds();
+
+#if WITH_EDITOR
+		// ReleaseDetourNavMesh above emptied the mesh, so a bounded build also drops what used to exist outside the
+		// volumes, and OnNavMeshGenerationFinished persists that once the level is saved.
+		UE_CLOGF(HasBakingVolumeTiles(), LogNavigationDataBuild, Log
+			, "   RebuildAll is bounded by ANavigationBakingVolume actors, which cover %d tile(s). Navigation "
+			  "outside them is not built, and saving %ls drops what used to be there."
+			, BakingVolumeTileSet.Num()
+			, *DestNavMesh->GetName());
+#endif // WITH_EDITOR
 	}
 	else
 	{
@@ -6959,10 +6980,19 @@ void FRecastNavMeshGenerator::RestrictBuildingToActiveTiles(bool InRestrictBuild
 				}
 			}
 		}
-		else if (bPreserveExistingTiles)
+		else
 		{
-			ExistingTileSet.Reset();
-			DeferredDirtyTileSet.Reset();
+#if WITH_EDITOR
+			// The volumes only bound a build restricted to active tiles, so drop them on the way out of that mode
+			// rather than letting the set outlive it.
+			BakingVolumeTileSet.Reset();
+#endif // WITH_EDITOR
+
+			if (bPreserveExistingTiles)
+			{
+				ExistingTileSet.Reset();
+				DeferredDirtyTileSet.Reset();
+			}
 		}
 	}
 }
@@ -6991,6 +7021,13 @@ void FRecastNavMeshGenerator::RefreshBakingVolumeTileSet()
 	BakingVolumeTileSet.Reset();
 
 	if (DestNavMesh == nullptr)
+	{
+		return;
+	}
+
+	// Baking volumes only narrow a build restricted to active tiles. Leaving the set empty otherwise keeps it from
+	// outliving bRestrictBuildingToActiveTiles, and skips the actor scan below on builds that ignore it.
+	if (!bRestrictBuildingToActiveTiles)
 	{
 		return;
 	}
@@ -7866,7 +7903,7 @@ int32 FRecastNavMeshGenerator::GetDirtyTilesCount(const FBox& AreaBounds) const
 	return DirtyPendingCount + RunningCount;
 }
 
-bool FRecastNavMeshGenerator::MarkNavBoundsDirty()
+bool FRecastNavMeshGenerator::MarkNavBoundsDirty(bool bWholeMeshRebuild)
 {
 	// if rebuilding all no point in keeping "old" invalidated areas
 	TArray<FNavigationDirtyArea> DirtyAreas;
@@ -7878,7 +7915,9 @@ bool FRecastNavMeshGenerator::MarkNavBoundsDirty()
 
 	if (DirtyAreas.Num())
 	{
+		bMarkingWholeMeshRebuild = bWholeMeshRebuild;
 		MarkDirtyTiles(DirtyAreas);
+		bMarkingWholeMeshRebuild = false;
 		return true;
 	}
 	return false;
@@ -7917,7 +7956,13 @@ void FRecastNavMeshGenerator::MarkDirtyTiles(const TArray<FNavigationDirtyArea>&
 #if WITH_EDITOR
 	// An editor build restricted to active tiles has none of the sets above, so the tiles a baking volume
 	// covers are the only ones left to build.
-	bHasBuildableTiles |= !BakingVolumeTileSet.IsEmpty();
+	bHasBuildableTiles |= HasBakingVolumeTiles();
+
+	// A rebuild re-queues the whole grid from scratch, so that is the only marking the volumes narrow.
+	// Read once: the loops below run per tile.
+	const bool bRestrictToBakingVolumes = bMarkingWholeMeshRebuild
+		&& bRestrictBuildingToActiveTiles
+		&& HasBakingVolumeTiles();
 #endif // WITH_EDITOR
 
 	if (bHasBuildableTiles)
@@ -8010,6 +8055,20 @@ void FRecastNavMeshGenerator::MarkDirtyTiles(const TArray<FNavigationDirtyArea>&
 							});
 							continue;
 						}
+
+#if WITH_EDITOR
+						if (bRestrictToBakingVolumes && !IsBakingVolumeTile(TileCoord))
+						{
+							UE_SUPPRESS(LogNavigation, VeryVerbose,
+							{
+								const FBox TileBounds = FRecastTileGenerator::CalculateTileBounds(
+									TileX, TileY, RcNavMeshOrigin, TotalNavBounds, TileSizeInWorldUnits);
+								UE_VLOG_BOX(OwnerNav, LogNavigation, VeryVerbose, TileBounds, FColor::Orange
+									, TEXT("Outside every navigation baking volume"));
+							});
+							continue;
+						}
+#endif // WITH_EDITOR
 
 						if (bDoTileInclusionTest == true && DirtyArea.HasFlag(ENavigationDirtyFlag::NavigationBounds) == false)
 						{

@@ -946,7 +946,8 @@ protected:
 	/** Determine bit masks for poly address */
 	NAVIGATIONSYSTEM_API void CalcNavMeshProperties(int32& MaxTiles, int32& MaxPolys);
 	
-	/** Marks grid tiles affected by specified areas as dirty */
+	/** Marks grid tiles affected by specified areas as dirty. While bMarkingWholeMeshRebuild is set an editor build
+	 *  queues only BakingVolumeTileSet, so an override that does not call this drops that. */
 	NAVIGATIONSYSTEM_API virtual void MarkDirtyTiles(const TArray<FNavigationDirtyArea>& DirtyAreas);
 
 	UE_DEPRECATED(5.5, "Use ShouldDirtyTilesRequestedByElement with FNavigationElement instead.")
@@ -964,8 +965,9 @@ protected:
 		FNavigationElementHandle SourceElement,
 		const FNavDataConfig& NavDataConfig) const;
 
-	/** Marks all tiles overlapping with InclusionBounds dirty (via MarkDirtyTiles). */
-	NAVIGATIONSYSTEM_API bool MarkNavBoundsDirty();
+	/** Marks tiles overlapping InclusionBounds dirty via MarkDirtyTiles. Pass true when rebuilding the whole mesh: an
+	 *  editor build then narrows the marking to a populated BakingVolumeTileSet, which is all the flag does. */
+	NAVIGATIONSYSTEM_API bool MarkNavBoundsDirty(bool bWholeMeshRebuild = false);
 
 	/** Returns the number of tiles currently populated with navigation data. O(1) - reads the maintained counter directly. */
 	int32 GetNumActiveTiles() const { return NumActiveTiles; }
@@ -1018,11 +1020,16 @@ public:
 	NAVIGATIONSYSTEM_API bool IsInActiveSet(const FIntPoint& Tile) const;
 
 #if WITH_EDITOR
-	/** Recompute BakingVolumeTileSet from the ANavigationBakingVolume actors. Game thread only. In a game world,
-	 *  including PIE, it clears the set and reads no volumes, so cooked and PIE behavior match. */
+	/** Recompute BakingVolumeTileSet from the ANavigationBakingVolume actors. Game thread only. Clears the set and
+	 *  reads no volumes unless bRestrictBuildingToActiveTiles is set, and never in a game world, PIE included. */
 	NAVIGATIONSYSTEM_API void RefreshBakingVolumeTileSet();
 
 	bool IsBakingVolumeTile(const FIntPoint& Tile) const { return BakingVolumeTileSet.Contains(Tile); }
+
+	bool HasBakingVolumeTiles() const
+	{
+		return !BakingVolumeTileSet.IsEmpty();
+	}
 #endif // WITH_EDITOR
 
 	bool ShouldPreserveExistingTiles() const
@@ -1177,10 +1184,13 @@ protected:
 	TSet<FIntPoint> DeferredDirtyTileSet;
 
 #if WITH_EDITOR
-	/** Tiles covered by ANavigationBakingVolume actors. Editor builds treat these as buildable while building is
-	 *  restricted to active tiles, where nothing would otherwise be built. */
+	/** Tiles covered by ANavigationBakingVolume actors; empty unless bRestrictBuildingToActiveTiles is set.
+	 *  MarkDirtyTiles queues only these while rebuilding the whole mesh, and IsInActiveSet reports them buildable. */
 	TSet<FIntPoint> BakingVolumeTileSet;
 #endif // WITH_EDITOR
+
+	/** True while a MarkNavBoundsDirty whole-mesh pass runs. Written in every configuration, read only in editor. */
+	bool bMarkingWholeMeshRebuild = false;
 
 	/** */
 	FRecastNavMeshCachedData AdditionalCachedData;

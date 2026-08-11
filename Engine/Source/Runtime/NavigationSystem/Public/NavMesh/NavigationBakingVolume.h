@@ -8,15 +8,17 @@
 #include "NavigationBakingVolume.generated.h"
 
 /**
- * Experimental: editor-only volume marking zones to build when generating only around invokers, which alone
- * builds nothing in the editor. Its tiles ship with the map, but need bPreserveTilesOutsideInvokerRadius at runtime.
+ * Experimental: editor-only volume marking a region a navigation build should cover, while that build is restricted
+ * to active tiles. A bounded rebuild drops navigation outside the volumes, and saving the level makes that permanent.
+ * Its tiles ship with the map, but keeping them there needs bPreserveTilesOutsideInvokerRadius.
  */
 UCLASS(Experimental, MinimalAPI)
 class ANavigationBakingVolume : public AVolume
 {
 	GENERATED_UCLASS_BODY()
 
-	/** Experimental navigation baking volumes: agents whose navigation is built inside this volume. */
+	/** Only agents selected here contribute this volume's tiles to FRecastNavMeshGenerator::BakingVolumeTileSet. An
+	 *  agent no volume selects gets an empty set, so no volume bounds its build. */
 	UPROPERTY(EditAnywhere, Category = Navigation)
 	FNavAgentSelector SupportedAgents;
 
