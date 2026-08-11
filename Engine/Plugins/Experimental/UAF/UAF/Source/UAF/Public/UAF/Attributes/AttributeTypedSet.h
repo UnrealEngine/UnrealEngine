@@ -3,22 +3,19 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "Templates/RefCounting.h"
 #include "UAF/Attributes/AttributeBindingIndex.h"
 #include "UAF/Attributes/AttributeDescription.h"
 #include "UAF/Attributes/AttributeSetIndex.h"
 #include "UAF/Attributes/AttributeSetKey.h"
+#include "UAF/Attributes/AttributeSetPtr.h"
 
 #define UE_API UAF_API
 
+class UUAFAttributeSchema;
+
 namespace UE::UAF
 {
-	class FAttributeBindingData;
 	class FAttributeNamedSet;
-
-	using FAttributeBindingDataPtr = TRefCountPtr<const class FAttributeBindingData>;
-	using FAttributeNamedSetPtr = TRefCountPtr<const class FAttributeNamedSet>;
-	using FAttributeTypedSetPtr = TRefCountPtr<const class FAttributeTypedSet>;
 
 	class FAttributeTypedSet
 	{
@@ -28,8 +25,8 @@ namespace UE::UAF
 		// Returns the named set this typed set is part of
 		[[nodiscard]] UE_API FAttributeNamedSetPtr GetNamedSet() const;
 
-		// Returns the owning binding data this typed set is part of
-		[[nodiscard]] UE_API FAttributeBindingDataPtr GetBindingData() const;
+		// Returns the schema that owns this typed set
+		[[nodiscard]] UE_API const UUAFAttributeSchema* GetSchema() const;
 
 		// Returns the type of attributes held in this set, O(1)
 		[[nodiscard]] UE_API UScriptStruct* GetType() const;
@@ -93,11 +90,6 @@ namespace UE::UAF
 		// Returns whether or not the attribute set index is valid, O(1)
 		[[nodiscard]] bool IsValidIndex(FAttributeSetIndex AttributeIndex) const;
 
-		// Reference counting API
-		UE_API void AddRef() const;
-		UE_API uint32 Release() const;
-		[[nodiscard]] UE_API uint32 GetRefCount() const;
-
 	private:
 		FAttributeTypedSet();
 		void Init(TConstArrayView<FAttributeDescription> SetAttributes, TConstArrayView<FName> BindingAttributes);
@@ -106,8 +98,8 @@ namespace UE::UAF
 		// The type that attributes in this set have
 		UScriptStruct* Type = nullptr;
 
-		// The outer container that owns our memory
-		FAttributeBindingData* Owner = nullptr;
+		// The schema that owns our memory
+		UUAFAttributeSchema* Owner = nullptr;
 
 		// The named set that contains us
 		FAttributeNamedSet* NamedSet = nullptr;
@@ -130,7 +122,7 @@ namespace UE::UAF
 		// Maps each attribute binding index to an attribute set index
 		TArray<uint16> BindingIndexToSetIndexMap;
 
-		friend FAttributeBindingData;
+		friend class ::UUAFAttributeSchema;
 	};
 
 	//////////////////////////////////////////////////////////////////////////

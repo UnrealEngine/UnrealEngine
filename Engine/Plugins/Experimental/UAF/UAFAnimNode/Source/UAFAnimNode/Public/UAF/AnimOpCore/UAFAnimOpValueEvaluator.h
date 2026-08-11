@@ -4,13 +4,14 @@
 
 #include "CoreMinimal.h"
 #include "UAF/AnimOpCore/UAFAnimOpEvaluator.h"
-#include "UAF/Attributes/AttributeBindingData.h"
+#include "UAF/Attributes/UAFAttributeSchema.h"
 #include "UAF/UAFCoWRef.h"
 #include "UAF/AbstractSkeleton/LabelReference.h"
 #include "UAF/ValueRuntime/BoneTransformType.h"
 #include "UAF/ValueRuntime/Transformers/Transformer.h"
 #include "UAF/ValueRuntime/PoseValueBundle.h"
 #include "RewindDebugger/UAFTrace.h"
+#include "UObject/StrongObjectPtr.h"
 
 #define UE_API UAFANIMNODE_API
 
@@ -87,8 +88,9 @@ namespace UE::UAF
 		// The target skeleton we are evaluating with
 		const USkeleton* Skeleton = nullptr;
 
-		// Binding data owned by the set binding
-		FAttributeBindingDataPtr BindingData;
+		// Rooted for the lifetime of this context. 
+		// The binding's schema cache is otherwise the only thing keeping the schema alive.
+		TStrongObjectPtr<const UUAFAttributeSchema> AttributeSchema;
 
 		// Named set instance to produce an output for
 		FAttributeNamedSetPtr NamedSet;

@@ -3,19 +3,17 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "Templates/RefCounting.h"
+#include "UAF/Attributes/AttributeSetPtr.h"
 #include "UAF/Attributes/AttributeTypedSet.h"
 #include "UAF/Attributes/UAFTranslationRetargetMode.h"
 
 #define UE_API UAF_API
 
+class UUAFAttributeSchema;
+
 namespace UE::UAF
 {
-	class FAttributeBindingData;
-
-	using FAttributeBindingDataPtr = TRefCountPtr<const class FAttributeBindingData>;
 	using FPoseValueBundlePtr = TSharedPtr<class FPoseValueBundle, ESPMode::ThreadSafe>;
-	using FAttributeNamedSetPtr = TRefCountPtr<const class FAttributeNamedSet>;
 
 	class FAttributeNamedSet
 	{
@@ -53,7 +51,7 @@ namespace UE::UAF
 
 			[[nodiscard]] UE_FORCEINLINE_HINT FAttributeTypedSetPtr operator*() const
 			{
-				return FAttributeTypedSetPtr(Iterator.Value(), true);
+				return FAttributeTypedSetPtr(Iterator.Value());
 			}
 
 			[[nodiscard]] UE_FORCEINLINE_HINT const FAttributeTypedSet* operator->() const
@@ -65,8 +63,8 @@ namespace UE::UAF
 			TypedSetMapType::TConstIterator Iterator;
 		};
 
-		// Returns the owning binding data this named set is part of
-		[[nodiscard]] UE_API FAttributeBindingDataPtr GetBindingData() const;
+		// Returns the schema that owns this named set
+		[[nodiscard]] UE_API const UUAFAttributeSchema* GetSchema() const;
 
 		// Returns the name of this set, O(1)
 		[[nodiscard]] UE_API FName GetName() const;
@@ -106,11 +104,6 @@ namespace UE::UAF
 		// Returns whether retarget modes should be read from the source skeleton instead of the baked defaults (compatible skeleton workflow)
 		[[nodiscard]] UE_API bool GetUseSourceRetargetModes() const;
 
-		// Reference counting API
-		UE_API void AddRef() const;
-		UE_API uint32 Release() const;
-		[[nodiscard]] UE_API uint32 GetRefCount() const;
-
 	private:
 		UE_NONCOPYABLE(FAttributeNamedSet);	// We disallow copy/move semantics
 
@@ -125,13 +118,13 @@ namespace UE::UAF
 		// The number of LODs within this named set instance
 		int32 SetNumLODs = 0;
 
-		// The binding data that owns our memory
-		FAttributeBindingData* Owner = nullptr;
+		// The schema that owns our memory
+		UUAFAttributeSchema* Owner = nullptr;
 
 		// A map of attribute type to its typed set within our named set
 		TypedSetMapType TypedSetMap;
 
-		friend FAttributeBindingData;
+		friend class ::UUAFAttributeSchema;
 		friend FAttributeTypedSet;
 	};
 

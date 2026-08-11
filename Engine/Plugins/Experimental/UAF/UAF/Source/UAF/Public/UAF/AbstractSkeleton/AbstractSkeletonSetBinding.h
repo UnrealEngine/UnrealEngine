@@ -6,14 +6,17 @@
 #include "AbstractSkeletonSetCollection.h"
 #include "Animation/AnimData/AttributeIdentifier.h"
 #include "Animation/BuiltInAttributeTypes.h"
-#include "UAF/Attributes/AttributeBindingData.h"
+#include "Misc/TransactionallySafeRWLock.h"
+#include "UObject/ObjectKey.h"
 
 #include "AbstractSkeletonSetBinding.generated.h"
 
 #define UE_API UAF_API
 
 class UAbstractSkeletonSetCollection;
+class USkeletalMesh;
 class USkeleton;
+class UUAFAttributeSchema;
 
 // TODO: Merge FAbstractSkeleton_BoneBinding and FAbstractSkeleton_AttributeBinding
 USTRUCT()
@@ -49,7 +52,7 @@ class UAbstractSkeletonSetBinding : public UObject
 	GENERATED_BODY()
 
 public:
-	// UObject implementation
+	// Begin UObject implementation
 #if WITH_EDITOR
 	virtual void PostLoad() override;
 	virtual void PreEditUndo() override;
@@ -58,6 +61,15 @@ public:
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif
 	virtual void GetPreloadDependencies(TArray<UObject*>& OutDeps) override;
+	virtual void BeginDestroy() override;
+	// A cluster runs its members' AddReferencedObjects once when it is created.
+	// This world leave schemas added to the store afterwards unreported.
+	virtual bool CanBeInCluster() const override { return false; }
+	// End UObject implementation
+	
+	static UE_API void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
+	
+
 
 	UE_API bool SetSkeleton(const TObjectPtr<USkeleton> InSkeleton);
 
@@ -111,6 +123,23 @@ public:
 
 	UE_API const TConstArrayView<FAbstractSkeleton_AttributeBinding> GetAttributeBindings() const;
 
+	// Attribute schemas
+
+	// Returns the attribute schema baked from these bindings for the specified skeletal mesh.
+	// Pass nullptr to retrieve the schema baked from the skeleton alone.
+	// Can return nullptr if these bindings have no skeleton.
+	// The returned schema is owned by this binding, callers must not retain it beyond the lifetime of this binding and its mesh.
+	// Thread-safe.
+	[[nodiscard]] UE_API UUAFAttributeSchema* GetOrAddAttributeSchema(const USkeletalMesh* SkeletalMesh) const;
+
+	// Discards every stored attribute schema, they will be rebaked on next use.
+	// Thread-safe.
+	UE_API void ResetAttributeSchemas() const;
+
+	// Discards the stored attribute schemas of every skeletal mesh that no longer exists
+	// Game thread only, must run after garbage collection has completed.
+	UE_API void PruneAttributeSchemas() const;
+
 #if WITH_EDITOR
 	[[nodiscard]] UE_API FDelegateHandle RegisterOnBindingsChanged(FSimpleMulticastDelegate::FDelegate&& InDelegate);
 	UE_API bool UnregisterOnBindingsChanged(const FDelegateHandle InHandle);
@@ -138,8 +167,6 @@ private:
 	// Called internally whenever a change is made to the attribute bindings (bones + attributes)
 	void OnBindingsChanged();
 
-	void RebuildBindingData();
-
 #if WITH_EDITOR
 	void RegisterSkeletonDelegates();
 	void UnregisterSkeletonDelegates();
@@ -161,6 +188,15 @@ private:
 	TArray<FAbstractSkeleton_AttributeBinding> AttributeBindings;
 
 	// TODO: Cache sets in PostLoad for cooked builds
+
+	// This schema baked without a skeletal mesh
+	mutable TObjectPtr<UUAFAttributeSchema> SkeletonSchema;
+
+	// A schema per skeletal mesh these bindings have been evaluated against
+	mutable TMap<TObjectKey<USkeletalMesh>, TObjectPtr<UUAFAttributeSchema>> MeshSchemas;
+
+	// Guards the schema store as evaluation queries it from worker threads
+	mutable FTransactionallySafeRWLock SchemaLock;
 
 #if WITH_EDITOR
 	FDelegateHandle SetCollectionChangedHandle;

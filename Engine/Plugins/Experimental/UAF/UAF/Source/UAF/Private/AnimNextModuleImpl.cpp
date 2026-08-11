@@ -35,6 +35,7 @@
 #include "Features/IModularFeatures.h"
 #include "RewindDebuggerRuntimeInterface/IRewindDebuggerRuntimeExtension.h"
 #include "RewindDebugger/RewindDebuggerUAFRuntime.h"
+#include "UAF/Attributes/UAFAttributeSchemaRegistry.h"
 #include "UAF/ValueRuntime/ValueRuntimeRegistry.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Module/UAFSystemAssetData.h"
@@ -61,6 +62,8 @@ namespace UE::UAF
 #if WITH_ADDITIONAL_CRASH_CONTEXTS
 		FCrashReporterHandler::Register();
 #endif // WITH_ADDITIONAL_CRASH_CONTEXTS
+
+		RegisterAttributeSchemaPrune();
 
 		FRigVMRegistry& RigVMRegistry = FRigVMRegistry::Get();
 		static TPair<UClass*, FRigVMRegistry::ERegisterObjectOperation> const AllowedObjectTypes[] =
@@ -183,6 +186,8 @@ namespace UE::UAF
 
 	void FAnimNextModuleImpl::ShutdownModule()
 	{
+		UnregisterAttributeSchemaPrune();
+
 		UnregisterAssets();
 #if UAF_TRACE_ENABLED
 		IModularFeatures::Get().UnregisterModularFeature(IRewindDebuggerRuntimeExtension::ModularFeatureName, &GRewindDebuggerUAFRuntime);

@@ -3,7 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "UAF/Attributes/AttributeBindingData.h"
+#include "UAF/Attributes/UAFAttributeSchema.h"
 #include "UAF/ValueRuntime/ValueBundle.h"
 
 #define UE_API UAFANIMGRAPH_API
@@ -56,8 +56,8 @@ namespace UE::UAF
 		// The target skeleton we are evaluating with
 		const USkeleton* Skeleton = nullptr;
 
-		// Binding data owned by the set binding
-		FAttributeBindingDataPtr BindingData;
+		// Non-owning and kept alive by SetBinding's schema cache. Must not outlive this context / the evaluation pass.
+		const UUAFAttributeSchema* AttributeSchema = nullptr;
 
 		// Named set instance to produce an output for
 		FAttributeNamedSetPtr NamedSet;

@@ -3,7 +3,7 @@
 #include "UAF/BlendMask/UAFAbstractBlendMask.h"
 
 #include "UAF/AbstractSkeleton/AbstractSkeletonSetCollection.h"
-#include "UAF/Attributes/AttributeBindingData.h"
+#include "UAF/Attributes/UAFAttributeSchema.h"
 #include "UAF/ValueRuntime/ValueBundle.h"
 
 #if WITH_EDITOR
@@ -66,7 +66,7 @@ void UUAFAbstractBlendMask::PopulateWeightsBundle(UE::UAF::FValueBundle& PerValu
 		WeightsMap->FillWithValue(FFloatAnimationAttribute{ 1.0f });
 	}
 
-	const FAttributeBindingDataPtr& BindingData = ActiveNamedSet->GetBindingData();
+	const UUAFAttributeSchema* Schema = ActiveNamedSet->GetSchema();
 
 	// Read the mask weight assigned to each named set and apply that to the attributes inside
 	if (SetCollection)
@@ -76,7 +76,7 @@ void UUAFAbstractBlendMask::PopulateWeightsBundle(UE::UAF::FValueBundle& PerValu
 			const FName SetName = SetCollection->FindSetName(SetWeight.SetGuid);
 
 			// TODO: Should be GUID lookupable
-			FAttributeNamedSetPtr SourceNamedSet = BindingData->FindNamedSet(SetName);
+			FAttributeNamedSetPtr SourceNamedSet = Schema->FindNamedSet(SetName);
 			if (!SourceNamedSet)
 			{
 				// The set topology inside loaded mask assets should always match the set collection they're bound to

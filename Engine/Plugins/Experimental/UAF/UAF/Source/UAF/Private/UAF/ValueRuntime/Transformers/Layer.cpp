@@ -369,7 +369,7 @@ namespace UE::UAF::Transformers
 		{
 			const FAttributeTypedSetPtr& BaseTypedSet = BaseInput.GetTypedSet();
 			const FAttributeTypedSetPtr& LayerTypedSet = LayerInput.GetTypedSet();
-			const FAttributeTypedSet* PerValueWeightTypedSet = PerValueWeights != nullptr ? PerValueWeights->GetTypedSet().GetReference() : nullptr;
+			const FAttributeTypedSet* PerValueWeightTypedSet = PerValueWeights != nullptr ? PerValueWeights->GetTypedSet().Get() : nullptr;
 
 			const TransformType* BaseInputTransforms = BaseInput.GetData<TransformType>();
 			const TransformType* LayerInputTransforms = LayerInput.GetData<TransformType>();
@@ -505,7 +505,7 @@ namespace UE::UAF::Transformers
 
 			const FAttributeTypedSetPtr& BaseTypedSet = Base->GetTypedSet();
 			const FAttributeTypedSetPtr& LayerTypedSet = Layer->GetTypedSet();
-			const FAttributeTypedSet* PerValueWeightTypedSet = PerValueWeights != nullptr ? PerValueWeights->GetTypedSet().GetReference() : nullptr;
+			const FAttributeTypedSet* PerValueWeightTypedSet = PerValueWeights != nullptr ? PerValueWeights->GetTypedSet().Get() : nullptr;
 
 			const TBoundValueMap<FFloatAnimationAttribute>* BaseFloats = CastChecked<FFloatAnimationAttribute>(Base);
 			const TBoundValueMap<FFloatAnimationAttribute>* LayerFloats = CastChecked<FFloatAnimationAttribute>(Layer);
@@ -599,7 +599,7 @@ namespace UE::UAF::Transformers
 
 			const FAttributeTypedSetPtr& BaseTypedSet = Base->GetTypedSet();
 			const FAttributeTypedSetPtr& LayerTypedSet = Layer->GetTypedSet();
-			const FAttributeTypedSet* PerValueWeightTypedSet = PerValueWeights != nullptr ? PerValueWeights->GetTypedSet().GetReference() : nullptr;
+			const FAttributeTypedSet* PerValueWeightTypedSet = PerValueWeights != nullptr ? PerValueWeights->GetTypedSet().Get() : nullptr;
 
 			const TBoundValueMap<FIntegerAnimationAttribute>* BaseIntegers = CastChecked<FIntegerAnimationAttribute>(Base);
 			const TBoundValueMap<FIntegerAnimationAttribute>* LayerIntegers = CastChecked<FIntegerAnimationAttribute>(Layer);
@@ -700,7 +700,7 @@ namespace UE::UAF::Transformers
 
 			const FAttributeTypedSetPtr& BaseTypedSet = Base->GetTypedSet();
 			const FAttributeTypedSetPtr& LayerTypedSet = Layer->GetTypedSet();
-			const FAttributeTypedSet* PerValueWeightTypedSet = PerValueWeights != nullptr ? PerValueWeights->GetTypedSet().GetReference() : nullptr;
+			const FAttributeTypedSet* PerValueWeightTypedSet = PerValueWeights != nullptr ? PerValueWeights->GetTypedSet().Get() : nullptr;
 
 			const TBoundValueMap<FTransformAnimationAttribute>* BaseTransforms = CastChecked<FTransformAnimationAttribute>(Base);
 			const TBoundValueMap<FTransformAnimationAttribute>* LayerTransforms = CastChecked<FTransformAnimationAttribute>(Layer);
@@ -795,7 +795,7 @@ namespace UE::UAF::Transformers
 
 			const FAttributeTypedSetPtr& BaseTypedSet = Base->GetTypedSet();
 			const FAttributeTypedSetPtr& LayerTypedSet = Layer->GetTypedSet();
-			const FAttributeTypedSet* PerValueWeightTypedSet = PerValueWeights != nullptr ? PerValueWeights->GetTypedSet().GetReference() : nullptr;
+			const FAttributeTypedSet* PerValueWeightTypedSet = PerValueWeights != nullptr ? PerValueWeights->GetTypedSet().Get() : nullptr;
 
 			const TBoundValueMap<FVectorAnimationAttribute>* BaseVectors = CastChecked<FVectorAnimationAttribute>(Base);
 			const TBoundValueMap<FVectorAnimationAttribute>* LayerVectors = CastChecked<FVectorAnimationAttribute>(Layer);
@@ -892,7 +892,7 @@ namespace UE::UAF::Transformers
 
 			const FAttributeTypedSetPtr& BaseTypedSet = Base->GetTypedSet();
 			const FAttributeTypedSetPtr& LayerTypedSet = Layer->GetTypedSet();
-			const FAttributeTypedSet* PerValueWeightTypedSet = PerValueWeights != nullptr ? PerValueWeights->GetTypedSet().GetReference() : nullptr;
+			const FAttributeTypedSet* PerValueWeightTypedSet = PerValueWeights != nullptr ? PerValueWeights->GetTypedSet().Get() : nullptr;
 
 			const TBoundValueMap<FQuaternionAnimationAttribute>* BaseQuaternions = CastChecked<FQuaternionAnimationAttribute>(Base);
 			const TBoundValueMap<FQuaternionAnimationAttribute>* LayerQuaternions = CastChecked<FQuaternionAnimationAttribute>(Layer);

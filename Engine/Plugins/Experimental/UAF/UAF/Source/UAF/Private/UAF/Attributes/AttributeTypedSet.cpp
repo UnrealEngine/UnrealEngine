@@ -3,7 +3,7 @@
 #include "UAF/Attributes/AttributeTypedSet.h"
 
 #include "Algo/BinarySearch.h"
-#include "UAF/Attributes/AttributeBindingData.h"
+#include "UAF/Attributes/UAFAttributeSchema.h"
 
 namespace UE::UAF
 {
@@ -11,12 +11,12 @@ namespace UE::UAF
 
 	FAttributeNamedSetPtr FAttributeTypedSet::GetNamedSet() const
 	{
-		return FAttributeNamedSetPtr(NamedSet, true);
+		return FAttributeNamedSetPtr(NamedSet);
 	}
 
-	FAttributeBindingDataPtr FAttributeTypedSet::GetBindingData() const
+	const UUAFAttributeSchema* FAttributeTypedSet::GetSchema() const
 	{
-		return FAttributeBindingDataPtr(Owner, true);
+		return Owner;
 	}
 
 	UScriptStruct* FAttributeTypedSet::GetType() const
@@ -55,7 +55,7 @@ namespace UE::UAF
 		const FAttributeTypedSet* FirstLOD = this - NamedSet->LOD;
 		const FAttributeTypedSet* DesiredLOD = FirstLOD + LOD;
 
-		return FAttributeTypedSetPtr(DesiredLOD, true);
+		return FAttributeTypedSetPtr(DesiredLOD);
 	}
 
 	FAttributeSetKey FAttributeTypedSet::FindKey(FName AttributeName) const
@@ -202,21 +202,6 @@ namespace UE::UAF
 		}
 
 		return AttributeKeys[AttributeIndex.GetInt()];
-	}
-
-	void FAttributeTypedSet::AddRef() const
-	{
-		Owner->AddRef();
-	}
-
-	uint32 FAttributeTypedSet::Release() const
-	{
-		return Owner->Release();
-	}
-
-	uint32 FAttributeTypedSet::GetRefCount() const
-	{
-		return Owner->GetRefCount();
 	}
 
 	void FAttributeTypedSet::Init(TConstArrayView<FAttributeDescription> SetAttributes, TConstArrayView<FName> BindingAttributes)

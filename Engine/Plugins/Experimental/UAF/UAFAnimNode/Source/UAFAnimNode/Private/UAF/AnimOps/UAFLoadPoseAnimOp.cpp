@@ -14,21 +14,26 @@ namespace UE::UAF
 
 	void FUAFLoadPoseAnimOp::EvaluateValues(FUAFAnimOpValueEvaluator& Evaluator)
 	{
+		const FUAFAnimOpValueEvaluationContext& AnimOpEvaluationContext = Evaluator.GetActiveEvaluationContext();
+
+		// GetPose reports empty itself if we were captured against a schema other than the one we're currently evaluating with.
+		const UUAFAttributeSchema* CurrentSchema = AnimOpEvaluationContext.GetNamedSet()->GetSchema();
+		const FPoseValueBundle* Pose = PoseSnapshot ? PoseSnapshot->GetPose(CurrentSchema) : nullptr;
+
 		// Empty bundles should never be Immutable so only push Immutable pose if we are non-empty
-		if (PoseValueBundlePtr && !PoseValueBundlePtr->IsEmpty())
+		if (Pose && !Pose->IsEmpty())
 		{
-			Evaluator.GetEvaluationStack().Push(FPoseValueBundleCoWRef::MakeImmutable(PoseValueBundlePtr.Get()));
+			Evaluator.GetEvaluationStack().Push(FPoseValueBundleCoWRef::MakeImmutable(Pose));
 		}
 		else
 		{
-			const FUAFAnimOpValueEvaluationContext& AnimOpEvaluationContext = Evaluator.GetActiveEvaluationContext();
 			FPoseValueBundleStack EmptyBundle(AnimOpEvaluationContext.GetNamedSet());
 			Evaluator.GetEvaluationStack().Push(FPoseValueBundleCoWRef::MakeFrom(MoveTemp(EmptyBundle)));
 		}
 	}
 
-	void FUAFLoadPoseAnimOp::SetPoseValueBundlePtr(const FPoseValueBundlePtr& InPoseValueBundlePtr)
+	void FUAFLoadPoseAnimOp::SetPoseSnapshot(const FPoseValueBundleSnapshot* InPoseSnapshot)
 	{
-		PoseValueBundlePtr = InPoseValueBundlePtr;
+		PoseSnapshot = InPoseSnapshot;
 	}
 }

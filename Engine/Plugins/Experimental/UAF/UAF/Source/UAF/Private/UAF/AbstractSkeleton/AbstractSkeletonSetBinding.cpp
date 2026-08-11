@@ -2,10 +2,15 @@
 
 #include "UAF/AbstractSkeleton/AbstractSkeletonSetBinding.h"
 
+#include "Algo/AnyOf.h"
 #include "Animation/AnimRootMotionProvider.h"
+#include "Engine/SkeletalMesh.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "UAF/AbstractSkeleton/AbstractSkeletonSetCollection.h"
-#include "UAF/Attributes/AttributeBindingDataCache.h"
 #include "UAF/Attributes/EngineAttributes.h"
+#include "UAF/Attributes/UAFAttributeSchema.h"
+#include "UAF/Attributes/UAFAttributeSchemaRegistry.h"
+#include "UObject/GarbageCollection.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AbstractSkeletonSetBinding)
 
@@ -95,6 +100,31 @@ void UAbstractSkeletonSetBinding::GetPreloadDependencies(TArray<UObject*>& OutDe
 	}
 }
 
+void UAbstractSkeletonSetBinding::BeginDestroy()
+{
+	UE::UAF::UnregisterSchemaOwner(this);
+
+	Super::BeginDestroy();
+}
+
+// Reads the schema store without taking SchemaLock.
+// This means every write to SkeletonSchema/MeshSchemas must never overlap a GC collection pass calling this function.
+// This is why we have FGCScopeGuard in GetOrAddAttributeSchema and ResetAttributeSchemas.
+// GC can only ever be kicked off from the game thread, so a game-thread write already can't be interleaved with a GC pass either.
+void UAbstractSkeletonSetBinding::AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector)
+{
+	Super::AddReferencedObjects(InThis, Collector);
+
+	UAbstractSkeletonSetBinding* This = CastChecked<UAbstractSkeletonSetBinding>(InThis);
+
+	Collector.AddReferencedObject(This->SkeletonSchema, This);
+
+	for (TPair<TObjectKey<USkeletalMesh>, TObjectPtr<UUAFAttributeSchema>>& Pair : This->MeshSchemas)
+	{
+		Collector.AddReferencedObject(Pair.Value, This);
+	}
+}
+
 // Bone Bindings
 
 bool UAbstractSkeletonSetBinding::AddBoneToSet(const FName BoneName, const FUAFSetGuid& SetGuid)
@@ -119,7 +149,7 @@ bool UAbstractSkeletonSetBinding::AddBoneToSet(const FName BoneName, const FUAFS
 	FAbstractSkeleton_BoneBinding& Binding = BoneBindings.AddDefaulted_GetRef();
 	Binding.BoneName = BoneName;
 	Binding.SetGuid = SetGuid;
-	
+
 	OnBindingsChanged();
 
 	return true;
@@ -136,13 +166,13 @@ bool UAbstractSkeletonSetBinding::RemoveBoneFromSet(const FName BoneName)
 	{
 		return false;
 	}
-	
+
 	Modify();
 
 	BoneBindings.RemoveAtSwap(BindingIndex);
-	
+
 	OnBindingsChanged();
-	
+
 	return true;
 }
 
@@ -234,7 +264,7 @@ bool UAbstractSkeletonSetBinding::AddAttributeToSet(const FAnimationAttributeIde
 	FAbstractSkeleton_AttributeBinding& Binding = AttributeBindings.AddDefaulted_GetRef();
 	Binding.Attribute = Attribute;
 	Binding.SetGuid = SetGuid;
-	
+
 	OnBindingsChanged();
 
 	return true;
@@ -251,7 +281,7 @@ bool UAbstractSkeletonSetBinding::RemoveAttributeFromSet(const FAnimationAttribu
 	{
 		return false;
 	}
-	
+
 	Modify();
 
 	FAbstractSkeleton_AttributeBinding& Binding = AttributeBindings[BindingIndex];
@@ -266,7 +296,7 @@ bool UAbstractSkeletonSetBinding::RemoveAttributeFromSet(const FAnimationAttribu
 	}
 
 	OnBindingsChanged();
-	
+
 	return true;
 }
 
@@ -278,7 +308,7 @@ bool UAbstractSkeletonSetBinding::RemoveAllFromSet(const FUAFSetGuid& SetGuid)
 
 	bCountRemoved += BoneBindings.RemoveAll([&](const FAbstractSkeleton_BoneBinding& Binding)
 	{
-		return Binding.SetGuid == SetGuid;	
+		return Binding.SetGuid == SetGuid;
 	});
 
 	bCountRemoved += AttributeBindings.RemoveAll([&](const FAbstractSkeleton_AttributeBinding& Binding)
@@ -334,7 +364,7 @@ void UAbstractSkeletonSetBinding::ClearBindings()
 
 void UAbstractSkeletonSetBinding::OnBindingsChanged()
 {
-	RebuildBindingData();
+	ResetAttributeSchemas();
 
 #if WITH_EDITOR
 	// Notify external listeners a change has been made
@@ -342,9 +372,150 @@ void UAbstractSkeletonSetBinding::OnBindingsChanged()
 #endif
 }
 
-void UAbstractSkeletonSetBinding::RebuildBindingData()
+UUAFAttributeSchema* UAbstractSkeletonSetBinding::GetOrAddAttributeSchema(const USkeletalMesh* SkeletalMesh) const
 {
-	UE::UAF::GAttributeBindingDataCache.ResetSetBinding(this);
+	check(SkeletalMesh == nullptr || SkeletalMesh->GetSkeleton() == Skeleton);
+
+	UUAFAttributeSchema* Schema = nullptr;
+
+	{
+		UE::TReadScopeLock Lock(SchemaLock);
+
+		if (SkeletalMesh == nullptr)
+		{
+			Schema = SkeletonSchema.Get();
+		}
+		else if (const TObjectPtr<UUAFAttributeSchema>* MeshSchema = MeshSchemas.Find(SkeletalMesh))
+		{
+			Schema = MeshSchema->Get();
+		}
+	}
+
+	if (Schema != nullptr)
+	{
+		return Schema;
+	}
+
+	UUAFAttributeSchema* BakedSchema = nullptr;
+
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(UAbstractSkeletonSetBinding::BakeAttributeSchema);
+
+		BakedSchema = UE::UAF::MakeAttributeSchema(this, SkeletalMesh);
+	}
+
+	if (BakedSchema != nullptr)
+	{
+		// See the FGCScopeGuard comment on AddReferencedObjects
+		FGCScopeGuard GCGuard;
+
+		{
+			UE::TWriteScopeLock Lock(SchemaLock);
+
+			if (SkeletalMesh == nullptr)
+			{
+				if (SkeletonSchema == nullptr)
+				{
+					SkeletonSchema = BakedSchema;
+				}
+
+				Schema = SkeletonSchema;
+			}
+			else
+			{
+				TObjectPtr<UUAFAttributeSchema>& MeshSchema = MeshSchemas.FindOrAdd(SkeletalMesh);
+
+				if (MeshSchema == nullptr)
+				{
+					MeshSchema = BakedSchema;
+				}
+
+				Schema = MeshSchema;
+			}
+		}
+
+		// Registering keeps us out of the post garbage collection prune until we have something to prune.
+		UE::UAF::RegisterSchemaOwner(this);
+
+		if (!IsInGameThread())
+		{
+			(void)BakedSchema->AtomicallyClearInternalFlags(EInternalObjectFlags::Async);
+		}
+	}
+
+	return Schema;
+}
+
+void UAbstractSkeletonSetBinding::ResetAttributeSchemas() const
+{
+	// TODO: It is possible to throw away a schema when a USkeletalMesh unloads only to regenerate it with identical contents.
+	// In this case the sets will be identical but the pointers will be different which will cause transformers to fail their checks.
+	// We should use some hash.
+
+	bool bHasStoredSchema = false;
+
+	{
+		UE::TReadScopeLock Lock(SchemaLock);
+
+		bHasStoredSchema = SkeletonSchema != nullptr || !MeshSchemas.IsEmpty();
+	}
+
+	if (bHasStoredSchema)
+	{
+		// See the FGCScopeGuard comment on AddReferencedObjects
+		FGCScopeGuard GCGuard;
+
+		{
+			UE::TWriteScopeLock Lock(SchemaLock);
+
+			SkeletonSchema = nullptr;
+			MeshSchemas.Empty();
+		}
+
+		UE::UAF::UnregisterSchemaOwner(this);
+	}
+}
+
+void UAbstractSkeletonSetBinding::PruneAttributeSchemas() const
+{
+	check(IsInGameThread());
+
+	bool bHasStaleEntry = false;
+	bool bStoreIsEmpty = false;
+
+	// Fast path: have any skeletal meshes unloaded?
+	{
+		UE::TReadScopeLock Lock(SchemaLock);
+
+		bHasStaleEntry = Algo::AnyOf(MeshSchemas, [](const TPair<TObjectKey<USkeletalMesh>, TObjectPtr<UUAFAttributeSchema>>& Pair)
+		{
+			return Pair.Key.ResolveObjectPtr() == nullptr;
+		});
+
+		bStoreIsEmpty = MeshSchemas.IsEmpty() && SkeletonSchema == nullptr;
+	}
+
+	// Remove all schemas tied to skeletal meshes that have now unloaded
+	if (bHasStaleEntry)
+	{
+		UE::TWriteScopeLock Lock(SchemaLock);
+
+		for (auto It = MeshSchemas.CreateIterator(); It; ++It)
+		{
+			if (It.Key().ResolveObjectPtr() == nullptr)
+			{
+				It.RemoveCurrent();
+			}
+		}
+
+		bStoreIsEmpty = MeshSchemas.IsEmpty() && SkeletonSchema == nullptr;
+	}
+
+	// Drop off the prune list whenever the store is empty, however it came to be empty
+	if (bStoreIsEmpty)
+	{
+		UE::UAF::UnregisterSchemaOwner(this);
+	}
 }
 
 #if WITH_EDITOR
@@ -386,7 +557,7 @@ void UAbstractSkeletonSetBinding::UnregisterSetCollectionDelegates()
 void UAbstractSkeletonSetBinding::FilterOrphanedBindings()
 {
 	Modify();
-	
+
 	TSet<FUAFSetGuid> ValidSetGuids;
 
 	// While 'None' is not a valid set name, it is used internally
@@ -485,7 +656,7 @@ TObjectPtr<const UAbstractSkeletonSetCollection> UAbstractSkeletonSetBinding::Ge
 
 void UAbstractSkeletonSetBinding::OnSkeletonChanged()
 {
-	RebuildBindingData();
+	ResetAttributeSchemas();
 
 #if WITH_EDITOR
 	// Notify external listeners a change has been made
@@ -497,7 +668,6 @@ void UAbstractSkeletonSetBinding::OnSetCollectionChanged()
 {
 	FilterOrphanedBindings();
 	OnBindingsChanged();
-	RebuildBindingData();
 }
 
 FDelegateHandle UAbstractSkeletonSetBinding::RegisterOnBindingsChanged(FSimpleMulticastDelegate::FDelegate&& InDelegate)

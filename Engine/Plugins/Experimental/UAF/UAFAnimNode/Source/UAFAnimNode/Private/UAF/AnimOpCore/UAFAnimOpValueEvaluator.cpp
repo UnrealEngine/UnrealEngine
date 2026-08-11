@@ -7,7 +7,7 @@
 #include "UAF/AbstractSkeleton/AbstractSkeletonLabelBinding.h"
 #include "UAF/AbstractSkeleton/AbstractSkeletonSetBinding.h"
 #include "UAF/AbstractSkeleton/LabelBinding.h"
-#include "UAF/Attributes/AttributeBindingDataCache.h"
+#include "UAF/Attributes/UAFAttributeSchema.h"
 #include "UAF/ValueRuntime/ValueRuntimeRegistry.h"
 
 namespace UE::UAF
@@ -24,27 +24,27 @@ namespace UE::UAF
 
 	FUAFAnimOpValueEvaluationContext::FUAFAnimOpValueEvaluationContext(TNonNullPtr<const UAbstractSkeletonSetBinding> InSetBinding, TNonNullPtr<const UAbstractSkeletonLabelBinding> InLabelBinding, const USkeletalMesh* InSkeletalMesh, FName InSetName)
 	{
-		if (const FAttributeBindingDataPtr& InBindingData = GAttributeBindingDataCache.GetOrAdd(InSetBinding, InSkeletalMesh))
+		if (const UUAFAttributeSchema* InAttributeSchema = InSetBinding->GetOrAddAttributeSchema(InSkeletalMesh))
 		{
-			if (FAttributeNamedSetPtr InNamedSet = InBindingData->FindNamedSet(InSetName))
+			if (FAttributeNamedSetPtr InNamedSet = InAttributeSchema->FindNamedSet(InSetName))
 			{
 				SetBinding = InSetBinding;
 				SkeletalMesh = InSkeletalMesh;
 				Skeleton = InSetBinding->GetSkeleton();
-				BindingData = InBindingData;
+				AttributeSchema = TStrongObjectPtr<const UUAFAttributeSchema>(InAttributeSchema);
 				NamedSet = MoveTemp(InNamedSet);
 				DefaultAttributeValues = NamedSet->GetDefaultAttributeValues();
 			}
 		}
-		
+
 		LabelBinding = InLabelBinding;
 	}
 
 	bool FUAFAnimOpValueEvaluationContext::SetNamedSet(FName InSetName)
 	{
-		if (BindingData)
+		if (AttributeSchema.IsValid())
 		{
-			if (FAttributeNamedSetPtr InNamedSet = BindingData->FindNamedSet(InSetName))
+			if (FAttributeNamedSetPtr InNamedSet = AttributeSchema->FindNamedSet(InSetName))
 			{
 				NamedSet = MoveTemp(InNamedSet);
 				DefaultAttributeValues = NamedSet->GetDefaultAttributeValues();
