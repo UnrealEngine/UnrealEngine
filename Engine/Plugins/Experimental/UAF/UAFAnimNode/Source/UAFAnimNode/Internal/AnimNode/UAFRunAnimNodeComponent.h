@@ -28,7 +28,7 @@ struct FUAFRunAnimNodeData
 	FName AttributeSet;
 
 	// Input pose, bound by the modifier stack to the previous entry's output (or the ref pose for the base entry)
-	// and read by an FUAFInputValueNodeDesc inside Node.
+	// and read by an FUAFUseExternalPoseNodeDesc inside Node.
 	UPROPERTY()
 	FUAFValueBundle InputPose;
 
