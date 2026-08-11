@@ -7,6 +7,7 @@ using System.Text;
 using System.Text.RegularExpressions;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
+using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using EpicGames.Core;
 
@@ -104,6 +105,10 @@ namespace UnrealToolbox
 		readonly IToolCatalogItem _item;
 		readonly IToolProfileCatalogItem? _profileItem;
 		readonly IToolCatalog _catalog;
+		readonly IWorkspaceProfileLoading? _workspaceProfileLoading;
+		DispatcherTimer? _profileLoadingTimer;
+		DateTimeOffset _profileLoadingStartedAt;
+		bool _disposed;
 		string? _iconImagePath;
 
 		/// <summary>
@@ -116,13 +121,29 @@ namespace UnrealToolbox
 			_item = item;
 			_profileItem = item as IToolProfileCatalogItem;
 			_catalog = catalog;
+			_workspaceProfileLoading = catalog as IWorkspaceProfileLoading;
 			_item.OnItemChanged += UpdateFromModel;
+			if (_workspaceProfileLoading != null)
+			{
+				_workspaceProfileLoading.OnWorkspaceProfileLoadingChanged += OnWorkspaceProfileLoadingChanged;
+			}
 			UpdateFromModel();
 		}
 
 		public void Dispose()
 		{
+			_disposed = true;
 			_item.OnItemChanged -= UpdateFromModel;
+			if (_workspaceProfileLoading != null)
+			{
+				_workspaceProfileLoading.OnWorkspaceProfileLoadingChanged -= OnWorkspaceProfileLoadingChanged;
+			}
+			if (_profileLoadingTimer != null)
+			{
+				_profileLoadingTimer.Stop();
+				_profileLoadingTimer.Tick -= OnProfileLoadingTimerTick;
+				_profileLoadingTimer = null;
+			}
 			Bitmap? oldIconImage = IconImage;
 			IconImage = null;
 			ShowIcon = false;
@@ -284,6 +305,15 @@ namespace UnrealToolbox
 		[ObservableProperty]
 		string _expandCollapseTooltip = "Expand profiles";
 
+		[ObservableProperty]
+		bool _showProfileLoading;
+
+		[ObservableProperty]
+		bool _isProfileRefreshing;
+
+		[ObservableProperty]
+		string _profileLoadingText = "Loading profiles...(0.0s)";
+
 		/// <summary>
 		/// Whether to show the profiles list (when expanded via button click).
 		/// </summary>
@@ -387,6 +417,7 @@ namespace UnrealToolbox
 				ShowRequiredBy = false;
 			}
 			UpdateProfiles();
+			UpdateProfileLoading();
 
 			bool canRun = pending == null || pending.Failed;
 			ShowRun = canRun && (_profileItem?.CanRun ?? (_item.Current != null && _item.Current.Config.RunCommand != null));
@@ -562,6 +593,79 @@ namespace UnrealToolbox
 					Profiles.Add(new ProfileItemViewModel(_profileItem!, profile, isEnabled: !IsBusy));
 				}
 			}
+		}
+
+		void OnWorkspaceProfileLoadingChanged()
+		{
+			if (Dispatcher.UIThread.CheckAccess())
+			{
+				UpdateProfileLoading();
+			}
+			else
+			{
+				Dispatcher.UIThread.Post(UpdateProfileLoading);
+			}
+		}
+
+		void UpdateProfileLoading()
+		{
+			if (_disposed)
+			{
+				return;
+			}
+
+			bool isWorkspaceTool = _item.Current?.Config.RunCommand?.WorkspaceTool == true;
+			bool isRefreshing = isWorkspaceTool && _workspaceProfileLoading?.IsLoadingWorkspaceProfiles == true;
+			bool showStale = isWorkspaceTool
+				&& ProfileCount > 0
+				&& _workspaceProfileLoading?.HasStaleWorkspaceProfiles == true;
+			if (!isRefreshing && !showStale)
+			{
+				ShowProfileLoading = false;
+				IsProfileRefreshing = false;
+				_profileLoadingTimer?.Stop();
+				return;
+			}
+
+			if (!isRefreshing)
+			{
+				ShowProfileLoading = true;
+				IsProfileRefreshing = false;
+				_profileLoadingTimer?.Stop();
+				ProfileLoadingText = "Using cached profiles (refresh incomplete)";
+				return;
+			}
+
+			DateTimeOffset startedAt = _workspaceProfileLoading!.WorkspaceProfileLoadingStartedAt ?? DateTimeOffset.UtcNow;
+			if (!ShowProfileLoading || startedAt != _profileLoadingStartedAt)
+			{
+				_profileLoadingStartedAt = startedAt;
+				_profileLoadingTimer ??= new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(100) };
+				_profileLoadingTimer.Tick -= OnProfileLoadingTimerTick;
+				_profileLoadingTimer.Tick += OnProfileLoadingTimerTick;
+				_profileLoadingTimer.Start();
+			}
+
+			ShowProfileLoading = true;
+			IsProfileRefreshing = true;
+			UpdateProfileLoadingText();
+		}
+
+		void OnProfileLoadingTimerTick(object? sender, EventArgs e)
+		{
+			UpdateProfileLoadingText();
+		}
+
+		void UpdateProfileLoadingText()
+		{
+			if (_disposed)
+			{
+				return;
+			}
+
+			TimeSpan elapsed = DateTimeOffset.UtcNow - _profileLoadingStartedAt;
+			string prefix = ProfileCount > 0 ? "Cached profiles, refreshing workspaces..." : "Loading profiles...";
+			ProfileLoadingText = $"{prefix}({Math.Max(0.0, elapsed.TotalSeconds):0.0}s)";
 		}
 
 		string ComputeRawVersionText()

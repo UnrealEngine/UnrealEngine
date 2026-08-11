@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using System;
 using System.Collections.Generic;
 using System.IO;
 using Xunit;
@@ -57,6 +58,46 @@ namespace UnrealToolbox.Tests
 			Assert.Equal("workspace", context.Id.WorkspaceId.WorkspaceKey);
 			Assert.Equal(ProjectContextAvailability.Unavailable, context.Availability);
 			Assert.Equal("The branch root is not mapped.", context.UnavailableReason);
+		}
+
+		[Fact]
+		public void ProjectContextIdEqualityMatchesPlatformPathSemantics()
+		{
+			SourceWorkspaceId workspaceId = new SourceWorkspaceId { ProviderId = "fake", WorkspaceKey = "workspace" };
+			ProjectContextId first = new ProjectContextId { WorkspaceId = workspaceId, ProjectPath = "Game/Game.uproject" };
+			ProjectContextId second = new ProjectContextId { WorkspaceId = workspaceId, ProjectPath = "game/game.uproject" };
+			bool pathsAreEqual = !OperatingSystem.IsLinux();
+
+			Assert.Equal(pathsAreEqual, first == second);
+			Assert.Equal(pathsAreEqual ? 1 : 2, new HashSet<ProjectContextId> { first, second }.Count);
+		}
+
+		[Fact]
+		public void ProjectContextIdIsSealedToPreserveEqualityContract()
+		{
+			Assert.True(typeof(ProjectContextId).IsSealed);
+		}
+
+		[Fact]
+		public void ProjectContextIdPreservesProjectPathCasing()
+		{
+			SourceWorkspaceId workspaceId = new SourceWorkspaceId { ProviderId = "fake", WorkspaceKey = "workspace" };
+			ProjectContextId contextId = new ProjectContextId { WorkspaceId = workspaceId, ProjectPath = "Game/Game.uproject" };
+
+			Assert.Equal(Path.Combine("Game", "Game.uproject"), contextId.ProjectPath);
+		}
+
+		[Fact]
+		public void ProjectContextIdEqualityNormalizesWindowsPathSeparators()
+		{
+			Assert.SkipUnless(OperatingSystem.IsWindows(), "Uses Windows path separator semantics.");
+			SourceWorkspaceId workspaceId = new SourceWorkspaceId { ProviderId = "fake", WorkspaceKey = "workspace" };
+			ProjectContextId first = new ProjectContextId { WorkspaceId = workspaceId, ProjectPath = "Game/Game.uproject" };
+			ProjectContextId second = new ProjectContextId { WorkspaceId = workspaceId, ProjectPath = "Game\\Game.uproject" };
+
+			Assert.Equal(first.ProjectPath, second.ProjectPath);
+			Assert.Equal(first, second);
+			Assert.Single(new HashSet<ProjectContextId> { first, second });
 		}
 
 		[Theory]

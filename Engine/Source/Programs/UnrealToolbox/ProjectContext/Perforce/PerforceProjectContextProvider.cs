@@ -19,7 +19,7 @@ namespace UnrealToolbox
 			_logger = logger;
 		}
 
-		public async Task<IReadOnlyList<ProjectContext>> DiscoverAsync(CancellationToken cancellationToken)
+		public async Task<ProjectContextDiscoveryResult> DiscoverAsync(CancellationToken cancellationToken)
 		{
 			PerforceDiscoveryResult discovery = await _source.DiscoverAsync(cancellationToken);
 			List<ProjectContext> contexts = new List<ProjectContext>();
@@ -76,7 +76,7 @@ namespace UnrealToolbox
 				}
 			}
 
-			return contexts;
+			return new ProjectContextDiscoveryResult(contexts, discovery.Issues.All(issue => !issue.IsTransient));
 		}
 
 		static ProjectContext CreateContext(

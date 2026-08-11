@@ -17,10 +17,28 @@ namespace UnrealToolbox
 		public required string WorkspaceKey { get; init; }
 	}
 
-	record class ProjectContextId
+	sealed record class ProjectContextId
 	{
 		public required SourceWorkspaceId WorkspaceId { get; init; }
-		public required string ProjectPath { get; init; }
+
+		string _projectPath = String.Empty;
+		public required string ProjectPath
+		{
+			get => _projectPath;
+			init => _projectPath = ProjectContextPath.NormalizeProjectPath(value);
+		}
+
+		public bool Equals(ProjectContextId? other)
+		{
+			return other != null
+				&& WorkspaceId == other.WorkspaceId
+				&& ProjectContextPath.Comparer.Equals(ProjectPath, other.ProjectPath);
+		}
+
+		public override int GetHashCode()
+		{
+			return HashCode.Combine(WorkspaceId, ProjectContextPath.Comparer.GetHashCode(ProjectPath));
+		}
 	}
 
 	record class SourceWorkspace
@@ -31,7 +49,7 @@ namespace UnrealToolbox
 		public string? SourceControlLine { get; init; }
 		public string? Revision { get; init; }
 
-		// Provider-supplied variables for tool-defined command expansion. Not a wire contract.
+		// Provider-supplied variables for tool-defined command expansion. Persisted in the versioned ProjectContexts.json cache format.
 		public required IReadOnlyDictionary<string, string> Properties { get; init; }
 	}
 
@@ -44,7 +62,7 @@ namespace UnrealToolbox
 		public required ProjectContextAvailability Availability { get; init; }
 		public string? UnavailableReason { get; init; }
 
-		// Provider-supplied variables for tool-defined command expansion. Not a wire contract.
+		// Provider-supplied variables for tool-defined command expansion. Persisted in the versioned ProjectContexts.json cache format.
 		public required IReadOnlyDictionary<string, string> Properties { get; init; }
 	}
 
@@ -56,5 +74,43 @@ namespace UnrealToolbox
 		};
 
 		public required IReadOnlyList<ProjectContext> Contexts { get; init; }
+		public bool IsComplete { get; init; } = true;
+		public DateTimeOffset? LastAuthoritativeRefreshTime { get; init; }
+
+		internal static ProjectContextSnapshot MergeIncomplete(ProjectContextSnapshot cachedSnapshot, ProjectContextSnapshot refreshedSnapshot)
+		{
+			Dictionary<ProjectContextId, ProjectContext> refreshedContexts = new Dictionary<ProjectContextId, ProjectContext>();
+			foreach (ProjectContext context in refreshedSnapshot.Contexts)
+			{
+				refreshedContexts[context.Id] = context;
+			}
+
+			List<ProjectContext> mergedContexts = new List<ProjectContext>(cachedSnapshot.Contexts.Count + refreshedSnapshot.Contexts.Count);
+			HashSet<ProjectContextId> mergedContextIds = new HashSet<ProjectContextId>();
+			foreach (ProjectContext cachedContext in cachedSnapshot.Contexts)
+			{
+				ProjectContext mergedContext = refreshedContexts.TryGetValue(cachedContext.Id, out ProjectContext? refreshedContext)
+					? refreshedContext
+					: cachedContext;
+				if (mergedContextIds.Add(mergedContext.Id))
+				{
+					mergedContexts.Add(mergedContext);
+				}
+			}
+			foreach (ProjectContext refreshedContext in refreshedSnapshot.Contexts)
+			{
+				if (mergedContextIds.Add(refreshedContext.Id))
+				{
+					mergedContexts.Add(refreshedContexts[refreshedContext.Id]);
+				}
+			}
+
+			return new ProjectContextSnapshot
+			{
+				Contexts = mergedContexts,
+				IsComplete = false,
+				LastAuthoritativeRefreshTime = cachedSnapshot.LastAuthoritativeRefreshTime
+			};
+		}
 	}
 }

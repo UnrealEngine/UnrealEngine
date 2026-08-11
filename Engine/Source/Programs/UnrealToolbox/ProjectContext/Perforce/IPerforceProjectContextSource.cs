@@ -19,6 +19,7 @@ namespace UnrealToolbox
 	{
 		public required string ClientName { get; init; }
 		public required string Message { get; init; }
+		public bool IsTransient { get; init; } = true;
 	}
 
 	record class PerforceWorkspaceCandidate

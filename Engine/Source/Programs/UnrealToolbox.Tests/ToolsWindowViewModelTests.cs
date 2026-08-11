@@ -204,7 +204,7 @@ namespace UnrealToolbox.Tests
 		}
 
 		[AvaloniaFact]
-		public async Task InitialRefreshSuppressesPersistedInstalledToolsInDefaultView()
+		public async Task InitialRefreshShowsPersistedInstalledToolsInDefaultView()
 		{
 			TaskCompletionSource initialRefresh = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 			FakeCatalogItem installed = new FakeCatalogItem
@@ -217,18 +217,26 @@ namespace UnrealToolbox.Tests
 				Name = "Available Tool",
 				Latest = MakeDeployment("000000000000000000000002")
 			};
+			FakeCatalogItem pending = new FakeCatalogItem
+			{
+				Name = "Pending Tool",
+				Pending = new PendingToolDeploymentInfo(false, "Installing", MakeDeployment("000000000000000000000003"))
+			};
 			FakeCatalog catalog = new FakeCatalog(initialRefresh.Task, installed);
 
 			using ToolsWindowViewModel viewModel = new ToolsWindowViewModel(catalog);
 
-			Assert.Empty(viewModel.FilteredItems);
+			Assert.Collection(viewModel.FilteredItems, x => Assert.Equal("Installed Tool", x.Name));
 
-			catalog.SetItems(installed, available);
+			catalog.SetItems(installed, available, pending);
 
-			Assert.Collection(viewModel.FilteredItems, x => Assert.Equal("Available Tool", x.Name));
+			Assert.Collection(
+				viewModel.FilteredItems,
+				x => Assert.Equal("Available Tool", x.Name),
+				x => Assert.Equal("Installed Tool", x.Name));
 
 			initialRefresh.SetResult();
-			for (int idx = 0; idx < 10 && viewModel.FilteredItems.Count != 2; idx++)
+			for (int idx = 0; idx < 10 && viewModel.FilteredItems.Count != 3; idx++)
 			{
 				await Task.Delay(10);
 				await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
@@ -237,7 +245,8 @@ namespace UnrealToolbox.Tests
 			Assert.Collection(
 				viewModel.FilteredItems,
 				x => Assert.Equal("Available Tool", x.Name),
-				x => Assert.Equal("Installed Tool", x.Name));
+				x => Assert.Equal("Installed Tool", x.Name),
+				x => Assert.Equal("Pending Tool", x.Name));
 		}
 
 		[AvaloniaFact]

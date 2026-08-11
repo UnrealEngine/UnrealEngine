@@ -2,7 +2,10 @@
 
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
+using System.Reflection;
+using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using Avalonia.Headless.XUnit;
 using EpicGames.Core;
@@ -13,10 +16,8 @@ using Xunit;
 namespace UnrealToolbox.Tests
 {
 	/// <summary>
-	/// Covers the dependency-related derived properties added to
-	/// <see cref="ToolsWindowItemViewModel"/> in the UGS dependency UI workstream:
-	/// DependencyText / ShowDependencies, RequiredByText / ShowRequiredBy,
-	/// CanRemove / RemoveTooltip, and the Remove() guard.
+	/// Covers tool-row behavior including dependency and removal state, install readiness,
+	/// launch and open-folder actions, and workspace-profile loading status.
 	/// Visible to this assembly via [InternalsVisibleTo("UnrealToolbox.Tests")] in
 	/// UnrealToolbox/AssemblyInfo.cs.
 	/// </summary>
@@ -25,7 +26,7 @@ namespace UnrealToolbox.Tests
 		// Mutable fake: properties use `set` (not `init`) so tests can change state after the
 		// VM has subscribed to OnItemChanged, then call RaiseChanged() to verify the VM
 		// re-derives. Object initializer syntax still works at construction time.
-		sealed class FakeCatalogItem : IToolCatalogItem
+		sealed class FakeCatalogItem : IToolProfileCatalogItem
 		{
 			public ToolId Id { get; init; } = new ToolId("test-tool");
 			public string Name { get; set; } = "TestTool";
@@ -40,6 +41,8 @@ namespace UnrealToolbox.Tests
 			public IReadOnlyList<ToolExtensionInfo> ToolExtensions { get; set; } = Array.Empty<ToolExtensionInfo>();
 			public bool IsPinned { get; set; }
 			public int PinOrder { get; set; }
+			public IReadOnlyList<ToolLaunchProfile> Profiles { get; set; } = Array.Empty<ToolLaunchProfile>();
+			public bool CanRun => Profiles.Count == 1;
 
 			public int InstallCalls { get; private set; }
 			public int UninstallCalls { get; private set; }
@@ -51,25 +54,59 @@ namespace UnrealToolbox.Tests
 			public void Uninstall() => UninstallCalls++;
 			public void Run() { }
 			public void OpenDirectory() => OpenDirectoryCalls++;
+			public IReadOnlyList<ToolLaunchProfile> GetProfiles() => Profiles;
+			public bool RunProfile(ToolLaunchProfileId profileId) => false;
 
 			/// <summary>Raises OnItemChanged. Tests should mutate state first, then call this.</summary>
 			public void RaiseChanged() => OnItemChanged?.Invoke();
 		}
 
-		sealed class FakeCatalog : IToolCatalog
+		sealed class FakeCatalog : IToolCatalog, IWorkspaceProfileLoading
 		{
 			public IReadOnlyList<IToolCatalogItem> Items { get; } = Array.Empty<IToolCatalogItem>();
 			public Task InitialRefreshCompletedTask { get; } = Task.CompletedTask;
 			public bool AutoUpdate { get; set; } = true;
+			public bool IsLoadingWorkspaceProfiles { get; set; }
+			public bool HasStaleWorkspaceProfiles { get; set; }
+			public DateTimeOffset? WorkspaceProfileLoadingStartedAt { get; set; }
 #pragma warning disable CS0067 // Event needed to satisfy IToolCatalog; tests don't fire it.
 			public event Action? OnItemsChanged;
 #pragma warning restore CS0067
+			public event Action? OnWorkspaceProfileLoadingChanged;
 			public void RequestUpdate() { }
 			public void SetPinned(ToolId id, bool pinned) { }
+			public void RaiseProfileLoadingChanged() => OnWorkspaceProfileLoadingChanged?.Invoke();
+		}
+
+		sealed class CultureScope : IDisposable
+		{
+			readonly CultureInfo _originalCulture;
+
+			public CultureScope(string decimalSeparator)
+			{
+				_originalCulture = CultureInfo.CurrentCulture;
+				CultureInfo testCulture = (CultureInfo)_originalCulture.Clone();
+				testCulture.NumberFormat.NumberDecimalSeparator = decimalSeparator;
+				CultureInfo.CurrentCulture = testCulture;
+			}
+
+			public void Dispose()
+			{
+				CultureInfo.CurrentCulture = _originalCulture;
+			}
 		}
 
 		static ToolsWindowItemViewModel CreateVm(FakeCatalogItem item)
-			=> new ToolsWindowItemViewModel(item, new FakeCatalog());
+			=> CreateVm(item, new FakeCatalog());
+
+		static ToolsWindowItemViewModel CreateVm(FakeCatalogItem item, IToolCatalog catalog)
+			=> new ToolsWindowItemViewModel(item, catalog);
+
+		static void AssertProfileLoadingText(string prefix, string actual)
+		{
+			string decimalSeparator = Regex.Escape(CultureInfo.CurrentCulture.NumberFormat.NumberDecimalSeparator);
+			Assert.Matches($"^{Regex.Escape(prefix)}\\(\\d+{decimalSeparator}\\ds\\)$", actual);
+		}
 
 		static CurrentToolDeploymentInfo MakeCurrent(ToolConfig config)
 			=> new CurrentToolDeploymentInfo(
@@ -201,6 +238,106 @@ namespace UnrealToolbox.Tests
 			Assert.Equal(1, item.OpenDirectoryCalls);
 		}
 
+		[AvaloniaTheory]
+		[InlineData(".")]
+		[InlineData(",")]
+		public void WorkspaceToolShowsProfileLoadingUntilDiscoveryCompletes(string decimalSeparator)
+		{
+			using CultureScope cultureScope = new CultureScope(decimalSeparator);
+			FakeCatalog catalog = new FakeCatalog
+			{
+				IsLoadingWorkspaceProfiles = true,
+				WorkspaceProfileLoadingStartedAt = DateTimeOffset.UtcNow.AddSeconds(-2.2),
+			};
+			FakeCatalogItem item = new FakeCatalogItem
+			{
+				Current = MakeCurrent(new ToolConfig
+				{
+					RunCommand = new ToolCommand { WorkspaceTool = true, FileName = "Tool.exe" },
+				}),
+			};
+
+			using ToolsWindowItemViewModel vm = CreateVm(item, catalog);
+
+			Assert.True(vm.ShowProfileLoading);
+			Assert.True(vm.IsProfileRefreshing);
+			AssertProfileLoadingText("Loading profiles...", vm.ProfileLoadingText);
+
+			catalog.IsLoadingWorkspaceProfiles = false;
+			catalog.RaiseProfileLoadingChanged();
+
+			Assert.False(vm.ShowProfileLoading);
+		}
+
+		[AvaloniaFact]
+		public void CachedWorkspaceProfilesShowRefreshStatus()
+		{
+			FakeCatalog catalog = new FakeCatalog
+			{
+				IsLoadingWorkspaceProfiles = true,
+				WorkspaceProfileLoadingStartedAt = DateTimeOffset.UtcNow,
+			};
+			FakeCatalogItem item = new FakeCatalogItem
+			{
+				Current = MakeCurrent(new ToolConfig
+				{
+					RunCommand = new ToolCommand { WorkspaceTool = true, FileName = "Tool.exe" },
+				}),
+				Profiles = new[]
+				{
+					new ToolLaunchProfile
+					{
+						Id = new ToolLaunchProfileId
+						{
+							DeploymentId = new ToolDeploymentId(BinaryId.Parse("000000000000000000000001")),
+						},
+						Name = "Cached Profile",
+						Command = new ToolCommand { FileName = "Tool.exe" },
+					},
+				},
+			};
+
+			using ToolsWindowItemViewModel vm = CreateVm(item, catalog);
+
+			Assert.True(vm.ShowProfileLoading);
+			Assert.True(vm.IsProfileRefreshing);
+			AssertProfileLoadingText("Cached profiles, refreshing workspaces...", vm.ProfileLoadingText);
+		}
+
+		[AvaloniaFact]
+		public void StaleCachedWorkspaceProfilesRemainVisibleAfterRefreshFailure()
+		{
+			FakeCatalog catalog = new FakeCatalog
+			{
+				HasStaleWorkspaceProfiles = true,
+			};
+			FakeCatalogItem item = new FakeCatalogItem
+			{
+				Current = MakeCurrent(new ToolConfig
+				{
+					RunCommand = new ToolCommand { WorkspaceTool = true, FileName = "Tool.exe" },
+				}),
+				Profiles = new[]
+				{
+					new ToolLaunchProfile
+					{
+						Id = new ToolLaunchProfileId
+						{
+							DeploymentId = new ToolDeploymentId(BinaryId.Parse("000000000000000000000001")),
+						},
+						Name = "Cached Profile",
+						Command = new ToolCommand { FileName = "Tool.exe" },
+					},
+				},
+			};
+
+			using ToolsWindowItemViewModel vm = CreateVm(item, catalog);
+
+			Assert.True(vm.ShowProfileLoading);
+			Assert.False(vm.IsProfileRefreshing);
+			Assert.Equal("Using cached profiles (refresh incomplete)", vm.ProfileLoadingText);
+		}
+
 		// ---------- OnItemChanged re-derivation tests ----------
 		// The VM subscribes to _item.OnItemChanged in its ctor and calls UpdateFromModel on
 		// every fire. A regression where it stops listening would silently freeze the UI
@@ -267,6 +404,33 @@ namespace UnrealToolbox.Tests
 
 			Assert.False(vm.ShowDependencies);
 			Assert.Equal(String.Empty, vm.DependencyText);
+		}
+
+		[AvaloniaFact]
+		public void QueuedProfileLoadingTickAfterDisposeDoesNotMutateText()
+		{
+			FakeCatalog catalog = new FakeCatalog
+			{
+				IsLoadingWorkspaceProfiles = true,
+				WorkspaceProfileLoadingStartedAt = DateTimeOffset.UtcNow,
+			};
+			FakeCatalogItem item = new FakeCatalogItem
+			{
+				Current = MakeCurrent(new ToolConfig
+				{
+					RunCommand = new ToolCommand { WorkspaceTool = true, FileName = "Tool.exe" },
+				}),
+			};
+			ToolsWindowItemViewModel vm = CreateVm(item, catalog);
+			string originalText = vm.ProfileLoadingText;
+			vm.Dispose();
+
+			FieldInfo startedAtField = Assert.IsAssignableFrom<FieldInfo>(typeof(ToolsWindowItemViewModel).GetField("_profileLoadingStartedAt", BindingFlags.Instance | BindingFlags.NonPublic));
+			startedAtField.SetValue(vm, DateTimeOffset.UtcNow.AddMinutes(-1.0));
+			MethodInfo tickMethod = Assert.IsAssignableFrom<MethodInfo>(typeof(ToolsWindowItemViewModel).GetMethod("OnProfileLoadingTimerTick", BindingFlags.Instance | BindingFlags.NonPublic));
+			tickMethod.Invoke(vm, new object?[] { null, EventArgs.Empty });
+
+			Assert.Equal(originalText, vm.ProfileLoadingText);
 		}
 	}
 }

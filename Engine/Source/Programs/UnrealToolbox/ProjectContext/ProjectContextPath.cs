@@ -19,6 +19,11 @@ namespace UnrealToolbox
 			return isLinux ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase;
 		}
 
+		internal static string NormalizeProjectPath(string projectPath)
+		{
+			return projectPath.Replace(Path.AltDirectorySeparatorChar, Path.DirectorySeparatorChar);
+		}
+
 		public static bool TryGetRelativePath(string rootDirectory, string candidatePath, out string relativePath)
 		{
 			return TryGetRelativePath(rootDirectory, candidatePath, Comparison, out relativePath);

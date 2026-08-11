@@ -27,15 +27,7 @@ namespace UnrealToolbox
 					continue;
 				}
 
-				Dictionary<string, string> properties = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-				HashSet<string> ambiguousProperties = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-				foreach ((string key, string value) in context.Properties)
-				{
-					if (!properties.TryAdd(key, value))
-					{
-						ambiguousProperties.Add(key);
-					}
-				}
+				CreatePropertyLookup(context, out Dictionary<string, string> properties, out HashSet<string> ambiguousProperties);
 
 				if (TryExpandTemplate(template, properties, ambiguousProperties, out ToolCommand? command))
 				{
@@ -82,6 +74,63 @@ namespace UnrealToolbox
 			return true;
 		}
 
+		internal static bool HasResolvableContextProperties(ToolCommand template, ProjectContext context)
+			=> HasResolvableContextProperties(template, context, out _);
+
+		internal static bool HasResolvableContextProperties(
+			ToolCommand template,
+			ProjectContext context,
+			out bool requiresAuthoritativeRefresh)
+		{
+			requiresAuthoritativeRefresh = false;
+			if (String.IsNullOrEmpty(template.FileName)
+				|| s_propertyPattern.IsMatch(template.FileName))
+			{
+				return false;
+			}
+
+			CreatePropertyLookup(context, out Dictionary<string, string> properties, out HashSet<string> ambiguousProperties);
+			if (!TryExpand(template.Name, properties, ambiguousProperties, out _)
+				|| !TryExpand(template.WorkingDirectory, properties, ambiguousProperties, out _))
+			{
+				requiresAuthoritativeRefresh = true;
+				return false;
+			}
+
+			if (template.Arguments != null)
+			{
+				foreach (string argument in template.Arguments)
+				{
+					if (argument == null)
+					{
+						return false;
+					}
+					if (!TryExpand(argument, properties, ambiguousProperties, out _))
+					{
+						requiresAuthoritativeRefresh = true;
+						return false;
+					}
+				}
+			}
+			return true;
+		}
+
+		static void CreatePropertyLookup(
+			ProjectContext context,
+			out Dictionary<string, string> properties,
+			out HashSet<string> ambiguousProperties)
+		{
+			properties = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+			ambiguousProperties = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+			foreach ((string key, string value) in context.Properties)
+			{
+				if (!properties.TryAdd(key, value))
+				{
+					ambiguousProperties.Add(key);
+				}
+			}
+		}
+
 		/// <summary>
 		/// Expands a template ToolCommand with workspace properties.
 		/// </summary>
@@ -92,7 +141,8 @@ namespace UnrealToolbox
 			out ToolCommand? command)
 		{
 			command = null;
-			if (s_propertyPattern.IsMatch(template.FileName)
+			if (String.IsNullOrEmpty(template.FileName)
+				|| s_propertyPattern.IsMatch(template.FileName)
 				|| !TryExpand(template.Name, properties, ambiguousProperties, out string? name)
 				|| !TryExpand(template.WorkingDirectory, properties, ambiguousProperties, out string? workingDirectory))
 			{

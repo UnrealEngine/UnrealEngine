@@ -885,7 +885,7 @@ namespace UnrealToolbox
 			{
 				return isInstalled;
 			}
-			return _hasCompletedInitialRefresh || !isInstalled;
+			return _hasCompletedInitialRefresh || !isInstalled || item.Item.Current != null;
 		}
 
 		int GetSortGroup(ToolsWindowItemViewModel item)

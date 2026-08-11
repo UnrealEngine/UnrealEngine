@@ -292,8 +292,8 @@
 													<StackPanel Orientation="Horizontal" Spacing="4">
 														<TextBlock Text="{Binding ProfileCount, StringFormat='({0} profiles)'}" FontSize="12" Foreground="{DynamicResource TextFillColorTertiaryBrush}" VerticalAlignment="Center"/>
 														<ui:FASymbolIcon Symbol="ChevronDown" FontSize="10" Foreground="{DynamicResource TextFillColorTertiaryBrush}" VerticalAlignment="Center"
-																		 RenderTransformOrigin="50%,50%"
-																		 RenderTransform="{Binding IsProfilesExpanded, Converter={x:Static local:BoolToRotateConverter.Instance}}">
+																			 RenderTransformOrigin="50%,50%"
+																			 RenderTransform="{Binding IsProfilesExpanded, Converter={x:Static local:BoolToRotateConverter.Instance}}">
 															<ui:FASymbolIcon.Transitions>
 																<Transitions>
 																	<TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.2" Easing="CubicEaseOut"/>
@@ -302,6 +302,10 @@
 														</ui:FASymbolIcon>
 													</StackPanel>
 												</Button>
+												<StackPanel IsVisible="{Binding ShowProfileLoading}" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+													<ui:FAProgressRing Width="12" Height="12" VerticalAlignment="Center" IsVisible="{Binding IsProfileRefreshing}"/>
+													<TextBlock Text="{Binding ProfileLoadingText}" FontSize="12" Foreground="{DynamicResource TextFillColorTertiaryBrush}" VerticalAlignment="Center"/>
+												</StackPanel>
 											</StackPanel>
 											<TextBlock Text="{Binding Description}" FontSize="12" FontWeight="Light" Foreground="{DynamicResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"/>
 											<TextBlock Text="{Binding DependencyText}" FontSize="11" FontStyle="Italic" Foreground="{DynamicResource TextFillColorTertiaryBrush}" IsVisible="{Binding ShowDependencies}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding DependencyText}"/>

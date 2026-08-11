@@ -255,9 +255,10 @@ namespace UnrealToolbox.Tests
 			string altRoot = Path.Combine(Path.GetTempPath(), "AltRoot");
 			InfoRecord info = new InfoRecord { ClientRoot = altRoot };
 
-			Assert.True(PerforceProjectContextSource.TryGetClientRoot(info, _ => true, out string? rootDirectory, out string? issue));
+			Assert.True(PerforceProjectContextSource.TryGetClientRoot(info, _ => true, out string? rootDirectory, out string? issue, out bool issueIsTransient));
 			Assert.Equal(Path.GetFullPath(altRoot), rootDirectory);
 			Assert.Null(issue);
+			Assert.False(issueIsTransient);
 		}
 
 		[Fact]
@@ -275,9 +276,10 @@ namespace UnrealToolbox.Tests
 					: Path.GetFullPath(actualRoot);
 				InfoRecord info = new InfoRecord { ClientRoot = reportedRoot };
 
-				Assert.True(PerforceProjectContextSource.TryGetClientRoot(info, Directory.Exists, out string? rootDirectory, out string? issue));
+				Assert.True(PerforceProjectContextSource.TryGetClientRoot(info, Directory.Exists, out string? rootDirectory, out string? issue, out bool issueIsTransient));
 				Assert.Equal(expectedRoot, rootDirectory);
 				Assert.Null(issue);
+				Assert.False(issueIsTransient);
 			}
 			finally
 			{
@@ -308,13 +310,67 @@ namespace UnrealToolbox.Tests
 		}
 
 		[Fact]
-		public void MissingClientSpecificRootProducesWorkspaceIssue()
+		public void MissingClientSpecificRootFromPerforceInfoProducesPermanentWorkspaceIssue()
 		{
 			InfoRecord info = new InfoRecord();
 
-			Assert.False(PerforceProjectContextSource.TryGetClientRoot(info, _ => true, out string? rootDirectory, out string? issue));
+			Assert.False(PerforceProjectContextSource.TryGetClientRoot(info, _ => true, out string? rootDirectory, out string? issue, out bool issueIsTransient));
 			Assert.Null(rootDirectory);
 			Assert.Equal("The client does not define a local root.", issue);
+			Assert.False(issueIsTransient);
+		}
+
+		[Fact]
+		public void InvalidClientSpecificRootProducesPermanentWorkspaceIssue()
+		{
+			InfoRecord info = new InfoRecord { ClientRoot = "\0" };
+
+			Assert.False(PerforceProjectContextSource.TryGetClientRoot(info, _ => true, out string? rootDirectory, out string? issue, out bool issueIsTransient));
+			Assert.Null(rootDirectory);
+			Assert.Equal("The client root is invalid.", issue);
+			Assert.False(issueIsTransient);
+		}
+
+		[Fact]
+		public void OverlongClientSpecificRootProducesPermanentWorkspaceIssue()
+		{
+			Assert.SkipUnless(OperatingSystem.IsWindows(), "Uses Windows path length validation.");
+			InfoRecord info = new InfoRecord { ClientRoot = "C:\\" + new string('a', 32768) };
+
+			Assert.False(PerforceProjectContextSource.TryGetClientRoot(info, _ => true, out string? rootDirectory, out string? issue, out bool issueIsTransient));
+			Assert.Null(rootDirectory);
+			Assert.Equal("The client root is invalid.", issue);
+			Assert.False(issueIsTransient);
+		}
+
+		[Fact]
+		public void MissingClientSpecificRootProducesPermanentWorkspaceIssue()
+		{
+			InfoRecord info = new InfoRecord { ClientRoot = Path.Combine(Path.GetTempPath(), "UnmountedWorkspace") };
+
+			Assert.False(PerforceProjectContextSource.TryGetClientRoot(info, _ => false, out string? rootDirectory, out string? issue, out bool issueIsTransient));
+			Assert.Null(rootDirectory);
+			Assert.Equal("The client root does not exist locally.", issue);
+			Assert.False(issueIsTransient);
+		}
+
+		[Theory]
+		[InlineData(PerforceGenericCode.Client, false)]
+		[InlineData(PerforceGenericCode.Comm, true)]
+		public void ClientInspectionPerforceErrorsClassifyTransientState(PerforceGenericCode genericCode, bool expectedTransient)
+		{
+			PerforceError error = (PerforceError)Activator.CreateInstance(typeof(PerforceError), nonPublic: true)!;
+			error.Data = "client inspection failed";
+			error.Generic = genericCode;
+			PerforceException exception = new PerforceException(error);
+
+			Assert.Equal(expectedTransient, PerforceProjectContextSource.IsTransientClientInspectionFailure(exception));
+		}
+
+		[Fact]
+		public void UnexpectedClientInspectionErrorsRemainTransient()
+		{
+			Assert.True(PerforceProjectContextSource.IsTransientClientInspectionFailure(new IOException("network failure")));
 		}
 
 		[Fact]

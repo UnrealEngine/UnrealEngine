@@ -28,7 +28,7 @@ namespace UnrealToolbox.Tests
 				Availability = ProjectContextAvailability.Available
 			});
 
-			ProjectContext context = Assert.Single(await CreateProvider(result).DiscoverAsync(default));
+			ProjectContext context = Assert.Single((await CreateProvider(result).DiscoverAsync(default)).Contexts);
 
 			Assert.Equal(ProjectContextAvailability.Available, context.Availability);
 			Assert.Equal(workspaceRoot, context.Properties["WorkspaceRoot"]);
@@ -51,7 +51,7 @@ namespace UnrealToolbox.Tests
 				CreateProject("Game/Game.uproject"),
 				CreateProject("Samples/ShooterGame.uproject"));
 
-			IReadOnlyList<ProjectContext> contexts = await CreateProvider(result).DiscoverAsync(default);
+			IReadOnlyList<ProjectContext> contexts = (await CreateProvider(result).DiscoverAsync(default)).Contexts;
 
 			Assert.Equal(2, contexts.Count);
 			Assert.Single(contexts.Select(x => x.Workspace.Id).Distinct());
@@ -68,7 +68,7 @@ namespace UnrealToolbox.Tests
 				UnavailableReason = "No mapped Engine/Build/Build.version was found."
 			};
 
-			ProjectContext context = Assert.Single(await CreateProvider(CreateDiscovery(project)).DiscoverAsync(default));
+			ProjectContext context = Assert.Single((await CreateProvider(CreateDiscovery(project)).DiscoverAsync(default)).Contexts);
 
 			Assert.Equal(ProjectContextAvailability.Unavailable, context.Availability);
 			Assert.Equal(project.UnavailableReason, context.UnavailableReason);
@@ -86,7 +86,7 @@ namespace UnrealToolbox.Tests
 				UnavailableReason = "The branch marker has multiple depot mappings."
 			};
 
-			ProjectContext context = Assert.Single(await CreateProvider(CreateDiscovery(project)).DiscoverAsync(default));
+			ProjectContext context = Assert.Single((await CreateProvider(CreateDiscovery(project)).DiscoverAsync(default)).Contexts);
 
 			Assert.Equal(ProjectContextAvailability.Ambiguous, context.Availability);
 			Assert.Equal(project.UnavailableReason, context.UnavailableReason);
@@ -99,7 +99,7 @@ namespace UnrealToolbox.Tests
 			PerforceProjectCandidate first = CreateProject("Game/Game.uproject");
 			PerforceProjectCandidate second = first with { DepotFile = "//Overlay/Game/Game.uproject" };
 
-			ProjectContext context = Assert.Single(await CreateProvider(CreateDiscovery(first, second)).DiscoverAsync(default));
+			ProjectContext context = Assert.Single((await CreateProvider(CreateDiscovery(first, second)).DiscoverAsync(default)).Contexts);
 
 			Assert.Equal(ProjectContextAvailability.Ambiguous, context.Availability);
 			Assert.Equal("Project 'Game/Game.uproject' has multiple depot mappings in client 'client-main'.", context.UnavailableReason);
@@ -110,12 +110,27 @@ namespace UnrealToolbox.Tests
 		{
 			PerforceDiscoveryResult result = CreateDiscovery(CreateProject("Game/Game.uproject")) with
 			{
-				Issues = new[] { new PerforceWorkspaceIssue { ClientName = "broken-client", Message = "inspection failed" } }
+				Issues = new[] { new PerforceWorkspaceIssue { ClientName = "broken-client", Message = "inspection failed", IsTransient = true } }
 			};
 
-			IReadOnlyList<ProjectContext> contexts = await CreateProvider(result).DiscoverAsync(default);
+			ProjectContextDiscoveryResult discovery = await CreateProvider(result).DiscoverAsync(default);
 
-			Assert.Single(contexts);
+			Assert.False(discovery.IsComplete);
+			Assert.Single(discovery.Contexts);
+		}
+
+		[Fact]
+		public async Task PermanentWorkspaceInspectionIssueAllowsAuthoritativeDiscovery()
+		{
+			PerforceDiscoveryResult result = CreateDiscovery(CreateProject("Game/Game.uproject")) with
+			{
+				Issues = new[] { new PerforceWorkspaceIssue { ClientName = "stale-client", Message = "client root is unavailable", IsTransient = false } }
+			};
+
+			ProjectContextDiscoveryResult discovery = await CreateProvider(result).DiscoverAsync(default);
+
+			Assert.True(discovery.IsComplete);
+			Assert.Single(discovery.Contexts);
 		}
 
 		[Theory]
@@ -127,7 +142,7 @@ namespace UnrealToolbox.Tests
 			PerforceWorkspaceCandidate workspace = Assert.Single(result.Workspaces) with { ClientName = clientName };
 			result = result with { ServerIdentity = "server-id", IsCaseSensitive = isCaseSensitive, Workspaces = new[] { workspace } };
 
-			ProjectContext context = Assert.Single(await CreateProvider(result).DiscoverAsync(default));
+			ProjectContext context = Assert.Single((await CreateProvider(result).DiscoverAsync(default)).Contexts);
 
 			Assert.Equal(expectedKey, context.Workspace.Id.WorkspaceKey);
 		}

@@ -1,55 +1,114 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using EpicGames.Core;
 using Microsoft.Extensions.Logging;
 
 namespace UnrealToolbox
 {
-	class ProjectContextService : IProjectContextService
+	class ProjectContextService : IProjectContextService, IAsyncDisposable
 	{
 		readonly IReadOnlyList<IProjectContextProvider> _providers;
 		readonly ILogger<ProjectContextService> _logger;
 		readonly TimeSpan _providerTimeout;
+		readonly ProjectContextCache? _cache;
+		readonly Task _cacheLoadTask;
 		readonly object _lockObject = new object();
-		readonly Dictionary<IProjectContextProvider, Task<IReadOnlyList<ProjectContext>>> _providerDiscoveryTasks = new Dictionary<IProjectContextProvider, Task<IReadOnlyList<ProjectContext>>>(ReferenceEqualityComparer.Instance);
+		readonly object _disposeLockObject = new object();
+		readonly CancellationTokenSource _lifetimeCancellationSource = new CancellationTokenSource();
+		readonly Dictionary<IProjectContextProvider, Task<ProjectContextDiscoveryResult>> _providerDiscoveryTasks = new Dictionary<IProjectContextProvider, Task<ProjectContextDiscoveryResult>>(ReferenceEqualityComparer.Instance);
 		ProjectContextSnapshot _snapshot = ProjectContextSnapshot.Empty;
 		bool _hasSnapshot;
+		bool _stopped;
 		Task<ProjectContextSnapshot>? _refreshTask;
+		Task? _stopTask;
+		Task? _disposeTask;
 
 		public ProjectContextService(IEnumerable<IProjectContextProvider> providers, ILogger<ProjectContextService> logger)
-			: this(providers, logger, TimeSpan.FromMinutes(1.0))
+			: this(providers, logger, TimeSpan.FromMinutes(1.0), FileReference.Combine(Program.DataDir, "ProjectContexts.json"))
 		{
 		}
 
 		internal ProjectContextService(IEnumerable<IProjectContextProvider> providers, ILogger<ProjectContextService> logger, TimeSpan providerTimeout)
+			: this(providers, logger, providerTimeout, (FileReference?)null)
+		{
+		}
+
+		internal ProjectContextService(IEnumerable<IProjectContextProvider> providers, ILogger<ProjectContextService> logger, TimeSpan providerTimeout, FileReference? cacheFile)
+			: this(providers, logger, providerTimeout, cacheFile, null)
+		{
+		}
+
+		internal ProjectContextService(IEnumerable<IProjectContextProvider> providers, ILogger<ProjectContextService> logger, TimeSpan providerTimeout, FileReference? cacheFile, ProjectContextCache? cacheOverride)
 		{
 			_providers = providers.ToList();
 			_logger = logger;
 			_providerTimeout = providerTimeout;
+			_cache = cacheOverride ?? (cacheFile == null ? null : new ProjectContextCache(cacheFile));
+			_cacheLoadTask = _cache == null ? Task.CompletedTask : Task.Run(LoadCache);
 		}
 
-		public Task<ProjectContextSnapshot> GetSnapshotAsync(CancellationToken cancellationToken = default)
+		void LoadCache()
 		{
-			return GetOrStartRefresh(forceRefresh: false).WaitAsync(cancellationToken);
+			try
+			{
+				string? cacheFailureReason = null;
+				if (_cache != null && _cache.TryLoad(out ProjectContextSnapshot cachedSnapshot, out DateTimeOffset cachedSavedAt, out cacheFailureReason))
+				{
+					lock (_lockObject)
+					{
+						if (_stopped)
+						{
+							return;
+						}
+						_snapshot = cachedSnapshot;
+						_hasSnapshot = true;
+					}
+					_logger.LogInformation(
+						"Loaded {ContextCount} project contexts from {CacheFreshness} cache",
+						cachedSnapshot.Contexts.Count,
+						ProjectContextCache.IsFresh(cachedSavedAt) ? "fresh" : "stale");
+				}
+				else if (cacheFailureReason != null)
+				{
+					_logger.LogWarning("Unable to load project context cache: {Message}", cacheFailureReason);
+				}
+			}
+			catch (Exception ex)
+			{
+				_logger.LogWarning(ex, "Unable to load project context cache due to an unexpected error.");
+			}
+		}
+
+		public async Task<ProjectContextSnapshot> GetSnapshotAsync(CancellationToken cancellationToken = default)
+		{
+			cancellationToken.ThrowIfCancellationRequested();
+			await _cacheLoadTask.WaitAsync(cancellationToken);
+
+			ProjectContextSnapshot snapshot;
+			lock (_lockObject)
+			{
+				snapshot = _snapshot;
+			}
+			return snapshot;
 		}
 
 		public Task<ProjectContextSnapshot> RefreshAsync(CancellationToken cancellationToken = default)
 		{
-			return GetOrStartRefresh(forceRefresh: true).WaitAsync(cancellationToken);
+			return GetOrStartRefresh().WaitAsync(cancellationToken);
 		}
 
-		Task<ProjectContextSnapshot> GetOrStartRefresh(bool forceRefresh)
+		Task<ProjectContextSnapshot> GetOrStartRefresh()
 		{
 			lock (_lockObject)
 			{
+				if (_stopped)
+				{
+					return Task.FromCanceled<ProjectContextSnapshot>(new CancellationToken(true));
+				}
 				if (_refreshTask != null)
 				{
 					return _refreshTask;
 				}
-				if (!forceRefresh && _hasSnapshot)
-				{
-					return Task.FromResult(_snapshot);
-				}
-
 				TaskCompletionSource<ProjectContextSnapshot> source = new TaskCompletionSource<ProjectContextSnapshot>(TaskCreationOptions.RunContinuationsAsynchronously);
 				Task<ProjectContextSnapshot> task = source.Task;
 				_refreshTask = task;
@@ -64,22 +123,55 @@ namespace UnrealToolbox
 			Exception? exception = null;
 			try
 			{
-				IReadOnlyList<ProjectContext>[] providerContexts = await Task.WhenAll(_providers.Select(DiscoverProviderAsync));
+				await _cacheLoadTask.WaitAsync(_lifetimeCancellationSource.Token);
+				ProjectContextDiscoveryResult[] providerResults = await Task.WhenAll(_providers.Select(DiscoverProviderAsync));
 				StringComparer localPathComparer = ProjectContextPath.Comparer;
-				snapshot = new ProjectContextSnapshot
+				ProjectContextSnapshot discoveredSnapshot = new ProjectContextSnapshot
 				{
-					Contexts = providerContexts.SelectMany(x => x)
+					Contexts = providerResults.SelectMany(x => x.Contexts)
 						.OrderBy(x => x.Id.WorkspaceId.ProviderId, StringComparer.Ordinal)
 						.ThenBy(x => x.Workspace.DisplayName, StringComparer.OrdinalIgnoreCase)
 						.ThenBy(x => x.Id.WorkspaceId.WorkspaceKey, StringComparer.Ordinal)
 						.ThenBy(x => x.Id.ProjectPath, localPathComparer)
-						.ToList()
+						.ToList(),
+					IsComplete = providerResults.All(x => x.IsComplete)
 				};
+				bool refreshSucceeded = discoveredSnapshot.IsComplete;
+				DateTimeOffset? authoritativeRefreshTime = refreshSucceeded ? DateTimeOffset.UtcNow : null;
+				if (authoritativeRefreshTime.HasValue)
+				{
+					discoveredSnapshot = discoveredSnapshot with { LastAuthoritativeRefreshTime = authoritativeRefreshTime };
+				}
 
 				lock (_lockObject)
 				{
-					_snapshot = snapshot;
-					_hasSnapshot = true;
+					if (refreshSucceeded)
+					{
+						_snapshot = discoveredSnapshot;
+						_hasSnapshot = true;
+					}
+					else
+					{
+						_snapshot = _hasSnapshot
+							? ProjectContextSnapshot.MergeIncomplete(_snapshot, discoveredSnapshot)
+							: discoveredSnapshot;
+						_hasSnapshot = true;
+					}
+					snapshot = refreshSucceeded
+						? _snapshot
+						: _snapshot;
+				}
+
+				if (refreshSucceeded && _cache != null)
+				{
+					try
+					{
+						_cache.Save(discoveredSnapshot, authoritativeRefreshTime!.Value);
+					}
+					catch (Exception ex)
+					{
+						_logger.LogWarning(ex, "Unable to save project context cache: {Message}", ex.Message);
+					}
 				}
 			}
 			catch (Exception ex)
@@ -105,13 +197,32 @@ namespace UnrealToolbox
 			}
 		}
 
-		async Task<IReadOnlyList<ProjectContext>> DiscoverProviderAsync(IProjectContextProvider provider)
+		async Task<ProjectContextDiscoveryResult> DiscoverProviderAsync(IProjectContextProvider provider)
 		{
-			using CancellationTokenSource timeout = new CancellationTokenSource(_providerTimeout);
+			CancellationTokenSource? timeout = null;
+			CancellationTokenSource? cancellationSource = null;
+			CancellationToken timeoutToken = default;
+			bool cancellationSourcesOwnedByDiscovery = false;
 			try
 			{
-				Task<IReadOnlyList<ProjectContext>> discoveryTask = GetOrStartProviderDiscovery(provider, timeout.Token);
-				IReadOnlyList<ProjectContext> contexts = await discoveryTask.WaitAsync(timeout.Token);
+				timeout = new CancellationTokenSource(_providerTimeout);
+				timeoutToken = timeout.Token;
+				cancellationSource = CancellationTokenSource.CreateLinkedTokenSource(timeoutToken, _lifetimeCancellationSource.Token);
+				CancellationTokenSource timeoutSource = timeout;
+				CancellationTokenSource cancellationSourceValue = cancellationSource;
+				Task<ProjectContextDiscoveryResult> discoveryTask = GetOrStartProviderDiscovery(
+					provider,
+					timeoutSource,
+					cancellationSourceValue,
+					out cancellationSourcesOwnedByDiscovery,
+					cancellationSourceValue.Token);
+				if (cancellationSourcesOwnedByDiscovery)
+				{
+					timeout = null;
+					cancellationSource = null;
+				}
+				ProjectContextDiscoveryResult result = await discoveryTask.WaitAsync(cancellationSourceValue.Token);
+				IReadOnlyList<ProjectContext> contexts = result.Contexts;
 				if (contexts.Any(context =>
 					!String.Equals(context.Id.WorkspaceId.ProviderId, provider.ProviderId, StringComparison.Ordinal)
 					|| !String.Equals(context.Workspace.Id.ProviderId, provider.ProviderId, StringComparison.Ordinal)
@@ -123,13 +234,18 @@ namespace UnrealToolbox
 						provider.ProviderId,
 						"returned an invalid result",
 						message);
-					return Array.Empty<ProjectContext>();
+					return new ProjectContextDiscoveryResult(Array.Empty<ProjectContext>(), false);
 				}
-				return contexts;
+				return result;
 			}
 			catch (Exception ex)
 			{
-				bool timedOut = ex is OperationCanceledException && timeout.IsCancellationRequested;
+				if (_lifetimeCancellationSource.IsCancellationRequested)
+				{
+					return new ProjectContextDiscoveryResult(Array.Empty<ProjectContext>(), false);
+				}
+
+				bool timedOut = ex is OperationCanceledException && timeoutToken.IsCancellationRequested;
 				string failureCategory = timedOut ? "timed out" : "failed";
 				string message = timedOut ? $"Discovery timed out after {_providerTimeout.TotalSeconds} seconds." : ex.Message;
 				_logger.LogWarning(
@@ -138,15 +254,26 @@ namespace UnrealToolbox
 					provider.ProviderId,
 					failureCategory,
 					message);
-				return Array.Empty<ProjectContext>();
+				return new ProjectContextDiscoveryResult(Array.Empty<ProjectContext>(), false);
+			}
+			finally
+			{
+				cancellationSource?.Dispose();
+				timeout?.Dispose();
 			}
 		}
 
-		Task<IReadOnlyList<ProjectContext>> GetOrStartProviderDiscovery(IProjectContextProvider provider, CancellationToken cancellationToken)
+		Task<ProjectContextDiscoveryResult> GetOrStartProviderDiscovery(
+			IProjectContextProvider provider,
+			CancellationTokenSource timeout,
+			CancellationTokenSource cancellationSource,
+			out bool cancellationSourcesOwnedByDiscovery,
+			CancellationToken cancellationToken)
 		{
+			cancellationSourcesOwnedByDiscovery = false;
 			lock (_lockObject)
 			{
-				if (_providerDiscoveryTasks.TryGetValue(provider, out Task<IReadOnlyList<ProjectContext>>? currentTask))
+				if (_providerDiscoveryTasks.TryGetValue(provider, out Task<ProjectContextDiscoveryResult>? currentTask))
 				{
 					if (!currentTask.IsCompleted)
 					{
@@ -154,24 +281,109 @@ namespace UnrealToolbox
 					}
 					_providerDiscoveryTasks.Remove(provider);
 				}
+				if (_stopped)
+				{
+					return Task.FromResult(new ProjectContextDiscoveryResult(Array.Empty<ProjectContext>(), false));
+				}
 
-				Task<IReadOnlyList<ProjectContext>> discoveryTask;
+				Task<ProjectContextDiscoveryResult> discoveryTask;
 				try
 				{
 					discoveryTask = Task.Run(() => provider.DiscoverAsync(cancellationToken), cancellationToken);
 				}
 				catch (Exception ex)
 				{
-					discoveryTask = Task.FromException<IReadOnlyList<ProjectContext>>(ex);
+					discoveryTask = Task.FromException<ProjectContextDiscoveryResult>(ex);
 				}
 
 				_providerDiscoveryTasks.Add(provider, discoveryTask);
-				_ = ObserveProviderDiscoveryAsync(provider, discoveryTask);
+				cancellationSourcesOwnedByDiscovery = true;
+				_ = ObserveProviderDiscoveryAsync(provider, discoveryTask, timeout, cancellationSource);
 				return discoveryTask;
 			}
 		}
 
-		async Task ObserveProviderDiscoveryAsync(IProjectContextProvider provider, Task<IReadOnlyList<ProjectContext>> discoveryTask)
+		public Task StopAsync(CancellationToken cancellationToken = default)
+		{
+			Task stopTask;
+			lock (_lockObject)
+			{
+				if (_stopTask == null)
+				{
+					_stopped = true;
+					Task<ProjectContextSnapshot>? refreshTask = _refreshTask;
+					Task<ProjectContextDiscoveryResult>[] providerTasks = _providerDiscoveryTasks.Values.ToArray();
+					_stopTask = StopCoreAsync(refreshTask, providerTasks);
+				}
+				stopTask = _stopTask;
+			}
+			return stopTask.WaitAsync(cancellationToken);
+		}
+
+		async Task StopCoreAsync(Task<ProjectContextSnapshot>? refreshTask, IReadOnlyList<Task<ProjectContextDiscoveryResult>> providerTasks)
+		{
+			try
+			{
+				await _lifetimeCancellationSource.CancelAsync();
+			}
+			catch (Exception ex)
+			{
+				_logger.LogError(ex, "A project context cancellation callback failed during shutdown.");
+			}
+
+			if (refreshTask != null)
+			{
+				try
+				{
+					await refreshTask;
+				}
+				catch (Exception ex)
+				{
+					_logger.LogDebug(ex, "Project context refresh stopped with an exception: {Message}", ex.Message);
+				}
+			}
+
+			foreach (Task<ProjectContextDiscoveryResult> providerTask in providerTasks)
+			{
+				try
+				{
+					await providerTask;
+				}
+				catch (Exception ex)
+				{
+					_logger.LogDebug(ex, "Project context provider stopped with an exception: {Message}", ex.Message);
+				}
+			}
+		}
+
+		public ValueTask DisposeAsync()
+		{
+			Task disposeTask;
+			lock (_disposeLockObject)
+			{
+				_disposeTask ??= DisposeCoreAsync();
+				disposeTask = _disposeTask;
+			}
+			return new ValueTask(disposeTask);
+		}
+
+		async Task DisposeCoreAsync()
+		{
+			try
+			{
+				await StopAsync(CancellationToken.None);
+			}
+			finally
+			{
+				_lifetimeCancellationSource.Dispose();
+			}
+		}
+
+		async Task ObserveProviderDiscoveryAsync(
+			IProjectContextProvider provider,
+			Task<ProjectContextDiscoveryResult> discoveryTask,
+			CancellationTokenSource timeout,
+			CancellationTokenSource cancellationSource)
 		{
 			try
 			{
@@ -184,12 +396,14 @@ namespace UnrealToolbox
 			{
 				lock (_lockObject)
 				{
-					if (_providerDiscoveryTasks.TryGetValue(provider, out Task<IReadOnlyList<ProjectContext>>? currentTask)
+					if (_providerDiscoveryTasks.TryGetValue(provider, out Task<ProjectContextDiscoveryResult>? currentTask)
 						&& ReferenceEquals(currentTask, discoveryTask))
 					{
 						_providerDiscoveryTasks.Remove(provider);
 					}
 				}
+				cancellationSource.Dispose();
+				timeout.Dispose();
 			}
 		}
 	}

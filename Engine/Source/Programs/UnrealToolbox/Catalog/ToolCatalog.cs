@@ -2,6 +2,7 @@
 
 using System.Diagnostics;
 using System.Net.NetworkInformation;
+using System.Runtime.ExceptionServices;
 using System.Text.Json;
 using EpicGames.Core;
 using EpicGames.Horde;
@@ -13,11 +14,14 @@ using Microsoft.Win32;
 
 namespace UnrealToolbox
 {
-	partial class ToolCatalog : IToolCatalog, IAsyncDisposable
+	partial class ToolCatalog : IToolCatalog, IWorkspaceProfileLoading, IAsyncDisposable
 	{
 		sealed record class ToolOperationResult(bool Success, ToolboxTelemetryErrorKind ErrorKind, int? ExitCode, ToolboxTelemetryInstallKind InstallKind, bool RequiresElevation);
 		sealed record class MarketplacePollResult(IReadOnlyList<MarketplaceTool> Tools, bool Success, ToolboxTelemetryErrorKind ErrorKind, ToolSourceKind? SourceKind, bool IsAuthoritative);
-
+		sealed record class WorkspaceProfileSnapshotResult(
+			IReadOnlyDictionary<ToolId, IReadOnlyList<ToolLaunchProfile>> Profiles,
+			IReadOnlyDictionary<ToolId, ToolDeploymentId> DeploymentIds,
+			bool RequiresAuthoritativeRefresh);
 		readonly List<IToolMarketplace> _marketplaces;
 		readonly ILogger _logger;
 		readonly IToolboxTelemetry _telemetry;
@@ -34,11 +38,15 @@ namespace UnrealToolbox
 		readonly AsyncEvent _cleanupEvent;
 		readonly BackgroundTask _cleanupTask;
 		readonly SemaphoreSlim _msiSemaphore;
+		readonly CancellationTokenSource _projectContextRefreshCancellationSource = new CancellationTokenSource();
+		readonly object _lifecycleLockObject = new object();
+		readonly object _disposeLockObject = new object();
 		readonly TaskCompletionSource<ToolCatalogRefreshSummary> _initialRefreshCompletion = new TaskCompletionSource<ToolCatalogRefreshSummary>(TaskCreationOptions.RunContinuationsAsynchronously);
 
 		ProjectContextSnapshot _projectContextSnapshot = ProjectContextSnapshot.Empty;
 		ProjectContextSnapshot _mainThreadProjectContextSnapshot = ProjectContextSnapshot.Empty;
 		IReadOnlyDictionary<ToolId, IReadOnlyList<ToolLaunchProfile>> _workspaceProfiles = new Dictionary<ToolId, IReadOnlyList<ToolLaunchProfile>>();
+		IReadOnlyDictionary<ToolId, ToolDeploymentId> _workspaceProfileDeploymentIds = new Dictionary<ToolId, ToolDeploymentId>();
 		IReadOnlyDictionary<ToolId, IReadOnlyList<ToolLaunchProfile>> _mainThreadWorkspaceProfiles;
 		readonly Dictionary<ToolId, IReadOnlyList<ToolLaunchProfile>> _mainThreadProfileCache = new Dictionary<ToolId, IReadOnlyList<ToolLaunchProfile>>();
 
@@ -49,12 +57,58 @@ namespace UnrealToolbox
 		IReadOnlyList<IToolCatalogItem> IToolCatalog.Items => _mainThreadItemList;
 
 		IReadOnlyDictionary<ToolId, Item> _items;
+		Task? _projectContextInitializationTask;
+		Task? _projectContextPreparationTask;
+		Task? _projectContextRefreshTask;
+		Task? _stopTask;
+		Task? _disposeTask;
+		bool _projectContextRefreshStopping;
+		bool _projectContextPreparationRefreshRequested;
+		long _projectContextRefreshGeneration;
+		int _workspaceProfileRefreshCount;
+		DateTimeOffset? _workspaceProfileLoadingStartedAt;
+		bool _hasStaleWorkspaceProfiles;
+		bool _projectContextSnapshotRequiresRefresh = true;
 
 		bool _autoUpdate = true;
 
 		public event Action? OnItemsChanged;
+		public event Action? OnWorkspaceProfileLoadingChanged;
 		public Task<ToolCatalogRefreshSummary> InitialRefreshTask => _initialRefreshCompletion.Task;
 		public Task InitialRefreshCompletedTask => _initialRefreshCompletion.Task;
+
+		public bool IsLoadingWorkspaceProfiles
+		{
+			get
+			{
+				lock (_workerThreadLockObject)
+				{
+					return _workspaceProfileRefreshCount > 0;
+				}
+			}
+		}
+
+		public bool HasStaleWorkspaceProfiles
+		{
+			get
+			{
+				lock (_workerThreadLockObject)
+				{
+					return _hasStaleWorkspaceProfiles;
+				}
+			}
+		}
+
+		public DateTimeOffset? WorkspaceProfileLoadingStartedAt
+		{
+			get
+			{
+				lock (_workerThreadLockObject)
+				{
+					return _workspaceProfileLoadingStartedAt;
+				}
+			}
+		}
 
 		static readonly JsonSerializerOptions s_jsonSerializerOptions = new JsonSerializerOptions { AllowTrailingCommas = true, PropertyNameCaseInsensitive = true, PropertyNamingPolicy = JsonNamingPolicy.CamelCase, WriteIndented = true };
 
@@ -251,6 +305,10 @@ namespace UnrealToolbox
 		public void Start()
 		{
 			InjectLocalTools();
+			if (_projectContextService != null)
+			{
+				_ = GetOrStartProjectContextInitialization();
+			}
 
 			_updateTask.Start();
 			_cleanupTask.Start();
@@ -263,7 +321,25 @@ namespace UnrealToolbox
 			NetworkChange.NetworkAvailabilityChanged += OnNetworkAvailabilityChanged;
 		}
 
-		public async Task StopAsync(CancellationToken cancellationToken)
+		public Task StopAsync(CancellationToken cancellationToken)
+		{
+			Task stopTask;
+			lock (_lifecycleLockObject)
+			{
+				if (_stopTask == null)
+				{
+					lock (_workerThreadLockObject)
+					{
+						_projectContextRefreshStopping = true;
+					}
+					_stopTask = StopCoreAsync();
+				}
+				stopTask = _stopTask;
+			}
+			return stopTask.WaitAsync(cancellationToken);
+		}
+
+		async Task StopCoreAsync()
 		{
 			NetworkChange.NetworkAvailabilityChanged -= OnNetworkAvailabilityChanged;
 
@@ -278,20 +354,127 @@ namespace UnrealToolbox
 				if (deploymentTask != null)
 				{
 					deploymentTask.Cancel();
-					await deploymentTask.WaitAsync(cancellationToken);
+					await deploymentTask.WaitAsync(CancellationToken.None);
 				}
 			}
 
-			await _updateTask.StopAsync(cancellationToken);
-			await _cleanupTask.StopAsync(cancellationToken);
+			try
+			{
+				await _projectContextRefreshCancellationSource.CancelAsync();
+			}
+			catch (Exception ex)
+			{
+				_logger.LogError(ex, "A project context refresh cancellation callback failed during shutdown.");
+			}
+			await _updateTask.StopAsync(CancellationToken.None);
+			await _cleanupTask.StopAsync(CancellationToken.None);
+
+			Exception? projectContextStopException = null;
+			try
+			{
+				if (_projectContextService != null)
+				{
+					await _projectContextService.StopAsync(CancellationToken.None);
+				}
+			}
+			catch (Exception ex)
+			{
+				projectContextStopException = ex;
+			}
+
+			Task? projectContextInitializationTask;
+			Task? projectContextPreparationTask;
+			Task? projectContextRefreshTask;
+			lock (_workerThreadLockObject)
+			{
+				projectContextInitializationTask = _projectContextInitializationTask;
+				projectContextPreparationTask = _projectContextPreparationTask;
+				projectContextRefreshTask = _projectContextRefreshTask;
+			}
+			if (projectContextPreparationTask != null)
+			{
+				try
+				{
+					await projectContextPreparationTask;
+				}
+				catch (OperationCanceledException) when (_projectContextRefreshCancellationSource.IsCancellationRequested)
+				{
+				}
+				catch (OperationCanceledException)
+				{
+					throw;
+				}
+				catch (Exception ex)
+				{
+					_logger.LogWarning(ex, "Background project context preparation stopped with an exception: {Message}", ex.Message);
+				}
+			}
+			if (projectContextInitializationTask != null)
+			{
+				try
+				{
+					await projectContextInitializationTask;
+				}
+				catch (OperationCanceledException) when (_projectContextRefreshCancellationSource.IsCancellationRequested)
+				{
+				}
+				catch (OperationCanceledException)
+				{
+					throw;
+				}
+				catch (Exception ex)
+				{
+					_logger.LogWarning(ex, "Startup project context initialization stopped with an exception: {Message}", ex.Message);
+				}
+			}
+			if (projectContextRefreshTask != null)
+			{
+				try
+				{
+					await projectContextRefreshTask;
+				}
+				catch (OperationCanceledException) when (_projectContextRefreshCancellationSource.IsCancellationRequested)
+				{
+				}
+				catch (OperationCanceledException)
+				{
+					throw;
+				}
+				catch (Exception ex)
+				{
+					_logger.LogWarning(ex, "Background project context refresh stopped with an exception: {Message}", ex.Message);
+				}
+			}
+			if (projectContextStopException != null)
+			{
+				ExceptionDispatchInfo.Capture(projectContextStopException).Throw();
+			}
 		}
 
-		public async ValueTask DisposeAsync()
+		public ValueTask DisposeAsync()
 		{
-			await StopAsync(CancellationToken.None);
-			await _updateTask.DisposeAsync();
-			await _cleanupTask.DisposeAsync();
-			_msiSemaphore.Dispose();
+			Task disposeTask;
+			lock (_disposeLockObject)
+			{
+				_disposeTask ??= DisposeCoreAsync();
+				disposeTask = _disposeTask;
+			}
+			return new ValueTask(disposeTask);
+		}
+
+		async Task DisposeCoreAsync()
+		{
+			try
+			{
+				await StopAsync(CancellationToken.None);
+			}
+			finally
+			{
+				await _updateTask.DisposeAsync();
+				await _cleanupTask.DisposeAsync();
+				_msiSemaphore.Dispose();
+				_projectContextRefreshCancellationSource.Dispose();
+			}
 		}
 
 		void OnMarketplaceChange()
@@ -496,12 +679,27 @@ namespace UnrealToolbox
 			return profiles;
 		}
 
-		IReadOnlyDictionary<ToolId, IReadOnlyList<ToolLaunchProfile>> CreateWorkspaceProfileSnapshot(ProjectContextSnapshot snapshot, CancellationToken cancellationToken)
+		WorkspaceProfileSnapshotResult CreateWorkspaceProfileSnapshot(ProjectContextSnapshot snapshot, CancellationToken cancellationToken)
 		{
 			Dictionary<ToolId, IReadOnlyList<ToolLaunchProfile>> profiles = new Dictionary<ToolId, IReadOnlyList<ToolLaunchProfile>>();
+			Dictionary<ToolId, ToolDeploymentId> deploymentIds = new Dictionary<ToolId, ToolDeploymentId>();
 			if (_profileGenerator == null || snapshot.Contexts.Count == 0)
 			{
-				return profiles;
+				return new WorkspaceProfileSnapshotResult(profiles, deploymentIds, RequiresAuthoritativeRefresh: false);
+			}
+
+			bool requiresAuthoritativeRefresh = false;
+			List<ProjectContext> locallyValidContexts = new List<ProjectContext>(snapshot.Contexts.Count);
+			Dictionary<ProjectContextId, ProjectContext> contextsById = new Dictionary<ProjectContextId, ProjectContext>();
+			foreach (ProjectContext context in snapshot.Contexts)
+			{
+				if (context.Availability == ProjectContextAvailability.Available && !File.Exists(context.ProjectFile))
+				{
+					requiresAuthoritativeRefresh = true;
+					continue;
+				}
+				locallyValidContexts.Add(context);
+				contextsById[context.Id] = context;
 			}
 
 			List<(ToolId Id, CurrentToolDeploymentInfo Current)> workspaceTools = new List<(ToolId, CurrentToolDeploymentInfo)>();
@@ -520,10 +718,181 @@ namespace UnrealToolbox
 			foreach ((ToolId id, CurrentToolDeploymentInfo current) in workspaceTools)
 			{
 				cancellationToken.ThrowIfCancellationRequested();
-				profiles[id] = GenerateWorkspaceProfiles(current, snapshot.Contexts);
+				deploymentIds[id] = current.Id;
+				List<ProjectContext> applicableContexts = new List<ProjectContext>(locallyValidContexts.Count);
+				foreach (ProjectContext context in locallyValidContexts)
+				{
+					if (!WorkspaceProfileGenerator.HasResolvableContextProperties(current.Config.RunCommand!, context, out bool templateRequiresAuthoritativeRefresh))
+					{
+						requiresAuthoritativeRefresh |= templateRequiresAuthoritativeRefresh;
+						continue;
+					}
+					if (!ReferencedContextPathsExist(current.Config.RunCommand!, context))
+					{
+						requiresAuthoritativeRefresh = true;
+						continue;
+					}
+					applicableContexts.Add(context);
+				}
+
+				List<ToolLaunchProfile> locallyValidProfiles = new List<ToolLaunchProfile>();
+				foreach (ToolLaunchProfile profile in GenerateWorkspaceProfiles(current, applicableContexts))
+				{
+					ProjectContextId? contextId = profile.Id.ProjectContextId;
+					if (contextId == null || !contextsById.ContainsKey(contextId))
+					{
+						continue;
+					}
+
+					if (IsLocallyLaunchableWorkspaceProfile(current, profile.Command, out bool profileRequiresAuthoritativeRefresh))
+					{
+						locallyValidProfiles.Add(profile);
+					}
+					requiresAuthoritativeRefresh |= profileRequiresAuthoritativeRefresh;
+				}
+				profiles[id] = locallyValidProfiles;
 			}
-			return profiles;
+			return new WorkspaceProfileSnapshotResult(profiles, deploymentIds, requiresAuthoritativeRefresh);
 		}
+
+		static bool IsLocallyLaunchableWorkspaceProfile(CurrentToolDeploymentInfo current, ToolCommand command, out bool requiresAuthoritativeRefresh)
+		{
+			requiresAuthoritativeRefresh = false;
+			ToolCommand template = current.Config.RunCommand!;
+
+			if (String.IsNullOrEmpty(command.FileName))
+			{
+				return false;
+			}
+
+			string effectiveWorkingDirectory;
+			try
+			{
+				effectiveWorkingDirectory = ToolCommand.ResolveWorkingDirectory(current.Dir.FullName, command.WorkingDirectory);
+			}
+			catch (Exception ex) when (ex is ArgumentException || ex is NotSupportedException || ex is IOException)
+			{
+				return false;
+			}
+
+			if (!Directory.Exists(effectiveWorkingDirectory))
+			{
+				requiresAuthoritativeRefresh = ContainsProjectContextProperty(template.WorkingDirectory);
+				return false;
+			}
+
+			string resolvedExecutable;
+			try
+			{
+				resolvedExecutable = ToolCommand.ResolveExecutablePath(current.Dir.FullName, effectiveWorkingDirectory, command.FileName);
+			}
+			catch (Exception ex) when (ex is ArgumentException || ex is NotSupportedException || ex is IOException)
+			{
+				return false;
+			}
+			if (Path.IsPathFullyQualified(resolvedExecutable))
+			{
+				return File.Exists(resolvedExecutable);
+			}
+			return !Path.IsPathRooted(resolvedExecutable)
+				&& resolvedExecutable.IndexOf(Path.DirectorySeparatorChar, StringComparison.Ordinal) < 0
+				&& resolvedExecutable.IndexOf(Path.AltDirectorySeparatorChar, StringComparison.Ordinal) < 0;
+		}
+
+		static bool ReferencedContextPathsExist(ToolCommand template, ProjectContext context)
+		{
+			return ReferencedFileExists(template, context, "ProjectFile")
+				&& ReferencedDirectoryExists(template, context, "WorkspaceRoot")
+				&& ReferencedDirectoryExists(template, context, "ProjectDir")
+				&& ReferencedDirectoryExists(template, context, "BranchDir");
+		}
+
+		static bool ReferencedFileExists(ToolCommand template, ProjectContext context, string propertyName)
+		{
+			return !ReferencesProjectContextProperty(template, propertyName)
+				|| (TryGetUniqueContextProperty(context, propertyName, out string? value) && File.Exists(value));
+		}
+
+		static bool ReferencedDirectoryExists(ToolCommand template, ProjectContext context, string propertyName)
+		{
+			return !ReferencesProjectContextProperty(template, propertyName)
+				|| (TryGetUniqueContextProperty(context, propertyName, out string? value) && Directory.Exists(value));
+		}
+
+		static bool TryGetUniqueContextProperty(ProjectContext context, string propertyName, out string? value)
+		{
+			value = null;
+			foreach ((string key, string propertyValue) in context.Properties)
+			{
+				if (!String.Equals(key, propertyName, StringComparison.OrdinalIgnoreCase))
+				{
+					continue;
+				}
+				if (value != null)
+				{
+					return false;
+				}
+				value = propertyValue;
+			}
+			return value != null;
+		}
+
+		static bool ReferencesProjectContextProperty(ToolCommand template, string propertyName)
+		{
+			string marker = "$(" + propertyName + ")";
+			return (template.Name?.Contains(marker, StringComparison.OrdinalIgnoreCase) ?? false)
+				|| (template.WorkingDirectory?.Contains(marker, StringComparison.OrdinalIgnoreCase) ?? false)
+				|| (template.Arguments?.Any(argument => argument?.Contains(marker, StringComparison.OrdinalIgnoreCase) == true) ?? false);
+		}
+
+		static bool ContainsProjectContextProperty(string? value)
+			=> value?.Contains("$(", StringComparison.Ordinal) == true;
+
+		static bool WorkspaceProfileSnapshotsEqual(
+			IReadOnlyDictionary<ToolId, IReadOnlyList<ToolLaunchProfile>> left,
+			IReadOnlyDictionary<ToolId, IReadOnlyList<ToolLaunchProfile>> right)
+		{
+			if (left.Count != right.Count)
+			{
+				return false;
+			}
+
+			foreach ((ToolId toolId, IReadOnlyList<ToolLaunchProfile> leftProfiles) in left)
+			{
+				if (!right.TryGetValue(toolId, out IReadOnlyList<ToolLaunchProfile>? rightProfiles)
+					|| leftProfiles.Count != rightProfiles.Count)
+				{
+					return false;
+				}
+
+				for (int index = 0; index < leftProfiles.Count; index++)
+				{
+					if (!WorkspaceProfilesEqual(leftProfiles[index], rightProfiles[index]))
+					{
+						return false;
+					}
+				}
+			}
+			return true;
+		}
+
+		static bool WorkspaceProfilesEqual(ToolLaunchProfile left, ToolLaunchProfile right)
+		{
+			ProjectContextId? leftContextId = left.Id.ProjectContextId;
+			ProjectContextId? rightContextId = right.Id.ProjectContextId;
+			bool contextIdsEqual = leftContextId == rightContextId;
+			return left.Id.DeploymentId == right.Id.DeploymentId
+				&& left.Id.ToolDefinedIndex == right.Id.ToolDefinedIndex
+				&& contextIdsEqual
+				&& String.Equals(left.Name, right.Name, StringComparison.Ordinal)
+				&& String.Equals(left.Command.Name, right.Command.Name, StringComparison.Ordinal)
+				&& String.Equals(left.Command.FileName, right.Command.FileName, StringComparison.Ordinal)
+				&& String.Equals(left.Command.WorkingDirectory, right.Command.WorkingDirectory, StringComparison.Ordinal)
+				&& ArgumentsEqual(left.Command.Arguments, right.Command.Arguments);
+		}
+
+		static bool ArgumentsEqual(IReadOnlyList<string>? left, IReadOnlyList<string>? right)
+			=> left == null ? right == null : right != null && left.SequenceEqual(right, StringComparer.Ordinal);
 
 		IReadOnlyList<ToolLaunchProfile> GenerateWorkspaceProfiles(CurrentToolDeploymentInfo current, IReadOnlyList<ProjectContext> contexts)
 		{
@@ -633,14 +1002,7 @@ namespace UnrealToolbox
 
 				if (operationResult.Success && item._state.Current?.Config.RunCommand?.WorkspaceTool == true)
 				{
-					try
-					{
-						await RefreshProjectContextsAsync(cancellationToken);
-					}
-					catch (OperationCanceledException)
-					{
-						_logger.LogInformation("Project context refresh cancelled after marketplace deployment completed");
-					}
+					StartProjectContextPreparation(startRefresh: false);
 				}
 			}
 			catch (OperationCanceledException)
@@ -1273,21 +1635,239 @@ namespace UnrealToolbox
 
 			SetMarketplaceTools(marketplaceTools, prunableSourceKinds);
 			InjectLocalTools();
+			bool initialRefreshCompleted = _initialRefreshCompletion.Task.IsCompleted;
+			if (!initialRefreshCompleted && HasInstalledWorkspaceTool() && !HasWorkspaceProfileSnapshotForInstalledWorkspaceTools())
+			{
+				ReplayWorkspaceProfilesFromCachedSnapshot(cancellationToken);
+			}
 			await SaveStateAsync(cancellationToken);
 			ToolCatalogRefreshSummary refreshSummary = ToolCatalogRefreshSummary.Create(_marketplaces.Count, successCount, failureCount, marketplaceTools.Count, firstErrorKind);
 			_initialRefreshCompletion.TrySetResult(refreshSummary);
-			if (HasInstalledWorkspaceTool())
+			return refreshSummary;
+		}
+
+		Task GetOrStartProjectContextInitialization()
+		{
+			lock (_workerThreadLockObject)
 			{
-				try
+				if (_projectContextRefreshStopping)
 				{
-					await RefreshProjectContextsAsync(cancellationToken);
+					return Task.CompletedTask;
 				}
-				catch (OperationCanceledException)
+
+				if (_projectContextInitializationTask == null)
 				{
-					// Project context discovery is optional. Keep the completed marketplace refresh summary when it is cancelled.
+					TaskCompletionSource completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+					_projectContextInitializationTask = completion.Task;
+					_ = Task.Run(() => RunProjectContextInitializationAsync(completion));
+				}
+				return _projectContextInitializationTask;
+			}
+		}
+
+		void StartProjectContextPreparation(bool startRefresh)
+		{
+			lock (_workerThreadLockObject)
+			{
+				if (_projectContextRefreshStopping || _projectContextRefreshCancellationSource.IsCancellationRequested)
+				{
+					return;
+				}
+				if (_projectContextPreparationTask != null && !_projectContextPreparationTask.IsCompleted)
+				{
+					if (startRefresh)
+					{
+						_projectContextPreparationRefreshRequested = true;
+					}
+					return;
+				}
+
+				_projectContextPreparationRefreshRequested = false;
+				StartProjectContextPreparationLocked(startRefresh);
+			}
+		}
+
+		void StartProjectContextPreparationLocked(bool startRefresh)
+		{
+			Task preparationTask = Task.Run(() => PrepareProjectContextsAsync(startRefresh));
+			_projectContextPreparationTask = preparationTask;
+			_ = preparationTask.ContinueWith(
+				_ => StartPendingProjectContextPreparation(),
+				CancellationToken.None,
+				TaskContinuationOptions.ExecuteSynchronously,
+				TaskScheduler.Default);
+		}
+
+		void StartPendingProjectContextPreparation()
+		{
+			lock (_workerThreadLockObject)
+			{
+				if (!_projectContextPreparationRefreshRequested
+					|| _projectContextRefreshStopping
+					|| _projectContextRefreshCancellationSource.IsCancellationRequested
+					|| (_projectContextPreparationTask != null && !_projectContextPreparationTask.IsCompleted))
+				{
+					return;
+				}
+
+				_projectContextPreparationRefreshRequested = false;
+				StartProjectContextPreparationLocked(startRefresh: true);
+			}
+		}
+
+		async Task PrepareProjectContextsAsync(bool startRefresh)
+		{
+			try
+			{
+				bool refreshRequested = startRefresh;
+				do
+				{
+					await GetOrStartProjectContextInitialization();
+					bool applySnapshot = refreshRequested || !HasWorkspaceProfileSnapshotForInstalledWorkspaceTools();
+					if (applySnapshot)
+					{
+						await InitializeProjectContextsAsync(refreshRequested, _projectContextRefreshCancellationSource.Token);
+					}
+
+					Task? refreshTask;
+					lock (_workerThreadLockObject)
+					{
+						refreshTask = _projectContextRefreshTask;
+					}
+					if (refreshTask != null)
+					{
+						await refreshTask;
+					}
+
+					lock (_workerThreadLockObject)
+					{
+						refreshRequested = _projectContextPreparationRefreshRequested;
+						_projectContextPreparationRefreshRequested = false;
+					}
+				}
+				while (refreshRequested);
+			}
+			catch (OperationCanceledException) when (_projectContextRefreshCancellationSource.IsCancellationRequested)
+			{
+			}
+			catch (Exception ex)
+			{
+				_logger.LogWarning(ex, "Background project context initialization after workspace tool deployment failed: {Message}", ex.Message);
+			}
+		}
+
+		async Task RunProjectContextInitializationAsync(TaskCompletionSource completion)
+		{
+			try
+			{
+				await InitializeProjectContextsAsync(startRefresh: true, _projectContextRefreshCancellationSource.Token);
+				completion.TrySetResult();
+			}
+			catch (OperationCanceledException) when (_projectContextRefreshCancellationSource.IsCancellationRequested)
+			{
+				completion.TrySetCanceled(_projectContextRefreshCancellationSource.Token);
+			}
+			catch (Exception ex)
+			{
+				completion.TrySetException(ex);
+			}
+		}
+
+		async Task InitializeProjectContextsAsync(bool startRefresh, CancellationToken cancellationToken)
+		{
+			if (_projectContextService == null)
+			{
+				return;
+			}
+
+			try
+			{
+				long generation;
+				ProjectContextSnapshot expectedSnapshot;
+				lock (_workerThreadLockObject)
+				{
+					generation = _projectContextRefreshGeneration;
+					expectedSnapshot = _projectContextSnapshot;
+				}
+
+				ProjectContextSnapshot snapshot = await _projectContextService.GetSnapshotAsync(cancellationToken);
+				bool profileRequiresAuthoritativeRefresh = ApplyProjectContextSnapshot(snapshot, "Loaded", cancellationToken, generation, expectedSnapshot, exposeRefreshStatus: false);
+				if (startRefresh)
+				{
+					StartProjectContextRefresh(cancellationToken);
+				}
+				else if (profileRequiresAuthoritativeRefresh)
+				{
+					StartProjectContextRefreshIfNeeded(cancellationToken);
 				}
 			}
-			return refreshSummary;
+			catch (OperationCanceledException)
+			{
+				throw;
+			}
+			catch (Exception ex)
+			{
+				_logger.LogWarning(ex, "Failed to load project contexts: {Message}", ex.Message);
+			}
+		}
+
+		void StartProjectContextRefreshIfNeeded(CancellationToken cancellationToken)
+		{
+			bool requiresRefresh;
+			lock (_workerThreadLockObject)
+			{
+				requiresRefresh = _projectContextSnapshotRequiresRefresh;
+			}
+			if (requiresRefresh)
+			{
+				StartProjectContextRefresh(cancellationToken);
+			}
+		}
+
+		void StartProjectContextRefresh(CancellationToken cancellationToken)
+		{
+			lock (_workerThreadLockObject)
+			{
+				if (_projectContextRefreshStopping
+					|| cancellationToken.IsCancellationRequested
+					|| _projectContextRefreshCancellationSource.IsCancellationRequested
+					|| _projectContextRefreshTask != null)
+				{
+					return;
+				}
+
+				TaskCompletionSource completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+				_projectContextRefreshTask = completion.Task;
+				_ = RunProjectContextRefreshAsync(completion);
+			}
+		}
+
+		async Task RunProjectContextRefreshAsync(TaskCompletionSource completion)
+		{
+			try
+			{
+				await RefreshProjectContextsCoreAsync(showProfileLoading: false, cancellationToken: _projectContextRefreshCancellationSource.Token);
+				completion.TrySetResult();
+			}
+			catch (OperationCanceledException) when (_projectContextRefreshCancellationSource.IsCancellationRequested)
+			{
+				completion.TrySetCanceled(_projectContextRefreshCancellationSource.Token);
+			}
+			catch (Exception ex)
+			{
+				_logger.LogWarning(ex, "Background project context refresh failed: {Message}", ex.Message);
+				completion.TrySetException(ex);
+			}
+			finally
+			{
+				lock (_workerThreadLockObject)
+				{
+					if (ReferenceEquals(_projectContextRefreshTask, completion.Task))
+					{
+						_projectContextRefreshTask = null;
+					}
+				}
+			}
 		}
 
 		bool HasInstalledWorkspaceTool()
@@ -1298,24 +1878,70 @@ namespace UnrealToolbox
 			}
 		}
 
-		async Task RefreshProjectContextsAsync(CancellationToken cancellationToken)
+		bool HasWorkspaceProfileSnapshotForInstalledWorkspaceTools()
 		{
-			if (_projectContextService == null)
+			lock (_workerThreadLockObject)
 			{
-				return;
+				foreach (Item item in _items.Values)
+				{
+					CurrentToolDeploymentInfo? current = item._state.Current;
+					if (current?.Config.RunCommand?.WorkspaceTool != true)
+					{
+						continue;
+					}
+
+					if (!_workspaceProfileDeploymentIds.TryGetValue(item.Id, out ToolDeploymentId deploymentId)
+						|| deploymentId != current.Id)
+					{
+						return false;
+					}
+				}
+
+				return true;
+			}
+		}
+
+		void ReplayWorkspaceProfilesFromCachedSnapshot(CancellationToken cancellationToken)
+		{
+			long generation;
+			ProjectContextSnapshot cachedSnapshot;
+			lock (_workerThreadLockObject)
+			{
+				generation = _projectContextRefreshGeneration;
+				cachedSnapshot = _projectContextSnapshot;
 			}
 
+			ApplyProjectContextSnapshot(cachedSnapshot, "Replayed", cancellationToken, generation, cachedSnapshot, exposeRefreshStatus: false);
+		}
+
+		internal async Task RefreshProjectContextsAsync(CancellationToken cancellationToken)
+		{
+			await RefreshProjectContextsCoreAsync(showProfileLoading: true, cancellationToken: cancellationToken);
+		}
+
+		async Task RefreshProjectContextsCoreAsync(bool showProfileLoading, CancellationToken cancellationToken)
+		{
+			bool trackProfileLoading = showProfileLoading && HasInstalledWorkspaceTool();
+			long generation = 0;
 			try
 			{
-				ProjectContextSnapshot snapshot = await _projectContextService.RefreshAsync(cancellationToken);
-				IReadOnlyDictionary<ToolId, IReadOnlyList<ToolLaunchProfile>> workspaceProfiles = CreateWorkspaceProfileSnapshot(snapshot, cancellationToken);
+				if (trackProfileLoading)
+				{
+					BeginWorkspaceProfileRefresh();
+				}
+
 				lock (_workerThreadLockObject)
 				{
-					_projectContextSnapshot = snapshot;
-					_workspaceProfiles = workspaceProfiles;
+					generation = ++_projectContextRefreshGeneration;
 				}
-				_logger.LogInformation("Discovered {ContextCount} project contexts", snapshot.Contexts.Count);
-				PostMainThreadUpdate();
+
+				if (_projectContextService == null)
+				{
+					return;
+				}
+
+				ProjectContextSnapshot snapshot = await _projectContextService.RefreshAsync(cancellationToken);
+				ApplyProjectContextSnapshot(snapshot, "Discovered", cancellationToken, generation, preserveCachedProfilesOnIncomplete: true, exposeRefreshStatus: showProfileLoading);
 			}
 			catch (OperationCanceledException)
 			{
@@ -1324,7 +1950,159 @@ namespace UnrealToolbox
 			catch (Exception ex)
 			{
 				_logger.LogWarning(ex, "Failed to refresh project contexts: {Message}", ex.Message);
+				if (generation != 0)
+				{
+					MarkWorkspaceProfilesStale(generation, showProfileLoading);
+				}
 			}
+			finally
+			{
+				if (trackProfileLoading)
+				{
+					EndWorkspaceProfileRefresh();
+				}
+			}
+		}
+
+		void MarkWorkspaceProfilesStale(long generation, bool exposeRefreshStatus)
+		{
+			lock (_workerThreadLockObject)
+			{
+				if (exposeRefreshStatus && generation == _projectContextRefreshGeneration)
+				{
+					_hasStaleWorkspaceProfiles = true;
+				}
+			}
+		}
+
+		void BeginWorkspaceProfileRefresh()
+		{
+			bool notify;
+			lock (_workerThreadLockObject)
+			{
+				notify = _workspaceProfileRefreshCount == 0;
+				_workspaceProfileRefreshCount++;
+				if (notify)
+				{
+					_workspaceProfileLoadingStartedAt = DateTimeOffset.UtcNow;
+				}
+			}
+
+			if (notify)
+			{
+				NotifyWorkspaceProfileLoadingChanged();
+			}
+		}
+
+		void EndWorkspaceProfileRefresh()
+		{
+			bool notify;
+			lock (_workerThreadLockObject)
+			{
+				if (_workspaceProfileRefreshCount == 0)
+				{
+					return;
+				}
+				_workspaceProfileRefreshCount--;
+				notify = _workspaceProfileRefreshCount == 0;
+				if (notify)
+				{
+					_workspaceProfileLoadingStartedAt = null;
+				}
+			}
+
+			if (notify)
+			{
+				NotifyWorkspaceProfileLoadingChanged();
+			}
+		}
+
+		void NotifyWorkspaceProfileLoadingChanged()
+		{
+			Delegate[] handlers = OnWorkspaceProfileLoadingChanged?.GetInvocationList() ?? Array.Empty<Delegate>();
+			foreach (Delegate handler in handlers)
+			{
+				try
+				{
+					((Action)handler)();
+				}
+				catch (Exception ex)
+				{
+					_logger.LogWarning(ex, "Workspace profile loading notification failed: {Message}", ex.Message);
+				}
+			}
+		}
+
+		bool ApplyProjectContextSnapshot(ProjectContextSnapshot snapshot, string operation, CancellationToken cancellationToken, long? generation = null, ProjectContextSnapshot? expectedSnapshot = null, bool preserveCachedProfilesOnIncomplete = false, bool exposeRefreshStatus = true)
+		{
+			ProjectContextSnapshot cachedSnapshot;
+			bool hasCachedContexts;
+			lock (_workerThreadLockObject)
+			{
+				if (generation.HasValue && generation.Value != _projectContextRefreshGeneration)
+				{
+					return false;
+				}
+				if (expectedSnapshot != null && !ReferenceEquals(_projectContextSnapshot, expectedSnapshot))
+				{
+					return false;
+				}
+				cachedSnapshot = _projectContextSnapshot;
+				hasCachedContexts = cachedSnapshot.Contexts.Count > 0;
+			}
+
+			ProjectContextSnapshot appliedSnapshot = snapshot;
+			if (preserveCachedProfilesOnIncomplete && !snapshot.IsComplete && hasCachedContexts)
+			{
+				appliedSnapshot = MergeIncompleteProjectContextSnapshot(cachedSnapshot, snapshot);
+			}
+			WorkspaceProfileSnapshotResult profileResult = CreateWorkspaceProfileSnapshot(appliedSnapshot, cancellationToken);
+			bool requiresAuthoritativeRefresh = RequiresAuthoritativeProjectContextRefresh(snapshot) || profileResult.RequiresAuthoritativeRefresh;
+			bool notify;
+			lock (_workerThreadLockObject)
+			{
+				if (generation.HasValue && generation.Value != _projectContextRefreshGeneration)
+				{
+					return false;
+				}
+				if (expectedSnapshot != null && !ReferenceEquals(_projectContextSnapshot, expectedSnapshot))
+				{
+					return false;
+				}
+				bool profilesChanged = !WorkspaceProfileSnapshotsEqual(_workspaceProfiles, profileResult.Profiles);
+				bool hasStaleWorkspaceProfiles = exposeRefreshStatus
+					&& !snapshot.IsComplete
+					&& profileResult.Profiles.Values.Any(profiles => profiles.Count > 0);
+				notify = !ReferenceEquals(_projectContextSnapshot, appliedSnapshot)
+					|| profilesChanged
+					|| _hasStaleWorkspaceProfiles != hasStaleWorkspaceProfiles;
+				_projectContextSnapshot = appliedSnapshot;
+				if (profilesChanged)
+				{
+					_workspaceProfiles = profileResult.Profiles;
+				}
+				_workspaceProfileDeploymentIds = profileResult.DeploymentIds;
+				_hasStaleWorkspaceProfiles = hasStaleWorkspaceProfiles;
+				_projectContextSnapshotRequiresRefresh = requiresAuthoritativeRefresh;
+			}
+			_logger.LogInformation("{Operation} {ContextCount} project contexts", operation, appliedSnapshot.Contexts.Count);
+			if (notify)
+			{
+				PostMainThreadUpdate();
+			}
+			return requiresAuthoritativeRefresh;
+		}
+
+		static bool RequiresAuthoritativeProjectContextRefresh(ProjectContextSnapshot snapshot)
+		{
+			return !snapshot.IsComplete
+				|| !snapshot.LastAuthoritativeRefreshTime.HasValue
+				|| !ProjectContextCache.IsFresh(snapshot.LastAuthoritativeRefreshTime.Value);
+		}
+
+		static ProjectContextSnapshot MergeIncompleteProjectContextSnapshot(ProjectContextSnapshot cachedSnapshot, ProjectContextSnapshot refreshedSnapshot)
+		{
+			return ProjectContextSnapshot.MergeIncomplete(cachedSnapshot, refreshedSnapshot);
 		}
 
 		async Task<MarketplacePollResult> PollMarketplaceAsync(IToolMarketplace marketplace, CancellationToken cancellationToken)

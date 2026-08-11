@@ -6,5 +6,6 @@ namespace UnrealToolbox
 	{
 		Task<ProjectContextSnapshot> GetSnapshotAsync(CancellationToken cancellationToken = default);
 		Task<ProjectContextSnapshot> RefreshAsync(CancellationToken cancellationToken = default);
+		Task StopAsync(CancellationToken cancellationToken = default);
 	}
 }

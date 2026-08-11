@@ -2,9 +2,11 @@
 
 namespace UnrealToolbox
 {
+	record class ProjectContextDiscoveryResult(IReadOnlyList<ProjectContext> Contexts, bool IsComplete);
+
 	interface IProjectContextProvider
 	{
 		string ProviderId { get; }
-		Task<IReadOnlyList<ProjectContext>> DiscoverAsync(CancellationToken cancellationToken);
+		Task<ProjectContextDiscoveryResult> DiscoverAsync(CancellationToken cancellationToken);
 	}
 }

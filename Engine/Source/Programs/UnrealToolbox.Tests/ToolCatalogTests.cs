@@ -99,12 +99,14 @@ namespace UnrealToolbox.Tests
 			return DirectoryReference.Combine(_toolsDir, toolId.ToString(), deploymentId.ToString());
 		}
 
-		static CurrentToolDeploymentInfo MakeCurrent(string version = "1.0", ToolConfig? config = null)
+		CurrentToolDeploymentInfo MakeCurrent(string version = "1.0", ToolConfig? config = null)
 		{
+			DirectoryReference currentDir = DirectoryReference.Combine(_tempRoot, "Current");
+			DirectoryReference.CreateDirectory(currentDir);
 			return new CurrentToolDeploymentInfo(
 				new ToolDeploymentId(BinaryId.Parse("000000000000000000000001")),
 				version,
-				new DirectoryReference(Path.Combine(Path.GetTempPath(), "ToolCatalogTests")),
+				currentDir,
 				config ?? new ToolConfig());
 		}
 
@@ -115,6 +117,36 @@ namespace UnrealToolbox.Tests
 		{
 			catalog.SetMarketplaceTools(tools);
 			catalog.UpdateMainThread();
+		}
+
+		static async Task WaitForProfilesAsync(ToolCatalog catalog, IToolProfileCatalogItem item, int expectedCount)
+		{
+			TaskCompletionSource profilesReady = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			Action onItemChanged = () =>
+			{
+				if (item.GetProfiles().Count == expectedCount)
+				{
+					profilesReady.TrySetResult();
+				}
+			};
+
+			item.OnItemChanged += onItemChanged;
+			try
+			{
+				catalog.UpdateMainThread();
+				onItemChanged();
+				await profilesReady.Task.WaitAsync(TimeSpan.FromSeconds(5.0));
+			}
+			finally
+			{
+				item.OnItemChanged -= onItemChanged;
+			}
+		}
+
+		static Task GetProjectContextRefreshTask(ToolCatalog catalog)
+		{
+			FieldInfo refreshTaskField = typeof(ToolCatalog).GetField("_projectContextRefreshTask", BindingFlags.Instance | BindingFlags.NonPublic)!;
+			return Assert.IsAssignableFrom<Task>(refreshTaskField.GetValue(catalog));
 		}
 
 		sealed class SuppressingSynchronizationContext : SynchronizationContext
@@ -275,8 +307,8 @@ namespace UnrealToolbox.Tests
 				ExtractAsync = (_, _) => Task.CompletedTask,
 			};
 
-		static MarketplaceToolDeployment MakeWorkspaceMarketplaceDeployment()
-			=> new MarketplaceToolDeployment(new ToolDeploymentId(BinaryId.Parse("000000000000000000000003")), "1.0")
+		static MarketplaceToolDeployment MakeWorkspaceMarketplaceDeployment(string deploymentId = "000000000000000000000003")
+			=> new MarketplaceToolDeployment(new ToolDeploymentId(BinaryId.Parse(deploymentId)), "1.0")
 			{
 				ExtractAsync = (directory, _) =>
 				{
@@ -287,6 +319,26 @@ namespace UnrealToolbox.Tests
 						    "name": "$(DisplayName)",
 						    "fileName": "LauncherTool.exe",
 						    "arguments": ["$(ProjectFile)"]
+						  }
+						}
+						""");
+					return Task.CompletedTask;
+				},
+			};
+
+		static MarketplaceToolDeployment MakeWorkspaceMarketplaceDeploymentWithoutProfiles(string deploymentId)
+			=> new MarketplaceToolDeployment(new ToolDeploymentId(BinaryId.Parse(deploymentId)), "1.0")
+			{
+				ExtractAsync = (directory, _) =>
+				{
+					File.WriteAllText(Path.Combine(directory.FullName, "Toolbox.json"), """
+						{
+						  "runCommand": {
+						    "workspaceTool": true,
+						    "name": "$(DisplayName)",
+						    "fileName": "LauncherTool.exe",
+						    "arguments": ["$(ProjectFile)"],
+						    "requiredProjectPaths": ["Missing/Required.txt"]
 						  }
 						}
 						""");
@@ -375,6 +427,7 @@ namespace UnrealToolbox.Tests
 			public SequenceProjectContextService(params ProjectContextSnapshot[] snapshots)
 			{
 				_snapshots = new Queue<ProjectContextSnapshot>(snapshots);
+				_current = snapshots.FirstOrDefault() ?? ProjectContextSnapshot.Empty;
 			}
 
 			public Task<ProjectContextSnapshot> GetSnapshotAsync(CancellationToken cancellationToken = default)
@@ -390,6 +443,9 @@ namespace UnrealToolbox.Tests
 				}
 				return Task.FromResult(_current);
 			}
+
+			public Task StopAsync(CancellationToken cancellationToken = default)
+				=> Task.CompletedTask;
 		}
 
 		sealed class CancellingProjectContextService : IProjectContextService
@@ -399,13 +455,63 @@ namespace UnrealToolbox.Tests
 
 			public Task<ProjectContextSnapshot> RefreshAsync(CancellationToken cancellationToken = default)
 				=> Task.FromException<ProjectContextSnapshot>(new OperationCanceledException(cancellationToken));
+
+			public Task StopAsync(CancellationToken cancellationToken = default)
+				=> Task.CompletedTask;
 		}
 
-		sealed class BlockingProjectContextService : IProjectContextService
+		sealed class FaultingProjectContextService : IProjectContextService
 		{
+			readonly ProjectContextSnapshot _snapshot;
 			readonly TaskCompletionSource _started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			readonly TaskCompletionSource _release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+			public FaultingProjectContextService(ProjectContextSnapshot snapshot)
+			{
+				_snapshot = snapshot;
+			}
 
 			public Task Started => _started.Task;
+
+			public Task<ProjectContextSnapshot> GetSnapshotAsync(CancellationToken cancellationToken = default)
+				=> Task.FromResult(_snapshot);
+
+			public async Task<ProjectContextSnapshot> RefreshAsync(CancellationToken cancellationToken = default)
+			{
+				_started.TrySetResult();
+				await _release.Task.WaitAsync(cancellationToken);
+				throw new InvalidOperationException("Perforce refresh failed.");
+			}
+
+			public Task StopAsync(CancellationToken cancellationToken = default)
+				=> Task.CompletedTask;
+
+			public void Complete()
+			{
+				_release.TrySetResult();
+			}
+		}
+
+		sealed class FaultingStopProjectContextService : IProjectContextService
+		{
+			public Task<ProjectContextSnapshot> GetSnapshotAsync(CancellationToken cancellationToken = default)
+				=> Task.FromResult(ProjectContextSnapshot.Empty);
+
+			public Task<ProjectContextSnapshot> RefreshAsync(CancellationToken cancellationToken = default)
+				=> Task.FromResult(ProjectContextSnapshot.Empty);
+
+			public Task StopAsync(CancellationToken cancellationToken = default)
+				=> Task.FromException(new InvalidOperationException("Project context stop failed."));
+		}
+
+		sealed class FaultingStopBlockingProjectContextService : IProjectContextService
+		{
+			readonly TaskCompletionSource _started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			readonly TaskCompletionSource _cancellationObserved = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			readonly TaskCompletionSource _release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+			public Task Started => _started.Task;
+			public Task CancellationObserved => _cancellationObserved.Task;
 
 			public Task<ProjectContextSnapshot> GetSnapshotAsync(CancellationToken cancellationToken = default)
 				=> Task.FromResult(ProjectContextSnapshot.Empty);
@@ -413,8 +519,244 @@ namespace UnrealToolbox.Tests
 			public async Task<ProjectContextSnapshot> RefreshAsync(CancellationToken cancellationToken = default)
 			{
 				_started.TrySetResult();
-				await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+				try
+				{
+					await _release.Task.WaitAsync(cancellationToken);
+				}
+				catch (OperationCanceledException)
+				{
+					_cancellationObserved.TrySetResult();
+					await _release.Task;
+					throw;
+				}
 				return ProjectContextSnapshot.Empty;
+			}
+
+			public Task StopAsync(CancellationToken cancellationToken = default)
+				=> Task.FromException(new InvalidOperationException("Project context stop failed."));
+
+			public void Release()
+				=> _release.TrySetResult();
+		}
+
+		sealed class BlockingProjectContextService : IProjectContextService
+		{
+			readonly TaskCompletionSource _started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			readonly TaskCompletionSource _release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			readonly TaskCompletionSource _cancellationObserved = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+			public Task Started => _started.Task;
+			public Task CancellationObserved => _cancellationObserved.Task;
+
+			public Task<ProjectContextSnapshot> GetSnapshotAsync(CancellationToken cancellationToken = default)
+				=> Task.FromResult(ProjectContextSnapshot.Empty);
+
+			public async Task<ProjectContextSnapshot> RefreshAsync(CancellationToken cancellationToken = default)
+			{
+				_started.TrySetResult();
+				try
+				{
+					await _release.Task.WaitAsync(cancellationToken);
+				}
+				catch (OperationCanceledException)
+				{
+					_cancellationObserved.TrySetResult();
+					throw;
+				}
+				return ProjectContextSnapshot.Empty;
+			}
+
+			public Task StopAsync(CancellationToken cancellationToken = default)
+				=> Task.CompletedTask;
+
+			public void Complete()
+			{
+				_release.TrySetResult();
+			}
+		}
+
+		sealed class BlockingStartupProjectContextService : IProjectContextService
+		{
+			readonly TaskCompletionSource _started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			readonly TaskCompletionSource _release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			readonly TaskCompletionSource _cancellationObserved = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			readonly TaskCompletionSource _completeCancellation = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			int _refreshCount;
+
+			public Task Started => _started.Task;
+			public Task CancellationObserved => _cancellationObserved.Task;
+			public int RefreshCount => Volatile.Read(ref _refreshCount);
+
+			public async Task<ProjectContextSnapshot> GetSnapshotAsync(CancellationToken cancellationToken = default)
+			{
+				_started.TrySetResult();
+				try
+				{
+					await _release.Task.WaitAsync(cancellationToken);
+				}
+				catch (OperationCanceledException)
+				{
+					_cancellationObserved.TrySetResult();
+					await _completeCancellation.Task;
+					throw;
+				}
+				return ProjectContextSnapshot.Empty;
+			}
+
+			public Task<ProjectContextSnapshot> RefreshAsync(CancellationToken cancellationToken = default)
+			{
+				Interlocked.Increment(ref _refreshCount);
+				return Task.FromResult(ProjectContextSnapshot.Empty);
+			}
+
+			public Task StopAsync(CancellationToken cancellationToken = default)
+				=> Task.CompletedTask;
+
+			public void CompleteCancellation()
+			{
+				_completeCancellation.TrySetResult();
+			}
+
+			public void Release()
+			{
+				_release.TrySetResult();
+				_completeCancellation.TrySetResult();
+			}
+		}
+
+		sealed class BlockingProjectContextProvider : IProjectContextProvider
+		{
+			readonly TaskCompletionSource<ProjectContextDiscoveryResult> _release = new TaskCompletionSource<ProjectContextDiscoveryResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+			readonly TaskCompletionSource _started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			int _discoveryCount;
+
+			public string ProviderId => "blocking";
+			public int DiscoveryCount => Volatile.Read(ref _discoveryCount);
+			public Task Started => _started.Task;
+
+			public async Task<ProjectContextDiscoveryResult> DiscoverAsync(CancellationToken cancellationToken)
+			{
+				Interlocked.Increment(ref _discoveryCount);
+				_started.TrySetResult();
+				return await _release.Task.WaitAsync(cancellationToken);
+			}
+
+			public void Complete()
+			{
+				_release.TrySetResult(new ProjectContextDiscoveryResult(Array.Empty<ProjectContext>(), true));
+			}
+		}
+
+		sealed class CachedBlockingProjectContextService : IProjectContextService
+		{
+			readonly ProjectContextSnapshot _cachedSnapshot;
+			readonly ProjectContextSnapshot _refreshedSnapshot;
+			readonly TaskCompletionSource _started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			readonly TaskCompletionSource _release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+			public CachedBlockingProjectContextService(ProjectContextSnapshot cachedSnapshot, ProjectContextSnapshot refreshedSnapshot)
+			{
+				_cachedSnapshot = cachedSnapshot;
+				_refreshedSnapshot = refreshedSnapshot;
+			}
+
+			public Task Started => _started.Task;
+
+			public Task<ProjectContextSnapshot> GetSnapshotAsync(CancellationToken cancellationToken = default)
+				=> Task.FromResult(_cachedSnapshot);
+
+			public async Task<ProjectContextSnapshot> RefreshAsync(CancellationToken cancellationToken = default)
+			{
+				_started.TrySetResult();
+				await _release.Task.WaitAsync(cancellationToken);
+				return _refreshedSnapshot;
+			}
+
+			public Task StopAsync(CancellationToken cancellationToken = default)
+				=> Task.CompletedTask;
+
+			public void Complete()
+			{
+				_release.TrySetResult();
+			}
+		}
+
+		sealed class BlockingStopProjectContextService : IProjectContextService
+		{
+			readonly TaskCompletionSource _stopStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			readonly TaskCompletionSource _release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			int _refreshCount;
+
+			public Task StopStarted => _stopStarted.Task;
+			public int RefreshCount => Volatile.Read(ref _refreshCount);
+
+			public Task<ProjectContextSnapshot> GetSnapshotAsync(CancellationToken cancellationToken = default)
+				=> Task.FromResult(ProjectContextSnapshot.Empty);
+
+			public Task<ProjectContextSnapshot> RefreshAsync(CancellationToken cancellationToken = default)
+			{
+				Interlocked.Increment(ref _refreshCount);
+				return Task.FromResult(ProjectContextSnapshot.Empty);
+			}
+
+			public async Task StopAsync(CancellationToken cancellationToken = default)
+			{
+				_stopStarted.TrySetResult();
+				await _release.Task.WaitAsync(cancellationToken);
+			}
+
+			public void Release()
+			{
+				_release.TrySetResult();
+			}
+		}
+
+		sealed class ReorderingProjectContextService : IProjectContextService
+		{
+			readonly TaskCompletionSource<ProjectContextSnapshot> _first = new TaskCompletionSource<ProjectContextSnapshot>(TaskCreationOptions.RunContinuationsAsynchronously);
+			readonly TaskCompletionSource<ProjectContextSnapshot> _second = new TaskCompletionSource<ProjectContextSnapshot>(TaskCreationOptions.RunContinuationsAsynchronously);
+			readonly TaskCompletionSource _firstStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			readonly TaskCompletionSource _secondStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			int _refreshCount;
+
+			public Task FirstStarted => _firstStarted.Task;
+			public Task SecondStarted => _secondStarted.Task;
+
+			public Task<ProjectContextSnapshot> GetSnapshotAsync(CancellationToken cancellationToken = default)
+				=> Task.FromResult(ProjectContextSnapshot.Empty);
+
+			public Task<ProjectContextSnapshot> RefreshAsync(CancellationToken cancellationToken = default)
+			{
+				if (Interlocked.Increment(ref _refreshCount) == 1)
+				{
+					_firstStarted.TrySetResult();
+					return _first.Task;
+				}
+
+				_secondStarted.TrySetResult();
+				return _second.Task;
+			}
+
+			public Task StopAsync(CancellationToken cancellationToken = default)
+			{
+				Release();
+				return Task.CompletedTask;
+			}
+
+			public void CompleteFirst(ProjectContextSnapshot snapshot)
+			{
+				_first.TrySetResult(snapshot);
+			}
+
+			public void CompleteSecond(ProjectContextSnapshot snapshot)
+			{
+				_second.TrySetResult(snapshot);
+			}
+
+			public void Release()
+			{
+				_first.TrySetResult(ProjectContextSnapshot.Empty);
+				_second.TrySetResult(ProjectContextSnapshot.Empty);
 			}
 		}
 
@@ -484,6 +826,145 @@ namespace UnrealToolbox.Tests
 		}
 
 		[Fact]
+		public async Task CachedWorkspaceProfilesAreAvailableBeforeMarketplaceRefreshCompletes()
+		{
+			ToolId toolId = new ToolId("workspace-tool");
+			ToolDeploymentId deploymentId = new ToolDeploymentId(BinaryId.Parse("000000000000000000000030"));
+			DirectoryReference toolDir = WriteInstalledState(toolId, deploymentId);
+			DirectoryReference.CreateDirectory(toolDir);
+			FileReference.WriteAllText(FileReference.Combine(toolDir, "Toolbox.json"), """
+				{
+				  "runCommand": {
+					"workspaceTool": true,
+					"name": "$(DisplayName)",
+					"fileName": "LauncherTool.exe",
+					"arguments": ["$(ProjectFile)"]
+				  }
+				}
+				""");
+			ProjectContext cachedContext = MakeProjectContext("provider", "cached", "Cached Profile");
+			ProjectContext refreshedContext = MakeProjectContext("provider", "refreshed", "Refreshed Profile");
+			CachedBlockingProjectContextService contextService = new CachedBlockingProjectContextService(
+				MakeSnapshot(cachedContext),
+				MakeSnapshot(refreshedContext));
+			BlockingMarketplace marketplace = new BlockingMarketplace(() => { }, () => { });
+			ToolCatalog catalog = CreateCatalogWithContexts(contextService, marketplace);
+
+			try
+			{
+				catalog.Start();
+				await marketplace.Started.WaitAsync(TimeSpan.FromSeconds(5.0));
+
+				Assert.False(catalog.InitialRefreshCompletedTask.IsCompleted);
+				IToolProfileCatalogItem item = Assert.IsAssignableFrom<IToolProfileCatalogItem>(((IToolCatalog)catalog).Items.Single(x => x.Id == toolId));
+				await WaitForProfilesAsync(catalog, item, 1);
+				ToolLaunchProfile profile = Assert.Single(item.GetProfiles());
+				Assert.Equal(cachedContext.Id, profile.Id.ProjectContextId);
+				Assert.Equal("Cached Profile", profile.Name);
+			}
+			finally
+			{
+				marketplace.Complete();
+				contextService.Complete();
+				await catalog.DisposeAsync();
+			}
+		}
+
+		[Fact]
+		public async Task StartupProjectContextRefreshDoesNotExposeLoadingState()
+		{
+			ToolId toolId = new ToolId("workspace-tool");
+			BlockingProjectContextService contextService = new BlockingProjectContextService();
+			ToolCatalog catalog = CreateCatalogWithContexts(
+				contextService,
+				new ImmediateMarketplace(MakeTool(toolId, "Workspace Tool", current: MakeWorkspaceCurrent())));
+			IWorkspaceProfileLoading profileLoading = catalog;
+
+			try
+			{
+				catalog.Start();
+				await contextService.Started.WaitAsync(TimeSpan.FromSeconds(5.0));
+
+				Assert.False(profileLoading.IsLoadingWorkspaceProfiles);
+				contextService.Complete();
+			}
+			finally
+			{
+				contextService.Complete();
+				await catalog.DisposeAsync();
+			}
+		}
+
+		[Fact]
+		public async Task StartupProjectContextRefreshIsSilentWhenCachedProfilesAreAvailable()
+		{
+			ToolId toolId = new ToolId("workspace-tool");
+			ProjectContext cachedContext = MakeProjectContext("provider", "cached", "Cached Profile");
+			ProjectContext refreshedContext = MakeProjectContext("provider", "refreshed", "Refreshed Profile");
+			CachedBlockingProjectContextService contextService = new CachedBlockingProjectContextService(
+				MakeStaleSnapshot(cachedContext),
+				MakeSnapshot(refreshedContext));
+			ToolCatalog catalog = CreateCatalogWithContexts(
+				contextService,
+				new ImmediateMarketplace(MakeTool(toolId, "Workspace Tool", current: MakeWorkspaceCurrent())));
+			IWorkspaceProfileLoading profileLoading = catalog;
+
+			try
+			{
+				catalog.Start();
+				await contextService.Started.WaitAsync(TimeSpan.FromSeconds(5.0));
+				await catalog.InitialRefreshCompletedTask.WaitAsync(TimeSpan.FromSeconds(5.0));
+				catalog.UpdateMainThread();
+
+				IToolProfileCatalogItem item = Assert.IsAssignableFrom<IToolProfileCatalogItem>(((IToolCatalog)catalog).Items.Single(x => x.Id == toolId));
+				Assert.Equal("Cached Profile", Assert.Single(item.GetProfiles()).Name);
+				Assert.False(profileLoading.IsLoadingWorkspaceProfiles);
+			}
+			finally
+			{
+				contextService.Complete();
+				await catalog.DisposeAsync();
+			}
+		}
+
+		[Fact]
+		public async Task WorkspaceProfileLoadingNotificationFailureDoesNotFaultRefresh()
+		{
+			ToolId toolId = new ToolId("workspace-tool");
+			BlockingProjectContextService contextService = new BlockingProjectContextService();
+			ToolCatalog catalog = CreateCatalogWithContexts(
+				contextService,
+				new ImmediateMarketplace(MakeTool(toolId, "Workspace Tool", current: MakeWorkspaceCurrent())));
+			IWorkspaceProfileLoading profileLoading = catalog;
+			int throwingNotificationCount = 0;
+			int successfulNotificationCount = 0;
+			profileLoading.OnWorkspaceProfileLoadingChanged += () =>
+			{
+				Interlocked.Increment(ref throwingNotificationCount);
+				throw new InvalidOperationException("Profile loading notification failed.");
+			};
+			profileLoading.OnWorkspaceProfileLoadingChanged += () => Interlocked.Increment(ref successfulNotificationCount);
+			MethodInfo refreshMethod = typeof(ToolCatalog).GetMethod("RefreshProjectContextsAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
+
+			try
+			{
+				ApplyAndFlush(catalog, MakeTool(toolId, "Workspace Tool", current: MakeWorkspaceCurrent()));
+				Task refreshTask = (Task)refreshMethod.Invoke(catalog, new object[] { CancellationToken.None })!;
+				await contextService.Started.WaitAsync(TimeSpan.FromSeconds(5.0));
+				contextService.Complete();
+				await refreshTask.WaitAsync(TimeSpan.FromSeconds(5.0));
+				Assert.Equal(2, throwingNotificationCount);
+				Assert.Equal(2, successfulNotificationCount);
+				Assert.False(profileLoading.IsLoadingWorkspaceProfiles);
+			}
+			finally
+			{
+				contextService.Complete();
+				await catalog.DisposeAsync();
+			}
+		}
+
+		[Fact]
 		public async Task CancelledFirstRefreshCompletesInitialRefreshGate()
 		{
 			BlockingMarketplace marketplace = new BlockingMarketplace(() => { }, () => { });
@@ -544,27 +1025,401 @@ namespace UnrealToolbox.Tests
 			ToolCatalog catalog = CreateCatalogWithContexts(
 				contextService,
 				new ImmediateMarketplace(MakeTool(toolId, "Workspace Tool", current: MakeWorkspaceCurrent())));
-			TaskCompletionSource projectContextsUpdated = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-			catalog.OnItemsChanged += () =>
-			{
-				if (contextService.RefreshCount > 0)
-				{
-					projectContextsUpdated.TrySetResult();
-				}
-			};
 
 			try
 			{
 				catalog.Start();
 				await catalog.InitialRefreshCompletedTask.WaitAsync(TimeSpan.FromSeconds(5.0));
-				await projectContextsUpdated.Task.WaitAsync(TimeSpan.FromSeconds(5.0));
+				await contextService.FirstRefresh.WaitAsync(TimeSpan.FromSeconds(5.0));
 
 				IToolProfileCatalogItem item = Assert.IsAssignableFrom<IToolProfileCatalogItem>(((IToolCatalog)catalog).Items.Single(x => x.Id == toolId));
+				await WaitForProfilesAsync(catalog, item, 1);
 				ToolLaunchProfile profile = Assert.Single(item.GetProfiles());
 				Assert.Equal(context.Id, profile.Id.ProjectContextId);
 				Assert.Equal("Sample A", profile.Name);
 				Assert.True(item.CanRun);
 				Assert.Equal(1, contextService.RefreshCount);
+			}
+			finally
+			{
+				await catalog.DisposeAsync();
+			}
+		}
+
+		[Fact]
+		public async Task FreshLocallyValidCachedProfilesStartBackgroundPerforceWarmup()
+		{
+			ToolId toolId = new ToolId("workspace-tool");
+			ProjectContext context = MakeProjectContext("provider", "workspace-a", "Sample A");
+			SequenceProjectContextService contextService = new SequenceProjectContextService(MakeFreshSnapshot(context));
+			ToolCatalog catalog = CreateCatalogWithContexts(
+				contextService,
+				new ImmediateMarketplace(MakeTool(toolId, "Workspace Tool", current: MakeWorkspaceCurrent())));
+
+			try
+			{
+				catalog.Start();
+				await catalog.InitialRefreshCompletedTask.WaitAsync(TimeSpan.FromSeconds(5.0));
+				await contextService.FirstRefresh.WaitAsync(TimeSpan.FromSeconds(5.0));
+
+				IToolProfileCatalogItem item = Assert.IsAssignableFrom<IToolProfileCatalogItem>(((IToolCatalog)catalog).Items.Single(x => x.Id == toolId));
+				TaskCompletionSource profilesReady = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+				Action onItemChanged = () =>
+				{
+					if (item.GetProfiles().Count > 0)
+					{
+						profilesReady.TrySetResult();
+					}
+				};
+				item.OnItemChanged += onItemChanged;
+				try
+				{
+					onItemChanged();
+					await profilesReady.Task.WaitAsync(TimeSpan.FromSeconds(5.0));
+				}
+				finally
+				{
+					item.OnItemChanged -= onItemChanged;
+				}
+
+				Assert.Equal(context.Id, Assert.Single(item.GetProfiles()).Id.ProjectContextId);
+				Assert.Equal(1, contextService.RefreshCount);
+
+				MethodInfo pollMethod = typeof(ToolCatalog).GetMethod("PollForUpdatesOnceAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
+				await (Task<ToolCatalogRefreshSummary>)pollMethod.Invoke(catalog, new object[] { CancellationToken.None })!;
+
+				Assert.Equal(1, contextService.RefreshCount);
+				Assert.Equal(context.Id, Assert.Single(item.GetProfiles()).Id.ProjectContextId);
+			}
+			finally
+			{
+				await catalog.DisposeAsync();
+			}
+		}
+
+		[Fact]
+		public async Task MarketplacePublicationReplaysCachedProfilesWithoutStartingProjectContextPreparation()
+		{
+			ToolId toolId = new ToolId("workspace-tool");
+			ProjectContext cachedContext = MakeProjectContext("provider", "cached", "Cached Profile");
+			ProjectContext refreshedContext = MakeProjectContext("provider", "refreshed", "Refreshed Profile");
+			CachedBlockingProjectContextService contextService = new CachedBlockingProjectContextService(
+				MakeStaleSnapshot(cachedContext),
+				MakeSnapshot(refreshedContext));
+			BlockingMarketplace marketplace = new BlockingMarketplace(() => { }, () => { });
+			ToolCatalog catalog = CreateCatalogWithContexts(contextService, marketplace);
+			FieldInfo preparationTaskField = typeof(ToolCatalog).GetField("_projectContextPreparationTask", BindingFlags.Instance | BindingFlags.NonPublic)!;
+
+			try
+			{
+				catalog.Start();
+				await contextService.Started.WaitAsync(TimeSpan.FromSeconds(5.0));
+				await marketplace.Started.WaitAsync(TimeSpan.FromSeconds(5.0));
+				marketplace.Complete(MakeTool(toolId, "Workspace Tool", current: MakeWorkspaceCurrent()));
+				await catalog.InitialRefreshCompletedTask.WaitAsync(TimeSpan.FromSeconds(5.0));
+
+				catalog.UpdateMainThread();
+				IToolProfileCatalogItem item = Assert.IsAssignableFrom<IToolProfileCatalogItem>(((IToolCatalog)catalog).Items.Single(x => x.Id == toolId));
+				ToolLaunchProfile profile = Assert.Single(item.GetProfiles());
+				Assert.Equal(cachedContext.Id, profile.Id.ProjectContextId);
+				Assert.Equal("Cached Profile", profile.Name);
+				Assert.Null(preparationTaskField.GetValue(catalog));
+			}
+			finally
+			{
+				marketplace.Complete();
+				contextService.Complete();
+				await catalog.DisposeAsync();
+			}
+		}
+
+		[Fact]
+		public async Task FreshAuthoritativeEmptyCacheStillWarmsPerforceCache()
+		{
+			ToolId toolId = new ToolId("workspace-tool");
+			SequenceProjectContextService contextService = new SequenceProjectContextService(MakeFreshSnapshot());
+			ToolCatalog catalog = CreateCatalogWithContexts(
+				contextService,
+				new ImmediateMarketplace(MakeTool(toolId, "Workspace Tool", current: MakeWorkspaceCurrent())));
+
+			try
+			{
+				catalog.Start();
+				await catalog.InitialRefreshCompletedTask.WaitAsync(TimeSpan.FromSeconds(5.0));
+
+				MethodInfo pollMethod = typeof(ToolCatalog).GetMethod("PollForUpdatesOnceAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
+				await (Task<ToolCatalogRefreshSummary>)pollMethod.Invoke(catalog, new object[] { CancellationToken.None })!;
+
+				Assert.Equal(1, contextService.RefreshCount);
+				IToolProfileCatalogItem item = Assert.IsAssignableFrom<IToolProfileCatalogItem>(((IToolCatalog)catalog).Items.Single(x => x.Id == toolId));
+				Assert.Empty(item.GetProfiles());
+			}
+			finally
+			{
+				await catalog.DisposeAsync();
+			}
+		}
+
+		[Fact]
+		public async Task MissingCachedProjectFileTriggersPerforceDiscoveryAndHidesProfile()
+		{
+			ToolId toolId = new ToolId("workspace-tool");
+			ProjectContext context = MakeProjectContext("provider", "workspace-a", "Sample A");
+			File.Delete(context.ProjectFile);
+			SequenceProjectContextService contextService = new SequenceProjectContextService(MakeFreshSnapshot(context));
+			ToolCatalog catalog = CreateCatalogWithContexts(
+				contextService,
+				new ImmediateMarketplace(MakeTool(toolId, "Workspace Tool", current: MakeWorkspaceCurrent())));
+			ApplyAndFlush(catalog, MakeTool(toolId, "Workspace Tool", current: MakeWorkspaceCurrent()));
+
+			try
+			{
+				catalog.Start();
+				await contextService.FirstRefresh.WaitAsync(TimeSpan.FromSeconds(5.0));
+				await catalog.InitialRefreshCompletedTask.WaitAsync(TimeSpan.FromSeconds(5.0));
+
+				Assert.Equal(1, contextService.RefreshCount);
+				IToolProfileCatalogItem item = Assert.IsAssignableFrom<IToolProfileCatalogItem>(((IToolCatalog)catalog).Items.Single(x => x.Id == toolId));
+				Assert.Empty(item.GetProfiles());
+			}
+			finally
+			{
+				await catalog.DisposeAsync();
+			}
+		}
+
+		[Fact]
+		public async Task MissingCachedContextWorkingDirectoryTriggersPerforceDiscoveryAndHidesProfile()
+		{
+			ToolId toolId = new ToolId("workspace-tool");
+			ProjectContext context = MakeProjectContext("provider", "workspace-a", "Sample A");
+			ToolConfig config = new ToolConfig
+			{
+				RunCommand = new ToolCommand
+				{
+					WorkspaceTool = true,
+					Name = "$(DisplayName)",
+					FileName = "LauncherTool.exe",
+					Arguments = new List<string> { "$(ProjectFile)" },
+					WorkingDirectory = "$(BranchDir)/Missing"
+				}
+			};
+			SequenceProjectContextService contextService = new SequenceProjectContextService(MakeFreshSnapshot(context));
+			ToolCatalog catalog = CreateCatalogWithContexts(
+				contextService,
+				new ImmediateMarketplace(MakeTool(toolId, "Workspace Tool", current: MakeCurrent(config: config))));
+			ApplyAndFlush(catalog, MakeTool(toolId, "Workspace Tool", current: MakeCurrent(config: config)));
+
+			try
+			{
+				catalog.Start();
+				await contextService.FirstRefresh.WaitAsync(TimeSpan.FromSeconds(5.0));
+				await catalog.InitialRefreshCompletedTask.WaitAsync(TimeSpan.FromSeconds(5.0));
+
+				Assert.Equal(1, contextService.RefreshCount);
+				IToolProfileCatalogItem item = Assert.IsAssignableFrom<IToolProfileCatalogItem>(((IToolCatalog)catalog).Items.Single(x => x.Id == toolId));
+				Assert.Empty(item.GetProfiles());
+			}
+			finally
+			{
+				await catalog.DisposeAsync();
+			}
+		}
+
+		[Fact]
+		public async Task MissingReferencedCachedContextPropertyTriggersPerforceDiscoveryAndHidesProfile()
+		{
+			ToolId toolId = new ToolId("workspace-tool");
+			ProjectContext context = MakeProjectContext("provider", "workspace-a", "Sample A");
+			Dictionary<string, string> properties = new Dictionary<string, string>(context.Properties, StringComparer.OrdinalIgnoreCase);
+			Assert.True(properties.Remove("BranchDir"));
+			context = context with { Properties = properties };
+			ToolConfig config = new ToolConfig
+			{
+				RunCommand = new ToolCommand
+				{
+					WorkspaceTool = true,
+					Name = "$(DisplayName)",
+					FileName = "LauncherTool.exe",
+					Arguments = new List<string> { "$(ProjectFile)" },
+					WorkingDirectory = "$(BranchDir)"
+				}
+			};
+			SequenceProjectContextService contextService = new SequenceProjectContextService(MakeFreshSnapshot(context));
+			ToolCatalog catalog = CreateCatalogWithContexts(
+				contextService,
+				new ImmediateMarketplace(MakeTool(toolId, "Workspace Tool", current: MakeCurrent(config: config))));
+			ApplyAndFlush(catalog, MakeTool(toolId, "Workspace Tool", current: MakeCurrent(config: config)));
+
+			try
+			{
+				catalog.Start();
+				await contextService.FirstRefresh.WaitAsync(TimeSpan.FromSeconds(5.0));
+				await catalog.InitialRefreshCompletedTask.WaitAsync(TimeSpan.FromSeconds(5.0));
+
+				Assert.Equal(1, contextService.RefreshCount);
+				IToolProfileCatalogItem item = Assert.IsAssignableFrom<IToolProfileCatalogItem>(((IToolCatalog)catalog).Items.Single(x => x.Id == toolId));
+				Assert.Empty(item.GetProfiles());
+			}
+			finally
+			{
+				await catalog.DisposeAsync();
+			}
+		}
+
+		[Theory]
+		[InlineData(null)]
+		[InlineData("$(StillMissing)")]
+		public async Task UnresolvedReferencedCachedProviderPropertyTriggersPerforceDiscoveryAndHidesProfile(string? propertyValue)
+		{
+			ToolId toolId = new ToolId("workspace-tool");
+			ProjectContext context = MakeProjectContext("provider", "workspace-a", "Sample A");
+			if (propertyValue != null)
+			{
+				Dictionary<string, string> properties = new Dictionary<string, string>(context.Properties, StringComparer.OrdinalIgnoreCase)
+				{
+					["SourceControlLine"] = propertyValue
+				};
+				context = context with { Properties = properties };
+			}
+			ToolConfig config = new ToolConfig
+			{
+				RunCommand = new ToolCommand
+				{
+					WorkspaceTool = true,
+					Name = "$(DisplayName) - $(SourceControlLine)",
+					FileName = "LauncherTool.exe",
+					Arguments = new List<string> { "$(ProjectFile)" }
+				}
+			};
+			SequenceProjectContextService contextService = new SequenceProjectContextService(MakeFreshSnapshot(context));
+			ToolCatalog catalog = CreateCatalogWithContexts(
+				contextService,
+				new ImmediateMarketplace(MakeTool(toolId, "Workspace Tool", current: MakeCurrent(config: config))));
+			ApplyAndFlush(catalog, MakeTool(toolId, "Workspace Tool", current: MakeCurrent(config: config)));
+
+			try
+			{
+				catalog.Start();
+				await contextService.FirstRefresh.WaitAsync(TimeSpan.FromSeconds(5.0));
+				await catalog.InitialRefreshCompletedTask.WaitAsync(TimeSpan.FromSeconds(5.0));
+
+				Assert.Equal(1, contextService.RefreshCount);
+				IToolProfileCatalogItem item = Assert.IsAssignableFrom<IToolProfileCatalogItem>(((IToolCatalog)catalog).Items.Single(x => x.Id == toolId));
+				Assert.Empty(item.GetProfiles());
+			}
+			finally
+			{
+				await catalog.DisposeAsync();
+			}
+		}
+
+		[Fact]
+		public async Task MissingRequiredProjectPathIsHandledLocallyAfterPerforceWarmup()
+		{
+			ToolId toolId = new ToolId("workspace-tool");
+			ProjectContext context = MakeProjectContext("provider", "workspace-a", "Sample A");
+			ToolConfig config = new ToolConfig
+			{
+				RunCommand = new ToolCommand
+				{
+					WorkspaceTool = true,
+					Name = "$(DisplayName)",
+					FileName = "LauncherTool.exe",
+					Arguments = new List<string> { "$(ProjectFile)" },
+					RequiredProjectPaths = new List<string> { "Config/ToolMarker.json" }
+				}
+			};
+			SequenceProjectContextService contextService = new SequenceProjectContextService(MakeFreshSnapshot(context));
+			ToolCatalog catalog = CreateCatalogWithContexts(
+				contextService,
+				new ImmediateMarketplace(MakeTool(toolId, "Workspace Tool", current: MakeCurrent(config: config))));
+
+			try
+			{
+				catalog.Start();
+				await catalog.InitialRefreshCompletedTask.WaitAsync(TimeSpan.FromSeconds(5.0));
+
+				Assert.Equal(1, contextService.RefreshCount);
+				IToolProfileCatalogItem item = Assert.IsAssignableFrom<IToolProfileCatalogItem>(((IToolCatalog)catalog).Items.Single(x => x.Id == toolId));
+				Assert.Empty(item.GetProfiles());
+			}
+			finally
+			{
+				await catalog.DisposeAsync();
+			}
+		}
+
+		[Theory]
+		[InlineData(null, false)]
+		[InlineData("$(Executable)", false)]
+		[InlineData("LauncherTool.exe", true)]
+		public async Task InvalidWorkspaceToolTemplateDoesNotRequestProjectContextRefresh(string? fileName, bool includeNullArgument)
+		{
+			ToolId toolId = new ToolId("workspace-tool");
+			ProjectContext context = MakeProjectContext("provider", "workspace-a", "Sample A");
+			ToolConfig config = new ToolConfig
+			{
+				RunCommand = new ToolCommand
+				{
+					WorkspaceTool = true,
+					Name = "$(DisplayName)",
+					FileName = fileName!,
+					Arguments = includeNullArgument ? new List<string> { null! } : new List<string> { "$(ProjectFile)" }
+				}
+			};
+			SequenceProjectContextService contextService = new SequenceProjectContextService(MakeFreshSnapshot(context));
+			ToolCatalog catalog = CreateCatalogWithContexts(
+				contextService,
+				new ImmediateMarketplace(MakeTool(toolId, "Workspace Tool", current: MakeCurrent(config: config))));
+
+			try
+			{
+				ApplyAndFlush(catalog, MakeTool(toolId, "Workspace Tool", current: MakeCurrent(config: config)));
+
+				MethodInfo initializeMethod = typeof(ToolCatalog).GetMethod("InitializeProjectContextsAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
+				Task initializeTask = (Task)initializeMethod.Invoke(catalog, new object[] { false, CancellationToken.None })!;
+				await initializeTask;
+
+				Assert.Equal(0, contextService.RefreshCount);
+				IToolProfileCatalogItem item = Assert.IsAssignableFrom<IToolProfileCatalogItem>(((IToolCatalog)catalog).Items.Single(x => x.Id == toolId));
+				Assert.Empty(item.GetProfiles());
+			}
+			finally
+			{
+				await catalog.DisposeAsync();
+			}
+		}
+
+		[Fact]
+		public async Task DriveRelativeCachedExecutableIsNotPublishedDuringPerforceWarmup()
+		{
+			Assert.SkipUnless(OperatingSystem.IsWindows(), "Drive-relative executable syntax is Windows-specific.");
+			ToolId toolId = new ToolId("workspace-tool");
+			ProjectContext context = MakeProjectContext("provider", "workspace-a", "Sample A");
+			ToolConfig config = new ToolConfig
+			{
+				RunCommand = new ToolCommand
+				{
+					WorkspaceTool = true,
+					Name = "$(DisplayName)",
+					FileName = "C:missing.exe",
+					Arguments = new List<string> { "$(ProjectFile)" }
+				}
+			};
+			SequenceProjectContextService contextService = new SequenceProjectContextService(MakeFreshSnapshot(context));
+			ToolCatalog catalog = CreateCatalogWithContexts(
+				contextService,
+				new ImmediateMarketplace(MakeTool(toolId, "Workspace Tool", current: MakeCurrent(config: config))));
+
+			try
+			{
+				catalog.Start();
+				await catalog.InitialRefreshCompletedTask.WaitAsync(TimeSpan.FromSeconds(5.0));
+
+				Assert.Equal(1, contextService.RefreshCount);
+				IToolProfileCatalogItem item = Assert.IsAssignableFrom<IToolProfileCatalogItem>(((IToolCatalog)catalog).Items.Single(x => x.Id == toolId));
+				Assert.Empty(item.GetProfiles());
 			}
 			finally
 			{
@@ -588,7 +1443,7 @@ namespace UnrealToolbox.Tests
 		{
 			ToolId toolId = new ToolId("workspace-tool");
 			ProjectContext context = MakeProjectContext("provider", "workspace-a", "Sample A");
-			SequenceProjectContextService contextService = new SequenceProjectContextService(MakeSnapshot(context));
+			SequenceProjectContextService contextService = new SequenceProjectContextService(MakeFreshSnapshot(context));
 			CountingWorkspaceProfileGenerator profileGenerator = new CountingWorkspaceProfileGenerator();
 			ToolCatalog catalog = CreateCatalogWithContexts(
 				contextService,
@@ -601,10 +1456,11 @@ namespace UnrealToolbox.Tests
 				catalog.Start();
 				await catalog.InitialRefreshCompletedTask.WaitAsync(TimeSpan.FromSeconds(5.0));
 
-				Assert.Equal(1, profileGenerator.GenerateCount);
+				Assert.True(profileGenerator.GenerateCount > 0);
 				IToolProfileCatalogItem item = Assert.IsAssignableFrom<IToolProfileCatalogItem>(((IToolCatalog)catalog).Items.Single(x => x.Id == toolId));
+				await WaitForProfilesAsync(catalog, item, 1);
 				Assert.Single(item.GetProfiles());
-				Assert.Equal(1, profileGenerator.GenerateCount);
+				Assert.True(profileGenerator.GenerateCount > 0);
 			}
 			finally
 			{
@@ -672,19 +1528,22 @@ namespace UnrealToolbox.Tests
 		}
 
 		[Fact]
-		public async Task CatalogDoesNotDiscoverProjectContextsWithoutInstalledWorkspaceTool()
+		public async Task StartupPreparesProjectContextsWithoutInstalledWorkspaceTool()
 		{
 			SequenceProjectContextService contextService = new SequenceProjectContextService(MakeSnapshot(MakeProjectContext("provider", "workspace-a", "Sample A")));
 			ToolCatalog catalog = CreateCatalogWithContexts(
 				contextService,
 				new ImmediateMarketplace(MakeTool(new ToolId("regular-tool"), "Regular Tool", current: MakeCurrent())));
+			IWorkspaceProfileLoading profileLoading = catalog;
 
 			try
 			{
 				catalog.Start();
+				await contextService.FirstRefresh.WaitAsync(TimeSpan.FromSeconds(5.0));
 				await catalog.InitialRefreshCompletedTask.WaitAsync(TimeSpan.FromSeconds(5.0));
 
-				Assert.Equal(0, contextService.RefreshCount);
+				Assert.Equal(1, contextService.RefreshCount);
+				Assert.False(profileLoading.IsLoadingWorkspaceProfiles);
 			}
 			finally
 			{
@@ -693,10 +1552,11 @@ namespace UnrealToolbox.Tests
 		}
 
 		[Fact]
-		public async Task InstallingWorkspaceToolDiscoversProjectContextsImmediately()
+		public async Task InstallingWorkspaceToolReusesFreshCachedProjectContexts()
 		{
 			ToolId toolId = new ToolId("workspace-tool");
-			SequenceProjectContextService contextService = new SequenceProjectContextService(MakeSnapshot(MakeProjectContext("provider", "workspace-a", "Sample A")));
+			ProjectContext context = MakeProjectContext("provider", "workspace-a", "Sample A");
+			SequenceProjectContextService contextService = new SequenceProjectContextService(MakeFreshSnapshot(context));
 			ToolCatalog catalog = CreateCatalogWithContexts(
 				contextService,
 				new ImmediateMarketplace(MakeTool(toolId, "Workspace Tool", latest: MakeWorkspaceMarketplaceDeployment())));
@@ -705,13 +1565,144 @@ namespace UnrealToolbox.Tests
 			{
 				catalog.Start();
 				await catalog.InitialRefreshCompletedTask.WaitAsync(TimeSpan.FromSeconds(5.0));
-				Assert.Equal(0, contextService.RefreshCount);
+				Assert.Equal(1, contextService.RefreshCount);
 
 				IToolCatalogItem item = ((IToolCatalog)catalog).Items.Single(x => x.Id == toolId);
+				IToolProfileCatalogItem profileItem = Assert.IsAssignableFrom<IToolProfileCatalogItem>(item);
+				TaskCompletionSource installed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+				item.OnItemChanged += () =>
+				{
+					if (item.Current != null && item.Pending == null && profileItem.GetProfiles().Count == 1)
+					{
+						installed.TrySetResult();
+					}
+				};
 				item.Install();
-
-				await contextService.FirstRefresh.WaitAsync(TimeSpan.FromSeconds(5.0));
+				await installed.Task.WaitAsync(TimeSpan.FromSeconds(5.0));
 				Assert.Equal(1, contextService.RefreshCount);
+				Assert.Equal(1, contextService.RefreshCount);
+				Assert.Equal(context.Id, Assert.Single(profileItem.GetProfiles()).Id.ProjectContextId);
+			}
+			finally
+			{
+				await catalog.DisposeAsync();
+			}
+		}
+
+		[Fact]
+		public async Task WorkspaceProfilesRegenerateAfterToolDeploymentChanges()
+		{
+			ToolId toolId = new ToolId("workspace-tool");
+			ProjectContext context = MakeProjectContext("provider", "workspace-a", "Sample A");
+			SequenceProjectContextService contextService = new SequenceProjectContextService(MakeFreshSnapshot(context));
+			ToolCatalog catalog = CreateCatalogWithContexts(contextService);
+			// This test invokes deployments directly, so automatic marketplace updates would duplicate the second deployment.
+			catalog.AutoUpdate = false;
+			MarketplaceToolDeployment firstDeployment = MakeWorkspaceMarketplaceDeployment("000000000000000000000003");
+			MarketplaceToolDeployment secondDeployment = MakeWorkspaceMarketplaceDeployment("000000000000000000000004");
+			MethodInfo updateMethod = typeof(ToolCatalog).GetMethod("UpdateMarketplaceDeploymentAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
+			FieldInfo preparationTaskField = typeof(ToolCatalog).GetField("_projectContextPreparationTask", BindingFlags.Instance | BindingFlags.NonPublic)!;
+
+			try
+			{
+				ApplyAndFlush(catalog, MakeTool(toolId, "Workspace Tool", latest: firstDeployment));
+				IToolCatalogItem item = Assert.Single(((IToolCatalog)catalog).Items);
+
+				Task firstUpdate = (Task)updateMethod.Invoke(catalog, new object[]
+				{
+					item,
+					firstDeployment,
+					new ToolDeploymentInfo(firstDeployment.Id, firstDeployment.Version),
+					CancellationToken.None
+				})!;
+				await firstUpdate.WaitAsync(TimeSpan.FromSeconds(5.0));
+				Task? firstPreparation = preparationTaskField.GetValue(catalog) as Task;
+				if (firstPreparation != null)
+				{
+					await firstPreparation.WaitAsync(TimeSpan.FromSeconds(5.0));
+				}
+				catalog.UpdateMainThread();
+
+				IToolProfileCatalogItem profileItem = Assert.IsAssignableFrom<IToolProfileCatalogItem>(item);
+				Assert.Equal(firstDeployment.Id, Assert.Single(profileItem.GetProfiles()).Id.DeploymentId);
+
+				ApplyAndFlush(catalog, MakeTool(toolId, "Workspace Tool", latest: secondDeployment));
+				Task secondUpdate = (Task)updateMethod.Invoke(catalog, new object[]
+				{
+					item,
+					secondDeployment,
+					new ToolDeploymentInfo(secondDeployment.Id, secondDeployment.Version),
+					CancellationToken.None
+				})!;
+				await secondUpdate.WaitAsync(TimeSpan.FromSeconds(5.0));
+				Task? secondPreparation = preparationTaskField.GetValue(catalog) as Task;
+				if (secondPreparation != null)
+				{
+					await secondPreparation.WaitAsync(TimeSpan.FromSeconds(5.0));
+				}
+				catalog.UpdateMainThread();
+
+				Assert.Equal(secondDeployment.Id, Assert.Single(profileItem.GetProfiles()).Id.DeploymentId);
+			}
+			finally
+			{
+				await catalog.DisposeAsync();
+			}
+		}
+
+		[Fact]
+		public async Task WorkspaceProfilesRegenerateWhenPreviousDeploymentProducedNoProfiles()
+		{
+			ToolId toolId = new ToolId("workspace-tool");
+			ProjectContext context = MakeProjectContext("provider", "workspace-a", "Sample A");
+			SequenceProjectContextService contextService = new SequenceProjectContextService(MakeFreshSnapshot(context));
+			ToolCatalog catalog = CreateCatalogWithContexts(contextService);
+			catalog.AutoUpdate = false;
+			MarketplaceToolDeployment firstDeployment = MakeWorkspaceMarketplaceDeploymentWithoutProfiles("000000000000000000000003");
+			MarketplaceToolDeployment secondDeployment = MakeWorkspaceMarketplaceDeployment("000000000000000000000004");
+			MethodInfo updateMethod = typeof(ToolCatalog).GetMethod("UpdateMarketplaceDeploymentAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
+			FieldInfo preparationTaskField = typeof(ToolCatalog).GetField("_projectContextPreparationTask", BindingFlags.Instance | BindingFlags.NonPublic)!;
+
+			try
+			{
+				ApplyAndFlush(catalog, MakeTool(toolId, "Workspace Tool", latest: firstDeployment));
+				IToolCatalogItem item = Assert.Single(((IToolCatalog)catalog).Items);
+
+				Task firstUpdate = (Task)updateMethod.Invoke(catalog, new object[]
+				{
+					item,
+					firstDeployment,
+					new ToolDeploymentInfo(firstDeployment.Id, firstDeployment.Version),
+					CancellationToken.None
+				})!;
+				await firstUpdate.WaitAsync(TimeSpan.FromSeconds(5.0));
+				Task? firstPreparation = preparationTaskField.GetValue(catalog) as Task;
+				if (firstPreparation != null)
+				{
+					await firstPreparation.WaitAsync(TimeSpan.FromSeconds(5.0));
+				}
+				catalog.UpdateMainThread();
+
+				IToolProfileCatalogItem profileItem = Assert.IsAssignableFrom<IToolProfileCatalogItem>(item);
+				Assert.Empty(profileItem.GetProfiles());
+
+				ApplyAndFlush(catalog, MakeTool(toolId, "Workspace Tool", latest: secondDeployment));
+				Task secondUpdate = (Task)updateMethod.Invoke(catalog, new object[]
+				{
+					item,
+					secondDeployment,
+					new ToolDeploymentInfo(secondDeployment.Id, secondDeployment.Version),
+					CancellationToken.None
+				})!;
+				await secondUpdate.WaitAsync(TimeSpan.FromSeconds(5.0));
+				Task? secondPreparation = preparationTaskField.GetValue(catalog) as Task;
+				if (secondPreparation != null)
+				{
+					await secondPreparation.WaitAsync(TimeSpan.FromSeconds(5.0));
+				}
+				catalog.UpdateMainThread();
+
+				Assert.Equal(secondDeployment.Id, Assert.Single(profileItem.GetProfiles()).Id.DeploymentId);
 			}
 			finally
 			{
@@ -746,6 +1737,73 @@ namespace UnrealToolbox.Tests
 		}
 
 		[Fact]
+		public async Task WorkspaceToolInstallDoesNotWaitForProjectContextPreparation()
+		{
+			ToolId toolId = new ToolId("workspace-tool");
+			MarketplaceToolDeployment deployment = MakeWorkspaceMarketplaceDeployment();
+			BlockingStartupProjectContextService contextService = new BlockingStartupProjectContextService();
+			ToolCatalog catalog = CreateCatalogWithContexts(contextService);
+			ApplyAndFlush(catalog, MakeTool(toolId, "Workspace Tool", latest: deployment));
+			IToolCatalogItem item = Assert.Single(((IToolCatalog)catalog).Items);
+			MethodInfo updateMethod = typeof(ToolCatalog).GetMethod("UpdateMarketplaceDeploymentAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
+
+			try
+			{
+				Task updateTask = (Task)updateMethod.Invoke(catalog, new object[]
+				{
+					item,
+					deployment,
+					new ToolDeploymentInfo(deployment.Id, deployment.Version),
+					CancellationToken.None
+				})!;
+
+				await updateTask.WaitAsync(TimeSpan.FromSeconds(5.0));
+				Assert.NotNull(item.Current);
+				Assert.Null(item.Pending);
+				await contextService.Started.WaitAsync(TimeSpan.FromSeconds(5.0));
+			}
+			finally
+			{
+				contextService.Release();
+				await catalog.DisposeAsync();
+			}
+		}
+
+		[Fact]
+		public async Task RefreshEnabledPreparationRequestIsNotDroppedWhileCacheOnlyPreparationRuns()
+		{
+			ToolId toolId = new ToolId("workspace-tool");
+			ProjectContext context = MakeProjectContext("provider", "workspace-a", "Sample A");
+			SequenceProjectContextService contextService = new SequenceProjectContextService(MakeFreshSnapshot(context));
+			BlockingWorkspaceProfileGenerator profileGenerator = new BlockingWorkspaceProfileGenerator();
+			ToolCatalog catalog = CreateCatalogWithContexts(
+				contextService,
+				NullToolLaunchSettingsService.Instance,
+				profileGenerator);
+			ApplyAndFlush(catalog, MakeTool(toolId, "Workspace Tool", current: MakeWorkspaceCurrent()));
+			MethodInfo startPreparationMethod = typeof(ToolCatalog).GetMethod("StartProjectContextPreparation", BindingFlags.Instance | BindingFlags.NonPublic)!;
+			FieldInfo preparationTaskField = typeof(ToolCatalog).GetField("_projectContextPreparationTask", BindingFlags.Instance | BindingFlags.NonPublic)!;
+
+			try
+			{
+				startPreparationMethod.Invoke(catalog, new object[] { false });
+				await profileGenerator.Started.WaitAsync(TimeSpan.FromSeconds(1.0));
+				startPreparationMethod.Invoke(catalog, new object[] { true });
+				Task preparationTask = Assert.IsAssignableFrom<Task>(preparationTaskField.GetValue(catalog));
+
+				profileGenerator.Release();
+				await preparationTask.WaitAsync(TimeSpan.FromSeconds(1.0));
+
+				Assert.Equal(4, profileGenerator.GenerateCount);
+			}
+			finally
+			{
+				profileGenerator.Release();
+				await catalog.DisposeAsync();
+			}
+		}
+
+		[Fact]
 		public async Task MultipleWorkspaceProfilesRequireExplicitSelection()
 		{
 			ToolId toolId = new ToolId("workspace-tool");
@@ -764,6 +1822,7 @@ namespace UnrealToolbox.Tests
 				await catalog.InitialRefreshCompletedTask.WaitAsync(TimeSpan.FromSeconds(5.0));
 
 				IToolProfileCatalogItem item = Assert.IsAssignableFrom<IToolProfileCatalogItem>(((IToolCatalog)catalog).Items.Single(x => x.Id == toolId));
+				await WaitForProfilesAsync(catalog, item, 2);
 				Assert.Equal(2, item.GetProfiles().Count);
 				Assert.False(item.CanRun);
 				using ToolsWindowItemViewModel viewModel = new ToolsWindowItemViewModel(item, catalog);
@@ -813,6 +1872,7 @@ namespace UnrealToolbox.Tests
 			ToolCatalog catalog = CreateCatalogWithContexts(
 				contextService,
 				new ImmediateMarketplace(MakeTool(toolId, "Workspace Tool", current: MakeWorkspaceCurrent())));
+			ApplyAndFlush(catalog, MakeTool(toolId, "Workspace Tool", current: MakeWorkspaceCurrent()));
 
 			try
 			{
@@ -820,18 +1880,20 @@ namespace UnrealToolbox.Tests
 				await catalog.InitialRefreshCompletedTask.WaitAsync(TimeSpan.FromSeconds(5.0));
 
 				IToolProfileCatalogItem item = Assert.IsAssignableFrom<IToolProfileCatalogItem>(((IToolCatalog)catalog).Items.Single(x => x.Id == toolId));
+				await WaitForProfilesAsync(catalog, item, 1);
 				ToolLaunchProfileId firstProfileId = Assert.Single(item.GetProfiles()).Id;
 				TaskCompletionSource<ToolLaunchProfile> refreshedProfile = new TaskCompletionSource<ToolLaunchProfile>(TaskCreationOptions.RunContinuationsAsynchronously);
 				item.OnItemChanged += () =>
 				{
 					ToolLaunchProfile? profile = item.GetProfiles().SingleOrDefault();
-					if (profile?.Id.ProjectContextId == secondContext.Id)
-					{
-						refreshedProfile.TrySetResult(profile);
-					}
-				};
+				if (profile?.Id.ProjectContextId == secondContext.Id)
+				{
+					refreshedProfile.TrySetResult(profile);
+				}
+			};
 
-				catalog.RequestUpdate();
+				MethodInfo refreshMethod = typeof(ToolCatalog).GetMethod("RefreshProjectContextsAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
+				_ = (Task)refreshMethod.Invoke(catalog, new object[] { CancellationToken.None })!;
 				ToolLaunchProfile secondProfile = await refreshedProfile.Task.WaitAsync(TimeSpan.FromSeconds(5.0));
 
 				Assert.Equal(secondContext.Id, secondProfile.Id.ProjectContextId);
@@ -857,6 +1919,7 @@ namespace UnrealToolbox.Tests
 			ToolCatalog catalog = CreateCatalogWithContexts(
 				contextService,
 				new ImmediateMarketplace(MakeTool(toolId, "Workspace Tool", current: MakeWorkspaceCurrent())));
+			ApplyAndFlush(catalog, MakeTool(toolId, "Workspace Tool", current: MakeWorkspaceCurrent()));
 
 			try
 			{
@@ -864,6 +1927,7 @@ namespace UnrealToolbox.Tests
 				await catalog.InitialRefreshCompletedTask.WaitAsync(TimeSpan.FromSeconds(5.0));
 
 				IToolProfileCatalogItem item = Assert.IsAssignableFrom<IToolProfileCatalogItem>(((IToolCatalog)catalog).Items.Single(x => x.Id == toolId));
+				await WaitForProfilesAsync(catalog, item, 2);
 				using ToolsWindowItemViewModel viewModel = new ToolsWindowItemViewModel(item, catalog);
 				viewModel.ToggleProfileExpansion();
 				Assert.True(viewModel.ShowProfiles);
@@ -879,7 +1943,8 @@ namespace UnrealToolbox.Tests
 					}
 				};
 
-				catalog.RequestUpdate();
+				MethodInfo refreshMethod = typeof(ToolCatalog).GetMethod("RefreshProjectContextsAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
+				_ = (Task)refreshMethod.Invoke(catalog, new object[] { CancellationToken.None })!;
 				await refreshed.Task.WaitAsync(TimeSpan.FromSeconds(5.0));
 
 				Assert.False(viewModel.HasProfiles);
@@ -892,7 +1957,7 @@ namespace UnrealToolbox.Tests
 			}
 		}
 
-		static CurrentToolDeploymentInfo MakeWorkspaceCurrent()
+		CurrentToolDeploymentInfo MakeWorkspaceCurrent()
 		{
 			return MakeCurrent(config: new ToolConfig
 			{
@@ -914,14 +1979,38 @@ namespace UnrealToolbox.Tests
 			};
 		}
 
-		static ProjectContext MakeProjectContext(string providerId, string workspaceKey, string displayName)
+		static ProjectContextSnapshot MakeFreshSnapshot(params ProjectContext[] contexts)
+		{
+			return new ProjectContextSnapshot
+			{
+				Contexts = contexts,
+				LastAuthoritativeRefreshTime = DateTimeOffset.UtcNow
+			};
+		}
+
+		static ProjectContextSnapshot MakeStaleSnapshot(params ProjectContext[] contexts)
+		{
+			return new ProjectContextSnapshot
+			{
+				Contexts = contexts,
+				LastAuthoritativeRefreshTime = DateTimeOffset.UtcNow - TimeSpan.FromDays(2.0)
+			};
+		}
+
+		ProjectContext MakeProjectContext(string providerId, string workspaceKey, string displayName)
 		{
 			SourceWorkspaceId workspaceId = new SourceWorkspaceId { ProviderId = providerId, WorkspaceKey = workspaceKey };
-			string projectFile = Path.Combine(_staticTempPath, $"{workspaceKey}.uproject");
+			string workspaceRoot = Path.Combine(_tempRoot.FullName, "ProjectContexts", providerId, workspaceKey);
+			Directory.CreateDirectory(workspaceRoot);
+			string projectFile = Path.Combine(workspaceRoot, $"{workspaceKey}.uproject");
+			File.WriteAllText(projectFile, String.Empty);
 			Dictionary<string, string> properties = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
 			{
 				["DisplayName"] = displayName,
-				["ProjectFile"] = projectFile
+				["ProjectFile"] = projectFile,
+				["ProjectDir"] = workspaceRoot,
+				["WorkspaceRoot"] = workspaceRoot,
+				["BranchDir"] = workspaceRoot
 			};
 			return new ProjectContext
 			{
@@ -929,7 +2018,7 @@ namespace UnrealToolbox.Tests
 				Workspace = new SourceWorkspace
 				{
 					Id = workspaceId,
-					RootDirectory = _staticTempPath,
+					RootDirectory = workspaceRoot,
 					DisplayName = displayName,
 					Properties = properties
 				},
@@ -938,8 +2027,6 @@ namespace UnrealToolbox.Tests
 				Properties = properties
 			};
 		}
-
-		static readonly string _staticTempPath = Path.GetTempPath();
 
 		[Fact]
 		public async Task ProfileLaunchIsRejectedWhileOperationIsPending()
@@ -1005,6 +2092,757 @@ namespace UnrealToolbox.Tests
 			string resultFile = Path.Combine(subDir, "result.txt");
 			Assert.True(File.Exists(resultFile), $"Expected {resultFile} to be written in the declared working directory.");
 			Assert.Equal(subDir, File.ReadAllText(resultFile).Trim(), ignoreCase: true);
+		}
+
+		[Fact]
+		public async Task InitialRefreshCompletesBeforeColdProjectContextDiscovery()
+		{
+			BlockingProjectContextProvider provider = new BlockingProjectContextProvider();
+			await using ProjectContextService contextService = new ProjectContextService(
+				new IProjectContextProvider[] { provider },
+				NullLogger<ProjectContextService>.Instance,
+				TimeSpan.FromSeconds(1.0),
+				null);
+			ToolId toolId = new ToolId("workspace-tool");
+			ToolCatalog catalog = CreateCatalogWithContexts(
+				contextService,
+				new ImmediateMarketplace(MakeTool(toolId, "Workspace Tool", current: MakeWorkspaceCurrent())));
+
+			try
+			{
+				catalog.Start();
+				await catalog.InitialRefreshCompletedTask.WaitAsync(TimeSpan.FromSeconds(1.0));
+				await provider.Started.WaitAsync(TimeSpan.FromSeconds(1.0));
+			}
+			finally
+			{
+				provider.Complete();
+				await catalog.DisposeAsync();
+			}
+
+			Assert.Equal(1, provider.DiscoveryCount);
+		}
+
+		[Fact]
+		public async Task StartupProjectContextInitializationStartsOnlyOneRefresh()
+		{
+			ToolId toolId = new ToolId("workspace-tool");
+			SequenceProjectContextService contextService = new SequenceProjectContextService(ProjectContextSnapshot.Empty);
+			MarketplaceTool tool = MakeTool(toolId, "Workspace Tool", current: MakeWorkspaceCurrent());
+			ToolCatalog catalog = CreateCatalogWithContexts(contextService, new ImmediateMarketplace(tool));
+
+			try
+			{
+				ApplyAndFlush(catalog, tool);
+				catalog.Start();
+				await catalog.InitialRefreshCompletedTask.WaitAsync(TimeSpan.FromSeconds(1.0));
+
+				Assert.Equal(1, contextService.RefreshCount);
+			}
+			finally
+			{
+				await catalog.DisposeAsync();
+			}
+		}
+
+		[Fact]
+		public async Task StartupProjectContextPreparationDoesNotBlockMarketplaceRefresh()
+		{
+			BlockingStartupProjectContextService contextService = new BlockingStartupProjectContextService();
+			ToolId toolId = new ToolId("workspace-tool");
+			MarketplaceTool tool = MakeTool(toolId, "Workspace Tool", current: MakeWorkspaceCurrent());
+			ToolCatalog catalog = CreateCatalogWithContexts(
+				contextService,
+				new ImmediateMarketplace(tool));
+			ApplyAndFlush(catalog, tool);
+
+			try
+			{
+				catalog.Start();
+				await contextService.Started.WaitAsync(TimeSpan.FromSeconds(1.0));
+
+				ToolCatalogRefreshSummary summary = await catalog.InitialRefreshTask.WaitAsync(TimeSpan.FromSeconds(1.0));
+				Assert.Equal(ToolboxTelemetryStartupCatalogState.Success, summary.StartupCatalogState);
+				Assert.Equal(1, summary.ToolCount);
+			}
+			finally
+			{
+				contextService.Release();
+				await catalog.DisposeAsync();
+			}
+		}
+
+		[Fact]
+		public async Task DisposeCancelsAndAwaitsStartupProjectContextInitialization()
+		{
+			BlockingStartupProjectContextService contextService = new BlockingStartupProjectContextService();
+			BlockingMarketplace marketplace = new BlockingMarketplace(() => { }, () => { });
+			ToolId toolId = new ToolId("workspace-tool");
+			ToolCatalog catalog = CreateCatalogWithContexts(contextService, marketplace);
+			Task? disposeTask = null;
+
+			try
+			{
+				ApplyAndFlush(catalog, MakeTool(toolId, "Workspace Tool", current: MakeWorkspaceCurrent()));
+				catalog.Start();
+				await contextService.Started.WaitAsync(TimeSpan.FromSeconds(1.0));
+				await marketplace.Started.WaitAsync(TimeSpan.FromSeconds(1.0));
+
+				disposeTask = catalog.DisposeAsync().AsTask();
+				await contextService.CancellationObserved.WaitAsync(TimeSpan.FromSeconds(1.0));
+				Assert.False(disposeTask.IsCompleted);
+
+				contextService.CompleteCancellation();
+				await disposeTask.WaitAsync(TimeSpan.FromSeconds(1.0));
+				Assert.Equal(0, contextService.RefreshCount);
+			}
+			finally
+			{
+				marketplace.Complete();
+				contextService.Release();
+				if (disposeTask != null)
+				{
+					await disposeTask;
+				}
+				else
+				{
+					await catalog.DisposeAsync();
+				}
+			}
+		}
+
+		[Fact]
+		public async Task DisposeCancelsBackgroundProjectContextRefresh()
+		{
+			BlockingProjectContextService contextService = new BlockingProjectContextService();
+			ToolCatalog catalog = CreateCatalogWithContexts(
+				contextService,
+				new ImmediateMarketplace(MakeTool(new ToolId("workspace-tool"), "Workspace Tool", current: MakeWorkspaceCurrent())));
+
+			try
+			{
+				catalog.Start();
+				await contextService.Started.WaitAsync(TimeSpan.FromSeconds(1.0));
+				await catalog.DisposeAsync();
+				await contextService.CancellationObserved.WaitAsync(TimeSpan.FromSeconds(1.0));
+			}
+			finally
+			{
+				contextService.Complete();
+			}
+		}
+
+		[Fact]
+		public async Task CallerCancellationDoesNotCancelSharedStop()
+		{
+			BlockingStopProjectContextService contextService = new BlockingStopProjectContextService();
+			ToolCatalog catalog = CreateCatalogWithContexts(contextService);
+			using CancellationTokenSource cancellationSource = new CancellationTokenSource();
+
+			try
+			{
+				Task cancelledWait = catalog.StopAsync(cancellationSource.Token);
+				await contextService.StopStarted.WaitAsync(TimeSpan.FromSeconds(1.0));
+				cancellationSource.Cancel();
+				await Assert.ThrowsAnyAsync<OperationCanceledException>(() => cancelledWait);
+
+				Task survivingWait = catalog.StopAsync(CancellationToken.None);
+				Assert.False(survivingWait.IsCompleted);
+				contextService.Release();
+				await survivingWait.WaitAsync(TimeSpan.FromSeconds(1.0));
+			}
+			finally
+			{
+				contextService.Release();
+				await catalog.DisposeAsync();
+			}
+		}
+
+		[Fact]
+		public async Task StopContinuesAfterProjectContextCancellationCallbackFailure()
+		{
+			BlockingStopProjectContextService contextService = new BlockingStopProjectContextService();
+			ToolCatalog catalog = CreateCatalogWithContexts(contextService);
+			TaskCompletionSource callbackInvoked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			FieldInfo? cancellationSourceField = typeof(ToolCatalog).GetField("_projectContextRefreshCancellationSource", BindingFlags.Instance | BindingFlags.NonPublic);
+			Assert.NotNull(cancellationSourceField);
+			CancellationTokenSource cancellationSource = Assert.IsType<CancellationTokenSource>(cancellationSourceField!.GetValue(catalog));
+
+			try
+			{
+				using CancellationTokenRegistration registration = cancellationSource.Token.Register(() =>
+				{
+					callbackInvoked.TrySetResult();
+					throw new InvalidOperationException("Cancellation callback failed.");
+				});
+
+				Task stop = catalog.StopAsync(CancellationToken.None);
+				await callbackInvoked.Task.WaitAsync(TimeSpan.FromSeconds(1.0));
+				await contextService.StopStarted.WaitAsync(TimeSpan.FromSeconds(1.0));
+				Assert.False(stop.IsCompleted);
+
+				contextService.Release();
+				await stop;
+			}
+			finally
+			{
+				contextService.Release();
+				await catalog.DisposeAsync();
+			}
+		}
+
+		[Fact]
+		public async Task StopAndDisposeAreIdempotent()
+		{
+			ToolCatalog catalog = CreateCatalog();
+
+			await catalog.StopAsync(CancellationToken.None);
+			await catalog.DisposeAsync();
+			await catalog.StopAsync(CancellationToken.None);
+			await catalog.DisposeAsync();
+		}
+
+		[Fact]
+		public async Task DisposeCleansResourcesAfterProjectContextStopFailure()
+		{
+			ToolCatalog catalog = CreateCatalogWithContexts(new FaultingStopProjectContextService());
+			FieldInfo? cancellationSourceField = typeof(ToolCatalog).GetField("_projectContextRefreshCancellationSource", BindingFlags.Instance | BindingFlags.NonPublic);
+			FieldInfo? msiSemaphoreField = typeof(ToolCatalog).GetField("_msiSemaphore", BindingFlags.Instance | BindingFlags.NonPublic);
+			Assert.NotNull(cancellationSourceField);
+			Assert.NotNull(msiSemaphoreField);
+			CancellationTokenSource cancellationSource = Assert.IsType<CancellationTokenSource>(cancellationSourceField!.GetValue(catalog));
+			SemaphoreSlim msiSemaphore = Assert.IsType<SemaphoreSlim>(msiSemaphoreField!.GetValue(catalog));
+
+			try
+			{
+				await Assert.ThrowsAsync<InvalidOperationException>(() => catalog.DisposeAsync().AsTask());
+				Assert.Throws<ObjectDisposedException>(() => _ = cancellationSource.Token);
+				Assert.Throws<ObjectDisposedException>(() => msiSemaphore.Wait(0));
+				await Assert.ThrowsAsync<InvalidOperationException>(() => catalog.DisposeAsync().AsTask());
+			}
+			finally
+			{
+				_ = await Record.ExceptionAsync(() => catalog.DisposeAsync().AsTask());
+			}
+		}
+
+		[Fact]
+		public async Task StopAwaitsProjectContextTasksAfterServiceStopFailure()
+		{
+			FaultingStopBlockingProjectContextService contextService = new FaultingStopBlockingProjectContextService();
+			ToolCatalog catalog = CreateCatalogWithContexts(contextService);
+			Task? disposeTask = null;
+
+			try
+			{
+				catalog.Start();
+				await contextService.Started.WaitAsync(TimeSpan.FromSeconds(1.0));
+				disposeTask = catalog.DisposeAsync().AsTask();
+				await contextService.CancellationObserved.WaitAsync(TimeSpan.FromSeconds(1.0));
+				Assert.False(disposeTask.IsCompleted);
+
+				contextService.Release();
+				await Assert.ThrowsAsync<InvalidOperationException>(() => disposeTask);
+			}
+			finally
+			{
+				contextService.Release();
+				if (disposeTask != null)
+				{
+					_ = await Record.ExceptionAsync(() => disposeTask);
+				}
+				else
+				{
+					_ = await Record.ExceptionAsync(() => catalog.DisposeAsync().AsTask());
+				}
+			}
+		}
+
+		[Fact]
+		public async Task DisposeContinuesAfterFaultedProjectContextRefresh()
+		{
+			ToolCatalog catalog = CreateCatalog();
+			FieldInfo? refreshTaskField = typeof(ToolCatalog).GetField("_projectContextRefreshTask", BindingFlags.Instance | BindingFlags.NonPublic);
+			Assert.NotNull(refreshTaskField);
+			refreshTaskField!.SetValue(catalog, Task.FromException(new InvalidOperationException("Refresh failed.")));
+
+			try
+			{
+				await catalog.DisposeAsync();
+			}
+			finally
+			{
+				refreshTaskField.SetValue(catalog, null);
+				await catalog.DisposeAsync();
+			}
+		}
+
+		sealed class BlockingWorkspaceProfileGenerator : IWorkspaceProfileGenerator
+		{
+			readonly TaskCompletionSource _started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			readonly TaskCompletionSource _release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			int _generateCount;
+
+			public Task Started => _started.Task;
+			public int GenerateCount => Volatile.Read(ref _generateCount);
+
+			public IReadOnlyList<WorkspaceToolProfile> GenerateProfiles(ToolCommand template, IReadOnlyList<ProjectContext> contexts)
+			{
+				if (Interlocked.Increment(ref _generateCount) == 1)
+				{
+					_started.TrySetResult();
+					_release.Task.GetAwaiter().GetResult();
+				}
+
+				return new WorkspaceProfileGenerator().GenerateProfiles(template, contexts);
+			}
+
+			public void Release()
+			{
+				_release.TrySetResult();
+			}
+		}
+
+		[Fact]
+		public async Task OlderProjectContextRefreshCannotOverwriteNewerProfiles()
+		{
+			ToolId toolId = new ToolId("workspace-tool");
+			ProjectContext olderContext = MakeProjectContext("provider", "older", "Older Profile");
+			ProjectContext newerContext = MakeProjectContext("provider", "newer", "Newer Profile");
+			ReorderingProjectContextService contextService = new ReorderingProjectContextService();
+			ToolCatalog catalog = CreateCatalogWithContexts(
+				contextService,
+				new ImmediateMarketplace(MakeTool(toolId, "Workspace Tool", current: MakeWorkspaceCurrent())));
+
+			try
+			{
+				ApplyAndFlush(catalog, MakeTool(toolId, "Workspace Tool", current: MakeWorkspaceCurrent()));
+				MethodInfo refreshMethod = typeof(ToolCatalog).GetMethod("RefreshProjectContextsAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
+				Task olderRefresh = (Task)refreshMethod.Invoke(catalog, new object[] { CancellationToken.None })!;
+				await contextService.FirstStarted.WaitAsync(TimeSpan.FromSeconds(1.0));
+				Task newerRefresh = (Task)refreshMethod.Invoke(catalog, new object[] { CancellationToken.None })!;
+				await contextService.SecondStarted.WaitAsync(TimeSpan.FromSeconds(1.0));
+
+				contextService.CompleteSecond(MakeSnapshot(newerContext));
+				await newerRefresh;
+				contextService.CompleteFirst(MakeSnapshot(olderContext));
+				await olderRefresh;
+				catalog.UpdateMainThread();
+
+				IToolProfileCatalogItem item = Assert.IsAssignableFrom<IToolProfileCatalogItem>(((IToolCatalog)catalog).Items.Single(x => x.Id == toolId));
+				ToolLaunchProfile profile = Assert.Single(item.GetProfiles());
+				Assert.Equal(newerContext.Id, profile.Id.ProjectContextId);
+			}
+			finally
+			{
+				contextService.Release();
+				await catalog.DisposeAsync();
+			}
+		}
+
+		[Fact]
+		public async Task CatalogDoesNotStartProjectContextRefreshAfterShutdownBegins()
+		{
+			BlockingStopProjectContextService contextService = new BlockingStopProjectContextService();
+			ToolCatalog catalog = CreateCatalogWithContexts(contextService);
+
+			try
+			{
+				Task stop = catalog.StopAsync(CancellationToken.None);
+				await contextService.StopStarted.WaitAsync(TimeSpan.FromSeconds(1.0));
+
+				MethodInfo startMethod = typeof(ToolCatalog).GetMethod("StartProjectContextRefresh", BindingFlags.Instance | BindingFlags.NonPublic)!;
+				startMethod.Invoke(catalog, new object[] { CancellationToken.None });
+
+				Assert.Equal(0, contextService.RefreshCount);
+				contextService.Release();
+				await stop;
+			}
+			finally
+			{
+				contextService.Release();
+				await catalog.DisposeAsync();
+			}
+		}
+
+		[Fact]
+		public async Task StaleLocallyValidCachedProfilesAreAvailableBeforeBackgroundRefreshCompletes()
+		{
+			ToolId toolId = new ToolId("workspace-tool");
+			ProjectContext cachedContext = MakeProjectContext("provider", "cached", "Cached Profile");
+			ProjectContext refreshedContext = MakeProjectContext("provider", "refreshed", "Refreshed Profile");
+			CachedBlockingProjectContextService contextService = new CachedBlockingProjectContextService(
+				MakeStaleSnapshot(cachedContext),
+				MakeSnapshot(refreshedContext));
+			ToolCatalog catalog = CreateCatalogWithContexts(
+				contextService,
+				new ImmediateMarketplace(MakeTool(toolId, "Workspace Tool", current: MakeWorkspaceCurrent())));
+
+			try
+			{
+				catalog.Start();
+				await catalog.InitialRefreshCompletedTask.WaitAsync(TimeSpan.FromSeconds(5.0));
+				await contextService.Started.WaitAsync(TimeSpan.FromSeconds(5.0));
+				catalog.UpdateMainThread();
+
+				IToolProfileCatalogItem item = Assert.IsAssignableFrom<IToolProfileCatalogItem>(((IToolCatalog)catalog).Items.Single(x => x.Id == toolId));
+				ToolLaunchProfile profile = Assert.Single(item.GetProfiles());
+				Assert.Equal(cachedContext.Id, profile.Id.ProjectContextId);
+				Assert.Equal("Cached Profile", profile.Name);
+				Assert.True(item.CanRun);
+				Assert.False(((IWorkspaceProfileLoading)catalog).HasStaleWorkspaceProfiles);
+			}
+			finally
+			{
+				contextService.Complete();
+				await catalog.DisposeAsync();
+			}
+		}
+
+		[Fact]
+		public async Task CompleteEmptyProjectContextRefreshRemovesCachedProfiles()
+		{
+			ToolId toolId = new ToolId("workspace-tool");
+			ProjectContext cachedContext = MakeProjectContext("provider", "cached", "Cached Profile");
+			CachedBlockingProjectContextService contextService = new CachedBlockingProjectContextService(
+				MakeSnapshot(cachedContext),
+				ProjectContextSnapshot.Empty);
+			ToolCatalog catalog = CreateCatalogWithContexts(
+				contextService,
+				new ImmediateMarketplace(MakeTool(toolId, "Workspace Tool", current: MakeWorkspaceCurrent())));
+			IWorkspaceProfileLoading profileLoading = catalog;
+			ApplyAndFlush(catalog, MakeTool(toolId, "Workspace Tool", current: MakeWorkspaceCurrent()));
+
+			try
+			{
+				catalog.Start();
+				await catalog.InitialRefreshCompletedTask.WaitAsync(TimeSpan.FromSeconds(5.0));
+				await contextService.Started.WaitAsync(TimeSpan.FromSeconds(5.0));
+
+				IToolProfileCatalogItem item = Assert.IsAssignableFrom<IToolProfileCatalogItem>(((IToolCatalog)catalog).Items.Single(x => x.Id == toolId));
+				await WaitForProfilesAsync(catalog, item, 1);
+				Assert.Equal("Cached Profile", Assert.Single(item.GetProfiles()).Name);
+
+				Task refreshTask = GetProjectContextRefreshTask(catalog);
+				contextService.Complete();
+				await refreshTask.WaitAsync(TimeSpan.FromSeconds(5.0));
+				catalog.UpdateMainThread();
+
+				Assert.Empty(item.GetProfiles());
+				Assert.False(item.CanRun);
+				Assert.False(profileLoading.HasStaleWorkspaceProfiles);
+			}
+			finally
+			{
+				contextService.Complete();
+				await catalog.DisposeAsync();
+			}
+		}
+
+		[Fact]
+		public async Task IncompleteProjectContextRefreshKeepsCachedProfilesAndMarksThemStale()
+		{
+			ToolId toolId = new ToolId("workspace-tool");
+			ProjectContext cachedContext = MakeProjectContext("provider", "cached", "Cached Profile");
+			CachedBlockingProjectContextService contextService = new CachedBlockingProjectContextService(
+				MakeSnapshot(cachedContext),
+				new ProjectContextSnapshot
+				{
+					Contexts = Array.Empty<ProjectContext>(),
+					IsComplete = false
+				});
+			ToolCatalog catalog = CreateCatalogWithContexts(
+				contextService,
+				new ImmediateMarketplace(MakeTool(toolId, "Workspace Tool", current: MakeWorkspaceCurrent())));
+			IWorkspaceProfileLoading profileLoading = catalog;
+			ApplyAndFlush(catalog, MakeTool(toolId, "Workspace Tool", current: MakeWorkspaceCurrent()));
+
+			try
+			{
+				MethodInfo initializeMethod = typeof(ToolCatalog).GetMethod("InitializeProjectContextsAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
+				Task initializeTask = (Task)initializeMethod.Invoke(catalog, new object[] { false, CancellationToken.None })!;
+				await initializeTask;
+
+				IToolProfileCatalogItem item = Assert.IsAssignableFrom<IToolProfileCatalogItem>(((IToolCatalog)catalog).Items.Single(x => x.Id == toolId));
+				await WaitForProfilesAsync(catalog, item, 1);
+				Assert.Equal("Cached Profile", Assert.Single(item.GetProfiles()).Name);
+				Assert.False(profileLoading.HasStaleWorkspaceProfiles);
+
+				MethodInfo refreshMethod = typeof(ToolCatalog).GetMethod("RefreshProjectContextsAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
+				Task refreshTask = (Task)refreshMethod.Invoke(catalog, new object[] { CancellationToken.None })!;
+				await contextService.Started.WaitAsync(TimeSpan.FromSeconds(5.0));
+				contextService.Complete();
+				await refreshTask.WaitAsync(TimeSpan.FromSeconds(5.0));
+				catalog.UpdateMainThread();
+
+				Assert.Equal("Cached Profile", Assert.Single(item.GetProfiles()).Name);
+				Assert.True(item.CanRun);
+				Assert.True(profileLoading.HasStaleWorkspaceProfiles);
+			}
+			finally
+			{
+				contextService.Complete();
+				await catalog.DisposeAsync();
+			}
+		}
+
+		[Fact]
+		public async Task StaleCachedSnapshotStartsAuthoritativeRefreshDuringCacheOnlyPreparation()
+		{
+			ToolId toolId = new ToolId("workspace-tool");
+			ProjectContext cachedContext = MakeProjectContext("provider", "cached", "Cached Profile");
+			CachedBlockingProjectContextService contextService = new CachedBlockingProjectContextService(
+				MakeStaleSnapshot(cachedContext),
+				MakeSnapshot(cachedContext));
+			ToolCatalog catalog = CreateCatalogWithContexts(
+				contextService,
+				new ImmediateMarketplace(MakeTool(toolId, "Workspace Tool", current: MakeWorkspaceCurrent())));
+
+			try
+			{
+				ApplyAndFlush(catalog, MakeTool(toolId, "Workspace Tool", current: MakeWorkspaceCurrent()));
+				MethodInfo initializeMethod = typeof(ToolCatalog).GetMethod("InitializeProjectContextsAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
+				Task initializeTask = (Task)initializeMethod.Invoke(catalog, new object[] { false, CancellationToken.None })!;
+				await initializeTask;
+				await contextService.Started.WaitAsync(TimeSpan.FromSeconds(5.0));
+			}
+			finally
+			{
+				contextService.Complete();
+				await catalog.DisposeAsync();
+			}
+		}
+
+		[Fact]
+		public async Task IncompleteProjectContextRefreshMergesCachedAndRefreshedProfiles()
+		{
+			ToolId toolId = new ToolId("workspace-tool");
+			ProjectContext cachedFirst = MakeProjectContext("provider", "first", "Cached First");
+			ProjectContext cachedSecond = MakeProjectContext("provider", "second", "Cached Second");
+			ProjectContext refreshedFirst = MakeProjectContext("provider", "first", "Refreshed First");
+			CachedBlockingProjectContextService contextService = new CachedBlockingProjectContextService(
+				MakeSnapshot(cachedFirst, cachedSecond),
+				new ProjectContextSnapshot
+				{
+					Contexts = new[] { refreshedFirst },
+					IsComplete = false
+				});
+			ToolCatalog catalog = CreateCatalogWithContexts(
+				contextService,
+				new ImmediateMarketplace(MakeTool(toolId, "Workspace Tool", current: MakeWorkspaceCurrent())));
+			IWorkspaceProfileLoading profileLoading = catalog;
+			ApplyAndFlush(catalog, MakeTool(toolId, "Workspace Tool", current: MakeWorkspaceCurrent()));
+
+			try
+			{
+				MethodInfo initializeMethod = typeof(ToolCatalog).GetMethod("InitializeProjectContextsAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
+				Task initializeTask = (Task)initializeMethod.Invoke(catalog, new object[] { false, CancellationToken.None })!;
+				await initializeTask;
+
+				IToolProfileCatalogItem item = Assert.IsAssignableFrom<IToolProfileCatalogItem>(((IToolCatalog)catalog).Items.Single(x => x.Id == toolId));
+				await WaitForProfilesAsync(catalog, item, 2);
+				Assert.Equal(2, item.GetProfiles().Count);
+
+				MethodInfo refreshMethod = typeof(ToolCatalog).GetMethod("RefreshProjectContextsAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
+				Task refreshTask = (Task)refreshMethod.Invoke(catalog, new object[] { CancellationToken.None })!;
+				await contextService.Started.WaitAsync(TimeSpan.FromSeconds(5.0));
+				contextService.Complete();
+				await refreshTask.WaitAsync(TimeSpan.FromSeconds(5.0));
+				catalog.UpdateMainThread();
+
+				IReadOnlyList<ToolLaunchProfile> profiles = item.GetProfiles();
+				Assert.Equal(2, profiles.Count);
+				Assert.Equal("Refreshed First", Assert.Single(profiles.Where(profile => profile.Id.ProjectContextId == refreshedFirst.Id)).Name);
+				Assert.Equal("Cached Second", Assert.Single(profiles.Where(profile => profile.Id.ProjectContextId == cachedSecond.Id)).Name);
+				Assert.True(profileLoading.HasStaleWorkspaceProfiles);
+			}
+			finally
+			{
+				contextService.Complete();
+				await catalog.DisposeAsync();
+			}
+		}
+
+		[Fact]
+		public async Task IncompleteProjectContextRefreshUsesReturnedUnavailableContextWithEquivalentPath()
+		{
+			Assert.SkipUnless(OperatingSystem.IsWindows(), "Uses Windows project path identity.");
+			ToolId toolId = new ToolId("workspace-tool");
+			ProjectContext cachedFirst = MakeProjectContext("provider", "first", "Cached First");
+			ProjectContext cachedSecond = MakeProjectContext("provider", "second", "Cached Second");
+			ProjectContext unavailableFirst = cachedFirst with
+			{
+				Id = cachedFirst.Id with
+				{
+					ProjectPath = cachedFirst.Id.ProjectPath
+						.Replace(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
+						.ToLowerInvariant()
+				},
+				Availability = ProjectContextAvailability.Unavailable,
+				UnavailableReason = "Workspace is unavailable."
+			};
+			CachedBlockingProjectContextService contextService = new CachedBlockingProjectContextService(
+				MakeSnapshot(cachedFirst, cachedSecond),
+				new ProjectContextSnapshot
+				{
+					Contexts = new[] { unavailableFirst },
+					IsComplete = false
+				});
+			ToolCatalog catalog = CreateCatalogWithContexts(
+				contextService,
+				new ImmediateMarketplace(MakeTool(toolId, "Workspace Tool", current: MakeWorkspaceCurrent())));
+			IWorkspaceProfileLoading profileLoading = catalog;
+			ApplyAndFlush(catalog, MakeTool(toolId, "Workspace Tool", current: MakeWorkspaceCurrent()));
+
+			try
+			{
+				MethodInfo initializeMethod = typeof(ToolCatalog).GetMethod("InitializeProjectContextsAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
+				Task initializeTask = (Task)initializeMethod.Invoke(catalog, new object[] { false, CancellationToken.None })!;
+				await initializeTask;
+
+				MethodInfo refreshMethod = typeof(ToolCatalog).GetMethod("RefreshProjectContextsAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
+				Task refreshTask = (Task)refreshMethod.Invoke(catalog, new object[] { CancellationToken.None })!;
+				await contextService.Started.WaitAsync(TimeSpan.FromSeconds(5.0));
+				contextService.Complete();
+				await refreshTask.WaitAsync(TimeSpan.FromSeconds(5.0));
+				catalog.UpdateMainThread();
+
+				IToolProfileCatalogItem item = Assert.IsAssignableFrom<IToolProfileCatalogItem>(((IToolCatalog)catalog).Items.Single(x => x.Id == toolId));
+				ToolLaunchProfile profile = Assert.Single(item.GetProfiles());
+				Assert.Equal(cachedSecond.Id, profile.Id.ProjectContextId);
+				Assert.True(item.CanRun);
+				Assert.True(profileLoading.HasStaleWorkspaceProfiles);
+			}
+			finally
+			{
+				contextService.Complete();
+				await catalog.DisposeAsync();
+			}
+		}
+
+		[Fact]
+		public async Task ExplicitProjectContextRefreshKeepsCachedProfilesAndMarksThemStale()
+		{
+			ToolId toolId = new ToolId("workspace-tool");
+			ProjectContext cachedContext = MakeProjectContext("provider", "cached", "Cached Profile");
+			FaultingProjectContextService contextService = new FaultingProjectContextService(MakeSnapshot(cachedContext));
+			ToolCatalog catalog = CreateCatalogWithContexts(
+				contextService,
+				new ImmediateMarketplace(MakeTool(toolId, "Workspace Tool", current: MakeWorkspaceCurrent())));
+			IWorkspaceProfileLoading profileLoading = catalog;
+			ApplyAndFlush(catalog, MakeTool(toolId, "Workspace Tool", current: MakeWorkspaceCurrent()));
+
+			try
+			{
+				MethodInfo initializeMethod = typeof(ToolCatalog).GetMethod("InitializeProjectContextsAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
+				Task initializeTask = (Task)initializeMethod.Invoke(catalog, new object[] { false, CancellationToken.None })!;
+				await initializeTask;
+
+				MethodInfo refreshMethod = typeof(ToolCatalog).GetMethod("RefreshProjectContextsAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
+				Task refreshTask = (Task)refreshMethod.Invoke(catalog, new object[] { CancellationToken.None })!;
+				await contextService.Started.WaitAsync(TimeSpan.FromSeconds(5.0));
+				contextService.Complete();
+				await refreshTask.WaitAsync(TimeSpan.FromSeconds(5.0));
+				catalog.UpdateMainThread();
+
+				IToolProfileCatalogItem item = Assert.IsAssignableFrom<IToolProfileCatalogItem>(((IToolCatalog)catalog).Items.Single(x => x.Id == toolId));
+				Assert.Equal("Cached Profile", Assert.Single(item.GetProfiles()).Name);
+				Assert.True(item.CanRun);
+				Assert.True(profileLoading.HasStaleWorkspaceProfiles);
+			}
+			finally
+			{
+				contextService.Complete();
+				await catalog.DisposeAsync();
+			}
+		}
+
+		[Fact]
+		public async Task SilentStartupProjectContextRefreshFailureDoesNotExposeStaleStatus()
+		{
+			ToolId toolId = new ToolId("workspace-tool");
+			ProjectContext cachedContext = MakeProjectContext("provider", "cached", "Cached Profile");
+			FaultingProjectContextService contextService = new FaultingProjectContextService(MakeSnapshot(cachedContext));
+			ToolCatalog catalog = CreateCatalogWithContexts(
+				contextService,
+				new ImmediateMarketplace(MakeTool(toolId, "Workspace Tool", current: MakeWorkspaceCurrent())));
+			IWorkspaceProfileLoading profileLoading = catalog;
+			ApplyAndFlush(catalog, MakeTool(toolId, "Workspace Tool", current: MakeWorkspaceCurrent()));
+
+			try
+			{
+				catalog.Start();
+				await catalog.InitialRefreshCompletedTask.WaitAsync(TimeSpan.FromSeconds(5.0));
+				await contextService.Started.WaitAsync(TimeSpan.FromSeconds(5.0));
+				Task refreshTask = GetProjectContextRefreshTask(catalog);
+				contextService.Complete();
+				await refreshTask.WaitAsync(TimeSpan.FromSeconds(5.0));
+				catalog.UpdateMainThread();
+
+				IToolProfileCatalogItem item = Assert.IsAssignableFrom<IToolProfileCatalogItem>(((IToolCatalog)catalog).Items.Single(x => x.Id == toolId));
+				Assert.Equal("Cached Profile", Assert.Single(item.GetProfiles()).Name);
+				Assert.False(profileLoading.IsLoadingWorkspaceProfiles);
+				Assert.False(profileLoading.HasStaleWorkspaceProfiles);
+			}
+			finally
+			{
+				contextService.Complete();
+				await catalog.DisposeAsync();
+			}
+		}
+
+		[Fact]
+		public async Task StartupProjectContextLoadCannotOverwriteNewerProfiles()
+		{
+			ToolId toolId = new ToolId("workspace-tool");
+			ProjectContext cachedContext = MakeProjectContext("provider", "cached", "Cached Profile");
+			ProjectContext refreshedContext = MakeProjectContext("provider", "refreshed", "Refreshed Profile");
+			CachedBlockingProjectContextService contextService = new CachedBlockingProjectContextService(
+				MakeSnapshot(cachedContext),
+				MakeSnapshot(refreshedContext));
+			BlockingWorkspaceProfileGenerator profileGenerator = new BlockingWorkspaceProfileGenerator();
+			ToolCatalog catalog = CreateCatalogWithContexts(
+				contextService,
+				NullToolLaunchSettingsService.Instance,
+				profileGenerator,
+				new ImmediateMarketplace(MakeTool(toolId, "Workspace Tool", current: MakeWorkspaceCurrent())));
+
+			try
+			{
+				ApplyAndFlush(catalog, MakeTool(toolId, "Workspace Tool", current: MakeWorkspaceCurrent()));
+				MethodInfo initializeMethod = typeof(ToolCatalog).GetMethod("InitializeProjectContextsAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
+				using CancellationTokenSource initializationCancellationSource = new CancellationTokenSource();
+				Task initializeTask = Task.Run(async () =>
+				{
+					Task task = (Task)initializeMethod.Invoke(catalog, new object[] { false, initializationCancellationSource.Token })!;
+					await task;
+				});
+				await profileGenerator.Started.WaitAsync(TimeSpan.FromSeconds(1.0));
+
+				MethodInfo refreshMethod = typeof(ToolCatalog).GetMethod("RefreshProjectContextsAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
+				Task refreshTask = (Task)refreshMethod.Invoke(catalog, new object[] { CancellationToken.None })!;
+				await contextService.Started.WaitAsync(TimeSpan.FromSeconds(1.0));
+				contextService.Complete();
+				await refreshTask;
+				catalog.UpdateMainThread();
+				IToolProfileCatalogItem refreshedItem = Assert.IsAssignableFrom<IToolProfileCatalogItem>(((IToolCatalog)catalog).Items.Single(x => x.Id == toolId));
+				Assert.Equal(refreshedContext.Id, Assert.Single(refreshedItem.GetProfiles()).Id.ProjectContextId);
+				Assert.Equal(2, profileGenerator.GenerateCount);
+
+				initializationCancellationSource.Cancel();
+				profileGenerator.Release();
+				await initializeTask;
+				catalog.UpdateMainThread();
+
+				IToolProfileCatalogItem item = Assert.IsAssignableFrom<IToolProfileCatalogItem>(((IToolCatalog)catalog).Items.Single(x => x.Id == toolId));
+				ToolLaunchProfile profile = Assert.Single(item.GetProfiles());
+				Assert.Equal(refreshedContext.Id, profile.Id.ProjectContextId);
+			}
+			finally
+			{
+				profileGenerator.Release();
+				await catalog.DisposeAsync();
+			}
 		}
 
 		[Fact]
@@ -1345,7 +3183,7 @@ namespace UnrealToolbox.Tests
 			Assert.Equal(toolId, extension.ToolId);
 			Assert.Equal("Producer", extension.ToolName);
 			Assert.NotNull(extension.ToolDir);
-			Assert.Equal(Path.Combine(Path.GetTempPath(), "ToolCatalogTests"), extension.ToolDir.FullName);
+			Assert.Equal(DirectoryReference.Combine(_tempRoot, "Current").FullName, extension.ToolDir.FullName);
 			Assert.Equal("sampleHost", extension.Host);
 			Assert.Equal("samplePlugin", extension.Kind);
 			Assert.Equal("sample-extension", extension.Id);

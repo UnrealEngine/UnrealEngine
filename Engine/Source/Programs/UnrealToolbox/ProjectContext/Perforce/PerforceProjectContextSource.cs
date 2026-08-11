@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System.Diagnostics.CodeAnalysis;
+using System.Security;
 using EpicGames.Perforce;
 using Microsoft.Extensions.Logging;
 
@@ -65,12 +66,13 @@ namespace UnrealToolbox
 					PerforceSettings clientSettings = new PerforceSettings(settings) { ClientName = client.Name };
 					using IPerforceConnection clientConnection = await PerforceConnection.CreateAsync(clientSettings, _logger);
 					InfoRecord clientInfo = await clientConnection.GetInfoAsync(ClientInfoOptions, cancellationToken);
-					if (!TryGetClientRoot(clientInfo, Directory.Exists, out string? rootDirectory, out string? rootIssue))
+					if (!TryGetClientRoot(clientInfo, Directory.Exists, out string? rootDirectory, out string? rootIssue, out bool rootIssueIsTransient))
 					{
 						issues.Add(new PerforceWorkspaceIssue
 						{
 							ClientName = client.Name,
-							Message = rootIssue
+							Message = rootIssue,
+							IsTransient = rootIssueIsTransient
 						});
 						continue;
 					}
@@ -97,7 +99,8 @@ namespace UnrealToolbox
 					issues.Add(new PerforceWorkspaceIssue
 					{
 						ClientName = client.Name,
-						Message = ex.Message
+						Message = ex.Message,
+						IsTransient = IsTransientClientInspectionFailure(ex)
 					});
 				}
 			}
@@ -346,26 +349,48 @@ namespace UnrealToolbox
 			InfoRecord info,
 			Func<string, bool> directoryExists,
 			[NotNullWhen(true)] out string? rootDirectory,
-			[NotNullWhen(false)] out string? issue)
+			[NotNullWhen(false)] out string? issue,
+			out bool issueIsTransient)
 		{
 			if (String.IsNullOrWhiteSpace(info.ClientRoot))
 			{
 				rootDirectory = null;
 				issue = "The client does not define a local root.";
+				issueIsTransient = false;
 				return false;
 			}
 
-			rootDirectory = Path.GetFullPath(info.ClientRoot);
-			if (!directoryExists(rootDirectory))
+			string fullRootDirectory;
+			try
+			{
+				fullRootDirectory = Path.GetFullPath(info.ClientRoot);
+			}
+			catch (Exception ex) when (ex is ArgumentException or NotSupportedException or IOException or SecurityException)
+			{
+				rootDirectory = null;
+				issue = "The client root is invalid.";
+				issueIsTransient = false;
+				return false;
+			}
+
+			if (!directoryExists(fullRootDirectory))
 			{
 				rootDirectory = null;
 				issue = "The client root does not exist locally.";
+				issueIsTransient = false;
 				return false;
 			}
+			rootDirectory = fullRootDirectory;
 			rootDirectory = ProjectContextPath.NormalizeExistingDirectory(rootDirectory);
 
 			issue = null;
+			issueIsTransient = false;
 			return true;
+		}
+
+		internal static bool IsTransientClientInspectionFailure(Exception exception)
+		{
+			return exception is not PerforceException { Error: { Generic: PerforceGenericCode.Client } };
 		}
 
 		internal static bool TryGetRelativeProjectPath(string workspaceRoot, string projectFile, [NotNullWhen(true)] out string? relativePath)

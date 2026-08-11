@@ -91,6 +91,16 @@ namespace UnrealToolbox.Tests
 		}
 
 		[Fact]
+		public void ResolvabilityPrecheckRejectsExecutablePlaceholder()
+		{
+			ToolCommand template = CreateTemplate("$(DisplayName)", "$(ProjectFile)");
+			template.FileName = "$(Executable)";
+			ProjectContext context = CreateContext("provider", "workspace", ProjectContextAvailability.Available, CreateProperties("Sample"));
+
+			Assert.False(WorkspaceProfileGenerator.HasResolvableContextProperties(template, context));
+		}
+
+		[Fact]
 		public void RequiredProjectPathsExcludeProjectsMissingAnyPath()
 		{
 			string rootDir = Path.Combine(Path.GetTempPath(), $"UnrealToolbox-{Guid.NewGuid():N}");
@@ -252,6 +262,27 @@ namespace UnrealToolbox.Tests
 			IReadOnlyList<WorkspaceToolProfile> profiles = new WorkspaceProfileGenerator().GenerateProfiles(template, new[] { context });
 
 			Assert.Empty(profiles);
+		}
+
+		[Fact]
+		public void ResolvabilityPrecheckRejectsNullWorkspaceTemplateArgument()
+		{
+			ToolCommand template = CreateTemplate("$(DisplayName)", "$(ProjectFile)");
+			template.Arguments = new List<string> { null! };
+			ProjectContext context = CreateContext("provider", "workspace", ProjectContextAvailability.Available, CreateProperties("Sample"));
+
+			Assert.False(WorkspaceProfileGenerator.HasResolvableContextProperties(template, context));
+		}
+
+		[Fact]
+		public void NullWorkspaceTemplateFileNameDoesNotCreateProfile()
+		{
+			ToolCommand template = CreateTemplate("$(DisplayName)", "$(ProjectFile)");
+			template.FileName = null!;
+			ProjectContext context = CreateContext("provider", "workspace", ProjectContextAvailability.Available, CreateProperties("Sample"));
+
+			Assert.False(WorkspaceProfileGenerator.HasResolvableContextProperties(template, context));
+			Assert.Empty(new WorkspaceProfileGenerator().GenerateProfiles(template, new[] { context }));
 		}
 
 		[Fact]
