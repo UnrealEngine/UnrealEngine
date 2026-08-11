@@ -859,7 +859,11 @@ uint8_t EncodeRadAFile(
                 else if (stream->current_offset_frame < 1024)
                 {
                     // We're at the beginning, so we want the padding to be the end of the stream.
-                    encode_info.padding = stream->samples + SamplesPerChannel - 2048*WavChannels;
+                    // stream->samples is interleaved by stream->channels (see the fill above:
+                    // samples[2*sample+0/1], allocated SamplesPerChannel*channels), so stepping
+                    // back 2048 FRAMES must be scaled by that stride -- and by the stream's own
+                    // channel count, not the file's WavChannels.
+                    encode_info.padding = stream->samples + (SamplesPerChannel - 2048) * stream->channels;
                     encode_info.padding_len = 2048;
                 }
                 else // just always provide the beginning, it won't use it if it doesn't need it.
