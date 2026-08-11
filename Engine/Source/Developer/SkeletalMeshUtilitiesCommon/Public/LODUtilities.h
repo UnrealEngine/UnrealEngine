@@ -238,7 +238,11 @@ public:
 	static SKELETALMESHUTILITIESCOMMON_API void RegenerateAllImportSkinWeightProfileData(FSkeletalMeshLODModel& LODModelDest, int32 BoneInfluenceLimit = 0, const ITargetPlatform* TargetPlatform = nullptr);
 
 	static SKELETALMESHUTILITIESCOMMON_API void UnbindClothingAndBackup(USkeletalMesh* SkeletalMesh, TArray<ClothingAssetUtils::FClothingAssetMeshBinding>& ClothingBindings);
-	static SKELETALMESHUTILITIESCOMMON_API void UnbindClothingAndBackup(USkeletalMesh* SkeletalMesh, TArray<ClothingAssetUtils::FClothingAssetMeshBinding>& ClothingBindings, const int32 LODIndex);
+	/**
+	 * Unbind the clothing of this LOD and back up the bindings so that the restore can put them back.
+	 * When bBackupUnmappedBindings is set, the assigned sections that have no mapping are backed up too without being unbound, so the restore regenerates their mapping.
+	 */
+	static SKELETALMESHUTILITIESCOMMON_API void UnbindClothingAndBackup(USkeletalMesh* SkeletalMesh, TArray<ClothingAssetUtils::FClothingAssetMeshBinding>& ClothingBindings, const int32 LODIndex, const bool bBackupUnmappedBindings = false);
 	
 	static SKELETALMESHUTILITIESCOMMON_API void RestoreClothingFromBackup(USkeletalMesh* SkeletalMesh, TArray<ClothingAssetUtils::FClothingAssetMeshBinding>& ClothingBindings);
 	static SKELETALMESHUTILITIESCOMMON_API void RestoreClothingFromBackup(USkeletalMesh* SkeletalMesh, TArray<ClothingAssetUtils::FClothingAssetMeshBinding>& ClothingBindings, const int32 LODIndex);

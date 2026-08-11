@@ -278,7 +278,8 @@ public:
 	{
 		//We want to backup in case the LODModel is regenerated, this data is use to validate in the UI if the ddc must be rebuild
 		BackupBuildStringID = SkeletalMesh->GetImportedModel()->LODModels[LODIndex].BuildStringID;
-		FLODUtilities::UnbindClothingAndBackup(SkeletalMesh, ClothingBindings, LODIndex);
+		constexpr bool bBackupUnmappedBindings = true;  // Repair the partially bound sections during the rebuild
+		FLODUtilities::UnbindClothingAndBackup(SkeletalMesh, ClothingBindings, LODIndex, bBackupUnmappedBindings);
 	}
 
 	void BuildLODModel()

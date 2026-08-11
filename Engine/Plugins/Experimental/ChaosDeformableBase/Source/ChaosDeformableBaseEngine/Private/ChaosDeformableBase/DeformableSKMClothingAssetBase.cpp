@@ -5,6 +5,7 @@
 
 #if WITH_EDITOR
 #include "Components/SkeletalMeshComponent.h"
+#include "Engine/SkinnedAssetAsyncCompileUtils.h"
 #include "Rendering/SkeletalMeshModel.h"
 #include "Rendering/SkeletalMeshRenderData.h"
 #include "ClothingAsset.h"
@@ -344,6 +345,21 @@ bool UDeformableSKMClothingAssetBase::BindToSkeletalMesh(USkeletalMesh* Skeletal
 		return false;
 	}
 
+	// A bind from within this mesh's own build only logs its issues, since notifying on every rebuild would be noise.
+	// It also skips cache invalidation, since the rebuilt data is about to be cached under the current key.
+	const bool bIsInsideThisMeshBuild = !FSkinnedAssetAsyncBuildScope::ShouldWaitOnLockedProperties(SkeletalMesh);
+	auto ReportBindingIssue = [this, bIsInsideThisMeshBuild](const FText& Text)
+		{
+			if (bIsInsideThisMeshBuild)
+			{
+				UE_LOG(LogChaosDeformableSKMClothing, Warning, TEXT("%s"), *Text.ToString());
+			}
+			else
+			{
+				WarningNotification(Text);
+			}
+		};
+
 	// When FScopedSkeletalMeshPostEditChange goes out of scope it causes the postedit change and components to be re-registered and the mesh to rebuild
 	FScopedSkeletalMeshPostEditChange SkeletalMeshPostEditChange(SkeletalMesh);
 
@@ -353,7 +369,7 @@ bool UDeformableSKMClothingAssetBase::BindToSkeletalMesh(USkeletalMesh* Skeletal
 
 	// Detect a partial binding state
 	// The GUID is already set but no mapping data was ever generated (e.g. if the asset was null on the first bind).
-	// Assigning the same GUID will not change the DDC key, so an explicit invalidation is done at the end of this function.
+	// Assigning the same GUID will not change the DDC key, so an explicit invalidation is done at the end unless the bind is part of a build.
 	const bool bWasPartiallyBound = (SkelMeshSection.ClothingData.AssetGuid == AssetGuid) && !SkelMeshSection.HasClothingData();
 
 	// Clear the proxy deformer mappings data now in case the simulation model is invalid
@@ -374,7 +390,7 @@ bool UDeformableSKMClothingAssetBase::BindToSkeletalMesh(USkeletalMesh* Skeletal
 		const FText Text = FText::Format(
 			LOCTEXT("NoAssetHasBeenSet", "Clothing Data [{0}]: no Asset has been set."),
 			FText::FromString(GetName()));
-		WarningNotification(Text);
+		ReportBindingIssue(Text);
 		return true;  // Must return true, this is to avoid breaking the binding when the simulation model is invalid
 	}
 	if (SimulationModelIndex == INDEX_NONE)
@@ -384,7 +400,7 @@ bool UDeformableSKMClothingAssetBase::BindToSkeletalMesh(USkeletalMesh* Skeletal
 			FText::FromString(GetName()),
 			FText::FromName(GetSimulationModelName()),
 			FText::FromName(GetAssetBase()->GetFName()));
-		WarningNotification(Text);
+		ReportBindingIssue(Text);
 		return true;  // Must return true, this is to avoid breaking the binding when the simulation model is invalid
 	}
 	if (!ModelHasBindableData(SimulationModelIndex, AssetLodIndex))
@@ -395,7 +411,7 @@ bool UDeformableSKMClothingAssetBase::BindToSkeletalMesh(USkeletalMesh* Skeletal
 			FText::FromName(GetSimulationModelName()),
 			FText::FromName(GetAssetBase()->GetFName()),
 			AssetLodIndex);
-		WarningNotification(Text);
+		ReportBindingIssue(Text);
 		return true;  // Must return true, this is to avoid breaking the binding when the simulation model is invalid
 	}
 
@@ -483,7 +499,7 @@ bool UDeformableSKMClothingAssetBase::BindToSkeletalMesh(USkeletalMesh* Skeletal
 						"No matching render section found in Clothing Data [{0}] Asset [{1}] to copy render deformer data from, even though the asset contains render data."),
 					FText::FromString(GetName()),
 					FText::FromName(GetAssetBase()->GetFName()));
-				WarningNotification(Text);
+				ReportBindingIssue(Text);
 			}
 		}
 	}
@@ -500,9 +516,8 @@ bool UDeformableSKMClothingAssetBase::BindToSkeletalMesh(USkeletalMesh* Skeletal
 	ClothingAssetUtils::UpdateLODBiasMappings(*this, SkeletalMesh, MeshLodIndex, SectionIndex);
 
 	// Invalidate the skeletal mesh for when the GUID was already set but the mapping data was missing
-	// Game thread only to avoid clashing with the async build where the cloth bindings are unbound/rebound.
 	// Partially bound sections can only be fixed on the GameThread and from the Persona Editor anyway.
-	if (bWasPartiallyBound && IsInGameThread())
+	if (bWasPartiallyBound && IsInGameThread() && !bIsInsideThisMeshBuild)
 	{
 		SkeletalMesh->InvalidateDeriveDataCacheGUID();
 	}

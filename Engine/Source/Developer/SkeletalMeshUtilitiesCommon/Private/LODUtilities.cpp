@@ -2733,6 +2733,39 @@ bool FLODUtilities::UpdateLODInfoVertexAttributes(
 }
 
 
+// Gather the sections that hold a clothing assignment but no deformer mapping, which the clothing backup leaves out.
+// The clothing restore regenerates their mapping from these bindings.
+static void GatherUnmappedClothingBindings(const USkeletalMesh* SkeletalMesh, TArray<ClothingAssetUtils::FClothingAssetMeshBinding>& ClothingBindings, const int32 LODIndex)
+{
+	const FSkeletalMeshModel* const SkeletalMeshModel = SkeletalMesh ? SkeletalMesh->GetImportedModel() : nullptr;
+	if (!SkeletalMeshModel || !SkeletalMeshModel->LODModels.IsValidIndex(LODIndex))
+	{
+		return;
+	}
+
+	for (const FSkelMeshSection& Section : SkeletalMeshModel->LODModels[LODIndex].Sections)
+	{
+		// Skip the bone chunked sections, which duplicate the assignment of their parent, the ones with no assignment
+		// or with a mapping the backup already collects, and the ones assigned to a different asset LOD
+		if (Section.ChunkedParentSectionIndex != INDEX_NONE ||
+			!Section.ClothingData.AssetGuid.IsValid() ||
+			Section.HasClothingData() ||
+			Section.ClothingData.AssetLodIndex != LODIndex)
+		{
+			continue;
+		}
+
+		if (UClothingAssetBase* const ClothingAsset = SkeletalMesh->GetClothingAsset(Section.ClothingData.AssetGuid))
+		{
+			ClothingAssetUtils::FClothingAssetMeshBinding& ClothingBinding = ClothingBindings.AddDefaulted_GetRef();
+			ClothingBinding.Asset = ClothingAsset;
+			ClothingBinding.LODIndex = LODIndex;
+			ClothingBinding.SectionIndex = Section.OriginalDataSectionIndex;
+			ClothingBinding.AssetInternalLodIndex = Section.ClothingData.AssetLodIndex;
+		}
+	}
+}
+
 void FLODUtilities::RegenerateDependentLODs(USkeletalMesh* SkeletalMesh, int32 LODIndex, const ITargetPlatform* TargetPlatform)
 {
 	int32 LODNumber = SkeletalMesh->GetLODNum();
@@ -2788,7 +2821,8 @@ void FLODUtilities::RegenerateDependentLODs(USkeletalMesh* SkeletalMesh, int32 L
 			{
 				MaxDependentLODIndex = FMath::Max(MaxDependentLODIndex, DependentLODIndex);
 				TArray<ClothingAssetUtils::FClothingAssetMeshBinding>& ClothingBindings = PerLODClothingBindings.FindOrAdd(DependentLODIndex);
-				FLODUtilities::UnbindClothingAndBackup(SkeletalMesh, ClothingBindings, DependentLODIndex);
+				constexpr bool bBackupUnmappedBindings = true;  // Repair the partially bound sections during the regeneration
+				FLODUtilities::UnbindClothingAndBackup(SkeletalMesh, ClothingBindings, DependentLODIndex, bBackupUnmappedBindings);
 
 				const FSkeletalMeshLODInfo* LODInfo = SkeletalMesh->GetLODInfo(DependentLODIndex);
 				check(LODInfo);
@@ -3471,22 +3505,34 @@ void FLODUtilities::UnbindClothingAndBackup(USkeletalMesh* SkeletalMesh, TArray<
 {
 	ClothingBindings.Reset();
 
-	if (ClothingAssetUtils::HasAnyMeshClothingAssetBindings(SkeletalMesh))  // Don't run the PostEditChange unless strictly necessary
+	if (ClothingAssetUtils::HasAnyMeshClothingAssetAssignment(SkeletalMesh))  // Don't run the PostEditChange unless strictly necessary
 	{
 		FScopedSkeletalMeshPostEditChange SkeletalMeshPostEditChange(SkeletalMesh);
 
 		for (int32 LODIndex = 0; LODIndex < SkeletalMesh->GetImportedModel()->LODModels.Num(); ++LODIndex)
 		{
 			TArray<ClothingAssetUtils::FClothingAssetMeshBinding> LODBindings;
-			UnbindClothingAndBackup(SkeletalMesh, LODBindings, LODIndex);
+			constexpr bool bBackupUnmappedBindings = true;  // Repair the partially bound sections on every LOD
+			UnbindClothingAndBackup(SkeletalMesh, LODBindings, LODIndex, bBackupUnmappedBindings);
 			ClothingBindings.Append(LODBindings);
 		}
 	}
 }
 
-void FLODUtilities::UnbindClothingAndBackup(USkeletalMesh* SkeletalMesh, TArray<ClothingAssetUtils::FClothingAssetMeshBinding>& ClothingBindings, const int32 LODIndex)
+void FLODUtilities::UnbindClothingAndBackup(USkeletalMesh* SkeletalMesh, TArray<ClothingAssetUtils::FClothingAssetMeshBinding>& ClothingBindings, const int32 LODIndex, const bool bBackupUnmappedBindings)
 {
-	if (!ClothingAssetUtils::HasAnyLodMeshClothingAssetBindings(SkeletalMesh, LODIndex))  // Early exit to avoid the FScopedSkeletalMeshPostEditChange whenever possible
+	// Gathered into a local first, since GetAllLodMeshClothingAssetBindings below empties the binding array.
+	// The unbind leaves these sections alone: they have no mapping to remove, and clearing their assignment would lose
+	// it for good whenever the restore cannot regenerate the mapping.
+	TArray<ClothingAssetUtils::FClothingAssetMeshBinding> UnmappedClothingBindings;
+	if (bBackupUnmappedBindings)
+	{
+		GatherUnmappedClothingBindings(SkeletalMesh, UnmappedClothingBindings, LODIndex);
+	}
+
+	// Early exit to avoid the FScopedSkeletalMeshPostEditChange whenever possible
+	if (!ClothingAssetUtils::HasAnyLodMeshClothingAssetBindings(SkeletalMesh, LODIndex) &&
+		UnmappedClothingBindings.IsEmpty())
 	{
 		return;
 	}
@@ -3517,6 +3563,8 @@ void FLODUtilities::UnbindClothingAndBackup(USkeletalMesh* SkeletalMesh, TArray<
 			}
 		}
 	}
+
+	ClothingBindings.Append(MoveTemp(UnmappedClothingBindings));
 }
 
 void FLODUtilities::RestoreClothingFromBackup(USkeletalMesh* SkeletalMesh, TArray<ClothingAssetUtils::FClothingAssetMeshBinding>& ClothingBindings)

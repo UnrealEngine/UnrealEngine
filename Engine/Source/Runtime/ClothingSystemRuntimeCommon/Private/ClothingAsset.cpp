@@ -182,6 +182,24 @@ bool ClothingAssetUtils::HasAnyLodMeshClothingAssetBindings(const USkeletalMesh*
 	return false;
 }
 
+bool ClothingAssetUtils::HasAnyMeshClothingAssetAssignment(const USkeletalMesh* SkeletalMesh)
+{
+	if (const FSkeletalMeshModel* const MeshModel = SkeletalMesh ? SkeletalMesh->GetImportedModel() : nullptr)
+	{
+		for (const FSkeletalMeshLODModel& LODModel : MeshModel->LODModels)
+		{
+			for (const FSkelMeshSection& Section : LODModel.Sections)
+			{
+				if (Section.ClothingData.AssetGuid.IsValid())
+				{
+					return true;
+				}
+			}
+		}
+	}
+	return false;
+}
+
 void ClothingAssetUtils::GetAllMeshClothingAssetBindings(const USkeletalMesh* SkeletalMesh, TArray<FClothingAssetMeshBinding>& OutBindings)
 {
 	OutBindings.Empty();

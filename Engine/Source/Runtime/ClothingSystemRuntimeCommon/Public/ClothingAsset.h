@@ -58,6 +58,13 @@ namespace ClothingAssetUtils
 	UE_API bool HasAnyLodMeshClothingAssetBindings(const USkeletalMesh* SkeletalMesh, const int32 LodIndex);
 
 	/**
+	 * Return whether any section of the skeletal mesh model is assigned a clothing asset.
+	 * Uses the assigned asset GUID as the source predicate, so unlike the bindings equivalent it also counts the sections whose cloth mapping data is missing.
+	 * @param SkeletalMesh The skeletal mesh to check the cloth assignment from.
+	 */
+	UE_API bool HasAnyMeshClothingAssetAssignment(const USkeletalMesh* SkeletalMesh);
+
+	/**
 	 * Given a skeletal mesh model, find all of the currently bound clothing assets and their binding information.
 	 * @param SkeletalMesh The skeletal mesh to extract binding from.
 	 * @param OutBindings The list of bindings to write to.
