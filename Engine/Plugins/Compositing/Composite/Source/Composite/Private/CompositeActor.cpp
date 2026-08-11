@@ -163,7 +163,7 @@ namespace UE
 						const int32 ProxyIndex = OutProxies.Num() - 1;
 						// If the pass needed scene textures specific to each post-processing location, its output
 						// cannot be recyled in multiple locations. We therefore mark it as the "branch" layer.
-						if (Context.bNeedsSceneTextures && (Branch.ProxyIndex == INDEX_NONE))
+						if (Context.bNeedsSceneTextures && (Branch.ProxyIndex == INDEX_NONE)) //-V1051
 						{
 							Branch = { ProxyIndex, LayerIndex };
 						}
