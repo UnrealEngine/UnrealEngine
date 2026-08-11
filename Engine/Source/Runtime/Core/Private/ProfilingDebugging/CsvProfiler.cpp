@@ -148,11 +148,11 @@ TAutoConsoleVariable<int32> CVarCsvTargetFrameRateOverride(
 	ECVF_Default
 );
 
-TAutoConsoleVariable<bool> CVarCsvUseLegacyFrameTime(
-	TEXT("csv.UseLegacyFrameTime"),
-	false,
-	TEXT("If true uses the delta between EndFrame() calls to compute the frame time.")
-	TEXT("If false, computes the frame time after the idle at the start of the frame (when using a frame rate limit)."),
+TAutoConsoleVariable<bool> CVarCsvMeasureFrameTimeAtEndFrame(
+	TEXT("csv.MeasureFrameTimeAtEndFrame"),
+	true,
+	TEXT("If true uses the delta between EndFrame() calls to compute the frame time. This is the csv frame boundary, so the frame time includes any frame rate limiter wait.")
+	TEXT("If false, computes the frame time after the idle at the start of the frame (when using a frame rate limit). This is the logical frame boundary, so the wait is excluded."),
 	ECVF_Default
 );
 
@@ -4186,8 +4186,8 @@ void FCsvProfiler::EndFrame()
 
 		const uint64 CurrentTimeStamp = FPlatformTime::Cycles64();
 
-		// If we're doing a boot capture, just use the legacy frametime method, otherwise the initial EngineInit frames won't be set
-		if (EnumHasAnyFlags(CurrentFlags, ECsvProfilerFlags::BootCapture) || CVarCsvUseLegacyFrameTime->GetBool())
+		// If we're doing a boot capture, always measure at EndFrame, otherwise the initial EngineInit frames won't be set
+		if (EnumHasAnyFlags(CurrentFlags, ECsvProfilerFlags::BootCapture) || CVarCsvMeasureFrameTimeAtEndFrame->GetBool())
 		{
 			// Record the frametime (measured since the last EndFrame)
 			uint64 ElapsedCycles = CurrentTimeStamp - LastEndFrameTimestamp;
@@ -4237,7 +4237,7 @@ void FCsvProfiler::EndFrame()
 			ProcessStatData();
 		}
 
-		// Note: we use the end frame timestamp even when CVarCsvUseLegacyFrameTime is false as 
+		// Note: we use the end frame timestamp even when CVarCsvMeasureFrameTimeAtEndFrame is false as
 		// this timestamp is the csv frame boundary and not necessarily the logical frame boundary.
 		LastEndFrameTimestamp = CurrentTimeStamp;
 		CaptureFrameNumber++;
@@ -4427,8 +4427,8 @@ void FCsvProfiler::BeginFrameEOP()
 
 void FCsvProfiler::UpdateFrameTime()
 {
-	// If we're doing a boot capture, just use the legacy frametime method, otherwise the initial EngineInit frames won't be set
-	if (!EnumHasAnyFlags(CurrentFlags, ECsvProfilerFlags::BootCapture) && !CVarCsvUseLegacyFrameTime->GetBool())
+	// If we're doing a boot capture, always measure at EndFrame, otherwise the initial EngineInit frames won't be set
+	if (!EnumHasAnyFlags(CurrentFlags, ECsvProfilerFlags::BootCapture) && !CVarCsvMeasureFrameTimeAtEndFrame->GetBool())
 	{
 		// This is called right after UpdateTimeAndHandleMaxTickRate() in the engine loop which is the point at which
 		// we've finished waiting when a frame rate limit is enabled. Computing the frame time here means it does not 
