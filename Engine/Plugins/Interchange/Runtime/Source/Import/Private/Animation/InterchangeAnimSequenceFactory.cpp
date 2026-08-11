@@ -1115,8 +1115,19 @@ namespace UE::Interchange::Private
 		}
 
 		const FFrameRate FrameRate = DataModel->GetFrameRate();
-		//Round up so the final key stays inside the play window (no sub-frame clipping).
-		const FFrameNumber RequiredFrames = FrameRate.AsFrameTime(MaxCurveTime).CeilToFrame();
+		
+		FFrameTime CurveEndFrameTime = FrameRate.AsFrameTime(MaxCurveTime);
+		//FRichCurveKey::Time is a float, so a key authored exactly on a frame lands a few ULPs either side of it.
+		// For example: a frame number of 22 with 30FPS as float is ABOVE 22 Frames. 
+		// For this reason we Snap before rounding up, otherwise CeilToFrame() invents a whole extra frame.
+		const float SubFrame = CurveEndFrameTime.GetSubFrame();
+		if (FMath::IsNearlyZero(SubFrame, UE_KINDA_SMALL_NUMBER) || FMath::IsNearlyEqual(SubFrame, 1.0f, UE_KINDA_SMALL_NUMBER))
+		{
+			CurveEndFrameTime = CurveEndFrameTime.RoundToFrame();
+		}
+
+		//Round up so the final key stays inside the play window (no sub-frame clipping) for any significant deltas.
+		const FFrameNumber RequiredFrames = CurveEndFrameTime.CeilToFrame();
 
 		if (RequiredFrames.Value > DataModel->GetNumberOfFrames())
 		{
