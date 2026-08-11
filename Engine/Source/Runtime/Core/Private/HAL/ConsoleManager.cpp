@@ -1688,7 +1688,7 @@ bool FConsoleVariableExtendedData<T>::HasPlatformValueVariable(FName PlatformNam
 	FString DeviceProfileName = CheckForRemappedDP(PlatformName, InDeviceProfileName);
 
 	// cheap lock here, contention is very rare
-	FRWScopeLock Lock(PlatformValuesLock, SLT_Write);
+	FRWScopeLock Lock(PlatformValuesLock, SLT_ReadOnly);
 	return PlatformValues.Contains(MakePlatformKey(PlatformName, DeviceProfileName));
 }
 
@@ -1714,7 +1714,7 @@ TSharedPtr<IConsoleVariable> FConsoleVariableExtendedData<T>::GetPlatformValueVa
 	}
 	
 	// cheap lock here, contention is very rare
-	FRWScopeLock Lock(PlatformValuesLock, SLT_Write);
+	FRWScopeLock Lock(PlatformValuesLock, SLT_ReadOnly);
 	return PlatformValues.FindRef(MakePlatformKey(PlatformName, DeviceProfileName));
 }
 
