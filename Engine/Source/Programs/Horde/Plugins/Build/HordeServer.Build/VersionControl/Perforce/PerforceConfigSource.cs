@@ -169,11 +169,39 @@ namespace HordeServer.VersionControl.Perforce
 			}
 
 			IPerforceConnection connection = await PerforceConnection.CreateAsync(connectionSettings.ToPerforceSettings(), _logger);
-			if (connectionSettings.Credentials != null && !String.IsNullOrEmpty(connectionSettings.Credentials.Password) && String.IsNullOrEmpty(connectionSettings.Credentials.Ticket))
+			return await LoginIfRequiredAsync(connection, connectionSettings, cancellationToken);
+		}
+
+		/// <summary>
+		/// Logs in to a new connection if the settings call for it, disposing the connection if login fails.
+		/// </summary>
+		internal async Task<IPerforceConnection> LoginIfRequiredAsync(IPerforceConnection connection, PerforceConnectionSettings connectionSettings, CancellationToken cancellationToken)
+		{
+			bool keepConnection = false;
+			try
 			{
-				await connection.LoginAsync(connectionSettings.Credentials.Password, cancellationToken);
+				if (connectionSettings.Credentials != null && !String.IsNullOrEmpty(connectionSettings.Credentials.Password) && String.IsNullOrEmpty(connectionSettings.Credentials.Ticket))
+				{
+					await connection.LoginAsync(connectionSettings.Credentials.Password, cancellationToken);
+				}
+				keepConnection = true;
+				return connection;
 			}
-			return connection;
+			catch (Exception ex) when (ex is not OperationCanceledException)
+			{
+				// Cancellation during shutdown is not a login failure, so don't report it as one
+				_logger.LogError(ex, "Unable to login to Perforce server {ServerAndPort} as {UserName}: {Message}", connection.Settings.ServerAndPort, connection.Settings.UserName, ex.Message);
+				throw;
+			}
+			finally
+			{
+				// Dispose the connection unless we're handing it over; the caller's using statement never binds it
+				// if we throw, and this has to hold even if logging the failure above throws.
+				if (!keepConnection)
+				{
+					connection.Dispose();
+				}
+			}
 		}
 
 		/// <inheritdoc/>
