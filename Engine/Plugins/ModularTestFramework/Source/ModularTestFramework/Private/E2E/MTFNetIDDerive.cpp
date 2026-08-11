@@ -55,7 +55,7 @@ namespace UE::MTF::Private
 			return MakeNetIDFromUObject(Object);
 		}
 
-		UWorld* World = Object->GetWorld();
+		UWorld* World = Actor->GetWorld();
 		UNetDriver* NetDriver = World != nullptr ? World->GetNetDriver() : nullptr;
 		if (NetDriver == nullptr || NetDriver->IsUsingIrisReplication() || !NetDriver->GetNetGuidCache().IsValid())
 		{
