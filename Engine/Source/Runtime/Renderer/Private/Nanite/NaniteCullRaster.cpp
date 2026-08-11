@@ -1368,6 +1368,7 @@ class FPatchSplitCS : public FNaniteGlobalShader
 		SHADER_PARAMETER_RDG_BUFFER_UAV( RWBuffer< uint >,	NextIndirectArgs )
 
 		SHADER_PARAMETER( uint32,			Level )
+		SHADER_PARAMETER( uint32,			IsLastLevel )
 		RDG_BUFFER_ACCESS( IndirectArgs,	ERHIAccess::IndirectArgs )
 	END_SHADER_PARAMETER_STRUCT()
 
@@ -6498,6 +6499,7 @@ void FRenderer::AddPass_PatchSplit(
 				FRDGBufferRef NextIndirectArgs		= ( Level & 1 ) ? PatchSplitArgs0 : PatchSplitArgs1;
 
 				PassParameters->Level				= Level;
+				PassParameters->IsLastLevel			= Level + 1u == NANITE_TESSELLATION_MAX_PATCH_SPLIT_LEVELS;
 				PassParameters->CurrentIndirectArgs = GraphBuilder.CreateSRV( CurrentIndirectArgs );
 				PassParameters->NextIndirectArgs	= GraphBuilder.CreateUAV( NextIndirectArgs );
 				PassParameters->IndirectArgs		= CurrentIndirectArgs;
