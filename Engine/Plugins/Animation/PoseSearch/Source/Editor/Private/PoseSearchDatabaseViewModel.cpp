@@ -141,9 +141,14 @@ bool FDatabasePreviewActor::SpawnPreviewActor(UWorld* World, const UPoseSearchDa
 	check(PoseSearchDatabase && PoseSearchDatabase->Schema);
 	const FSearchIndex& SearchIndex = PoseSearchDatabase->GetSearchIndex();
 	const FSearchIndexAsset& IndexAsset = SearchIndex.Assets[IndexAssetIdx];
+
 	const FPoseSearchDatabaseAnimationAssetBase* DatabaseAnimationAsset = PoseSearchDatabase->GetDatabaseAnimationAsset(IndexAsset.GetSourceAssetIdx());
-	check(DatabaseAnimationAsset);
-		
+	if (!DatabaseAnimationAsset)
+	{
+		UE_LOGF(LogPoseSearchEditor, Log, "Couldn't spawn preview Actor because of invalid database asset with index %d in database '%ls'", IndexAsset.GetSourceAssetIdx(), *PoseSearchDatabase->GetName());
+		return false;
+	}
+
 	USkeleton* Skeleton = PoseSearchDatabase->Schema->GetSkeleton(Role);
 	if (!Skeleton)
 	{
@@ -283,6 +288,10 @@ void FDatabasePreviewActor::UpdatePreviewActor(const UPoseSearchDatabase* PoseSe
 
 	const FSearchIndexAsset& IndexAsset = SearchIndex.Assets[IndexAssetIndex];
 	const FPoseSearchDatabaseAnimationAssetBase* DatabaseAnimationAsset = PoseSearchDatabase->GetDatabaseAnimationAsset(IndexAsset.GetSourceAssetIdx());
+	if (!DatabaseAnimationAsset)
+	{
+		return;
+	}
 
 	USkeletalMesh* PreviewMesh = DatabaseAnimationAsset->GetPreviewMeshForRole(ActorRole);
 	if (!PreviewMesh)
@@ -941,10 +950,11 @@ int32 FDatabaseViewModel::SetSelectedNode(int32 PoseIdx, bool bClearSelection, b
 				if (SearchIndex.Assets.IsValidIndex(IndexAssetIndex))
 				{
 					const FSearchIndexAsset& IndexAsset = SearchIndex.Assets[IndexAssetIndex];
+
 					const FPoseSearchDatabaseAnimationAssetBase* DatabaseAnimationAsset = Database->GetDatabaseAnimationAsset(IndexAsset.GetSourceAssetIdx());
-					check(DatabaseAnimationAsset);
+					const int32 NumRoles = DatabaseAnimationAsset ? DatabaseAnimationAsset->GetNumRoles() : 0;
 					int32 PreviewActorGroupIndex = INDEX_NONE;
-					for (int32 RoleIndex = 0; RoleIndex < DatabaseAnimationAsset->GetNumRoles(); ++RoleIndex)
+					for (int32 RoleIndex = 0; RoleIndex < NumRoles; ++RoleIndex)
 					{
 						FDatabasePreviewActor PreviewActor;
 						const UE::PoseSearch::FRole Role = DatabaseAnimationAsset->GetRole(RoleIndex);
@@ -1009,9 +1019,9 @@ void FDatabaseViewModel::SetSelectedNodes(const TArrayView<TSharedPtr<FDatabaseA
 				if (AssociatedAssetIndices.Find(IndexAsset.GetSourceAssetIdx()))
 				{
 					const FPoseSearchDatabaseAnimationAssetBase* DatabaseAnimationAsset = Database->GetDatabaseAnimationAsset(IndexAsset.GetSourceAssetIdx());
-					check(DatabaseAnimationAsset);
+					const int32 NumRoles = DatabaseAnimationAsset ? DatabaseAnimationAsset->GetNumRoles() : 0;
 					int32 PreviewActorGroupIndex = INDEX_NONE;
-					for (int32 RoleIndex = 0; RoleIndex < DatabaseAnimationAsset->GetNumRoles(); ++RoleIndex)
+					for (int32 RoleIndex = 0; RoleIndex < NumRoles; ++RoleIndex)
 					{
 						if (SpawnedActorCount >= MaxPreviewActors)
 						{
@@ -1161,7 +1171,8 @@ bool FDatabaseViewModel::GetAnimationTime(int32 SourceAssetIdx, float& CurrentPl
 					CurrentPlayTime = PlayTime + IndexAsset.GetFirstSampleTime(Database->Schema->SampleRate);
 					BlendParameters = IndexAsset.GetBlendParameters();
 
-					if (const UObject* AnimationAsset = Database->GetDatabaseAnimationAsset(IndexAsset.GetSourceAssetIdx())->GetAnimationAsset())
+					const FPoseSearchDatabaseAnimationAssetBase* DatabaseAnimationAsset = Database->GetDatabaseAnimationAsset(IndexAsset.GetSourceAssetIdx());
+					if (const UObject* AnimationAsset = DatabaseAnimationAsset ? DatabaseAnimationAsset->GetAnimationAsset() : nullptr)
 					{
 						if (AnimationAsset->IsA<UBlendSpace>() && !FMath::IsNearlyEqual(MaxPreviewPlayLength, MinPreviewPlayLength))
 						{

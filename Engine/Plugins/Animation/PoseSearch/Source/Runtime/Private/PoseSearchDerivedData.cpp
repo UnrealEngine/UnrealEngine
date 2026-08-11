@@ -1183,7 +1183,11 @@ static bool IndexDatabase(FSearchIndexBase& SearchIndexBase, const UPoseSearchDa
 		FSearchIndexAsset& SearchIndexAsset = SearchIndexBase.Assets[AssetIdx];
 
 		const FPoseSearchDatabaseAnimationAssetBase* DatabaseAnimationAssetBase = DatabaseToLookForAssets->GetDatabaseAnimationAsset(SearchIndexAsset.GetSourceAssetIdx());
-		check(DatabaseAnimationAssetBase);
+		if (!DatabaseAnimationAssetBase)
+		{
+			UE_LOGF(LogPoseSearch, Error, "IndexDatabase Failed because Database '%ls' has no AnimationAsset at index %d", *DatabaseToLookForAssets->GetName(), SearchIndexAsset.GetSourceAssetIdx());
+			return false;
+		}
 
 		const int32 NumRoles = DatabaseAnimationAssetBase->GetNumRoles();
 		for (int32 RoleIndex = 0; RoleIndex < NumRoles; ++RoleIndex)
@@ -1230,7 +1234,11 @@ static bool IndexDatabase(FSearchIndexBase& SearchIndexBase, const UPoseSearchDa
 		check(SearchIndexAsset.GetFirstPoseIdx() == TotalPoses);
 
 		const FPoseSearchDatabaseAnimationAssetBase* DatabaseAnimationAssetBase = DatabaseToLookForAssets->GetDatabaseAnimationAsset(SearchIndexAsset.GetSourceAssetIdx());
-		check(DatabaseAnimationAssetBase);
+		if (!DatabaseAnimationAssetBase)
+		{
+			UE_LOGF(LogPoseSearch, Error, "IndexDatabase Failed because Database '%ls' AnimationAssets changed while indexing (no AnimationAsset at index %d)", *DatabaseToLookForAssets->GetName(), SearchIndexAsset.GetSourceAssetIdx());
+			return false;
+		}
 
 		TempAssetSamplers.Reset();
 		TempBoneContainers.Reset();

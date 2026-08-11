@@ -1830,7 +1830,11 @@ bool FInteractionIsland::GetResult_AnyThread(const UObject* AnimContext, FPoseSe
 		check(SearchIndexAsset);
 
 		const FPoseSearchDatabaseAnimationAssetBase* DatabaseAnimationAssetBase = Database->GetDatabaseAnimationAsset(SearchIndexAsset->GetSourceAssetIdx());
-		check(DatabaseAnimationAssetBase);
+		if (!ensure(DatabaseAnimationAssetBase))
+		{
+			Result = FPoseSearchBlueprintResult();
+			return false;
+		}
 
 		Result.SelectedAnim = DatabaseAnimationAssetBase->GetAnimationAsset();
 		Result.SelectedTime = SearchResult->GetAssetTime();

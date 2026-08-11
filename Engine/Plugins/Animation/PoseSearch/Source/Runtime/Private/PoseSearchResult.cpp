@@ -36,7 +36,10 @@ const UAnimationAsset* FDatabasePoseIdx::GetCurrentResultAnimationAsset() const
 {
 	if (const FSearchIndexAsset* SearchIndexAsset = GetSearchIndexAsset())
 	{
-		return Database->GetDatabaseAnimationAsset(SearchIndexAsset->GetSourceAssetIdx())->GetAnimationAssetForRole(Database->Schema->GetDefaultRole());
+		if (const FPoseSearchDatabaseAnimationAssetBase* DatabaseAnimationAssetBase = Database->GetDatabaseAnimationAsset(SearchIndexAsset->GetSourceAssetIdx()))
+		{
+			return DatabaseAnimationAssetBase->GetAnimationAssetForRole(Database->Schema->GetDefaultRole());
+		}
 	}
 	return nullptr;
 }
@@ -45,7 +48,10 @@ const UAnimationAsset* FDatabasePoseIdx::GetCurrentResultAnimationAsset(const FR
 {
 	if (const FSearchIndexAsset* SearchIndexAsset = GetSearchIndexAsset())
 	{
-		return Database->GetDatabaseAnimationAsset(SearchIndexAsset->GetSourceAssetIdx())->GetAnimationAssetForRole(Role);
+		if (const FPoseSearchDatabaseAnimationAssetBase* DatabaseAnimationAssetBase = Database->GetDatabaseAnimationAsset(SearchIndexAsset->GetSourceAssetIdx()))
+		{
+			return DatabaseAnimationAssetBase->GetAnimationAssetForRole(Role);
+		}
 	}
 	return nullptr;
 }
