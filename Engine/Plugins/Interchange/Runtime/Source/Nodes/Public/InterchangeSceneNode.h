@@ -171,6 +171,14 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Scene")
 	UE_API bool SetCustomDoNotInstantiateInLevel(bool bInDoNotInstantiateInLevel);
 
+	/** Gets whether the source declares this scene node as the root of a prefab. */
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Scene")
+	UE_API bool GetCustomIsPrefabRoot(bool& bOutIsPrefabRoot) const;
+
+	/** Sets whether the source declares this scene node as the root of a prefab. */
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Scene")
+	UE_API bool SetCustomIsPrefabRoot(bool bInIsPrefabRoot);
+
 	/** Copies sceneNode properties from Source to Destination:
 	 *  ActorVisibility, ComponentVisibility, ComponentUids, Tags, LayerNames,
 	 *  MorphTargetCurveWeights, SlotMaterialDependencies, UserDefinedAttributes,
@@ -328,6 +336,9 @@ private:
 
 	//For storing flag in case SceneNode is part of a Named LOD Group.
 	IMPLEMENT_NODE_ATTRIBUTE_KEY(DoNotInstantiateInLevel);
+
+	//For storing flag in case the source declares SceneNode as the root of a prefab.
+	IMPLEMENT_NODE_ATTRIBUTE_KEY(IsPrefabRoot);
 
 	//A scene node can reference an asset. Asset can be Mesh, Light, camera...
 	IMPLEMENT_NODE_ATTRIBUTE_KEY(AssetInstanceUid);

@@ -489,6 +489,12 @@ namespace UE::Interchange::USD
 				const FString UserDefinedAttributeName = TEXT("kind");
 				TOptional<FString> PayloadKey;
 				UInterchangeUserDefinedAttributesAPI::CreateUserDefinedAttribute(SceneNode, UserDefinedAttributeName, KindString, PayloadKey);
+
+				// The USD spelling of "this prim is a prefab" is kept here so consumers read one translator-agnostic flag.
+				if (KindString.Equals(UE::Interchange::USD::PrefabKind, ESearchCase::IgnoreCase))
+				{
+					SceneNode->SetCustomIsPrefabRoot(true);
+				}
 			}
 
 			// Always ensure the scene node has a local transform or else UInterchangeSceneNode::GetGlobalTransformInternal() will fail to compute

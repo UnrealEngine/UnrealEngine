@@ -281,6 +281,16 @@ bool UInterchangeSceneNode::SetCustomDoNotInstantiateInLevel(bool AttributeValue
 	IMPLEMENT_NODE_ATTRIBUTE_SETTER_NODELEGATE(DoNotInstantiateInLevel, bool);
 }
 
+bool UInterchangeSceneNode::GetCustomIsPrefabRoot(bool& AttributeValue) const
+{
+	IMPLEMENT_NODE_ATTRIBUTE_GETTER(IsPrefabRoot, bool);
+}
+
+bool UInterchangeSceneNode::SetCustomIsPrefabRoot(bool AttributeValue)
+{
+	IMPLEMENT_NODE_ATTRIBUTE_SETTER_NODELEGATE(IsPrefabRoot, bool);
+}
+
 void UInterchangeSceneNode::CopySceneNodeProperties(
 	const UInterchangeSceneNode* Source,
 	UInterchangeSceneNode* Destination,

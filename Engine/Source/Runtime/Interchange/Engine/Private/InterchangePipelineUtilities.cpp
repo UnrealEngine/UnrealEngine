@@ -68,14 +68,14 @@ namespace UE::Interchange
 			Context = bIsSceneImport ? EInterchangePipelineContext::SceneImport : EInterchangePipelineContext::AssetImport;
 		}
 
+		Pipeline->ContentImportPath = ContentBasePath;
+		Pipeline->DestinationName = DestinationName;
+
 		FInterchangePipelineContextParams ContextParams;
 		ContextParams.ContextType = Context;
 		ContextParams.ReimportAsset = ReimportObject;
 		ContextParams.BaseNodeContainer = BaseNodeContainer;
 		Pipeline->AdjustSettingsForContext(ContextParams);
-
-		Pipeline->ContentImportPath = ContentBasePath;
-		Pipeline->DestinationName = DestinationName;
 	}
 
 	/**

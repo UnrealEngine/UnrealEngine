@@ -73,6 +73,10 @@ namespace UE::Interchange::USD
 	// Name of the variant set that is used for describing LODs
 	inline const FString LODString = TEXT("LOD");
 
+	// Prim kind that marks a prim as the root of a prefab. The translator turns this into the format-agnostic
+	// UInterchangeSceneNode IsPrefabRoot flag, so consumers never have to know the USD spelling.
+	inline const FString PrefabKind = TEXT("UE_Prefab");
+
 	// Prefixes that should be used for asset node UIDs created from USD translation
 	inline const FString AnimationPrefix = TEXT("\\Animation\\");
 	inline const FString AnimationTrackPrefix = TEXT("\\AnimationTrack\\");
