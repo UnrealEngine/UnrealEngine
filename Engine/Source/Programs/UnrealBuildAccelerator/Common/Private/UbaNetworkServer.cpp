@@ -1653,12 +1653,21 @@ namespace uba
 				SampleStallWork();
 			#endif
 
-			// TODO: We should log something here
-			//if (!req.ev.IsSet(20*1000))
-			//{
-				//m_logger.Info(TC("Waited 20 seconds for available worker. This should not happen!"));
+			if (!req.ev.IsSet(15*60*1000))
+			{
+				lock.Enter();
+				if (m_logPopWorkerTimeout)
+				{
+					m_logPopWorkerTimeout = false;
+					m_logger.Warning(TC("Waited 15 minutes for available worker. This should not happen!"));
+					#if !PLATFORM_LINUX // Linux platform is unsafe printing callstacks, will not recover if threads are in certain states
+					PrintAllCallstacks(m_logger);
+					#endif
+				}
+				lock.Leave();
+
 				req.ev.IsSet();
-			//}
+			}
 
 			--m_workerStallDepth;
 

@@ -229,6 +229,7 @@ namespace uba
 		bool m_useKeepAlive = false;
 		bool m_useMessagePriority = false;
 		bool m_useThreadedSend = false;
+		bool m_logPopWorkerTimeout = true;
 		u64 m_threadedSendHandoffMaxBytes = 0;
 		u64 m_threadedSendHandoffMaxTotalBytes = 0;
 		bool m_allClientsDisconnected = false;
