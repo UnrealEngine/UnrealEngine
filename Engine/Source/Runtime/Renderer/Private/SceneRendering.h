@@ -2849,7 +2849,6 @@ protected:
 		FRDGTextureRef TargetDepth,
 		TArrayView<const FInstanceCullingDrawParams*> CachedInstanceCullingDrawParams = TArrayView<const FInstanceCullingDrawParams*>());
 
-	void RenderMeshDistanceFieldVisualization(FRDGBuilder& GraphBuilder, const FMinimalSceneTextures& SceneTextures);
 
 #if !UE_BUILD_SHIPPING
 	static void CreateSplitScreenDebugViewFamilies(const FSceneViewFamily& InFamily, TArray<const FSceneViewFamily*>& OutViewFamilies, TArray<const FSceneViewFamily*, TFixedAllocator<2>>& OutFamiliesStorage);

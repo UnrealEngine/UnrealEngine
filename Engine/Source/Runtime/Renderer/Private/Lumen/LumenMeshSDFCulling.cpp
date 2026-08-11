@@ -6,6 +6,7 @@
 
 #include "LightRendering.h"
 #include "ScenePrivate.h"
+#include "DistanceField/DistanceFieldSceneExtension.h"
 #include "SceneUtils.h"
 #include "PipelineStateCache.h"
 #include "ShaderParameterStruct.h"
@@ -74,9 +75,9 @@ void SetupLumenMeshSDFTracingParameters(
 	const FViewInfo& View, 
 	FLumenMeshSDFTracingParameters& OutParameters)
 {
-	const FDistanceFieldSceneData& DistanceFieldSceneData = Scene->DistanceFieldSceneData;
-	OutParameters.DistanceFieldObjectBuffers = DistanceField::SetupObjectBufferParameters(GraphBuilder, DistanceFieldSceneData);
-	OutParameters.DistanceFieldAtlas = DistanceField::SetupAtlasParameters(GraphBuilder, DistanceFieldSceneData);
+	const FDistanceFieldSceneExtension& DistanceFieldSceneData = Scene->GetExtension<FDistanceFieldSceneExtension>();
+	OutParameters.DistanceFieldObjectBuffers = DistanceFieldSceneData.SetupObjectBufferParameters(GraphBuilder);
+	OutParameters.DistanceFieldAtlas = DistanceFieldSceneData.SetupAtlasParameters(GraphBuilder);
 	OutParameters.MeshSDFNotCoveredExpandSurfaceScale = GMeshSDFNotCoveredExpandSurfaceScale;
 	OutParameters.MeshSDFNotCoveredMinStepScale = GMeshSDFNotCoveredMinStepScale;
 	OutParameters.MeshSDFDitheredTransparencyStepThreshold = GMeshSDFDitheredTransparencyStepThreshold;
@@ -389,7 +390,7 @@ void FillGridParameters(
 	const FObjectCullingContext* Context,
 	FLumenMeshSDFGridParameters& OutGridParameters)
 {
-	const FDistanceFieldSceneData& DistanceFieldSceneData = Scene->DistanceFieldSceneData;
+	const FDistanceFieldSceneExtension& DistanceFieldSceneData = Scene->GetExtension<FDistanceFieldSceneExtension>();
 
 	SetupLumenMeshSDFTracingParameters(GraphBuilder, Scene, View, OutGridParameters.TracingParameters);
 
@@ -479,7 +480,7 @@ void CombineObjectIndexBuffers(
 	FRDGBufferRef& CombinedObjectIndexBuffer
 )
 {
-	const FDistanceFieldSceneData& DistanceFieldSceneData = Scene->DistanceFieldSceneData;
+	const FDistanceFieldSceneExtension& DistanceFieldSceneData = Scene->GetExtension<FDistanceFieldSceneExtension>();
 	const FLumenSceneData& LumenSceneData = *Scene->GetLumenSceneData(View);
 
 	if (bCullMeshSDFObjects && bCullHeightfieldObjects)
@@ -577,7 +578,7 @@ void CullMeshSDFObjectsForView(
 	FObjectCullingContext& Context)
 {
 	const FLumenSceneData& LumenSceneData = *Scene->GetLumenSceneData(View);
-	const FDistanceFieldSceneData& DistanceFieldSceneData = Scene->DistanceFieldSceneData;
+	const FDistanceFieldSceneExtension& DistanceFieldSceneData = Scene->GetExtension<FDistanceFieldSceneExtension>();
 
 	int32 MaxSDFMeshObjects = FMath::RoundUpToPowerOfTwo(DistanceFieldSceneData.NumObjectsInBuffer);
 	MaxSDFMeshObjects = FMath::DivideAndRoundUp(MaxSDFMeshObjects, 128) * 128;
@@ -592,7 +593,7 @@ void CullMeshSDFObjectsForView(
 		PassParameters->RWNumCulledObjects = GraphBuilder.CreateUAV(Context.NumMeshSDFCulledObjects, PF_R32_UINT);
 		PassParameters->RWObjectIndexBuffer = GraphBuilder.CreateUAV(Context.MeshSDFObjectIndexBuffer, PF_R32_UINT);
 		PassParameters->RWObjectIndirectArguments = GraphBuilder.CreateUAV(Context.ObjectIndirectArguments, PF_R32_UINT);
-		PassParameters->DistanceFieldObjectBuffers = DistanceField::SetupObjectBufferParameters(GraphBuilder, DistanceFieldSceneData);
+		PassParameters->DistanceFieldObjectBuffers = DistanceFieldSceneData.SetupObjectBufferParameters(GraphBuilder);
 
 		PassParameters->View = View.ViewUniformBuffer;
 		PassParameters->NumConvexHullPlanes = View.ViewFrustum.Planes.Num();
@@ -694,7 +695,7 @@ void CompactCulledObjectArray(
 		}
 
 		FCompactCulledObjectsCS::FPermutationDomain PermutationVector;
-		PermutationVector.Set< FCompactCulledObjectsCS::FCullMeshTypeSDF >(Scene->DistanceFieldSceneData.NumObjectsInBuffer > 0);
+		PermutationVector.Set< FCompactCulledObjectsCS::FCullMeshTypeSDF >(Scene->GetExtension<FDistanceFieldSceneExtension>().NumObjectsInBuffer > 0);
 		PermutationVector.Set< FCompactCulledObjectsCS::FCullMeshTypeHeightfield >(Lumen::UseHeightfieldTracing(*View.Family, *Scene->GetLumenSceneData(View)));
 		auto ComputeShader = View.ShaderMap->GetShader< FCompactCulledObjectsCS >(PermutationVector);
 
@@ -723,14 +724,14 @@ void CullObjectsToGrid(
 	FRDGBufferRef ObjectIndexBuffer,
 	FObjectCullingContext& Context)
 {
-	const FDistanceFieldSceneData& DistanceFieldSceneData = Scene->DistanceFieldSceneData;
+	const FDistanceFieldSceneExtension& DistanceFieldSceneData = Scene->GetExtension<FDistanceFieldSceneExtension>();
 
 	// Scatter mesh SDF objects into a temporary array of {ObjectIndex, GridCellIndex}
 	FMeshSDFObjectCull* PassParameters = GraphBuilder.AllocParameters<FMeshSDFObjectCull>();
 	{
 		if (DistanceFieldSceneData.NumObjectsInBuffer > 0)
 		{
-			PassParameters->VS.DistanceFieldObjectBuffers = DistanceField::SetupObjectBufferParameters(GraphBuilder, DistanceFieldSceneData);
+			PassParameters->VS.DistanceFieldObjectBuffers = DistanceFieldSceneData.SetupObjectBufferParameters(GraphBuilder);
 		}
 		if (Lumen::UseHeightfieldTracing(*View.Family, *Scene->GetLumenSceneData(View)))
 		{
@@ -751,8 +752,8 @@ void CullObjectsToGrid(
 		PassParameters->PS.RWCulledObjectsToCompactArray = GraphBuilder.CreateUAV(Context.CulledObjectsToCompactArray, PF_R32_UINT);
 		if (DistanceFieldSceneData.NumObjectsInBuffer > 0)
 		{
-			PassParameters->PS.DFObjectBufferParameters = DistanceField::SetupObjectBufferParameters(GraphBuilder, Scene->DistanceFieldSceneData);
-			PassParameters->PS.DistanceFieldAtlas = DistanceField::SetupAtlasParameters(GraphBuilder, DistanceFieldSceneData);
+			PassParameters->PS.DFObjectBufferParameters = DistanceFieldSceneData.SetupObjectBufferParameters(GraphBuilder);
+			PassParameters->PS.DistanceFieldAtlas = DistanceFieldSceneData.SetupAtlasParameters(GraphBuilder);
 		}
 		if (Lumen::UseHeightfieldTracing(*View.Family, *Scene->GetLumenSceneData(View)))
 		{
@@ -846,7 +847,7 @@ void CullMeshObjectsToViewGrid(
 {
 	LLM_SCOPE_BYTAG(Lumen);
 
-	const FDistanceFieldSceneData& DistanceFieldSceneData = Scene->DistanceFieldSceneData;
+	const FDistanceFieldSceneExtension& DistanceFieldSceneData = Scene->GetExtension<FDistanceFieldSceneExtension>();
 
 	const FIntPoint CardGridSizeXY = FIntPoint::DivideAndRoundUp(View.ViewRect.Size(), GridPixelsPerCellXY);
 	const FIntVector CullGridSize(CardGridSizeXY.X, CardGridSizeXY.Y, GridSizeZ);

@@ -64,6 +64,7 @@ VolumetricFog.cpp
 #include "RHIStaticStates.h"
 #include "SceneCore.h"
 #include "ScenePrivate.h"
+#include "DistanceField/DistanceFieldSceneExtension.h"
 #include "SceneProxies/SkyLightSceneProxy.h"
 #include "SceneRendererInterface.h"
 #include "SceneRendering.h"
@@ -1925,7 +1926,7 @@ void FSceneRenderer::ComputeVolumetricFog(FRDGBuilder& GraphBuilder,
 
 			const bool bUseLumenGI = View.GetLumenTranslucencyGIVolume().Texture0 != nullptr && FDataDrivenShaderPlatformInfo::GetSupportsLumenGI(View.GetShaderPlatform());
 			const bool bUseMegaLights = View.GetMegaLightsVolume().Texture != nullptr && MegaLights::IsEnabled(ViewFamily);
-			const bool bUseGlobalDistanceField = UseGlobalDistanceField() && Scene->DistanceFieldSceneData.NumObjectsInBuffer > 0;
+			const bool bUseGlobalDistanceField = UseGlobalDistanceField() && Scene->GetExtension<FDistanceFieldSceneExtension>().NumObjectsInBuffer > 0;
 
 			const bool bUseDistanceFieldSkyOcclusion =
 				ViewFamily.EngineShowFlags.AmbientOcclusion

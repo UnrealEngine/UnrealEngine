@@ -25,6 +25,7 @@
 #include "RHIStaticStates.h"
 #include "SceneInterface.h"
 #include "ScenePrivate.h"
+#include "DistanceField/DistanceFieldSceneExtension.h"
 #include "SceneRendering.h"
 #include "SceneRenderTargetParameters.h"
 #include "SceneTextures.h"
@@ -160,11 +161,11 @@ const FShaderParametersMetadata* UE::FXRenderingUtils::DistanceFields::GetAtlasP
 	return TShaderParameterStructTypeInfo<FDistanceFieldAtlasParameters>::GetStructMetadata();
 }
 
-inline const FDistanceFieldSceneData* GetDistanceFieldSceneData(const FSceneView& View)
+inline const FDistanceFieldSceneExtension* GetDistanceFieldSceneData(const FSceneView& View)
 {
 	FSceneInterface* SceneInterface = View.Family && View.Family->Scene ? View.Family->Scene : nullptr;
 	const FScene* Scene = SceneInterface ? SceneInterface->GetRenderScene() : nullptr;
-	return  Scene ? &Scene->DistanceFieldSceneData : nullptr;
+	return  Scene ? &Scene->GetExtension<FDistanceFieldSceneExtension>() : nullptr;
 }
 
 bool UE::FXRenderingUtils::DistanceFields::HasDataToBind(const FSceneView& View)
@@ -176,11 +177,11 @@ void UE::FXRenderingUtils::DistanceFields::SetupObjectBufferParameters(FRDGBuild
 {
 	if (FDistanceFieldObjectBufferParameters* ObjectBufferParameters = reinterpret_cast<FDistanceFieldObjectBufferParameters*>(DestinationData))
 	{
-		const FDistanceFieldSceneData* DistanceFieldSceneData = View ? GetDistanceFieldSceneData(*View) : nullptr;
+		const FDistanceFieldSceneExtension* DistanceFieldSceneData = View ? GetDistanceFieldSceneData(*View) : nullptr;
 
 		if (DistanceFieldSceneData && DistanceFieldSceneData->NumObjectsInBuffer > 0)
 		{
-			*ObjectBufferParameters = DistanceField::SetupObjectBufferParameters(GraphBuilder, *DistanceFieldSceneData);
+			*ObjectBufferParameters = DistanceFieldSceneData->SetupObjectBufferParameters(GraphBuilder);
 		}
 		else
 		{
@@ -228,11 +229,11 @@ void UE::FXRenderingUtils::DistanceFields::SetupAtlasParameters(FRDGBuilder& Gra
 {
 	if (FDistanceFieldAtlasParameters* AtlasParameters = reinterpret_cast<FDistanceFieldAtlasParameters*>(DestinationData))
 	{
-		const FDistanceFieldSceneData* DistanceFieldSceneData = View ? GetDistanceFieldSceneData(*View) : nullptr;
+		const FDistanceFieldSceneExtension* DistanceFieldSceneData = View ? GetDistanceFieldSceneData(*View) : nullptr;
 
 		if (DistanceFieldSceneData && DistanceFieldSceneData->NumObjectsInBuffer > 0)
 		{
-			*AtlasParameters = DistanceField::SetupAtlasParameters(GraphBuilder, *DistanceFieldSceneData);
+			*AtlasParameters = DistanceFieldSceneData->SetupAtlasParameters(GraphBuilder);
 		}
 		else
 		{

@@ -10,6 +10,7 @@
 #include "PostProcess/SceneFilterRendering.h"
 #include "DistanceFieldLightingShared.h"
 #include "ScenePrivate.h"
+#include "DistanceField/DistanceFieldSceneExtension.h"
 #include "ScreenRendering.h"
 #include "DistanceFieldLightingPost.h"
 #include "OneColorShader.h"
@@ -102,11 +103,17 @@ public:
 
 IMPLEMENT_GLOBAL_SHADER(FVisualizeDistanceFieldUpsamplePS, "/Engine/Private/DistanceFieldVisualization.usf", "VisualizeDistanceFieldUpsamplePS", SF_Pixel);
 
-void FSceneRenderer::RenderMeshDistanceFieldVisualization(FRDGBuilder& GraphBuilder, const FMinimalSceneTextures& SceneTextures)
+void FDistanceFieldSceneExtension::RenderMeshDistanceFieldVisualization(
+	FRDGBuilder& GraphBuilder,
+	const FMinimalSceneTextures& SceneTextures,
+	const FSceneRenderer& SceneRenderer)
 {
-	const bool bVisualizeGlobalDistanceField = ViewFamily.EngineShowFlags.VisualizeGlobalDistanceField;
-	const bool bVisualizeMeshDistanceFields = ViewFamily.EngineShowFlags.VisualizeMeshDistanceFields
-		&& (Scene->DistanceFieldSceneData.NumObjectsInBuffer > 0)
+	const TConstArrayView<FViewInfo> Views = SceneRenderer.Views;
+	const EShaderPlatform ShaderPlatform = SceneRenderer.ShaderPlatform;
+	const FEngineShowFlags& EngineShowFlags = SceneRenderer.ViewFamily.EngineShowFlags;
+	const bool bVisualizeGlobalDistanceField = EngineShowFlags.VisualizeGlobalDistanceField;
+	const bool bVisualizeMeshDistanceFields = EngineShowFlags.VisualizeMeshDistanceFields
+		&& (NumObjectsInBuffer > 0)
 		&& !bVisualizeGlobalDistanceField; // only one visualization enabled at a time
 
 	if (!DoesPlatformSupportDistanceFields(ShaderPlatform)
@@ -115,8 +122,6 @@ void FSceneRenderer::RenderMeshDistanceFieldVisualization(FRDGBuilder& GraphBuil
 	{
 		return;
 	}
-
-	check(!Scene->DistanceFieldSceneData.HasPendingOperations());
 
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_AOIssueGPUWork);
 
@@ -130,7 +135,7 @@ void FSceneRenderer::RenderMeshDistanceFieldVisualization(FRDGBuilder& GraphBuil
 		VisualizeResultTexture = GraphBuilder.CreateTexture(Desc, TEXT("VisualizeDistanceField"));
 	}
 
-	const FDistanceFieldAOParameters DFAOParameters = FDistanceFieldAOParameters(Scene->DefaultMaxDistanceFieldOcclusionDistance);
+	const FDistanceFieldAOParameters DFAOParameters = FDistanceFieldAOParameters(Scene.DefaultMaxDistanceFieldOcclusionDistance);
 
 	for (const FViewInfo& View : Views)
 	{
@@ -141,11 +146,11 @@ void FSceneRenderer::RenderMeshDistanceFieldVisualization(FRDGBuilder& GraphBuil
 		{
 			AllocateDistanceFieldCulledObjectBuffers(
 				GraphBuilder,
-				FMath::DivideAndRoundUp(Scene->DistanceFieldSceneData.NumObjectsInBuffer, 256) * 256,
+				FMath::DivideAndRoundUp(NumObjectsInBuffer, 256) * 256,
 				ObjectIndirectArguments,
 				CulledObjectBufferParameters);
 
-			CullObjectsToView(GraphBuilder, *Scene, View, DFAOParameters, CulledObjectBufferParameters);
+			CullObjectsToView(GraphBuilder, Scene, View, DFAOParameters, CulledObjectBufferParameters);
 		}
 
 		uint32 GroupSizeX = FMath::DivideAndRoundUp(View.ViewRect.Size().X / GAODownsampleFactor, GDistanceFieldAOTileSizeX);
@@ -157,9 +162,9 @@ void FSceneRenderer::RenderMeshDistanceFieldVisualization(FRDGBuilder& GraphBuil
 		PassParameters->View = View.ViewUniformBuffer;
 		PassParameters->ForwardLightStruct = View.ForwardLightingResources.ForwardLightUniformBuffer;
 		PassParameters->ReflectionStruct = CreateReflectionUniformBuffer(GraphBuilder, View);
-		PassParameters->DistanceFieldObjectBuffers = DistanceField::SetupObjectBufferParameters(GraphBuilder, Scene->DistanceFieldSceneData);
+		PassParameters->DistanceFieldObjectBuffers = SetupObjectBufferParameters(GraphBuilder);
 		PassParameters->DistanceFieldCulledObjectBuffers = CulledObjectBufferParameters;
-		PassParameters->DistanceFieldAtlas = DistanceField::SetupAtlasParameters(GraphBuilder, Scene->DistanceFieldSceneData);
+		PassParameters->DistanceFieldAtlas = SetupAtlasParameters(GraphBuilder);
 		PassParameters->AOParameters = DistanceField::SetupAOShaderParameters(DFAOParameters);
 		PassParameters->GlobalDistanceFieldParameters = SetupGlobalDistanceFieldParameters(View.GlobalDistanceFieldInfo.ParameterData);
 		PassParameters->NumGroups = FVector2f(GroupSizeX, GroupSizeY);
@@ -170,8 +175,9 @@ void FSceneRenderer::RenderMeshDistanceFieldVisualization(FRDGBuilder& GraphBuil
 		FVisualizeMeshDistanceFieldCS::FPermutationDomain PermutationVector;
 		PermutationVector.Set<FVisualizeMeshDistanceFieldCS::FUseGlobalDistanceFieldDim>(bVisualizeGlobalDistanceField);
 		PermutationVector.Set<FVisualizeMeshDistanceFieldCS::FMonochromeVisualizationDim>(GDistanceFieldsVisualizeMonochrome != 0);
-		PermutationVector.Set<FVisualizeMeshDistanceFieldCS::FCoverageBasedExpand>(IsLumenEnabled(View));
-		PermutationVector.Set<FVisualizeMeshDistanceFieldCS::FSimpleCoverageBasedExpand>(IsLumenEnabled(View) && Lumen::UseGlobalSDFSimpleCoverageBasedExpand());
+		const bool bLumenEnabled = SceneRenderer.IsLumenEnabled(View);
+		PermutationVector.Set<FVisualizeMeshDistanceFieldCS::FCoverageBasedExpand>(bLumenEnabled);
+		PermutationVector.Set<FVisualizeMeshDistanceFieldCS::FSimpleCoverageBasedExpand>(bLumenEnabled && Lumen::UseGlobalSDFSimpleCoverageBasedExpand());
 		extern int32 GDistanceFieldOffsetDataStructure;
 		PermutationVector.Set<FVisualizeMeshDistanceFieldCS::FOffsetDataStructure>(GDistanceFieldOffsetDataStructure);
 

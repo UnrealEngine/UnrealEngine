@@ -55,6 +55,7 @@
 #include "RHIResources.h"
 #include "RHIStaticStates.h"
 #include "ScenePrivate.h"
+#include "DistanceField/DistanceFieldSceneExtension.h"
 #include "SceneRendering.h"
 #include "SceneView.h"
 #include "Shader.h"
@@ -2178,7 +2179,7 @@ bool FLumenSceneData::EvictOldestAllocation(uint32 MaxFramesSinceLastUsed, TSpar
 	return false;
 }
 
-void FLumenSceneData::DumpStats(const FDistanceFieldSceneData& DistanceFieldSceneData, bool bDumpMeshDistanceFields, bool bDumpPrimitiveCullingInfos, bool bDumpPrimitiveGroups)
+void FLumenSceneData::DumpStats(const FDistanceFieldSceneExtension& DistanceFieldSceneData, bool bDumpMeshDistanceFields, bool bDumpPrimitiveCullingInfos, bool bDumpPrimitiveGroups)
 {
 	const FIntPoint PageAtlasSizeInPages = GetDesiredPhysicalAtlasSizeInPages(SurfaceCacheResolution);
 	const int32 NumPhysicalPages = PageAtlasSizeInPages.X * PageAtlasSizeInPages.Y;

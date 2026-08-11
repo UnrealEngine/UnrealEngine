@@ -65,7 +65,6 @@
 #include "ParameterCollection.h"
 #include "Materials/ParameterCollectionBufferStore.h"
 #include "DistanceFieldAmbientOcclusion.h"
-#include "DistanceFieldAtlas.h"
 #include "EngineModule.h"
 #include "FXSystem.h"
 #include "DistanceFieldLightingShared.h"
@@ -599,152 +598,6 @@ bool FPixelInspectorData::AddPixelInspectorRequest(FPixelInspectorRequest *Pixel
 
 #endif //WITH_EDITOR
 
-bool IncludePrimitiveInDistanceFieldSceneData(bool bTrackAllPrimitives, const FPrimitiveSceneProxy* Proxy)
-{
-	return PrimitiveNeedsDistanceFieldSceneData(
-		bTrackAllPrimitives, 
-		Proxy->CastsDynamicIndirectShadow(), 
-		Proxy->AffectsDistanceFieldLighting(), 
-		Proxy->IsDrawnInGame(),  
-		Proxy->CastsHiddenShadow(), 
-		Proxy->CastsDynamicShadow(),
-		Proxy->AffectsDynamicIndirectLighting(),
-		Proxy->AffectsIndirectLightingWhileHidden());
-}
-
-void FDistanceFieldSceneData::AddPrimitive(FPrimitiveSceneInfo* InPrimitive)
-{
-	FPrimitiveSceneProxy* Proxy = InPrimitive->Proxy;
-
-	if (IncludePrimitiveInDistanceFieldSceneData(bTrackAllPrimitives, Proxy))
-	{
-		if (Proxy->SupportsHeightfieldRepresentation())
-		{
-			UTexture2D* HeightAndNormal;
-			UTexture2D* Visibility;
-			FHeightfieldComponentDescription Desc(FMatrix::Identity, InPrimitive->GetInstanceSceneDataOffset());
-			Proxy->GetHeightfieldRepresentation(HeightAndNormal, Visibility, Desc);
-			GHeightFieldTextureAtlas.AddAllocation(HeightAndNormal);
-
-			if (Visibility)
-			{
-				check(Desc.VisibilityChannel >= 0 && Desc.VisibilityChannel < 4);
-				GHFVisibilityTextureAtlas.AddAllocation(Visibility, Desc.VisibilityChannel);
-			}
-
-			checkSlow(!PendingHeightFieldAddOps.Contains(InPrimitive));
-			PendingHeightFieldAddOps.Add(InPrimitive);
-		}
-
-		if (Proxy->SupportsDistanceFieldRepresentation())
-		{
-			checkSlow(!PendingAddOperations.Contains(InPrimitive));
-			checkSlow(!PendingUpdateOperations.Contains(InPrimitive));
-			PendingAddOperations.Add(InPrimitive);
-		}
-	}
-}
-
-void FDistanceFieldSceneData::UpdatePrimitive(FPrimitiveSceneInfo* InPrimitive)
-{
-	const FPrimitiveSceneProxy* Proxy = InPrimitive->Proxy;
-
-	if (IncludePrimitiveInDistanceFieldSceneData(bTrackAllPrimitives, Proxy)
-		&& Proxy->SupportsDistanceFieldRepresentation() 
-		&& !PendingAddOperations.Contains(InPrimitive)
-		// This is needed to prevent infinite buildup when DF features are off such that the pending operations don't get consumed
-		&& !PendingUpdateOperations.Contains(InPrimitive)
-		// This can happen when the primitive fails to allocate from the SDF atlas
-		&& InPrimitive->DistanceFieldInstanceIndices.Num() > 0)
-	{
-		PendingUpdateOperations.Add(InPrimitive);
-	}
-}
-
-void FDistanceFieldSceneData::RemovePrimitive(FPrimitiveSceneInfo* InPrimitive)
-{
-	FPrimitiveSceneProxy* Proxy = InPrimitive->Proxy;
-
-	if (IncludePrimitiveInDistanceFieldSceneData(bTrackAllPrimitives, Proxy))
-	{
-		if (Proxy->SupportsDistanceFieldRepresentation())
-		{
-			PendingAddOperations.Remove(InPrimitive);
-			PendingUpdateOperations.Remove(InPrimitive);
-
-			if (InPrimitive->DistanceFieldInstanceIndices.Num() > 0)
-			{
-				PendingRemoveOperations.Add(FPrimitiveRemoveInfo(InPrimitive));
-			}
-			
-			InPrimitive->DistanceFieldInstanceIndices.Empty();
-		}
-
-		if (Proxy->SupportsHeightfieldRepresentation())
-		{
-			UTexture2D* HeightAndNormal;
-			UTexture2D* Visibility;
-			FHeightfieldComponentDescription Desc(FMatrix::Identity, InPrimitive->GetInstanceSceneDataOffset());
-			Proxy->GetHeightfieldRepresentation(HeightAndNormal, Visibility, Desc);
-			GHeightFieldTextureAtlas.RemoveAllocation(HeightAndNormal);
-
-			if (Visibility)
-			{
-				GHFVisibilityTextureAtlas.RemoveAllocation(Visibility);
-			}
-
-			PendingHeightFieldAddOps.Remove(InPrimitive);
-
-			if (InPrimitive->DistanceFieldInstanceIndices.Num() > 0)
-			{
-				PendingHeightFieldRemoveOps.Add(FHeightFieldPrimitiveRemoveInfo(InPrimitive));
-			}
-
-			InPrimitive->DistanceFieldInstanceIndices.Empty();
-		}
-	}
-
-	checkf(!PendingAddOperations.Contains(InPrimitive), TEXT("Primitive is being removed from the scene, but didn't remove from Distance Field Scene properly - a crash will occur when processing PendingAddOperations.  This can happen if the proxy's properties have changed without recreating its render state."));
-	checkf(!PendingUpdateOperations.Contains(InPrimitive), TEXT("Primitive is being removed from the scene, but didn't remove from Distance Field Scene properly - a crash will occur when processing PendingUpdateOperations.  This can happen if the proxy's properties have changed without recreating its render state."));
-
-	checkf(!PendingHeightFieldAddOps.Contains(InPrimitive), TEXT("Primitive is being removed from the scene, but didn't remove from Distance Field Scene properly - a crash will occur when processing PendingHeightFieldAddOps.  This can happen if the proxy's properties have changed without recreating its render state."));
-}
-
-void FDistanceFieldSceneData::Release()
-{
-	if (ObjectBuffers != nullptr)
-	{
-		ObjectBuffers->Release();
-	}
-
-	for (int32 BufferIndex = 0; BufferIndex < StreamingRequestReadbackBuffers.Num(); ++BufferIndex)
-	{
-		if (StreamingRequestReadbackBuffers[BufferIndex])
-	{
-			delete StreamingRequestReadbackBuffers[BufferIndex];
-			StreamingRequestReadbackBuffers[BufferIndex] = nullptr;
-		}
-	}
-}
-
-void FDistanceFieldSceneData::VerifyIntegrity()
-{
-#if DO_CHECK
-	check(NumObjectsInBuffer == PrimitiveInstanceMapping.Num());
-
-	for (int32 PrimitiveInstanceIndex = 0; PrimitiveInstanceIndex < PrimitiveInstanceMapping.Num(); PrimitiveInstanceIndex++)
-	{
-		const FPrimitiveAndInstance& PrimitiveAndInstance = PrimitiveInstanceMapping[PrimitiveInstanceIndex];
-
-		check(PrimitiveAndInstance.Primitive && PrimitiveAndInstance.Primitive->DistanceFieldInstanceIndices.Num() > 0);
-		check(PrimitiveAndInstance.Primitive->DistanceFieldInstanceIndices.IsValidIndex(PrimitiveAndInstance.InstanceIndex));
-
-		const int32 InstanceIndex = PrimitiveAndInstance.Primitive->DistanceFieldInstanceIndices[PrimitiveAndInstance.InstanceIndex];
-		check(InstanceIndex == PrimitiveInstanceIndex || InstanceIndex == -1);
-	}
-#endif
-}
-
 void FScene::UpdateSceneSettings(AWorldSettings* WorldSettings)
 {
 	FScene* Scene = this;
@@ -1140,7 +993,6 @@ FScene::FScene(UWorld* InWorld, bool bInRequiresHitProxies, bool bInIsEditorScen
 ,	SimpleDirectionalLight(NULL)
 ,	VolumetricLightmapSceneData(this)
 ,	GPUScene(*this)
-,	DistanceFieldSceneData(GetShaderPlatform())
 ,	PreshadowCacheLayout(0, 0, 0, 0, false)
 ,	SkyAtmosphere(NULL)
 ,	CachedTransmittanceAndMultiScatteringLUTsVersion(0)
@@ -1257,7 +1109,6 @@ FScene::~FScene()
 	}
 	ViewStates.Empty();
 
-	DistanceFieldSceneData.Release();
 
 	delete GPUSkinCache;
 	GPUSkinCache = nullptr;
@@ -1781,11 +1632,6 @@ void FScene::UpdatePrimitivesIsDrawn_RenderThread(TArrayView<FPrimitiveSceneProx
 			const bool bPrimitiveIndexValid = PrimitiveSceneInfo->IsIndexValid();
 			check(bPrimitiveIndexValid);
 
-			if (!bInIsDrawn && bPrimitiveIndexValid)
-			{
-				DistanceFieldSceneData.RemovePrimitive(PrimitiveSceneInfo);
-			}
-
 			PrimitiveSceneProxy->SetIsDrawn_RenderThread(bInIsDrawn);
 
 			if (bPrimitiveIndexValid)
@@ -1793,11 +1639,6 @@ void FScene::UpdatePrimitivesIsDrawn_RenderThread(TArrayView<FPrimitiveSceneProx
 				PrimitiveData.IsDrawnChanged.MarkDirty(PrimitiveSceneInfo->GetPersistentIndex());
 			}
 
-			if (bInIsDrawn && bPrimitiveIndexValid)
-			{
-				DistanceFieldSceneData.AddPrimitive(PrimitiveSceneInfo);
-			}
-				
 #if RHI_RAYTRACING
 			if (bPrimitiveIndexValid)
 			{
@@ -5144,7 +4985,7 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 				checkf(RemovedLocalPrimitiveSceneInfos[RemoveIndex]->PackedIndex >= PackedToPersistentIndexMap.Num() - RemovedLocalPrimitiveSceneInfos.Num(), TEXT("Removed item should be at the end"));
 
 				// Set the PackedIndex member to invalid.
-				// FPrimitiveOctreeSemantics::SetOctreeNodeIndex will attempt to remove the node index from the
+				// FPrimitiveOctreeSemantics::SetOctreeNodeIndex will attempt to remove the node index from the 
 				// PrimitiveOctreeIndex.  Since the elements have already been swapped, this will cause an invalid change to PrimitiveOctreeIndex.
 				// Setting the packed index to INDEX_NONE prevents this from happening.
 				PrimitiveSceneInfo->PackedIndex = INDEX_NONE;
@@ -5177,7 +5018,6 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 				// Remove the primitive from the scene.
 				PrimitiveSceneInfo->RemoveFromScene(true);
 
-				DistanceFieldSceneData.RemovePrimitive(PrimitiveSceneInfo);
 
 #if RHI_RAYTRACING
 				ensureMsgf(PrimitiveSceneInfo->bHasRayTracingRepresentation == SceneProxy->HasRayTracingRepresentation(),
@@ -5472,8 +5312,6 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 				SceneProxy->CreateUniformBuffer();
 
 
-				DistanceFieldSceneData.AddPrimitive(PrimitiveSceneInfo);
-
 #if RHI_RAYTRACING
 				PrimitiveSceneInfo->bHasRayTracingRepresentation = SceneProxy->HasRayTracingRepresentation();
 				if (PrimitiveSceneInfo->bHasRayTracingRepresentation)
@@ -5595,9 +5433,6 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 			PrimitiveSceneProxy->SetTransform(GraphBuilder.RHICmdList, LocalToWorld, WorldBounds, LocalBounds, AttachmentRootPosition);
 			TransformsRW[PersistentIndex] = LocalToWorld;
 
-			// TODO: Implement as dependency on PrimitiveTransforms.Dirty when that is done.
-			DistanceFieldSceneData.UpdatePrimitive(PrimitiveSceneInfo);
-
 			// If the primitive has static mesh elements, it should have returned true from ShouldRecreateProxyOnUpdateTransform!
 			check(!(bUpdateStaticDrawLists && PrimitiveSceneInfo->StaticMeshes.Num()));
 		}
@@ -5655,17 +5490,10 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 			// Update the Proxy's data.
 			PrimitiveSceneProxy->UpdateInstances_RenderThread(GraphBuilder.RHICmdList, UpdateInstance.WorldBounds, UpdateInstance.LocalBounds);
 
-			if (bInstanceDataAllocationChanged)
+			// TODO: determine if this is needed (perhaps GPU-Scene can track other signals).
+			if (!bInstanceDataAllocationChanged)
 			{
-				DistanceFieldSceneData.RemovePrimitive(PrimitiveSceneInfo);
-				DistanceFieldSceneData.AddPrimitive(PrimitiveSceneInfo);
-			}
-			else
-			{
-				// TODO: should modify the batched data to make this possible to discern
-				GPUScene.AddPrimitiveToUpdate(PrimitiveSceneInfo->GetPersistentIndex(), EPrimitiveDirtyState::ChangedAll);
-
-				DistanceFieldSceneData.UpdatePrimitive(PrimitiveSceneInfo);
+				PrimitiveData.GPUSceneDirty.MarkDirty(PersistentIndex);
 			}
 
 #if RHI_RAYTRACING
@@ -5737,8 +5565,6 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 				CompactPrimitiveSceneInfo.MinDrawDistance = SceneProxy->GetMinDrawDistance();
 				CompactPrimitiveSceneInfo.MaxDrawDistance = SceneProxy->GetMaxDrawDistance();
 			}
-
-			DistanceFieldSceneData.UpdatePrimitive(SceneInfo);
 		}
 	}
 
@@ -5992,13 +5818,8 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 		SkinningUpdater->PostMeshUpdate(GraphBuilder, SceneInfosWithStaticDrawListUpdate, SkeletalMeshSubmitData);
 	}
 
-	auto DistanceFieldSceneDataUpdates = SceneUpdateChangeSetStorage.PrimitiveUpdates.GetRangeView<FUpdateDistanceFieldSceneData>();
 	auto UpdatedOcclusionBoundsSlacks = SceneUpdateChangeSetStorage.PrimitiveUpdates.GetRangeView<FUpdateOcclusionBoundsSlacksData>();
 
-	for (const auto& Item : DistanceFieldSceneDataUpdates)
-	{
-		DistanceFieldSceneData.UpdatePrimitive(Item.SceneInfo);
-	}
 
 	if (!UpdatedOcclusionBoundsSlacks.IsEmpty())
 	{

@@ -11,6 +11,7 @@
 #include "SceneCore.h"
 #include "VelocityRendering.h"
 #include "ScenePrivate.h"
+#include "DistanceField/DistanceFieldSceneExtension.h"
 #include "ScenePrimitiveDataRenderer.h"
 #include "RayTracingGeometry.h"
 #include "Components/ComponentInterfaces.h"
@@ -1640,6 +1641,15 @@ const FInstanceSceneDataBuffers* FPrimitiveSceneInfo::GetInstanceSceneDataBuffer
 		return nullptr;
 	}
 	return Scene->PrimitiveData.InstanceData[PersistentIndex].GetDataBuffers(); 
+}
+
+TConstArrayView<int32> FPrimitiveSceneInfo::GetDistanceFieldInstanceIndices() const
+{
+	if (Scene && PersistentIndex.IsValid())
+	{
+		return Scene->GetExtension<FDistanceFieldSceneExtension>().GetPrimitiveInstanceIndices(PersistentIndex);
+	}
+	return TConstArrayView<int32>();
 }
 
 bool FPrimitiveSceneInfo::RequestGPUSceneUpdate(EPrimitiveDirtyState PrimitiveDirtyState)

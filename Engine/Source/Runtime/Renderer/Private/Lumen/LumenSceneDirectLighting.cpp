@@ -51,6 +51,7 @@
 #include "SceneInterface.h"
 #include "SceneManagement.h"
 #include "ScenePrivate.h"
+#include "DistanceField/DistanceFieldSceneExtension.h"
 #include "SceneRendering.h"
 #include "SceneTypes.h"
 #include "SceneView.h"
@@ -1543,7 +1544,7 @@ void TraceDistanceFieldShadows(
 		PassParameters->ObjectBufferParameters = ObjectBufferParameters;
 		PassParameters->LightTileIntersectionParameters = LightTileIntersectionParameters;
 
-		FDistanceFieldAtlasParameters DistanceFieldAtlasParameters = DistanceField::SetupAtlasParameters(GraphBuilder, Scene->DistanceFieldSceneData);
+		FDistanceFieldAtlasParameters DistanceFieldAtlasParameters = Scene->GetExtension<FDistanceFieldSceneExtension>().SetupAtlasParameters(GraphBuilder);
 
 		PassParameters->DistanceFieldAtlasParameters = DistanceFieldAtlasParameters;
 		PassParameters->TranslatedWorldToShadow = FMatrix44f(FTranslationMatrix(-View.ViewMatrices.GetPreViewTranslation()) * WorldToMeshSDFShadowValue);
@@ -2527,7 +2528,7 @@ void FDeferredShadingSceneRenderer::RenderDirectLightingForLumenScene(
 
 			if (!bUseHardwareRayTracedDirectLighting)
 			{
-				ObjectBufferParameters = DistanceField::SetupObjectBufferParameters(GraphBuilder, Scene->DistanceFieldSceneData);
+				ObjectBufferParameters = Scene->GetExtension<FDistanceFieldSceneExtension>().SetupObjectBufferParameters(GraphBuilder);
 
 				// Patch DF heightfields with Lumen heightfields
 				ObjectBufferParameters.SceneHeightfieldObjectBounds = GraphBuilder.CreateSRV(GraphBuilder.RegisterExternalBuffer(LumenSceneData.HeightfieldBuffer));

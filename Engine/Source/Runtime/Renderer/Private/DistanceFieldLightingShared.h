@@ -9,12 +9,13 @@
 #include "CoreTypes.h"
 #include "ShaderParameterMacros.h"
 
-class FDistanceFieldSceneData;
+class FDistanceFieldSceneExtension;
 class FLightSceneProxy;
 class FMaterialRenderProxy;
 class FPrimitiveSceneInfo;
 class FRDGBuffer;
 class FRDGBuilder;
+class FRDGExternalAccessQueue;
 class FRDGPooledBuffer;
 class FScene;
 class FSceneRenderer;
@@ -23,6 +24,7 @@ class FShaderParameterMap;
 class FViewInfo;
 
 struct FEngineShowFlags;
+struct FSceneRenderUpdateInputs;
 
 using FRDGBufferRef = FRDGBuffer*;
 
@@ -101,9 +103,6 @@ END_SHADER_PARAMETER_STRUCT()
 namespace DistanceField
 {
 	constexpr uint32 MinPrimitiveModifiedBoundsAllocation = 1024;
-
-	FDistanceFieldObjectBufferParameters SetupObjectBufferParameters(FRDGBuilder& GraphBuilder, const FDistanceFieldSceneData& DistanceFieldSceneData);
-	FDistanceFieldAtlasParameters SetupAtlasParameters(FRDGBuilder& GraphBuilder, const FDistanceFieldSceneData& DistanceFieldSceneData);
 };
 
 BEGIN_SHADER_PARAMETER_STRUCT(FDistanceFieldCulledObjectBufferParameters, )
@@ -160,4 +159,7 @@ extern bool ShouldRenderDistanceFieldAO(TConstArrayView<FViewInfo> Views, const 
 
 extern bool SupportsDistanceFieldAO(ERHIFeatureLevel::Type FeatureLevel, EShaderPlatform ShaderPlatform);
 
-extern bool ShouldRenderDistanceFieldLighting(const FDistanceFieldSceneData& SceneData, TConstArrayView<FViewInfo> Views);
+/** Must be called before PrepareDistanceFieldScene. */
+extern void UpdateGlobalDistanceFieldViewOrigin(const FSceneRenderUpdateInputs& SceneUpdateInputs);
+
+extern void PrepareDistanceFieldScene(FRDGBuilder& GraphBuilder, FRDGExternalAccessQueue& ExternalAccessQueue, const FSceneRenderUpdateInputs& SceneUpdateInputs);

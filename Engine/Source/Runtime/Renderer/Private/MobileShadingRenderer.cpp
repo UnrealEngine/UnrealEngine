@@ -109,6 +109,7 @@
 #include "ScenePrivate.h"
 #include "ReflectionEnvironmentSceneExtension.h"
 #include "IndirectLightingSceneExtension.h"
+#include "DistanceField/DistanceFieldSceneExtension.h"
 #include "SceneProxies/SkyLightSceneProxy.h"
 #include "SceneRendering.h"
 #include "SceneRenderTargetParameters.h"
@@ -731,7 +732,7 @@ void FMobileSceneRenderer::InitViews(
 		&& (Views[0].GlobalDistanceFieldInfo.Clipmaps.Num() > 0)
 		&& !GDistanceFieldAOApplyToStaticIndirect
 		&& ShouldRenderDistanceFieldAO(Views, ViewFamily.EngineShowFlags, AnyViewHasGIMethodSupportingDFAO())
-		&& ShouldRenderDistanceFieldLighting(Scene->DistanceFieldSceneData, Views)
+		&& Scene->GetExtension<FDistanceFieldSceneExtension>().ShouldRenderDistanceFieldLighting(Views)
 		&& ViewFamily.EngineShowFlags.AmbientOcclusion
 		&& (!Views[0].bIsReflectionCapture || Views[0].IsRuntimeReflectionCapture());
 	
@@ -1892,7 +1893,7 @@ void FMobileSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSceneRenderU
 		
 		if (ViewFamily.EngineShowFlags.VisualizeMeshDistanceFields || ViewFamily.EngineShowFlags.VisualizeGlobalDistanceField)
 		{
-			RenderMeshDistanceFieldVisualization(GraphBuilder, SceneTextures);
+			Scene->GetExtension<FDistanceFieldSceneExtension>().RenderMeshDistanceFieldVisualization(GraphBuilder, SceneTextures, *this);
 		}
 
 		if (Views.Num() > 0 && ShouldVisualizeCSMOverlay(Views[0]))

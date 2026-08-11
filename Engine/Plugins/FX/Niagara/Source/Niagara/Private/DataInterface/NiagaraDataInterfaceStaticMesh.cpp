@@ -3226,7 +3226,8 @@ void UNiagaraDataInterfaceStaticMesh::SetShaderParameters(const FNiagaraDataInte
 			const FSceneInterface* Scene = Context.GetComputeDispatchInterface().GetSceneInterface();
 			if (const FPrimitiveSceneInfo* PrimitiveSceneInfo = Scene ? Scene->GetPrimitiveSceneInfo(InstanceData.DistanceFieldPrimitiveId) : nullptr)
 			{
-				DistanceFieldIndex = PrimitiveSceneInfo->DistanceFieldInstanceIndices.Num() > 0 ? PrimitiveSceneInfo->DistanceFieldInstanceIndices[0] : INDEX_NONE;
+				const TConstArrayView<int32> DistanceFieldInstanceIndices = PrimitiveSceneInfo->GetDistanceFieldInstanceIndices();
+				DistanceFieldIndex = DistanceFieldInstanceIndices.Num() > 0 ? DistanceFieldInstanceIndices[0] : INDEX_NONE;
 			}
 		}
 		ShaderParameters->InstanceDistanceFieldIndex = DistanceFieldIndex;

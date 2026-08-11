@@ -19,6 +19,7 @@
 #include "PipelineStateCache.h"
 #include "ClearQuad.h"
 #include "ScenePrivate.h"
+#include "DistanceField/DistanceFieldSceneExtension.h"
 #include "ShaderCompilerCore.h"
 
 int32 GAOScatterTileCulling = 1;
@@ -71,15 +72,17 @@ IMPLEMENT_GLOBAL_SHADER(FCullObjectsForViewCS, "/Engine/Private/DistanceFieldObj
 
 void CullObjectsToView(FRDGBuilder& GraphBuilder, const FScene& Scene, const FViewInfo& View, const FDistanceFieldAOParameters& Parameters, FDistanceFieldCulledObjectBufferParameters& CulledObjectBufferParameters)
 {
+	const FDistanceFieldSceneExtension& DistanceFieldSceneData = Scene.GetExtension<FDistanceFieldSceneExtension>();
+
 	AddClearUAVPass(GraphBuilder, CulledObjectBufferParameters.RWObjectIndirectArguments, 0);
 
 	{
-		const int32 NumObjectsInBuffer = Scene.DistanceFieldSceneData.NumObjectsInBuffer;
+		const int32 NumObjectsInBuffer = DistanceFieldSceneData.NumObjectsInBuffer;
 
 		auto* PassParameters = GraphBuilder.AllocParameters<FCullObjectsForViewCS::FParameters>();
 
 		PassParameters->CulledObjectBufferParameters = CulledObjectBufferParameters;
-		PassParameters->ObjectBufferParameters = DistanceField::SetupObjectBufferParameters(GraphBuilder, Scene.DistanceFieldSceneData);
+		PassParameters->ObjectBufferParameters = DistanceFieldSceneData.SetupObjectBufferParameters(GraphBuilder);
 
 		PassParameters->View = View.ViewUniformBuffer;
 		PassParameters->NumConvexHullPlanes = View.ViewFrustum.Planes.Num();
@@ -249,7 +252,7 @@ void ScatterTilesToObjects(
 	FRDGBuilder& GraphBuilder,
 	bool bCountingPass,
 	const FViewInfo& View,
-	const FDistanceFieldSceneData& DistanceFieldSceneData,
+	const FDistanceFieldSceneExtension& DistanceFieldSceneData,
 	FIntPoint TileListGroupSize,
 	const FDistanceFieldAOParameters& Parameters,
 	FRDGBufferRef ObjectIndirectArguments,
@@ -257,7 +260,7 @@ void ScatterTilesToObjects(
 	const FTileIntersectionParameters& TileIntersectionParameters,
 	const FSceneTextures& SceneTextures)
 {
-	FDistanceFieldObjectBufferParameters DistanceFieldObjectBuffers = DistanceField::SetupObjectBufferParameters(GraphBuilder, DistanceFieldSceneData);
+	FDistanceFieldObjectBufferParameters DistanceFieldObjectBuffers = DistanceFieldSceneData.SetupObjectBufferParameters(GraphBuilder);
 
 	FObjectCullPS::FPermutationDomain PermutationVector;
 	PermutationVector.Set<FObjectCullPS::FCountingPass>(bCountingPass);
@@ -269,7 +272,7 @@ void ScatterTilesToObjects(
 	PassParameters->VS.View = GetShaderBinding(View.ViewUniformBuffer);
 	PassParameters->VS.DistanceFieldObjectBuffers = DistanceFieldObjectBuffers;
 	PassParameters->VS.DistanceFieldCulledObjectBuffers = CulledObjectBufferParameters;
-	PassParameters->VS.DistanceFieldAtlas = DistanceField::SetupAtlasParameters(GraphBuilder, DistanceFieldSceneData);
+	PassParameters->VS.DistanceFieldAtlas = DistanceFieldSceneData.SetupAtlasParameters(GraphBuilder);
 	PassParameters->VS.AOParameters = DistanceField::SetupAOShaderParameters(Parameters);
 
 	{
@@ -284,7 +287,7 @@ void ScatterTilesToObjects(
 	PassParameters->PS.TileIntersectionParameters = TileIntersectionParameters;
 	PassParameters->PS.DistanceFieldObjectBuffers = DistanceFieldObjectBuffers;
 	PassParameters->PS.DistanceFieldCulledObjectBuffers = CulledObjectBufferParameters;
-	PassParameters->PS.DistanceFieldAtlas = DistanceField::SetupAtlasParameters(GraphBuilder, DistanceFieldSceneData);
+	PassParameters->PS.DistanceFieldAtlas = DistanceFieldSceneData.SetupAtlasParameters(GraphBuilder);
 	PassParameters->PS.AOParameters = DistanceField::SetupAOShaderParameters(Parameters);
 	PassParameters->PS.NumGroups = FVector2f(TileListGroupSize.X, TileListGroupSize.Y);
 
@@ -359,6 +362,8 @@ void BuildTileObjectLists(
 	RDG_EVENT_SCOPE(GraphBuilder, "BuildTileList");
 	RDG_GPU_MASK_SCOPE(GraphBuilder, View.GPUMask);
 
+	const FDistanceFieldSceneExtension& DistanceFieldSceneData = Scene.GetExtension<FDistanceFieldSceneExtension>();
+
 	const FIntPoint TileListGroupSize = GetTileListGroupSizeForView(View);
 
 	{
@@ -384,18 +389,18 @@ void BuildTileObjectLists(
 	AddClearUAVPass(GraphBuilder, TileIntersectionParameters.RWObjectTilesIndirectArguments, 0);
 
 	// Rasterize object bounding shapes and intersect with screen tiles to compute how many tiles intersect each object
-	ScatterTilesToObjects(GraphBuilder, true, View, Scene.DistanceFieldSceneData, TileListGroupSize, Parameters, ObjectIndirectArguments, CulledObjectBufferParameters, TileIntersectionParameters, SceneTextures);
+	ScatterTilesToObjects(GraphBuilder, true, View, DistanceFieldSceneData, TileListGroupSize, Parameters, ObjectIndirectArguments, CulledObjectBufferParameters, TileIntersectionParameters, SceneTextures);
 
 	{
 		auto* PassParameters = GraphBuilder.AllocParameters<FComputeCulledTilesStartOffsetCS::FParameters>();
 		PassParameters->View = View.ViewUniformBuffer;
 		PassParameters->TileIntersectionParameters = TileIntersectionParameters;
 		PassParameters->DistanceFieldCulledObjectBuffers = CulledObjectBufferParameters;
-		PassParameters->DistanceFieldAtlas = DistanceField::SetupAtlasParameters(GraphBuilder, Scene.DistanceFieldSceneData);
+		PassParameters->DistanceFieldAtlas = DistanceFieldSceneData.SetupAtlasParameters(GraphBuilder);
 		PassParameters->SceneTextures = SceneTextures.GetSceneTextureShaderParameters(View.FeatureLevel);
 
 		auto ComputeShader = View.ShaderMap->GetShader<FComputeCulledTilesStartOffsetCS>();
-		const FIntVector GroupCount = FComputeShaderUtils::GetGroupCountWrapped(Scene.DistanceFieldSceneData.NumObjectsInBuffer, ComputeStartOffsetGroupSize);
+		const FIntVector GroupCount = FComputeShaderUtils::GetGroupCountWrapped(DistanceFieldSceneData.NumObjectsInBuffer, ComputeStartOffsetGroupSize);
 
 		FComputeShaderUtils::AddPass(
 			GraphBuilder,
@@ -409,5 +414,5 @@ void BuildTileObjectLists(
 	AddClearUAVPass(GraphBuilder, TileIntersectionParameters.RWNumCulledTilesArray, 0);
 
 	// Rasterize object bounding shapes and intersect with screen tiles, and write out intersecting tile indices for the cone tracing pass
-	ScatterTilesToObjects(GraphBuilder, false, View, Scene.DistanceFieldSceneData, TileListGroupSize, Parameters, ObjectIndirectArguments, CulledObjectBufferParameters, TileIntersectionParameters, SceneTextures);
+	ScatterTilesToObjects(GraphBuilder, false, View, DistanceFieldSceneData, TileListGroupSize, Parameters, ObjectIndirectArguments, CulledObjectBufferParameters, TileIntersectionParameters, SceneTextures);
 }

@@ -167,14 +167,6 @@ public:
 	/** The identifier for the primitive in Scene->PrimitiveOctree. */
 	FOctreeElementId2 OctreeId;
 
-	/** Mapping from instance index in this primitive to index in the global distance field object buffers. */
-	TArray<int32, TInlineAllocator<1>> DistanceFieldInstanceIndices;
-
-	/** 
-	 * Unique Id of the distance field asset this primitive was added with. 
-	 * Used by FPrimitiveRemoveInfo since it's not safe to dereference the FDistanceFieldVolumeData pointer at removal time. */
-	uint64 DistanceFieldDataId = 0;
-
 	static const uint32 MaxCachedReflectionCaptureProxies = 3;
 	UE_DEPRECATED(5.8, "CachedReflectionCaptureProxies is no longer initialized, and will be removed in a future release.  Use CachedReflectionCaptureProxy.")
 	const FReflectionCaptureProxy* CachedReflectionCaptureProxies[MaxCachedReflectionCaptureProxies];
@@ -230,6 +222,12 @@ public:
 
 	/** Removes the primitive's static meshes from the scene. */
 	void RemoveStaticMeshes();
+
+	/**
+	 * Facade over FDistanceFieldSceneExtension for modules without renderer-private access; empty when not registered.
+	 * TODO: The users should move the logic to scene extensions and use scene data directly.
+	 */
+	RENDERER_API TConstArrayView<int32> GetDistanceFieldInstanceIndices() const;
 
 	/** Adds a request to update GPU scene representation. */
 	RENDERER_API bool RequestGPUSceneUpdate(EPrimitiveDirtyState PrimitiveDirtyState = EPrimitiveDirtyState::ChangedAll);

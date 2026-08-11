@@ -31,7 +31,7 @@ enum class ELumenReflectionPass
 	MAX
 };
 
-class FDistanceFieldSceneData;
+class FDistanceFieldSceneExtension;
 class FLumenCardBuildData;
 class FLumenCardPassUniformParameters;
 class FLumenCardRenderer;
@@ -1235,7 +1235,7 @@ public:
 		return PendingAddOperations.Num() > 0 || PendingUpdateOperations.Num() > 0 || PendingRemoveOperations.Num() > 0;
 	}
 
-	void DumpStats(const FDistanceFieldSceneData& DistanceFieldSceneData, bool bDumpMeshDistanceFields, bool bDumpPrimitiveCullingInfos, bool bDumpPrimitiveGroups);
+	void DumpStats(const FDistanceFieldSceneExtension& DistanceFieldSceneData, bool bDumpMeshDistanceFields, bool bDumpPrimitiveCullingInfos, bool bDumpPrimitiveGroups);
 	bool UpdateAtlasSize();
 	void ReleaseAtlas();
 	void RemoveAllMeshCards();

@@ -62,6 +62,7 @@
 #include "RHIResources.h"
 #include "RHIStaticStates.h"
 #include "ScenePrivate.h"
+#include "DistanceField/DistanceFieldSceneExtension.h"
 #include "ReflectionEnvironmentSceneExtension.h"
 #include "SceneProxies/SkyLightSceneProxy.h"
 #include "SceneRendering.h"
@@ -757,7 +758,7 @@ void SetupReflectionUniformParameters(FRDGBuilder& GraphBuilder, const FViewInfo
 			FVisualizeTexture::AddVisualizeTexturePass(GraphBuilder, GetGlobalShaderMap(GMaxRHIShaderPlatform), GraphBuilder.RegisterExternalTexture(ReflectionSceneData.CubemapArray.GetRenderTarget()), /*bUseConfig=*/ true);
 
 			CubeArrayTexture = ReflectionSceneData.CubemapArray.GetRenderTarget()->GetRHI();
-		}
+	}
 	}
 
 	OutParameters.ReflectionCubemap = CubeArrayTexture;
@@ -2227,7 +2228,7 @@ void FDeferredShadingSceneRenderer::RenderDeferredReflectionsAndSkyLighting(
 		if (Scene->SkyLight->bCastShadows
 			&& !GDistanceFieldAOApplyToStaticIndirect
 			&& ShouldRenderDistanceFieldAO(Views, ViewFamily.EngineShowFlags, AnyViewHasGIMethodSupportingDFAO())
-			&& ShouldRenderDistanceFieldLighting(Scene->DistanceFieldSceneData, Views)
+			&& Scene->GetExtension<FDistanceFieldSceneExtension>().ShouldRenderDistanceFieldLighting(Views)
 			&& ViewFamily.EngineShowFlags.AmbientOcclusion
 			&& !bReflectionCapture)
 		{

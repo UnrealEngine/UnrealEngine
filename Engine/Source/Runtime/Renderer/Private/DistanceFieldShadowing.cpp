@@ -19,6 +19,7 @@
 #include "LightSceneInfo.h"
 #include "GlobalShader.h"
 #include "ScenePrivate.h"
+#include "DistanceField/DistanceFieldSceneExtension.h"
 #include "SceneRenderTargetParameters.h"
 #include "ShadowRendering.h"
 #include "DeferredShadingRenderer.h"
@@ -682,7 +683,7 @@ void CullDistanceFieldObjectsForLight(
 		const float LightTiles = FMath::Min(ShadowBoundingRadius / GShadowCullTileWorldSize + 1.0f, 256.0f);
 		FIntPoint LightTileDimensions(Align(FMath::TruncToInt(LightTiles), 64), Align(FMath::TruncToInt(LightTiles), 64));
 
-		const bool b16BitObjectIndices = Scene->DistanceFieldSceneData.CanUse16BitObjectIndices();
+		const bool b16BitObjectIndices = Scene->GetExtension<FDistanceFieldSceneExtension>().CanUse16BitObjectIndices();
 
 		FRDGBufferRef ShadowTileNumCulledObjects = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateBufferDesc(sizeof(uint32), LightTileDimensions.X * LightTileDimensions.Y), TEXT("ShadowTileNumCulledObjects"));
 		LightTileIntersectionParameters.RWShadowTileNumCulledObjects = GraphBuilder.CreateUAV(ShadowTileNumCulledObjects, PF_R32_UINT);
@@ -803,7 +804,7 @@ void RayTraceShadows(
 	const FViewInfo& View,
 	const FIntRect& ScissorRect,
 	const FIntRect& DownsampledScissorRect,
-	const FDistanceFieldSceneData& DistanceFieldSceneData,
+	const FDistanceFieldSceneExtension& DistanceFieldSceneData,
 	const FProjectedShadowInfo* ProjectedShadowInfo,
 	EDistanceFieldPrimitiveType PrimitiveType,
 	bool bHasPrevOutput,
@@ -862,7 +863,7 @@ void RayTraceShadows(
 		PassParameters->ObjectBufferParameters = ObjectBufferParameters;
 		PassParameters->CulledObjectBufferParameters = CulledObjectBufferParameters;
 		PassParameters->LightTileIntersectionParameters = LightTileIntersectionParameters;
-		PassParameters->DistanceFieldAtlasParameters = DistanceField::SetupAtlasParameters(GraphBuilder, DistanceFieldSceneData);
+		PassParameters->DistanceFieldAtlasParameters = DistanceFieldSceneData.SetupAtlasParameters(GraphBuilder);
 		PassParameters->HeightFieldAtlasParameters = HeightFieldAtlasParameters;
 		PassParameters->TranslatedWorldToShadow = FMatrix44f(FTranslationMatrix(ProjectedShadowInfo->PreShadowTranslation - View.ViewMatrices.GetPreViewTranslation()) * FMatrix(ProjectedShadowInfo->TranslatedWorldToClipInnerMatrix));
 		PassParameters->TwoSidedMeshDistanceBiasScale = GDFShadowTwoSidedMeshDistanceBiasScale;
@@ -937,17 +938,16 @@ FScreenPassTexture FProjectedShadowInfo::RenderRayTracedDistanceFieldProjection(
 	const bool bDFShadowSupported = SupportsDistanceFieldShadows(View.GetFeatureLevel(), View.GetShaderPlatform());
 	const bool bHFShadowSupported = SupportsHeightFieldShadows(View.GetFeatureLevel(), View.GetShaderPlatform());
 	const FScene* Scene = (const FScene*)(View.Family->Scene);
+	const FDistanceFieldSceneExtension& DistanceFieldSceneExtension = Scene->GetExtension<FDistanceFieldSceneExtension>();
 
 	if (bDFShadowSupported && View.Family->EngineShowFlags.RayTracedDistanceFieldShadows)
 	{
 		QUICK_SCOPE_CYCLE_COUNTER(STAT_BeginRenderRayTracedDistanceFieldShadows);
 		RDG_EVENT_SCOPE(GraphBuilder, "BeginRayTracedDistanceFieldShadow");
 
-		if (Scene->DistanceFieldSceneData.NumObjectsInBuffer > 0)
+		if (DistanceFieldSceneExtension.NumObjectsInBuffer > 0)
 		{
-			ensure(!Scene->DistanceFieldSceneData.HasPendingOperations());
-
-			FDistanceFieldObjectBufferParameters ObjectBufferParameters = DistanceField::SetupObjectBufferParameters(GraphBuilder, Scene->DistanceFieldSceneData);
+			FDistanceFieldObjectBufferParameters ObjectBufferParameters = DistanceFieldSceneExtension.SetupObjectBufferParameters(GraphBuilder);
 
 			if (SDFShadowViewGPUData.SDFCulledObjectBufferParameters == nullptr)
 			{
@@ -1014,7 +1014,7 @@ FScreenPassTexture FProjectedShadowInfo::RenderRayTracedDistanceFieldProjection(
 				View,
 				ScissorRect,
 				DownsampledScissorRect,
-				Scene->DistanceFieldSceneData,
+				DistanceFieldSceneExtension,
 				this,
 				DFPT_SignedDistanceField,
 				false,
@@ -1028,16 +1028,14 @@ FScreenPassTexture FProjectedShadowInfo::RenderRayTracedDistanceFieldProjection(
 	if (bDirectionalLight
 		&& View.Family->EngineShowFlags.RayTracedDistanceFieldShadows
 		&& GHeightFieldTextureAtlas.HasAtlasTexture()
-		&& Scene->DistanceFieldSceneData.HeightFieldObjectBuffers
-		&& Scene->DistanceFieldSceneData.HeightfieldPrimitives.Num() > 0
+		&& DistanceFieldSceneExtension.HeightFieldObjectBuffers
+		&& DistanceFieldSceneExtension.NumHeightfieldObjectsInBuffer > 0
 		&& bHFShadowSupported)
 	{
 		QUICK_SCOPE_CYCLE_COUNTER(STAT_BeginRenderRayTracedHeightFieldShadows);
 		RDG_EVENT_SCOPE(GraphBuilder, "BeginRenderRayTracedHeightFieldShadows");
 
-		check(!Scene->DistanceFieldSceneData.HasPendingHeightFieldOperations());
-
-		FDistanceFieldObjectBufferParameters ObjectBufferParameters = DistanceField::SetupObjectBufferParameters(GraphBuilder, Scene->DistanceFieldSceneData);
+		FDistanceFieldObjectBufferParameters ObjectBufferParameters = DistanceFieldSceneExtension.SetupObjectBufferParameters(GraphBuilder);
 
 		if (SDFShadowViewGPUData.HeightFieldCulledObjectBufferParameters == nullptr)
 		{
@@ -1099,7 +1097,7 @@ FScreenPassTexture FProjectedShadowInfo::RenderRayTracedDistanceFieldProjection(
 			View,
 			ScissorRect,
 			DownsampledScissorRect,
-			Scene->DistanceFieldSceneData,
+			DistanceFieldSceneExtension,
 			this,
 			DFPT_HeightField,
 			bHasPrevOutput,

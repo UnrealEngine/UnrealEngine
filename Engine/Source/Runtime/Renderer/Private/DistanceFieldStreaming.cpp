@@ -19,6 +19,7 @@
 #include "GlobalShader.h"
 #include "DeferredShadingRenderer.h"
 #include "ScenePrivate.h"
+#include "DistanceField/DistanceFieldSceneExtension.h"
 #include "DistanceFieldAtlas.h"
 #include "DistanceFieldLightingShared.h"
 #include "DistanceFieldAmbientOcclusion.h"
@@ -488,29 +489,6 @@ void FDistanceFieldBlockAllocator::Free(const TArray<int32, TInlineAllocator<4>>
 	FreeBlocks.Append(ElementRange);
 }
 
-struct FDistanceFieldReadRequest
-{
-	// SDF scene context
-	FSetElementId AssetSetId;
-	int32 ReversedMipIndex = 0;
-	int32 NumDistanceFieldBricks = 0;
-	uint64 BuiltDataId = 0;
-
-	// Used when BulkData is nullptr
-	const uint8* AlwaysLoadedDataPtr = nullptr;
-
-	// Inputs of read request
-	const FByteBulkData* BulkData = nullptr;
-	uint32 BulkOffset = 0;
-	uint32 BulkSize = 0;
-
-	// Outputs of read request
-	uint8* ReadOutputDataPtr = nullptr;
-	FIoRequest Request;
-	IAsyncReadFileHandle* AsyncHandle = nullptr;
-	IAsyncReadRequest* AsyncRequest = nullptr;
-};
-
 struct FDistanceFieldAsyncUpdateParameters
 {
 	FDistanceFieldAsyncUpdateParameters(
@@ -544,7 +522,7 @@ struct FDistanceFieldAsyncUpdateParameters
 		}
 	}
 
-	FDistanceFieldSceneData* DistanceFieldSceneData = nullptr;
+	FDistanceFieldSceneExtension* DistanceFieldSceneData = nullptr;
 
 	FDistanceFieldAtlasUpload AtlasUpload;
 	FDistanceFieldIndirectionAtlasUpload IndirectionAtlasUpload;
@@ -556,34 +534,10 @@ struct FDistanceFieldAsyncUpdateParameters
 	TArray<FDistanceFieldReadRequest> ReadRequestsToCleanUp;
 };
 
-FDistanceFieldSceneData::FDistanceFieldSceneData(FDistanceFieldSceneData&&) = default;
-
-FDistanceFieldSceneData::FDistanceFieldSceneData(EShaderPlatform ShaderPlatform)
-	: NumObjectsInBuffer(0)
-	, IndirectionAtlasLayout(8, 8, 8, 512, 512, 512, false, true, false)
-	, HeightFieldAtlasGeneration(0)
-	, HFVisibilityAtlasGenerattion(0)
+void FDistanceFieldSceneExtension::AsyncUpdate(FRHICommandListBase& RHICmdList, FDistanceFieldAsyncUpdateParameters& UpdateParameters)
 {
-	ObjectBuffers = nullptr;
-	HeightFieldObjectBuffers = nullptr;
-
-	bTrackAllPrimitives = ShouldAllPrimitivesHaveDistanceField(ShaderPlatform);
-
-	bCanUse16BitObjectIndices = RHISupportsBufferLoadTypeConversion(ShaderPlatform);
-
-	StreamingRequestReadbackBuffers.AddZeroed(MaxStreamingReadbackBuffers);
-}
-
-FDistanceFieldSceneData::~FDistanceFieldSceneData()
-{
-	delete ObjectBuffers;
-	delete HeightFieldObjectBuffers;
-}
-
-void FDistanceFieldSceneData::AsyncUpdate(FRHICommandListBase& RHICmdList, FDistanceFieldAsyncUpdateParameters& UpdateParameters)
-{
-	QUICK_SCOPE_CYCLE_COUNTER(STAT_FDistanceFieldSceneData_AsyncUpdate);
-	TRACE_CPUPROFILER_EVENT_SCOPE(FDistanceFieldSceneData::AsyncUpdate);
+	QUICK_SCOPE_CYCLE_COUNTER(STAT_FDistanceFieldSceneExtension_AsyncUpdate);
+	TRACE_CPUPROFILER_EVENT_SCOPE(FDistanceFieldSceneExtension::AsyncUpdate);
 
 	const uint32 BrickSizeBytes = GPixelFormats[DistanceField::DistanceFieldFormat].BlockBytes * DistanceField::BrickSize * DistanceField::BrickSize * DistanceField::BrickSize;
 	const FIntVector IndirectionTextureSize = IndirectionAtlas ? IndirectionAtlas->GetDesc().GetSize() : FIntVector::ZeroValue;
@@ -777,7 +731,7 @@ bool AssetHasOutstandingRequest(FSetElementId AssetSetId, const TArray<FDistance
 	return false;
 }
 
-void FDistanceFieldSceneData::ProcessStreamingRequestsFromGPU(
+void FDistanceFieldSceneExtension::ProcessStreamingRequestsFromGPU(
 	TArray<FDistanceFieldReadRequest>& NewReadRequests,
 	TArray<FDistanceFieldAssetMipId>& AssetDataUploads)
 {
@@ -903,7 +857,7 @@ void FDistanceFieldSceneData::ProcessStreamingRequestsFromGPU(
 	}
 }
 
-void FDistanceFieldSceneData::ProcessReadRequests(
+void FDistanceFieldSceneExtension::ProcessReadRequests(
 	TArray<FDistanceFieldAssetMipId>& AssetDataUploads,
 	TArray<FDistanceFieldAssetMipId>& DistanceFieldAssetMipAdds,
 	TArray<FDistanceFieldReadRequest>& ReadRequestsToUpload,
@@ -918,6 +872,9 @@ void FDistanceFieldSceneData::ProcessReadRequests(
 	// Forward these to the Requests to Upload list, with a null BulkData
 	for (FDistanceFieldAssetMipId AssetMipAdd : DistanceFieldAssetMipAdds)
 	{
+		// Stale adds for freed assets are purged when their ref count hits zero (ProcessDistanceFieldObjectRemoves).
+		check(AssetStateArray.IsValidId(AssetMipAdd.AssetId));
+
 		const FDistanceFieldAssetState& AssetState = AssetStateArray[AssetMipAdd.AssetId];
 		const int32 ReversedMipIndex = AssetMipAdd.ReversedMipIndex;
 		check(ReversedMipIndex == 0);
@@ -986,7 +943,7 @@ void FDistanceFieldSceneData::ProcessReadRequests(
 	AssetDataUploads.Append(DistanceFieldAssetMipAdds);
 }
 
-FRDGTexture* FDistanceFieldSceneData::ResizeBrickAtlasIfNeeded(FRDGBuilder& GraphBuilder, FGlobalShaderMap* GlobalShaderMap)
+FRDGTexture* FDistanceFieldSceneExtension::ResizeBrickAtlasIfNeeded(FRDGBuilder& GraphBuilder, FGlobalShaderMap* GlobalShaderMap)
 {
 	// Mask should be set in FSceneRenderer::PrepareDistanceFieldScene before calling this
 	check(GraphBuilder.RHICmdList.GetGPUMask() == FRHIGPUMask::All());
@@ -1023,7 +980,7 @@ FRDGTexture* FDistanceFieldSceneData::ResizeBrickAtlasIfNeeded(FRDGBuilder& Grap
 			FCopyDistanceFieldAtlasCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FCopyDistanceFieldAtlasCS::FParameters>();
 
 			PassParameters->RWDistanceFieldBrickAtlas = GraphBuilder.CreateUAV(DistanceFieldBrickVolumeTextureRDG);
-			PassParameters->DistanceFieldAtlas = DistanceField::SetupAtlasParameters(GraphBuilder, *this);
+			PassParameters->DistanceFieldAtlas = SetupAtlasParameters(GraphBuilder);
 
 			auto ComputeShader = GlobalShaderMap->GetShader<FCopyDistanceFieldAtlasCS>();
 
@@ -1069,13 +1026,13 @@ static FIntVector CalculateDesiredSize(FIntVector CurrentSize, FIntVector Requir
 	return DesiredSize;
 }
 
-bool FDistanceFieldSceneData::ResizeIndirectionAtlasIfNeeded(FRDGBuilder& GraphBuilder, FGlobalShaderMap* GlobalShaderMap, FRDGTexture*& OutTexture)
+bool FDistanceFieldSceneExtension::ResizeIndirectionAtlasIfNeeded(FRDGBuilder& GraphBuilder, FGlobalShaderMap* GlobalShaderMap, FRDGTexture*& OutTexture)
 {
 	// Mask should be set in FSceneRenderer::PrepareDistanceFieldScene before calling this
 	check(GraphBuilder.RHICmdList.GetGPUMask() == FRHIGPUMask::All());
 
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_ResizeIndirectionAtlasIfNeeded);
-	TRACE_CPUPROFILER_EVENT_SCOPE(FDistanceFieldSceneData::ResizeIndirectionAtlasIfNeeded);
+	TRACE_CPUPROFILER_EVENT_SCOPE(FDistanceFieldSceneExtension::ResizeIndirectionAtlasIfNeeded);
 	
 	const FIntVector CurrentSize = IndirectionAtlas ? IndirectionAtlas->GetDesc().GetSize() : FIntVector::ZeroValue;
 	FIntVector DesiredSize = CalculateDesiredSize(CurrentSize, IndirectionAtlasLayout.GetSize());
@@ -1154,7 +1111,7 @@ bool FDistanceFieldSceneData::ResizeIndirectionAtlasIfNeeded(FRDGBuilder& GraphB
 	return false;
 }
 
-void FDistanceFieldSceneData::DefragmentIndirectionAtlas(FIntVector MinSize, TArray<FDistanceFieldAssetMipRelocation>& Relocations)
+void FDistanceFieldSceneExtension::DefragmentIndirectionAtlas(FIntVector MinSize, TArray<FDistanceFieldAssetMipRelocation>& Relocations)
 {
 	struct FEntry
 	{
@@ -1202,7 +1159,7 @@ void FDistanceFieldSceneData::DefragmentIndirectionAtlas(FIntVector MinSize, TAr
 	}
 }
 
-void FDistanceFieldSceneData::GenerateStreamingRequests(FRDGBuilder& GraphBuilder, const FSceneRenderUpdateInputs& SceneUpdateInputs)
+void FDistanceFieldSceneExtension::GenerateStreamingRequests(FRDGBuilder& GraphBuilder, const FSceneRenderUpdateInputs& SceneUpdateInputs)
 {
 	// It is not safe to EnqueueCopy on a buffer that already has a pending copy.
 	if (ReadbackBuffersNumPending < MaxStreamingReadbackBuffers && NumObjectsInBuffer > 0)
@@ -1236,7 +1193,7 @@ void FDistanceFieldSceneData::GenerateStreamingRequests(FRDGBuilder& GraphBuilde
 			checkf(DistanceField::NumMips == 3, TEXT("Shader needs to be updated"));
 			PassParameters->RWDistanceFieldAssetWantedNumMips = GraphBuilder.CreateUAV(WantedNumMips);
 			PassParameters->RWDistanceFieldAssetStreamingRequests = GraphBuilder.CreateUAV(StreamingRequestsBuffer);
-			PassParameters->DistanceFieldObjectBuffers = DistanceField::SetupObjectBufferParameters(GraphBuilder, *this);
+			PassParameters->DistanceFieldObjectBuffers = SetupObjectBufferParameters(GraphBuilder);
 			PassParameters->DebugForceNumMips = FMath::Clamp(CVarDebugForceNumMips.GetValueOnRenderThread(), 0, DistanceField::NumMips);
 			extern int32 GAOGlobalDistanceFieldNumClipmaps;
 			// Request Mesh SDF mips based off of the Global SDF clipmaps
@@ -1263,8 +1220,8 @@ void FDistanceFieldSceneData::GenerateStreamingRequests(FRDGBuilder& GraphBuilde
 			FGenerateDistanceFieldAssetStreamingRequestsCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FGenerateDistanceFieldAssetStreamingRequestsCS::FParameters>();
 			PassParameters->RWDistanceFieldAssetStreamingRequests = GraphBuilder.CreateUAV(StreamingRequestsBuffer);
 			PassParameters->DistanceFieldAssetWantedNumMips = GraphBuilder.CreateSRV(FRDGBufferSRVDesc(WantedNumMips));
-			PassParameters->DistanceFieldObjectBuffers = DistanceField::SetupObjectBufferParameters(GraphBuilder, *this);
-			PassParameters->DistanceFieldAtlasParameters = DistanceField::SetupAtlasParameters(GraphBuilder, *this);
+			PassParameters->DistanceFieldObjectBuffers = SetupObjectBufferParameters(GraphBuilder);
+			PassParameters->DistanceFieldAtlasParameters = SetupAtlasParameters(GraphBuilder);
 			PassParameters->NumDistanceFieldAssets = NumAssets;
 			PassParameters->MaxNumStreamingRequests = MaxStreamingRequests;
 
@@ -1342,7 +1299,7 @@ void EncodeAssetData(const FDistanceFieldAssetState& AssetState, const int32 Rev
 	OutAssetData[2] = VolumeToIndirectionAdd;
 }
 
-void FDistanceFieldSceneData::UploadAssetData(FRDGBuilder& GraphBuilder, const TArray<FDistanceFieldAssetMipId>& AssetDataUploads, FRDGBuffer* AssetDataBufferRDG)
+void FDistanceFieldSceneExtension::UploadAssetData(FRDGBuilder& GraphBuilder, const TArray<FDistanceFieldAssetMipId>& AssetDataUploads, FRDGBuffer* AssetDataBufferRDG)
 {
 	if (AssetDataUploads.IsEmpty())
 	{
@@ -1376,7 +1333,7 @@ void FDistanceFieldSceneData::UploadAssetData(FRDGBuilder& GraphBuilder, const T
 	AssetDataUploadBuffer.ResourceUploadTo(GraphBuilder, AssetDataBufferRDG);
 }
 
-void FDistanceFieldSceneData::UploadAllAssetData(FRDGBuilder& GraphBuilder, FRDGBuffer* AssetDataBufferRDG)
+void FDistanceFieldSceneExtension::UploadAllAssetData(FRDGBuilder& GraphBuilder, FRDGBuffer* AssetDataBufferRDG)
 {
 	uint32 NumUploads = AssetStateArray.Num() * DistanceField::NumMips;
 	if (NumUploads == 0)
@@ -1416,7 +1373,7 @@ void FDistanceFieldSceneData::UploadAllAssetData(FRDGBuilder& GraphBuilder, FRDG
 	AssetDataUploadBuffer.ResourceUploadTo(GraphBuilder, AssetDataBufferRDG);
 }
 
-void FDistanceFieldSceneData::UpdateDistanceFieldAtlas(
+void FDistanceFieldSceneExtension::UpdateDistanceFieldAtlas(
 	FRDGBuilder& GraphBuilder,
 	FRDGExternalAccessQueue& ExternalAccessQueue,
 	const FSceneRenderUpdateInputs& SceneUpdateInputs,
@@ -1424,7 +1381,7 @@ void FDistanceFieldSceneData::UpdateDistanceFieldAtlas(
 	TArray<FSetElementId>& DistanceFieldAssetRemoves)
 {
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_UpdateDistanceFieldAtlas);
-	TRACE_CPUPROFILER_EVENT_SCOPE(FDistanceFieldSceneData::UpdateDistanceFieldAtlas);
+	TRACE_CPUPROFILER_EVENT_SCOPE(FDistanceFieldSceneExtension::UpdateDistanceFieldAtlas);
 	RDG_EVENT_SCOPE(GraphBuilder, "UpdateDistanceFieldAtlas");
 
 	// Mask should be set in FSceneRenderer::PrepareDistanceFieldScene before calling this
@@ -1690,7 +1647,7 @@ void FDistanceFieldSceneData::UpdateDistanceFieldAtlas(
 	ExternalAccessQueue.Add(AssetDataBufferRDG, ERHIAccess::SRVMask, ERHIPipeline::All);
 }
 
-void FDistanceFieldSceneData::ListMeshDistanceFields(bool bDumpAssetStats) const
+void FDistanceFieldSceneExtension::ListMeshDistanceFields(bool bDumpAssetStats) const
 {
 	SIZE_T BlockAllocatorWasteBytes = 0;
 

@@ -21,7 +21,7 @@
 #include "GlobalDistanceFieldConstants.h"
 #include <atomic>
 
-class FDistanceFieldSceneData;
+class FDistanceFieldSceneExtension;
 
 /**
  * Distance cull fading uniform buffer containing fully faded in.
@@ -124,7 +124,7 @@ public:
 	FGlobalDistanceFieldCacheTypeState Cache[GDF_Num];
 
 	// Used to perform a full update of the clip map when the scene data changes
-	const class FDistanceFieldSceneData* LastUsedSceneDataForFullUpdate;
+	const class FDistanceFieldSceneExtension* LastUsedSceneDataForFullUpdate;
 };
 
 /** Maps a single primitive to it's per-view fading state data */

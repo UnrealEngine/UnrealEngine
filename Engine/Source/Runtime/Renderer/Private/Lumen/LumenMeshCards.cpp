@@ -295,7 +295,7 @@ void FLumenPrimitiveGroupGPUData::FillData(const FLumenPrimitiveGroup& RESTRICT 
 	static_assert(DataStrideInFloat4s == 2, "Data stride doesn't match");
 }
 
-void UpdateLumenMeshCards(FRDGBuilder& GraphBuilder, FRDGScatterUploadBuilder& UploadBuilder, const FScene& Scene, const FDistanceFieldSceneData& DistanceFieldSceneData, FLumenSceneFrameTemporaries& FrameTemporaries, FLumenSceneData& LumenSceneData)
+static void UpdateLumenMeshCards(FRDGBuilder& GraphBuilder, FRDGScatterUploadBuilder& UploadBuilder, const FScene& Scene, FLumenSceneFrameTemporaries& FrameTemporaries, FLumenSceneData& LumenSceneData)
 {
 	LLM_SCOPE_BYTAG(Lumen);
 	QUICK_SCOPE_CYCLE_COUNTER(UpdateLumenMeshCards);
@@ -604,7 +604,7 @@ void Lumen::UpdateCardSceneBuffer(FRDGBuilder& GraphBuilder, FRDGScatterUploadBu
 		}
 	}
 
-	UpdateLumenMeshCards(GraphBuilder, UploadBuilder, *Scene, Scene->DistanceFieldSceneData, FrameTemporaries, LumenSceneData);
+	UpdateLumenMeshCards(GraphBuilder, UploadBuilder, *Scene, FrameTemporaries, LumenSceneData);
 	LumenSceneData.bReuploadSceneRequest = false;
 }
 

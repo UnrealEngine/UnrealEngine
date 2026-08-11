@@ -136,6 +136,7 @@
 #include "SceneManagement.h"
 #include "SceneOcclusion.h"
 #include "ScenePrivate.h"
+#include "DistanceField/DistanceFieldSceneExtension.h"
 #include "CapsuleShadowRendering.h"
 #include "SceneProxies/SkyLightSceneProxy.h"
 #include "SceneRendering.h"
@@ -4221,7 +4222,9 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 			RenderPhysicsField(GraphBuilder, Views, Scene->PhysicsField, SceneTextures.Color.Target);
 		}
 
-		if (ViewFamily.EngineShowFlags.VisualizeDistanceFieldAO && ShouldRenderDistanceFieldLighting(Scene->DistanceFieldSceneData, Views))
+		FDistanceFieldSceneExtension& DistanceFieldSceneData = Scene->GetExtension<FDistanceFieldSceneExtension>();
+
+		if (ViewFamily.EngineShowFlags.VisualizeDistanceFieldAO && DistanceFieldSceneData.ShouldRenderDistanceFieldLighting(Views))
 		{
 			// Use the skylight's max distance if there is one, to be consistent with DFAO shadowing on the skylight
 			const float OcclusionMaxDistance = Scene->SkyLight && !Scene->SkyLight->bWantsStaticShadowing ? Scene->SkyLight->OcclusionMaxDistance : Scene->DefaultMaxDistanceFieldOcclusionDistance;
@@ -4232,7 +4235,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 		// Draw visualizations just before use to avoid target contamination
 		if (ViewFamily.EngineShowFlags.VisualizeMeshDistanceFields || ViewFamily.EngineShowFlags.VisualizeGlobalDistanceField)
 		{
-			RenderMeshDistanceFieldVisualization(GraphBuilder, SceneTextures);
+			DistanceFieldSceneData.RenderMeshDistanceFieldVisualization(GraphBuilder, SceneTextures, *this);
 		}
 
 		if (bRenderDeferredLighting)

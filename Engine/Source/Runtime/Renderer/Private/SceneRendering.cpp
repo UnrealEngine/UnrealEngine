@@ -182,6 +182,7 @@
 #include "SceneManagement.h"
 #include "ScenePrivate.h"
 #include "IndirectLightingSceneExtension.h"
+#include "DistanceField/DistanceFieldSceneExtension.h"
 #include "SceneProxies/SkyAtmosphereSceneProxy.h"
 #include "SceneProxies/SkyLightSceneProxy.h"
 #include "SceneRenderBuilder.h"
@@ -5171,7 +5172,7 @@ void FSceneRenderer::UpdatePrimitiveIndirectLightingCacheBuffers(FRHICommandList
 	UpdatedPrimitiveMap.Init(false, Scene->GetNumPrimitives());
 
 	for (int32 ViewIndex = 0; IndirectLightingExtension && ViewIndex < Views.Num(); ViewIndex++)
-	{
+	{		
 		FViewInfo& View = Views[ViewIndex];
 
 		for (int32 Index = 0; Index < View.DirtyIndirectLightingCacheBufferPrimitives.Num(); ++Index)
@@ -5288,9 +5289,10 @@ static void CleanupViewFamilies_RenderThread(FRHICommandListImmediate& RHICmdLis
 		}
 
 		// Only reset per-frame scene state once all views have processed their frame, including those in planar reflections
-		for (int32 CacheType = 0; CacheType < UE_ARRAY_COUNT(Scene->DistanceFieldSceneData.PrimitiveModifiedBounds); CacheType++)
+		FDistanceFieldSceneExtension& DistanceFieldSceneData = Scene->GetExtension<FDistanceFieldSceneExtension>();
+		for (int32 CacheType = 0; CacheType < UE_ARRAY_COUNT(DistanceFieldSceneData.PrimitiveModifiedBounds); CacheType++)
 		{
-			ResetAndShrinkModifiedBounds(Scene->DistanceFieldSceneData.PrimitiveModifiedBounds[CacheType]);
+			ResetAndShrinkModifiedBounds(DistanceFieldSceneData.PrimitiveModifiedBounds[CacheType]);
 		}
 
 		// Immediately issue EndFrame() for all extensions in case any of the outstanding tasks they issued getting out of this frame

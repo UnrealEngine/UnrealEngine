@@ -14,6 +14,7 @@
 #include "Shader.h"
 #include "StaticBoundShaderState.h"
 #include "ScenePrivate.h"
+#include "DistanceField/DistanceFieldSceneExtension.h"
 #include "SceneUtils.h"
 #include "PostProcess/SceneRenderTargets.h"
 #include "GlobalShader.h"
@@ -309,7 +310,7 @@ void FSceneRenderer::RenderDistanceFieldAOScreenGrid(
 	FRDGTextureRef DistanceFieldNormal,
 	FRDGTextureRef& OutDynamicBentNormalAO)
 {
-	const bool bUseGlobalDistanceField = UseGlobalDistanceField(Parameters) && Scene->DistanceFieldSceneData.NumObjectsInBuffer > 0;
+	const bool bUseGlobalDistanceField = UseGlobalDistanceField(Parameters) && Scene->GetExtension<FDistanceFieldSceneExtension>().NumObjectsInBuffer > 0;
 	const bool bUseObjectDistanceField = UseAOObjectDistanceField();
 
 	const FIntPoint ConeTraceBufferSize = GetBufferSizeForConeTracing(View);
@@ -330,7 +331,7 @@ void FSceneRenderer::RenderDistanceFieldAOScreenGrid(
 	float ConeVisibilityClearValue = 1.0f;
 	AddClearUAVPass(GraphBuilder, AOScreenGridParameters.RWScreenGridConeVisibility, *(uint32*)&ConeVisibilityClearValue);
 
-	const FDistanceFieldSceneData& DistanceFieldSceneData = Scene->DistanceFieldSceneData;
+	const FDistanceFieldSceneExtension& DistanceFieldSceneData = Scene->GetExtension<FDistanceFieldSceneExtension>();
 
 	// Note: no transition, want to overlap object cone tracing and global DF cone tracing since both shaders use atomics to ScreenGridConeVisibility
 
@@ -341,7 +342,7 @@ void FSceneRenderer::RenderDistanceFieldAOScreenGrid(
 		auto* PassParameters = GraphBuilder.AllocParameters<FConeTraceScreenGridGlobalOcclusionCS::FParameters>();
 		PassParameters->View = View.ViewUniformBuffer;
 		PassParameters->DistanceFieldCulledObjectBuffers = CulledObjectBufferParameters;
-		PassParameters->DistanceFieldAtlas = DistanceField::SetupAtlasParameters(GraphBuilder, DistanceFieldSceneData);
+		PassParameters->DistanceFieldAtlas = DistanceFieldSceneData.SetupAtlasParameters(GraphBuilder);
 		PassParameters->AOScreenGridParameters = AOScreenGridParameters;
 		PassParameters->AOParameters = DistanceField::SetupAOShaderParameters(Parameters);
 		PassParameters->ScreenGridParameters = SetupScreenGridParameters(View, DistanceFieldNormal);
@@ -369,9 +370,9 @@ void FSceneRenderer::RenderDistanceFieldAOScreenGrid(
 
 		auto* PassParameters = GraphBuilder.AllocParameters<FConeTraceScreenGridObjectOcclusionCS::FParameters>();
 		PassParameters->View = View.ViewUniformBuffer;
-		PassParameters->DistanceFieldObjectBuffers = DistanceField::SetupObjectBufferParameters(GraphBuilder, DistanceFieldSceneData);
+		PassParameters->DistanceFieldObjectBuffers = DistanceFieldSceneData.SetupObjectBufferParameters(GraphBuilder);
 		PassParameters->DistanceFieldCulledObjectBuffers = CulledObjectBufferParameters;
-		PassParameters->DistanceFieldAtlas = DistanceField::SetupAtlasParameters(GraphBuilder, DistanceFieldSceneData);
+		PassParameters->DistanceFieldAtlas = DistanceFieldSceneData.SetupAtlasParameters(GraphBuilder);
 		PassParameters->TileIntersectionParameters = TileIntersectionParameters;
 		PassParameters->AOScreenGridParameters = AOScreenGridParameters;
 		PassParameters->AOParameters = DistanceField::SetupAOShaderParameters(Parameters);

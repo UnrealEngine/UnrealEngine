@@ -3,6 +3,7 @@
 #include "LumenVisualize.h"
 #include "Materials/Material.h"
 #include "ScenePrivate.h"
+#include "DistanceField/DistanceFieldSceneExtension.h"
 #include "SceneUtils.h"
 #include "PipelineStateCache.h"
 #include "ShaderParameterStruct.h"
@@ -803,7 +804,7 @@ void FDeferredShadingSceneRenderer::RenderLumenMiscVisualizations(FRDGBuilder& G
 	if (GLumenSceneDumpStats)
 	{
 		FLumenSceneData& LumenSceneData = *Scene->GetLumenSceneData(Views[0]);
-		const FDistanceFieldSceneData& DistanceFieldSceneData = Scene->DistanceFieldSceneData;
+		const FDistanceFieldSceneExtension& DistanceFieldSceneData = Scene->GetExtension<FDistanceFieldSceneExtension>();
 
 		LumenSceneData.DumpStats(
 			DistanceFieldSceneData,

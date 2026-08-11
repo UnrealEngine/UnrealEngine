@@ -1096,7 +1096,8 @@ struct FNDIRigidMeshCollisionProxy : public FNiagaraDataInterfaceProxy
 						for (const FPrimitiveComponentId ComponentId : ProxyData->UniqueComponentIds)
 						{
 							const FPrimitiveSceneInfo* PrimitiveSceneInfo = Scene->GetPrimitiveSceneInfo(ComponentId);
-							const uint32 DistanceFieldIndex = PrimitiveSceneInfo && PrimitiveSceneInfo->DistanceFieldInstanceIndices.Num() > 0 ? PrimitiveSceneInfo->DistanceFieldInstanceIndices[0] : INDEX_NONE;
+							const TConstArrayView<int32> DistanceFieldInstanceIndices = PrimitiveSceneInfo ? PrimitiveSceneInfo->GetDistanceFieldInstanceIndices() : TConstArrayView<int32>();
+							const uint32 DistanceFieldIndex = DistanceFieldInstanceIndices.Num() > 0 ? DistanceFieldInstanceIndices[0] : INDEX_NONE;
 							UniqueDistanceFieldIndices.Emplace(DistanceFieldIndex);
 						}
 

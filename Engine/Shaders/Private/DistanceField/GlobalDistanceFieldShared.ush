@@ -213,7 +213,10 @@ float3 ComputeGlobalMipUV(float3 TranslatedWorldPosition, uint ClipmapIndex)
 
 float GetDistanceToNearestSurfaceGlobal(float3 TranslatedWorldPosition)
 {
-	float Distance = 0.0f;
+	// The initializer is only returned when there are no clipmaps (e.g. distance fields disabled): report no
+	// surface in range rather than a surface at distance 0, for consumers that don't check sample validity
+	// (e.g. Niagara collision, which would otherwise register a hit everywhere and pin particles in place).
+	float Distance = 1e10f;
 
 	for (uint ClipmapIndex = 0; ClipmapIndex < NumGlobalSDFClipmaps; ClipmapIndex++)
 	{

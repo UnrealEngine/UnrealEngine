@@ -152,7 +152,8 @@ void FNiagaraDataManager_StaticMesh_RTProxy::PreTick(FNiagaraGpuComputeDataManag
 				{
 					Buffer[Slot].IDTag = StaticMeshID.AcquireTag;
 
-					Buffer[Slot].DistanceFieldIndex = PrimitiveSceneInfo->DistanceFieldInstanceIndices.Num() > 0 ? PrimitiveSceneInfo->DistanceFieldInstanceIndices[0] : INDEX_NONE;
+					const TConstArrayView<int32> DistanceFieldInstanceIndices = PrimitiveSceneInfo->GetDistanceFieldInstanceIndices();
+					Buffer[Slot].DistanceFieldIndex = DistanceFieldInstanceIndices.Num() > 0 ? DistanceFieldInstanceIndices[0] : INDEX_NONE;
 				
 					//TODO: if we bind GPU scene buffers we can access a bunch of data.
 					Buffer[Slot].PrimitiveIndex = PrimitiveSceneInfo->GetIndex();

@@ -13,6 +13,7 @@
 #include "GlobalShader.h"
 #include "DeferredShadingRenderer.h"
 #include "ScenePrivate.h"
+#include "DistanceField/DistanceFieldSceneExtension.h"
 #include "ScenePrimitiveDataRenderer.h"
 #include "SceneProxies/SkyLightSceneProxy.h"
 #include "DistanceFieldAtlas.h"
@@ -71,26 +72,24 @@ FAutoConsoleVariableRef CVarMeshSDFSurfaceBiasExpand(
 	ECVF_RenderThreadSafe
 );
 
-int32 GDFPreviousReverseAtlasAllocationOrder = 0;
-
 #if ENABLE_LOW_LEVEL_MEM_TRACKER
 DECLARE_LLM_MEMORY_STAT(TEXT("DistanceFields"), STAT_DistanceFieldsLLM, STATGROUP_LLMFULL);
 DECLARE_LLM_MEMORY_STAT(TEXT("DistanceFields"), STAT_DistanceFieldsSummaryLLM, STATGROUP_LLM);
 LLM_DEFINE_TAG(DistanceFields, NAME_None, NAME_None, GET_STATFNAME(STAT_DistanceFieldsLLM), GET_STATFNAME(STAT_DistanceFieldsSummaryLLM));
 #endif // ENABLE_LOW_LEVEL_MEM_TRACKER
 
-FDistanceFieldObjectBufferParameters DistanceField::SetupObjectBufferParameters(FRDGBuilder& GraphBuilder, const FDistanceFieldSceneData& DistanceFieldSceneData)
+FDistanceFieldObjectBufferParameters FDistanceFieldSceneExtension::SetupObjectBufferParameters(FRDGBuilder& GraphBuilder) const
 {
 	FDistanceFieldObjectBufferParameters ObjectBufferParameters;
 
-	ObjectBufferParameters.NumSceneObjects = DistanceFieldSceneData.NumObjectsInBuffer;
-	ObjectBufferParameters.NumSceneHeightfieldObjects = DistanceFieldSceneData.HeightFieldObjectBuffers ? DistanceFieldSceneData.HeightfieldPrimitives.Num() : 0;
+	ObjectBufferParameters.NumSceneObjects = NumObjectsInBuffer;
+	ObjectBufferParameters.NumSceneHeightfieldObjects = HeightFieldObjectBuffers ? NumHeightfieldObjectsInBuffer : 0;
 
 	if (ObjectBufferParameters.NumSceneObjects > 0)
 	{
-		check(DistanceFieldSceneData.GetCurrentObjectBuffers());
-		ObjectBufferParameters.SceneObjectBounds = GraphBuilder.CreateSRV(GraphBuilder.RegisterExternalBuffer(DistanceFieldSceneData.GetCurrentObjectBuffers()->Bounds));
-		ObjectBufferParameters.SceneObjectData = GraphBuilder.CreateSRV(GraphBuilder.RegisterExternalBuffer(DistanceFieldSceneData.GetCurrentObjectBuffers()->Data));
+		check(GetCurrentObjectBuffers());
+		ObjectBufferParameters.SceneObjectBounds = GraphBuilder.CreateSRV(GraphBuilder.RegisterExternalBuffer(GetCurrentObjectBuffers()->Bounds));
+		ObjectBufferParameters.SceneObjectData = GraphBuilder.CreateSRV(GraphBuilder.RegisterExternalBuffer(GetCurrentObjectBuffers()->Data));
 	}
 	else
 	{
@@ -100,9 +99,9 @@ FDistanceFieldObjectBufferParameters DistanceField::SetupObjectBufferParameters(
 
 	if (ObjectBufferParameters.NumSceneHeightfieldObjects > 0)
 	{
-		check(DistanceFieldSceneData.GetHeightFieldObjectBuffers());
-		ObjectBufferParameters.SceneHeightfieldObjectBounds = GraphBuilder.CreateSRV(GraphBuilder.RegisterExternalBuffer(DistanceFieldSceneData.GetHeightFieldObjectBuffers()->Bounds));
-		ObjectBufferParameters.SceneHeightfieldObjectData = GraphBuilder.CreateSRV(GraphBuilder.RegisterExternalBuffer(DistanceFieldSceneData.GetHeightFieldObjectBuffers()->Data));
+		check(GetHeightFieldObjectBuffers());
+		ObjectBufferParameters.SceneHeightfieldObjectBounds = GraphBuilder.CreateSRV(GraphBuilder.RegisterExternalBuffer(GetHeightFieldObjectBuffers()->Bounds));
+		ObjectBufferParameters.SceneHeightfieldObjectData = GraphBuilder.CreateSRV(GraphBuilder.RegisterExternalBuffer(GetHeightFieldObjectBuffers()->Data));
 	}
 	else
 	{
@@ -113,19 +112,19 @@ FDistanceFieldObjectBufferParameters DistanceField::SetupObjectBufferParameters(
 	return ObjectBufferParameters;
 }
 
-FDistanceFieldAtlasParameters DistanceField::SetupAtlasParameters(FRDGBuilder& GraphBuilder, const FDistanceFieldSceneData& DistanceFieldSceneData)
+FDistanceFieldAtlasParameters FDistanceFieldSceneExtension::SetupAtlasParameters(FRDGBuilder& GraphBuilder) const
 {
 	FDistanceFieldAtlasParameters SceneParameters;
 
-	if (DistanceFieldSceneData.DistanceFieldBrickVolumeTexture)
+	if (DistanceFieldBrickVolumeTexture)
 	{
-		SceneParameters.SceneDistanceFieldAssetData = GraphBuilder.CreateSRV(GraphBuilder.RegisterExternalBuffer(DistanceFieldSceneData.AssetDataBuffer));
+		SceneParameters.SceneDistanceFieldAssetData = GraphBuilder.CreateSRV(GraphBuilder.RegisterExternalBuffer(AssetDataBuffer));
 
 		if (GDistanceFieldOffsetDataStructure == 0 || GDistanceFieldOffsetDataStructure == 1)
 		{
-			if (DistanceFieldSceneData.IndirectionTable)
+			if (IndirectionTable)
 			{
-				FRDGBufferSRV* IndirectTableSRV = GraphBuilder.CreateSRV(GraphBuilder.RegisterExternalBuffer(DistanceFieldSceneData.IndirectionTable));
+				FRDGBufferSRV* IndirectTableSRV = GraphBuilder.CreateSRV(GraphBuilder.RegisterExternalBuffer(IndirectionTable));
 
 				if (GDistanceFieldOffsetDataStructure == 0)
 				{
@@ -137,23 +136,23 @@ FDistanceFieldAtlasParameters DistanceField::SetupAtlasParameters(FRDGBuilder& G
 				}
 			}
 		}
-		else if (DistanceFieldSceneData.IndirectionAtlas)
+		else if (IndirectionAtlas)
 		{
-			SceneParameters.DistanceFieldIndirectionAtlas = GraphBuilder.RegisterExternalTexture(DistanceFieldSceneData.IndirectionAtlas);
+			SceneParameters.DistanceFieldIndirectionAtlas = GraphBuilder.RegisterExternalTexture(IndirectionAtlas);
 		}
 
-		SceneParameters.DistanceFieldBrickTexture = GraphBuilder.RegisterExternalTexture(DistanceFieldSceneData.DistanceFieldBrickVolumeTexture);
+		SceneParameters.DistanceFieldBrickTexture = GraphBuilder.RegisterExternalTexture(DistanceFieldBrickVolumeTexture);
 		SceneParameters.DistanceFieldSampler = TStaticSamplerState<SF_Bilinear,AM_Wrap, AM_Wrap, AM_Wrap>::GetRHI();
 
 		SceneParameters.DistanceFieldBrickSize = FVector3f(DistanceField::BrickSize);
 		SceneParameters.DistanceFieldUniqueDataBrickSize = FVector3f(DistanceField::UniqueDataBrickSize);
-		SceneParameters.DistanceFieldBrickAtlasSizeInBricks = DistanceFieldSceneData.BrickTextureDimensionsInBricks;
-		SceneParameters.DistanceFieldBrickAtlasMask = DistanceFieldSceneData.BrickTextureDimensionsInBricks - FIntVector(1);
+		SceneParameters.DistanceFieldBrickAtlasSizeInBricks = BrickTextureDimensionsInBricks;
+		SceneParameters.DistanceFieldBrickAtlasMask = BrickTextureDimensionsInBricks - FIntVector(1);
 		SceneParameters.DistanceFieldBrickAtlasSizeLog2 = FIntVector(
-			FMath::FloorLog2(DistanceFieldSceneData.BrickTextureDimensionsInBricks.X),
-			FMath::FloorLog2(DistanceFieldSceneData.BrickTextureDimensionsInBricks.Y),
-			FMath::FloorLog2(DistanceFieldSceneData.BrickTextureDimensionsInBricks.Z));
-		SceneParameters.DistanceFieldBrickAtlasTexelSize = FVector3f(1.0f) / FVector3f(DistanceFieldSceneData.BrickTextureDimensionsInBricks * DistanceField::BrickSize);
+			FMath::FloorLog2(BrickTextureDimensionsInBricks.X),
+			FMath::FloorLog2(BrickTextureDimensionsInBricks.Y),
+			FMath::FloorLog2(BrickTextureDimensionsInBricks.Z));
+		SceneParameters.DistanceFieldBrickAtlasTexelSize = FVector3f(1.0f) / FVector3f(BrickTextureDimensionsInBricks * DistanceField::BrickSize);
 
 		SceneParameters.DistanceFieldBrickAtlasHalfTexelSize = 0.5f * SceneParameters.DistanceFieldBrickAtlasTexelSize;
 		SceneParameters.DistanceFieldUniqueDataBrickSizeInAtlasTexels = SceneParameters.DistanceFieldUniqueDataBrickSize * SceneParameters.DistanceFieldBrickAtlasTexelSize;
@@ -164,12 +163,13 @@ FDistanceFieldAtlasParameters DistanceField::SetupAtlasParameters(FRDGBuilder& G
 	}
 	else
 	{
-		SceneParameters.SceneDistanceFieldAssetData = nullptr;
-		SceneParameters.DistanceFieldIndirectionTable = nullptr;
-		SceneParameters.DistanceFieldIndirection2Table = nullptr;
-		SceneParameters.DistanceFieldIndirectionAtlas = nullptr;
-		SceneParameters.DistanceFieldBrickTexture = nullptr;
-		SceneParameters.DistanceFieldSampler = nullptr;
+		// Valid dummies rather than nullptrs to prevent crashes in e.g., capsule shadow CS when r.DistanceFields=0.
+		SceneParameters.SceneDistanceFieldAssetData = GraphBuilder.CreateSRV(GSystemTextures.GetDefaultStructuredBuffer(GraphBuilder, sizeof(FVector4f)));
+		SceneParameters.DistanceFieldIndirectionTable = GraphBuilder.CreateSRV(GSystemTextures.GetDefaultStructuredBuffer(GraphBuilder, sizeof(uint32)));
+		SceneParameters.DistanceFieldIndirection2Table = GraphBuilder.CreateSRV(GSystemTextures.GetDefaultBuffer(GraphBuilder, sizeof(FVector4f), FUintVector4(0, 0, 0, 0)), PF_A32B32G32R32F);
+		SceneParameters.DistanceFieldIndirectionAtlas = GSystemTextures.GetVolumetricBlackDummy(GraphBuilder);
+		SceneParameters.DistanceFieldBrickTexture = GSystemTextures.GetVolumetricBlackDummy(GraphBuilder);
+		SceneParameters.DistanceFieldSampler = TStaticSamplerState<SF_Bilinear, AM_Wrap, AM_Wrap, AM_Wrap>::GetRHI();
 	}
 
 	return SceneParameters;
@@ -213,24 +213,24 @@ static int32 PartitionUpdateRangesDFO(FParallelUpdateRangesDFO& Ranges, int32 It
 	return Ranges.Range[3].ItemCount > 0 ? 4 : 3;
 }
 
-void AddModifiedBounds(FDistanceFieldSceneData& DistanceFieldSceneData, FGlobalDFCacheType CacheType, const FBox& Bounds)
+void AddModifiedBounds(FDistanceFieldSceneExtension& DistanceFieldSceneData, FGlobalDFCacheType CacheType, const FBox& Bounds)
 {
 	DistanceFieldSceneData.PrimitiveModifiedBounds[CacheType].Add(Bounds);
 }
 
-static void RemoveDistanceFieldInstance(int32 RemoveIndex, FDistanceFieldSceneData& DistanceFieldSceneData)
+static void RemoveDistanceFieldInstance(int32 RemoveIndex, FDistanceFieldSceneExtension& DistanceFieldSceneData, FDistanceFieldSceneExtension::FRegistrationsWriteView& RegistrationsRW)
 {
-	--DistanceFieldSceneData.NumObjectsInBuffer;
+	const int32 MoveFromIndex = DistanceFieldSceneData.PrimitiveInstanceMapping.Num() - 1;
 
-	if (RemoveIndex < DistanceFieldSceneData.NumObjectsInBuffer)
+	if (RemoveIndex < MoveFromIndex)
 	{
-		const int32 MoveFromIndex = DistanceFieldSceneData.NumObjectsInBuffer;
-
 		FPrimitiveAndInstance& PrimitiveAndInstanceBeingMoved = DistanceFieldSceneData.PrimitiveInstanceMapping[MoveFromIndex];
 
 		// Fixup indices of the primitive that is being moved
-		check(PrimitiveAndInstanceBeingMoved.Primitive && PrimitiveAndInstanceBeingMoved.Primitive->DistanceFieldInstanceIndices.Num() > 0);
-		PrimitiveAndInstanceBeingMoved.Primitive->DistanceFieldInstanceIndices[PrimitiveAndInstanceBeingMoved.InstanceIndex] = RemoveIndex;
+		check(PrimitiveAndInstanceBeingMoved.ScenePrimitiveId.IsValid());
+		FDistanceFieldRegistration& MovedRegistration = RegistrationsRW[PrimitiveAndInstanceBeingMoved.ScenePrimitiveId];
+		check(MovedRegistration.InstanceIndices.Num() > 0);
+		MovedRegistration.InstanceIndices[PrimitiveAndInstanceBeingMoved.InstanceIndex] = RemoveIndex;
 	}
 
 	DistanceFieldSceneData.PrimitiveInstanceMapping.RemoveAtSwap(RemoveIndex, EAllowShrinking::No);
@@ -242,27 +242,45 @@ static void RemoveDistanceFieldInstance(int32 RemoveIndex, FDistanceFieldSceneDa
 	}
 }
 
-void ProcessDistanceFieldObjectRemoves(FDistanceFieldSceneData& DistanceFieldSceneData, TArray<FSetElementId>& DistanceFieldAssetRemoves)
+void FDistanceFieldSceneExtension::ProcessDistanceFieldObjectRemoves(FRegistrationsWriteView& RegistrationsRW, const TArray<FPrimitiveRemoveInfo>& Removes, TArray<FSetElementId>& DistanceFieldAssetRemoves)
 {
-	if (DistanceFieldSceneData.PendingRemoveOperations.Num() > 0)
+	if (Removes.Num() > 0)
 	{
-		TArray<int32, SceneRenderingAllocator> PendingRemoveOperations;
+		TArray<int32, SceneRenderingAllocator> PendingRemoveInstanceIndices;
+		TBitArray<SceneRenderingBitArrayAllocator> FreedAssetMask(false, AssetStateArray.GetMaxIndex());
+		bool bAnyAssetFreed = false;
 
-		for (int32 RemoveIndex = 0; RemoveIndex < DistanceFieldSceneData.PendingRemoveOperations.Num(); RemoveIndex++)
+		for (int32 RemoveIndex = 0; RemoveIndex < Removes.Num(); RemoveIndex++)
 		{
-			const FPrimitiveRemoveInfo& PrimitiveRemoveInfo = DistanceFieldSceneData.PendingRemoveOperations[RemoveIndex];
-			
-			FSetElementId AssetSetId = DistanceFieldSceneData.AssetStateArray.FindId(PrimitiveRemoveInfo.DistanceFieldDataId);
-			FDistanceFieldAssetState& AssetState = DistanceFieldSceneData.AssetStateArray[AssetSetId];
+			const FPrimitiveRemoveInfo& PrimitiveRemoveInfo = Removes[RemoveIndex];
+
+			FSetElementId AssetSetId = AssetStateArray.FindId(PrimitiveRemoveInfo.DistanceFieldDataId);
+			check(AssetSetId.IsValidId());
+			FDistanceFieldAssetState& AssetState = AssetStateArray[AssetSetId];
 			AssetState.RefCount--;
-			
+
 			if (AssetState.RefCount == 0)
 			{
 				DistanceFieldAssetRemoves.Add(AssetSetId);
+				FreedAssetMask[AssetSetId.AsInteger()] = true;
+				bAnyAssetFreed = true;
 			}
+		}
 
-			// Can't dereference the primitive here, it has already been deleted
-			const FPrimitiveSceneInfo* Primitive = PrimitiveRemoveInfo.Primitive;
+		if (bAnyAssetFreed)
+		{
+			// Purge queued adds for the freed assets - the pending queues span scene updates, and a stale add would dereference freed built data.
+			PendingAssetAdds.RemoveAll([&FreedAssetMask](const FDistanceFieldAssetMipId& MipId)
+			{
+				return FreedAssetMask[MipId.AssetId.AsInteger()];
+			});
+		}
+
+		for (int32 RemoveIndex = 0; RemoveIndex < Removes.Num(); RemoveIndex++)
+		{
+			const FPrimitiveRemoveInfo& PrimitiveRemoveInfo = Removes[RemoveIndex];
+
+			// Can't dereference the primitive here, it may have already been deleted
 			const TArray<int32, TInlineAllocator<1>>& DistanceFieldInstanceIndices = PrimitiveRemoveInfo.DistanceFieldInstanceIndices;
 
 			for (int32 RemoveInstanceIndex = 0; RemoveInstanceIndex < DistanceFieldInstanceIndices.Num(); RemoveInstanceIndex++)
@@ -274,29 +292,27 @@ void ProcessDistanceFieldObjectRemoves(FDistanceFieldSceneData& DistanceFieldSce
 				{
 					// Mark region covered by instance in global distance field as modified
 					FGlobalDFCacheType CacheType = PrimitiveRemoveInfo.bOftenMoving ? GDF_Full : GDF_MostlyStatic;
-					AddModifiedBounds(DistanceFieldSceneData, CacheType, DistanceFieldSceneData.PrimitiveInstanceMapping[InstanceIndex].GetWorldBounds());
+					AddModifiedBounds(*this, CacheType, PrimitiveInstanceMapping[InstanceIndex].GetWorldBounds());
 
 					// Add individual instances to temporary array for processing in the next pass
-					PendingRemoveOperations.Add(InstanceIndex);
+					PendingRemoveInstanceIndices.Add(InstanceIndex);
 				}
 			}
 		}
 
-		DistanceFieldSceneData.PendingRemoveOperations.Reset();
-
-		if (PendingRemoveOperations.Num() > 0)
+		if (PendingRemoveInstanceIndices.Num() > 0)
 		{
-			check(DistanceFieldSceneData.NumObjectsInBuffer >= PendingRemoveOperations.Num());
+			check(PrimitiveInstanceMapping.Num() >= PendingRemoveInstanceIndices.Num());
 
 			// Sort from largest to smallest so we can safely RemoveAtSwap without invalidating indices in this array
-			PendingRemoveOperations.Sort(TGreater<int32>());
+			PendingRemoveInstanceIndices.Sort(TGreater<int32>());
 
-			for (int32 RemoveIndex : PendingRemoveOperations)
+			for (int32 RemoveIndex : PendingRemoveInstanceIndices)
 			{
-				RemoveDistanceFieldInstance(RemoveIndex, DistanceFieldSceneData);
+				RemoveDistanceFieldInstance(RemoveIndex, *this, RegistrationsRW);
 			}
 
-			PendingRemoveOperations.Reset();
+			PendingRemoveInstanceIndices.Reset();
 		}
 	}
 }
@@ -321,7 +337,9 @@ void LogDistanceFieldUpdate(FPrimitiveSceneInfo const* PrimitiveSceneInfo, float
 /** Gathers the information needed to represent a single object's distance field and appends it to the upload buffers. */
 static void ProcessPrimitiveUpdate(
 	bool bIsAddOperation,
-	FDistanceFieldSceneData& DistanceFieldSceneData,
+	FDistanceFieldSceneExtension& DistanceFieldSceneData,
+	FDistanceFieldSceneExtension::FRegistrationsWriteView& RegistrationsRW,
+	FPersistentPrimitiveIndex ScenePrimitiveId,
 	FPrimitiveSceneInfo* PrimitiveSceneInfo,
 	TArray<FMatrix>& InstanceLocalToWorldTmpStorage,
 	TArray<FDistanceFieldAssetMipId>& DistanceFieldAssetAdds,
@@ -361,14 +379,17 @@ static void ProcessPrimitiveUpdate(
 		// Proxy bounds are only useful if single instance
 		if (InstanceLocalToWorldTransforms.Num() > 1 || BoundingRadius < GMeshDistanceFieldsMaxObjectBoundingRadius)
 		{
+			FDistanceFieldRegistration& Registration = RegistrationsRW[ScenePrimitiveId];
+
 			if (bIsAddOperation)
 			{
-				PrimitiveSceneInfo->DistanceFieldInstanceIndices.Empty(InstanceLocalToWorldTransforms.Num());
-				PrimitiveSceneInfo->DistanceFieldInstanceIndices.AddZeroed(InstanceLocalToWorldTransforms.Num());
-				
+				Registration.InstanceIndices.Empty(InstanceLocalToWorldTransforms.Num());
+				Registration.InstanceIndices.AddZeroed(InstanceLocalToWorldTransforms.Num());
+				Registration.bSupportsDistanceFieldRepresentation = true;
+
 				const uint64 DistanceFieldDataId = DistanceFieldData->GetId();
-				PrimitiveSceneInfo->DistanceFieldDataId = DistanceFieldDataId;
-				
+				Registration.DataId = DistanceFieldDataId;
+
 				FSetElementId AddSetId = DistanceFieldSceneData.AssetStateArray.FindId(DistanceFieldDataId);
 
 				if (AddSetId.IsValidId())
@@ -379,6 +400,12 @@ static void ProcessPrimitiveUpdate(
 					if (AssetState.RefCount == 1)
 					{
 						DistanceFieldAssetRemoves.Remove(AddSetId);
+
+						// Re-queue if the original add was dropped before it was atlas-processed.
+						if (AssetState.ReversedMips.IsEmpty())
+						{
+							DistanceFieldAssetAdds.Add(FDistanceFieldAssetMipId(AddSetId));
+						}
 					}
 
 					check(AssetState.BuiltDataId == DistanceFieldDataId);
@@ -396,9 +423,9 @@ static void ProcessPrimitiveUpdate(
 
 			for (int32 TransformIndex = 0; TransformIndex < InstanceLocalToWorldTransforms.Num(); TransformIndex++)
 			{
-				const int32 bNewInstance = bIsAddOperation || (PrimitiveSceneInfo->DistanceFieldInstanceIndices[TransformIndex] == -1);
+				const int32 bNewInstance = bIsAddOperation || (Registration.InstanceIndices[TransformIndex] == -1);
 
-				const bool bInstanceCountOverflow = bNewInstance && (DistanceFieldSceneData.NumObjectsInBuffer + 1 > MAX_INSTANCE_ID);
+				const bool bInstanceCountOverflow = bNewInstance && (DistanceFieldSceneData.PrimitiveInstanceMapping.Num() + 1 > MAX_INSTANCE_ID);
 
 				static bool bWarnOnce = true;
 				if (bInstanceCountOverflow && bWarnOnce)
@@ -417,11 +444,11 @@ static void ProcessPrimitiveUpdate(
 					if (!bNewInstance)
 					{
 						// remove existing instance
-						const int32 RemoveIndex = PrimitiveSceneInfo->DistanceFieldInstanceIndices[TransformIndex];
-						RemoveDistanceFieldInstance(RemoveIndex, DistanceFieldSceneData);
+						const int32 RemoveIndex = Registration.InstanceIndices[TransformIndex];
+						RemoveDistanceFieldInstance(RemoveIndex, DistanceFieldSceneData, RegistrationsRW);
 					}
 
-					PrimitiveSceneInfo->DistanceFieldInstanceIndices[TransformIndex] = -1;
+					Registration.InstanceIndices[TransformIndex] = -1;
 					continue;
 				}
 
@@ -429,12 +456,11 @@ static void ProcessPrimitiveUpdate(
 
 				if (bNewInstance)
 				{
-					UploadIndex = DistanceFieldSceneData.NumObjectsInBuffer;
-					++DistanceFieldSceneData.NumObjectsInBuffer;
+					UploadIndex = DistanceFieldSceneData.PrimitiveInstanceMapping.Num();
 				}
 				else
 				{
-					UploadIndex = PrimitiveSceneInfo->DistanceFieldInstanceIndices[TransformIndex];
+					UploadIndex = Registration.InstanceIndices[TransformIndex];
 				}
 
 				if (!DistanceFieldSceneData.IndicesToUpdateInObjectBuffersSet.Contains(UploadIndex))
@@ -447,15 +473,16 @@ static void ProcessPrimitiveUpdate(
 
 				if (bNewInstance)
 				{
-					const int32 MappingIndex = DistanceFieldSceneData.PrimitiveInstanceMapping.Add(FPrimitiveAndInstance(LocalToWorld, WorldBounds, PrimitiveSceneInfo, TransformIndex));
-					PrimitiveSceneInfo->DistanceFieldInstanceIndices[TransformIndex] = UploadIndex;
+					const int32 MappingIndex = DistanceFieldSceneData.PrimitiveInstanceMapping.Add(FPrimitiveAndInstance(LocalToWorld, WorldBounds, ScenePrimitiveId, TransformIndex));
+					check(MappingIndex == (int32)UploadIndex);
+					Registration.InstanceIndices[TransformIndex] = UploadIndex;
 
 					AddModifiedBounds(DistanceFieldSceneData, CacheType, WorldBounds);
 					LogDistanceFieldUpdate(PrimitiveSceneInfo, BoundingRadius, bIsAddOperation);
 				}
-				else 
+				else
 				{
-					const int32 InstanceIndex = PrimitiveSceneInfo->DistanceFieldInstanceIndices[TransformIndex];
+					const int32 InstanceIndex = Registration.InstanceIndices[TransformIndex];
 					check(InstanceIndex >= 0);
 
 					FPrimitiveAndInstance& Mapping = DistanceFieldSceneData.PrimitiveInstanceMapping[InstanceIndex];
@@ -495,10 +522,157 @@ static void ProcessPrimitiveUpdate(
 
 bool bVerifySceneIntegrity = false;
 
-void FDistanceFieldSceneData::UpdateDistanceFieldObjectBuffers(
+void FDistanceFieldSceneExtensionUpdater::ProcessPendingOperations()
+{
+	QUICK_SCOPE_CYCLE_COUNTER(STAT_ProcessDistanceFieldPendingOperations);
+
+	FDistanceFieldSceneExtension& Ext = *Extension;
+	FScene& Scene = Ext.Scene;
+
+	{
+		auto RegistrationsRW = Ext.Registrations.GetWriteView();
+		const auto SceneInfos = Scene.PrimitiveData.SceneInfos.GetReadView();
+
+		// Consume remove requests from the live registrations; deleted primitives were snapshotted in PreSceneUpdate.
+		auto RemoveFilter = Scene.PrimitiveData.MakeFilter()
+			.Dirty(Ext.PendingRemovePrimitives);
+
+		for (FPersistentPrimitiveIndex PersistentIndex : Scene.PrimitiveData.GetIdView(RemoveFilter))
+		{
+			FPrimitiveSceneInfo* PrimitiveSceneInfo = SceneInfos[PersistentIndex];
+
+			if (!PrimitiveSceneInfo || !RegistrationsRW.Contains(PersistentIndex))
+			{
+				continue;
+			}
+
+			FDistanceFieldRegistration& Registration = RegistrationsRW[PersistentIndex];
+
+			if (Registration.InstanceIndices.IsEmpty())
+			{
+				continue;
+			}
+
+			if (Registration.bSupportsDistanceFieldRepresentation)
+			{
+				PrimitiveRemoves.Add(FPrimitiveRemoveInfo(PrimitiveSceneInfo, Registration));
+			}
+
+			if (Registration.bSupportsHeightfieldRepresentation)
+			{
+				// Balances the allocation made when the registration was created.
+				Ext.RemoveHeightFieldAtlasAllocations(PrimitiveSceneInfo);
+				HeightFieldRemoves.Add(FHeightFieldPrimitiveRemoveInfo(PrimitiveSceneInfo, Registration));
+			}
+
+			Registration = FDistanceFieldRegistration();
+		}
+
+		// Process removes before adds, as the adds will overwrite primitive allocation info
+		// This also prevents re-uploading distance fields on render state recreation
+		Ext.ProcessDistanceFieldObjectRemoves(RegistrationsRW, PrimitiveRemoves, Ext.PendingAssetRemoves);
+
+		TArray<FMatrix> InstanceLocalToPrimitiveTransforms;
+		TArray<FPrimitiveSceneInfo*, SceneRenderingAllocator> HeightFieldAdds;
+
+		auto AddedFilter = Scene.PrimitiveData.MakeFilter()
+			.IncludeAdded();
+
+		for (FPersistentPrimitiveIndex PersistentIndex : Scene.PrimitiveData.GetIdView(AddedFilter))
+		{
+			FPrimitiveSceneInfo* PrimitiveSceneInfo = SceneInfos[PersistentIndex];
+
+			if (!PrimitiveSceneInfo || !FDistanceFieldSceneExtension::IncludePrimitiveInSceneData(Ext.bTrackAllPrimitives, PrimitiveSceneInfo->Proxy))
+			{
+				continue;
+			}
+
+			if (PrimitiveSceneInfo->Proxy->SupportsHeightfieldRepresentation())
+			{
+				HeightFieldAdds.Add(PrimitiveSceneInfo);
+			}
+
+			if (PrimitiveSceneInfo->Proxy->SupportsDistanceFieldRepresentation())
+			{
+				ProcessPrimitiveUpdate(
+					true,
+					Ext,
+					RegistrationsRW,
+					PersistentIndex,
+					PrimitiveSceneInfo,
+					InstanceLocalToPrimitiveTransforms,
+					Ext.PendingAssetAdds,
+					Ext.PendingAssetRemoves);
+			}
+		}
+
+		// Predicates are re-evaluated since dirty bits cannot be unmarked; requests without a live registration are re-adds, transform/bounds dirt only ever updates.
+		auto UpdateFilter = Scene.PrimitiveData.MakeFilter()
+			.Dirty(Ext.PendingUpdatePrimitives)
+			.Dirty(Scene.PrimitiveData.Transforms)
+			.Dirty(Scene.PrimitiveData.PrimitiveBounds);
+
+		for (FPersistentPrimitiveIndex PersistentIndex : Scene.PrimitiveData.GetIdView(UpdateFilter))
+		{
+			FPrimitiveSceneInfo* PrimitiveSceneInfo = SceneInfos[PersistentIndex];
+
+			if (!PrimitiveSceneInfo || !FDistanceFieldSceneExtension::IncludePrimitiveInSceneData(Ext.bTrackAllPrimitives, PrimitiveSceneInfo->Proxy))
+			{
+				continue;
+			}
+
+			// Added primitives land in the Transforms mask via seeding; they were registered above.
+			if (Scene.PrimitiveData.DirtyState.IsAdded(PersistentIndex))
+			{
+				continue;
+			}
+
+			const bool bRegistered = RegistrationsRW.Contains(PersistentIndex) && !RegistrationsRW[PersistentIndex].InstanceIndices.IsEmpty();
+
+			// Transform dirt on unregistered primitives (e.g. hidden movers) must not re-add.
+			if (!bRegistered && !Ext.PendingUpdatePrimitives.IsDirty(PersistentIndex))
+			{
+				continue;
+			}
+
+			if (PrimitiveSceneInfo->Proxy->SupportsHeightfieldRepresentation() && !bRegistered)
+			{
+				HeightFieldAdds.Add(PrimitiveSceneInfo);
+			}
+
+			// Registered primitives update what was registered; only re-adds consult the proxy.
+			const bool bSupportsDistanceField = bRegistered
+				? RegistrationsRW[PersistentIndex].bSupportsDistanceFieldRepresentation
+				// TODO: In the future all DF data should flow via state stream to scene data arrays, making this a dirty dependency as well
+				: PrimitiveSceneInfo->Proxy->SupportsDistanceFieldRepresentation();
+
+			if (bSupportsDistanceField)
+			{
+				ProcessPrimitiveUpdate(
+					!bRegistered,
+					Ext,
+					RegistrationsRW,
+					PersistentIndex,
+					PrimitiveSceneInfo,
+					InstanceLocalToPrimitiveTransforms,
+					Ext.PendingAssetAdds,
+					Ext.PendingAssetRemoves);
+			}
+		}
+
+		Ext.ProcessPendingHeightFieldPrimitiveAddAndRemoveOps(RegistrationsRW, HeightFieldRemoves, HeightFieldAdds);
+	}
+
+	if (bVerifySceneIntegrity)
+	{
+		QUICK_SCOPE_CYCLE_COUNTER(STAT_UpdateObjectData_VerifyIntegrity);
+		Ext.VerifyIntegrity();
+	}
+}
+
+void FDistanceFieldSceneExtension::UpdateDistanceFieldObjectBuffers(
 	FRDGBuilder& GraphBuilder,
 	FRDGExternalAccessQueue& ExternalAccessQueue,
-	FScene* Scene,
 	TArray<FDistanceFieldAssetMipId>& DistanceFieldAssetAdds,
 	TArray<FSetElementId>& DistanceFieldAssetRemoves)
 {
@@ -507,7 +681,10 @@ void FDistanceFieldSceneData::UpdateDistanceFieldObjectBuffers(
 
 	const bool bExecuteInParallel = GDFParallelUpdate != 0 && FApp::ShouldUseThreadingForPerformance();
 
-	if (HasPendingOperations() || HasPendingUploads())
+	DistanceFieldAssetAdds = MoveTemp(PendingAssetAdds);
+	DistanceFieldAssetRemoves = MoveTemp(PendingAssetRemoves);
+
+	if (HasPendingUploads())
 	{
 		QUICK_SCOPE_CYCLE_COUNTER(STAT_UpdateDistanceFieldObjectBuffers);
 		RDG_EVENT_SCOPE(GraphBuilder, "UpdateDistanceFieldObjectBuffers");
@@ -517,51 +694,14 @@ void FDistanceFieldSceneData::UpdateDistanceFieldObjectBuffers(
 			ObjectBuffers = new FDistanceFieldObjectBuffers();
 		}
 
-		// Process removes before adds, as the adds will overwrite primitive allocation info
-		// This also prevents re-uploading distance fields on render state recreation
-		ProcessDistanceFieldObjectRemoves(*this, DistanceFieldAssetRemoves);
-
-		if ((PendingAddOperations.Num() > 0 || PendingUpdateOperations.Num() > 0) && GDFReverseAtlasAllocationOrder == GDFPreviousReverseAtlasAllocationOrder)
-		{
-			TArray<FMatrix> InstanceLocalToPrimitiveTransforms;
-			int32 OriginalNumObjects = NumObjectsInBuffer;
-			for (FPrimitiveSceneInfo* PrimitiveSceneInfo : PendingAddOperations)
-			{
-				ProcessPrimitiveUpdate(
-					true,
-					*this,
-					PrimitiveSceneInfo,
-					InstanceLocalToPrimitiveTransforms,
-					DistanceFieldAssetAdds,
-					DistanceFieldAssetRemoves);
-			}
-
-			for (FPrimitiveSceneInfo* PrimitiveSceneInfo : PendingUpdateOperations)
-			{
-				ProcessPrimitiveUpdate(
-					false,
-					*this,
-					PrimitiveSceneInfo,
-					InstanceLocalToPrimitiveTransforms,
-					DistanceFieldAssetAdds,
-					DistanceFieldAssetRemoves);
-			}
-
-			PendingAddOperations.Reset();
-			PendingUpdateOperations.Reset();
-		}
-
-		GDFPreviousReverseAtlasAllocationOrder = GDFReverseAtlasAllocationOrder;
-
 		// Upload buffer changes
-		if (HasPendingUploads())
 		{
 			QUICK_SCOPE_CYCLE_COUNTER(STAT_UploadDistanceFieldObjectDataAndBounds);
 
 			// Upload DF object data and bounds
-			check(NumObjectsInBuffer <= MAX_INSTANCE_ID);
+			check(PrimitiveInstanceMapping.Num() <= MAX_INSTANCE_ID);
 
-			const uint32 NumDFObjectsRoundedUp = FMath::RoundUpToPowerOfTwo(NumObjectsInBuffer);
+			const uint32 NumDFObjectsRoundedUp = FMath::RoundUpToPowerOfTwo(PrimitiveInstanceMapping.Num());
 
 			const uint32 DFObjectDataNumBytes = NumDFObjectsRoundedUp * GDistanceFieldObjectDataStride * sizeof(FVector4f);
 			FRDGBuffer* DFObjectDataBuffer = ResizeStructuredBufferIfNeeded(GraphBuilder, ObjectBuffers->Data, DFObjectDataNumBytes, TEXT("DistanceFields.DFObjectData"));
@@ -585,15 +725,17 @@ void FDistanceFieldSceneData::UpdateDistanceFieldObjectBuffers(
 				UploadDistanceFieldDataBuffer.Init(GraphBuilder, NumDFObjectUploads, GDistanceFieldObjectDataStride * sizeof(FVector4f), true, TEXT("DistanceFields.DFObjectDataUploadBuffer"));
 				UploadDistanceFieldBoundsBuffer.Init(GraphBuilder, NumDFObjectUploads, GDistanceFieldObjectBoundsStride * sizeof(FVector4f), true, TEXT("DistanceFields.DFObjectBoundsUploadBuffer"));
 
-				const auto PrimitiveBounds = Scene->PrimitiveData.PrimitiveBounds.GetReadView();
-				auto InstanceDataAllocations = Scene->PrimitiveData.InstanceDataAllocations.GetReadView();
+				auto PrimitiveBounds = Scene.PrimitiveData.PrimitiveBounds.GetReadView();
+				auto InstanceDataAllocations = Scene.PrimitiveData.InstanceDataAllocations.GetReadView();
+				auto PrimitiveSceneProxies = Scene.PrimitiveData.PrimitiveSceneProxies.GetReadView();
 
 				FParallelUpdateRangesDFO ParallelRanges;
 
 				int32 RangeCount = PartitionUpdateRangesDFO(ParallelRanges, NumDFObjectUploads, bExecuteInParallel);
 
+
 				ParallelFor(RangeCount,
-					[this, &ParallelRanges, &PrimitiveBounds, &InstanceDataAllocations, RangeCount](int32 RangeIndex)
+					[this, &ParallelRanges, &PrimitiveBounds, &InstanceDataAllocations, &PrimitiveSceneProxies, RangeCount](int32 RangeIndex)
 					{
 						for (int32 ItemIndex = ParallelRanges.Range[RangeIndex].ItemStart; ItemIndex < ParallelRanges.Range[RangeIndex].ItemStart + ParallelRanges.Range[RangeIndex].ItemCount; ++ItemIndex)
 						{
@@ -603,7 +745,7 @@ void FDistanceFieldSceneData::UpdateDistanceFieldObjectBuffers(
 							if (Index < PrimitiveInstanceMapping.Num())
 							{
 								const FPrimitiveAndInstance& PrimAndInst = PrimitiveInstanceMapping[Index];
-								const FPrimitiveSceneProxy* PrimitiveSceneProxy = PrimAndInst.Primitive->Proxy;
+								const FPrimitiveSceneProxy* PrimitiveSceneProxy = PrimitiveSceneProxies[PrimAndInst.ScenePrimitiveId];
 
 								if (RangeCount > 1)
 								{
@@ -679,7 +821,7 @@ void FDistanceFieldSceneData::UpdateDistanceFieldObjectBuffers(
 								const float WSign = DistanceFieldData->bMostlyTwoSided ? -1 : 1;
 								UploadObjectData[4] = FVector4f(VolumePositionExtent, WSign * ExpandSurfaceDistance);
 
-								const FPersistentPrimitiveIndex PrimIdx = PrimAndInst.Primitive->GetPersistentIndex();
+								const FPersistentPrimitiveIndex PrimIdx = PrimAndInst.ScenePrimitiveId;
 								const FPrimitiveBounds& PrimBounds = PrimitiveBounds[PrimIdx];
 								float MinDrawDist2 = FMath::Square(PrimBounds.MinDrawDistance);
 								// For IEEE compatible machines, float operations goes to inf if overflow
@@ -746,23 +888,22 @@ void FDistanceFieldSceneData::UpdateDistanceFieldObjectBuffers(
 			}
 		}
 
-		check(NumObjectsInBuffer == PrimitiveInstanceMapping.Num());
-
 		if (bVerifySceneIntegrity)
 		{
 			QUICK_SCOPE_CYCLE_COUNTER(STAT_UpdateObjectData_VerifyIntegrity);
 			VerifyIntegrity();
 		}
 	}
+
+	NumObjectsInBuffer = PrimitiveInstanceMapping.Num();
 }
 
-void UpdateGlobalHeightFieldObjectBuffers(FRDGBuilder& GraphBuilder, const TArray<uint32>& IndicesToUpdateInHeightFieldObjectBuffers, FDistanceFieldSceneData& DistanceFieldSceneData)
+void FDistanceFieldSceneExtension::UpdateGlobalHeightFieldObjectBuffers(FRDGBuilder& GraphBuilder, const TArray<uint32>& IndicesToUpdateInHeightFieldObjectBuffers)
 {
+	FDistanceFieldSceneExtension& DistanceFieldSceneData = *this;
+
 	// Mask should be set in FSceneRenderer::PrepareDistanceFieldScene before calling this
 	check(GraphBuilder.RHICmdList.GetGPUMask() == FRHIGPUMask::All());
-
-	check(DistanceFieldSceneData.PendingHeightFieldAddOps.IsEmpty());
-	check(DistanceFieldSceneData.PendingHeightFieldRemoveOps.IsEmpty());
 
 	bool bUpdateAllEntries = false;
 
@@ -793,15 +934,15 @@ void UpdateGlobalHeightFieldObjectBuffers(FRDGBuilder& GraphBuilder, const TArra
 
 		// Upload height field object data and bounds
 
-		FDistanceFieldObjectBuffers*& ObjectBuffers = DistanceFieldSceneData.HeightFieldObjectBuffers;
+		FDistanceFieldObjectBuffers*& HFObjectBuffers = DistanceFieldSceneData.HeightFieldObjectBuffers;
 
 		const uint32 HeighFieldObjectDataNumFloat4s = FMath::RoundUpToPowerOfTwo(NumHeightFieldObjects * GHeightFieldObjectDataStride);
 		const uint32 HeighFieldObjectDataNumBytes = HeighFieldObjectDataNumFloat4s * sizeof(FVector4f);
-		FRDGBuffer* HeightfieldObjectDataBuffer = ResizeStructuredBufferIfNeeded(GraphBuilder, ObjectBuffers->Data, HeighFieldObjectDataNumBytes, TEXT("HeighFieldObjectData"));
+		FRDGBuffer* HeightfieldObjectDataBuffer = ResizeStructuredBufferIfNeeded(GraphBuilder, HFObjectBuffers->Data, HeighFieldObjectDataNumBytes, TEXT("HeighFieldObjectData"));
 
 		const uint32 HeighFieldObjectBoundsNumFloat4s = FMath::RoundUpToPowerOfTwo(NumHeightFieldObjects * GHeightFieldObjectBoundsStride);
 		const uint32 HeighFieldObjectBoundsNumBytes = HeighFieldObjectBoundsNumFloat4s * sizeof(FVector4f);
-		FRDGBuffer* HeightfieldObjectBoundsBuffer = ResizeStructuredBufferIfNeeded(GraphBuilder, ObjectBuffers->Bounds, HeighFieldObjectBoundsNumBytes, TEXT("HeighFieldObjectBounds"));
+		FRDGBuffer* HeightfieldObjectBoundsBuffer = ResizeStructuredBufferIfNeeded(GraphBuilder, HFObjectBuffers->Bounds, HeighFieldObjectBoundsNumBytes, TEXT("HeighFieldObjectBounds"));
 
 		DistanceFieldSceneData.UploadHeightFieldDataBuffer.Init(GraphBuilder, NumHeightFieldObjectUploads, GHeightFieldObjectDataStride * sizeof(FVector4f), true, TEXT("HeighFieldObjectDataUploadBuffer"));
 		DistanceFieldSceneData.UploadHeightFieldBoundsBuffer.Init(GraphBuilder, NumHeightFieldObjectUploads, GHeightFieldObjectBoundsStride * sizeof(FVector4f), true, TEXT("HeighFieldObjectBoundsUploadBuffer"));
@@ -898,36 +1039,36 @@ void UpdateGlobalHeightFieldObjectBuffers(FRDGBuilder& GraphBuilder, const TArra
 		DistanceFieldSceneData.UploadHeightFieldDataBuffer.ResourceUploadTo(GraphBuilder, HeightfieldObjectDataBuffer);
 		DistanceFieldSceneData.UploadHeightFieldBoundsBuffer.ResourceUploadTo(GraphBuilder, HeightfieldObjectBoundsBuffer);
 	}
+
+	DistanceFieldSceneData.NumHeightfieldObjectsInBuffer = DistanceFieldSceneData.HeightfieldPrimitives.Num();
 }
 
-void ProcessPendingHeightFieldPrimitiveAddAndRemoveOps(FScene* Scene, TArray<uint32>& IndicesToUpdateInHeightFieldObjectBuffers)
+void FDistanceFieldSceneExtension::ProcessPendingHeightFieldPrimitiveAddAndRemoveOps(FRegistrationsWriteView& RegistrationsRW, const TArray<FHeightFieldPrimitiveRemoveInfo>& Removes, TConstArrayView<FPrimitiveSceneInfo*> Adds)
 {
-	FDistanceFieldSceneData& SceneData = Scene->DistanceFieldSceneData;
+	FDistanceFieldSceneExtension& SceneData = *this;
 
 	if (SceneData.HeightFieldObjectBuffers)
 	{
 		// When using HeightFieldObjectBuffers we need to track the indices of primitives that need to be updated
-		IndicesToUpdateInHeightFieldObjectBuffers.Reserve(SceneData.PendingHeightFieldAddOps.Num() + SceneData.PendingHeightFieldRemoveOps.Num());
+		PendingHeightFieldIndicesToUpdate.Reserve(PendingHeightFieldIndicesToUpdate.Num() + Adds.Num() + Removes.Num());
 	}
-	
-	check(SceneData.PendingHeightFieldRemoveOps.Num() <= SceneData.HeightfieldPrimitives.Num());
+
+	check(Removes.Num() <= SceneData.HeightfieldPrimitives.Num());
 
 	// First process removes
-	
+
 	// Need to gather indices that are pending removal since they need to be sorted to be able to use RemoveAtSwap
 	TArray<int32, SceneRenderingAllocator> PendingRemoveIndices;
-	for (int32 Idx = 0; Idx < SceneData.PendingHeightFieldRemoveOps.Num(); ++Idx)
+	for (int32 Idx = 0; Idx < Removes.Num(); ++Idx)
 	{
-		const FHeightFieldPrimitiveRemoveInfo& RemoveInfo = SceneData.PendingHeightFieldRemoveOps[Idx];
-		
+		const FHeightFieldPrimitiveRemoveInfo& RemoveInfo = Removes[Idx];
+
 		checkf(RemoveInfo.DistanceFieldInstanceIndices.Num() == 1, TEXT("Heightfield primitives should only have one distance field instance"));
 		PendingRemoveIndices.Add(RemoveInfo.DistanceFieldInstanceIndices[0]);
 
 		const FGlobalDFCacheType CacheType = RemoveInfo.bOftenMoving ? GDF_Full : GDF_MostlyStatic;
 		AddModifiedBounds(SceneData, CacheType, RemoveInfo.WorldBounds);
 	}
-
-	SceneData.PendingHeightFieldRemoveOps.Reset();
 
 	// Sort in descending order to be able to use RemoveAtSwap
 	PendingRemoveIndices.Sort(TGreater<int32>());
@@ -944,13 +1085,15 @@ void ProcessPendingHeightFieldPrimitiveAddAndRemoveOps(FScene* Scene, TArray<uin
 		if (RemoveIndex != MoveFromIndex)
 		{
 			// Fixup indices of the primitive that is being moved
-			checkf(PrimitiveBeingMoved && PrimitiveBeingMoved->DistanceFieldInstanceIndices.Num() == 1, TEXT("Heightfield primitives should only have one distance field instance"));
-			PrimitiveBeingMoved->DistanceFieldInstanceIndices[0] = RemoveIndex;
+			check(PrimitiveBeingMoved);
+			FDistanceFieldRegistration& MovedRegistration = RegistrationsRW[PrimitiveBeingMoved->GetPersistentIndex()];
+			checkf(MovedRegistration.InstanceIndices.Num() == 1, TEXT("Heightfield primitives should only have one distance field instance"));
+			MovedRegistration.InstanceIndices[0] = RemoveIndex;
 
 			// only add index to update entry if there's valid buffers and the index will be a valid entry after all removes are processed
 			if (SceneData.HeightFieldObjectBuffers && RemoveIndex < HeightfieldPrimitivesSizeAfterRemoves)
 			{
-				IndicesToUpdateInHeightFieldObjectBuffers.Add(RemoveIndex);
+				PendingHeightFieldIndicesToUpdate.Add(RemoveIndex);
 			}
 		}
 
@@ -961,24 +1104,33 @@ void ProcessPendingHeightFieldPrimitiveAddAndRemoveOps(FScene* Scene, TArray<uin
 
 	// After processing removes, we now process adds
 
-	for (FPrimitiveSceneInfo* Primitive : SceneData.PendingHeightFieldAddOps)
+	for (FPrimitiveSceneInfo* Primitive : Adds)
 	{
-		check(Primitive->DistanceFieldInstanceIndices.IsEmpty());
+		FDistanceFieldRegistration& Registration = RegistrationsRW[Primitive->GetPersistentIndex()];
+
+		// A primitive can reach the add list twice within one update; the first add registered it.
+		if (!Registration.InstanceIndices.IsEmpty())
+		{
+			continue;
+		}
+
+		// Acquired here rather than at queue time so the atlas allocation is taken iff the registration is
+		// created, pairing it exactly with the flag-gated releases.
+		SceneData.AddHeightFieldAtlasAllocations(Primitive);
 
 		const int32 AddIndex = SceneData.HeightfieldPrimitives.Add(Primitive);
-		Primitive->DistanceFieldInstanceIndices.Add(AddIndex);
+		Registration.InstanceIndices.Add(AddIndex);
+		Registration.bSupportsHeightfieldRepresentation = true;
 
 		if (SceneData.HeightFieldObjectBuffers)
 		{
-			IndicesToUpdateInHeightFieldObjectBuffers.Add(AddIndex);
+			PendingHeightFieldIndicesToUpdate.Add(AddIndex);
 		}
 
 		const FGlobalDFCacheType CacheType = Primitive->Proxy->IsOftenMoving() ? GDF_Full : GDF_MostlyStatic;
 		const FBoxSphereBounds& Bounds = Primitive->Proxy->GetBounds();
 		AddModifiedBounds(SceneData, CacheType, Bounds.GetBox());
 	}
-
-	SceneData.PendingHeightFieldAddOps.Reset();
 }
 
 void PrepareDistanceFieldScene(FRDGBuilder& GraphBuilder, FRDGExternalAccessQueue& ExternalAccessQueue, const FSceneRenderUpdateInputs& SceneUpdateInputs)
@@ -1003,11 +1155,7 @@ void PrepareDistanceFieldScene(FRDGBuilder& GraphBuilder, FRDGExternalAccessQueu
 	}
 
 	FScene* Scene = SceneUpdateInputs.Scene;
-	FDistanceFieldSceneData& DistanceFieldSceneData = Scene->DistanceFieldSceneData;
-
-	TArray<uint32> IndicesToUpdateInHeightFieldObjectBuffers;
-
-	ProcessPendingHeightFieldPrimitiveAddAndRemoveOps(Scene, IndicesToUpdateInHeightFieldObjectBuffers);
+	FDistanceFieldSceneExtension& DistanceFieldSceneData = Scene->GetExtension<FDistanceFieldSceneExtension>();
 
 	if (bShouldPrepareHeightFieldScene)
 	{
@@ -1018,22 +1166,38 @@ void PrepareDistanceFieldScene(FRDGBuilder& GraphBuilder, FRDGExternalAccessQueu
 		}
 		GHeightFieldTextureAtlas.UpdateAllocations(GraphBuilder, SceneUpdateInputs.ShaderPlatform);
 
-		UpdateGlobalHeightFieldObjectBuffers(GraphBuilder, IndicesToUpdateInHeightFieldObjectBuffers, DistanceFieldSceneData);
+		// Drop entries invalidated by later removes and duplicates (the same slot can be queued repeatedly
+		// across the scene updates since the last prep); the full-update path re-uploads everything anyway.
+		TArray<uint32> IndicesToUpdateInHeightFieldObjectBuffers = MoveTemp(DistanceFieldSceneData.PendingHeightFieldIndicesToUpdate);
+		TBitArray<SceneRenderingBitArrayAllocator> SeenIndices(false, DistanceFieldSceneData.HeightfieldPrimitives.Num());
+		IndicesToUpdateInHeightFieldObjectBuffers.RemoveAll([&DistanceFieldSceneData, &SeenIndices](uint32 Index)
+		{
+			if (Index >= (uint32)DistanceFieldSceneData.HeightfieldPrimitives.Num() || SeenIndices[Index])
+			{
+				return true;
+			}
+			SeenIndices[Index] = true;
+			return false;
+		});
+
+		DistanceFieldSceneData.UpdateGlobalHeightFieldObjectBuffers(GraphBuilder, IndicesToUpdateInHeightFieldObjectBuffers);
 	}
 	else if (DistanceFieldSceneData.HeightFieldObjectBuffers)
 	{
 		// if we don't need HeightFieldScene release the buffers
 		delete DistanceFieldSceneData.HeightFieldObjectBuffers;
 		DistanceFieldSceneData.HeightFieldObjectBuffers = nullptr;
+		DistanceFieldSceneData.NumHeightfieldObjectsInBuffer = 0;
 		DistanceFieldSceneData.HeightFieldAtlasGeneration = 0;
 		DistanceFieldSceneData.HFVisibilityAtlasGenerattion = 0;
+		DistanceFieldSceneData.PendingHeightFieldIndicesToUpdate.Reset();
 	}
 
 	if (bShouldPrepareDistanceFieldScene)
 	{
 		TArray<FDistanceFieldAssetMipId> DistanceFieldAssetAdds;
 		TArray<FSetElementId> DistanceFieldAssetRemoves;
-		DistanceFieldSceneData.UpdateDistanceFieldObjectBuffers(GraphBuilder, ExternalAccessQueue, Scene, DistanceFieldAssetAdds, DistanceFieldAssetRemoves);
+		DistanceFieldSceneData.UpdateDistanceFieldObjectBuffers(GraphBuilder, ExternalAccessQueue, DistanceFieldAssetAdds, DistanceFieldAssetRemoves);
 
 		DistanceFieldSceneData.UpdateDistanceFieldAtlas(GraphBuilder, ExternalAccessQueue, SceneUpdateInputs, DistanceFieldAssetAdds, DistanceFieldAssetRemoves);
 

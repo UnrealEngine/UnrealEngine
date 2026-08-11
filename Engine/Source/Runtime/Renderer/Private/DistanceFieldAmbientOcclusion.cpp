@@ -19,6 +19,7 @@
 #include "MegaLights/MegaLights.h"
 #include "ScenePrivate.h"
 #include "ReflectionEnvironmentSceneExtension.h"
+#include "DistanceField/DistanceFieldSceneExtension.h"
 #include "CapsuleShadowRendering.h"
 #include "SceneProxies/SkyLightSceneProxy.h"
 #include "Substrate/Substrate.h"
@@ -686,9 +687,10 @@ void ListDistanceFieldLightingMemory(const FScene* Scene, FSceneRenderer& SceneR
 #if !NO_LOGGING
 	UE_LOGF(LogRenderer, Log, "Shared GPU memory (excluding render targets)");
 
-	if (Scene->DistanceFieldSceneData.NumObjectsInBuffer > 0)
+	const FDistanceFieldSceneExtension& DistanceFieldSceneData = Scene->GetExtension<FDistanceFieldSceneExtension>();
+	if (DistanceFieldSceneData.NumObjectsInBuffer > 0)
 	{
-		UE_LOGF(LogRenderer, Log, "   Scene Object data %.3fMb", Scene->DistanceFieldSceneData.GetCurrentObjectBuffers()->GetSizeBytes() / 1024.0f / 1024.0f);
+		UE_LOGF(LogRenderer, Log, "   Scene Object data %.3fMb", DistanceFieldSceneData.GetCurrentObjectBuffers()->GetSizeBytes() / 1024.0f / 1024.0f);
 	}
 #endif // !NO_LOGGING
 }
@@ -822,6 +824,12 @@ bool ShouldPrepareDistanceFieldScene(const FSceneRenderUpdateInputs& SceneUpdate
 		return false;
 	}
 
+	// Must respect r.DistanceFields=0 or it will use missing shaders.
+	if (!ShouldCompileDistanceFieldShaders(SceneUpdateInputs.ShaderPlatform))
+	{
+		return false;
+	}
+
 	if (ShouldPrepareForDistanceFieldAO(SceneUpdateInputs))
 	{
 		return true;
@@ -855,7 +863,7 @@ bool ShouldPrepareDistanceFieldScene(const FSceneRenderUpdateInputs& SceneUpdate
 	return false;
 }
 
-bool ShouldRenderDistanceFieldLighting(const FDistanceFieldSceneData& SceneData, TConstArrayView<FViewInfo> Views)
+bool FDistanceFieldSceneExtension::ShouldRenderDistanceFieldLighting(TConstArrayView<FViewInfo> Views) const
 {
 	if (!GDistanceFieldAOMultiView && Views.Num() > 1)
 	{
@@ -875,7 +883,7 @@ bool ShouldRenderDistanceFieldLighting(const FDistanceFieldSceneData& SceneData,
 		}
 	}
 
-	return bSupportsDistanceFieldAO && SceneData.NumObjectsInBuffer;
+	return bSupportsDistanceFieldAO && NumObjectsInBuffer;
 }
 
 void FDeferredShadingSceneRenderer::RenderDFAOAsIndirectShadowing(
@@ -883,7 +891,7 @@ void FDeferredShadingSceneRenderer::RenderDFAOAsIndirectShadowing(
 	const FSceneTextures& SceneTextures,
 	TArray<FRDGTextureRef>& DynamicBentNormalAOTextures)
 {
-	if (GDistanceFieldAOApplyToStaticIndirect && ShouldRenderDistanceFieldAO(Views, ViewFamily.EngineShowFlags, AnyViewHasGIMethodSupportingDFAO()) && ShouldRenderDistanceFieldLighting(Scene->DistanceFieldSceneData, Views))
+	if (GDistanceFieldAOApplyToStaticIndirect && ShouldRenderDistanceFieldAO(Views, ViewFamily.EngineShowFlags, AnyViewHasGIMethodSupportingDFAO()) && Scene->GetExtension<FDistanceFieldSceneExtension>().ShouldRenderDistanceFieldLighting(Views))
 	{
 		// Use the skylight's max distance if there is one, to be consistent with DFAO shadowing on the skylight
 		const float OcclusionMaxDistance = Scene->SkyLight && !Scene->SkyLight->bWantsStaticShadowing ? Scene->SkyLight->OcclusionMaxDistance : Scene->DefaultMaxDistanceFieldOcclusionDistance;
@@ -900,8 +908,8 @@ void FSceneRenderer::RenderDistanceFieldLighting(
 	bool bVisualizeAmbientOcclusion,
 	bool bModulateToScreenSpaceAO)
 {
-	check(ShouldRenderDistanceFieldLighting(Scene->DistanceFieldSceneData, Views));
-	check(!Scene->DistanceFieldSceneData.HasPendingOperations());
+	const FDistanceFieldSceneExtension& DistanceFieldSceneData = Scene->GetExtension<FDistanceFieldSceneExtension>();
+	check(DistanceFieldSceneData.ShouldRenderDistanceFieldLighting(Views));
 
 	RDG_EVENT_SCOPE(GraphBuilder, "DistanceFieldLighting");
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_RenderDistanceFieldLighting);
@@ -917,7 +925,7 @@ void FSceneRenderer::RenderDistanceFieldLighting(
 	if (bListMeshDistanceFieldsMemoryNextFrame)
 	{
 		bListMeshDistanceFieldsMemoryNextFrame = false;
-		Scene->DistanceFieldSceneData.ListMeshDistanceFields(true);
+		DistanceFieldSceneData.ListMeshDistanceFields(true);
 	}
 	
 	// We only need this texture if we need to copy multiple view outputs to an texture atlas
@@ -940,7 +948,7 @@ void FSceneRenderer::RenderDistanceFieldLighting(
 		ComputeDistanceFieldNormal(GraphBuilder, View, SceneTextures, DistanceFieldNormal, Parameters);
 
 		const FIntPoint TileListGroupSize = GetTileListGroupSizeForView(View);
-		const int32 MaxSceneObjects = FMath::DivideAndRoundUp(Scene->DistanceFieldSceneData.NumObjectsInBuffer, 256) * 256;
+		const int32 MaxSceneObjects = FMath::DivideAndRoundUp(DistanceFieldSceneData.NumObjectsInBuffer, 256) * 256;
 		const bool bAllow16BitIndices = !IsMetalPlatform(View.GetShaderPlatform());
 
 		FRDGBufferRef ObjectTilesIndirectArguments = nullptr;

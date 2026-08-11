@@ -47,6 +47,7 @@
 #include "RHIResources.h"
 #include "RHIStaticStates.h"
 #include "ScenePrivate.h"
+#include "DistanceField/DistanceFieldSceneExtension.h"
 #include "SceneRendering.h"
 #include "SceneView.h"
 #include "Shader.h"
@@ -842,7 +843,7 @@ static void ComputeUpdateRegionsAndUpdateViewState(
 
 	// Cache the heightfields update region boxes for fast reuse for each clip region.
 	TArray<FBox> PendingStreamingHeightfieldBoxes;
-	for (const FPrimitiveSceneInfo* HeightfieldPrimitive : Scene->DistanceFieldSceneData.HeightfieldPrimitives)
+	for (const FPrimitiveSceneInfo* HeightfieldPrimitive : Scene->GetExtension<FDistanceFieldSceneExtension>().HeightfieldPrimitives)
 	{
 		if (HeightfieldPrimitive->Proxy->HeightfieldHasPendingStreaming())
 		{
@@ -1134,6 +1135,8 @@ static void ComputeUpdateRegionsAndUpdateViewState(
 			}
 		}
 
+		const FDistanceFieldSceneExtension& DistanceFieldSceneData = Scene->GetExtension<FDistanceFieldSceneExtension>();
+
 		for (int32 ClipmapIndex = 0; ClipmapIndex < NumClipmaps; ClipmapIndex++)
 		{
 			FGlobalDistanceFieldClipmapState& ClipmapViewState = GlobalDistanceFieldData.ClipmapState[ClipmapIndex];
@@ -1149,7 +1152,7 @@ static void ComputeUpdateRegionsAndUpdateViewState(
 			for (uint32 CacheType = 0; CacheType < GDF_Num; CacheType++)
 			{
 				const uint32 DestCacheType = GAOGlobalDistanceFieldCacheMostlyStaticSeparately ? CacheType : GDF_Full;
-				ClipmapViewState.Cache[DestCacheType].PrimitiveModifiedBounds.Append(Scene->DistanceFieldSceneData.PrimitiveModifiedBounds[CacheType]);
+				ClipmapViewState.Cache[DestCacheType].PrimitiveModifiedBounds.Append(DistanceFieldSceneData.PrimitiveModifiedBounds[CacheType]);
 			}
 
 			const bool bForceFullUpdate = bSharedDataReallocated
@@ -1158,7 +1161,7 @@ static void ComputeUpdateRegionsAndUpdateViewState(
 				// Detect when max occlusion distance has changed
 				|| ClipmapViewState.CachedClipmapExtent != ClipmapExtent
 				|| ClipmapViewState.CacheMostlyStaticSeparately != GAOGlobalDistanceFieldCacheMostlyStaticSeparately
-				|| ClipmapViewState.LastUsedSceneDataForFullUpdate != &Scene->DistanceFieldSceneData
+				|| ClipmapViewState.LastUsedSceneDataForFullUpdate != &DistanceFieldSceneData
 				|| GAOGlobalDistanceFieldForceFullUpdate
 				|| GAOGlobalDistanceFieldForceUpdateOnce
 				|| GDFReadbackRequest != nullptr;
@@ -1191,7 +1194,7 @@ static void ComputeUpdateRegionsAndUpdateViewState(
 					ClipmapViewState.FullUpdateOriginInPages = PageGridCenter;
 					GlobalDistanceFieldData.bInitializedOrigins = true;
 					GlobalDistanceFieldData.bPendingReset = true;
-					ClipmapViewState.LastUsedSceneDataForFullUpdate = &Scene->DistanceFieldSceneData;
+					ClipmapViewState.LastUsedSceneDataForFullUpdate = &DistanceFieldSceneData;
 				}
 
 				const FGlobalDFCacheType StartCacheType = GAOGlobalDistanceFieldCacheMostlyStaticSeparately ? GDF_MostlyStatic : GDF_Full;
@@ -1291,7 +1294,7 @@ static void ComputeUpdateRegionsAndUpdateViewState(
 					}
 
 					// Push full update when mesh SDF streaming is done
-					if (!Scene->DistanceFieldSceneData.HasPendingStreaming() && GlobalDistanceFieldData.DeferredUpdatesForMeshSDFStreaming[CacheType].Remove(ClipmapIndex))
+					if (!DistanceFieldSceneData.HasPendingStreaming() && GlobalDistanceFieldData.DeferredUpdatesForMeshSDFStreaming[CacheType].Remove(ClipmapIndex))
 					{
 						// Push full update
 						Clipmap.UpdateBounds.Reset();
@@ -2239,7 +2242,7 @@ static void UpdateGlobalDistanceFieldCache(
 {
 	RDG_EVENT_SCOPE(GraphBuilder, "Update %s", CacheType == GDF_MostlyStatic ? TEXT("MostlyStatic") : TEXT("Movable"));
 
-	const FDistanceFieldSceneData& DistanceFieldSceneData = Scene->DistanceFieldSceneData;
+	const FDistanceFieldSceneExtension& DistanceFieldSceneData = Scene->GetExtension<FDistanceFieldSceneExtension>();
 	TArray<FGlobalDistanceFieldPackedClipmap, TInlineAllocator<GlobalDistanceField::MaxClipmaps>> PackedClipmaps;
 
 	// Gather clipmaps to update
@@ -2350,7 +2353,7 @@ static void UpdateGlobalDistanceFieldCache(
 		{
 			for (int32 HeightfieldPrimitiveIndex = 0; HeightfieldPrimitiveIndex < NumHeightfieldPrimitives; HeightfieldPrimitiveIndex++)
 			{
-				const FPrimitiveSceneInfo* HeightfieldPrimitiveSceneInfo = Scene->DistanceFieldSceneData.HeightfieldPrimitives[HeightfieldPrimitiveIndex];
+				const FPrimitiveSceneInfo* HeightfieldPrimitiveSceneInfo = DistanceFieldSceneData.HeightfieldPrimitives[HeightfieldPrimitiveIndex];
 				const FPrimitiveSceneProxy* HeightfieldPrimitiveProxy = HeightfieldPrimitiveSceneInfo->Proxy;
 				const FBoxSphereBounds& PrimitiveBounds = HeightfieldPrimitiveProxy->GetBounds();
 				const uint32 GPUSceneInstanceIndex = InstanceDataAllocations[HeightfieldPrimitiveSceneInfo->GetPersistentIndex()].InstanceSceneDataOffset;
@@ -2383,8 +2386,8 @@ static void UpdateGlobalDistanceFieldCache(
 
 	if (PageAtlasTexture)
 	{
-		FDistanceFieldObjectBufferParameters DistanceFieldObjectBuffers = DistanceField::SetupObjectBufferParameters(GraphBuilder, DistanceFieldSceneData);
-		FDistanceFieldAtlasParameters DistanceFieldAtlas = DistanceField::SetupAtlasParameters(GraphBuilder, DistanceFieldSceneData);
+		FDistanceFieldObjectBufferParameters DistanceFieldObjectBuffers = DistanceFieldSceneData.SetupObjectBufferParameters(GraphBuilder);
+		FDistanceFieldAtlasParameters DistanceFieldAtlas = DistanceFieldSceneData.SetupAtlasParameters(GraphBuilder);
 
 		// Allocate buffers for objects culled to clipmaps
 		const uint32 ObjectIndexBufferStride = FMath::RoundUpToPowerOfTwo(DistanceFieldSceneData.NumObjectsInBuffer);
@@ -2396,7 +2399,7 @@ static void UpdateGlobalDistanceFieldCache(
 		bool bAnyClipmapHasPendingStreamingReadback = false;
 		for (FGlobalDistanceFieldPackedClipmap& PackedClipmap : PackedClipmaps)
 		{
-			if (Scene->DistanceFieldSceneData.NumObjectsInBuffer > 0)
+			if (DistanceFieldSceneData.NumObjectsInBuffer > 0)
 			{
 				PackedClipmap.bRecacheClipmapsWithPendingStreaming =
 					GAOGlobalDistanceFieldRecacheClipmapsWithPendingStreaming != 0 &&
@@ -2483,7 +2486,7 @@ static void UpdateGlobalDistanceFieldCache(
 		}
 
 		// Cull the global objects to the update regions
-		if (Scene->DistanceFieldSceneData.NumObjectsInBuffer > 0)
+		if (DistanceFieldSceneData.NumObjectsInBuffer > 0)
 		{
 			uint32 AcceptOftenMovingObjectsOnlyValue = 0;
 
@@ -2738,7 +2741,7 @@ static void UpdateGlobalDistanceFieldCache(
 		}
 
 		// Cull objects into a cull grid
-		if (Scene->DistanceFieldSceneData.NumObjectsInBuffer > 0)
+		if (DistanceFieldSceneData.NumObjectsInBuffer > 0)
 		{
 			for (int32 PackedClipmapIndex = 0; PackedClipmapIndex < PackedClipmaps.Num(); ++PackedClipmapIndex)
 			{
@@ -2822,7 +2825,7 @@ static void UpdateGlobalDistanceFieldCache(
 			PassParameters->PreViewTranslationLow = PackedClipmap.PreViewTranslation.Low;
 
 			FAllocatePagesCS::FPermutationDomain PermutationVector;
-			PermutationVector.Set<FAllocatePagesCS::FProcessDistanceFields>(Scene->DistanceFieldSceneData.NumObjectsInBuffer > 0);
+			PermutationVector.Set<FAllocatePagesCS::FProcessDistanceFields>(DistanceFieldSceneData.NumObjectsInBuffer > 0);
 			PermutationVector.Set<FAllocatePagesCS::FMarkedHeightfieldPageBuffer>(PackedClipmap.MarkedHeightfieldPageBuffer != nullptr);
 			PermutationVector.Set<FAllocatePagesCS::FComposeParentDistanceField>(ParentPageTableLayerTexture != nullptr);
 			PermutationVector.Set<FAllocatePagesCS::FOffsetDataStructure>(GDistanceFieldOffsetDataStructure);
@@ -2907,7 +2910,7 @@ static void UpdateGlobalDistanceFieldCache(
 
 			for (const FGlobalDistanceFieldPackedClipmap& PackedClipmap : PackedClipmaps)
 			{
-				if (Scene->DistanceFieldSceneData.NumObjectsInBuffer > 0 || PackedClipmap.UpdateRegionHeightfield.ComponentDescriptions.Num() > 0)
+				if (DistanceFieldSceneData.NumObjectsInBuffer > 0 || PackedClipmap.UpdateRegionHeightfield.ComponentDescriptions.Num() > 0)
 				{
 					FCompositeObjectsIntoPagesCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FCompositeObjectsIntoPagesCS::FParameters>();
 					PassParameters->RWPageAtlasTexture = PageAtlasTextureUAV;
@@ -2924,7 +2927,7 @@ static void UpdateGlobalDistanceFieldCache(
 
 					FCompositeObjectsIntoPagesCS::FPermutationDomain PermutationVector;
 					PermutationVector.Set<FCompositeObjectsIntoPagesCS::FComposeParentDistanceField>(ParentPageTableLayerTexture != nullptr);
-					PermutationVector.Set<FCompositeObjectsIntoPagesCS::FProcessDistanceFields>(Scene->DistanceFieldSceneData.NumObjectsInBuffer > 0);
+					PermutationVector.Set<FCompositeObjectsIntoPagesCS::FProcessDistanceFields>(DistanceFieldSceneData.NumObjectsInBuffer > 0);
 					PermutationVector.Set<FCompositeObjectsIntoPagesCS::FCompositeCoverageAtlas>(CoverageAtlasTexture != nullptr);
 					PermutationVector.Set<FCompositeObjectsIntoPagesCS::FOffsetDataStructure>(GDistanceFieldOffsetDataStructure);
 					auto ComputeShader = View.ShaderMap->GetShader<FCompositeObjectsIntoPagesCS>(PermutationVector);
@@ -2947,12 +2950,12 @@ static void UpdateGlobalDistanceFieldCache(
 
 			for (const FGlobalDistanceFieldPackedClipmap& PackedClipmap : PackedClipmaps)
 			{
-				if (Scene->DistanceFieldSceneData.NumObjectsInBuffer > 0 || PackedClipmap.UpdateRegionHeightfield.ComponentDescriptions.Num() > 0)
+				if (DistanceFieldSceneData.NumObjectsInBuffer > 0 || PackedClipmap.UpdateRegionHeightfield.ComponentDescriptions.Num() > 0)
 				{
 					FCompositeObjectsIntoObjectGridPagesCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FCompositeObjectsIntoObjectGridPagesCS::FParameters>();
 					PassParameters->RWPageObjectGridBuffer = PageObjectGridBufferUAV;
 					PassParameters->IndirectArgBuffer = PackedClipmap.BuildObjectGridIndirectArgBuffer;
-					PassParameters->DistanceFieldObjectBuffers = DistanceField::SetupObjectBufferParameters(GraphBuilder, DistanceFieldSceneData);
+					PassParameters->DistanceFieldObjectBuffers = DistanceFieldSceneData.SetupObjectBufferParameters(GraphBuilder);
 					PassParameters->DistanceFieldAtlas = DistanceFieldAtlas;
 					PassParameters->GlobalDistanceFieldUpdateParameters = PackedClipmap.UpdateParameters;
 					PassParameters->ComposeTileBuffer = GraphBuilder.CreateSRV(PackedClipmap.PageComposeTileBuffer, PF_R32_UINT);
@@ -2963,7 +2966,7 @@ static void UpdateGlobalDistanceFieldCache(
 
 					FCompositeObjectsIntoObjectGridPagesCS::FPermutationDomain PermutationVector;
 					PermutationVector.Set<FCompositeObjectsIntoObjectGridPagesCS::FComposeParentDistanceField>(ParentPageTableLayerTexture != nullptr);
-					PermutationVector.Set<FCompositeObjectsIntoObjectGridPagesCS::FProcessDistanceFields>(Scene->DistanceFieldSceneData.NumObjectsInBuffer > 0);
+					PermutationVector.Set<FCompositeObjectsIntoObjectGridPagesCS::FProcessDistanceFields>(DistanceFieldSceneData.NumObjectsInBuffer > 0);
 					PermutationVector.Set<FCompositeObjectsIntoObjectGridPagesCS::FOffsetDataStructure>(GDistanceFieldOffsetDataStructure);
 					auto ComputeShader = View.ShaderMap->GetShader<FCompositeObjectsIntoObjectGridPagesCS>(PermutationVector);
 
@@ -3196,7 +3199,7 @@ void UpdateGlobalDistanceFieldVolume(
 {
 	RDG_RHI_EVENT_SCOPE_STAT(GraphBuilder, GlobalDistanceFieldUpdate, "GlobalDistanceFieldUpdate");
 
-	const FDistanceFieldSceneData& DistanceFieldSceneData = Scene->DistanceFieldSceneData;
+	const FDistanceFieldSceneExtension& DistanceFieldSceneData = Scene->GetExtension<FDistanceFieldSceneExtension>();
 	bool bNeedsFinalizeAccess = true;
 
 	if (DistanceFieldSceneData.NumObjectsInBuffer > 0 || DistanceFieldSceneData.HeightfieldPrimitives.Num() > 0)

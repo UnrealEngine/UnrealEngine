@@ -16,6 +16,7 @@
 #include "ScenePrivate.h"
 #include "IndirectLightingSceneExtension.h"
 #include "ScenePrimitiveDataRenderer.h"
+#include "DistanceField/DistanceFieldSceneExtension.h"
 #include "SceneProxies/SkyLightSceneProxy.h"
 #include "SceneUtils.h"
 #include "RHIStaticStates.h"
@@ -543,8 +544,9 @@ void SetupCapsuleShadowingParameters(
 	const float CosFadeStartAngleValue = FMath::Cos(GCapsuleShadowFadeAngleFromVertical);
 	Parameters.CosFadeStartAngle = FVector2f(CosFadeStartAngleValue, 1.0f / (1.0f - CosFadeStartAngleValue));
 
-	Parameters.DFObjectBufferParameters = DistanceField::SetupObjectBufferParameters(GraphBuilder, Scene.DistanceFieldSceneData);
-	Parameters.DFAtlasParameters = DistanceField::SetupAtlasParameters(GraphBuilder, Scene.DistanceFieldSceneData);
+	const FDistanceFieldSceneExtension& DistanceFieldSceneData = Scene.GetExtension<FDistanceFieldSceneExtension>();
+	Parameters.DFObjectBufferParameters = DistanceFieldSceneData.SetupObjectBufferParameters(GraphBuilder);
+	Parameters.DFAtlasParameters = DistanceFieldSceneData.SetupAtlasParameters(GraphBuilder);
 }
 
 bool FCapsuleShadowSceneExtensionRenderer::RenderCapsuleDirectShadows(
@@ -873,6 +875,11 @@ static IndirectCapsuleShadowsResources CreateIndirectCapsuleShadowsResources(
 
 	const float CosFadeStartAngle = FMath::Cos(GCapsuleShadowFadeAngleFromVertical);
 	const FSkyLightSceneProxy* SkyLight = Scene.SkyLight;
+	const FDistanceFieldSceneExtension& DistanceFieldSceneData = Scene.GetExtension<FDistanceFieldSceneExtension>();
+
+	// Mesh DF inset shadows need the DF scene, which is never prepared when distance fields are disabled
+	// (must mirror ShouldPrepareDistanceFieldScene, or the caster indices reference buffers that were never uploaded).
+	const bool bMeshDistanceFieldsAvailable = DoesProjectSupportDistanceFields() && ShouldCompileDistanceFieldShaders(Scene.GetShaderPlatform());
 
 	TArray<FCapsuleShape3f> CapsuleShapeData;
 	TArray<FVector4f> CapsuleLightSourceData;
@@ -956,10 +963,18 @@ static IndirectCapsuleShadowsResources CreateIndirectCapsuleShadowsResources(
 				if (GroupPrimitiveSceneInfo->Proxy->CastsDynamicShadow())
 				{
 					GroupPrimitiveSceneInfo->Proxy->GetShadowShapes(PreViewTranslation, CapsuleShapeData);
-					
-					if (GroupPrimitiveSceneInfo->Proxy->HasDistanceFieldRepresentation())
+
+					if (bMeshDistanceFieldsAvailable && GroupPrimitiveSceneInfo->Proxy->HasDistanceFieldRepresentation())
 					{
-						MeshDistanceFieldCasterIndices.Append(GroupPrimitiveSceneInfo->DistanceFieldInstanceIndices);
+						// Instances rejected by the DF scene (degenerate scale, instance count overflow) hold -1,
+						// which must not reach the GPU as an object index.
+						for (int32 InstanceIndex : DistanceFieldSceneData.GetPrimitiveInstanceIndices(ShadowGroupPrimitiveId))
+						{
+							if (InstanceIndex >= 0)
+							{
+								MeshDistanceFieldCasterIndices.Add(InstanceIndex);
+							}
+						}
 					}
 				}
 			}
