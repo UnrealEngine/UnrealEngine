@@ -12,6 +12,7 @@
 #include "Sound/SoundNodeQualityLevel.h"
 #include "Sound/SoundNodeRandom.h"
 #include "Sound/SoundNodeSoundClass.h"
+#include "Sound/SoundNodeAssetReferencer.h"
 #include "Sound/SoundNodeWavePlayer.h"
 #include "GameFramework/GameUserSettings.h"
 #include "AudioCompressionSettingsUtils.h"
@@ -29,6 +30,13 @@
 
 int32 USoundCue::CachedQualityLevel = -1;
 
+static int32 GRefreshSoundCueAggregateOnWaveLoad = 1;
+static FAutoConsoleVariableRef CVarRefreshSoundCueAggregateOnWaveLoad(
+	TEXT("au.SoundCue.RefreshAggregateOnWaveLoad"),
+	GRefreshSoundCueAggregateOnWaveLoad,
+	TEXT("If enabled, SoundCues recompute Aggregate values from wave players once those waves finish loading"),
+	ECVF_Default);
+
 #if WITH_EDITOR
 TSharedPtr<ISoundCueAudioEditor> USoundCue::SoundCueAudioEditor = nullptr;
 #endif // WITH_EDITOR
@@ -41,6 +49,10 @@ USoundCue::USoundCue(const FObjectInitializer& ObjectInitializer)
 	SubtitlePriority = DEFAULT_SUBTITLE_PRIORITY;
 	CookedQualityIndex = INDEX_NONE;
 	bIsRetainingAudio = false;
+	
+#if !WITH_EDITOR
+	bRuntimeAggregatesCached = false;
+#endif
 }
 
 #if WITH_EDITOR
@@ -70,24 +82,42 @@ void USoundCue::CacheAggregateValues()
 	if (FirstNode)
 	{
 		FirstNode->ConditionalPostLoad();
-
-		if (GIsEditor)
-		{
-			const float NewDuration = FirstNode->GetDuration();
+		
+		const float NewDuration = FirstNode->GetDuration();
 #if WITH_EDITOR
-			if (!FMath::IsNearlyEqual(NewDuration, Duration) && FMath::IsNearlyZero(Duration))
-			{
-				UE_LOGF(LogAudio, Display, "Cached duration for Sound Cue %ls was zero and has changed. Consider manually Re-saving the asset", *GetFullName());
-			}
-#endif // #if WITH_EDITOR
-			Duration = NewDuration;
+		if (!FMath::IsNearlyEqual(NewDuration, Duration) && FMath::IsNearlyZero(Duration))
+		{
+			UE_LOGF(LogAudio, Display, "Cached duration for Sound Cue %ls was zero and has changed. Consider manually Re-saving the asset", *GetFullName());
 		}
-
+#endif // #if WITH_EDITOR
+		Duration = NewDuration;
+		
 		MaxDistance = ComputeMaxDistance();
 		bHasDelayNode = FirstNode->HasDelayNode();
 		bHasConcatenatorNode = FirstNode->HasConcatenatorNode();
 		bHasPlayWhenSilent = FirstNode->IsPlayWhenSilent();
 		bHasAttenuationNode = FirstNode->HasAttenuationNode();
+		
+#if !WITH_EDITOR
+		if (bRuntimeAggregatesCached)
+		{
+			return;
+		}
+		
+		// Only settle the runtime aggregate once every referenced wave is loaded
+		bool bAllWavesLoaded = true;
+		TArray<USoundNodeWavePlayer*> WavePlayerNodes;
+		RecursiveFindNode<USoundNodeWavePlayer>(FirstNode, WavePlayerNodes);
+		for (const USoundNodeWavePlayer* WavePlayerNode : WavePlayerNodes)
+		{
+			if (!WavePlayerNode->IsSoundWaveLoaded())
+			{
+				bAllWavesLoaded = false;
+				break;
+			}
+		}
+		bRuntimeAggregatesCached = bAllWavesLoaded;
+#endif
 	}
 }
 
@@ -219,6 +249,20 @@ void USoundCue::PostLoad()
 	}
 
 	CacheAggregateValues();
+
+#if !WITH_EDITOR	
+	check(IsInGameThread());
+		
+	if (GRefreshSoundCueAggregateOnWaveLoad && !bRuntimeAggregatesCached)
+	{
+		TArray<USoundNodeAssetReferencer*> AssetReferencerNodes;
+		RecursiveFindNode<USoundNodeAssetReferencer>(FirstNode, AssetReferencerNodes);
+		for (USoundNodeAssetReferencer* AssetReferencerNode : AssetReferencerNodes)
+		{
+			AssetReferencerNode->OnAssetLoaded.AddUObject(this, &USoundCue::CacheAggregateValues);
+		}
+	}
+#endif
 	
 	ESoundWaveLoadingBehavior SoundClassLoadingBehavior = ESoundWaveLoadingBehavior::Inherited;
 
@@ -1039,4 +1083,3 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS // Disable deprecations because ParamsToSet 
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	return MoveTemp(AccumulatedParameters);
 }
-

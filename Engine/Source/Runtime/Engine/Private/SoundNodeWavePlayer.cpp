@@ -106,6 +106,12 @@ void USoundNodeWavePlayer::LoadAsset(bool bAddToRoot)
 			}
 		}
 	}
+
+	// Wave already loaded (sync load or already in memory): notify now; async loads notify on completion.
+	if (SoundWave && !bAsyncLoading)
+	{
+		OnAssetLoaded.Broadcast();
+	}
 }
 
 void USoundNodeWavePlayer::ClearAssetReferences()
@@ -128,6 +134,9 @@ void USoundNodeWavePlayer::OnSoundWaveLoaded(const FName& PackageName, UPackage*
 		}
 	}
 	bAsyncLoading = false;
+
+	// Async load finished: notify owners that this node's asset is loaded.
+	OnAssetLoaded.Broadcast();
 }
 
 void USoundNodeWavePlayer::SetSoundWave(USoundWave* InSoundWave)
@@ -265,6 +274,11 @@ bool USoundNodeWavePlayer::IsPlayWhenSilent() const
 		return SoundWave->VirtualizationMode == EVirtualizationMode::PlayWhenSilent;
 	}
 	return false;
+}
+
+bool USoundNodeWavePlayer::IsSoundWaveLoaded() const
+{
+	return SoundWave && !SoundWave->HasAnyFlags(RF_NeedLoad);
 }
 
 #if WITH_EDITOR
