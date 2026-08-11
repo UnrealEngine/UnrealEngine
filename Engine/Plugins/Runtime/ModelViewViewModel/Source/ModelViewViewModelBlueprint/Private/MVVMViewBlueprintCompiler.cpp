@@ -23,7 +23,6 @@
 #include "Templates/ValueOrError.h"
 #include "Types/MVVMBindingName.h"
 #include "UObject/UnrealType.h"
-#include "UObject/UObjectThreadContext.h"
 #include "Validation/MVVMMaterialParameterValidator.h"
 #include "View/MVVMViewClass.h"
 #include "View/MVVMViewModelContextResolver.h"
@@ -83,113 +82,6 @@ FAutoConsoleCommand CVarTestGenerateSetter(
 	})
 );
 #endif
-
-namespace BindingDiagnostic
-{
-/**
- * Diagnostic helpers for the intermittent 'The property path X is invalid. Error:10/11/12' failures seen while
- * cooking or loading uncooked data.
- */
-
-/** Format an object's path with the loading/lifetime state that matters when diagnosing a load-ordering race. */
-FString GetObjectStateString(const UObject* Object)
-{
-	if (Object == nullptr)
-	{
-		return TEXT("<null>");
-	}
-
-	TStringBuilder<512> Builder;
-	Builder << Object->GetPathName();
-	Builder << TEXT(" [");
-	bool bFirstState = true;
-	auto AddState = [&Builder, &bFirstState](bool bValue, const TCHAR* Name)
-	{
-		if (bValue)
-		{
-			if (!bFirstState)
-			{
-				Builder << TEXT("|");
-			}
-			Builder << Name;
-			bFirstState = false;
-		}
-	};
-	AddState(Object->HasAnyFlags(RF_NeedLoad), TEXT("NeedLoad"));
-	AddState(Object->HasAnyFlags(RF_NeedPostLoad), TEXT("NeedPostLoad"));
-	AddState(Object->HasAnyFlags(RF_NeedPostLoadSubobjects), TEXT("NeedPostLoadSubobjects"));
-	AddState(Object->HasAnyFlags(RF_WasLoaded), TEXT("WasLoaded"));
-	AddState(Object->HasAnyFlags(RF_LoadCompleted), TEXT("LoadCompleted"));
-	AddState(Object->HasAnyFlags(RF_ClassDefaultObject), TEXT("CDO"));
-	AddState(Object->HasAnyFlags(RF_Transient), TEXT("Transient"));
-	AddState(Object->HasAnyFlags(RF_NewerVersionExists), TEXT("NewerVersionExists"));
-	AddState(Object->HasAnyInternalFlags(EInternalObjectFlags::Async), TEXT("Async"));
-	AddState(Object->HasAnyInternalFlags(EInternalObjectFlags_AsyncLoading), TEXT("AsyncLoading"));
-	AddState(Object->GetLinker() != nullptr, TEXT("HasLinker"));
-	if (const UClass* AsClass = Cast<const UClass>(Object))
-	{
-		AddState(AsClass->HasAnyClassFlags(CLASS_NewerVersionExists), TEXT("CLASS_NewerVersionExists"));
-		AddState(AsClass->bLayoutChanging, TEXT("LayoutChanging"));
-		AddState(AsClass->GetDefaultObject(false) == nullptr, TEXT("NoCDO"));
-	}
-	Builder << TEXT("]");
-	return Builder.ToString();
-}
-
-/** Format the global loading state to correlate a failure with the async loading thread or a sync load in flight. */
-FString GetLoadingContextString()
-{
-	FUObjectThreadContext& ThreadContext = FUObjectThreadContext::Get();
-	TStringBuilder<512> Builder;
-	Builder << TEXT("GameThread=") << (IsInGameThread() ? TEXT("Y") : TEXT("N"));
-	Builder << TEXT(", AsyncLoadingThread=") << (IsInAsyncLoadingThread() ? TEXT("Y") : TEXT("N"));
-	Builder << TEXT(", IsAsyncLoading=") << (IsAsyncLoading() ? TEXT("Y") : TEXT("N"));
-	Builder << TEXT(", RoutingPostLoad=") << (ThreadContext.IsRoutingPostLoad ? TEXT("Y") : TEXT("N"));
-	Builder << TEXT(", IsSavingPackage=") << (UE::IsSavingPackage(nullptr) ? TEXT("Y") : TEXT("N"));
-	if (FUObjectSerializeContext* SerializeContext = ThreadContext.GetSerializeContext())
-	{
-		Builder << TEXT(", ObjBeginLoadCount=") << SerializeContext->GetBeginLoadCount();
-		Builder << TEXT(", SerializedObject=");
-		if (SerializeContext->SerializedObject)
-		{
-			Builder << SerializeContext->SerializedObject->GetPathName();
-		}
-		else
-		{
-			Builder << TEXT("<none>");
-		}
-	}
-	return Builder.ToString();
-}
-
-/** Describe one resolved path segment: what it resolved to (if anything) and the load state of the struct that owns it. */
-FString GetFieldVariantString(const UE::MVVM::FMVVMConstFieldVariant& Field)
-{
-	if (Field.IsEmpty())
-	{
-		return TEXT("<empty - the field name did not resolve to a property or function>");
-	}
-	if (Field.IsProperty())
-	{
-		const FProperty* Property = Field.GetProperty();
-		if (Property == nullptr)
-		{
-			return TEXT("<property variant with null FProperty>");
-		}
-		return FString::Printf(TEXT("Property '%s' owned by %s"), *Property->GetName(), *GetObjectStateString(Property->GetOwnerStruct()));
-	}
-	if (Field.IsFunction())
-	{
-		const UFunction* Function = Field.GetFunction();
-		if (Function == nullptr)
-		{
-			return TEXT("<function variant with null UFunction>");
-		}
-		return FString::Printf(TEXT("Function '%s' owned by %s"), *Function->GetName(), *GetObjectStateString(Function->GetOwnerClass()));
-	}
-	return TEXT("<unknown variant type>");
-}
-} //namespace BindingDiagnostic
 
 static const FText CouldNotCreateSourceFieldPathFormat = LOCTEXT("CouldNotCreateSourceFieldPath", "Couldn't create the source field path '{0}'. {1}. Error:{2}");
 static const FText CouldNotCreateDestinationFieldPathFormat = LOCTEXT("CouldNotCreateDestinationFieldPath", "Couldn't create the destination field path '{0}'. {1}");
@@ -4799,109 +4691,8 @@ TArray<FMVVMConstFieldVariant> FMVVMViewBlueprintCompiler::AppendBaseField(const
 
 	check(Class);
 	FMVVMConstFieldVariant NewProperty = BindingHelper::FindFieldByName(Class, FMVVMBindingName(PropertyName));
-	if (NewProperty.IsEmpty() && Private::CVarLogInvalidBindingVerbose->GetBool())
-	{
-		// This is the earliest point where the intermittent Error:10/11/12 failures materialize: the widget or
-		// viewmodel property is missing from the class we resolve against. Dump the class hierarchy load state to
-		// tell a load-ordering race (class not fully loaded/linked) apart from a genuinely missing member.
-		UE_LOG(LogMVVM, Warning, TEXT("[BindingDiagnostic] AppendBaseField could not resolve base field '%s' on class %s. LoadingContext: %s"),
-			*PropertyName.ToString(),
-			*Private::BindingDiagnostic::GetObjectStateString(Class),
-			*Private::BindingDiagnostic::GetLoadingContextString());
-		for (const UClass* SuperClass = Class->GetSuperClass(); SuperClass; SuperClass = SuperClass->GetSuperClass())
-		{
-			UE_LOG(LogMVVM, Warning, TEXT("[BindingDiagnostic]   Super: %s"), *Private::BindingDiagnostic::GetObjectStateString(SuperClass));
-		}
-	}
 	Properties.Insert(NewProperty, 0);
 	return Properties;
-}
-
-
-void FMVVMViewBlueprintCompiler::LogFieldPathDiagnostics(const UWidgetBlueprintGeneratedClass* Class, const FMVVMBlueprintPropertyPath& PropertyPath, TArrayView<const FMVVMConstFieldVariant> GeneratedFields, TArrayView<const FMVVMConstFieldVariant> SkeletalGeneratedFields, int32 ErrorNumber, const TCHAR* FailedStep, const FString& FailureReason) const
-{
-	if (!Private::CVarLogInvalidBindingVerbose->GetBool())
-	{
-		return;
-	}
-
-	const UWidgetBlueprint* WidgetBlueprint = WidgetBlueprintCompilerContext.WidgetBlueprint();
-	UE_LOG(LogMVVM, Warning, TEXT("[BindingDiagnostic] CreateFieldContext failed while compiling '%s' (Error:%d, Step:%s)"),
-		WidgetBlueprint ? *WidgetBlueprint->GetPathName() : TEXT("<null>"), ErrorNumber, FailedStep);
-	UE_LOG(LogMVVM, Warning, TEXT("[BindingDiagnostic]   Reason: %s"), *FailureReason);
-	UE_LOG(LogMVVM, Warning, TEXT("[BindingDiagnostic]   LoadingContext: %s"), *Private::BindingDiagnostic::GetLoadingContextString());
-	UE_LOG(LogMVVM, Warning, TEXT("[BindingDiagnostic]   PropertyPath: '%s'"), *Private::PropertyPathToString(Class, BlueprintView.Get(), PropertyPath));
-
-	// The raw names as stored in the asset. These are available even when a name failed to resolve to a field.
-	{
-		TStringBuilder<512> RawNames;
-		for (const FName& FieldName : PropertyPath.GetFieldNames(Class))
-		{
-			if (RawNames.Len() > 0)
-			{
-				RawNames << TEXT(".");
-			}
-			RawNames << FieldName;
-		}
-		const EMVVMBlueprintFieldPathSource FieldPathSource = WidgetBlueprint ? PropertyPath.GetSource(WidgetBlueprint) : EMVVMBlueprintFieldPathSource::None;
-		UE_LOG(LogMVVM, Warning, TEXT("[BindingDiagnostic]   RawFieldNames: '%s' (Source: %s, bIsComponent: %s)"),
-			RawNames.ToString(),
-			*UEnum::GetValueAsString(FieldPathSource),
-			PropertyPath.IsComponent() ? TEXT("true") : TEXT("false"));
-
-		// Dump the load state of the object the path starts from.
-		switch (FieldPathSource)
-		{
-		case EMVVMBlueprintFieldPathSource::Widget:
-		{
-			const FName WidgetName = PropertyPath.GetWidgetName();
-			UWidget* const* FoundWidget = WidgetNameToWidgetPointerMap.Find(WidgetName);
-			UE_LOG(LogMVVM, Warning, TEXT("[BindingDiagnostic]   SourceWidget '%s': %s"), *WidgetName.ToString(),
-				FoundWidget ? *Private::BindingDiagnostic::GetObjectStateString(*FoundWidget) : TEXT("<not in WidgetNameToWidgetPointerMap>"));
-			if (FoundWidget && *FoundWidget)
-			{
-				UE_LOG(LogMVVM, Warning, TEXT("[BindingDiagnostic]   SourceWidgetClass: %s"), *Private::BindingDiagnostic::GetObjectStateString((*FoundWidget)->GetClass()));
-			}
-			break;
-		}
-		case EMVVMBlueprintFieldPathSource::ViewModel:
-		{
-			const FMVVMBlueprintViewModelContext* ViewModelContext = BlueprintView ? BlueprintView->FindViewModelInHierarchy(PropertyPath.GetViewModelId()) : nullptr;
-			if (ViewModelContext)
-			{
-				UE_LOG(LogMVVM, Warning, TEXT("[BindingDiagnostic]   SourceViewModel '%s' (Id: %s), Class: %s"),
-					*ViewModelContext->GetViewModelName().ToString(),
-					*PropertyPath.GetViewModelId().ToString(),
-					*Private::BindingDiagnostic::GetObjectStateString(ViewModelContext->GetViewModelClass()));
-			}
-			else
-			{
-				UE_LOG(LogMVVM, Warning, TEXT("[BindingDiagnostic]   SourceViewModel Id '%s' was not found in the view hierarchy."), *PropertyPath.GetViewModelId().ToString());
-			}
-			break;
-		}
-		default:
-			break;
-		}
-	}
-
-	// The classes the path segments are validated against.
-	UE_LOG(LogMVVM, Warning, TEXT("[BindingDiagnostic]   ResolveClass: %s"), *Private::BindingDiagnostic::GetObjectStateString(Class));
-	if (WidgetBlueprint)
-	{
-		UE_LOG(LogMVVM, Warning, TEXT("[BindingDiagnostic]   Blueprint GeneratedClass: %s"), *Private::BindingDiagnostic::GetObjectStateString(WidgetBlueprint->GeneratedClass));
-		UE_LOG(LogMVVM, Warning, TEXT("[BindingDiagnostic]   Blueprint SkeletonGeneratedClass: %s"), *Private::BindingDiagnostic::GetObjectStateString(WidgetBlueprint->SkeletonGeneratedClass));
-	}
-
-	// How each segment actually resolved.
-	for (int32 Index = 0; Index < GeneratedFields.Num(); ++Index)
-	{
-		UE_LOG(LogMVVM, Warning, TEXT("[BindingDiagnostic]   GeneratedFields[%d]: %s"), Index, *Private::BindingDiagnostic::GetFieldVariantString(GeneratedFields[Index]));
-	}
-	for (int32 Index = 0; Index < SkeletalGeneratedFields.Num(); ++Index)
-	{
-		UE_LOG(LogMVVM, Warning, TEXT("[BindingDiagnostic]   SkeletalGeneratedFields[%d]: %s"), Index, *Private::BindingDiagnostic::GetFieldVariantString(SkeletalGeneratedFields[Index]));
-	}
 }
 
 
@@ -4914,9 +4705,7 @@ TValueOrError<FMVVMViewBlueprintCompiler::FCreateFieldsResult, FText> FMVVMViewB
 		TValueOrError<FGetFieldsResult, FText> GetFieldResult = GetFields(Class, PropertyPath);
 		if (GetFieldResult.HasError())
 		{
-			FText GetFieldError = GetFieldResult.StealError();
-			LogFieldPathDiagnostics(Class, PropertyPath, TArrayView<const FMVVMConstFieldVariant>(), TArrayView<const FMVVMConstFieldVariant>(), ErrorNumber, TEXT("GetFields"), GetFieldError.ToString());
-			return MakeError(FText::Format(LOCTEXT("CreateFieldContextError", "{0}. Error:{1}"), GetFieldError, FText::AsNumber(ErrorNumber)));
+			return MakeError(FText::Format(LOCTEXT("CreateFieldContextError", "{0}. Error:{1}"), GetFieldResult.StealError(), FText::AsNumber(ErrorNumber)));
 		}
 
 		Result.GeneratedFrom = MoveTemp(GetFieldResult.GetValue().GeneratedFrom);
@@ -4925,10 +4714,8 @@ TValueOrError<FMVVMViewBlueprintCompiler::FCreateFieldsResult, FText> FMVVMViewB
 		Result.bIsComponent = PropertyPath.IsComponent();
 	}
 
-	FString InvalidPathReason;
-	if (!IsPropertyPathValid(WidgetBlueprintCompilerContext.WidgetBlueprint(), Result.GeneratedFields, &InvalidPathReason))
+	if (!IsPropertyPathValid(WidgetBlueprintCompilerContext.WidgetBlueprint(), Result.GeneratedFields))
 	{
-		LogFieldPathDiagnostics(Class, PropertyPath, Result.GeneratedFields, TArrayView<const FMVVMConstFieldVariant>(), ErrorNumber, TEXT("ValidateGeneratedFields"), InvalidPathReason);
 		return MakeError(FText::Format(Private::PropertyPathIsInvalidFormat, PropertyPathToText(Class, BlueprintView.Get(), PropertyPath), ErrorNumber));
 	}
 
@@ -4936,12 +4723,10 @@ TValueOrError<FMVVMViewBlueprintCompiler::FCreateFieldsResult, FText> FMVVMViewB
 	TValueOrError<TArray<FMVVMConstFieldVariant>, FText> SkeletalGeneratedFieldsResult = FieldPathHelper::GenerateFieldPathList(Result.GeneratedFields, bForSourceReading);
 	if (SkeletalGeneratedFieldsResult.HasError())
 	{
-		LogFieldPathDiagnostics(Class, PropertyPath, Result.GeneratedFields, TArrayView<const FMVVMConstFieldVariant>(), ErrorNumber, TEXT("GenerateFieldPathList"), SkeletalGeneratedFieldsResult.GetError().ToString());
 		return MakeError(FText::Format(Private::CouldNotCreateSourceFieldPathFormat, PropertyPathToText(Class, BlueprintView.Get(), PropertyPath), SkeletalGeneratedFieldsResult.GetError(), FText::AsNumber(ErrorNumber)));
 	}
-	if (!IsPropertyPathValid(WidgetBlueprintCompilerContext.WidgetBlueprint(), SkeletalGeneratedFieldsResult.GetValue(), &InvalidPathReason))
+	if (!IsPropertyPathValid(WidgetBlueprintCompilerContext.WidgetBlueprint(), SkeletalGeneratedFieldsResult.GetValue()))
 	{
-		LogFieldPathDiagnostics(Class, PropertyPath, Result.GeneratedFields, SkeletalGeneratedFieldsResult.GetValue(), ErrorNumber, TEXT("ValidateSkeletalGeneratedFields"), InvalidPathReason);
 		return MakeError(FText::Format(Private::CouldNotCreateSourceFieldPathFormat, PropertyPathToText(Class, BlueprintView.Get(), PropertyPath), LOCTEXT("NotAValidPropertyPath", "The path is not valid."), FText::AsNumber(ErrorNumber)));
 	}
 	Result.SkeletalGeneratedFields = SkeletalGeneratedFieldsResult.StealValue();
@@ -5230,21 +5015,9 @@ UMVVMViewClassExtension* FMVVMViewBlueprintCompiler::CreateViewClassExtension(TS
 	return nullptr;
 }
 
-bool FMVVMViewBlueprintCompiler::IsPropertyPathValid(const UBlueprint* Context, TArrayView<const FMVVMConstFieldVariant> PropertyPath, FString* OutInvalidReason)
+bool FMVVMViewBlueprintCompiler::IsPropertyPathValid(const UBlueprint* Context, TArrayView<const FMVVMConstFieldVariant> PropertyPath)
 {
-	auto SetReason = [OutInvalidReason](FString&& Reason)
-	{
-		if (OutInvalidReason)
-		{
-			*OutInvalidReason = MoveTemp(Reason);
-		}
-	};
-
 	const UStruct* CurrentContainer = Context->GeneratedClass ? Context->GeneratedClass : Context->SkeletonGeneratedClass;
-	if (CurrentContainer == nullptr && OutInvalidReason)
-	{
-		SetReason(FString::Printf(TEXT("The blueprint '%s' has neither a GeneratedClass nor a SkeletonGeneratedClass."), *Context->GetPathName()));
-	}
 	int32 PathLength = PropertyPath.Num();
 	for (int32 Index = 0; Index < PathLength; Index++)
 	{
@@ -5252,28 +5025,21 @@ bool FMVVMViewBlueprintCompiler::IsPropertyPathValid(const UBlueprint* Context, 
 
 		if (CurrentContainer == nullptr)
 		{
-			if (OutInvalidReason && Index > 0)
-			{
-				SetReason(FString::Printf(TEXT("No container to resolve field %d against: the previous field (%s) is not a struct or an object."), Index, *Private::BindingDiagnostic::GetFieldVariantString(PropertyPath[Index - 1])));
-			}
 			return false;
 		}
 		if (Field.IsEmpty())
 		{
-			SetReason(FString::Printf(TEXT("Field %d is empty (a field name did not resolve to a property or function - possibly a class that was not fully loaded when the path was built). Container: %s"), Index, *Private::BindingDiagnostic::GetObjectStateString(CurrentContainer)));
 			return false;
 		}
 		if (Field.IsProperty())
 		{
 			if (Field.GetProperty() == nullptr)
 			{
-				SetReason(FString::Printf(TEXT("Field %d is a property variant with a null FProperty. Container: %s"), Index, *Private::BindingDiagnostic::GetObjectStateString(CurrentContainer)));
 				return false;
 			}
 
 			if (!GetDefault<UMVVMDeveloperProjectSettings>()->IsPropertyAllowed(Context, CurrentContainer, Field.GetProperty()))
 			{
-				SetReason(FString::Printf(TEXT("Property '%s' (field %d) is denied by UMVVMDeveloperProjectSettings on container %s."), *Field.GetProperty()->GetName(), Index, *Private::BindingDiagnostic::GetObjectStateString(CurrentContainer)));
 				return false;
 			}
 		}
@@ -5281,18 +5047,15 @@ bool FMVVMViewBlueprintCompiler::IsPropertyPathValid(const UBlueprint* Context, 
 		{
 			if (Field.GetFunction() == nullptr)
 			{
-				SetReason(FString::Printf(TEXT("Field %d is a function variant with a null UFunction. Container: %s"), Index, *Private::BindingDiagnostic::GetObjectStateString(CurrentContainer)));
 				return false;
 			}
 			const UClass* CurrentContainerAsClass = Cast<const UClass>(CurrentContainer);
 			if (CurrentContainerAsClass == nullptr)
 			{
-				SetReason(FString::Printf(TEXT("Function '%s' (field %d) cannot be called on container %s because it is not a UClass."), *Field.GetFunction()->GetName(), Index, *Private::BindingDiagnostic::GetObjectStateString(CurrentContainer)));
 				return false;
 			}
 			if (!GetDefault<UMVVMDeveloperProjectSettings>()->IsFunctionAllowed(Context, CurrentContainerAsClass, Field.GetFunction()))
 			{
-				SetReason(FString::Printf(TEXT("Function '%s' (field %d) is denied by UMVVMDeveloperProjectSettings on container %s."), *Field.GetFunction()->GetName(), Index, *Private::BindingDiagnostic::GetObjectStateString(CurrentContainer)));
 				return false;
 			}
 		}

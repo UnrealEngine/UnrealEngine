@@ -427,20 +427,12 @@ private:
 	};
 	TValueOrError<FGetFieldsResult, FText> GetFields(const UWidgetBlueprintGeneratedClass* Class, const FMVVMBlueprintPropertyPath& PropertyPath) const;
 	TValueOrError<FCreateFieldsResult, FText> CreateFieldContext(const UWidgetBlueprintGeneratedClass* Class, const FMVVMBlueprintPropertyPath& PropertyPath, bool bForSourceReading, int32 ErrorNumber) const;
-
-	/**
-	 * Log everything we know about a property path that failed to resolve in CreateFieldContext: the raw path,
-	 * how each segment resolved, the load state of every class involved, and the async loading state of the process.
-	 * Diagnostic for intermittent 'The property path X is invalid. Error:10/11/12' failures during cook/load.
-	 * Only logs when MVVM.LogInvalidBindingVerbose is enabled.
-	 */
-	void LogFieldPathDiagnostics(const UWidgetBlueprintGeneratedClass* Class, const FMVVMBlueprintPropertyPath& PropertyPath, TArrayView<const FMVVMConstFieldVariant> GeneratedFields, TArrayView<const FMVVMConstFieldVariant> SkeletalGeneratedFields, int32 ErrorNumber, const TCHAR* FailedStep, const FString& FailureReason) const;
 	TValueOrError<TSharedPtr<FCompilerNotifyFieldId>, FText> CreateNotifyFieldId(const UWidgetBlueprintGeneratedClass* Class, const TSharedPtr<FGeneratedReadFieldPathContext>& ReadFieldContext);
 
 	UMVVMViewClassExtension* CreateViewClassExtension(TSubclassOf<UMVVMViewClassExtension> ExtensionClass, UMVVMViewClass* ViewClass);
 
 	static TArray<FMVVMConstFieldVariant> AppendBaseField(const UClass* Class, FName PropertyName, TArray<FMVVMConstFieldVariant> Properties);
-	static bool IsPropertyPathValid(const UBlueprint* Context, TArrayView<const FMVVMConstFieldVariant> PropertyPath, FString* OutInvalidReason = nullptr);
+	static bool IsPropertyPathValid(const UBlueprint* Context, TArrayView<const FMVVMConstFieldVariant> PropertyPath);
 	static bool CanBeSetInNative(TArrayView<const FMVVMConstFieldVariant> PropertyPath);
 	static TSharedRef<FGeneratedWriteFieldPathContext> MakeWriteFieldPath(EMVVMBlueprintFieldPathSource GeneratedFrom, TArray<UE::MVVM::FMVVMConstFieldVariant>&& GeneratedFields, TArray<UE::MVVM::FMVVMConstFieldVariant>&& SkeletalGeneratedFields);
 };
