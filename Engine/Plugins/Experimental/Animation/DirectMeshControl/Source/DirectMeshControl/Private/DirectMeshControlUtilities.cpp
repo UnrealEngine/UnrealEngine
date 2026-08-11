@@ -177,6 +177,8 @@ void FGroupSubMeshes::Rebuild(USkeletalMesh* InSkeletalMesh, const FDynamicMesh3
 			{
 				SubAttributes->DisableMaterialID();
 				SubAttributes->DisableBones();
+				SubAttributes->RemoveAllSkinWeightsAttributes();
+				SubAttributes->RemoveAllMorphTargetAttributes();
 			}
 					
 			// Full binding to the root bone.
