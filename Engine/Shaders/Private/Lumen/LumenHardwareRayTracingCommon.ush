@@ -39,7 +39,7 @@
 #include "LumenHardwareRayTracingPlatformCommon.ush"
 #endif
 
-#if COMPUTESHADER
+#if COMPUTESHADER || LUMEN_HARDWARE_INLINE_RAYTRACING
 #include "../RayTracing/TraceRayInline.ush"
 #endif
 
@@ -86,7 +86,7 @@ float3 CalcPrevTranslatedWorldPositionFromGPUSceneInstanceIndex(float3 Translate
 
 // Helper macro to set common entry point for passes that have both inline (CS) and non-inline (RGS) version.
 // Given "name" it will create "nameCS" entry point for compute and "nameRGS" for raygen shader.
-#if LUMEN_HARDWARE_INLINE_RAYTRACING
+#if COMPUTESHADER
 
 #define LUMEN_HARDWARE_RAY_TRACING_ENTRY(name)\
 void name##_INTERNAL(uint3 DispatchThreadIndex, uint3 DispatchGroupId, uint DispatchGroupIndex);\
@@ -103,7 +103,7 @@ RAY_TRACING_ENTRY_RAYGEN(name##RGS){\
 name##_INTERNAL(DispatchRaysIndex(), DispatchRaysIndex(), 0);}\
 void name##_INTERNAL(uint3 DispatchThreadIndex, uint3 DispatchGroupId, uint DispatchGroupIndex)
 
-#endif // LUMEN_HARDWARE_INLINE_RAYTRACING
+#endif // COMPUTESHADER
 
 /**
  * Clip near field ray to ray tracing culling radius, and apply dithering to hide transition region between nead and far field.
@@ -404,7 +404,7 @@ bool LumenMinimalRayAnyHitShader(uint UserData, float HitT, bool bHitBackFace, b
 	return true;
 }
 
-#if COMPUTESHADER && LUMEN_HARDWARE_INLINE_RAYTRACING
+#if LUMEN_HARDWARE_INLINE_RAYTRACING
 struct FLumenTraceRayInlineCallback : FDefaultTraceRayInlineCallback
 {
 	StructuredBuffer<FHitGroupRootConstants> HitGroupData;

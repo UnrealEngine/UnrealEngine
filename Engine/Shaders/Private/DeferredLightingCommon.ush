@@ -498,7 +498,7 @@ float3 GetSimpleDynamicLighting(float3 TranslatedWorldPosition, float3 CameraVec
 	return OutLighting;
 }
 
-float3 GetIrradianceForLight(FDeferredLightData LightData, float3 WorldNormal,	float3 TranslatedWorldPosition, bool bSupportRectLight)
+float3 GetIrradianceForLight(FDeferredLightData LightData, float3 WorldNormal, float3 TranslatedWorldPosition, bool bSupportRectLight)
 {
 	float3 LightColor = LightData.Color;
 	float3 L = LightData.Direction;

@@ -50,8 +50,8 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenRadiosityHardwareRayTracing)
 {	
 	uint GlobalThreadIndex = GetUnWrappedRayTracingDispatchThreadId(DispatchGroupId, THREADGROUP_SIZE);
 
-// When running with indirect inline RT, ThreadIndex is actually GroupIndex, so we need to account for that.
-#if LUMEN_HARDWARE_INLINE_RAYTRACING
+#if COMPUTESHADER
+	// When running with indirect compute shader inline RT, ThreadIndex is actually GroupIndex, so we need to account for that.
 	GlobalThreadIndex = GlobalThreadIndex * INLINE_RAY_TRACING_THREAD_GROUP_SIZE_X + DispatchGroupIndex;
 #endif
 
