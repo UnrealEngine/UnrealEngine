@@ -129,14 +129,14 @@ struct MIR::Internal::FModuleBuilder
 		};
 
 		if (!Step_BuildMaterialExpressionsToIRGraph())
-		{
+	{
 			return false;
 		}
 
 		if (!Step_BuildSubstrateFrontMaterialOutput())
 		{
 			return false;
-		}
+	}
 
 		return Step_EmitSetMaterialPropertyInstructions();
 	}
@@ -384,12 +384,12 @@ struct MIR::Internal::FModuleBuilder
 				BuildTopMaterialExpression();
 			}
 
-			// Save the output to the FrontMaterial, now fully simplified, to the custom output representing fully simplified.
-			MIR::FValueRef SubstrateFullySimplified = MIR::FValueRef(GetFrontMaterialValue());
-			Emitter.SetCustomOutputs(SubstrateFrontMaterialFullySimplifiedName, { &SubstrateFullySimplified, 1 }, MIR::EMaterialOutputFrequency::PerPixel);
+				// Save the output to the FrontMaterial, now fully simplified, to the custom output representing fully simplified.
+				MIR::FValueRef SubstrateFullySimplified = MIR::FValueRef(GetFrontMaterialValue());
+				Emitter.SetCustomOutputs(SubstrateFrontMaterialFullySimplifiedName, { &SubstrateFullySimplified, 1 }, MIR::EMaterialOutputFrequency::PerPixel);
 
-			SubstrateTranslatorData.CurrentSubstrateCompilationContext = Substrate::ESubstrateCompilationContext::SCC_Default;
-		}
+				SubstrateTranslatorData.CurrentSubstrateCompilationContext = Substrate::ESubstrateCompilationContext::SCC_Default;
+			}
 		else if (SubstrateTranslatorData.FrontMaterialExpr)
 		{
 			// No BSDF nodes to re-process. Use the default value for the fully simplified output too.

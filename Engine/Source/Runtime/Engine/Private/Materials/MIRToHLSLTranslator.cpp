@@ -2737,10 +2737,11 @@ struct FEntryPointCodeGen
 
 		int SlotBegin = BaseSlot;
 		const int SlotEnd = BaseSlot + NumComponents;
+		const int BaseEntry = FMath::Max(Module->GetStatistics().NumVertexTexCoords, Module->GetStatistics().NumInterpolatedTexCoords);
 
 		while (SlotBegin < SlotEnd)
 		{
-			const int RegisterIndex = Module->GetStatistics().NumInterpolatedTexCoords + SlotBegin / 2;
+			const int RegisterIndex = BaseEntry + SlotBegin / 2;
 			const int RegisterSlotOffset = SlotBegin % 2;
 
 			// How many components fit in the current float2 from this offset. The minimum between the remaining
@@ -3178,7 +3179,12 @@ static void GenerateOtherTemplateStringParameters(const FMaterial* Material, con
 	}
 
 	const int32 NumUserVertexInterpolators = (ModuleStatistics.NumUsedVertexInterpolatorFloatRegisters + 1) / 2; // packed into float2s
-	const int32 ShaderTexCoordsArrayLength = ModuleStatistics.NumInterpolatedTexCoords + NumUserVertexInterpolators;
+
+	// User interpolators are written into Parameters.TexCoords by the vertex stage, so they must pack above the mesh UVs of both stages.
+	const int32 UserInterpolatorBaseEntry = NumUserVertexInterpolators > 0
+		? FMath::Max(ModuleStatistics.NumVertexTexCoords, ModuleStatistics.NumInterpolatedTexCoords)
+		: ModuleStatistics.NumInterpolatedTexCoords;
+	const int32 ShaderTexCoordsArrayLength = UserInterpolatorBaseEntry + NumUserVertexInterpolators;
 
 	// get_material_customized_u_vs
 	{
@@ -3196,8 +3202,8 @@ static void GenerateOtherTemplateStringParameters(const FMaterial* Material, con
 	// texcoords parameters
 	{
 		// Mesh UV-attribute count: drives the vertex factory's TexCoord vertex-input declaration and its capacity check,
-		// so it must NOT include user interpolators. The array that also holds those interpolators is sized separately
-		// in the template as the larger of this and NUM_TEX_COORD_INTERPOLATORS.
+		// so it must NOT include user interpolators, but it must cover the UV channels of both stages. The array that
+		// also holds those interpolators is sized separately in the template as the larger of this and NUM_TEX_COORD_INTERPOLATORS.
 		const int32 NumVertexTexCoords = FMath::Max(ModuleStatistics.NumVertexTexCoords, ModuleStatistics.NumInterpolatedTexCoords);
 
 		OutParameters.Add(TEXT("num_material_texcoords"), FString::FromInt(ModuleStatistics.NumInterpolatedTexCoords));
