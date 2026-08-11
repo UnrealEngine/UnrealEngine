@@ -214,6 +214,12 @@ void UInputSettings::AddInternationalConsoleKey()
 void UInputSettings::PostReloadConfig(FProperty* PropertyThatWasLoaded)
 {
 	Super::PostReloadConfig(PropertyThatWasLoaded);
+
+	// Re-seed the cvar after a reload changes the property.
+	if (IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("Input.EnableGestureRecognizer")))
+	{
+		CVar->Set((bool)bEnableGestureRecognizer, ECVF_SetByProjectSetting);
+	}
 #if WITH_EDITOR
 	PopulateAxisConfigs();
 #endif
@@ -237,6 +243,11 @@ void UInputSettings::PostEditChangeChainProperty(FPropertyChangedChainEvent& Pro
 	}
 	else if (MemberPropertyName == GET_MEMBER_NAME_CHECKED(UInputSettings, bEnableGestureRecognizer))
 	{
+		// SetByCode so a deliberate editor toggle outranks -dpcvars and hotfix, unlike the ProjectSetting-priority startup seed.
+		if (IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("Input.EnableGestureRecognizer")))
+		{
+			CVar->Set((bool)bEnableGestureRecognizer, ECVF_SetByCode);
+		}
 		UE::Editor::Input::OnEnableGestureRecognizerChanged.Broadcast();
 	}
 	else if (MemberPropertyName == GET_MEMBER_NAME_CHECKED(UInputSettings, bEnableMotionControls))

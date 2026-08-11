@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "RemoteSessionClient.h"
+#include "BackChannel/IBackChannelPacket.h"
+#include "HAL/PlatformApplicationMisc.h"
 #include "BackChannel/Protocol/OSC/BackChannelOSCConnection.h"
 #include "BackChannel/Transport/IBackChannelTransport.h"
 #include "BackChannel/Protocol/OSC/BackChannelOSCMessage.h"
@@ -210,6 +212,19 @@ void FRemoteSessionClient::AppendExtraInfoToBackChannelPacket(TBackChannelShared
 			Packet->Write(TEXT("PSVersion"), TEXT("PS2"));
 		}
 	}
+}
+
+void FRemoteSessionClient::AppendExtraHelloV2Pairs(IBackChannelPacket& Packet)
+{
+	// Only real on-device native gestures reach the recording handler to be forwarded; software/legacy
+	// recognition stays inside Slate. Mirror the platform's install gate so we advertise forwarding only
+	// when a native recognizer is actually active, otherwise the host recognizes from our relayed touches.
+	const bool bForwardsNativeGestures = FPlatformApplicationMisc::HasNativeGestureRecognizer()
+		&& FPlatformApplicationMisc::IsGestureRecognizerEnabled()
+		&& FPlatformApplicationMisc::AreNativeGesturesEnabled();
+
+	Packet.Write(TEXT("Key"), FString(TEXT("SupportsNativeGestureForwarding")));
+	Packet.Write(TEXT("Value"), bForwardsNativeGestures ? FString(TEXT("1")) : FString(TEXT("0")));
 }
 
 void FRemoteSessionClient::OnReceiveHello(IBackChannelPacket& Message)

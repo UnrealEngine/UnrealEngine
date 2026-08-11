@@ -5,7 +5,7 @@
 #include "Engine/GameInstance.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/GameEngine.h"
-#include "GenericPlatform/GenericPlatformApplicationMisc.h"
+#include "HAL/PlatformApplicationMisc.h"
 #include "GenericPlatform/GenericPlatformCrashContext.h"
 #include "ProfilingDebugging/CsvProfiler.h"
 #include "Widgets/SViewport.h"
@@ -429,7 +429,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	// When the mouse is standing in for touch (mouse-for-touch / fake touch), the drag is a finger, so it
 	// must not also drive the MouseX/MouseY look axes from the same movement. Gated by
 	// Input.SuppressMouseAxesWhenFakingTouch. Accumulators are still cleared at the end of this function regardless.
-	const bool bSuppressMouseAxes = FGenericPlatformApplicationMisc::ShouldSuppressMouseAxesWhenFakingTouch()
+	const bool bSuppressMouseAxes = FPlatformApplicationMisc::ShouldSuppressMouseAxesWhenFakingTouch()
 		&& FSlateApplication::IsInitialized() && FSlateApplication::Get().IsFakingTouchEvents();
 	if (!bSuppressMouseAxes && (NumMouseSamplesX > 0 || NumMouseSamplesY > 0))
 	{

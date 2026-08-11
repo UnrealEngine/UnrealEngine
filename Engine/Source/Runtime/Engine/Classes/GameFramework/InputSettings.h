@@ -105,8 +105,8 @@ class UInputSettings
 	UPROPERTY(config, EditAnywhere, Category="Mobile")
 	uint8 bShowConsoleOnFourFingerTap:1;
 
-	/** Whether or not to use the gesture recognition system to convert touches in to gestures that can be bound and queried */
-	UPROPERTY(config, EditAnywhere, Category = "Mobile", meta = (ConsoleVariable = "Input.EnableGestureRecognizer"))
+	/** Whether to use the gesture recognition system to convert touches into bindable gestures. */
+	UPROPERTY(config, EditAnywhere, Category = "Mobile")
 	uint8 bEnableGestureRecognizer:1;
 
 	/** If enabled, virtual keyboards will have autocorrect enabled. Currently only supported on mobile devices. */

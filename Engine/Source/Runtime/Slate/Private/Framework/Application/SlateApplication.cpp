@@ -1808,15 +1808,11 @@ void FSlateApplication::TickPlatform(float DeltaTime)
 		});
 		bSynthesizedCursorMove = bSynthesizedCursorMoveThisFrame;
 
-		// Generate gestures in software unless the platform's native recognizer is active. The platform
-		// native recognizer is in effect only where one exists and native recognition is enabled; otherwise
-		// fall back to software - the legacy detector or, by default, the FSoftwareFallbackGestureRecognizer
-		// (which emits the same OnNativeGesture* events as a real device). Gated by the gesture-recognizer
-		// global (UInputSettings::bEnableGestureRecognizer) so it honors the same on/off as the other paths.
-		const bool bNativeGestureRecognizerActive = FPlatformApplicationMisc::HasNativeGestureRecognizer() && FGenericPlatformApplicationMisc::AreNativeGesturesEnabled();
-		if (!bNativeGestureRecognizerActive && FGenericPlatformApplicationMisc::IsGestureRecognizerEnabled())
+		// Fall back to software gesture recognition only when no native recognizer is doing the job.
+		const bool bNativeGestureRecognizerActive = FPlatformApplicationMisc::HasNativeGestureRecognizer() && FPlatformApplicationMisc::AreNativeGesturesEnabled();
+		if (!bNativeGestureRecognizerActive && FPlatformApplicationMisc::IsGestureRecognizerEnabled())
 		{
-			const bool bUseLegacy = FGenericPlatformApplicationMisc::ShouldUseLegacySoftwareGestureFallback();
+			const bool bUseLegacy = FPlatformApplicationMisc::ShouldUseLegacySoftwareGestureFallback();
 			ForEachUser([this, bUseLegacy](FSlateUser& User) {
 				if (bUseLegacy)
 				{
@@ -6837,10 +6833,8 @@ bool FSlateApplication::OnControllerButtonReleased(FGamepadKeyNames::Type KeyNam
 
 bool FSlateApplication::HandleTouchGesture( FInputDeviceId DeviceId, EGestureEvent GestureType, EGesturePhase GesturePhase, const FVector2D &Delta, const float Value, bool bIsDirectionInvertedFromDevice )
 {
-	// Native touch gestures have no OS cursor, so GetCursorPos() is (0,0); use the active touch's position so the
-	// gesture hit-tests/routes at the fingers rather than the screen origin.
 	FVector2f GesturePosition = GetCursorPos();
-	if (FGenericPlatformApplicationMisc::AreNativeGesturesEnabled())
+	if (FPlatformApplicationMisc::AreNativeGesturesEnabled() || FPlatformApplicationMisc::IsGestureRecognizerEnabled())
 	{
 		const TOptional<int32> UserIndex = GetUserIndexForInputDevice(DeviceId);
 		if (UserIndex.IsSet())

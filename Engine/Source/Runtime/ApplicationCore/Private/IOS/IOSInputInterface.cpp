@@ -231,10 +231,17 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 void FIOSInputInterface::ProcessGestures(uint32 ControllerId, const TArray<GestureInput>& InGestureInputStack)
 {
-	// Remap the controller ID to FInputDeviceId, matching ProcessTouchesAndKeys.
-	FPlatformUserId UserId = FGenericPlatformMisc::GetPlatformUserForUserIndex(ControllerId);
+	// Resolve the controller ID to a user/device for the native-gesture events.
+	IPlatformInputDeviceMapper& DeviceMapper = IPlatformInputDeviceMapper::Get();
+	FPlatformUserId UserId = FPlatformMisc::GetPlatformUserForUserIndex(ControllerId);
 	FInputDeviceId DeviceId = INPUTDEVICEID_NONE;
-	IPlatformInputDeviceMapper::Get().RemapControllerIdToPlatformUserAndDevice(ControllerId, UserId, DeviceId);
+	DeviceMapper.RemapControllerIdToPlatformUserAndDevice(ControllerId, UserId, DeviceId);
+	if (DeviceId == INPUTDEVICEID_NONE)
+	{
+		// Slate maps the device to a user index for gesture routing; a NONE id is invalid, so fall back to the default.
+		DeviceId = DeviceMapper.GetDefaultInputDevice();
+		UserId = DeviceMapper.GetUserForInputDevice(DeviceId);
+	}
 
 	// Inject deferred releases for discrete gestures (Tap, Flick) from the previous
 	// frame so EvaluateKeyMapState had one full tick to read the non-zero press value.
@@ -450,7 +457,7 @@ void FIOSInputInterface::QueueTouchInput(const TArray<TouchInput>& InTouchEvents
 
 void FIOSInputInterface::QueueGestureInput(const TArray<GestureInput>& InGestureInputs)
 {
-	if (!FGenericPlatformApplicationMisc::AreNativeGesturesEnabled())
+	if (!FPlatformApplicationMisc::AreNativeGesturesEnabled())
 	{
 		return;
 	}
@@ -526,7 +533,7 @@ void FIOSInputInterface::GetMovementData(FVector& Attitude, FVector& RotationRat
         else
         {
             [MotionManager startAccelerometerUpdates];
-            CenterPitch = CenterPitch = 0;
+            CenterPitch = CenterRoll = 0;
             bIsCalibrationRequested = false;
         }
     }

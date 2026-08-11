@@ -42,14 +42,20 @@ MTL::Device* GMetalDevice = nullptr;
 #if !PLATFORM_TVOS
 namespace
 {
-	// Match the native iOS gesture recognizers to (Input.EnableGestureRecognizer && Input.EnableNativeGestureRecognition).
-	void UpdateNativeGestureRecognizers()
+	// Match View's native iOS gesture recognizers to (Input.EnableGestureRecognizer && Input.EnableNativeGestureRecognition).
+	void SyncNativeGestureRecognizers(FIOSView* View)
 	{
-		const bool bDesired = FGenericPlatformApplicationMisc::IsGestureRecognizerEnabled() && FGenericPlatformApplicationMisc::AreNativeGesturesEnabled();
-		if (FIOSView* View = [IOSAppDelegate GetDelegate].IOSView)
+		const bool bDesired = FPlatformApplicationMisc::IsGestureRecognizerEnabled() && FPlatformApplicationMisc::AreNativeGesturesEnabled();
+		if (View)
 		{
 			[View SetGestureRecognizersEnabled:bDesired];
 		}
+	}
+
+	// Deferred callbacks resolve the view lazily through the delegate; SyncNativeGestureRecognizers no-ops if it isn't set yet.
+	void UpdateNativeGestureRecognizers()
+	{
+		SyncNativeGestureRecognizers([IOSAppDelegate GetDelegate].IOSView);
 	}
 }
 #endif
@@ -254,7 +260,7 @@ namespace
 #if !PLATFORM_TVOS
 	// Drive native gesture recognizers from Input.EnableNativeGestureRecognition (mirrors the Android lifecycle):
 	// install for this view based on the current value, then react to device-profile/-dpcvars/runtime changes.
-	UpdateNativeGestureRecognizers();
+	SyncNativeGestureRecognizers(self);
 
 	static bool bRegisteredNativeGestureLifecycle = false;
 	if (!bRegisteredNativeGestureLifecycle)
@@ -1248,7 +1254,8 @@ self.accessibilityElements = @[Window.accessibilityContainer];
     TArray<GestureInput> Gestures;
     GestureInput G;
     G.Type = EGestureEvent::Pan;
-    G.Delta = FVector2D(Translation.x * ViewSizeModifier.x, Translation.y * ViewSizeModifier.y);
+    // Negate to the engine's opposite-of-motion pan convention; UIKit translation follows the finger.
+    G.Delta = FVector2D(-Translation.x * ViewSizeModifier.x, -Translation.y * ViewSizeModifier.y);
     G.bIsStart = (Recognizer.state == UIGestureRecognizerStateBegan);
     G.bIsEnd   = (Recognizer.state == UIGestureRecognizerStateEnded ||
                   Recognizer.state == UIGestureRecognizerStateCancelled);

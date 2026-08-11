@@ -130,6 +130,9 @@ public:
 	/** Toggle native-gesture forwarding. Driven by the input channel after HelloV2 negotiation. */
 	void SetForwardNativeGestures(bool bEnable) { bForwardNativeGestures = bEnable; }
 
+	/** Suppresses the host's local gesture recognition in favor of the client's forwarded gestures. */
+	void SetClientForwardsNativeGestures(bool bEnable) { bClientForwardsNativeGestures = bEnable; }
+
 	/**
 	 * Raw touch events
 	 */
@@ -198,6 +201,7 @@ protected:
 	IRecordingMessageHandlerWriter*		OutputWriter;
 	bool								bConsumeInput;
 	bool								bForwardNativeGestures = false;
+	bool								bClientForwardsNativeGestures = false;
 	TWeakPtr<SWindow>					PlaybackWindow;
 	TWeakPtr<FSceneViewport>			PlaybackViewport;
 

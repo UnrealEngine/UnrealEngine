@@ -253,10 +253,23 @@ void FRecordingMessageHandler::Tick(const float DeltaTime)
 			SetConsumeInput(false);
 		}
 
+		// Mark this dispatch as relayed so Slate skips local gesture recognition of it; save/restore around the loop.
+		const bool bTagRelayedGestures = bClientForwardsNativeGestures && FSlateApplication::IsInitialized();
+		const bool bWasProcessingRelayedGestures = bTagRelayedGestures && FSlateApplication::Get().IsProcessingRelayedNativeGestureInput();
+		if (bTagRelayedGestures)
+		{
+			FSlateApplication::Get().SetProcessingRelayedNativeGestureInput(true);
+		}
+
 		for (FDelayPlayMessage& Message : DelayMessages)
 		{
 			FMemoryReader Ar(Message.Data);
 			Message.Dispatch->ExecuteIfBound(Ar);
+		}
+
+		if (bTagRelayedGestures)
+		{
+			FSlateApplication::Get().SetProcessingRelayedNativeGestureInput(bWasProcessingRelayedGestures);
 		}
 
 		SetConsumeInput(WasBlocking);

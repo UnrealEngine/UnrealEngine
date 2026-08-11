@@ -9,6 +9,7 @@
 #include "RemoteSession.h"
 #include "RemoteSessionUtils.h"
 #include "MessageHandler/ProxyMessageHandler.h"
+#include "HAL/PlatformApplicationMisc.h"
 
 
 class FRemoteSessionInputChannelFactoryWorker : public IRemoteSessionChannelFactoryWorker
@@ -130,19 +131,30 @@ void FRemoteSessionInputChannel::SetInputRect(const FVector2D& TopLeft, const FV
 
 void FRemoteSessionInputChannel::OnRemoteCapabilitiesUpdated(const TMap<FString, FString>& Pairs)
 {
-	// Only the client-side (Write) handler captures and forwards events.
-	if (Role != ERemoteSessionChannelMode::Write || !RecordingHandler.IsValid())
+	if (Role == ERemoteSessionChannelMode::Write && RecordingHandler.IsValid())
 	{
-		return;
+		// Client side: forward gesture events only when the host advertised it accepts them.
+		const FString* Value = Pairs.Find(TEXT("NativeGestures"));
+		const bool bRemoteEnabled = Value && *Value == TEXT("1");
+		RecordingHandler->SetForwardNativeGestures(bRemoteEnabled);
+
+		UE_LOGF(LogRemoteSession, Log, "FRemoteSessionInputChannel: native gesture forwarding %ls (host advertised NativeGestures=%ls)",
+			bRemoteEnabled ? TEXT("enabled") : TEXT("disabled"),
+			Value ? **Value : TEXT("<missing>"));
 	}
+	else if (Role == ERemoteSessionChannelMode::Read && PlaybackHandler.IsValid())
+	{
+		// Host side: rely on forwarded gestures only if the client advertises them and we asked for native gestures.
+		const FString* SupportsValue = Pairs.Find(TEXT("SupportsNativeGestureForwarding"));
+		const bool bClientSupportsForwarding = SupportsValue && *SupportsValue == TEXT("1");
+		const bool bUseForwardedGestures = bClientSupportsForwarding && FPlatformApplicationMisc::AreNativeGesturesEnabled();
+		PlaybackHandler->SetClientForwardsNativeGestures(bUseForwardedGestures);
 
-	const FString* Value = Pairs.Find(TEXT("NativeGestures"));
-	const bool bRemoteEnabled = Value && *Value == TEXT("1");
-	RecordingHandler->SetForwardNativeGestures(bRemoteEnabled);
-
-	UE_LOGF(LogRemoteSession, Log, "FRemoteSessionInputChannel: native gesture forwarding %ls (host advertised NativeGestures=%ls)",
-		bRemoteEnabled ? TEXT("enabled") : TEXT("disabled"),
-		Value ? **Value : TEXT("<missing>"));
+		UE_LOGF(LogRemoteSession, Log, "FRemoteSessionInputChannel: relayed-touch local gesture recognition %ls (client supports forwarding=%d, host requested native gestures=%d)",
+			bUseForwardedGestures ? TEXT("suppressed") : TEXT("active"),
+			bClientSupportsForwarding ? 1 : 0,
+			FPlatformApplicationMisc::AreNativeGesturesEnabled() ? 1 : 0);
+	}
 }
 
 void FRemoteSessionInputChannel::Tick(const float InDeltaTime)

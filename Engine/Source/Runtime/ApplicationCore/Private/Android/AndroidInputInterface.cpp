@@ -50,7 +50,7 @@ namespace
 	{
 		using namespace UE::Jni;
 
-		const bool bDesired = FGenericPlatformApplicationMisc::IsGestureRecognizerEnabled() && FGenericPlatformApplicationMisc::AreNativeGesturesEnabled();
+		const bool bDesired = FPlatformApplicationMisc::IsGestureRecognizerEnabled() && FPlatformApplicationMisc::AreNativeGesturesEnabled();
 		if (bDesired == GNativeGestureManagerInstalled)
 		{
 			return;

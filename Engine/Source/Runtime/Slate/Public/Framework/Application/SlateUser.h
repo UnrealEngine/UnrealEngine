@@ -362,4 +362,7 @@ private:
 	FGestureDetector GestureDetector;
 
 	FSoftwareFallbackGestureRecognizer SoftwareFallbackGestureRecognizer;
+
+	/** Pointer indices currently tracked by the local gesture recognizers. */
+	TSet<uint32> LocalGestureTouches;
 };

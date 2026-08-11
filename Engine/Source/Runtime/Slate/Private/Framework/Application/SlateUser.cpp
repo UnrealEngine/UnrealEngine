@@ -1151,8 +1151,21 @@ void FSlateUser::NotifyTouchStarted(const FPointerEvent& TouchEvent)
 {
 	UE_CLOGF(PointerPositionsByIndex.Contains(TouchEvent.GetPointerIndex()), LogSlate, Error, "SlateUser [%d] notified of a touch starting for pointer [%d] without finding out it ever ended.", TouchEvent.GetUserIndex(), TouchEvent.GetPointerIndex());
 	
-	GestureDetector.OnTouchStarted(TouchEvent.GetPointerIndex(), TouchEvent.GetScreenSpacePosition());
-	SoftwareFallbackGestureRecognizer.OnTouchStarted(TouchEvent.GetPointerIndex(), TouchEvent.GetScreenSpacePosition());
+	// Relayed touches carry their own forwarded gestures, so don't re-derive them with either local recognizer.
+	if (!FSlateApplication::Get().IsProcessingRelayedNativeGestureInput())
+	{
+		LocalGestureTouches.Add(TouchEvent.GetPointerIndex());
+		GestureDetector.OnTouchStarted(TouchEvent.GetPointerIndex(), TouchEvent.GetScreenSpacePosition());
+		SoftwareFallbackGestureRecognizer.OnTouchStarted(TouchEvent.GetPointerIndex(), TouchEvent.GetScreenSpacePosition());
+	}
+	else if (LocalGestureTouches.Remove(TouchEvent.GetPointerIndex()) > 0)
+	{
+		// End a stale gesture touch left on this reused index so it doesn't orphan.
+		const FVector2f* LastPosition = PointerPositionsByIndex.Find(TouchEvent.GetPointerIndex());
+		const FVector2D EndPosition = LastPosition ? FVector2D(*LastPosition) : TouchEvent.GetScreenSpacePosition();
+		GestureDetector.OnTouchEnded(TouchEvent.GetPointerIndex(), EndPosition);
+		SoftwareFallbackGestureRecognizer.OnTouchEnded(TouchEvent.GetPointerIndex(), EndPosition);
+	}
 	PointerPositionsByIndex.FindOrAdd(TouchEvent.GetPointerIndex()) = TouchEvent.GetScreenSpacePosition();
 }
 
@@ -1160,8 +1173,12 @@ void FSlateUser::NotifyPointerMoveBegin(const FPointerEvent& PointerEvent)
 {
 	if (PointerEvent.IsTouchEvent())
 	{
-		GestureDetector.OnTouchMoved(PointerEvent.GetPointerIndex(), PointerEvent.GetScreenSpacePosition());
-		SoftwareFallbackGestureRecognizer.OnTouchMoved(PointerEvent.GetPointerIndex(), PointerEvent.GetScreenSpacePosition());
+		// Keyed on membership, not the live flag, so a tracked touch stays consistent if the flag flips mid-touch.
+		if (LocalGestureTouches.Contains(PointerEvent.GetPointerIndex()))
+		{
+			GestureDetector.OnTouchMoved(PointerEvent.GetPointerIndex(), PointerEvent.GetScreenSpacePosition());
+			SoftwareFallbackGestureRecognizer.OnTouchMoved(PointerEvent.GetPointerIndex(), PointerEvent.GetScreenSpacePosition());
+		}
 	}
 	PointerPositionsByIndex.FindOrAdd(PointerEvent.GetPointerIndex()) = PointerEvent.GetScreenSpacePosition();
 }
@@ -1300,8 +1317,12 @@ void FSlateUser::NotifyPointerReleased(const FPointerEvent& PointerEvent, const 
 	
 	if (PointerEvent.IsTouchEvent())
 	{
-		GestureDetector.OnTouchEnded(PointerIdx, PointerEvent.GetScreenSpacePosition());
-		SoftwareFallbackGestureRecognizer.OnTouchEnded(PointerIdx, PointerEvent.GetScreenSpacePosition());
+		// Keyed on membership, not the live flag: relayed touches were never added, so only genuine local touches tear down here.
+		if (LocalGestureTouches.Remove(PointerIdx) > 0)
+		{
+			GestureDetector.OnTouchEnded(PointerIdx, PointerEvent.GetScreenSpacePosition());
+			SoftwareFallbackGestureRecognizer.OnTouchEnded(PointerIdx, PointerEvent.GetScreenSpacePosition());
+		}
 
 		// For touch events, we always invalidate capture for the pointer.  There's no reason to ever maintain capture for
 		// fingers no longer in contact with the screen.

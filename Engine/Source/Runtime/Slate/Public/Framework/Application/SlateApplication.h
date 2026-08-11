@@ -1516,6 +1516,12 @@ public:
 	/** Sets whether the application is allowed to fake touches or not */
 	SLATE_API void SetGameAllowsFakingTouchEvents(const bool bAllowFaking);
 
+	/** Set while dispatching relayed input whose gestures are recognized upstream (e.g. RemoteSession). */
+	void SetProcessingRelayedNativeGestureInput(const bool bInProcessing) { bProcessingRelayedNativeGestureInput = bInProcessing; }
+
+	/** @return true while relayed native-gesture input is being dispatched (see SetProcessingRelayedNativeGestureInput). */
+	bool IsProcessingRelayedNativeGestureInput() const { return bProcessingRelayedNativeGestureInput; }
+
 	/** Sets the handler for otherwise unhandled key down events. This is used by the editor to provide a global action list, if the key was not consumed by any widget. */
 	SLATE_API void SetUnhandledKeyDownEventHandler( const FOnKeyEvent& NewHandler );
 
@@ -2171,6 +2177,9 @@ private:
 
 	/** Restricts or allows the faking of touches. */
 	bool bAllowFakingTouch;
+
+	/** True while dispatching relayed input whose gestures are recognized upstream. */
+	bool bProcessingRelayedNativeGestureInput = false;
 
 	/** Force Mouse Pointer Capture to always occur even when the application is not active or widget is not a virtual window */
 	bool bHandleDeviceInputWhenApplicationNotActive;
