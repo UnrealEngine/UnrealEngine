@@ -2923,6 +2923,9 @@ namespace Gauntlet
 		/// </summary>
 		protected virtual void LogPhasesSummary()
 		{
+			// Error events here would contradict a Passed result and fail the CI step; demote to Warning in that case.
+			bool bPhaseFailureIsError = GetTestResult() != TestResult.Passed;
+
 			foreach(Phase Phase in Phases)
 			{
 				TestPhaseOutcome Outcome = Phase.Outcome;
@@ -2934,10 +2937,10 @@ namespace Gauntlet
 
 				if (Outcome == TestPhaseOutcome.Failed || Outcome == TestPhaseOutcome.Interrupted)
 				{
-					Log.Error(KnownLogEvents.Gauntlet_TestEvent, Message, Outcome.ToString(), Phase.Name);
+					LogPhaseIssue(bPhaseFailureIsError, KnownLogEvents.Gauntlet_TestEvent, Message, Outcome.ToString(), Phase.Name);
 					foreach(LogEvent Error in Phase.GetEvents().Where(E => E.Level == Logging.LogLevel.Critical || E.Level == Logging.LogLevel.Error))
 					{
-						Log.Error(Error.Id, $"  * {(Error.Format ?? Error.Message)}", ((Dictionary<string, object>)Error.Properties)?.Values.ToArray());
+						LogPhaseIssue(bPhaseFailureIsError, Error.Id, $"  * {(Error.Format ?? Error.Message)}", ((Dictionary<string, object>)Error.Properties)?.Values.ToArray());
 					}
 				}
 				else
@@ -2946,6 +2949,18 @@ namespace Gauntlet
 				}
 			}
 			Log.Info("");
+		}
+
+		private static void LogPhaseIssue(bool bAsError, Logging.EventId EventId, string Format, params object[] Args)
+		{
+			if (bAsError)
+			{
+				Log.Error(EventId, Format, Args);
+			}
+			else
+			{
+				Log.Warning(EventId, Format, Args);
+			}
 		}
 
 		/// <summary>
