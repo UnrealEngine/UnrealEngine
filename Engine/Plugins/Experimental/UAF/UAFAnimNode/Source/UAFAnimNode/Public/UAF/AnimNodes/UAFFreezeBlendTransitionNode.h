@@ -13,6 +13,7 @@
 #include "UAF/AnimOps/UAFLoadPoseAnimOp.h"
 #include "UAF/AnimOps/UAFSwapPoseAnimOp.h"
 #include "UAF/AnimOpCore/UAFAnimOpTuple.h"
+#include "UAF/AnimNodeCore/PoseValueBundleSnapshot.h"
 
 #include "UAFFreezeBlendTransitionNode.generated.h"
 
@@ -64,14 +65,14 @@ namespace UE::UAF
 
 		// FUAFAnimNode impl
 		UE_API virtual void PreUpdate(FUAFAnimGraphUpdateContext& Context) override;
-		
+
 #if UAF_TRACE_ENABLED
 		UE_API virtual FString GetDebugName() const override;
 		UE_API virtual UStruct* GetDebugStruct() const override;
 #endif
 		int32 UpdateStage = 0;
 
-		FPoseValueBundlePtr Source;
+		FPoseValueBundleSnapshot Source;
 
 		TUAFAnimOpTuple<
 			FUAFStorePoseAnimOp, 

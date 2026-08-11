@@ -1,15 +1,15 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "UAF/Attributes/AttributeNamedSet.h"
-#include "UAF/Attributes/AttributeBindingData.h"
+#include "UAF/Attributes/UAFAttributeSchema.h"
 
 namespace UE::UAF
 {
 	FAttributeNamedSet::FAttributeNamedSet() = default;
 
-	FAttributeBindingDataPtr FAttributeNamedSet::GetBindingData() const
+	const UUAFAttributeSchema* FAttributeNamedSet::GetSchema() const
 	{
-		return FAttributeBindingDataPtr(Owner, true);
+		return Owner;
 	}
 
 	FName FAttributeNamedSet::GetName() const
@@ -41,7 +41,7 @@ namespace UE::UAF
 	{
 		if (FAttributeTypedSet* const* TypedSet = TypedSetMap.Find(Type))
 		{
-			return FAttributeTypedSetPtr(*TypedSet, true);
+			return FAttributeTypedSetPtr(*TypedSet);
 		}
 
 		return FAttributeTypedSetPtr();
@@ -58,7 +58,7 @@ namespace UE::UAF
 		const FAttributeNamedSet* FirstLOD = this - LOD;
 		const FAttributeNamedSet* DesiredLOD = FirstLOD + InLOD;
 
-		return FAttributeNamedSetPtr(DesiredLOD, true);
+		return FAttributeNamedSetPtr(DesiredLOD);
 	}
 
 	FPoseValueBundlePtr FAttributeNamedSet::GetDefaultAttributeValues() const
@@ -74,20 +74,5 @@ namespace UE::UAF
 	bool FAttributeNamedSet::GetUseSourceRetargetModes() const
 	{
 		return Owner->GetUseSourceRetargetModes();
-	}
-
-	void FAttributeNamedSet::AddRef() const
-	{
-		Owner->AddRef();
-	}
-
-	uint32 FAttributeNamedSet::Release() const
-	{
-		return Owner->Release();
-	}
-
-	uint32 FAttributeNamedSet::GetRefCount() const
-	{
-		return Owner->GetRefCount();
 	}
 }

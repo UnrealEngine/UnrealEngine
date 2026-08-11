@@ -11,16 +11,17 @@
 #include "UAF/AbstractSkeleton/SetCollectionFactory.h"
 #include "UAF/AbstractSkeleton/AbstractSkeletonSetBinding.h"
 #include "UAF/AbstractSkeleton/AbstractSkeletonSetCollection.h"
-#include "UAF/Attributes/AttributeBindingData.h"
 #include "UAF/Attributes/EngineAttributes.h"
+#include "UAF/Attributes/UAFAttributeSchema.h"
 #include "UObject/UObjectGlobals.h"
 #include "UObject/Package.h"
+#include "UObject/StrongObjectPtr.h"
 
 namespace UE::UAF::Tests
 {
-	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAttributeBindingDataTest, "Animation.UAF.Attributes.AttributeBindingData", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FUAFAttributeSchemaTest, "Animation.UAF.Attributes.UAFAttributeSchema", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
-	bool FAttributeBindingDataTest::RunTest(const FString& InParameters)
+	bool FUAFAttributeSchemaTest::RunTest(const FString& InParameters)
 	{
 		ON_SCOPE_EXIT{ FUtils::CleanupAfterTests(); };
 
@@ -31,8 +32,8 @@ namespace UE::UAF::Tests
 		UE_RETURN_ON_ERROR(Binding != nullptr, "Failed to create binding asset");
 
 		{
-			FAttributeBindingDataPtr BindingData = MakeAttributeBindingData(Binding, nullptr);
-			AddErrorIfFalse(!BindingData.IsValid(), TEXT("Attribute binding data should be invalid"));
+			TStrongObjectPtr<UUAFAttributeSchema> Schema(MakeAttributeSchema(Binding, nullptr));
+			AddErrorIfFalse(!Schema.IsValid(), TEXT("Attribute schema should be invalid"));
 		}
 
 		USkeleton* Skeleton = NewObject<USkeleton>(GetTransientPackage(), USkeleton::StaticClass(), TEXT("TestSkeletonAsset"), RF_Transient);
@@ -64,19 +65,19 @@ namespace UE::UAF::Tests
 
 		{
 			// We have the everything set
-			FAttributeBindingDataPtr BindingData = MakeAttributeBindingData(Binding, nullptr);
+			TStrongObjectPtr<UUAFAttributeSchema> Schema(MakeAttributeSchema(Binding, nullptr));
 			
-			UE_RETURN_ON_ERROR(BindingData.IsValid(), TEXT("Attribute binding data should be valid"));
-			AddErrorIfFalse(!BindingData->IsEmpty(), TEXT("Attribute binding data should not be empty"));
-			AddErrorIfFalse(BindingData->NumNamedSets() == 1, TEXT("Unexpected number of named sets"));
-			AddErrorIfFalse(BindingData->NumLODs() == 1, TEXT("Unexpected number of LODs"));
-			AddErrorIfFalse(BindingData->NumAttributes(FBoneTransformAnimationAttribute::StaticStruct()) == 8, TEXT("Unexpected number of bone attributes"));
-			AddErrorIfFalse(BindingData->NumAttributes(FFloatAnimationAttribute::StaticStruct()) == 0, TEXT("Unexpected number of float attributes"));
-			AddErrorIfFalse(BindingData->NumAttributes(FIntegerAnimationAttribute::StaticStruct()) == 0, TEXT("Unexpected number of integer attributes"));
+			UE_RETURN_ON_ERROR(Schema.IsValid(), TEXT("Attribute schema should be valid"));
+			AddErrorIfFalse(!Schema->IsEmpty(), TEXT("Attribute schema should not be empty"));
+			AddErrorIfFalse(Schema->NumNamedSets() == 1, TEXT("Unexpected number of named sets"));
+			AddErrorIfFalse(Schema->NumLODs() == 1, TEXT("Unexpected number of LODs"));
+			AddErrorIfFalse(Schema->NumAttributes(FBoneTransformAnimationAttribute::StaticStruct()) == 8, TEXT("Unexpected number of bone attributes"));
+			AddErrorIfFalse(Schema->NumAttributes(FFloatAnimationAttribute::StaticStruct()) == 0, TEXT("Unexpected number of float attributes"));
+			AddErrorIfFalse(Schema->NumAttributes(FIntegerAnimationAttribute::StaticStruct()) == 0, TEXT("Unexpected number of integer attributes"));
 
 			// The everything set
 			{
-				FAttributeNamedSetPtr EverythingSet = BindingData->FindNamedSet(NAME_None);
+				FAttributeNamedSetPtr EverythingSet = Schema->FindNamedSet(NAME_None);
 				UE_RETURN_ON_ERROR(EverythingSet.IsValid(), TEXT("Everything named set should be valid"));
 				AddErrorIfFalse(!EverythingSet->IsEmpty(), TEXT("Everything named set should not be empty"));
 				AddErrorIfFalse(EverythingSet->GetName().IsNone(), TEXT("Unexpected named set name"));
@@ -178,19 +179,19 @@ namespace UE::UAF::Tests
 
 			{
 				// We have the everything set
-				FAttributeBindingDataPtr BindingData = MakeAttributeBindingData(Binding, nullptr);
+				TStrongObjectPtr<UUAFAttributeSchema> Schema(MakeAttributeSchema(Binding, nullptr));
 
-				UE_RETURN_ON_ERROR(BindingData.IsValid(), TEXT("Attribute binding data should be valid"));
-				AddErrorIfFalse(!BindingData->IsEmpty(), TEXT("Attribute binding data should not be empty"));
-				AddErrorIfFalse(BindingData->NumNamedSets() == 3, TEXT("Unexpected number of named sets")); // We expect None (Everything), FullBody, UpperBody
-				AddErrorIfFalse(BindingData->NumLODs() == 1, TEXT("Unexpected number of LODs"));
-				AddErrorIfFalse(BindingData->NumAttributes(FBoneTransformAnimationAttribute::StaticStruct()) == 8, TEXT("Unexpected number of bone attributes"));
-				AddErrorIfFalse(BindingData->NumAttributes(FFloatAnimationAttribute::StaticStruct()) == 0, TEXT("Unexpected number of float attributes"));
-				AddErrorIfFalse(BindingData->NumAttributes(FIntegerAnimationAttribute::StaticStruct()) == 0, TEXT("Unexpected number of integer attributes"));
+				UE_RETURN_ON_ERROR(Schema.IsValid(), TEXT("Attribute schema should be valid"));
+				AddErrorIfFalse(!Schema->IsEmpty(), TEXT("Attribute schema should not be empty"));
+				AddErrorIfFalse(Schema->NumNamedSets() == 3, TEXT("Unexpected number of named sets")); // We expect None (Everything), FullBody, UpperBody
+				AddErrorIfFalse(Schema->NumLODs() == 1, TEXT("Unexpected number of LODs"));
+				AddErrorIfFalse(Schema->NumAttributes(FBoneTransformAnimationAttribute::StaticStruct()) == 8, TEXT("Unexpected number of bone attributes"));
+				AddErrorIfFalse(Schema->NumAttributes(FFloatAnimationAttribute::StaticStruct()) == 0, TEXT("Unexpected number of float attributes"));
+				AddErrorIfFalse(Schema->NumAttributes(FIntegerAnimationAttribute::StaticStruct()) == 0, TEXT("Unexpected number of integer attributes"));
 
 				// The everything set
 				{
-					FAttributeNamedSetPtr EverythingSet = BindingData->FindNamedSet(NAME_None);
+					FAttributeNamedSetPtr EverythingSet = Schema->FindNamedSet(NAME_None);
 					UE_RETURN_ON_ERROR(EverythingSet.IsValid(), TEXT("Everything named set should be valid"));
 					AddErrorIfFalse(!EverythingSet->IsEmpty(), TEXT("Everything named set should not be empty"));
 					AddErrorIfFalse(EverythingSet->GetName().IsNone(), TEXT("Unexpected named set name"));
@@ -296,18 +297,18 @@ namespace UE::UAF::Tests
 			FloatAttributeNames.Add(TEXT("AttrFloat1"));
 
 			{
-				FAttributeBindingDataPtr BindingData = MakeAttributeBindingData(Binding, nullptr);
-				UE_RETURN_ON_ERROR(BindingData.IsValid(), TEXT("Attribute binding data should be valid"));
-				AddErrorIfFalse(!BindingData->IsEmpty(), TEXT("Attribute binding data should not be empty"));
-				AddErrorIfFalse(BindingData->NumNamedSets() == 3, TEXT("Unexpected number of named sets"));
-				AddErrorIfFalse(BindingData->NumLODs() == 1, TEXT("Unexpected number of LODs"));
-				AddErrorIfFalse(BindingData->NumAttributes(FBoneTransformAnimationAttribute::StaticStruct()) == 8, TEXT("Unexpected number of bone attributes"));
-				AddErrorIfFalse(BindingData->NumAttributes(FFloatAnimationAttribute::StaticStruct()) == 2, TEXT("Unexpected number of float attributes"));
-				AddErrorIfFalse(BindingData->NumAttributes(FIntegerAnimationAttribute::StaticStruct()) == 0, TEXT("Unexpected number of integer attributes"));
+				TStrongObjectPtr<UUAFAttributeSchema> Schema(MakeAttributeSchema(Binding, nullptr));
+				UE_RETURN_ON_ERROR(Schema.IsValid(), TEXT("Attribute schema should be valid"));
+				AddErrorIfFalse(!Schema->IsEmpty(), TEXT("Attribute schema should not be empty"));
+				AddErrorIfFalse(Schema->NumNamedSets() == 3, TEXT("Unexpected number of named sets"));
+				AddErrorIfFalse(Schema->NumLODs() == 1, TEXT("Unexpected number of LODs"));
+				AddErrorIfFalse(Schema->NumAttributes(FBoneTransformAnimationAttribute::StaticStruct()) == 8, TEXT("Unexpected number of bone attributes"));
+				AddErrorIfFalse(Schema->NumAttributes(FFloatAnimationAttribute::StaticStruct()) == 2, TEXT("Unexpected number of float attributes"));
+				AddErrorIfFalse(Schema->NumAttributes(FIntegerAnimationAttribute::StaticStruct()) == 0, TEXT("Unexpected number of integer attributes"));
 
 				// The everything set
 				{
-					FAttributeNamedSetPtr EverythingSet = BindingData->FindNamedSet(NAME_None);
+					FAttributeNamedSetPtr EverythingSet = Schema->FindNamedSet(NAME_None);
 					UE_RETURN_ON_ERROR(EverythingSet.IsValid(), TEXT("Everything named set should be valid"));
 					AddErrorIfFalse(!EverythingSet->IsEmpty(), TEXT("Everything named set should not be empty"));
 					AddErrorIfFalse(EverythingSet->GetName().IsNone(), TEXT("Unexpected named set name"));
@@ -453,7 +454,7 @@ namespace UE::UAF::Tests
 				}
 
 				{
-					FAttributeNamedSetPtr FullBodySet = BindingData->FindNamedSet(TEXT("FullBody"));
+					FAttributeNamedSetPtr FullBodySet = Schema->FindNamedSet(TEXT("FullBody"));
 					UE_RETURN_ON_ERROR(FullBodySet.IsValid(), TEXT("FullBody named set should be valid"));
 					AddErrorIfFalse(!FullBodySet->IsEmpty(), TEXT("FullBody named set should not be empty"));
 					AddErrorIfFalse(FullBodySet->GetName() == TEXT("FullBody"), TEXT("Unexpected named set name"));
@@ -615,7 +616,7 @@ namespace UE::UAF::Tests
 				}
 
 				{
-					FAttributeNamedSetPtr UpperBodySet = BindingData->FindNamedSet(TEXT("UpperBody"));
+					FAttributeNamedSetPtr UpperBodySet = Schema->FindNamedSet(TEXT("UpperBody"));
 					UE_RETURN_ON_ERROR(UpperBodySet.IsValid(), TEXT("UpperBody named set should be valid"));
 					AddErrorIfFalse(!UpperBodySet->IsEmpty(), TEXT("UpperBody named set should not be empty"));
 					AddErrorIfFalse(UpperBodySet->GetName() == TEXT("UpperBody"), TEXT("Unexpected named set name"));
@@ -804,15 +805,15 @@ namespace UE::UAF::Tests
 			bSuccess = SetBinding2->AddBoneToSet(TEXT("Spine_01"), UpperBodySetGuid);
 			UE_RETURN_ON_ERROR(bSuccess, "Failed to bind Spine_01 to UpperBody");
 
-			FAttributeBindingDataPtr BindingData = MakeAttributeBindingData(SetBinding2, nullptr);
-			UE_RETURN_ON_ERROR(BindingData.IsValid(), TEXT("Attribute binding data should be valid"));
+			TStrongObjectPtr<UUAFAttributeSchema> Schema(MakeAttributeSchema(SetBinding2, nullptr));
+			UE_RETURN_ON_ERROR(Schema.IsValid(), TEXT("Attribute schema should be valid"));
 
-			AddErrorIfFalse(!BindingData->IsEmpty(), TEXT("Attribute binding data should not be empty"));
-			AddErrorIfFalse(BindingData->NumNamedSets() == 4, TEXT("Unexpected number of named sets"));
-			AddErrorIfFalse(BindingData->NumLODs() == 1, TEXT("Unexpected number of LODs"));
-			AddErrorIfFalse(BindingData->NumAttributes(FBoneTransformAnimationAttribute::StaticStruct()) == 8, TEXT("Unexpected number of bone attributes"));
+			AddErrorIfFalse(!Schema->IsEmpty(), TEXT("Attribute schema should not be empty"));
+			AddErrorIfFalse(Schema->NumNamedSets() == 4, TEXT("Unexpected number of named sets"));
+			AddErrorIfFalse(Schema->NumLODs() == 1, TEXT("Unexpected number of LODs"));
+			AddErrorIfFalse(Schema->NumAttributes(FBoneTransformAnimationAttribute::StaticStruct()) == 8, TEXT("Unexpected number of bone attributes"));
 
-			FAttributeNamedSetPtr EverythingSet = BindingData->FindNamedSet(NAME_None);
+			FAttributeNamedSetPtr EverythingSet = Schema->FindNamedSet(NAME_None);
 			UE_RETURN_ON_ERROR(EverythingSet.IsValid(), TEXT("Everything named set should be valid"));
 			AddErrorIfFalse(!EverythingSet->IsEmpty(), TEXT("Everything named set should not be empty"));
 			AddErrorIfFalse(EverythingSet->GetName().IsNone(), TEXT("Unexpected named set name"));
@@ -831,7 +832,7 @@ namespace UE::UAF::Tests
 				AddErrorIfFalse(BoneSet->Num() == 8, TEXT("Unexpected typed set number of attributes"));
 			}
 
-			FAttributeNamedSetPtr FullBodySet = BindingData->FindNamedSet(TEXT("FullBody"));
+			FAttributeNamedSetPtr FullBodySet = Schema->FindNamedSet(TEXT("FullBody"));
 			UE_RETURN_ON_ERROR(FullBodySet.IsValid(), TEXT("FullBody named set should be valid"));
 			AddErrorIfFalse(!FullBodySet->IsEmpty(), TEXT("FullBody named set should not be empty"));
 			AddErrorIfFalse(FullBodySet->GetName() == TEXT("FullBody"), TEXT("Unexpected named set name"));
@@ -850,7 +851,7 @@ namespace UE::UAF::Tests
 				AddErrorIfFalse(BoneSet->Num() == 1, TEXT("Unexpected typed set number of attributes"));
 			}
 
-			FAttributeNamedSetPtr UpperBodySet = BindingData->FindNamedSet(TEXT("UpperBody"));
+			FAttributeNamedSetPtr UpperBodySet = Schema->FindNamedSet(TEXT("UpperBody"));
 			UE_RETURN_ON_ERROR(UpperBodySet.IsValid(), TEXT("UpperBody named set should be valid"));
 			AddErrorIfFalse(!UpperBodySet->IsEmpty(), TEXT("UpperBody named set should not be empty"));
 			AddErrorIfFalse(UpperBodySet->GetName() == TEXT("UpperBody"), TEXT("Unexpected named set name"));
@@ -869,7 +870,7 @@ namespace UE::UAF::Tests
 				AddErrorIfFalse(BoneSet->Num() == 1, TEXT("Unexpected typed set number of attributes"));
 			}
 
-			FAttributeNamedSetPtr NeckSet = BindingData->FindNamedSet(TEXT("Neck"));
+			FAttributeNamedSetPtr NeckSet = Schema->FindNamedSet(TEXT("Neck"));
 			UE_RETURN_ON_ERROR(NeckSet.IsValid(), TEXT("Neck named set should be valid"));
 			AddErrorIfFalse(!NeckSet->IsEmpty(), TEXT("Neck named set should not be empty"));
 			AddErrorIfFalse(NeckSet->GetName() == TEXT("Neck"), TEXT("Unexpected named set name"));

@@ -10,7 +10,7 @@
 #include "Transformers/TransformerTestUtil.h"
 #include "ReferenceSkeleton.h"
 #include "UAF/AbstractSkeleton/AbstractSkeletonSetBinding.h"
-#include "UAF/Attributes/AttributeBindingDataCache.h"
+#include "UAF/Attributes/UAFAttributeSchema.h"
 #include "UAF/Attributes/EngineAttributes.h"
 #include "UAF/ValueRuntime/InteropUtils.h"
 #include "UAF/ValueRuntime/PoseValueBundle.h"
@@ -81,10 +81,10 @@ namespace UE::UAF::Tests
 	{
 		ON_SCOPE_EXIT{ CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS); };
 
-		TValueOrError<TNonNullPtr<UAbstractSkeletonSetBinding>, FString> SetBindingResult = BuildSetBinding({});
+		TValueOrError<TStrongObjectPtr<UAbstractSkeletonSetBinding>, FString> SetBindingResult = BuildSetBinding({});
 		REQUIRE_MESSAGE((SetBindingResult.HasError() ? *SetBindingResult.GetError() : *FString()), !SetBindingResult.HasError());
 
-		TNonNullPtr<UAbstractSkeletonSetBinding> SetBinding = SetBindingResult.GetValue();
+		TStrongObjectPtr<UAbstractSkeletonSetBinding> SetBinding = SetBindingResult.GetValue();
 		const UAbstractSkeletonSetCollection* SetCollection = SetBinding->GetSetCollection();
 
 		FUAFSetGuid SetAGuid = SetCollection->FindSetGuid(TEXT("SetA"));
@@ -93,8 +93,8 @@ namespace UE::UAF::Tests
 		// "UnboundCurve" is intentionally not bound to any set.
 		SetBinding->AddAttributeToSet(FAnimationAttributeIdentifier(TEXT("BoundCurve"), INDEX_NONE, NAME_None, FFloatAnimationAttribute::StaticStruct()), SetAGuid);
 
-		const FAttributeBindingDataPtr& BindingData = GAttributeBindingDataCache.GetOrAdd(SetBinding, nullptr);
-		FAttributeNamedSetPtr SetA = BindingData->FindNamedSet(TEXT("SetA"));
+		const UUAFAttributeSchema* Schema = SetBinding->GetOrAddAttributeSchema(nullptr);
+		FAttributeNamedSetPtr SetA = Schema->FindNamedSet(TEXT("SetA"));
 
 		const float BoundValue = 0.5f;
 		const float UnboundValue = 1.25f;
@@ -249,10 +249,10 @@ namespace UE::UAF::Tests
 	{
 		ON_SCOPE_EXIT{ CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS); };
 
-		TValueOrError<TNonNullPtr<UAbstractSkeletonSetBinding>, FString> SetBindingResult = BuildSetBinding({});
+		TValueOrError<TStrongObjectPtr<UAbstractSkeletonSetBinding>, FString> SetBindingResult = BuildSetBinding({});
 		REQUIRE_MESSAGE((SetBindingResult.HasError() ? *SetBindingResult.GetError() : *FString()), !SetBindingResult.HasError());
 
-		TNonNullPtr<UAbstractSkeletonSetBinding> SetBinding = SetBindingResult.GetValue();
+		TStrongObjectPtr<UAbstractSkeletonSetBinding> SetBinding = SetBindingResult.GetValue();
 		const UAbstractSkeletonSetCollection* SetCollection = SetBinding->GetSetCollection();
 
 		FUAFSetGuid SetAGuid = SetCollection->FindSetGuid(TEXT("SetA"));
@@ -260,8 +260,8 @@ namespace UE::UAF::Tests
 		// Bind a vector attribute named "BoundVec" to SetA. "UnboundVec" is left unbound.
 		SetBinding->AddAttributeToSet(FAnimationAttributeIdentifier(TEXT("BoundVec"), INDEX_NONE, NAME_None, FVectorAnimationAttribute::StaticStruct()), SetAGuid);
 
-		const FAttributeBindingDataPtr& BindingData = GAttributeBindingDataCache.GetOrAdd(SetBinding, nullptr);
-		FAttributeNamedSetPtr SetA = BindingData->FindNamedSet(TEXT("SetA"));
+		const UUAFAttributeSchema* Schema = SetBinding->GetOrAddAttributeSchema(nullptr);
+		FAttributeNamedSetPtr SetA = Schema->FindNamedSet(TEXT("SetA"));
 
 		const FVector BoundVecValue(1.0, 2.0, 3.0);
 		const FVector UnboundVecValue(10.0, 20.0, 30.0);
@@ -516,7 +516,7 @@ namespace UE::UAF::Tests
 		ON_SCOPE_EXIT{ CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS); };
 
 		// Build a binding with a 3-bone skeleton: Root, ChildA, ChildB.
-		TValueOrError<TNonNullPtr<UAbstractSkeletonSetBinding>, FString> SetBindingResult = BuildSetBinding([](TNonNullPtr<USkeleton> Skeleton)
+		TValueOrError<TStrongObjectPtr<UAbstractSkeletonSetBinding>, FString> SetBindingResult = BuildSetBinding([](TNonNullPtr<USkeleton> Skeleton)
 			{
 				FReferenceSkeleton& RefSkeleton = const_cast<FReferenceSkeleton&>(Skeleton->GetReferenceSkeleton());
 				FReferenceSkeletonModifier SkeletonModifier(RefSkeleton, Skeleton);
@@ -526,7 +526,7 @@ namespace UE::UAF::Tests
 			});
 
 		REQUIRE_MESSAGE((SetBindingResult.HasError() ? *SetBindingResult.GetError() : *FString()), !SetBindingResult.HasError());
-		TNonNullPtr<UAbstractSkeletonSetBinding> SetBinding = SetBindingResult.GetValue();
+		TStrongObjectPtr<UAbstractSkeletonSetBinding> SetBinding = SetBindingResult.GetValue();
 		const UAbstractSkeletonSetCollection* SetCollection = SetBinding->GetSetCollection();
 
 		FUAFSetGuid SetAGuid = SetCollection->FindSetGuid(TEXT("SetA"));
@@ -535,8 +535,8 @@ namespace UE::UAF::Tests
 		SetBinding->AddBoneToSet(TEXT("Root"), SetAGuid);
 		SetBinding->AddBoneToSet(TEXT("ChildA"), SetAGuid);
 
-		const FAttributeBindingDataPtr& BindingData = GAttributeBindingDataCache.GetOrAdd(SetBinding, nullptr);
-		FAttributeNamedSetPtr SetA = BindingData->FindNamedSet(TEXT("SetA"));
+		const UUAFAttributeSchema* Schema = SetBinding->GetOrAddAttributeSchema(nullptr);
+		FAttributeNamedSetPtr SetA = Schema->FindNamedSet(TEXT("SetA"));
 
 		// Build a minimal reference pose covering the three bones at LOD 0.
 		USkeleton* Skeleton = const_cast<USkeleton*>(SetBinding->GetSkeleton().Get());

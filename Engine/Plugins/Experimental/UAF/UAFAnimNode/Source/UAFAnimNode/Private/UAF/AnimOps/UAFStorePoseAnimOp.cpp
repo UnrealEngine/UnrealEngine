@@ -15,21 +15,21 @@ namespace UE::UAF
 	void FUAFStorePoseAnimOp::EvaluateValues(FUAFAnimOpValueEvaluator& Evaluator)
 	{
 		// Always pop to keep the stack accounting consistent with the (1,0) input/output.
-		// If no pose value bundle is set the source is discarded, otherwise ownership moves into the stored pose.
+		// If no pose snapshot is set the source is discarded, otherwise its contents are copied into it.
 		FPoseValueBundleCoWRef Input = Evaluator.GetEvaluationStack().Pop();
 
-		if (PoseValueBundlePtr)
+		if (PoseSnapshot)
 		{
-			*PoseValueBundlePtr = Input.Get();
+			PoseSnapshot->SetPose(Input.Get());
 		}
 		else
 		{
-			UE_LOGF(LogAnimation, Error, "Tried to store a pose but there was no target pose value bundle set, the pose will be popped but not stored.");
+			UE_LOGF(LogAnimation, Error, "Tried to store a pose but there was no pose snapshot set, the pose will be popped but not stored.");
 		}
 	}
 
-	void FUAFStorePoseAnimOp::SetPoseValueBundlePtr(const FPoseValueBundlePtr& InPoseValueBundlePtr)
+	void FUAFStorePoseAnimOp::SetPoseSnapshot(FPoseValueBundleSnapshot* InPoseSnapshot)
 	{
-		PoseValueBundlePtr = InPoseValueBundlePtr;
+		PoseSnapshot = InPoseSnapshot;
 	}
 }

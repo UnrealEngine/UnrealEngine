@@ -6,7 +6,7 @@
 #include "Animation/BuiltInAttributeTypes.h"
 #include "UAF/AbstractSkeleton/AbstractSkeletonSetBinding.h"
 #include "UAF/AbstractSkeleton/AbstractSkeletonSetCollection.h"
-#include "UAF/Attributes/AttributeBindingData.h"
+#include "UAF/Attributes/UAFAttributeSchema.h"
 #include "UAF/Attributes/EngineAttributes.h"
 #include "UAF/ValueRuntime/BoundMapCollection.h"
 #include "UAF/ValueRuntime/IteratorUtils.h"
@@ -16,6 +16,7 @@
 #include "UAF/ValueRuntime/Transformers/Transformer.h"
 #include "UObject/UObjectGlobals.h"
 #include "UObject/Package.h"
+#include "UObject/StrongObjectPtr.h"
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -47,7 +48,7 @@ namespace UE::UAF::Tests
 	{
 		ON_SCOPE_EXIT{ CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS); };
 
-		FAttributeBindingDataPtr BindingData;
+		TStrongObjectPtr<UUAFAttributeSchema> Schema;
 		{
 			UAbstractSkeletonSetBinding* Binding = NewObject<UAbstractSkeletonSetBinding>(GetTransientPackage(), UAbstractSkeletonSetBinding::StaticClass(), TEXT("TestBindingAsset"), RF_Transient);
 			REQUIRE_MESSAGE("Failed to create binding asset", Binding != nullptr);
@@ -97,13 +98,13 @@ namespace UE::UAF::Tests
 			Binding->AddBoneToSet(TEXT("RightArm"), UpperBodySetGuid);
 			Binding->AddAttributeToSet(FAnimationAttributeIdentifier(TEXT("AttrFloat1"), INDEX_NONE, NAME_None, FFloatAnimationAttribute::StaticStruct()), UpperBodySetGuid);
 
-			BindingData = MakeAttributeBindingData(Binding, nullptr);
-			REQUIRE_MESSAGE("Attribute binding data should be valid", BindingData.IsValid());
+			Schema = TStrongObjectPtr<UUAFAttributeSchema>(MakeAttributeSchema(Binding, nullptr));
+			REQUIRE_MESSAGE("Attribute schema should be valid", Schema.IsValid());
 		}
 
 		// Bound value map collection
 		{
-			FAttributeNamedSetPtr FullBodySet = BindingData->FindNamedSet(TEXT("FullBody"));
+			FAttributeNamedSetPtr FullBodySet = Schema->FindNamedSet(TEXT("FullBody"));
 			REQUIRE_MESSAGE("FullBody named set should be valid", FullBodySet.IsValid());
 
 			FBoundMapCollectionHeap Collection0(FullBodySet);
@@ -896,7 +897,7 @@ PRAGMA_ENABLE_CAST_FUNCTION_TYPE_MISMATCH_WARNINGS
 	{
 		ON_SCOPE_EXIT{ CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS); };
 
-		FAttributeBindingDataPtr BindingData;
+		TStrongObjectPtr<UUAFAttributeSchema> Schema;
 		{
 			UAbstractSkeletonSetBinding* Binding = NewObject<UAbstractSkeletonSetBinding>(GetTransientPackage(), UAbstractSkeletonSetBinding::StaticClass(), TEXT("TestBindingAsset"), RF_Transient);
 			REQUIRE_MESSAGE("Failed to create binding asset", Binding != nullptr);
@@ -946,13 +947,13 @@ PRAGMA_ENABLE_CAST_FUNCTION_TYPE_MISMATCH_WARNINGS
 			Binding->AddBoneToSet(TEXT("RightArm"), UpperBodySetGuid);
 			Binding->AddAttributeToSet(FAnimationAttributeIdentifier(TEXT("AttrFloat1"), INDEX_NONE, NAME_None, FFloatAnimationAttribute::StaticStruct()), UpperBodySetGuid);
 
-			BindingData = MakeAttributeBindingData(Binding, nullptr);
-			REQUIRE_MESSAGE("Attribute binding data should be valid", BindingData.IsValid());
+			Schema = TStrongObjectPtr<UUAFAttributeSchema>(MakeAttributeSchema(Binding, nullptr));
+			REQUIRE_MESSAGE("Attribute schema should be valid", Schema.IsValid());
 		}
 
 		// Bound value map collection
 		{
-			FAttributeNamedSetPtr FullBodySet = BindingData->FindNamedSet(TEXT("FullBody"));
+			FAttributeNamedSetPtr FullBodySet = Schema->FindNamedSet(TEXT("FullBody"));
 			REQUIRE_MESSAGE("FullBody named set should be valid", FullBodySet.IsValid());
 
 			FBoundMapCollectionHeap Collection0(FullBodySet);

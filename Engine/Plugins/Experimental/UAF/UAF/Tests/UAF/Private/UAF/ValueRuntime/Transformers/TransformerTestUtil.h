@@ -7,10 +7,12 @@
 #include "UAF/AbstractSkeleton/AbstractSkeletonSetBinding.h"
 #include "UAF/AbstractSkeleton/AbstractSkeletonSetCollection.h"
 #include "UAF/Attributes/EngineAttributes.h"
+#include "UAF/Attributes/UAFAttributeSchema.h"
 #include "UAF/ValueRuntime/ValueRuntimeRegistry.h"
 #include "UAF/ValueRuntime/Transformers/Layer.h"
 #include "UAF/ValueRuntime/ValueRuntimeRegistry.h"
 #include "UObject/Package.h"
+#include "UObject/StrongObjectPtr.h"
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -23,7 +25,7 @@ namespace UE::UAF::Tests
 	// \_ SetA
 	//    \_ SetB
 	//    \_ SetC
-	inline TValueOrError<TNonNullPtr<UAbstractSkeletonSetBinding>, FString> BuildSetBinding(TFunction<void(TNonNullPtr<USkeleton>)> SkeletonModifier)
+	inline TValueOrError<TStrongObjectPtr<UAbstractSkeletonSetBinding>, FString> BuildSetBinding(TFunction<void(TNonNullPtr<USkeleton>)> SkeletonModifier)
 	{
 		UAbstractSkeletonSetBinding* SetBinding = NewObject<UAbstractSkeletonSetBinding>(GetTransientPackage(), UAbstractSkeletonSetBinding::StaticClass(), TEXT("TestBindingAsset"), RF_Transient);
 		if (!SetBinding)
@@ -65,7 +67,7 @@ namespace UE::UAF::Tests
 			return MakeError("Failed to set skeleton on our binding");
 		}
 
-		return MakeValue(SetBinding);
+		return MakeValue(TStrongObjectPtr<UAbstractSkeletonSetBinding>(SetBinding));
 	}
 
 	// The factory used by the transformer tests to construct an input's bound value map.

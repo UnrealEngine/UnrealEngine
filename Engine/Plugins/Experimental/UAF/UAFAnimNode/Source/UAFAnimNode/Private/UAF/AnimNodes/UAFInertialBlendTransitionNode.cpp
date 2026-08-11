@@ -28,32 +28,27 @@ namespace UE::UAF
 	{
 		InitializeAs<FUAFInertialBlendTransitionNode>(Context);
 
-		PrevSource = MakeShared<FPoseValueBundleHeap>();
-		CurrSource = MakeShared<FPoseValueBundleHeap>();
-		PrevTarget = MakeShared<FPoseValueBundleHeap>();
-		CurrTarget = MakeShared<FPoseValueBundleHeap>();
-
 		if (InSource && InTarget && InDuration > 0.0f)
 		{
 			PoseRecordOps.SetDebugOwner(this);
-			PoseRecordOps.Get<0>().SetPoseValueBundlePtr(PrevTarget); // Pop & Store Target
-			PoseRecordOps.Get<1>().SetPoseValueBundlePtr(PrevSource); // Pop & Store Source
-			PoseRecordOps.Get<2>().SetPoseValueBundlePtr(PrevSource); // Push Source
+			PoseRecordOps.Get<0>().SetPoseSnapshot(&PrevTarget); // Pop & Store Target
+			PoseRecordOps.Get<1>().SetPoseSnapshot(&PrevSource); // Pop & Store Source
+			PoseRecordOps.Get<2>().SetPoseSnapshot(&PrevSource); // Push Source
 
 			PoseRecordAndInertializeOps.SetDebugOwner(this);
-			PoseRecordAndInertializeOps.Get<0>().SetPoseValueBundlePtr(CurrTarget); // Pop & Store Target
-			PoseRecordAndInertializeOps.Get<1>().SetPoseValueBundlePtr(CurrSource); // Pop & Store Source
-			PoseRecordAndInertializeOps.Get<2>().SetPoseValueBundlePtr(CurrTarget); // Push Target
-			PoseRecordAndInertializeOps.Get<3>().SetPoseValueBundlePtr(PrevSource); // Push for Inertialization PrevSource
-			PoseRecordAndInertializeOps.Get<4>().SetPoseValueBundlePtr(CurrSource); // Push for Inertialization CurrSource
-			PoseRecordAndInertializeOps.Get<5>().SetPoseValueBundlePtr(PrevTarget); // Push for Inertialization PrevTarget
-			PoseRecordAndInertializeOps.Get<6>().SetPoseValueBundlePtr(CurrTarget); // Push for Inertialization CurrTarget
+			PoseRecordAndInertializeOps.Get<0>().SetPoseSnapshot(&CurrTarget); // Pop & Store Target
+			PoseRecordAndInertializeOps.Get<1>().SetPoseSnapshot(&CurrSource); // Pop & Store Source
+			PoseRecordAndInertializeOps.Get<2>().SetPoseSnapshot(&CurrTarget); // Push Target
+			PoseRecordAndInertializeOps.Get<3>().SetPoseSnapshot(&PrevSource); // Push for Inertialization PrevSource
+			PoseRecordAndInertializeOps.Get<4>().SetPoseSnapshot(&CurrSource); // Push for Inertialization CurrSource
+			PoseRecordAndInertializeOps.Get<5>().SetPoseSnapshot(&PrevTarget); // Push for Inertialization PrevTarget
+			PoseRecordAndInertializeOps.Get<6>().SetPoseSnapshot(&CurrTarget); // Push for Inertialization CurrTarget
 
 			PoseInertializeOps.SetDebugOwner(this);
-			PoseInertializeOps.Get<0>().SetPoseValueBundlePtr(PrevSource); // Push for Inertialization PrevSource
-			PoseInertializeOps.Get<1>().SetPoseValueBundlePtr(CurrSource); // Push for Inertialization CurrSource
-			PoseInertializeOps.Get<2>().SetPoseValueBundlePtr(PrevTarget); // Push for Inertialization PrevTarget
-			PoseInertializeOps.Get<3>().SetPoseValueBundlePtr(CurrTarget); // Push for Inertialization CurrTarget
+			PoseInertializeOps.Get<0>().SetPoseSnapshot(&PrevSource); // Push for Inertialization PrevSource
+			PoseInertializeOps.Get<1>().SetPoseSnapshot(&CurrSource); // Push for Inertialization CurrSource
+			PoseInertializeOps.Get<2>().SetPoseSnapshot(&PrevTarget); // Push for Inertialization PrevTarget
+			PoseInertializeOps.Get<3>().SetPoseSnapshot(&CurrTarget); // Push for Inertialization CurrTarget
 
 			SetPostAnimOp(&PoseRecordOps);
 

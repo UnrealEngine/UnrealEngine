@@ -13,6 +13,7 @@
 #include "UAF/AnimOps/UAFInertializePoseAnimOp.h"
 #include "UAF/AnimOps/UAFApplyAdditiveAnimOp.h"
 #include "UAF/AnimOpCore/UAFAnimOpTuple.h"
+#include "UAF/AnimNodeCore/PoseValueBundleSnapshot.h"
 
 #include "UAFInertialBlendTransitionNode.generated.h"
 
@@ -68,19 +69,19 @@ namespace UE::UAF
 
 		// FUAFAnimNode impl
 		UE_API virtual void PreUpdate(FUAFAnimGraphUpdateContext& Context) override;
-		
+
 #if UAF_TRACE_ENABLED
 		UE_API virtual FString GetDebugName() const override;
 		UE_API virtual UStruct* GetDebugStruct() const override;
 #endif
 		int32 UpdateStage = 0;
 
-		FPoseValueBundlePtr PrevSource;
-		FPoseValueBundlePtr PrevTarget;
+		FPoseValueBundleSnapshot PrevSource;
+		FPoseValueBundleSnapshot PrevTarget;
 		float PrevDeltaTime = 0.0f;
 
-		FPoseValueBundlePtr CurrSource;
-		FPoseValueBundlePtr CurrTarget;
+		FPoseValueBundleSnapshot CurrSource;
+		FPoseValueBundleSnapshot CurrTarget;
 		float CurrDeltaTime = 0.0f;
 
 		TUAFAnimOpTuple<

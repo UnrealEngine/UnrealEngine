@@ -3,8 +3,8 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "UAF/AnimNodeCore/PoseValueBundleSnapshot.h"
 #include "UAF/AnimOpCore/UAFAnimOp.h"
-#include "UAF/ValueRuntime/PoseValueBundle.h"
 
 #include "UAFLoadPoseAnimOp.generated.h"
 
@@ -12,7 +12,8 @@
 
 namespace UE::UAF
 {
-	// Push a pose onto the stack from the provided FPoseValueBundlePtr.
+	// Push a pose onto the stack from the provided FPoseValueBundleSnapshot.
+	// If the snapshot was captured against a schema other than the one currently being evaluated with it is treated as empty.
 	USTRUCT()
 	struct FUAFLoadPoseAnimOp : public FUAFAnimOp
 	{
@@ -22,13 +23,13 @@ namespace UE::UAF
 		UE_API FUAFLoadPoseAnimOp();
 		UE_API virtual void EvaluateValues(FUAFAnimOpValueEvaluator& Evaluator) override;
 
-		// Sets the Source Pose Value Bundle to load the pose from
-		UE_API void SetPoseValueBundlePtr(const FPoseValueBundlePtr& InPoseValueBundlePtr);
+		// Sets the pose snapshot to load the pose from
+		UE_API void SetPoseSnapshot(const FPoseValueBundleSnapshot* InPoseSnapshot);
 
 	private:
-		
-		// Pose value bundle to push onto the stack
-		FPoseValueBundlePtr PoseValueBundlePtr;
+
+		// The pose snapshot to push onto the stack. Not owned, must outlive this AnimOp
+		const FPoseValueBundleSnapshot* PoseSnapshot = nullptr;
 	};
 }
 

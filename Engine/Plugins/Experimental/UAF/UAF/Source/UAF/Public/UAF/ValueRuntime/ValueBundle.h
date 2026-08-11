@@ -85,6 +85,7 @@ namespace UE::UAF
 
 	private:
 		// The named set we are based on, every set mapping uses a typed set within it
+		// A non-owning interior pointer into the schema that baked it.
 		FAttributeNamedSetPtr NamedSet;
 
 		// A collection of bound value maps

@@ -184,7 +184,7 @@ namespace UE::UAF
 
 	bool FPoseValueBundleRetargetData::IsBuiltFor(const FAttributeNamedSetPtr& InSourceNamedSet, const FAttributeNamedSetPtr& InTargetNamedSet) const
 	{
-		return SourceId == InSourceNamedSet.GetReference()
+		return SourceId == InSourceNamedSet.Get()
 			&& TargetNamedSet == InTargetNamedSet;
 	}
 
@@ -285,7 +285,7 @@ namespace UE::UAF
 		FPoseValueBundleRetargetData& OutData)
 	{
 		OutData.Reset();
-		OutData.SourceId = SourceNamedSet.GetReference();
+		OutData.SourceId = SourceNamedSet.Get();
 		OutData.TargetNamedSet = TargetNamedSet;
 
 		if (!SourceNamedSet.IsValid() || !TargetNamedSet.IsValid())

@@ -2,7 +2,7 @@
 
 #include "UAF/ValueRuntime/Transformers/AdditiveSpace.h"
 
-#include "UAF/Attributes/AttributeBindingData.h"
+#include "UAF/Attributes/UAFAttributeSchema.h"
 #include "UAF/ValueRuntime/IteratorUtils.h"
 
 namespace UE::UAF::Transformers
@@ -527,7 +527,7 @@ namespace UE::UAF::Transformers
 			{
 				// Our base is missing, use the reference pose
 				const FAttributeTypedSetPtr& TypedSet = Input->GetTypedSet();
-				const FValueBundlePtr ReferenceValues = TypedSet->GetBindingData()->GetDefaultAttributeValues(TypedSet->GetNamedSet()->GetName());
+				const FValueBundlePtr ReferenceValues = TypedSet->GetSchema()->GetDefaultAttributeValues(TypedSet->GetNamedSet()->GetName());
 				Base = ReferenceValues->GetBoundValueMaps().Find(Input->GetMappingKey());
 
 				if (Base == nullptr)
@@ -625,7 +625,7 @@ namespace UE::UAF::Transformers
 			{
 				// Our base is missing, use the user authored default values
 				const FAttributeTypedSetPtr& TypedSet = Input->GetTypedSet();
-				const FValueBundlePtr ReferenceValues = TypedSet->GetBindingData()->GetDefaultAttributeValues(TypedSet->GetNamedSet()->GetName());
+				const FValueBundlePtr ReferenceValues = TypedSet->GetSchema()->GetDefaultAttributeValues(TypedSet->GetNamedSet()->GetName());
 				Base = ReferenceValues->GetBoundValueMaps().Find(Input->GetMappingKey());
 			}
 
@@ -706,7 +706,7 @@ namespace UE::UAF::Transformers
 			{
 				// Our base is missing, use the user authored default values
 				const FAttributeTypedSetPtr& TypedSet = Input->GetTypedSet();
-				const FValueBundlePtr ReferenceValues = TypedSet->GetBindingData()->GetDefaultAttributeValues(TypedSet->GetNamedSet()->GetName());
+				const FValueBundlePtr ReferenceValues = TypedSet->GetSchema()->GetDefaultAttributeValues(TypedSet->GetNamedSet()->GetName());
 				Base = ReferenceValues->GetBoundValueMaps().Find(Input->GetMappingKey());
 			}
 
@@ -787,7 +787,7 @@ namespace UE::UAF::Transformers
 			{
 				// Our base is missing, use the reference pose
 				const FAttributeTypedSetPtr& TypedSet = Input->GetTypedSet();
-				const FValueBundlePtr ReferenceValues = TypedSet->GetBindingData()->GetDefaultAttributeValues(TypedSet->GetNamedSet()->GetName());
+				const FValueBundlePtr ReferenceValues = TypedSet->GetSchema()->GetDefaultAttributeValues(TypedSet->GetNamedSet()->GetName());
 				Base = ReferenceValues->GetBoundValueMaps().Find(Input->GetMappingKey());
 			}
 
@@ -884,7 +884,7 @@ namespace UE::UAF::Transformers
 			{
 				// Our base is missing, use the user authored default values
 				const FAttributeTypedSetPtr& TypedSet = Input->GetTypedSet();
-				const FValueBundlePtr ReferenceValues = TypedSet->GetBindingData()->GetDefaultAttributeValues(TypedSet->GetNamedSet()->GetName());
+				const FValueBundlePtr ReferenceValues = TypedSet->GetSchema()->GetDefaultAttributeValues(TypedSet->GetNamedSet()->GetName());
 				Base = ReferenceValues->GetBoundValueMaps().Find(Input->GetMappingKey());
 			}
 
@@ -965,7 +965,7 @@ namespace UE::UAF::Transformers
 			{
 				// Our base is missing, use the user authored default values
 				const FAttributeTypedSetPtr& TypedSet = Input->GetTypedSet();
-				const FValueBundlePtr ReferenceValues = TypedSet->GetBindingData()->GetDefaultAttributeValues(TypedSet->GetNamedSet()->GetName());
+				const FValueBundlePtr ReferenceValues = TypedSet->GetSchema()->GetDefaultAttributeValues(TypedSet->GetNamedSet()->GetName());
 				Base = ReferenceValues->GetBoundValueMaps().Find(Input->GetMappingKey());
 			}
 
@@ -1116,7 +1116,7 @@ namespace UE::UAF::Transformers
 			{
 				// Our base is missing, use the reference pose
 				const FAttributeTypedSetPtr& TypedSet = Additive->GetTypedSet();
-				const FValueBundlePtr ReferenceValues = TypedSet->GetBindingData()->GetDefaultAttributeValues(TypedSet->GetNamedSet()->GetName());
+				const FValueBundlePtr ReferenceValues = TypedSet->GetSchema()->GetDefaultAttributeValues(TypedSet->GetNamedSet()->GetName());
 				Base = ReferenceValues->GetBoundValueMaps().Find(Additive->GetMappingKey());
 
 				if (Base == nullptr)
@@ -1233,7 +1233,7 @@ namespace UE::UAF::Transformers
 			{
 				// Our base is missing, use the user authored default values
 				const FAttributeTypedSetPtr& TypedSet = Additive->GetTypedSet();
-				const FValueBundlePtr ReferenceValues = TypedSet->GetBindingData()->GetDefaultAttributeValues(TypedSet->GetNamedSet()->GetName());
+				const FValueBundlePtr ReferenceValues = TypedSet->GetSchema()->GetDefaultAttributeValues(TypedSet->GetNamedSet()->GetName());
 				Base = ReferenceValues->GetBoundValueMaps().Find(Additive->GetMappingKey());
 			}
 
@@ -1329,7 +1329,7 @@ namespace UE::UAF::Transformers
 			{
 				// Our base is missing, use the user authored default values
 				const FAttributeTypedSetPtr& TypedSet = Additive->GetTypedSet();
-				const FValueBundlePtr ReferenceValues = TypedSet->GetBindingData()->GetDefaultAttributeValues(TypedSet->GetNamedSet()->GetName());
+				const FValueBundlePtr ReferenceValues = TypedSet->GetSchema()->GetDefaultAttributeValues(TypedSet->GetNamedSet()->GetName());
 				Base = ReferenceValues->GetBoundValueMaps().Find(Additive->GetMappingKey());
 			}
 
@@ -1425,7 +1425,7 @@ namespace UE::UAF::Transformers
 			{
 				// Our base is missing, use the reference pose
 				const FAttributeTypedSetPtr& TypedSet = Additive->GetTypedSet();
-				const FValueBundlePtr ReferenceValues = TypedSet->GetBindingData()->GetDefaultAttributeValues(TypedSet->GetNamedSet()->GetName());
+				const FValueBundlePtr ReferenceValues = TypedSet->GetSchema()->GetDefaultAttributeValues(TypedSet->GetNamedSet()->GetName());
 				Base = ReferenceValues->GetBoundValueMaps().Find(Additive->GetMappingKey());
 			}
 
@@ -1583,7 +1583,7 @@ namespace UE::UAF::Transformers
 			{
 				// Our base is missing, use the user authored default values
 				const FAttributeTypedSetPtr& TypedSet = Additive->GetTypedSet();
-				const FValueBundlePtr ReferenceValues = TypedSet->GetBindingData()->GetDefaultAttributeValues(TypedSet->GetNamedSet()->GetName());
+				const FValueBundlePtr ReferenceValues = TypedSet->GetSchema()->GetDefaultAttributeValues(TypedSet->GetNamedSet()->GetName());
 				Base = ReferenceValues->GetBoundValueMaps().Find(Additive->GetMappingKey());
 			}
 
@@ -1679,7 +1679,7 @@ namespace UE::UAF::Transformers
 			{
 				// Our base is missing, use the user authored default values
 				const FAttributeTypedSetPtr& TypedSet = Additive->GetTypedSet();
-				const FValueBundlePtr ReferenceValues = TypedSet->GetBindingData()->GetDefaultAttributeValues(TypedSet->GetNamedSet()->GetName());
+				const FValueBundlePtr ReferenceValues = TypedSet->GetSchema()->GetDefaultAttributeValues(TypedSet->GetNamedSet()->GetName());
 				Base = ReferenceValues->GetBoundValueMaps().Find(Additive->GetMappingKey());
 			}
 

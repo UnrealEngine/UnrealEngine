@@ -41,21 +41,16 @@ namespace UE::UAF
 	{
 		InitializeAs<FUAFDeadBlendTransitionNode>(Context);
 
-		PrevSource = MakeShared<FPoseValueBundleHeap>();
-		CurrSource = MakeShared<FPoseValueBundleHeap>();
-		PrevTarget = MakeShared<FPoseValueBundleHeap>();
-		CurrTarget = MakeShared<FPoseValueBundleHeap>();
-
 		if (InSource && InTarget && InDuration > 0.0f)
 		{
 			PoseRecordOps.SetDebugOwner(this);
 			PoseRecordOps.Get<4>().SetBlendOption(InBlendOption);
 
 			PoseExtrapolateOps.SetDebugOwner(this);
-			PoseExtrapolateOps.Get<0>().SetPoseValueBundlePtr(PrevSource);
-			PoseExtrapolateOps.Get<1>().SetPoseValueBundlePtr(CurrSource);
-			PoseExtrapolateOps.Get<2>().SetPoseValueBundlePtr(PrevTarget);
-			PoseExtrapolateOps.Get<3>().SetPoseValueBundlePtr(CurrTarget);
+			PoseExtrapolateOps.Get<0>().SetPoseSnapshot(&PrevSource);
+			PoseExtrapolateOps.Get<1>().SetPoseSnapshot(&CurrSource);
+			PoseExtrapolateOps.Get<2>().SetPoseSnapshot(&PrevTarget);
+			PoseExtrapolateOps.Get<3>().SetPoseSnapshot(&CurrTarget);
 			PoseExtrapolateOps.Get<4>().SetExtrapolationSettings(ExtrapolationSettings);
 			PoseExtrapolateOps.Get<6>().SetBlendOption(InBlendOption);
 
@@ -78,11 +73,11 @@ namespace UE::UAF
 		{
 			PrevDeltaTime = Context.GetDeltaTime();
 
-			// Store and then re-load Source and Target poses into "Prev" buffers and set blend weight 
-			PoseRecordOps.Get<0>().SetPoseValueBundlePtr(PrevTarget);
-			PoseRecordOps.Get<1>().SetPoseValueBundlePtr(PrevSource);
-			PoseRecordOps.Get<2>().SetPoseValueBundlePtr(PrevSource);
-			PoseRecordOps.Get<3>().SetPoseValueBundlePtr(PrevTarget);
+			// Store and then re-load Source and Target poses into "Prev" buffers and set blend weight
+			PoseRecordOps.Get<0>().SetPoseSnapshot(&PrevTarget);
+			PoseRecordOps.Get<1>().SetPoseSnapshot(&PrevSource);
+			PoseRecordOps.Get<2>().SetPoseSnapshot(&PrevSource);
+			PoseRecordOps.Get<3>().SetPoseSnapshot(&PrevTarget);
 			PoseRecordOps.Get<4>().SetInterpolationAlpha(TargetWeight);
 
 			UpdateStage++;
@@ -91,11 +86,11 @@ namespace UE::UAF
 		{
 			CurrDeltaTime = Context.GetDeltaTime();
 
-			// Store and then re-load Source and Target poses into "Curr" buffers and set blend weight 
-			PoseRecordOps.Get<0>().SetPoseValueBundlePtr(CurrTarget);
-			PoseRecordOps.Get<1>().SetPoseValueBundlePtr(CurrSource);
-			PoseRecordOps.Get<2>().SetPoseValueBundlePtr(CurrSource);
-			PoseRecordOps.Get<3>().SetPoseValueBundlePtr(CurrTarget);
+			// Store and then re-load Source and Target poses into "Curr" buffers and set blend weight
+			PoseRecordOps.Get<0>().SetPoseSnapshot(&CurrTarget);
+			PoseRecordOps.Get<1>().SetPoseSnapshot(&CurrSource);
+			PoseRecordOps.Get<2>().SetPoseSnapshot(&CurrSource);
+			PoseRecordOps.Get<3>().SetPoseSnapshot(&CurrTarget);
 			PoseRecordOps.Get<4>().SetInterpolationAlpha(TargetWeight);
 
 			UpdateStage++;

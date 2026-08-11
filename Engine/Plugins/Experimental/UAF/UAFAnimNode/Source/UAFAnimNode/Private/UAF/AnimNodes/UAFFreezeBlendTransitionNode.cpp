@@ -29,17 +29,15 @@ namespace UE::UAF
 	{
 		InitializeAs<FUAFFreezeBlendTransitionNode>(Context);
 
-		Source = MakeShared<FPoseValueBundleHeap>();
-
 		if (InSource && InTarget && InDuration > 0.0f)
 		{
 			PoseRecordOps.SetDebugOwner(this);
-			PoseRecordOps.Get<0>().SetPoseValueBundlePtr(Source);
-			PoseRecordOps.Get<1>().SetPoseValueBundlePtr(Source);
+			PoseRecordOps.Get<0>().SetPoseSnapshot(&Source);
+			PoseRecordOps.Get<1>().SetPoseSnapshot(&Source);
 			PoseRecordOps.Get<2>().SetBlendOption(InBlendOption);
 
 			PoseLoadOps.SetDebugOwner(this);
-			PoseLoadOps.Get<0>().SetPoseValueBundlePtr(Source);
+			PoseLoadOps.Get<0>().SetPoseSnapshot(&Source);
 			PoseLoadOps.Get<2>().SetBlendOption(InBlendOption);
 
 			SetPostAnimOp(&PoseRecordOps);

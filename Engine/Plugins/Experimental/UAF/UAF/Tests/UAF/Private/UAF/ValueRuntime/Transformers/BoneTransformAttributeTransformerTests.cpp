@@ -6,7 +6,7 @@
 #include "Animation/BuiltInAttributeTypes.h"
 #include "TransformerTestUtil.h"
 #include "UAF/AbstractSkeleton/AbstractSkeletonSetBinding.h"
-#include "UAF/Attributes/AttributeBindingDataCache.h"
+#include "UAF/Attributes/UAFAttributeSchema.h"
 #include "UAF/Attributes/EngineAttributes.h"
 #include "UAF/ValueRuntime/ValueRuntimeRegistry.h"
 #include "UAF/ValueRuntime/Transformers/Accumulate.h"
@@ -24,7 +24,7 @@ namespace UE::UAF::Tests
 	{
 		ON_SCOPE_EXIT{ CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS); };
 
-		TValueOrError<TNonNullPtr<UAbstractSkeletonSetBinding>, FString> SetBindingResult = BuildSetBinding([](TNonNullPtr<USkeleton> Skeleton)
+		TValueOrError<TStrongObjectPtr<UAbstractSkeletonSetBinding>, FString> SetBindingResult = BuildSetBinding([](TNonNullPtr<USkeleton> Skeleton)
 			{
 				// Not terribly clean, we cast away the 'const' to modify the skeleton
 				FReferenceSkeleton& RefSkeleton = const_cast<FReferenceSkeleton&>(Skeleton->GetReferenceSkeleton());
@@ -39,7 +39,7 @@ namespace UE::UAF::Tests
 
 		REQUIRE_MESSAGE((SetBindingResult.HasError() ? *SetBindingResult.GetError() : *FString()), !SetBindingResult.HasError());
 
-		TNonNullPtr<UAbstractSkeletonSetBinding> SetBinding = SetBindingResult.GetValue();
+		TStrongObjectPtr<UAbstractSkeletonSetBinding> SetBinding = SetBindingResult.GetValue();
 		const UAbstractSkeletonSetCollection* SetCollection = SetBinding->GetSetCollection();
 
 		FUAFSetGuid SetAGuid = SetCollection->FindSetGuid(TEXT("SetA"));
@@ -50,10 +50,10 @@ namespace UE::UAF::Tests
 		SetBinding->AddAttributeToSet(FAnimationAttributeIdentifier(TEXT("AttrB"), INDEX_NONE, NAME_None, FBoneTransformAnimationAttribute::StaticStruct()), SetBGuid);
 		SetBinding->AddAttributeToSet(FAnimationAttributeIdentifier(TEXT("AttrC"), INDEX_NONE, NAME_None, FBoneTransformAnimationAttribute::StaticStruct()), SetCGuid);
 
-		const FAttributeBindingDataPtr& BindingData = GAttributeBindingDataCache.GetOrAdd(SetBinding, nullptr);
-		FAttributeNamedSetPtr SetA = BindingData->FindNamedSet("SetA");
-		FAttributeNamedSetPtr SetB = BindingData->FindNamedSet("SetB");
-		FAttributeNamedSetPtr SetC = BindingData->FindNamedSet("SetC");
+		const UUAFAttributeSchema* Schema = SetBinding->GetOrAddAttributeSchema(nullptr);
+		FAttributeNamedSetPtr SetA = Schema->FindNamedSet("SetA");
+		FAttributeNamedSetPtr SetB = Schema->FindNamedSet("SetB");
+		FAttributeNamedSetPtr SetC = Schema->FindNamedSet("SetC");
 
 		const FTransform TransformValueA(FQuat::Identity, FVector(100.0, 200.0, 300.0), FVector(31.04, 123.3, 0.133));
 		const FTransform TransformValueB(FQuat(0.0, 1.0, 0.0, 0.0), FVector(400.0, 500.0, 600.0), FVector(2.31, 12.14, 0.145));

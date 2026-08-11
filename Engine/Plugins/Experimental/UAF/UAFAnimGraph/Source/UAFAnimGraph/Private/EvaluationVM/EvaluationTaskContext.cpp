@@ -3,7 +3,7 @@
 #include "EvaluationVM/EvaluationTaskContext.h"
 
 #include "UAF/AbstractSkeleton/AbstractSkeletonSetBinding.h"
-#include "UAF/Attributes/AttributeBindingDataCache.h"
+#include "UAF/Attributes/UAFAttributeSchema.h"
 
 namespace UE::UAF
 {
@@ -11,14 +11,14 @@ namespace UE::UAF
 
 	FEvaluationTaskContext::FEvaluationTaskContext(TNonNullPtr<const UAbstractSkeletonSetBinding> InSetBinding, const USkeletalMesh* InSkeletalMesh, FName InSetName)
 	{
-		if (const FAttributeBindingDataPtr& InBindingData = GAttributeBindingDataCache.GetOrAdd(InSetBinding, InSkeletalMesh))
+		if (const UUAFAttributeSchema* InAttributeSchema = InSetBinding->GetOrAddAttributeSchema(InSkeletalMesh))
 		{
-			if (FAttributeNamedSetPtr InNamedSet = InBindingData->FindNamedSet(InSetName))
+			if (FAttributeNamedSetPtr InNamedSet = InAttributeSchema->FindNamedSet(InSetName))
 			{
 				SetBinding = InSetBinding;
 				SkeletalMesh = InSkeletalMesh;
 				Skeleton = InSetBinding->GetSkeleton();
-				BindingData = InBindingData;
+				AttributeSchema = InAttributeSchema;
 				NamedSet = MoveTemp(InNamedSet);
 				DefaultAttributeValues = NamedSet->GetDefaultAttributeValues();
 			}
@@ -47,9 +47,9 @@ namespace UE::UAF
 
 	bool FEvaluationTaskContext::SetNamedSet(FName InSetName)
 	{
-		if (BindingData)
+		if (AttributeSchema != nullptr)
 		{
-			if (FAttributeNamedSetPtr InNamedSet = BindingData->FindNamedSet(InSetName))
+			if (FAttributeNamedSetPtr InNamedSet = AttributeSchema->FindNamedSet(InSetName))
 			{
 				NamedSet = MoveTemp(InNamedSet);
 				DefaultAttributeValues = NamedSet->GetDefaultAttributeValues();
