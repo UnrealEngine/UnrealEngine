@@ -55,7 +55,7 @@ public:
 	 * AICallables against it for low-level authoring - add_function_graph,
 	 * create_node, connect_pins, write_graph_dsl, compile_blueprint, etc.
 	 */
-	UFUNCTION(BlueprintCallable, meta = (AICallable), Category = "Sequencer|Director")
+	UFUNCTION(BlueprintCallable, meta = (AICallable, AIAccessMode = "Write"), Category = "Sequencer|Director")
 	static UBlueprint* GetOrCreateDirectorBlueprint(UMovieSceneSequence* Sequence);
 
 	/**
@@ -86,7 +86,7 @@ public:
 	 *
 	 * @return True on success. False if any step failed; check the editor log for the specific failure (most often an unresolvable BoundObject/FunctionName pair).
 	 */
-	UFUNCTION(BlueprintCallable, meta = (AICallable), Category = "Sequencer|Director")
+	UFUNCTION(BlueprintCallable, meta = (AICallable, AIAccessMode = "Write"), Category = "Sequencer|Director")
 	static bool AddEventKey(
 		UMovieSceneSequence* Sequence,
 		UMovieSceneEventSectionBase* EventSection,
@@ -122,7 +122,7 @@ public:
 	 *
 	 * @return The K2Node_FunctionEntry for the new function. nullptr on failure (binding has no dynamic binding, sequence has no director BP, or function name collides).
 	 */
-	UFUNCTION(BlueprintCallable, meta = (AICallable), Category = "Sequencer|Director")
+	UFUNCTION(BlueprintCallable, meta = (AICallable, AIAccessMode = "Write"), Category = "Sequencer|Director")
 	static UK2Node_FunctionEntry* CreateDynamicBindingResolver(
 		UMovieSceneSequence* Sequence,
 		const FMovieSceneBindingProxy& Binding,
@@ -159,7 +159,7 @@ public:
 	 *
 	 * @return The K2Node_FunctionEntry for the new function. nullptr on failure (invalid host, host carries a non-director condition, sequence has no director BP, or name collision).
 	 */
-	UFUNCTION(BlueprintCallable, meta = (AICallable), Category = "Sequencer|Director")
+	UFUNCTION(BlueprintCallable, meta = (AICallable, AIAccessMode = "Write"), Category = "Sequencer|Director")
 	static UK2Node_FunctionEntry* CreateConditionEndpoint(
 		UMovieSceneSequence* Sequence,
 		UObject* ConditionHost,

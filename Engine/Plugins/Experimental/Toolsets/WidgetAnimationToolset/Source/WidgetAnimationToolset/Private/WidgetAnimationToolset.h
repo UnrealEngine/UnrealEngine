@@ -65,31 +65,31 @@ public:
 	 * @param AnimationName Internal asset name. Must not collide with an existing animation.
 	 * @param LengthSeconds Initial playback-range length in seconds. Defaults to 1.0s.
 	 */
-	UFUNCTION(BlueprintCallable, meta = (AICallable), Category = "WidgetAnimation|Lifecycle")
+	UFUNCTION(BlueprintCallable, meta = (AICallable, AIAccessMode = "Write"), Category = "WidgetAnimation|Lifecycle")
 	static FWidgetAnimationInfo CreateWidgetAnimation(
 		UWidgetBlueprint* WidgetBlueprint,
 		FName AnimationName,
 		float LengthSeconds = 1.0f);
 
 	/** List all animations on a Widget Blueprint. */
-	UFUNCTION(BlueprintCallable, meta = (AICallable), Category = "WidgetAnimation|Lifecycle")
+	UFUNCTION(BlueprintCallable, meta = (AICallable, AIAccessMode = "Read"), Category = "WidgetAnimation|Lifecycle")
 	static TArray<FWidgetAnimationInfo> ListWidgetAnimations(UWidgetBlueprint* WidgetBlueprint);
 
 	/** Find an animation by internal name. Returns empty info (Animation == nullptr) when not found. */
-	UFUNCTION(BlueprintCallable, meta = (AICallable), Category = "WidgetAnimation|Lifecycle")
+	UFUNCTION(BlueprintCallable, meta = (AICallable, AIAccessMode = "Read"), Category = "WidgetAnimation|Lifecycle")
 	static FWidgetAnimationInfo FindWidgetAnimation(
 		UWidgetBlueprint* WidgetBlueprint,
 		FName AnimationName);
 
 	/** Rename an animation. NewName must not collide with an existing animation on the blueprint. */
-	UFUNCTION(BlueprintCallable, meta = (AICallable), Category = "WidgetAnimation|Lifecycle")
+	UFUNCTION(BlueprintCallable, meta = (AICallable, AIAccessMode = "Write"), Category = "WidgetAnimation|Lifecycle")
 	static bool RenameWidgetAnimation(
 		UWidgetBlueprint* WidgetBlueprint,
 		UWidgetAnimation* Animation,
 		FName NewName);
 
 	/** Set the user-facing display label shown in the Animations panel. */
-	UFUNCTION(BlueprintCallable, meta = (AICallable), Category = "WidgetAnimation|Lifecycle")
+	UFUNCTION(BlueprintCallable, meta = (AICallable, AIAccessMode = "Write"), Category = "WidgetAnimation|Lifecycle")
 	static bool SetWidgetAnimationDisplayLabel(
 		UWidgetAnimation* Animation,
 		const FString& DisplayLabel);
@@ -98,13 +98,13 @@ public:
 	 * Set the animation playback length in seconds. Updates the MovieScene playback
 	 * range to [0, LengthSeconds] in tick resolution. LengthSeconds must be > 0.
 	 */
-	UFUNCTION(BlueprintCallable, meta = (AICallable), Category = "WidgetAnimation|Lifecycle")
+	UFUNCTION(BlueprintCallable, meta = (AICallable, AIAccessMode = "Write"), Category = "WidgetAnimation|Lifecycle")
 	static bool SetWidgetAnimationLength(
 		UWidgetAnimation* Animation,
 		float LengthSeconds);
 
 	/** Remove an animation from a Widget Blueprint. */
-	UFUNCTION(BlueprintCallable, meta = (AICallable), Category = "WidgetAnimation|Lifecycle")
+	UFUNCTION(BlueprintCallable, meta = (AICallable, AIAccessMode = "Write"), Category = "WidgetAnimation|Lifecycle")
 	static bool RemoveWidgetAnimation(
 		UWidgetBlueprint* WidgetBlueprint,
 		UWidgetAnimation* Animation);
@@ -123,17 +123,17 @@ public:
 	 * The Widget Blueprint must have a compiled GeneratedClass. The implementation compiles the
 	 * blueprint if needed before binding.
 	 */
-	UFUNCTION(BlueprintCallable, meta = (AICallable), Category = "WidgetAnimation|Bindings")
+	UFUNCTION(BlueprintCallable, meta = (AICallable, AIAccessMode = "Write"), Category = "WidgetAnimation|Bindings")
 	static FMovieSceneBindingProxy AddWidgetToAnimation(
 		UWidgetBlueprint* WidgetBlueprint,
 		UWidgetAnimation* Animation,
 		UObject* ObjectToBind);
 
 	/** Get all bindings on a widget animation as FMovieSceneBindingProxy entries. */
-	UFUNCTION(BlueprintCallable, meta = (AICallable), Category = "WidgetAnimation|Bindings")
+	UFUNCTION(BlueprintCallable, meta = (AICallable, AIAccessMode = "Read"), Category = "WidgetAnimation|Bindings")
 	static TArray<FMovieSceneBindingProxy> GetWidgetAnimationBindings(UWidgetAnimation* Animation);
 
 	/** Remove a binding (by GUID) from a widget animation. Removes both the MovieScene possessable and the UMG binding entry. */
-	UFUNCTION(BlueprintCallable, meta = (AICallable), Category = "WidgetAnimation|Bindings")
+	UFUNCTION(BlueprintCallable, meta = (AICallable, AIAccessMode = "Write"), Category = "WidgetAnimation|Bindings")
 	static bool RemoveWidgetBinding(UWidgetAnimation* Animation, FGuid BindingGuid);
 };
