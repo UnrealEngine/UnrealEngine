@@ -709,7 +709,7 @@ public:
 	TArray<FIoChunkId>					DebugFindStreamingChunkIds(int32 NumToFind);
 #endif //!UE_BUILD_SHIPPING
 	void								GetReferencedContent(TArray<FSharedOnDemandContainer>& OutContainers, TArray<TBitArray<>>& OutChunkEntryIndices);
-	virtual bool						GatherOnScreenStatLines(TArray<FIaxStatLine>& OutLines, EIaxStatDetail Detail) const override;
+	virtual bool						GatherOnScreenStatLines(TArray<FIaxStatLine>& OutLines, const FIaxStatLineOptions& Options) const override;
 
 	// IOnDemandIoStore interface
 	virtual FIoStatus					Initialize() override;

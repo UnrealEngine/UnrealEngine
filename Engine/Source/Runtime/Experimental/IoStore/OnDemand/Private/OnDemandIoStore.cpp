@@ -2022,10 +2022,10 @@ void FOnDemandIoStore::GetHttpStats(FOnDemandHttpStats& Out) const
 	FHttpIoDispatcher::GetHttpStats(Out);
 }
 
-bool FOnDemandIoStore::GatherOnScreenStatLines(TArray<FIaxStatLine>& OutLines, EIaxStatDetail Detail) const
+bool FOnDemandIoStore::GatherOnScreenStatLines(TArray<FIaxStatLine>& OutLines, const FIaxStatLineOptions& Options) const
 {
 #if IAS_WITH_STATISTICS
-	return GatherIaxOnScreenStatLines(OutLines, Detail);
+	return GatherIaxOnScreenStatLines(OutLines, Options);
 #else
 	OutLines.Reset();
 	return false;

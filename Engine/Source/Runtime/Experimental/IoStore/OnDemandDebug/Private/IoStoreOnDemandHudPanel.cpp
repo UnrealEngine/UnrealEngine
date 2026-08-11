@@ -93,7 +93,14 @@ static int32 GIaxHudStatDetail = 0;
 static FAutoConsoleVariableRef CVar_IaxHudStatDetail(
 	TEXT("iax.HudStatDetail"),
 	GIaxHudStatDetail,
-	TEXT("Detail level of the IAX debug hud statistics. 0=condensed, 1=extended (every tracked statistic)."),
+	TEXT("Detail level of the install cache sections of the IAX debug hud. 0=condensed, 1=extended (every tracked statistic)."),
+	ECVF_Default);
+
+static int32 GIaxHudHostGroupDetail = 0;
+static FAutoConsoleVariableRef CVar_IaxHudHostGroupDetail(
+	TEXT("iax.HudHostGroupDetail"),
+	GIaxHudHostGroupDetail,
+	TEXT("Detail level of the host group section of the IAX debug hud. 0=condensed (the summary plus any group needing attention), 1=extended (every group). Independent of iax.HudStatDetail."),
 	ECVF_Default);
 
 static int32 GIaxHudScale = 80;
@@ -119,8 +126,15 @@ static const TCHAR* const GHudPersistentCVarNames[] =
 	TEXT("iax.HudShowDataRateValues"),
 	TEXT("iax.HudDataRateSampleCount"),
 	TEXT("iax.HudStatDetail"),
+	TEXT("iax.HudHostGroupDetail"),
 	TEXT("iax.HudScale"),
 };
+
+/** Maps a detail level cvar onto EIaxStatDetail. Levels beyond the last one defined fall back to the highest. */
+static EIaxStatDetail ToStatDetail(int32 Level)
+{
+	return Level > 0 ? EIaxStatDetail::Extended : EIaxStatDetail::Condensed;
+}
 
 /** Returns Color with its alpha multiplied by OpacityScale. Used to fade the whole HUD uniformly while the mouse is over it. */
 static FLinearColor WithScaledAlpha(FLinearColor Color, float OpacityScale)
@@ -472,11 +486,103 @@ static float ComputeHudHoverScale(float BoxX, float BoxY, float BoxWidth, float 
 		: 1.0f;
 }
 
-/** Draws the gathered IAX stat lines top-to-bottom from TopLeft. Error lines are red, all others white; every line fades by OpacityScale. */
+/** Horizontal gap between the columns of a stat line row, in natural (unscaled) units. */
+static constexpr float GStatColumnGap = 14.0f;
+
+/** Natural (unscaled) width of Text in Font. */
+static float MeasureTextWidth(UCanvas* Canvas, const UFont* Font, const FString& Text)
+{
+	float TextWidth = 0.0f;
+	float TextHeight = 0.0f;
+	Canvas->TextSize(Font, Text, TextWidth, TextHeight);
+	return TextWidth;
+}
+
+/** The natural (unscaled) column widths shared by one run of consecutive rows. */
+struct FStatColumnRun
+{
+	int32 FirstLine = INDEX_NONE;
+	int32 NumLines = 0;
+	TArray<float> ColumnWidths;
+};
+
+/** Finds each run of consecutive table rows in Lines and measures the widths the rows of that run share. */
+static void BuildStatColumnRuns(UCanvas* Canvas, const UFont* Font, TConstArrayView<FIaxStatLine> Lines, TArray<FStatColumnRun>& OutRuns)
+{
+	for (int32 LineIndex = 0; LineIndex < Lines.Num(); ++LineIndex)
+	{
+		if (!Lines[LineIndex].HasMultipleEntries())
+		{
+			continue;
+		}
+
+		FStatColumnRun& Run = OutRuns.AddDefaulted_GetRef();
+		Run.FirstLine = LineIndex;
+
+		for (; LineIndex < Lines.Num() && Lines[LineIndex].HasMultipleEntries(); ++LineIndex)
+		{
+			const FIaxStatLine::FCells& Cells = Lines[LineIndex].Cells;
+			if (Run.ColumnWidths.Num() < Cells.Num())
+			{
+				Run.ColumnWidths.SetNumZeroed(Cells.Num());
+			}
+
+			for (int32 ColumnIndex = 0; ColumnIndex < Cells.Num(); ++ColumnIndex)
+			{
+				Run.ColumnWidths[ColumnIndex] = FMath::Max(Run.ColumnWidths[ColumnIndex], MeasureTextWidth(Canvas, Font, Cells[ColumnIndex]));
+			}
+
+			++Run.NumLines;
+		}
+
+		// Step back onto the line that ended the run so the outer loop steps past it exactly once.
+		--LineIndex;
+	}
+}
+
+/** Natural (unscaled) width of a full row of Run, gaps included. */
+static float GetStatColumnRunWidth(const FStatColumnRun& Run)
+{
+	float Width = 0.0f;
+	for (float ColumnWidth : Run.ColumnWidths)
+	{
+		Width += ColumnWidth;
+	}
+
+	return Width + GStatColumnGap * float(FMath::Max(Run.ColumnWidths.Num() - 1, 0));
+}
+
+/** Color of a stat line before the hud opacity scale is applied. */
+static FLinearColor GetStatLineColor(EIaxStatLineType Type)
+{
+	switch (Type)
+	{
+	case EIaxStatLineType::Error:
+		return FLinearColor::Red;
+
+	case EIaxStatLineType::Warning:
+		return FLinearColor(1.0f, 0.75f, 0.18f, 1.0f);
+
+	default:
+		return FLinearColor::White;
+	}
+}
+
+/** Draws hud text with the shadow and scale settings shared by every line. */
+static void DrawStatText(UCanvas* Canvas, const UFont* Font, const FString& Text, FVector2D Position, float ScaleFactor, const FLinearColor& Color)
+{
+	FCanvasTextItem TextItem(Position, FText::FromString(Text), Font, Color);
+	TextItem.EnableShadow(FLinearColor(0.0f, 0.0f, 0.0f, Color.A));
+	TextItem.Scale = FVector2D(ScaleFactor, ScaleFactor);
+	Canvas->DrawItem(TextItem);
+}
+
+/** Draws the gathered IAX stat lines top-to-bottom from TopLeft, fading each by OpacityScale. */
 static void DrawStatLines(
 	UCanvas* Canvas,
 	const UFont* Font,
 	TConstArrayView<FIaxStatLine> Lines,
+	TConstArrayView<FStatColumnRun> ColumnRuns,
 	FVector2D TopLeft,
 	float ScaleFactor,
 	float LineHeight,
@@ -484,18 +590,36 @@ static void DrawStatLines(
 	float OpacityScale)
 {
 	float DrawY = float(TopLeft.Y);
-	for (const FIaxStatLine& Line : Lines)
+	int32 RunIndex = 0;
+
+	for (int32 LineIndex = 0; LineIndex < Lines.Num(); ++LineIndex)
 	{
-		const FLinearColor Color = WithScaledAlpha(
-			Line.Type == EIaxStatLineType::Error ? FLinearColor::Red : FLinearColor::White, OpacityScale);
-		FCanvasTextItem TextItem(
-			FVector2D(TopLeft.X, DrawY),
-			FText::FromString(Line.Text),
-			Font,
-			Color);
-		TextItem.EnableShadow(WithScaledAlpha(FLinearColor::Black, OpacityScale));
-		TextItem.Scale = FVector2D(ScaleFactor, ScaleFactor);
-		Canvas->DrawItem(TextItem);
+		// Runs are built in line order and are always separated by at least one plain line, so advancing by at
+		// most one run per line keeps this in step with them.
+		if (RunIndex < ColumnRuns.Num() && LineIndex >= ColumnRuns[RunIndex].FirstLine + ColumnRuns[RunIndex].NumLines)
+		{
+			++RunIndex;
+		}
+
+		const FIaxStatLine& Line = Lines[LineIndex];
+		const FLinearColor Color = WithScaledAlpha(GetStatLineColor(Line.Type), OpacityScale);
+
+		if (Line.HasMultipleEntries() && RunIndex < ColumnRuns.Num())
+		{
+			const FStatColumnRun& Run = ColumnRuns[RunIndex];
+			float DrawX = float(TopLeft.X);
+
+			for (int32 ColumnIndex = 0; ColumnIndex < Line.Cells.Num(); ++ColumnIndex)
+			{
+				DrawStatText(Canvas, Font, Line.Cells[ColumnIndex], FVector2D(DrawX, DrawY), ScaleFactor, Color);
+				DrawX += (Run.ColumnWidths[ColumnIndex] + GStatColumnGap) * ScaleFactor;
+			}
+		}
+		else if (!Line.Cells.IsEmpty())
+		{
+			DrawStatText(Canvas, Font, Line.Cells[0], FVector2D(TopLeft.X, DrawY), ScaleFactor, Color);
+		}
+
 		DrawY += LineHeight + LineSpacing;
 	}
 }
@@ -617,11 +741,13 @@ void FIoStoreOnDemandHudPanel::OnDraw(UCanvas* Canvas)
 		return;
 	}
 
-	const EIaxStatDetail Detail = GIaxHudStatDetail > 0 ? EIaxStatDetail::Extended : EIaxStatDetail::Condensed;
+	FIaxStatLineOptions StatLineOptions;
+	StatLineOptions.InstallCacheDetail = ToStatDetail(GIaxHudStatDetail);
+	StatLineOptions.HostGroupDetail = ToStatDetail(GIaxHudHostGroupDetail);
 
 	IOnDemandIoStore* IoStore = TryGetOnDemandIoStore();
 	TArray<FIaxStatLine> Lines;
-	if (IoStore == nullptr || !IoStore->GatherOnScreenStatLines(Lines, Detail))
+	if (IoStore == nullptr || !IoStore->GatherOnScreenStatLines(Lines, StatLineOptions))
 	{
 		return;
 	}
@@ -629,7 +755,7 @@ void FIoStoreOnDemandHudPanel::OnDraw(UCanvas* Canvas)
 	// The legacy ias.DisplayOnScreenStatistics cvar now drives this same hud. Warn so the cvar can be retired.
 	if (bShowFromLegacyCVar)
 	{
-		Lines.Insert(FIaxStatLine{ TEXT("ias.DisplayOnScreenStatistics is deprecated. Use iax.ShowDebugHud instead."), EIaxStatLineType::Error }, 0);
+		Lines.EmplaceAt(0, TEXT("ias.DisplayOnScreenStatistics is deprecated. Use iax.ShowDebugHud instead."), EIaxStatLineType::Error);
 	}
 
 	const float ScaleFactor = float(FMath::Max(GIaxHudScale, 1)) / 100.0f;
@@ -645,12 +771,21 @@ void FIoStoreOnDemandHudPanel::OnDraw(UCanvas* Canvas)
 	const float Margin = 30.0f;
 
 	// Canvas->TextSize returns natural (unscaled) dimensions; text renders at ScaleFactor size via TextItem.Scale.
+	TArray<FStatColumnRun> ColumnRuns;
+	BuildStatColumnRuns(Canvas, Font, Lines, ColumnRuns);
+
 	float MaxTextWidth = 0.0f;
 	for (const FIaxStatLine& Line : Lines)
 	{
-		float TextWidth = 0.0f, TextHeight = 0.0f;
-		Canvas->TextSize(Font, Line.Text, TextWidth, TextHeight);
-		MaxTextWidth = FMath::Max(MaxTextWidth, TextWidth * ScaleFactor);
+		if (!Line.HasMultipleEntries() && !Line.Cells.IsEmpty())
+		{
+			MaxTextWidth = FMath::Max(MaxTextWidth, MeasureTextWidth(Canvas, Font, Line.Cells[0]) * ScaleFactor);
+		}
+	}
+
+	for (const FStatColumnRun& Run : ColumnRuns)
+	{
+		MaxTextWidth = FMath::Max(MaxTextWidth, GetStatColumnRunWidth(Run) * ScaleFactor);
 	}
 
 	const float TotalTextHeight = float(Lines.Num()) * LineHeight + float(FMath::Max(Lines.Num() - 1, 0)) * LineSpacing;
@@ -688,7 +823,7 @@ void FIoStoreOnDemandHudPanel::OnDraw(UCanvas* Canvas)
 	DrawTranslucentBox(Canvas, FVector2D(BoxX, BoxY), FVector2D(BoxWidth, BoxHeight), 1.0f, WithScaledAlpha(FLinearColor::Black, HoverScale));
 
 	// Draw text lines
-	DrawStatLines(Canvas, Font, Lines, FVector2D(BoxX + Padding, BoxY + Padding), ScaleFactor, LineHeight, LineSpacing, TextScale);
+	DrawStatLines(Canvas, Font, Lines, ColumnRuns, FVector2D(BoxX + Padding, BoxY + Padding), ScaleFactor, LineHeight, LineSpacing, TextScale);
 
 	if (GIaxHudShowDataRate)
 	{

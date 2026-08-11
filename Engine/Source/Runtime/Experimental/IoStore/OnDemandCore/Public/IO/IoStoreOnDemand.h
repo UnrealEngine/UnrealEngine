@@ -2,6 +2,8 @@
 
 #pragma once
 
+#include "Containers/Array.h"
+#include "Containers/ContainerAllocationPolicies.h"
 #include "Containers/Map.h"
 #include "Containers/UnrealString.h"
 #include "Containers/StringFwd.h"
@@ -18,6 +20,7 @@
 #include "Misc/Optional.h"
 #include "Modules/ModuleInterface.h"
 #include "Templates/SharedPointer.h"
+#include "Templates/UnrealTemplate.h"
 #include "UObject/NameTypes.h"
 
 #define UE_API IOSTOREONDEMANDCORE_API
@@ -673,23 +676,62 @@ DECLARE_MULTICAST_DELEGATE_OneParam(FOnDemandInstallPressureChanged, EOnDemandIn
 enum class EIaxStatLineType : uint8
 {
 	Info,
+	Warning,
 	Error,
 };
 
-/** A single line of IAX on-screen statistics text. */
+/**
+ * A single line of IAX on-screen statistics text.
+ *
+ * Consecutive rows are drawn against one shared set of column widths. Padding with spaces cannot line them
+ * up because the hud font is proportional.
+ */
 struct FIaxStatLine
 {
-	FString Text;
+	using FCells = TArray<FString, TInlineAllocator<1>>;
+
+	FIaxStatLine() = default;
+
+	/** An ordinary line of text. */
+	explicit FIaxStatLine(FString Text, EIaxStatLineType InType = EIaxStatLineType::Info)
+		: Type(InType)
+	{
+		Cells.Emplace(MoveTemp(Text));
+	}
+
+	/** A row whose entries are drawn as columns. */
+	explicit FIaxStatLine(FCells&& InCells, EIaxStatLineType InType = EIaxStatLineType::Info)
+		: Cells(MoveTemp(InCells))
+		, Type(InType)
+	{
+	}
+
+	FCells Cells;
 	EIaxStatLineType Type = EIaxStatLineType::Info;
+
+	/** A line with more than one entry is displayed as a row of columns, aligned with the rows next to it. */
+	bool HasMultipleEntries() const
+	{
+		return Cells.Num() > 1;
+	}
 };
 
-/** Amount of detail requested for the IAX on-screen statistics. */
+/** Amount of detail requested for one section of the IAX on-screen statistics. */
 enum class EIaxStatDetail : uint8
 {
-	/** One line per section, carrying the values looked at most often. */
+	/** Display the minimal amount of info to be viable. */
 	Condensed,
-	/** Every statistic a section tracks, spread over several lines. */
+	/** Display more info, helpful for indepth debugging. */
 	Extended,
+};
+
+/** Display options for gathering IAX on-screen statistics lines. */
+struct FIaxStatLineOptions
+{
+	/** Extended reports every statistic each install CAS tracks, condensed a summary line per CAS plus errors. */
+	EIaxStatDetail InstallCacheDetail = EIaxStatDetail::Condensed;
+	/** Extended lists every host group, condensed only the summary plus the groups needing attention. */
+	EIaxStatDetail HostGroupDetail = EIaxStatDetail::Condensed;
 };
 
 /** Interface for installing and streaming content on-demand. */
@@ -781,11 +823,11 @@ public:
 	virtual void GetHttpStats(FOnDemandHttpStats& Out) const = 0;
 	/**
 	 * Clears OutLines and populates it with the current IAX statistics formatted for on-screen display.
-	 * Detail selects how much of each section is emitted.
+	 * Options selects how much of each section is emitted.
 	 * Returns false if statistics are unavailable (e.g. the backend has not been initialized),
 	 * in which case OutLines is left empty.
 	 */
-	virtual bool GatherOnScreenStatLines(TArray<FIaxStatLine>& OutLines, EIaxStatDetail Detail) const = 0;
+	virtual bool GatherOnScreenStatLines(TArray<FIaxStatLine>& OutLines, const FIaxStatLineOptions& Options) const = 0;
 	/**
 	 * Reports the statistics for the current OnDemandBackend. It will record any events that have occurred from the last time that this was called.
 	 * This is a legacy method, prefer using StartAnalyticsRecording if possible.

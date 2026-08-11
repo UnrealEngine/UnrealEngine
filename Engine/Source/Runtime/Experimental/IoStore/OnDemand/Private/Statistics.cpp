@@ -6,6 +6,7 @@
 #include "Async/UniqueLock.h"
 #include "Algo/MaxElement.h"
 #include "AnalyticsEventAttribute.h"
+#include "Containers/StringView.h"
 #include "Experimental/UnifiedError/CoreErrorTypes.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformTime.h"
@@ -1327,7 +1328,42 @@ void FOnDemandIoBackendStats::ResetOnScreenStatistics()
 #endif // UE_ENABLE_ONSCREEN_STATISTICS
 }
 
-bool GatherIaxOnScreenStatLines(TArray<FIaxStatLine>& OutLines, EIaxStatDetail Detail)
+#if UE_ENABLE_ONSCREEN_STATISTICS
+
+/** Strips a leading 'http://' or 'https://'. */
+static FAnsiStringView StripUrlScheme(FAnsiStringView Url)
+{
+	const FAnsiStringView HttpsScheme = ANSITEXTVIEW("https://");
+	if (Url.StartsWith(HttpsScheme, ESearchCase::IgnoreCase))
+	{
+		return Url.RightChop(HttpsScheme.Len());
+	}
+
+	const FAnsiStringView HttpScheme = ANSITEXTVIEW("http://");
+	if (Url.StartsWith(HttpScheme, ESearchCase::IgnoreCase))
+	{
+		return Url.RightChop(HttpScheme.Len());
+	}
+
+	return Url;
+}
+
+/** One host group reduced to the entries the hud draws for it. */
+struct FHostGroupStatRow
+{
+	FString Name;
+	/** Empty when the group has no host in use. */
+	FString Url;
+	/** Which host of how many is in use, or why the group is not usable. */
+	FString Status;
+	const TCHAR* Glyph = nullptr;
+	EIaxStatLineType Type = EIaxStatLineType::Info;
+	bool bConnected = false;
+};
+
+#endif // UE_ENABLE_ONSCREEN_STATISTICS
+
+bool GatherIaxOnScreenStatLines(TArray<FIaxStatLine>& OutLines, const FIaxStatLineOptions& Options)
 {
 #if UE_ENABLE_ONSCREEN_STATISTICS
 	if (FOnDemandIoBackendStats::Get() == nullptr)
@@ -1336,20 +1372,20 @@ bool GatherIaxOnScreenStatLines(TArray<FIaxStatLine>& OutLines, EIaxStatDetail D
 		return false;
 	}
 
-	const bool bExtended = Detail == EIaxStatDetail::Extended;
+	const bool bExtendedInstallCache = Options.InstallCacheDetail == EIaxStatDetail::Extended;
 
-	// 1 backend status + 1 IAX Http summary + 1 IAS Http + 1 IAD Http
+	// 1 backend status + 1 host group summary + 1 IAX Http summary + 1 IAS Http + 1 IAD Http
 	// + 1 CDN cache + 1 streaming cache + 1 streaming cache errors + 1 shared install cache
-	const int32 NumFixedLines = 8;
+	const int32 NumFixedLines = 9;
 	// Per install CAS, extended emits usage, writes, reads, analytics totals, peaks, evicted chunk ages
 	// and errors, while condensed emits a single summary line plus errors
-	const int32 NumLinesPerInstallCas = bExtended ? 7 : 2;
+	const int32 NumLinesPerInstallCas = bExtendedInstallCache ? 7 : 2;
 	OutLines.Reset(NumFixedLines + (NumLinesPerInstallCas * EOnDemandInstallCasType::Count) + FHostGroupManager::Get().GetNumHostGroups());
 
 	const FBackendStatus* BackendStatus = FOnDemandIoBackendStats::Get()->GetBackendStatus();
 
-	auto AddInfo  = [&OutLines](FString Text) { OutLines.Add({MoveTemp(Text), EIaxStatLineType::Info}); };
-	auto AddError = [&OutLines](FString Text) { OutLines.Add({MoveTemp(Text), EIaxStatLineType::Error}); };
+	auto AddInfo = [&OutLines](FString Text) { OutLines.Emplace(MoveTemp(Text), EIaxStatLineType::Info); };
+	auto AddError = [&OutLines](FString Text) { OutLines.Emplace(MoveTemp(Text), EIaxStatLineType::Error); };
 
 	// Backend status
 	{
@@ -1381,29 +1417,109 @@ bool GatherIaxOnScreenStatLines(TArray<FIaxStatLine>& OutLines, EIaxStatDetail D
 		AddInfo(FString(BackendStatusText.ToView()));
 	}
 
-	// HostGroup info
-	FHostGroupManager::Get().ForEachHostGroup([&AddInfo, &AddError](const FIASHostGroup& HostGroup)
-		{
-			TStringBuilder<256> Text;
-			Text << TEXT("HostGroup [") << HostGroup.GetName() << TEXT("] ");
+	// A line per group crowds out the rest of the hud, so connected groups are folded into the summary line and
+	// only the ones needing attention are listed.
+	{
+		const bool bExtendedHostGroups = Options.HostGroupDetail == EIaxStatDetail::Extended;
 
-			if (HostGroup.IsConnected())
+		TArray<FHostGroupStatRow> Rows;
+		Rows.Reserve(FHostGroupManager::Get().GetNumHostGroups());
+
+		int32 NumConnected = 0;
+		int32 NumResolving = 0;
+		int32 NumDown = 0;
+
+		FHostGroupManager::Get().ForEachHostGroup([&Rows, &NumConnected, &NumResolving, &NumDown](const FIASHostGroup& HostGroup)
 			{
-				Text << HostGroup.GetPrimaryHostUrl();
-				Text << TEXT(" (") << HostGroup.GetPrimaryHostIndex() << TEXT("/") << HostGroup.GetHostUrls().Num() << TEXT(")");
-				AddInfo(FString(Text.ToView()));
-			}
-			else if (HostGroup.IsResolved())
+				FHostGroupStatRow& Row = Rows.AddDefaulted_GetRef();
+				Row.Name = HostGroup.GetName().ToString();
+
+				if (HostGroup.IsConnected())
+				{
+					++NumConnected;
+					Row.bConnected = true;
+					Row.Glyph = TEXT("+");
+					Row.Status = FString::Printf(TEXT("host %d/%d"), HostGroup.GetPrimaryHostIndex() + 1, HostGroup.GetHostUrls().Num());
+
+					TStringBuilder<128> UrlText;
+					UrlText << StripUrlScheme(HostGroup.GetPrimaryHostUrl());
+					Row.Url = FString(UrlText.ToView());
+				}
+				else if (HostGroup.IsResolved())
+				{
+					++NumResolving;
+					Row.Glyph = TEXT("~");
+					Row.Status = TEXT("resolving");
+					Row.Type = EIaxStatLineType::Warning;
+				}
+				else
+				{
+					++NumDown;
+					Row.Glyph = TEXT("!");
+					Row.Status = TEXT("down");
+					Row.Type = EIaxStatLineType::Error;
+				}
+			});
+
+		if (!Rows.IsEmpty())
+		{
+			TStringBuilder<128> Summary;
+			Summary << TEXT("HostGroups: ") << Rows.Num() << TEXT(" - ");
+
+			if (NumConnected == Rows.Num())
 			{
-				Text << TEXT("Resolving...");
-				AddInfo(FString(Text.ToView()));
+				Summary << TEXT("all connected");
 			}
 			else
 			{
-				Text << TEXT("Disconnected");
-				AddError(FString(Text.ToView()));
+				bool bNeedsSeparator = false;
+				auto AppendCount = [&Summary, &bNeedsSeparator](int32 Count, const TCHAR* Label)
+					{
+						if (Count == 0)
+						{
+							return;
+						}
+
+						if (bNeedsSeparator)
+						{
+							Summary << TEXT(", ");
+						}
+
+						Summary << Count << TEXT(" ") << Label;
+						bNeedsSeparator = true;
+					};
+
+				AppendCount(NumConnected, TEXT("connected"));
+				AppendCount(NumResolving, TEXT("resolving"));
+				AppendCount(NumDown, TEXT("down"));
 			}
-		});
+
+			AddInfo(FString(Summary.ToView()));
+
+			// Rows is scratch that dies with this block, so its strings are moved into the lines rather than copied.
+			for (FHostGroupStatRow& Row : Rows)
+			{
+				if (Row.bConnected && !bExtendedHostGroups)
+				{
+					continue;
+				}
+
+				FIaxStatLine::FCells Cells;
+				Cells.Emplace(Row.Glyph);
+				Cells.Emplace(MoveTemp(Row.Name));
+				Cells.Emplace(MoveTemp(Row.Status));
+
+				// The url goes last because its width changes as groups roll over or drop, and from the last
+				// column that cannot shift the columns before it.
+				if (bExtendedHostGroups && !Row.Url.IsEmpty())
+				{
+					Cells.Emplace(MoveTemp(Row.Url));
+				}
+
+				OutLines.Emplace(MoveTemp(Cells), Row.Type);
+			}
+		}
+	}
 
 	// Overall IAX http stats
 	{
@@ -1627,7 +1743,7 @@ bool GatherIaxOnScreenStatLines(TArray<FIaxStatLine>& OutLines, EIaxStatDetail D
 		UsageSb << FText::AsMemory(CacheSize).ToString();
 		UsageSb << TEXT(" / ") << FText::AsMemory(MaxCacheSize).ToString();
 
-		if (bExtended == false)
+		if (bExtendedInstallCache == false)
 		{
 			// Condensed: fold the write, read and eviction totals into the usage line
 			UsageSb << TEXT(" | Write: ") << FText::AsMemory(InstallCacheCounters.FlushedBytes.Get()).ToString();
