@@ -799,15 +799,11 @@ bool UE::SceneGraphUtil::IsEntityOwnedBy(TNotNull<const verse::entity*> Entity, 
 	return false;
 }
 
-namespace UE::SceneGraphUtilLocals
-{
-// Templatized so it works with either TNotNull<verse::entity*> and TNotNull<const verse::entity*>
-template <typename EntityPtrType>
-void SplitByHasOwnerInList(
-	TArrayView<const TNotNull<EntityPtrType>> InputToSplit,
-	TArrayView<const TNotNull<EntityPtrType>> ListToCheck,
-	TArray<TNotNull<EntityPtrType>>* OutHasOwnerInSet,
-	TArray<TNotNull<EntityPtrType>>* OutNoOwnerInSet,
+void UE::SceneGraphUtil::SplitByHasOwnerInList(
+	TArrayView<const TNotNull<const verse::entity*>> InputToSplit,
+	TArrayView<const TNotNull<const verse::entity*>> ListToCheck,
+	TArray<TNotNull<const verse::entity*>>* OutHasOwnerInSet,
+	TArray<TNotNull<const verse::entity*>>* OutNoOwnerInSet,
 	bool bIncludeSelfAsOwner)
 {
 	if (!OutHasOwnerInSet && !OutNoOwnerInSet)
@@ -845,18 +841,18 @@ void SplitByHasOwnerInList(
 		return;
 	}
 
-	TSet<TNotNull<EntityPtrType>> KnownIncluded;
-	TSet<TNotNull<EntityPtrType>> KnownExcluded;
+	TSet<TNotNull<const verse::entity*>> KnownIncluded;
+	TSet<TNotNull<const verse::entity*>> KnownExcluded;
 	KnownIncluded.Append(ListToCheck);
 
-	for (TNotNull<EntityPtrType> Entity : InputToSplit)
+	for (TNotNull<const verse::entity*> Entity : InputToSplit)
 	{
 		bool bIncluded = false;
-		TArray<TNotNull<EntityPtrType>> TraversedEntities;
+		TArray<TNotNull<const verse::entity*>> TraversedEntities;
 		// Shouldn't theoretically need this, and could use a set to detect loops if we were actually worried. But paranoid.
 		int32 SanityCheckCount = 0, SanityCheckLimit = 5000;
 
-		for (EntityPtrType CurrentEntity = bIncludeSelfAsOwner ? NotNullGet(Entity) : Entity->GetParentNative();
+		for (const verse::entity* CurrentEntity = bIncludeSelfAsOwner ? NotNullGet(Entity) : Entity->GetParentNative();
 			CurrentEntity && ensure(SanityCheckCount++ <= SanityCheckLimit);
 			CurrentEntity = CurrentEntity->GetParentNative())
 		{
@@ -889,27 +885,6 @@ void SplitByHasOwnerInList(
 			}
 		}
 	}
-}
-}//end UE::SceneGraphUtilLocals
-
-void UE::SceneGraphUtil::SplitByHasOwnerInList(
-	TArrayView<const TNotNull<const verse::entity*>> InputToSplit,
-	TArrayView<const TNotNull<const verse::entity*>> ListToCheck,
-	TArray<TNotNull<const verse::entity*>>* OutHasOwnerInSet,
-	TArray<TNotNull<const verse::entity*>>* OutNoOwnerInSet,
-	bool bIncludeSelfAsOwner)
-{
-	UE::SceneGraphUtilLocals::SplitByHasOwnerInList(InputToSplit, ListToCheck, OutHasOwnerInSet, OutNoOwnerInSet, bIncludeSelfAsOwner);
-}
-
-void UE::SceneGraphUtil::SplitByHasOwnerInList(
-	TArrayView<const TNotNull<verse::entity*>> InputToSplit,
-	TArrayView<const TNotNull<verse::entity*>> ListToCheck,
-	TArray<TNotNull<verse::entity*>>* OutHasOwnerInSet,
-	TArray<TNotNull<verse::entity*>>* OutNoOwnerInSet,
-	bool bIncludeSelfAsOwner)
-{
-	UE::SceneGraphUtilLocals::SplitByHasOwnerInList(InputToSplit, ListToCheck, OutHasOwnerInSet, OutNoOwnerInSet, bIncludeSelfAsOwner);
 }
 
 bool UE::SceneGraphUtil::IsPrefabRoot(TNotNull<const verse::entity*> Entity)

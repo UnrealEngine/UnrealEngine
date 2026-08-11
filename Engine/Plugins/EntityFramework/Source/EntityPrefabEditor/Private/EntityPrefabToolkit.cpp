@@ -1400,7 +1400,6 @@ void FEntityPrefabToolkit::DeleteSelectedEntities()
 	const FScopedTransaction Transaction(LOCTEXT("DeleteEntity", "Delete Entity"));
 
 	UE::SceneGraphEditorUtil::FDeleteEntitiesActionOptions DeletionOptions;
-	DeletionOptions.bNormalizeSelection = true;
 
 	// This only matters if we're not using TEDS. If we are, this selection set is empty, and nothing happens
 	DeletionOptions.SelectionSetToRemoveFrom = EditorModeManager->GetEditorSelectionSet();
