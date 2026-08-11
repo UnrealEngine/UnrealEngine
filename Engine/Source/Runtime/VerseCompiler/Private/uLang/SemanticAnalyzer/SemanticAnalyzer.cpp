@@ -11975,6 +11975,8 @@ private:
         // If Definition has a context use it
         if (ResolvedDefn._Context)
         {
+            MaybeAddCapture(*ResolvedDefn._Context);
+
             TSRef<CExprIdentifierData> ExprIdentData = TSRef<CExprIdentifierData>::New(*_Program, *ResolvedDefn._Context);
             ExprIdentData->SetNonReciprocalMappedVstNode(VstNode);  // Map it to member VST for debugging / lookup
              
