@@ -22,6 +22,7 @@
 #include "Elements/Columns/TypedElementCompatibilityColumns.h" // FTypedElementUObjectColumn
 #include "Elements/Columns/TypedElementOverrideColumns.h"
 #include "Elements/Columns/TypedElementSelectionColumns.h"
+#include "Elements/Columns/TypedElementTypeInfoColumns.h" // FTypedElementClassTypeInfoColumn
 #include "Elements/Framework/EngineElementsLibrary.h"
 #include "Elements/Framework/TypedElementCommonActions.h"
 #include "Elements/Framework/TypedElementSelectionSet.h"
@@ -964,6 +965,35 @@ namespace UE::SceneGraphEditorUtilLocals
 		return Provider;
 	}
 
+	// A value row's own class, used for every fall-open path in ResolveVisibleTypeFromScope so callers
+	// always get a class to present even when enforcement is disabled.
+	//
+	// Sets VisibleClass only. VisibleTypeRow is contractually a TypeInfo row, and ValueRow is an
+	// object-compatibility row; storing it here would put the wrong row kind in the field. The
+	// TypeInfo row is resolvable from the class via TypeInfo::TypeMappingDomain if a caller ever
+	// needs it on this path; no CL1 consumer does.
+	static UE::Editor::DataStorage::FVerseAccessResult FullAsOwnType(
+		UE::Editor::DataStorage::ICoreProvider& Storage,
+		UE::Editor::DataStorage::RowHandle ValueRow)
+	{
+		using namespace UE::Editor::DataStorage;
+
+		FVerseAccessResult Out;
+		Out.Result = EAccessResult::Full;
+		if (const FTypedElementClassTypeInfoColumn* Column = Storage.GetColumn<FTypedElementClassTypeInfoColumn>(ValueRow))
+		{
+			Out.VisibleClass = Column->TypeInfo.Get();
+		}
+		else if (const FTypedElementUObjectColumn* ObjectColumn = Storage.GetColumn<FTypedElementUObjectColumn>(ValueRow))
+		{
+			if (const UObject* Object = ObjectColumn->Object.Get())
+			{
+				Out.VisibleClass = Object->GetClass();
+			}
+		}
+		return Out;
+	}
+
 	/**
 	 * Returns the innermost entry of the editing scope stack (FEditingVerseScopeStack) published on EditingScopeRow that contains QueryRow,
 	 * or nullptr when no stack is published there.
@@ -1047,59 +1077,72 @@ bool UE::SceneGraphEditorUtil::CanConstructClassFromScope(
 	return Provider == nullptr || Provider->CanConstruct(Storage, ScopeVersePathRow, TargetRow).Result >= MinAccessLevel;
 }
 
+bool UE::SceneGraphEditorUtil::AreAccessSpecifiersEnforced()
+{
+	return SceneGraphEditorUtilLocals::AreAccessSpecifiersEnforced();
+}
+
+UE::Editor::DataStorage::FVerseAccessResult UE::SceneGraphEditorUtil::Private::DegradeUnpresentableToHidden(
+	const UE::Editor::DataStorage::FVerseAccessResult& In)
+{
+	using namespace UE::Editor::DataStorage;
+
+	if (In.Result == EAccessResult::Partial && In.VisibleClass == nullptr)
+	{
+		return FVerseAccessResult{};
+	}
+	return In;
+}
+
+UE::Editor::DataStorage::FVerseAccessResult UE::SceneGraphEditorUtil::ResolveVisibleTypeFromScope(
+	UE::Editor::DataStorage::ICoreProvider& Storage,
+	UE::Editor::DataStorage::RowHandle ScopeVersePathRow,
+	UE::Editor::DataStorage::RowHandle ValueRow)
+{
+	using namespace UE::Editor::DataStorage;
+
+	// When access specifiers are not enforced, present every value as its own type by default.
+	if (!SceneGraphEditorUtilLocals::AreAccessSpecifiersEnforced())
+	{
+		return SceneGraphEditorUtilLocals::FullAsOwnType(Storage, ValueRow);
+	}
+
+	if (!UE::EntityEditor::VerseFields::IsEnabled())
+	{
+		return SceneGraphEditorUtilLocals::FullAsOwnType(Storage, ValueRow);
+	}
+
+	if (ScopeVersePathRow == InvalidRowHandle || ValueRow == InvalidRowHandle)
+	{
+		return SceneGraphEditorUtilLocals::FullAsOwnType(Storage, ValueRow);
+	}
+
+	IVerseAccessSpecifierProvider* Provider = GetVerseAccessSpecifierProvider();
+	if (Provider == nullptr)
+	{
+		return SceneGraphEditorUtilLocals::FullAsOwnType(Storage, ValueRow);
+	}
+
+	// Resolved through the shared helper so this and FieldAccessUtil.cpp cannot disagree on which
+	// Field row governs a value. More than one Field row per value is possible today, so this is a
+	// tie-break, not a lookup with one right answer.
+	const RowHandle FieldRow = UE::EntityEditor::VerseFields::FindFieldRowForValue(Storage, ValueRow);
+	if (FieldRow == InvalidRowHandle)
+	{
+		// Legacy/non-verse value, unregistered relation type, or feature disabled all land here and fall open.
+		return SceneGraphEditorUtilLocals::FullAsOwnType(Storage, ValueRow);
+	}
+
+	return Private::DegradeUnpresentableToHidden(Provider->CanRead(Storage, ScopeVersePathRow, FieldRow));
+}
+
 bool UE::SceneGraphEditorUtil::CanReadValueFieldFromScope(
 	UE::Editor::DataStorage::ICoreProvider& Storage,
 	UE::Editor::DataStorage::RowHandle ScopeVersePathRow,
 	UE::Editor::DataStorage::RowHandle ValueRow,
 	UE::Editor::DataStorage::EAccessResult MinAccessLevel)
 {
-	using namespace UE::Editor::DataStorage;
-
-	// When access specifiers are not enforced, show all fields by default.
-	if (!SceneGraphEditorUtilLocals::AreAccessSpecifiersEnforced())
-	{
-		return true;
-	}
-
-	if (!UE::EntityEditor::VerseFields::IsEnabled())
-	{
-		return true;
-	}
-
-	if (ScopeVersePathRow == InvalidRowHandle || ValueRow == InvalidRowHandle)
-	{
-		return true;
-	}
-
-	IVerseAccessSpecifierProvider* Provider = GetVerseAccessSpecifierProvider();
-	if (Provider == nullptr)
-	{
-		return true;
-	}
-
-	// VerseFieldValueOf schema: Subject = value holder, Object = Field row.
-	// At most one Field row per value.
-	const RelationTypeHandle FieldValueOf = Storage.FindRelationType(
-		UE::EntityEditor::VerseFields::VerseFieldValueOfRelationName);
-	if (FieldValueOf == InvalidRelationTypeHandle)
-	{
-		return true;
-	}
-
-	RowHandle FieldRow = InvalidRowHandle;
-	Storage.ForEachRelationObject(FieldValueOf, ValueRow,
-		[&FieldRow](RowHandle FR)
-		{
-			FieldRow = FR;
-		});
-
-	if (FieldRow == InvalidRowHandle)
-	{
-		// Legacy / non-verse components have no Field row; nothing to enforce against.
-		return true;
-	}
-
-	return Provider->CanRead(Storage, ScopeVersePathRow, FieldRow).Result >= MinAccessLevel;
+	return ResolveVisibleTypeFromScope(Storage, ScopeVersePathRow, ValueRow).Result >= MinAccessLevel;
 }
 
 UE::Editor::DataStorage::RowHandle UE::SceneGraphEditorUtil::ResolveEditingScopeVerseRow(

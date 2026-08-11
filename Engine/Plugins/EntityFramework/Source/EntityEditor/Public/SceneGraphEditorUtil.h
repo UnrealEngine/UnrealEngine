@@ -29,6 +29,7 @@ namespace UE::Editor::DataStorage
 {
 	class ICoreProvider;
 	enum class EAccessResult : uint8;
+	struct FVerseAccessResult;
 } // namespace UE::Editor::DataStorage
 
 // TODO: This is a place to put scene graph and entity helper functions that require editor module dependencies.
@@ -297,6 +298,27 @@ namespace UE::SceneGraphEditorUtil
 		UE::Editor::DataStorage::RowHandle ScopeVersePathRow,
 		UE::Editor::DataStorage::RowHandle ValueRow,
 		UE::Editor::DataStorage::EAccessResult MinAccessLevel);
+
+	/**
+	 * Reports whether Verse access specifiers are being enforced in editor workflows.
+	 * Backed by the Verse.EnforceAccessSpecifierVisibility CVar.
+	 */
+	UE_INTERNAL bool AreAccessSpecifiersEnforced();
+
+	namespace Private
+	{
+		UE_INTERNAL UE::Editor::DataStorage::FVerseAccessResult DegradeUnpresentableToHidden(
+			const UE::Editor::DataStorage::FVerseAccessResult& In);
+	}
+
+	/**
+	 * Resolves both whether the field that "ValueRow" is the value of is visible from the scope identified
+	 * by ScopeVersePathRow, and what type it should be presented as.
+	 */
+	UE_INTERNAL UE::Editor::DataStorage::FVerseAccessResult ResolveVisibleTypeFromScope(
+		UE::Editor::DataStorage::ICoreProvider& Storage,
+		UE::Editor::DataStorage::RowHandle ScopeVersePathRow,
+		UE::Editor::DataStorage::RowHandle ValueRow);
 
 	/**
 	 * Resolves the editing scope containing QueryRow to its Verse-path mapping-domain row.

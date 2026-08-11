@@ -2304,6 +2304,9 @@ void SSubobjectEditor::UpdateTree(bool bRegenerateTreeNodes /* = true */)
 {
 	check(TreeWidget.IsValid());
 
+	UE::Editor::DataStorage::Scope::FPushScopeGuard PushScopeGuard(
+		ScopeRow, UE::Editor::DataStorage::Scope::EPushScope::OnlyIfValid);
+
 	// Early exit if we're deferring tree updates
 	if (!bAllowTreeUpdates)
 	{
