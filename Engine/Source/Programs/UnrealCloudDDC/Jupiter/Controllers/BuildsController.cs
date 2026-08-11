@@ -2346,7 +2346,6 @@ namespace Jupiter.Controllers
 
 							int objectSize = o.GetSize();
 							Interlocked.Add(ref totalSize, (ulong)objectSize);
-							_logger.LogInformation("Adding object of size {ObjectSize} total size is now {TotalSize}", objectSize, totalSize);
 						}
 
 						Interlocked.Increment(ref countOfBlocksFound);
