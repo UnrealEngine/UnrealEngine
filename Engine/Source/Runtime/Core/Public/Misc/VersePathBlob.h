@@ -35,9 +35,16 @@ public:
 	 * @return An array of strong handles to paths in the blob
 	 */
 	[[nodiscard]]
-	TArray<FStrongVersePath> Commit() const;
+	CORE_API TArray<FStrongVersePath> Commit() const;
 
-	friend FArchive& operator <<(FArchive& Ar, FVersePathBlob& Blob);
+	CORE_API FArchive& Serialize(FArchive& Ar);
+
+	template<typename ArchiveT>
+	friend auto operator <<(ArchiveT& Ar, FVersePathBlob& Blob)
+		-> decltype(static_cast<ArchiveT&>(static_cast<FArchive&>(Ar)))
+	{
+		return static_cast<ArchiveT&>(Blob.Serialize(static_cast<FArchive&>(Ar)));
+	}
 
 	struct FData
 	{
@@ -80,7 +87,7 @@ public:
 	 * @param Path: The Verse path to add to the blob.
 	 * @return A negative value if Path is invalid; otherwise, the index that Path will occupy in the array returned by FVersePathBlob::Commit.
 	 */
-	int32 Add(FStrongVersePath Path);
+	CORE_API int32 Add(FStrongVersePath Path);
 
 	/**
 	 * Resets the builder to an empty set.
@@ -100,7 +107,7 @@ public:
 	 * @return A FVersePathBlob containing all the paths previously selected by Add.
 	 */
 	[[nodiscard]]
-	FVersePathBlob Build() const;
+	CORE_API FVersePathBlob Build() const;
 
 private:
 	TArray<FStrongVersePath> Paths;

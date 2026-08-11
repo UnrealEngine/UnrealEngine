@@ -9,6 +9,7 @@
 #include "HAL/IConsoleManager.h"
 #include "Logging/StructuredLog.h"
 #include "Misc/Paths.h"
+#include "Misc/VersePathBlob.h"
 #include "Serialization/Archive.h"
 
 DEFINE_LOG_CATEGORY(LogVersePathRegistry);
@@ -1100,6 +1101,75 @@ void FVersePathRegistry::ForEachPath(TFunctionRef<void(FPathHandle, const FPathD
 	}
 }
 
+void FVersePathRegistry::Export(FPathHandle FromHandle, FRegistryBuilder& ToBuilder) const
+{
+	const struct
+	{
+		const FVersePathRegistry& Registry;
+
+		UE::Core::FWeakVersePath Translate(const FPathHandle PathHandle) const
+		{
+			if (!PathHandle.IsNull())
+			{
+				check(Registry.IsValidHandleNoLock(PathHandle));
+				return Registry.PathDatas[PathHandle.Index].Path;
+			}
+			return UE::Core::InvalidVersePathHandle;
+		}
+		TArray<UE::Core::FStrongVersePath> Translate(const TArrayView<const FPathHandle> In) const
+		{
+			TArray<UE::Core::FStrongVersePath> Out;
+			Out.Reserve(In.Num());
+			for (const FPathHandle& PathHandle : In)
+			{
+				Out.Emplace(Translate(PathHandle));
+			}
+			return Out;
+		}
+		FRegistryBuilder::FPathDesc operator ()(const FPathData& PathData) const
+		{
+			return FRegistryBuilder::FPathDesc {
+				.Path { PathData.Path },
+				.Parent { Translate(PathData.Parent) },
+				.Kind = PathData.Kind,
+				.ReadAccess = PathData.ReadAccess,
+				.WriteAccess = PathData.WriteAccess,
+				.ConstructorAccess = PathData.ConstructorAccess,
+				.ReadScopeAccessPaths { Translate(PathData.ReadScopeAccessPaths) },
+				.WriteScopeAccessPaths { Translate(PathData.WriteScopeAccessPaths) },
+				.ConstructorScopeAccessPaths { Translate(PathData.ConstructorScopeAccessPaths) },
+				.ClassSuper { (PathData.Kind == EPathKind::Class) ? Translate(PathData.ClassSuper) : UE::Core::InvalidVersePathHandle },
+				.TypeAliasTarget { (PathData.Kind == EPathKind::Alias) ? Translate(PathData.TypeAliasTarget) : UE::Core::InvalidVersePathHandle },
+				.Interfaces { Translate(PathData.Interfaces) },
+				.Flags = PathData.Flags,
+			};
+		}
+	} Translate { *this };
+
+	UE::TReadScopeLock _(Lock);
+	if (!IsValidHandleNoLock(FromHandle))
+	{
+		return;
+	}
+
+	TArray<uint32, TInlineAllocator<8>> Stack { FromHandle.Index };
+	while (!Stack.IsEmpty())
+	{
+		uint32 Index = Stack.Pop();
+		const FPathData& PathData = PathDatas[Index];
+		if (ToBuilder.Contains(PathData.Path))
+			continue;
+		ToBuilder.RegisterPath(Translate(PathData));
+		if (const TSet<uint32>* Children = ParentToChildren.Find(Index))
+		{
+			for (uint32 ChildIndex : *Children)
+			{
+				Stack.Push(ChildIndex);
+			}
+		}
+	}
+}
+
 void FVersePathRegistry::Dump(const FStringView DumpPath, bool bPrintChildren, TUniquePtr<FArchive> Ar) const
 {
 	TUtf8StringBuilder<1024> Builder;
@@ -1558,6 +1628,203 @@ bool FRegistryBuilder::RegisterPath(const FPathDesc& PathDesc)
 	bRebuildHierarchy = true;
 	PathDescs.Add(PathDesc);
 	return true;
+}
+
+struct FSerializedPathDesc
+{
+	int32 Path;
+	int32 Parent;
+	EPathKind Kind;
+	EVerseAccessLevel ReadAccess;
+	EVerseAccessLevel WriteAccess;
+	EVerseAccessLevel ConstructorAccess;
+	TArray<int32> ReadScopeAccessPaths;
+	TArray<int32> WriteScopeAccessPaths;
+	TArray<int32> ConstructorScopeAccessPaths;
+	int32 ClassSuper;
+	int32 TypeAliasTarget;
+	TArray<int32> Interfaces;
+	EFlags Flags;
+
+	FSerializedPathDesc() = default;
+	FSerializedPathDesc(const FRegistryBuilder::FPathDesc& PathDesc, UE::Core::FVersePathBlob::FBuilder& PathBlob)
+		: Path { PathBlob.Add(PathDesc.Path) }
+		, Parent { PathBlob.Add(PathDesc.Parent) }
+		, Kind { PathDesc.Kind }
+		, ReadAccess { PathDesc.ReadAccess }
+		, WriteAccess { PathDesc.WriteAccess }
+		, ConstructorAccess { PathDesc.ConstructorAccess }
+		, ReadScopeAccessPaths { InitializePathArray(PathDesc.ReadScopeAccessPaths, PathBlob) }
+		, WriteScopeAccessPaths { InitializePathArray(PathDesc.WriteScopeAccessPaths, PathBlob) }
+		, ConstructorScopeAccessPaths { InitializePathArray(PathDesc.ConstructorScopeAccessPaths, PathBlob) }
+		, ClassSuper { PathBlob.Add(PathDesc.ClassSuper) }
+		, TypeAliasTarget { PathBlob.Add(PathDesc.TypeAliasTarget) }
+		, Interfaces { InitializePathArray(PathDesc.Interfaces, PathBlob) }
+		, Flags { PathDesc.Flags }
+	{
+	}
+
+	FRegistryBuilder::FPathDesc ToPathDesc(TArrayView<const UE::Core::FStrongVersePath> PathArray) const
+	{
+		const struct
+		{
+			TArrayView<const UE::Core::FStrongVersePath> PathArray;
+
+			UE::Core::FWeakVersePath operator ()(int32 Index) const noexcept
+			{
+				if (ensure(Index < PathArray.Num()))
+				{
+					return (Index < 0) ? UE::Core::InvalidVersePathHandle : PathArray[Index];
+				}
+				return UE::Core::InvalidVersePathHandle;
+			}
+			TArray<UE::Core::FStrongVersePath> operator ()(TArrayView<const int32> In) const noexcept
+			{
+				TArray<UE::Core::FStrongVersePath> Out;
+				Out.Reserve(In.Num());
+				for (int32 Index : In)
+				{
+					Out.Emplace((*this)(Index));
+				}
+				return Out;
+			}
+		} Get { PathArray };
+
+		return FRegistryBuilder::FPathDesc{
+			.Path { Get(Path) },
+			.Parent { Get(Parent) },
+			.Kind = Kind,
+			.ReadAccess = ReadAccess,
+			.WriteAccess = WriteAccess,
+			.ConstructorAccess = ConstructorAccess,
+			.ReadScopeAccessPaths { Get(ReadScopeAccessPaths) },
+			.WriteScopeAccessPaths { Get(WriteScopeAccessPaths) },
+			.ConstructorScopeAccessPaths { Get(ConstructorScopeAccessPaths) },
+			.ClassSuper { Get(ClassSuper) },
+			.TypeAliasTarget { Get(TypeAliasTarget) },
+			.Interfaces { Get(Interfaces) },
+			.Flags = Flags,
+		};
+	}
+
+	friend FArchive& operator <<(FArchive& Ar, FSerializedPathDesc& PathDesc)
+	{
+		Ar << PathDesc.Path;
+		Ar << PathDesc.Parent;
+		Ar << PathDesc.Kind;
+		Ar << PathDesc.Flags;
+		Ar << PathDesc.ReadAccess;
+		Ar << PathDesc.ReadScopeAccessPaths;
+
+		if (PathDesc.Kind == EPathKind::Data || EnumHasAnyFlags(PathDesc.Flags, EFlags::Var))
+		{
+			Ar << PathDesc.WriteAccess;
+			Ar << PathDesc.WriteScopeAccessPaths;
+		}
+		else if (Ar.IsLoading())
+		{
+			PathDesc.WriteAccess = EVerseAccessLevel::Private;
+			PathDesc.WriteScopeAccessPaths.Empty();
+		}
+
+		if (PathDesc.Kind == EPathKind::Function || PathDesc.Kind == EPathKind::Class)
+		{
+			Ar << PathDesc.ConstructorAccess;
+			Ar << PathDesc.ConstructorScopeAccessPaths;
+		}
+		else if (Ar.IsLoading())
+		{
+			PathDesc.ConstructorAccess = EVerseAccessLevel::Private;
+			PathDesc.ConstructorScopeAccessPaths.Empty();
+		}
+
+		if (PathDesc.Kind == EPathKind::Class)
+		{
+			Ar << PathDesc.ClassSuper;
+		}
+		else if (Ar.IsLoading())
+		{
+			PathDesc.ClassSuper = INDEX_NONE;
+		}
+
+		if (PathDesc.Kind == EPathKind::Alias)
+		{
+			Ar << PathDesc.TypeAliasTarget;
+		}
+		else if (Ar.IsLoading())
+		{
+			PathDesc.TypeAliasTarget = INDEX_NONE;
+		}
+
+		if (PathDesc.Kind == EPathKind::Class || PathDesc.Kind == EPathKind::Interface)
+		{
+			Ar << PathDesc.Interfaces;
+		}
+		else if (Ar.IsLoading())
+		{
+			PathDesc.Interfaces.Empty();
+		}
+
+		return Ar;
+	}
+
+private:
+	static TArray<int32> InitializePathArray(TArrayView<const UE::Core::FStrongVersePath> In, UE::Core::FVersePathBlob::FBuilder& PathBlob)
+	{
+		TArray<int32> Out;
+		Out.Reserve(In.Num());
+		for (const UE::Core::FStrongVersePath& Path : In)
+		{
+			Out.Add(PathBlob.Add(Path));
+		}
+		return Out;
+	}
+
+	static TArray<int32> InitializePathArray(TArrayView<const UE::Core::FWeakVersePath> In, UE::Core::FVersePathBlob::FBuilder& PathBlob)
+	{
+		TArray<int32> Out;
+		Out.Reserve(In.Num());
+		for (UE::Core::FWeakVersePath Path : In)
+		{
+			UE::Core::FStrongVersePath Strong(Path);
+			check(!Path || Strong);
+			Out.Add(PathBlob.Add(MoveTemp(Strong)));
+		}
+		return Out;
+	}
+};
+
+FArchive& FRegistryBuilder::Serialize(FArchive& Ar)
+{
+	UE::Core::FVersePathBlob PathBlob;
+	TArray<FSerializedPathDesc> SerializedPathDescs;
+
+	if (!Ar.IsLoading())
+	{
+		UE::Core::FVersePathBlob::FBuilder PathBlobBuilder;
+		SerializedPathDescs.Reserve(PathDescs.Num());
+		for (const FPathDesc& PathDesc : PathDescs)
+		{
+			SerializedPathDescs.Emplace(PathDesc, PathBlobBuilder);
+		}
+		PathBlob = PathBlobBuilder.Build();
+	}
+
+	Ar << PathBlob;
+	Ar << SerializedPathDescs;
+
+	if (Ar.IsLoading())
+	{
+		TArray<UE::Core::FStrongVersePath> PathArray = PathBlob.Commit();
+		PathDescs.Empty(SerializedPathDescs.Num());
+		for (const FSerializedPathDesc& SerializedPathDesc : SerializedPathDescs)
+		{
+			PathDescs.Emplace(SerializedPathDesc.ToPathDesc(PathArray));
+		}
+		bRebuildHierarchy = true;
+	}
+
+	return Ar;
 }
 
 } // namespace VersePathRegistry

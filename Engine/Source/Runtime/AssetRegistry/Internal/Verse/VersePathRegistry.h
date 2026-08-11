@@ -239,6 +239,9 @@ public:
 	*/
 	ASSETREGISTRY_API void DeclareEpicInternalCapableRoot(UE::Core::FStrongVersePath RootPath);
 
+	/** Adds path data for FromHandle and all its registered descendants to ToBuilder */
+	ASSETREGISTRY_API void Export(FPathHandle FromHandle, FRegistryBuilder& ToBuilder) const;
+
 private:
 	friend class ::FSolarisIde;
 	friend struct ::FVersePathVisitor;
@@ -418,6 +421,15 @@ public:
 
 	/** Sets the package name of the registry builder, indicating the source package used to generate the builder paths. */
 	void SetPackageName(const FString& InPackageName);
+
+	ASSETREGISTRY_API FArchive& Serialize(FArchive& Ar);
+
+	template<typename ArchiveT>
+	friend auto operator <<(ArchiveT& Ar, FRegistryBuilder& Builder)
+		-> decltype(static_cast<ArchiveT&>(static_cast<FArchive&>(Ar)))
+	{
+		return static_cast<ArchiveT&>(Builder.Serialize(static_cast<FArchive&>(Ar)));
+	}
 
 private:
 	bool ValidatePath(const FPathDesc& PathDesc);

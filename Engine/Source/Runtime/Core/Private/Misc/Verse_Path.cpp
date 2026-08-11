@@ -1616,7 +1616,7 @@ int32 FVersePathBlob::FBuilder::Add(FStrongVersePath Path)
 		Map.EmplaceByHash(Hash, Paths.Emplace_GetRef(MoveTemp(Path)).ToWeak(), Index);
 		return Index;
 	}
-	return -1;
+	return INDEX_NONE;
 }
 
 FVersePathBlob FVersePathBlob::FBuilder::Build() const
@@ -1652,9 +1652,9 @@ static inline FArchive& operator <<(FArchive& Ar, FVersePathBlob::FData& BlobDat
 	return Ar;
 }
 
-FArchive& operator <<(FArchive& Ar, FVersePathBlob& Blob)
+FArchive& FVersePathBlob::Serialize(FArchive& Ar)
 {
-	Ar << Blob.Data;
+	Ar << Data;
 	return Ar;
 }
 

@@ -105,6 +105,19 @@ void FVersePathRegistryTestsBase::RunBuilderTests()
 			}
 		};
 
+	auto VerifySubset = [](const FRegistryBuilder& Superset, const FRegistryBuilder& Subset)
+		{
+			for (const FRegistryBuilder::FPathDesc& SubsetDesc : Subset.PathDescs)
+			{
+				FRegistryBuilder::FPathDesc SupersetDesc;
+				if (TestTrue(TEXT("Expected to find registered path data"), Superset.Find(SubsetDesc.Path, SupersetDesc)))
+				{
+					TestEqual(TEXT("Expected paths to match"), SubsetDesc.Path, SupersetDesc.Path);
+					TestEqual(TEXT("Expected Kinds to match"), SubsetDesc.Kind, SupersetDesc.Kind);
+				}
+			}
+		};
+
 	// Confirm that we can maintain builder per package and use those to rebuild a registry
 	const FStrongVersePath PackageA_ClassPath("/verse.org/Class");
 	const FStrongVersePath PackageA_ClassDataPath("/verse.org/Class/Data");
@@ -326,6 +339,15 @@ void FVersePathRegistryTestsBase::RunBuilderTests()
 				}
 			}
 		}
+
+		FRegistryBuilder ExportsA(TEXT("PackageA")), ExportsB(TEXT("PackageB"));
+		RegistryAThenB.Export(RegistryAThenB.FindPath(PackageA_ClassPath), ExportsA);
+		RegistryAThenB.Export(RegistryAThenB.FindPath(PackageA_ModulePath), ExportsA);
+		RegistryAThenB.Export(RegistryAThenB.FindPath(PackageB_ClassPath), ExportsB);
+		RegistryAThenB.Export(RegistryAThenB.FindPath(PackageB_ModulePath), ExportsB);
+
+		VerifySubset(PackageABuilder, ExportsA);
+		VerifySubset(PackageBBuilder, ExportsB);
 	}
 }
 
