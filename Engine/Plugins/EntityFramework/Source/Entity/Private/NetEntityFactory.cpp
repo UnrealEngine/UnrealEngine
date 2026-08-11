@@ -66,6 +66,15 @@ namespace UE::Net::Private
 		TEXT("When a client starts replicating an entity, we remove any replicated children that came with the entity (ex: prefabs). Those children will only be added later when they themselves start replicating"),
 		ECVF_Default);
 
+	// Temporary rollback switch until the reattach skip is validated live; remove once proven.
+	static bool bSkipEntityReattachWhenParentCorrect = true;
+	static FAutoConsoleVariableRef CVarSkipEntityReattachWhenParentCorrect(
+		TEXT("Entity.Net.SkipEntityReattachWhenParentCorrect"),
+		bSkipEntityReattachWhenParentCorrect,
+		TEXT("When true, a stable entity whose current parent already matches its creation header keeps its attachment "
+			"instead of being removed and re-added, avoiding a full lifecycle teardown and re-initialization."),
+		ECVF_Default);
+
 	static FName EntityFactoryName(TEXT("NetEntityFactory"));
 
 } // end namespace UE::Net::Private
@@ -259,9 +268,16 @@ UNetEntityFactory::FInstantiateResult UNetEntityFactory::InstantiateReplicatedOb
 				return ErrorResult;
 			}
 
-			// Remove the entity from it's current parent. This can happen for stable entities on their first replication.
-			EntityPtr->RemoveFromParentNative();
-			FEntityNetworkAccess::SetParent(EntityPtr, ParentEntityPtr);
+			if (Private::bSkipEntityReattachWhenParentCorrect && EntityPtr->GetParentNative() == ParentEntityPtr)
+			{
+				UE_LOGF(LogNetEntity, Verbose, "%s Stable entity %ls already parented to %ls, skipping reattach for Handle: %ls", __FUNCTION__, *GetNameSafe(EntityPtr), *GetNameSafe(ParentEntityPtr), *Context.Handle.ToString());
+			}
+			else
+			{
+				// Remove the entity from it's current parent. This can happen for stable entities on their first replication.
+				EntityPtr->RemoveFromParentNative();
+				FEntityNetworkAccess::SetParent(EntityPtr, ParentEntityPtr);
+			}
 		}
 
 		UE_LOGF(LogNetEntity, Verbose, "%s Resolved stable entity %ls with Handle: %ls via %ls", __FUNCTION__, *GetNameSafe(EntityPtr), *Context.Handle.ToString(), *Bridge->DescribeObjectReference(EntityHeader->StableEntityReference, Context.ResolveContext));
