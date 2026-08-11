@@ -171,7 +171,27 @@ public class ToolsControllerTests
 		Assert.AreEqual(HttpStatusCode.BadRequest, res.StatusCode);
 	}
 
-	static async Task<FakeHordeWebApp> CreatePublicToolAppAsync(ToolId toolId, byte[] zipData)
+	[TestMethod]
+	public async Task DownloadTarZstdBeforeArchiveIsBuiltAsync()
+	{
+		ToolId toolId = new("foo");
+		await using FakeHordeWebApp app = await CreatePublicToolAppAsync(toolId, await ToolTests.CreateZipFileDataAsync([("one.txt", "first", false), ("two.txt", "second", false)]), buildArchive: false);
+
+		HttpClient client = app.CreateHttpClient();
+		HttpResponseMessage res = await client.GetAsync(new Uri($"/api/v1/tools/{toolId.Id}?action=download&format=tar.zst", UriKind.Relative));
+
+		// Archives are built out of band, so a download which arrives first is served an archive assembled for
+		// the request instead of waiting for the precomputed one
+		Assert.AreEqual(HttpStatusCode.OK, res.StatusCode);
+		Assert.AreEqual("application/zstd", res.Content.Headers.ContentType?.MediaType);
+
+		List<ToolTests.TarEntryInfo> entries = await ToolTests.ReadArchiveAsync(await res.Content.ReadAsByteArrayAsync());
+		Assert.AreEqual(2, entries.Count);
+		Assert.AreEqual("first", Encoding.UTF8.GetString(entries.First(x => x.Name == "one.txt").Data));
+		Assert.AreEqual("second", Encoding.UTF8.GetString(entries.First(x => x.Name == "two.txt").Data));
+	}
+
+	static async Task<FakeHordeWebApp> CreatePublicToolAppAsync(ToolId toolId, byte[] zipData, bool buildArchive = true)
 	{
 		PluginCollection pluginCollection = new PluginCollection();
 		pluginCollection.Add<AnalyticsPlugin>();
@@ -210,6 +230,11 @@ public class ToolsControllerTests
 			using MemoryStream stream = new(zipData);
 			tool = await tool.CreateDeploymentAsync(new ToolDeploymentConfig() { Version = "1" }, stream);
 			Assert.IsNotNull(tool);
+
+			if (buildArchive)
+			{
+				await app.ServiceProvider.GetRequiredService<ToolService>().TickAsync(CancellationToken.None);
+			}
 
 			return app;
 		}

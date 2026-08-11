@@ -205,6 +205,11 @@ namespace HordeServer.Tests.Tools
 				tool = Deref(await tool.CreateDeploymentAsync(new ToolDeploymentConfig { Version = "1.0" }, stream, CancellationToken.None));
 			}
 
+			// Creating the deployment must not wait for the archive to be built
+			Assert.IsNull(((IToolDeploymentInternal)tool.Deployments[^1]).PrecomputedBlob);
+
+			tool = await BuildArchivesAsync();
+
 			IToolDeployment deployment = tool.Deployments[^1];
 			PrecomputedToolBlob? archive = ((IToolDeploymentInternal)deployment).PrecomputedBlob;
 			Assert.IsNotNull(archive);
@@ -233,6 +238,8 @@ namespace HordeServer.Tests.Tools
 				tool = Deref(await tool.CreateDeploymentAsync(new ToolDeploymentConfig { Version = "1.0" }, stream, CancellationToken.None));
 			}
 
+			tool = await BuildArchivesAsync();
+
 			IToolDeployment deployment = tool.Deployments[^1];
 			PrecomputedToolBlob archive = GetPrecomputedBlob(deployment);
 
@@ -255,6 +262,8 @@ namespace HordeServer.Tests.Tools
 			{
 				tool = Deref(await tool.CreateDeploymentAsync(new ToolDeploymentConfig { Version = "1.0" }, stream, CancellationToken.None));
 			}
+
+			tool = await BuildArchivesAsync();
 
 			IToolDeployment deployment = tool.Deployments[^1];
 			byte[] archiveData = await tool.GetStorageBackend().ReadBytesAsync(GetPrecomputedBlob(deployment).Locator);
@@ -281,6 +290,8 @@ namespace HordeServer.Tests.Tools
 			{
 				tool = Deref(await tool.CreateDeploymentAsync(new ToolDeploymentConfig { Version = "1.0" }, stream, CancellationToken.None));
 			}
+
+			tool = await BuildArchivesAsync();
 
 			IToolDeployment deployment = tool.Deployments[^1];
 			byte[] archiveData = await tool.GetStorageBackend().ReadBytesAsync(GetPrecomputedBlob(deployment).Locator);
@@ -324,6 +335,10 @@ namespace HordeServer.Tests.Tools
 				using MemoryStream stream = new MemoryStream(await CreateZipFileDataAsync($"file-{idx}.txt", $"content-{idx}"));
 				tool = Deref(await tool.CreateDeploymentAsync(new ToolDeploymentConfig { Version = $"{idx + 1}.0" }, stream, CancellationToken.None));
 				deploymentIds.Add(tool.Deployments[^1].Id);
+
+				// Build each archive before the next deployment is created, so that the oldest deployment is
+				// pruned while it has an archive to clean up
+				tool = await BuildArchivesAsync();
 			}
 
 			IStorageBackend storageBackend = tool.GetStorageBackend();
@@ -338,6 +353,45 @@ namespace HordeServer.Tests.Tools
 		}
 
 		[TestMethod]
+		public async Task MaxDeploymentsExceededBeforeArchiveIsBuiltRemovesNothingAsync()
+		{
+			StorageConfig storageConfig = new StorageConfig();
+			storageConfig.Backends.Clear();
+			storageConfig.Backends.Add(new BackendConfig { Id = new BackendId("tools-backend"), Type = StorageBackendType.Memory });
+			storageConfig.Namespaces.Clear();
+			storageConfig.Namespaces.Add(new NamespaceConfig { Id = ToolConfig.DefaultNamespaceId, Backend = new BackendId("tools-backend") });
+
+			ToolsConfig toolsConfig = new ToolsConfig();
+			toolsConfig.Tools.Add(new ToolConfig(_toolId) { Name = "UnrealGameSync", Description = "Tool for syncing content from source control", MaxDeployments = 1 });
+
+			GlobalConfig globalConfig = new GlobalConfig();
+			globalConfig.Plugins.AddStorageConfig(storageConfig);
+			globalConfig.Plugins.AddToolsConfig(toolsConfig);
+			await SetConfigAsync(globalConfig);
+
+			IToolCollection collection = ServiceProvider.GetRequiredService<IToolCollection>();
+			ITool tool = Deref(await collection.GetAsync(_toolId));
+
+			// Both deployments are created before the service gets a chance to run, so the first one is pruned
+			// while its archive is still pending and must never gain one
+			List<ToolDeploymentId> deploymentIds = new List<ToolDeploymentId>();
+			for (int idx = 0; idx < 2; idx++)
+			{
+				using MemoryStream stream = new MemoryStream(await CreateZipFileDataAsync($"file-{idx}.txt", $"content-{idx}"));
+				tool = Deref(await tool.CreateDeploymentAsync(new ToolDeploymentConfig { Version = $"{idx + 1}.0" }, stream, CancellationToken.None));
+				deploymentIds.Add(tool.Deployments[^1].Id);
+			}
+
+			tool = await BuildArchivesAsync();
+			Assert.AreEqual(1, tool.Deployments.Count);
+			Assert.AreEqual(deploymentIds[1], tool.Deployments[0].Id);
+
+			IStorageBackend storageBackend = tool.GetStorageBackend();
+			Assert.IsNull(await storageBackend.TryReadRefAsync(GetArchiveRefName(tool.Id, deploymentIds[0])));
+			Assert.IsNotNull(await storageBackend.TryReadRefAsync(GetArchiveRefName(tool.Id, deploymentIds[1])));
+		}
+
+		[TestMethod]
 		public async Task ReducingMaxDeploymentsRemovesAllPrunedArchiveRefsAsync()
 		{
 			IToolCollection collection = ServiceProvider.GetRequiredService<IToolCollection>();
@@ -349,6 +403,7 @@ namespace HordeServer.Tests.Tools
 				using MemoryStream stream = new MemoryStream(await CreateZipFileDataAsync($"file-{idx}.txt", $"content-{idx}"));
 				tool = Deref(await tool.CreateDeploymentAsync(new ToolDeploymentConfig { Version = $"{idx + 1}.0" }, stream, CancellationToken.None));
 				deploymentIds.Add(tool.Deployments[^1].Id);
+				tool = await BuildArchivesAsync();
 			}
 
 			// Reducing the limit below the current count makes a single creation prune several deployments.
@@ -373,6 +428,8 @@ namespace HordeServer.Tests.Tools
 				tool = Deref(await tool.CreateDeploymentAsync(new ToolDeploymentConfig { Version = "4.0" }, stream, CancellationToken.None));
 			}
 
+			tool = await BuildArchivesAsync();
+
 			Assert.AreEqual(1, tool.Deployments.Count);
 			IStorageBackend storageBackend = tool.GetStorageBackend();
 			foreach (ToolDeploymentId deploymentId in deploymentIds)
@@ -393,6 +450,8 @@ namespace HordeServer.Tests.Tools
 				tool = Deref(await tool.CreateDeploymentAsync(new ToolDeploymentConfig { Version = "1.0" }, stream, CancellationToken.None));
 			}
 
+			tool = await BuildArchivesAsync();
+
 			IToolDeployment deployment = tool.Deployments[^1];
 			IStorageBackend storageBackend = tool.GetStorageBackend();
 			Assert.IsNotNull(await storageBackend.TryReadRefAsync(deployment.RefName));
@@ -400,6 +459,30 @@ namespace HordeServer.Tests.Tools
 
 			Assert.IsNull(await deployment.UpdateAsync(ToolDeploymentState.Cancelled));
 
+			Assert.IsNull(await storageBackend.TryReadRefAsync(deployment.RefName));
+			Assert.IsNull(await storageBackend.TryReadRefAsync(GetArchiveRefName(tool.Id, deployment.Id)));
+		}
+
+		[TestMethod]
+		public async Task CancellingDeploymentBeforeArchiveIsBuiltRemovesRefsAsync()
+		{
+			IToolCollection collection = ServiceProvider.GetRequiredService<IToolCollection>();
+			ITool tool = Deref(await collection.GetAsync(_toolId));
+
+			using (MemoryStream stream = new MemoryStream(await CreateZipFileDataAsync("test.txt", "hello world")))
+			{
+				tool = Deref(await tool.CreateDeploymentAsync(new ToolDeploymentConfig { Version = "1.0" }, stream, CancellationToken.None));
+			}
+
+			// Cancel while the archive is still pending, then let the service run. A deployment which is already
+			// gone must not leave an anchored archive ref behind, since nothing would ever remove it.
+			IToolDeployment deployment = tool.Deployments[^1];
+			Assert.IsNull(await deployment.UpdateAsync(ToolDeploymentState.Cancelled));
+
+			tool = await BuildArchivesAsync();
+			Assert.AreEqual(0, tool.Deployments.Count);
+
+			IStorageBackend storageBackend = tool.GetStorageBackend();
 			Assert.IsNull(await storageBackend.TryReadRefAsync(deployment.RefName));
 			Assert.IsNull(await storageBackend.TryReadRefAsync(GetArchiveRefName(tool.Id, deployment.Id)));
 		}
@@ -425,6 +508,8 @@ namespace HordeServer.Tests.Tools
 				tool = Deref(await tool.CreateDeploymentAsync(new ToolDeploymentConfig { Version = "1.0" }, stream, CancellationToken.None));
 			}
 
+			tool = await BuildArchivesAsync();
+
 			IToolDeployment deployment = tool.Deployments[^1];
 			byte[] archiveData = await tool.GetStorageBackend().ReadBytesAsync(GetPrecomputedBlob(deployment).Locator);
 
@@ -444,15 +529,35 @@ namespace HordeServer.Tests.Tools
 			// description of the content rather than of when it happened to be built
 			byte[] zipData = await CreateZipFileDataAsync([("run.sh", "#!/bin/sh", true), ("docs/readme.txt", "documentation", false)]);
 
-			List<IoHash> hashes = new List<IoHash>();
 			for (int idx = 0; idx < 2; idx++)
 			{
 				using MemoryStream stream = new MemoryStream(zipData);
 				tool = Deref(await tool.CreateDeploymentAsync(new ToolDeploymentConfig { Version = $"{idx + 1}.0" }, stream, CancellationToken.None));
-				hashes.Add(GetPrecomputedBlob(tool.Deployments[^1]).Hash);
 			}
 
-			Assert.AreEqual(hashes[0], hashes[1]);
+			tool = await BuildArchivesAsync();
+			Assert.AreEqual(2, tool.Deployments.Count);
+			Assert.AreEqual(GetPrecomputedBlob(tool.Deployments[0]).Hash, GetPrecomputedBlob(tool.Deployments[1]).Hash);
+		}
+
+		[TestMethod]
+		public async Task RepeatedPassesLeaveExistingArchivesAloneAsync()
+		{
+			IToolCollection collection = ServiceProvider.GetRequiredService<IToolCollection>();
+			ITool tool = Deref(await collection.GetAsync(_toolId));
+
+			using (MemoryStream stream = new MemoryStream(await CreateZipFileDataAsync("test.txt", "hello world")))
+			{
+				tool = Deref(await tool.CreateDeploymentAsync(new ToolDeploymentConfig { Version = "1.0" }, stream, CancellationToken.None));
+			}
+
+			tool = await BuildArchivesAsync();
+			PrecomputedToolBlob archive = GetPrecomputedBlob(tool.Deployments[^1]);
+
+			// A deployment which already has an archive must not be rebuilt on every pass
+			tool = await BuildArchivesAsync();
+			Assert.AreEqual(archive, GetPrecomputedBlob(tool.Deployments[^1]));
+			Assert.IsNotNull(await tool.GetStorageBackend().TryReadRefAsync(GetArchiveRefName(tool.Id, tool.Deployments[^1].Id)));
 		}
 
 		[TestMethod]
@@ -466,6 +571,8 @@ namespace HordeServer.Tests.Tools
 				tool = Deref(await tool.CreateDeploymentAsync(new ToolDeploymentConfig { Version = "1.0" }, stream, CancellationToken.None));
 			}
 
+			tool = await BuildArchivesAsync();
+
 			IToolDeployment deployment = tool.Deployments[^1];
 			byte[] archiveData = await tool.GetStorageBackend().ReadBytesAsync(GetPrecomputedBlob(deployment).Locator);
 
@@ -473,6 +580,17 @@ namespace HordeServer.Tests.Tools
 			Assert.AreEqual(2, entries.Count);
 			Assert.AreEqual(0, entries.First(x => x.Name == "empty.txt").Data.Length);
 			Assert.AreEqual(1, entries.First(x => x.Name == "nonempty.txt").Data.Length);
+		}
+
+		/// <summary>
+		/// Runs the background service which builds precomputed archives, then re-reads the tool. Archives are
+		/// no longer created as part of publishing a deployment, and a tool object is a snapshot of the document
+		/// as it was when it was read.
+		/// </summary>
+		async Task<ITool> BuildArchivesAsync()
+		{
+			await ServiceProvider.GetRequiredService<ToolService>().TickAsync(CancellationToken.None);
+			return Deref(await ServiceProvider.GetRequiredService<IToolCollection>().GetAsync(_toolId));
 		}
 
 		static RefName GetArchiveRefName(ToolId toolId, ToolDeploymentId deploymentId)
@@ -576,8 +694,12 @@ namespace HordeServer.Tests.Tools
 				tool = Deref(await tool.CreateDeploymentAsync(new ToolDeploymentConfig { Version = "1.0" }, stream, CancellationToken.None));
 			}
 
+			await ServiceProvider.GetRequiredService<ToolService>().TickAsync(CancellationToken.None);
+			tool = Deref(await collection.GetAsync(_toolId));
+
 			IToolDeployment deployment = tool.Deployments[^1];
 			Assert.IsNull(((IToolDeploymentInternal)deployment).PrecomputedBlob);
+			Assert.IsNull(await tool.GetStorageBackend().TryReadRefAsync(new RefName($"{tool.Id}/{deployment.Id}/tar.zst")));
 		}
 	}
 
@@ -628,6 +750,9 @@ namespace HordeServer.Tests.Tools
 			{
 				tool = Deref(await tool.CreateDeploymentAsync(new ToolDeploymentConfig { Version = "1.0" }, stream, CancellationToken.None));
 			}
+
+			await ServiceProvider.GetRequiredService<ToolService>().TickAsync(CancellationToken.None);
+			tool = Deref(await collection.GetAsync(_toolId));
 
 			// The archive is an optimisation, so failing to build one must not fail the deployment
 			Assert.AreEqual(1, tool.Deployments.Count);

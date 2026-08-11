@@ -17,6 +17,16 @@ namespace HordeServer
 	[Plugin("Tools", GlobalConfigType = typeof(ToolsConfig), ServerConfigType = typeof(ToolsServerConfig))]
 	public class ToolsPlugin : IPluginStartup
 	{
+		readonly IServerInfo _serverInfo;
+
+		/// <summary>
+		/// Constructor
+		/// </summary>
+		public ToolsPlugin(IServerInfo serverInfo)
+		{
+			_serverInfo = serverInfo;
+		}
+
 		/// <inheritdoc/>
 		public void Configure(IApplicationBuilder app)
 		{ }
@@ -26,9 +36,21 @@ namespace HordeServer
 		{
 			services.AddSingleton<IDefaultAclModifier, ToolsAclModifier>();
 
-			services.AddSingleton<IToolCollection, ToolCollection>();
+			// Registered as the concrete type as well, since ToolService needs the server-internal parts of the
+			// collection rather than the interface used by controllers
+			services.AddSingleton<ToolCollection>();
+			services.AddSingleton<IToolCollection>(sp => sp.GetRequiredService<ToolCollection>());
+
 			services.AddSingleton<ToolMetrics>();
+			services.AddSingleton<ToolService>();
 			services.AddCommandsFromAssembly(Assembly.GetExecutingAssembly());
+
+			// Building archives is background work, so it belongs on worker processes rather than the ones
+			// serving requests
+			if (_serverInfo.IsRunModeActive(RunMode.Worker) && !_serverInfo.ReadOnlyMode)
+			{
+				services.AddHostedService(provider => provider.GetRequiredService<ToolService>());
+			}
 		}
 	}
 

@@ -16,6 +16,14 @@ namespace HordeServer.Tools
 	public readonly record struct PrecomputedToolBlob(BlobLocator Locator, long Length, IoHash Hash);
 
 	/// <summary>
+	/// Identifies a single deployment of a tool. Background work carries these rather than the deployment
+	/// itself, so that current state is always re-resolved at the point the work actually runs.
+	/// </summary>
+	/// <param name="ToolId">The tool that owns the deployment</param>
+	/// <param name="DeploymentId">Identifier for the deployment</param>
+	readonly record struct ToolDeploymentRef(ToolId ToolId, ToolDeploymentId DeploymentId);
+
+	/// <summary>
 	/// Server-side extension of <see cref="IToolDeployment"/>. The precomputed blob is an implementation
 	/// detail of how the download endpoints serve a deployment, so it is deliberately not part of the public
 	/// interface; clients only ever observe it as a faster download.

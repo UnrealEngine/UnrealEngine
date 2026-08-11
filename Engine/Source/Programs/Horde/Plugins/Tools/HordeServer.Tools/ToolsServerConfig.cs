@@ -20,9 +20,9 @@ namespace HordeServer
 		public List<BundledToolConfig> BundledTools { get; set; } = new List<BundledToolConfig>();
 
 		/// <summary>
-		/// Whether to precompute a compressed tar archive blob for each new tool deployment. Doing so lets
-		/// downloads be served straight from the storage backend rather than being rebuilt for every request,
-		/// at the cost of some extra work when the deployment is created.
+		/// Whether to precompute a compressed tar archive blob for each tool deployment. Doing so lets downloads
+		/// be served straight from the storage backend rather than being rebuilt for every request. Archives are
+		/// built by a background service rather than as part of creating the deployment.
 		/// </summary>
 		public bool EnablePrecomputedToolBlobs { get; set; } = true;
 
@@ -31,6 +31,12 @@ namespace HordeServer
 		/// calling thread.
 		/// </summary>
 		public int PrecomputedToolBlobWorkers { get; set; }
+
+		/// <summary>
+		/// Number of precomputed tool blobs to build concurrently on a single server. Deployments are rare
+		/// events, so the default of one keeps the CPU cost of compression bounded.
+		/// </summary>
+		public int PrecomputedToolBlobMaxConcurrency { get; set; } = 1;
 
 		/// <summary>
 		/// Attempts to get a bundled tool with the given id

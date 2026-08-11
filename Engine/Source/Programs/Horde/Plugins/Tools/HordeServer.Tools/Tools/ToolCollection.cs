@@ -213,6 +213,11 @@ namespace HordeServer.Tools
 			}
 		}
 
+		// Number of times to re-read the tool document and retry when committing an archive loses the optimistic
+		// concurrency check. Contention on a single tool document is rare, so exhausting this means something is
+		// hammering the document; the background service will try again on a later pass.
+		const int MaxCommitAttempts = 5;
+
 		private readonly IServerInfo _serverInfo;
 		private readonly IMongoCollection<ToolDocument> _tools;
 		private readonly StorageService _storageService;
@@ -386,33 +391,16 @@ namespace HordeServer.Tools
 				throw new InvalidOperationException("Cannot update the state of bundled tools.");
 			}
 
-			// Precompute the archive once, so that downloads can be served straight from the storage backend.
-			// This runs before anything is anchored deliberately: it is by far the slowest step here, and if it
-			// is cancelled part way through then everything written so far is still unreferenced and so remains
-			// collectable. Anchoring first would leave a ref behind that no deployment document points at, which
-			// nothing would ever clean up.
-			PrecomputedToolBlob? archive = await TryCreateArchiveAsync(tool.Id, toolConfig, deploymentId, content, cancellationToken);
-
 			// Write a ref for the deployment content so its blobs aren't GC'd.
 			RefName refName = new RefName($"{tool.Id}/{deploymentId}");
 			await storageNamespace.AddRefAsync(refName, content, cancellationToken: cancellationToken);
 
-			// Only advertise an archive after it has been anchored successfully. Publishing the archive is an
-			// optimization, so a metadata failure must not prevent the deployment itself from being created.
-			if (archive != null && !await TryAnchorArchiveAsync(toolConfig, tool.Id, deploymentId, archive.Value, cancellationToken))
-			{
-				archive = null;
-			}
-
-			// Create the new deployment object
+			// Create the new deployment object. The precomputed archive is deliberately not built here: it is by
+			// far the slowest part of publishing a deployment - minutes for a large tool - and doing it inline
+			// pushed this request past the client's timeout, which cancelled the request and left no deployment
+			// at all. ToolService picks the deployment up and fills in the archive fields afterwards; until then
+			// downloads assemble the archive on demand, exactly as they do for deployments which never get one.
 			ToolDeploymentDocument deployment = new ToolDeploymentDocument(deploymentId, options, toolConfig.NamespaceId, refName);
-
-			if (archive != null)
-			{
-				deployment.ArchiveLocator = archive.Value.Locator;
-				deployment.ArchiveLength = archive.Value.Length;
-				deployment.ArchiveHash = archive.Value.Hash;
-			}
 
 			// Start the deployment
 			DateTime utcNow = _clock.UtcNow;
@@ -440,6 +428,200 @@ namespace HordeServer.Tools
 		}
 
 		/// <summary>
+		/// Finds every deployment which does not yet have a precomputed archive.
+		/// </summary>
+		/// <remarks>
+		/// This covers deployments which were only just created, deployments whose archive could not be built
+		/// last time around, and deployments which predate precomputed archives entirely - all of them are simply
+		/// deployments with no archive recorded, so no extra bookkeeping is needed to tell them apart.
+		/// </remarks>
+		/// <param name="cancellationToken">Cancellation token for the operation</param>
+		/// <returns>References to the deployments needing an archive, most valuable first</returns>
+		internal async Task<IReadOnlyList<ToolDeploymentRef>> FindDeploymentsWithoutArchivesAsync(CancellationToken cancellationToken)
+		{
+			using TelemetrySpan span = _tracer.StartActiveSpan($"{nameof(ToolCollection)}.{nameof(FindDeploymentsWithoutArchivesAsync)}");
+
+			ToolsConfig toolsConfig = _toolsConfig.CurrentValue;
+
+			// The tools collection holds one small document per tool, so reading all of them is cheaper than
+			// querying for each configured tool in turn.
+			List<ToolDocument> documents = await _tools.Find(Builders<ToolDocument>.Filter.Empty).ToListAsync(cancellationToken);
+
+			// Every tool's newest deployment comes ahead of every older one. Backfilling a tool with several
+			// archive-less deployments must not delay the deployment clients are actually about to download,
+			// which matters most the first time this runs against a server with a backlog of them.
+			List<ToolDeploymentRef> newestDeployments = new List<ToolDeploymentRef>();
+			List<ToolDeploymentRef> olderDeployments = new List<ToolDeploymentRef>();
+
+			foreach (ToolDocument document in documents)
+			{
+				if (!toolsConfig.TryGetTool(document.Id, out ToolConfig? toolConfig) || toolConfig is BundledToolConfig)
+				{
+					continue;
+				}
+
+				for (int idx = document.Deployments.Count - 1; idx >= 0; idx--)
+				{
+					ToolDeploymentDocument deployment = document.Deployments[idx];
+					if (deployment.ArchiveLocator == null)
+					{
+						List<ToolDeploymentRef> target = (idx == document.Deployments.Count - 1) ? newestDeployments : olderDeployments;
+						target.Add(new ToolDeploymentRef(document.Id, deployment.Id));
+					}
+				}
+			}
+
+			newestDeployments.AddRange(olderDeployments);
+			span.SetAttribute("horde.tool.archive.num_pending", newestDeployments.Count);
+			return newestDeployments;
+		}
+
+		/// <summary>
+		/// Builds the precomputed archive for a single deployment and records it on the deployment document.
+		/// </summary>
+		/// <remarks>
+		/// Everything is re-resolved from the deployment id rather than passed in, because this may run long
+		/// after the deployment was created: the tool may have been reconfigured, and the deployment may have
+		/// been cancelled or pruned in the meantime.
+		/// </remarks>
+		/// <param name="deploymentRef">Deployment to build an archive for</param>
+		/// <param name="cancellationToken">Cancellation token for the operation</param>
+		internal async Task<ToolArchiveOutcome> TryCreateDeploymentArchiveAsync(ToolDeploymentRef deploymentRef, CancellationToken cancellationToken)
+		{
+			// Wraps the whole job so the compress, upload, anchor and commit spans below hang off one span per
+			// deployment, and so the outcome is recorded in a single place rather than at every early return
+			using TelemetrySpan span = _tracer.StartActiveSpan($"{nameof(ToolCollection)}.{nameof(TryCreateDeploymentArchiveAsync)}");
+			span.SetAttribute("horde.tool.id", deploymentRef.ToolId.ToString());
+			span.SetAttribute("horde.tool.deployment_id", deploymentRef.DeploymentId.ToString());
+
+			ToolArchiveOutcome outcome = await CreateDeploymentArchiveAsync(deploymentRef, cancellationToken);
+			span.SetAttribute("horde.tool.archive.outcome", outcome.ToString());
+			return outcome;
+		}
+
+		async Task<ToolArchiveOutcome> CreateDeploymentArchiveAsync(ToolDeploymentRef deploymentRef, CancellationToken cancellationToken)
+		{
+			(ToolId toolId, ToolDeploymentId deploymentId) = deploymentRef;
+
+			if (!_toolsServerConfig.Value.EnablePrecomputedToolBlobs)
+			{
+				return ToolArchiveOutcome.Skipped;
+			}
+			if (!_toolsConfig.CurrentValue.TryGetTool(toolId, out ToolConfig? toolConfig) || toolConfig is BundledToolConfig)
+			{
+				return ToolArchiveOutcome.Skipped;
+			}
+
+			ToolDocument? document = await _tools.Find(x => x.Id == toolId).FirstOrDefaultAsync(cancellationToken);
+			if (document == null)
+			{
+				return ToolArchiveOutcome.Skipped;
+			}
+
+			ToolDeploymentDocument? deployment = document.Deployments.FirstOrDefault(x => x.Id == deploymentId);
+			if (deployment == null || deployment.ArchiveLocator != null)
+			{
+				return ToolArchiveOutcome.Skipped;
+			}
+
+			IStorageNamespace storageNamespace = _storageService.GetNamespace(deployment.NamespaceId);
+
+			IHashedBlobRef<DirectoryNode>? content = await storageNamespace.TryReadRefAsync<DirectoryNode>(deployment.RefName, DateTime.UtcNow - TimeSpan.FromDays(2.0), cancellationToken: cancellationToken);
+			if (content == null)
+			{
+				_logger.LogWarning("Missing content ref {RefName} for tool {ToolId} deployment {DeploymentId}; cannot create an archive", deployment.RefName, toolId, deploymentId);
+				return ToolArchiveOutcome.Failed;
+			}
+
+			PrecomputedToolBlob? archive = await TryCreateArchiveAsync(toolId, toolConfig, deploymentId, content, cancellationToken);
+			if (archive == null)
+			{
+				return ToolArchiveOutcome.Failed;
+			}
+
+			// Only advertise an archive after it has been anchored successfully, so that the deployment document
+			// can never point at a blob which is eligible for garbage collection.
+			if (!await TryAnchorArchiveAsync(toolConfig, toolId, deploymentId, archive.Value, cancellationToken))
+			{
+				return ToolArchiveOutcome.Failed;
+			}
+
+			return await TryCommitArchiveAsync(document, toolConfig, deploymentId, archive.Value, cancellationToken);
+		}
+
+		/// <summary>
+		/// Records a newly anchored archive on its deployment.
+		/// </summary>
+		/// <remarks>
+		/// This goes through the same optimistic concurrency check as every other update to the tool document.
+		/// A blind positional update would race with cancellation and pruning, both of which rewrite the whole
+		/// deployment array, and could leave an anchored archive ref behind for a deployment which no longer
+		/// exists - which nothing would ever clean up. Committing atomically means either this update wins and
+		/// any later removal sees the locator, or it loses and this method removes the ref itself.
+		/// </remarks>
+		async Task<ToolArchiveOutcome> TryCommitArchiveAsync(ToolDocument document, ToolConfig toolConfig, ToolDeploymentId deploymentId, PrecomputedToolBlob archive, CancellationToken cancellationToken)
+		{
+			using TelemetrySpan span = _tracer.StartActiveSpan($"{nameof(ToolCollection)}.{nameof(TryCommitArchiveAsync)}");
+
+			ToolDocument? newDocument = document;
+			for (int attempt = 1; ; attempt++)
+			{
+				span.SetAttribute("horde.tool.archive.num_attempts", attempt);
+
+				int idx = newDocument?.Deployments.FindIndex(x => x.Id == deploymentId) ?? -1;
+				if (newDocument == null || idx == -1)
+				{
+					// The deployment was cancelled or pruned while its archive was being built. It had no archive
+					// recorded at that point, so the removal path did not know to remove the ref anchoring it.
+					_logger.LogInformation("Tool {ToolId} deployment {DeploymentId} was removed before its archive was committed; discarding it", toolConfig.Id, deploymentId);
+					await RemoveArchiveRefAsync(toolConfig, deploymentId, cancellationToken);
+					return ToolArchiveOutcome.Abandoned;
+				}
+				if (newDocument.Deployments[idx].ArchiveLocator != null)
+				{
+					// Another server committed an archive first. Archives are deterministic and are written to a
+					// locator derived from the deployment id, so the committed archive is this one; the ref which
+					// anchors it must stay.
+					return ToolArchiveOutcome.Skipped;
+				}
+				if (attempt > MaxCommitAttempts)
+				{
+					_logger.LogWarning("Unable to record archive for tool {ToolId} deployment {DeploymentId} after {NumAttempts} attempts; will retry later", toolConfig.Id, deploymentId, MaxCommitAttempts);
+					return ToolArchiveOutcome.Failed;
+				}
+
+				UpdateDefinition<ToolDocument> update = Builders<ToolDocument>.Update
+					.Set(x => x.Deployments[idx].ArchiveLocator, archive.Locator)
+					.Set(x => x.Deployments[idx].ArchiveLength, archive.Length)
+					.Set(x => x.Deployments[idx].ArchiveHash, archive.Hash);
+
+				ToolDocument? updatedDocument = await UpdateAsync(newDocument, update, cancellationToken);
+				if (updatedDocument != null)
+				{
+					return ToolArchiveOutcome.Created;
+				}
+
+				newDocument = await _tools.Find(x => x.Id == toolConfig.Id).FirstOrDefaultAsync(cancellationToken);
+			}
+		}
+
+		/// <summary>
+		/// Removes the ref anchoring a deployment's archive, allowing the blob to be garbage collected
+		/// </summary>
+		async Task RemoveArchiveRefAsync(ToolConfig toolConfig, ToolDeploymentId deploymentId, CancellationToken cancellationToken)
+		{
+			try
+			{
+				IStorageNamespace storageNamespace = GetStorageNamespace(toolConfig);
+				await storageNamespace.RemoveRefAsync(GetArchiveRefName(toolConfig.Id, deploymentId), cancellationToken);
+			}
+			catch (Exception ex) when (ex is not OperationCanceledException)
+			{
+				_logger.LogWarning(ex, "Unable to remove archive ref for tool {ToolId} deployment {DeploymentId}", toolConfig.Id, deploymentId);
+			}
+		}
+
+		/// <summary>
 		/// Gets the locator for a deployment's precomputed archive
 		/// </summary>
 		static BlobLocator GetArchiveLocator(ToolId toolId, ToolDeploymentId deploymentId)
@@ -462,11 +644,6 @@ namespace HordeServer.Tools
 		async Task<PrecomputedToolBlob?> TryCreateArchiveAsync(ToolId toolId, ToolConfig toolConfig, ToolDeploymentId deploymentId, IHashedBlobRef content, CancellationToken cancellationToken)
 		{
 			ToolsServerConfig serverConfig = _toolsServerConfig.Value;
-			if (!serverConfig.EnablePrecomputedToolBlobs)
-			{
-				return null;
-			}
-
 			BlobLocator locator = GetArchiveLocator(toolId, deploymentId);
 
 			try
@@ -491,18 +668,34 @@ namespace HordeServer.Tools
 				{
 					await using (FileStream tempStream = new FileStream(tempFileName, FileMode.Create, FileAccess.ReadWrite, FileShare.None, 64 * 1024, FileOptions.Asynchronous))
 					{
-						await using (Stream archiveStream = content.ForType<DirectoryNode>().AsTarZstdStream(workers: serverConfig.PrecomputedToolBlobWorkers, logger: _logger))
+						// Traced separately from the upload below, because they fail and stall for entirely
+						// different reasons: this reads every content blob back and compresses it, so it is the
+						// CPU-bound half and the one that scales with PrecomputedToolBlobWorkers.
+						using (TelemetrySpan compressSpan = _tracer.StartActiveSpan($"{nameof(ToolCollection)}.CompressArchive"))
 						{
-							// Hash and measure the archive as it is written, rather than reading it back afterwards
-							await using IoHashStream hashStream = new IoHashStream(archiveStream, leaveOpen: true);
-							await hashStream.CopyToAsync(tempStream, cancellationToken);
+							compressSpan.SetAttribute("horde.tool.archive.workers", serverConfig.PrecomputedToolBlobWorkers);
 
-							hash = hashStream.Hash;
-							length = hashStream.BytesRead;
+							await using (Stream archiveStream = content.ForType<DirectoryNode>().AsTarZstdStream(workers: serverConfig.PrecomputedToolBlobWorkers, logger: _logger))
+							{
+								// Hash and measure the archive as it is written, rather than reading it back afterwards
+								await using IoHashStream hashStream = new IoHashStream(archiveStream, leaveOpen: true);
+								await hashStream.CopyToAsync(tempStream, cancellationToken);
+
+								hash = hashStream.Hash;
+								length = hashStream.BytesRead;
+							}
+
+							compressSpan.SetAttribute("horde.tool.archive_length", length);
 						}
 
-						tempStream.Seek(0, SeekOrigin.Begin);
-						await storageBackend.WriteBlobAsync(locator, tempStream, Array.Empty<BlobLocator>(), cancellationToken);
+						// The other half: a single put or multi-part upload of the whole archive to the backend
+						using (TelemetrySpan uploadSpan = _tracer.StartActiveSpan($"{nameof(ToolCollection)}.WriteArchiveBlob"))
+						{
+							uploadSpan.SetAttribute("horde.tool.archive_length", length);
+
+							tempStream.Seek(0, SeekOrigin.Begin);
+							await storageBackend.WriteBlobAsync(locator, tempStream, Array.Empty<BlobLocator>(), cancellationToken);
+						}
 					}
 				}
 				finally
@@ -535,6 +728,10 @@ namespace HordeServer.Tools
 		{
 			try
 			{
+				using TelemetrySpan span = _tracer.StartActiveSpan($"{nameof(ToolCollection)}.{nameof(TryAnchorArchiveAsync)}");
+				span.SetAttribute("horde.tool.id", toolId.ToString());
+				span.SetAttribute("horde.tool.deployment_id", deploymentId.ToString());
+
 				RefName refName = GetArchiveRefName(toolId, deploymentId);
 				AddRefRequest addRef = new AddRefRequest { RefName = refName, Hash = archive.Hash, Target = archive.Locator };
 				IStorageBackend storageBackend = CreateStorageBackend(toolConfig);

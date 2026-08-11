@@ -459,8 +459,9 @@ Server configuration for bundled tools
 Name | Description
 ---- | -----------
 `bundledTools` | [BundledToolConfig](#bundledtoolconfig)`[]`<br>Tools bundled along with the server. Data for each tool can be produced using the 'bundle create' command, and should be stored in the Tools directory.
-`enablePrecomputedToolBlobs` | `boolean`<br>Whether to precompute a compressed tar archive blob for each new tool deployment. Doing so lets downloads be served straight from the storage backend rather than being rebuilt for every request, at the cost of some extra work when the deployment is created.
+`enablePrecomputedToolBlobs` | `boolean`<br>Whether to precompute a compressed tar archive blob for each tool deployment. Doing so lets downloads be served straight from the storage backend rather than being rebuilt for every request. Archives are built by a background service rather than as part of creating the deployment.
 `precomputedToolBlobWorkers` | `integer`<br>Number of worker threads to use when compressing precomputed tool blobs. Zero compresses on the calling thread.
+`precomputedToolBlobMaxConcurrency` | `integer`<br>Number of precomputed tool blobs to build concurrently on a single server. Deployments are rare events, so the default of one keeps the CPU cost of compression bounded.
 `enabled` | `boolean`<br>Whether the plugin should be enabled or not
 
 ## BundledToolConfig
