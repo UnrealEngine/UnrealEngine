@@ -1924,7 +1924,7 @@ namespace uba
 		{
 			StringBuffer<512> sdkbin;
 			//sdkbin.count = GetEnvironmentVariable(TC("WindowsSdkVerBinPath"), sdkbin.data, sdkbin.capacity);
-			sdkbin.Append(TCV(";C:\\Program Files (x86)\\Windows Kits\\10\\bin\\10.0.22621.0\\x64"));
+			sdkbin.Append(TCV(";C:\\Program Files (x86)\\Windows Kits\\10\\bin\\10.0.26100.0\\x64"));
 			if (sdkbin.count)
 			{
 				u32 currentSize = GetEnvironmentVariableW(TC("PATH"), nullptr, 0);

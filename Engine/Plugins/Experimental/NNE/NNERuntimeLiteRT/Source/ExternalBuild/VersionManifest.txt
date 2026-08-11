@@ -103,7 +103,7 @@ Qairt.QnnSystemDll.Sha256=d7c902ab0e2984ffd038ade18d15a7189abb8231abb969f2be22c1
 # version-checked at preflight.
 # ---------------------------------------------------------------------------
 Windows.VcToolset=14.44.35207
-Windows.SdkVersion=10.0.22621.0
+Windows.SdkVersion=10.0.26100.0
 # CMake floor: 4.0.x -- the CMake-4 vendored deps need CMAKE_POLICY_VERSION_MINIMUM=3.5,
 # and the litert C-API layer needs >=4.0. (Public LiteRT CMake docs say 3.16+;
 # we pin higher for the dep graph.)

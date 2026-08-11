@@ -102,8 +102,8 @@ SET "IREE_CMAKE_PLUGIN_PATH=..\..\Iree\Compiler\Plugins\Target\UnrealShader"
 SET "SPIRV_CROSS_DIR=%BUILD_DIR%\iree\third_party\spirv_cross"
 
 SET VC_TOOLSET=14.44.35207
-SET WIN_SDK_FOR_IREE=10.0.22621.0
-SET WIN_SDK_FOR_RUNTIME=10.0.22621.0
+SET WIN_SDK_FOR_IREE=10.0.26100.0
+SET WIN_SDK_FOR_RUNTIME=10.0.26100.0
 
 ECHO =========================================
 ECHO ============= Copy Source ===============
