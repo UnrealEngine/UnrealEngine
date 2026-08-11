@@ -48,6 +48,26 @@ FSceneOutlinerTreeItemID FVariablesOutlinerEntryItem::GetID() const
 	}
 }
 
+FName FVariablesOutlinerEntryItem::GetEntryName() const
+{
+	if (const UAnimNextVariableEntry* Entry = WeakEntry.Get())
+	{
+		return Entry->GetEntryName();
+	}
+
+	return NAME_None;
+}
+
+FGuid FVariablesOutlinerEntryItem::GetEntryGuid() const
+{
+	if (const UAnimNextVariableEntry* Entry = WeakEntry.Get())
+	{
+		return Entry->GetGuid();
+	}
+
+	return FGuid();
+}
+
 FString FVariablesOutlinerEntryItem::GetDisplayString() const
 {
 	if(UUAFRigVMAssetEntry* Entry = WeakEntry.Get())

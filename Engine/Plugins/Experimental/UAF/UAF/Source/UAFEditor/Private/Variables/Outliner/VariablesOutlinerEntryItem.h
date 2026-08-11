@@ -45,6 +45,8 @@ struct FVariablesOutlinerEntryItem : FOutlinerEntryItem
 	virtual bool CanSetAccessSpecifier() const override;
 	virtual FStringView GetCategoryPath() const override;
 	virtual bool IsReadOnly() const override;
+	virtual FName GetEntryName() const override;
+	virtual FGuid GetEntryGuid() const override;
 
 	bool HasStructOwner() const { return bStructOwner; }
 

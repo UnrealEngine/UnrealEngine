@@ -46,6 +46,8 @@ struct FFunctionsOutlinerEntryItem : FOutlinerEntryItem
 	virtual bool CanSetAccessSpecifier() const override;
 	virtual bool IsReadOnly() const override;
 	virtual void GetItemIconAndColor(const FSlateBrush*& OutBrush, FSlateColor& OutColor) const override;
+	virtual FName GetEntryName() const override;
+	virtual FGuid GetEntryGuid() const override;
 
 	// Ptr to the underlying RigVM library node representing this function within the RigVMAsset
 	TWeakObjectPtr<URigVMLibraryNode> WeakLibraryNode;

@@ -77,10 +77,10 @@ protected:
 	virtual void MoveCategoryToAsset(const FString& CategoryPath, UUAFRigVMAsset* FromAsset, UUAFRigVMAsset* ToAsset) const {}
 	
 	virtual void ReplaceReferences(ESearchScope InSearchScope) const {}
-	virtual void FindReferences() const {}
+	virtual void FindReferences() const;
 
 	// @TODO: Separate these two into Find/Replace since requirements for both are different (Find is a simple string search. Replace is an actual asset reference.)
-	virtual bool CanFindReferences() const { return false; }
+	virtual bool CanFindReferences() const;
 	virtual bool IsFindReferencesVisible(ESearchScope InSearchScope) const { return false; }
 
 	void SetOutlinerSelection(const FSceneOutlinerItemSelection& Selection) const;
