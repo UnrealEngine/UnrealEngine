@@ -491,7 +491,10 @@ namespace Gauntlet
 
 		public void CopyAdditionalFiles(IEnumerable<UnrealFileToCopy> FilesToCopy)
 		{
-			foreach (UnrealFileToCopy FileToCopy in FilesToCopy)
+			// Materialize once - the pre-scan and the copy loop below both walk this sequence.
+			IReadOnlyList<UnrealFileToCopy> Files = FilesToCopy as IReadOnlyList<UnrealFileToCopy> ?? FilesToCopy.ToList();
+			ClearStaleRecookPaks(Files);
+			foreach (UnrealFileToCopy FileToCopy in Files)
 			{
 				string DestinationFile = string.Format("{0}/{1}", LocalDirectoryMappings[FileToCopy.TargetBaseDirectory], FileToCopy.TargetRelativeLocation);
 				if (File.Exists(FileToCopy.SourceFileLocation))
@@ -513,6 +516,38 @@ namespace Gauntlet
 				{
 					Log.Warning(KnownLogEvents.Gauntlet_DeviceEvent, "File to copy {File} not found", FileToCopy);
 				}
+			}
+		}
+
+		// Recook-only: gated on the same -RecookPaks opt-in RunFortClient uses so ordinary Android deploys are untouched.
+		// Under it, deletes the device Saved/Paks dir whenever the deploy queues any Saved/Paks entry so the push lands on a
+		// clean directory - callers skip missing sources, so a clean wipe is right even if some are missing.
+		private void ClearStaleRecookPaks(IReadOnlyList<UnrealFileToCopy> FilesToCopy)
+		{
+			if (!Globals.Params.ParseParam("RecookPaks"))
+			{
+				return;
+			}
+			// TargetRelativeLocation can arrive backslashed on Windows, so normalize before the prefix test - a raw compare
+			// could miss and silently skip the wipe, leaving stale _P paks mounted.
+			bool bQueuesPaks = FilesToCopy.Any(F => F.TargetBaseDirectory == EIntendedBaseCopyDirectory.Saved
+				&& F.TargetRelativeLocation.Replace('\\', '/').StartsWith("Paks/", StringComparison.OrdinalIgnoreCase));
+			if (!bQueuesPaks)
+			{
+				return;
+			}
+			if (string.IsNullOrEmpty(DeviceArtifactPath))
+			{
+				// Unset here means we ran before the deploy populated it; interpolating null would aim rm at "/Paks".
+				Log.Warning(KnownLogEvents.Gauntlet_DeviceEvent, "Skipping stale-pak clear: device artifact path is unset.");
+				return;
+			}
+			// Paks land under DeviceArtifactPath - the same dir the ^saved reroute pushes to. Best-effort wipe - warn, don't throw.
+			string PakPath = $"{DeviceArtifactPath}/Paks";
+			IProcessResult PakWipe = RunAdbDeviceCommand(string.Format("shell rm -r -f \"{0}\"", PakPath));
+			if (PakWipe.ExitCode != 0)
+			{
+				Log.Warning(KnownLogEvents.Gauntlet_DeviceEvent, "Failed to clear stale recook paks at {Path} (exit {Code}): {Output}", PakPath, PakWipe.ExitCode, PakWipe.Output);
 			}
 		}
 
@@ -548,7 +583,7 @@ namespace Gauntlet
 			// Ensure artifact directories exist
 			if (UsingAndroidFileServer(Install.ProjectFile, Install.Configuration, out _, out string AFSToken, out _, out _, out _, bUseAFSWithoutToken, ParsedAFSToken))
 			{
-				RunAFSDeviceCommand(string.Format("-p \"{0}\" -k \"{1}\" mkdir \"^saved\"", Install.AndroidPackageName, AFSToken));
+				AfsMakeDir("^saved", Install.AndroidPackageName, AFSToken);
 			}
 			else
 			{
@@ -564,12 +599,11 @@ namespace Gauntlet
 
 			if (!Globals.IsRunningDev && UseAFS(Install.AppConfig))
 			{
-				AndroidBuild Build = Install.AppConfig.Build as AndroidBuild;
-				if (Path.GetFileName(Build.SourceApkPath).StartsWith("AFS_"))
+				if (Install.AppConfig.Build is AndroidBuild Build && IsAFSPrefixedApk(Build.SourceApkPath))
 				{
 					Log.Info("Installing non-AFS apk before Launching the {0}", Build.AndroidPackageName);
 
-					string ApkPath = Build.SourceApkPath.Replace("AFS_", "");
+					string ApkPath = StripAFSPrefix(Build.SourceApkPath);
 					string QuotedSourcePath = ApkPath;
 					if (QuotedSourcePath.Contains(" "))
 					{
@@ -738,6 +772,14 @@ namespace Gauntlet
 			return UsingAndroidFileServer(AppConfig.ProjectFile, Build.Configuration, out _, out _, out _, out _, out _, bUseAFSWithoutToken, ParsedAFSToken);
 		}
 
+		private const string AFSApkPrefix = "AFS_";
+
+		// Prefix marks the AFS-server APK variant and lives on the file name only, so a directory containing it is left alone.
+		private static bool IsAFSPrefixedApk(string FilePath) => Path.GetFileName(FilePath).StartsWith(AFSApkPrefix);
+
+		private static string StripAFSPrefix(string FilePath) =>
+			Path.Combine(Path.GetDirectoryName(FilePath), Path.GetFileName(FilePath).Substring(AFSApkPrefix.Length));
+
 		/// <summary>
 		/// Runs an ADB command, automatically adding the name of the current device to
 		/// the arguments sent to adb
@@ -849,6 +891,11 @@ namespace Gauntlet
 			return new LongProcessResult(AdbCommand, Args, RunOptions, LocalCache: LocalCache);
 		}
 
+		/// <summary> Optional host hook: lets a GUI host surface deploy progress that the in-process
+		/// RunFortClient path doesn't otherwise emit. Should be set once at init. </summary>
+		// Severity specified by EpicGames.Core.LogEventType.
+		public static Action<string, LogEventType> HostLogSink;
+
 		public static IProcessResult RunAFSGlobalCommand(string Args, bool Wait = true, bool bShouldLogCommand = false, bool bPauseErrorParsing = false, int TimeoutSec = 60 * 15)
 		{
 			CommandUtils.ERunOptions RunOptions = CommandUtils.ERunOptions.AppMustExist | CommandUtils.ERunOptions.NoWaitForExit | CommandUtils.ERunOptions.SpewIsVerbose;
@@ -890,6 +937,27 @@ namespace Gauntlet
 			return Process;
 		}
 
+		/// <summary> Best-effort: push one user-facing deploy line to the host hook (HostLogSink) at the given level.
+		/// A null or throwing host never disturbs the deploy. </summary>
+		public static void LogToHost(string Message, LogEventType Level)
+		{
+			try
+			{
+				HostLogSink?.Invoke(Message, Level);
+			}
+			catch
+			{
+				// surfacing is cosmetic only; swallow everything
+			}
+		}
+
+		internal void AfsMakeDir(string RelativeDir, string PackageName, string AFSToken)
+		{
+			string Message = string.Format("AFS creating {0}/ as the app : {1}", RelativeDir, PackageName);
+			Log.Info("{0}", Message);
+			LogToHost(Message, LogEventType.Console);
+			RunAFSDeviceCommand(string.Format("-p \"{0}\" -k \"{1}\" mkdir \"{2}\"", PackageName, AFSToken, RelativeDir));
+		}
 
 		public static ITargetDevice[] GetDefaultDevices()
 		{
@@ -982,19 +1050,48 @@ namespace Gauntlet
 			bool UseAFS = UsingAndroidFileServer(ProjectFile, Configuration, out _, out AFSToken, out _, out _, out _, bUseAFSWithoutToken, ParsedAFSToken);
 			bool IsAPK = string.Equals(Path.GetExtension(SourcePath), ".apk", StringComparison.OrdinalIgnoreCase);
 
+			// Under the -RecookPaks opt-in only, so ordinary Android deploys keep using AFS: route the whole ^saved subtree
+			// via plain adb push (truthful exit code) to dodge the single-connection AFS wedge - a workaround we'd rather
+			// not need; remove it once the AFS hang is fixed. DeviceArtifactPath is Gauntlet's resolved app Saved dir, the
+			// same place AFS ^saved maps to for either storage layout. The app still reads these under the scoped
+			// external-files layout: Android derives ownership under Android/data/<package> from the path, not the
+			// pushing uid, so a shell-owned adb push lands app-readable. Falls back to AFS if unset.
+			if (Globals.Params.ParseParam("RecookPaks") && UseAFS && !IsAPK && !string.IsNullOrEmpty(DeviceArtifactPath)
+				&& DestPath.StartsWith("^saved", StringComparison.OrdinalIgnoreCase))
+			{
+				DestPath = DeviceArtifactPath + DestPath.Substring("^saved".Length);
+				UseAFS = false;
+			}
+
+			// Not using AFS: install the plainly-named APK so the size/BEGIN/END logging and dependency-time check all refer to it.
+			if (!Globals.IsRunningDev && IsAPK && !UseAFS && IsAFSPrefixedApk(SourcePath))
+			{
+				SourcePath = StripAFSPrefix(SourcePath);
+			}
+
+			// Log BEGIN/END per file so a stall is attributable to a step (APK/pak/cmdline), not a silent hang.
+			string StepLabel = IsAPK ? "APK install" : $"push -> {DestPath}";
+			double StepSizeMB = File.Exists(SourcePath) ? new FileInfo(SourcePath).Length / (1024.0 * 1024.0) : -1;
+			string StepSize = StepSizeMB >= 0 ? string.Format(" ({0:F1} MB)", StepSizeMB) : "";
+			Log.Info("BEGIN {0} : {1}{2}{3}", StepLabel, Path.GetFileName(SourcePath), StepSize, (UseAFS && !IsAPK) ? " via AFS" : "");
+			System.Diagnostics.Stopwatch StepSw = System.Diagnostics.Stopwatch.StartNew();
+
+			IProcessResult AdbResult = null;
+
+			// Failures throw below; also mirror a FAILED line to the host panel.
+			DeviceException Fail(string Format, params object[] Args)
+			{
+				string Message = string.Format(Format, Args);
+				LogToHost(string.Format("{0} : FAILED - {1}", StepLabel, Message), LogEventType.Error);
+				return new DeviceException("{0}", Message); // Message holds raw device output; pass as an arg so braces in it aren't re-parsed as a format string
+			}
+			// Reported from two sites (initial push + post-reconnect retry); keep the message in one place.
+			DeviceException PushFailed() => Fail("Failed to push {0} to device. Error {1}", SourcePath, AdbResult.Output);
+
 			// for the APK there's no easy/reliable way to get the date of the version installed, so
 			// we write this out to a dependency file in the demote dir and check it each time.
 			// current file time
 			DateTime LocalModifiedTime = File.GetLastWriteTime(SourcePath);
-
-			// If not using AFS and the APK starts with AFS_, rename to use the normal one
-			if (!Globals.IsRunningDev && IsAPK && !UseAFS)
-			{
-				if (Path.GetFileName(SourcePath).StartsWith("AFS_"))
-				{
-					SourcePath = SourcePath.Replace("AFS_", "");
-				}
-			}
 
 			string QuotedSourcePath = SourcePath;
 			if (SourcePath.Contains(" "))
@@ -1006,9 +1103,6 @@ namespace Gauntlet
 			string DestHash = ContentHash.MD5(DestPath).ToString();
 			string DependencyCacheDir = "/sdcard/gdeps";
 			string DepFile = string.Format("{0}/{1}", DependencyCacheDir, DestHash);
-
-			IProcessResult AdbResult = null;
-
 
 			// get info from the device about this file
 			string CurrentFileInfo = null;
@@ -1068,7 +1162,10 @@ namespace Gauntlet
 				}
 			}
 
-			if (SkipInstall && IgnoreDependencies == false)
+			// The effective decision is this two-term guard, not SkipInstall alone: a forced re-deploy (IgnoreDependencies)
+			// re-installs even when the remote file is up to date. Report off this so the END line / host panel don't lie.
+			bool DidSkipInstall = SkipInstall && IgnoreDependencies == false;
+			if (DidSkipInstall)
 			{
 				Log.Info("Skipping install of {0} - remote file up to date", Path.GetFileName(SourcePath));
 			}
@@ -1087,7 +1184,7 @@ namespace Gauntlet
 
 					if (AdbResult.ExitCode != 0)
 					{
-						throw new DeviceException("Failed to install {0}. Error {1}", SourcePath, AdbResult.Output);
+						throw Fail("Failed to install {0}. Error {1}", SourcePath, AdbResult.Output);
 					}
 
 					// for APK query the package info and get the update time
@@ -1134,17 +1231,17 @@ namespace Gauntlet
 								}
 								if (AdbResult.ExitCode != 0)
 								{
-									throw new DeviceException("Failed to push {0} to device. Error {1}", SourcePath, AdbResult.Output);
+									throw PushFailed();
 								}
 							}
 							else
 							{
-								throw new DeviceException("Failed to reconnect {0}", Name);
+								throw Fail("Failed to reconnect {0}", Name);
 							}
 						}
 						else
 						{
-							throw new DeviceException("Failed to push {0} to device. Error {1}", SourcePath, AdbResult.Output);
+							throw PushFailed();
 						}
 					}
 
@@ -1172,6 +1269,18 @@ namespace Gauntlet
 					Log.Warning(KnownLogEvents.Gauntlet_DeviceEvent, "Failed to write dependency file {File}", DepFile);
 				}
 			}
+
+			// Empty device info after a real install is abnormal (a failed lookup, or an AFS push that can't report failure);
+			// render it as "unknown" rather than a blank that reads like a truncated line.
+			Log.Info("END   {0} : {1} in {2:F1}s{3}", StepLabel, Path.GetFileName(SourcePath), StepSw.Elapsed.TotalSeconds,
+				DidSkipInstall ? " (skipped - up to date)" : $" (device now: {(string.IsNullOrEmpty(CurrentFileInfo) ? "unknown" : CurrentFileInfo)})");
+
+			// Mirror the END line to the host panel so the user sees per-file progress.
+			LogToHost(DidSkipInstall
+				? string.Format("{0} : already up to date, skipped", StepLabel)
+				: string.Format("{0} : done in {1:F1}s{2}", StepLabel, StepSw.Elapsed.TotalSeconds,
+					StepSizeMB >= 0 ? string.Format(" ({0:F1} MB)", StepSizeMB) : ""),
+				LogEventType.Console);
 
 			return true;
 		}
@@ -1571,7 +1680,7 @@ namespace Gauntlet
 				}
 				else
 				{
-					RunAFSDeviceCommand(string.Format("-p {0} -k {1} mkdir \"^saved\"", Build.AndroidPackageName, AFSToken));
+					AfsMakeDir("^saved", Build.AndroidPackageName, AFSToken);
 				}
 			}
 
@@ -1585,6 +1694,10 @@ namespace Gauntlet
 				{
 					Console.WriteLine("Populating Directory");
 					PopulateDirectoryMappings(AppConfig);
+				}
+				if (!AppConfig.SkipInstall)
+				{
+					ClearStaleRecookPaks(AppConfig.FilesToCopy);
 				}
 				foreach (UnrealFileToCopy FileToCopy in AppConfig.FilesToCopy)
 				{
@@ -1911,7 +2024,7 @@ namespace Gauntlet
 			// Ensure artifact directories exist
 			if (TargetDeviceAndroid.UsingAndroidFileServer(Install.ProjectFile, Install.Configuration, out _, out string AFSToken, out _, out _, out _, bAlwaysUseAFS, RecordingParsedAFSToken))
 			{
-				Install.AndroidDevice.RunAFSDeviceCommand(string.Format("-p \"{0}\" -k \"{1}\" mkdir \"^saved/Logs\"", Install.AndroidPackageName, AFSToken));
+				Install.AndroidDevice.AfsMakeDir("^saved/Logs", Install.AndroidPackageName, AFSToken);
 			}
 			else
 			{
