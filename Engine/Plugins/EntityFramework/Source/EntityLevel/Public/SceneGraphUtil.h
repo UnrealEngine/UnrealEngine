@@ -305,10 +305,16 @@ namespace UE::SceneGraphUtil
 	 *   looking for top level entities, for example, and true when just getting anything covered by subtrees.
 	 */
 	ENTITYLEVEL_API void SplitByHasOwnerInList(
-		TArrayView<const TNotNull<const verse::entity*>> InputToSplit,
-		TArrayView<const TNotNull<const verse::entity*>> ListToCheck,
+		TConstArrayView<TNotNull<const verse::entity*>> InputToSplit,
+		TConstArrayView<TNotNull<const verse::entity*>> ListToCheck,
 		TArray<TNotNull<const verse::entity*>>* OutHasOwnerInSet,
 		TArray<TNotNull<const verse::entity*>>* OutNoOwnerInSet,
+		bool bIncludeSelfAsOwner);
+	ENTITYLEVEL_API void SplitByHasOwnerInList(
+		TConstArrayView<TNotNull<verse::entity*>> InputToSplit,
+		TConstArrayView<TNotNull<verse::entity*>> ListToCheck,
+		TArray<TNotNull<verse::entity*>>* OutHasOwnerInSet,
+		TArray<TNotNull<verse::entity*>>* OutNoOwnerInSet,
 		bool bIncludeSelfAsOwner);
 
 	/** Returns true if the given entity is the root entity in a prefab. */
