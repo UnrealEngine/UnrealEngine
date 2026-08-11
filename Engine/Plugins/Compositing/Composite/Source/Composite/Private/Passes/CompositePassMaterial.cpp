@@ -2,7 +2,9 @@
 
 #include "Passes/CompositePassMaterial.h"
 
+#include "MaterialShared.h"
 #include "Materials/MaterialInterface.h"
+#include "RHIShaderPlatform.h"
 #include "RenderGraphBuilder.h"
 #include "RenderGraphUtils.h"
 #include "SceneView.h"
@@ -11,6 +13,29 @@
 #include "PostProcess/PostProcessMaterialInputs.h"
 
 DECLARE_GPU_STAT_NAMED(FCompositeMaterial, TEXT("Composite.Material"));
+
+namespace UE
+{
+	namespace Composite
+	{
+		namespace Private
+		{
+			/**
+			* Returns true when material output cannot be shared between post-processing locations. Conservative when
+			* scene-texture usage cannot be established.
+			*/
+			static bool NeedsLocationSpecificSceneTextures(const UMaterialInterface* InMaterial)
+			{
+				checkSlow(IsInGameThread() || IsInParallelGameThread());
+
+				const FMaterialResource* MaterialResource = InMaterial ? InMaterial->GetMaterialResource(GMaxRHIShaderPlatform) : nullptr;
+				const FMaterialShaderMap* ShaderMap = MaterialResource ? MaterialResource->GetGameThreadShaderMap() : nullptr;
+
+				return ShaderMap == nullptr || ShaderMap->NeedsSceneTextures();
+			}
+		}
+	}
+}
 
 class FCompositePassMaterialProxy : public FCompositeCorePassProxy
 {
@@ -123,13 +148,11 @@ FCompositeCorePassProxy* UCompositePassMaterial::GetProxy(const UE::CompositeCor
 	Proxy->Material = PostProcessMaterial;
 	Proxy->bStandalone = InContext.bIsPreprocessing;
 
-	// Conservatively mark post-processing materials as potentially using scene textures,
-	// unless we are collecting passes for preprocessing where scene textures are not available.
-	if (!InContext.bIsPreprocessing)
+	// Preprocessing has no scene textures. Otherwise, share only when an available shader map reports no usage.
+	if (!InContext.bIsPreprocessing && UE::Composite::Private::NeedsLocationSpecificSceneTextures(PostProcessMaterial))
 	{
 		InContext.bNeedsSceneTextures = true;
 	}
 
 	return Proxy;
 }
-
