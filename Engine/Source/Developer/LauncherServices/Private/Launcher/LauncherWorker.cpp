@@ -982,9 +982,13 @@ FString FLauncherWorker::CreateUATCommandForBuildCookRun( const ILauncherProfile
 					UATCommand += TEXT("\"");
 				}
 
-				if (FDerivedDataCacheInterface* DDC = GetDerivedDataCache())
+				if (FDerivedDataCacheInterface* DDC = TryGetDerivedDataCache())
 				{
-					UATCommand += FString::Printf(TEXT(" -ddc=%s"), DDC->GetGraphName());
+					const TCHAR* GraphName = DDC->GetGraphName();
+					if (FCString::Strcmp(GraphName, DDC->GetDefaultGraphName()))
+					{
+						UATCommand += FString::Printf(TEXT(" -DDC=%s"), GraphName);
+					}
 				}
 
 				//if UAT doesn't stick around as long as the process we are going to run, then we can't kill the COTF server when UAT goes down because the program
