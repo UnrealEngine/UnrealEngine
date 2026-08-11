@@ -102,12 +102,62 @@ namespace Jupiter.Tests.Unit
 		}
 
 		[TestMethod]
+		public void CompactStoreRoundTripsPayloadsLargerThanAChunk()
+		{
+			// 16 byte chunks against payloads of 200..1500 bytes: a single record spans ~100 chunks, and each merge
+			// re-packs surviving payloads into a new buffer whose boundaries do not line up with the old one's.
+			CompactPartitionStore store = new CompactPartitionStore(minMergeThreshold: 4, payloadChunkShift: 4);
+
+			Dictionary<int, byte[]> expected = new Dictionary<int, byte[]>();
+			for (int i = 0; i < 40; i++)
+			{
+				byte[] payload = MakeLargePayload(i);
+				store.Upsert(MakeKey(i), new DataStorePartitionValue(payload, isFinalized: (i % 2) == 0));
+				expected[i] = payload;
+			}
+
+			// overwrite and delete slices, forcing merges that shift every surviving payload to a new offset
+			for (int i = 0; i < 40; i += 3)
+			{
+				byte[] payload = MakeLargePayload(i + 500);
+				store.Upsert(MakeKey(i), new DataStorePartitionValue(payload, isFinalized: false));
+				expected[i] = payload;
+			}
+			for (int i = 1; i < 40; i += 7)
+			{
+				store.Remove(MakeKey(i));
+				expected.Remove(i);
+			}
+
+			Assert.AreEqual(expected.Count, store.Count, "counts diverged");
+			foreach (KeyValuePair<int, byte[]> pair in expected)
+			{
+				Assert.IsTrue(store.TryGetValue(MakeKey(pair.Key), out DataStorePartitionValue value), $"record {pair.Key} missing");
+				CollectionAssert.AreEqual(pair.Value, value.GetFirstRow(), $"payload {pair.Key} did not survive chunk stitching");
+			}
+		}
+
+		[TestMethod]
 		public void CompactStoreMatchesDictionaryStoreUnderRandomOps()
+		{
+			RunDifferentialFuzz(payloadChunkShift: 24);
+		}
+
+		[TestMethod]
+		public void CompactStoreMatchesDictionaryStoreUnderRandomOpsWithChunkedPayloads()
+		{
+			// A 64 byte payload chunk against payloads of 0..199 bytes: nearly every record straddles at least one
+			// chunk boundary and many span several, so this replays the whole differential fuzz over the chunked
+			// payload buffer's stitching paths. At the production 16 MB chunk size no test would ever reach them.
+			RunDifferentialFuzz(payloadChunkShift: 6);
+		}
+
+		private static void RunDifferentialFuzz(int payloadChunkShift)
 		{
 			const int Operations = 5000;
 			const int KeySpace = 200; // small key space => frequent overwrites, deletes and re-inserts
 
-			CompactPartitionStore compact = new CompactPartitionStore(minMergeThreshold: 16);
+			CompactPartitionStore compact = new CompactPartitionStore(minMergeThreshold: 16, payloadChunkShift: payloadChunkShift);
 			DictionaryRecordStore reference = new DictionaryRecordStore();
 
 			DataStorePartitionKey[] keys = new DataStorePartitionKey[KeySpace];
@@ -473,6 +523,15 @@ namespace Jupiter.Tests.Unit
 			bytes[18] = (byte)(index >> 8);
 			bytes[19] = (byte)index;
 			return new DataStorePartitionKey(bytes);
+		}
+
+		private static byte[] MakeLargePayload(int index)
+		{
+			// deterministic and far larger than the tiny chunk sizes the straddling tests use
+			Random rng = new Random((index * 7) + 3);
+			byte[] payload = new byte[rng.Next(200, 1500)];
+			rng.NextBytes(payload);
+			return payload;
 		}
 
 		private static DataStorePartitionKey MakePrefixSharingKey(int group, int index)

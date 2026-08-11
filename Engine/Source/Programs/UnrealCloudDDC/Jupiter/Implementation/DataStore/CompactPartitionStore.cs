@@ -96,7 +96,15 @@ internal sealed class CompactPartitionStore : IPartitionRecordStore
 	/// <summary>Upper bound on the cadence so a very large partition still bounds how big the (pointer-rich) live delta can grow.</summary>
 	private const int MaxMergeThreshold = 32768;
 
+	/// <summary>
+	/// log2 of the snapshot payload chunk size (16 MB). Chunking is what lets a partition hold more than
+	/// <see cref="Array.MaxLength"/> of payload; 16 MB keeps individual allocations modest while making a record
+	/// that straddles a chunk boundary rare. Only tests override it, to exercise the straddling path.
+	/// </summary>
+	private const int DefaultPayloadChunkShift = 24;
+
 	private readonly int _minMergeThreshold;
+	private readonly int _payloadChunkShift;
 
 	private readonly ConcurrentDictionary<DataStorePartitionKey, DeltaEntry> _delta = new ConcurrentDictionary<DataStorePartitionKey, DeltaEntry>(Environment.ProcessorCount, capacity: 1024);
 
@@ -107,13 +115,19 @@ internal sealed class CompactPartitionStore : IPartitionRecordStore
 	private int _writesSinceMerge;
 	private long _reportedBytes;
 
-	public CompactPartitionStore(int minMergeThreshold = DefaultMinMergeThreshold)
+	public CompactPartitionStore(int minMergeThreshold = DefaultMinMergeThreshold, int payloadChunkShift = DefaultPayloadChunkShift)
 	{
 		if (minMergeThreshold <= 0)
 		{
 			throw new ArgumentOutOfRangeException(nameof(minMergeThreshold));
 		}
+		// an upper bound of 30 keeps a chunk inside Array.MaxLength; the floor only needs to be big enough to be sane
+		if (payloadChunkShift < 4 || payloadChunkShift > 30)
+		{
+			throw new ArgumentOutOfRangeException(nameof(payloadChunkShift));
+		}
 		_minMergeThreshold = minMergeThreshold;
+		_payloadChunkShift = payloadChunkShift;
 	}
 
 	public bool IsEmpty => Count == 0;
@@ -298,7 +312,7 @@ internal sealed class CompactPartitionStore : IPartitionRecordStore
 			}
 
 			// ToArray() is a point-in-time copy of a ConcurrentDictionary, so the folded keys are already distinct
-			Snapshot merged = Snapshot.Build(_snapshot, folded);
+			Snapshot merged = Snapshot.Build(_snapshot, folded, _payloadChunkShift);
 			_snapshot = merged; // publish BEFORE clearing folded keys so a concurrent reader never misses a key mid-swap
 
 			foreach (KeyValuePair<DataStorePartitionKey, DeltaEntry> pair in folded)
@@ -367,24 +381,34 @@ internal sealed class CompactPartitionStore : IPartitionRecordStore
 
 	/// <summary>
 	/// Immutable columnar snapshot of a partition. Keys are stored contiguously, sorted in ascending unsigned
-	/// byte order. Payloads are concatenated into one buffer with a parallel offset index (entry i occupies
-	/// <c>_payloads[_offsets[i] .. _offsets[i + 1]]</c>), which stores both fixed-stride and variable-length
-	/// records. Creation ticks and the finalized bit live in further parallel columns indexed the same way.
+	/// byte order. Payloads are concatenated into a chunked buffer addressed by a parallel offset index (entry i
+	/// occupies logical payload bytes <c>_offsets[i] .. _offsets[i + 1]</c>), which stores both fixed-stride and
+	/// variable-length records. Creation ticks and the finalized bit live in further parallel columns indexed the
+	/// same way.
+	///
+	/// The payload bytes are split across fixed-size chunks rather than one array, so a partition is not capped at
+	/// <see cref="Array.MaxLength"/> (~2 GB) of payload - which the variable-length Ref table can reach with only
+	/// tens of thousands of large inline records. Offsets are logical positions in the concatenation, so addressing
+	/// is pure arithmetic (<c>offset >> ChunkShift</c> / <c>offset &amp; ChunkMask</c>) and individual records are
+	/// allowed to straddle a chunk boundary, which wastes no space and imposes no maximum record size. A partition
+	/// whose payloads fit in a single chunk allocates exactly one right-sized array, as before.
 	/// </summary>
 	private sealed class Snapshot
 	{
 		private readonly int _count;
 		private readonly int _keyLength;
-		private readonly byte[] _keys;        // _count * _keyLength, sorted ascending (unsigned byte order)
-		private readonly byte[] _payloads;    // all payloads concatenated
-		private readonly int[] _offsets;      // _count + 1 entries; entry i is _payloads[_offsets[i].._offsets[i+1]]
-		private readonly long[] _ticks;       // _count
-		private readonly ulong[] _finalized;  // bitset, ceil(_count / 64) words
+		private readonly int _chunkShift;         // log2 of the payload chunk size
+		private readonly byte[] _keys;           // _count * _keyLength, sorted ascending (unsigned byte order)
+		private readonly byte[][] _payloads;     // all payloads concatenated, split into 1 << _chunkShift chunks (the last is right-sized)
+		private readonly long[] _offsets;        // _count + 1 entries; entry i is logical payload bytes _offsets[i].._offsets[i+1]
+		private readonly long[] _ticks;          // _count
+		private readonly ulong[] _finalized;     // bitset, ceil(_count / 64) words
 
-		private Snapshot(int count, int keyLength, byte[] keys, byte[] payloads, int[] offsets, long[] ticks, ulong[] finalized)
+		private Snapshot(int count, int keyLength, int chunkShift, byte[] keys, byte[][] payloads, long[] offsets, long[] ticks, ulong[] finalized)
 		{
 			_count = count;
 			_keyLength = keyLength;
+			_chunkShift = chunkShift;
 			_keys = keys;
 			_payloads = payloads;
 			_offsets = offsets;
@@ -392,7 +416,7 @@ internal sealed class CompactPartitionStore : IPartitionRecordStore
 			_finalized = finalized;
 		}
 
-		public static readonly Snapshot Empty = new Snapshot(0, 0, Array.Empty<byte>(), Array.Empty<byte>(), new int[] { 0 }, Array.Empty<long>(), Array.Empty<ulong>());
+		public static readonly Snapshot Empty = new Snapshot(0, 0, DefaultPayloadChunkShift, Array.Empty<byte>(), Array.Empty<byte[]>(), new long[] { 0 }, Array.Empty<long>(), Array.Empty<ulong>());
 
 		public int Count => _count;
 
@@ -405,16 +429,90 @@ internal sealed class CompactPartitionStore : IPartitionRecordStore
 			return new DataStorePartitionKey(key);
 		}
 
-		public int GetPayloadLength(int index) => _offsets[index + 1] - _offsets[index];
+		/// <summary>A single record always fits an int - it was stored from a byte[] to begin with.</summary>
+		public int GetPayloadLength(int index) => (int)(_offsets[index + 1] - _offsets[index]);
 
 		public DataStorePartitionValue GetValue(int index)
 		{
-			int start = _offsets[index];
-			int length = _offsets[index + 1] - start;
-			byte[] payload = new byte[length];
-			Array.Copy(_payloads, start, payload, 0, length);
+			byte[] payload = new byte[GetPayloadLength(index)];
+			ReadPayload(_payloads, _chunkShift, _offsets[index], payload);
 			bool finalized = (_finalized[index >> 6] & (1UL << (index & 63))) != 0;
 			return new DataStorePartitionValue(payload, finalized, new DateTime(_ticks[index], DateTimeKind.Utc));
+		}
+
+		/// <summary>Allocates the chunk array for a payload total; the final chunk is sized to the remainder so a small partition gets exactly one right-sized buffer.</summary>
+		private static byte[][] AllocateChunks(long totalBytes, int chunkShift)
+		{
+			if (totalBytes == 0)
+			{
+				return Array.Empty<byte[]>();
+			}
+
+			int chunkSize = 1 << chunkShift;
+			int chunkCount = (int)((totalBytes + chunkSize - 1) >> chunkShift);
+			byte[][] chunks = new byte[chunkCount][];
+			for (int i = 0; i < chunkCount; i++)
+			{
+				long remaining = totalBytes - ((long)i << chunkShift);
+				chunks[i] = new byte[remaining < chunkSize ? (int)remaining : chunkSize];
+			}
+			return chunks;
+		}
+
+		/// <summary>Copies one record out of the chunked payload buffer, stitching across chunk boundaries if it straddles them.</summary>
+		private static void ReadPayload(byte[][] chunks, int chunkShift, long start, byte[] destination)
+		{
+			long mask = (1L << chunkShift) - 1;
+			long offset = start;
+			int copied = 0;
+			while (copied < destination.Length)
+			{
+				byte[] chunk = chunks[(int)(offset >> chunkShift)];
+				int within = (int)(offset & mask);
+				int take = Math.Min(destination.Length - copied, chunk.Length - within);
+				chunk.AsSpan(within, take).CopyTo(destination.AsSpan(copied));
+				offset += take;
+				copied += take;
+			}
+		}
+
+		/// <summary>Copies bytes into the chunked payload buffer, splitting across chunk boundaries as needed.</summary>
+		private static void WritePayload(byte[][] chunks, int chunkShift, long start, ReadOnlySpan<byte> source)
+		{
+			long mask = (1L << chunkShift) - 1;
+			long offset = start;
+			int copied = 0;
+			while (copied < source.Length)
+			{
+				byte[] chunk = chunks[(int)(offset >> chunkShift)];
+				int within = (int)(offset & mask);
+				int take = Math.Min(source.Length - copied, chunk.Length - within);
+				source.Slice(copied, take).CopyTo(chunk.AsSpan(within));
+				offset += take;
+				copied += take;
+			}
+		}
+
+		/// <summary>
+		/// Bulk-copies a run of payload bytes from one chunked buffer to another. The two buffers need not share the
+		/// same boundaries - the run is broken at whichever side's boundary comes first.
+		/// </summary>
+		private static void CopyPayloadRange(byte[][] source, int sourceChunkShift, long sourceStart, byte[][] destination, int destinationChunkShift, long destinationStart, long length)
+		{
+			long sourceMask = (1L << sourceChunkShift) - 1;
+			long from = sourceStart;
+			long to = destinationStart;
+			long remaining = length;
+			while (remaining > 0)
+			{
+				byte[] chunk = source[(int)(from >> sourceChunkShift)];
+				int within = (int)(from & sourceMask);
+				int take = (int)Math.Min(remaining, chunk.Length - within);
+				WritePayload(destination, destinationChunkShift, to, chunk.AsSpan(within, take));
+				from += take;
+				to += take;
+				remaining -= take;
+			}
 		}
 
 		/// <summary>Binary search over the sorted key buffer; returns the index of the key or -1 if absent.</summary>
@@ -460,7 +558,7 @@ internal sealed class CompactPartitionStore : IPartitionRecordStore
 		/// columns. That keeps the merge at O(n + d log d) and, more importantly, allocates nothing per entry -
 		/// only the new columns themselves plus pooled scratch.
 		/// </summary>
-		public static Snapshot Build(Snapshot baseSnapshot, KeyValuePair<DataStorePartitionKey, DeltaEntry>[] delta)
+		public static Snapshot Build(Snapshot baseSnapshot, KeyValuePair<DataStorePartitionKey, DeltaEntry>[] delta, int chunkShift)
 		{
 			int deltaCount = delta.Length;
 			if (deltaCount == 0)
@@ -541,20 +639,22 @@ internal sealed class CompactPartitionStore : IPartitionRecordStore
 				{
 					return Empty;
 				}
-				if (totalPayload > Array.MaxLength)
+				if ((long)planCount * keyLength > Array.MaxLength)
 				{
-					// a single resident partition larger than the max array size is pathological; surface it clearly
-					throw new InvalidOperationException($"Compact partition payloads ({totalPayload} bytes) exceed the maximum single-buffer size.");
+					// the payload column is chunked, but the key column is still one buffer so the binary search can
+					// slice it directly. That bound is ~107M records in a single partition (20 byte keys), which is
+					// far beyond anything real - surface it clearly rather than overflowing the length silently.
+					throw new InvalidOperationException($"Compact partition holds too many records ({planCount}) for a single key buffer.");
 				}
 
 				byte[] keys = new byte[planCount * keyLength];
-				byte[] payloads = new byte[(int)totalPayload];
-				int[] offsets = new int[planCount + 1];
+				byte[][] payloads = AllocateChunks(totalPayload, chunkShift);
+				long[] offsets = new long[planCount + 1];
 				long[] ticks = new long[planCount];
 				ulong[] finalizedBits = new ulong[(planCount + 63) >> 6];
 
 				int outIndex = 0;
-				int payloadOffset = 0;
+				long payloadOffset = 0;
 				while (outIndex < planCount)
 				{
 					int source = plan[outIndex];
@@ -563,7 +663,7 @@ internal sealed class CompactPartitionStore : IPartitionRecordStore
 						KeyValuePair<DataStorePartitionKey, DeltaEntry> pair = delta[~source];
 						byte[] payload = pair.Value.Payload!;
 						Buffer.BlockCopy(pair.Key.Bytes, 0, keys, outIndex * keyLength, keyLength);
-						Buffer.BlockCopy(payload, 0, payloads, payloadOffset, payload.Length);
+						WritePayload(payloads, chunkShift, payloadOffset, payload);
 						payloadOffset += payload.Length;
 						offsets[outIndex + 1] = payloadOffset;
 						ticks[outIndex] = pair.Value.Ticks;
@@ -582,9 +682,9 @@ internal sealed class CompactPartitionStore : IPartitionRecordStore
 						runLength++;
 					}
 
-					int runPayloadStart = baseSnapshot._offsets[source];
+					long runPayloadStart = baseSnapshot._offsets[source];
 					Buffer.BlockCopy(baseSnapshot._keys, source * keyLength, keys, outIndex * keyLength, runLength * keyLength);
-					Buffer.BlockCopy(baseSnapshot._payloads, runPayloadStart, payloads, payloadOffset, baseSnapshot._offsets[source + runLength] - runPayloadStart);
+					CopyPayloadRange(baseSnapshot._payloads, baseSnapshot._chunkShift, runPayloadStart, payloads, chunkShift, payloadOffset, baseSnapshot._offsets[source + runLength] - runPayloadStart);
 					Array.Copy(baseSnapshot._ticks, source, ticks, outIndex, runLength);
 					for (int k = 0; k < runLength; k++)
 					{
@@ -598,7 +698,7 @@ internal sealed class CompactPartitionStore : IPartitionRecordStore
 					outIndex += runLength;
 				}
 
-				return new Snapshot(planCount, keyLength, keys, payloads, offsets, ticks, finalizedBits);
+				return new Snapshot(planCount, keyLength, chunkShift, keys, payloads, offsets, ticks, finalizedBits);
 			}
 			finally
 			{
