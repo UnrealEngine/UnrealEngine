@@ -247,9 +247,17 @@ export const CSVTable: React.FC<{ dataProvider: IDataProvider, columnProvider: I
         const value: any | undefined = rowData[key];
 
         if (typeof col !== "string" && col.render) {
-            col.render(value, rowData, cell);
+            // Degrade safely: a single cell renderer that throws on out-of-band / null
+            // Horde data must not blank the entire table. Fall back to the raw value.
+            try {
+                col.render(value, rowData, cell);
+            } catch (e) {
+                console.warn(`[CSVTable] cell renderer for column '${key}' failed; rendering raw value`, e);
+                cell.selectAll("*").remove();
+                cell.text(value ?? "—");
+            }
         } else {
-            cell.text(value);
+            cell.text(value ?? "");
         }
     };
 
