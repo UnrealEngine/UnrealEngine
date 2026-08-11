@@ -129,11 +129,13 @@ static FString GetPrimaryContainerForIADShaderCodeRedirect()
 
 // Returns true if shader code chunk override is enabled, via CVar `r.ShaderCodeLibrary.PakChunkOverride` or commandline `-OverrideShaderChunks`.
 // This also requires that the project being packaged is configured to generate chunks, i.e. `[/Script/UnrealEd.ProjectPackagingSettings]:bGenerateChunks=True`.
-// DLC is excluded via checking -CreateDLCContainer=<plugin> commandline option
+// DLC is excluded via checking -CreateDLCContainer=<plugin> commandline option.
+// -NoOverrideShaderChunks is an explicit opt-out for flows the override pipeline does not support.
 static bool IsChunkOverrideEnabled(const FString& ProjectDir)
 {
 	FString DLCPluginPath;
-	if (FParse::Value(FCommandLine::Get(), TEXT("CreateDLCContainer="), DLCPluginPath))
+	if (FParse::Value(FCommandLine::Get(), TEXT("CreateDLCContainer="), DLCPluginPath)
+		|| FParse::Param(FCommandLine::Get(), TEXT("NoOverrideShaderChunks")))
 	{
 		return false;
 	}
@@ -1797,6 +1799,24 @@ void FIoStoreShaderLibraryProcessor::ProcessShaderLibraries(const FIoStoreArgume
 					return;
 				}
 				check(TargetFile.ContainerTarget);
+
+				// If the container name doesn't parse as "pakchunk<N>" and the chunk assigner didn't supply a chunk ID, renaming would silently alias chunk 0. 
+				// Keep the cook-emitted name instead; such a library can still be loaded by opening it explicitly by name
+				{
+					int32 ParsedChunkId = INDEX_NONE;
+					FString ParsedChunkIdSuffix;
+					const FString ContainerName = TargetFile.ContainerTarget->Name.ToString();
+					if (!FShaderLibraryNameInfo::ParsePakChunkId(ContainerName, ParsedChunkId, ParsedChunkIdSuffix)
+						&& GetContainerChunkId(*TargetFile.ContainerTarget) == INDEX_NONE)
+					{
+						UE_LOGF(LogIoStore, Display,
+							"Skipping pakchunk normalization of monolithic shader library '%ls': container '%ls' does not parse as pakchunk<N> and has no assigner-supplied chunk ID. "
+							"The library keeps its cooked name and will not be found via pakchunk mount lookup; open it explicitly by name if it must be loaded.",
+							*TargetFile.NormalizedSourcePath, *ContainerName);
+						return;
+					}
+				}
+
 				const FString OldName = TargetFile.NormalizedSourcePath;
 				TargetFile.NormalizedSourcePath = GetShaderChunkNameFromPakChunk(
 					TargetFile.ContainerTarget->Name.ToString(),

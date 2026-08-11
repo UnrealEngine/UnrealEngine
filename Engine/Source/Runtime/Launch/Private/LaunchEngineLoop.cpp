@@ -3764,6 +3764,16 @@ void FEngineLoop::MountPaksAfterEarlyStartup()
 		}
 	}
 #endif
+
+#if !WITH_EDITOR
+	// Let the Client open any additional named libraries requested by config. These are optional overlay libraries, and can be empty
+	TArray<FString> AdditionalNamedLibraries;
+	GConfig->GetArray(TEXT("ShaderCodeLibrary"), TEXT("AdditionalNamedLibraries"), AdditionalNamedLibraries, GEngineIni);
+	for (const FString& AdditionalLibraryName : AdditionalNamedLibraries)
+	{
+		FShaderCodeLibrary::OpenLibrary(AdditionalLibraryName, FPaths::ProjectContentDir(), /*bMonolithicOnly*/ true);
+	}
+#endif // !WITH_EDITOR
 #endif // WITH_ENGINE
 }
 		
