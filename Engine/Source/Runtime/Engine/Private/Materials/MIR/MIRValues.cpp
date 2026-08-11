@@ -528,7 +528,8 @@ bool FValue::AreAllExactlyZero() const
 	else if (const MIR::FConstant* Constant = As<MIR::FConstant>())
 	{
 		return (Constant->Type.IsInteger() && Constant->Integer == 0)
-			|| (Constant->Type.IsFloat() && Constant->Float == 0.0f);
+			|| (Constant->Type.IsFloat() && Constant->Float == 0.0f)
+			|| (Constant->Type.IsDouble() && Constant->Double == 0.0);
 	}
 	return false;
 }
@@ -549,7 +550,8 @@ bool FValue::AreAllNearlyZero() const
 	else if (const MIR::FConstant* Constant = As<MIR::FConstant>())
 	{
 		return (Constant->Type.IsInteger() && Constant->Integer == 0)
-			|| (Constant->Type.IsFloat() && FMath::IsNearlyZero(Constant->Float));
+			|| (Constant->Type.IsFloat() && FMath::IsNearlyZero(Constant->Float))
+			|| (Constant->Type.IsDouble() && FMath::IsNearlyZero(Constant->Double));
 	}
 	return false;
 }
@@ -570,7 +572,8 @@ bool FValue::AreAllExactlyOne() const
 	else if (const MIR::FConstant* Constant = As<MIR::FConstant>())
 	{
 		return (Constant->Type.IsInteger() && Constant->Integer == 1)
-			|| (Constant->Type.IsFloat() && Constant->Float == 1.0f);
+			|| (Constant->Type.IsFloat() && Constant->Float == 1.0f)
+			|| (Constant->Type.IsDouble() && Constant->Double == 1.0);
 	}
 	return false;
 }
@@ -591,7 +594,8 @@ bool FValue::AreAllNearlyOne() const
 	else if (const MIR::FConstant* Constant = As<MIR::FConstant>())
 	{
 		return (Constant->Type.IsInteger() && Constant->Integer == 1)
-			|| (Constant->Type.IsFloat() && FMath::IsNearlyEqual(Constant->Float, 1.0f));
+			|| (Constant->Type.IsFloat() && FMath::IsNearlyEqual(Constant->Float, 1.0f))
+			|| (Constant->Type.IsDouble() && FMath::IsNearlyEqual(Constant->Double, 1.0));
 	}
 	return false;
 }
