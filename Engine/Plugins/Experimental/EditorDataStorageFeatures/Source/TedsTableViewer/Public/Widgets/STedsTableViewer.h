@@ -172,6 +172,9 @@ namespace UE::Editor::DataStorage
 		// Set a handler that this viewer will forward its drop operations to.
 		TEDSTABLEVIEWER_API void SetDropHandler(TUniquePtr<FWidgetDropHandler> InDropHandler);
 
+		// Regenerate the visible item widgets.                                                                                                                                                     
+		TEDSTABLEVIEWER_API void RequestListRefresh();
+
 	protected:
 	
 		void GetTableViewerRowMapping(const FName& InTableViewerIdentifier, const RowHandle InRow, FMapKey& OutMapKey) const;

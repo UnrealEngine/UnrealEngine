@@ -182,6 +182,11 @@ namespace UE::Editor::DataStorage
 		DropHandler = MoveTemp(InDropHandler);
 	}
 
+	void STedsTableViewer::RequestListRefresh()
+	{
+		ListView->RequestListRefresh();
+	}
+
 	void STedsTableViewer::AddWidgetColumns()
 	{
 		if(ICoreProvider* DataStorage = Model->GetDataStorageInterface())
