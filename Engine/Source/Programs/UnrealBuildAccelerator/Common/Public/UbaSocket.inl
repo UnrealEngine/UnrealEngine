@@ -107,6 +107,9 @@ int SocketSetUserTimeout(Socket s, int timeoutMs)
 #elif PLATFORM_LINUX
 	unsigned int ms = (unsigned int)timeoutMs;
 	return setsockopt(ToPlatformSocket(s), IPPROTO_TCP, TCP_USER_TIMEOUT, &ms, sizeof(ms));
+#elif defined(TCP_RXT_CONNDROPTIME) // PLATFORM_MAC
+	int seconds = (timeoutMs + 999) / 1000;
+	return setsockopt(ToPlatformSocket(s), IPPROTO_TCP, TCP_RXT_CONNDROPTIME, &seconds, sizeof(seconds));
 #else
 	(void)s; (void)timeoutMs;
 	return 0;

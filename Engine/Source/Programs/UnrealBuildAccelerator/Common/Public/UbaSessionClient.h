@@ -43,6 +43,7 @@ namespace uba
 		bool Start();
 		void Stop(bool wait = true);
 		bool Wait(u32 milliseconds = 0xFFFFFFFF, Event* wakeupEvent = nullptr);
+		bool IsLoopActive() { return m_loop; } // False once session decided to shut down; Wait() may still block on teardown
 		void SendSummary(const Function<void(Logger&)>& extraInfo);
 		void SetIsTerminating(const tchar* reason = TC("Terminating"), u64 delayMs = 0); // Session stores pointer directly. Can't be temporary
 		void SetMaxProcessCount(u32 count);

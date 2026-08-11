@@ -1707,7 +1707,13 @@ namespace uba
 			#endif
 
 			for (auto& process : processes)
-				process.WaitForExit(100000);
+			{
+				if (process.WaitForExit(100000))
+					continue;
+				--m_logger.isMuted;
+				m_logger.Warning(TC("Process %s (id %u) still running 100 seconds after cancel"), process.GetStartInfo().GetDescription(), process.GetId());
+				++m_logger.isMuted;
+			}
 		}
 
 		--m_logger.isMuted;

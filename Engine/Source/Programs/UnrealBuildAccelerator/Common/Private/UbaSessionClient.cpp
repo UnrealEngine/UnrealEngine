@@ -2584,7 +2584,9 @@ namespace uba
 		}
 
 		CancelGetNextMessageQueue();
+		m_logger.Detail(TC("Session loop done, cancelling processes"));
 		CancelAllProcessesAndWait(); // If we got the exit from server there is no point sending anything more back.. cancel everything
+		m_logger.Detail(TC("All processes cancelled"));
 
 		u32 retry = 0;
 		while (true)
@@ -2602,7 +2604,7 @@ namespace uba
 
 
 		m_client.FlushWork();
-
+		m_logger.Detail(TC("Client work flushed"));
 
 		m_trace.StopThread();
 		m_trace.SetThreadUpdateCallback({});
@@ -2635,6 +2637,8 @@ namespace uba
 				SendFile(f, 0, false, true);
 			}
 		}
+
+		m_logger.Detail(TC("Session loop thread done"));
 	}
 
 	u32 SessionClient::WriteLogLines(BinaryWriter& writer, ProcessImpl& process)

@@ -641,11 +641,26 @@ namespace uba
 			func(*c.backend, c.backendConnection);
 	}
 
+	static const tchar* ToDisconnectReason(u32 reason)
+	{
+		switch (reason)
+		{
+		case 1: return TC("backend disconnect");
+		case 4: return TC("response wait timed out");
+		case 5: return TC("response decrypt failed");
+		case 8: return TC("request encrypt failed");
+		case 9: return TC("send failed");
+		case 10: return TC("connection lost during send");
+		case 13: return TC("event creation failed");
+		default: return TC("unknown");
+		}
+	}
+
 	void NetworkClient::OnDisconnected(Connection& connection, u32 reason)
 	{
 		if (connection.connected.exchange(0) == 1)
 		{
-			m_logger.Detail(TC("Disconnected from server... (0x%p) (%u)"), connection.backendConnection, reason);
+			m_logger.Detail(TC("Disconnected from server... (0x%p) (%u: %s)"), connection.backendConnection, reason, ToDisconnectReason(reason));
 
 			connection.backend->Shutdown(connection.backendConnection);
 

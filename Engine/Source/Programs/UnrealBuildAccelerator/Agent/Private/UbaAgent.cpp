@@ -1223,6 +1223,7 @@ namespace uba
 			Futex proxyLock; // Guards storageProxy/proxyNetworkServer lifetime transitions
 			StorageProxy* storageProxy = nullptr;
 			Atomic<NetworkServer*> proxyNetworkServer = nullptr;
+			Atomic<bool> proxyDisabled = false; // Set when session teardown is stuck; server must not be able to re-assign a zombie as proxy
 			u16 activeProxyPort = 0;
 			auto pg = MakeGuard([&]() { NetworkServer* proxyServer = proxyNetworkServer.exchange(nullptr); delete storageProxy; delete proxyServer; });
 			TString proxyNetworkServerPrefix;
@@ -1230,6 +1231,8 @@ namespace uba
 			auto startProxy = [&](u16 proxyPort, const Guid& storageServerUid)
 				{
 					SCOPED_FUTEX(proxyLock, lock);
+					if (proxyDisabled)
+						return false;
 					if (proxyNetworkServer.load())
 						return true; // Already running a proxy. Storage server can re-send the assignment; reuse instead of binding the same port again
 
@@ -1434,6 +1437,8 @@ namespace uba
 				logger.Info(TC("----------- Session %s started -----------"), sessionClient->GetId());
 
 			u32 connectionCount = 1;
+			u64 sessionLoopDoneTime = 0;
+			bool teardownCallstacksPrinted = false;
 
 			//#if PLATFORM_WINDOWS
 			//SetPriorityClass(GetCurrentProcess(), ABOVE_NORMAL_PRIORITY_CLASS);
@@ -1512,6 +1517,27 @@ namespace uba
 		#endif
 					}
 					break;
+				}
+
+				// Session has decided to shut down but the loop thread has not returned. Teardown must stay bounded:
+				// a wedged teardown otherwise keeps the proxy alive as a zombie, holding helpers without serving them
+				if (!sessionClient->IsLoopActive())
+				{
+					if (!sessionLoopDoneTime)
+						sessionLoopDoneTime = GetTime();
+					u64 teardownMs = TimeToMs(GetTime() - sessionLoopDoneTime);
+					if (teardownMs > 30'000 && proxyNetworkServer.load())
+					{
+						logger.Warning(TC("Session teardown has taken %s, shutting down proxy so helpers can be reassigned"), TimeToText(MsToTime(teardownMs)).str);
+						proxyDisabled = true;
+						stopProxy();
+					}
+					if (teardownMs > 60'000 && !teardownCallstacksPrinted)
+					{
+						teardownCallstacksPrinted = true;
+						logger.Warning(TC("Session teardown stuck for %s, printing callstacks"), TimeToText(MsToTime(teardownMs)).str);
+						PrintAllCallstacks(logger);
+					}
 				}
 
 				// If we are the proxy server and have external connections we lower max process count. Note that it will always have one connection which is itself
