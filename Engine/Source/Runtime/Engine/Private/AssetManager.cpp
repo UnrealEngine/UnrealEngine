@@ -996,7 +996,7 @@ FPrimaryAssetId UAssetManager::DeterminePrimaryAssetIdForObject(const UObject* O
 			// Check paths, directories will end in /, specific paths will end in full assetname.assetname
 			for (const FString& ScanPath : TypeData.RealAssetScanPaths)
 			{
-				if (AssetPath.StartsWith(ScanPath))
+				if (!ScanPath.IsEmpty() && AssetPath.StartsWith(ScanPath))
 				{
 					if (FoundType.IsValid())
 					{
@@ -1043,10 +1043,19 @@ int32 UAssetManager::SearchAssetRegistryPaths(TArray<FAssetData>& OutAssetDataLi
 		ExpandVirtualPaths(ScanPaths);
 	}
 
+	bool bScanAll = false;
 	for (const FString& Path : ScanPaths)
 	{
 		int32 DotIndex = INDEX_NONE;
-		if (Path.FindChar('.', DotIndex))
+		if (Path == TEXT("/"))
+		{
+			// Scan everything, pass no packagenames or directories to the Filter rules
+			PackageNames.Empty();
+			Directories.Empty();
+			bScanAll = true;
+			break;
+		}
+		else if (Path.FindChar('.', DotIndex))
 		{
 			FString PackageName = Path.Mid(0, DotIndex); //avoid re-searching for index inside FPackageName::ObjectPathToPackageName
 
@@ -1056,6 +1065,10 @@ int32 UAssetManager::SearchAssetRegistryPaths(TArray<FAssetData>& OutAssetDataLi
 		{
 			Directories.AddUnique(GetNormalizedPackagePath(Path, false));
 		}
+	}
+	if (!bScanAll && PackageNames.Num() == 0 && Directories.Num() == 0)
+	{
+		return 0;
 	}
 
 #if WITH_EDITOR
@@ -1091,6 +1104,8 @@ int32 UAssetManager::SearchAssetRegistryPaths(TArray<FAssetData>& OutAssetDataLi
 		}
 	}
 
+	// Note that if bScanAll == true, both Directories and PackageNames are empty, and we pass neither to ARFilter,
+	// which AssetRegistry interprets as "search all paths in the registry".
 	const bool bBothDirectoriesAndPackageNames = (Directories.Num() > 0 && PackageNames.Num() > 0);
 	for (const FString& Directory : Directories)
 	{
@@ -1186,11 +1201,20 @@ bool UAssetManager::DoesAssetMatchSearchRules(const FAssetData& AssetData, const
 	bool bFoundPath = ScanPaths.Num() == 0;
 	for (FString& Path : ScanPaths)
 	{
-		NormalizePackagePath(Path, false);
-		if (AssetData.PackageName.ToString().StartsWith(Path))
+		if (Path == TEXT("/"))
 		{
+			// Scan paths specify all paths, necessarily including AssetData
 			bFoundPath = true;
 			break;
+		}
+		else
+		{
+			NormalizePackagePath(Path, false);
+			if (!Path.IsEmpty() && AssetData.PackageName.ToString().StartsWith(Path))
+			{
+				bFoundPath = true;
+				break;
+			}
 		}
 	}
 
@@ -1228,18 +1252,31 @@ void UAssetManager::ScanPathsSynchronous(const TArray<FString>& PathsToScan) con
 {
 	TArray<FString> Directories;
 	TArray<FString> PackageFilenames;
+	bool bScanAll = false;
 
 	for (const FString& Path : PathsToScan)
 	{
 		bool bAlreadyScanned = false;
 		int32 DotIndex = INDEX_NONE;
-		if (Path.FindChar('.', DotIndex))
+		if (Path == TEXT("/"))
+		{
+			Directories.Empty();
+			PackageFilenames.Empty();
+			if (!AlreadyScannedDirectories.Contains(TEXT("/")))
+			{
+				bScanAll = true;
+				AlreadyScannedDirectories.Empty(1);
+				AlreadyScannedDirectories.Add(TEXT("/"));
+			}
+			break;
+		}
+		else if (Path.FindChar('.', DotIndex))
 		{
 			FString PackageName = FPackageName::ObjectPathToPackageName(Path);
 
 			for (const FString& AlreadyScanned : AlreadyScannedDirectories)
 			{
-				if (PackageName == AlreadyScanned || PackageName.StartsWith(AlreadyScanned + TEXT("/")))
+				if (AlreadyScanned == TEXT("/") || PackageName == AlreadyScanned || PackageName.StartsWith(AlreadyScanned + TEXT("/")))
 				{
 					bAlreadyScanned = true;
 					break;
@@ -1265,7 +1302,7 @@ void UAssetManager::ScanPathsSynchronous(const TArray<FString>& PathsToScan) con
 		{
 			for (const FString& AlreadyScanned : AlreadyScannedDirectories)
 			{
-				if (Path == AlreadyScanned || Path.StartsWith(AlreadyScanned + TEXT("/")))
+				if (AlreadyScanned == TEXT("/") || Path == AlreadyScanned || Path.StartsWith(AlreadyScanned + TEXT("/")))
 				{
 					bAlreadyScanned = true;
 					break;
@@ -1287,6 +1324,10 @@ void UAssetManager::ScanPathsSynchronous(const TArray<FString>& PathsToScan) con
 		}
 	}
 
+	if (bScanAll)
+	{
+		GetAssetRegistry().SearchAllAssets(true /* bSynchronousSearch */);
+	}
 	if (Directories.Num() > 0)
 	{
 		GetAssetRegistry().ScanPathsSynchronous(Directories);
@@ -3204,7 +3245,7 @@ bool UAssetManager::OnAssetRegistryAvailableAfterInitialization(FName InName, FA
 									bool bFoundPath = false;
 									for (const FString& Path : TypeData.RealAssetScanPaths)
 									{
-										if (AssetData.PackageName.ToString().StartsWith(Path))
+										if (!Path.IsEmpty() && AssetData.PackageName.ToString().StartsWith(Path))
 										{
 											bFoundPath = true;
 											break;
@@ -5518,7 +5559,7 @@ void UAssetManager::OnInMemoryAssetCreated(UObject *Object)
 				bool bFoundPath = false;
 				for (const FString& Path : TypeData.RealAssetScanPaths)
 				{
-					if (NewAssetData.PackageName.ToString().StartsWith(Path))
+					if (!Path.IsEmpty() && NewAssetData.PackageName.ToString().StartsWith(Path))
 					{
 						bFoundPath = true;
 						break;

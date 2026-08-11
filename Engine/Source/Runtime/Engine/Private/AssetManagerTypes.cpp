@@ -95,10 +95,24 @@ void FPrimaryAssetTypeInfo::FillRuntimeData(bool& bIsValid, bool& bBaseClassWasL
 
 	for (const FDirectoryPath& PathRef : Directories)
 	{
-		if (!PathRef.Path.IsEmpty())
+		if (PathRef.Path == TEXT("/"))
 		{
-			AssetScanPaths.AddUnique(UAssetManager::GetNormalizedPackagePath(PathRef.Path, false));
+			AssetScanPaths.AddUnique(PathRef.Path);
+			continue;
 		}
+
+		FString NormalizedPath = UAssetManager::GetNormalizedPackagePath(PathRef.Path, false);
+		if (PathRef.Path.IsEmpty())
+		{
+			// An empty Directories entry scans nothing, so it is almost certainly a config mistake.
+			UE_LOGF(LogAssetManager, Warning,
+				"Found an empty path entry in the Directories field for Primary Asset Type \"%ls\" in Game.ini:[/Script/Engine.AssetManagerSettings]:PrimaryAssetTypesToScan. "
+				"It will be ignored; specify \"/\" to scan all content roots, or omit the entry if the desire is to match nothing in the base config setting.",
+				*PrimaryAssetType.ToString());
+			continue;
+		}
+
+		AssetScanPaths.AddUnique(MoveTemp(NormalizedPath));
 	}
 
 	// Valid data, it's fine for a type to have no scan directories
