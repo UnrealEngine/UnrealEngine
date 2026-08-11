@@ -417,7 +417,7 @@ void LumenRadianceCacheHardwareRayTracingCommon(uint GroupId, uint GroupThreadId
 
 }
 
-#if LUMEN_HARDWARE_INLINE_RAYTRACING
+#if COMPUTESHADER
 
 #ifdef LumenRadianceCacheHardwareRayTracingCS
 [numthreads(INLINE_RAY_TRACING_THREAD_GROUP_SIZE_X, INLINE_RAY_TRACING_THREAD_GROUP_SIZE_Y, 1)]
@@ -435,7 +435,7 @@ void LumenRadianceCacheHardwareRayTracingCS(
 }
 #endif
 
-#else // LUMEN_HARDWARE_RAYTRACING
+#else // !COMPUTESHADER
 
 #ifdef LumenRadianceCacheHardwareRayTracingRGS
 RAY_TRACING_ENTRY_RAYGEN(LumenRadianceCacheHardwareRayTracingRGS)
@@ -448,7 +448,7 @@ RAY_TRACING_ENTRY_RAYGEN(LumenRadianceCacheHardwareRayTracingRGS)
 }
 #endif
 
-#endif // LUMEN_HARDWARE_INLINE_RAYTRACING
+#endif // COMPUTESHADER
 
 #endif // LUMEN_HARDWARE_RAYTRACING
 
@@ -619,7 +619,7 @@ void SplatRadianceCacheIntoAtlasCS(
 				const uint2 RadianceTextureCoord = GetTraceTileAtlasCoord(GlobalTraceTileIndex, GroupThreadId.xy);
 				Lighting = TraceRadianceTexture[RadianceTextureCoord].xyz;
 
-#if RADIANCE_CACHE_SKY_VISIBILITY_0 || RADIANCE_CACHE_SKY_VISIBILIY_1
+#if RADIANCE_CACHE_SKY_VISIBILITY_0 || RADIANCE_CACHE_SKY_VISIBILITY_1
 				SkyVisibility = TraceSkyVisibilityTexture[RadianceTextureCoord].x;
 #endif
 				EncodedProbeDepth = TraceHitTexture[RadianceTextureCoord].x;
@@ -633,7 +633,7 @@ void SplatRadianceCacheIntoAtlasCS(
 					if (RadianceCacheIndex == 1)
 					{
 						RWRadianceProbeAtlasTexture_1[ProbeAtlasBaseCoord + uint2(X, Y)] = Lighting;
-#if RADIANCE_CACHE_SKY_VISIBILIY_1
+#if RADIANCE_CACHE_SKY_VISIBILITY_1
 						RWSkyVisibilityProbeAtlasTexture_1[ProbeAtlasBaseCoord + uint2(X, Y)] = SkyVisibility;
 #endif
 						RWDepthProbeAtlasTexture_1[ProbeAtlasBaseCoord + uint2(X, Y)] = EncodedProbeDepth;
@@ -642,7 +642,7 @@ void SplatRadianceCacheIntoAtlasCS(
 					#endif
 					{
 						RWRadianceProbeAtlasTexture_0[ProbeAtlasBaseCoord + uint2(X, Y)] = Lighting;
-#if RADIANCE_CACHE_SKY_VISIBILIY_0
+#if RADIANCE_CACHE_SKY_VISIBILITY_0
 						RWSkyVisibilityProbeAtlasTexture_0[ProbeAtlasBaseCoord + uint2(X, Y)] = SkyVisibility;
 #endif
 						RWDepthProbeAtlasTexture_0[ProbeAtlasBaseCoord + uint2(X, Y)] = EncodedProbeDepth;
@@ -673,7 +673,7 @@ void SplatRadianceCacheIntoAtlasCS(
 						{
 							const uint2 RadianceTextureCoord = GetTraceTileAtlasCoord(GlobalTraceTileIndex, uint2(GroupThreadId.x * DownsampleFactor + X, GroupThreadId.y * DownsampleFactor + Y));
 							Lighting += TraceRadianceTexture[RadianceTextureCoord].xyz;
-#if RADIANCE_CACHE_SKY_VISIBILITY_0 || RADIANCE_CACHE_SKY_VISIBILIY_1
+#if RADIANCE_CACHE_SKY_VISIBILITY_0 || RADIANCE_CACHE_SKY_VISIBILITY_1
 							SkyVisibility += TraceSkyVisibilityTexture[RadianceTextureCoord].x;
 #endif
 							FProbeDepth OtherProbeDepth = DecodeProbeDepth(TraceHitTexture[RadianceTextureCoord].x);

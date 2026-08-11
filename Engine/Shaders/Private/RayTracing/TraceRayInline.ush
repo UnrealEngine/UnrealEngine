@@ -8,9 +8,9 @@
 
 #if PLATFORM_SUPPORTS_INLINE_RAY_TRACING
 
-#if !COMPUTESHADER
-#error Inline ray tracing is only supported in compute shaders
-#endif // !COMPUTESHADER
+#if !COMPUTESHADER && !RAYGENSHADER
+#error Inline ray tracing is only supported in compute and ray generation shaders
+#endif // !COMPUTESHADER && !RAYGENSHADER
 
 #ifndef ENABLE_TRACE_RAY_INLINE_PROCEDURAL_PRIMITIVE
 #	define ENABLE_TRACE_RAY_INLINE_PROCEDURAL_PRIMITIVE 0

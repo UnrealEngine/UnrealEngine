@@ -78,9 +78,9 @@ static TAutoConsoleVariable<int32> CVarMegaLightsScreenTracesMaxIterations(
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
-static TAutoConsoleVariable<int32> CVarMegaLightsScreenTracesMaxDistance(
+static TAutoConsoleVariable<float> CVarMegaLightsScreenTracesMaxDistance(
 	TEXT("r.MegaLights.ScreenTraces.MaxDistance"),
-	100,
+	100.0f,
 	TEXT("Max distance in world space for screen space tracing."),
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );

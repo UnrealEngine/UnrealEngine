@@ -360,22 +360,20 @@ void FLumenHardwareRayTracingShaderBase::ModifyCompilationEnvironment(const FGlo
 
 	// GPU Scene definitions
 	OutEnvironment.SetDefine(TEXT("VF_SUPPORTS_PRIMITIVE_SCENE_DATA"), 1);
-
-	// Inline
-	const bool bInlineRayTracing = ShaderDispatchType == Lumen::ERayTracingShaderDispatchType::Inline;
-	if (bInlineRayTracing)
-	{
-		OutEnvironment.SetDefine(TEXT("LUMEN_HARDWARE_INLINE_RAYTRACING"), 1);
-		OutEnvironment.CompilerFlags.Add(CFLAG_InlineRayTracing);
-	}
 }
 
-void FLumenHardwareRayTracingShaderBase::ModifyCompilationEnvironmentInternal(Lumen::ERayTracingShaderDispatchType ShaderDispatchType, bool UseThreadGroupSize64, FShaderCompilerEnvironment& OutEnvironment)
+void FLumenHardwareRayTracingShaderBase::ModifyCompilationEnvironmentInternal(Lumen::ERayTracingShaderDispatchType ShaderDispatchType, bool UseThreadGroupSize64, bool bUseInlineRayTracingInRGS, FShaderCompilerEnvironment& OutEnvironment)
 {
 	const bool bInlineRayTracing = ShaderDispatchType == Lumen::ERayTracingShaderDispatchType::Inline;
 	if (bInlineRayTracing && !UseThreadGroupSize64)
 	{
 		OutEnvironment.CompilerFlags.Add(CFLAG_Wave32);
+	}
+
+	if (ShaderDispatchType == Lumen::ERayTracingShaderDispatchType::Inline || bUseInlineRayTracingInRGS)
+	{
+		OutEnvironment.SetDefine(TEXT("LUMEN_HARDWARE_INLINE_RAYTRACING"), 1);
+		OutEnvironment.CompilerFlags.Add(CFLAG_InlineRayTracing);
 	}
 }
 

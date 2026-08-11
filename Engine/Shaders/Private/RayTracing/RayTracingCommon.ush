@@ -1097,6 +1097,12 @@ FMaterialClosestHitPayload UnpackRayTracingPayload(FPackedMaterialClosestHitPayl
 	Output.SpecularColor = ComputeF0(Output.Specular, Output.BaseColor, Output.Metallic);
 	Output.TranslatedWorldPos = Ray.Origin + Output.HitT * Ray.Direction;
 
+#if USE_DEVELOPMENT_SHADERS
+	// Apply view overrides
+	Output.DiffuseColor  = Output.DiffuseColor * View.DiffuseOverrideParameter.w + View.DiffuseOverrideParameter.xyz;
+    Output.SpecularColor = Output.SpecularColor * View.SpecularOverrideParameter.w + View.SpecularOverrideParameter.xyz;
+#endif
+
 	return Output;
 }
 
