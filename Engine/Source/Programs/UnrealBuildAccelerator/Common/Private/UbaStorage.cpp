@@ -248,7 +248,11 @@ namespace uba
 		for (CasEntry* it = m_oldestAccessed; it;)
 		{
 			CasEntry& ce = *it;
-			ce.internalLock.Enter();
+			if (!ce.internalLock.TryEnter()) // Don't evict cas entries that are in use by something
+			{
+				it = ce.prevAccessed;
+				continue;
+			}
 
 			if (ce.verified && !m_allowDeleteVerified) // Can't remove these since they might be in mapping tables and actively being used. It is tempting to delete dropped cas files but we can't
 			{
@@ -1448,7 +1452,7 @@ namespace uba
 		if (logStats)
 		{
 			u64 duration = GetTime() - startTime;
-			m_logger.Detail(TC("Database loaded from %s (v%u) in %s (contained %llu entries estimated to %s)"), fileName.data, m_casTableVersion, TimeToText(duration).str, m_casLookup.size(), BytesToText(m_casTotalBytes).str);
+			m_logger.Detail(TC("Database loaded from %s (v%u) in %s (contained %llu entries estimated to %s/%s)"), fileName.data, m_casTableVersion, TimeToText(duration).str, m_casLookup.size(), BytesToText(m_casTotalBytes).str, BytesToText(m_casCapacityBytes).str);
 		}
 
 		return true;
