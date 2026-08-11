@@ -1463,6 +1463,7 @@ namespace uba
 			info.launchVisualizer = launchVisualizer;
 			info.allowCustomAllocator = !disableCustomAllocator;
 			info.allowLazyCopyOnWrite = true;
+			info.allowLinkDependencyCrawler &= commandType != CommandType_Native;
 			//info.shouldWriteToDisk = shouldWriteToDisk;
 			info.rootDir = g_rootDir.data;
 			//info.traceName = TC("UbaCli.uba");
