@@ -1370,7 +1370,11 @@ static FString GetDatabaseAndOuterName(const UPoseSearchDatabase* Database)
 // validating the SearchIndex against the Database to catch any data corruption, that can be caused by not updating or having conflicts over DDC key
 static bool ValidateSearchInfoAgainstDatabase(const FSearchIndex& SearchIndex, const UPoseSearchDatabase* Database, const UE::DerivedData::FCacheKey& FullIndexKey)
 {
-	check(Database && Database->Schema);
+	if (!Database || !Database->Schema)
+	{
+		UE_LOGF(LogPoseSearch, Warning, "%ls - BuildIndex SearchIndex Corrupted! Database or its Schema is no longer valid", *LexToString(FullIndexKey.Hash));
+		return false;
+	}
 
 	if (SearchIndex.GetNumDimensions() != Database->Schema->SchemaCardinality)
 	{
@@ -1988,12 +1992,12 @@ void FPoseSearchDatabaseAsyncCacheTask::Wait(FCriticalSection& OuterMutex)
 	FScopeLock Lock(&OuterMutex);
 	Owner.Wait();
 
-	const bool bFailedIndexing = SearchIndex.IsEmpty();
+	const bool bFailedIndexing = SearchIndex.IsEmpty() || !Database.IsValid() || !Database->Schema;
 	if (!bFailedIndexing)
 	{
 		Database->SetSearchIndex(SearchIndex);
 
-		check(Database->Schema && !SearchIndex.IsEmpty() && SearchIndex.GetNumDimensions() == Database->Schema->SchemaCardinality);
+		check(SearchIndex.GetNumDimensions() == Database->Schema->SchemaCardinality);
 
 		SetState(EState::Ended);
 		ClearAnimSequenceResidency();
@@ -2041,8 +2045,7 @@ void FPoseSearchDatabaseAsyncCacheTask::OnGetComplete(UE::DerivedData::FCacheGet
 		FMemoryReaderView Reader(RawData);
 		Reader << SearchIndex;
 
-		check(Database != nullptr && Database->Schema);
-		// cache can be corrupted in case the version of the derived data cache has not being updated while 
+		// cache can be corrupted in case the version of the derived data cache has not being updated while
 		// developing channels that changes their cardinality without impacting any asset properties
 		// so to account for this, we just reindex the database and update the associated DDC 
 		if (ValidateSearchInfoAgainstDatabase(SearchIndex, Database.Get(), FullIndexKey))
