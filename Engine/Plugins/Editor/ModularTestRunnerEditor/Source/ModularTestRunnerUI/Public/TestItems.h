@@ -89,6 +89,15 @@ private:
 	static uint64 CheckStateRevision;
 };
 
+// What a mount could achieve for this plugin, computed before any attempt; orthogonal to EPluginMountState.
+enum class EPluginLoadability : uint8
+{
+	MountNow,
+	RelaunchWithChunk,
+	NeedsProjectBoot,
+	Unavailable,
+};
+
 class FPluginItem : public FTestItemBase
 {
 public:
@@ -108,12 +117,18 @@ public:
 	bool CanUnmount() const { return MountState == EPluginMountState::Mounted; }
 	MODULARTESTRUNNERUI_API void SetCompanionEntries(TArray<FString> InEntries);
 
+	EPluginLoadability GetLoadability() const { return Loadability; }
+	const FString& GetLoadabilityReason() const { return LoadabilityReason; }
+	MODULARTESTRUNNERUI_API void SetLoadability(EPluginLoadability InLoadability, const FString& InReason);
+
 private:
 	FPluginDetails Details;
 	FModularTestUnresolvedPluginRef Ref;
 	EPluginMountState MountState = EPluginMountState::Mounted;
 	EPluginMountState PriorMountState = EPluginMountState::Unmounted;
 	bool bAllEntryRefsLocal = true;
+	EPluginLoadability Loadability = EPluginLoadability::MountNow;
+	FString LoadabilityReason;
 };
 
 class FSuiteItem : public FTestItemBase

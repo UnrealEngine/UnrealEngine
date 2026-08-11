@@ -9,6 +9,7 @@
 #include "Misc/FilterCollection.h"
 #include "Misc/TextFilter.h"
 #include "ModularTestLiveStatus.h"
+#include "Widgets/Layout/SSplitter.h"
 #include "Widgets/SCompoundWidget.h"
 #include "Widgets/Views/STreeView.h"
 
@@ -97,6 +98,10 @@ private:
 	MODULARTESTRUNNERUI_API ECheckBoxState GetAllItemsCheckState() const;
 	MODULARTESTRUNNERUI_API void OnAllItemsCheckStateChanged(ECheckBoxState NewState);
 	MODULARTESTRUNNERUI_API EVisibility GetDetailsPanelVisibility() const;
+	MODULARTESTRUNNERUI_API FReply OnLogBarClicked();
+	MODULARTESTRUNNERUI_API EVisibility GetLogContentVisibility() const;
+	SSplitter::ESizeRule GetLogPanelSizeRule() const;
+	const FSlateBrush* GetLogBarArrowBrush() const;
 	ECheckBoxState GetDetailsToggleCheckState() const;
 	void OnDetailsToggleCheckStateChanged(ECheckBoxState NewState);
 	MODULARTESTRUNNERUI_API void ToggleDetailsPanel();
@@ -133,6 +138,7 @@ private:
 	TSharedPtr<IDetailsView> DetailsView;
 	TSharedPtr<SCheckBox> DetailsToggleCheckbox;
 	bool bDetailsPanelVisible = false;
+	bool bLogPanelExpanded = false;
 
 	TSharedPtr<TFilterCollection<FTestItemPtr> > FilterCollection;
 	TSharedPtr<TTextFilter<FTestItemPtr>> TextFilter;

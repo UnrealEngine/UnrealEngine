@@ -7,6 +7,8 @@
 #include "AIAssistantInstance.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "HAL/PlatformApplicationMisc.h"
+#include "Misc/App.h"
+#include "Misc/Paths.h"
 #include "SourceCodeNavigation.h"
 #include "TestItems.h"
 
@@ -75,6 +77,34 @@ namespace ModularTestRunnerMenu
 			LOCTEXT("CopyCommandTooltip", "Copy the command to run this test in a terminal."),
 			FSlateIcon(),
 			FUIAction(FExecuteAction::CreateStatic(&CopyCliCommandToClipboard, Item)));
+	}
+
+	FString ComposeHubRelaunchArgs(const FPluginItem& Plugin)
+	{
+		// The scope that discovered this plugin rides along, so startup enablement resolves it the same way.
+		if (FApp::HasProjectName())
+		{
+			return FString::Printf(TEXT("\"%s\" -EnablePlugins=%s"), *FPaths::ConvertRelativePathToFull(FPaths::GetProjectFilePath()), *Plugin.GetPluginName());
+		}
+
+		return FString::Printf(TEXT("-EnablePlugins=%s"), *Plugin.GetPluginName());
+	}
+
+	void AddRelaunchEntries(FMenuBuilder& MenuBuilder, const TSharedRef<FPluginItem>& Plugin)
+	{
+		if (Plugin->GetLoadability() != EPluginLoadability::RelaunchWithChunk)
+		{
+			return;
+		}
+
+		MenuBuilder.AddMenuEntry(
+			LOCTEXT("CopyRelaunchCommand", "Copy hub launch command"),
+			LOCTEXT("CopyRelaunchCommandTooltip", "Copy a ModularTestHub command line that can load this plugin."),
+			FSlateIcon(),
+			FUIAction(FExecuteAction::CreateLambda([Plugin]()
+			{
+				FPlatformApplicationMisc::ClipboardCopy(*FString::Printf(TEXT("ModularTestHub.exe %s"), *ComposeHubRelaunchArgs(*Plugin)));
+			})));
 	}
 
 	template<class TItem>
@@ -197,6 +227,7 @@ namespace ModularTestRunnerMenu
 					})));
 			}
 
+			AddRelaunchEntries(MenuBuilder, Plugin);
 			AddCopyNameEntry(MenuBuilder, Plugin);
 			AddAskAIAssistantEntry(MenuBuilder, Plugin);
 		}

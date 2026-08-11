@@ -7,6 +7,7 @@
 #include "E2E/MTFEnv.h"
 #include "ModularTestConfig.h"
 #include "ModularTestRunnerUICore.h"
+#include "TestItems.h"
 #include "Widgets/Input/SCheckBox.h"
 
 #if WITH_MODULAR_TEST_RUNNER
@@ -134,6 +135,7 @@ private:
 	void RebuildTree(const TArray<FString>& RegisteredParents, const TMap<FString, FString>& CompanionSkipReasons);
 	void ResetMountingItems();
 	void ApplyUnmountFailures(const TMap<FString, FModularTestUnmountParentResult>& FailuresByRefString);
+	void ApplyCachedLoadability(FPluginItem& ParentItem, const FModularTestConfig& Config, const TMap<UE::Core::FVersePath, FString>& VersePathToName);
 
 	// A run accepted while another is live parks here with its manifest frozen at accept time.
 	struct FQueuedRun
@@ -189,6 +191,14 @@ private:
 
 	TArray<FModularTestUnresolvedPluginRef> MountedRefs;
 	TMap<FString, FModularTestConfig> ConfigsByParent;
+
+	// Loadability probes the module manager per companion, so verdicts are computed once per registry snapshot.
+	struct FLoadabilityVerdict
+	{
+		EPluginLoadability Loadability = EPluginLoadability::MountNow;
+		FString Reason;
+	};
+	TMap<FString, FLoadabilityVerdict> LoadabilityCache;
 
 	// Mid-run registration discards the live run's intent, so mount requests park until the boundary tick.
 	bool bMountRegistrationDeferred = false;

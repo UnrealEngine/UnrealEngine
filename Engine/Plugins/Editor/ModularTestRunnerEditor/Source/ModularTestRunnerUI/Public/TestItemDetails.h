@@ -21,6 +21,12 @@ struct FPluginDetails
 	UPROPERTY(VisibleAnywhere, Category = "Plugin")
 	FString MountState;
 
+	UPROPERTY(VisibleAnywhere, Category = "Plugin", meta = (ToolTip = "What a mount can achieve in this process, computed before any attempt"))
+	FString Loadability;
+
+	UPROPERTY(VisibleAnywhere, Category = "Plugin")
+	FString LoadabilityReason;
+
 	UPROPERTY(VisibleAnywhere, Category = "Plugin")
 	TArray<FString> CompanionEntries;
 };

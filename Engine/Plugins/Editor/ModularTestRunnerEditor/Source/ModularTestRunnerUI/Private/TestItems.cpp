@@ -173,6 +173,18 @@ namespace ModularTestItems::Private
 		}
 		return TEXT("Unknown");
 	}
+
+	FString LoadabilityToDisplayString(EPluginLoadability Loadability)
+	{
+		switch (Loadability)
+		{
+		case EPluginLoadability::MountNow: return TEXT("MountNow");
+		case EPluginLoadability::RelaunchWithChunk: return TEXT("RelaunchWithChunk");
+		case EPluginLoadability::NeedsProjectBoot: return TEXT("NeedsProjectBoot");
+		case EPluginLoadability::Unavailable: return TEXT("Unavailable");
+		}
+		return TEXT("Unknown");
+	}
 }
 
 FPluginItem::FPluginItem(const FString& InPluginName, EPluginMountState InMountState, const FModularTestUnresolvedPluginRef& InRef, bool bInAllEntryRefsLocal)
@@ -208,6 +220,14 @@ void FPluginItem::ResetMountStateToPrior()
 void FPluginItem::SetCompanionEntries(TArray<FString> InEntries)
 {
 	Details.CompanionEntries = MoveTemp(InEntries);
+}
+
+void FPluginItem::SetLoadability(EPluginLoadability InLoadability, const FString& InReason)
+{
+	Loadability = InLoadability;
+	LoadabilityReason = InReason;
+	Details.Loadability = ModularTestItems::Private::LoadabilityToDisplayString(InLoadability);
+	Details.LoadabilityReason = InReason;
 }
 
 void FPluginItem::Accept(ITestItemVisitor& Visitor)

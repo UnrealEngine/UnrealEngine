@@ -460,6 +460,48 @@ void FModularTestViewModel::Refresh(bool bResetCheckDefaults)
 	RegisterMountedUnion(NSLOCTEXT("ModularTestRunnerWindow", "RemountingTestPlugins", "Refreshing mounted test plugins..."));
 }
 
+void FModularTestViewModel::ApplyCachedLoadability(FPluginItem& ParentItem, const FModularTestConfig& Config, const TMap<UE::Core::FVersePath, FString>& VersePathToName)
+{
+	// The parent's verdict is its worst companion: one unloadable companion means the mount cannot deliver the full tree.
+	FLoadabilityVerdict Verdict;
+
+	for (const FModularTestConfigEntry& Entry : Config.Entries)
+	{
+		// A ref that does not resolve locally may still resolve remotely; the tier probe only speaks for this process.
+		const FString ResolvedName = ModularTestRunnerUICore::ResolveRefToLocalPluginName(Entry.TestPlugin, VersePathToName);
+		if (ResolvedName.IsEmpty())
+		{
+			continue;
+		}
+
+		const FLoadabilityVerdict* CompanionVerdict = LoadabilityCache.Find(ResolvedName);
+		if (!CompanionVerdict)
+		{
+			const UE::MTF::FMTFLoadabilityInfo Info = UE::MTF::ComputeLoadabilityTier(ResolvedName);
+
+			FLoadabilityVerdict NewVerdict;
+			switch (Info.Tier)
+			{
+			case UE::MTF::EMTFLoadabilityTier::MountNow: NewVerdict.Loadability = EPluginLoadability::MountNow; break;
+			case UE::MTF::EMTFLoadabilityTier::RelaunchWithChunk: NewVerdict.Loadability = EPluginLoadability::RelaunchWithChunk; break;
+			case UE::MTF::EMTFLoadabilityTier::NeedsProjectBoot: NewVerdict.Loadability = EPluginLoadability::NeedsProjectBoot; break;
+			case UE::MTF::EMTFLoadabilityTier::Unavailable: NewVerdict.Loadability = EPluginLoadability::Unavailable; break;
+			}
+
+			NewVerdict.Reason = Info.ReasonText.IsEmpty() ? FString() : FString::Printf(TEXT("Companion '%s' %s"), *Info.RootPluginName, *Info.ReasonText);
+
+			CompanionVerdict = &LoadabilityCache.Add(ResolvedName, NewVerdict);
+		}
+
+		if (CompanionVerdict->Loadability > Verdict.Loadability)
+		{
+			Verdict = *CompanionVerdict;
+		}
+	}
+
+	ParentItem.SetLoadability(Verdict.Loadability, Verdict.Reason);
+}
+
 void FModularTestViewModel::MountPlugin(const TSharedPtr<FTestItemBase>& PluginItem)
 {
 	MountPlugins({ PluginItem });
@@ -687,6 +729,9 @@ void FModularTestViewModel::RebuildTree(const TArray<FString>& RegisteredParents
 	TestItems.Reset();
 	RootItems.Reset();
 
+	// Verdicts fold live mount state, so every rebuild (mount, unmount, refresh) re-probes rather than serving a stale snapshot.
+	LoadabilityCache.Reset();
+
 	TSet<FModularTestUnresolvedPluginRef> MountedRefSet;
 	for (const FModularTestUnresolvedPluginRef& MountedRef : MountedRefs)
 	{
@@ -870,6 +915,7 @@ void FModularTestViewModel::RebuildTree(const TArray<FString>& RegisteredParents
 
 		TSharedPtr<FPluginItem> ParentItem = MakeShared<FPluginItem>(Pair.Key, State, ParentRef, bAllEntryRefsLocal);
 		ParentItem->SetCompanionEntries(ModularTestViewModel::Private::MakeCompanionEntryStrings(Pair.Value));
+		ApplyCachedLoadability(*ParentItem, Pair.Value, VersePathToName);
 		RootItems.Add(ParentItem);
 	}
 

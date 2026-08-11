@@ -1232,7 +1232,13 @@ namespace ModularTestRunnerUICore
 		switch (Plugin.GetMountState())
 		{
 		case EPluginMountState::Unmounted:
-			return LOCTEXT("PluginNotMounted", "(not mounted)");
+			switch (Plugin.GetLoadability())
+			{
+			case EPluginLoadability::RelaunchWithChunk: return LOCTEXT("PluginNeedsRelaunch", "(needs relaunch)");
+			case EPluginLoadability::NeedsProjectBoot: return LOCTEXT("PluginNeedsProjectBoot", "(needs project boot)");
+			case EPluginLoadability::Unavailable: return LOCTEXT("PluginUnavailable", "(unavailable)");
+			default: return LOCTEXT("PluginNotMounted", "(not mounted)");
+			}
 		case EPluginMountState::MountQueued:
 			return LOCTEXT("PluginMountQueued", "(mount queued)");
 		case EPluginMountState::Mounting:

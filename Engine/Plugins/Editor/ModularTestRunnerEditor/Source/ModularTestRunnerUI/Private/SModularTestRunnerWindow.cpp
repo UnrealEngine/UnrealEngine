@@ -35,6 +35,7 @@
 #include "Widgets/Input/SComboButton.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Layout/SSpacer.h"
+#include "Widgets/Images/SImage.h"
 #include "Widgets/Images/SThrobber.h"
 #include "Widgets/Notifications/SProgressBar.h"
 #include "Widgets/SBoxPanel.h"
@@ -416,25 +417,48 @@ void SModularTestRunnerWindow::Construct(const FArguments& InArgs)
 				]
 			]
 
-			// Log panel
+			// Log panel: a collapsed bottom bar that expands upward on click.
 			+ SSplitter::Slot()
+			.SizeRule(TAttribute<SSplitter::ESizeRule>(this, &SModularTestRunnerWindow::GetLogPanelSizeRule))
 			.Value(0.3f)
 			[
 				SNew(SVerticalBox)
 
 				+ SVerticalBox::Slot()
 				.AutoHeight()
-				.Padding(4.f, 4.f, 4.f, 2.f)
 				[
-					SNew(STextBlock)
-					.Text(this, &SModularTestRunnerWindow::OnGetLogMessageTitle)
-					.Font(FAppStyle::GetFontStyle("NormalFont"))
+					SNew(SButton)
+					.ButtonStyle(FAppStyle::Get(), "SimpleButton")
+					.ContentPadding(FMargin(4.f, 2.f))
+					.OnClicked(this, &SModularTestRunnerWindow::OnLogBarClicked)
+					[
+						SNew(SHorizontalBox)
+
+						+ SHorizontalBox::Slot()
+						.AutoWidth()
+						.VAlign(VAlign_Center)
+						[
+							SNew(SImage)
+							.Image(this, &SModularTestRunnerWindow::GetLogBarArrowBrush)
+						]
+
+						+ SHorizontalBox::Slot()
+						.FillWidth(1.f)
+						.VAlign(VAlign_Center)
+						.Padding(4.f, 0.f, 0.f, 0.f)
+						[
+							SNew(STextBlock)
+							.Text(this, &SModularTestRunnerWindow::OnGetLogMessageTitle)
+							.Font(FAppStyle::GetFontStyle("NormalFont"))
+						]
+					]
 				]
 
 				+ SVerticalBox::Slot()
 				.FillHeight(1.f)
 				[
 					SNew(SBorder)
+					.Visibility(this, &SModularTestRunnerWindow::GetLogContentVisibility)
 					.BorderImage(FAppStyle::GetBrush("ToolPanel.GroupBorder"))
 					[
 						SAssignNew(LogListView, SListView<TSharedRef<FTestLogMessage>>)
@@ -971,8 +995,8 @@ bool SModularTestRunnerWindow::IsRunButtonEnabled() const
 
 FText SModularTestRunnerWindow::OnGetLogMessageTitle() const
 {
-	return SelectedItem.IsValid() 
-		?  FText::Format(LOCTEXT("MessageLogTitle", "Result: {0}"), FText::FromString(SelectedItem->GetDisplayName())) : FText::GetEmpty();
+	return SelectedItem.IsValid()
+		?  FText::Format(LOCTEXT("MessageLogTitle", "Result: {0}"), FText::FromString(SelectedItem->GetDisplayName())) : LOCTEXT("MessageLogBarTitle", "Log");
 }
 
 void SModularTestRunnerWindow::SetCheckStateForAllItems(bool bCheckAllItems)
@@ -1008,6 +1032,28 @@ void SModularTestRunnerWindow::OnAllItemsCheckStateChanged(ECheckBoxState)
 EVisibility SModularTestRunnerWindow::GetDetailsPanelVisibility() const
 {
 	return bDetailsPanelVisible ? EVisibility::Visible : EVisibility::Collapsed;
+}
+
+FReply SModularTestRunnerWindow::OnLogBarClicked()
+{
+	bLogPanelExpanded = !bLogPanelExpanded;
+
+	return FReply::Handled();
+}
+
+EVisibility SModularTestRunnerWindow::GetLogContentVisibility() const
+{
+	return bLogPanelExpanded ? EVisibility::Visible : EVisibility::Collapsed;
+}
+
+SSplitter::ESizeRule SModularTestRunnerWindow::GetLogPanelSizeRule() const
+{
+	return bLogPanelExpanded ? SSplitter::FractionOfParent : SSplitter::SizeToContent;
+}
+
+const FSlateBrush* SModularTestRunnerWindow::GetLogBarArrowBrush() const
+{
+	return FAppStyle::GetBrush(bLogPanelExpanded ? "TreeArrow_Expanded" : "TreeArrow_Collapsed");
 }
 
 ECheckBoxState SModularTestRunnerWindow::GetDetailsToggleCheckState() const
@@ -1086,8 +1132,12 @@ void SModularTestRunnerWindow::OnItemDoubleClicked(FTestItemPtr Item)
 
 	if (Item->GetType() == FTestItemBase::EItemType::Plugin && static_cast<FPluginItem&>(*Item).CanMount())
 	{
-		ViewModel->MountPlugin(Item);
-		return;
+		// A mount that cannot succeed in this process falls through to expansion; the row and details carry the reason.
+		if (static_cast<FPluginItem&>(*Item).GetLoadability() == EPluginLoadability::MountNow)
+		{
+			ViewModel->MountPlugin(Item);
+			return;
+		}
 	}
 
 	// A bound double-click delegate marks every row handled and suppresses STableRow's default
@@ -1513,7 +1563,8 @@ TSharedPtr<SWidget> SModularTestRunnerWindow::OnContextMenuOpening() const
 	TArray<FTestItemPtr> MountableSelection;
 	for (const FTestItemPtr& Selected : TreeView->GetSelectedItems())
 	{
-		if (Selected.IsValid() && Selected->GetType() == FTestItemBase::Plugin && static_cast<FPluginItem&>(*Selected).CanMount())
+		if (Selected.IsValid() && Selected->GetType() == FTestItemBase::Plugin && static_cast<FPluginItem&>(*Selected).CanMount()
+			&& static_cast<FPluginItem&>(*Selected).GetLoadability() == EPluginLoadability::MountNow)
 		{
 			MountableSelection.Add(Selected);
 		}
