@@ -51,7 +51,7 @@ class FOnDemandRequest
 {
 public:
 	/** Request status. */
-	enum EStatus : uint8
+	enum class EStatus : uint8
 	{
 		/** The request has not been issued. */
 		None,

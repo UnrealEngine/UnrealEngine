@@ -19,7 +19,7 @@ AudioStreaming.cpp: Implementation of audio streaming classes.
 #include "Audio/AudioDebug.h"
 #include "Audio/AudioDebugDraw.h"
 #include "IO/IoBuffer.h"
-#include "IO/IoStatus.h"
+#include "Experimental/IO/IoStatusError.h"
 #include "Templates/Greater.h"
 
 DEFINE_LOG_CATEGORY(LogAudioStreamCaching);
@@ -1978,9 +1978,9 @@ void FAudioChunkCache::KickOffAsyncLoad(FCacheElement* CacheElement, const FChun
 		NumberOfLoadsInFlight.Increment();
 		AddLoadCounters(AsyncIOPriority, 1);
 
-		FBulkDataRequest::FIoCompletionCallback AsyncFileCallBack = [this, OnLoadCompleted, CacheElement, InKey, ChunkDataSize, CallbackThread, AsyncIOPriority](EIoErrorCode ErrorCode)
+		FBulkDataRequest::FIoCompletionCallback AsyncFileCallBack = [this, OnLoadCompleted, CacheElement, InKey, ChunkDataSize, CallbackThread, AsyncIOPriority](UE::UnifiedError::FResult&& Error)
 		{
-			const bool bWasCancelled = ErrorCode == EIoErrorCode::Cancelled;
+			const bool bWasCancelled = Error.HasError() && Error.GetError() == UE::IoStore::Cancelled;
 			// Diagnostic logging.
 			const bool bMatched = CacheElement->Key == InKey;
 			UE_CLOGF(CacheElement->WantsFilteredLogging(), LogAudioTiming, Verbose, "[%ls] - AsyncReadComplete index %d, ObjectKey=%ls", *WriteToString<128>(CacheElement->Key.SoundWaveName), CacheElement->Key.ChunkIndex, *WriteToString<40>(CacheElement->Key.ObjectKey));
@@ -1990,7 +1990,7 @@ void FAudioChunkCache::KickOffAsyncLoad(FCacheElement* CacheElement, const FChun
 			// Populate key and DataSize. The async read request was set up to write directly into CacheElement->ChunkData.
 			CacheElement->Key = InKey;
 			CacheElement->ChunkDataSize = ChunkDataSize;
-			CacheElement->bIsLoaded = ErrorCode == EIoErrorCode::Ok;
+			CacheElement->bIsLoaded = !Error.HasError();
 
 			if (bWasCancelled)
 			{
@@ -2033,7 +2033,7 @@ void FAudioChunkCache::KickOffAsyncLoad(FCacheElement* CacheElement, const FChun
 #endif //DEBUG_STREAM_CACHE
 			
 			// Fire the callback (this will mark it load completed etc).
-			AsyncFileCallBack(EIoErrorCode::Ok);
+			AsyncFileCallBack(MakeValue());
 		}
 		else
 		{

@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 /*=============================================================================
 Texture2DStreamIn.h: Stream in helper for 2D textures using texture streaming files.
@@ -7,7 +7,7 @@ Texture2DStreamIn.h: Stream in helper for 2D textures using texture streaming fi
 #pragma once
 
 #include "CoreMinimal.h"
-#include "IO/IoStatus.h"
+#include "Experimental/UnifiedError/UnifiedError.h"
 #include "Texture2DStreamIn.h"
 
 class FBulkDataRequest;
@@ -61,7 +61,7 @@ private:
 	friend class FCancelIORequestsTask;
 
 	// Whether an IO error was detected (when files do not exists).
-	EIoErrorCode LastIoError = EIoErrorCode::Ok;
+	UE::UnifiedError::FResult LastIoError = MakeValue();
 
 	// Whether the IO request should be created with an higher priority for quicker response time.
 	bool bPrioritizedIORequest = false;

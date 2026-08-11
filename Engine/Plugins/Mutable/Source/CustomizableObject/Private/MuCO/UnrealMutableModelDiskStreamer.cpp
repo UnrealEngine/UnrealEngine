@@ -278,9 +278,9 @@ UE::Mutable::Private::FModelReader::FOperationID FUnrealMutableModelBulkReader::
 
 		if (CompletionCallback)
 		{
-			IOCallback = [CompletionCallbackCapture = *CompletionCallback](EIoErrorCode ErrorCode, IBulkDataIORequest*)
+			IOCallback = [CompletionCallbackCapture = *CompletionCallback](UE::UnifiedError::FResult&& Error, IBulkDataIORequest*)
 				{
-					CompletionCallbackCapture(ErrorCode == EIoErrorCode::Ok);
+					CompletionCallbackCapture(!Error.HasError());
 				};
 		}
 

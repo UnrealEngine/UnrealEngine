@@ -219,9 +219,9 @@ void FStreamingAnimationData::BeginPendingRequests(const TArray<uint32>& Indices
 			ChunkStorage.RequestStart = FPlatformTime::Seconds();
 			UE_LOGF(LogAnimation, Warning, "Anim Streaming Request Started %ls Chunk:%i At:%.3f\n", *StreamableAnim->GetName(), ChunkIndex, ChunkStorage.RequestStart);
 			FBulkDataIoCompletionCallback AsyncFileCallBack =
-				[this, ChunkIndex, ChunkSize](EIoErrorCode ErrorCode, IBulkDataIORequest* Req)
+				[this, ChunkIndex, ChunkSize](UE::UnifiedError::FResult&& Error, IBulkDataIORequest* Req)
 			{
-				AnimationStreamingManager->OnAsyncFileCallback(this, ChunkIndex, ChunkSize, Req, ErrorCode != EIoErrorCode::Ok);
+				AnimationStreamingManager->OnAsyncFileCallback(this, ChunkIndex, ChunkSize, Req, Error.HasError());
 			};
 
 			UE_LOGF(LogAnimation, Warning, "Loading Stream Anim %ls Chunk:%i Length: %.3f Offset:%" INT64_FMT " Size:%" INT64_FMT " File:%ls\n",

@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "GroomCacheStreamingData.h"
 
@@ -196,7 +196,7 @@ void FGroomCacheStreamingData::UpdateStreamingStatus(bool bAsyncDeletionAllowed)
 					continue;
 				}
 
-				FBulkDataIoCompletionCallback AsyncFileCallBack = [this, NeededIndex, DataSize, AnimData](EIoErrorCode ErrorCode, IBulkDataIORequest* ReadRequest)
+				FBulkDataIoCompletionCallback AsyncFileCallBack = [this, NeededIndex, DataSize, AnimData](UE::UnifiedError::FResult&& Error, IBulkDataIORequest* ReadRequest)
 				{
 					TRACE_CPUPROFILER_EVENT_SCOPE(FGroomCacheStreamingData::CompletedCallBack);
 

@@ -10,6 +10,7 @@ StaticMeshUpdate.h: Helpers to stream in and out static mesh LODs.
 #include "Engine/StaticMesh.h"
 #include "Async/AsyncFileHandle.h"
 #include "IO/IoDispatcher.h"
+#include "Experimental/UnifiedError/UnifiedError.h"
 #include "RenderAssetUpdate.h"
 #include "RayTracingGeometry.h"
 
@@ -209,7 +210,7 @@ protected:
 	FIoBuffer BulkData;
 
 	// Whether an IO error was detected (when files do not exists).
-	EIoErrorCode LastIoError = EIoErrorCode::Ok;
+	UE::UnifiedError::FResult LastIoError = MakeValue();
 
 	bool bHighPrioIORequest;
 

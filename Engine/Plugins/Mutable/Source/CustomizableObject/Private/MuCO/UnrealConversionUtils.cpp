@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MuCO/UnrealConversionUtils.h"
 
@@ -2113,7 +2113,7 @@ namespace UnrealConversionUtils
 					SkeletalMesh,
 					WeakContext = Context.ToWeakPtr(),
 					LODIndex
-				](EIoErrorCode ErrorCode, IBulkDataIORequest* IORequest) mutable
+				](UE::UnifiedError::FResult&& Error, IBulkDataIORequest* IORequest) mutable
 				{
 					uint8* BulkData = IORequest->GetReadResults();
 
@@ -2123,7 +2123,7 @@ namespace UnrealConversionUtils
 						FMemory::Free(BulkData);
 					};
 
-					if (ErrorCode == EIoErrorCode::Ok)
+					if (!Error.HasError())
 					{
 						check(BulkData != nullptr);	
 

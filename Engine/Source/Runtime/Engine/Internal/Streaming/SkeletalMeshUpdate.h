@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 /*=============================================================================
 SkeletalMeshUpdate.h: Helpers to stream in and out skeletal mesh LODs.
@@ -9,6 +9,7 @@ SkeletalMeshUpdate.h: Helpers to stream in and out skeletal mesh LODs.
 #include "CoreMinimal.h"
 #include "Engine/SkeletalMesh.h"
 #include "IO/IoDispatcher.h"
+#include "Experimental/UnifiedError/UnifiedError.h"
 #include "RenderAssetUpdate.h"
 #include "Rendering/SkeletalMeshHalfEdgeBuffer.h"
 #include "Rendering/SkinWeightVertexBuffer.h"
@@ -223,7 +224,7 @@ protected:
 	FIoBuffer BulkData;
 
 	// Whether an IO error was detected (when files do not exists).
-	EIoErrorCode LastIoError = EIoErrorCode::Ok;
+	UE::UnifiedError::FResult LastIoError = MakeValue();
 
 	bool bHighPrioIORequest;
 

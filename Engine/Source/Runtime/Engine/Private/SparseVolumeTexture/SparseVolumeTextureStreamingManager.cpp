@@ -1348,7 +1348,7 @@ void FStreamingManager::IssueRequests()
 					TRACE_IOSTORE_METADATA_SCOPE_TAG("SparseVolumeTexture");
 					FBulkDataBatchRequest::FScatterGatherBuilder Batch = FBulkDataBatchRequest::ScatterGather(1);
 					Batch.Read(BulkData, ReadOffset, ReadSize);
-					Batch.Issue(PendingRequest.RequestBuffer, Priority, [](EIoErrorCode){}, PendingRequest.Request);
+					Batch.Issue(PendingRequest.RequestBuffer, Priority, [](UE::UnifiedError::FResult&&){}, PendingRequest.Request);
 
 					if (PendingRequest.bBlocking)
 					{
@@ -1496,7 +1496,7 @@ int32 FStreamingManager::DetermineReadyRequests()
 					TRACE_IOSTORE_METADATA_SCOPE_TAG("SparseVolumeTexture (retry)");
 					FBulkDataBatchRequest::FScatterGatherBuilder Batch = FBulkDataBatchRequest::ScatterGather(1);
 					Batch.Read(Resources->StreamableMipLevels, ReadOffset, ReadSize);
-					Batch.Issue(PendingRequest.RequestBuffer, AIOP_Low, [](EIoErrorCode) {}, PendingRequest.Request);
+					Batch.Issue(PendingRequest.RequestBuffer, AIOP_Low, [](UE::UnifiedError::FResult&&) {}, PendingRequest.Request);
 					break;
 				}
 			}

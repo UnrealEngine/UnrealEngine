@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MutableStreamRequest.h"
 
@@ -190,7 +190,7 @@ UE::Tasks::FTask FMutableStreamRequest::Stream()
 				if (bUseFBulkData)
 				{
 					FBulkDataIoCompletionCallback IOCallback =
-						[CompletionEvent, FileId = Block.FileId](EIoErrorCode ErrorCode, IBulkDataIORequest*) mutable
+						[CompletionEvent, FileId = Block.FileId](UE::UnifiedError::FResult&& Error, IBulkDataIORequest*) mutable
 						{
 							CompletionEvent.Trigger();
 						};

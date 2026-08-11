@@ -1972,7 +1972,7 @@ void FOnDemandContentInstaller::CompleteInstallRequest(FRequest& Request)
 		? FOnDemandInstallRequest::EStatus::Cancelled
 		: InstallResult.Error.IsSet()
 			? FOnDemandInstallRequest::EStatus::Error
-			: FOnDemandInstallRequest::Ok;
+			: FOnDemandInstallRequest::EStatus::Ok;
 
 	if (!InstallRequest.OnCompleted)
 	{
@@ -1982,7 +1982,7 @@ void FOnDemandContentInstaller::CompleteInstallRequest(FRequest& Request)
 	}
 
 	// Do this before the callback in case the callback triggers any further API calls
-	InstallRequest.Request->Status.store(FOnDemandInstallRequest::PendingCallbacks);
+	InstallRequest.Request->Status.store(FOnDemandInstallRequest::EStatus::PendingCallbacks);
 
 	const bool bCallbackOnGameThread = EnumHasAnyFlags(InstallRequest.Args.Options, EOnDemandInstallOptions::CallbackOnGameThread);
 	if (bCallbackOnGameThread)

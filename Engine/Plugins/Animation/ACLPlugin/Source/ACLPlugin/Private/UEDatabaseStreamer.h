@@ -81,12 +81,12 @@ public:
 		// If we already did a stream in request, wait for it to complete and clear it
 		WaitForStreamingToComplete();
 
-		FBulkDataIoCompletionCallback AsyncFileCallBack = [this, RequestID](EIoErrorCode ErrorCode, IBulkDataIORequest* Req)
+		FBulkDataIoCompletionCallback AsyncFileCallBack = [this, RequestID](UE::UnifiedError::FResult&& Error, IBulkDataIORequest* Req)
 		{
 			UE_LOGF(LogAnimationCompression, Log, "ACL completed the stream in request!");
 
 			// Tell ACL whether the streaming request was a success or not, this is thread safe
-			if (ErrorCode != EIoErrorCode::Ok)
+			if (Error.HasError())
 			{
 				this->cancel(RequestID);
 			}

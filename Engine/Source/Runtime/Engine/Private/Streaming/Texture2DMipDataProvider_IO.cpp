@@ -10,7 +10,6 @@ Texture2DMipDataProvider_IO.cpp : Implementation of FTextureMipDataProvider usin
 #include "TextureResource.h"
 #include "Streaming/TextureStreamingHelpers.h"
 #include "ContentStreaming.h"
-#include "IO/IoStatus.h"
 #include "ProfilingDebugging/IoStoreTrace.h"
 #include "Streaming/IoStoreStreamingMetadata.h"
 
@@ -147,9 +146,9 @@ int32 FTexture2DMipDataProvider_IO::GetMips(
 bool FTexture2DMipDataProvider_IO::PollMips(const FTextureUpdateSyncOptions& SyncOptions)
 {
 	// Notify that some files have possibly been unmounted / missing.
-	if (LastIoError != EIoErrorCode::Ok && !bIORequestAborted)
+	if (LastIoError.HasError() && !bIORequestAborted)
 	{
-		if (UE::RenderAssetStreaming::ShouldInvalidateMountedStateOnIoError(LastIoError))
+		if (UE::RenderAssetStreaming::ShouldInvalidateMountedStateOnIoError(LastIoError.GetError()))
 		{
 			IRenderAssetStreamingManager& StreamingManager = IStreamingManager::Get().GetRenderAssetStreamingManager();
 			for (FIORequest& IORequest : IORequests)
@@ -158,19 +157,19 @@ bool FTexture2DMipDataProvider_IO::PollMips(const FTextureUpdateSyncOptions& Syn
 			}
 
 			UE_LOGF(LogContentStreaming, Warning, "[%ls] Texture stream in request failed due to IO error [%ls] (Mip %d-%d).",
-				*TextureName.ToString(), GetIoErrorText(LastIoError), ResourceState.AssetLODBias + PendingFirstLODIdx, ResourceState.AssetLODBias + CurrentFirstLODIdx - 1);
+				*TextureName.ToString(), *LastIoError.GetError().CreateErrorMessage().ToString(), ResourceState.AssetLODBias + PendingFirstLODIdx, ResourceState.AssetLODBias + CurrentFirstLODIdx - 1);
 		}
 		else
 		{
 			UE_LOGF(LogContentStreaming, Verbose, "[%ls] Texture stream in request failed due to IO error [%ls] (Mip %d-%d).",
-				*TextureName.ToString(), GetIoErrorText(LastIoError), ResourceState.AssetLODBias + PendingFirstLODIdx, ResourceState.AssetLODBias + CurrentFirstLODIdx - 1);
+				*TextureName.ToString(), *LastIoError.GetError().CreateErrorMessage().ToString(), ResourceState.AssetLODBias + PendingFirstLODIdx, ResourceState.AssetLODBias + CurrentFirstLODIdx - 1);
 		}
 	}
 
 	ClearIORequests();
 	AdvanceTo(ETickState::Done, ETickThread::None);
 
-	return LastIoError == EIoErrorCode::Ok;
+	return !LastIoError.HasError();
 }
 
 void FTexture2DMipDataProvider_IO::AbortPollMips() 
@@ -208,11 +207,11 @@ void FTexture2DMipDataProvider_IO::SetAsyncFileCallback(const FTextureUpdateSync
 	FTextureUpdateSyncOptions::FCallback RescheduleCallback = SyncOptions.RescheduleCallback;
 	check(Counter && RescheduleCallback);
 
-	AsyncFileCallBack = [this, Counter, RescheduleCallback](EIoErrorCode ErrorCode)
+	AsyncFileCallBack = [this, Counter, RescheduleCallback](UE::UnifiedError::FResult&& Error)
 	{
-		if (ErrorCode != EIoErrorCode::Ok)
+		if (Error.HasError())
 		{
-			LastIoError = ErrorCode;
+			LastIoError = MoveTemp(Error);
 		}
 
 		// At this point task synchronization would hold the number of pending requests.

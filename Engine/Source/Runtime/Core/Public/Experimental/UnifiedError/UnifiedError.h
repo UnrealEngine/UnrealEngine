@@ -15,6 +15,7 @@
 #include "Misc/UEOps.h"
 #include "Serialization/CompactBinaryWriter.h"
 #include "Templates/RefCounting.h"
+#include "Templates/ValueOrError.h"
 
 // Temporarily allow some functions that we plan to remove in order to stage submissions across branches
 #ifndef UE_UNIFIED_ERROR_DEPRECATED_FUNCTIONS
@@ -420,7 +421,16 @@ namespace UE::UnifiedError
 
 	/** Integration for structured logging, serializing default details and wrapping the data in an object as structured logging expects. */
 	CORE_API void SerializeForLog(FCbWriter& Writer, const class FError& Error);
-}
+
+	// Wrappers for returning results that could error
+	// TODO: Implement bHasIntrusiveUnsetOptionalState
+	using FResult = TValueOrError<void, FError>;
+	
+	template<typename ValueType>
+	using TResult = TValueOrError<ValueType, FError>;
+
+} // namespace UnifiedError
+
 
 #if UE_UNIFIED_ERROR_DEPRECATED_FUNCTIONS
 inline FString LexToString(const UE::UnifiedError::FError& InError)
@@ -428,8 +438,6 @@ inline FString LexToString(const UE::UnifiedError::FError& InError)
 	return InError.CreateErrorMessage().ToString();
 }
 #endif // UE_UNIFIED_ERROR_DEPRECATED_FUNCTIONS
-
-
 
 
 namespace UE::UnifiedError

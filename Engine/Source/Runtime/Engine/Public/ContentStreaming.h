@@ -1,4 +1,4 @@
-// Copyright Epic Games, Inc. All Rights Reserved.
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 /*=============================================================================
 	ContentStreaming.h: Definitions of classes used for content streaming.
@@ -8,6 +8,7 @@
 
 #include "Async/TaskGraphInterfaces.h"
 #include "CoreMinimal.h"
+#include "Experimental/IO/IoStatusError.h"
 #include "RenderedTextureStats.h"
 #include "Serialization/BulkData.h"
 #include "UObject/ObjectKey.h"
@@ -431,10 +432,10 @@ namespace UE::RenderAssetStreaming
 	 * Invalidating makes the streamer re-probe optional mip availability, which lets it reissue the
 	 * read that just failed.
 	 */
-	inline bool ShouldInvalidateMountedStateOnIoError(EIoErrorCode ErrorCode)
+	inline bool ShouldInvalidateMountedStateOnIoError(const UE::UnifiedError::FError& Error)
 	{
-		// EIoErrorCode::NotInstalled means the chunk has not been downloaded, so retrying only produces the same failure again.
-		return ErrorCode != EIoErrorCode::Ok && ErrorCode != EIoErrorCode::NotInstalled;
+		// UE::IoStore::NotInstalled means the chunk has not been downloaded, so retrying only produces the same failure again.
+		return !(Error == UE::IoStore::NotInstalled);
 	}
 }
 

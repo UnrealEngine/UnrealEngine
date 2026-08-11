@@ -1671,9 +1671,9 @@ static FBulkDataIoCompletionCallback MakeLegacyCallbackAdapter(FBulkDataIOReques
 		return FBulkDataIoCompletionCallback();
 	}
 
-	return [Callback = *CompleteCallback](EIoErrorCode ErrorCode, IBulkDataIORequest* Request)
+	return [Callback = *CompleteCallback](UE::UnifiedError::FResult&& Error, IBulkDataIORequest* Request)
 	{
-		Callback(ErrorCode != EIoErrorCode::Ok, Request);
+		Callback(Error.HasError(), Request);
 	};
 }
 

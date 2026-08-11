@@ -13,11 +13,11 @@
 #include "Containers/UnrealString.h"
 #include "CoreMinimal.h"
 #include "CoreTypes.h"
+#include "Experimental/UnifiedError/UnifiedError.h"
 #include "GenericPlatform/GenericPlatformFile.h"
 #include "HAL/MemoryBase.h"
 #include "IO/IoChunkId.h"
 #include "IO/IoDispatcherPriority.h"
-#include "IO/IoStatus.h"
 #include "IO/PackageId.h"
 #include "Math/NumericLimits.h"
 #include "Misc/AssertionMacros.h"
@@ -225,7 +225,7 @@ using FBulkDataIORequestCallBack = TFunction<void(bool bWasCancelled, IBulkDataI
 /**
  * Callback to use when making streaming requests
  */
-using FBulkDataIoCompletionCallback = TFunction<void(EIoErrorCode, IBulkDataIORequest*)>;
+using FBulkDataIoCompletionCallback = TFunction<void(UE::UnifiedError::FResult&&, IBulkDataIORequest*)>;
 
 /**
  * @documentation @todo documentation
@@ -1335,7 +1335,7 @@ protected:
 		virtual uint32 GetRefCount() const = 0;
 
 		virtual FBulkDataRequest::EStatus GetStatus() const = 0;
-		virtual EIoErrorCode GetIoStatus() const = 0;
+		virtual UE::UnifiedError::FResult GetError() const = 0;
 		virtual bool Cancel() = 0;
 		virtual bool Wait(uint32 Milliseconds) = 0;
 		virtual void UpdatePriority(const EAsyncIOPriorityAndFlags Priority) = 0;
@@ -1347,10 +1347,9 @@ public:
 	/**
 	 * Completion callback, invoked with the I/O error code the request completed with.
 	 *
-	 * EIoErrorCode::Ok means every read in the batch succeeded, otherwise this is the error code of the
-	 * first read that failed.
+	 * Passes the error code of the first read that failed, if any.
 	 */
-	using FIoCompletionCallback = TFunction<void(EIoErrorCode)>;
+	using FIoCompletionCallback = TFunction<void(UE::UnifiedError::FResult&&)>;
 
 	/** Default bulk data I/O request priority. */
 	static constexpr EAsyncIOPriorityAndFlags DefaultPriority = AIOP_BelowNormal;
@@ -1372,8 +1371,8 @@ public:
 	/** Returns current status of the request. */
 	EStatus GetStatus() const { return Handle.IsValid() ? Handle->GetStatus() : EStatus::None; }
 
-	/** Returns current IoStore status of the request. Will return EIoErrorCode::Unknown if the request is None or Pending */
-	EIoErrorCode GetIoStatus() const { return Handle.IsValid() ? Handle->GetIoStatus() : EIoErrorCode::Unknown; }
+	/** Returns current Error status of the request. Will return a value if the request is None or Pending */
+	UE::UnifiedError::FResult GetError() const { return Handle.IsValid() ? Handle->GetError() : MakeValue(); }
 
 	/** Returns whether the request is associated with a pending or completed request. */
 	bool IsNone() const { return FBulkDataRequest::EStatus::None == GetStatus(); }

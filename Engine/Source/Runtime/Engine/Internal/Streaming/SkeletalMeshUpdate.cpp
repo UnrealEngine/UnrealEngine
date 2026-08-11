@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 /*=============================================================================
 SkeletalMeshUpdate.cpp: Helpers to stream in and out skeletal mesh LODs.
@@ -20,6 +20,7 @@ SkeletalMeshUpdate.cpp: Helpers to stream in and out skeletal mesh LODs.
 #include "Streaming/IoStoreStreamingMetadata.h"
 #include "IO/IoDispatcherPriority.h"
 #include "IO/IoStatus.h"
+#include "Experimental/IO/IoStatusError.h"
 
 extern int32 GStreamingMaxReferenceChecks;
 
@@ -495,14 +496,14 @@ void FSkeletalMeshStreamIn_IO::SetIORequest(const FContext& Context)
 
 		const int32 IoDispatcherPriority = (bHighPrioIORequest ? CVarStreamingSkeletalMeshPrioritizedIoDispatcherPriority : CVarStreamingSkeletalMeshIoDispatcherPriority).GetValueOnAnyThread();
 
-		Batch.Issue(BulkData, IoDispatcherPriority, [this](EIoErrorCode ErrorCode)
+		Batch.Issue(BulkData, IoDispatcherPriority, [this](UE::UnifiedError::FResult&& Error)
 		{
-			if (EIoErrorCode::Ok != ErrorCode)
+			if (Error.HasError())
 			{
 				// If IO requests failed but the streaming request wasn't cancelled, this is an IO error.
 				if (!bIsCancelled)
 				{
-					LastIoError = ErrorCode;
+					LastIoError = MoveTemp(Error);
 				}
 				MarkAsCancelled();
 			}
@@ -545,9 +546,9 @@ void FSkeletalMeshStreamIn_IO::ClearIORequest(const FContext& Context)
 void FSkeletalMeshStreamIn_IO::ReportIOError(const FContext& Context)
 {
 	// Invalidate the cache state of all initial mips (note that when using FIoChunkId each mip has a different value).
-	if (LastIoError != EIoErrorCode::Ok && Context.Mesh)
+	if (LastIoError.HasError() && Context.Mesh)
 	{
-		if (UE::RenderAssetStreaming::ShouldInvalidateMountedStateOnIoError(LastIoError))
+		if (UE::RenderAssetStreaming::ShouldInvalidateMountedStateOnIoError(LastIoError.GetError()))
 		{
 			IRenderAssetStreamingManager& StreamingManager = IStreamingManager::Get().GetRenderAssetStreamingManager();
 			for (int32 MipIndex = 0; MipIndex < CurrentFirstLODIdx; ++MipIndex)
@@ -556,12 +557,12 @@ void FSkeletalMeshStreamIn_IO::ReportIOError(const FContext& Context)
 			}
 
 			UE_LOGF(LogContentStreaming, Warning, "[%ls] SkeletalMesh stream in request failed due to IO error [%ls] (LOD %d-%d).",
-				*Context.Mesh->GetName(), GetIoErrorText(LastIoError), PendingFirstLODIdx, CurrentFirstLODIdx - 1);
+				*Context.Mesh->GetName(), *LastIoError.GetError().CreateErrorMessage().ToString(), PendingFirstLODIdx, CurrentFirstLODIdx - 1);
 		}
 		else
 		{
 			UE_LOGF(LogContentStreaming, Verbose, "[%ls] SkeletalMesh stream in request failed due to IO error [%ls] (LOD %d-%d).",
-				*Context.Mesh->GetName(), GetIoErrorText(LastIoError), PendingFirstLODIdx, CurrentFirstLODIdx - 1);
+				*Context.Mesh->GetName(), *LastIoError.GetError().CreateErrorMessage().ToString(), PendingFirstLODIdx, CurrentFirstLODIdx - 1);
 		}
 	}
 }
@@ -603,7 +604,7 @@ void FSkeletalMeshStreamIn_IO::SerializeLODData(const FContext& Context)
 					bNeedsCPUAccess);
 
 #if STREAMING_RETRY_ON_DESERIALIZATION_ERROR
-				LastIoError = EIoErrorCode::FileCorrupt;
+				LastIoError = MakeError(UE::IoStore::ConvertError(EIoErrorCode::FileCorrupt));
 				MarkAsCancelled();
 				break;
 #else

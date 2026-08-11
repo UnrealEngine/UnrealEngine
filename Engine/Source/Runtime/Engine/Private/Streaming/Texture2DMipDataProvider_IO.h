@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 /*=============================================================================
 Texture2DMipDataProvider_IO.h : Implementation of FTextureMipDataProvider using cooked file IO.
@@ -10,6 +10,7 @@ Texture2DMipDataProvider_IO.h : Implementation of FTextureMipDataProvider using 
 #include "Streaming/TextureMipDataProvider.h"
 #include "Async/AsyncFileHandle.h"
 #include "IO/IoBuffer.h"
+#include "Experimental/UnifiedError/UnifiedError.h"
 #include "Serialization/BulkData.h"
 
 /**
@@ -54,7 +55,7 @@ protected:
 
 	// The error the read requests failed with, if any. Anything other than Ok means the
 	// requests did not all succeed, which is what PollMips reports back as failure.
-	EIoErrorCode LastIoError = EIoErrorCode::Ok;
+	UE::UnifiedError::FResult LastIoError = MakeValue();
 
 	// Whether async read requests must be created with high priority (executes faster). 
 	bool bPrioritizedIORequest = false;

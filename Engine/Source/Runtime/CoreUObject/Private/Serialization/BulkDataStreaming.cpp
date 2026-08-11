@@ -3,9 +3,11 @@
 #include "Async/ManualResetEvent.h"
 #include "Async/MappedFileHandle.h"
 #include "Containers/ChunkedArray.h"
+#include "Experimental/IO/IoStatusError.h"
 #include "HAL/CriticalSection.h"
 #include "IO/IoDispatcher.h"
 #include "IO/IoOffsetLength.h"
+#include "IO/IoStatus.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/Timespan.h"
 #include "ProfilingDebugging/CountersTrace.h"
@@ -326,7 +328,14 @@ private:
 	{
 		if (Callback)
 		{
-			Callback(Result.Status().GetErrorCode(), this);
+			if (Result.Status().IsOk())
+			{
+				Callback(MakeValue(), this);
+			}
+			else
+			{
+				Callback(MakeError(UE::IoStore::ConvertError(Result.Status())), this);
+			}
 		}
 	}
 
@@ -515,6 +524,16 @@ static FBulkDataRequest::EStatus GetStatusFromIoErrorCode(const EIoErrorCode Err
 	}
 }
 
+static FBulkDataRequest::EStatus GetStatusFromIoErrorCode(UE::UnifiedError::FError Error)
+{
+	if (Error.GetModuleId() == UE::IoStore::GetStaticModuleId())
+	{
+		return GetStatusFromIoErrorCode(static_cast<EIoErrorCode>(Error.GetErrorCode()));
+	}
+
+	return FBulkDataRequest::EStatus::Error;
+}
+
 class FHandleBase : public FBulkDataRequest::IHandle
 {
 public:
@@ -552,15 +571,22 @@ public:
 		return FBulkDataBatchRequest::EStatus::None;
 	}
 
-	virtual EIoErrorCode GetIoStatus() const override final
+	virtual UE::UnifiedError::FResult GetError() const override final
 	{
 		const uint32 RawStatus = Status.load(std::memory_order_consume);
 		if (RawStatus != 0)
 		{
-			return static_cast<EIoErrorCode>(RawStatus - 1);
+			const EIoErrorCode ErrorCode = static_cast<EIoErrorCode>(RawStatus - 1);
+			if (ErrorCode == EIoErrorCode::Ok || 
+				ErrorCode == EIoErrorCode::Unknown) // Unknown -> issued but no results yet
+			{
+				return MakeValue();
+			}
+
+			return MakeError(UE::IoStore::ConvertError(ErrorCode));
 		}
 
-		return EIoErrorCode::Unknown;
+		return MakeValue();
 	}
 
 	void SetStatus(EIoErrorCode InStatus)
@@ -617,9 +643,14 @@ public:
 		return GetStatusFromIoErrorCode(IoHandle.Status().GetErrorCode());
 	}
 
-	virtual EIoErrorCode GetIoStatus() const override
+	virtual UE::UnifiedError::FResult GetError() const override
 	{
-		return IoHandle.Status().GetErrorCode();
+		if (IoHandle.Status().IsOk())
+		{
+			return MakeValue();
+		}
+
+		return MakeError(UE::IoStore::ConvertError(IoHandle.Status()));
 	}
 
 	virtual bool Cancel() override
@@ -749,40 +780,68 @@ public:
 
 		IoBatch.IssueWithCallback([this]()
 		{
-			EIoErrorCode BatchStatus = EIoErrorCode::Ok;
+			TRACE_COUNTER_DECREMENT(BulkDataBatchRequest_PendingCount);
 
 			for (FChunkBatchReadRequest& Request : Requests)
 			{
-				if (EIoErrorCode ErrorCode = Request.IoHandle.Status().GetErrorCode(); ErrorCode != EIoErrorCode::Ok)
+				if (FIoStatus IoStatus = Request.IoHandle.Status(); !IoStatus.IsOk())
 				{
-					BatchStatus = ErrorCode;
-					break;
+					CompleteBatch(IoStatus);
+					return;
 				}
 			}
 
-			CompleteBatch(BatchStatus);
-
-			TRACE_COUNTER_DECREMENT(BulkDataBatchRequest_PendingCount);
+			CompleteBatch(EIoErrorCode::Ok);
 		});
 	}
 
 private:
 	void CompleteBatch(EIoErrorCode CompletionStatus)
 	{
-		// Unknown is how a request reports that it has not resolved yet, so storing it here would leave a
-		// batch that has already completed looking as if it were still in flight.
-		checkf(CompletionStatus != EIoErrorCode::Unknown, TEXT("A batch cannot complete with an unresolved I/O error code"));
-		if (CompletionStatus == EIoErrorCode::Unknown)
-		{
-			CompletionStatus = EIoErrorCode::InvalidCode;
-		}
-
 		if (CompletionCallback)
 		{
-			CompletionCallback(CompletionStatus);
+			if (CompletionStatus != EIoErrorCode::Ok)
+			{
+				CompleteBatch(FIoStatus(CompletionStatus));
+				return;
+			}
+			
+			CompletionCallback(MakeValue());
 		}
 
 		SetStatus(CompletionStatus);
+		DoneEvent.Notify();
+	}
+
+	void CompleteBatch(const FIoStatus& CompletionStatus)
+	{
+		// Unknown is how a request reports that it has not resolved yet, so storing it here would leave a
+		// batch that has already completed looking as if it were still in flight.
+		checkf(CompletionStatus.GetErrorCode() != EIoErrorCode::Unknown, TEXT("A batch cannot complete with an unresolved I/O error code"));
+		if (CompletionStatus.GetErrorCode() == EIoErrorCode::Unknown)
+		{
+			if (CompletionCallback)
+			{
+				CompletionCallback(MakeError(UE::IoStore::ConvertError(EIoErrorCode::InvalidCode)));
+			}
+			SetStatus(EIoErrorCode::InvalidCode);
+		}
+		else
+		{
+			if (CompletionCallback)
+			{
+				if (CompletionStatus.IsOk())
+				{
+					CompletionCallback(MakeValue());
+				}
+				else
+				{
+					CompletionCallback(MakeError(UE::IoStore::ConvertError(CompletionStatus)));
+				}
+			}
+			SetStatus(CompletionStatus.GetErrorCode());
+		}
+
 		DoneEvent.Notify();
 	}
 
@@ -1012,7 +1071,10 @@ void FBulkDataBatchRequest::FBatchBuilder::Issue(FCompletionCallback&& InCallbac
 {
 	Issue(
 		InCallback
-			? [Callback = MoveTemp(InCallback)](EIoErrorCode ErrorCode) mutable { Callback(GetStatusFromIoErrorCode(ErrorCode)); }
+			? [Callback = MoveTemp(InCallback)](UE::UnifiedError::FResult&& Error) mutable
+			{
+				Callback(Error.HasError() ? GetStatusFromIoErrorCode(Error.GetError()) : FBulkDataRequest::EStatus::Ok);
+			}
 			: FIoCompletionCallback(),
 		OutRequest
 	);
@@ -1088,7 +1150,10 @@ void FBulkDataBatchRequest::FScatterGatherBuilder::Issue(FIoBuffer& Dst, EAsyncI
 	Issue(
 		Dst, Priority,
 		InCallback
-			? [Callback = MoveTemp(InCallback)](EIoErrorCode ErrorCode) mutable { Callback(GetStatusFromIoErrorCode(ErrorCode)); }
+			? [Callback = MoveTemp(InCallback)](UE::UnifiedError::FResult&& Error) mutable
+			{ 
+				Callback(Error.HasError() ? GetStatusFromIoErrorCode(Error.GetError()) : FBulkDataRequest::EStatus::Ok);
+			}
 			: FIoCompletionCallback(),
 		OutRequest
 	);
@@ -1132,7 +1197,10 @@ void FBulkDataBatchRequest::FScatterGatherBuilder::Issue(FIoBuffer& Dst, int32 I
 	Issue(
 		Dst, IoDispatcherPriority,
 		InCallback
-			? [Callback = MoveTemp(InCallback)](EIoErrorCode ErrorCode) mutable { Callback(GetStatusFromIoErrorCode(ErrorCode)); }
+			? [Callback = MoveTemp(InCallback)](UE::UnifiedError::FResult&& Error) mutable
+			{ 
+				Callback(Error.HasError() ? GetStatusFromIoErrorCode(Error.GetError()) : FBulkDataRequest::EStatus::Ok);
+			}
 			: FIoCompletionCallback(),
 		OutRequest
 	);

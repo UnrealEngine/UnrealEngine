@@ -2127,7 +2127,7 @@ void FStaticMeshRayTracingProxyLOD::IssueRequest(FBulkDataBatchRequest& Request,
 	{
 		Batch.Read(StreamableData, OfflineBVHOffset, OfflineBVHSize);
 	}
-	Batch.Issue(RequestBuffer, Priority, [](EIoErrorCode)
+	Batch.Issue(RequestBuffer, Priority, [](UE::UnifiedError::FResult&&)
 		{
 #if !UE_BUILD_SHIPPING
 			// On some platforms the IO is too fast to test cancellation requests timing issues.

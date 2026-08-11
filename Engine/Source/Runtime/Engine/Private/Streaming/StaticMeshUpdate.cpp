@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 /*=============================================================================
 StaticMeshUpdate.cpp: Helpers to stream in and out static mesh LODs.
@@ -18,6 +18,7 @@ StaticMeshUpdate.cpp: Helpers to stream in and out static mesh LODs.
 #include "Streaming/IoStoreStreamingMetadata.h"
 #include "IO/IoDispatcherPriority.h"
 #include "IO/IoStatus.h"
+#include "Experimental/IO/IoStatusError.h"
 
 int32 GStreamingMaxReferenceChecks = 2;
 static FAutoConsoleVariableRef CVarStreamingMaxReferenceChecksBeforeStreamOut(
@@ -488,14 +489,14 @@ void FStaticMeshStreamIn_IO::SetIORequest(const FContext& Context)
 
 		const int32 IoDispatcherPriority = (bHighPrioIORequest ? CVarStreamingStaticMeshPrioritizedIoDispatcherPriority : CVarStreamingStaticMeshIoDispatcherPriority).GetValueOnAnyThread();
 
-		Batch.Issue(BulkData, IoDispatcherPriority, [this](EIoErrorCode ErrorCode)
+		Batch.Issue(BulkData, IoDispatcherPriority, [this](UE::UnifiedError::FResult&& Error)
 		{
-			if (EIoErrorCode::Ok != ErrorCode)
+			if (Error.HasError())
 			{
 				// If IO requests failed but the streaming request wasn't cancelled, this is an IO error.
 				if (!bIsCancelled)
 				{
-					LastIoError = ErrorCode;
+					LastIoError = MoveTemp(Error);
 				}
 				MarkAsCancelled();
 			}
@@ -536,9 +537,9 @@ void FStaticMeshStreamIn_IO::ClearIORequest(const FContext& Context)
 void FStaticMeshStreamIn_IO::ReportIOError(const FContext& Context)
 {
 	// Invalidate the cache state of all initial mips (note that when using FIoChunkId each mip has a different value).
-	if (LastIoError != EIoErrorCode::Ok && Context.Mesh)
+	if (LastIoError.HasError() && Context.Mesh)
 	{
-		if (UE::RenderAssetStreaming::ShouldInvalidateMountedStateOnIoError(LastIoError))
+		if (UE::RenderAssetStreaming::ShouldInvalidateMountedStateOnIoError(LastIoError.GetError()))
 		{
 			IRenderAssetStreamingManager& StreamingManager = IStreamingManager::Get().GetTextureStreamingManager();
 			for (int32 MipIndex = 0; MipIndex < CurrentFirstLODIdx; ++MipIndex)
@@ -547,12 +548,12 @@ void FStaticMeshStreamIn_IO::ReportIOError(const FContext& Context)
 			}
 
 			UE_LOGF(LogContentStreaming, Warning, "[%ls] StaticMesh stream in request failed due to IO error [%ls] (LOD %d-%d).", 
-				*Context.Mesh->GetName(), GetIoErrorText(LastIoError), PendingFirstLODIdx, CurrentFirstLODIdx - 1);
+				*Context.Mesh->GetName(), *LastIoError.GetError().CreateErrorMessage().ToString(), PendingFirstLODIdx, CurrentFirstLODIdx - 1);
 		}
 		else
 		{
 			UE_LOGF(LogContentStreaming, Verbose, "[%ls] StaticMesh stream in request failed due to IO error [%ls] (LOD %d-%d).",
-				*Context.Mesh->GetName(), GetIoErrorText(LastIoError), PendingFirstLODIdx, CurrentFirstLODIdx - 1);
+				*Context.Mesh->GetName(), *LastIoError.GetError().CreateErrorMessage().ToString(), PendingFirstLODIdx, CurrentFirstLODIdx - 1);
 		}
 	}
 }
@@ -591,7 +592,7 @@ void FStaticMeshStreamIn_IO::SerializeLODData(const FContext& Context)
 					LODResource.StreamingBulkData.GetBulkDataFlags());
 
 #if STREAMING_RETRY_ON_DESERIALIZATION_ERROR
-				LastIoError = EIoErrorCode::FileCorrupt;
+				LastIoError = MakeError(UE::IoStore::ConvertError(EIoErrorCode::FileCorrupt));
 				MarkAsCancelled();
 				break;
 #else

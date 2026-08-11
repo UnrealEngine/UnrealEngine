@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 /*=============================================================================
 	PrecomputedVolumetricLightmap.cpp
@@ -236,9 +236,9 @@ void FVolumetricLightmapGridManager::RequestVolumetricLightMapCell(FCellRequest&
 		return;
 	}
 		
-	FBulkDataIoCompletionCallback RequestCallback = [Cell, this](EIoErrorCode ErrorCode, IBulkDataIORequest* IORequest)
+	FBulkDataIoCompletionCallback RequestCallback = [Cell, this](UE::UnifiedError::FResult&& Error, IBulkDataIORequest* IORequest)
 	{
-		if (ErrorCode == EIoErrorCode::Ok)
+		if (!Error.HasError())
 		{
 			void* Memory = IORequest->GetReadResults();
 			if (Memory)

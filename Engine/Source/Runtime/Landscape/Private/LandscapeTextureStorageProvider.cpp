@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 /*=============================================================================
 LandscapeTextureStorageProvider.cpp: Alternative Texture Storage for Landscape Textures
@@ -8,7 +8,6 @@ LandscapeTextureStorageProvider.cpp: Alternative Texture Storage for Landscape T
 #include "LandscapeDataAccess.h"
 #include "RHIGlobals.h"
 #include "ContentStreaming.h"
-#include "IO/IoStatus.h"
 #include "LandscapeGroup.h"
 #include "LandscapePrivate.h"
 #include "ProfilingDebugging/IoStoreTrace.h"
@@ -570,11 +569,11 @@ void FLandscapeTextureStorageMipProvider::CreateAsyncFileCallback(const FTexture
 	FTextureUpdateSyncOptions::FCallback RescheduleCallback = SyncOptions.RescheduleCallback;
 	check(Counter && RescheduleCallback);
 
-	AsyncFileCallBack = [this, Counter, RescheduleCallback](EIoErrorCode ErrorCode)
+	AsyncFileCallBack = [this, Counter, RescheduleCallback](UE::UnifiedError::FResult&& Error)
 	{
-		if (ErrorCode != EIoErrorCode::Ok)
+		if (Error.HasError())
 		{
-			LastIoError = ErrorCode;
+			LastIoError = MoveTemp(Error);
 		}
 
 		// At this point task synchronization would hold the number of pending requests.
@@ -738,9 +737,9 @@ bool FLandscapeTextureStorageMipProvider::PollMips(const FTextureUpdateSyncOptio
 	// poll mips will run once all io requests are complete (or cancelled)
 
 	// Notify that some files have possibly been unmounted / missing.
-	if (LastIoError != EIoErrorCode::Ok && !bIORequestAborted)
+	if (LastIoError.HasError() && !bIORequestAborted)
 	{
-		if (UE::RenderAssetStreaming::ShouldInvalidateMountedStateOnIoError(LastIoError))
+		if (UE::RenderAssetStreaming::ShouldInvalidateMountedStateOnIoError(LastIoError.GetError()))
 		{
 			IRenderAssetStreamingManager& StreamingManager = IStreamingManager::Get().GetRenderAssetStreamingManager();
 			for (FIORequest& IORequest : IORequests)
@@ -748,16 +747,16 @@ bool FLandscapeTextureStorageMipProvider::PollMips(const FTextureUpdateSyncOptio
 				StreamingManager.MarkMountedStateDirty(IORequest.FilenameHash);
 			}
 			UE_LOGF(LogLandscape, Warning, "[%ls] FLandscapeTextureStorageMipProvider Texture stream in request failed due to IO error [%ls] (Mip %d-%d).",
-				*TextureName.ToString(), GetIoErrorText(LastIoError), ResourceState.AssetLODBias + PendingFirstLODIdx, ResourceState.AssetLODBias + CurrentFirstLODIdx - 1);
+				*TextureName.ToString(), *LastIoError.GetError().CreateErrorMessage().ToString(), ResourceState.AssetLODBias + PendingFirstLODIdx, ResourceState.AssetLODBias + CurrentFirstLODIdx - 1);
 		}
 		else
 		{
 			UE_LOGF(LogLandscape, Verbose, "[%ls] FLandscapeTextureStorageMipProvider Texture stream in request failed due to IO error [%ls] (Mip %d-%d).",
-				*TextureName.ToString(), GetIoErrorText(LastIoError), ResourceState.AssetLODBias + PendingFirstLODIdx, ResourceState.AssetLODBias + CurrentFirstLODIdx - 1);
+				*TextureName.ToString(), *LastIoError.GetError().CreateErrorMessage().ToString(), ResourceState.AssetLODBias + PendingFirstLODIdx, ResourceState.AssetLODBias + CurrentFirstLODIdx - 1);
 		}
 	}
 
-	if (LastIoError == EIoErrorCode::Ok && !bIORequestAborted)
+	if (!LastIoError.HasError() && !bIORequestAborted)
 	{
 		// decompress the mips (note that this is using the dest mip data pointer we memorized during GetMips)
 		for (int MipIndex = FirstRequestedMipIndex; MipIndex < CurrentFirstLODIdx; MipIndex++)
@@ -810,7 +809,7 @@ bool FLandscapeTextureStorageMipProvider::PollMips(const FTextureUpdateSyncOptio
 
 	AdvanceTo(ETickState::Done, ETickThread::None);
 
-	return LastIoError == EIoErrorCode::Ok;	// return true if successful and it can upload the DestMip data to the GPU
+	return !LastIoError.HasError();	// return true if successful and it can upload the DestMip data to the GPU
 }
 
 void FLandscapeTextureStorageMipProvider::AbortPollMips()
