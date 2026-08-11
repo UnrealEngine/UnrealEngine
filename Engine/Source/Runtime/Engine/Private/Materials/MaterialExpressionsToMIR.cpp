@@ -5733,19 +5733,34 @@ void UMaterialExpressionSphereMask::Build(MIR::FEmitter& Em)
 	Em.Output(0, Em.Saturate(MaskUnclamped));
 }
 
+// Returns whether the character is an ASCII decimal digit.
+// Deliberately not FChar::IsDigit, since shader pipeline works with ASCII only source.
+static bool IsAsciiDigit(TCHAR Ch)
+{
+	return Ch >= TEXT('0') && Ch <= TEXT('9');
+}
+
+// Returns whether the character is an ASCII letter or digit. 
+static bool IsAsciiAlnum(TCHAR Ch)
+{
+	return IsAsciiDigit(Ch)
+		|| (Ch >= TEXT('a') && Ch <= TEXT('z'))
+		|| (Ch >= TEXT('A') && Ch <= TEXT('Z'));
+}
+
 // Takes a description user string and turns it into a valid C/HLSL identifier.
 static FString DescriptionToIdentifier(FStringView Source)
 {
 	FString Out;
 	Out.Reserve(Source.Len());
 	// Append an underscore if the source starts by a digit
-	if (!Source.IsEmpty() && FChar::IsDigit(Source[0]))
+	if (!Source.IsEmpty() && IsAsciiDigit(Source[0]))
 	{
 		Out.AppendChar('_');
 	}
 	for (TCHAR Ch : Source)
 	{
-		Out.AppendChar(FChar::IsAlnum(Ch) ? Ch : '_');
+		Out.AppendChar(IsAsciiAlnum(Ch) ? Ch : '_');
 	}
 	return Out;
 }
