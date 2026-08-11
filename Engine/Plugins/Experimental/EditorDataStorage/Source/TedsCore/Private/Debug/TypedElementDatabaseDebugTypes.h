@@ -27,6 +27,9 @@ struct FTestDynamicColumn : public FEditorDataStorageColumn
 {
 	GENERATED_BODY()
 
+	UPROPERTY()
+	FString TestString;
+
 	// Note: Not trivial type to check that non-default move/copying works
 	// Should work regardless of UPROPERTY
 	TArray<int32> IntArray;

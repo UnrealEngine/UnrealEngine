@@ -2,6 +2,7 @@
 
 #include "Elements/Framework/TypedElementColumnUtils.h"
 
+#include "Elements/Columns/TypedElementTypeInfoColumns.h"
 #include "UObject/Class.h"
 #include "UObject/UnrealType.h"
 
@@ -10,7 +11,6 @@ namespace UE::Editor::DataStorage::ColumnUtils
 	namespace Private
 	{
 		static const FName NAME_DynamicTemplateMetadata("EditorDataStorage_DynamicColumnTemplate");
-		static const FName NAME_DerivedFromDynamicTemplateMetadata("EditorDataStorage_DerivedFromDynamicTemplate");
 	}
 	
 	void SetColumnValue(void* ColumnData, const UScriptStruct* ColumnType, FName ArgumentName, const FString& ArgumentValue)
@@ -36,8 +36,8 @@ namespace UE::Editor::DataStorage::ColumnUtils
 
 	bool IsDynamicTemplate(const UScriptStruct* InColumn)
 	{
-#if WITH_EDITORONLY_DATA
-		return InColumn->HasMetaData(Private::NAME_DynamicTemplateMetadata);
+#if WITH_METADATA
+		return InColumn != nullptr && InColumn->HasMetaData(Private::NAME_DynamicTemplateMetadata);
 #else
 		return false;
 #endif
@@ -45,21 +45,12 @@ namespace UE::Editor::DataStorage::ColumnUtils
 
 	bool IsDerivedFromDynamicTemplate(const UScriptStruct* InColumn)
 	{
-#if WITH_EDITORONLY_DATA
-		return InColumn->HasMetaData(Private::NAME_DerivedFromDynamicTemplateMetadata);
-#else
-		return false;
-#endif
+		return InColumn != nullptr && InColumn->IsA<UTedsDynamicColumn>();
 	}
 
 	FName GetDynamicColumnIdentifier(const UScriptStruct* InColumn)
 	{
-#if WITH_EDITORONLY_DATA
-		if (const FString* FoundMetaData = InColumn->FindMetaData(Private::NAME_DerivedFromDynamicTemplateMetadata))
-		{
-			return FName(*FoundMetaData);
-		}
-#endif
-		return NAME_None;
+		const UTedsDynamicColumn* DynamicColumn = Cast<const UTedsDynamicColumn>(InColumn);
+		return DynamicColumn != nullptr ? DynamicColumn->GetIdentifier() : FName();
 	}
-} // namespace TypedElement::ColumnUtils
+} // namespace UE::Editor::DataStorage::ColumnUtils

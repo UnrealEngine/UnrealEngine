@@ -49,6 +49,12 @@ namespace UE
 	template< class T >
 	using type_identity_t = type_identity<T>::type;
 
+	template<class T>
+	struct remove_cvref { using type = std::remove_cv_t<std::remove_reference_t<T>>; };
+
+	template<class T>
+	using remove_cvref_t = remove_cvref<T>::type;
+
 	template <class T>
 	constexpr T MakeDefault()
 	{
@@ -194,6 +200,10 @@ namespace UE
 		template<typename T>
 		concept TColumnType = TDataColumnType<T> || TTagColumnType<T>;
 
+		/** Extends TColumnType to also permit dynamic column templates and void. Dynamic column templates are excluded from TColumnType but are valid TColumn template arguments. void is the sentinel type for the runtime UScriptStruct* TColumn<void> specialization. */
+		template<typename T>
+		concept TColumnParamType = TColumnType<T> || TDynamicColumnTemplate<T> || std::is_void_v<T>;
+
 		template<typename T>
 		concept TEnumType = std::is_enum_v<T>;
 
@@ -205,7 +215,7 @@ namespace UE
 			char Name[N > 1 ? (N - 1) : 1];
 
 			constexpr TVariantName() requires (N == 0) = default;
-			constexpr TVariantName(const char (&InName)[N]) requires (N > 0)
+			constexpr TVariantName(const char(&InName)[N]) requires (N > 0)
 			{
 				std::copy_n(InName, N - 1, Name);
 			}

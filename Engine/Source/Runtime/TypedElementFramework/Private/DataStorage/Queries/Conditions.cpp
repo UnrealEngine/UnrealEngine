@@ -17,7 +17,9 @@ namespace UE::Editor::DataStorage::Queries
 	const UScriptStruct* FEditorStorageQueryConditionCompileContext::GenerateDynamicColumn(
 		const FDynamicColumnDescription& Description) const
 	{
-		return DataStorage->GenerateDynamicColumn(Description);
+		return Description.TemplateType
+			? DataStorage->GenerateDynamicColumnType(*Description.TemplateType, Description.Identifier)
+			: nullptr;
 	}
 
 	FConditions::FConditions()

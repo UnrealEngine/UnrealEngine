@@ -17,6 +17,9 @@ namespace Queries
 {
 	struct FColumnBase
 	{
+		/** Compile-time marker required by TColumnSelectorType. Allows TColumn<> instances to be used in descriptor-based overloads. */
+		using ColumnMarker = void;
+
 		TWeakObjectPtr<const UScriptStruct> TypeInfo = nullptr;
 		FName Identifier = NAME_None;
 
@@ -28,16 +31,18 @@ namespace Queries
 		{}
 	};
 
-	template<typename T, TVariantName Id = TVariantName<0>()>
+	template<TColumnParamType T, TVariantName Id = TVariantName<0>()>
 	struct TColumn final : public FColumnBase
 	{
+		using DescribedType = T;
 		explicit TColumn() : FColumnBase(T::StaticStruct(), NAME_None) {}
 		explicit TColumn(const FName& Identifier) : FColumnBase(T::StaticStruct(), Identifier) {}
 	};
 
-	template<typename T, TVariantName Id> requires (decltype(Id)::Size > 0)
+	template<TColumnParamType T, TVariantName Id> requires (decltype(Id)::Size > 0)
 	struct TColumn<T, Id> final : public FColumnBase
 	{
+		using DescribedType = T;
 		explicit TColumn() : FColumnBase(T::StaticStruct(), []()
 			{
 				static FName Name = Id.GetName();
@@ -48,6 +53,7 @@ namespace Queries
 	template<>
 	struct TColumn<void> final : public FColumnBase
 	{
+		using DescribedType = void;
 		explicit TColumn(TWeakObjectPtr<const UScriptStruct> ColumnTypeInfo) : FColumnBase(ColumnTypeInfo, NAME_None) {}
 		explicit TColumn(TWeakObjectPtr<const UScriptStruct> ColumnTypeInfo, const FName& Identifier)
 			: FColumnBase(ColumnTypeInfo, Identifier)
@@ -87,27 +93,53 @@ namespace Queries
 	TColumn(UScriptStruct*, const FName&) -> TColumn<void>;
 
 	template<typename T>
-	concept TColumnDescType = std::is_base_of_v<FColumnBase, T>;
+	concept TColumnSelectorType = requires { typename UE::remove_cvref_t<T>::ColumnMarker; };
+
+	/** Satisfied by TColumn instances whose described type is dynamic (TDynamicColumnTemplate or void). */
+	template<typename T>
+	concept TDynamicColumnSelectorType = TColumnSelectorType<T> &&
+		(std::is_void_v<typename UE::remove_cvref_t<T>::DescribedType> ||
+		 TDynamicColumnTemplate<typename UE::remove_cvref_t<T>::DescribedType>);
+
+	/** Satisfied by context types that support generating and looking up dynamic column instances. */
+	template<typename T>
+	concept TContextSupportsDynamicColumns = requires(T& Context, const UScriptStruct& S, const FName& N)
+	{
+		{ Context.GenerateDynamicColumnType(S, N) } -> UE::convertible_to<const UScriptStruct*>;
+		{ Context.FindDynamicColumnType(S, N) } -> UE::convertible_to<const UScriptStruct*>;
+	};
+
+	/** Any static or dynamic column/tag type. Includes both concrete static columns and dynamic column templates. */
+	template<typename T>
+	concept TConcreteColumnType = TColumnType<T> || TDynamicColumnTemplate<T>;
+
+	/** Satisfied by FColumn-derived dynamic column templates. Excludes FTag-derived dynamic templates, which carry no data. */
+	template<typename T>
+	concept TDataDynamicColumnType = TDynamicColumnTemplate<T> && UE::derived_from<T, FColumn>;
+
+	/** Satisfied by any data-bearing column type, both static data columns and dynamic data column templates. */
+	template<typename T>
+	concept TAnyDataColumnType = TDataColumnType<T> || TDataDynamicColumnType<T>;
 
 	/*
 	 * Compile Context used to resolve dynamic columns when FConditions are compiled
 	 */
-	class IQueryConditionCompileContext 
+	class IQueryConditionCompileContext
 	{
 	public:
 		virtual ~IQueryConditionCompileContext() = default;
-		virtual const UScriptStruct* GenerateDynamicColumn(const FDynamicColumnDescription&) const = 0;
+		virtual const UScriptStruct* GenerateDynamicColumn(const FDynamicColumnDescription& Description) const = 0;
 	};
 
 	/*
 	 * Specialized compile context that accepts an ICoreProvider
 	 */
-	class FEditorStorageQueryConditionCompileContext : public IQueryConditionCompileContext 
+	class FEditorStorageQueryConditionCompileContext : public IQueryConditionCompileContext
 	{
 	public:
 		TYPEDELEMENTFRAMEWORK_API explicit FEditorStorageQueryConditionCompileContext(ICoreProvider* InDataStorage);
 		TYPEDELEMENTFRAMEWORK_API virtual const UScriptStruct* GenerateDynamicColumn(const FDynamicColumnDescription& Description) const override;
-		
+
 	private:
 		ICoreProvider* DataStorage;
 	};

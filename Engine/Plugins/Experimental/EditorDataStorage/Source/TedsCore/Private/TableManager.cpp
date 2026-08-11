@@ -6,6 +6,7 @@
 #include "DataStorage/Debug/Log.h"
 #include "DynamicColumnGenerator.h"
 #include "EditorDataStorageSettings.h"
+#include "Elements/Framework/TypedElementColumnUtils.h"
 #include "Elements/Framework/TypedElementQueryContract.h"
 #include "Mass/EntityManager.h"
 #include "Mass/EntityRelations.h"
@@ -375,15 +376,14 @@ namespace UE::Editor::DataStorage
 			}
 
 			checkf(TableIdTag, TEXT("Expected a table tag to be on a variant archetype. This function shouldn't be called on new archetypes."));
-			const FString& SourceName = TableIdTag->GetMetaData(TEXT("EditorDataStorage_DerivedFromDynamicTemplate"));
-			FName  SourceFName = FName(SourceName);
+			const FName SourceFName = ColumnUtils::GetDynamicColumnIdentifier(TableIdTag);
 			TableHandle Source = Find(SourceFName);
-			checkf(IsTableValid(Source), TEXT("Unable to register a table variant because source table '%s' wasn't found."), *SourceName);
+			checkf(IsTableValid(Source), TEXT("Unable to register a table variant because source table '%s' wasn't found."), *SourceFName.ToString());
 			// Reserve up front so the Emplace below can't reallocate Tables and leave SourceTableInfo dangling.
 			Tables.Reserve(Tables.Num() + 1);
 			FTableInfo& SourceTableInfo = Tables[ConvertTableHandleToIndex(Source)];
 			checkf(SourceTableInfo.IdTag == TableIdTag,
-				TEXT("Unable to register a table variant because source table '%s' doesn't have the same table tag as the variant."), *SourceName);
+				TEXT("Unable to register a table variant because source table '%s' doesn't have the same table tag as the variant."), *SourceFName.ToString());
 			int32 NewTable = Tables.Emplace(FTableInfo
 				{
 					.Archetype = Archetype,
@@ -396,7 +396,7 @@ namespace UE::Editor::DataStorage
 			MassLookup.Add(Archetype, NewTable);
 			SourceTableInfo.Variants.Add(NewTable);
 
-			UE_LOGF(LogEditorDataStorage, VeryVerbose, "New table variant for '%ls'", *SourceName);
+			UE_LOGF(LogEditorDataStorage, VeryVerbose, "New table variant for '%ls'", *SourceFName.ToString());
 		}
 	}
 

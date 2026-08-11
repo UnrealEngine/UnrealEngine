@@ -143,9 +143,6 @@ public:
 	UE_API virtual void ListColumns(UE::Editor::DataStorage::RowHandle Row, UE::Editor::DataStorage::ColumnListWithDataCallbackRef Callback) override;
 	UE_API virtual bool MatchesColumns(UE::Editor::DataStorage::RowHandle Row, const UE::Editor::DataStorage::Queries::FConditions& Conditions) const override;
 
-	UE_API virtual const UScriptStruct* GenerateDynamicColumn(const UE::Editor::DataStorage::FDynamicColumnDescription& Description) override;
-	UE_API virtual void ForEachDynamicColumn(const UScriptStruct& Template, TFunctionRef<void(const UScriptStruct& Type)> Callback) const override;
-
 	UE_API virtual UE::Editor::DataStorage::FHierarchyHandle RegisterHierarchy(const UE::Editor::DataStorage::FHierarchyRegistrationParams& Params) override;
 	UE_API virtual UE::Editor::DataStorage::FHierarchyHandle FindHierarchyByName(const FName& Name) const override;
 	UE_API virtual bool IsValidHierarchyHandle(UE::Editor::DataStorage::FHierarchyHandle) const override;
@@ -360,12 +357,12 @@ private:
 	void Reset();
 
 	void TickCooperativeTasks();
-	
+
 	struct FFactoryTypePair
 	{
 		// Used to find the factory by type without needing to dereference each one
 		TObjectPtr<UClass> Type;
-		
+
 		TObjectPtr<UEditorDataStorageFactory> Instance;
 	};
 
@@ -382,7 +379,7 @@ private:
 
 		const UEditorDataStorage& Owner;
 	};
-	
+
 	static UE_API const FName TickGroupName_Default;
 	static UE_API const FName TickGroupName_PreUpdate;
 	static UE_API const FName TickGroupName_Update;

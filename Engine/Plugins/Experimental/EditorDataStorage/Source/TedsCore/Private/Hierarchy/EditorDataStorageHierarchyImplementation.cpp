@@ -232,45 +232,17 @@ namespace UE::Editor::DataStorage
 	FHierarchyHandle FTedsHierarchyRegistrar::RegisterHierarchyLegacy(ICoreProvider* InProvider, const FHierarchyRegistrationParams& RegistrationParams)
 	{
 		// Generate the tags and HierarchyData column per Hierarchy type
-		const UScriptStruct* HierarchyData = [InProvider, &RegistrationParams]()
-		{
-			FDynamicColumnDescription Desc
-			{
-				.TemplateType = FEditorDataHierarchyData_Template::StaticStruct(),
-				.Identifier = RegistrationParams.Name
-			};
-			return InProvider->GenerateDynamicColumn(Desc);
-		}();
+		const UScriptStruct* HierarchyData = InProvider->GenerateDynamicColumnType(
+			*FEditorDataHierarchyData_Template::StaticStruct(), RegistrationParams.Name);
 
-		const UScriptStruct* ParentTag = [InProvider, &RegistrationParams]()
-		{
-			FDynamicColumnDescription Desc
-			{
-				.TemplateType = FEditorDataHierarchyParentTag_Template::StaticStruct(),
-				.Identifier = RegistrationParams.Name
-			};
-			return InProvider->GenerateDynamicColumn(Desc);
-		}();
+		const UScriptStruct* ParentTag = InProvider->GenerateDynamicColumnType(
+			*FEditorDataHierarchyParentTag_Template::StaticStruct(), RegistrationParams.Name);
 
-		const UScriptStruct* ChildTag = [InProvider, &RegistrationParams]()
-		{
-			FDynamicColumnDescription Desc
-			{
-				.TemplateType = FEditorDataHierarchyChildTag_Template::StaticStruct(),
-				.Identifier = RegistrationParams.Name
-			};
-			return InProvider->GenerateDynamicColumn(Desc);
-		}();
+		const UScriptStruct* ChildTag = InProvider->GenerateDynamicColumnType(
+			*FEditorDataHierarchyChildTag_Template::StaticStruct(), RegistrationParams.Name);
 
-		const UScriptStruct* UnresolvedParentColumn = [InProvider, &RegistrationParams]()
-		{
-			FDynamicColumnDescription Desc
-			{
-				.TemplateType = FEditorDataHierarchyUnresolvedParent_Template::StaticStruct(),
-				.Identifier = RegistrationParams.Name
-			};
-			return InProvider->GenerateDynamicColumn(Desc);
-		}();
+		const UScriptStruct* UnresolvedParentColumn = InProvider->GenerateDynamicColumnType(
+			*FEditorDataHierarchyUnresolvedParent_Template::StaticStruct(), RegistrationParams.Name);
 
 		const UScriptStruct* ParentChangedColumn = nullptr;
 
@@ -283,15 +255,8 @@ namespace UE::Editor::DataStorage
 		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		else if (RegistrationParams.bEnableParentChangedColumn)
 		{
-			ParentChangedColumn = [InProvider, &RegistrationParams]()
-			{
-				FDynamicColumnDescription Desc
-				{
-					.TemplateType = FEditorDataHierarchyParentChangedTag_Template::StaticStruct(),
-					.Identifier = RegistrationParams.Name
-				};
-				return InProvider->GenerateDynamicColumn(Desc);
-			}();
+			ParentChangedColumn = InProvider->GenerateDynamicColumnType(
+				*FEditorDataHierarchyParentChangedTag_Template::StaticStruct(), RegistrationParams.Name);
 		}
 
 		TUniquePtr<FTedsHierarchyAccessInterface> AccessInterface = [&]()
@@ -359,15 +324,8 @@ namespace UE::Editor::DataStorage
 
 		// Generate a dynamic unresolved parent column for deferred relation creation.
 		// Same pattern as Legacy — column on Subject row, auto-cleaned on row destruction.
-		const UScriptStruct* UnresolvedParentColumn = [InProvider, &RegistrationParams]()
-		{
-			FDynamicColumnDescription Desc
-			{
-				.TemplateType = FEditorDataHierarchyUnresolvedParent_Template::StaticStruct(),
-				.Identifier = RegistrationParams.Name
-			};
-			return InProvider->GenerateDynamicColumn(Desc);
-		}();
+		const UScriptStruct* UnresolvedParentColumn = InProvider->GenerateDynamicColumnType(
+			*FEditorDataHierarchyUnresolvedParent_Template::StaticStruct(), RegistrationParams.Name);
 
 		// Create a Relations-backed access interface, forwarding the ParentChangedColumn.
 		TUniquePtr<FTedsHierarchyAccessInterface> AccessInterface =
@@ -619,7 +577,7 @@ namespace UE::Editor::DataStorage
 		, UnresolvedParentColumnType(Params.UnresolvedParentColumn)
 		, ParentChangedColumn(Params.ParentChangedColumn)
 	{
-		// HierarchyData may be nullptr if GenerateDynamicColumn fails; the check below guards against that.
+		// HierarchyData may be nullptr if GenerateDynamicColumnType fails, so the check below guards against that.
 		check(!HierarchyDataColumnType || HierarchyDataColumnType->IsChildOf(FEditorDataHierarchyData_Template::StaticStruct()));
 	}
 

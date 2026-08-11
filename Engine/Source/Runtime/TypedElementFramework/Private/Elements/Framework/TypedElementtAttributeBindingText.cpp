@@ -11,7 +11,7 @@ namespace UE::Editor::DataStorage
 		, DataStorage(InDataStorage)
 	{
 	}
-	
+
 	FTextAttributeFormatted& FTextAttributeFormatted::Arg(FString Name, FFormatArgumentValue Value)
 	{
 		NamedProperties.Add(MoveTemp(Name), FPropertyInfo{ .Default = MoveTemp(Value) });
@@ -20,8 +20,8 @@ namespace UE::Editor::DataStorage
 
 	FTextAttributeFormatted::operator TAttribute<FText>()
 	{
-		using namespace Private; 
-		
+		using namespace Private;
+
 		return TAttribute<FText>::CreateLambda(
 			[
 				Format = MoveTemp(Format),
@@ -38,16 +38,14 @@ namespace UE::Editor::DataStorage
 					{
 						TWeakObjectPtr<const UScriptStruct> ColumnType = Property.Value.Property.GetObjectTypeInfo();
 
-						if(Property.Value.DynamicColumnIdentifier != NAME_None)
-						{
-							ColumnType = Storage->GenerateDynamicColumn(FDynamicColumnDescription{
-								.TemplateType = ColumnType.Get(),
-								.Identifier = Property.Value.DynamicColumnIdentifier
-							});
-						}
 
 						if(ColumnType.IsValid())
 						{
+							if (Property.Value.DynamicColumnIdentifier != NAME_None)
+							{
+								ColumnType = Storage->GenerateDynamicColumnType(*ColumnType.Get(), Property.Value.DynamicColumnIdentifier);
+							}
+
 							if (void* Column = Storage->GetColumnData(Row, ColumnType.Get()))
 							{
 								// We use the original column type (Property.GetObjectTypeInfo()) instead of the dynamic ColumnType

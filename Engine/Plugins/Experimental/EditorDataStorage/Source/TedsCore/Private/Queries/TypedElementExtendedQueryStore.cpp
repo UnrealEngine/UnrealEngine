@@ -4,6 +4,7 @@
 
 #include "DataStorage/Debug/Log.h"
 #include "DataStorage/Queries/Conditions.h"
+#include "Elements/Framework/TypedElementColumnUtils.h"
 #include "MassProcessingPhaseManager.h"
 #include "Mass/Processor.h"
 #include "Misc/OutputDevice.h"
@@ -127,7 +128,9 @@ namespace UE::Editor::DataStorage
 		
 		virtual const UScriptStruct* GenerateDynamicColumn(const FDynamicColumnDescription& Description) const override
 		{
-			return Environment.GenerateDynamicColumn(*Description.TemplateType, Description.Identifier);
+			return Description.TemplateType
+				? Environment.GenerateDynamicColumn(*Description.TemplateType, Description.Identifier)
+				: nullptr;
 		}
 	private:
 		FEnvironment& Environment;
@@ -1192,17 +1195,20 @@ namespace UE::Editor::DataStorage
 			TSet<const UScriptStruct*, DefaultKeyFuncs<const UScriptStruct*>, TInlineSetAllocator<128>> DedupedColumns;
 			for (const TWeakObjectPtr<const UScriptStruct>& Column : Columns)
 			{
+				const UScriptStruct* ColumnType = Column.Get();
+				checkf(ColumnType, TEXT("A column compiled into a query condition is no longer valid."));
+
 				// If any of the columns are Dynamic Column Templates, then expand them
-				if (DynamicColumnGenerator->IsDynamicTemplate(*Column.Get()))
+				if (ColumnUtils::IsDynamicTemplate(ColumnType))
 				{
-					DynamicColumnGenerator->ForEachDynamicColumn(*Column.Get(), [&DedupedColumns ](const FDynamicColumnGeneratorInfo& Info)
+					DynamicColumnGenerator->ForEachDynamicColumn(*ColumnType, [&DedupedColumns](const FDynamicColumnGeneratorInfo& Info)
 					{
 						DedupedColumns.Add(Info.Type);
 					});
 				}
 				else
 				{
-					DedupedColumns.Add(Column.Get());
+					DedupedColumns.Add(ColumnType);
 				}
 			}
 

@@ -326,12 +326,12 @@ public:
 
 	template<TDynamicColumnTemplate DynamicColumnTemplate>
 	void AddColumn(RowHandle Row, const FName& Identifier);
-	
+
 	template<TDynamicColumnTemplate DynamicColumnTemplate>
 	void AddColumn(RowHandle Row, const FName& Identifier, DynamicColumnTemplate&& TemplateInstance);
 
 	/**
-	 * Adds multiple columns from a row. This is typically more efficient than adding columns one 
+	 * Adds multiple columns from a row. This is typically more efficient than adding columns one
 	 * at a time.
 	 */
 	virtual void AddColumns(RowHandle Row, TConstArrayView<const UScriptStruct*> Columns) = 0;
@@ -369,20 +369,20 @@ public:
 	template<TColumnType... Columns>
 	void RemoveColumns(RowHandle Row);
 
-	/** 
-	 * Adds and removes the provided column types from the provided row. This is typically more efficient 
+	/**
+	 * Adds and removes the provided column types from the provided row. This is typically more efficient
 	 * than individually adding and removing columns as well as being faster than adding and removing
 	 * columns separately.
 	 */
 	virtual void AddRemoveColumns(RowHandle Row, TConstArrayView<const UScriptStruct*> ColumnsToAdd,
 		TConstArrayView<const UScriptStruct*> ColumnsToRemove) = 0;
-	
+
 	/** Adds and removes the provided column types from the provided list of rows. */
 	virtual void BatchAddRemoveColumns(
 		TConstArrayView<RowHandle> Rows,
 		TConstArrayView<const UScriptStruct*> ColumnsToAdd,
 		TConstArrayView<const UScriptStruct*> ColumnsToRemove) = 0;
-	
+
 	/** Retrieves a pointer to the column of the given row or a nullptr if not found or if the column type is a tag. */
 	virtual void* GetColumnData(RowHandle Row, const UScriptStruct* ColumnType) = 0;
 	virtual const void* GetColumnData(RowHandle Row, const UScriptStruct* ColumnType) const = 0;
@@ -406,7 +406,7 @@ public:
 	virtual bool HasColumns(RowHandle Row, TConstArrayView<TWeakObjectPtr<const UScriptStruct>> ColumnTypes) const = 0;
 	template<TColumnType... ColumnTypes>
 	bool HasColumns(RowHandle Row) const;
-	template<Queries::TColumnDescType... ColumnTypes>
+	template<Queries::TColumnSelectorType... ColumnTypes>
 	bool HasColumns(RowHandle Row, const ColumnTypes&... Columns) const;
 
 	/** 
@@ -427,23 +427,15 @@ public:
 	/** Determines if the columns in the row match the query conditions. */
 	virtual bool MatchesColumns(RowHandle Row, const Queries::FConditions& Conditions) const = 0;
 
-	/**
-	 * Generates a new dynamic column from a Template.  A dynamic column is uniquely identified using the given template and an Identifier
-	 * This function is idempotent - multiple calls with the same parameters will result in subsequent calls returning the same type
-	 * The TemplateType may be a typed derived from either FColumn or FTag
-	 */
-	virtual const UScriptStruct* GenerateDynamicColumn(const FDynamicColumnDescription& Description) = 0;
+	/** @deprecated Use GenerateDynamicColumnType(const UScriptStruct&, const FName&) instead. */
+	UE_DEPRECATED(6.0, "Use GenerateDynamicColumnType(const UScriptStruct& TemplateType, const FName& Identifier) instead.")
+	virtual const UScriptStruct* GenerateDynamicColumn(const FDynamicColumnDescription& Description)
+	{
+		return Description.TemplateType
+			? GenerateDynamicColumnType(*Description.TemplateType, Description.Identifier)
+			: nullptr;
+	}
 
-	/**
-	 * Executes the given callback for each known dynamic column that derives from the base template provided
-	 */
-	virtual void ForEachDynamicColumn(const UScriptStruct& Template, TFunctionRef<void(const UScriptStruct& Type)> Callback) const = 0;
-
-	/**
-	 * Executes the given callback for each known dynamic column that derives from the base template provided
-	 */
-	template<TDynamicColumnTemplate DynamicColumnTemplateType>
-	void ForEachDynamicColumn(TFunctionRef<void(const UScriptStruct& Type)> Callback) const;
 
 	// Hierarchy Interface
 	//-----------------------
@@ -1067,7 +1059,7 @@ void ICoreProvider::RemoveColumn(RowHandle Row)
 template<TColumnType... Columns>
 void ICoreProvider::AddColumns(RowHandle Row)
 {
-	AddColumns(Row, { Columns::StaticStruct()...});
+	AddColumns(Row, { Columns::StaticStruct()... });
 }
 
 template <>
@@ -1115,25 +1107,19 @@ void ICoreProvider::AddColumn(RowHandle Row)
 template <TDynamicColumnTemplate DynamicColumnTemplate>
 void ICoreProvider::AddColumn(RowHandle Row, const FName& Identifier)
 {
-	const FDynamicColumnDescription Description
-	{
-		.TemplateType = DynamicColumnTemplate::StaticStruct(),
-		.Identifier = Identifier
-	};
-	const UScriptStruct* StructInfo = GenerateDynamicColumn(Description);
-	AddColumn(Row, StructInfo);
+	const UScriptStruct* ColumnType = GenerateDynamicColumnType<DynamicColumnTemplate>(Identifier);
+	checkf(ColumnType, TEXT("Failed to generate dynamic column '%s' with identifier '%s'."),
+		*DynamicColumnTemplate::StaticStruct()->GetName(), *Identifier.ToString());
+	AddColumn(Row, ColumnType);
 }
 
 template <TDynamicColumnTemplate DynamicColumnTemplate>
 void ICoreProvider::AddColumn(RowHandle Row, const FName& Identifier, DynamicColumnTemplate&& TemplateInstance)
 {
-	const FDynamicColumnDescription Description
-	{
-		.TemplateType = DynamicColumnTemplate::StaticStruct(),
-		.Identifier = Identifier
-	};
-	const UScriptStruct* StructInfo = GenerateDynamicColumn(Description);
-	AddColumnData(Row, StructInfo,
+	const UScriptStruct* ColumnType = GenerateDynamicColumnType<DynamicColumnTemplate>(Identifier);
+	checkf(ColumnType, TEXT("Failed to generate dynamic column '%s' with identifier '%s'."),
+		*DynamicColumnTemplate::StaticStruct()->GetName(), *Identifier.ToString());
+	AddColumnData(Row, ColumnType,
 		[&TemplateInstance](void* ColumnData, const UScriptStruct&)
 		{
 			if constexpr (std::is_move_constructible_v<DynamicColumnTemplate>)
@@ -1156,7 +1142,7 @@ void ICoreProvider::AddColumn(RowHandle Row, const FName& Identifier, DynamicCol
 				*static_cast<DynamicColumnTemplate*>(Destination) = *static_cast<DynamicColumnTemplate*>(Source);
 			}
 		});
-	
+
 }
 
 template<TEnumType EnumT>
@@ -1169,7 +1155,7 @@ void ICoreProvider::RemoveColumn(RowHandle Row)
 template<TColumnType... Columns>
 void ICoreProvider::RemoveColumns(RowHandle Row)
 {
-	RemoveColumns(Row, { Columns::StaticStruct()...});
+	RemoveColumns(Row, { Columns::StaticStruct()... });
 }
 
 template<TDataColumnType ColumnType>
@@ -1215,12 +1201,7 @@ const ColumnType* ICoreProvider::GetColumn(RowHandle Row) const
 template <TDynamicColumnTemplate DynamicColumnTemplate>
 DynamicColumnTemplate* ICoreProvider::GetColumn(RowHandle Row, const FName& Identifier)
 {
-	const FDynamicColumnDescription Description
-	{
-		.TemplateType = DynamicColumnTemplate::StaticStruct(),
-		.Identifier = Identifier
-	};
-	const UScriptStruct* StructInfo = GenerateDynamicColumn(Description);
+	const UScriptStruct* StructInfo = GenerateDynamicColumnType(*DynamicColumnTemplate::StaticStruct(), Identifier);
 	if (StructInfo)
 	{
 		return static_cast<DynamicColumnTemplate*>(GetColumnData(Row, StructInfo));
@@ -1244,13 +1225,13 @@ bool ICoreProvider::HasColumns(RowHandle Row) const
 	return HasColumns(Row, TConstArrayView<const UScriptStruct*>({ ColumnType::StaticStruct()... }));
 }
 
-template<Queries::TColumnDescType... ColumnTypes>
+template<Queries::TColumnSelectorType... ColumnTypes>
 bool ICoreProvider::HasColumns(RowHandle Row, const ColumnTypes&... Columns) const
 {
 	TArray<const UScriptStruct*, TInlineAllocator<sizeof...(ColumnTypes)>> TypeInfo;
 	TypeInfo.Reserve(sizeof...(ColumnTypes));
 
-	auto GetType = [this, &TypeInfo]<Queries::TColumnDescType ColumnType>(const ColumnType& Column) -> bool
+	auto GetType = [this, &TypeInfo]<Queries::TColumnSelectorType ColumnType>(const ColumnType& Column) -> bool
 		{
 			const UScriptStruct* BaseColumnType = Column.TypeInfo.Get();
 			const UScriptStruct* Result = Column.Identifier.IsNone()
@@ -1337,12 +1318,6 @@ void ICoreProvider::RemapRow(const FMapKeyView& OriginalKey, FMapKey NewKey)
 void ICoreProvider::RemoveRowMapping(const FMapKeyView& Key)
 {
 	RemoveRowMapping(NAME_None, Key);
-}
-
-template<TDynamicColumnTemplate DynamicColumnTemplateType>
-void ICoreProvider::ForEachDynamicColumn(TFunctionRef<void(const UScriptStruct& Type)> Callback) const
-{
-	ForEachDynamicColumn(DynamicColumnTemplateType::StaticStruct(), Callback);
 }
 
 template<FunctionType Function>

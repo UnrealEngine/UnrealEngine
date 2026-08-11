@@ -6,6 +6,12 @@
 
 namespace UE::Editor::DataStorage::Queries
 {
+	const UScriptStruct* FDynamicColumnInfoContextCapability::GenerateDynamicColumnType(
+		IContextEnvironment& Environment, const UScriptStruct& TemplateType, const FName& Identifier)
+	{
+		return Environment.GetEnvironment()->GetDynamicColumnGenerator().GenerateColumn(TemplateType, Identifier).Type;
+	}
+
 	const UScriptStruct* FDynamicColumnInfoContextCapability::FindDynamicColumnType(
 		const IContextEnvironment& Environment, const UScriptStruct& TemplateType, const FName& Identifier)
 	{

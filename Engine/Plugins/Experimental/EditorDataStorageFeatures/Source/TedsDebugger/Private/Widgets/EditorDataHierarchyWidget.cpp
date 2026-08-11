@@ -7,6 +7,7 @@
 #include "Elements/Columns/TypedElementMiscColumns.h"
 #include "Elements/Columns/TypedElementTypeInfoColumns.h"
 #include "Elements/Framework/TypedElementAttributeBinding.h"
+#include "Elements/Framework/TypedElementColumnUtils.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "Internationalization/Text.h"
 #include "UObject/UObjectGlobals.h"
@@ -131,18 +132,15 @@ TSharedPtr<SWidget> FEditorDataHierarchyWidgetConstructor::CreateWidget(UE::Edit
 
 	const UScriptStruct* DynamicColumnType = TypeInfoColumn->TypeInfo.Get();
 
-	// The dynamic column generator stamps the hierarchy identifier (== hierarchy name) onto each
-	// generated struct as package metadata. Recovering it here means we don't need to include the
-	// private TedsCore header that declares FEditorDataHierarchyData_Template.
-	const FString HierarchyIdentifier = DynamicColumnType->GetMetaData(
-		TEXT("EditorDataStorage_DerivedFromDynamicTemplate"));
-	if (HierarchyIdentifier.IsEmpty())
+	// The hierarchy identifier is the hierarchy name the column was generated with.
+	const FName HierarchyIdentifier = ColumnUtils::GetDynamicColumnIdentifier(DynamicColumnType);
+	if (HierarchyIdentifier.IsNone())
 	{
 		return SNew(STextBlock)
 			.Text(LOCTEXT("MissingMetadata", "Dynamic column has no hierarchy identifier"));
 	}
 
-	const FHierarchyHandle HierarchyHandle = DataStorage->FindHierarchyByName(FName(*HierarchyIdentifier));
+	const FHierarchyHandle HierarchyHandle = DataStorage->FindHierarchyByName(HierarchyIdentifier);
 	if (!DataStorage->IsValidHierarchyHandle(HierarchyHandle))
 	{
 		return SNew(STextBlock)

@@ -192,35 +192,16 @@ namespace UE::Editor::ContentBrowser
 	{
 		// Sample dynamic column to display the "Skeleton" attribute on skeletal meshes
 		// We probably want the dynamic columns in the table viewer to be data driven based on the rows in the future
-		const UScriptStruct* DynamicSkeletalMeshSkeletonColumn = DataStorage->GenerateDynamicColumn(FDynamicColumnDescription
-						{
-							.TemplateType = FItemStringAttributeColumn_Experimental::StaticStruct(),
-							.Identifier = "Skeleton"
-						});
-
-		const UScriptStruct* DynamicBlueprintColumn = DataStorage->GenerateDynamicColumn(FDynamicColumnDescription
-						{
-							.TemplateType = FItemStringAttributeColumn_Experimental::StaticStruct(),
-							.Identifier = "ParentClass"
-						});
-
-		const UScriptStruct* DynamicSourceTextureColumn = DataStorage->GenerateDynamicColumn(FDynamicColumnDescription
-						{
-							.TemplateType = FItemStringAttributeColumn_Experimental::StaticStruct(),
-							.Identifier = "SourceTexture"
-						});
-
-		const UScriptStruct* DynamicPhysicsAssetColumn = DataStorage->GenerateDynamicColumn(FDynamicColumnDescription
-						{
-							.TemplateType = FItemStringAttributeColumn_Experimental::StaticStruct(),
-							.Identifier = "PhysicsAsset"
-						});
-
-		const UScriptStruct* DynamicShadowPhysicsAssetColumn = DataStorage->GenerateDynamicColumn(FDynamicColumnDescription
-						{
-							.TemplateType = FItemStringAttributeColumn_Experimental::StaticStruct(),
-							.Identifier = "ShadowPhysicsAsset"
-						});
+		const UScriptStruct* DynamicSkeletalMeshSkeletonColumn =
+			DataStorage->GenerateDynamicColumnType<FItemStringAttributeColumn_Experimental, "Skeleton">();
+		const UScriptStruct* DynamicBlueprintColumn =
+			DataStorage->GenerateDynamicColumnType<FItemStringAttributeColumn_Experimental, "ParentClass">();
+		const UScriptStruct* DynamicSourceTextureColumn =
+			DataStorage->GenerateDynamicColumnType<FItemStringAttributeColumn_Experimental, "SourceTexture">();
+		const UScriptStruct* DynamicPhysicsAssetColumn =
+			DataStorage->GenerateDynamicColumnType<FItemStringAttributeColumn_Experimental, "PhysicsAsset">();
+		const UScriptStruct* DynamicShadowPhysicsAssetColumn =
+			DataStorage->GenerateDynamicColumnType<FItemStringAttributeColumn_Experimental, "ShadowPhysicsAsset">();
 
 		CustomViewType = ETableViewMode::List;
 

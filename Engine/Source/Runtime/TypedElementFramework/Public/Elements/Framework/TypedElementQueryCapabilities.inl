@@ -140,7 +140,7 @@ CapabilityStart(TableManagement, EContextCapabilityFlags::SupportsSingle | ECont
 	 */
 	Function3(TableManagement, void, RegisterTableForeignKey, \
 		(TableHandle, Table), (const FName&, Domain), (Queries::TConstQueryFunction<FForeignKey>&&, KeyConstructor))
-	
+
 	/** Creates a foreign key for the provided row using the table the row is stored in and the assigned domain. */
 	ConstFunction2(TableManagement, FForeignKey, BuildForeignKey, (const FName&, Domain), (RowHandle, Row))
 
@@ -174,12 +174,12 @@ CapabilityStart(TableManagement, EContextCapabilityFlags::SupportsSingle | ECont
 	{
 		return this->RegisterTable(ColumnList, TableName, FTableRegistrationOptions{ .SourceTable = SourceTable });
 	}
-	
+
 	template<TColumnType... ColumnTypes>
 	DeprecatedFunction(5.8, "Use the version of `RegisterTable` that takes a `FTableRegistrationOptions`.")
 	TableHandle RegisterTable(TableHandle SourceTable, const FName& TableName)
 	{
-		return this->RegisterTable(TConstArrayView<const UScriptStruct*>({ ColumnTypes::StaticStruct()... }), 
+		return this->RegisterTable(TConstArrayView<const UScriptStruct*>({ ColumnTypes::StaticStruct()... }),
 			TableName, FTableRegistrationOptions{ .SourceTable = SourceTable });
 	}
 #endif
@@ -246,8 +246,8 @@ CapabilityStart(CurrentBatchInfo, EContextCapabilityFlags::SupportsBatch)
 
 	/**
 	 * Utility function to iterate over each individual cell in the rows in this batch for the requested columns.
-	 * Example: ForEachRow([](RowHandle Row, const ColumnA&, const ColumnB&), ArgA, ArgB); 
-	 *		where ArgA is a TBatch<ColumnA> or TConstBatch<ColumnA> (a.k.a. TBatch<const ColumnA>) and 
+	 * Example: ForEachRow([](RowHandle Row, const ColumnA&, const ColumnB&), ArgA, ArgB);
+	 *		where ArgA is a TBatch<ColumnA> or TConstBatch<ColumnA> (a.k.a. TBatch<const ColumnA>) and
 	 *		ArgB is a TBatch<ColumnB> or TConstBatch<ColumnB> (a.k.a. TBatch<const ColumnB>) argument in the query callback function.
 	 */
 	template<typename CallbackType, typename... Args>
@@ -266,7 +266,7 @@ CapabilityStart(CurrentBatchInfo, EContextCapabilityFlags::SupportsBatch)
 	/**
 	 * Utility function to iterate over each individual cell in the rows in this batch for the requested columns.
 	 * Example: ForEachRow([](RowHandle Row, ColumnA&, const ColumnB&), ArgA, ArgB);
-	 *		where ArgA is a TBatch<ColumnA> and ArgB is a TConstBatch<ColumnB> (a.k.a. TBatch<const ColumnB>) 
+	 *		where ArgA is a TBatch<ColumnA> and ArgB is a TConstBatch<ColumnB> (a.k.a. TBatch<const ColumnB>)
 	 *		or TBatch<ColumnB> argument in the query callback function.
 	 */
 	template<typename CallbackType, typename... Args>
@@ -289,18 +289,52 @@ CapabilityEnd(CurrentBatchInfo)
  */
 CapabilityStart(DynamicColumnInfo, EContextCapabilityFlags::SupportsSingle | EContextCapabilityFlags::SupportsBatch)
 	/**
+	 * Generates or retrieves the type information for a dynamic column instance.
+	 * If the dynamic column has not been generated yet, it will be created and then returned.
+	 * The TemplateType must be a type derived from FColumn or FTag and declared with
+	 * meta=(EditorDataStorage_DynamicColumnTemplate). Passing anything else is a programmer error and triggers a
+	 * fatal check. Returns nullptr if Identifier is None.
+	 */
+	Function2(DynamicColumnInfo, const UScriptStruct*, GenerateDynamicColumnType, (const UScriptStruct&, TemplateType), (const FName&, Identifier))
+
+	/**
 	 * Finds the type information for a dynamic column.
 	 * If the dynamic column has not been generated, then return nullptr
 	 * The TemplateType may be a type derived from either FColumn or FTag, anything else will return nullptr
 	 */
 	ConstFunction2(DynamicColumnInfo, const UScriptStruct*, FindDynamicColumnType, (const UScriptStruct&, TemplateType), (const FName&, Identifier))
-	
+
 	/**
 	 * Executes the given callback for each known dynamic column that derives from the base template provided.
 	 */
 	ConstFunction2(DynamicColumnInfo, void, ForEachDynamicColumnType, (const UScriptStruct&, TemplateType), (TFunctionRef<void(const UScriptStruct& Type)>, Callback))
 
 #if defined(WithWrappers)
+	/**
+	 * Generates or retrieves the type information for a dynamic column instance.
+	 * The DynamicColumnTemplateType may be a type derived from either FColumn or FTag, anything else will result in a compile error. 
+	 */
+	template<TDynamicColumnTemplate DynamicColumnTemplateType>
+	const UScriptStruct* GenerateDynamicColumnType(const FName& Identifier)
+	{
+		return this->GenerateDynamicColumnType(*DynamicColumnTemplateType::StaticStruct(), Identifier);
+	}
+
+	/**
+	 * Generates or retrieves the type information for a dynamic column instance using a compile-time identifier.
+	 * The DynamicColumnTemplateType may be a type derived from either FColumn or FTag, anything else will result in a compile error.
+	 */
+	template<TDynamicColumnTemplate DynamicColumnTemplateType, TVariantName Identifier>
+	const UScriptStruct* GenerateDynamicColumnType()
+	{
+		return this->GenerateDynamicColumnType(*DynamicColumnTemplateType::StaticStruct(),
+			[]()
+			{
+				static FName Name = Identifier.GetName();
+				return Name;
+			}());
+	}
+
 	/**
 	 * Finds the type information for a dynamic column.
 	 * If the dynamic column has not been generated, then return nullptr
@@ -311,7 +345,7 @@ CapabilityStart(DynamicColumnInfo, EContextCapabilityFlags::SupportsSingle | ECo
 	{
 		return this->FindDynamicColumnType(*DynamicColumnTemplateType::StaticStruct(), Identifier);
 	}
-	
+
 	/**
 	 * Finds the type information for a dynamic column.
 	 * If the dynamic column has not been generated, then return nullptr
@@ -329,11 +363,10 @@ CapabilityStart(DynamicColumnInfo, EContextCapabilityFlags::SupportsSingle | ECo
 	}
 
 	/**
-	 * Finds the type information for a dynamic column.
-	 * If the dynamic column has not been generated, then return nullptr
-	 * The ColumnType can be any TColumn but TColumns without a name or dynamic column type will return a nullptr.
+	 * Finds the type information for a dynamic column, or nullptr if it has not been generated.
+	 * ColumnType must describe a dynamic column template.
 	 */
-	template<TColumnDescType ColumnType>
+	template<TDynamicColumnSelectorType ColumnType>
 	const UScriptStruct* FindDynamicColumnType(const ColumnType& Column) const
 	{
 		return Column.TypeInfo
@@ -343,7 +376,7 @@ CapabilityStart(DynamicColumnInfo, EContextCapabilityFlags::SupportsSingle | ECo
 
 	/**
 	 * Executes the given callback for each known dynamic column that derives from the base template provided.
-	 * The DynamicColumnTemplateType may be a type derived from either FColumn or FTag, anything else will result in a compile error. 
+	 * The DynamicColumnTemplateType may be a type derived from either FColumn or FTag, anything else will result in a compile error.
 	 */
 	template<TDynamicColumnTemplate DynamicColumnTemplateType>
 	void ForEachDynamicColumnType(TFunctionRef<void(const UScriptStruct& Type)> Callback) const
@@ -351,13 +384,30 @@ CapabilityStart(DynamicColumnInfo, EContextCapabilityFlags::SupportsSingle | ECo
 		this->ForEachDynamicColumnType(*DynamicColumnTemplateType::StaticStruct(), Callback);
 	}
 
-	DeprecatedFunction(5.8, "Please one of the new versions of FindDynamicColumnType.")
+	/** Deprecated at 6.0 as part of the *Type suffix rename. Use ForEachDynamicColumnType instead. */
+	DeprecatedFunction(6.0, "Use ForEachDynamicColumnType instead.")
+	void ForEachDynamicColumn(const UScriptStruct& Template, TFunctionRef<void(const UScriptStruct& Type)> Callback) const
+	{
+		this->ForEachDynamicColumnType(Template, Callback);
+	}
+
+	/** @see ForEachDynamicColumn(const UScriptStruct&, ...) */
+	template<TDynamicColumnTemplate DynamicColumnTemplateType>
+	DeprecatedFunction(6.0, "Use ForEachDynamicColumnType instead.")
+	void ForEachDynamicColumn(TFunctionRef<void(const UScriptStruct& Type)> Callback) const
+	{
+		this->ForEachDynamicColumnType(*DynamicColumnTemplateType::StaticStruct(), Callback);
+	}
+
+	/** @deprecated Use a FindDynamicColumnType overload that takes a template type and identifier. */
+	DeprecatedFunction(6.0, "Use one of the FindDynamicColumnType overloads that take a template type and identifier.")
 	const UScriptStruct* FindDynamicColumnType(const FDynamicColumnDescription& Description) const
 	{
 		return Description.TemplateType ? this->FindDynamicColumnType(*Description.TemplateType, Description.Identifier) : nullptr;
 	}
 
-	DeprecatedFunction(5.8, "Please one of the new versions of FindDynamicColumnType.")
+	/** @see FindDynamicColumnType(const FDynamicColumnDescription&) */
+	DeprecatedFunction(6.0, "Use one of the FindDynamicColumnType overloads that take a template type and identifier.")
 	const UScriptStruct* FindDynamicColumn(const FDynamicColumnDescription& Description) const
 	{
 		return Description.TemplateType ? this->FindDynamicColumnType(*Description.TemplateType, Description.Identifier) : nullptr;

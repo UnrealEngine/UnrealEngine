@@ -3,12 +3,12 @@
 #pragma once
 
 #include "DataStorage/CommonTypes.h"
+#include "UObject/Class.h"
 #include "UObject/WeakObjectPtrTemplates.h"
 
 #include "TypedElementTypeInfoColumns.generated.h"
 
 class UClass;
-class UScriptStruct;
 
 /**
  * Column that stores type information for classes.
@@ -42,4 +42,49 @@ struct UE_EXPERIMENTAL(5.8, "This column may be removed and replaced with some o
 	GENERATED_BODY()
 
 	FText TypeDisplayName;
+};
+
+/**
+ * Type information for a column generated from a dynamic column template. Carries the identifier the column was
+ * generated with, so a column can be recognized as dynamically generated and queried for its identifier. The template
+ * is available through GetSuperStruct. This is not a column itself.
+ */
+UCLASS(Transient, MinimalAPI)
+class UTedsDynamicColumn : public UScriptStruct
+{
+	GENERATED_BODY()
+
+public:
+	FName GetIdentifier() const
+	{
+		return Identifier;
+	}
+
+	void SetIdentifier(const FName& InIdentifier)
+	{
+		Identifier = InIdentifier;
+	}
+
+	/**
+	 * Adopts the template's C++ struct ops. A generated column has the template's exact layout, so the template's
+	 * construct, copy and destroy are the correct ones for it. Without this the base class finds no ops for a
+	 * non-native struct and every operation falls back to the property chain, which silently skips members that
+	 * aren't declared UPROPERTY.
+	 * Assigning before calling Super also keeps the base out of its deferred-lookup branch, which is the only
+	 * place STRUCT_Native gets set. Super still derives every computed flag from the adopted ops.
+	 */
+	virtual void PrepareCppStructOps() override
+	{
+		if (CppStructOps == nullptr)
+		{
+			if (const UScriptStruct* Template = Cast<UScriptStruct>(GetSuperStruct()))
+			{
+				CppStructOps = Template->GetCppStructOps();
+			}
+		}
+		Super::PrepareCppStructOps();
+	}
+
+private:
+	FName Identifier;
 };

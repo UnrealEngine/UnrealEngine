@@ -870,7 +870,7 @@ void UEditorDataStorage::AddRemoveColumns(UE::Editor::DataStorage::RowHandle Row
 
 		bool bMustAddColumns = Private::ColumnsToBitSets(ColumnsToAdd, FragmentsToAdd, TagsToAdd).MustUpdate();
 		bool bMustRemoveColumns = Private::ColumnsToBitSets(ColumnsToRemove, FragmentsToRemove, TagsToRemove).MustUpdate();
-		
+
 		if (ActiveEditorEntityManager->IsEntityActive(Entity))
 		{
 			FActiveCallScope Scope(*this);
@@ -899,19 +899,19 @@ void UEditorDataStorage::AddRemoveColumns(UE::Editor::DataStorage::RowHandle Row
 
 void UEditorDataStorage::BatchAddRemoveColumns(TConstArrayView<UE::Editor::DataStorage::RowHandle> Rows,
 	TConstArrayView<const UScriptStruct*> ColumnsToAdd, TConstArrayView<const UScriptStruct*> ColumnsToRemove)
-{	
+{
 	using namespace UE::Editor::DataStorage;
-	
+
 	using RowHandleArray = TArray<RowHandle, TInlineAllocator<32>>;
 	using EntityHandleArray = TArray<FMassEntityHandle, TInlineAllocator<32>>;
 	using EntityArchetypeLookup = TMap<FMassArchetypeHandle, EntityHandleArray, TInlineSetAllocator<32>>;
 	using ArchetypeEntityArray = TArray<FMassArchetypeEntityCollection, TInlineAllocator<32>>;
 
 	if (ActiveEditorEntityManager && !Rows.IsEmpty() && (!ColumnsToAdd.IsEmpty() || !ColumnsToRemove.IsEmpty()))
-	{	
+	{
 		FMassElementBitSet ElementsToAdd = Private::ColumnsToBitSets(ColumnsToAdd);
 		FMassElementBitSet ElementsToRemove = Private::ColumnsToBitSets(ColumnsToRemove);
-				
+
 		// Sort rows (entities) into to matching table (archetype) bucket. If a row hasn't been constructed yet, but
 		// only reserved, then queue the command for later execution.
 		EntityArchetypeLookup LookupTable;
@@ -930,7 +930,7 @@ void UEditorDataStorage::BatchAddRemoveColumns(TConstArrayView<UE::Editor::DataS
 				DelayedRows.Add(EntityId);
 			}
 		}
-		
+
 		if (!LookupTable.IsEmpty())
 		{
 			FActiveCallScope Scope(*this);
@@ -1123,15 +1123,6 @@ bool UEditorDataStorage::MatchesColumns(UE::Editor::DataStorage::RowHandle Row, 
 	return false;
 }
 
-const UScriptStruct* UEditorDataStorage::GenerateDynamicColumn(const UE::Editor::DataStorage::FDynamicColumnDescription& Description)
-{
-	return Environment->GenerateDynamicColumn(*Description.TemplateType, Description.Identifier);
-}
-
-void UEditorDataStorage::ForEachDynamicColumn(const UScriptStruct& Template, TFunctionRef<void(const UScriptStruct& Type)> Callback) const
-{
-	return Environment->ForEachDynamicColumn(Template, Callback);
-}
 
 UE::Editor::DataStorage::FHierarchyHandle UEditorDataStorage::RegisterHierarchy(
 	const UE::Editor::DataStorage::FHierarchyRegistrationParams& Params)
@@ -1297,13 +1288,12 @@ UE::Editor::DataStorage::RelationTypeHandle UEditorDataStorage::RegisterRelation
 	auto GenerateAndRegisterCleanup = [this, Handle](bool bEnable, const UScriptStruct* TemplateType, const FName& Identifier)
 		-> const UScriptStruct*
 	{
+		using namespace UE::Editor::DataStorage::Queries;
 		if (!bEnable)
 		{
 			return nullptr;
 		}
-		using namespace UE::Editor::DataStorage::Queries;
-		FDynamicColumnDescription Desc{ .TemplateType = TemplateType, .Identifier = Identifier };
-		const UScriptStruct* Column = GenerateDynamicColumn(Desc);
+		const UScriptStruct* Column = GenerateDynamicColumnType(*TemplateType, Identifier);
 		if (Column)
 		{
 			// Remove the change column from all matching rows at FrameEnd.

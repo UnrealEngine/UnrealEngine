@@ -15,13 +15,16 @@ namespace UE::Editor::DataStorage::Queries
 
 	/**
 	 * Implementation for the DynamicColumnInfo context capability.
-	 * This provides read access to the dynamic columns in order to retrieve information about them from any thread.
+	 * This provides access to the dynamic columns from any thread, both to look up information about them and to
+	 * generate new ones.
 	 * This class provides an implementation block and is not meant to be directly used but should be inherited from
 	 * by a class that's compatible with TQueryContextImpl.
 	 */
 	class FDynamicColumnInfoContextCapability : public ImplementsContextCapability<DynamicColumnInfo>
 	{
 	public:
+		static const UScriptStruct* GenerateDynamicColumnType(
+			IContextEnvironment& Environment, const UScriptStruct& TemplateType, const FName& Identifier);
 		static const UScriptStruct* FindDynamicColumnType(
 			const IContextEnvironment& Environment, const UScriptStruct& TemplateType, const FName& Identifier);
 		static void ForEachDynamicColumnType(

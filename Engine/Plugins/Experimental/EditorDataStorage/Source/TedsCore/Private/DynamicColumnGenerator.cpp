@@ -5,10 +5,11 @@
 #include "AssetDefinitionDefault.h"
 #include "TypedElementDataStorageSharedColumn.h"
 #include "DataStorage/CommonTypes.h"
+#include "Elements/Columns/TypedElementTypeInfoColumns.h"
 #include "Elements/Framework/TypedElementColumnUtils.h"
 #include "Kismet2/ReloadUtilities.h"
 #include "Queries/TypedElementExtendedQueryStore.h"
-#include "UObject/MetaData.h"
+#include "UObject/GarbageCollection.h"
 #include "UObject/Package.h"
 #include "Mass/EntityManager.h"
 
@@ -21,159 +22,202 @@ namespace UE::Editor::DataStorage
 		QueryStore = &InQueryStore;
 	}
 
+	FDynamicColumnGenerator::~FDynamicColumnGenerator()
+	{
+		check(IsInGameThread());
+		for (const FGeneratedColumnRecord& Record : GeneratedColumnData)
+		{
+			Record.Type->RemoveFromRoot();
+		}
+		// Unrooting the package last lets it and the structs it owns collect together.
+		if (DynamicColumnPackage != nullptr)
+		{
+			DynamicColumnPackage->RemoveFromRoot();
+		}
+	}
+
 	FDynamicColumnGeneratorInfo FDynamicColumnGenerator::GenerateColumn(const UScriptStruct& Template, const FName& Identifier)
 	{
-		const FTemplateIdKey Key
-		{
-			.Template = Template,
-			.Identifier = Identifier,
-		};
-
 		if (!ensureMsgf(!Identifier.IsNone(), TEXT("Identifier cannot be None")))
 		{
 			return FDynamicColumnGeneratorInfo
 			{
 				.Type = nullptr,
 				.Template = nullptr,
-				.bNewlyGenerated = false
+				.Identifier = FName()
 			};
 		}
-	
-		FDynamicColumnGeneratorInfo GeneratedColumnInfo;
-		UE_MT_SCOPED_WRITE_ACCESS(AccessDetector);
-		
+
+		const FTemplateIdKey Key
 		{
-			const int32* GeneratedColumnIndex = TemplateIdLookup.Find(Key);
-			if (GeneratedColumnIndex != nullptr)
+			.Template = Template,
+			.Identifier = Identifier,
+		};
+
+		// Hot path: shared read lock. This avoids write contention for already-registered columns.
+		{
+			FReadScopeLock ReadLock(RWLock);
+			if (const int32* GeneratedColumnIndex = TemplateIdLookup.Find(Key))
 			{
-				const FGeneratedColumnRecord& GeneratedColumnRecord = GeneratedColumnData[*GeneratedColumnIndex];
-				GeneratedColumnInfo.Type = GeneratedColumnRecord.Type;
-				GeneratedColumnInfo.Template = GeneratedColumnRecord.Template;
-				GeneratedColumnInfo.bNewlyGenerated = false;
-				return GeneratedColumnInfo;
-			}		
+				const FGeneratedColumnRecord& Record = GeneratedColumnData[*GeneratedColumnIndex];
+				return FDynamicColumnGeneratorInfo
+				{
+					.Type = Record.Type,
+					.Template = Record.Template,
+					.Identifier = Record.Identifier
+				};
+			}
 		}
-		
-		auto IsValidType = [](const UScriptStruct& Template)
+
+		checkf(Template.IsChildOf(FColumn::StaticStruct()) ||
+			Template.IsChildOf(FTag::StaticStruct()) ||
+			Template.IsChildOf(FTedsSharedColumn::StaticStruct()),
+			TEXT("Template struct [%s] must derive from Column, Tag or SharedColumn"), *Template.GetName());
+		checkf(ColumnUtils::IsDynamicTemplate(&Template),
+			TEXT("Template struct [%s] must be declared with 'meta=(EditorDataStorage_DynamicColumnTemplate)'"), *Template.GetName());
+		checkf(Template.GetCppStructOps() != nullptr && Template.IsNative(), TEXT("Can only create column from native struct"));
+
+		// Build the object name before acquiring any lock — purely const string operations.
+		TStringBuilder<256> ObjectNameBuilder;
+		ObjectNameBuilder.Append(Template.GetName());
+		ObjectNameBuilder.Append(TEXT("::"));
+		ObjectNameBuilder.Append(Identifier.ToString());
+		const FName ObjectName = FName(ObjectNameBuilder);
+
+		// GCGuard before the write lock so a GC wait does not stall hot-path readers. The write lock serializes
+		// NewObject, keeping ObjectName unique in the package.
+		FGCScopeGuard GCGuard;
+		FWriteScopeLock WriteLock(RWLock);
+
+		// Another thread may have created the column while we waited for either lock.
+		if (const int32* GeneratedColumnIndex = TemplateIdLookup.Find(Key))
 		{
-			return
-				Template.IsChildOf(FColumn::StaticStruct()) ||
-				Template.IsChildOf(FTag::StaticStruct()) ||
-				Template.IsChildOf(FTedsSharedColumn::StaticStruct());
-		};
-		auto HasTemplateMetadata = [](const UScriptStruct& Template)
-		{
-			return UE::Editor::DataStorage::ColumnUtils::IsDynamicTemplate(&Template);
-		};
-		bool bCanUseTemplate = true;
-		if (!IsValidType(Template))
-		{
-			ensureAlwaysMsgf(false,  TEXT("Template struct [%s] must derive from Column, Tag or SharedColumn"), *Template.GetName());
-			bCanUseTemplate = false;
-		}
-		if (!HasTemplateMetadata(Template))
-		{
-			ensureAlwaysMsgf(false,  TEXT("Template struct [%s] must be declared with 'meta=(EditorDataStorage_DynamicColumnTemplate)'"), *Template.GetName());
-			bCanUseTemplate = false;
-		}
-		if (!bCanUseTemplate)
-		{
+			const FGeneratedColumnRecord& Record = GeneratedColumnData[*GeneratedColumnIndex];
 			return FDynamicColumnGeneratorInfo
 			{
-				.Type = nullptr,
-				.Template = nullptr,
-				.bNewlyGenerated = false
+				.Type = Record.Type,
+				.Template = Record.Template,
+				.Identifier = Record.Identifier
 			};
 		}
 
-		TemplateTypeLookup.Add(&Template);
-	
+		// Rooted so the package outlives GC independently of the structs it owns.
+		if (DynamicColumnPackage == nullptr)
 		{
-			checkf(Template.GetCppStructOps() != nullptr && Template.IsNative(), TEXT("Can only create column from native struct"));
+			DynamicColumnPackage = NewObject<UPackage>(nullptr, TEXT("/Engine/TedsDynamicColumns"), RF_Transient);
+			DynamicColumnPackage->AddToRoot();
+			// NewObject sets Async off the game thread; leaving it set would trip CancelAsyncLoading.
+			DynamicColumnPackage->AtomicallyClearInternalFlags(EInternalObjectFlags::Async);
+		}
 
-			TStringBuilder<256> ObjectNameBuilder;
-			ObjectNameBuilder.Append(Template.GetName());
-			ObjectNameBuilder.Append(TEXT("::"));
-			ObjectNameBuilder.Append(Identifier.ToString());
+		UTedsDynamicColumn* NewScriptStruct = NewObject<UTedsDynamicColumn>(DynamicColumnPackage, ObjectName);
+		NewScriptStruct->SetIdentifier(Identifier);
+		// FDynamicColumnGenerator is not a UObject, so it cannot keep these alive by reference.
+		NewScriptStruct->AddToRoot();
+		// Must precede PrepareCppStructOps, which takes the template's CppStructOps from the super struct.
+		NewScriptStruct->SetSuperStruct(&const_cast<UScriptStruct&>(Template));
+		NewScriptStruct->Bind();
+		NewScriptStruct->PrepareCppStructOps();
+		// GCGuard keeps the UClass pointers StaticLink reads stable.
+		NewScriptStruct->StaticLink(true);
+		// NewObject sets Async off the game thread; leaving it set would trip CancelAsyncLoading.
+		NewScriptStruct->AtomicallyClearInternalFlags(EInternalObjectFlags::Async);
 
-			const FName ObjectName = FName(ObjectNameBuilder);
+		// Under the write lock, so no reader sees a record that is missing from a lookup.
+		const int32 Index = GeneratedColumnData.Emplace(FGeneratedColumnRecord
+		{
+			.Identifier = Identifier,
+			.Template = &Template,
+			.Type = NewScriptStruct
+		});
+		TemplateIdLookup.Add(Key, Index);
+		GeneratedTypeLookup.Add(NewScriptStruct, Index);
 
-			// Per-column transient package. Isolates this struct's metadata map from any
-			// shared package whose metadata other systems may write to concurrently.
-			TStringBuilder<256> PackagePathBuilder;
-			PackagePathBuilder.Append(TEXT("/Engine/TedsDynamicColumns/"));
-			PackagePathBuilder.Append(Template.GetName());
-			PackagePathBuilder.Append(TEXT("_"));
-			Identifier.AppendString(PackagePathBuilder);
-			UPackage* ColumnPackage = NewObject<UPackage>(nullptr, *FString(PackagePathBuilder), RF_Transient);
+		// Deferred because the query store is game-thread only. The struct itself is already usable.
+		ActivePendingQueryStoreNotifications->Add(Index);
 
-			UScriptStruct* NewScriptStruct = NewObject<UScriptStruct>(ColumnPackage, ObjectName);
-			// Ensure it is not garbage collected
-			// FDynamicColumnGenerator is not a UObject and thus does not participate in GC.
-			// The column's package is kept alive via the struct's Outer reference.
-			NewScriptStruct->AddToRoot();
-	
-			// New struct subclasses the template to allow for casting back to template and usage of CppStructOps
-			// for copy/move.
-			NewScriptStruct->SetSuperStruct(&const_cast<UScriptStruct&>(Template));
-			
-			NewScriptStruct->Bind();
-			NewScriptStruct->PrepareCppStructOps();
-			NewScriptStruct->StaticLink(true);
-			// Set metadata to indicate that this struct is derived from a dynamic template
-			// The value will contain the identifier
-			TStringBuilder<256> IdentifierStringBuilder;
-			Identifier.AppendString(IdentifierStringBuilder);
-			ColumnPackage->GetMetaData().SetValue(NewScriptStruct, TEXT("EditorDataStorage_DerivedFromDynamicTemplate"), IdentifierStringBuilder.ToString());
-			const int32 Index = GeneratedColumnData.Emplace(FGeneratedColumnRecord
+		return FDynamicColumnGeneratorInfo
+		{
+			.Type = NewScriptStruct,
+			.Template = &Template,
+			.Identifier = Identifier
+		};
+	}
+
+	void FDynamicColumnGenerator::DrainPendingQueryStoreNotifications()
+	{
+		check(IsInGameThread());
+
+		if (HasPendingQueryStoreNotifications())
+		{
+			TArray<int32>* Draining;
 			{
-				.Identifier = Identifier,
-				.Template = &Template,
-				.Type = NewScriptStruct
-			});
-			
-			TemplateIdLookup.Add(Key, Index);
-			GeneratedTypeLookup.Add(NewScriptStruct, Index);
-			
-			GeneratedColumnInfo.Type = NewScriptStruct;
-			GeneratedColumnInfo.Template = &Template;
-			GeneratedColumnInfo.bNewlyGenerated = true;
+				FWriteScopeLock WriteLock(RWLock);
+				Draining = ActivePendingQueryStoreNotifications;
+				ActivePendingQueryStoreNotifications = (Draining == &PendingQueryStoreNotifications[0])
+					? &PendingQueryStoreNotifications[1]
+					: &PendingQueryStoreNotifications[0];
+			}
+
+			// Resolving needs the lock since a concurrent GenerateColumn can reallocate GeneratedColumnData.
+			// Notifying must not hold it: the query store is free to generate further columns, which land in
+			// the buffer swapped in above. Inline storage because the per-frame count is small.
+			TArray<FDynamicColumnGeneratorInfo, TInlineAllocator<16>> ToNotify;
+			ToNotify.Reserve(Draining->Num());
+			{
+				FReadScopeLock ReadLock(RWLock);
+				for (const int32 Index : *Draining)
+				{
+					const FGeneratedColumnRecord& Record = GeneratedColumnData[Index];
+					ToNotify.Add(FDynamicColumnGeneratorInfo
+						{
+							.Type = Record.Type,
+							.Template = Record.Template,
+							.Identifier = Record.Identifier
+						});
+				}
+			}
+			// Emptied even without a query store, or FEnvironment::FlushCommands would spin on it.
+			Draining->Reset();
 
 			if (QueryStore)
 			{
-				QueryStore->NotifyNewDynamicColumn(GeneratedColumnInfo);
+				for (const FDynamicColumnGeneratorInfo& Info : ToNotify)
+				{
+					QueryStore->NotifyNewDynamicColumn(Info);
+				}
 			}
-			
-			return GeneratedColumnInfo;
 		}
+	}
+
+	bool FDynamicColumnGenerator::HasPendingQueryStoreNotifications() const
+	{
+		FReadScopeLock ReadLock(RWLock);
+		return !ActivePendingQueryStoreNotifications->IsEmpty();
 	}
 
 	void FDynamicColumnGenerator::ForEachDynamicColumn(const UScriptStruct& Template, TFunctionRef<void(const FDynamicColumnGeneratorInfo&)> Callback) const
 	{
-		UE_MT_SCOPED_READ_ACCESS(AccessDetector);
+		FReadScopeLock ReadLock(RWLock);
 
 		for (const FGeneratedColumnRecord& Record : GeneratedColumnData)
 		{
 			if (Record.Type->IsChildOf(&Template))
 			{
-				FDynamicColumnGeneratorInfo Info;
-				Info.Template = &Template;
-				Info.Type = Record.Type;
-				Info.bNewlyGenerated = false;
-				Callback(Info);
+				Callback(FDynamicColumnGeneratorInfo
+					{
+						.Type = Record.Type,
+						.Template = Record.Template,
+						.Identifier = Record.Identifier
+					});
 			}
 		}
 	}
 
-	bool FDynamicColumnGenerator::IsDynamicTemplate(const UScriptStruct& InCandidate) const
-	{
-		return TemplateTypeLookup.Find(&InCandidate) != nullptr;
-	}
-
 	const UScriptStruct* FDynamicColumnGenerator::FindByTemplateId(const UScriptStruct& Template, const FName& Identifier) const
 	{
-		UE_MT_SCOPED_READ_ACCESS(AccessDetector);
-	
+		FReadScopeLock ReadLock(RWLock);
+
 		const int32* IndexPtr = TemplateIdLookup.Find(FTemplateIdKey{
 			.Template = Template,
 			.Identifier = Identifier
@@ -187,7 +231,7 @@ namespace UE::Editor::DataStorage
 
 	bool FDynamicColumnGenerator::FindByGeneratedType(const UScriptStruct& GeneratedType, FDynamicColumnGeneratorInfo& Out) const
 	{
-		UE_MT_SCOPED_READ_ACCESS(AccessDetector);
+		FReadScopeLock ReadLock(RWLock);
 
 		const int32* IndexPtr = GeneratedTypeLookup.Find(&GeneratedType);
 		if (IndexPtr)
@@ -195,7 +239,7 @@ namespace UE::Editor::DataStorage
 			const FGeneratedColumnRecord& Record = GeneratedColumnData[*IndexPtr];
 			Out.Type = Record.Type;
 			Out.Template = Record.Template;
-			Out.bNewlyGenerated = false;
+			Out.Identifier = Record.Identifier;
 			return true;
 		}
 		return false;
@@ -206,27 +250,25 @@ namespace UE::Editor::DataStorage
 		, ColumnGenerator(InColumnGenerator)
 	{
 	}
-	
+
 	FConstSharedStruct FValueTagManager::GenerateValueTag(const FValueTag& InTag, const FName& InValue)
 	{
-		TPair<FValueTag, FName> Pair(InTag, InValue);
-	
-		UE_MT_SCOPED_WRITE_ACCESS(AccessDetector);
-		
-		const UScriptStruct* ColumnType = GenerateColumnType(InTag);
-		const FTedsValueTagColumn Overlay
+		FConstSharedStruct SharedStruct;
+		if (const UScriptStruct* ColumnType = GenerateColumnType(InTag))
 		{
-			.Value = InValue
-		};
-		
-		const FConstSharedStruct& SharedStruct = EntityManager.GetOrCreateConstSharedFragment(*ColumnType, reinterpret_cast<const uint8*>(&Overlay));
+			const FTedsValueTagColumn Overlay
+			{
+				.Value = InValue
+			};
+			SharedStruct = EntityManager.GetOrCreateConstSharedFragment(*ColumnType, reinterpret_cast<const uint8*>(&Overlay));
+		}
 		return SharedStruct;
 	}
-	
+
 	const UScriptStruct* FValueTagManager::GenerateColumnType(const FValueTag& Tag)
 	{
 		const FDynamicColumnGeneratorInfo GeneratedColumnType = ColumnGenerator.GenerateColumn(*FTedsValueTagColumn::StaticStruct(), Tag.GetName());
-		
+
 		return GeneratedColumnType.Type;
 	}
 } // namespace UE::Editor::DataStorage

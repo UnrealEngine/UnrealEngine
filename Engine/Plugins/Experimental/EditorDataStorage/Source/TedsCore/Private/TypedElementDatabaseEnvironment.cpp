@@ -170,6 +170,16 @@ namespace UE::Editor::DataStorage
 		return DynamicColumnGenerator.GenerateColumn(Template, Identifier).Type;
 	}
 
+	FDynamicColumnGenerator& FEnvironment::GetDynamicColumnGenerator()
+	{
+		return DynamicColumnGenerator;
+	}
+
+	const FDynamicColumnGenerator& FEnvironment::GetDynamicColumnGenerator() const
+	{
+		return DynamicColumnGenerator;
+	}
+
 	FConstSharedStruct FEnvironment::GenerateValueTag(const FValueTag& Tag, const FName& Value)
 	{
 		return ValueTagManager.GenerateValueTag(Tag, Value);
@@ -183,12 +193,12 @@ namespace UE::Editor::DataStorage
 	void FEnvironment::ForEachDynamicColumn(const UScriptStruct& Template, TFunctionRef<void(const UScriptStruct& Type)> Callback) const
 	{
 		DynamicColumnGenerator.ForEachDynamicColumn(Template, [Callback](const FDynamicColumnGeneratorInfo& Info)
-    		{
-    			if (Info.Type)
-    			{
-    				Callback(*Info.Type);
-    			}
-    		});
+			{
+				if (Info.Type)
+				{
+					Callback(*Info.Type);
+				}
+			});
 	}
 
 	void FEnvironment::NextUpdateCycle()
@@ -196,7 +206,7 @@ namespace UE::Editor::DataStorage
 		Queries.UpdateActivatableQueries();
 		FlushCommands();
 		ScratchBuffer.BatchDelete();
-		
+
 		UpdateCycleId++;
 	}
 
@@ -220,12 +230,13 @@ namespace UE::Editor::DataStorage
 		while (true)
 		{
 			TSharedPtr<FMassCommandBuffer> MassCommandBuffer = GetSharedMassCommandBuffer();
-			bool bFlushMassCommandBuffer = MassCommandBuffer.IsValid() && MassCommandBuffer->HasPendingCommands();
-			
+			const bool bFlushMassCommandBuffer = MassCommandBuffer.IsValid() && MassCommandBuffer->HasPendingCommands();
+			const bool bHasKnownPendingFlushes = bFlushMassCommandBuffer || DynamicColumnGenerator.HasPendingQueryStoreNotifications();
+
 			TArray<FEnvironmentCommand>* ProcessingQueue;
 			{
 				TUniqueLock<FMutex> Lock(CommandQueueMutex);
-				if (!bFlushMassCommandBuffer && ActiveCommandQueue->IsEmpty())
+				if (!bHasKnownPendingFlushes && ActiveCommandQueue->IsEmpty())
 				{
 					return;
 				}
@@ -244,6 +255,10 @@ namespace UE::Editor::DataStorage
 				Command.CommandFunction(Command.CommandData);
 			}
 			ProcessingQueue->SetNum(0, EAllowShrinking::No);
+
+			// Drained after all commands have run, so columns those commands generated are announced in
+			// this same iteration rather than waiting for the next one.
+			DynamicColumnGenerator.DrainPendingQueryStoreNotifications();
 		}
 	}
 } // namespace UE::Editor::DataStorage
