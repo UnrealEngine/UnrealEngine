@@ -29,6 +29,15 @@ USTRUCT(meta = (Abstract, NodeColor="0.262745, 0.8, 0, 0.229412", Category = "Dy
 struct FRigUnit_DynamicHierarchyBaseMutable : public FRigUnitMutable
 {
 	GENERATED_BODY()
+
+	virtual bool CanSpawnElements() const
+	{
+		return false;
+	}
+	
+#if WITH_EDITOR
+	UE_API static TArray<const UStruct*> GetUnitStructsForSpawning();
+#endif
 };
 
 /**
@@ -349,6 +358,11 @@ struct FRigUnit_HierarchyImportFromSkeleton : public FRigUnit_DynamicHierarchyBa
 	RIGVM_METHOD()
 	virtual void Execute() override;
 
+	virtual bool CanSpawnElements() const override
+	{
+		return true;
+	}
+
 	// The namespace to use when importing bones and curves
 	UPROPERTY(meta = (Input))
 	FName NameSpace;
@@ -413,6 +427,11 @@ struct FRigUnit_HierarchyAddElement : public FRigUnit_DynamicHierarchyBaseMutabl
 	{
 		Parent = Item = FRigElementKey(NAME_None, ERigElementType::Bone);
 		Name = NAME_None;
+	}
+
+	virtual bool CanSpawnElements() const override
+	{
+		return true;
 	}
 
 	virtual ERigElementType GetElementTypeToSpawn() const { return ERigElementType::None; }
