@@ -9,10 +9,9 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(DataflowMeshAttributesTransferNodes)
 
-using namespace UE::Dataflow;
 using namespace UE::Geometry;
 
-FTransferMeshAttributesDataflowNode::FTransferMeshAttributesDataflowNode(const FNodeParameters& InParam, FGuid InGuid)
+FTransferMeshAttributesDataflowNode::FTransferMeshAttributesDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
 	: FDataflowNode(InParam, InGuid)
 	, All(FDataflowFunctionProperty::FDelegate::CreateRaw(this, &FTransferMeshAttributesDataflowNode::AddAllAttributes))
 	, None(FDataflowFunctionProperty::FDelegate::CreateRaw(this, &FTransferMeshAttributesDataflowNode::RemoveAllAttributes))
@@ -22,7 +21,7 @@ FTransferMeshAttributesDataflowNode::FTransferMeshAttributesDataflowNode(const F
 	RegisterInputConnection(&SourceMesh);
 }
 
-void FTransferMeshAttributesDataflowNode::Evaluate(FContext& Context, const FDataflowOutput* Out) const
+void FTransferMeshAttributesDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
 {
 	if (!Out->IsA(&Mesh))
 	{
@@ -58,7 +57,7 @@ void FTransferMeshAttributesDataflowNode::Evaluate(FContext& Context, const FDat
 	SetValue(Context, NewMesh, &Mesh);
 }
 
-void FTransferMeshAttributesDataflowNode::AddAllAttributes(FContext& Context)
+void FTransferMeshAttributesDataflowNode::AddAllAttributes(UE::Dataflow::FContext& Context)
 {
 	AttributeProxies.Reset();
 	AttributeProxies.Add(FInstancedStruct::Make<FDataflowSkeletonProxy>());
@@ -68,12 +67,12 @@ void FTransferMeshAttributesDataflowNode::AddAllAttributes(FContext& Context)
 	AttributeProxies.Add(FInstancedStruct::Make<FDataflowPolygroupProxy>());
 }
 
-void FTransferMeshAttributesDataflowNode::RemoveAllAttributes(FContext& Context)
+void FTransferMeshAttributesDataflowNode::RemoveAllAttributes(UE::Dataflow::FContext& Context)
 {
 	AttributeProxies.Reset();
 }
 
-void FTransferMeshAttributesDataflowNode::TransferProxies(FContext& Context, const FDynamicMesh3& InSrcDynaMesh, FDynamicMesh3& InOutDstDynaMesh) const
+void FTransferMeshAttributesDataflowNode::TransferProxies(UE::Dataflow::FContext& Context, const FDynamicMesh3& InSrcDynaMesh, FDynamicMesh3& InOutDstDynaMesh) const
 {
 	const FDynamicMeshAttributeSet* SrcAttributes = InSrcDynaMesh.Attributes();
 	
