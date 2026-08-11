@@ -103,6 +103,13 @@ namespace UbaJobProcessorOptions
 		bDetailedTrace,
 		TEXT("If true, a UBA will output detailed trace file containing additional diagnostic information."));
 
+	static int32 TraceReserveSizeMB = 1024;
+	static FAutoConsoleVariableRef CVarTraceReserveSizeMB(
+		TEXT("r.UbaController.TraceReserveSizeMB"),
+		TraceReserveSizeMB,
+		TEXT("Maximum size of a UBA session's trace. Only address space is reserved up front; memory is committed as the trace grows.\n")
+		TEXT("Entries written past this ceiling are dropped and the trace is truncated; a full cook worker session can exceed the UBA default of 128MB."));
+
 	enum EUbaLogVerbosity
 	{
 		UbaLogVerbosity_Default = 0, // foward erros and warnings only
@@ -538,6 +545,8 @@ void FUbaJobProcessor::StartUba()
 		ConfigTable_AddValueBool(*SessionTable,    TC("TraceEnabled"), true);
 		ConfigTable_AddValueString(*SessionTable,  TC("TraceOutputFile"), TCHAR_TO_UBASTRING(*TraceOutputFilename));
 		ConfigTable_AddValueBool(*SessionTable,    TC("DetailedTrace"), UbaJobProcessorOptions::bDetailedTrace);
+		// this is just a virtual address space reservation; allocation will only grow to this size if sessions persist for a very long time
+		ConfigTable_AddValueU32(*SessionTable,     TC("TraceReserveSizeMB"), (uint32)UbaJobProcessorOptions::TraceReserveSizeMB);
 		ConfigTable_AddValueString(*SessionTable,  TC("TraceName"), TCHAR_TO_UBASTRING(*TraceName));
 		if (UbaJobProcessorOptions::bUseTraceChannel)
 		{
