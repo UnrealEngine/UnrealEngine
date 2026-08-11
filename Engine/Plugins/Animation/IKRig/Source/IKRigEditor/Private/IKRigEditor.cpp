@@ -17,6 +17,7 @@
 #include "RetargetEditor/IKRetargeterThumbnailRenderer.h"
 #include "RetargetEditor/IKRetargetOpDetails.h"
 #include "RetargetEditor/IKRetargetOverrideCustomization.h"
+#include "RetargetEditor/BoneNamePairCustomization.h"
 #include "Retargeter/IKRetargetOps.h"
 #include "RigEditor/IKRigCommands.h"
 #include "RigEditor/IKRigEditMode.h"
@@ -124,6 +125,10 @@ void FIKRigEditor::StartupModule()
 	PropertyEditorModule.RegisterCustomPropertyTypeLayout(
 				"RetargetOverrideSet",
 				FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FRetargetOverrideCustomization::MakeInstance));
+	// reusable bone-mapping property
+	PropertyEditorModule.RegisterCustomPropertyTypeLayout(
+				"BoneNamePair",
+				FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FBoneNamePairCustomization::MakeInstance));
 
 	// register a thumbnail renderer for the assets
 	UThumbnailManager::Get().RegisterCustomRenderer(UIKRigDefinition::StaticClass(), UIKRigThumbnailRenderer::StaticClass());

@@ -14,6 +14,27 @@
 #define UE_API IKRIGEDITOR_API
 
 class UIKRetargeterController;
+struct FIKRetargetOpSkeletonProvider;
+
+UINTERFACE(MinimalAPI)
+class URetargetBoneMapSkeletonProvider : public UInterface
+{
+	GENERATED_BODY()
+};
+
+// Interface for retrieving the source/target skeletons associated with a retarget op's bone-mapping
+// properties (e.g. FBoneNamePair) in the details panel. Implemented by UIKRigStructViewer similar
+// to FBoneReference approach
+class IRetargetBoneMapSkeletonProvider
+{
+	GENERATED_BODY()
+
+public:
+
+	virtual USkeleton* GetSourceSkeleton() const PURE_VIRTUAL(IRetargetBoneMapSkeletonProvider::GetSourceSkeleton, return nullptr; );
+
+	virtual USkeleton* GetTargetSkeleton() const PURE_VIRTUAL(IRetargetBoneMapSkeletonProvider::GetTargetSkeleton, return nullptr; );
+};
 
 struct FIKRigStructToView
 {
@@ -58,7 +79,7 @@ struct FIKRigStructToView
 // it is intended to work with FIKRigStructViewerCustomization which simply puts the entire struct in the details panel
 // if you need customization, you need to work with UIKRigStructWrapperBase which allows customized derived classes
 UCLASS(Blueprintable)
-class UIKRigStructViewer : public UObject, public IBoneReferenceSkeletonProvider
+class UIKRigStructViewer : public UObject, public IBoneReferenceSkeletonProvider, public IRetargetBoneMapSkeletonProvider
 {
 	GENERATED_BODY()
 
@@ -128,7 +149,15 @@ public:
 	virtual USkeleton* GetSkeleton(bool& bInvalidSkeletonIsError, const IPropertyHandle* PropertyHandle) override;
 	// ~END IBoneReferenceSkeletonProvider overrides.
 
+	// IRetargetBoneMapSkeletonProvider overrides.
+	virtual USkeleton* GetSourceSkeleton() const override;
+	virtual USkeleton* GetTargetSkeleton() const override;
+	// ~END IRetargetBoneMapSkeletonProvider overrides.
+
 protected:
+
+	// Return the FIKRetargetOpSkeletonProvider base of the struct being viewed or nullptr
+	FIKRetargetOpSkeletonProvider* GetOpSkeletonProvider() const;
 
 	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnNeedsReinitialized, const FName& /*UniqueStructName*/, const FPropertyChangedEvent& /*Modified Property*/);
 	FOnNeedsReinitialized NeedsReinitializedDelegate;
