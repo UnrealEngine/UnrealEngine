@@ -5,6 +5,7 @@
 #include "Engine/NetDriver.h"
 #include "Engine/PackageMapClient.h"
 #include "Engine/World.h"
+#include "GameFramework/Actor.h"
 #include "Iris/ReplicationSystem/ObjectReplicationBridge.h"
 #include "Iris/ReplicationSystem/ReplicationSystem.h"
 
@@ -46,6 +47,32 @@ namespace UE::MTF::Private
 		return UE::Net::FNetIDVariant();
 	}
 
+	UE::Net::FNetIDVariant EnsureNetIDFromUObject(UObject* Object)
+	{
+		const AActor* Actor = Cast<AActor>(Object);
+		if (Actor == nullptr || !Actor->GetIsReplicated())
+		{
+			return MakeNetIDFromUObject(Object);
+		}
+
+		UWorld* World = Object->GetWorld();
+		UNetDriver* NetDriver = World != nullptr ? World->GetNetDriver() : nullptr;
+		if (NetDriver == nullptr || NetDriver->IsUsingIrisReplication() || !NetDriver->GetNetGuidCache().IsValid())
+		{
+			return MakeNetIDFromUObject(Object);
+		}
+
+		FNetGUIDCache& GuidCache = *NetDriver->GetNetGuidCache();
+
+		// GetOrAssignNetGUID reassigns read-only entries, so only mint when there is no entry at all.
+		if (GuidCache.IsNetGUIDAuthority() && IsLiveForHandleResolve(Object) && !GuidCache.GetNetGUID(Object).IsValid())
+		{
+			GuidCache.GetOrAssignNetGUID(Object);
+		}
+
+		return MakeNetIDFromUObject(Object);
+	}
+
 	UObject* ResolveUObjectFromNetIDInWorld(const UE::Net::FNetIDVariant& NetID, UWorld* TargetWorld)
 	{
 		if (!NetID.IsValid() || TargetWorld == nullptr)
@@ -59,19 +86,32 @@ namespace UE::MTF::Private
 			return nullptr;
 		}
 
+		UObject* Resolved = nullptr;
+
 		const UE::Net::FNetIDVariant::FVariantType Variant = NetID.GetVariant();
 		if (Variant.IsType<UE::Net::FNetRefHandle>())
 		{
 			UReplicationSystem* RepSys = NetDriver->GetReplicationSystem();
 			UObjectReplicationBridge* Bridge = RepSys != nullptr ? Cast<UObjectReplicationBridge>(RepSys->GetReplicationBridge()) : nullptr;
-			return Bridge != nullptr ? Bridge->GetReplicatedObject(Variant.Get<UE::Net::FNetRefHandle>()) : nullptr;
+			Resolved = Bridge != nullptr ? Bridge->GetReplicatedObject(Variant.Get<UE::Net::FNetRefHandle>()) : nullptr;
 		}
-
-		if (Variant.IsType<FNetworkGUID>() && NetDriver->GetNetGuidCache().IsValid())
+		else if (Variant.IsType<FNetworkGUID>() && NetDriver->GetNetGuidCache().IsValid())
 		{
-			return NetDriver->GetNetGuidCache()->GetObjectFromNetGUID(Variant.Get<FNetworkGUID>(), /*bIgnoreMustBeMapped=*/true);
+			Resolved = NetDriver->GetNetGuidCache()->GetObjectFromNetGUID(Variant.Get<FNetworkGUID>(), /*bIgnoreMustBeMapped=*/true);
 		}
 
-		return nullptr;
+		return IsLiveForHandleResolve(Resolved) ? Resolved : nullptr;
+	}
+
+	bool IsLiveForHandleResolve(const UObject* Object)
+	{
+		if (!::IsValid(Object))
+		{
+			return false;
+		}
+
+		// The legacy GUID cache re-finds destroyed-but-uncollected actors by cached path; treat mid-destroy as gone, matching Iris EndReplication.
+		const AActor* Actor = Cast<AActor>(Object);
+		return Actor == nullptr || !Actor->IsActorBeingDestroyed();
 	}
 }

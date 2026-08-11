@@ -18,7 +18,7 @@ FActorHandle FActorHandle::FromActor(AActor* Actor, EMTFRoleMask InRoleMask)
 	Out.ServerActor = Actor;
 	Out.RoleMask = InRoleMask;
 	Out.bHasServerActor = Actor != nullptr;
-	Out.NetID = UE::MTF::Private::MakeNetIDFromUObject(Actor);
+	Out.NetID = UE::MTF::Private::EnsureNetIDFromUObject(Actor);
 	if (Actor != nullptr)
 	{
 		Out.ServerActorPath = FSoftObjectPath(Actor);
@@ -42,7 +42,11 @@ void FActorHandle::Refresh(UWorld* TargetWorld)
 		return;
 	}
 
-	NetID = UE::MTF::Private::MakeNetIDFromUObject(ResolveBase(TargetWorld));
+	// A refused resolve (dead or mid-destroy actor) is not evidence the identity is wrong, so keep the last known NetID instead of clearing it.
+	if (AActor* Resolved = ResolveBase(TargetWorld))
+	{
+		NetID = UE::MTF::Private::MakeNetIDFromUObject(Resolved);
+	}
 }
 
 bool FActorHandle::Serialize(FArchive& Ar)
@@ -74,7 +78,7 @@ AActor* FActorHandle::ResolveBase(UWorld* TargetWorld) const
 
 	if (AActor* Server = ServerActor.Get())
 	{
-		if (Server->GetWorld() == TargetWorld)
+		if (Server->GetWorld() == TargetWorld && UE::MTF::Private::IsLiveForHandleResolve(Server))
 		{
 			UE::MTF::Private::FMTFHandleResolveCache::Get().Cache(ServerActorPath, Server);
 			return Server;
@@ -84,7 +88,7 @@ AActor* FActorHandle::ResolveBase(UWorld* TargetWorld) const
 	// Returns a live actor by original path even when the path itself no longer resolves (reparent); proven load-bearing by a join-in-progress reparent test.
 	if (UObject* Cached = UE::MTF::Private::FMTFHandleResolveCache::Get().Lookup(ServerActorPath, TargetWorld))
 	{
-		if (AActor* CachedActor = Cast<AActor>(Cached); CachedActor != nullptr && ::IsValid(CachedActor))
+		if (AActor* CachedActor = Cast<AActor>(Cached); UE::MTF::Private::IsLiveForHandleResolve(CachedActor))
 		{
 			return CachedActor;
 		}
@@ -103,7 +107,7 @@ AActor* FActorHandle::ResolveBase(UWorld* TargetWorld) const
 	{
 		if (UObject* Obj = ServerActorPath.ResolveObject())
 		{
-			if (AActor* Actor = Cast<AActor>(Obj); Actor != nullptr && ::IsValid(Actor) && Actor->GetWorld() == TargetWorld)
+			if (AActor* Actor = Cast<AActor>(Obj); UE::MTF::Private::IsLiveForHandleResolve(Actor) && Actor->GetWorld() == TargetWorld)
 			{
 				UE::MTF::Private::FMTFHandleResolveCache::Get().Cache(ServerActorPath, Actor);
 				return Actor;

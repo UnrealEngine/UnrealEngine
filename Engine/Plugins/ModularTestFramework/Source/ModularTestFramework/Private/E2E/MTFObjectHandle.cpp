@@ -5,13 +5,15 @@
 #include "E2E/MTFHandleResolveCache.h"
 #include "E2E/MTFNetIDDerive.h"
 #include "Engine/World.h"
+#include "GameFramework/Actor.h"
 #include "UObject/UObjectHash.h"
 
 namespace
 {
 	void DeriveSubComponentIdentity(UObject* Object, UE::Net::FNetIDVariant& OutParentNetID, FSoftClassPath& OutLeafClass)
 	{
-		if (Object == nullptr)
+		// An actor is never a sub-component: its outer-chain identity is (level, class), so the class-match traversal would resolve any live actor of that class.
+		if (Object == nullptr || Object->IsA<AActor>())
 		{
 			return;
 		}
@@ -43,7 +45,7 @@ FMTFObjectHandle FMTFObjectHandle::FromObject(UObject* Object, EMTFRoleMask InRo
 	Out.ServerObject = Object;
 	Out.RoleMask = InRoleMask;
 	Out.bHasServerObject = Object != nullptr;
-	Out.NetID = UE::MTF::Private::MakeNetIDFromUObject(Object);
+	Out.NetID = UE::MTF::Private::EnsureNetIDFromUObject(Object);
 
 	if (Object != nullptr)
 	{
@@ -75,6 +77,13 @@ void FMTFObjectHandle::Refresh(UWorld* TargetWorld)
 	}
 
 	UObject* Resolved = ResolveBase(TargetWorld);
+
+	// A refused resolve (dead or mid-destroy object) is not evidence the identity is wrong, so keep the last known one instead of clearing it.
+	if (Resolved == nullptr)
+	{
+		return;
+	}
+
 	NetID = UE::MTF::Private::MakeNetIDFromUObject(Resolved);
 
 	ParentNetID = UE::Net::FNetIDVariant();
@@ -150,7 +159,7 @@ UObject* FMTFObjectHandle::ResolveBase(UWorld* TargetWorld) const
 
 	if (UObject* Server = ServerObject.Get())
 	{
-		if (Server->GetWorld() == TargetWorld)
+		if (Server->GetWorld() == TargetWorld && UE::MTF::Private::IsLiveForHandleResolve(Server))
 		{
 			UE::MTF::Private::FMTFHandleResolveCache::Get().Cache(ServerObjectPath, Server);
 			return Server;
@@ -160,7 +169,7 @@ UObject* FMTFObjectHandle::ResolveBase(UWorld* TargetWorld) const
 	// Returns a live object by original path even when the path itself no longer resolves (reparent); proven load-bearing by a join-in-progress reparent test.
 	if (UObject* Cached = UE::MTF::Private::FMTFHandleResolveCache::Get().Lookup(ServerObjectPath, TargetWorld))
 	{
-		if (::IsValid(Cached))
+		if (UE::MTF::Private::IsLiveForHandleResolve(Cached))
 		{
 			return Cached;
 		}
@@ -186,7 +195,7 @@ UObject* FMTFObjectHandle::ResolveBase(UWorld* TargetWorld) const
 
 	if (!ServerObjectPath.IsNull())
 	{
-		if (UObject* Obj = ServerObjectPath.ResolveObject(); Obj != nullptr && ::IsValid(Obj))
+		if (UObject* Obj = ServerObjectPath.ResolveObject(); UE::MTF::Private::IsLiveForHandleResolve(Obj))
 		{
 			// Subobjects/components/subsystems legitimately return null from GetWorld().
 			UWorld* ObjWorld = Obj->GetWorld();
@@ -226,13 +235,13 @@ UObject* FMTFObjectHandle::ResolveBase(UWorld* TargetWorld) const
 				UObject* Found = nullptr;
 				ForEachObjectWithOuter(ParentObj, [&Found, LeafClass](UObject* Candidate)
 				{
-					if (Found == nullptr && Candidate != nullptr && Candidate->IsA(LeafClass))
+					if (Found == nullptr && UE::MTF::Private::IsLiveForHandleResolve(Candidate) && Candidate->IsA(LeafClass))
 					{
 						Found = Candidate;
 					}
 				}, EGetObjectsFlags::None);
 
-				if (Found != nullptr && ::IsValid(Found))
+				if (Found != nullptr)
 				{
 					UE::MTF::Private::FMTFHandleResolveCache::Get().Cache(ServerObjectPath, Found);
 					return Found;
@@ -281,7 +290,7 @@ UObject* FMTFObjectHandle::ResolveByNetIdentity(UWorld* TargetWorld) const
 	UObject* Found = nullptr;
 	ForEachObjectWithOuter(ParentObj, [&Found, LeafClass](UObject* Candidate)
 	{
-		if (Found == nullptr && ::IsValid(Candidate) && Candidate->IsA(LeafClass))
+		if (Found == nullptr && UE::MTF::Private::IsLiveForHandleResolve(Candidate) && Candidate->IsA(LeafClass))
 		{
 			Found = Candidate;
 		}
