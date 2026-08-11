@@ -18,10 +18,6 @@ public:
 	virtual void AccumulateWithOverrideWeights(const UE::Anim::FAttributeBlendData& BlendData, UE::Anim::FStackAttributeContainer* OutAttributes) const override;
 	
 	virtual void ConvertToAdditive(const UE::Anim::FAttributeBlendData& BlendData, UE::Anim::FStackAttributeContainer* OutAttributes) const override;
-	
-protected:
-	// Helpers (Highest weighted-blend, for example)
-	static void HighestWeightBlend(const UE::Anim::FAttributeBlendData& BlendData, UE::Anim::FStackAttributeContainer* OutAttributes);
 };
 
 class FRelativeBodyGraphDataBlend : public TRelativeAttributeBlendBase<FRelativeBodyGraphData>

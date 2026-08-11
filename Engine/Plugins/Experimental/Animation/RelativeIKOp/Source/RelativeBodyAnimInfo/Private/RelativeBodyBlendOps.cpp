@@ -5,13 +5,33 @@
 template <typename TRelativeType>
 void TRelativeAttributeBlendBase<TRelativeType>::Blend(const UE::Anim::FAttributeBlendData& BlendData, UE::Anim::FStackAttributeContainer* OutAttributes) const
 {
-	HighestWeightBlend(BlendData, OutAttributes);
+	BlendData.ForEachAttributeSet<TRelativeType>([OutAttributes](typename UE::Anim::FAttributeBlendData::template TAttributeSetIterator<TRelativeType>& It)
+	{
+		OutAttributes->Add<TRelativeType>(It.GetIdentifier(), It.GetHighestWeightedValue());
+	});
+	BlendData.ForEachUniqueAttribute<TRelativeType>([OutAttributes](typename UE::Anim::FAttributeBlendData::template TSingleIterator<TRelativeType>& It)
+	{
+		while (It.Next())
+		{
+			OutAttributes->Add<TRelativeType>(It.GetIdentifier(), It.GetValue());
+		}
+	});
 }
 
 template <typename TRelativeType>
 void TRelativeAttributeBlendBase<TRelativeType>::BlendPerBone(const UE::Anim::FAttributeBlendData& BlendData, UE::Anim::FStackAttributeContainer* OutAttributes) const
 {
-	HighestWeightBlend(BlendData, OutAttributes);
+	BlendData.ForEachAttributeSet<TRelativeType>([OutAttributes](typename UE::Anim::FAttributeBlendData::template TAttributeSetIterator<TRelativeType>& It)
+	{
+		OutAttributes->Add<TRelativeType>(It.GetIdentifier(), It.GetHighestBoneWeightedValue());
+	});
+	BlendData.ForEachUniqueAttribute<TRelativeType>([OutAttributes](typename UE::Anim::FAttributeBlendData::template TSingleIterator<TRelativeType>& It)
+	{
+		while (It.Next())
+		{
+			OutAttributes->Add<TRelativeType>(It.GetIdentifier(), It.GetValue());
+		}
+	});
 }
 
 template <typename TRelativeType>
@@ -33,7 +53,8 @@ void TRelativeAttributeBlendBase<TRelativeType>::Accumulate(const UE::Anim::FAtt
 	{
 		while (It.Next())
 		{
-			if (!OutAttributes->Find<TRelativeType>(It.GetIdentifier()) || It.GetWeight() > 0.5f)
+			const float BlendWeight = (It.IsFilteredBlend()) ? It.GetBoneWeight() : It.GetWeight();
+			if (!OutAttributes->Find<TRelativeType>(It.GetIdentifier()) || BlendWeight > 0.5f)
 			{
 				*OutAttributes->FindOrAdd<TRelativeType>(It.GetIdentifier()) = It.GetValue();
 			}
@@ -49,8 +70,8 @@ void TRelativeAttributeBlendBase<TRelativeType>::AccumulateWithOverrideWeights(c
 		while (It.Next())
 		{
 			const float Override = It.GetWeightOverride(It.GetIdentifier());
-			const float EffectiveWeight = Override > -1.0f ? Override : It.GetWeight();
-			
+			const float BlendWeight = (It.IsFilteredBlend()) ? It.GetBoneWeight() : It.GetWeight();
+			const float EffectiveWeight = (Override > -1.0f) ? Override : BlendWeight;
 			if (!OutAttributes->Find<TRelativeType>(It.GetIdentifier()) || EffectiveWeight > 0.5f)
 			{
 				*OutAttributes->FindOrAdd<TRelativeType>(It.GetIdentifier()) = It.GetValue();
@@ -71,22 +92,6 @@ void TRelativeAttributeBlendBase<TRelativeType>::ConvertToAdditive(const UE::Ani
 			{
 				*OutAttributes->FindOrAdd<TRelativeType>(It.GetIdentifier()) = It.GetValue();
 			}
-		}
-	});
-}
-
-template <typename TRelativeType>
-void TRelativeAttributeBlendBase<TRelativeType>::HighestWeightBlend(const UE::Anim::FAttributeBlendData& BlendData, UE::Anim::FStackAttributeContainer* OutAttributes)
-{
-	BlendData.ForEachAttributeSet<TRelativeType>([OutAttributes](typename UE::Anim::FAttributeBlendData::template TAttributeSetIterator<TRelativeType>& It)
-	{
-		OutAttributes->Add<TRelativeType>(It.GetIdentifier(), It.GetHighestWeightedValue());
-	});
-	BlendData.ForEachUniqueAttribute<TRelativeType>([OutAttributes](typename UE::Anim::FAttributeBlendData::template TSingleIterator<TRelativeType>& It)
-	{
-		while (It.Next())
-		{
-			OutAttributes->Add<TRelativeType>(It.GetIdentifier(), It.GetValue());
 		}
 	});
 }
