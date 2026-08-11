@@ -470,10 +470,18 @@ namespace AutomationScripts.Oplog
 	{
 		public List<OplogFileRecord> Files { get; private set; } = new List<OplogFileRecord>();
 
+		/// <summary>
+		/// Base oplog URL this op was read from.
+		/// retaining the URL lets a later consumer
+		/// (e.g. the chunk assigner) fetch a loose file's raw bytes from the same Zen CAS
+		/// </summary>
+		public string BaseOplogURL { get; private set; } = string.Empty;
+
 		public override string GetKey() { return "EndCook"; }
 
 		public override bool ParseData(CbField entryField, string BaseOplogURL)
 		{
+			this.BaseOplogURL = BaseOplogURL;
 			CbField filesField = entryField["files"];
 			Files.Capacity = filesField.AsArray().Count;
 			foreach (CbField fileObj in filesField.AsArray())
