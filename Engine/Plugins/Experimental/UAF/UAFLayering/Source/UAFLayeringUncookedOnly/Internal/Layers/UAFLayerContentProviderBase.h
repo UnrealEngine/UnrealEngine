@@ -32,7 +32,11 @@ public:
 	
 	// Responsible for creating the widget to represent this layers content in the layer stack editor
 	virtual TSharedRef<SWidget> CreateLayerContentWidget(UUAFLayer* InLayer, const TSharedRef<IPropertyRowGenerator>& LayerRowGenerator) { return SNullWidget::NullWidget; };
-	
+
+	// Optional override of the containing layers color indicator - includes overriding the color as well as the tooltip.
+	// Content provider overrides get priority over blend provider overrides.
+	virtual bool GetIndicatorConfigOverride(UE::UAF::Layering::FLayerIndicatorConfig& OutIndicator) const { return false; };
+
 #if WITH_EDITOR
 	virtual void GetObjectReferences(TArray<const UObject*>& OutReferencedObjects) const {};
 #endif

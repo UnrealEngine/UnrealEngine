@@ -31,10 +31,9 @@ public:
 	virtual bool CreateLayerBlendAnimNodeDesc(const UE::UAF::Layering::FLayerAnimNodeCreationContext& LayerCreationContext, TInstancedStruct<UE::UAF::Layering::FUAFDefaultLayerNodeDesc>& OutAnimNodeData) override;
 	
 	virtual TSharedRef<SWidget> CreateLayerBlendWidget(const TSharedRef<IPropertyRowGenerator>& LayerRowGenerator) override;
-
-	// TODO: We can abstract this out to some layer override struct or to delegates we can pass into the widget
+	
 	virtual const FSlateBrush* GetOverrideLayerBackground() const override;
-	virtual bool GetOverrideIndicatorColor(FSlateColor& OutSlateColor) const override;
+	virtual bool GetIndicatorConfigOverride(UE::UAF::Layering::FLayerIndicatorConfig& OutIndicator) const override;
 	virtual bool IsCacheOnly() const override { return BlendMode == EUAFLayerBlendMode::CacheOnly; }
 	// End FUAFLayerBlendProvider
 
