@@ -18,6 +18,13 @@ mesh_part<native><epic_internal> := class<abstract><epic_internal><unique>(diagn
     HasOriginImpl<native><epic_internal>:has_origin_impl = has_origin_impl{}
 
     ############################
+    # showable support
+    ############################
+
+    @available{MinUploadedAtFNVersion := 4200}
+    ApplyShow<epic_internal><native>(NewShow:logic)<transacts>:void
+
+    ############################
     # diagnosable overrides
     ############################
 

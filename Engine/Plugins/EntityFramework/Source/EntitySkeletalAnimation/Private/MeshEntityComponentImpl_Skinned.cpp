@@ -3,6 +3,7 @@
 #include "MeshEntityComponentImpl_Skinned.h"
 
 #include "Engine/SkeletalMesh.h"
+#include "Rendering/SkeletalMeshLODRenderData.h"
 #include "SkeletalMeshDefaultModifierStackUserData.h"
 #include "VerseModifierStack.h"
 #include "HAL/IConsoleManager.h"
@@ -341,6 +342,15 @@ void FMeshEntityComponentImpl_Skinned::InitializeSceneProxyDescDynamicProperties
 	SceneProxyDesc.MinLODLevel = FSkinnedMeshComponentHelper::ComputeMinLOD(*this);
 	SceneProxyDesc.bPerBoneMotionBlur = true;
 
+	// Process hidden materials
+	const bool bSkipHiddenMaterialProcessing = HiddenMaterialSlotNames.IsEmpty() && HideableComponentLODInfo.IsEmpty();
+	if (!bSkipHiddenMaterialProcessing)
+	{
+		// Rebuild owned per-LOD component-LOD-info from the current hidden-slot set
+		RebuildHiddenMaterialsLODInfo();
+		SceneProxyDesc.SetLODInfo(MakeArrayView(HideableComponentLODInfo));
+	}
+
 	// Create mesh object
 	MeshObject = CreateMeshObject();
 	SceneProxyDesc.MeshObject = MeshObject;
@@ -421,6 +431,82 @@ int32 FMeshEntityComponentImpl_Skinned::GetMaterialSlotIndex(FName InMaterialSlo
 	}
 
 	return INDEX_NONE;
+}
+
+void FMeshEntityComponentImpl_Skinned::SetMaterialSlotHidden(FName InMaterialSlotName, bool bHidden)
+{
+	if (bHidden)
+	{
+		HiddenMaterialSlotNames.Add(InMaterialSlotName);
+	}
+	else
+	{
+		HiddenMaterialSlotNames.Remove(InMaterialSlotName);
+	}
+
+	MarkRenderStateDirty();
+}
+
+void FMeshEntityComponentImpl_Skinned::RebuildHiddenMaterialsLODInfo()
+{
+	HideableComponentLODInfo.Reset();
+
+	USkinnedAsset* SkinnedAsset = GetSkinnedAsset();
+	if (!SkinnedAsset)
+	{
+		return;
+	}
+
+
+	FSkeletalMeshRenderData* RenderData = SkinnedAsset->GetResourceForRendering();
+	const int32 NumLODs = RenderData ? RenderData->LODRenderData.Num() : SkinnedAsset->GetLODNum();
+	const int32 NumMaterials = SkinnedAsset->GetMaterials().Num();
+	HideableComponentLODInfo.SetNum(NumLODs);
+
+	// 1. Resolve hidden slot names to material indices. 
+	TSet<int32> HiddenIndices;
+	for (const FName& SlotName : HiddenMaterialSlotNames)
+	{
+		const int32 Index = GetMaterialSlotIndex(SlotName);
+		if (Index != INDEX_NONE)
+		{
+			HiddenIndices.Add(Index);
+		}
+	}
+
+	// 2. For each LOD:
+	//   * Resolve mesh section to material index
+	//   * Check if that material index is visible/hidden 
+	for (int32 LODIdx = 0; LODIdx < NumLODs; LODIdx++)
+	{
+		TArray<bool>& HiddenMaterials = HideableComponentLODInfo[LODIdx].HiddenMaterials;
+		HiddenMaterials.Init(false, NumMaterials);
+
+		if (!RenderData || !RenderData->LODRenderData.IsValidIndex(LODIdx))
+		{
+			continue;
+		}
+
+		const FSkeletalMeshLODInfo* LODInfo = SkinnedAsset->GetLODInfo(LODIdx);
+		const FSkeletalMeshLODRenderData& LODData = RenderData->LODRenderData[LODIdx];
+
+		for (int32 SectionIndex = 0; SectionIndex < LODData.RenderSections.Num(); ++SectionIndex)
+		{
+			const FSkelMeshRenderSection& Section = LODData.RenderSections[SectionIndex];
+
+			// Match the proxy's remap: start from Section.MaterialIndex, then override via LODMaterialMap if present and valid.
+			int32 UseMaterialIndex = Section.MaterialIndex;
+			if (LODInfo && SectionIndex < LODInfo->LODMaterialMap.Num() && SkinnedAsset->IsValidMaterialIndex(LODInfo->LODMaterialMap[SectionIndex]))
+			{
+				UseMaterialIndex = LODInfo->LODMaterialMap[SectionIndex];
+			}
+
+			if (HiddenMaterials.IsValidIndex(UseMaterialIndex) && HiddenIndices.Contains(UseMaterialIndex))
+			{
+				HiddenMaterials[UseMaterialIndex] = true;
+			}
+		}
+	}
 }
 
 void FMeshEntityComponentImpl_Skinned::SetParameterFromProperty(const FProperty* InProperty)

@@ -47,11 +47,15 @@ namespace verse
 		TVal<TNonNullPtr<verse::has_dynamics_impl>> HasDynamicsImpl{ EDefaultConstructNonNullPtr::UnsafeDoNotUse };
 		TVal<TNonNullPtr<verse::has_ue_physics_properties_impl>> HasUEPhysicsPropertiesImpl{ EDefaultConstructNonNullPtr::UnsafeDoNotUse };
 		TVal<TNonNullPtr<verse::has_origin_impl>> HasOriginImpl{ EDefaultConstructNonNullPtr::UnsafeDoNotUse };
+		void UE_API ApplyShow(bool bNewShown);
 
 		// Internal
 		TUniquePtr<verse::FMeshPartPhysicsAssociation> PhysicsAssociation;
 
 		FName OriginSocketName;
+
+		// A mesh_part can map to several material slots
+		TArray<FName> HideMaterialSlotNames;
 
 	protected:
 

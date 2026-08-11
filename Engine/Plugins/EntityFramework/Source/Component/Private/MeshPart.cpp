@@ -7,6 +7,7 @@
 #include "HasUEPhysicsProperties.h"
 #include "HasOriginInterface.h"
 #include "MeshEntityComponent.h"
+#include "MeshEntityComponentBaseImpl.h"
 #include "SceneGraphNetAPI.h"
 #include "Assets/MeshPartAssetUserData.h"
 #include "Engine/StaticMesh.h"
@@ -43,6 +44,13 @@ namespace verse
 					if (AssetAssociation.SocketAssociations.Num() > 0)
 					{
 						OriginSocketName = AssetAssociation.SocketAssociations[0].SocketName;
+					}
+
+					// N:1 material slots per part (for showable)
+					HideMaterialSlotNames.Reset(AssetAssociation.MaterialAssociations.Num());
+					for (const FMeshPartAssetMaterialAssociation& MaterialAssoc : AssetAssociation.MaterialAssociations)
+					{
+						HideMaterialSlotNames.Add(MaterialAssoc.MaterialSlotName);
 					}
 
 					break;
@@ -151,6 +159,25 @@ namespace verse
 		}
 
 		Result = FVTransform{};
+	}
+
+	void mesh_part::ApplyShow(bool bNewShown)
+	{
+		const bool bHidden = !bNewShown;
+		for (const FName& SlotName : HideMaterialSlotNames)
+		{
+			if (mesh_component* MeshComp = GetOwner())
+			{
+				// TEMP DISABLE TO UNBLOCK MERGING
+				#if 0 
+				IPrimitiveComponent* Prim = MeshComp->GetPrimitiveComponentInterface();
+				if (FMeshEntityComponentBaseImpl* Impl = Prim ? Cast<FMeshEntityComponentBaseImpl>(Prim->GetUObject()) : nullptr)
+				{
+					Impl->SetMaterialSlotHidden(SlotName, bHidden);
+				}
+				#endif
+			}
+		}
 	}
 
 	TNonNullPtr<diagnostic> mesh_part::GetDiagnostic() const

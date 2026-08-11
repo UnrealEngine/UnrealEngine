@@ -272,13 +272,65 @@ bool FMeshPartValidatorOrigin::IsValid(FName PartName, const TSet<FName>& Interf
 	return true;
 }
 
+FMeshPartValidatorMaterial::FMeshPartValidatorMaterial(const UMeshPartAssetUserData* UserData)
+{
+	check(UserData);
+	for (const FMeshPartAssetAssociation& Association : UserData->MeshPartAssetAssociations)
+	{
+		AddPart(Association);
+	}
+}
+
+void FMeshPartValidatorMaterial::AddPart(const FMeshPartAssetAssociation& Part)
+{
+	TSet<FName>& MaterialSlots = StoredParts.FindOrAdd(Part.Name);
+	for (const FMeshPartAssetMaterialAssociation& MaterialAssociation : Part.MaterialAssociations)
+	{
+		MaterialSlots.Add(MaterialAssociation.MaterialSlotName);
+	}
+}
+
+bool FMeshPartValidatorMaterial::DoPartsOverlapAssociations(const FName PartA, const FName PartB) const
+{
+	FName SharedMaterialSlot;
+	return FindSharedMaterialSlot(PartA, PartB, SharedMaterialSlot);
+}
+
+bool FMeshPartValidatorMaterial::FindSharedMaterialSlot(const FName PartA, const FName PartB, FName& OutMaterialSlot) const
+{
+	const TSet<FName>* MaterialSlotsA = StoredParts.Find(PartA);
+	const TSet<FName>* MaterialSlotsB = StoredParts.Find(PartB);
+	if (!MaterialSlotsA || !MaterialSlotsB)
+	{
+		return false;
+	}
+
+	for (const FName& MaterialSlot : *MaterialSlotsA)
+	{
+		if (MaterialSlotsB->Contains(MaterialSlot))
+		{
+			OutMaterialSlot = MaterialSlot;
+			return true;
+		}
+	}
+	return false;
+}
+
+bool FMeshPartValidatorMaterial::IsValid(const FName /*PartName*/, const TSet<FName>& /*InterfaceNames*/, FText* /*ErrorMessage*/) const
+{
+	// Material validation is performed through pair overlap; a part may claim multiple slots.
+	return true;
+}
+
 FMeshPartValidatorCumulative::FMeshPartValidatorCumulative(const UMeshPartAssetUserData* UserData)
 	: ValidatorPhysics(UserData)
 	, ValidatorOrigin(UserData)
+	, ValidatorMaterial(UserData)
 {
 	check(UserData);
 
 	Validators.Add(&ValidatorPhysics);
+	Validators.Add(&ValidatorMaterial);
 	Validators.Add(&ValidatorOrigin);
 
 	for (const FMeshPartAssetAssociation& Association : UserData->MeshPartAssetAssociations)
@@ -319,6 +371,21 @@ bool FMeshPartValidatorCumulative::IsValid(FText* ErrorMessage) const
 				{
 					if (ErrorMessage)
 					{
+						if (Validator == &ValidatorMaterial)
+						{
+							FName SharedMaterialSlot;
+							if (ValidatorMaterial.FindSharedMaterialSlot(PartA, PartB, SharedMaterialSlot))
+							{
+								*ErrorMessage = FText::Format(LOCTEXT("SharedMaterialSlotError", "Material slot \"{MaterialSlot}\" is assigned to mesh parts \"{PartAName}\" and \"{PartBName}\""),
+									FFormatNamedArguments{
+										{ TEXT("MaterialSlot"), FText::FromName(SharedMaterialSlot) },
+										{ TEXT("PartAName"), FText::FromName(PartA) },
+										{ TEXT("PartBName"), FText::FromName(PartB) }
+									});
+								return false;
+							}
+						}
+
 						*ErrorMessage = FText::Format(LOCTEXT("MeshPartOverlappingInterfaceError", "Mesh parts \"{PartAName}\" and \"{PartBName}\" have overlapping interfaces and overlapping associations"),
 							FFormatNamedArguments{
 								{ TEXT("PartAName"), FText::FromName(PartA) },

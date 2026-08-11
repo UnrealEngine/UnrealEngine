@@ -97,6 +97,26 @@ private:
 	TMap<FName, TSet<FName>> StoredParts;
 };
 
+class FMeshPartValidatorMaterial : public IMeshPartValidator
+{
+public:
+	UE_API explicit FMeshPartValidatorMaterial(const UMeshPartAssetUserData* UserData);
+
+	virtual ~FMeshPartValidatorMaterial() = default;
+
+	UE_API bool FindSharedMaterialSlot(FName PartA, FName PartB, FName& OutMaterialSlot) const;
+
+private:
+	// Begin IMeshPartValidator interface
+	UE_API virtual void AddPart(const struct FMeshPartAssetAssociation& Part) override;
+	UE_API virtual bool DoPartsOverlapAssociations(FName PartA, FName PartB) const override;
+	UE_API virtual bool IsValid(FName PartName, const TSet<FName>& InterfaceNames, FText* ErrorMessage = nullptr) const override;
+	virtual FName GetValidatorName() const override { return FName("Material Validator"); }
+	// End IMeshPartValidator interface
+
+	TMap<FName, TSet<FName>> StoredParts;
+};
+
 // Gathers all association-domain validators to check that an asset is valid in terms of mesh parts
 class FMeshPartValidatorCumulative // Intentionally not IMeshPartValidator
 {
@@ -131,6 +151,7 @@ private:
 	TArray<IMeshPartValidator*> Validators;
 	FMeshPartValidatorPhysics ValidatorPhysics;
 	FMeshPartValidatorOrigin ValidatorOrigin;
+	FMeshPartValidatorMaterial ValidatorMaterial;
 
 	// Interface data per part
 	TMap<FName, TSet<FName>> PartInterfaces;

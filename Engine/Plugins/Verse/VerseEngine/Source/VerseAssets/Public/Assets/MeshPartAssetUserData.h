@@ -106,6 +106,26 @@ struct FMeshPartAssetSocketAssociation
 };
 
 USTRUCT(MinimalAPI)
+struct FMeshPartAssetMaterialAssociation
+{
+	GENERATED_BODY()
+
+	// Name of the material slot this mesh_part is associated with (for showable).
+	UPROPERTY(EditAnywhere, Category="Mesh Parts")
+	FName MaterialSlotName;
+
+	friend uint32 GetTypeHash(const FMeshPartAssetMaterialAssociation& Assoc)
+	{
+		return GetTypeHash(Assoc.MaterialSlotName);
+	}
+
+	bool operator==(const FMeshPartAssetMaterialAssociation& Other) const
+	{
+		return MaterialSlotName == Other.MaterialSlotName;
+	}
+};
+
+USTRUCT(MinimalAPI)
 struct FMeshPartAssetAssociation
 {
 	GENERATED_BODY()
@@ -139,6 +159,10 @@ struct FMeshPartAssetAssociation
 	// Socket claims (e.g. for has_origin)
 	UPROPERTY(EditAnywhere, Category="Mesh Parts")
 	TArray<FMeshPartAssetSocketAssociation> SocketAssociations;
+
+	// Material slot claims (e.g. for showable)
+	UPROPERTY(EditAnywhere, Category="Mesh Parts")
+	TArray<FMeshPartAssetMaterialAssociation> MaterialAssociations;
 
 	UPROPERTY(EditAnywhere, Category = "Mesh Parts")
 	TArray<FName> InterfaceNames;

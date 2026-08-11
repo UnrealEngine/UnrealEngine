@@ -7,6 +7,7 @@
 #include "Mass/Processor.h"
 #include "MeshEntityComponentImpl.h"
 #include "SkinnedMeshSceneProxyDesc.h"
+#include "Components/SkinnedMeshComponent.h"
 #include "Components/ComponentInterfaces.h"
 #include "Mass/EntityQuery.h"
 #include "Module/UAFWeakSystemReference.h"
@@ -161,6 +162,10 @@ struct FMeshEntityComponentImpl_Skinned : public FMeshEntityComponentImpl, publi
 	void UpdateSkinning(bool bInRenderStateRecreating = false);
 	void ComputePredictedLODLevel();
 	virtual int32 GetMaterialSlotIndex(FName InMaterialSlotName) const override;
+
+	// UMeshEntityComponentBaseImpl interface
+	virtual void SetMaterialSlotHidden(FName InMaterialSlotName, bool bHidden) override;
+
 	void InitializeBounds();
 	verse::modifier_stack* GetModifierStack() const;
 
@@ -176,6 +181,15 @@ struct FMeshEntityComponentImpl_Skinned : public FMeshEntityComponentImpl, publi
 	TArray<FTransform> CachedComponentSpacePose;
 
 	FBoxSphereBounds WorldBounds = FBoxSphereBounds(ForceInit);
+
+	/** Accumulated set of hidden material slot names (for hideable interface). */
+	TSet<FName> HiddenMaterialSlotNames;
+
+	/** Hidden material info per LOD. */
+	TArray<FSkelMeshComponentLODInfo> HideableComponentLODInfo;
+
+	void RebuildHiddenMaterialsLODInfo();
+
 	FBoxSphereBounds LocalBounds = FBoxSphereBounds(ForceInit);
 	uint32 WriteSerialNumber = 0;
 	// Render-output system last read. When it changes (an entry added/removed on top), WriteSerialNumber holds the old

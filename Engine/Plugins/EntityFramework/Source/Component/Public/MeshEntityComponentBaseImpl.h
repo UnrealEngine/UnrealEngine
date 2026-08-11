@@ -88,6 +88,9 @@ struct FMeshEntityComponentBaseImpl
 	/** Return true if the socket's value is fixed/does not change over time. */
 	virtual bool AreSocketTransformsFixed() const { return true; }
 
+	/** Hide/show of a material section. */
+	virtual void SetMaterialSlotHidden(FName InMaterialSlotName, bool bHidden) {}
+
 protected:
 	// The owning verse mesh_component. Stays valid for the whole lifetime of the impl because the
 	// component owns the impl through a TUniquePtr and outlives it.

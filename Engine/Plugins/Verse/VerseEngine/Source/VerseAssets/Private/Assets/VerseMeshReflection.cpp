@@ -151,6 +151,9 @@ namespace MeshReflection
 			// has_origin.GetOrigin returns a presentation_origin (@available 4200), so any generated mesh_part subclass
 			// implementing has_origin (and its property) must be gated to 4200 as well.
 			bool bRequires4200 = false;
+			// showable routes its Show getter/setter through the ApplyShow
+			// natives on mesh_part (@available 4200), so an implementing subclass is gated to 4200.
+			bool bImplementsShowable = false;
 			for (const FName& Interface : MeshPart.InterfaceNames)
 			{
 				MeshPartInterfaces += uLang::CUTF8String(", ") + FULangConversionUtils::FNameToULangStr(Interface);
@@ -163,10 +166,28 @@ namespace MeshReflection
 					bRequires4200 = true;
 					AddOriginDependencies(Output.ParametersUsingPaths, Output.ParametersDependencyPackages);
 				}
+				else if (Interface == FName(TEXT("showable")))
+				{
+					bImplementsShowable = true;
+					bRequires4200 = true;
+				}
 			}
 
 			const uLang::CUTF8String MeshPartAvailableVersion = bRequires4200 ? uLang::CUTF8String("4200") : uLang::CUTF8String("4100");
-			const uLang::CUTF8String VirtualClass = uLang::CUTF8String("%s@experimental @available {MinUploadedAtFNVersion := %s} %s<epic_internal> := class<epic_internal>(mesh_part%s):", *Input.Indent, *MeshPartAvailableVersion, *MeshPartClassName, *MeshPartInterfaces);
+			uLang::CUTF8String VirtualClass = uLang::CUTF8String("%s@experimental @available {MinUploadedAtFNVersion := %s} %s<epic_internal> := class<epic_internal>(mesh_part%s):", *Input.Indent, *MeshPartAvailableVersion, *MeshPartClassName, *MeshPartInterfaces);
+			if (bImplementsShowable)
+			{
+				VirtualClass += uLang::CUTF8String(
+					"\n%s    @replicated(\"RepNotify\")"
+					"\n%s    var ShowInternal<private>:logic = true"
+					"\n%s    OnRep_ShowInternal<private>():void = ApplyShow(ShowInternal)"
+					"\n%s    var Show<override><getter(GetShow)><setter(SetShow)>:logic = external{}"
+					"\n%s    GetShow<private>(:accessor)<transacts>:logic = ShowInternal"
+					"\n%s    SetShow<private>(:accessor, NewShow:logic)<transacts>:void ="
+					"\n%s        set ShowInternal = NewShow"
+					"\n%s        ApplyShow(NewShow)",
+					*Input.Indent, *Input.Indent, *Input.Indent, *Input.Indent, *Input.Indent, *Input.Indent, *Input.Indent, *Input.Indent);
+			}
 			Output.PreFixes.Add(VirtualClass);
 
 			FString MeshPartStringName = MeshPart.Name.ToString();
