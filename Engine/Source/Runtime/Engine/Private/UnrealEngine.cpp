@@ -7997,6 +7997,8 @@ bool UEngine::HandleMemReportDeferredCommand( const TCHAR* Cmd, FOutputDevice& A
 	FParse::Value( Cmd, TEXT("TYPE="), InTypeName);
 	FString InFileName;
 	FParse::Value(Cmd, TEXT("NAME="), InFileName);
+	FString InOptions;
+	FParse::Value(Cmd, TEXT("OPTIONS="), InOptions);
 
 	if (FParse::Param(Cmd, TEXT("FULL")))
 	{
@@ -8056,6 +8058,11 @@ bool UEngine::HandleMemReportDeferredCommand( const TCHAR* Cmd, FOutputDevice& A
 			{
 				Command += TEXT(" -csv");
 			}
+			if (!InOptions.IsEmpty())
+			{
+				Command.AppendChar(TEXT(' '));
+				Command.Append(InOptions);
+			}
 
 			ReportAr->Logf(TEXT("MemReport: Begin command \"%s\""), *Command);
 			Exec(InWorld, *Command, *ReportAr);
@@ -8080,6 +8087,11 @@ bool UEngine::HandleMemReportDeferredCommand( const TCHAR* Cmd, FOutputDevice& A
 				if (bCSV)
 				{
 					Command += TEXT(" -csv");
+				}
+				if (!InOptions.IsEmpty())
+				{
+					Command.AppendChar(TEXT(' '));
+					Command.Append(InOptions);
 				}
 
 				Exec(InWorld, *Command, CommandFileAr);
@@ -9199,6 +9211,13 @@ bool UEngine::HandleObjCommand( const TCHAR* Cmd, FOutputDevice& Ar )
 		FString ObjectNameSubString;
 		FParse::Value(Cmd, TEXT("NAMESUB="), ObjectNameSubString);
 
+		TArray<FString> InsidePaths;
+		FString InsidePathString;
+		if (FParse::Value(Cmd, TEXT("INSIDEPATHS="), InsidePathString, false))
+		{
+			InsidePathString.ParseIntoArray(InsidePaths, TEXT(","));
+		}
+		
 		TMap<UClass*, UE::FItem> ObjectsByClass;
 		TArray<UE::FSubItem> Objects;
 		UE::FItem Total;
@@ -9333,8 +9352,29 @@ bool UEngine::HandleObjCommand( const TCHAR* Cmd, FOutputDevice& Ar )
 
 				if (!ObjectNameSubString.IsEmpty())
 				{
+					// This includes the class name as well as object path
 					FString FullName = *It->GetFullName();
-					if(!FullName.Contains(ObjectNameSubString, ESearchCase::IgnoreCase))
+
+					if (!FullName.Contains(ObjectNameSubString, ESearchCase::IgnoreCase))
+					{
+						continue;
+					}
+				}
+
+				if (InsidePaths.Num() > 0)
+				{
+					FString PathName = *It->GetPathName();
+
+					bool bFoundInPath = false;
+					for (const FString& Path : InsidePaths)
+					{
+						if (PathName.StartsWith(Path))
+						{
+							bFoundInPath = true;
+							break;
+						}
+					}
+					if (!bFoundInPath)
 					{
 						continue;
 					}

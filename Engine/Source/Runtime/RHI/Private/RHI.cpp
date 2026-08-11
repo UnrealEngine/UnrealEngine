@@ -1101,8 +1101,9 @@ static FAutoConsoleCommandWithWorldArgsAndOutputDevice GDumpRHIResourceMemoryCmd
 			bSummaryOutput = true;
 			NumberOfResourcesToShow = -1;
 		}
-		else
+		else if (!Argument.StartsWith(TEXT("-")))
 		{
+			// Any other argument is the name, but ignore - switches that could be passed from other tools
 			NameFilter = Argument;
 		}
 	}
