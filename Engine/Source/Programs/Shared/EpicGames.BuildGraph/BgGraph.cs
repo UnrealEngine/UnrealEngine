@@ -36,29 +36,72 @@ public enum GraphPrintOptions
 }
 
 /// <summary>
+/// Nodes and/or aggregates for constructing a <see cref="BgGraph"/>. Implicit conversions let
+/// <c>new BgGraph(...)</c> accept any mix of single nodes/aggregates and lists/arrays of either.
+/// </summary>
+public readonly struct BgGraphContent
+{
+	/// <summary>
+	/// Nodes contributed by this content item
+	/// </summary>
+	internal IReadOnlyList<BgNode> Nodes { get; }
+
+	/// <summary>
+	/// Aggregates contributed by this content item
+	/// </summary>
+	internal IReadOnlyList<BgAggregate> Aggregates { get; }
+
+	BgGraphContent(IReadOnlyList<BgNode> nodes, IReadOnlyList<BgAggregate> aggregates)
+	{
+		Nodes = nodes;
+		Aggregates = aggregates;
+	}
+
+	/// <summary>
+	/// A single node.
+	/// </summary>
+	public static implicit operator BgGraphContent(BgNode node) => new([node], []);
+
+	/// <summary>
+	/// A single aggregate.
+	/// </summary>
+	public static implicit operator BgGraphContent(BgAggregate aggregate) => new([], [aggregate]);
+
+	/// <summary>
+	/// A list of nodes.
+	/// </summary>
+	public static implicit operator BgGraphContent(List<BgNode> nodes) => new([.. nodes], []);
+
+	/// <summary>
+	/// A list of aggregates.
+	/// </summary>
+	public static implicit operator BgGraphContent(List<BgAggregate> aggregates) => new([], [.. aggregates]);
+}
+
+/// <summary>
 /// Definition of a graph.
 /// </summary>
-public class BgGraphDef
+public class BgGraph
 {
 	/// <summary>
 	/// List of options, in the order they were specified
 	/// </summary>
-	public List<BgOptionDef> Options { get; } = [];
+	public List<BgOption> Options { get; } = [];
 
 	/// <summary>
 	/// List of agents containing nodes to execute
 	/// </summary>
-	public List<BgAgentDef> Agents { get; } = [];
+	public List<BgAgent> Agents { get; } = [];
 
 	/// <summary>
 	/// Mapping from name to agent
 	/// </summary>
-	public Dictionary<string, BgAgentDef> NameToAgent { get; set; } = new Dictionary<string, BgAgentDef>(StringComparer.OrdinalIgnoreCase);
+	public Dictionary<string, BgAgent> NameToAgent { get; set; } = new Dictionary<string, BgAgent>(StringComparer.OrdinalIgnoreCase);
 
 	/// <summary>
 	/// Mapping of names to the corresponding node.
 	/// </summary>
-	public Dictionary<string, BgNodeDef> NameToNode { get; set; } = new Dictionary<string, BgNodeDef>(StringComparer.OrdinalIgnoreCase);
+	public Dictionary<string, BgNode> NameToNode { get; set; } = new Dictionary<string, BgNode>(StringComparer.OrdinalIgnoreCase);
 
 	/// <summary>
 	/// Mapping of names to their corresponding node output.
@@ -68,128 +111,91 @@ public class BgGraphDef
 	/// <summary>
 	/// Mapping of aggregate names to their respective nodes
 	/// </summary>
-	public Dictionary<string, BgAggregateDef> NameToAggregate { get; private set; } = new Dictionary<string, BgAggregateDef>(StringComparer.OrdinalIgnoreCase);
+	public Dictionary<string, BgAggregate> NameToAggregate { get; private set; } = new Dictionary<string, BgAggregate>(StringComparer.OrdinalIgnoreCase);
 
 	/// <summary>
 	/// Mapping of artifact names to their definitions. Artifacts will be produced from matching tag names.
 	/// </summary>
-	public List<BgArtifactDef> Artifacts { get; } = [];
+	public List<BgArtifact> Artifacts { get; } = [];
 
 	/// <summary>
 	/// List of badges that can be displayed for this build
 	/// </summary>
-	public List<BgBadgeDef> Badges { get; } = [];
+	public List<BgBadge> Badges { get; } = [];
 
 	/// <summary>
 	/// List of labels that can be displayed for this build
 	/// </summary>
-	public List<BgLabelDef> Labels { get; } = [];
+	public List<BgLabel> Labels { get; } = [];
 
 	/// <summary>
 	/// Diagnostics at graph scope
 	/// </summary>
-	public List<BgDiagnosticDef> Diagnostics { get; } = [];
+	public List<BgDiagnostic> Diagnostics { get; } = [];
 
 	/// <summary>
-	/// Default constructor
+	/// Default constructor creating a blank graph where agents, nodes, and aggregates are added
+	/// manually after creation.
 	/// </summary>
-	public BgGraphDef()
+	public BgGraph()
 	{
 	}
 
 	/// <summary>
-	/// Constructs a graph directly from authored nodes and aggregates (the direct, non-VM builder
-	/// API). Dependency-producing nodes are pulled in automatically, so only the target nodes and
-	/// aggregates need to be passed.
+	/// Constructs a graph from any mix of nodes and aggregates, passed singly or as lists/arrays in
+	/// any order (see <see cref="BgGraphContent"/>). Nodes referenced by aggregates are pulled in
+	/// automatically.
 	/// </summary>
-	/// <remarks>
-	/// TRANSITIONAL: this constructor exists only while the bytecode/VM layer is being removed. Today
-	/// it routes through the expression tier (<see cref="BgGraphExpressionDef"/> /
-	/// <see cref="BgNodeExpressionDef"/>) because the direct builder reuses those types. Once the VM
-	/// layer is gone the direct builder will populate a BgGraphDef directly (as BgScriptReader already
-	/// does for XML), and this constructor - along with AddNodesAndAggregates and the whole
-	/// *ExpressionDef tier - goes away.
-	/// </remarks>
-	/// <param name="nodes">Nodes to include in the graph</param>
-	/// <param name="aggregates">Aggregates (named build targets)</param>
-	public BgGraphDef(IEnumerable<BgNodeDef> nodes, params BgAggregateDef[] aggregates)
+	/// <param name="contents">Nodes and aggregates (named build targets) to include in the graph</param>
+	public BgGraph(params BgGraphContent[] contents)
 	{
-		BgGraphExpressionDef expr = BgGraphDefBuilder.BuildExpressionDef(nodes, aggregates);
-		AddNodesAndAggregates(expr.Nodes, expr.Aggregates);
+		Construct(
+			[.. contents.SelectMany(x => x.Nodes ?? [])],
+			[.. contents.SelectMany(x => x.Aggregates ?? [])]
+		);
 	}
 
 	/// <summary>
-	/// Constructs a graph from aggregates only. Referenced nodes are pulled in automatically.
+	/// Builds the graph from authored nodes and aggregates: finalizes every node's dependencies (in
+	/// dependency order), then registers nodes (and their dependency producers), derives agents from
+	/// node references, and collects labels.
 	/// </summary>
-	/// <param name="aggregates">Aggregates (named build targets)</param>
-	public BgGraphDef(params BgAggregateDef[] aggregates)
+	private void Construct(IEnumerable<BgNode> rootNodes, IReadOnlyList<BgAggregate> aggregates)
 	{
-		BgGraphExpressionDef expr = BgGraphDefBuilder.BuildExpressionDef([], aggregates);
-		AddNodesAndAggregates(expr.Nodes, expr.Aggregates);
-	}
+		List<BgNode> nodes = [.. rootNodes];
 
-	/// <summary>
-	/// Constructs a graph from nodes and a <see cref="List{BgAggregateDef}"/> of aggregates.
-	/// Dependency-producing nodes are pulled in automatically.
-	/// </summary>
-	/// <param name="nodes">Nodes to include in the graph</param>
-	/// <param name="aggregates">Aggregates (named build targets)</param>
-	public BgGraphDef(IEnumerable<BgNodeDef> nodes, List<BgAggregateDef> aggregates)
-	{
-		BgGraphExpressionDef expr = BgGraphDefBuilder.BuildExpressionDef(nodes, aggregates);
-		AddNodesAndAggregates(expr.Nodes, expr.Aggregates);
-	}
-
-	/// <summary>
-	/// Constructs a graph from a list of aggregates only. Referenced nodes are pulled in automatically.
-	/// </summary>
-	/// <param name="aggregates">Aggregates (named build targets)</param>
-	public BgGraphDef(List<BgAggregateDef> aggregates)
-	{
-		BgGraphExpressionDef expr = BgGraphDefBuilder.BuildExpressionDef([], aggregates);
-		AddNodesAndAggregates(expr.Nodes, expr.Aggregates);
-	}
-
-	/// <summary>
-	/// Registers the given nodes (and their dependency producers) and aggregates into this graph,
-	/// deriving agents from node references and collecting labels. Shared by the direct builder's
-	/// constructor and by <see cref="BgGraphExpressionDef.ToGraphDef"/> (the bytecode path).
-	/// </summary>
-	/// <remarks>
-	/// TRANSITIONAL: only needed while the bytecode/VM layer is being removed. It operates on the
-	/// expression tier (<see cref="BgNodeExpressionDef"/> / <see cref="BgAggregateExpressionDef"/>) so
-	/// the direct builder and the bytecode path can share one extraction step. Once the VM layer is
-	/// gone the direct builder will populate the graph directly (as BgScriptReader does for XML) and
-	/// this method - and the *ExpressionDef tier it consumes - is deleted.
-	/// </remarks>
-	internal void AddNodesAndAggregates(IReadOnlyList<BgNodeExpressionDef> rootNodes, IReadOnlyList<BgAggregateExpressionDef> aggregates)
-	{
-		List<BgNodeExpressionDef> nodes = [.. rootNodes];
-
-		foreach (BgAggregateExpressionDef aggregate in aggregates)
+		foreach (BgAggregate aggregate in aggregates)
 		{
-			NameToAggregate[aggregate.Name] = aggregate.ToAggregateDef();
-			nodes.AddRange(aggregate.RequiredNodes.Select(x => (BgNodeExpressionDef)x));
+			NameToAggregate[aggregate.Name] = aggregate;
+			nodes.AddRange(aggregate.RequiredNodes);
 		}
 
-		HashSet<BgNodeDef> uniqueNodes = [];
-		HashSet<BgAgentDef> uniqueAgents = [];
-		foreach (BgNodeExpressionDef node in nodes)
+		// Finalize every node (depth-first, producers before dependents) so each node's flattened
+		// inputs and dependency lists are resolved before registration.
+		HashSet<BgNode> finalized = [];
+		foreach (BgNode node in nodes)
+		{
+			FinalizeNode(node, finalized);
+		}
+
+		HashSet<BgNode> uniqueNodes = [];
+		HashSet<BgAgent> uniqueAgents = [];
+		foreach (BgNode node in nodes)
 		{
 			RegisterNode(node, uniqueNodes, uniqueAgents);
 		}
 
-		HashSet<BgLabelDef> labels = [];
-		foreach (BgNodeExpressionDef node in nodes)
+		HashSet<BgLabel> labels = [];
+		foreach (BgNode node in nodes)
 		{
-			foreach (BgLabelDef label in node.Labels)
+			foreach (BgLabel label in node.Labels)
 			{
 				label.RequiredNodes.Add(node);
 				label.IncludedNodes.Add(node);
 				labels.Add(label);
 			}
 		}
-		foreach (BgAggregateExpressionDef aggregate in aggregates)
+		foreach (BgAggregate aggregate in aggregates)
 		{
 			if (aggregate.Label != null)
 			{
@@ -201,21 +207,52 @@ public class BgGraphDef
 		Labels.AddRange(labels);
 	}
 
-	// TRANSITIONAL: goes away with the removal of the VM layer.
-	void RegisterNode(BgNodeExpressionDef node, HashSet<BgNodeDef> uniqueNodes, HashSet<BgAgentDef> uniqueAgents)
+	/// <summary>
+	/// Depth-first finalization: resolve every producing node before the node that depends on it, so
+	/// <see cref="BgNode.ResolveDependencies"/> sees fully-resolved producers. The visited set
+	/// guards against cycles and repeated work.
+	/// </summary>
+	private static void FinalizeNode(BgNode node, HashSet<BgNode> finalized)
+	{
+		if (!finalized.Add(node))
+		{
+			return;
+		}
+
+		foreach (BgNodeInput input in node.InputRefs)
+		{
+			FinalizeNode(input.ProducingNode, finalized);
+		}
+		foreach (BgNodeInput optionalInput in node.OptionalInputRefs)
+		{
+			FinalizeNode(optionalInput.ProducingNode, finalized);
+		}
+		foreach (BgNode order in node.OrderRefs)
+		{
+			FinalizeNode(order, finalized);
+		}
+
+		node.ResolveDependencies();
+	}
+
+	private void RegisterNode(BgNode node, HashSet<BgNode> uniqueNodes, HashSet<BgAgent> uniqueAgents)
 	{
 		if (uniqueNodes.Add(node))
 		{
-			foreach (BgNodeExpressionDef inputNode in node.InputDependencies.OfType<BgNodeExpressionDef>())
+			foreach (BgNode inputNode in node.InputDependencies)
 			{
 				RegisterNode(inputNode, uniqueNodes, uniqueAgents);
 			}
-			foreach (BgNodeExpressionDef optionalInputNode in node.OptionalInputDependencies.OfType<BgNodeExpressionDef>())
+			foreach (BgNode optionalInputNode in node.OptionalInputDependencies)
 			{
 				RegisterNode(optionalInputNode, uniqueNodes, uniqueAgents);
 			}
 
-			BgAgentDef agent = node.Agent;
+			BgAgent? agent = node.Agent;
+			if (agent == null)
+			{
+				throw new InvalidOperationException($"Node '{node.Name}' was not created by the builder API (agent.AddNode) and cannot be registered into an authored graph.");
+			}
 			if (uniqueAgents.Add(agent))
 			{
 				Agents.Add(agent);
@@ -224,6 +261,11 @@ public class BgGraphDef
 
 			agent.Nodes.Add(node);
 			NameToNode.Add(node.Name, node);
+
+			foreach (BgNodeOutput output in node.Outputs)
+			{
+				TagNameToNodeOutput.Add(output.TagName, output);
+			}
 		}
 	}
 
@@ -241,13 +283,13 @@ public class BgGraphDef
 	/// Gets diagnostics from all graph structures
 	/// </summary>
 	/// <returns>List of diagnostics</returns>
-	public List<BgDiagnosticDef> GetAllDiagnostics()
+	public List<BgDiagnostic> GetAllDiagnostics()
 	{
-		List<BgDiagnosticDef> diagnostics = [.. Diagnostics];
-		foreach (BgAgentDef agent in Agents)
+		List<BgDiagnostic> diagnostics = [.. Diagnostics];
+		foreach (BgAgent agent in Agents)
 		{
 			diagnostics.AddRange(agent.Diagnostics);
-			foreach (BgNodeDef node in agent.Nodes)
+			foreach (BgNode node in agent.Nodes)
 			{
 				diagnostics.AddRange(node.Diagnostics);
 			}
@@ -261,7 +303,7 @@ public class BgGraphDef
 	/// <param name="name">The name to search for</param>
 	/// <param name="outNodes">If the name is a match, receives an array of nodes and their output names</param>
 	/// <returns>True if the name was found, false otherwise.</returns>
-	public bool TryResolveReference(string name, [NotNullWhen(true)] out BgNodeDef[]? outNodes)
+	public bool TryResolveReference(string name, [NotNullWhen(true)] out BgNode[]? outNodes)
 	{
 		// Check if it's a tag reference or node reference
 		if (name.StartsWith('#'))
@@ -277,7 +319,7 @@ public class BgGraphDef
 		else
 		{
 			// Check if it's a regular node or output name
-			BgNodeDef? node;
+			BgNode? node;
 			if (NameToNode.TryGetValue(name, out node))
 			{
 				outNodes = [node];
@@ -285,7 +327,7 @@ public class BgGraphDef
 			}
 
 			// Check if it's an aggregate name
-			BgAggregateDef? aggregate;
+			BgAggregate? aggregate;
 			if (NameToAggregate.TryGetValue(name, out aggregate))
 			{
 				outNodes = [.. aggregate.RequiredNodes];
@@ -293,7 +335,7 @@ public class BgGraphDef
 			}
 
 			// Check if it's a group name
-			BgAgentDef? agent;
+			BgAgent? agent;
 			if (NameToAgent.TryGetValue(name, out agent))
 			{
 				outNodes = [.. agent.Nodes];
@@ -327,14 +369,14 @@ public class BgGraphDef
 		else
 		{
 			// Check if it's a regular node or output name
-			if (NameToNode.TryGetValue(name, out BgNodeDef? node))
+			if (NameToNode.TryGetValue(name, out BgNode? node))
 			{
 				outOutputs = [.. node.Outputs.Union(node.Inputs).Union(node.OptionalInputs)];
 				return true;
 			}
 
 			// Check if it's an aggregate name
-			if (NameToAggregate.TryGetValue(name, out BgAggregateDef? aggregate))
+			if (NameToAggregate.TryGetValue(name, out BgAggregate? aggregate))
 			{
 				outOutputs = [.. aggregate.RequiredNodes.SelectMany(x => x.Outputs.Union(x.Inputs).Union(x.OptionalInputs)).Distinct()];
 				return true;
@@ -346,16 +388,16 @@ public class BgGraphDef
 		return false;
 	}
 
-	static void AddDependencies(BgNodeDef node, HashSet<BgNodeDef> retainNodes)
+	static void AddDependencies(BgNode node, HashSet<BgNode> retainNodes)
 	{
 		if (retainNodes.Add(node))
 		{
-			foreach (BgNodeDef inputDependency in node.InputDependencies)
+			foreach (BgNode inputDependency in node.InputDependencies)
 			{
 				AddDependencies(inputDependency, retainNodes);
 			}
 
-			foreach (BgNodeDef optionalInputDependency in node.OptionalInputDependencies)
+			foreach (BgNode optionalInputDependency in node.OptionalInputDependencies)
 			{
 				AddDependencies(optionalInputDependency, retainNodes);
 			}
@@ -366,17 +408,17 @@ public class BgGraphDef
 	/// Cull the graph to only include the given nodes and their dependencies
 	/// </summary>
 	/// <param name="targetNodes">A set of target nodes to build</param>
-	public void Select(IEnumerable<BgNodeDef> targetNodes)
+	public void Select(IEnumerable<BgNode> targetNodes)
 	{
 		// Find this node and all its dependencies
-		HashSet<BgNodeDef> retainNodes = [];
-		foreach (BgNodeDef targetNode in targetNodes)
+		HashSet<BgNode> retainNodes = [];
+		foreach (BgNode targetNode in targetNodes)
 		{
 			AddDependencies(targetNode, retainNodes);
 		}
 
 		// Remove all the nodes which are not marked to be kept
-		foreach (BgAgentDef agent in Agents)
+		foreach (BgAgent agent in Agents)
 		{
 			agent.Nodes = [.. agent.Nodes.Where(x => retainNodes.Contains(x))];
 		}
@@ -385,14 +427,14 @@ public class BgGraphDef
 		Agents.RemoveAll(x => x.Nodes.Count == 0);
 
 		// Remove all the order dependencies which are no longer part of the graph. Since we don't need to build them, we don't need to wait for them
-		foreach (BgNodeDef node in retainNodes)
+		foreach (BgNode node in retainNodes)
 		{
 			node.OrderDependencies.RemoveAll(x => !retainNodes.Contains(x));
 		}
 
 		// Create a new list of aggregates for everything that's left
-		Dictionary<string, BgAggregateDef> newNameToAggregate = new(NameToAggregate.Comparer);
-		foreach (BgAggregateDef aggregate in NameToAggregate.Values)
+		Dictionary<string, BgAggregate> newNameToAggregate = new(NameToAggregate.Comparer);
+		foreach (BgAggregate aggregate in NameToAggregate.Values)
 		{
 			if (aggregate.RequiredNodes.All(x => retainNodes.Contains(x)))
 			{
@@ -402,7 +444,7 @@ public class BgGraphDef
 		NameToAggregate = newNameToAggregate;
 
 		// Remove any labels that are no longer valid
-		foreach (BgLabelDef label in Labels)
+		foreach (BgLabel label in Labels)
 		{
 			label.RequiredNodes.RemoveWhere(x => !retainNodes.Contains(x));
 			label.IncludedNodes.RemoveWhere(x => !retainNodes.Contains(x));
@@ -411,6 +453,10 @@ public class BgGraphDef
 
 		// Remove any badges which do not have all their dependencies
 		Badges.RemoveAll(x => x.Nodes.Any(y => !retainNodes.Contains(y)));
+
+		// Rebuild the node and agent name lookups for whatever is left
+		NameToNode = Agents.SelectMany(x => x.Nodes).ToDictionary(x => x.Name, NameToNode.Comparer);
+		NameToAgent = Agents.ToDictionary(x => x.Name, NameToAgent.Comparer);
 
 		// Rebuild the tag name to output dictionary
 		Dictionary<string, BgNodeOutput> newTagNameToNodeOutput = new(TagNameToNodeOutput.Comparer);
@@ -440,7 +486,7 @@ public class BgGraphDef
 			jsonWriter.WriteObjectStart();
 
 			jsonWriter.WriteArrayStart("Artifacts");
-			foreach (BgArtifactDef artifact in Artifacts)
+			foreach (BgArtifact artifact in Artifacts)
 			{
 				jsonWriter.WriteObjectStart();
 				jsonWriter.WriteValue("Name", artifact.Name);
@@ -491,7 +537,7 @@ public class BgGraphDef
 			jsonWriter.WriteArrayEnd();
 
 			jsonWriter.WriteArrayStart("Groups");
-			foreach (BgAgentDef agent in Agents)
+			foreach (BgAgent agent in Agents)
 			{
 				jsonWriter.WriteObjectStart();
 				jsonWriter.WriteArrayStart("Types");
@@ -501,7 +547,7 @@ public class BgGraphDef
 				}
 				jsonWriter.WriteArrayEnd();
 				jsonWriter.WriteArrayStart("Nodes");
-				foreach (BgNodeDef node in agent.Nodes)
+				foreach (BgNode node in agent.Nodes)
 				{
 					jsonWriter.WriteObjectStart();
 					jsonWriter.WriteValue("Name", node.Name);
@@ -552,7 +598,7 @@ public class BgGraphDef
 					jsonWriter.WriteArrayEnd();
 
 					jsonWriter.WriteObjectStart("Annotations");
-					foreach (BgAnnotationDef annotation in node.Annotations)
+					foreach (BgAnnotation annotation in node.Annotations)
 					{
 						jsonWriter.WriteValue(annotation.Name, annotation.Value);
 					}
@@ -566,12 +612,12 @@ public class BgGraphDef
 			jsonWriter.WriteArrayEnd();
 
 			jsonWriter.WriteArrayStart("Aggregates");
-			foreach (BgAggregateDef aggregate in NameToAggregate.Values)
+			foreach (BgAggregate aggregate in NameToAggregate.Values)
 			{
 				jsonWriter.WriteObjectStart();
 				jsonWriter.WriteValue("Name", aggregate.Name);
 				jsonWriter.WriteArrayStart("Nodes");
-				foreach (BgNodeDef requiredNode in aggregate.RequiredNodes.OrderBy(x => x.Name))
+				foreach (BgNode requiredNode in aggregate.RequiredNodes.OrderBy(x => x.Name))
 				{
 					jsonWriter.WriteValue(requiredNode.Name);
 				}
@@ -581,7 +627,7 @@ public class BgGraphDef
 			jsonWriter.WriteArrayEnd();
 
 			jsonWriter.WriteArrayStart("Labels");
-			foreach (BgLabelDef label in Labels)
+			foreach (BgLabel label in Labels)
 			{
 				jsonWriter.WriteObjectStart();
 				if (!String.IsNullOrEmpty(label.DashboardName))
@@ -606,13 +652,13 @@ public class BgGraphDef
 				}
 
 				jsonWriter.WriteArrayStart("RequiredNodes");
-				foreach (BgNodeDef requiredNode in label.RequiredNodes.OrderBy(x => x.Name))
+				foreach (BgNode requiredNode in label.RequiredNodes.OrderBy(x => x.Name))
 				{
 					jsonWriter.WriteValue(requiredNode.Name);
 				}
 				jsonWriter.WriteArrayEnd();
 				jsonWriter.WriteArrayStart("IncludedNodes");
-				foreach (BgNodeDef includedNode in label.IncludedNodes.OrderBy(x => x.Name))
+				foreach (BgNode includedNode in label.IncludedNodes.OrderBy(x => x.Name))
 				{
 					jsonWriter.WriteValue(includedNode.Name);
 				}
@@ -622,14 +668,14 @@ public class BgGraphDef
 			jsonWriter.WriteArrayEnd();
 
 			jsonWriter.WriteArrayStart("Badges");
-			foreach (BgBadgeDef badge in Badges)
+			foreach (BgBadge badge in Badges)
 			{
-				HashSet<BgNodeDef> dependencies = badge.Nodes;
+				HashSet<BgNode> dependencies = badge.Nodes;
 				if (dependencies.Count > 0)
 				{
 					// Reduce that list to the smallest subset of direct dependencies
-					HashSet<BgNodeDef> directDependencies = [.. dependencies];
-					foreach (BgNodeDef dependency in dependencies)
+					HashSet<BgNode> directDependencies = [.. dependencies];
+					foreach (BgNode dependency in dependencies)
 					{
 						directDependencies.ExceptWith(dependency.OrderDependencies);
 					}
@@ -660,14 +706,14 @@ public class BgGraphDef
 	/// <param name="completedNodes">Set of nodes which are already complete</param>
 	/// <param name="printOptions">Options for how to print the graph</param>
 	/// <param name="logger"></param>
-	public void Print(HashSet<BgNodeDef> completedNodes, GraphPrintOptions printOptions, ILogger logger)
+	public void Print(HashSet<BgNode> completedNodes, GraphPrintOptions printOptions, ILogger logger)
 	{
 		// Print the options
 		if ((printOptions & GraphPrintOptions.ShowCommandLineOptions) != 0)
 		{
 			// Get the list of messages
 			List<KeyValuePair<string, string>> parameters = [];
-			foreach (BgOptionDef option in Options)
+			foreach (BgOption option in Options)
 			{
 				string name = String.Format("-set:{0}=...", option.Name);
 
@@ -701,26 +747,26 @@ public class BgGraphDef
 		// Output all the triggers in order
 		logger.LogInformation("");
 		logger.LogInformation("Graph:");
-		foreach (BgAgentDef agent in Agents)
+		foreach (BgAgent agent in Agents)
 		{
 			logger.LogInformation("        Agent: {Name} ({Types})", agent.Name, String.Join(";", agent.PossibleTypes));
-			foreach (BgNodeDef node in agent.Nodes)
+			foreach (BgNode node in agent.Nodes)
 			{
 				logger.LogInformation("            Node: {Name}{Type}{Retry}", node.Name, completedNodes.Contains(node) ? " (completed)" : node.RunEarly ? " (early)" : "", !node.AllowRetry ? " (retry disabled)" : "");
 				if (printOptions.HasFlag(GraphPrintOptions.ShowDependencies))
 				{
-					HashSet<BgNodeDef> inputDependencies = [.. node.GetDirectInputDependencies()];
-					foreach (BgNodeDef inputDependency in inputDependencies)
+					HashSet<BgNode> inputDependencies = [.. node.GetDirectInputDependencies()];
+					foreach (BgNode inputDependency in inputDependencies)
 					{
 						logger.LogInformation("                input> {Name}", inputDependency.Name);
 					}
-					HashSet<BgNodeDef> optionalInputDependencies = [.. node.GetDirectOptionalInputDependencies()];
-					foreach (BgNodeDef optionalInputDependency in optionalInputDependencies)
+					HashSet<BgNode> optionalInputDependencies = [.. node.GetDirectOptionalInputDependencies()];
+					foreach (BgNode optionalInputDependency in optionalInputDependencies)
 					{
 						logger.LogInformation("                optional> {Name}", optionalInputDependency.Name);
 					}
-					HashSet<BgNodeDef> orderDependencies = [.. node.GetDirectOrderDependencies()];
-					foreach (BgNodeDef orderDependency in orderDependencies.Except(inputDependencies).Except(optionalInputDependencies))
+					HashSet<BgNode> orderDependencies = [.. node.GetDirectOrderDependencies()];
+					foreach (BgNode orderDependency in orderDependencies.Except(inputDependencies).Except(optionalInputDependencies))
 					{
 						logger.LogInformation("                after> {Name}", orderDependency.Name);
 					}
@@ -730,7 +776,7 @@ public class BgGraphDef
 		logger.LogInformation("");
 
 		// Print out all the non-empty aggregates
-		BgAggregateDef[] aggregates = [.. NameToAggregate.Values.OrderBy(x => x.Name)];
+		BgAggregate[] aggregates = [.. NameToAggregate.Values.OrderBy(x => x.Name)];
 		if (aggregates.Length > 0)
 		{
 			logger.LogInformation("Aggregates:");
@@ -742,11 +788,11 @@ public class BgGraphDef
 		}
 
 		// Print all the produced artifacts
-		BgArtifactDef[] artifacts = [.. Artifacts.OrderBy(x => x.Name)];
+		BgArtifact[] artifacts = [.. Artifacts.OrderBy(x => x.Name)];
 		if (artifacts.Length > 0)
 		{
 			logger.LogInformation("Artifacts:");
-			foreach (BgArtifactDef artifact in artifacts.OrderBy(x => x.Description))
+			foreach (BgArtifact artifact in artifacts.OrderBy(x => x.Description))
 			{
 				logger.LogInformation("    {Name}", artifact.Name);
 			}
@@ -755,31 +801,3 @@ public class BgGraphDef
 	}
 }
 
-/// <summary>
-/// Intermediate graph definition holding unresolved node/aggregate expressions. Produced by either
-/// the bytecode path or the direct builder API, and finalized into a <see cref="BgGraphDef"/> via
-/// <see cref="ToGraphDef"/>.
-/// </summary>
-public class BgGraphExpressionDef
-{
-	/// <summary>
-	/// Nodes for the graph
-	/// </summary>
-	public List<BgNodeExpressionDef> Nodes { get; } = [];
-
-	/// <summary>
-	/// Aggregates for the graph
-	/// </summary>
-	public List<BgAggregateExpressionDef> Aggregates { get; } = [];
-
-	/// <summary>
-	/// Creates a graph definition from this template
-	/// </summary>
-	/// <returns></returns>
-	public BgGraphDef ToGraphDef()
-	{
-		BgGraphDef graph = new();
-		graph.AddNodesAndAggregates(Nodes, Aggregates);
-		return graph;
-	}
-}

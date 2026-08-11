@@ -8,7 +8,6 @@ using System.Xml;
 
 using EpicGames.Core;
 using UnrealBuildBase;
-using EpicGames.BuildGraph;
 using System.Runtime.Versioning;
 
 namespace Win.Automation
@@ -138,26 +137,6 @@ namespace Win.Automation
 		public override IEnumerable<string> FindProducedTagNames()
 		{
 			yield break;
-		}
-	}
-
-	public static partial class BgStateExtensions
-	{
-		/// <summary>
-		/// Add source indexing information to symbol files (PDB).
-		/// </summary>
-		/// <param name="State"></param>
-		/// <param name="BinaryFiles">List of output files. PDBs will be extracted from this list.</param>
-		/// <param name="SourceFiles">List of source files to index and embed into the PDBs.</param>
-		/// <param name="Branch">Branch to base all the depot source files from.</param>
-		/// <param name="Change">Changelist to sync files from.</param>
-		/// <param name="VFSMapping">List of Virtual File System transformations to apply to paths during source code indexing. Pass an empty string if no transformations are needed
-		/// e.g. when VFS was not used when compiling binaries. Check description of SrcSrvTaskParameters.VFSMapping for details about the expected syntax.</param>
-		/// <returns></returns>
-		[SupportedOSPlatform("windows")]
-		public static void SrcSrv(this BgContext State, HashSet<FileReference> BinaryFiles, HashSet<FileReference> SourceFiles, string Branch, int Change, string VFSMapping)
-		{
-			SrcSrvTask.Execute(BinaryFiles.ToArray(), SourceFiles.ToArray(), Branch, Change, VFSMapping);
 		}
 	}
 }

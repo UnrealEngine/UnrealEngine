@@ -25,7 +25,7 @@ public enum BgLabelChange
 /// Defines a label within a graph. Labels are similar to badges, and give the combined status of one or more job steps. Unlike badges, they
 /// separate the requirements for its status and optional nodes to be included in its status, allowing this to be handled externally.
 /// </summary>
-public class BgLabelDef
+public class BgLabel
 {
 	/// <summary>
 	/// Name of this badge
@@ -55,17 +55,17 @@ public class BgLabelDef
 	/// <summary>
 	/// Set of nodes that must be run for this label to be shown.
 	/// </summary>
-	public HashSet<BgNodeDef> RequiredNodes { get; } = [];
+	public HashSet<BgNode> RequiredNodes { get; } = [];
 
 	/// <summary>
 	/// Set of nodes that will be included in this label if present.
 	/// </summary>
-	public HashSet<BgNodeDef> IncludedNodes { get; } = [];
+	public HashSet<BgNode> IncludedNodes { get; } = [];
 
 	/// <summary>
 	/// Constructor
 	/// </summary>
-	public BgLabelDef()
+	public BgLabel()
 	{
 	}
 
@@ -77,7 +77,7 @@ public class BgLabelDef
 	/// <param name="inUgsBadge">The UGS badge name</param>
 	/// <param name="inUgsProject">Project to display this badge for</param>
 	/// <param name="inChange">The change to show this badge on in UGS</param>
-	public BgLabelDef(string? inDashboardName = null, string? inDashboardCategory = null, string? inUgsBadge = null, string? inUgsProject = null, BgLabelChange inChange = BgLabelChange.Current)
+	public BgLabel(string? inDashboardName = null, string? inDashboardCategory = null, string? inUgsBadge = null, string? inUgsProject = null, BgLabelChange inChange = BgLabelChange.Current)
 	{
 		DashboardName = inDashboardName;
 		DashboardCategory = inDashboardCategory;

@@ -5,7 +5,7 @@ namespace EpicGames.BuildGraph;
 /// <summary>
 /// Defines an annotation key/value pair for BuildGraph nodes
 /// </summary>
-public class BgAnnotationDef
+public class BgAnnotation
 {
 	/// <summary>
 	/// Name, or key, of the annotation
@@ -18,18 +18,9 @@ public class BgAnnotationDef
 	public string Value { get; set; }
 
 	/// <summary>
-	/// Parameterless constructor required by template BgDefaultObjectSerializer where T : new() deserialization path.
-	/// </summary>
-	public BgAnnotationDef()
-	{
-		Name = string.Empty;
-		Value = string.Empty;
-	}
-
-	/// <summary>
 	/// Constructor
 	/// </summary>
-	public BgAnnotationDef(string name, string value)
+	public BgAnnotation(string name, string value)
 	{
 		Name = name;
 		Value = value;

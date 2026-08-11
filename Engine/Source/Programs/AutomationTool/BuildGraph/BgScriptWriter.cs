@@ -22,7 +22,7 @@ namespace AutomationTool
 		/// <param name="graph">Graph to output</param>
 		/// <param name="file">The file to load</param>
 		/// <param name="schemaFile">Schema file for validation</param>
-		public static void Write(this BgGraphDef graph, FileReference file, FileReference? schemaFile)
+		public static void Write(this BgGraph graph, FileReference file, FileReference? schemaFile)
 		{
 			XmlWriterSettings settings = new XmlWriterSettings();
 			settings.Indent = true;
@@ -37,12 +37,12 @@ namespace AutomationTool
 					writer.WriteAttributeString("schemaLocation", "http://www.w3.org/2001/XMLSchema-instance", "http://www.epicgames.com/BuildGraph " + schemaFile.MakeRelativeTo(file.Directory));
 				}
 
-				foreach (BgAgentDef agent in graph.Agents)
+				foreach (BgAgent agent in graph.Agents)
 				{
 					agent.Write(writer);
 				}
 
-				foreach (BgAggregateDef aggregate in graph.NameToAggregate.Values)
+				foreach (BgAggregate aggregate in graph.NameToAggregate.Values)
 				{
 					// If the aggregate has no required elements, skip it.
 					if (aggregate.RequiredNodes.Count == 0)
@@ -56,7 +56,7 @@ namespace AutomationTool
 					writer.WriteEndElement();
 				}
 
-				foreach (BgLabelDef label in graph.Labels)
+				foreach (BgLabel label in graph.Labels)
 				{
 					writer.WriteStartElement("Label");
 					if (label.DashboardCategory != null)
@@ -66,7 +66,7 @@ namespace AutomationTool
 					writer.WriteAttributeString("Name", label.DashboardName);
 					writer.WriteAttributeString("Requires", String.Join(";", label.RequiredNodes.Select(x => x.Name)));
 
-					HashSet<BgNodeDef> includedNodes = new HashSet<BgNodeDef>(label.IncludedNodes);
+					HashSet<BgNode> includedNodes = new HashSet<BgNode>(label.IncludedNodes);
 					includedNodes.ExceptWith(label.IncludedNodes.SelectMany(x => x.InputDependencies));
 					includedNodes.ExceptWith(label.IncludedNodes.SelectMany(x => x.OptionalInputDependencies));
 					includedNodes.ExceptWith(label.RequiredNodes);
@@ -75,7 +75,7 @@ namespace AutomationTool
 						writer.WriteAttributeString("Include", String.Join(";", includedNodes.Select(x => x.Name)));
 					}
 
-					HashSet<BgNodeDef> excludedNodes = new HashSet<BgNodeDef>(label.IncludedNodes);
+					HashSet<BgNode> excludedNodes = new HashSet<BgNode>(label.IncludedNodes);
 					excludedNodes.UnionWith(label.IncludedNodes.SelectMany(x => x.InputDependencies));
 					excludedNodes.UnionWith(label.IncludedNodes.SelectMany(x => x.OptionalInputDependencies));
 					excludedNodes.ExceptWith(label.IncludedNodes);
@@ -88,7 +88,7 @@ namespace AutomationTool
 					writer.WriteEndElement();
 				}
 
-				foreach (BgBadgeDef badge in graph.Badges)
+				foreach (BgBadge badge in graph.Badges)
 				{
 					writer.WriteStartElement("Badge");
 					writer.WriteAttributeString("Name", badge.Name);
@@ -113,12 +113,12 @@ namespace AutomationTool
 		/// </summary>
 		/// <param name="agent">Agent to output</param>
 		/// <param name="writer">The XML writer to output to</param>
-		public static void Write(this BgAgentDef agent, XmlWriter writer)
+		public static void Write(this BgAgent agent, XmlWriter writer)
 		{
 			writer.WriteStartElement("Agent");
 			writer.WriteAttributeString("Name", agent.Name);
 			writer.WriteAttributeString("Type", String.Join(";", agent.PossibleTypes));
-			foreach (BgNodeDef node in agent.Nodes)
+			foreach (BgNode node in agent.Nodes)
 			{
 				node.Write(writer);
 			}
@@ -130,7 +130,7 @@ namespace AutomationTool
 		/// </summary>
 		/// <param name="node">Node to output</param>
 		/// <param name="writer">The writer to output the node to</param>
-		public static void Write(this BgNodeDef node, XmlWriter writer)
+		public static void Write(this BgNode node, XmlWriter writer)
 		{
 			writer.WriteStartElement("Node");
 			writer.WriteAttributeString("Name", node.Name);

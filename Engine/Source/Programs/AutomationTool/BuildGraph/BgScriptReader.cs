@@ -281,9 +281,9 @@ namespace AutomationTool
 	}
 
 	/// <summary>
-	/// Overridden version of <see cref="BgNodeDef"/> which contains a list of tasks
+	/// Overridden version of <see cref="BgNode"/> which contains a list of tasks
 	/// </summary>
-	class BgScriptNode : BgNodeDef
+	internal class BgScriptNode : BgNode
 	{
 		/// <summary>
 		/// List of tasks to execute
@@ -293,7 +293,7 @@ namespace AutomationTool
 		/// <summary>
 		/// Constructor
 		/// </summary>
-		public BgScriptNode(string name, IReadOnlyList<BgNodeOutput> inputs, IReadOnlyList<BgNodeOutput> optionalInputs, IReadOnlyList<string> outputNames, IReadOnlyList<BgNodeDef> inputDependencies, IReadOnlyList<BgNodeDef> optionalInputDependencies, IReadOnlyList<BgNodeDef> orderDependencies, IReadOnlyList<string> ignoreModified)
+		public BgScriptNode(string name, IReadOnlyList<BgNodeOutput> inputs, IReadOnlyList<BgNodeOutput> optionalInputs, IReadOnlyList<string> outputNames, IReadOnlyList<BgNode> inputDependencies, IReadOnlyList<BgNode> optionalInputDependencies, IReadOnlyList<BgNode> orderDependencies, IReadOnlyList<string> ignoreModified)
 			: base(name, inputs, optionalInputs, outputNames, inputDependencies, optionalInputDependencies, orderDependencies, ignoreModified)
 		{
 		}
@@ -335,7 +335,7 @@ namespace AutomationTool
 		/// <summary>
 		/// The current graph
 		/// </summary>
-		readonly BgGraphDef _graph = new BgGraphDef();
+		readonly BgGraph _graph = new BgGraph();
 
 		/// <summary>
 		/// Arguments for evaluating the graph
@@ -362,7 +362,7 @@ namespace AutomationTool
 		/// </summary>
 		public int NumErrors { get; private set; }
 
-		BgAgentDef? _enclosingAgent;
+		BgAgent? _enclosingAgent;
 		BgScriptNode? _enclosingNode;
 
 		/// <summary>
@@ -403,7 +403,7 @@ namespace AutomationTool
 		/// <param name="logger">Logger for output messages</param>
 		/// <param name="singleNodeName">If a single node will be processed, the name of that node.</param>
 		/// <returns>True if the graph was read, false if there were errors</returns>
-		public static async Task<BgGraphDef?> ReadAsync(FileReference file, DirectoryReference rootDir, Dictionary<string, string> arguments, Dictionary<string, string?> defaultProperties, BgScriptSchema? schema, ILogger logger, string? singleNodeName = null)
+		public static async Task<BgGraph?> ReadAsync(FileReference file, DirectoryReference rootDir, Dictionary<string, string> arguments, Dictionary<string, string?> defaultProperties, BgScriptSchema? schema, ILogger logger, string? singleNodeName = null)
 		{
 			// Read the file and build the graph
 			BgScriptReader reader = new BgScriptReader(rootDir, defaultProperties, arguments, singleNodeName, schema, logger);
@@ -805,7 +805,7 @@ namespace AutomationTool
 					else
 					{
 						// Create a new option object to store the settings
-						BgOptionDef option = new BgOptionDef(name);
+						BgOption option = new BgOption(name);
 						option.Description = ReadAttribute(element, "Description");
 						option.DefaultValue = ReadAttribute(element, "DefaultValue");
 						_graph.Options.Add(option);
@@ -1146,7 +1146,7 @@ namespace AutomationTool
 				string[] types = ReadListAttribute(element, "Type");
 
 				// Create the agent object, or continue an existing one
-				BgAgentDef? agent;
+				BgAgent? agent;
 				if (_graph.NameToAgent.TryGetValue(name, out agent))
 				{
 					if (types.Length > 0 && agent.PossibleTypes.Count > 0)
@@ -1163,8 +1163,7 @@ namespace AutomationTool
 					{
 						LogError(element, "Missing type for agent '{Name}'", name);
 					}
-					agent = new BgAgentDef(name);
-					agent.PossibleTypes.AddRange(types);
+					agent = new BgAgent(name, types);
 					_graph.NameToAgent.Add(name, agent);
 					_graph.Agents.Add(agent);
 				}
@@ -1251,31 +1250,27 @@ namespace AutomationTool
 			{
 				string[] requiredNames = ReadListAttribute(element, "Requires");
 
-				BgAggregateDef newAggregate = new BgAggregateDef(name);
-				foreach (BgNodeDef referencedNode in ResolveReferences(element, requiredNames))
-				{
-					newAggregate.RequiredNodes.Add(referencedNode);
-				}
+				BgAggregate newAggregate = new BgAggregate(name, ResolveReferences(element, requiredNames));
 				_graph.NameToAggregate[name] = newAggregate;
 
 				string labelCategoryName = ReadAttribute(element, "Label");
 				if (!String.IsNullOrEmpty(labelCategoryName))
 				{
-					BgLabelDef label;
+					BgLabel label;
 
 					// Create the label
 					int slashIdx = labelCategoryName.IndexOf('/', StringComparison.Ordinal);
 					if (slashIdx != -1)
 					{
-						label = new BgLabelDef(labelCategoryName.Substring(slashIdx + 1), labelCategoryName.Substring(0, slashIdx), null, null, BgLabelChange.Current);
+						label = new BgLabel(labelCategoryName.Substring(slashIdx + 1), labelCategoryName.Substring(0, slashIdx), null, null, BgLabelChange.Current);
 					}
 					else
 					{
-						label = new BgLabelDef(labelCategoryName, "Other", null, null, BgLabelChange.Current);
+						label = new BgLabel(labelCategoryName, "Other", null, null, BgLabelChange.Current);
 					}
 
 					// Find all the included nodes
-					foreach (BgNodeDef requiredNode in newAggregate.RequiredNodes)
+					foreach (BgNode requiredNode in newAggregate.RequiredNodes)
 					{
 						label.RequiredNodes.Add(requiredNode);
 						label.IncludedNodes.Add(requiredNode);
@@ -1283,14 +1278,14 @@ namespace AutomationTool
 					}
 
 					string[] includedNames = ReadListAttribute(element, "Include");
-					foreach (BgNodeDef includedNode in ResolveReferences(element, includedNames))
+					foreach (BgNode includedNode in ResolveReferences(element, includedNames))
 					{
 						label.IncludedNodes.Add(includedNode);
 						label.IncludedNodes.UnionWith(includedNode.OrderDependencies);
 					}
 
 					string[] excludedNames = ReadListAttribute(element, "Exclude");
-					foreach (BgNodeDef excludedNode in ResolveReferences(element, excludedNames))
+					foreach (BgNode excludedNode in ResolveReferences(element, excludedNames))
 					{
 						label.IncludedNodes.Remove(excludedNode);
 						label.IncludedNodes.ExceptWith(excludedNode.OrderDependencies);
@@ -1341,7 +1336,7 @@ namespace AutomationTool
 				string[] keys = ReadListAttribute(element, "Keys");
 				string[] metadata = ReadListAttribute(element, "Metadata");
 
-				BgArtifactDef newArtifact = new BgArtifactDef(name, type, description, basePath, null, tag, keys, metadata);
+				BgArtifact newArtifact = new BgArtifact(name, type, description, basePath, null, tag, keys, metadata);
 				_graph.Artifacts.Add(newArtifact);
 			}
 		}
@@ -1360,12 +1355,12 @@ namespace AutomationTool
 				string project = ReadAttribute(element, "Project");
 				int change = ReadIntegerAttribute(element, "Change", 0);
 
-				BgBadgeDef newBadge = new BgBadgeDef(name, project, change);
-				foreach (BgNodeDef referencedNode in ResolveReferences(element, requiredNames))
+				BgBadge newBadge = new BgBadge(name, project, change);
+				foreach (BgNode referencedNode in ResolveReferences(element, requiredNames))
 				{
 					newBadge.Nodes.Add(referencedNode);
 				}
-				foreach (BgNodeDef referencedNode in ResolveReferences(element, targetNames))
+				foreach (BgNode referencedNode in ResolveReferences(element, targetNames))
 				{
 					newBadge.Nodes.Add(referencedNode);
 					newBadge.Nodes.UnionWith(referencedNode.OrderDependencies);
@@ -1399,19 +1394,19 @@ namespace AutomationTool
 
 				BgLabelChange change = ReadEnumAttribute<BgLabelChange>(element, "Change", BgLabelChange.Current);
 
-				BgLabelDef newLabel = new BgLabelDef(name, category, ugsBadge, ugsProject, change);
-				foreach (BgNodeDef referencedNode in ResolveReferences(element, requiredNames))
+				BgLabel newLabel = new BgLabel(name, category, ugsBadge, ugsProject, change);
+				foreach (BgNode referencedNode in ResolveReferences(element, requiredNames))
 				{
 					newLabel.RequiredNodes.Add(referencedNode);
 					newLabel.IncludedNodes.Add(referencedNode);
 					newLabel.IncludedNodes.UnionWith(referencedNode.OrderDependencies);
 				}
-				foreach (BgNodeDef includedNode in ResolveReferences(element, includedNames))
+				foreach (BgNode includedNode in ResolveReferences(element, includedNames))
 				{
 					newLabel.IncludedNodes.Add(includedNode);
 					newLabel.IncludedNodes.UnionWith(includedNode.OrderDependencies);
 				}
-				foreach (BgNodeDef excludedNode in ResolveReferences(element, excludedNames))
+				foreach (BgNode excludedNode in ResolveReferences(element, excludedNames))
 				{
 					newLabel.IncludedNodes.Remove(excludedNode);
 					newLabel.IncludedNodes.ExceptWith(excludedNode.OrderDependencies);
@@ -1443,8 +1438,8 @@ namespace AutomationTool
 				HashSet<BgNodeOutput> inputs = ResolveInputReferences(element, requiresNames);
 
 				// Gather up all the input dependencies, and check they're all upstream of the current node
-				HashSet<BgNodeDef> inputDependencies = [];
-				foreach (BgNodeDef inputDependency in inputs.Select(x => x.ProducingNode).Distinct())
+				HashSet<BgNode> inputDependencies = [];
+				foreach (BgNode inputDependency in inputs.Select(x => x.ProducingNode).Distinct())
 				{
 					inputDependencies.Add(inputDependency);
 				}
@@ -1462,8 +1457,8 @@ namespace AutomationTool
 				optionalInputs.ExceptWith(duplicateInputs);
 
 				// Gather all the optional input dependencies, and check they're all upstream of the current node
-				HashSet<BgNodeDef> optionalInputDependencies = [];
-				foreach (BgNodeDef optionalInputDependency in optionalInputs.Select(x => x.ProducingNode).Distinct())
+				HashSet<BgNode> optionalInputDependencies = [];
+				foreach (BgNode optionalInputDependency in optionalInputs.Select(x => x.ProducingNode).Distinct())
 				{
 					optionalInputDependencies.Add(optionalInputDependency);
 				}
@@ -1473,13 +1468,13 @@ namespace AutomationTool
 				// A required dependency's own optional deps don't need to succeed for it to succeed, so they
 				// don't belong in the required chain. Execution ordering for optional dependents is handled
 				// separately via OrderDependencies below.
-				foreach (BgNodeDef inputDependency in inputDependencies.ToArray())
+				foreach (BgNode inputDependency in inputDependencies.ToArray())
 				{
 					inputDependencies.UnionWith(inputDependency.InputDependencies);
 				}
 
 				// Recursively include all their optional dependencies too
-				foreach (BgNodeDef optionalInputDependency in optionalInputDependencies.ToArray())
+				foreach (BgNode optionalInputDependency in optionalInputDependencies.ToArray())
 				{
 					optionalInputDependencies.UnionWith(optionalInputDependency.InputDependencies);
 					optionalInputDependencies.UnionWith(optionalInputDependency.OptionalInputDependencies);
@@ -1505,12 +1500,12 @@ namespace AutomationTool
 				}
 
 				// Gather up all the order dependencies
-				HashSet<BgNodeDef> orderDependencies = new HashSet<BgNodeDef>(inputDependencies);
+				HashSet<BgNode> orderDependencies = new HashSet<BgNode>(inputDependencies);
 				orderDependencies.UnionWith(optionalInputDependencies);
 				orderDependencies.UnionWith(ResolveReferences(element, afterNames));
 
 				// Recursively include all their order dependencies too
-				foreach (BgNodeDef orderDependency in orderDependencies.ToArray())
+				foreach (BgNode orderDependency in orderDependencies.ToArray())
 				{
 					orderDependencies.UnionWith(orderDependency.OrderDependencies);
 				}
@@ -1519,7 +1514,7 @@ namespace AutomationTool
 				int agentIdx = _graph.Agents.IndexOf(_enclosingAgent!);
 				for (int idx = agentIdx + 1; idx < _graph.Agents.Count; idx++)
 				{
-					foreach (BgNodeDef node in _graph.Agents[idx].Nodes.Where(x => orderDependencies.Contains(x)))
+					foreach (BgNode node in _graph.Agents[idx].Nodes.Where(x => orderDependencies.Contains(x)))
 					{
 						LogError(element, "Node '{Name}' has a dependency on '{OtherName}', which was declared after the initial definition of '{AgentName}'.", name, node.Name, _enclosingAgent!.Name);
 					}
@@ -1537,10 +1532,10 @@ namespace AutomationTool
 					};
 					foreach ((string key, string value) in annotations)
 					{
-						BgAnnotationDef? annotationDef = newNode.Annotations.FirstOrDefault(a => a.Name.Equals(key, StringComparison.OrdinalIgnoreCase));
+						BgAnnotation? annotationDef = newNode.Annotations.FirstOrDefault(a => a.Name.Equals(key, StringComparison.OrdinalIgnoreCase));
 						if (annotationDef == null)
 						{
-							annotationDef = new BgAnnotationDef(key, value);
+							annotationDef = new BgAnnotation(key, value);
 							newNode.Annotations.Add(annotationDef);
 						}
 						else
@@ -1821,7 +1816,7 @@ namespace AutomationTool
 			string[] keysArray = (keys ?? String.Empty).Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 			string[] metadataArray = (metadata ?? String.Empty).Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 
-			BgArtifactDef artifact = new BgArtifactDef(name, type, description, null, _enclosingNode!.Name, null, keysArray, metadataArray);
+			BgArtifact artifact = new BgArtifact(name, type, description, null, _enclosingNode!.Name, null, keysArray, metadataArray);
 			_graph.Artifacts.Add(artifact);
 		}
 
@@ -1852,7 +1847,7 @@ namespace AutomationTool
 				"Backend=Zen"
 			];
 
-			BgArtifactDef artifact = new BgArtifactDef(artifactName, type, description, null, _enclosingNode!.Name, null, Array.Empty<string>(), metadataList.ToArray());
+			BgArtifact artifact = new BgArtifact(artifactName, type, description, null, _enclosingNode!.Name, null, Array.Empty<string>(), metadataList.ToArray());
 			_graph.Artifacts.Add(artifact);
 		}
 
@@ -1870,11 +1865,11 @@ namespace AutomationTool
 				Dictionary<string, string> annotations = ReadAnnotationsAttribute(element, "Values");
 
 				// Find the list of targets which are included, and recurse through all their dependencies
-				HashSet<BgNodeDef> nodes = new HashSet<BgNodeDef>();
+				HashSet<BgNode> nodes = new HashSet<BgNode>();
 				if (targetNames != null)
 				{
-					HashSet<BgNodeDef> targetNodes = ResolveReferences(element, targetNames);
-					foreach (BgNodeDef node in targetNodes)
+					HashSet<BgNode> targetNodes = ResolveReferences(element, targetNames);
+					foreach (BgNode node in targetNodes)
 					{
 						nodes.Add(node);
 						nodes.UnionWith(node.InputDependencies);
@@ -1884,26 +1879,26 @@ namespace AutomationTool
 				// Add all the individually referenced nodes
 				if (individualNodeNames != null)
 				{
-					HashSet<BgNodeDef> individualNodes = ResolveReferences(element, individualNodeNames);
+					HashSet<BgNode> individualNodes = ResolveReferences(element, individualNodeNames);
 					nodes.UnionWith(individualNodes);
 				}
 
 				// Exclude all the exceptions
 				if (exceptNames != null)
 				{
-					HashSet<BgNodeDef> exceptNodes = ResolveReferences(element, exceptNames);
+					HashSet<BgNode> exceptNodes = ResolveReferences(element, exceptNames);
 					nodes.ExceptWith(exceptNodes);
 				}
 
 				// Update all the referenced nodes with the settings
-				foreach (BgNodeDef node in nodes)
+				foreach (BgNode node in nodes)
 				{
 					foreach ((string key, string value) in annotations)
 					{
-						BgAnnotationDef? annotationDef = node.Annotations.FirstOrDefault(a => a.Name.Equals(key, StringComparison.OrdinalIgnoreCase));
+						BgAnnotation? annotationDef = node.Annotations.FirstOrDefault(a => a.Name.Equals(key, StringComparison.OrdinalIgnoreCase));
 						if (annotationDef == null)
 						{
-							annotationDef = new BgAnnotationDef(key, value);
+							annotationDef = new BgAnnotation(key, value);
 							node.Annotations.Add(annotationDef);
 						}
 						else
@@ -1928,7 +1923,7 @@ namespace AutomationTool
 				bool reportOnExecution = ReadBooleanAttribute(element, "ReportOnExecution", false);
 				string[] reportOnNodes = ReadListAttribute(element, "ReportOnNodes");
 
-				BgDiagnosticDef diagnostic = new(element.Location.File.FullName, element.Location.LineNumber, level, message, reportOnExecution, reportOnNodes);
+				BgDiagnostic diagnostic = new(element.Location.File.FullName, element.Location.LineNumber, level, message, reportOnExecution, reportOnNodes);
 				if (_enclosingNode != null)
 				{
 					_enclosingNode.Diagnostics.Add(diagnostic);
@@ -1996,12 +1991,12 @@ namespace AutomationTool
 		/// <param name="element">Element used to locate any errors</param>
 		/// <param name="referenceNames">Sequence of names to look up</param>
 		/// <returns>Hashset of all the nodes included by the given names</returns>
-		HashSet<BgNodeDef> ResolveReferences(BgScriptElement element, IEnumerable<string> referenceNames)
+		HashSet<BgNode> ResolveReferences(BgScriptElement element, IEnumerable<string> referenceNames)
 		{
-			HashSet<BgNodeDef> nodes = new HashSet<BgNodeDef>();
+			HashSet<BgNode> nodes = new HashSet<BgNode>();
 			foreach (string referenceName in referenceNames)
 			{
-				BgNodeDef[]? otherNodes;
+				BgNode[]? otherNodes;
 				if (_graph.TryResolveReference(referenceName, out otherNodes))
 				{
 					nodes.UnionWith(otherNodes);

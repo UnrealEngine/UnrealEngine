@@ -7,7 +7,7 @@ namespace EpicGames.BuildGraph;
 /// <summary>
 /// Represents a graph option. These are expanded during preprocessing, but are retained in order to display help messages.
 /// </summary>
-public class BgOptionDef
+public class BgOption
 {
 	/// <summary>
 	/// Name of this option
@@ -28,7 +28,7 @@ public class BgOptionDef
 	/// Constructor
 	/// </summary>
 	/// <param name="name">The name of this option</param>
-	public BgOptionDef(string name)
+	public BgOption(string name)
 	{
 		Name = name;
 	}

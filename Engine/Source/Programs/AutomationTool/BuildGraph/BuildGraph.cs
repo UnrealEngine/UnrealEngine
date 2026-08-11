@@ -346,7 +346,7 @@ namespace AutomationTool
 			}
 
 			// Create the graph
-			BgGraphDef? graph;
+			BgGraph? graph;
 			if (className != null)
 			{
 				// Find all the graph builders
@@ -442,7 +442,7 @@ namespace AutomationTool
 			}
 
 			// Convert the supplied target references into nodes 
-			HashSet<BgNodeDef> targetNodes = new HashSet<BgNodeDef>();
+			HashSet<BgNode> targetNodes = new HashSet<BgNode>();
 			if (targetNames.Length == 0)
 			{
 				if (!listOnly && singleNodeName == null)
@@ -469,7 +469,7 @@ namespace AutomationTool
 
 				foreach (string targetName in nodesToResolve)
 				{
-					BgNodeDef[]? nodes;
+					BgNode[]? nodes;
 					if (!graph.TryResolveReference(targetName, out nodes))
 					{
 						Logger.LogError("Target '{TargetName}' is not in graph", targetName);
@@ -498,7 +498,7 @@ namespace AutomationTool
 			}
 
 			// If we're just building a single node, find it 
-			BgNodeDef? singleNode = null;
+			BgNode? singleNode = null;
 			if (singleNodeName != null && !graph.NameToNode.TryGetValue(singleNodeName, out singleNode))
 			{
 				Logger.LogError("Node '{SingleNodeName}' is not in the trimmed graph", singleNodeName);
@@ -508,15 +508,15 @@ namespace AutomationTool
 			// If we just want to show the contents of the graph, do so and exit.
 			if (listOnly)
 			{
-				HashSet<BgNodeDef> completedNodes = FindCompletedNodes(graph, storage);
+				HashSet<BgNode> completedNodes = FindCompletedNodes(graph, storage);
 				graph.Print(completedNodes, printOptions, Log.Logger);
 			}
 
 			// Print out all the diagnostic messages which still apply, unless we're running a step as part of a build system or just listing the contents of the file. 
 			if (singleNode == null && (!listOnly || showDiagnostics))
 			{
-				List<BgDiagnosticDef> diagnostics = graph.GetAllDiagnostics();
-				foreach (BgDiagnosticDef diagnostic in diagnostics)
+				List<BgDiagnostic> diagnostics = graph.GetAllDiagnostics();
+				foreach (BgDiagnostic diagnostic in diagnostics)
 				{
 					if (diagnostic.Level == LogLevel.Information)
 					{
@@ -538,8 +538,8 @@ namespace AutomationTool
 			}
 			else if (singleNode != null || listOnly)
 			{
-				List<BgDiagnosticDef> diagnostics = [];
-				foreach (BgDiagnosticDef diagnostic in graph.GetAllDiagnostics())
+				List<BgDiagnostic> diagnostics = [];
+				foreach (BgDiagnostic diagnostic in graph.GetAllDiagnostics())
 				{
 					if (diagnostic.ReportOnExecution)
 					{
@@ -556,7 +556,7 @@ namespace AutomationTool
 						}
 					}
 				}
-				foreach (BgDiagnosticDef diagnostic in diagnostics)
+				foreach (BgDiagnostic diagnostic in diagnostics)
 				{
 					if (diagnostic.Level == LogLevel.Information)
 					{
@@ -578,7 +578,7 @@ namespace AutomationTool
 			}
 
 			// Create tasks for the entire graph
-			Dictionary<BgNodeDef, BgNodeExecutor> nodeToExecutor = new Dictionary<BgNodeDef, BgNodeExecutor>();
+			Dictionary<BgNode, BgNodeExecutor> nodeToExecutor = new Dictionary<BgNode, BgNodeExecutor>();
 			if (skipValidation && singleNode != null)
 			{
 				if (!await BindNodesAsync(singleNode, nameToTask, graph.TagNameToNodeOutput, nodeToExecutor))
@@ -615,12 +615,12 @@ namespace AutomationTool
 			return ExitCode.Success;
 		}
 
-		static async ValueTask<bool> BindNodesAsync(BgGraphDef graph, Dictionary<string, ScriptTaskBinding> nameToTask, Dictionary<BgNodeDef, BgNodeExecutor> nodeToExecutor)
+		static async ValueTask<bool> BindNodesAsync(BgGraph graph, Dictionary<string, ScriptTaskBinding> nameToTask, Dictionary<BgNode, BgNodeExecutor> nodeToExecutor)
 		{
 			bool result = true;
-			foreach (BgAgentDef agent in graph.Agents)
+			foreach (BgAgent agent in graph.Agents)
 			{
-				foreach (BgNodeDef node in agent.Nodes)
+				foreach (BgNode node in agent.Nodes)
 				{
 					result &= await BindNodesAsync(node, nameToTask, graph.TagNameToNodeOutput, nodeToExecutor);
 				}
@@ -628,24 +628,22 @@ namespace AutomationTool
 			return result;
 		}
 
-		static async ValueTask<bool> BindNodesAsync(BgNodeDef node, Dictionary<string, ScriptTaskBinding> nameToTask, Dictionary<string, BgNodeOutput> tagNameToNodeOutput, Dictionary<BgNodeDef, BgNodeExecutor> nodeToExecutor)
+		static async ValueTask<bool> BindNodesAsync(BgNode node, Dictionary<string, ScriptTaskBinding> nameToTask, Dictionary<string, BgNodeOutput> tagNameToNodeOutput, Dictionary<BgNode, BgNodeExecutor> nodeToExecutor)
 		{
 			if (node is BgScriptNode scriptNode)
 			{
-				BgScriptNodeExecutor executor = new BgScriptNodeExecutor(scriptNode);
+				BgV1NodeExecutor executor = new BgV1NodeExecutor(scriptNode);
 				nodeToExecutor[node] = executor;
 				return await executor.BindAsync(nameToTask, tagNameToNodeOutput, Logger);
 			}
-			else if (node is BgNodeExpressionDef bytecodeNode)
+			
+			if (node.Func != null)
 			{
-				BgBytecodeNodeExecutor executor = new BgBytecodeNodeExecutor(bytecodeNode);
-				nodeToExecutor[node] = executor;
-				return BgBytecodeNodeExecutor.Bind(Logger);
+				nodeToExecutor[node] = new BgV2NodeExecutor(node);
+				return true;
 			}
-			else
-			{
-				throw new NotImplementedException();
-			}
+			
+			throw new NotImplementedException();
 		}
 
 		static void FindAvailableGraphs(Dictionary<string, Type> nameToType)
@@ -720,10 +718,10 @@ namespace AutomationTool
 		/// </summary>
 		/// <param name="graph">The graph instance</param>
 		/// <param name="storage">The temp storage backend which stores the shared state</param>
-		static HashSet<BgNodeDef> FindCompletedNodes(BgGraphDef graph, TempStorage storage)
+		static HashSet<BgNode> FindCompletedNodes(BgGraph graph, TempStorage storage)
 		{
-			HashSet<BgNodeDef> completedNodes = new HashSet<BgNodeDef>();
-			foreach (BgNodeDef node in graph.Agents.SelectMany(x => x.Nodes))
+			HashSet<BgNode> completedNodes = new HashSet<BgNode>();
+			foreach (BgNode node in graph.Agents.SelectMany(x => x.Nodes))
 			{
 				if (storage.IsComplete(node.Name))
 				{
@@ -741,15 +739,15 @@ namespace AutomationTool
 		/// <param name="storage">The temp storage backend which stores the shared state</param>
 		/// <param name="ignoreOptionalNodeFailures">Continue execution when nodes that are only optional dependencies fail</param>
 		/// <returns>True if everything built successfully</returns>
-		async Task<bool> BuildAllNodesAsync(BgGraphDef graph, Dictionary<BgNodeDef, BgNodeExecutor> nodeToExecutor, TempStorage storage, bool ignoreOptionalNodeFailures)
+		async Task<bool> BuildAllNodesAsync(BgGraph graph, Dictionary<BgNode, BgNodeExecutor> nodeToExecutor, TempStorage storage, bool ignoreOptionalNodeFailures)
 		{
 			// Build a flat list of nodes to execute, in order
-			BgNodeDef[] nodesToExecute = graph.Agents.SelectMany(x => x.Nodes).ToArray();
+			BgNode[] nodesToExecute = graph.Agents.SelectMany(x => x.Nodes).ToArray();
 
 			// Check the integrity of any local nodes that have been completed. It's common to run formal builds locally between regular development builds, so we may have 
 			// stale local state. Rather than failing later, detect and clean them up now.
-			HashSet<BgNodeDef> cleanedNodes = new HashSet<BgNodeDef>();
-			foreach (BgNodeDef nodeToExecute in nodesToExecute)
+			HashSet<BgNode> cleanedNodes = new HashSet<BgNode>();
+			foreach (BgNode nodeToExecute in nodesToExecute)
 			{
 				FileFilter ignoreModifiedFilter = new FileFilter(nodeToExecute.IgnoreModified);
 				if (nodeToExecute.InputDependencies.Any(x => cleanedNodes.Contains(x)) ||
@@ -762,14 +760,14 @@ namespace AutomationTool
 			}
 
 			// Nodes that are only optional dependencies, which can fail without stopping the build
-			HashSet<BgNodeDef> nodesThatCanFail = [];
-			foreach (BgNodeDef node in nodesToExecute)
+			HashSet<BgNode> nodesThatCanFail = [];
+			foreach (BgNode node in nodesToExecute)
 			{
 				nodesThatCanFail.UnionWith(node.OptionalInputDependencies);
 			}
 
 			// Remove nodes that are also required or order-only dependencies; these must complete successfully
-			foreach (BgNodeDef node in nodesToExecute)
+			foreach (BgNode node in nodesToExecute)
 			{
 				nodesThatCanFail.ExceptWith(node.InputDependencies);
 
@@ -781,7 +779,7 @@ namespace AutomationTool
 
 			// ExecuteAsync them in order
 			int nodeIdx = 0;
-			foreach (BgNodeDef nodeToExecute in nodesToExecute)
+			foreach (BgNode nodeToExecute in nodesToExecute)
 			{
 				Logger.LogInformation("****** [{Arg0}/{Arg1}] {Arg2}", ++nodeIdx, nodesToExecute.Length, nodeToExecute.Name);
 				if (!storage.IsComplete(nodeToExecute.Name))
@@ -862,7 +860,7 @@ namespace AutomationTool
 		/// <param name="storage">The temp storage backend which stores the shared state</param>
 		/// <param name="withBanner">Whether to write a banner before and after this node's log output</param>
 		/// <returns>True if the node built successfully, false otherwise.</returns>
-		async Task<bool> BuildNodeAsync(BgGraphDef graph, BgNodeDef node, Dictionary<BgNodeDef, BgNodeExecutor> nodeToExecutor, TempStorage storage, bool withBanner)
+		async Task<bool> BuildNodeAsync(BgGraph graph, BgNode node, Dictionary<BgNode, BgNodeExecutor> nodeToExecutor, TempStorage storage, bool withBanner)
 		{
 			DirectoryReference rootDir = new DirectoryReference(CommandUtils.CmdEnv.LocalRoot);
 
@@ -993,10 +991,10 @@ namespace AutomationTool
 
 			// Determine all the output files which are required to be copied to temp storage (because they're referenced by nodes in another agent)
 			HashSet<FileReference> referencedOutputFiles = new HashSet<FileReference>();
-			foreach (BgAgentDef agent in graph.Agents)
+			foreach (BgAgent agent in graph.Agents)
 			{
 				bool sameAgent = agent.Nodes.Contains(node);
-				foreach (BgNodeDef otherNode in agent.Nodes)
+				foreach (BgNode otherNode in agent.Nodes)
 				{
 					if (!sameAgent)
 					{
@@ -1076,8 +1074,8 @@ namespace AutomationTool
 				}
 
 				// Find all the output tags that are published artifacts
-				Dictionary<string, BgArtifactDef> outputNameToArtifact = new Dictionary<string, BgArtifactDef>(StringComparer.OrdinalIgnoreCase);
-				foreach (BgArtifactDef artifact in graph.Artifacts)
+				Dictionary<string, BgArtifact> outputNameToArtifact = new Dictionary<string, BgArtifact>(StringComparer.OrdinalIgnoreCase);
+				foreach (BgArtifact artifact in graph.Artifacts)
 				{
 					if (artifact.TagName != null)
 					{
@@ -1101,7 +1099,7 @@ namespace AutomationTool
 					}
 
 					IEnumerable<string> keys = Enumerable.Empty<string>();
-					if (outputNameToArtifact.TryGetValue(output.TagName, out BgArtifactDef? artifact))
+					if (outputNameToArtifact.TryGetValue(output.TagName, out BgArtifact? artifact))
 					{
 						keys = artifact.Keys;
 					}

@@ -7,7 +7,7 @@ namespace EpicGames.BuildGraph;
 /// <summary>
 /// Defines an artifact produced by the build
 /// </summary>
-public class BgArtifactDef
+public class BgArtifact
 {
 	/// <summary>
 	/// Name of this artifact
@@ -60,7 +60,7 @@ public class BgArtifactDef
 	/// <param name="tagName">Name of the tag producing this artifact</param>
 	/// <param name="keys">Keys that can be used to find the artifact</param>
 	/// <param name="metadata">Metadata for the artifact</param>
-	public BgArtifactDef(string name, string? type, string? description, string? basePath, string? nodeName, string? tagName, IReadOnlyList<string> keys, IReadOnlyList<string> metadata)
+	public BgArtifact(string name, string? type, string? description, string? basePath, string? nodeName, string? tagName, IReadOnlyList<string> keys, IReadOnlyList<string> metadata)
 	{
 		Name = name;
 		Type = type;

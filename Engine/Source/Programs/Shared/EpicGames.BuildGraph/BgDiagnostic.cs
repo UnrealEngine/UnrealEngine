@@ -8,7 +8,7 @@ namespace EpicGames.BuildGraph;
 /// Diagnostic message from the graph script. These messages are parsed at startup, then culled along with the rest of the graph nodes before output. Doing so
 /// allows errors and warnings which are only output if a node is part of the graph being executed.
 /// </summary>
-public class BgDiagnosticDef
+public class BgDiagnostic
 {
 	/// <summary>
 	/// File containing the diagnostic
@@ -44,7 +44,7 @@ public class BgDiagnosticDef
 	/// <summary>
 	/// Constructor
 	/// </summary>
-	public BgDiagnosticDef(string file, int line, LogLevel level, string message, bool reportOnExecution, string[] reportOnNodes)
+	public BgDiagnostic(string file, int line, LogLevel level, string message, bool reportOnExecution, string[] reportOnNodes)
 	{
 		File = file;
 		Line = line;

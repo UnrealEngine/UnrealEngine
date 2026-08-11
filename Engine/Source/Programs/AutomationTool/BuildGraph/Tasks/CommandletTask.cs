@@ -138,16 +138,13 @@ namespace AutomationTool.Tasks
 		/// <summary>
 		/// Task which runs a UE commandlet
 		/// </summary>
-		/// <param name="state"></param>
 		/// <param name="name">The commandlet name to execute.</param>
 		/// <param name="project">The project to run the editor with.</param>
 		/// <param name="arguments">Arguments to be passed to the commandlet.</param>
 		/// <param name="editorExe">The editor executable to use. Defaults to the development UnrealEditor executable for the current platform.</param>
 		/// <param name="errorLevel">The minimum exit code, which is treated as an error.</param>
-		public static async Task CommandletAsync(this BgContext state, string name, FileReference project = null, string arguments = null, FileReference editorExe = null, int errorLevel = 1)
+		public static async Task CommandletAsync(string name, FileReference project = null, string arguments = null, FileReference editorExe = null, int errorLevel = 1)
 		{
-			_ = state;
-
 			CommandletTaskParameters parameters = new CommandletTaskParameters();
 			parameters.Name = name;
 			parameters.Project = project?.FullName;

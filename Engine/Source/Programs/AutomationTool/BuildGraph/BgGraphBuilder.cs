@@ -20,7 +20,7 @@ namespace AutomationTool
 	}
 
 	/// <summary>
-	/// Implemented by C# BuildGraph scripts that produce a <see cref="BgGraphDef"/> directly via the
+	/// Implemented by C# BuildGraph scripts that produce a <see cref="BgGraph"/> directly via the
 	/// direct builder API. A graph script is a <see cref="BgGraphBuilder"/> subclass (for discovery and
 	/// logging) and implements this interface to define its graph.
 	/// </summary>
@@ -34,6 +34,6 @@ namespace AutomationTool
 		/// Builds and returns the concrete graph definition directly.
 		/// </summary>
 		/// <returns>The constructed graph definition.</returns>
-		BgGraphDef CreateGraphDef();
+		BgGraph CreateGraphDef();
 	}
 }

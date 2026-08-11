@@ -7,7 +7,7 @@ namespace EpicGames.BuildGraph;
 /// <summary>
 /// Defines a badge which gives an at-a-glance summary of part of the build, and can be displayed in UGS
 /// </summary>
-public class BgBadgeDef
+public class BgBadge
 {
 	/// <summary>
 	/// Name of this badge
@@ -27,19 +27,19 @@ public class BgBadgeDef
 	/// <summary>
 	/// Set of nodes that this badge reports the status of
 	/// </summary>
-	public HashSet<BgNodeDef> Nodes { get; } = [];
+	public HashSet<BgNode> Nodes { get; } = [];
 
 	/// <summary>
 	/// Constructor
 	/// </summary>
-	/// <param name="inName">Name of this report</param>
-	/// <param name="inProject">Depot path to the project that this badge applies to</param>
-	/// <param name="inChange">The changelist to post the badge for</param>
-	public BgBadgeDef(string inName, string inProject, int inChange)
+	/// <param name="name">Name of this report</param>
+	/// <param name="project">Depot path to the project that this badge applies to</param>
+	/// <param name="change">The changelist to post the badge for</param>
+	public BgBadge(string name, string project, int change)
 	{
-		Name = inName;
-		Project = inProject;
-		Change = inChange;
+		Name = name;
+		Project = project;
+		Change = change;
 	}
 
 	/// <summary>
